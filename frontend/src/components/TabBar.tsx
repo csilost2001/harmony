@@ -125,7 +125,6 @@ function TabItem({
       ref={setNodeRef}
       data-tab-id={tab.id}
       style={style}
-      {...attributes}
       {...listeners}
       className={[
         "tabbar-tab",
@@ -140,13 +139,19 @@ function TabItem({
       title={tab.label}
     >
       {flashSeq != null && <span key={flashSeq} className="tabbar-tab-flash" aria-hidden="true" data-testid="tab-flash" />}
-      <i className={`bi ${icon} tabbar-tab-icon`} />
-      <span className="tabbar-tab-label">{tab.label}</span>
-      {tab.isDirty && <span className="tabbar-tab-dirty">●</span>}
+      {/* 操作の役割 (並べ替えの部品が付ける role="button"・tabIndex) は、閉じるボタンを含まないこの中身に付ける。
+          タブ全体に付けると、操作部品の中に操作部品 (閉じるボタン) が入り、読み上げで閉じるボタンに届かない (axe の nested-interactive。#1611)。
+          つかんで動かす・クリックで切り替える範囲は、これまでどおりタブ全体 (外側の div) */}
+      <span className="tabbar-tab-main" {...attributes} aria-current={isActive ? "page" : undefined}>
+        <i className={`bi ${icon} tabbar-tab-icon`} aria-hidden="true" />
+        <span className="tabbar-tab-label">{tab.label}</span>
+        {tab.isDirty && <span className="tabbar-tab-dirty" aria-label="未保存の変更あり">●</span>}
+      </span>
       <button
         className="tabbar-tab-close"
         onClick={onClose}
         title="閉じる"
+        aria-label={`${tab.label} を閉じる`}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <i className="bi bi-x" />

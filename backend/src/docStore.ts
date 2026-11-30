@@ -78,7 +78,10 @@ async function listDocs(store: DocStore, root: string): Promise<DocList> {
   for (const f of files) {
     try {
       const d = await readJsonStrict(path.join(dir, f));
-      if (isRecord(d)) out.docs.push({ file: f, id: f.replace(/\.json$/, ""), data: d });
+      // この種類の設計に必ずある一覧 (業務フローの lanes / steps、帳票の sections) が、一覧でない・中身が項目でないファイルは、読めないものとして扱う。
+      // そのまま通すと、検査・設計書・一覧が `steps is not iterable` で落ち、ほかの設計まで読めなくなる (保存は assertDocShape が同じ形を求めている)
+      const shaped = isRecord(d) && store.arrays.every((k) => Array.isArray(d[k]) && (d[k] as unknown[]).every(isRecord));
+      if (shaped) out.docs.push({ file: f, id: f.replace(/\.json$/, ""), data: d as Record<string, unknown> });
       else out.unreadable.push(f);
     } catch {
       out.unreadable.push(f);

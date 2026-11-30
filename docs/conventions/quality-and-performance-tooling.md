@@ -25,11 +25,24 @@
 | 差分の行のカバレッジ (PR 本文に載せる) | `npm run coverage:changed` (全体の割合も見るときは `npm run coverage`) |
 | E2E の遅い試験・flake の一覧と履歴 | `(cd frontend && HARMONY_E2E_RETRIES=1 npx playwright test) && npm run e2e:report` |
 | 依存の健全性 (脆弱性・ライセンス・ロックの整合・未使用・古さ・Node の版) | `npm run check:deps` (`scripts/dev/deps-report.mjs`。ネットワークを使うので `check` には含めない。high 以上の脆弱性は 0 件が予算。`-- audit license` のように絞れる) |
+| 単体試験を複数のタイムゾーンで (時刻・日付に依存する試験とコードを見つける) | `npm run test:tz [-- --only backend\|frontend] [-- --tz UTC,Asia/Tokyo]` (`scripts/verify/tz-check.mjs`。UTC・日本・夏時間のある地域・日付が最も先の地域の 4 つ。単体試験を 4 回動かすので約 4 分。`check` には含めない。日付・時刻を扱う変更のあとと、リリースの前に) |
+| MCP tool の契約 (名前・必須の引数・引数の型) の記録の更新 | `cd backend && UPDATE_TOOL_CONTRACT=1 npx vitest run src/mcpRobustness.test.ts` (下の「MCP tool の頑丈さ」) |
 | E2E の並列数 | `HARMONY_E2E_WORKERS=<n>` (既定 2) |
 | 他のブラウザ (任意。`@smoke` のみ) | `cd frontend && npm run e2e:cross-browser` (Firefox / WebKit のシステムライブラリが要る) |
 | 規模を変えた性能 (回帰には含めない) | `npx playwright test e2e/perf-scale.spec.ts` / `e2e/perf-large-project.spec.ts` |
 | backend の重い読み出しの時間 | `node scripts/dev/make-large-workspace.mjs examples/retail .tmp/perf/retail-x100 100` → `npx tsx scripts/dev/bench-backend.mts .tmp/perf/retail-x100` |
 | スキーマの版の移行 | `npm run migrate:schema -- <workspace-dir> [--apply]` (`scripts/migrate-schema.mts`。top-level await を使うので `.mts`) |
+
+## MCP tool の頑丈さ (契約・空のワークスペース・壊れた設計・文字の往復)
+
+`backend/src/mcpRobustness.test.ts` (backend の単体試験に含まれる) が、全部の tool を実際に呼んで確かめる。
+
+- **契約**: tool の名前・必須の引数・引数の型を `backend/src/mcpToolContract.baseline.json` に記録している。外の業務プロジェクトが MCP だけで使っているので、**壊す向きの変更** (tool が消えた・必須が増えた・引数が消えた・受ける型が減った) は試験が失敗する。意図した変更なら、先に廃止予定 (`deprecated`) で知らせる。**足す向きの変更** (新しい tool・任意の引数・必須が減った・受ける型が増えた) は、記録が古いことだけを知らせるので、上のコマンドで記録を更新して差分をレビューに出す
+- **空のワークスペース・存在しない id**: 全部の tool を最小の引数で呼び、プログラムの誤りの文 (`Cannot read properties of …`・`is not iterable` など) で失敗しないこと。業務の言葉の失敗 (「見つかりません」) はよい
+- **壊れた設計**: 設計のファイルが JSON として壊れている・一覧であるはずの項目が文字や null になっている、のどちらでも、読み取りの tool が落ちないこと。落ちないだけで崩れは隠さない (点検は違反として知らせ、1 件を読む tool は原本のまま返し、ファイルは書き換えない)。読む側は、`shared/src/sanitizeDesign.ts` で写しを読める形にそろえてから歩く (点検・設計書の入力と、流れの文章・分岐の分析・DDL・ER 図・一覧)
+- **日本語・絵文字・長い文字**: 異体字・結合した絵文字・半角カナ・制御文字・1 万文字の説明を保存して読み直し、同じ文字が返ること (検索・DDL のコメントも)
+
+新しい tool を足したら、この試験が自動で対象にする (呼ばない tool は、外へ問い合わせるものとワークスペースを切り替えるものだけ。試験の `SKIP`)。
 
 ## RPC の名前の台帳
 

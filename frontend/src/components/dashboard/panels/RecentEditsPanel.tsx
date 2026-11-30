@@ -109,7 +109,7 @@ export function RecentEditsPanel() {
   }
 
   return (
-    <ul className="recent-list">
+    <ul className="recent-list" tabIndex={0} aria-label="最近の編集">{/* スクロールする一覧に、キーボードでも入れるようにする (#1611) */}
       {items.map((it) => {
         const meta = KIND_META[it.kind];
         return (

@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const bridgeMock = vi.hoisted(() => ({
   request: vi.fn(),
@@ -90,6 +90,11 @@ vi.mock("../utils/uiLog", () => ({
   setupServerLogFlush: vi.fn(() => () => {}),
 }));
 vi.mock("../utils/errorLog", () => ({ recordError: vi.fn() }));
+
+// AppShell は大きく (画面の入口と多数の依存)、最初の import に時間がかかる。全体の実行でほかの試験と重なると、
+// 最初の試験が、import だけで試験 1 件の時間 (5 秒) を使い切ることがあった (全体の実行で時々失敗し、単独では通る。#1611)。
+// 試験の時間に数えないよう、先に読み込んでおく (以降の import はキャッシュから返る)
+beforeAll(async () => { await import("./AppShell"); }, 120_000);
 
 describe("AppShell workspace initial restore", () => {
   beforeEach(async () => {

@@ -26,6 +26,8 @@ import {
   isStrictModeViolation,
   checkIssueState,
   evaluate,
+  runSummary,
+  skipProblem,
 } from "./regression-trace-check.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -49,6 +51,41 @@ async function group(title, fn) {
   // 同期の試験は、その場で最後まで動く。非同期の試験は、呼び出し側が await する。例外は失敗として数える
   try { await fn(); } catch (e) { fail++; console.log(`  ✗ (群の途中で例外) ${e && e.stack ? e.stack.split("\n").slice(0, 3).join(" / ") : e}`); }
 }
+
+// ─────────────────────────────────────────────────────────────
+// 動いていない実行の検出 (skip が多すぎる・1 件も通っていない)
+// ─────────────────────────────────────────────────────────────
+group("runSummary / skipProblem", () => {
+  const sum = (expected, skipped, unexpected = 0, flaky = 0) => runSummary({ stats: { expected, skipped, unexpected, flaky } });
+  assert("内訳: 通過は expected + flaky", JSON.stringify(sum(10, 2, 1, 3)) === JSON.stringify({ passed: 13, skipped: 2, failed: 1, total: 16 }));
+  assert("stats の無い報告は null (判定しない)", runSummary({ suites: [] }) === null && skipProblem(null) === null);
+  assert("ふつうの実行 (skip が少ない) は問題なし", skipProblem(sum(300, 20)) === null);
+  assert("全部 skip は問題 (backend が起動していない)", /1 件も通っていません \(158 件すべて skip\)/.test(skipProblem(sum(0, 158)) ?? ""));
+  assert("1 件も無い実行は問題", /1 件も実行されていません/.test(skipProblem(sum(0, 0)) ?? ""));
+  assert("skip が 3 割を超えると問題", /skip が多すぎます \(40 \/ 100 件。上限 30%\)/.test(skipProblem(sum(60, 40)) ?? ""));
+  assert("ちょうど 3 割は問題なし", skipProblem(sum(70, 30)) === null);
+  assert("上限は引数で変えられる", skipProblem(sum(60, 40), 0.5) === null && skipProblem(sum(95, 5), 0.01) !== null);
+  assert("失敗だけの実行は、skip の問題ではない (失敗の判定に任せる)", skipProblem(sum(0, 0, 5)) === null);
+  assert("--max-skipped-ratio を読む", parseArgs(["r.json", "--max-skipped-ratio", "0.5"]).maxSkippedRatio === 0.5);
+  let threw = false;
+  try { parseArgs(["r.json", "--max-skipped-ratio", "2"]); } catch { threw = true; }
+  assert("範囲の外の --max-skipped-ratio は断る", threw);
+});
+
+// ─────────────────────────────────────────────────────────────
+// tz-check (複数のタイムゾーンで単体試験)
+// ─────────────────────────────────────────────────────────────
+await group("tz-check", async () => {
+  const tz = await import("./tz-check.mjs");
+  assert("既定は 4 つ (UTC・日本・夏時間のある地域・日付が最も先の地域)", tz.DEFAULT_ZONES.length === 4 && tz.DEFAULT_ZONES.includes("UTC") && tz.DEFAULT_ZONES.includes("Asia/Tokyo"));
+  const o = tz.parseArgs(["--tz", "UTC, Asia/Tokyo", "--only", "backend"]);
+  assert("--tz と --only を読む", o.zones.join() === "UTC,Asia/Tokyo" && o.only === "backend");
+  let threw = 0;
+  for (const bad of [["--only", "shared"], ["--tz", ""], ["--x"]]) { try { tz.parseArgs(bad); } catch { threw++; } }
+  assert("誤った引数は断る", threw === 3);
+  const s = tz.summarize(" FAIL  src/a.test.ts > 期限の判定\n      Tests  1 failed | 10 passed (11)\n");
+  assert("件数の行と失敗した試験を取り出す", s.tests === "Tests  1 failed | 10 passed (11)" && s.failed.length === 1 && s.failed[0].includes("期限の判定"));
+});
 
 // ─────────────────────────────────────────────────────────────
 // parseArgs

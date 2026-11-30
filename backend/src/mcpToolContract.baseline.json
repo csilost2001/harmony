@@ -1,0 +1,1339 @@
+{
+  "designer__add_action": {
+    "required": [
+      "name",
+      "processFlowId",
+      "trigger"
+    ],
+    "properties": {
+      "name": "string",
+      "processFlowId": "string",
+      "trigger": "string"
+    }
+  },
+  "designer__add_catalog_entry": {
+    "required": [
+      "catalog",
+      "key",
+      "value"
+    ],
+    "properties": {
+      "catalog": "string",
+      "key": "string",
+      "processFlowId": "string",
+      "value": "object"
+    }
+  },
+  "designer__add_db_operation_extension": {
+    "required": [
+      "label",
+      "namespace",
+      "value"
+    ],
+    "properties": {
+      "label": "string",
+      "namespace": "string",
+      "value": "string"
+    }
+  },
+  "designer__add_edge": {
+    "required": [
+      "source",
+      "target"
+    ],
+    "properties": {
+      "label": "string",
+      "source": "string",
+      "target": "string",
+      "trigger": "string"
+    }
+  },
+  "designer__add_field_type_extension": {
+    "required": [
+      "kind",
+      "label",
+      "namespace"
+    ],
+    "properties": {
+      "kind": "string",
+      "label": "string",
+      "namespace": "string"
+    }
+  },
+  "designer__add_marker": {
+    "required": [
+      "body",
+      "kind"
+    ],
+    "properties": {
+      "author": "string",
+      "body": "string",
+      "entityId": "string",
+      "entityType": "string",
+      "fieldPath": "string",
+      "kind": "string",
+      "processFlowId": "string",
+      "stepId": "string"
+    }
+  },
+  "designer__add_page_layout": {
+    "required": [
+      "name"
+    ],
+    "properties": {
+      "description": "string",
+      "name": "string"
+    }
+  },
+  "designer__add_process_flow": {
+    "required": [
+      "flowType",
+      "name"
+    ],
+    "properties": {
+      "description": "string",
+      "flowType": "string",
+      "name": "string",
+      "screenId": "string"
+    }
+  },
+  "designer__add_response_type_extension": {
+    "required": [
+      "key",
+      "schema"
+    ],
+    "properties": {
+      "description": "string",
+      "key": "string",
+      "namespace": "string",
+      "schema": "object"
+    }
+  },
+  "designer__add_review_findings": {
+    "required": [
+      "findings"
+    ],
+    "properties": {
+      "findings": "array"
+    }
+  },
+  "designer__add_screen": {
+    "required": [
+      "name"
+    ],
+    "properties": {
+      "id": "string",
+      "name": "string",
+      "path": "string",
+      "position": "object",
+      "purpose": "string",
+      "type": "string"
+    }
+  },
+  "designer__add_step": {
+    "required": [
+      "actionId",
+      "kind",
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": "string",
+      "description": "string",
+      "detail": "object",
+      "kind": "string",
+      "parentStepId": "string",
+      "position": "number",
+      "processFlowId": "string"
+    }
+  },
+  "designer__add_step_extension": {
+    "required": [
+      "key",
+      "namespace",
+      "schema"
+    ],
+    "properties": {
+      "description": "string",
+      "icon": "string",
+      "key": "string",
+      "label": "string",
+      "namespace": "string",
+      "schema": "object"
+    }
+  },
+  "designer__add_step_note": {
+    "required": [
+      "body",
+      "kind",
+      "processFlowId",
+      "stepId"
+    ],
+    "properties": {
+      "body": "string",
+      "kind": "string",
+      "processFlowId": "string",
+      "stepId": "string"
+    }
+  },
+  "designer__add_table": {
+    "required": [
+      "name",
+      "physicalName"
+    ],
+    "properties": {
+      "category": "string",
+      "description": "string",
+      "name": "string",
+      "physicalName": "string"
+    }
+  },
+  "designer__add_trigger_extension": {
+    "required": [
+      "label",
+      "namespace",
+      "value"
+    ],
+    "properties": {
+      "label": "string",
+      "namespace": "string",
+      "value": "string"
+    }
+  },
+  "designer__analyze_branches": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": "string",
+      "processFlowId": "string",
+      "stepId": "string"
+    }
+  },
+  "designer__analyze_design": {
+    "required": [
+      "kind"
+    ],
+    "properties": {
+      "column": "string",
+      "entityType": "string",
+      "format": "string",
+      "id": "string",
+      "kind": "string"
+    }
+  },
+  "designer__apply_rename_mapping": {
+    "required": [
+      "mapping",
+      "screenId"
+    ],
+    "properties": {
+      "mapping": "object",
+      "screenId": "string"
+    }
+  },
+  "designer__check_design": {
+    "required": [],
+    "properties": {
+      "includeInfo": "boolean"
+    }
+  },
+  "designer__check_generation_drift": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__check_harmony_update": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__check_screen_item_refs": {
+    "required": [
+      "itemId",
+      "screenId"
+    ],
+    "properties": {
+      "itemId": "string",
+      "screenId": "string"
+    }
+  },
+  "designer__check_test_coverage": {
+    "required": [],
+    "properties": {
+      "flowIds": "array|string",
+      "screenIds": "array|string"
+    }
+  },
+  "designer__close_tab": {
+    "required": [
+      "tabId"
+    ],
+    "properties": {
+      "force": "boolean",
+      "tabId": "string"
+    }
+  },
+  "designer__compare_workspaces": {
+    "required": [
+      "other"
+    ],
+    "properties": {
+      "other": "string"
+    }
+  },
+  "designer__delete_business_flow": {
+    "required": [
+      "flowId"
+    ],
+    "properties": {
+      "flowId": "string"
+    }
+  },
+  "designer__delete_design": {
+    "required": [
+      "kind"
+    ],
+    "properties": {
+      "definitionKind": "string",
+      "id": "string",
+      "kind": "string",
+      "name": "string"
+    }
+  },
+  "designer__delete_layout_component": {
+    "required": [
+      "componentId"
+    ],
+    "properties": {
+      "componentId": "string",
+      "force": "boolean"
+    }
+  },
+  "designer__delete_process_flow": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "processFlowId": "string"
+    }
+  },
+  "designer__delete_report": {
+    "required": [
+      "reportId"
+    ],
+    "properties": {
+      "reportId": "string"
+    }
+  },
+  "designer__delete_response_type_extension": {
+    "required": [
+      "key"
+    ],
+    "properties": {
+      "key": "string"
+    }
+  },
+  "designer__edit_steps": {
+    "required": [
+      "edits",
+      "processFlowId"
+    ],
+    "properties": {
+      "apply": "boolean",
+      "edits": "array",
+      "processFlowId": "string"
+    }
+  },
+  "designer__export_arazzo": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "outputFormat": "string",
+      "processFlowId": "string"
+    }
+  },
+  "designer__export_openapi": {
+    "required": [],
+    "properties": {
+      "title": "string",
+      "version": "string"
+    }
+  },
+  "designer__export_spec": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__find_all_markers": {
+    "required": [],
+    "properties": {
+      "entityType": "string",
+      "kind": "string",
+      "unresolvedOnly": "boolean"
+    }
+  },
+  "designer__find_references": {
+    "required": [
+      "entityType",
+      "id"
+    ],
+    "properties": {
+      "entityType": "string",
+      "id": "string"
+    }
+  },
+  "designer__generate_ddl": {
+    "required": [],
+    "properties": {
+      "dialect": "string",
+      "tableId": "string"
+    }
+  },
+  "designer__generate_er_mermaid": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__generate_test_data": {
+    "required": [],
+    "properties": {
+      "dialect": "string",
+      "format": "string",
+      "nulls": "boolean",
+      "rowsPerTable": "number",
+      "seed": "number",
+      "tableIds": "array|string"
+    }
+  },
+  "designer__get_business_flow": {
+    "required": [
+      "flowId"
+    ],
+    "properties": {
+      "flowId": "string"
+    }
+  },
+  "designer__get_changes_since": {
+    "required": [],
+    "properties": {
+      "since": "string"
+    }
+  },
+  "designer__get_conventions": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__get_design": {
+    "required": [
+      "kind"
+    ],
+    "properties": {
+      "definitionKind": "string",
+      "id": "string",
+      "kind": "string",
+      "name": "string"
+    }
+  },
+  "designer__get_design_document": {
+    "required": [],
+    "properties": {
+      "chapter": "string",
+      "format": "string"
+    }
+  },
+  "designer__get_er_diagram": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__get_extension_package": {
+    "required": [
+      "packageName"
+    ],
+    "properties": {
+      "packageName": "string"
+    }
+  },
+  "designer__get_flow": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__get_flow_story": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": "string",
+      "processFlowId": "string"
+    }
+  },
+  "designer__get_generation_brief": {
+    "required": [],
+    "properties": {
+      "processFlowId": "string",
+      "screenId": "string"
+    }
+  },
+  "designer__get_page_layout": {
+    "required": [
+      "pageLayoutId"
+    ],
+    "properties": {
+      "pageLayoutId": "string"
+    }
+  },
+  "designer__get_process_flow": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "processFlowId": "string"
+    }
+  },
+  "designer__get_project_context": {
+    "required": [],
+    "properties": {
+      "limit": "number"
+    }
+  },
+  "designer__get_regeneration_diff": {
+    "required": [],
+    "properties": {
+      "path": "string"
+    }
+  },
+  "designer__get_rename_context": {
+    "required": [
+      "screenId"
+    ],
+    "properties": {
+      "screenId": "string"
+    }
+  },
+  "designer__get_report": {
+    "required": [
+      "reportId"
+    ],
+    "properties": {
+      "reportId": "string"
+    }
+  },
+  "designer__get_response_type_extension": {
+    "required": [
+      "key"
+    ],
+    "properties": {
+      "key": "string"
+    }
+  },
+  "designer__get_scaffold_update": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__get_screen_layout": {
+    "required": [
+      "screenId"
+    ],
+    "properties": {
+      "screenId": "string"
+    }
+  },
+  "designer__get_step": {
+    "required": [
+      "processFlowId",
+      "stepId"
+    ],
+    "properties": {
+      "actionId": "string",
+      "processFlowId": "string",
+      "stepId": "string"
+    }
+  },
+  "designer__get_table": {
+    "required": [
+      "tableId"
+    ],
+    "properties": {
+      "tableId": "string"
+    }
+  },
+  "designer__get_tech_stack": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__get_test_viewpoints": {
+    "required": [],
+    "properties": {
+      "flowIds": "array|string",
+      "format": "string",
+      "scaffold": "string",
+      "screenIds": "array|string",
+      "since": "string"
+    }
+  },
+  "designer__get_tool_guide": {
+    "required": [],
+    "properties": {
+      "name": "string"
+    }
+  },
+  "designer__import_ddl": {
+    "required": [
+      "sql"
+    ],
+    "properties": {
+      "apply": "boolean",
+      "ids": "array",
+      "overwrite": "boolean",
+      "sql": "string"
+    }
+  },
+  "designer__import_openapi": {
+    "required": [
+      "spec"
+    ],
+    "properties": {
+      "apply": "boolean",
+      "ids": "array",
+      "overwrite": "boolean",
+      "spec": "object"
+    }
+  },
+  "designer__list_business_flows": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_designs": {
+    "required": [
+      "kind"
+    ],
+    "properties": {
+      "definitionKind": "string",
+      "kind": "string",
+      "limit": "number",
+      "offset": "number"
+    }
+  },
+  "designer__list_extension_packages": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_extensions": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_layout_components": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_markers": {
+    "required": [],
+    "properties": {
+      "entityId": "string",
+      "entityType": "string",
+      "fieldPathPrefix": "string",
+      "processFlowId": "string",
+      "stepId": "string",
+      "unresolvedOnly": "boolean"
+    }
+  },
+  "designer__list_page_layouts": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_process_flows": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_reports": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_response_type_extensions": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_review_comments": {
+    "required": [],
+    "properties": {
+      "id": "string",
+      "kind": "string",
+      "status": "string"
+    }
+  },
+  "designer__list_screens": {
+    "required": [],
+    "properties": {
+      "purpose": "string"
+    }
+  },
+  "designer__list_steps": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": "string",
+      "limit": "number",
+      "offset": "number",
+      "processFlowId": "string"
+    }
+  },
+  "designer__list_tables": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_tabs": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_versions": {
+    "required": [
+      "id",
+      "resourceType"
+    ],
+    "properties": {
+      "id": "string",
+      "resourceType": "string"
+    }
+  },
+  "designer__migrate_schema": {
+    "required": [],
+    "properties": {
+      "apply": "boolean"
+    }
+  },
+  "designer__move_step": {
+    "required": [
+      "newIndex",
+      "processFlowId",
+      "stepId"
+    ],
+    "properties": {
+      "actionId": "string",
+      "newIndex": "number",
+      "processFlowId": "string",
+      "stepId": "string"
+    }
+  },
+  "designer__navigate_screen": {
+    "required": [
+      "screenId"
+    ],
+    "properties": {
+      "screenId": "string"
+    }
+  },
+  "designer__nest_step": {
+    "required": [
+      "direction",
+      "processFlowId",
+      "stepId"
+    ],
+    "properties": {
+      "actionId": "string",
+      "direction": "string",
+      "processFlowId": "string",
+      "stepId": "string"
+    }
+  },
+  "designer__open_tab": {
+    "required": [],
+    "properties": {
+      "screenId": "string",
+      "tableId": "string"
+    }
+  },
+  "designer__persist_uuids": {
+    "required": [],
+    "properties": {
+      "apply": "boolean"
+    }
+  },
+  "designer__record_generation": {
+    "required": [
+      "outputs"
+    ],
+    "properties": {
+      "outputs": "array"
+    }
+  },
+  "designer__record_scaffold": {
+    "required": [],
+    "properties": {
+      "combo": "string",
+      "outDir": "string",
+      "skipped": "array"
+    }
+  },
+  "designer__remove_action": {
+    "required": [
+      "actionId",
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": "string",
+      "apply": "boolean",
+      "processFlowId": "string"
+    }
+  },
+  "designer__remove_catalog_entry": {
+    "required": [
+      "catalog",
+      "key"
+    ],
+    "properties": {
+      "catalog": "string",
+      "key": "string",
+      "processFlowId": "string"
+    }
+  },
+  "designer__remove_edge": {
+    "required": [
+      "edgeId"
+    ],
+    "properties": {
+      "edgeId": "string"
+    }
+  },
+  "designer__remove_extension": {
+    "required": [
+      "type"
+    ],
+    "properties": {
+      "key": "string",
+      "namespace": "string",
+      "type": "string",
+      "value": "string"
+    }
+  },
+  "designer__remove_marker": {
+    "required": [
+      "markerId"
+    ],
+    "properties": {
+      "entityId": "string",
+      "entityType": "string",
+      "markerId": "string",
+      "processFlowId": "string"
+    }
+  },
+  "designer__remove_page_layout": {
+    "required": [
+      "pageLayoutId"
+    ],
+    "properties": {
+      "pageLayoutId": "string"
+    }
+  },
+  "designer__remove_screen": {
+    "required": [
+      "screenId"
+    ],
+    "properties": {
+      "screenId": "string"
+    }
+  },
+  "designer__remove_step": {
+    "required": [
+      "processFlowId",
+      "stepId"
+    ],
+    "properties": {
+      "actionId": "string",
+      "processFlowId": "string",
+      "stepId": "string"
+    }
+  },
+  "designer__remove_table": {
+    "required": [
+      "tableId"
+    ],
+    "properties": {
+      "tableId": "string"
+    }
+  },
+  "designer__rename_entity": {
+    "required": [
+      "entityType",
+      "newId",
+      "oldId"
+    ],
+    "properties": {
+      "apply": "boolean",
+      "entityType": "string",
+      "newId": "string",
+      "oldId": "string"
+    }
+  },
+  "designer__rename_screen_item": {
+    "required": [
+      "newId",
+      "oldId",
+      "screenId"
+    ],
+    "properties": {
+      "newId": "string",
+      "oldId": "string",
+      "screenId": "string"
+    }
+  },
+  "designer__renumber_step_ids": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "apply": "boolean",
+      "processFlowId": "string"
+    }
+  },
+  "designer__repair_registry": {
+    "required": [],
+    "properties": {
+      "apply": "boolean"
+    }
+  },
+  "designer__replace_references": {
+    "required": [
+      "entityType",
+      "fromId",
+      "toId"
+    ],
+    "properties": {
+      "apply": "boolean",
+      "entityType": "string",
+      "fromId": "string",
+      "referrers": "array",
+      "toId": "string"
+    }
+  },
+  "designer__report_confusion": {
+    "required": [
+      "topic"
+    ],
+    "properties": {
+      "detail": "string",
+      "doc": "string",
+      "expected": "string",
+      "tool": "string",
+      "topic": "string"
+    }
+  },
+  "designer__resolve_marker": {
+    "required": [
+      "markerId"
+    ],
+    "properties": {
+      "entityId": "string",
+      "entityType": "string",
+      "markerId": "string",
+      "processFlowId": "string",
+      "resolution": "string"
+    }
+  },
+  "designer__restore_version": {
+    "required": [
+      "id",
+      "resourceType",
+      "versionId"
+    ],
+    "properties": {
+      "id": "string",
+      "resourceType": "string",
+      "versionId": "string"
+    }
+  },
+  "designer__save_all": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__save_business_flow": {
+    "required": [
+      "flow",
+      "flowId"
+    ],
+    "properties": {
+      "flow": "object",
+      "flowId": "string"
+    }
+  },
+  "designer__save_conventions": {
+    "required": [
+      "conventions"
+    ],
+    "properties": {
+      "conventions": "object"
+    }
+  },
+  "designer__save_design": {
+    "required": [
+      "design",
+      "kind"
+    ],
+    "properties": {
+      "definitionKind": "string",
+      "design": "object",
+      "id": "string",
+      "kind": "string",
+      "name": "string"
+    }
+  },
+  "designer__save_layout_component": {
+    "required": [
+      "component"
+    ],
+    "properties": {
+      "component": "object"
+    }
+  },
+  "designer__save_page_layout": {
+    "required": [
+      "data",
+      "pageLayoutId"
+    ],
+    "properties": {
+      "data": "object",
+      "pageLayoutId": "string"
+    }
+  },
+  "designer__save_report": {
+    "required": [
+      "report",
+      "reportId"
+    ],
+    "properties": {
+      "report": "object",
+      "reportId": "string"
+    }
+  },
+  "designer__save_screen": {
+    "required": [
+      "screenId"
+    ],
+    "properties": {
+      "screenId": "string"
+    }
+  },
+  "designer__save_tech_stack": {
+    "required": [
+      "techStack"
+    ],
+    "properties": {
+      "techStack": "object"
+    }
+  },
+  "designer__search_design": {
+    "required": [
+      "query"
+    ],
+    "properties": {
+      "limit": "number",
+      "query": "string"
+    }
+  },
+  "designer__set_maturity": {
+    "required": [
+      "maturity",
+      "processFlowId",
+      "target"
+    ],
+    "properties": {
+      "maturity": "string",
+      "processFlowId": "string",
+      "target": "string",
+      "targetId": "string"
+    }
+  },
+  "designer__set_screen_layout": {
+    "required": [
+      "layout",
+      "screenId"
+    ],
+    "properties": {
+      "items": "array",
+      "layout": "object",
+      "screenId": "string"
+    }
+  },
+  "designer__solution_pack": {
+    "required": [
+      "outputPath",
+      "processFlowIds",
+      "publisherPrefix",
+      "version"
+    ],
+    "properties": {
+      "outputPath": "string",
+      "processFlowIds": "array",
+      "publisherPrefix": "string",
+      "version": "string"
+    }
+  },
+  "designer__solution_unpack": {
+    "required": [
+      "inputPath"
+    ],
+    "properties": {
+      "conflictResolution": "string",
+      "inputPath": "string",
+      "publisherPrefix": "string"
+    }
+  },
+  "designer__switch_tab": {
+    "required": [
+      "tabId"
+    ],
+    "properties": {
+      "tabId": "string"
+    }
+  },
+  "designer__undo_rename": {
+    "required": [
+      "operationId"
+    ],
+    "properties": {
+      "operationId": "string"
+    }
+  },
+  "designer__undo_replace_references": {
+    "required": [
+      "operationId"
+    ],
+    "properties": {
+      "operationId": "string"
+    }
+  },
+  "designer__update_action": {
+    "required": [
+      "actionId",
+      "patch",
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": "string",
+      "apply": "boolean",
+      "patch": "object",
+      "processFlowId": "string"
+    }
+  },
+  "designer__update_flow_meta": {
+    "required": [
+      "patch",
+      "processFlowId"
+    ],
+    "properties": {
+      "apply": "boolean",
+      "patch": "object",
+      "processFlowId": "string"
+    }
+  },
+  "designer__update_page_layout": {
+    "required": [
+      "definition",
+      "pageLayoutId"
+    ],
+    "properties": {
+      "definition": "object",
+      "pageLayoutId": "string"
+    }
+  },
+  "designer__update_process_flow": {
+    "required": [
+      "definition",
+      "processFlowId"
+    ],
+    "properties": {
+      "definition": "object",
+      "processFlowId": "string"
+    }
+  },
+  "designer__update_response_type_extension": {
+    "required": [
+      "key"
+    ],
+    "properties": {
+      "description": "string",
+      "key": "string",
+      "schema": "object"
+    }
+  },
+  "designer__update_screen": {
+    "required": [
+      "screenId"
+    ],
+    "properties": {
+      "description": "string",
+      "name": "string",
+      "pageLayoutId": "string",
+      "path": "string",
+      "purpose": "string",
+      "screenId": "string",
+      "type": "string"
+    }
+  },
+  "designer__update_step": {
+    "required": [
+      "patch",
+      "processFlowId",
+      "stepId"
+    ],
+    "properties": {
+      "actionId": "string",
+      "patch": "object",
+      "processFlowId": "string",
+      "stepId": "string"
+    }
+  },
+  "designer__update_table": {
+    "required": [
+      "definition",
+      "tableId"
+    ],
+    "properties": {
+      "definition": "object",
+      "tableId": "string"
+    }
+  },
+  "designer__validate_design": {
+    "required": [
+      "design",
+      "kind"
+    ],
+    "properties": {
+      "design": "object",
+      "kind": "string"
+    }
+  },
+  "designer__walk_flow": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": "string",
+      "choices": "array",
+      "processFlowId": "string"
+    }
+  },
+  "designer__workspace_close": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__workspace_inspect": {
+    "required": [
+      "path"
+    ],
+    "properties": {
+      "path": "string"
+    }
+  },
+  "designer__workspace_list": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__workspace_open": {
+    "required": [],
+    "properties": {
+      "dataDir": "string",
+      "id": "string",
+      "init": "boolean",
+      "path": "string"
+    }
+  },
+  "designer__workspace_remove": {
+    "required": [
+      "id"
+    ],
+    "properties": {
+      "id": "string"
+    }
+  },
+  "designer__workspace_status": {
+    "required": [],
+    "properties": {}
+  },
+  "editSession__attach_as_view": {
+    "required": [
+      "editSessionId"
+    ],
+    "properties": {
+      "displayLabel": "string",
+      "editSessionId": "string",
+      "parentHumanSessionId": "string"
+    }
+  },
+  "editSession__create": {
+    "required": [
+      "resourceId",
+      "resourceType"
+    ],
+    "properties": {
+      "displayLabel": "string",
+      "resourceId": "string",
+      "resourceType": "string"
+    }
+  },
+  "editSession__detach": {
+    "required": [
+      "editSessionId"
+    ],
+    "properties": {
+      "editSessionId": "string"
+    }
+  },
+  "editSession__discard": {
+    "required": [
+      "editSessionId"
+    ],
+    "properties": {
+      "editSessionId": "string"
+    }
+  },
+  "editSession__fetch_payload": {
+    "required": [
+      "editSessionId"
+    ],
+    "properties": {
+      "editSessionId": "string"
+    }
+  },
+  "editSession__list": {
+    "required": [],
+    "properties": {
+      "resourceId": "string",
+      "resourceType": "string"
+    }
+  },
+  "editSession__save": {
+    "required": [
+      "editSessionId"
+    ],
+    "properties": {
+      "editSessionId": "string",
+      "force": "boolean",
+      "stage": "string"
+    }
+  },
+  "editSession__set_role": {
+    "required": [
+      "editSessionId",
+      "role"
+    ],
+    "properties": {
+      "editSessionId": "string",
+      "role": "string"
+    }
+  },
+  "editSession__transfer_edit": {
+    "required": [
+      "editSessionId"
+    ],
+    "properties": {
+      "editSessionId": "string"
+    }
+  },
+  "editSession__update": {
+    "required": [
+      "editSessionId",
+      "payload"
+    ],
+    "properties": {
+      "editSessionId": "string",
+      "payload": ""
+    }
+  }
+}

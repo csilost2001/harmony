@@ -157,6 +157,15 @@ category: ops
 - **ワークスペースの切り替えと実行中の呼び出し**: 作業先は、呼び出しの最初に 1 回決めて、最後までそれを使う。実行中に画面 (または `designer__workspace_open`) でワークスペースを切り替えても、その呼び出しの読み書きは、始めたときのワークスペースのまま。次の呼び出しからは、切り替えたあとのワークスペース。続けて書く前に、`designer__get_project_context` の `workspace` で作業先を確かめる
 - **廃止予定の tool**: tool の定義に `deprecated: { since, use?, removeAfter?, note? }` を付けると、tools/list の説明の先頭に `[廃止予定 (<since> から)。代わりに <use>]` が付き、呼ばれたときは応答の末尾に案内が 1 つ足される (動作は変えない)。消すのは `removeAfter` を過ぎてから。いま廃止予定の tool は無い
 
+## 形の崩れた設計と、読み取りの tool
+
+設計は途中でも保存でき、一覧であるはずの項目 (工程・カラム・画面項目) が文字や null になっているファイルもある。読み取りの tool は、そのファイルのせいで落ちない (ほかの設計まで読めなくならない)。
+
+- 全体を読む tool (`check_design`・`get_design_document`・`get_test_viewpoints` ほか) と、流れを読む tool (`list_steps`・`get_flow_story`・`analyze_branches`・`walk_flow`・`export_arazzo`)・テーブルを読む tool (`generate_ddl`・`get_er_diagram`・`generate_er_mermaid`・`export_spec`)・一覧 (`list_business_flows`・`list_reports`) は、**写しを読める形にそろえてから**読む (一覧でないものは空の一覧、一覧の中の項目でないものは捨てる。`shared/src/sanitizeDesign.ts`)
+- **崩れは隠さない**: `check_design` は、原本のファイルを検査して、スキーマ違反として知らせる。`get_table`・`get_process_flow` などの 1 件を読む tool は、原本のまま返す (AI が崩れた所を見て直せる)。読んだだけでは、ファイルを書き換えない
+- 業務フロー・帳票で、必ずある一覧 (`lanes` / `steps`・`sections`) が一覧でないファイルは、「読めない」ものとして `unreadable` に出る
+- `get_er_diagram` / `generate_er_mermaid`: テーブル・カラムは物理名、リレーションは外部キーの制約 (`constraints` の `kind: foreignKey`) から出す。制約を張らない外部キー (`noConstraint`) と、ER 図の配置の論理リレーション (`logicalRelations`) は「(論理)」として出す (Mermaid では点線)
+
 ## 一覧の件数制限
 
 `list_designs` と `list_steps` は `limit` (既定 200 / 工程は 300、最大 1000) と `offset` を取り、`count` / `total`・`offset`・`hasMore` を返す。ほかの一覧は、すでに上限がある (`search_design` 30〜100・`get_changes_since` 200・取り込みの予行 100)。`list_process_flows` などの従来の一覧 (文章で返すもの) は変えていない。

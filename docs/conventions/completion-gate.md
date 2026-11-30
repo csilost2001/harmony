@@ -31,6 +31,16 @@ failed spec を「trace 済」と判定するには、以下のいずれか:
 CLOSED ISSUE は trace と認めない。**鉄則 0 違反防止** で、closed ISSUE への
 申し送りコメントは誰も読まないため (memory `feedback_closed_issue_note_not_trace.md`)。
 
+## 2.5 動いていない実行を通さない — skip の割合 (#1611)
+
+E2E の skip の大半 (158 か所のうち 138) は「backend 未起動なら skip」の条件つき。backend が起動に失敗すると、E2E の大半が skip になり、**失敗 0 件のまま通ってしまう**。
+`regression-trace-check.mjs` は、失敗が無くても、次のときは exit 1 にする (実行の内訳 `通過 / skip / 失敗` を 1 行出す)。
+
+- 1 件も通っていない (全部 skip・対象なし)
+- skip が全体の 3 割を超える (`--max-skipped-ratio <0〜1>` で変えられる)
+
+そうなったら、`npm run kill` のあとにもう一度実行する (自前で起動した backend が残っていると、Playwright が E2E 用の設定で起動できない)。
+
 ## 3. flake 判定の厳格化 — isolation 3x pass 証跡必須 (#1346 case C)
 
 「isolation pass = flake」と判定するには、以下を満たすこと:

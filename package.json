@@ -27,6 +27,7 @@
     "test:e2e:regression:json": "npm --prefix frontend run test:e2e:regression -- --reporter=json",
     "test:spec-check": "node scripts/spec-check/test.mjs && node scripts/spec-check/test-binding-grammar.mjs",
     "test:verify": "node scripts/verify/test.mjs",
+    "test:tz": "node scripts/verify/tz-check.mjs",
     "verify:regression-trace": "node scripts/verify/regression-trace-check.mjs",
     "lint": "npm --prefix frontend run lint",
     "test:backend": "npm --prefix backend test",

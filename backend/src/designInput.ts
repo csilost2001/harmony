@@ -12,7 +12,7 @@ import { memoizeBySignature } from "./dataSignature.js";
 import { readProjectWithUnregistered } from "./registryMerge.js";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { dropBrokenFlowParts, summarizeOpenApi, type ExternalSpecSummary } from "@harmony/shared";
+import { dropBrokenFlowParts, sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, summarizeOpenApi, type ExternalSpecSummary } from "@harmony/shared";
 import { createFileMemo } from "./fileMemo.js";
 import { genericDefinitionsDir, resolveDataRoot } from "./storageCore.js";
 import { readCheckSettings } from "./designCheckSettings.js";
@@ -74,14 +74,15 @@ async function computeDesignInput(root: string): Promise<LoadedDesignInput> {
   const template = (await templateStore.read(root).catch(() => null))?.value;
   const input: DesignDocInput = {
     project: { id: meta.id as string | undefined, name: (meta.name as string | undefined) ?? "プロジェクト", description: meta.description as string | undefined },
-    screens: screens as unknown as DesignDocInput["screens"],
-    flows: flows as unknown as DesignDocInput["flows"],
-    tables: tables as unknown as DesignDocInput["tables"],
+    // 一覧であるはずの項目が文字や null になっている設計で、検査・設計書が落ちないよう、読める形にそろえる (写しを直す。崩れはスキーマの検査が原本から知らせる)
+    screens: screens.map(sanitizeScreen) as unknown as DesignDocInput["screens"],
+    flows: flows.map(sanitizeProcessFlow) as unknown as DesignDocInput["flows"],
+    tables: tables.map(sanitizeTable) as unknown as DesignDocInput["tables"],
     transitions: (entities.screenTransitions ?? []) as DesignDocInput["transitions"],
     messages: conv.msg ?? {},
     layoutComponents: layoutComponents as unknown as DesignDocInput["layoutComponents"],
-    businessFlows: businessFlows.flows as unknown as DesignDocInput["businessFlows"],
-    reports: reports.reports as unknown as DesignDocInput["reports"],
+    businessFlows: businessFlows.flows.map(sanitizeBusinessFlow) as unknown as DesignDocInput["businessFlows"],
+    reports: reports.reports.map(sanitizeReport) as unknown as DesignDocInput["reports"],
     roles: conv.role ?? {},
     permissions: conv.permission ?? {},
     limits: conv.limit ?? {},
