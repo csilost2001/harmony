@@ -22,7 +22,8 @@ export function parseDockerfile(text) {
   let cur = "";
   for (const raw of text.split("\n")) {
     const line = raw.trimEnd();
-    if (!cur && /^\s*(#|$)/.test(line)) continue;
+    if (/^\s*#/.test(line)) continue; // コメントの行は、行の継続の途中でも読み飛ばす (Docker と同じ)
+    if (!cur && /^\s*$/.test(line)) continue;
     if (/\\\s*$/.test(line)) { cur += `${line.replace(/\\\s*$/, "")} `; continue; }
     cur += line;
     const m = /^\s*([A-Za-z]+)\s+([\s\S]*)$/.exec(cur);
@@ -41,7 +42,7 @@ export function isIgnored(rel, ignoreText) {
     if (!line || line.startsWith("#")) continue;
     const neg = line.startsWith("!");
     const pat = (neg ? line.slice(1) : line).replace(/^\//, "").replace(/\/$/, "");
-    const re = new RegExp(`^${pat.split("**/").map((part) => part.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")).join("(?:.*/)?")}(?:/.*)?$`);
+    const re = new RegExp(`^${pat.split("**/").map((part) => part.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")).join("(?:.*/)?")}(?:/.*)?$`);
     if (re.test(norm)) ignored = !neg;
   }
   return ignored;
@@ -59,20 +60,26 @@ export function checkDockerfile(text, { engineNodeMajor, exists = () => true, ig
     const tag = image.includes(":") ? image.split(":").pop() : "";
     if (!tag || tag === "latest") problems.push(`FROM ${image}: 版の決まったタグを使ってください (タグなし・latest は、作るたびに中身が変わります)`);
     const node = /^node:(\d+)/.exec(image);
-    if (node && engineNodeMajor && Number(node[1]) !== engineNodeMajor) problems.push(`FROM ${image}: Node の版が、package.json の engines (>=${engineNodeMajor}) と合っていません`);
+    // engines は「>= その版」。土台がそれより古いと、動かない
+    if (node && engineNodeMajor && Number(node[1]) < engineNodeMajor) problems.push(`FROM ${image}: Node の版が、package.json の engines (>=${engineNodeMajor}) と合っていません`);
   }
   // 実行の段 = 最後の FROM より後ろ
   const runtime = ins.slice(froms[froms.length - 1].i + 1);
   const users = runtime.filter((x) => x.op === "USER");
-  const lastUser = users[users.length - 1]?.args.split(/\s+/)[0];
+  // USER <名前>[:<グループ>]。root:root・0:0 も root
+  const lastUser = users[users.length - 1]?.args.split(/\s+/)[0].split(":")[0];
   if (!lastUser || lastUser === "root" || lastUser === "0") problems.push("実行の段が root のまま動きます。CMD の前に USER で root 以外にしてください");
   if (!runtime.some((x) => x.op === "HEALTHCHECK" && !/^NONE\b/i.test(x.args))) problems.push("HEALTHCHECK がありません (止まったまま「起動中」に見えます)");
   if (!runtime.some((x) => x.op === "CMD" || x.op === "ENTRYPOINT")) problems.push("実行の段に CMD / ENTRYPOINT がありません");
   for (const x of ins) {
     if (x.op === "ADD" && /https?:\/\//.test(x.args)) problems.push(`ADD ${x.args.slice(0, 60)}: URL から取り込まないでください (中身が変わっても気づけません)`);
-    if ((x.op === "ENV" || x.op === "ARG") && /(TOKEN|SECRET|PASSWORD|API_?KEY)\w*\s*=\s*["']?[^\s"'$]{8,}/i.test(x.args)) problems.push(`${x.op} ${x.args.split("=")[0]}: 秘密らしい値を、image に書かないでください`);
+    // `ENV NAME=value` と、古い書き方の `ENV NAME value` の両方
+    if ((x.op === "ENV" || x.op === "ARG") && /(TOKEN|SECRET|PASSWORD|API_?KEY)\w*(?:\s*=\s*|\s+)["']?[^\s"'$=]{8,}/i.test(x.args)) problems.push(`${x.op} ${x.args.split("=")[0]}: 秘密らしい値を、image に書かないでください`);
     if (x.op === "COPY" && !/--from=/.test(x.args)) {
-      const parts = x.args.split(/\s+/).filter((p) => !p.startsWith("--"));
+      // JSON の形 (COPY ["a", "b"]) も読む
+      let parts;
+      try { parts = x.args.trim().startsWith("[") ? JSON.parse(x.args.trim()).map(String) : null; } catch { parts = null; }
+      parts ??= x.args.split(/\s+/).filter((p) => !p.startsWith("--"));
       for (const src of parts.slice(0, -1)) {
         if (/[*?]/.test(src)) continue;
         if (!exists(src)) problems.push(`COPY ${src}: リポジトリにありません`);

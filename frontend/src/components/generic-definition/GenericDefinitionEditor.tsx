@@ -549,7 +549,7 @@ function GenericDefinitionEditorBody() {
   }
 
   if (error) {
-    return <div style={{ padding: "24px", color: "color-mix(in srgb, var(--hm-hue-red) 80%, var(--hm-fg))" }}>この汎用定義を開けませんでした: {error}。一覧から開き直してください。</div>;
+    return <div style={{ padding: "24px", color: "color-mix(in srgb, var(--hm-hue-red) 80%, var(--hm-fg))" }}>この汎用定義を開けませんでした: {String(error).replace(/。$/, "")}。一覧から開き直してください。</div>;
   }
 
   if (!def) return null;

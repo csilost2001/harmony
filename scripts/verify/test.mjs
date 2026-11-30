@@ -55,7 +55,7 @@ async function group(title, fn) {
 // ─────────────────────────────────────────────────────────────
 // 動いていない実行の検出 (skip が多すぎる・1 件も通っていない)
 // ─────────────────────────────────────────────────────────────
-group("runSummary / skipProblem", () => {
+await group("runSummary / skipProblem", async () => {
   const sum = (expected, skipped, unexpected = 0, flaky = 0) => runSummary({ stats: { expected, skipped, unexpected, flaky } });
   assert("内訳: 通過は expected + flaky", JSON.stringify(sum(10, 2, 1, 3)) === JSON.stringify({ passed: 13, skipped: 2, failed: 1, total: 16 }));
   assert("stats の無い報告は null (判定しない)", runSummary({ suites: [] }) === null && skipProblem(null) === null);
@@ -71,6 +71,12 @@ group("runSummary / skipProblem", () => {
   try { parseArgs(["r.json", "--max-skipped-ratio", "2"]); } catch { threw = true; }
   assert("範囲の外の --max-skipped-ratio は断る", threw);
   assert("--keep-workspaces を読む", parseArgs(["r.json", "--keep-workspaces"]).keepWorkspaces === true);
+  const { portInUse } = await import("./regression-trace-check.mjs");
+  assert("portInUse: 誰も待ち受けていないポートは false (自動の掃除をしてよい)", portInUse(59997) === false);
+  const net = await import("node:net");
+  const srv = net.createServer(); await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  assert("portInUse: 待ち受けているポートは true (ほかの E2E が使っているかもしれないので、掃除しない)", portInUse(srv.address().port) === true);
+  await new Promise((r) => srv.close(r));
 });
 
 // ─────────────────────────────────────────────────────────────
@@ -91,6 +97,11 @@ await group("dockerfile-check", async () => {
   assert("COPY の元が無い・.dockerignore で除かれている、を見つける (--from は見ない)", has(GOOD, { exists: () => false }, "COPY scripts/hc.mjs: リポジトリにありません") && has(GOOD, { ignoreText: "scripts\n" }, ".dockerignore で除かれています") && !has(GOOD, { ignoreText: "scripts\n!scripts/hc.mjs\n" }, ".dockerignore"));
   assert("isIgnored: フォルダ・どの階層でも・戻す", isIgnored("docs/spec", "docs\n") && !isIgnored("docs/spec", "docs\n!docs/spec\n") && isIgnored("a/b/node_modules/x", "**/node_modules\n") && !isIgnored("schemas", "docs\n"));
   assert("URL からの ADD・秘密らしい ENV を見つける", has(GOOD + "\nADD https://example.com/x.tgz /x", {}, "URL から取り込まない") && has(GOOD + "\nENV HARMONY_AUTH_TOKEN=abcdefghijklmnop", {}, "秘密らしい値") && !has(GOOD + "\nENV NODE_ENV=production", {}, "秘密らしい値"));
+  assert("USER root:root・0:0 も root のまま", has(GOOD.replace("USER node", "USER root:root"), { engineNodeMajor: 26 }, "root のまま") && has(GOOD.replace("USER node", "USER 0:0"), { engineNodeMajor: 26 }, "root のまま") && !has(GOOD.replace("USER node", "USER node:node"), { engineNodeMajor: 26 }, "root のまま"));
+  assert("engines より新しい土台は通す (>= の意味)。古い土台は見つける", !has(GOOD, { engineNodeMajor: 24 }, "engines") && has(GOOD, { engineNodeMajor: 28 }, "engines"));
+  assert("JSON の形の COPY を読む", checkDockerfile(GOOD.replace("COPY scripts/hc.mjs ./hc.mjs", 'COPY ["scripts/hc.mjs", "./hc.mjs"]'), { exists: (p) => p === "scripts/hc.mjs" }).length === 0);
+  assert("古い書き方の ENV (空白区切り) の秘密も見つける", has(GOOD + "\nENV API_KEY abcdefghijklmnop", {}, "秘密らしい値"));
+  assert("行の継続の途中のコメント行は読み飛ばす", parseDockerfile("RUN a \\\n  # 途中のコメント\n  && b").length === 1 && !parseDockerfile("RUN a \\\n  # 途中のコメント\n  && b")[0].args.includes("#"));
   const real = spawnSync(process.execPath, [join(__dirname, "dockerfile-check.mjs")], { encoding: "utf8" });
   assert("このリポジトリの Dockerfile は通る", real.status === 0, real.stderr);
 });

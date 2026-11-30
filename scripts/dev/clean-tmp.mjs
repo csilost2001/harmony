@@ -18,10 +18,8 @@ import { fileURLToPath } from "node:url";
 /** いつでも消してよいもの (名前 → 何で作り直せるか) */
 export const REGENERABLE = {
   "e2e-workspaces": "E2E が、実行のたびに作る試験用のワークスペース",
-  "shots-ws": "npm run ui:shots / docs:shots が作る撮影用のワークスペース",
   "bundle-check": "npm run check の「ビルドサイズの予算」が作るビルド",
   coverage: "npm run coverage / coverage:changed の結果",
-  "cov-handlers": "カバレッジの一時の結果",
   perf: "性能の確認用の大きなワークスペース (scripts/dev/make-large-workspace.mjs)",
 };
 /** --screenshots を付けたときだけ消すもの */

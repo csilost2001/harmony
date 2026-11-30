@@ -27,14 +27,15 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       output: {
-        // 図のライブラリ (@xyflow/react と、その依存) を、自分のチャンクに分ける。
+        // 図のライブラリ (@xyflow/react) と、それだけが使う依存 (d3-*・zustand・use-sync-external-store・classcat) を、自分のチャンクに分ける。
         // 分けないと、図を使う画面の共通のコード (useDiagramView) と同じチャンクに入り、ライブラリだけで 1 チャンクの予算 (400 kB) の大半を使う
         // (2026-12 の実測で 398 kB。画面のコードを少し足すだけで、ビルドサイズの予算の検査が落ちる状態だった。#1611)。
         // ライブラリの大きさは版で決まるので、分けておけば、画面のコードの増え方を予算で見張れる。図を使わない画面は、これを読まない (遅延読み込みのまま)
-        advancedChunks: {
-          // ライブラリが使う共通の依存 (React など) は、このチャンクに巻き込まない (巻き込むと、入口がこのチャンクを読むことになり、図を使わない画面でも読み込まれる)
+        codeSplitting: {
+          // ライブラリが使う共通の依存 (React など) は、このチャンクに巻き込まない (巻き込むと、入口がこのチャンクを読むことになり、図を使わない画面でも読み込まれる)。
+          // そのかわり、ライブラリだけが使う依存は、下の test に全部並べる (1 つでも外へ残ると、このチャンクと、残った先のチャンクが互いに読み合う形になり、読む順によって実行時に落ちる)
           includeDependenciesRecursively: false,
-          groups: [{ name: 'diagram-lib', test: /node_modules[\\/]@xyflow[\\/].*\.m?js$/ }], // JS だけ (ライブラリの CSS は入口が読むので、含めると、このチャンクが最初の読み込みに入る)
+          groups: [{ name: 'diagram-lib', test: /node_modules[\\/](@xyflow|d3-[^\\/]+|zustand|use-sync-external-store|classcat)[\\/].*\.m?js$/ }],
         },
       },
     },

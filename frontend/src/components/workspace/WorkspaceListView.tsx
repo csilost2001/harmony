@@ -1,3 +1,4 @@
+import { isPlainEnter } from "../../utils/imeKeys";
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
 import { useNavigate } from "react-router-dom";
 import { mcpBridge } from "../../mcp/mcpBridge";
@@ -101,6 +102,8 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
   const [inspectNameState, setInspectName] = useState<string | null>(null);
   /** 確認したフォルダが空か (harmony.json の無いフォルダのとき)。分からなければ null */
   const [inspectEmpty, setInspectEmpty] = useState<boolean | null>(null);
+  /** 確かめ終わったパス (判定の結果が、どのパスのものか)。入力を変えた直後は、前のパスの判定が残っているので、Enter で開く前に見比べる */
+  const [inspectedPath, setInspectedPath] = useState<string | null>(null);
   const [errorMsgState, setErrorMsg] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
   const [host, setHost] = useState<HostInfo | null>(null);
@@ -148,6 +151,7 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
       const result: WorkspaceInspectResult = await inspectWorkspace(trimmed);
       if (seq !== inflightSeqRef.current) return; // 古い結果は破棄
       setStatus(result.status);
+      setInspectedPath(trimmed);
       setInspectName(result.name ?? null);
       setInspectEmpty(typeof result.empty === "boolean" ? result.empty : null);
       if (result.status === "invalid" && result.reason) {
@@ -286,11 +290,12 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
                   }
                 } else if (e.key === "Tab") {
                   setShowRecent(false);
-                } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                  // Enter: 開けるなら開く。まだ確かめていないなら確かめる。新しく作る (初期化) のは、ボタンで明示して行う
+                } else if (isPlainEnter(e.nativeEvent)) {
+                  // Enter (日本語の変換の確定は除く): いまのパスを確かめ終えていて開けるなら、開く。まだなら、確かめる。新しく作る (初期化) のは、ボタンで明示して行う。
+                  // 判定は、入力を変えても少しの間、前のパスのものが残る。確かめたパスが、いまのパスと同じときだけ開く (確かめていないパスを開かない)
                   e.preventDefault();
                   setShowRecent(false);
-                  if (status === "ready" && !processing) void handleOpen();
+                  if (status === "ready" && inspectedPath === path.trim() && !processing) void handleOpen();
                   else if (path.trim() && status !== "inspecting") void runInspect(path);
                 }
               }}
@@ -442,7 +447,7 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
             data-status="error"
             style={{ padding: "8px 12px", background: "var(--danger-bg, #f8d7da)", borderRadius: "4px", marginBottom: "12px", color: "var(--danger-text, #721c24)" }}
           >
-            <i className="bi bi-x-circle" /> このフォルダを確認できませんでした: {errorMsg}。パスと、フォルダを読む権限、サーバにつながっているかを確かめてください。
+            <i className="bi bi-x-circle" /> このフォルダを確認できませんでした: {(errorMsg ?? "").replace(/。$/, "")}。パスと、フォルダを読む権限、サーバにつながっているかを確かめてください。
           </div>
         )}
 

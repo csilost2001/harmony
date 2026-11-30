@@ -3,7 +3,7 @@
  * (RFC #1284 / メタ #1292 / ISSUE #1298 I-6)
  *
  * 3 段 UI:
- *   1. step="input": 新 id を入力 (EntityIdInput 流用) + 「シミュレーション (preview)」 button
+ *   1. step="input": 新 id を入力 (EntityIdInput 流用) + 「影響の下見 (preview)」 button
  *   2. step="preview": preview RPC 結果表示 (file renames + ref updates 件数 + lock 状態) +
  *      「実行」 / 「再入力」 button
  *   3. step="executing": rename RPC 実行中 (spinner)

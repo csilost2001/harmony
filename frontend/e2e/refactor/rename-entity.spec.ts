@@ -87,7 +87,7 @@ test.describe("Rename entity refactor — Table smoke (#1298 I-6)", { tag: ["@re
     // file rename 1 件 + ref update >=1 件 (shipment-dispatch.json で tableId: "order" 参照)
     const summaryText = await page.getByTestId("rename-entity-preview-summary").textContent();
     expect(summaryText).toMatch(/1.*ファイル名の変更/);
-    expect(summaryText).toMatch(/[1-9].*件の参照更新/);
+    expect(summaryText).toMatch(/[1-9].*件の参照の書き換え/);
 
     // 4. 「実行」 → rename 実行 → URL が新 id に変わる
     const execBtn = page.getByTestId("rename-entity-execute-btn");

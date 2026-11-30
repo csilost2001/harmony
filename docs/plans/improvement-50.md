@@ -92,7 +92,7 @@ category: plan
 |---|---|---|---|---|
 | 48 | `.tmp/` の掃除コマンドと、回帰 E2E のあとの一時フォルダの自動掃除 | 引き継ぎ 94・97 | 済 | `npm run clean:tmp` (既定は一覧だけ。`--apply` で消す)。回帰 E2E は、通ったら試験用のワークスペースを自動で消す。E2E の残骸 3.2 GB を消した |
 | 49 | 配布 image に HEALTHCHECK を足し、Dockerfile の簡易検査を `npm run check` に入れる | 引き継ぎ 99 | 済 | HEALTHCHECK (node の小さなスクリプト) と、`scripts/verify/dockerfile-check.mjs` (`npm run check` に入れた)。**image を作っての確認はしていない** (開発コンテナでは作れない。host で `scripts/smoke-harmony-image.sh`) |
-| 50 | 大きなプロジェクトでの性能・ビルドサイズ・`npm run check` の所要時間を測り直して記録する | 引き継ぎ 91〜93 | 済 | [quality-and-performance-tooling.md](../conventions/quality-and-performance-tooling.md) の「実測の記録」。測り直しで、本番ビルドの最大のチャンクが予算まで 2 kB だったのが見つかり、図のライブラリを別のチャンクに分けた (398 → 332 kB。最初の読み込みは変わらない。本番ビルドで画面を開いて確かめた) |
+| 50 | 大きなプロジェクトでの性能・ビルドサイズ・`npm run check` の所要時間を測り直して記録する | 引き継ぎ 91〜93 | 済 | [quality-and-performance-tooling.md](../conventions/quality-and-performance-tooling.md) の「実測の記録」。測り直しで、本番ビルドの最大のチャンクが予算まで 2 kB だったのが見つかり、図のライブラリを別のチャンクに分け、画像の書き出しのライブラリ (約 320 kB。図を開くたびに読んでいた) は書き出すときに読む形にした (最大のチャンク 398 → 332 kB。図の画面の共通のコード 234 → 34 kB。最初の読み込みは変わらない。本番ビルドで、図の画面と PNG の書き出しを確かめた) |
 
 ## 進めるなかで見つかり、あとの弾で直すもの
 

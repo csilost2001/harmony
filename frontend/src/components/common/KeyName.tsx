@@ -5,5 +5,6 @@
 import "../../styles/keyName.css";
 
 export function KeyName({ children }: { children: string }) {
-  return <code className="hm-key-name">{children}</code>;
+  // 読み上げでは、日本語の欄の名前だけを読む (label の中にあると、「名前name」のように続けて読まれる)。キーは、ポインタを合わせると出る
+  return <code className="hm-key-name" aria-hidden="true" title={`設計の JSON でのキー: ${children}`}>{children}</code>;
 }

@@ -6,7 +6,7 @@
 
 | 検査 | スクリプト | 見るもの |
 |---|---|---|
-| ビルドサイズの予算 | `scripts/verify/bundle-budget.mjs` | 最初に読む JS (入口) 850 kB 以下 / 他の 1 チャンク 400 kB 以下。実測 (2026-12-01): 入口 約 500 kB / 最大のチャンク 約 330 kB (処理フローの編集) / 全体 約 3.7 MB・130 個。図のライブラリ (@xyflow/react) は `frontend/vite.config.ts` で自分のチャンク (`diagram-lib`。約 120 kB) に分けている (分ける前は、図を使う画面の共通のコードと同じチャンクで 398 kB あり、予算まで 2 kB だった。React などの共通の依存は巻き込まない設定にして、最初の読み込みには入れない)。画面は `frontend/src/routing/lazyViews.ts` 経由で遅延読み込みする。画面を静的に import し直すと入口が膨らんで失敗する。`@harmony/shared` は `package.json` の `"sideEffects": false` で、使わない関数が入口に入らない (これを外すと、shared に足した書き出し・取り込み・図などが、すべて入口に入る: 実測 709 kB → 885 kB)。shared に、import しただけで実行される処理 (登録・設定の書き換え) を足すときは、この前提を崩さないこと |
+| ビルドサイズの予算 | `scripts/verify/bundle-budget.mjs` | 最初に読む JS (入口) 850 kB 以下 / 他の 1 チャンク 400 kB 以下。実測 (2026-12-01): 入口 約 500 kB / 最大のチャンク 約 330 kB (処理フローの共通の処理 `processFlow-*.js`) / 全体 約 3.7 MB・133 個。図のライブラリ (@xyflow/react と、それだけが使う依存) は `frontend/vite.config.ts` で自分のチャンク (`diagram-lib`。約 175 kB) に分け、画像の書き出しのライブラリ (html2canvas。約 200 kB) は、書き出すときに初めて読む (`frontend/src/utils/diagramExport.ts` の動的 import)。分ける前は、この 2 つが、図を使う画面の共通のコードと同じチャンクに入って 398 kB あり、予算まで 2 kB だった (いまは、共通のコードは約 34 kB)。React などの共通の依存は巻き込まない設定にして、最初の読み込みには入れない。ライブラリだけが使う依存は、分ける対象に全部並べる (1 つでも外に残ると、チャンクどうしが互いに読み合う形になり、読む順によって実行時に落ちる)。画面は `frontend/src/routing/lazyViews.ts` 経由で遅延読み込みする。画面を静的に import し直すと入口が膨らんで失敗する。`@harmony/shared` は `package.json` の `"sideEffects": false` で、使わない関数が入口に入らない (これを外すと、shared に足した書き出し・取り込み・図などが、すべて入口に入る: 実測 709 kB → 885 kB)。shared に、import しただけで実行される処理 (登録・設定の書き換え) を足すときは、この前提を崩さないこと |
 | 資料の鮮度検査 | `scripts/verify/docs-freshness.mjs` (`npm run check:docs`) | 資料の相対リンク・`npm run` の名前・AGENTS.md の Routing の表と画面の経路 (両方向)・UI 操作リファレンスの対象画面 / ルート / スクリーンショット・CLAUDE.md のスキル表を、実物と突き合わせる。知らせ (`-- --info`): 資料のない画面・古いスクリーンショット (`npm run docs:shots` で撮り直す)・索引にない仕様書。画面を足したら、Routing の表と UI 操作リファレンスを足す |
 | スキーマと型の食い違い | `scripts/verify/types-drift.mjs` | `schemas/v3` の `$defs` と、手書きの `frontend/src/types/v3` の interface の項目名の差。既存の差は `types-drift.baseline.json`。新しい差は失敗。スキーマは設計者の専権なので、直すのは型の側 |
 | フォーカス輪郭の検査 | `scripts/verify/no-new-outline-none.mjs` | キーボードのフォーカスの輪郭を消す宣言 (`outline: none` / `0`) を、ファイルごとに baseline (`no-new-outline-none.baseline.json`) より増やさない。新しい部品は、共通のフォーカスリング (`styles/a11y.css`) に任せる。消すなら、同じ規則に代わりの見た目 (box-shadow・border-color) を書き、`-- --update` で baseline を更新 |
@@ -46,8 +46,8 @@
 | うち重い工程 | frontend 型検査 39 秒 / frontend 単体テスト 37 秒 (4442 件) / frontend lint 35 秒 / backend 単体テスト 12 秒 (1993 件) / 検査スクリプトの試験 9 秒 (216 件) / backend 型検査 5 秒 | 同上。この 6 工程で全体の 9 割 |
 | 回帰 E2E | 約 8 分 (532 件。通過 531・skip 1) | `node scripts/verify/regression-trace-check.mjs --auto-run` |
 | E2E 全体 | 約 16 分 (649 件。並列 2) | `cd frontend && npx playwright test` |
-| 本番ビルド | 入口 503 kB / 最大のチャンク 332 kB (処理フローの編集) / 図のライブラリ 122 kB / 全体 3.7 MB・132 個 | `node scripts/verify/bundle-budget.mjs` |
-| 最初の画面で読む JS | 23 個。図のライブラリは読まない (画面フロー・ER 図を開いたときに読む) | 本番ビルドを backend から配り (`HARMONY_STATIC_DIR`)、ブラウザで開いて確かめた |
+| 本番ビルド | 入口 503 kB / 最大のチャンク 332 kB (処理フローの共通の処理) / 図のライブラリ 約 175 kB / 画像の書き出しのライブラリ 約 200 kB (書き出すときだけ) / 図の画面の共通のコード 34 kB / 全体 3.7 MB・133 個 | `node scripts/verify/bundle-budget.mjs` |
+| 最初の画面で読む JS | 23 個。図のライブラリは読まない (画面フロー・ER 図を開いたときに読む)。画像の書き出しのライブラリは、図を開いても読まず、PNG を書き出したときに読む | 本番ビルドを backend から配り (`HARMONY_STATIC_DIR`)、ブラウザで開いて確かめた |
 | backend の起動 | 約 0.5 秒 (接続を受けられるまで。ワークスペース固定・retail) | `/health` の `startupMs` |
 | 大きなプロジェクト (画面 約 300・処理フロー 約 150・テーブル 約 170) で、画面を開いたときの backend への問い合わせ | ダッシュボード 56 回 / 画面一覧 25 / テーブル一覧 24 / 処理フロー一覧 30 / ER 図 21 / 設計書 13 / 画面デザイナ 33 / 画面項目 60 / 処理フロー編集 65 / テーブル編集 36 (どれも、設計の数に比例しない) | `cd frontend && npx playwright test e2e/perf-large-project.spec.ts` (19 件通過) |
 | `designer__get_project_context` (上と同じ規模) | 約 1.5 秒 (点検と直近の変更の走査を含む) | 第 2 弾のレビューでの実測 |
