@@ -24,6 +24,7 @@ export const ERROR_CODES = {
   INVALID_ARGS: "引数の誤り (必須の引数がない・型が違う・値が決まりに合わない)",
   UNKNOWN_TOOL: "その名前の tool がない",
   NOT_ALLOWED: "この接続では使えない tool (読み取り専用・拒否リスト・プロファイル)",
+  CONFLICT: "いまの状態ではできない (編集中のセッションがある・ほかの保存と競合した)",
   WORKSPACE_UNSET: "ワークスペースが選ばれていない",
   NOT_FOUND: "指定した設計・工程などが見つからない",
   TIMEOUT: "時間切れ (処理は裏で続いていることがある)",
@@ -37,7 +38,7 @@ const num = (raw: string | undefined, dflt: number, min: number): number => {
   return Number.isFinite(n) && n >= min ? Math.floor(n) : dflt;
 };
 /** tool 1 回の時間切れ (ミリ秒)。0 で無効 */
-export const toolTimeoutMs = (env: NodeJS.ProcessEnv = process.env): number => (env.HARMONY_MCP_TOOL_TIMEOUT_MS === "0" ? 0 : num(env.HARMONY_MCP_TOOL_TIMEOUT_MS, 120_000, 100));
+export const toolTimeoutMs = (env: NodeJS.ProcessEnv = process.env): number => (env.HARMONY_MCP_TOOL_TIMEOUT_MS === "0" ? 0 : num(env.HARMONY_MCP_TOOL_TIMEOUT_MS, 120_000, 1));
 /** 読み取りの tool の応答の上限 (文字数)。0 で無効 */
 export const maxResponseChars = (env: NodeJS.ProcessEnv = process.env): number => (env.HARMONY_MCP_MAX_RESPONSE_CHARS === "0" ? 0 : num(env.HARMONY_MCP_MAX_RESPONSE_CHARS, 2_000_000, 1000));
 
@@ -46,12 +47,16 @@ export const codeTag = (code: ErrorCodeName, tool: string): string => ` [code: $
 /** すでに code の印が付いているか (二重に付けない) */
 export const hasCodeTag = (text: string): boolean => /\[code: [A-Z_]+, tool: [^\]]*\]\s*$/.test(text);
 
-/** エラーの文から、code を決める (handler が code を決めていない失敗用)。分からなければ INTERNAL */
+/**
+ * エラーの文から、code を決める (handler が code を決めていない失敗用)。分からなければ INTERNAL。
+ * NOT_ALLOWED は、ここでは決めない: 接続の設定で断ったかどうかは、断った場所 (mcpServer の権限・プロファイルの確認) が知っている。
+ * handler は、接続の設定と関係のない失敗 (ファイルを読めない・編集中) にも JSON-RPC の -32600 を使うので、-32600 だけでは決められない
+ */
 export function classifyError(message: string, jsonRpcCode?: number): ErrorCodeName {
   if (jsonRpcCode === -32601) return "UNKNOWN_TOOL";
-  if (/見つかりません|ありません。?$|存在しません|not found/i.test(message) && jsonRpcCode !== -32602) return "NOT_FOUND";
-  if (jsonRpcCode === -32602) return /見つかりません|存在しません/.test(message) ? "NOT_FOUND" : "INVALID_ARGS";
-  if (jsonRpcCode === -32600) return "NOT_ALLOWED";
+  if (/編集中の?セッション|編集中のため|競合|衝突|ロックされて|ほかの保存/.test(message)) return "CONFLICT";
+  if (/見つかりません|存在しません|not found/i.test(message)) return "NOT_FOUND";
+  if (jsonRpcCode === -32602) return "INVALID_ARGS";
   return "INTERNAL";
 }
 
@@ -60,9 +65,10 @@ const TYPE_LABEL: Record<string, string> = { string: "文字列", number: "数�
 const matchesType = (v: unknown, t: string): boolean => {
   switch (t) {
     case "string": return typeof v === "string";
-    case "number": return typeof v === "number" && Number.isFinite(v);
-    case "integer": return typeof v === "number" && Number.isInteger(v);
-    case "boolean": return typeof v === "boolean";
+    // 数値・真偽値を文字列で渡す AI クライアントがある ("5"・"true")。これまで通っていた呼び出しを断らないよう、形が合えば通す (handler は、数値・真偽値でなければ既定の値で動く)
+    case "number": return (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)));
+    case "integer": return (typeof v === "number" && Number.isInteger(v)) || (typeof v === "string" && /^-?\d+$/.test(v.trim()));
+    case "boolean": return typeof v === "boolean" || v === "true" || v === "false";
     case "object": return !!v && typeof v === "object" && !Array.isArray(v);
     case "array": return Array.isArray(v);
     case "null": return v === null;
@@ -80,7 +86,8 @@ export function validateArgs(tool: GuardTool, args: Record<string, unknown>): st
   const props = schema.properties && typeof schema.properties === "object" ? schema.properties : {};
   const required = Array.isArray(schema.required) ? schema.required.filter((x): x is string => typeof x === "string") : [];
   const problems: string[] = [];
-  const missing = required.filter((k) => args[k] === undefined || args[k] === null);
+  // 無い = キーが無い (undefined)。null は「渡した」として handler に任せる (null に意味を持たせている引数を、ここで断らない)
+  const missing = required.filter((k) => args[k] === undefined);
   if (missing.length) problems.push(`必須の引数がありません: ${missing.join("、")}`);
   for (const [k, v] of Object.entries(args)) {
     if (v === undefined || v === null || !Object.hasOwn(props, k)) continue;
@@ -124,7 +131,8 @@ export function capResponse(tool: GuardTool | undefined, name: string, result: u
   const size = (r.content ?? []).reduce((n, c) => n + (typeof c.text === "string" ? c.text.length : 0), 0);
   if (size <= limit) return result;
   const props = Object.keys(((tool?.inputSchema ?? {}) as { properties?: Record<string, unknown> }).properties ?? {});
-  const narrowing = props.filter((p) => /^(limit|offset|ids?|.*Ids?|kind|kinds|query|section|sections|format|include.*|only.*|since|path|actionId|stepId|max.*)$/.test(p));
+  // 1 つを指す id (processFlowId など) は、絞り込みではない (それを渡した結果が大きい)。複数の id・件数・章・種類・期間だけを案内する
+  const narrowing = props.filter((p) => /^(limit|offset|ids|.*Ids|kinds?|query|chapters?|sections?|include.*|only.*|since|actionId|stepId|max.*)$/.test(p));
   return {
     content: [{ type: "text", text: `エラー: ${name} の応答が大きすぎます (${size.toLocaleString("en-US")} 文字。上限 ${limit.toLocaleString("en-US")} 文字)。${narrowing.length ? `引数で絞って呼び直してください (絞り込みに使える引数: ${narrowing.join("、")})` : "対象を 1 つずつ読む tool (get_* / list_* で id を調べてから) に分けてください"}。上限は、サーバの HARMONY_MCP_MAX_RESPONSE_CHARS で変えられます${codeTag("RESPONSE_TOO_LARGE", name)}` }],
     isError: true,

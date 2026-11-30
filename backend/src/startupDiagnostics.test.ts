@@ -35,6 +35,16 @@ describe("起動時の自己診断", () => {
     expect(summarizeDiagnostics(Object.values(d)).failed).toBe(6);
   });
 
+  it("接続トークンの基準は 32 文字 (wsBridge の警告・仕様書と同じ)。ログのフォルダを作れなかった (空文字) ときも NG として知らせる", () => {
+    const short = byName(runStartupDiagnostics({ env: { HARMONY_AUTH_TOKEN: "x".repeat(20) }, logDir: "", docsRoot: REPO }));
+    expect(short["auth-token"].ok).toBe(false);
+    expect(short["auth-token"].detail).toContain("32 文字以上");
+    expect(short["log-dir"].ok).toBe(false);
+    expect(short["log-dir"].detail).toContain("ログのフォルダ に書けません");
+    expect(byName(runStartupDiagnostics({ env: { HARMONY_AUTH_TOKEN: "x".repeat(32) }, logDir: null, docsRoot: REPO }))["auth-token"].ok).toBe(true);
+    expect(fs.readFileSync(path.join(REPO, "docs/spec/server-security.md"), "utf-8")).toContain("32 文字以上");
+  });
+
   it("資料の場所はあるが、フォルダが足りないときは、足りないものを書く。logDir: null なら確かめない", () => {
     const partial = fs.mkdtempSync(path.join(os.tmpdir(), "diag-docs-"));
     try {

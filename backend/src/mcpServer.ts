@@ -126,6 +126,8 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
       return { ...r, content: [{ ...r.content[0], text: tagged(first, classifyError(first)) }, ...r.content.slice(1)] } as T;
     };
 
+    // 接続の設定 (権限・プロファイル) で断ったかどうか。断った場所でしか分からないので、ここで覚える (code は NOT_ALLOWED)
+    let checkingAccess = true;
     try {
       // 読み取り専用・拒否リストの設定 (HARMONY_MCP_MODE / HARMONY_MCP_DENY) で使えない tool は、ここで拒否する (断った呼び出しも、集計に残る)
       assertToolAllowed(name, mcpEnv, argRecord);
@@ -135,6 +137,7 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
         throw new McpError(ErrorCode.InvalidRequest, `${name} は、この接続のプロファイル (${profiles.join(", ")}) では使えません。全部使うには、接続の URL の ?profile= を外してください`);
       }
       // tool の詳細は、この接続で使える tool (拒否・読み取り専用の入口で使えないものを除く) だけを出す。ワークスペースがなくても使える
+      checkingAccess = false;
       // 引数の「無い・型が違う」は、どの tool でも同じ形の文で断る (handler に渡す前)。知らない tool は、下の「未知のツール」に任せる
       if (toolDef) {
         const problem = validateArgs(toolDef, argRecord);
@@ -201,21 +204,36 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
       const sessionTarget = /^editSession__/.test(name) && typeof argRecord.editSessionId === "string" ? wsBridge.describeEditSession(sessionId, argRecord.editSessionId) : undefined;
       // 作業先 (root) は、呼び出しの最初に決めたものを最後まで使う。実行中に画面でワークスペースを切り替えても、この呼び出しの読み書きは、始めたときのワークスペースのまま
       const timeoutMs = toolTimeoutMs(mcpEnv);
+      // AI の書き込みの tool は、監査ログに残す (失敗した呼び出しは、残さない。isError の結果も除く)
+      const recordWrite = (result: unknown): void => {
+        if (isReadOnlyTool(name) || (result as { isError?: boolean }).isError || /^(editSession__(list|fetch)|designer__(list|get|find|check|export|generate|analyze)_|designer__report_confusion$)/.test(name)) return;
+        const resultText = (result as { content?: Array<{ text?: unknown }> }).content?.map((x) => (typeof x.text === "string" ? x.text : "")).join("\n") ?? "";
+        const hasApply = !!(toolDef?.inputSchema as { properties?: Record<string, unknown> } | undefined)?.properties && "apply" in ((toolDef!.inputSchema as { properties: Record<string, unknown> }).properties);
+        if (isAiDryRun(argRecord, hasApply) || isAiNoWrite(name, argRecord, resultText)) return;
+        const d = describeAiTool(name, argRecord, resultText, sessionTarget);
+        void recordAudit(root, { actor: "AI", action: `AI が ${name.replace(/^designer__/, "")} を実行した`, ...d, via: "ai" });
+        scheduleIssueCheck(root);
+        wsBridge.broadcast({ wsId: root, event: "opsChanged", data: { scope: "ai" } });
+      };
       for (const handler of dispatchers) {
-        const raw = await withTimeout(Promise.resolve(handler(name, argRecord, root, sessionId)), timeoutMs, name);
+        const pending = Promise.resolve(handler(name, argRecord, root, sessionId));
+        let raw: Awaited<typeof pending>;
+        try {
+          raw = await withTimeout(pending, timeoutMs, name);
+        } catch (e) {
+          // 時間切れで待つのをやめても、handler は裏で続く。あとで書き込みが済んだら、監査ログと画面への知らせは残す (変更の記録から漏らさない)
+          if (e instanceof ToolTimeoutError) {
+            void pending.then((late) => {
+              if (late === null || late === undefined) return;
+              recordWrite(late);
+              logInfo("mcp", "tool-late", { tool: name.slice(0, 80), ok: !(late as { isError?: boolean }).isError, ms: Date.now() - startedAt });
+            }).catch((lateErr: unknown) => { logInfo("mcp", "tool-late", { tool: name.slice(0, 80), ok: false, ms: Date.now() - startedAt, error: errorSummary(lateErr instanceof Error ? lateErr.message : lateErr) }); });
+          }
+          throw e;
+        }
         if (raw !== null && raw !== undefined) {
           const result = tagResult(withDeprecationNotice(toolDef, capResponse(toolDef, name, raw, maxResponseChars(mcpEnv)))) as typeof raw;
-          // AI の書き込みの tool は、監査ログに残す (失敗した呼び出しは、残さない。isError の結果も除く)
-          if (!isReadOnlyTool(name) && !(result as { isError?: boolean }).isError && !/^(editSession__(list|fetch)|designer__(list|get|find|check|export|generate|analyze)_|designer__report_confusion$)/.test(name)) {
-            const resultText = (result as { content?: Array<{ text?: unknown }> }).content?.map((x) => (typeof x.text === "string" ? x.text : "")).join("\n") ?? "";
-            const hasApply = !!(toolDef?.inputSchema as { properties?: Record<string, unknown> } | undefined)?.properties && "apply" in ((toolDef!.inputSchema as { properties: Record<string, unknown> }).properties);
-            if (!isAiDryRun(argRecord, hasApply) && !isAiNoWrite(name, argRecord, resultText)) {
-              const d = describeAiTool(name, argRecord, resultText, sessionTarget);
-              void recordAudit(root, { actor: "AI", action: `AI が ${name.replace(/^designer__/, "")} を実行した`, ...d, via: "ai" });
-              scheduleIssueCheck(root);
-              wsBridge.broadcast({ wsId: root, event: "opsChanged", data: { scope: "ai" } });
-            }
-          }
+          recordWrite(raw);
           // どの tool がよく失敗するか・遅いかを後で集計できるよう、呼び出しを 1 行残す (引数・結果は残さない。npm run mcp:report)
           const failed = !!(result as { isError?: boolean }).isError;
           logInfo("mcp", "tool", { tool: name.slice(0, 80), ok: !failed, ms: Date.now() - startedAt, ...(failed ? { error: errorSummary((result as { content?: Array<{ text?: unknown }> }).content?.[0]?.text) } : {}) });
@@ -236,7 +254,7 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
       if (err instanceof McpError) {
         // 「直し方」と code を添えて投げ直す (McpError の文には "MCP error -32602: " が付くので、外してから)
         const plain = err.message.replace(/^MCP error -?\d+: /, "");
-        const code = classifyError(plain, err.code);
+        const code: ErrorCodeName = checkingAccess ? "NOT_ALLOWED" : classifyError(plain, err.code);
         // 同じ McpError の文を書き換えて投げ直す。接頭辞 ("MCP error -32602: ") は付けない: 文はそのまま AI のクライアントへ送られ、クライアントの側が接頭辞を付けるので、ここで付けると二重になる
         err.message = tagged(withHint(plain), code);
         (err as { data?: unknown }).data = { ...(err.data && typeof err.data === "object" ? err.data : {}), code, tool: name };

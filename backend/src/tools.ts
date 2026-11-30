@@ -474,7 +474,7 @@ export const tools = [
     description: "生成したテストが、テスト観点表 (designer__get_test_viewpoints) の何 % を覆うかを数える。record_generation で記録された生成物のうち、パスに test / spec を含むものの本文に、観点の ID が書かれているかで見る。観点ごとの覆い方・覆っていない観点を返す。screenIds / flowIds で対象を絞れる (一方だけ指定したら、もう一方は対象にしない)。",
     inputSchema: {
       type: "object" as const,
-      properties: { screenIds: { type: "array", items: { type: "string" } }, flowIds: { type: "array", items: { type: "string" } } },
+      properties: { screenIds: { type: ["array", "string"], items: { type: "string" } }, flowIds: { type: ["array", "string"], items: { type: "string" } } },
       required: [],
     },
   },
@@ -712,8 +712,8 @@ export const tools = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        screenIds: { type: "array", items: { type: "string" }, description: "この画面だけに絞る (省略時は全画面)" },
-        flowIds: { type: "array", items: { type: "string" }, description: "この処理フローだけに絞る (省略時は全処理)" },
+        screenIds: { type: ["array", "string"], items: { type: "string" }, description: "この画面だけに絞る (省略時は全画面)" },
+        flowIds: { type: ["array", "string"], items: { type: "string" }, description: "この処理フローだけに絞る (省略時は全処理)" },
         since: { type: "string", description: "ISO の日時。この時刻より後に変わった画面・処理フローだけに絞る (変更の影響を受ける観点だけを作り直す。screenIds / flowIds と一緒なら積。規約の変更で変わる観点は拾わない)" },
         format: { type: "string", enum: ["json", "csv"], description: "既定は json (入力値つき)" },
         scaffold: { type: "string", enum: ["vitest", "jest", "playwright"], description: "指定すると、観点からテストの雛形 (題名・入力・期待結果を持つ未実装のテスト) のファイル一覧を返す" },
@@ -751,7 +751,7 @@ export const tools = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        tableIds: { type: "array", items: { type: "string" }, description: "対象のテーブル (省略時は全テーブル)" },
+        tableIds: { type: ["array", "string"], items: { type: "string" }, description: "対象のテーブル (省略時は全テーブル)" },
         rowsPerTable: { type: "number", description: "1 テーブルの行数 (既定 10、上限 1000)" },
         seed: { type: "number" },
         nulls: { type: "boolean", description: "NULL を許す列に、ときどき NULL を入れる" },
@@ -1309,7 +1309,8 @@ export const tools = [
           description: "指定すると、その工程の配下 (subSteps、入れ子) に追加する。親の本体の処理のあと、配列順に実行される (docs/spec/process-flow-substeps.md)。省略時はアクション直下。",
         },
       },
-      required: ["processFlowId", "actionId", "kind", "description"],
+      // description は、無ければ空で足す (handler は省略を受け付けている)
+      required: ["processFlowId", "actionId", "kind"],
     },
   },
   {
@@ -1793,7 +1794,8 @@ export const tools = [
         key: { type: "string", description: "steps / responseTypes 用キー" },
         value: { type: "string", description: "fieldTypes:kind / triggers:value / dbOperations:value" },
       },
-      required: ["type", "namespace"],
+      // namespace は、steps / responseTypes で名前空間つきの拡張を消すときだけ使う (fieldTypes / triggers / dbOperations は読まない)
+      required: ["type"],
     },
   },
 

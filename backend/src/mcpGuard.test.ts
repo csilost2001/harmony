@@ -51,14 +51,15 @@ describe("validateArgs (引数の「無い・型が違う」)", () => {
     expect(validateArgs(TOOL, { id: "a", limit: 3, apply: true, data: {}, ids: [], any: 5, multi: 1, extra: "x" })).toBeNull();
     expect(validateArgs({ name: "designer__none" }, {})).toBeNull();
   });
-  it("必須の引数が無い (null も無い扱い): tool 名・必須・使える引数を書く", () => {
-    const m = validateArgs(TOOL, { id: null })!;
+  it("必須の引数が無い: tool 名・必須・使える引数を書く。null は「渡した」として handler に任せる", () => {
+    expect(validateArgs(TOOL, { id: null })).toBeNull();
+    const m = validateArgs(TOOL, {})!;
     expect(m).toContain("designer__x: 必須の引数がありません: id");
     expect(m).toContain("必須: id");
     expect(m).toContain("使える引数: id、limit、apply、data、ids、any、multi");
   });
   it("型が違う: 引数の名前・求める型・渡された型を書く。まとめて 1 つの文にする", () => {
-    const m = validateArgs(TOOL, { id: 5, limit: "3", apply: "true", data: [], ids: {}, multi: true })!;
+    const m = validateArgs(TOOL, { id: 5, limit: "abc", apply: "yes", data: [], ids: {}, multi: true })!;
     expect(m).toContain("引数「id」は 文字列 で指定してください (渡されたのは 数値)");
     expect(m).toContain("引数「limit」は 数値 で指定してください (渡されたのは 文字列)");
     expect(m).toContain("引数「apply」は 真偽値 (true / false) で指定してください");
@@ -68,6 +69,11 @@ describe("validateArgs (引数の「無い・型が違う」)", () => {
   });
   it("NaN・Infinity は数値として通さない", () => {
     expect(validateArgs(TOOL, { id: "a", limit: Number.NaN })).toContain("引数「limit」");
+  });
+  it("数値・真偽値を文字列で渡す呼び出し (\"5\"・\"true\") は断らない (これまで通っていた。handler が既定の値で動く)", () => {
+    expect(validateArgs(TOOL, { id: "a", limit: "5", apply: "true" })).toBeNull();
+    expect(validateArgs(TOOL, { id: "a", limit: " 2.5 ", apply: "false" })).toBeNull();
+    expect(validateArgs(TOOL, { id: "a", limit: "" })).toContain("引数「limit」");
   });
 });
 
@@ -98,12 +104,21 @@ describe("時間切れ・応答の上限・code・廃止予定 (単体)", () => 
     expect(capResponse(read, read.name, big, 5000)).toBe(big);
     expect(capResponse(read, read.name, big, 0)).toBe(big);
     expect(capResponse(undefined, "designer__update_table", big, 1000)).toBe(big);
+    // 絞り込みの案内: 1 つを指す id は出さず、章・複数の id・件数を出す
+    const doc = tools.find((t) => t.name === "designer__get_design_document")!;
+    expect((capResponse(doc, doc.name, big, 1000) as { content: Array<{ text: string }> }).content[0].text).toMatch(/絞り込みに使える引数: [^)]*chapter/);
+    const flow = tools.find((t) => t.name === "designer__get_process_flow")!;
+    const flowText = (capResponse(flow, flow.name, big, 1000) as { content: Array<{ text: string }> }).content[0].text;
+    expect(flowText).not.toContain("processFlowId");
   });
   it("classifyError と code の印", () => {
     expect(classifyError("未知のツール: x", -32601)).toBe("UNKNOWN_TOOL");
     expect(classifyError("tableId は必須です", -32602)).toBe("INVALID_ARGS");
     expect(classifyError("テーブル「x」が見つかりません", -32602)).toBe("NOT_FOUND");
-    expect(classifyError("この接続のプロファイルでは使えません", -32600)).toBe("NOT_ALLOWED");
+    // -32600 は、接続の設定と関係のない失敗にも使われる。NOT_ALLOWED は、断った場所 (mcpServer) が決める
+    expect(classifyError("harmony.json を読めません (EACCES)。", -32600)).toBe("INTERNAL");
+    expect(classifyError("cart は編集中のセッションがあるため、書き戻せません", -32600)).toBe("CONFLICT");
+    expect(classifyError("この操作をする権限がありません")).toBe("INTERNAL");
     expect(classifyError("ENOSPC: no space left")).toBe("INTERNAL");
     const t = `エラー${codeTag("INTERNAL", "designer__x")}`;
     expect(hasCodeTag(t)).toBe(true);
@@ -148,6 +163,48 @@ describe("MCP サーバを通した呼び出し", () => {
     expect(ok.failed).toBe(false);
     expect(ok.text).not.toContain("[code:");
   });
+  it("宣言より handler が緩かった呼び出しを、引数の検査が断らない (レビューで見つかった 3 つの回帰)", async () => {
+    // add_step: description は省略できる
+    const added = await callText(c, "designer__add_step", { processFlowId: "cart-add", actionId: "act-001", kind: "other" });
+    expect(added.failed, added.text).toBe(false);
+    // 名前空間を読まない種類の拡張は、namespace なしで消せる
+    const ext = await callText(c, "designer__add_trigger_extension", { namespace: "rv", value: "rvtrig", label: "RV" });
+    expect(ext.failed, ext.text).toBe(false);
+    const removed = await callText(c, "designer__remove_extension", { type: "triggers", value: "rvtrig" });
+    expect(removed.failed, removed.text).toBe(false);
+    // id の一覧は、文字列 1 つでも受ける
+    const vp = await callText(c, "designer__get_test_viewpoints", { screenIds: "cart-confirm" });
+    expect(vp.failed, vp.text).toBe(false);
+    const td = await callText(c, "designer__generate_test_data", { tableIds: "cart-item" });
+    expect(td.failed, td.text).toBe(false);
+    // 数値を文字列で渡しても断らない
+    expect((await callText(c, "designer__list_designs", { kind: "view", limit: "5" })).failed).toBe(false);
+  });
+
+  it("接続の設定で断ったときだけ NOT_ALLOWED (読み取り専用の入口で、書き込みの tool)", async () => {
+    const server = createMcpServer(SESSION, [], "full", { forceReadonly: true });
+    const client = new Client({ name: "t", version: "0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a), client.connect(b)]);
+    try {
+      const r = await callText(client, "designer__add_table", { physicalName: "x", name: "x" });
+      expect(r.failed).toBe(true);
+      expect(r.text).toContain("[code: NOT_ALLOWED, tool: designer__add_table]");
+    } finally { await client.close(); await server.close(); }
+  });
+
+  it("時間切れ: 待つのをやめて TIMEOUT を返す (処理は裏で終わり、あとの呼び出しは通る)", async () => {
+    const prev = process.env.HARMONY_MCP_TOOL_TIMEOUT_MS;
+    process.env.HARMONY_MCP_TOOL_TIMEOUT_MS = "1";
+    try {
+      const r = await callText(c, "designer__get_project_context", {});
+      expect(r.failed).toBe(true);
+      expect(r.text).toContain("秒たっても終わらないので、待つのをやめました");
+      expect(r.text).toContain("[code: TIMEOUT, tool: designer__get_project_context]");
+    } finally { if (prev === undefined) delete process.env.HARMONY_MCP_TOOL_TIMEOUT_MS; else process.env.HARMONY_MCP_TOOL_TIMEOUT_MS = prev; }
+    expect((await callText(c, "designer__get_project_context", {})).failed).toBe(false);
+  });
+
   it("ワークスペースが選ばれていない接続: WORKSPACE_UNSET", async () => {
     const session = `${SESSION}-unset`;
     wsConnect(session);

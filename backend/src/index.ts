@@ -192,7 +192,7 @@ async function main() {
 
   // 起動時の自己診断と、起動にかかった時間 (プロセスの開始から、接続を受けられるまで)。失敗しても起動は止めない
   try {
-    const diag = runStartupDiagnostics({ logDir: getLogDir() });
+    const diag = runStartupDiagnostics({ logDir: getLogDir() ?? "" }) // ログのフォルダを作れなかったとき (null) も、NG として知らせる;
     const startupMs = Math.round(process.uptime() * 1000);
     const budget = startupBudgetMs();
     const summary = summarizeDiagnostics(diag);

@@ -16,7 +16,7 @@ export interface DiagnosticItem { name: string; ok: boolean; detail: string }
 export interface StartupDiagnosticsOptions {
   env?: NodeJS.ProcessEnv;
   nodeVersion?: string;
-  /** ログのフォルダ (書けるかを確かめる)。null なら確かめない */
+  /** ログのフォルダ (書けるかを確かめる)。null なら確かめない。空文字は「フォルダを作れなかった」(NG として知らせる) */
   logDir?: string | null;
   docsRoot?: string | null;
   toolNames?: readonly string[];
@@ -24,6 +24,8 @@ export interface StartupDiagnosticsOptions {
 
 /** 起動に求める Node のメジャー版 (package.json の engines と同じ) */
 export const REQUIRED_NODE_MAJOR = 26;
+/** 接続トークンの長さの下限 (wsBridge の起動時の警告・docs/spec/server-security.md と同じ) */
+export const MIN_AUTH_TOKEN_LENGTH = 32;
 /** 起動にかかってよい時間の目安 (ミリ秒)。超えたら警告を 1 行残す。HARMONY_STARTUP_BUDGET_MS で変えられる */
 export const startupBudgetMs = (env: NodeJS.ProcessEnv = process.env): number => {
   const n = Number(env.HARMONY_STARTUP_BUDGET_MS);
@@ -61,7 +63,7 @@ export function runStartupDiagnostics(opts: StartupDiagnosticsOptions = {}): Dia
   const mode = env.HARMONY_MCP_MODE;
   add("mcp-mode", mode === undefined || mode === "" || mode === "full" || mode === "readonly", mode && mode !== "full" && mode !== "readonly" ? `HARMONY_MCP_MODE「${mode}」は知らない値です (full / readonly)。full として動いています` : `MCP の権限: ${mode || "full"}`);
   const token = env.HARMONY_AUTH_TOKEN;
-  add("auth-token", token === undefined || token.length >= 16, token === undefined ? "接続トークンなし (この PC の中だけで使う設定)" : token.length >= 16 ? "接続トークンあり" : "HARMONY_AUTH_TOKEN が短すぎます (16 文字以上にしてください。推測されやすいトークンは、守りになりません)");
+  add("auth-token", token === undefined || token.length >= MIN_AUTH_TOKEN_LENGTH, token === undefined ? "接続トークンなし (この PC の中だけで使う設定)" : token.length >= MIN_AUTH_TOKEN_LENGTH ? "接続トークンあり" : `HARMONY_AUTH_TOKEN が短すぎます (${MIN_AUTH_TOKEN_LENGTH} 文字以上にしてください。推測されやすいトークンは、守りになりません)`);
 
   const tmpFree = (() => { try { const s = fs.statfsSync(os.tmpdir()); return s.bavail * s.bsize; } catch { return null; } })();
   if (tmpFree !== null) add("disk", tmpFree > 200 * 1024 * 1024, tmpFree > 200 * 1024 * 1024 ? `一時フォルダの空き ${(tmpFree / 1024 / 1024 / 1024).toFixed(1)} GB` : `一時フォルダの空きが ${(tmpFree / 1024 / 1024).toFixed(0)} MB しかありません。保存・書き出しが失敗することがあります`);
