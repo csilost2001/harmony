@@ -1309,8 +1309,7 @@ export const tools = [
           description: "指定すると、その工程の配下 (subSteps、入れ子) に追加する。親の本体の処理のあと、配列順に実行される (docs/spec/process-flow-substeps.md)。省略時はアクション直下。",
         },
       },
-      // description は、無ければ空で足す (handler は省略を受け付けている)
-      required: ["processFlowId", "actionId", "kind"],
+      required: ["processFlowId", "actionId", "kind"], // description は、無ければ空で足す (handler は省略を受け付けている)
     },
   },
   {
@@ -1794,8 +1793,7 @@ export const tools = [
         key: { type: "string", description: "steps / responseTypes 用キー" },
         value: { type: "string", description: "fieldTypes:kind / triggers:value / dbOperations:value" },
       },
-      // namespace は、steps / responseTypes で名前空間つきの拡張を消すときだけ使う (fieldTypes / triggers / dbOperations は読まない)
-      required: ["type"],
+      required: ["type"], // namespace は、steps / responseTypes で名前空間つきの拡張を消すときだけ使う (ほかの種類は読まない)
     },
   },
 

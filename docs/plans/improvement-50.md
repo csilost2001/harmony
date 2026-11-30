@@ -94,6 +94,10 @@ category: plan
 | 49 | 配布 image に HEALTHCHECK を足し、Dockerfile の簡易検査を `npm run check` に入れる | 引き継ぎ 99 | 未 |  |
 | 50 | 大きなプロジェクトでの性能・ビルドサイズ・`npm run check` の所要時間を測り直して記録する | 引き継ぎ 91〜93 | 未 |  |
 
+## 進めるなかで見つかり、あとの弾で直すもの
+
+- **`AppShell.workspaceRestore.test.tsx` の「initial restore が失敗したら…workspace select へ戻す」が、全体の実行で時々失敗する** (第 1 弾のレビューと第 2 弾の一括検証で 1 回ずつ。単独 3 回と全体のやり直しでは通る)。第 3 弾 (試験の信頼性) で原因を調べて直す
+
 ## 進めるなかで見つかり、判断が要るもの
 
 - **三項演算子 (`? :`)**: [process-flow-expression-language.md](../spec/process-flow-expression-language.md) §5 は「許容されない構文」としているが、サンプル (retail・diary ほか 8 ファイル) は以前から式に使っていて、画面の検査・コード生成も通している。仕様とサンプルのどちらを正とするかは、式の言語の決めごとなので、設計者に確かめる (第 1 弾では、どちらも変えていない。diary の `COALESCE` の直しは、既存のサンプルと同じ書き方にした)
