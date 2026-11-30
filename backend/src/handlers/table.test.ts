@@ -228,6 +228,21 @@ describe("designer__add_table / update_table / remove_table は v3 の harmony.j
     expect(ddl).toContain('CREATE TABLE "customers"');
   });
 
+  it("generate_ddl は、DDL を出せない (物理名なし) テーブルを指す外部キーをコメントにし、知らない dialect は 1 行目で知らせる", async () => {
+    const broken = idOf(await text("designer__add_table", { physicalName: "expenses", name: "経費" }));
+    await text("designer__update_table", { tableId: broken, definition: { id: broken, physicalName: "expenses", name: "経費", columns: [{ id: "c1", name: "金額", dataType: "INTEGER" }] } });
+    const child = idOf(await text("designer__add_table", { physicalName: "receipts", name: "領収書" }));
+    await text("designer__update_table", { tableId: child, definition: {
+      id: child, physicalName: "receipts", name: "領収書",
+      columns: [{ id: "r1", physicalName: "expense_id", name: "経費", dataType: "INTEGER" }],
+      constraints: [{ kind: "foreignKey", id: "fk-exp", physicalName: "fk_receipts_expense", columnIds: ["r1"], referencedTableId: broken, referencedColumnIds: ["c1"] }],
+    } });
+    const ddl = (await handleExportTool("designer__generate_ddl", { dialect: "db2" }, ROOT, "s") as { content: Array<{ text: string }> }).content[0].text;
+    expect(ddl).toContain("-- DB の種類: standard (指定の「db2」は対応していないので標準 SQL");
+    expect(ddl).toContain("-- 外部キー fk_receipts_expense (receipts): 参照先のテーブルの DDL を出せなかったので、出していません");
+    expect(ddl).not.toContain("FOREIGN KEY");
+  });
+
   it("generate_ddl は、全テーブルのとき、外部キーを全部の CREATE TABLE のあとに出す (参照先があとに並んでいても、上から流せる。#1598)", async () => {
     // 参照する側 (orders) を先に作る
     const child = idOf(await text("designer__add_table", { physicalName: "orders", name: "注文" }));

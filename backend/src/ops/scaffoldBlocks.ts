@@ -154,18 +154,30 @@ export function dbMajorOf(db: string, version: string): string {
   return /^(mysql|mariadb)$/i.test(db) ? parts.slice(0, 2).join(".") : parts[0];
 }
 
+/** メジャー版の大小 (数字の並びとして比べる。8.4 > 8.0、16 > 15) */
+function compareMajor(a: string, b: string): number {
+  const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
 /**
  * アプリのファイルに書かれている DB の版と、techStack の版 (これから雛形が入れる版) で、メジャー版が違うとき、その組を返す (#1592)。
- * メジャー版をまたぐと、既存のデータのボリュームは新しい版で起動しない (PostgreSQL) ので、取り込む前に知らせる。同じ・版を使わない DB・印が無いファイルは null
+ * メジャー版をまたぐと、既存のデータのボリュームは新しい版で起動しない (PostgreSQL) ので、取り込む前に知らせる。同じ・版を使わない DB・印が無いファイルは null。
+ * downgrade は、techStack の版の方が古いとき (アプリの image を手で上げた・techStack が省略で既定のまま、など)。このときは、ボリュームではなく techStack の版を確かめる
  */
-export function dbMajorChange(relPath: string, templateText: string, appText: string, ctx: BlockContext): { from: string; to: string } | null {
+export function dbMajorChange(relPath: string, templateText: string, appText: string, ctx: BlockContext): { from: string; to: string; downgrade: boolean } | null {
   const want = resolveDbVersion(ctx.db, ctx.dbVersion);
   if (want === undefined) return null;
+  // 片方がもう片方の先頭 (mysql:8 と 8.4) のときは、同じ系列として扱う (8 は 8.x の最新を指すタグ)
+  const same = (a: string, b: string): boolean => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
+  const wantMajor = dbMajorOf(ctx.db, want);
   for (const values of appDbVersionsByLine(relPath, templateText, appText, ctx)) {
-    // 片方がもう片方の先頭 (mysql:8 と 8.4) のときは、同じ系列として扱う (8 は 8.x の最新を指すタグ)
-    const same = (a: string, b: string): boolean => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
-    const other = values.find((v) => !same(dbMajorOf(ctx.db, v), dbMajorOf(ctx.db, want)));
-    if (other !== undefined && !values.includes(want)) return { from: other, to: want };
+    const other = values.find((v) => !same(dbMajorOf(ctx.db, v), wantMajor));
+    if (other !== undefined && !values.includes(want)) return { from: other, to: want, downgrade: compareMajor(wantMajor, dbMajorOf(ctx.db, other)) < 0 };
   }
   return null;
 }

@@ -267,7 +267,7 @@ const GUIDE = [
   "4. 残すもの: Harmony の image の版 (compose.yml の image: の指定)・利用者が足した service・ポート・環境変数・自分で書いた設定。雛形が変えた箇所だけを足します。",
   "5. 書く前に、ファイルごとの差分を利用者に見せて OK を取ります。OK が無いファイルは書きません。kind が section の README は、appSection (README から切り出した節。appSectionRange の行) の範囲だけを latest の節で差し替えます (README の他の部分は触りません)。appSection が null なら README に節が無いので、latest の節を README に足します。差し替える前に、appSectionRange の前後の README の実際の文面を見て、利用者が足した見出し・節を消さず、重複を作らないでください (利用者が雛形の途中に自分の見出しを足した・節の順序を入れ替えたときは、範囲が雛形の全体を覆わないことがあります。記録が無い (2 方向) ときは、雛形が改名・削除した旧い見出しを知る手段が無く、README に残る旧い見出しで範囲が切れることもあります)。",
   "6. 当てたら designer__record_scaffold を呼びます。当てなかったファイル (利用者が見送った・既存のまま残した) は必ず skipped に渡してください。渡さないと、そのファイルの「写したときの中身」が最新の雛形に置き換わり、次の更新で利用者の手入れと雛形の変更を取り違えます。これで記録の版が最新になり、お知らせが消えます。記録したあと、もう一度 designer__get_scaffold_update を呼び、status が current で、当てたファイル (README の節は appEdited) が false (latest と同じ) になっていることを確かめてください。",
-  "7. .devcontainer/ のファイルを変えたときは、利用者に VS Code の「Dev Containers: Rebuild Container」を頼みます (変更は作り直すまで効きません)。problems に「DB のメジャー版が変わります」があるときは、頼む前に、既存の DB のデータをどうするか (dump して戻す・ボリュームを消す) を利用者に確かめます。",
+  "7. .devcontainer/ のファイルを変えたときは、利用者に VS Code の「Dev Containers: Rebuild Container」を頼みます (変更は作り直すまで効きません)。problems に「DB のメジャー版が変わります」があるときは、頼む前に、既存の DB のデータをどうするか (dump して戻す・ボリュームを消す) を利用者に確かめます。「技術スタックの DB の版が…古いメジャー版です」のときは、ボリュームには触らず、先に techStack.database.version を確かめます。",
 ];
 
 async function readApp(root: string, rel: string): Promise<string | null> {
@@ -416,7 +416,10 @@ export async function getScaffoldUpdate(root: string, templatesRoot = defaultTem
     const ch = tpl && app !== null ? dbMajorChange(v.template, lf(tpl.content), app, blocks) : null;
     if (!ch || majors.has(`${ch.from}→${ch.to}`)) continue;
     majors.add(`${ch.from}→${ch.to}`);
-    out.problems.push(`DB のメジャー版が変わります (${v.path}: ${ch.from} → ${ch.to})。既存の DB のデータ (名前付きボリューム db-data など) は、新しい版ではそのまま使えません (PostgreSQL は「database files are incompatible with server」で起動せず、db の起動を待つ開発コンテナも開けなくなります)。Rebuild の前に、利用者に確かめてください: データが要るなら、古い版のまま dump を取る (PostgreSQL: pg_dumpall、MySQL: mysqldump) → ボリュームを消す → Rebuild → 戻す。要らないなら、ボリュームを消してから Rebuild`);
+    out.problems.push(ch.downgrade
+      // techStack の版の方が古い: アプリの image を上げたあと techStack を直していない (または省略で既定のまま) ことが多い。古い版に戻すと、新しい版で作ったデータは読めない。ボリュームを消す手順へは誘導しない
+      ? `技術スタックの DB の版 (${ch.to}) が、アプリの DB の image (${v.path}: ${ch.from}) より古いメジャー版です。雛形を取り込むと image が古い版に戻り、いまの DB のデータ (新しい版で作ったボリューム) は読めなくなります。まず techStack.database.version を確かめてください: アプリの版 (${ch.from}) が正しいなら、designer__save_tech_stack で version を ${ch.from} にします (ボリュームは触りません)。本当に ${ch.to} に下げるときだけ、利用者に確かめてから、dump → ボリュームを消す → Rebuild → 戻す`
+      : `DB のメジャー版が変わります (${v.path}: ${ch.from} → ${ch.to})。既存の DB のデータ (名前付きボリューム db-data など) は、新しい版ではそのまま使えません (PostgreSQL は「database files are incompatible with server」で起動せず、db の起動を待つ開発コンテナも開けなくなります)。Rebuild の前に、利用者に確かめてください: データが要るなら、古い版のまま dump を取る (PostgreSQL: pg_dumpall、MySQL: mysqldump) → ボリュームを消す → Rebuild → 戻す。要らないなら、ボリュームを消してから Rebuild`);
   }
   return out;
 }

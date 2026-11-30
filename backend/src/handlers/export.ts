@@ -36,6 +36,7 @@ export const handleExportTool: ToolHandler = async (name, args, root) => {
       // 以前は省略すると常に standard で、PostgreSQL のプロジェクトでも連番 (autoIncrement) が付かず、JSON が TEXT になった (#1598)
       let fromTechStack = false;
       let dialect: string;
+      const unknownDialect = typeof a.dialect === "string" && toDialect(a.dialect) !== a.dialect;
       if (typeof a.dialect === "string") dialect = toDialect(a.dialect);
       else {
         const ts = dialectFromTechStack((await readProjectWithUnregistered(root).catch(() => ({ project: null }))).project);
@@ -65,7 +66,7 @@ export const handleExportTool: ToolHandler = async (name, args, root) => {
       }
       // 1 件だけなら外部キーもその場に出す。複数なら、参照先の表より前に外部キーが出ないよう、最後にまとめる
       const body = targets.length === 1 ? generateDdlForSpec(targets[0], dialect, allTables) : generateAllDdlForSpec(targets, dialect, allTables);
-      const head = `-- DB の種類: ${dialect}${typeof a.dialect === "string" ? "" : fromTechStack ? " (技術スタックの database.type から)" : " (技術スタックに DB の種類が無いので標準 SQL。連番・JSON などは DB ごとの書き方にならないので、dialect を指定してください)"}`;
+      const head = `-- DB の種類: ${dialect}${unknownDialect ? ` (指定の「${String(a.dialect).slice(0, 40)}」は対応していないので標準 SQL。使えるのは mysql / postgresql / oracle / sqlserver / sqlite / standard)` : typeof a.dialect === "string" ? "" : fromTechStack ? " (技術スタックの database.type から)" : " (技術スタックに DB の種類が無いので標準 SQL。連番・JSON などは DB ごとの書き方にならないので、dialect を指定してください)"}`;
       return { content: [{ type: "text", text: `\`\`\`sql\n${head}\n${body}\n\`\`\`` }] };
     }
 

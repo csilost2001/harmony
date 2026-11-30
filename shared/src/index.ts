@@ -122,5 +122,6 @@ export {
   mapDataType,
   indexToDdl,
   constraintToDdl,
+  constraintClause,
   autoIncrementType,
 } from "./ddl.js";

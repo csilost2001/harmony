@@ -2,16 +2,16 @@
  * 設計の書き間違いの検査 (要確認)。参照の切れ (integrity.ts) ではなく、そのまま実装・DDL にすると動かない・意図と違う結果になる書き方を見つける。
  *
  * テーブル
- * - 桁数のない DECIMAL / NUMERIC (DDL では `DECIMAL(10, 2)` になり、率のような小数 3 桁以上の値が丸まる。#1598)
+ * - 桁数 (length) か小数の桁数 (scale) のない DECIMAL / NUMERIC (DDL では `DECIMAL(10, 2)` になり、率のような小数 3 桁以上の値が丸まる。#1598)
  * - 外部キーの列と、参照先の列の型・長さの食い違い
- * - 同じ列の並びの索引が 2 つある / 主キー・一意制約と同じ列の索引 / ほかの索引の先頭と同じ並びの索引
+ * - 同じ索引が 2 つある / 主キー・一意制約・一意の索引と同じ列の索引 / ほかの索引の先頭と同じ並びの索引 (部分索引・索引の方式・並び順が違うものは、別の索引として扱う)
  * - 同じテーブルの中の、カラムの物理名の重複
  * 名前
  * - 画面・処理フロー・テーブルの表示名の重複 (同じ種類の中で)、テーブルの物理名の重複
  * - 同じ画面の中の、画面項目の ID の重複
  * 処理フロー
  * - 式の欄に、式の言語にない関数を書いている (SQL の `COALESCE(...)` など。#1598)
- * - DB アクセスの SQL の中に、JavaScript の式 (`=>`・`.map(` など) を書いている (#1598)
+ * - DB アクセスの SQL の中に、JavaScript の式 (`.map(` などの一覧の関数) を書いている (#1598)
  * - アクションの入力のうち、どの工程からも読まれていないもの (info)
  *
  * 純粋関数で、書き込まない。仕様: docs/spec/design-check.md
@@ -23,7 +23,11 @@ import { stepChildLists } from "../flowWords.js";
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** 式の欄 (docs/spec/process-flow-expression-language.md §6)。`validation.conditions` は人向けの自由記述なので見ない */
-const EXPRESSION_KEYS = new Set(["expression", "condition", "runIf", "bodyExpression", "ngBodyExpression", "countExpression", "conditionExpression", "collectionSource", "deadlineExpression", "payload"]);
+const EXPRESSION_KEYS = new Set(["expression", "condition", "runIf", "bodyExpression", "ngBodyExpression", "countExpression", "conditionExpression", "collectionSource", "deadlineExpression", "payload", "userExpression", "escalateAfter", "idempotencyKey", "initialValue"]);
+/** 値がどれも式である欄 (キーは引数の名前) */
+const EXPRESSION_MAP_KEYS = new Set(["argumentMapping"]);
+/** 式の言語ではない式を持つ欄 (外部の呼び出しの成功判定は、regex / jsonpath / xpath の式) */
+const NOT_EXPRESSION_PARENTS = new Set(["successCriteria"]);
 /** 式の言語にある、前に何も付かない関数 (§4)。`Math.floor(` や `@fn.x(`・`.map(` は前に `.` があるので、もともと対象外 */
 const EXPRESSION_FUNCTIONS = new Set(["duration"]);
 /** よく書き間違える SQL の関数 (案内の文を変える) */
@@ -48,11 +52,14 @@ export function unknownExpressionFunctions(expr: string): string[] {
   return [...out];
 }
 
-/** SQL の中の、JavaScript の式らしい書き方 (矢印の関数・一覧の関数の呼び出し)。見つけた最初のものを返す */
+/**
+ * SQL の中の、JavaScript の式らしい書き方 (一覧の関数の呼び出し)。見つけた最初のものを返す。
+ * 矢印 (`=>`) だけでは見ない: PostgreSQL / Oracle の名前つき引数 (`make_interval(days => 1)`) は、正しい SQL。矢印の関数は、一覧の関数の引数にしか書けないので、`.map(` などで見つかる
+ */
 export function jsInSql(sql: string): string | null {
-  // コメントと文字列の値を除く (`'a => b'` のような値は、SQL として正しい)
-  const text = stripStrings(sql.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, ""));
-  const m = /=>|\.(?:map|filter|find|some|every|reduce|includes|join|flatMap|forEach)\s*\(/.exec(text);
+  // 文字列の値・引用符つきの名前・コメントを、左から順に 1 回で除く (`'--'` のような値を、コメントの始まりと取り違えない。`'a.map(b)'` のような値は、SQL として正しい)
+  const text = sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+  const m = /\.(?:map|filter|find|some|every|reduce|includes|join|flatMap|forEach)\s*\(/.exec(text);
   return m ? m[0] : null;
 }
 
@@ -64,13 +71,13 @@ function* stepsOf(steps: readonly FlowStep[] | undefined): Generator<FlowStep> {
   }
 }
 
-/** 入れ子の工程は別に歩くので、工程自身の欄だけを歩く */
-const CHILD_KEYS = new Set(["subSteps", "steps", "onCommit", "onRollback", "onApproved", "onRejected", "onTimeout"]);
-
 const charLike = (dt: string): boolean => /^(VARCHAR|CHAR|NVARCHAR|NCHAR)$/i.test(dt);
 const decimalLike = (dt: string): boolean => /^(DECIMAL|NUMERIC)$/i.test(dt);
 /** 連番の主キー (SERIAL = INTEGER、BIGSERIAL = BIGINT) を参照する列の型と比べるための、もとの型 */
 const baseType = (dt: string | undefined): string => String(dt ?? "").toUpperCase();
+
+/** 大文字・小文字まで同じ名前が 2 つ以上あるか (false なら、大文字・小文字だけが違う) */
+const sameCase = (names: ReadonlyArray<string | undefined>): boolean => new Set(names).size < names.length;
 
 function duplicates<T>(items: readonly T[], keyOf: (x: T) => string | undefined): Array<[string, T[]]> {
   const by = new Map<string, T[]>();
@@ -87,11 +94,13 @@ function tableIssues(t: DocTable, tableById: Map<string, DocTable>, out: DocIssu
   const label = (tbl: DocTable, id: string): string => colOf(tbl, id)?.physicalName ?? id;
 
   for (const c of cols) {
-    if (decimalLike(String(c.dataType ?? "")) && c.length === undefined) {
-      push("warning", `カラム「${c.physicalName}」の ${String(c.dataType).toUpperCase()} に桁数がありません。DDL では DECIMAL(10, 2) になり、小数 3 桁以上の値 (率など) は丸まります。length (全体の桁数) と scale (小数の桁数) を書いてください`);
-    }
+    if (!decimalLike(String(c.dataType ?? ""))) continue;
+    const dt = String(c.dataType).toUpperCase();
+    // null も「書いていない」として扱う (DDL は ?? で既定にする)
+    if (c.length == null) push("warning", `カラム「${c.physicalName}」の ${dt} に桁数がありません。DDL では DECIMAL(10, 2) になり、小数 3 桁以上の値 (率など) は丸まります。length (全体の桁数) と scale (小数の桁数) を書いてください`);
+    else if (c.scale == null) push("warning", `カラム「${c.physicalName}」の ${dt} に小数の桁数 (scale) がありません。DDL では DECIMAL(${c.length}, 2) になり、小数 3 桁以上の値 (率など) は丸まります。scale を書いてください (整数なら 0)`);
   }
-  for (const [name, same] of duplicates(cols, (c) => c.physicalName?.toLowerCase())) push("warning", `カラムの物理名「${name}」が ${same.length} 回使われています (CREATE TABLE が失敗します)`);
+  for (const [name, same] of duplicates(cols, (c) => c.physicalName?.toLowerCase())) push("warning", `カラムの物理名「${name}」が ${same.length} 回使われています (${sameCase(same.map((c) => c.physicalName)) ? "CREATE TABLE が失敗します" : "大文字・小文字だけが違います。DB によっては同じ名前として扱われ、CREATE TABLE が失敗します"})`);
 
   // 外部キーの型
   for (const c of t.constraints ?? []) {
@@ -106,35 +115,58 @@ function tableIssues(t: DocTable, tableById: Map<string, DocTable>, out: DocIssu
       if (!a || !b || !a.dataType || !b.dataType) return;
       const ta = baseType(a.dataType); const tb = baseType(b.dataType);
       if (ta !== tb) push("warning", `外部キーの列「${a.physicalName}」(${ta}) と、参照先「${rt.physicalName ?? rt.id}.${b.physicalName}」(${tb}) の型が違います`);
-      else if ((charLike(ta) || decimalLike(ta)) && a.length !== undefined && b.length !== undefined && (a.length !== b.length || (decimalLike(ta) && (a.scale ?? 0) !== (b.scale ?? 0)))) {
-        const size = (x: typeof a): string => `${ta}(${x.length}${decimalLike(ta) ? `, ${x.scale ?? 0}` : ""})`;
+      else if ((charLike(ta) || decimalLike(ta)) && a.length !== undefined && b.length !== undefined && (a.length !== b.length || (decimalLike(ta) && (a.scale ?? 2) !== (b.scale ?? 2)))) {
+        const size = (x: typeof a): string => `${ta}(${x.length}${decimalLike(ta) ? `, ${x.scale ?? 2}` : ""})`;
         push("warning", `外部キーの列「${a.physicalName}」${size(a)} と、参照先「${rt.physicalName ?? rt.id}.${b.physicalName}」${size(b)} の長さが違います`);
       }
     });
   }
 
-  // 索引の重複・冗長
-  const seq = (ids: readonly string[]): string => ids.map((id) => label(t, id)).join(", ");
-  const idx = (t.indexes ?? []).map((x, i) => ({ name: x.physicalName ?? `索引 ${i + 1}`, cols: (x.columns ?? []).map((c) => label(t, c.columnId)), unique: !!x.unique })).filter((x) => x.cols.length);
+  // 索引の重複・冗長。列の並びだけでなく、並び順 (desc)・方式 (method)・部分索引 (where) まで同じものだけを「同じ」とする
+  type RawIndex = { physicalName?: string; unique?: boolean; method?: string; where?: string; columns?: Array<{ columnId: string; order?: string }> };
+  const idx = ((t.indexes ?? []) as RawIndex[]).map((x, i) => {
+    const names = (x.columns ?? []).map((c) => label(t, c.columnId));
+    const desc = (x.columns ?? []).map((c) => c.order === "desc");
+    const method = (x.method ?? "btree").toLowerCase();
+    const where = (x.where ?? "").trim();
+    return {
+      name: x.physicalName ?? `索引 ${i + 1}`, names, unique: !!x.unique, method, where,
+      key: names.join(", "),
+      // 並び順つきの列 (1 列だけの索引は、昇順でも降順でも同じに使える)
+      ordered: names.length === 1 ? names : names.map((n, k) => `${n}${desc[k] ? " desc" : ""}`),
+      // 主キー・一意制約が作る索引と同じ形 (全部の行・B-tree・昇順) か
+      plain: where === "" && method === "btree" && (names.length === 1 || !desc.some(Boolean)),
+    };
+  }).filter((x) => x.names.length);
   const pkCols = (() => {
     const pk = (t.constraints ?? []).find((c) => c.kind === "primaryKey");
     return pk?.columnIds?.length ? pk.columnIds.map((id) => label(t, id)) : cols.filter((c) => c.primaryKey).map((c) => c.physicalName);
   })();
-  const uniques = (t.constraints ?? []).filter((c) => c.kind === "unique" && c.columnIds?.length).map((c) => seq(c.columnIds ?? []));
-  const reported = new Set<number>();
+  const uniques = (t.constraints ?? []).filter((c) => c.kind === "unique" && c.columnIds?.length).map((c) => (c.columnIds ?? []).map((id) => label(t, id)));
+  /** 制約が作る索引 (主キー・一意制約) */
+  const implied: Array<{ what: string; names: string[] }> = [...(pkCols.length ? [{ what: "主キー", names: pkCols }] : []), ...uniques.map((names) => ({ what: "一意制約", names }))];
+  const sameShape = (a: typeof idx[number], b: typeof idx[number]): boolean => a.ordered.join(", ") === b.ordered.join(", ") && a.method === b.method && a.where === b.where;
+  const redundant = new Set<number>();
   idx.forEach((a, i) => {
-    const key = a.cols.join(", ");
-    for (let j = 0; j < i; j += 1) {
-      if (idx[j].cols.join(", ") === key && !reported.has(i)) { push("warning", `索引「${a.name}」は、索引「${idx[j].name}」と同じ列の並びです (${key})。どちらかを消してください`); reported.add(i); }
-    }
-    if (reported.has(i)) return;
-    if (pkCols.length && pkCols.join(", ") === key) { push("info", `索引「${a.name}」は、主キーと同じ列の並びです (${key})。主キーには索引が付くので、要りません`); return; }
-    if (uniques.includes(key)) { push("info", `索引「${a.name}」は、一意制約と同じ列の並びです (${key})。一意制約には索引が付くので、要りません`); return; }
-    // 一意でない索引が、ほかの索引の先頭の並びと同じなら、長い方で代用できる (一意の索引は、制約の役目があるので残す)
-    if (!a.unique) {
-      const longer = idx.find((b, j) => j !== i && b.cols.length > a.cols.length && a.cols.every((c, k) => b.cols[k] === c));
-      if (longer) push("info", `索引「${a.name}」(${key}) は、索引「${longer.name}」(${longer.cols.join(", ")}) の先頭の並びと同じです。長い方で代用できます`);
-    }
+    // まったく同じ索引 (一意かどうかも同じ)
+    const twin = idx.findIndex((b, j) => j < i && sameShape(a, b) && a.unique === b.unique);
+    if (twin >= 0) { push("warning", `索引「${a.name}」は、索引「${idx[twin].name}」と同じです (${a.ordered.join(", ")})。どちらかを消してください`); redundant.add(i); return; }
+    if (a.unique) return; // 一意の索引は、制約の役目があるので、ここから先 (代用できる) は見ない
+    // 同じ形の一意の索引があれば、一意でない方は要らない
+    const uq = idx.find((b, j) => j !== i && b.unique && sameShape(a, b));
+    if (uq) { push("info", `索引「${a.name}」は、一意の索引「${uq.name}」と同じ列の並びです (${a.key})。一意の索引で代用できるので、要りません`); redundant.add(i); return; }
+    if (!a.plain) return; // 部分索引・B-tree 以外・降順を含む複数列の索引は、ほかの索引で代用できるとは限らない
+    const same = implied.find((c) => c.names.join(", ") === a.key);
+    if (same) { push("info", `索引「${a.name}」は、${same.what}と同じ列の並びです (${a.key})。${same.what}には索引が付くので、要りません`); redundant.add(i); }
+  });
+  // ほかの索引 (または主キー・一意制約) の先頭の並びと同じ、一意でない索引は、長い方で代用できる。代用先は、要らないと指摘していないものから選ぶ
+  idx.forEach((a, i) => {
+    if (redundant.has(i) || a.unique || !a.plain) return;
+    const isPrefix = (longer: readonly string[]): boolean => longer.length > a.names.length && a.names.every((c, k) => longer[k] === c);
+    const byConstraint = implied.find((c) => isPrefix(c.names));
+    if (byConstraint) { push("info", `索引「${a.name}」(${a.key}) は、${byConstraint.what} (${byConstraint.names.join(", ")}) の先頭の並びと同じです。${byConstraint.what}の索引で代用できます`); return; }
+    const longer = idx.find((b, j) => j !== i && !redundant.has(j) && b.plain && isPrefix(b.names));
+    if (longer) push("info", `索引「${a.name}」(${a.key}) は、索引「${longer.name}」(${longer.key}) の先頭の並びと同じです。長い方で代用できます`);
   });
 }
 
@@ -154,7 +186,7 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
   nameDup(input.flows, "処理フロー", (f) => f.meta.name, (f) => f.meta.id, "processFlow");
   nameDup(input.tables, "テーブル", (t) => t.name, (t) => t.id, "table");
   for (const [name, same] of duplicates(input.tables, (t) => t.physicalName?.toLowerCase())) {
-    out.push({ severity: "warning", section: `テーブル ${same[0].name ?? same[0].id}`, message: `テーブルの物理名「${name}」が ${same.length} 件にあります (${same.map((t) => t.id).join("、")})。CREATE TABLE が失敗します`, ref: { kind: "table", id: same[0].id } });
+    out.push({ severity: "warning", section: `テーブル ${same[0].name ?? same[0].id}`, message: `テーブルの物理名「${name}」が ${same.length} 件にあります (${same.map((t) => t.id).join("、")})。${sameCase(same.map((t) => t.physicalName)) ? "CREATE TABLE が失敗します" : "大文字・小文字だけが違います。DB によっては同じ名前として扱われ、CREATE TABLE が失敗します"}`, ref: { kind: "table", id: same[0].id } });
   }
 
   // ── 画面項目の ID の重複 ──
@@ -176,36 +208,43 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
           const hit = jsInSql(x.sql);
           if (hit) out.push({ severity: "warning", section: sec, message: `${at}: SQL の中に JavaScript の式 (${hit.trim()}) があります。SQL には埋め込めません。計算の工程 (compute) で値を作り、その変数を SQL に渡してください (sql)`, ref });
         }
-        const visit = (node: unknown, key: string, path: string): void => {
+        // 入れ子の工程 (道の中・検証の ok / ng・失敗時の副作用 など) は、stepsOf が別に歩く。ここでは工程自身の欄だけを歩く
+        const children = new Set<unknown>(stepChildLists(s).flatMap((g) => g.steps as unknown[]));
+        const visit = (node: unknown, key: string, path: string, isExpr: boolean): void => {
           if (typeof node === "string") {
-            if (!EXPRESSION_KEYS.has(key)) return;
+            if (!isExpr) return;
             for (const fn of unknownExpressionFunctions(node)) {
               const sqlFn = SQL_FUNCTIONS.has(fn.toUpperCase());
-              out.push({ severity: "warning", section: sec, message: `${at}: 式に、式の言語にない関数「${fn}(」があります (${path})。${sqlFn ? "SQL の関数は、DB アクセスの SQL の中だけで使えます。式では ?? や比較で書くか、SQL の側で計算してください" : "使えるのは Math.floor などの Math の一部・duration・一覧の関数 (.map など)・@fn.<名前> (関数のカタログ) です"}`, ref });
+              out.push({ severity: "warning", section: sec, message: `${at}: 式に、式の言語にない関数「${fn}(」があります (${path})。${sqlFn ? "SQL の関数は、DB アクセスの SQL の中だけで使えます。式では値の有無の比較 (@a != null) で分けるか、SQL の側で計算してください" : "使えるのは Math.floor などの Math の一部・duration・一覧の関数 (.map など)・@fn.<名前> (関数のカタログ) です"}`, ref });
             }
             return;
           }
-          if (Array.isArray(node)) { node.forEach((n, i) => visit(n, key, `${path}[${i}]`)); return; }
+          if (children.has(node)) return;
+          if (Array.isArray(node)) { node.forEach((n, i) => visit(n, key, `${path}[${i}]`, isExpr)); return; }
           if (!isRecord(node)) return;
           for (const [k, v] of Object.entries(node)) {
-            if (CHILD_KEYS.has(k)) continue;
-            // 分岐の道の中の工程は入れ子として歩く。道の条件 (condition) だけここで見る
-            if (k === "branches" && Array.isArray(v)) { v.forEach((b, i) => { if (isRecord(b)) visit(b.condition, "condition", `${path ? `${path}.` : ""}branches[${i}].condition`); }); continue; }
-            if (k === "elseBranch" || k === "sql") continue;
-            visit(v, k, path ? `${path}.${k}` : k);
+            if (k === "sql" || NOT_EXPRESSION_PARENTS.has(k)) continue;
+            const p = path ? `${path}.${k}` : k;
+            // 引数の対応 (argumentMapping) は、値がどれも式。それ以外は、欄の名前で決める (文字列のときだけ)
+            if (EXPRESSION_MAP_KEYS.has(k) && isRecord(v)) { for (const [name, expr] of Object.entries(v)) visit(expr, name, `${p}.${name}`, typeof expr === "string"); continue; }
+            visit(v, k, p, typeof v === "string" && EXPRESSION_KEYS.has(k));
           }
         };
-        visit(x, "", "");
+        visit(x, "", "", false);
       }
 
-      // どの工程からも読まれていない入力
+      // どの工程からも読まれていない入力 (入力ごとに 1 件。抑制を入力ごとにできる)
       const inputs = (a.inputs ?? []).filter((i) => isRecord(i) && typeof i.name === "string" && i.name);
       if (inputs.length && (a.steps ?? []).length) {
         const text = JSON.stringify({ steps: a.steps, responses: a.responses, outputs: a.outputs }) ?? "";
         // 入力をまるごと渡す書き方 (`@inputs` だけ) があるときは、どの入力を読んでいるか分からないので見ない
-        if (!/@inputs(?![.\w[])/.test(text)) {
-          const unused = inputs.filter((i) => !new RegExp(`@(?:inputs\\.|input\\.)?${i.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w])`).test(text)).map((i) => i.name);
-          if (unused.length) out.push({ severity: "info", section: sec, message: `アクション ${a.id ?? "?"} の入力のうち、どの工程からも読まれていないものがあります: ${unused.slice(0, 8).join("、")}${unused.length > 8 ? ` ほか ${unused.length - 8} 件` : ""}。要らなければ消し、使うなら工程で @inputs.<名前> として読んでください`, ref });
+        if (!/@inputs?(?![.\w[])/.test(text)) {
+          for (const i of inputs) {
+            const n = i.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            // 読み方: @名前 / @inputs.名前 / @inputs['名前'] / 検証の rules[].field (`@` なしで入力の名前を書く。`inputs.名前`・`名前.子`・`名前[0]` も)
+            const read = new RegExp(`@(?:inputs?\\.)?${n}(?![\\w])|@inputs?\\[\\\\?['"]${n}\\\\?['"]\\]|"field":"(?:inputs?\\.)?${n}(?:[.\\[][^"]*)?"`).test(text);
+            if (!read) out.push({ severity: "info", section: sec, message: `アクション ${a.id ?? "?"} の入力「${i.name}」は、どの工程からも読まれていません。要らなければ消し、使うなら工程で @inputs.${i.name} として読んでください`, ref });
+          }
         }
       }
     }

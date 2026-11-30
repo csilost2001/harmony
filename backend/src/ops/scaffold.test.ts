@@ -1117,6 +1117,18 @@ describe("DB の版 (techStack.database.version) と雛形の更新の比較 (#1
     expect(major[0]).toContain("ボリュームを消す");
   });
 
+  it("techStack の版の方が古い (アプリ 16・techStack 15) ときは、ボリュームを消す手順ではなく、techStack の版を確かめるよう知らせる", async () => {
+    await setup({ type: "postgresql", version: "16" }, appCompose("postgres:16"));
+    await recordScaffold(ROOT, {}, "AI", TPL);
+    await seedWs(TECH({ type: "postgresql", version: "15" }));
+    const problems = (await getScaffoldUpdate(ROOT, TPL)).problems;
+    expect(problems.filter((p) => p.includes("DB のメジャー版が変わります"))).toEqual([]);
+    const down = problems.filter((p) => p.includes("より古いメジャー版です"));
+    expect(down).toHaveLength(1);
+    expect(down[0]).toContain("techStack.database.version を確かめてください");
+    expect(down[0]).toContain("ボリュームは触りません");
+  });
+
   it("メジャー版が同じ (16 → 16.4・16 → 16-alpine) なら、メジャー版の知らせは出ない", async () => {
     for (const next of ["16.4", "16-alpine"]) {
       await setup({ type: "postgresql", version: "16" }, appCompose("postgres:16"));

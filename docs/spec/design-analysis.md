@@ -68,7 +68,7 @@ SQL は、処理フローの DB アクセス工程に直接書く (MyBatis の�
 ## DDL (テーブル編集の「DDL プレビュー」)
 
 - 方言に SQL Server を追加した (MySQL / PostgreSQL / Oracle / SQL Server / SQLite / 標準)。識別子は `[ ]`、型は NVARCHAR・BIT・DATETIME2 など、自動採番は `IDENTITY(1,1)`、説明は拡張プロパティ、トリガーは文単位 (BEFORE は INSTEAD OF にして注意を添える)。
-- 「保存前の版との差分 (ALTER)」: テーブルの保存前の版 ([file-backup.md](file-backup.md)) を選ぶと、今の定義との差を ALTER 文にする (`frontend/src/utils/ddlAlter.ts`)。列は `id` で対応づける (物理名の変更は RENAME)。インデックス・制約は `id` で対応づけ、変わったものは作り直す。列の削除・長さを縮める変更は、データを失いうる変更として注意を添える。主キー・一意の指定の変更、SQLite の列の変更は、実行しない注意書きにする。**MCP の `designer__generate_ddl` は、従来の生成のままで、SQL Server・差分には対応していない。** DB の種類 (`dialect`) は、省略すると技術スタックの `database.type` に合わせる (無ければ標準 SQL。出力の 1 行目に、使った種類を書く)。全テーブルを出すときは、MCP も画面の「全テーブルの DDL」も、外部キーを全部の CREATE TABLE のあとにまとめる (`shared/src/ddl.ts` の `generateAllDdl`。上から順に流せる。#1598)。
+- 「保存前の版との差分 (ALTER)」: テーブルの保存前の版 ([file-backup.md](file-backup.md)) を選ぶと、今の定義との差を ALTER 文にする (`frontend/src/utils/ddlAlter.ts`)。列は `id` で対応づける (物理名の変更は RENAME)。インデックス・制約は `id` で対応づけ、変わったものは作り直す。列の削除・長さを縮める変更は、データを失いうる変更として注意を添える。主キー・一意の指定の変更、SQLite の列の変更は、実行しない注意書きにする。**MCP の `designer__generate_ddl` は、差分 (ALTER) には対応していない** (CREATE の DDL は、画面と同じ `shared/src/ddl.ts` で、SQL Server を含む 6 種類)。 DB の種類 (`dialect`) は、省略すると技術スタックの `database.type` に合わせる (無ければ標準 SQL。出力の 1 行目に、使った種類を書く)。全テーブルを出すときは、MCP も画面の「全テーブルの DDL」も、外部キーを全部の CREATE TABLE のあとにまとめる (`shared/src/ddl.ts` の `generateAllDdl`。上から順に流せる。#1598)。SQLite は `ALTER TABLE … ADD CONSTRAINT` が使えないので、制約 (一意・CHECK・外部キー) を CREATE TABLE の中に書く。物理名が未設定で DDL を出せないテーブルを指す外部キーは、コメントにする。
 
 ## MCP
 
