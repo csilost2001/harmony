@@ -71,7 +71,7 @@ export function DefaultCell<T extends { default?: boolean }>({
   onCommit: () => void;
 }) {
   return (
-    <td className="text-center" title="プロジェクト全体の ambient default として扱う">
+    <td className="text-center" title="プロジェクト全体の既定値にする">
       <input
         type="checkbox"
         checked={entry.default ?? false}

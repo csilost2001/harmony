@@ -70,6 +70,50 @@ group("runSummary / skipProblem", () => {
   let threw = false;
   try { parseArgs(["r.json", "--max-skipped-ratio", "2"]); } catch { threw = true; }
   assert("範囲の外の --max-skipped-ratio は断る", threw);
+  assert("--keep-workspaces を読む", parseArgs(["r.json", "--keep-workspaces"]).keepWorkspaces === true);
+});
+
+// ─────────────────────────────────────────────────────────────
+// Dockerfile の簡易検査
+// ─────────────────────────────────────────────────────────────
+await group("dockerfile-check", async () => {
+  const { checkDockerfile, parseDockerfile, isIgnored } = await import("./dockerfile-check.mjs");
+  const GOOD = ["FROM node:26-alpine AS build", "RUN npm ci \\", "  && npm run build", "FROM node:26-alpine AS runtime", "COPY --from=build /app/dist ./dist", "COPY scripts/hc.mjs ./hc.mjs", "HEALTHCHECK CMD [\"node\", \"hc.mjs\"]", "USER node", "CMD [\"node\", \"dist/index.js\"]"].join("\n");
+  assert("行の継続をつなげて、命令に分ける", parseDockerfile(GOOD).filter((x) => x.op === "RUN")[0].args.includes("npm ci") && parseDockerfile(GOOD).filter((x) => x.op === "RUN")[0].args.includes("npm run build"));
+  assert("正しい Dockerfile は 0 件", checkDockerfile(GOOD, { engineNodeMajor: 26 }).length === 0);
+  const has = (text, opts, word) => checkDockerfile(text, opts).some((p) => p.includes(word));
+  assert("USER が無い (root のまま) を見つける", has(GOOD.replace("USER node\n", ""), { engineNodeMajor: 26 }, "root のまま"));
+  assert("USER root も、root のまま", has(GOOD.replace("USER node", "USER root"), { engineNodeMajor: 26 }, "root のまま"));
+  assert("build の段の USER は、実行の段の代わりにならない", has(GOOD.replace("RUN npm ci", "USER node\nRUN npm ci").replace("HEALTHCHECK CMD [\"node\", \"hc.mjs\"]\nUSER node\n", "HEALTHCHECK CMD [\"node\", \"hc.mjs\"]\n"), { engineNodeMajor: 26 }, "root のまま"));
+  assert("HEALTHCHECK が無い・NONE を見つける", has(GOOD.replace(/HEALTHCHECK.*\n/, ""), {}, "HEALTHCHECK がありません") && has(GOOD.replace(/HEALTHCHECK.*\n/, "HEALTHCHECK NONE\n"), {}, "HEALTHCHECK がありません"));
+  assert("Node の版が engines と違う・latest・タグなしを見つける", has(GOOD, { engineNodeMajor: 28 }, "engines (>=28)") && has(GOOD.replace("FROM node:26-alpine AS runtime", "FROM node:latest AS runtime"), {}, "版の決まったタグ") && has(GOOD.replace("FROM node:26-alpine AS runtime", "FROM node AS runtime"), {}, "版の決まったタグ"));
+  assert("前の段の名前と scratch は、image として検査しない", checkDockerfile("FROM scratch AS notes\nFROM node:26-alpine AS build\nFROM build AS runtime\nHEALTHCHECK CMD true\nUSER node\nCMD true", { engineNodeMajor: 26 }).length === 0);
+  assert("COPY の元が無い・.dockerignore で除かれている、を見つける (--from は見ない)", has(GOOD, { exists: () => false }, "COPY scripts/hc.mjs: リポジトリにありません") && has(GOOD, { ignoreText: "scripts\n" }, ".dockerignore で除かれています") && !has(GOOD, { ignoreText: "scripts\n!scripts/hc.mjs\n" }, ".dockerignore"));
+  assert("isIgnored: フォルダ・どの階層でも・戻す", isIgnored("docs/spec", "docs\n") && !isIgnored("docs/spec", "docs\n!docs/spec\n") && isIgnored("a/b/node_modules/x", "**/node_modules\n") && !isIgnored("schemas", "docs\n"));
+  assert("URL からの ADD・秘密らしい ENV を見つける", has(GOOD + "\nADD https://example.com/x.tgz /x", {}, "URL から取り込まない") && has(GOOD + "\nENV HARMONY_AUTH_TOKEN=abcdefghijklmnop", {}, "秘密らしい値") && !has(GOOD + "\nENV NODE_ENV=production", {}, "秘密らしい値"));
+  const real = spawnSync(process.execPath, [join(__dirname, "dockerfile-check.mjs")], { encoding: "utf8" });
+  assert("このリポジトリの Dockerfile は通る", real.status === 0, real.stderr);
+});
+
+// ─────────────────────────────────────────────────────────────
+// .tmp の掃除
+// ─────────────────────────────────────────────────────────────
+await group("clean-tmp", async () => {
+  const { planClean, applyClean, human, REGENERABLE, KEEP } = await import("../dev/clean-tmp.mjs");
+  const tmp = mkdtempSync(join(tmpdir(), "clean-tmp-"));
+  for (const d of ["e2e-workspaces/w1/harmony", "coverage", "html-qa/topic", "review-cache", "screenshots", "unknown-dir"]) mkdirSync(join(tmp, d), { recursive: true });
+  writeFileSync(join(tmp, "e2e-workspaces/w1/harmony/a.json"), "x".repeat(2048));
+  writeFileSync(join(tmp, "html-qa/topic/v1.answer.json"), "{}");
+  writeFileSync(join(tmp, "perf"), "ファイル (フォルダではない)");
+  const plan = planClean(tmp);
+  assert("消すのは、作り直せるフォルダだけ (あるものだけ・ファイルは対象外)", plan.map((t) => t.name).sort().join() === "coverage,e2e-workspaces");
+  assert("大きさを数える", plan.find((t) => t.name === "e2e-workspaces").bytes === 2048 && human(2048) === "2 KB" && human(3 * 1024 ** 3) === "3.0 GB");
+  assert("--screenshots で、スクリーンショットも対象に", planClean(tmp, { screenshots: true }).some((t) => t.name === "screenshots"));
+  assert("人の作業の跡は、消す一覧に無い", KEEP.every((k) => !(k in REGENERABLE)));
+  applyClean(plan);
+  assert("消したあと: 作り直せるものは無くなり、html-qa・レビューの出力・知らない名前は残る", !existsSync(join(tmp, "e2e-workspaces")) && !existsSync(join(tmp, "coverage")) && existsSync(join(tmp, "html-qa/topic/v1.answer.json")) && existsSync(join(tmp, "review-cache")) && existsSync(join(tmp, "unknown-dir")) && existsSync(join(tmp, "screenshots")));
+  assert(".tmp が無くても落ちない", planClean(join(tmp, "no-such")).length === 0);
+  rmSync(tmp, { recursive: true, force: true });
 });
 
 // ─────────────────────────────────────────────────────────────

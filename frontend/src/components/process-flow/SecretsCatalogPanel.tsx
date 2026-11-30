@@ -9,6 +9,7 @@ import { useState } from "react";
 import type { ProcessFlow, SecretRef, Timestamp } from "../../types/v3";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
+import { KeyName } from "../common/KeyName";
 
 interface Props {
   group: ProcessFlow;
@@ -57,11 +58,11 @@ function ValuesEditor({
     <div className="catalog-values-editor" data-field-path={`${fieldPathPrefix}.values`}>
       <div className="catalog-values-help text-muted small">
         環境別の参照式 (実値ではなく <code>vault://</code> / <code>env://</code> / <code>k8s-secret://</code>)。
-        未指定時は source / name にフォールバック。
+        未指定のときは、保管場所と名前 (source / name) を使います。
       </div>
       {entries.length === 0 && (
         <div className="catalog-values-empty text-muted small">
-          values 未設定 (旧フォーマット)。下のボタンで dev / staging / prod を一括追加できます。
+          環境ごとの値 (values) がまだありません。下のボタンで dev / staging / prod を一括追加できます。
         </div>
       )}
       {entries.map(([envKey, refExpr]) => (
@@ -197,7 +198,7 @@ export function SecretsCatalogPanel({ group, onChange, expanded: expandedProp, o
                 </div>
                 <div className="catalog-row-fields">
                   <label>
-                    source
+                    保管場所<KeyName>source</KeyName>
                     <select
                       className="form-select form-select-sm"
                       value={e.source}
@@ -210,7 +211,7 @@ export function SecretsCatalogPanel({ group, onChange, expanded: expandedProp, o
                     </select>
                   </label>
                   <label>
-                    name / path
+                    名前・パス<KeyName>name / path</KeyName>
                     <input
                       className="form-control form-control-sm"
                       value={e.name}
@@ -220,7 +221,7 @@ export function SecretsCatalogPanel({ group, onChange, expanded: expandedProp, o
                     />
                   </label>
                   <label>
-                    rotationDays
+                    更新の間隔 (日)<KeyName>rotationDays</KeyName>
                     <input
                       type="number"
                       className="form-control form-control-sm"
@@ -231,7 +232,7 @@ export function SecretsCatalogPanel({ group, onChange, expanded: expandedProp, o
                     />
                   </label>
                   <label>
-                    lastRotatedAt
+                    最後に更新した日<KeyName>lastRotatedAt</KeyName>
                     <input
                       type="datetime-local"
                       className="form-control form-control-sm"
@@ -241,7 +242,7 @@ export function SecretsCatalogPanel({ group, onChange, expanded: expandedProp, o
                     />
                   </label>
                   <label className="catalog-wide">
-                    description
+                    説明<KeyName>description</KeyName>
                     <input
                       className="form-control form-control-sm"
                       value={e.description ?? ""}

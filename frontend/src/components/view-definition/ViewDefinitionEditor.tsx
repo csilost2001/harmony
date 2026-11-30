@@ -644,10 +644,10 @@ export function ViewDefinitionEditor() {
               disabled={isReadonly || isDirty}
               title={
                 isReadonly
-                  ? "編集モードに切り替えてから id を変更できます"
+                  ? "編集モードに切り替えてから ID を変更できます"
                   : isDirty
-                  ? "未保存の変更があります。保存または破棄してから id を変更してください"
-                  : "id を変更 (rename refactor)"
+                  ? "未保存の変更があります。保存または破棄してから ID を変更してください"
+                  : "ID を変更 (参照している設計もまとめて書き換えます)"
               }
               data-testid="rename-entity-open-btn-view-definition"
             >

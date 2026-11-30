@@ -54,7 +54,7 @@ export function ProcessFlowTable({ action, ctx, selectedStepIds, onSelectStep, o
             );
           })}
           {rows.length === 0 && (
-            <tr><td colSpan={5} className="pft-empty">ステップがありません</td></tr>
+            <tr><td colSpan={5} className="pft-empty">工程がまだありません。上の表示の切り替えで「カード」にすると、工程を足せます。</td></tr>
           )}
         </tbody>
       </table>

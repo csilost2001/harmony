@@ -8,6 +8,7 @@ import { MATURITY_LABELS, MATURITY_ORDER, summarizeProgress, type DesignDocInput
 import { useWorkspacePath } from "../../../hooks/useWorkspacePath";
 import { mcpBridge } from "../../../mcp/mcpBridge";
 import { loadDesignInput } from "../../document/loadDesignInput";
+import { loadFailureText } from "../../../utils/errorText";
 
 const RELOAD_EVENTS = ["projectChanged", "screenChanged", "processFlowChanged", "tableChanged", "businessFlowChanged", "reportChanged"] as const;
 const COLOR = { draft: "var(--hm-fg-faint)", provisional: "var(--hm-warning)", committed: "var(--hm-success)" } as const;
@@ -28,7 +29,7 @@ export function DesignProgressPanel() {
         setInput(i); setError(null);
         // その日の記録を残す (記録できなくても、集計は出す)
         mcpBridge.request("design.progress", { record: true }).catch(() => undefined);
-      } catch (e) { if (!cancelled) setError(e instanceof Error ? e.message : String(e)); }
+      } catch (e) { if (!cancelled) setError(loadFailureText("設計の進み具合を集計", e)); }
     };
     const later = () => { clearTimeout(timer); timer = setTimeout(reload, 600); };
     void reload();
@@ -38,7 +39,7 @@ export function DesignProgressPanel() {
   }, []);
 
   const summary = useMemo(() => (input ? summarizeProgress(input) : null), [input]);
-  if (error) return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> 集計失敗: {error}</div>;
+  if (error) return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> {error}</div>;
   if (!summary) return <div style={{ padding: 8, color: "var(--hm-fg-muted)" }}>集計中…</div>;
   const o = summary.overall;
   if (o.total === 0) return <div data-testid="design-progress-panel" style={{ padding: 8, color: "var(--hm-fg-muted)" }}>設計がまだないため、集計するものがありません。</div>;

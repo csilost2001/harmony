@@ -85,7 +85,7 @@ export function HistoryCompareTab({ design, label, selection }: { design: TabDes
         <button type="button" className="an-btn" onClick={() => { setBase(target); setTarget(base); }} title="前と後を入れ替える" aria-label="前と後を入れ替える" data-testid="dh-compare-swap"><i className="bi bi-arrow-left-right" /></button>
         <label>比較先 (後)<select className="an-input" value={target} onChange={(e) => setTarget(e.target.value)} data-testid="dh-compare-target"><option value="">(選ぶ)</option>{options.map((o) => <option key={o.id} value={o.id}>{o.text}</option>)}</select></label>
       </div>
-      {error ? <p className="an-alert" role="alert">{error}</p> : null}
+      {error ? <p className="an-alert" role="alert">比べる内容を読み込めませんでした: {error}</p> : null}
       {cmp && (
         <>
           <p className="dh-counts" data-testid="dh-compare-counts"><b>{countsText(cmp.counts)}</b> <small className="an-hint">({textOf(base)} → {textOf(target)})</small></p>

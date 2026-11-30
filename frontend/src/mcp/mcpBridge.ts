@@ -278,7 +278,7 @@ class McpBridgeImpl {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pendingRequests.delete(id);
-        reject(new Error(`タイムアウト: ${method} (${REQUEST_TIMEOUT_MS}ms)`));
+        reject(new Error(`サーバの応答がありませんでした (${REQUEST_TIMEOUT_MS / 1000} 秒。${method})。しばらくしてからやり直してください`));
       }, REQUEST_TIMEOUT_MS);
 
       const readOnly = isReadOnlyRpc(method);

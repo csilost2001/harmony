@@ -135,9 +135,9 @@ export function ScreenItemMainRow({
           aria-label={`行${i + 1}の方向`}
           disabled={isReadonly}
         >
-          <option value="in">In</option>
-          <option value="out">Out</option>
-          <option value="both">Both</option>
+          <option value="in">入力</option>
+          <option value="out">表示</option>
+          <option value="both">入力と表示</option>
         </select>
       </td>
       <td className="text-center">

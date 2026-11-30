@@ -35,10 +35,10 @@ export function PermissionPanel({
         <thead>
           <tr>
             <th>key (@conv.permission.xxx)</th>
-            <th>resource</th>
-            <th>action</th>
-            <th>scope</th>
-            <th>description</th>
+            <th title="resource">対象</th>
+            <th title="action">動作</th>
+            <th title="scope">範囲</th>
+            <th title="description">説明</th>
             <th></th>
           </tr>
         </thead>

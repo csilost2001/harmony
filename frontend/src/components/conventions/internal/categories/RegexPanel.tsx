@@ -33,9 +33,9 @@ export function RegexPanel({
         <thead>
           <tr>
             <th>key (@conv.regex.xxx)</th>
-            <th>pattern</th>
-            <th>flags</th>
-            <th>description</th>
+            <th title="pattern">正規表現</th>
+            <th title="flags">フラグ</th>
+            <th title="description">説明</th>
             <th></th>
           </tr>
         </thead>

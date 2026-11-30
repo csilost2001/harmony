@@ -162,7 +162,7 @@ export function RenameEntityDialog({
       setPreview(result);
       setStep("preview");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(`影響の下見ができませんでした: ${e instanceof Error ? e.message : String(e)}`);
     }
   }, [validation.isInvalid, entityType, currentId, newId]);
 
@@ -181,7 +181,7 @@ export function RenameEntityDialog({
         ttlMs: result.operation.undoTtlMs,
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(`ID を変更できませんでした: ${e instanceof Error ? e.message : String(e)}`);
       setStep("preview"); // executing は cancel 不能なので preview に戻す
     }
   }, [preview, entityType, currentId, onSuccess]);
@@ -236,26 +236,26 @@ export function RenameEntityDialog({
           {step === "preview" && preview && (
             <>
               <div className="rename-entity-preview-summary" data-testid="rename-entity-preview-summary">
-                <strong>{preview.fileRenames.length}</strong> 件のファイル rename と{" "}
-                <strong>{preview.totalRefs}</strong> 件の参照更新を実行します。
+                <strong>{preview.fileRenames.length}</strong> 件のファイル名の変更と{" "}
+                <strong>{preview.totalRefs}</strong> 件の参照の書き換えを実行します。
               </div>
 
               {preview.lockedByOther && (
                 <div className="rename-entity-preview-warning" data-testid="rename-entity-lock-warning">
-                  <i className="bi bi-lock" /> 他のセッションが編集ロックを保持しています。
-                  ロック解除後に再度お試しください。
+                  <i className="bi bi-lock" /> ほかの人 (または別の画面) が、この設計を編集中です。
+                  編集が終わってから、もう一度お試しください。
                 </div>
               )}
 
               {!preview.oldExists && (
                 <div className="rename-entity-preview-warning">
-                  <i className="bi bi-exclamation-triangle" /> 旧 id <code>{currentId}</code> のファイルが見つかりません。
+                  <i className="bi bi-exclamation-triangle" /> 変更前の ID <code>{currentId}</code> のファイルが見つかりません。
                 </div>
               )}
 
               {!preview.uniqueOk && (
                 <div className="rename-entity-preview-warning">
-                  <i className="bi bi-exclamation-triangle" /> 新 id <code>{preview.newId}</code> が既に存在します。
+                  <i className="bi bi-exclamation-triangle" /> 変更後の ID <code>{preview.newId}</code> は、すでに使われています。
                 </div>
               )}
 
@@ -270,37 +270,37 @@ export function RenameEntityDialog({
               {preview.ambiguousDependencies.length > 0 && (
                 <div className="rename-entity-preview-warning" data-testid="rename-entity-ambiguous-deps">
                   <i className="bi bi-exclamation-octagon" />
-                  <strong>{` cross-type ambiguous dependency 検出 (${preview.ambiguousDependencies.length} 件)`}</strong>
+                  <strong>{` 同じ ID の別の種類の設計があり、どちらを指すか決められません (${preview.ambiguousDependencies.length} 件)`}</strong>
                   <ul className="mb-0 mt-1">
                     {preview.ambiguousDependencies.map((d, i) => (
                       <li key={i}>
-                        View <code>{d.viewId}</code> ({d.filePath}) が <code>{d.conflictingEntityType}</code> "{preview.oldId}" を参照している可能性
+                        View <code>{d.viewId}</code> ({d.filePath}) が <code>{d.conflictingEntityType}</code> "{preview.oldId}" を参照している可能性があります
                       </li>
                     ))}
                   </ul>
-                  <small>先に同名の別 entity を rename / 削除してから再実行してください。</small>
+                  <small>先に、同じ ID の別の設計の ID を変えるか削除してから、やり直してください。</small>
                 </div>
               )}
 
               {preview.concurrentEditRefs.length > 0 && (
                 <div className="rename-entity-preview-warning" data-testid="rename-entity-concurrent-edits">
                   <i className="bi bi-people" />
-                  <strong>{` 他 session が参照側 entity を編集中 (${preview.concurrentEditRefs.length} 件)`}</strong>
+                  <strong>{` この設計を参照している設計を、ほかの人が編集中です (${preview.concurrentEditRefs.length} 件)`}</strong>
                   <ul className="mb-0 mt-1">
                     {preview.concurrentEditRefs.map((c, i) => (
                       <li key={i}>
-                        <code>{c.entityKind}/{c.entityId}</code> (session=<code>{c.sessionId}</code>)
+                        <code>{c.entityKind}/{c.entityId}</code> (編集の ID: <code>{c.sessionId}</code>)
                       </li>
                     ))}
                   </ul>
-                  <small>当該 editor の編集を確定 / 破棄してから再実行してください。</small>
+                  <small>その編集が保存または破棄されてから、やり直してください。</small>
                 </div>
               )}
 
               {preview.positionsCollisions.length > 0 && (
                 <div className="rename-entity-preview-warning" data-testid="rename-entity-positions-collisions">
                   <i className="bi bi-exclamation-octagon" />
-                  <strong>{` positions key 衝突 (${preview.positionsCollisions.length} 件)`}</strong>
+                  <strong>{` 図の配置の記録が重なります (${preview.positionsCollisions.length} 件)`}</strong>
                   <ul className="mb-0 mt-1">
                     {preview.positionsCollisions.map((m, i) => (
                       <li key={i}>{m}</li>
@@ -322,15 +322,15 @@ export function RenameEntityDialog({
               )}
 
               <div className="rename-entity-preview-section">
-                <h4>ファイル rename ({preview.fileRenames.length})</h4>
+                <h4>ファイル名の変更 ({preview.fileRenames.length})</h4>
                 {preview.fileRenames.length === 0 ? (
                   <div className="text-muted small">(なし)</div>
                 ) : (
                   <table className="rename-entity-preview-table">
                     <thead>
                       <tr>
-                        <th>from</th>
-                        <th>to</th>
+                        <th>変更前</th>
+                        <th>変更後</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -346,7 +346,7 @@ export function RenameEntityDialog({
               </div>
 
               <div className="rename-entity-preview-section">
-                <h4>参照更新 ({preview.totalRefs})</h4>
+                <h4>参照の書き換え ({preview.totalRefs})</h4>
                 {preview.totalRefs === 0 ? (
                   <div className="text-muted small">(なし — 本 {label} を参照する箇所はありません)</div>
                 ) : (
@@ -364,8 +364,8 @@ export function RenameEntityDialog({
 
           {step === "executing" && (
             <div className="rename-entity-executing">
-              <div className="spinner-border" role="status" aria-label="rename 実行中" />
-              <div>rename を実行中…</div>
+              <div className="spinner-border" role="status" aria-label="ID を変更しています" />
+              <div>ID を変更しています…</div>
             </div>
           )}
         </div>
@@ -383,7 +383,7 @@ export function RenameEntityDialog({
                 disabled={validation.isInvalid}
                 data-testid="rename-entity-preview-btn"
               >
-                <i className="bi bi-search" /> シミュレーション
+                <i className="bi bi-search" /> 影響を確かめる
               </button>
             </>
           )}

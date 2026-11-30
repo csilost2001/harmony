@@ -32,11 +32,11 @@ const open = (extra: Partial<Parameters<typeof DraftHistoryModal>[0]> = {}) => {
 };
 
 describe("DraftHistoryModal: 保存前の版", () => {
-  it("編集画面の中 (onApplyVersion あり) で、保存前の版の一覧が出る。履歴が空でも「履歴がありません」とは出さない", async () => {
+  it("編集画面の中 (onApplyVersion あり) で、保存前の版の一覧が出る。履歴が空でも「戻せる版はまだありません」とは出さない", async () => {
     open({ onApplyVersion: vi.fn() });
     expect(await screen.findByTestId("file-versions")).toBeTruthy();
     expect(screen.getByTestId(`file-version-${versions[0].id}`).textContent).toContain("上書きされた内容");
-    expect(screen.queryByText("履歴がありません。")).toBeNull();
+    expect(screen.queryByText(/戻せる版はまだありません/)).toBeNull();
   });
 
   it("一覧 (onApplyVersion なし) では、保存前の版を出さず、問い合わせもしない", async () => {

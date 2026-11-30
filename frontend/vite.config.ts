@@ -24,6 +24,21 @@ function buildIdPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), buildIdPlugin()],
+  build: {
+    rolldownOptions: {
+      output: {
+        // 図のライブラリ (@xyflow/react と、その依存) を、自分のチャンクに分ける。
+        // 分けないと、図を使う画面の共通のコード (useDiagramView) と同じチャンクに入り、ライブラリだけで 1 チャンクの予算 (400 kB) の大半を使う
+        // (2026-12 の実測で 398 kB。画面のコードを少し足すだけで、ビルドサイズの予算の検査が落ちる状態だった。#1611)。
+        // ライブラリの大きさは版で決まるので、分けておけば、画面のコードの増え方を予算で見張れる。図を使わない画面は、これを読まない (遅延読み込みのまま)
+        advancedChunks: {
+          // ライブラリが使う共通の依存 (React など) は、このチャンクに巻き込まない (巻き込むと、入口がこのチャンクを読むことになり、図を使わない画面でも読み込まれる)
+          includeDependenciesRecursively: false,
+          groups: [{ name: 'diagram-lib', test: /node_modules[\\/]@xyflow[\\/].*\.m?js$/ }], // JS だけ (ライブラリの CSS は入口が読むので、含めると、このチャンクが最初の読み込みに入る)
+        },
+      },
+    },
+  },
   server: {
     port: VITE_PORT,
     strictPort: VITE_PORT === 5173, // 標準 port のみ strictPort (worktree は別 port で起動)

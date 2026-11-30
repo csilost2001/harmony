@@ -21,6 +21,7 @@ import type {
   TemplateString,
 } from "../../types/v3";
 import { defaultEffectFor } from "./screenItemEffects";
+import { KeyName } from "../common/KeyName";
 
 interface ScreenItemEventsRowProps {
   item: ScreenItem;
@@ -63,7 +64,7 @@ export function ScreenItemEventsRow({
                     />
                   </label>
                   <label className="screen-items-event-field">
-                    <span className="screen-items-event-label">label</span>
+                    <span className="screen-items-event-label">表示名<KeyName>label</KeyName></span>
                     <input
                       className="form-control form-control-sm"
                       value={ev.label ?? ""}
@@ -74,7 +75,7 @@ export function ScreenItemEventsRow({
                     />
                   </label>
                   <label className="screen-items-event-field">
-                    <span className="screen-items-event-label">handlerFlowId</span>
+                    <span className="screen-items-event-label">呼ぶ処理フロー<KeyName>handlerFlowId</KeyName></span>
                     <ReferenceCompletionInput
                       value={ev.handlerFlowId ?? ""}
                       onValueChange={(v) => handleUpdateEvent(i, eIdx, { handlerFlowId: v as ProcessFlowId })}
@@ -87,7 +88,7 @@ export function ScreenItemEventsRow({
                     />
                   </label>
                   <label className="screen-items-event-field">
-                    <span className="screen-items-event-label">handlerActionId</span>
+                    <span className="screen-items-event-label">呼ぶアクション<KeyName>handlerActionId</KeyName></span>
                     <ReferenceCompletionInput
                       value={ev.handlerActionId ?? ""}
                       onValueChange={(v) => handleUpdateEvent(i, eIdx, { handlerActionId: (v || undefined) as LocalId | undefined })}
@@ -102,7 +103,7 @@ export function ScreenItemEventsRow({
                 </div>
                 <div className="screen-items-event-mapping">
                   <div className="screen-items-event-mapping-header">
-                    <span className="screen-items-event-label">argumentMapping</span>
+                    <span className="screen-items-event-label">引数の受け渡し<KeyName>argumentMapping</KeyName></span>
                     <button
                       type="button"
                       className="btn btn-sm btn-link p-0"
@@ -118,7 +119,7 @@ export function ScreenItemEventsRow({
                     </button>
                   </div>
                   {argEntries.length === 0 && (
-                    <div className="screen-items-event-mapping-empty">なし</div>
+                    <div className="screen-items-event-mapping-empty">引数の受け渡しはまだありません (「追加」で足せます)</div>
                   )}
                   {argEntries.map(([k, v], aIdx) => (
                     <div key={aIdx} className="screen-items-event-mapping-row">
@@ -185,7 +186,7 @@ export function ScreenItemEventsRow({
                 {/* effects[] 編集 UI (#1283) */}
                 <div className="screen-items-event-effects">
                   <div className="screen-items-event-effects-header">
-                    <span className="screen-items-event-label">effects</span>
+                    <span className="screen-items-event-label">効果<KeyName>effects</KeyName></span>
                     <button
                       type="button"
                       className="btn btn-sm btn-link p-0"
@@ -201,7 +202,7 @@ export function ScreenItemEventsRow({
                     </button>
                   </div>
                   {(ev.effects ?? []).length === 0 && (
-                    <div className="screen-items-event-effects-empty">なし</div>
+                    <div className="screen-items-event-effects-empty">効果はまだありません (「効果追加」で足せます)</div>
                   )}
                   {(ev.effects ?? []).map((eff, fIdx) => (
                     <div key={fIdx} className="screen-items-event-effect-row">
@@ -218,15 +219,15 @@ export function ScreenItemEventsRow({
                         }}
                         disabled={isReadonly}
                       >
-                        <option value="clear">clear</option>
-                        <option value="setReadonly">setReadonly</option>
-                        <option value="setEnabled">setEnabled</option>
-                        <option value="setVisible">setVisible</option>
-                        <option value="setOptions">setOptions</option>
-                        <option value="showDialog">showDialog</option>
-                        <option value="setMessage">setMessage</option>
-                        <option value="refreshList">refreshList</option>
-                        <option value="applyAjaxResult">applyAjaxResult</option>
+                        <option value="clear">値を消す (clear)</option>
+                        <option value="setReadonly">読み取り専用にする (setReadonly)</option>
+                        <option value="setEnabled">使える・使えないを切り替える (setEnabled)</option>
+                        <option value="setVisible">表示・非表示を切り替える (setVisible)</option>
+                        <option value="setOptions">選択肢を入れ替える (setOptions)</option>
+                        <option value="showDialog">ダイアログを出す (showDialog)</option>
+                        <option value="setMessage">メッセージを出す (setMessage)</option>
+                        <option value="refreshList">一覧を読み直す (refreshList)</option>
+                        <option value="applyAjaxResult">通信の結果を反映する (applyAjaxResult)</option>
                       </select>
                       {/* kind 別インライン入力 */}
                       {(eff.kind === "clear" || eff.kind === "refreshList") && (
@@ -240,7 +241,7 @@ export function ScreenItemEventsRow({
                             handleUpdateEvent(i, eIdx, { effects: next });
                           }}
                           onBlur={commit}
-                          placeholder="target (ScreenItem.id)"
+                          placeholder="対象の項目 ID (例: customerId)"
                           disabled={isReadonly}
                         />
                       )}
@@ -256,7 +257,7 @@ export function ScreenItemEventsRow({
                               handleUpdateEvent(i, eIdx, { effects: next });
                             }}
                             onBlur={commit}
-                            placeholder="target (ScreenItem.id)"
+                            placeholder="対象の項目 ID (例: customerId)"
                             disabled={isReadonly}
                           />
                           {/* value 編集 — boolean / expression 切替 (#1303 課題 1) */}
@@ -340,7 +341,7 @@ export function ScreenItemEventsRow({
                               handleUpdateEvent(i, eIdx, { effects: next });
                             }}
                             onBlur={commit}
-                            placeholder="target (ScreenItem.id)"
+                            placeholder="対象の項目 ID (例: customerId)"
                             disabled={isReadonly}
                           />
                           {/* value: @options.<name> 補完対応 (#1303) */}
@@ -409,7 +410,7 @@ export function ScreenItemEventsRow({
                               handleUpdateEvent(i, eIdx, { effects: next });
                             }}
                             onBlur={commit}
-                            placeholder="value (省略可)"
+                            placeholder="値 (省略可)"
                             disabled={isReadonly}
                           />
                         </>
@@ -417,7 +418,7 @@ export function ScreenItemEventsRow({
                       {eff.kind === "applyAjaxResult" && (
                         <div className="screen-items-event-effect-mapping-block">
                           <div className="screen-items-event-effect-mapping-header">
-                            <span className="screen-items-event-label">mapping</span>
+                            <span className="screen-items-event-label">応答の受け取り<KeyName>mapping</KeyName></span>
                             <button
                               type="button"
                               className="btn btn-sm btn-link p-0"
@@ -456,7 +457,7 @@ export function ScreenItemEventsRow({
                                   handleUpdateEvent(i, eIdx, { effects: next });
                                 }}
                                 onBlur={commit}
-                                placeholder="response path (例: data.cities)"
+                                placeholder="応答の中の場所 (例: data.cities)"
                                 disabled={isReadonly}
                               />
                               <span className="screen-items-event-effect-mapping-eq">=</span>
@@ -471,7 +472,7 @@ export function ScreenItemEventsRow({
                                   handleUpdateEvent(i, eIdx, { effects: next });
                                 }}
                                 onBlur={commit}
-                                placeholder="ScreenItem.id (Identifier)"
+                                placeholder="反映先の項目 ID (例: cityId)"
                                 disabled={isReadonly}
                               />
                               <button

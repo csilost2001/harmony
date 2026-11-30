@@ -112,7 +112,7 @@ export function RenameEntityUndoToast({
           <>
             <br />
             <span className="text-warning small">
-              <i className="bi bi-exclamation-triangle" /> undo 失敗: {error}
+              <i className="bi bi-exclamation-triangle" /> 元に戻せませんでした: {error}
             </span>
           </>
         )}

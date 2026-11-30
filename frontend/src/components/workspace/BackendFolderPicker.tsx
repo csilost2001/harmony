@@ -59,6 +59,18 @@ export function BackendFolderPicker({ initialPath, onSelect, onClose }: BackendF
     return () => { cancelled = true; };
   }, [initialPath, navigate]);
 
+  // Esc で閉じる。重なっている下のダイアログ (プロジェクトを開く / 作成) まで閉じないよう、ここで止める
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      e.preventDefault();
+      onClose();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+
   const handleEntryClick = (entry: FsEntry) => {
     if (!entry.isDir || !data) return;
     const next = joinPath(data.path, entry.name);

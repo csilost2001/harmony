@@ -17,11 +17,11 @@ export function ExtensionCategoriesPanel({
       <h2 className="conventions-section-title">
         <i className="bi bi-puzzle" /> 拡張カテゴリ
         <small className="text-muted ms-2">
-          (extensions.v3 の conventionCategories で定義、`@conv.&lt;categoryName&gt;.&lt;key&gt;` で参照)
+          (拡張で定義した規約のカテゴリ。`@conv.&lt;カテゴリ名&gt;.&lt;キー&gt;` で参照。もとの名前: conventionCategories)
         </small>
       </h2>
       {entries.length === 0 ? (
-        <div className="conventions-empty">拡張カテゴリは定義されていません。</div>
+        <div className="conventions-empty">拡張カテゴリはまだありません。拡張で規約のカテゴリを定義すると、ここに出ます。</div>
       ) : (
         <table className="conventions-table">
           <thead>

@@ -248,7 +248,7 @@ describe("ExternalOutcomeDefaultsPanel", () => {
 describe("ExtensionCategoriesPanel (read-only)", () => {
   it("空の場合 placeholder を表示", () => {
     render(<ExtensionCategoriesPanel extensionCategories={{}} />);
-    expect(screen.getByText(/拡張カテゴリは定義されていません/)).toBeInTheDocument();
+    expect(screen.getByText(/拡張カテゴリはまだありません/)).toBeInTheDocument();
   });
 
   it("カテゴリ entry がある場合 keys が描画される", () => {

@@ -33,9 +33,9 @@ export function LimitPanel({
         <thead>
           <tr>
             <th>key (@conv.limit.xxx)</th>
-            <th>value</th>
-            <th>unit</th>
-            <th>description</th>
+            <th title="value">値</th>
+            <th title="unit">単位</th>
+            <th title="description">説明</th>
             <th></th>
           </tr>
         </thead>

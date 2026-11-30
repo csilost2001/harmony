@@ -46,7 +46,7 @@ describe("DesignProgressPanel", () => {
     unmount();
     loadDesignInput.mockRejectedValue(new Error("つながりません"));
     renderPanel();
-    expect((await screen.findByText(/集計失敗: つながりません/))).toBeTruthy();
+    expect((await screen.findByText(/設計の進み具合を集計できませんでした.*つながりません/))).toBeTruthy();
   });
 
   it("設計が変わった通知で、集計し直す", async () => {

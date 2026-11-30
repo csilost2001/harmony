@@ -36,11 +36,11 @@ export function CurrencyPanel({
         <thead>
           <tr>
             <th>key (@conv.currency.xxx)</th>
-            <th>code (ISO 4217)</th>
-            <th>subunit</th>
-            <th>roundingMode</th>
-            <th>description</th>
-            <th title="プロジェクト全体の ambient default として扱う">default</th>
+            <th title="code">通貨コード (ISO 4217)</th>
+            <th title="subunit">小数点以下の桁数</th>
+            <th title="roundingMode">丸め方</th>
+            <th title="description">説明</th>
+            <th title="default: プロジェクト全体の既定値にする">既定</th>
             <th></th>
           </tr>
         </thead>

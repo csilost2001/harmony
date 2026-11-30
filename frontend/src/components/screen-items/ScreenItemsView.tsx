@@ -690,7 +690,7 @@ export function ScreenItemsView() {
       });
       commit();
     } catch (e) {
-      alert(`IDリセットに失敗しました: ${e instanceof Error ? e.message : String(e)}`);
+      reportFailure(e, "項目 ID のリセット");
     }
   }, [pendingReset, screenId, updateSilentWithDraft, commit]);
 
@@ -780,7 +780,7 @@ export function ScreenItemsView() {
       // (wsBridge は送信元を除外して broadcast するため、このタブへの自動リロードはない)
       commit();
     } catch (e) {
-      alert(`リネームに失敗しました: ${e instanceof Error ? e.message : String(e)}`);
+      reportFailure(e, "項目 ID の変更");
       // 失敗時はローカル状態を元に戻す
       updateSilentWithDraft((f) => { f.items[idx].id = oldId as Identifier; });
       commit();
@@ -1090,8 +1090,8 @@ export function ScreenItemsView() {
                   <th className="text-center">必須<HelpHint topic="screenItem.required" /></th>
                   <th>最小長</th>
                   <th>最大長</th>
-                  <th>pattern<HelpHint topic="screenItem.pattern" /></th>
-                  <th>description</th>
+                  <th>入力の形式 (正規表現)<HelpHint topic="screenItem.pattern" /></th>
+                  <th>説明</th>
                   <th></th>
                 </tr>
               </thead>

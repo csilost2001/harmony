@@ -157,6 +157,7 @@ bash scripts/smoke-harmony-compose.sh <version>
 確認内容:
 
 - `/health`
+- 配布 image には HEALTHCHECK が入っている (`/health` に応答があるか。30 秒ごと・起動後 30 秒は猶予)。`docker ps` の STATUS に `(healthy)` / `(unhealthy)` が出る。ほかのサービスから `depends_on: { harmony: { condition: service_healthy } }` で起動を待てる (#1611)
 - SPA HTML
 - `/mcp` initialize
 - host 側からの WebSocket handshake

@@ -33,9 +33,9 @@ export function MsgPanel({
         <thead>
           <tr>
             <th>key (@conv.msg.xxx)</th>
-            <th>template</th>
-            <th>params (カンマ区切り)</th>
-            <th>description</th>
+            <th title="template">文面</th>
+            <th title="params">差し込む値 (カンマ区切り)</th>
+            <th title="description">説明</th>
             <th></th>
           </tr>
         </thead>

@@ -12,6 +12,7 @@ import { referrerRoute } from "../../../utils/references";
 import { showToast } from "../../../utils/toast";
 import { reportFailure } from "../../../utils/failureToast";
 import { issueBreakdown } from "../../../utils/issueBreakdown";
+import { loadFailureText } from "../../../utils/errorText";
 
 const SHOWN = 6;
 const RELOAD_EVENTS = [
@@ -48,7 +49,7 @@ export function DesignIssuesPanel() {
           setEmpty(input.screens.length + input.flows.length + input.tables.length + (input.businessFlows?.length ?? 0) + (input.reports?.length ?? 0) === 0);
         }
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setError(loadFailureText("設計を検査", e));
       }
     };
     // 保存が続けて起きても、読み直しは 1 回にまとめる
@@ -105,7 +106,7 @@ export function DesignIssuesPanel() {
     return (issues ?? []).filter((i) => i.severity !== "info").sort((a, b) => order[a.severity] - order[b.severity]).slice(0, SHOWN);
   }, [issues]);
 
-  if (error) return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> 検査失敗: {error}</div>;
+  if (error) return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> {error}</div>;
   if (!issues) return <div style={{ padding: 8, color: "var(--hm-fg-muted)" }}>検査中…</div>;
 
   if (empty && skipped.length === 0) return <div className="design-issues-panel" data-testid="design-issues-panel" style={{ padding: 8, color: "var(--hm-fg-muted)" }}>設計がまだないため、検査するものがありません。</div>;

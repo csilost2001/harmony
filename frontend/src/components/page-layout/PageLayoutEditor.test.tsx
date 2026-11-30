@@ -192,7 +192,7 @@ describe("PageLayoutEditor", () => {
     await waitFor(() => {
       const page = document.querySelector(".table-editor-page");
       if (page) {
-        expect(page.textContent).toContain("Regions");
+        expect(page.textContent).toContain("領域");
         expect(page.textContent).toContain("header");
         expect(page.textContent).toContain("main");
         expect(page.textContent).toContain("footer");
@@ -221,7 +221,7 @@ describe("PageLayoutEditor", () => {
   it("does not expose assignment dropdown for the content slot", async () => {
     renderEditor();
 
-    await screen.findByText("Assignments");
+    await screen.findByText("割り当て");
     expect(screen.queryByDisplayValue("main")).not.toBeInTheDocument();
     expect(document.querySelectorAll("select.tbl-select-sm")).toHaveLength(2);
     expect(screen.getAllByText("Global Header").length).toBeGreaterThan(0);
@@ -288,7 +288,7 @@ describe("PageLayoutEditor", () => {
   it("does not list page screens in gadget assignment selectors", async () => {
     renderEditor();
 
-    await screen.findByText("Assignments");
+    await screen.findByText("割り当て");
     const assignmentSelects = [...document.querySelectorAll<HTMLSelectElement>("select.tbl-select-sm")];
     expect(assignmentSelects.length).toBeGreaterThan(0);
     for (const select of assignmentSelects) {
@@ -316,19 +316,19 @@ describe("PageLayoutEditor", () => {
     editSessionMock.modeKind = "editing";
     renderEditor();
 
-    fireEvent.change(await screen.findByPlaceholderText("region 名 (例: breadcrumb)"), {
+    fireEvent.change(await screen.findByPlaceholderText("領域の名前 (例: breadcrumb)"), {
       target: { value: "content" },
     });
     fireEvent.click(screen.getByRole("button", { name: /追加/ }));
 
-    expect(await screen.findByText(/content は既存データ互換 alias/)).toBeInTheDocument();
+    expect(await screen.findByText(/領域名 content は古い名前です/)).toBeInTheDocument();
     expect(screen.queryByTestId("page-layout-slot-content")).not.toBeInTheDocument();
   });
 
   it("region の行で Alt+↓ で下へ動かし、Alt+Delete で削除する (編集中)", async () => {
     editSessionMock.modeKind = "editing";
     renderEditor();
-    const section = () => Array.from(document.querySelectorAll("section.tbl-editor-section")).find((x) => x.querySelector("h3")?.textContent?.startsWith("Regions")) as HTMLElement;
+    const section = () => Array.from(document.querySelectorAll("section.tbl-editor-section")).find((x) => x.querySelector("h3")?.textContent?.startsWith("領域")) as HTMLElement;
     const rows = () => Array.from(section().querySelectorAll("tbody tr")).filter((tr) => tr.querySelector("code.region-name-code"));
     const names = () => rows().map((tr) => tr.querySelector("code.region-name-code")?.textContent ?? "");
     await screen.findByTestId("page-layout-slot-header");
@@ -346,7 +346,7 @@ describe("PageLayoutEditor", () => {
     editSessionMock.modeKind = "editing";
     renderEditor();
     await screen.findByTestId("page-layout-slot-header");
-    const section = Array.from(document.querySelectorAll("section.tbl-editor-section")).find((x) => x.querySelector("h3")?.textContent?.startsWith("Regions")) as HTMLElement;
+    const section = Array.from(document.querySelectorAll("section.tbl-editor-section")).find((x) => x.querySelector("h3")?.textContent?.startsWith("領域")) as HTMLElement;
     const rows = () => Array.from(section.querySelectorAll("tbody tr")).filter((tr) => tr.querySelector("code.region-name-code"));
     const mainRow = rows().find((tr) => tr.querySelector("code.region-name-code")?.textContent === "main") as HTMLElement;
     fireEvent.keyDown(mainRow.querySelector("input") ?? mainRow, { key: "Delete", altKey: true });

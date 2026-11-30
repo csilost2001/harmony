@@ -53,6 +53,8 @@ export interface WorkspaceInspectResult {
   name?: string;
   /** invalid ステータス時の理由メッセージ (#852 R-3) */
   reason?: string;
+  /** needsInit のとき: フォルダが空か (空でなければ、いまあるファイルを残して初期化することを伝える) */
+  empty?: boolean;
 }
 
 /** backend ホスト OS 情報 (#858: WSL2 環境で placeholder を切り替えるため) */

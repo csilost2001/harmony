@@ -47,7 +47,7 @@ export function HistoryChecklistTab({ design }: { design: TabDesign }) {
 
   const items = useMemo(() => (data ? completionChecklist({ issues: data.issues, unresolvedMarkers: data.markers, openThreads: data.openThreads, approval: data.approval, maturity: data.maturity }) : []), [data]);
   const sum = checklistSummary(items);
-  if (error) return <p className="an-alert" role="alert">{error}</p>;
+  if (error) return <p className="an-alert" role="alert">完了の確認を読み込めませんでした: {error}</p>;
   if (!data) return <p className="an-hint">確かめています…</p>;
   return (
     <div data-testid="dh-checklist">

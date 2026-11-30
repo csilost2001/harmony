@@ -126,7 +126,7 @@ export function MarkersView() {
                 </button>
               ))}
             </div>
-            {error ? <p className="an-alert" role="alert">{error}</p> : null}
+            {error ? <p className="an-alert" role="alert">マーカーを読み込めませんでした: {error}</p> : null}
             {picked.size > 0 && (
               <div className="an-row" data-testid="markers-bulk">
                 <span className="an-hint">{picked.size} 件を選択中</span>

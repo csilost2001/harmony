@@ -13,6 +13,7 @@ import { useState } from "react";
 import type { ProcessFlow, EnvVarEntry } from "../../types/v3";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
+import { KeyName } from "../common/KeyName";
 
 interface Props {
   group: ProcessFlow;
@@ -257,7 +258,7 @@ export function EnvVarsCatalogPanel({
                 </div>
                 <div className="catalog-row-fields">
                   <label>
-                    type
+                    型<KeyName>type</KeyName>
                     <select
                       className="form-select form-select-sm"
                       value={e.type}
@@ -275,7 +276,7 @@ export function EnvVarsCatalogPanel({
                     </select>
                   </label>
                   <label className="catalog-wide">
-                    description
+                    説明<KeyName>description</KeyName>
                     <input
                       className="form-control form-control-sm"
                       value={e.description ?? ""}
@@ -284,7 +285,7 @@ export function EnvVarsCatalogPanel({
                     />
                   </label>
                   <label className="catalog-wide">
-                    default
+                    既定値<KeyName>default</KeyName>
                     {e.type === "boolean" ? (
                       <select
                         className="form-select form-select-sm"

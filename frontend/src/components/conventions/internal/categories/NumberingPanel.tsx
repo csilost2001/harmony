@@ -33,9 +33,9 @@ export function NumberingPanel({
         <thead>
           <tr>
             <th>key (@conv.numbering.xxx)</th>
-            <th>format</th>
-            <th>implementation</th>
-            <th>description</th>
+            <th title="format">採番の書式</th>
+            <th title="implementation">実装の方式</th>
+            <th title="description">説明</th>
             <th></th>
           </tr>
         </thead>

@@ -167,7 +167,8 @@ export function CodexSettingsView() {
       )}
 
       {status.kind === "error" && (
-        <Panel kind="error" title="想定外のエラーが発生しました">
+        <Panel kind="error" title="Codex の状態を確かめられませんでした">
+          <p>Codex CLI が入っているか確かめて、「再試行」を押してください。原因は下のとおりです。</p>
           <pre className="codex-settings-error-message">{status.error}</pre>
           <div className="codex-settings-actions">
             <button className="codex-btn codex-btn-primary" onClick={() => refresh()}>

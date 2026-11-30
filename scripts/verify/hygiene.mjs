@@ -22,7 +22,7 @@ export const BUDGET = {
 };
 /** 1500 行を超える既存のファイルの、いまの行数 (これより増やさない)。別の弾で分けたら、ここから外す */
 export const BIG_FILES = {
-  "frontend/src/components/flow/FlowEditor.tsx": 1673,
+  "frontend/src/components/flow/FlowEditor.tsx": 1665,
   "frontend/src/components/table/TableEditor.tsx": 1578,
 };
 const BIG_LINES = 1500;

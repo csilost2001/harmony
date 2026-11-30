@@ -144,7 +144,7 @@ describe("RenameEntityUndoToast — Phase F S-1 (Codex 独立レビュー)", () 
     fireEvent.click(screen.getByTestId("rename-entity-undo-btn"));
 
     await waitFor(() => {
-      expect(screen.getByText(/undo 失敗/)).toBeInTheDocument();
+      expect(screen.getByText(/元に戻せませんでした/)).toBeInTheDocument();
     });
     expect(onUndo).not.toHaveBeenCalled();
   });

@@ -26,8 +26,8 @@ PageLayout 画面では Gadget や page Screen 本体を編集しない。中身
 2. **基本情報** — 名前、説明、成熟度、editorKind / cssFramework の参照表示
 3. **レイアウトパターン** — `header-main-footer` / `header-sidebar-main-footer` などの定型分割を選択
 4. **合成プレビュー** — region に割り当てた Gadget と sample page を read-only で合成表示
-5. **Regions** — region 名、説明、並び順の詳細調整
-6. **Assignments** — content slot 以外の region に Gadget を割り当てる
+5. **領域 (Regions)** — 領域の名前、説明、並び順の詳細調整
+6. **割り当て (Assignments)** — 本文の領域 (content slot) 以外の領域に、ガジェットを置く
 7. **ProcessFlow 連携** — ガジェット間連携 orchestrator の任意指定
 
 ## 主要操作
@@ -35,10 +35,10 @@ PageLayout 画面では Gadget や page Screen 本体を編集しない。中身
 | 操作 | 手段 | 結果 |
 |---|---|---|
 | レイアウト分割を選ぶ | レイアウトパターン selector | `regions[]` を定型構成に更新 |
-| Gadget を配置 | Assignments の selector | `assignments[region]` に gadget Screen ID を保存 |
+| Gadget を配置 | 「割り当て」の selector | `assignments[region]` に gadget Screen ID を保存 |
 | content slot を確認 | 合成プレビューの `main` 領域 | page Screen 本文の差し込み位置を確認 |
 | sample page 表示 | サンプル表示画面 selector | preview 専用に page Screen 本文を read-only 表示 |
-| region 詳細調整 | Regions table | region 説明、順序、追加 region を編集 |
+| region 詳細調整 | 「領域」の表 | region 説明、順序、追加 region を編集 |
 | 保存 / 破棄 | `Ctrl+S` / 「破棄」 | edit-session 経由で保存・破棄 |
 | rename | EditorHeader の id 変更 | RenameEntityDialog |
 

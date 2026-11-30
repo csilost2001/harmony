@@ -35,10 +35,10 @@ export function ExternalOutcomeDefaultsPanel({
         <thead>
           <tr>
             <th>key (@conv.externalOutcomeDefaults.xxx)</th>
-            <th>outcome</th>
-            <th>action</th>
-            <th>retry</th>
-            <th>description</th>
+            <th title="outcome">結果</th>
+            <th title="action">動作</th>
+            <th title="retry">再試行の方式</th>
+            <th title="description">説明</th>
             <th></th>
           </tr>
         </thead>

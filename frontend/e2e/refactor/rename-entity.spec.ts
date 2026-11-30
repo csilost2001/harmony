@@ -3,7 +3,7 @@
  *
  * テスト対象:
  *   1. テーブル編集画面で「id 変更」ボタンを押 → RenameEntityDialog 表示
- *   2. 新 id 入力 → 「シミュレーション」 → preview 表示 (file rename + ref update 件数)
+ *   2. 新 id 入力 → 「影響を確かめる」 → preview 表示 (file rename + ref update 件数)
  *   3. 「実行」 → URL が新 id に変わる
  *   4. 参照側 (processFlow `shipment-dispatch`) を別タブで開き、tableId が新 id に変わっている
  *   5. undo toast の「元に戻す」 → 旧 id に戻る (URL は race により /table/list 経由になる場合あり)
@@ -77,7 +77,7 @@ test.describe("Rename entity refactor — Table smoke (#1298 I-6)", { tag: ["@re
     await openBtn.click();
     await expect(page.getByTestId("rename-entity-dialog")).toBeVisible({ timeout: 5000 });
 
-    // 3. 新 id 入力 → 「シミュレーション」 → preview 表示
+    // 3. 新 id 入力 → 「影響を確かめる」 → preview 表示
     await page.getByTestId("entity-id-input").fill(NEW_TABLE_ID);
     const previewBtn = page.getByTestId("rename-entity-preview-btn");
     await expect(previewBtn).toBeEnabled({ timeout: 3000 });
@@ -86,7 +86,7 @@ test.describe("Rename entity refactor — Table smoke (#1298 I-6)", { tag: ["@re
 
     // file rename 1 件 + ref update >=1 件 (shipment-dispatch.json で tableId: "order" 参照)
     const summaryText = await page.getByTestId("rename-entity-preview-summary").textContent();
-    expect(summaryText).toMatch(/1.*ファイル rename/);
+    expect(summaryText).toMatch(/1.*ファイル名の変更/);
     expect(summaryText).toMatch(/[1-9].*件の参照更新/);
 
     // 4. 「実行」 → rename 実行 → URL が新 id に変わる

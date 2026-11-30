@@ -15,7 +15,7 @@ export function NotifyTab() {
   const load = useLoad(opsApi.notifyLoad);
   const d = load.data;
   // 読み込んだ内容が変わったら、フォームを作り直す (編集中の状態を、読み込みの結果で上書きしないよう、初期値だけを渡す)
-  return d ? <NotifyForm key={JSON.stringify(d)} d={d} error={load.error} reload={load.reload} /> : <div className="an-pane" data-testid="op-notify">{load.error ? <p className="an-alert" role="alert">{load.error}</p> : <p className="an-empty">読み込み中…</p>}</div>;
+  return d ? <NotifyForm key={JSON.stringify(d)} d={d} error={load.error} reload={load.reload} /> : <div className="an-pane" data-testid="op-notify">{load.error ? <p className="an-alert" role="alert">通知の設定を読み込めませんでした: {load.error}</p> : <p className="an-empty">読み込み中…</p>}</div>;
 }
 
 const toRows = (d: Loaded): Row[] => d.webhooks.map((w: WebhookView) => ({ id: w.id, name: w.name, format: w.format, events: w.events, enabled: w.enabled, urlMasked: w.urlMasked }));
@@ -47,7 +47,7 @@ function NotifyForm({ d, error: loadError, reload }: { d: Loaded; error: string 
     <div className="an-pane" data-testid="op-notify">
       <Section title="通知" testId="op-notify-section" hint="設計の変更を、チャットに知らせます。送るのは、設計の名前・状態・件数などの短い文だけで、設計の中身そのものは送りません。接続先の URL は、このワークスペースの .harmony-ops/ にだけ保存し (git には載りません)、画面には出しません。">
         <p className="an-alert" role="note">送信先は https のみです。社内・ローカルのアドレス (127.0.0.1・10.x・192.168.x など) へは送れません。送信できるのは、利用者が登録した接続先だけです (AI から、接続先を登録・変更・指定する手段はありません。AI のレビューの指摘は、「レビューコメント」を受ける接続先へ、件数だけの 1 通が届きます)。</p>
-        {load.error ? <p className="an-alert" role="alert">{load.error}</p> : null}
+        {load.error ? <p className="an-alert" role="alert">通知の設定を読み込めませんでした: {load.error}</p> : null}
         {d.problems.map((p) => <p key={p} className="an-alert" role="alert">{p}</p>)}
         {d.problems.length > 0 && (
           <label className="an-check" data-testid="op-notify-discard">

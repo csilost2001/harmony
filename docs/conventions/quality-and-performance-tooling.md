@@ -6,7 +6,7 @@
 
 | 検査 | スクリプト | 見るもの |
 |---|---|---|
-| ビルドサイズの予算 | `scripts/verify/bundle-budget.mjs` | 最初に読む JS (入口) 850 kB 以下 / 他の 1 チャンク 400 kB 以下。画面は `frontend/src/routing/lazyViews.ts` 経由で遅延読み込みする。画面を静的に import し直すと入口が膨らんで失敗する。`@harmony/shared` は `package.json` の `"sideEffects": false` で、使わない関数が入口に入らない (これを外すと、shared に足した書き出し・取り込み・図などが、すべて入口に入る: 実測 709 kB → 885 kB)。shared に、import しただけで実行される処理 (登録・設定の書き換え) を足すときは、この前提を崩さないこと |
+| ビルドサイズの予算 | `scripts/verify/bundle-budget.mjs` | 最初に読む JS (入口) 850 kB 以下 / 他の 1 チャンク 400 kB 以下。実測 (2026-12-01): 入口 約 500 kB / 最大のチャンク 約 330 kB (処理フローの編集) / 全体 約 3.7 MB・130 個。図のライブラリ (@xyflow/react) は `frontend/vite.config.ts` で自分のチャンク (`diagram-lib`。約 120 kB) に分けている (分ける前は、図を使う画面の共通のコードと同じチャンクで 398 kB あり、予算まで 2 kB だった。React などの共通の依存は巻き込まない設定にして、最初の読み込みには入れない)。画面は `frontend/src/routing/lazyViews.ts` 経由で遅延読み込みする。画面を静的に import し直すと入口が膨らんで失敗する。`@harmony/shared` は `package.json` の `"sideEffects": false` で、使わない関数が入口に入らない (これを外すと、shared に足した書き出し・取り込み・図などが、すべて入口に入る: 実測 709 kB → 885 kB)。shared に、import しただけで実行される処理 (登録・設定の書き換え) を足すときは、この前提を崩さないこと |
 | 資料の鮮度検査 | `scripts/verify/docs-freshness.mjs` (`npm run check:docs`) | 資料の相対リンク・`npm run` の名前・AGENTS.md の Routing の表と画面の経路 (両方向)・UI 操作リファレンスの対象画面 / ルート / スクリーンショット・CLAUDE.md のスキル表を、実物と突き合わせる。知らせ (`-- --info`): 資料のない画面・古いスクリーンショット (`npm run docs:shots` で撮り直す)・索引にない仕様書。画面を足したら、Routing の表と UI 操作リファレンスを足す |
 | スキーマと型の食い違い | `scripts/verify/types-drift.mjs` | `schemas/v3` の `$defs` と、手書きの `frontend/src/types/v3` の interface の項目名の差。既存の差は `types-drift.baseline.json`。新しい差は失敗。スキーマは設計者の専権なので、直すのは型の側 |
 | フォーカス輪郭の検査 | `scripts/verify/no-new-outline-none.mjs` | キーボードのフォーカスの輪郭を消す宣言 (`outline: none` / `0`) を、ファイルごとに baseline (`no-new-outline-none.baseline.json`) より増やさない。新しい部品は、共通のフォーカスリング (`styles/a11y.css`) に任せる。消すなら、同じ規則に代わりの見た目 (box-shadow・border-color) を書き、`-- --update` で baseline を更新 |
@@ -15,6 +15,7 @@
 | 秘密の混入の検査 | `scripts/verify/no-secrets.mjs` | git が管理するファイルに、API キー (AWS・GitHub・Anthropic・OpenAI・Slack・Google)・秘密鍵・JWT の形の文字列がないか。試験・検査自身は除く。見つけても全文は出さない |
 | コードの衛生の検査 | `scripts/verify/hygiene.mjs` | 予算で守る: 理由 (`-- 理由`) のない `eslint-disable` (39 件まで)・backend の `console.*` 直書き (48 件まで。ログは `serverLog` 経由)・1500 行を超える既存ファイル (いまの行数より増やさない)。`.only(` と、`TODO(#番号)` でない TODO / FIXME は 0 件。数を下げたら、予算も下げる (`--print` でいまの数) |
 | frontend lint | `scripts/verify/check.mjs` | ESLint の警告は 0 件 (`--max-warnings 0`。#1611 で 18 件を直した)。増えたら、その場で直す |
+| Dockerfile の検査 | `scripts/verify/dockerfile-check.mjs` | 配布 image を作らずに分かる誤り: 実行の段が root のまま・HEALTHCHECK が無い・土台の Node の版が engines と違う / `latest`・COPY の元が無い / `.dockerignore` で除かれている・URL からの ADD・秘密らしい ENV。実際に image を作って動かす確認は `scripts/smoke-harmony-image.sh` (host で) |
 | shared 単体テスト | `cd shared && npx vitest run` (`npm run test:shared`) | frontend / backend 共通の純粋な関数 (設計の検査・図・DDL ほか) の試験。src を直接読む (ビルドした dist ではない)。#1611 で用意した。shared の関数の試験は、ここに置く |
 | html-qa の試験 | `node --test scripts/dev/html-qa-markers.test.mjs` | 回答を設計のマーカーにする変換 (Harmony 専用)。html-qa の本体 (ハブ・クライアント) の試験は csilost2001/html-qa の `npm test` (#1608) |
 | 検査スクリプトの試験 | `scripts/verify/test.mjs` | `check-design.mjs` ほか、検査スクリプト自身の試験 (4 秒)。以前は `npm run check` に入っておらず、仕様の変更に追従していない試験が見つからなかった |
@@ -28,11 +29,28 @@
 | 依存の健全性 (脆弱性・ライセンス・ロックの整合・未使用・古さ・Node の版) | `npm run check:deps` (`scripts/dev/deps-report.mjs`。ネットワークを使うので `check` には含めない。high 以上の脆弱性は 0 件が予算。`-- audit license` のように絞れる) |
 | 単体試験を複数のタイムゾーンで (時刻・日付に依存する試験とコードを見つける) | `npm run test:tz [-- --only backend\|frontend] [-- --tz UTC,Asia/Tokyo]` (`scripts/verify/tz-check.mjs`。UTC・日本・夏時間のある地域・日付が最も先の地域の 4 つ。単体試験を 4 回動かすので約 4 分。`check` には含めない。日付・時刻を扱う変更のあとと、リリースの前に) |
 | MCP tool の契約 (名前・必須の引数・引数の型) の記録の更新 | `cd backend && UPDATE_TOOL_CONTRACT=1 npx vitest run src/mcpRobustness.test.ts` (下の「MCP tool の頑丈さ」) |
+| `.tmp/` の掃除 (作り直せるものだけ: E2E の試験用のワークスペース・カバレッジ・ビルドの確認・撮影用のワークスペース・性能の確認用) | `npm run clean:tmp` (消すものと大きさを出すだけ) / `npm run clean:tmp -- --apply` (消す。`--screenshots` で `.tmp/screenshots` も)。html-qa の議題と回答・レビューの出力・worktree は消さない。E2E・dev server が動いていないときに。回帰 E2E (`regression-trace-check --auto-run`) は、通ったら `.tmp/e2e-workspaces` を自動で消す (`--keep-workspaces` で残す) |
 | E2E の並列数 | `HARMONY_E2E_WORKERS=<n>` (既定 2) |
 | 他のブラウザ (任意。`@smoke` のみ) | `cd frontend && npm run e2e:cross-browser` (Firefox / WebKit のシステムライブラリが要る) |
 | 規模を変えた性能 (回帰には含めない) | `npx playwright test e2e/perf-scale.spec.ts` / `e2e/perf-large-project.spec.ts` |
 | backend の重い読み出しの時間 | `node scripts/dev/make-large-workspace.mjs examples/retail .tmp/perf/retail-x100 100` → `npx tsx scripts/dev/bench-backend.mts .tmp/perf/retail-x100` |
 | スキーマの版の移行 | `npm run migrate:schema -- <workspace-dir> [--apply]` (`scripts/migrate-schema.mts`。top-level await を使うので `.mts`) |
+
+## 実測の記録 (2026-12-01。#1611)
+
+次に測り直すときの、比べる元。開発コンテナ (WSL2・Node 26) で測った。
+
+| 測ったもの | 値 | 測り方 |
+|---|---|---|
+| `npm run check` の全体 | 約 2 分 30 秒 (27 工程) | `npm run check` の表の「秒」の合計 |
+| うち重い工程 | frontend 型検査 39 秒 / frontend 単体テスト 37 秒 (4442 件) / frontend lint 35 秒 / backend 単体テスト 12 秒 (1993 件) / 検査スクリプトの試験 9 秒 (216 件) / backend 型検査 5 秒 | 同上。この 6 工程で全体の 9 割 |
+| 回帰 E2E | 約 8 分 (532 件。通過 531・skip 1) | `node scripts/verify/regression-trace-check.mjs --auto-run` |
+| E2E 全体 | 約 16 分 (649 件。並列 2) | `cd frontend && npx playwright test` |
+| 本番ビルド | 入口 503 kB / 最大のチャンク 332 kB (処理フローの編集) / 図のライブラリ 122 kB / 全体 3.7 MB・132 個 | `node scripts/verify/bundle-budget.mjs` |
+| 最初の画面で読む JS | 23 個。図のライブラリは読まない (画面フロー・ER 図を開いたときに読む) | 本番ビルドを backend から配り (`HARMONY_STATIC_DIR`)、ブラウザで開いて確かめた |
+| backend の起動 | 約 0.5 秒 (接続を受けられるまで。ワークスペース固定・retail) | `/health` の `startupMs` |
+| 大きなプロジェクト (画面 約 300・処理フロー 約 150・テーブル 約 170) で、画面を開いたときの backend への問い合わせ | ダッシュボード 56 回 / 画面一覧 25 / テーブル一覧 24 / 処理フロー一覧 30 / ER 図 21 / 設計書 13 / 画面デザイナ 33 / 画面項目 60 / 処理フロー編集 65 / テーブル編集 36 (どれも、設計の数に比例しない) | `cd frontend && npx playwright test e2e/perf-large-project.spec.ts` (19 件通過) |
+| `designer__get_project_context` (上と同じ規模) | 約 1.5 秒 (点検と直近の変更の走査を含む) | 第 2 弾のレビューでの実測 |
 
 ## MCP tool の頑丈さ (契約・空のワークスペース・壊れた設計・文字の往復)
 

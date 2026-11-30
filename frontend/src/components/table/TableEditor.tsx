@@ -257,7 +257,7 @@ export function TableEditor() {
           if (cancelled) return;
           const msg = String((err as Error)?.message ?? err);
           if (!msg.includes("WorkspaceUnset") && !msg.includes("workspace not")) {
-            console.error(err);
+            reportFailure(err, "編集中の続きの確認");
             return;
           }
           await new Promise(r => setTimeout(r, 200));
@@ -401,10 +401,10 @@ export function TableEditor() {
               disabled={isReadonly || isDirty}
               title={
                 isReadonly
-                  ? "編集モードに切り替えてから id を変更できます"
+                  ? "編集モードに切り替えてから ID を変更できます"
                   : isDirty
-                  ? "未保存の変更があります。保存または破棄してから id を変更してください"
-                  : "id を変更 (rename refactor)"
+                  ? "未保存の変更があります。保存または破棄してから ID を変更してください"
+                  : "ID を変更 (参照している設計もまとめて書き換えます)"
               }
               data-testid="rename-entity-open-btn-table"
             >
@@ -623,9 +623,9 @@ function TableMetaEditor({
       </select>
       <select className="table-meta-input" value={maturity} onChange={(e) => setMaturity(e.target.value)}>
         <option value="">成熟度: 未指定</option>
-        <option value="draft">draft（下書き）</option>
-        <option value="provisional">provisional（暫定）</option>
-        <option value="committed">committed（確定）</option>
+        <option value="draft">下書き</option>
+        <option value="provisional">暫定</option>
+        <option value="committed">確定</option>
       </select>
       <input
         className="table-meta-input"

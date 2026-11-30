@@ -79,7 +79,7 @@ export function ConnectionStatus() {
     </span>
   ) : (
     <span className="connection-status connection-status--lost" role="alert" data-testid="connection-status"
-      title="backend サーバとの接続が切れています。保存・読み込みはできません。自動で再接続します。">
+      title="Harmony のサーバとの接続が切れています。保存・読み込みはできません。自動で再接続します。">
       <i className="bi bi-plug-fill" /> サーバとの接続が切れています — 再接続しています
       <button type="button" className="connection-help-btn" onClick={() => setHelpOpen((v) => !v)} aria-expanded={helpOpen} data-testid="connection-help-toggle">切れている間は?</button>
       {helpOpen && (

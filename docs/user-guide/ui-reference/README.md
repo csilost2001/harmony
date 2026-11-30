@@ -17,13 +17,14 @@ Harmony の各 UI 画面の操作マニュアル。**エンドユーザー (業�
 
 - 2026-10-17 に確認したページ: [`workspace-list`](./workspace-list.md) / [`dashboard`](./dashboard.md) / [`table-list`](./table-list.md) / [`table-editor`](./table-editor.md) / [`screen-list`](./screen-list.md) / [`screen-designer`](./screen-designer.md) / [`screen-items`](./screen-items.md) / [`process-flow-list`](./process-flow-list.md) / [`process-flow-editor`](./process-flow-editor.md) / [`common-operations`](./common-operations.md) の早見表
 - 2026-10-31 に確認したページ: [`tech-stack`](./tech-stack.md) (バックエンドの言語・フレームワーク・ORM の選び方、組合せの制約、保存と読み直し。ほかのカテゴリの細かい選び方・ダークテーマは未確認)
-- 確認の方法: 空のフォルダから、備品の貸出管理 (テーブル 2・画面 1・画面項目 10・処理フロー 1) を Playwright で通して作り、各操作の結果と画面を見た
+- 2026-12-01 に確認したページ: [`markers`](./markers.md) (絞り込み・選択・まとめて解決・AI に渡す文のコピー・空の状態) / [`workspace-select`](./workspace-select.md) (開く・作成・フォルダの参照・最近使ったもの・固定された状態)
+- 確認の方法 (2026-10-17 分): 空のフォルダから、備品の貸出管理 (テーブル 2・画面 1・画面項目 10・処理フロー 1) を Playwright で通して作り、各操作の結果と画面を見た
 
 ## 共通の操作
 
 - [`common-operations`](./common-operations.md) — **迷いやすい操作の早見 (ダブルクリックで開く・編集開始・ID の入力など)**、開く・探す (`Ctrl+K`)、編集開始 → 保存、タブの「●」、ID の入力、共同編集、並べ替え
 
-## 画面一覧 (全 34 画面)
+## 画面一覧 (全 35 画面)
 
 ルーティングは AGENTS.md の "Routing" 表 が canonical。
 
@@ -36,6 +37,7 @@ Harmony の各 UI 画面の操作マニュアル。**エンドユーザー (業�
 - [`er-diagram`](./er-diagram.md) — ER 図 (`/table/er`): テーブル関連を Mermaid で可視化
 - [`document`](./document.md) — 設計書ビュー (`/document`): 紙面で読む・HTML / Word / Excel 保存・印刷・体裁と改訂履歴
 - [`analysis`](./analysis.md) — 設計の分析 (`/analysis`): 要確認・影響分析・対応表・整理・運用・進捗・ルール・書き出し (図を含む)
+- [`markers`](./markers.md) — マーカー一覧 (`/markers`): 全設計の AI への指示・質問。絞り込み・まとめて解決・AI に渡す文のコピー
 - [`operations`](./operations.md) — 連携と運用 (`/operations`): レビューと承認・変更の記録・Git・通知・生成の管理・取り込み・利用者と権限・版と更新
 - [`generic-definition-catalog`](./generic-definition-catalog.md) — 汎用定義カタログ (`/generic-definition`)
 - [`conventions-catalog`](./conventions-catalog.md) — 横断規約カタログ (`/conventions/catalog`)
@@ -77,6 +79,7 @@ Harmony の各 UI 画面の操作マニュアル。**エンドユーザー (業�
 
 - [`extensions`](./extensions.md) — 拡張管理 (`/extensions`)
 - [`tech-stack`](./tech-stack.md) — 技術スタック選定 (`/project/tech-stack`)
+- [`workspace-select`](./workspace-select.md) — ワークスペースの選択 (`/workspace/select`, top-level): 最初の画面。フォルダを開く・作成・最近使ったもの
 - [`workspace-list`](./workspace-list.md) — ワークスペース一覧 (`/workspace/list`, top-level)
 - [`ai-settings`](./ai-settings.md) — AI 設定 (`/ai-settings`, top-level)
 

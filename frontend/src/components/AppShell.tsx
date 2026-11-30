@@ -614,7 +614,7 @@ function AppShellInner({ wsId }: { wsId: string | undefined }) {
     showError({
       title: isUuidUrl ? `${kind}の URL 形式が古いです` : `${kind}が見つかりません`,
       message: isUuidUrl
-        ? `URL に旧 UUID 形式が含まれています (${id})。最新の ID 体系では kebab-case を使用してください。ダッシュボードに戻ります。`
+        ? `古い形式のリンクです (${id})。ダッシュボードに戻ります。一覧から開き直してください。`
         : `指定された${kind} (${id}) は存在しないか削除されています。ダッシュボードに戻ります。`,
       context: { kind, id, pathname: location.pathname, reason: options?.reason },
       skipLogRecord: true, // 直前に recordError 済み
