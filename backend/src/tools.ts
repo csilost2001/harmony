@@ -486,7 +486,7 @@ export const tools = [
   {
     name: "designer__get_project_context",
     description:
-      "いま開いているワークスペースの設計全体の要約を返します。接続して最初に 1 回呼ぶと、種類ごとの一覧 tool を何度も呼ばずに全体をつかめます: プロジェクト名・技術スタック・各設計 (画面 / 処理フロー / テーブル / 業務フロー / 帳票) の id と名前と件数・規約の数・未解決のマーカー (人から AI への指示・質問)・次に使う tool と資料。" +
+      "いま開いているワークスペースの設計全体の要約を返します。接続して最初に 1 回呼ぶと、種類ごとの一覧 tool を何度も呼ばずに全体をつかめます: プロジェクト名・技術スタック・各設計 (画面 / 処理フロー / テーブル / 業務フロー / 帳票) の id と名前と件数・規約の数・未解決のマーカー (人から AI への指示・質問)・設計の点検の件数 (check。error / warning が 0 でなければ check_design で直す)・直近 24 時間に変わった設計 (recentChanges)・次に使う tool と資料。" +
       "中身 (工程・カラム) は載せません。読むには get_process_flow / get_table などを使ってください。資料は Resources (harmony://docs/ai-index) にあります。",
     inputSchema: {
       type: "object" as const,

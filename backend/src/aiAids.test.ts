@@ -259,7 +259,7 @@ describe("詰まった点の記録 (report_confusion)", () => {
   });
 
   it("topic は必須・文字数の上限・文字列だけ。読み取りの接続・プロファイル read には出ない", async () => {
-    await expect(call("designer__report_confusion", {})).rejects.toThrow(/topic は必須/);
+    await expect(call("designer__report_confusion", {})).rejects.toThrow(/必須の引数がありません: topic/);
     await expect(call("designer__report_confusion", { topic: "x".repeat(201) })).rejects.toThrow(/200 文字まで/);
     await expect(call("designer__report_confusion", { topic: "x", detail: 5 })).rejects.toThrow(/文字列/);
     expect(isInProfile("designer__report_confusion", ["read"])).toBe(false);

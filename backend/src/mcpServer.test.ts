@@ -13,7 +13,7 @@ import { createMcpServer } from "./mcpServer.js";
 import { tools } from "./tools.js";
 import { isReadOnlyTool } from "./security/mcpAccess.js";
 import { PROFILE_NAMES, PROFILES, isInProfile, parseProfiles, profileRefusal, profilesFromRequest } from "./security/mcpProfiles.js";
-import { PROMPT_SKILLS, findDocsRoot, getPrompt, listPrompts, listResources, readResource, schemaDefClosure, splitSections } from "./mcpKnowledge.js";
+import { BUILTIN_PROMPTS, PROMPT_SKILLS, findDocsRoot, getPrompt, listPrompts, listResources, readResource, schemaDefClosure, splitSections } from "./mcpKnowledge.js";
 import { NEXT_STEPS, buildProjectContext } from "./projectContext.js";
 import { connect as wsConnect, disconnect as wsDisconnect, setActivePath, setGlobalDefaultPath } from "./workspaceState.js";
 
@@ -260,8 +260,20 @@ describe("Resources (資料)", () => {
 describe("Prompts (手順)", () => {
   it("設計の作成・点検用のスキルだけを出す (開発用のスキルは出さない)", () => {
     const list = listPrompts().map((p) => p.name);
-    expect(list.sort()).toEqual([...PROMPT_SKILLS].sort());
+    // スキルの手順 + MCP だけの手順 (点検の指摘を直す。#1611 で足した)
+    expect(list.sort()).toEqual([...PROMPT_SKILLS, ...Object.keys(BUILTIN_PROMPTS)].sort());
     for (const dev of ["issues", "issues-cdx", "review-pr", "review-issue", "publish-dev-image", "publish-harmony-image", "release-review"]) expect(list).not.toContain(dev);
+  });
+
+  it("fix-check-issues: 資料が無くても出る。本文の tool は実在し、引数が入る", () => {
+    expect(listPrompts(null).map((p) => p.name)).toEqual(["fix-check-issues"]);
+    const text = getPrompt("fix-check-issues", { arguments: "処理フロー 注文確定 $&" }, null).messages[0].content.text;
+    expect(text).toContain("対象: 処理フロー 注文確定 $&");
+    expect(getPrompt("fix-check-issues", undefined, null).messages[0].content.text).toContain("対象: 全部");
+    const names = new Set(tools.map((t) => t.name));
+    const used = [...text.matchAll(/(?:designer|editSession)__[A-Za-z_]+/g)].map((m) => m[0]);
+    expect(used.length).toBeGreaterThan(10);
+    for (const n of used) expect(names.has(n), n).toBe(true);
   });
 
   it("prompts/get: 引数が $ARGUMENTS に入り、$& などの特殊な並びも壊さない", async () => {

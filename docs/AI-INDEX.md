@@ -11,8 +11,8 @@ MCP につながっていれば、この文書は Resource `harmony://docs/ai-in
 ## 最初にやること
 
 1. ワークスペースが開かれているか確かめる (`designer__workspace_status`)。開かれていなければ `designer__workspace_list` → `designer__workspace_open`
-2. `designer__get_project_context` を 1 回呼ぶ。設計の件数・名前・規約・**未解決のマーカー (人から AI への指示・質問)** が分かる。`harmony` に、この Harmony の版・commit・ブランチ (ブランチ名が main でない、`dirty: true` の image は古い・未コミットの可能性がある)。最新の main との差は `designer__check_harmony_update` (呼んだときだけ GitHub に問い合わせる)
-3. 設計を作る・直したら、完了を報告する前に `designer__check_design` を呼び、error / warning を 0 件にする。要確認を黙らせるのは人 (画面か `design-check.json`)。AI は黙らせない
+2. `designer__get_project_context` を 1 回呼ぶ。設計の件数・名前・規約・**未解決のマーカー (人から AI への指示・質問)**・設計の点検の件数 (`check`)・直近 24 時間に変わった設計 (`recentChanges`) が分かる。`harmony` に、この Harmony の版・commit・ブランチ (ブランチ名が main でない、`dirty: true` の image は古い・未コミットの可能性がある)。最新の main との差は `designer__check_harmony_update` (呼んだときだけ GitHub に問い合わせる)
+3. 設計を作る・直したら、完了を報告する前に `designer__check_design` を呼び、error / warning を 0 件にする。要確認を黙らせるのは人 (画面か `design-check.json`)。AI は黙らせない。直す手順は Prompt `fix-check-issues`。失敗の文の末尾の `[code: …]` (安定した code) の意味・時間切れ・応答の大きさの上限は [mcp-design-access.md](spec/mcp-design-access.md) の「呼び出しの共通の決まり」
 
 ## 守ること
 
