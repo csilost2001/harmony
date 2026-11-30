@@ -855,7 +855,9 @@ function DataListCard<T>({
       onContextMenu={onContextMenu ? handleContextMenu : undefined}
       data-testid="data-list-card"
       data-row-id={id}
-      {...(draggable ? attributes : {})}
+      // 並べ替えの部品が付ける属性のうち、役割は「ボタン」にしない: カードの中には操作部品 (メニュー・削除など) があり、
+      // ボタンの中の操作部品は、読み上げ・キーボードで届かない (axe の nested-interactive。#1611)。フォーカスと、並べ替えの操作の説明 (aria-describedby) は残す
+      {...(draggable ? { tabIndex: attributes.tabIndex, "aria-describedby": attributes["aria-describedby"], "aria-disabled": attributes["aria-disabled"], role: "group", "aria-roledescription": "並べ替えできる項目" } : {})}
       {...(draggable ? listeners : {})}
     >
       {renderCard ? renderCard(item, index) : <span>{id}</span>}

@@ -9,7 +9,7 @@
  * 仕様: docs/spec/report.md
  */
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
-import { validateReport, type Report } from "@harmony/shared";
+import { sanitizeReport, validateReport, type Report } from "@harmony/shared";
 import { readReport, listReportsDetailed, writeReport, deleteReport, listExistingEntityIds, listAllTables } from "../projectStorage.js";
 import { wsBridge } from "../wsBridge.js";
 import { workspaceContextManager } from "../workspaceState.js";
@@ -36,7 +36,7 @@ export const handleReportTool: ToolHandler = async (name, args, root, sessionId)
     case "designer__list_reports": {
       const refs = await reportRefs(root);
       const listed = await listReportsDetailed(root);
-      const reports = listed.reports as unknown as Report[];
+      const reports = listed.reports.map(sanitizeReport) as unknown as Report[];
       return json({
         unreadable: listed.unreadable,
         reports: reports.map((r) => ({

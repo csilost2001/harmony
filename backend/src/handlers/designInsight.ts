@@ -13,6 +13,7 @@
  *
  * 仕様: docs/spec/mcp-design-access.md
  */
+import { sanitizeProcessFlow } from "@harmony/shared";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
@@ -49,7 +50,8 @@ async function loadFlow(a: Record<string, unknown>, root: string): Promise<FlowD
   const live = await wsBridge.tryCommand("getProcessFlow", { id: a.processFlowId });
   const doc = live ?? (await readProcessFlow(a.processFlowId, root));
   if (!isRecord(doc)) throw bad(`処理フロー ${a.processFlowId} が見つかりません (designer__list_process_flows で一覧)`);
-  return doc as FlowDoc;
+  // 読み取りの tool だけが使う。形の崩れた工程 (一覧でない steps・null の工程) で落ちないよう、写しを読める形にそろえる (崩れは check_design のスキーマ違反が知らせる)
+  return sanitizeProcessFlow(doc) as FlowDoc;
 }
 
 export function actionsOf(doc: FlowDoc, actionId: unknown) {

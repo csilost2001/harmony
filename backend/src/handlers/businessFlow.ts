@@ -9,7 +9,7 @@
  * 仕様: docs/spec/business-flow.md
  */
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
-import { validateBusinessFlow, type BusinessFlow } from "@harmony/shared";
+import { sanitizeBusinessFlow, validateBusinessFlow, type BusinessFlow } from "@harmony/shared";
 import {
   readBusinessFlow, listBusinessFlowsDetailed, writeBusinessFlow, deleteBusinessFlow,
   listExistingEntityIds, readConventions,
@@ -42,7 +42,7 @@ export const handleBusinessFlowTool: ToolHandler = async (name, args, root, sess
     case "designer__list_business_flows": {
       const refs = await businessFlowRefs(root);
       const listed = await listBusinessFlowsDetailed(root);
-      const flows = listed.flows as unknown as BusinessFlow[];
+      const flows = listed.flows.map(sanitizeBusinessFlow) as unknown as BusinessFlow[];
       return json({
         unreadable: listed.unreadable,
         flows: flows.map((f) => ({

@@ -10,6 +10,7 @@
  * - designer__export_arazzo (#427 P3-3)
  * - designer__solution_pack / solution_unpack (#427 P3-4)
  */
+import { sanitizeProcessFlow } from "@harmony/shared";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import path from "node:path";
 import fs from "node:fs";
@@ -867,7 +868,7 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
       if (!flow) throw new McpError(ErrorCode.InvalidParams, `処理フロー ${a.processFlowId} が見つかりません`);
 
       const fmt = (a.outputFormat as string | undefined) ?? "yaml";
-      const arazzo = buildArazzoDoc(flow, await readExternalCatalogs(root));
+      const arazzo = buildArazzoDoc(sanitizeProcessFlow(flow), await readExternalCatalogs(root)); // 書き出しは読み取りだけ。形の崩れた工程で落ちないよう、写しをそろえて渡す
 
       let text: string;
       if (fmt === "json") {

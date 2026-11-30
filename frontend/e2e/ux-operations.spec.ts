@@ -275,7 +275,9 @@ test.describe("キーボード", () => {
     await ws.gotoActive(page, "/");
     const handle = page.getByTestId("panel-handle-getting-started");
     await handle.focus();
-    await page.keyboard.press("Alt+ArrowRight");
+    // 下へ動かす (下へは、どの位置のパネルでも動かせる)。以前は右へ動かしていたが、「今日やること」のパネルが先頭に足されて (#1517)、
+    // このパネルが右端になり、右へは動かせず通知も出なくなって、試験が失敗したままになっていた (回帰の対象外で気づかれなかった。#1611)
+    await page.keyboard.press("Alt+ArrowDown");
     await expect(page.getByTestId("dashboard-announce")).toContainText("位置を変えました");
     await page.keyboard.press("Alt+Shift+ArrowDown");
     await expect(page.getByTestId("dashboard-announce")).toContainText("大きさを変えました");

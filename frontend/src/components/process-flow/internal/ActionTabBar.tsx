@@ -78,6 +78,13 @@ export function ActionTabBar({
             key={act.id}
             className={`process-flow-tab-wrap${activeActionId === act.id ? " active" : ""}`}
           >
+            {/* 成熟度の印は押して変えられる操作部品なので、タブのボタンの中ではなく隣に置く (ボタンの中の操作部品は、読み上げ・キーボードで届かない。axe の nested-interactive。#1611) */}
+            <span className="process-flow-tab-badge">
+              <MaturityBadge
+                maturity={act.maturity}
+                onChange={(next) => onChangeActionMaturity(act.id, next)}
+              />
+            </span>
             <button
               className={`process-flow-tab ${activeActionId === act.id ? "active" : ""}`}
               onClick={() => onSelectAction(act.id)}
@@ -88,15 +95,11 @@ export function ActionTabBar({
               aria-describedby={
                 actionHelp?.actionId === act.id ? `action-help-${act.id}` : undefined
               }
-              aria-label={`${act.name} (${getActionTriggerLabel(act.trigger)})`}
+              // 読み上げの名前は、見えている文字 (名前・契機) から付く。別の aria-label を付けると、見えている文字と食い違い、音声操作で名前を言っても選べない (axe の label-content-name-mismatch。#1611)
             >
               <span className="process-flow-tab-trigger-icon" aria-hidden="true">
                 <i className={`bi ${getActionTriggerIcon(act.trigger)}`} />
               </span>
-              <MaturityBadge
-                maturity={act.maturity}
-                onChange={(next) => onChangeActionMaturity(act.id, next)}
-              />
               {act.name}
               <span className="process-flow-tab-trigger-label">
                 {getActionTriggerLabel(act.trigger)}

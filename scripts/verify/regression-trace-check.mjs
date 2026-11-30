@@ -164,6 +164,11 @@ export function parseArgs(argv) {
     }
     if (a === "--no-gh") { opt.useGh = false; continue; }
     if (a === "--json") { opt.jsonOutput = true; continue; }
+    if (a === "--max-skipped-ratio") {
+      const v = Number(argv[++i]);
+      if (!Number.isFinite(v) || v < 0 || v > 1) throw new Error("--max-skipped-ratio は 0〜1 の数で指定してください (例: 0.3)");
+      opt.maxSkippedRatio = v; continue;
+    }
     if (a === "--verbose" || a === "-v") { opt.verbose = true; continue; }
     if (a === "--help" || a === "-h") { opt.help = true; continue; }
     if (a.startsWith("--")) { throw new Error(`Unknown option: ${a}`); }
@@ -197,6 +202,38 @@ export function parseArgs(argv) {
  * @param {unknown} report
  * @returns {FailedTest[]}
  */
+/**
+ * 実行の内訳 (Playwright の JSON の stats)。passed は、期待どおり通った数 (やり直しで通った flaky を含む)
+ * @param {unknown} report
+ * @returns {{ passed: number, skipped: number, failed: number, total: number } | null} stats が無い報告は null
+ */
+export function runSummary(report) {
+  const st = /** @type {any} */ (report)?.stats;
+  if (!st || typeof st !== "object") return null;
+  const n = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const passed = n(st.expected) + n(st.flaky), skipped = n(st.skipped), failed = n(st.unexpected);
+  return { passed, skipped, failed, total: passed + skipped + failed };
+}
+
+/** skip の割合の上限 (既定)。backend が起動していないと、E2E の大半が「backend 未起動」で skip され、失敗 0 件のまま通ってしまう */
+export const DEFAULT_MAX_SKIPPED_RATIO = 0.3;
+
+/**
+ * 「失敗は無いが、実は動いていない」実行を見つける。問題があれば、その文。なければ null。
+ * - 1 件も通っていない (全部 skip・対象なし)
+ * - skip が多すぎる (既定で全体の 3 割超)。E2E の skip の大半は「backend 未起動」の条件つきなので、多いときは backend が起動できていない
+ * @param {{ passed: number, skipped: number, failed: number, total: number } | null} sum
+ * @param {number} [maxRatio]
+ * @returns {string | null}
+ */
+export function skipProblem(sum, maxRatio = DEFAULT_MAX_SKIPPED_RATIO) {
+  if (!sum) return null; // stats の無い報告 (古い形・手で作った報告) は判定しない
+  if (sum.total === 0) return "試験が 1 件も実行されていません (対象の指定・@regression の印を確かめてください)";
+  if (sum.passed === 0 && sum.failed === 0) return `試験が 1 件も通っていません (${sum.skipped} 件すべて skip)。backend が起動できていない可能性があります (npm run kill のあと、もう一度実行してください)`;
+  if (sum.skipped / sum.total > maxRatio) return `skip が多すぎます (${sum.skipped} / ${sum.total} 件。上限 ${Math.round(maxRatio * 100)}%)。E2E の skip の大半は「backend 未起動」の条件つきなので、backend が起動できていない可能性があります (意図した skip なら --max-skipped-ratio で上限を上げる)`;
+  return null;
+}
+
 export function extractFailedTests(report) {
   /** @type {FailedTest[]} */
   const failed = [];
@@ -647,7 +684,7 @@ export function evaluate(ctx) {
   }
 
   const gateOk = evaluations.every((e) => e.verdict !== "untraced");
-  return { evaluations, gateOk };
+  return { evaluations, gateOk, report };
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -669,6 +706,7 @@ Options:
   --no-gh                    gh CLI 呼び出し skip (オフライン / test 用)
   --traced <spec>:<issue#>   手動 trace mark (issue 番号必須 + useGh 時 OPEN 検証)
                              例: --traced e2e/foo.spec.ts:1342
+  --max-skipped-ratio <0-1>  skip の割合の上限 (既定 0.3)。超えると失敗 (backend 未起動の見逃しを防ぐ)
   --json                     JSON 出力
   --verbose, -v              詳細出力
   --help, -h                 このヘルプ
@@ -806,7 +844,20 @@ async function main() {
       runGh: runGhCli,
       runProc: runProcImpl,
     });
+    // 失敗が無くても、動いていない実行 (全部 skip・skip が多すぎる) は通さない
+    const sum = runSummary(result.report);
+    const problem = skipProblem(sum, opt.maxSkippedRatio);
+    if (opt.jsonOutput && problem) {
+      // JSON でも、判定 (gateOk) と理由を食い違わせない
+      console.log(JSON.stringify({ gateOk: false, skipProblem: problem, run: sum, evaluations: result.evaluations.length }, null, 2));
+      process.exit(1);
+    }
     emitReport(result.evaluations, result.gateOk, opt.jsonOutput);
+    if (sum && !opt.jsonOutput) console.log(`実行の内訳: 通過 ${sum.passed} / skip ${sum.skipped} / 失敗 ${sum.failed} (計 ${sum.total} 件)`);
+    if (problem) {
+      console.error(`✗ ${problem} → gate FAILED.`);
+      process.exit(1);
+    }
     process.exit(result.gateOk ? 0 : 1);
   } catch (err) {
     console.error(`Error: ${err.message}`);

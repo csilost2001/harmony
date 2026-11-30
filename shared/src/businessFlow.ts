@@ -261,6 +261,8 @@ const escXml = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/<
 
 /** 文字を幅に合わせて折り返す (全角 = 1、半角 = 0.55 で概算) */
 export function wrapLabel(text: string, maxUnits: number, maxLines = 3): string[] {
+  // 名前のない工程・レーン (書きかけ・形の崩れた設計) でも、図を描ける
+  if (typeof text !== "string") text = text === undefined || text === null ? "" : String(text);
   const unit = (ch: string) => (/[\u0000-ÿ]/.test(ch) ? 0.55 : 1);
   const lines: string[] = [];
   let cur = "", w = 0;

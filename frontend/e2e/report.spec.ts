@@ -199,9 +199,17 @@ test.describe("帳票", () => {
     await page.mouse.up();
     await page.waitForTimeout(150); // ドロップ直後の 1 回のクリックは、つかんだ操作の一部として無視される
     await expect(page.getByTestId("rp-dirty")).toBeVisible();
-    await saveEdit(page);
-    await expect(page.getByTestId("rp-dirty")).toHaveCount(0);
-    expect((await read("delivery-note")).sections.map((s: { id: string }) => s.id)).toEqual([secIds[1], secIds[2], secIds[0], ...secIds.slice(3)]);
+    // 並べ替えの部品 (dnd-kit) は、放した直後のクリックを 1 回だけ無視する (約 50 ms のタイマーで解除)。試験を並べて動かすと、
+    // ブラウザのタイマーが遅れて 150 ms 待っても解除されておらず、保存のクリックが無視されて「未保存」のまま残ることがあった (30 回に 2 回。#1611)。
+    // 「未保存」が消えるまで、保存を押し直す (人の操作では、放してから 50 ms 以内に押すことはない)
+    await expect(async () => {
+      if (await page.getByTestId("rp-dirty").count()) await saveEdit(page);
+      await expect(page.getByTestId("rp-dirty")).toHaveCount(0, { timeout: 2000 });
+    }).toPass({ timeout: 15000 });
+    // 並べ替えた結果は、まず画面で確かめる (ドラッグが効いたかどうか)。ファイルは、保存の書き込みが終わるまで待って読む
+    // (「未保存」の印が消えた直後に 1 回だけ読むと、30 回に 2 回ほど、書き込み前の古い並びを読んで失敗した。#1611)
+    const wantOrder = [secIds[1], secIds[2], secIds[0], ...secIds.slice(3)];
+    await expect.poll(async () => (await read("delivery-note")).sections.map((s: { id: string }) => s.id), { timeout: 10000 }).toEqual(wantOrder);
 
     // 用紙の見本: 項目を同じ部の中で動かす。落とす位置 (項目の左半分 = 前 / 右半分 = 後ろ) が、結果の並びと一致する
     const detail = (await read("delivery-note")).sections.find((s: { kind: string }) => s.kind === "detail");

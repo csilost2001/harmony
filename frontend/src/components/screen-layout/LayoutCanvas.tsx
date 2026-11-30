@@ -511,6 +511,10 @@ export function LayoutCanvas({ nodes, items, width, density, onDrop, ...ctx }: L
     <Ctx.Provider value={value}>
       <div
         className="sld-canvas-scroll"
+        // スクロールする領域は、キーボードでも入ってスクロールできるようにする (axe の scrollable-region-focusable。#1611)
+        tabIndex={0}
+        role="region"
+        aria-label="画面デザインの紙面"
         data-theme-audit-skip
         onClick={() => ctx.onSelect(null)}
         onDragOver={handleDragOver}

@@ -62,6 +62,16 @@
   border-bottom: 2px solid var(--dz-accent);
 }
 
+/* タブの中身 (アイコン・名前・未保存の印)。操作の役割とフォーカスはここに付く (閉じるボタンは、この外の兄弟)。並びは、これまでのタブと同じ */
+.tabbar-tab-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+}
+
 .tabbar-tab-icon {
   font-size: calc(12px * var(--hm-font-scale));
   color: var(--dz-text-dim);

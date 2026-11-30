@@ -1,0 +1,2424 @@
+{
+  "designer__add_action": {
+    "required": [
+      "name",
+      "processFlowId",
+      "trigger"
+    ],
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "trigger": {
+        "type": "string",
+        "enum": [
+          "click",
+          "submit",
+          "select",
+          "change",
+          "load",
+          "timer",
+          "auto",
+          "other"
+        ]
+      }
+    }
+  },
+  "designer__add_catalog_entry": {
+    "required": [
+      "catalog",
+      "key",
+      "value"
+    ],
+    "properties": {
+      "catalog": {
+        "type": "string",
+        "enum": [
+          "errors",
+          "externalSystems",
+          "secrets",
+          "envVars",
+          "domains",
+          "functions",
+          "events",
+          "modelEndpoints"
+        ]
+      },
+      "key": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "value": {
+        "type": "object"
+      }
+    }
+  },
+  "designer__add_db_operation_extension": {
+    "required": [
+      "label",
+      "namespace",
+      "value"
+    ],
+    "properties": {
+      "label": {
+        "type": "string"
+      },
+      "namespace": {
+        "type": "string"
+      },
+      "value": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__add_edge": {
+    "required": [
+      "source",
+      "target"
+    ],
+    "properties": {
+      "label": {
+        "type": "string"
+      },
+      "source": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string"
+      },
+      "trigger": {
+        "type": "string",
+        "enum": [
+          "click",
+          "submit",
+          "select",
+          "cancel",
+          "auto",
+          "back",
+          "other"
+        ]
+      }
+    }
+  },
+  "designer__add_field_type_extension": {
+    "required": [
+      "kind",
+      "label",
+      "namespace"
+    ],
+    "properties": {
+      "kind": {
+        "type": "string"
+      },
+      "label": {
+        "type": "string"
+      },
+      "namespace": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__add_marker": {
+    "required": [
+      "body",
+      "kind"
+    ],
+    "properties": {
+      "author": {
+        "type": "string",
+        "enum": [
+          "human",
+          "ai"
+        ]
+      },
+      "body": {
+        "type": "string"
+      },
+      "entityId": {
+        "type": "string"
+      },
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "processFlow",
+          "screen",
+          "table",
+          "view",
+          "viewDefinition",
+          "sequence",
+          "pageLayout"
+        ]
+      },
+      "fieldPath": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "chat",
+          "attention",
+          "todo",
+          "question"
+        ]
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__add_page_layout": {
+    "required": [
+      "name"
+    ],
+    "properties": {
+      "description": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__add_process_flow": {
+    "required": [
+      "flowType",
+      "name"
+    ],
+    "properties": {
+      "description": {
+        "type": "string"
+      },
+      "flowType": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "batch",
+          "scheduled",
+          "system",
+          "common",
+          "other"
+        ]
+      },
+      "name": {
+        "type": "string"
+      },
+      "screenId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__add_response_type_extension": {
+    "required": [
+      "key",
+      "schema"
+    ],
+    "properties": {
+      "description": {
+        "type": "string"
+      },
+      "key": {
+        "type": "string"
+      },
+      "namespace": {
+        "type": "string"
+      },
+      "schema": {
+        "type": "object"
+      }
+    }
+  },
+  "designer__add_review_findings": {
+    "required": [
+      "findings"
+    ],
+    "properties": {
+      "findings": {
+        "type": "array",
+        "nested": "{\"items\":{\"properties\":{\"id\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"message\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"severity\":{\"enum\":[\"error\",\"warning\",\"info\"],\"type\":\"string\"}},\"required\":[\"kind\",\"id\",\"message\"],\"type\":\"object\"}}"
+      }
+    }
+  },
+  "designer__add_screen": {
+    "required": [
+      "name"
+    ],
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      },
+      "position": {
+        "type": "object",
+        "nested": "{\"properties\":{\"x\":{\"type\":\"number\"},\"y\":{\"type\":\"number\"}}}"
+      },
+      "purpose": {
+        "type": "string",
+        "enum": [
+          "page",
+          "gadget"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "login",
+          "dashboard",
+          "list",
+          "detail",
+          "form",
+          "search",
+          "confirm",
+          "complete",
+          "error",
+          "modal",
+          "wizard",
+          "other"
+        ]
+      }
+    }
+  },
+  "designer__add_step": {
+    "required": [
+      "actionId",
+      "kind",
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "detail": {
+        "type": "object"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "validation",
+          "dbAccess",
+          "externalSystem",
+          "commonProcess",
+          "componentCall",
+          "screenTransition",
+          "displayUpdate",
+          "branch",
+          "loop",
+          "loopBreak",
+          "loopContinue",
+          "jump",
+          "compute",
+          "return",
+          "aiCall",
+          "aiAgent",
+          "transactionScope",
+          "workflow",
+          "eventPublish",
+          "eventSubscribe",
+          "log",
+          "audit",
+          "closing",
+          "cdc"
+        ]
+      },
+      "parentStepId": {
+        "type": "string"
+      },
+      "position": {
+        "type": "number"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__add_step_extension": {
+    "required": [
+      "key",
+      "namespace",
+      "schema"
+    ],
+    "properties": {
+      "description": {
+        "type": "string"
+      },
+      "icon": {
+        "type": "string"
+      },
+      "key": {
+        "type": "string"
+      },
+      "label": {
+        "type": "string"
+      },
+      "namespace": {
+        "type": "string"
+      },
+      "schema": {
+        "type": "object"
+      }
+    }
+  },
+  "designer__add_step_note": {
+    "required": [
+      "body",
+      "kind",
+      "processFlowId",
+      "stepId"
+    ],
+    "properties": {
+      "body": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "assumption",
+          "prerequisite",
+          "todo",
+          "deferred",
+          "question"
+        ]
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__add_table": {
+    "required": [
+      "name",
+      "physicalName"
+    ],
+    "properties": {
+      "category": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "physicalName": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__add_trigger_extension": {
+    "required": [
+      "label",
+      "namespace",
+      "value"
+    ],
+    "properties": {
+      "label": {
+        "type": "string"
+      },
+      "namespace": {
+        "type": "string"
+      },
+      "value": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__analyze_branches": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__analyze_design": {
+    "required": [
+      "kind"
+    ],
+    "properties": {
+      "column": {
+        "type": "string"
+      },
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "processFlow",
+          "table",
+          "businessFlow",
+          "report",
+          "component",
+          "message",
+          "regex",
+          "limit",
+          "genericDefinition"
+        ]
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "json",
+          "csv"
+        ]
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "impact",
+          "traceability",
+          "unused",
+          "terms",
+          "column-map",
+          "messages",
+          "sql",
+          "operations",
+          "sla",
+          "jobs",
+          "external",
+          "progress",
+          "suppressions"
+        ]
+      }
+    }
+  },
+  "designer__apply_rename_mapping": {
+    "required": [
+      "mapping",
+      "screenId"
+    ],
+    "properties": {
+      "mapping": {
+        "type": "object"
+      },
+      "screenId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__check_design": {
+    "required": [],
+    "properties": {
+      "includeInfo": {
+        "type": "boolean"
+      }
+    }
+  },
+  "designer__check_generation_drift": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__check_harmony_update": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__check_screen_item_refs": {
+    "required": [
+      "itemId",
+      "screenId"
+    ],
+    "properties": {
+      "itemId": {
+        "type": "string"
+      },
+      "screenId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__check_test_coverage": {
+    "required": [],
+    "properties": {
+      "flowIds": {
+        "type": "array|string",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "screenIds": {
+        "type": "array|string",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      }
+    }
+  },
+  "designer__close_tab": {
+    "required": [
+      "tabId"
+    ],
+    "properties": {
+      "force": {
+        "type": "boolean"
+      },
+      "tabId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__compare_workspaces": {
+    "required": [
+      "other"
+    ],
+    "properties": {
+      "other": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__delete_business_flow": {
+    "required": [
+      "flowId"
+    ],
+    "properties": {
+      "flowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__delete_design": {
+    "required": [
+      "kind"
+    ],
+    "properties": {
+      "definitionKind": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "sequence",
+          "view",
+          "viewDefinition",
+          "genericDefinition"
+        ]
+      },
+      "name": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__delete_layout_component": {
+    "required": [
+      "componentId"
+    ],
+    "properties": {
+      "componentId": {
+        "type": "string"
+      },
+      "force": {
+        "type": "boolean"
+      }
+    }
+  },
+  "designer__delete_process_flow": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__delete_report": {
+    "required": [
+      "reportId"
+    ],
+    "properties": {
+      "reportId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__delete_response_type_extension": {
+    "required": [
+      "key"
+    ],
+    "properties": {
+      "key": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__edit_steps": {
+    "required": [
+      "edits",
+      "processFlowId"
+    ],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "edits": {
+        "type": "array",
+        "nested": "{\"items\":{\"properties\":{\"op\":{\"enum\":[\"add\",\"update\",\"remove\",\"move\",\"nest\"],\"type\":\"string\"}},\"required\":[\"op\"],\"type\":\"object\"}}"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__export_arazzo": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "outputFormat": {
+        "type": "string",
+        "enum": [
+          "yaml",
+          "json"
+        ]
+      },
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__export_openapi": {
+    "required": [],
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__export_spec": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__find_all_markers": {
+    "required": [],
+    "properties": {
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "processFlow",
+          "screen",
+          "table",
+          "view",
+          "viewDefinition",
+          "sequence",
+          "pageLayout"
+        ]
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "chat",
+          "attention",
+          "todo",
+          "question"
+        ]
+      },
+      "unresolvedOnly": {
+        "type": "boolean"
+      }
+    }
+  },
+  "designer__find_references": {
+    "required": [
+      "entityType",
+      "id"
+    ],
+    "properties": {
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "table",
+          "processFlow",
+          "sequence",
+          "view",
+          "viewDefinition",
+          "pageLayout"
+        ]
+      },
+      "id": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__generate_ddl": {
+    "required": [],
+    "properties": {
+      "dialect": {
+        "type": "string",
+        "enum": [
+          "mysql",
+          "postgresql",
+          "oracle",
+          "sqlserver",
+          "sqlite",
+          "standard"
+        ]
+      },
+      "tableId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__generate_er_mermaid": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__generate_test_data": {
+    "required": [],
+    "properties": {
+      "dialect": {
+        "type": "string",
+        "enum": [
+          "standard",
+          "mysql",
+          "sqlserver"
+        ]
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "json",
+          "sql",
+          "csv"
+        ]
+      },
+      "nulls": {
+        "type": "boolean"
+      },
+      "rowsPerTable": {
+        "type": "number"
+      },
+      "seed": {
+        "type": "number"
+      },
+      "tableIds": {
+        "type": "array|string",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      }
+    }
+  },
+  "designer__get_business_flow": {
+    "required": [
+      "flowId"
+    ],
+    "properties": {
+      "flowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_changes_since": {
+    "required": [],
+    "properties": {
+      "since": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_conventions": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__get_design": {
+    "required": [
+      "kind"
+    ],
+    "properties": {
+      "definitionKind": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "sequence",
+          "view",
+          "viewDefinition",
+          "genericDefinition"
+        ]
+      },
+      "name": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_design_document": {
+    "required": [],
+    "properties": {
+      "chapter": {
+        "type": "string"
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "text",
+          "html"
+        ]
+      }
+    }
+  },
+  "designer__get_er_diagram": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__get_extension_package": {
+    "required": [
+      "packageName"
+    ],
+    "properties": {
+      "packageName": {
+        "type": "string",
+        "enum": [
+          "steps",
+          "fieldTypes",
+          "triggers",
+          "dbOperations",
+          "responseTypes"
+        ]
+      }
+    }
+  },
+  "designer__get_flow": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__get_flow_story": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_generation_brief": {
+    "required": [],
+    "properties": {
+      "processFlowId": {
+        "type": "string"
+      },
+      "screenId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_page_layout": {
+    "required": [
+      "pageLayoutId"
+    ],
+    "properties": {
+      "pageLayoutId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_process_flow": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_project_context": {
+    "required": [],
+    "properties": {
+      "limit": {
+        "type": "number"
+      }
+    }
+  },
+  "designer__get_regeneration_diff": {
+    "required": [],
+    "properties": {
+      "path": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_rename_context": {
+    "required": [
+      "screenId"
+    ],
+    "properties": {
+      "screenId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_report": {
+    "required": [
+      "reportId"
+    ],
+    "properties": {
+      "reportId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_response_type_extension": {
+    "required": [
+      "key"
+    ],
+    "properties": {
+      "key": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_scaffold_update": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__get_screen_layout": {
+    "required": [
+      "screenId"
+    ],
+    "properties": {
+      "screenId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_step": {
+    "required": [
+      "processFlowId",
+      "stepId"
+    ],
+    "properties": {
+      "actionId": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_table": {
+    "required": [
+      "tableId"
+    ],
+    "properties": {
+      "tableId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_tech_stack": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__get_test_viewpoints": {
+    "required": [],
+    "properties": {
+      "flowIds": {
+        "type": "array|string",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "json",
+          "csv"
+        ]
+      },
+      "scaffold": {
+        "type": "string",
+        "enum": [
+          "vitest",
+          "jest",
+          "playwright"
+        ]
+      },
+      "screenIds": {
+        "type": "array|string",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "since": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__get_tool_guide": {
+    "required": [],
+    "properties": {
+      "name": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__import_ddl": {
+    "required": [
+      "sql"
+    ],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "ids": {
+        "type": "array",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "overwrite": {
+        "type": "boolean"
+      },
+      "sql": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__import_openapi": {
+    "required": [
+      "spec"
+    ],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "ids": {
+        "type": "array",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "overwrite": {
+        "type": "boolean"
+      },
+      "spec": {
+        "type": "object"
+      }
+    }
+  },
+  "designer__list_business_flows": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_designs": {
+    "required": [
+      "kind"
+    ],
+    "properties": {
+      "definitionKind": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "sequence",
+          "view",
+          "viewDefinition",
+          "genericDefinition"
+        ]
+      },
+      "limit": {
+        "type": "number"
+      },
+      "offset": {
+        "type": "number"
+      }
+    }
+  },
+  "designer__list_extension_packages": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_extensions": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_layout_components": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_markers": {
+    "required": [],
+    "properties": {
+      "entityId": {
+        "type": "string"
+      },
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "processFlow",
+          "screen",
+          "table",
+          "view",
+          "viewDefinition",
+          "sequence",
+          "pageLayout"
+        ]
+      },
+      "fieldPathPrefix": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      },
+      "unresolvedOnly": {
+        "type": "boolean"
+      }
+    }
+  },
+  "designer__list_page_layouts": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_process_flows": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_reports": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_response_type_extensions": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_review_comments": {
+    "required": [],
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "open",
+          "resolved",
+          "all"
+        ]
+      }
+    }
+  },
+  "designer__list_screens": {
+    "required": [],
+    "properties": {
+      "purpose": {
+        "type": "string",
+        "enum": [
+          "page",
+          "gadget"
+        ]
+      }
+    }
+  },
+  "designer__list_steps": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": {
+        "type": "string"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "offset": {
+        "type": "number"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__list_tables": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_tabs": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__list_versions": {
+    "required": [
+      "id",
+      "resourceType"
+    ],
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "resourceType": {
+        "type": "string",
+        "enum": [
+          "table",
+          "process-flow",
+          "view",
+          "view-definition",
+          "sequence",
+          "business-flow",
+          "report",
+          "page-layout"
+        ]
+      }
+    }
+  },
+  "designer__migrate_schema": {
+    "required": [],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      }
+    }
+  },
+  "designer__move_step": {
+    "required": [
+      "newIndex",
+      "processFlowId",
+      "stepId"
+    ],
+    "properties": {
+      "actionId": {
+        "type": "string"
+      },
+      "newIndex": {
+        "type": "number"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__navigate_screen": {
+    "required": [
+      "screenId"
+    ],
+    "properties": {
+      "screenId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__nest_step": {
+    "required": [
+      "direction",
+      "processFlowId",
+      "stepId"
+    ],
+    "properties": {
+      "actionId": {
+        "type": "string"
+      },
+      "direction": {
+        "type": "string",
+        "enum": [
+          "indent",
+          "outdent"
+        ]
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__open_tab": {
+    "required": [],
+    "properties": {
+      "screenId": {
+        "type": "string"
+      },
+      "tableId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__persist_uuids": {
+    "required": [],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      }
+    }
+  },
+  "designer__record_generation": {
+    "required": [
+      "outputs"
+    ],
+    "properties": {
+      "outputs": {
+        "type": "array",
+        "nested": "{\"items\":{\"properties\":{\"base\":{\"enum\":[\"workspace\",\"generated-code\"],\"type\":\"string\"},\"generator\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"sources\":{\"items\":{\"properties\":{\"id\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"}},\"required\":[\"kind\",\"id\"],\"type\":\"object\"},\"type\":\"array\"}},\"required\":[\"path\",\"sources\"],\"type\":\"object\"}}"
+      }
+    }
+  },
+  "designer__record_scaffold": {
+    "required": [],
+    "properties": {
+      "combo": {
+        "type": "string",
+        "enum": [
+          "spring-boot-thymeleaf",
+          "spring-boot-nextjs",
+          "nestjs-thymeleaf",
+          "nestjs-nextjs"
+        ]
+      },
+      "outDir": {
+        "type": "string"
+      },
+      "skipped": {
+        "type": "array",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      }
+    }
+  },
+  "designer__remove_action": {
+    "required": [
+      "actionId",
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": {
+        "type": "string"
+      },
+      "apply": {
+        "type": "boolean"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__remove_catalog_entry": {
+    "required": [
+      "catalog",
+      "key"
+    ],
+    "properties": {
+      "catalog": {
+        "type": "string",
+        "enum": [
+          "errors",
+          "externalSystems",
+          "secrets",
+          "envVars",
+          "domains",
+          "functions",
+          "events",
+          "modelEndpoints"
+        ]
+      },
+      "key": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__remove_edge": {
+    "required": [
+      "edgeId"
+    ],
+    "properties": {
+      "edgeId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__remove_extension": {
+    "required": [
+      "type"
+    ],
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "namespace": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "steps",
+          "fieldTypes",
+          "triggers",
+          "dbOperations",
+          "responseTypes"
+        ]
+      },
+      "value": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__remove_marker": {
+    "required": [
+      "markerId"
+    ],
+    "properties": {
+      "entityId": {
+        "type": "string"
+      },
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "processFlow",
+          "screen",
+          "table",
+          "view",
+          "viewDefinition",
+          "sequence",
+          "pageLayout"
+        ]
+      },
+      "markerId": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__remove_page_layout": {
+    "required": [
+      "pageLayoutId"
+    ],
+    "properties": {
+      "pageLayoutId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__remove_screen": {
+    "required": [
+      "screenId"
+    ],
+    "properties": {
+      "screenId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__remove_step": {
+    "required": [
+      "processFlowId",
+      "stepId"
+    ],
+    "properties": {
+      "actionId": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__remove_table": {
+    "required": [
+      "tableId"
+    ],
+    "properties": {
+      "tableId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__rename_entity": {
+    "required": [
+      "entityType",
+      "newId",
+      "oldId"
+    ],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "table",
+          "processFlow",
+          "sequence",
+          "view",
+          "viewDefinition",
+          "pageLayout"
+        ]
+      },
+      "newId": {
+        "type": "string"
+      },
+      "oldId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__rename_screen_item": {
+    "required": [
+      "newId",
+      "oldId",
+      "screenId"
+    ],
+    "properties": {
+      "newId": {
+        "type": "string"
+      },
+      "oldId": {
+        "type": "string"
+      },
+      "screenId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__renumber_step_ids": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__repair_registry": {
+    "required": [],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      }
+    }
+  },
+  "designer__replace_references": {
+    "required": [
+      "entityType",
+      "fromId",
+      "toId"
+    ],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "table",
+          "processFlow",
+          "sequence",
+          "view",
+          "viewDefinition",
+          "pageLayout"
+        ]
+      },
+      "fromId": {
+        "type": "string"
+      },
+      "referrers": {
+        "type": "array",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "toId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__report_confusion": {
+    "required": [
+      "topic"
+    ],
+    "properties": {
+      "detail": {
+        "type": "string"
+      },
+      "doc": {
+        "type": "string"
+      },
+      "expected": {
+        "type": "string"
+      },
+      "tool": {
+        "type": "string"
+      },
+      "topic": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__resolve_marker": {
+    "required": [
+      "markerId"
+    ],
+    "properties": {
+      "entityId": {
+        "type": "string"
+      },
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "processFlow",
+          "screen",
+          "table",
+          "view",
+          "viewDefinition",
+          "sequence",
+          "pageLayout"
+        ]
+      },
+      "markerId": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "resolution": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__restore_version": {
+    "required": [
+      "id",
+      "resourceType",
+      "versionId"
+    ],
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "resourceType": {
+        "type": "string",
+        "enum": [
+          "table",
+          "process-flow",
+          "view",
+          "view-definition",
+          "sequence",
+          "business-flow",
+          "report",
+          "page-layout"
+        ]
+      },
+      "versionId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__save_all": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__save_business_flow": {
+    "required": [
+      "flow",
+      "flowId"
+    ],
+    "properties": {
+      "flow": {
+        "type": "object"
+      },
+      "flowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__save_conventions": {
+    "required": [
+      "conventions"
+    ],
+    "properties": {
+      "conventions": {
+        "type": "object"
+      }
+    }
+  },
+  "designer__save_design": {
+    "required": [
+      "design",
+      "kind"
+    ],
+    "properties": {
+      "definitionKind": {
+        "type": "string"
+      },
+      "design": {
+        "type": "object"
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "sequence",
+          "view",
+          "viewDefinition",
+          "genericDefinition"
+        ]
+      },
+      "name": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__save_layout_component": {
+    "required": [
+      "component"
+    ],
+    "properties": {
+      "component": {
+        "type": "object"
+      }
+    }
+  },
+  "designer__save_page_layout": {
+    "required": [
+      "data",
+      "pageLayoutId"
+    ],
+    "properties": {
+      "data": {
+        "type": "object"
+      },
+      "pageLayoutId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__save_report": {
+    "required": [
+      "report",
+      "reportId"
+    ],
+    "properties": {
+      "report": {
+        "type": "object"
+      },
+      "reportId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__save_screen": {
+    "required": [
+      "screenId"
+    ],
+    "properties": {
+      "screenId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__save_tech_stack": {
+    "required": [
+      "techStack"
+    ],
+    "properties": {
+      "techStack": {
+        "type": "object"
+      }
+    }
+  },
+  "designer__search_design": {
+    "required": [
+      "query"
+    ],
+    "properties": {
+      "limit": {
+        "type": "number"
+      },
+      "query": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__set_maturity": {
+    "required": [
+      "maturity",
+      "processFlowId",
+      "target"
+    ],
+    "properties": {
+      "maturity": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "provisional",
+          "committed"
+        ]
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string",
+        "enum": [
+          "group",
+          "action",
+          "step"
+        ]
+      },
+      "targetId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__set_screen_layout": {
+    "required": [
+      "layout",
+      "screenId"
+    ],
+    "properties": {
+      "items": {
+        "type": "array",
+        "nested": "{\"items\":{\"type\":\"object\"}}"
+      },
+      "layout": {
+        "type": "object"
+      },
+      "screenId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__solution_pack": {
+    "required": [
+      "outputPath",
+      "processFlowIds",
+      "publisherPrefix",
+      "version"
+    ],
+    "properties": {
+      "outputPath": {
+        "type": "string"
+      },
+      "processFlowIds": {
+        "type": "array",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "publisherPrefix": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__solution_unpack": {
+    "required": [
+      "inputPath"
+    ],
+    "properties": {
+      "conflictResolution": {
+        "type": "string",
+        "enum": [
+          "skip",
+          "overwrite",
+          "rename"
+        ]
+      },
+      "inputPath": {
+        "type": "string"
+      },
+      "publisherPrefix": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__switch_tab": {
+    "required": [
+      "tabId"
+    ],
+    "properties": {
+      "tabId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__undo_rename": {
+    "required": [
+      "operationId"
+    ],
+    "properties": {
+      "operationId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__undo_replace_references": {
+    "required": [
+      "operationId"
+    ],
+    "properties": {
+      "operationId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__update_action": {
+    "required": [
+      "actionId",
+      "patch",
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": {
+        "type": "string"
+      },
+      "apply": {
+        "type": "boolean"
+      },
+      "patch": {
+        "type": "object"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__update_flow_meta": {
+    "required": [
+      "patch",
+      "processFlowId"
+    ],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "patch": {
+        "type": "object"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__update_page_layout": {
+    "required": [
+      "definition",
+      "pageLayoutId"
+    ],
+    "properties": {
+      "definition": {
+        "type": "object"
+      },
+      "pageLayoutId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__update_process_flow": {
+    "required": [
+      "definition",
+      "processFlowId"
+    ],
+    "properties": {
+      "definition": {
+        "type": "object"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__update_response_type_extension": {
+    "required": [
+      "key"
+    ],
+    "properties": {
+      "description": {
+        "type": "string"
+      },
+      "key": {
+        "type": "string"
+      },
+      "schema": {
+        "type": "object"
+      }
+    }
+  },
+  "designer__update_screen": {
+    "required": [
+      "screenId"
+    ],
+    "properties": {
+      "description": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "pageLayoutId": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      },
+      "purpose": {
+        "type": "string",
+        "enum": [
+          "page",
+          "gadget"
+        ]
+      },
+      "screenId": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "login",
+          "dashboard",
+          "list",
+          "detail",
+          "form",
+          "search",
+          "confirm",
+          "complete",
+          "error",
+          "modal",
+          "wizard",
+          "other"
+        ]
+      }
+    }
+  },
+  "designer__update_step": {
+    "required": [
+      "patch",
+      "processFlowId",
+      "stepId"
+    ],
+    "properties": {
+      "actionId": {
+        "type": "string"
+      },
+      "patch": {
+        "type": "object"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__update_table": {
+    "required": [
+      "definition",
+      "tableId"
+    ],
+    "properties": {
+      "definition": {
+        "type": "object"
+      },
+      "tableId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__validate_design": {
+    "required": [
+      "design",
+      "kind"
+    ],
+    "properties": {
+      "design": {
+        "type": "object"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "processFlow",
+          "screen",
+          "table",
+          "report",
+          "businessFlow"
+        ]
+      }
+    }
+  },
+  "designer__walk_flow": {
+    "required": [
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": {
+        "type": "string"
+      },
+      "choices": {
+        "type": "array",
+        "nested": "{\"items\":{\"type\":[\"string\",\"number\"]}}"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__workspace_close": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__workspace_inspect": {
+    "required": [
+      "path"
+    ],
+    "properties": {
+      "path": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__workspace_list": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__workspace_open": {
+    "required": [],
+    "properties": {
+      "dataDir": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "init": {
+        "type": "boolean"
+      },
+      "path": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__workspace_remove": {
+    "required": [
+      "id"
+    ],
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__workspace_status": {
+    "required": [],
+    "properties": {}
+  },
+  "editSession__attach_as_view": {
+    "required": [
+      "editSessionId"
+    ],
+    "properties": {
+      "displayLabel": {
+        "type": "string"
+      },
+      "editSessionId": {
+        "type": "string"
+      },
+      "parentHumanSessionId": {
+        "type": "string"
+      }
+    }
+  },
+  "editSession__create": {
+    "required": [
+      "resourceId",
+      "resourceType"
+    ],
+    "properties": {
+      "displayLabel": {
+        "type": "string"
+      },
+      "resourceId": {
+        "type": "string"
+      },
+      "resourceType": {
+        "type": "string",
+        "enum": [
+          "table",
+          "process-flow",
+          "view",
+          "view-definition",
+          "page-layout",
+          "screen-item",
+          "sequence",
+          "extension",
+          "convention",
+          "flow",
+          "er-layout",
+          "generic-definition",
+          "business-flow",
+          "report"
+        ]
+      }
+    }
+  },
+  "editSession__detach": {
+    "required": [
+      "editSessionId"
+    ],
+    "properties": {
+      "editSessionId": {
+        "type": "string"
+      }
+    }
+  },
+  "editSession__discard": {
+    "required": [
+      "editSessionId"
+    ],
+    "properties": {
+      "editSessionId": {
+        "type": "string"
+      }
+    }
+  },
+  "editSession__fetch_payload": {
+    "required": [
+      "editSessionId"
+    ],
+    "properties": {
+      "editSessionId": {
+        "type": "string"
+      }
+    }
+  },
+  "editSession__list": {
+    "required": [],
+    "properties": {
+      "resourceId": {
+        "type": "string"
+      },
+      "resourceType": {
+        "type": "string",
+        "enum": [
+          "table",
+          "process-flow",
+          "view",
+          "view-definition",
+          "page-layout",
+          "screen-item",
+          "sequence",
+          "extension",
+          "convention",
+          "flow",
+          "er-layout",
+          "generic-definition",
+          "business-flow",
+          "report"
+        ]
+      }
+    }
+  },
+  "editSession__save": {
+    "required": [
+      "editSessionId"
+    ],
+    "properties": {
+      "editSessionId": {
+        "type": "string"
+      },
+      "force": {
+        "type": "boolean"
+      },
+      "stage": {
+        "type": "string",
+        "enum": [
+          "checkOnly",
+          "commit"
+        ]
+      }
+    }
+  },
+  "editSession__set_role": {
+    "required": [
+      "editSessionId",
+      "role"
+    ],
+    "properties": {
+      "editSessionId": {
+        "type": "string"
+      },
+      "role": {
+        "type": "string",
+        "enum": [
+          "Edit",
+          "View"
+        ]
+      }
+    }
+  },
+  "editSession__transfer_edit": {
+    "required": [
+      "editSessionId"
+    ],
+    "properties": {
+      "editSessionId": {
+        "type": "string"
+      }
+    }
+  },
+  "editSession__update": {
+    "required": [
+      "editSessionId",
+      "payload"
+    ],
+    "properties": {
+      "editSessionId": {
+        "type": "string"
+      },
+      "payload": {
+        "type": ""
+      }
+    }
+  }
+}

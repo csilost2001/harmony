@@ -11,6 +11,8 @@ import path from "node:path";
 import { entityDirOf, harmonyFile, listAllTables, listProcessFlows, readScreenEntity, resolveDataRoot, validateEntitySchema } from "./projectStorage.js";
 import { createFileMemo } from "./fileMemo.js";
 import { readCheckSettings } from "./designCheckSettings.js";
+import { sanitizeBusinessFlow, sanitizeReport, shapeProblems } from "@harmony/shared";
+import { listBusinessFlowsDetailed, listReportsDetailed } from "./docStore.js";
 import { collectOpsIssues } from "./ops/opsIssues.js";
 import { collectScaffoldIssues } from "./ops/scaffold.js";
 
@@ -19,7 +21,7 @@ export interface SchemaIssue {
   /** 「テーブル 顧客」のような、設計書の要確認と同じ形の対象名 */
   section: string;
   message: string;
-  ref?: { kind: "screen" | "table" | "processFlow"; id: string };
+  ref?: { kind: "screen" | "table" | "processFlow" | "businessFlow" | "report"; id: string };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -30,7 +32,7 @@ const issueMemo = createFileMemo<SchemaIssue[]>();
 async function computeSchemaIssues(root: string): Promise<SchemaIssue[]> {
   const out: SchemaIssue[] = [];
   const dataRoot = await resolveDataRoot(root);
-  const issuesOf = async (kind: NonNullable<SchemaIssue["ref"]>["kind"], label: string, id: string, name: string | undefined, data: unknown): Promise<SchemaIssue[]> =>
+  const issuesOf = async (kind: "screen" | "table" | "processFlow", label: string, id: string, name: string | undefined, data: unknown): Promise<SchemaIssue[]> =>
     (await validateEntitySchema(kind, data)).map((err) => ({ severity: "warning" as const, section: `${label} ${name || id}`, message: `スキーマ: ${describeAjvError(err)}`, ref: { kind, id } }));
   const fileOf = (kind: "screen" | "table" | "processFlow", id: string) => path.join(entityDirOf(kind, dataRoot), `${id}.json`);
 
@@ -61,6 +63,24 @@ async function computeSchemaIssues(root: string): Promise<SchemaIssue[]> {
 export const collectSchemaIssues: (root: string) => Promise<SchemaIssue[]> = memoizeBySignature(computeSchemaIssues);
 
 /**
+ * 帳票・業務フローの、形の崩れ (一覧であるはずの項目が一覧でない・項目でないものが入っている)。
+ * この 2 種類は、スキーマ違反の検査 (上) の対象でなく、点検には、読める形にそろえた写し (sanitize*) が渡る。
+ * そのままだと、崩れが黙って消える (#1611 のレビュー) ので、原本とそろえた写しの違いを、要確認に出す
+ */
+export async function collectDocShapeIssues(root: string): Promise<SchemaIssue[]> {
+  const out: SchemaIssue[] = [];
+  const add = (label: string, kind: "businessFlow" | "report", doc: Record<string, unknown>, fixed: unknown): void => {
+    const problems = shapeProblems(doc, fixed);
+    if (problems.length === 0) return;
+    const id = typeof doc.id === "string" ? doc.id : "?";
+    out.push({ severity: "error", section: `${label} ${typeof doc.name === "string" && doc.name ? doc.name : id}`, message: `形の違う項目があります (${problems.join(" / ")})。読むときは、その部分を読み飛ばしています (図・一覧・検査に出ません)。get_${kind === "report" ? "report" : "business_flow"} で原本を読み、直して保存してください`, ...(id !== "?" ? { ref: { kind, id } } : {}) });
+  };
+  for (const f of (await listBusinessFlowsDetailed(root).catch(() => ({ flows: [] as Array<Record<string, unknown>> }))).flows) add("業務フロー", "businessFlow", f, sanitizeBusinessFlow(f));
+  for (const r of (await listReportsDetailed(root).catch(() => ({ reports: [] as Array<Record<string, unknown>> }))).reports) add("帳票", "report", r, sanitizeReport(r));
+  return out;
+}
+
+/**
  * 設計書・設計の点検 (check_design) の「要確認」に足す、設計の外で検出した点:
  * スキーマ違反 (collectSchemaIssues) + ファイルの健全性 (読めない・大きすぎる・ファイル名と id の食い違い・一覧にあるのにファイルが無い。workspaceHealth)。
  * 保守の案内 (uuid 未保存・一覧に載っていない) は含めない (RPC `workspace.getHealth` で、ダッシュボードの保守ボタンに出す)。
@@ -71,5 +91,5 @@ export async function collectExtraIssues(root: string): Promise<SchemaIssue[]> {
   // 点検の設定 (design-check.json) の読めない項目・JSON の誤り。読めないまま黙っていると、抑制・独自ルールが効かないことに気づけない
   const settingsProblems = (await readCheckSettings(root).catch(() => ({ problems: [] as string[] }))).problems
     .map((message): SchemaIssue => ({ severity: "warning", section: "読み込み", message }));
-  return [...await collectSchemaIssues(root), ...health, ...settingsProblems, ...await collectOpsIssues(root), ...await collectScaffoldIssues(root)];
+  return [...await collectSchemaIssues(root), ...await collectDocShapeIssues(root), ...health, ...settingsProblems, ...await collectOpsIssues(root), ...await collectScaffoldIssues(root)];
 }

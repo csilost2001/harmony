@@ -49,6 +49,7 @@ export * from "./layoutComponents.js";
 export * from "./layoutAutoPlace.js";
 export * from "./accessMatrix.js";
 export * from "./flowStructure.js";
+export * from "./sanitizeDesign.js";
 export * from "./designDocument.js";
 export * from "./businessFlow.js";
 export * from "./report.js";
