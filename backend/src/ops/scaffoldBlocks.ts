@@ -127,27 +127,45 @@ const DRIFT_MAX_LINE = 512;
 export function dbVersionDrift(relPath: string, templateText: string, appText: string, ctx: BlockContext): string | null {
   const want = resolveDbVersion(ctx.db, ctx.dbVersion);
   if (want === undefined) return null;
+  for (const values of appDbVersionsByLine(relPath, templateText, appText, ctx)) {
+    if (values.length && !values.includes(want)) return values[0];
+  }
+  return null;
+}
+
+/** 雛形の印 (`__DB_VERSION__`) を持つ行ごとに、アプリのファイルの同じ形の行に書かれている値 (行ごとの配列。1 行に印が複数あれば、その全部)。印が無い・ブロックが壊れているときは空 */
+function appDbVersionsByLine(relPath: string, templateText: string, appText: string, ctx: BlockContext): string[][] {
   let pruned: string;
   try {
     pruned = pruneScaffoldBlocks(templateText, ctx);
     if (/\.ya?ml$/i.test(relPath)) pruned = dropEmptyComposeKeys(pruned);
-  } catch { return null; }
+  } catch { return []; }
   const tokenLines = [...new Set(pruned.split("\n").map((l) => l.trim()).filter((l) => l.includes(DB_VERSION_TOKEN)))];
-  if (tokenLines.length === 0) return null;
+  if (tokenLines.length === 0) return [];
   const esc = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const patterns = tokenLines.map((l) => new RegExp(`^${l.split(new RegExp(`(?:${DB_VERSION_TOKEN})+`)).map(esc).join("([0-9][0-9a-z.-]*)")}$`));
   const appLines = appText.split("\n").map((l) => l.trim()).filter((l) => l.length <= DRIFT_MAX_LINE);
-  for (const re of patterns) {
-    let stale: string | null = null;
-    let current = false;
-    for (const line of appLines) {
-      const m = re.exec(line);
-      if (!m) continue;
-      const other = m.slice(1).find((v) => v !== want);
-      if (other === undefined) { current = true; break; }
-      stale ??= other;
-    }
-    if (!current && stale !== null) return stale;
+  return patterns.map((re) => appLines.flatMap((line) => { const m = re.exec(line); return m ? m.slice(1) : []; }));
+}
+
+/** 版のメジャーの部分 (PostgreSQL は先頭の数字。MySQL / MariaDB は 8.0 と 8.4 が別の系列なので、先頭の 2 つ) */
+export function dbMajorOf(db: string, version: string): string {
+  const parts = version.split(/[.-]/);
+  return /^(mysql|mariadb)$/i.test(db) ? parts.slice(0, 2).join(".") : parts[0];
+}
+
+/**
+ * アプリのファイルに書かれている DB の版と、techStack の版 (これから雛形が入れる版) で、メジャー版が違うとき、その組を返す (#1592)。
+ * メジャー版をまたぐと、既存のデータのボリュームは新しい版で起動しない (PostgreSQL) ので、取り込む前に知らせる。同じ・版を使わない DB・印が無いファイルは null
+ */
+export function dbMajorChange(relPath: string, templateText: string, appText: string, ctx: BlockContext): { from: string; to: string } | null {
+  const want = resolveDbVersion(ctx.db, ctx.dbVersion);
+  if (want === undefined) return null;
+  for (const values of appDbVersionsByLine(relPath, templateText, appText, ctx)) {
+    // 片方がもう片方の先頭 (mysql:8 と 8.4) のときは、同じ系列として扱う (8 は 8.x の最新を指すタグ)
+    const same = (a: string, b: string): boolean => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
+    const other = values.find((v) => !same(dbMajorOf(ctx.db, v), dbMajorOf(ctx.db, want)));
+    if (other !== undefined && !values.includes(want)) return { from: other, to: want };
   }
   return null;
 }

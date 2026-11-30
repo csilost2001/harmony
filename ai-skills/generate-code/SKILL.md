@@ -124,6 +124,8 @@ project.techStack:
 
 `database.version` は、NestJS 系では開発コンテナの DB の image のタグに入る (postgresql `postgres:<版>` / mysql `mysql:<版>`。省略・不正は postgresql 15 / mysql 8。読み方と置き換えの規則は「DB と ORM の読み方」「DB ごとのブロック」の規則 7)。
 
+**`database.version` のメジャー版を変えるとき** (#1592): 差分は image のタグ 1 行だが、既存の DB のデータ (名前付きボリューム `db-data`) は新しい版では使えない (PostgreSQL は起動せず、`db` の起動を待つ開発コンテナも開けなくなる)。`designer__get_scaffold_update` の `problems[]` に「DB のメジャー版が変わります」と出たら、Rebuild を頼む前に利用者に確かめる: データが要るなら古い版のまま dump (`pg_dumpall` / `mysqldump`) → ボリュームを消す → Rebuild → 戻す。要らなければボリュームを消してから Rebuild。
+
 ### 1-2. 入力 ID (EntityId または legacy UUID) の種別を harmony.json から判定
 
 `harmony.json` の `entities.processFlows[].id` と `entities.screens[].id` を照合する。

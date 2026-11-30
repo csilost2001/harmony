@@ -49,6 +49,33 @@
           "default": 400,
           "description": "サムネイル生成時の幅 (px)。masonry レイアウトのカード幅に合わせる。"
         }
+      },
+      "functions": {
+        "saveLocalFile": {
+          "signature": "saveLocalFile(file: object, options: { dir: string, filenameStrategy: string }): { absolutePath: string, url: string }",
+          "returnType": "object",
+          "description": "アップロードされたファイルを、サーバのフォルダへ保存する。"
+        },
+        "generateThumbnail": {
+          "signature": "generateThumbnail(absolutePath: string, options: { width: number, suffix: string }): { url: string }",
+          "returnType": "object",
+          "description": "画像のサムネイルを作る。"
+        },
+        "extractImageDimensions": {
+          "signature": "extractImageDimensions(absolutePath: string): { width: number, height: number }",
+          "returnType": "object",
+          "description": "画像の幅と高さを読む。"
+        },
+        "extractExif": {
+          "signature": "extractExif(absolutePath: string): object",
+          "returnType": "object",
+          "description": "画像の EXIF (撮影日時など) を読む。無ければ null。"
+        },
+        "deleteLocalFile": {
+          "signature": "deleteLocalFile(absolutePath: string): boolean",
+          "returnType": "boolean",
+          "description": "サーバに保存したファイルを消す (補償の操作)。"
+        }
       }
     },
     "ambientVariables": [
@@ -287,7 +314,7 @@
           "id": "step-04",
           "kind": "compute",
           "description": "ファイルをローカルストレージに保存する。実装は uuid v4 + 元拡張子のファイル名で @env.PHOTO_UPLOAD_DIR 配下に書き込み、公開 URL を返す。失敗時は STORAGE_ERROR を投げて 500 にする。",
-          "expression": "saveLocalFile(@inputs.file, { dir: @env.PHOTO_UPLOAD_DIR, filenameStrategy: 'uuid' })",
+          "expression": "@fn.saveLocalFile(@inputs.file, { dir: @env.PHOTO_UPLOAD_DIR, filenameStrategy: 'uuid' })",
           "outputBinding": {
             "name": "saved"
           }
@@ -296,7 +323,7 @@
           "id": "step-05",
           "kind": "compute",
           "description": "サムネイルを生成する。sharp 等で @env.PHOTO_THUMBNAIL_WIDTH 幅にリサイズし、saved.dir 配下に <basename>_thumb.<ext> として保存。",
-          "expression": "generateThumbnail(@saved.absolutePath, { width: @env.PHOTO_THUMBNAIL_WIDTH, suffix: '_thumb' })",
+          "expression": "@fn.generateThumbnail(@saved.absolutePath, { width: @env.PHOTO_THUMBNAIL_WIDTH, suffix: '_thumb' })",
           "outputBinding": {
             "name": "thumbnail"
           }
@@ -305,7 +332,7 @@
           "id": "step-06",
           "kind": "compute",
           "description": "画像の寸法 (width / height) を取得する。sharp 等で metadata から抽出。",
-          "expression": "extractImageDimensions(@saved.absolutePath)",
+          "expression": "@fn.extractImageDimensions(@saved.absolutePath)",
           "outputBinding": {
             "name": "dimensions"
           }
@@ -314,7 +341,7 @@
           "id": "step-07",
           "kind": "compute",
           "description": "EXIF メタデータを抽出する (撮影日時 / GPS / カメラ等)。exifr 等を使用。失敗時は null を返す実装で許容 (写真によっては EXIF が無いため)。",
-          "expression": "extractExif(@saved.absolutePath)",
+          "expression": "@fn.extractExif(@saved.absolutePath)",
           "outputBinding": {
             "name": "exifJson"
           }
@@ -359,7 +386,7 @@
                   "kind": "compute",
                   "description": "ローカル保存済みファイルを削除する補償操作 (step-04 で saveLocalFile した絶対パスを削除)。",
                   "compensatesFor": "step-04",
-                  "expression": "deleteLocalFile(@saved.absolutePath)"
+                  "expression": "@fn.deleteLocalFile(@saved.absolutePath)"
                 },
                 {
                   "id": "step-08b-a-02",
@@ -377,7 +404,7 @@
           "kind": "return",
           "description": "201 作成成功 + 登録された写真情報を返す。",
           "responseId": "201-created",
-          "bodyExpression": "{ photo: { id: @newPhoto.photoId, postId: @inputs.postId, url: @saved.url, thumbnailUrl: @thumbnail.url, width: @dimensions.width, height: @dimensions.height, bytes: @inputs.file.bytes, mimeType: @inputs.file.mimeType, orderIndex: COALESCE(@inputs.orderIndex, 0) } }"
+          "bodyExpression": "{ photo: { id: @newPhoto.photoId, postId: @inputs.postId, url: @saved.url, thumbnailUrl: @thumbnail.url, width: @dimensions.width, height: @dimensions.height, bytes: @inputs.file.bytes, mimeType: @inputs.file.mimeType, orderIndex: (@inputs.orderIndex != null ? @inputs.orderIndex : 0) } }"
         }
       ]
     }

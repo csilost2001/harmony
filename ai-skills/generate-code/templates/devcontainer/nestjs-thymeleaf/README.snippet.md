@@ -49,10 +49,10 @@ VSCode + Dev Containers 拡張があれば、`git clone` 後に `Reopen in Conta
 <!-- @end-orm -->
 <!-- @end-db -->
 <!-- @db postgresql -->
-**DB**: PostgreSQL __DB_VERSION__。dev は `.devcontainer/compose.yml` の `db` サービス (`postgresql://app:app@db:5432/app`)、`docker compose up --build` は `docker-compose.yml` の `db` サービス (healthcheck が通ってから `app` が起動)。ORM は `techStack.backend.orm` に従う。
+**DB**: PostgreSQL __DB_VERSION__。dev は `.devcontainer/compose.yml` の `db` サービス (`postgresql://app:app@db:5432/app`)、`docker compose up --build` は `docker-compose.yml` の `db` サービス (healthcheck が通ってから `app` が起動)。ORM は `techStack.backend.orm` に従う。 **版 (メジャー) を上げるとき**: 既存の `db-data` ボリュームは新しい版では起動しない (開発コンテナも開けなくなる)。データが要るなら古い版のまま `pg_dumpall` で書き出し → `db-data` ボリュームを消す → Rebuild → 戻す。要らなければボリュームを消してから Rebuild。
 <!-- @end-db -->
 <!-- @db mysql -->
-**DB**: MySQL __DB_VERSION__。dev は `.devcontainer/compose.yml` の `db` サービス (`mysql://app:app@db:3306/app`)、`docker compose up --build` は `docker-compose.yml` の `db` サービス (healthcheck が通ってから `app` が起動)。ORM は `techStack.backend.orm` に従う。
+**DB**: MySQL __DB_VERSION__。dev は `.devcontainer/compose.yml` の `db` サービス (`mysql://app:app@db:3306/app`)、`docker compose up --build` は `docker-compose.yml` の `db` サービス (healthcheck が通ってから `app` が起動)。ORM は `techStack.backend.orm` に従う。 **版 (メジャー) を変えるとき**: 既存の `db-data` ボリュームがそのまま使えないことがある (版を下げると起動しない)。データが要るなら古い版のまま `mysqldump` で書き出し → `db-data` ボリュームを消す → Rebuild → 戻す。要らなければボリュームを消してから Rebuild。
 <!-- @end-db -->
 
 詳細: [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json)

@@ -132,8 +132,9 @@ function findTable(allTables: Table[], tableId: string): Table | undefined {
  * @param table 対象テーブル
  * @param dialect SQL ダイアレクト
  * @param allTables FK 参照解決用の全テーブル一覧 (referencedTableId EntityId から物理名を逆引きするのに使う)
+ * @param opts.foreignKeys "omit" で外部キーの ALTER TABLE を出さない (全テーブルをまとめて出すとき、`foreignKeysDdl` で最後に出す)
  */
-export function generateDdl(table: Table, dialect: SqlDialect, allTables: Table[] = []): string {
+export function generateDdl(table: Table, dialect: SqlDialect, allTables: Table[] = [], opts: { foreignKeys?: "inline" | "omit" } = {}): string {
   const physical = quoteIdentifier(table.physicalName, dialect);
   const colDefs: string[] = [];
   const pks: string[] = [];
@@ -172,6 +173,7 @@ export function generateDdl(table: Table, dialect: SqlDialect, allTables: Table[
   // Constraints (UNIQUE / CHECK / FOREIGN KEY を ALTER TABLE で追加)
   for (const c of table.constraints ?? []) {
     if (c.kind === "foreignKey" && c.noConstraint) continue; // 論理 FK は DDL に出さない
+    if (c.kind === "foreignKey" && opts.foreignKeys === "omit") continue;
     ddl += `\n\n${constraintToDdl(table, c, dialect, allTables)}`;
   }
 
@@ -212,6 +214,31 @@ export function generateDdl(table: Table, dialect: SqlDialect, allTables: Table[
   }
 
   return ddl;
+}
+
+/** テーブル 1 件の外部キーの ALTER TABLE (論理 FK は除く) */
+export function foreignKeysDdl(table: Table, dialect: SqlDialect, allTables: Table[] = []): string[] {
+  return (table.constraints ?? []).filter((c) => c.kind === "foreignKey" && !c.noConstraint).map((c) => constraintToDdl(table, c, dialect, allTables));
+}
+
+/**
+ * 複数のテーブルの DDL をまとめて出す。外部キーは、全部の CREATE TABLE のあとにまとめる
+ * (テーブルの並びのまま出すと、参照先の表より前に外部キーが出て、流したときに `relation does not exist` で止まる。#1598)。
+ * @param tables 出すテーブル
+ * @param allTables 外部キーの参照先を引くための全テーブル (省略時は tables)
+ * @param render テーブル 1 件の出し方を差し替える (書きかけのテーブルをコメントにする、など)。null を返したテーブルは、外部キーも出さない
+ */
+export function generateAllDdl(tables: Table[], dialect: SqlDialect, allTables: Table[] = tables, render?: (t: Table) => string | null): string {
+  const parts: string[] = [];
+  const fks: string[] = [];
+  for (const t of tables) {
+    const custom = render?.(t);
+    if (typeof custom === "string") { parts.push(custom); continue; }
+    parts.push(generateDdl(t, dialect, allTables, { foreignKeys: "omit" }));
+    fks.push(...foreignKeysDdl(t, dialect, allTables));
+  }
+  if (fks.length) parts.push(`-- 外部キー (全部のテーブルを作ったあとに付ける)\n${fks.join("\n\n")}`);
+  return parts.join("\n\n");
 }
 
 // ── 内部ヘルパー ────────────────────────────────────────────────────────────

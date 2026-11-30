@@ -16,7 +16,7 @@ import {
 } from "../projectStorage.js";
 import { readProjectWithUnregistered } from "../registryMerge.js";
 import { mcpTableToSpecEntry } from "../specExport.js";
-import { generateDdlForSpec } from "./ddl.js";
+import { generateDdlForSpec, generateAllDdlForSpec, dialectFromTechStack, toDialect } from "./ddl.js";
 import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
 
 /** 一覧 (harmony.json の entities.tables。v3) にあるテーブルの id と名前。一覧に載っていないファイルも足す */
@@ -32,7 +32,16 @@ export const handleExportTool: ToolHandler = async (name, args, root) => {
 
   switch (name) {
     case "designer__generate_ddl": {
-      const dialect = (typeof a.dialect === "string" ? a.dialect : "standard") as string;
+      // DB の種類: 指定があればそれ。無ければ技術スタック (techStack.database.type)。どちらも無ければ standard。
+      // 以前は省略すると常に standard で、PostgreSQL のプロジェクトでも連番 (autoIncrement) が付かず、JSON が TEXT になった (#1598)
+      let fromTechStack = false;
+      let dialect: string;
+      if (typeof a.dialect === "string") dialect = toDialect(a.dialect);
+      else {
+        const ts = dialectFromTechStack((await readProjectWithUnregistered(root).catch(() => ({ project: null }))).project);
+        fromTechStack = ts !== null;
+        dialect = ts ?? "standard";
+      }
       // #1332 Codex 10 巡目 M2: tableId が指定された場合は EntityId 検証 (top-level entity)。
       // RFC #1284 / #1299 I-7: top-level entity (Table) は kebab-case EntityId 規範。
       if (typeof a.tableId === "string") {
@@ -51,15 +60,13 @@ export const handleExportTool: ToolHandler = async (name, args, root) => {
         const td = await readTable(a.tableId, root) as Record<string, unknown> | null;
         if (td) targets.push(td);
       }
-
-      const ddlParts: string[] = [];
-      for (const td of targets) {
-        ddlParts.push(generateDdlForSpec(td, dialect, allTables));
-      }
-      if (ddlParts.length === 0) {
+      if (targets.length === 0) {
         return { content: [{ type: "text", text: "DDL生成対象のテーブルが見つかりません。" }] };
       }
-      return { content: [{ type: "text", text: `\`\`\`sql\n${ddlParts.join("\n\n")}\n\`\`\`` }] };
+      // 1 件だけなら外部キーもその場に出す。複数なら、参照先の表より前に外部キーが出ないよう、最後にまとめる
+      const body = targets.length === 1 ? generateDdlForSpec(targets[0], dialect, allTables) : generateAllDdlForSpec(targets, dialect, allTables);
+      const head = `-- DB の種類: ${dialect}${typeof a.dialect === "string" ? "" : fromTechStack ? " (技術スタックの database.type から)" : " (技術スタックに DB の種類が無いので標準 SQL。連番・JSON などは DB ごとの書き方にならないので、dialect を指定してください)"}`;
+      return { content: [{ type: "text", text: `\`\`\`sql\n${head}\n${body}\n\`\`\`` }] };
     }
 
     case "designer__export_spec": {

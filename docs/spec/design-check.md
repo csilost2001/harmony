@@ -27,6 +27,12 @@ category: design
 
 - **設計どうしの参照の整合** (`shared/src/analysis/integrity.ts`): 処理フローの `meta.screenId`・DB アクセスの `tableId`・画面遷移の `targetScreenId`・`return` の `responseId`、画面項目の結びつき先のテーブルとカラム・イベントが呼ぶ処理フロー / アクション、テーブルの外部キーの参照先、規約の参照 (`@conv.limit.*` `regex` `msg` `role` `permission`。その種類の定義が 1 つもないときは見ない — 規約が読めていないと全部が未定義になるため。`@conv.limit.max-1` のように式が続く参照・`product:view` の形の権限キーも扱う)、`inlineBranch.ngResponseId` が `responses` にあること、分岐の道の条件が空、同じアクションでの工程 id の重複 (警告)。アクションをまたぐ同じ工程 id は**情報** (動作は壊れないが、工程を id で指す操作は、最初に見つかったアクションに当たる)
 - **スキーマの参照の宣言 (`x-ref-kind`)**: スキーマで「テーブル・画面・処理フローを指す id」と宣言された項目は、どこに書かれていても (テストの前提データの中でも) ないものを指せば指摘する。同じ設計の中で同じ参照が何度もあれば 1 件にまとめて「ほか N か所」と書く。項目と種類の一覧は `docs/spec/schema-refs.json` ([ADR 0009](../decisions/0009-ref-kind-annotation.md))
+- **設計の書き間違い** (`shared/src/analysis/designLint.ts`。試験は `frontend/src/utils/designLint.test.ts`): そのまま DDL・実装にすると動かない、または意図と違う結果になる書き方
+  - テーブル: 桁数のない `DECIMAL` / `NUMERIC` (DDL では `DECIMAL(10, 2)` になり、率が丸まる)・外部キーの列と参照先の列の型 / 長さ / 列の数の食い違い・同じ列の並びの索引・カラムの物理名の重複 (以上は警告)。主キー / 一意制約と同じ並びの索引・ほかの索引の先頭と同じ並びの (一意でない) 索引は**情報**
+  - 名前: 画面・処理フロー・テーブルの表示名の重複 (同じ種類の中だけ。画面「注文」とテーブル「注文」は指摘しない)・テーブルの物理名の重複・同じ画面の中の画面項目の ID の重複 (警告)
+  - 処理フローの式: 式の欄 (`expression` `condition` `runIf` `bodyExpression` `ngBodyExpression` `countExpression` `conditionExpression` `collectionSource` `deadlineExpression` `payload`) に、式の言語 ([process-flow-expression-language.md](process-flow-expression-language.md) §4) にない関数 (前に `.` `@` の付かない `名前(`。`duration(` は可) を書いている (警告)。SQL の `COALESCE(...)` を式に書く誤りが多いので、SQL の関数には案内を変える。`new Date()` のような生成・文字列の値の中・人向けの自由記述 (`validation.conditions`・説明) は見ない。業務の関数は、関数のカタログに宣言して `@fn.<名前>(…)` と書く
+  - 処理フローの SQL: DB アクセスの `sql` の中に JavaScript の式 (`=>`・`.map(` など) がある (警告。SQL のコメントと文字列の値の中は見ない)
+  - 処理フローの入力: アクションの入力のうち、どの工程からも読まれていないもの (**情報**。`@inputs` をまるごと渡す工程があるとき・工程が 1 つもないときは見ない)
 - **共通処理の呼び出しの契約**: `commonProcess` の `argumentMapping` が、呼び先の入力に無い名前を渡していないか、呼び先のアクションが 1 つのとき必須の入力 (既定値なし) に渡しているか
 - **状態遷移・初期データ・非機能要件・ジョブ** (`shared/src/analysis/genericChecks.ts`): 最初の状態が 1 つ・たどり着けない状態・行き止まり・初期データのカラム / 必須 / 型 / 長さ / 主キーの重複・cron の形 など。項目の一覧は [generic-definition-layer.md](generic-definition-layer.md) §4.2.1
 - **結果の形 (`outputBinding.shape`)**: 一覧と宣言した変数を項目名で読む・1 件と宣言した変数を添字や `.map` で読む食い違い

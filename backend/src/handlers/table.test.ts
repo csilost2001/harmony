@@ -227,6 +227,57 @@ describe("designer__add_table / update_table / remove_table は v3 の harmony.j
     expect(ddl).toContain("-- テーブル expenses: 物理名 (physicalName) が未設定のため DDL を出せません (カラム「金額」の physicalName)");
     expect(ddl).toContain('CREATE TABLE "customers"');
   });
+
+  it("generate_ddl は、全テーブルのとき、外部キーを全部の CREATE TABLE のあとに出す (参照先があとに並んでいても、上から流せる。#1598)", async () => {
+    // 参照する側 (orders) を先に作る
+    const child = idOf(await text("designer__add_table", { physicalName: "orders", name: "注文" }));
+    const parent = idOf(await text("designer__add_table", { physicalName: "customers", name: "顧客" }));
+    await text("designer__update_table", { tableId: parent, definition: {
+      id: parent, physicalName: "customers", name: "顧客",
+      columns: [{ id: "cust-id", physicalName: "customer_id", name: "顧客番号", dataType: "INTEGER", notNull: true, primaryKey: true }],
+    } });
+    await text("designer__update_table", { tableId: child, definition: {
+      id: child, physicalName: "orders", name: "注文",
+      columns: [{ id: "ord-id", physicalName: "order_id", name: "注文番号", dataType: "INTEGER", notNull: true, primaryKey: true }, { id: "ord-cust", physicalName: "customer_id", name: "顧客", dataType: "INTEGER" }],
+      constraints: [
+        { kind: "foreignKey", id: "fk-cust", physicalName: "fk_orders_customer", columnIds: ["ord-cust"], referencedTableId: parent, referencedColumnIds: ["cust-id"] },
+        { kind: "unique", id: "uq-cust", physicalName: "uq_orders_customer", columnIds: ["ord-cust"] },
+      ],
+    } });
+    const ddl = (await handleExportTool("designer__generate_ddl", {}, ROOT, "s") as { content: Array<{ text: string }> }).content[0].text;
+    const fk = ddl.indexOf("FOREIGN KEY");
+    expect(fk).toBeGreaterThan(ddl.indexOf('CREATE TABLE "customers"'));
+    expect(fk).toBeGreaterThan(ddl.indexOf('CREATE TABLE "orders"'));
+    expect(ddl.match(/FOREIGN KEY/g)).toHaveLength(1);
+    // 外部キーでない制約は、テーブルのすぐあとのまま
+    expect(ddl.indexOf("uq_orders_customer")).toBeLessThan(ddl.indexOf('CREATE TABLE "customers"'));
+  });
+
+  it("generate_ddl は、dialect を省略すると技術スタックの DB の種類で出す (連番・JSON が DB の書き方になる。#1598)", async () => {
+    const id = idOf(await text("designer__add_table", { physicalName: "journals", name: "仕訳" }));
+    await text("designer__update_table", { tableId: id, definition: {
+      id, physicalName: "journals", name: "仕訳",
+      columns: [
+        { id: "c1", physicalName: "id", name: "ID", dataType: "BIGINT", notNull: true, primaryKey: true, autoIncrement: true },
+        { id: "c2", physicalName: "payload", name: "内容", dataType: "JSON" },
+      ],
+    } });
+    const run = async (args: Record<string, unknown> = {}) => (await handleExportTool("designer__generate_ddl", args, ROOT, "s") as { content: Array<{ text: string }> }).content[0].text;
+    // 技術スタックに DB の種類が無い: 標準 SQL。1 行目にそう書く
+    const std = await run();
+    expect(std).toContain("-- DB の種類: standard (技術スタックに DB の種類が無い");
+    expect(std).toContain('"payload" TEXT');
+    const project = await readProject(ROOT) as Record<string, unknown>;
+    await fs.writeFile(path.join(ROOT, "harmony.json"), JSON.stringify({ ...project, techStack: { ...(project.techStack as object ?? {}), database: { type: "postgresql", version: "16" } } }, null, 2));
+    const pg = await run();
+    expect(pg).toContain("-- DB の種類: postgresql (技術スタックの database.type から)");
+    expect(pg).toContain('"id" BIGSERIAL NOT NULL');
+    expect(pg).toContain('"payload" JSONB');
+    // 指定があれば、指定が優先
+    const my = await run({ dialect: "mysql" });
+    expect(my).toContain("-- DB の種類: mysql\n");
+    expect(my).toContain("`id` BIGINT AUTO_INCREMENT NOT NULL");
+  });
 });
 
 describe("旧形式の項目 (最上位の tables / updatedAt) の修復", () => {

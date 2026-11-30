@@ -50,6 +50,18 @@
           "default": "30d",
           "description": "リフレッシュトークンの有効期限 (rememberMe=true 時)。false 時はアクセストークンと同等。"
         }
+      },
+      "functions": {
+        "bcryptCompare": {
+          "signature": "bcryptCompare(plain: string, hash: string): boolean",
+          "returnType": "boolean",
+          "description": "平文のパスワードと、保存してある bcrypt のハッシュを照合する。"
+        },
+        "jwtSign": {
+          "signature": "jwtSign(payload: object, secret: string, options: { expiresIn: string }): string",
+          "returnType": "string",
+          "description": "JWT に署名して、トークンの文字列を返す。"
+        }
       }
     }
   },
@@ -239,7 +251,7 @@
           "id": "step-04",
           "kind": "compute",
           "description": "bcrypt で入力パスワードと password_hash を比較する。実装は bcrypt.compare(plain, hash) を呼び、true/false を返す。",
-          "expression": "bcryptCompare(@inputs.password, @userRow.passwordHash)",
+          "expression": "@fn.bcryptCompare(@inputs.password, @userRow.passwordHash)",
           "outputBinding": {
             "name": "passwordValid"
           }
@@ -279,7 +291,7 @@
           "id": "step-06",
           "kind": "compute",
           "description": "アクセストークンを発行する。HS256, payload: { sub: userId, type: 'access' }, ttl: @env.JWT_ACCESS_TTL。",
-          "expression": "jwtSign({ sub: @userRow.userId, type: 'access' }, @secret.jwtAccessSecret, { expiresIn: @env.JWT_ACCESS_TTL })",
+          "expression": "@fn.jwtSign({ sub: @userRow.userId, type: 'access' }, @secret.jwtAccessSecret, { expiresIn: @env.JWT_ACCESS_TTL })",
           "outputBinding": {
             "name": "accessToken"
           }
@@ -288,7 +300,7 @@
           "id": "step-07",
           "kind": "compute",
           "description": "リフレッシュトークンを発行する。rememberMe=true なら長期 TTL (@env.JWT_REFRESH_TTL)、false なら短期 (@env.JWT_ACCESS_TTL)。",
-          "expression": "jwtSign({ sub: @userRow.userId, type: 'refresh' }, @secret.jwtRefreshSecret, { expiresIn: @inputs.rememberMe == true ? @env.JWT_REFRESH_TTL : @env.JWT_ACCESS_TTL })",
+          "expression": "@fn.jwtSign({ sub: @userRow.userId, type: 'refresh' }, @secret.jwtRefreshSecret, { expiresIn: @inputs.rememberMe == true ? @env.JWT_REFRESH_TTL : @env.JWT_ACCESS_TTL })",
           "outputBinding": {
             "name": "refreshToken"
           }

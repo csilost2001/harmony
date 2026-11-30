@@ -117,6 +117,8 @@ export {
   sanitizeDefaultValue,
   resolveColumnPhysical,
   generateDdl,
+  generateAllDdl,
+  foreignKeysDdl,
   mapDataType,
   indexToDdl,
   constraintToDdl,
