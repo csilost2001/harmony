@@ -164,7 +164,8 @@ test.describe("プロジェクト独自部品", () => {
     expect(def.params).toMatchObject([{ id: "param1", kind: "text" }]);
     expect(JSON.stringify(def.nodes)).toContain("{{param1}}");
     await page.getByTestId("component-close").click();
-    await page.getByRole("button", { name: "閉じる" }).first().click();
+    // 名前は完全一致で探す: タブの閉じるボタン (「〇〇 を閉じる」) が、読み上げで届くようになった (#1611 のアクセシビリティの修正)。部分一致だと、最初の 1 つがタブの側に当たる
+    await page.getByRole("button", { name: "閉じる", exact: true }).first().click();
   });
 
   test("「展開して通常の部品にする」で定義とのつながりを切れる。使用中の部品は確認して削除できる @regression", async ({ page }) => {
