@@ -1,9 +1,9 @@
 /**
  * 設計どうしの参照の整合 (shared/src/analysis/integrity.ts) と、工程の入れ子の置き場所をすべて歩く forEachStep。
- * shared には試験の実行がないので、ここに置く。
+ * 以前は shared に試験の実行がなく、frontend/src/utils に置いていた (#1611 で shared へ移した)。
  */
 import { describe, expect, it } from "vitest";
-import { REF_KINDS_BY_PROPERTY, checkIntegrity, dropBrokenFlowParts, forEachStep, issueHint, msgArgUses, type DesignDocInput } from "@harmony/shared";
+import { REF_KINDS_BY_PROPERTY, checkIntegrity, dropBrokenFlowParts, forEachStep, issueHint, msgArgUses, type DesignDocInput } from "../index.js";
 
 const base = (): DesignDocInput => ({
   project: { name: "t" },

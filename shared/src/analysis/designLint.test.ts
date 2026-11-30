@@ -1,8 +1,8 @@
 /**
- * 設計の書き間違いの検査 (shared/src/analysis/designLint.ts)。shared には試験の実行がないので、ここに置く。
+ * 設計の書き間違いの検査 (shared/src/analysis/designLint.ts)。以前は shared に試験の実行がなく、frontend/src/utils に置いていた (#1611 で shared へ移した)。
  */
 import { describe, expect, it } from "vitest";
-import { checkDesignLint, issueHint, jsInSql, unknownExpressionFunctions, type DesignDocInput } from "@harmony/shared";
+import { checkDesignLint, issueHint, jsInSql, unknownExpressionFunctions, type DesignDocInput } from "../index.js";
 
 const base = (): DesignDocInput => ({
   project: { name: "t" },

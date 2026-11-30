@@ -34,13 +34,17 @@ import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
 import { RenameEntityDialog } from "../common/RenameEntityDialog";
 import { ReferencesButton } from "../common/ReferencesButton";
 import { PasteItemsDialog } from "./PasteItemsDialog";
+import { ScreenItemMainRow } from "./ScreenItemMainRow";
+import { ScreenItemDetailRow } from "./ScreenItemDetailRow";
+import { ScreenItemEventsRow } from "./ScreenItemEventsRow";
+import { PendingRenameDialog, PendingResetDialog, type PendingRename, type PendingReset } from "./ScreenItemsConfirmDialogs";
+import { useScreenItemsReferenceData } from "./useScreenItemsReferenceData";
 import { ItemsFromTableDialog } from "./ItemsFromTableDialog";
 import { ItemColumnMismatchPanel } from "./ItemColumnMismatchPanel";
 import { itemSections, layoutOrder, reorderItems } from "../../utils/itemSections";
 import { RemoteMarkerPanel } from "../common/RemoteMarkerPanel";
 import { anchorPathItem } from "@harmony/shared";
 import { unresolvedCountByPath } from "../../utils/markerDoc";
-import { ModalShell } from "../common/ModalShell";
 import { usePageCommands } from "../../hooks/usePageCommands";
 import { buildTermIndex } from "../../utils/columnSuggestion";
 import { draftErrorMessages, planItemAutofill } from "../../utils/itemSuggestion";
@@ -54,39 +58,17 @@ import {
   saveScreenItems,
 } from "../../store/screenItemsStore";
 import { loadProject } from "../../store/flowStore";
-import { loadConventions } from "../../store/conventionsStore";
 import { checkScreenItemConventionReferences } from "../../schemas/conventionsValidator";
-import type { ConventionsCatalog, ConventionIssue } from "../../schemas/conventionsValidator";
+import type { ConventionIssue } from "../../schemas/conventionsValidator";
 import { mcpBridge } from "../../mcp/mcpBridge";
-import { useWorkspaceReferences } from "../../hooks/useWorkspaceReferences";
-import { ReferenceCompletionInput } from "../common/ReferenceCompletionInput";
-import { handlerFlowIdResolver, handlerActionIdResolver } from "../../utils/reference-completer/workspaceResolver";
-import { convResolver } from "../../utils/reference-completer/convResolver";
-import { screenHierarchicalResolver } from "../../utils/reference-completer/screenHierarchicalResolver";
-import { thisResolver } from "../../utils/reference-completer/thisResolver";
-import { selfResolver } from "../../utils/reference-completer/selfResolver";
-import { screenItemTypeResolver } from "./screenItemTypeResolver";
-import { loadExtensionsFromBundle, type LoadedExtensions } from "../../schemas/loadExtensions";
 import type {
   ScreenItem,
   ScreenItemEvent,
-  ScreenItemEventEffect,
-  FieldType,
   Identifier,
   ProcessFlowId,
-  LocalId,
-  TemplateString,
 } from "../../types/v3";
 import type { ScreenItemsDocument } from "../../store/screenItemsStore";
-// #1016 follow-up (2026-05-20): listProcessFlows() の return type は frontend/src/types/flow の ProcessFlowMeta
-// (= ProcessFlowEntry alias)。v3 の ProcessFlowMeta (ProcessFlow.meta) とは別概念。
-import type { ProcessFlowMeta } from "../../types/flow";
-import { listProcessFlows } from "../../store/processFlowStore";
-import { loadAllTables } from "../../store/tableStore";
-import { listViews, loadView } from "../../store/viewStore";
-import { listGenericDefinitions } from "../../store/genericDefinitionStore";
-import { genericDefinitionResolver } from "../../utils/reference-completer/genericDefinitionResolver";
-import type { Marker, Table, View } from "../../types/v3";
+import type { Marker } from "../../types/v3";
 import { ConvCompletionInput } from "../common/ConvCompletionInput";
 import { generateAutoId, getFieldTypePrefix } from "../../utils/screenItemNaming";
 import "../../styles/screen-items.css";
@@ -94,11 +76,9 @@ import "../../styles/editMode.css";
 
 // #1145 Phase-6: 共通定数 + 出力設定 sub-form を `internal/` 配下に分離
 import {
-  PRIMITIVE_TYPES,
   DISPLAY_FORMAT_PRESETS,
   JS_IDENTIFIER_RE,
 } from "./internal/screenItemsConstants";
-import { OutputFields } from "./internal/sections/OutputFields";
 import { EmptyState } from "../common/EmptyState";
 import { reportFailure, runReporting } from "../../utils/failureToast";
 import { isInsideModal } from "../../utils/modalScope";
@@ -115,9 +95,6 @@ import { HelpHint } from "../help/HelpHint";
 import { GridFillHandle } from "../common/GridFillHandle";
 import { useRowDragReorder } from "../../hooks/useRowDragReorder";
 import { moveItem, remapIndexSet } from "../../utils/rowReorder";
-import { asciiFieldProps } from "../../utils/fieldNormalize";
-import { identifierHint, isValidIdentifier } from "../../utils/identifierHints";
-import { FieldHint } from "../common/FieldHint";
 import { hasUnsavedOwnSession } from "../../utils/editSessionHints";
 import { hasDraft } from "../../utils/draftStorage";
 
@@ -131,43 +108,16 @@ async function saveFile(data: ScreenItemsDocument): Promise<void> {
   await saveScreenItems(data);
 }
 
-/**
- * kind 変更時に安全な初期値を返す (#1283)。
- * kind 変更時は必ずこの関数で新規生成し、既存 field は捨てる。
- */
-function defaultEffectFor(kind: ScreenItemEventEffect["kind"]): ScreenItemEventEffect {
-  switch (kind) {
-    case "clear":
-    case "refreshList":
-      return { kind, target: "" as Identifier };
-    case "setReadonly":
-    case "setEnabled":
-    case "setVisible":
-      return { kind, target: "" as Identifier, value: false };
-    case "setOptions":
-      return { kind, target: "" as Identifier, value: "" };
-    case "showDialog":
-    case "setMessage":
-      return { kind, target: "" };
-    case "applyAjaxResult":
-      return { kind, mapping: {} };
-  }
-}
-
 export function ScreenItemsView() {
   const { screenId } = useParams<{ screenId: string }>();
   const navigate = useNavigate();
   const { wsPath, wsId } = useWorkspacePath();
   const [screens, setScreens] = useState<ScreenMeta[]>([]);
-  const [conventions, setConventions] = useState<ConventionsCatalog | null>(null);
   // lintIssues は file / conventions から純粋に派生するため useMemo で derive
-  // (React 19 `react-hooks/set-state-in-effect` 対応、宣言は L702 付近)
+  // (React 19 `react-hooks/set-state-in-effect` 対応。宣言は、この部品の下のほうの useState)
   const [expandedErrorRows, setExpandedErrorRows] = useState<Set<number>>(new Set());
   const [expandedDetailRows, setExpandedDetailRows] = useState<Set<number>>(new Set());
   const [expandedEventRows, setExpandedEventRows] = useState<Set<number>>(new Set());
-  const [processFlows, setProcessFlows] = useState<ProcessFlowMeta[]>([]);
-  const [tables, setTables] = useState<Table[]>([]);
-  const [views, setViews] = useState<View[]>([]);
 
   // Edit session state
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
@@ -198,85 +148,16 @@ export function ScreenItemsView() {
   const idFocusVals = useRef<Map<number, string>>(new Map());
 
   /** リネーム確認ダイアログの状態 */
-  const [pendingRename, setPendingRename] = useState<{
-    idx: number;
-    oldId: string;
-    newId: string;
-    affectedGroups: Array<{ id: string; name: string; refCount: number }>;
-    totalRefs: number;
-  } | null>(null);
+  const [pendingRename, setPendingRename] = useState<PendingRename | null>(null);
 
   /** ID リセット確認ダイアログの状態 */
-  const [pendingReset, setPendingReset] = useState<{
-    resets: Array<{ idx: number; oldId: string; newId: string }>;
-    affectedGroups: Array<{ id: string; name: string; refCount: number }>;
-    totalRefs: number;
-  } | null>(null);
+  const [pendingReset, setPendingReset] = useState<PendingReset | null>(null);
 
   /** 複数選択中の行インデックス */
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
 
-  // 規約カタログをロード (初回のみ)
-  useEffect(() => {
-    loadConventions().then(setConventions).catch((err) => reportFailure(err, "画面項目の読み込み"));
-  }, []);
-
-  // 拡張定義をロード (type 列 extensionRef 補完用、#1260 Phase 4)
-  const [extensions, setExtensions] = useState<LoadedExtensions | undefined>(undefined);
-  useEffect(() => {
-    mcpBridge
-      .getExtensions()
-      .then((bundle) => setExtensions(loadExtensionsFromBundle(bundle).extensions))
-      .catch(() => setExtensions(undefined));
-    return mcpBridge.onExtensionsChanged(() => {
-      mcpBridge
-        .getExtensions(true)
-        .then((bundle) => setExtensions(loadExtensionsFromBundle(bundle).extensions))
-        .catch(() => setExtensions(undefined));
-    });
-  }, []);
-
-  // ワークスペース全参照情報 (handlerFlowId / handlerActionId 補完用、#1260 A)
-  const workspace = useWorkspaceReferences();
-
-  // generic-definitions catalog (kind 別、dialog / message-area / options 補完用、#1303 / #1318)
-  // 注意: setState のキーは resolver ctx と一致させる必要があり、prefix 名 (`messageArea`) を採用。
-  // kind 値は `message-area` だが、補完 ctx は prefix-keyed (`@messageArea.<name>` を扱う resolver と整合)。
-  const [genericDefinitionsByKind, setGenericDefinitionsByKind] = useState<Record<string, { name: string }[]>>({});
-  useEffect(() => {
-    if (!wsPath) return;
-    // dialog / message-area / options の 3 kind を並列ロード (#1318: kind は kebab-case で listGenericDefinitions に渡す)
-    Promise.all([
-      listGenericDefinitions("dialog").catch(() => [] as { name: string }[]),
-      listGenericDefinitions("message-area").catch(() => [] as { name: string }[]),
-      listGenericDefinitions("options").catch(() => [] as { name: string }[]),
-    ]).then(([dialogs, messageAreas, options]) => {
-      setGenericDefinitionsByKind({
-        dialog: dialogs.map((d) => ({ name: d.name })),
-        // resolver ctx は prefix-keyed (`@messageArea.<name>` 補完)、kind=kebab/prefix=camelCase 分離
-        messageArea: messageAreas.map((m) => ({ name: m.name })),
-        options: options.map((o) => ({ name: o.name })),
-      });
-    }).catch(() => {
-      // ロード失敗時は空 object (resolver が空候補返却)
-      setGenericDefinitionsByKind({});
-    });
-  }, [wsPath]);
-
-  // 処理フロー・テーブル・ビュー一覧をロード (binding セレクタ用、列まで含む完全形)
-  useEffect(() => {
-    listProcessFlows().then(setProcessFlows).catch((err) => reportFailure(err, "画面項目の読み込み"));
-    (async () => {
-      // 全テーブルを 1 回の問い合わせでまとめて読む (1 件ずつ尋ねない)
-      setTables(await loadAllTables());
-    })().catch((err) => reportFailure(err, "画面項目の読み込み"));
-    (async () => {
-      const viewMetas = await listViews();
-      const viewsFull = (await Promise.all(viewMetas.map((m) => loadView(m.id))))
-        .filter((v): v is View => v !== null);
-      setViews(viewsFull);
-    })().catch((err) => reportFailure(err, "画面項目の読み込み"));
-  }, []);
+  // 規約・拡張定義・ワークスペースの参照・汎用定義・処理フロー / テーブル / ビューをロード (#1611 で useScreenItemsReferenceData へ移動)
+  const { conventions, extensions, workspace, genericDefinitionsByKind, processFlows, tables, views } = useScreenItemsReferenceData(wsPath);
 
   // 画面一覧をロード (初回 + MCP 接続復帰時)。onNotFound ハンドリング用に画面一覧も保持。
   // #1330: rename dialog 用に allScreenIds (全 Screen.id 配列) も同時更新する。
@@ -1225,323 +1106,43 @@ export function ScreenItemsView() {
                 )}
                 {file.items.map((item, i) => (
                   <React.Fragment key={i}>
-                  <tr style={hiddenBySection(item) ? { display: "none" } : undefined} className={`${selectedIndices.has(i) ? "screen-items-row-selected" : ""} ${rowDrag.rowClass(i)}`.trim()} data-grid-row={i} data-deeplink={item.id ? `item:${item.id}` : undefined} data-issue={lintByRow.has(i) ? "" : undefined} {...rowDrag.rowProps(i)}>
-                    <td className="text-center">
-                      <input
-                        type="checkbox"
-                        className="form-check-input"
-                        checked={selectedIndices.has(i)}
-                        onChange={() => handleToggleRow(i)}
-                        aria-label={`行${i + 1}を選択`}
-                      />
-                    </td>
-                    <td className="screen-items-no">
-                      {!isReadonly && <span className="row-grip" role="button" tabIndex={-1} aria-label={`行${i + 1}をドラッグして並べ替え (Alt+↑↓ でも動かせます)`} title="ドラッグして並べ替え (Alt+↑↓)" data-testid={`row-grip-${i}`} {...rowDrag.gripProps(i)}><i className="bi bi-grip-vertical" /></span>}
-                      {i + 1}
-                      {item.id && (itemMarkerCounts.get(anchorPathItem(item.id)) ?? 0) > 0 && (
-                        <button type="button" className="col-marker-badge" title="この項目への、未解決のマーカー (クリックで開く)" data-testid={`item-marker-badge-${item.id}`}
-                          onClick={() => openMarkers(anchorPathItem(item.id))}>
-                          <i className="bi bi-megaphone" /> {itemMarkerCounts.get(anchorPathItem(item.id))}
-                        </button>
-                      )}
-                      {lintByRow.has(i) && (
-                        <i
-                          className="bi bi-exclamation-circle-fill text-warning ms-1"
-                          title={lintByRow.get(i)!.map((e) => e.message).join("\n")}
-                        />
-                      )}
-                    </td>
-                    <td>
-                      <input
-                        className="form-control form-control-sm"
-                        value={item.id}
-                        onChange={(e) => handleUpdateItem(i, { id: e.target.value as Identifier })}
-                        onFocus={(e) => idFocusVals.current.set(i, e.target.value)}
-                        onBlur={(e) => handleIdBlur(i, e)}
-                        placeholder="例: email"
-                        {...asciiFieldProps}
-                        aria-invalid={item.id !== "" && !isValidIdentifier(item.id as string, "camel") ? true : undefined}
-                        aria-label={`行${i + 1}の項目 ID`}
-                        disabled={isReadonly}
-                      />
-                      <FieldHint hint={item.id ? identifierHint(item.id as string, "camel") : null} testId={`item-id-hint-${i}`} />
-                    </td>
-                    <td>
-                      <input
-                        className="form-control form-control-sm"
-                        value={item.label}
-                        onChange={(e) => handleUpdateItem(i, { label: e.target.value })}
-                        onBlur={() => { handleLabelBlur(i); commit(); }}
-                        placeholder="例: メールアドレス"
-                        aria-label={`行${i + 1}のラベル`}
-                        disabled={isReadonly}
-                      />
-                    </td>
-                    <td>
-                      <ReferenceCompletionInput
-                        className="form-control form-control-sm"
-                        value={typeof item.type === "string"
-                          ? item.type
-                          : item.type.kind === "extension"
-                            ? item.type.extensionRef
-                            : item.type.kind}
-                        onValueChange={(v) => {
-                          if (v === "") {
-                            handleUpdateItem(i, { type: "string" });
-                          } else if ((PRIMITIVE_TYPES as readonly string[]).includes(v)) {
-                            handleUpdateItem(i, { type: v as FieldType });
-                          } else {
-                            handleUpdateItem(i, { type: { kind: "extension", extensionRef: v } });
-                          }
-                        }}
-                        onCommit={commit}
-                        resolvers={[screenItemTypeResolver]}
-                        ctx={{ fieldKind: "extensionRef", extensions }}
-                        placeholder="例: string"
-                        disabled={isReadonly}
-                      />
-                    </td>
-                    <td>
-                      <select
-                        className="form-select form-select-sm"
-                        value={item.direction ?? "in"}
-                        onChange={(e) => handleUpdateItem(i, { direction: e.target.value as "in" | "out" | "both" })}
-                        onBlur={commit}
-                        aria-label={`行${i + 1}の方向`}
-                        disabled={isReadonly}
-                      >
-                        <option value="in">In</option>
-                        <option value="out">Out</option>
-                        <option value="both">Both</option>
-                      </select>
-                    </td>
-                    <td className="text-center">
-                      <input
-                        type="checkbox"
-                        className="form-check-input"
-                        checked={!!item.required}
-                        onChange={(e) => handleUpdateItem(i, { required: e.target.checked || undefined })}
-                        aria-label={`行${i + 1}の必須`}
-                        disabled={isReadonly}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        className="form-control form-control-sm"
-                        value={item.minLength ?? ""}
-                        min={0}
-                        onChange={(e) => handleUpdateItem(i, { minLength: e.target.value === "" ? undefined : Number(e.target.value) })}
-                        onBlur={commit}
-                        aria-label={`行${i + 1}の最小長`}
-                        disabled={isReadonly}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        className="form-control form-control-sm"
-                        value={item.maxLength ?? ""}
-                        min={0}
-                        onChange={(e) => handleUpdateItem(i, { maxLength: e.target.value === "" ? undefined : Number(e.target.value) })}
-                        onBlur={commit}
-                        aria-label={`行${i + 1}の最大長`}
-                        disabled={isReadonly}
-                      />
-                    </td>
-                    <td>
-                      <ConvCompletionInput
-                        value={item.pattern ?? ""}
-                        onValueChange={(v) => handleUpdateItem(i, { pattern: v || undefined })}
-                        onCommit={commit}
-                        conventions={conventions}
-                        className="form-control form-control-sm"
-                        placeholder="例: @conv.regex.email-simple"
-                        disabled={isReadonly}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        className="form-control form-control-sm"
-                        value={item.description ?? ""}
-                        onChange={(e) => handleUpdateItem(i, { description: e.target.value || undefined })}
-                        onBlur={commit}
-                        aria-label={`行${i + 1}の説明`}
-                        disabled={isReadonly}
-                      />
-                    </td>
-                    <td className="text-center screen-items-actions-cell">
-                      <button
-                        type="button"
-                        className={`btn btn-sm btn-link p-0 ${expandedDetailRows.has(i) ? "text-primary" : "text-secondary"}`}
-                        onClick={() => handleToggleDetailRow(i)}
-                        title="詳細フィールドを展開"
-                        aria-label="詳細展開"
-                      >
-                        <i className={`bi bi-${expandedDetailRows.has(i) ? "sliders2-vertical" : "sliders"}`} />
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-sm btn-link p-0 ${expandedErrorRows.has(i) ? "text-primary" : "text-secondary"}`}
-                        onClick={() => handleToggleErrorRow(i)}
-                        title="エラーメッセージ欄を展開"
-                        aria-label="エラーメッセージ展開"
-                      >
-                        <i className={`bi bi-${expandedErrorRows.has(i) ? "chat-text-fill" : "chat-text"}`} />
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-sm btn-link p-0 ${expandedEventRows.has(i) ? "text-primary" : "text-secondary"}`}
-                        onClick={() => handleToggleEventRow(i)}
-                        title="イベントを展開"
-                        aria-label="イベント展開"
-                      >
-                        <i className={`bi bi-${expandedEventRows.has(i) ? "lightning-fill" : "lightning"}`} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-link text-secondary p-0"
-                        onClick={() => handleResetItems([i])}
-                        title="IDをリセット (自動採番形式に戻す)"
-                        aria-label="IDをリセット"
-                        disabled={isReadonly}
-                      >
-                        <i className="bi bi-arrow-counterclockwise" />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-link text-danger p-0"
-                        onClick={() => handleRemoveItem(i)}
-                        title="削除"
-                        aria-label="削除"
-                        disabled={isReadonly}
-                      >
-                        <i className="bi bi-x" />
-                      </button>
-                    </td>
-                  </tr>
+                  <ScreenItemMainRow
+                    item={item}
+                    i={i}
+                    isReadonly={isReadonly}
+                    commit={commit}
+                    hiddenBySection={hiddenBySection}
+                    selectedIndices={selectedIndices}
+                    rowDrag={rowDrag}
+                    lintByRow={lintByRow}
+                    itemMarkerCounts={itemMarkerCounts}
+                    openMarkers={openMarkers}
+                    idFocusVals={idFocusVals}
+                    extensions={extensions}
+                    conventions={conventions}
+                    expandedDetailRows={expandedDetailRows}
+                    expandedErrorRows={expandedErrorRows}
+                    expandedEventRows={expandedEventRows}
+                    handleToggleRow={handleToggleRow}
+                    handleToggleDetailRow={handleToggleDetailRow}
+                    handleToggleErrorRow={handleToggleErrorRow}
+                    handleToggleEventRow={handleToggleEventRow}
+                    handleUpdateItem={handleUpdateItem}
+                    handleIdBlur={handleIdBlur}
+                    handleLabelBlur={handleLabelBlur}
+                    handleResetItems={handleResetItems}
+                    handleRemoveItem={handleRemoveItem}
+                  />
                   {expandedDetailRows.has(i) && (
-                    <tr className="screen-items-detail-row">
-                      <td colSpan={11}>
-                        <div className="screen-items-detail-fields">
-                          <div className="screen-items-detail-checks">
-                            <label className="screen-items-detail-check">
-                              <input
-                                type="checkbox"
-                                className="form-check-input"
-                                checked={!!item.readonly}
-                                onChange={(e) => { handleUpdateItem(i, { readonly: e.target.checked || undefined }); commit(); }}
-                                aria-label="readonly"
-                                disabled={isReadonly}
-                              />
-                              <span className="screen-items-detail-label">readonly</span>
-                            </label>
-                            <label className="screen-items-detail-check">
-                              <input
-                                type="checkbox"
-                                className="form-check-input"
-                                checked={!!item.disabled}
-                                onChange={(e) => { handleUpdateItem(i, { disabled: e.target.checked || undefined }); commit(); }}
-                                aria-label="disabled"
-                                disabled={isReadonly}
-                              />
-                              <span className="screen-items-detail-label">disabled</span>
-                            </label>
-                          </div>
-                          <label className="screen-items-detail-field">
-                            <span className="screen-items-detail-label">placeholder</span>
-                            <input
-                              className="form-control form-control-sm"
-                              value={item.placeholder ?? ""}
-                              onChange={(e) => handleUpdateItem(i, { placeholder: e.target.value || undefined })}
-                              onBlur={commit}
-                              aria-label="placeholder"
-                              disabled={isReadonly}
-                            />
-                          </label>
-                          <label className="screen-items-detail-field">
-                            <span className="screen-items-detail-label">helperText</span>
-                            <input
-                              className="form-control form-control-sm"
-                              value={item.helperText ?? ""}
-                              onChange={(e) => handleUpdateItem(i, { helperText: e.target.value || undefined })}
-                              onBlur={commit}
-                              aria-label="helperText"
-                              disabled={isReadonly}
-                            />
-                          </label>
-                          <label className="screen-items-detail-field">
-                            <span className="screen-items-detail-label">visibleWhen</span>
-                            <input
-                              className="form-control form-control-sm"
-                              value={item.visibleWhen ?? ""}
-                              onChange={(e) => handleUpdateItem(i, { visibleWhen: e.target.value || undefined })}
-                              onBlur={commit}
-                              placeholder="例: @inputs.role === 'admin'"
-                              aria-label="visibleWhen"
-                              disabled={isReadonly}
-                            />
-                          </label>
-                          <label className="screen-items-detail-field">
-                            <span className="screen-items-detail-label">enabledWhen</span>
-                            <input
-                              className="form-control form-control-sm"
-                              value={item.enabledWhen ?? ""}
-                              onChange={(e) => handleUpdateItem(i, { enabledWhen: e.target.value || undefined })}
-                              onBlur={commit}
-                              placeholder="例: @inputs.status !== 'locked'"
-                              aria-label="enabledWhen"
-                              disabled={isReadonly}
-                            />
-                          </label>
-                          <label className="screen-items-detail-num">
-                            <span className="screen-items-detail-label">min</span>
-                            <input
-                              type="number"
-                              className="form-control form-control-sm"
-                              value={item.min ?? ""}
-                              onChange={(e) => handleUpdateItem(i, { min: e.target.value === "" ? undefined : Number(e.target.value) })}
-                              onBlur={commit}
-                              disabled={isReadonly}
-                            />
-                          </label>
-                          <label className="screen-items-detail-num">
-                            <span className="screen-items-detail-label">max</span>
-                            <input
-                              type="number"
-                              className="form-control form-control-sm"
-                              value={item.max ?? ""}
-                              onChange={(e) => handleUpdateItem(i, { max: e.target.value === "" ? undefined : Number(e.target.value) })}
-                              onBlur={commit}
-                              disabled={isReadonly}
-                            />
-                          </label>
-                          <label className="screen-items-detail-num">
-                            <span className="screen-items-detail-label">step</span>
-                            <input
-                              type="number"
-                              className="form-control form-control-sm"
-                              value={item.step ?? ""}
-                              min={0}
-                              onChange={(e) => handleUpdateItem(i, { step: e.target.value === "" ? undefined : Number(e.target.value) })}
-                              onBlur={commit}
-                              disabled={isReadonly}
-                            />
-                          </label>
-                        </div>
-                        {(item.direction === "out" || item.direction === "both") && (
-                          <OutputFields
-                            item={item}
-                            idx={i}
-                            onUpdate={handleUpdateItem}
-                            onCommit={commit}
-                            tables={tables}
-                            views={views}
-                            isReadonly={isReadonly}
-                          />
-                        )}
-                      </td>
-                    </tr>
+                    <ScreenItemDetailRow
+                      item={item}
+                      i={i}
+                      isReadonly={isReadonly}
+                      commit={commit}
+                      tables={tables}
+                      views={views}
+                      handleUpdateItem={handleUpdateItem}
+                    />
                   )}
                   {expandedErrorRows.has(i) && (
                     <tr className="screen-items-error-row">
@@ -1566,500 +1167,21 @@ export function ScreenItemsView() {
                     </tr>
                   )}
                   {expandedEventRows.has(i) && (
-                    <tr className="screen-items-event-row" style={hiddenBySection(item) ? { display: "none" } : undefined}>
-                      <td colSpan={11}>
-                        <div className="screen-items-event-list">
-                          {(item.events ?? []).map((ev, eIdx) => {
-                            const argEntries = Object.entries(ev.argumentMapping ?? {});
-                            return (
-                              <div key={eIdx} className="screen-items-event-card">
-                                <div className="screen-items-event-grid">
-                                  <label className="screen-items-event-field">
-                                    <span className="screen-items-event-label">id</span>
-                                    <input
-                                      className="form-control form-control-sm"
-                                      value={ev.id}
-                                      onChange={(e) => handleUpdateEvent(i, eIdx, { id: e.target.value })}
-                                      onBlur={commit}
-                                      placeholder="例: click"
-                                      disabled={isReadonly}
-                                    />
-                                  </label>
-                                  <label className="screen-items-event-field">
-                                    <span className="screen-items-event-label">label</span>
-                                    <input
-                                      className="form-control form-control-sm"
-                                      value={ev.label ?? ""}
-                                      onChange={(e) => handleUpdateEvent(i, eIdx, { label: e.target.value || undefined })}
-                                      onBlur={commit}
-                                      placeholder="例: クリック"
-                                      disabled={isReadonly}
-                                    />
-                                  </label>
-                                  <label className="screen-items-event-field">
-                                    <span className="screen-items-event-label">handlerFlowId</span>
-                                    <ReferenceCompletionInput
-                                      value={ev.handlerFlowId ?? ""}
-                                      onValueChange={(v) => handleUpdateEvent(i, eIdx, { handlerFlowId: v as ProcessFlowId })}
-                                      onCommit={commit}
-                                      resolvers={[handlerFlowIdResolver]}
-                                      ctx={{ fieldKind: "handlerFlowId", workspace }}
-                                      className="form-control form-control-sm"
-                                      placeholder="例: ProcessFlow ID"
-                                      disabled={isReadonly}
-                                    />
-                                  </label>
-                                  <label className="screen-items-event-field">
-                                    <span className="screen-items-event-label">handlerActionId</span>
-                                    <ReferenceCompletionInput
-                                      value={ev.handlerActionId ?? ""}
-                                      onValueChange={(v) => handleUpdateEvent(i, eIdx, { handlerActionId: (v || undefined) as LocalId | undefined })}
-                                      onCommit={commit}
-                                      resolvers={[handlerActionIdResolver]}
-                                      ctx={{ fieldKind: "handlerActionId", workspace, handlerFlowId: ev.handlerFlowId }}
-                                      className="form-control form-control-sm"
-                                      placeholder="action ID (省略時 actions[0])"
-                                      disabled={isReadonly}
-                                    />
-                                  </label>
-                                </div>
-                                <div className="screen-items-event-mapping">
-                                  <div className="screen-items-event-mapping-header">
-                                    <span className="screen-items-event-label">argumentMapping</span>
-                                    <button
-                                      type="button"
-                                      className="btn btn-sm btn-link p-0"
-                                      onClick={() => {
-                                        const current = ev.argumentMapping ?? {};
-                                        if ("" in current) return; // 既に空キー行がある場合は追加しない
-                                        handleUpdateEvent(i, eIdx, { argumentMapping: { ...current, ["" as Identifier]: "" as TemplateString } });
-                                      }}
-                                      disabled={isReadonly}
-                                      title="マッピング行を追加"
-                                    >
-                                      <i className="bi bi-plus-lg" /> 追加
-                                    </button>
-                                  </div>
-                                  {argEntries.length === 0 && (
-                                    <div className="screen-items-event-mapping-empty">なし</div>
-                                  )}
-                                  {argEntries.map(([k, v], aIdx) => (
-                                    <div key={aIdx} className="screen-items-event-mapping-row">
-                                      <input
-                                        className="form-control form-control-sm"
-                                        value={k}
-                                        onChange={(e) => {
-                                          const newKey = e.target.value;
-                                          // 自身以外の既存 key と衝突する場合は rename を拒否 (silent rollback)
-                                          const collision = argEntries.some(([kk, _vv], ii) => ii !== aIdx && kk === newKey && newKey !== "");
-                                          if (collision) return;
-                                          const next: Record<string, TemplateString> = {};
-                                          argEntries.forEach(([kk, vv], ii) => {
-                                            next[ii === aIdx ? newKey : kk] = vv;
-                                          });
-                                          handleUpdateEvent(i, eIdx, { argumentMapping: next });
-                                        }}
-                                        onBlur={commit}
-                                        placeholder="action 引数名 (Identifier)"
-                                        disabled={isReadonly}
-                                      />
-                                      <span className="screen-items-event-mapping-eq">=</span>
-                                      {/* #1282: input → ReferenceCompletionInput (@screen.<id>.item.<id> / @conv 補完) */}
-                                      {/* #1301: @this/@self resolver 追加 */}
-                                      <ReferenceCompletionInput
-                                        value={v}
-                                        onValueChange={(val) => {
-                                          const next = { ...(ev.argumentMapping ?? {}) };
-                                          next[k as Identifier] = val as TemplateString;
-                                          handleUpdateEvent(i, eIdx, { argumentMapping: next });
-                                        }}
-                                        onCommit={commit}
-                                        resolvers={[screenHierarchicalResolver, thisResolver, selfResolver, convResolver]}
-                                        ctx={{
-                                          workspace,
-                                          conventions,
-                                          currentScreenId: screenId,
-                                          currentScreenItems: (file?.items ?? []).map((it) => ({ id: it.id, label: it.label })),
-                                          currentDocumentKind: "screen",
-                                          currentSelfRef: file?.items[i]
-                                            ? { kind: "screenItem", id: file.items[i].id }
-                                            : undefined,
-                                        }}
-                                        className="form-control form-control-sm"
-                                        placeholder="例: @screen.<screenId>.item.<itemId>"
-                                        disabled={isReadonly}
-                                      />
-                                      <button
-                                        type="button"
-                                        className="btn btn-sm btn-link text-danger p-0"
-                                        onClick={() => {
-                                          const next = { ...(ev.argumentMapping ?? {}) };
-                                          delete next[k as Identifier];
-                                          handleUpdateEvent(i, eIdx, { argumentMapping: Object.keys(next).length > 0 ? next : undefined });
-                                        }}
-                                        disabled={isReadonly}
-                                        title="マッピング行を削除"
-                                      >
-                                        <i className="bi bi-x" />
-                                      </button>
-                                    </div>
-                                  ))}
-                                </div>
-                                {/* effects[] 編集 UI (#1283) */}
-                                <div className="screen-items-event-effects">
-                                  <div className="screen-items-event-effects-header">
-                                    <span className="screen-items-event-label">effects</span>
-                                    <button
-                                      type="button"
-                                      className="btn btn-sm btn-link p-0"
-                                      onClick={() => {
-                                        const next = [...(ev.effects ?? []), defaultEffectFor("clear")];
-                                        handleUpdateEvent(i, eIdx, { effects: next });
-                                        commit();
-                                      }}
-                                      disabled={isReadonly}
-                                      title="効果を追加"
-                                    >
-                                      <i className="bi bi-plus-lg" /> 効果追加
-                                    </button>
-                                  </div>
-                                  {(ev.effects ?? []).length === 0 && (
-                                    <div className="screen-items-event-effects-empty">なし</div>
-                                  )}
-                                  {(ev.effects ?? []).map((eff, fIdx) => (
-                                    <div key={fIdx} className="screen-items-event-effect-row">
-                                      <select
-                                        className="form-control form-control-sm screen-items-event-effect-kind"
-                                        value={eff.kind}
-                                        onChange={(e) => {
-                                          const newKind = e.target.value as ScreenItemEventEffect["kind"];
-                                          const next = (ev.effects ?? []).map((item, ii) =>
-                                            ii === fIdx ? defaultEffectFor(newKind) : item
-                                          );
-                                          handleUpdateEvent(i, eIdx, { effects: next });
-                                          commit();
-                                        }}
-                                        disabled={isReadonly}
-                                      >
-                                        <option value="clear">clear</option>
-                                        <option value="setReadonly">setReadonly</option>
-                                        <option value="setEnabled">setEnabled</option>
-                                        <option value="setVisible">setVisible</option>
-                                        <option value="setOptions">setOptions</option>
-                                        <option value="showDialog">showDialog</option>
-                                        <option value="setMessage">setMessage</option>
-                                        <option value="refreshList">refreshList</option>
-                                        <option value="applyAjaxResult">applyAjaxResult</option>
-                                      </select>
-                                      {/* kind 別インライン入力 */}
-                                      {(eff.kind === "clear" || eff.kind === "refreshList") && (
-                                        <input
-                                          className="form-control form-control-sm screen-items-event-effect-value"
-                                          value={eff.target}
-                                          onChange={(e) => {
-                                            const next = (ev.effects ?? []).map((item, ii) =>
-                                              ii === fIdx ? { ...eff, target: e.target.value as Identifier } : item
-                                            );
-                                            handleUpdateEvent(i, eIdx, { effects: next });
-                                          }}
-                                          onBlur={commit}
-                                          placeholder="target (ScreenItem.id)"
-                                          disabled={isReadonly}
-                                        />
-                                      )}
-                                      {(eff.kind === "setReadonly" || eff.kind === "setEnabled" || eff.kind === "setVisible") && (
-                                        <>
-                                          <input
-                                            className="form-control form-control-sm screen-items-event-effect-value"
-                                            value={eff.target}
-                                            onChange={(e) => {
-                                              const next = (ev.effects ?? []).map((item, ii) =>
-                                                ii === fIdx ? { ...eff, target: e.target.value as Identifier } : item
-                                              );
-                                              handleUpdateEvent(i, eIdx, { effects: next });
-                                            }}
-                                            onBlur={commit}
-                                            placeholder="target (ScreenItem.id)"
-                                            disabled={isReadonly}
-                                          />
-                                          {/* value 編集 — boolean / expression 切替 (#1303 課題 1) */}
-                                          {typeof eff.value === "boolean" ? (
-                                            <span className="screen-items-event-effect-value-boolean">
-                                              <label className="form-check-label d-flex align-items-center gap-1">
-                                                <input
-                                                  type="checkbox"
-                                                  className="form-check-input m-0"
-                                                  checked={eff.value}
-                                                  onChange={(e) => {
-                                                    const next = (ev.effects ?? []).map((item, ii) =>
-                                                      ii === fIdx ? { ...eff, value: e.target.checked } : item
-                                                    );
-                                                    handleUpdateEvent(i, eIdx, { effects: next });
-                                                    commit();
-                                                  }}
-                                                  disabled={isReadonly}
-                                                />
-                                                {eff.value ? "true" : "false"}
-                                              </label>
-                                              <button
-                                                type="button"
-                                                className="btn btn-sm btn-link p-0 ms-2"
-                                                onClick={() => {
-                                                  const next = (ev.effects ?? []).map((item, ii) =>
-                                                    ii === fIdx ? { ...eff, value: "" as TemplateString } : item
-                                                  );
-                                                  handleUpdateEvent(i, eIdx, { effects: next });
-                                                  commit();
-                                                }}
-                                                disabled={isReadonly}
-                                                title="式モードに切替"
-                                              >
-                                                式に切替
-                                              </button>
-                                            </span>
-                                          ) : (
-                                            <span className="screen-items-event-effect-value-expression">
-                                              <input
-                                                className="form-control form-control-sm screen-items-event-effect-value"
-                                                value={eff.value as string}
-                                                onChange={(e) => {
-                                                  const next = (ev.effects ?? []).map((item, ii) =>
-                                                    ii === fIdx ? { ...eff, value: e.target.value as TemplateString } : item
-                                                  );
-                                                  handleUpdateEvent(i, eIdx, { effects: next });
-                                                }}
-                                                onBlur={commit}
-                                                placeholder="例: @var.* / TemplateString 式"
-                                                disabled={isReadonly}
-                                              />
-                                              <button
-                                                type="button"
-                                                className="btn btn-sm btn-link p-0 ms-2"
-                                                onClick={() => {
-                                                  const next = (ev.effects ?? []).map((item, ii) =>
-                                                    ii === fIdx ? { ...eff, value: false } : item
-                                                  );
-                                                  handleUpdateEvent(i, eIdx, { effects: next });
-                                                  commit();
-                                                }}
-                                                disabled={isReadonly}
-                                                title="boolean モードに切替"
-                                              >
-                                                boolean に戻す
-                                              </button>
-                                            </span>
-                                          )}
-                                        </>
-                                      )}
-                                      {eff.kind === "setOptions" && (
-                                        <>
-                                          <input
-                                            className="form-control form-control-sm screen-items-event-effect-value"
-                                            value={eff.target}
-                                            onChange={(e) => {
-                                              const next = (ev.effects ?? []).map((item, ii) =>
-                                                ii === fIdx ? { ...eff, target: e.target.value as Identifier } : item
-                                              );
-                                              handleUpdateEvent(i, eIdx, { effects: next });
-                                            }}
-                                            onBlur={commit}
-                                            placeholder="target (ScreenItem.id)"
-                                            disabled={isReadonly}
-                                          />
-                                          {/* value: @options.<name> 補完対応 (#1303) */}
-                                          <ReferenceCompletionInput
-                                            value={eff.value}
-                                            onValueChange={(val) => {
-                                              const next = (ev.effects ?? []).map((item, ii) =>
-                                                ii === fIdx ? { ...eff, value: val } : item
-                                              );
-                                              handleUpdateEvent(i, eIdx, { effects: next });
-                                            }}
-                                            onCommit={commit}
-                                            resolvers={[screenHierarchicalResolver, thisResolver, selfResolver, genericDefinitionResolver, convResolver]}
-                                            ctx={{
-                                              workspace,
-                                              conventions,
-                                              currentScreenId: screenId,
-                                              currentScreenItems: (file?.items ?? []).map((it) => ({ id: it.id, label: it.label })),
-                                              currentDocumentKind: "screen",
-                                              currentSelfRef: file?.items[i]
-                                                ? { kind: "screenItem", id: file.items[i].id }
-                                                : undefined,
-                                              genericDefinitionsByKind,
-                                            }}
-                                            className="form-control form-control-sm screen-items-event-effect-value"
-                                            placeholder="例: @options.<name> / catalogRef / 式"
-                                            disabled={isReadonly}
-                                          />
-                                        </>
-                                      )}
-                                      {(eff.kind === "showDialog" || eff.kind === "setMessage") && (
-                                        <>
-                                          {/* target: @dialog.<name> / @messageArea.<name> 補完対応 (#1303) */}
-                                          <ReferenceCompletionInput
-                                            value={eff.target}
-                                            onValueChange={(val) => {
-                                              const next = (ev.effects ?? []).map((item, ii) =>
-                                                ii === fIdx ? { ...eff, target: val } : item
-                                              );
-                                              handleUpdateEvent(i, eIdx, { effects: next });
-                                            }}
-                                            onCommit={commit}
-                                            resolvers={[screenHierarchicalResolver, thisResolver, selfResolver, genericDefinitionResolver, convResolver]}
-                                            ctx={{
-                                              workspace,
-                                              conventions,
-                                              currentScreenId: screenId,
-                                              currentScreenItems: (file?.items ?? []).map((it) => ({ id: it.id, label: it.label })),
-                                              currentDocumentKind: "screen",
-                                              currentSelfRef: file?.items[i]
-                                                ? { kind: "screenItem", id: file.items[i].id }
-                                                : undefined,
-                                              genericDefinitionsByKind,
-                                            }}
-                                            className="form-control form-control-sm screen-items-event-effect-value"
-                                            placeholder={eff.kind === "showDialog" ? "例: @dialog.<name>" : "例: @messageArea.<name>"}
-                                            disabled={isReadonly}
-                                          />
-                                          <input
-                                            className="form-control form-control-sm screen-items-event-effect-value"
-                                            value={eff.value ?? ""}
-                                            onChange={(e) => {
-                                              const next = (ev.effects ?? []).map((item, ii) =>
-                                                ii === fIdx ? { ...eff, value: e.target.value || undefined } : item
-                                              );
-                                              handleUpdateEvent(i, eIdx, { effects: next });
-                                            }}
-                                            onBlur={commit}
-                                            placeholder="value (省略可)"
-                                            disabled={isReadonly}
-                                          />
-                                        </>
-                                      )}
-                                      {eff.kind === "applyAjaxResult" && (
-                                        <div className="screen-items-event-effect-mapping-block">
-                                          <div className="screen-items-event-effect-mapping-header">
-                                            <span className="screen-items-event-label">mapping</span>
-                                            <button
-                                              type="button"
-                                              className="btn btn-sm btn-link p-0"
-                                              onClick={() => {
-                                                const currentMapping = { ...(eff.mapping ?? {}) };
-                                                if ("" in currentMapping) return;
-                                                const next = (ev.effects ?? []).map((item, ii) =>
-                                                  ii === fIdx ? { ...eff, mapping: { ...currentMapping, "": "" as Identifier } } : item
-                                                );
-                                                handleUpdateEvent(i, eIdx, { effects: next });
-                                                commit();
-                                              }}
-                                              disabled={isReadonly}
-                                              title="mapping 行を追加"
-                                            >
-                                              <i className="bi bi-plus-lg" /> 追加
-                                            </button>
-                                          </div>
-                                          {Object.entries(eff.mapping ?? {}).map(([mk, mv], mIdx) => (
-                                            <div key={`${mIdx}-${mk}`} className="screen-items-event-effect-mapping-row">
-                                              <input
-                                                className="form-control form-control-sm"
-                                                value={mk}
-                                                onChange={(e) => {
-                                                  const newKey = e.target.value;
-                                                  const entries = Object.entries(eff.mapping ?? {});
-                                                  const collision = entries.some(([kk], ii) => ii !== mIdx && kk === newKey && newKey !== "");
-                                                  if (collision) return;
-                                                  const nextMap: Record<string, Identifier> = {};
-                                                  entries.forEach(([kk, vv], ii) => {
-                                                    nextMap[ii === mIdx ? newKey : kk] = vv;
-                                                  });
-                                                  const next = (ev.effects ?? []).map((item, ii) =>
-                                                    ii === fIdx ? { ...eff, mapping: nextMap } : item
-                                                  );
-                                                  handleUpdateEvent(i, eIdx, { effects: next });
-                                                }}
-                                                onBlur={commit}
-                                                placeholder="response path (例: data.cities)"
-                                                disabled={isReadonly}
-                                              />
-                                              <span className="screen-items-event-effect-mapping-eq">=</span>
-                                              <input
-                                                className="form-control form-control-sm"
-                                                value={mv}
-                                                onChange={(e) => {
-                                                  const nextMap = { ...(eff.mapping ?? {}), [mk]: e.target.value as Identifier };
-                                                  const next = (ev.effects ?? []).map((item, ii) =>
-                                                    ii === fIdx ? { ...eff, mapping: nextMap } : item
-                                                  );
-                                                  handleUpdateEvent(i, eIdx, { effects: next });
-                                                }}
-                                                onBlur={commit}
-                                                placeholder="ScreenItem.id (Identifier)"
-                                                disabled={isReadonly}
-                                              />
-                                              <button
-                                                type="button"
-                                                className="btn btn-sm btn-link text-danger p-0"
-                                                onClick={() => {
-                                                  const nextMap = { ...(eff.mapping ?? {}) };
-                                                  delete nextMap[mk];
-                                                  const next = (ev.effects ?? []).map((item, ii) =>
-                                                    ii === fIdx ? { ...eff, mapping: nextMap } : item
-                                                  );
-                                                  handleUpdateEvent(i, eIdx, { effects: next });
-                                                  commit();
-                                                }}
-                                                disabled={isReadonly}
-                                                title="mapping 行を削除"
-                                              >
-                                                <i className="bi bi-x" />
-                                              </button>
-                                            </div>
-                                          ))}
-                                        </div>
-                                      )}
-                                      {/* 削除ボタン */}
-                                      <button
-                                        type="button"
-                                        className="btn btn-sm btn-link text-danger p-0"
-                                        onClick={() => {
-                                          const next = (ev.effects ?? []).filter((_, ii) => ii !== fIdx);
-                                          handleUpdateEvent(i, eIdx, { effects: next.length > 0 ? next : undefined });
-                                          commit();
-                                        }}
-                                        disabled={isReadonly}
-                                        title="効果を削除"
-                                      >
-                                        <i className="bi bi-x" />
-                                      </button>
-                                    </div>
-                                  ))}
-                                </div>
-                                <div className="screen-items-event-actions">
-                                  <button
-                                    type="button"
-                                    className="btn btn-sm btn-link text-danger p-0"
-                                    onClick={() => handleRemoveEvent(i, eIdx)}
-                                    disabled={isReadonly}
-                                    title="イベントを削除"
-                                  >
-                                    <i className="bi bi-x" /> イベント削除
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-primary"
-                            onClick={() => handleAddEvent(i)}
-                            disabled={isReadonly}
-                          >
-                            <i className="bi bi-plus-lg me-1" /> イベント追加
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                    <ScreenItemEventsRow
+                      item={item}
+                      i={i}
+                      file={file}
+                      screenId={screenId}
+                      isReadonly={isReadonly}
+                      commit={commit}
+                      workspace={workspace}
+                      conventions={conventions}
+                      genericDefinitionsByKind={genericDefinitionsByKind}
+                      hiddenBySection={hiddenBySection}
+                      handleUpdateEvent={handleUpdateEvent}
+                      handleRemoveEvent={handleRemoveEvent}
+                      handleAddEvent={handleAddEvent}
+                    />
                   )}
                   </React.Fragment>
                 ))}
@@ -2170,78 +1292,11 @@ export function ScreenItemsView() {
       </div>
 
       {pendingRename && (
-        <ModalShell className="modal show d-block" style={{ background: "rgba(0,0,0,0.45)" }} onEscape={handleCancelRename}>
-          <div className="modal-dialog">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title">ID リネームの確認</h5>
-              </div>
-              <div className="modal-body">
-                <p>
-                  <code className="me-1">{pendingRename.oldId}</code>
-                  <span className="me-1">→</span>
-                  <code>{pendingRename.newId}</code>
-                </p>
-                <p className="mb-1">
-                  以下の処理フロー ({pendingRename.affectedGroups.length} 件、計 {pendingRename.totalRefs} 箇所) の参照が自動追従されます:
-                </p>
-                <ul className="mb-0">
-                  {pendingRename.affectedGroups.map((ag) => (
-                    <li key={ag.id}>{ag.name}（{ag.refCount} 箇所）</li>
-                  ))}
-                </ul>
-              </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={handleCancelRename}>
-                  キャンセル
-                </button>
-                <button type="button" className="btn btn-primary" onClick={handleConfirmRename}>
-                  リネーム実行
-                </button>
-              </div>
-            </div>
-          </div>
-        </ModalShell>
+        <PendingRenameDialog pendingRename={pendingRename} handleCancelRename={handleCancelRename} handleConfirmRename={handleConfirmRename} />
       )}
 
       {pendingReset && (
-        <ModalShell className="modal show d-block" style={{ background: "rgba(0,0,0,0.45)" }} onEscape={handleCancelReset}>
-          <div className="modal-dialog">
-            <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title">IDリセットの確認</h5>
-              </div>
-              <div className="modal-body">
-                <p>以下の ID を自動採番形式にリセットします:</p>
-                <ul className="mb-2">
-                  {pendingReset.resets.map(({ oldId, newId }) => (
-                    <li key={oldId}>
-                      <code className="me-1">{oldId}</code>
-                      <span className="me-1">→</span>
-                      <code>{newId}</code>
-                    </li>
-                  ))}
-                </ul>
-                <p className="mb-1">
-                  以下の処理フロー ({pendingReset.affectedGroups.length} 件、計 {pendingReset.totalRefs} 箇所) の参照が自動追従されます:
-                </p>
-                <ul className="mb-0">
-                  {pendingReset.affectedGroups.map((ag) => (
-                    <li key={ag.id}>{ag.name}（{ag.refCount} 箇所）</li>
-                  ))}
-                </ul>
-              </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={handleCancelReset}>
-                  キャンセル
-                </button>
-                <button type="button" className="btn btn-primary" onClick={handleConfirmReset}>
-                  リセット実行
-                </button>
-              </div>
-            </div>
-          </div>
-        </ModalShell>
+        <PendingResetDialog pendingReset={pendingReset} handleCancelReset={handleCancelReset} handleConfirmReset={handleConfirmReset} />
       )}
 
       {saveConflict && (

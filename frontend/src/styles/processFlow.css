@@ -475,6 +475,9 @@
   color: var(--hm-fg-muted);
 }
 
+/* 中の入力欄は枠を消しているので、囲みにフォーカスの輪郭を出す (キーボードで、どこにフォーカスがあるかが見えるように。#1611) */
+.process-flow-command-search:focus-within { outline: 2px solid var(--hm-focus-ring); outline-offset: 1px; }
+
 .process-flow-command-search input {
   min-width: 0;
   width: 100%;
@@ -611,6 +614,9 @@
   background: var(--hm-surface-2);
   color: var(--hm-fg-muted);
 }
+
+/* 中の入力欄は枠を消しているので、囲みにフォーカスの輪郭を出す (キーボードで、どこにフォーカスがあるかが見えるように。#1611) */
+.process-flow-palette-search:focus-within { outline: 2px solid var(--hm-focus-ring); outline-offset: 1px; }
 
 .process-flow-palette-search input {
   min-width: 0;

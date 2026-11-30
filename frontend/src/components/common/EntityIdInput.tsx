@@ -93,12 +93,15 @@ export function EntityIdInput({
   const existingSet = useMemo(() => new Set(existingIds), [existingIds]);
 
   // 利用者が ID を自分で触ったら、以後は自動入力しない。最初から値がある (改名など) ときも自動入力しない
+  // 描画で読む分は状態 (touched)、effect・非同期の処理が読む分は ref (最新の値をすぐ読む)。両方を markTouched でそろえる
   const touchedRef = useRef(value.trim().length > 0);
+  const [touched, setTouched] = useState(() => value.trim().length > 0);
+  const markTouched = useCallback(() => { touchedRef.current = true; setTouched(true); }, []);
   const lastAutoRef = useRef<string | null>(null);
   const changeByUser = useCallback((id: string) => {
-    touchedRef.current = true;
+    markTouched();
     onChange(id);
-  }, [onChange]);
+  }, [onChange, markTouched]);
 
   // validation 計算 (空も isInvalid=true)
   const trimmed = value.trim();
@@ -121,7 +124,7 @@ export function EntityIdInput({
         entityLabel,
         existingIds,
       });
-      touchedRef.current = true;
+      markTouched();
       onChange(suggested);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -129,7 +132,7 @@ export function EntityIdInput({
     } finally {
       setAiBusy(false);
     }
-  }, [name, aiBusy, entityLabel, existingIds, onChange]);
+  }, [name, aiBusy, entityLabel, existingIds, onChange, markTouched]);
 
   const handleApplySuggestion = useCallback(() => {
     if (!trimmed) return;
@@ -142,7 +145,7 @@ export function EntityIdInput({
   const candidateSource = (idSource ?? "").trim() ? (idSource as string) : name;
   const idCandidates = useMemo(() => entityIdCandidates(candidateSource, existingIds), [candidateSource, existingIds]);
   const asciiCandidate = idCandidates[0] ?? null;
-  const autoId = touchedRef.current ? null : asciiCandidate;
+  const autoId = touched ? null : asciiCandidate;
 
   useEffect(() => {
     if (touchedRef.current) return;

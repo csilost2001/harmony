@@ -31,6 +31,7 @@
     "verify:regression-trace": "node scripts/verify/regression-trace-check.mjs",
     "lint": "npm --prefix frontend run lint",
     "test:backend": "npm --prefix backend test",
+    "test:shared": "npm --prefix shared test",
     "verify:colors": "node scripts/verify/no-raw-colors.mjs",
     "verify:classes": "node scripts/verify/no-undefined-bootstrap-classes.mjs",
     "check": "node scripts/verify/check.mjs",

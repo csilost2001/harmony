@@ -3,21 +3,11 @@
  * 入力で絞り込み (ID・名前)、↑↓ Enter で選ぶ。見た目は工程の挿入メニューと同じ。
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { normalizeQuery } from "../../../utils/quickOpen";
 import { useFocusTrap } from "../../../hooks/useFocusTrap";
 import "../../../styles/stepInsertMenu.css";
 import { isImeComposing } from "../../../utils/imeKeys";
 
-export interface RefCandidate { id: string; label: string }
-
-export function filterRefCandidates(list: readonly RefCandidate[], query: string): RefCandidate[] {
-  const tokens = normalizeQuery(query).split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return [...list];
-  return list.filter((c) => {
-    const hay = normalizeQuery(`${c.id} ${c.label}`);
-    return tokens.every((t) => hay.includes(t));
-  });
-}
+import { filterRefCandidates, type RefCandidate } from "./refCandidates";
 
 interface Props {
   title: string;
@@ -33,7 +23,6 @@ export function OutlineRefMenu({ title, candidates, onPick, onClose }: Props) {
   const listRef = useRef<HTMLUListElement>(null);
   useFocusTrap(rootRef, true);
   const hits = useMemo(() => filterRefCandidates(candidates, query), [candidates, query]);
-  useEffect(() => { setCursor(0); }, [query]);
   useEffect(() => { listRef.current?.querySelector<HTMLElement>(`[data-index="${cursor}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [cursor]);
 
   const onKey = (e: React.KeyboardEvent) => {
@@ -53,7 +42,7 @@ export function OutlineRefMenu({ title, candidates, onPick, onClose }: Props) {
           className="step-insert-input"
           placeholder={`${title}の ID や名前を入力`}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => { setQuery(e.target.value); setCursor(0); }} // 入力が変わったら、候補の先頭へ戻す
           onKeyDown={onKey}
           role="combobox"
           aria-expanded="true"

@@ -33,6 +33,9 @@
   color: var(--hm-fg-muted);
 }
 
+/* 入力欄は枠を消しているので、行の下の線でフォーカスを示す (#1611) */
+.quick-open-input-row:focus-within { box-shadow: inset 0 -2px 0 var(--hm-focus-ring); }
+
 .quick-open-input {
   flex: 1 1 auto;
   min-width: 0;

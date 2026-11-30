@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { filterRefCandidates } from "./OutlineRefMenu";
+import { filterRefCandidates } from "./refCandidates";
 
 describe("filterRefCandidates", () => {
   const list = [{ id: "orders", label: "注文" }, { id: "order-items", label: "注文明細" }, { id: "customers", label: "顧客" }];

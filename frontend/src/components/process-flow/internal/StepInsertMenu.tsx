@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { StepKind } from "../../../types/v3";
 import { STEP_TYPE_ICONS, STEP_TYPE_LABELS } from "../../../utils/processFlowMetadata";
-import { normalizeQuery } from "../../../utils/quickOpen";
+import { filterStepKinds } from "./stepKindFilter";
 import { useFocusTrap } from "../../../hooks/useFocusTrap";
 import "../../../styles/stepInsertMenu.css";
 import { isImeComposing } from "../../../utils/imeKeys";
@@ -25,16 +25,6 @@ interface Props {
   stats?: TransitionStats;
 }
 
-/** 種類を絞り込む (日本語名・種類名・説明に、空白区切りの語がすべて含まれる)。空なら全部 */
-export function filterStepKinds(kinds: readonly StepKind[], query: string): StepKind[] {
-  const tokens = normalizeQuery(query).split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return [...kinds];
-  return kinds.filter((k) => {
-    const hay = normalizeQuery(`${STEP_TYPE_LABELS[k] ?? ""} ${k}`);
-    return tokens.every((t) => hay.includes(t));
-  });
-}
-
 export function StepInsertMenu({ kinds, where, onPick, onClose, suggest = false, previousKind, stats }: Props) {
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
@@ -51,7 +41,6 @@ export function StepInsertMenu({ kinds, where, onPick, onClose, suggest = false,
     return [...first, ...filtered.filter((k) => !first.includes(k))];
   }, [kinds, query, suggestions]);
 
-  useEffect(() => { setCursor(0); }, [query]);
   useEffect(() => { listRef.current?.querySelector<HTMLElement>(`[data-index="${cursor}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [cursor]);
 
   const onKey = (e: React.KeyboardEvent) => {
@@ -73,7 +62,7 @@ export function StepInsertMenu({ kinds, where, onPick, onClose, suggest = false,
           className="step-insert-input"
           placeholder="工程の種類を入力 (例: DB、分岐、画面遷移)"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => { setQuery(e.target.value); setCursor(0); }} // 入力が変わったら、候補の先頭へ戻す
           onKeyDown={onKey}
           role="combobox"
           aria-expanded="true"

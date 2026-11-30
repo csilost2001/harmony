@@ -56,10 +56,14 @@ export function QuickOpen() {
   const { wsPath, wsId } = useWorkspacePath();
   const favorites = useFavorites(wsId);
 
+  // 本文の一致の結果 (どの入力の結果か、と一緒に持つ)。開き直したら捨てる (下の reset)
+  const [content, setContent] = useState<{ query: string; hits: ContentSearchHit[] }>({ query: "", hits: [] });
   const returnFocusTo = useRef<HTMLElement | null>(null);
   const reset = useCallback((initialQuery = "") => {
     returnFocusTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setQuery(initialQuery); setCursor(0); setRecent(loadRecentQuickOpen()); setActiveTab(activeTabNow());
+    setEntries(null); // 開くたびに候補を読み直す (読み込みは、下の effect)
+    setContent({ query: "", hits: [] }); // 前に開いた時の本文の結果は出さない (閉じている間に、設計が消えたり名前が変わったりする)
   }, []);
   const show = useCallback(() => { reset(); setOpen(true); }, [reset]);
 
@@ -84,7 +88,6 @@ export function QuickOpen() {
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    setEntries(null);
     // 本文検索の読み込みを先に済ませておく (打ち始めてすぐ結果が出るように)。結果は使わない
     mcpBridge.request("searchDesign", { query: "", warm: true }).catch(() => undefined);
     loadQuickOpenSources().then((src) => { if (alive) setEntries(buildQuickOpenEntries(src)); }).catch(() => { if (alive) setEntries([]); });
@@ -112,10 +115,10 @@ export function QuickOpen() {
   }, [entries, query, recent, favorites, commandMode, prefix]);
 
   // 本文の一致 (説明・カラム名・項目のラベル・工程の説明など)。2 文字以上で、入力が止まってから backend に尋ねる
-  const [content, setContent] = useState<{ query: string; hits: ContentSearchHit[] }>({ query: "", hits: [] });
   useEffect(() => {
     const q = query.trim();
-    if (!open || commandMode || prefix.kinds || q.length < 2) { setContent({ query: "", hits: [] }); return; }
+    // 本文を探さないとき (閉じている・操作を探している・種類で絞っている・1 文字以下) は、何もしない。前の結果は、下で「いまの入力のものか」を見て出さない
+    if (!open || commandMode || prefix.kinds || q.length < 2) return;
     let alive = true;
     const timer = setTimeout(() => {
       mcpBridge.request("searchDesign", { query: q }).then((res) => {
@@ -127,8 +130,8 @@ export function QuickOpen() {
 
   const contentEntries = useMemo<QuickOpenContentEntry[]>(
     // 入力を変えた直後は、前の入力の本文候補を出さない (応答が来るまでのあいだに Enter を押しても、合わない候補を開かない)
-    () => (content.query === query.trim() ? contentHitsToEntries(content.hits, new Set(nameHits.map((h) => h.entry.key))) : []),
-    [content, query, nameHits],
+    () => (open && !commandMode && !prefix.kinds && query.trim().length >= 2 && content.query === query.trim() ? contentHitsToEntries(content.hits, new Set(nameHits.map((h) => h.entry.key))) : []),
+    [content, query, nameHits, open, commandMode, prefix],
   );
   // 「>」なら操作だけ。ふつうの検索では、語があるときだけ、合う操作を名前の候補の後ろに出す
   const commandHits = useMemo(
@@ -146,7 +149,6 @@ export function QuickOpen() {
   const firstCommandIndex = commandMode ? -1 : nameHits.length;
   const firstContentIndex = nameHits.length + commandHits.length;
 
-  useEffect(() => { setCursor(0); }, [query]);
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-index="${cursor}"]`)?.scrollIntoView({ block: "nearest" });
   }, [cursor]);
@@ -200,7 +202,7 @@ export function QuickOpen() {
               data-testid="quick-open-input"
               placeholder="画面・テーブル・処理フローなどを ID や名前で探す  (例: 注文 テーブル)。「>」で操作を探す"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => { setQuery(e.target.value); setCursor(0); }} // 入力が変わったら、候補の先頭へ戻す
               onKeyDown={onInputKey}
               role="combobox"
               aria-expanded="true"

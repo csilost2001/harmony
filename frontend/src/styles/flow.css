@@ -96,6 +96,9 @@
   outline: none;
   cursor: pointer;
 }
+
+/* つまみの見た目を作り直していて (appearance: none)、既定の輪郭が出ないので、キーボードのフォーカスに輪郭を出す (#1611) */
+.flow-zoom-slider:focus-visible { outline: 2px solid var(--hm-focus-ring); outline-offset: 3px; }
 .flow-zoom-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
@@ -674,6 +677,9 @@
   max-width: 400px;
   min-width: 180px;
 }
+
+/* 中の入力欄は枠を消しているので、囲みにフォーカスの輪郭を出す (キーボードで、どこにフォーカスがあるかが見えるように。#1611) */
+.screen-table-search:focus-within { outline: 2px solid var(--hm-focus-ring); outline-offset: 1px; }
 
 .screen-table-search i {
   color: var(--hm-fg-faint);

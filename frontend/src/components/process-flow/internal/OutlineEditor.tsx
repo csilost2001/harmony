@@ -12,7 +12,8 @@ import type { Step, StepType } from "../../../types/v3";
 import { applyOutline, kindLabel, parseOutline, REF_FIELD, resolveKind, stepsToOutline, type OutlineLine } from "../../../utils/processFlowOutline";
 import { collectAllProcessFlowLocalIds } from "../../../utils/localIdGenerator";
 import { StepInsertMenu } from "./StepInsertMenu";
-import { OutlineRefMenu, type RefCandidate } from "./OutlineRefMenu";
+import { OutlineRefMenu } from "./OutlineRefMenu";
+import type { RefCandidate } from "./refCandidates";
 import "../../../styles/processFlowOutline.css";
 import { showToast } from "../../../utils/toast";
 

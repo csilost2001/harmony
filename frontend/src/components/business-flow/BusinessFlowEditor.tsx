@@ -86,12 +86,8 @@ export function BusinessFlowEditor() {
     return () => window.removeEventListener("beforeunload", h);
   }, [dirty]);
 
-  // 取り消し・読み直しで消えた工程・レーンの選択は外す
-  useEffect(() => {
-    if (!flow || !selection) return;
-    const exists = selection.kind === "step" ? flow.steps.some((s) => s.id === selection.id) : flow.lanes.some((l) => l.id === selection.id);
-    if (!exists) setSelection(null);
-  }, [flow, selection]);
+  // 取り消し・読み直しで消えた工程・レーンの選択は外す (描画の途中で直す。effect で直すと、消えたものを選んだままの描画が 1 回はさまる)
+  if (flow && selection && !(selection.kind === "step" ? flow.steps.some((s) => s.id === selection.id) : flow.lanes.some((l) => l.id === selection.id))) setSelection(null);
 
   // ── 検証・図 ──
   const refs = useMemo(() => ({

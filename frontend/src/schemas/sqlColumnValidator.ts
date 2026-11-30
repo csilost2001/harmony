@@ -44,40 +44,44 @@ interface TableSpec {
   columns: Set<string>; // 列名 (lowercase)
 }
 
+/** SQL の構文木の節 (node-sql-parser。DB の種類ごとに形が少しずつ違うので、項目は「あるかもしれない値」として読み、使う所で型を確かめる) */
+type AstNode = Record<string, unknown>;
+const asNode = (v: unknown): AstNode | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as AstNode) : null);
+
 /**
  * AST ノードから使用列を収集 (ベストエフォート)。
  * node-sql-parser v5 の AST は dialect 毎に微妙に違うので widen。
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function collectColumnRefs(node: any, out: Array<{ table: string | null; column: string }>): void {
-  if (!node || typeof node !== "object") return;
-  if (Array.isArray(node)) {
-    for (const item of node) collectColumnRefs(item, out);
+function collectColumnRefs(input: unknown, out: Array<{ table: string | null; column: string }>): void {
+  if (!input || typeof input !== "object") return;
+  if (Array.isArray(input)) {
+    for (const item of input) collectColumnRefs(item, out);
     return;
   }
+  const node = input as AstNode;
   // column_ref: SELECT / UPDATE SET / WHERE で登場
   if (node.type === "column_ref" && node.column) {
     let col: string | null = null;
     if (typeof node.column === "string") col = node.column;
-    else if (node.column?.expr?.value) col = String(node.column.expr.value);
+    else { const v = asNode(asNode(node.column)?.expr)?.value; if (v) col = String(v); }
     if (col) {
-      out.push({ table: node.table ?? null, column: col });
+      out.push({ table: typeof node.table === "string" ? node.table : null, column: col });
     }
   }
   // INSERT の columns[] は top-level AST.columns にあり、要素は
   // { type: "default", value: "col_name" }。ここでだけ拾う (他文脈の default は無視)
   if (node.type === "insert" && Array.isArray(node.columns)) {
-    for (const c of node.columns) {
-      if (c?.type === "default" && typeof c.value === "string") {
-        out.push({ table: null, column: c.value });
+    for (const c of node.columns as unknown[]) {
+      const cn = asNode(c);
+      if (cn?.type === "default" && typeof cn.value === "string") {
+        out.push({ table: null, column: cn.value });
       } else if (typeof c === "string") {
         out.push({ table: null, column: c });
       }
     }
   }
   for (const key of Object.keys(node)) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    collectColumnRefs((node as any)[key], out);
+    collectColumnRefs(node[key], out);
   }
 }
 
@@ -86,29 +90,30 @@ interface TableUsage {
   alias: string | null;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function collectTableUsages(node: any, out: TableUsage[]): void {
-  if (!node || typeof node !== "object") return;
-  if (Array.isArray(node)) {
-    for (const item of node) collectTableUsages(item, out);
+function collectTableUsages(input: unknown, out: TableUsage[]): void {
+  if (!input || typeof input !== "object") return;
+  if (Array.isArray(input)) {
+    for (const item of input) collectTableUsages(item, out);
     return;
   }
+  const node = input as AstNode;
+  const aliasOf = (n: AstNode): string | null => (typeof n.as === "string" ? n.as : null);
   // from / join entry
   if (node.table && typeof node.table === "string") {
     out.push({
       name: node.table.toLowerCase(),
-      alias: node.as ?? null,
+      alias: aliasOf(node),
     });
   }
   // INSERT / UPDATE top-level table
   if (node.type === "insert" && Array.isArray(node.table)) {
-    for (const t of node.table) {
-      if (t.table) out.push({ name: String(t.table).toLowerCase(), alias: t.as ?? null });
+    for (const item of node.table as unknown[]) {
+      const t = asNode(item);
+      if (t?.table) out.push({ name: String(t.table).toLowerCase(), alias: aliasOf(t) });
     }
   }
   for (const key of Object.keys(node)) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    collectTableUsages((node as any)[key], out);
+    collectTableUsages(node[key], out);
   }
 }
 

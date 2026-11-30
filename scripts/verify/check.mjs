@@ -16,7 +16,7 @@ const skipTests = process.argv.includes("--skip-tests");
 const sampleDirs = fs.readdirSync(path.join(root, "examples"), { withFileTypes: true })
   .filter((d) => d.isDirectory() && fs.existsSync(path.join(root, "examples", d.name, "harmony.json")))
   .map((d) => path.join("examples", d.name));
-const LINT_MAX_WARNINGS = 18;
+const LINT_MAX_WARNINGS = 0; // 警告は 0 件を保つ (#1611 で 18 → 0。増えたら、その場で直す)
 const steps = [
   ["shared build", "npm", ["run", "build", "--workspace=@harmony/shared"], root],
   ["frontend 型検査", "npx", ["tsc", "-b"], path.join(root, "frontend")],
@@ -41,6 +41,9 @@ const steps = [
   ...(skipTests ? [] : [
     ["検査スクリプトの試験", "node", ["scripts/verify/test.mjs"], root],
     ["html-qa の試験", "node", ["--test", "scripts/dev/html-qa-markers.test.mjs"], root], // 本体の試験は csilost2001/html-qa (#1608)
+    // shared の試験は、ビルド (dist) に入れないので、ふだんの型検査の対象から外れる。試験も含めて、書き出しなしで型を確かめる
+    ["shared 試験の型検査", "npx", ["tsc", "--noEmit", "-p", "tsconfig.test.json"], path.join(root, "shared")],
+    ["shared 単体テスト", "npx", ["vitest", "run", "--reporter=dot"], path.join(root, "shared")],
     ["frontend 単体テスト", "npx", ["vitest", "run", "--reporter=dot"], path.join(root, "frontend")],
     ["backend 単体テスト", "npx", ["vitest", "run", "--reporter=dot"], path.join(root, "backend")],
   ]),

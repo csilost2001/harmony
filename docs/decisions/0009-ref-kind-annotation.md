@@ -22,4 +22,4 @@ period: "2026-10"
 
 **選ばなかった案**: コードの表を手で保つ (取りこぼしが起きる) / `oneOf` + discriminator や `$ref` の型を種類ごとに分ける (EntityId を型で割ると、スキーマの変更が大きく、拡張の工程と両立しない)。
 
-**結果**: `frontend/src/utils/integrity.test.ts` が、宣言された項目ごとに「ないものを指せば指摘される」ことを見張る。同じ項目名で種類が複数あるときは、あいまいなので検査しない (いまは該当なし)。同時に承認された小さな追加: `outputBinding.shape` ([process-flow-variables.md](../spec/process-flow-variables.md))、ドメインの `unit` / `rounding` ([process-flow-extensions.md](../spec/process-flow-extensions.md))。
+**結果**: `shared/src/analysis/integrity.test.ts` が、宣言された項目ごとに「ないものを指せば指摘される」ことを見張る。同じ項目名で種類が複数あるときは、あいまいなので検査しない (いまは該当なし)。同時に承認された小さな追加: `outputBinding.shape` ([process-flow-variables.md](../spec/process-flow-variables.md))、ドメインの `unit` / `rounding` ([process-flow-extensions.md](../spec/process-flow-extensions.md))。

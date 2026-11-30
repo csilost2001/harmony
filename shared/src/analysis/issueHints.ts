@@ -1,6 +1,6 @@
 /**
  * 要確認の指摘に添える「どう直すか」(機械的な案内)。designer__check_design の応答の `hint`。
- * 指摘の文言の型から決める (指摘の元の検査は、文言を変えるとここが外れる — 試験 frontend/src/utils/integrity.test.ts が、規則ごとに実際の文言を通して、hint が付くことを見張る)。
+ * 指摘の文言の型から決める (指摘の元の検査は、文言を変えるとここが外れる — 試験 shared/src/analysis/integrity.test.ts が、規則ごとに実際の文言を通して、hint が付くことを見張る)。
  * 案内だけで、設計は書き換えない。AI は案内に従って直し、もう一度 check_design で確かめる。
  */
 export interface HintableIssue { severity?: string; section?: string; message: string }
