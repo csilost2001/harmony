@@ -153,6 +153,9 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
 
   // ── 表示設定 ───────────────────────────────────────────────────────────
   // 選択: 末尾が「主の選択」(右パネルに詳細を出す部品)。2 つ以上あれば複数選択 (一括の操作)
+  // 旧デザインからの変換・新規作成・独自部品の登録の結果の知らせ (下の処理が使うので、先に宣言する)
+  const [converting, setConverting] = useState(false);
+  const [convertMessage, setConvertMessage] = useState<string | null>(null);
   const [selection, setSelection] = useState<string[]>([]);
   const setSelectedId = useCallback((id: string | null) => setSelection(id ? [id] : []), []);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -440,18 +443,21 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
   };
 
   // ── 旧デザインからの変換 / 新規作成 ───────────────────────────────────
-  const [converting, setConverting] = useState(false);
-  const [convertMessage, setConvertMessage] = useState<string | null>(null);
   const ensureEditing = useCallback(async (): Promise<boolean> => {
     if (mode.kind === "editing") return true;
     await actions.startEditing();
     return true;
   }, [mode.kind, actions]);
 
-  const [pendingInit, setPendingInit] = useState<null | { kind: "empty" } | { kind: "convert"; html: string }>(null);
+  // 依頼の中身は ref に、合図 (何回目の依頼か) だけを状態に持つ (適用したあとで状態を戻す必要が無い)
+  const pendingInitRef = useRef<null | { kind: "empty" } | { kind: "convert"; html: string }>(null);
+  const [pendingInitTick, setPendingInitTick] = useState(0);
+  const setPendingInit = useCallback((v: { kind: "empty" } | { kind: "convert"; html: string }) => { pendingInitRef.current = v; setPendingInitTick((n) => n + 1); }, []);
   // 編集モードに入ってから初期レイアウトを適用する (startEditing は非同期に mode を切り替えるため)
   useEffect(() => {
+    const pendingInit = pendingInitRef.current;
     if (!pendingInit || !editable || !doc) return;
+    pendingInitRef.current = null;
     if (pendingInit.kind === "empty") {
       apply((d) => ({ ...d, layout: emptyLayout(title) }));
       setConvertMessage("空のレイアウトを作りました。左の「部品」からドラッグして画面を組み立ててください。");
@@ -461,13 +467,12 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
       apply((d) => ({ items: [...d.items, ...(res.newItems as unknown as ScreenItem[])], layout: res.layout }));
       setConvertMessage(`旧デザインから変換しました: 部品 ${res.stats.nodes} / 項目 ${res.stats.fields} / 一覧 ${res.stats.tables} / ボタン ${res.stats.buttons}${res.stats.html ? ` / 自由 HTML ${res.stats.html} (要置き換え)` : ""}。内容を確認して保存してください。`);
     }
-    setPendingInit(null);
-  }, [pendingInit, editable, doc, apply, title, screenId, screens]);
+  }, [pendingInitTick, editable, doc, apply, title, screenId, screens]);
 
   const startEmpty = useCallback(async () => {
     await ensureEditing();
     setPendingInit({ kind: "empty" });
-  }, [ensureEditing]);
+  }, [ensureEditing, setPendingInit]);
 
   const startConvert = useCallback(async () => {
     setConverting(true);

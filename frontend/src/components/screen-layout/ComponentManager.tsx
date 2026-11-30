@@ -40,12 +40,12 @@ export function ComponentManager({ initialEditId, screens, onClose }: ComponentM
 
   // 画面デザイナの「定義を編集」から開いたときは、一覧を挟まず編集画面を開く
   const [opened, setOpened] = useState(false);
-  useEffect(() => {
-    if (!loaded || opened || !initialEditId) return;
+  // 描画の途中で 1 回だけ行う (読み込みが済んだ最初の描画で開く。effect で行うと、開く前の描画が 1 回はさまる)
+  if (loaded && !opened && initialEditId) {
+    setOpened(true);
     const def = components.find((c) => c.id === initialEditId);
     if (def) setEditing({ def, isNew: false });
-    setOpened(true);
-  }, [loaded, opened, initialEditId, components]);
+  }
 
   const idError = newId && (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(newId) ? "小文字英数字とハイフン (例: search-box) で入力してください" : components.some((c) => c.id === newId) ? `「${newId}」は既に登録されています` : null);
   const canCreate = !!newLabel.trim() && !!newId && !idError;

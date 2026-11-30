@@ -23,19 +23,21 @@ export function DesignDocumentView() {
   const [templateOpen, setTemplateOpen] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
 
-  const reload = useCallback(() => {
-    setLoading(true);
+  /** 設計を読む (状態は、結果が来てから変える) */
+  const fetchInput = useCallback(() => {
     loadDesignInput()
       .then((r) => { setInput(r.input); setSkipped(r.skipped); setError(null); })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false));
   }, []);
+  /** 読み直す (「読み込み中」に戻してから読む) */
+  const reload = useCallback(() => { setLoading(true); fetchInput(); }, [fetchInput]);
 
   useEffect(() => {
     mcpBridge.startWithoutEditor();
-    reload();
-    return mcpBridge.onStatusChange((s) => { if (s === "connected") reload(); });
-  }, [reload]);
+    fetchInput(); // 最初は「読み込み中」から始まっているので、状態を触らずに読む
+    return mcpBridge.onStatusChange((st) => { if (st === "connected") reload(); });
+  }, [reload, fetchInput]);
 
   const doc = useMemo(() => (input ? buildDesignDocument(input) : null), [input]);
   const counts = useMemo(() => ({

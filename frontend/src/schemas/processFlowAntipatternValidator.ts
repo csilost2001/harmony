@@ -861,8 +861,7 @@ const NESTED_STEP_KEYS = new Set([
   "steps", "branches", "elseBranch", "onCommit", "onRollback", "sideEffects",
 ]);
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function collectStringValues(obj: any, basePath: string, out: Array<{ path: string; value: string }>): void {
+function collectStringValues(obj: unknown, basePath: string, out: Array<{ path: string; value: string }>): void {
   if (!obj || typeof obj !== "object") return;
   if (Array.isArray(obj)) {
     obj.forEach((item, i) => collectStringValues(item, `${basePath}[${i}]`, out));
@@ -899,8 +898,8 @@ export function checkAntipatterns(
 ): AntipatternIssue[] {
   const issues: AntipatternIssue[] = [];
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const flowAny = flow as any;
+  // 検査する設計は、形が崩れていることがある (書きかけ)。項目は「あるかもしれない値」として読む
+  const flowAny = flow as { meta?: unknown; actions?: unknown } & Record<string, unknown>;
 
   // Check 17: DUPLICATE_KIND_KEY — raw JSON scan
   const dupKindObjects = findDuplicateKindObjects(rawJson);

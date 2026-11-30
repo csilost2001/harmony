@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { StepInsertMenu, filterStepKinds } from "./StepInsertMenu";
+import { StepInsertMenu } from "./StepInsertMenu";
+import { filterStepKinds } from "./stepKindFilter";
 import type { StepKind } from "../../../types/v3";
 
 const KINDS = ["validation", "dbAccess", "branch", "screenTransition"] as StepKind[];

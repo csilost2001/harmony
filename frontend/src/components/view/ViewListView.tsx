@@ -33,7 +33,7 @@ import "../../styles/table.css";
 import "../../styles/editMode.css";
 import { confirmDeletionImpact } from "../../utils/confirmDeletion";
 import { useQuickCreate } from "../../hooks/useQuickCreate";
-import { useReferencesDialog } from "../common/ReferencesButton";
+import { useReferencesDialog } from "../common/useReferencesDialog";
 import { reportFailure } from "../../utils/failureToast";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";

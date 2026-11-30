@@ -894,7 +894,8 @@ export function ProcessFlowEditor() {
     const field = card.querySelector<HTMLElement>(":scope > .step-card-body textarea, :scope > .step-card-body input:not([type=checkbox]):not([type=radio]):not([disabled])");
     (field ?? card.querySelector<HTMLElement>(":scope > .step-card-header"))?.focus();
     setSelectedIds(new Set([id]));
-  });
+    // 工程を足すと、設計 (group) と「新しく足した工程」(newStepIds) が変わる。その描画のあとで、足した工程のカードを探す
+  }, [group, newStepIds, setSelectedIds]);
 
   /** 挿入メニューで種類を選んだ: 指定の工程 (入れ子の中なら、いちばん外の工程) の後ろに挿入。なければ末尾 */
   const handleInsertPick = (kind: StepType) => {

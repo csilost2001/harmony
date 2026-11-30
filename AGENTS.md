@@ -64,6 +64,7 @@ npm run kill           # 5173 / 5179 を握るプロセスを停止
 |---|---|
 | frontend 単体テスト | `npm run test:unit` |
 | backend 単体テスト | `npm run test:backend` |
+| shared 単体テスト (frontend / backend 共通の関数) | `npm run test:shared` |
 | E2E (Playwright がサーバも起動) | `cd frontend && npx playwright test <spec>` |
 | 回帰 E2E の trace 照合 (merge 前に必須) | `node scripts/verify/regression-trace-check.mjs --auto-run` |
 | サンプル JSON の runtime 契約検証 | `cd frontend && npm run validate:samples -- ../examples/<project-id>` |
@@ -153,7 +154,7 @@ URL は `/category/feature[/:id]`。HeaderMenu から到達する画面と個別
 
 ## テスト
 
-- Vitest: `frontend/src/**/*.test.ts(x)` / `backend/src/**/*.test.ts`
+- Vitest: `frontend/src/**/*.test.ts(x)` / `backend/src/**/*.test.ts` / `shared/src/**/*.test.ts`
 - Playwright: `frontend/e2e/**/*.spec.ts` (MCP 連携は `e2e/mcp/`)
 - 既存テストを仕様変更なしに書き換えない。UI 文言・構造の意図的な変更に伴うセレクタ追従は可 (commit に明記)
 - e2e の失敗は isolation 再実行で flake か実バグかを切り分ける。strict-mode 違反は flake ではない

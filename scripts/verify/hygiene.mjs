@@ -17,16 +17,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 
 /** 予算 (いまの数。下げたら、ここも下げる) */
 export const BUDGET = {
-  disableWithoutReason: 45,
+  disableWithoutReason: 39,
   backendConsole: 48,
 };
 /** 1500 行を超える既存のファイルの、いまの行数 (これより増やさない)。別の弾で分けたら、ここから外す */
 export const BIG_FILES = {
-  "backend/src/projectStorage.ts": 1748,
-  "backend/src/renameEntity.ts": 2188,
-  "backend/src/tools.ts": 1974,
   "frontend/src/components/flow/FlowEditor.tsx": 1673,
-  "frontend/src/components/screen-items/ScreenItemsView.tsx": 2368,
   "frontend/src/components/table/TableEditor.tsx": 1578,
 };
 const BIG_LINES = 1500;

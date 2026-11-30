@@ -1,7 +1,7 @@
 // Phase-3 (#1145): ProcessFlowEditor.tsx 中央キャンバス (ステップリスト) を抽出。
 // SortableContext + 各 SortableStepCard + StepInsertZone の組合せ。
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import type { ActionDefinition, Marker, ProcessFlow, Step, StepType } from "../../../types/v3";
 import type { ConventionsCatalog } from "../../../schemas/conventionsValidator";
@@ -143,7 +143,9 @@ export function CanvasPane({
   const { wsId } = useWorkspacePath();
   const [view, setView] = useState<FlowView>(readView);
   const [focusId, setFocusId] = useState<string | null>(null);
-  const [scrollTo, setScrollTo] = useState<string | null>(null);
+  // カード表示へ切り替えたあとにスクロールする先。先は ref に、合図 (何回目の依頼か) だけを状態に持つ (スクロールのあとで状態を戻す必要が無い)
+  const scrollToRef = useRef<string | null>(null);
+  const [scrollTick, setScrollTick] = useState(0);
   const changeView = useCallback((v: FlowView) => {
     setView(v);
     try { localStorage.setItem(VIEW_KEY, v); } catch { /* storage 不可 */ }
@@ -179,15 +181,17 @@ export function CanvasPane({
   }, [activeAction, setSelectedIds, lastSelectedIdRef]);
   const openInCards = useCallback((stepId: string) => {
     selectFromView(stepId);
-    setScrollTo(stepId);
+    scrollToRef.current = stepId;
+    setScrollTick((n) => n + 1);
     changeView("cards");
   }, [selectFromView, changeView]);
   useEffect(() => {
-    if (view !== "cards" || !scrollTo) return;
-    const el = stepListRef.current?.querySelector(`[data-step-id="${CSS.escape(scrollTo)}"]`);
+    const target = scrollToRef.current;
+    if (view !== "cards" || !target) return;
+    scrollToRef.current = null;
+    const el = stepListRef.current?.querySelector(`[data-step-id="${CSS.escape(target)}"]`);
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
-    setScrollTo(null);
-  }, [view, scrollTo, stepListRef]);
+  }, [view, scrollTick, stepListRef]);
 
   return (
     <section className="process-flow-canvas-pane" aria-label="処理フローの工程" data-region="工程の一覧">

@@ -19,10 +19,14 @@
   ],
   "scripts": {
     "build": "tsc",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "test": "vitest run"
   },
   "dependencies": {
     "ajv": "^8.18.0",
     "ajv-formats": "^3.0.1"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.12"
   }
 }

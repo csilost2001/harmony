@@ -29,16 +29,16 @@ category: plan
 
 | # | 提案 | 状態 |
 |---|---|---|
-| 11 | 「effect の中の setState」警告の解消 (BusinessFlowEditor・DesignDocumentView・CanvasPane・ReportEditor・ComponentManager) | 未 |
-| 12 | QuickOpen の同警告 | 未 |
-| 13 | OutlineRefMenu・StepInsertMenu の同警告 | 未 |
-| 14 | fast-refresh 警告 (部品と定数の同居) を別ファイルへ | 未 |
-| 15 | EntityIdInput の「描画中の ref」警告 | 未 |
-| 16 | ProcessFlowEditor の effect の依存 | 未 |
-| 17 | ScreenLayoutDesigner の宣言順の警告 | 未 |
-| 18 | useEditableDocument の宣言順の警告 | 未 |
-| 19 | lint の警告の予算を 0 へ | 未 |
-| 20 | `any` を型に直す | 未 |
+| 11 | 「effect の中の setState」警告の解消 (BusinessFlowEditor・DesignDocumentView・CanvasPane・ReportEditor・ComponentManager) | 済 |
+| 12 | QuickOpen の同警告 | 済 |
+| 13 | OutlineRefMenu・StepInsertMenu の同警告 | 済 |
+| 14 | fast-refresh 警告 (部品と定数の同居) を別ファイルへ | 済 |
+| 15 | EntityIdInput の「描画中の ref」警告 | 済 |
+| 16 | ProcessFlowEditor の effect の依存 | 済 |
+| 17 | ScreenLayoutDesigner の宣言順の警告 | 済 |
+| 18 | useEditableDocument の宣言順の警告 | 済 |
+| 19 | lint の警告の予算を 0 へ | 済 |
+| 20 | `any` を型に直す | 済 |
 | 21 | eslint-disable に理由を必須にする検査 | 済 |
 | 22 | TODO / FIXME の台帳化と、ISSUE 番号なしの禁止検査 | 済 |
 | 23 | 巨大ファイルの予算 (これ以上増やさない) | 済 |
@@ -81,7 +81,7 @@ category: plan
 | 50 | Resource: 設計書の章 | 未 |
 | 51 | 読み取りの同時実行の上限 | 未 |
 | 52 | 不正な引数の共通のメッセージ (tool 名つき) | 済 |
-| 53 | `tools.ts` (2000 行超) をカテゴリ別に分割 | 未 |
+| 53 | `tools.ts` (2000 行超) をカテゴリ別に分割 | 済 |
 | 54 | 起動時間の測定と予算 | 済 |
 | 55 | 対応していない入力型の拒否のメッセージ | 済 |
 | 56 | ワークスペース切替中の呼び出しの扱い | 済 |

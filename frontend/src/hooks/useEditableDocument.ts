@@ -103,6 +103,7 @@ export function useEditableDocument<T extends object>(opts: UseEditableDocumentO
   }, [editable, update, syncDraft]);
 
   // ── 保存 ──
+  const [saveError, setSaveError] = useState<string | null>(null);
   const save = useCallback(async () => {
     if (!editable || isSaving) return;
     if (draftTimer.current) { clearTimeout(draftTimer.current); draftTimer.current = null; }
@@ -119,7 +120,6 @@ export function useEditableDocument<T extends object>(opts: UseEditableDocumentO
   useSaveShortcut(() => { save().catch((err) => reportFailure(err, "保存")); }, editable);
 
   // ── 破棄・再開・強制解除のダイアログ ──
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [showDiscard, setShowDiscard] = useState(false);
   const [showForceRelease, setShowForceRelease] = useState(false);
   const [showResume, setShowResume] = useState(false);

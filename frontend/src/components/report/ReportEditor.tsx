@@ -89,11 +89,11 @@ export function ReportEditor() {
   }, [dirty]);
 
   // 取り消し・読み直しで消えた部・項目の選択は外す
-  useEffect(() => {
-    if (!report || !selection) return;
+  // (描画の途中で直す。effect で直すと、消えたものを選んだままの描画が 1 回はさまる)
+  if (report && selection) {
     const sec = report.sections.find((s) => s.id === selection.sectionId);
     if (!sec || (selection.fieldId && !sec.fields.some((f) => f.id === selection.fieldId))) setSelection(null);
-  }, [report, selection]);
+  }
 
   // ── 検証・見本図 ──
   const refs = useMemo(() => ({
