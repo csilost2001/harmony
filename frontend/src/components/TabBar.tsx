@@ -145,7 +145,7 @@ function TabItem({
       <span className="tabbar-tab-main" {...attributes} aria-current={isActive ? "page" : undefined}>
         <i className={`bi ${icon} tabbar-tab-icon`} aria-hidden="true" />
         <span className="tabbar-tab-label">{tab.label}</span>
-        {tab.isDirty && <span className="tabbar-tab-dirty" aria-label="未保存の変更あり">●</span>}
+        {tab.isDirty && <span className="tabbar-tab-dirty" role="img" aria-label="未保存の変更あり">●</span>}
       </span>
       <button
         className="tabbar-tab-close"

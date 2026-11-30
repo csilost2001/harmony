@@ -28,6 +28,36 @@ async function listTableMetas(root: string): Promise<Array<{ id: string; name: s
   return tables.filter((t) => t && typeof t.id === "string");
 }
 
+// ── テーブルの関係 (ER 図・仕様の書き出しで共通) ──
+// v3 の形で読む: テーブル・カラムは物理名 (name は表示名)、外部キーは制約 (constraints の kind: foreignKey)、論理リレーションは ER 図の配置 (er-layout) の logicalRelations。
+// 以前は、古い形 (カラムの foreignKey・テーブルの logicalName・sourceColumnName) を読んでいて、v3 の設計ではリレーションが 0 件・表示名が「undefined」になっていた (#1611)
+type ErCol = { id?: string; physicalName?: string; name?: string };
+type ErTable = { id?: string; name?: string; physicalName?: string; columns?: ErCol[]; constraints?: Array<{ kind?: string; noConstraint?: boolean; columnIds?: string[]; referencedTableId?: string; referencedColumnIds?: string[] }> };
+interface ErRelationRow { source: string; sourceCol: string; target: string; targetCol: string; physical: boolean; label?: string; cardinality?: string }
+const physName = (t: ErTable | undefined, fallback: unknown): string => String(t?.physicalName || t?.id || fallback || "?");
+function tableRelations(tbls: ErTable[], erLayout: { logicalRelations?: unknown } | null | undefined): ErRelationRow[] {
+  const byId = new Map(tbls.map((t) => [t.id, t]));
+  const colName = (t: ErTable | undefined, id: unknown): string => (typeof id === "string" ? (t?.columns ?? []).find((c) => c.id === id || c.physicalName === id)?.physicalName ?? id : "");
+  const out: ErRelationRow[] = [];
+  for (const t of tbls) {
+    for (const c of t.constraints ?? []) {
+      if (c.kind !== "foreignKey" || !c.referencedTableId) continue;
+      const target = byId.get(c.referencedTableId);
+      out.push({
+        source: physName(t, t.id), sourceCol: (c.columnIds ?? []).map((id) => colName(t, id)).join(", "),
+        target: physName(target, c.referencedTableId), targetCol: (c.referencedColumnIds ?? []).map((id) => colName(target, id)).join(", "),
+        physical: !c.noConstraint, // noConstraint (DB に制約を張らない外部キー) は論理として出す
+      });
+    }
+  }
+  for (const lr of (Array.isArray(erLayout?.logicalRelations) ? erLayout.logicalRelations : []) as Array<Record<string, unknown>>) {
+    const src = byId.get(lr.sourceTableId as string), tgt = byId.get(lr.targetTableId as string);
+    if (!src || !tgt) continue;
+    out.push({ source: physName(src, src.id), sourceCol: colName(src, lr.sourceColumnId), target: physName(tgt, tgt.id), targetCol: colName(tgt, lr.targetColumnId), physical: false, ...(typeof lr.label === "string" && lr.label ? { label: lr.label } : {}), ...(typeof lr.cardinality === "string" ? { cardinality: lr.cardinality } : {}) });
+  }
+  return out;
+}
+
 export const handleExportTool: ToolHandler = async (name, args, root) => {
   const a = args ?? {};
 
@@ -100,31 +130,14 @@ export const handleExportTool: ToolHandler = async (name, args, root) => {
         }),
       };
 
-      // Build relations from FK + logical
-      const rels: Array<Record<string, unknown>> = [];
-      for (const table of specTables) {
-        for (const col of (table.columns ?? []) as Array<Record<string, unknown>>) {
-          const fk = col.foreignKey as { tableId: string; columnName: string; noConstraint?: boolean } | undefined;
-          if (!fk) continue;
-          rels.push({
-            from: `${table.name}.${col.name}`, to: `${fk.tableId}.${fk.columnName}`,
-            cardinality: "one-to-many", constraintType: fk.noConstraint ? "logical" : "physical",
-          });
-        }
-      }
-      for (const lr of ((specErLayout?.logicalRelations ?? []) as Array<Record<string, unknown>>)) {
-        const srcT = specTables.find((t) => t.id === lr.sourceTableId);
-        const tgtT = specTables.find((t) => t.id === lr.targetTableId);
-        if (!srcT || !tgtT) continue;
-        const hasCol = lr.sourceColumnName && lr.targetColumnName;
-        rels.push({
-          from: hasCol ? `${srcT.name}.${lr.sourceColumnName}` : srcT.name,
-          to: hasCol ? `${tgtT.name}.${lr.targetColumnName}` : tgtT.name,
-          cardinality: lr.cardinality ?? "one-to-many",
-          constraintType: hasCol ? "logical" : "conceptual",
-          memo: lr.label,
-        });
-      }
+      // リレーション: 外部キーの制約 (constraints) と、ER 図の配置の論理リレーション。ER 図の tool (下) と同じ読み方 (物理名)
+      const rels = tableRelations(specTables as ErTable[], specErLayout).map((r) => ({
+        from: r.sourceCol ? `${r.source}.${r.sourceCol}` : r.source,
+        to: r.targetCol ? `${r.target}.${r.targetCol}` : r.target,
+        cardinality: r.cardinality ?? "one-to-many",
+        constraintType: r.physical ? "physical" : r.sourceCol && r.targetCol ? "logical" : "conceptual",
+        ...(r.label ? { memo: r.label } : {}),
+      }));
       spec.relations = rels;
 
       return { content: [{ type: "text", text: JSON.stringify(spec, null, 2) }] };
@@ -140,39 +153,13 @@ export const handleExportTool: ToolHandler = async (name, args, root) => {
       }
       const erLayout = await readErLayout(root) as { logicalRelations?: Array<Record<string, unknown>> } | null;
 
-      // v3 の形で読む: テーブル・カラムは物理名 (name は表示名)、外部キーは制約 (constraints の kind: foreignKey)、論理リレーションは ER 図の配置 (er-layout) の logicalRelations。
-      // 以前は、古い形 (カラムの foreignKey・テーブルの logicalName) を読んでいて、v3 の設計ではリレーションが 0 件・表示名が「undefined」になっていた (#1611)
-      type Col = { id?: string; physicalName?: string; name?: string };
-      type Tbl = { id?: string; name?: string; physicalName?: string; columns?: Col[]; constraints?: Array<{ kind?: string; noConstraint?: boolean; columnIds?: string[]; referencedTableId?: string; referencedColumnIds?: string[] }> };
-      const tbls = allTables as Tbl[];
-      const byId = new Map(tbls.map((t) => [t.id, t]));
-      const phys = (t: Tbl | undefined, fallback: unknown): string => String(t?.physicalName || t?.id || fallback || "?");
-      const colName = (t: Tbl | undefined, id: unknown): string => (typeof id === "string" ? (t?.columns ?? []).find((c) => c.id === id || c.physicalName === id)?.physicalName ?? id : "");
-      const relations: Array<{ source: string; sourceCol: string; target: string; targetCol: string; physical: boolean; label?: string }> = [];
-      for (const t of tbls) {
-        for (const c of t.constraints ?? []) {
-          if (c.kind !== "foreignKey" || !c.referencedTableId) continue;
-          const target = byId.get(c.referencedTableId);
-          relations.push({
-            source: phys(t, t.id), sourceCol: (c.columnIds ?? []).map((id) => colName(t, id)).join(", "),
-            target: phys(target, c.referencedTableId), targetCol: (c.referencedColumnIds ?? []).map((id) => colName(target, id)).join(", "),
-            physical: !c.noConstraint, // noConstraint (DB に制約を張らない外部キー) は論理として出す
-          });
-        }
-      }
-      const logical: Array<{ source: Tbl; target: Tbl; label: string }> = [];
-      for (const lr of erLayout?.logicalRelations ?? []) {
-        const src = byId.get(lr.sourceTableId as string), tgt = byId.get(lr.targetTableId as string);
-        if (!src || !tgt) continue;
-        relations.push({ source: phys(src, src.id), sourceCol: colName(src, lr.sourceColumnId), target: phys(tgt, tgt.id), targetCol: colName(tgt, lr.targetColumnId), physical: false, ...(typeof lr.label === "string" ? { label: lr.label } : {}) });
-        logical.push({ source: src, target: tgt, label: typeof lr.label === "string" && lr.label ? lr.label : "論理" });
-      }
-
-      // Mermaid は、画面・設計書と同じ生成 (shared の erToMermaid。外部キーは制約から)。論理リレーションは、点線で足す
-      const mermaidIdent = (t: Tbl): string => phys(t, t.id).replace(/[^A-Za-z0-9_]/g, "_").replace(/^(\d)/, "_$1") || "_"; // shared/src/diagrams.ts の ident と同じ規則
-      const mLines = [erToMermaid(tbls as never)];
-      for (const l of logical) mLines.push(`  ${mermaidIdent(l.target)} ||..o{ ${mermaidIdent(l.source)} : "${l.label.replace(/["\n\r]/g, " ").slice(0, 40)}"`);
-      const mermaid = mLines.join("\n");
+      const tbls = allTables as ErTable[];
+      const relations = tableRelations(tbls, erLayout);
+      // Mermaid は、画面・設計書と同じ生成 (shared の erToMermaid)。制約を張らない外部キーと論理リレーションは、点線で出す (表の名前の付け方も、同じ関数に任せる)
+      const logical = ((erLayout?.logicalRelations ?? []) as Array<Record<string, unknown>>)
+        .filter((lr) => typeof lr.sourceTableId === "string" && typeof lr.targetTableId === "string")
+        .map((lr) => ({ parentId: lr.targetTableId as string, childId: lr.sourceTableId as string, label: typeof lr.label === "string" ? lr.label : undefined }));
+      const mermaid = erToMermaid(tbls as never, { logical, includeNoConstraint: true });
 
       if (name === "designer__generate_er_mermaid") {
         return { content: [{ type: "text", text: `\`\`\`mermaid\n${mermaid}\n\`\`\`` }] };
@@ -183,7 +170,7 @@ export const handleExportTool: ToolHandler = async (name, args, root) => {
         (r) => `  - ${r.source}${r.sourceCol ? `.${r.sourceCol}` : ""} → ${r.target}${r.targetCol ? `.${r.targetCol}` : ""}${r.physical ? "" : " (論理)"}${r.label ? ` — ${r.label}` : ""}`
       );
       const tableLines = tbls.map(
-        (t) => `  - ${phys(t, t.id)}（${t.name ?? ""}）${(t.columns ?? []).length}カラム`
+        (t) => `  - ${physName(t, t.id)}（${t.name ?? ""}）${(t.columns ?? []).length}カラム`
       );
       return {
         content: [{

@@ -162,9 +162,9 @@ category: ops
 設計は途中でも保存でき、一覧であるはずの項目 (工程・カラム・画面項目) が文字や null になっているファイルもある。読み取りの tool は、そのファイルのせいで落ちない (ほかの設計まで読めなくならない)。
 
 - 全体を読む tool (`check_design`・`get_design_document`・`get_test_viewpoints` ほか) と、流れを読む tool (`list_steps`・`get_flow_story`・`analyze_branches`・`walk_flow`・`export_arazzo`)・テーブルを読む tool (`generate_ddl`・`get_er_diagram`・`generate_er_mermaid`・`export_spec`)・一覧 (`list_business_flows`・`list_reports`) は、**写しを読める形にそろえてから**読む (一覧でないものは空の一覧、一覧の中の項目でないものは捨てる。`shared/src/sanitizeDesign.ts`)
-- **崩れは隠さない**: `check_design` は、原本のファイルを検査して、スキーマ違反として知らせる。`get_table`・`get_process_flow` などの 1 件を読む tool は、原本のまま返す (AI が崩れた所を見て直せる)。読んだだけでは、ファイルを書き換えない
-- 業務フロー・帳票で、必ずある一覧 (`lanes` / `steps`・`sections`) が一覧でないファイルは、「読めない」ものとして `unreadable` に出る
-- `get_er_diagram` / `generate_er_mermaid`: テーブル・カラムは物理名、リレーションは外部キーの制約 (`constraints` の `kind: foreignKey`) から出す。制約を張らない外部キー (`noConstraint`) と、ER 図の配置の論理リレーション (`logicalRelations`) は「(論理)」として出す (Mermaid では点線)
+- **崩れは隠さない**: `check_design` は、原本のファイルを検査して知らせる。画面・テーブル・処理フローはスキーマ違反として、帳票・業務フロー (スキーマの検査の対象でない種類) は「形の違う項目があります (`sections[0].fields: 一覧であるはずが、文字` …)」として、崩れの場所つきのエラーにする (`backend/src/schemaIssues.ts` の `collectDocShapeIssues`)。`get_table`・`get_process_flow` などの 1 件を読む tool は、原本のまま返す (AI が崩れた所を見て直せる)。読んだだけでは、ファイルを書き換えない
+- 業務フロー・帳票で、必ずある一覧 (`lanes` / `steps`・`sections`) が一覧でないファイルは、「読めない」ものとして `unreadable` に出る (保存のときに求める形と同じ条件)。一覧の中に項目でないもの (null など) が混じっているだけのファイルは、読める (一覧から消さない)
+- `get_er_diagram` / `generate_er_mermaid`: テーブル・カラムは物理名、リレーションは外部キーの制約 (`constraints` の `kind: foreignKey`) から出す。制約を張らない外部キー (`noConstraint`) と、ER 図の配置の論理リレーション (`logicalRelations`) は「(論理)」として出す (Mermaid では点線。表の名前の付け方は、画面・設計書と同じ `erToMermaid` に任せる)。`export_spec` の `relations` も、同じ読み方 (物理名・制約から)
 
 ## 一覧の件数制限
 

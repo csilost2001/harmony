@@ -33,15 +33,21 @@ function fixSteps(list: Rec[], depth = 0): void {
     if ("inlineBranch" in s && s.inlineBranch !== undefined) {
       if (isRec(s.inlineBranch)) for (const k of ["ok", "ng"]) { const child = fixList(s.inlineBranch, k); if (child) fixSteps(child, depth + 1); } else delete s.inlineBranch;
     }
-    if ("outcomes" in s && s.outcomes !== undefined) {
-      if (isRec(s.outcomes)) {
-        for (const [name, o] of Object.entries(s.outcomes)) {
-          if (!isRec(o)) { delete s.outcomes[name]; continue; }
-          const child = fixList(o, "sideEffects"); if (child) fixSteps(child, depth + 1);
-        }
-      } else delete s.outcomes;
+    // 失敗時の副作用: errorHandling.outcomes.<結果>.sideEffects (スキーマの ErrorHandling。読む側 = flowWords.ts の stepChildLists も、ここを歩く)
+    if ("errorHandling" in s && s.errorHandling !== undefined) {
+      const eh = s.errorHandling;
+      if (!isRec(eh)) delete s.errorHandling;
+      else if ("outcomes" in eh && eh.outcomes !== undefined) {
+        if (isRec(eh.outcomes)) {
+          for (const [name, o] of Object.entries(eh.outcomes)) {
+            if (!isRec(o)) { delete eh.outcomes[name]; continue; }
+            const child = fixList(o, "sideEffects"); if (child) fixSteps(child, depth + 1);
+          }
+        } else delete eh.outcomes;
+      }
     }
-    fixList(s, "rules");
+    // 検証の規則 (rules) は、検証の工程だけが持つ。拡張の工程が別の形の rules を持っていても、触らない
+    if (s.kind === "validation") fixList(s, "rules");
     if ("outputBinding" in s && s.outputBinding !== undefined && !isRec(s.outputBinding) && typeof s.outputBinding !== "string") delete s.outputBinding;
     if ("argumentMapping" in s && s.argumentMapping !== undefined && !isRec(s.argumentMapping)) delete s.argumentMapping;
   }
@@ -116,4 +122,36 @@ export function sanitizeBusinessFlow<T>(flow: T): T {
   f.steps = recs(f.steps).filter((s) => typeof s.id === "string");
   for (const s of f.steps as Rec[]) fixList(s, "next");
   return f as T;
+}
+
+/**
+ * そろえる前 (原本) と、そろえた後の違いの場所 (最大 max 件。`sections[0].fields` の形)。空なら、崩れは無い。
+ * そろえた写しだけを検査に渡すと、崩れが黙って消える。原本のスキーマの検査が無い種類 (帳票・業務フロー) では、これを「要確認」に出す
+ */
+export function shapeProblems(raw: unknown, fixed: unknown, max = 5): string[] {
+  const out: string[] = [];
+  const kind = (v: unknown): string => (v === null ? "null" : Array.isArray(v) ? "一覧" : typeof v === "object" ? "項目" : typeof v === "string" ? "文字" : typeof v === "number" ? "数" : typeof v);
+  const walk = (a: unknown, b: unknown, at: string): void => {
+    if (out.length >= max) return;
+    if (Array.isArray(a) && Array.isArray(b)) {
+      // 項目でないものは捨てられている: 残った項目を、順に突き合わせる
+      const kept = a.filter(isRec);
+      if (kept.length !== a.length) out.push(`${at}: 項目でないものが ${a.length - kept.length} 個入っている`);
+      kept.forEach((x, i) => walk(x, b[i], `${at}[${a.indexOf(x)}]`));
+      return;
+    }
+    if (isRec(a) && isRec(b)) {
+      for (const k of Object.keys(a)) {
+        if (out.length >= max) return;
+        const p = at ? `${at}.${k}` : k;
+        if (!(k in b)) { out.push(`${p}: ${kind(a[k])} は、この項目に書けない形`); continue; }
+        walk(a[k], b[k], p);
+      }
+      return;
+    }
+    if (Array.isArray(b) && !Array.isArray(a)) { out.push(`${at}: 一覧であるはずが、${kind(a)}`); return; }
+    if (isRec(b) && !isRec(a)) { out.push(`${at}: 項目であるはずが、${kind(a)}`); return; }
+  };
+  walk(raw, fixed, "");
+  return out;
 }

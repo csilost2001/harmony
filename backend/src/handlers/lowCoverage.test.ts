@@ -69,6 +69,9 @@ describe("ER 図 (generate_er_mermaid / get_er_diagram)", () => {
     expect(t).toContain("orders → stores (論理) — 店舗で受けた注文");
     expect(t).toMatch(/carts\.customer_id → customers\.id \(論理\)/);
     expect(t).toMatch(/stores \|\|\.\.o\{ orders : "店舗で受けた注文"/);
+    // 制約を張らない外部キーも、Mermaid に点線で出る (一覧にだけ出て、図に線が無い、にしない)
+    expect(t).toMatch(/customers \|\|\.\.o\{ carts : "customer_id"/);
+    expect(t).not.toMatch(/customers \|\|--o\{ carts/);
   });
 
   it("設計の無いフォルダ (harmony.json が無い) では、何が無いかを言って断る。テーブルが 0 件のワークスペースでは、空の図を返す", async () => {
@@ -91,6 +94,10 @@ describe("仕様の書き出し (export_spec)", () => {
     expect(spec.tables).toHaveLength(8);
     expect((spec.tables[0].columns as unknown[]).length).toBeGreaterThan(0);
     expect(Array.isArray(spec.screens)).toBe(true);
+    // リレーションは、外部キーの制約から (物理名)。古い形 (カラムの foreignKey) を読んでいたときは、0 件だった
+    const rels = (spec as unknown as { relations: Array<{ from: string; to: string; constraintType: string }> }).relations;
+    expect(rels.length).toBeGreaterThanOrEqual(8);
+    expect(rels).toContainEqual(expect.objectContaining({ from: "cart_items.cart_id", to: "carts.id", constraintType: "physical" }));
   });
 });
 

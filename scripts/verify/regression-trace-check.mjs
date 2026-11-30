@@ -844,10 +844,15 @@ async function main() {
       runGh: runGhCli,
       runProc: runProcImpl,
     });
-    emitReport(result.evaluations, result.gateOk, opt.jsonOutput);
     // 失敗が無くても、動いていない実行 (全部 skip・skip が多すぎる) は通さない
     const sum = runSummary(result.report);
     const problem = skipProblem(sum, opt.maxSkippedRatio);
+    if (opt.jsonOutput && problem) {
+      // JSON でも、判定 (gateOk) と理由を食い違わせない
+      console.log(JSON.stringify({ gateOk: false, skipProblem: problem, run: sum, evaluations: result.evaluations.length }, null, 2));
+      process.exit(1);
+    }
+    emitReport(result.evaluations, result.gateOk, opt.jsonOutput);
     if (sum && !opt.jsonOutput) console.log(`実行の内訳: 通過 ${sum.passed} / skip ${sum.skipped} / 失敗 ${sum.failed} (計 ${sum.total} 件)`);
     if (problem) {
       console.error(`✗ ${problem} → gate FAILED.`);

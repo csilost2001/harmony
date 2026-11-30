@@ -42,7 +42,7 @@ function main() {
   let bad = 0;
   for (const tz of opt.zones) {
     for (const t of targets) {
-      const r = spawnSync("npx", ["vitest", "run"], { cwd: path.join(root, t), env: { ...process.env, TZ: tz }, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+      const r = spawnSync("npx", ["vitest", "run"], { cwd: path.join(root, t), env: { ...process.env, TZ: tz }, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, shell: process.platform === "win32" }); // Windows では npx が npx.cmd なので、shell 経由で起動する
       const s = summarize(`${r.stdout ?? ""}\n${r.stderr ?? ""}`);
       const ok = r.status === 0;
       if (!ok) bad++;

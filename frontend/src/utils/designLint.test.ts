@@ -157,11 +157,12 @@ describe("checkDesignLint (設計の書き間違い)", () => {
     const i = base();
     flowOf(i).actions[0].steps.push(
       { id: "v", kind: "validation", inlineBranch: { ok: [{ id: "ok1", kind: "compute", expression: "foo(@orderId)" }], ng: [{ id: "ng1", kind: "compute", expression: "bar(@orderId)" }] } },
-      { id: "e", kind: "externalSystem", outcomes: { failure: { sideEffects: [{ id: "se1", kind: "compute", expression: "baz(@orderId)" }] } } },
+      { id: "e", kind: "externalSystem", errorHandling: { outcomes: { failure: { action: "abort", sideEffects: [{ id: "se1", kind: "compute", expression: "baz(@orderId)" }] } } } },
     );
     const out = checkDesignLint(i).map((x) => x.message);
     for (const fn of ["foo", "bar", "baz"]) expect(out.filter((m) => m.includes(`関数「${fn}(」`)), fn).toHaveLength(1);
     expect(out.join("\n")).toContain("工程 ok1: 式に");
+    expect(out.join("\n")).toContain("工程 se1: 式に"); // 失敗時の副作用は errorHandling.outcomes の下 (スキーマの場所)
   });
 
   it("式の言語ではない式 (外部の呼び出しの成功判定の regex / jsonpath / xpath) は見ない。引数の対応 (argumentMapping) の値は見る", () => {

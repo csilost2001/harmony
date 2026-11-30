@@ -29,7 +29,8 @@ const ROUTES = [
 ];
 
 /** 設計対象アプリの見本 (Harmony 自身の画面ではない) */
-const EXCLUDE = [".sl-paper", ".rp-paper", ".hd-doc", ".react-flow__minimap", ".react-flow__attribution"];
+// 画面デザインの紙面 (.sld-paper)・帳票の用紙 (.rpe-paper-wrap)・設計書の紙面 (.hd-doc)
+const EXCLUDE = [".sld-paper", ".rpe-paper-wrap", ".hd-doc", ".react-flow__minimap", ".react-flow__attribution"];
 
 /** 既知の違反 (規則の id → 理由)。ここに無い critical / serious の違反が出たら失敗する。直したら、ここから消す */
 const KNOWN: Record<string, string> = {};

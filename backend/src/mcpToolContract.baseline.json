@@ -6,9 +6,25 @@
       "trigger"
     ],
     "properties": {
-      "name": "string",
-      "processFlowId": "string",
-      "trigger": "string"
+      "name": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "trigger": {
+        "type": "string",
+        "enum": [
+          "click",
+          "submit",
+          "select",
+          "change",
+          "load",
+          "timer",
+          "auto",
+          "other"
+        ]
+      }
     }
   },
   "designer__add_catalog_entry": {
@@ -18,10 +34,28 @@
       "value"
     ],
     "properties": {
-      "catalog": "string",
-      "key": "string",
-      "processFlowId": "string",
-      "value": "object"
+      "catalog": {
+        "type": "string",
+        "enum": [
+          "errors",
+          "externalSystems",
+          "secrets",
+          "envVars",
+          "domains",
+          "functions",
+          "events",
+          "modelEndpoints"
+        ]
+      },
+      "key": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "value": {
+        "type": "object"
+      }
     }
   },
   "designer__add_db_operation_extension": {
@@ -31,9 +65,15 @@
       "value"
     ],
     "properties": {
-      "label": "string",
-      "namespace": "string",
-      "value": "string"
+      "label": {
+        "type": "string"
+      },
+      "namespace": {
+        "type": "string"
+      },
+      "value": {
+        "type": "string"
+      }
     }
   },
   "designer__add_edge": {
@@ -42,10 +82,27 @@
       "target"
     ],
     "properties": {
-      "label": "string",
-      "source": "string",
-      "target": "string",
-      "trigger": "string"
+      "label": {
+        "type": "string"
+      },
+      "source": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string"
+      },
+      "trigger": {
+        "type": "string",
+        "enum": [
+          "click",
+          "submit",
+          "select",
+          "cancel",
+          "auto",
+          "back",
+          "other"
+        ]
+      }
     }
   },
   "designer__add_field_type_extension": {
@@ -55,9 +112,15 @@
       "namespace"
     ],
     "properties": {
-      "kind": "string",
-      "label": "string",
-      "namespace": "string"
+      "kind": {
+        "type": "string"
+      },
+      "label": {
+        "type": "string"
+      },
+      "namespace": {
+        "type": "string"
+      }
     }
   },
   "designer__add_marker": {
@@ -66,14 +129,49 @@
       "kind"
     ],
     "properties": {
-      "author": "string",
-      "body": "string",
-      "entityId": "string",
-      "entityType": "string",
-      "fieldPath": "string",
-      "kind": "string",
-      "processFlowId": "string",
-      "stepId": "string"
+      "author": {
+        "type": "string",
+        "enum": [
+          "human",
+          "ai"
+        ]
+      },
+      "body": {
+        "type": "string"
+      },
+      "entityId": {
+        "type": "string"
+      },
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "processFlow",
+          "screen",
+          "table",
+          "view",
+          "viewDefinition",
+          "sequence",
+          "pageLayout"
+        ]
+      },
+      "fieldPath": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "chat",
+          "attention",
+          "todo",
+          "question"
+        ]
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
     }
   },
   "designer__add_page_layout": {
@@ -81,8 +179,12 @@
       "name"
     ],
     "properties": {
-      "description": "string",
-      "name": "string"
+      "description": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      }
     }
   },
   "designer__add_process_flow": {
@@ -91,10 +193,26 @@
       "name"
     ],
     "properties": {
-      "description": "string",
-      "flowType": "string",
-      "name": "string",
-      "screenId": "string"
+      "description": {
+        "type": "string"
+      },
+      "flowType": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "batch",
+          "scheduled",
+          "system",
+          "common",
+          "other"
+        ]
+      },
+      "name": {
+        "type": "string"
+      },
+      "screenId": {
+        "type": "string"
+      }
     }
   },
   "designer__add_response_type_extension": {
@@ -103,10 +221,18 @@
       "schema"
     ],
     "properties": {
-      "description": "string",
-      "key": "string",
-      "namespace": "string",
-      "schema": "object"
+      "description": {
+        "type": "string"
+      },
+      "key": {
+        "type": "string"
+      },
+      "namespace": {
+        "type": "string"
+      },
+      "schema": {
+        "type": "object"
+      }
     }
   },
   "designer__add_review_findings": {
@@ -114,7 +240,10 @@
       "findings"
     ],
     "properties": {
-      "findings": "array"
+      "findings": {
+        "type": "array",
+        "nested": "{\"items\":{\"properties\":{\"id\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"message\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"severity\":{\"enum\":[\"error\",\"warning\",\"info\"],\"type\":\"string\"}},\"required\":[\"kind\",\"id\",\"message\"],\"type\":\"object\"}}"
+      }
     }
   },
   "designer__add_screen": {
@@ -122,12 +251,43 @@
       "name"
     ],
     "properties": {
-      "id": "string",
-      "name": "string",
-      "path": "string",
-      "position": "object",
-      "purpose": "string",
-      "type": "string"
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      },
+      "position": {
+        "type": "object",
+        "nested": "{\"properties\":{\"x\":{\"type\":\"number\"},\"y\":{\"type\":\"number\"}}}"
+      },
+      "purpose": {
+        "type": "string",
+        "enum": [
+          "page",
+          "gadget"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "login",
+          "dashboard",
+          "list",
+          "detail",
+          "form",
+          "search",
+          "confirm",
+          "complete",
+          "error",
+          "modal",
+          "wizard",
+          "other"
+        ]
+      }
     }
   },
   "designer__add_step": {
@@ -137,13 +297,53 @@
       "processFlowId"
     ],
     "properties": {
-      "actionId": "string",
-      "description": "string",
-      "detail": "object",
-      "kind": "string",
-      "parentStepId": "string",
-      "position": "number",
-      "processFlowId": "string"
+      "actionId": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "detail": {
+        "type": "object"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "validation",
+          "dbAccess",
+          "externalSystem",
+          "commonProcess",
+          "componentCall",
+          "screenTransition",
+          "displayUpdate",
+          "branch",
+          "loop",
+          "loopBreak",
+          "loopContinue",
+          "jump",
+          "compute",
+          "return",
+          "aiCall",
+          "aiAgent",
+          "transactionScope",
+          "workflow",
+          "eventPublish",
+          "eventSubscribe",
+          "log",
+          "audit",
+          "closing",
+          "cdc"
+        ]
+      },
+      "parentStepId": {
+        "type": "string"
+      },
+      "position": {
+        "type": "number"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__add_step_extension": {
@@ -153,12 +353,24 @@
       "schema"
     ],
     "properties": {
-      "description": "string",
-      "icon": "string",
-      "key": "string",
-      "label": "string",
-      "namespace": "string",
-      "schema": "object"
+      "description": {
+        "type": "string"
+      },
+      "icon": {
+        "type": "string"
+      },
+      "key": {
+        "type": "string"
+      },
+      "label": {
+        "type": "string"
+      },
+      "namespace": {
+        "type": "string"
+      },
+      "schema": {
+        "type": "object"
+      }
     }
   },
   "designer__add_step_note": {
@@ -169,10 +381,25 @@
       "stepId"
     ],
     "properties": {
-      "body": "string",
-      "kind": "string",
-      "processFlowId": "string",
-      "stepId": "string"
+      "body": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "assumption",
+          "prerequisite",
+          "todo",
+          "deferred",
+          "question"
+        ]
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
     }
   },
   "designer__add_table": {
@@ -181,10 +408,18 @@
       "physicalName"
     ],
     "properties": {
-      "category": "string",
-      "description": "string",
-      "name": "string",
-      "physicalName": "string"
+      "category": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "physicalName": {
+        "type": "string"
+      }
     }
   },
   "designer__add_trigger_extension": {
@@ -194,9 +429,15 @@
       "value"
     ],
     "properties": {
-      "label": "string",
-      "namespace": "string",
-      "value": "string"
+      "label": {
+        "type": "string"
+      },
+      "namespace": {
+        "type": "string"
+      },
+      "value": {
+        "type": "string"
+      }
     }
   },
   "designer__analyze_branches": {
@@ -204,9 +445,15 @@
       "processFlowId"
     ],
     "properties": {
-      "actionId": "string",
-      "processFlowId": "string",
-      "stepId": "string"
+      "actionId": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
     }
   },
   "designer__analyze_design": {
@@ -214,11 +461,52 @@
       "kind"
     ],
     "properties": {
-      "column": "string",
-      "entityType": "string",
-      "format": "string",
-      "id": "string",
-      "kind": "string"
+      "column": {
+        "type": "string"
+      },
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "processFlow",
+          "table",
+          "businessFlow",
+          "report",
+          "component",
+          "message",
+          "regex",
+          "limit",
+          "genericDefinition"
+        ]
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "json",
+          "csv"
+        ]
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "impact",
+          "traceability",
+          "unused",
+          "terms",
+          "column-map",
+          "messages",
+          "sql",
+          "operations",
+          "sla",
+          "jobs",
+          "external",
+          "progress",
+          "suppressions"
+        ]
+      }
     }
   },
   "designer__apply_rename_mapping": {
@@ -227,14 +515,20 @@
       "screenId"
     ],
     "properties": {
-      "mapping": "object",
-      "screenId": "string"
+      "mapping": {
+        "type": "object"
+      },
+      "screenId": {
+        "type": "string"
+      }
     }
   },
   "designer__check_design": {
     "required": [],
     "properties": {
-      "includeInfo": "boolean"
+      "includeInfo": {
+        "type": "boolean"
+      }
     }
   },
   "designer__check_generation_drift": {
@@ -251,15 +545,25 @@
       "screenId"
     ],
     "properties": {
-      "itemId": "string",
-      "screenId": "string"
+      "itemId": {
+        "type": "string"
+      },
+      "screenId": {
+        "type": "string"
+      }
     }
   },
   "designer__check_test_coverage": {
     "required": [],
     "properties": {
-      "flowIds": "array|string",
-      "screenIds": "array|string"
+      "flowIds": {
+        "type": "array|string",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "screenIds": {
+        "type": "array|string",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      }
     }
   },
   "designer__close_tab": {
@@ -267,8 +571,12 @@
       "tabId"
     ],
     "properties": {
-      "force": "boolean",
-      "tabId": "string"
+      "force": {
+        "type": "boolean"
+      },
+      "tabId": {
+        "type": "string"
+      }
     }
   },
   "designer__compare_workspaces": {
@@ -276,7 +584,9 @@
       "other"
     ],
     "properties": {
-      "other": "string"
+      "other": {
+        "type": "string"
+      }
     }
   },
   "designer__delete_business_flow": {
@@ -284,7 +594,9 @@
       "flowId"
     ],
     "properties": {
-      "flowId": "string"
+      "flowId": {
+        "type": "string"
+      }
     }
   },
   "designer__delete_design": {
@@ -292,10 +604,24 @@
       "kind"
     ],
     "properties": {
-      "definitionKind": "string",
-      "id": "string",
-      "kind": "string",
-      "name": "string"
+      "definitionKind": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "sequence",
+          "view",
+          "viewDefinition",
+          "genericDefinition"
+        ]
+      },
+      "name": {
+        "type": "string"
+      }
     }
   },
   "designer__delete_layout_component": {
@@ -303,8 +629,12 @@
       "componentId"
     ],
     "properties": {
-      "componentId": "string",
-      "force": "boolean"
+      "componentId": {
+        "type": "string"
+      },
+      "force": {
+        "type": "boolean"
+      }
     }
   },
   "designer__delete_process_flow": {
@@ -312,7 +642,9 @@
       "processFlowId"
     ],
     "properties": {
-      "processFlowId": "string"
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__delete_report": {
@@ -320,7 +652,9 @@
       "reportId"
     ],
     "properties": {
-      "reportId": "string"
+      "reportId": {
+        "type": "string"
+      }
     }
   },
   "designer__delete_response_type_extension": {
@@ -328,7 +662,9 @@
       "key"
     ],
     "properties": {
-      "key": "string"
+      "key": {
+        "type": "string"
+      }
     }
   },
   "designer__edit_steps": {
@@ -337,9 +673,16 @@
       "processFlowId"
     ],
     "properties": {
-      "apply": "boolean",
-      "edits": "array",
-      "processFlowId": "string"
+      "apply": {
+        "type": "boolean"
+      },
+      "edits": {
+        "type": "array",
+        "nested": "{\"items\":{\"properties\":{\"op\":{\"enum\":[\"add\",\"update\",\"remove\",\"move\",\"nest\"],\"type\":\"string\"}},\"required\":[\"op\"],\"type\":\"object\"}}"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__export_arazzo": {
@@ -347,15 +690,27 @@
       "processFlowId"
     ],
     "properties": {
-      "outputFormat": "string",
-      "processFlowId": "string"
+      "outputFormat": {
+        "type": "string",
+        "enum": [
+          "yaml",
+          "json"
+        ]
+      },
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__export_openapi": {
     "required": [],
     "properties": {
-      "title": "string",
-      "version": "string"
+      "title": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
+      }
     }
   },
   "designer__export_spec": {
@@ -365,9 +720,30 @@
   "designer__find_all_markers": {
     "required": [],
     "properties": {
-      "entityType": "string",
-      "kind": "string",
-      "unresolvedOnly": "boolean"
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "processFlow",
+          "screen",
+          "table",
+          "view",
+          "viewDefinition",
+          "sequence",
+          "pageLayout"
+        ]
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "chat",
+          "attention",
+          "todo",
+          "question"
+        ]
+      },
+      "unresolvedOnly": {
+        "type": "boolean"
+      }
     }
   },
   "designer__find_references": {
@@ -376,15 +752,40 @@
       "id"
     ],
     "properties": {
-      "entityType": "string",
-      "id": "string"
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "table",
+          "processFlow",
+          "sequence",
+          "view",
+          "viewDefinition",
+          "pageLayout"
+        ]
+      },
+      "id": {
+        "type": "string"
+      }
     }
   },
   "designer__generate_ddl": {
     "required": [],
     "properties": {
-      "dialect": "string",
-      "tableId": "string"
+      "dialect": {
+        "type": "string",
+        "enum": [
+          "mysql",
+          "postgresql",
+          "oracle",
+          "sqlserver",
+          "sqlite",
+          "standard"
+        ]
+      },
+      "tableId": {
+        "type": "string"
+      }
     }
   },
   "designer__generate_er_mermaid": {
@@ -394,12 +795,35 @@
   "designer__generate_test_data": {
     "required": [],
     "properties": {
-      "dialect": "string",
-      "format": "string",
-      "nulls": "boolean",
-      "rowsPerTable": "number",
-      "seed": "number",
-      "tableIds": "array|string"
+      "dialect": {
+        "type": "string",
+        "enum": [
+          "standard",
+          "mysql",
+          "sqlserver"
+        ]
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "json",
+          "sql",
+          "csv"
+        ]
+      },
+      "nulls": {
+        "type": "boolean"
+      },
+      "rowsPerTable": {
+        "type": "number"
+      },
+      "seed": {
+        "type": "number"
+      },
+      "tableIds": {
+        "type": "array|string",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      }
     }
   },
   "designer__get_business_flow": {
@@ -407,13 +831,17 @@
       "flowId"
     ],
     "properties": {
-      "flowId": "string"
+      "flowId": {
+        "type": "string"
+      }
     }
   },
   "designer__get_changes_since": {
     "required": [],
     "properties": {
-      "since": "string"
+      "since": {
+        "type": "string"
+      }
     }
   },
   "designer__get_conventions": {
@@ -425,17 +853,39 @@
       "kind"
     ],
     "properties": {
-      "definitionKind": "string",
-      "id": "string",
-      "kind": "string",
-      "name": "string"
+      "definitionKind": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "sequence",
+          "view",
+          "viewDefinition",
+          "genericDefinition"
+        ]
+      },
+      "name": {
+        "type": "string"
+      }
     }
   },
   "designer__get_design_document": {
     "required": [],
     "properties": {
-      "chapter": "string",
-      "format": "string"
+      "chapter": {
+        "type": "string"
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "text",
+          "html"
+        ]
+      }
     }
   },
   "designer__get_er_diagram": {
@@ -447,7 +897,16 @@
       "packageName"
     ],
     "properties": {
-      "packageName": "string"
+      "packageName": {
+        "type": "string",
+        "enum": [
+          "steps",
+          "fieldTypes",
+          "triggers",
+          "dbOperations",
+          "responseTypes"
+        ]
+      }
     }
   },
   "designer__get_flow": {
@@ -459,15 +918,23 @@
       "processFlowId"
     ],
     "properties": {
-      "actionId": "string",
-      "processFlowId": "string"
+      "actionId": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__get_generation_brief": {
     "required": [],
     "properties": {
-      "processFlowId": "string",
-      "screenId": "string"
+      "processFlowId": {
+        "type": "string"
+      },
+      "screenId": {
+        "type": "string"
+      }
     }
   },
   "designer__get_page_layout": {
@@ -475,7 +942,9 @@
       "pageLayoutId"
     ],
     "properties": {
-      "pageLayoutId": "string"
+      "pageLayoutId": {
+        "type": "string"
+      }
     }
   },
   "designer__get_process_flow": {
@@ -483,19 +952,25 @@
       "processFlowId"
     ],
     "properties": {
-      "processFlowId": "string"
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__get_project_context": {
     "required": [],
     "properties": {
-      "limit": "number"
+      "limit": {
+        "type": "number"
+      }
     }
   },
   "designer__get_regeneration_diff": {
     "required": [],
     "properties": {
-      "path": "string"
+      "path": {
+        "type": "string"
+      }
     }
   },
   "designer__get_rename_context": {
@@ -503,7 +978,9 @@
       "screenId"
     ],
     "properties": {
-      "screenId": "string"
+      "screenId": {
+        "type": "string"
+      }
     }
   },
   "designer__get_report": {
@@ -511,7 +988,9 @@
       "reportId"
     ],
     "properties": {
-      "reportId": "string"
+      "reportId": {
+        "type": "string"
+      }
     }
   },
   "designer__get_response_type_extension": {
@@ -519,7 +998,9 @@
       "key"
     ],
     "properties": {
-      "key": "string"
+      "key": {
+        "type": "string"
+      }
     }
   },
   "designer__get_scaffold_update": {
@@ -531,7 +1012,9 @@
       "screenId"
     ],
     "properties": {
-      "screenId": "string"
+      "screenId": {
+        "type": "string"
+      }
     }
   },
   "designer__get_step": {
@@ -540,9 +1023,15 @@
       "stepId"
     ],
     "properties": {
-      "actionId": "string",
-      "processFlowId": "string",
-      "stepId": "string"
+      "actionId": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
     }
   },
   "designer__get_table": {
@@ -550,7 +1039,9 @@
       "tableId"
     ],
     "properties": {
-      "tableId": "string"
+      "tableId": {
+        "type": "string"
+      }
     }
   },
   "designer__get_tech_stack": {
@@ -560,17 +1051,40 @@
   "designer__get_test_viewpoints": {
     "required": [],
     "properties": {
-      "flowIds": "array|string",
-      "format": "string",
-      "scaffold": "string",
-      "screenIds": "array|string",
-      "since": "string"
+      "flowIds": {
+        "type": "array|string",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "json",
+          "csv"
+        ]
+      },
+      "scaffold": {
+        "type": "string",
+        "enum": [
+          "vitest",
+          "jest",
+          "playwright"
+        ]
+      },
+      "screenIds": {
+        "type": "array|string",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "since": {
+        "type": "string"
+      }
     }
   },
   "designer__get_tool_guide": {
     "required": [],
     "properties": {
-      "name": "string"
+      "name": {
+        "type": "string"
+      }
     }
   },
   "designer__import_ddl": {
@@ -578,10 +1092,19 @@
       "sql"
     ],
     "properties": {
-      "apply": "boolean",
-      "ids": "array",
-      "overwrite": "boolean",
-      "sql": "string"
+      "apply": {
+        "type": "boolean"
+      },
+      "ids": {
+        "type": "array",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "overwrite": {
+        "type": "boolean"
+      },
+      "sql": {
+        "type": "string"
+      }
     }
   },
   "designer__import_openapi": {
@@ -589,10 +1112,19 @@
       "spec"
     ],
     "properties": {
-      "apply": "boolean",
-      "ids": "array",
-      "overwrite": "boolean",
-      "spec": "object"
+      "apply": {
+        "type": "boolean"
+      },
+      "ids": {
+        "type": "array",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "overwrite": {
+        "type": "boolean"
+      },
+      "spec": {
+        "type": "object"
+      }
     }
   },
   "designer__list_business_flows": {
@@ -604,10 +1136,24 @@
       "kind"
     ],
     "properties": {
-      "definitionKind": "string",
-      "kind": "string",
-      "limit": "number",
-      "offset": "number"
+      "definitionKind": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "sequence",
+          "view",
+          "viewDefinition",
+          "genericDefinition"
+        ]
+      },
+      "limit": {
+        "type": "number"
+      },
+      "offset": {
+        "type": "number"
+      }
     }
   },
   "designer__list_extension_packages": {
@@ -625,12 +1171,33 @@
   "designer__list_markers": {
     "required": [],
     "properties": {
-      "entityId": "string",
-      "entityType": "string",
-      "fieldPathPrefix": "string",
-      "processFlowId": "string",
-      "stepId": "string",
-      "unresolvedOnly": "boolean"
+      "entityId": {
+        "type": "string"
+      },
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "processFlow",
+          "screen",
+          "table",
+          "view",
+          "viewDefinition",
+          "sequence",
+          "pageLayout"
+        ]
+      },
+      "fieldPathPrefix": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      },
+      "unresolvedOnly": {
+        "type": "boolean"
+      }
     }
   },
   "designer__list_page_layouts": {
@@ -652,15 +1219,32 @@
   "designer__list_review_comments": {
     "required": [],
     "properties": {
-      "id": "string",
-      "kind": "string",
-      "status": "string"
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "open",
+          "resolved",
+          "all"
+        ]
+      }
     }
   },
   "designer__list_screens": {
     "required": [],
     "properties": {
-      "purpose": "string"
+      "purpose": {
+        "type": "string",
+        "enum": [
+          "page",
+          "gadget"
+        ]
+      }
     }
   },
   "designer__list_steps": {
@@ -668,10 +1252,18 @@
       "processFlowId"
     ],
     "properties": {
-      "actionId": "string",
-      "limit": "number",
-      "offset": "number",
-      "processFlowId": "string"
+      "actionId": {
+        "type": "string"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "offset": {
+        "type": "number"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__list_tables": {
@@ -688,14 +1280,30 @@
       "resourceType"
     ],
     "properties": {
-      "id": "string",
-      "resourceType": "string"
+      "id": {
+        "type": "string"
+      },
+      "resourceType": {
+        "type": "string",
+        "enum": [
+          "table",
+          "process-flow",
+          "view",
+          "view-definition",
+          "sequence",
+          "business-flow",
+          "report",
+          "page-layout"
+        ]
+      }
     }
   },
   "designer__migrate_schema": {
     "required": [],
     "properties": {
-      "apply": "boolean"
+      "apply": {
+        "type": "boolean"
+      }
     }
   },
   "designer__move_step": {
@@ -705,10 +1313,18 @@
       "stepId"
     ],
     "properties": {
-      "actionId": "string",
-      "newIndex": "number",
-      "processFlowId": "string",
-      "stepId": "string"
+      "actionId": {
+        "type": "string"
+      },
+      "newIndex": {
+        "type": "number"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
     }
   },
   "designer__navigate_screen": {
@@ -716,7 +1332,9 @@
       "screenId"
     ],
     "properties": {
-      "screenId": "string"
+      "screenId": {
+        "type": "string"
+      }
     }
   },
   "designer__nest_step": {
@@ -726,23 +1344,41 @@
       "stepId"
     ],
     "properties": {
-      "actionId": "string",
-      "direction": "string",
-      "processFlowId": "string",
-      "stepId": "string"
+      "actionId": {
+        "type": "string"
+      },
+      "direction": {
+        "type": "string",
+        "enum": [
+          "indent",
+          "outdent"
+        ]
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
     }
   },
   "designer__open_tab": {
     "required": [],
     "properties": {
-      "screenId": "string",
-      "tableId": "string"
+      "screenId": {
+        "type": "string"
+      },
+      "tableId": {
+        "type": "string"
+      }
     }
   },
   "designer__persist_uuids": {
     "required": [],
     "properties": {
-      "apply": "boolean"
+      "apply": {
+        "type": "boolean"
+      }
     }
   },
   "designer__record_generation": {
@@ -750,15 +1386,31 @@
       "outputs"
     ],
     "properties": {
-      "outputs": "array"
+      "outputs": {
+        "type": "array",
+        "nested": "{\"items\":{\"properties\":{\"base\":{\"enum\":[\"workspace\",\"generated-code\"],\"type\":\"string\"},\"generator\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"sources\":{\"items\":{\"properties\":{\"id\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"}},\"required\":[\"kind\",\"id\"],\"type\":\"object\"},\"type\":\"array\"}},\"required\":[\"path\",\"sources\"],\"type\":\"object\"}}"
+      }
     }
   },
   "designer__record_scaffold": {
     "required": [],
     "properties": {
-      "combo": "string",
-      "outDir": "string",
-      "skipped": "array"
+      "combo": {
+        "type": "string",
+        "enum": [
+          "spring-boot-thymeleaf",
+          "spring-boot-nextjs",
+          "nestjs-thymeleaf",
+          "nestjs-nextjs"
+        ]
+      },
+      "outDir": {
+        "type": "string"
+      },
+      "skipped": {
+        "type": "array",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      }
     }
   },
   "designer__remove_action": {
@@ -767,9 +1419,15 @@
       "processFlowId"
     ],
     "properties": {
-      "actionId": "string",
-      "apply": "boolean",
-      "processFlowId": "string"
+      "actionId": {
+        "type": "string"
+      },
+      "apply": {
+        "type": "boolean"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__remove_catalog_entry": {
@@ -778,9 +1436,25 @@
       "key"
     ],
     "properties": {
-      "catalog": "string",
-      "key": "string",
-      "processFlowId": "string"
+      "catalog": {
+        "type": "string",
+        "enum": [
+          "errors",
+          "externalSystems",
+          "secrets",
+          "envVars",
+          "domains",
+          "functions",
+          "events",
+          "modelEndpoints"
+        ]
+      },
+      "key": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__remove_edge": {
@@ -788,7 +1462,9 @@
       "edgeId"
     ],
     "properties": {
-      "edgeId": "string"
+      "edgeId": {
+        "type": "string"
+      }
     }
   },
   "designer__remove_extension": {
@@ -796,10 +1472,25 @@
       "type"
     ],
     "properties": {
-      "key": "string",
-      "namespace": "string",
-      "type": "string",
-      "value": "string"
+      "key": {
+        "type": "string"
+      },
+      "namespace": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "steps",
+          "fieldTypes",
+          "triggers",
+          "dbOperations",
+          "responseTypes"
+        ]
+      },
+      "value": {
+        "type": "string"
+      }
     }
   },
   "designer__remove_marker": {
@@ -807,10 +1498,27 @@
       "markerId"
     ],
     "properties": {
-      "entityId": "string",
-      "entityType": "string",
-      "markerId": "string",
-      "processFlowId": "string"
+      "entityId": {
+        "type": "string"
+      },
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "processFlow",
+          "screen",
+          "table",
+          "view",
+          "viewDefinition",
+          "sequence",
+          "pageLayout"
+        ]
+      },
+      "markerId": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__remove_page_layout": {
@@ -818,7 +1526,9 @@
       "pageLayoutId"
     ],
     "properties": {
-      "pageLayoutId": "string"
+      "pageLayoutId": {
+        "type": "string"
+      }
     }
   },
   "designer__remove_screen": {
@@ -826,7 +1536,9 @@
       "screenId"
     ],
     "properties": {
-      "screenId": "string"
+      "screenId": {
+        "type": "string"
+      }
     }
   },
   "designer__remove_step": {
@@ -835,9 +1547,15 @@
       "stepId"
     ],
     "properties": {
-      "actionId": "string",
-      "processFlowId": "string",
-      "stepId": "string"
+      "actionId": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
     }
   },
   "designer__remove_table": {
@@ -845,7 +1563,9 @@
       "tableId"
     ],
     "properties": {
-      "tableId": "string"
+      "tableId": {
+        "type": "string"
+      }
     }
   },
   "designer__rename_entity": {
@@ -855,10 +1575,27 @@
       "oldId"
     ],
     "properties": {
-      "apply": "boolean",
-      "entityType": "string",
-      "newId": "string",
-      "oldId": "string"
+      "apply": {
+        "type": "boolean"
+      },
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "table",
+          "processFlow",
+          "sequence",
+          "view",
+          "viewDefinition",
+          "pageLayout"
+        ]
+      },
+      "newId": {
+        "type": "string"
+      },
+      "oldId": {
+        "type": "string"
+      }
     }
   },
   "designer__rename_screen_item": {
@@ -868,9 +1605,15 @@
       "screenId"
     ],
     "properties": {
-      "newId": "string",
-      "oldId": "string",
-      "screenId": "string"
+      "newId": {
+        "type": "string"
+      },
+      "oldId": {
+        "type": "string"
+      },
+      "screenId": {
+        "type": "string"
+      }
     }
   },
   "designer__renumber_step_ids": {
@@ -878,14 +1621,20 @@
       "processFlowId"
     ],
     "properties": {
-      "apply": "boolean",
-      "processFlowId": "string"
+      "apply": {
+        "type": "boolean"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__repair_registry": {
     "required": [],
     "properties": {
-      "apply": "boolean"
+      "apply": {
+        "type": "boolean"
+      }
     }
   },
   "designer__replace_references": {
@@ -895,11 +1644,31 @@
       "toId"
     ],
     "properties": {
-      "apply": "boolean",
-      "entityType": "string",
-      "fromId": "string",
-      "referrers": "array",
-      "toId": "string"
+      "apply": {
+        "type": "boolean"
+      },
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "table",
+          "processFlow",
+          "sequence",
+          "view",
+          "viewDefinition",
+          "pageLayout"
+        ]
+      },
+      "fromId": {
+        "type": "string"
+      },
+      "referrers": {
+        "type": "array",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "toId": {
+        "type": "string"
+      }
     }
   },
   "designer__report_confusion": {
@@ -907,11 +1676,21 @@
       "topic"
     ],
     "properties": {
-      "detail": "string",
-      "doc": "string",
-      "expected": "string",
-      "tool": "string",
-      "topic": "string"
+      "detail": {
+        "type": "string"
+      },
+      "doc": {
+        "type": "string"
+      },
+      "expected": {
+        "type": "string"
+      },
+      "tool": {
+        "type": "string"
+      },
+      "topic": {
+        "type": "string"
+      }
     }
   },
   "designer__resolve_marker": {
@@ -919,11 +1698,30 @@
       "markerId"
     ],
     "properties": {
-      "entityId": "string",
-      "entityType": "string",
-      "markerId": "string",
-      "processFlowId": "string",
-      "resolution": "string"
+      "entityId": {
+        "type": "string"
+      },
+      "entityType": {
+        "type": "string",
+        "enum": [
+          "processFlow",
+          "screen",
+          "table",
+          "view",
+          "viewDefinition",
+          "sequence",
+          "pageLayout"
+        ]
+      },
+      "markerId": {
+        "type": "string"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "resolution": {
+        "type": "string"
+      }
     }
   },
   "designer__restore_version": {
@@ -933,9 +1731,25 @@
       "versionId"
     ],
     "properties": {
-      "id": "string",
-      "resourceType": "string",
-      "versionId": "string"
+      "id": {
+        "type": "string"
+      },
+      "resourceType": {
+        "type": "string",
+        "enum": [
+          "table",
+          "process-flow",
+          "view",
+          "view-definition",
+          "sequence",
+          "business-flow",
+          "report",
+          "page-layout"
+        ]
+      },
+      "versionId": {
+        "type": "string"
+      }
     }
   },
   "designer__save_all": {
@@ -948,8 +1762,12 @@
       "flowId"
     ],
     "properties": {
-      "flow": "object",
-      "flowId": "string"
+      "flow": {
+        "type": "object"
+      },
+      "flowId": {
+        "type": "string"
+      }
     }
   },
   "designer__save_conventions": {
@@ -957,7 +1775,9 @@
       "conventions"
     ],
     "properties": {
-      "conventions": "object"
+      "conventions": {
+        "type": "object"
+      }
     }
   },
   "designer__save_design": {
@@ -966,11 +1786,27 @@
       "kind"
     ],
     "properties": {
-      "definitionKind": "string",
-      "design": "object",
-      "id": "string",
-      "kind": "string",
-      "name": "string"
+      "definitionKind": {
+        "type": "string"
+      },
+      "design": {
+        "type": "object"
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "sequence",
+          "view",
+          "viewDefinition",
+          "genericDefinition"
+        ]
+      },
+      "name": {
+        "type": "string"
+      }
     }
   },
   "designer__save_layout_component": {
@@ -978,7 +1814,9 @@
       "component"
     ],
     "properties": {
-      "component": "object"
+      "component": {
+        "type": "object"
+      }
     }
   },
   "designer__save_page_layout": {
@@ -987,8 +1825,12 @@
       "pageLayoutId"
     ],
     "properties": {
-      "data": "object",
-      "pageLayoutId": "string"
+      "data": {
+        "type": "object"
+      },
+      "pageLayoutId": {
+        "type": "string"
+      }
     }
   },
   "designer__save_report": {
@@ -997,8 +1839,12 @@
       "reportId"
     ],
     "properties": {
-      "report": "object",
-      "reportId": "string"
+      "report": {
+        "type": "object"
+      },
+      "reportId": {
+        "type": "string"
+      }
     }
   },
   "designer__save_screen": {
@@ -1006,7 +1852,9 @@
       "screenId"
     ],
     "properties": {
-      "screenId": "string"
+      "screenId": {
+        "type": "string"
+      }
     }
   },
   "designer__save_tech_stack": {
@@ -1014,7 +1862,9 @@
       "techStack"
     ],
     "properties": {
-      "techStack": "object"
+      "techStack": {
+        "type": "object"
+      }
     }
   },
   "designer__search_design": {
@@ -1022,8 +1872,12 @@
       "query"
     ],
     "properties": {
-      "limit": "number",
-      "query": "string"
+      "limit": {
+        "type": "number"
+      },
+      "query": {
+        "type": "string"
+      }
     }
   },
   "designer__set_maturity": {
@@ -1033,10 +1887,28 @@
       "target"
     ],
     "properties": {
-      "maturity": "string",
-      "processFlowId": "string",
-      "target": "string",
-      "targetId": "string"
+      "maturity": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "provisional",
+          "committed"
+        ]
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string",
+        "enum": [
+          "group",
+          "action",
+          "step"
+        ]
+      },
+      "targetId": {
+        "type": "string"
+      }
     }
   },
   "designer__set_screen_layout": {
@@ -1045,9 +1917,16 @@
       "screenId"
     ],
     "properties": {
-      "items": "array",
-      "layout": "object",
-      "screenId": "string"
+      "items": {
+        "type": "array",
+        "nested": "{\"items\":{\"type\":\"object\"}}"
+      },
+      "layout": {
+        "type": "object"
+      },
+      "screenId": {
+        "type": "string"
+      }
     }
   },
   "designer__solution_pack": {
@@ -1058,10 +1937,19 @@
       "version"
     ],
     "properties": {
-      "outputPath": "string",
-      "processFlowIds": "array",
-      "publisherPrefix": "string",
-      "version": "string"
+      "outputPath": {
+        "type": "string"
+      },
+      "processFlowIds": {
+        "type": "array",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "publisherPrefix": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
+      }
     }
   },
   "designer__solution_unpack": {
@@ -1069,9 +1957,20 @@
       "inputPath"
     ],
     "properties": {
-      "conflictResolution": "string",
-      "inputPath": "string",
-      "publisherPrefix": "string"
+      "conflictResolution": {
+        "type": "string",
+        "enum": [
+          "skip",
+          "overwrite",
+          "rename"
+        ]
+      },
+      "inputPath": {
+        "type": "string"
+      },
+      "publisherPrefix": {
+        "type": "string"
+      }
     }
   },
   "designer__switch_tab": {
@@ -1079,7 +1978,9 @@
       "tabId"
     ],
     "properties": {
-      "tabId": "string"
+      "tabId": {
+        "type": "string"
+      }
     }
   },
   "designer__undo_rename": {
@@ -1087,7 +1988,9 @@
       "operationId"
     ],
     "properties": {
-      "operationId": "string"
+      "operationId": {
+        "type": "string"
+      }
     }
   },
   "designer__undo_replace_references": {
@@ -1095,7 +1998,9 @@
       "operationId"
     ],
     "properties": {
-      "operationId": "string"
+      "operationId": {
+        "type": "string"
+      }
     }
   },
   "designer__update_action": {
@@ -1105,10 +2010,18 @@
       "processFlowId"
     ],
     "properties": {
-      "actionId": "string",
-      "apply": "boolean",
-      "patch": "object",
-      "processFlowId": "string"
+      "actionId": {
+        "type": "string"
+      },
+      "apply": {
+        "type": "boolean"
+      },
+      "patch": {
+        "type": "object"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__update_flow_meta": {
@@ -1117,9 +2030,15 @@
       "processFlowId"
     ],
     "properties": {
-      "apply": "boolean",
-      "patch": "object",
-      "processFlowId": "string"
+      "apply": {
+        "type": "boolean"
+      },
+      "patch": {
+        "type": "object"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__update_page_layout": {
@@ -1128,8 +2047,12 @@
       "pageLayoutId"
     ],
     "properties": {
-      "definition": "object",
-      "pageLayoutId": "string"
+      "definition": {
+        "type": "object"
+      },
+      "pageLayoutId": {
+        "type": "string"
+      }
     }
   },
   "designer__update_process_flow": {
@@ -1138,8 +2061,12 @@
       "processFlowId"
     ],
     "properties": {
-      "definition": "object",
-      "processFlowId": "string"
+      "definition": {
+        "type": "object"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__update_response_type_extension": {
@@ -1147,9 +2074,15 @@
       "key"
     ],
     "properties": {
-      "description": "string",
-      "key": "string",
-      "schema": "object"
+      "description": {
+        "type": "string"
+      },
+      "key": {
+        "type": "string"
+      },
+      "schema": {
+        "type": "object"
+      }
     }
   },
   "designer__update_screen": {
@@ -1157,13 +2090,45 @@
       "screenId"
     ],
     "properties": {
-      "description": "string",
-      "name": "string",
-      "pageLayoutId": "string",
-      "path": "string",
-      "purpose": "string",
-      "screenId": "string",
-      "type": "string"
+      "description": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "pageLayoutId": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      },
+      "purpose": {
+        "type": "string",
+        "enum": [
+          "page",
+          "gadget"
+        ]
+      },
+      "screenId": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "login",
+          "dashboard",
+          "list",
+          "detail",
+          "form",
+          "search",
+          "confirm",
+          "complete",
+          "error",
+          "modal",
+          "wizard",
+          "other"
+        ]
+      }
     }
   },
   "designer__update_step": {
@@ -1173,10 +2138,18 @@
       "stepId"
     ],
     "properties": {
-      "actionId": "string",
-      "patch": "object",
-      "processFlowId": "string",
-      "stepId": "string"
+      "actionId": {
+        "type": "string"
+      },
+      "patch": {
+        "type": "object"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "stepId": {
+        "type": "string"
+      }
     }
   },
   "designer__update_table": {
@@ -1185,8 +2158,12 @@
       "tableId"
     ],
     "properties": {
-      "definition": "object",
-      "tableId": "string"
+      "definition": {
+        "type": "object"
+      },
+      "tableId": {
+        "type": "string"
+      }
     }
   },
   "designer__validate_design": {
@@ -1195,8 +2172,19 @@
       "kind"
     ],
     "properties": {
-      "design": "object",
-      "kind": "string"
+      "design": {
+        "type": "object"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "processFlow",
+          "screen",
+          "table",
+          "report",
+          "businessFlow"
+        ]
+      }
     }
   },
   "designer__walk_flow": {
@@ -1204,9 +2192,16 @@
       "processFlowId"
     ],
     "properties": {
-      "actionId": "string",
-      "choices": "array",
-      "processFlowId": "string"
+      "actionId": {
+        "type": "string"
+      },
+      "choices": {
+        "type": "array",
+        "nested": "{\"items\":{\"type\":[\"string\",\"number\"]}}"
+      },
+      "processFlowId": {
+        "type": "string"
+      }
     }
   },
   "designer__workspace_close": {
@@ -1218,7 +2213,9 @@
       "path"
     ],
     "properties": {
-      "path": "string"
+      "path": {
+        "type": "string"
+      }
     }
   },
   "designer__workspace_list": {
@@ -1228,10 +2225,18 @@
   "designer__workspace_open": {
     "required": [],
     "properties": {
-      "dataDir": "string",
-      "id": "string",
-      "init": "boolean",
-      "path": "string"
+      "dataDir": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "init": {
+        "type": "boolean"
+      },
+      "path": {
+        "type": "string"
+      }
     }
   },
   "designer__workspace_remove": {
@@ -1239,7 +2244,9 @@
       "id"
     ],
     "properties": {
-      "id": "string"
+      "id": {
+        "type": "string"
+      }
     }
   },
   "designer__workspace_status": {
@@ -1251,9 +2258,15 @@
       "editSessionId"
     ],
     "properties": {
-      "displayLabel": "string",
-      "editSessionId": "string",
-      "parentHumanSessionId": "string"
+      "displayLabel": {
+        "type": "string"
+      },
+      "editSessionId": {
+        "type": "string"
+      },
+      "parentHumanSessionId": {
+        "type": "string"
+      }
     }
   },
   "editSession__create": {
@@ -1262,9 +2275,31 @@
       "resourceType"
     ],
     "properties": {
-      "displayLabel": "string",
-      "resourceId": "string",
-      "resourceType": "string"
+      "displayLabel": {
+        "type": "string"
+      },
+      "resourceId": {
+        "type": "string"
+      },
+      "resourceType": {
+        "type": "string",
+        "enum": [
+          "table",
+          "process-flow",
+          "view",
+          "view-definition",
+          "page-layout",
+          "screen-item",
+          "sequence",
+          "extension",
+          "convention",
+          "flow",
+          "er-layout",
+          "generic-definition",
+          "business-flow",
+          "report"
+        ]
+      }
     }
   },
   "editSession__detach": {
@@ -1272,7 +2307,9 @@
       "editSessionId"
     ],
     "properties": {
-      "editSessionId": "string"
+      "editSessionId": {
+        "type": "string"
+      }
     }
   },
   "editSession__discard": {
@@ -1280,7 +2317,9 @@
       "editSessionId"
     ],
     "properties": {
-      "editSessionId": "string"
+      "editSessionId": {
+        "type": "string"
+      }
     }
   },
   "editSession__fetch_payload": {
@@ -1288,14 +2327,36 @@
       "editSessionId"
     ],
     "properties": {
-      "editSessionId": "string"
+      "editSessionId": {
+        "type": "string"
+      }
     }
   },
   "editSession__list": {
     "required": [],
     "properties": {
-      "resourceId": "string",
-      "resourceType": "string"
+      "resourceId": {
+        "type": "string"
+      },
+      "resourceType": {
+        "type": "string",
+        "enum": [
+          "table",
+          "process-flow",
+          "view",
+          "view-definition",
+          "page-layout",
+          "screen-item",
+          "sequence",
+          "extension",
+          "convention",
+          "flow",
+          "er-layout",
+          "generic-definition",
+          "business-flow",
+          "report"
+        ]
+      }
     }
   },
   "editSession__save": {
@@ -1303,9 +2364,19 @@
       "editSessionId"
     ],
     "properties": {
-      "editSessionId": "string",
-      "force": "boolean",
-      "stage": "string"
+      "editSessionId": {
+        "type": "string"
+      },
+      "force": {
+        "type": "boolean"
+      },
+      "stage": {
+        "type": "string",
+        "enum": [
+          "checkOnly",
+          "commit"
+        ]
+      }
     }
   },
   "editSession__set_role": {
@@ -1314,8 +2385,16 @@
       "role"
     ],
     "properties": {
-      "editSessionId": "string",
-      "role": "string"
+      "editSessionId": {
+        "type": "string"
+      },
+      "role": {
+        "type": "string",
+        "enum": [
+          "Edit",
+          "View"
+        ]
+      }
     }
   },
   "editSession__transfer_edit": {
@@ -1323,7 +2402,9 @@
       "editSessionId"
     ],
     "properties": {
-      "editSessionId": "string"
+      "editSessionId": {
+        "type": "string"
+      }
     }
   },
   "editSession__update": {
@@ -1332,8 +2413,12 @@
       "payload"
     ],
     "properties": {
-      "editSessionId": "string",
-      "payload": ""
+      "editSessionId": {
+        "type": "string"
+      },
+      "payload": {
+        "type": ""
+      }
     }
   }
 }

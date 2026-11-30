@@ -95,7 +95,7 @@ export function ActionTabBar({
               aria-describedby={
                 actionHelp?.actionId === act.id ? `action-help-${act.id}` : undefined
               }
-              // 読み上げの名前は、見えている文字 (成熟度・名前・契機) から付く。別の aria-label を付けると、見えている文字と食い違い、音声操作で名前を言っても選べない (axe の label-content-name-mismatch。#1611)
+              // 読み上げの名前は、見えている文字 (名前・契機) から付く。別の aria-label を付けると、見えている文字と食い違い、音声操作で名前を言っても選べない (axe の label-content-name-mismatch。#1611)
             >
               <span className="process-flow-tab-trigger-icon" aria-hidden="true">
                 <i className={`bi ${getActionTriggerIcon(act.trigger)}`} />

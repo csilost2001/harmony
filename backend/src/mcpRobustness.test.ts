@@ -17,55 +17,103 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "./mcpServer.js";
 import { tools } from "./tools.js";
 import { isReadOnlyTool } from "./security/mcpAccess.js";
-import { sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable } from "@harmony/shared";
+import { sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, shapeProblems } from "@harmony/shared";
 import { connect as wsConnect, disconnect as wsDisconnect, setActivePath } from "./workspaceState.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../..");
 const BASELINE = path.join(HERE, "mcpToolContract.baseline.json");
 
-type Schema = { properties?: Record<string, { type?: unknown; enum?: unknown[] }>; required?: string[] };
+type Prop = { type?: unknown; enum?: unknown[]; anyOf?: unknown; oneOf?: unknown; allOf?: unknown; items?: unknown; properties?: unknown; required?: unknown };
+type Schema = { properties?: Record<string, Prop>; required?: string[] };
 const schemaOf = (t: { inputSchema?: unknown }): Schema => (t.inputSchema ?? {}) as Schema;
 const typeText = (t: unknown): string => (Array.isArray(t) ? [...t].sort().join("|") : typeof t === "string" ? t : "");
+/** 説明 (description) を除いた形を、キーの順をそろえて文字にする (入れ子の形の変更に気づくため) */
+const shapeText = (v: unknown): string => JSON.stringify(v, (k, x) => (k === "description" ? undefined : x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as object).sort(([p], [q]) => p.localeCompare(q))) : x));
 
-/** 契約の形: tool → { required, properties: { 名前: 型 } } */
-function contractOf(): Record<string, { required: string[]; properties: Record<string, string> }> {
-  const out: Record<string, { required: string[]; properties: Record<string, string> }> = {};
-  for (const t of [...tools].sort((a, b) => a.name.localeCompare(b.name))) {
+interface PropContract { type: string; enum?: string[]; complex?: true; nested?: string }
+interface ToolContract { required: string[]; properties: Record<string, PropContract> }
+
+/** 契約の形: tool → { required, properties: { 名前: 型・選べる値・入れ子の形 } } */
+function contractOf(defs: ReadonlyArray<{ name: string; inputSchema?: unknown }> = tools): Record<string, ToolContract> {
+  const out: Record<string, ToolContract> = {};
+  for (const t of [...defs].sort((a, b) => a.name.localeCompare(b.name))) {
     const s = schemaOf(t);
     out[t.name] = {
       required: [...(s.required ?? [])].sort(),
-      properties: Object.fromEntries(Object.entries(s.properties ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, typeText(v?.type)])),
+      properties: Object.fromEntries(Object.entries(s.properties ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => {
+        const p: PropContract = { type: typeText(v?.type) };
+        if (Array.isArray(v?.enum)) p.enum = v.enum.map(String);
+        if (v?.anyOf || v?.oneOf || v?.allOf) p.complex = true;
+        // 配列の中身・オブジェクトの中身の形 (あれば)
+        const nested = { ...(v?.items !== undefined ? { items: v.items } : {}), ...(v?.properties !== undefined ? { properties: v.properties, required: v.required } : {}), ...(p.complex ? { anyOf: v.anyOf, oneOf: v.oneOf, allOf: v.allOf } : {}) };
+        if (Object.keys(nested).length) p.nested = shapeText(nested);
+        return [k, p];
+      })),
     };
   }
   return out;
 }
 
-describe("MCP tool の契約 (名前・必須の引数・引数の型)", () => {
-  it("記録した契約から、壊す向きの変更が無い (tool が消えた・必須が増えた・引数が消えた・型が狭くなった)。足す向きの変更は、記録を更新する", () => {
+/** 記録 (base) から見て、壊す向きの変更の一覧 */
+function breakingChanges(base: Record<string, ToolContract>, now: Record<string, ToolContract>): string[] {
+  const breaking: string[] = [];
+  for (const [name, b] of Object.entries(base)) {
+    const n = now[name];
+    // 廃止は、先に deprecated を付けて知らせてから (docs/spec/mcp-design-access.md「廃止予定の tool」)。消すときは、この記録からも消す
+    if (!n) { breaking.push(`${name}: tool が無くなった`); continue; }
+    for (const r of n.required) if (!b.required.includes(r)) breaking.push(`${name}: 必須の引数が増えた (${r})`);
+    for (const [p, was] of Object.entries(b.properties)) {
+      const cur = n.properties[p];
+      if (!cur) { breaking.push(`${name}: 引数が無くなった (${p})`); continue; }
+      // 型は、広がる (受ける型が増える) のはよい。前に受けていた型を受けなくなるのは、壊す変更
+      const before = was.type.split("|").filter(Boolean), after = cur.type.split("|").filter(Boolean);
+      if (after.length && before.some((x) => !after.includes(x))) breaking.push(`${name}: 引数 ${p} の型が変わった (${was.type || "指定なし"} → ${cur.type})`);
+      if (after.length && before.length === 0 && !was.complex) breaking.push(`${name}: 引数 ${p} に型の指定が付いた (これまで何でも受けていた → ${cur.type})`);
+      // 型の指定が、anyOf / oneOf の組み合わせに変わった: 前の型を受けるか、ここでは決められないので、壊す変更として人が確かめる
+      if (cur.complex && !was.complex) breaking.push(`${name}: 引数 ${p} が、組み合わせの型 (anyOf / oneOf) に変わった (前の ${was.type || "指定なし"} を受けるか確かめる)`);
+      // 選べる値 (enum): 減るのは壊す変更。増えるのはよい。これまで自由だった引数に付くのも、壊す変更
+      if (cur.enum) {
+        if (!was.enum) breaking.push(`${name}: 引数 ${p} に、選べる値の指定が付いた (これまで自由 → ${cur.enum.join(" / ")})`);
+        else { const gone = was.enum.filter((x) => !cur.enum!.includes(x)); if (gone.length) breaking.push(`${name}: 引数 ${p} の選べる値が減った (${gone.join(" / ")})`); }
+      }
+      // 入れ子の形 (配列の中身・オブジェクトの中身) は、広がったか狭まったかを機械では決められない。変わったら、壊す変更として人が確かめる
+      if (was.nested !== undefined && cur.nested !== undefined && was.nested !== cur.nested) breaking.push(`${name}: 引数 ${p} の中身の形が変わった (広げただけか、人が確かめる)`);
+    }
+  }
+  return breaking;
+}
+
+const BREAKING_HELP = "外の利用者 (MCP だけで使う業務プロジェクト) を壊す変更です。意図した変更なら、先に廃止予定 (deprecated) で知らせ、確かめたうえで UPDATE_TOOL_CONTRACT=1 ALLOW_BREAKING_TOOL_CONTRACT=1 npx vitest run src/mcpRobustness.test.ts で記録を更新してください";
+
+describe("MCP tool の契約 (名前・必須の引数・引数の型・選べる値)", () => {
+  it("記録した契約から、壊す向きの変更が無い。足す向きの変更は、記録を更新する", () => {
     const now = contractOf();
+    const base = fsSync.existsSync(BASELINE) ? JSON.parse(fsSync.readFileSync(BASELINE, "utf-8")) as Record<string, ToolContract> : {};
+    const breaking = breakingChanges(base, now);
     if (process.env.UPDATE_TOOL_CONTRACT === "1") {
+      // 記録の更新でも、壊す変更は素通りさせない (「契約が変わっています」と言われて更新したら、壊す変更まで記録に入った、を防ぐ)
+      if (process.env.ALLOW_BREAKING_TOOL_CONTRACT !== "1") expect(breaking, BREAKING_HELP).toEqual([]);
       fsSync.writeFileSync(BASELINE, `${JSON.stringify(now, null, 2)}\n`);
       return;
     }
-    const base = JSON.parse(fsSync.readFileSync(BASELINE, "utf-8")) as ReturnType<typeof contractOf>;
-    const breaking: string[] = [];
-    for (const [name, b] of Object.entries(base)) {
-      const n = now[name];
-      // 廃止は、先に deprecated を付けて知らせてから (docs/spec/mcp-design-access.md「廃止予定の tool」)。消すときは、この記録からも消す
-      if (!n) { breaking.push(`${name}: tool が無くなった`); continue; }
-      for (const r of n.required) if (!b.required.includes(r)) breaking.push(`${name}: 必須の引数が増えた (${r})`);
-      for (const [p, type] of Object.entries(b.properties)) {
-        if (!(p in n.properties)) { breaking.push(`${name}: 引数が無くなった (${p})`); continue; }
-        // 型は、広がる (受ける型が増える) のはよい。前に受けていた型を受けなくなるのは、壊す変更
-        const before = type.split("|").filter(Boolean), after = n.properties[p].split("|").filter(Boolean);
-        if (after.length && before.some((x) => !after.includes(x))) breaking.push(`${name}: 引数 ${p} の型が変わった (${type || "指定なし"} → ${n.properties[p]})`);
-        if (after.length && before.length === 0) breaking.push(`${name}: 引数 ${p} に型の指定が付いた (これまで何でも受けていた → ${n.properties[p]})`);
-      }
-    }
-    expect(breaking, "外の利用者 (MCP だけで使う業務プロジェクト) を壊す変更です。意図した変更なら、先に廃止予定 (deprecated) で知らせ、UPDATE_TOOL_CONTRACT=1 npx vitest run src/mcpRobustness.test.ts で記録を更新してください").toEqual([]);
-    // 足す向きの変更 (新しい tool・新しい任意の引数・必須が減った・型が広がった) は、記録が古いことだけを知らせる
+    expect(breaking, BREAKING_HELP).toEqual([]);
+    // 足す向きの変更 (新しい tool・新しい任意の引数・必須が減った・型が広がった・選べる値が増えた) は、記録が古いことだけを知らせる
     expect(now, "tool の契約が変わっています (壊す変更ではありません)。UPDATE_TOOL_CONTRACT=1 npx vitest run src/mcpRobustness.test.ts で記録を更新して、差分をレビューに出してください").toEqual(base);
+  });
+
+  it("壊す変更の判定: 消えた tool・増えた必須・消えた引数・狭まった型・減った選べる値・組み合わせの型・入れ子の形", () => {
+    const T = (props: Record<string, unknown>, required: string[] = []) => contractOf([{ name: "designer__t", inputSchema: { type: "object", properties: props, required } }]);
+    const base = T({ id: { type: "string" }, kind: { type: "string", enum: ["a", "b"] }, any: {}, list: { type: "array", items: { type: "string" } }, free: { type: "string" } }, ["id"]);
+    const same = (now: Record<string, ToolContract>) => breakingChanges(base, now);
+    expect(same(base)).toEqual([]);
+    // 足す向き: 新しい任意の引数・必須が減る・型が広がる・選べる値が増える
+    expect(same(T({ id: { type: ["string", "number"] }, kind: { type: "string", enum: ["a", "b", "c"] }, any: {}, list: { type: "array", items: { type: "string" } }, free: { type: "string" }, extra: { type: "number" } }))).toEqual([]);
+    expect(breakingChanges(base, {})).toEqual(["designer__t: tool が無くなった"]);
+    const all = same(T({ id: { type: "number" }, kind: { type: "string", enum: ["a"] }, any: { type: "string" }, list: { type: "array", items: { type: "number" } }, free: { type: "string", enum: ["x"] } }, ["id", "kind"])).join("\n");
+    for (const w of ["必須の引数が増えた (kind)", "引数 id の型が変わった (string → number)", "引数 kind の選べる値が減った (b)", "引数 any に型の指定が付いた", "引数 list の中身の形が変わった", "引数 free に、選べる値の指定が付いた"]) expect(all, w).toContain(w);
+    expect(same(T({ kind: { type: "string", enum: ["a", "b"] }, any: {}, list: { type: "array", items: { type: "string" } }, free: { type: "string" } }, [])).join()).toContain("引数が無くなった (id)");
+    expect(same(T({ id: { anyOf: [{ type: "number" }] }, kind: { type: "string", enum: ["a", "b"] }, any: {}, list: { type: "array", items: { type: "string" } }, free: { type: "string" } }, ["id"])).join()).toContain("引数 id が、組み合わせの型 (anyOf / oneOf) に変わった");
   });
 });
 
@@ -208,7 +256,10 @@ describe("形の違う JSON (JSON としては正しいが、中身の型が違�
       const files = (await fs.readdir(d)).filter((f) => f.endsWith(".json")).sort();
       const file = path.join(d, files[1]);
       const j = JSON.parse(await fs.readFile(file, "utf-8")) as { actions: Array<Record<string, unknown>>; meta: unknown };
-      j.actions[0].steps = [null, 5, "x", { kind: 3 }, { id: "ok", kind: "branch", branches: "x" }, { id: "ok2", kind: "loop", steps: { a: 1 } }];
+      j.actions[0].steps = [null, 5, "x", { kind: 3 }, { id: "ok", kind: "branch", branches: "x" }, { id: "ok2", kind: "loop", steps: { a: 1 } },
+        // 失敗時の副作用 (errorHandling.outcomes.<結果>.sideEffects): 項目でないもの・入れ子が一覧でないもの・結果が項目でないもの
+        { id: "ex1", kind: "externalSystem", errorHandling: { outcomes: { failure: { action: "abort", sideEffects: [null, { id: "se", kind: "log", description: "l", subSteps: "x" }] }, timeout: 5 } } },
+        { id: "ex2", kind: "externalSystem", errorHandling: "x" }, { id: "ex3", kind: "externalSystem", errorHandling: { outcomes: [1] } }];
       j.actions.push(null as never, "x" as never);
       await fs.writeFile(file, JSON.stringify(j));
       return files[1].replace(/\.json$/, "");
@@ -232,10 +283,22 @@ describe("形の違う JSON (JSON としては正しいが、中身の型が違�
     }
     expect(crashed).toEqual([]);
 
-    // 落ちないだけで、崩れは隠さない: 点検は違反として知らせ、1 件を読む tool は原本のまま返す (AI が、崩れた所を見て直せる)
-    const check = JSON.parse((await callText("designer__check_design")).text) as { ok: boolean; summary: { error: number; warning: number } };
+    // 落ちないだけで、崩れは隠さない: 点検は、崩した種類ごとに知らせる。1 件を読む tool は原本のまま返す (AI が、崩れた所を見て直せる)
+    const check = JSON.parse((await callText("designer__check_design")).text) as { ok: boolean; summary: { error: number; warning: number }; issues: Array<{ section: string; message: string; ref?: { kind: string } }> };
     expect(check.ok).toBe(false);
-    expect(check.summary.error + check.summary.warning).toBeGreaterThan(0);
+    const kindsTold = new Set(check.issues.map((i) => i.ref?.kind ?? (/^(テーブル|処理フロー|画面|帳票|業務フロー)/.exec(i.section)?.[1] ?? "")));
+    for (const k of [["table", "テーブル"], ["processFlow", "処理フロー"], ["screen", "画面"], ["report", "帳票"], ["businessFlow", "業務フロー"]]) {
+      expect(kindsTold.has(k[0]) || kindsTold.has(k[1]), `${k[1]} の崩れを、点検が知らせる`).toBe(true);
+    }
+    // 帳票・業務フロー (スキーマの検査の対象でない種類) は、崩れの場所を書く
+    const shape = check.issues.filter((i) => i.message.startsWith("形の違う項目があります")).map((i) => `${i.section}: ${i.message}`).join("\n");
+    expect(shape).toContain("params: 一覧であるはずが、文字");
+    expect(shape).toMatch(/sections\[0\]\.fields: 一覧であるはずが、文字/);
+    expect(shape).toMatch(/steps\[0\]\.next: 一覧であるはずが、文字/);
+    // 一覧の中に項目でないものが混じっているだけの業務フロー・帳票は、一覧から消えない (読めないものにしない)
+    const bf = JSON.parse((await callText("designer__list_business_flows")).text) as { unreadable: string[]; flows: unknown[] };
+    expect(bf.unreadable).toEqual([]);
+    expect(bf.flows.length).toBeGreaterThan(0);
     const rawTable = JSON.parse((await callText("designer__get_table", { tableId: table })).text) as { columns: unknown; indexes: unknown };
     expect(rawTable.columns).toEqual({ a: 1 });
     expect(rawTable.indexes).toBe("x");
@@ -272,6 +335,14 @@ describe("sanitize* (形をそろえる関数) は、写しを直し、正しい
     expect(flow.actions).toHaveLength(1);
     expect(flow.actions[0].steps).toEqual([{ id: "s", kind: "branch", branches: [] }, { id: "l", kind: "loop", steps: [] }]);
     expect(flow.actions[0].inputs).toEqual([]);
+    // 失敗時の副作用は errorHandling.outcomes の下
+    const eh = sanitizeProcessFlow({ meta: {}, actions: [{ id: "a", steps: [{ id: "e", kind: "externalSystem", errorHandling: { outcomes: { failure: { sideEffects: [null, { id: "se", kind: "log", subSteps: "x" }] }, timeout: 5 } } }, { id: "v", kind: "other", rules: "拡張の工程の rules は触らない" }] }] }) as { actions: Array<{ steps: Array<Record<string, any>> }> };
+    expect(eh.actions[0].steps[0].errorHandling.outcomes).toEqual({ failure: { sideEffects: [{ id: "se", kind: "log", subSteps: [] }] } });
+    expect(eh.actions[0].steps[1].rules).toBe("拡張の工程の rules は触らない");
+    // 崩れの場所: 原本とそろえた写しの違い
+    const rawReport = { id: "r", name: "n", params: "x", sections: [{ id: "s", fields: "x" }, null, { id: "t", fields: [{ id: "f" }, 5] }] };
+    expect(shapeProblems(rawReport, sanitizeReport(rawReport))).toEqual(["params: 一覧であるはずが、文字", "sections: 項目でないものが 1 個入っている", "sections[0].fields: 一覧であるはずが、文字", "sections[2].fields: 項目でないものが 1 個入っている"]);
+    expect(shapeProblems({ id: "ok", sections: [] }, sanitizeReport({ id: "ok", sections: [] }))).toEqual([]);
     expect(sanitizeTable(null)).toBeNull();
     expect(sanitizeProcessFlow("x")).toBe("x");
   });

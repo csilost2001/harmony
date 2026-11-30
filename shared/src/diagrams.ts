@@ -283,7 +283,16 @@ function erRelations(tables: readonly DocTable[]): ErRel[] {
 }
 const tableIdent = (t: DocTable): string => ident(t.physicalName ?? t.id);
 
-export function erToMermaid(tables: readonly DocTable[]): string {
+/** ER 図に足す線 (外部キーの制約に無い関係)。parentId が「1」の側 */
+export interface ErExtraRelation { parentId: string; childId: string; label?: string }
+export interface ErMermaidOptions {
+  /** 論理リレーション (ER 図の配置の logicalRelations など)。点線で出す */
+  logical?: readonly ErExtraRelation[];
+  /** 制約を張らない外部キー (noConstraint) も、点線で出す (既定は出さない) */
+  includeNoConstraint?: boolean;
+}
+
+export function erToMermaid(tables: readonly DocTable[], opts: ErMermaidOptions = {}): string {
   const lines = ["erDiagram"];
   const used = new Map<string, string>();
   const nameOf = (t: DocTable): string => {
@@ -305,6 +314,18 @@ export function erToMermaid(tables: readonly DocTable[]): string {
     lines.push("  }");
   }
   for (const r of erRelations(tables)) lines.push(`  ${names.get(r.parent)} ||--o{ ${names.get(r.child)} : "${clean(r.label, 40)}"`);
+  // 点線: 制約を張らない外部キーと、論理リレーション。表の名前は、上と同じ対応 (names) を使う (名前がぶつかったときの振り直しも同じ)
+  const dotted: ErExtraRelation[] = [];
+  if (opts.includeNoConstraint) {
+    for (const t of tables) for (const c of t.constraints ?? []) {
+      if (c.kind !== "foreignKey" || !c.noConstraint || !c.referencedTableId || !names.has(c.referencedTableId)) continue;
+      dotted.push({ parentId: c.referencedTableId, childId: t.id, label: (c.columnIds ?? []).map((id) => (t.columns ?? []).find((x) => x.id === id)?.physicalName ?? id).join(", ") || "FK" });
+    }
+  }
+  for (const r of [...dotted, ...(opts.logical ?? [])]) {
+    if (!names.has(r.parentId) || !names.has(r.childId)) continue;
+    lines.push(`  ${names.get(r.parentId)} ||..o{ ${names.get(r.childId)} : "${clean(r.label || "論理", 40)}"`);
+  }
   return lines.join("\n");
 }
 
