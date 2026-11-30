@@ -16,7 +16,8 @@ import {
   disconnect as wsDisconnect,
 } from "./workspaceState.js";
 import { autoActivateOnStartup } from "./workspaceInit.js";
-import { initServerLog, shutdownServerLog, logInfo, logError, ingestClientLog } from "./serverLog.js";
+import { initServerLog, shutdownServerLog, logInfo, logWarn, logError, ingestClientLog, getLogDir } from "./serverLog.js";
+import { runStartupDiagnostics, startupBudgetMs, summarizeDiagnostics } from "./startupDiagnostics.js";
 
 // 物理ログ初期化 (#750 follow-up): logs/ ディレクトリへ JSON Lines 形式で永続化
 // projectRoot = backend の親 (= repo root)。env DESIGNER_LOG_DIR で上書き可能。
@@ -188,6 +189,20 @@ async function main() {
   }
 
   console.error(`[MCP] harmony-mcp HTTP transport mounted at http://localhost:${process.env.DESIGNER_MCP_PORT ?? 5179}/mcp`);
+
+  // 起動時の自己診断と、起動にかかった時間 (プロセスの開始から、接続を受けられるまで)。失敗しても起動は止めない
+  try {
+    const diag = runStartupDiagnostics({ logDir: getLogDir() ?? "" }) // ログのフォルダを作れなかったとき (null) も、NG として知らせる;
+    const startupMs = Math.round(process.uptime() * 1000);
+    const budget = startupBudgetMs();
+    const summary = summarizeDiagnostics(diag);
+    logInfo("lifecycle", "startup", { startupMs, budgetMs: budget, ...summary });
+    for (const d of diag) if (!d.ok) logWarn("lifecycle", `起動時の診断: ${d.detail}`, { check: d.name });
+    if (startupMs > budget) logWarn("lifecycle", `起動に ${startupMs} ms かかりました (目安 ${budget} ms)。ワークスペースが大きい・ディスクが遅い・前回の途中の操作の復旧、のどれかを疑ってください`, { startupMs, budgetMs: budget });
+    wsBridge.setStartupInfo({ startupMs, diagnosticsFailed: summary.failed });
+  } catch (e) {
+    logWarn("lifecycle", "起動時の診断に失敗しました (起動は続けます)", { error: e instanceof Error ? e.message : String(e) });
+  }
 }
 
 main().catch((err) => {

@@ -50,6 +50,40 @@ describe("serverLog", () => {
     expect(parsed[2].ctx.ms).toBe(3);
   });
 
+  it("1 日のファイルが上限を超えたら .1.log に退避して、新しいファイルに書く (退避は 1 世代。行は途中で切れない)", () => {
+    const prev = process.env.DESIGNER_LOG_MAX_BYTES;
+    process.env.DESIGNER_LOG_MAX_BYTES = "2048";
+    try {
+      initServerLog(tmpRoot); // 上限を読み直す (大きさの数え直し)
+      for (let i = 0; i < 60; i++) log("info", "size", `line ${i} ${"x".repeat(100)}`);
+      const dir = path.join(tmpRoot, "logs");
+      const files = fs.readdirSync(dir).sort();
+      expect(files.filter((f) => f.endsWith(".1.log"))).toHaveLength(1);
+      expect(files).toHaveLength(2);
+      for (const f of files) {
+        const text = fs.readFileSync(path.join(dir, f), "utf-8");
+        expect(Buffer.byteLength(text)).toBeLessThanOrEqual(2048);
+        for (const line of text.trim().split("\n")) expect(() => JSON.parse(line)).not.toThrow();
+      }
+      // いちばん新しい行は、退避していない方のファイルにある
+      expect(readLatestLogFile()).toContain("line 59");
+    } finally { if (prev === undefined) delete process.env.DESIGNER_LOG_MAX_BYTES; else process.env.DESIGNER_LOG_MAX_BYTES = prev; }
+  });
+
+  it("上限 0 は無効 (退避しない)。起動時の掃除は、退避したファイルも日付で消す", () => {
+    const prev = process.env.DESIGNER_LOG_MAX_BYTES;
+    process.env.DESIGNER_LOG_MAX_BYTES = "0";
+    try {
+      const dir = path.join(tmpRoot, "logs");
+      fs.writeFileSync(path.join(dir, "harmony-mcp-2020-01-01.1.log"), "old\n");
+      fs.writeFileSync(path.join(dir, "harmony-mcp-2020-01-01.log"), "old\n");
+      initServerLog(tmpRoot);
+      for (let i = 0; i < 60; i++) log("info", "size", `line ${i} ${"x".repeat(100)}`);
+      expect(fs.readdirSync(dir).filter((f) => f.includes("2020-01-01"))).toEqual([]);
+      expect(fs.readdirSync(dir).filter((f) => f.endsWith(".1.log"))).toEqual([]);
+    } finally { if (prev === undefined) delete process.env.DESIGNER_LOG_MAX_BYTES; else process.env.DESIGNER_LOG_MAX_BYTES = prev; }
+  });
+
   it("log() が JSON Lines 形式で書き込む", () => {
     log("info", "test", "hello", { foo: "bar" });
     const out = readLatestLogFile();

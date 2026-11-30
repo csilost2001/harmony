@@ -5,13 +5,14 @@
  * 中身 (工程・カラムの詳細) は載せない: それぞれの get_* tool で読む。一覧は limit 件まで (既定 60)。
  */
 import path from "node:path";
-import { walkAllSteps, type DocFlow } from "@harmony/shared";
+import { buildDesignDocument, walkAllSteps, type DocFlow } from "@harmony/shared";
 import { listMarkers } from "@harmony/shared";
 import { loadDesignInputFromRoot } from "./designInput.js";
 import { readProjectWithUnregistered } from "./registryMerge.js";
 import { listMarkerDocs } from "./markerStore.js";
 import { harmonySummary } from "./ops/versionInfo.js";
 import { scaffoldSummary } from "./ops/scaffold.js";
+import { collectExtraIssues } from "./schemaIssues.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -25,6 +26,7 @@ export const NEXT_STEPS = [
   "設計を読む: designer__get_process_flow / get_screen_layout / get_table など (id は下の designs から)",
   "設計を作る・直す: 処理フローは /create-flow (MCP Prompts)、直したあとは designer__check_design を呼び、error / warning を 0 件にする",
   "資料: harmony://docs/ai-index (やりたいこと → 読む資料・使う tool)、harmony://spec/index (仕様書の索引)、harmony://schema/<種類> (JSON Schema)",
+  "check の error / warning が 0 でなければ、designer__check_design で指摘と直し方 (hint) を読んで直す (手順は MCP Prompts の fix-check-issues)。recentChanges は直近 24 時間に変わった設計",
   "未解決のマーカー (人から AI への指示・質問) は、下の markers。designer__find_all_markers で全文を読み、対応したら designer__resolve_marker",
 ] as const;
 
@@ -74,6 +76,22 @@ export async function buildProjectContext(root: string, opts: ProjectContextOpti
     genericDefinitions: (input.genericDefinitions ?? []).length,
   };
 
+  // 設計の点検の件数 (中身は designer__check_design)。接続してすぐ、直すものがあるかが分かる。点検が落ちても、要約は返す
+  let check: Record<string, unknown> | null = null;
+  try {
+    const { issues } = buildDesignDocument({ ...input, extraIssues: await collectExtraIssues(root) });
+    const sum = { error: skipped.length, warning: 0, info: 0 };
+    for (const i of issues) sum[i.severity]++;
+    check = { ...sum, ok: sum.error === 0 && sum.warning === 0 };
+  } catch { check = null; }
+  // 直近 24 時間に変わった設計 (新しい順に 10 件まで。全部は designer__get_changes_since)
+  let recentChanges: Record<string, unknown> | null = null;
+  try {
+    const { changedFilesSince } = await import("./handlers/designInsight.js");
+    const changes = (await changedFilesSince(root, Date.now() - 24 * 3600 * 1000)).sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+    recentChanges = { sinceHours: 24, count: changes.length, first: changes.slice(0, 10).map((c) => ({ kind: c.kind, id: c.id, modifiedAt: c.modifiedAt })) };
+  } catch { recentChanges = null; }
+
   return {
     // この Harmony 自身の版 (どの commit・ブランチから作られたか)。古い image のまま作業していないかを確かめる印。最新との差は designer__check_harmony_update
     harmony: await harmonySummary(),
@@ -94,6 +112,9 @@ export async function buildProjectContext(root: string, opts: ProjectContextOpti
     conventions: conv,
     transitions: input.transitions?.length ?? 0,
     markers: { unresolved: openTotal, byKind, first: open },
+    // 設計の点検の件数 (error / warning が 0 でなければ、designer__check_design で中身と直し方を読む。手順は Prompt fix-check-issues)
+    check,
+    recentChanges,
     ...(skipped.length || unreadable.length ? { unreadable: [...skipped, ...unreadable] } : {}),
     next: NEXT_STEPS,
   };

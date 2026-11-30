@@ -293,6 +293,49 @@ export const PROMPT_SKILLS = ["create-flow", "review-flow", "generate-code", "ge
 
 interface Skill { name: string; description: string; argumentHint: string; body: string }
 
+/**
+ * スキル (ai-skills/) に無い、MCP だけの手順。設計の点検の指摘を直すときの、tool の呼び順 (改善提案 50 件 第 2 弾、#1611)。
+ * 本文に書く tool は、実在するものだけ (試験が確かめる)
+ */
+export const BUILTIN_PROMPTS: Record<string, { description: string; argumentHint: string; body: string }> = {
+  "fix-check-issues": {
+    description: "設計の点検 (designer__check_design) の指摘を、error / warning が 0 件になるまで直す手順。指摘の読み方・直し方の案内 (hint) の使い方・直す順番・直してはいけないもの (抑制・スキーマ) を含む",
+    argumentHint: "[対象を絞る言葉 (例: 処理フロー 注文確定 / テーブルだけ)。省略すると全部]",
+    body: [
+      "# 設計の点検の指摘を直す",
+      "",
+      "対象: $ARGUMENTS (空なら、全部の指摘)",
+      "",
+      "## 手順",
+      "",
+      "1. `designer__get_project_context` で、作業先のワークスペース (workspace) と、点検の件数 (check) を確かめる。作業先が違えば `designer__workspace_open` で開き直す",
+      "2. `designer__check_design` を呼ぶ。`issues[]` の 1 件は `severity` (error / warning)・`section` (どの設計か)・`message` (何が問題か)・`ref` (設計の種類と id)・`hint` (直し方の案内。無いこともある)",
+      "3. 直す順番を決める。**error を先に、次に warning**。同じ設計 (ref が同じ) の指摘はまとめて直す。参照の切れ (「〜がありません」) は、指している先を直すと、指している側の指摘が一度に消えることがあるので、先に見る",
+      "4. 1 件ずつ直す:",
+      "   - `hint` があれば、それに従う (読む tool → 直す tool の順に書いてある)",
+      "   - 無ければ、`ref` の設計を読む (`designer__get_process_flow` / `designer__get_table` / `designer__get_screen_layout` など) → 原因を確かめる → 直す (工程は `designer__update_step` / `designer__edit_steps`、テーブルは `designer__update_table`、画面項目は編集セッション `editSession__create` → `editSession__update` → `editSession__save`)",
+      "   - 保存の前に形を確かめたいときは `designer__validate_design` (保存しない検証)",
+      "   - 名前や id を変えるときは、先に `designer__find_references` で使われている場所を確かめる。id の変更は `designer__rename_entity` (既定は予行)",
+      "5. 設計を 1 つ直すたびに、もう一度 `designer__check_design` を呼び、その指摘が消えたこと・新しい指摘が増えていないことを確かめる。増えていたら、いまの直しを見直す",
+      "6. error と warning が 0 件になったら終わり (`ok: true`)。直した設計の一覧と、残したもの (下の「直さないもの」) を利用者に報告する",
+      "",
+      "## 直さないもの・してはいけないこと",
+      "",
+      "- **指摘を黙らせない**: 抑制 (design-check.json・設計の分析の画面) は、人が理由つきで行うもの。AI は、指摘の出ない書き方に逃げたり、検査の対象から外したりしない。正しい設計なのに指摘が出る (誤検出) と考えたら、直さずに、その指摘と理由を利用者に伝える",
+      "- **スキーマ (schemas/v3) は変えない**: スキーマに合わない業務は、拡張 (extensions/) か既存の項目で表す。それでも表せなければ、止めて利用者に相談する",
+      "- **業務の中身を推測で決めない**: 条件の値・桁数・参照先など、設計の意図が分からないものは、マーカーで質問を残す (`designer__add_marker` の kind: question) か、利用者に聞く",
+      "- 情報 (info) は、直さなくてよい (`includeInfo: true` で読める。整理の候補)",
+      "- 同じ失敗が続く・tool の使い方が分からないときは `designer__report_confusion` で残す",
+      "",
+      "## 参考",
+      "",
+      "- 検査の内容: Resource `harmony://spec/design-check`",
+      "- tool の引数: `designer__get_tool_guide`",
+      "- エラーの code (`[code: …]`) の意味: Resource `harmony://spec/mcp-design-access` の「呼び出しの共通の決まり」",
+    ].join("\n"),
+  },
+};
+
 function parseSkill(text: string): { fields: Record<string, string>; body: string } {
   const m = text.replace(/^﻿/, "").match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
   const fields: Record<string, string> = {};
@@ -314,9 +357,10 @@ function loadSkill(rootDir: string, name: string): Skill | null {
 export interface PromptInfo { name: string; description: string; arguments: Array<{ name: string; description: string; required: boolean }> }
 
 export function listPrompts(rootDir: string | null = findDocsRoot()): PromptInfo[] {
-  if (!rootDir) return [];
   const out: PromptInfo[] = [];
-  for (const n of PROMPT_SKILLS) {
+  // 資料が見つからなくても、MCP だけの手順 (BUILTIN_PROMPTS) は出す
+  for (const n of rootDir ? PROMPT_SKILLS : []) {
+    if (!rootDir) break;
     const s = loadSkill(rootDir, n);
     if (!s) continue;
     out.push({
@@ -325,10 +369,16 @@ export function listPrompts(rootDir: string | null = findDocsRoot()): PromptInfo
       arguments: [{ name: "arguments", description: s.argumentHint || "(引数なし)", required: false }],
     });
   }
+  for (const [name, p] of Object.entries(BUILTIN_PROMPTS)) out.push({ name, description: p.description, arguments: [{ name: "arguments", description: p.argumentHint, required: false }] });
   return out;
 }
 
 export function getPrompt(name: string, args: Record<string, string> | undefined, rootDir: string | null = findDocsRoot()): { description: string; messages: Array<{ role: "user"; content: { type: "text"; text: string } }> } {
+  if (Object.hasOwn(BUILTIN_PROMPTS, name)) {
+    const p = BUILTIN_PROMPTS[name];
+    const given = (args?.arguments ?? "").trim();
+    return { description: p.description, messages: [{ role: "user", content: { type: "text", text: p.body.replace(/\$ARGUMENTS/g, () => given || "全部") } }] };
+  }
   if (!(PROMPT_SKILLS as readonly string[]).includes(name) || !rootDir) throw new McpError(ErrorCode.InvalidParams, `未知のプロンプトです: ${name}`);
   const s = loadSkill(rootDir, name);
   if (!s) throw new McpError(ErrorCode.InvalidParams, `未知のプロンプトです: ${name}`);

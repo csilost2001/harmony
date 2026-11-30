@@ -47,6 +47,7 @@ npm run build      # shared rebuild → Compile to dist/
 | `DESIGNER_MCP_LOG_LEVEL` | 物理ログの最小レベル (`debug` / `info` / `warn` / `error`) | `info` |
 | `DESIGNER_LOG_DIR` | 出力先ディレクトリ上書き (デフォルトは projectRoot/logs) | unset |
 | `DESIGNER_LOG_RETENTION_DAYS` | ログの保持日数 (正の整数。不正な値は既定) | `7` |
+| `DESIGNER_LOG_MAX_BYTES` | 1 日のログのファイルの上限 (バイト)。超えたら `….1.log` に退避して新しいファイルに書く (退避は 1 世代)。`0` で無効 | 100 MiB |
 
 ### セキュリティ・上限の環境変数 (詳細: [../docs/spec/server-security.md](../docs/spec/server-security.md))
 
@@ -60,6 +61,8 @@ npm run build      # shared rebuild → Compile to dist/
 | `HARMONY_DOCS_DIR` | MCP の Resources / Prompts が資料 (`docs/spec`・`schemas/v3`・`ai-skills`) を探す場所 | リポジトリの根 |
 | `HARMONY_WORKSPACES_DIR` | 画面でフォルダを選ぶとき、最初に見せる場所 (ワークスペースを自動で開く設定ではない) | `HARMONY_HOME` の 1 つ上、なければホーム |
 | `HARMONY_ALLOWED_BROWSE_ROOTS` | 画面で選べるフォルダの範囲 (Linux / macOS はコロン、Windows はセミコロン区切り) | ホームのみ |
+| `HARMONY_MCP_TOOL_TIMEOUT_MS` / `HARMONY_MCP_MAX_RESPONSE_CHARS` | MCP の tool 1 回の時間切れ / 読み取りの tool の応答の上限 (文字数)。`0` で無効 ([mcp-design-access.md](../docs/spec/mcp-design-access.md)「呼び出しの共通の決まり」) | 120000 / 2000000 |
+| `HARMONY_STARTUP_BUDGET_MS` | 起動にかかってよい時間の目安。超えるとログに警告 (起動は止めない) | 15000 |
 | `HARMONY_MAX_WS_PAYLOAD_BYTES` / `HARMONY_MAX_HTTP_BODY_BYTES` / `HARMONY_MAX_WS_REQUESTS_PER_10S` | WebSocket 1 メッセージ / HTTP 本文 / 1 接続の 10 秒あたりの要求数の上限 | 32 MiB / 8 MiB / 3000 |
 
 ### バグ報告フロー
@@ -74,7 +77,8 @@ npm run build      # shared rebuild → Compile to dist/
 ### ログ保持
 
 - 起動時に保持日数 (既定 7 日。`DESIGNER_LOG_RETENTION_DAYS`) より古いログを自動削除 (retention rotation)。シークレット (API キー・Bearer・`?token=`・パスワード・接続トークン) はマスクして書く
-- ログサイズ上限なし (1 日 1 ファイル運用前提)
+- 1 日のファイルが上限 (既定 100 MiB。`DESIGNER_LOG_MAX_BYTES`) を超えたら `harmony-mcp-YYYY-MM-DD.1.log` に退避して新しいファイルに書く (退避は 1 世代。1 日に使うのは上限の 2 倍まで)
+- 起動の最後に、自己診断 (Node の版・資料の場所・ログのフォルダ・tool の名前の重複・設定の値の形・空き容量) と起動にかかった時間を `lifecycle` / `startup` の 1 行に残す。問題のある項目は警告の行にもなる。`/health` (この PC からのみ) の `startupMs` / `diagnosticsFailed` でも分かる (`src/startupDiagnostics.ts`)
 - gitignore 済 (`logs/`)
 
 ## Testing

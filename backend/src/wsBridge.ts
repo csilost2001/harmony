@@ -111,8 +111,13 @@ export class WsBridge extends EventEmitter {
    * - wsConnections: 現在の接続ブラウザ数
    * - uptimeMs: プロセス起動からの経過 ms
    */
-  getHealth(): { lastWsMessageAt: number | null; wsConnections: number; uptimeMs: number } {
+  /** 起動にかかった時間と、起動時の診断で問題のあった数 (index.ts が、起動の最後に入れる)。/health に出す */
+  private startupInfo: { startupMs: number; diagnosticsFailed: number } | null = null;
+  setStartupInfo(info: { startupMs: number; diagnosticsFailed: number }): void { this.startupInfo = info; }
+
+  getHealth(): { lastWsMessageAt: number | null; wsConnections: number; uptimeMs: number; startupMs?: number; diagnosticsFailed?: number } {
     return {
+      ...(this.startupInfo ?? {}),
       lastWsMessageAt: this.lastMessageAt,
       wsConnections: this.clients.size,
       uptimeMs: Date.now() - this.startedAt,
@@ -484,6 +489,8 @@ export class WsBridge extends EventEmitter {
         lastWsMessageAt: health.lastWsMessageAt,
         wsConnections: health.wsConnections,
         uptimeMs: health.uptimeMs,
+        // 起動にかかった時間 (ms) と、起動時の診断で問題のあった数 (中身はログの lifecycle / startup)
+        ...(health.startupMs !== undefined ? { startupMs: health.startupMs, diagnosticsFailed: health.diagnosticsFailed } : {}),
         ...(buildId ? { buildId } : {}),
       }));
       return;

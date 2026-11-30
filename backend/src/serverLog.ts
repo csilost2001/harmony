@@ -10,6 +10,8 @@
  *
  * ローテーション: 日付別ファイル名で自動切替 (Date.now() 経由で即時切替)。
  * 7 日分以上のログは自動削除 (起動時)。
+ * 1 日のファイルが上限 (既定 100 MiB。DESIGNER_LOG_MAX_BYTES) を超えたら、`harmony-mcp-YYYY-MM-DD.1.log` に退避して、新しいファイルに書く
+ * (退避は 1 世代。同じ日にもう一度超えたら、前の退避は消える。1 日に使うのは、上限の 2 倍まで)。
  *
  * バグ報告フロー:
  *   1. ユーザーがブラウザコンソールで __uiLogDump() 実行 → JSON を貼る
@@ -37,7 +39,20 @@ function retentionDays(): number {
   return Number.isInteger(n) && n > 0 ? n : 7;
 }
 
+/** 1 日のログのファイルの上限 (バイト)。既定 100 MiB。0 で無効。不正な値は既定 */
+function maxLogBytes(): number {
+  const raw = process.env.DESIGNER_LOG_MAX_BYTES;
+  if (raw === "0") return 0;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 1024 ? Math.floor(n) : 100 * 1024 * 1024;
+}
+
 let _logDir: string | null = null;
+/** いまのログのファイルと、その大きさ (書くたびに stat しないよう、足していく) */
+let _sizeOf: { file: string; bytes: number } | null = null;
+
+/** ログのフォルダ (初期化できていなければ null) */
+export function getLogDir(): string | null { return _logDir; }
 let _minLevel: LogLevel = "info";
 let _inLog = false;
 
@@ -100,6 +115,7 @@ export function initServerLog(projectRoot: string): void {
     _logDir = null;
     return;
   }
+  _sizeOf = null;
   _minLevel = (process.env.DESIGNER_MCP_LOG_LEVEL as LogLevel) ?? "info";
   _rotateRetention();
   // 起動 banner
@@ -112,7 +128,8 @@ function _rotateRetention(): void {
     const files = fs.readdirSync(_logDir).filter((f) => f.startsWith("harmony-mcp-") && f.endsWith(".log"));
     const cutoff = Date.now() - retentionDays() * 86400_000;
     for (const f of files) {
-      const m = f.match(/harmony-mcp-(\d{4})-(\d{2})-(\d{2})\.log/);
+      // 上限を超えて退避したファイル (….1.log) も、同じ日付で消す
+      const m = f.match(/harmony-mcp-(\d{4})-(\d{2})-(\d{2})(?:\.1)?\.log/);
       if (!m) continue;
       const fileDate = new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`).getTime();
       if (fileDate < cutoff) {
@@ -122,6 +139,25 @@ function _rotateRetention(): void {
   } catch (e) {
     console.error("[serverLog] retention rotation failed:", e);
   }
+}
+
+/**
+ * これから bytes を足すと上限を超えるなら、いまのファイルを `….1.log` に退避する (前の退避は上書き)。
+ * 止まらないログ (無限ループ・壊れた接続の再試行) でディスクを埋めないための上限。退避に失敗しても、書き込みは続ける
+ */
+function _rotateBySize(file: string, bytes: number): void {
+  const max = maxLogBytes();
+  if (max <= 0) return;
+  if (!_sizeOf || _sizeOf.file !== file) {
+    let size = 0;
+    try { size = fs.statSync(file).size; } catch { size = 0; }
+    _sizeOf = { file, bytes: size };
+  }
+  if (_sizeOf.bytes > 0 && _sizeOf.bytes + bytes > max) {
+    try { fs.renameSync(file, file.replace(/\.log$/, ".1.log")); } catch { /* 退避できなくても続ける */ }
+    _sizeOf.bytes = 0;
+  }
+  _sizeOf.bytes += bytes;
 }
 
 function _todayFileName(): string {
@@ -156,7 +192,10 @@ export function log(
     if (_logDir) {
       try {
         // S-007: シークレットをマスクしてからファイルに書き込む
-        fs.appendFileSync(path.join(_logDir, _todayFileName()), maskedLine(entry) + "\n", "utf-8");
+        const file = path.join(_logDir, _todayFileName());
+        const line = maskedLine(entry) + "\n";
+        _rotateBySize(file, Buffer.byteLength(line, "utf-8"));
+        fs.appendFileSync(file, line, "utf-8");
       } catch (e) {
         try { console.error("[serverLog] write failed:", e); } catch { /* swallow */ }
       }
