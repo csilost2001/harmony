@@ -1090,9 +1090,11 @@ describe("DB の版 (techStack.database.version) と雛形の更新の比較 (#1
     await write(path.join(ROOT, ".devcontainer/compose.yml"), appCompose("postgres:15") + "    restart: always\n  extra:\n    image: x");
     const u = await getScaffoldUpdate(ROOT, TPL);
     expect(u.files.find((f) => f.template === ".devcontainer/compose.yml")!.appEdited).toBe(true);
-    expect(u.problems).toHaveLength(1);
+    // 版の食い違いの知らせ + メジャー版が変わる知らせ (#1592)
+    expect(u.problems).toHaveLength(2);
     expect(u.problems[0]).toContain("「15」");
     expect(u.problems[0]).not.toContain("README");
+    expect(u.problems[1]).toContain("DB のメジャー版が変わります");
   });
 
   it("サフィックスつきの版 (16-alpine) が通り、アプリの image が古い (15) と知らせる", async () => {
@@ -1100,7 +1102,40 @@ describe("DB の版 (techStack.database.version) と雛形の更新の比較 (#1
     await recordScaffold(ROOT, {}, "AI", TPL);
     expect((await getScaffoldUpdate(ROOT, TPL)).problems).toEqual([]);
     await write(path.join(ROOT, ".devcontainer/compose.yml"), appCompose("postgres:15"));
-    expect((await getScaffoldUpdate(ROOT, TPL)).problems).toHaveLength(1);
+    // 版の食い違いの知らせ + メジャー版が変わる知らせ (#1592)
+    expect((await getScaffoldUpdate(ROOT, TPL)).problems).toHaveLength(2);
+  });
+
+  it("DB のメジャー版が変わる (15 → 16) とき、既存のボリュームが使えないことと手順を知らせる (#1592)", async () => {
+    await setup({ type: "postgresql", version: "15" }, appCompose("postgres:15"));
+    await recordScaffold(ROOT, {}, "AI", TPL);
+    await seedWs(TECH({ type: "postgresql", version: "16" }));
+    const major = (await getScaffoldUpdate(ROOT, TPL)).problems.filter((p) => p.includes("DB のメジャー版が変わります"));
+    expect(major).toHaveLength(1);
+    expect(major[0]).toContain("15 → 16");
+    expect(major[0]).toContain("pg_dumpall");
+    expect(major[0]).toContain("ボリュームを消す");
+  });
+
+  it("techStack の版の方が古い (アプリ 16・techStack 15) ときは、ボリュームを消す手順ではなく、techStack の版を確かめるよう知らせる", async () => {
+    await setup({ type: "postgresql", version: "16" }, appCompose("postgres:16"));
+    await recordScaffold(ROOT, {}, "AI", TPL);
+    await seedWs(TECH({ type: "postgresql", version: "15" }));
+    const problems = (await getScaffoldUpdate(ROOT, TPL)).problems;
+    expect(problems.filter((p) => p.includes("DB のメジャー版が変わります"))).toEqual([]);
+    const down = problems.filter((p) => p.includes("より古いメジャー版です"));
+    expect(down).toHaveLength(1);
+    expect(down[0]).toContain("techStack.database.version を確かめてください");
+    expect(down[0]).toContain("ボリュームは触りません");
+  });
+
+  it("メジャー版が同じ (16 → 16.4・16 → 16-alpine) なら、メジャー版の知らせは出ない", async () => {
+    for (const next of ["16.4", "16-alpine"]) {
+      await setup({ type: "postgresql", version: "16" }, appCompose("postgres:16"));
+      await recordScaffold(ROOT, {}, "AI", TPL);
+      await seedWs(TECH({ type: "postgresql", version: next }));
+      expect((await getScaffoldUpdate(ROOT, TPL)).problems.filter((p) => p.includes("DB のメジャー版が変わります"))).toEqual([]);
+    }
   });
 
   it("記録の形は変えない: scaffold.json には印の入った雛形がそのまま残り、版 (SHA-256) は database.version を変えても変わらない", async () => {

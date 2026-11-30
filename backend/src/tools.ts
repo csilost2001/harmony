@@ -1019,7 +1019,7 @@ export const tools = [
   {
     name: "designer__generate_ddl",
     description:
-      "指定テーブルのDDL（CREATE TABLE文）を生成します。テーブル名・カラム名・索引・外部キーは物理名（physicalName）で出します（name は表示名）。SQLダイアレクトを指定できます。",
+      "指定テーブルのDDL（CREATE TABLE文）を生成します。テーブル名・カラム名・索引・外部キーは物理名（physicalName）で出します（name は表示名）。DB の種類 (dialect) は、省略すると技術スタック (techStack.database.type) に合わせます。全テーブルのときは、外部キーを全部の CREATE TABLE のあとにまとめて出します (上から順に流せます)。出力の 1 行目に、使った DB の種類を書きます。",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -1030,7 +1030,7 @@ export const tools = [
         dialect: {
           type: "string",
           enum: ["mysql", "postgresql", "oracle", "sqlserver", "sqlite", "standard"],
-          description: "SQLダイアレクト。省略時は standard",
+          description: "SQLダイアレクト。省略時は技術スタックの database.type (無ければ standard)",
         },
       },
       required: [],

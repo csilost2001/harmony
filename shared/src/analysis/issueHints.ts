@@ -30,6 +30,15 @@ const RULES: Array<[RegExp, (m: RegExpExecArray) => string, RegExp?]> = [
   [/スキーマ: .*(決められた値と違います|決められた選択肢にありません|型が違います|定義にない項目)/, () => "選べる値・項目は Resource harmony://schema/<種類> と docs/spec/schema-index.json で確かめ、validate_design で保存前に確かめながら直す。スキーマに表せない業務なら、拡張 (extensions/) か既存の項目で表す (スキーマは設計者の専権)"],
   [/JSON として読めません/, () => "designer__list_versions で保存前の版を探して designer__restore_version で戻すか、ファイルの JSON の誤りを直す", /(?:tables|process-flows|screens|sequences|views|view-definitions|business-flows|reports|page-layouts)\//],
   [/一覧 \(harmony\.json\) にありますが、ファイル/, () => "designer__repair_registry (一覧の食い違いを直す) を使う。ファイルが必要なら designer__restore_version で戻す"],
+  [/カラム「([^」]+)」の (?:DECIMAL|NUMERIC) に(?:桁数|小数の桁数 \(scale\))がありません/, (m) => `designer__get_table で定義を読み、カラム「${m[1]}」に length (全体の桁数) と scale (小数の桁数) を足した完全な定義を update_table に渡す (率なら小数 4〜6 桁、金額なら通貨の小数の桁数)`],
+  [/外部キーの列「([^」]+)」.*(?:型|長さ)が違います/, (m) => `designer__get_table で両方のテーブルを読み、外部キーの列「${m[1]}」の dataType・length・scale を参照先の列に合わせた完全な定義を update_table に渡す (参照先の側が誤りなら、参照先を直す)`],
+  [/索引「([^」]+)」は、索引「[^」]+」と同じです/, (m) => `designer__get_table で定義を読み、indexes から「${m[1]}」を消した完全な定義を update_table に渡す`],
+  [/の名前「([^」]+)」が \d+ 件にあります/, () => "かっこの中の id の設計を読み、役目の違いが分かる名前に変える (画面は update_screen、処理フローは update_process_flow の meta.name、テーブルは update_table の name)。同じものが 2 つあるなら、designer__find_references で使われ方を確かめて片方を消す"],
+  [/(?:テーブル|カラム)の物理名「([^」]+)」が \d+ (?:件にあります|回使われています)/, () => "designer__get_table で定義を読み、physicalName を重ならない名前に変えた完全な定義を update_table に渡す (SQL でその名前を使っている処理フローは designer__search_design で探して合わせる)"],
+  [/画面項目の ID「([^」]+)」が \d+ 回使われています/, (m) => `画面項目は編集セッションで直す (editSession__create { resourceType: "screen-item", resourceId: "<画面の id>" } → editSession__update で、片方の「${m[1]}」を別の ID にする → editSession__save)。その ID を指す処理フロー・レイアウトは designer__find_references で確かめる`],
+  [/式に、式の言語にない関数「([^」(]+)\(」があります/, (m) => `designer__get_step で式を確かめ、update_step の patch で直す。SQL の関数なら DB アクセスの SQL の側で計算する (COALESCE(a, b) は SQL に書くか、式の側では @a != null の比較で分ける)。業務の関数 (「${m[1]}」) を呼びたいなら、処理フローの context.catalogs.functions に宣言して @fn.${m[1]}(…) と書く。使える書き方は docs/spec/process-flow-expression-language.md`],
+  [/SQL の中に JavaScript の式/, () => "SQL の前に計算の工程 (compute) を足して値を作り (例: @inputs.items.map(i => i.accountId) を outputBinding で accountIds に)、SQL ではその変数を渡す (IN (@accountIds))。update_step / edit_steps で直す"],
+  [/の入力「[^」]+」は、どの工程からも読まれていません/, () => "designer__get_process_flow でアクションの inputs を確かめ、要らない入力を消した完全な定義を update_process_flow に渡す。使うつもりの入力なら、工程の式・SQL で @inputs.<名前> として読む"],
   [/画面レイアウト \(業務部品\) が未作成です/, () => "designer__set_screen_layout で部品の木を作る (近い画面は designer__get_screen_layout で読む)"],
 ];
 

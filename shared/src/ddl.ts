@@ -132,8 +132,9 @@ function findTable(allTables: Table[], tableId: string): Table | undefined {
  * @param table 対象テーブル
  * @param dialect SQL ダイアレクト
  * @param allTables FK 参照解決用の全テーブル一覧 (referencedTableId EntityId から物理名を逆引きするのに使う)
+ * @param opts.foreignKeys "omit" で外部キーの ALTER TABLE を出さない (全テーブルをまとめて出すとき、`foreignKeysDdl` で最後に出す)
  */
-export function generateDdl(table: Table, dialect: SqlDialect, allTables: Table[] = []): string {
+export function generateDdl(table: Table, dialect: SqlDialect, allTables: Table[] = [], opts: { foreignKeys?: "inline" | "omit" } = {}): string {
   const physical = quoteIdentifier(table.physicalName, dialect);
   const colDefs: string[] = [];
   const pks: string[] = [];
@@ -159,6 +160,15 @@ export function generateDdl(table: Table, dialect: SqlDialect, allTables: Table[
   if (pks.length > 0) {
     colDefs.push(`  PRIMARY KEY (${pks.join(", ")})`);
   }
+  // SQLite は ALTER TABLE … ADD CONSTRAINT が使えないので、制約を CREATE TABLE の中に書く (外部キーも。SQLite は、参照先の表があとで作られてもよい)
+  const inline = constraintsInline(dialect);
+  if (inline) {
+    for (const c of table.constraints ?? []) {
+      if (c.kind === "foreignKey" && c.noConstraint) continue;
+      if (c.kind === "primaryKey" && pks.length > 0) continue; // 列の primaryKey から出した主キーと二重にしない
+      colDefs.push(`  ${constraintClause(table, c, dialect, allTables).replace(/\n\s*/g, " ")}`);
+    }
+  }
 
   let ddl = `CREATE TABLE ${physical} (\n${colDefs.join(",\n")}\n)`;
   if (dialect === "mysql") ddl += " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
@@ -170,8 +180,9 @@ export function generateDdl(table: Table, dialect: SqlDialect, allTables: Table[
   }
 
   // Constraints (UNIQUE / CHECK / FOREIGN KEY を ALTER TABLE で追加)
-  for (const c of table.constraints ?? []) {
+  for (const c of inline ? [] : table.constraints ?? []) {
     if (c.kind === "foreignKey" && c.noConstraint) continue; // 論理 FK は DDL に出さない
+    if (c.kind === "foreignKey" && opts.foreignKeys === "omit") continue;
     ddl += `\n\n${constraintToDdl(table, c, dialect, allTables)}`;
   }
 
@@ -212,6 +223,45 @@ export function generateDdl(table: Table, dialect: SqlDialect, allTables: Table[
   }
 
   return ddl;
+}
+
+/** 制約を CREATE TABLE の中に書く DB か (SQLite は ALTER TABLE … ADD CONSTRAINT が無い) */
+const constraintsInline = (dialect: SqlDialect): boolean => dialect === "sqlite";
+
+/**
+ * テーブル 1 件の外部キーの ALTER TABLE (論理 FK は除く)。SQLite は CREATE TABLE の中に書くので、空。
+ * @param skipRef 参照先のテーブルがこれに当たる外部キーは、ALTER を出さず、理由のコメントにする (参照先の DDL を出せなかったとき)
+ */
+export function foreignKeysDdl(table: Table, dialect: SqlDialect, allTables: Table[] = [], skipRef?: (tableId: string) => boolean): string[] {
+  if (constraintsInline(dialect)) return [];
+  return (table.constraints ?? []).filter((c): c is ForeignKeyConstraint => c.kind === "foreignKey" && !c.noConstraint).map((c) => (
+    skipRef?.(c.referencedTableId)
+      ? `-- 外部キー ${c.physicalName ?? c.id} (${table.physicalName}): 参照先のテーブルの DDL を出せなかったので、出していません`
+      : constraintToDdl(table, c, dialect, allTables)
+  ));
+}
+
+/**
+ * 複数のテーブルの DDL をまとめて出す。外部キーは、全部の CREATE TABLE のあとにまとめる
+ * (テーブルの並びのまま出すと、参照先の表より前に外部キーが出て、流したときに `relation does not exist` で止まる。#1598)。
+ * @param tables 出すテーブル
+ * @param allTables 外部キーの参照先を引くための全テーブル (省略時は tables)
+ * @param render テーブル 1 件の出し方を差し替える (書きかけのテーブルをコメントにする、など)。null を返したテーブルは、外部キーも出さない
+ */
+export function generateAllDdl(tables: Table[], dialect: SqlDialect, allTables: Table[] = tables, render?: (t: Table) => string | null): string {
+  const parts: string[] = [];
+  const pending: Table[] = [];
+  const skipped = new Set<string>(); // DDL を出せなかった (render が差し替えた) テーブル
+  for (const t of tables) {
+    const custom = render?.(t);
+    if (typeof custom === "string") { parts.push(custom); if (t.id) skipped.add(t.id); continue; }
+    parts.push(generateDdl(t, dialect, allTables, { foreignKeys: "omit" }));
+    pending.push(t);
+  }
+  // 書きかけ (物理名なし) のテーブルを指す外部キーは、流すと止まるので、コメントにする
+  const fks = pending.flatMap((t) => foreignKeysDdl(t, dialect, allTables, (id) => skipped.has(id)));
+  if (fks.length) parts.push(`-- 外部キー (全部のテーブルを作ったあとに付ける)\n${fks.join("\n\n")}`);
+  return parts.join("\n\n");
 }
 
 // ── 内部ヘルパー ────────────────────────────────────────────────────────────
@@ -270,39 +320,47 @@ export function indexToDdl(table: Table, idx: Index, dialect: SqlDialect): strin
   return stmt + ";";
 }
 
+/** 制約の本体 (`CONSTRAINT 名前 …`。末尾の ; なし)。ALTER TABLE … ADD のあとにも、CREATE TABLE の中にも書ける形 */
+export function constraintClause(
+  table: Table,
+  c: Constraint,
+  dialect: SqlDialect,
+  allTables: Table[],
+): string {
+  const constraintName = quoteIdentifier(c.physicalName ?? c.id, dialect);
+  switch (c.kind) {
+    case "primaryKey": {
+      // #1185 提案 C: PRIMARY KEY 制約 DDL (composite PK 対応)
+      const cols = c.columnIds.map((id) => quoteIdentifier(resolveColumnPhysical(table, id), dialect));
+      return `CONSTRAINT ${constraintName} PRIMARY KEY (${cols.join(", ")})`;
+    }
+    case "unique": {
+      const cols = c.columnIds.map((id) => quoteIdentifier(resolveColumnPhysical(table, id), dialect));
+      return `CONSTRAINT ${constraintName} UNIQUE (${cols.join(", ")})`;
+    }
+    case "check":
+      return `CONSTRAINT ${constraintName} CHECK (${c.expression})`;
+    case "foreignKey":
+      return foreignKeyClause(table, c, allTables, constraintName, dialect);
+  }
+}
+
 export function constraintToDdl(
   table: Table,
   c: Constraint,
   dialect: SqlDialect,
   allTables: Table[],
 ): string {
-  const physical = quoteIdentifier(table.physicalName, dialect);
-  const constraintName = quoteIdentifier(c.physicalName ?? c.id, dialect);
-  switch (c.kind) {
-    case "primaryKey": {
-      // #1185 提案 C: PRIMARY KEY 制約 DDL (composite PK 対応)
-      const cols = c.columnIds.map((id) => quoteIdentifier(resolveColumnPhysical(table, id), dialect));
-      return `ALTER TABLE ${physical} ADD CONSTRAINT ${constraintName} PRIMARY KEY (${cols.join(", ")});`;
-    }
-    case "unique": {
-      const cols = c.columnIds.map((id) => quoteIdentifier(resolveColumnPhysical(table, id), dialect));
-      return `ALTER TABLE ${physical} ADD CONSTRAINT ${constraintName} UNIQUE (${cols.join(", ")});`;
-    }
-    case "check":
-      return `ALTER TABLE ${physical} ADD CONSTRAINT ${constraintName} CHECK (${c.expression});`;
-    case "foreignKey":
-      return foreignKeyToDdl(table, c, allTables, constraintName, dialect);
-  }
+  return `ALTER TABLE ${quoteIdentifier(table.physicalName, dialect)} ADD ${constraintClause(table, c, dialect, allTables)};`;
 }
 
-function foreignKeyToDdl(
+function foreignKeyClause(
   table: Table,
   fk: ForeignKeyConstraint,
   allTables: Table[],
   constraintName: string,
   dialect: SqlDialect,
 ): string {
-  const physical = quoteIdentifier(table.physicalName, dialect);
   const ownCols = fk.columnIds.map((id) => quoteIdentifier(resolveColumnPhysical(table, id), dialect));
   const refTable = findTable(allTables, fk.referencedTableId);
   const refTableName = refTable
@@ -311,10 +369,10 @@ function foreignKeyToDdl(
   const refCols = fk.referencedColumnIds.map((id) =>
     quoteIdentifier(refTable ? resolveColumnPhysical(refTable, id) : id, dialect),
   );
-  let s = `ALTER TABLE ${physical} ADD CONSTRAINT ${constraintName}\n  FOREIGN KEY (${ownCols.join(", ")}) REFERENCES ${refTableName}(${refCols.join(", ")})`;
+  let s = `CONSTRAINT ${constraintName}\n  FOREIGN KEY (${ownCols.join(", ")}) REFERENCES ${refTableName}(${refCols.join(", ")})`;
   if (fk.onDelete) s += `\n  ON DELETE ${FK_ACTION_DDL[fk.onDelete]}`;
   if (fk.onUpdate) s += `\n  ON UPDATE ${FK_ACTION_DDL[fk.onUpdate]}`;
-  return s + ";";
+  return s;
 }
 
 function defaultToDdl(table: Table, def: DefaultDefinition, dialect: SqlDialect): string {

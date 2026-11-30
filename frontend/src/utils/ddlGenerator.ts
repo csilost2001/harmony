@@ -8,7 +8,7 @@
  * ここは、それを画面向けに再エクスポートし、ダイアレクト名の表示と Markdown のテーブル定義書を足す。
  */
 import type { Table } from "../types/v3";
-import { generateDdl, resolveColumnPhysical, type SqlDialect } from "@harmony/shared";
+import { generateAllDdl as generateAllDdlShared, resolveColumnPhysical, type SqlDialect } from "@harmony/shared";
 
 export {
   SQL_DIALECTS,
@@ -33,9 +33,9 @@ export const SQL_DIALECT_LABELS: Record<SqlDialect, string> = {
   standard: "標準SQL",
 };
 
-/** 全テーブルの DDL を生成。 */
+/** 全テーブルの DDL を生成 (外部キーは、全部の CREATE TABLE のあとにまとめる)。 */
 export function generateAllDdl(tables: Table[], dialect: SqlDialect): string {
-  return tables.map((t) => generateDdl(t, dialect, tables)).join("\n\n");
+  return generateAllDdlShared(tables, dialect);
 }
 
 /** Markdown 形式のテーブル定義書 (1 件分)。 */

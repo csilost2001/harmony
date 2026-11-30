@@ -50,6 +50,13 @@
           "responseId": "500-internal",
           "description": "update で DB UPDATE が想定外に 0 行を返した場合 (= 存在確認後に削除された競合)。"
         }
+      },
+      "functions": {
+        "slugify": {
+          "signature": "slugify(text: string): string",
+          "returnType": "string",
+          "description": "名前から slug を作る (小文字にして、空白を - にする)。"
+        }
       }
     }
   },
@@ -209,7 +216,7 @@
           "id": "step-02",
           "kind": "compute",
           "description": "slug が未指定の場合は name から自動生成する (lowercase + space→hyphen)。指定時はそのまま採用。",
-          "expression": "@inputs.slug != null && @inputs.slug != '' ? @inputs.slug : LOWER(REPLACE(@inputs.name, ' ', '-'))",
+          "expression": "@inputs.slug != null && @inputs.slug != '' ? @inputs.slug : @fn.slugify(@inputs.name)",
           "outputBinding": {
             "name": "resolvedSlug"
           }
@@ -278,7 +285,7 @@
           "kind": "return",
           "description": "201 作成成功 + 登録されたタグを返す。",
           "responseId": "201-created",
-          "bodyExpression": "{ tag: { id: @newTag.tagId, name: @inputs.name, slug: @resolvedSlug, color: COALESCE(@inputs.color, '#6366f1'), icon: @inputs.icon } }"
+          "bodyExpression": "{ tag: { id: @newTag.tagId, name: @inputs.name, slug: @resolvedSlug, color: (@inputs.color != null ? @inputs.color : '#6366f1'), icon: @inputs.icon } }"
         }
       ]
     },
@@ -493,7 +500,7 @@
           "id": "step-14",
           "kind": "compute",
           "description": "更新後の name / slug を解決する (未指定なら既存値を維持)。重複チェック / UPDATE 双方で再利用する。",
-          "expression": "{ name: COALESCE(@inputs.name, @existingTag.name), slug: COALESCE(@inputs.slug, @existingTag.slug) }",
+          "expression": "{ name: (@inputs.name != null ? @inputs.name : @existingTag.name), slug: (@inputs.slug != null ? @inputs.slug : @existingTag.slug) }",
           "outputBinding": {
             "name": "resolved"
           }

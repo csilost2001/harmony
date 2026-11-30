@@ -44,6 +44,18 @@
           "default": "1h",
           "description": "新規発行するアクセストークンの有効期限。"
         }
+      },
+      "functions": {
+        "jwtSign": {
+          "signature": "jwtSign(payload: object, secret: string, options: { expiresIn: string }): string",
+          "returnType": "string",
+          "description": "JWT に署名して、トークンの文字列を返す。"
+        },
+        "jwtVerify": {
+          "signature": "jwtVerify(token: string, secret: string, options: { requireType: string }): object",
+          "returnType": "object",
+          "description": "JWT の署名・期限・種類 (type) を検証し、ペイロードを返す。失敗したときは null。"
+        }
       }
     }
   },
@@ -127,7 +139,7 @@
           "id": "step-02",
           "kind": "compute",
           "description": "リフレッシュトークンを HS256 で検証する。期限切れ / 改竄 / 署名不一致の場合は null を返す実装。type='refresh' でない場合も null。",
-          "expression": "jwtVerify(@inputs.refreshToken, @secret.jwtRefreshSecret, { requireType: 'refresh' })",
+          "expression": "@fn.jwtVerify(@inputs.refreshToken, @secret.jwtRefreshSecret, { requireType: 'refresh' })",
           "outputBinding": {
             "name": "decoded"
           }
@@ -209,7 +221,7 @@
           "id": "step-06",
           "kind": "compute",
           "description": "新しいアクセストークンを発行する。HS256, payload: { sub: userId, type: 'access' }, ttl: @env.JWT_ACCESS_TTL。",
-          "expression": "jwtSign({ sub: @userRow.userId, type: 'access' }, @secret.jwtAccessSecret, { expiresIn: @env.JWT_ACCESS_TTL })",
+          "expression": "@fn.jwtSign({ sub: @userRow.userId, type: 'access' }, @secret.jwtAccessSecret, { expiresIn: @env.JWT_ACCESS_TTL })",
           "outputBinding": {
             "name": "accessToken"
           }

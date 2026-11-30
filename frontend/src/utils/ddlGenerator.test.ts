@@ -525,3 +525,58 @@ describe("sanitizeDefaultValue — S-004 DEFAULT value sanitization", () => {
     expect(injected.endsWith("'")).toBe(true);
   });
 });
+
+describe("generateAllDdl — 外部キーは全部の CREATE TABLE のあと (#1598)", () => {
+  it("参照先のテーブルがあとに並んでいても、外部キーは最後にまとまる。論理 FK は出さない", async () => {
+    const { generateAllDdl } = await import("./ddlGenerator");
+    const col = (id: string, physicalName: string) => ({ id, physicalName, name: physicalName, dataType: "INTEGER", notNull: true });
+    const parent = { id: "customers", physicalName: "customers", name: "顧客", columns: [{ ...col("c-id", "id"), primaryKey: true }] };
+    const child = {
+      id: "orders", physicalName: "orders", name: "注文",
+      columns: [{ ...col("o-id", "id"), primaryKey: true }, col("o-cust", "customer_id"), col("o-ship", "ship_to_id")],
+      constraints: [
+        { kind: "foreignKey", id: "fk-cust", physicalName: "fk_orders_customer", columnIds: ["o-cust"], referencedTableId: "customers", referencedColumnIds: ["c-id"] },
+        { kind: "foreignKey", id: "fk-ship", physicalName: "fk_orders_ship", columnIds: ["o-ship"], referencedTableId: "customers", referencedColumnIds: ["c-id"], noConstraint: true },
+        { kind: "check", id: "ck", physicalName: "ck_orders_id", expression: "id > 0" },
+      ],
+    };
+    const ddl = generateAllDdl([child, parent] as never, "postgresql");
+    expect(ddl.indexOf("fk_orders_customer")).toBeGreaterThan(ddl.indexOf('CREATE TABLE "customers"'));
+    expect(ddl.indexOf("ck_orders_id")).toBeLessThan(ddl.indexOf('CREATE TABLE "customers"'));
+    expect(ddl).toContain("-- 外部キー (全部のテーブルを作ったあとに付ける)");
+    expect(ddl).not.toContain("fk_orders_ship");
+    // 外部キーが 1 つも無ければ、見出しも出さない
+    expect(generateAllDdl([parent] as never, "postgresql")).not.toContain("-- 外部キー");
+  });
+});
+
+describe("generateDdl — SQLite は制約を CREATE TABLE の中に書く", () => {
+  it("一意・CHECK・外部キーを ALTER TABLE でなく CREATE TABLE の中に出す。全テーブルのときも、あとに外部キーを出さない", async () => {
+    const { generateAllDdl, generateDdl } = await import("./ddlGenerator");
+    const col = (id: string, physicalName: string) => ({ id, physicalName, name: physicalName, dataType: "INTEGER", notNull: true });
+    const parent = { id: "customers", physicalName: "customers", name: "顧客", columns: [{ ...col("c-id", "id"), primaryKey: true }] };
+    const child = {
+      id: "orders", physicalName: "orders", name: "注文",
+      columns: [{ ...col("o-id", "id"), primaryKey: true }, col("o-cust", "customer_id")],
+      constraints: [
+        { kind: "primaryKey", id: "pk", physicalName: "pk_orders", columnIds: ["o-id"] },
+        { kind: "foreignKey", id: "fk-cust", physicalName: "fk_orders_customer", columnIds: ["o-cust"], referencedTableId: "customers", referencedColumnIds: ["c-id"], onDelete: "cascade" },
+        { kind: "unique", id: "uq", physicalName: "uq_orders_customer", columnIds: ["o-cust"] },
+        { kind: "check", id: "ck", physicalName: "ck_orders_id", expression: "id > 0" },
+      ],
+    };
+    const one = generateDdl(child as never, "sqlite", [child, parent] as never);
+    expect(one).not.toContain("ALTER TABLE");
+    expect(one).toContain('  CONSTRAINT "fk_orders_customer" FOREIGN KEY ("customer_id") REFERENCES "customers"("id") ON DELETE CASCADE');
+    expect(one).toContain('  CONSTRAINT "uq_orders_customer" UNIQUE ("customer_id")');
+    expect(one).toContain('  CONSTRAINT "ck_orders_id" CHECK (id > 0)');
+    // 列の primaryKey から出した主キーと、主キーの制約を二重に出さない
+    expect(one.match(/PRIMARY KEY/g)).toHaveLength(1);
+    const all = generateAllDdl([child, parent] as never, "sqlite");
+    expect(all).not.toContain("ALTER TABLE");
+    expect(all).not.toContain("-- 外部キー");
+    expect(all.match(/FOREIGN KEY/g)).toHaveLength(1);
+    // ほかの DB は、これまでどおり ALTER TABLE
+    expect(generateDdl(child as never, "postgresql", [child, parent] as never)).toContain('ALTER TABLE "orders" ADD CONSTRAINT "uq_orders_customer" UNIQUE ("customer_id");');
+  });
+});
