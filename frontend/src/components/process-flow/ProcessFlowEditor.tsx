@@ -888,9 +888,11 @@ export function ProcessFlowEditor() {
   useEffect(() => {
     const id = pendingFocusStepRef.current;
     if (!id) return;
+    // 依頼は、工程を足した描画で 1 回だけ試す。カードが無い (「流れ」表示・絞り込みで隠れている) ときは、依頼を捨てる。
+    // 残しておくと、あとで別の工程に打ち込んだ時に、足した工程へフォーカスが飛んで、入力の場所を奪う (#1611 のレビュー)
+    pendingFocusStepRef.current = null;
     const card = document.querySelector<HTMLElement>(`.step-card[data-step-id="${CSS.escape(id)}"]`);
     if (!card) return;
-    pendingFocusStepRef.current = null;
     const field = card.querySelector<HTMLElement>(":scope > .step-card-body textarea, :scope > .step-card-body input:not([type=checkbox]):not([type=radio]):not([disabled])");
     (field ?? card.querySelector<HTMLElement>(":scope > .step-card-header"))?.focus();
     setSelectedIds(new Set([id]));

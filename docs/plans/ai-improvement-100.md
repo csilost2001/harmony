@@ -125,7 +125,7 @@
 | 83 | 要確認の直し方を機械的に付ける | 済 | `check_design` の指摘に `hint` (`shared/src/analysis/issueHints.ts`)。自動で直す (autofix) ことはしない — 直すのは AI / 人 |
 | 84 | 設計ごとの 3 行要約 | 済(別の形) | `get_project_context`(件数・名前)・`get_flow_story`(流れの文章)・`search_design`。説明を持たない設計の要約を機械で作ると、中身とずれる |
 
-**80 で見つけた検査の穴(いずれも `check_design` が「要確認 0 件」と答えていた)**: ないテーブルを指す DB アクセス / 画面項目の結びつき / 外部キー、ない画面を指す処理フロー・画面遷移、ない処理フローを呼ぶ画面項目のイベント、アクションの `responses` にない `responseId`、規約にない `@conv.*`、空の分岐条件、同じアクションの工程 id の重複 — を `shared/src/analysis/integrity.ts` で検出するようにした。あわせて、**1 つの工程の必須項目の不足が 100 件超のスキーマ違反として出ていた雑音**(工程は 26 種類の oneOf)を、その種類の定義に対する 1 件に絞った(`projectStorage.ts` の `refineStepErrors`)。`analysis/common.ts` の `forEachStep` が、検証の OK/NG 側・承認後・失敗系の副作用の中の工程を歩かなかったのも直した。
+**80 で見つけた検査の穴(いずれも `check_design` が「要確認 0 件」と答えていた)**: ないテーブルを指す DB アクセス / 画面項目の結びつき / 外部キー、ない画面を指す処理フロー・画面遷移、ない処理フローを呼ぶ画面項目のイベント、アクションの `responses` にない `responseId`、規約にない `@conv.*`、空の分岐条件、同じアクションの工程 id の重複 — を `shared/src/analysis/integrity.ts` で検出するようにした。あわせて、**1 つの工程の必須項目の不足が 100 件超のスキーマ違反として出ていた雑音**(工程は 26 種類の oneOf)を、その種類の定義に対する 1 件に絞った(`projectStorageSchema.ts` の `refineStepErrors`)。`analysis/common.ts` の `forEachStep` が、検証の OK/NG 側・承認後・失敗系の副作用の中の工程を歩かなかったのも直した。
 
 ## F. 運用と人の側 (85〜100)
 

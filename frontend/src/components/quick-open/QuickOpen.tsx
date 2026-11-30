@@ -56,11 +56,14 @@ export function QuickOpen() {
   const { wsPath, wsId } = useWorkspacePath();
   const favorites = useFavorites(wsId);
 
+  // 本文の一致の結果 (どの入力の結果か、と一緒に持つ)。開き直したら捨てる (下の reset)
+  const [content, setContent] = useState<{ query: string; hits: ContentSearchHit[] }>({ query: "", hits: [] });
   const returnFocusTo = useRef<HTMLElement | null>(null);
   const reset = useCallback((initialQuery = "") => {
     returnFocusTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setQuery(initialQuery); setCursor(0); setRecent(loadRecentQuickOpen()); setActiveTab(activeTabNow());
     setEntries(null); // 開くたびに候補を読み直す (読み込みは、下の effect)
+    setContent({ query: "", hits: [] }); // 前に開いた時の本文の結果は出さない (閉じている間に、設計が消えたり名前が変わったりする)
   }, []);
   const show = useCallback(() => { reset(); setOpen(true); }, [reset]);
 
@@ -112,7 +115,6 @@ export function QuickOpen() {
   }, [entries, query, recent, favorites, commandMode, prefix]);
 
   // 本文の一致 (説明・カラム名・項目のラベル・工程の説明など)。2 文字以上で、入力が止まってから backend に尋ねる
-  const [content, setContent] = useState<{ query: string; hits: ContentSearchHit[] }>({ query: "", hits: [] });
   useEffect(() => {
     const q = query.trim();
     // 本文を探さないとき (閉じている・操作を探している・種類で絞っている・1 文字以下) は、何もしない。前の結果は、下で「いまの入力のものか」を見て出さない

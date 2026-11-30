@@ -36,7 +36,11 @@ export function DesignDocumentView() {
   useEffect(() => {
     mcpBridge.startWithoutEditor();
     fetchInput(); // 最初は「読み込み中」から始まっているので、状態を触らずに読む
-    return mcpBridge.onStatusChange((st) => { if (st === "connected") reload(); });
+    // onStatusChange は、登録したその場で、いまの状態を 1 回知らせる。それは「接続が戻った」ではないので、読み直さない (以前は、接続済みで開くと設計を 2 回読んでいた)
+    let registered = false;
+    const off = mcpBridge.onStatusChange((st) => { if (registered && st === "connected") reload(); });
+    registered = true;
+    return off;
   }, [reload, fetchInput]);
 
   const doc = useMemo(() => (input ? buildDesignDocument(input) : null), [input]);

@@ -192,7 +192,8 @@ export async function copyExampleWorkspace(
 ): Promise<RealWorkspaceFixture> {
   const sourcePath = repoPath("examples", exampleName);
   const workspacePath = tempWorkspacePath(key);
-  await fs.rm(workspacePath, { recursive: true, force: true });
+  // backend が、まだ中に書いていることがある (保存前の版・編集の履歴)。消している途中で増えると ENOTEMPTY になるので、少し待ってやり直す (#1611。全体の実行で時々落ちた)
+  await fs.rm(workspacePath, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
   await fs.mkdir(path.dirname(workspacePath), { recursive: true });
   await fs.cp(sourcePath, workspacePath, { recursive: true });
   return { key, sourcePath, workspacePath };
@@ -520,7 +521,8 @@ export async function setupTestWorkspace(opts: SetupTestWorkspaceOptions): Promi
   const workspacePath = tempWorkspacePath(key);
 
   // 既存を消して fresh start
-  await fs.rm(workspacePath, { recursive: true, force: true });
+  // backend が、まだ中に書いていることがある (保存前の版・編集の履歴)。消している途中で増えると ENOTEMPTY になるので、少し待ってやり直す (#1611。全体の実行で時々落ちた)
+  await fs.rm(workspacePath, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
   await fs.mkdir(workspacePath, { recursive: true });
 
   if (opts.fromExample) {
