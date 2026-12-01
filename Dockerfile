@@ -98,5 +98,10 @@ VOLUME ["/home/node/.harmony", "/data/workspaces"]
 
 EXPOSE 5179
 
+# 生きているかの確認 (#1611): /health に応答があるか。docker ps・compose の depends_on (service_healthy)・再起動の方針が使う。
+# curl / wget を image に足さないよう、node の小さなスクリプトで確かめる (接続トークンがあれば付ける)
+COPY scripts/docker-healthcheck.mjs ./scripts/docker-healthcheck.mjs
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD ["node", "scripts/docker-healthcheck.mjs"]
+
 USER node
 CMD ["node", "backend/dist/index.js"]

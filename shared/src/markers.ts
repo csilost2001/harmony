@@ -57,7 +57,7 @@ export const MARKER_ADDABLE_KINDS: readonly MarkerKind[] = ["chat", "attention",
 
 export const MARKER_KIND_LABELS: Record<MarkerKind, string> = {
   chat: "チャット",
-  attention: "注意",
+  attention: "注目", // 画面の表記 (frontend/src/utils/markerKinds.ts) と同じ言葉にする
   todo: "TODO",
   question: "質問",
   validator: "検査の警告",
@@ -332,7 +332,7 @@ export function buildAiPrompt(items: readonly MarkerForPrompt[]): string {
     return `${k + 1}. [${MARKER_KIND_LABELS[i.marker.kind]}] ${where}\n   ${i.marker.body.replace(/\n/g, "\n   ")}`;
   });
   return [
-    `Harmony の設計に、人が付けたマーカー (指示・質問) が ${open.length} 件あります。/designer-work の手順で、順に対応してください。`,
+    `Harmony の設計に、未解決のマーカー (指示・質問) が ${open.length} 件あります。/designer-work の手順で、順に対応してください。`,
     "対応したら、designer__resolve_marker で、何をしたか (または回答) を resolution に書いて解決してください。",
     "",
     ...lines,

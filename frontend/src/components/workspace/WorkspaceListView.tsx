@@ -1,3 +1,4 @@
+import { isPlainEnter } from "../../utils/imeKeys";
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
 import { useNavigate } from "react-router-dom";
 import { mcpBridge } from "../../mcp/mcpBridge";
@@ -99,6 +100,10 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
   // derive (`trimmedPath ? state : "idle"`) で表現できる。
   const [statusState, setStatus] = useState<InspectStatus>("idle");
   const [inspectNameState, setInspectName] = useState<string | null>(null);
+  /** 確認したフォルダが空か (harmony.json の無いフォルダのとき)。分からなければ null */
+  const [inspectEmpty, setInspectEmpty] = useState<boolean | null>(null);
+  /** 確かめ終わったパス (判定の結果が、どのパスのものか)。入力を変えた直後は、前のパスの判定が残っているので、Enter で開く前に見比べる */
+  const [inspectedPath, setInspectedPath] = useState<string | null>(null);
   const [errorMsgState, setErrorMsg] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
   const [host, setHost] = useState<HostInfo | null>(null);
@@ -146,7 +151,9 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
       const result: WorkspaceInspectResult = await inspectWorkspace(trimmed);
       if (seq !== inflightSeqRef.current) return; // 古い結果は破棄
       setStatus(result.status);
+      setInspectedPath(trimmed);
       setInspectName(result.name ?? null);
+      setInspectEmpty(typeof result.empty === "boolean" ? result.empty : null);
       if (result.status === "invalid" && result.reason) {
         setErrorMsg(result.reason);
       }
@@ -283,6 +290,13 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
                   }
                 } else if (e.key === "Tab") {
                   setShowRecent(false);
+                } else if (isPlainEnter(e.nativeEvent)) {
+                  // Enter (日本語の変換の確定は除く): いまのパスを確かめ終えていて開けるなら、開く。まだなら、確かめる。新しく作る (初期化) のは、ボタンで明示して行う。
+                  // 判定は、入力を変えても少しの間、前のパスのものが残る。確かめたパスが、いまのパスと同じときだけ開く (確かめていないパスを開かない)
+                  e.preventDefault();
+                  setShowRecent(false);
+                  if (status === "ready" && inspectedPath === path.trim() && !processing) void handleOpen();
+                  else if (path.trim() && status !== "inspecting") void runInspect(path);
                 }
               }}
               placeholder={placeholder}
@@ -297,7 +311,7 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
               type="button"
               className="tbl-btn tbl-btn-ghost"
               onClick={() => setShowFolderPicker(true)}
-              title="backend のフォルダをブラウズして選択"
+              title="サーバのフォルダから選ぶ"
               data-testid="open-folder-picker"
             >
               <i className="bi bi-folder2-open" /> 参照
@@ -355,12 +369,11 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
         <p style={{ fontSize: "0.78rem", color: "var(--muted-text, #888)", margin: "0 0 6px" }}>
           推奨: Harmony 本体 repo の外にある project フォルダを絶対パスで指定
           (例: <code style={{ fontFamily: "monospace" }}>{exampleAbs}</code>)。
-          既存互換として相対パスも使用できます。
+          相対パスは、Harmony のサーバを起動したフォルダからの相対になります (分かりにくいので、絶対パスを使ってください)。
         </p>
 
         <p style={{ fontSize: "0.78rem", color: "var(--muted-text, #888)", margin: "0 0 8px" }}>
-          ※「参照」は backend (Harmony サーバ) 側のファイルシステムをブラウズします。
-          ブラウザ実行マシンの fs ではない点に注意してください。
+          ※「参照」で見えるのは、Harmony のサーバのフォルダです。いま使っているパソコンのフォルダではありません。
         </p>
 
         {showFolderPicker && (
@@ -399,7 +412,11 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
             data-status="needsInit"
             style={{ padding: "8px 12px", background: "var(--warning-bg, #fff3cd)", borderRadius: "4px", marginBottom: "12px", color: "var(--warning-text, #856404)" }}
           >
-            <i className="bi bi-exclamation-triangle" /> フォルダは空です。初期化してワークスペースを作成しますか？
+            <i className="bi bi-exclamation-triangle" />{" "}
+            {inspectEmpty === false
+              // 空でないフォルダ (ほかのプロジェクト・資料のフォルダなど) に「空です」と出さない。何が起きるかを書く
+              ? "このフォルダには、まだ Harmony の設計がありません (harmony.json が無い)。「作成して開く」を押すと、いまあるファイルは残したまま、このフォルダに設計のファイル (harmony.json と設計のフォルダ) を作ります。別のフォルダを選ぶなら、パスを直してください。"
+              : "フォルダは空です。初期化してワークスペースを作成しますか？"}
           </div>
         )}
 
@@ -430,7 +447,7 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
             data-status="error"
             style={{ padding: "8px 12px", background: "var(--danger-bg, #f8d7da)", borderRadius: "4px", marginBottom: "12px", color: "var(--danger-text, #721c24)" }}
           >
-            <i className="bi bi-x-circle" /> エラー: {errorMsg}
+            <i className="bi bi-x-circle" /> このフォルダを確認できませんでした: {(errorMsg ?? "").replace(/。$/, "")}。パスと、フォルダを読む権限、サーバにつながっているかを確かめてください。
           </div>
         )}
 
@@ -589,7 +606,7 @@ function WorkspaceRootPanel({ lockdown, onOpenProject }: WorkspaceRootPanelProps
         <div>
           <div style={{ fontWeight: 700 }}>プロジェクト探索ルート</div>
           <div style={{ fontSize: "0.82rem", color: "var(--muted-text, #888)" }}>
-            候補表示の基点です。候補は自動 import されず、明示的に開いたものだけ recent に入ります。
+            候補表示の基点です。候補は自動では取り込みません。開いたものだけが「最近使ったワークスペース」に入ります。
           </div>
         </div>
       </div>
@@ -617,7 +634,7 @@ function WorkspaceRootPanel({ lockdown, onOpenProject }: WorkspaceRootPanelProps
             type="button"
             className="tbl-btn tbl-btn-ghost"
             onClick={() => setShowRootPicker(true)}
-            title="backend のフォルダをブラウズして探索ルートを選択"
+            title="サーバのフォルダから探索ルートを選ぶ"
           >
             <i className="bi bi-folder2-open" /> 参照
           </button>
@@ -999,7 +1016,7 @@ export function WorkspaceListView() {
               className="tbl-btn tbl-btn-primary"
               onClick={() => setShowAdd(true)}
               disabled={lockdown}
-              title={lockdown ? "lockdown 中は無効" : undefined}
+              title={lockdown ? "フォルダが固定されているため追加できません" : undefined}
             >
               <i className="bi bi-plus-lg" /> 追加
             </button>
@@ -1007,7 +1024,7 @@ export function WorkspaceListView() {
               className="tbl-btn tbl-btn-ghost"
               onClick={handleOpen}
               disabled={lockdown || selectedCount !== 1}
-              title={lockdown ? "lockdown 中は無効" : selectedCount !== 1 ? "1件選択してください" : "開く"}
+              title={lockdown ? "フォルダが固定されているため使えません" : selectedCount !== 1 ? "1件選択してください" : "開く"}
             >
               <i className="bi bi-folder2-open" /> 開く
             </button>
@@ -1015,7 +1032,7 @@ export function WorkspaceListView() {
               className="tbl-btn tbl-btn-ghost danger"
               onClick={() => { if (selectedItem) setRemoveConfirmId(selectedItem.id); }}
               disabled={lockdown || selectedCount !== 1}
-              title={lockdown ? "lockdown 中は無効" : selectedCount !== 1 ? "1件選択してください" : "リストから外す"}
+              title={lockdown ? "フォルダが固定されているため使えません" : selectedCount !== 1 ? "1件選択してください" : "リストから外す"}
             >
               <i className="bi bi-x-lg" /> リストから外す
             </button>

@@ -92,7 +92,7 @@ export function StepOutlinePanel({ steps, selectedIds, variables = [] }: { steps
           {picked && <div className="step-outline-var-note">強調中: 定義 (緑の線) と、使っている工程 (黄色の線)。もう一度押すと外れます</div>}
         </details>
       )}
-      {items.length === 0 ? <div className="process-flow-palette-empty">工程がありません</div> : (
+      {items.length === 0 ? <div className="process-flow-palette-empty">工程がまだありません。中央の画面で工程を足すと、ここに目次が出ます。</div> : (
         <ul ref={listRef} className="step-outline-list" onKeyDown={onKeyDown} aria-label="工程の目次">
           {shown.map((it) => (
             <li key={it.id}>

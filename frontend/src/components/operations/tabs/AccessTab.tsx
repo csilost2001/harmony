@@ -14,7 +14,7 @@ export function AccessTab() {
   const load = useLoad(opsApi.accessLoad);
   const d = load.data;
   // 読み込んだ内容が変わったら、フォームを作り直す (編集中の状態を、読み込みの結果で上書きしないよう、初期値だけを渡す)
-  return d ? <AccessForm key={JSON.stringify([d.access, d.problems, d.you])} d={d} error={load.error} reload={load.reload} /> : <div className="an-pane" data-testid="op-access">{load.error ? <p className="an-alert" role="alert">{load.error}</p> : <p className="an-empty">読み込み中…</p>}</div>;
+  return d ? <AccessForm key={JSON.stringify([d.access, d.problems, d.you])} d={d} error={load.error} reload={load.reload} /> : <div className="an-pane" data-testid="op-access">{load.error ? <p className="an-alert" role="alert">利用者と権限の設定を読み込めませんでした: {load.error}</p> : <p className="an-empty">読み込み中…</p>}</div>;
 }
 
 function AccessForm({ d, error: loadError, reload }: { d: Loaded; error: string | null; reload: () => void }) {
@@ -39,7 +39,7 @@ function AccessForm({ d, error: loadError, reload }: { d: Loaded; error: string 
       <Section title="利用者と権限" testId="op-access-section"
         hint="登録がなければ、これまでどおり誰でも編集・承認できます。登録すると、登録のない名前は「閲覧」になり、設計を変える操作は「編集」以上、承認は「承認」以上、この設定の変更は「管理」だけになります。">
         <p className="an-alert" role="note" data-testid="op-access-caution">利用者名は、ブラウザごとの自己申告です (本人確認ではありません)。誤操作・誤った承認を防ぐ区別として使います。なりすましを防ぐには、接続トークン (HARMONY_AUTH_TOKEN) とネットワークの制限を併用してください。AI (MCP) の権限は、環境変数 HARMONY_MCP_MODE / HARMONY_MCP_DENY で別に決めます。</p>
-        {load.error ? <p className="an-alert" role="alert">{load.error}</p> : null}
+        {load.error ? <p className="an-alert" role="alert">利用者と権限の設定を読み込めませんでした: {load.error}</p> : null}
         {d.problems.map((p) => <p key={p} className="an-alert" role="alert">{p}</p>)}
         {d.problems.length > 0 && (
           <label className="an-check" data-testid="op-access-discard">

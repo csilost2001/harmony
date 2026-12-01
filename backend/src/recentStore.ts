@@ -294,12 +294,21 @@ function isE2eWorkspacePath(workspacePath: string): boolean {
   return false;
 }
 
+/**
+ * 最近開いた順 (新しいものが先) に並べた写し。ファイルの中の並びは、足した順のまま (docs/spec/workspace.md「表示順は lastOpenedAt 降順」)。
+ * 以前は足した順のまま返していて、画面の「最近使ったワークスペース」(先頭の 5 件) に、古い 5 件が出ていた (#1611)。
+ * 画面が使うのは listDisplayWorkspaces (下)。両方で、同じ並べ方を使う
+ */
+function byRecentFirst(entries: readonly WorkspaceEntry[]): WorkspaceEntry[] {
+  return [...entries].sort((a, b) => String(b.lastOpenedAt ?? "").localeCompare(String(a.lastOpenedAt ?? "")));
+}
+
 export async function listWorkspaces(): Promise<{
   workspaces: WorkspaceEntry[];
   lastActiveId: string | null;
 }> {
   const file = await readRecent();
-  return { workspaces: file.workspaces, lastActiveId: file.lastActiveId };
+  return { workspaces: byRecentFirst(file.workspaces), lastActiveId: file.lastActiveId };
 }
 
 export async function listDisplayWorkspaces(): Promise<{
@@ -342,7 +351,7 @@ export async function listDisplayWorkspaces(): Promise<{
       });
     }
 
-    return { workspaces: visible, lastActiveId, prunedCount, hiddenCount };
+    return { workspaces: byRecentFirst(visible), lastActiveId, prunedCount, hiddenCount };
   });
 }
 

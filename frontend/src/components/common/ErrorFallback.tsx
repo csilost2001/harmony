@@ -73,7 +73,7 @@ export function TabErrorFallback({ error, tabLabel, tabType, resourceId, onRetry
         <h2>
           <i className="bi bi-exclamation-triangle-fill" /> 「{tabLabel}」を表示できませんでした
         </h2>
-        <p>このタブの描画中にエラーが発生しました。他のタブは引き続き利用できます。</p>
+        <p>このタブを表示できませんでした。ほかのタブはそのまま使えます。</p>
         <DraftAssurance tabType={tabType} resourceId={resourceId} />
         <ErrorDetailsPanel
           message={error.message}

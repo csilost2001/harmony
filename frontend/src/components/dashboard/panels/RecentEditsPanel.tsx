@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mcpBridge } from "../../../mcp/mcpBridge";
+import { loadFailureText } from "../../../utils/errorText";
 
 const MAX_ITEMS = 10;
 
@@ -56,7 +57,7 @@ export function RecentEditsPanel() {
       setItems(list);
       setError(null);
     } catch (e) {
-      setError(String(e));
+      setError(loadFailureText("最近の編集を取得", e));
     } finally {
       setLoading(false);
     }
@@ -92,7 +93,7 @@ export function RecentEditsPanel() {
   }, [reload]);
 
   if (error) {
-    return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> 取得失敗: {error}</div>;
+    return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> {error}</div>;
   }
 
   if (loading) {
@@ -103,7 +104,7 @@ export function RecentEditsPanel() {
     return (
       <div className="recent-empty">
         <i className="bi bi-inbox" />
-        <span>編集履歴がまだありません</span>
+        <span>最近編集した設計はまだありません。画面・テーブル・処理フローを作って保存すると、ここに出ます。</span>
       </div>
     );
   }

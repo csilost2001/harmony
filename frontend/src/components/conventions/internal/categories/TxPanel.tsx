@@ -32,8 +32,8 @@ export function TxPanel({
         <thead>
           <tr>
             <th>key (@conv.tx.xxx)</th>
-            <th>policy</th>
-            <th>description</th>
+            <th title="policy">方針</th>
+            <th title="description">説明</th>
             <th></th>
           </tr>
         </thead>

@@ -56,7 +56,7 @@ export function ProgressTab({ input }: { input: DesignDocInput }) {
   return (
     <div className="an-pane" data-testid="an-progress">
       <Section title="完成度" hint={`確定 ${o.committed} / ${o.total} 件 (${summary.committedPct}%)。確定までの残りは ${o.draft + o.provisional} 件 (下書き ${o.draft}・暫定 ${o.provisional})。成熟度を決めていないものは、下書きとして数えます。`}>
-        <AnTable testId="an-progress-table" headers={["種類", "下書き", "暫定 (レビュー中)", "確定", "合計", "割合"]} empty="設計がありません。" rows={[
+        <AnTable testId="an-progress-table" headers={["種類", "下書き", "暫定 (レビュー中)", "確定", "合計", "割合"]} empty="設計がまだありません。画面・テーブル・処理フローなどを作ると、ここに進み具合が出ます。" rows={[
           ...summary.byKind.map((k) => [k.label, k.counts.draft, k.counts.provisional, k.counts.committed, k.counts.total, <Bar key="b" counts={k.counts} />]),
           [<b key="a">全体</b>, o.draft, o.provisional, o.committed, o.total, <Bar key="b" counts={o} />],
         ]} />

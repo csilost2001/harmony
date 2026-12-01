@@ -364,7 +364,7 @@ export function FlowMarkerPanel({
               data-testid="marker-screen-select"
             >
               {screens.length === 0 && (
-                <option value="">（画面がありません）</option>
+                <option value="">（画面がまだありません。先に画面を追加してください）</option>
               )}
               {screens.map((s) => (
                 <option key={s.id} value={s.id}>

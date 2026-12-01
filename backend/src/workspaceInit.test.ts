@@ -90,6 +90,15 @@ describe("inspectWorkspacePath", () => {
     await fs.mkdir(dir);
     const r = await inspectWorkspacePath(dir);
     expect(r.status).toBe("needsInit");
+    expect(r).toMatchObject({ empty: true });
+  });
+
+  it("harmony.json の無い、空でないフォルダ → needsInit で empty: false (画面が「フォルダは空です」と出さないように)", async () => {
+    const dir = path.join(TMP_ROOT, "not-empty");
+    await fs.mkdir(dir);
+    await fs.writeFile(path.join(dir, "README.md"), "# ほかのプロジェクト");
+    const r = await inspectWorkspacePath(dir);
+    expect(r).toMatchObject({ status: "needsInit", empty: false });
   });
 
   it("harmony.json あり (valid) → ready + name 抽出", async () => {

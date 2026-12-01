@@ -36,12 +36,12 @@ export function DbPanel({
         <thead>
           <tr>
             <th>key (@conv.db.xxx)</th>
-            <th>engine</th>
-            <th>namingConvention</th>
-            <th>timestampColumns (カンマ区切り)</th>
-            <th>logicalDeleteColumn</th>
-            <th>description</th>
-            <th title="プロジェクト全体の ambient default として扱う">default</th>
+            <th title="engine">DB の種類</th>
+            <th title="namingConvention">命名の規則</th>
+            <th title="timestampColumns">日時の列 (カンマ区切り)</th>
+            <th title="logicalDeleteColumn">論理削除の列</th>
+            <th title="description">説明</th>
+            <th title="default: プロジェクト全体の既定値にする">既定</th>
             <th></th>
           </tr>
         </thead>

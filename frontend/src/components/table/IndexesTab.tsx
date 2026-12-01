@@ -70,7 +70,7 @@ export function IndexesTab({ table, update }: Props) {
           <i className="bi bi-lightbulb" /> {busy ? "調べています…" : "インデックスを提案"}
         </button>
         <button className="tbl-btn tbl-btn-primary" onClick={handleAdd}>
-          <i className="bi bi-plus-lg" /> 追加
+          <i className="bi bi-plus-lg" /> インデックスを追加
         </button>
       </div>
       {suggestions && (

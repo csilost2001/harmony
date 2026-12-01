@@ -33,6 +33,8 @@ import { layoutWithGroups } from "../../utils/diagramGeom";
 import { fingerprint, type DiagramConfig } from "../../utils/diagramView";
 import { showToast } from "../../utils/toast";
 import "@xyflow/react/dist/style.css";
+import { projectImportFailureText } from "../../utils/errorText";
+import { toScreenFlowPositionsPreview } from "../../utils/screenFlowPositionsPreview";
 
 import ScreenNodeComponent from "./ScreenNode";
 import GroupNodeComponent from "./GroupNodeComponent";
@@ -45,7 +47,7 @@ import type { Screen } from "../../types/v3/screen";
 import type { Marker } from "../../types/v3/common";
 import type { PageLayoutEntry } from "../../types/v3/harmony";
 import { TRIGGER_LABELS } from "../../types/flow";
-import type { ScreenGroupId, ScreenKind, ScreenFlowPositions, Timestamp, PageLayoutId } from "../../types/v3";
+import type { ScreenGroupId, ScreenKind, Timestamp, PageLayoutId } from "../../types/v3";
 import {
   loadProject,
   saveProject,
@@ -170,17 +172,6 @@ function toRFEdges(edges: ScreenEdge[]): RFEdge[] {
     labelBgPadding: [6, 4] as [number, number],
     labelBgBorderRadius: 4,
   }));
-}
-
-function toScreenFlowPositionsPreview(project: FlowProject): Pick<ScreenFlowPositions, "positions"> {
-  const positions: ScreenFlowPositions["positions"] = {};
-  for (const screen of project.screens) {
-    positions[screen.id] = screen.position;
-  }
-  for (const group of project.groups ?? []) {
-    positions[group.id] = group.position;
-  }
-  return { positions };
 }
 
 interface ContextMenu {
@@ -1113,6 +1104,7 @@ function FlowEditorInner() {
     } catch (e) {
       showError({
         title: "プロジェクトのインポートに失敗しました",
+        message: projectImportFailureText(e),
         error: e,
       });
     }

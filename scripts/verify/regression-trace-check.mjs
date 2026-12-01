@@ -67,7 +67,7 @@
 // PR 作成 / merge 判断時、AI orchestrator は本 script を必ず通過させる。
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve, basename, join } from "node:path";
 
@@ -164,6 +164,7 @@ export function parseArgs(argv) {
     }
     if (a === "--no-gh") { opt.useGh = false; continue; }
     if (a === "--json") { opt.jsonOutput = true; continue; }
+    if (a === "--keep-workspaces") { opt.keepWorkspaces = true; continue; }
     if (a === "--max-skipped-ratio") {
       const v = Number(argv[++i]);
       if (!Number.isFinite(v) || v < 0 || v > 1) throw new Error("--max-skipped-ratio は 0〜1 の数で指定してください (例: 0.3)");
@@ -202,6 +203,13 @@ export function parseArgs(argv) {
  * @param {unknown} report
  * @returns {FailedTest[]}
  */
+/** そのポートで、何かが待ち受けているか (この PC の中)。確かめられなければ、使われているものとして扱う (消さない側に倒す) */
+export function portInUse(port) {
+  const r = spawnSync(process.execPath, ["-e", `const s=require("node:net").connect(${Number(port)},"127.0.0.1");s.on("connect",()=>{s.destroy();process.exit(0)});s.on("error",()=>process.exit(1));setTimeout(()=>process.exit(0),1500)`], { timeout: 4000 });
+  if (r.error) return true;
+  return r.status === 0;
+}
+
 /**
  * 実行の内訳 (Playwright の JSON の stats)。passed は、期待どおり通った数 (やり直しで通った flaky を含む)
  * @param {unknown} report
@@ -707,6 +715,7 @@ Options:
   --traced <spec>:<issue#>   手動 trace mark (issue 番号必須 + useGh 時 OPEN 検証)
                              例: --traced e2e/foo.spec.ts:1342
   --max-skipped-ratio <0-1>  skip の割合の上限 (既定 0.3)。超えると失敗 (backend 未起動の見逃しを防ぐ)
+  --keep-workspaces          通っても、E2E の試験用のワークスペース (.tmp/e2e-workspaces) を消さない
   --json                     JSON 出力
   --verbose, -v              詳細出力
   --help, -h                 このヘルプ
@@ -857,6 +866,19 @@ async function main() {
     if (problem) {
       console.error(`✗ ${problem} → gate FAILED.`);
       process.exit(1);
+    }
+    // 通ったら、E2E が残した試験用のワークスペース (.tmp/e2e-workspaces) を消す。途中で止めた実行の残りがたまって、数 GB になっていた (#1611)。
+    // 失敗したときは、調べるために残す。--keep-workspaces で、通っても残す
+    if (result.gateOk && opt.autoRun && !opt.keepWorkspaces) {
+      const dir = resolve(REPO_ROOT, ".tmp", "e2e-workspaces");
+      const say = (m) => { if (!opt.jsonOutput) console.log(m); };
+      // 同じフォルダで、別の E2E が動いていることがある (dev server を使い回す設定なので、並行して動かせる)。そのワークスペースまで消さないよう、
+      // dev server (5173) か backend (5179) がまだ応答するなら、消さない。この実行が起動したサーバは、Playwright が終わるときに止めている
+      if (portInUse(5173) || portInUse(5179)) say("E2E の試験用のワークスペースは消していません (dev server か backend がまだ動いています。ほかの E2E が使っているかもしれません)。あとで npm run clean:tmp -- --apply で消せます");
+      else {
+        try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); say("E2E の試験用のワークスペース (.tmp/e2e-workspaces) を消しました"); }
+        catch (e) { say(`E2E の試験用のワークスペースを消せませんでした (${e.message})。npm run clean:tmp -- --apply で消せます`); }
+      }
     }
     process.exit(result.gateOk ? 0 : 1);
   } catch (err) {

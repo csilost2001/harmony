@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { ProcessFlow, ExternalSystemCatalogEntry, ExternalAuth, ExternalAuthKind } from "../../types/v3";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
+import { KeyName } from "../common/KeyName";
 
 interface Props {
   group: ProcessFlow;
@@ -97,7 +98,7 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
                 </div>
                 <div className="catalog-row-fields">
                   <label className="catalog-wide">
-                    name
+                    名前<KeyName>name</KeyName>
                     <input
                       className="form-control form-control-sm"
                       value={e.name}
@@ -106,7 +107,7 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
                     />
                   </label>
                   <label className="catalog-wide">
-                    baseUrl
+                    接続先 URL<KeyName>baseUrl</KeyName>
                     <input
                       className="form-control form-control-sm"
                       value={e.baseUrl ?? ""}
@@ -115,7 +116,7 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
                     />
                   </label>
                   <label className="catalog-wide" data-field-path="openApiSpec">
-                    openApiSpec
+                    OpenAPI の定義<KeyName>openApiSpec</KeyName>
                     <input
                       className="form-control form-control-sm"
                       data-field-path="openApiSpec"
@@ -125,7 +126,7 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
                     />
                   </label>
                   <label>
-                    auth.kind
+                    認証の方式<KeyName>auth.kind</KeyName>
                     <select
                       className="form-select form-select-sm"
                       value={auth.kind}
@@ -135,7 +136,7 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
                     </select>
                   </label>
                   <label>
-                    auth.tokenRef
+                    認証トークンの参照<KeyName>auth.tokenRef</KeyName>
                     {secretKeys.length > 0 ? (
                       <select
                         className="form-select form-select-sm"
@@ -155,7 +156,7 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
                     )}
                   </label>
                   <label>
-                    timeoutMs
+                    タイムアウト (ミリ秒)<KeyName>timeoutMs</KeyName>
                     <input
                       type="number"
                       className="form-control form-control-sm"
@@ -165,7 +166,7 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
                     />
                   </label>
                   <label>
-                    retry.maxAttempts
+                    再試行の回数<KeyName>retry.maxAttempts</KeyName>
                     <input
                       type="number"
                       className="form-control form-control-sm"
@@ -182,7 +183,7 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
                     />
                   </label>
                   <label className="catalog-wide">
-                    description
+                    説明<KeyName>description</KeyName>
                     <input
                       className="form-control form-control-sm"
                       value={e.description ?? ""}

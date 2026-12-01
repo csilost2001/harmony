@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { loadProject } from "../../../store/flowStore";
 import { listTables, loadAllTables } from "../../../store/tableStore";
 import { mcpBridge } from "../../../mcp/mcpBridge";
+import { loadFailureText } from "../../../utils/errorText";
 
 interface Counts {
   screens: number;
@@ -54,7 +55,7 @@ export function FunctionCountsPanel() {
           setError(null);
         }
       } catch (e) {
-        if (!cancelled) setError(String(e));
+        if (!cancelled) setError(loadFailureText("機能ごとの件数を集計", e));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -80,7 +81,7 @@ export function FunctionCountsPanel() {
   }, []);
 
   if (error) {
-    return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> 集計失敗: {error}</div>;
+    return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> {error}</div>;
   }
 
   const items: Array<{ label: string; value: number; icon: string; color: string }> = [

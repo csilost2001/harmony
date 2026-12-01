@@ -34,6 +34,7 @@ const steps = [
   ["秘密の混入の検査", "node", ["scripts/verify/no-secrets.mjs"], root],
   ["コードの衛生の検査", "node", ["scripts/verify/hygiene.mjs"], root],
   ["フォーカス輪郭の検査", "node", ["scripts/verify/no-new-outline-none.mjs"], root],
+  ["Dockerfile の検査", "node", ["scripts/verify/dockerfile-check.mjs"], root],
   ["CSS 未定義クラス検査", "node", ["scripts/verify/no-undefined-bootstrap-classes.mjs"], root],
   ["サンプル設計の要確認", "node", ["scripts/check-design.mjs", ...sampleDirs, "--strict"], root],
   ["ビルドサイズの予算", "node", ["scripts/verify/bundle-budget.mjs"], root],

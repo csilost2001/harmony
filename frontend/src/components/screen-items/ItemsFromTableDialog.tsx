@@ -60,7 +60,13 @@ export function ItemsFromTableDialog({ tables, existingIds, onApply, onClose }: 
           <input className="form-control form-control-sm" placeholder="テーブルを探す (名前・物理名)" value={query} onChange={(e) => setQuery(e.target.value)}
             aria-label="テーブルを探す" data-testid="items-from-table-search" autoFocus />
           <div role="listbox" aria-label="テーブル" style={{ maxHeight: "10em", overflowY: "auto", border: "1px solid var(--hm-border)", borderRadius: 6 }}>
-            {candidates.length === 0 && <div style={{ padding: 8, color: "var(--hm-fg-muted)" }}>該当するテーブルがありません</div>}
+            {candidates.length === 0 && (
+              <div style={{ padding: 8, color: "var(--hm-fg-muted)" }}>
+                {tables.length === 0
+                  ? "テーブルがまだありません。先に「テーブル一覧」でテーブルを作ると、そのカラムから項目を作れます"
+                  : "該当するテーブルがありません。探す語を変えてみてください"}
+              </div>
+            )}
             {candidates.map((t) => (
               <div key={t.id} role="option" aria-selected={t.id === tableId} tabIndex={0} data-testid={`items-from-table-pick-${t.id}`}
                 onClick={() => pickTable(t.id)}

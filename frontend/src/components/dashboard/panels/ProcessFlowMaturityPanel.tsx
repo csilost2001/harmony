@@ -13,6 +13,7 @@ import { useWorkspacePath } from "../../../hooks/useWorkspacePath";
 import type { ProcessFlowEntry } from "../../../types/v3";
 import { loadProject } from "../../../store/flowStore";
 import { mcpBridge } from "../../../mcp/mcpBridge";
+import { loadFailureText } from "../../../utils/errorText";
 
 interface Summary {
   draft: number;
@@ -53,7 +54,7 @@ export function ProcessFlowMaturityPanel() {
         const s = await fetchSummary();
         if (!cancelled) { setSummary(s); setError(null); }
       } catch (e) {
-        if (!cancelled) setError(String(e));
+        if (!cancelled) setError(loadFailureText("処理フローの成熟度を集計", e));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -72,7 +73,7 @@ export function ProcessFlowMaturityPanel() {
   }, [summary]);
 
   if (error) {
-    return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> 集計失敗: {error}</div>;
+    return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> {error}</div>;
   }
 
   const go = () => navigate(wsPath("/process-flow/list"));

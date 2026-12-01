@@ -76,7 +76,7 @@ beforeEach(() => {
 });
 
 describe("RenameEntityDialog", () => {
-  it("step=input — タイトル + EntityIdInput + シミュレーションボタンが表示される", () => {
+  it("step=input — タイトル + EntityIdInput + 「影響を確かめる」ボタンが表示される", () => {
     render(
       <RenameEntityDialog
         entityType="table"
@@ -94,7 +94,7 @@ describe("RenameEntityDialog", () => {
     expect(screen.getByTestId("rename-entity-preview-btn")).toBeTruthy();
   });
 
-  it("validation 不正 (空) のときシミュレーションボタンは disabled", () => {
+  it("validation 不正 (空) のとき「影響を確かめる」ボタンは disabled", () => {
     render(
       <RenameEntityDialog
         entityType="table"
@@ -109,7 +109,7 @@ describe("RenameEntityDialog", () => {
     expect(btn.disabled).toBe(true);
   });
 
-  it("有効 id 入力 + シミュレーション → preview RPC 呼出 + preview 画面に遷移", async () => {
+  it("有効 id 入力 + 影響を確かめる → preview RPC 呼出 + preview 画面に遷移", async () => {
     vi.mocked(mcpBridge.request).mockResolvedValueOnce(PREVIEW_FIXTURE);
     render(
       <RenameEntityDialog
@@ -133,7 +133,7 @@ describe("RenameEntityDialog", () => {
     ));
     const summary = screen.getByTestId("rename-entity-preview-summary");
     // テキストノードが strong で分割されているので textContent で確認
-    expect(summary.textContent).toMatch(/1.*ファイル rename/);
+    expect(summary.textContent).toMatch(/1.*ファイル名の変更/);
     expect(screen.getByText("process-flows/order-create.json")).toBeTruthy();
   });
 
@@ -273,7 +273,7 @@ describe("RenameEntityDialog", () => {
         onSuccess={NOOP}
       />,
     );
-    // input 入力 + シミュレーション click
+    // input 入力 + 「影響を確かめる」 click
     const input = screen.getByTestId("entity-id-input") as HTMLInputElement;
     act(() => fireEvent.change(input, { target: { value: "products-v2" } }));
     await act(async () => { fireEvent.click(screen.getByTestId("rename-entity-preview-btn")); });

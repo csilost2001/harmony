@@ -11,6 +11,7 @@ import { exceptionTypeRefResolver } from "../../utils/reference-completer/worksp
 import { ReferenceCompletionInput } from "../common/ReferenceCompletionInput";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
+import { KeyName } from "../common/KeyName";
 
 // schema: `^generic-definitions/exception-type/[A-Za-z][A-Za-z0-9_]*$`
 const EXCEPTION_TYPE_REF_PREFIX = "generic-definitions/exception-type/";
@@ -103,7 +104,7 @@ export function ErrorCatalogPanel({ group, onChange, expanded: expandedProp, onE
                 </div>
                 <div className="catalog-row-fields">
                   <label>
-                    httpStatus
+                    HTTP ステータス<KeyName>httpStatus</KeyName>
                     <input
                       type="number"
                       className="form-control form-control-sm"
@@ -118,7 +119,7 @@ export function ErrorCatalogPanel({ group, onChange, expanded: expandedProp, onE
                     />
                   </label>
                   <label>
-                    responseId
+                    応答の種類<KeyName>responseId</KeyName>
                     <select
                       className="form-select form-select-sm"
                       value={e.responseId ?? ""}
@@ -131,7 +132,7 @@ export function ErrorCatalogPanel({ group, onChange, expanded: expandedProp, onE
                     </select>
                   </label>
                   <label className="catalog-wide">
-                    defaultMessage
+                    既定のメッセージ<KeyName>defaultMessage</KeyName>
                     <input
                       className="form-control form-control-sm"
                       value={e.defaultMessage ?? ""}
@@ -140,7 +141,7 @@ export function ErrorCatalogPanel({ group, onChange, expanded: expandedProp, onE
                     />
                   </label>
                   <label className="catalog-wide">
-                    description
+                    説明<KeyName>description</KeyName>
                     <input
                       className="form-control form-control-sm"
                       value={e.description ?? ""}
@@ -149,7 +150,7 @@ export function ErrorCatalogPanel({ group, onChange, expanded: expandedProp, onE
                     />
                   </label>
                   <label className="catalog-wide">
-                    exceptionTypeRef
+                    例外の型<KeyName>exceptionTypeRef</KeyName>
                     <ReferenceCompletionInput
                       className="form-control form-control-sm"
                       value={e.exceptionTypeRef ?? ""}

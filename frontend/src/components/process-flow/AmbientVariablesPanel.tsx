@@ -8,6 +8,7 @@
 import { useState } from "react";
 import type { ProcessFlow, StructuredField, FieldType, Identifier } from "../../types/v3";
 import { EmptyState } from "../common/EmptyState";
+import { KeyName } from "../common/KeyName";
 
 interface Props {
   group: ProcessFlow;
@@ -95,7 +96,7 @@ export function AmbientVariablesPanel({ group, onChange, expanded: expandedProp,
                 </div>
                 <div className="catalog-row-fields">
                   <label>
-                    name
+                    名前<KeyName>name</KeyName>
                     <input
                       className="form-control form-control-sm"
                       value={v.name}
@@ -103,7 +104,7 @@ export function AmbientVariablesPanel({ group, onChange, expanded: expandedProp,
                     />
                   </label>
                   <label>
-                    type
+                    型<KeyName>type</KeyName>
                     <input
                       list="ambient-variables-type-list"
                       className="form-control form-control-sm"
@@ -129,7 +130,7 @@ export function AmbientVariablesPanel({ group, onChange, expanded: expandedProp,
                     />
                   </label>
                   <label className="catalog-wide">
-                    description
+                    説明<KeyName>description</KeyName>
                     <input
                       className="form-control form-control-sm"
                       value={v.description ?? ""}

@@ -61,6 +61,7 @@ import { showToast } from "../../utils/toast";
 import { EntityMarkerSection } from "../common/EntityMarkerSection";
 import { authoringWithMarkers } from "../../utils/markerDoc";
 import { LoadingBlock } from "../common/LoadingBlock";
+import { KeyName } from "../common/KeyName";
 
 const MATURITY_OPTIONS: Maturity[] = ["draft", "provisional", "committed"];
 const MATURITY_LABELS: Record<Maturity, string> = {
@@ -337,15 +338,15 @@ export function PageLayoutEditor() {
     const name = newRegionName.trim();
     if (!name) return;
     if (!/^[a-z][a-zA-Z0-9_-]*$/.test(name)) {
-      setRegionNameError("region 名は英小文字で始まり、英数字・_ ・- のみ使用できます");
+      setRegionNameError("領域の名前は英小文字で始まり、英数字・_ ・- のみ使用できます");
       return;
     }
     if (name === "content") {
-      setRegionNameError("content は既存データ互換 alias です。新規 content slot は canonical 名 main を使用してください");
+      setRegionNameError("領域名 content は古い名前です。本文の領域には main を使ってください");
       return;
     }
     if (regionNames.has(name)) {
-      setRegionNameError(`region 名 "${name}" は既に存在します`);
+      setRegionNameError(`領域の名前 "${name}" は既に使われています`);
       return;
     }
     setRegionNameError("");
@@ -525,10 +526,10 @@ export function PageLayoutEditor() {
               disabled={isReadonly || isDirty}
               title={
                 isReadonly
-                  ? "編集モードに切り替えてから id を変更できます"
+                  ? "編集モードに切り替えてから ID を変更できます"
                   : isDirty
-                  ? "未保存の変更があります。保存または破棄してから id を変更してください"
-                  : "id を変更 (rename refactor)"
+                  ? "未保存の変更があります。保存または破棄してから ID を変更してください"
+                  : "ID を変更 (参照している設計もまとめて書き換えます)"
               }
               data-testid="rename-entity-open-btn-page-layout"
             >
@@ -628,7 +629,7 @@ export function PageLayoutEditor() {
             <div className="plm-pattern-description">
               <span>{currentPattern.description}</span>
               <small>
-                <code>main</code> は各 page Screen の本文が入る content slot です。
+                <code>main</code> は、各ページの本文が入る領域です。
               </small>
             </div>
           </div>
@@ -661,7 +662,7 @@ export function PageLayoutEditor() {
           {orphanAssignments.length > 0 && (
             <div className="tbl-editor-hint warning" data-testid="page-layout-orphan-assignments">
               <i className="bi bi-exclamation-triangle" />
-              {" "}存在しない region または content slot への assignment があります:
+              {" "}無くなった領域、または本文の領域への割り当てがあります:
               {" "}{orphanAssignments.map(([regionName]) => regionName).join(", ")}
             </div>
           )}
@@ -691,7 +692,7 @@ export function PageLayoutEditor() {
                 >
                   <div className="plm-region-label">
                     <code>{region.name}</code>
-                    {isContentSlotRegion(region.name) && <span>content slot</span>}
+                    {isContentSlotRegion(region.name) && <span>本文の領域</span>}
                   </div>
                   {isContentSlotRegion(region.name) ? (
                     <div className="plm-content-preview" data-testid="page-layout-content-slot-preview">
@@ -744,17 +745,17 @@ export function PageLayoutEditor() {
         {/* ─── Regions ──────────────────────────────────────────────── */}
         <section className="tbl-editor-section">
           <h3 className="tbl-editor-section-title">
-            Regions <span className="tbl-editor-badge">{(pl.regions ?? []).length}</span>
+            領域 <KeyName>Regions</KeyName> <span className="tbl-editor-badge">{(pl.regions ?? []).length}</span>
           </h3>
           <p className="tbl-editor-section-desc">
             予約名: <code>header</code> / <code>sidebar</code> / <code>footer</code> / <code>main</code>。
-            <code>main</code> / <code>content</code> は page Screen 本文が嵌まる content slot。
+            <code>main</code> / <code>content</code> は、ページの本文が入る領域です。
           </p>
           <table className="tbl-inline-table">
             <thead>
               <tr>
                 <th style={{ width: "36px" }} />
-                <th>region 名</th>
+                <th>領域の名前</th>
                 <th>説明</th>
                 <th style={{ width: "80px" }} />
               </tr>
@@ -777,7 +778,7 @@ export function PageLayoutEditor() {
                     } else if (e.key === "Delete") {
                       e.preventDefault();
                       // 削除ボタンと同じ: content slot (本文が嵌まる region) は削除できない
-                      if (isContentSlotRegion(region.name)) { showToast("content slot の region は削除できません", "info"); return; }
+                      if (isContentSlotRegion(region.name)) { showToast("本文の領域は削除できません", "info"); return; }
                       handleRemoveRegion(region.name);
                     }
                   }}
@@ -805,7 +806,7 @@ export function PageLayoutEditor() {
                   <td>
                     <code className="region-name-code">{region.name}</code>
                     {RESERVED_REGION_NAMES.includes(region.name) && (
-                      <span className="tbl-reserved-badge" title="予約 region">予約</span>
+                      <span className="tbl-reserved-badge" title="予約された領域の名前">予約</span>
                     )}
                   </td>
                   <td>
@@ -823,7 +824,7 @@ export function PageLayoutEditor() {
                       className="tbl-icon-btn danger"
                       onClick={() => handleRemoveRegion(region.name)}
                       disabled={isReadonly || isContentSlotRegion(region.name)}
-                      title={isContentSlotRegion(region.name) ? "content slot は削除できません" : "削除"}
+                      title={isContentSlotRegion(region.name) ? "本文の領域は削除できません" : "削除"}
                     >
                       <i className="bi bi-trash" />
                     </button>
@@ -840,7 +841,7 @@ export function PageLayoutEditor() {
                   type="text"
                   value={newRegionName}
                   onChange={(e) => { setNewRegionName(e.target.value); setRegionNameError(""); }}
-                  placeholder="region 名 (例: breadcrumb)"
+                  placeholder="領域の名前 (例: breadcrumb)"
                   className={`tbl-input tbl-input-sm${regionNameError ? " input-error" : ""}`}
                   onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) handleAddRegion(); }}
                 />
@@ -869,24 +870,24 @@ export function PageLayoutEditor() {
         {/* ─── Assignments ──────────────────────────────────────────── */}
         <section className="tbl-editor-section">
           <h3 className="tbl-editor-section-title">
-            Assignments <span className="tbl-editor-badge">{Object.keys(pl.assignments ?? {}).length}</span>
+            割り当て <KeyName>Assignments</KeyName> <span className="tbl-editor-badge">{Object.keys(pl.assignments ?? {}).length}</span>
           </h3>
           <p className="tbl-editor-section-desc">
-            各 region に割り当てる gadget Screen を指定します。
-            content slot は page Screen 本文が嵌まるため割り当て対象外です。
+            各領域に置くガジェット (部品の画面) を選びます。
+            本文の領域には、ページの本文が入るため、選べません。
           </p>
           {gadgetScreens.length === 0 && (
             <div className="tbl-editor-hint">
               <i className="bi bi-info-circle" />
-              {" "}割り当て可能な gadget Screen がありません。
-              画面一覧で purpose = gadget の画面を作成してください。
+              {" "}置けるガジェットがまだありません。
+              「ガジェット一覧」でガジェットを作ってください。
             </div>
           )}
           <table className="tbl-inline-table">
             <thead>
               <tr>
-                <th>region</th>
-                <th>割り当て gadget Screen</th>
+                <th>領域</th>
+                <th>置くガジェット</th>
               </tr>
             </thead>
             <tbody>

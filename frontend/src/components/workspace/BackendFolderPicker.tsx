@@ -16,7 +16,8 @@
  *
  * 関連: docs/spec/path-conventions.md §8
  */
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { browseFs, type FsEntry, type BrowseFsResult } from "../../store/workspaceStore";
 
 export interface BackendFolderPickerProps {
@@ -59,6 +60,10 @@ export function BackendFolderPicker({ initialPath, onSelect, onClose }: BackendF
     return () => { cancelled = true; };
   }, [initialPath, navigate]);
 
+  // Esc で閉じる・フォーカスを中に閉じ込める (共通の部品。いちばん上のダイアログだけが Esc で閉じ、日本語の変換中は閉じない)
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true, onClose);
+
   const handleEntryClick = (entry: FsEntry) => {
     if (!entry.isDir || !data) return;
     const next = joinPath(data.path, entry.name);
@@ -81,6 +86,10 @@ export function BackendFolderPicker({ initialPath, onSelect, onClose }: BackendF
       data-testid="backend-folder-picker-overlay"
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="フォルダを選択"
         className="tbl-modal"
         onClick={(e) => e.stopPropagation()}
         style={{ maxWidth: "640px", width: "90vw" }}

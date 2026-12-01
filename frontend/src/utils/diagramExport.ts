@@ -4,7 +4,6 @@
  * - 印刷: PNG を、用紙・向きを決めた印刷用の枠に入れて、印刷ダイアログを開く (1 ページに収める。ページ分割はしない)
  * 画像化は html2canvas (画面の見た目をそのまま描く)。
  */
-import html2canvas from "html2canvas";
 import { hasColorFunction, replaceColorFunctions } from "./cssColor";
 
 /**
@@ -63,6 +62,8 @@ export function resolveCssColor(name: string, fallback: string): string {
 export async function diagramToPngDataUrl(root: HTMLElement, bounds: Bounds, scale = 2): Promise<string> {
   const b = paddedBounds(bounds);
   const bg = resolveCssColor("--hm-surface", "#ffffff");
+  // 画像にするライブラリ (約 320 kB) は、書き出すときに初めて読む。図の画面を開くたびに読むと、書き出さない人にも読ませることになる (#1611)
+  const { default: html2canvas } = await import("html2canvas");
   const canvas = await html2canvas(root, {
     backgroundColor: bg, scale, logging: false, useCORS: true, width: b.width, height: b.height, windowWidth: b.width, windowHeight: b.height,
     onclone: (doc) => {

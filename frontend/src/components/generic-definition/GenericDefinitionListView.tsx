@@ -25,6 +25,7 @@ import { makeTabId, openTab } from "../../store/tabStore";
 import { DataList, type DataListColumn } from "../common/DataList";
 import { ListViewBar } from "../common/ListViewBar";
 import { FilterBar } from "../common/FilterBar";
+import { EmptyState } from "../common/EmptyState";
 import { SortBar } from "../common/SortBar";
 import { ViewModeToggle, type ViewMode } from "../common/ViewModeToggle";
 import { useListSelection } from "../../hooks/useListSelection";
@@ -435,6 +436,15 @@ export function GenericDefinitionListView() {
             layout={viewMode === "card" ? "grid" : "list"}
             renderCard={renderCard}
             openHint onActivate={(item) => handleActivate(item)}
+            emptyMessage={
+              <EmptyState
+                compact
+                noun={label}
+                filtered={items.length > 0}
+                hint="右上の「新規作成」から作れます。"
+                onClear={() => { setFilterQuery(""); filter.clearFilter(); }}
+              />
+            }
             onContextMenu={(e, item) => {
               e.preventDefault();
               if (item) setContextMenu({ x: e.clientX, y: e.clientY, name: item.name });

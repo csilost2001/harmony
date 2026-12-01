@@ -208,7 +208,7 @@ export function LayoutPalette({ editable, nodes, items, tables, selectedId, onAd
 
       {tab === "tables" && (
         <div className="sld-left-body">
-          {tables.length === 0 ? <p className="sld-hint">テーブル定義がありません。</p> : (
+          {tables.length === 0 ? <p className="sld-hint">テーブルがまだありません。「テーブル一覧」でテーブルを作ると、ここからカラムを画面に置けます。</p> : (
             <>
               <label className="sld-field-label" htmlFor="sld-table-select">テーブル</label>
               <select id="sld-table-select" className="sld-input" value={table?.id ?? ""} onChange={(e) => setTableId(e.target.value)}>
@@ -242,7 +242,7 @@ export function LayoutPalette({ editable, nodes, items, tables, selectedId, onAd
       {tab === "outline" && (
         <div className="sld-left-body">
           <Outline nodes={nodes} depth={0} selectedId={selectedId} onSelect={onSelect} items={items} components={components} />
-          {nodes.length === 0 && <p className="sld-hint">部品がまだありません。</p>}
+          {nodes.length === 0 && <p className="sld-hint">部品がまだありません。「部品」タブから中央の画面へドラッグして置くと、ここに構成が出ます。</p>}
         </div>
       )}
     </aside>

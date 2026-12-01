@@ -11,6 +11,7 @@ import { useWorkspacePath } from "../../../hooks/useWorkspacePath";
 import type { MarkerKind } from "../../../types/v3";
 import { mcpBridge } from "../../../mcp/mcpBridge";
 import { markerEntityRoute, summarizeMarkerItems, ageDays, type MarkerItem } from "../../../utils/markerOverview";
+import { loadFailureText } from "../../../utils/errorText";
 
 const KIND_LABEL: Record<MarkerKind, string> = {
   chat: "チャット",
@@ -45,7 +46,7 @@ export function MarkersSummaryPanel() {
         const r = await mcpBridge.request("listAllMarkers", { unresolvedOnly: true }) as { items?: MarkerItem[] } | null;
         if (!cancelled) { setItems(r?.items ?? []); setError(null); }
       } catch (e) {
-        if (!cancelled) setError(String(e));
+        if (!cancelled) setError(loadFailureText("マーカーの件数を集計", e));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -57,7 +58,7 @@ export function MarkersSummaryPanel() {
     return () => { cancelled = true; clearTimeout(timer); unsubs.forEach((u) => u()); unsubStatus(); };
   }, []);
 
-  if (error) return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> 集計失敗: {error}</div>;
+  if (error) return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> {error}</div>;
 
   const summary = summarizeMarkerItems(items);
   const open = (type: MarkerItem["entityType"], id: string) => navigate(wsPath(markerEntityRoute(type, id)));

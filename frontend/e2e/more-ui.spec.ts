@@ -152,7 +152,7 @@ test.describe("more-ui (#244)", { tag: ["@regression"] }, () => {
       await expect(panel).toBeVisible();
       await panel.locator("button[title*='表形式']").click();
       await panel.getByRole("button", { name: /フィールド追加/ }).click();
-      const nameInput = panel.locator('input[placeholder="name"]').first();
+      const nameInput = panel.locator('input[placeholder="名前 (英字)"]').first();
       await expect(nameInput).toBeVisible();
       await nameInput.fill("userId");
       await expect(nameInput).toHaveValue("userId");

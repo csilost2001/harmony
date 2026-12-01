@@ -92,7 +92,7 @@ export function ColumnsSection({
         <table className="vd-editor-columns-table">
           <thead>
             <tr>
-              <th>name <span className="vd-editor-required">*</span></th>
+              <th title="name">名前 <span className="vd-editor-required">*</span></th>
               {currentLevel !== 3 && (
                 <>
                   <th title={currentLevel === 2 ? "from / joins[] のテーブルから選択" : "参照テーブル"}>
@@ -102,13 +102,13 @@ export function ColumnsSection({
                 </>
               )}
               <th>表示名</th>
-              <th>type <span className="vd-editor-required">*</span></th>
+              <th title="type">型 <span className="vd-editor-required">*</span></th>
               <th>書式</th>
               <th>幅</th>
-              <th>align</th>
-              <th title="ソート可能">sort</th>
-              <th title="フィルタ可能">filter</th>
-              <th>linkTo</th>
+              <th title="align">寄せ</th>
+              <th title="sort (並べ替えできる)">並べ替え</th>
+              <th title="filter (絞り込みできる)">絞り込み</th>
+              <th title="linkTo">リンク先</th>
               <th>操作</th>
             </tr>
           </thead>

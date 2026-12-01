@@ -83,7 +83,7 @@ describe("CodexSettingsView", () => {
     mockAccountRead(new Error("internal something"), true);
     renderView();
     await waitFor(() =>
-      expect(screen.getByText(/想定外のエラーが発生しました/)).toBeInTheDocument()
+      expect(screen.getByText(/Codex の状態を確かめられませんでした/)).toBeInTheDocument()
     );
   });
 });

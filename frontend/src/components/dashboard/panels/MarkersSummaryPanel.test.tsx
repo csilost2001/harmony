@@ -50,6 +50,6 @@ describe("MarkersSummaryPanel (全設計)", () => {
   it("読み込みに失敗したら、失敗を出す", async () => {
     request.mockImplementation(() => Promise.reject(new Error("つながりません")));
     mount();
-    expect(await screen.findByText(/集計失敗/)).toBeInTheDocument();
+    expect(await screen.findByText(/マーカーの件数を集計できませんでした/)).toBeInTheDocument();
   });
 });

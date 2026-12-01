@@ -41,7 +41,7 @@ import {
 
 export type WorkspaceInspectResult =
   | { status: "ready"; path: string; name: string | null }
-  | { status: "needsInit"; path: string }
+  | { status: "needsInit"; path: string; empty?: boolean }
   | { status: "notFound"; path: string }
   /** repairable: 原因が、最上位の旧形式の項目 (tables / updatedAt など) だけで、designer__repair_registry で取り除いて直せる */
   | { status: "invalid"; path: string; reason: string; repairable?: true };
@@ -123,8 +123,9 @@ export async function inspectWorkspacePath(folderPath: string): Promise<Workspac
   }
   const harmonyResult = await readHarmonyAt(abs);
   if (harmonyResult === null) {
-    // harmony.json が存在しない → needsInit
-    return { status: "needsInit", path: abs };
+    // harmony.json が存在しない → needsInit。フォルダが空かどうかも返す (画面が、空でないフォルダに「フォルダは空です」と出さないように)
+    const entries = await fs.readdir(abs).catch(() => [] as string[]);
+    return { status: "needsInit", path: abs, empty: entries.length === 0 };
   }
   if ("error" in harmonyResult) {
     // JSON parse 失敗

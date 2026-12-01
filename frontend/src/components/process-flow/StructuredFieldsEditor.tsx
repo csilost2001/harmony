@@ -217,7 +217,7 @@ export function StructuredFieldsEditor({ label, fields, onChange, onCommit, plac
             <tbody>
               {isStructured && fields.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="structured-fields-empty">フィールドなし</td>
+                  <td colSpan={7} className="structured-fields-empty">項目がまだありません。下の「フィールド追加」{onPickScreenItem ? "か「画面項目から追加」" : ""}で足します。</td>
                 </tr>
               )}
               {isStructured && fields.map((f, i) => (
@@ -238,7 +238,7 @@ export function StructuredFieldsEditor({ label, fields, onChange, onCommit, plac
                       value={f.name}
                       onChange={(e) => updateField(i, { name: e.target.value as Identifier })}
                       onBlur={() => onCommit?.()}
-                      placeholder="name"
+                      placeholder="名前 (英字)"
                     />
                   </td>
                   <td>
@@ -248,7 +248,7 @@ export function StructuredFieldsEditor({ label, fields, onChange, onCommit, plac
                       value={f.label ?? ""}
                       onChange={(e) => updateField(i, { label: e.target.value || undefined })}
                       onBlur={() => onCommit?.()}
-                      placeholder="label"
+                      placeholder="表示名"
                     />
                   </td>
                   <td>
@@ -279,7 +279,7 @@ export function StructuredFieldsEditor({ label, fields, onChange, onCommit, plac
                       value={f.description ?? ""}
                       onChange={(e) => updateField(i, { description: e.target.value || undefined })}
                       onBlur={() => onCommit?.()}
-                      placeholder="description"
+                      placeholder="説明"
                       title={f.description ?? ""}
                     />
                   </td>

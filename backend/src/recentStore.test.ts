@@ -120,6 +120,38 @@ describe("recentStore", () => {
     expect(r).toBe(false);
   });
 
+  it("listWorkspaces: 最近開いた順 (新しいものが先) で返す。開き直すと先頭に来る。ファイルの中の並びは変えない", async () => {
+    const dir = path.dirname(TMP_FILE);
+    const a = await upsertWorkspace(path.join(dir, "order-a"), "A");
+    await new Promise((r) => setTimeout(r, 5));
+    const b = await upsertWorkspace(path.join(dir, "order-b"), "B");
+    await new Promise((r) => setTimeout(r, 5));
+    const c = await upsertWorkspace(path.join(dir, "order-c"), "C");
+    expect((await listWorkspaces()).workspaces.map((w) => w.id)).toEqual([c.id, b.id, a.id]);
+    await new Promise((r) => setTimeout(r, 5));
+    await upsertWorkspace(path.join(dir, "order-a"), "A"); // A を開き直す
+    expect((await listWorkspaces()).workspaces.map((w) => w.id)).toEqual([a.id, c.id, b.id]);
+    const onDisk = JSON.parse(await fs.readFile(TMP_FILE, "utf-8")) as { workspaces: Array<{ id: string }> };
+    expect(onDisk.workspaces.map((w) => w.id)).toEqual([a.id, b.id, c.id]);
+  });
+
+  it("listDisplayWorkspaces (画面が呼ぶ一覧) も、最近開いた順で返す。7 件あれば、先頭の 5 件は新しい 5 件", async () => {
+    const dir = path.dirname(TMP_FILE);
+    const ids: string[] = [];
+    for (let i = 0; i < 7; i++) {
+      const ws = path.join(dir, `disp-${i}`);
+      await fs.mkdir(ws, { recursive: true });
+      await fs.writeFile(path.join(ws, "harmony.json"), "{}"); // 一覧に出るのは、harmony.json のあるものだけ
+      ids.push((await upsertWorkspace(ws, `WS${i}`)).id);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const shown = (await listDisplayWorkspaces()).workspaces.map((w) => w.id);
+    expect(shown).toEqual([...ids].reverse());
+    // 画面は先頭の 5 件を「最近使ったワークスペース」に出す。古い 2 件 (最初に足した 2 件) は入らない
+    expect(shown.slice(0, 5)).not.toContain(ids[0]);
+    expect(shown.slice(0, 5)).not.toContain(ids[1]);
+  });
+
   it("listWorkspaces: 全件 + lastActiveId を返す", async () => {
     const e1 = await upsertWorkspace("/tmp/ws1", "WS1");
     await upsertWorkspace("/tmp/ws2", "WS2");

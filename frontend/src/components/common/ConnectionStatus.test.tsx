@@ -63,6 +63,7 @@ describe("接続できないために失敗した操作の知らせ", () => {
   it("接続に関する失敗かどうかを判定する", () => {
     expect(isConnectionError(new Error("wsBridge に接続されていません"))).toBe(true);
     expect(isConnectionError(new Error("WebSocket が切断されました"))).toBe(true);
+    expect(isConnectionError(new Error("tableStore: backend が初期化されていません (wsBridge 未接続)"))).toBe(true);
     expect(isConnectionError(new Error("別のエラー"))).toBe(false);
     expect(isConnectionError(undefined)).toBe(false);
   });

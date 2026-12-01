@@ -373,10 +373,10 @@ export function SequenceEditor() {
               disabled={isReadonly || isDirty}
               title={
                 isReadonly
-                  ? "編集モードに切り替えてから id を変更できます"
+                  ? "編集モードに切り替えてから ID を変更できます"
                   : isDirty
-                  ? "未保存の変更があります。保存または破棄してから id を変更してください"
-                  : "id を変更 (rename refactor)"
+                  ? "未保存の変更があります。保存または破棄してから ID を変更してください"
+                  : "ID を変更 (参照している設計もまとめて書き換えます)"
               }
               data-testid="rename-entity-open-btn-sequence"
             >
@@ -441,9 +441,9 @@ export function SequenceEditor() {
                 disabled={isReadonly}
               >
                 <option value="">（未指定）</option>
-                <option value="draft">draft（下書き）</option>
-                <option value="provisional">provisional（暫定）</option>
-                <option value="committed">committed（確定）</option>
+                <option value="draft">下書き</option>
+                <option value="provisional">暫定</option>
+                <option value="committed">確定</option>
               </select>
             </label>
             <label className="tbl-field">

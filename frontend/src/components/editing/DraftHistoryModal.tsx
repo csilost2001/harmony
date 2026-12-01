@@ -310,7 +310,7 @@ export function DraftHistoryModal({
           {!loading && !error && history.length === 0 && versions.length === 0 && (
             <p className="text-muted text-center py-3">
               <i className="bi bi-inbox me-2" />
-              履歴がありません。
+              戻せる版はまだありません。編集を破棄・保存・引き継ぎしたときの内容が、ここに残ります。
             </p>
           )}
 

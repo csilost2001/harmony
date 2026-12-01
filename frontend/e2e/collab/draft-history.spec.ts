@@ -149,7 +149,7 @@ test.describe("draft history 7 日保持 UI (#893)", { tag: ["@regression"] }, (
     await openHistoryModal(page);
     const modal = page.getByTestId("draft-history-modal");
     await expect(modal).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText("履歴がありません")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(/戻せる版はまだありません/)).toBeVisible({ timeout: 5000 });
     // Esc で閉じる
     await page.keyboard.press("Escape");
     await expect(modal).not.toBeVisible({ timeout: 3000 });

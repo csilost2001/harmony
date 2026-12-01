@@ -76,6 +76,7 @@ const routes = [
   ["document", "/document"],
   ["analysis", "/analysis"],
   ["operations", "/operations"],
+  ["markers", "/markers"],
   ["report-list", "/report/list"],
   ["report-edit", `/report/edit/${firstId("reports") ?? "delivery-note"}`],
   ["business-flow-list", "/business-flow/list"],
