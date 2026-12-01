@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>test viewpoints</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>test viewpoints</title><meta name="description" content="テスト観点表 (画面入力の正常・異常・境界値を項目の制約から導出、処理の観点に ID を付与。CSV / JSON / Markdown に書き出し)"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
       // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
       if (localStorage.getItem('theme') === 'light') {
         document.documentElement.classList.remove('dark');
@@ -128,7 +128,12 @@
 
 <table><thead><tr><th>出力</th><th>内容</th></tr></thead><tbody><tr><td>設計書の付録「テスト観点 (画面入力)」</td><td>画面ごとの表。要確認事項の後ろに置き、章番号は動かさない。入力のある画面があるときだけ出る。処理の観点は従来どおり各処理の節</td></tr><tr><td>MCP: <code>designer__get_test_viewpoints</code></td><td>同じ表を AI が直接取得する (<code>screenIds</code> / <code>flowIds</code> で絞る、<code>format: csv</code> も可)。既定は json (入力値つき)</td></tr><tr><td><code>npm run export:tests -- &#x3C;workspace> [--format csv|json|md] [--out &#x3C;file>] [--screen &#x3C;id>] [--flow &#x3C;id>]</code></td><td>画面入力と処理をまとめた表。既定は CSV (UTF-8 BOM つきで Excel で開ける)。json は機械処理・AI の入力用 (入力値つき)</td></tr></tbody></table>
 <h2 id="5-テストコードの書き方-ai">5. テストコードの書き方 (AI)</h2>
-<p><code>/generate-tests</code> のとき、<code>npm run export:tests -- &#x3C;workspace> --format json</code> の結果を入力にすると、観点と入力値・期待結果が決まっているため、画面の実装に合わせたセレクタを当てはめるだけで済む。テストの名前には観点表の ID を入れ、設計とテストを対応づける (<code>cart.addQuantity.max-over</code> など)。</p>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+<p><code>/generate-tests</code> のとき、<code>npm run export:tests -- &#x3C;workspace> --format json</code> の結果を入力にすると、観点と入力値・期待結果が決まっているため、画面の実装に合わせたセレクタを当てはめるだけで済む。テストの名前には観点表の ID を入れ、設計とテストを対応づける (<code>cart.addQuantity.max-over</code> など)。</p>
+<h3 id="id-を書く約束と覆い方の確認">ID を書く約束と、覆い方の確認</h3>
+<ul>
+<li>テストの名前かコメントに、観点表の ID をそのまま書く (<code>cart-add.act-001.TV-01</code>、<code>cart.addQuantity.max-over</code>)。<code>designer__check_test_coverage</code> / <code>npm run check:generation -- &#x3C;workspace> --coverage</code> は、<strong>記録された (<code>record_generation</code>) テストの本文に ID の文字列があるか</strong>で、覆っているかを数える。ID を書いていないテストは、覆っていないと数える</li>
+<li>設計を直したあとに、影響のある観点だけを作り直すときは <code>designer__get_test_viewpoints</code> の <code>since</code> (その時刻より後に変わった画面・処理フローの観点だけ。規約 — 上限値・正規表現・メッセージ — の変更で変わる観点は拾わないので、規約を直したときは全部を作り直す)</li>
+</ul>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
       // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
       document.getElementById('theme-toggle')?.addEventListener('click', () => {
         document.documentElement.classList.toggle('dark');

@@ -7,7 +7,7 @@
 🔍 検索
 </button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
 🌓
-</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> セットアップ </div> <ul class="space-y-0.5"> <li> <a href="../../setup/dev-containers/" class="sidebar-link"> Dev Containers (推奨) </a> </li><li> <a href="../../setup/compose-runtime/" class="sidebar-link active"> Compose runtime </a> </li><li> <a href="../../setup/wsl2-native/" class="sidebar-link"> WSL2 native (代替) </a> </li><li> <a href="../../setup/distribution-roadmap/" class="sidebar-link"> Docker image 配布 </a> </li><li> <a href="../../setup/customer-project-agents-template/" class="sidebar-link"> Customer AGENTS template </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="harmony-を-compose-で起動する">Harmony を Compose で起動する</h1>
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> セットアップ </div> <ul class="space-y-0.5"> <li> <a href="../../setup/dev-containers/" class="sidebar-link"> Dev Containers (推奨) </a> </li><li> <a href="../../setup/compose-runtime/" class="sidebar-link active"> Compose runtime </a> </li><li> <a href="../../setup/app-devcontainer-sidecar/" class="sidebar-link"> 業務アプリに Harmony を同居 </a> </li><li> <a href="../../setup/wsl2-native/" class="sidebar-link"> WSL2 native (代替) </a> </li><li> <a href="../../setup/distribution-roadmap/" class="sidebar-link"> Docker image 配布 </a> </li><li> <a href="../../setup/customer-project-agents-template/" class="sidebar-link"> Customer AGENTS template </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="harmony-を-compose-で起動する">Harmony を Compose で起動する</h1>
 <p>Harmony を <strong>開発せず、設計ツールとして起動して使う</strong> 場合の手順。Harmony 本体のコードを編集する開発者は <a href="../../setup/dev-containers/"><code>dev-containers.md</code></a> を使う。</p>
 <h2 id="判断表">判断表</h2>
 
@@ -40,7 +40,12 @@
 
 
 
-<table><thead><tr><th>目的</th><th>使うもの</th><th>コマンド</th></tr></thead><tbody><tr><td>Harmony 本体を開発する</td><td>VS Code Dev Containers</td><td><code>npm run backend</code> + <code>npm run frontend</code></td></tr><tr><td>Harmony を GUI ツールとして使う</td><td>Docker Compose</td><td><code>docker compose up</code></td></tr><tr><td>Docker ではなく Podman で使う</td><td>Podman Compose</td><td><code>podman compose up</code></td></tr><tr><td>image を作る maintainer 作業</td><td>host の Docker / Podman</td><td><code>bash scripts/build-harmony-image.sh local</code></td></tr></tbody></table>
+
+
+
+
+
+<table><thead><tr><th>目的</th><th>使うもの</th><th>コマンド</th></tr></thead><tbody><tr><td>Harmony 本体を開発する</td><td>VS Code Dev Containers</td><td><code>npm run backend</code> + <code>npm run frontend</code></td></tr><tr><td>Harmony を GUI ツールとして使う</td><td>Docker Compose</td><td><code>docker compose up</code></td></tr><tr><td>Docker ではなく Podman で使う</td><td>Podman Compose</td><td><code>podman compose up</code></td></tr><tr><td>image を作る maintainer 作業</td><td>host の Docker / Podman</td><td><code>bash scripts/build-harmony-image.sh local</code></td></tr><tr><td>外の業務アプリの開発コンテナと一緒に Harmony を使う (MCP で設計・生成)</td><td>Dev Containers (compose 形式、dev + harmony)</td><td><a href="../../setup/app-devcontainer-sidecar/"><code>app-devcontainer-sidecar.md</code></a></td></tr></tbody></table>
 <p>Compose は複数コンテナ専用ではなく、単一コンテナの起動設定をファイル化する用途にも使う。Harmony の配布 runtime は 1 container なので、<code>compose.yml</code> は長い <code>docker run</code> を利用者に打たせないための起動レシピ。</p>
 <h2 id="前提">前提</h2>
 <ul>
@@ -52,6 +57,15 @@
 <pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="bash"><code><span class="line"><span style="color:#6F42C1;--shiki-dark:#F69D50">bash</span><span style="color:#032F62;--shiki-dark:#96D0FF"> scripts/build-harmony-image.sh</span><span style="color:#032F62;--shiki-dark:#96D0FF"> local</span></span></code></pre>
 <p>Podman で build する場合:</p>
 <pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="bash"><code><span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">CONTAINER_ENGINE</span><span style="color:#D73A49;--shiki-dark:#F47067">=</span><span style="color:#032F62;--shiki-dark:#96D0FF">podman</span><span style="color:#6F42C1;--shiki-dark:#F69D50"> bash</span><span style="color:#032F62;--shiki-dark:#96D0FF"> scripts/build-harmony-image.sh</span><span style="color:#032F62;--shiki-dark:#96D0FF"> local</span></span></code></pre>
+<h3 id="image-に残る版の記録-1577">image に残る版の記録 (#1577)</h3>
+<p>build script は、作った時点の commit (完全な SHA)・ブランチ・コミットしていない変更の有無・作った日時 (UTC)・取得元 (<code>origin</code> が GitHub のときの <code>owner/repo</code>) を build-arg で渡し、image に次の 2 つで残す。git の作業コピーでないとき (git が無い・<code>.git</code> が無い) は空で渡し、image は作れるが記録は残らない。</p>
+<ul>
+<li>OCI の label: <code>org.opencontainers.image.revision</code> / <code>created</code> / <code>source</code> (<code>docker inspect &#x3C;image></code> で読める)</li>
+<li><code>/app/build-info.json</code>: <code>{ "commit", "branch", "dirty", "builtAt", "repo" }</code> (空の項目は書かない)</li>
+</ul>
+<p>作る前に、「main ではなくブランチ X から作る」「コミットしていない変更がある」ときは注意を表示する。作った image を起動すると、画面「連携と運用 → 版と更新」に、配布 image・commit・作った日時・取得元が出る。main 以外のブランチ・コミットしていない変更から作った image は ⚠ の注意が出る。「更新を確認する」を押すと、記録した commit を GitHub の main と比べて「main より N commit 古い」を表示する (GitHub への読み取りの問い合わせだけ。認証なし)。AI (MCP) からは <code>designer__workspace_status</code> の <code>harmony</code> と <code>designer__check_harmony_update</code>。仕様: <a href="../../spec/integration-ops/">integration-ops.md</a> §14。</p>
+<p>リリースノート (画面「版と更新」に出る一覧) は、commit 済みの <code>docs/release-notes.md</code> ではなく、<strong>作るときの履歴 (<code>HEAD</code> まで) から作り直して</strong> image に入れる。commit 済みのファイルは、その PR 自身の題名を含められず、いつも 1 つ遅れるため。build script が <code>node scripts/release/notes.mjs --ref HEAD --stdout</code> の出力を一時フォルダ (終わったら消す) に書き、<code>--build-context releasenotes=&#x3C;フォルダ></code> で渡す (Dockerfile の <code>FROM scratch AS releasenotes</code> の段と差し替わる)。<strong><code>docker build</code> だけで作ると、commit 済みのファイルのまま</strong>になる (最新のリリースノートが欲しいときは、build script で作る)。git・node が無いとき、<code>--build-context</code> に対応しない engine のときは、注意を出して commit 済みのファイルで作る。podman は、<code>build --help</code> に <code>--build-context</code> があれば同じように渡す (新しい版のみ。無ければ commit 済みのファイル)。ブランチから作ると、ブランチの commit の題名も並ぶ。</p>
+<p><strong>注意</strong>: 記録されるのは commit だけで、コミットしていない変更の中身は残らない。配布用の image は、変更をコミットした <code>main</code> (または PR のブランチ) から作る。</p>
 <h2 id="起動">起動</h2>
 <p>local default のまま起動する:</p>
 <pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="bash"><code><span class="line"><span style="color:#6F42C1;--shiki-dark:#F69D50">bash</span><span style="color:#032F62;--shiki-dark:#96D0FF"> scripts/build-harmony-image.sh</span><span style="color:#032F62;--shiki-dark:#96D0FF"> local</span></span>
@@ -102,7 +116,12 @@
 
 
 
-<table><thead><tr><th>変数</th><th>既定値</th><th>用途</th></tr></thead><tbody><tr><td><code>HARMONY_IMAGE</code></td><td><code>ghcr.io/csilost2001/harmony:local</code></td><td>起動する image。local default は事前 build 必須</td></tr><tr><td><code>HARMONY_PORT</code></td><td><code>5179</code></td><td>host 側公開 port</td></tr><tr><td><code>HARMONY_WORKSPACES</code></td><td><code>./workspaces</code></td><td>host 側 workspace directory</td></tr><tr><td><code>HARMONY_WORKSPACES_MOUNT_OPTIONS</code></td><td>empty</td><td>Podman + SELinux 用 mount option</td></tr></tbody></table>
+
+
+
+
+
+<table><thead><tr><th>変数</th><th>既定値</th><th>用途</th></tr></thead><tbody><tr><td><code>HARMONY_IMAGE</code></td><td><code>ghcr.io/csilost2001/harmony:local</code></td><td>起動する image。local default は事前 build 必須</td></tr><tr><td><code>HARMONY_PORT</code></td><td><code>5179</code></td><td>host 側公開 port</td></tr><tr><td><code>HARMONY_UI_URL</code></td><td><code>http://localhost:${HARMONY_PORT}</code></td><td>「ブラウザで開いてください」と MCP のエラーに添える URL。通常は変えない (<code>HARMONY_PORT</code> に追従する)。別のホスト名で開く場合だけ指定</td></tr><tr><td><code>HARMONY_WORKSPACES</code></td><td><code>./workspaces</code></td><td>host 側 workspace directory</td></tr><tr><td><code>HARMONY_WORKSPACES_MOUNT_OPTIONS</code></td><td>empty</td><td>Podman + SELinux 用 mount option</td></tr></tbody></table>
 <p>host 側 port を変える例:</p>
 <pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="text"><code><span class="line"><span>HARMONY_PORT=5180</span></span></code></pre>
 <p>起動 URL は <code>http://127.0.0.1:5180/</code> になる。</p>
@@ -130,6 +149,7 @@
 <p>確認内容:</p>
 <ul>
 <li><code>/health</code></li>
+<li>配布 image には HEALTHCHECK が入っている (<code>/health</code> に応答があるか。30 秒ごと・起動後 30 秒は猶予)。<code>docker ps</code> の STATUS に <code>(healthy)</code> / <code>(unhealthy)</code> が出る。ほかのサービスから <code>depends_on: { harmony: { condition: service_healthy } }</code> で起動を待てる (#1611)</li>
 <li>SPA HTML</li>
 <li><code>/mcp</code> initialize</li>
 <li>host 側からの WebSocket handshake</li>

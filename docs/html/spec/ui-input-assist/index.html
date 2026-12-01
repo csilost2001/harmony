@@ -1,0 +1,119 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>ui input assist</title><meta name="description" content="入力補助 (参照の補完・SQL の表名とカラム名・定義へ移動・検索できる選択・カラムの物理名と型の提案・外部キーの候補・テーブルから画面項目・ID の候補・工程のおすすめ・IME)"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Overview </div> <ul class="space-y-0.5"> <li> <a href="../../spec/readme/" class="sidebar-link"> Spec Index (README) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ProcessFlow </div> <ul class="space-y-0.5"> <li> <a href="../../spec/process-flow-workflow/" class="sidebar-link"> Overview </a> </li><li> <a href="../../spec/process-flow-variables/" class="sidebar-link"> 変数 </a> </li><li> <a href="../../spec/process-flow-expression-language/" class="sidebar-link"> 式言語 </a> </li><li> <a href="../../spec/process-flow-criterion/" class="sidebar-link"> 条件 (Criterion) </a> </li><li> <a href="../../spec/process-flow-runtime-conventions/" class="sidebar-link"> Runtime 規約 </a> </li><li> <a href="../../spec/process-flow-transaction/" class="sidebar-link"> トランザクション </a> </li><li> <a href="../../spec/process-flow-sla/" class="sidebar-link"> SLA </a> </li><li> <a href="../../spec/process-flow-tier-c/" class="sidebar-link"> Tier-C (高可用) </a> </li><li> <a href="../../spec/process-flow-external-system/" class="sidebar-link"> 外部システム </a> </li><li> <a href="../../spec/process-flow-secrets/" class="sidebar-link"> Secrets </a> </li><li> <a href="../../spec/process-flow-env-vars/" class="sidebar-link"> 環境変数 </a> </li><li> <a href="../../spec/process-flow-ai-step-kind/" class="sidebar-link"> AI step kind </a> </li><li> <a href="../../spec/process-flow-testing/" class="sidebar-link"> Testing </a> </li><li> <a href="../../spec/process-flow-maturity/" class="sidebar-link"> 成熟度 (maturity) </a> </li><li> <a href="../../spec/process-flow-extensions/" class="sidebar-link"> 拡張機構 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Schema </div> <ul class="space-y-0.5"> <li> <a href="../../spec/schema-governance/" class="sidebar-link"> Governance (最重要) </a> </li><li> <a href="../../spec/schema-design-principles/" class="sidebar-link"> 設計原則 </a> </li><li> <a href="../../spec/schema-v3-design/" class="sidebar-link"> V3 設計記録 </a> </li><li> <a href="../../spec/spec-package/" class="sidebar-link"> @harmony/spec package </a> </li><li> <a href="../../spec/schema-audit-2026-04-27/" class="sidebar-link"> 監査記録 (2026-04-27) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Screen / Layout / View </div> <ul class="space-y-0.5"> <li> <a href="../../spec/screen-items/" class="sidebar-link"> 画面項目定義 </a> </li><li> <a href="../../spec/design-payload-storage/" class="sidebar-link"> Design payload storage </a> </li><li> <a href="../../spec/page-layout/" class="sidebar-link"> PageLayout </a> </li><li> <a href="../../spec/view-definition/" class="sidebar-link"> ViewDefinition </a> </li><li> <a href="../../spec/list-common/" class="sidebar-link"> 一覧共通仕様 </a> </li><li> <a href="../../spec/multi-editor-puck/" class="sidebar-link"> マルチエディタ (Puck) </a> </li><li> <a href="../../spec/css-framework-switching/" class="sidebar-link"> CSS framework 切替 </a> </li><li> <a href="../../spec/generic-definition-layer/" class="sidebar-link"> 汎用定義レイヤ </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Workspace / Edit Session </div> <ul class="space-y-0.5"> <li> <a href="../../spec/workspace/" class="sidebar-link"> Workspace </a> </li><li> <a href="../../spec/workspace-multi/" class="sidebar-link"> マルチワークスペース </a> </li><li> <a href="../../spec/edit-session-draft/" class="sidebar-link"> Edit session draft </a> </li><li> <a href="../../spec/edit-session-protocol/" class="sidebar-link"> Edit session protocol </a> </li><li> <a href="../../spec/collab-presence/" class="sidebar-link"> 協業 presence (一部 obsolete) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Plugin / Extension </div> <ul class="space-y-0.5"> <li> <a href="../../spec/plugin-system/" class="sidebar-link"> プラグインシステム </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Code Generation / Testing </div> <ul class="space-y-0.5"> <li> <a href="../../spec/code-generation/" class="sidebar-link"> コード生成 </a> </li><li> <a href="../../spec/conversion-guideline-for-ai/" class="sidebar-link"> AI 変換ガイドライン </a> </li><li> <a href="../../spec/react-exporter/" class="sidebar-link"> React Exporter (designer__export_screen) </a> </li><li> <a href="../../spec/e2e-vite-stability/" class="sidebar-link"> E2E Vite 安定性 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Examples </div> <ul class="space-y-0.5"> <li> <a href="../../spec/examples-retail/" class="sidebar-link"> 小売業サンプル </a> </li><li> <a href="../../spec/examples-english-learning/" class="sidebar-link"> 英語学習アプリサンプル </a> </li><li> <a href="../../spec/sample-project-structure/" class="sidebar-link"> サンプル project 構造 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Path / Policy </div> <ul class="space-y-0.5"> <li> <a href="../../spec/path-conventions/" class="sidebar-link"> パス規約 </a> </li><li> <a href="../../spec/draft-state-policy/" class="sidebar-link"> Draft-state policy </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Audit Reports </div> <ul class="space-y-0.5"> <li> <a href="../../spec/_audit-2026-05-17/" class="sidebar-link"> docs/ 監査 (2026-05-17) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Dogfood / Phase Evaluation (Archive) </div> <ul class="space-y-0.5"> <li> <a href="../../spec/phase2-evaluation-2026-04-30/" class="sidebar-link"> Phase 2 評価 </a> </li><li> <a href="../../spec/phase3-evaluation-2026-04-30/" class="sidebar-link"> Phase 3 評価 </a> </li><li> <a href="../../spec/phase4-evaluation-2026-04-30/" class="sidebar-link"> Phase 4 評価 </a> </li><li> <a href="../../spec/dogfood-2026-04-26-finance/" class="sidebar-link"> 金融 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-26-manufacturing/" class="sidebar-link"> 製造 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-27-logistics-create-flow-validation/" class="sidebar-link"> 物流 create-flow 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-27-phase4-retail-validation/" class="sidebar-link"> Phase 4 retail 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-29-phase2-validator-audit/" class="sidebar-link"> Phase 2 validator audit </a> </li><li> <a href="../../spec/dogfood-2026-04-30-phase2-healthcare-welfare/" class="sidebar-link"> Phase 2 医療/福祉 </a> </li><li> <a href="../../spec/dogfood-2026-05-04-english-learning/" class="sidebar-link"> 英語学習 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-05-05-multi-editor-puck/" class="sidebar-link"> マルチエディタ dogfood </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="入力補助--仕様書-ui-改善提案-第-1-弾">入力補助 — 仕様書 (UI 改善提案 第 1 弾)</h1>
+<p><strong>Status</strong>: 実装済 (2026-10)
+<strong>関連</strong>: <a href="../../spec/process-flow-prefix-system/">process-flow-prefix-system.md</a> (参照 <code>@prefix</code> の記法) / <a href="../../spec/ux-operations/">ux-operations.md</a> / <a href="../../spec/grid-keyboard/">grid-keyboard.md</a> / <a href="../../spec/design-analysis/">design-analysis.md</a></p>
+<p>打つ量を減らす入力補助のまとめ。<strong>原本 (設計の JSON) の形は変えない</strong> (スキーマは触らない)。補助が入れた値は、利用者が見て直せる (入れたことを通知し、Ctrl+Z で戻せる)。利用者が決めた値は上書きしない。履歴・設定のように「その人の道具」は、このブラウザの localStorage に持つ。</p>
+<h2 id="1-補完--参照の入力欄">1. 補完 (<code>@</code> 参照の入力欄)</h2>
+<p>共通の部品: <code>hooks/useReferenceCompletion.ts</code> / <code>components/common/CompletionPopup.tsx</code> (<code>ReferenceCompletionInput</code> / <code>ReferenceCompletionTextarea</code> が使う)。式の欄は <code>ConvCompletionInput</code> (内部は同じ部品)。</p>
+<ul>
+<li>操作: <code>@</code> で自動で開く / <strong>Ctrl+Space</strong> で開く / ↑↓ で選ぶ / <strong>Tab</strong> (input は Enter も) で確定 / <strong>Esc</strong> で閉じる。textarea の Enter は改行</li>
+<li><strong>日本語の変換中は何もしない</strong> (変換確定の Enter で候補を確定しない。<code>utils/imeKeys.ts</code>)</li>
+<li>候補の並び: 前方一致 → 部分一致の順 (補完ごとの絞り方の違いを、<code>computeReferenceCompletion</code> の後処理でそろえる)。全角 / 半角・大文字 / 小文字・ひらがな / カタカナの違いは無視 (<code>utils/textMatch.ts</code>)。<strong>1 文字では部分一致にしない</strong> (候補が増えすぎるため。前方一致だけ)</li>
+<li>選んでいる候補には、<code>detail</code> (型・定義元・現在の値) と操作の案内を出す。規約 (<code>@conv.&#x3C;種類>.&#x3C;キー></code>) は現在の値、テーブル・画面・処理フローは種別と ID</li>
+<li>選んだ候補は覚えて (<code>utils/completionHistory.ts</code>、localStorage <code>harmony.completionHistory</code>、補完ごとに最大 200 件)、<strong>同じ一致の強さの中で</strong>、よく使う・直近のものを上に出す (一致の強さの順は崩さない)</li>
+<li>入力欄の <code>title</code> に使い方を出す</li>
+<li>式・条件の欄は同じ補完の組 (<code>utils/reference-completer/expressionPreset.ts</code>: 規約・<code>@this</code>・<code>@self</code>・<code>@stepResult</code>・<code>@inputs</code>・<code>@var</code> ほか): 実行条件 (runIf)・分岐条件・代入式・戻り値</li>
+</ul>
+<h3 id="11-sql-の表名カラム名">1.1 SQL の表名・カラム名</h3>
+<p><code>sqlSchemaResolver</code> (処理フローの DB 工程の SQL 欄)。テーブル定義は <code>useWorkspaceReferences</code> が <code>loadAllTables</code> 1 回で読んで渡す。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>位置</th><th>候補</th></tr></thead><tbody><tr><td><code>FROM</code> / <code>JOIN</code> / <code>INTO</code> / <code>UPDATE</code> の直後</td><td>テーブルの物理名 (表示名でも探せる)</td></tr><tr><td><code>表名.</code> / <code>別名.</code> の直後</td><td>そのテーブルのカラム (物理名)。別名は <code>FROM orders o</code> / <code>JOIN customers AS c</code> を読む</td></tr><tr><td>単語の途中 (2 文字以上)</td><td>FROM / JOIN に出てくるテーブルのカラム (重複は 1 つ。入力済みと同じ名前は出さない)</td></tr></tbody></table>
+<p><code>@</code> で始まる参照は、他の補完に任せる。</p>
+<h3 id="12-定義へ移動-f12--ctrlクリック">1.2 定義へ移動 (F12 / Ctrl+クリック)</h3>
+<p>入力欄の参照 (<code>@screen.cart</code> など) の上で <strong>F12</strong>、または <strong>Ctrl (Mac は ⌘) + クリック</strong> で、その定義を開く (<code>utils/referenceTarget.ts</code> → ヘッダーの <code>ReferenceNavigator</code>)。<code>@screen</code> <code>@table</code> <code>@view</code> <code>@viewer</code> <code>@seq</code> <code>@layout</code> <code>@flow</code> は各エディタ、<code>@conv</code> は規約カタログ、<code>@msg</code> <code>@exception</code> などの汎用定義は <code>/generic-definition/&#x3C;種類>/&#x3C;名前></code>。参照の上でなければ案内を出す。</p>
+<h2 id="2-検索できる選択-searchableselect">2. 検索できる選択 (<code>SearchableSelect</code>)</h2>
+<p>候補が <strong>20 件を超える</strong> と、文字を打って絞り込む入力欄になる (それ以下は、ふつうの <code>&#x3C;select></code>)。名前・補足 (物理名・ID)・ID で探し、表記ゆれを無視する。入力が空のときは、同じ種類の選択で選んだものを上に出す (<code>historyKey</code>)。使っている場所: DB 工程のテーブル・画面遷移の遷移先・共通処理・FK の参照先・ER 図の関係・帳票 / 業務フローの画面と処理フロー。</p>
+<h2 id="3-テーブルカラム">3. テーブル・カラム</h2>
+<h3 id="31-カラムの物理名型の提案-utilscolumnsuggestionts">3.1 カラムの物理名・型の提案 (<code>utils/columnSuggestion.ts</code>)</h3>
+<p>新しく足した列 (物理名が <code>new_column</code>、型が初期値の VARCHAR) に表示名を入れると、物理名・型・長さ・NOT NULL を入れる (「表で編集」でも「一覧で編集」でも同じ)。</p>
+<ul>
+<li>物理名: ①同じ表示名の既存の列 (いちばん多く使われているもの) → ②表示名を、既存の列の表示名 + 組み込みの辞書 (<code>BUILTIN_TERMS</code>) で長い一致から英語に区切る → ③英数字だけの表示名は規約の表記に整える。<strong>辞書に無い言葉が残るときは入れない</strong> (間違った名前より空のほうがよい)。表記は規約 <code>@conv.db</code> の <code>namingConvention</code> (snake_case / camelCase / PascalCase / UPPER_SNAKE_CASE / kebab-case)</li>
+<li>型: 表示名の言葉による規則 (日時・日付・時刻・フラグ・率・金額・数量・ID・メール・電話・名称・コード・備考など)。同じ表示名の既存の列があれば、その型を引き継ぐ</li>
+<li>決めた物理名・型は変えない。同じ物理名の列が既にあれば、物理名は入れない。<strong>物理名はスキーマの形式 (<code>^[a-z][a-z0-9_]*$</code>、63 字まで) のときだけ入れる</strong> (数字で始まる名前・規約が camelCase のときの名前は入れない。スキーマが優先)</li>
+<li>入れるタイミング: 「表で編集」はセルを出るとき。「一覧で編集」の詳細パネルは、表示名の欄を出るとき (1 文字ずつ打つ途中の語で、物理名が決まってしまわないように)</li>
+<li>入れたら通知する (「『合計金額』から total_amount・DECIMAL(12,2) を入れました (Ctrl+Z で元に戻せます)」)</li>
+</ul>
+<h3 id="32-名前のヒント-表で編集の電球">3.2 名前のヒント (「表で編集」の電球)</h3>
+<p>同じ表示名がほかのテーブルでは別の物理名 (2 件以上) / 物理名が規約の表記になっていない、ときに行に電球を出し、クリックで合わせる。保存後の「設計の分析」(用語の揺れ・命名規約) を待たずに、その場で気づくため。</p>
+<h3 id="33-外部キーの候補-制約タブ">3.3 外部キーの候補 (制約タブ)</h3>
+<p>カラム名とテーブル名から推測して、1 クリックで外部キー制約にする (<code>utils/fkSuggestion.ts</code>)。①同じ名前の 1 列の主キー (確度 高) ②<code>&#x3C;単数形>_id</code> ↔ 主キー <code>id</code> (確度 中)。型の系統が違う・複合主キー・既に外部キーの列・主キー自身は除く。</p>
+<h3 id="34-新規作成">3.4 新規作成</h3>
+<ul>
+<li>表示名を打つと、物理名を (辞書で全部を英語にできたとき) 自動で入れる。物理名を自分で触ったら、以後は上書きしない。ID も同様 (§5)</li>
+<li><strong>最初のカラム (スターター)</strong>: 空 / 標準 (ID・作成日時・更新日時) / マスタ / トランザクション。カラムの中身は <code>COLUMN_TEMPLATES</code> と同じ。選んだものを覚える (既定は「空」)</li>
+</ul>
+<h3 id="35-表から貼り付け-列の対応">3.5 表から貼り付け (列の対応)</h3>
+<p>見出しが分からない・順序が違う表でも、列ごとに「何の項目か」を選び直して読める (「列の対応」)。「1 行目は見出し」の切り替えも。貼り付けた文を変えると自動の対応に戻る。</p>
+<h2 id="4-画面項目">4. 画面項目</h2>
+<ul>
+<li><strong>テーブルから作る</strong>: テーブルを選ぶと、カラムから項目の行 (ID = camelCase・ラベル・型・必須・最大長・テーブルのカラムとの紐づけ <code>binding.tableColumn</code>) を作る。カラムごとに取捨できる。BLOB など対応しない型は飛ばして知らせる (<code>utils/itemSuggestion.ts</code>)</li>
+<li><strong>ラベルから</strong>: ラベルを入れると、まだ決めていない項目 ID (全部を英語にできたとき) と型・最大長を入れる</li>
+<li><strong>メッセージの下書き</strong>: 必須・最小 / 最大長・pattern・範囲の設定から、まだ書いていないエラーメッセージ (<code>required</code> <code>minLength</code> <code>maxLength</code> <code>invalidFormat</code> <code>outOfRange</code>) の下書きを入れる (選んだ行、無ければ全行)。規約に同じキーのメッセージがあれば <code>@conv.msg.&#x3C;キー></code> の参照にする</li>
+</ul>
+<h2 id="5-id-の候補">5. ID の候補</h2>
+<p>作成ダイアログの ID は、名前から作った候補を最大 3 件出す (<code>entityIdCandidates</code>): ①英数字の部分 ②日本語を辞書で英語にしたもの (「顧客一覧」→ <code>customer-list</code>)。既存と重なれば番号を付ける。まだ ID を触っていなければ、先頭の候補を自動で入れる。辞書に無い言葉が残る名前は、従来どおり「仮の ID を付ける」か AI 提案。</p>
+<h2 id="6-工程の挿入メニューのおすすめ">6. 工程の挿入メニューの「おすすめ」</h2>
+<p><code>Insert</code> / <code>/</code> の工程の挿入メニューは、入力が空のとき、直前の工程の後によく置かれる種類を上に出して「おすすめ」を付ける (<code>utils/stepSuggestion.ts</code>)。ワークスペースの全処理フロー (1 回の問い合わせ。1 分は使い回す) で、「ある種類の直後に置かれた種類」を数え、<strong>2 回以上</strong> の実績があれば優先する。足りない分は組み込みの目安 (<code>BUILTIN_NEXT</code>) で補う。入力があるときは通常の絞り込み。</p>
+<h2 id="7-日本語の入力-ime">7. 日本語の入力 (IME)</h2>
+<p>Enter で確定・送信・追加する処理は、変換中を除く (<code>isImeComposing</code> / <code>isPlainEnter</code>)。<code>utils/imeEnterGuard.test.ts</code> が、<code>key === "Enter"</code> を見る処理に変換中の確認が無いものを止める (ボタン・ツアーなど入力欄でないものは許可リスト)。</p>
+<h2 id="8-辞書について">8. 辞書について</h2>
+<p><code>BUILTIN_TERMS</code> は業務の設計書によく出る言葉 (人・取引・商品・金額・属性・分類・日時・フラグ) の対応表で、<strong>完全ではない</strong>。ワークスペースの既存の列の表示名 → 物理名の対応が、辞書より優先される (使っているうちに、その現場の言葉を覚える)。足りない言葉は <code>utils/columnSuggestion.ts</code> の <code>BUILTIN_TERMS</code> に足す。</p>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

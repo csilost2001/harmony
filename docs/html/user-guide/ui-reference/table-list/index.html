@@ -13,6 +13,9 @@
 <strong>ルート</strong>: <code>/w/:wsId/table/list</code>
 <strong>種別</strong>: シングルトンタブ</p>
 </blockquote>
+<blockquote>
+<p><strong>実画面で確認した日</strong>: 2026-10-17 — 「テーブル追加」のダイアログと、ダブルクリックで開く操作。ほかの行は、続編の前のまま</p>
+</blockquote>
 <h2 id="概要">概要</h2>
 <p>プロジェクトの全テーブル (Table リソース) を一覧する。<code>docs/spec/list-common.md</code> 準拠の共通 UI (カード / 表切替、フィルタ、ソート、複数選択、コピペ、rename refactor) を備える。テーブル定義 → DDL 生成 / ER 図に直結する基盤データの管理画面。</p>
 <h2 id="到達経路">到達経路</h2>
@@ -23,10 +26,10 @@
 <li>直接 URL: <code>/w/&#x3C;wsId>/table/list</code></li>
 </ul>
 <h2 id="画面構成">画面構成</h2>
-<p><img alt="テーブル一覧" loading="lazy" decoding="async" fetchpriority="auto" width="1280" height="720" src="../../../_astro/01-default.C4SfY3jy_Z11kPIu.webp" ></p>
+<p><img alt="テーブル一覧" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/01-default.CmkMj5nY_Z27tlWz.webp" ></p>
 <h3 id="主要エリア">主要エリア</h3>
 <ol>
-<li><strong>ヘッダー</strong> — タイトル「テーブル一覧」 + 件数 + 「テーブルを追加」ボタン</li>
+<li><strong>ヘッダー</strong> — タイトル「テーブル設計書」 + 件数 + 「テーブルを追加」ボタン (テーブルが 0 件のときは、中央の案内にも同じ名前のボタン)</li>
 <li><strong>フィルタバー</strong> — テーブル名 / カラム名 / 説明部分一致</li>
 <li><strong>ソートバー</strong> — 名前 / 更新日時 / 成熟度</li>
 <li><strong>表示モード切替</strong> — カード ⇔ 表</li>
@@ -78,7 +81,7 @@
 
 
 
-<table><thead><tr><th>操作</th><th>手段</th><th>結果</th></tr></thead><tbody><tr><td>新規作成</td><td>「テーブルを追加」</td><td><code>TableEditor</code> (<code>/table/edit/&#x3C;新規 id></code>) が新タブで開く</td></tr><tr><td>テーブル編集</td><td>カード / 行クリック</td><td><code>/table/edit/:id</code> 新タブ</td></tr><tr><td>ER 図で位置確認</td><td>右クリック → 「ER で表示」</td><td><code>/table/er</code> を開き該当エンティティをハイライト (将来)</td></tr><tr><td>削除</td><td>右クリック → 「削除」 / <code>Delete</code></td><td>FK 参照ありの場合は警告</td></tr><tr><td>並び替え</td><td>カード / 行ドラッグ</td><td><code>renumber()</code> で No 列再採番</td></tr><tr><td>rename refactor</td><td>右クリック → 「ID 変更…」 / <code>F2</code></td><td><code>RenameEntityDialog</code> で kebab-case 新 id を入力、全 ref 自動更新</td></tr><tr><td>保存 / 破棄</td><td><code>Ctrl+S</code> / 「破棄」</td><td>edit-session 経由でサーバ反映</td></tr></tbody></table>
+<table><thead><tr><th>操作</th><th>手段</th><th>結果</th></tr></thead><tbody><tr><td>新規作成</td><td>「テーブルを追加」</td><td>「テーブル追加」ダイアログ。<strong>物理名</strong> (snake_case)・<strong>表示名</strong>・<strong>最初のカラム</strong> (空 / 標準 / マスタ / トランザクション)・カテゴリ・ID。<strong>ID は物理名から自動で入る</strong> (書き換えれば、以後は自動で変わらない)。「作成して編集」で、すでに保存された状態の編集画面 (<code>/table/edit/&#x3C;id></code>) が新タブで開く</td></tr><tr><td>テーブル編集</td><td>カード / 行を<strong>ダブルクリック</strong> (または選んで <code>Enter</code>)。<strong>1 回のクリックは「選択」だけ</strong></td><td><code>/table/edit/:id</code> 新タブ。開いた直後は「閲覧中」。「編集開始」で編集できる</td></tr><tr><td>ER 図で位置確認</td><td>右クリック → 「ER で表示」</td><td><code>/table/er</code> を開き該当エンティティをハイライト (将来)</td></tr><tr><td>削除</td><td>右クリック → 「削除」 / <code>Delete</code></td><td>FK 参照ありの場合は警告</td></tr><tr><td>並び替え</td><td>カード / 行ドラッグ</td><td><code>renumber()</code> で No 列再採番</td></tr><tr><td>rename refactor</td><td>右クリック → 「ID 変更…」 / <code>F2</code></td><td><code>RenameEntityDialog</code> で kebab-case 新 id を入力、全 ref 自動更新</td></tr><tr><td>保存 / 破棄</td><td><code>Ctrl+S</code> / 「破棄」</td><td>edit-session 経由でサーバ反映</td></tr></tbody></table>
 <h2 id="データ前提">データ前提</h2>
 <ul>
 <li><strong>空状態</strong>: 「テーブルが未登録です」プレースホルダ</li>

@@ -13,6 +13,9 @@
 <strong>ルート</strong>: <code>/w/:wsId/process-flow/list</code>
 <strong>種別</strong>: シングルトンタブ</p>
 </blockquote>
+<blockquote>
+<p><strong>実画面で確認した日</strong>: 2026-10-17 — 「処理フローを追加」のダイアログ</p>
+</blockquote>
 <h2 id="概要">概要</h2>
 <p>プロジェクトの全処理フロー (ProcessFlow リソース) を一覧する。本プロジェクトの <strong>一次成果物 (JSON Schema)</strong> にあたる処理フローを俯瞰でき、各フローの成熟度 / Step 数 / 検証警告件数 などをカード or 表で確認。<code>/create-flow</code> / <code>/review-flow</code> / <code>/generate-code</code> / <code>/generate-tests</code> スキルへの起点となる中央 hub 的画面。</p>
 <h2 id="到達経路">到達経路</h2>
@@ -22,10 +25,10 @@
 <li>直接 URL: <code>/w/&#x3C;wsId>/process-flow/list</code></li>
 </ul>
 <h2 id="画面構成">画面構成</h2>
-<p><img alt="処理フロー一覧" loading="lazy" decoding="async" fetchpriority="auto" width="1280" height="720" src="../../../_astro/01-default.BSq_X-rm_gHRtG.webp" ></p>
+<p><img alt="処理フロー一覧" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/01-default.C_BJxER6_16tYdw.webp" ></p>
 <h3 id="主要エリア">主要エリア</h3>
 <ol>
-<li><strong>ヘッダー</strong> — タイトル「処理フロー一覧」 + 件数 + 「処理フローを追加」</li>
+<li><strong>ヘッダー</strong> — タイトル「処理フロー一覧」 + 件数 + 「<strong>処理フローを追加</strong>」ボタン (0 件のときの中央の案内にも同じ名前のボタン)</li>
 <li><strong>フィルタ</strong> — 名前 / namespace / kind (entrypoint / sub / handler) で絞込み</li>
 <li><strong>ソート</strong> — 名前 / 成熟度 / Step 数 / 更新日時</li>
 <li><strong>一覧</strong> — 各カード/行に成熟度バッジ + 警告件数バッジ + draft マーク (●)</li>
@@ -76,7 +79,7 @@
 
 
 
-<table><thead><tr><th>操作</th><th>手段</th><th>結果</th></tr></thead><tbody><tr><td>新規作成</td><td>「処理フローを追加」</td><td><code>ProcessFlowEditor</code> (<code>/process-flow/edit/&#x3C;新規></code>) が新タブで開く</td></tr><tr><td>AI 作成</td><td>(上記後) <code>/create-flow &#x3C;flowId> &#x3C;業務概要></code> skill を呼ぶ</td><td>AI が品質ガード付きで初期 JSON を生成</td></tr><tr><td>フロー編集</td><td>カード / 行クリック</td><td><code>/process-flow/edit/:id</code> 新タブ</td></tr><tr><td>AI レビュー</td><td>右クリック → 「レビュー…」</td><td><code>/review-flow &#x3C;flowId></code> skill のヒント表示</td></tr><tr><td>削除</td><td>右クリック → 「削除」 / <code>Delete</code></td><td>参照ありの場合は警告</td></tr><tr><td>rename</td><td>右クリック → 「ID 変更…」 / <code>F2</code></td><td>RenameEntityDialog</td></tr><tr><td>並び替え</td><td>カード / 行ドラッグ</td><td>renumber 後保存</td></tr></tbody></table>
+<table><thead><tr><th>操作</th><th>手段</th><th>結果</th></tr></thead><tbody><tr><td>新規作成</td><td>右上「処理フローを追加」 (右クリックのメニューは「新規作成」)</td><td>「処理フロー定義の新規作成」ダイアログ。<strong>名前</strong> (必須)・<strong>種別</strong> (画面 / バッチ / 定期実行 / システム / 共通 / その他)・<strong>紐付け画面</strong> (種別が「画面」のときだけ出る)・説明・<strong>ID</strong> (kebab-case。辞書にある言葉だけの名前なら自動で入る。入らないときは、候補の「… を使う」・「仮の ID を付ける」・「AI 提案」)。「作成」で、編集中の状態 (深さは「詳細」=テーブル・操作・遷移先を選べる (「ラフ」だと、これらの欄まで隠れる。「実装」との差は、「詳細メタ情報」の欄だけ)。編集画面の切り替えで変えられる) の <code>ProcessFlowEditor</code> (<code>/process-flow/edit/&#x3C;id></code>) が新タブで開く。紐付け画面を選ばないと、「画面に紐付いていない」要確認が出る (あとから基本情報で選べる)</td></tr><tr><td>AI 作成</td><td>(上記後) <code>/create-flow &#x3C;flowId> &#x3C;業務概要></code> skill を呼ぶ</td><td>AI が品質ガード付きで初期 JSON を生成</td></tr><tr><td>フロー編集</td><td>カード / 行を<strong>ダブルクリック</strong> (または選んで <code>Enter</code>)</td><td><code>/process-flow/edit/:id</code> 新タブ</td></tr><tr><td>AI レビュー</td><td>右クリック → 「レビュー…」</td><td><code>/review-flow &#x3C;flowId></code> skill のヒント表示</td></tr><tr><td>削除</td><td>右クリック → 「削除」 / <code>Delete</code></td><td>参照ありの場合は警告</td></tr><tr><td>rename</td><td>右クリック → 「ID 変更…」 / <code>F2</code></td><td>RenameEntityDialog</td></tr><tr><td>並び替え</td><td>カード / 行ドラッグ</td><td>renumber 後保存</td></tr></tbody></table>
 <h2 id="データ前提">データ前提</h2>
 <ul>
 <li><strong>空状態</strong>: 「処理フローが未登録です」+ <code>/create-flow</code> skill 案内</li>

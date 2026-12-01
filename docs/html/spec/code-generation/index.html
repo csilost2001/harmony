@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>code generation</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>code generation</title><meta name="description" content="AI コード生成プロトコル (project.techStack に基づく指針。/generate-code skill)"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
       // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
       if (localStorage.getItem('theme') === 'light') {
         document.documentElement.classList.remove('dark');
@@ -32,7 +32,8 @@
 <span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">    },</span></span>
 <span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">    "backend"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: {</span></span>
 <span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">      "language"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">:  </span><span style="color:#032F62;--shiki-dark:#96D0FF">"java | typescript | python | go | kotlin"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">,</span></span>
-<span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">      "framework"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"spring-boot | nestjs | express | fastapi | gin"</span></span>
+<span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">      "framework"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"spring-boot | nestjs | express | fastapi | gin"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">,</span></span>
+<span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">      "orm"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">:       </span><span style="color:#032F62;--shiki-dark:#96D0FF">"prisma | typeorm (language が typescript のときだけ。省略時は prisma = 推奨)"</span></span>
 <span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">    },</span></span>
 <span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">    "database"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: {</span></span>
 <span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">      "type"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">:    </span><span style="color:#032F62;--shiki-dark:#96D0FF">"postgresql | mysql | sqlite | oracle | sqlserver"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">,</span></span>
@@ -310,7 +311,57 @@
 
 
 
-<table><thead><tr><th>step.kind</th><th>Java Spring Boot</th><th>TypeScript NestJS</th></tr></thead><tbody><tr><td><code>dbAccess</code> (SELECT)</td><td>JPA Repository <code>findBy...()</code> または <code>@Query(nativeQuery=true)</code></td><td>TypeORM <code>repository.findOne()</code> または <code>dataSource.query()</code></td></tr><tr><td><code>dbAccess</code> (INSERT)</td><td><code>repository.save(entity)</code></td><td><code>manager.save(entity)</code></td></tr><tr><td><code>dbAccess</code> (UPDATE)</td><td><code>@Modifying @Query</code> + affectedRowsCheck</td><td><code>manager.query(sql)</code> + 行数チェック</td></tr><tr><td><code>dbAccess</code> (DELETE)</td><td><code>@Modifying @Query deleteBy...()</code></td><td><code>manager.delete()</code></td></tr><tr><td><code>transactionScope</code></td><td><code>@Transactional(isolation, timeout)</code> + rollbackOn → 例外 throw</td><td><code>dataSource.transaction('READ COMMITTED', async manager => { ... })</code></td></tr><tr><td><code>screenTransition</code></td><td><code>return "redirect:/path"</code> (MVC Controller) / REST API では出力しない</td><td><code>res.redirect('/path')</code></td></tr><tr><td><code>branch</code></td><td><code>if (condition) { ... } else { ... }</code> + <code>throw XxxException</code></td><td><code>if (condition) { throw new HttpException(...) }</code></td></tr><tr><td><code>loop</code> (collection)</td><td><code>for (ItemType item : collection) { ... }</code></td><td><code>for (const item of collection) { ... }</code></td></tr><tr><td><code>eventPublish</code></td><td><code>ApplicationEventPublisher.publishEvent(new XxxEvent(...))</code></td><td><code>EventEmitter2.emit('topic', payload)</code></td></tr><tr><td><code>compute</code></td><td>ローカル変数計算 (<code>stream().mapToLong().sum()</code> 等)</td><td>ローカル変数計算 (<code>reduce</code>, <code>map</code> 等)</td></tr><tr><td><code>validation</code></td><td>Bean Validation DTO アノテーション + <code>@Valid</code> Controller 引数</td><td><code>class-validator</code> DTO デコレータ</td></tr><tr><td><code>return</code></td><td><code>ResponseEntity.&#x3C;T>status(N).body(body)</code></td><td><code>return responseDto</code> または <code>throw new HttpException(body, status)</code></td></tr><tr><td><code>log</code></td><td><code>log.error(message, structuredData)</code></td><td><code>this.logger.error(message, structuredData)</code></td></tr><tr><td><code>other</code></td><td><code>// TODO: {{step.description}}</code> + outputSchema で型推定 (注: schema の <code>kind</code> に <code>other</code> は存在しない。extension step では <code>type: "other"</code> を使う別階層の概念であるため混同注意)</td><td>同左</td></tr></tbody></table>
+<table><thead><tr><th>step.kind</th><th>Java Spring Boot</th><th>TypeScript NestJS</th></tr></thead><tbody><tr><td><code>dbAccess</code> (SELECT)</td><td>JPA Repository <code>findBy...()</code> または <code>@Query(nativeQuery=true)</code></td><td>ORM で分ける (下の「NestJS の ORM と DB」)</td></tr><tr><td><code>dbAccess</code> (INSERT)</td><td><code>repository.save(entity)</code></td><td>同上</td></tr><tr><td><code>dbAccess</code> (UPDATE)</td><td><code>@Modifying @Query</code> + affectedRowsCheck</td><td>同上</td></tr><tr><td><code>dbAccess</code> (DELETE)</td><td><code>@Modifying @Query deleteBy...()</code></td><td>同上</td></tr><tr><td><code>transactionScope</code></td><td><code>@Transactional(isolation, timeout)</code> + rollbackOn → 例外 throw</td><td>ORM で分ける (Prisma: <code>prisma.$transaction(async (tx) => …)</code> / TypeORM: <code>dataSource.transaction(async (manager) => …)</code>)</td></tr><tr><td><code>screenTransition</code></td><td><code>return "redirect:/path"</code> (MVC Controller) / REST API では出力しない</td><td><code>res.redirect('/path')</code></td></tr><tr><td><code>branch</code></td><td><code>if (condition) { ... } else { ... }</code> + <code>throw XxxException</code></td><td><code>if (condition) { throw new HttpException(...) }</code></td></tr><tr><td><code>loop</code> (collection)</td><td><code>for (ItemType item : collection) { ... }</code></td><td><code>for (const item of collection) { ... }</code></td></tr><tr><td><code>eventPublish</code></td><td><code>ApplicationEventPublisher.publishEvent(new XxxEvent(...))</code></td><td><code>EventEmitter2.emit('topic', payload)</code> (eventPublish の工程がある Service だけ <code>EventEmitter2</code> を注入。依存 <code>@nestjs/event-emitter</code> と <code>AppModule</code> の <code>EventEmitterModule.forRoot()</code> もそのときだけ。無い Service には書かない)</td></tr><tr><td><code>compute</code></td><td>ローカル変数計算 (<code>stream().mapToLong().sum()</code> 等)</td><td>ローカル変数計算 (<code>reduce</code>, <code>map</code> 等)</td></tr><tr><td><code>validation</code></td><td>Bean Validation DTO アノテーション + <code>@Valid</code> Controller 引数</td><td><code>class-validator</code> DTO デコレータ</td></tr><tr><td><code>return</code></td><td><code>ResponseEntity.&#x3C;T>status(N).body(body)</code></td><td><code>return responseDto</code> または <code>throw new HttpException(body, status)</code></td></tr><tr><td><code>log</code></td><td><code>log.error(message, structuredData)</code></td><td><code>this.logger.error(message, structuredData)</code></td></tr><tr><td><code>other</code></td><td><code>// TODO: {{step.description}}</code> + outputSchema で型推定 (注: schema の <code>kind</code> に <code>other</code> は存在しない。extension step では <code>type: "other"</code> を使う別階層の概念であるため混同注意)</td><td>同左</td></tr></tbody></table>
+<h3 id="nestjs-の-orm-と-db-1560--1570">NestJS の ORM と DB (#1560 / #1570)</h3>
+<p>NestJS の DB 層は、<code>techStack.backend.orm</code> (<code>prisma</code> / <code>typeorm</code>。<strong>省略時は <code>prisma</code></strong>) と <code>techStack.database.type</code> (<strong>省略時は <code>postgresql</code></strong>) で決まる。<strong>1 つの生成物の中で 2 つの ORM を混ぜない</strong> (<code>orm: typeorm</code> のときは <code>prisma/</code> <code>@prisma/client</code> <code>PrismaService</code> を一切出さず、<code>orm: prisma</code> のときは <code>typeorm</code> <code>@nestjs/typeorm</code> <code>*.entity.ts</code> を一切出さない)。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>step</th><th><code>orm: prisma</code> (既定・省略時)</th><th><code>orm: typeorm</code></th></tr></thead><tbody><tr><td>生成する DB 層</td><td><code>prisma/schema.prisma</code> (model は physicalName の snake_case → PascalCase の最後の語を単数形、<code>@@map("&#x3C;physicalName>")</code>、<code>provider</code> は <code>database.type</code> から)、<code>src/prisma/prisma.service.ts</code> / <code>prisma.module.ts</code></td><td><code>entity/*.entity.ts</code>、<code>src/database/typeorm.config.ts</code> (<code>TypeOrmModule.forRootAsync</code> と全 Entity の列挙。<code>type</code> は <code>database.type</code> から)</td></tr><tr><td>Service が受け取る</td><td><code>PrismaService</code></td><td><code>DataSource</code> と <code>Repository&#x3C;Entity></code></td></tr><tr><td><code>dbAccess</code> SELECT</td><td><code>prisma.&#x3C;model>.findUnique()</code> / <code>findMany()</code>、生 SQL は <code>$queryRaw</code></td><td><code>repository.findOneBy()</code> / <code>find()</code>、生 SQL は <code>dataSource.query()</code></td></tr><tr><td><code>dbAccess</code> INSERT / UPDATE / DELETE</td><td><code>create()</code> / <code>update()</code> / <code>delete()</code></td><td><code>save()</code> / <code>update()</code> / <code>delete()</code></td></tr><tr><td><code>transactionScope</code></td><td><code>this.prisma.$transaction(async (tx) => { … })</code>。中では <code>tx</code> を使う</td><td><code>this.dataSource.transaction(async (manager) => { … })</code>。中では <code>manager</code> を使う</td></tr><tr><td>SQL のバインド変数</td><td><code>$queryRaw</code> のタグ付きテンプレートの <code>${var}</code></td><td>postgresql は <code>$N</code>、mysql / sqlite は <code>?</code></td></tr><tr><td>表づくり (dev)</td><td><code>npx prisma db push</code></td><td>アプリ起動時の <code>synchronize</code> (<code>DB_SYNCHRONIZE=true</code>)</td></tr></tbody></table>
+<p>開発コンテナの雛形 (<code>templates/devcontainer/nestjs-*</code>) は、<code>database.type</code> (postgresql / mysql / sqlite) と <code>orm</code> ごとのブロックを持ち、写すときに合うものだけ残す。<code>docker-compose.yml</code> の DB サービスと <code>DATABASE_URL</code>、<code>.devcontainer/compose.yml</code> の開発用 DB、README の「DB 初期化」が、この選択で変わる。<code>.devcontainer/devcontainer.json</code> の <code>postCreateCommand</code> (<code>prisma generate</code>) と拡張 <code>Prisma.prisma</code> は <code>orm</code> だけで変わり、<code>orm: typeorm</code> の生成物には Prisma の記述が出ない。sqlite のときの DB のファイルは、本番用 <code>docker-compose.yml</code> では <code>data/dev.db</code> (名前付きボリューム <code>app-data</code> を <code>/app/data</code> に載せる。Prisma の <code>DATABASE_URL</code> は schema.prisma 相対の <code>file:../data/dev.db</code>、TypeORM は <code>file:./data/dev.db</code>)。ボリュームを schema.prisma のある <code>prisma/</code> に載せない (イメージの schema.prisma が古いボリュームに隠れ、起動時の <code>prisma db push</code> が古い schema を使うため)。開発コンテナでは Prisma は <code>prisma/dev.db</code>、TypeORM は <code>data/dev.db</code>。DB のファイルを業務アプリの git に入れないよう、generate-code は sqlite のとき <code>.gitignore</code> に <code>prisma/dev.db*</code> (Prisma のみ)・<code>data/</code> を足す。詳細は <code>ai-skills/generate-code/SKILL.md</code> の「DB と ORM の読み方」「DB ごとのブロック」。<code>database.type</code> が <code>sqlserver</code> / <code>oracle</code> の DB サービスは雛形の対象外。Prisma は <code>oracle</code> に対応していないので、そのときは生成を止めて知らせる。</p>
+<p>generate-tests の DB 検証・seed も同じ ORM で書く (<code>ai-skills/generate-tests/SKILL.md</code> の「DB 検証の ORM 別の書き方」)。</p>
 <h3 id="ambientvariables--フレームワーク引数">ambientVariables → フレームワーク引数</h3>
 <p><code>context.ambientVariables</code> で宣言された変数は、Controller / Router 層でリクエスト文脈から取得する:</p>
 
@@ -461,6 +512,38 @@
 <span class="line"><span>  app/&#x3C;path>/page.tsx      — Next.js App Router ページ</span></span>
 <span class="line"><span>  components/&#x3C;domain>/     — React コンポーネント</span></span></code></pre>
 <hr>
+<h2 id="95-生成の前後を支える道具-mcp--cli">9.5 生成の前後を支える道具 (MCP / CLI)</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>場面</th><th>道具</th></tr></thead><tbody><tr><td>生成の前に、設計から情報を集める</td><td><code>designer__get_generation_brief</code> — 処理フロー (<code>processFlowId</code>) / 画面 (<code>screenId</code>) ごとに、何を作るか・技術スタック・処理の流れ (言葉)・使うテーブルのカラム・規約の参照 (<code>@conv.*</code> の値つき)・呼び出す画面の項目・テスト観点・記録の呼び方を 1 つの文書 (Markdown) にまとめる。大きさに上限がある (テーブル 30・項目 80・観点 60 まで。超えた分は件数で知らせる)</td></tr><tr><td>生成したら</td><td><code>designer__record_generation</code> — 作ったファイルと元にした設計を記録する。<strong>テストのファイルは、パスに <code>test</code> か <code>spec</code> を含める</strong></td></tr><tr><td>テストが観点表をどれだけ覆うか</td><td><code>designer__check_test_coverage</code> — 記録されたテストのうち、本文に観点の ID が書かれているものを数える (割合・覆っていない観点)。ID をテスト名に書く約束は <a href="../../spec/test-viewpoints/">test-viewpoints.md</a> §5。<code>screenIds</code> / <code>flowIds</code> の一方だけ指定したら、もう一方は対象にしない</td></tr><tr><td>設計が変わったときの再生成の範囲</td><td><code>designer__check_generation_drift</code> → <code>designer__get_regeneration_diff</code>。変更に絞ったテスト観点は <code>designer__get_test_viewpoints</code> の <code>since</code></td></tr><tr><td>CI・コミット前の確認</td><td><code>npm run check:generation -- &#x3C;ワークスペース> [--coverage [--min &#x3C;割合>]] [--require-records] [--json]</code> — ずれ (設計が変わった・生成物が書き換わった・消えた) か、記録の読み込みの問題があれば終了コード 1。記録が 0 件のときは何も検査していないので 0 (<code>--require-records</code> で 1 にできる)。<code>--coverage --min</code> で観点の覆い方の下限も見る</td></tr></tbody></table>
+<p><code>get_generation_brief</code> と <code>check_test_coverage</code> は読み取りだけ (読み取り専用モード・プロファイル <code>read</code> でも使える)。<code>check_test_coverage</code> が読むのは、記録された生成物だけ (ワークスペースか <code>.tmp/generated-code/</code> の中の通常のファイル。外へ出るパス・外を指すシンボリックリンク・2 MiB を超えるものは読まない)。</p>
 <h2 id="10-検証方法">10. 検証方法</h2>
 <h3 id="generate-code-スキルの-smoke-検証-step-6"><code>/generate-code</code> スキルの smoke 検証 (Step 6)</h3>
 

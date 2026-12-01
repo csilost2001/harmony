@@ -1,0 +1,185 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../../favicon.svg" type="image/svg+xml"><title>ui reference/workspace select</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ユーザーガイド </div> <ul class="space-y-0.5"> <li> <a href="../../../user-guide/readme/" class="sidebar-link"> Overview </a> </li><li> <a href="../../../user-guide/process-flow-workflow/" class="sidebar-link"> ProcessFlow ワークフロー </a> </li><li> <a href="../../../user-guide/marker-workflow/" class="sidebar-link"> Marker ワークフロー </a> </li><li> <a href="../../../user-guide/rename-screen-ids-workflow/" class="sidebar-link"> 画面 ID リネーム </a> </li><li> <a href="../../../user-guide/multi-editor-puck-guide/" class="sidebar-link"> マルチエディタ利用 </a> </li><li> <a href="../../../user-guide/troubleshooting/" class="sidebar-link"> トラブルシューティング </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="ワークスペースの選択-最初の画面">ワークスペースの選択 (最初の画面)</h1>
+<blockquote>
+<p><strong>対象画面</strong>: <code>WorkspaceSelectView</code> (<code>frontend/src/components/workspace/WorkspaceSelectView.tsx</code>)
+<strong>ルート</strong>: <code>/workspace/select</code> (top-level)
+<strong>種別</strong>: 全画面 (ヘッダー・タブなし。タブにはならない)
+<strong>仕様</strong>: <a href="../../../spec/workspace/">workspace.md</a></p>
+</blockquote>
+<blockquote>
+<p><strong>実画面で確認した日</strong>: 2026-12-01 — 最近使ったものが 0 件・7 件 (並びの確認も含む) のときの表示、「プロジェクトを開く / 作成」のダイアログ (開く・空のフォルダ・無いフォルダ・<code>harmony.json</code> が壊れたフォルダ・フォルダの参照)、最近使ったものの選択、<code>DESIGNER_DATA_DIR</code> で固定したときの表示を、実際に操作して確かめた。<strong>確かめていないもの</strong>: 「開く」で開いたあとの、ほかの操作 (切替の途中でエラーになったときの表示 など)</p>
+</blockquote>
+<h2 id="概要">概要</h2>
+<p>Harmony を開いて<strong>最初に出る画面</strong>。どのワークスペース (<code>harmony.json</code> のあるフォルダ) を開くかを選ぶ。フォルダを指定して開く・新しく作る・最近使ったものを開く、のどれか。ワークスペースを選ぶまで、設計の画面は開けない。</p>
+<p>ワークスペースの全件の一覧は、<a href="../../../user-guide/ui-reference/workspace-list/">ワークスペース一覧</a> (<code>/workspace/list</code>)。この画面は、そこへの入口も兼ねる。</p>
+<h2 id="到達経路">到達経路</h2>
+<ul>
+<li>存在しないワークスペースの URL (<code>/w/&#x3C;wsId>/…</code>。例: 最近使ったものから外したあとの古いリンク) を開くと、ここへ移る</li>
+<li>直接 URL: <code>/workspace/select</code> (ワークスペースを開いたあとでも、開ける)</li>
+</ul>
+<h2 id="画面構成">画面構成</h2>
+<p><img alt="ワークスペースの選択 (最近使ったものが 7 件。新しい 5 件を、新しい順に)" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/01-default.DMtLzc9F_Z26EIFM.webp" ></p>
+<h3 id="主要エリア">主要エリア</h3>
+<ol>
+<li><strong>見出し</strong> — 「Harmony プロジェクトを開いてください」と、「Harmony 本体 repo の外にある project フォルダを明示的に選択してください」</li>
+<li><strong>「プロジェクトを開く / 作成」</strong> (青いボタン) — フォルダの絶対パスを入れるダイアログを開く</li>
+<li><strong>「探索ルート / 最近使った project」</strong> — ワークスペース一覧 (<code>/workspace/list</code>) へ移る</li>
+<li><strong>「最近使ったワークスペース」</strong> — ワークスペースの名前と、フォルダの絶対パス。<strong>最近開いた順 (新しいものが先) で、最大 5 件</strong>。開き直したものは、先頭に来る。押すと、そのワークスペースを開いて、ダッシュボードへ移る。6 件以上あるときは、下に「他 N 件はワークスペース一覧へ」(押すと一覧へ)。1 件もなければ、この見出しごと出ない</li>
+</ol>
+<p>最近使ったものが 0 件 (初めて) のときは、ボタン 2 つだけになる。</p>
+<p><img alt="最近使ったものが 0 件 (初めて)" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/02-first-run.xQ-TodvF_Z1WzdCM.webp" ></p>
+<h2 id="主要操作">主要操作</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>操作</th><th>手段</th><th>結果</th></tr></thead><tbody><tr><td>フォルダを指定して開く</td><td>「プロジェクトを開く / 作成」 → 「フォルダの絶対パス」に入力 → 「開く」</td><td>ワークスペースが開き、ダッシュボードへ移る。最近使ったものに入る</td></tr><tr><td>新しく作る (フォルダが無い)</td><td>同じ入力欄に、まだ無いフォルダのパスを入れる → 「フォルダを作成して初期化」</td><td>フォルダと <code>harmony.json</code> ができ、そのままダッシュボードが開く</td></tr><tr><td>新しく作る (空のフォルダ)</td><td>同じ入力欄に、<code>harmony.json</code> の無い既存のフォルダを入れる → 「作成して開く」</td><td><code>harmony.json</code> ができ、そのままダッシュボードが開く</td></tr><tr><td>最近使ったものを開く</td><td>一覧のワークスペースを 1 回押す (「選択」ではなく、<strong>すぐ開く</strong>)</td><td>そのワークスペースのダッシュボードへ移る (この画面は、ワークスペース一覧と違い、1 回で開く)</td></tr><tr><td>一覧へ行く</td><td>「探索ルート / 最近使った project」 / 「他 N 件はワークスペース一覧へ」</td><td><code>/workspace/list</code> へ移る</td></tr></tbody></table>
+<h3 id="プロジェクトを開く--作成のダイアログ">「プロジェクトを開く / 作成」のダイアログ</h3>
+<p><img alt="ダイアログ (ワークスペースが見つかったとき)" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/03-open-dialog.Cbak9n5v_Z2caIb2.webp" ></p>
+<p>入力欄は「<strong>フォルダの絶対パス</strong>」。右に「参照」。下に「推奨: Harmony 本体 repo の外にある project フォルダを絶対パスで指定 (例: …)。相対パスは、Harmony のサーバを起動したフォルダからの相対になります (分かりにくいので、絶対パスを使ってください)。」と、「※「参照」で見えるのは、Harmony のサーバのフォルダです。いま使っているパソコンのフォルダではありません。」</p>
+<p>入力して止めると、自動で (少し待って) フォルダを調べ、結果と、押せるボタンが変わる。「確認」を押すか、入力欄で Enter を押すと、その場で調べ直す。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>入れたパス</th><th>出る表示</th><th>押せるボタン</th></tr></thead><tbody><tr><td><code>harmony.json</code> のあるフォルダ</td><td>「ワークスペースが見つかりました — &#x3C;ワークスペースの名前>」 (緑)</td><td>「開く」</td></tr><tr><td><code>harmony.json</code> の無い、<strong>空の</strong>既存フォルダ</td><td>「フォルダは空です。初期化してワークスペースを作成しますか？」</td><td>「作成して開く」</td></tr><tr><td><code>harmony.json</code> の無い、<strong>空でない</strong>既存フォルダ</td><td>「このフォルダには、まだ Harmony の設計がありません (harmony.json が無い)。「作成して開く」を押すと、いまあるファイルは残したまま、このフォルダに設計のファイル (harmony.json と設計のフォルダ) を作ります。別のフォルダを選ぶなら、パスを直してください。」 (橙)</td><td>「作成して開く」</td></tr><tr><td>存在しない場所 (ファイルのパスや、相対パスも)</td><td>「フォルダが見つかりません。パスを確認するか、このパスに新規作成できます。」</td><td>「フォルダを作成して初期化」</td></tr><tr><td><code>harmony.json</code> が壊れているフォルダ</td><td>「harmony.json が不正です。ファイルを修正するか、初期化し直してください。」と、「JSON parse 失敗: …」</td><td>なし (「キャンセル」「確認」だけ)</td></tr></tbody></table>
+<ul>
+<li>「キャンセル」で、ダイアログを閉じる</li>
+<li><strong>入力欄で Enter</strong>: 「開く」が出ている (ワークスペースが見つかった) ときは、開く。入力した直後でまだ調べていないときの 1 回目の Enter は、調べるだけで開かない (「開く」が出たあと、もう一度 Enter)。<strong>新しく作る (初期化する) のは、Enter では起きない</strong>。「作成して開く」「フォルダを作成して初期化」のボタンを押したときだけ。壊れた <code>harmony.json</code> のフォルダでは、何も起きない</li>
+<li>相対パスは、Harmony のサーバを起動したフォルダからの相対。今回 (<code>npm run backend</code> で動かした) は、リポジトリの直下からの <code>workspaces/&#x3C;名前></code> が「フォルダが見つかりません」になった。<strong>絶対パスで入れる</strong></li>
+</ul>
+<p><img alt="空でないフォルダ" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/06-nonempty-folder.CxgYfMb8_X4wfT.webp" ></p>
+<h3 id="参照-フォルダを選ぶ">「参照」 (フォルダを選ぶ)</h3>
+<p><img alt="フォルダを選ぶ" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/04-folder-picker.CGp39suy_Dp1U3.webp" ></p>
+<p>「フォルダを選択」のダイアログが重なって開く。入力欄にパスがあればその場所から、空ならホームから始まる。</p>
+<ul>
+<li>上に、いまの場所のパス。「<strong>上の階層</strong>」で 1 つ上へ</li>
+<li>フォルダの名前を押すと、中へ入る。ファイルは薄く出る。<code>harmony.json</code> を含むフォルダには、「ワークスペース」と付く</li>
+<li>「<strong>このフォルダを選択</strong>」で、そのパスが入力欄に入り、自動で調べ直される。「キャンセル」で、選ばずに閉じる</li>
+<li>backend が許していない場所は、「アクセスが許可されていないパスです: &#x3C;パス>」と出る (許す場所は、backend の <code>HARMONY_ALLOWED_BROWSE_ROOTS</code> で決まる)</li>
+<li><strong>フォルダ選択を出して Esc を押すと、フォルダ選択だけが閉じ、「プロジェクトを開く / 作成」のダイアログは残る</strong>。もう一度 Esc を押しても、このダイアログは閉じない (「キャンセル」を押す)</li>
+</ul>
+<h2 id="データ前提">データ前提</h2>
+<ul>
+<li><strong>0 件 (初めて)</strong> — ボタン 2 つだけ。「プロジェクトを開く / 作成」から始める</li>
+<li><strong>最近使ったものがある</strong> — 新しい順に出る。<strong>最大 5 件</strong>。古い分は「他 N 件」から、一覧 (<code>/workspace/list</code>) で。一覧 (<code>/workspace/list</code>) も新しい順で、ヘッダーのワークスペース名のメニュー (「最近使ったワークスペース」) も、新しい順</li>
+<li><strong>固定されている (ロックダウン)</strong> — backend を <code>DESIGNER_DATA_DIR</code> 付きで起動した場合は、ボタンも一覧も出ず、「環境変数 DESIGNER_DATA_DIR で固定中のため、ワークスペース切替はできません」とだけ出る</li>
+</ul>
+<p><img alt="固定されているとき" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/05-lockdown.DYznipkf_XCLXA.webp" ></p>
+<ul>
+<li>最近使ったものは、機械ごとのファイル (既定は <code>~/.harmony/recent-workspaces.json</code>。仕様書による) に入り、設計のフォルダには入らない</li>
+</ul>
+<h2 id="関連仕様書">関連仕様書</h2>
+<ul>
+<li><a href="../../../spec/workspace/"><code>docs/spec/workspace.md</code></a> — ワークスペースの概念 (active・lockdown・recent・<code>harmony.json</code>)</li>
+<li><a href="../../../spec/workspace-multi/"><code>docs/spec/workspace-multi.md</code></a> — 複数のワークスペースの同時編集</li>
+</ul>
+<h2 id="関連-skill">関連 skill</h2>
+<ul>
+<li>なし</li>
+</ul>
+<h2 id="既知の制約注意">既知の制約・注意</h2>
+<ul>
+<li>「作成して開く」は、空でないフォルダにも <code>harmony.json</code> と設計のフォルダを作る (今あるファイルは残る。<code>memo.txt</code> のあるフォルダで確かめた)。意図しないフォルダに作らないよう、パスを確かめる</li>
+</ul>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>workspace</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>workspace</title><meta name="description" content="PR #676 で導入した「複数ワークスペース管理機能」の正規仕様。"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
       // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
       if (localStorage.getItem('theme') === 'light') {
         document.documentElement.classList.remove('dark');
@@ -124,7 +124,7 @@
 <li><code>path</code> または <code>id</code> (recent エントリ) のいずれかを指定する (排他)</li>
 <li><code>init</code> 省略 / <code>false</code>: <code>inspectWorkspacePath</code> で <code>ready</code> 状態を確認してから active 化。<code>ready</code> でない場合は error を返す</li>
 <li><code>init=true</code>: 対象フォルダを作成し <code>harmony.json</code> + <code>&#x3C;dataDir>/</code> 配下のサブディレクトリ群を初期化してから active 化 (lockdown 時は error)。<code>dataDir</code> のデフォルト値は <code>"harmony"</code></li>
-<li>成功すると <code>recent</code> に <code>upsert</code> し <code>lastActiveId</code> を更新、<code>workspace.changed</code> を broadcast</li>
+<li>成功すると <code>recent</code> に <code>upsert</code> し <code>lastActiveId</code> を更新、<code>workspace.changed</code> を broadcast。あわせて「新しい接続の既定のワークスペース」も同じ場所に更新する (MCP は stateless で要求ごとに接続を作るため、続く MCP の要求もこのワークスペースで動く。閉じる / recent から外すときは既定も外す。<a href="../../spec/workspace-multi/">workspace-multi.md</a> §5.2)</li>
 </ul>
 <p><strong>実装</strong>: <code>backend/src/wsHandlers/workspace.ts</code> (<code>workspace.open</code>)</p>
 <h3 id="33-workspaceclose">3.3 workspace.close</h3>
@@ -262,7 +262,7 @@
 <li>この派生方式 (種類 + id + プロジェクト固有の値) は、設計者から一任された (2026-10-13) うえで確定とする。</li>
 <li>派生値は、保存するまでの暫定値。外部システムからの一意参照に使うなら、いったん保存して値をファイルに残してから使う。</li>
 </ul>
-<p><strong>読んだだけで原本が変わる例外</strong>は、旧形式の画面の自動変換だけ: 旧形式 (GrapesJS) の画面、または旧デザイン (<code>.design.json</code>)・旧画面項目 (<code>screen-items</code>) だけが残っていて実体が無い画面を読むと、旧ファイルを退避・削除して、新形式の実体ファイルを作る。旧エディタの廃止に伴う移行のためで、新形式のファイルは読んでも変わらない。</p>
+<p>読んだだけで原本が変わる読み出しは<strong>無い</strong>。旧形式 (GrapesJS) の画面、または旧デザイン (<code>.design.json</code>)・旧画面項目 (<code>screen-items</code>) だけが残っていて実体が無い画面は、読み出しではメモリ上で変換するだけで (uuid も、種類 + id から決めた値)、保存・削除など、これから書き込む操作のときに初めて、旧形式を <code>&#x3C;id>.design.json</code> へ退避して実体を書く。詳細: <a href="../../spec/workspace-health/">workspace-health.md</a>。</p>
 <hr>
 <h2 id="4-lockdown-モード">4. lockdown モード</h2>
 <h3 id="41-有効化条件">4.1 有効化条件</h3>

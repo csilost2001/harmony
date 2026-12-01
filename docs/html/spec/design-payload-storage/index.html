@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>design payload storage</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>design payload storage</title><meta name="description" content="廃止 (2026-10) 旧エディタ (GrapesJS) の編集内容の保存の形 (記録として残す)"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
       // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
       if (localStorage.getItem('theme') === 'light') {
         document.documentElement.classList.remove('dark');
@@ -102,6 +102,9 @@ HTML because that is where the current diff and editing cost is highest.</p>
 
 
 <table><thead><tr><th>Kind</th><th>Path</th></tr></thead><tbody><tr><td>Active draft metadata</td><td><code>&#x3C;workspaceRoot>/.edit-sessions/&#x3C;editSessionId>.json</code></td></tr><tr><td>Active draft design payload</td><td><code>&#x3C;workspaceRoot>/.edit-sessions/&#x3C;editSessionId>/payload.design.json</code> + <code>payload.components.html</code></td></tr><tr><td>Draft history metadata</td><td><code>&#x3C;workspaceRoot>/.edit-sessions-history/&#x3C;resourceType>/&#x3C;resourceId>/&#x3C;historyId>.json</code></td></tr><tr><td>Draft history design payload</td><td><code>&#x3C;workspaceRoot>/.edit-sessions-history/&#x3C;resourceType>/&#x3C;resourceId>/&#x3C;historyId>/payload.design.json</code> + <code>payload.components.html</code></td></tr></tbody></table>
+<blockquote>
+<p><code>.edit-sessions/</code> と <code>.edit-sessions-history/</code> は、作るときに自分の <code>.gitignore</code> (<code>*</code>) を置く。ワークスペースのルートが業務アプリの git と同じ場所でも、作業用のファイルが commit されない (#1569)。</p>
+</blockquote>
 <p>These paths are intentionally workspace-local cache/state. They must remain
 outside Git-managed canonical samples unless explicitly exported.</p>
 <h2 id="4-adapter-contract">4. Adapter Contract</h2>

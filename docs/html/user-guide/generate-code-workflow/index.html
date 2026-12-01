@@ -16,11 +16,15 @@
 <span class="line"><span>─────────────────                       ─────────────────────────</span></span>
 <span class="line"><span>ProcessFlow / Screen / Table   ─────▶   ~/projects/&#x3C;業務名>/</span></span>
 <span class="line"><span>PageLayout / Convention                  ├── src/</span></span>
-<span class="line"><span>(workspace 内 JSON)                      ├── .devcontainer/</span></span>
+<span class="line"><span>(workspace 内 JSON)                      ├── .devcontainer/ (dev + Harmony)</span></span>
+<span class="line"><span>                                         ├── .mcp.json (Harmony + ブラウザの自動操作)</span></span>
 <span class="line"><span>                                         ├── Dockerfile</span></span>
 <span class="line"><span>                                         └── docker-compose.yml</span></span></code></pre>
 <h2 id="project-root-model-とは">project-root model とは</h2>
-<p><code>&#x3C;出力先></code> は <strong>業務アプリの project root を直接指す</strong> 設計です。生成ファイルは canonical layout (Maven / Next.js 標準) で project root 直下に配置され、<code>.devcontainer/</code> / <code>Dockerfile</code> / <code>docker-compose.yml</code> / <code>README.md</code> も同じ project root に同居します。</p>
+<p><code>&#x3C;出力先></code> は <strong>業務アプリの project root を直接指す</strong> 設計です。生成ファイルは canonical layout (Maven / Next.js 標準) で project root 直下に配置され、<code>.devcontainer/</code> / <code>.mcp.json</code> / <code>Dockerfile</code> / <code>docker-compose.yml</code> / <code>README.md</code> も同じ project root に同居します。</p>
+<p><code>.devcontainer/</code> は <strong>開発コンテナ (dev) と Harmony (設計ツール) を一緒に起動する構成</strong> (compose 形式) です。Reopen in Container すると、設計の画面 (VS Code のポート転送 5179) と、AI CLI から使う MCP (<code>.mcp.json</code> の <code>http://localhost:5179/mcp</code>) も使えます。project root がそのまま Harmony のワークスペース (<code>harmony.json</code> + <code>design/</code>) になるので、設計とソースを 1 つの git で扱えます。手順: <a href="../../setup/app-devcontainer-sidecar/">app-devcontainer-sidecar.md</a></p>
+<p>開発コンテナには、AI が画面を開いて確かめるためのブラウザの自動操作 (Playwright MCP) も入ります。ふだんは画面なしの <code>playwright</code>、「画面を見たい」と言ったときだけ窓の開く <code>playwright-headed</code> を使います。詳しくは同じ手順書の「ブラウザの自動操作 (Playwright MCP)」の節。</p>
+<p><code>backend/</code> <code>frontend/</code> などのフォルダに分けて生成したいときは、<code>&#x3C;出力先></code> にそのフォルダを渡します。その場合も <code>.devcontainer/</code> と <code>.mcp.json</code> はプロジェクトのルートに置かれ、<code>backend/.devcontainer/</code> のような入れ子にはなりません。本番用の <code>Dockerfile</code> / <code>docker-compose.yml</code> と README の設計ツールの節は、渡したフォルダに作られます。すでにあるファイルだけは飛ばし、上書きしません。</p>
 <p>つまり生成後にやることは:</p>
 <pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="bash"><code><span class="line"><span style="color:#6F42C1;--shiki-dark:#F69D50">code</span><span style="color:#032F62;--shiki-dark:#96D0FF"> ~/projects/retail-app/</span><span style="color:#6A737D;--shiki-dark:#768390">      # project root を VS Code で開く</span></span>
 <span class="line"><span style="color:#6A737D;--shiki-dark:#768390"># → 右下に "Reopen in Container" のプロンプトが出る → クリック</span></span></code></pre>
@@ -28,7 +32,10 @@
 <h3 id="canonical-layout-の例-spring-boot-backend">canonical layout の例 (Spring Boot backend)</h3>
 <pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="plaintext"><code><span class="line"><span>~/projects/retail-app/                  ← 業務アプリ project root</span></span>
 <span class="line"><span>├── .devcontainer/</span></span>
-<span class="line"><span>│   └── devcontainer.json</span></span>
+<span class="line"><span>│   ├── devcontainer.json</span></span>
+<span class="line"><span>│   └── compose.yml                     ← dev + harmony (設計ツール)</span></span>
+<span class="line"><span>├── .mcp.json                           ← Harmony の MCP + Playwright MCP (ブラウザの自動操作)</span></span>
+<span class="line"><span>├── .tmp/.gitignore                     ← Playwright MCP の出力を git に入れない</span></span>
 <span class="line"><span>├── Dockerfile</span></span>
 <span class="line"><span>├── docker-compose.yml</span></span>
 <span class="line"><span>├── README.md</span></span>
@@ -48,7 +55,9 @@
 <span class="line"><span>    └── test/</span></span></code></pre>
 <h3 id="canonical-layout-の例-nestjs--nextjs">canonical layout の例 (NestJS + Next.js)</h3>
 <pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="plaintext"><code><span class="line"><span>~/projects/inventory-admin/             ← 業務アプリ project root</span></span>
-<span class="line"><span>├── .devcontainer/</span></span>
+<span class="line"><span>├── .devcontainer/                      ← devcontainer.json / compose.yml</span></span>
+<span class="line"><span>├── .mcp.json</span></span>
+<span class="line"><span>├── .tmp/.gitignore</span></span>
 <span class="line"><span>├── Dockerfile</span></span>
 <span class="line"><span>├── docker-compose.yml</span></span>
 <span class="line"><span>├── README.md</span></span>
@@ -60,8 +69,11 @@
 <span class="line"><span>├── &#x3C;processFlowName>.controller.ts     ← NestJS Controller (root 直下、HTTP ルート)</span></span>
 <span class="line"><span>├── &#x3C;processFlowName>.module.ts         ← NestJS Module (root 直下)</span></span>
 <span class="line"><span>├── dto/                                ← Request / Response DTO</span></span>
-<span class="line"><span>├── entity/                             ← TypeORM Entity (DB スキーマ)</span></span>
-<span class="line"><span>├── src/                                ← AI / auth scaffold のみ (NestJS は src/ 強制ではない)</span></span>
+<span class="line"><span>├── prisma/schema.prisma                ← DB スキーマ (techStack.backend.orm が prisma または省略のとき)</span></span>
+<span class="line"><span>├── entity/                             ← TypeORM Entity (techStack.backend.orm が typeorm のときだけ。prisma/ とは同居しない)</span></span>
+<span class="line"><span>├── src/                                ← DB 層 / AI / auth scaffold のみ (NestJS は src/ 強制ではない)</span></span>
+<span class="line"><span>│   ├── prisma/                         ← PrismaService (orm が prisma のとき)</span></span>
+<span class="line"><span>│   ├── database/                       ← TypeORM の接続設定 (orm が typeorm のとき)</span></span>
 <span class="line"><span>│   ├── ai/                             ← AI step あり時のみ</span></span>
 <span class="line"><span>│   └── auth/                           ← auth.method 有効時のみ</span></span>
 <span class="line"><span>├── app/                                ← Next.js App Router (frontend)</span></span>
@@ -87,7 +99,7 @@
 <span class="line"><span>┌─ 4. project root を Reopen in Container ─────────────────────┐</span></span>
 <span class="line"><span>│   VS Code で ~/projects/retail-app/ を開く                       │</span></span>
 <span class="line"><span>│   → 右下プロンプト「Reopen in Container」をクリック              │</span></span>
-<span class="line"><span>│   → Dev Container build (初回 5-10 分) → 業務アプリ起動可        │</span></span>
+<span class="line"><span>│   → Dev Container build (初回 6-12 分) → 業務アプリ起動可        │</span></span>
 <span class="line"><span>└──────────────────────────────────────────────────────────────┘</span></span>
 <span class="line"><span>                            ↓</span></span>
 <span class="line"><span>┌─ 5. 設計変更時は Harmony へ戻る ─────────────────────────────┐</span></span>
@@ -131,7 +143,14 @@
 <p><code>examples/&#x3C;id>/generated/&#x3C;techStack>/</code> は <strong>Harmony 同梱サンプル / dogfood 参照物</strong> であり、複数 techStack を side-by-side で比較するための場所です。常用開発の project root として開く運用は想定していません。</p>
 <h3 id="3-再生成時は手動修正が上書きされる">3. 再生成時は手動修正が上書きされる</h3>
 <p><code>/generate-code</code> は同じ <code>&#x3C;出力先></code> への再実行で生成ファイルを上書きします。生成後に手で加えた修正は <code>git diff</code> で確認 → 必要に応じてマージしてください。設計駆動でやり直したい変更は Harmony designer 側で行い、再生成するのが原則です。</p>
-<p>scaffold (<code>.devcontainer/</code> / <code>Dockerfile</code> / <code>docker-compose.yml</code> / <code>README.md</code>) は既存があれば上書きせずスキップされます (#1048)。</p>
+<p>scaffold (<code>.devcontainer/</code> / <code>.mcp.json</code> / <code>.tmp/.gitignore</code> / <code>Dockerfile</code> / <code>docker-compose.yml</code> / <code>README.md</code>) は既存があれば上書きせずスキップされます (#1048)。</p>
+<h3 id="3-2-nestjs-の-orm-と-db-は技術スタックで決まる">3-2. NestJS の ORM と DB は技術スタックで決まる</h3>
+<p>NestJS で生成するとき、DB の使い方は技術スタックの 2 つの設定で決まります (技術スタック画面で選べます)。</p>
+<ul>
+<li><strong>ORM</strong> (<code>backend.orm</code>): Prisma (推奨・省略時) か TypeORM。1 つの生成物に 2 つは混ざりません (TypeORM を選ぶと Prisma のファイルは出ず、Prisma のときは TypeORM のファイルは出ません)</li>
+<li><strong>DB の種類</strong> (<code>database.type</code>): PostgreSQL / MySQL / SQLite。省略すると PostgreSQL です。<code>docker-compose.yml</code> の DB サービスと接続先、開発コンテナの開発用 DB、README の「DB 初期化」がこれに合わせて作られます (SQLite は DB サービスなし)</li>
+</ul>
+<p>途中で変えたいときは、技術スタックを変えて <code>/generate-code</code> をやり直します。開発コンテナの雛形は「雛形の更新」として取り込みます (連携と運用 → 版と更新)。</p>
 <h3 id="4-日本語値を-applicationproperties-に直書きしない-spring-boot-系のみ">4. 日本語値を <code>application.properties</code> に直書きしない (Spring Boot 系のみ)</h3>
 <p><code>application.properties</code> は ISO-8859-1 デフォルトで読まれるため、<code>app.session.storeName=東京本店</code> のような直書きは文字化けします。<code>/generate-code</code> は適切にエスケープを生成しますが、生成後に手書きで日本語値を追加する際は注意してください。</p>
 <h3 id="5-packagejson-の依存は-caret-prefix-を維持-nestjs--nextjs-等-node-系のみ">5. <code>package.json</code> の依存は caret prefix を維持 (NestJS / Next.js 等 Node 系のみ)</h3>

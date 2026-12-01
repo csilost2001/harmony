@@ -1,0 +1,283 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>quality and performance tooling</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> 規約カタログ </div> <ul class="space-y-0.5"> <li> <a href="../../conventions/expressions/" class="sidebar-link"> 式言語規約 (@conv/@env/@secret) </a> </li><li> <a href="../../conventions/product-scope/" class="sidebar-link"> プロダクトスコープ </a> </li><li> <a href="../../conventions/validation-rules/" class="sidebar-link"> バリデーション規約 </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="品質性能の検査と道具-改善提案-第-2-弾-1496">品質・性能の検査と道具 (改善提案 第 2 弾, #1496)</h1>
+<p><code>npm run check</code> に入っている検査と、必要なときに手で回す道具の一覧。数値の根拠 (なぜその値か) は各スクリプトの冒頭コメントにある。</p>
+<h2 id="npm-run-check-に入っている検査"><code>npm run check</code> に入っている検査</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>検査</th><th>スクリプト</th><th>見るもの</th></tr></thead><tbody><tr><td>ビルドサイズの予算</td><td><code>scripts/verify/bundle-budget.mjs</code></td><td>最初に読む JS (入口) 850 kB 以下 / 他の 1 チャンク 400 kB 以下。実測 (2026-12-01): 入口 約 500 kB / 最大のチャンク 約 330 kB (処理フローの共通の処理 <code>processFlow-*.js</code>) / 全体 約 3.7 MB・133 個。図のライブラリ (@xyflow/react と、それだけが使う依存) は <code>frontend/vite.config.ts</code> で自分のチャンク (<code>diagram-lib</code>。約 175 kB) に分け、画像の書き出しのライブラリ (html2canvas。約 200 kB) は、書き出すときに初めて読む (<code>frontend/src/utils/diagramExport.ts</code> の動的 import)。分ける前は、この 2 つが、図を使う画面の共通のコードと同じチャンクに入って 398 kB あり、予算まで 2 kB だった (いまは、共通のコードは約 34 kB)。React などの共通の依存は巻き込まない設定にして、最初の読み込みには入れない。ライブラリだけが使う依存は、分ける対象に全部並べる (1 つでも外に残ると、チャンクどうしが互いに読み合う形になり、読む順によって実行時に落ちる)。画面は <code>frontend/src/routing/lazyViews.ts</code> 経由で遅延読み込みする。画面を静的に import し直すと入口が膨らんで失敗する。<code>@harmony/shared</code> は <code>package.json</code> の <code>"sideEffects": false</code> で、使わない関数が入口に入らない (これを外すと、shared に足した書き出し・取り込み・図などが、すべて入口に入る: 実測 709 kB → 885 kB)。shared に、import しただけで実行される処理 (登録・設定の書き換え) を足すときは、この前提を崩さないこと</td></tr><tr><td>資料の鮮度検査</td><td><code>scripts/verify/docs-freshness.mjs</code> (<code>npm run check:docs</code>)</td><td>資料の相対リンク・<code>npm run</code> の名前・AGENTS.md の Routing の表と画面の経路 (両方向)・UI 操作リファレンスの対象画面 / ルート / スクリーンショット・CLAUDE.md のスキル表を、実物と突き合わせる。知らせ (<code>-- --info</code>): 資料のない画面・古いスクリーンショット (<code>npm run docs:shots</code> で撮り直す)・索引にない仕様書。画面を足したら、Routing の表と UI 操作リファレンスを足す</td></tr><tr><td>スキーマと型の食い違い</td><td><code>scripts/verify/types-drift.mjs</code></td><td><code>schemas/v3</code> の <code>$defs</code> と、手書きの <code>frontend/src/types/v3</code> の interface の項目名の差。既存の差は <code>types-drift.baseline.json</code>。新しい差は失敗。スキーマは設計者の専権なので、直すのは型の側</td></tr><tr><td>フォーカス輪郭の検査</td><td><code>scripts/verify/no-new-outline-none.mjs</code></td><td>キーボードのフォーカスの輪郭を消す宣言 (<code>outline: none</code> / <code>0</code>) を、ファイルごとに baseline (<code>no-new-outline-none.baseline.json</code>) より増やさない。新しい部品は、共通のフォーカスリング (<code>styles/a11y.css</code>) に任せる。消すなら、同じ規則に代わりの見た目 (box-shadow・border-color) を書き、<code>-- --update</code> で baseline を更新</td></tr><tr><td>E2E の無条件 skip</td><td><code>scripts/verify/no-unconditional-e2e-skip.mjs</code></td><td>題名だけの常時 skip (<code>test.skip("題名", …)</code> / <code>test.describe.skip</code> / <code>test.fixme</code>) を失敗にする。条件つきの skip は可</td></tr><tr><td>型検査の抑止</td><td><code>scripts/verify/no-type-suppression.mjs</code></td><td>テスト以外の <code>@ts-nocheck</code> / <code>@ts-ignore</code> / <code>@ts-expect-error</code> を失敗にする</td></tr><tr><td>秘密の混入の検査</td><td><code>scripts/verify/no-secrets.mjs</code></td><td>git が管理するファイルに、API キー (AWS・GitHub・Anthropic・OpenAI・Slack・Google)・秘密鍵・JWT の形の文字列がないか。試験・検査自身は除く。見つけても全文は出さない</td></tr><tr><td>コードの衛生の検査</td><td><code>scripts/verify/hygiene.mjs</code></td><td>予算で守る: 理由 (<code>-- 理由</code>) のない <code>eslint-disable</code> (39 件まで)・backend の <code>console.*</code> 直書き (48 件まで。ログは <code>serverLog</code> 経由)・1500 行を超える既存ファイル (いまの行数より増やさない)。<code>.only(</code> と、<code>TODO(#番号)</code> でない TODO / FIXME は 0 件。数を下げたら、予算も下げる (<code>--print</code> でいまの数)</td></tr><tr><td>frontend lint</td><td><code>scripts/verify/check.mjs</code></td><td>ESLint の警告は 0 件 (<code>--max-warnings 0</code>。#1611 で 18 件を直した)。増えたら、その場で直す</td></tr><tr><td>Dockerfile の検査</td><td><code>scripts/verify/dockerfile-check.mjs</code></td><td>配布 image を作らずに分かる誤り: 実行の段が root のまま・HEALTHCHECK が無い・土台の Node の版が engines と違う / <code>latest</code>・COPY の元が無い / <code>.dockerignore</code> で除かれている・URL からの ADD・秘密らしい ENV。実際に image を作って動かす確認は <code>scripts/smoke-harmony-image.sh</code> (host で)</td></tr><tr><td>shared 単体テスト</td><td><code>cd shared &#x26;&#x26; npx vitest run</code> (<code>npm run test:shared</code>)</td><td>frontend / backend 共通の純粋な関数 (設計の検査・図・DDL ほか) の試験。src を直接読む (ビルドした dist ではない)。#1611 で用意した。shared の関数の試験は、ここに置く</td></tr><tr><td>html-qa の試験</td><td><code>node --test scripts/dev/html-qa-markers.test.mjs</code></td><td>回答を設計のマーカーにする変換 (Harmony 専用)。html-qa の本体 (ハブ・クライアント) の試験は csilost2001/html-qa の <code>npm test</code> (#1608)</td></tr><tr><td>検査スクリプトの試験</td><td><code>scripts/verify/test.mjs</code></td><td><code>check-design.mjs</code> ほか、検査スクリプト自身の試験 (4 秒)。以前は <code>npm run check</code> に入っておらず、仕様の変更に追従していない試験が見つからなかった</td></tr></tbody></table>
+<h2 id="手で回す道具">手で回す道具</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>用途</th><th>コマンド</th></tr></thead><tbody><tr><td>差分の行のカバレッジ (PR 本文に載せる)</td><td><code>npm run coverage:changed</code> (全体の割合も見るときは <code>npm run coverage</code>)</td></tr><tr><td>E2E の遅い試験・flake の一覧と履歴</td><td><code>(cd frontend &#x26;&#x26; HARMONY_E2E_RETRIES=1 npx playwright test) &#x26;&#x26; npm run e2e:report</code></td></tr><tr><td>依存の健全性 (脆弱性・ライセンス・ロックの整合・未使用・古さ・Node の版)</td><td><code>npm run check:deps</code> (<code>scripts/dev/deps-report.mjs</code>。ネットワークを使うので <code>check</code> には含めない。high 以上の脆弱性は 0 件が予算。<code>-- audit license</code> のように絞れる)</td></tr><tr><td>単体試験を複数のタイムゾーンで (時刻・日付に依存する試験とコードを見つける)</td><td><code>npm run test:tz [-- --only backend|frontend] [-- --tz UTC,Asia/Tokyo]</code> (<code>scripts/verify/tz-check.mjs</code>。UTC・日本・夏時間のある地域・日付が最も先の地域の 4 つ。単体試験を 4 回動かすので約 4 分。<code>check</code> には含めない。日付・時刻を扱う変更のあとと、リリースの前に)</td></tr><tr><td>MCP tool の契約 (名前・必須の引数・引数の型) の記録の更新</td><td><code>cd backend &#x26;&#x26; UPDATE_TOOL_CONTRACT=1 npx vitest run src/mcpRobustness.test.ts</code> (下の「MCP tool の頑丈さ」)</td></tr><tr><td><code>.tmp/</code> の掃除 (作り直せるものだけ: E2E の試験用のワークスペース・カバレッジ・ビルドの確認・撮影用のワークスペース・性能の確認用)</td><td><code>npm run clean:tmp</code> (消すものと大きさを出すだけ) / <code>npm run clean:tmp -- --apply</code> (消す。<code>--screenshots</code> で <code>.tmp/screenshots</code> も)。html-qa の議題と回答・レビューの出力・worktree は消さない。E2E・dev server が動いていないときに。回帰 E2E (<code>regression-trace-check --auto-run</code>) は、通ったら <code>.tmp/e2e-workspaces</code> を自動で消す (<code>--keep-workspaces</code> で残す)</td></tr><tr><td>E2E の並列数</td><td><code>HARMONY_E2E_WORKERS=&#x3C;n></code> (既定 2)</td></tr><tr><td>他のブラウザ (任意。<code>@smoke</code> のみ)</td><td><code>cd frontend &#x26;&#x26; npm run e2e:cross-browser</code> (Firefox / WebKit のシステムライブラリが要る)</td></tr><tr><td>規模を変えた性能 (回帰には含めない)</td><td><code>npx playwright test e2e/perf-scale.spec.ts</code> / <code>e2e/perf-large-project.spec.ts</code></td></tr><tr><td>backend の重い読み出しの時間</td><td><code>node scripts/dev/make-large-workspace.mjs examples/retail .tmp/perf/retail-x100 100</code> → <code>npx tsx scripts/dev/bench-backend.mts .tmp/perf/retail-x100</code></td></tr><tr><td>スキーマの版の移行</td><td><code>npm run migrate:schema -- &#x3C;workspace-dir> [--apply]</code> (<code>scripts/migrate-schema.mts</code>。top-level await を使うので <code>.mts</code>)</td></tr></tbody></table>
+<h2 id="実測の記録-2026-12-011611">実測の記録 (2026-12-01。#1611)</h2>
+<p>次に測り直すときの、比べる元。開発コンテナ (WSL2・Node 26) で測った。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>測ったもの</th><th>値</th><th>測り方</th></tr></thead><tbody><tr><td><code>npm run check</code> の全体</td><td>約 2 分 30 秒 (27 工程)</td><td><code>npm run check</code> の表の「秒」の合計</td></tr><tr><td>うち重い工程</td><td>frontend 型検査 39 秒 / frontend 単体テスト 37 秒 (4442 件) / frontend lint 35 秒 / backend 単体テスト 12 秒 (1993 件) / 検査スクリプトの試験 9 秒 (216 件) / backend 型検査 5 秒</td><td>同上。この 6 工程で全体の 9 割</td></tr><tr><td>回帰 E2E</td><td>約 8 分 (532 件。通過 531・skip 1)</td><td><code>node scripts/verify/regression-trace-check.mjs --auto-run</code></td></tr><tr><td>E2E 全体</td><td>約 16 分 (649 件。並列 2)</td><td><code>cd frontend &#x26;&#x26; npx playwright test</code></td></tr><tr><td>本番ビルド</td><td>入口 503 kB / 最大のチャンク 332 kB (処理フローの共通の処理) / 図のライブラリ 約 175 kB / 画像の書き出しのライブラリ 約 200 kB (書き出すときだけ) / 図の画面の共通のコード 34 kB / 全体 3.7 MB・133 個</td><td><code>node scripts/verify/bundle-budget.mjs</code></td></tr><tr><td>最初の画面で読む JS</td><td>23 個。図のライブラリは読まない (画面フロー・ER 図を開いたときに読む)。画像の書き出しのライブラリは、図を開いても読まず、PNG を書き出したときに読む</td><td>本番ビルドを backend から配り (<code>HARMONY_STATIC_DIR</code>)、ブラウザで開いて確かめた</td></tr><tr><td>backend の起動</td><td>約 0.5 秒 (接続を受けられるまで。ワークスペース固定・retail)</td><td><code>/health</code> の <code>startupMs</code></td></tr><tr><td>大きなプロジェクト (画面 約 300・処理フロー 約 150・テーブル 約 170) で、画面を開いたときの backend への問い合わせ</td><td>ダッシュボード 56 回 / 画面一覧 25 / テーブル一覧 24 / 処理フロー一覧 30 / ER 図 21 / 設計書 13 / 画面デザイナ 33 / 画面項目 60 / 処理フロー編集 65 / テーブル編集 36 (どれも、設計の数に比例しない)</td><td><code>cd frontend &#x26;&#x26; npx playwright test e2e/perf-large-project.spec.ts</code> (19 件通過)</td></tr><tr><td><code>designer__get_project_context</code> (上と同じ規模)</td><td>約 1.5 秒 (点検と直近の変更の走査を含む)</td><td>第 2 弾のレビューでの実測</td></tr></tbody></table>
+<h2 id="mcp-tool-の頑丈さ-契約空のワークスペース壊れた設計文字の往復">MCP tool の頑丈さ (契約・空のワークスペース・壊れた設計・文字の往復)</h2>
+<p><code>backend/src/mcpRobustness.test.ts</code> (backend の単体試験に含まれる) が、全部の tool を実際に呼んで確かめる。</p>
+<ul>
+<li><strong>契約</strong>: tool の名前・必須の引数・引数の型・選べる値 (enum)・入れ子の形を <code>backend/src/mcpToolContract.baseline.json</code> に記録している。外の業務プロジェクトが MCP だけで使っているので、<strong>壊す向きの変更</strong> (tool が消えた・必須が増えた・引数が消えた・受ける型が減った・選べる値が減った・自由だった引数に型や選べる値が付いた・型が anyOf / oneOf の組み合わせに変わった・入れ子の形が変わった) は試験が失敗する。意図した変更なら、先に廃止予定 (<code>deprecated</code>) で知らせる。<strong>足す向きの変更</strong> (新しい tool・任意の引数・必須が減った・受ける型や選べる値が増えた) は、記録が古いことだけを知らせるので、上のコマンドで記録を更新して差分をレビューに出す。記録の更新でも、壊す変更があれば失敗する (確かめたうえで通すときだけ <code>ALLOW_BREAKING_TOOL_CONTRACT=1</code> を足す)</li>
+<li><strong>空のワークスペース・存在しない id</strong>: 全部の tool を最小の引数で呼び、プログラムの誤りの文 (<code>Cannot read properties of …</code>・<code>is not iterable</code> など) で失敗しないこと。業務の言葉の失敗 (「見つかりません」) はよい</li>
+<li><strong>壊れた設計</strong>: 設計のファイルが JSON として壊れている・一覧であるはずの項目が文字や null になっている、のどちらでも、読み取りの tool が落ちないこと。落ちないだけで崩れは隠さない (点検は違反として知らせ、1 件を読む tool は原本のまま返し、ファイルは書き換えない)。読む側は、<code>shared/src/sanitizeDesign.ts</code> で写しを読める形にそろえてから歩く (点検・設計書の入力と、流れの文章・分岐の分析・DDL・ER 図・一覧)</li>
+<li><strong>日本語・絵文字・長い文字</strong>: 異体字・結合した絵文字・半角カナ・制御文字・1 万文字の説明を保存して読み直し、同じ文字が返ること (検索・DDL のコメントも)</li>
+</ul>
+<p>新しい tool を足したら、この試験が自動で対象にする (呼ばない tool は、外へ問い合わせるものとワークスペースを切り替えるものだけ。試験の <code>SKIP</code>)。</p>
+<h2 id="rpc-の名前の台帳">RPC の名前の台帳</h2>
+<p>ブラウザと backend の RPC メソッド名は <code>shared/src/rpcMethods.ts</code> に集約している。<code>mcpBridge.request</code> の第 1 引数は <code>RpcMethod</code> 型で、台帳に無い名前は型エラーになる。<code>backend/src/rpcMethods.test.ts</code> が、台帳と backend の実装の突き合わせを検査する。新しい RPC は、台帳 → backend → frontend の順に足す。</p>
+<h2 id="backend-の使い回し-キャッシュ">backend の使い回し (キャッシュ)</h2>
+<ul>
+<li><code>backend/src/fileMemo.ts</code> — ファイルの stat (サイズ・更新時刻) の印が変わらない間、読み出し結果を使い回す。</li>
+<li><code>resolveDataRoot</code> — stat の印で結果を使い回す (以前は呼び出しごとに探索して O(n²))。</li>
+<li><code>backend/src/prewarm.ts</code> — ワークスペースを開いた直後に、重い読み出しを裏で温める (<code>wsBridge.ts</code> の <code>schedulePrewarm</code>。ワークスペースごとにプロセスで 1 回。<code>HARMONY_NO_PREWARM=1</code> で無効にできる)。</li>
+<li><code>schemaIssues.ts</code> / <code>workspaceHealth.ts</code> — ファイルごとに <code>fileMemo</code> で、変わったファイルだけ再検査する。全体は <code>dataSignature</code> (<code>memoizeBySignature</code>) で、何も変わらないあいだは丸ごと使い回す。結果が別のファイルにも依存するもの (旧形式の画面 = 旧デザイン・画面項目・<code>harmony.json</code> の登録簿) は、依存先も印に渡す。<code>fileMemo</code> は削除されたファイルの項目を上限 (20,000 件) まで残す (上限を超えると古いものから捨てる)</li>
+<li>ブラウザ側の <code>frontend/src/utils/sharedInflight.ts</code> — 同じ RPC が同時に飛んだら 1 回にまとめる (結果は <code>structuredClone</code> して渡す)。読み出し以外の RPC の成功後と、サーバーの変更通知 (broadcast) の受信時は、<code>mcpBridge</code> が全部を <code>invalidateAllInflight</code> する (改名・削除・MCP 経由の変更のあとに、変更前の進行中の読み出しへ相乗りさせない。結線は <code>mcp/mcpBridge.inflight.test.ts</code> が、読み出しかどうかの分類 (名前の接頭辞の規則 <code>isReadOnlyRpc</code>) は、書き込みを表す名前の RPC が読み出し扱いにならないことを台帳に対して検査する)。</li>
+</ul>
+<h2 id="測って要らないと判断したもの">測って「要らない」と判断したもの</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>案</th><th>測った結果</th><th>判断</th></tr></thead><tbody><tr><td>backend の worker thread 化</td><td>重い読み出し中のイベントループの最大停止が 75〜120 ms</td><td>不要</td></tr><tr><td>一覧の仮想スクロール</td><td>1,500 行で 2.3 秒</td><td>不要 (再測定は perf-scale)</td></tr><tr><td>ディスクキャッシュ</td><td>prewarm + 使い回しで足りる</td><td>不要</td></tr></tbody></table>
+<p>規模がさらに大きくなったら、<code>bench-backend.mts</code> で測り直してから判断する。</p>
+<h2 id="配布後の古いタブ">配布後の古いタブ</h2>
+<p>画面のチャンクはハッシュつきで、配布側 (<code>backend/src/staticAssets.ts</code>) は <code>assets/</code> (Vite)・<code>_astro/</code> 直下を <code>Cache-Control: immutable</code> で返し (index.html は <code>no-cache</code>)、存在しない拡張子つきのパスは 404 にする。更新のあと、開いたままのタブで古いチャンクが取れなかったときは、<code>utils/preloadErrorReload.ts</code> (<code>vite:preloadError</code>) が 1 回だけ再読み込みする (10 秒以内に再読み込み済みなら、通常のエラー画面)。</p>
+<h2 id="循環-import-の注意">循環 import の注意</h2>
+<p><code>mcpBridge</code> ⇄ <code>codexClient</code> は循環している。新しい import は既存の import 行の<strong>後ろ</strong>に足す (<code>importCycle.test.ts</code> が検査する)。</p>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

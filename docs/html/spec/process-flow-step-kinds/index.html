@@ -1,0 +1,272 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>process flow step kinds</title><meta name="description" content="処理フローの工程の種類の一覧 (種類・日本語名・スキーマの定義・必須の項目・固有の項目)。スキーマから自動生成"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Overview </div> <ul class="space-y-0.5"> <li> <a href="../../spec/readme/" class="sidebar-link"> Spec Index (README) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ProcessFlow </div> <ul class="space-y-0.5"> <li> <a href="../../spec/process-flow-workflow/" class="sidebar-link"> Overview </a> </li><li> <a href="../../spec/process-flow-variables/" class="sidebar-link"> 変数 </a> </li><li> <a href="../../spec/process-flow-expression-language/" class="sidebar-link"> 式言語 </a> </li><li> <a href="../../spec/process-flow-criterion/" class="sidebar-link"> 条件 (Criterion) </a> </li><li> <a href="../../spec/process-flow-runtime-conventions/" class="sidebar-link"> Runtime 規約 </a> </li><li> <a href="../../spec/process-flow-transaction/" class="sidebar-link"> トランザクション </a> </li><li> <a href="../../spec/process-flow-sla/" class="sidebar-link"> SLA </a> </li><li> <a href="../../spec/process-flow-tier-c/" class="sidebar-link"> Tier-C (高可用) </a> </li><li> <a href="../../spec/process-flow-external-system/" class="sidebar-link"> 外部システム </a> </li><li> <a href="../../spec/process-flow-secrets/" class="sidebar-link"> Secrets </a> </li><li> <a href="../../spec/process-flow-env-vars/" class="sidebar-link"> 環境変数 </a> </li><li> <a href="../../spec/process-flow-ai-step-kind/" class="sidebar-link"> AI step kind </a> </li><li> <a href="../../spec/process-flow-testing/" class="sidebar-link"> Testing </a> </li><li> <a href="../../spec/process-flow-maturity/" class="sidebar-link"> 成熟度 (maturity) </a> </li><li> <a href="../../spec/process-flow-extensions/" class="sidebar-link"> 拡張機構 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Schema </div> <ul class="space-y-0.5"> <li> <a href="../../spec/schema-governance/" class="sidebar-link"> Governance (最重要) </a> </li><li> <a href="../../spec/schema-design-principles/" class="sidebar-link"> 設計原則 </a> </li><li> <a href="../../spec/schema-v3-design/" class="sidebar-link"> V3 設計記録 </a> </li><li> <a href="../../spec/spec-package/" class="sidebar-link"> @harmony/spec package </a> </li><li> <a href="../../spec/schema-audit-2026-04-27/" class="sidebar-link"> 監査記録 (2026-04-27) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Screen / Layout / View </div> <ul class="space-y-0.5"> <li> <a href="../../spec/screen-items/" class="sidebar-link"> 画面項目定義 </a> </li><li> <a href="../../spec/design-payload-storage/" class="sidebar-link"> Design payload storage </a> </li><li> <a href="../../spec/page-layout/" class="sidebar-link"> PageLayout </a> </li><li> <a href="../../spec/view-definition/" class="sidebar-link"> ViewDefinition </a> </li><li> <a href="../../spec/list-common/" class="sidebar-link"> 一覧共通仕様 </a> </li><li> <a href="../../spec/multi-editor-puck/" class="sidebar-link"> マルチエディタ (Puck) </a> </li><li> <a href="../../spec/css-framework-switching/" class="sidebar-link"> CSS framework 切替 </a> </li><li> <a href="../../spec/generic-definition-layer/" class="sidebar-link"> 汎用定義レイヤ </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Workspace / Edit Session </div> <ul class="space-y-0.5"> <li> <a href="../../spec/workspace/" class="sidebar-link"> Workspace </a> </li><li> <a href="../../spec/workspace-multi/" class="sidebar-link"> マルチワークスペース </a> </li><li> <a href="../../spec/edit-session-draft/" class="sidebar-link"> Edit session draft </a> </li><li> <a href="../../spec/edit-session-protocol/" class="sidebar-link"> Edit session protocol </a> </li><li> <a href="../../spec/collab-presence/" class="sidebar-link"> 協業 presence (一部 obsolete) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Plugin / Extension </div> <ul class="space-y-0.5"> <li> <a href="../../spec/plugin-system/" class="sidebar-link"> プラグインシステム </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Code Generation / Testing </div> <ul class="space-y-0.5"> <li> <a href="../../spec/code-generation/" class="sidebar-link"> コード生成 </a> </li><li> <a href="../../spec/conversion-guideline-for-ai/" class="sidebar-link"> AI 変換ガイドライン </a> </li><li> <a href="../../spec/react-exporter/" class="sidebar-link"> React Exporter (designer__export_screen) </a> </li><li> <a href="../../spec/e2e-vite-stability/" class="sidebar-link"> E2E Vite 安定性 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Examples </div> <ul class="space-y-0.5"> <li> <a href="../../spec/examples-retail/" class="sidebar-link"> 小売業サンプル </a> </li><li> <a href="../../spec/examples-english-learning/" class="sidebar-link"> 英語学習アプリサンプル </a> </li><li> <a href="../../spec/sample-project-structure/" class="sidebar-link"> サンプル project 構造 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Path / Policy </div> <ul class="space-y-0.5"> <li> <a href="../../spec/path-conventions/" class="sidebar-link"> パス規約 </a> </li><li> <a href="../../spec/draft-state-policy/" class="sidebar-link"> Draft-state policy </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Audit Reports </div> <ul class="space-y-0.5"> <li> <a href="../../spec/_audit-2026-05-17/" class="sidebar-link"> docs/ 監査 (2026-05-17) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Dogfood / Phase Evaluation (Archive) </div> <ul class="space-y-0.5"> <li> <a href="../../spec/phase2-evaluation-2026-04-30/" class="sidebar-link"> Phase 2 評価 </a> </li><li> <a href="../../spec/phase3-evaluation-2026-04-30/" class="sidebar-link"> Phase 3 評価 </a> </li><li> <a href="../../spec/phase4-evaluation-2026-04-30/" class="sidebar-link"> Phase 4 評価 </a> </li><li> <a href="../../spec/dogfood-2026-04-26-finance/" class="sidebar-link"> 金融 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-26-manufacturing/" class="sidebar-link"> 製造 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-27-logistics-create-flow-validation/" class="sidebar-link"> 物流 create-flow 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-27-phase4-retail-validation/" class="sidebar-link"> Phase 4 retail 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-29-phase2-validator-audit/" class="sidebar-link"> Phase 2 validator audit </a> </li><li> <a href="../../spec/dogfood-2026-04-30-phase2-healthcare-welfare/" class="sidebar-link"> Phase 2 医療/福祉 </a> </li><li> <a href="../../spec/dogfood-2026-05-04-english-learning/" class="sidebar-link"> 英語学習 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-05-05-multi-editor-puck/" class="sidebar-link"> マルチエディタ dogfood </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="処理フローの工程の種類">処理フローの工程の種類</h1>
+<blockquote>
+<p><strong>自動生成</strong>: この文書は手で直さない。正本を直して <code>node scripts/docs/generated.mjs --write</code> で作り直す (ずれていると <code>npm run check:docs</code> が止める)。</p>
+</blockquote>
+<p>工程 (Step) は <code>kind</code> で種類を表す。組み込みの 25 種類と、拡張の工程 (<code>namespace:StepName</code>)。どの工程も <code>id</code> / <code>kind</code> / <code>description</code> は必須で、実行条件 (<code>runIf</code>)・備考 (<code>notes</code>)・成熟度 (<code>maturity</code>)・見出し (<code>heading</code>)・入れ子の工程 (<code>subSteps</code>)・失敗時の挙動 (<code>errorHandling</code>) などの共通の項目を持てる (スキーマの <code>StepBaseProps</code>)。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>kind</th><th>日本語名</th><th>スキーマの定義</th><th>常に必須の項目</th><th>条件つきで必須</th><th>固有の項目</th></tr></thead><tbody><tr><td><code>validation</code></td><td>入力チェック</td><td><code>ValidationStep</code></td><td><code>fieldErrorsVar</code></td><td>—</td><td><code>conditions</code>, <code>rules</code>, <code>fieldErrorsVar</code>, <code>inlineBranch</code></td></tr><tr><td><code>dbAccess</code></td><td>DBアクセス</td><td><code>DbAccessStep</code></td><td><code>tableId</code>, <code>operation</code></td><td>—</td><td><code>tableId</code>, <code>operation</code>, <code>fields</code>, <code>sql</code>, <code>naturalQuery</code>, <code>bulkValues</code>, <code>affectedRowsCheck</code>, <code>cache</code></td></tr><tr><td><code>externalSystem</code></td><td>外部システム</td><td><code>ExternalSystemStep</code></td><td><code>systemRef</code></td><td>—</td><td><code>systemRef</code>, <code>httpCall</code>, <code>operationRef</code>, <code>operationId</code>, <code>requestBodyRef</code>, <code>responseRef</code>, <code>timeoutMs</code>, <code>circuitBreaker</code>, <code>bulkhead</code>, <code>fireAndForget</code> ほか 6</td></tr><tr><td><code>commonProcess</code></td><td>共通処理</td><td><code>CommonProcessStep</code></td><td><code>refId</code></td><td>—</td><td><code>refId</code>, <code>argumentMapping</code></td></tr><tr><td><code>componentCall</code></td><td>コンポーネント呼出</td><td><code>ComponentCallStep</code></td><td><code>componentRef</code></td><td>—</td><td><code>componentRef</code>, <code>operation</code>, <code>argumentMapping</code></td></tr><tr><td><code>screenTransition</code></td><td>画面遷移</td><td><code>ScreenTransitionStep</code></td><td><code>targetScreenId</code></td><td>—</td><td><code>targetScreenId</code></td></tr><tr><td><code>displayUpdate</code></td><td>表示更新</td><td><code>DisplayUpdateStep</code></td><td><code>target</code></td><td>—</td><td><code>target</code></td></tr><tr><td><code>branch</code></td><td>分岐</td><td><code>BranchStep</code></td><td><code>branches</code></td><td>—</td><td><code>branches</code>, <code>elseBranch</code>, <code>tryScope</code></td></tr><tr><td><code>loop</code></td><td>ループ</td><td><code>LoopStep</code></td><td><code>loopKind</code>, <code>steps</code></td><td><code>loopKind=count</code> のとき <code>countExpression</code><br><code>loopKind=condition</code> のとき <code>conditionMode</code>, <code>conditionExpression</code><br><code>loopKind=collection</code> のとき <code>collectionSource</code>, <code>collectionItemName</code></td><td><code>loopKind</code>, <code>countExpression</code>, <code>conditionMode</code>, <code>conditionExpression</code>, <code>collectionSource</code>, <code>collectionItemName</code>, <code>collectionItemLabel</code>, <code>collectionIndexName</code>, <code>steps</code></td></tr><tr><td><code>loopBreak</code></td><td>ループ終了</td><td><code>LoopBreakStep</code></td><td>—</td><td>—</td><td>—</td></tr><tr><td><code>loopContinue</code></td><td>次の繰り返し</td><td><code>LoopContinueStep</code></td><td>—</td><td>—</td><td>—</td></tr><tr><td><code>jump</code></td><td>ジャンプ</td><td><code>JumpStep</code></td><td><code>jumpTo</code></td><td>—</td><td><code>jumpTo</code></td></tr><tr><td><code>compute</code></td><td>計算/代入</td><td><code>ComputeStep</code></td><td><code>expression</code></td><td>—</td><td><code>expression</code></td></tr><tr><td><code>return</code></td><td>レスポンス返却</td><td><code>ReturnStep</code></td><td>—</td><td>—</td><td><code>responseId</code>, <code>bodyExpression</code></td></tr><tr><td><code>log</code></td><td>ログ</td><td><code>LogStep</code></td><td><code>level</code>, <code>message</code></td><td>—</td><td><code>level</code>, <code>message</code>, <code>category</code>, <code>structuredData</code></td></tr><tr><td><code>audit</code></td><td>監査</td><td><code>AuditStep</code></td><td><code>action</code></td><td>—</td><td><code>action</code>, <code>resource</code>, <code>result</code>, <code>reason</code>, <code>sensitive</code></td></tr><tr><td><code>setGlobal</code></td><td>グローバル設定</td><td><code>SetGlobalStep</code></td><td><code>globalName</code>, <code>value</code></td><td>—</td><td><code>globalName</code>, <code>field</code>, <code>value</code>, <code>lifetime</code></td></tr><tr><td><code>workflow</code></td><td>ワークフロー</td><td><code>WorkflowStep</code></td><td><code>pattern</code>, <code>approvers</code></td><td><code>pattern=approval-escalation</code> のとき <code>escalateAfter</code>, <code>escalateTo</code><br><code>pattern=approval-quorum</code> のとき <code>quorum</code></td><td><code>pattern</code>, <code>approvers</code>, <code>quorum</code>, <code>onApproved</code>, <code>onRejected</code>, <code>onTimeout</code>, <code>deadlineExpression</code>, <code>escalateAfter</code>, <code>escalateTo</code></td></tr><tr><td><code>transactionScope</code></td><td>トランザクション</td><td><code>TransactionScopeStep</code></td><td><code>steps</code></td><td>—</td><td><code>isolationLevel</code>, <code>propagation</code>, <code>timeoutMs</code>, <code>steps</code>, <code>onCommit</code>, <code>onRollback</code></td></tr><tr><td><code>eventPublish</code></td><td>イベント発行</td><td><code>EventPublishStep</code></td><td><code>topic</code></td><td>—</td><td><code>topic</code>, <code>payload</code></td></tr><tr><td><code>eventSubscribe</code></td><td>イベント購読</td><td><code>EventSubscribeStep</code></td><td><code>topic</code></td><td>—</td><td><code>topic</code>, <code>filter</code></td></tr><tr><td><code>closing</code></td><td>締め処理</td><td><code>ClosingStep</code></td><td><code>period</code></td><td>—</td><td><code>period</code>, <code>customCron</code>, <code>cutoffAt</code>, <code>idempotencyKey</code>, <code>rollbackOnFailure</code></td></tr><tr><td><code>cdc</code></td><td>CDC</td><td><code>CdcStep</code></td><td><code>tableIds</code>, <code>captureMode</code>, <code>destination</code></td><td>—</td><td><code>tableIds</code>, <code>captureMode</code>, <code>destination</code>, <code>includeColumns</code>, <code>excludeColumns</code></td></tr><tr><td><code>aiCall</code></td><td>AI 呼出</td><td><code>AiCallStep</code></td><td><code>modelRef</code>, <code>messages</code></td><td>—</td><td><code>modelRef</code>, <code>messages</code>, <code>tools</code>, <code>toolChoice</code>, <code>responseFormat</code>, <code>parameters</code></td></tr><tr><td><code>aiAgent</code></td><td>AI エージェント</td><td><code>AiAgentStep</code></td><td><code>modelRef</code>, <code>messages</code>, <code>tools</code></td><td>—</td><td><code>modelRef</code>, <code>messages</code>, <code>tools</code>, <code>toolChoice</code>, <code>maxIterations</code>, <code>responseFormat</code>, <code>parameters</code></td></tr><tr><td><code>namespace:StepName</code></td><td>拡張</td><td><code>ExtensionStep</code></td><td>—</td><td>—</td><td><code>config</code></td></tr></tbody></table>
+<ul>
+<li>形の正本: <code>harmony://schema/process-flow</code> (<code>schemas/v3/process-flow.v3.schema.json</code>)。<code>$defs</code> の一覧と要約は <a href="schema-index.json">schema-index.json</a></li>
+<li>意味 (実行時の約束): <a href="../../spec/process-flow-runtime-conventions/">process-flow-runtime-conventions.md</a>。式の書き方: <a href="../../spec/process-flow-expression-language/">process-flow-expression-language.md</a></li>
+<li>人が読む言葉での見え方: <a href="../../spec/process-flow-story-view/">process-flow-story-view.md</a></li>
+</ul>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>workspace multi</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>workspace multi</title><meta name="description" content="PR #679 シリーズで導入する「同時複数ワークスペース対応」の正規仕様。 本書は v1 仕様 [workspace.md](workspace.md) の拡張 (v2) として位置付ける。"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
       // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
       if (localStorage.getItem('theme') === 'light') {
         document.documentElement.classList.remove('dark');
@@ -18,7 +18,7 @@
 <ul>
 <li>v1 では「1 サーバ = 1 active」が原則</li>
 <li>#683 で localStorage 依存がほぼ消え、サーバ側 draft 管理導入</li>
-<li>本仕様 (v2) で per-session active state + URL への wsId 埋め込みを導入し、ブラウザタブ単位で独立した active workspace を持てるようにする</li>
+<li>本仕様 (v2) で per-session active state + URL への wsId 埋め込みを導入し、ブラウザタブ単位で独立した active workspace を持てるようにする (MCP は stateless で要求ごとの一時的な接続になるため、タブのような独立はなく、作業先は「最後に明示的に開いたワークスペース」に揃える。§ 5.2)</li>
 </ul>
 <hr>
 <h2 id="2-用語定義-v1-からの追加変更">2. 用語定義 (v1 からの追加・変更)</h2>
@@ -56,7 +56,7 @@
 
 
 
-<table><thead><tr><th>用語</th><th>説明</th></tr></thead><tbody><tr><td>connection / clientId</td><td>WS 接続 1 本 (= ブラウザタブ 1 つ) または MCP セッション 1 つ。<code>wsBridge</code> が払い出す文字列 ID</td></tr><tr><td>per-session active workspace</td><td>connection ごとに独立して持つ active workspace。v1 の global active に代わる</td></tr><tr><td>wsId</td><td>recent エントリの <code>workspace.id</code> (UUID)。URL に埋め込まれ、broadcast の宛先絞り込みキーになる</td></tr><tr><td>ConnectionContext</td><td><code>{ clientId, activePath, lockdown }</code> の 3 フィールドを持つ per-session state オブジェクト</td></tr><tr><td>WorkspaceContextManager</td><td><code>Map&#x3C;clientId, ConnectionContext></code> を管理する backend クラス</td></tr><tr><td>VSCode モデル</td><td>1 ブラウザタブ = 1 active workspace。切替時はアプリタブ全 close → 新 wsId URL navigate。並行編集は新ブラウザタブで行う</td></tr></tbody></table>
+<table><thead><tr><th>用語</th><th>説明</th></tr></thead><tbody><tr><td>connection / clientId</td><td>WS 接続 1 本 (= ブラウザタブ 1 つ) または MCP の 1 要求。<code>wsBridge</code> が払い出す文字列 ID。MCP は stateless なので、要求ごとに新しい ID で接続し、終わったら切る</td></tr><tr><td>per-session active workspace</td><td>connection ごとに持つ active workspace。v1 の global active に代わる。ブラウザタブは互いに独立。MCP の要求は、接続時の初期値 (最後に開いたワークスペース) を引き継ぐだけで、要求をまたいで独立した作業先は持てない</td></tr><tr><td>wsId</td><td>recent エントリの <code>workspace.id</code> (UUID)。URL に埋め込まれ、broadcast の宛先絞り込みキーになる</td></tr><tr><td>ConnectionContext</td><td><code>{ clientId, activePath, lockdown }</code> の 3 フィールドを持つ per-session state オブジェクト</td></tr><tr><td>WorkspaceContextManager</td><td><code>Map&#x3C;clientId, ConnectionContext></code> を管理する backend クラス</td></tr><tr><td>VSCode モデル</td><td>1 ブラウザタブ = 1 active workspace。切替時はアプリタブ全 close → 新 wsId URL navigate。並行編集は新ブラウザタブで行う</td></tr></tbody></table>
 <hr>
 <h2 id="3-url-設計-d-1">3. URL 設計 (D-1)</h2>
 <h3 id="31-新-url-規約">3.1 新 URL 規約</h3>
@@ -118,7 +118,7 @@
 <h2 id="5-backend-per-session-active-state-d-3">5. Backend per-session active state (D-3)</h2>
 <h3 id="51-connectioncontext">5.1 ConnectionContext</h3>
 <pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="ts"><code><span class="line"><span style="color:#D73A49;--shiki-dark:#F47067">type</span><span style="color:#6F42C1;--shiki-dark:#F69D50"> ConnectionContext</span><span style="color:#D73A49;--shiki-dark:#F47067"> =</span><span style="color:#24292E;--shiki-dark:#ADBAC7"> {</span></span>
-<span class="line"><span style="color:#E36209;--shiki-dark:#F69D50">  clientId</span><span style="color:#D73A49;--shiki-dark:#F47067">:</span><span style="color:#005CC5;--shiki-dark:#6CB6FF"> string</span><span style="color:#24292E;--shiki-dark:#ADBAC7">;       </span><span style="color:#6A737D;--shiki-dark:#768390">// WS connection ID または MCP sessionId</span></span>
+<span class="line"><span style="color:#E36209;--shiki-dark:#F69D50">  clientId</span><span style="color:#D73A49;--shiki-dark:#F47067">:</span><span style="color:#005CC5;--shiki-dark:#6CB6FF"> string</span><span style="color:#24292E;--shiki-dark:#ADBAC7">;       </span><span style="color:#6A737D;--shiki-dark:#768390">// WS connection ID (MCP は要求ごとに払い出す一時的な ID)</span></span>
 <span class="line"><span style="color:#E36209;--shiki-dark:#F69D50">  activePath</span><span style="color:#D73A49;--shiki-dark:#F47067">:</span><span style="color:#005CC5;--shiki-dark:#6CB6FF"> string</span><span style="color:#D73A49;--shiki-dark:#F47067"> |</span><span style="color:#005CC5;--shiki-dark:#6CB6FF"> null</span><span style="color:#24292E;--shiki-dark:#ADBAC7">;</span></span>
 <span class="line"><span style="color:#E36209;--shiki-dark:#F69D50">  lockdown</span><span style="color:#D73A49;--shiki-dark:#F47067">:</span><span style="color:#005CC5;--shiki-dark:#6CB6FF"> boolean</span><span style="color:#24292E;--shiki-dark:#ADBAC7">;      </span><span style="color:#6A737D;--shiki-dark:#768390">// global flag のコピー (env DESIGNER_DATA_DIR 由来)</span></span>
 <span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">};</span></span></code></pre>
@@ -149,7 +149,15 @@
 
 
 
-<table><thead><tr><th>イベント</th><th>処理</th></tr></thead><tbody><tr><td>WS 接続時</td><td>clientId 払い出し + context 作成。初期 <code>activePath</code> は <code>recent.lastActiveId</code> 由来 or null</td></tr><tr><td>WS 切断時</td><td><code>Map</code> から remove</td></tr><tr><td>MCP session</td><td>StreamableHttp の sessionId を clientId として同様に管理</td></tr><tr><td>lockdown</td><td>env <code>DESIGNER_DATA_DIR</code> 設定時、全 context の <code>activePath</code> が env 値固定</td></tr></tbody></table>
+
+
+
+
+
+
+
+
+<table><thead><tr><th>イベント</th><th>処理</th></tr></thead><tbody><tr><td>WS 接続時</td><td>clientId 払い出し + context 作成。初期 <code>activePath</code> は「新しい接続の既定」(<code>_globalDefaultPath</code>、最後に開いたワークスペース) or null</td></tr><tr><td>WS 切断時</td><td><code>Map</code> から remove</td></tr><tr><td>MCP 要求</td><td>MCP は stateless で、要求ごとに新しい clientId で接続を作り、終わったら切る (<code>sessionIdGenerator: undefined</code>)。作業先 = <strong>最後に明示的に開いたワークスペース</strong> (画面の選択・一覧・切り替え、または MCP の <code>designer__workspace_open</code>。<code>recent.lastActiveId</code>)。起動時にも復元される。1 要求の中では作業先は一貫する (要求ごとに接続して <code>activePath</code> を持つ)。MCP の接続ごとに別のワークスペースを使い分けること (session 単位の隔離) は、いまはできない。AI は、書く前に <code>designer__get_project_context</code> (結果の <code>workspace</code>) か <code>designer__workspace_status</code> で作業先を確かめる (MCP の <code>instructions</code> にも書く)</td></tr><tr><td>最後に開いたワークスペース</td><td>画面か MCP でワークスペースを<strong>明示的に開く</strong>と、<code>recent.lastActiveId</code> と「新しい接続の既定」(<code>_globalDefaultPath</code>) を同時に更新する (<code>markLastActive</code>)。recent から外したものが最後に開いたものだったときも既定を外す (<code>removeRecentWorkspace</code>)。<strong>閉じる</strong>ときは、閉じるワークスペースが最後に開いたものと同じときだけ、既定を外す (<code>clearLastActiveIfSame</code>。別のタブが別のワークスペースを開いているなら、既定はそのまま)。MCP の close は、その要求の作業先が無ければ何もしない (「開いているワークスペースはありません」)。すでに開いている接続 (ブラウザのタブ) の <code>activePath</code> は変えない。lockdown では何もしない</td></tr><tr><td>画面の復元の open</td><td>ブラウザタブの再読込・WebSocket の再接続・URL の同期で、画面が送る <code>workspace.open</code> には <code>restore: true</code> が付く。そのタブの接続の <code>activePath</code> だけを決め、最後に開いたワークスペース (= AI の作業先) は変えない。古いタブが再接続しただけで、AI の書き込み先が動かないようにするため。ただし最後に開いたワークスペースが空のときだけは、取り違える相手がいないので、復元したワークスペースで埋める (画面で見ているのに AI の作業先が無い、を避ける)</td></tr><tr><td>lockdown</td><td>env <code>DESIGNER_DATA_DIR</code> 設定時、全 context の <code>activePath</code> が env 値固定</td></tr></tbody></table>
 <h3 id="53-公開-api-の-per-session-化">5.3 公開 API の per-session 化</h3>
 <p>旧グローバル API から per-session API へ移行する:</p>
 
@@ -312,7 +320,7 @@
 <h3 id="74-lockdown-互換">7.4 lockdown 互換</h3>
 <p>env <code>DESIGNER_DATA_DIR</code> 設定時、active workspace は env 値固定 (<code>&#x3C;env_path>/.drafts/</code>)。他 workspace は存在しないので draft 隔離は自動的に成立。</p>
 <h3 id="75-onbehalfofsession-683-d-7-との関係">7.5 onBehalfOfSession (#683 D-7) との関係</h3>
-<p>owner clientId と actor clientId が異なる場合でも、active workspace は actor (= MCP session) の context で解決される。draft path の隔離も actor の active workspace 単位。</p>
+<p>owner clientId と actor clientId が異なる場合でも、active workspace は actor の context で解決される。MCP の actor は、その要求のための一時的な clientId で、初期の作業先は「最後に明示的に開いたワークスペース」(§ 5.2)。draft path の隔離も actor の active workspace 単位。</p>
 <p>実装対象 PR: R-3 (#701) — spec 修正のみ (実装は #683 PR-2 で導入済み)</p>
 <hr>
 <h2 id="8-dirty-確認--store-設計-d-6">8. Dirty 確認 / store 設計 (D-6)</h2>
@@ -419,7 +427,7 @@
 
 
 
-<table><thead><tr><th>リスク</th><th>影響度</th><th>対応 PR</th><th>mitigation</th></tr></thead><tbody><tr><td><code>requireActivePath</code> snapshot 規約の per-session 化漏れ → A workspace の操作が B に書込む</td><td><strong>致命</strong></td><td>R-2</td><td><code>projectStorage.ts</code> 全公開関数を audit、entry 時 <code>requireActivePath(clientId)</code> に置換、unit test で per-session 隔離検証</td></tr><tr><td>broadcast 誤配信で別 workspace タブが reload</td><td>高</td><td>R-2</td><td>wsId 必須化 + unit test で wsId フィルタ検証、grep で旧 broadcast 全件改修確認</td></tr><tr><td>MCP agent session で workspace 切替が他 agent 巻き込み</td><td>高</td><td>R-2</td><td>session 単位完全隔離 + test、<code>httpTransport.test.ts</code> 拡張 (2 MCP session で別 workspace open)</td></tr><tr><td>URL <code>/w/:wsId/</code> 切替時に AppShell guard が無限ループ</td><td>中</td><td>R-4</td><td>initial hydration はリロードしない既存ガード (<code>AppShell.tsx:114-149</code>) を per-session 化、e2e で navigate チェック</td></tr><tr><td>draft path isolation</td><td>低</td><td>R-3</td><td>per-workspace folder が物理 isolation 境界。migration 不要。workspace 隔離を unit test で確認 (#701)</td></tr><tr><td>lockdown 時の per-session 動作</td><td>中</td><td>R-2/R-4</td><td>env <code>DESIGNER_DATA_DIR</code> 設定時 test ケース追加、全 session の activePath が env 値固定であることを assertion</td></tr><tr><td>broadcast subscriber 多重登録</td><td>低</td><td>R-5</td><td>wsId 切替時に unsubscribe → subscribe しなおす</td></tr><tr><td><code>recentStore</code> write の per-session 競合</td><td>低</td><td>R-2</td><td>global <code>withWriteLock</code> で従来通り直列化、active 切替の write は session 識別子と一緒に upsert</td></tr></tbody></table>
+<table><thead><tr><th>リスク</th><th>影響度</th><th>対応 PR</th><th>mitigation</th></tr></thead><tbody><tr><td><code>requireActivePath</code> snapshot 規約の per-session 化漏れ → A workspace の操作が B に書込む</td><td><strong>致命</strong></td><td>R-2</td><td><code>projectStorage.ts</code> 全公開関数を audit、entry 時 <code>requireActivePath(clientId)</code> に置換、unit test で per-session 隔離検証</td></tr><tr><td>broadcast 誤配信で別 workspace タブが reload</td><td>高</td><td>R-2</td><td>wsId 必須化 + unit test で wsId フィルタ検証、grep で旧 broadcast 全件改修確認</td></tr><tr><td>MCP で workspace を切り替えると、他の AI の作業先も変わる。画面で別のワークスペースを開き直したときも変わる</td><td>中</td><td>R-2</td><td>MCP は stateless で、作業先は最後に<strong>明示的に</strong>開いたワークスペースに揃える (session 単位の隔離はしない)。画面の復元の open (<code>restore: true</code>) と、別のタブ・AI が別のワークスペースを閉じる操作は、作業先を動かさない (<code>wsHandlers/workspace.test.ts</code> で検証)。残るのは、利用者が画面で別のワークスペースを開き直す・別の AI が <code>workspace_open</code> するときで、AI は書く前に <code>get_project_context</code> の <code>workspace</code> か <code>workspace_status</code> で確かめられる (<code>instructions</code> にも明記)。AI が作業先を固定する手段 (接続の URL の <code>?workspace=</code> など) は設計者の判断待ち</td></tr><tr><td>URL <code>/w/:wsId/</code> 切替時に AppShell guard が無限ループ</td><td>中</td><td>R-4</td><td>initial hydration はリロードしない既存ガード (<code>AppShell.tsx:114-149</code>) を per-session 化、e2e で navigate チェック</td></tr><tr><td>draft path isolation</td><td>低</td><td>R-3</td><td>per-workspace folder が物理 isolation 境界。migration 不要。workspace 隔離を unit test で確認 (#701)</td></tr><tr><td>lockdown 時の per-session 動作</td><td>中</td><td>R-2/R-4</td><td>env <code>DESIGNER_DATA_DIR</code> 設定時 test ケース追加、全 session の activePath が env 値固定であることを assertion</td></tr><tr><td>broadcast subscriber 多重登録</td><td>低</td><td>R-5</td><td>wsId 切替時に unsubscribe → subscribe しなおす</td></tr><tr><td><code>recentStore</code> write の per-session 競合</td><td>低</td><td>R-2</td><td>global <code>withWriteLock</code> で従来通り直列化、active 切替の write は session 識別子と一緒に upsert</td></tr></tbody></table>
 <hr>
 <h2 id="11-テスト戦略">11. テスト戦略</h2>
 <h3 id="111-unit-vitest">11.1 unit (vitest)</h3>
@@ -432,7 +440,7 @@
 </ul>
 <h3 id="112-integration-backendsrchttptransporttestts-拡張">11.2 integration (backend/src/httpTransport.test.ts 拡張)</h3>
 <ul>
-<li>2 MCP session で別 workspace open → 各 session が独立した active workspace を持ち、相互干渉しないことを検証</li>
+<li>MCP は stateless: ある接続で <code>designer__workspace_open</code> した後、新しい接続 (次の要求) でも同じワークスペースで動く。<code>designer__workspace_close</code> の後は未選択に戻る (<code>mcpServer.test.ts</code>)</li>
 </ul>
 <h3 id="113-e2e-playwright">11.3 e2e (Playwright)</h3>
 <p><strong>R-4 向け:</strong></p>

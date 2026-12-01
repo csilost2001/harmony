@@ -9,27 +9,59 @@
 🌓
 </button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ユーザーガイド </div> <ul class="space-y-0.5"> <li> <a href="../../../user-guide/readme/" class="sidebar-link"> Overview </a> </li><li> <a href="../../../user-guide/process-flow-workflow/" class="sidebar-link"> ProcessFlow ワークフロー </a> </li><li> <a href="../../../user-guide/marker-workflow/" class="sidebar-link"> Marker ワークフロー </a> </li><li> <a href="../../../user-guide/rename-screen-ids-workflow/" class="sidebar-link"> 画面 ID リネーム </a> </li><li> <a href="../../../user-guide/multi-editor-puck-guide/" class="sidebar-link"> マルチエディタ利用 </a> </li><li> <a href="../../../user-guide/troubleshooting/" class="sidebar-link"> トラブルシューティング </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="技術スタック選定">技術スタック選定</h1>
 <blockquote>
+<p><strong>実画面で確認した日</strong>: 2026-10-31 (E2E の実画面 <code>frontend/e2e/tech-stack-view.spec.ts</code> と、画面の見た目を目で確かめた) — <strong>確認した範囲</strong>: 「バックエンド」の言語・フレームワーク・ORM の選び方と、言語と組合せの制約・右の「現在の選択」・保存と読み直し・ORM の見た目 (ライト)。以前の記述の「各カテゴリの dropdown」「推奨組合せ」「Ctrl+S」「persistence / migration」「AI / 開発支援」は実画面に無く、誤りだったので削除した。<strong>確認していない範囲</strong>: ほかのカテゴリの細かい選び方・プリセットの全 7 件の中身。ORM の欄は、ライト・ダークの両方で見た目を確かめた (ダークでも「推奨」の印と選択枠が読める。<code>npm run ui:audit</code> も両テーマ 0 件)</p>
+</blockquote>
+<blockquote>
 <p><strong>対象画面</strong>: <code>TechStackView</code> (<code>frontend/src/components/project/TechStackView.tsx</code>)
 <strong>ルート</strong>: <code>/w/:wsId/project/tech-stack</code>
 <strong>種別</strong>: シングルトンタブ</p>
 </blockquote>
 <h2 id="概要">概要</h2>
-<p>プロジェクトが生成するコードの <strong>技術スタック</strong> を選定する画面。backend (Spring Boot / NestJS 等) / frontend (Next.js / React / Thymeleaf 等) / DB (PostgreSQL / MySQL / Oracle 等) / DDL 管理ツール (Flyway / Liquibase / Prisma 等) / CSS framework (Bootstrap / Tailwind) などを project 単位で設定し、<code>/generate-code</code> スキルがこの設定に基づき適切な雛形を生成する。</p>
+<p>プロジェクトが生成するコードの <strong>技術スタック</strong> を選ぶ画面。選んだ内容は <code>harmony.json</code> の <code>techStack</code> に保存され、<code>/generate-code</code> などで AI がコードを作るときの指針になる。</p>
 <h2 id="到達経路">到達経路</h2>
 <ul>
 <li>HeaderMenu → 「プロジェクト」 → 「技術スタック」</li>
 <li>直接 URL: <code>/w/&#x3C;wsId>/project/tech-stack</code></li>
 </ul>
 <h2 id="画面構成">画面構成</h2>
-<p><img alt="技術スタック選定" loading="lazy" decoding="async" fetchpriority="auto" width="1280" height="792" src="../../../_astro/01-default.CxAm1lvb_Z22g0Vb.webp" ></p>
-<h3 id="主要エリア">主要エリア</h3>
+<p><img alt="技術スタック選定" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/01-default.wUvixACr_DTHB7.webp" ></p>
 <ol>
-<li><strong>ヘッダー</strong> — タイトル「技術スタック」 + 保存</li>
-<li><strong>backend グループ</strong> — language / framework / persistence / migration</li>
-<li><strong>frontend グループ</strong> — framework / state management / CSS / designer kind (GrapesJS / Puck)</li>
-<li><strong>DB / インフラ</strong> — DB engine / connection / 監視</li>
-<li><strong>AI / 開発支援</strong> — Codex / Claude Code 設定 (AI 連携時の prompt 等)</li>
+<li><strong>左 (カテゴリ)</strong> — 画面デザイン / バックエンド / データベース / フロントエンド / 認証 / デプロイ。押すと、中央の選択肢が切り替わる</li>
+<li><strong>中央上 (プリセット)</strong> — 「プリセットから始める」の選択欄。選ぶと、バックエンド・DB・フロントエンド・認証・デプロイをまとめて入れる (画面デザインは変えない。保存するまで確定しない)</li>
+<li><strong>中央 (選択肢)</strong> — 選択中のカテゴリの、ラジオボタンの群</li>
+<li><strong>右 (現在の選択)</strong> — 選んだ内容の一覧と、組合せの制約違反</li>
 </ol>
+<h2 id="バックエンドの選び方">バックエンドの選び方</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>欄</th><th>選択肢</th><th>備考</th></tr></thead><tbody><tr><td>言語</td><td>Java / Kotlin / TypeScript / Python / Go</td><td>未設定の表示は Java</td></tr><tr><td>フレームワーク</td><td>Spring Boot / NestJS / Express / FastAPI / Gin</td><td>言語との組合せに制約がある (例: Java に Gin は選べない → 右に「制約違反」が出て、保存できない)</td></tr><tr><td>ORM</td><td><strong>Prisma (推奨)</strong> / TypeORM</td><td><strong>言語が TypeScript のときだけ選べる</strong>。コード生成の対象は NestJS (Express を選んでいるときは、その旨の注意が出る)。ほかの言語 (未設定の Java 扱いを含む) のあいだは選べず、どちらも選択済みに見えない。「ORM は、言語が TypeScript のときだけ選べます (対象外)。」と出る。未設定は Prisma として扱う。AI や手編集で <code>language: java</code> のまま <code>orm</code> が書かれていると、「ORM の指定が残っています」と「ORM の指定を外す」ボタンが出て、右に制約違反も出る。言語を TypeScript 以外に変えると ORM の指定は自動で外れ、「ORM の指定 (…) を外しました」と注記が出る (TypeScript に戻すと消える)。TypeScript のプリセット (TypeScript フルスタック / 軽量) は ORM が Prisma</td></tr></tbody></table>
+<p>TypeScript のとき (上) と、TypeScript 以外に変えて ORM の指定が外れたとき (下):</p>
+<p><img alt="ORM の欄 (TypeScript)" loading="lazy" decoding="async" fetchpriority="auto" width="904" height="160" src="../../../_astro/02-backend-orm.BqL54ejI_1krAb6.webp" ></p>
+<p><img alt="ORM の欄 (TypeScript 以外。どれも選べず、外れた注記が出る)" loading="lazy" decoding="async" fetchpriority="auto" width="904" height="212" src="../../../_astro/03-backend-orm-disabled.DlGlRhWl_Z1jt3Yj.webp" ></p>
+<p>右の「現在の選択」には <code>ORM: typeorm</code> のように出る。TypeScript で ORM が未設定のときは <code>ORM: prisma (既定)</code>。</p>
 <h2 id="主要操作">主要操作</h2>
 
 
@@ -61,15 +93,15 @@
 
 
 
-<table><thead><tr><th>操作</th><th>手段</th><th>結果</th></tr></thead><tbody><tr><td>stack 選択</td><td>各カテゴリの dropdown</td><td><code>harmony.json</code> の <code>techStack</code> に保存</td></tr><tr><td>排他制約の警告</td><td>自動</td><td>例: backend=Spring + persistence=Prisma 等の不整合組合せに warning</td></tr><tr><td>保存</td><td>「保存」 / <code>Ctrl+S</code></td><td><code>harmony.json</code> 更新</td></tr><tr><td>recommended preset</td><td>「推奨組合せ」</td><td>典型 stack (例: nestjs+nextjs+prisma+postgresql) をワンクリック適用</td></tr></tbody></table>
+<table><thead><tr><th>操作</th><th>手段</th><th>結果</th></tr></thead><tbody><tr><td>選ぶ</td><td>ラジオボタン</td><td>右の「現在の選択」に反映。保存するまで原本は変わらない</td></tr><tr><td>プリセットから始める</td><td>中央上の選択欄</td><td>まとめて入る。保存するまで確定しない</td></tr><tr><td>組合せの違反</td><td>自動</td><td>右に「制約違反」と直し方が出て、「保存」が押せなくなる</td></tr><tr><td>保存</td><td>「保存」ボタン</td><td><code>harmony.json</code> の <code>techStack</code> を更新。「保存しました」が出る</td></tr></tbody></table>
 <h2 id="データ前提">データ前提</h2>
 <ul>
-<li><strong>新規 project</strong>: 全フィールド空 → 「推奨組合せ」から開始すると速い</li>
-<li><strong>意味のある状態</strong>: retail は Spring Boot + Thymeleaf + Flyway + Postgres + Bootstrap の典型業務系 stack</li>
+<li><strong>新規 project</strong>: 何も選ばれていない (表示上の既定は Java / Spring Boot など)。プリセットから始めると速い</li>
 </ul>
 <h2 id="関連仕様書">関連仕様書</h2>
 <ul>
-<li><code>harmony.json</code> schema の <code>techStack</code> field — <a href="../../../spec/sample-project-structure/"><code>docs/spec/sample-project-structure.md</code></a></li>
+<li><code>harmony.json</code> schema の <code>techStack</code> — <a href="../../../spec/sample-project-structure/"><code>docs/spec/sample-project-structure.md</code></a></li>
+<li><a href="../../../spec/integration-ops/"><code>docs/spec/integration-ops.md</code></a> §13 — プリセットと組合せの制約</li>
 <li><a href="../../../spec/code-generation/"><code>docs/spec/code-generation.md</code></a> — techStack の使われ方</li>
 <li><a href="../../../user-guide/generate-code-workflow/"><code>docs/user-guide/generate-code-workflow.md</code></a> — 生成ワークフロー</li>
 </ul>
@@ -81,8 +113,7 @@
 <h2 id="既知の制約注意">既知の制約・注意</h2>
 <ul>
 <li>techStack は <strong>後から変更可</strong>だが、既に生成済 code との整合を取るには <code>/generate-code</code> を再実行する必要</li>
-<li>推奨組合せに無い stack 組合せ (例: Spring + Prisma) を選ぶ場合は <strong>手動補完が必要</strong>な箇所が出る可能性あり</li>
-<li>AI 連携設定の codex は <code>.codex/config.toml</code> と project レベル設定の合成</li>
+<li>選択肢そのもの (言語・ORM の種類など) を増やすには、schema の変更 (設計者の判断) が要る</li>
 </ul>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
       // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
       document.getElementById('theme-toggle')?.addEventListener('click', () => {

@@ -1,0 +1,271 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>process flow story view</title><meta name="description" content="処理フローの「流れ」表示 (入れ子・ガード・言葉の条件・概要/詳細/実装・見出し・出口の一覧・変数の流れ・確認済み ✓・その場で直す・判定表 と、schema の任意項目 heading / label / collectionItemLabel)"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Overview </div> <ul class="space-y-0.5"> <li> <a href="../../spec/readme/" class="sidebar-link"> Spec Index (README) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ProcessFlow </div> <ul class="space-y-0.5"> <li> <a href="../../spec/process-flow-workflow/" class="sidebar-link"> Overview </a> </li><li> <a href="../../spec/process-flow-variables/" class="sidebar-link"> 変数 </a> </li><li> <a href="../../spec/process-flow-expression-language/" class="sidebar-link"> 式言語 </a> </li><li> <a href="../../spec/process-flow-criterion/" class="sidebar-link"> 条件 (Criterion) </a> </li><li> <a href="../../spec/process-flow-runtime-conventions/" class="sidebar-link"> Runtime 規約 </a> </li><li> <a href="../../spec/process-flow-transaction/" class="sidebar-link"> トランザクション </a> </li><li> <a href="../../spec/process-flow-sla/" class="sidebar-link"> SLA </a> </li><li> <a href="../../spec/process-flow-tier-c/" class="sidebar-link"> Tier-C (高可用) </a> </li><li> <a href="../../spec/process-flow-external-system/" class="sidebar-link"> 外部システム </a> </li><li> <a href="../../spec/process-flow-secrets/" class="sidebar-link"> Secrets </a> </li><li> <a href="../../spec/process-flow-env-vars/" class="sidebar-link"> 環境変数 </a> </li><li> <a href="../../spec/process-flow-ai-step-kind/" class="sidebar-link"> AI step kind </a> </li><li> <a href="../../spec/process-flow-testing/" class="sidebar-link"> Testing </a> </li><li> <a href="../../spec/process-flow-maturity/" class="sidebar-link"> 成熟度 (maturity) </a> </li><li> <a href="../../spec/process-flow-extensions/" class="sidebar-link"> 拡張機構 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Schema </div> <ul class="space-y-0.5"> <li> <a href="../../spec/schema-governance/" class="sidebar-link"> Governance (最重要) </a> </li><li> <a href="../../spec/schema-design-principles/" class="sidebar-link"> 設計原則 </a> </li><li> <a href="../../spec/schema-v3-design/" class="sidebar-link"> V3 設計記録 </a> </li><li> <a href="../../spec/spec-package/" class="sidebar-link"> @harmony/spec package </a> </li><li> <a href="../../spec/schema-audit-2026-04-27/" class="sidebar-link"> 監査記録 (2026-04-27) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Screen / Layout / View </div> <ul class="space-y-0.5"> <li> <a href="../../spec/screen-items/" class="sidebar-link"> 画面項目定義 </a> </li><li> <a href="../../spec/design-payload-storage/" class="sidebar-link"> Design payload storage </a> </li><li> <a href="../../spec/page-layout/" class="sidebar-link"> PageLayout </a> </li><li> <a href="../../spec/view-definition/" class="sidebar-link"> ViewDefinition </a> </li><li> <a href="../../spec/list-common/" class="sidebar-link"> 一覧共通仕様 </a> </li><li> <a href="../../spec/multi-editor-puck/" class="sidebar-link"> マルチエディタ (Puck) </a> </li><li> <a href="../../spec/css-framework-switching/" class="sidebar-link"> CSS framework 切替 </a> </li><li> <a href="../../spec/generic-definition-layer/" class="sidebar-link"> 汎用定義レイヤ </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Workspace / Edit Session </div> <ul class="space-y-0.5"> <li> <a href="../../spec/workspace/" class="sidebar-link"> Workspace </a> </li><li> <a href="../../spec/workspace-multi/" class="sidebar-link"> マルチワークスペース </a> </li><li> <a href="../../spec/edit-session-draft/" class="sidebar-link"> Edit session draft </a> </li><li> <a href="../../spec/edit-session-protocol/" class="sidebar-link"> Edit session protocol </a> </li><li> <a href="../../spec/collab-presence/" class="sidebar-link"> 協業 presence (一部 obsolete) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Plugin / Extension </div> <ul class="space-y-0.5"> <li> <a href="../../spec/plugin-system/" class="sidebar-link"> プラグインシステム </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Code Generation / Testing </div> <ul class="space-y-0.5"> <li> <a href="../../spec/code-generation/" class="sidebar-link"> コード生成 </a> </li><li> <a href="../../spec/conversion-guideline-for-ai/" class="sidebar-link"> AI 変換ガイドライン </a> </li><li> <a href="../../spec/react-exporter/" class="sidebar-link"> React Exporter (designer__export_screen) </a> </li><li> <a href="../../spec/e2e-vite-stability/" class="sidebar-link"> E2E Vite 安定性 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Examples </div> <ul class="space-y-0.5"> <li> <a href="../../spec/examples-retail/" class="sidebar-link"> 小売業サンプル </a> </li><li> <a href="../../spec/examples-english-learning/" class="sidebar-link"> 英語学習アプリサンプル </a> </li><li> <a href="../../spec/sample-project-structure/" class="sidebar-link"> サンプル project 構造 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Path / Policy </div> <ul class="space-y-0.5"> <li> <a href="../../spec/path-conventions/" class="sidebar-link"> パス規約 </a> </li><li> <a href="../../spec/draft-state-policy/" class="sidebar-link"> Draft-state policy </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Audit Reports </div> <ul class="space-y-0.5"> <li> <a href="../../spec/_audit-2026-05-17/" class="sidebar-link"> docs/ 監査 (2026-05-17) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Dogfood / Phase Evaluation (Archive) </div> <ul class="space-y-0.5"> <li> <a href="../../spec/phase2-evaluation-2026-04-30/" class="sidebar-link"> Phase 2 評価 </a> </li><li> <a href="../../spec/phase3-evaluation-2026-04-30/" class="sidebar-link"> Phase 3 評価 </a> </li><li> <a href="../../spec/phase4-evaluation-2026-04-30/" class="sidebar-link"> Phase 4 評価 </a> </li><li> <a href="../../spec/dogfood-2026-04-26-finance/" class="sidebar-link"> 金融 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-26-manufacturing/" class="sidebar-link"> 製造 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-27-logistics-create-flow-validation/" class="sidebar-link"> 物流 create-flow 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-27-phase4-retail-validation/" class="sidebar-link"> Phase 4 retail 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-29-phase2-validator-audit/" class="sidebar-link"> Phase 2 validator audit </a> </li><li> <a href="../../spec/dogfood-2026-04-30-phase2-healthcare-welfare/" class="sidebar-link"> Phase 2 医療/福祉 </a> </li><li> <a href="../../spec/dogfood-2026-05-04-english-learning/" class="sidebar-link"> 英語学習 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-05-05-multi-editor-puck/" class="sidebar-link"> マルチエディタ dogfood </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="処理フローの流れ表示-読むための画面">処理フローの「流れ」表示 (読むための画面)</h1>
+<blockquote>
+<p>対象: 処理フロー編集画面 (<code>/process-flow/edit/:processFlowId</code>) の表示形式「<strong>流れ</strong>」
+実装: <code>frontend/src/components/process-flow/story/</code>
+経緯: ISSUE #1530 (設計者承認 2026-10-19)</p>
+</blockquote>
+<h2 id="目的">目的</h2>
+<p>AI が詳細化した複雑な処理を、<strong>人が全体から詳細まで把握する</strong>ための、読む画面。いまの「カード」は 1 工程ずつ書くのに向くが、分岐・繰り返し・まとまりの中身も条件も、開くまで見えない。複雑な例 (47 工程・出口 12・変数 13 の受注登録) で評価し、次の 3 点が足りないと分かった。</p>
+<ol>
+<li>入れ子と条件を、一目で読む</li>
+<li>「どう終わるか」と「変数がどこで作られ、使われるか」を調べる</li>
+<li>人が確かめ終えたことを残す</li>
+</ol>
+<blockquote>
+<p><strong>設計書・「表」表示にも、同じ言葉を出す</strong>: 条件を言葉に直す処理 (<code>expressionText</code> / <code>buildVarLabels</code> / <code>conditionText</code>) は、<code>@harmony/shared</code> の <code>flowWords.ts</code> に置き、設計書 (HTML・Word・Excel・Markdown の元の HTML) の処理記述表・テスト観点の到達条件と、編集画面の「表」表示の「条件・備考」でも使う (工程の実行条件 <code>runIf</code> も同じ)。<strong>判定表の計算も <code>flowDecision.ts</code> に置き、設計書の処理設計に、複合条件の分岐の判定表 (読むだけ) として出す</strong> (テスト観点は、<code>conditions</code> はもとの文字のまま、言葉は別の欄 <code>conditionWords</code> に持つ。テスト生成などの入力は変わらない)。言葉の下に、もとの式を小さく添える (式でない条件 (tryCatch など) は言葉だけ)。言葉にできない式は、もとの式のまま。顧客に渡す設計書でも、<code>@customer == null</code> が「取引先 が ない」と読める。</p>
+</blockquote>
+<h2 id="表示のしかた">表示のしかた</h2>
+<p>表示形式の切り替え (カード / <strong>流れ</strong> / アウトライン / 図 / 表) に「流れ」を足した。同じ編集画面なので、編集セッション・工程の選択・タブ・取り消し (Ctrl+Z)・保存は、ほかの表示形式と共有する。<strong>閲覧中は読むだけ</strong>。編集中は、「その場で直す」窓口が出る (下の「その場で直す」)。細かい欄 (SQL・入力チェックのルールなど) は、行の「カードで開く」、またはダブルクリックで、カードへ移って直す。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>見どころ</th><th>内容</th></tr></thead><tbody><tr><td>入れ子</td><td>判定は「もし〜なら」の枠。繰り返しは囲み。トランザクションは「ここから 1 まとまり … ここまで」の帯。承認の結果・入力チェックの不正の道・確定 / 取り消しのあとの処理も、枠で出る</td></tr><tr><td>ガード</td><td>腕が 1 つで、その中が「返す」だけの判定は、「〜なら → 422 …」の 1 行にする (「ガード」の印)。それ以外の道は、次へ進む</td></tr><tr><td>条件は言葉で</td><td><code>@customer == null</code> → 「取引先 が ない」。式そのものは「実装」で出す。<strong>意味を変えない</strong>ことを最優先にする: 「かつ」の中の「または」は括弧で残す (<code>A かつ （B または C）</code>)。三項演算子・<code>??</code>・関数呼び出し・変数だけの式 (<code>@x</code>。真偽値とは限らない) は、そのまま式で出す。tryCatch・更新 0 件・外部呼び出しの結果も言葉にする</td></tr><tr><td>実行条件</td><td><code>runIf</code> は、どの行 (ガード・繰り返しの枠・「次の行へ」を含む) にも、「↳ 〜のときだけ」と出す</td></tr><tr><td>拡大縮小</td><td>概要 (見出しと 1 行。入れ子は畳む。実行条件 (runIf) だけは残す) / 詳細 / 実装 (SQL・式・変数の名前まで)。選びは、ブラウザに覚える</td></tr><tr><td>見出し</td><td><code>heading</code> のある工程から、新しい区切りを始める。帯をクリックで畳める。見出しが 1 つも無い流れは、区切らない</td></tr><tr><td>番号</td><td>最上位は 1, 2, 3…。入れ子は、<code>3-A-1</code> (3 番の判定の、腕 A の 1 番目)・<code>6-確-1</code> (まとまりの、確定したあと)・<code>4-承-1</code> (承認されたら)・<code>1-NG-1</code> (入力が不正なら)・<code>7.1</code> (繰り返し・まとまりの本体)。同じ番号が 2 か所に出ないようにする</td></tr><tr><td>出口</td><td>この処理が終わるすべての「返す」(入力チェックの「不正のとき返す応答」を含む) と、そこへ行く条件の道すじ (状態コード順)。クリックで、その行へ (「概要」のときは、詳細に切り替えて)</td></tr><tr><td>変数</td><td>作る場所 (結果変数・繰り返しの 1 行・入力エラー・捕まえたエラー) と、使う場所。選ぶと、流れの上で光り、前 / 次へ移れる。参照の形は <code>@x</code>・<code>@var.x</code>・`@var.action</td></tr><tr><td>確認済み ✓</td><td>行ごとに付ける。進み具合を出す。確かめたあとに、その工程の内容が変わると、印は外れて「変更あり」と出る (ガードは、中の「返す」も指紋に含める)</td></tr><tr><td>入れ子の見出し語</td><td>「このあとに続けて」は <code>subSteps</code> (親の本体のあとに、順に実行される。繰り返しなら全周回のあと、分岐なら選ばれた腕のあと)</td></tr></tbody></table>
+<h2 id="その場で直す-編集中だけ第-23-弾">その場で直す (編集中だけ。第 2・3 弾)</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>できること</th><th>しかた</th></tr></thead><tbody><tr><td>工程を足す</td><td>行の間の「＋」(行の間にカーソルを置くと出る。空の枠には「＋ 工程を足す」)。検索つきの「ここに何をする？」が開く。<strong>ひな型</strong>を選ぶと、必要な欄が空の状態で入り、続けて直す欄 (条件・テーブル・応答・説明) が開く</td></tr><tr><td>ひな型</td><td>ガード (〜なら返す)・1 件取得して無ければ返す (取得 + ガード)・DB・入力を確かめる・明細を 1 行ずつ繰り返す・1 まとまり (失敗したら全部取り消す)・承認を取る (却下・期限切れの道つき)・外部に問い合わせる・計算して覚える・結果を返す・イベント・ログ。すべての種類は「ほかの種類」から</td></tr><tr><td>日本語で頼む</td><td>「ここに何をする？」の下の欄。AI に、位置つきで頼む (既存の AI の変更案の確認画面で、内容を確かめてから反映)</td></tr><tr><td>説明を直す</td><td>行の説明をクリックして書き換える (Enter で確定、Esc でやめる)</td></tr><tr><td>条件を直す</td><td>ガード・「もし〜なら」・実行条件 (「＋ 実行条件」) をクリック。<strong>どの値を / どうなら / 何と比べる</strong>の選びで作る (式は自動で作られ、言葉と式が同時に見える)。値の候補は、その工程より前で作られる変数・入力・処理の外の値 (ambient)・DB の検索結果の列 (SQL の別名) など。条件を足せる (かつ / または。どちらか 1 種類)。括弧・関数などは、「式を直接書く」。足りない部品は決められず、まだ作られていない変数は、知らせる</td></tr><tr><td>テーブル・操作・応答</td><td>印 (テーブル・検索 / 登録…・返す応答・「不正なら → 400」) をクリックして選ぶ</td></tr><tr><td>結果の変数</td><td>「→ 取引先」の印、または「＋ 結果の変数」(編集中は、印をクリックすると、直す窓が開く。作る場所・使う場所を光らせるのは、「変数」の一覧から)。呼び名 (日本語) と名前 (英字。形式と重なりを確かめる) を直す。<strong>名前を変えると、使っている式の <code>@旧名</code> も直る</strong> (まとまりが公開する内側の変数は、<code>expose</code> と <code>@var.action.&#x3C;TX の名前>.旧名</code> も)</td></tr><tr><td>動かす</td><td>行の ↑ ↓、行にフォーカスして Alt+↑↓、または持ち手 (⠿) のドラッグ (行の間へ。別の枠へも動く。自分の中へは動かせない)</td></tr><tr><td>消す</td><td>行の ×、または行にフォーカスして Delete。取り消しは Ctrl+Z。消したときの通知に「元に戻す」ボタンが出る (9 秒間。<strong>消した直後の状態のときだけ効く</strong>: そのあとに Ctrl+Z・ほかの表示での編集・AI の反映などで下書きが変わっていたら、効かない。別の操作を戻してしまわないため。そのときは、Ctrl+Z で順に戻す)</td></tr><tr><td>別の枠へ移す</td><td>行の「移す」で、行き先 (最上位・道・「それ以外」・繰り返し / まとまりの中・承認の結果・確定のあとなど) を一覧から選ぶ (その枠の最後に入る)。ドラッグの代わりに、キーボードだけで使える。自分の中・自分の子孫の中は、行き先に出ない</td></tr><tr><td>入力チェックのルール</td><td>「ルールの印」または「＋ ルールを足す・直す」。対象の入力・種類 (必須・最大 / 最小の長さ・範囲・形式・選択肢)・値・違反したときの動き・メッセージを、一覧で足す・直す・消す。<code>@conv.limit.x</code> などの参照は、そのまま書ける (値の欄に <code>@</code> から)。「独自の式」の種類と、触らない項目は、そのまま残る</td></tr><tr><td>SQL</td><td>「条件: …」の印、または「SQL を直す / ＋ SQL を書く」。文字の欄に、テーブルの物理名・入力の値を、選んで入れられる。SELECT の列は、条件の変数の候補に出る</td></tr><tr><td>承認者と期限</td><td>承認者の印、または「＋ 承認者・期限」。役割・呼び名の一覧と、期限の式。承認の種類 (順番・同時・定足数) とエスカレーションは、カードで直す</td></tr><tr><td>外部システムの呼び方</td><td>接続先の印・HTTP の印。接続先 (登録された外部システムから選ぶか、camelCase で書く)・メソッド・パス・待つ秒数・「返事は待たない」 (HTTP の呼び方のチェックを外すと、パス・リクエストの中身も消える)。リクエストの中身・認証・サーキットブレーカは、カードで直す</td></tr><tr><td>結果の作り方</td><td>結果の変数の窓の「作り方」: 上書き / 足し込む (合計) / 一覧に 1 件ずつ足す。足し込む・足すときは、最初の値 (0・[]) も持つ (繰り返しの中で、合計や一覧を作るとき)</td></tr><tr><td>見出し</td><td>行の「見出し」で、その工程から新しい区切りを始める。見出しの文字をクリックで書き換え、「見出しを外す」で外す。<strong>見出しは位置に付く</strong> (工程を動かしても、区切りの位置は変わらない。見出しのある工程を消す・最上位から出すときは、次の工程が引き継ぐ)</td></tr><tr><td>道・枠</td><td>判定に「＋ 道 (条件) を足す」「＋ それ以外」、道の ×。承認の「承認されたら / 却下されたら / 期限が切れたら」、まとまりの「確定したあと / 取り消したあと」、入力チェックの「不正なときの処理」を「＋」で足す</td></tr><tr><td>検査の指摘</td><td>検査 (警告・エラー) のある行に、「⚠ N 件」の印 (重なると、内容が出る)</td></tr></tbody></table>
+<p>どの操作も、編集中の下書きを直すだけで、保存は、いつもの「保存」。1 回の操作が 1 回の取り消しの単位。工程の ID (<code>step-NN</code> / <code>br-NN</code>) は、流れ全体で重ならないように採番する。</p>
+<h2 id="検索の結果は-1-件か一覧か">検索の結果は 1 件か一覧か</h2>
+<p>検索 (SELECT) の結果を入れた変数は、<strong>1 件を探す形</strong>と<strong>一覧になりうる形</strong>で、使い方が変わる (一覧は、0 件でも「ない」にならず、項目は <code>x[0].列</code> で読む)。この区別は、schema・仕様書のどこにも決まりがない (サンプルの書き方は混在している)。そこで、SQL から<strong>推定</strong>して知らせる (断定はしない)。</p>
+<ul>
+<li>1 件とみなす: <code>LIMIT 1</code> / <code>TOP 1</code> / <code>FETCH FIRST 1</code>・集計だけ (<code>COUNT</code> <code>SUM</code> など。<code>GROUP BY</code> なし・窓関数なし)・<strong>1 行を決める列 (主キー・一意の列・一意制約・一意インデックス) がそろった一致</strong> (<code>WHERE</code> の <code>AND</code> でつないだ「列 = 引数」。<code>OR</code> や <code>IN</code> は数えない)。結合 (JOIN) は、結合先の主キーなどで結ぶ「多対 1」だけが許される (子の行を結ぶと一覧)。テーブルの定義が分からないときは、列 <code>id</code> の一致を主キーとみなす。それ以外は一覧とみなす</li>
+<li>見るのは、いちばん外側の文だけ (コメント・文字列・括弧の中の部分クエリ・窓関数の中は見ない)</li>
+<li>一覧とみなした検索の行に、「結果は一覧」の印 (ホバーで説明)</li>
+<li>条件の選びで、一覧とみなした検索の結果を、①「ない / ある」で調べている ②項目を直接 (<code>x.列</code>) 指している、ときに案内を出す。「件数が 0」「件数が 0 より大きい」「1 件目の値 (<code>x[0].列</code>)」にワンクリックで直せる。<strong>案内は「1 件を返す設計なら、このままで正しいので、直さないでください」と添える</strong> (実行側が 1 件 (なければ null) を返す設計だと、<code>x.length == 0</code> は常に偽になり、「見つからない」のガードが効かなくなるため)。項目の候補に「件数」(<code>length</code>) も出る</li>
+<li>実サンプル 58 件の検索 (examples/* の <code>outputBinding</code> つき SELECT) で、テーブル定義を使って判定し、「一覧と推定されたのに、1 件として使われている」ものは 0 件 (<code>.some(…)</code> など一覧のメソッドを除く)。推定は目安で、<code>LIMIT 1</code> を付けると、確実に 1 件になる</li>
+</ul>
+<h2 id="判定表-複合条件を表で見る直す">判定表 (複合条件を表で見る・直す)</h2>
+<p>判定 (分岐) の行の「▸ 判定表で見る」(複合条件の「ガード」にも出る) で開く。<strong>条件の行 × 道の列</strong>の表にして、組み合わせを一目で読み、直す。</p>
+<ul>
+<li>見方: <strong>○</strong> その条件が成り立つ / <strong>×</strong> 成り立たない (反対の条件。<code>==</code> の反対は <code>!=</code>、<code>></code> の反対は <code>&#x3C;=</code>、「ない」の反対は「ある」) / <strong>－</strong> 関係しない。最後の行「そのとき」は、その道で行うこと (最初の工程。返すなら状態コード)</li>
+<li>道は、<strong>上から順に調べて、最初に成り立った道に進む</strong> (<code>if / else if</code> の連鎖と同じ。<a href="../../spec/process-flow-runtime-conventions/">process-flow-runtime-conventions.md §11.5</a> で確定)。「それ以外」は、どれにも当てはまらないとき。ガードの「それ以外」は、「次の工程へ進む」</li>
+<li>「または」は、列に分ける (道 A の 1 / A の 2)。「かつ」の中の括弧は、分配して列にする (<code>A かつ (B または C)</code> → 2 列)。同じ条件とその反対 (<code>==</code> と <code>!=</code>) の行は 1 つにまとまる。ただし、厳密な比較 (<code>===</code>) と緩い比較 (<code>==</code>) は別の行 (null / undefined の扱いが違うため)。行の向き (「ある」か「ない」か) は、マスを触っても、反転して見えない。列が 16 を超える式・三項演算子は、表にしない</li>
+<li><strong>見落としの指摘</strong> (表の下): 先に成り立つ道に隠れて選ばれない道 (⚠) / 同時に成り立つ場合がある道 (ⓘ。そのときは上の道が選ばれる。同じ項目が別々の値と等しい道は、重ならない) / 「それ以外」が無いときの、<strong>どの道にも入らない組み合わせ</strong> (⚠。例を最大 3 つ。条件 8 個まで。同じ項目が複数の値と同時に等しい、起こらない組み合わせは出さない) / 条件が空の道・条件が食い違う列 (⚠。同じ条件が成り立つとも成り立たないとも・別々の値と等しい・数の範囲が重ならない・「ない」と値の一致・「はい」と「いいえ」)。起こらない組み合わせは、抜けにも重なりにも出さない (同じ項目の <code>==</code> と数の範囲だけ。「金額 > 100」と「金額 > 500」の包含や、ほかの項目をまたぐ関係までは見ない)。「すべての組み合わせが入る」は、値が空・未設定のときを調べていない。表にできない道 (エラーを捕まえる道など) があると、抜けの調べは、表にできる道だけ (ⓘ)</li>
+<li>直す (編集中): マスをクリックで ○ → × → － (「成り立たない」を作れない式の行は ○ ↔ －)。その道の条件の式を、列から<strong>組み立て直す</strong> (触らない道の式は、そのまま。直した道は「または」の列に展開した形になる)。「＋ 条件の行を足す」(条件の選び、または式)・行の「直す」(すべての道に反映。× の列は反対の条件になる)・行の × (外すと条件が空になる道や、「または」の 1 列が空になる道があるときは、消せない)・「＋または」(その道に列を足す)・「列を外す」(「または」の 1 列を外す)。<strong>「または」の 1 列が、すべて「－」になるマス操作は断る</strong> (式に書けず、捨てると道が黙って狭くなるため)。表にできない道 (エラーを捕まえる道・三項演算子など) は、行の置き換え・削除の対象にならないので、その旨を通知する。条件を足すとき、「～ がある (<code>!= null</code>)」は、その項目の中身を使う条件より前に入る (左から順に調べるため)・「＋ 道 (列) を足す」</li>
+<li>ひな型「条件の組み合わせで分ける (判定表)」: 条件が空の道 A・B と「それ以外」が入り、判定表が開く。表で ○ × を付けて決める</li>
+<li>図の「判定表」(UI 改善提案 #149。<code>utils/decisionTable.ts</code>) は、枝の一覧と文字の比べだけ。ここの判定表は、条件を部品に分けて、組み合わせの抜け・隠れを調べる</li>
+</ul>
+<h2 id="確認済みの置き場所">確認済みの置き場所</h2>
+<p>設計の原本ではなく、確かめた人の手元の記録として、<strong>ブラウザ (localStorage)</strong> に持つ。キーは <code>harmony.processFlow.reviewed.&#x3C;ワークスペースの ID>:&#x3C;処理フローの ID>:&#x3C;アクションの ID></code>。設定の書き出しには含めない (別のブラウザでは意味がない)。書く直前に保存済みの内容から作り直すので、複数のタブで付けても、互いの分を失わない。値は、工程 ID → 工程の指紋 (入れ子の中は含めない、その工程そのものの内容)。画面を開いただけで、原本は書き換わらない。人ごとの記録なので、共有はしない。</p>
+<h2 id="schema-の追加-処理フロー-schema-v3実行には影響しない任意">schema の追加 (処理フロー schema v3、実行には影響しない・任意)</h2>
+<p>設計者の承認 (2026-10-19、リリース前・抜本的な見直しも可) のもとで、表示のための任意項目を 3 つ足した。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>場所</th><th>項目</th><th>内容</th></tr></thead><tbody><tr><td>全工程 (<code>StepBaseProps</code>)</td><td><code>heading</code> (1〜80 文字)</td><td>この工程から、新しい見出し (区切り) を始める。最上位の工程だけで意味を持つ</td></tr><tr><td><code>outputBinding</code></td><td><code>label</code> (1〜40 文字)</td><td>結果変数の呼び名 (「取引先」「受注合計」)。条件・変数の一覧で、名前の代わりに出す</td></tr><tr><td>繰り返し (<code>loop</code>)</td><td><code>collectionItemLabel</code> (1〜40 文字)</td><td>繰り返しの 1 行の呼び名 (「明細の行」)</td></tr></tbody></table>
+<p><code>label</code> が無い変数は、名前 (<code>customer</code>) のまま出す。入力 (<code>@inputs.x</code>) は、アクションの入力の <code>label</code> を使う。AI が処理フローを作るときは、見出しと呼び名を付ける (<code>ai-skills/create-flow/SKILL.md</code>)。</p>
+<h2 id="限界-いまの版">限界 (いまの版)</h2>
+<ul>
+<li>直せるのは、説明・条件・実行条件・テーブル・操作・返す応答・結果の変数 (作り方を含む)・並び・見出し・道と枠・判定表・入力チェックのルール・SQL の文・承認者と期限・外部システムの呼び方。それ以外の細かい項目 (承認の種類・エスカレーション・リクエストの中身・認証・SQL の WHERE を部品で組む・テーブルの列の選びなど) は、行の「カードで開く」から</li>
+<li>条件を選びで直せるのは、「式」の条件だけ。エラーを捕まえる道 (tryCatch)・更新 0 件・外部呼び出しの結果の条件は、閲覧と同じ言葉で出し、直すのは「カードで開く」から (直すと、エラーコードなどの中身が消えるため)</li>
+<li>条件の選びは、もとの式の意味を変えない: 厳密な比較 (<code>===</code> <code>!==</code>) や <code>!= true</code> は、触らなければ、そのまま書き戻す。部品にできない式は、式のまま直す。実サンプルの全条件で、往復して変わらないことを試験している</li>
+<li>条件の変数の候補は、検査 (identifierScope) と同じ取り決め: その工程の「前」にあって、同じ並びか外側の並びで作られるもの。分岐の道・繰り返しの中で作った変数は、そのあとの外側の工程から使える。まとまり (トランザクション) の中の変数は、外からは使えない (まとまりの「確定したあと」「取り消したあと」の中からは見える)。別の道 (兄弟の枠) の中の変数は使えない。入力は <code>@入力名</code> の短縮形でも、「作られていない」と言わない</li>
+<li>結果の変数の名前を変えると、同じ名前を作るすべての工程と、使う式 (<code>@x</code> <code>@var.x</code> <code>@var.action|loop|…x</code> <code>@var.step|tx.&#x3C;工程>.x</code>。メールアドレスの <code>@</code> と、<code>@conv.x</code> のような別の名前空間は除く) を直す。使えない名前: 処理の外の名前空間 (inputs・var・conv・env・secret・const・msg・global・session)・処理の外から来る値・ほかの変数</li>
+<li>「見出し」は位置に付く。見出しのある工程を上へ動かすと、見出しは、動かした工程ではなく、その位置に残る</li>
+<li>工程の入れ子のうち、外部呼び出しの結果の副作用 (<code>errorHandling.outcomes.*.sideEffects</code>) は、編集の操作は届くが、流れでは出さない (サンプルでは使われていない)</li>
+<li>「移す」の行き先は、その枠の最後だけ (途中の位置は、ドラッグか、移したあとの ↑↓)</li>
+<li>変数の「下ごしらえ」は、一部だけ: 条件の候補は、その位置より前で作られる変数に絞り、まだ作られていない変数を式に書くと知らせ、名前を変えると使う式も直す。繰り返しの中で足す変数の宣言 (代入方式・初期値) は、結果の変数の「作り方」でできる。検索 (SELECT) の結果が 1 件か一覧かは、SQL から推定して知らせる (下の「検索の結果は 1 件か一覧か」)</li>
+<li>変数のプロパティ (<code>@customer.isActive</code> の <code>isActive</code>) の呼び名は、名前のまま (SQL の別名・テーブルの列の論理名との対応は、未対応)。<code>length</code> は「長さ(件数)」(型が分からないので、文字数とも件数とも言えない)</li>
+<li>条件の言葉への直しは、「A が B と等しい / より大きい」「かつ / または」まで。判定表の「どの道にも入らない組み合わせ」の調べは、条件を独立した真偽として数える (「金額 > 100」と「金額 > 500」の包含関係までは見ない)。同じ項目が別々の値と等しい道の排他だけ、考えに入れる</li>
+<li>DB の WHERE の印は、最初の <code>WHERE</code> から取る (サブクエリの中の WHERE では、途中までになることがある。全文は「実装」で見える)</li>
+<li>見出し (<code>heading</code>) は、最上位の工程でだけ意味を持つ (schema の説明だけで、検査はしていない)。AI への指示 (<code>create-flow</code>) では、8 工程以上のときに付けることを<strong>勧める</strong> (検査では強制しない)</li>
+<li>条件の言葉の細部: <code>null == @x</code> (左が値) は「null が x と等しい」と出る。文字列の比較で、空白が少し広く出る</li>
+<li>確認済みの記録は、消えた工程の古い分を掃除しない (ブラウザに残り続ける。「すべて外す」で消せる)</li>
+<li>約 360 工程の大きな流れの速さ (2026-10-20 に実測): 実ブラウザ (Chromium・開発サーバ) で、流れを開く 0.9 秒・編集を始める 0.5 秒・1 回の操作の描き直し 0.5 秒・判定表を開く 0.1 秒、画面の固まり (long task) は最大 0.44 秒 (<code>e2e/perf-process-flow-story.spec.ts</code>。回帰には含めない)。jsdom の単体試験 (<code>story/ProcessFlowStory.perf.test.tsx</code>) でも、どれも 0.5 秒未満。約 1080 工程 (2026-10-24 に実測。<code>PERF_STORY_REPEAT=60</code>): 流れを開く 2.1 秒・編集を始める 1.5 秒・判定表を開く 0.2 秒、画面の固まりは最大 1.3 秒。1 回の操作の描き直しは、行の描き直しを省く改修 (ISSUE #1553) の前が 1.0 秒、後が 0.65 秒 (開発サーバ。React の開発用の重い作りを含む)。jsdom の単体試験 (<code>PERF_STORY_REPEAT=3</code>) では、1 回の操作が 0.49 秒 → 0.20 秒、React の描き直しの仕事は 0.15 秒 → 0.04 秒 (実ブラウザの開発サーバで測ると、「流れ」の部品は 38ms で、残りは編集画面の検査 (<code>aggregateValidation</code> ほか約 130ms) とブラウザの配置・描画)。工程数にほぼ比例する。変わっていない行は描き直さない作り: 操作で複製されたアクションの、前と同じ内容の部分を前の参照に戻し (<code>story/storyShare.ts</code>)、行・枠・並びを <code>React.memo</code> にし、行が読む文脈 (<code>StoryRowUi</code>) にはアクション全体を含めない。試験: <code>ProcessFlowStory.memo.test.tsx</code> (動かした工程だけが描き直される)。開く・編集を始める速さ (最初の描画) は、工程数に比例して変わらない。サンプルの処理は最大でも 1 アクション 26 工程。1000 工程を超えるときは、共通処理への切り出しを勧める</li>
+</ul>
+<h2 id="試験">試験</h2>
+<ul>
+<li>単体: <code>story/expressionText.test.ts</code> (式 → 言葉)・<code>story/storyModel.test.ts</code> (見出し・ガード・出口・変数・指紋。実サンプル order-confirm でも確かめる)・<code>story/ProcessFlowStory.test.tsx</code> (画面の動き)・<code>story/storyEdit.test.ts</code> (場所の指定・足す・消す・動かす・見出しの引き継ぎ)・<code>story/storyTemplates.test.ts</code> (ひな型)・<code>story/conditionBuilder.test.ts</code> (式 ⇄ 部品・変数の候補)・<code>story/ProcessFlowStory.edit.test.tsx</code> (その場で直す)・<code>story/storyDecision.test.ts</code> (式 ⇄ 列・表・指摘・表から直す)・<code>story/DecisionTable.test.tsx</code> (判定表の画面)・<code>story/StoryFieldEditors.test.tsx</code> (ルール・SQL・承認者・外部システム)・<code>story/conditionBuilder.test.ts</code> の <code>selectShape</code> (1 件か一覧か)</li>
+<li>E2E: <code>frontend/e2e/process-flow-story.spec.ts</code> (読む)・<code>frontend/e2e/process-flow-story-edit.spec.ts</code> (その場で直して保存。@regression)・<code>frontend/e2e/process-flow-story-decision.spec.ts</code> (判定表・入力チェックのルール・元に戻す。@regression)</li>
+</ul>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

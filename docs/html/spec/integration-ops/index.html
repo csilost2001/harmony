@@ -1,0 +1,354 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>integration ops</title><meta name="description" content="連携と運用 (Word / Excel 書き出し・設計書の体裁と改訂履歴・図の書き出し・Git・レビューコメント・承認・利用者と権限・変更の記録・通知・DDL / OpenAPI / Excel の取り込み・生成の管理・技術スタックのプリセット・版とリリースノート・初回セットアップ・資料の鮮度検査)"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Overview </div> <ul class="space-y-0.5"> <li> <a href="../../spec/readme/" class="sidebar-link"> Spec Index (README) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ProcessFlow </div> <ul class="space-y-0.5"> <li> <a href="../../spec/process-flow-workflow/" class="sidebar-link"> Overview </a> </li><li> <a href="../../spec/process-flow-variables/" class="sidebar-link"> 変数 </a> </li><li> <a href="../../spec/process-flow-expression-language/" class="sidebar-link"> 式言語 </a> </li><li> <a href="../../spec/process-flow-criterion/" class="sidebar-link"> 条件 (Criterion) </a> </li><li> <a href="../../spec/process-flow-runtime-conventions/" class="sidebar-link"> Runtime 規約 </a> </li><li> <a href="../../spec/process-flow-transaction/" class="sidebar-link"> トランザクション </a> </li><li> <a href="../../spec/process-flow-sla/" class="sidebar-link"> SLA </a> </li><li> <a href="../../spec/process-flow-tier-c/" class="sidebar-link"> Tier-C (高可用) </a> </li><li> <a href="../../spec/process-flow-external-system/" class="sidebar-link"> 外部システム </a> </li><li> <a href="../../spec/process-flow-secrets/" class="sidebar-link"> Secrets </a> </li><li> <a href="../../spec/process-flow-env-vars/" class="sidebar-link"> 環境変数 </a> </li><li> <a href="../../spec/process-flow-ai-step-kind/" class="sidebar-link"> AI step kind </a> </li><li> <a href="../../spec/process-flow-testing/" class="sidebar-link"> Testing </a> </li><li> <a href="../../spec/process-flow-maturity/" class="sidebar-link"> 成熟度 (maturity) </a> </li><li> <a href="../../spec/process-flow-extensions/" class="sidebar-link"> 拡張機構 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Schema </div> <ul class="space-y-0.5"> <li> <a href="../../spec/schema-governance/" class="sidebar-link"> Governance (最重要) </a> </li><li> <a href="../../spec/schema-design-principles/" class="sidebar-link"> 設計原則 </a> </li><li> <a href="../../spec/schema-v3-design/" class="sidebar-link"> V3 設計記録 </a> </li><li> <a href="../../spec/spec-package/" class="sidebar-link"> @harmony/spec package </a> </li><li> <a href="../../spec/schema-audit-2026-04-27/" class="sidebar-link"> 監査記録 (2026-04-27) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Screen / Layout / View </div> <ul class="space-y-0.5"> <li> <a href="../../spec/screen-items/" class="sidebar-link"> 画面項目定義 </a> </li><li> <a href="../../spec/design-payload-storage/" class="sidebar-link"> Design payload storage </a> </li><li> <a href="../../spec/page-layout/" class="sidebar-link"> PageLayout </a> </li><li> <a href="../../spec/view-definition/" class="sidebar-link"> ViewDefinition </a> </li><li> <a href="../../spec/list-common/" class="sidebar-link"> 一覧共通仕様 </a> </li><li> <a href="../../spec/multi-editor-puck/" class="sidebar-link"> マルチエディタ (Puck) </a> </li><li> <a href="../../spec/css-framework-switching/" class="sidebar-link"> CSS framework 切替 </a> </li><li> <a href="../../spec/generic-definition-layer/" class="sidebar-link"> 汎用定義レイヤ </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Workspace / Edit Session </div> <ul class="space-y-0.5"> <li> <a href="../../spec/workspace/" class="sidebar-link"> Workspace </a> </li><li> <a href="../../spec/workspace-multi/" class="sidebar-link"> マルチワークスペース </a> </li><li> <a href="../../spec/edit-session-draft/" class="sidebar-link"> Edit session draft </a> </li><li> <a href="../../spec/edit-session-protocol/" class="sidebar-link"> Edit session protocol </a> </li><li> <a href="../../spec/collab-presence/" class="sidebar-link"> 協業 presence (一部 obsolete) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Plugin / Extension </div> <ul class="space-y-0.5"> <li> <a href="../../spec/plugin-system/" class="sidebar-link"> プラグインシステム </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Code Generation / Testing </div> <ul class="space-y-0.5"> <li> <a href="../../spec/code-generation/" class="sidebar-link"> コード生成 </a> </li><li> <a href="../../spec/conversion-guideline-for-ai/" class="sidebar-link"> AI 変換ガイドライン </a> </li><li> <a href="../../spec/react-exporter/" class="sidebar-link"> React Exporter (designer__export_screen) </a> </li><li> <a href="../../spec/e2e-vite-stability/" class="sidebar-link"> E2E Vite 安定性 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Examples </div> <ul class="space-y-0.5"> <li> <a href="../../spec/examples-retail/" class="sidebar-link"> 小売業サンプル </a> </li><li> <a href="../../spec/examples-english-learning/" class="sidebar-link"> 英語学習アプリサンプル </a> </li><li> <a href="../../spec/sample-project-structure/" class="sidebar-link"> サンプル project 構造 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Path / Policy </div> <ul class="space-y-0.5"> <li> <a href="../../spec/path-conventions/" class="sidebar-link"> パス規約 </a> </li><li> <a href="../../spec/draft-state-policy/" class="sidebar-link"> Draft-state policy </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Audit Reports </div> <ul class="space-y-0.5"> <li> <a href="../../spec/_audit-2026-05-17/" class="sidebar-link"> docs/ 監査 (2026-05-17) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Dogfood / Phase Evaluation (Archive) </div> <ul class="space-y-0.5"> <li> <a href="../../spec/phase2-evaluation-2026-04-30/" class="sidebar-link"> Phase 2 評価 </a> </li><li> <a href="../../spec/phase3-evaluation-2026-04-30/" class="sidebar-link"> Phase 3 評価 </a> </li><li> <a href="../../spec/phase4-evaluation-2026-04-30/" class="sidebar-link"> Phase 4 評価 </a> </li><li> <a href="../../spec/dogfood-2026-04-26-finance/" class="sidebar-link"> 金融 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-26-manufacturing/" class="sidebar-link"> 製造 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-27-logistics-create-flow-validation/" class="sidebar-link"> 物流 create-flow 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-27-phase4-retail-validation/" class="sidebar-link"> Phase 4 retail 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-29-phase2-validator-audit/" class="sidebar-link"> Phase 2 validator audit </a> </li><li> <a href="../../spec/dogfood-2026-04-30-phase2-healthcare-welfare/" class="sidebar-link"> Phase 2 医療/福祉 </a> </li><li> <a href="../../spec/dogfood-2026-05-04-english-learning/" class="sidebar-link"> 英語学習 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-05-05-multi-editor-puck/" class="sidebar-link"> マルチエディタ dogfood </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="連携と運用--仕様書-改善提案-第-5-弾">連携と運用 — 仕様書 (改善提案 第 5 弾)</h1>
+<p><strong>Status</strong>: 実装済 (2026-10)
+<strong>関連</strong>: <a href="../../spec/design-document/">design-document.md</a> / <a href="../../spec/design-analysis/">design-analysis.md</a> / <a href="../../spec/file-backup/">file-backup.md</a> / <a href="../../spec/server-security/">server-security.md</a> / <a href="../../spec/external-change-detection/">external-change-detection.md</a> / <a href="../../spec/ux-operations/">ux-operations.md</a></p>
+<p>外へつなぐ・配る・チームで使う機能のまとめ。<strong>スキーマ (<code>schemas/v3/</code>) は変えない</strong>。承認・コメント・権限・体裁・生成の記録・通知は、<code>design-check.json</code> と同じ「運用の設定 / 記録」で、コード側で形を検証する。取り込み (DDL・OpenAPI) は、既存のスキーマの形の設計を<strong>新規に</strong>作るだけで、既存の設計は上書きしない。</p>
+<h2 id="0-方針">0. 方針</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>方針</th><th>内容</th></tr></thead><tbody><tr><td>記録の置き場所</td><td>チームで共有するものは <code>&#x3C;データフォルダ>/</code> (git に載る): <code>document-template.json</code> <code>approvals.json</code> <code>review-comments.json</code> <code>access.json</code> <code>generation.json</code>。個人・秘密のものは <code>&#x3C;ワークスペース>/.harmony-ops/</code> (自分の <code>.gitignore</code> で git に載せない): <code>notify.json</code> (通知先の URL) <code>audit.jsonl</code> (変更の記録) <code>gen-snapshots/</code> (生成のときの設計の写し) <code>notify-state.json</code></td></tr><tr><td>読み込み</td><td>読み込みのたびに検証し、読めない項目は捨てて理由を返す (手で書き換えた 1 行の誤りで、全体を止めない)。<strong>読めない項目のあるファイルへは、書かない</strong> (書くと、その項目が消えるため)。利用者が「読めない項目は捨てる」と承知したときだけ、読める範囲で書く。JSON の構文が壊れているファイルへは、どちらでも書かない</td></tr><tr><td>要確認への反映</td><td>上のファイルの読めない項目は、設計の「要確認」(警告・読み込み) に出る (<code>collectOpsIssues</code>)</td></tr><tr><td>外へ出す操作</td><td>通知・Git のコミットは、利用者が登録・実行したものだけ。<strong>AI (MCP) には、通知先の登録・変更・送信先の指定・コミットの経路を渡さない</strong>。AI に渡すのは、生成の記録・レビューの指摘の読み書きだけ。AI の指摘 (<code>designer__add_review_findings</code>) は、利用者が登録済みの「コメント」の通知先へ、<strong>件数だけの 1 通</strong> (コメントの文は含めない) が届く。読み取り専用モード <code>HARMONY_MCP_MODE=readonly</code> では、読み取りの tool だけ</td></tr><tr><td>利用者名</td><td>ブラウザごとの自己申告 (画面右上)。<strong>本人確認ではない</strong>。画面からの要求に <code>actor</code> として付く</td></tr><tr><td>監査</td><td>画面からの設計・設定の変更と、AI の書き込みの tool は、監査ログに残る (§9)</td></tr></tbody></table>
+<h2 id="1-word--excel-への書き出し-設計書ビューのwordexcel">1. Word / Excel への書き出し (設計書ビューの「Word」「Excel」)</h2>
+<ul>
+<li>設計書 (HTML、<code>buildDesignDocument</code>) の見出し・段落・箇条書き・表・基本情報を、ブロック (<code>shared/src/export/htmlBlocks.ts</code>) にして、外部の依存なしに OOXML (docx / xlsx) の ZIP にする (<code>ooxml.ts</code>・<code>zip.ts</code>。ZIP は無圧縮の stored 方式)。</li>
+<li><strong>含めないもの</strong>: 処理フロー図・業務フロー図 (SVG)、画面・帳票の紙面の見本。図は、HTML で保存・印刷するか、§3 の図の書き出しを使う。</li>
+<li>docx: 表紙 (体裁の項目の表) → 改ページ → 本文。見出しは Word の見出し 1〜4 (ナビゲーションウィンドウで辿れる)。表は見出し行つき。ヘッダー (体裁の <code>headerText</code>) とフッター (<code>footerText</code> + ページ番号)。A4 縦。</li>
+<li>xlsx: 章 (見出し 1・2) ごとに 1 シート。シート名は、使えない文字 (<code>[ ] : * ? / \</code>) を除き、31 文字以内・重複なしにする。見出し行は太字・塗りつぶし。長いセルは折り返し。1 セル 32,000 文字まで。</li>
+<li>PDF: 設計書の「別タブで開く」から、ブラウザの印刷 → PDF として保存する (自前の PDF 生成は、日本語フォントの埋め込みが要るため行わない)。</li>
+<li>読み込み (取り込み用): <code>readZip</code> (stored・deflate。展開後 64 MB まで) / <code>readXlsx</code> (§10)。deflate の展開は、ブラウザの <code>DecompressionStream</code>、Node では zlib。上限: 1 つの項目 64 MB・合計 256 MB・項目数 10,000 (ZIP 爆弾の対策)。</li>
+</ul>
+<h2 id="2-設計書の体裁と改訂履歴-設計書ビューの体裁改訂履歴">2. 設計書の体裁と改訂履歴 (設計書ビューの「体裁・改訂履歴」)</h2>
+<p><code>&#x3C;データフォルダ>/document-template.json</code> (形の検証: <code>shared/src/docTemplate.ts</code> の <code>parseDocTemplate</code>):</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>項目</th><th>内容</th></tr></thead><tbody><tr><td><code>documentTitle</code> <code>subtitle</code> <code>docNumber</code> <code>organization</code> <code>author</code> <code>classification</code></td><td>表紙に出す文書名・副題・文書番号・組織名・作成者・秘区分</td></tr><tr><td><code>stamps</code></td><td>押印欄の見出し (既定: 承認 / 審査 / 作成。空にすると押印欄を出さない)</td></tr><tr><td><code>headerText</code> <code>footerText</code></td><td>Word のヘッダー・フッター</td></tr><tr><td><code>accentColor</code></td><td>強調の色 (<code>#rrggbb</code>)。表紙の上の線と章の見出しの下線</td></tr><tr><td><code>excludeChapters</code></td><td>設計書に載せない章 (目次の id)。<strong>章番号は、載せる章だけで振り直す</strong>。要確認事項の検査は、外した章も対象のまま</td></tr><tr><td><code>revisions</code></td><td>改訂履歴 (版・日付 YYYY-MM-DD・変更者・内容)。設計書の表紙のあとに、新しい版を上にした表で載る (Word・Excel にも載る)</td></tr></tbody></table>
+<ul>
+<li>改訂履歴の「更新から下書き」: 前回の改訂の日付 (なければ 14 日前) のあとに、保存前の版 (<code>.harmony-backups/</code>、<a href="../../spec/file-backup/">file-backup.md</a>) が残った設計を拾い、「テーブル「注文」を更新 (3 回)」の形の要約を作る。人が確かめて、版・内容を直して保存する (自動では確定しない)。</li>
+<li>並び順の変更 (章の入れ替え) は対象外。</li>
+</ul>
+<h2 id="3-図の書き出し-設計の分析--書き出し--図">3. 図の書き出し (設計の分析 → 書き出し → 図)</h2>
+<p><code>shared/src/diagrams.ts</code>。設計の原本だけから作る (画面の配置の座標は使わない)。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>図</th><th>Mermaid</th><th>PlantUML</th><th>SVG</th></tr></thead><tbody><tr><td>ER 図 (全テーブル。外部キーの関係)</td><td>○ (<code>erDiagram</code>)</td><td>○</td><td>—</td></tr><tr><td>画面遷移図 (全画面)</td><td>○ (<code>flowchart LR</code>)</td><td>○</td><td>—</td></tr><tr><td>処理フロー図 (処理 = action ごと。分岐・繰り返し・トランザクション・return)</td><td>○ (<code>flowchart TD</code>)</td><td>○</td><td>○ (設計書と同じ描画)</td></tr><tr><td>業務フロー図 (レーンごとにまとめる)</td><td>○ (subgraph)</td><td>○ (package)</td><td>○ (設計書と同じ描画)</td></tr></tbody></table>
+<ul>
+<li>名前の <code>"</code> と <code>|</code> は、図の記法を壊すので置き換える (<code>'</code> と <code>｜</code>)。ER の型は、型の名前だけ (長さは省く)。</li>
+<li>SVG は、単体で開ける (名前空間・設計書と同じ配色の CSS・白い背景つき)。処理フローは、処理が複数あるとき 1 つずつ。</li>
+</ul>
+<h2 id="4-git-連携-連携と運用--git">4. Git 連携 (連携と運用 → Git)</h2>
+<p><code>backend/src/ops/gitOps.ts</code>。<code>git</code> を、シェルを通さずに (<code>execFile</code>) 呼ぶ。範囲は<strong>ワークスペースのフォルダの中だけ</strong> (<code>-- .</code>)。</p>
+<ul>
+<li>できること: 状態 (変更・未追跡のファイル) / ファイルの差分 / 選んだファイルだけのコミット / ブランチの一覧・作成・切り替え / 履歴 20 件 / <code>git init</code> (管理者)。</li>
+<li><strong>しないこと</strong>: push・pull・fetch・merge・rebase・reset・履歴の書き換え (リモートへ出す・取り込む・元に戻せない操作は、利用者が git を直接使う)。</li>
+<li>守り: 他人から受け取ったリポジトリの設定 (<code>core.fsmonitor</code>・<code>core.hooksPath</code>・<code>diff.external</code>・<code>core.sshCommand</code> など、コマンドを実行させる項目) とフックを、<strong>無効にして</strong>呼ぶ (状態を見ただけで、コマンドが走らないように。コミットは <code>--no-verify</code>)。場所は相対・外へ出ない・先頭が <code>-</code> でない。ブランチ名は英数字と <code>. _ / -</code> だけ。コミットしていない変更があるときは、ブランチを切り替えない。競合中のファイルがあるときは、コミットしない。名前・メールが未設定なら、操作した人の名前と <code>harmony@localhost</code> を、そのコミットにだけ使う。上の階層のリポジトリがこのフォルダを無視しているとき (<code>workspaces/</code> が <code>.gitignore</code>) は、「リポジトリではない」として扱う。</li>
+<li>編集中で保存していない内容 (サーバの下書き) は、コミットされない。</li>
+</ul>
+<h2 id="5-レビューコメント-ヘッダーのレビュー連携と運用--レビューと承認">5. レビューコメント (ヘッダーの「レビュー」、連携と運用 → レビューと承認)</h2>
+<p><code>&#x3C;データフォルダ>/review-comments.json</code>。設計の<strong>箇所</strong> (<code>columns[2]</code> など。任意) に紐づくスレッドと、解決の状態。</p>
+<ul>
+<li>付箋 (マーカー) は「AI への依頼」、レビューコメントは「人どうしの議論と、AI レビューの指摘」。両者は別のもの。</li>
+<li>誰でも (閲覧の役割でも) 書ける・返信できる。解決・開き直しは「編集」以上。解決済みのスレッドに返信すると、開き直す。</li>
+<li>上限: スレッド 5,000・1 スレッドのコメント 200・1 コメント 4,000 文字。</li>
+<li>AI の指摘: <code>designer__add_review_findings</code> (kind / id / path / message / severity、50 件まで) が、「AI レビュー」のスレッドとして残す。同じ箇所に同じ内容の未解決のスレッドがあれば、重ねない。読む: <code>designer__list_review_comments</code>。</li>
+</ul>
+<h2 id="6-承認-ヘッダーのレビュー連携と運用--レビューと承認">6. 承認 (ヘッダーの「レビュー」、連携と運用 → レビューと承認)</h2>
+<p><code>&#x3C;データフォルダ>/approvals.json</code>。設計ごとの状態: 下書き → 承認待ち → 承認済み / 差し戻し。履歴 (誰が・いつ・メモ) を 50 件まで残す。</p>
+<ul>
+<li>承認したときの<strong>内容の印</strong> (SHA-256) を残す。印は、設計の内容から成熟度 (<code>maturity</code>)・更新日時 (<code>updatedAt</code>) を除いた正規形から作る。承認のあとに内容が変わると「承認後に変更」と表示し、確定の検査 (§7) も通らなくなる。</li>
+<li>遷移と必要な役割: 承認を依頼 (編集) / 承認・差し戻し (承認。<strong>差し戻しは理由が必須</strong>) / 下書きに戻す (編集)。</li>
+<li>「確定には承認を必須にする」(<code>access.json</code> の方針) が有効なとき: 保存の直前の検査 (<code>writeJSON</code> の前) が、成熟度 <code>committed</code> の保存を、「承認済みで、内容の印が一致している」ときだけ通す。<strong>画面からの保存も AI の書き込みも対象</strong>。確定のままの設計を編集するには、成熟度を戻して編集し、もう一度承認を受ける。方針が有効で未承認・承認後に変更の確定の設計は、設計の「要確認」に警告として出る。<strong>限界</strong>: 保存の直前の検査を通らない書き込みの経路 (改名・設計全体の置換など、複数ファイルを直接書き換える操作) では、止まらない。その場合は、内容が変わるので「承認後に変更」になり、この要確認で見つかる。改名では、承認・レビューコメント・生成の記録の id を、新しい id に付け替える (取り消しで戻す)。</li>
+</ul>
+<h2 id="7-利用者と権限-連携と運用--利用者と権限">7. 利用者と権限 (連携と運用 → 利用者と権限)</h2>
+<p><code>&#x3C;データフォルダ>/access.json</code>: 利用者名と役割 (閲覧 &#x3C; 編集 &#x3C; 承認 &#x3C; 管理)、方針 (<code>requireApprovalForCommitted</code>)。</p>
+<ul>
+<li><strong>登録が 1 人もなければ、これまでどおり制限しない</strong>。登録すると、登録のない名前 (名乗っていない人を含む) は「閲覧」。</li>
+<li>設計を変える RPC (保存・削除・改名・置換・編集セッションの開始と保存・保守) は「編集」以上。承認は「承認」以上。設計書の体裁・コミット・ブランチの切り替えは「編集」以上。通知先・git init・この設定の変更は「管理」。最初の設定では、自分を「管理」にする (管理者がいなくなる保存は拒否する)。</li>
+<li>最初の設定 (登録が 0 人の状態からの保存) は、誰でもできる。そのとき、保存する人自身を「管理」にする。</li>
+<li><strong>限界</strong>: 利用者名は自己申告で、本人確認ではない。誤操作・誤った承認を防ぐ運用上の区別であり、なりすましは防げない。防ぐには、接続トークン (<code>HARMONY_AUTH_TOKEN</code>) とネットワークの制限を併用する。AI (MCP) の権限は、この設定の対象外で、<code>HARMONY_MCP_MODE</code> / <code>HARMONY_MCP_DENY</code> で別に決める。</li>
+</ul>
+<h2 id="8-通知-連携と運用--通知">8. 通知 (連携と運用 → 通知)</h2>
+<p><code>&#x3C;ワークスペース>/.harmony-ops/notify.json</code>。Slack・Teams・汎用 (JSON) の Webhook へ、承認の状態の変化・レビューコメント・要確認の増加・Git のコミットを知らせる。</p>
+<ul>
+<li>送るのは、名前・状態・件数・コメントの冒頭 200 文字などの短い文だけ (設計の中身そのものは送らない。コメントの文は、書いた人が外へ出ることを承知しているものとして送る)。URL は画面にもホスト名だけを出す。</li>
+<li>守り (<code>ops/notifySend.ts</code>): <strong>https のみ</strong>・URL に資格情報を含めない・IP アドレスの直接指定とローカルのホスト名は不可。名前解決の結果が、社内・ローカルのアドレス (10/8・172.16/12・192.168/16・127/8・169.254/16・100.64/10・IPv6 のローカル) のどれか 1 つでも含むなら送らない。<strong>検査したアドレスへそのまま接続する</strong> (DNS リバインディング対策)。リダイレクトは追わない・10 秒・応答は 64 KB まで。</li>
+<li>失敗しても、元の操作は止めない (サーバのログに残す)。「テスト送信」は、確認のあとに、実際に外へ送る (管理者)。</li>
+<li>「要確認の増加」: 設計を変えたあと、30 秒まとめて、要確認 (エラー + 警告) の件数を数え、前回より増えていれば送る。受ける通知先があるときだけ計算する。</li>
+</ul>
+<h2 id="9-変更の記録-連携と運用--変更の記録">9. 変更の記録 (連携と運用 → 変更の記録)</h2>
+<p><code>&#x3C;ワークスペース>/.harmony-ops/audit.jsonl</code> (1 行 1 件の JSON)。日時・利用者・操作・対象・内容・経路 (画面 / AI)。</p>
+<ul>
+<li>残るもの: 画面からの設計の保存・削除・改名・置換・編集内容の保存、設定の保存 (体裁・権限・通知先・点検の抑制)、承認の操作、コメント、コミット、ブランチの操作、AI の書き込みの tool (利用者は「AI」)。確認だけの要求 (編集セッションの衝突の確認) は残さない。</li>
+<li>2 MB を超えたら 1 世代だけ退避する (<code>audit.1.jsonl</code>)。書けなくても、元の操作は止めない。利用者・操作・語・期間で絞れる。CSV で保存できる。個人の記録なので、git には載らない。</li>
+</ul>
+<h2 id="10-取り込み-連携と運用--取り込み貼り付けの画面">10. 取り込み (連携と運用 → 取り込み、貼り付けの画面)</h2>
+<p>どれも、まず<strong>予行</strong> (何が作られるか・既にあるものは作らない・読み飛ばしたもの・注意) を見せ、選んだものだけを新規に作る。既存の設計は上書きしない。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>取り込み</th><th>内容</th></tr></thead><tbody><tr><td>DDL → テーブル (<code>shared/src/importers/ddl.ts</code>)</td><td><code>pg_dump -s</code> / <code>mysqldump --no-data</code> / 手書きの <code>CREATE TABLE</code>。列 (型・長さ・小数桁・NOT NULL・既定値・主キー・一意・自動採番 / SERIAL・コメント)、テーブル制約 (主キー・一意・外部キー・ON DELETE / UPDATE)、<code>CREATE INDEX</code>、<code>ALTER TABLE ADD CONSTRAINT</code>、<code>COMMENT ON</code>。<strong>スキーマにない型は VARCHAR にし、元の型を備考に残す</strong> (UUID は VARCHAR(36))。物理名は小文字の snake_case にし、直したものは注意に出す。読み飛ばすもの: トリガ・ビュー・関数・CHECK の式・式のインデックス。取り込んだテーブルは「下書き」。</td></tr><tr><td>OpenAPI (JSON) → 処理フローの骨組み (<code>importers/openapi.ts</code>)</td><td>operation ごとに、入口 (メソッド・パス・認証)・入力 (パス・クエリ・本文の項目)・出力・応答の一覧。工程は空。同じ文書内の <code>$ref</code> だけ解決。YAML は読まない (JSON に変換してから)。500 operation まで。結果の大きさの上限: 1 つのスキーマは 200 項目・1 operation は 300 項目・全体は 5 万項目 (共通のスキーマを多数の operation から参照しても、小さな文書が巨大な結果にならないよう)。超えたら警告して打ち切る。</td></tr><tr><td>Excel (.xlsx) の表 (<code>importers/xlsx.ts</code>)</td><td>テーブルの「カラムを貼り付け」・画面項目の「項目を貼り付け」の「Excel ファイルを読む」。シートを選び、貼り付けと同じタブ区切りにして入力欄へ。以後は、貼り付けと同じ予行・重複の確認。20 MB まで。</td></tr></tbody></table>
+<p><strong>対象外</strong>: Excel の設計書全体 → 各定義への取り込み (カラム・画面項目の表だけ)。DB へ接続しての ER の取り込み (§12)。</p>
+<h2 id="10b-設計の-id-の改名への追従">10b. 設計の id の改名への追従</h2>
+<p>設計の id を改名する (画面・MCP の <code>rename_entity</code>) と、承認・レビューコメント・生成の記録の対象の id と、生成のときの設計の写しのファイル名を、新しい id に付け替える。取り消すと戻る。改名は設計の内容 (id) を変えるので、承認は「承認後に変更」、生成は「設計が変わった」と示される (確かめ直す合図)。記録が壊れていて付け替えられなくても、改名は止めない。</p>
+<h2 id="11-生成の管理-連携と運用--生成の管理">11. 生成の管理 (連携と運用 → 生成の管理)</h2>
+<p><code>&#x3C;データフォルダ>/generation.json</code> と <code>.harmony-ops/gen-snapshots/</code>。</p>
+<ol>
+<li>AI がコードを生成したら、<code>designer__record_generation</code> で、生成したファイル (ワークスペースからの相対パス) と、元にした設計 (kind / id) を記録する。サーバが、元にした設計の<strong>内容の印</strong>と<strong>生成のときの設計の写し</strong>、生成物の<strong>内容の印</strong>を残す。</li>
+<li><code>designer__check_generation_drift</code> / 画面の「生成の管理」が、記録と現状を突き合わせる: 最新 / 設計が変わった (再生成が必要) / 生成物が書き換えられた / 両方が変わった (どちらを正とするか確認) / 生成物がない。設計が削除されたものは「削除」と示す。</li>
+<li><code>designer__get_regeneration_diff</code> / 画面の「設計の差分」が、生成のときの設計とのフィールド単位の差分 (追加・削除・変更の場所と前後の値、400 件まで) を返す。AI は、変わった箇所だけを再生成する。</li>
+<li>生成物の場所は、<code>base</code> (基準) と、そこからの相対パスで指す。基準は 2 つだけ: <code>workspace</code> (ワークスペース。既定) と <code>generated-code</code> (本体の <code>.tmp/generated-code/</code> = <code>/generate-code</code> の既定の出力先。環境変数 <code>HARMONY_GENERATED_CODE_DIR</code> で変えられる)。基準の中だけで、<code>..</code>・絶対パス・隠しフォルダ・シンボリックリンクの先が外のものは不可 (内容の印だけを読み、内容は返さない)。基準の外 (別のフォルダ) に出力したときは、記録はできるが、書き換えの検出はしない。同じパスでも、基準が違えば別のファイル。</li>
+</ol>
+<h2 id="12-実装しないもの-理由">12. 実装しないもの (理由)</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>項目</th><th>理由</th></tr></thead><tbody><tr><td>リアルタイム共同編集 (#87)</td><td>保留中の #855 の方針 (競合の解決・スキーマ) が決まっていない。排他編集 + 閲覧の同時表示は、既にある</td></tr><tr><td>DB からの ER の取り込み (#93)</td><td>ドライバの依存と、接続情報の扱いの判断が要る。代わりに、DDL の取り込み (§10) で <code>pg_dump -s</code> / <code>mysqldump --no-data</code> の出力を取り込める</td></tr><tr><td>AI レビューの自動実行 (#94 の一部)</td><td>保存時・要求時に AI を自動で動かす仕組みは作らない (AI の実行は、利用者が Codex / Claude Code で始める)。AI が見つけた指摘を、位置つきのコメントとして残す経路 (§5) だけを用意した</td></tr><tr><td>技術スタックの選択肢そのものの追加 (#96 の一部)</td><td>選択肢は、スキーマ (<code>harmony.v3.schema.json</code>) の列挙値で、足すにはスキーマの変更 (設計者の判断) が要る。プリセット (既存の選択肢の組み合わせ) だけ追加した。ORM (<code>backend.orm</code>) は設計者の判断で追加した (#1560。§13)</td></tr><tr><td>PDF の自前生成 (#81 の一部)</td><td>日本語フォントの埋め込みが要る。ブラウザの印刷 → PDF で足りる</td></tr><tr><td>インストーラ・配布イメージの公開 (#98 の一部)</td><td>配布の判断。<code>npm run setup</code> と、既存の Dockerfile・compose で足りる範囲</td></tr></tbody></table>
+<h2 id="13-技術スタックのプリセット-技術スタック画面">13. 技術スタックのプリセット (技術スタック画面)</h2>
+<p><code>frontend/src/utils/techStackPresets.ts</code>: Java (Spring Boot + PostgreSQL / Oracle + Thymeleaf)・Kotlin・TypeScript (NestJS + Next.js / Express)・Python (FastAPI + Vue / Nuxt)・Go (Gin + Kubernetes) の 7 つ。バックエンド・DB・フロントエンド・認証・デプロイをまとめて入れる (画面デザインの設定は変えない。保存するまで確定しない)。すべて、スキーマの列挙値と、組み合わせの制約 (<code>techStackConstraints.ts</code>) を満たす (試験で確認)。規約 (<code>@conv.*</code>) の既定値は含まない。</p>
+<p><strong>ORM</strong> (#1560): <code>techStack.backend.orm</code> (<code>prisma</code> | <code>typeorm</code>。省略時は <code>prisma</code> = 推奨。設計者の判断で schema に追加)。TypeScript のときだけ意味を持つ (コード生成が対応しているのは NestJS。Express でも schema・制約・画面では指定できる)。</p>
+<ul>
+<li><strong>組合せの制約</strong> (<code>techStackConstraints.ts</code>): <code>orm</code> が指定され、<code>language</code> が <code>typescript</code> 以外なら、<code>backend.orm</code> の違反 (error)。<code>language</code> が未指定のときは schema の既定の <code>java</code> として扱い、同じく違反にする (画面が未指定を Java として ORM を選べなくしているのと合わせる)。</li>
+<li><strong>プリセット</strong>: TypeScript 系 (<code>ts-fullstack</code> / <code>ts-light</code>) は <code>orm: "prisma"</code>、ほかの言語は <code>orm</code> を持たない。</li>
+<li><strong>画面</strong>: バックエンドの欄に「ORM」(Prisma は「推奨」の印つき。説明は「コード生成の対象は NestJS」)。言語が TypeScript 以外 (未設定を含む) のあいだは選べず、<strong>どちらも選択済みに見えない</strong>。「対象外」の注意が出る。<code>orm</code> の指定が残っている (AI や手編集で <code>language: java</code> + <code>orm</code> になった = 制約違反) ときは、「ORM の指定が残っています」と <strong>「ORM の指定を外す」</strong> ボタンが出る。言語を TypeScript 以外に変えると ORM の指定は外れ、外れたことが注記で分かる (TypeScript に戻すまで)。Express を選んでいるときは「コード生成が対応しているのは NestJS だけ」と注意する。右の「現在の選択」に <code>ORM: …</code> (TypeScript で未設定なら <code>ORM: prisma (既定)</code>)。</li>
+<li><strong>AI への伝わり方</strong>: <code>designer__get_project_context</code> の <code>techStack</code> と、<code>designer__get_generation_brief</code> の「技術スタック」の節は <code>techStack</code> の JSON をそのまま渡すので、<code>orm</code> はそこに含まれる。生成の指示書は、TypeScript のバックエンドで <code>orm</code> が未指定のとき、「ORM は未指定 (backend.orm)。既定の prisma として作る。」を添える。</li>
+</ul>
+<h2 id="14-版リリースノート初回セットアップ資料の鮮度">14. 版・リリースノート・初回セットアップ・資料の鮮度</h2>
+<ul>
+<li><strong>版</strong> (連携と運用 → 版と更新): ルートの <code>package.json</code> の version・git のコミット (短縮 SHA)・ブランチ・コミットしていない変更の有無・サーバの起動時刻。「更新を確認する」は、押したときだけ、最新の main を読み取りで問い合わせる。git の作業コピーは更新元 (origin) へ <code>git ls-remote</code> (毎回問い合わせる。覚えない。<code>git pull</code> のすぐあとに押しても新しい結果が出る)。<strong>更新の案内</strong>: 前回このブラウザで見た版・コミットと違えば、通知で知らせる (初回は知らせない。localStorage)。</li>
+<li><strong>配布 image の版の記録</strong> (#1577): 配布 image は git の作業コピーではない (<code>.git</code> を持たない)。<code>scripts/build-harmony-image.sh</code> が、作った時点の commit (完全な SHA)・ブランチ・コミットしていない変更の有無・作った日時 (UTC)・取得元 (<code>origin</code> の URL から GitHub の <code>owner/repo</code>。GitHub でなければ空) を build-arg で渡し、Dockerfile が OCI の label (<code>org.opencontainers.image.revision</code> / <code>created</code> / <code>source</code>) と <code>/app/build-info.json</code> (<code>{ commit, branch, dirty, builtAt, repo }</code>。空の項目は書かない) に残す。backend は、git の作業コピーでないとき <code>build-info.json</code> を読み (commit が 40 桁の 16 進でなければ全体を無視。ほかの項目も形が合うものだけ使う)、<code>VersionInfo</code> に <code>source: "git" | "image"</code>・<code>commitFull</code>・<code>builtAt</code>・<code>repo</code> を足す。
+<ul>
+<li><strong>更新の確認 (配布 image)</strong>: <code>GET https://api.github.com/repos/&#x3C;repo>/compare/&#x3C;commit>...main?per_page=1</code> (認証なし・読み取りだけ・10 秒で打ち切り・押したときだけ。使うのは <code>status</code> / <code>ahead_by</code> / <code>behind_by</code> だけなので、commit・files の一覧は <code>per_page=1</code> で小さくする)。確かめられた結果 (最新・古い) は、<strong>配布 image の経路だけ</strong> <strong>60 秒</strong> 覚える (認証なしは 1 時間に 60 回までなので、画面や AI が続けて確認しても使い切らない。失敗は覚えず、すぐ再試行できる)。<code>repo</code> (<code>^[\w.-]+/[\w.-]+$</code>、<code>.</code> / <code>..</code> だけの部分は除く) と <code>commit</code> は形を検査してから URL に入れる。<code>identical</code> → 最新 / main が進んでいる (compare の <code>ahead_by</code> > 0) → <code>behind</code>「main より N commit 古い」(<code>behindBy</code>。分岐していれば main にない commit の数 <code>aheadBy</code> も添える) / image 側だけが進んでいる → <code>current</code>「main より先に進んでいます」/ 404 → 「記録した commit が GitHub にありません (push していないブランチから作った image など)」/ 403・429 → 「GitHub の問い合わせの回数制限か、アクセスの制限です。しばらくしてから」/ ネットワークの失敗 → 「確かめられません (fetch failed: ENOTFOUND api.github.com …)」のように <code>cause</code> の理由 (名前解決・証明書・プロキシなど) と、時間切れ (10 秒) の案内を添える / それ以外 → 「確かめられません (…)」。</li>
+<li><strong>画面</strong>: 配布 image なら「配布 image」・commit・作った日時・取得元を出し、<strong>ブランチが main でない / ブランチを特定できない (detached HEAD。<code>HEAD</code> はブランチ名として扱わない) / コミットしていない変更つき</strong>は ⚠ の注意文で出す (作った人が、古いブランチの image を使っていると気づけるように)。</li>
+<li><strong>MCP</strong>: <code>designer__workspace_status</code> と <code>designer__get_project_context</code> に <code>harmony</code> (<code>version</code>・<code>commit</code>・<code>branch</code>・<code>dirty</code>・<code>builtAt</code>・<code>source</code>。ネットワークは使わない)。読み取りの tool <code>designer__check_harmony_update</code> が、画面の「更新を確認する」と同じ確認をする (GitHub への問い合わせは、この tool を呼んだときだけ。ワークスペースが開いていなくても使える)。</li>
+</ul>
+</li>
+<li><strong>開発コンテナの雛形の更新</strong> (#1577): generate-code が写す雛形 (<code>ai-skills/generate-code/templates/devcontainer/&#x3C;組合せ>/</code>。Harmony 本体の image にも入っている) が新しくなったとき、アプリ側に知らせ、AI が当てる。実装: <code>backend/src/ops/scaffold.ts</code>。
+<ul>
+<li><strong>DB・ORM での選び方</strong> (#1560 / #1570): NestJS 系の雛形 (<code>nestjs-thymeleaf</code> / <code>nestjs-nextjs</code>) は、<code>techStack.database.type</code> (postgresql / mysql / sqlite) と <code>techStack.backend.orm</code> (prisma / typeorm) で変わる箇所を、<strong>雛形の中に <code># @db</code> / <code># @orm</code> のブロックとして全部入れてある</strong> (<code>.devcontainer/devcontainer.json</code> は <code>// @orm</code> だけ。<code>orm: typeorm</code> の生成物に <code>prisma generate</code> と Prisma の VS Code 拡張を残さないため)。写すとき、AI が合うブロックを残し、合わないブロックを中身ごと消す (書き足さない。規則は <code>ai-skills/generate-code/SKILL.md</code> の「DB ごとのブロック」)。組合せのフォルダを DB ごとに増やさないので、<code>SCAFFOLD_COMBOS</code>・記録の形・雛形の版 (下) は変わらない。記録には雛形の中身 (ブロック入り、写したときのそのまま) が残り、アプリのファイルはブロックを消した後の形になる。そこで <code>designer__get_scaffold_update</code> (<code>getScaffoldUpdate</code>) は、<strong>比べる前に、新しい雛形 (<code>latest</code>) と記録 (<code>base</code>) の両方を、アプリの <code>harmony.json</code> の <code>techStack.database.type</code> (省略時 postgresql) / <code>techStack.backend.orm</code> (省略時 prisma) で消す</strong> (規則は <code>backend/src/ops/scaffoldBlocks.ts</code> の 1 か所。<strong>DB の版 (#1587)</strong>: 雛形の DB の image は <code>postgres:__DB_VERSION__</code> / <code>mysql:__DB_VERSION__</code> (README の「DB」の行も <code>__DB_VERSION__</code>) で、剪定のあと <code>techStack.database.version</code> に置き換える。数字とドット + 小文字英数字のサフィックス 1 つ (<code>16</code>・<code>8.4</code>・<code>16-alpine</code>・<code>16.4-bookworm</code>・<code>16-alpine3.20</code>。全体 32 文字まで) の形でない値 (省略・空・<code>latest</code>・大文字・<code>;</code> や空白を含む・文字列でない値) は DB ごとの既定 (postgresql 15 / mysql 8) に戻し (値が書いてあって戻したときは、AI が最終レポートに書く)、sqlite / sqlserver / oracle は DB サービスが無いので使わない。<strong>NestJS 系の雛形だけ</strong>の規則で、Spring Boot 系の雛形は <code>postgres:15</code> 固定のまま。比較も同じ置き換えを通すので、版を入れて写したアプリは <code>appEdited: false</code>、雛形の版 (SHA-256) は印の入った雛形のままで version を変えても変わらない。<strong>version だけを変えたとき</strong>はアプリの compose の image が古いと <code>appEdited: true</code> に見える (state は unchanged。techStack を変えたあとの取り込みの限界と同じ)。そのとき <code>get_scaffold_update</code> は、image が techStack の版と食い違うときだけ <code>problems[]</code> に「DB の版 (techStack.database.version) が雛形に反映されていないファイルがあります」の 1 行を出す (雛形の <code>__DB_VERSION__</code> を含む行 = image の行だけをアプリの行と照らすので、手入れがあっても出る。README の DB の行は対象外。AI が <code>status: current</code> のままでも取り込みを始められるように)。<code>generateCodeDbBlocks.test.ts</code> も同じ関数を使う。YAML は、子の行が無くなった <code>environment:</code> / <code>volumes:</code> の行も消す)。返す <code>latest</code> / <code>base</code> / <code>diff</code> / <code>templateDiff</code> / <code>appChanges</code> にマーカーも他の DB / ORM のブロックも出ず、手入れの無いアプリは <code>appEdited: false</code> になる。雛形の変更が消えるブロックの中だけなら、そのファイルは <code>unchanged</code>。雛形の版は全ブロック入りの中身で決まり、<strong>techStack の <code>database</code> / <code>orm</code> を変えただけでは版は変わらず「古い」とも出ない</strong> (雛形が新しくなったわけではない)。techStack を変えたあとの取り込みは、差分に techStack の変更による差が混ざるので、AI が雛形を新しい techStack で消して作り直し、いまのアプリのファイルとの差を利用者に見せる。写した結果が組合せ × DB × ORM のすべてで正しい形になることと、2 つの ORM が混ざらないことは <code>backend/src/generateCodeDbBlocks.test.ts</code> が確かめる</li>
+<li><strong>雛形の版</strong>: 組合せのフォルダの全ファイルを相対パス (<code>/</code> 区切り) の順に並べ、「パスと中身 (CRLF は LF にそろえる)」の SHA-256 の先頭 12 桁。人が版を上げ忘れない。組合せは、記録があれば記録、無ければ <code>harmony.json</code> の <code>techStack.backend.framework</code> (spring-boot / nestjs) × <code>techStack.frontend.library</code> (thymeleaf / react) で決める (generate-code の表と同じ 4 つ)。</li>
+<li><strong>対象と行き先</strong>: 雛形のフォルダにあるファイルすべて。<code>.devcontainer/devcontainer.json</code>・<code>.devcontainer/compose.yml</code>・<code>.mcp.json</code>・<code>.tmp/.gitignore</code> はワークスペースのルート、<code>Dockerfile</code>・<code>docker-compose.yml</code> は出力先 (<code>outDir</code>、既定 <code>.</code>)、<code>README.snippet.md</code> は出力先の <code>README.md</code> の節 (<code>kind: "section"</code>)。</li>
+<li><strong>記録</strong> <code>design/scaffold.json</code> (データフォルダ。git に載る。<code>generation.json</code> と同じ作法で、読み込みのたびに検証し、壊れた項目は「読み込み」の warning で知らせる): <code>{ combo, outDir, templateVersion, recordedAt, files: [{ template, path, kind, content?, skipped? }] }</code>。<code>content</code> は写したときの<strong>雛形の</strong>中身で、backend が雛形から読んで書く (AI に渡させない)。既存のため写さなかったファイルは <code>skipped</code> (中身なし = 2 方向)。設計の schema ではなく運用の記録。雛形の置き場は、資料の置き場 (<code>HARMONY_DOCS_DIR</code>。<code>harmony://skill/...</code> が読む場所) に従う。記録のファイルは 50 件まで (超えた分は読まず、「読み込み」の warning で知らせる)。外部の変更 (git pull・手編集) は <code>opsChanged</code> で画面に知らせる。</li>
+<li><strong>知らせる</strong>: <code>designer__check_design</code> の info (「開発コンテナの雛形」。error / warning ではないので ok には影響しない)・<code>designer__get_project_context</code> の <code>scaffold</code> (status・組合せ・版。<code>not-applicable</code> のときは理由の文 <code>reason</code> と、種類 <code>reasonCode</code>: <code>tech-stack-undecided</code> = 組合せが決まらない / <code>no-scaffold-record</code> = 記録も image の指定も無い / <code>template-missing</code> = 記録の組合せの雛形が見つからない / <code>image-not-used</code> = 記録も Harmony の image を使う compose.yml も無い。AI や画面は文でなくこの値で分岐する)・画面「版と更新」の節「開発コンテナの雛形」(状態・版・「AI に『開発コンテナの雛形の更新を取り込んで』と頼む」)。画面は、AI が記録を書き直した (<code>opsChanged</code>) あとも、開いたまま読み直す。点検の info は、設計のデータ・ルートの <code>compose.yml</code> が変わらないあいだ前の結果を使う。記録があり版が違えば「新しくなっています (記録 X → いま Y)」、記録が無くても、ルートの <code>.devcontainer/compose.yml</code> の <code>image:</code> の行 (<code>${HARMONY_IMAGE:-…}</code> の既定値を含む。コメントや <code>harmony-xxx</code> など別の image は除く) が Harmony の image (<code>ghcr.io/csilost2001/harmony</code>) を指していれば「記録がありません」。どちらにも当てはまらないワークスペースには何も出さない。</li>
+<li><strong>当てる</strong>: <code>designer__get_scaffold_update</code> が、ファイルごとの <code>state</code> と、変わったファイルの <code>base</code> / <code>app</code> / <code>latest</code> / <code>appEdited</code>・手順 <code>guide</code> を返す。<strong>人に見せる差分</strong> (AI が自分で差分を作らない): <code>diff</code> (いまのアプリ → 新しい雛形)・base があるとき <code>templateDiff</code> (雛形の変更) と <code>appChanges</code> (利用者の手入れ) を、前後 3 行の文脈つきの unified diff (<code>--- a/&#x3C;path></code> <code>+++ b/&#x3C;path></code> <code>@@ -l,n +l,n @@</code>。LCS の行差分を <code>backend/src/ops/lineDiff.ts</code> に持つ。改行は LF にそろえる。末尾の改行の有無は <code>\ No newline at end of file</code>) で返す。片方が 3000 行を超えるファイルは差分を作らず <code>diffTooLarge: true</code>、差分が 200KB を超えるときは行の境界で切って <code>diffTruncated: true</code>。<strong>README の節</strong> (<code>kind: section</code>): <code>app</code> は README 全体のままだが、README から節を切り出して <code>appSection</code> (snippet の最初の見出しと同じ見出し (空白の数・閉じの <code>#</code> の違いは無視) から、同じか上のレベルの次の見出しの前まで。<strong>snippet 自身が持つ 2 番目以降の見出しは終わりとみなさない</strong> (実物の雛形は 4 組合せとも <code>##</code> の節を 5 つ持ち、節は snippet 全体を覆う)。README の終わりまで続くことも。コードの囲み (同じ文字で同じ長さ以上で閉じる) の中の見出しは数えない。末尾の空行は含めない。無ければ null。読むのは ATX 見出し (<code>#</code> で始まる行、行頭の空白は 3 つまで) とコードの囲みだけで、Setext 見出し (下線の <code>===</code>) と HTML コメントの中は扱わない)・<code>sectionHeading</code>・<code>appSectionRange</code> (<code>startLine</code> / <code>endLine</code>、1 始まり) を返す。差分 (<code>diff</code> / <code>appChanges</code>) と <code>appEdited</code> / 記録なしの「同じか」は、この節の範囲で、<strong>切り出した節と snippet の完全一致 (空白を畳んだ等しさ)</strong> で見る (README の他の部分の違いは出ない。節に利用者が行を足したら <code>appEdited: true</code> で、足した行は <code>appChanges</code> に出る。見出しの無い snippet だけ README 全体で見る)。AI は <code>appSectionRange</code> の範囲だけを新しい節で差し替える。<strong>限界</strong>: 節の終わりは、snippet 自身の見出しと、記録した「写したとき」の雛形の見出し(雛形が見出しを改名・削除しても、README に残る旧い見出しで切れない)を除く次の見出しで決める。記録が無い (2 方向) ときは旧い見出しを知る手段が無く、README に残る旧い見出しで範囲が切れることがある。利用者が雛形の途中に自分の見出しを足した・節の順序を入れ替えたときも、範囲が雛形の全体を覆わず、重複が出ることがある。完全には防げないので、AI は <code>appSectionRange</code> と README の実際の文面を見て範囲を確かめ、利用者の足した見出しを消さず重複を作らない。差し替えて記録したあと、<code>get_scaffold_update</code> が <code>current</code> で当てたファイルの <code>appEdited</code> が false になることを確かめる。記録のあるファイルは 3 方向 (base→latest が雛形の変更、base→app が利用者の手入れ)、記録の無い・飛ばしたファイルは 2 方向 (<code>appEdited: null</code> = 手入れかどうか不明)。AI は、利用者が手を入れた箇所 (Harmony の image の版・足した service・ポートなど) を残し、差分を利用者に見せて OK を取ってから書き、当てたら <code>designer__record_scaffold</code> (<strong>当てなかったファイルは必ず <code>skipped</code> に渡す</strong>。渡さないと、そのファイルの「写したときの中身」が最新の雛形に置き換わり、次の更新で手入れと雛形の変更を取り違える)、<code>.devcontainer/</code> を変えたら Rebuild Container を頼む。backend は書き換えない (読み取りのみ)。</li>
+</ul>
+</li>
+<li><strong>リリースノート</strong>: <code>npm run release:notes</code> が、git の履歴 (first-parent の 1 コミット = 1 行) から <code>docs/release-notes.md</code> を作る。画面は、新しい 30 件を出す。
+<ul>
+<li><strong>配布 image のリリースノートは、image を作るときの履歴から作る</strong> (#1577): commit 済みのファイルは「その PR 自身の題名」を含められず、いつも 1 つ遅れる。<code>scripts/build-harmony-image.sh</code> が <code>node scripts/release/notes.mjs --ref HEAD --stdout</code> で作った内容を一時フォルダに書き、名前つき build context <code>releasenotes</code> で渡す。<code>Dockerfile</code> の <code>FROM scratch AS releasenotes</code> の段 (既定は commit 済みの <code>docs/release-notes.md</code>) が、これに差し替わり、runtime の段が <code>COPY --from=releasenotes</code> で <code>docs/release-notes.md</code> に写す。<code>docker build</code> だけで作った image、git・node が無いとき、<code>--build-context</code> に対応しない engine (docker / podman の古い版) では渡さず、注意を出して commit 済みのファイルになる。ブランチから作ると、ブランチの commit の題名も並ぶ (作ったブランチは「版の記録」で分かる)。git の作業コピーで動かす Harmony の画面は commit 済みのファイルを読むので、定期的に <code>npm run release:notes -- --ref origin/main</code> で作り直す。</li>
+</ul>
+</li>
+<li><strong>初回セットアップ</strong>: <code>npm run setup</code> が、Node の版・git・ポートの使用を診断し、足りないもの (npm install・<code>@harmony/shared</code> のビルド・<code>workspaces/</code>) をそろえて、起動のしかたを案内する。<code>-- --check</code> は診断だけ、<code>-- --sample retail</code> はサンプルの複製。</li>
+<li><strong>資料の鮮度検査</strong> (<code>npm run check:docs</code>。<code>npm run check</code> に含まれる): 資料の相対リンクの先・<code>npm run</code> の名前・AGENTS.md の Routing の表と画面の経路 (両方向)・UI 操作リファレンスの対象画面のファイル / ルート / スクリーンショット・CLAUDE.md のスキル表を、実物と突き合わせる。知らせるだけ (<code>-- --info</code>): UI 操作リファレンスのない画面・古くなったスクリーンショット (git の履歴で、画面のコードの最後の変更と比べる)・仕様書の索引にない仕様書。<code>npm run docs:shots</code> が、対応表のある画面のスクリーンショットを撮り直す。<strong>限界</strong>: 画面の文言 (ボタンの名前など) の食い違いは、検出しない。</li>
+</ul>
+<h2 id="15-rpc--mcp-tool">15. RPC / MCP tool</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>種類</th><th>名前</th></tr></thead><tbody><tr><td>RPC (画面。<code>backend/src/wsHandlers/ops.ts</code>)</td><td><code>documentTemplate.load</code> <code>documentTemplate.save</code> <code>revisions.suggest</code> <code>approvals.load</code> <code>approvals.transition</code> <code>reviewComments.load</code> <code>reviewComments.add</code> <code>reviewComments.resolve</code> <code>access.load</code> <code>access.save</code> <code>audit.list</code> <code>notify.load</code> <code>notify.save</code> <code>notify.test</code> <code>git.status</code> <code>git.diff</code> <code>git.log</code> <code>git.branches</code> <code>git.commit</code> <code>git.checkout</code> <code>git.init</code> <code>generation.status</code> <code>generation.diff</code> <code>app.version</code> <code>app.checkUpdate</code> <code>scaffold.status</code></td></tr><tr><td>通知 (broadcast)</td><td><code>opsChanged</code> (承認・コメント・権限・体裁・生成の記録・通知先・Git の変更。AI の書き込みと、ファイルの外部更新も)</td></tr><tr><td>MCP tool (書き込み。読み取り専用モードでは使えない)</td><td><code>designer__record_generation</code> <code>designer__add_review_findings</code> <code>designer__record_scaffold</code></td></tr><tr><td>MCP tool (読み取り)</td><td><code>designer__check_generation_drift</code> <code>designer__get_regeneration_diff</code> <code>designer__list_review_comments</code> <code>designer__check_harmony_update</code> <code>designer__get_scaffold_update</code></td></tr></tbody></table>
+<h2 id="16-試験">16. 試験</h2>
+<ul>
+<li>単体: <code>frontend/src/components/document/officeExport.test.ts</code> (zip・HTML ブロック・docx / xlsx・体裁・図)、<code>backend/src/ddlImport.test.ts</code> / <code>importers.test.ts</code>、<code>backend/src/ops/ops.test.ts</code> (権限・承認・コメント・監査・生成の記録・通知の送信・Git・版・MCP tool)、<code>frontend/src/utils/techStackPresets.test.ts</code>、<code>scripts/verify/test.mjs</code> (資料の鮮度検査・setup・release:notes)</li>
+<li>E2E: <code>frontend/e2e/integration-ops.spec.ts</code></li>
+</ul>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

@@ -13,36 +13,32 @@
 <strong>ルート</strong>: <code>/w/:wsId/process-flow/edit/:processFlowId</code>
 <strong>種別</strong>: マルチインスタンスタブ (リソース ID 毎)</p>
 </blockquote>
+<blockquote>
+<p><strong>実画面で確認した日</strong>: 2026-10-17 (「流れ」の表示は 2026-10-19・直す窓口は 2026-10-19: ガードの追加・条件の選び・判定表は目で、動かす・消す・元に戻す・見出し・入力チェックのルール・判定表の保存は、実際の操作 (E2E) で確かめた。SQL・承認者・外部システムの窓は 2026-10-20 に、実画面 (ライト・ダーク) の見た目を目で確かめた。確かめていない: ほかのひな型の見た目・ドラッグ・タッチ端末・読み上げ) — <strong>確認した範囲</strong>: 工程の足し方 (アクション → ブロック)・DBアクセス / 画面遷移の入力・保存・「主要エリア」の見え方。<strong>確認していない範囲</strong>: 下の「キーボード」「入れ子」「アウトライン」の行、「データ前提」。以前の記述の「Step 内の + で Action を追加」は誤りだった (アクションが工程の入れ物)</p>
+</blockquote>
 <h2 id="概要">概要</h2>
 <p>Harmony の <strong>一次成果物</strong> である処理フロー (ProcessFlow JSON) を、Step / SubStep / Action / Trigger を組み合わせて編集する画面。本プロジェクトは「AI 読み取りが主、JSON Schema が一次」(<code>feedback_schema_first.md</code>) の方針で、UI は JSON 表現を可視化・編集する役割。<code>/create-flow</code> / <code>/review-flow</code> skill とセットで使う。</p>
 <h2 id="到達経路">到達経路</h2>
 <ul>
-<li>処理フロー一覧 (<code>/process-flow/list</code>) → 行をクリック / 「編集」アクション</li>
+<li>処理フロー一覧 (<code>/process-flow/list</code>) → 行 / カードを<strong>ダブルクリック</strong>。「作成」した直後は、そのまま編集中で開く</li>
 <li>ダッシュボード「処理フロー成熟度」パネル → 個別の flow をクリック</li>
 <li>直接 URL: <code>/w/&#x3C;wsId>/process-flow/edit/&#x3C;flowId></code></li>
 </ul>
 <h2 id="画面構成">画面構成</h2>
-<p><img alt="処理フロー編集 (default)" loading="lazy" decoding="async" fetchpriority="auto" width="1280" height="720" src="../../../_astro/01-default.DQAJQodm_VWaqO.webp" ></p>
+<p><img alt="処理フロー編集 (default)" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/01-default.BQT5OrZY_1bmPgb.webp" ></p>
 <blockquote>
-<p>Step 詳細展開 / Warnings panel 開状態の追加 screenshot は follow-up で <code>/document-ui process-flow-editor</code> を再実行すると <code>02-step-expanded.png</code> / <code>03-warnings-open.png</code> として生成される (本 PR では default のみ収録、UX 確認用途には十分)。</p>
+<p>スクリーンショット (上) は、整理前の画面。最新の見え方は、本ページの「主要エリア」の説明のとおり。<code>/document-ui process-flow-editor</code> で撮り直せる。</p>
 </blockquote>
 <h3 id="主要エリア">主要エリア</h3>
 <ol>
-<li><strong>TableSubToolbar</strong> — 上端の補助ツールバー (workspace 切替・ヘルプ等)</li>
-<li><strong>EditModeToolbar</strong> — 編集モード切替 (閲覧 / 編集 / コンテキスト) と save / reset</li>
-<li><strong>EditorHeader</strong> — タイトル / id 表示 / id 変更ボタン / Codex 連携 / AI コンテキストチップ</li>
-<li><strong>メインキャンバス</strong> — Step (<code>StepCard</code>) を縦に並べた flow 本体
-<ul>
-<li>各 Step は <strong>Action</strong> (<code>add</code> / <code>update</code> / <code>compute</code> / <code>screenTransition</code> / <code>httpRoute</code> / <code>ai</code> 等) と <strong>Trigger</strong> (<code>onClick</code> / <code>onChange</code> 等) を内包</li>
-<li>SubStep (loop / branch / try 内の sub flow) を展開できる</li>
-<li><strong>D&#x26;D による Step 順序入れ替え</strong> (<code>@dnd-kit</code>)</li>
-</ul>
-</li>
-<li><strong>PaletteButtons</strong> — Step 種別パレット (画面上部または右側、<code>ToolbarStepButton</code>)</li>
-<li><strong>WarningsPanel</strong> — 検証結果一覧 (右側折りたたみ式)</li>
-<li><strong>AddActionModal</strong> — 「Action 追加」モーダル (Step 内で Action を新規作成)</li>
-<li><strong>DrawingOverlay</strong> — Step に紐付くマーカー / 注釈の描画レイヤ (<code>/designer-work</code> skill 連携)</li>
-<li><strong>ScreenItemPickerModal</strong> — 画面項目を式言語で参照する際の picker</li>
+<li><strong>編集の帯</strong> (上端) — 「編集中」「保存」「変更点」「破棄」、保存の状態 (「原本と同じ」「原本に未反映 / 下書きは HH:MM にサーバへ保存済み」)。一覧から作った直後は、すでに編集中。一覧から開いた直後は「閲覧中」で、「編集開始」を押すと編集できる</li>
+<li><strong>ヘッダー</strong> — 「処理フロー一覧 / 名前」、取り消し・やり直し・履歴、<strong>AI 生成</strong> (閲覧中でないときだけ出る)・<strong>AI レビュー</strong> (常に出る。使うには AI の接続が要る)、編集中の状態の切り替え、<strong>描画</strong> (マーカーの手描き)、<strong>図で見る</strong>、<strong>参照元</strong>、<strong>ID 変更</strong> (閲覧中・未保存の変更があるあいだは押せない)、リセット</li>
+<li><strong>アクションのバー</strong> — 処理フローは「<strong>アクション</strong>」の集まり。アクションは、画面のボタンなどの<strong>きっかけ (トリガー: クリック / 送信 / 選択 / 変更 / 読込 / タイマー / other)</strong> ごとに 1 つ作り、その中に工程を並べる。右端の「＋」(<code>アクション追加</code>) で足す。検索欄でアクションを探せる</li>
+<li><strong>表示の深さ</strong> (アクションのバーの下) — <strong>ラフ</strong> (概要だけ) / <strong>詳細</strong> / <strong>実装</strong> (SQL・式・エラーまで)。<strong>一覧から新しく作ったフローは「詳細」で始まる</strong> (「ラフ」は、テーブル・操作・遷移先を選ぶ欄まで隠れる。「詳細」と「実装」の差は、小さい: 「詳細メタ情報」(Saga・外部 chain・SLA) の欄が、「実装」だけに出る)。すでにあるフローは「実装」が初期値 (深さは、フローごとに、このブラウザに覚える)。流れを書いてから、深くするとよい</li>
+<li><strong>左「ブロック」</strong> — 工程の種類のパレット。基本ステップ: 入力チェック / DBアクセス / 外部システム / コンポーネント呼出 / 共通処理 / 画面遷移 / 表示更新 / 分岐 / ループ / ループ終了 / 次の繰り返し / ジャンプ / 計算/代入 / レスポンス返却 / ログ / 監査 / ワークフロー / トランザクション / イベント発行・購読 / 締め処理 / CDC / AI 呼出 / AI エージェント。「目次」タブで工程の一覧。検索欄あり</li>
+<li><strong>中央「FLOW」</strong> — 工程のカードが縦に並ぶ。表示は「カード / <strong>流れ</strong> / アウトライン / 図 / 表」の切り替え (「流れ」は、読むための表示: 下の「流れで読む」)。右上に「N steps / N inputs / N outputs」</li>
+<li><strong>右の欄</strong> (見出しは「詳細」、小さな見出しは「INSPECTOR」) — AI への依頼 (テンプレート・自由な文)、基本情報、AI へのマーカー、エラーカタログ、Ambient 変数、Secrets、環境変数、外部システム、レスポンス型、成熟度。アクションを選んでいると、HTTP 契約・SLA / Timeout も出る (どちらも編集中だけ。閲覧中は「詳細項目の編集は「編集開始」後に利用できます。」)</li>
+<li><strong>ダイアログ類</strong> — アクション追加 (アクション名・トリガー)、画面項目の選択 (式で参照するとき)</li>
 </ol>
 <h2 id="主要操作">主要操作</h2>
 
@@ -125,21 +121,11 @@
 
 
 
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>操作</th><th>手段</th><th>結果</th></tr></thead><tbody><tr><td>Step 追加</td><td>上部パレットの種別ボタンをクリック or Step 間の <code>StepInsertZone</code> をクリック</td><td><code>STEP_TEMPLATES</code> のテンプレで Step が挿入される</td></tr><tr><td>Step 削除</td><td>Step 右クリック → 「削除」 or <code>Delete</code> キー</td><td><code>clearJumpReferences</code> で参照を解除して削除</td></tr><tr><td>Step 並び替え</td><td>Step ヘッダをドラッグ</td><td><code>@dnd-kit</code> で並び順変更、保存後に永続化</td></tr><tr><td>Step 複製</td><td>右クリック → 「複製」or <code>Ctrl+D</code></td><td>LocalId を採番して clone</td></tr><tr><td>Action 追加</td><td>Step 内「+」ボタン → <code>AddActionModal</code></td><td>trigger / type / outputName 等を入力</td></tr><tr><td>SubStep 追加</td><td>loop / branch / try 系 Step 内「+」</td><td>内側 Step を追加</td></tr><tr><td>id 変更 (rename refactor)</td><td>EditorHeader の「id 変更」</td><td><code>RenameEntityDialog</code> で kebab-case 新 id を入力、全 ref 自動更新</td></tr><tr><td>編集破棄</td><td>EditModeToolbar の「破棄」</td><td>確認後サーバ状態に戻す</td></tr><tr><td>保存</td><td><code>Ctrl+S</code> or 「保存」</td><td>edit-session 経由でサーバへ commit</td></tr><tr><td>AI 部分生成</td><td>EditorHeader の AI ボタン (Codex 連携)</td><td><code>requestProcessFlowPartial</code> で Codex に部分生成を依頼</td></tr><tr><td>検証結果を開く</td><td>右側 WarningsPanel ヘッダクリック</td><td>エラー / 警告一覧、Step / Action にジャンプ可</td></tr><tr><td>マーカー追加</td><td>Step 上で右クリック → マーカー追加</td><td><code>/designer-work</code> で Claude Code が処理する指示を残す</td></tr><tr><td>キーボードで工程を辿る</td><td>工程の見出しにカーソルを置き、<code>↑</code> <code>↓</code> (最初・最後は <code>Home</code> <code>End</code>)、<code>→</code> <code>←</code> で開閉、<code>Enter</code> で最初の入力欄へ、<code>Esc</code> で見出しへ戻る</td><td>矢印で移ると、その工程が選択される</td></tr><tr><td>キーボードで工程を挿入</td><td>見出しで <code>Insert</code> か <code>/</code> → 種類を打ち込んで <code>Enter</code></td><td>見出しの次に挿入され、新しい工程の入力欄へカーソルが入る</td></tr><tr><td>入れ子にする / 外す</td><td>見出しで <code>Tab</code> (直前の工程の配下へ) / <code>Shift</code>+<code>Tab</code> (親の次の位置へ)。工程カードの「›」「‹」ボタンでも同じ</td><td>配下の工程は <code>subSteps</code> に入り、親の処理のあとに順に実行される。<strong>親の実行条件 (runIf)・失敗の扱いが子にも及ぶので、兄弟だった工程の実行条件が変わる点に注意</strong>。最初の工程では Tab は通常のフォーカス移動</td></tr><tr><td>アウトラインで書く</td><td>表示切替の「アウトライン」。1 行 1 工程 (<code>[種類] 説明</code>)、行頭の <code>/</code> で種類選択、<code>Tab</code> で字下げ = 入れ子</td><td>欄を出ると反映 (削除を含むときは「反映」で確かめる)。仕様: <code>docs/spec/process-flow-outline.md</code></td></tr></tbody></table>
+<table><thead><tr><th>操作</th><th>手段</th><th>結果</th></tr></thead><tbody><tr><td>アクションを足す</td><td>上のバー右端の「＋」→ <strong>アクション名</strong> (例: 登録ボタン)・<strong>トリガー</strong> (既定: クリック) → 「追加」</td><td>アクションができる。<strong>アクションが 1 つも無いと、工程は足せない</strong> (中央に「上部の + ボタンからアクションを追加してください」と出る)</td></tr><tr><td>工程を足す</td><td>左の「ブロック」の種類を<strong>クリック</strong> (またはドラッグ)。工程の間の挿入位置からも足せる</td><td>選んでいるアクションの末尾に、その種類の工程カードが入る</td></tr><tr><td>工程に書く</td><td>カードの「処理概要」に、やることを日本語で書く (まずはこれだけでよい)。深くするときは、種類ごとの欄 (入力チェックの条件・DBアクセスのテーブル / 操作 / SQL・画面遷移の遷移先など)</td><td>「DBアクセス」の<strong>テーブル</strong>は一覧から選ぶ。<strong>操作</strong>は <code>SELECT（検索）</code> <code>INSERT（登録）</code> <code>UPDATE（更新）</code> <code>DELETE（削除）</code> から選ぶ。「画面遷移」の<strong>遷移先画面</strong>は、作ってある画面から選ぶ</td></tr><tr><td>工程を消す・複製する・並べ替える</td><td>カード右上の「…」、右クリック、または <code>Ctrl+D</code> / <code>Delete</code>。持ち手 (⋮⋮) のドラッグ</td><td>参照は自動で外れる</td></tr><tr><td>保存</td><td>帯の「保存」または <code>Ctrl+S</code></td><td>保存しても編集中のまま。「保存しました」と出る</td></tr><tr><td>ID を変える</td><td>ヘッダーの「ID 変更」 (閲覧中・未保存の変更があるあいだは押せない)</td><td><code>RenameEntityDialog</code> で kebab-case の新しい ID。参照元も更新</td></tr><tr><td>編集をやめる</td><td>帯の「破棄」</td><td>保存した内容に戻る (保存していない変更は失われる)</td></tr><tr><td>AI に頼む</td><td>ヘッダーの「AI 生成」「AI レビュー」、または右の「AI 依頼」に書いて <code>Ctrl+Enter</code></td><td>右の「AI 依頼」は、AI に接続しているときだけ使える (「接続済」の印が出る)。ヘッダーの「AI 生成」は閲覧中は出ず、「AI レビュー」は常に出る</td></tr><tr><td>マーカーを付ける</td><td>右の「AI へのマーカー」、または「描画」</td><td><code>/designer-work</code> で AI が処理する指示を残す</td></tr><tr><td>キーボードで工程を辿る</td><td>工程の見出しにカーソルを置き、<code>↑</code> <code>↓</code> (最初・最後は <code>Home</code> <code>End</code>)、<code>→</code> <code>←</code> で開閉、<code>Enter</code> で最初の入力欄へ、<code>Esc</code> で見出しへ戻る</td><td>矢印で移ると、その工程が選択される</td></tr><tr><td>キーボードで工程を挿入</td><td>見出しで <code>Insert</code> か <code>/</code> → 種類を打ち込んで <code>Enter</code></td><td>見出しの次に挿入され、新しい工程の入力欄へカーソルが入る</td></tr><tr><td>入れ子にする / 外す</td><td>見出しで <code>Tab</code> (直前の工程の配下へ) / <code>Shift</code>+<code>Tab</code> (親の次の位置へ)。工程カードの「›」「‹」ボタンでも同じ</td><td>配下の工程は <code>subSteps</code> に入り、親の処理のあとに順に実行される。<strong>親の実行条件 (runIf)・失敗の扱いが子にも及ぶので、兄弟だった工程の実行条件が変わる点に注意</strong>。最初の工程では Tab は通常のフォーカス移動</td></tr><tr><td>流れで読む・直す</td><td>表示切替の「<strong>流れ</strong>」。上の帯で「流れ / 出口 / 変数」と「概要 / 詳細 / 実装」を切り替える。行の「✓」で確認済み。<strong>編集中は、その場で直せる</strong>: 行の間の「＋」でひな型 (ガード・1 件取得して無ければ返す・承認 ほか) を足す、条件を「どの値を / どうなら / 何と比べる」の選びで直す、印 (テーブル・応答・結果の変数) をクリックして選ぶ、↑ ↓ / ドラッグ / Alt+↑↓ で動かす、「移す」で別の枠へ、× / Delete で消す (通知の「元に戻す」で戻せる)、「見出し」で区切る。<strong>判定 (分岐) は「▸ 判定表で見る」で、条件の行 × 道の列の表にして、○ × を付けて組み合わせを決められ、抜け・隠れの指摘も出る</strong> (ひな型「条件の組み合わせで分ける」)。入力チェックのルール・SQL・承認者と期限・外部システムの呼び方・結果の変数の作り方も、印をクリックして直す。検索の結果が一覧になりうるときは、行に「結果は一覧」の印が出て、条件で「ない」と調べていれば、件数で調べる案内が出る。それ以外の細かい欄は、行の「カードで開く」(またはダブルクリック)</td><td>入れ子 (判定の腕・繰り返し・まとまり) が枠で出て、条件が言葉になる。「出口」は、終わり方と条件の一覧。「変数」は、作る場所と使う場所 (選ぶと光る)。✓ はブラウザに残り、確かめたあとに工程が変わると外れる。仕様: <code>docs/spec/process-flow-story-view.md</code></td></tr><tr><td>アウトラインで書く</td><td>表示切替の「アウトライン」。1 行 1 工程 (<code>[種類] 説明</code>)、行頭の <code>/</code> で種類選択、<code>Tab</code> で字下げ = 入れ子</td><td>欄を出ると反映 (削除を含むときは「反映」で確かめる)。仕様: <code>docs/spec/process-flow-outline.md</code></td></tr></tbody></table>
 <h2 id="データ前提">データ前提</h2>
 <ul>
-<li><strong>空フロー</strong>: Step が 0 件の場合 <code>EmptyFlowDropZone</code> が中央に表示され、ここに Step テンプレをドラッグ or パレットから追加</li>
-<li><strong>典型フロー</strong>: retail サンプルの <code>process-flows/order-checkout.json</code> 等は <strong>15-25 Step</strong>、<code>add</code> / <code>update</code> / <code>compute</code> / <code>screenTransition</code> / <code>httpRoute</code> を含む実用ボリューム</li>
+<li><strong>空フロー</strong>: アクションが 0 件のとき、中央に「アクションがありません / 上部の + ボタンからアクションを追加してください」が出る。アクションがあって工程が 0 件のときは、左の「ブロック」から工程を足す</li>
+<li><strong>典型フロー</strong>: retail サンプルの <code>process-flows/order-checkout.json</code> 等は <strong>15-25 Step</strong>の実用ボリューム</li>
 <li><strong>検証エラーがある状態</strong>: WarningsPanel に件数表示、Step に warning / error バッジ表示</li>
 <li><strong>draft 中状態</strong>: edit-session 経由の作業コピーが <code>data/.drafts/&#x3C;wsId>/process-flow/&#x3C;id>.json</code> に保持される</li>
 </ul>

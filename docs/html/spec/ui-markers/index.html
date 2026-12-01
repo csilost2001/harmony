@@ -1,0 +1,146 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>ui markers</title><meta name="description" content="マーカー (AI への指示・質問): どの設計にも付けられる・MCP が画面と同じ場所を読み書き・全設計の一覧と集計・AI に渡す文・Ctrl+Alt+M"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Overview </div> <ul class="space-y-0.5"> <li> <a href="../../spec/readme/" class="sidebar-link"> Spec Index (README) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ProcessFlow </div> <ul class="space-y-0.5"> <li> <a href="../../spec/process-flow-workflow/" class="sidebar-link"> Overview </a> </li><li> <a href="../../spec/process-flow-variables/" class="sidebar-link"> 変数 </a> </li><li> <a href="../../spec/process-flow-expression-language/" class="sidebar-link"> 式言語 </a> </li><li> <a href="../../spec/process-flow-criterion/" class="sidebar-link"> 条件 (Criterion) </a> </li><li> <a href="../../spec/process-flow-runtime-conventions/" class="sidebar-link"> Runtime 規約 </a> </li><li> <a href="../../spec/process-flow-transaction/" class="sidebar-link"> トランザクション </a> </li><li> <a href="../../spec/process-flow-sla/" class="sidebar-link"> SLA </a> </li><li> <a href="../../spec/process-flow-tier-c/" class="sidebar-link"> Tier-C (高可用) </a> </li><li> <a href="../../spec/process-flow-external-system/" class="sidebar-link"> 外部システム </a> </li><li> <a href="../../spec/process-flow-secrets/" class="sidebar-link"> Secrets </a> </li><li> <a href="../../spec/process-flow-env-vars/" class="sidebar-link"> 環境変数 </a> </li><li> <a href="../../spec/process-flow-ai-step-kind/" class="sidebar-link"> AI step kind </a> </li><li> <a href="../../spec/process-flow-testing/" class="sidebar-link"> Testing </a> </li><li> <a href="../../spec/process-flow-maturity/" class="sidebar-link"> 成熟度 (maturity) </a> </li><li> <a href="../../spec/process-flow-extensions/" class="sidebar-link"> 拡張機構 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Schema </div> <ul class="space-y-0.5"> <li> <a href="../../spec/schema-governance/" class="sidebar-link"> Governance (最重要) </a> </li><li> <a href="../../spec/schema-design-principles/" class="sidebar-link"> 設計原則 </a> </li><li> <a href="../../spec/schema-v3-design/" class="sidebar-link"> V3 設計記録 </a> </li><li> <a href="../../spec/spec-package/" class="sidebar-link"> @harmony/spec package </a> </li><li> <a href="../../spec/schema-audit-2026-04-27/" class="sidebar-link"> 監査記録 (2026-04-27) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Screen / Layout / View </div> <ul class="space-y-0.5"> <li> <a href="../../spec/screen-items/" class="sidebar-link"> 画面項目定義 </a> </li><li> <a href="../../spec/design-payload-storage/" class="sidebar-link"> Design payload storage </a> </li><li> <a href="../../spec/page-layout/" class="sidebar-link"> PageLayout </a> </li><li> <a href="../../spec/view-definition/" class="sidebar-link"> ViewDefinition </a> </li><li> <a href="../../spec/list-common/" class="sidebar-link"> 一覧共通仕様 </a> </li><li> <a href="../../spec/multi-editor-puck/" class="sidebar-link"> マルチエディタ (Puck) </a> </li><li> <a href="../../spec/css-framework-switching/" class="sidebar-link"> CSS framework 切替 </a> </li><li> <a href="../../spec/generic-definition-layer/" class="sidebar-link"> 汎用定義レイヤ </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Workspace / Edit Session </div> <ul class="space-y-0.5"> <li> <a href="../../spec/workspace/" class="sidebar-link"> Workspace </a> </li><li> <a href="../../spec/workspace-multi/" class="sidebar-link"> マルチワークスペース </a> </li><li> <a href="../../spec/edit-session-draft/" class="sidebar-link"> Edit session draft </a> </li><li> <a href="../../spec/edit-session-protocol/" class="sidebar-link"> Edit session protocol </a> </li><li> <a href="../../spec/collab-presence/" class="sidebar-link"> 協業 presence (一部 obsolete) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Plugin / Extension </div> <ul class="space-y-0.5"> <li> <a href="../../spec/plugin-system/" class="sidebar-link"> プラグインシステム </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Code Generation / Testing </div> <ul class="space-y-0.5"> <li> <a href="../../spec/code-generation/" class="sidebar-link"> コード生成 </a> </li><li> <a href="../../spec/conversion-guideline-for-ai/" class="sidebar-link"> AI 変換ガイドライン </a> </li><li> <a href="../../spec/react-exporter/" class="sidebar-link"> React Exporter (designer__export_screen) </a> </li><li> <a href="../../spec/e2e-vite-stability/" class="sidebar-link"> E2E Vite 安定性 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Examples </div> <ul class="space-y-0.5"> <li> <a href="../../spec/examples-retail/" class="sidebar-link"> 小売業サンプル </a> </li><li> <a href="../../spec/examples-english-learning/" class="sidebar-link"> 英語学習アプリサンプル </a> </li><li> <a href="../../spec/sample-project-structure/" class="sidebar-link"> サンプル project 構造 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Path / Policy </div> <ul class="space-y-0.5"> <li> <a href="../../spec/path-conventions/" class="sidebar-link"> パス規約 </a> </li><li> <a href="../../spec/draft-state-policy/" class="sidebar-link"> Draft-state policy </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Audit Reports </div> <ul class="space-y-0.5"> <li> <a href="../../spec/_audit-2026-05-17/" class="sidebar-link"> docs/ 監査 (2026-05-17) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Dogfood / Phase Evaluation (Archive) </div> <ul class="space-y-0.5"> <li> <a href="../../spec/phase2-evaluation-2026-04-30/" class="sidebar-link"> Phase 2 評価 </a> </li><li> <a href="../../spec/phase3-evaluation-2026-04-30/" class="sidebar-link"> Phase 3 評価 </a> </li><li> <a href="../../spec/phase4-evaluation-2026-04-30/" class="sidebar-link"> Phase 4 評価 </a> </li><li> <a href="../../spec/dogfood-2026-04-26-finance/" class="sidebar-link"> 金融 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-26-manufacturing/" class="sidebar-link"> 製造 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-27-logistics-create-flow-validation/" class="sidebar-link"> 物流 create-flow 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-27-phase4-retail-validation/" class="sidebar-link"> Phase 4 retail 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-29-phase2-validator-audit/" class="sidebar-link"> Phase 2 validator audit </a> </li><li> <a href="../../spec/dogfood-2026-04-30-phase2-healthcare-welfare/" class="sidebar-link"> Phase 2 医療/福祉 </a> </li><li> <a href="../../spec/dogfood-2026-05-04-english-learning/" class="sidebar-link"> 英語学習 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-05-05-multi-editor-puck/" class="sidebar-link"> マルチエディタ dogfood </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="マーカー-ai-への指示質問--仕様書-ui-改善提案-第-4-弾">マーカー (AI への指示・質問) — 仕様書 (UI 改善提案 第 4 弾)</h1>
+<p><strong>Status</strong>: 実装済 (2026-10)。スキーマの追加が要る部分は、設計者の判断待ち (<a href="https://github.com/csilost2001/harmony/issues/1510">#1510</a>)
+<strong>関連</strong>: <a href="../../spec/ui-input-assist/">ui-input-assist.md</a> / <a href="../../spec/ui-keyboard/">ui-keyboard.md</a> / <a href="../../spec/schema-governance/">schema-governance.md</a> / <a href="../../user-guide/marker-workflow/">docs/user-guide/marker-workflow.md</a></p>
+<p>人が設計に付けた指示・質問を、AI (Claude Code の <code>/designer-work</code>) が読み、直して、結果を返す往復の仕組み。<strong>スキーマは変えていない</strong>。</p>
+<h2 id="1-保存の場所-画面と-ai-の共通">1. 保存の場所 (画面と AI の共通)</h2>
+<p>マーカーは、設計の <strong><code>authoring.markers</code></strong> に保存する (schema の <code>Marker</code>: id = UUID・kind・body・author・createdAt・<code>anchor</code>・resolvedAt・resolution)。</p>
+<ul>
+<li>以前、<strong>MCP (<code>designer__list_markers</code> ほか) だけが、処理フローの最上位の <code>markers</code> (平らな stepId / fieldPath、id は <code>mk-…</code>) を読み書きしていた</strong>。画面は <code>authoring.markers</code> を読み書きするので、<strong>人が付けたマーカーを AI は読めず、AI が付けたマーカーは画面に出なかった</strong> (schema にも合わない)。今回、共通の処理 (<code>@harmony/shared</code> の <code>markers.ts</code>) に揃えた</li>
+<li>古い形のマーカー (最上位の <code>markers</code>) は、読むときにメモリ上で <code>authoring.markers</code> へ移す (id は、古い id から決まる同じ UUID なので、一覧と解決で食い違わない)。次の書き込みで保存される</li>
+<li>対象の設計: 処理フロー・画面・テーブル・ビュー・ビュー定義・シーケンス・ページレイアウト (schema に <code>authoring</code> がある設計)。<strong>業務フロー・帳票は、スキーマに <code>authoring</code> が無く、対象外</strong> (#1510)</li>
+</ul>
+<h3 id="位置-anchor">位置 (anchor)</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>設計</th><th>位置の書き方</th></tr></thead><tbody><tr><td>処理フロー</td><td><code>anchor.stepId</code> (+ <code>fieldPath</code>、手書きの <code>shape</code>)</td></tr><tr><td>テーブル</td><td><code>anchor.fieldPath</code> = <code>$.columns[&#x3C;カラムの id>]</code></td></tr><tr><td>画面</td><td><code>$.items[&#x3C;項目の id>]</code> / <code>$.layout.nodes[&#x3C;部品の id>]</code></td></tr><tr><td>ページレイアウト</td><td><code>$.regions[&#x3C;region 名>]</code></td></tr><tr><td>位置なし</td><td>設計全体</td></tr></tbody></table>
+<p><code>fieldPath</code> は schema の既存の欄 (自由な文字列) で、この形は、共通の処理 (<code>anchorPath*</code> / <code>anchorLabel</code>) が持つ。</p>
+<h2 id="2-ai-mcp">2. AI (MCP)</h2>
+<p><code>designer__list_markers</code> / <code>designer__find_all_markers</code> / <code>designer__add_marker</code> / <code>designer__resolve_marker</code> / <code>designer__remove_marker</code> が、対象の設計を <code>entityType</code> + <code>entityId</code> で受ける (処理フローは、従来どおり <code>processFlowId</code> だけでもよい)。<code>find_all_markers</code> は全設計を横断し、<code>entityType</code> / <code>entityId</code> / <code>entityName</code> を付けて返す。<code>list_markers</code> は <code>fieldPathPrefix</code> (例 <code>$.columns[</code>) で絞れる。<code>add_marker</code> の種類は chat / attention / todo / question (validator はツールの警告用で、付けられない)。</p>
+<p><code>/designer-work</code> は、<code>&#x3C;processFlowId></code> / <code>&#x3C;entityType> &#x3C;entityId></code> / 引数なし (全設計を一望してから) を受ける (<a href="https://github.com/csilost2001/harmony/blob/main/.claude/commands/designer-work.md">.claude/commands/designer-work.md</a>)。</p>
+<h2 id="3-画面-どの編集画面でも同じ部品">3. 画面 (どの編集画面でも同じ部品)</h2>
+<p>共通の部品 <code>MarkerListPanel</code> (<code>components/common/</code>): 種類を選び、(位置を選べる設計では) 位置を選び、本文を書く。</p>
+<ul>
+<li><strong>Enter で追加、Shift+Enter で改行、Ctrl+Enter でも追加</strong>。日本語の変換中の Enter は追加しない (以前の 1 行の入力欄は、変換確定の Enter で送信していた)</li>
+<li>解決 (メモつき・Ctrl+Enter)・未解決に戻す・削除。解決済みは既定では隠す</li>
+<li>絞り込み: 解決済みも表示 / 種類のチップ (凡例を兼ねる)</li>
+<li><strong>AI に渡す文をコピー</strong>: 未解決のマーカーを、対象の設計と位置つきの依頼の文 (<code>/designer-work</code> の案内つき) にして、クリップボードへ。Claude Code などに貼ればよい</li>
+<li>「位置へ」(位置のあるもの)・位置が消えたマーカーの印</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>設計</th><th>置き場所</th><th>保存</th></tr></thead><tbody><tr><td>処理フロー</td><td>上部の「AI へのマーカー」(従来どおり。工程のチップ・手書きの赤線もそのまま)</td><td>設計の保存</td></tr><tr><td>テーブル</td><td>「マーカー」タブ。カラムを指せる。未解決のあるカラムの行に件数のバッジ (クリックでタブへ)</td><td>設計の保存</td></tr><tr><td>シーケンス・ビュー・ビュー定義・ページレイアウト</td><td>画面の先頭の節</td><td>設計の保存</td></tr><tr><td>画面 (項目)</td><td>項目の画面の上部。項目を指せる。行のバッジ</td><td><strong>その場で保存</strong> (設計の保存とは別。下記)</td></tr></tbody></table>
+<p><strong>画面のマーカーが、その場で保存される理由</strong>: 画面の保存は項目とレイアウトだけを書く作りで、マーカーを設計の編集中の内容に持つと、AI が並行して足したマーカーを、古い内容で上書きしてしまう。そこで、マーカーだけを、サーバの内容へ<strong>差分 (追加・更新・削除) で重ねて保存</strong>する RPC (<code>applyMarkerChanges</code>) を使う。AI が足したものは消えない。</p>
+<h3 id="キー">キー</h3>
+<ul>
+<li><strong>Ctrl+Alt+M</strong>: テーブル・画面項目では、フォーカスのあるカラム・項目について、追加欄を開く。処理フローでは、工程の見出しにカーソルがあるとき、その工程へのマーカーのダイアログ (複数行・種類を選べる。以前の「AI に指摘」は <code>window.prompt</code> だった) を開く</li>
+<li>コマンドパレット: 「マーカーを追加 (AI への指示・質問)」</li>
+</ul>
+<h2 id="4-全設計の一覧と集計">4. 全設計の一覧と集計</h2>
+<ul>
+<li><strong>マーカー一覧</strong> (メニュー「マーカー (AI への指示)」、<code>/markers</code>): 全設計のマーカーを、古いもの (滞っているもの) から並べる。設計の種類・種類・語・解決済みで絞り込み。選んだものを、メモつきで、まとめて解決 (設計ごとに <code>applyMarkerChanges</code>)。「AI に渡す文をコピー」(選んだものだけ、無ければ未解決のすべて)。設計の名前から、編集画面へ</li>
+<li><strong>ダッシュボードの集計パネル</strong>: 全設計の未解決の件数・種類別・設計の種類別・設計ごと・<strong>いちばん古い未解決の経過日数</strong>・新しい 5 件。「すべて見る」で一覧へ</li>
+<li>RPC: <code>listMarkers</code> (1 設計) / <code>listAllMarkers</code> (全設計。読むだけ。件数つき) / <code>applyMarkerChanges</code>。不正な形 (UUID でない id・空や 20,000 字を超える本文・知らない種類・書き手) は保存しない (<code>normalizeMarker</code>)</li>
+</ul>
+<h2 id="5-今回はやっていないこと-正直に">5. 今回はやっていないこと (正直に)</h2>
+<ul>
+<li><strong>吹き出し・ピン</strong> (対象の横に出る番号つきの吹き出し): 工程のチップとカラム・項目の行のバッジ (件数。クリックでパネルを開く) まで。返信を重ねる吹き出しは、返信の置き場 (スキーマ) が先 (#1510)</li>
+<li><strong>画面デザイナ (プレビュー) へのピン</strong>: 画面のマーカーは項目の画面で付ける。部品 (<code>$.layout.nodes[…]</code>) を指すのは、MCP からは可能</li>
+<li><strong>AI の現在位置・対応状況の表示 / 返信スレッド / 担当・期限 / 差分の添付 / 画像 / レビューコメントとの整理</strong>: スキーマの判断が先 (#1510)</li>
+<li><strong>UI から AI を起動して、その場で処理させる</strong>: コピーした文を AI に貼る形。画面から AI を直接動かす入口は、Codex 連携の設計 (別) が先</li>
+<li>手書きの赤線 (処理フロー) の本文入力は、従来どおり <code>window.prompt</code></li>
+</ul>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

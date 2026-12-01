@@ -11,7 +11,7 @@
 <p><strong>目的</strong>: 業務担当者が書く「概要レベルの処理フロー」を、AI エージェント (Claude Code) と往復しながら「AI 実装者が迷わず実装できる詳細レベル」まで引き上げる。</p>
 <h2 id="位置づけと原則">位置づけと原則</h2>
 <ol>
-<li><strong>一次成果物は JSON スキーマに準拠した処理フロー JSON</strong> (<code>schemas/process-flow.schema.json</code>)</li>
+<li><strong>一次成果物は JSON スキーマに準拠した処理フロー JSON</strong> (<code>schemas/v3/process-flow.v3.schema.json</code>)</li>
 <li>上流の概要は人間が書く、詳細化は AI が行う (完全自動ではなく、人間と対話しながら)</li>
 <li>API 課金は発生しない (Anthropic Claude Code Max プラン内で完結)</li>
 <li>designer 画面は<strong>リッチなコンテキスト保持器</strong> (AI への指示・質問・注目点を保存)</li>
@@ -224,7 +224,7 @@
 <li>仕様: <a href="../../spec/process-flow-extensions/"><code>docs/spec/process-flow-extensions.md</code></a></li>
 <li>式言語: <a href="../../spec/process-flow-expression-language/"><code>docs/spec/process-flow-expression-language.md</code></a></li>
 <li>実行時規約: <a href="../../spec/process-flow-runtime-conventions/"><code>docs/spec/process-flow-runtime-conventions.md</code></a></li>
-<li>JSON Schema: <a href="../../schemas/process-flow.schema.json"><code>schemas/process-flow.schema.json</code></a></li>
+<li>JSON Schema: <a href="../../schemas/v3/process-flow.v3.schema.json"><code>schemas/v3/process-flow.v3.schema.json</code></a></li>
 </ul>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
       // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
       document.getElementById('theme-toggle')?.addEventListener('click', () => {

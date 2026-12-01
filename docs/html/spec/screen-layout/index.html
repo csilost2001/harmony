@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>screen layout</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>screen layout</title><meta name="description" content="画面レイアウト (業務部品の木)・業務部品デザイナ・旧デザインからの自動変換"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
       // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
       if (localStorage.getItem('theme') === 'light') {
         document.documentElement.classList.remove('dark');
@@ -271,7 +271,44 @@
 
 <table><thead><tr><th>HTML</th><th>部品</th></tr></thead><tbody><tr><td><code>&#x3C;main></code> の外 (ヘッダ / サイドバー / フッタ)</td><td>除外 (ページレイアウトの責務)。ガジェット画面では除外しない</td></tr><tr><td><code>h1</code>〜<code>h6</code>, <code>.page-title</code></td><td>heading (level は 3 まで)</td></tr><tr><td><code>form</code>, <code>.search-area</code></td><td>form / search-panel (検索ボタンや class 名で判定)。<code>.row > .col-*</code> の列数を columns に</td></tr><tr><td>ラベル + 入力欄 1 つのまとまり</td><td>field。<code>data-item-id</code> → <code>name</code> → 表示名一致の順で既存項目に結び付け、無ければ項目を作る (型・必須・桁・選択肢を引き継ぐ)</td></tr><tr><td><code>&#x3C;table></code> (見出し行あり)</td><td>table。結び付く項目が無ければ列見出しから一覧項目を作る。名前は直前の見出しから</td></tr><tr><td><code>data-item-id</code> を持つ空要素 (viewer 差し込み位置)</td><td>項目の presentation に応じて table / field。直後の見本表は重複させない</td></tr><tr><td><code>button</code>, <code>a.btn</code></td><td>button。連続するものは button-bar にまとめる。<code>href</code> が画面 path なら <code>screenRef</code></td></tr><tr><td><code>.card</code>, <code>section</code>, <code>fieldset</code></td><td>section (見出しを title に)</td></tr><tr><td><code>.alert</code>, <code>[role=alert]</code></td><td>message-area</td></tr><tr><td><code>p</code>, 文字だけの <code>div</code></td><td>text (<code>text-muted</code> / <code>small</code> は tone=muted)</td></tr><tr><td><code>ul</code> / <code>ol</code> / <code>dl</code> / <code>svg</code> 等</td><td>html (原文を保持)</td></tr></tbody></table>
 <h2 id="6-コード生成との関係">6. コード生成との関係</h2>
-<p><code>/generate-code</code> は layout を画面構造の一次情報として読む (ai-skills/generate-code/SKILL.md Step 3-B)。layout が無い画面は従来どおり items と旧デザインから生成する。</p>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+<p><code>/generate-code</code> は layout を画面構造の一次情報として読む (ai-skills/generate-code/SKILL.md Step 3-B)。layout が無い画面は従来どおり items と旧デザインから生成する。</p>
+<h2 id="キーボード操作-第-4-弾">キーボード操作 (第 4 弾)</h2>
+<p>画面デザイナは「部品の入れ子」で、座標を持たない (整列ガイド・スナップは対象外)。キーボードだけで、部品の選択と入れ子の組み替えができる:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>キー</th><th>動き</th></tr></thead><tbody><tr><td><code>↑</code> <code>↓</code></td><td>見た目の順 (木を上から下へ辿った順) の前後の部品を選ぶ</td></tr><tr><td><code>←</code> / <code>→</code></td><td>親の部品 / 最初の子の部品を選ぶ</td></tr><tr><td><code>Alt+↑</code> <code>Alt+↓</code></td><td>同じ入れ物の中で、前後へ動かす</td></tr><tr><td><code>Alt+←</code></td><td>入れ物の外へ出す (親の直後へ)。出た先に置けない部品 (column・tab など) は出せない</td></tr><tr><td><code>Alt+→</code></td><td>直前の兄弟の中へ入れる (最後の子として)。入れられない組み合わせは、動かさずに理由を通知</td></tr><tr><td><code>Ctrl+D</code> / <code>Delete</code> / <code>Esc</code></td><td>複製 / 削除 / 選択を外す</td></tr></tbody></table>
+<p>移動先の可否は <code>canContain</code> (shared) が決める。右の欄の「外へ出す / 中へ入れる」ボタンも同じ動き。詳細は <a href="../../spec/ux-operations/">ux-operations.md</a> §8。</p>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
       // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
       document.getElementById('theme-toggle')?.addEventListener('click', () => {
         document.documentElement.classList.toggle('dark');

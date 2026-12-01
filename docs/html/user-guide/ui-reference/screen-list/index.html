@@ -13,6 +13,9 @@
 <strong>ルート</strong>: <code>/w/:wsId/screen/list</code>
 <strong>種別</strong>: シングルトンタブ</p>
 </blockquote>
+<blockquote>
+<p><strong>実画面で確認した日</strong>: 2026-10-17 — 「画面を追加」のダイアログと、ダブルクリックで開く・「項目定義」で項目の画面へ移る操作。ほかの行は、続編の前のまま</p>
+</blockquote>
 <h2 id="概要">概要</h2>
 <p>プロジェクトの全画面 (Screen リソース) を一覧する。カード / 表の 2 表示モード切替、フィルタ、ソート、複数選択、コピー / 切り取り / 貼り付け、ID 変更 (rename refactor)、ドラフト中マークの可視化など、一覧 UI 共通仕様 (<a href="../../../spec/list-common/"><code>list-common</code></a>) を全部備える代表的な画面。</p>
 <p><code>purpose='gadget'</code> の画面は本一覧では非表示 (ガジェット一覧 <code>/gadget/list</code> で管理、#1025)。</p>
@@ -27,7 +30,7 @@
 <p><img alt="画面一覧 (table view)" loading="lazy" decoding="async" fetchpriority="auto" width="1280" height="720" src="../../../_astro/02-table.st8j9Uob_ZmGJGL.webp" ></p>
 <h3 id="主要エリア">主要エリア</h3>
 <ol>
-<li><strong>ヘッダー</strong> — タイトル「画面一覧」+ 「新規作成」ボタン</li>
+<li><strong>ヘッダー</strong> — タイトル「画面一覧」+ 件数 + 「画面を追加」ボタン (画面が 0 件のときは、中央の案内にも同じボタンがある)</li>
 <li><strong>フィルタバー</strong> (<code>FilterBar</code>) — キーワード検索 (画面名 / URL / 説明)</li>
 <li><strong>ソートバー</strong> (<code>SortBar</code>) — 画面名 / 種別 / URL / 更新日時 で昇降順</li>
 <li><strong>表示モード切替</strong> (<code>ViewModeToggle</code>) — カード ⇔ 表</li>
@@ -124,7 +127,12 @@
 
 
 
-<table><thead><tr><th>操作</th><th>手段</th><th>結果</th></tr></thead><tbody><tr><td>新規作成</td><td>右上「新規作成」 or 右クリック → 「新規作成」</td><td><code>ScreenEditModal</code> が開き、名前 / 種別 / URL / pageLayoutId / editorKind / cssFramework を入力</td></tr><tr><td>画面を開く</td><td>カード / 行をクリック</td><td>画面デザイナー (<code>/screen/design/:id</code>) が新タブで開く</td></tr><tr><td>画面項目編集を開く</td><td>カード上の「画面項目」アイコン or 表内のアイコン</td><td><code>/screen/items/:id</code> が新タブで開く</td></tr><tr><td>編集 (メタ情報)</td><td>右クリック → 「編集」 or <code>F2</code></td><td><code>ScreenEditModal</code> (既存値で開く)</td></tr><tr><td>削除</td><td>右クリック → 「削除」 or <code>Delete</code> キー</td><td>デザインデータと edges も削除、確認ダイアログあり</td></tr><tr><td>複数選択</td><td>Ctrl+Click / Shift+Click</td><td>カード / 行に選択枠</td></tr><tr><td>コピー / 切り取り / 貼り付け</td><td><code>Ctrl+C</code> / <code>Ctrl+X</code> / <code>Ctrl+V</code></td><td>別 workspace へも貼り付け可</td></tr><tr><td>複製</td><td>右クリック → 「複製」 or <code>Ctrl+D</code></td><td>同名末尾に番号付きで複製</td></tr><tr><td>ID 変更 (rename refactor)</td><td>右クリック → 「ID 変更…」</td><td><code>RenameEntityDialog</code> で kebab-case 新 id を入力、全 ref 自動更新 + undo toast</td></tr><tr><td>並び替え</td><td>カード / 行をドラッグ</td><td><code>renumber()</code> で No 列再採番、save 必要</td></tr><tr><td>ソート</td><td>ソートバー or 表のヘッダクリック</td><td>表示順のみ変わる (永続化されない)</td></tr><tr><td>フィルタ</td><td>キーワード入力</td><td>部分一致で絞込み</td></tr><tr><td>カード ⇔ 表切替</td><td>右上の切替ボタン</td><td>localStorage (<code>list-view-mode:screen-list</code>) に永続化</td></tr><tr><td>保存</td><td><code>Ctrl+S</code> or 「保存」ボタン (編集中のみ表示)</td><td><code>commitScreens</code> でサーバ反映</td></tr><tr><td>編集破棄</td><td>「破棄」ボタン (編集中のみ)</td><td>確認後サーバの状態に戻す</td></tr></tbody></table>
+
+
+
+
+
+<table><thead><tr><th>操作</th><th>手段</th><th>結果</th></tr></thead><tbody><tr><td>新規作成</td><td>右上「画面を追加」 (右クリックのメニューの「新規作成」も同じ)</td><td>「画面の追加」ダイアログ。<strong>画面名</strong> (必須)・<strong>画面種別</strong> (ログイン / ダッシュボード / 一覧 / 詳細 / 入力フォーム / 検索 / 確認 / 完了 / エラー / モーダル / ウィザード / その他)・<strong>想定 URL</strong>・<strong>画面 ID</strong> (kebab-case)・説明。<strong>画面 ID は、辞書にある言葉だけの名前 (例: 「顧客一覧」→ <code>customer-list</code>) なら自動で入る</strong>。入らないとき (例: 「貸出登録」) は、英数字で自分で入れるか、ID 欄の下の「仮の ID を付ける」・候補の「… を使う」・「AI 提案」を使う (ID が空のあいだは「保存」を押せない)。「保存」で一覧に増える (編集画面へは移らない)</td></tr><tr><td>画面を開く</td><td>カード / 行を<strong>ダブルクリック</strong> (または選んで <code>Enter</code>)。<strong>1 回のクリックは「選択」だけで、開かない</strong></td><td>画面デザイナー (<code>/screen/design/:id</code>) が新タブで開く</td></tr><tr><td>画面項目編集を開く</td><td>カード内の「項目定義」(表では、同じ名前のアイコン)</td><td><code>/screen/items/:id</code> が新タブで開く</td></tr><tr><td>右クリックのメニュー</td><td>カード / 行 (または空き地) を右クリック</td><td>新規作成・コピー・切り取り・貼り付け・複製・ID 変更・参照元を見る・削除 (キーボードは <code>Shift+F10</code> / メニューキー)</td></tr><tr><td>開く (キーボード)</td><td>選んで <code>Enter</code> または <code>F2</code></td><td>どちらも「画面を開く」と同じ (デザイナが開く)。名前・種別などの編集画面は開かない</td></tr><tr><td>削除</td><td>右クリック → 「削除」 or <code>Delete</code> キー</td><td>デザインデータと edges も削除、確認ダイアログあり</td></tr><tr><td>複数選択</td><td>Ctrl+Click / Shift+Click</td><td>カード / 行に選択枠</td></tr><tr><td>コピー / 切り取り / 貼り付け</td><td><code>Ctrl+C</code> / <code>Ctrl+X</code> / <code>Ctrl+V</code></td><td>別 workspace へも貼り付け可</td></tr><tr><td>複製</td><td>右クリック → 「複製」 or <code>Ctrl+D</code></td><td>同名末尾に番号付きで複製</td></tr><tr><td>ID 変更 (rename refactor)</td><td>右クリック → 「ID 変更…」</td><td><code>RenameEntityDialog</code> で kebab-case 新 id を入力、全 ref 自動更新 + undo toast</td></tr><tr><td>並び替え</td><td>カード / 行をドラッグ</td><td><code>renumber()</code> で No 列再採番、save 必要</td></tr><tr><td>ソート</td><td>ソートバー or 表のヘッダクリック</td><td>表示順のみ変わる (永続化されない)</td></tr><tr><td>フィルタ</td><td>キーワード入力</td><td>部分一致で絞込み</td></tr><tr><td>カード ⇔ 表切替</td><td>右上の切替ボタン</td><td>localStorage (<code>list-view-mode:screen-list</code>) に永続化</td></tr><tr><td>保存</td><td><code>Ctrl+S</code> or 「保存」ボタン (編集中のみ表示)</td><td><code>commitScreens</code> でサーバ反映</td></tr><tr><td>編集破棄</td><td>「破棄」ボタン (編集中のみ)</td><td>確認後サーバの状態に戻す</td></tr></tbody></table>
 <h2 id="データ前提">データ前提</h2>
 <ul>
 <li><strong>空状態</strong>: 「画面が未登録です」プレースホルダ + 「新規作成」ボタンのみ</li>

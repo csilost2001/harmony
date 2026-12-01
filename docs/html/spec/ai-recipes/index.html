@@ -1,0 +1,161 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>ai recipes</title><meta name="description" content="AI の作業別レシピ: やりたい作業ごとの tool の呼び順、工程の最小の例 (スキーマで検査済み)、よくある失敗の逆引き"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Overview </div> <ul class="space-y-0.5"> <li> <a href="../../spec/readme/" class="sidebar-link"> Spec Index (README) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ProcessFlow </div> <ul class="space-y-0.5"> <li> <a href="../../spec/process-flow-workflow/" class="sidebar-link"> Overview </a> </li><li> <a href="../../spec/process-flow-variables/" class="sidebar-link"> 変数 </a> </li><li> <a href="../../spec/process-flow-expression-language/" class="sidebar-link"> 式言語 </a> </li><li> <a href="../../spec/process-flow-criterion/" class="sidebar-link"> 条件 (Criterion) </a> </li><li> <a href="../../spec/process-flow-runtime-conventions/" class="sidebar-link"> Runtime 規約 </a> </li><li> <a href="../../spec/process-flow-transaction/" class="sidebar-link"> トランザクション </a> </li><li> <a href="../../spec/process-flow-sla/" class="sidebar-link"> SLA </a> </li><li> <a href="../../spec/process-flow-tier-c/" class="sidebar-link"> Tier-C (高可用) </a> </li><li> <a href="../../spec/process-flow-external-system/" class="sidebar-link"> 外部システム </a> </li><li> <a href="../../spec/process-flow-secrets/" class="sidebar-link"> Secrets </a> </li><li> <a href="../../spec/process-flow-env-vars/" class="sidebar-link"> 環境変数 </a> </li><li> <a href="../../spec/process-flow-ai-step-kind/" class="sidebar-link"> AI step kind </a> </li><li> <a href="../../spec/process-flow-testing/" class="sidebar-link"> Testing </a> </li><li> <a href="../../spec/process-flow-maturity/" class="sidebar-link"> 成熟度 (maturity) </a> </li><li> <a href="../../spec/process-flow-extensions/" class="sidebar-link"> 拡張機構 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Schema </div> <ul class="space-y-0.5"> <li> <a href="../../spec/schema-governance/" class="sidebar-link"> Governance (最重要) </a> </li><li> <a href="../../spec/schema-design-principles/" class="sidebar-link"> 設計原則 </a> </li><li> <a href="../../spec/schema-v3-design/" class="sidebar-link"> V3 設計記録 </a> </li><li> <a href="../../spec/spec-package/" class="sidebar-link"> @harmony/spec package </a> </li><li> <a href="../../spec/schema-audit-2026-04-27/" class="sidebar-link"> 監査記録 (2026-04-27) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Screen / Layout / View </div> <ul class="space-y-0.5"> <li> <a href="../../spec/screen-items/" class="sidebar-link"> 画面項目定義 </a> </li><li> <a href="../../spec/design-payload-storage/" class="sidebar-link"> Design payload storage </a> </li><li> <a href="../../spec/page-layout/" class="sidebar-link"> PageLayout </a> </li><li> <a href="../../spec/view-definition/" class="sidebar-link"> ViewDefinition </a> </li><li> <a href="../../spec/list-common/" class="sidebar-link"> 一覧共通仕様 </a> </li><li> <a href="../../spec/multi-editor-puck/" class="sidebar-link"> マルチエディタ (Puck) </a> </li><li> <a href="../../spec/css-framework-switching/" class="sidebar-link"> CSS framework 切替 </a> </li><li> <a href="../../spec/generic-definition-layer/" class="sidebar-link"> 汎用定義レイヤ </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Workspace / Edit Session </div> <ul class="space-y-0.5"> <li> <a href="../../spec/workspace/" class="sidebar-link"> Workspace </a> </li><li> <a href="../../spec/workspace-multi/" class="sidebar-link"> マルチワークスペース </a> </li><li> <a href="../../spec/edit-session-draft/" class="sidebar-link"> Edit session draft </a> </li><li> <a href="../../spec/edit-session-protocol/" class="sidebar-link"> Edit session protocol </a> </li><li> <a href="../../spec/collab-presence/" class="sidebar-link"> 協業 presence (一部 obsolete) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Plugin / Extension </div> <ul class="space-y-0.5"> <li> <a href="../../spec/plugin-system/" class="sidebar-link"> プラグインシステム </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Code Generation / Testing </div> <ul class="space-y-0.5"> <li> <a href="../../spec/code-generation/" class="sidebar-link"> コード生成 </a> </li><li> <a href="../../spec/conversion-guideline-for-ai/" class="sidebar-link"> AI 変換ガイドライン </a> </li><li> <a href="../../spec/react-exporter/" class="sidebar-link"> React Exporter (designer__export_screen) </a> </li><li> <a href="../../spec/e2e-vite-stability/" class="sidebar-link"> E2E Vite 安定性 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Examples </div> <ul class="space-y-0.5"> <li> <a href="../../spec/examples-retail/" class="sidebar-link"> 小売業サンプル </a> </li><li> <a href="../../spec/examples-english-learning/" class="sidebar-link"> 英語学習アプリサンプル </a> </li><li> <a href="../../spec/sample-project-structure/" class="sidebar-link"> サンプル project 構造 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Path / Policy </div> <ul class="space-y-0.5"> <li> <a href="../../spec/path-conventions/" class="sidebar-link"> パス規約 </a> </li><li> <a href="../../spec/draft-state-policy/" class="sidebar-link"> Draft-state policy </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Audit Reports </div> <ul class="space-y-0.5"> <li> <a href="../../spec/_audit-2026-05-17/" class="sidebar-link"> docs/ 監査 (2026-05-17) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Dogfood / Phase Evaluation (Archive) </div> <ul class="space-y-0.5"> <li> <a href="../../spec/phase2-evaluation-2026-04-30/" class="sidebar-link"> Phase 2 評価 </a> </li><li> <a href="../../spec/phase3-evaluation-2026-04-30/" class="sidebar-link"> Phase 3 評価 </a> </li><li> <a href="../../spec/phase4-evaluation-2026-04-30/" class="sidebar-link"> Phase 4 評価 </a> </li><li> <a href="../../spec/dogfood-2026-04-26-finance/" class="sidebar-link"> 金融 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-26-manufacturing/" class="sidebar-link"> 製造 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-27-logistics-create-flow-validation/" class="sidebar-link"> 物流 create-flow 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-27-phase4-retail-validation/" class="sidebar-link"> Phase 4 retail 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-29-phase2-validator-audit/" class="sidebar-link"> Phase 2 validator audit </a> </li><li> <a href="../../spec/dogfood-2026-04-30-phase2-healthcare-welfare/" class="sidebar-link"> Phase 2 医療/福祉 </a> </li><li> <a href="../../spec/dogfood-2026-05-04-english-learning/" class="sidebar-link"> 英語学習 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-05-05-multi-editor-puck/" class="sidebar-link"> マルチエディタ dogfood </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="ai-の作業別レシピ">AI の作業別レシピ</h1>
+<p><a href="https://github.com/csilost2001/harmony/blob/main/docs/AI-INDEX.md">AI-INDEX.md</a> の「やりたいこと → 資料・tool」を、<strong>呼ぶ順番</strong>にしたもの。tool の名前は <code>npm run check:docs</code> が実在を検査する。tool の詳細は <code>designer__get_tool_guide</code>、形は <code>harmony://schema/&#x3C;種類></code>。</p>
+<h2 id="0-どの作業でも">0. どの作業でも</h2>
+<ol>
+<li><code>designer__workspace_status</code> — ワークスペースが開いているか。開いていなければ <code>workspace_list</code> → <code>workspace_open</code></li>
+<li><code>designer__get_project_context</code> — 設計の全体と、<strong>未解決のマーカー (人からの指示・質問)</strong></li>
+<li>作業</li>
+<li><code>designer__check_design</code> — error / warning を 0 件にしてから報告する (要確認を黙らせるのは人。AI は黙らせない)</li>
+</ol>
+<h2 id="1-新しい処理フローを作る">1. 新しい処理フローを作る</h2>
+<ol>
+<li>近い例を探す: <code>examples/PATTERNS.md</code> (<code>harmony://docs/patterns</code>)。業務が近いサンプルの処理フローを <code>get_process_flow</code> で読む</li>
+<li>Prompt <code>create-flow</code> の手順に従う (self-check ルールの一覧: <a href="../../spec/process-flow-pitfalls/">process-flow-pitfalls.md</a>)</li>
+<li><code>add_process_flow</code> → <code>add_action</code>(入口ごと)→ 工程を<strong>まとめて</strong>入れる: <code>edit_steps</code> (まず予行で結果を見て、<code>apply: true</code> で保存)</li>
+<li>保存前に確かめたいときは <code>validate_design</code> (保存しない)</li>
+<li><code>get_flow_story</code> で、条件を言葉にした文章として読み返す。分岐は <code>analyze_branches</code> で、隠れる道・どの道にも入らない組み合わせを確かめる</li>
+<li><code>check_design</code></li>
+</ol>
+<p>OpenAPI があるなら、<code>import_openapi</code> (予行 → <code>apply: true</code>) で HTTP の骨組み (経路・入出力・応答) を作り、工程を足す。</p>
+<p>工程の最小の例 (スキーマで検査される。形の一覧は <a href="../../spec/process-flow-step-kinds/">process-flow-step-kinds.md</a>):</p>
+<!-- schema: process-flow#/$defs/Step -->
+<pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="json"><code><span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">{ </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"id"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"step-01"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"kind"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"compute"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"description"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"合計金額を求める"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"expression"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"@inputs.quantity * @inputs.unitPrice"</span><span style="color:#24292E;--shiki-dark:#ADBAC7"> }</span></span></code></pre>
+<!-- schema: process-flow#/$defs/Step -->
+<pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="json"><code><span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">{ </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"id"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"step-02"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"kind"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"validation"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"description"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"入力を確かめる"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"fieldErrorsVar"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"fieldErrors"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"rules"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: [{ </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"field"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"quantity"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"type"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"range"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"message"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"1 以上で入力してください"</span><span style="color:#24292E;--shiki-dark:#ADBAC7"> }] }</span></span></code></pre>
+<h2 id="2-既存の処理フローを直す">2. 既存の処理フローを直す</h2>
+<ol>
+<li><code>get_flow_story</code> — 全体を文章で読む(短い)</li>
+<li><code>list_steps</code> — 番号と id。大きいときは <code>limit</code> / <code>offset</code></li>
+<li><code>get_step</code> — 直す工程の原本と、親の経路</li>
+<li><code>edit_steps</code> — 複数の直しは 1 回で (全部成功か何も保存しない)。画面で開かれていると断られる — そのときは <code>update_step</code> など(画面に適用され、保存で確定する)</li>
+<li>条件を直したら <code>analyze_branches</code>。通る道を確かめるなら <code>walk_flow</code> (<code>choices</code> に選ぶ道を並べる)。最後に <code>check_design</code> (指摘の <code>hint</code> に直し方)</li>
+</ol>
+<h2 id="3-テーブルを作る">3. テーブルを作る</h2>
+<ul>
+<li>DDL があるなら <code>import_ddl</code> (予行 → <code>apply: true</code>。大きいときは <code>ids</code> で選ぶ)</li>
+<li>なければ <code>add_table</code> → <code>update_table</code>(カラム・インデックス・制約)。規約の命名は <code>get_conventions</code></li>
+<li><code>generate_ddl</code> / <code>generate_er_mermaid</code> で確かめ、<code>check_design</code></li>
+</ul>
+<h2 id="4-画面を作る直す">4. 画面を作る・直す</h2>
+<ol>
+<li><code>list_screens</code> / <code>get_screen_layout</code>(部品の木)。部品は <code>list_layout_components</code></li>
+<li><code>add_screen</code> → <code>set_screen_layout</code>。画面項目の名前は規約に合わせる (<code>rename_screen_item</code>、確認は <code>check_screen_item_refs</code>)</li>
+<li>画面項目と処理フローの結びつきは <a href="../../spec/screen-items/">screen-items.md</a></li>
+</ol>
+<h2 id="5-名前を変える付け替える">5. 名前を変える・付け替える</h2>
+<p><code>find_references</code> で参照元を確かめる → <code>rename_entity</code> (既定は予行。<code>apply: true</code> で実行) / <code>replace_references</code>。取り消しは <code>undo_rename</code> / <code>undo_replace_references</code>。</p>
+<h2 id="6-人の指示質問に答える">6. 人の指示・質問に答える</h2>
+<p><code>find_all_markers</code> で未解決を読む → 対応する → <code>resolve_marker</code>。新しい質問は <code>add_marker</code>。</p>
+<p>html-qa (<code>/html-qa</code>) で聞いた回答を設計のマーカーにするときは、質問に <code>ref</code> (<code>screen:login</code> / <code>processFlow:&#x3C;ID>#&#x3C;stepId></code> / <code>table:&#x3C;ID>@$.columns[...]</code>) を付けて聞き、<code>node scripts/dev/html-qa-markers.mjs .tmp/html-qa/&#x3C;topic></code> の出力 (<code>add_marker</code> の引数の配列) を使う。登録の前に <code>find_all_markers</code> で本文 1 行目の <code>[html-qa &#x3C;topic> vN &#x3C;質問 id>]</code> が既にないか確かめ、二重に付けない。詳細は <code>ai-skills/html-qa/SKILL.md</code> の末尾。</p>
+<h2 id="7-レビューする">7. レビューする</h2>
+<p>Prompt <code>review-flow</code>。指摘は <code>add_review_findings</code> (位置つきのコメント)。</p>
+<h2 id="8-コードを生成する">8. コードを生成する</h2>
+<ol>
+<li><code>get_generation_brief</code> — 処理フロー / 画面ごとに、流れ・使うテーブル・規約の値・テスト観点が 1 つの文書になる</li>
+<li>Prompt <code>generate-code</code> で生成 → <code>record_generation</code> (テストのファイルはパスに <code>test</code> か <code>spec</code>)</li>
+<li>テストは <code>get_test_viewpoints</code> と Prompt <code>generate-tests</code>。テストの名前に観点の ID を書く → <code>check_test_coverage</code> で覆い方を確かめる</li>
+<li>設計が変わったら、再生成の前に <code>check_generation_drift</code> / <code>get_regeneration_diff</code>。変更の影響を受ける観点だけは <code>get_test_viewpoints</code> の <code>since</code></li>
+<li>CI・コミット前: <code>npm run check:generation -- &#x3C;ワークスペース> --coverage --min 80</code></li>
+</ol>
+<h2 id="85-状態遷移初期データ要件ジョブを設計する">8.5 状態遷移・初期データ・要件・ジョブを設計する</h2>
+<p>汎用定義の <code>state-machine</code> <code>seed-data</code> <code>requirement</code> <code>job-definition</code> (<a href="../../spec/generic-definition-layer/">generic-definition-layer.md</a> §4.2.1)。<code>list_designs</code> / <code>get_design</code> / <code>save_design</code> (kind=<code>genericDefinition</code>、<code>definitionKind</code> に種類) で読み書きする。</p>
+<ol>
+<li>状態遷移: 状態を持つテーブルのカラムを確かめる (<code>get_table</code>)。<code>states</code> (最初を 1 つ・終わりを <code>final</code>) → <code>transitions</code> (契機・条件・遷移を起こす処理フローの id) の順に書く。<code>stateColumn</code> で、状態を入れるカラムを示す。コードの値 (<code>pending</code> など) を、状態の名前にそろえる</li>
+<li>初期データ: <code>tableId</code> と <code>rows</code> (キーはカラムの id か物理名)。必須のカラム (NOT NULL で既定値なし) を欠かさない。主キーを重複させない。書き出しは <code>npm run export:seed</code></li>
+<li>非機能要件: <code>measure</code> (測るもの・比べ方・目標値・単位)。対象の処理フローには、SLA の宣言も書く (<code>check_design</code> が知らせる)</li>
+<li>ジョブ: <code>schedule</code> (cron は 5 つの欄) と、実行する <code>processFlowId</code>。失敗しうる処理は <code>retry</code> も</li>
+<li><code>check_design</code> で、状態の行き止まり・たどり着けない状態・初期データの型の食い違いなどを 0 件にする</li>
+</ol>
+<h2 id="9-詰まったとき">9. 詰まったとき</h2>
+<p>資料・スキーマ・tool の説明で詰まったら、作業を止めずに <code>report_confusion</code> で短く残す (<code>topic</code> と、関係する <code>tool</code> / <code>doc</code>)。利用者が集計して、説明や資料の改善に使う。</p>
+<h2 id="逆引き-よくある失敗">逆引き: よくある失敗</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>起きたこと</th><th>原因と直し方</th></tr></thead><tbody><tr><td>「この処理フローは画面で開かれています」</td><td><code>edit_steps</code> は保存済みのファイルだけが対象。画面で保存して閉じるか、<code>update_step</code> など 1 工程ずつの tool を使う</td></tr><tr><td>「工程の id が重複します」</td><td><code>patch</code> / <code>detail</code> の中の入れ子の工程が、既存の id を使っている。<code>list_steps</code> で id を確かめ、別の id にする</td></tr><tr><td><code>edit_steps</code> を呼んだのに、変わらない</td><td>既定は予行。保存するには <code>apply: true</code></td></tr><tr><td>「工程の id「step-01」は複数のアクション (…) にあります」</td><td>古い処理フローで、工程の id がアクションをまたいで重複している。<code>actionId</code> を付けて指すか、<code>renumber_step_ids</code> で振り直す (#1603)</td></tr><tr><td>「プロファイルでは使えません」</td><td>接続の <code>?profile=</code> で絞られている。URL から外すか、<code>get_tool_guide</code> で、その tool がどのプロファイルにあるかを見る</td></tr><tr><td>「読み取り専用」で断られた</td><td><code>HARMONY_MCP_MODE=readonly</code> かプロファイル <code>read</code> / <code>review</code>。書き込みは利用者に設定を変えてもらう</td></tr><tr><td>id の形で断られた</td><td>処理フロー・画面・テーブルなどの id は、英小文字で始まる kebab-case (<code>order-confirm</code>)。大文字・日本語・<code>_</code>・UUID の形は使えない。工程・アクションの id は <code>step-03</code> <code>act-001</code> の形</td></tr><tr><td>保存したのに画面に出ない</td><td><code>check_design</code> の要確認と、<code>get_changes_since</code> で保存されたことを確かめる。画面は保存の通知で更新される</td></tr><tr><td>スキーマの項目が足りず、業務を表せない</td><td>スキーマは設計者の専権。拡張 (<code>extensions/</code>) か既存の項目で表す。それでも無理なら ISSUE を起票して止まる (<a href="https://github.com/csilost2001/harmony/blob/main/docs/decisions/0004-schema-designer-only.md">0004</a>)</td></tr><tr><td>条件が複数成り立つ</td><td>分岐は上から順・最初に成り立った道だけ (<a href="https://github.com/csilost2001/harmony/blob/main/docs/decisions/0001-branch-first-match.md">0001</a>)。<code>analyze_branches</code> で重なりを見る</td></tr></tbody></table>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>view definition</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>view definition</title><meta name="description" content="ViewDefinition (画面 一覧 UI 表示定義) — 3 レベル DSL (Simple / Structured / Raw SQL) / items[] の presentation.viewDefinitionId 連携 / kind 別レイアウト / validator 11 観点"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
       // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
       if (localStorage.getItem('theme') === 'light') {
         document.documentElement.classList.remove('dark');
@@ -153,7 +153,7 @@
 <span class="line"><span>         └─ Yes → Level 3 (Raw SQL、query.sql + parameterRefs)</span></span></code></pre>
 <h3 id="level-1-simple">Level 1 (Simple)</h3>
 <p>1 ベース table をそのまま列挙する最小構成。マスタ画面・単純な明細一覧で多用される。</p>
-<p>実例: <a href="../../examples/retail/view-definitions/db10b1f4-459c-4bd3-bb27-76394209671d.json"><code>examples/retail/view-definitions/db10b1f4-...json</code></a> (商品マスター一覧 5 列)</p>
+<p>実例: <a href="../../examples/retail/harmony/view-definitions/product-master-list-viewer.json"><code>examples/retail/harmony/view-definitions/product-master-list-viewer.json</code></a> (商品マスター一覧 5 列)</p>
 <pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="jsonc"><code><span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">{</span></span>
 <span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">  "kind"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"list"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">,</span></span>
 <span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">  "sourceTableId"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"product-table"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">,  </span><span style="color:#6A737D;--shiki-dark:#768390">// products テーブル</span></span>
@@ -217,7 +217,7 @@
 <p><code>alias</code> の pattern は <code>^[a-z][a-z0-9_]*$</code> (先頭小文字 + 小文字英数 / アンダースコア)、<code>from.alias</code> と <code>joins[].alias</code> の組合せ重複は不可 (validator <code>DUPLICATE_QUERY_ALIAS</code> が検査)。</p>
 <h3 id="level-3-raw-sql">Level 3 (Raw SQL)</h3>
 <p><code>query.sql</code> に完全 SQL 文を直接書く escape hatch。window 関数 / CTE / 再帰 / UNION / 複雑な ROW_NUMBER 等、Level 2 では表現できない場合に使う。validator は SQL 構文を解析せず <code>columns[]</code> の宣言を信頼する (実行時保証)。</p>
-<p>実例: <a href="../../examples/retail/view-definitions/37a3af9a-f240-4fbb-b33d-6937305b430b.json"><code>examples/retail/view-definitions/37a3af9a-...json</code></a> (カテゴリ別売れ筋商品 上位 N、ROW_NUMBER + CTE)</p>
+<p>実例: <a href="../../examples/retail/harmony/view-definitions/top-products-by-category.json"><code>examples/retail/harmony/view-definitions/top-products-by-category.json</code></a> (カテゴリ別売れ筋商品 上位 N、ROW_NUMBER + CTE)</p>
 <pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="jsonc"><code><span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">{</span></span>
 <span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">  "kind"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"list"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">,</span></span>
 <span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">  "query"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: {</span></span>
