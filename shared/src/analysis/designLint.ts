@@ -215,7 +215,7 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
             if (!isExpr) return;
             for (const fn of unknownExpressionFunctions(node)) {
               const sqlFn = SQL_FUNCTIONS.has(fn.toUpperCase());
-              out.push({ severity: "warning", section: sec, message: `${at}: 式に、式の言語にない関数「${fn}(」があります (${path})。${sqlFn ? "SQL の関数は、DB アクセスの SQL の中だけで使えます。式では値の有無の比較 (@a != null) で分けるか、SQL の側で計算してください" : "使えるのは Math.floor などの Math の一部・duration・一覧の関数 (.map など)・@fn.<名前> (関数のカタログ) です"}`, ref });
+              out.push({ severity: "warning", section: sec, message: `${at}: 式に、式の言語にない関数「${fn}(」があります (${path})。${sqlFn ? "SQL の関数は、DB アクセスの SQL の中だけで使えます。式では、値が無いときの既定値は `@a != null ? @a : 既定値` と書きます (COALESCE の代わり)。そのほかは、SQL の側で計算してください" : "使えるのは Math.floor などの Math の一部・duration・一覧の関数 (.map など)・@fn.<名前> (関数のカタログ) です"}`, ref });
             }
             return;
           }

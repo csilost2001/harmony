@@ -42,7 +42,7 @@ Issue: #253 (初版) / #533 R3 fix で IdentifierPath 規範化 / **#539 R5-3 �
 expression      = conditionalExpr
                 | assignExpr
 
-conditionalExpr = logicalOr
+conditionalExpr = logicalOr ('?' expression ':' conditionalExpr)?   (* 三項演算子 (§3.5) *)
 logicalOr       = logicalAnd ('||' logicalAnd)*
 logicalAnd      = equality ('&&' equality)*
 equality        = relation (('==' | '!=') relation)*
@@ -103,6 +103,16 @@ argList         = expression (',' expression)*
 - `+` `-` `*` `/` `%`
 - `+` は文字列結合も兼ねる (JS 準拠)
 - **datetime 算術** (§4.4 で詳説、`+ duration('P2D')` 形式)
+
+### 3.5 三項演算子 (`条件 ? A : B`)
+
+**値を選ぶ**ために使える (2026-12-01 に設計者が決定。以前は「許容されない構文」としていたが、サンプル・既存の設計が以前から使っていて、画面の検査・コード生成も通していた。仕様を実態に合わせた。#1611)。
+
+- 使う場面: 値が無いときの既定値・2 つの値のどちらかを選ぶ。例: `@summaryRows[0] != null ? @summaryRows[0].itemCount : 0` / `@inputs.rememberMe == true ? @env.JWT_REFRESH_TTL : @env.JWT_ACCESS_TTL`
+- SQL の `COALESCE(a, b)` に当たるものは、式では `@a != null ? @a : b` と書く (式の欄に SQL の関数は書けない。設計の点検が警告する)
+- **処理を分けるためには使わない**: どちらかの工程を実行する・応答を変える、は、分岐の工程 (`branch`)・`runIf`・`inlineBranch`・outcomes で表す (「流れ」表示・設計書・テスト観点が、分岐として読めるように)。三項演算子の中に、副作用のある呼び出しを書かない
+- 入れ子 (`a ? b : c ? d : e`) は、読みにくくなるので 1 段までにする。条件が 3 つ以上に分かれるなら、分岐の工程にする
+- 右結合 (`a ? b : c ? d : e` は `a ? b : (c ? d : e)`)。優先順位は `||` より低い
 
 ## 4. 組込関数・オブジェクト
 
@@ -206,7 +216,6 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 - テンプレート文字列 `` `${...}` ``
 - 分割代入 `{a, b} = expr`
 - spread `...arr`
-- 三項演算子 `? :` — 条件は `inlineBranch` / `branch` / `runIf` / outcomes で表現
 - 非同期関数 `async` / `await`
 
 ## 6. 式が現れるフィールド一覧 (v3)
