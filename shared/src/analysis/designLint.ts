@@ -32,6 +32,8 @@ const NOT_EXPRESSION_PARENTS = new Set(["successCriteria"]);
 const EXPRESSION_FUNCTIONS = new Set(["duration"]);
 /** よく書き間違える SQL の関数 (案内の文を変える) */
 const SQL_FUNCTIONS = new Set(["COALESCE", "NULLIF", "IFNULL", "NVL", "ISNULL", "CONCAT", "SUBSTRING", "SUBSTR", "UPPER", "LOWER", "TRIM", "LENGTH", "CAST", "COUNT", "SUM", "AVG", "MIN", "MAX", "NOW", "CURRENT_DATE", "CURRENT_TIMESTAMP", "DATE_TRUNC", "EXTRACT", "TO_CHAR", "TO_DATE", "GREATEST", "LEAST", "ROUND", "FLOOR", "CEIL", "ABS", "EXISTS", "IN"]);
+/** 値が無いときの既定値を選ぶ SQL の関数。式では三項演算子で書ける */
+const DEFAULT_VALUE_FUNCTIONS = new Set(["COALESCE", "IFNULL", "NVL", "ISNULL"]);
 /** 式の語であって、関数ではないもの (`if (` のように、あとに括弧が続きうる語) */
 const NOT_FUNCTIONS = new Set(["typeof", "in", "of", "and", "or", "not", "return"]);
 
@@ -215,7 +217,7 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
             if (!isExpr) return;
             for (const fn of unknownExpressionFunctions(node)) {
               const sqlFn = SQL_FUNCTIONS.has(fn.toUpperCase());
-              out.push({ severity: "warning", section: sec, message: `${at}: 式に、式の言語にない関数「${fn}(」があります (${path})。${sqlFn ? "SQL の関数は、DB アクセスの SQL の中だけで使えます。式では、値が無いときの既定値は `@a != null ? @a : 既定値` と書きます (COALESCE の代わり)。そのほかは、SQL の側で計算してください" : "使えるのは Math.floor などの Math の一部・duration・一覧の関数 (.map など)・@fn.<名前> (関数のカタログ) です"}`, ref });
+              out.push({ severity: "warning", section: sec, message: `${at}: 式に、式の言語にない関数「${fn}(」があります (${path})。${sqlFn ? `SQL の関数は、DB アクセスの SQL の中だけで使えます。${DEFAULT_VALUE_FUNCTIONS.has(fn.toUpperCase()) ? "式では、値が無いときの既定値は (@a != null ? @a : 既定値) と、括弧で囲んで書きます" : "SQL の側で計算してください"}` : "使えるのは Math.floor などの Math の一部・duration・一覧の関数 (.map など)・@fn.<名前> (関数のカタログ) です"}`, ref });
             }
             return;
           }
