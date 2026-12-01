@@ -13,8 +13,11 @@
 <strong>ルート</strong>: <code>/w/:wsId/</code> (workspace 配下のトップ)
 <strong>種別</strong>: シングルトンタブ</p>
 </blockquote>
+<blockquote>
+<p><strong>実画面で確認した日</strong>: 2026-10-17 — 設計が 0 件のときの「はじめかた」と、通しの案内の入り口</p>
+</blockquote>
 <h2 id="概要">概要</h2>
-<p>プロジェクト全体の状況を一目で俯瞰するパネル集合体。はじめかた / 機能別定義数 / 設計の要確認 / 処理フロー成熟度 / AI 依頼マーカー / 未保存ドラフト / 最近編集したもの の 7 パネルを <code>react-grid-layout</code> でドラッグ・リサイズ可能に配置できる。レイアウトはブラウザの localStorage (<code>dashboard-layout-v1</code>) に永続化されるため、各利用者の好みでカスタマイズ可。</p>
+<p>プロジェクト全体の状況を一目で俯瞰するパネル集合体。今日やること / はじめかた / お気に入り / 機能別定義数 / 設計の要確認 / 設計の完成度 / 処理フロー成熟度 / AI 依頼マーカー / 未保存ドラフト / 最近編集したもの の 10 パネルを <code>react-grid-layout</code> でドラッグ・リサイズ可能に配置できる。レイアウトはブラウザの localStorage (<code>dashboard-layout-v1</code>) に永続化されるため、各利用者の好みでカスタマイズ可。</p>
 <h2 id="到達経路">到達経路</h2>
 <ul>
 <li>ワークスペースを選択した直後に最初に表示される (ホーム位置)</li>
@@ -22,15 +25,18 @@
 <li>直接 URL: <code>/w/&#x3C;wsId>/</code></li>
 </ul>
 <h2 id="画面構成">画面構成</h2>
-<p><img alt="ダッシュボード (default)" loading="lazy" decoding="async" fetchpriority="auto" width="1280" height="720" src="../../../_astro/01-default.RzvokhP8_1lpb73.webp" ></p>
+<p><img alt="ダッシュボード (default)" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/01-default.ME2JN1Kd_1Tkmfh.webp" ></p>
 <h3 id="主要エリア">主要エリア</h3>
 <ol>
 <li><strong>ヘッダー</strong> — タイトル「ダッシュボード」+ 副題「プロジェクト全体の状況を俯瞰 (パネルはドラッグ/リサイズ可能)」</li>
-<li><strong>パネルグリッド</strong> — 7 つの情報パネル (順序・サイズは利用者がカスタマイズ可)
-0. <strong>はじめかた</strong> (<code>getting-started</code>) — 画面・テーブル・処理フロー・業務フロー・帳票のどれから作るかの案内。始めた項目には件数と印が付き、「はじめる」で各一覧へ移る。<code>Ctrl+K</code> と AI への依頼の案内つき
+<li><strong>パネルグリッド</strong> — 10 の情報パネル (順序・サイズは利用者がカスタマイズ可)
+00. <strong>今日やること</strong> — 未保存の下書き・要確認・未解決のマーカーを、やる順に並べる。何もなければ「いま、やることはありません」
+0. <strong>はじめかた</strong> (<code>getting-started</code>) — 画面・テーブル・処理フロー・業務フロー・帳票のどれから作るかの案内。始めた項目には件数と印が付き、「はじめる」で各一覧へ移る。<strong>「受注の例で、最初から最後まで通して作る」</strong> を押すと、テーブル → 画面 → 画面項目 → 処理フロー → 点検 → 設計書の 6 手順を、1 つずつ確かめながら進める案内が開く (終えた手順はこのブラウザに覚える)。<code>Ctrl+K</code> と AI への依頼の案内つき
+0’. <strong>お気に入り</strong> (<code>favorites</code>) — ヘッダーの ★ やクイックオープン (<code>Ctrl+K</code>) の ★ で固定した設計。まだ無いときは、固定のしかたの案内
 <ol>
 <li><strong>機能別定義数</strong> (<code>function-counts</code>) — 画面 / テーブル / 処理フロー等の件数</li>
-<li><strong>設計の要確認</strong> (<code>design-issues</code>) — 設計書の「要確認事項」(エラー・警告・情報の件数と上位 6 件)。クリックで設計書へ。コマンド <code>npm run check:design</code> と同じ検査</li>
+<li><strong>設計の要確認</strong> (<code>design-issues</code>) — 設計書の「要確認事項」(エラー・警告・情報の件数と上位 6 件)。クリックで設計書へ。コマンド <code>npm run check:design</code> と同じ検査
+2’. <strong>設計の完成度</strong> (<code>design-progress</code>) — 設計全体の進み具合の集計 (設計がまだ無いときは「集計するものがありません」)</li>
 <li><strong>処理フロー成熟度</strong> (<code>process-flow-maturity</code>) — draft / committed の比率を可視化</li>
 <li><strong>AI 依頼マーカー</strong> (<code>markers-summary</code>) — 未解決のマーカー (指示・質問・TODO) 件数</li>
 <li><strong>未保存ドラフト</strong> (<code>unsaved-drafts</code>) — <code>data/.drafts/&#x3C;wsId>/</code> に残っているドラフト一覧</li>

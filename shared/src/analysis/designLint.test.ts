@@ -144,6 +144,9 @@ describe("checkDesignLint (設計の書き間違い)", () => {
     steps[2].branches[0].steps[0].bodyExpression = "{ label: 'COALESCE(a)', n: lower(@name) }";
     const out = msgs(i);
     expect(out).toContain("アクション a1 の工程 s-2: 式に、式の言語にない関数「COALESCE(」があります (expression)。SQL の関数は、DB アクセスの SQL の中だけで使えます");
+    // 既定値の書き方は、括弧つきで案内する (括弧が無いと、あとに続く + などが「そうでないとき」の側に入って、計算結果が変わる)
+    expect(out).toContain("式では、値が無いときの既定値は (@a != null ? @a : 既定値) と、括弧で囲んで書きます");
+    expect(out.match(/既定値は \(/g)).toHaveLength(1); // lower( など、既定値と関係のない関数には出さない
     expect(out).toContain("関数「round2(」があります (expression)。使えるのは");
     expect(out).toContain("アクション a1 の工程 s-3: 式に、式の言語にない関数「Date(」があります (branches[0].condition.expression)");
     expect(out).toContain("アクション a1 の工程 s-4: 式に、式の言語にない関数「lower(」があります (bodyExpression)");

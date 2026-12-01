@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>examples english learning</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>examples english learning</title><meta name="description" content="examples/english-learning/ (英会話学習アプリ) の業務スコープ・データモデル・画面構成"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
       // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
       if (localStorage.getItem('theme') === 'light') {
         document.documentElement.classList.remove('dark');
@@ -502,8 +502,8 @@
 <li>retail サンプルと並列の正本サンプル位置付け (memory <code>project_canonical_sample_layout_2026_05_03</code>)</li>
 </ul>
 <h2 id="7-テスト-fixture-としての利用">7. テスト fixture としての利用</h2>
-<pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="bash"><code><span class="line"><span style="color:#6A737D;--shiki-dark:#768390"># 固定 workspace でアプリ起動 (AI の動作確認 / E2E テスト)</span></span>
-<span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">DESIGNER_DATA_DIR</span><span style="color:#D73A49;--shiki-dark:#F47067">=</span><span style="color:#032F62;--shiki-dark:#96D0FF">examples/english-learning</span><span style="color:#6F42C1;--shiki-dark:#F69D50"> npm</span><span style="color:#032F62;--shiki-dark:#96D0FF"> run</span><span style="color:#032F62;--shiki-dark:#96D0FF"> dev:mcp</span></span></code></pre>
+<pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="bash"><code><span class="line"><span style="color:#6A737D;--shiki-dark:#768390"># サンプルのワークスペースでアプリを起動する (AI の動作確認 / E2E テスト)</span></span>
+<span class="line"><span style="color:#6F42C1;--shiki-dark:#F69D50">npm</span><span style="color:#032F62;--shiki-dark:#96D0FF"> run</span><span style="color:#032F62;--shiki-dark:#96D0FF"> backend</span><span style="color:#6A737D;--shiki-dark:#768390">    # 別のターミナルで npm run frontend。画面の「ワークスペースを開く」で examples/english-learning を指定する</span></span></code></pre>
 <p><code>schemas/v3/*.test.ts</code> (AJV) に <code>examples/english-learning/**/*.json</code> を組み込み、schema 進化時の regression を検出。</p>
 <h2 id="8-想定されるドッグフード成果物">8. 想定されるドッグフード成果物</h2>
 <p>子 5 完了時に得られる知見の予想 (実際の結果は dogfood で確定):</p>

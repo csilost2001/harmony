@@ -1,0 +1,133 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>design check</title><meta name="description" content="点検の設定 design-check.json (要確認の抑制・独自の検査ルール)"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Overview </div> <ul class="space-y-0.5"> <li> <a href="../../spec/readme/" class="sidebar-link"> Spec Index (README) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ProcessFlow </div> <ul class="space-y-0.5"> <li> <a href="../../spec/process-flow-workflow/" class="sidebar-link"> Overview </a> </li><li> <a href="../../spec/process-flow-variables/" class="sidebar-link"> 変数 </a> </li><li> <a href="../../spec/process-flow-expression-language/" class="sidebar-link"> 式言語 </a> </li><li> <a href="../../spec/process-flow-criterion/" class="sidebar-link"> 条件 (Criterion) </a> </li><li> <a href="../../spec/process-flow-runtime-conventions/" class="sidebar-link"> Runtime 規約 </a> </li><li> <a href="../../spec/process-flow-transaction/" class="sidebar-link"> トランザクション </a> </li><li> <a href="../../spec/process-flow-sla/" class="sidebar-link"> SLA </a> </li><li> <a href="../../spec/process-flow-tier-c/" class="sidebar-link"> Tier-C (高可用) </a> </li><li> <a href="../../spec/process-flow-external-system/" class="sidebar-link"> 外部システム </a> </li><li> <a href="../../spec/process-flow-secrets/" class="sidebar-link"> Secrets </a> </li><li> <a href="../../spec/process-flow-env-vars/" class="sidebar-link"> 環境変数 </a> </li><li> <a href="../../spec/process-flow-ai-step-kind/" class="sidebar-link"> AI step kind </a> </li><li> <a href="../../spec/process-flow-testing/" class="sidebar-link"> Testing </a> </li><li> <a href="../../spec/process-flow-maturity/" class="sidebar-link"> 成熟度 (maturity) </a> </li><li> <a href="../../spec/process-flow-extensions/" class="sidebar-link"> 拡張機構 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Schema </div> <ul class="space-y-0.5"> <li> <a href="../../spec/schema-governance/" class="sidebar-link"> Governance (最重要) </a> </li><li> <a href="../../spec/schema-design-principles/" class="sidebar-link"> 設計原則 </a> </li><li> <a href="../../spec/schema-v3-design/" class="sidebar-link"> V3 設計記録 </a> </li><li> <a href="../../spec/spec-package/" class="sidebar-link"> @harmony/spec package </a> </li><li> <a href="../../spec/schema-audit-2026-04-27/" class="sidebar-link"> 監査記録 (2026-04-27) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Screen / Layout / View </div> <ul class="space-y-0.5"> <li> <a href="../../spec/screen-items/" class="sidebar-link"> 画面項目定義 </a> </li><li> <a href="../../spec/design-payload-storage/" class="sidebar-link"> Design payload storage </a> </li><li> <a href="../../spec/page-layout/" class="sidebar-link"> PageLayout </a> </li><li> <a href="../../spec/view-definition/" class="sidebar-link"> ViewDefinition </a> </li><li> <a href="../../spec/list-common/" class="sidebar-link"> 一覧共通仕様 </a> </li><li> <a href="../../spec/multi-editor-puck/" class="sidebar-link"> マルチエディタ (Puck) </a> </li><li> <a href="../../spec/css-framework-switching/" class="sidebar-link"> CSS framework 切替 </a> </li><li> <a href="../../spec/generic-definition-layer/" class="sidebar-link"> 汎用定義レイヤ </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Workspace / Edit Session </div> <ul class="space-y-0.5"> <li> <a href="../../spec/workspace/" class="sidebar-link"> Workspace </a> </li><li> <a href="../../spec/workspace-multi/" class="sidebar-link"> マルチワークスペース </a> </li><li> <a href="../../spec/edit-session-draft/" class="sidebar-link"> Edit session draft </a> </li><li> <a href="../../spec/edit-session-protocol/" class="sidebar-link"> Edit session protocol </a> </li><li> <a href="../../spec/collab-presence/" class="sidebar-link"> 協業 presence (一部 obsolete) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Plugin / Extension </div> <ul class="space-y-0.5"> <li> <a href="../../spec/plugin-system/" class="sidebar-link"> プラグインシステム </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Code Generation / Testing </div> <ul class="space-y-0.5"> <li> <a href="../../spec/code-generation/" class="sidebar-link"> コード生成 </a> </li><li> <a href="../../spec/conversion-guideline-for-ai/" class="sidebar-link"> AI 変換ガイドライン </a> </li><li> <a href="../../spec/react-exporter/" class="sidebar-link"> React Exporter (designer__export_screen) </a> </li><li> <a href="../../spec/e2e-vite-stability/" class="sidebar-link"> E2E Vite 安定性 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Examples </div> <ul class="space-y-0.5"> <li> <a href="../../spec/examples-retail/" class="sidebar-link"> 小売業サンプル </a> </li><li> <a href="../../spec/examples-english-learning/" class="sidebar-link"> 英語学習アプリサンプル </a> </li><li> <a href="../../spec/sample-project-structure/" class="sidebar-link"> サンプル project 構造 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Path / Policy </div> <ul class="space-y-0.5"> <li> <a href="../../spec/path-conventions/" class="sidebar-link"> パス規約 </a> </li><li> <a href="../../spec/draft-state-policy/" class="sidebar-link"> Draft-state policy </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Audit Reports </div> <ul class="space-y-0.5"> <li> <a href="../../spec/_audit-2026-05-17/" class="sidebar-link"> docs/ 監査 (2026-05-17) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Dogfood / Phase Evaluation (Archive) </div> <ul class="space-y-0.5"> <li> <a href="../../spec/phase2-evaluation-2026-04-30/" class="sidebar-link"> Phase 2 評価 </a> </li><li> <a href="../../spec/phase3-evaluation-2026-04-30/" class="sidebar-link"> Phase 3 評価 </a> </li><li> <a href="../../spec/phase4-evaluation-2026-04-30/" class="sidebar-link"> Phase 4 評価 </a> </li><li> <a href="../../spec/dogfood-2026-04-26-finance/" class="sidebar-link"> 金融 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-26-manufacturing/" class="sidebar-link"> 製造 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-27-logistics-create-flow-validation/" class="sidebar-link"> 物流 create-flow 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-27-phase4-retail-validation/" class="sidebar-link"> Phase 4 retail 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-29-phase2-validator-audit/" class="sidebar-link"> Phase 2 validator audit </a> </li><li> <a href="../../spec/dogfood-2026-04-30-phase2-healthcare-welfare/" class="sidebar-link"> Phase 2 医療/福祉 </a> </li><li> <a href="../../spec/dogfood-2026-05-04-english-learning/" class="sidebar-link"> 英語学習 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-05-05-multi-editor-puck/" class="sidebar-link"> マルチエディタ dogfood </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="点検の設定-design-checkjson">点検の設定 (<code>design-check.json</code>)</h1>
+<p>要確認事項の<strong>抑制</strong>と、プロジェクト独自の<strong>検査ルール</strong>を置く設定ファイル。場所は <code>&#x3C;データフォルダ>/design-check.json</code> (例: <code>examples/retail/harmony/design-check.json</code>)。設計の原本ではなく運用の設定なので、<code>schemas/v3</code> には載せず、コード側 (<code>@harmony/shared</code> の <code>parseCheckSettings</code>) で検証する。git で、設計と一緒にチームで共有できる。</p>
+<pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="json"><code><span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">{</span></span>
+<span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">  "version"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#005CC5;--shiki-dark:#6CB6FF">1</span><span style="color:#24292E;--shiki-dark:#ADBAC7">,</span></span>
+<span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">  "suppressions"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: [</span></span>
+<span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">    { </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"key"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"i-f307b62378933667"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"reason"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"ログアウトは、誰でも実行できる操作のため"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"expiresOn"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"2027-03-31"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"by"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"設計者"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"at"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"2026-10-14T00:00:00.000Z"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">,</span></span>
+<span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">      "severity"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"warning"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"section"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"処理フロー ヘッダーガジェット処理"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"message"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"更新を伴う操作「ログアウト処理」…"</span><span style="color:#24292E;--shiki-dark:#ADBAC7"> }</span></span>
+<span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">  ],</span></span>
+<span class="line"><span style="color:#005CC5;--shiki-dark:#8DDB8C">  "rules"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: [</span></span>
+<span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">    { </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"id"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"table-description"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"name"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"テーブルの説明は必須"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"target"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"table"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"path"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"description"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"check"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: { </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"type"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"required"</span><span style="color:#24292E;--shiki-dark:#ADBAC7"> }, </span><span style="color:#005CC5;--shiki-dark:#8DDB8C">"severity"</span><span style="color:#24292E;--shiki-dark:#ADBAC7">: </span><span style="color:#032F62;--shiki-dark:#96D0FF">"warning"</span><span style="color:#24292E;--shiki-dark:#ADBAC7"> }</span></span>
+<span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">  ]</span></span>
+<span class="line"><span style="color:#24292E;--shiki-dark:#ADBAC7">}</span></span></code></pre>
+<h2 id="検査の内容-要確認事項">検査の内容 (要確認事項)</h2>
+<p><code>designer__check_design</code> / <code>npm run check:design</code> / 設計書の「要確認事項」は、同じ検査を使う。主なもの:</p>
+<ul>
+<li><strong>設計どうしの参照の整合</strong> (<code>shared/src/analysis/integrity.ts</code>): 処理フローの <code>meta.screenId</code>・DB アクセスの <code>tableId</code>・画面遷移の <code>targetScreenId</code>・<code>return</code> の <code>responseId</code>、画面項目の結びつき先のテーブルとカラム・イベントが呼ぶ処理フロー / アクション、テーブルの外部キーの参照先、規約の参照 (<code>@conv.limit.*</code> <code>regex</code> <code>msg</code> <code>role</code> <code>permission</code>。その種類の定義が 1 つもないときは見ない — 規約が読めていないと全部が未定義になるため。<code>@conv.limit.max-1</code> のように式が続く参照・<code>product:view</code> の形の権限キーも扱う)、<code>inlineBranch.ngResponseId</code> が <code>responses</code> にあること、分岐の道の条件が空、同じアクションでの工程 id の重複 (警告)。アクションをまたぐ同じ工程 id は<strong>情報</strong> (動作は壊れないが、工程を id で指す操作は、最初に見つかったアクションに当たる)</li>
+<li><strong>スキーマの参照の宣言 (<code>x-ref-kind</code>)</strong>: スキーマで「テーブル・画面・処理フローを指す id」と宣言された項目は、どこに書かれていても (テストの前提データの中でも) ないものを指せば指摘する。同じ設計の中で同じ参照が何度もあれば 1 件にまとめて「ほか N か所」と書く。項目と種類の一覧は <code>docs/spec/schema-refs.json</code> (<a href="https://github.com/csilost2001/harmony/blob/main/docs/decisions/0009-ref-kind-annotation.md">ADR 0009</a>)</li>
+<li><strong>設計の書き間違い</strong> (<code>shared/src/analysis/designLint.ts</code>。試験は <code>shared/src/analysis/designLint.test.ts</code>): そのまま DDL・実装にすると動かない、または意図と違う結果になる書き方
+<ul>
+<li>テーブル: 桁数 (<code>length</code>) か小数の桁数 (<code>scale</code>) のない <code>DECIMAL</code> / <code>NUMERIC</code> (DDL では <code>DECIMAL(10, 2)</code> / <code>DECIMAL(&#x3C;length>, 2)</code> になり、率が丸まる)・外部キーの列と参照先の列の型 / 長さ / 列の数の食い違い・同じ索引 (列の並び・並び順・方式・部分索引の条件・一意かどうかまで同じ)・カラムの物理名の重複 (以上は警告)。<strong>情報</strong>: 一意の索引と同じ形の一意でない索引、主キー / 一意制約と同じ並びの索引、主キー / 一意制約 / ほかの索引の先頭と同じ並びの索引 (代用先は、要らないと指摘していないものから選ぶ)。部分索引 (<code>where</code>)・B-tree 以外の方式 (<code>method</code>)・降順を含む複数列の索引は、ほかで代用できるとは限らないので、情報の対象にしない。一意の索引は、制約の役目があるので、代用の指摘をしない</li>
+<li>名前: 画面・処理フロー・テーブルの表示名の重複 (同じ種類の中だけ。画面「注文」とテーブル「注文」は指摘しない)・テーブルの物理名の重複 (大文字・小文字だけが違うものも。文言を分ける)・同じ画面の中の画面項目の ID の重複 (警告)</li>
+<li>処理フローの式: 式の欄 (<code>expression</code> <code>condition</code> <code>runIf</code> <code>bodyExpression</code> <code>ngBodyExpression</code> <code>countExpression</code> <code>conditionExpression</code> <code>collectionSource</code> <code>deadlineExpression</code> <code>payload</code> <code>userExpression</code> <code>escalateAfter</code> <code>idempotencyKey</code> <code>initialValue</code> と、<code>argumentMapping</code> の値) に、式の言語 (<a href="../../spec/process-flow-expression-language/">process-flow-expression-language.md</a> §4) にない関数 (前に <code>.</code> <code>@</code> の付かない <code>名前(</code>。<code>duration(</code> は可) を書いている (警告)。SQL の <code>COALESCE(...)</code> を式に書く誤りが多いので、SQL の関数には案内を変える。<code>new Date()</code> のような生成・文字列の値の中・人向けの自由記述 (<code>validation.conditions</code>・説明)・外部の呼び出しの成功判定 (<code>successCriteria</code>。regex / jsonpath / xpath の式) は見ない。入れ子の工程 (道の中・検証の ok / ng・失敗時の副作用) の式は、その工程の指摘として 1 回だけ出す。業務の関数は、関数のカタログに宣言して <code>@fn.&#x3C;名前>(…)</code> と書く。HTTP の <code>body</code>・キャッシュの <code>key</code> は、欄の名前がほかの意味でも使われるので見ていない</li>
+<li>処理フローの SQL: DB アクセスの <code>sql</code> の中に JavaScript の一覧の関数 (<code>.map(</code> <code>.filter(</code> など) がある (警告。SQL のコメント・文字列の値の中は見ない)。矢印 (<code>=></code>) だけでは指摘しない (PostgreSQL / Oracle の名前つき引数 <code>make_interval(days => 1)</code> は正しい SQL)</li>
+<li>処理フローの入力: アクションの入力のうち、どの工程からも読まれていないもの (<strong>情報</strong>。入力ごとに 1 件)。読み方は <code>@名前</code>・<code>@inputs.名前</code>・<code>@inputs['名前']</code>・検証の <code>rules[].field</code> (<code>@</code> なしの名前)。<code>@inputs</code> をまるごと渡す工程があるとき・工程が 1 つもないときは見ない</li>
+</ul>
+</li>
+<li><strong>共通処理の呼び出しの契約</strong>: <code>commonProcess</code> の <code>argumentMapping</code> が、呼び先の入力に無い名前を渡していないか、呼び先のアクションが 1 つのとき必須の入力 (既定値なし) に渡しているか</li>
+<li><strong>状態遷移・初期データ・非機能要件・ジョブ</strong> (<code>shared/src/analysis/genericChecks.ts</code>): 最初の状態が 1 つ・たどり着けない状態・行き止まり・初期データのカラム / 必須 / 型 / 長さ / 主キーの重複・cron の形 など。項目の一覧は <a href="../../spec/generic-definition-layer/">generic-definition-layer.md</a> §4.2.1</li>
+<li><strong>結果の形 (<code>outputBinding.shape</code>)</strong>: 一覧と宣言した変数を項目名で読む・1 件と宣言した変数を添字や <code>.map</code> で読む食い違い</li>
+<li><strong>スキーマ違反</strong>: 工程は、その<strong>種類 (kind) の定義に対してだけ</strong>検査し直した違反を出す (工程は 26 種類の oneOf で、そのまま検査すると 1 つの項目の不足で 100 件以上並ぶ)。種類の綴り間違いは kind の違反 1 件</li>
+<li>画面・テーブル・業務フロー・帳票・権限・CRUD・SQL の重複 など (各仕様書)</li>
+</ul>
+<p>細かい契約 (式の中の変数・SQL の列・画面項目の型 ほか) は <code>cd frontend &#x26;&#x26; npm run validate:samples -- ../examples/&#x3C;project-id></code> と画面の欄の直下の指摘が見る。</p>
+<p><strong>直し方 (<code>hint</code>)</strong>: <code>designer__check_design</code> の指摘には、直し方の案内が付く (<code>shared/src/analysis/issueHints.ts</code>。指摘の文言の型から決める機械的な案内で、付かない指摘もある)。<code>shared/src/analysis/integrity.test.ts</code> が、規則ごとに実際の文言を通して、付くことを見張る。</p>
+<p><strong>回帰試験</strong>: <code>backend/src/designMutation.test.ts</code> が、正しい設計 (retail) をわざと壊し (テーブルの削除・参照先の誤り・工程 id の重複・規約の参照切れ・必須項目の欠落・JSON の破損 ほか 15 種)、検査が見つけることと、雑音で原因が埋もれないことを確かめる。検査に穴を見つけたら、壊し方をここに足す。</p>
+<h2 id="抑制">抑制</h2>
+<ul>
+<li>「意図どおり」の要確認を、<strong>理由 (必須) つき</strong>で止める。期限 (<code>expiresOn</code>、YYYY-MM-DD) を付けると、その日の翌日から効かなくなり、要確認に戻る。</li>
+<li>指摘の <code>key</code> は、重大度・対象・内容から決まる (<code>issueKey</code>)。指摘の内容が変わると別の指摘になり、抑制は効かなくなる (該当がなくなった抑制として、整理の対象に出る)。</li>
+<li>抑制すると、設計書の要確認・ダッシュボード・<code>npm run check:design</code>・MCP <code>designer__check_design</code> から外れる。件数は「理由つきで抑制中 N 件」と出る。</li>
+<li>操作: 設計の分析の「要確認」タブ (抑制… → 理由・期限)。外す・期限切れの記録を消す・該当のなくなった抑制をまとめて整理するのも、同じタブ。</li>
+<li><strong>AI (MCP) に出さないのは「抑制する tool」であって、ファイルの保護ではない。</strong> AI がファイルを直接編集できる環境 (Claude Code / Codex のファイル編集) では <code>design-check.json</code> を書けてしまう。抑制の変更は git の差分に出るので、レビューで見る。</li>
+<li>backend は、<code>key</code> と内容が合わない抑制 (別の指摘を止めてしまう) と、理由の無い抑制を受け付けない。<strong>AI (MCP) には、抑制する tool を出さない。</strong></li>
+</ul>
+<h2 id="独自の検査ルール">独自の検査ルール</h2>
+<p>コードではなく宣言で書く (任意のコードは実行しない)。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>項目</th><th>意味</th></tr></thead><tbody><tr><td><code>target</code></td><td>対象の種類: screen / screenItem / processFlow / action / table / column / businessFlow / report</td></tr><tr><td><code>path</code></td><td>対象の JSON の中の項目の場所 (<code>description</code>・<code>meta.maturity</code>・<code>length</code> など。英数字と <code>.</code>。<code>__proto__</code> <code>constructor</code> <code>prototype</code> は不可)</td></tr><tr><td><code>check</code></td><td><code>required</code> (空でない) / <code>forbidden</code> (空である) / <code>pattern</code> (正規表現) / <code>oneOf</code> (候補) / <code>range</code> (min・max)</td></tr><tr><td><code>when</code></td><td>適用の条件 (<code>path</code> の値が <code>equals</code> と等しい、または <code>notEmpty</code>)。省略なら対象すべて</td></tr><tr><td><code>severity</code> / <code>message</code> / <code>enabled</code></td><td>重大度 / 違反の文言 (省略なら自動) / <code>false</code> で止める</td></tr></tbody></table>
+<p>正規表現は、ReDoS (入力しだいで極端に遅くなる) を避けるため、許す形を絞る: 長さ 200 文字まで・フラグは i m s u だけ・後方参照は不可・繰り返し (<code>*</code> <code>+</code> <code>?</code> <code>{n,m}</code>) の「最悪の試行の数」(各繰り返しの上限 + 1 の積。終わりのないものは 300 とみなす) が 5 千万以下 (終わりのない繰り返しが 3 つまで、に相当)・<strong>2 回以上の繰り返しをつけたグループは、区切りになる 1 文字を持つ形だけ</strong> (選択・入れ子を含まず、繰り返しのついていない 1 文字が、グループ内の他の要素と ASCII の文字を共有しない。例: <code>(_[a-z0-9]+)*</code>・<code>([A-Z][a-z0-9]*)+</code>・<code>([a-z0-9]+-)*</code>。<code>(a|aa)+</code>・<code>(a+)+</code>・<code>(.*a){5}</code> は不可)。先読み・後読みは使える (中の繰り返しは数える)。値は 300 文字までを検査し、それより長い値は検査しない。命名規約の正規表現にも、同じ検査を使う。完全な ReDoS 対策ではない (多項式の遅さは、積の上限と値の長さの上限で抑える)。 違反は要確認 (指定の重大度) に出る。編集は設計の分析の「ルール」タブで、保存前に、いまの設計への当てはまり (試し打ち) を見られる。</p>
+<h2 id="読み込みと書き込み">読み込みと書き込み</h2>
+<ul>
+<li>読み込み: JSON として壊れたファイルは、<strong>空とは読まず</strong>、理由 (行・桁) を問題として返す (画面の警告・要確認・<code>check:design</code> のエラー)。壊れた項目 (理由が空・期限が日付でない・ルールの形が不正・ID の重複・危険な正規表現) は<strong>捨てて</strong>、理由を問題として返す (画面の警告・<code>check:design</code> の警告)。ファイルが JSON として壊れていれば、<code>check:design</code> はエラーにして、抑制・ルールを適用しない。</li>
+<li>書き込み: 検証に通らなければ書かずにエラー。<strong>読み込みで捨てる項目があるファイルへは、書き込まない</strong> (書くと、その項目が消えるため。ファイルを直してから)。例外: 画面の「ルール」タブの保存は、読めない項目を一覧して、利用者が確認したときだけ、読めない項目を捨てて書き直せる (<code>discardUnreadable</code>)。JSON の構文が壊れているファイルは、これでも書かない。上書き前の内容は、ほかの設計と同じく世代で残る (<a href="../../spec/file-backup/">file-backup.md</a>)。</li>
+<li>ほかの人・外部の編集で変わったら、<code>designCheckChanged</code> を画面へ通知する。</li>
+</ul>
+<h2 id="命名規約-規約カタログ">命名規約 (規約カタログ)</h2>
+<p><code>design-check.json</code> ではなく、規約カタログの <code>regex</code> で決める (スキーマの変更なし)。キーは決まっている: <code>namingTable</code> / <code>namingColumn</code> / <code>namingScreen</code> / <code>namingProcessFlow</code> / <code>namingScreenItem</code>。詳細は <a href="../../spec/design-analysis/">design-analysis.md</a>。</p>
+<h2 id="既存プロジェクトへの影響-第-3-弾の導入時">既存プロジェクトへの影響 (第 3 弾の導入時)</h2>
+<p>次の検査が、設計書の要確認・<code>npm run check:design</code> に加わった。<code>--strict</code> で警告を失敗にしているプロジェクトでは、新しく失敗することがある。</p>
+<ul>
+<li>権限の仕組み (役割・権限・画面 / アクションの必要な権限) を使っているプロジェクトで、<strong>画面または HTTP の契約から呼ぶ、更新を伴う操作</strong>に権限が決まっていないもの (警告)</li>
+<li>DB 規約の <code>namingConvention</code> が読み取れる形 (snake_case など) のとき、それに合わないテーブル・カラムの物理名 (警告)</li>
+<li>規約カタログに <code>namingTable</code> などの正規表現があるとき、それに合わない物理名・ID (警告)</li>
+</ul>
+<p>意図どおりのものは、理由つきで抑制する (retail の <code>design-check.json</code> を参照)。</p>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

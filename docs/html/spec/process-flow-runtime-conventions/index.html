@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>process flow runtime conventions</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>process flow runtime conventions</title><meta name="description" content="SQL 式補間 / HTTP body シリアライズ / TX×throw×tryCatch / fireAndForget / sideEffects TX 境界等の実行時規約"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
       // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
       if (localStorage.getItem('theme') === 'light') {
         document.documentElement.classList.remove('dark');
@@ -354,6 +354,14 @@
 <p>フォーマットヘルパーは runtime が提供する関数参照として扱う。代表例は <code>@conv.i18n.format.date(value, locale?)</code>、<code>@conv.i18n.format.time(value, locale?)</code>、<code>@conv.i18n.format.currency(value, currency, locale?)</code>、<code>@conv.i18n.format.number(value, locale?)</code> である。</p>
 <p>カタログの <code>dateFormat</code> / <code>timeFormat</code> / <code>currencyDisplay</code> / <code>numberGrouping</code> は locale ごとの表示規約を宣言する。実際のフォーマット処理、Intl API への変換、未定義 locale の fallback は runtime の責務であり、処理フロー JSON はこれらのヘルパーを参照するだけに留める。</p>
 <p><code>MessageTemplate.locales</code> は任意である。未指定の場合、既存 catalog と同じく <code>template</code> を default locale の文言として扱うため、既存の <code>msg</code> 定義は変更なしで有効である。</p>
+<h2 id="115-分岐-branchstep-の評価順">11.5 分岐 (<code>BranchStep</code>) の評価順</h2>
+<p><code>branches[]</code> は <strong>配列の上から順に条件を調べ、最初に成り立った道だけを実行する</strong> (<code>if / else if</code> の連鎖と同じ)。<code>elseBranch</code> は、どの道の条件も成り立たなかったときだけ実行する。<code>elseBranch</code> が無く、どの道も成り立たなければ、何もせず次の工程へ進む。</p>
+<ul>
+<li>複数の道が同時に成り立つ場合、<strong>上の道だけ</strong>が実行される (下の道は実行されない)。同時に成り立つ道を別々に実行したいときは、分岐を分けて並べる</li>
+<li>道の順序は意味を持つ。入れ替えると、動作が変わりうる</li>
+<li><code>tryCatch</code> / <code>affectedRowsZero</code> / <code>externalOutcome</code> の道も、同じ並びの中で、この順に調べる</li>
+<li>判断の経緯: 評価順は、schema・仕様書のどこにも明記されていなかった。人が「流れ」表示の判定表で、隠れる道・重なり・抜けを確かめられるよう、一般的な <code>if / else if</code> の意味で確定した (2026-10-20、設計者の一任のもとで AI が決定。変更する場合は、判定表の指摘 (<code>story/storyDecision.ts</code>) も合わせて直す)</li>
+</ul>
 <h2 id="12-適用チェックリスト-実装者向け">12. 適用チェックリスト (実装者向け)</h2>
 <p>処理フロー JSON から Node.js/Express 実装を起こすとき、以下を本仕様に沿って決定する:</p>
 <ul class="contains-task-list">
@@ -366,6 +374,7 @@
 <li class="task-list-item"><input type="checkbox" disabled> sideEffects 内の dbAccess は autocommit (§6)</li>
 <li class="task-list-item"><input type="checkbox" disabled> <code>responses[].when</code> は documentation (§7)</li>
 <li class="task-list-item"><input type="checkbox" disabled> <code>httpRoute.auth</code> のスキーム具体化は ambient 変数 + product-scope (§8)</li>
+<li class="task-list-item"><input type="checkbox" disabled> <code>branches[]</code> は上から順に調べ、最初に成り立った道だけを実行 (§11.5)</li>
 <li class="task-list-item"><input type="checkbox" disabled> ambient 前提 (TZ / 通貨 / 税率) は <code>data/conventions/catalog.json</code> の <code>default: true</code> エントリから取得 (§9.2)</li>
 <li class="task-list-item"><input type="checkbox" disabled> フロー固有の ambient 例外は <code>context.ambientOverrides</code> を確認し、未記載なら catalog defaults をそのまま適用 (§9.3)</li>
 </ul>

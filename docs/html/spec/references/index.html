@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>references</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>references</title><meta name="description" content="参照元 (その設計を参照している設計の一覧。改名・削除の前の影響確認。UI の「参照元」/ MCP designer__find_references)"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
       // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
       if (localStorage.getItem('theme') === 'light') {
         document.documentElement.classList.remove('dark');
@@ -90,7 +90,11 @@
 
 
 
-<table><thead><tr><th>ツール</th><th>内容</th></tr></thead><tbody><tr><td><code>designer__rename_entity</code></td><td>ID を改名する。<strong>既定は予行</strong> (<code>apply</code> なし): 影響するファイル・参照元・止める理由 (<code>blockers</code>: 存在しない / ID の重複 / 編集中のセッション / 同名で曖昧 / 図の座標の衝突) を返す。内容を確かめて <code>apply: true</code> で実行。止める理由があるときは <code>apply: true</code> でも実行しない</td></tr><tr><td><code>designer__undo_rename</code></td><td>実行した改名を戻す (<code>operation.operationId</code>。一定時間のみ)</td></tr></tbody></table>
+
+
+
+
+<table><thead><tr><th>ツール</th><th>内容</th></tr></thead><tbody><tr><td><code>designer__rename_entity</code></td><td>ID を改名する。<strong>既定は予行</strong> (<code>apply</code> なし): 影響するファイル・参照元・止める理由 (<code>blockers</code>: 存在しない / ID の重複 / 編集中のセッション / 同名で曖昧 / 図の座標の衝突) を返す。内容を確かめて <code>apply: true</code> で実行。止める理由があるときは <code>apply: true</code> でも実行しない</td></tr><tr><td><code>designer__undo_rename</code></td><td>実行した改名を戻す (<code>operation.operationId</code>。一定時間のみ)</td></tr><tr><td><code>designer__replace_references</code> / <code>designer__undo_replace_references</code></td><td>参照元を選んで、別の設計へ付け替える (A は残る。既定は予行、<code>referrers</code> + <code>apply: true</code>)。5 分以内なら戻せる。仕様: <a href="../../spec/ui-direct-manipulation/">ui-direct-manipulation.md</a> §4</td></tr></tbody></table>
 <p>画面の「ID 変更」と同じ処理 (参照の一括追従・編集中セッションの確認・reload の通知) を使う。実行後は開いている画面に reload が届く。</p>
 <h2 id="7-注意">7. 注意</h2>
 <ul>

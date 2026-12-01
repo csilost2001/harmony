@@ -1,0 +1,187 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>ux operations</title><meta name="description" content="操作性 (通知の履歴・表示の設定・お気に入り・コマンドパレット・変更履歴・一括変更・別画面へのコピー・スニペット・検索置換・表で編集・キーボード代替・ツアーとヘルプ・並べて表示・エラー復旧)"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Overview </div> <ul class="space-y-0.5"> <li> <a href="../../spec/readme/" class="sidebar-link"> Spec Index (README) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ProcessFlow </div> <ul class="space-y-0.5"> <li> <a href="../../spec/process-flow-workflow/" class="sidebar-link"> Overview </a> </li><li> <a href="../../spec/process-flow-variables/" class="sidebar-link"> 変数 </a> </li><li> <a href="../../spec/process-flow-expression-language/" class="sidebar-link"> 式言語 </a> </li><li> <a href="../../spec/process-flow-criterion/" class="sidebar-link"> 条件 (Criterion) </a> </li><li> <a href="../../spec/process-flow-runtime-conventions/" class="sidebar-link"> Runtime 規約 </a> </li><li> <a href="../../spec/process-flow-transaction/" class="sidebar-link"> トランザクション </a> </li><li> <a href="../../spec/process-flow-sla/" class="sidebar-link"> SLA </a> </li><li> <a href="../../spec/process-flow-tier-c/" class="sidebar-link"> Tier-C (高可用) </a> </li><li> <a href="../../spec/process-flow-external-system/" class="sidebar-link"> 外部システム </a> </li><li> <a href="../../spec/process-flow-secrets/" class="sidebar-link"> Secrets </a> </li><li> <a href="../../spec/process-flow-env-vars/" class="sidebar-link"> 環境変数 </a> </li><li> <a href="../../spec/process-flow-ai-step-kind/" class="sidebar-link"> AI step kind </a> </li><li> <a href="../../spec/process-flow-testing/" class="sidebar-link"> Testing </a> </li><li> <a href="../../spec/process-flow-maturity/" class="sidebar-link"> 成熟度 (maturity) </a> </li><li> <a href="../../spec/process-flow-extensions/" class="sidebar-link"> 拡張機構 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Schema </div> <ul class="space-y-0.5"> <li> <a href="../../spec/schema-governance/" class="sidebar-link"> Governance (最重要) </a> </li><li> <a href="../../spec/schema-design-principles/" class="sidebar-link"> 設計原則 </a> </li><li> <a href="../../spec/schema-v3-design/" class="sidebar-link"> V3 設計記録 </a> </li><li> <a href="../../spec/spec-package/" class="sidebar-link"> @harmony/spec package </a> </li><li> <a href="../../spec/schema-audit-2026-04-27/" class="sidebar-link"> 監査記録 (2026-04-27) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Screen / Layout / View </div> <ul class="space-y-0.5"> <li> <a href="../../spec/screen-items/" class="sidebar-link"> 画面項目定義 </a> </li><li> <a href="../../spec/design-payload-storage/" class="sidebar-link"> Design payload storage </a> </li><li> <a href="../../spec/page-layout/" class="sidebar-link"> PageLayout </a> </li><li> <a href="../../spec/view-definition/" class="sidebar-link"> ViewDefinition </a> </li><li> <a href="../../spec/list-common/" class="sidebar-link"> 一覧共通仕様 </a> </li><li> <a href="../../spec/multi-editor-puck/" class="sidebar-link"> マルチエディタ (Puck) </a> </li><li> <a href="../../spec/css-framework-switching/" class="sidebar-link"> CSS framework 切替 </a> </li><li> <a href="../../spec/generic-definition-layer/" class="sidebar-link"> 汎用定義レイヤ </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Workspace / Edit Session </div> <ul class="space-y-0.5"> <li> <a href="../../spec/workspace/" class="sidebar-link"> Workspace </a> </li><li> <a href="../../spec/workspace-multi/" class="sidebar-link"> マルチワークスペース </a> </li><li> <a href="../../spec/edit-session-draft/" class="sidebar-link"> Edit session draft </a> </li><li> <a href="../../spec/edit-session-protocol/" class="sidebar-link"> Edit session protocol </a> </li><li> <a href="../../spec/collab-presence/" class="sidebar-link"> 協業 presence (一部 obsolete) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Plugin / Extension </div> <ul class="space-y-0.5"> <li> <a href="../../spec/plugin-system/" class="sidebar-link"> プラグインシステム </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Code Generation / Testing </div> <ul class="space-y-0.5"> <li> <a href="../../spec/code-generation/" class="sidebar-link"> コード生成 </a> </li><li> <a href="../../spec/conversion-guideline-for-ai/" class="sidebar-link"> AI 変換ガイドライン </a> </li><li> <a href="../../spec/react-exporter/" class="sidebar-link"> React Exporter (designer__export_screen) </a> </li><li> <a href="../../spec/e2e-vite-stability/" class="sidebar-link"> E2E Vite 安定性 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Examples </div> <ul class="space-y-0.5"> <li> <a href="../../spec/examples-retail/" class="sidebar-link"> 小売業サンプル </a> </li><li> <a href="../../spec/examples-english-learning/" class="sidebar-link"> 英語学習アプリサンプル </a> </li><li> <a href="../../spec/sample-project-structure/" class="sidebar-link"> サンプル project 構造 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Path / Policy </div> <ul class="space-y-0.5"> <li> <a href="../../spec/path-conventions/" class="sidebar-link"> パス規約 </a> </li><li> <a href="../../spec/draft-state-policy/" class="sidebar-link"> Draft-state policy </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Audit Reports </div> <ul class="space-y-0.5"> <li> <a href="../../spec/_audit-2026-05-17/" class="sidebar-link"> docs/ 監査 (2026-05-17) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Dogfood / Phase Evaluation (Archive) </div> <ul class="space-y-0.5"> <li> <a href="../../spec/phase2-evaluation-2026-04-30/" class="sidebar-link"> Phase 2 評価 </a> </li><li> <a href="../../spec/phase3-evaluation-2026-04-30/" class="sidebar-link"> Phase 3 評価 </a> </li><li> <a href="../../spec/phase4-evaluation-2026-04-30/" class="sidebar-link"> Phase 4 評価 </a> </li><li> <a href="../../spec/dogfood-2026-04-26-finance/" class="sidebar-link"> 金融 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-26-manufacturing/" class="sidebar-link"> 製造 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-27-logistics-create-flow-validation/" class="sidebar-link"> 物流 create-flow 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-27-phase4-retail-validation/" class="sidebar-link"> Phase 4 retail 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-29-phase2-validator-audit/" class="sidebar-link"> Phase 2 validator audit </a> </li><li> <a href="../../spec/dogfood-2026-04-30-phase2-healthcare-welfare/" class="sidebar-link"> Phase 2 医療/福祉 </a> </li><li> <a href="../../spec/dogfood-2026-05-04-english-learning/" class="sidebar-link"> 英語学習 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-05-05-multi-editor-puck/" class="sidebar-link"> マルチエディタ dogfood </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="操作性--仕様書-改善提案-第-4-弾">操作性 — 仕様書 (改善提案 第 4 弾)</h1>
+<p><strong>Status</strong>: 実装済 (2026-10)
+<strong>関連</strong>: <a href="../../spec/list-common/">list-common.md</a> / <a href="../../spec/quick-open/">quick-open.md</a> / <a href="../../spec/screen-layout/">screen-layout.md</a> / <a href="../../spec/grid-keyboard/">grid-keyboard.md</a> / <a href="../../spec/file-backup/">file-backup.md</a></p>
+<p>毎日触る人の手間を減らす機能のまとめ。原本 (設計の JSON) の形は変えない。表示の設定・お気に入り・スニペットなど「その人の道具」は、<strong>このブラウザの設定</strong> (localStorage / sessionStorage) に持つ。</p>
+<h2 id="1-通知の履歴-ヘッダーの">1. 通知の履歴 (ヘッダーの 🔔)</h2>
+<ul>
+<li><code>showToast</code> の通知を、直近 50 件、新しい順に残す。見ていない失敗の数を、🔔 の印に出す</li>
+<li>失敗の通知には、同じ操作をもう一度できるものだけ「再試行」が付く (通知にも履歴にも出る)。<code>reportFailure(err, 名前, retry)</code> / <code>runReporting(fn, 名前)</code>。保存の失敗が対象。再試行でまた失敗しても、同じ文言の 5 秒の抑制で通知が消えないよう、再試行の前に抑制を解く</li>
+<li>実装: <code>utils/toast.ts</code> (履歴) / <code>components/common/NotificationHistory.tsx</code></li>
+</ul>
+<h2 id="2-表示の設定-ヘッダーの-aa">2. 表示の設定 (ヘッダーの <code>Aa</code>)</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>設定</th><th>値</th><th>仕組み</th></tr></thead><tbody><tr><td>文字サイズ</td><td>小 0.9 / 標準 / 大 1.15 / 特大 1.3</td><td><code>&#x3C;html data-font-scale></code> → <code>--hm-font-scale</code>。CSS の <code>font-size</code> は <code>calc(Npx * var(--hm-font-scale))</code> で書く (<code>npm run check</code> の「文字サイズの検査」が、px の直書きを止める。<code>node scripts/dev/scale-font-sizes.mjs --write</code> で直せる)。rem / em は、html の文字サイズ (rem の基準) と親から引き継ぐ</td></tr><tr><td>密度</td><td>標準 / コンパクト</td><td><code>&#x3C;html data-density></code> → <code>--hm-row-py</code> (表の行の縦の余白。一覧・画面項目・分析・工程表・「表で編集」)</td></tr><tr><td>コントラスト</td><td>標準 / 高</td><td><code>&#x3C;html data-contrast></code> → 淡い文字と罫線の色トークンを濃くする</td></tr></tbody></table>
+<ul>
+<li>画面デザインの紙面・帳票の見本は、設計対象アプリの見た目なので、文字サイズの設定を受けない (<code>.sld-paper</code> / <code>.rpe-paper-wrap</code> で倍率を 1 に戻す)。印刷も受けない</li>
+<li>画面内のインライン style の文字サイズ (<code>fontSize</code>) と、React Flow の図の中の一部の文字は、設定の対象外</li>
+<li>保存先: localStorage <code>harmony.display</code>。実装: <code>theme/displayPrefs.ts</code> / <code>components/common/DisplaySettings.tsx</code></li>
+</ul>
+<h2 id="3-お気に入り-ヘッダーの-クイックオープンの-ダッシュボードのパネル">3. お気に入り (ヘッダーの ★、クイックオープンの ★、ダッシュボードのパネル)</h2>
+<ul>
+<li>設計 (画面・画面項目・テーブル・処理フロー・業務フロー・帳票・シーケンス・ビュー・ビュー定義・ページレイアウト・ガジェット) を固定する。タブの「ピン留め」(タブの並びの固定) とは別</li>
+<li>ワークスペースごと、最大 30 件、固定した順。localStorage <code>harmony-favorites:&#x3C;wsId></code>。削除・改名で見つからなくなったものは「見つかりません」と出す (自動では消さない)</li>
+<li>ガジェットと画面は同じタブ (画面デザイナ) で開くので、どちらの印で固定しても同じものとして扱う</li>
+</ul>
+<h2 id="4-コマンドパレット">4. コマンドパレット</h2>
+<p><code>Ctrl+K</code> のあと <code>></code>、または <code>Ctrl+Shift+P</code>。操作の一覧は <code>components/quick-open/paletteCommands.ts</code>。</p>
+<ul>
+<li>いまのタブへの操作: 保存 (未保存のとき) / 元に戻す / やり直す / タブを閉じる / ほかを閉じる / ピン留め / お気に入り。保存・元に戻す・やり直し・閉じるは、各編集画面が持つキー (Ctrl+S / Z / Y / W) をそのまま送る (画面ごとの処理を、パレットは持たない)</li>
+<li>配色・文字サイズ・密度・コントラスト / 表示の設定・通知の履歴・ショートカット一覧・検索置換・操作ツアー / 並べて表示を閉じる / 最近の履歴・通知の履歴を消す</li>
+<li>「削除」のように、取り返しのつきにくい操作はパレットに入れない</li>
+</ul>
+<h2 id="5-変更履歴一括変更別画面へのコピースニペット">5. 変更履歴・一括変更・別画面へのコピー・スニペット</h2>
+<h3 id="51-変更履歴-編集ヘッダーの">5.1 変更履歴 (編集ヘッダーの 🕘)</h3>
+<p><code>useUndoableState</code> が積んでいる操作 (50 件) を、時間順に一覧し、行を選ぶと<strong>その操作の後の状態へ一度に</strong>移る (<code>jumpTo(n)</code>)。操作の呼び名は、前後の状態の差 (<code>jsonDiff</code>) から自動で作る (「カラム › 注文ID › 表示名を変更 (A → B) ほか 2 件」)。操作に名前は付いていない。Ctrl+Z / Ctrl+Y と同じ履歴で、保存済みの内容は変わらない。対象: テーブル・処理フロー・画面デザイナ・規約カタログ (編集ヘッダー)、業務フロー・帳票 (ツールバー)</p>
+<h3 id="52-一括変更-テーブルのカラム画面項目">5.2 一括変更 (テーブルのカラム・画面項目)</h3>
+<p>選んだ行に、型・長さ・NOT NULL などを<strong>予行を見てから</strong>まとめて設定する (<code>utils/bulkEdit.ts</code>)。その行に設定できない項目 (型が文字列でない行の最大長など) は、飛ばして理由を見せる。同じ操作でデータ型も変えるなら、新しい型で判定する。確定は編集中の内容への変更で、保存するまで残らず、Ctrl+Z で戻る。</p>
+<h3 id="53-共有のクリップボード">5.3 共有のクリップボード</h3>
+<p>カラム・画面項目・工程は、種類ごとの共有のクリップボード (メモリのみ) で、別のテーブル・画面・処理フローへ貼り付けられる (<code>useListClipboard</code> の <code>share</code>)。</p>
+<ul>
+<li>貼るとき、新しい ID を付ける (そのままだと、同じ ID の行が 2 つになる)。物理名・項目 ID が重なれば <code>_copy</code> / <code>Copy</code> を付ける。別の画面・テーブルからは、重なるとき確認する</li>
+<li>別のテーブルから貼るとき、貼り先にすでに主キーがあれば、貼るカラムの主キー・自動採番の印は外す</li>
+<li><strong>別の編集画面から切り取ったものは、元を消せないので、コピーとして貼る</strong></li>
+<li>画面項目にも、コピー / 貼り付け (Ctrl+C / V、ボタン) を足した。工程の貼り付けは、別の処理フローの工程の変数・ジャンプ先の参照が、貼り先で合うかを、利用者が確かめる</li>
+</ul>
+<h3 id="54-スニペット">5.4 スニペット</h3>
+<p>選んだカラム・画面項目・工程を、名前をつけて残し (最大 100 件・1 件 200 要素)、あとで挿入する。このブラウザ (ワークスペースごと) に保存し、JSON の書き出し / 読み込みで人に渡せる。読み込みは、形の違うもの・同じ種類で同じ名前のものを飛ばし、ID は付け直す。</p>
+<h2 id="6-設計全体の検索置換-ctrlshifth">6. 設計全体の検索置換 (<code>Ctrl+Shift+H</code>)</h2>
+<p>名前・ラベル・説明・備考などの<strong>文章</strong>から語を探し、見つかった一覧 (置換後の文言つき) から<strong>選んだものだけ</strong>を置換する。仕様の要点:</p>
+<ul>
+<li>置換する欄: <code>name / label / description / comment / title / message / note / text / purpose / placeholder / helperText</code>。ID・参照・物理名・パス・式・SQL・条件式・既定値には触れない (ID の変更は「ID の変更」で、参照も一緒に直す)。<code>@</code> で始まる参照つきの文言、識別子だけの <code>name</code>、汎用定義の <code>name</code> (ファイル名・参照に使う識別子) は対象外</li>
+<li>対象の設計: 画面・テーブル・処理フロー・業務フロー・帳票・シーケンス・ビュー・ビュー定義・ページレイアウト・汎用定義。画面デザインの旧形式 (<code>*.design.json</code>)・旧 <code>actions/</code> は対象外</li>
+<li>予行 (<code>designReplace.preview</code>) は何も書かない。適用 (<code>designReplace.apply</code>) は、選んだ項目を<strong>再走査</strong>し、予行で見せた文言のままのものだけ置換する (予行のあとに変えられたものは飛ばす)。編集中 (誰かが編集モードで開いている。自分の編集中も) の設計は飛ばす (あとの保存で、置換が巻き戻るため)</li>
+<li>探す語は文字どおり (正規表現の記号もそのまま)。大文字小文字は、指定したときだけ区別する。置き換える語の <code>$&#x26;</code> などもそのまま</li>
+<li>取り消し (<code>designReplace.undo</code>): 30 分以内。置換のあとで変えられたファイルは、戻さずに知らせる。書き換える前の内容は、保存前の版 (<code>.harmony-backups</code>、<a href="../../spec/file-backup/">file-backup.md</a>) にも残る。複数ファイルの書き換えは、先に復旧用の記録 (<code>.harmony-journal</code>) を残す</li>
+<li>一覧が読む登録簿 (<code>harmony.json</code> の <code>entities.*[].name</code>) の名前も、同じ操作で直す (設計のファイルだけ直すと、一覧・Ctrl+K・タブの題が古いままになる)。画面フローを編集中のあいだは、一覧に映る名前の置換は飛ばす。登録簿の画面グループの名前・遷移のラベルは対象外</li>
+<li>書き込みの直前に、走査したときのまま変わっていないかを、すべて確かめる (変わっていたものは飛ばす)。途中で失敗したら、書いたものを元に戻す。戻せないものがあれば、復旧用の記録を残して次の起動で戻す</li>
+<li>置換後が空になる候補 (名前が空になるなど) は、初めから選ばず、警告を出す。予行の一覧は 2000 件まで (「すべて選ぶ」もその分。置換したあと、探し直して続ける)</li>
+<li>AI (MCP) からは使えない (一括の書き換えは、利用者が画面で確かめて行う)</li>
+</ul>
+<h2 id="7-表で編集-テーブルのカラム">7. 表で編集 (テーブルのカラム)</h2>
+<p>カラムのタブの「表で編集」で、表計算ソフトのようにセルをその場で編集する (<code>components/table/ColumnGrid.tsx</code>)。Tab / Enter / ↑↓ は <a href="../../spec/grid-keyboard/">grid-keyboard.md</a> と同じ。文字のセルは、セルを出るときに 1 回だけ反映する。並べ替え・コピー・一括変更・詳細パネルは「一覧で編集」で行う。</p>
+<h2 id="8-キーボード代替-ドラッグ操作">8. キーボード代替 (ドラッグ操作)</h2>
+<p>ドラッグ操作のある画面は、マウスなしで同じことをする方法を台帳 (<code>scripts/verify/drag-alternatives.json</code>) に書く。新しいドラッグ操作を足したのに台帳に無いと、<code>npm run check</code> が止める。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>操作</th><th>代替</th></tr></thead><tbody><tr><td>タブの並べ替え</td><td><code>Ctrl+Shift+PageUp / PageDown</code>、タブの右クリック「左へ / 右へ動かす」</td></tr><tr><td>一覧の行の並べ替え</td><td>行を選んで <code>Alt+↑↓</code></td></tr><tr><td>ダッシュボードのパネル</td><td>パネルの見出しで <code>Alt+矢印</code> (移動)、<code>Alt+Shift+矢印</code> (大きさ)。変更は読み上げの通知 (<code>role=status</code>) に出る</td></tr><tr><td>画面フロー図・ER 図のノード</td><td>ノードを選んで矢印キー (React Flow の標準)。<strong>矢印キーでの移動は、React Flow が <code>onNodeDragStop</code> に通知しないので、操作が落ち着いたら (0.4 秒) 位置を保存へ回す</strong> (<code>useKeyboardNodeMove</code>)</td></tr><tr><td>画面フローの遷移を線で引く</td><td>「遷移を追加」ボタン (遷移元・遷移先を選ぶ)</td></tr><tr><td>画面デザイナの部品 (部品を選んでいるあいだ、矢印キーは部品の選択に使う。ページのスクロールは、<code>Esc</code> で選択を外すか、マウスホイールで)</td><td><code>↑↓</code> 前後の部品、<code>←</code> 親、<code>→</code> 最初の子、<code>Alt+↑↓</code> 同じ入れ物の中で並べ替え、<code>Alt+←</code> 入れ物の外へ、<code>Alt+→</code> 直前の入れ物の中へ</td></tr></tbody></table>
+<p>画面デザイナは「部品の入れ子」で、座標を持たないので、整列ガイド・スナップ・ミニマップは対象外 (改善提案の前提が違った)。</p>
+<h2 id="9-空の状態ヘルプツアー">9. 空の状態・ヘルプ・ツアー</h2>
+<ul>
+<li>空の状態: <code>components/common/EmptyState.tsx</code> (何も無い / 検索で 0 件 / 最初の 1 件を作るボタン / 絞り込みの解除)。一覧・タブ・カタログ・拡張の空の表示を統一</li>
+<li>項目ごとのヘルプ: 入力欄の見出しの「?」(<code>HelpHint</code>)。話題は <code>utils/helpTopics.ts</code> (短い説明と、くわしい仕様書の場所。仕様書はアプリの外 (リポジトリの docs/) にあるので、場所を示す)</li>
+<li>操作ツアー: <code>Ctrl+K → 「>」→「ツアー」</code>。ダッシュボード・テーブル・画面項目・処理フロー・画面デザイナ。初めて開く画面で、ツアーがあることを一度だけ通知する (勝手には始めない)。手順は <code>utils/tours.ts</code></li>
+<li>「サンプルを作るウィザード」は未実装 (アプリはサンプルを同梱せず、ワークスペースへ複製する仕組みが無い)</li>
+</ul>
+<h2 id="10-並べて表示-タブの右クリック右側に並べて表示">10. 並べて表示 (タブの右クリック「右側に並べて表示」)</h2>
+<p>同じアプリをもう 1 つ iframe (<code>?pane=1</code>) で右に開き、別の設計を左のタブと並べる。<strong>右ペインは、別のブラウザのタブと同じ扱い</strong>: 編集のロック・下書きは別々で、一方の保存はもう一方へ通知される (編集していなければ自動で読み直す)。キー操作 (Ctrl+S など) は、フォーカスのある側だけに効く。</p>
+<ul>
+<li>右ペインの中は、ヘッダー・タブバーを出さず、開いているタブの記録 (localStorage) を読まず・書かない (左のタブを上書きしない)。未保存かどうかと、いま開いている画面のパスを、親へ <code>postMessage</code> で知らせる (同じオリジン・形式の検査つき)</li>
+<li>「左で開く」「入れ替え」「閉じる」。右ペインに未保存があれば、閉じる前に確認する (編集中の内容は下書きに残る)</li>
+<li>左で、右ペインと同じタブを開いたら、右ペインは閉じる (同じ設計を左右で開かない)</li>
+<li>状態は、このブラウザのタブの中だけ (sessionStorage <code>harmony.split:&#x3C;wsId></code>)。右ペインは 1 つ</li>
+</ul>
+<h2 id="11-エラー画面からの復旧">11. エラー画面からの復旧</h2>
+<p>エラー画面 (タブ / アプリ全体) に、「編集中の内容は下書きに残っている」案内 (このブラウザの下書き・サーバの編集セッション) と、「再試行で続きから編集できる」ことを出す。「状況をまとめてコピー」(JSON) には、エラーのログの履歴・ブラウザに残っている下書きの一覧 (中身は含めない)・<strong>サーバのログの末尾 100 行</strong> (<code>diagnostics.serverLogTail</code>。書くときにキー・トークンをマスク済み) を含める。</p>
+<h2 id="12-画面構造の監査-スクリーンリーダー向け">12. 画面構造の監査 (スクリーンリーダー向け)</h2>
+<ul>
+<li>全体の構造: ページ全体は <code>&#x3C;main id="app-main"></code> 1 つ、上部は banner (ヘッダー)、タブバーは <code>&#x3C;nav aria-label="開いているタブ"></code>。エディタの題 (<code>EditorHeader</code> の title) は <code>role="heading" aria-level=1</code>、各ペインの題は h2、それより下は h3 以降 (段を飛ばさない)。通知は <code>role="status"</code> の読み上げ領域 (<code>ToastHost</code>)</li>
+<li>検査: <code>frontend/e2e/a11y-structure.spec.ts</code> (@smoke) が、主要 23 画面で、main が 1 つ・banner・navigation・見出し (段の飛びなし)・読み上げ領域・名前の無い dialog・alt の無い画像・aria-hidden の中のフォーカス可能な要素を確かめる。操作部品の名前は <code>a11y-names.spec.ts</code></li>
+<li><strong>実際のスクリーンリーダー (NVDA・VoiceOver) での確認は含まれない</strong> (機械で確かめられる構造だけ)</li>
+</ul>
+<h2 id="13-狭い画面-タブレット幅">13. 狭い画面 (タブレット幅)</h2>
+<p><code>npm run ui:narrow</code> (<code>scripts/dev/narrow-audit.mjs</code>) が、全主要画面を 1024px / 768px (指定可) で開き、ページ全体の横はみ出し・スクロールできない入れ物の外へ出た要素・ヘッダーの操作が画面の外へ出るものを検出する。エディタのヘッダーは、1100px 以下で折り返す (<code>editorHeader.css</code>)。スマートフォン幅 (640 / 420px) は、ダッシュボード・テーブル一覧で確認した。</p>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

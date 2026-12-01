@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>plugin system</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>plugin system</title><meta name="description" content="プラグインシステム — ソース変更なしにスキーマ・ステップ型・enum を拡張する仕組み"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
       // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
       if (localStorage.getItem('theme') === 'light') {
         document.documentElement.classList.remove('dark');
@@ -370,12 +370,14 @@
 
 
 <table><thead><tr><th>ツール名</th><th>操作</th></tr></thead><tbody><tr><td><code>add_step_extension</code></td><td>カスタムステップを追加・更新</td></tr><tr><td><code>add_field_type_extension</code></td><td>FieldType を追加</td></tr><tr><td><code>add_trigger_extension</code></td><td>ActionTrigger を追加</td></tr><tr><td><code>add_db_operation_extension</code></td><td>DbOperation を追加</td></tr><tr><td><code>add_response_type_extension</code></td><td>レスポンス型を追加 (旧 add_catalog_entry の typeCatalog 機能の後継)</td></tr><tr><td><code>remove_extension</code></td><td>任意の拡張エントリを削除</td></tr><tr><td><code>list_extensions</code></td><td>現在の全拡張一覧を取得</td></tr></tbody></table>
-<h3 id="既存-add_catalog_entry--remove_catalog_entry-の扱い">既存 <code>add_catalog_entry</code> / <code>remove_catalog_entry</code> の扱い</h3>
-<p>これらの MCP ツールは現状 <code>errorCatalog</code> / <code>secretsCatalog</code> / <code>typeCatalog</code> / <code>externalSystemCatalog</code> の 4 種を扱う (<code>CatalogName</code> enum)。</p>
+<h3 id="add_catalog_entry--remove_catalog_entry-の扱い"><code>add_catalog_entry</code> / <code>remove_catalog_entry</code> の扱い</h3>
+<p>カタログに 1 件ずつ足す・消す MCP ツール。処理フローを丸ごと送り直さずに済む。</p>
 <ul>
-<li><strong>typeCatalog</strong> → 廃止し <code>add_response_type_extension</code> に置換</li>
-<li><strong>errorCatalog / secretsCatalog / externalSystemCatalog</strong> → 引き続き ProcessFlow 内部のカタログとして残す (これらはグローバル化の必然性が低く、ProcessFlow 単位で完結する)</li>
-<li><code>CatalogName</code> enum から <code>"typeCatalog"</code> を削除</li>
+<li><strong>書き先</strong> (#1601): <code>processFlowId</code> を指定すると処理フローの <code>context.catalogs.&#x3C;種類></code>、省くとプロジェクト共通のカタログ <code>&#x3C;dataDir>/catalogs/external.json</code> (external-catalogs.v3。処理フローに同じキーがあれば、そちらが優先)</li>
+<li><strong>種類</strong>: v3 の <code>Catalogs</code> の 8 種類 (<code>errors</code> / <code>externalSystems</code> / <code>secrets</code> / <code>envVars</code> / <code>domains</code> / <code>functions</code> / <code>events</code> / <code>modelEndpoints</code>)。プロジェクト共通に置けるのは <code>modelEndpoints</code> / <code>secrets</code> / <code>envVars</code> / <code>events</code> / <code>functions</code> / <code>externalSystems</code> の 6 種類。古い名前 <code>errorCatalog</code> / <code>secretsCatalog</code> / <code>externalSystemCatalog</code> は v3 の名前に読み替える</li>
+<li><strong>検査</strong>: 書く前に、キーと値を <code>process-flow.v3.schema.json</code> の <code>$defs/Catalogs</code> で検査し、違反なら書かない</li>
+<li><strong>typeCatalog</strong> → 廃止し <code>add_response_type_extension</code> に転送 (deprecation warning を出す)</li>
+<li>#1601 より前は、処理フローの一番上に古い名前 (<code>errorCatalog</code> など) で書いていて、v3 のスキーマ違反になっていた。そうなっている処理フローは、そのキーを <code>context.catalogs.&#x3C;v3 の名前></code> に移す</li>
 </ul>
 <hr>
 <h2 id="ui-設計">UI 設計</h2>

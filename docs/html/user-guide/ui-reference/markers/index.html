@@ -1,0 +1,192 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../../favicon.svg" type="image/svg+xml"><title>ui reference/markers</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ユーザーガイド </div> <ul class="space-y-0.5"> <li> <a href="../../../user-guide/readme/" class="sidebar-link"> Overview </a> </li><li> <a href="../../../user-guide/process-flow-workflow/" class="sidebar-link"> ProcessFlow ワークフロー </a> </li><li> <a href="../../../user-guide/marker-workflow/" class="sidebar-link"> Marker ワークフロー </a> </li><li> <a href="../../../user-guide/rename-screen-ids-workflow/" class="sidebar-link"> 画面 ID リネーム </a> </li><li> <a href="../../../user-guide/multi-editor-puck-guide/" class="sidebar-link"> マルチエディタ利用 </a> </li><li> <a href="../../../user-guide/troubleshooting/" class="sidebar-link"> トラブルシューティング </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="マーカー一覧">マーカー一覧</h1>
+<blockquote>
+<p><strong>対象画面</strong>: <code>MarkersView</code> (<code>frontend/src/components/markers/MarkersView.tsx</code>)
+<strong>ルート</strong>: <code>/w/:wsId/markers</code>
+<strong>種別</strong>: シングルトンタブ (タブの名前は「マーカー」)
+<strong>仕様</strong>: <a href="../../../spec/ui-markers/">ui-markers.md</a> / <a href="../../../user-guide/marker-workflow/">marker-workflow.md</a></p>
+</blockquote>
+<blockquote>
+<p><strong>実画面で確認した日</strong>: 2026-12-01 (文言の修正のあと、同日にもう一度確認) — 例の「リテール総合」サンプルに、マーカーを 7 件 (未解決 6・解決済み 1。画面・テーブル・処理フローにまたがる) 付けた状態と、マーカーが 0 件のワークスペースの、両方で操作して確かめた。確かめたのは、絞り込み (設計の種類・語・種類のチップ・解決済み)・選択・「AI に渡す文をコピー」・まとめて解決・設計名のリンク・空の状態。<strong>確かめていないもの</strong>: 各編集画面でマーカーを付ける操作そのもの、AI (<code>/designer-work</code>) が付けたマーカーの即時反映、ビュー・ビュー定義・シーケンス・ページレイアウトのマーカー</p>
+</blockquote>
+<h2 id="概要">概要</h2>
+<p>全設計 (処理フロー・画面・テーブル・ビュー・ビュー定義・シーケンス・ページレイアウト) に付けた、<strong>AI への指示・質問 (マーカー)</strong> を、1 つの表にまとめて見る画面。古いもの (滞っているもの) から並ぶ。絞り込み、選んだものをまとめて解決、未解決のものを「AI に渡す文」にしてコピー、ができる。</p>
+<p>マーカーを<strong>付ける</strong>のは、この画面ではなく、各設計の編集画面 (テーブルの「マーカー」タブ・処理フローの「AI へのマーカー」など。位置を指せる)。この画面は、付けたものを横断して見て、片づける場所。</p>
+<h2 id="到達経路">到達経路</h2>
+<ul>
+<li>ヘッダー左の ☰ メニュー → 「出力」 → <strong>「マーカー (AI への指示)」</strong> (開くと、パンくずに「出力 › マーカー」と出る)</li>
+<li>ダッシュボードの「今日やること」に、未解決のマーカーが「○○ のマーカー」として並ぶ</li>
+<li>直接 URL: <code>/w/&#x3C;wsId>/markers</code></li>
+</ul>
+<h2 id="画面構成">画面構成</h2>
+<p><img alt="マーカー一覧 (default)" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/01-default.BBAAaQZt_Z1nAhz4.webp" ></p>
+<h3 id="主要エリア">主要エリア</h3>
+<ol>
+<li><strong>見出し</strong> — 「マーカー (AI への指示・質問)」と、「全設計のマーカーを、古いものから並べます。追加は、各設計の編集画面で (位置を指せます)。」</li>
+<li><strong>「一覧」と件数</strong> — 「6 件を表示 (全 7 件)」。右上に「<strong>AI に渡す文をコピー</strong>」</li>
+<li><strong>絞り込み</strong> — 「設計の種類」(すべて / 処理フロー / 画面 / テーブル / ビュー / ビュー定義 / シーケンス / ページレイアウト)・「語で探す」・「解決済みも表示」</li>
+<li><strong>種類のチップ</strong> — 「チャット」「注目」「TODO」「質問」。凡例を兼ねる</li>
+<li><strong>表</strong> — 左端のチェックボックス + 次の列</li>
+</ol>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>列</th><th>表示</th></tr></thead><tbody><tr><td>設計</td><td>設計の名前 (リンク) + 種類 (例: 「カート 画面」「注文 テーブル」「注文確定 処理フロー」)</td></tr><tr><td>位置</td><td>「項目 addQuantity」「カラム col-total-amount」「工程 step-06」「全体」。<strong>名前ではなく ID が出る</strong></td></tr><tr><td>種類</td><td>TODO / 注目 / 質問 / チャット (アイコンつき)</td></tr><tr><td>書き手</td><td>「人間」「AI」</td></tr><tr><td>経過</td><td>付けてからの日数 (例: 「21 日」)。解決済みは「解決済み」</td></tr><tr><td>本文</td><td>マーカーの文。解決済みは、そのあとに「— 解決メモ」が小さく付く</td></tr></tbody></table>
+<ol start="6">
+<li><strong>「表示中のものをすべて選ぶ」</strong> — 表の下のチェックボックス</li>
+</ol>
+<h2 id="主要操作">主要操作</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>操作</th><th>手段</th><th>結果</th></tr></thead><tbody><tr><td>設計の種類で絞る</td><td>「設計の種類」から選ぶ</td><td>例: 「テーブル」で、テーブルのマーカーだけ (3 件) になる。「すべて」で戻る</td></tr><tr><td>語で絞る</td><td>「語で探す」に入力 (欄の例: 「金額の列 (本文・設計の名前から探す)」)</td><td>本文と設計の名前に含まれるものだけになる。例: 「金額」→ 1 件、「注文確定」→ 2 件 (設計の名前で当たる)</td></tr><tr><td>種類で絞る</td><td>チップ (「TODO」など) を押す</td><td>押したチップが選ばれた状態 (押下状態) になり、その種類だけになる。別のチップを押すと、そちらに切り替わる。<strong>もう一度押すと解除</strong></td></tr><tr><td>解決済みを見る</td><td>「解決済みも表示」にチェック</td><td>解決済みも並ぶ (例: 6 → 7 件)。経過の列は「解決済み」、本文のあとに「— 解決メモ」</td></tr><tr><td>設計を開く</td><td>設計の名前 (リンク)</td><td>その設計の編集画面へ移る。処理フローは <code>/process-flow/edit/&#x3C;id></code>、テーブルは <code>/table/edit/&#x3C;id></code>、画面は<strong>画面項目</strong> (<code>/screen/items/&#x3C;id></code>)</td></tr><tr><td>選ぶ</td><td>行の左のチェックボックス / 「表示中のものをすべて選ぶ」</td><td>表の上に「<strong>2 件を選択中</strong>」の行が出る (解決メモの欄・「選んだものを解決」・「選択を外す」)。「AI に渡す文をコピー」は「AI に渡す文をコピー (選択 2)」に変わる</td></tr><tr><td>選択を外す</td><td>「選択を外す」</td><td>選択が消え、「○ 件を選択中」の行も消える</td></tr><tr><td>まとめて解決</td><td>選んだ状態で、(任意で)「解決メモ (任意)」に書き、「選んだものを解決」</td><td>「2 件を解決しました」と出て、解決済みになる (「解決済みも表示」を外していれば、表から消え、件数が減る)。メモが空なら、解決メモは「(一覧からまとめて解決)」になる</td></tr><tr><td>AI に渡す文をコピー</td><td>「AI に渡す文をコピー」</td><td><strong>未解決のもの</strong>を、依頼の文にしてクリップボードへ。「AI に渡す文をコピーしました (6 件)。Claude Code などに貼り付けてください」と出る。<strong>選んだものがあれば、選んだものだけ</strong> (「(2 件)」)</td></tr></tbody></table>
+<h3 id="コピーされる文">コピーされる文</h3>
+<p>先頭に「Harmony の設計に、未解決のマーカー (指示・質問) が 6 件あります。/designer-work の手順で、順に対応してください。」「対応したら、designer__resolve_marker で、何をしたか (または回答) を resolution に書いて解決してください。」と入り、そのあと、1 件ずつ「<code>1. [TODO] 画面 「カート」(cart) の 項目 addQuantity</code>」の形で、位置と本文が続く。種類の表記は、画面と同じ (「[TODO]」「[注目]」「[質問]」「[チャット]」)。書き手が「AI」の未解決のマーカーも含まれる。Claude Code などに貼れば、<code>/designer-work</code> が続きをする。</p>
+<h3 id="選んだ状態と解決済みの表示">選んだ状態と、解決済みの表示</h3>
+<p><img alt="選んだ状態" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/02-selected.C_yjOr71_Z1iH8bK.webp" ></p>
+<p><img alt="解決済みも表示" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/04-resolved.Dfq6VHY3_Z2fUtgj.webp" ></p>
+<h2 id="データ前提">データ前提</h2>
+<ul>
+<li><strong>0 件のとき</strong> — 「0 件を表示 (全 0 件)」と、「該当するマーカーはありません。設計の編集画面の「マーカー」から、AI への指示・質問を付けられます。」と出る。「AI に渡す文をコピー」は押せない (無効)。「表示中のものをすべて選ぶ」は出ない</li>
+<li><strong>絞り込みで 0 件になったとき</strong> — 同じ「該当するマーカーはありません。…」が出る (「0 件を表示 (全 7 件)」)</li>
+<li><strong>未解決が 0 件のとき</strong> — 「AI に渡す文をコピー」は押せない。解決済みだけを選んでも、「選んだものを解決」と「AI に渡す文をコピー」は押せない</li>
+</ul>
+<p><img alt="0 件の状態" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/03-empty.D_abkPp4_Z1vbJ9s.webp" ></p>
+<ul>
+<li>マーカーは、設計の <code>authoring.markers</code> に入る。<strong>この画面から解決した結果は、設計の編集 (編集開始) を経ずに、その場でファイルに保存される</strong> (ファイルを見て、<code>resolvedAt</code> と <code>resolution</code> が入るのを確かめた)</li>
+<li>対象は、スキーマに <code>authoring</code> がある設計だけ。<strong>業務フロー・帳票のマーカーは、この一覧に出ない</strong> (<a href="../../../spec/ui-markers/">ui-markers.md</a> の 1 節)</li>
+</ul>
+<h2 id="関連仕様書">関連仕様書</h2>
+<ul>
+<li><a href="../../../spec/ui-markers/"><code>docs/spec/ui-markers.md</code></a> — 保存の場所・位置 (anchor)・MCP・全設計の一覧と集計</li>
+<li><a href="../../../user-guide/marker-workflow/"><code>docs/user-guide/marker-workflow.md</code></a> — 人と AI の往復の手順</li>
+</ul>
+<h2 id="関連-skill">関連 skill</h2>
+<ul>
+<li><code>/designer-work</code> — 付けたマーカー (指示・質問) を AI が読み、設計を直して、解決する</li>
+</ul>
+<h2 id="既知の制約注意">既知の制約・注意</h2>
+<ul>
+<li><strong>位置の列は、名前ではなく ID</strong> (例: 「カラム col-total-amount」)。どの項目か分からないときは、設計名のリンクから開く</li>
+</ul>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

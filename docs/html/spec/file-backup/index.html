@@ -1,0 +1,90 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>file backup</title><meta name="description" content="保存前の版 (上書きされる前の内容を世代で残す・画面と MCP からの確認・読み込み)"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Overview </div> <ul class="space-y-0.5"> <li> <a href="../../spec/readme/" class="sidebar-link"> Spec Index (README) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ProcessFlow </div> <ul class="space-y-0.5"> <li> <a href="../../spec/process-flow-workflow/" class="sidebar-link"> Overview </a> </li><li> <a href="../../spec/process-flow-variables/" class="sidebar-link"> 変数 </a> </li><li> <a href="../../spec/process-flow-expression-language/" class="sidebar-link"> 式言語 </a> </li><li> <a href="../../spec/process-flow-criterion/" class="sidebar-link"> 条件 (Criterion) </a> </li><li> <a href="../../spec/process-flow-runtime-conventions/" class="sidebar-link"> Runtime 規約 </a> </li><li> <a href="../../spec/process-flow-transaction/" class="sidebar-link"> トランザクション </a> </li><li> <a href="../../spec/process-flow-sla/" class="sidebar-link"> SLA </a> </li><li> <a href="../../spec/process-flow-tier-c/" class="sidebar-link"> Tier-C (高可用) </a> </li><li> <a href="../../spec/process-flow-external-system/" class="sidebar-link"> 外部システム </a> </li><li> <a href="../../spec/process-flow-secrets/" class="sidebar-link"> Secrets </a> </li><li> <a href="../../spec/process-flow-env-vars/" class="sidebar-link"> 環境変数 </a> </li><li> <a href="../../spec/process-flow-ai-step-kind/" class="sidebar-link"> AI step kind </a> </li><li> <a href="../../spec/process-flow-testing/" class="sidebar-link"> Testing </a> </li><li> <a href="../../spec/process-flow-maturity/" class="sidebar-link"> 成熟度 (maturity) </a> </li><li> <a href="../../spec/process-flow-extensions/" class="sidebar-link"> 拡張機構 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Schema </div> <ul class="space-y-0.5"> <li> <a href="../../spec/schema-governance/" class="sidebar-link"> Governance (最重要) </a> </li><li> <a href="../../spec/schema-design-principles/" class="sidebar-link"> 設計原則 </a> </li><li> <a href="../../spec/schema-v3-design/" class="sidebar-link"> V3 設計記録 </a> </li><li> <a href="../../spec/spec-package/" class="sidebar-link"> @harmony/spec package </a> </li><li> <a href="../../spec/schema-audit-2026-04-27/" class="sidebar-link"> 監査記録 (2026-04-27) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Screen / Layout / View </div> <ul class="space-y-0.5"> <li> <a href="../../spec/screen-items/" class="sidebar-link"> 画面項目定義 </a> </li><li> <a href="../../spec/design-payload-storage/" class="sidebar-link"> Design payload storage </a> </li><li> <a href="../../spec/page-layout/" class="sidebar-link"> PageLayout </a> </li><li> <a href="../../spec/view-definition/" class="sidebar-link"> ViewDefinition </a> </li><li> <a href="../../spec/list-common/" class="sidebar-link"> 一覧共通仕様 </a> </li><li> <a href="../../spec/multi-editor-puck/" class="sidebar-link"> マルチエディタ (Puck) </a> </li><li> <a href="../../spec/css-framework-switching/" class="sidebar-link"> CSS framework 切替 </a> </li><li> <a href="../../spec/generic-definition-layer/" class="sidebar-link"> 汎用定義レイヤ </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Workspace / Edit Session </div> <ul class="space-y-0.5"> <li> <a href="../../spec/workspace/" class="sidebar-link"> Workspace </a> </li><li> <a href="../../spec/workspace-multi/" class="sidebar-link"> マルチワークスペース </a> </li><li> <a href="../../spec/edit-session-draft/" class="sidebar-link"> Edit session draft </a> </li><li> <a href="../../spec/edit-session-protocol/" class="sidebar-link"> Edit session protocol </a> </li><li> <a href="../../spec/collab-presence/" class="sidebar-link"> 協業 presence (一部 obsolete) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Plugin / Extension </div> <ul class="space-y-0.5"> <li> <a href="../../spec/plugin-system/" class="sidebar-link"> プラグインシステム </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Code Generation / Testing </div> <ul class="space-y-0.5"> <li> <a href="../../spec/code-generation/" class="sidebar-link"> コード生成 </a> </li><li> <a href="../../spec/conversion-guideline-for-ai/" class="sidebar-link"> AI 変換ガイドライン </a> </li><li> <a href="../../spec/react-exporter/" class="sidebar-link"> React Exporter (designer__export_screen) </a> </li><li> <a href="../../spec/e2e-vite-stability/" class="sidebar-link"> E2E Vite 安定性 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Examples </div> <ul class="space-y-0.5"> <li> <a href="../../spec/examples-retail/" class="sidebar-link"> 小売業サンプル </a> </li><li> <a href="../../spec/examples-english-learning/" class="sidebar-link"> 英語学習アプリサンプル </a> </li><li> <a href="../../spec/sample-project-structure/" class="sidebar-link"> サンプル project 構造 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Path / Policy </div> <ul class="space-y-0.5"> <li> <a href="../../spec/path-conventions/" class="sidebar-link"> パス規約 </a> </li><li> <a href="../../spec/draft-state-policy/" class="sidebar-link"> Draft-state policy </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Audit Reports </div> <ul class="space-y-0.5"> <li> <a href="../../spec/_audit-2026-05-17/" class="sidebar-link"> docs/ 監査 (2026-05-17) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Dogfood / Phase Evaluation (Archive) </div> <ul class="space-y-0.5"> <li> <a href="../../spec/phase2-evaluation-2026-04-30/" class="sidebar-link"> Phase 2 評価 </a> </li><li> <a href="../../spec/phase3-evaluation-2026-04-30/" class="sidebar-link"> Phase 3 評価 </a> </li><li> <a href="../../spec/phase4-evaluation-2026-04-30/" class="sidebar-link"> Phase 4 評価 </a> </li><li> <a href="../../spec/dogfood-2026-04-26-finance/" class="sidebar-link"> 金融 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-26-manufacturing/" class="sidebar-link"> 製造 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-27-logistics-create-flow-validation/" class="sidebar-link"> 物流 create-flow 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-27-phase4-retail-validation/" class="sidebar-link"> Phase 4 retail 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-29-phase2-validator-audit/" class="sidebar-link"> Phase 2 validator audit </a> </li><li> <a href="../../spec/dogfood-2026-04-30-phase2-healthcare-welfare/" class="sidebar-link"> Phase 2 医療/福祉 </a> </li><li> <a href="../../spec/dogfood-2026-05-04-english-learning/" class="sidebar-link"> 英語学習 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-05-05-multi-editor-puck/" class="sidebar-link"> マルチエディタ dogfood </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="保存前の版-自動バックアップ">保存前の版 (自動バックアップ)</h1>
+<p>設計ファイルが上書きされる直前の内容を、世代で残す。誤って消した・壊した設計を、あとから確かめて戻せる最小の安全網。</p>
+<p>編集セッションの履歴 (<a href="../../spec/edit-session-protocol/">edit-session-protocol.md</a> §13 の draft 履歴。保存・破棄・引継の時点の<strong>編集内容</strong>を 7 日だけ残す) とは別のもので、AI (MCP) や一括操作が直接書き換えた場合も含めて、<strong>ファイルが上書きされる直前の内容</strong>を残す。</p>
+<h2 id="何が残るか">何が残るか</h2>
+<ul>
+<li>設計ファイル (JSON) を <code>writeJSON</code> が上書きするとき、上書き前のファイルの内容を残す (新規作成のときは残るものが無い)</li>
+<li>内容が同じ保存、直前の版と同じ内容は、残さない (版が増えない)</li>
+<li>1 ファイルにつき新しい順に <strong>最大 20 世代</strong> (<code>BACKUP_KEEP</code>)。古いものから消える</li>
+<li>8 MB を超えるファイル、隠しフォルダ (<code>.</code> で始まる) の中のファイル、<code>.json</code> 以外は対象外</li>
+<li>バックアップに失敗しても、保存は止めない (警告ログのみ)</li>
+</ul>
+<h2 id="どこに残るか">どこに残るか</h2>
+<p><code>&#x3C;ワークスペース>/.harmony-backups/&#x3C;ワークスペースからの相対パス>/&#x3C;時刻>.json</code> (例: <code>.harmony-backups/harmony/tables/orders.json/2026-10-13T05-32-33.778Z-000.json</code>)。</p>
+<p><code>.harmony-backups/.gitignore</code> (<code>*</code>) を置くので、利用者の git には載らない。ワークスペースを別の場所へ移すときも、一緒に動く。</p>
+<p>改名 (<code>designer__rename_entity</code>) で書き換わる<strong>参照元のファイル</strong>も、書き換える前の内容を版に残す (改名後に参照元を編集してから、改名前へ戻したいとき)。改名される設計自身は、ファイルの場所が変わるため、改名前の版は旧 id のフォルダに残る (新 id の版は改名後の保存から)。</p>
+<h2 id="使い方">使い方</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>経路</th><th>操作</th></tr></thead><tbody><tr><td>画面</td><td>編集画面の編集セッションのメニュー → 「履歴 (過去の draft)」→ 下段「保存前の版」→「この版を読み込む」。読み込んだ内容は<strong>未保存の変更</strong>になり (編集中でなければ、先に編集を始める)、保存するまで原本は変わらない。「変更点」で現在との差を確かめられる。対応: テーブル / 処理フロー / ビュー / ビュー定義 / シーケンス / 業務フロー / 帳票 / ページレイアウト (続編 第 9 弾 #161)</td></tr><tr><td>AI (MCP)</td><td><code>designer__list_versions</code> で一覧、<code>designer__restore_version</code> で書き戻す。<strong>通常の保存と同じ書き込み関数</strong>で書き (uuid はいまの設計のものを保つ)、<code>harmony.json</code> の一覧の要約 (名前・列数・更新日時など。一覧に載っている項目だけ) も、画面の保存・<code>update_table</code> と同じく書き戻した内容に合わせる。書き戻す前の内容も版に残る (取り消せる)。ほかの人・AI が編集中の設計には書き戻せない</td></tr></tbody></table>
+<h2 id="実装">実装</h2>
+<ul>
+<li><code>backend/src/fileBackup.ts</code> — 上書き直前の保存・世代の管理 (<code>backupBeforeOverwrite</code>)・一覧・読み出し</li>
+<li><code>backend/src/fileVersions.ts</code> — 設計の種類 + id からファイルを引く、版の中身の検査 (JSON であること・id が合うこと)</li>
+<li><code>backend/src/wsHandlers/versions.ts</code> — RPC <code>fileVersions.list</code> / <code>fileVersions.get</code> / <code>fileVersions.locate</code> (設計の原本ファイルの場所。画面も引ける。続編 第 9 弾 #179)</li>
+<li><code>frontend/src/components/editing/DraftHistoryModal.tsx</code> — 履歴の画面 (保存前の版の段)</li>
+<li><code>frontend/src/utils/applyVersionBus.ts</code> + <code>useResourceEditor</code> — 読み込んだ内容を編集状態へ入れる取り次ぎ</li>
+</ul>
+<h2 id="限界-正直に">限界 (正直に)</h2>
+<ul>
+<li>版は 1 台のマシンのローカルに残るだけ。git のように共有・差分の履歴はない (必要なら git で管理する)</li>
+<li>20 世代を超えた古い版は消える。頻繁に保存する設計では、数分前までしか遡れないことがある</li>
+<li>ワークスペース全体の容量の上限・削除した設計の版の掃除は無い。長く使うと <code>.harmony-backups/</code> が増えるので、必要なら手で消す (消しても設計には影響しない)</li>
+<li>版を編集画面へ読み込むとき、サーバ側に未送信の新しい下書きがブラウザに残っていても、読み込んだ版が優先される (読み込みは利用者の明示的な操作)</li>
+<li>画面 (screen-items) は、編集内容が複数ファイルに分かれるため、画面からの読み込みには対応していない (ファイルとしての版は残る。MCP の <code>restore_version</code> も画面は対象外)</li>
+</ul>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

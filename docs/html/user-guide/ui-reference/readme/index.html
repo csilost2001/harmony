@@ -17,11 +17,19 @@
 <li><strong>生成 / 更新スキル</strong>: <code>/document-ui</code> (<code>ai-skills/document-ui/SKILL.md</code>)</li>
 </ul>
 <p>仕様書 (<code>docs/spec/</code>) は設計者・実装者向けで、本ディレクトリは <strong>画面の使い方</strong> にフォーカス。両者で重複する内容 (例: ProcessFlow の variable lifecycle) は spec を canonical とし、本書からはリンクのみ張る。</p>
+<h2 id="記述が実際の画面と合っているか-確認状況">記述が実際の画面と合っているか (確認状況)</h2>
+<p>各ページの先頭に「<strong>実画面で確認した日</strong>」が書いてあるものは、その日に実際の画面で操作して確かめた内容を含む。確認した範囲もそこに書いてある。<strong>書いていないページは、確認していない</strong> (続編の前の記述のまま。たとえば、一覧は「クリックで開く」ではなく「ダブルクリックで開く」だった)。画面と食い違いを見つけたら、直して、日付を付ける。</p>
+<ul>
+<li>2026-10-17 に確認したページ: <a href="../../../user-guide/ui-reference/workspace-list/"><code>workspace-list</code></a> / <a href="../../../user-guide/ui-reference/dashboard/"><code>dashboard</code></a> / <a href="../../../user-guide/ui-reference/table-list/"><code>table-list</code></a> / <a href="../../../user-guide/ui-reference/table-editor/"><code>table-editor</code></a> / <a href="../../../user-guide/ui-reference/screen-list/"><code>screen-list</code></a> / <a href="../../../user-guide/ui-reference/screen-designer/"><code>screen-designer</code></a> / <a href="../../../user-guide/ui-reference/screen-items/"><code>screen-items</code></a> / <a href="../../../user-guide/ui-reference/process-flow-list/"><code>process-flow-list</code></a> / <a href="../../../user-guide/ui-reference/process-flow-editor/"><code>process-flow-editor</code></a> / <a href="../../../user-guide/ui-reference/common-operations/"><code>common-operations</code></a> の早見表</li>
+<li>2026-10-31 に確認したページ: <a href="../../../user-guide/ui-reference/tech-stack/"><code>tech-stack</code></a> (バックエンドの言語・フレームワーク・ORM の選び方、組合せの制約、保存と読み直し。ほかのカテゴリの細かい選び方・ダークテーマは未確認)</li>
+<li>2026-12-01 に確認したページ: <a href="../../../user-guide/ui-reference/markers/"><code>markers</code></a> (絞り込み・選択・まとめて解決・AI に渡す文のコピー・空の状態) / <a href="../../../user-guide/ui-reference/workspace-select/"><code>workspace-select</code></a> (開く・作成・フォルダの参照・最近使ったもの・固定された状態)</li>
+<li>確認の方法 (2026-10-17 分): 空のフォルダから、備品の貸出管理 (テーブル 2・画面 1・画面項目 10・処理フロー 1) を Playwright で通して作り、各操作の結果と画面を見た</li>
+</ul>
 <h2 id="共通の操作">共通の操作</h2>
 <ul>
-<li><a href="../../../user-guide/ui-reference/common-operations/"><code>common-operations</code></a> — 開く・探す (<code>Ctrl+K</code>)、編集開始 → 保存、タブの「●」、ID の入力、共同編集、並べ替え</li>
+<li><a href="../../../user-guide/ui-reference/common-operations/"><code>common-operations</code></a> — <strong>迷いやすい操作の早見 (ダブルクリックで開く・編集開始・ID の入力など)</strong>、開く・探す (<code>Ctrl+K</code>)、編集開始 → 保存、タブの「●」、ID の入力、共同編集、並べ替え</li>
 </ul>
-<h2 id="画面一覧-全-32-画面">画面一覧 (全 32 画面)</h2>
+<h2 id="画面一覧-全-35-画面">画面一覧 (全 35 画面)</h2>
 <p>ルーティングは AGENTS.md の “Routing” 表 が canonical。</p>
 <h3 id="a-ダッシュボード全体俯瞰">A. ダッシュボード・全体俯瞰</h3>
 <p>プロジェクト全体の状態を俯瞰する画面群。最初に開く / 全体把握用。</p>
@@ -29,7 +37,10 @@
 <li><a href="../../../user-guide/ui-reference/dashboard/"><code>dashboard</code></a> — Dashboard (<code>/</code>): プロジェクト全体俯瞰</li>
 <li><a href="../../../user-guide/ui-reference/screen-flow/"><code>screen-flow</code></a> — 画面フロー図 (<code>/screen/flow</code>): ReactFlow キャンバスで画面遷移を表示</li>
 <li><a href="../../../user-guide/ui-reference/er-diagram/"><code>er-diagram</code></a> — ER 図 (<code>/table/er</code>): テーブル関連を Mermaid で可視化</li>
-<li><a href="../../../user-guide/ui-reference/document/"><code>document</code></a> — 設計書ビュー (<code>/document</code>): 紙面で読む・HTML 保存・印刷</li>
+<li><a href="../../../user-guide/ui-reference/document/"><code>document</code></a> — 設計書ビュー (<code>/document</code>): 紙面で読む・HTML / Word / Excel 保存・印刷・体裁と改訂履歴</li>
+<li><a href="../../../user-guide/ui-reference/analysis/"><code>analysis</code></a> — 設計の分析 (<code>/analysis</code>): 要確認・影響分析・対応表・整理・運用・進捗・ルール・書き出し (図を含む)</li>
+<li><a href="../../../user-guide/ui-reference/markers/"><code>markers</code></a> — マーカー一覧 (<code>/markers</code>): 全設計の AI への指示・質問。絞り込み・まとめて解決・AI に渡す文のコピー</li>
+<li><a href="../../../user-guide/ui-reference/operations/"><code>operations</code></a> — 連携と運用 (<code>/operations</code>): レビューと承認・変更の記録・Git・通知・生成の管理・取り込み・利用者と権限・版と更新</li>
 <li><a href="../../../user-guide/ui-reference/generic-definition-catalog/"><code>generic-definition-catalog</code></a> — 汎用定義カタログ (<code>/generic-definition</code>)</li>
 <li><a href="../../../user-guide/ui-reference/conventions-catalog/"><code>conventions-catalog</code></a> — 横断規約カタログ (<code>/conventions/catalog</code>)</li>
 </ul>
@@ -67,6 +78,7 @@
 <ul>
 <li><a href="../../../user-guide/ui-reference/extensions/"><code>extensions</code></a> — 拡張管理 (<code>/extensions</code>)</li>
 <li><a href="../../../user-guide/ui-reference/tech-stack/"><code>tech-stack</code></a> — 技術スタック選定 (<code>/project/tech-stack</code>)</li>
+<li><a href="../../../user-guide/ui-reference/workspace-select/"><code>workspace-select</code></a> — ワークスペースの選択 (<code>/workspace/select</code>, top-level): 最初の画面。フォルダを開く・作成・最近使ったもの</li>
 <li><a href="../../../user-guide/ui-reference/workspace-list/"><code>workspace-list</code></a> — ワークスペース一覧 (<code>/workspace/list</code>, top-level)</li>
 <li><a href="../../../user-guide/ui-reference/ai-settings/"><code>ai-settings</code></a> — AI 設定 (<code>/ai-settings</code>, top-level)</li>
 </ul>

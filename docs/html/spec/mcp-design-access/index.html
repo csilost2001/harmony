@@ -1,0 +1,407 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>mcp design access</title><meta name="description" content="AI (MCP) が設計を読む・書く・探す・検証する tool の仕様 (シーケンス・ビュー・汎用定義・規約・技術スタック・取り込み・検索・工程単位の取得・流れの文章・分岐の分析・検証だけ・変更の差分・比較・設計書の章)"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Overview </div> <ul class="space-y-0.5"> <li> <a href="../../spec/readme/" class="sidebar-link"> Spec Index (README) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ProcessFlow </div> <ul class="space-y-0.5"> <li> <a href="../../spec/process-flow-workflow/" class="sidebar-link"> Overview </a> </li><li> <a href="../../spec/process-flow-variables/" class="sidebar-link"> 変数 </a> </li><li> <a href="../../spec/process-flow-expression-language/" class="sidebar-link"> 式言語 </a> </li><li> <a href="../../spec/process-flow-criterion/" class="sidebar-link"> 条件 (Criterion) </a> </li><li> <a href="../../spec/process-flow-runtime-conventions/" class="sidebar-link"> Runtime 規約 </a> </li><li> <a href="../../spec/process-flow-transaction/" class="sidebar-link"> トランザクション </a> </li><li> <a href="../../spec/process-flow-sla/" class="sidebar-link"> SLA </a> </li><li> <a href="../../spec/process-flow-tier-c/" class="sidebar-link"> Tier-C (高可用) </a> </li><li> <a href="../../spec/process-flow-external-system/" class="sidebar-link"> 外部システム </a> </li><li> <a href="../../spec/process-flow-secrets/" class="sidebar-link"> Secrets </a> </li><li> <a href="../../spec/process-flow-env-vars/" class="sidebar-link"> 環境変数 </a> </li><li> <a href="../../spec/process-flow-ai-step-kind/" class="sidebar-link"> AI step kind </a> </li><li> <a href="../../spec/process-flow-testing/" class="sidebar-link"> Testing </a> </li><li> <a href="../../spec/process-flow-maturity/" class="sidebar-link"> 成熟度 (maturity) </a> </li><li> <a href="../../spec/process-flow-extensions/" class="sidebar-link"> 拡張機構 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Schema </div> <ul class="space-y-0.5"> <li> <a href="../../spec/schema-governance/" class="sidebar-link"> Governance (最重要) </a> </li><li> <a href="../../spec/schema-design-principles/" class="sidebar-link"> 設計原則 </a> </li><li> <a href="../../spec/schema-v3-design/" class="sidebar-link"> V3 設計記録 </a> </li><li> <a href="../../spec/spec-package/" class="sidebar-link"> @harmony/spec package </a> </li><li> <a href="../../spec/schema-audit-2026-04-27/" class="sidebar-link"> 監査記録 (2026-04-27) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Screen / Layout / View </div> <ul class="space-y-0.5"> <li> <a href="../../spec/screen-items/" class="sidebar-link"> 画面項目定義 </a> </li><li> <a href="../../spec/design-payload-storage/" class="sidebar-link"> Design payload storage </a> </li><li> <a href="../../spec/page-layout/" class="sidebar-link"> PageLayout </a> </li><li> <a href="../../spec/view-definition/" class="sidebar-link"> ViewDefinition </a> </li><li> <a href="../../spec/list-common/" class="sidebar-link"> 一覧共通仕様 </a> </li><li> <a href="../../spec/multi-editor-puck/" class="sidebar-link"> マルチエディタ (Puck) </a> </li><li> <a href="../../spec/css-framework-switching/" class="sidebar-link"> CSS framework 切替 </a> </li><li> <a href="../../spec/generic-definition-layer/" class="sidebar-link"> 汎用定義レイヤ </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Workspace / Edit Session </div> <ul class="space-y-0.5"> <li> <a href="../../spec/workspace/" class="sidebar-link"> Workspace </a> </li><li> <a href="../../spec/workspace-multi/" class="sidebar-link"> マルチワークスペース </a> </li><li> <a href="../../spec/edit-session-draft/" class="sidebar-link"> Edit session draft </a> </li><li> <a href="../../spec/edit-session-protocol/" class="sidebar-link"> Edit session protocol </a> </li><li> <a href="../../spec/collab-presence/" class="sidebar-link"> 協業 presence (一部 obsolete) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Plugin / Extension </div> <ul class="space-y-0.5"> <li> <a href="../../spec/plugin-system/" class="sidebar-link"> プラグインシステム </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Code Generation / Testing </div> <ul class="space-y-0.5"> <li> <a href="../../spec/code-generation/" class="sidebar-link"> コード生成 </a> </li><li> <a href="../../spec/conversion-guideline-for-ai/" class="sidebar-link"> AI 変換ガイドライン </a> </li><li> <a href="../../spec/react-exporter/" class="sidebar-link"> React Exporter (designer__export_screen) </a> </li><li> <a href="../../spec/e2e-vite-stability/" class="sidebar-link"> E2E Vite 安定性 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Examples </div> <ul class="space-y-0.5"> <li> <a href="../../spec/examples-retail/" class="sidebar-link"> 小売業サンプル </a> </li><li> <a href="../../spec/examples-english-learning/" class="sidebar-link"> 英語学習アプリサンプル </a> </li><li> <a href="../../spec/sample-project-structure/" class="sidebar-link"> サンプル project 構造 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Path / Policy </div> <ul class="space-y-0.5"> <li> <a href="../../spec/path-conventions/" class="sidebar-link"> パス規約 </a> </li><li> <a href="../../spec/draft-state-policy/" class="sidebar-link"> Draft-state policy </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Audit Reports </div> <ul class="space-y-0.5"> <li> <a href="../../spec/_audit-2026-05-17/" class="sidebar-link"> docs/ 監査 (2026-05-17) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Dogfood / Phase Evaluation (Archive) </div> <ul class="space-y-0.5"> <li> <a href="../../spec/phase2-evaluation-2026-04-30/" class="sidebar-link"> Phase 2 評価 </a> </li><li> <a href="../../spec/phase3-evaluation-2026-04-30/" class="sidebar-link"> Phase 3 評価 </a> </li><li> <a href="../../spec/phase4-evaluation-2026-04-30/" class="sidebar-link"> Phase 4 評価 </a> </li><li> <a href="../../spec/dogfood-2026-04-26-finance/" class="sidebar-link"> 金融 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-26-manufacturing/" class="sidebar-link"> 製造 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-27-logistics-create-flow-validation/" class="sidebar-link"> 物流 create-flow 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-27-phase4-retail-validation/" class="sidebar-link"> Phase 4 retail 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-29-phase2-validator-audit/" class="sidebar-link"> Phase 2 validator audit </a> </li><li> <a href="../../spec/dogfood-2026-04-30-phase2-healthcare-welfare/" class="sidebar-link"> Phase 2 医療/福祉 </a> </li><li> <a href="../../spec/dogfood-2026-05-04-english-learning/" class="sidebar-link"> 英語学習 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-05-05-multi-editor-puck/" class="sidebar-link"> マルチエディタ dogfood </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="ai-mcp-の設計へのアクセス">AI (MCP) の設計へのアクセス</h1>
+<p>画面で人が扱える設計を、AI も同じ原本で扱えるようにする tool 群。<strong>どれも画面と同じ原本 (JSON) を読み書きする</strong>。設計の途中でも保存でき (draft-state)、スキーマに合わない点は保存を妨げず、<code>designer__check_design</code> の要確認に出る。入口と使い分けは <a href="https://github.com/csilost2001/harmony/blob/main/docs/AI-INDEX.md">AI-INDEX.md</a>、権限・プロファイルは <a href="../../spec/server-security/">server-security.md</a>。</p>
+<h2 id="読み書き-画面処理フローテーブル帳票などのほかの設計">読み書き: 画面・処理フロー・テーブル・帳票などのほかの設計</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>tool</th><th>内容</th></tr></thead><tbody><tr><td><code>designer__list_designs</code> / <code>get_design</code> / <code>save_design</code> / <code>delete_design</code></td><td><code>kind</code> = <code>sequence</code> (シーケンス図) / <code>view</code> (DB ビュー) / <code>viewDefinition</code> (ビュー定義) / <code>genericDefinition</code> (メッセージ・ドメイン型など 21 種)。汎用定義は <code>definitionKind</code> + <code>name</code>、ほかは <code>id</code></td></tr><tr><td><code>designer__get_conventions</code> / <code>save_conventions</code></td><td>規約 (<code>conventions.json</code>: ロール・権限・上限値・正規表現・DB 規約・メッセージ)。保存は<strong>全体の置き換え</strong> (先に読み、直した全体を渡す)</td></tr><tr><td><code>designer__get_tech_stack</code> / <code>save_tech_stack</code></td><td>技術スタック (<code>harmony.json</code> の <code>techStack</code>。コード生成の指針)。保存は全体の置き換え</td></tr></tbody></table>
+<ul>
+<li>保存は、画面へ変更を通知する (開いている画面が更新される)</li>
+<li><code>save_design</code> は、<code>id</code> を引数の <code>id</code> に揃える (<code>design</code> の中の <code>id</code> と違っても引数が勝つ)</li>
+<li>id・名前に、パスをたどる文字は使えない (tool の入口の検査 <code>assertEntityIdMcp</code> / <code>assertSafeName</code> と、保存層の検査の二重で断る)</li>
+<li>汎用定義の保存は、<code>kind</code> を <code>definitionKind</code> にそろえる。<code>name</code> と <code>design.name</code>、<code>design.kind</code> と <code>definitionKind</code> が食い違えば断る</li>
+<li>一覧 (<code>list_designs</code>) は読むだけ (フォルダを作らない)。ないものの削除は <code>deleted: false</code></li>
+<li>規約・技術スタックが未設定のときは、JSON ではなく「未設定です」という文を返す (そのまま保存に渡して、注記が原本に入らないように)</li>
+</ul>
+<h2 id="工程のまとめての編集">工程のまとめての編集</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>tool</th><th>内容</th></tr></thead><tbody><tr><td><code>designer__edit_steps</code></td><td>工程の追加・更新・削除・移動・入れ子の移動を、1 回の呼び出しで適用する。<code>edits</code> を先頭から順に適用し、<strong>全部成功するか、何も保存しないか</strong>のどちらか。既定は予行 (<code>apply: true</code> で保存)。1 回 100 件まで</td></tr></tbody></table>
+<ul>
+<li><code>edits[].op</code> = <code>add</code> { <code>actionId</code> <code>kind</code> <code>description?</code> <code>detail?</code> <code>id?</code> <code>position?</code> <code>parentStepId?</code> } / <code>update</code> { <code>stepId</code> <code>patch</code> } / <code>remove</code> { <code>stepId</code> } / <code>move</code> { <code>stepId</code> <code>newIndex</code> } / <code>nest</code> { <code>stepId</code> <code>direction</code>: <code>indent</code> | <code>outdent</code> }。<code>add</code> の <code>id</code> を指定すると、後ろの編集がその工程を指せる (指定しなければ <code>step-NN</code> を採番)</li>
+<li><strong>保存済みのファイルだけが対象</strong>。画面で開いている処理フローは断る (未保存の内容を壊さないため)。ただし確かめられるのは、<strong>最後に接続した 1 つのブラウザ</strong>が開いているものだけ (複数のタブ・ウィンドウで開いている場合、応答が遅れた場合は、断れずにファイルへ書く。ほかの工程の tool のファイル書き込みも同じ)。別のワークスペースで同じ id が開いていても断るその場合は 1 工程ずつの tool (<code>add_step</code> <code>update_step</code> など。画面に適用され、保存で確定する)</li>
+<li>失敗した編集の番号 (<code>edits[2]</code>) を言い、この呼び出しの編集はすべて破棄する。工程の id が重複するときも保存しない。成功したときは、<strong>この編集で増えたスキーマ違反</strong>だけを <code>newSchemaIssues</code> に出す (もとからある違反は言わない。配列の番号は無視して比べるので、工程を動かしただけでは増えない。10 件まで、残りは <code>moreSchemaIssues</code> の件数)</li>
+<li>更新日時は <code>meta.updatedAt</code> に入る (トップレベルの <code>updatedAt</code> はスキーマにない項目。<code>add_step</code> などの保存も同じ処理で、これまで書いていたトップレベルの値は取り除く)</li>
+<li><code>apply</code> は true / false だけ</li>
+<li>監査ログでは処理フローの変更として数える。予行は残さない</li>
+<li><code>update</code> / <code>remove</code> / <code>move</code> / <code>nest</code> は <code>actionId</code> を任意で受ける (下の「工程の id がアクションをまたいで重複するとき」)</li>
+</ul>
+<h2 id="アクション処理フロー本体の部分更新-1603">アクション・処理フロー本体の部分更新 (#1603)</h2>
+<p>処理フロー全体を <code>update_process_flow</code> で送り直さずに、アクションと本体 (meta) を直す。どれも <code>edit_steps</code> と同じく、既定は予行 (<code>apply: true</code> で保存)・保存済みのファイルだけが対象 (画面で開いている処理フローは断る)・この編集で増えたスキーマ違反を <code>newSchemaIssues</code> で返す。名前・アクションの数は harmony.json の一覧にも写す。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>tool</th><th>内容</th></tr></thead><tbody><tr><td><code>designer__update_action</code></td><td>アクション 1 つに <code>patch</code> を合わせる (一番上の項目ごとに置き換え、値が <code>null</code> の項目は消す)。<code>id</code> と <code>steps</code> は変えられない (工程は工程の tool で)</td></tr><tr><td><code>designer__remove_action</code></td><td>アクション 1 つを中の工程ごと消す。消す前に <code>find_references</code> で参照を確かめる</td></tr><tr><td><code>designer__update_flow_meta</code></td><td>本体 (meta) に <code>patch</code> を合わせる。<code>id</code> は変えられない (改名は <code>rename_entity</code>)</td></tr></tbody></table>
+<h2 id="工程の-id-がアクションをまたいで重複するとき-1603">工程の id がアクションをまたいで重複するとき (#1603)</h2>
+<p>工程の id はアクションごとに採番された古い処理フローで、<code>step-01</code> などが重複していることがある。以前は工程を id で指す tool が黙って最初のアクションの工程に当たり、別の工程を書き換える事故が起きた。</p>
+<ul>
+<li><code>update_step</code> / <code>remove_step</code> / <code>move_step</code> / <code>nest_step</code> と <code>edit_steps</code> の <code>update</code> / <code>remove</code> / <code>move</code> / <code>nest</code> は、<code>actionId</code> を任意で受ける。<strong>重複している id を <code>actionId</code> なしで指すと断る</strong> (重複していなければ、今までどおり <code>actionId</code> なしで指せる)。<code>get_step</code> / <code>list_steps</code> も <code>actionId</code> を受ける</li>
+<li>点検 (<code>check_design</code>) は、アクションをまたぐ重複を warning にする</li>
+<li><code>designer__renumber_step_ids</code> で振り直せる。最初に出てきた工程は元の id のまま、2 つ目以降に <code>step-NN</code> を付ける。別のアクションで重複していた工程は、そのアクションの中の参照 (<code>compensatesFor</code>・分岐の条件の <code>stepId</code>) も付け替える。同じアクションの中の重複は、参照がどちらを指すか分からないので付け替えない。既定は予行</li>
+</ul>
+<h2 id="取り込み-既定は予行">取り込み (既定は予行)</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>tool</th><th>内容</th></tr></thead><tbody><tr><td><code>designer__import_ddl</code></td><td>DDL (<code>CREATE TABLE</code>。<code>pg_dump -s</code> / <code>mysqldump --no-data</code> の出力でもよい) → テーブル定義。画面の取り込みと同じ解釈 (<code>shared/src/importers/ddl.ts</code>)</td></tr><tr><td><code>designer__import_openapi</code></td><td>OpenAPI 3.x / swagger 2 → 処理フローの雛形 (操作ごとに 1 本。HTTP の経路・入力・出力・応答だけ。<strong>工程は空</strong>)</td></tr></tbody></table>
+<ul>
+<li><code>apply: true</code> のときだけ保存する。同じ id がすでにあるものは、<code>overwrite: true</code> でなければ置き換えない (<code>keptExisting</code> に出る)。置き換えは<strong>中身を丸ごと入れ替える</strong>が、作成日時は引き継ぐ (予行の <code>exists</code> で、置き換わるものが分かる)</li>
+<li>保存の前に、すべての id を検査する。使えない形の id (例: 長すぎる <code>operationId</code>) が 1 件でもあれば、<strong>何も保存せず</strong>断る。予行の <code>invalidIds</code> に出る。<code>ids</code> で、取り込むものを選べる</li>
+<li>上限: DDL は 512 KiB (解析が列数の 2 乗に近いため。超えるときはテーブルごとに分ける)、1 回に保存するのは 500 件まで (OpenAPI の取り込み上限と同じ)。予行の応答は 100 件で切り、残りは <code>moreTables</code> / <code>moreFlows</code> の件数にする</li>
+<li>保存した取り込みは、監査ログに「保存した設計の id」を対象として残る。何も書かなかった呼び出し (すべて既存) は残さない</li>
+</ul>
+<h2 id="探す部分で読む言葉で読む-読み取り専用">探す・部分で読む・言葉で読む (読み取り専用)</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>tool</th><th>内容</th></tr></thead><tbody><tr><td><code>designer__search_design</code></td><td>設計全体の本文検索 (画面の検索と同じ)。名前・id で探すのは <code>list_*</code></td></tr><tr><td><code>designer__list_steps</code></td><td>処理フローの工程の一覧 (番号・id・種類・要点・対象・備考・入れ子の深さ)。丸ごと読まずに構造をつかむ。分岐の道・繰り返し・TX・<strong>検証の OK / NG 側・承認 / 却下 / 期限切れの後・失敗系の結果ごとの副作用</strong>の中も出る</td></tr><tr><td><code>designer__get_step</code></td><td>1 工程の原本 + 親の経路 (どの分岐の道・繰り返しの中か) + 実行条件 (<code>runIf</code>) の言葉</td></tr><tr><td><code>designer__get_flow_story</code></td><td>処理フローを「流れ」の文章 (Markdown) で返す。条件は言葉 (『store が ない のとき』)。画面の「流れ」・設計書と同じ読み方 (<a href="../../spec/process-flow-story-view/">process-flow-story-view.md</a>)</td></tr><tr><td><code>designer__analyze_branches</code></td><td>分岐の判定表 (条件 × 道の ○ × －) と指摘 (隠れる道・同時に成り立つ道・どの道にも入らない組み合わせ)。分岐は上から順に調べ、最初に成り立った道だけを実行する (<a href="../../spec/process-flow-runtime-conventions/">process-flow-runtime-conventions.md</a> §11.5)</td></tr><tr><td><code>designer__get_design_document</code></td><td>設計書の目次と、章ごとの本文。章を指定すると、読みやすい文章 (<code>format: text</code>) か HTML。1 回の本文は 60,000 文字まで</td></tr></tbody></table>
+<p>処理フローの画面で開いて未保存の内容があるときは、その内容を読む (<code>get_process_flow</code> と同じ)。</p>
+<h2 id="生成の前後-読み取り専用">生成の前後 (読み取り専用)</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>tool</th><th>内容</th></tr></thead><tbody><tr><td><code>designer__get_generation_brief</code></td><td>コードを生成する前に集める情報を 1 つの文書にまとめる (処理フロー / 画面)。詳細は <a href="../../spec/code-generation/">code-generation.md</a> §9.5</td></tr><tr><td><code>designer__check_test_coverage</code></td><td>生成したテストが、テスト観点表のどれだけを覆うか</td></tr></tbody></table>
+<h2 id="この-harmony-の版-読み取り専用">この Harmony の版 (読み取り専用)</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>tool</th><th>内容</th></tr></thead><tbody><tr><td><code>designer__workspace_status</code> / <code>designer__get_project_context</code></td><td>返り値の <code>harmony</code> (<code>version</code>・<code>commit</code>・<code>branch</code>・<code>dirty</code>・<code>builtAt</code>・<code>source</code>: <code>git</code> / <code>image</code>)。どのブランチ・commit から作られた Harmony かが分かる。ネットワークは使わない</td></tr><tr><td><code>designer__check_harmony_update</code></td><td>この Harmony が GitHub の最新の main より古くないかを確かめる (<code>status</code>: <code>current</code> / <code>behind</code> / <code>unknown</code>、<code>behindBy</code> / <code>aheadBy</code>)。呼んだときだけ GitHub に読み取りで問い合わせる。配布 image の結果は 60 秒覚える (GitHub の回数制限のため。git の作業コピーは毎回問い合わせる)。ワークスペースが開いていなくても使える。仕様: <a href="../../spec/integration-ops/">integration-ops.md</a> §14</td></tr></tbody></table>
+<h3 id="生成のスキルの付属ファイル-resource">生成のスキルの付属ファイル (Resource)</h3>
+<p><code>generate-code</code> などの手順 (Prompts) の本文は、<code>ai-skills/&#x3C;名前>/templates/**</code> や <code>golden-examples/**</code> を参照する。外の業務プロジェクトはリポジトリを持たないので、これらは MCP の Resource で読む (読み取り専用)。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Resource</th><th>内容</th></tr></thead><tbody><tr><td><code>harmony://skill/&#x3C;名前>/files</code></td><td>スキルのフォルダにある通常のファイルの一覧 (JSON: <code>{ skill, files: [{ path, size, uri }], note }</code>)。<code>path</code> は <code>/</code> 区切り</td></tr><tr><td><code>harmony://skill/&#x3C;名前>/&#x3C;パス></code></td><td>1 ファイル。パスは複数の階層 (例 <code>harmony://skill/generate-code/templates/devcontainer/nestjs-nextjs/.devcontainer/compose.yml</code>)。上の一覧にあるパスだけ読める</td></tr></tbody></table>
+<p><code>&#x3C;名前></code> は Prompts として出すスキル (<code>create-flow</code> <code>review-flow</code> <code>generate-code</code> <code>generate-tests</code> <code>import-md</code> <code>rename-screen-ids</code> <code>test-strategy</code>) だけ。Prompt の本文の冒頭にも、この読み方を書いてある (付属ファイルのあるスキル、いまは <code>generate-code</code> と <code>generate-tests</code> だけ)。守りは <a href="../../spec/server-security/">server-security.md</a> の「AI が読む資料と手順」。Prompts を出さない AI クライアント (VS Code の Claude Code 拡張など) では、Resource <code>harmony://skill/&#x3C;名前>/SKILL.md</code> を読めば同じ手順になる (Prompt は SKILL.md の本文と同じ)。外の業務プロジェクトで Harmony を同居させる構成は <a href="../../setup/app-devcontainer-sidecar/">app-devcontainer-sidecar.md</a>。</p>
+<h2 id="開発コンテナの雛形-generate-code-が写した雛形の更新">開発コンテナの雛形 (generate-code が写した雛形の更新)</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>tool</th><th>内容</th></tr></thead><tbody><tr><td><code>designer__get_scaffold_update</code></td><td>開発コンテナの雛形 (generate-code の <code>templates/devcontainer/&#x3C;組合せ>/</code>) の更新の材料 (<strong>読み取りのみ</strong>)。<code>status</code>: <code>current</code> / <code>outdated</code> / <code>no-record</code> / <code>not-applicable</code> (<code>not-applicable</code> には理由の文 <code>reason</code> と種類 <code>reasonCode</code>: <code>tech-stack-undecided</code> / <code>no-scaffold-record</code> / <code>template-missing</code> / <code>image-not-used</code>。<code>designer__get_project_context</code> の <code>scaffold</code> も同じ)、記録の版 <code>recordedVersion</code> といまの版 <code>currentVersion</code>、<code>files[]</code> (<code>template</code>・<code>path</code>・<code>kind</code>: <code>file</code> / <code>section</code>・<code>state</code>: <code>unchanged</code> / <code>template-changed</code> / <code>new-in-template</code> / <code>removed-from-template</code>・<code>base</code> (写したとき。無ければ 2 方向)・<code>app</code> (いまのアプリのファイル)・<code>latest</code>・<code>appEdited</code>・人に見せる差分 <code>diff</code> (いまのアプリ → 新しい雛形) / <code>templateDiff</code> (写したとき → 新しい雛形 = 雛形の変更。base があるとき) / <code>appChanges</code> (写したとき → いまのアプリ = 利用者の手入れ。base があるとき) を unified diff の文字列で。README の節 (<code>kind: section</code>) は、README から切り出した節 <code>appSection</code> (snippet の最初の見出しから、同じか上のレベルの次の見出しの前まで。無ければ null)・見出しの行 <code>sectionHeading</code>・README の中の位置 <code>appSectionRange</code> (<code>startLine</code> / <code>endLine</code>、1 始まり) も返し、差分と <code>appEdited</code> は節で見る)、当て方の手順 <code>guide</code>。中身は変わったファイルだけ・1 ファイル 200KB まで (<code>truncated</code>)。差分は片方が 3000 行を超えると作らず <code>diffTooLarge</code>、200KB を超えると行の境界で切って <code>diffTruncated</code>。ワークスペースが要る。仕様: <a href="../../spec/integration-ops/">integration-ops.md</a> §14</td></tr><tr><td><code>designer__record_scaffold</code></td><td><strong>書き込み</strong>。雛形を写した・更新を当てたあとに、記録 (<code>design/scaffold.json</code>) を「いまの雛形の版」で書き直す (<code>combo?</code> / <code>outDir?</code> / <code>skipped?</code>)。雛形の中身は backend が雛形から読んで記録する。<code>outDir</code> は安全な相対パス、<code>skipped</code> は雛形にあるパスだけ。<strong>当てなかったファイルは必ず <code>skipped</code> に渡す</strong> (渡さないと、そのファイルの「写したときの中身」が最新の雛形に置き換わり、次の更新で手入れと雛形の変更を取り違える)</td></tr></tbody></table>
+<h2 id="机上の実行と指摘の直し方">机上の実行と、指摘の直し方</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>tool</th><th>内容</th></tr></thead><tbody><tr><td><code>designer__walk_flow</code></td><td>処理フローを開始から順に<strong>机上で辿る</strong> (条件は評価しない)。分岐・繰り返しで選ぶ道を <code>choices</code> に並べて渡すと、通る工程・選んだ道・そこまでに定義された変数を返す。<code>choices</code> が足りなければ、そこで止まり (<code>status: awaiting</code>)、選べる道を返す。選び方は番号 (1 始まり。<strong>最優先</strong>)・選択肢の id (<code>b0</code> <code>else</code> <code>enter</code> <code>skip</code> <code>again</code> <code>exit</code>)・ラベルの先頭 (<code>A</code>。1 つに決まるときだけ。複数に当たれば断る)。応答の <code>log</code> は、長いときは先頭と末尾の 150 件ずつだけ (間は件数で知らせる)。画面の「机上演習」と同じ計算 (<code>shared/src/flowWalkthrough.ts</code>)。辿るのは分岐の道・繰り返し・トランザクションの中・配下の工程 (検証の OK / NG 側・承認後・失敗系の副作用の中は辿らない)。5000 工程で止める</td></tr></tbody></table>
+<p><code>designer__check_design</code> の指摘には、機械的な<strong>直し方</strong> (<code>hint</code>) が付く (<code>shared/src/analysis/issueHints.ts</code>。参照の切れ・工程 id の重複・空の条件・レスポンスの不足・スキーマの必須の項目 / 値 / 型 / 余計な項目・設計ファイルの JSON の破損・一覧の食い違い ほか。規則ごとに実際の文言を通す試験がある)。付かない指摘もある。直したら、もう一度 <code>check_design</code>。</p>
+<h2 id="詰まった点の記録">詰まった点の記録</h2>
+<p><code>designer__report_confusion</code> — 資料・スキーマ・tool の説明で詰まった点を残す (<code>topic</code> 必須。<code>detail</code> <code>tool</code> <code>doc</code> <code>expected</code>)。ワークスペースの <code>.harmony-ops/ai-feedback.json</code> に残り、<strong>git には載らない</strong> (500 件まで、古いものから捨てる。文字数の上限あり)。書く tool なので、読み取り専用の接続・プロファイル <code>read</code> には出ない。利用者は <code>npm run ai:feedback -- &#x3C;ワークスペース></code> で、tool ごと・資料ごとに集計して、改善の優先順位に使う。作業を止めずに、短く書く。</p>
+<h2 id="検証だけ変更の差分比較-読み取り専用">検証だけ・変更の差分・比較 (読み取り専用)</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>tool</th><th>内容</th></tr></thead><tbody><tr><td><code>designer__validate_design</code></td><td><strong>保存せずに</strong> (フォルダも作らない)、JSON が合うかを確かめる。<code>processFlow</code> / <code>screen</code> / <code>table</code> はスキーマ、<code>report</code> / <code>businessFlow</code> は検証。作ってから保存する前の確認に使う (<code>dryRun</code> を各 <code>save_*</code> に付ける代わり)</td></tr><tr><td><code>designer__get_changes_since</code></td><td>ある時刻より後に変わった設計ファイル (種類・id・更新時刻)。人が画面で直した分を知る。<code>since</code> は ISO の日時 (省略すると直近 24 時間)。<code>.</code> で始まるフォルダ (<code>.harmony-backups</code> など) は含めない。200 件まで</td></tr><tr><td><code>designer__compare_workspaces</code></td><td>いまのワークスペースと、<strong>登録済み</strong>の別のワークスペース (id またはパス) を、画面・テーブル・処理フロー・業務フロー・帳票の id で比べる (シーケンス・ビュー・汎用定義は比べない)。登録されていないパスは読まない</td></tr></tbody></table>
+<h2 id="呼び出しの共通の決まり-引数時間切れ応答の大きさエラーの-code廃止予定">呼び出しの共通の決まり (引数・時間切れ・応答の大きさ・エラーの code・廃止予定)</h2>
+<p>どの tool にも同じに効く (<code>backend/src/mcpGuard.ts</code>。試験は <code>backend/src/mcpGuard.test.ts</code>)。</p>
+<ul>
+<li>
+<p><strong>引数の「無い・型が違う」</strong>: tool の inputSchema の必須と、最上位の引数の型 (文字列・数値・真偽値・オブジェクト・配列) を、handler に渡す前に確かめる。誤りは <code>&#x3C;tool 名>: 必須の引数がありません: a、b。必須: …。使える引数: …</code> / <code>引数「x」は 文字列 で指定してください (渡されたのは 数値)</code> の形で返す。宣言にない引数は断らない (読まないだけ)。<code>null</code> は「渡した」として各 tool に任せる。数値・真偽値を文字列で渡した呼び出し (<code>"5"</code>・<code>"true"</code>) は断らない (これまで通っていた呼び出しを落とさない。各 tool は、数値・真偽値でなければ既定の値で動く)。id の形・選べる値・入れ子の中身は、各 tool が業務の言葉で確かめる</p>
+</li>
+<li>
+<p><strong>時間切れ</strong>: 1 回の呼び出しが 120 秒 (<code>HARMONY_MCP_TOOL_TIMEOUT_MS</code>。<code>0</code> で無効) たっても終わらなければ、待つのをやめて失敗を返す。<strong>処理は裏で続いていることがある</strong> (途中で止める仕組みは無い)。書き込みの tool が時間切れになったら、同じ呼び出しを繰り返す前に、設計を読み直して反映されたかを確かめる。裏で書き込みが済んだときは、変更の記録 (監査ログ) と画面への知らせは、済んだ時点で残る (ログには <code>tool-late</code> の行)</p>
+</li>
+<li>
+<p><strong>応答の大きさ</strong>: 読み取りの tool の応答が 200 万文字 (<code>HARMONY_MCP_MAX_RESPONSE_CHARS</code>。<code>0</code> で無効) を超えたら、中身の代わりに、絞り込みに使える引数の案内を返す (途中で切った JSON は読めないので、切った中身は返さない)。書き込みの tool の応答は差し替えない (書き込みは済んでいる)</p>
+</li>
+<li>
+<p><strong>エラーの code</strong>: 失敗の文の末尾に <code>[code: &#x3C;CODE>, tool: &#x3C;tool 名>]</code> が付く。文面は直すことがあるが、code は変えない。AI は code で分岐する。McpError のときは <code>data.code</code> / <code>data.tool</code> にも入る</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>code</th><th>意味</th><th>AI の次の手</th></tr></thead><tbody><tr><td><code>INVALID_ARGS</code></td><td>引数の誤り (必須がない・型が違う・値が決まりに合わない)</td><td>文にある引数を直して呼び直す。<code>designer__get_tool_guide</code> で引数を確かめる</td></tr><tr><td><code>UNKNOWN_TOOL</code></td><td>その名前の tool がない</td><td>tools/list か <code>designer__get_tool_guide</code> で名前を確かめる</td></tr><tr><td><code>NOT_ALLOWED</code></td><td>この接続では使えない (読み取り専用・拒否リスト・プロファイル)</td><td>繰り返さず、利用者に接続の設定を確かめてもらう</td></tr><tr><td><code>WORKSPACE_UNSET</code></td><td>ワークスペースが選ばれていない</td><td><code>designer__workspace_list</code> → <code>designer__workspace_open</code></td></tr><tr><td><code>CONFLICT</code></td><td>いまの状態ではできない (編集中のセッションがある・ほかの保存と競合した)</td><td>文にある相手 (編集セッション・保存) を確かめる。編集セッションは <code>editSession__list</code>。利用者の編集中なら、利用者に確かめる</td></tr><tr><td><code>NOT_FOUND</code></td><td>指定した設計・工程などが見つからない</td><td><code>list_*</code> で id を確かめる</td></tr><tr><td><code>TIMEOUT</code></td><td>時間切れ</td><td>上の「時間切れ」</td></tr><tr><td><code>RESPONSE_TOO_LARGE</code></td><td>応答が大きすぎる</td><td>文にある引数で絞る・1 つずつ読む</td></tr><tr><td><code>INTERNAL</code></td><td>上のどれでもない失敗</td><td>文を読む。同じ失敗が続くなら <code>designer__report_confusion</code> で残し、利用者に知らせる</td></tr></tbody></table>
+<p><code>NOT_ALLOWED</code> は、接続の設定 (権限・プロファイル) の確認で断ったときだけ付く。それ以外は、handler が投げた失敗の種類 (JSON-RPC の code) と文から決める。<code>NOT_FOUND</code> と <code>INVALID_ARGS</code> の境目は文で決めるので、「見つからない」が <code>INVALID_ARGS</code> になることがある (どちらも、引数を直して呼び直す)</p>
+</li>
+<li>
+<p><strong>ワークスペースの切り替えと実行中の呼び出し</strong>: 作業先は、呼び出しの最初に 1 回決めて、最後までそれを使う。実行中に画面 (または <code>designer__workspace_open</code>) でワークスペースを切り替えても、その呼び出しの読み書きは、始めたときのワークスペースのまま。次の呼び出しからは、切り替えたあとのワークスペース。続けて書く前に、<code>designer__get_project_context</code> の <code>workspace</code> で作業先を確かめる</p>
+</li>
+<li>
+<p><strong>廃止予定の tool</strong>: tool の定義に <code>deprecated: { since, use?, removeAfter?, note? }</code> を付けると、tools/list の説明の先頭に <code>[廃止予定 (&#x3C;since> から)。代わりに &#x3C;use>]</code> が付き、呼ばれたときは応答の末尾に案内が 1 つ足される (動作は変えない)。消すのは <code>removeAfter</code> を過ぎてから。いま廃止予定の tool は無い</p>
+</li>
+</ul>
+<h2 id="形の崩れた設計と読み取りの-tool">形の崩れた設計と、読み取りの tool</h2>
+<p>設計は途中でも保存でき、一覧であるはずの項目 (工程・カラム・画面項目) が文字や null になっているファイルもある。読み取りの tool は、そのファイルのせいで落ちない (ほかの設計まで読めなくならない)。</p>
+<ul>
+<li>全体を読む tool (<code>check_design</code>・<code>get_design_document</code>・<code>get_test_viewpoints</code> ほか) と、流れを読む tool (<code>list_steps</code>・<code>get_flow_story</code>・<code>analyze_branches</code>・<code>walk_flow</code>・<code>export_arazzo</code>)・テーブルを読む tool (<code>generate_ddl</code>・<code>get_er_diagram</code>・<code>generate_er_mermaid</code>・<code>export_spec</code>)・一覧 (<code>list_business_flows</code>・<code>list_reports</code>) は、<strong>写しを読める形にそろえてから</strong>読む (一覧でないものは空の一覧、一覧の中の項目でないものは捨てる。<code>shared/src/sanitizeDesign.ts</code>)</li>
+<li><strong>崩れは隠さない</strong>: <code>check_design</code> は、原本のファイルを検査して知らせる。画面・テーブル・処理フローはスキーマ違反として、帳票・業務フロー (スキーマの検査の対象でない種類) は「形の違う項目があります (<code>sections[0].fields: 一覧であるはずが、文字</code> …)」として、崩れの場所つきのエラーにする (<code>backend/src/schemaIssues.ts</code> の <code>collectDocShapeIssues</code>)。<code>get_table</code>・<code>get_process_flow</code> などの 1 件を読む tool は、原本のまま返す (AI が崩れた所を見て直せる)。読んだだけでは、ファイルを書き換えない</li>
+<li>業務フロー・帳票で、必ずある一覧 (<code>lanes</code> / <code>steps</code>・<code>sections</code>) が一覧でないファイルは、「読めない」ものとして <code>unreadable</code> に出る (保存のときに求める形と同じ条件)。一覧の中に項目でないもの (null など) が混じっているだけのファイルは、読める (一覧から消さない)</li>
+<li><code>get_er_diagram</code> / <code>generate_er_mermaid</code>: テーブル・カラムは物理名、リレーションは外部キーの制約 (<code>constraints</code> の <code>kind: foreignKey</code>) から出す。制約を張らない外部キー (<code>noConstraint</code>) と、ER 図の配置の論理リレーション (<code>logicalRelations</code>) は「(論理)」として出す (Mermaid では点線。表の名前の付け方は、画面・設計書と同じ <code>erToMermaid</code> に任せる)。<code>export_spec</code> の <code>relations</code> も、同じ読み方 (物理名・制約から)</li>
+</ul>
+<h2 id="一覧の件数制限">一覧の件数制限</h2>
+<p><code>list_designs</code> と <code>list_steps</code> は <code>limit</code> (既定 200 / 工程は 300、最大 1000) と <code>offset</code> を取り、<code>count</code> / <code>total</code>・<code>offset</code>・<code>hasMore</code> を返す。ほかの一覧は、すでに上限がある (<code>search_design</code> 30〜100・<code>get_changes_since</code> 200・取り込みの予行 100)。<code>list_process_flows</code> などの従来の一覧 (文章で返すもの) は変えていない。</p>
+<h2 id="判断した点限界">判断した点・限界</h2>
+<ul>
+<li><strong>tool を種類ごとに増やさず、<code>kind</code> で 1 組にした</strong> (シーケンス・ビュー・ビュー定義・汎用定義)。tool の説明は毎回 AI の文脈に載るため。画面・処理フロー・テーブル・帳票・業務フロー・ページレイアウトの既存の tool は、そのまま</li>
+<li><code>remove_*</code> と <code>delete_*</code> の混在は、名前を変えない (既存の呼び出し・スキル・資料が広く使っている)。新しい tool は <code>delete_*</code> に揃えた</li>
+<li>各 <code>save_*</code> / <code>update_*</code> への <code>dryRun</code> 引数と、更新の応答に「影響を受ける設計」を添えることは、していない。代わりに <code>validate_design</code> (保存前の確認)・<code>edit_steps</code> と取り込みの予行・<code>find_references</code> (影響) を使う</li>
+<li>処理フローの雛形を作る専用の tool は作らない。手順は Prompt <code>create-flow</code> が持ち、HTTP の骨組みは <code>import_openapi</code> が作る</li>
+<li><code>get_changes_since</code> は、ファイルの更新時刻で見る (誰が変えたかは分からない。誰が・なぜは「設計のあゆみ」)</li>
+</ul>
+<h2 id="読み取り専用の-tool">読み取り専用の tool</h2>
+<p><code>HARMONY_MCP_MODE=readonly</code> と、プロファイル <code>read</code> / <code>review</code> で使える。次は何も書かない (試験 <code>designAccess.test.ts</code> が、書く tool を断ることを確かめる): <code>list_designs</code> <code>get_design</code> <code>get_conventions</code> <code>get_tech_stack</code> <code>search_design</code> <code>list_steps</code> <code>get_step</code> <code>get_flow_story</code> <code>analyze_branches</code> <code>get_design_document</code> <code>validate_design</code> <code>get_changes_since</code> <code>compare_workspaces</code> <code>get_tool_guide</code> <code>get_generation_brief</code> <code>check_test_coverage</code> <code>walk_flow</code> <code>check_harmony_update</code> <code>get_scaffold_update</code>。書く tool は <code>save_design</code> <code>delete_design</code> <code>save_conventions</code> <code>save_tech_stack</code> <code>import_ddl</code> <code>import_openapi</code> <code>edit_steps</code>。</p>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

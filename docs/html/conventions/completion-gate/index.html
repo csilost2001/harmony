@@ -36,6 +36,14 @@ title/body に spec path を実際含むものへ絞り込む (search index の 
 </ul>
 <p>CLOSED ISSUE は trace と認めない。<strong>鉄則 0 違反防止</strong> で、closed ISSUE への
 申し送りコメントは誰も読まないため (memory <code>feedback_closed_issue_note_not_trace.md</code>)。</p>
+<h2 id="25-動いていない実行を通さない--skip-の割合-1611">2.5 動いていない実行を通さない — skip の割合 (#1611)</h2>
+<p>E2E の skip の大半 (158 か所のうち 138) は「backend 未起動なら skip」の条件つき。backend が起動に失敗すると、E2E の大半が skip になり、<strong>失敗 0 件のまま通ってしまう</strong>。
+<code>regression-trace-check.mjs</code> は、失敗が無くても、次のときは exit 1 にする (実行の内訳 <code>通過 / skip / 失敗</code> を 1 行出す)。</p>
+<ul>
+<li>1 件も通っていない (全部 skip・対象なし)</li>
+<li>skip が全体の 3 割を超える (<code>--max-skipped-ratio &#x3C;0〜1></code> で変えられる)</li>
+</ul>
+<p>そうなったら、<code>npm run kill</code> のあとにもう一度実行する (自前で起動した backend が残っていると、Playwright が E2E 用の設定で起動できない)。</p>
 <h2 id="3-flake-判定の厳格化--isolation-3x-pass-証跡必須-1346-case-c">3. flake 判定の厳格化 — isolation 3x pass 証跡必須 (#1346 case C)</h2>
 <p>「isolation pass = flake」と判定するには、以下を満たすこと:</p>
 <ol>

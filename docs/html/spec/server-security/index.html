@@ -1,0 +1,240 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>server security</title><meta name="description" content="サーバの守り (Origin・パス・ログのマスク、接続トークン、要求の上限、MCP の権限)"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Overview </div> <ul class="space-y-0.5"> <li> <a href="../../spec/readme/" class="sidebar-link"> Spec Index (README) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ProcessFlow </div> <ul class="space-y-0.5"> <li> <a href="../../spec/process-flow-workflow/" class="sidebar-link"> Overview </a> </li><li> <a href="../../spec/process-flow-variables/" class="sidebar-link"> 変数 </a> </li><li> <a href="../../spec/process-flow-expression-language/" class="sidebar-link"> 式言語 </a> </li><li> <a href="../../spec/process-flow-criterion/" class="sidebar-link"> 条件 (Criterion) </a> </li><li> <a href="../../spec/process-flow-runtime-conventions/" class="sidebar-link"> Runtime 規約 </a> </li><li> <a href="../../spec/process-flow-transaction/" class="sidebar-link"> トランザクション </a> </li><li> <a href="../../spec/process-flow-sla/" class="sidebar-link"> SLA </a> </li><li> <a href="../../spec/process-flow-tier-c/" class="sidebar-link"> Tier-C (高可用) </a> </li><li> <a href="../../spec/process-flow-external-system/" class="sidebar-link"> 外部システム </a> </li><li> <a href="../../spec/process-flow-secrets/" class="sidebar-link"> Secrets </a> </li><li> <a href="../../spec/process-flow-env-vars/" class="sidebar-link"> 環境変数 </a> </li><li> <a href="../../spec/process-flow-ai-step-kind/" class="sidebar-link"> AI step kind </a> </li><li> <a href="../../spec/process-flow-testing/" class="sidebar-link"> Testing </a> </li><li> <a href="../../spec/process-flow-maturity/" class="sidebar-link"> 成熟度 (maturity) </a> </li><li> <a href="../../spec/process-flow-extensions/" class="sidebar-link"> 拡張機構 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Schema </div> <ul class="space-y-0.5"> <li> <a href="../../spec/schema-governance/" class="sidebar-link"> Governance (最重要) </a> </li><li> <a href="../../spec/schema-design-principles/" class="sidebar-link"> 設計原則 </a> </li><li> <a href="../../spec/schema-v3-design/" class="sidebar-link"> V3 設計記録 </a> </li><li> <a href="../../spec/spec-package/" class="sidebar-link"> @harmony/spec package </a> </li><li> <a href="../../spec/schema-audit-2026-04-27/" class="sidebar-link"> 監査記録 (2026-04-27) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Screen / Layout / View </div> <ul class="space-y-0.5"> <li> <a href="../../spec/screen-items/" class="sidebar-link"> 画面項目定義 </a> </li><li> <a href="../../spec/design-payload-storage/" class="sidebar-link"> Design payload storage </a> </li><li> <a href="../../spec/page-layout/" class="sidebar-link"> PageLayout </a> </li><li> <a href="../../spec/view-definition/" class="sidebar-link"> ViewDefinition </a> </li><li> <a href="../../spec/list-common/" class="sidebar-link"> 一覧共通仕様 </a> </li><li> <a href="../../spec/multi-editor-puck/" class="sidebar-link"> マルチエディタ (Puck) </a> </li><li> <a href="../../spec/css-framework-switching/" class="sidebar-link"> CSS framework 切替 </a> </li><li> <a href="../../spec/generic-definition-layer/" class="sidebar-link"> 汎用定義レイヤ </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Workspace / Edit Session </div> <ul class="space-y-0.5"> <li> <a href="../../spec/workspace/" class="sidebar-link"> Workspace </a> </li><li> <a href="../../spec/workspace-multi/" class="sidebar-link"> マルチワークスペース </a> </li><li> <a href="../../spec/edit-session-draft/" class="sidebar-link"> Edit session draft </a> </li><li> <a href="../../spec/edit-session-protocol/" class="sidebar-link"> Edit session protocol </a> </li><li> <a href="../../spec/collab-presence/" class="sidebar-link"> 協業 presence (一部 obsolete) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Plugin / Extension </div> <ul class="space-y-0.5"> <li> <a href="../../spec/plugin-system/" class="sidebar-link"> プラグインシステム </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Code Generation / Testing </div> <ul class="space-y-0.5"> <li> <a href="../../spec/code-generation/" class="sidebar-link"> コード生成 </a> </li><li> <a href="../../spec/conversion-guideline-for-ai/" class="sidebar-link"> AI 変換ガイドライン </a> </li><li> <a href="../../spec/react-exporter/" class="sidebar-link"> React Exporter (designer__export_screen) </a> </li><li> <a href="../../spec/e2e-vite-stability/" class="sidebar-link"> E2E Vite 安定性 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Examples </div> <ul class="space-y-0.5"> <li> <a href="../../spec/examples-retail/" class="sidebar-link"> 小売業サンプル </a> </li><li> <a href="../../spec/examples-english-learning/" class="sidebar-link"> 英語学習アプリサンプル </a> </li><li> <a href="../../spec/sample-project-structure/" class="sidebar-link"> サンプル project 構造 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Path / Policy </div> <ul class="space-y-0.5"> <li> <a href="../../spec/path-conventions/" class="sidebar-link"> パス規約 </a> </li><li> <a href="../../spec/draft-state-policy/" class="sidebar-link"> Draft-state policy </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Audit Reports </div> <ul class="space-y-0.5"> <li> <a href="../../spec/_audit-2026-05-17/" class="sidebar-link"> docs/ 監査 (2026-05-17) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Dogfood / Phase Evaluation (Archive) </div> <ul class="space-y-0.5"> <li> <a href="../../spec/phase2-evaluation-2026-04-30/" class="sidebar-link"> Phase 2 評価 </a> </li><li> <a href="../../spec/phase3-evaluation-2026-04-30/" class="sidebar-link"> Phase 3 評価 </a> </li><li> <a href="../../spec/phase4-evaluation-2026-04-30/" class="sidebar-link"> Phase 4 評価 </a> </li><li> <a href="../../spec/dogfood-2026-04-26-finance/" class="sidebar-link"> 金融 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-26-manufacturing/" class="sidebar-link"> 製造 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-27-logistics-create-flow-validation/" class="sidebar-link"> 物流 create-flow 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-27-phase4-retail-validation/" class="sidebar-link"> Phase 4 retail 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-29-phase2-validator-audit/" class="sidebar-link"> Phase 2 validator audit </a> </li><li> <a href="../../spec/dogfood-2026-04-30-phase2-healthcare-welfare/" class="sidebar-link"> Phase 2 医療/福祉 </a> </li><li> <a href="../../spec/dogfood-2026-05-04-english-learning/" class="sidebar-link"> 英語学習 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-05-05-multi-editor-puck/" class="sidebar-link"> マルチエディタ dogfood </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="サーバのセキュリティ設定">サーバのセキュリティ設定</h1>
+<p>backend (port 5179、MCP + WebSocket + HTTP) の、接続・要求・AI の権限の守り。既定は従来どおり (ローカルで自分だけが使う前提)。共有の環境・ポートを公開する環境では、以下の環境変数で絞る。</p>
+<h2 id="すでにあるもの">すでにあるもの</h2>
+<ul>
+<li><strong>Origin / Host の検査</strong> (<code>security/originCheck.ts</code>): WebSocket・HTTP とも、許可した Origin (localhost の画面) と、loopback からの接続だけを通す (DNS rebinding・他サイトからの接続を防ぐ)。WSL2 / Docker の経路のため待ち受けは <code>0.0.0.0</code></li>
+<li><strong>パスの検査</strong> (<code>security/idValidator.ts</code>): id・名前・種類・履歴 ID を、パスに使う前に検査。保存層でも <code>assertPathContained</code>。ランダム入力のテスト (<code>security/pathFuzz.test.ts</code>) で、ワークスペースの外に触れないことを見張る</li>
+<li><strong>ログのマスク</strong> (<code>serverLog.ts</code>): API キー・Bearer・<code>?token=</code>・パスワード・接続トークンをログに残さない。保持は既定 7 日 (<code>DESIGNER_LOG_RETENTION_DAYS</code> で変更)</li>
+<li><strong><code>/health</code></strong>: 稼働の確認 (loopback 以外には <code>{status:"ok"}</code> だけ)</li>
+</ul>
+<h2 id="接続トークン-任意">接続トークン (任意)</h2>
+<p><code>HARMONY_AUTH_TOKEN=&#x3C;文字列></code> を付けて backend を起動すると、トークンを持たない接続を拒否する (HTTP は 401、WebSocket は close 1008 <code>Unauthorized</code>)。未設定なら認証なし。</p>
+<ul>
+<li>HTTP (MCP など): <code>Authorization: Bearer &#x3C;トークン></code> (<code>.mcp.json</code> の <code>headers</code> に書く)。HTTP は <code>?token=</code> を<strong>受けない</strong> (URL がログ・履歴に残りやすいため)</li>
+<li>WebSocket (画面): 接続 URL の <code>?token=&#x3C;トークン></code> (ブラウザの WebSocket はヘッダーを付けられないため、ここだけ受ける)。画面は、拒否されると<strong>トークンを聞く</strong>入力を出し、このブラウザの localStorage (<code>harmony.authToken</code>) にだけ保存する (設計データ・サーバには送らない)</li>
+<li><code>/health</code> と画面の静的ファイル (<code>HARMONY_STATIC_DIR</code>) は、トークンなしで見える (画面を開くため)。設計データ・MCP・WebSocket は、トークンが要る</li>
+<li>比較は、時間で推測されない方法 (<code>timingSafeEqual</code>)</li>
+<li><strong>総当たりへの対策</strong>: 同じ送信元から、違うトークンが 5 回 (60 秒の窓) を超えて続くと、その送信元への<strong>失敗の応答</strong>を倍々で遅くする (最大 5 秒)。<strong>締め出さない</strong> (リバースプロキシ・Docker のポート転送の背後では、全利用者が同じ送信元に見えるため、締め出すと、違うトークンを送るだけで、正しいトークンを持つ全員を断てる)。正しいトークンの要求は遅らせない。トークンが無い要求 (画面を開いただけ) は数えない。トークンは、推測できない長さ (32 文字以上の乱数) にする (短いと、起動時に警告を出す)。遅らせるのは「単純な総当たりを遅くする」ためで、並列の接続では効かない。強さの元は、トークンの長さ</li>
+</ul>
+<h2 id="要求の上限">要求の上限</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>設定</th><th>既定</th><th>内容</th></tr></thead><tbody><tr><td><code>HARMONY_MAX_WS_PAYLOAD_BYTES</code></td><td>32 MiB</td><td>WebSocket の 1 メッセージ。超えると接続を切る (ws の <code>maxPayload</code>)</td></tr><tr><td><code>HARMONY_MAX_HTTP_BODY_BYTES</code></td><td>8 MiB</td><td>HTTP の 1 リクエストの本文。<code>Content-Length</code> が超えれば 413。chunked 転送 (Content-Length なし) は、本文を読みながら数えて打ち切る (<code>readLimitedBody</code>。AI 命名のルートで使用)。MCP の SDK は別に 4 MB で打ち切る</td></tr><tr><td><code>HARMONY_MAX_WS_REQUESTS_PER_10S</code></td><td>3000</td><td>1 つの接続が 10 秒間に出せる要求の数。超えた要求は「要求が多すぎます」で断る (単一スレッドの backend が占有されないように)</td></tr></tbody></table>
+<p>不正な値 (正の整数でない) は、既定に戻る。</p>
+<h2 id="ai-mcp-の権限">AI (MCP) の権限</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>設定</th><th>内容</th></tr></thead><tbody><tr><td><code>HARMONY_MCP_MODE=readonly</code></td><td>読み取りの tool だけを使える (設計を読む・点検する用途)。書き込み・削除・改名・保存・編集セッションの作成はできない。tools/list にも出ない。<code>designer__workspace_open</code> は通る (新規作成の <code>init: true</code> を除く)</td></tr><tr><td><code>HARMONY_MCP_DENY=a,b</code></td><td>使わせない tool の名前 (<code>designer__</code> は省略できる。例: <code>remove_table,rename_entity</code>)</td></tr></tbody></table>
+<p>読み取りの tool は、<strong>許可リスト</strong> (<code>security/mcpAccess.ts</code> の <code>READ_ONLY_TOOLS</code>) で決める。名前の規則では決めない (将来 <code>get_</code> で始まる書き込みの tool が増えても、読み取り専用の環境で通ってしまわないように、足すときに 1 件ずつ中身を確かめて足す)。リストに無い tool は、読み取り専用では使えない。リストはテスト (<code>hardening.test.ts</code>) でも固定している。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>設定</th><th>内容</th></tr></thead><tbody><tr><td><code>HARMONY_MCP_PROFILE</code></td><td>AI に見せる tool の絞り込み (下の節。権限ではない)</td></tr><tr><td><code>HARMONY_DOCS_DIR</code></td><td>Resources / Prompts が資料 (<code>docs/spec</code>・<code>schemas/v3</code>・<code>ai-skills</code>) を探す場所。既定はリポジトリの根。見つからなければ警告を出して既定へ戻る</td></tr></tbody></table>
+<h2 id="書き込みが絶対にできない入口-mcp-readonly">書き込みが絶対にできない入口 (<code>/mcp-readonly</code>)</h2>
+<p><code>http://localhost:5179/mcp-readonly</code> は、<code>/mcp</code> と同じ tool を、<strong>読み取りだけ</strong>で出す入口。顧客のレビュー用の AI など、書き込みが起きてはならない接続に使う。</p>
+<ul>
+<li>環境変数 <code>HARMONY_MCP_MODE</code> が <code>full</code> でも、プロファイル (<code>?profile=flow</code> など) を重ねても、読み取り専用のまま (緩められない)。書く tool は一覧に出ず、呼んでも断られる。<code>workspace_open</code> の <code>init: true</code> (新規作成) も断る</li>
+<li>読む tool・Resources・Prompts は使える。接続トークン (<code>HARMONY_AUTH_TOKEN</code>)・Origin の検査は <code>/mcp</code> と同じ</li>
+<li><strong>ワークスペースの切り替え (<code>workspace_open</code> / <code>workspace_close</code>) も使わせない</strong>: 設計は変えないが、最近開いた一覧・ほかの画面への通知という共有の状態を変えるため。作業するワークスペースは、接続の側で決まる (固定モード <code>DESIGNER_DATA_DIR</code>、または画面で開いているもの)。一覧・状態・検査 (<code>workspace_list</code> <code>workspace_status</code> <code>workspace_inspect</code>) は使える</li>
+<li><strong>権限の分離ではない</strong>: 同じ接続トークンで <code>/mcp</code> にも入れる。「書き込みが絶対にできない」のは、<strong>この入口を通る接続</strong>が、書く tool を持たない (一覧にも出ず、呼んでも断る) という意味。AI に <code>/mcp</code> の URL を渡さないこと、書ける接続が要らない環境では <code>HARMONY_MCP_MODE=readonly</code> と固定モード (<code>DESIGNER_DATA_DIR</code>) を併せて使うこと</li>
+<li><code>?detail=brief</code> / <code>?profile=read</code> は重ねられる</li>
+<li>試験: <code>backend/src/aiAids.test.ts</code></li>
+</ul>
+<h2 id="ai-に見せる-tool-の絞り込み-プロファイル">AI に見せる tool の絞り込み (プロファイル)</h2>
+<p>tool は 100 個を超え (144 個、<code>tools/list</code> の応答で約 93KB)、説明が毎回 AI の文脈に載る。作業の種類に合う tool だけを見せると、AI は選び間違えにくく、読む量も減る。<strong>権限の仕組みではない</strong> (権限は上の <code>HARMONY_MCP_MODE</code> / <code>HARMONY_MCP_DENY</code>。両方が掛かる)。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>指定</th><th>見える tool</th><th>数 (KB)</th><th><code>detail=brief</code> の KB</th></tr></thead><tbody><tr><td>未指定 / <code>full</code></td><td>すべて</td><td>144 (93)</td><td>58</td></tr><tr><td><code>flow</code></td><td>処理フローを作る・直す (+ 画面・テーブルを読む)</td><td>77 (55)</td><td>32</td></tr><tr><td><code>table</code></td><td>テーブルを作る・直す (DDL・ER・テストデータ)</td><td>62 (43)</td><td>26</td></tr><tr><td><code>screen</code></td><td>画面・画面項目・ページレイアウト (+ 処理フロー・テーブルを読む)</td><td>77 (51)</td><td>31</td></tr><tr><td><code>doc</code></td><td>業務フロー・帳票・シーケンス・ビュー・汎用定義・規約・技術スタック・拡張を作る・直す</td><td>82 (53)</td><td>33</td></tr><tr><td><code>maint</code></td><td>保守 (一括保存・版の復旧・登録簿の修復・スキーマ移行・パック・ワークスペースの削除)</td><td>46 (33)</td><td>19</td></tr><tr><td><code>review</code></td><td>読み取り + レビューの指摘・コメント・マーカー</td><td>73 (43)</td><td>27</td></tr><tr><td><code>read</code></td><td>読み取りだけ (書き込みの tool とマーカーの書き込みは出ない。<code>workspace_open</code> の <code>init: true</code> も断る)</td><td>68 (38)</td><td>24</td></tr></tbody></table>
+<ul>
+<li>指定の方法: 接続の URL <code>http://localhost:5179/mcp?profile=flow</code>(カンマで複数: <code>?profile=flow,table</code> は和集合)、または環境変数 <code>HARMONY_MCP_PROFILE</code>。URL が優先</li>
+<li><code>flow</code> <code>table</code> <code>screen</code> <code>doc</code> には、設計を直す共通の操作 (生成の記録 <code>record_generation</code>・改名・参照の付け替え・版を戻す) も入る。<strong>すべての tool は、どれかのプロファイルに入る</strong> (試験が見張る)</li>
+<li><code>read</code> / <code>review</code> だけの接続は、<code>workspace_open</code> の <code>init: true</code> (フォルダと <code>harmony.json</code> の新規作成) も断る</li>
+<li>空の <code>?profile=</code> は未指定として扱う (環境変数 <code>HARMONY_MCP_PROFILE</code> を使う)。環境変数に知らない名前を入れると、全接続が 400 になる</li>
+<li>どのプロファイルにも入る土台: ワークスペースの操作・<code>get_project_context</code>・<code>check_design</code>・<code>analyze_design</code>・<code>find_references</code>・マーカーを読む・版の一覧・タブの操作 (<code>read</code> 以外は、マーカーの書き込みも)</li>
+<li>絞った接続は、一覧に出ない tool を呼んでも断る (名前を知っていても使えない。AI と利用者が、見えているものを同じにするため)。知らないプロファイル名は、接続を 400 で断る</li>
+<li>KB は 2026-10-24 の実測 (<code>tools/list</code> の応答の、UTF-8 のバイト数。日本語は 1 文字 3 バイトなので、文脈に載る量の目安になる。注釈を含む)。tool が増えれば変わる。規則 (<code>security/mcpProfiles.ts</code>) の各行がいまの tool に当たっていること、<code>read</code> に書き込みの tool がないことは、試験 (<code>mcpServer.test.ts</code>) が見張る</li>
+</ul>
+<h2 id="tool-の説明を短くする-detailbrief-と注釈">tool の説明を短くする (<code>detail=brief</code>) と、注釈</h2>
+<ul>
+<li><strong><code>?detail=brief</code></strong> (または環境変数 <code>HARMONY_MCP_DETAIL=brief</code>。URL が優先): <code>tools/list</code> の説明を最初の 1 文にし、引数の説明 (<code>description</code>) を省く。型・必須・列挙・注釈は残る。ただし、保存の既定が予行の tool の <code>apply</code> と、使い方が説明にしかない <code>edits</code> の説明は残し、説明に「既定は予行」を足す。説明の最初の 1 文は、括弧の中の「。」では切らない。<strong>全 tool で約 4 割減 (93KB → 58KB)</strong>。詳しく知りたい tool は <strong><code>designer__get_tool_guide</code></strong> (<code>name</code> を指定。完全な説明・引数・注釈・入っているプロファイル。省略すると名前の一覧) で引く。<code>?profile=</code> と重ねられる (<code>?profile=flow&#x26;detail=brief</code>)。知らない値は 400</li>
+<li><strong>注釈</strong> (<code>annotations</code>): 全 tool に付く。<code>readOnlyHint</code> (読み取り専用の許可リストと同じ。ただし、画面の表示・作業の状態を変える <code>open_tab</code> <code>close_tab</code> <code>switch_tab</code> <code>navigate_screen</code> <code>workspace_open</code> <code>workspace_close</code> は false — <code>init: true</code> の新規作成や <code>force: true</code> の破棄が、「読むだけは確認なしで許可」の環境で通らないように)・<code>destructiveHint</code> (足すだけの <code>add_*</code> などは false、上書き・削除は true)・<code>idempotentHint</code> (同じ引数で繰り返しても結果が変わらない <code>save_*</code> <code>update_*</code> <code>delete_*</code> など)・<code>openWorldHint: false</code>。AI の実行環境が、読むだけの tool を確認なしで許可するなどに使う。注釈が増える分 <code>tools/list</code> は約 11KB 大きくなる</li>
+<li><strong>呼び出しの記録</strong>: tool を呼ぶたびに、サーバのログ (<code>logs/harmony-mcp-YYYY-MM-DD.log</code>。保持は既定 7 日) に 1 行 <code>{ category: "mcp", tool, ok, ms, error? }</code> を残す。<strong>引数と結果は残さない</strong>。残るのは tool の名前 (80 文字まで)・成否・時間と、失敗したときの文の先頭 120 文字だけ (失敗の文には、id・パスが入り得る。トークンなどの秘密はマスクされる)。断られた呼び出し (読み取り専用・プロファイル) も残る。集計は <code>npm run mcp:report [-- --days 7]</code> — tool ごとの回数・失敗率・p50 / p95 と、多い失敗。5 回以上呼ばれて 3 割以上失敗する tool は、説明・資料が分かりにくい可能性として挙げる</li>
+<li><strong>エラーの直し方</strong>: 失敗の文に <code>直し方: …</code> を添える (id の形・一覧で確かめる tool・ワークスペースの探し方・保存前の <code>validate_design</code>)。すでに案内のある文、設計の id と関係のない「見つかりません」(git・履歴・通知先など) には足さない</li>
+<li><code>designer__get_tool_guide</code> は、<code>HARMONY_MCP_DENY</code> で拒否した tool・読み取り専用で使えない tool を、一覧にも詳細にも出さない</li>
+</ul>
+<h2 id="ai-が読む資料と手順-resources-と-prompts">AI が読む資料と手順 (Resources と Prompts)</h2>
+<p>tool とは別に、AI が自分で探して読めるようにする。<strong>読み取り専用</strong>。</p>
+<ul>
+<li><strong>接続時の案内</strong> (<code>initialize</code> の <code>instructions</code>): 最初に <code>designer__get_project_context</code> を呼ぶこと、資料の入口、直したら <code>check_design</code> を 0 件にすること、schema は設計者の判断であること</li>
+<li><strong><code>designer__get_project_context</code></strong> (読み取りの tool): 設計全体の要約。プロジェクト名・技術スタック・件数・種類ごとの設計の id と名前 (既定 60 件まで。<code>limit</code> で 500 まで)・規約の数・未解決のマーカー (人から AI への指示・質問、先頭 10 件)・次に使う tool と資料。工程やカラムの中身は載せない</li>
+<li><strong>Resources</strong>: <code>harmony://docs/&#x3C;名前></code> (<code>ai-index</code> <code>glossary</code> <code>codemap</code> <code>recipes</code> <code>patterns</code> <code>decisions</code> の許可リスト)・<code>harmony://decisions/&#x3C;名前></code> (設計判断の記録)・<code>harmony://spec/&#x3C;名前>/sections</code> と <code>harmony://spec/&#x3C;名前>/&#x3C;n></code> (大きな仕様書を章ごとに読む。0 = 前書き)・<code>harmony://spec/schema-index</code> (スキーマの索引)・<code>harmony://project/context</code> (上と同じ。tool と同じ権限・プロファイルで守る — <code>HARMONY_MCP_DENY=get_project_context</code> なら読めない)・<code>harmony://docs/ai-index</code> (<a href="https://github.com/csilost2001/harmony/blob/main/docs/AI-INDEX.md">AI-INDEX.md</a>)・<code>harmony://spec/index</code> (仕様書の索引 <code>docs/spec/index.json</code>)・<code>harmony://spec/&#x3C;名前></code> (仕様書)・<code>harmony://schema/index</code> と <code>harmony://schema/&#x3C;種類></code> (JSON Schema)・<code>harmony://schema/&#x3C;種類>/&#x3C;定義名></code> (定義 1 つと、それが参照する定義だけ — 処理フローのスキーマ 92KB を、必要な部分だけ読む。工程 26 種類のような大きな union は中身まで辿らず、名前だけ示す)。<code>resources/list</code> に全部が出る (仕様書は状態と要約つき。Prompts として出すスキルのうち SKILL.md があるものすべての付属ファイルの一覧 <code>harmony://skill/&#x3C;名前>/files</code> も含む。SKILL.md だけのスキルの分も出る)</li>
+<li><strong>スキルの付属ファイル</strong>: <code>harmony://skill/&#x3C;名前>/files</code> (一覧) と <code>harmony://skill/&#x3C;名前>/&#x3C;パス></code> (1 ファイル。パスは複数の階層)。Prompts の本文が参照する <code>ai-skills/&#x3C;名前>/templates/**</code>・<code>golden-examples/**</code> を、リポジトリを持たない外の業務プロジェクトから読むため。守り: ① <code>&#x3C;名前></code> は Prompts として出すスキル (下記) だけ ② フォルダは lstat 相当で辿り、シンボリックリンクは (ファイルもフォルダも) 辿らない・一覧に載せない ③ 読むのは「列挙した一覧にあるパスと完全一致」したときだけ (URI の文字列をパスに直接使わない。<code>..</code>・絶対パス・一覧にないパスは断る) ④ 上限: 2000 件・深さ 12・1 ファイル 1 MiB (超えたものは載せず、一覧の <code>note</code> に件数を書く) ⑤ NUL を含むファイルはテキストでないとして断る。mimeType は拡張子から (<code>.md</code> markdown・<code>.json</code> json・他は text/plain)。使い方: <a href="../../spec/mcp-design-access/">mcp-design-access.md</a></li>
+<li><strong>Prompts</strong>: 設計の作成・点検用のスキルだけ — <code>create-flow</code> <code>review-flow</code> <code>generate-code</code> <code>generate-tests</code> <code>import-md</code> <code>rename-screen-ids</code> <code>test-strategy</code>。リポジトリの開発用 (<code>issues</code> <code>review-pr</code> <code>publish-*</code> など) は出さない。引数は <code>arguments</code> に 1 本の文字列 (スキルの <code>$ARGUMENTS</code> に入る)</li>
+<li><strong>安全</strong>: 読めるのは、ディレクトリの中身から作った許可リストにある名前だけ。URI の中の名前を、パスに直接使わない (<code>..</code> やパスの区切りは、断る)。資料が同梱されていない配置 (<code>HARMONY_DOCS_DIR</code> も見つからない) では、資料の一覧は <code>project/context</code> だけになる</li>
+<li><strong>資料の置き場</strong>: リポジトリの根 (<code>docs/AI-INDEX.md</code>・<code>docs/spec</code>・<code>schemas/v3</code>・<code>ai-skills</code>)。配布 image では、Dockerfile がこれらを <code>/app</code> に同梱する。別の場所に置くなら <code>HARMONY_DOCS_DIR</code></li>
+</ul>
+<h2 id="古い画面の検知-版の食い違い">古い画面の検知 (版の食い違い)</h2>
+<p>配布 image を新しい版に差し替えても、開きっぱなしのブラウザのタブは古い画面のままサーバにつながる。古い画面は、ワークスペースの開き方などが新しいサーバと食い違い、AI が閉じたワークスペースを古いタブが開き直す、といった不整合を起こす (#1572)。</p>
+<ul>
+<li><strong>版の識別子</strong>: <code>vite build</code> のたびに 1 つ作る ID (時刻 + 乱数)。画面のバンドルに <code>__HARMONY_BUILD_ID__</code> として埋め込み、<code>dist/build-id.txt</code> にも書く。同じ dist から出た画面とサーバは、必ず同じ値になる</li>
+<li><strong>サーバ側</strong>: <code>HARMONY_STATIC_DIR/build-id.txt</code> を読んで自分の版とする (<code>backend/src/buildId.ts</code>)。静的配信なし (dev) やファイルが無い・空・不正な形のときは版なし。WebSocket の <code>register</code> を受けたら <code>{ "type": "registered", "buildId": "…" }</code> を返す (版なしなら <code>buildId</code> を省く)。<code>/health</code> の詳細 (loopback のみ) にも <code>buildId</code> が出る</li>
+<li><strong>画面側</strong>: <code>registered</code> の <code>buildId</code> を自分の ID と比べる (<code>frontend/src/utils/buildVersion.ts</code>)。<strong>両方あって違うときだけ</strong>古い画面とする。dev・単体テスト (画面の ID なし) やサーバが版を持たないときは比べない</li>
+<li><strong>古い画面の間</strong>: 画面上部に「Harmony が更新されました。再読み込みしてください」と再読み込みボタンのバナーを出し、ルーティングの見張りの <code>workspace.open</code> (初回の復元と URL に合わせた切替) を発行しない。再読み込みで新しい画面になれば解消する</li>
+<li>自動で再読み込みはしない (編集中の内容を失わせないため)。ID は秘密ではない (<code>build-id.txt</code> は画面の静的ファイルとして、トークンなしで見える)</li>
+</ul>
+<h2 id="限界-正直に">限界 (正直に)</h2>
+<ul>
+<li>WebSocket の 1 メッセージが上限を超えると、接続が切れる (close 1009)。画面は再接続するが、そのとき超えた内容を保存できていない (20 MB を超える設計 JSON は、健全性の検査でも「大きすぎる」と知らせる)。上限は <code>HARMONY_MAX_WS_PAYLOAD_BYTES</code> で上げられる</li>
+<li>通信は暗号化しない (<code>ws://</code> / <code>http://</code>)。公開するなら、前段にリバースプロキシ (TLS) を置く</li>
+<li>接続トークンは 1 つの共通の値。利用者ごとの権限・監査はない ([ロードマップ] 第 5 弾)</li>
+<li>待ち受けは <code>0.0.0.0</code> のまま (WSL2 の経路のため)。外に公開しない環境では、ファイアウォール・コンテナの公開ポートの設定で絞る</li>
+</ul>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

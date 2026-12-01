@@ -13,16 +13,19 @@
 <strong>ルート</strong>: <code>/w/:wsId/table/edit/:tableId</code>
 <strong>種別</strong>: マルチインスタンスタブ</p>
 </blockquote>
+<blockquote>
+<p><strong>実画面で確認した日</strong>: 2026-10-17 — 一覧からの開き方・「カラム追加」「表から貼り付け」「保存」の操作 (備品・貸出の 2 テーブルを作って確認)</p>
+</blockquote>
 <h2 id="概要">概要</h2>
 <p>テーブル (Table) の <strong>カラム定義 / インデックス / 外部キー / 制約</strong> を編集する。DDL 生成 (<code>/generate-code</code>) / ER 図 (<code>/table/er</code>) の入力となる中核画面。一覧 UI 共通仕様準拠で、カラムも <code>useListSort</code> / <code>useListFilter</code> / 並び替え可能。</p>
 <h2 id="到達経路">到達経路</h2>
 <ul>
-<li>テーブル一覧 (<code>/table/list</code>) → カード / 行クリック</li>
+<li>テーブル一覧 (<code>/table/list</code>) → カード / 行を<strong>ダブルクリック</strong>。「作成して編集」で作った直後は、そのまま編集中の状態で開く</li>
 <li>ER 図 (<code>/table/er</code>) → エンティティクリック (将来)</li>
 <li>直接 URL: <code>/w/&#x3C;wsId>/table/edit/&#x3C;tableId></code></li>
 </ul>
 <h2 id="画面構成">画面構成</h2>
-<p><img alt="テーブル定義編集" loading="lazy" decoding="async" fetchpriority="auto" width="1280" height="720" src="../../../_astro/01-default.C5U1nacL_1fcgJH.webp" ></p>
+<p><img alt="テーブル定義編集" loading="lazy" decoding="async" fetchpriority="auto" width="1440" height="900" src="../../../_astro/01-default.BRLdIIPE_nEQwK.webp" ></p>
 <h3 id="主要エリア">主要エリア</h3>
 <ol>
 <li><strong>EditorHeader</strong> — テーブル名 + id 変更 + 保存 + 編集モード</li>
@@ -97,7 +100,12 @@
 
 
 
-<table><thead><tr><th>操作</th><th>手段</th><th>結果</th></tr></thead><tbody><tr><td>カラム追加</td><td>「カラム追加」</td><td>末尾に新規行、inline 編集</td></tr><tr><td>カラムをまとめて追加 (Excel から)</td><td>「表から貼り付け」、または Excel の表をコピーして画面の上で <code>Ctrl+V</code> (入力欄の中は、ふつうの貼り付け)</td><td>Excel・スプレッドシートの表 (タブ / カンマ区切り) を貼り付け、プレビューを見て追加。1 行目が見出し (物理名・表示名・データ型・長さ・NOT NULL・PK・UK・連番・デフォルト・備考) なら列の順は自由、なければこの順。型は <code>VARCHAR(100)</code> <code>int</code> <code>文字列</code> などの書き方を読む。既にある物理名の行は、既定では追加せず、「更新する」を選ぶと表にある項目だけを書き換える。ダイアログの「いまのカラムを、この形式の表としてコピー」で、いまの定義を Excel へ持ち出して編集し、貼り戻せる (既にある行は、「更新する」を選ぶと、表にある項目だけが書き換わる)</td></tr><tr><td>定義を Excel 用にコピー</td><td>ヘッダー右の表のアイコン</td><td>カラムを、貼り付け用と同じ形式 (見出し付き・タブ区切り) でコピー。Excel へ貼って編集できる。隣のクリップボードのアイコンは Markdown としてコピー</td></tr><tr><td>カラム編集</td><td>行のセルクリック</td><td>inline 編集モード</td></tr><tr><td>FK 追加</td><td>「外部キー」タブ → 「追加」</td><td>参照テーブル / カラム選択</td></tr><tr><td>Index 追加</td><td>「インデックス」タブ → 「追加」</td><td>対象カラム / unique / 名前を指定</td></tr><tr><td>カラム並び替え</td><td>行ドラッグ</td><td>renumber</td></tr><tr><td>カラム削除</td><td>行右クリック → 「削除」 / <code>Delete</code></td><td>参照ありは警告</td></tr><tr><td>参照元を見る</td><td>ヘッダー右の「参照元」</td><td>このテーブルを参照している処理フロー・ビューなどを一覧 (閲覧中も使える)</td></tr><tr><td>rename refactor</td><td>右クリック → 「ID 変更…」 / <code>F2</code></td><td>RenameEntityDialog</td></tr><tr><td>保存 / 破棄</td><td><code>Ctrl+S</code> / 「破棄」</td><td>edit-session 経由</td></tr></tbody></table>
+
+
+
+
+
+<table><thead><tr><th>操作</th><th>手段</th><th>結果</th></tr></thead><tbody><tr><td>カラム追加</td><td>「カラム追加」 (閲覧中は押せない。先に「編集開始」)</td><td>末尾に新規行、inline 編集</td></tr><tr><td>カラムを足す (ひな型)</td><td>「テンプレートから追加」</td><td>よく使う列 (作成日時など) をまとめて足す</td></tr><tr><td>カラムをまとめて追加 (Excel から)</td><td>「表から貼り付け」、または Excel の表をコピーして画面の上で <code>Ctrl+V</code> (入力欄の中は、ふつうの貼り付け)</td><td>Excel・スプレッドシートの表 (タブ / カンマ区切り) を貼り付け、プレビューを見て追加。1 行目が見出し (物理名・表示名・データ型・長さ・NOT NULL・PK・UK・連番・デフォルト・備考) なら列の順は自由、なければこの順。型は <code>VARCHAR(100)</code> <code>int</code> <code>文字列</code> などの書き方を読む。既にある物理名の行は、既定では追加せず、「更新する」を選ぶと表にある項目だけを書き換える。ダイアログの「いまのカラムを、この形式の表としてコピー」で、いまの定義を Excel へ持ち出して編集し、貼り戻せる (既にある行は、「更新する」を選ぶと、表にある項目だけが書き換わる)</td></tr><tr><td>定義を Excel 用にコピー</td><td>ヘッダー右の表のアイコン</td><td>カラムを、貼り付け用と同じ形式 (見出し付き・タブ区切り) でコピー。Excel へ貼って編集できる。隣のクリップボードのアイコンは Markdown としてコピー</td></tr><tr><td>カラム編集</td><td>行を選んでから<strong>ダブルクリック</strong> (表の上に「クリックで選択、ダブルクリックで編集」と出る。「表で編集」に切り替えると、セルのクリックでその場で編集)</td><td>inline 編集モード</td></tr><tr><td>FK 追加</td><td>「外部キー」タブ → 「追加」</td><td>参照テーブル / カラム選択</td></tr><tr><td>Index 追加</td><td>「インデックス」タブ → 「インデックスを追加」</td><td>対象カラム / unique / 名前を指定</td></tr><tr><td>カラム並び替え</td><td>行ドラッグ</td><td>renumber</td></tr><tr><td>カラム削除</td><td>行右クリック → 「削除」 / <code>Delete</code></td><td>参照ありは警告</td></tr><tr><td>参照元を見る</td><td>ヘッダー右の「参照元」</td><td>このテーブルを参照している処理フロー・ビューなどを一覧 (閲覧中も使える)</td></tr><tr><td>rename refactor</td><td>右クリック → 「ID 変更…」 / <code>F2</code></td><td>RenameEntityDialog</td></tr><tr><td>保存 / 破棄</td><td><code>Ctrl+S</code> / 「破棄」</td><td>edit-session 経由</td></tr></tbody></table>
 <h2 id="データ前提">データ前提</h2>
 <ul>
 <li><strong>空状態</strong>: カラム 0 件、最低 1 カラム (主キー) を入れた時点で意味を持つ</li>

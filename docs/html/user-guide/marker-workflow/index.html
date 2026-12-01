@@ -8,7 +8,8 @@
 </button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
 🌓
 </button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ユーザーガイド </div> <ul class="space-y-0.5"> <li> <a href="../../user-guide/readme/" class="sidebar-link"> Overview </a> </li><li> <a href="../../user-guide/process-flow-workflow/" class="sidebar-link"> ProcessFlow ワークフロー </a> </li><li> <a href="../../user-guide/marker-workflow/" class="sidebar-link active"> Marker ワークフロー </a> </li><li> <a href="../../user-guide/rename-screen-ids-workflow/" class="sidebar-link"> 画面 ID リネーム </a> </li><li> <a href="../../user-guide/multi-editor-puck-guide/" class="sidebar-link"> マルチエディタ利用 </a> </li><li> <a href="../../user-guide/troubleshooting/" class="sidebar-link"> トラブルシューティング </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="ai-マーカーと-designer-work">AI マーカーと <code>/designer-work</code></h1>
-<p>designer 画面に残した指示・質問・TODO・チャットを Claude Code が読み取り、処理フローを自動編集する仕組みです。</p>
+<p>designer 画面に残した指示・質問・TODO・チャットを Claude Code が読み取り、設計を自動編集する仕組みです。</p>
+<p><strong>どの設計にも付けられます</strong>: 処理フロー・画面・テーブル・ビュー・ビュー定義・シーケンス・ページレイアウト (業務フロー・帳票は、スキーマに置き場がなく、未対応)。マーカーは、設計の <code>authoring.markers</code> に保存され、画面と AI (MCP) が同じ場所を読み書きします。位置は <code>anchor</code> で指します (処理フロー: 工程の id / ほか: <code>$.columns[&#x3C;カラム id>]</code> <code>$.items[&#x3C;項目 id>]</code> など)。</p>
 <h2 id="4-種類のマーカー-kind">4 種類のマーカー (kind)</h2>
 
 
@@ -47,12 +48,13 @@
 
 <table><thead><tr><th>kind</th><th>色</th><th>用途</th><th>AI の対応</th></tr></thead><tbody><tr><td><code>todo</code></td><td>緑</td><td>作業指示 (命令形)</td><td>構造的に編集して resolve</td></tr><tr><td><code>question</code></td><td>紫</td><td>質問 (疑問形)</td><td>chat 返信 marker を追加して resolve</td></tr><tr><td><code>attention</code></td><td>オレンジ</td><td>注意喚起・レビュー依頼</td><td><strong>編集せず</strong> 提案を resolution に書いて resolve</td></tr><tr><td><code>chat</code></td><td>青</td><td>雑談・確認</td><td>chat 返信 marker を追加して resolve</td></tr></tbody></table>
 <h2 id="マーカー追加の-4-経路">マーカー追加の 4 経路</h2>
-<h3 id="a-markerpanel-で直接追加">(A) MarkerPanel で直接追加</h3>
-<p>ProcessFlowEditor を開くと上部に「AI へのマーカー」パネル。kind を選んで body を入力。</p>
+<h3 id="a-マーカーのパネルで直接追加">(A) マーカーのパネルで直接追加</h3>
+<p>各設計の編集画面にある「AI へのマーカー」パネル (テーブルは「マーカー」タブ、画面は画面項目の画面の上部、シーケンス・ビュー・ビュー定義・ページレイアウトは画面の先頭、処理フローは上部)。種類を選び、(位置を選べる設計では) 位置を選び、本文を書く。<strong>Enter で追加、Shift+Enter で改行</strong>。<strong>Ctrl+Alt+M</strong> で、フォーカスのあるカラム・項目について、追加欄を開く。パネルの「<strong>AI に渡す文をコピー</strong>」は、未解決のマーカーを、Claude Code などにそのまま貼れる依頼の文にする。</p>
+<p>画面 (項目) のマーカーは、設計の保存とは別に、<strong>その場で保存</strong>される (AI が並行して足したマーカーを消さないよう、差分だけを重ねて保存する)。ほかの設計は、設計の保存で保存される。</p>
 <h3 id="b-警告から-1-click-起票">(B) 警告から 1-click 起票</h3>
 <p>画面右上「N 警告」バッジをクリック → 詳細パネルの各行「AI に依頼」ボタン。validator コード (UNKNOWN_RESPONSE_REF 等) + path 付きで kind=todo が自動起票される。</p>
 <h3 id="c-step-card-の-3-dots-メニュー">(C) step card の 3-dots メニュー</h3>
-<p>対象 step の右上「…」→「AI に指摘」→ prompt で body 入力。stepId が自動で紐付く。</p>
+<p>対象 step の右上「…」→「AI に指摘」→ ダイアログ (複数行、種類を選べる) で body 入力。stepId が自動で紐付く。工程の見出しにフォーカスがあるとき <strong>Ctrl+Alt+M</strong> でも開く。</p>
 <h3 id="d-外部ツール--api">(D) 外部ツール / API</h3>
 <p>MCP tool <code>designer__add_marker</code> を Claude Code や外部スクリプトから呼ぶ。<code>author: "ai"</code> で AI 側からの返信にも使う。</p>
 <h3 id="e-画面への赤線描画-フリーハンド--261-強化">(E) 画面への赤線描画 (フリーハンド) — #261 強化</h3>
@@ -91,7 +93,15 @@
 
 
 
-<table><thead><tr><th>画面</th><th>表示内容</th></tr></thead><tbody><tr><td>Dashboard の MarkersSummaryPanel</td><td>全体の未解決件数 + kind 別内訳 + 最多 AG ランキング</td></tr><tr><td>処理フロー一覧 (カード / 表)</td><td>各 ProcessFlow の未解決件数を kind 別色分けバッジ (緑/紫/橙/青) で表示。「マーカーありのみ」フィルタで絞り込み</td></tr><tr><td>処理フロー編集 (StepCard)</td><td>各 step ヘッダに未解決 marker の kind 別チップ。どの step に何種類の指摘が集中しているか一目で分かる</td></tr><tr><td>処理フロー編集 (MarkerPanel)</td><td>詳細リスト。kind バッジ + body + 解決/削除ボタン</td></tr></tbody></table>
+
+
+
+
+
+
+
+
+<table><thead><tr><th>画面</th><th>表示内容</th></tr></thead><tbody><tr><td>Dashboard の MarkersSummaryPanel</td><td>全設計の未解決件数 + kind 別・設計の種類別の内訳 + 最も古い未解決の経過日数 + 設計ごとの件数</td></tr><tr><td>マーカー一覧 (メニュー「マーカー (AI への指示)」、<code>/markers</code>)</td><td>全設計のマーカーを古いものから並べる。設計の種類・種類・語・解決済みで絞り込み。選んだものを、メモつきでまとめて解決。「AI に渡す文をコピー」</td></tr><tr><td>テーブル / 画面項目の行</td><td>未解決のマーカーがあるカラム・項目に、件数のバッジ (クリックでパネルを開く)</td></tr><tr><td>処理フロー一覧 (カード / 表)</td><td>各 ProcessFlow の未解決件数を kind 別色分けバッジ (緑/紫/橙/青) で表示。「マーカーありのみ」フィルタで絞り込み</td></tr><tr><td>処理フロー編集 (StepCard)</td><td>各 step ヘッダに未解決 marker の kind 別チップ。どの step に何種類の指摘が集中しているか一目で分かる</td></tr><tr><td>処理フロー編集 (MarkerPanel)</td><td>詳細リスト。kind バッジ + body + 解決/削除ボタン</td></tr></tbody></table>
 <h2 id="スクショ例">スクショ例</h2>
 <ul>
 <li><a href="../ui-screenshots/22-warning-to-marker.png">22-warning-to-marker.png</a> — 警告からの 1-click 起票</li>
@@ -100,12 +110,14 @@
 <h2 id="designer-work-の実行"><code>/designer-work</code> の実行</h2>
 <h3 id="基本">基本</h3>
 <p>新しい Claude Code 窓 (本プロジェクト内で <code>claude</code> 起動) で:</p>
-<pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="plaintext"><code><span class="line"><span>/designer-work &#x3C;processFlowId></span></span></code></pre>
-<p>例: <code>/designer-work cccccccc-0005-4000-8000-cccccccccccc</code></p>
+<pre class="astro-code astro-code-themes github-light github-dark-dimmed" style="background-color:#fff;--shiki-dark-bg:#22272e;color:#24292e;--shiki-dark:#adbac7; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;" tabindex="0" data-language="plaintext"><code><span class="line"><span>/designer-work &#x3C;processFlowId></span></span>
+<span class="line"><span>/designer-work &#x3C;entityType> &#x3C;entityId>     # 例: /designer-work table orders</span></span>
+<span class="line"><span>/designer-work                             # 全設計の未解決マーカーを一望してから、順に</span></span></code></pre>
+<p>例: <code>/designer-work confirm-order</code> / <code>/designer-work table orders</code>。entityType は <code>processFlow</code> <code>screen</code> <code>table</code> <code>view</code> <code>viewDefinition</code> <code>sequence</code> <code>pageLayout</code>。</p>
 <h3 id="動作">動作</h3>
 <p>Claude Code は内部で以下を順次実行:</p>
 <ol>
-<li><code>designer__list_markers(processFlowId, unresolvedOnly=true)</code> で未解決 marker を取得</li>
+<li><code>designer__list_markers(entityType, entityId, unresolvedOnly=true)</code> (処理フローは <code>processFlowId</code> だけでもよい) で未解決 marker を取得。id を指定しないときは <code>designer__find_all_markers</code> で全設計を一望</li>
 <li>各 marker を kind 別に処理:
 <ul>
 <li><code>todo</code> + 命令形 + 範囲明示 → MCP tool で編集 + <code>designer__resolve_marker</code></li>

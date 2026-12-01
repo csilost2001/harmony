@@ -112,9 +112,9 @@
 <li><code>feedback_pr_granularity.md</code> (PR を過度に細かく分けない)</li>
 </ul>
 <h2 id="pr-作成レビューの規約">PR 作成・レビューの規約</h2>
-<p>運用手引き (人間向け): <a href="../../conventions/docs/pr-review-workflow/">docs/pr-review-workflow.md</a></p>
+<p>運用手引き (人間向け): <a href="https://github.com/csilost2001/harmony/blob/main/docs/pr-review-workflow.md">docs/pr-review-workflow.md</a></p>
 <ul>
-<li>PR 作成時は <a href="../../conventions/.github/pull_request_template/"><code>.github/pull_request_template.md</code></a> を<strong>全項目埋める</strong>。不要な項目は削除せず「N/A」と明記 (レビュアーが見落としと区別するため)</li>
+<li>PR 作成時は <a href="https://github.com/csilost2001/harmony/blob/main/.github/pull_request_template.md"><code>.github/pull_request_template.md</code></a> を<strong>全項目埋める</strong>。不要な項目は削除せず「N/A」と明記 (レビュアーが見落としと区別するため)</li>
 <li>「仕様逐条突合 (自己申告)」節は各条項を <code>file:line</code> で<strong>個別に列挙</strong>。「全条項 ✓」の一括表記は不可。大規模実装の完了報告前に仕様を逐条突合すること</li>
 <li>大規模実装 / spec 絡み / UI 影響のある PR は、<strong>別セッション (新しい会話)</strong> で独立レビューを実行し、結果を PR コメントに投稿してからマージ判断する (Claude Code 利用時は <code>/review-pr &#x3C;N></code> スキル、Codex は <code>/codex:review</code>)</li>
 <li><strong>1 ISSUE を複数 PR に分割したケース</strong>は、全 PR マージ後に ISSUE 単位の実装網羅性を監査する (Claude Code: <code>/review-issue &#x3C;N></code>)。PR 単位レビューでは検出できない実装漏れを拾う</li>

@@ -1,0 +1,196 @@
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>ui input reliability</title><meta name="description" content="入力の信頼性・見通し (欄の直下の指摘と直し方・式の書き間違い・近い名前・保存の状態・変更した欄・取り消した内容の通知・取り消せる削除・F8 で次の要確認・目次・直接のリンク・入力専用モード・全角の正規化・操作数の予算)"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+      // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
+      if (localStorage.getItem('theme') === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    </script><link rel="stylesheet" href="../../_astro/_slug_.XtJAgJeQ.css"></head> <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen"> <header class="border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white/85 dark:bg-slate-950/85 backdrop-blur z-20"> <div class="max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4"> <a href="../../" class="font-bold text-lg tracking-tight">Harmony Docs</a> <nav class="hidden md:flex gap-3 text-sm text-slate-600 dark:text-slate-400"> <a href="../../spec/" class="hover:text-slate-900 dark:hover:text-slate-100">仕様書</a> <a href="../../user-guide/" class="hover:text-slate-900 dark:hover:text-slate-100">ユーザーガイド</a> <a href="../../conventions/" class="hover:text-slate-900 dark:hover:text-slate-100">規約</a> <a href="../../setup/" class="hover:text-slate-900 dark:hover:text-slate-100">セットアップ</a> <a href="../../presentation/" class="hover:text-slate-900 dark:hover:text-slate-100">プレゼン</a> </nav> <div class="flex-1"></div> <pagefind-modal-trigger> <button type="button" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800">
+🔍 検索
+</button> </pagefind-modal-trigger> <button type="button" id="theme-toggle" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+🌓
+</button> </div> </header> <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6"> <aside class="w-60 shrink-0 hidden lg:block" data-pagefind-ignore> <nav class="sticky top-20 space-y-3 text-sm"> <div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Overview </div> <ul class="space-y-0.5"> <li> <a href="../../spec/readme/" class="sidebar-link"> Spec Index (README) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> ProcessFlow </div> <ul class="space-y-0.5"> <li> <a href="../../spec/process-flow-workflow/" class="sidebar-link"> Overview </a> </li><li> <a href="../../spec/process-flow-variables/" class="sidebar-link"> 変数 </a> </li><li> <a href="../../spec/process-flow-expression-language/" class="sidebar-link"> 式言語 </a> </li><li> <a href="../../spec/process-flow-criterion/" class="sidebar-link"> 条件 (Criterion) </a> </li><li> <a href="../../spec/process-flow-runtime-conventions/" class="sidebar-link"> Runtime 規約 </a> </li><li> <a href="../../spec/process-flow-transaction/" class="sidebar-link"> トランザクション </a> </li><li> <a href="../../spec/process-flow-sla/" class="sidebar-link"> SLA </a> </li><li> <a href="../../spec/process-flow-tier-c/" class="sidebar-link"> Tier-C (高可用) </a> </li><li> <a href="../../spec/process-flow-external-system/" class="sidebar-link"> 外部システム </a> </li><li> <a href="../../spec/process-flow-secrets/" class="sidebar-link"> Secrets </a> </li><li> <a href="../../spec/process-flow-env-vars/" class="sidebar-link"> 環境変数 </a> </li><li> <a href="../../spec/process-flow-ai-step-kind/" class="sidebar-link"> AI step kind </a> </li><li> <a href="../../spec/process-flow-testing/" class="sidebar-link"> Testing </a> </li><li> <a href="../../spec/process-flow-maturity/" class="sidebar-link"> 成熟度 (maturity) </a> </li><li> <a href="../../spec/process-flow-extensions/" class="sidebar-link"> 拡張機構 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Schema </div> <ul class="space-y-0.5"> <li> <a href="../../spec/schema-governance/" class="sidebar-link"> Governance (最重要) </a> </li><li> <a href="../../spec/schema-design-principles/" class="sidebar-link"> 設計原則 </a> </li><li> <a href="../../spec/schema-v3-design/" class="sidebar-link"> V3 設計記録 </a> </li><li> <a href="../../spec/spec-package/" class="sidebar-link"> @harmony/spec package </a> </li><li> <a href="../../spec/schema-audit-2026-04-27/" class="sidebar-link"> 監査記録 (2026-04-27) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Screen / Layout / View </div> <ul class="space-y-0.5"> <li> <a href="../../spec/screen-items/" class="sidebar-link"> 画面項目定義 </a> </li><li> <a href="../../spec/design-payload-storage/" class="sidebar-link"> Design payload storage </a> </li><li> <a href="../../spec/page-layout/" class="sidebar-link"> PageLayout </a> </li><li> <a href="../../spec/view-definition/" class="sidebar-link"> ViewDefinition </a> </li><li> <a href="../../spec/list-common/" class="sidebar-link"> 一覧共通仕様 </a> </li><li> <a href="../../spec/multi-editor-puck/" class="sidebar-link"> マルチエディタ (Puck) </a> </li><li> <a href="../../spec/css-framework-switching/" class="sidebar-link"> CSS framework 切替 </a> </li><li> <a href="../../spec/generic-definition-layer/" class="sidebar-link"> 汎用定義レイヤ </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Workspace / Edit Session </div> <ul class="space-y-0.5"> <li> <a href="../../spec/workspace/" class="sidebar-link"> Workspace </a> </li><li> <a href="../../spec/workspace-multi/" class="sidebar-link"> マルチワークスペース </a> </li><li> <a href="../../spec/edit-session-draft/" class="sidebar-link"> Edit session draft </a> </li><li> <a href="../../spec/edit-session-protocol/" class="sidebar-link"> Edit session protocol </a> </li><li> <a href="../../spec/collab-presence/" class="sidebar-link"> 協業 presence (一部 obsolete) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Plugin / Extension </div> <ul class="space-y-0.5"> <li> <a href="../../spec/plugin-system/" class="sidebar-link"> プラグインシステム </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Code Generation / Testing </div> <ul class="space-y-0.5"> <li> <a href="../../spec/code-generation/" class="sidebar-link"> コード生成 </a> </li><li> <a href="../../spec/conversion-guideline-for-ai/" class="sidebar-link"> AI 変換ガイドライン </a> </li><li> <a href="../../spec/react-exporter/" class="sidebar-link"> React Exporter (designer__export_screen) </a> </li><li> <a href="../../spec/e2e-vite-stability/" class="sidebar-link"> E2E Vite 安定性 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Examples </div> <ul class="space-y-0.5"> <li> <a href="../../spec/examples-retail/" class="sidebar-link"> 小売業サンプル </a> </li><li> <a href="../../spec/examples-english-learning/" class="sidebar-link"> 英語学習アプリサンプル </a> </li><li> <a href="../../spec/sample-project-structure/" class="sidebar-link"> サンプル project 構造 </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Path / Policy </div> <ul class="space-y-0.5"> <li> <a href="../../spec/path-conventions/" class="sidebar-link"> パス規約 </a> </li><li> <a href="../../spec/draft-state-policy/" class="sidebar-link"> Draft-state policy </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Audit Reports </div> <ul class="space-y-0.5"> <li> <a href="../../spec/_audit-2026-05-17/" class="sidebar-link"> docs/ 監査 (2026-05-17) </a> </li> </ul> </div><div> <div class="font-bold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-3 mb-1.5"> Dogfood / Phase Evaluation (Archive) </div> <ul class="space-y-0.5"> <li> <a href="../../spec/phase2-evaluation-2026-04-30/" class="sidebar-link"> Phase 2 評価 </a> </li><li> <a href="../../spec/phase3-evaluation-2026-04-30/" class="sidebar-link"> Phase 3 評価 </a> </li><li> <a href="../../spec/phase4-evaluation-2026-04-30/" class="sidebar-link"> Phase 4 評価 </a> </li><li> <a href="../../spec/dogfood-2026-04-26-finance/" class="sidebar-link"> 金融 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-26-manufacturing/" class="sidebar-link"> 製造 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-04-27-logistics-create-flow-validation/" class="sidebar-link"> 物流 create-flow 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-27-phase4-retail-validation/" class="sidebar-link"> Phase 4 retail 検証 </a> </li><li> <a href="../../spec/dogfood-2026-04-29-phase2-validator-audit/" class="sidebar-link"> Phase 2 validator audit </a> </li><li> <a href="../../spec/dogfood-2026-04-30-phase2-healthcare-welfare/" class="sidebar-link"> Phase 2 医療/福祉 </a> </li><li> <a href="../../spec/dogfood-2026-05-04-english-learning/" class="sidebar-link"> 英語学習 dogfood </a> </li><li> <a href="../../spec/dogfood-2026-05-05-multi-editor-puck/" class="sidebar-link"> マルチエディタ dogfood </a> </li> </ul> </div> </nav> </aside> <main class="flex-1 min-w-0"> <article class="prose dark:prose-invert max-w-none">   <h1 id="入力の信頼性見通し--仕様書-ui-改善提案-第-5-弾">入力の信頼性・見通し — 仕様書 (UI 改善提案 第 5 弾)</h1>
+<p><strong>Status</strong>: 実装済 (2026-10、ISSUE #1514)
+<strong>関連</strong>: <a href="../../spec/ui-input-assist/">ui-input-assist.md</a> / <a href="../../spec/ui-keyboard/">ui-keyboard.md</a> / <a href="../../spec/ui-direct-manipulation/">ui-direct-manipulation.md</a> / <a href="../../spec/edit-session-draft/">edit-session-draft.md</a></p>
+<p>入力した結果が、合っているか・どこまで保存されているか・戻せるか、を、その場で見えるようにする。<strong>原本は、保存するまで書き換えない</strong> (明示保存モデル)。スキーマは変えない。キー操作の一覧は「?」(<code>utils/shortcuts.ts</code>)。</p>
+<h2 id="1-入力欄の指摘と直し方-8182100">1. 入力欄の指摘と直し方 (#81・#82・#100)</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>対象</th><th>内容</th><th>実装</th></tr></thead><tbody><tr><td>ID・物理名の形式</td><td>画面項目の ID (camelCase)・カラムの物理名 (snake_case) が schema の形式に合わないとき、欄を赤くし (<code>aria-invalid</code>)、直下に理由と、直した値の案 (「<code>bad_name</code> に直す」= 1 クリック) を出す。物理名は直せる。<strong>画面項目の ID は、改名が参照に影響するため、指摘だけ (直すボタンは出さない)</strong></td><td><code>utils/identifierHints.ts</code> / <code>FieldHint.tsx</code></td></tr><tr><td>参照の打ち間違い (#100)</td><td>参照 (<code>@conv.regex.postalcdoe</code> など) の最後の部分が、候補に無く、近い名前 (1〜2 文字違い・入れ替え) があるとき、「近い名前: postalCode」と、1 クリックで直すボタン。<strong>入力が終わった欄 (フォーカスが外れた・開いた直後) だけ</strong>で出す (入力中は、補完の候補と重なるため)。近い名前が無いものは、指摘しない (候補が網羅的でない参照への誤報を避ける)</td><td><code>utils/referenceHints.ts</code> (analyzeReferences) / <code>useReferenceCompletion</code></td></tr><tr><td>式・条件の書き間違い (#82)</td><td>式・条件の欄 (処理フローの実行条件など、<code>ConvCompletionInput</code> に処理フローを渡したもの) で、括弧・引用符の閉じ忘れ・演算子の前後に値が無い・<code>=</code> (代入) の誤り・AND / OR を検出して指摘する。<strong>文法は決めない</strong> (書き間違いの検出だけ。スキーマの範囲内)</td><td><code>analyzeExpression</code></td></tr><tr><td>平文の言い直し (#82)</td><td>単純な条件 (参照と値の比較を <code>&#x26;&#x26;</code> `</td><td></td></tr></tbody></table>
+<p>指摘のある欄 (<code>aria-invalid</code> / <code>.is-invalid</code> / <code>.has-error</code> / <code>.has-warning</code> / <code>data-issue</code>) は、F8 の対象になる (§3)。</p>
+<h2 id="2-保存の状態元に戻す-8384858687">2. 保存の状態・元に戻す (#83・#84・#85・#86・#87)</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>操作</th><th>内容</th><th>実装</th></tr></thead><tbody><tr><td>保存の状態 (#83)</td><td>編集中の保存ボタンのそばに「原本に未反映 / 下書きは 12:03 にサーバへ保存済み」「下書きをサーバへ送れていません」「原本と同じ (12:05 に保存)」。下書きの送信・保存の成功を、RPC の応答から記録する。<strong>自動保存ではない</strong></td><td><code>store/saveStatus.ts</code> / <code>EditModeToolbar.tsx</code> / <code>mcpBridge.ts</code></td></tr><tr><td>変更した欄 (#84)</td><td><strong>カラムの「表で編集」</strong>: 保存した (読み込んだ) 内容と違う欄に色が付き、「↺」でその欄だけ保存済みの値に戻せる。新しい行に「新規」。保存すると消える。基準は <code>useResourceEditor</code> の <code>baseline</code></td><td><code>utils/fieldDiff.ts</code> / <code>ColumnGrid.tsx</code></td></tr><tr><td>元に戻す・やり直し (#85)</td><td>汎用定義の編集にも、元に戻す・やり直し・変更履歴 (Ctrl+Z / Ctrl+Y)。入力中の連続した変更は、止まって 0.7 秒たつと 1 回分。業務フロー・帳票は、既にあった</td><td><code>GenericDefinitionEditor.tsx</code> / <code>useUndoableState</code></td></tr><tr><td>何を戻したか (#86)</td><td>元に戻す・やり直しのたびに「元に戻しました: カラム『金額』の追加」のように、短く知らせる。配列の追加・削除と、値の変更から作る</td><td><code>utils/changeSummary.ts</code></td></tr><tr><td>取り消せる削除 (#87)</td><td>取り消し (Ctrl+Z) が効く削除は、確認を出さず即実行し、「削除しました (Ctrl+Z で戻せます)」。対象: アウトラインでの工程の削除・処理フローのアクションの削除・ER 図の論理リレーションの削除・画面フローのグループの削除。<strong>ファイルを消す削除 (一覧からの帳票・業務フロー・汎用定義の削除) と、画面フローの画面の削除は、確認を残す</strong></td><td>各エディタ</td></tr></tbody></table>
+<p><strong><code>useUndoableState</code> を、純粋な更新関数に作り直した</strong> (履歴を、1 つの状態の中に持つ)。React の StrictMode は更新関数を 2 回呼ぶため、外の変数を書き換える作りだと、commit と undo が続くと、戻せなかった (試験: <code>useUndoableState.test.tsx</code>)。</p>
+<h2 id="3-移動見通し-88909295">3. 移動・見通し (#88・#90・#92・#95)</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>操作</th><th>内容</th><th>実装</th></tr></thead><tbody><tr><td>次の要確認 (#88)</td><td><strong>F8 / Shift+F8</strong> で、いまの画面の次 / 前の要確認へ移る (巡る)。左下に「要確認 N 件 (k 件目)」。ダイアログが開いているあいだは動かない</td><td><code>shell/PageIssueNav.tsx</code> / <code>utils/pageIssues.ts</code></td></tr><tr><td>保存失敗後 (#92)</td><td>保存の失敗を通知したあと、最初の要確認の欄へ移る (原因の欄を探さなくてよい)。接続できない失敗では移らない</td><td><code>utils/failureToast.ts</code></td></tr><tr><td>処理フローの目次 (#90)</td><td>左の欄の「ブロック / 目次」。工程を入れ子の番号 (1・2.1・2.2) で並べ、分岐の条件・else・繰り返しの見出しつき。クリック / Enter でその工程へ移り、画面に見えている工程・選んでいる工程を強調。文字で絞り込める</td><td><code>utils/stepOutline.ts</code> / <code>StepOutlinePanel.tsx</code></td></tr><tr><td>直接のリンク (#95)</td><td>URL の末尾 <code>#step=s3</code> / <code>#item=qty</code> / <code>#column=&#x3C;id></code> / <code>#node=&#x3C;id></code> / <code>#marker=&#x3C;id></code> で開くと、その要素へ移って強調 (8 秒まで、出るのを待つ)。<strong>Ctrl+Alt+L</strong> で、フォーカスのある工程・項目・カラム・部品・マーカーへのリンクをコピー</td><td><code>utils/deepLink.ts</code> / <code>shell/DeepLinkControl.tsx</code> (<code>data-deeplink</code>)</td></tr><tr><td>入力専用モード (#98)</td><td><strong>Ctrl+Alt+F</strong> (コマンドパレットからも) で、ヘッダーとタブを畳む。右上のボタンで戻す。このブラウザのタブの中だけ (sessionStorage)</td><td><code>store/focusMode.ts</code> / <code>FocusModeControl.tsx</code></td></tr></tbody></table>
+<h2 id="4-日本語入力読み込み-939496">4. 日本語入力・読み込み (#93・#94・#96)</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>操作</th><th>内容</th><th>実装</th></tr></thead><tbody><tr><td>入力モード (#93)</td><td>ID・物理名の欄 (<code>asciiFieldProps</code>) に、自動の大文字化・自動修正・スペルチェックを止める属性と <code>lang="en"</code> を付ける。(ブラウザが IME を自動で半角にする標準の属性は無い。変換されて入った全角は、次の正規化で直す)</td><td><code>utils/fieldNormalize.ts</code></td></tr><tr><td>全角・空白の正規化 (#94)</td><td>印 (<code>data-norm="ascii"</code>) のある欄で、貼り付けると全角英数・記号・スペースを半角にし、前後の空白・改行を除く (Ctrl+Z で貼り付ける前に戻せる)。フォーカスが外れたときにも、残っていれば直す。直したときだけ知らせる。<strong>名称の欄は変換しない</strong></td><td><code>hooks/useFieldNormalizer.ts</code></td></tr><tr><td>読み込み中 (#96)</td><td>編集画面 10 か所の読み込み中を共通の表示にし、6 秒たっても終わらなければ「時間がかかっています」と「再試行」を出す</td><td><code>LoadingBlock.tsx</code></td></tr></tbody></table>
+<h2 id="5-入力の手数の予算-97">5. 入力の手数の予算 (#97)</h2>
+<p>主要な 4 作業 (テーブルにカラムを足す・処理フローに工程を挿入・画面に項目を足す・参照を入力する) の操作数 (クリック + キー入力) を E2E で数え、<code>frontend/e2e/operation-budget.json</code> の上限を超えたら落とす。UI を直して減ったら上限も下げる。試験: <code>e2e/operation-budget.spec.ts</code> (回帰に含む)。<code>npm run check</code> ではなく、回帰 E2E の中で止める。</p>
+<h2 id="6-見送り一部だけのもの-提案文からの差">6. 見送り・一部だけのもの (提案文からの差)</h2>
+<ul>
+<li><strong>#81</strong>: 欄の直下の指摘は、ID・物理名・参照・式の欄。全部の入力欄への一般化はしていない (欄ごとに、何が違反かを決める必要があるため)</li>
+<li><strong>#84</strong>: 変更した欄の強調は、カラムの表で編集だけ (画面項目の表・ほかの編集画面は未対応)</li>
+<li><strong>#85</strong>: 業務フロー・帳票は、元に戻す・変更履歴が<strong>既にあった</strong> (提案文の「見当たらない」は誤り)。汎用定義だけ足した</li>
+<li><strong>#89</strong>: スキーマの <code>description</code> は、ほとんどの項目が空で、<code>examples</code> は無いため、スキーマからは作っていない。代わりに、既存の「?」(項目ごとのヘルプ) を、カラムの表・条件実行へ足した。「例を入れる」ボタンは未対応</li>
+<li><strong>#91</strong>: 編集の排他は、「編集セッション」(下書きごと) の仕組みに変わっていて、ロックの表示・閲覧・引き継ぎは<strong>既にある</strong> (<code>EditSessionDropdown</code>)。足したのは、他の人が編集中のバッジに、誰が・最終操作がいつかの説明</li>
+<li><strong>#99</strong>: 処理フローには、選んだ工程を文脈にした「AI に頼む」(<code>AiRequestPanel</code>) と、提案の差分での採用・却下 (<code>AiDiffPreviewDialog</code>) が<strong>既にある</strong>。画面項目・カラムは、マーカー (AI への依頼。第 4 弾) で頼む (コマンドパレットの名前を「AI に頼む」に)。ほかの設計への一般化 (Codex への依頼・差分の確認の部品の共通化) は、別の大きな機能</li>
+<li><strong>#82</strong>: 条件の文法を決めていないため、検出は書き間違いに限る。参照の存在・型の検査と、複雑な式の平文化は未対応</li>
+</ul>
+<h2 id="7-試験">7. 試験</h2>
+<ul>
+<li>単体: <code>changeSummary</code> / <code>fieldNormalize</code> / <code>identifierHints</code> / <code>referenceHints</code> / <code>pageIssues</code> / <code>deepLink</code> / <code>stepOutline</code> / <code>fieldDiff</code> / <code>saveStatus</code> / <code>useUndoableState</code> (StrictMode) / <code>LoadingBlock</code></li>
+<li>E2E: <code>generic-definition-edit</code> (元に戻す・通知) / <code>field-normalize</code> / <code>save-status</code> / <code>undoable-delete</code> / <code>focus-mode</code> / <code>page-issues</code> / <code>expression-hints</code> / <code>deep-link</code> / <code>step-outline</code> / <code>changed-fields</code> / <code>operation-budget</code></li>
+</ul>  </article> </main> </div> <pagefind-modal reset-on-close="true"></pagefind-modal> <script>
+      // Theme toggle (restore は <head> で先行実行済、FOUC 回避)
+      document.getElementById('theme-toggle')?.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+        localStorage.setItem(
+          'theme',
+          document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+        );
+      });
+
+      // Copy buttons on <pre>
+      (function () {
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.textContent = 'Copy';
+          btn.className = 'copy-btn';
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            const code = pre.querySelector('code')?.textContent ?? '';
+            try {
+              await navigator.clipboard.writeText(code);
+              btn.textContent = 'Copied!';
+              setTimeout(() => (btn.textContent = 'Copy'), 2000);
+            } catch {
+              btn.textContent = 'Failed';
+            }
+          });
+          pre.appendChild(btn);
+        });
+      })();
+    </script> </body> </html>

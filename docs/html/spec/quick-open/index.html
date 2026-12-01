@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>quick open</title><meta name="description" content><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
+<!DOCTYPE html><html lang="ja" class="dark"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="../../favicon.svg" type="image/svg+xml"><title>quick open</title><meta name="description" content="クイックオープン (Ctrl+K。画面・テーブル・処理フロー等を ID・名前で探して開く)"><pagefind-config bundle-path="/pagefind/"></pagefind-config> <script type="module" src="../../_astro/PagefindConfig.astro_astro_type_script_index_0_lang.Cea9gCkK.js"></script><script>
       // FOUC 回避: テーマ復元を <head> 内で実行 (paint 前)
       if (localStorage.getItem('theme') === 'light') {
         document.documentElement.classList.remove('dark');
@@ -43,6 +43,11 @@
 
 
 <table><thead><tr><th>操作</th><th>内容</th></tr></thead><tbody><tr><td><code>Ctrl+K</code> (Mac は <code>⌘K</code>) またはヘッダーの虫眼鏡</td><td>開く。入力欄にフォーカスがあっても開く。もう一度押すと閉じる</td></tr><tr><td>文字を入力</td><td>ID・名前・物理名・画面の URL で絞り込む。空白で区切った語はすべて合うものだけ残る (例: <code>注文 テーブル</code>)</td></tr><tr><td><code>↑</code> <code>↓</code> / マウス</td><td>候補を選ぶ</td></tr><tr><td><code>Enter</code> / クリック</td><td>開く (ふつうのタブとして開く)</td></tr><tr><td><code>Esc</code> / 外側クリック</td><td>閉じる</td></tr></tbody></table>
+<h3 id="21-お気に入りとコマンドパレット-第-4-弾">2.1 お気に入りとコマンドパレット (第 4 弾)</h3>
+<ul>
+<li>候補の行の ★ (または選んでいる候補で <code>Ctrl+D</code>) で、お気に入りに追加 / 解除。検索語が空のとき、お気に入り → 最近開いた順に先頭へ出る。ヘッダーの ★ からも開ける。詳細は <a href="../../spec/ux-operations/">ux-operations.md</a> §3</li>
+<li>入力を <code>></code> で始めると<strong>コマンドパレット</strong>になり、操作 (保存・元に戻す・タブの操作・配色・表示の設定・検索置換・操作ツアーなど) を探して実行できる。<code>Ctrl+Shift+P</code> は最初から <code>></code> つきで開く。検索語に合う操作は、<code>></code> なしでも名前の候補の後ろに出る。詳細は §4</li>
+</ul>
 <h2 id="3-検索の対象">3. 検索の対象</h2>
 <p>画面 (デザイナ) / 画面項目 (項目定義) / テーブル / 処理フロー / 業務フロー / 帳票 / シーケンス / ビュー / ビュー定義 / ページレイアウト / ガジェット (画面デザイナで開く) / ページ (ヘッダーメニューにある一覧・設定の画面)。候補は<strong>開くたびに読み直す</strong> (他で追加・改名したものも出る)。ガジェット用の画面は、画面ではなく「ガジェット」として出る。</p>
 <h3 id="31-新しく作る">3.1 新しく作る</h3>
