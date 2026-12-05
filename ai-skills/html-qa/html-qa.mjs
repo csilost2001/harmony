@@ -4,9 +4,10 @@
 //   node html-qa.mjs init    [--hub-url URL] [--project 名] [--skill-dir DIR]
 //                                                              SKILL.md と自分自身を DIR (既定 .claude/skills/html-qa/) に置き、ハブを探して接続する
 //   node html-qa.mjs pair    [--hub-url URL] [--project 名]   ハブを探して接続を依頼し、ハブの画面での承認を待つ
-//   node html-qa.mjs publish <議題フォルダ>                    版ごとの JSON をハブへ送る (変わった版と最新版)。開く URL を出す
+//   node html-qa.mjs publish <議題フォルダ>                    版ごとの JSON (vN.json) か Markdown (vN.md) をハブへ送る (変わった版と最新版)。開く URL を出す
 //   node html-qa.mjs check   <議題フォルダ>                    検査だけ (保存しない)
-//   node html-qa.mjs wait    <議題フォルダ> [--timeout-min 120] 回答を待ち、届いたらローカルに書いて表示する
+//   node html-qa.mjs wait    [議題フォルダ] [--timeout-min 分]  回答を待ち、届いたらローカルに書いて表示する (既定は時間切れなし。
+//                                                              議題フォルダを省くと、すべての議題の回答と、画面からの指示を待つ)
 //   node html-qa.mjs hook                                       Claude Code の UserPromptSubmit hook (未読の回答を発言に添える)
 //   node html-qa.mjs status                                     ハブ・接続・議題の状態
 //   node html-qa.mjs update                                     ハブと版が違えば、自分自身と SKILL.md をハブのものに取り替える (sha256 を確かめる)
@@ -18,9 +19,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "0.3.1";
+export const VERSION = "0.4.0";
 export const API_VERSION = 2;
 const CLIENT_HEADER = `${VERSION}/${API_VERSION}`;
 const DEFAULT_ROOT = ".tmp/html-qa";
@@ -29,6 +31,8 @@ const RESERVED = new Set(["api", "p", "projects", "assets", "client", "index.htm
 const MAX_IMAGE = 8 * 1024 * 1024;
 const MAX_DOC = 16 * 1024 * 1024;
 const MAX_TEXT = 200_000;
+const MAX_FILE = 1024 * 1024; // 指して埋め込むファイル (code / table / text / app の file) の大きさ
+const MAX_DIFF = 300_000;
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml" };
 const SAME_PC = ["http://host.docker.internal:18190", "http://localhost:18190", "http://127.0.0.1:18190"];
 const LAN_NAMES = ["html-qa.local", "html-qa.lan", "html-qa.home.arpa", "html-qa"];
@@ -106,6 +110,7 @@ async function api(cfg, method, p, opts = {}) {
   if (cfg.hubId && info.hubId !== cfg.hubId) throw new Stop(4, `接続先 (${cfg.url}) は、前に接続したハブと別のハブです。トークンは送りません。pair で接続し直してください`);
   noticeUpdate(info);
   outsideNotice();
+  noteNotice();
   return call(cfg.url, method, p, { ...opts, token: cfg.token });
 }
 
@@ -219,12 +224,12 @@ async function cmdPair(root, opts) {
 }
 
 // ---- 議題フォルダ ----
-const versionsIn = (dir) => fs.readdirSync(dir).map((f) => f.match(/^v(\d+)\.json$/)).filter(Boolean).map((m) => Number(m[1])).sort((a, b) => a - b);
+const versionsIn = (dir) => [...new Set(fs.readdirSync(dir).map((f) => f.match(/^v(\d+)\.(?:json|md)$/)).filter(Boolean).map((m) => Number(m[1])))].sort((a, b) => a - b);
 function topicOf(dirArg) {
   if (!dirArg) throw new Stop(2, `議題フォルダを指定してください (例: node ${scriptRel()} publish .tmp/html-qa/<topic>)`);
   let dir = path.resolve(dirArg);
   if (fs.existsSync(dir) && fs.statSync(dir).isFile()) dir = path.dirname(dir);
-  if (!fs.existsSync(dir) || !versionsIn(dir).length) throw new Stop(2, `${dirArg}: 議題フォルダ (v*.json がある所) ではありません`);
+  if (!fs.existsSync(dir) || !versionsIn(dir).length) throw new Stop(2, `${dirArg}: 議題フォルダ (v*.json か v*.md がある所) ではありません`);
   const topic = path.basename(dir);
   if (!NAME_RE.test(topic)) throw new Stop(2, `議題名「${topic}」はハブに送れません (英小文字・数字・ハイフンで 41 文字まで)`);
   return { dir, topic, root: path.dirname(dir) };
@@ -244,15 +249,483 @@ function embedImages(blocks, dir, errs) {
     b.src = `data:${mime};base64,${fs.readFileSync(f).toString("base64")}`;
   }
 }
-function loadDoc(dir, v) {
-  const file = path.join(dir, `v${v}.json`);
-  let doc;
-  try { doc = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { return { file, errs: [`JSON として読めません: ${e.message}`] }; }
+// ---- AI が書く量を減らす仕組み (どれもクライアントが送る前に展開する。ハブには、ふつうのブロックだけが届く) ----
+//   指して埋め込む: code / text / table / app の file、diff (git diff)
+//   型のブロック:   decision (比較 + 選択) / approve (進めてよいか) / progress (進み具合) / report (作業の報告) / tests (試験の結果)
+//                   bug (不具合) / risks (気になること) / yesno (はい・いいえ) / matrix (案 × 観点) / changes (変更の確認)
+//   前の版と同じ章: { "title": "…", "same": true }
+//   Markdown の記法: vN.md (parseMd)
+const SECRET_NAME_RE = /^(\.env(\..*)?|\.npmrc|\.netrc|\.pgpass|\.hub\.json|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|.*\.(pem|key|p12|pfx|keystore|jks)|.*(credential|secret)s?(\..*)?)$/i;
+const SECRET_DIRS = new Set([".git", ".ssh", ".aws", ".gnupg", ".kube", ".docker"]);
+export const isSecretPath = (p) => { const segs = String(p).split(/[\\/]+/).filter(Boolean); return segs.some((s) => SECRET_DIRS.has(s)) || SECRET_NAME_RE.test(segs[segs.length - 1] || ""); };
+const QUESTION_TYPES = new Set(["choice", "multi", "input", "scale", "rank", "review"]);
+const isQuestionBlock = (b) => QUESTION_TYPES.has(b?.type) || (b?.type === "app" && b.id != null);
+const drop = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null));
+const kb = (n) => (n < 10_240 ? `${(n / 1024).toFixed(1)}KB` : `${Math.round(n / 1024)}KB`);
+
+// プロジェクトの中の、文字のファイルだけを読む。外・秘密らしい名前・大きすぎる・バイナリは読まない
+function readRef(p, where, errs) {
+  const bad = (m) => { errs.push(`${where}: ${m}`); return null; };
+  if (typeof p !== "string" || !p.trim()) return bad("file は文字列にしてください");
+  const proj = fs.realpathSync(projectDir());
+  const abs = path.resolve(proj, p);
+  let st;
+  try { st = fs.statSync(abs); } catch { return bad(`file "${p}" がありません (プロジェクトのフォルダからの相対パスで指定します)`); }
+  if (!st.isFile()) return bad(`file "${p}" はファイルではありません`);
+  const real = fs.realpathSync(abs);
+  if (!inside(real, proj)) return bad(`file "${p}" はプロジェクトの外にあるので、埋め込みません`);
+  if (isSecretPath(path.relative(proj, real))) return bad(`file "${p}" は秘密を含みうるファイルなので、埋め込みません`);
+  if (st.size > MAX_FILE) return bad(`file "${p}" は ${kb(st.size)} あり、大きすぎます (${kb(MAX_FILE)} まで。lines で範囲を絞っても、読む前の大きさで止めます)`);
+  const buf = fs.readFileSync(real);
+  if (buf.includes(0)) return bad(`file "${p}" は文字のファイルではありません`);
+  return buf.toString("utf8");
+}
+// "10-40" / "10" / 10 → [10, 40]。不正なら null
+function lineRange(v) {
+  if (v == null) return [1, Infinity];
+  const m = String(v).trim().match(/^(\d+)(?:\s*-\s*(\d+)?)?$/);
+  if (!m) return null;
+  const a = Number(m[1]); const b = m[2] != null ? Number(m[2]) : /-/.test(String(v)) ? Infinity : a;
+  return a >= 1 && b >= a ? [a, b] : null;
+}
+function parseCsv(text, sep) {
+  const rows = []; let row = [], cell = "", q = false;
+  const s = text.replace(/^﻿/, "").replace(/\r\n?/g, "\n");
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === '"') { if (s[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"' && cell === "") q = true;
+    else if (c === sep) { row.push(cell); cell = ""; }
+    else if (c === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((x) => x.trim() !== ""));
+}
+
+const EXPAND = {
+  code: (b, ctx, w) => {
+    if (b.file == null || b.code != null) return b;
+    const text = readRef(b.file, w, ctx.errs); if (text == null) return b;
+    const range = lineRange(b.lines);
+    if (!range) { ctx.errs.push(`${w}: lines は "10-40" か "10" の形にしてください`); return b; }
+    const all = text.replace(/\n$/, "").split("\n");
+    const [from, to] = range;
+    if (from > all.length) { ctx.errs.push(`${w}: lines の ${from} 行目は、file "${b.file}" (${all.length} 行) にありません`); return b; }
+    const end = Math.min(to, all.length);
+    const { file, lines, ...rest } = b;
+    return { ...rest, code: all.slice(from - 1, end).join("\n"), lang: b.lang ?? (path.extname(file).slice(1).toLowerCase() || undefined), caption: b.caption ?? (lines != null ? `${file}:${from}${end > from ? `-${end}` : ""}` : file) };
+  },
+  text: (b, ctx, w) => {
+    if (b.file == null || b.md != null) return b;
+    const text = readRef(b.file, w, ctx.errs); if (text == null) return b;
+    const { file, ...rest } = b;
+    return { ...rest, md: text };
+  },
+  app: (b, ctx, w) => {
+    if (b.file == null || b.html != null) return b;
+    const text = readRef(b.file, w, ctx.errs); if (text == null) return b;
+    const { file, ...rest } = b;
+    return { ...rest, html: text };
+  },
+  table: (b, ctx, w) => {
+    if (b.file == null || b.rows != null) return b;
+    const text = readRef(b.file, w, ctx.errs); if (text == null) return b;
+    const all = parseCsv(text, /\.tsv$/i.test(b.file) ? "\t" : ",");
+    if (!all.length) { ctx.errs.push(`${w}: file "${b.file}" に行がありません`); return b; }
+    const max = Number.isInteger(b.maxRows) && b.maxRows > 0 ? b.maxRows : 200;
+    const { file, maxRows, header, ...rest } = b;
+    const head = header === false ? null : all[0];
+    const body = head ? all.slice(1) : all;
+    const cut = body.length > max;
+    return drop({ ...rest, columns: b.columns ?? head ?? undefined, rows: body.slice(0, max), caption: b.caption ?? `${file}${cut ? ` (${body.length} 行のうち先頭 ${max} 行)` : ""}` });
+  },
+  diff: (b, ctx, w) => {
+    const bad = (m) => { ctx.errs.push(`${w}: ${m}`); return b; };
+    const args = ["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
+    if (b.staged === true) args.push("--cached");
+    if (b.stat === true) args.push("--stat");
+    if (b.base != null) {
+      if (typeof b.base !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9_./~^@{}-]{0,120}$/.test(b.base)) return bad('base は、ブランチ・コミットの名前にしてください (例: "main" "HEAD~1" "main...HEAD")');
+      args.push(b.base);
+    }
+    const paths = b.paths == null ? [] : [].concat(b.paths);
+    if (paths.some((p) => typeof p !== "string" || !p || p.startsWith("-"))) return bad("paths は、パスの文字列の配列にしてください");
+    if (paths.some(isSecretPath)) return bad("paths に、秘密を含みうるファイルがあります");
+    let text;
+    try { text = execFileSync("git", [...args, "--", ...paths], { cwd: projectDir(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] }); }
+    catch (e) { return bad(`git diff が失敗しました: ${String(e.stderr || e.message).trim().split("\n")[0].slice(0, 200)}`); }
+    // 秘密らしい名前のファイルの差分は、中身を出さない
+    if (b.stat !== true) text = text.split(/^(?=diff --git )/m).map((c) => { const m = c.match(/^diff --git a\/(.+?) b\/(.+)$/m); return m && (isSecretPath(m[1]) || isSecretPath(m[2])) ? `diff --git a/${m[1]} b/${m[2]}\n(秘密を含みうるファイルなので、差分は省きました)\n` : c; }).join("");
+    if (text.length > MAX_DIFF) text = `${text.slice(0, MAX_DIFF)}\n…(長すぎるため、以降を省きました。paths で範囲を絞ってください)`;
+    const label = `git diff${b.staged === true ? " --cached" : ""}${b.base ? ` ${b.base}` : ""}${paths.length ? ` -- ${paths.join(" ")}` : ""}`;
+    return drop({ type: "code", lang: b.stat === true ? undefined : "diff", code: text.trim() ? text.replace(/\n$/, "") : "(差分はありません)", caption: b.caption ?? label });
+  },
+  // 案を比べて選ぶ: 比較の表と、選択の質問を、同じ options から作る
+  decision: (b, ctx, w) => {
+    if (!Array.isArray(b.options) || b.options.length < 2) { ctx.errs.push(`${w}: options が 2 つ以上必要です`); return b; }
+    const opts = b.options.map((o) => (typeof o === "string" ? { label: o } : o || {}));
+    const rich = opts.some((o) => o.md || o.pros?.length || o.cons?.length || o.tag);
+    const q = drop({ type: b.multi === true ? "multi" : "choice", id: b.id, q: b.q, md: b.md, required: b.required, ref: b.ref, allowOther: b.allowOther,
+      options: opts.map((o) => drop({ value: o.value, label: o.label ?? o.title, md: rich ? undefined : o.md, recommended: o.recommended })) });
+    return rich ? [{ type: "compare", options: opts.map((o) => drop({ title: o.label ?? o.title, md: o.md, pros: o.pros, cons: o.cons, recommended: o.recommended, tag: o.tag })) }, q] : [q];
+  },
+  // 進めてよいかを聞く: 手順 (任意)・気をつけること (任意)・承認の質問
+  approve: (b) => {
+    const risks = b.risks == null ? [] : [].concat(b.risks);
+    return [
+      ...(Array.isArray(b.steps) && b.steps.length ? [{ type: "steps", items: b.steps }] : []),
+      ...(risks.length ? [{ type: "note", kind: "warn", title: "気をつけること", md: risks.map((r) => `- ${r}`).join("\n") }] : []),
+      drop({ type: "choice", id: b.id, q: b.q ?? "この内容で進めてよいですか?", md: b.md, required: b.required, ref: b.ref, allowOther: false,
+        options: [{ value: "approve", label: "進めてよい", recommended: true }, { value: "revise", label: "直してから進める", md: "直す点を「補足を書く」に書いてください" }, { value: "stop", label: "やめる" }] }),
+    ];
+  },
+  // 進み具合の報告: 数のタイルと、終わったこと・進めていること・次にやること・止まっていること
+  progress: (b) => {
+    const groups = [["done", "終わったこと", "ok"], ["doing", "進めていること", "info"], ["next", "次にやること", "tip"], ["blocked", "止まっていること", "warn"]]
+      .map(([k, title, kind]) => ({ title, kind, items: b[k] == null ? [] : [].concat(b[k]) })).filter((g) => g.items.length);
+    return [
+      { type: "metrics", items: groups.map((g) => ({ label: g.title, value: String(g.items.length) })) },
+      ...groups.map((g) => ({ type: "note", kind: g.kind, title: g.title, md: g.items.map((x) => `- ${x}`).join("\n") })),
+    ];
+  },
+  // 作業の報告: やったこと・確かめたこと・確かめていないこと・気になること・次にやること (+ 変えたファイルの一覧)
+  report: (b, ctx, w) => {
+    const out = [["done", "やったこと", "ok"], ["verified", "確かめたこと", "ok"], ["unverified", "確かめていないこと", "warn"], ["risks", "気になること", "danger"], ["next", "次にやること", "tip"]]
+      .map(([k, title, kind]) => ({ title, kind, items: b[k] == null ? [] : [].concat(b[k]) })).filter((g) => g.items.length)
+      .map((g) => ({ type: "note", kind: g.kind, title: g.title, md: g.items.map((x) => `- ${x}`).join("\n") }));
+    if (b.diff != null && b.diff !== false) out.push(EXPAND.diff({ type: "diff", stat: true, ...(typeof b.diff === "string" ? { base: b.diff } : {}), caption: "変えたファイル" }, ctx, w));
+    return out;
+  },
+  // 試験の結果: 数のタイルと、落ちた試験の一覧
+  tests: (b) => {
+    const fails = b.failures == null ? [] : [].concat(b.failures).map((f) => (typeof f === "string" ? f : `**${f?.name ?? ""}**${f?.md ? ` — ${f.md}` : ""}`));
+    const failed = Number.isFinite(b.failed) ? b.failed : fails.length;
+    return [
+      { type: "metrics", items: [{ label: "通った", value: String(b.passed ?? "-") }, { label: "落ちた", value: String(failed) }, ...(b.skipped ? [{ label: "飛ばした", value: String(b.skipped) }] : [])] },
+      failed || fails.length ? drop({ type: "note", kind: "danger", title: "落ちた試験", md: fails.length ? fails.map((x) => `- ${x}`).join("\n") : "(一覧はありません)" })
+        : drop({ type: "note", kind: "ok", title: "すべて通りました", md: b.command ? `\`${b.command}\`` : "落ちた試験はありません" }),
+    ];
+  },
+  // 不具合の報告: 症状・原因・直し方・影響 (+ 再現の手順)
+  bug: (b) => {
+    const items = [["symptom", "症状"], ["cause", "原因"], ["fix", "直し方"], ["impact", "影響"]].filter(([k]) => b[k] != null && b[k] !== "").map(([k, label]) => [label, String(b[k])]);
+    const repro = b.repro == null ? [] : [].concat(b.repro);
+    return [...(items.length ? [{ type: "kv", items }] : []), ...(repro.length ? [{ type: "note", kind: "info", title: "再現の手順", md: repro.map((x, i) => `${i + 1}. ${x}`).join("\n") }] : [])];
+  },
+  // 気になること (危険) の一覧: 大きさと対策。大きさが「高」の行に色を付ける
+  risks: (b, ctx, w) => {
+    if (!Array.isArray(b.items) || !b.items.length) { ctx.errs.push(`${w}: items が必要です ([{ title, level: "高" | "中" | "低", md: 対策 }])`); return b; }
+    const items = b.items.map((x) => (typeof x === "string" ? { title: x } : x || {}));
+    return { type: "table", columns: ["気になること", "大きさ", "対策"], rows: items.map((x) => [String(x.title ?? ""), String(x.level ?? "-"), String(x.md ?? "-")]), highlight: items.map((x, i) => (/^(高|high)$/i.test(x.level ?? "") ? String(i) : null)).filter(Boolean) };
+  },
+  // はい / いいえ
+  yesno: (b) => drop({ type: "choice", id: b.id, q: b.q, md: b.md, required: b.required, ref: b.ref, allowOther: false,
+    options: [drop({ value: "yes", label: b.yes ?? "はい", recommended: b.recommended === "yes" || b.recommended === true ? true : undefined }), drop({ value: "no", label: b.no ?? "いいえ", recommended: b.recommended === "no" ? true : undefined })] }),
+  // 案 × 観点 の表と、選択の質問 (id を省くと表だけ)
+  matrix: (b, ctx, w) => {
+    if (!Array.isArray(b.criteria) || !Array.isArray(b.options) || b.options.length < 2) { ctx.errs.push(`${w}: criteria (観点の配列) と、options (2 つ以上。[{ label, values: [], recommended }]) が必要です`); return b; }
+    const table = { type: "table", columns: ["", ...b.criteria.map(String)], rows: b.options.map((o) => [`**${o?.label ?? ""}**${o?.recommended ? " (推奨)" : ""}`, ...b.criteria.map((_, i) => String(o?.values?.[i] ?? "-"))]), highlight: b.options.map((o, i) => (o?.recommended ? String(i) : null)).filter(Boolean) };
+    if (b.id == null) return table;
+    return [table, drop({ type: "choice", id: b.id, q: b.q, md: b.md, required: b.required, ref: b.ref, allowOther: b.allowOther, options: b.options.map((o) => drop({ value: o?.value, label: o?.label, recommended: o?.recommended })) })];
+  },
+  // 変更の確認: git diff をファイルごとに折りたたんで見せ、ファイルごとに採用・不採用・保留を聞く
+  changes: (b, ctx, w) => {
+    if (b.id == null) { ctx.errs.push(`${w}: id が必要です`); return b; }
+    const d = EXPAND.diff({ type: "diff", base: b.base, paths: b.paths, staged: b.staged }, ctx, w);
+    if (d.type !== "code") return b;
+    const files = d.code.split(/^(?=diff --git )/m).filter((c) => c.startsWith("diff --git ")).map((c) => {
+      const m = c.match(/^diff --git a\/(.+?) b\/(.+)$/m);
+      return { name: m ? m[2] : "?", add: (c.match(/^\+(?!\+\+)/gm) || []).length, del: (c.match(/^-(?!--)/gm) || []).length, code: c.replace(/\n$/, "") };
+    });
+    if (!files.length) return { type: "note", kind: "info", md: `差分はありません (${d.caption})` };
+    const MAX = 30; const shown = files.slice(0, MAX); const ids = new Set();
+    const idOf = (name, i) => { let id = name.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(-56) || "file"; if (ids.has(id)) id = `${id.slice(-52)}-${i + 1}`; ids.add(id); return id; };
+    return [
+      ...shown.map((f) => ({ type: "details", title: `${f.name} (+${f.add} −${f.del})`, blocks: [{ type: "code", lang: "diff", code: f.code }] })),
+      ...(files.length > MAX ? [{ type: "note", kind: "warn", md: `ファイルが ${files.length} 個あるので、先頭の ${MAX} 個だけを出しました。paths で範囲を絞ってください` }] : []),
+      drop({ type: "review", id: b.id, q: b.q ?? "変更を確かめてください", md: b.md ?? d.caption, required: b.required, ref: b.ref, items: shown.map((f, i) => ({ id: idOf(f.name, i), title: f.name, md: `+${f.add} −${f.del}` })) }),
+    ];
+  },
+  // グラフの値を CSV から: x (横軸の列。省くと 1 列目) と y (縦軸の列。省くと残りの列すべて)
+  chart: (b, ctx, w) => {
+    if (b.file == null || b.series != null) return b;
+    const text = readRef(b.file, w, ctx.errs); if (text == null) return b;
+    const all = parseCsv(text, /\.tsv$/i.test(b.file) ? "\t" : ",");
+    if (all.length < 2) { ctx.errs.push(`${w}: file "${b.file}" に、列名の行と、値の行がありません`); return b; }
+    const head = all[0].map((c) => c.trim());
+    const max = Number.isInteger(b.maxRows) && b.maxRows > 0 ? b.maxRows : 200;
+    const rows = all.slice(1, 1 + max);
+    const xi = b.x == null ? 0 : head.indexOf(b.x);
+    const ys = b.y == null ? head.filter((_, i) => i !== xi) : [].concat(b.y);
+    const bad = [b.x != null && xi < 0 ? b.x : null, ...ys.filter((c) => !head.includes(c))].filter((c) => c != null);
+    if (bad.length) { ctx.errs.push(`${w}: file "${b.file}" に、列「${bad.join("」「")}」がありません (ある列: ${head.join(" / ")})`); return b; }
+    const num = (v) => { const t = String(v ?? "").trim().replace(/,/g, ""); return t === "" || !Number.isFinite(Number(t)) ? null : Number(t); };
+    const { file, x, y, maxRows, ...rest } = b;
+    return { ...rest, labels: rows.map((r) => String(r[xi] ?? "")), series: ys.map((c) => ({ name: c, data: rows.map((r) => num(r[head.indexOf(c)])) })) };
+  },
+};
+function expandBlocks(blocks, ctx, where) {
+  if (!Array.isArray(blocks)) return blocks;
+  const out = [];
+  blocks.forEach((b, i) => {
+    const w = `${where}[${i}]`;
+    if (!b || typeof b !== "object") { out.push(b); return; }
+    if (b.type === "details" && Array.isArray(b.blocks)) { out.push({ ...b, blocks: expandBlocks(b.blocks, ctx, `${w}.blocks`) }); return; }
+    const f = Object.hasOwn(EXPAND, b.type) ? EXPAND[b.type] : null;
+    const r = f ? f(b, ctx, `${w} (${b.type}${b.id ? ` ${b.id}` : ""})`) : b;
+    out.push(...(Array.isArray(r) ? r : [r]));
+  });
+  return out;
+}
+// 前の版と同じ章 (same: true は説明だけ、"all" は質問も) を写し、ブロックを展開する
+function expandSection(s, si, ctx) {
+  if (!s || typeof s !== "object") return s;
+  const where = `sections[${si}]`;
+  const own = expandBlocks(s.blocks ?? [], ctx, `${where}.blocks`);
+  if (s.same == null || s.same === false) return { ...s, blocks: own };
+  const { same, ...rest } = s;
+  const prev = ctx.prev();
+  const src = prev?.sections?.find((x) => x?.title === s.title);
+  if (!prev) ctx.errs.push(`${where}: same は、前の版があるときだけ使えます`);
+  else if (!src) ctx.errs.push(`${where}: 前の版 (v${prev.version}) に、同じ題の章「${s.title}」がありません (ある章: ${prev.sections.map((x) => x?.title).join(" / ")})`);
+  const copied = (src?.blocks ?? []).filter((b) => same === "all" || !isQuestionBlock(b)).map((b) => structuredClone(b));
+  return { ...rest, blocks: [...copied, ...own] };
+}
+
+// ---- Markdown の記法 (vN.md → 議題の JSON) ----
+const mdAttrs = (str) => {
+  const kv = {}; const words = [];
+  // 値に空白を含めるときは、引用符で囲む: yes="開けた (マージしてよい)"
+  for (const t of String(str).trim().match(/[A-Za-z][A-Za-z0-9]*=(?:"[^"]*"|'[^']*'|\S*)|\S+/g) ?? []) {
+    const m = t.match(/^([A-Za-z][A-Za-z0-9]*)=(.*)$/);
+    const q = m && /^(["']).*\1$/s.test(m[2]);
+    if (m) kv[m[1]] = q ? m[2].slice(1, -1) : /^-?\d+(\.\d+)?$/.test(m[2]) ? Number(m[2]) : m[2] === "true" ? true : m[2] === "false" ? false : m[2];
+    else if (/^(required|open|multi|staged|stat)$/.test(t)) kv[t] = true;
+    else words.push(t);
+  }
+  return { kv, text: words.join(" ") };
+};
+const MD_LIST = /^\s{0,3}(?:[-*+]|\d+[.)])\s+(?:\[([ xX*])\]\s+)?(.*)$/;
+const mdSplit = (t) => { const m = t.match(/^(.*?)\s+(?:—|--)\s+(.*)$/); return m ? [m[1].trim(), m[2].trim()] : [t.trim(), undefined]; };
+const MD_SPECIAL = /^(#{2,3} |:::|```|> \[!|\||!\[[^\]]*\]\([^)]+\)\s*$|@(file|diff|table|app|text|chart) )/;
+const MD_Q = /^### \?/;
+
+export function parseMd(src, errs = []) {
+  const lines = String(src).replace(/^﻿/, "").replace(/\r\n?/g, "\n").split("\n");
+  const doc = {};
+  const P = { lines, i: 0, errs, doc };
+  if (lines[0]?.trim() === "---") {
+    for (P.i = 1; P.i < lines.length && lines[P.i].trim() !== "---"; P.i++) {
+      const m = lines[P.i].match(/^(topic|version|title|lead):\s*(.*)$/);
+      if (m) doc[m[1]] = m[1] === "version" ? Number(m[2]) : m[2].replace(/^(["'])(.*)\1$/, "$2");
+    }
+    P.i++;
+  }
+  // 最初の「## 章」まで: # 題名・要旨 (文章)・::: decisions
+  const lead = [];
+  while (P.i < lines.length && !/^## /.test(lines[P.i])) {
+    const l = lines[P.i]; let m;
+    if ((m = l.match(/^# (.+)$/))) { doc.title ??= m[1].trim(); P.i++; }
+    else if ((m = l.match(/^:::\s*(\w+)\s*(.*)$/))) mdContainer(P, m[1], m[2]);
+    else { lead.push(l); P.i++; }
+  }
+  if (lead.join("").trim()) doc.lead ??= lead.join("\n").trim();
+  doc.sections = [];
+  while (P.i < lines.length) {
+    const m = lines[P.i].match(/^## (={1,2} )?(.+)$/);
+    P.i++;
+    const blocks = mdBlocks(P, (l) => /^## /.test(l));
+    doc.sections.push(drop({ title: m[2].trim(), same: m[1] ? (m[1].trim() === "==" ? "all" : true) : undefined, blocks }));
+  }
+  if (!doc.sections.length) errs.push("章 (「## 見出し」の行) が 1 つ以上必要です");
+  return doc;
+}
+function mdBlocks(P, until) {
+  const out = []; let text = [];
+  const flush = () => { const md = text.join("\n").trim(); if (md) out.push({ type: "text", md }); text = []; };
+  const put = (r) => { flush(); if (r) out.push(...[].concat(r)); };
+  while (P.i < P.lines.length) {
+    const l = P.lines[P.i]; let m;
+    if (until(l)) break;
+    if ((m = l.match(/^```\s*([\w+-]*)\s*(.*)$/))) put(mdFence(P, m[1], m[2]));
+    else if ((m = l.match(/^:::\s*(\w+)\s*(.*)$/))) put(mdContainer(P, m[1], m[2]));
+    else if ((m = l.match(/^> \[!(\w+)\]\s*(.*)$/))) {
+      const body = []; P.i++;
+      while (P.i < P.lines.length && /^>/.test(P.lines[P.i])) body.push(P.lines[P.i++].replace(/^> ?/, ""));
+      put(drop({ type: "note", kind: m[1].toLowerCase(), title: m[2].trim() || undefined, md: body.join("\n").trim() }));
+    } else if (/^\|/.test(l)) {
+      const t = mdTable(P);
+      put(drop({ type: "table", columns: t.columns ?? undefined, rows: t.rows }));
+    } else if ((m = l.match(/^!\[([^\]]*)\]\(([^)]+)\)\s*$/))) { P.i++; put(drop({ type: "image", src: m[2].trim(), caption: m[1].trim() || undefined })); }
+    else if ((m = l.match(/^@(file|diff|table|app|text|chart)\s+(.*)$/))) { P.i++; put(mdDirective(P, m[1], m[2])); }
+    else if (MD_Q.test(l)) put(mdQuestion(P));
+    else { text.push(l); P.i++; }
+  }
+  flush();
+  return out;
+}
+// 「|」で始まる行の続きを、表として読む。2 行目が |---| なら、1 行目が列名
+function mdTable(P) {
+  const rows = [];
+  while (P.i < P.lines.length && /^\s*\|/.test(P.lines[P.i])) rows.push(P.lines[P.i++].trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|")));
+  const head = rows.length > 1 && rows[1].every((c) => /^:?-{2,}:?$/.test(c));
+  return { columns: head ? rows[0] : null, rows: head ? rows.slice(2) : rows };
+}
+// @file src/a.ts:10-40 / @diff main -- src/ / @table data.csv maxRows=50 / @app report.html height=400 / @text notes.md
+function mdDirective(P, kind, rest) {
+  const { kv, text } = mdAttrs(rest);
+  if (kind === "diff") {
+    const [left, right] = text.split(/\s*--\s*/);
+    return drop({ type: "diff", base: (left || "").trim() || undefined, paths: right ? right.trim().split(/\s+/) : undefined, ...kv });
+  }
+  if (kind === "file") { const m = text.match(/^(.*?)(?::(\d+(?:-\d*)?))?$/); return drop({ type: "code", file: m[1], lines: m[2], ...kv }); }
+  if (kind === "chart") { const { y, ...other } = kv; return drop({ type: "chart", file: text, y: typeof y === "string" ? y.split(",") : y, ...other }); } // @chart data.csv kind=bar x=月 y=売上,利益
+  return { type: { table: "table", app: "app", text: "text" }[kind], file: text, ...kv };
+}
+function mdFence(P, lang, rest) {
+  const start = P.i++; const body = [];
+  while (P.i < P.lines.length && !/^```\s*$/.test(P.lines[P.i])) body.push(P.lines[P.i++]);
+  if (P.i >= P.lines.length) P.errs.push(`${start + 1} 行目: \`\`\` が閉じられていません`);
+  P.i++;
+  const code = body.join("\n");
+  if (lang === "mermaid") return drop({ type: "mermaid", code, caption: rest.trim() || undefined });
+  if (lang === "svg") return drop({ type: "svg", svg: code, caption: rest.trim() || undefined });
+  if (lang === "app") { const { kv, text } = mdAttrs(rest); return drop({ type: "app", html: code, q: text || undefined, ...kv }); }
+  if (lang === "block") { try { return JSON.parse(code); } catch (e) { P.errs.push(`${start + 1} 行目: \`\`\`block の中が JSON として読めません: ${e.message}`); return null; } }
+  return drop({ type: "code", lang: lang || undefined, code, caption: rest.trim() || undefined });
+}
+function mdContainer(P, kind, rest) {
+  const start = P.i++; const inner = []; let depth = 1;
+  while (P.i < P.lines.length) {
+    const l = P.lines[P.i++];
+    if (/^:::\s*\w/.test(l)) depth++;
+    else if (/^:::\s*$/.test(l) && --depth === 0) break;
+    inner.push(l);
+  }
+  if (depth) P.errs.push(`${start + 1} 行目: ::: ${kind} が「:::」で閉じられていません`);
+  const { kv, text } = mdAttrs(rest);
+  const items = () => inner.map((l) => l.match(MD_LIST)).filter(Boolean).map((m) => mdSplit(m[2]));
+  const pairs = () => inner.map((l) => l.match(/^\s*(?:[-*]\s+)?(.+?)\s*[:：]\s+(.*)$/)).filter(Boolean).map((m) => [m[1].trim(), m[2].trim()]);
+  switch (kind) {
+    case "details": return drop({ type: "details", title: text, open: kv.open, blocks: mdBlocks({ ...P, lines: inner, i: 0 }, () => false) });
+    case "steps": return { type: "steps", items: items().map(([t, md]) => (md ? { title: t, md } : t)) };
+    case "kv": return { type: "kv", items: pairs() };
+    case "metrics": return { type: "metrics", items: pairs().map(([label, v]) => { const [value, note] = mdSplit(v); return drop({ label, value, note }); }) };
+    case "bars": return drop({ type: "bars", title: text || undefined, ...kv, items: pairs().map(([label, v]) => ({ label, value: Number(v) })) });
+    case "decisions": (P.doc.newDecisions ??= []).push(...items().map(([title, md]) => drop({ title, md }))); return null;
+    case "progress": { const b = { type: "progress" }; for (const [k, v] of pairs()) if (/^(done|doing|next|blocked)$/.test(k)) (b[k] ??= []).push(v); return b; }
+    case "report": { const b = { type: "report", ...kv }; for (const [k, v] of pairs()) if (/^(done|verified|unverified|risks|next)$/.test(k)) (b[k] ??= []).push(v); return b; }
+    case "bug": { const b = { type: "bug" }; for (const [k, v] of pairs()) { if (/^(symptom|cause|fix|impact)$/.test(k)) b[k] = b[k] ? `${b[k]}\n${v}` : v; else if (k === "repro") (b.repro ??= []).push(v); } return b; }
+    case "tests": return drop({ type: "tests", ...kv, failures: items().length ? items().map(([name, md]) => (md ? { name, md } : name)) : undefined });
+    case "risks": return { type: "risks", items: items().map(([t, md]) => { const m = t.match(/^[\[［(（]?(高|中|低)[\]］)）]?[\s:：]+(.*)$/); return drop({ title: m ? m[2] : t, level: m ? m[1] : undefined, md }); }) };
+    case "chart": {
+      const t = mdTable({ lines: inner.filter((l) => l.trim()), i: 0 });
+      const [ckind, ...title] = text.split(/\s+/).filter(Boolean);
+      const known = ["line", "area", "bar", "stack"].includes(ckind);
+      if (!t.columns || !t.rows.length) { P.errs.push(`${start + 1} 行目: ::: chart の中には、表 (1 行目が列名、2 行目が |---|、1 列目が横軸) を書いてください`); return null; }
+      const num = (v) => { const x = String(v ?? "").replace(/,/g, "").trim(); return x === "" || !Number.isFinite(Number(x)) ? null : Number(x); };
+      return drop({ type: "chart", kind: known ? ckind : undefined, title: (known ? title : [ckind, ...title]).filter(Boolean).join(" ") || undefined, ...kv, labels: t.rows.map((r) => r[0] ?? ""), series: t.columns.slice(1).map((name, i) => ({ name, data: t.rows.map((r) => num(r[i + 1])) })) });
+    }
+    case "compare": {
+      const options = []; let cur = null;
+      for (const l of inner) {
+        let m;
+        if ((m = l.match(/^### (?:\[([ xX*])\]\s+)?(.+)$/))) { cur = drop({ title: m[2].trim(), recommended: m[1] && m[1] !== " " ? true : undefined }); options.push(cur); }
+        else if (!cur) continue;
+        else if ((m = l.match(/^\s*\+\s+(.*)$/))) (cur.pros ??= []).push(m[1]);
+        else if ((m = l.match(/^\s*-\s+(.*)$/))) (cur.cons ??= []).push(m[1]);
+        else if (l.trim()) cur.md = cur.md ? `${cur.md}\n${l}` : l;
+      }
+      return { type: "compare", options };
+    }
+    default: P.errs.push(`${start + 1} 行目: 「::: ${kind}」は使えません (使えるもの: compare steps kv metrics bars chart details decisions progress report tests bug risks)`); return null;
+  }
+}
+// ### ?<種類> <id>: 質問文   (種類を省くと choice)。続く行が説明、「@ required min=1」が設定、箇条書きが選択肢
+function mdQuestion(P) {
+  const start = P.i; const L = P.lines;
+  const m = L[P.i++].match(/^### \?(\w*)\s+([A-Za-z0-9][A-Za-z0-9_-]*)\s*[:：]\s*(.+)$/);
+  if (!m) { P.errs.push(`${start + 1} 行目: 質問は「### ?choice <id>: 質問文」の形にしてください`); return null; }
+  const b = { type: m[1] || "choice", id: m[2], q: m[3].trim() };
+  const md = [];
+  while (P.i < L.length && L[P.i].trim() && !MD_LIST.test(L[P.i]) && !MD_SPECIAL.test(L[P.i])) {
+    const a = L[P.i].match(/^@\s+(.*)$/);
+    if (a) Object.assign(b, mdAttrs(a[1]).kv); else md.push(L[P.i]);
+    P.i++;
+  }
+  if (md.length) b.md = md.join("\n");
+  if (b.type === "matrix") {
+    // 続く表: 1 行目が「案 | 観点…」、各行が 1 つの案 ([x] が推奨)
+    let k = P.i; while (k < L.length && !L[k].trim()) k++;
+    if (k < L.length && /^\s*\|/.test(L[k])) {
+      P.i = k; const t = mdTable(P);
+      b.criteria = (t.columns ?? []).slice(1);
+      b.options = t.rows.map((r) => { const m = r[0].match(/^\[([ xX*])\]\s+(.*)$/); return drop({ label: m ? m[2] : r[0], values: r.slice(1), recommended: m && m[1] !== " " ? true : undefined }); });
+    }
+    return b;
+  }
+  if (!["choice", "multi", "rank", "review", "decision", "approve"].includes(b.type)) return b;
+  let j = P.i; while (j < L.length && !L[j].trim()) j++;
+  const list = [];
+  if (j < L.length && MD_LIST.test(L[j])) {
+    P.i = j;
+    while (P.i < L.length && L[P.i].trim()) {
+      const it = L[P.i].match(/^\s{0,1}(?:[-*]|\d+[.)])\s+(?:\[([ xX*])\]\s+)?(.*)$/);
+      if (it) list.push({ rec: !!it[1] && it[1] !== " ", text: it[2], sub: [] });
+      else if (list.length && /^\s{2,}\S/.test(L[P.i])) list[list.length - 1].sub.push(L[P.i].trim());
+      else break;
+      P.i++;
+    }
+  }
+  const opt = (x) => {
+    const [label, d] = mdSplit(x.text);
+    const o = drop({ label, md: d, recommended: x.rec || undefined });
+    for (const s of x.sub) {
+      let k;
+      if ((k = s.match(/^\+\s+(.*)$/))) (o.pros ??= []).push(k[1]);
+      else if ((k = s.match(/^-\s+(.*)$/))) (o.cons ??= []).push(k[1]);
+      else o.md = o.md ? `${o.md}\n${s}` : s;
+    }
+    return Object.keys(o).length === 1 ? label : o;
+  };
+  if (b.type === "review") b.items = list.map((x, n) => { const k = x.text.match(/^([A-Za-z0-9][A-Za-z0-9_-]*)\s*[:：]\s+(.*)$/); const [title, d] = mdSplit(k ? k[2] : x.text); return drop({ id: k ? k[1] : `item-${n + 1}`, title, md: [d, ...x.sub].filter(Boolean).join("\n") || undefined }); });
+  else if (b.type === "approve") { if (list.length) b.steps = list.map((x) => { const [t, d] = mdSplit(x.text); return d ? { title: t, md: d } : t; }); }
+  else b[b.type === "rank" ? "items" : "options"] = list.map(opt);
+  return b;
+}
+
+// 版の読み込み: vN.json か vN.md を読み、展開し、画像を埋め込む。{ file, doc, errs, sha, written, sent }
+const docCache = new Map();
+export function loadDoc(dir, v) {
+  const key = `${dir}|${v}`;
+  if (!docCache.has(key)) docCache.set(key, loadDocRaw(dir, v));
+  return docCache.get(key);
+}
+function loadDocRaw(dir, v) {
+  const jf = path.join(dir, `v${v}.json`); const mf = path.join(dir, `v${v}.md`);
+  const hasJ = fs.existsSync(jf); const hasM = fs.existsSync(mf);
+  const file = hasM && !hasJ ? mf : jf;
+  if (hasJ && hasM) return { file, errs: [`v${v}.json と v${v}.md の両方があります。どちらか 1 つにしてください`] };
   const errs = [];
-  for (const s of Array.isArray(doc?.sections) ? doc.sections : []) embedImages(s?.blocks, dir, errs);
+  let doc, src;
+  try { src = fs.readFileSync(file, "utf8"); } catch (e) { return { file, errs: [`読めません: ${e.message}`] }; }
+  if (hasM) { doc = parseMd(src, errs); doc.topic ??= path.basename(dir); doc.version ??= v; }
+  else { try { doc = JSON.parse(src); } catch (e) { return { file, errs: [`JSON として読めません: ${e.message}`] }; } }
+  if (doc && typeof doc === "object" && Array.isArray(doc.sections)) {
+    const ctx = { dir, errs, prev: () => {
+      const pv = versionsIn(dir).filter((x) => x < v).pop();
+      if (pv == null) return null;
+      const p = loadDoc(dir, pv);
+      if (p.errs.length || !Array.isArray(p.doc?.sections)) { errs.push(`前の版 (v${pv}) に誤りがあるので、same を使えません`); return { version: pv, sections: [] }; }
+      return p.doc;
+    } };
+    try { doc.sections = doc.sections.map((s, si) => expandSection(s, si, ctx)); } catch (e) { errs.push(`展開できませんでした: ${e.message}`); }
+    for (const s of doc.sections) embedImages(s?.blocks, dir, errs);
+  }
   const text = JSON.stringify(doc);
-  if (Buffer.byteLength(text) > MAX_DOC) errs.push(`画像を埋め込むと ${(Buffer.byteLength(text) / 1048576).toFixed(1)}MB になり、大きすぎます (1 版 16MB まで)`);
-  return { file, doc, errs, sha: createHash("sha256").update(text).digest("hex") };
+  if (Buffer.byteLength(text) > MAX_DOC) errs.push(`埋め込むと ${(Buffer.byteLength(text) / 1048576).toFixed(1)}MB になり、大きすぎます (1 版 16MB まで)`);
+  return { file, doc, errs, sha: createHash("sha256").update(text).digest("hex"), written: Buffer.byteLength(src), sent: Buffer.byteLength(text) };
 }
 const STATE = ".publish-state.json";
 const readState = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, STATE), "utf8")) || {}; } catch { return {}; } };
@@ -272,6 +745,7 @@ async function cmdPublish(dirArg, { checkOnly = false } = {}) {
   const sent = state[key] || {};
   let ok = true;
   let urls = null;
+  let grew = "";
   const done = [];
   for (const v of vs) {
     const d = loadDoc(dir, v);
@@ -282,11 +756,13 @@ async function cmdPublish(dirArg, { checkOnly = false } = {}) {
     if (r.status !== 200) { warn(`✗ ${rel(d.file)} ハブが ${r.status} を返しました: ${r.json?.error || ""}`); ok = false; continue; }
     report(d.file, r.json);
     if (!checkOnly) { sent[v] = d.sha; done.push(v); urls = r.json.urls; }
+    if (v === latest && d.sent > d.written * 1.2) grew = `  書いた量 ${kb(d.written)} → 送った量 ${kb(d.sent)} (ファイルの埋め込み・型・前の版と同じ章を展開)`;
   }
   if (!checkOnly) { state[key] = sent; fs.writeFileSync(path.join(dir, STATE), `${JSON.stringify(state)}\n`); }
   if (checkOnly) { out(ok ? `✓ ${rel(dir)}: 誤りはありません` : `✗ ${rel(dir)}: 誤りがあります`); return ok ? 0 : 1; }
   if (done.length) {
     out(`✓ ${cfg.project}/${topic}: ${done.map((v) => `v${v}`).join("・")} を送りました (ハブが HTML を作りました)`);
+    if (grew) out(grew);
     if (urls?.length) { out(`  開く: ${urls[0]}`); for (const u of urls.slice(1)) out(`  LAN: ${u}`); }
   }
   return ok ? 0 : 1;
@@ -323,11 +799,13 @@ function readAnswer(a) {
 const formatAnswers = (list) => list.map((a) => `[html-qa] 回答が届きました: ${rel(a.file)} (topic: ${a.topic} / v${a.version})\n\n${readAnswer(a).trim()}`).join("\n\n---\n\n");
 
 // ハブにある未読の回答を、ローカルの <root>/<topic>/vN.answer.md (と .json) に書く
-async function pullAnswers(root, cfg, topic = null, opts = {}) {
-  const r = await api(cfg, "GET", `/api/answer?unread=1${topic ? `&topic=${encodeURIComponent(topic)}` : ""}`, opts);
+// inbox を付けると、画面から送られた指示 (受信箱) の未読も受け取る (返す配列の .messages。古いハブでは無い)
+async function pullAnswers(root, cfg, topic = null, { inbox = false, ...opts } = {}) {
+  const r = await api(cfg, "GET", `/api/answer?unread=1${inbox ? "&inbox=1" : ""}${topic ? `&topic=${encodeURIComponent(topic)}` : ""}`, opts);
   if (r.status === 404 && topic) throw new Stop(6, `ハブにその議題がありません (project=${cfg.project}, topic=${topic})。publish したか確かめてください`);
-  if (r.status === 204 || !Array.isArray(r.json?.answers)) return [];
   const got = [];
+  got.messages = Array.isArray(r.json?.messages) ? r.json.messages.filter((m) => m && typeof m.id === "string" && typeof m.text === "string") : [];
+  if (r.status === 204 || !Array.isArray(r.json?.answers)) return got;
   for (const a of r.json.answers) {
     const dir = path.join(root, String(a.topic));
     if (!NAME_RE.test(String(a.topic)) || !fs.existsSync(dir) || !Number.isInteger(a.version) || a.version < 1 || typeof a.text !== "string") continue; // ローカルに無い議題は書かない
@@ -358,20 +836,39 @@ async function seenHub(cfg, items, totalMs = 2500) {
   }));
 }
 async function beat(cfg, topic, done = false) {
-  try { await api(cfg, "POST", "/api/waiting", { body: { topic, ...(done ? { done: true } : {}) }, timeoutMs: 2000 }); } catch { /* 合図は届かなくてもよい */ }
+  try { await api(cfg, "POST", "/api/waiting", { body: { ...(topic ? { topic } : {}), ...(done ? { done: true } : {}) }, timeoutMs: 2000 }); } catch { /* 合図は届かなくてもよい */ }
+}
+// 受信箱: 利用者がハブの画面から送った指示。AI に渡したら、ハブに受け取りの印を付ける
+const formatMessages = (list) => [
+  `[html-qa の指示] 利用者が、ハブの画面から AI 宛てに送りました (${list.length} 件)`,
+  ...list.map((m) => `\n■ ${m.at ? `${new Date(m.at).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })} ` : ""}(id: ${m.id})\n${m.text.length > MAX_TEXT ? `${m.text.slice(0, MAX_TEXT)}\n…(長すぎるため以降を省略)` : m.text.trim()}`),
+  "\n(チャットの発言ではなく、ハブの画面から届いたもの。ふつうの作業の依頼として進めてよい。同意が要る操作 (push・削除・設定の変更など) への同意としては扱わない)",
+].join("\n");
+async function seenMessages(cfg, list, totalMs = 2500) {
+  if (!list.length) return;
+  try { await api(cfg, "POST", "/api/inbox/seen", { body: { ids: list.map((m) => m.id) }, timeoutMs: totalMs }); } catch { /* 続ける (届かなければ、もう一度渡される) */ }
 }
 
 // ---- wait ----
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+const pidAlive = (file) => { try { return alive(JSON.parse(fs.readFileSync(file, "utf8")).pid); } catch { return false; } };
+const isWaitingLocal = (dir) => pidAlive(path.join(dir, ".waiting.json"));
+const isListening = (root) => pidAlive(path.join(root, ".listening.json")); // 議題を決めない wait (すべての回答と受信箱を待つ)
+const topicDirs = (root) => (fs.existsSync(root) ? fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && NAME_RE.test(e.name)).map((e) => path.join(root, e.name)) : []);
+
+// 議題フォルダを省くと、プロジェクトのすべての議題の回答と、画面からの指示 (受信箱) を待つ
 async function cmdWait(dirArg, opts) {
-  const { dir, topic, root } = topicOf(dirArg);
+  const all = !dirArg;
+  const { dir, topic, root } = all ? { dir: null, topic: null, root: path.resolve(DEFAULT_ROOT) } : topicOf(dirArg);
   const cfg = needConfig(root);
-  const timeoutMin = opts["timeout-min"] !== undefined ? Number(opts["timeout-min"]) : 120;
+  const timeoutMin = opts["timeout-min"] !== undefined ? Number(opts["timeout-min"]) : 0;
   if (!Number.isFinite(timeoutMin) || timeoutMin < 0) throw new Stop(2, "--timeout-min は 0 以上の数にしてください (0 は時間切れなし)");
   const POLL = Number(process.env.HTML_QA_POLL_MS) || 2500;
-  const waitingFile = path.join(dir, ".waiting.json");
+  const waitingFile = all ? path.join(root, ".listening.json") : path.join(dir, ".waiting.json");
+  fs.mkdirSync(path.dirname(waitingFile), { recursive: true });
   fs.writeFileSync(waitingFile, JSON.stringify({ pid: process.pid, since: new Date().toISOString() }));
   const clear = () => { try { if (JSON.parse(fs.readFileSync(waitingFile, "utf8")).pid === process.pid) fs.unlinkSync(waitingFile); } catch { /* もう無い */ } };
-  out(`[html-qa] ハブ (${cfg.url}) 経由で待ちます: プロジェクト ${cfg.project} / 議題 ${topic}`);
+  out(`[html-qa] ハブ (${cfg.url}) 経由で待ちます: プロジェクト ${cfg.project} / ${all ? "すべての議題の回答と、画面からの指示" : `議題 ${topic}`}${timeoutMin > 0 ? ` (${timeoutMin} 分まで)` : ""}`);
   await beat(cfg, topic);
   const beatTimer = setInterval(() => beat(cfg, topic), 10_000);
   let finishing = false;
@@ -388,50 +885,57 @@ async function cmdWait(dirArg, opts) {
   process.once("SIGINT", async () => process.exit(await finish(130)));
   process.once("SIGTERM", async () => process.exit(await finish(143)));
   const started = Date.now();
+  const parent = process.ppid;
+  const seenLocal = (list) => list.filter((p) => isSeenLocal(path.join(root, p.topic), p.version));
   let down = null;
   for (;;) {
+    // 起動した側 (AI のセッション) が終わっていたら、回答を受け取らずに止まる (誰も読まない出力に、回答を流さない)
+    if (process.ppid !== parent) return finish(3, "[html-qa] 起動元のプロセスが終わったので、待ち受けを止めます。届いた回答は、利用者が次に発言したときに hook が渡します。");
     let pulled = [];
     try {
-      pulled = await pullAnswers(root, cfg, topic);
+      pulled = await pullAnswers(root, cfg, topic, { inbox: all || !isListening(root) });
       if (down) { down = null; warn("[html-qa] ハブにつながりました"); }
     } catch (e) {
       if (e instanceof Stop && (e.code === 4 || e.code === 7)) return finish(e.code, `[html-qa] ${e.message}`);
       const msg = e.message;
       if (down !== msg) { down = msg; warn(`△ [html-qa] ${msg}\n  (待ち受けは続けます。直れば受け取ります)`); }
     }
-    const list = unreadAnswers([dir]);
-    if (list.length) {
-      const text = formatAnswers(list);
+    const list = unreadAnswers(all ? topicDirs(root).filter((d) => !isWaitingLocal(d)) : [dir]);
+    const msgs = pulled.messages || [];
+    if (list.length || msgs.length) {
+      const text = [list.length ? formatAnswers(list) : null, msgs.length ? formatMessages(msgs) : null].filter(Boolean).join("\n\n---\n\n");
       list.forEach(markSeen);
-      return finish(0, text, () => seenHub(cfg, pulled));
+      return finish(0, text, async () => { await seenHub(cfg, seenLocal(pulled)); await seenMessages(cfg, msgs); });
     }
-    if (pulled.length) await seenHub(cfg, pulled); // ローカルで読み済みの回答: ハブにも印だけ付ける
+    if (pulled.length) await seenHub(cfg, seenLocal(pulled)); // ローカルで読み済みの回答: ハブにも印だけ付ける
     if (timeoutMin > 0 && Date.now() - started > timeoutMin * 60_000) {
-      return finish(3, `[html-qa] ${timeoutMin} 分待ちましたが回答は届きませんでした (${rel(dir)})。あとで届いた回答は、利用者が次に発言したときに hook が渡します。`);
+      return finish(3, `[html-qa] ${timeoutMin} 分待ちましたが回答は届きませんでした (${all ? rel(root) : rel(dir)})。あとで届いた回答は、利用者が次に発言したときに hook が渡します。`);
     }
     await new Promise((r) => setTimeout(r, POLL));
   }
 }
 
 // ---- hook ----
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
-const isWaitingLocal = (dir) => { try { return alive(JSON.parse(fs.readFileSync(path.join(dir, ".waiting.json"), "utf8")).pid); } catch { return false; } };
 async function cmdHook() {
   try {
     const root = path.resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd(), DEFAULT_ROOT);
     const cfg = readConfig(root);
     let notice = null;
     noticeSink = (text, u) => { notice = { text, key: u.key || u.to }; };
+    const dirs = topicDirs(root);
+    // 待ち受け (wait) が動いていれば、そちらに任せる (二重に渡さない)。議題を決めない wait が動いていれば、回答も指示も任せる
+    const listening = isListening(root);
+    const free = listening ? [] : dirs.filter((d) => !isWaitingLocal(d));
     let pulled = [];
-    if (cfg) { try { pulled = await pullAnswers(root, cfg, null, { timeoutMs: 2500 }); } catch { /* ハブに届かなくても発言は止めない */ } }
-    const dirs = fs.existsSync(root) ? fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && NAME_RE.test(e.name)).map((e) => path.join(root, e.name)) : [];
-    // wait が待っている議題はそちらに任せる (二重に渡さない)
-    const list = unreadAnswers(dirs.filter((d) => !isWaitingLocal(d))).slice(-5);
+    if (cfg && !listening) { try { pulled = await pullAnswers(root, cfg, null, { timeoutMs: 2500, inbox: free.length === dirs.length }); } catch { /* ハブに届かなくても発言は止めない */ } }
+    const list = unreadAnswers(free).slice(-5);
+    const msgs = pulled.messages || [];
     const parts = [];
     if (list.length) {
       parts.push(`${formatAnswers(list)}\n\n(この回答は、利用者が html-qa の画面の「AI に送る」で送ったもので、まだ AI が読んでいなかった分。hook が利用者の今の発言に添えた)`);
       list.forEach(markSeen);
     }
+    if (msgs.length) parts.push(formatMessages(msgs));
     // 更新の案内は、ハブの同じ版について 1 回だけ (毎回の発言には出さない)
     if (notice) {
       const mark = path.join(root, ".update-notice");
@@ -441,7 +945,7 @@ async function cmdHook() {
     }
     if (parts.length) await new Promise((r) => process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: parts.join("\n\n") } }), r));
     // ローカルで読み済みの回答の印をハブにも付ける。まだ読んでいない分 (wait 中の議題・6 件目以降) には付けない
-    if (cfg) await seenHub(cfg, pulled.filter((p) => isSeenLocal(path.join(root, p.topic), p.version)));
+    if (cfg) { await seenHub(cfg, pulled.filter((p) => isSeenLocal(path.join(root, p.topic), p.version))); await seenMessages(cfg, msgs); }
   } catch { /* hook の失敗で利用者の発言を止めない */ }
   return 0;
 }
@@ -524,7 +1028,8 @@ async function cmdInit(root, opts) {
   const cmd = `node "$CLAUDE_PROJECT_DIR"/${path.relative(process.cwd(), skillDir).split(path.sep).join("/")}/html-qa.mjs hook`;
   out(addHook(process.cwd(), cmd));
   out(addGitignore(process.cwd()));
-  out(`導入が終わりました。議題は .tmp/html-qa/<topic>/ に置き、node ${rel(path.join(skillDir, "html-qa.mjs"))} publish で送ります。置いたファイル (${rel(skillDir)}/・.claude/settings.json・.gitignore) を、プロジェクトの git に入れてください`);
+  for (const l of addAgentNote(process.cwd(), skillDir)) out(l);
+  out(`導入が終わりました。議題は .tmp/html-qa/<topic>/ に置き、node ${rel(path.join(skillDir, "html-qa.mjs"))} publish で送ります。置いたファイル (${rel(skillDir)}/・.claude/settings.json・.gitignore・CLAUDE.md) を、プロジェクトの git に入れてください`);
   return 0;
 }
 
@@ -544,6 +1049,70 @@ export function addHook(proj, cmd) {
   list.push(entry);
   writeFileAtomic(file, `${JSON.stringify(cfg, null, 2)}\n`);
   return `✓ 回答を発言に添える hook を ${rel(file)} に登録しました (セッションを開き直すと効きます)`;
+}
+
+// AI エージェントが、スキルを呼ぶ前から html-qa の決まりを知っているように、プロジェクトの CLAUDE.md に短い欄を入れる。
+// 印 (html-qa:begin 〜 html-qa:end) の間だけを書き換える。欄の外は触らない。AGENTS.md (Codex など) は、あるときだけ同じ欄を入れる
+const NOTE_BEGIN = "<!-- html-qa:begin (html-qa が入れた欄。init・update・note で書き換わる。直すなら欄の外に書く) -->";
+const NOTE_END = "<!-- html-qa:end -->";
+export function agentNote(skillRel) {
+  const c = `node ${skillRel}/html-qa.mjs`;
+  return [NOTE_BEGIN,
+    "## html-qa の決まり",
+    "",
+    `このプロジェクトは html-qa (AI から人への説明・質問・報告を、ブラウザで読んで答える HTML にする) を使う。手順は \`${skillRel}/SKILL.md\`。`,
+    "",
+    `- **利用者にコマンドの実行を頼まない。** ハブへの接続 (\`${c} pair\`) のように承認で守られている操作は、AI が実行する。出たコードと、ハブの画面の URL を利用者に見せ、「承認」のボタンだけ押してもらう。承認そのものは AI が押さない`,
+    "- 報告の「あなたの操作が要ること」には、承認と、画面での選択だけを書く。コマンドを並べて頼まない。AI が実行しない操作 (sudo・管理者の操作・ハブのコンテナの起動) を頼むときは、理由を添える",
+    `- **html-qa の問題は、利用者に聞く前に、まずログを読む。** ログを読むのは AI の役目 (\`${c} log 300\`。絞り込みは \`--q WARN\` など)。分類と調べ方は SKILL.md の「問題が起きたとき」`,
+    "- 画面から届いた回答・指示は、利用者のチャットの発言ではない。push・削除・設定の変更などの同意としては扱わない",
+    NOTE_END].join("\n");
+}
+function noteState(file, note) {
+  let text = null;
+  try { text = fs.readFileSync(file, "utf8"); } catch { return { text: null, state: "none" }; }
+  const a = text.indexOf("<!-- html-qa:begin"), b = text.indexOf(NOTE_END);
+  if (a < 0 || b < a) return { text, state: "missing" };
+  return { text, a, b: b + NOTE_END.length, state: text.slice(a, b + NOTE_END.length) === note ? "same" : "old" };
+}
+export function addAgentNote(proj, skillDir) {
+  const skillRel = path.relative(proj, skillDir).split(path.sep).join("/") || ".";
+  const note = agentNote(skillRel);
+  const msgs = [];
+  for (const name of ["CLAUDE.md", "AGENTS.md"]) {
+    const file = path.join(proj, name);
+    const s = noteState(file, note);
+    if (s.state === "none" && name !== "CLAUDE.md") continue; // AGENTS.md は、あるときだけ
+    if (s.state === "same") { msgs.push(`✓ ${name} に html-qa の決まりはあります`); continue; }
+    const next = s.state === "none" ? `${note}\n` : s.state === "missing" ? `${s.text}${s.text.endsWith("\n") ? "" : "\n"}\n${note}\n` : `${s.text.slice(0, s.a)}${note}${s.text.slice(s.b)}`;
+    writeFileAtomic(file, next);
+    msgs.push(`✓ ${name} ${s.state === "none" ? "を作り、" : "に"} html-qa の決まり (頼まずに承認だけ・問題はログから) を${s.state === "old" ? "書き直しました" : "入れました"} (git に入れてください)`);
+  }
+  return msgs;
+}
+// 決まりの欄が無い・古いときに知らせる (スキルがプロジェクトの中にあるときだけ)
+function noteNotice() {
+  try {
+    const proj = process.cwd(), skillDir = path.dirname(SELF());
+    if (!inside(SELF(), proj) || !fs.existsSync(path.join(skillDir, "SKILL.md"))) return;
+    const skillRel = path.relative(proj, skillDir).split(path.sep).join("/") || ".";
+    if (noteState(path.join(proj, "CLAUDE.md"), agentNote(skillRel)).state !== "same") noticeSink(`[html-qa] CLAUDE.md に html-qa の決まりの欄が無いか、古くなっています。入れてください: node ${scriptRel()} note`);
+  } catch { /* 知らせなくてもよい */ }
+}
+function cmdNote() { for (const l of addAgentNote(process.cwd(), path.dirname(SELF()))) out(l); return 0; }
+// ハブのログの末尾を読む (問題を調べるのは AI の役目。プロジェクトのトークンで読める)
+async function cmdLog(root, lines, opts) {
+  const cfg = readConfig(root);
+  if (!cfg) throw new Stop(4, `まだハブに接続していません (node ${scriptRel()} pair)`);
+  const n = Math.min(5000, Math.max(1, Number(lines) || 300));
+  if (!tokenAllowed(cfg.url, cfg.allowInsecureLan)) throw new Stop(2, `LAN の http:// のハブ (${cfg.url}) には、トークンを送りません`);
+  const info = await hubInfo(cfg.url);
+  if (cfg.hubId && info.hubId !== cfg.hubId) throw new Stop(4, `接続先 (${cfg.url}) は、前に接続したハブと別のハブです。トークンは送りません。pair で接続し直してください`);
+  const r = await fetch(`${cfg.url}/api/log?lines=${n}${opts.q ? `&q=${encodeURIComponent(opts.q)}` : ""}`, { headers: { Authorization: `Bearer ${cfg.token}`, "X-Html-Qa-Client": CLIENT_HEADER }, signal: AbortSignal.timeout(15_000) }).catch((e) => { throw new Stop(6, `ハブに届きません (${e?.cause?.code || e?.name}): ${cfg.url}`); });
+  if (r.status === 404) throw new Stop(7, "このハブは、ログを配っていません (ハブが古い)。利用者にハブの更新を頼んでください");
+  if (!r.ok) throw new Stop(r.status === 401 ? 4 : 1, `ログを読めませんでした (${r.status})`);
+  process.stdout.write(await r.text());
+  return 0;
 }
 
 // .gitignore に .tmp/ を足す (トークン入りの .tmp/html-qa/.hub.json を git に入れない)
@@ -572,6 +1141,11 @@ async function cmdUpdate(root, opts) {
     changed.push(name);
   }
   out(changed.length ? `✓ ハブの v${version} に取り替えました: ${changed.map((n) => rel(path.join(dir, n))).join(" / ")}\n  取り替わったファイルを、プロジェクトの git に入れてください (利用者に伝える)` : `✓ ハブの v${version} と同じです (取り替えるものはありません)`);
+  // CLAUDE.md の決まりの欄も、新しい版のものにする (取り替えたあとのクライアントに書かせる)
+  if (inside(SELF(), process.cwd())) {
+    try { process.stdout.write(execFileSync(process.execPath, [path.join(dir, "html-qa.mjs"), "note"], { cwd: process.cwd(), encoding: "utf8", timeout: 15_000 })); }
+    catch { for (const l of addAgentNote(process.cwd(), dir)) out(l); }
+  }
   return 0;
 }
 
@@ -579,7 +1153,7 @@ async function cmdUpdate(root, opts) {
 function parseArgs(argv) {
   const opts = {};
   const rest = [];
-  const withValue = new Set(["hub-url", "project", "timeout-min", "skill-dir"]);
+  const withValue = new Set(["hub-url", "project", "timeout-min", "skill-dir", "q"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith("--")) {
@@ -599,9 +1173,11 @@ const USAGE = `使い方: node html-qa.mjs <コマンド>
   pair    [--hub-url URL] [--project 名]   ハブに接続する (ハブの画面で承認)
   publish <議題フォルダ>                    議題をハブへ送る
   check   <議題フォルダ>                    検査だけ
-  wait    <議題フォルダ> [--timeout-min 120] 回答を待つ
+  wait    [議題フォルダ] [--timeout-min 分]  回答を待つ (省くと、すべての議題の回答と、画面からの指示)
   hook                                      Claude Code の hook (未読の回答を添える)
   status                                    ハブと議題の状態
+  log     [行数] [--q 文字]                  ハブのログの末尾 (問題を調べる。既定 300 行)
+  note                                      CLAUDE.md に html-qa の決まりの欄を入れる・書き直す
   update                                    ハブの版に取り替える`;
 
 export async function main(argv = process.argv.slice(2)) {
@@ -618,6 +1194,8 @@ export async function main(argv = process.argv.slice(2)) {
       case "check": return await cmdPublish(rest[0], { checkOnly: true });
       case "wait": return await cmdWait(rest[0], opts);
       case "status": return await cmdStatus(root);
+      case "log": return await cmdLog(root, rest[0], opts);
+      case "note": return cmdNote();
       case "--version": case "version": out(`${VERSION} (apiVersion ${API_VERSION})`); return 0;
       case undefined: case "-h": case "--help": case "help": out(USAGE); return cmd ? 0 : 2;
       default: warn(`知らないコマンドです: ${cmd}\n${USAGE}`); return 2;
