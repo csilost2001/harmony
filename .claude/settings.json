@@ -24,6 +24,17 @@
           }
         ]
       }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/ai-skills/html-qa/html-qa.mjs permit-hook",
+            "timeout": 600
+          }
+        ]
+      }
     ]
   }
 }
