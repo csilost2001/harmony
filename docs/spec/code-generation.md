@@ -263,6 +263,28 @@ ProcessFlow JSON の step kind ごとのコード生成方針。詳細は `ai-sk
 | `log` | `log.error(message, structuredData)` | `this.logger.error(message, structuredData)` |
 | `other` | `// TODO: {{step.description}}` + outputSchema で型推定 (注: schema の `kind` に `other` は存在しない。extension step では `type: "other"` を使う別階層の概念であるため混同注意) | 同左 |
 
+### 7.1 汎用定義の振る舞い → 常駐の部品 (#1629)
+
+job-definition と state-machine (`generic-definitions/`) は、処理フローとは別に、常駐して動く部品へ写す (`/generate-code` の Step 3-E。`--all` で一緒に作る。1 件だけなら `/generate-code job-definition/<Name>` / `state-machine/<Name>`)。テンプレートは `ai-skills/generate-code/templates/backend/<stack>/JOB.md` / `STATE_MACHINE.md`、ゴールデンは `golden-examples/retail-runtime-nestjs/` (retail の `DashboardKpiNightly` / `OrderStatus`)。
+
+| 設計 | Java Spring Boot | TypeScript NestJS |
+|---|---|---|
+| `job-definition` の `schedule.kind = cron` | `@Scheduled(cron = "0 <5 欄>", zone = "<timezone>")` (Spring の cron は秒を含む 6 欄) | `@Cron('<5 欄>', { name, timeZone })` (`@nestjs/schedule`) |
+| `schedule.kind = interval` (ISO 8601 の期間) | `@Scheduled(fixedDelayString = "PT15M")` | `@Interval(name, <ミリ秒>)` (生成のときに直す) |
+| `schedule.kind = event` | `@EventListener` (同じ名前の eventPublish のイベントのクラス) | `@OnEvent('<名前>')` (`@nestjs/event-emitter`) |
+| `schedule.kind = manual` | 契機なし。`run()` だけ | 同左 |
+| `retry` (maxAttempts は最初の 1 回を含む・none / fixed / exponential) | 生成物の `Retry.run(...)` (spring-retry は使わない) | 生成物の `runWithRetry(...)` |
+| 重ならない | `AtomicBoolean` で、動いているあいだの回を飛ばす | `running` の印で同じ |
+| `processFlowId` | その処理フローの Service のメソッドを呼ぶ | 同左 |
+| `state-machine` の `states[]` / `transitions[]` | enum + 遷移の表 (`record Transition`) + `assertTransition` (行けなければ 409 の例外) | `as const` の状態の一覧 + 遷移の表 + `assert<Name>Transition` (`ConflictException` を継ぐ 409) |
+| `stateColumn` | `<Name>Store.transition(id, to)`: 読む → 表で確かめる → 条件つき更新 (`WHERE id = ? AND <カラム> = <読んだ状態>`、0 行なら 409) | 同左 (Prisma: `updateMany` の `count` / TypeORM: `update` の `affected`) |
+| 処理フローの UPDATE が状態のカラムを変える工程 | ORM の update を直接書かず、`<Name>Store.transition(...)` を呼ぶ (**状態のカラムの更新は 1 か所**) | 同左 |
+| `transitions[].processFlowId` | `<Name>TransitionService.perform(...)` が、遷移の処理フローを呼ぶ (無い遷移は store で状態だけ) | `<Name>Transitions.perform(...)` (同左) |
+
+- 「重ならない」は同じプロセスの中だけ。複数台で動かすときは、処理フローの中で DB のロックなどが要る (生成の報告で知らせる)
+- 遷移の `guard` (条件) は言葉なので、生成するコードでは判定しない。遷移を起こす処理フローの工程が確かめる
+- NestJS の依存: `@nestjs/schedule` と `ScheduleModule.forRoot()` は cron / interval のジョブがあるときだけ。`@nestjs/event-emitter` と `EventEmitterModule.forRoot()` は「`eventPublish` の工程・`eventSubscribe` の工程・`schedule.kind = event` のジョブのどれかがあるとき」だけ (1 回)
+
 ### NestJS の ORM と DB (#1560 / #1570)
 
 NestJS の DB 層は、`techStack.backend.orm` (`prisma` / `typeorm`。**省略時は `prisma`**) と `techStack.database.type` (**省略時は `postgresql`**) で決まる。**1 つの生成物の中で 2 つの ORM を混ぜない** (`orm: typeorm` のときは `prisma/` `@prisma/client` `PrismaService` を一切出さず、`orm: prisma` のときは `typeorm` `@nestjs/typeorm` `*.entity.ts` を一切出さない)。

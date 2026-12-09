@@ -10,7 +10,7 @@ ProcessFlow の `actions[]` 全体を 1 つの `@Service` クラスにマッピ�
 | `actions[*].httpRoute.method` | HTTP メソッド (Spring MVC は呼び出し側 Controller に反映) |
 | `actions[*].inputs[]` | メソッド引数 (DTO クラスまたは個別引数) |
 | `actions[*].outputs[]` | メソッド戻り値の型 (ResponseBody DTO) |
-| `steps` (kind=dbAccess) | JPA Repository 呼び出し or native query |
+| `steps` (kind=dbAccess) | JPA Repository 呼び出し or native query (状態遷移の状態のカラムを変える UPDATE は、Repository を直接呼ばず `<Name>Store.transition(id, <Name>.<TO>)`。`STATE_MACHINE.md`) |
 | `steps` (kind=transactionScope) | `@Transactional` アノテーション |
 | `steps` (kind=branch) | if/else 文 |
 | `steps` (kind=eventPublish) | `ApplicationEventPublisher.publishEvent()` |

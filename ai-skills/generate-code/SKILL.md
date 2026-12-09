@@ -57,7 +57,11 @@ RFC #1021 で追加された以下の 3 種類の入力に対して、code gener
 
 ```
 /generate-code <flowId|screenId|pageLayoutId> [出力先]
+/generate-code job-definition/<Name> [出力先]     # ジョブ 1 件 (Step 3-E)
+/generate-code state-machine/<Name> [出力先]      # 状態遷移 1 件 (Step 3-E)
 ```
+
+- `job-definition/<Name>` / `state-machine/<Name>` は汎用定義 (`generic-definitions/<kind>/<Name>.json`)。Step 1-2 の ID の判定より先に、この形かどうかを見る
 
 - 第1引数 `<flowId|screenId|pageLayoutId>` (必須): EntityId (kebab-case) が canonical。legacy UUID 形式は移行期間 compat として受容
   - EntityId / legacy UUID のどちらにも見えない場合は「引数エラー: EntityId (kebab-case) または legacy UUID 形式で指定してください」と報告して中止
@@ -70,13 +74,14 @@ RFC #1021 で追加された以下の 3 種類の入力に対して、code gener
 /generate-code --workspace <wsId> [出力先]      # 指定 wsId を active 扱いで bulk 実行
 ```
 
-- `--all`: active workspace の `project.json` / `harmony.json` から `entities.processFlows[]`, `entities.screens[]`, `entities.pageLayouts[]` を全て読み、各 ID に対して Step 1 以降を順次実行する
+- `--all`: active workspace の `project.json` / `harmony.json` から `entities.processFlows[]`, `entities.screens[]`, `entities.pageLayouts[]` を全て読み、各 ID に対して Step 1 以降を順次実行する。加えて、`<dataDir>/generic-definitions/job-definition/*.json` と `state-machine/*.json` があれば、Step 3-E で常駐の部品を生成する (汎用定義は harmony.json の一覧に載らないので、フォルダから読む)
 - `--workspace <wsId>`: 第 2 引数として workspace ID を受け取り、`workspaces/<wsId>/` (または `examples/<wsId>/`) を active 扱いで Step 1 以降を順次実行 (既存 active を変更しない)
 - 出力先 (default: `.tmp/generated-code/bulk-<UTC-yyyymmdd-hhmmss>/`) は entity 種別ごとにサブディレクトリで分離する:
   ```
   <出力先>/process-flows/<flowId>/    各 ProcessFlow の生成物 (例: process-flows/order-confirm/)
   <出力先>/screens/<screenId>/        各 Screen の生成物 (例: screens/product-search/)
   <出力先>/page-layouts/<layoutId>/   各 PageLayout の生成物 (例: page-layouts/admin-shell/)
+  <出力先>/runtime/                   ジョブ・状態遷移の生成物 (Step 3-E。src/jobs/・src/state-machines/ をまとめて 1 つ)
   ```
   - `<flowId>` / `<screenId>` / `<layoutId>` は **EntityId をそのまま使用** (RFC #1284 / #1332 で確定した kebab-case 英単語形式)。`[a-z0-9-]` のみ含むため sanitize 不要
   - legacy UUID compat 入力 (`--workspace` 配下に旧 UUID id を含む sample が混在する場合) は **full UUID を使う** (prefix truncation 禁止)。EntityId / UUID いずれの場合も衝突回避のため値を切り詰めない (EntityId は先頭文字列が被りやすく、prefix-only では出力先衝突を誘発するため、full sanitized ID を必須とする)
@@ -972,6 +977,11 @@ ProcessFlow inputs[]:
   mvnw.cmd                              (Windows batch)
   .mvn/wrapper/maven-wrapper.properties
 
+  # 汎用定義の振る舞いがあるときだけ (Step 3-E。java-spring-boot/JOB.md / STATE_MACHINE.md):
+  job/<Name>Job.java                    (job-definition 1 件ごと) と job/Retry.java・RetryPolicy.java・SchedulingConfig.java (1 つ)
+  statemachine/<Name>.java / <Name>Transitions.java / Invalid<Name>TransitionException.java  (state-machine 1 件ごと)
+  statemachine/<Name>Store.java / <Name>TransitionService.java                              (stateColumn があるとき)
+
   # AI flow 含有時のみ (Phase 2-C、最初の AI flow 検出時に 1 セット生成):
   src/main/java/com/example/<projectName>/ai/AiRuntimeService.java
   src/main/java/com/example/<projectName>/ai/AiInvocationRequest.java
@@ -1003,8 +1013,8 @@ Spring Boot 出力には **必ず** Maven Wrapper を verbatim コピー同梱�
 
   # アプリの入口 (プロジェクトに 1 セット。generate-tests の E2E が `../src/app.module` を import する):
   src/main.ts                            (NestFactory.create(AppModule) → listen。`ValidationPipe` を global に登録)
-  src/app.module.ts                      (各 Module と、DB 層の Module (PrismaModule / TypeOrmModule) を import。**ProcessFlow に kind=eventPublish の工程が 1 つでもあるときだけ** `EventEmitterModule.forRoot()` も import。無いときは足さない。工程は `Step` を持つ場所すべて (入れ子の中も) から探す。`SERVICE.md` の「eventPublish の有無で変わるもの」)
-  package.json                           (scripts に `build` = `nest build`、`start:backend` = `nest start`。devDependencies に `@nestjs/cli`。**eventPublish の工程があるときだけ** dependencies に `@nestjs/event-emitter`。無いときは入れない)
+  src/app.module.ts                      (各 Module と、DB 層の Module (PrismaModule / TypeOrmModule) を import。**ProcessFlow に kind=eventPublish の工程が 1 つでもあるとき (または `schedule.kind = event` のジョブがあるとき。Step 3-E) だけ** `EventEmitterModule.forRoot()` も import。無いときは足さない。ジョブ・状態遷移があれば `JobsModule` / `<Name>Module` も import (Step 3-E)。工程は `Step` を持つ場所すべて (入れ子の中も) から探す。`SERVICE.md` の「eventPublish の有無で変わるもの」)
+  package.json                           (scripts に `build` = `nest build`、`start:backend` = `nest start`。devDependencies に `@nestjs/cli`。**eventPublish の工程 (または event のジョブ) があるときだけ** dependencies に `@nestjs/event-emitter`。無いときは入れない。cron / interval のジョブがあるときだけ `@nestjs/schedule`)
   tsconfig.json / tsconfig.build.json / nest-cli.json  (`rootDir` は `.`、`nest-cli.json` の `sourceRoot` は `src`。業務の Service が出力先の直下、main.ts が `src/` にあるので、**ビルドの出力は `dist/src/main.js`** になる。雛形の Dockerfile と compose の起動コマンドは `node dist/src/main`)
 
   # DB 層 (techStack.backend.orm で分ける。下の「DB と ORM の読み方」。1 つの生成物で混ぜない):
@@ -1015,6 +1025,11 @@ Spring Boot 出力には **必ず** Maven Wrapper を verbatim コピー同梱�
   #   orm: typeorm — ENTITY.md。prisma/ と src/prisma/ は出さない
   entity/<tableName>.entity.ts           (表の範囲は schema.prisma の model と同じ → TypeORM Entity)
   src/database/typeorm.config.ts         (TypeOrmModule.forRootAsync の設定と、全 Entity の列挙。AppModule で 1 回 import)
+
+  # 汎用定義の振る舞いがあるときだけ (Step 3-E。JOB.md / STATE_MACHINE.md):
+  src/jobs/<kebab-name>.job.ts           (job-definition 1 件ごと) と run-with-retry.ts・jobs.module.ts (1 つ)
+  src/state-machines/<kebab-name>.machine.ts      (state-machine 1 件ごと。表と判定)
+  src/state-machines/<kebab-name>.store.ts / .transitions.ts / -store.module.ts / .module.ts  (stateColumn があるとき)
 
   # AI flow 含有時のみ (Phase 2-C、最初の AI flow 検出時に 1 セット生成):
   src/ai/ai-runtime.service.ts
@@ -1731,6 +1746,28 @@ assignment で未割り当ての region は `{/* region: <name> — 未割り当
 Step 3-C / 3-D で生成したファイルは Step 5 で出力先に書き出し、Step 6 で smoke 検証を行う。
 Gadget の smoke 検証は Page と同じ手順 (Thymeleaf: well-formed チェック / TypeScript: tsc)。
 
+## Step 3-E: 汎用定義の振る舞い (job-definition / state-machine) → 常駐の部品 (#1629)
+
+画面・API (処理フロー) のほかに、常駐して動く部品を、汎用定義から生成する。対象は `<dataDir>/generic-definitions/` の次の 2 種類 (仕様: `docs/spec/code-generation.md` 7.1 節、項目の意味: `docs/spec/generic-definition-layer.md` 4.2.1 節)。
+
+| 種類 | 生成物 | テンプレート (techStack.backend で選ぶ) |
+|---|---|---|
+| `job-definition` | スケジューラで動くジョブ 1 つ (cron / interval / event / manual)。重ならない・再実行・時刻の帯 | `templates/backend/typescript-nestjs/JOB.md` / `templates/backend/java-spring-boot/JOB.md` |
+| `state-machine` | 状態の一覧と遷移の表・行けない遷移を弾く判定 (409)・状態のカラムを変える唯一の入口・遷移として動かす入口 (遷移の処理フローを呼ぶ) | `templates/backend/typescript-nestjs/STATE_MACHINE.md` / `templates/backend/java-spring-boot/STATE_MACHINE.md` |
+
+手順:
+
+1. 生成の前に `designer__check_design` (CLI: `npm run check:design -- <ws> --strict`) で、その汎用定義に要確認が無いことを確かめる (cron の形・処理フローの有無・行き止まり・たどり着けない状態などは点検が見る。要確認が残っていれば、生成を止めて知らせる)
+2. state-machine を先に作る (処理フローの生成 Step 3-A が、状態のカラムを UPDATE する工程を store に通すため)。`stateColumn` の表とカラムは `tables/<tableId>.json` から物理名・主キーの型を取る
+3. 処理フローの生成 (Step 3-A) では、`dbAccess` の UPDATE が**状態のカラムを変える**工程を、ORM の update ではなく `<Name>Store.transition(id, '<to>', tx)` に写す (STATE_MACHINE.md「処理フローの UPDATE も、store を通す」)。どの処理フローの工程がそれに当たるかは、`stateColumn` の表の物理名とカラムの物理名が `UPDATE <表> SET ... <カラム> = '<値>'` に出てくるかで決める
+4. job-definition を作る。`processFlowId` の処理フローの Service を呼ぶ。入力の要る処理フロー・年や月の interval は、生成を止めて知らせる (JOB.md)
+5. 依存と Module: NestJS は `@nestjs/schedule` と `ScheduleModule.forRoot()` を cron / interval のジョブがあるときだけ。`@nestjs/event-emitter` と `EventEmitterModule.forRoot()` は「`eventPublish` の工程・`eventSubscribe` の工程・`schedule.kind = event` のジョブのどれかがあるとき」だけ (1 回だけ)。Spring Boot は `@EnableScheduling` を `job/SchedulingConfig.java` に、cron / interval のジョブがあるときだけ
+6. テストも一緒に生成する (テンプレートの「テスト」。ゴールデンの `*.spec.ts`)。少なくとも、スケジュールが設計の式とタイムゾーンで登録されること・不正な遷移が 409 で弾かれること
+
+生成の報告に必ず書くこと: 重ならないのは同じプロセスの中だけ (複数台で動かすなら、処理フローの中で DB のロックなどが要る) / 処理フローの無い遷移に `guard` がある (条件を確かめる処理が無い) / `timezone` の無い cron (サーバの時刻で動く)。
+
+ゴールデン: `ai-skills/generate-code/golden-examples/retail-runtime-nestjs/` (retail の `DashboardKpiNightly` と `OrderStatus`。jest で 27 件。確かめ方は README)。
+
 ## Step 4: テンプレート詳細参照
 
 各テンプレートファイルを Read で参照してコード生成品質を確認する。
@@ -1744,6 +1781,8 @@ ai-skills/generate-code/templates/
     ENTITY.md     — JPA Entity クラス生成ルール
     MIGRATION.md  — Flyway SQL DDL 生成ルール
     AI_SERVICE.md — AI runtime service 生成ルール (Phase 2-C、aiCall/aiAgent 含有時)
+    JOB.md        — ジョブ (job-definition) 生成ルール (Step 3-E)
+    STATE_MACHINE.md — 状態遷移 (state-machine) 生成ルール (Step 3-E)
     maven-wrapper/  — Apache Maven Wrapper 3.3.2 canonical files (#1050、Spring Boot 出力時に verbatim コピー)
       mvnw / mvnw.cmd / .mvn/wrapper/maven-wrapper.properties / README.md
   backend/typescript-nestjs/
@@ -1752,6 +1791,8 @@ ai-skills/generate-code/templates/
     PRISMA_SCHEMA.md — Prisma schema.prisma + PrismaService 生成ルール (orm: prisma、省略時の既定)
     ENTITY.md     — TypeORM Entity + Module + 接続設定の生成ルール (orm: typeorm のときだけ)
     AI_SERVICE.md — AI runtime service 生成ルール (Phase 2-C、aiCall/aiAgent 含有時)
+    JOB.md        — ジョブ (job-definition) 生成ルール (Step 3-E)
+    STATE_MACHINE.md — 状態遷移 (state-machine) 生成ルール (Step 3-E)
   frontend/thymeleaf-bootstrap/
     PAGE.md       — Thymeleaf HTML テンプレート生成ルール (kind 別パターン + Layout Decorate モード)
     LAYOUT.md     — PageLayout passive layout 生成ルール (Step 3-D 用)
@@ -1824,8 +1865,9 @@ Step 0 で `--all` / `--workspace <wsId>` が指定された場合、Step 1〜6 
 **実行ポリシー**:
 
 1. `harmony.json` (または旧 `project.json` の legacy 環境) の `entities.processFlows[]`, `entities.screens[]`, `entities.pageLayouts[]` から全 ID を抽出
-2. **推奨順序**: PageLayout → Screen (purpose=gadget → page の順) → ProcessFlow
+2. **推奨順序**: PageLayout → Screen (purpose=gadget → page の順) → 状態遷移 (state-machine) → ProcessFlow → ジョブ (job-definition)
    - 理由: Screen が ProcessFlow を参照 (handlerFlowId)、Page が PageLayout を参照 (pageLayoutId) するため、参照される側から先に生成すると AI のコンテキスト整合がとりやすい
+   - 状態遷移を処理フローより先に作る: 状態のカラムを UPDATE する処理フローの工程が、状態遷移の store を呼ぶため (Step 3-E)。ジョブは処理フローの Service を呼ぶので最後
 3. 各 ID で Step 1〜6 を実行、出力は entity 種別サブディレクトリへ振り分け
 4. **順次実行**: 1 entity ごとに Step 1〜6 を完走してから次へ。並列実行はしない (出力ディレクトリ競合とログ混線を避ける、AI の対話駆動という性質上 1 シーケンスで進める方が品質安定)
 5. **エラー継続**: 1 entity の生成に失敗してもループは継続。失敗 entity は ID + エラー要約を `<出力先>/bulk-report.md` に記録
