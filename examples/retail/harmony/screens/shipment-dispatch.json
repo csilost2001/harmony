@@ -114,7 +114,8 @@
             "carrierId": "@screen.shipment-dispatch.item.carrierId",
             "preferredDate": "@screen.shipment-dispatch.item.preferredDate",
             "timeSlot": "@screen.shipment-dispatch.item.timeSlot"
-          }
+          },
+          "handlerActionId": "act-001"
         }
       ],
       "description": "S-4 配送指示登録ボタン。クリック時に配送指示フロー (d63c703c) を起動する。"

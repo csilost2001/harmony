@@ -224,16 +224,16 @@ export class {{processFlow.meta.name | toPascalCase}}Service {
 | 依存 (`package.json` の `dependencies`) | `@nestjs/event-emitter` (`^3.x`) を足す | 足さない |
 | `AppModule` の `imports` | `EventEmitterModule.forRoot()` を **1 回** 足す (`import { EventEmitterModule } from '@nestjs/event-emitter';`) | 足さない |
 
-`EventEmitterModule.forRoot()` と依存は**プロジェクトに 1 セット**で、eventPublish の工程を持つ Service が 1 つでもあれば足す (全部の Service が無いときは、どちらも足さない)。あるときの `AppModule` の例:
+`EventEmitterModule.forRoot()` と依存は**プロジェクトに 1 セット**で、eventPublish の工程・eventSubscribe の工程・`schedule.kind=event` のジョブのどれかが 1 つでもあれば足す (どれも無いときは、どちらも足さない。[`EXTERNAL_SYSTEM.md`](./EXTERNAL_SYSTEM.md) §4)。上の表の import と constructor (`EventEmitter2` の注入) は、eventPublish の工程がある Service だけ。あるときの `AppModule` の例:
 
 ```typescript
 import { Module } from '@nestjs/common';
-import { EventEmitterModule } from '@nestjs/event-emitter';   // eventPublish の工程があるときだけ
+import { EventEmitterModule } from '@nestjs/event-emitter';   // eventPublish・eventSubscribe の工程か event のジョブがあるときだけ
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
   imports: [
-    EventEmitterModule.forRoot(),   // eventPublish の工程があるときだけ
+    EventEmitterModule.forRoot(),   // eventPublish・eventSubscribe の工程か event のジョブがあるときだけ
     PrismaModule,
     // 各業務 Module
   ],
@@ -241,7 +241,7 @@ import { PrismaModule } from './prisma/prisma.module';
 export class AppModule {}
 ```
 
-eventPublish を `emit` する側だけを生成する。受け取る側 (`@OnEvent('<topic>')` の listener) は ProcessFlow 側の別の設計 (イベントを購読する flow) で決まるので、ここでは作らない。generate-tests の E2E は `Test.createTestingModule({ imports: [AppModule] })` で `AppModule` ごと立ち上げる (Service の mock は作らない) ので、`AppModule` が上の表のとおりなら、eventPublish の有無で追加の設定は要らない (`ai-skills/generate-tests` に EventEmitter2 の記述は無いことを確認した)。
+ここでは eventPublish を `emit` する側だけを生成する。受け取る側 (`@OnEvent('<topic>')` の受け手) は、最初の工程が `eventSubscribe` のアクションから作る ([`EXTERNAL_SYSTEM.md`](./EXTERNAL_SYSTEM.md) §4)。generate-tests の E2E は `Test.createTestingModule({ imports: [AppModule] })` で `AppModule` ごと立ち上げる (Service の mock は作らない) ので、`AppModule` が上の表のとおりなら、eventPublish の有無で追加の設定は要らない (`ai-skills/generate-tests` に EventEmitter2 の記述は無いことを確認した)。
 
 ## テンプレート本体 (TypeORM、`orm: typeorm` のときだけ)
 

@@ -256,7 +256,7 @@ ProcessFlow JSON の step kind ごとのコード生成方針。詳細は `ai-sk
 | `screenTransition` | `return "redirect:/path"` (MVC Controller) / REST API では出力しない | `res.redirect('/path')` |
 | `branch` | `if (condition) { ... } else { ... }` + `throw XxxException` | `if (condition) { throw new HttpException(...) }` |
 | `loop` (collection) | `for (ItemType item : collection) { ... }` | `for (const item of collection) { ... }` |
-| `eventPublish` | `ApplicationEventPublisher.publishEvent(new XxxEvent(...))` | `EventEmitter2.emit('topic', payload)` (eventPublish の工程がある Service だけ `EventEmitter2` を注入。依存 `@nestjs/event-emitter` と `AppModule` の `EventEmitterModule.forRoot()` もそのときだけ。無い Service には書かない) |
+| `eventPublish` | `ApplicationEventPublisher.publishEvent(new XxxEvent(...))` | `EventEmitter2.emit('topic', payload)` (eventPublish の工程がある Service だけ `EventEmitter2` を注入。依存 `@nestjs/event-emitter` と `AppModule` の `EventEmitterModule.forRoot()` は、eventPublish・eventSubscribe・`schedule.kind=event` のジョブのどれかがあるときだけ。7.2 節) |
 | `compute` | ローカル変数計算 (`stream().mapToLong().sum()` 等) | ローカル変数計算 (`reduce`, `map` 等) |
 | `validation` | Bean Validation DTO アノテーション + `@Valid` Controller 引数 | `class-validator` DTO デコレータ |
 | `return` | `ResponseEntity.<T>status(N).body(body)` | `return responseDto` または `throw new HttpException(body, status)` |
@@ -284,6 +284,20 @@ job-definition と state-machine (`generic-definitions/`) は、処理フロー�
 - 「重ならない」は同じプロセスの中だけ。複数台で動かすときは、処理フローの中で DB のロックなどが要る (生成の報告で知らせる)
 - 遷移の `guard` (条件) は言葉なので、生成するコードでは判定しない。遷移を起こす処理フローの工程が確かめる
 - NestJS の依存: `@nestjs/schedule` と `ScheduleModule.forRoot()` は cron / interval のジョブがあるときだけ。`@nestjs/event-emitter` と `EventEmitterModule.forRoot()` は「`eventPublish` の工程・`eventSubscribe` の工程・`schedule.kind = event` のジョブのどれかがあるとき」だけ (1 回)
+
+### 7.2 外部システムとイベント → クライアントと受け手 (#1630)
+
+`externalSystem` の工程と `eventSubscribe` の工程の写し方。正本は [`ai-skills/generate-code/templates/backend/typescript-nestjs/EXTERNAL_SYSTEM.md`](../../ai-skills/generate-code/templates/backend/typescript-nestjs/EXTERNAL_SYSTEM.md)、見本は `ai-skills/generate-code/golden-examples/retail-external-nestjs/` (retail の `shipment-dispatch` から作り、偽の相手に向けた試験で確かめた)。
+
+| step.kind | Java Spring Boot | TypeScript NestJS |
+|---|---|---|
+| `externalSystem` | 目録 1 件につき `RestClient` のクライアント + Resilience4j (方針だけ。見本と試験は無い) | 目録 1 件につきクライアント 1 つ + 土台 `external-call.ts` (時間切れ・再試行・回路の遮断・successCriteria)。結果を success / failure / timeout で返し、Service が `errorHandling.outcomes` で分ける |
+| `eventSubscribe` (アクションの最初の工程) | `@EventListener` (方針だけ) | そのアクションを `@OnEvent('<topic>', { async: true })` の受け手にする |
+
+- **結果の分かれ**: success は応答を結果の変数に入れて続ける。failure / timeout で `continue` なら、`sideEffects` を流して結果の変数を `null` にして続ける。`abort` は例外にする (`sla.errorCode` があればその状態、無ければ 502)。`outcomes` が無いときは failure / timeout を `abort` にする
+- **再試行と回路の遮断**: 数える失敗は、時間切れ・通信の失敗・5xx・429 だけ (4xx は相手が答えているので数えず、再試行もしない)。POST / PATCH は `idempotencyKey` があるときだけ再試行する
+- **写さないもの** (`// TODO:` と最終レポート): `compensate` / `jumpTo`・アクションの途中の `eventSubscribe`・`auth.kind` が `oauth2` / `iamRole` / `azureAd`・`successCriteria` の `jsonpath` / `xpath`・`bulkhead` / `cache`
+- **EventEmitter の有無**: `eventPublish` の工程・`eventSubscribe` の工程・`schedule.kind=event` のジョブのどれかがあるときだけ、依存 `@nestjs/event-emitter` と `EventEmitterModule.forRoot()` を足す
 
 ### NestJS の ORM と DB (#1560 / #1570)
 

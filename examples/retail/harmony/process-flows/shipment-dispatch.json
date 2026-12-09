@@ -4,7 +4,7 @@
     "id": "shipment-dispatch",
     "uuid": "d63c703c-26ed-4704-8b76-329c6bfae9c9",
     "name": "配送指示",
-    "description": "バックオフィス担当者が注文一覧から対象注文を選択し、外部キャリア API (retail:DispatchShipment) に配送指示を送信する。成功時は orders.status を 'shipped' に更新し、retail.shipment.dispatched イベントを発行する。外部 API 失敗時は補償処理を実行してエラーを返す。",
+    "description": "バックオフィス担当者が注文一覧から対象注文を選択し、外部キャリア API (外部システム carrierApi) に配送指示を送信する。成功時は orders.status を 'shipped' に更新し、retail.shipment.dispatched イベントを発行する。外部 API 失敗時は補償処理を実行してエラーを返す。",
     "flowType": "screen",
     "maturity": "committed",
     "screenId": "shipment-dispatch",
@@ -48,7 +48,7 @@
             "backoff": "exponential",
             "initialDelayMs": 1000
           },
-          "description": "配送指示・追跡番号取得を行う外部キャリア API。retail:DispatchShipment 拡張 step で利用する。"
+          "description": "配送指示・追跡番号取得を行う外部キャリア API。act-001 の step-05 (externalSystem) で呼ぶ。"
         }
       },
       "secrets": {
@@ -287,22 +287,46 @@
         },
         {
           "id": "step-05",
-          "kind": "retail:DispatchShipment",
-          "description": "外部キャリア API に配送指示を送信する (retail:DispatchShipment)。追跡番号と配達予定日を受け取る。失敗時は 502 を返し、orders.status を変更しない。",
-          "config": {
-            "carrierId": "@inputs.carrierId",
-            "orderId": "@order.id",
-            "shippingAddress": "@order.shippingAddress",
-            "preferredDate": "@inputs.preferredDate",
-            "timeSlot": "@inputs.timeSlot"
+          "kind": "externalSystem",
+          "description": "外部キャリア API に配送指示を送信する。追跡番号と配達予定日を受け取る。失敗・時間切れのときは dispatchResult を null にして次の分岐 (step-06) に任せ、orders.status は変えない。冪等キーは注文番号 (同じ注文の配送指示を相手に 2 度受け付けさせない。キャリアや時間帯を変えた出し直しも同じ依頼として扱われる)。",
+          "systemRef": "carrierApi",
+          "httpCall": {
+            "method": "POST",
+            "path": "/v1/shipments",
+            "body": "{ carrierId: @inputs.carrierId, orderNumber: @order.orderNumber, shippingAddress: @order.shippingAddress, preferredDate: @inputs.preferredDate, timeSlot: @inputs.timeSlot }"
           },
+          "idempotencyKey": "@order.orderNumber",
+          "timeoutMs": 15000,
+          "circuitBreaker": {
+            "failureThreshold": 5,
+            "timeout": 30000,
+            "halfOpenMaxCalls": 1
+          },
+          "successCriteria": [
+            {
+              "type": "simple",
+              "expression": "$statusCode == 201"
+            }
+          ],
           "outputBinding": {
-            "name": "dispatchResult"
+            "name": "dispatchResult",
+            "label": "配送指示の結果"
           },
-          "sla": {
-            "timeoutMs": 15000,
-            "onTimeout": "throw",
-            "errorCode": "CARRIER_API_FAILED"
+          "errorHandling": {
+            "outcomes": {
+              "success": {
+                "action": "continue",
+                "description": "応答 (trackingNumber・estimatedDelivery) を dispatchResult に入れて続ける。"
+              },
+              "failure": {
+                "action": "continue",
+                "description": "dispatchResult を null にして続ける。step-06 が補償の監査ログと 502 を返す。"
+              },
+              "timeout": {
+                "action": "continue",
+                "sameAs": "failure"
+              }
+            }
           }
         },
         {
@@ -393,6 +417,47 @@
       ],
       "requiredPermissions": [
         "shipment:dispatch"
+      ]
+    },
+    {
+      "id": "act-002",
+      "name": "出荷の知らせを受け取る",
+      "trigger": "other",
+      "description": "配送指示の完了 (イベント retail.shipment.dispatched) を同じアプリの中で受け取り、出荷を監査ログとログに残す。下流の通知 (メールなど) の入口。",
+      "steps": [
+        {
+          "id": "step-21",
+          "kind": "eventSubscribe",
+          "description": "配送指示の完了の出来事 (retail.shipment.dispatched) を受け取る。中身を dispatched に入れる。",
+          "topic": "retail.shipment.dispatched",
+          "outputBinding": {
+            "name": "dispatched",
+            "label": "出荷の知らせ"
+          }
+        },
+        {
+          "id": "step-22",
+          "kind": "audit",
+          "description": "出荷を受け付けたことを監査ログに残す。",
+          "action": "order.shipment.notified",
+          "resource": {
+            "type": "order",
+            "id": "@dispatched.orderId"
+          },
+          "result": "success"
+        },
+        {
+          "id": "step-23",
+          "kind": "log",
+          "description": "出荷の知らせを受け取ったことをログに残す。",
+          "level": "info",
+          "message": "出荷の知らせを受け取りました。",
+          "category": "order.dispatch",
+          "structuredData": {
+            "orderNumber": "@dispatched.orderNumber",
+            "trackingNumber": "@dispatched.trackingNumber"
+          }
+        }
       ]
     }
   ],
