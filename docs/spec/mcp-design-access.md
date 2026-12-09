@@ -13,7 +13,8 @@ category: ops
 | tool | 内容 |
 |---|---|
 | `designer__list_designs` / `get_design` / `save_design` / `delete_design` | `kind` = `sequence` (シーケンス図) / `view` (DB ビュー) / `viewDefinition` (ビュー定義) / `genericDefinition` (メッセージ・ドメイン型など 21 種)。汎用定義は `definitionKind` + `name`、ほかは `id` |
-| `designer__get_conventions` / `save_conventions` | 規約 (`conventions.json`: ロール・権限・上限値・正規表現・DB 規約・メッセージ)。保存は**全体の置き換え** (先に読み、直した全体を渡す) |
+| `designer__get_conventions` / `save_conventions` | 規約 (`conventions.json`: ロール・権限・上限値・正規表現・DB 規約・メッセージ)。保存は**全体の置き換え** (先に読み、直した全体を渡す)。読むときの絞り込みは下の「規約を 1 件ずつ扱う」 |
+| `designer__update_convention_entries` | 規約を 1 件ずつ追加・変更・削除する (まとめて渡せる。既定は予行)。下の「規約を 1 件ずつ扱う」 |
 | `designer__get_tech_stack` / `save_tech_stack` | 技術スタック (`harmony.json` の `techStack`。コード生成の指針)。保存は全体の置き換え |
 
 - 保存は、画面へ変更を通知する (開いている画面が更新される)
@@ -22,6 +23,28 @@ category: ops
 - 汎用定義の保存は、`kind` を `definitionKind` にそろえる。`name` と `design.name`、`design.kind` と `definitionKind` が食い違えば断る
 - 一覧 (`list_designs`) は読むだけ (フォルダを作らない)。ないものの削除は `deleted: false`
 - 規約・技術スタックが未設定のときは、JSON ではなく「未設定です」という文を返す (そのまま保存に渡して、注記が原本に入らないように)
+
+## 規約を 1 件ずつ扱う (#1624)
+
+規約は大きくなる (メッセージが数百件・数万文字)。全体を読む・全体を置き換えるだけでは、AI クライアントの結果の上限を超えて読めず、全体を写して渡すこともできない。そこで、1 件ずつ読む・探す・直す。
+
+**読む・探す (`designer__get_conventions`)**
+
+- 引数なしは全体。ただし全体が 4 万文字を超えるときは、全体ではなく区分ごとの件数 (`tooLarge: true`・`categories`・`extensionCategories`) と、絞って読む案内を返す。どうしても全体が要るときだけ `full: true`
+- `category` (区分)・`keyPrefix` (キーの前方一致)・`query` (キーか値の文の一部。大文字小文字は区別しない。空白で区切ると AND)・`keysOnly` (値を省く)・`limit` / `offset` のどれかを付けると、1 件ずつの一覧 `{ category, key, value }` を返す。応答は `total`・`offset`・`limit`・`hasMore`・`entries`
+- 件数の既定は 100 (`keysOnly` のとき 500)、最大 1000
+- 既存のメッセージを使い回すときは `category: "msg"` と `query` で探す。`designer__search_design` は規約を探さない
+- 区分は、規約のスキーマの区分 (`msg` `regex` `limit` `scope` `currency` `tax` `auth` `role` `permission` `db` `numbering` `tx` `externalOutcomeDefaults` `fieldKeys`) と、規約にある拡張の区分 (`extensionCategories` の下の名前)。無い区分を指定すると、使える区分の一覧つきで断る
+
+**足す・直す・消す (`designer__update_convention_entries`)**
+
+- `entries` に `{ op, category, key, value }` を並べる。`op` は `set` (追加・変更。値は全体置換。既定) か `remove` (削除)。順に当て、同じキーを 2 度指定すると、あとのものが勝つ。1 回 500 件まで
+- 値は区分ごとに規約のスキーマ (`conventions.v3.schema.json` の `properties/<区分>`) で検査する。拡張の区分の値は JSON のオブジェクトであることだけを見る
+- 拡張の区分は、規約にすでにあるものだけを受ける (打ち間違いで新しい区分ができないように。新しい拡張の区分は、拡張の定義と `save_conventions` で作る)
+- **既定は予行** (何も書かない)。結果は 1 件ごとに `added` / `updated` / `unchanged` / `removed` / `notFound` / `invalid` と、前後の値 (`before` / `after`)。`apply: true` で書く
+- 1 件でも `invalid` (形の違反) か `notFound` (消すものが無い) があれば、**何も書かない** (全部か、何もしないか)
+- ほかの区分・キーは変えない。同じファイルへの更新 (`save_conventions` を含む) は 1 本ずつ当てる。書いたら画面に知らせる (開いている規約の画面が更新される)。上書きされる前のファイルは、ほかの保存と同じく世代で残る
+- 規約が無いワークスペースでは、`version: "1.0.0"` だけの規約を作ってから当てる
 
 ## 工程のまとめての編集
 
@@ -180,4 +203,4 @@ category: ops
 
 ## 読み取り専用の tool
 
-`HARMONY_MCP_MODE=readonly` と、プロファイル `read` / `review` で使える。次は何も書かない (試験 `designAccess.test.ts` が、書く tool を断ることを確かめる): `list_designs` `get_design` `get_conventions` `get_tech_stack` `search_design` `list_steps` `get_step` `get_flow_story` `analyze_branches` `get_design_document` `validate_design` `get_changes_since` `compare_workspaces` `get_tool_guide` `get_generation_brief` `check_test_coverage` `walk_flow` `check_harmony_update` `get_scaffold_update`。書く tool は `save_design` `delete_design` `save_conventions` `save_tech_stack` `import_ddl` `import_openapi` `edit_steps`。
+`HARMONY_MCP_MODE=readonly` と、プロファイル `read` / `review` で使える。次は何も書かない (試験 `designAccess.test.ts` が、書く tool を断ることを確かめる): `list_designs` `get_design` `get_conventions` `get_tech_stack` `search_design` `list_steps` `get_step` `get_flow_story` `analyze_branches` `get_design_document` `validate_design` `get_changes_since` `compare_workspaces` `get_tool_guide` `get_generation_brief` `check_test_coverage` `walk_flow` `check_harmony_update` `get_scaffold_update`。書く tool は `save_design` `delete_design` `save_conventions` `update_convention_entries` `save_tech_stack` `import_ddl` `import_openapi` `edit_steps`。

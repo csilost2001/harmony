@@ -50,7 +50,7 @@ export const AI_TOOLS_NOT_ATTRIBUTED: Readonly<Record<string, string>> = {
   solution_pack: "解決策パックの書き出し (設計は変えない)", solution_unpack: "解決策パックの取り込み (複数の設計にまたがる)",
   report_confusion: "AI が詰まった点の記録 (設計ではなく、改善のためのメモ。git に載らない)",
   workspace_remove: "ワークスペースの登録 (設計ではない)",
-  save_conventions: "規約 (設計 1 件ではなく、プロジェクト全体の取り決め)", save_tech_stack: "技術スタック (設計 1 件ではなく、プロジェクトの設定)",
+  save_conventions: "規約 (設計 1 件ではなく、プロジェクト全体の取り決め)", update_convention_entries: "規約 (設計 1 件ではなく、プロジェクト全体の取り決め)", save_tech_stack: "技術スタック (設計 1 件ではなく、プロジェクトの設定)",
   import_ddl: "取り込み (複数のテーブルをまとめて作る。予行は記録しない)", import_openapi: "取り込み (複数の処理フローをまとめて作る。予行は記録しない)",
   editSession__create: "編集セッションの操作 (保存するまで、設計の原本は変わらない)", editSession__attach_as_view: "編集セッションの操作", editSession__detach: "編集セッションの操作",
   editSession__set_role: "編集セッションの操作", editSession__transfer_edit: "編集セッションの操作", editSession__update: "編集セッションの下書きの更新 (保存 editSession__save で、はじめて原本が変わる)", editSession__discard: "編集セッションの破棄 (原本は変わらない)",
