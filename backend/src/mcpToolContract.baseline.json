@@ -846,7 +846,29 @@
   },
   "designer__get_conventions": {
     "required": [],
-    "properties": {}
+    "properties": {
+      "category": {
+        "type": "string"
+      },
+      "full": {
+        "type": "boolean"
+      },
+      "keyPrefix": {
+        "type": "string"
+      },
+      "keysOnly": {
+        "type": "boolean"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "offset": {
+        "type": "number"
+      },
+      "query": {
+        "type": "string"
+      }
+    }
   },
   "designer__get_design": {
     "required": [
@@ -2021,6 +2043,20 @@
       },
       "processFlowId": {
         "type": "string"
+      }
+    }
+  },
+  "designer__update_convention_entries": {
+    "required": [
+      "entries"
+    ],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "entries": {
+        "type": "array",
+        "nested": "{\"items\":{\"properties\":{\"category\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"},\"op\":{\"enum\":[\"set\",\"remove\"],\"type\":\"string\"},\"value\":{}},\"required\":[\"category\",\"key\"],\"type\":\"object\"}}"
       }
     }
   },

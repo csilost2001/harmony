@@ -2,7 +2,8 @@
  * 画面・処理フロー・テーブル・業務フロー・帳票・ページレイアウト以外の設計を、AI が読み書きする MCP tool handler。
  *
  * - designer__list_designs / get_design / save_design / delete_design   シーケンス・ビュー・ビュー定義・汎用定義 (メッセージ・ドメイン型 など 21 種)
- * - designer__get_conventions / save_conventions                       規約 (conventions.json。ロール・権限・上限値・正規表現・DB 規約など)
+ * - designer__get_conventions / save_conventions                       規約 (conventions.json。ロール・権限・上限値・正規表現・DB 規約など)。get は絞り込み・検索・区切りができる
+ * - designer__update_convention_entries                                規約を 1 件ずつ追加・変更・削除する (まとめて渡せる。既定は予行。apply: true で書く) (#1624)
  * - designer__import_ddl / import_openapi                             DDL (CREATE TABLE) からテーブルを、OpenAPI から処理フローの雛形を作る (既定は予行。apply: true で保存)
  * - designer__get_tech_stack / save_tech_stack                         技術スタック (harmony.json の techStack。コード生成の指針)
  *
@@ -24,7 +25,8 @@ import { isValidEntityId } from "../security/idValidator.js";
 import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
 import { assertSafeName } from "../security/idValidator.js";
 import { wsBridge } from "../wsBridge.js";
-import { withProjectLock } from "../storageCore.js";
+import { conventionsFile, ensureDataDirFromRoot, withFileLock, withProjectLock } from "../storageCore.js";
+import { listConventionEntries, planConventionUpdate, summarizeConventions, type UpdateOp } from "../conventionEntries.js";
 import { workspaceContextManager } from "../workspaceState.js";
 
 const json = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }] });
@@ -42,6 +44,11 @@ export function pageOf<T>(items: T[], a: Record<string, unknown>, defaultLimit =
   const offset = typeof a.offset === "number" && Number.isFinite(a.offset) ? Math.max(0, Math.floor(a.offset)) : 0;
   return { items: items.slice(offset, offset + limit), total: items.length, offset, limit, hasMore: offset + limit < items.length };
 }
+
+/** get_conventions で全体を返す上限 (文字数)。超えたら区分ごとの件数を返す (AI クライアントの結果の上限に収める) */
+const CONVENTIONS_WHOLE_MAX_CHARS = 40_000;
+/** update_convention_entries の 1 回の件数の上限 */
+const MAX_CONVENTION_ENTRIES = 500;
 
 const clip = <T,>(items: T[]): { items: T[]; more: number } => ({ items: items.slice(0, PREVIEW_LIMIT), more: Math.max(0, items.length - PREVIEW_LIMIT) });
 
@@ -154,12 +161,62 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
 
     case "designer__get_conventions": {
       const c = await readConventions(root);
-      return c ? json(c) : { content: [{ type: "text" as const, text: "規約 (conventions.json) はまだありません (未設定)。designer__save_conventions で作れます" }] };
+      if (!isRecord(c)) return { content: [{ type: "text" as const, text: "規約 (conventions.json) はまだありません (未設定)。designer__update_convention_entries か designer__save_conventions で作れます" }] };
+      const filtered = ["category", "keyPrefix", "query", "keysOnly", "limit", "offset"].some((k) => a[k] !== undefined);
+      if (!filtered) {
+        const whole = JSON.stringify(c, null, 2);
+        if (whole.length <= CONVENTIONS_WHOLE_MAX_CHARS || a.full === true) return { content: [{ type: "text" as const, text: whole }] };
+        return json({
+          tooLarge: true, chars: whole.length, ...(await summarizeConventions(c)),
+          note: `規約が大きい (${whole.length} 文字) ので、全体ではなく区分ごとの件数を返しました。category・keyPrefix・query・keysOnly・limit・offset で絞って読んでください (全体が要るときだけ full: true)。1 件ずつの追加・変更・削除は designer__update_convention_entries`,
+        });
+      }
+      for (const k of ["category", "keyPrefix", "query"] as const) if (a[k] !== undefined && typeof a[k] !== "string") throw bad(`${k} は文字列で指定してください`);
+      let entries;
+      try {
+        entries = await listConventionEntries(c, { category: a.category as string | undefined, keyPrefix: a.keyPrefix as string | undefined, query: a.query as string | undefined, keysOnly: a.keysOnly === true });
+      } catch (e) { throw bad((e as Error).message); }
+      const page = pageOf(entries, a, a.keysOnly === true ? 500 : 100);
+      return json({ total: page.total, offset: page.offset, limit: page.limit, hasMore: page.hasMore, entries: page.items });
+    }
+
+    case "designer__update_convention_entries": {
+      if (!Array.isArray(a.entries) || a.entries.length === 0) throw bad("entries は 1 件以上の配列で指定してください ([{ op?: \"set\" | \"remove\", category, key, value? }])");
+      if (a.entries.length > MAX_CONVENTION_ENTRIES) throw bad(`entries は 1 回に ${MAX_CONVENTION_ENTRIES} 件までです。分けて渡してください`);
+      const ops: UpdateOp[] = a.entries.map((e, i) => {
+        if (!isRecord(e)) throw bad(`entries[${i}] はオブジェクトで指定してください`);
+        const op = e.op ?? "set";
+        if (op !== "set" && op !== "remove") throw bad(`entries[${i}].op は set か remove です`);
+        if (typeof e.category !== "string" || typeof e.key !== "string") throw bad(`entries[${i}] に category と key (文字列) が要ります`);
+        return { op, category: e.category, key: e.key, value: e.value };
+      });
+      const apply = a.apply === true;
+      const file = conventionsFile(await ensureDataDirFromRoot(root));
+      const out = await withFileLock(file, async () => {
+        const current = await readConventions(root);
+        const created = !isRecord(current);
+        const plan = await planConventionUpdate(created ? { version: "1.0.0" } : current, ops);
+        const write = apply && plan.ok && plan.changed;
+        if (write) await writeConventions(plan.next, root);
+        return { ...plan, created, write };
+      });
+      if (out.write) wsBridge.broadcast({ wsId: wsId(), event: "conventionsChanged", data: {} });
+      const counts: Record<string, number> = {};
+      for (const r of out.results) counts[r.result] = (counts[r.result] ?? 0) + 1;
+      const shown = clip(out.results);
+      return json({
+        applied: out.write, dryRun: !apply, ok: out.ok, counts, results: shown.items, ...(shown.more ? { more: shown.more } : {}),
+        note: !out.ok ? "形の違反 (invalid) か、消すものが無い (notFound) があるので、何も書いていません。直してから、もう一度渡してください"
+          : !apply ? "予行です (何も書いていません)。よければ同じ entries に apply: true を付けて呼んでください"
+          : !out.changed ? "変わる所が無いので、書いていません"
+          : `規約に書きました${out.created ? " (規約が無かったので新しく作りました)" : ""}。参照する設計は designer__check_design で確かめてください`,
+      });
     }
 
     case "designer__save_conventions": {
       if (!isRecord(a.conventions)) throw bad("conventions は JSON のオブジェクトで指定してください");
-      await writeConventions(a.conventions, root);
+      const convFile = conventionsFile(await ensureDataDirFromRoot(root));
+      await withFileLock(convFile, () => writeConventions(a.conventions, root)); // 1 件ずつの更新と重ならないように
       wsBridge.broadcast({ wsId: wsId(), event: "conventionsChanged", data: {} });
       return json({ saved: true, note: "規約は全体を置き換えます。直した点は designer__check_design で確かめてください" });
     }

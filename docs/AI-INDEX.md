@@ -27,7 +27,7 @@ MCP につながっていれば、この文書は Resource `harmony://docs/ai-in
 | 設計の全体をつかむ | — | `get_project_context`、設計書の章ごと: `get_design_document`、探す: `search_design` |
 | 人が直した分を知る | — | `get_changes_since` |
 | 保存する前に確かめる | [mcp-design-access.md](spec/mcp-design-access.md) | `validate_design` (保存しない) |
-| シーケンス・ビュー・汎用定義・規約・技術スタックを読み書きする | [mcp-design-access.md](spec/mcp-design-access.md) / [generic-definition-layer.md](spec/generic-definition-layer.md) | `list_designs` / `get_design` / `save_design` / `delete_design`、`get_conventions` / `save_conventions`、`get_tech_stack` / `save_tech_stack` |
+| シーケンス・ビュー・汎用定義・規約・技術スタックを読み書きする | [mcp-design-access.md](spec/mcp-design-access.md) / [generic-definition-layer.md](spec/generic-definition-layer.md) | `list_designs` / `get_design` / `save_design` / `delete_design`、`get_conventions` (絞り込み・検索) / `update_convention_entries` (1 件ずつ) / `save_conventions`、`get_tech_stack` / `save_tech_stack` |
 | DDL・OpenAPI から取り込む | [mcp-design-access.md](spec/mcp-design-access.md) | `import_ddl` / `import_openapi` (既定は予行、`apply: true` で保存) |
 | 処理フローを新しく作る | [process-flow-variables.md](spec/process-flow-variables.md) / [process-flow-expression-language.md](spec/process-flow-expression-language.md) / [process-flow-runtime-conventions.md](spec/process-flow-runtime-conventions.md) / [conversion-guideline-for-ai.md](spec/conversion-guideline-for-ai.md) | 手順 `create-flow` → `add_process_flow` / `add_action` / `add_step` |
 | 工程をまとめて直す (全部成功か何も保存しない) | [mcp-design-access.md](spec/mcp-design-access.md) | `edit_steps` (既定は予行、`apply: true` で保存) |

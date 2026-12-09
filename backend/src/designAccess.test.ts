@@ -115,6 +115,92 @@ describe("規約・技術スタック", () => {
   });
 });
 
+describe("規約を 1 件ずつ扱う (#1624)", () => {
+  type Entry = { category: string; key: string; value?: { template?: string } };
+  const msgCount = async () => (await J("designer__get_conventions", { category: "msg", keysOnly: true })).total as number;
+
+  it("絞り込み: 区分・キーの前方一致・文の一部・キーだけ・区切り", async () => {
+    const all = await J("designer__get_conventions", { category: "msg" });
+    expect(all.total).toBeGreaterThan(3);
+    expect(all.entries.every((e: Entry) => e.category === "msg" && e.value)).toBe(true);
+    const byText = await J("designer__get_conventions", { category: "msg", query: "在庫 不足" });
+    expect(byText.entries.map((e: Entry) => e.key)).toContain("stockShortage");
+    expect(byText.entries.every((e: Entry) => /在庫/.test(e.value?.template ?? "") || /在庫/.test(JSON.stringify(e.value)))).toBe(true);
+    const byPrefix = await J("designer__get_conventions", { keyPrefix: "stock" });
+    expect(byPrefix.entries.map((e: Entry) => `${e.category}.${e.key}`)).toContain("msg.stockShortage");
+    const keys = await J("designer__get_conventions", { category: "msg", keysOnly: true });
+    expect(keys.entries[0]).toEqual({ category: "msg", key: expect.any(String) });
+    const page = await J("designer__get_conventions", { category: "msg", limit: 2, offset: 1 });
+    expect(page).toMatchObject({ total: all.total, offset: 1, limit: 2, hasMore: all.total > 3 });
+    expect(page.entries.map((e: Entry) => e.key)).toEqual(all.entries.slice(1, 3).map((e: Entry) => e.key));
+    await expect(call("designer__get_conventions", { category: "mgs" })).rejects.toThrow(/区分 mgs はありません/);
+  });
+
+  it("追加・変更・削除: 既定は予行で書かず、apply: true で書く。ほかのキーは変えない", async () => {
+    const before = await J("designer__get_conventions");
+    const entries = [
+      { category: "msg", key: "aiNewMessage", value: { template: "{name} を登録しました。", params: ["name"] } },
+      { op: "set", category: "msg", key: "cartItemAdded", value: { template: "カートに入れました (変更)。" } },
+      { op: "remove", category: "msg", key: "productNotFound" },
+    ];
+    const dry = await J("designer__update_convention_entries", { entries });
+    expect(dry).toMatchObject({ applied: false, dryRun: true, ok: true, counts: { added: 1, updated: 1, removed: 1 } });
+    expect(dry.results[1].before).toEqual(before.msg.cartItemAdded);
+    expect(await J("designer__get_conventions")).toEqual(before); // 予行は何も書かない
+
+    const done = await J("designer__update_convention_entries", { entries, apply: true });
+    expect(done).toMatchObject({ applied: true, ok: true });
+    const after = await J("designer__get_conventions");
+    expect(after.msg.aiNewMessage).toEqual({ template: "{name} を登録しました。", params: ["name"] });
+    expect(after.msg.cartItemAdded).toEqual({ template: "カートに入れました (変更)。" });
+    expect(after.msg.productNotFound).toBeUndefined();
+    expect(after.msg.stockShortage).toEqual(before.msg.stockShortage); // ほかのキーはそのまま
+    expect(after.regex).toEqual(before.regex); // ほかの区分もそのまま
+
+    const again = await J("designer__update_convention_entries", { entries: [entries[0]], apply: true });
+    expect(again).toMatchObject({ applied: false, ok: true, counts: { unchanged: 1 } });
+    await J("designer__save_conventions", { conventions: before }); // もとに戻す
+  });
+
+  it("1 件でも形の違反か、消すものが無いと、何も書かない", async () => {
+    const before = await J("designer__get_conventions");
+    const bad1 = await J("designer__update_convention_entries", { apply: true, entries: [
+      { category: "msg", key: "okOne", value: { template: "よい" } },
+      { category: "msg", key: "noTemplate", value: { text: "template が無い" } },
+    ] });
+    expect(bad1).toMatchObject({ applied: false, ok: false, counts: { added: 1, invalid: 1 } });
+    expect(bad1.results[1].errors.join(" ")).toMatch(/template|additional/);
+    const bad2 = await J("designer__update_convention_entries", { apply: true, entries: [
+      { category: "msg", key: "okTwo", value: { template: "よい" } },
+      { op: "remove", category: "msg", key: "noSuchKey" },
+    ] });
+    expect(bad2).toMatchObject({ applied: false, ok: false, counts: { notFound: 1 } });
+    const bad3 = await J("designer__update_convention_entries", { apply: true, entries: [{ category: "mgs", key: "typo", value: { template: "x" } }] });
+    expect(bad3.results[0]).toMatchObject({ result: "invalid" });
+    expect(bad3.results[0].errors[0]).toMatch(/区分 mgs はありません/);
+    expect(await J("designer__get_conventions")).toEqual(before);
+    await expect(call("designer__update_convention_entries", { entries: [] })).rejects.toThrow(/entries/);
+    await expect(call("designer__update_convention_entries", { entries: [{ op: "move", category: "msg", key: "a" }] })).rejects.toThrow(/op/);
+  });
+
+  it("大きな規約: 引数なしは区分ごとの件数を返し、full: true で全体を返す", async () => {
+    const before = await J("designer__get_conventions");
+    const many = Array.from({ length: 500 }, (_, i) => ({ category: "msg", key: `flow-big-${String(i).padStart(3, "0")}`, value: { template: `大きな規約の確かめのための文言です。番号 ${i}。在庫・注文・配送の案内を想定した、少し長めの文。` } }));
+    expect((await J("designer__update_convention_entries", { entries: many, apply: true })).applied).toBe(true);
+    try {
+      const s = await J("designer__get_conventions");
+      expect(s).toMatchObject({ tooLarge: true, categories: { msg: await msgCount() } });
+      expect(s.note).toMatch(/category/);
+      expect((await J("designer__get_conventions", { full: true })).msg["flow-big-499"]).toBeTruthy();
+      const p = await J("designer__get_conventions", { keyPrefix: "flow-big-", keysOnly: true, limit: 1000 });
+      expect(p).toMatchObject({ total: 500, hasMore: false });
+    } finally {
+      await J("designer__save_conventions", { conventions: before });
+    }
+    await expect(call("designer__update_convention_entries", { entries: [...many, many[0]] })).rejects.toThrow(/500 件まで/);
+  });
+});
+
 describe("検索・工程単位の取得・流れの文章・分岐の分析", () => {
   it("設計全体の本文検索: 一致が返る。短すぎる query は断る", async () => {
     const r = await J("designer__search_design", { query: "カート" });
@@ -278,7 +364,7 @@ describe("レビューの指摘 (第 2 弾)", () => {
     try {
       await expect(call("designer__list_designs", { kind: "sequence" })).resolves.toBeTruthy();
       await expect(call("designer__get_flow_story", { processFlowId: "cart-add" })).resolves.toBeTruthy();
-      for (const [n, args] of [["designer__save_design", { kind: "sequence", id: "ro-x", design: {} }], ["designer__delete_design", { kind: "sequence", id: "ro-x" }], ["designer__save_conventions", { conventions: {} }], ["designer__save_tech_stack", { techStack: {} }], ["designer__import_ddl", { sql: "CREATE TABLE t (id int);", apply: true }]] as const) {
+      for (const [n, args] of [["designer__save_design", { kind: "sequence", id: "ro-x", design: {} }], ["designer__delete_design", { kind: "sequence", id: "ro-x" }], ["designer__save_conventions", { conventions: {} }], ["designer__update_convention_entries", { entries: [{ category: "msg", key: "ro", value: { template: "x" } }], apply: true }], ["designer__save_tech_stack", { techStack: {} }], ["designer__import_ddl", { sql: "CREATE TABLE t (id int);", apply: true }]] as const) {
         await expect(call(n, args as unknown as Record<string, unknown>), n).rejects.toThrow(/読み取り専用/);
       }
     } finally { if (prev === undefined) delete process.env.HARMONY_MCP_MODE; else process.env.HARMONY_MCP_MODE = prev; }

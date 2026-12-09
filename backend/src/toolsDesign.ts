@@ -61,8 +61,45 @@ export const designTools = [
   },
   {
     name: "designer__get_conventions",
-    description: "規約 (conventions.json: ロール・権限・上限値・正規表現・DB 規約・メッセージなど) を読む。",
-    inputSchema: { type: "object" as const, properties: {}, required: [] },
+    description: "規約 (conventions.json: ロール・権限・上限値・正規表現・DB 規約・メッセージなど) を読む。引数なしは全体 (大きいとき (4 万文字超) は区分ごとの件数だけ)。category・keyPrefix・query・keysOnly・limit・offset を付けると、1 件ずつの一覧 ({ category, key, value }) を区切って返す。既存のメッセージを探して使い回すときは query (文の一部)。",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        category: { type: "string", description: "区分 (msg / regex / limit / scope / currency / tax / auth / role / permission / db / numbering / tx / externalOutcomeDefaults / fieldKeys、と拡張の区分)" },
+        keyPrefix: { type: "string", description: "キーの前方一致 (例: flow-1c80aa60-)" },
+        query: { type: "string", description: "キーか値の文の一部 (大文字小文字は区別しない。空白で区切ると AND)。例: 在庫 不足" },
+        keysOnly: { type: "boolean", description: "true で値を省き、区分とキーだけを返す (既定の件数 500)" },
+        limit: { type: "number", description: "件数の上限 (既定 100。keysOnly のとき 500。最大 1000)" },
+        offset: { type: "number", description: "開始位置 (既定 0)。続きは hasMore を見て offset を進める" },
+        full: { type: "boolean", description: "引数なしで大きいときも全体を返す (AI クライアントの結果の上限を超えることがある)" },
+      },
+      required: [],
+    },
+  },
+  {
+    name: "designer__update_convention_entries",
+    description: "規約を 1 件ずつ追加・変更 (op: set。値は全体置換) ・削除 (op: remove) する。まとめて渡せる (500 件まで)。値は区分ごとに規約のスキーマで検査し、1 件でも違反か消すものが無いと、何も書かない。既定は予行 (変わる所と前後の値を返す)。apply: true で書く。全体の置き換え (save_conventions) を使わずに直せる。",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        entries: {
+          type: "array",
+          description: "変更の一覧。順に当てる (同じキーを 2 度指定すると、あとのものが勝つ)",
+          items: {
+            type: "object",
+            properties: {
+              op: { type: "string", enum: ["set", "remove"], description: "set (追加・変更。既定) か remove (削除)" },
+              category: { type: "string", description: "区分 (msg / regex / limit など。拡張の区分は規約にすでにあるものだけ)" },
+              key: { type: "string", description: "キー (例: stockShortage)" },
+              value: { description: "値 (set のとき必須)。例: msg なら { template: \"{name} の在庫が不足しています\", params: [\"name\"] }。形は harmony://schema/conventions" },
+            },
+            required: ["category", "key"],
+          },
+        },
+        apply: { type: "boolean", description: "true で書く。既定は予行 (何も書かない)" },
+      },
+      required: ["entries"],
+    },
   },
   {
     name: "designer__save_conventions",
@@ -99,7 +136,7 @@ export const designTools = [
   },
   {
     name: "designer__search_design",
-    description: "設計全体の本文検索 (説明・項目・SQL・条件・メッセージなど。画面の検索と同じ)。名前・id で探すのは list_* 。query は 2 文字以上、空白で AND。",
+    description: "設計全体の本文検索 (説明・項目・SQL・条件・メッセージなど。画面の検索と同じ)。名前・id で探すのは list_* 。query は 2 文字以上、空白で AND。規約 (@conv のメッセージ・正規表現など) は対象外で、designer__get_conventions の query で探す。",
     inputSchema: {
       type: "object" as const,
       properties: { query: { type: "string" }, limit: { type: "number", description: "件数の上限 (既定 30、最大 100)" } },

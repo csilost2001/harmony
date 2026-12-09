@@ -20,7 +20,7 @@ const RULES: Array<[RegExp, (m: RegExpExecArray) => string, RegExp?]> = [
   [/結びつき先のカラム「([^」]+)」が、テーブル/, () => "designer__get_table でカラムの id・physicalName を確かめ、画面項目の binding.ref.columnId を直す (画面項目は編集セッション: editSession__create { resourceType: \"screen-item\" } → editSession__update → editSession__save)"],
   [/外部キーの参照先のテーブル「([^」]+)」がありません/, () => "designer__list_tables で正しいテーブルの id を確かめ、get_table で定義を読み、constraints の referencedTableId を直した完全な定義を update_table の definition に渡す。参照先をまだ作らないなら、その制約に noConstraint: true"],
   [/外部キーの参照先のカラム「([^」]+)」が/, () => "designer__get_table で参照先のカラムの id を確かめ、get_table で定義を読み、referencedColumnIds を直した完全な定義を update_table の definition に渡す"],
-  [/規約の[^「]+「(@conv\.[^」]+)」が、規約に定義されていません/, (m) => `designer__get_conventions で定義を確かめ、足すなら save_conventions (全体を渡す)。参照の綴りの誤りなら、式の ${m[1]} を直す`],
+  [/規約の[^「]+「(@conv\.[^」]+)」が、規約に定義されていません/, (m) => `designer__get_conventions (category・query で絞れる) で定義を確かめ、足すなら designer__update_convention_entries (1 件ずつ。既定は予行)。参照の綴りの誤りなら、式の ${m[1]} を直す`],
   [/工程の id「([^」]+)」が \d+ 回使われています/, (m) => `designer__list_steps で「${m[1]}」の工程を探し、update_step の patch で片方の id を別の id にする。jumpTo などでその工程を指している箇所があれば、合わせて直す`],
   [/道「[^」]*」の条件が空です/, () => "designer__get_step で分岐を確かめ、update_step で道の condition を書く。「上記以外」の道には条件は要らない (elseBranch に書く)。designer__analyze_branches で道の重なり・抜けも確かめる"],
   [/NG のときのレスポンス「([^」]+)」が|レスポンス「([^」]+)」が、このアクションの responses にありません/, () => "designer__get_process_flow でアクションの responses を確かめ、返したい応答を responses に足すか、responseId / ngResponseId を直す"],

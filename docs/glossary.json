@@ -150,6 +150,7 @@
       "schema": "conventions",
       "tools": [
         "get_conventions",
+        "update_convention_entries",
         "save_conventions"
       ],
       "spec": [

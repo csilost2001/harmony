@@ -63,7 +63,7 @@ export const PROFILES: Readonly<Record<string, McpProfile>> = {
   },
   doc: {
     label: "業務フロー・帳票・シーケンス・ビュー・汎用定義・規約・技術スタック・拡張を作る・直す",
-    patterns: [/business_flow/, /_reports?$/, /^(save|delete)_design$/, /^save_(conventions|tech_stack)$/, /response_type_extension/, /^set_maturity$/, /^get_rename_context$/, /^editSession__/, /^(list_extensions|get_extension_package|list_extension_packages)$/, /^add_.*_extension$/, /^(remove_extension|add_catalog_entry|remove_catalog_entry)$/, /^(list_screens|list_tables|list_process_flows)$/, ...AUTHORING],
+    patterns: [/business_flow/, /_reports?$/, /^(save|delete)_design$/, /^save_(conventions|tech_stack)$/, /^update_convention_entries$/, /response_type_extension/, /^set_maturity$/, /^get_rename_context$/, /^editSession__/, /^(list_extensions|get_extension_package|list_extension_packages)$/, /^add_.*_extension$/, /^(remove_extension|add_catalog_entry|remove_catalog_entry)$/, /^(list_screens|list_tables|list_process_flows)$/, ...AUTHORING],
   },
   maint: {
     label: "保守: 一括保存・版の復旧・登録簿の修復・スキーマ移行・パック・ワークスペースの削除",
