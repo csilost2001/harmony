@@ -301,7 +301,9 @@ job-definition と state-machine (`generic-definitions/`) は、処理フロー�
 
 - **結果の分かれ**: success は応答を結果の変数に入れて続ける。failure / timeout で `continue` なら、`sideEffects` を流して結果の変数を `null` にして続ける。`abort` は例外にする (`sla.errorCode` があればその状態、無ければ 502)。`outcomes` が無いときは failure / timeout を `abort` にする
 - **再試行と回路の遮断**: 数える失敗は、時間切れ・通信の失敗・5xx・429 だけ (4xx は相手が答えているので数えず、再試行もしない)。POST / PATCH は `idempotencyKey` があるときだけ再試行する
-- **写さないもの** (`// TODO:` と最終レポート): `compensate` / `jumpTo`・アクションの途中の `eventSubscribe`・`auth.kind` が `oauth2` / `iamRole` / `azureAd`・`successCriteria` の `jsonpath` / `xpath`・`bulkhead` / `cache`
+- **写さないもの** (`// TODO:` と最終レポート): `compensate` / `jumpTo`・アクションの途中の `eventSubscribe`・`auth.kind` が `iamRole` / `azureAd`・`successCriteria` の `jsonpath` / `xpath`・`bulkhead` / `cache`
+- **鍵を取ってから呼ぶ** (#1631): `auth.kind` が `oauth2` で `tokenUrl` があれば、鍵 (アクセストークン) を取り、期限の少し前まで使い回し、401 で 1 度だけ取り直す (土台 `client-credentials.ts`)。鍵を取れなければ相手を呼ばずに failure (auth)
+- **鍵の読み方**: `@secret.<key>` は、目録 `secrets.<key>.name` (source=env) の環境の値。`<NAME>_FILE` (ファイルの道) を優先し、無ければ `<NAME>`。両方なら警告 1 行
 - **EventEmitter の有無**: `eventPublish` の工程・`eventSubscribe` の工程・`schedule.kind=event` のジョブのどれかがあるときだけ、依存 `@nestjs/event-emitter` と `EventEmitterModule.forRoot()` を足す
 
 ### NestJS の ORM と DB (#1560 / #1570)

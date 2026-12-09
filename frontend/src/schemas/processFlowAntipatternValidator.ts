@@ -83,7 +83,8 @@ export interface AntipatternIssue {
     | "SIDE_EFFECT_INLINE_BAN"
     | "BROKEN_REFERENCE_MATURITY_AWARE"
     | "TX_INNER_VAR_LEAK_OUTSIDE_TX"
-    | "DB_ACCESS_SQL_REQUIRED_FOR_COMMITTED";
+    | "DB_ACCESS_SQL_REQUIRED_FOR_COMMITTED"
+    | "INCOMPLETE_CLIENT_CREDENTIALS";
   /** ドットパス (例: actions[0].steps[1].expression) */
   path: string;
   message: string;
@@ -879,6 +880,34 @@ function collectStringValues(obj: unknown, basePath: string, out: Array<{ path: 
   }
 }
 
+// ─── Check 34: INCOMPLETE_CLIENT_CREDENTIALS (#1631) ───────────────────────
+
+const CLIENT_CREDENTIALS_FIELDS = ["tokenUrl", "audience", "scope", "clientIdRef", "clientSecretRef"] as const;
+
+/** 認証の client credentials の欄のそろい方の問題 (文言の一覧。問題が無ければ空) */
+export function clientCredentialsProblems(auth: unknown): string[] {
+  if (!auth || typeof auth !== "object") return [];
+  const a = auth as Record<string, unknown>;
+  const has = (k: string) => typeof a[k] === "string" && (a[k] as string).trim() !== "";
+  const used = CLIENT_CREDENTIALS_FIELDS.filter(has);
+  if (!used.length) return [];
+  if (a.kind !== "oauth2") return [`鍵を取ってから呼ぶ欄 (${used.join("・")}) は、認証の方式が oauth2 のときだけ使います (いまは ${String(a.kind ?? "未設定")})`];
+  const out: string[] = [];
+  if (!has("tokenUrl")) out.push("鍵を取ってから呼ぶ (client credentials) には、鍵の取り先 (tokenUrl) が要ります");
+  else {
+    // client の secret を送るので、取り先は TLS (https) にする (RFC 6749 2.3.1 / 3.2)。この PC の中 (localhost) は除く
+    let u: URL | null = null;
+    try { u = new URL((a.tokenUrl as string).trim()); } catch { /* 読めない */ }
+    if (!u) out.push(`鍵の取り先 (tokenUrl「${a.tokenUrl as string}」) が URL として読めません`);
+    else if (u.protocol !== "https:" && !(u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname))) out.push(`鍵の取り先 (tokenUrl) が https ではありません (client の secret が暗号化されずに流れます)`);
+  }
+  if (!has("clientIdRef")) out.push("鍵を取ってから呼ぶ (client credentials) には、client の id の参照 (clientIdRef) が要ります");
+  if (!has("clientSecretRef")) out.push("鍵を取ってから呼ぶ (client credentials) には、client の secret の参照 (clientSecretRef) が要ります");
+  for (const k of ["clientIdRef", "clientSecretRef"] as const) if (has(k) && !/^@secret\.[A-Za-z_][\w-]*$/.test((a[k] as string).trim())) out.push(`${k} は @secret.<key> の形で書きます (鍵そのものを設計に書かない)`);
+  if (has("tokenRef")) out.push("tokenUrl (鍵を取る) と tokenRef (決まった鍵) の両方があります。どちらか一方にします");
+  return out;
+}
+
 // ─── メイン: checkAntipatterns ───────────────────────────────────────────────
 
 /**
@@ -895,11 +924,34 @@ export function checkAntipatterns(
   flow: ProcessFlow | Record<string, any>,
   rawJson: string,
   projectIndex?: ProjectCatalogIndex,
+  /** プロジェクト共通の目録 (catalogs/external.json)。渡すと、この処理フローの工程が呼ぶ外部システムの auth も点検する (Check 34) */
+  projectCatalogs?: { externalSystems?: Record<string, unknown> } | null,
 ): AntipatternIssue[] {
   const issues: AntipatternIssue[] = [];
 
   // 検査する設計は、形が崩れていることがある (書きかけ)。項目は「あるかもしれない値」として読む
   const flowAny = flow as { meta?: unknown; actions?: unknown } & Record<string, unknown>;
+
+  // Check 34: INCOMPLETE_CLIENT_CREDENTIALS (#1631) — 外部システムの認証の client credentials の欄のそろい方
+  // (処理フローの目録と、externalSystem 工程の auth。プロジェクト共通の目録は、渡されたときに下で見る)
+  const catalogs = (flowAny.context as { catalogs?: { externalSystems?: Record<string, unknown> } } | undefined)?.catalogs;
+  for (const [key, entry] of Object.entries(catalogs?.externalSystems ?? {})) {
+    const auth = (entry as { auth?: unknown } | null)?.auth;
+    for (const m of clientCredentialsProblems(auth)) {
+      issues.push({ validator: "processFlowAntipatternValidator", severity: "warning", code: "INCOMPLETE_CLIENT_CREDENTIALS", path: `context.catalogs.externalSystems.${key}.auth`, message: m });
+    }
+  }
+  // プロジェクト共通の目録は、この処理フローの工程が呼ぶ (systemRef) もので、処理フローの目録に同じキーが無いものだけ見る (同じ指摘を処理フローの数だけ出さない)
+  const flowKeys = new Set(Object.keys(catalogs?.externalSystems ?? {}));
+  const used = new Set<string>();
+  JSON.stringify(flowAny.actions ?? [], (k, v) => { if (k === "systemRef" && typeof v === "string") used.add(v); return v; });
+  for (const key of used) {
+    if (flowKeys.has(key)) continue;
+    const auth = (projectCatalogs?.externalSystems?.[key] as { auth?: unknown } | undefined)?.auth;
+    for (const m of clientCredentialsProblems(auth)) {
+      issues.push({ validator: "processFlowAntipatternValidator", severity: "warning", code: "INCOMPLETE_CLIENT_CREDENTIALS", path: `catalogs/external.json externalSystems.${key}.auth`, message: m });
+    }
+  }
 
   // Check 17: DUPLICATE_KIND_KEY — raw JSON scan
   const dupKindObjects = findDuplicateKindObjects(rawJson);
@@ -961,6 +1013,13 @@ export function checkAntipatterns(
             path,
             message: `\`@conv.numbering.X.nextSeq()\` は実行不能です。シーケンスは \`dbAccess\` step + \`SELECT nextval('seq_X')\` で取得してください`,
           });
+        }
+      }
+
+      // Check 34: INCOMPLETE_CLIENT_CREDENTIALS (#1631) — externalSystem 工程の auth
+      if (isBuiltinStep(step) && step.kind === "externalSystem") {
+        for (const m of clientCredentialsProblems((step as unknown as { auth?: unknown }).auth)) {
+          issues.push({ validator: "processFlowAntipatternValidator", severity: "warning", code: "INCOMPLETE_CLIENT_CREDENTIALS", path: `${stepPath}.auth`, message: m });
         }
       }
 

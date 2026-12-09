@@ -21,7 +21,7 @@ ProcessFlow の `externalSystem` 工程 (外の API を呼ぶ)・`eventPublish` 
 | 設計 | クライアントでの書き方 |
 |---|---|
 | 目録 `baseUrl` | 既定値。環境の値 `<SYSTEM>_BASE_URL` (systemRef を大文字のスネークに。例: `carrierApi` → `CARRIER_API_BASE_URL`) で上書きできるようにする。`baseUrl` はパスを含んでよい (`https://api.example.com/v3`)。道とは `joinUrl(baseUrl, path)` でつなぐ (`new URL(path, baseUrl)` は baseUrl のパスを捨てるので使わない) |
-| 目録・工程 `auth` (`kind`・`tokenRef`・`headerName`) | `apiKey`: `headerName` のヘッダーに鍵 / `bearer`: `Authorization: Bearer <鍵>` / `basic`: `Authorization: Basic …` / `none`: 付けない。鍵の読み方は下の「鍵の読み方」。**ログに出さない** / それ以外の `kind` (`oauth2`・`iamRole`・`azureAd`): 鍵の取り方を設計に書けないので、`// TODO:` を書き、最終レポートに挙げる |
+| 目録・工程 `auth` (`kind`・`tokenRef`・`headerName`) | `apiKey`: `headerName` のヘッダーに鍵 / `bearer`: `Authorization: Bearer <鍵>` / `basic`: `Authorization: Basic …` / `none`: 付けない。鍵の読み方は下の「鍵の読み方」。**ログに出さない** / `oauth2` で `tokenUrl` があれば、下の「鍵を取ってから呼ぶ」/ `oauth2` で `tokenUrl` が無い (決まった鍵 `tokenRef` を使う) ときは `bearer` と同じ / それ以外の `kind` (`iamRole`・`azureAd`): 鍵の取り方を設計に書けないので、`// TODO:` を書き、最終レポートに挙げる |
 | 工程 `httpCall.method` / `path` / `query` | `method` と `joinUrl(baseUrl, path)`。`path` の中の式 (`@x.id`) はメソッドの引数にし、`encodeURIComponent` して埋める。`query` は `URLSearchParams` |
 | 工程 `httpCall.body` | メソッドの引数 (型つき)。**undefined の項目は送らない・null は送る** (runtime-conventions §2.3)。`Content-Type` (目録か工程の `headers`。大文字・小文字は問わない) が `application/x-www-form-urlencoded` なら §2.2 の形 (`parent[child]`・`parent[]`) で、それ以外は JSON で送る。どちらも土台が受け持つ (Date は日付の文字で送る) |
 | 工程 `headers` / 目録 `headers` | 固定のヘッダー (工程が優先) |
@@ -35,10 +35,33 @@ ProcessFlow の `externalSystem` 工程 (外の API を呼ぶ)・`eventPublish` 
 
 ### 鍵の読み方 (`@secret.<key>`)
 
-- 鍵の置き場所は、目録 `secrets.<key>` (処理フローの `context.catalogs.secrets` か、プロジェクト共通の `catalogs/external.json`) が決める。`source: env` なら、環境の値 `secrets.<key>.name` を読む (例: `carrierApiKey` → `{ source: env, name: CARRIER_API_KEY }`)。目録に無ければ、`<key>` を大文字のスネークにした名前
+- 鍵の置き場所は、目録 `secrets.<key>` (処理フローの `context.catalogs.secrets` か、プロジェクト共通の `catalogs/external.json`) が決める。`source: env` なら、環境の値の名前 `<NAME>` は `secrets.<key>.name` (例: `carrierApiKey` → `{ source: env, name: CARRIER_API_KEY }`)。目録に無ければ、`<key>` を大文字のスネークにした名前 (`secretEnvName`)
+- 読むのは土台 `src/external/secrets.ts` の `readSecret('<NAME>')` (#1631):
+  1. `<NAME>_FILE` があれば、そのファイルの中身を読む (末尾の改行は取る)。docker の secrets (`/run/secrets/…`) と同じ作法で、秘密をプロセスの一覧や `docker inspect` に出さない
+  2. 無ければ `<NAME>` の値
+  3. 両方あるときは `<NAME>_FILE` を使い、起動のときに警告を 1 行出す (値は出さない)
 - `source` が `vault` / `file` などは、この版では写さない (`// TODO:` と最終レポート)
 - 旧形式の `ENV:XXX` / `SECRET:<path>` (v3 で廃止) が書かれていたら、生成を止めて `@secret.<key>` に直すよう知らせる
 - 鍵が無いときは、起動のときに例外で止める (`useFactory` の中。空の鍵を送り続けないため)
+
+### 鍵を取ってから呼ぶ (OAuth 2.0 client credentials。#1631)
+
+目録・工程の `auth` が `kind: oauth2` で `tokenUrl` を持つとき。
+
+| 設計 | 生成物 |
+|---|---|
+| `auth.tokenUrl`・`audience`・`scope` | 土台 `src/external/client-credentials.ts` の `ClientCredentialsTokens` (目録 1 件につき 1 つ。クライアントと一緒に `useFactory` で作る) |
+| `auth.clientIdRef`・`clientSecretRef` (`@secret.<key>`) | 上の「鍵の読み方」で読んで渡す。無ければ起動のときに例外で止める |
+| (呼び出し) | `callExternal` の `auth: { headers: async () => ({ authorization: \`Bearer ${await tokens.get()}\` }), onUnauthorized: (sent) => tokens.invalidate(sent.authorization?.replace(/^Bearer /, '')) }` |
+
+- 鍵 (アクセストークン) はメモリだけに持つ。ファイルにもログにも出さない
+- 期限 (`expires_in`。数か数字の文字) の少し前 (既定 60 秒前。期限が短いときは 1 割前) まで使い回す。`expires_in` が無ければ毎回取る
+- 鍵を取りに行く時間切れ (既定 10 秒) は、応答の本文を読み終えるまで効く (取り先が途中で止まっても、取得を終わらせる)。転送 (3xx) は追わない
+- 同時に何本呼ばれても、取りに行くのは 1 本だけ
+- client の id と secret は HTTP Basic で送る (RFC 6749 2.3.1。鍵の取り先が必ず受ける形)。`grant_type=client_credentials`・`audience`・`scope` は form で送る
+- 相手が 401 を返したら、その回に送った鍵がいまの鍵と同じときだけ捨て、1 度だけ取り直して呼び直す (並んだ呼び出しの 401 が、取り直したばかりの新しい鍵を捨てないように。再試行の回数にも、回路の遮断にも数えない)。2 度目の 401 は failure (status 401)
+- 鍵を取れない (取り先の誤り・時間切れ) ときは、相手を呼ばずに failure (`reason: 'auth'`)。回路の遮断にも再試行にも数えない。取り先の応答の本文は載せない
+- 点検: `oauth2` で `tokenUrl` があるのに `clientIdRef` / `clientSecretRef` が無い・参照が `@secret.<key>` の形でない・`tokenUrl` が https でない (この PC の中 `localhost` / `127.0.0.1` を除く) か URL として読めない・`tokenRef` と両方ある・`oauth2` でないのに鍵の取り方の欄がある、は警告 (処理フローの点検。処理フローの目録・工程の auth と、その処理フローが呼ぶプロジェクト共通の目録)
 
 ### そのほか
 
@@ -87,4 +110,5 @@ ProcessFlow の `externalSystem` 工程 (外の API を呼ぶ)・`eventPublish` 
 
 - クライアントは、偽の相手 (試験の中で立てる `node:http` のサーバ) に向けて、**success・failure (4xx・5xx・成功の判定に合わない 2xx・つながらない)・timeout・再試行・回路の遮断** を確かめる。見本: `golden-examples/retail-external-nestjs/test/carrier-api.client.test.ts`
 - 土台そのものは `test/external-call.test.ts` (送る中身・form・Date・転送・待ち時間・回路の遮断の細部)
+- 鍵を取ってから呼ぶ: `test/client-credentials.test.ts` (鍵の部品と鍵の読み方) と `test/client-credentials.call.test.ts` (土台につないで、使い回し・401 で 1 度だけ取り直す・取れないときは呼ばない)
 - Service と受け手は、NestJS で起動し、偽の相手と偽の DB の層で、発行 → 受け手までつながることを確かめる。見本: `test/shipment-dispatch.nest.test.ts` (tsx では NestJS の DI が動かないので、`tsc` で JavaScript にしてから `node --test`)

@@ -301,6 +301,12 @@ interface ExternalAuth {
   kind: ExternalAuthKind;
   tokenRef?: string;       // "ENV:STRIPE_SECRET_KEY" / "SECRET:stripe/api-key" 等の規約参照
   headerName?: string;     // apiKey 時のヘッダ名 (既定 "Authorization")
+  // kind=oauth2 の client credentials (鍵を取ってから呼ぶ。#1631。設計者承認 2026-12-10)。どれも任意
+  tokenUrl?: string;        // 鍵 (アクセストークン) の取り先。これがあると、呼ぶ前に鍵を取り、期限の少し前まで使い回し、401 なら 1 度だけ取り直す
+  audience?: string;        // 鍵を取るときに渡す audience
+  scope?: string;           // 鍵を取るときに渡す scope (空白区切り)
+  clientIdRef?: string;     // client の id の参照 (@secret.<key>)
+  clientSecretRef?: string; // client の secret の参照 (@secret.<key>)
 }
 
 // ExternalSystemStep に追加

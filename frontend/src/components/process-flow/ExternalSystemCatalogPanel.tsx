@@ -1,11 +1,12 @@
 /**
  * ProcessFlow.context.catalogs.externalSystems 編集パネル (#278 / #570 v3 移行)
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ProcessFlow, ExternalSystemCatalogEntry, ExternalAuth, ExternalAuthKind } from "../../types/v3";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
 import { KeyName } from "../common/KeyName";
+import { mcpBridge } from "../../mcp/mcpBridge";
 
 interface Props {
   group: ProcessFlow;
@@ -34,8 +35,18 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
   const catalog = group.context?.catalogs?.externalSystems ?? {};
   const keys = Object.keys(catalog);
 
-  // secrets のキー一覧 (tokenRef ドロップダウン用)
-  const secretKeys = Object.keys(group.context?.catalogs?.secrets ?? {});
+  // secrets のキー一覧 (tokenRef ドロップダウン用)。処理フローの目録と、プロジェクト共通の目録 (catalogs/external.json) を合わせる
+  const [projectSecretKeys, setProjectSecretKeys] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    // 開いたときに 1 度だけ読む。読めなければ処理フローの目録だけで選ぶ
+    Promise.resolve()
+      .then(() => mcpBridge.request("loadProjectCatalogs"))
+      .then((c) => { if (alive) setProjectSecretKeys(Object.keys((c as { secrets?: Record<string, unknown> } | null)?.secrets ?? {})); })
+      .catch(() => { /* 読めなくても編集は続けられる */ });
+    return () => { alive = false; };
+  }, []);
+  const secretKeys = [...new Set([...Object.keys(group.context?.catalogs?.secrets ?? {}), ...projectSecretKeys])];
 
   const setCatalog = (next: Record<string, ExternalSystemCatalogEntry> | undefined) => {
     onChange({ ...group, context: { ...(group.context ?? {}), catalogs: { ...(group.context?.catalogs ?? {}), externalSystems: next } } });
@@ -130,7 +141,12 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
                     <select
                       className="form-select form-select-sm"
                       value={auth.kind}
-                      onChange={(ev) => updateEntry(k, { auth: { ...auth, kind: ev.target.value as ExternalAuthKind } })}
+                      onChange={(ev) => {
+                        const kind = ev.target.value as ExternalAuthKind;
+                        // oauth2 をやめたら、その方式だけの欄 (隠れる) も消す
+                        const { tokenUrl: _u, audience: _a, scope: _s, clientIdRef: _i, clientSecretRef: _c, ...rest } = auth;
+                        updateEntry(k, { auth: kind === "oauth2" ? { ...auth, kind } : { ...rest, kind } });
+                      }}
                     >
                       {AUTH_KINDS.map((a) => <option key={a} value={a}>{a}</option>)}
                     </select>
@@ -155,6 +171,45 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
                       />
                     )}
                   </label>
+                  {auth.kind === "oauth2" && (
+                    <>
+                      <label>
+                        鍵の取り先 (client credentials)<KeyName>auth.tokenUrl</KeyName>
+                        <input
+                          className="form-control form-control-sm"
+                          aria-label="鍵の取り先"
+                          value={auth.tokenUrl ?? ""}
+                          onChange={(ev) => updateEntry(k, { auth: { ...auth, tokenUrl: ev.target.value || undefined } })}
+                          onBlur={(ev) => updateEntry(k, { auth: { ...auth, tokenUrl: trimToUndefined(ev.target.value) } })}
+                          placeholder="例: https://auth.example.com/oauth2/token"
+                        />
+                      </label>
+                      <label>
+                        audience<KeyName>auth.audience</KeyName>
+                        <input
+                          className="form-control form-control-sm"
+                          aria-label="audience"
+                          value={auth.audience ?? ""}
+                          onChange={(ev) => updateEntry(k, { auth: { ...auth, audience: ev.target.value || undefined } })}
+                          onBlur={(ev) => updateEntry(k, { auth: { ...auth, audience: trimToUndefined(ev.target.value) } })}
+                          placeholder="例: https://api.example.com"
+                        />
+                      </label>
+                      <label>
+                        scope (空白で区切る)<KeyName>auth.scope</KeyName>
+                        <input
+                          className="form-control form-control-sm"
+                          aria-label="scope"
+                          value={auth.scope ?? ""}
+                          onChange={(ev) => updateEntry(k, { auth: { ...auth, scope: ev.target.value || undefined } })}
+                          onBlur={(ev) => updateEntry(k, { auth: { ...auth, scope: trimToUndefined(ev.target.value) } })}
+                          placeholder="例: runner:invoke"
+                        />
+                      </label>
+                      <SecretRefField label="client の id の参照" field="auth.clientIdRef" value={auth.clientIdRef} secretKeys={secretKeys} onChange={(v) => updateEntry(k, { auth: { ...auth, clientIdRef: v } })} />
+                      <SecretRefField label="client の secret の参照" field="auth.clientSecretRef" value={auth.clientSecretRef} secretKeys={secretKeys} onChange={(v) => updateEntry(k, { auth: { ...auth, clientSecretRef: v } })} />
+                    </>
+                  )}
                   <label>
                     タイムアウト (ミリ秒)<KeyName>timeoutMs</KeyName>
                     <input
@@ -214,5 +269,23 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
         </div>
       )}
     </div>
+  );
+}
+
+/** 秘密情報の参照 (@secret.<key>) を選ぶ欄。目録に秘密情報があれば選ぶ形、無ければ文字で入れる (#1631) */
+function SecretRefField({ label, field, value, secretKeys, onChange }: { label: string; field: string; value: string | undefined; secretKeys: string[]; onChange: (v: string | undefined) => void }) {
+  return (
+    <label>
+      {label}<KeyName>{field}</KeyName>
+      {secretKeys.length > 0 ? (
+        <select className="form-select form-select-sm" aria-label={label} value={value ?? ""} onChange={(ev) => onChange(ev.target.value || undefined)}>
+          <option value="">—</option>
+          {secretKeys.map((s) => <option key={s} value={`@secret.${s}`}>@secret.{s}</option>)}
+          {value && !secretKeys.some((s) => `@secret.${s}` === value) && <option value={value}>{value} (目録に無い)</option>}
+        </select>
+      ) : (
+        <input className="form-control form-control-sm" aria-label={label} value={value ?? ""} onChange={(ev) => onChange(trimToUndefined(ev.target.value))} placeholder="例: @secret.runnerClientSecret" />
+      )}
+    </label>
   );
 }

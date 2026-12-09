@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { checkAntipatterns } from "./processFlowAntipatternValidator";
+import { checkAntipatterns, clientCredentialsProblems } from "./processFlowAntipatternValidator";
 import { buildProjectCatalogIndex } from "./projectCatalogIndex";
 import type { ProcessFlow } from "../types/v3";
 
@@ -1897,5 +1897,47 @@ describe("Check 31 (#1269 提案 C): projectIndex 渡し時の 24 prefix broken-
       );
       expect(found).toHaveLength(0);
     });
+  });
+});
+
+// ─── Check 34: INCOMPLETE_CLIENT_CREDENTIALS (#1631) ────────────────────────
+
+describe("Check 34: INCOMPLETE_CLIENT_CREDENTIALS", () => {
+  const full = { kind: "oauth2", tokenUrl: "https://auth.example/token", audience: "https://api", scope: "a b", clientIdRef: "@secret.cid", clientSecretRef: "@secret.csec" };
+  it("そろっていれば出さない。欄が無ければ (決まった鍵の oauth2 も含め) 出さない", () => {
+    expect(clientCredentialsProblems(full)).toEqual([]);
+    expect(clientCredentialsProblems({ kind: "oauth2", tokenRef: "@secret.t" })).toEqual([]);
+    expect(clientCredentialsProblems({ kind: "bearer", tokenRef: "@secret.t" })).toEqual([]);
+  });
+  it("足りない欄・oauth2 以外での使用・@secret でない参照・tokenRef との併用を知らせる", () => {
+    expect(clientCredentialsProblems({ kind: "oauth2", tokenUrl: "https://x" }).join("\n")).toMatch(/clientIdRef[\s\S]*clientSecretRef/);
+    expect(clientCredentialsProblems({ ...full, tokenUrl: undefined }).join("\n")).toContain("tokenUrl");
+    expect(clientCredentialsProblems({ ...full, kind: "bearer" })[0]).toContain("oauth2 のときだけ");
+    expect(clientCredentialsProblems({ ...full, clientSecretRef: "plain-secret" }).join("\n")).toContain("@secret.<key> の形");
+    expect(clientCredentialsProblems({ ...full, tokenRef: "@secret.t" }).join("\n")).toContain("両方");
+  });
+  it("鍵の取り先が https でない (この PC の中を除く)・URL として読めないときは知らせる", () => {
+    expect(clientCredentialsProblems({ ...full, tokenUrl: "http://auth.example/token" }).join("\n")).toContain("https ではありません");
+    expect(clientCredentialsProblems({ ...full, tokenUrl: "http://127.0.0.1:18171/token" })).toEqual([]);
+    expect(clientCredentialsProblems({ ...full, tokenUrl: "http://localhost/token" })).toEqual([]);
+    expect(clientCredentialsProblems({ ...full, tokenUrl: "auth.example/token" }).join("\n")).toContain("URL として読めません");
+  });
+  it("プロジェクト共通の目録は、この処理フローが呼ぶもので、処理フローの目録に無いものだけ見る", () => {
+    const flow = makeFlow([{ kind: "externalSystem", id: "s1", description: "d", systemRef: "runner" }, { kind: "externalSystem", id: "s2", description: "d", systemRef: "local" }]);
+    (flow as unknown as { context: unknown }).context = { catalogs: { externalSystems: { local: { name: "L", auth: { kind: "bearer", tokenRef: "@secret.t" } } } } };
+    const project = { externalSystems: {
+      runner: { name: "R", auth: { kind: "oauth2", tokenUrl: "https://auth.example/token" } },
+      local: { name: "L2", auth: { kind: "oauth2", tokenUrl: "https://x" } }, // 処理フローの目録が優先 (見ない)
+      unused: { name: "U", auth: { kind: "oauth2", tokenUrl: "https://x" } }, // 呼ばない (見ない)
+    } };
+    const found = checkAntipatterns(flow, JSON.stringify(flow), undefined, project).filter((i) => i.code === "INCOMPLETE_CLIENT_CREDENTIALS");
+    expect(new Set(found.map((i) => i.path))).toEqual(new Set(["catalogs/external.json externalSystems.runner.auth"]));
+  });
+  it("処理フローの目録と、externalSystem 工程の auth の両方を見る (警告)", () => {
+    const flow = { ...makeFlow([{ kind: "externalSystem", id: "s1", description: "d", systemRef: "w", auth: { kind: "oauth2", tokenUrl: "https://x" } }]), context: { catalogs: { externalSystems: { w: { name: "W", auth: { kind: "bearer", clientIdRef: "@secret.cid" } } } } } };
+    const found = checkAntipatterns(flow, JSON.stringify(flow)).filter((i) => i.code === "INCOMPLETE_CLIENT_CREDENTIALS");
+    expect(found.every((i) => i.severity === "warning")).toBe(true);
+    expect(found.some((i) => i.path === "context.catalogs.externalSystems.w.auth")).toBe(true);
+    expect(found.some((i) => i.path.endsWith(".auth") && i.path.startsWith("actions"))).toBe(true);
   });
 });

@@ -92,16 +92,18 @@ export function checkReferentialIntegrity(
 
   // externalSystems (merged: project + flow level).*.auth.tokenRef 内の @secret.* 参照を検査
   if (hasSecretsCatalog) {
-    type ExtSysEntry = { auth?: { tokenRef?: string } };
+    type ExtSysEntry = { auth?: Record<string, unknown> };
     Object.entries(merged.externalSystems ?? {}).forEach(([k, rawEntry]) => {
       const entry = rawEntry as ExtSysEntry;
-      const tok = entry.auth?.tokenRef;
-      if (tok) {
+      // tokenRef と、client credentials の client の id・secret の参照 (#1631)
+      for (const field of ["tokenRef", "clientIdRef", "clientSecretRef"] as const) {
+        const tok = entry.auth?.[field];
+        if (typeof tok !== "string" || !tok) continue;
         let m: RegExpExecArray | null;
         while ((m = SECRET_RE.exec(tok)) !== null) {
           if (!secretKeys.has(m[1])) {
             issues.push({
-              path: `context.catalogs.externalSystems.${k}.auth.tokenRef`,
+              path: `context.catalogs.externalSystems.${k}.auth.${field}`,
               code: "UNKNOWN_SECRET_REF",
               value: `@secret.${m[1]}`,
               message: `@secret.${m[1]} が secrets catalog (project + flow merged) に存在しません`,
@@ -244,19 +246,22 @@ function checkStep(
       });
     }
   }
-  // step 側 auth.tokenRef の @secret.* 参照を検査
-  if (step.kind === "externalSystem" && step.auth?.tokenRef && hasSecretsCatalog && secretKeys) {
-    const tok = step.auth.tokenRef;
-    const re = /@secret\.([a-zA-Z_][\w-]*)/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(tok)) !== null) {
-      if (!secretKeys.has(m[1])) {
-        issues.push({
-          path: `${path}.auth.tokenRef`,
-          code: "UNKNOWN_SECRET_REF",
-          value: `@secret.${m[1]}`,
-          message: `@secret.${m[1]} が context.catalogs.secrets に存在しません`,
-        });
+  // step 側 auth の @secret.* 参照を検査 (tokenRef と、client credentials の client の id・secret。#1631)
+  if (step.kind === "externalSystem" && step.auth && hasSecretsCatalog && secretKeys) {
+    for (const field of ["tokenRef", "clientIdRef", "clientSecretRef"] as const) {
+      const tok = step.auth[field];
+      if (!tok) continue;
+      const re = /@secret\.([a-zA-Z_][\w-]*)/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(tok)) !== null) {
+        if (!secretKeys.has(m[1])) {
+          issues.push({
+            path: `${path}.auth.${field}`,
+            code: "UNKNOWN_SECRET_REF",
+            value: `@secret.${m[1]}`,
+            message: `@secret.${m[1]} が context.catalogs.secrets に存在しません`,
+          });
+        }
       }
     }
   }
