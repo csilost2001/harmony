@@ -84,6 +84,7 @@ npm run kill           # 5173 / 5179 を握るプロセスを停止
 | AI (MCP) から: 設計の点検・参照元・改名・テスト観点 | `designer__check_design` (設計を直したら、完了報告の前に呼び error / warning 0 件にする。要確認は、画面か design-check.json で人が理由つきで抑制するもので、AI は黙らせない) / `designer__analyze_design` (影響分析・対応表・未使用・用語ほか。読み取りのみ) / `designer__find_references` (誰が参照しているか) / `designer__rename_entity` (既定は予行、`apply: true` で実行) と `designer__undo_rename` / `designer__replace_references` (参照元を選んで別の設計へ付け替え。既定は予行) と `designer__undo_replace_references` / `designer__get_test_viewpoints` / コード生成のあとは `designer__record_generation` (どの設計からどのファイルを作ったか) → 再生成の前は `designer__check_generation_drift` と `designer__get_regeneration_diff` / レビューの指摘は `designer__add_review_findings` (位置つきのコメント) と `designer__list_review_comments` |
 
 - E2E は自前で起動した backend を再利用すると E2E 用環境変数が効かず失敗する。E2E 実行前は `npm run kill` して Playwright にサーバを起動させる。
+- WSL で E2E を流すときは、Windows の VS Code が開発コンテナのポートの転送で `127.0.0.1:5173`・`5179` を握っていることがある (WSL の localhost は Windows に届く)。そのとき Playwright はポートが使用中とみて止まる (照合の `--auto-run` が終わらない。ふつうは 12〜14 分)。Windows 側で `netstat -ano | findstr :5179` を見て、握っているのが `Code.exe` なら、開発コンテナの転送を止めるか、別のネットワーク名前空間 (例: `unshare`) で流す
 - AI が検証のために dev server を起動した場合は、作業の終わりに必ず `npm run kill` で止める。
 
 ## 配置ルール
