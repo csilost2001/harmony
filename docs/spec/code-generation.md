@@ -323,6 +323,21 @@ action.httpRoute.auth: "required" → Spring Security 設定 / @UseGuards(Sessio
 
 ---
 
+### 7.3 認証: 前段の署名つきの印 (`techStack.auth.method = signedHeader`。#1634)
+
+逆プロキシが要求ごとに付ける署名つきの印 (EdDSA の JWT) で、人とアプリを見分ける。`techStack.auth.headerName` (印を載せるヘッダー) と `techStack.auth.jwks` (公開鍵の置き場所。URL かファイルの道) を読む。正本は `ai-skills/generate-code/templates/backend/typescript-nestjs/AUTH_SIGNED_HEADER.md`、見本は `ai-skills/generate-code/golden-examples/signed-header-nestjs/` (試験つき)。
+
+| 確かめ・照らし方 | TypeScript NestJS |
+|---|---|
+| 署名 | EdDSA (Ed25519) だけ。kid で JWKS の鍵を選び、無ければ読み直す (10 秒に 1 度まで) |
+| 印の項目 | aud (このアプリの名前)・exp と iat (ずれ 30 秒まで)・method と path (query を除く)・jti (exp + 30 秒まで覚えて 2 度目は拒否) |
+| 人とアプリ | sub が `app:` ならアプリ (scopes)。act があれば人の代わりのアプリ (act.sub は `app:` だけ) |
+| 権限 | 人は役 (app_role) を規約の role (inherits を含む) に展開。アプリは scopes に権限のキーそのもの。act は両方の積 |
+| 守り (任意) | Origin (あれば許した名前だけ)・Host (許した名前だけ) |
+| 拒否 | 401 (理由は本文に出さない)・権限が足りなければ 403 |
+
+Java Spring Boot は方針だけ (`OncePerRequestFilter`)。見本と試験は無い。
+
 ## 8. Screen → frontend mapping ルール
 
 Screen JSON の `kind` フィールドとテンプレート分岐。詳細は `ai-skills/generate-code/SKILL.md` Step 3-B を参照。

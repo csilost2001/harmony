@@ -942,6 +942,15 @@ export class AppModule {}
   package.json                          # 依存追加 (既存生成物に inject)
 ```
 
+#### `techStack.auth.method = "signedHeader"` (TypeScript NestJS。#1634)
+
+前段 (逆プロキシ) が要求ごとに付ける署名つきの印 (EdDSA の JWT) で、人とアプリを見分ける。ログインの画面とセッションは作らない。写し方の正本は [`templates/backend/typescript-nestjs/AUTH_SIGNED_HEADER.md`](templates/backend/typescript-nestjs/AUTH_SIGNED_HEADER.md)、見本は [`golden-examples/signed-header-nestjs/`](golden-examples/signed-header-nestjs/) (試験つき)。
+
+- 写すもの: `src/auth/signed-header.ts` (確かめ: 署名・aud・期限・method と path・jti・人とアプリと act)・`permissions.ts` (人は役を規約の role に展開・アプリは scopes・act は両方)・`signed-header.guard.ts`・`AuthModule`。開発と試験には `dev-identity.ts` (偽の前段。本番では止まる)
+- 設計から: `techStack.auth.headerName` (無ければ生成を止める)・`techStack.auth.jwks` (URL かファイルの道)・規約の `role`・アクションの `requiredPermissions` (`@RequiredPermissions`)・`httpRoute.auth = required` (`@UseGuards(SignedHeaderGuard)`)
+- 環境の値: `AUTH_AUDIENCE` (このアプリの名前。必須)・`AUTH_JWKS` (上書き)・`AUTH_ALLOWED_ORIGINS` / `AUTH_ALLOWED_HOSTS` (任意の守り)
+- Java Spring Boot はこの版では方針だけ (見本と試験は無い。生成するときは最終レポートに書く)
+
 #### `techStack.auth.method` が `"none"` / 未設定
 
 認証関連の生成は行わない。`httpRoute.auth="required"` の action が存在する場合は
