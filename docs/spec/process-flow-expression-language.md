@@ -203,6 +203,18 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 | `@secret.<key>` | `ProcessFlow.context.catalogs.secrets[<key>]` | `@secret.cicApiToken` |
 | `@env.<KEY>` | `ProcessFlow.context.catalogs.envVars[<KEY>]` (UPPER_SNAKE) | `@env.STRIPE_API_BASE` |
 | `@fn.<name>(...)` | `ProcessFlow.context.catalogs.functions[<name>]` | `@fn.calculateRequiredQuantity(@a, @b, @c)` |
+| `@setting.<name>` | 設定のテーブル (`setting` / `settings`) の seed-data (設定の目録) の `key` から作る名前 (#1648)。作り方は下の「設定のキー → `@setting.<name>`」の 1 つだけ | `@setting.agentProposePerCard` (キー `agent.propose.perCard`) |
+
+**設定のキー → `@setting.<name>` (#1648。作り方は 1 つ)**: キーを `.` で区切り、最初の部分はそのまま、2 つ目からは**先頭の 1 字だけを大文字**にして、つなぐ (残りの字は変えない)。
+
+| キー | 式 |
+|---|---|
+| `retry.max` | `@setting.retryMax` |
+| `agent.propose.perCard` | `@setting.agentProposePerCard` |
+| `usage.stop.fiveHourPct` | `@setting.usageStopFiveHourPct` |
+
+- 式の名前を、キーから作った名前と別に決めない (`@setting.proposePerCard` のように、前の部分を落とすと、実装が設定を読めず null になる)。実装の「キー → 名前」も、この 1 つの決まりで作る (関数は `settingExpressionName`・`shared/src/analysis/designLint.ts`)
+- 点検 (check-design) は、設定の目録があるとき、目録のキーから作れない `@setting.*` を警告する (design-check.md)
 
 ## 5. 許容されない構文
 

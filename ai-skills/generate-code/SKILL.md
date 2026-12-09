@@ -272,6 +272,16 @@ ProcessFlow JSON 内の文字列値 (sql / payload / filter / expression / condi
 - 純粋関数 `findDesignerAliases(template, ctx)` (`frontend/src/utils/reference-completer/designerAliasResolve.ts`) が template 内の全 `@this/@self` を `DesignerAliasMatch[]` として返す。本 skill 実行時は AI が JSON を読みつつ同等のロジックで static ref へ展開する (utility 直接呼出しは不要、再現可能なルール docs に従って実装)
 - spec: [docs/spec/process-flow-prefix-system.md §11.3](../../docs/spec/process-flow-prefix-system.md)
 
+### 0.5 設定の参照 `@setting.<名前>` の名前の作り方 (#1648。決まりは 1 つ)
+
+式の `@setting.<名前>` は、設定の目録 (設定のテーブル `setting` / `settings` の seed-data の `key` 欄) のキーから作る。**作り方はこの 1 つだけ**。生成コードの「キー → 名前」の部品も、式の名前も、同じ決まりで作る (別の名前を作らない)。
+
+- キーを `.` で区切り、最初の部分はそのまま、**2 つ目からは先頭の 1 字だけを大文字**にして、つなぐ (残りの字は変えない)
+- `retry.max` → `@setting.retryMax` / `agent.propose.perCard` → `@setting.agentProposePerCard` / `usage.stop.fiveHourPct` → `@setting.usageStopFiveHourPct`
+- 実装 (設定を読む部品) は、目録のキーごとに、この決まりで作った名前で値を引けるようにする。名前が合わないと、設定が読めず null になる
+- 生成の前に `designer__check_design` (または `npm run check:design`) を通す。目録のキーから作れない `@setting.*` は警告になる。警告が出たら、式の名前を直す (キーを足すのは、設計者が決めること)
+- 仕様: [docs/spec/process-flow-expression-language.md §4.5](../../docs/spec/process-flow-expression-language.md) / 名前を作る関数 `settingExpressionName` (`shared/src/analysis/designLint.ts`)
+
 ### テンプレート選択
 
 | techStack.backend | 参照テンプレート |

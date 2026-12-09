@@ -2,7 +2,7 @@
  * 設計の書き間違いの検査 (shared/src/analysis/designLint.ts)。以前は shared に試験の実行がなく、frontend/src/utils に置いていた (#1611 で shared へ移した)。
  */
 import { describe, expect, it } from "vitest";
-import { checkDesignLint, issueHint, jsInSql, unknownExpressionFunctions, type DesignDocInput } from "../index.js";
+import { checkDesignLint, issueHint, jsInSql, settingExpressionName, unknownExpressionFunctions, type DesignDocInput } from "../index.js";
 
 const base = (): DesignDocInput => ({
   project: { name: "t" },
@@ -248,5 +248,39 @@ describe("checkDesignLint (設計の書き間違い)", () => {
     const issues = checkDesignLint(i);
     expect(issues.length).toBeGreaterThanOrEqual(10);
     for (const x of issues) expect(issueHint(x), x.message).toBeTruthy();
+  });
+});
+
+describe("設定の参照 @setting.<名前> (#1648)", () => {
+  const withSettings = (expr: string): DesignDocInput => {
+    const i = base();
+    (i.tables as unknown[]).push({ id: "setting", name: "設定", physicalName: "setting", columns: [{ id: "s-key", physicalName: "key", dataType: "VARCHAR", length: 100 }, { id: "s-val", physicalName: "value", dataType: "TEXT" }] });
+    (i as unknown as { genericDefinitions: unknown[] }).genericDefinitions = [{ kind: "seed-data", name: "SettingDefaults", tableId: "setting", rows: [{ key: "agent.propose.perCard", value: "3" }, { key: "retry.max", value: "3" }] }];
+    flowOf(i).actions[0].steps.push({ id: "s-9", kind: "compute", expression: expr });
+    return i;
+  };
+
+  it("名前の作り方: キーの . のあとの先頭を大文字にしてつなぐ", () => {
+    expect(settingExpressionName("retry.max")).toBe("retryMax");
+    expect(settingExpressionName("agent.propose.perCard")).toBe("agentProposePerCard");
+    expect(settingExpressionName("usage.stop.fiveHourPct")).toBe("usageStopFiveHourPct");
+    expect(settingExpressionName("single")).toBe("single");
+  });
+
+  it("キーから作れる名前は指摘しない", () => {
+    expect(checkDesignLint(withSettings("@setting.agentProposePerCard + @setting.retryMax"))).toEqual([]);
+  });
+
+  it("キーに無い名前を警告し、近いキーを案内する", () => {
+    const r = msgs(withSettings("@setting.proposePerCard + @setting.retryMax"));
+    expect(r).toContain("warning|処理フロー 処理1|式の「@setting.proposePerCard」");
+    expect(r).toContain("近いキー: 「agent.propose.perCard」→ @setting.agentProposePerCard");
+    expect(r).not.toContain("retryMax」は");
+  });
+
+  it("目録 (設定の seed-data) が無い設計では突き合わせない", () => {
+    const i = base();
+    flowOf(i).actions[0].steps.push({ id: "s-9", kind: "compute", expression: "@setting.anything" });
+    expect(checkDesignLint(i)).toEqual([]);
   });
 });
