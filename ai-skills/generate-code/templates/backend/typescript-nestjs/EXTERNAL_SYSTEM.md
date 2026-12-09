@@ -52,15 +52,16 @@ ProcessFlow の `externalSystem` 工程 (外の API を呼ぶ)・`eventPublish` 
 |---|---|
 | `auth.tokenUrl`・`audience`・`scope` | 土台 `src/external/client-credentials.ts` の `ClientCredentialsTokens` (目録 1 件につき 1 つ。クライアントと一緒に `useFactory` で作る) |
 | `auth.clientIdRef`・`clientSecretRef` (`@secret.<key>`) | 上の「鍵の読み方」で読んで渡す。無ければ起動のときに例外で止める |
-| (呼び出し) | `callExternal` の `auth: { headers: async () => ({ authorization: \`Bearer ${await tokens.get()}\` }), onUnauthorized: () => tokens.invalidate() }` |
+| (呼び出し) | `callExternal` の `auth: { headers: async () => ({ authorization: \`Bearer ${await tokens.get()}\` }), onUnauthorized: (sent) => tokens.invalidate(sent.authorization?.replace(/^Bearer /, '')) }` |
 
 - 鍵 (アクセストークン) はメモリだけに持つ。ファイルにもログにも出さない
-- 期限 (`expires_in`) の少し前 (既定 60 秒前。期限が短いときは 1 割前) まで使い回す。`expires_in` が無ければ毎回取る
+- 期限 (`expires_in`。数か数字の文字) の少し前 (既定 60 秒前。期限が短いときは 1 割前) まで使い回す。`expires_in` が無ければ毎回取る
+- 鍵を取りに行く時間切れ (既定 10 秒) は、応答の本文を読み終えるまで効く (取り先が途中で止まっても、取得を終わらせる)。転送 (3xx) は追わない
 - 同時に何本呼ばれても、取りに行くのは 1 本だけ
 - client の id と secret は HTTP Basic で送る (RFC 6749 2.3.1。鍵の取り先が必ず受ける形)。`grant_type=client_credentials`・`audience`・`scope` は form で送る
-- 相手が 401 を返したら、鍵を捨てて 1 度だけ取り直して呼び直す (再試行の回数にも、回路の遮断にも数えない)。2 度目の 401 は failure (status 401)
+- 相手が 401 を返したら、その回に送った鍵がいまの鍵と同じときだけ捨て、1 度だけ取り直して呼び直す (並んだ呼び出しの 401 が、取り直したばかりの新しい鍵を捨てないように。再試行の回数にも、回路の遮断にも数えない)。2 度目の 401 は failure (status 401)
 - 鍵を取れない (取り先の誤り・時間切れ) ときは、相手を呼ばずに failure (`reason: 'auth'`)。回路の遮断にも再試行にも数えない。取り先の応答の本文は載せない
-- 点検: `oauth2` で `tokenUrl` があるのに `clientIdRef` / `clientSecretRef` が無い・参照が `@secret.<key>` の形でない・`tokenRef` と両方ある・`oauth2` でないのに鍵の取り方の欄がある、は警告 (処理フローの点検)
+- 点検: `oauth2` で `tokenUrl` があるのに `clientIdRef` / `clientSecretRef` が無い・参照が `@secret.<key>` の形でない・`tokenUrl` が https でない (この PC の中 `localhost` / `127.0.0.1` を除く) か URL として読めない・`tokenRef` と両方ある・`oauth2` でないのに鍵の取り方の欄がある、は警告 (処理フローの点検。処理フローの目録・工程の auth と、その処理フローが呼ぶプロジェクト共通の目録)
 
 ### そのほか
 

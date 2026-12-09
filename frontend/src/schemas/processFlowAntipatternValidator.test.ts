@@ -1916,6 +1916,23 @@ describe("Check 34: INCOMPLETE_CLIENT_CREDENTIALS", () => {
     expect(clientCredentialsProblems({ ...full, clientSecretRef: "plain-secret" }).join("\n")).toContain("@secret.<key> の形");
     expect(clientCredentialsProblems({ ...full, tokenRef: "@secret.t" }).join("\n")).toContain("両方");
   });
+  it("鍵の取り先が https でない (この PC の中を除く)・URL として読めないときは知らせる", () => {
+    expect(clientCredentialsProblems({ ...full, tokenUrl: "http://auth.example/token" }).join("\n")).toContain("https ではありません");
+    expect(clientCredentialsProblems({ ...full, tokenUrl: "http://127.0.0.1:18171/token" })).toEqual([]);
+    expect(clientCredentialsProblems({ ...full, tokenUrl: "http://localhost/token" })).toEqual([]);
+    expect(clientCredentialsProblems({ ...full, tokenUrl: "auth.example/token" }).join("\n")).toContain("URL として読めません");
+  });
+  it("プロジェクト共通の目録は、この処理フローが呼ぶもので、処理フローの目録に無いものだけ見る", () => {
+    const flow = makeFlow([{ kind: "externalSystem", id: "s1", description: "d", systemRef: "runner" }, { kind: "externalSystem", id: "s2", description: "d", systemRef: "local" }]);
+    (flow as unknown as { context: unknown }).context = { catalogs: { externalSystems: { local: { name: "L", auth: { kind: "bearer", tokenRef: "@secret.t" } } } } };
+    const project = { externalSystems: {
+      runner: { name: "R", auth: { kind: "oauth2", tokenUrl: "https://auth.example/token" } },
+      local: { name: "L2", auth: { kind: "oauth2", tokenUrl: "https://x" } }, // 処理フローの目録が優先 (見ない)
+      unused: { name: "U", auth: { kind: "oauth2", tokenUrl: "https://x" } }, // 呼ばない (見ない)
+    } };
+    const found = checkAntipatterns(flow, JSON.stringify(flow), undefined, project).filter((i) => i.code === "INCOMPLETE_CLIENT_CREDENTIALS");
+    expect(new Set(found.map((i) => i.path))).toEqual(new Set(["catalogs/external.json externalSystems.runner.auth"]));
+  });
   it("処理フローの目録と、externalSystem 工程の auth の両方を見る (警告)", () => {
     const flow = { ...makeFlow([{ kind: "externalSystem", id: "s1", description: "d", systemRef: "w", auth: { kind: "oauth2", tokenUrl: "https://x" } }]), context: { catalogs: { externalSystems: { w: { name: "W", auth: { kind: "bearer", clientIdRef: "@secret.cid" } } } } } };
     const found = checkAntipatterns(flow, JSON.stringify(flow)).filter((i) => i.code === "INCOMPLETE_CLIENT_CREDENTIALS");

@@ -42,9 +42,10 @@ export interface CallSpec {
   isSuccess?: (status: number, body: unknown) => boolean;
   /**
    * 呼ぶたびに付ける認証のヘッダー (鍵を取ってから呼ぶ client credentials など。#1631)。
-   * headers() が投げたら、呼ばずに failure (auth)。相手が 401 を返したら onUnauthorized() (鍵を捨てる) のあと、1 度だけ取り直して呼び直す
+   * headers() が投げたら、呼ばずに failure (auth)。相手が 401 を返したら onUnauthorized(その回に送ったヘッダー) のあと、1 度だけ取り直して呼び直す。
+   * onUnauthorized は、送った鍵がいまの鍵と同じときだけ捨てる (並んだ呼び出しの 401 が、新しい鍵を捨てないように)
    */
-  auth?: { headers: () => Promise<Record<string, string>>; onUnauthorized?: () => void };
+  auth?: { headers: () => Promise<Record<string, string>>; onUnauthorized?: (sent: Record<string, string>) => void };
 }
 
 /** 回路の遮断。外部システムごとに 1 つ (目録の 1 件 = 1 つの部品が持つ) */
@@ -159,27 +160,27 @@ async function once<T>(spec: CallSpec, authHeaders: Record<string, string> = {})
   }
 }
 
-/**
- * 1 回の呼び出し (再試行と回路の遮断を含む)。結果は success / failure / timeout のどれか。
- * 書き込み (POST / PATCH) は idempotencyKey が無ければ再試行しない (同じ依頼を 2 度出さないため)。
- */
 /** 認証のヘッダーを付けて 1 回呼ぶ。401 なら鍵を捨てて 1 度だけ取り直す (再試行の回数には数えない) */
 async function authorizedOnce<T>(spec: CallSpec): Promise<Outcome<T>> {
   if (!spec.auth) return once<T>(spec);
+  let sent: Record<string, string> = {};
   const call = async (): Promise<Outcome<T>> => {
-    let h: Record<string, string>;
-    try { h = await spec.auth!.headers(); }
+    try { sent = await spec.auth!.headers(); }
     catch (e) { return { kind: 'failure', reason: 'auth', error: e instanceof Error ? e.message : String(e) }; }
-    return once<T>(spec, h);
+    return once<T>(spec, sent);
   };
   const first = await call();
   if (first.kind === 'failure' && first.reason === 'status' && first.status === 401 && spec.auth.onUnauthorized) {
-    spec.auth.onUnauthorized();
+    spec.auth.onUnauthorized(sent);
     return call();
   }
   return first;
 }
 
+/**
+ * 1 回の呼び出し (再試行と回路の遮断を含む)。結果は success / failure / timeout のどれか。
+ * 書き込み (POST / PATCH) は idempotencyKey が無ければ再試行しない (同じ依頼を 2 度出さないため)。
+ */
 export async function callExternal<T>(spec: CallSpec, breaker?: CircuitBreaker): Promise<Outcome<T>> {
   const canRetry = !(spec.method === 'POST' || spec.method === 'PATCH') || !!spec.idempotencyKey;
   const max = canRetry ? Math.max(1, spec.retry?.maxAttempts ?? 1) : 1;

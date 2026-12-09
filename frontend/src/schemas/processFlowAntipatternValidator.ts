@@ -880,17 +880,6 @@ function collectStringValues(obj: unknown, basePath: string, out: Array<{ path: 
   }
 }
 
-// ─── メイン: checkAntipatterns ───────────────────────────────────────────────
-
-/**
- * ProcessFlow 内の 4 種アンチパターンを検出する。
- *
- * @param flow JSON.parse 済みの ProcessFlow オブジェクト
- * @param rawJson readFileSync で得たファイルの生文字列 (Check 17 用)
- * @param projectIndex Project 全体の catalog index (#1269 提案 C)。渡されない場合、Phase X2 互換の
- *   silent pass (@var / @event 以外の prefix は検証 skip) になる。validate-samples 等で project 全体を
- *   walk できる context では必ず build して渡すこと。
- */
 // ─── Check 34: INCOMPLETE_CLIENT_CREDENTIALS (#1631) ───────────────────────
 
 const CLIENT_CREDENTIALS_FIELDS = ["tokenUrl", "audience", "scope", "clientIdRef", "clientSecretRef"] as const;
@@ -905,6 +894,13 @@ export function clientCredentialsProblems(auth: unknown): string[] {
   if (a.kind !== "oauth2") return [`鍵を取ってから呼ぶ欄 (${used.join("・")}) は、認証の方式が oauth2 のときだけ使います (いまは ${String(a.kind ?? "未設定")})`];
   const out: string[] = [];
   if (!has("tokenUrl")) out.push("鍵を取ってから呼ぶ (client credentials) には、鍵の取り先 (tokenUrl) が要ります");
+  else {
+    // client の secret を送るので、取り先は TLS (https) にする (RFC 6749 2.3.1 / 3.2)。この PC の中 (localhost) は除く
+    let u: URL | null = null;
+    try { u = new URL((a.tokenUrl as string).trim()); } catch { /* 読めない */ }
+    if (!u) out.push(`鍵の取り先 (tokenUrl「${a.tokenUrl as string}」) が URL として読めません`);
+    else if (u.protocol !== "https:" && !(u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname))) out.push(`鍵の取り先 (tokenUrl) が https ではありません (client の secret が暗号化されずに流れます)`);
+  }
   if (!has("clientIdRef")) out.push("鍵を取ってから呼ぶ (client credentials) には、client の id の参照 (clientIdRef) が要ります");
   if (!has("clientSecretRef")) out.push("鍵を取ってから呼ぶ (client credentials) には、client の secret の参照 (clientSecretRef) が要ります");
   for (const k of ["clientIdRef", "clientSecretRef"] as const) if (has(k) && !/^@secret\.[A-Za-z_][\w-]*$/.test((a[k] as string).trim())) out.push(`${k} は @secret.<key> の形で書きます (鍵そのものを設計に書かない)`);
@@ -912,11 +908,24 @@ export function clientCredentialsProblems(auth: unknown): string[] {
   return out;
 }
 
+// ─── メイン: checkAntipatterns ───────────────────────────────────────────────
+
+/**
+ * ProcessFlow 内の 4 種アンチパターンを検出する。
+ *
+ * @param flow JSON.parse 済みの ProcessFlow オブジェクト
+ * @param rawJson readFileSync で得たファイルの生文字列 (Check 17 用)
+ * @param projectIndex Project 全体の catalog index (#1269 提案 C)。渡されない場合、Phase X2 互換の
+ *   silent pass (@var / @event 以外の prefix は検証 skip) になる。validate-samples 等で project 全体を
+ *   walk できる context では必ず build して渡すこと。
+ */
 export function checkAntipatterns(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   flow: ProcessFlow | Record<string, any>,
   rawJson: string,
   projectIndex?: ProjectCatalogIndex,
+  /** プロジェクト共通の目録 (catalogs/external.json)。渡すと、この処理フローの工程が呼ぶ外部システムの auth も点検する (Check 34) */
+  projectCatalogs?: { externalSystems?: Record<string, unknown> } | null,
 ): AntipatternIssue[] {
   const issues: AntipatternIssue[] = [];
 
@@ -924,12 +933,23 @@ export function checkAntipatterns(
   const flowAny = flow as { meta?: unknown; actions?: unknown } & Record<string, unknown>;
 
   // Check 34: INCOMPLETE_CLIENT_CREDENTIALS (#1631) — 外部システムの認証の client credentials の欄のそろい方
-  // (処理フローの目録と、externalSystem 工程の auth。プロジェクト共通の目録は、この処理フローの中に無いので見ない)
+  // (処理フローの目録と、externalSystem 工程の auth。プロジェクト共通の目録は、渡されたときに下で見る)
   const catalogs = (flowAny.context as { catalogs?: { externalSystems?: Record<string, unknown> } } | undefined)?.catalogs;
   for (const [key, entry] of Object.entries(catalogs?.externalSystems ?? {})) {
     const auth = (entry as { auth?: unknown } | null)?.auth;
     for (const m of clientCredentialsProblems(auth)) {
       issues.push({ validator: "processFlowAntipatternValidator", severity: "warning", code: "INCOMPLETE_CLIENT_CREDENTIALS", path: `context.catalogs.externalSystems.${key}.auth`, message: m });
+    }
+  }
+  // プロジェクト共通の目録は、この処理フローの工程が呼ぶ (systemRef) もので、処理フローの目録に同じキーが無いものだけ見る (同じ指摘を処理フローの数だけ出さない)
+  const flowKeys = new Set(Object.keys(catalogs?.externalSystems ?? {}));
+  const used = new Set<string>();
+  JSON.stringify(flowAny.actions ?? [], (k, v) => { if (k === "systemRef" && typeof v === "string") used.add(v); return v; });
+  for (const key of used) {
+    if (flowKeys.has(key)) continue;
+    const auth = (projectCatalogs?.externalSystems?.[key] as { auth?: unknown } | undefined)?.auth;
+    for (const m of clientCredentialsProblems(auth)) {
+      issues.push({ validator: "processFlowAntipatternValidator", severity: "warning", code: "INCOMPLETE_CLIENT_CREDENTIALS", path: `catalogs/external.json externalSystems.${key}.auth`, message: m });
     }
   }
 

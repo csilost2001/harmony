@@ -735,7 +735,7 @@ export async function runValidation(projectDirArg: string): Promise<ValidationSu
     }
 
     // #1269 提案 C: project catalog index を渡して 24 prefix broken-ref を検証
-    for (const i of checkAntipatterns(flow, rawJson, projectIndex)) {
+    for (const i of checkAntipatterns(flow, rawJson, projectIndex, project.externalCatalogs as { externalSystems?: Record<string, unknown> } | null | undefined)) {
       issues.push(issue("processFlowAntipatternValidator", i.code, i.path, i.message, i.severity));
     }
 

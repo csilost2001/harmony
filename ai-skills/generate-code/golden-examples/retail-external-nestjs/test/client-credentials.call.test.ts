@@ -28,7 +28,11 @@ const reply = (res: http.ServerResponse, r: { status: number; body?: unknown } |
 };
 before(async () => {
   tokenUrl = `${await listen((req, res) => { req.resume(); req.on('end', () => { tokenHits += 1; reply(res, tokenReplies.shift()); }); })}/oauth2/token`;
-  apiBase = await listen((req, res) => { req.resume(); req.on('end', () => { apiAuth.push(req.headers.authorization); reply(res, apiReplies.shift()); }); });
+  apiBase = await listen((req, res) => { req.resume(); req.on('end', () => {
+    apiAuth.push(req.headers.authorization);
+    // 決まった返事が無ければ、古い鍵 t1 は 401・ほかは 200 (並んだ呼び出しの試験)
+    reply(res, apiReplies.shift() ?? (req.headers.authorization === 'Bearer t1' ? { status: 401 } : { status: 200, body: {} }));
+  }); });
 });
 after(() => Promise.all(servers.map((s) => new Promise<void>((ok) => { s.closeAllConnections(); s.close(() => ok()); }))));
 beforeEach(() => { tokenReplies = []; apiReplies = []; tokenHits = 0; apiAuth = []; });
@@ -39,7 +43,7 @@ const spec = (tokens: ClientCredentialsTokens, extra: Partial<CallSpec> = {}): C
   url: joinUrl(apiBase, '/v1/runs'),
   body: { card: 1 },
   timeoutMs: 500,
-  auth: { headers: async () => ({ authorization: `Bearer ${await tokens.get()}` }), onUnauthorized: () => tokens.invalidate() },
+  auth: { headers: async () => ({ authorization: `Bearer ${await tokens.get()}` }), onUnauthorized: (sent) => tokens.invalidate(sent.authorization?.replace(/^Bearer /, '')) },
   ...extra,
 });
 const tokens = () => new ClientCredentialsTokens({ tokenUrl, clientId: 'harbor', clientSecret: 's' });
@@ -61,6 +65,22 @@ describe('鍵を取ってから呼ぶ (client credentials) × 呼び出しの土
     const r = await callExternal(spec(tokens(), { retry: { maxAttempts: 1 } }));
     assert.equal(r.kind, 'success');
     assert.deepEqual(apiAuth, ['Bearer old', 'Bearer new']);
+  });
+
+  it('古い鍵で並んだ呼び出しが次々 401 でも、取り直しは 1 回だけ (新しい鍵を捨てない)', async () => {
+    tokenReplies = [{ status: 200, body: { access_token: 't1', expires_in: 600 } }, ...Array.from({ length: 10 }, (_, i) => ({ status: 200, body: { access_token: `t${i + 2}`, expires_in: 600 } }))];
+    const t = tokens();
+    await t.get(); // t1 を持たせる
+    // t1 は 401、それ以外は 200 を返す相手
+    apiReplies = [];
+    const results = await Promise.all(Array.from({ length: 10 }, () => callExternal(spec(t, {
+      auth: {
+        headers: async () => ({ authorization: `Bearer ${await t.get()}` }),
+        onUnauthorized: (sent) => t.invalidate(sent.authorization?.replace(/^Bearer /, '')),
+      },
+    }))));
+    assert.equal(results.filter((r) => r.kind === 'success').length, 10);
+    assert.equal(tokenHits, 2); // 最初の t1 と、取り直しの 1 回
   });
 
   it('取り直しても 401 なら、それ以上は繰り返さず failure (status 401)。回路の遮断には数えない', async () => {

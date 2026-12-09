@@ -91,6 +91,35 @@ describe('鍵を取ってから呼ぶ (client credentials)', () => {
     await assert.rejects(make().get(), /bearer ではありません/);
   });
 
+  it('取り先が本文の途中で止まっても、時間切れで TokenError (取得を終わらせる)', async () => {
+    const stall = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.write('{"access_token":'); }); });
+    await new Promise<void>((ok) => stall.listen(0, '127.0.0.1', ok));
+    try {
+      const t = new ClientCredentialsTokens({ tokenUrl: `http://127.0.0.1:${(stall.address() as AddressInfo).port}/token`, clientId: 'a', clientSecret: 'b', timeoutMs: 100 });
+      const t0 = Date.now();
+      await assert.rejects(t.get(), /時間内に答えませんでした/);
+      assert.ok(Date.now() - t0 < 1000);
+    } finally { stall.closeAllConnections(); stall.close(); }
+  });
+
+  it('invalidate(拒まれた鍵) は、いまの鍵と同じときだけ捨てる', async () => {
+    replies = [{ status: 200, body: { access_token: 'a', expires_in: 600 } }, { status: 200, body: { access_token: 'b', expires_in: 600 } }];
+    const tokens = make();
+    await tokens.get();
+    tokens.invalidate('old-one');
+    assert.equal(await tokens.get(), 'a');
+    tokens.invalidate('a');
+    assert.equal(await tokens.get(), 'b');
+  });
+
+  it('expires_in が数字の文字でも使い回す', async () => {
+    replies = [{ status: 200, body: { access_token: 'a', expires_in: '3599' } }];
+    const tokens = make();
+    await tokens.get();
+    assert.equal(await tokens.get(), 'a');
+    assert.equal(received.length, 1);
+  });
+
   it('取り先が時間内に答えなければ TokenError。失敗のあとは次の get() で取り直す', async () => {
     replies = [{ status: 200, body: { access_token: 'late' }, delayMs: 300 }, { status: 200, body: { access_token: 'ok', expires_in: 600 } }];
     const tokens = make(undefined, { timeoutMs: 50 });

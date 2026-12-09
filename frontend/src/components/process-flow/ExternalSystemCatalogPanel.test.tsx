@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ProcessFlow } from "../../types/v3";
+import { vi } from "vitest";
+const loadProjectCatalogs = vi.fn();
+vi.mock("../../mcp/mcpBridge", () => ({ mcpBridge: { request: (m: string) => (m === "loadProjectCatalogs" ? loadProjectCatalogs() : Promise.reject(new Error(m))) } }));
 import { ExternalSystemCatalogPanel } from "./ExternalSystemCatalogPanel";
 
 function Host({ initial }: { initial: ProcessFlow }) {
@@ -19,7 +22,7 @@ const flow = (auth: Record<string, unknown>, secrets?: Record<string, unknown>):
 const dump = () => JSON.parse(screen.getByTestId("dump").textContent ?? "{}");
 
 describe("ExternalSystemCatalogPanel — client credentials (#1631)", () => {
-  afterEach(() => cleanup());
+  afterEach(() => { cleanup(); loadProjectCatalogs.mockReset(); });
 
   it("oauth2 以外では、鍵を取ってから呼ぶ欄を出さない", () => {
     render(<Host initial={flow({ kind: "bearer" })} />);
@@ -29,6 +32,7 @@ describe("ExternalSystemCatalogPanel — client credentials (#1631)", () => {
   it("oauth2 では取り先・audience・scope・client の id と secret の参照を入れられる (目録の秘密情報から選ぶ)", () => {
     render(<Host initial={flow({ kind: "oauth2" }, { runnerClientId: { source: "env", name: "RUNNER_CLIENT_ID" }, runnerClientSecret: { source: "env", name: "RUNNER_CLIENT_SECRET" } })} />);
     fireEvent.change(screen.getByLabelText("鍵の取り先"), { target: { value: " https://auth.example/oauth2/token " } });
+    fireEvent.blur(screen.getByLabelText("鍵の取り先")); // 前後の空白は欄を離れたときに取る
     fireEvent.change(screen.getByLabelText("audience"), { target: { value: "https://runner.example" } });
     fireEvent.change(screen.getByLabelText("scope"), { target: { value: "runner:invoke" } });
     fireEvent.change(screen.getByLabelText("client の id の参照"), { target: { value: "@secret.runnerClientId" } });
@@ -45,5 +49,27 @@ describe("ExternalSystemCatalogPanel — client credentials (#1631)", () => {
     render(<Host initial={flow({ kind: "oauth2" })} />);
     fireEvent.change(screen.getByLabelText("client の id の参照"), { target: { value: "@secret.cid" } });
     expect(dump().runner.auth.clientIdRef).toBe("@secret.cid");
+  });
+
+  it("打っている途中の空白は消さない (空白で区切った scope)。欄を離れたときに前後の空白を取る", () => {
+    render(<Host initial={flow({ kind: "oauth2" })} />);
+    fireEvent.change(screen.getByLabelText("scope"), { target: { value: "runner:invoke " } });
+    expect((screen.getByLabelText("scope") as HTMLInputElement).value).toBe("runner:invoke ");
+    fireEvent.change(screen.getByLabelText("scope"), { target: { value: " runner:invoke runner:read " } });
+    fireEvent.blur(screen.getByLabelText("scope"));
+    expect(dump().runner.auth.scope).toBe("runner:invoke runner:read");
+  });
+
+  it("方式を oauth2 からほかに変えると、隠れる欄 (鍵の取り先など) も消す", () => {
+    render(<Host initial={flow({ kind: "oauth2", tokenUrl: "https://x", audience: "a", scope: "s", clientIdRef: "@secret.i", clientSecretRef: "@secret.s" })} />);
+    fireEvent.change(screen.getByDisplayValue("oauth2"), { target: { value: "bearer" } });
+    expect(dump().runner.auth).toEqual({ kind: "bearer" });
+  });
+
+  it("プロジェクト共通の目録の秘密情報も選べる (目録に無い、と出さない)", async () => {
+    loadProjectCatalogs.mockResolvedValue({ secrets: { runnerClientSecret: { source: "env", name: "RUNNER_CLIENT_SECRET" } } });
+    render(<Host initial={flow({ kind: "oauth2", clientSecretRef: "@secret.runnerClientSecret" }, { local: { source: "env", name: "L" } })} />);
+    expect((await screen.findAllByRole("option", { name: "@secret.runnerClientSecret" })).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("option", { name: "@secret.runnerClientSecret (目録に無い)" })).toBeNull();
   });
 });
