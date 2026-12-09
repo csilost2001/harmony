@@ -113,7 +113,9 @@ describe("KindSections", () => {
 
   it("ジョブ: 起動のとき (#1633) は式とタイムゾーンを出さない", () => {
     render(<Host initial={base("job-definition")} />);
-    fireEvent.change(screen.getByLabelText("実行の種類"), { target: { value: "startup" } });
+    fireEvent.change(screen.getByLabelText("実行の種類"), { target: { value: "cron" } });
+    fireEvent.change(screen.getByLabelText("タイムゾーン"), { target: { value: "Asia/Tokyo" } });
+    fireEvent.change(screen.getByLabelText("実行の種類"), { target: { value: "startup" } }); // 隠れるタイムゾーンも消える
     expect(screen.queryByLabelText("実行の式")).toBeNull();
     expect(screen.queryByLabelText("タイムゾーン")).toBeNull();
     expect(screen.getByText(/アプリが起動したときに 1 度だけ動きます/)).toBeTruthy();

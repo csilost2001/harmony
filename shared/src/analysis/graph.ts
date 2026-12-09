@@ -136,6 +136,14 @@ export function buildDesignGraph(input: DesignDocInput): DesignGraph {
     if (g.kind === "seed-data" && str(g.tableId)) link(me, nodeKey("table", str(g.tableId)), "初期データの対象のテーブル");
     if (g.kind === "requirement" && str(g.processFlowId)) link(me, nodeKey("processFlow", str(g.processFlowId)), "要件の対象の処理");
     if (g.kind === "job-definition" && str(g.processFlowId)) link(me, nodeKey("processFlow", str(g.processFlowId)), "ジョブが実行する処理");
+    if (g.kind === "job-definition") {
+      // 流れを受けるジョブ (#1632): 出来事ごとに動かす処理
+      const sc = g.schedule as { events?: unknown } | undefined;
+      for (const e of Array.isArray(sc?.events) ? sc.events : []) {
+        const pid = str((e as { processFlowId?: unknown })?.processFlowId);
+        if (pid) link(me, nodeKey("processFlow", pid), `流れの出来事「${str((e as { event?: unknown }).event)}」で動かす処理`);
+      }
+    }
     if (g.kind === "state-machine") {
       const sc = g.stateColumn as { tableId?: unknown; columnId?: unknown } | undefined;
       if (sc && str(sc.tableId)) link(me, nodeKey("table", str(sc.tableId)), "状態を入れるテーブル", str(sc.columnId) || undefined);

@@ -20,6 +20,19 @@
 
 ## 流れを受ける土台の確かめ方 (#1632)
 
-`src/jobs/sse-stream.test.ts` は依存が要らない (Node の `node:test` と `node:http`)。リポジトリの根で `npx tsx --test ai-skills/generate-code/golden-examples/retail-runtime-nestjs/src/jobs/sse-stream.test.ts` (2026-12-10 に 6 件すべて通ることを確かめた)。偽の SSE の相手に向けて、名前ごとの振り分けと既定の受け手・届いた順に 1 つずつ・相手が閉じたらつなぎ直して `Last-Event-ID` を送る・2xx 以外でもつなぎ直す・受け手の失敗で止まらない・`stop()` で切れる、を確かめる。土台をわざと 5 通り壊すと (`Last-Event-ID` を送らない・受け手を待たない・閉じたらつなぎ直さない・名前で振り分けない・受け手の失敗で止まる)、5 通りとも不合格になった。
+`src/jobs/sse-stream.test.ts` は依存が要らない (Node の `node:test` と `node:http`)。リポジトリの根で `npx tsx --test ai-skills/generate-code/golden-examples/retail-runtime-nestjs/src/jobs/sse-stream.test.ts` (2026-12-10 に 11 件すべて通ることを確かめた。4 回続けて流しても同じ)。偽の SSE の相手に向けて、次を確かめる。
+
+- 名前ごとの振り分けと既定の受け手・届いた順に 1 つずつ
+- 細切れに届く出来事・CRLF / CR / 混ざった改行・先頭の BOM
+- 相手が閉じたら、つなぎ直しの時間だけ待ってつなぎ直し、`Last-Event-ID` を送る
+- data の無いかたまりの `id:` / `retry:` を反映する・空の `id:` で送らなくなる
+- 相手の `retry:` に以後ずっと従い、0 などは下限 100 ms に上げる
+- つながらない失敗が続くと 2 倍ずつ延ばして上限で止める
+- `text/event-stream` でない応答は失敗・204 でやめる
+- 受け手の失敗で止まらない
+- `stop()` のあとは読み込み済みの出来事も渡さない
+- 無通信の見張り
+
+土台をわざと 9 通り壊すと (retry の下限なし・stop 後も渡す・id だけのかたまりを無視・2 倍に延ばさない・種類を見ない・204 でもつなぎ直す・CR を改行と見ない・Last-Event-ID を送らない・名前で振り分けない)、9 通りとも不合格になった。
 
 JOB.md の「起動のとき」「流れを受ける」のジョブのクラスは、NestJS 11 で起動して、起動のときに処理フローを 1 度呼ぶこと・流れの出来事が名前ごとの処理フローに渡ること・`app.close()` で流れが切れることを確かめた (作業用のフォルダで。このフォルダには置いていない)。

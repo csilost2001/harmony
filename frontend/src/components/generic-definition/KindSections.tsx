@@ -233,7 +233,7 @@ function JobSection({ def, updateDef, renderIssues }: Props) {
         {renderIssues(["schedule", "processFlowId"])}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "8px", maxWidth: "820px" }}>
           <label>種類
-            <select aria-label="実行の種類" value={s.kind ?? ""} onChange={(e) => { const kind = e.target.value as GenericSchedule["kind"]; setS({ kind, expression: undefined, ...(kind !== "stream" ? { systemRef: undefined, path: undefined, events: undefined } : {}) }); }} style={input}>
+            <select aria-label="実行の種類" value={s.kind ?? ""} onChange={(e) => { const kind = e.target.value as GenericSchedule["kind"]; setS({ kind, expression: undefined, ...(kind === "startup" || kind === "stream" ? { timezone: undefined } : {}), ...(kind !== "stream" ? { systemRef: undefined, path: undefined, events: undefined } : {}) }); }} style={input}>
               {!s.kind && <option value="">（選ぶ）</option>}
               <option value="cron">cron (時刻の式)</option><option value="interval">interval (一定の間隔)</option><option value="event">event (出来事を契機に)</option><option value="manual">manual (手で起動)</option>
               <option value="startup">startup (起動のときに 1 度)</option><option value="stream">stream (外の流れを受け続ける)</option>

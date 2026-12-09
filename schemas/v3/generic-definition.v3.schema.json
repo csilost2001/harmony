@@ -175,7 +175,7 @@
           "items": {
             "type": "object",
             "required": ["event", "processFlowId"],
-            "additionalProperties": false,
+            "unevaluatedProperties": false,
             "properties": {
               "event": { "type": "string", "minLength": 1, "description": "出来事の名前 (SSE の event: の値)。" },
               "processFlowId": { "$ref": "common.v3.schema.json#/$defs/EntityId", "description": "その出来事を受けて動かす処理フローの ID。", "x-ref-kind": "processFlow" }

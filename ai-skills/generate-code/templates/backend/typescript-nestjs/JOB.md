@@ -15,7 +15,7 @@
 | `schedule.kind = startup` (#1633) | クラスに `implements OnApplicationBootstrap`。`async onApplicationBootstrap() { await this.onSchedule(); }` (下の「起動のとき」)。デコレータと `@nestjs/schedule` は要らない |
 | `schedule.kind = stream` (#1632) | クラスに `implements OnApplicationBootstrap, OnApplicationShutdown`。土台 `SseStream` (`src/jobs/sse-stream.ts`) で流れにつなぎ続ける (下の「流れを受ける」)。デコレータと `@nestjs/schedule` は要らない。`retry` は使わない (流れのつなぎ直しは土台が受け持つ) |
 | `retry` | `const <NAME>_RETRY: RetryPolicy = { maxAttempts, backoff, intervalSeconds }` (`backoff` 省略は `'fixed'`、`intervalSeconds` 省略は `0`)。`retry` が無ければ `NO_RETRY` (1 回だけ) |
-| `processFlowId` | その処理フローの Service (SERVICE.md のクラス名) を constructor で受け、そのアクションのメソッドを呼ぶ。アクションが 1 つなら `execute()`。複数なら、`httpRoute` を持たないアクション → 先頭のアクションの順に選び、選んだことをコメントに書く。入力 (`inputs[]`) が要る処理フローは、必須の入力が無い形で呼べないので、生成を止めて知らせる (ジョブは入力を持たない) |
+| `processFlowId` | その処理フローの Service (SERVICE.md のクラス名) を constructor で受け、そのアクションのメソッドを呼ぶ。アクションが 1 つなら `execute()`。複数なら、`httpRoute` を持たないアクション → 先頭のアクションの順に選び、選んだことをコメントに書く。入力 (`inputs[]`) が要る処理フローは、必須の入力が無い形で呼べないので、生成を止めて知らせる (ジョブは入力を持たない。**stream だけは例外**で、届いた出来事の中身を入力として渡す。下の「流れを受ける」) |
 
 ## 決まった振る舞い (すべてのジョブで同じ)
 
@@ -87,8 +87,8 @@ import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common'
 | `schedule.systemRef` | 外部システムの目録 (プロジェクト共通の `catalogs/external.json` の `externalSystems`) の 1 件。`baseUrl` は既定値として持ち、環境の値 `<SYSTEM>_BASE_URL` (systemRef を大文字のスネークに) で上書きできるようにする。`auth` は `apiKey` → `headerName` のヘッダー、`bearer` → `Authorization: Bearer`、鍵 (`@secret.<key>`) は環境の値から受け取り、ログに出さない。ほかの `kind` は `// TODO:` を書き、生成の報告に挙げる |
 | `schedule.path` | `new URL(path, baseUrl)` |
 | `schedule.events[]` (`event` → `processFlowId`) | `handlers` の 1 項目ずつ。その処理フローの Service のアクションを呼ぶ (アクションの選び方は上の表の `processFlowId` と同じ) |
-| `processFlowId` (ジョブの) | `fallback` (名前が `events` に無い出来事を受ける) |
-| 出来事の中身 (`data:`) | JSON として読み (`JSON.parse`)、処理フローのアクションの入力 (`inputs[]`) として渡す。JSON でないときは、`{ data: <文字> }` にして渡す。処理フローの入力と合わない中身は、呼ぶ前に `logger.warn` で知らせて飛ばす (入力の確かめは処理フローの validation の工程が受け持つ) |
+| `processFlowId` (ジョブの。スキーマで必須) | `fallback` (名前が `events` に無い出来事を受ける) |
+| 出来事の中身 (`data:`) | JSON として読み (`JSON.parse`)、処理フローのアクションの入力 (`inputs[]`) として渡す (ジョブは入力を持たない、の決まりの例外)。JSON でないときは `{ data: <文字> }` にして渡す。中身が入力に合うかは、処理フローの validation の工程が確かめる (合わなければ、その処理フローが入力の誤りを投げ、`onHandlerError` がログに残す。流れは止まらない) |
 
 ```typescript
 import { Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
@@ -111,7 +111,11 @@ export class {{Name}}Job implements OnApplicationBootstrap, OnApplicationShutdow
       },
       fallback: (e) => this.{{flow}}.execute(this.payload(e)),
       onHandlerError: (e, error) => this.logger.error(`{{Name}}: 出来事 ${e.event} (id ${e.id ?? '-'}) の処理に失敗しました`, error instanceof Error ? error.stack : String(error)),
-      onState: (state, detail) => (state === 'connected' ? this.logger.log('{{Name}}: つながりました') : this.logger.warn(`{{Name}}: 切れました (${detail})。つなぎ直します`)),
+      onState: (state, detail) =>
+        state === 'connected' ? this.logger.log('{{Name}}: つながりました')
+          : state === 'stopped' ? this.logger.warn(`{{Name}}: 相手がつなぎ直しを断りました (${detail})。流れを受けるのをやめます`)
+          : this.logger.warn(`{{Name}}: 切れました (${detail})。つなぎ直します`),
+      idleTimeoutMs: 90_000, // 相手が心拍のコメント (`: ping`) を送る間隔より長く。相手が送らないなら 0 (見張らない)
     });
     this.stream.start();
   }
@@ -127,9 +131,10 @@ export class {{Name}}Job implements OnApplicationBootstrap, OnApplicationShutdow
 ```
 
 - **届いた順に 1 つずつ**処理する (前の出来事の処理が終わるまで、次を渡さない)。受け手の失敗はログに残し、流れは止めない
-- **切れたら、間隔を延ばしながらつなぎ直す** (1 秒から 2 倍ずつ、上限 60 秒。つながったら 1 秒に戻す。相手が `retry:` を送れば従う)。つなぎ直すときは、最後に受けた `id` を `Last-Event-ID` で送る
+- **つなぎ直し**: つながってから切れたときは「つなぎ直しの時間」(既定 1 秒。相手が `retry:` を送れば、その値を以後ずっと使う。100 ms〜上限に収める) だけ待つ。つながらない失敗 (2xx 以外・`text/event-stream` でない応答・通信の失敗) が続くときは、そこから 2 倍ずつ延ばす (上限 60 秒)。`204` を受けたら、つなぎ直しをやめる。つなぎ直すときは、最後に受けた `id` を `Last-Event-ID` で送る
+- **無通信の見張り** (`idleTimeoutMs`): 何も届かないまま時間が過ぎたら、切ってつなぎ直す (半開きの接続で止まったままにしないため)。相手が心拍を送る間隔より長くする。相手の仕様に心拍が無いときは 0 にして、生成の報告で「止まった接続を見張れない」ことを知らせる
 - **取りこぼしは起こりうる** (切れている間の出来事・相手が `Last-Event-ID` に対応しないとき)。取りこぼしを埋めるのは、別の `interval` のジョブの見直し (相手の状態を読みに行って突き合わせる) で設計する。生成の報告で、見直しのジョブがあるかを知らせる
-- 相手が決まった時間で接続を閉じる前提でよい (閉じたら、すぐつなぎ直す)
+- 相手が決まった時間で接続を閉じる前提でよい (閉じたら、つなぎ直しの時間だけ待ってつなぎ直す)
 - 複数台で動かすと、台の数だけつながり、同じ出来事を台の数だけ処理する。1 台だけで受けるか、処理フローの側で冪等にする — 生成の報告で知らせる
 
 ## 依存と Module
