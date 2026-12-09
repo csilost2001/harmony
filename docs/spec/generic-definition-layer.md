@@ -239,6 +239,7 @@ category: schema
 - 画面: 汎用定義の一覧から種類を選んで開く。編集画面に、種類ごとの入力欄 (状態の表・遷移の表・テーブルと行・目標値・時刻と再実行) が出る (`KindSections.tsx`)
 - 設計書: 「状態遷移・初期データ・要件・ジョブ」の章。状態遷移は Mermaid の図 (`stateMachineToMermaid`)
 - 書き出し: `npm run export:seed -- <workspace>` で、初期データを INSERT 文 / JSON に (`--format sql|json`)
+- コード生成: 状態遷移とジョブは、`/generate-code` が常駐の部品 (遷移の表と不正な遷移を弾く判定・状態のカラムの唯一の更新・スケジューラのジョブ) に写す ([code-generation.md](code-generation.md) 7.1 節、#1629)
 - サンプル: `examples/retail/harmony/generic-definitions/` の `OrderStatus` `StoreMasterSeed` `OrderConfirmResponseTime` `DashboardKpiNightly`
 - 経緯: 改善提案 第 3 弾 (#1498) で、スキーマの追加が要るため見送った部分を、設計者の承認 (2026-10-29) のもとで実施した (#1499)
 

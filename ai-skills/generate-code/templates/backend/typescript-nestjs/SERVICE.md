@@ -48,6 +48,8 @@ ProcessFlow の `actions[]` 全体を 1 つの `@Injectable` Service クラス�
 
 `<model>` は Prisma client のプロパティ名 (`PRISMA_SCHEMA.md` の規則。`posts` → `post`)。transactionScope の中では `this.prisma` ではなく `tx` を使う。
 
+**状態遷移の状態のカラムを変える UPDATE** (`state-machine` の `stateColumn` の表とカラムを `SET` する工程) は、ORM の update を書かず、`await this.<name>Store.transition(<id>, '<to>', tx)` を呼ぶ (TypeORM でも同じ。`STATE_MACHINE.md`)。
+
 #### BigInt の列の扱い (Prisma。`techStack.database.type` が `postgresql` / `mysql` のとき)
 
 `BIGINT` の列は schema.prisma で `BigInt` になり (`PRISMA_SCHEMA.md` の型表)、Prisma は **JS の `bigint`** で返す。Service の変数・戻り値の型に `number` と書くと `tsc` が `Type 'bigint' is not assignable to type 'number'` で落ち、`nest build` (Docker の build) が通らない (実機で確認)。設計の型 `BIGINT` は変えず、**Service の中は `bigint`、API の境界 (レスポンス・入力) で変換する**。`sqlite` は `Int` にするので `number` のままでよく、この節は読まない。

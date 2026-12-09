@@ -59,6 +59,14 @@
       "actionId": "act-001"
     },
     {
+      "from": "pending",
+      "to": "shipped",
+      "trigger": "配送を指示する",
+      "guard": "確認を待たずに出荷する (配送指示は、注文済み・確認済みのどちらからでもできる)",
+      "processFlowId": "shipment-dispatch",
+      "actionId": "act-001"
+    },
+    {
       "from": "shipped",
       "to": "delivered",
       "trigger": "配達完了を受け取る"
