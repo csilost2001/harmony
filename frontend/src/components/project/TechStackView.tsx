@@ -380,7 +380,8 @@ function AuthPanel({
               className="form-control form-control-sm"
               aria-label="印を載せるヘッダーの名前"
               value={value.headerName ?? ""}
-              onChange={(e) => onChange({ ...value, headerName: e.target.value.trim() || undefined })}
+              onChange={(e) => onChange({ ...value, headerName: e.target.value || undefined })}
+              onBlur={(e) => onChange({ ...value, headerName: e.target.value.trim() || undefined })}
               placeholder="例: Tsunagi-Identity"
             />
           </label>
@@ -390,7 +391,8 @@ function AuthPanel({
               className="form-control form-control-sm"
               aria-label="公開鍵 (JWKS) の置き場所"
               value={value.jwks ?? ""}
-              onChange={(e) => onChange({ ...value, jwks: e.target.value.trim() || undefined })}
+              onChange={(e) => onChange({ ...value, jwks: e.target.value || undefined })}
+              onBlur={(e) => onChange({ ...value, jwks: e.target.value.trim() || undefined })}
               placeholder="例: https://auth.example/.well-known/jwks.json か /etc/app/jwks.json"
             />
           </label>

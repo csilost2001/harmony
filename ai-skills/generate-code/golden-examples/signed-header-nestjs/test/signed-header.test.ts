@@ -69,8 +69,23 @@ describe('印を確かめる', () => {
     await v.verify(t, req);
     await rejects(v.verify(t, req), /もう使われています/);
     now = (T0 + 60 + 31) * 1000;
-    // 期限が過ぎているので、使い回しの前に期限で拒否される。覚えている印は消えている
+    // 期限が過ぎているので、使い回しの前に期限で拒否される
     await rejects(v.verify(t, req), /期限/);
+  });
+
+  it('必須の項目 (exp・jti・sub) が無い印・act が null の印・寿命が長すぎる印は拒否', async () => {
+    const strip = (k: string) => { const c: Record<string, unknown> = { ...base }; delete c[k]; return c as typeof base; };
+    await rejects(verifier().verify(idp.issue({ ...base, exp: 'soon' as unknown as number }), req), /期限/);
+    await rejects(verifier().verify(idp.issue({ ...base, jti: '' }), req), /jti/);
+    await rejects(verifier().verify(idp.issue({ ...strip('sub'), sub: '' }), req), /sub/);
+    await rejects(verifier().verify(idp.issue({ ...base, act: null as unknown as { sub: string } }), req), /act\.sub/);
+    await rejects(verifier().verify(idp.issue({ ...base, exp: T0 + 301 }), req), /寿命/);
+    assert.ok(await verifier().verify(idp.issue({ ...base, exp: T0 + 300 }), req));
+  });
+
+  it('act があるのに sub もアプリなら拒否 (アプリを人として通さない)。base64url でない文字は拒否', async () => {
+    await rejects(verifier().verify(idp.issue({ ...base, sub: 'app:z', act: { sub: 'app:runner' } }), req), /sub もアプリ/);
+    await rejects(verifier().verify(`${idp.issue(base)}!!`, req), /base64url/);
   });
 });
 
@@ -101,6 +116,28 @@ describe('公開鍵 (JWKS) の読み方', () => {
     now += 10_000;
     await v.verify(b.issue({ ...base, iat: T0 + 10 }), req);
     assert.equal(hits, 2);
+  });
+
+  it('応えない置き場所は時間切れで 401 (IdentityError)。止まったままにしない', { timeout: 3000 }, async () => {
+    const hang = http.createServer(() => { /* 何も返さない */ });
+    await new Promise<void>((ok) => hang.listen(0, '127.0.0.1', ok));
+    try {
+      const u = `http://127.0.0.1:${(hang.address() as AddressInfo).port}/jwks.json`;
+      const v = new SignedHeaderVerifier({ jwks: new JwksSource(u, () => T0 * 1000, 10_000, 100), audience: 'harbor-api', now: () => T0 * 1000 });
+      const t0 = Date.now();
+      await rejects(v.verify(idp.issue(base), req), /公開鍵を読めません/);
+      assert.ok(Date.now() - t0 < 2000);
+    } finally { hang.closeAllConnections(); hang.close(); }
+  });
+
+  it('読めない・壊れた置き場所は 401 (IdentityError)。壊れた鍵は 1 本だけ飛ばし、ほかの鍵で通す', async () => {
+    const notJson = join(dir, 'bad.json');
+    writeFileSync(notJson, 'not json');
+    await rejects(verifier(T0 * 1000, notJson).verify(idp.issue(base), req), /公開鍵を読めません/);
+    await rejects(verifier(T0 * 1000, join(dir, 'missing.json')).verify(idp.issue(base), req), /公開鍵を読めません/);
+    const mixed = join(dir, 'mixed.json');
+    writeFileSync(mixed, JSON.stringify({ keys: [{ kty: 'OKP', crv: 'Ed25519', kid: 'broken', x: '!!' }, ...idp.jwks().keys] }));
+    assert.ok(await verifier(T0 * 1000, mixed).verify(idp.issue(base), req));
   });
 
   it('Ed25519 でない鍵は使わない', async () => {

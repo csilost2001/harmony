@@ -208,6 +208,10 @@ describe("認証: 前段の署名つきの印 (#1634)", () => {
     expect(queryByLabelText("印を載せるヘッダーの名前")).toBeNull();
     fireEvent.click(method(container, "signedHeader"));
     fireEvent.change(getByLabelText("印を載せるヘッダーの名前"), { target: { value: " Tsunagi-Identity " } });
+    fireEvent.blur(getByLabelText("印を載せるヘッダーの名前")); // 前後の空白は、欄を離れたときに取る
+    // 打っている途中の空白は消さない (空白を含むファイルの道を入れられる)
+    fireEvent.change(getByLabelText("公開鍵 (JWKS) の置き場所"), { target: { value: "/opt/my " } });
+    expect((getByLabelText("公開鍵 (JWKS) の置き場所") as HTMLInputElement).value).toBe("/opt/my ");
     fireEvent.change(getByLabelText("公開鍵 (JWKS) の置き場所"), { target: { value: "/etc/tsunagi/identity/jwks.json" } });
     fireEvent.click(getByRole("button", { name: /保存/ }));
     await waitFor(() => expect(saveTechStackMock).toHaveBeenCalledTimes(1));

@@ -50,7 +50,9 @@ PageLayout + Gadget の code generation 対応 (RFC #1021 pl-7、Phase 2) は #1
       "framework": "next | nuxt | vite | none (省略可)"
     },
     "auth": {
-      "method": "jwt | session | oauth2 | saml | none"
+      "method": "jwt | session | oauth2 | saml | signedHeader | none",
+      "headerName": "signedHeader のとき: 印を載せるヘッダー (省略可)",
+      "jwks": "signedHeader のとき: 公開鍵 (JWKS) の URL かファイルの道 (省略可)"
     },
     "deployment": {
       "target": "docker | vm | lambda | cloud-run | kubernetes"
@@ -103,6 +105,7 @@ PageLayout + Gadget の code generation 対応 (RFC #1021 pl-7、Phase 2) は #1
 - `method: "session"` → Cookie セッション、CSRF トークン
 - `method: "oauth2"` → Authorization Code フロー、`/oauth2/authorization/{provider}`
 - `method: "saml"` → SP-initiated SSO、metadata XML
+- `method: "signedHeader"` → 前段 (逆プロキシ) が要求ごとに付ける署名つきの印 (EdDSA の JWT) を確かめる。ログインの画面とセッションは作らない。`headerName`・`jwks` を読む (7.3 節)
 
 ### 3.6 デプロイ (techStack.deployment)
 

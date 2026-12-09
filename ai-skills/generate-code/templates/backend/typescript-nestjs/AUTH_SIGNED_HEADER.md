@@ -22,13 +22,15 @@
 
 - 署名: 頭の `alg` は `EdDSA` (Ed25519) だけ。`kid` で JWKS の鍵を選ぶ。見つからなければ JWKS を読み直す (10 秒に 1 度まで。鍵の入れ替えに付いていくため)。Ed25519 でない鍵は使わない
 - `aud`: このアプリの名前 (文字か、文字の配列に含まれる)
-- 期限: `exp` が過ぎていない・`iat` が未来すぎない (時計のずれは 30 秒まで)
+- 期限: `exp` が過ぎていない・`iat` が未来すぎない (時計のずれは 30 秒まで)・寿命 (`exp - iat`) が長すぎない (既定 5 分まで。`maxLifetimeSec`)
 - 要求との結び付き: 印の `method`・`path` が、この要求の method・path (query を除く) と同じ
 - 使い回し: `jti` を `exp` + 30 秒まで覚え、2 度目は拒否 (覚えるのは同じプロセスの中。複数台で動かすなら共有の置き場が要る — 生成の報告で知らせる)
-- 人とアプリ: `sub` が `app:` で始まればアプリ。`act` があれば人の代わりにアプリが呼ぶ要求で、`act.sub` は `app:` で始まらなければ拒否
+- 人とアプリ: `sub` が `app:` で始まればアプリ。`act` があれば人の代わりにアプリが呼ぶ要求で、`act.sub` は `app:` で始まらなければ拒否。`act` があるのに `sub` も `app:` なら拒否
+- 形: 3 つの部分は base64url の文字だけ。`iss` は見ない (前段を 1 つに決め、`aud` と鍵で守る)
+- 公開鍵の読み込み: 時間切れ 5 秒。読めない・JSON でない・応えないときは 401 (`IdentityError`)。前の鍵があれば、それで続ける。壊れた鍵は 1 本だけ飛ばす
 - ブラウザからの横取りの守り (任意): Guard の設定 `allowedOrigins` (Origin があれば、これだけ) と `allowedHosts` (Host はこれだけ)。前段で公開する名前を環境の値 (`AUTH_ALLOWED_ORIGINS`・`AUTH_ALLOWED_HOSTS`。カンマ区切り) から受け取り、無ければ見ない
 
-拒否は 401 `{ code: 'UNAUTHORIZED', message: '認証できませんでした' }` (理由は本文に出さない。印の中身をログに出さない)。権限が足りなければ 403 `{ code: 'FORBIDDEN' }`。
+拒否は 401 `{ code: 'UNAUTHORIZED', message: '認証できませんでした' }` (理由は本文に出さず、ログに理由だけを出す。印の中身はログに出さない)。権限が足りなければ 403 `{ code: 'FORBIDDEN' }`。
 
 ## 3. 権限の照らし方 (`permissions.ts`)
 
@@ -41,6 +43,9 @@
 ## 4. Module の組み立て
 
 ```typescript
+// カンマ区切りの環境の値 → 前後の空白を取り、空の要素を除く。空なら見ない (undefined)
+const list = (v?: string) => { const a = (v ?? '').split(',').map((s) => s.trim()).filter(Boolean); return a.length ? a : undefined; };
+
 @Module({
   providers: [
     {
@@ -56,8 +61,8 @@
       useValue: {
         headerName: '{{techStack.auth.headerName}}',
         rolePermissions: expandRoles(ROLES), // 規約の role を写した定数
-        allowedOrigins: process.env.AUTH_ALLOWED_ORIGINS?.split(','),
-        allowedHosts: process.env.AUTH_ALLOWED_HOSTS?.split(','),
+        allowedOrigins: list(process.env.AUTH_ALLOWED_ORIGINS),
+        allowedHosts: list(process.env.AUTH_ALLOWED_HOSTS),
       },
     },
     SignedHeaderGuard,
@@ -71,7 +76,7 @@ export class AuthModule {}
 
 ## 5. 開発と試験 (`dev-identity.ts`)
 
-- `DevIdentity` は、Ed25519 の鍵を作り、JWKS (ファイルに書ける) と印 (`aud`・`sub`・`app_role`・`scopes`・`act`・`method`・`path`) を出す偽の前段。`NODE_ENV=production` では読み込みで止まる
+- `DevIdentity` は、Ed25519 の鍵を作り、JWKS (ファイルに書ける) と印 (`aud`・`sub`・`app_role`・`scopes`・`act`・`method`・`path`) を出す偽の前段。`NODE_ENV=production` のときは読み込みで止まる (NODE_ENV を設定しない本番では止まらないので、本番の生成物の import に入れない)
 - 手元で画面を作るとき: 起動の前に JWKS をファイルに書き、`AUTH_JWKS` にその道を入れる。画面から API を呼ぶ所 (開発用の proxy) で、要求ごとに `issue()` した印をヘッダーに付ける
 - 試験: `generate-tests` の E2E は、`DevIdentity` で印を作ってヘッダーに付ける (見本の `test/signed-header.guard.nest.test.ts`)
 
