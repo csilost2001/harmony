@@ -9,6 +9,10 @@
 //   node html-qa.mjs wait    [議題フォルダ] [--timeout-min 分]  回答を待ち、届いたらローカルに書いて表示する (既定は時間切れなし。
 //                                                              議題フォルダを省くと、すべての議題の回答と、画面からの指示を待つ)
 //   node html-qa.mjs unwait [議題フォルダ]                        このプロジェクトの待ち受けだけを止める
+//   node html-qa.mjs drop <ファイル> [--name 名前]                 秘密の入った小さなファイルを、1 回だけ受け取れる形でスマホに渡す
+//   node html-qa.mjs close <議題フォルダ> [--reopen]              もう答えを待っていない議題を、一覧から片付ける (中身は残る)
+//   node html-qa.mjs launch --name 名前 [--prompt 文] [--resume [ID|last]]  新しいセッションの起動・会話の開き直しを、利用者に頼む (画面で認めてもらう)
+//   node html-qa.mjs allow on|off                               確認なしで動かしてよい安全な許可を、設定に入れる・外す
 //   node html-qa.mjs listen on|off                              待ち受けを止めたままにしないフック (Stop) を出し入れする
 //   node html-qa.mjs hook                                       Claude Code の UserPromptSubmit hook (未読の回答を発言に添える)
 //   node html-qa.mjs status                                     ハブ・接続・議題の状態
@@ -46,10 +50,17 @@ const rel = (f) => path.relative(process.cwd(), f).split(path.sep).join("/") || 
 
 // ---- 設定 ----
 const cfgFile = (root) => path.join(root, ".hub.json");
+// 開発コンテナの中では、PC (WSL) と同じフォルダの設定を共有している。PC の localhost は、コンテナからは host.docker.internal で届く (読むときだけ読み替え、書き戻さない)
+const IN_CONTAINER = (() => { try { return fs.existsSync("/.dockerenv") || fs.existsSync("/run/.containerenv"); } catch { return false; } })();
+function inContainerUrl(url) {
+  if (!IN_CONTAINER && process.env.HTML_QA_IN_CONTAINER !== "1") return url;
+  try { const u = new URL(url); if (["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) { u.hostname = "host.docker.internal"; return u.origin; } } catch { /* そのまま */ }
+  return url;
+}
 function readConfig(root) {
   try {
     const c = JSON.parse(fs.readFileSync(cfgFile(root), "utf8"));
-    if (c && typeof c.url === "string" && typeof c.project === "string" && typeof c.token === "string") return c;
+    if (c && typeof c.url === "string" && typeof c.project === "string" && typeof c.token === "string") return { ...c, url: inContainerUrl(c.url) };
   } catch { /* 無い・壊れている */ }
   return null;
 }
@@ -230,7 +241,9 @@ async function cmdPair(root, opts) {
     }
     if (s.json?.state === "denied") throw new Stop(4, "ハブの画面で、接続が断られました");
     if (s.json?.state === "approved" && typeof s.json.token === "string") {
-      writeConfig(root, { url, project, token: s.json.token, hubId: info.hubId, ...(allowInsecureLan ? { allowInsecureLan: true } : {}) });
+      // ハブが名前を変えたとき (同じ名前のフォルダが、ほかのマシンにある) は、ハブの名前で覚える
+      if (typeof s.json.project === "string" && s.json.project && s.json.project !== project) out(`同じ名前のプロジェクトがほかのマシンにあるので、ハブでの名前は「${s.json.project}」になりました`);
+      writeConfig(root, { url, project: typeof s.json.project === "string" && s.json.project ? s.json.project : project, token: s.json.token, hubId: info.hubId, ...(allowInsecureLan ? { allowInsecureLan: true } : {}) });
       out(`✓ 承認されました。設定を ${rel(cfgFile(root))} に書きました (トークンを含むので git に入れない・他人に渡さない)`);
       return 0;
     }
@@ -545,8 +558,20 @@ export function parseMd(src, errs = []) {
   while (P.i < lines.length && !/^## /.test(lines[P.i])) {
     const l = lines[P.i]; let m;
     if ((m = l.match(/^# (.+)$/))) { doc.title ??= m[1].trim(); P.i++; }
+    // 議題ごとの依頼: @ answer_by="email:a@x.jp, group:sales" consent_by="user:u_…" (段 D。答えてほしい人・同意を頼む人)
+    else if ((m = l.match(/^@\s+((?:answer_by|consent_by)=.*)$/))) {
+      for (const [, k, v] of m[1].matchAll(/(answer_by|consent_by)="([^"]*)"/g)) {
+        const list = v.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
+        (doc.request ??= {})[k === "answer_by" ? "answerBy" : "consentBy"] = list;
+      }
+      P.i++;
+    }
     else if ((m = l.match(/^:::\s*(\w+)\s*(.*)$/))) mdContainer(P, m[1], m[2]);
-    else { lead.push(l); P.i++; }
+    else {
+      // 質問を、最初の「## 章」より前に書くと、要旨の文として読まれて、画面に質問として出ない (回答できない)。黙って落とさず、誤りにする
+      if (/^###\s*\?/.test(l)) errs.push(`${P.i + 1} 行目: 質問 (${l.trim().slice(0, 40)}) が、最初の「## 章」より前にあります。質問の前に「## 章の題」の行を書いてください (このままだと、画面に質問として出ません)`);
+      lead.push(l); P.i++;
+    }
   }
   if (lead.join("").trim()) doc.lead ??= lead.join("\n").trim();
   doc.sections = [];
@@ -762,7 +787,7 @@ async function cmdPublish(dirArg, { checkOnly = false } = {}) {
   const key = `${cfg.hubId || cfg.url}|${cfg.project}`;
   const sent = state[key] || {};
   let ok = true;
-  let urls = null;
+  let urls = null, publicUrl = null;
   let grew = "";
   const done = [];
   for (const v of vs) {
@@ -773,7 +798,7 @@ async function cmdPublish(dirArg, { checkOnly = false } = {}) {
     if (r.status === 422) { report(d.file, r.json); ok = false; continue; }
     if (r.status !== 200) { warn(`✗ ${rel(d.file)} ハブが ${r.status} を返しました: ${r.json?.error || ""}`); ok = false; continue; }
     report(d.file, r.json);
-    if (!checkOnly) { sent[v] = d.sha; done.push(v); urls = r.json.urls; }
+    if (!checkOnly) { sent[v] = d.sha; done.push(v); urls = r.json.urls; publicUrl = r.json.publicUrl || null; }
     if (v === latest && d.sent > d.written * 1.2) grew = `  書いた量 ${kb(d.written)} → 送った量 ${kb(d.sent)} (ファイルの埋め込み・型・前の版と同じ章を展開)`;
   }
   if (!checkOnly) { state[key] = sent; fs.writeFileSync(path.join(dir, STATE), `${JSON.stringify(state)}\n`); }
@@ -782,6 +807,7 @@ async function cmdPublish(dirArg, { checkOnly = false } = {}) {
     out(`✓ ${cfg.project}/${topic}: ${done.map((v) => `v${v}`).join("・")} を送りました (ハブが HTML を作りました)`);
     if (grew) out(grew);
     if (urls?.length) { out(`  開く: ${urls[0]}`); for (const u of urls.slice(1)) out(`  LAN: ${u}`); }
+    if (publicUrl) out(`  公開の入口から開く (Tailscale を使っていないとき): ${publicUrl}`);
   }
   return ok ? 0 : 1;
 }
@@ -817,7 +843,8 @@ function readAnswer(a) {
 // 回答の経路の 1 行。同意が要る操作 (push・マージ・削除・設定の変更など) の同意として扱えるのは、暗号化された経路から来た、範囲を明示した承認への「進めてよい」だけ
 function viaLine(a) {
   let v = null; try { v = JSON.parse(fs.readFileSync(a.file.replace(/\.md$/, ".via.json"), "utf8")); } catch { /* 古いハブ・ローカルの回答 */ }
-  if (v && v.secure === true) return `経路: 暗号化あり (https か、ハブの PC の localhost)${v.device ? ` · 端末: ${v.device}` : ""} — 範囲を明示した承認の質問 (approve) に「進めてよい」と答えていれば、その範囲の操作の同意として扱ってよい。チャットで再確認しない`;
+  const who = v && v.user && typeof v.user.name === "string" ? `答えた人: ${v.user.name || v.user.sub} (tsunagi の印あり) · ` : v && v.identity === "owner-entry" ? "答えた人: ハブの持ち主 (いつもの入口) · " : "";
+  if (v && v.secure === true) return `${who}経路: 暗号化あり (https か、ハブの PC の localhost)${v.device ? ` · 端末: ${v.device}` : ""} — 範囲を明示した承認の質問 (approve) に「進めてよい」と答えていれば、その範囲の操作の同意として扱ってよい。チャットで再確認しない`;
   if (v) return `経路: 暗号化なし (LAN の http)${v.device ? ` · 端末: ${v.device}` : ""} — 同意が要る操作の同意としては扱わない (https の画面から答え直してもらう)`;
   return "経路: 不明 (ハブが古いか、ハブを通っていない回答) — 同意が要る操作の同意としては扱わない";
 }
@@ -915,8 +942,69 @@ const isWaitingLocal = (dir) => pidAlive(path.join(dir, ".waiting.json"));
 const isListening = (root) => pidAlive(path.join(root, ".listening.json")); // 議題を決めない wait (すべての回答と受信箱を待つ)
 const topicDirs = (root) => (fs.existsSync(root) ? fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && NAME_RE.test(e.name)).map((e) => path.join(root, e.name)) : []);
 
+// ---- launch: 新しい Claude のセッションの起動を、利用者に頼む ----
+// AI は頼むだけ。利用者がハブの「セッション」の画面で中身を読んで「起動する」を押すと、PC のランナーが、このプロジェクトのフォルダで起動する。
+// 許可の範囲は選べない (フォルダの「いつもの許可の範囲」)
+async function cmdLaunch(opts) {
+  const root = path.resolve(DEFAULT_ROOT);
+  const cfg = needConfig(root);
+  const name = typeof opts.name === "string" ? opts.name.trim() : "";
+  if (!name) throw new Stop(2, "--name でセッションの名前を付けてください (何の担当か分かる名前。50 文字まで)");
+  let prompt = typeof opts.prompt === "string" ? opts.prompt : "";
+  if (typeof opts["prompt-file"] === "string") { try { prompt = fs.readFileSync(opts["prompt-file"], "utf8"); } catch (e) { throw new Stop(2, `最初の指示のファイルを読めません: ${opts["prompt-file"]} (${e.code || e.message})`); } }
+  const timeoutMin = opts["timeout-min"] !== undefined ? Number(opts["timeout-min"]) : 30;
+  if (!Number.isFinite(timeoutMin) || timeoutMin <= 0) throw new Stop(2, "--timeout-min は 0 より大きい数にしてください");
+  const POLL = Number(process.env.HTML_QA_POLL_MS) || 2500;
+  const resume = opts.resume === true ? "last" : typeof opts.resume === "string" ? opts.resume : null;
+  if (resume != null && !(resume === "last" || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(resume))) throw new Stop(2, "--resume は会話の ID か last にしてください (省くと last)");
+  const res = await api(cfg, "POST", "/api/launch", { body: { path: path.resolve(root, "..", ".."), name, prompt, ...(resume ? { resume } : {}) } });
+  if (res.status !== 200 || !res.json?.id) throw new Stop(res.status === 503 ? 6 : 2, res.json?.error || `起動を頼めませんでした (${res.status})。ハブが古い版なら、新しい版にしてください`);
+  const r = res.json;
+  out(`[html-qa] セッション「${name}」の起動を頼みました。利用者がハブの「セッション」の画面で「起動する」を押すと、起動します (${timeoutMin} 分まで待ちます)。`);
+  for (const u of r.open || []) out(`  開く: ${u}`);
+  const started = Date.now();
+  for (;;) {
+    await new Promise((x) => setTimeout(x, POLL));
+    let s = null; // ハブに届かない間は、待ち続ける (直れば受け取る)
+    try { const x = await api(cfg, "GET", `/api/launch?id=${r.id}`, { timeoutMs: 10_000 }); if (x.status === 200) s = x.json; } catch (e) { if (e instanceof Stop && (e.code === 4 || e.code === 7)) throw e; }
+    if (s?.state === "denied") { out("[html-qa] 利用者が、起動を断りました。起動していません。"); return 5; }
+    if (s?.state === "expired" || s?.state === "gone") { out("[html-qa] 起動の依頼は、答えが無いまま消えました (時間切れか、ハブの起動し直し)。起動していません。"); return 3; }
+    if (s?.state === "approved" && s.done) {
+      if (s.ok) { out(`✓ [html-qa] 利用者が認め、起動しました: ${s.message || name}`); return 0; }
+      out(`✗ [html-qa] 利用者は認めましたが、起動できませんでした: ${s.message || "理由は分かりません"}`); return 1;
+    }
+    if (Date.now() - started > timeoutMin * 60_000) { out(`[html-qa] ${timeoutMin} 分待ちましたが、答えがありません。依頼は画面に残っています (あとで認められると、起動します)。`); return 3; }
+  }
+}
+
 // このプロジェクトの待ち受けだけを止める (議題を省くと、議題ごとのものも全部)。
 // 名前で探して止める (pkill -f など) と、ほかのプロジェクトの待ち受けまで止まるので、印 (.listening.json・.waiting.json) の PID だけを相手にする
+// 議題を片付ける: もう答えを待っていない (用が済んだ・別の議題で決まった) ことをハブに知らせ、一覧の「回答待ち」から外す。
+// 中身と回答は残る。新しい版を出すと、また一覧に出る。--reopen で戻す
+async function cmdClose(dirArg, opts) {
+  const { topic, root } = topicOf(dirArg);
+  const cfg = needConfig(root);
+  const res = await api(cfg, "POST", "/api/close", { body: { topic, ...(opts.reopen ? { reopen: true } : {}) } });
+  if (res.status !== 200) throw new Stop(1, `[html-qa] 片付けられませんでした (${res.status}): ${res.json?.error || ""}`);
+  out(`[html-qa] 議題 ${topic} (v${res.json.version}) を${opts.reopen ? "一覧に戻しました" : "片付けました (一覧から外れます。中身と回答は残ります。新しい版を出すと、また出ます)"}`);
+  return 0;
+}
+// 1 回だけの受け渡し: 秘密の入った小さなファイル (VPN の設定など) を、議題に貼らずに渡す。
+// ハブはメモリの中だけに置き、登録済みの端末が https で 1 回受け取ると消す (受け取られなくても 10 分で消える)。64KB まで
+async function cmdDrop(file, opts) {
+  if (!file) throw new Stop(2, `渡すファイルを指定してください (例: node ${scriptRel()} drop ./vpn.conf)`);
+  let data; try { data = fs.readFileSync(path.resolve(file)); } catch (e) { throw new Stop(2, `${file} を読めません: ${e.code || e.message}`); }
+  if (data.length > 64 * 1024) throw new Stop(2, `${file}: 大きすぎます (64KB まで)`);
+  const cfg = needConfig(path.resolve(DEFAULT_ROOT));
+  const res = await api(cfg, "POST", "/api/drop", { body: { name: opts.name || path.basename(file), data: data.toString("base64") } });
+  if (res.status !== 200) throw new Stop(1, `[html-qa] 預けられませんでした (${res.status}): ${res.json?.error || ""}`);
+  const j = res.json;
+  out(`[html-qa] ${j.name} (${j.bytes} バイト) を預けました。受け取れるのは 1 回だけ・${Math.floor(j.expiresInSec / 60)} 分で消えます (通知も送りました)`);
+  for (const [i, u] of (j.urls || []).entries()) out(`  ${i ? "LAN" : "開く"}: ${u}`);
+  if (j.publicUrl) out(`  公開の入口から開く (Tailscale を使っていないとき): ${j.publicUrl}`);
+  out("  AI へ: この URL を利用者に見せてください (https の URL で開いたときだけ受け取れます)。中身は、議題・チャット・ログに書かないこと");
+  return 0;
+}
 function cmdUnwait(dirArg) {
   const root = dirArg ? topicOf(dirArg).root : path.resolve(DEFAULT_ROOT);
   const files = dirArg ? [path.join(topicOf(dirArg).dir, ".waiting.json")] : [path.join(root, ".listening.json"), ...topicDirs(root).map((d) => path.join(d, ".waiting.json"))];
@@ -1221,6 +1309,53 @@ export function setPermitHook(proj, cmd, on) {
   return on ? `✓ 許可の確認をスマホで答えるためのフックを ${rel(file)} に登録しました (これから始めるセッションに効きます。受けるかどうかは、ハブの「セッション」の画面で切り替えます)`
     : `✓ 許可の確認のフックを ${rel(file)} から外しました`;
 }
+// ---- allow: 確認なしで動かしてよい、安全なコマンドの許可を、プロジェクトの .claude/settings.json (permissions.allow) に入れる・外す ----
+// 入れるのは、このクライアント自身の実行と、読むだけのコマンドだけ (編集・push・削除などは入れない。フォルダの許可の範囲と、承認の質問に任せる)。
+// ほかの設定・利用者が自分で書いた許可には触らない。外すときは、この命令が足したものだけを外す (足したものは <root>/.allow.json に覚える)
+const allowRules = (cmd) => [`Bash(${cmd}:*)`,
+  ...["ls", "cat", "head", "tail", "wc", "grep", "rg", "pwd", "which", "date", "git status", "git diff", "git log", "git show", "git branch --show-current", "git rev-parse", "git remote -v"].map((c) => `Bash(${c}:*)`)];
+export function setAllow(proj, root, cmd, on) {
+  const file = path.join(proj, ".claude", "settings.json"), memo = path.join(root, ".allow.json");
+  let cfg = {};
+  if (fs.existsSync(file)) {
+    try { cfg = JSON.parse(fs.readFileSync(file, "utf8")); } catch { cfg = null; }
+    const pm = cfg?.permissions;
+    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg) || (pm != null && (typeof pm !== "object" || Array.isArray(pm))) || (pm?.allow != null && !Array.isArray(pm.allow))) return `△ ${rel(file)} が思った形の JSON ではないので、書き換えませんでした`;
+  } else if (!on) return `✓ 安全な許可は、入っていません (${rel(file)} がありません)`;
+  let added = []; try { const j = JSON.parse(fs.readFileSync(memo, "utf8")); if (Array.isArray(j.added)) added = j.added.filter((x) => typeof x === "string"); } catch { /* 無い */ }
+  const cur = Array.isArray(cfg.permissions?.allow) ? cfg.permissions.allow : [];
+  let next, msg;
+  if (on) {
+    const fresh = allowRules(cmd).filter((r) => !cur.includes(r));
+    if (!fresh.length) return `✓ 安全な許可は ${rel(file)} に入っています`;
+    next = [...cur, ...fresh]; added = [...new Set([...added, ...fresh])];
+    msg = `✓ 安全な許可を ${rel(file)} に ${fresh.length} 個入れました (html-qa.mjs の実行と、読むだけのコマンド。これから始めるセッションに効きます)`;
+  } else {
+    const drop = cur.filter((r) => added.includes(r));
+    if (!drop.length) return "✓ この命令で入れた安全な許可は、ありません";
+    next = cur.filter((r) => !added.includes(r)); added = [];
+    msg = `✓ この命令で入れた安全な許可を ${rel(file)} から ${drop.length} 個外しました (自分で書いた許可は、そのまま)`;
+  }
+  if (next.length) (cfg.permissions || (cfg.permissions = {})).allow = next;
+  else if (cfg.permissions) { delete cfg.permissions.allow; if (!Object.keys(cfg.permissions).length) delete cfg.permissions; }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeFileAtomic(file, `${JSON.stringify(cfg, null, 2)}\n`);
+  fs.mkdirSync(root, { recursive: true });
+  if (added.length) writeFileAtomic(memo, `${JSON.stringify({ added }, null, 2)}\n`); else fs.rmSync(memo, { force: true });
+  return msg;
+}
+function cmdAllow(v) {
+  const proj = process.cwd(), root = path.resolve(DEFAULT_ROOT), file = path.join(proj, ".claude", "settings.json");
+  const cmd = `node ${scriptRel()}`;
+  if (v !== "on" && v !== "off") {
+    let cur = []; try { const a = JSON.parse(fs.readFileSync(file, "utf8")).permissions?.allow; if (Array.isArray(a)) cur = a; } catch { /* 無い */ }
+    const rules = allowRules(cmd), n = rules.filter((r) => cur.includes(r)).length;
+    out(`安全な許可: ${n === rules.length ? "入っている" : n ? `一部だけ入っている (${n}/${rules.length})` : "入っていない"} (${rel(file)})\n入れるもの (確認なしで動かせるようになる):\n${rules.map((r) => `  ${r}`).join("\n")}\n変える: ${cmd} allow on | off (設定の変更なので、利用者の同意を取ってから)`);
+    return 0;
+  }
+  out(setAllow(proj, root, cmd, v === "on"));
+  return 0;
+}
 function cmdPermit(v) {
   const proj = process.cwd(), file = path.join(proj, ".claude", "settings.json");
   if (v !== "on" && v !== "off") {
@@ -1405,7 +1540,7 @@ async function cmdUpdate(root, opts) {
 function parseArgs(argv) {
   const opts = {};
   const rest = [];
-  const withValue = new Set(["hub-url", "project", "timeout-min", "skill-dir", "q"]);
+  const withValue = new Set(["hub-url", "project", "timeout-min", "skill-dir", "q", "name", "prompt", "prompt-file"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith("--")) {
@@ -1426,11 +1561,15 @@ const USAGE = `使い方: node html-qa.mjs <コマンド>
   publish <議題フォルダ>                    議題をハブへ送る
   check   <議題フォルダ>                    検査だけ
   wait    [議題フォルダ] [--timeout-min 分]  回答を待つ (省くと、すべての議題の回答と、画面からの指示)
+  drop    <ファイル> [--name 名前]          秘密の入った小さなファイルを、1 回だけ受け取れる形で渡す (議題に貼らない。10 分・64KB まで)
+  close   <議題フォルダ> [--reopen]         もう答えを待っていない議題を片付ける (一覧の「回答待ち」から外す。中身は残る)
   unwait  [議題フォルダ]                    このプロジェクトの待ち受けだけを止める (pkill などで名前から止めない。ほかのプロジェクトのものまで止まる)
+  launch  --name 名前 [--prompt 文 | --prompt-file ファイル] [--resume [会話の ID|last]]   新しい Claude のセッションの起動を、利用者に頼む (画面で認められると、このフォルダで起動する。開発コンテナの中からでもよい)。--resume で、同じ会話を開き直す
   hook                                      Claude Code の hook (未読の回答を添える)
   status                                    ハブと議題の状態
   log     [行数] [--q 文字]                  ハブのログの末尾 (問題を調べる。既定 300 行)
   note                                      CLAUDE.md に html-qa の決まりの欄を入れる・書き直す
+  allow  [on|off]                           確認なしで動かしてよい安全な許可 (html-qa.mjs の実行・読むだけのコマンド) を、プロジェクトの .claude/settings.json に入れる・外す
   permit [on|off]                           許可の確認をスマホで答えるためのフックを、プロジェクトの .claude/settings.json に入れる・外す (開発コンテナの中でも効く)
   update                                    ハブの版に取り替える`;
 
@@ -1448,10 +1587,14 @@ export async function main(argv = process.argv.slice(2)) {
       case "check": return await cmdPublish(rest[0], { checkOnly: true });
       case "wait": return await cmdWait(rest[0], opts);
       case "unwait": return cmdUnwait(rest[0]);
+      case "close": return await cmdClose(rest[0], opts);
+      case "drop": return await cmdDrop(rest[0], opts);
+      case "launch": return await cmdLaunch(opts);
       case "status": return await cmdStatus(root);
       case "log": return await cmdLog(root, rest[0], opts);
       case "note": return cmdNote();
       case "permit": return cmdPermit(rest[0]);
+      case "allow": return cmdAllow(rest[0]);
       case "listen": return cmdListen(rest[0]);
       case "stop-hook": return await cmdStopHook();
       case "permit-hook": return await cmdPermitHook();
