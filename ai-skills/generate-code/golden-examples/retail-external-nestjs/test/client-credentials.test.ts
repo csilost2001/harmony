@@ -111,14 +111,14 @@ describe('秘密情報の読み方 (@secret.<key>)', () => {
     const warns: string[] = [];
     const env = { RUNNER_CLIENT_SECRET_FILE: '/run/secrets/runner', RUNNER_CLIENT_SECRET: 'from-env' };
     const read = (p: string) => { assert.equal(p, '/run/secrets/runner'); return 'from-file\n'; };
-    assert.equal(readSecret('runnerClientSecret', env, (m) => warns.push(m), read), 'from-file');
-    assert.equal(readSecret('runnerClientSecret', env, (m) => warns.push(m), read), 'from-file');
+    assert.equal(readSecret('RUNNER_CLIENT_SECRET', env, (m) => warns.push(m), read), 'from-file');
+    assert.equal(readSecret('RUNNER_CLIENT_SECRET', env, (m) => warns.push(m), read), 'from-file');
     assert.equal(warns.length, 1);
     assert.ok(!warns[0].includes('from-env') && !warns[0].includes('from-file'));
   });
 
   it('<KEY>_FILE が無ければ <KEY>。どちらも無ければ undefined', () => {
-    assert.equal(readSecret('carrierApiKey', { CARRIER_API_KEY: 'k' }), 'k');
-    assert.equal(readSecret('carrierApiKey', {}), undefined);
+    assert.equal(readSecret('CARRIER_API_KEY', { CARRIER_API_KEY: 'k' }), 'k');
+    assert.equal(readSecret('CARRIER_API_KEY', {}), undefined);
   });
 });

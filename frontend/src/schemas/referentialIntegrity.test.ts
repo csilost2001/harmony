@@ -431,3 +431,15 @@ describe("checkReferentialIntegrity — systemRef (#261)", () => {
   });
 });
 
+describe("client credentials の client の id・secret の @secret 参照 (#1631)", () => {
+  it("目録・工程の clientIdRef / clientSecretRef が secrets に無ければ UNKNOWN_SECRET_REF", () => {
+    const issues = checkReferentialIntegrity(makeGroup({
+      context: { catalogs: {
+        secrets: { cid: { source: "env", name: "CID" } },
+        externalSystems: { runner: { name: "Runner", auth: { kind: "oauth2", tokenUrl: "https://x", clientIdRef: "@secret.cid", clientSecretRef: "@secret.missing" } } },
+      } },
+      actions: [],
+    }));
+    expect(issues.filter((i) => i.code === "UNKNOWN_SECRET_REF").map((i) => i.path)).toEqual(["context.catalogs.externalSystems.runner.auth.clientSecretRef"]);
+  });
+});
