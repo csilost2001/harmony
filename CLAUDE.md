@@ -55,6 +55,10 @@ Claude Code 向けの補足。プロジェクト共通のルールは [AGENTS.md
 
 検査がそろった PR は、利用者に承認を求めずにマージする (AGENTS.md の 6。下の「html-qa の決まり」の欄の「マージも聞く」より優先する。マージ以外の同意の扱いは、その欄のまま)。
 
+### harbor から頼まれた作業
+
+harbor から頼まれた作業のセッションは、harbor の聞く口が入ったら、判断の問いを harbor に出す。それまでは今どおり (html-qa)。同意の要る操作 (push・削除・設定の変更など) は、これまでどおり html-qa の承認で聞く (利用者の決定: tsunagi の議題 harbor-approvals v1 の ask-place・approve-place、2026-12-10)。
+
 ## html-qa の決まり
 
 このプロジェクトは html-qa (AI から人への説明・質問・報告を、ブラウザで読んで答える HTML にする) を使う。手順は `ai-skills/html-qa/SKILL.md`。
