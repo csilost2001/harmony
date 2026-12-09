@@ -51,6 +51,10 @@ Claude Code 向けの補足。プロジェクト共通のルールは [AGENTS.md
 実装委譲は `Agent(subagent_type="codex:codex-rescue")`、レビューは `/codex:review` / `/codex:adversarial-review`。設定は `.codex/config.toml`。
 
 <!-- html-qa:begin (html-qa が入れた欄。init・update・note で書き換わる。直すなら欄の外に書く) -->
+### マージ
+
+検査がそろった PR は、利用者に承認を求めずにマージする (AGENTS.md の 6。下の「html-qa の決まり」の欄の「マージも聞く」より優先する。マージ以外の同意の扱いは、その欄のまま)。
+
 ## html-qa の決まり
 
 このプロジェクトは html-qa (AI から人への説明・質問・報告を、ブラウザで読んで答える HTML にする) を使う。手順は `ai-skills/html-qa/SKILL.md`。
