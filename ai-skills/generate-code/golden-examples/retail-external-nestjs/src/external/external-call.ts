@@ -7,7 +7,7 @@
 
 export type Outcome<T> =
   | { kind: 'success'; status: number; body: T }
-  | { kind: 'failure'; reason: 'status' | 'network' | 'criteria' | 'circuitOpen'; status?: number; body?: unknown; error?: string }
+  | { kind: 'failure'; reason: 'status' | 'network' | 'criteria' | 'circuitOpen' | 'auth'; status?: number; body?: unknown; error?: string }
   | { kind: 'timeout'; timeoutMs: number };
 
 /** 目録の retryPolicy (外部システムの目録か工程の errorHandling.retryPolicy) */
@@ -40,6 +40,11 @@ export interface CallSpec {
   idempotencyKey?: string;
   /** successCriteria を写した判定。無ければ 2xx を成功とする */
   isSuccess?: (status: number, body: unknown) => boolean;
+  /**
+   * 呼ぶたびに付ける認証のヘッダー (鍵を取ってから呼ぶ client credentials など。#1631)。
+   * headers() が投げたら、呼ばずに failure (auth)。相手が 401 を返したら onUnauthorized() (鍵を捨てる) のあと、1 度だけ取り直して呼び直す
+   */
+  auth?: { headers: () => Promise<Record<string, string>>; onUnauthorized?: () => void };
 }
 
 /** 回路の遮断。外部システムごとに 1 つ (目録の 1 件 = 1 つの部品が持つ) */
@@ -124,13 +129,13 @@ export function joinUrl(baseUrl: string, path: string): string {
   return `${baseUrl.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
 }
 
-async function once<T>(spec: CallSpec): Promise<Outcome<T>> {
+async function once<T>(spec: CallSpec, authHeaders: Record<string, string> = {}): Promise<Outcome<T>> {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), spec.timeoutMs);
   try {
     // ヘッダーの名前は大文字・小文字を区別しないので、小文字にそろえてから足す (同じヘッダーが 2 つ送られないように)
     const headers: Record<string, string> = { accept: 'application/json' };
-    for (const [k, v] of Object.entries(spec.headers ?? {})) headers[k.toLowerCase()] = v;
+    for (const [k, v] of Object.entries({ ...spec.headers, ...authHeaders })) headers[k.toLowerCase()] = v;
     let body: string | undefined;
     if (spec.body !== undefined && spec.method !== 'GET') {
       headers['content-type'] ??= 'application/json';
@@ -158,6 +163,23 @@ async function once<T>(spec: CallSpec): Promise<Outcome<T>> {
  * 1 回の呼び出し (再試行と回路の遮断を含む)。結果は success / failure / timeout のどれか。
  * 書き込み (POST / PATCH) は idempotencyKey が無ければ再試行しない (同じ依頼を 2 度出さないため)。
  */
+/** 認証のヘッダーを付けて 1 回呼ぶ。401 なら鍵を捨てて 1 度だけ取り直す (再試行の回数には数えない) */
+async function authorizedOnce<T>(spec: CallSpec): Promise<Outcome<T>> {
+  if (!spec.auth) return once<T>(spec);
+  const call = async (): Promise<Outcome<T>> => {
+    let h: Record<string, string>;
+    try { h = await spec.auth!.headers(); }
+    catch (e) { return { kind: 'failure', reason: 'auth', error: e instanceof Error ? e.message : String(e) }; }
+    return once<T>(spec, h);
+  };
+  const first = await call();
+  if (first.kind === 'failure' && first.reason === 'status' && first.status === 401 && spec.auth.onUnauthorized) {
+    spec.auth.onUnauthorized();
+    return call();
+  }
+  return first;
+}
+
 export async function callExternal<T>(spec: CallSpec, breaker?: CircuitBreaker): Promise<Outcome<T>> {
   const canRetry = !(spec.method === 'POST' || spec.method === 'PATCH') || !!spec.idempotencyKey;
   const max = canRetry ? Math.max(1, spec.retry?.maxAttempts ?? 1) : 1;
@@ -165,7 +187,8 @@ export async function callExternal<T>(spec: CallSpec, breaker?: CircuitBreaker):
   for (let attempt = 1; attempt <= max; attempt++) {
     // 回路が開いていれば呼ばない。再試行の途中で開いたときは、前の回の結果 (timeout など) をそのまま返す
     if (breaker && !breaker.allow()) return attempt === 1 ? { kind: 'failure', reason: 'circuitOpen' } : last;
-    last = await once<T>(spec);
+    last = await authorizedOnce<T>(spec);
+    if (last.kind === 'failure' && last.reason === 'auth') return last; // 鍵を取れない: 相手は呼んでいないので、遮断にも再試行にも数えない
     if (last.kind === 'success') { breaker?.success(); return last; }
     // 回路の遮断に数えるのは、相手が動いていないと見られる失敗 (時間切れ・通信・5xx・429) だけ。4xx は相手が答えている
     if (retryable(last)) breaker?.failure(); else breaker?.success();

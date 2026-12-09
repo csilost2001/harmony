@@ -1043,6 +1043,8 @@ Spring Boot 出力には **必ず** Maven Wrapper を verbatim コピー同梱�
   # externalSystem の工程があるときだけ (Step 3-F・EXTERNAL_SYSTEM.md):
   src/external/external-call.ts          (呼び出しの土台。プロジェクトに 1 つ)
   src/external/<kebab(systemRef)>.client.ts  (外部システムの目録 1 件につき 1 つ。処理フローの Module に useFactory で登録)
+  src/external/secrets.ts                (@secret の読み方。<NAME>_FILE を優先。プロジェクトに 1 つ)
+  src/external/client-credentials.ts     (auth.kind=oauth2 で tokenUrl のある目録があるときだけ。プロジェクトに 1 つ)
 
   # eventSubscribe で始まるアクションがあるときだけ (Step 3-F):
   <processFlowName>-<アクション id>.listener.ts  (@OnEvent の受け手。Service と同じ所。処理フローの Module の providers に足す)
@@ -1785,8 +1787,9 @@ ProcessFlow に `externalSystem` の工程か `eventSubscribe` の工程があ�
 2. **外部システムのクライアント**: 外部システムの目録 1 件につき 1 つ (`src/external/<kebab(systemRef)>.client.ts`)。その目録を参照する `externalSystem` 工程ごとにメソッド 1 つ。`baseUrl`・`auth`・`timeoutMs`・`retryPolicy` は目録から、`httpCall`・`idempotencyKey`・`circuitBreaker`・`successCriteria` は工程から (工程が優先)。Module の `useFactory` で singleton として登録する
 3. **Service の結果の分かれ**: クライアントは例外にせず success / failure / timeout を返す。Service は工程の `errorHandling.outcomes` (`continue` / `abort` / `sameAs`) で分ける。failure / timeout で `continue` のときは、結果の変数を `null` にして続ける。`outcomes` が無いときは、failure / timeout を `abort` にする
 4. **出来事の受け手**: アクションの最初の工程が `eventSubscribe` なら、そのアクションは HTTP の口ではなく `@OnEvent('<topic>', { async: true })` の受け手にする
-5. **写さないもの** (`// TODO:` を書き、最終レポートに挙げる): outcome の `compensate` と `jumpTo`・アクションの途中の `eventSubscribe` (出来事を待つ)・`auth.kind` が `oauth2` / `iamRole` / `azureAd` (鍵の取り方を設計に書けない)・`successCriteria` の `jsonpath` / `xpath`・`bulkhead` / `cache`
-6. **EventEmitter の有無**: `eventPublish` の工程・`eventSubscribe` の工程・`schedule.kind=event` のジョブのどれかが 1 つでもあるときだけ、依存 `@nestjs/event-emitter` と `AppModule` の `EventEmitterModule.forRoot()` を足す。どれも無いときは足さない
+5. **鍵を取ってから呼ぶ** (#1631): `auth.kind` が `oauth2` で `tokenUrl` があれば、土台 `client-credentials.ts` で鍵を取り、期限の少し前まで使い回し、401 で 1 度だけ取り直す。鍵 (`@secret`) は `secrets.ts` の `readSecret` で読む (`<NAME>_FILE` を優先・無ければ `<NAME>`。両方なら警告 1 行)
+6. **写さないもの** (`// TODO:` を書き、最終レポートに挙げる): outcome の `compensate` と `jumpTo`・アクションの途中の `eventSubscribe` (出来事を待つ)・`auth.kind` が `iamRole` / `azureAd` (鍵の取り方を設計に書けない)・`successCriteria` の `jsonpath` / `xpath`・`bulkhead` / `cache`
+7. **EventEmitter の有無**: `eventPublish` の工程・`eventSubscribe` の工程・`schedule.kind=event` のジョブのどれかが 1 つでもあるときだけ、依存 `@nestjs/event-emitter` と `AppModule` の `EventEmitterModule.forRoot()` を足す。どれも無いときは足さない
 
 Java Spring Boot は、写し方の表 (Step 3-A) の方針だけで、見本と試験はまだ無い。Java で生成するときは、そのことを最終レポートに書く。
 
