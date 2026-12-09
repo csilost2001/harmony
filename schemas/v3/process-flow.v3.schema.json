@@ -595,7 +595,12 @@
       "properties": {
         "kind": { "type": "string", "enum": ["bearer", "basic", "apiKey", "oauth2", "iamRole", "azureAd", "none"] },
         "tokenRef": { "type": "string", "description": "@secret.<key> 推奨 (旧 ENV: / SECRET: 形式は v3 廃止)。" },
-        "headerName": { "type": "string" }
+        "headerName": { "type": "string" },
+        "tokenUrl": { "type": "string", "minLength": 1, "description": "kind=oauth2 の client credentials: 鍵 (アクセストークン) の取り先 (トークンエンドポイントの URL)。これがあると、呼ぶ前に鍵を取り、期限の少し前まで使い回し、401 なら 1 度だけ取り直して再試行する (#1631)。" },
+        "audience": { "type": "string", "minLength": 1, "description": "kind=oauth2 の client credentials: 鍵を取るときに渡す audience (任意。#1631)。" },
+        "scope": { "type": "string", "minLength": 1, "description": "kind=oauth2 の client credentials: 鍵を取るときに渡す scope (空白で区切る。任意。#1631)。" },
+        "clientIdRef": { "type": "string", "minLength": 1, "description": "kind=oauth2 の client credentials: client の id の参照 (@secret.<key>。#1631)。" },
+        "clientSecretRef": { "type": "string", "minLength": 1, "description": "kind=oauth2 の client credentials: client の secret の参照 (@secret.<key>。#1631)。" }
       }
     },
 

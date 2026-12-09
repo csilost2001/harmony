@@ -155,6 +155,42 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
                       />
                     )}
                   </label>
+                  {auth.kind === "oauth2" && (
+                    <>
+                      <label>
+                        鍵の取り先 (client credentials)<KeyName>auth.tokenUrl</KeyName>
+                        <input
+                          className="form-control form-control-sm"
+                          aria-label="鍵の取り先"
+                          value={auth.tokenUrl ?? ""}
+                          onChange={(ev) => updateEntry(k, { auth: { ...auth, tokenUrl: trimToUndefined(ev.target.value) } })}
+                          placeholder="例: https://auth.example.com/oauth2/token"
+                        />
+                      </label>
+                      <label>
+                        audience<KeyName>auth.audience</KeyName>
+                        <input
+                          className="form-control form-control-sm"
+                          aria-label="audience"
+                          value={auth.audience ?? ""}
+                          onChange={(ev) => updateEntry(k, { auth: { ...auth, audience: trimToUndefined(ev.target.value) } })}
+                          placeholder="例: https://api.example.com"
+                        />
+                      </label>
+                      <label>
+                        scope (空白で区切る)<KeyName>auth.scope</KeyName>
+                        <input
+                          className="form-control form-control-sm"
+                          aria-label="scope"
+                          value={auth.scope ?? ""}
+                          onChange={(ev) => updateEntry(k, { auth: { ...auth, scope: trimToUndefined(ev.target.value) } })}
+                          placeholder="例: runner:invoke"
+                        />
+                      </label>
+                      <SecretRefField label="client の id の参照" field="auth.clientIdRef" value={auth.clientIdRef} secretKeys={secretKeys} onChange={(v) => updateEntry(k, { auth: { ...auth, clientIdRef: v } })} />
+                      <SecretRefField label="client の secret の参照" field="auth.clientSecretRef" value={auth.clientSecretRef} secretKeys={secretKeys} onChange={(v) => updateEntry(k, { auth: { ...auth, clientSecretRef: v } })} />
+                    </>
+                  )}
                   <label>
                     タイムアウト (ミリ秒)<KeyName>timeoutMs</KeyName>
                     <input
@@ -214,5 +250,23 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
         </div>
       )}
     </div>
+  );
+}
+
+/** 秘密情報の参照 (@secret.<key>) を選ぶ欄。目録に秘密情報があれば選ぶ形、無ければ文字で入れる (#1631) */
+function SecretRefField({ label, field, value, secretKeys, onChange }: { label: string; field: string; value: string | undefined; secretKeys: string[]; onChange: (v: string | undefined) => void }) {
+  return (
+    <label>
+      {label}<KeyName>{field}</KeyName>
+      {secretKeys.length > 0 ? (
+        <select className="form-select form-select-sm" aria-label={label} value={value ?? ""} onChange={(ev) => onChange(ev.target.value || undefined)}>
+          <option value="">—</option>
+          {secretKeys.map((s) => <option key={s} value={`@secret.${s}`}>@secret.{s}</option>)}
+          {value && !secretKeys.some((s) => `@secret.${s}` === value) && <option value={value}>{value} (目録に無い)</option>}
+        </select>
+      ) : (
+        <input className="form-control form-control-sm" aria-label={label} value={value ?? ""} onChange={(ev) => onChange(trimToUndefined(ev.target.value))} placeholder="例: @secret.runnerClientSecret" />
+      )}
+    </label>
   );
 }

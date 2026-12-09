@@ -114,6 +114,16 @@ export interface ExternalAuth {
   /** `@secret.<key>` 推奨。 */
   tokenRef?: string;
   headerName?: string;
+  /** kind=oauth2 の client credentials: 鍵の取り先 (トークンエンドポイント)。#1631 */
+  tokenUrl?: string;
+  /** kind=oauth2 の client credentials: audience (任意) */
+  audience?: string;
+  /** kind=oauth2 の client credentials: scope (空白区切り。任意) */
+  scope?: string;
+  /** kind=oauth2 の client credentials: client の id の参照 (`@secret.<key>`) */
+  clientIdRef?: string;
+  /** kind=oauth2 の client credentials: client の secret の参照 (`@secret.<key>`) */
+  clientSecretRef?: string;
 }
 
 /** リトライポリシー。 */
