@@ -778,6 +778,35 @@ function report(file, r) {
   for (const m of r?.warns || []) warn(`△ ${rel(file)} ${m}`);
 }
 
+// この議題をどのセッションから出したか (ハブの画面の上に「プロジェクト・セッション」と出すため)。
+// 会話の ID は Claude Code が渡す (CLAUDE_CODE_SESSION_ID)。題は、その会話の記録 (~/.claude/projects/*/<ID>.jsonl) から読む。読めなければ ID だけ
+function sessionOrigin() {
+  const id = process.env.CLAUDE_CODE_SESSION_ID;
+  const place = IN_CONTAINER ? "container" : process.platform === "win32" ? "windows" : process.platform === "darwin" ? "mac" : (() => { try { return /microsoft/i.test(fs.readFileSync("/proc/version", "utf8")) ? "wsl" : "linux"; } catch { return "linux"; } })();
+  const o = { place, host: os.hostname() };
+  if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) return o;
+  o.sessionId = id;
+  try {
+    const base = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects");
+    const f = fs.readdirSync(base).map((d) => path.join(base, d, `${id}.jsonl`)).find((x) => fs.existsSync(x));
+    if (f) {
+      const size = fs.statSync(f).size, fd = fs.openSync(f, "r");
+      const read = (start, len) => { const b = Buffer.alloc(len); const n = fs.readSync(fd, b, 0, len, start); return b.subarray(0, n).toString("utf8"); };
+      let text; try { text = read(0, Math.min(size, 256 * 1024)) + "\n" + (size > 256 * 1024 ? read(size - 128 * 1024, 128 * 1024) : ""); } finally { fs.closeSync(fd); }
+      let custom = null, ai = null, first = null;
+      for (const line of text.split("\n")) {
+        if (!line.startsWith("{")) continue;
+        let j; try { j = JSON.parse(line); } catch { continue; }
+        if (j.type === "custom-title" && typeof j.customTitle === "string") custom = j.customTitle;
+        else if (j.type === "ai-title" && typeof j.aiTitle === "string") ai = j.aiTitle;
+        else if (!first && j.type === "user" && !j.isMeta && !j.isSidechain && typeof j.message?.content === "string" && !j.message.content.startsWith("<")) first = j.message.content;
+      }
+      const t = (custom || ai || first || "").replace(/\s+/g, " ").trim().slice(0, 80);
+      if (t) o.title = t;
+    }
+  } catch { /* 読めなければ ID だけ */ }
+  return o;
+}
 async function cmdPublish(dirArg, { checkOnly = false } = {}) {
   const { dir, topic, root } = topicOf(dirArg);
   const cfg = needConfig(root);
@@ -786,7 +815,7 @@ async function cmdPublish(dirArg, { checkOnly = false } = {}) {
   const state = readState(dir);
   const key = `${cfg.hubId || cfg.url}|${cfg.project}`;
   const sent = state[key] || {};
-  let ok = true;
+  let ok = true, origin = null;
   let urls = null, publicUrl = null;
   let grew = "";
   const done = [];
@@ -794,7 +823,7 @@ async function cmdPublish(dirArg, { checkOnly = false } = {}) {
     const d = loadDoc(dir, v);
     if (d.errs.length) { report(d.file, { errs: d.errs }); ok = false; continue; }
     if (!checkOnly && sent[v] === d.sha && v !== latest) continue; // 変わっていない版は送らない (最新版は、開く URL を受け取るために送る)
-    const r = await api(cfg, "POST", checkOnly ? "/api/validate" : "/api/publish", { body: { topic, version: v, doc: d.doc }, timeoutMs: 60_000 });
+    const r = await api(cfg, "POST", checkOnly ? "/api/validate" : "/api/publish", { body: { topic, version: v, doc: d.doc, ...(checkOnly ? {} : { origin: origin ??= sessionOrigin() }) }, timeoutMs: 60_000 });
     if (r.status === 422) { report(d.file, r.json); ok = false; continue; }
     if (r.status !== 200) { warn(`✗ ${rel(d.file)} ハブが ${r.status} を返しました: ${r.json?.error || ""}`); ok = false; continue; }
     report(d.file, r.json);
