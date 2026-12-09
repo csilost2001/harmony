@@ -1045,7 +1045,7 @@ Spring Boot 出力には **必ず** Maven Wrapper を verbatim コピー同梱�
   src/external/<kebab(systemRef)>.client.ts  (外部システムの目録 1 件につき 1 つ。処理フローの Module に useFactory で登録)
 
   # eventSubscribe で始まるアクションがあるときだけ (Step 3-F):
-  <outputDir>/<flow>/<flow>-<action>.listener.ts  (@OnEvent の受け手。処理フローの Module の providers に足す)
+  <processFlowName>-<アクション id>.listener.ts  (@OnEvent の受け手。Service と同じ所。処理フローの Module の providers に足す)
 ```
 
 ### AI step kind 検出時の追加処理 (Phase 2-C)

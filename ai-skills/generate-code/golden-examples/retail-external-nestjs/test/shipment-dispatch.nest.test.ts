@@ -9,8 +9,8 @@ import type { AddressInfo } from 'node:net';
 import { Global, Logger, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
-import { ShipmentDispatchModule } from '../src/shipment-dispatch/shipment-dispatch.module';
-import { ShipmentDispatchService, ShipmentOrderStore } from '../src/shipment-dispatch/shipment-dispatch.service';
+import { ShipmentDispatchModule } from '../shipment-dispatch.module';
+import { ShipmentDispatchService, ShipmentOrderStore } from '../shipment-dispatch.service';
 
 test('配送指示 → 出来事 → 受け手 (NestJS で起動。偽のキャリア API に向ける)', async () => {
   let status = 201;
@@ -39,14 +39,14 @@ test('配送指示 → 出来事 → 受け手 (NestJS で起動。偽のキャ�
   const app = await NestFactory.createApplicationContext(AppModule, { logger: false });
   try {
     const svc = app.get(ShipmentDispatchService);
-    const r = await svc.dispatch({ orderId: 1, carrierId: 'yamato' });
+    const r = await svc.execute({ orderId: 1, carrierId: 'yamato' });
     assert.equal(r.trackingNumber, 'T-777');
     assert.deepEqual(shipped, [1]);
     await new Promise((ok) => setTimeout(ok, 50)); // 受け手は async
     assert.ok(logs.some((m) => (m as { audit?: string; orderId?: number })?.audit === 'order.shipment.notified' && (m as { orderId?: number }).orderId === 1), '受け手 (act-002) が呼ばれた');
 
     status = 503; // 失敗 (再試行のあとも 503) → step-06 で 502。status は変えない
-    await assert.rejects(() => svc.dispatch({ orderId: 1, carrierId: 'yamato' }), (e: { getStatus(): number; getResponse(): { code: string } }) => e.getStatus() === 502 && e.getResponse().code === 'CARRIER_API_FAILED');
+    await assert.rejects(() => svc.execute({ orderId: 1, carrierId: 'yamato' }), (e: { getStatus(): number; getResponse(): { code: string } }) => e.getStatus() === 502 && e.getResponse().code === 'CARRIER_API_FAILED');
     assert.deepEqual(shipped, [1]);
   } finally {
     Logger.prototype.log = restore;

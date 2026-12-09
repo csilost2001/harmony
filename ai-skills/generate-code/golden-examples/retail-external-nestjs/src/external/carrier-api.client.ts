@@ -5,11 +5,11 @@
 // 写し方: ai-skills/generate-code/templates/backend/typescript-nestjs/EXTERNAL_SYSTEM.md (#1630)
 //
 // フレームワークに依存しない (NestJS への登録は shipment-dispatch.module.ts の useFactory)。
-// 鍵 (@secret.carrierApiKey) は環境の値 CARRIER_API_KEY から受け取り、ログに出さない。
-import { CircuitBreaker, callExternal, type Outcome } from './external-call';
+// 鍵 (@secret.carrierApiKey。目録 secrets の source=env・name=CARRIER_API_KEY) は Module が読んで渡す。ログに出さない。
+import { CircuitBreaker, callExternal, joinUrl, type Outcome } from './external-call';
 
-/** step-05 の応答 (成功のとき)。拡張の型 DispatchShipmentResponse と同じ形 */
-export interface DispatchShipmentResult {
+/** step-05 のキャリアの応答 (成功のとき)。step-06・step-10 が trackingNumber・estimatedDelivery を読む */
+export interface CarrierShipmentResult {
   trackingNumber: string;
   estimatedDelivery?: string;
 }
@@ -47,11 +47,11 @@ export class CarrierApiClient {
   }
 
   /** step-05: POST /v1/shipments。成功は 201 だけ (successCriteria: $statusCode == 201) */
-  dispatchShipment(body: DispatchShipmentRequest, idempotencyKey: string): Promise<Outcome<DispatchShipmentResult>> {
-    return callExternal<DispatchShipmentResult>(
+  dispatchShipment(body: DispatchShipmentRequest, idempotencyKey: string): Promise<Outcome<CarrierShipmentResult>> {
+    return callExternal<CarrierShipmentResult>(
       {
         method: 'POST',
-        url: new URL('/v1/shipments', this.options.baseUrl).toString(),
+        url: joinUrl(this.options.baseUrl, '/v1/shipments'), // baseUrl のパスを捨てない (new URL(path, base) は捨てる)
         // 目録の auth: kind=apiKey・headerName=X-Carrier-API-Key・tokenRef=@secret.carrierApiKey
         headers: { 'X-Carrier-API-Key': this.options.apiKey },
         body,

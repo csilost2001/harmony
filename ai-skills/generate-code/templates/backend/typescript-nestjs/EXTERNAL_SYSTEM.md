@@ -2,7 +2,7 @@
 
 ProcessFlow の `externalSystem` 工程 (外の API を呼ぶ)・`eventPublish` 工程 (出来事を出す)・`eventSubscribe` 工程 (出来事を受ける) の写し方 (#1630)。
 
-- 見本: [`golden-examples/retail-external-nestjs/`](../../../golden-examples/retail-external-nestjs/) (retail の `shipment-dispatch` から作った。偽の相手に向けた試験つき)
+- 見本: [`golden-examples/retail-external-nestjs/`](../../../golden-examples/retail-external-nestjs/) (retail の `shipment-dispatch` から作った。偽の相手に向けた試験つき。置き場所は SKILL.md の生成ファイル一覧のとおり: Service・Module・DTO・受け手は出力先の直下、土台とクライアントは `src/external/`)
 - 実行の決まり: [`docs/spec/process-flow-runtime-conventions.md`](../../../../../docs/spec/process-flow-runtime-conventions.md) (body の直列化 §2・TX と outcomes §3・fireAndForget §4・sideEffects §6) と [`docs/spec/process-flow-extensions.md`](../../../../../docs/spec/process-flow-extensions.md) §3 (outcomes)
 
 ## 1. 作るもの
@@ -12,7 +12,7 @@ ProcessFlow の `externalSystem` 工程 (外の API を呼ぶ)・`eventPublish` 
 | 呼び出しの土台 `external-call.ts` (時間切れ・再試行・回路の遮断・成功の判定・結果の 3 分け) | `src/external/external-call.ts` | プロジェクトに 1 つ。見本の `external-call.ts` をそのまま写す (設計の値を持たない) |
 | 外部システムのクライアント `<systemRef>.client.ts` | `src/external/<kebab(systemRef)>.client.ts` | **外部システムの目録 1 件につき 1 つ** (`context.catalogs.externalSystems` と、プロジェクト共通の `catalogs/external.json`。同じキーは処理フローの側が優先)。その目録を参照する `externalSystem` 工程ごとに、メソッドを 1 つ |
 | クライアントの登録 | その工程を持つ Service の Module の `providers` (`useFactory`) | 目録 1 件につき 1 つ (singleton。回路の遮断の状態を共有するため) |
-| 出来事の受け手 `<flow>-<action>.listener.ts` | Service と同じフォルダ | `eventSubscribe` で始まるアクション 1 つにつき 1 つ |
+| 出来事の受け手 `<processFlowName>-<アクション id>.listener.ts` (クラス `<ProcessFlowName><アクション id>Listener`) | Service と同じ所 (`<出力先>/` の直下。SKILL.md の生成ファイル一覧) | `eventSubscribe` で始まるアクション 1 つにつき 1 つ |
 
 クライアントはフレームワークに依存させない (NestJS の decorator を付けない)。Module の `useFactory` で作って登録する。こうすると、偽の相手に向けた試験が NestJS 無しで書ける。
 
@@ -20,18 +20,30 @@ ProcessFlow の `externalSystem` 工程 (外の API を呼ぶ)・`eventPublish` 
 
 | 設計 | クライアントでの書き方 |
 |---|---|
-| 目録 `baseUrl` | 既定値。環境の値 `<SYSTEM>_BASE_URL` (systemRef を大文字のスネークに。例: `carrierApi` → `CARRIER_API_BASE_URL`) で上書きできるようにする |
-| 目録・工程 `auth` (`kind`・`tokenRef`・`headerName`) | `apiKey`: `headerName` のヘッダーに鍵 / `bearer`: `Authorization: Bearer <鍵>` / `basic`: `Authorization: Basic …` / `none`: 付けない。鍵 (`@secret.<key>`) は環境の値 (`<KEY>` を大文字のスネークに) から受け取る。**ログに出さない** / それ以外の `kind` (`oauth2`・`iamRole`・`azureAd`): 鍵の取り方を設計に書けないので、`// TODO:` を書き、最終レポートに挙げる |
-| 工程 `httpCall.method` / `path` / `query` | `method` と `new URL(path, baseUrl)`。`path` の中の式 (`@x.id`) はメソッドの引数にする。`query` は `URLSearchParams` |
-| 工程 `httpCall.body` | メソッドの引数 (型つき)。**undefined の項目は送らない・null は送る** (runtime-conventions §2.3。土台が受け持つ)。`Content-Type` が form のときは §2.2 の形に直列化する |
+| 目録 `baseUrl` | 既定値。環境の値 `<SYSTEM>_BASE_URL` (systemRef を大文字のスネークに。例: `carrierApi` → `CARRIER_API_BASE_URL`) で上書きできるようにする。`baseUrl` はパスを含んでよい (`https://api.example.com/v3`)。道とは `joinUrl(baseUrl, path)` でつなぐ (`new URL(path, baseUrl)` は baseUrl のパスを捨てるので使わない) |
+| 目録・工程 `auth` (`kind`・`tokenRef`・`headerName`) | `apiKey`: `headerName` のヘッダーに鍵 / `bearer`: `Authorization: Bearer <鍵>` / `basic`: `Authorization: Basic …` / `none`: 付けない。鍵の読み方は下の「鍵の読み方」。**ログに出さない** / それ以外の `kind` (`oauth2`・`iamRole`・`azureAd`): 鍵の取り方を設計に書けないので、`// TODO:` を書き、最終レポートに挙げる |
+| 工程 `httpCall.method` / `path` / `query` | `method` と `joinUrl(baseUrl, path)`。`path` の中の式 (`@x.id`) はメソッドの引数にし、`encodeURIComponent` して埋める。`query` は `URLSearchParams` |
+| 工程 `httpCall.body` | メソッドの引数 (型つき)。**undefined の項目は送らない・null は送る** (runtime-conventions §2.3)。`Content-Type` (目録か工程の `headers`。大文字・小文字は問わない) が `application/x-www-form-urlencoded` なら §2.2 の形 (`parent[child]`・`parent[]`) で、それ以外は JSON で送る。どちらも土台が受け持つ (Date は日付の文字で送る) |
 | 工程 `headers` / 目録 `headers` | 固定のヘッダー (工程が優先) |
 | 工程 `timeoutMs` (無ければ目録の `timeoutMs`、それも無ければ 10000) | `timeoutMs`。土台が `AbortController` で切る |
 | 工程 `errorHandling.retryPolicy` (無ければ目録の `retryPolicy`) | `retry` (`maxAttempts`・`backoff`・`initialDelayMs`)。再試行するのは **時間切れ・通信の失敗・5xx・429 だけ** (4xx は再試行しない) |
 | 工程 `idempotencyKey` | メソッドの引数。ヘッダー `Idempotency-Key` で送る。**POST / PATCH は、これがあるときだけ再試行する** (同じ依頼を 2 度出さないため。無ければ `maxAttempts` があっても 1 回) |
-| 工程 `circuitBreaker` (`failureThreshold`・`timeout`・`halfOpenMaxCalls`) | クライアントが `CircuitBreaker` を 1 つ持つ。続けて `failureThreshold` 回失敗すると開き、`timeout` ミリ秒は呼ばずに失敗 (`circuitOpen`) にする。過ぎたら `halfOpenMaxCalls` 回だけ試し、成功で閉じる。数える失敗は再試行と同じ (時間切れ・通信・5xx・429)。4xx は数えない (相手は答えている) |
+| 工程 `circuitBreaker` (`failureThreshold`・`timeout`・`halfOpenMaxCalls`) | クライアントが `CircuitBreaker` を 1 つ持つ (目録 1 件につき 1 つ)。続けて `failureThreshold` 回失敗すると開き、`timeout` ミリ秒は呼ばずに失敗 (`circuitOpen`) にする。過ぎたら `halfOpenMaxCalls` 回 (0 や省略は 1) だけ試し、成功で閉じ、失敗でまた開く。数える失敗は再試行と同じ (時間切れ・通信・5xx・429)。4xx は数えない (相手は答えている)。再試行の途中で開いたときは、前の回の結果 (timeout など) を返す。同じ目録を呼ぶ工程どうしで設定が違うときは、最初の工程の設定を使い、最終レポートで知らせる |
 | 工程 `successCriteria` | `isSuccess(status, body)` の判定に写す (`type: simple` の `$statusCode == 201` → `status === 201`、`$response.body#/status == 'ok'` → `body.status === 'ok'`。`regex` は `RegExp#test`、`jsonpath` / `xpath` は `// TODO:` にして最終レポートに挙げる)。無ければ 2xx を成功とする |
 | 工程 `operationRef` / `operationId` (OpenAPI 駆動) | 目録の `openApiSpec` から、その operation の method・path・body の型を読んで、`httpCall` と同じに書く。spec が読めないときは `// TODO:` にして最終レポートに挙げる |
 | 工程 `bulkhead` / `cache` / `apiVersion` | この版では写さない。`// TODO:` を書き、最終レポートに挙げる |
+
+### 鍵の読み方 (`@secret.<key>`)
+
+- 鍵の置き場所は、目録 `secrets.<key>` (処理フローの `context.catalogs.secrets` か、プロジェクト共通の `catalogs/external.json`) が決める。`source: env` なら、環境の値 `secrets.<key>.name` を読む (例: `carrierApiKey` → `{ source: env, name: CARRIER_API_KEY }`)。目録に無ければ、`<key>` を大文字のスネークにした名前
+- `source` が `vault` / `file` などは、この版では写さない (`// TODO:` と最終レポート)
+- 旧形式の `ENV:XXX` / `SECRET:<path>` (v3 で廃止) が書かれていたら、生成を止めて `@secret.<key>` に直すよう知らせる
+- 鍵が無いときは、起動のときに例外で止める (`useFactory` の中。空の鍵を送り続けないため)
+
+### そのほか
+
+- 転送 (3xx) は追わない (`redirect: 'manual'`)。3xx は failure (status)。別の相手に鍵のヘッダーを送らない・POST が GET に変わらないように
+- `idempotencyKey` の式は設計が決める。注文番号のように 1 つの業務に 1 つの値にすると、相手が同じキーの依頼を 2 度受け付けない (中身が違う出し直しも断られることがある) ので、設計の説明 (description) に意図を書く
 
 ## 3. Service での結果の分かれ (`errorHandling.outcomes`)
 
@@ -74,4 +86,5 @@ ProcessFlow の `externalSystem` 工程 (外の API を呼ぶ)・`eventPublish` 
 ## 5. 試験 (generate-tests への申し送り)
 
 - クライアントは、偽の相手 (試験の中で立てる `node:http` のサーバ) に向けて、**success・failure (4xx・5xx・成功の判定に合わない 2xx・つながらない)・timeout・再試行・回路の遮断** を確かめる。見本: `golden-examples/retail-external-nestjs/test/carrier-api.client.test.ts`
+- 土台そのものは `test/external-call.test.ts` (送る中身・form・Date・転送・待ち時間・回路の遮断の細部)
 - Service と受け手は、NestJS で起動し、偽の相手と偽の DB の層で、発行 → 受け手までつながることを確かめる。見本: `test/shipment-dispatch.nest.test.ts` (tsx では NestJS の DI が動かないので、`tsc` で JavaScript にしてから `node --test`)

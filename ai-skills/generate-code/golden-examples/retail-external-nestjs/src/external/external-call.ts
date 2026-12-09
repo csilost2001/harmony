@@ -26,9 +26,13 @@ export interface CircuitBreakerConfig {
 
 export interface CallSpec {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** joinUrl(baseUrl, path) で作る */
   url: string;
   headers?: Record<string, string>;
-  /** undefined の項目は送らない (runtime-conventions §2.3)。null は送る */
+  /**
+   * undefined の項目は送らない (runtime-conventions §2.3)。null は送る。
+   * 既定は JSON。ヘッダーの Content-Type (大文字・小文字は問わない) が application/x-www-form-urlencoded なら、§2.2 の形 (parent[child]・parent[]) で送る
+   */
   body?: unknown;
   timeoutMs: number;
   retry?: RetryPolicy;
@@ -50,8 +54,8 @@ export class CircuitBreaker {
   allow(): boolean {
     if (this.openedAt === null) return true;
     if (this.now() - this.openedAt < this.config.timeout) return false;
-    // 半開き: 決まった回数だけ試しに通す
-    const max = this.config.halfOpenMaxCalls ?? 1;
+    // 半開き: 決まった回数だけ試しに通す (0 や省略は 1。0 だと二度と閉じないため)
+    const max = Math.max(1, this.config.halfOpenMaxCalls ?? 1);
     if (this.halfOpenCalls >= max) return false;
     this.halfOpenCalls++;
     return true;
@@ -90,26 +94,51 @@ function retryable(o: Outcome<unknown>): boolean {
   return o.reason === 'status' && o.status !== undefined && (o.status >= 500 || o.status === 429);
 }
 
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
+
+/** undefined の項目を除く。組み直すのは素のオブジェクトと配列だけ (Date などは JSON.stringify の toJSON に任せる) */
 function withoutUndefined(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(withoutUndefined);
-  if (v && typeof v === 'object') {
-    return Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined).map(([k, x]) => [k, withoutUndefined(x)]));
+  if (isPlainObject(v)) {
+    return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => [k, withoutUndefined(x)]));
   }
   return v;
+}
+
+/** runtime-conventions §2.2 の form の形: ネストは parent[child]、配列は parent[]。undefined は送らず、null は空の文字 */
+export function formEncode(v: unknown): string {
+  const out = new URLSearchParams();
+  const put = (key: string, x: unknown): void => {
+    if (x === undefined) return;
+    if (Array.isArray(x)) { for (const i of x) put(`${key}[]`, i); return; }
+    if (isPlainObject(x)) { for (const [k, y] of Object.entries(x)) put(key ? `${key}[${k}]` : k, y); return; }
+    out.append(key, x === null ? '' : x instanceof Date ? x.toISOString() : String(x));
+  };
+  put('', v);
+  return out.toString();
+}
+
+/** baseUrl (パスを含んでよい。例: https://api.example.com/v3) と path (/v1/x) をつなぐ。new URL(path, base) は base のパスを捨てるので使わない */
+export function joinUrl(baseUrl: string, path: string): string {
+  return `${baseUrl.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
 }
 
 async function once<T>(spec: CallSpec): Promise<Outcome<T>> {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), spec.timeoutMs);
   try {
-    const headers: Record<string, string> = { accept: 'application/json', ...spec.headers };
+    // ヘッダーの名前は大文字・小文字を区別しないので、小文字にそろえてから足す (同じヘッダーが 2 つ送られないように)
+    const headers: Record<string, string> = { accept: 'application/json' };
+    for (const [k, v] of Object.entries(spec.headers ?? {})) headers[k.toLowerCase()] = v;
     let body: string | undefined;
     if (spec.body !== undefined && spec.method !== 'GET') {
       headers['content-type'] ??= 'application/json';
-      body = JSON.stringify(withoutUndefined(spec.body));
+      body = /^application\/x-www-form-urlencoded\b/i.test(headers['content-type']) ? formEncode(spec.body) : JSON.stringify(withoutUndefined(spec.body));
     }
     if (spec.idempotencyKey) headers['idempotency-key'] = spec.idempotencyKey;
-    const res = await fetch(spec.url, { method: spec.method, headers, body, signal: ac.signal });
+    // 転送 (3xx) は追わない (別の相手に鍵のヘッダーを送らない・POST が GET に変わらないように)。3xx は failure (status)
+    const res = await fetch(spec.url, { method: spec.method, headers, body, signal: ac.signal, redirect: 'manual' });
     const text = await res.text();
     let parsed: unknown = text;
     try { parsed = text ? JSON.parse(text) : null; } catch { /* JSON でなければ文字のまま */ }
@@ -134,7 +163,8 @@ export async function callExternal<T>(spec: CallSpec, breaker?: CircuitBreaker):
   const max = canRetry ? Math.max(1, spec.retry?.maxAttempts ?? 1) : 1;
   let last: Outcome<T> = { kind: 'failure', reason: 'network', error: 'not called' };
   for (let attempt = 1; attempt <= max; attempt++) {
-    if (breaker && !breaker.allow()) return { kind: 'failure', reason: 'circuitOpen' };
+    // 回路が開いていれば呼ばない。再試行の途中で開いたときは、前の回の結果 (timeout など) をそのまま返す
+    if (breaker && !breaker.allow()) return attempt === 1 ? { kind: 'failure', reason: 'circuitOpen' } : last;
     last = await once<T>(spec);
     if (last.kind === 'success') { breaker?.success(); return last; }
     // 回路の遮断に数えるのは、相手が動いていないと見られる失敗 (時間切れ・通信・5xx・429) だけ。4xx は相手が答えている
