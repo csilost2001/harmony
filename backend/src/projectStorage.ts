@@ -59,7 +59,7 @@ import {
   inflateDesignComponents,
 } from "./designPayloadStorage.js";
 import { EXTENSION_FILE_NAMES, stripValidatorMarkers, validateExtensionFile, type ExtensionFileKind } from "./projectStorageSchema.js";
-export { validateEntitySchema, type EntityKind, type ExtensionFileKind } from "./projectStorageSchema.js";
+export { validateEntitySchema, validateDocSchema, validateGenericDefinitionSchema, DOC_SCHEMA_FILES, type DocSchemaKind, type EntityKind, type ExtensionFileKind } from "./projectStorageSchema.js";
 import {
   ensureUniqueEntityId, ensureUniqueOnCreate, entityDirOf, entityFilePathFor, deriveStableUuid, listExistingEntityIds, preserveOrAssignUuid, projectSaltFor,
   readEntityAndEnsureUuid, type TopLevelEntityKind,
