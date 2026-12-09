@@ -332,7 +332,9 @@ DB の種類が `oracle` のとき、Prisma は対応していないので生成
 | `compute` | ローカル変数計算 (stream / reduce / mapToLong 等) | ローカル変数計算 (reduce / map 等) |
 | `branch` | `if (...) { ... } else { ... }` + 例外 throw | 同左 + `throw new HttpException(...)` |
 | `loop` (collection) | `for (Type item : collection) { ... }` | `for (const item of collection) { ... }` |
-| `eventPublish` | `eventPublisher.publishEvent(new XxxEvent(...))` | `eventEmitter.emit('topic', payload)` (**eventPublish の工程がある Service だけ** `EventEmitter2` を注入。依存 `@nestjs/event-emitter` と `AppModule` の `EventEmitterModule.forRoot()` もそのときだけ。無い Service には書かない) |
+| `eventPublish` | `eventPublisher.publishEvent(new XxxEvent(...))` | `eventEmitter.emit('topic', payload)` (**eventPublish の工程がある Service だけ** `EventEmitter2` を注入。依存 `@nestjs/event-emitter` と `AppModule` の `EventEmitterModule.forRoot()` は、eventPublish・eventSubscribe・`schedule.kind=event` のジョブのどれかがあるときだけ。Step 3-F) |
+| `eventSubscribe` (アクションの最初の工程) | `@EventListener` のメソッドを持つ `@Component` (Spring の `ApplicationEvent`。この版は写し方の方針だけで、見本と試験は無い) | そのアクションを**出来事の受け手**にする: `@OnEvent('<topic>', { async: true })` のメソッド。引数は `outputBinding.name`、`filter` は最初の `if`。Step 3-F・`templates/backend/typescript-nestjs/EXTERNAL_SYSTEM.md` §4 |
+| `externalSystem` | 目録 1 件につき `RestClient` のクライアント 1 つ + Resilience4j (`@Retry`・`@CircuitBreaker`・`@TimeLimiter`) (この版は写し方の方針だけで、見本と試験は無い) | 目録 1 件につきクライアント 1 つ (フレームワークに依存しない) + 土台 `external-call.ts` (時間切れ・再試行・回路の遮断・successCriteria)。Service は結果 (success / failure / timeout) を `errorHandling.outcomes` で分ける。Step 3-F・`templates/backend/typescript-nestjs/EXTERNAL_SYSTEM.md` |
 | `screenTransition` | `return "redirect:/path"` (MVC) / API では出力しない | `res.redirect('/path')` |
 | `return` | `return ResponseEntity.<T>status(N).body(body)` | `throw new HttpException(body, status)` または `return response` |
 | `validation` | Bean Validation DTO + `@Valid` Controller 引数 | `class-validator` DTO デコレータ |
@@ -1013,8 +1015,8 @@ Spring Boot 出力には **必ず** Maven Wrapper を verbatim コピー同梱�
 
   # アプリの入口 (プロジェクトに 1 セット。generate-tests の E2E が `../src/app.module` を import する):
   src/main.ts                            (NestFactory.create(AppModule) → listen。`ValidationPipe` を global に登録)
-  src/app.module.ts                      (各 Module と、DB 層の Module (PrismaModule / TypeOrmModule) を import。**ProcessFlow に kind=eventPublish の工程が 1 つでもあるとき (または `schedule.kind = event` のジョブがあるとき。Step 3-E) だけ** `EventEmitterModule.forRoot()` も import。無いときは足さない。ジョブ・状態遷移があれば `JobsModule` / `<Name>Module` も import (Step 3-E)。工程は `Step` を持つ場所すべて (入れ子の中も) から探す。`SERVICE.md` の「eventPublish の有無で変わるもの」)
-  package.json                           (scripts に `build` = `nest build`、`start:backend` = `nest start`。devDependencies に `@nestjs/cli`。**eventPublish の工程 (または event のジョブ) があるときだけ** dependencies に `@nestjs/event-emitter`。無いときは入れない。cron / interval のジョブがあるときだけ `@nestjs/schedule`)
+  src/app.module.ts                      (各 Module と、DB 層の Module (PrismaModule / TypeOrmModule) を import。**eventPublish の工程・eventSubscribe の工程・`schedule.kind=event` のジョブのどれかが 1 つでもあるときだけ** (Step 3-E・Step 3-F) `EventEmitterModule.forRoot()` も import。無いときは足さない。ジョブ・状態遷移があれば `JobsModule` / `<Name>Module` も import (Step 3-E)。工程は `Step` を持つ場所すべて (入れ子の中も) から探す。`SERVICE.md` の「eventPublish の有無で変わるもの」)
+  package.json                           (scripts に `build` = `nest build`、`start:backend` = `nest start`。devDependencies に `@nestjs/cli`。**eventPublish の工程・eventSubscribe の工程・`schedule.kind=event` のジョブのどれかがあるときだけ** dependencies に `@nestjs/event-emitter`。無いときは入れない。cron / interval のジョブがあるときだけ `@nestjs/schedule`)
   tsconfig.json / tsconfig.build.json / nest-cli.json  (`rootDir` は `.`、`nest-cli.json` の `sourceRoot` は `src`。業務の Service が出力先の直下、main.ts が `src/` にあるので、**ビルドの出力は `dist/src/main.js`** になる。雛形の Dockerfile と compose の起動コマンドは `node dist/src/main`)
 
   # DB 層 (techStack.backend.orm で分ける。下の「DB と ORM の読み方」。1 つの生成物で混ぜない):
@@ -1037,6 +1039,13 @@ Spring Boot 出力には **必ず** Maven Wrapper を verbatim コピー同梱�
   src/ai/ai-catalog.service.ts
   src/ai/types.ts                        (任意分割)
   src/ai/providers/<provider>.ts         (利用 provider のみ)
+
+  # externalSystem の工程があるときだけ (Step 3-F・EXTERNAL_SYSTEM.md):
+  src/external/external-call.ts          (呼び出しの土台。プロジェクトに 1 つ)
+  src/external/<kebab(systemRef)>.client.ts  (外部システムの目録 1 件につき 1 つ。処理フローの Module に useFactory で登録)
+
+  # eventSubscribe で始まるアクションがあるときだけ (Step 3-F):
+  <outputDir>/<flow>/<flow>-<action>.listener.ts  (@OnEvent の受け手。処理フローの Module の providers に足す)
 ```
 
 ### AI step kind 検出時の追加処理 (Phase 2-C)
@@ -1289,7 +1298,7 @@ public class ProductSearchController {
 | `tailwindcss` | `^3.4.x` | Tailwind 3 系最新 patch |
 | `postcss` (overrides) | `^8.5.x` | next の transient で `<8.5.10` の advisories が出るため `overrides` で強制最新化 |
 | `@nestjs/common` / `@nestjs/core` / `@nestjs/platform-express` / `@nestjs/testing` / `@nestjs/cli` | `^11.x` | NestJS 11 系で確かめた (12 以降は未確認) |
-| `@nestjs/event-emitter` (**kind=eventPublish の工程があるときだけ**) | `^3.x` | NestJS 11 系で確かめた。eventPublish が無いプロジェクトでは入れない (使わない依存になる)。入れるときは `AppModule` に `EventEmitterModule.forRoot()` も要る (`SERVICE.md` の「eventPublish の有無で変わるもの」) |
+| `@nestjs/event-emitter` (**eventPublish の工程・eventSubscribe の工程・`schedule.kind=event` のジョブのどれかがあるときだけ**) | `^3.x` | NestJS 11 系で確かめた (`@OnEvent` の受け手は #1630 の見本で 3.x を確かめた)。どれも無いプロジェクトでは入れない (使わない依存になる)。入れるときは `AppModule` に `EventEmitterModule.forRoot()` も要る (`SERVICE.md` の「eventPublish の有無で変わるもの」) |
 | `prisma` / `@prisma/client` (`orm: prisma`) | `^6.19.x` | **6 系に固定**。`latest` は 7 以降で schema の書き方が変わる (`PRISMA_SCHEMA.md`「依存パッケージ」)。`dependencies` に入れる |
 
 **重要**: `package.json` に `"overrides": { "postcss": "^8.5.x" }` を**必ず**含めること (transient postcss の advisories を解消する唯一の方法)。これが無いと next 内部の古い postcss が pickup されて `npm audit` で moderate 警告が残る。
@@ -1767,6 +1776,19 @@ Gadget の smoke 検証は Page と同じ手順 (Thymeleaf: well-formed チェ�
 生成の報告に必ず書くこと: 重ならないのは同じプロセスの中だけ (複数台で動かすなら、処理フローの中で DB のロックなどが要る) / 処理フローの無い遷移に `guard` がある (条件を確かめる処理が無い) / `timezone` の無い cron (サーバの時刻で動く)。
 
 ゴールデン: `ai-skills/generate-code/golden-examples/retail-runtime-nestjs/` (retail の `DashboardKpiNightly` と `OrderStatus`。jest で 27 件。確かめ方は README)。
+
+## Step 3-F: 外部システムの呼び出しとイベントの購読 (ProcessFlow の externalSystem / eventSubscribe)
+
+ProcessFlow に `externalSystem` の工程か `eventSubscribe` の工程があるとき、Step 3-A の Service に加えて次を作る (#1630)。TypeScript NestJS の写し方の正本は [`templates/backend/typescript-nestjs/EXTERNAL_SYSTEM.md`](templates/backend/typescript-nestjs/EXTERNAL_SYSTEM.md)、見本は [`golden-examples/retail-external-nestjs/`](golden-examples/retail-external-nestjs/) (偽の相手に向けた試験つき)。
+
+1. **呼び出しの土台** `src/external/external-call.ts` をプロジェクトに 1 つ (見本をそのまま写す。設計の値を持たない)
+2. **外部システムのクライアント**: 外部システムの目録 1 件につき 1 つ (`src/external/<kebab(systemRef)>.client.ts`)。その目録を参照する `externalSystem` 工程ごとにメソッド 1 つ。`baseUrl`・`auth`・`timeoutMs`・`retryPolicy` は目録から、`httpCall`・`idempotencyKey`・`circuitBreaker`・`successCriteria` は工程から (工程が優先)。Module の `useFactory` で singleton として登録する
+3. **Service の結果の分かれ**: クライアントは例外にせず success / failure / timeout を返す。Service は工程の `errorHandling.outcomes` (`continue` / `abort` / `sameAs`) で分ける。failure / timeout で `continue` のときは、結果の変数を `null` にして続ける。`outcomes` が無いときは、failure / timeout を `abort` にする
+4. **出来事の受け手**: アクションの最初の工程が `eventSubscribe` なら、そのアクションは HTTP の口ではなく `@OnEvent('<topic>', { async: true })` の受け手にする
+5. **写さないもの** (`// TODO:` を書き、最終レポートに挙げる): outcome の `compensate` と `jumpTo`・アクションの途中の `eventSubscribe` (出来事を待つ)・`auth.kind` が `oauth2` / `iamRole` / `azureAd` (鍵の取り方を設計に書けない)・`successCriteria` の `jsonpath` / `xpath`・`bulkhead` / `cache`
+6. **EventEmitter の有無**: `eventPublish` の工程・`eventSubscribe` の工程・`schedule.kind=event` のジョブのどれかが 1 つでもあるときだけ、依存 `@nestjs/event-emitter` と `AppModule` の `EventEmitterModule.forRoot()` を足す。どれも無いときは足さない
+
+Java Spring Boot は、写し方の表 (Step 3-A) の方針だけで、見本と試験はまだ無い。Java で生成するときは、そのことを最終レポートに書く。
 
 ## Step 4: テンプレート詳細参照
 

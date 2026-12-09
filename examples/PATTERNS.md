@@ -10,7 +10,7 @@
 |---|---|---|
 | `validation` | 入力チェック | `examples/diary/harmony/process-flows/ai-image-alt-generate.json` (step-01)<br>`examples/diary/harmony/process-flows/ai-summary-generate.json` (step-00)<br>`examples/diary/harmony/process-flows/ai-tag-suggest.json` (step-01) |
 | `dbAccess` | DBアクセス | `examples/diary/harmony/process-flows/ai-image-alt-generate.json` (step-02)<br>`examples/diary/harmony/process-flows/ai-summary-generate.json` (step-01)<br>`examples/diary/harmony/process-flows/ai-tag-suggest.json` (step-02) |
-| `externalSystem` | 外部システム | (サンプルにない) |
+| `externalSystem` | 外部システム | `examples/retail/harmony/process-flows/shipment-dispatch.json` (step-05) |
 | `commonProcess` | 共通処理 | (サンプルにない) |
 | `componentCall` | コンポーネント呼出 | `examples/retail/harmony/process-flows/order-confirm.json` (step-01a) |
 | `screenTransition` | 画面遷移 | (サンプルにない) |
@@ -28,7 +28,7 @@
 | `workflow` | ワークフロー | (サンプルにない) |
 | `transactionScope` | トランザクション | `examples/diary/harmony/process-flows/post-create.json` (step-03)<br>`examples/diary/harmony/process-flows/post-delete.json` (step-04)<br>`examples/diary/harmony/process-flows/post-update.json` (step-06) |
 | `eventPublish` | イベント発行 | `examples/english-learning/harmony/process-flows/conversation-turn-progress.json` (step-06)<br>`examples/english-learning/harmony/process-flows/pronunciation-grade.json` (step-07)<br>`examples/english-learning/harmony/process-flows/streak-reset.json` (step-03) |
-| `eventSubscribe` | イベント購読 | (サンプルにない) |
+| `eventSubscribe` | イベント購読 | `examples/retail/harmony/process-flows/shipment-dispatch.json` (step-21) |
 | `closing` | 締め処理 | (サンプルにない) |
 | `cdc` | CDC | (サンプルにない) |
 | `aiCall` | AI 呼出 | `examples/diary/harmony/process-flows/ai-image-alt-generate.json` (step-05)<br>`examples/diary/harmony/process-flows/ai-summary-generate.json` (step-04)<br>`examples/diary/harmony/process-flows/ai-tag-suggest.json` (step-03) |
