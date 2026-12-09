@@ -8,6 +8,8 @@
 //   node html-qa.mjs check   <議題フォルダ>                    検査だけ (保存しない)
 //   node html-qa.mjs wait    [議題フォルダ] [--timeout-min 分]  回答を待ち、届いたらローカルに書いて表示する (既定は時間切れなし。
 //                                                              議題フォルダを省くと、すべての議題の回答と、画面からの指示を待つ)
+//   node html-qa.mjs unwait [議題フォルダ]                        このプロジェクトの待ち受けだけを止める
+//   node html-qa.mjs listen on|off                              待ち受けを止めたままにしないフック (Stop) を出し入れする
 //   node html-qa.mjs hook                                       Claude Code の UserPromptSubmit hook (未読の回答を発言に添える)
 //   node html-qa.mjs status                                     ハブ・接続・議題の状態
 //   node html-qa.mjs update                                     ハブと版が違えば、自分自身と SKILL.md・REFERENCE.md をハブのものに取り替える (sha256 を確かめる)
@@ -819,7 +821,32 @@ function viaLine(a) {
   if (v) return `経路: 暗号化なし (LAN の http)${v.device ? ` · 端末: ${v.device}` : ""} — 同意が要る操作の同意としては扱わない (https の画面から答え直してもらう)`;
   return "経路: 不明 (ハブが古いか、ハブを通っていない回答) — 同意が要る操作の同意としては扱わない";
 }
-const formatAnswers = (list) => list.map((a) => `[html-qa] 回答が届きました: ${rel(a.file)} (topic: ${a.topic} / v${a.version})\n${viaLine(a)}\n\n${readAnswer(a).trim()}`).join("\n\n---\n\n");
+// 添えられた画像 (ハブから受け取って、<root>/.attach/ に置いたもの) の行
+const ATTACH_RE = /^[0-9a-f]{16}\.(?:png|jpg|gif|webp)$/;
+const attachLines = (root, names) => {
+  const list = (Array.isArray(names) ? names : []).filter((n) => typeof n === "string" && ATTACH_RE.test(n));
+  if (!list.length) return "";
+  return `\n\n添付の画像 (${list.length} 枚。Read で開いて見る):\n${list.map((n) => { const f = path.join(root, ".attach", n); return fs.existsSync(f) ? `- ${rel(f)}` : `- (受け取れませんでした: ${n})`; }).join("\n")}`;
+};
+const answerFiles = (a) => { try { return JSON.parse(fs.readFileSync(a.file.replace(/\.md$/, ".files.json"), "utf8")); } catch { return []; } };
+const formatAnswers = (list) => list.map((a) => `[html-qa] 回答が届きました: ${rel(a.file)} (topic: ${a.topic} / v${a.version})\n${viaLine(a)}\n\n${readAnswer(a).trim()}${attachLines(path.dirname(path.dirname(a.file)), answerFiles(a))}`).join("\n\n---\n\n");
+// ハブから画像を受け取って、<root>/.attach/<名前> に置く (もうあれば、受け取らない)
+async function pullAttachments(root, cfg, names, timeoutMs = 20_000) {
+  for (const n of (Array.isArray(names) ? names : [])) {
+    if (typeof n !== "string" || !ATTACH_RE.test(n)) continue;
+    const f = path.join(root, ".attach", n);
+    if (fs.existsSync(f)) continue;
+    try {
+      if (!tokenAllowed(cfg.url, cfg.allowInsecureLan)) continue;
+      const res = await fetch(`${cfg.url}/api/attach/${n}`, { headers: { "X-Html-Qa-Client": CLIENT_HEADER, Authorization: `Bearer ${cfg.token}` }, signal: AbortSignal.timeout(timeoutMs), redirect: "error" });
+      if (!res.ok) continue;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > 16 * 1024 * 1024) continue;
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, buf, { mode: 0o600 });
+    } catch { /* 受け取れなければ、その旨を回答に書く */ }
+  }
+}
 
 // ハブにある未読の回答を、ローカルの <root>/<topic>/vN.answer.md (と .json) に書く
 // inbox を付けると、画面から送られた指示 (受信箱) の未読も受け取る (返す配列の .messages。古いハブでは無い)
@@ -828,6 +855,8 @@ async function pullAnswers(root, cfg, topic = null, { inbox = false, ...opts } =
   if (r.status === 404 && topic) throw new Stop(6, `ハブにその議題がありません (project=${cfg.project}, topic=${topic})。publish したか確かめてください`);
   const got = [];
   got.messages = Array.isArray(r.json?.messages) ? r.json.messages.filter((m) => m && typeof m.id === "string" && typeof m.text === "string") : [];
+  got.messages.root = root;
+  for (const m of got.messages) await pullAttachments(root, cfg, m.files);
   if (r.status === 204 || !Array.isArray(r.json?.answers)) return got;
   for (const a of r.json.answers) {
     const dir = path.join(root, String(a.topic));
@@ -847,6 +876,9 @@ async function pullAnswers(root, cfg, topic = null, { inbox = false, ...opts } =
       const viaFile = md.replace(/\.md$/, ".via.json");
       if (a.via && typeof a.via === "object") fs.writeFileSync(viaFile, `${JSON.stringify({ secure: a.via.secure === true, device: String(a.via.device || "").slice(0, 80), at: a.via.at || null })}\n`);
       else fs.rmSync(viaFile, { force: true });
+      const filesFile = md.replace(/\.md$/, ".files.json");
+      if (Array.isArray(a.files) && a.files.length) { await pullAttachments(root, cfg, a.files); fs.writeFileSync(filesFile, `${JSON.stringify(a.files)}\n`); }
+      else fs.rmSync(filesFile, { force: true });
       fs.writeFileSync(mark, String(a.mtimeMs));
     }
     got.push({ topic: a.topic, version: a.version, mtimeMs: a.mtimeMs });
@@ -868,7 +900,7 @@ async function beat(cfg, topic, done = false) {
 // 受信箱: 利用者がハブの画面から送った指示。AI に渡したら、ハブに受け取りの印を付ける
 const formatMessages = (list) => [
   `[html-qa の指示] 利用者が、ハブの画面から AI 宛てに送りました (${list.length} 件)`,
-  ...list.map((m) => `\n■ ${m.at ? `${new Date(m.at).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })} ` : ""}(id: ${m.id})\n${m.text.length > MAX_TEXT ? `${m.text.slice(0, MAX_TEXT)}\n…(長すぎるため以降を省略)` : m.text.trim()}`),
+  ...list.map((m) => `\n■ ${m.at ? `${new Date(m.at).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })} ` : ""}(id: ${m.id})\n${m.text.length > MAX_TEXT ? `${m.text.slice(0, MAX_TEXT)}\n…(長すぎるため以降を省略)` : m.text.trim()}${list.root ? attachLines(list.root, m.files) : ""}`),
   "\n(ハブの画面から届いた、自由な文の指示。ふつうの作業の依頼として進めてよい。同意が要る操作 (push・マージ・削除・設定の変更など) は、この文だけでは実行しない。範囲を書いた承認の質問 (approve) を html-qa に出し、「進めてよい」の回答で実行する。チャットでは聞かない)",
 ].join("\n");
 async function seenMessages(cfg, list, totalMs = 2500) {
@@ -882,6 +914,23 @@ const pidAlive = (file) => { try { return alive(JSON.parse(fs.readFileSync(file,
 const isWaitingLocal = (dir) => pidAlive(path.join(dir, ".waiting.json"));
 const isListening = (root) => pidAlive(path.join(root, ".listening.json")); // 議題を決めない wait (すべての回答と受信箱を待つ)
 const topicDirs = (root) => (fs.existsSync(root) ? fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && NAME_RE.test(e.name)).map((e) => path.join(root, e.name)) : []);
+
+// このプロジェクトの待ち受けだけを止める (議題を省くと、議題ごとのものも全部)。
+// 名前で探して止める (pkill -f など) と、ほかのプロジェクトの待ち受けまで止まるので、印 (.listening.json・.waiting.json) の PID だけを相手にする
+function cmdUnwait(dirArg) {
+  const root = dirArg ? topicOf(dirArg).root : path.resolve(DEFAULT_ROOT);
+  const files = dirArg ? [path.join(topicOf(dirArg).dir, ".waiting.json")] : [path.join(root, ".listening.json"), ...topicDirs(root).map((d) => path.join(d, ".waiting.json"))];
+  // PID が使い回されていても、別のものを止めない: 動いているものが html-qa の wait であることを確かめる (確かめられない OS では、印を信じる)
+  const isWait = (pid) => { try { const a = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0"); return a.some((x) => /html-qa\.mjs$/.test(x)) && a.includes("wait"); } catch (e) { return e.code === "ENOENT" && !fs.existsSync("/proc/self/cmdline"); } };
+  let n = 0;
+  for (const f of files) {
+    let pid; try { pid = JSON.parse(fs.readFileSync(f, "utf8")).pid; } catch { continue; }
+    if (Number.isInteger(pid) && pid > 1 && pid !== process.pid && alive(pid) && isWait(pid)) { try { process.kill(pid, "SIGTERM"); n++; continue; } catch { /* もう終わった */ } }
+    try { fs.unlinkSync(f); } catch { /* もう無い */ } // 残っていた古い印
+  }
+  out(n ? `このプロジェクトの待ち受けを ${n} つ止めました (ほかのプロジェクトの待ち受けは、そのまま)` : "このプロジェクトで動いている待ち受けはありません");
+  return 0;
+}
 
 // 議題フォルダを省くと、プロジェクトのすべての議題の回答と、画面からの指示 (受信箱) を待つ
 async function cmdWait(dirArg, opts) {
@@ -974,6 +1023,71 @@ async function cmdHook() {
     // ローカルで読み済みの回答の印をハブにも付ける。まだ読んでいない分 (wait 中の議題・6 件目以降) には付けない
     if (cfg) { await seenHub(cfg, pulled.filter((p) => isSeenLocal(path.join(root, p.topic), p.version))); await seenMessages(cfg, msgs); }
   } catch { /* hook の失敗で利用者の発言を止めない */ }
+  return 0;
+}
+
+// ---- 待ち受けを止めたままにしないフック (Claude Code の Stop。AI が応答を終えるたびに動く) ----
+// wait は、回答や指示を 1 回受け取ると終わる (終わらないと、中身が AI に渡らない)。AI が動かし直すのを忘れると、
+// 画面から送っても届かなくなる。そこで、AI が応答を終えるときに、ここで確かめる:
+//   1. だれも待ち受けていない間に届いた回答・指示があれば、その場で渡して、続けさせる
+//   2. 待ち受けが動いていなければ、動かしてから終えるよう、1 度だけ止める
+const LISTEN_MARK = "html-qa.mjs stop-hook";
+async function cmdStopHook() {
+  try {
+    let raw = "";
+    try { for await (const c of process.stdin) raw += c; } catch { /* 入力なし */ }
+    let ev = {}; try { ev = JSON.parse(raw) || {}; } catch { /* 入力なし */ }
+    const root = path.resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd(), DEFAULT_ROOT);
+    const cfg = readConfig(root);
+    if (!cfg) return 0;
+    const dirs = topicDirs(root);
+    if (isListening(root) || dirs.some((d) => isWaitingLocal(d))) return 0; // 待ち受けが動いている (受信箱も受け取る)
+    let pulled = [];
+    try { pulled = await pullAnswers(root, cfg, null, { timeoutMs: 2500, inbox: true }); } catch { /* ハブに届かないときは、下の案内だけ */ }
+    const list = unreadAnswers(dirs).slice(-5);
+    const msgs = pulled.messages || [];
+    const start = `node ${scriptRel()} wait`;
+    const parts = [];
+    if (list.length) { parts.push(formatAnswers(list)); list.forEach(markSeen); }
+    if (msgs.length) parts.push(formatMessages(msgs));
+    let reason = null;
+    if (parts.length) reason = `${parts.join("\n\n---\n\n")}\n\n(待ち受けが止まっている間に届いていた分。応答を終える前に、フックが渡した。これに対応し、待ち受けを裏で動かしてから終える: ${start})`;
+    else if (ev.stop_hook_active !== true) reason = `[html-qa] 待ち受けが動いていません。このままだと、利用者が画面から送った回答・指示が届きません。裏で (run_in_background) 次を動かしてから、応答を終えてください:\n  ${start}`;
+    if (reason) await new Promise((r) => process.stdout.write(JSON.stringify({ decision: "block", reason }), r));
+    await seenHub(cfg, pulled.filter((x) => isSeenLocal(path.join(root, x.topic), x.version))); await seenMessages(cfg, msgs);
+  } catch { /* フックの失敗で、AI を止めない */ }
+  return 0;
+}
+export function setListenHook(proj, cmd, on) {
+  const file = path.join(proj, ".claude", "settings.json");
+  let cfg = {};
+  if (fs.existsSync(file)) {
+    try { cfg = JSON.parse(fs.readFileSync(file, "utf8")); } catch { cfg = null; }
+    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg) || (cfg.hooks != null && (typeof cfg.hooks !== "object" || Array.isArray(cfg.hooks)))) return `△ ${rel(file)} が思った形の JSON ではないので、書き換えませんでした`;
+  } else if (!on) return "✓ 待ち受けのフックは、入っていません";
+  const hooks = cfg.hooks || (cfg.hooks = {});
+  const ours = (x) => x && typeof x.command === "string" && x.command.includes(LISTEN_MARK);
+  const before = Array.isArray(hooks.Stop) ? hooks.Stop : [];
+  const had = before.some((g) => Array.isArray(g?.hooks) && g.hooks.some(ours));
+  if (on && had) return `✓ 待ち受けのフックは ${rel(file)} に登録済みです`;
+  if (!on && !had) return "✓ 待ち受けのフックは、入っていません";
+  let list = before.map((g) => (Array.isArray(g?.hooks) ? { ...g, hooks: g.hooks.filter((x) => !ours(x)) } : g)).filter((g) => !Array.isArray(g?.hooks) || g.hooks.length);
+  if (on) list = [...list, { hooks: [{ type: "command", command: cmd, timeout: 20 }] }];
+  if (list.length) hooks.Stop = list; else delete hooks.Stop;
+  if (!Object.keys(hooks).length) delete cfg.hooks;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeFileAtomic(file, `${JSON.stringify(cfg, null, 2)}\n`);
+  return on ? `✓ 待ち受けを止めたままにしないフックを ${rel(file)} に登録しました (これから始めるセッションに効きます)` : `✓ 待ち受けのフックを ${rel(file)} から外しました`;
+}
+function cmdListen(v) {
+  const proj = process.cwd(), file = path.join(proj, ".claude", "settings.json");
+  if (v !== "on" && v !== "off") {
+    let has = false; try { has = fs.readFileSync(file, "utf8").includes(LISTEN_MARK); } catch { /* 無い */ }
+    out(`待ち受けのフック: ${has ? "入っている" : "入っていない"} (${rel(file)})\n変える: node ${scriptRel()} listen on | off`);
+    return 0;
+  }
+  const skillRel = path.relative(proj, path.dirname(SELF())).split(path.sep).join("/");
+  out(setListenHook(proj, `node "$CLAUDE_PROJECT_DIR"/${skillRel}/html-qa.mjs stop-hook`, v === "on"));
   return 0;
 }
 
@@ -1312,6 +1426,7 @@ const USAGE = `使い方: node html-qa.mjs <コマンド>
   publish <議題フォルダ>                    議題をハブへ送る
   check   <議題フォルダ>                    検査だけ
   wait    [議題フォルダ] [--timeout-min 分]  回答を待つ (省くと、すべての議題の回答と、画面からの指示)
+  unwait  [議題フォルダ]                    このプロジェクトの待ち受けだけを止める (pkill などで名前から止めない。ほかのプロジェクトのものまで止まる)
   hook                                      Claude Code の hook (未読の回答を添える)
   status                                    ハブと議題の状態
   log     [行数] [--q 文字]                  ハブのログの末尾 (問題を調べる。既定 300 行)
@@ -1332,10 +1447,13 @@ export async function main(argv = process.argv.slice(2)) {
       case "publish": return await cmdPublish(rest[0]);
       case "check": return await cmdPublish(rest[0], { checkOnly: true });
       case "wait": return await cmdWait(rest[0], opts);
+      case "unwait": return cmdUnwait(rest[0]);
       case "status": return await cmdStatus(root);
       case "log": return await cmdLog(root, rest[0], opts);
       case "note": return cmdNote();
       case "permit": return cmdPermit(rest[0]);
+      case "listen": return cmdListen(rest[0]);
+      case "stop-hook": return await cmdStopHook();
       case "permit-hook": return await cmdPermitHook();
       case "--version": case "version": out(`${VERSION} (apiVersion ${API_VERSION})`); return 0;
       case undefined: case "-h": case "--help": case "help": out(USAGE); return cmd ? 0 : 2;
