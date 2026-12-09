@@ -1497,23 +1497,34 @@ export function addAgentNote(proj, skillDir) {
   }
   return msgs;
 }
+// CLAUDE.md の決まりの欄を入れるプロジェクト: スクリプトのある所の git の根 (worktree ならその根)。git が無ければ、
+// 既定の置き場 (.claude/skills/html-qa) から 3 つ上、それも違えば今のフォルダ。今のフォルダが別の所 (worktree の外の根など) でも、取り違えない
+function noteProject() {
+  const dir = path.dirname(SELF());
+  // 上へたどって、最初に .git (フォルダ、worktree ならファイル) がある所。git は動かさない (wait の中でも呼ぶので、子のプロセスを作らない)
+  for (let d = dir; ; d = path.dirname(d)) { if (fs.existsSync(path.join(d, ".git"))) return d; if (path.dirname(d) === d) break; }
+  const up = path.resolve(dir, "..", "..", "..");
+  if (path.relative(up, dir).split(path.sep).join("/") === ".claude/skills/html-qa") return up;
+  return process.cwd();
+}
 // 決まりの欄が無い・古いときに知らせる (スキルがプロジェクトの中にあるときだけ)
 function noteNotice() {
   // 1 回の実行で 1 度だけ (wait は、何度もハブに問い合わせる)
   if (noteNotice.done) return;
   noteNotice.done = true;
   try {
-    const proj = process.cwd(), skillDir = path.dirname(SELF());
+    const proj = noteProject(), skillDir = path.dirname(SELF());
     if (!inside(SELF(), proj) || !fs.existsSync(path.join(skillDir, "SKILL.md"))) return;
     const skillRel = path.relative(proj, skillDir).split(path.sep).join("/") || ".";
     if (noteState(path.join(proj, "CLAUDE.md"), agentNote(skillRel)).state !== "same") noticeSink(`[html-qa] CLAUDE.md に html-qa の決まりの欄が無いか、古くなっています。入れてください: node ${scriptRel()} note`);
   } catch { /* 知らせなくてもよい */ }
 }
 function cmdNote() {
-  for (const l of addAgentNote(process.cwd(), path.dirname(SELF()))) out(l);
+  const proj = noteProject();
+  for (const l of addAgentNote(proj, path.dirname(SELF()))) out(l);
   // 許可の確認のフック (v0.4.0 の途中から)。前に導入したプロジェクトには無いので、知らせる (設定の変更なので、勝手には入れない)
-  let has = false; try { has = fs.readFileSync(path.join(process.cwd(), ".claude", "settings.json"), "utf8").includes(PERMIT_MARK); } catch { /* 無い */ }
-  if (!has && inside(SELF(), process.cwd())) out(`[html-qa] 許可の確認をスマホで答えるためのフックが、このプロジェクトに入っていません (開発コンテナの中の Claude で要ります)。\n  AI へ: 設定の変更なので、html-qa の承認の質問で利用者に聞いてから、次を実行してください: node ${scriptRel()} permit on`);
+  let has = false; try { has = fs.readFileSync(path.join(proj, ".claude", "settings.json"), "utf8").includes(PERMIT_MARK); } catch { /* 無い */ }
+  if (!has && inside(SELF(), proj)) out(`[html-qa] 許可の確認をスマホで答えるためのフックが、このプロジェクトに入っていません (開発コンテナの中の Claude で要ります)。\n  AI へ: 設定の変更なので、html-qa の承認の質問で利用者に聞いてから、次を実行してください: node ${scriptRel()} permit on`);
   return 0;
 }
 // ハブのログの末尾を読む (問題を調べるのは AI の役目。プロジェクトのトークンで読める)
@@ -1558,9 +1569,10 @@ async function cmdUpdate(root, opts) {
   }
   out(changed.length ? `✓ ハブの v${version} に取り替えました: ${changed.map((n) => rel(path.join(dir, n))).join(" / ")}\n  取り替わったファイルを、プロジェクトの git に入れてください (利用者に伝える)` : `✓ ハブの v${version} と同じです (取り替えるものはありません)`);
   // CLAUDE.md の決まりの欄も、新しい版のものにする (取り替えたあとのクライアントに書かせる)
-  if (inside(SELF(), process.cwd())) {
-    try { process.stdout.write(execFileSync(process.execPath, [path.join(dir, "html-qa.mjs"), "note"], { cwd: process.cwd(), encoding: "utf8", timeout: 15_000 })); }
-    catch { for (const l of addAgentNote(process.cwd(), dir)) out(l); }
+  const proj = noteProject();
+  if (inside(SELF(), proj)) {
+    try { process.stdout.write(execFileSync(process.execPath, [path.join(dir, "html-qa.mjs"), "note"], { cwd: proj, encoding: "utf8", timeout: 15_000 })); }
+    catch { for (const l of addAgentNote(proj, dir)) out(l); }
   }
   return 0;
 }
