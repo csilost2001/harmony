@@ -1224,6 +1224,12 @@ Screen JSON に `layout` がある場合、画面の構造はこれに従う。�
 `type: "component"` の部品はプロジェクト独自部品の参照: `layout-components.json` の定義を `args` で展開した部品の木として扱い、
 同じ定義を使う箇所は再利用可能なコンポーネントとして 1 回だけ生成する ([docs/spec/layout-components.md](../../docs/spec/layout-components.md))。
 
+**手書きの部品** (定義に `implementation: { kind: "handwritten", module, export? }` がある独自部品。#1659): 部品の木 (`nodes`) から生成**しない** (`nodes` は画面デザイナでの仮の見た目)。代わりに、
+- React: `import { <export> } from '<module からの相対の道>'` (`export` が無ければ `import <PascalCase(id)> from '...'`) をして、参照部品の位置に `<X {...args} />` を置く。`args` は差し込み口の値 (`item` は画面項目の値・`text` は文言・`screen` は遷移先の道)
+- Thymeleaf: `th:replace="~{<module から .html を除いた道> :: <export か id>}"` で断片を差し込み、差し込み口は断片の引数にする
+- `module` の置き場所のファイルは、生成でも再生成でも**作らない・上書きしない**。無ければ最終レポートに「手書きの部品 <module> を用意すること」と挙げる (仮の空の部品を作るのは、利用者が頼んだときだけ)
+- 点検 (`bad-implementation`): 置き場所が無い・絶対の道や URL・アプリの外 (`..`)・`export` が名前の形でない。誤りがあれば、その部品を生成せず最終レポートに挙げる
+
 `layout.nodes` を上から順に、入れ子のまま次のように出力する。部品が参照する項目 (`itemRef`) の定義は `items[]` から取る。
 
 | 部品 | Thymeleaf (Bootstrap) | React (Tailwind) |

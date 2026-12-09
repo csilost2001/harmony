@@ -579,6 +579,7 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 /* キャンバス上の参照部品 (定義を展開して表示。中の部品は触れない) */
 .pv-component { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px dashed var(--pv-accent); border-radius: 6px; background: var(--pv-accent-soft); }
 .pv-component-head { font-size: calc(11px * var(--hm-font-scale)); color: var(--pv-accent); font-weight: 600; display: flex; align-items: center; gap: 4px; }
+.pv-handwritten { font-weight: 400; color: var(--pv-muted); }
 .sld-node.is-frozen { pointer-events: none; }
 .sld-node.is-frozen .pv-tab { pointer-events: auto; }
 .sld-modal-lg { width: min(1000px, 100%); }

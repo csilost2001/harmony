@@ -168,6 +168,34 @@ test.describe("プロジェクト独自部品", () => {
     await page.getByRole("button", { name: "閉じる", exact: true }).first().click();
   });
 
+  test("手書きの部品 (#1659): 印を付けて置き場所を入れると保存に載り、一覧に「手書き」、画面には「ここに手書きの部品が入ります」と出る @regression", async ({ page }) => {
+    await openDesigner(page, "inventory-list");
+    await page.getByTestId("layout-manage-components").click();
+    await page.getByTestId("component-new").click();
+    await page.getByTestId("component-new-label").fill("端末の表示");
+    await page.getByTestId("component-new-id").fill("console-view");
+    await page.getByTestId("component-new-submit").click();
+    const editor = page.getByTestId("component-editor");
+    await expect(editor).toBeVisible();
+    await editor.getByText("手書きの部品 (生成しない)").click();
+    await expect(editor.getByTestId("component-handwritten")).toBeChecked();
+    await editor.getByTestId("component-impl-module").fill("web/components/Console.tsx");
+    await editor.getByTestId("component-impl-module").blur();
+    await editor.getByTestId("component-impl-export").fill("Console");
+    await page.getByTestId("component-save").click();
+    await expect.poll(async () => (await readComponents()).components.find((c) => c.id === "console-view")?.["implementation" as never], { timeout: 10000 })
+      .toEqual({ kind: "handwritten", module: "web/components/Console.tsx", export: "Console" });
+    await page.getByTestId("component-close").click();
+    await expect(page.getByTestId("component-handwritten-console-view")).toHaveText("手書き");
+    await page.getByRole("button", { name: "閉じる", exact: true }).first().click();
+
+    // 画面に置くと、仮の見た目の代わりに「ここに手書きの部品が入ります」と出る (保存はしない)
+    await startEditing(page);
+    await page.getByTestId("layout-component-console-view").click();
+    await expect(page.getByTestId("pv-handwritten-slot")).toContainText("ここに手書きの部品が入ります");
+    await endEditing(page);
+  });
+
   test("「展開して通常の部品にする」で定義とのつながりを切れる。使用中の部品は確認して削除できる @regression", async ({ page }) => {
     await openDesigner(page, "inventory-list");
     await startEditing(page);

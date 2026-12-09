@@ -158,3 +158,21 @@ describe("renameLayoutItemRefs / 遷移先の存在確認", () => {
     expect(validateLayoutWithComponents({ version: 1, nodes }, [{ id: "k" }], [searchBox]).some((i) => i.code === "missing-screen")).toBe(false); // 一覧が無ければ確認しない
   });
 });
+
+describe("手書きの部品 (implementation。#1659)", () => {
+  const hand = (impl: Record<string, unknown>): LayoutComponentDef => ({ id: "console", label: "端末の表示", params: [{ id: "runId", label: "実行", kind: "item" }], nodes: [], implementation: impl as unknown as LayoutComponentDef["implementation"] });
+  const codes = (d: LayoutComponentDef) => validateComponentDefs([d]).map((i) => `${i.severity}:${i.code}`);
+
+  it("置き場所が正しければ誤りは無く、差し込み口が仮の木で使われていなくても知らせない (部品の引数になる)", () => {
+    expect(codes(hand({ kind: "handwritten", module: "web/components/Console.tsx", export: "Console" }))).toEqual([]);
+    expect(codes(hand({ kind: "handwritten", module: "web/components/Console.tsx" }))).toEqual([]);
+    expect(codes({ ...hand({ kind: "handwritten", module: "x.tsx" }), implementation: undefined })).toContain("warning:unused-param"); // 手書きでなければ知らせる
+  });
+
+  it("置き場所が無い・絶対の道や URL・アプリの外・部品の名前の形の誤りは error", () => {
+    for (const bad of [{ module: "" }, { module: "/abs/Console.tsx" }, { module: "C:\\x\\Console.tsx" }, { module: "https://example.com/c.js" }, { module: "../outside/Console.tsx" }, { module: "web/c.tsx", export: "2bad" }]) {
+      expect(codes(hand({ kind: "handwritten", ...bad })), JSON.stringify(bad)).toContain("error:bad-implementation");
+    }
+  });
+});
+
