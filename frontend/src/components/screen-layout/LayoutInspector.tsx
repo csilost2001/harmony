@@ -43,6 +43,43 @@ export interface LayoutInspectorProps {
   paramChips?: LayoutComponentParam[];
   /** 画面項目の定義欄 (型・桁数等) を出さない (独自部品の定義編集では項目は差し込み口のため) */
   hideItemEditor?: boolean;
+  /** 画面の読み直しの間隔 (秒)。onRefreshIntervalChange があるときだけ「画面の設定」に出す (#1635) */
+  refreshIntervalSeconds?: number;
+  onRefreshIntervalChange?: (v: number | undefined) => void;
+}
+
+/** 読み直しの間隔の入力を数に直す。空欄・1 未満・整数でない値は「指定なし」(undefined)。 */
+export function parseRefreshInterval(raw: string): number | undefined {
+  const t = raw.trim();
+  if (t === "") return undefined;
+  const n = Number(t);
+  return Number.isInteger(n) && n >= 1 ? n : undefined;
+}
+
+/** 読み直しの間隔の欄。入力中は下書きを持ち、確定 (フォーカスを外す・Enter) で反映する */
+function RefreshIntervalField({ value, editable, onChange }: { value: number | undefined; editable: boolean; onChange: (v: number | undefined) => void }) {
+  const [draft, setDraft] = useState(value === undefined ? "" : String(value));
+  const [lastValue, setLastValue] = useState(value);
+  if (lastValue !== value) { setLastValue(value); setDraft(value === undefined ? "" : String(value)); }
+  const invalid = draft.trim() !== "" && parseRefreshInterval(draft) === undefined;
+  const done = () => {
+    if (invalid) return;
+    const v = parseRefreshInterval(draft);
+    if (v !== value) onChange(v);
+  };
+  return (
+    <div className="sld-row">
+      <label className="sld-field-label" htmlFor="sld-refresh-interval">読み直しの間隔 (秒)</label>
+      <input id="sld-refresh-interval" data-testid="screen-refresh-interval" type="number" min={1} step={1}
+        className="sld-input sld-num" value={draft} disabled={!editable} placeholder="例: 30"
+        aria-invalid={invalid || undefined}
+        onChange={(e) => setDraft(e.target.value)} onBlur={done}
+        onKeyDown={(e) => { if (e.key === "Enter") done(); }} />
+      {invalid
+        ? <p className="sld-hint sld-hint-error" role="alert">1 以上の整数で入れてください (空欄は読み直さない)</p>
+        : <p className="sld-hint">画面を開いている間、表示する値をこの間隔で読み直します。入力中の値は消しません。画面が見えていない間は止めます。空欄は読み直しません。</p>}
+    </div>
+  );
 }
 
 const PRIMITIVES: Array<[string, string]> = [
@@ -88,7 +125,7 @@ export function LayoutInspector(props: LayoutInspectorProps) {
   );
 }
 
-function ScreenPanel({ issues, onSelect, items, nodes }: LayoutInspectorProps) {
+function ScreenPanel({ issues, onSelect, items, nodes, editable, refreshIntervalSeconds, onRefreshIntervalChange }: LayoutInspectorProps) {
   const sev = { error: issues.filter((i) => i.severity === "error"), warning: issues.filter((i) => i.severity === "warning"), info: issues.filter((i) => i.severity === "info") };
   let count = 0;
   const walk = (ns: LayoutNode[]) => ns.forEach((n) => { count++; if (n.children) walk(n.children); });
@@ -103,6 +140,12 @@ function ScreenPanel({ issues, onSelect, items, nodes }: LayoutInspectorProps) {
         <div className={sev.warning.length ? "is-warning" : ""}><b>{sev.warning.length}</b><span>警告</span></div>
       </div>
       <p className="sld-hint">部品をクリックすると、ここで詳細と画面項目の定義を編集できます。</p>
+      {onRefreshIntervalChange && (
+        <>
+          <h2 className="sld-group-title">画面の設定</h2>
+          <RefreshIntervalField value={refreshIntervalSeconds} editable={editable} onChange={onRefreshIntervalChange} />
+        </>
+      )}
       {issues.length > 0 && <h2 className="sld-group-title">要確認</h2>}
       <ul className="sld-issues" data-testid="layout-issues">
         {[...sev.error, ...sev.warning, ...sev.info].map((i, k) => (

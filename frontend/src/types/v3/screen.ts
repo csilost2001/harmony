@@ -75,6 +75,8 @@ export interface Screen extends EntityMeta {
   kind: ScreenKind;
   /** URL ルーティングパス。例: `/customers`, `/customers/:id`, `/orders/new` */
   path: string;
+  /** 画面を開いている間、表示する値を読み直す間隔 (秒、1 以上)。未指定は読み直さない (#1635)。 */
+  refreshIntervalSeconds?: number;
   /** 認証要件。未指定は required 相当。 */
   auth?: "required" | "optional" | "none";
   /**
