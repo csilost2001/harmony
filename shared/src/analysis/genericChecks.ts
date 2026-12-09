@@ -185,7 +185,31 @@ function checkJob(g: G, warn: Warn, info: Warn): void {
     } else if (kind === "interval") {
       if (!ISO_DURATION.test(ex)) warn(`間隔「${ex}」が、ISO 8601 の期間 (例: PT15M) になっていません`);
     } else if (kind === "event" && !ex) warn("出来事を契機にするジョブに、出来事の名前 (expression) がありません");
+    else if ((kind === "startup" || kind === "stream") && ex) info(`${kind === "startup" ? "起動のとき" : "流れを受ける"}のジョブでは、式 (expression「${ex}」) は使いません`);
+    if ((kind === "startup" || kind === "stream") && str(s.timezone)) info(`${kind === "startup" ? "起動のとき" : "流れを受ける"}のジョブでは、タイムゾーン (timezone「${str(s.timezone)}」) は使いません`);
+    if (kind === "stream" && isRecord(g.retry)) info("流れを受けるジョブでは、再実行の方針 (retry) は使いません (切れたときのつなぎ直しは、生成するコードが受け持ちます)");
+    if (kind === "stream") checkStream(s, warn);
+    else if (s.systemRef !== undefined || s.path !== undefined || s.events !== undefined) info("つなぐ先 (systemRef・path)・出来事ごとの処理フロー (events) は、流れを受けるジョブ (stream) でだけ使います");
   }
   const r = isRecord(g.retry) ? g.retry : undefined;
   if (r && typeof r.maxAttempts === "number" && r.maxAttempts > 1 && (r.backoff === "fixed" || r.backoff === "exponential") && r.intervalSeconds === undefined) info("再実行の間隔の取り方を決めていますが、最初の間隔 (intervalSeconds) がありません");
+}
+
+/**
+ * 流れを受けるジョブ (#1632): つなぐ先と、出来事ごとの処理フロー。
+ * systemRef が外部システムの目録にあるかは見ない (点検の入力に、プロジェクト共通の目録が無いため。画面の選択肢で「目録に無い」と出す)。
+ * 空の名前 ("")・処理フローの無い項目は、スキーマの違反 (minLength / required) として出るので、ここでは空白だけの名前と重なりを見る
+ */
+function checkStream(s: Record<string, unknown>, warn: Warn): void {
+  if (!str(s.systemRef).trim()) warn("流れを受けるジョブに、つなぐ先の外部システム (systemRef) がありません");
+  if (!str(s.path).trim()) warn("流れを受けるジョブに、流れの道 (path。例: /v1/events/stream) がありません");
+  const events = Array.isArray(s.events) ? s.events.filter(isRecord) : [];
+  const seen = new Set<string>();
+  for (const e of events) {
+    const raw = str(e.event), name = raw.trim();
+    if (!name) { if (raw) warn("出来事ごとの処理フロー (events) に、出来事の名前 (event) が空白だけのものがあります"); continue; }
+    if (seen.has(name)) warn(`出来事「${name}」が、出来事ごとの処理フロー (events) に 2 度あります (どちらで動くか決まりません)`);
+    seen.add(name);
+    // 処理フローの有無は、スキーマの参照の宣言 (x-ref-kind) で integrity.ts が見る。空はスキーマの違反
+  }
 }

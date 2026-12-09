@@ -3,7 +3,7 @@
  * 共通の欄 (目的・責務・フィールド ほか) は GenericDefinitionEditor が持つ。仕様: docs/spec/generic-definition-layer.md §4.2.1
  */
 import { useState, type CSSProperties, type ReactNode } from "react";
-import type { GenericDefinition, GenericMeasure, GenericRetry, GenericSchedule, GenericState, GenericTransition } from "../../types/v3/generic-definition";
+import type { GenericDefinition, GenericMeasure, GenericRetry, GenericSchedule, GenericState, GenericStreamEvent, GenericTransition } from "../../types/v3/generic-definition";
 import { useWorkspaceReferences } from "../../hooks/useWorkspaceReferences";
 
 const input: CSSProperties = { width: "100%", border: "1px solid var(--hm-border-strong)", borderRadius: "4px", padding: "6px 10px", fontSize: "0.88rem" };
@@ -179,6 +179,48 @@ function RequirementSection({ def, updateDef, renderIssues }: Props) {
   );
 }
 
+/** 流れを受けるジョブ (#1632): つなぐ先 (外部システム・道) と、出来事ごとの処理フロー */
+function StreamFields({ s, setS }: { s: Partial<GenericSchedule>; setS: (patch: Partial<GenericSchedule>) => void }) {
+  const refs = useWorkspaceReferences();
+  const systems = refs.externalSystems ?? [];
+  const events = s.events ?? [];
+  const setEvents = (next: GenericStreamEvent[]) => setS({ events: next.length ? next : undefined });
+  return (
+    <div style={{ marginTop: "10px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "8px", maxWidth: "820px" }}>
+        <label>つなぐ先の外部システム
+          <select aria-label="つなぐ先の外部システム" value={s.systemRef ?? ""} onChange={(e) => setS({ systemRef: e.target.value || undefined })} style={input}>
+            <option value="">（選ぶ）</option>
+            {systems.map((x) => <option key={x.id} value={x.id}>{x.name ? `${x.name} (${x.id})` : x.id}</option>)}
+            {s.systemRef && !systems.some((x) => x.id === s.systemRef) && <option value={s.systemRef}>{s.systemRef} (目録に無い)</option>}
+          </select>
+        </label>
+        <label>流れの道<input aria-label="流れの道" value={s.path ?? ""} onChange={(e) => setS({ path: e.target.value || undefined })} style={input} placeholder="例: /v1/events/stream" /></label>
+      </div>
+      <p style={{ margin: "6px 0", color: "var(--hm-fg-muted)" }}>外部システムはプロジェクト共通の目録 (catalogs/external.json) から選びます。切れたら、間隔を延ばしながらつなぎ直します。下の表に無い出来事は、上の「実行する処理フロー」が受けます。</p>
+      <table aria-label="出来事ごとの処理フロー" style={{ width: "100%", maxWidth: "820px", borderCollapse: "collapse" }} data-testid="gd-stream-events">
+        <thead><tr><th style={{ textAlign: "left" }}>出来事の名前</th><th style={{ textAlign: "left" }}>動かす処理フロー</th><th /></tr></thead>
+        <tbody>
+          {events.map((ev, i) => (
+            <tr key={i}>
+              <td style={td}><input aria-label={`出来事の名前 ${i + 1}`} value={ev.event} onChange={(e) => setEvents(events.map((x, j) => (j === i ? { ...x, event: e.target.value } : x)))} style={input} placeholder="例: task.completed" /></td>
+              <td style={td}>
+                <select aria-label={`出来事の処理フロー ${i + 1}`} value={ev.processFlowId} onChange={(e) => setEvents(events.map((x, j) => (j === i ? { ...x, processFlowId: e.target.value } : x)))} style={input}>
+                  <option value="">（選ぶ）</option>
+                  {refs.processFlows.map((f) => <option key={f.id} value={f.id}>{f.name} ({f.id})</option>)}
+                  {ev.processFlowId && !refs.processFlows.some((f) => f.id === ev.processFlowId) && <option value={ev.processFlowId}>{ev.processFlowId} (見つからない)</option>}
+                </select>
+              </td>
+              <td style={td}><button type="button" className="btn btn-outline-secondary btn-sm" aria-label={`出来事 ${i + 1} を削除`} onClick={() => setEvents(events.filter((_, j) => j !== i))}>削除</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <button type="button" className="btn btn-outline-primary btn-sm" style={{ marginTop: "6px" }} data-testid="gd-add-stream-event" onClick={() => setEvents([...events, { event: "", processFlowId: "" }])}>+ 出来事を足す</button>
+    </div>
+  );
+}
+
 function JobSection({ def, updateDef, renderIssues }: Props) {
   const refs = useWorkspaceReferences();
   const s: Partial<GenericSchedule> = def.schedule ?? {};
@@ -191,14 +233,17 @@ function JobSection({ def, updateDef, renderIssues }: Props) {
         {renderIssues(["schedule", "processFlowId"])}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "8px", maxWidth: "820px" }}>
           <label>種類
-            <select aria-label="実行の種類" value={s.kind ?? ""} onChange={(e) => setS({ kind: e.target.value as GenericSchedule["kind"], expression: undefined })} style={input}>
+            <select aria-label="実行の種類" value={s.kind ?? ""} onChange={(e) => { const kind = e.target.value as GenericSchedule["kind"]; setS({ kind, expression: undefined, ...(kind === "startup" || kind === "stream" ? { timezone: undefined } : {}), ...(kind !== "stream" ? { systemRef: undefined, path: undefined, events: undefined } : {}) }); }} style={input}>
               {!s.kind && <option value="">（選ぶ）</option>}
               <option value="cron">cron (時刻の式)</option><option value="interval">interval (一定の間隔)</option><option value="event">event (出来事を契機に)</option><option value="manual">manual (手で起動)</option>
+              <option value="startup">startup (起動のときに 1 度)</option><option value="stream">stream (外の流れを受け続ける)</option>
             </select>
           </label>
-          <label>式・間隔・出来事<input aria-label="実行の式" value={s.expression ?? ""} onChange={(e) => setS({ expression: e.target.value || undefined })} style={input} placeholder="例: 0 2 * * *" /></label>
-          <label>タイムゾーン<input aria-label="タイムゾーン" value={s.timezone ?? ""} onChange={(e) => setS({ timezone: e.target.value || undefined })} style={input} placeholder="例: Asia/Tokyo" /></label>
+          {s.kind !== "startup" && s.kind !== "stream" && <label>式・間隔・出来事<input aria-label="実行の式" value={s.expression ?? ""} onChange={(e) => setS({ expression: e.target.value || undefined })} style={input} placeholder="例: 0 2 * * *" /></label>}
+          {s.kind !== "startup" && s.kind !== "stream" && <label>タイムゾーン<input aria-label="タイムゾーン" value={s.timezone ?? ""} onChange={(e) => setS({ timezone: e.target.value || undefined })} style={input} placeholder="例: Asia/Tokyo" /></label>}
         </div>
+        {s.kind === "startup" && <p style={{ margin: "8px 0 0", color: "var(--hm-fg-muted)" }}>アプリが起動したときに 1 度だけ動きます (上がり直したときの突き合わせ・後片付けなど)。</p>}
+        {s.kind === "stream" && <StreamFields s={s} setS={setS} />}
         <label style={{ display: "block", marginTop: "10px", maxWidth: "420px" }}>実行する処理フロー
           <select aria-label="実行する処理フロー" value={def.processFlowId ?? ""} onChange={(e) => updateDef((p) => ({ ...p, processFlowId: e.target.value || undefined }))} style={input}>
             <option value="">（選ぶ）</option>

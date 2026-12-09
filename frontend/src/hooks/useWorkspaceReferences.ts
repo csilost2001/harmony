@@ -122,6 +122,10 @@ export function useWorkspaceReferences(): WorkspaceRefs {
         events: Object.keys(projectCatalogs?.events ?? {}).map((topic) => ({
           topic,
         })),
+        externalSystems: Object.entries(projectCatalogs?.externalSystems ?? {}).map(([id, v]) => ({
+          id,
+          name: (v as { name?: string } | undefined)?.name,
+        })),
       });
     })().catch(() => {
       // ロード失敗時は空のまま (UI は degraded state で動作継続)

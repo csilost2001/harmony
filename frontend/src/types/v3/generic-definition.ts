@@ -97,9 +97,22 @@ export interface GenericMeasure {
 
 /** ジョブの実行の時刻 (job-definition) */
 export interface GenericSchedule {
-  kind: "cron" | "interval" | "event" | "manual";
+  /** startup = アプリの起動のときに 1 度 (#1633) / stream = 外の流れ (SSE) につなぎ続ける (#1632) */
+  kind: "cron" | "interval" | "event" | "manual" | "startup" | "stream";
   expression?: string;
   timezone?: string;
+  /** stream のつなぐ先 (外部システムの目録のキー) */
+  systemRef?: string;
+  /** stream の流れの道 (baseUrl からの相対) */
+  path?: string;
+  /** stream で、出来事の名前ごとに動かす処理フロー (無い名前はジョブの processFlowId) */
+  events?: GenericStreamEvent[];
+}
+
+/** stream の出来事 1 つと、それを受ける処理フロー */
+export interface GenericStreamEvent {
+  event: string;
+  processFlowId: string;
 }
 
 /** ジョブの再実行の方針 (job-definition) */

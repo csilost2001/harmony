@@ -16,7 +16,7 @@
     "view",
     "viewDefinition"
   ],
-  "count": 72,
+  "count": 73,
   "refs": [
     {
       "schema": "common",
@@ -247,6 +247,13 @@
       "def": "GenericTransition",
       "property": "actionId",
       "refKind": "action",
+      "many": false
+    },
+    {
+      "schema": "generic-definition",
+      "def": "GenericSchedule",
+      "property": "processFlowId",
+      "refKind": "processFlow",
       "many": false
     },
     {
