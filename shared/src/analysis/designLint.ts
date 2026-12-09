@@ -13,6 +13,7 @@
  * - 式の欄に、式の言語にない関数を書いている (SQL の `COALESCE(...)` など。#1598)
  * - DB アクセスの SQL の中に、JavaScript の式 (`.map(` などの一覧の関数) を書いている (#1598)
  * - アクションの入力のうち、どの工程からも読まれていないもの (info)
+ * - 設定の目録 (設定のテーブルの seed-data) のキーから作れない `@setting.<名前>` (#1648)
  *
  * 純粋関数で、書き込まない。仕様: docs/spec/design-check.md
  */
@@ -172,6 +173,43 @@ function tableIssues(t: DocTable, tableById: Map<string, DocTable>, out: DocIssu
   });
 }
 
+/**
+ * 設定のキーから、式の `@setting.<名前>` の名前を作る (#1648。決まりは 1 つ)。
+ * キーを `.` で区切り、最初の部分はそのまま、2 つ目からは先頭の 1 字だけを大文字にしてつなぐ (残りの字はそのまま)。
+ * 例: `retry.max` → `retryMax` / `agent.propose.perCard` → `agentProposePerCard` / `usage.stop.fiveHourPct` → `usageStopFiveHourPct`
+ */
+export function settingExpressionName(key: string): string {
+  return key.split(".").filter(Boolean).map((p, i) => (i === 0 ? p : p.charAt(0).toUpperCase() + p.slice(1))).join("");
+}
+
+/** 設定のテーブル (物理名か id が `setting` / `settings`) の目録 (seed-data の `key` 欄) から、式の名前 → キーの表を作る。目録がなければ null (突き合わせない) */
+function settingCatalog(input: DesignDocInput): Map<string, string> | null {
+  const tables = new Map(input.tables.map((t) => [t.id, t] as const));
+  let found = false;
+  const names = new Map<string, string>();
+  for (const g of input.genericDefinitions ?? []) {
+    if (g.kind !== "seed-data" || typeof g.tableId !== "string" || !Array.isArray(g.rows)) continue;
+    const t = tables.get(g.tableId);
+    if (!/^settings?$/i.test(t?.physicalName ?? g.tableId) && !/^settings?$/i.test(g.tableId)) continue;
+    found = true;
+    const keyCols = new Set(["key"]);
+    for (const c of t?.columns ?? []) if (c.physicalName === "key" && c.id) keyCols.add(c.id);
+    for (const r of g.rows as unknown[]) {
+      if (!isRecord(r)) continue;
+      const col = [...keyCols].find((c) => typeof r[c] === "string");
+      if (col) names.set(settingExpressionName(r[col] as string), r[col] as string);
+    }
+  }
+  return found ? names : null;
+}
+
+/** JSON の中の、文字列の値をすべて集める */
+function* stringsOf(node: unknown): Generator<string> {
+  if (typeof node === "string") yield node;
+  else if (Array.isArray(node)) for (const n of node) yield* stringsOf(n);
+  else if (isRecord(node)) for (const v of Object.values(node)) yield* stringsOf(v);
+}
+
 export function checkDesignLint(input: DesignDocInput): DocIssue[] {
   const out: DocIssue[] = [];
   const tableById = new Map(input.tables.map((t) => [t.id, t] as const));
@@ -248,6 +286,22 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
             if (!read) out.push({ severity: "info", section: sec, message: `アクション ${a.id ?? "?"} の入力「${i.name}」は、どの工程からも読まれていません。要らなければ消し、使うなら工程で @inputs.${i.name} として読んでください`, ref });
           }
         }
+      }
+    }
+  }
+
+  // ── 設定の参照 (@setting.<名前>) ──
+  const catalog = settingCatalog(input);
+  if (catalog) {
+    const keys = [...catalog.values()];
+    const squash = (x: string): string => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+    for (const f of input.flows) {
+      const used = new Set<string>();
+      for (const str of stringsOf(f)) for (const m of str.matchAll(/@setting\.([A-Za-z_]\w*)/g)) used.add(m[1]);
+      for (const name of used) {
+        if (catalog.has(name)) continue;
+        const near = keys.find((k) => squash(k).endsWith(squash(name)) || squash(name).endsWith(squash(k)));
+        out.push({ severity: "warning", section: `処理フロー ${f.meta.name ?? f.meta.id}`, message: `式の「@setting.${name}」は、設定の目録 (seed-data のキー) から作れません。名前は、キーの . のあとの先頭を大文字にしてつなぎます (agent.propose.perCard → @setting.agentProposePerCard)。${near ? `近いキー: 「${near}」→ @setting.${settingExpressionName(near)}` : "キーを目録に足すか、式の名前を直してください"}`, ref: { kind: "processFlow", id: f.meta.id } });
       }
     }
   }
