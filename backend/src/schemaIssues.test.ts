@@ -46,6 +46,44 @@ describe("スキーマ違反の要確認", () => {
   });
 });
 
+describe("画面・テーブル・処理フロー以外の設計のスキーマ (#1638)", () => {
+  const ex = (p: string) => path.resolve(__dirname, "../../examples/retail/harmony", p);
+  const put = async (rel: string, data: unknown) => {
+    await fs.mkdir(path.dirname(path.join(ROOT, "harmony", rel)), { recursive: true });
+    await fs.writeFile(path.join(ROOT, "harmony", rel), JSON.stringify(data));
+  };
+  const firstJson = async (dir: string) => JSON.parse(await fs.readFile(ex(`${dir}/${(await fs.readdir(ex(dir))).filter((f) => f.endsWith(".json")).sort()[0]}`), "utf-8"));
+  afterAll(async () => {
+    for (const d of ["view-definitions", "generic-definitions", "business-flows"]) await fs.rm(path.join(ROOT, "harmony", d), { recursive: true, force: true });
+  });
+
+  it("見本の形のままなら、違反は出ない", async () => {
+    await put("view-definitions/v.json", await firstJson("view-definitions"));
+    await put("generic-definitions/job-definition/j.json", await firstJson("generic-definitions/job-definition"));
+    await put("business-flows/b.json", await firstJson("business-flows"));
+    expect(await collectSchemaIssues(ROOT)).toEqual([]);
+  });
+
+  it("ビュー定義の並びの既定を direction で書くと、違反として出る (order が正しい)", async () => {
+    const v = await firstJson("view-definitions");
+    v.sortDefaults = [{ columnName: "x", direction: "asc" }];
+    await put("view-definitions/v.json", v);
+    const issues = await collectSchemaIssues(ROOT);
+    expect(issues.some((i) => i.section.startsWith("ビュー定義") && i.message.includes("direction"))).toBe(true);
+    expect(issues.every((i) => i.severity === "warning")).toBe(true);
+    await put("view-definitions/v.json", await firstJson("view-definitions"));
+  });
+
+  it("汎用定義は、種類ごとのスキーマで検査され、知らない種類 (フォルダ名) も知らせる", async () => {
+    const j = await firstJson("generic-definitions/job-definition");
+    await put("generic-definitions/job-definition/j.json", { ...j, schedule: { kind: "sometimes" } });
+    await put("generic-definitions/job-defintion/typo.json", j);
+    const issues = await collectSchemaIssues(ROOT);
+    expect(issues.some((i) => i.section === `汎用定義 job-definition/${j.name}`)).toBe(true);
+    expect(issues.some((i) => i.section.startsWith("汎用定義 job-defintion/") && i.message.includes("スキーマがありません"))).toBe(true);
+  });
+});
+
 describe("工程の入れ子 (subSteps) のスキーマ (#1487)", () => {
   const load = async () => JSON.parse(await fs.readFile(path.resolve(__dirname, "../../examples/retail/harmony/process-flows/order-confirm.json"), "utf-8"));
 

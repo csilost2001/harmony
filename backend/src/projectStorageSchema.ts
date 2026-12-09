@@ -138,7 +138,72 @@ export async function validateEntitySchema(kind: EntityKind, data: unknown): Pro
   return selectAjvErrors(kind === "processFlow" ? await refineStepErrors(data as Record<string, unknown>, errors) : errors);
 }
 
-const STEP_LIST_KEYS = ["steps", "subSteps", "onCommit", "onRollback", "onApproved", "onRejected", "onTimeout"] as const;
+/**
+ * 画面・テーブル・処理フロー以外の設計 (ファイル 1 つが 1 件) の種類 → スキーマのファイル (#1638)。
+ * 点検 (check_design / check-design.mjs) は、これらもスキーマで検査する。
+ */
+export const DOC_SCHEMA_FILES = {
+  sequence: "sequence.v3.schema.json",
+  view: "view.v3.schema.json",
+  viewDefinition: "view-definition.v3.schema.json",
+  pageLayout: "page-layout.v3.schema.json",
+  businessFlow: "business-flow.v3.schema.json",
+  report: "report.v3.schema.json",
+} as const;
+export type DocSchemaKind = keyof typeof DOC_SCHEMA_FILES;
+
+const _schemaIdByFile = new Map<string, string>();
+let _allSchemasRegistered = false;
+/** schemas/v3 と schemas/v3/generic-definitions のスキーマをすべて登録する (同じ $id は登録し直さない) */
+async function ensureAllSchemasRegistered(): Promise<void> {
+  if (_allSchemasRegistered) return;
+  await ensureV3SchemasRegistered();
+  for (const sub of ["", "generic-definitions"]) {
+    const dir = path.join(SCHEMAS_DIR, "v3", sub);
+    for (const f of (await fs.readdir(dir)).filter((n) => n.endsWith(".schema.json")).sort()) {
+      const schema = JSON.parse(await fs.readFile(path.join(dir, f), "utf-8")) as { $id?: string };
+      if (!schema.$id) continue;
+      _schemaIdByFile.set(sub ? `${sub}/${f}` : f, schema.$id);
+      if (!_ajv.getSchema(schema.$id)) _ajv.addSchema(schema);
+    }
+  }
+  _allSchemasRegistered = true;
+}
+
+async function validateBySchemaFile(file: string, data: unknown): Promise<ErrorObject[] | null> {
+  await ensureAllSchemasRegistered();
+  const id = _schemaIdByFile.get(file);
+  const validate = id ? _ajv.getSchema(id) : undefined;
+  if (!validate) return null;
+  return validate(data) ? [] : [...(validate.errors ?? [])];
+}
+
+/** シーケンス・DB ビュー・ビュー定義・ページレイアウト・業務フロー・帳票を、スキーマで検査する (読み取りだけ) */
+export async function validateDocSchema(kind: DocSchemaKind, data: unknown): Promise<ErrorObject[]> {
+  if (typeof data !== "object" || data === null || Array.isArray(data)) return [];
+  return selectAjvErrors((await validateBySchemaFile(DOC_SCHEMA_FILES[kind], data)) ?? []);
+}
+
+/**
+ * 汎用定義を、共通の形 (generic-definition.v3) と種類ごとのスキーマの両方で検査する (読み取りだけ)。
+ * 種類 (フォルダの名前) のスキーマが無ければ null (知らない種類)。
+ */
+export async function validateGenericDefinitionSchema(kind: string, data: unknown): Promise<ErrorObject[] | null> {
+  if (typeof data !== "object" || data === null || Array.isArray(data)) return [];
+  const own = await validateBySchemaFile(`generic-definitions/${kind}.v3.schema.json`, data);
+  if (own === null) return null;
+  const parent = (await validateBySchemaFile("generic-definition.v3.schema.json", data)) ?? [];
+  const seen = new Set<string>();
+  const merged = [...parent, ...own].filter((e) => {
+    const key = `${e.instancePath}|${e.keyword}|${JSON.stringify(e.params)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return selectAjvErrors(merged);
+}
+
+const STEP_LIST_KEYS =["steps", "subSteps", "onCommit", "onRollback", "onApproved", "onRejected", "onTimeout"] as const;
 
 /** 処理フローの全工程を (JSON ポインタ, 工程) で集める。入れ子の置き場所はすべて (shared の stepChildLists と同じ) */
 function collectStepSubjects(doc: Record<string, unknown>): Array<{ path: string; step: Record<string, unknown> }> {

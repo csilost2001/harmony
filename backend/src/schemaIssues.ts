@@ -8,7 +8,9 @@ import { scanWorkspaceHealth } from "./workspaceHealth.js";
 import { readProjectWithUnregistered } from "./registryMerge.js";
 import { describeAjvError } from "./ajvMessages.js";
 import path from "node:path";
-import { entityDirOf, harmonyFile, listAllTables, listProcessFlows, readScreenEntity, resolveDataRoot, validateEntitySchema } from "./projectStorage.js";
+import fs from "node:fs/promises";
+import { entityDirOf, harmonyFile, listAllTables, listProcessFlows, readScreenEntity, resolveDataRoot, validateDocSchema, validateEntitySchema, validateGenericDefinitionSchema, type DocSchemaKind } from "./projectStorage.js";
+import { readJSON } from "./storageCore.js";
 import { createFileMemo } from "./fileMemo.js";
 import { readCheckSettings } from "./designCheckSettings.js";
 import { sanitizeBusinessFlow, sanitizeReport, shapeProblems } from "@harmony/shared";
@@ -54,6 +56,59 @@ async function computeSchemaIssues(root: string): Promise<SchemaIssue[]> {
     if (isRecord(f) && isRecord(f.meta) && typeof f.meta.id === "string") {
       const id = f.meta.id;
       out.push(...await issueMemo.get(fileOf("processFlow", id), () => issuesOf("processFlow", "処理フロー", id, f.meta && isRecord(f.meta) ? f.meta.name as string | undefined : undefined, f)));
+    }
+  }
+  out.push(...await computeOtherSchemaIssues(dataRoot));
+  return out;
+}
+
+/** 画面・テーブル・処理フロー以外の設計 (#1638)。種類 → フォルダ・表示名 */
+const OTHER_DOCS: Array<{ kind: DocSchemaKind; dir: string; label: string; ref?: "businessFlow" | "report" }> = [
+  { kind: "sequence", dir: "sequences", label: "シーケンス" },
+  { kind: "view", dir: "views", label: "DB ビュー" },
+  { kind: "viewDefinition", dir: "view-definitions", label: "ビュー定義" },
+  { kind: "pageLayout", dir: "page-layouts", label: "ページレイアウト" },
+  { kind: "businessFlow", dir: "business-flows", label: "業務フロー", ref: "businessFlow" },
+  { kind: "report", dir: "reports", label: "帳票", ref: "report" },
+];
+
+const listJsonFiles = async (dir: string): Promise<string[]> => {
+  try { return (await fs.readdir(dir)).filter((f) => f.endsWith(".json")).sort().map((f) => path.join(dir, f)); } catch { return []; }
+};
+
+/**
+ * シーケンス・DB ビュー・ビュー定義・ページレイアウト・業務フロー・帳票・汎用定義のスキーマ違反 (#1638)。
+ * ファイルを読むだけ (原本は書き換えない)。読めない (壊れた) ファイルは、ファイルの健全性の検査が出すので、ここでは飛ばす。
+ */
+async function computeOtherSchemaIssues(dataRoot: string): Promise<SchemaIssue[]> {
+  const out: SchemaIssue[] = [];
+  const nameOf = (d: Record<string, unknown>, fallback: string) => typeof d.name === "string" && d.name ? d.name : typeof d.id === "string" && d.id ? d.id : fallback;
+  for (const o of OTHER_DOCS) {
+    for (const file of await listJsonFiles(path.join(dataRoot, o.dir))) {
+      out.push(...await issueMemo.get(file, async () => {
+        const d = await readJSON<unknown>(file).catch(() => null);
+        if (!isRecord(d)) return [];
+        const id = typeof d.id === "string" ? d.id : path.basename(file, ".json");
+        return (await validateDocSchema(o.kind, d)).map((err) => ({
+          severity: "warning" as const, section: `${o.label} ${nameOf(d, id)}`, message: `スキーマ: ${describeAjvError(err)}`,
+          ...(o.ref ? { ref: { kind: o.ref, id } } : {}),
+        }));
+      }));
+    }
+  }
+  const genRoot = path.join(dataRoot, "generic-definitions");
+  let kinds: string[] = [];
+  try { kinds = (await fs.readdir(genRoot, { withFileTypes: true })).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => e.name).sort(); } catch { /* 汎用定義なし */ }
+  for (const kind of kinds) {
+    for (const file of await listJsonFiles(path.join(genRoot, kind))) {
+      out.push(...await issueMemo.get(file, async () => {
+        const d = await readJSON<unknown>(file).catch(() => null);
+        if (!isRecord(d)) return [];
+        const section = `汎用定義 ${kind}/${nameOf(d, path.basename(file, ".json"))}`;
+        const errs = await validateGenericDefinitionSchema(kind, d);
+        if (errs === null) return [{ severity: "warning" as const, section, message: `スキーマ: 汎用定義の種類「${kind}」(フォルダの名前) のスキーマがありません。種類の綴りを確かめてください` }];
+        return errs.map((err) => ({ severity: "warning" as const, section, message: `スキーマ: ${describeAjvError(err)}` }));
+      }));
     }
   }
   return out;

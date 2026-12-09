@@ -38,7 +38,7 @@ schema 変更は schema ガバナンス (#511) の対象であり、AI エージ
 
 保存時に検出した違反は、保存失敗ではなく validation 結果として保持し、一覧・カード・編集画面で可視化する。
 
-設計の原本が schema に合っていない点は、**読み込み時に backend が計算して「要確認」に出す** (`collectSchemaIssues`: 画面・テーブル・処理フロー。本文は日本語で、「スキーマ: 『/columns』の件数が少なすぎます (1 件以上)」のように何がどう違うかを示す)。ダッシュボードの「設計の要確認」・設計書の要確認事項・MCP `designer__check_design` に載る。**原本には書き込まない** (以前は保存のたびに `authoring.markers` へ `kind: "validator"` の警告を書き込んでいたが、機械が出した警告で原本と差分が汚れ、直しても残るため廃止した)。保存時に、過去に書き込まれた validator マーカーは取り除く (人・AI のマーカーは残す)。検査コードは `backend/src/schemaIssues.ts` / `ajvMessages.ts`。CLI の `npm run check:design` は backend を通さないため、この検査を含まない
+設計の原本が schema に合っていない点は、**読み込み時に backend が計算して「要確認」に出す** (`collectSchemaIssues`: 画面・テーブル・処理フロー・シーケンス・DB ビュー・ビュー定義・ページレイアウト・業務フロー・帳票・汎用定義 (共通の形と種類ごとのスキーマ。知らない種類のフォルダも知らせる)。本文は日本語で、「スキーマ: 『/columns』の件数が少なすぎます (1 件以上)」のように何がどう違うかを示す)。ダッシュボードの「設計の要確認」・設計書の要確認事項・MCP `designer__check_design` に載る。**原本には書き込まない** (以前は保存のたびに `authoring.markers` へ `kind: "validator"` の警告を書き込んでいたが、機械が出した警告で原本と差分が汚れ、直しても残るため廃止した)。保存時に、過去に書き込まれた validator マーカーは取り除く (人・AI のマーカーは残す)。検査コードは `backend/src/schemaIssues.ts` / `ajvMessages.ts`。CLI の `npm run check:design` も同じ検査 (`backend/src/schemaIssues.ts`) を呼ぶので、生成したファイルを直接置いたワークスペースでも違反が分かる (#1638。`--no-schema` で外せる)
 
 ### 2.3 読み込み時に検証
 
