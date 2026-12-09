@@ -200,7 +200,11 @@ export interface TechStackFrontend {
 /** 認証方式 (techStack.auth サブオブジェクト)。 */
 export interface TechStackAuth {
   /** 認証方式。 */
-  method?: "jwt" | "session" | "oauth2" | "saml" | "none";
+  method?: "jwt" | "session" | "oauth2" | "saml" | "signedHeader" | "none";
+  /** method=signedHeader: 前段が印を載せるヘッダーの名前 (例: Tsunagi-Identity)。#1634 */
+  headerName?: string;
+  /** method=signedHeader: 印を確かめる公開鍵 (JWKS) の置き場所 (https の URL かファイルの道)。#1634 */
+  jwks?: string;
 }
 
 /** デプロイターゲット (techStack.deployment サブオブジェクト)。 */

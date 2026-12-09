@@ -153,9 +153,19 @@
           "properties": {
             "method": {
               "type": "string",
-              "enum": ["jwt", "session", "oauth2", "saml", "none"],
+              "enum": ["jwt", "session", "oauth2", "saml", "signedHeader", "none"],
               "default": "session",
-              "description": "AI コード生成時のターゲット指定。認証方式。"
+              "description": "AI コード生成時のターゲット指定。認証方式。signedHeader = 前段 (逆プロキシ) が要求ごとに付ける署名つきの印 (JWT) で、人とアプリを見分ける (#1634)。"
+            },
+            "headerName": {
+              "type": "string",
+              "minLength": 1,
+              "description": "method=signedHeader: 前段が印を載せるヘッダーの名前 (例: Tsunagi-Identity) (#1634)。"
+            },
+            "jwks": {
+              "type": "string",
+              "minLength": 1,
+              "description": "method=signedHeader: 印を確かめる公開鍵 (JWKS) の置き場所。https の URL か、ファイルの道 (#1634)。"
             }
           }
         },

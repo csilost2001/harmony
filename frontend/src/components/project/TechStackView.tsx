@@ -358,15 +358,46 @@ function AuthPanel({
       <RadioGroup
         name="auth-method"
         value={value.method ?? "session"}
-        onChange={(v) => onChange({ ...value, method: v as TechStackAuth["method"] })}
+        onChange={(v) => {
+          // 前段の署名つきの印をやめたら、その方式だけの欄 (隠れる) も消す
+          const { headerName: _h, jwks: _j, ...rest } = value;
+          onChange(v === "signedHeader" ? { ...value, method: v } : { ...rest, method: v as TechStackAuth["method"] });
+        }}
         options={[
           { value: "session", label: "セッション認証", description: "サーバサイドセッション (Spring Security 等)" },
           { value: "jwt",     label: "JWT",            description: "JSON Web Token (Stateless)" },
           { value: "oauth2",  label: "OAuth 2.0",      description: "外部 IdP 連携 (Google, GitHub 等)" },
           { value: "saml",    label: "SAML",           description: "エンタープライズ SSO" },
+          { value: "signedHeader", label: "前段の署名つきの印", description: "逆プロキシが要求ごとに付ける署名つきのヘッダー (JWT) で、人とアプリを見分ける" },
           { value: "none",    label: "なし",            description: "認証不要" },
         ]}
       />
+      {value.method === "signedHeader" && (
+        <div style={{ display: "grid", gap: 8, marginTop: 12, maxWidth: 560 }}>
+          <label>
+            印を載せるヘッダーの名前
+            <input
+              className="form-control form-control-sm"
+              aria-label="印を載せるヘッダーの名前"
+              value={value.headerName ?? ""}
+              onChange={(e) => onChange({ ...value, headerName: e.target.value || undefined })}
+              onBlur={(e) => onChange({ ...value, headerName: e.target.value.trim() || undefined })}
+              placeholder="例: Tsunagi-Identity"
+            />
+          </label>
+          <label>
+            公開鍵 (JWKS) の置き場所
+            <input
+              className="form-control form-control-sm"
+              aria-label="公開鍵 (JWKS) の置き場所"
+              value={value.jwks ?? ""}
+              onChange={(e) => onChange({ ...value, jwks: e.target.value || undefined })}
+              onBlur={(e) => onChange({ ...value, jwks: e.target.value.trim() || undefined })}
+              placeholder="例: https://auth.example/.well-known/jwks.json か /etc/app/jwks.json"
+            />
+          </label>
+        </div>
+      )}
     </div>
   );
 }

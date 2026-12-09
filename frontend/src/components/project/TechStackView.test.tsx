@@ -196,3 +196,30 @@ describe("ORM の選択 (#1560)", () => {
     expect(saveTechStackMock.mock.calls[0][0]).toMatchObject({ backend: { language: "typescript", framework: "nestjs", orm: "prisma" } });
   });
 });
+
+describe("認証: 前段の署名つきの印 (#1634)", () => {
+  beforeEach(() => { saveTechStackMock.mockReset(); saveTechStackMock.mockResolvedValue(undefined); });
+  const method = (c: HTMLElement, v: string) => c.querySelector(`input[name="auth-method"][value="${v}"]`) as HTMLInputElement;
+
+  it("選ぶとヘッダー名と公開鍵の置き場所を入れられ、保存に載る。ほかの方式に戻すと、その欄は消える", async () => {
+    loadRawProjectMock.mockResolvedValue({ techStack: {} });
+    const { container, findByRole, getByLabelText, queryByLabelText, getByRole } = render(<TechStackView />);
+    fireEvent.click(await findByRole("button", { name: /認証/ }));
+    expect(queryByLabelText("印を載せるヘッダーの名前")).toBeNull();
+    fireEvent.click(method(container, "signedHeader"));
+    fireEvent.change(getByLabelText("印を載せるヘッダーの名前"), { target: { value: " Tsunagi-Identity " } });
+    fireEvent.blur(getByLabelText("印を載せるヘッダーの名前")); // 前後の空白は、欄を離れたときに取る
+    // 打っている途中の空白は消さない (空白を含むファイルの道を入れられる)
+    fireEvent.change(getByLabelText("公開鍵 (JWKS) の置き場所"), { target: { value: "/opt/my " } });
+    expect((getByLabelText("公開鍵 (JWKS) の置き場所") as HTMLInputElement).value).toBe("/opt/my ");
+    fireEvent.change(getByLabelText("公開鍵 (JWKS) の置き場所"), { target: { value: "/etc/tsunagi/identity/jwks.json" } });
+    fireEvent.click(getByRole("button", { name: /保存/ }));
+    await waitFor(() => expect(saveTechStackMock).toHaveBeenCalledTimes(1));
+    expect(saveTechStackMock.mock.calls[0][0]).toMatchObject({ auth: { method: "signedHeader", headerName: "Tsunagi-Identity", jwks: "/etc/tsunagi/identity/jwks.json" } });
+    fireEvent.click(method(container, "jwt"));
+    expect(queryByLabelText("印を載せるヘッダーの名前")).toBeNull();
+    fireEvent.click(getByRole("button", { name: /保存/ }));
+    await waitFor(() => expect(saveTechStackMock).toHaveBeenCalledTimes(2));
+    expect(saveTechStackMock.mock.calls[1][0].auth).toEqual({ method: "jwt" });
+  });
+});
