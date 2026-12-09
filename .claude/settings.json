@@ -35,6 +35,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/ai-skills/html-qa/html-qa.mjs stop-hook",
+            "timeout": 20
+          }
+        ]
+      }
     ]
   }
 }
