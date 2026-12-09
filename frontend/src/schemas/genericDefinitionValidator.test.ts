@@ -252,3 +252,21 @@ describe("validateGenericDefinition", () => {
     });
   });
 });
+
+describe("ジョブの契機: 起動のとき (#1633)・流れを受ける (#1632)", () => {
+  const job = (schedule: unknown): GenericDefinition => ({ kind: "job-definition", name: "J", purpose: "試験用のジョブ", responsibilities: ["決まった契機で処理フローを動かす"], targets: ["backend"], processFlowId: "f1", schedule } as unknown as GenericDefinition);
+
+  it("startup と stream (つなぐ先・道・出来事ごとの処理フロー) は正しい形", () => {
+    expect(validateGenericDefinition(job({ kind: "startup" }))).toEqual([]);
+    expect(validateGenericDefinition(job({ kind: "stream", systemRef: "workerApi", path: "/v1/events/stream", events: [{ event: "task.completed", processFlowId: "task-complete" }] }))).toEqual([]);
+  });
+
+  it("知らない種類・出来事の形の誤り・知らない項目は誤り", () => {
+    expect(validateGenericDefinition(job({ kind: "boot" })).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(job({ kind: "stream", events: [{ event: "x" }] })).length).toBeGreaterThan(0); // processFlowId が無い
+    expect(validateGenericDefinition(job({ kind: "stream", events: [{ event: "", processFlowId: "f" }] })).length).toBeGreaterThan(0); // 空の名前
+    expect(validateGenericDefinition(job({ kind: "stream", events: [{ event: "x", processFlowId: "f", extra: 1 }] })).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(job({ kind: "stream", reconnectMs: 1000 })).length).toBeGreaterThan(0); // スキーマに無い項目
+  });
+});
+

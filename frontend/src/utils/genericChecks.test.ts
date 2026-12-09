@@ -152,6 +152,26 @@ describe("ジョブ (job-definition)", () => {
     expect(msgs(withDef(job({ kind: "manual" })))).toEqual([]);
   });
 
+  it("起動のとき (startup): 式は使わない (知らせる)。流れの項目は stream だけ", () => {
+    expect(msgs(withDef(job({ kind: "startup" })))).toEqual([]);
+    expect(msgs(withDef(job({ kind: "startup", expression: "0 2 * * *" }))).join("\n")).toContain("info|ジョブ J|起動のときのジョブでは、式 (expression「0 2 * * *」) は使いません");
+    expect(msgs(withDef(job({ kind: "cron", expression: "0 2 * * *", systemRef: "x" }))).join("\n")).toContain("stream) でだけ使います");
+  });
+
+  it("流れを受ける (stream): つなぐ先・道・出来事の名前・重なり・処理フローの有無", () => {
+    const ok = { kind: "stream", systemRef: "workerApi", path: "/v1/events/stream", events: [{ event: "task.completed", processFlowId: "f1" }] };
+    expect(msgs(withDef(job(ok)))).toEqual([]);
+    const all = msgs(withDef(job({ kind: "stream" }))).join("\n");
+    expect(all).toContain("つなぐ先の外部システム (systemRef) がありません");
+    expect(all).toContain("流れの道 (path。例: /v1/events/stream) がありません");
+    expect(msgs(withDef(job({ ...ok, events: [{ event: "a", processFlowId: "f1" }, { event: "a", processFlowId: "f1" }] }))).join("\n")).toContain("出来事「a」が、出来事ごとの処理フロー (events) に 2 度あります");
+    expect(msgs(withDef(job({ ...ok, events: [{ event: " ", processFlowId: "f1" }] }))).join("\n")).toContain("出来事の名前 (event) が空");
+    expect(msgs(withDef(job({ ...ok, events: [{ event: "a", processFlowId: "" }] }))).join("\n")).toContain("出来事「a」に、動かす処理フロー (processFlowId) がありません");
+    // 処理フローの有無は、スキーマの参照の宣言 (x-ref-kind) による一般の検査が見る (1 度だけ)
+    const gone = msgs(withDef(job({ ...ok, events: [{ event: "a", processFlowId: "gone" }] })));
+    expect(gone.filter((m) => m.includes("「gone」"))).toHaveLength(1);
+  });
+
   it("実行する処理フローがなければ参照の指摘。再実行で間隔の取り方だけ決めていれば知らせる", () => {
     expect(msgs(withDef({ ...job({ kind: "manual" }), processFlowId: "gone" })).join("\n")).toContain("処理フロー「gone」がありません (processFlowId)");
     expect(msgs(withDef(job({ kind: "manual" }, { maxAttempts: 3, backoff: "exponential" }))).join("\n")).toContain("最初の間隔 (intervalSeconds) がありません");

@@ -63,6 +63,8 @@ export interface WorkspaceRefs {
   modelEndpoints: { id: string; name?: string }[];
   secrets: { id: string; name?: string }[];
   events: { topic: string; description?: string }[];
+  /** プロジェクト共通の外部システムの目録 (catalogs/external.json の externalSystems)。流れを受けるジョブのつなぐ先の候補 (#1632) */
+  externalSystems?: { id: string; name?: string }[];
 }
 
 /** 補完計算に必要なコンテキスト情報。 */

@@ -273,6 +273,8 @@ job-definition と state-machine (`generic-definitions/`) は、処理フロー�
 | `schedule.kind = interval` (ISO 8601 の期間) | `@Scheduled(fixedDelayString = "PT15M")` | `@Interval(name, <ミリ秒>)` (生成のときに直す) |
 | `schedule.kind = event` | `@EventListener` (同じ名前の eventPublish のイベントのクラス) | `@OnEvent('<名前>')` (`@nestjs/event-emitter`) |
 | `schedule.kind = manual` | 契機なし。`run()` だけ | 同左 |
+| `schedule.kind = startup` (#1633) | `@EventListener(ApplicationReadyEvent.class)` で 1 度 (方針だけ) | `OnApplicationBootstrap` で 1 度。終わるまで待ってから要求を受ける。失敗は投げずにログ |
+| `schedule.kind = stream` (#1632。systemRef・path・events) | `WebClient` + `ServerSentEvent` + `Retry.backoff` (方針だけ) | 土台 `SseStream` (`sse-stream.ts`) で、出来事の名前ごとに処理フローへ振り分け (無い名前はジョブの `processFlowId`)。届いた順に 1 つずつ。切れたら 1 秒から 2 倍ずつ (上限 60 秒) つなぎ直し、`Last-Event-ID` を送る。取りこぼしは interval のジョブの見直しで埋める |
 | `retry` (maxAttempts は最初の 1 回を含む・none / fixed / exponential) | 生成物の `Retry.run(...)` (spring-retry は使わない) | 生成物の `runWithRetry(...)` |
 | 重ならない | `AtomicBoolean` で、動いているあいだの回を飛ばす | `running` の印で同じ |
 | `processFlowId` | その処理フローの Service のメソッドを呼ぶ | 同左 |

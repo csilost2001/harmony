@@ -164,9 +164,24 @@
       "type": "object",
       "required": ["kind"],
       "properties": {
-        "kind": { "type": "string", "enum": ["cron", "interval", "event", "manual"], "description": "cron = 時刻の式 / interval = 一定の間隔 / event = 出来事を契機に / manual = 手で起動。" },
-        "expression": { "type": "string", "description": "cron の式 (5 つの欄: 分 時 日 月 曜日)、または interval の間隔 (例: PT15M)、event の名前。" },
-        "timezone": { "type": "string", "description": "タイムゾーン (例: Asia/Tokyo)。" }
+        "kind": { "type": "string", "enum": ["cron", "interval", "event", "manual", "startup", "stream"], "description": "cron = 時刻の式 / interval = 一定の間隔 / event = 出来事を契機に / manual = 手で起動 / startup = アプリの起動のときに 1 度 (上がり直したときの突き合わせ・後片付け。#1633) / stream = 外の流れ (SSE) につなぎ続け、届いた出来事ごとに処理フローを動かす (#1632)。" },
+        "expression": { "type": "string", "description": "cron の式 (5 つの欄: 分 時 日 月 曜日)、または interval の間隔 (例: PT15M)、event の名前。startup・stream では使わない。" },
+        "timezone": { "type": "string", "description": "タイムゾーン (例: Asia/Tokyo)。" },
+        "systemRef": { "type": "string", "minLength": 1, "description": "stream のつなぐ先。外部システムの目録 (プロジェクト共通の catalogs/external.json の externalSystems) のキー。baseUrl と認証はそこから取る (#1632)。" },
+        "path": { "type": "string", "minLength": 1, "description": "stream の流れの道 (外部システムの baseUrl からの相対。例: /v1/events/stream) (#1632)。" },
+        "events": {
+          "type": "array",
+          "description": "stream で、届いた出来事の名前ごとに動かす処理フロー。ここに無い名前の出来事は、ジョブの processFlowId が受ける (#1632)。",
+          "items": {
+            "type": "object",
+            "required": ["event", "processFlowId"],
+            "additionalProperties": false,
+            "properties": {
+              "event": { "type": "string", "minLength": 1, "description": "出来事の名前 (SSE の event: の値)。" },
+              "processFlowId": { "$ref": "common.v3.schema.json#/$defs/EntityId", "description": "その出来事を受けて動かす処理フローの ID。", "x-ref-kind": "processFlow" }
+            }
+          }
+        }
       },
       "unevaluatedProperties": false
     },

@@ -9,6 +9,7 @@ import type { GenericDefinition } from "../../types/v3/generic-definition";
 vi.mock("../../hooks/useWorkspaceReferences", () => ({
   useWorkspaceReferences: () => ({
     screens: [], viewDefinitions: [], components: [], exceptionTypes: [], modelEndpoints: [], secrets: [], events: [],
+    externalSystems: [{ id: "workerApi", name: "ワーカー" }],
     tables: [{ id: "t1", name: "店舗", physicalName: "stores", columns: [{ physicalName: "store_code", name: "コード", primaryKey: false, notNull: true }] }],
     processFlows: [{ id: "f1", name: "出荷", kind: "screen" }],
   }),
@@ -108,6 +109,32 @@ describe("KindSections", () => {
     fireEvent.change(screen.getByLabelText("実行の式"), { target: { value: "PT15M" } });
     fireEvent.change(screen.getByLabelText("実行の種類"), { target: { value: "cron" } });
     expect(dump().schedule).toEqual({ kind: "cron" }); // 種類を変えたら、前の式は消える
+  });
+
+  it("ジョブ: 起動のとき (#1633) は式とタイムゾーンを出さない", () => {
+    render(<Host initial={base("job-definition")} />);
+    fireEvent.change(screen.getByLabelText("実行の種類"), { target: { value: "startup" } });
+    expect(screen.queryByLabelText("実行の式")).toBeNull();
+    expect(screen.queryByLabelText("タイムゾーン")).toBeNull();
+    expect(screen.getByText(/アプリが起動したときに 1 度だけ動きます/)).toBeTruthy();
+    expect(dump().schedule).toEqual({ kind: "startup" });
+  });
+
+  it("ジョブ: 流れを受ける (#1632) — つなぐ先・道・出来事ごとの処理フローを入れ、種類を変えると流れの項目は消える", () => {
+    render(<Host initial={base("job-definition")} />);
+    fireEvent.change(screen.getByLabelText("実行の種類"), { target: { value: "stream" } });
+    expect(screen.queryByLabelText("実行の式")).toBeNull();
+    fireEvent.change(screen.getByLabelText("つなぐ先の外部システム"), { target: { value: "workerApi" } });
+    fireEvent.change(screen.getByLabelText("流れの道"), { target: { value: "/v1/events/stream" } });
+    fireEvent.click(screen.getByTestId("gd-add-stream-event"));
+    fireEvent.change(screen.getByLabelText("出来事の名前 1"), { target: { value: "task.completed" } });
+    fireEvent.change(screen.getByLabelText("出来事の処理フロー 1"), { target: { value: "f1" } });
+    fireEvent.click(screen.getByTestId("gd-add-stream-event"));
+    expect(dump().schedule).toEqual({ kind: "stream", systemRef: "workerApi", path: "/v1/events/stream", events: [{ event: "task.completed", processFlowId: "f1" }, { event: "", processFlowId: "" }] });
+    fireEvent.click(screen.getByLabelText("出来事 2 を削除"));
+    expect(dump().schedule?.events).toEqual([{ event: "task.completed", processFlowId: "f1" }]);
+    fireEvent.change(screen.getByLabelText("実行の種類"), { target: { value: "manual" } });
+    expect(dump().schedule).toEqual({ kind: "manual" });
   });
 
   it("非機能要件: 目標値を入れる", () => {

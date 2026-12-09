@@ -1027,7 +1027,7 @@ Spring Boot 出力には **必ず** Maven Wrapper を verbatim コピー同梱�
   src/database/typeorm.config.ts         (TypeOrmModule.forRootAsync の設定と、全 Entity の列挙。AppModule で 1 回 import)
 
   # 汎用定義の振る舞いがあるときだけ (Step 3-E。JOB.md / STATE_MACHINE.md):
-  src/jobs/<kebab-name>.job.ts           (job-definition 1 件ごと) と run-with-retry.ts・jobs.module.ts (1 つ)
+  src/jobs/<kebab-name>.job.ts           (job-definition 1 件ごと) と run-with-retry.ts・jobs.module.ts (1 つ)。stream のジョブがあるときだけ sse-stream.ts (1 つ)
   src/state-machines/<kebab-name>.machine.ts      (state-machine 1 件ごと。表と判定)
   src/state-machines/<kebab-name>.store.ts / .transitions.ts / -store.module.ts / .module.ts  (stateColumn があるとき)
 
@@ -1752,7 +1752,7 @@ Gadget の smoke 検証は Page と同じ手順 (Thymeleaf: well-formed チェ�
 
 | 種類 | 生成物 | テンプレート (techStack.backend で選ぶ) |
 |---|---|---|
-| `job-definition` | スケジューラで動くジョブ 1 つ (cron / interval / event / manual)。重ならない・再実行・時刻の帯 | `templates/backend/typescript-nestjs/JOB.md` / `templates/backend/java-spring-boot/JOB.md` |
+| `job-definition` | スケジューラで動くジョブ 1 つ (cron / interval / event / manual / startup / stream)。重ならない・再実行・時刻の帯。startup は起動のときに 1 度、stream は外の流れ (SSE) につなぎ続ける (土台 `sse-stream.ts`) | `templates/backend/typescript-nestjs/JOB.md` / `templates/backend/java-spring-boot/JOB.md` |
 | `state-machine` | 状態の一覧と遷移の表・行けない遷移を弾く判定 (409)・状態のカラムを変える唯一の入口・遷移として動かす入口 (遷移の処理フローを呼ぶ) | `templates/backend/typescript-nestjs/STATE_MACHINE.md` / `templates/backend/java-spring-boot/STATE_MACHINE.md` |
 
 手順:
