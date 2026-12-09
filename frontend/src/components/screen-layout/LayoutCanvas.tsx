@@ -248,7 +248,7 @@ function ComponentBody({ node, parentType }: { node: LayoutNode; parentType: Lay
       <div className="pv-component-head"><i className={def.implementation?.kind === "handwritten" ? "bi bi-pencil-square" : "bi bi-puzzle"} /> {def.label}{def.implementation?.kind === "handwritten" && <span className="pv-handwritten"> (手書き: {def.implementation.module || "置き場所が未設定"})</span>}</div>
       <div className="pv-stack">
         {expanded.map((n) => <NodeView key={n.id} node={n} parentType={parentType} frozen />)}
-        {expanded.length === 0 && <div className="pv-empty-slot" data-testid="pv-handwritten-slot">{def.implementation?.kind === "handwritten" ? "（ここに手書きの部品が入ります）" : "（この独自部品は空です）"}</div>}
+        {expanded.length === 0 && <div className="pv-empty-slot" data-testid={def.implementation?.kind === "handwritten" ? "pv-handwritten-slot" : "pv-empty-component"}>{def.implementation?.kind === "handwritten" ? "（ここに手書きの部品が入ります）" : "（この独自部品は空です）"}</div>}
       </div>
     </div>
   );

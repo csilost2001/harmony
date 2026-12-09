@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  buildComponentDef, createComponentNode, detachComponentNode, expandLayout, suggestParams,
+  buildComponentDef, collectExpandedItemRefs, createComponentNode, detachComponentNode, expandLayout, suggestParams,
   validateComponentDefs, validateLayoutWithComponents,
   type LayoutComponentDef, type LayoutNode,
 } from "@harmony/shared";
@@ -173,6 +173,26 @@ describe("手書きの部品 (implementation。#1659)", () => {
     for (const bad of [{ module: "" }, { module: "/abs/Console.tsx" }, { module: "C:\\x\\Console.tsx" }, { module: "https://example.com/c.js" }, { module: "../outside/Console.tsx" }, { module: "web/c.tsx", export: "2bad" }]) {
       expect(codes(hand({ kind: "handwritten", ...bad })), JSON.stringify(bad)).toContain("error:bad-implementation");
     }
+  });
+
+  it("実装の形の誤り (kind が違う・null・使えない欄・ドライブ付きの道・file: の URL) も error", () => {
+    for (const bad of [{ kind: "generated", module: "x.tsx" }, { kind: "handwritten", module: "web/C.tsx", extra: 1 }, { kind: "handwritten", module: "C:foo/C.tsx" }, { kind: "handwritten", module: "file:x" }, { kind: "handwritten", module: "web/C.tsx", export: 3 }]) {
+      expect(codes(hand(bad)), JSON.stringify(bad)).toContain("error:bad-implementation");
+    }
+    expect(codes({ ...hand({}), implementation: null as unknown as LayoutComponentDef["implementation"] })).toContain("error:bad-implementation");
+  });
+
+  it("画面に置いた手書きの部品は、部品の木が空でも差し込み口の値を確かめる (存在しない項目は error・遷移先は warning・正しい項目は配置済み)", () => {
+    const def: LayoutComponentDef = { id: "console", label: "端末の表示", params: [{ id: "runId", label: "実行", kind: "item" }, { id: "to", label: "戻り先", kind: "screen" }], nodes: [], implementation: { kind: "handwritten", module: "web/C.tsx" } };
+    const items = [{ id: "run", label: "実行" }];
+    const layout = (args: Record<string, string>) => ({ version: 1 as const, nodes: [{ id: "con", type: "component" as const, componentRef: "console", args }] });
+    const bad = validateLayoutWithComponents(layout({ runId: "noSuchItem", to: "noSuchScreen" }), items, [def], new Set(["home"]));
+    expect(bad.some((i) => i.severity === "error" && i.code === "missing-item" && i.nodeId === "con")).toBe(true);
+    expect(bad.some((i) => i.severity === "warning" && i.code === "missing-screen" && i.nodeId === "con")).toBe(true);
+    const ok = validateLayoutWithComponents(layout({ runId: "run", to: "home" }), items, [def], new Set(["home"]));
+    expect(ok.filter((i) => i.code !== "missing-arg")).toEqual([]);
+    // パレットの「未配置」・自動配置も同じ数え方 (引数に渡した項目は配置済み)
+    expect(collectExpandedItemRefs(layout({ runId: "run" }).nodes, [def]).has("run")).toBe(true);
   });
 });
 

@@ -217,6 +217,13 @@ export function ComponentEditor({ initial, isNew, others, screens, onSave, onClo
   );
 }
 
+/** 部品の名前 (export) を設定する。空なら欄を取り除く (default export) */
+function setImplExport(d: LayoutComponentDef, v: string): LayoutComponentDef {
+  const { export: _x, ...impl } = d.implementation!;
+  void _x;
+  return { ...d, implementation: v ? { ...impl, export: v } : impl };
+}
+
 function ParamsPanel({ def, lockedParams, issues, onChange, onCommit }: {
   def: LayoutComponentDef; lockedParams: Set<string>;
   issues: Array<{ severity: string; message: string }>;
@@ -298,11 +305,8 @@ function ParamsPanel({ def, lockedParams, issues, onChange, onCommit }: {
               <label className="sld-field-label" htmlFor="impl-export">部品の名前 (export)</label>
               <input id="impl-export" className="sld-input sld-mono" value={def.implementation.export ?? ""} data-testid="component-impl-export"
                 placeholder="例: Console (省くと default export)"
-                onChange={(e) => onChange((d) => {
-                  const v = e.target.value.trim();
-                  const { export: _x, ...impl } = d.implementation!;
-                  return { ...d, implementation: v ? { ...impl, export: v } : impl };
-                }, false)} onBlur={onCommit} />
+                onChange={(e) => onChange((d) => setImplExport(d, e.target.value), false)}
+                onBlur={(e) => { onChange((d) => setImplExport(d, e.target.value.trim()), false); onCommit(); }} />
             </div>
           </>
         )}

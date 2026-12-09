@@ -193,6 +193,11 @@ test.describe("プロジェクト独自部品", () => {
     await startEditing(page);
     await page.getByTestId("layout-component-console-view").click();
     await expect(page.getByTestId("pv-handwritten-slot")).toContainText("ここに手書きの部品が入ります");
+    // 右の欄に手書きの印と置き場所。「展開して通常の部品にする」は出さない (手書きとのつながりが切れるため)
+    await page.getByTestId("pv-handwritten-slot").click();
+    await expect(page.getByTestId("layout-component-handwritten")).toContainText("web/components/Console.tsx");
+    await expect(page.getByTestId("layout-detach-component")).toHaveCount(0);
+    await expect(page.getByTestId("layout-edit-component")).toBeVisible();
     await endEditing(page);
   });
 

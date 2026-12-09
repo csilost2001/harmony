@@ -11,7 +11,7 @@
 import { buildVarLabels, conditionText, noteWithWords, segsToText, walkAllSteps } from "./flowWords.js";
 import { buildDecisionModel, decisionColumnName, isGuardLike } from "./flowDecision.js";
 import { buildOutline, layoutFlow, deriveTestViewpoints, stepText, truncate, type FlowStep, type FlowActionLike, type DiagramLayout, type FlowContext } from "./flowStructure.js";
-import { walkLayout, collectItemRefs, type LayoutNode, type ScreenLayout } from "./screenLayout.js";
+import { walkLayout, type LayoutNode, type ScreenLayout } from "./screenLayout.js";
 import { businessFlowToSvg, validateBusinessFlow, BUSINESS_STEP_KIND_LABELS, BUSINESS_LANE_KIND_LABELS, type BusinessFlow } from "./businessFlow.js";
 import {
   reportToHtml, validateReport, parseSource, fieldWidths, REPORT_SECTION_LABELS, REPORT_FIELD_KIND_LABELS, REPORT_AGGREGATE_LABELS, REPORT_FORMAT_LABELS,
@@ -470,7 +470,8 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
     const unplaced = layoutIssues.filter((x) => x.code === "unplaced-item").length;
     if (s.layout && unplaced) issues.push({ severity: "info", section: `画面 ${s.name ?? s.id}`, message: `画面に配置されていない項目が ${unplaced} 件あります`, ref: { kind: "screen", id: s.id } });
     if (!s.layout) issues.push({ severity: "warning", section: `画面 ${s.name ?? s.id}`, message: "画面レイアウト (業務部品) が未作成です", ref: { kind: "screen", id: s.id } });
-    const placed = s.layout ? collectItemRefs(expandedNodes) : new Set<string>();
+    // 配置済みかは点検と同じ判定 (手書きの部品の引数に渡した項目も配置済み。#1659)
+    const unplacedIds = new Set(layoutIssues.filter((x) => x.code === "unplaced-item").map((x) => x.itemId));
     const events = items.flatMap((it) => (it.events ?? []).map((e) => [esc(it.label ?? it.id), esc(e.id ?? ""), e.handlerFlowId ? `<a href="#${anchor("flow", e.handlerFlowId)}">${esc(input.flows.find((f) => f.meta.id === e.handlerFlowId)?.meta.name ?? e.handlerFlowId)}</a>${e.handlerActionId ? ` / ${esc(e.handlerActionId)}` : ""}` : "", esc(e.description ?? "")]));
     let partsCount = 0;
     if (s.layout) walkLayout(expandedNodes, () => { partsCount++; });
@@ -482,7 +483,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
       <h4 class="hd-sub">項目定義<small>${items.length} 件</small></h4>
       ${table(["No", "項目名", "項目 ID", "型", "桁 / 範囲", "必須", "入出力", "書式・選択肢", "説明"], items.map((it, k) => [
         String(k + 1),
-        esc(it.label ?? "") + (it.nonVisual ? ` <span class="hd-tag">非表示</span>` : s.layout && !placed.has(it.id) ? ` <span class="hd-tag">未配置</span>` : ""),
+        esc(it.label ?? "") + (it.nonVisual ? ` <span class="hd-tag">非表示</span>` : s.layout && unplacedIds.has(it.id) ? ` <span class="hd-tag">未配置</span>` : ""),
         `<code>${esc(it.id)}</code>`,
         esc(typeText(it.type)),
         esc([it.minLength !== undefined || it.maxLength !== undefined ? `${it.minLength ?? ""}〜${it.maxLength ?? ""}桁` : "", it.min !== undefined || it.max !== undefined ? `${it.min ?? ""}〜${it.max ?? ""}` : ""].filter(Boolean).join(" ")),
