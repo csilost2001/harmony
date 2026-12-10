@@ -48,7 +48,7 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       const layout = (entity.layout ?? null) as ScreenLayout | null;
       const defs = (await readLayoutComponents(root)).components as unknown as LayoutComponentDef[];
       const issues = layout ? validateLayoutWithComponents(layout, items as Array<{ id: string }>, defs, await screenIdsOf(root)) : [];
-      return json({ screenId: a.screenId, layout, items, issues, ...(entity.refreshIntervalSeconds !== undefined ? { refreshIntervalSeconds: entity.refreshIntervalSeconds } : {}) });
+      return json({ screenId: a.screenId, layout, items, issues, ...(entity.refreshIntervalSeconds !== undefined ? { refreshIntervalSeconds: entity.refreshIntervalSeconds } : {}), ...(entity.stream !== undefined ? { stream: entity.stream } : {}) });
     }
 
     case "designer__set_screen_layout": {
@@ -65,7 +65,12 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       if (refresh !== undefined && refresh !== null && !(typeof refresh === "number" && Number.isInteger(refresh) && refresh >= 1)) {
         throw new McpError(ErrorCode.InvalidParams, "refreshIntervalSeconds は 1 以上の整数 (秒) か null (取り除く) で指定してください");
       }
-      await writeScreenItems(a.screenId, { screenId: a.screenId, items, layout, ...(refresh !== undefined ? { refreshIntervalSeconds: refresh } : {}) }, root);
+      // 画面の流し (#1635 の 2 段目): 省略は既存を保持、null は取り除く、それ以外は物 (形の誤りは点検の issues で返す)
+      const stream = a.stream as unknown;
+      if (stream !== undefined && stream !== null && !isRecord(stream)) {
+        throw new McpError(ErrorCode.InvalidParams, "stream は { processFlowId, actionId, on: [...] } の形か null (取り除く) で指定してください");
+      }
+      await writeScreenItems(a.screenId, { screenId: a.screenId, items, layout, ...(refresh !== undefined ? { refreshIntervalSeconds: refresh } : {}), ...(stream !== undefined ? { stream } : {}) }, root);
       wsBridge.broadcast({ wsId: wsId(), event: "screenItemsChanged", data: { screenId: a.screenId } });
       wsBridge.broadcast({ wsId: wsId(), event: "screenChanged", data: { screenId: a.screenId } });
       const defs = (await readLayoutComponents(root)).components as unknown as LayoutComponentDef[];

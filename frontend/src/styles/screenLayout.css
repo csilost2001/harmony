@@ -208,6 +208,13 @@
 .sld-icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .sld-row { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+/* 画面の流し (#1635 の 2 段目) */
+.sld-check-row { display: flex; align-items: center; gap: 6px; font-size: calc(12px * var(--hm-font-scale)); cursor: pointer; }
+.sld-row-inline { flex-direction: row; align-items: center; gap: 4px; }
+.sld-row-inline > .sld-input { flex: 1 1 0; min-width: 0; }
+.sld-stream { display: flex; flex-direction: column; gap: 6px; }
+.sld-stream-on { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--hm-border); border-radius: 6px; }
+.sld-stream-set { padding-left: 8px; }
 .sld-row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .sld-field-label { font-size: calc(11.5px * var(--hm-font-scale)); color: var(--hm-fg-muted); }
 .sld-input {

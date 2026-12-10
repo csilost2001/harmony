@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ActionDefinition, HttpMethod, HttpAuthRequirement, HttpResponseSpec, LocalId, BodySchema } from "../../types/v3";
+import { ResponseStreamEditor } from "./ResponseStreamEditor";
 
 interface Props {
   action: ActionDefinition;
@@ -115,7 +116,8 @@ export function ActionHttpContractPanel({ action, onChange }: Props) {
             </button>
           </div>
           {responses.map((r, i) => (
-            <div key={i} className="row g-1 mb-1 align-items-center" style={{ fontSize: "0.8rem" }}>
+            <div key={i}>
+            <div className="row g-1 mb-1 align-items-center" style={{ fontSize: "0.8rem" }}>
               <div className="col-auto" style={{ width: 60 }}>
                 <input
                   type="number"
@@ -165,6 +167,8 @@ export function ActionHttpContractPanel({ action, onChange }: Props) {
                   <i className="bi bi-x" />
                 </button>
               </div>
+            </div>
+            <ResponseStreamEditor response={r} index={i} onChange={(patch) => updateResponse(i, patch)} />
             </div>
           ))}
         </div>

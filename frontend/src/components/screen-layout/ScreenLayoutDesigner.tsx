@@ -699,6 +699,13 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
               update((draft) => { draft.refreshIntervalSeconds = v ?? null; });
               syncDraft();
             }}
+            stream={doc?.stream ?? undefined}
+            onStreamChange={(v) => {
+              if (!editable) return;
+              // 消すときは null を送る (欄が無い保存は原本の値を残すため)
+              update((draft) => { draft.stream = v ?? null; });
+              syncDraft();
+            }}
           />
           )}
         </div>

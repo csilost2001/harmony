@@ -442,6 +442,22 @@ if (updated[1] !== 1) {
 - `httpRoute.path: "/api/retail/orders"` → `@RequestMapping("/api/retail")` + `@PostMapping("/orders")`
 - `httpRoute.auth: "required"` → Spring Security の `SecurityFilterChain` で `authenticated()`、または `@UseGuards(SessionGuard)`。詳細は次節「認証 (techStack.auth) 生成ルール」参照
 
+### 流しの応答 (`responses[].stream`。#1635 の 2 段目)
+
+アクションの応答に `stream` があれば、そのアクションは流し (SSE、`text/event-stream`) を返す。
+
+1. アクションの工程 (役の確かめ・対象の読み込み・見つからなければ 404 など) は、ふだんどおり生成する。最後の応答の代わりに流しを始める
+2. 上流 `relay.systemRef` (外部システムの目録の baseUrl と認証) の `relay.path` に SSE でつなぐ。道の `:名前` は、アクションの経路の同じ名前の値で埋める
+3. 上流から届いた出来事を、行ごとに `lineFilter` の手書きの関数に通してから、画面へ流す。関数は `import { <export> } from '<module からの相対の道>'` (`export` が無ければ default import)。**関数のファイルは作らない・上書きしない**。無ければ最終レポートに「手書きの関数 <module> を用意すること」と挙げる。生成の記録 (Step 5.8) にも載せない
+   - 関数の形: `(line: string, ctx: { event?: string }) => string | null`。`null` を返した行は流さない
+4. `events` があれば、その名前の出来事だけを流す。中身の型は `context.catalogs.events` の `payload`
+5. `heartbeatSeconds` ごとに ping (`: ping` のコメント行) を送る。`maxDurationSeconds` が来たら閉じる (画面がつなぎ直す)。どちらも、書いていなければ作らない
+6. 流しを始める前に上流につなげなければ、502 を返す (画面は間隔の読み直しに戻る)。始めたあとで上流が切れたら、流しを閉じる
+7. 画面の側が切れたら、上流のつながりも閉じる (つなぎっぱなしにしない)
+
+- NestJS: Controller は `@Sse()` か、`res` に `text/event-stream` を書く。上流は `fetch` の本文を行ごとに読む (外部のライブラリを足さない)。工程のあとで流しに替える処理は、Interceptor ではなく Controller の中に書く
+- Spring Boot: `SseEmitter` を返す。上流は `WebClient` の `bodyToFlux(ServerSentEvent.class)`
+
 ### 認証 (techStack.auth) 生成ルール
 
 `techStack.auth.method` の値に応じて Security 設定を生成する。**`method` 未設定なら認証関連の生成を行わず、`httpRoute.auth="required"` は warning コメントで残す**。
@@ -1227,6 +1243,22 @@ generated code に `@this/@self` の文字列を **残さない**。展開ルー
 - Thymeleaf: 画面の JS で、表示部分の断片 (`th:fragment`) を返す道を `fetch` し、その部分だけ差し替える。間隔と見えない間の止め方は React と同じ。画面全体を読み込み直さない (入力中の値が消えるため)
 - 利用者が入力している値 (フォームの入力欄・選択) は、読み直しで上書きしない。読み直すのは表示用の値だけ
 - 読み直しの失敗は、画面を壊さず、次の間隔でもう一度読む (続けて失敗したら、画面の上に小さく知らせる)
+
+### 画面の流し (`stream`。#1635 の 2 段目)
+
+画面に `stream` があれば、画面を開いている間、処理フロー `processFlowId` のアクション `actionId` の流し (SSE) につなぎ、出来事ごとに描き直す。
+
+- つなぐ道は、そのアクションの `httpRoute.path`。`:名前` は、画面の経路の同じ名前の値で埋める
+- `on[]` の出来事ごとに:
+  - `set[]`: 出来事の中身 (JSON) の `from` (`$` で始まる道。`$.payload.text` なら中身の `payload.text`) を、`target` の値に置き換える。`target` が画面項目ならその項目の表示の値、部品 (手書きの部品を含む) ならその部品に渡す値
+  - `reload: true`: 画面を開いたときに読む値を、もう一度読む (「読み直しの間隔」と同じ読み方)
+- つながらない・切れたとき (`fallback`):
+  - `useRefreshInterval` が false でなく、画面に `refreshIntervalSeconds` があれば、つながっていない間は間隔の読み直しをする。つながったら読み直しを止める
+  - `retryAfterSeconds` (省くと 60 秒) あとに、つなぎ直す。相手が時間で閉じた (`maxDurationSeconds`) ときは、すぐにつなぎ直してよい
+- 画面が見えていない間は、つながりを閉じる。見えたら、1 回読み直してからつなぐ
+- 利用者が入力している値は、置き換えない
+- React / Next: Client Component の `useEffect` で `EventSource` を作り、`addEventListener(<event>, …)` で状態を置き換える。離れたら `close()`
+- Thymeleaf: 画面の JS で `EventSource` を作り、置き換える先の要素 (`data-item-id` / `id`) の中身を書き換える。`reload` は、読み直しの間隔と同じ断片の差し替え
 
 ### layout (業務部品の木) → 画面構造 (layout がある画面ではこちらが一次情報)
 

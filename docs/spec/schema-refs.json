@@ -16,7 +16,7 @@
     "view",
     "viewDefinition"
   ],
-  "count": 73,
+  "count": 74,
   "refs": [
     {
       "schema": "common",
@@ -457,6 +457,13 @@
       "def": "Screen",
       "property": "groupId",
       "refKind": "screenGroup",
+      "many": false
+    },
+    {
+      "schema": "screen",
+      "def": "ScreenStream",
+      "property": "processFlowId",
+      "refKind": "processFlow",
       "many": false
     },
     {

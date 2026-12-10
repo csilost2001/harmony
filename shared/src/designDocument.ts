@@ -19,6 +19,7 @@ import {
 } from "./report.js";
 import { deriveAccessMatrix, type AccessPermission, type AccessRole } from "./accessMatrix.js";
 import { deriveScreenInputCases } from "./testViewpoints.js";
+import type { ResponseStream, ScreenStream } from "./screenStream.js";
 import { expandComponentNode, expandLayout, validateLayoutWithComponents, type LayoutComponentDef } from "./layoutComponents.js";
 import type { CheckSettings } from "./analysis/settings.js";
 import type { ExternalSpecSummary } from "./analysis/externalContract.js";
@@ -69,6 +70,8 @@ export interface DocScreen {
   maturity?: string;
   /** 画面を開いている間、表示する値を読み直す間隔 (秒)。#1635 */
   refreshIntervalSeconds?: number;
+  /** 画面がつなぐ流しと、出来事ごとの描き直し。#1635 の 2 段目 */
+  stream?: ScreenStream;
   items?: DocScreenItem[];
   layout?: ScreenLayout;
 }
@@ -82,7 +85,7 @@ export interface DocFlow {
     requiredPermissions?: string[];
     sla?: unknown;
     httpRoute?: { method?: string; path?: string; auth?: string };
-    responses?: Array<{ id: string; status: number; contentType?: string; description?: string; when?: string; bodySchema?: { typeRef?: string; schema?: unknown } }>;
+    responses?: Array<{ id: string; status: number; contentType?: string; description?: string; when?: string; bodySchema?: { typeRef?: string; schema?: unknown }; stream?: ResponseStream }>;
     inputs?: Array<{ name: string; type?: unknown; required?: boolean; description?: string }>;
     outputs?: Array<{ name: string; type?: unknown; description?: string }>;
   }>;
@@ -248,6 +251,38 @@ function table(headers: string[], rows: string[][], cls = ""): string {
 
 function infoGrid(pairs: Array<[string, string]>): string {
   return `<dl class="hd-info">${pairs.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v || "―"}</dd></div>`).join("")}</dl>`;
+}
+
+// ── 流し (SSE。#1635 の 2 段目) ───────────────────────────────────────────
+
+/** アクションの流しの応答 (上流の中継・行ごとの関数・出来事) */
+function responseStreamsHtml(responses: ReadonlyArray<{ id: string; stream?: ResponseStream }> | undefined): string {
+  const rows = (responses ?? []).filter((r) => isPlainObject(r?.stream)).map((r) => {
+    const st = r.stream!;
+    const relay = isPlainObject(st.relay) ? `<code>${esc(st.relay.systemRef)}</code> の <code>${esc(st.relay.path)}</code>` : "";
+    const filter = isPlainObject(st.lineFilter) ? `<code>${esc(st.lineFilter!.module)}</code>${st.lineFilter!.export ? ` の <code>${esc(st.lineFilter!.export)}</code>` : " (default export)"} <span class="hd-tag">手書き</span>` : "なし";
+    const events = Array.isArray(st.events) ? st.events.map((e) => `<code>${esc(e)}</code>`).join("、") : "";
+    const extra = [st.heartbeatSeconds ? `ping ${st.heartbeatSeconds} 秒ごと` : "", st.maxDurationSeconds ? `${st.maxDurationSeconds} 秒で閉じる` : ""].filter(Boolean).join(" / ");
+    return [`<code>${esc(r.id)}</code>`, relay, filter, events, esc(extra)];
+  });
+  return rows.length ? `<h4 class="hd-sub">流しの応答 (SSE)</h4>${table(["応答", "中継する上流", "行ごとの関数", "出来事", "つながり"], rows)}` : "";
+}
+
+/** 画面の流しと、出来事ごとの描き直し */
+function screenStreamHtml(stream: ScreenStream | undefined): string {
+  if (!isPlainObject(stream)) return "";
+  const st = stream!;
+  const on = Array.isArray(st.on) ? st.on : [];
+  const rows = on.map((o) => [
+    `<code>${esc(o?.event ?? "")}</code>`,
+    (Array.isArray(o?.set) ? o.set : []).map((x) => `<code>${esc(x?.target)}</code> ← <code>${esc(x?.from)}</code>`).join("<br>"),
+    o?.reload ? "読み直す" : "",
+  ]);
+  const fb = st.fallback;
+  const fallback = `つながっていない間は${fb?.useRefreshInterval === false ? "読み直さない" : "間隔の読み直し"}・${fb?.retryAfterSeconds ?? 60} 秒後につなぎ直す`;
+  return `<h4 class="hd-sub">流し (SSE)<small>${esc(fallback)}</small></h4>
+      <p class="hd-desc">処理フロー <a href="#${anchor("flow", st.processFlowId)}">${esc(st.processFlowId)}</a> のアクション <code>${esc(st.actionId)}</code> の流しにつなぐ。</p>
+      ${table(["出来事", "置き換える値 (先 ← 中身)", "読み直し"], rows)}`;
 }
 
 // ── 画面レイアウトの静的描画 ──────────────────────────────────────────────
@@ -480,6 +515,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
     sec(anchor("screen", s.id), `${s.name ?? s.id}`, 2, `
       ${infoGrid([["画面 ID", `<code>${esc(s.id)}</code>`], ["種別", esc(s.purpose === "gadget" ? "部品画面" : s.kind ?? "")], ["URL", `<code>${esc(s.path ?? "")}</code>`], ["認証", esc(s.auth ?? "")], ...(typeof s.refreshIntervalSeconds === "number" && Number.isInteger(s.refreshIntervalSeconds) && s.refreshIntervalSeconds >= 1 ? [["読み直し", esc(`${s.refreshIntervalSeconds} 秒ごと (画面が見えている間)`)] as [string, string]] : []), ["成熟度", esc(MATURITY[s.maturity ?? ""] ?? s.maturity ?? "")], ["関連処理", relFlows.map((f) => `<a href="#${anchor("flow", f.meta.id)}">${esc(f.meta.name ?? f.meta.id)}</a>`).join("、")]])}
       ${s.description ? `<p class="hd-desc">${prose(s.description)}</p>` : ""}
+      ${screenStreamHtml(s.stream)}
       <h4 class="hd-sub">画面レイアウト${s.layout ? `<small>部品 ${partsCount}</small>` : ""}</h4>
       ${layoutToHtml(s.layout, items, defs)}
       <h4 class="hd-sub">項目定義<small>${items.length} 件</small></h4>
@@ -519,6 +555,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
         <h4 class="hd-sub">アクション: ${esc(a.name ?? a.id ?? "")}${a.httpRoute ? `<small><code>${esc(a.httpRoute.method)} ${esc(a.httpRoute.path)}</code></small>` : ""}</h4>
         ${a.description ? `<p class="hd-desc">${prose(a.description)}</p>` : ""}
         ${io.length ? table(["区分", "名前", "型", "必須", "説明"], io) : ""}
+        ${responseStreamsHtml(a.responses)}
         <div class="hd-diagram-wrap">${diagramToSvg(layoutFlow(a, ctx), `${f.meta.name ?? f.meta.id} ${a.name ?? ""} の処理フロー図`)}</div>
         ${outline}
         ${decisionTablesHtml(a, labels, rows)}

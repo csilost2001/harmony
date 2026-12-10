@@ -417,7 +417,47 @@
         "contentType": { "type": "string" },
         "bodySchema": { "$ref": "#/$defs/BodySchema" },
         "description": { "$ref": "common.v3.schema.json#/$defs/Description" },
-        "when": { "type": "string", "description": "発生条件 (人間向け説明)。" }
+        "when": { "type": "string", "description": "発生条件 (人間向け説明)。" },
+        "stream": { "$ref": "#/$defs/ResponseStream", "description": "この応答が流し (SSE) のとき、中身の作り方 (#1635 の 2 段目)。contentType は text/event-stream にする。" }
+      }
+    },
+
+    "ResponseStream": {
+      "type": "object",
+      "description": "流し (SSE) の応答。上流の流しを中継し、行ごとに手書きの関数を当てて、画面へ流す (#1635 の 2 段目、設計者承認 2026-12-10)。経路・役の確かめはアクションの工程のまま。",
+      "required": ["relay"],
+      "additionalProperties": false,
+      "properties": {
+        "relay": {
+          "type": "object",
+          "description": "中継する上流の流し。",
+          "required": ["systemRef", "path"],
+          "additionalProperties": false,
+          "properties": {
+            "systemRef": { "type": "string", "minLength": 1, "description": "上流の外部システム。外部システムの目録 (catalogs/external.json の externalSystems) のキー。baseUrl と認証はそこから取る。" },
+            "path": { "type": "string", "minLength": 1, "description": "上流の流しの道 (外部システムの baseUrl からの相対。例: /rpc/sessions.read)。アクションの経路の :名前 を使える。" }
+          }
+        },
+        "lineFilter": { "$ref": "#/$defs/HandwrittenFunctionRef", "description": "上流から届いた行ごとに当てる手書きの関数 (秘密らしい行を伏せる等)。生成はこの関数を作らず、読み込んで当てる。省くとそのまま流す。" },
+        "events": {
+          "type": "array",
+          "description": "流す出来事の名前 (SSE の event: の値)。中身の型は context.catalogs.events に書く。",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "heartbeatSeconds": { "type": "integer", "minimum": 1, "description": "つながりを保つ ping を送る間隔 (秒)。省くと送らない。" },
+        "maxDurationSeconds": { "type": "integer", "minimum": 1, "description": "1 回のつながりを閉じるまでの時間 (秒)。画面はつなぎ直す。省くと閉じない。" }
+      }
+    },
+
+    "HandwrittenFunctionRef": {
+      "type": "object",
+      "description": "手書きの関数の置き場所 (#1659 の手書きの部品と同じ書き方)。生成は作らず、読み込んで使う。",
+      "required": ["module"],
+      "additionalProperties": false,
+      "properties": {
+        "module": { "type": "string", "minLength": 1, "description": "手書きの関数のファイル (生成するアプリの根からの相対の道。例: server/src/stream/redact.ts)。" },
+        "export": { "type": "string", "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$", "description": "その中の関数の名前 (省くと default export)。" }
       }
     },
 

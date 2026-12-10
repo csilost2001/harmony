@@ -13,5 +13,6 @@ export async function duplicateScreenContent(srcScreenId: string, dupScreenId: s
     items: structuredClone(src.items ?? []),
     layout: src.layout ? structuredClone(src.layout) : base.layout,
     ...(src.refreshIntervalSeconds !== undefined ? { refreshIntervalSeconds: src.refreshIntervalSeconds } : {}),
+    ...(src.stream !== undefined ? { stream: structuredClone(src.stream) } : {}),
   });
 }

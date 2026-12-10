@@ -260,3 +260,24 @@ describe("画面の読み直しの間隔 (#1635)", () => {
     expect(s2).toContain("30 秒ごと (画面が見えている間)");
   });
 });
+
+describe("流し (SSE。#1635 の 2 段目)", () => {
+  const flow = {
+    meta: { id: "session-screen-stream", name: "画面の流し" },
+    actions: [{ id: "stream", name: "流す", httpRoute: { method: "GET", path: "/api/runs/:id/screen/stream" }, steps: [],
+      responses: [{ id: "200-stream", status: 200, contentType: "text/event-stream", stream: { relay: { systemRef: "runner", path: "/rpc/sessions.read" }, lineFilter: { module: "server/src/stream/redact.ts", export: "redactSecrets" }, events: ["screen", "bye"], heartbeatSeconds: 15 } }] }],
+  };
+  const screen = { id: "s1", name: "セッション", items: [{ id: "runStatus", label: "状態", type: "string" }],
+    stream: { processFlowId: "session-screen-stream", actionId: "stream", on: [{ event: "screen", set: [{ target: "runStatus", from: "$.payload.status" }] }, { event: "bye", reload: true }] } };
+
+  it("処理フローに「流しの応答」、画面に「流し (SSE)」を出す", () => {
+    const doc = buildDesignDocument({ ...input, screens: [screen], flows: [flow as never], tables: [] });
+    expect(doc.html).toContain("流しの応答 (SSE)");
+    expect(doc.html).toContain("<code>server/src/stream/redact.ts</code> の <code>redactSecrets</code>");
+    expect(doc.html).toContain("ping 15 秒ごと");
+    const s = doc.html.slice(doc.html.indexOf('id="screen-s1"'));
+    expect(s).toContain("流し (SSE)");
+    expect(s).toContain("<code>runStatus</code> ← <code>$.payload.status</code>");
+    expect(s).toContain("間隔の読み直し・60 秒後につなぎ直す");
+  });
+});

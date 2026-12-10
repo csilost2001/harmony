@@ -46,6 +46,7 @@ export {
   toIdentifier,
 } from "./designToLayout.js";
 export * from "./layoutComponents.js";
+export * from "./screenStream.js";
 export * from "./layoutAutoPlace.js";
 export * from "./accessMatrix.js";
 export * from "./flowStructure.js";
