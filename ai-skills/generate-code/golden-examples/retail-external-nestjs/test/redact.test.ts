@@ -88,6 +88,21 @@ describe('4 回目のレビュー (e59ec5fc) の直しも、正本と同じ', ()
   });
 });
 
+describe('5 回目のレビュー (c97abc88) の Nit も、正本と同じ', () => {
+  const P: ResponseRedaction = { preset: 'secretLike' };
+  it('PGP の秘密鍵・tokens の欄の文字・説明の文の中の BEGIN', () => {
+    const inputs: Array<[unknown, ResponseRedaction]> = [
+      ['a\n-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQOYBGXabc\n-----END PGP PRIVATE KEY BLOCK-----\nb', P],
+      ['-----BEGIN PGP PUBLIC KEY BLOCK-----\nmQENBGX\n-----END PGP PUBLIC KEY BLOCK-----', P],
+      [{ tokens: ['shortsecret1', 3], input_tokens: 50, refresh_tokens: { a: 'x', n: 2 } }, P],
+      [{ data: { tokens: ['shortsecret1'] } }, { preset: 'secretLike', fields: ['data.tokens'] }],
+      ['Paste a key like -----BEGIN RSA PRIVATE KEY----- here\nline2\nline3', P],
+    ];
+    for (const [v, d] of inputs) assert.deepEqual(makeRedactor(d)(v), applyResponseRedaction(v, d), JSON.stringify(v));
+    assert.deepEqual(makeRedactor(P)({ tokens: ['shortsecret1', 3] }), { tokens: ['[伏せた]', 3] });
+  });
+});
+
 describe('呼び出しの土台に redact を渡す', () => {
   let server: http.Server;
   let base = '';

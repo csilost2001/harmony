@@ -22,7 +22,7 @@ export const DEFAULT_REDACTION_REPLACEMENT = '[伏せた]';
 export const SECRET_LIKE_PATTERNS: ReadonlyArray<{ source: string; ignoreCase: boolean }> = [
   { source: 'token|secret|password|key=', ignoreCase: true },
   { source: 'passwd|passphrase|credential|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|bearer\\s|(?<![A-Za-z])pass\\s*[:=]|authorization\\s*[:=]|authorization\\s+(?:basic|bearer)\\b|(?<![A-Za-z-])(?:set-)?cookie\\s*:', ignoreCase: true },
-  { source: '-----BEGIN [A-Z ]*PRIVATE KEY-----', ignoreCase: false },
+  { source: '-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----', ignoreCase: false },
   { source: '\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})|\\bsk-[A-Za-z0-9_-]{12,}|\\b(?:pk|rk)-[A-Za-z0-9_-]{16,}|\\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|\\bAIza[0-9A-Za-z_-]{35}|\\bxox[abeoprs]-[A-Za-z0-9-]{10,}|\\bxapp-\\d-[A-Za-z0-9-]{10,}|\\bnpm_[A-Za-z0-9]{36}\\b|\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b|\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{5,}|\\bBasic\\s+(?:(?=[A-Za-z0-9+/]*[0-9+/])[A-Za-z0-9+/]{12,}={0,2}|[A-Za-z0-9+/]{12,}={1,2})', ignoreCase: false },
   { source: ':\\/\\/[^/\\s:@]*:[^/\\s@$<{]+@', ignoreCase: false },
   { source: '(?<![A-Za-z0-9])(?!(?:[0-9a-f]{40}|[0-9a-f]{64})(?![A-Za-z0-9]))[A-Za-z0-9]{40,}', ignoreCase: false },
@@ -35,6 +35,17 @@ export const SECRET_KEY_LAST_WORDS: readonly string[] = ['password', 'passwords'
 export const SECRET_KEY_KEY_PREFIXES: readonly string[] = ['api', 'secret', 'private', 'access', 'ssh', 'master', 'hmac', 'shared', 'account', 'signing', 'encryption', 'webhook', 'client', 'auth', 'session'];
 
 /** 欄の名前が秘密を表すか (名前を語に分け、最後の語で決める。token_endpoint・tokenCount・sort_key・pin は伏せない) */
+/**
+ * 欄の名前が秘密を表すときの伏せ方: all = 文字と数 / strings = 文字だけ (最後の語が tokens: 件数の欄の数は残し、文字の秘密は伏せる。
+ * PR #1676 の 5 回目のレビューの Nit 3) / false = 伏せない
+ */
+export type SecretKind = 'all' | 'strings' | false;
+export function secretKeyKind(name: string): SecretKind {
+  if (isSecretKeyName(name)) return 'all';
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9]+/).filter(Boolean);
+  return (words[words.length - 1] ?? '').toLowerCase() === 'tokens' ? 'strings' : false;
+}
+
 export function isSecretKeyName(name: string): boolean {
   const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w.toLowerCase());
   const last = words[words.length - 1] ?? '';
@@ -72,24 +83,24 @@ function lineTools(r: ResponseRedaction): { fn: (line: string) => string; mask: 
   return { fn, mask, text };
 }
 
-interface Ctx { fn: (line: string) => string; mask: (line: string) => string; text: (line: string) => string; secretKey: (key: string) => boolean; rep: string; pem: boolean }
+interface Ctx { fn: (line: string) => string; mask: (line: string) => string; text: (line: string) => string; secretKey: (key: string) => SecretKind; rep: string; pem: boolean }
 
 /** PEM の秘密鍵の印の、行の中の最後の位置 (無ければ -1)。正規表現で BEGIN から END を探すと 2 乗に遅くなるので、indexOf で 1 回だけ走査する */
 function lastPemMark(t: string, mark: '-----BEGIN ' | '-----END '): number {
   let at = t.lastIndexOf(mark);
   while (at >= 0) {
     const close = t.indexOf('-----', at + mark.length);
-    if (close >= 0 && t.slice(at + mark.length, close).endsWith('PRIVATE KEY') && /^[A-Z ]*$/.test(t.slice(at + mark.length, close))) return at;
+    if (close >= 0 && t.slice(at + mark.length, close).replace(/ BLOCK$/, '').endsWith('PRIVATE KEY') && /^[A-Z ]*$/.test(t.slice(at + mark.length, close))) return at;
     at = at === 0 ? -1 : t.lastIndexOf(mark, at - 1);
   }
   return -1;
 }
 
 /** 秘密の欄の値: 文字と数を置き換える (入れ子の中も)。真偽・null はそのまま */
-function maskAll(v: unknown, rep: string): unknown {
-  if (typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint') return rep;
-  if (Array.isArray(v)) return v.map((x) => maskAll(x, rep));
-  if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskAll(x, rep)]));
+function maskAll(v: unknown, rep: string, numbers = true): unknown {
+  if (typeof v === 'string' || (numbers && (typeof v === 'number' || typeof v === 'bigint'))) return rep;
+  if (Array.isArray(v)) return v.map((x) => maskAll(x, rep, numbers));
+  if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskAll(x, rep, numbers)]));
   return v;
 }
 
@@ -112,21 +123,21 @@ function deep(v: unknown, c: Ctx): unknown {
     }).join('\n');
   }
   if (Array.isArray(v)) return v.map((x) => deep(x, c));
-  if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, c.secretKey(k) ? maskAll(x, c.rep) : deep(x, c)]));
+  if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, c.secretKey(k) ? maskAll(x, c.rep, c.secretKey(k) === 'all') : deep(x, c)]));
   return v;
 }
 
-function at(v: unknown, path: string[], c: Ctx, secret: boolean): unknown {
-  if (path.length === 0) return secret ? maskAll(v, c.rep) : deep(v, c);
+function at(v: unknown, path: string[], c: Ctx, secret: SecretKind): unknown {
+  if (path.length === 0) return secret ? maskAll(v, c.rep, secret === 'all') : deep(v, c);
   if (Array.isArray(v)) return v.map((x) => at(x, path, c, secret));
   if (!isRecord(v) || !Object.hasOwn(v, path[0])) return v;
-  return { ...v, [path[0]]: at(v[path[0]], path.slice(1), c, secret || c.secretKey(path[0])) };
+  return { ...v, [path[0]]: at(v[path[0]], path.slice(1), c, secret === 'all' ? secret : c.secretKey(path[0]) || secret) };
 }
 
 /** 宣言から、応答の本体 (JSON を読んだ値か文字) を伏せる関数を作る。型は作るときに読む (誤りは起動のときに投げる) */
 export function makeRedactor(r: ResponseRedaction): (body: unknown) => unknown {
   const lt = lineTools(r);
-  const c: Ctx = { fn: lt.fn, mask: lt.mask, text: lt.text, secretKey: r.preset === 'secretLike' ? isSecretKeyName : () => false, rep: r.replacement ?? DEFAULT_REDACTION_REPLACEMENT, pem: r.preset === 'secretLike' };
+  const c: Ctx = { fn: lt.fn, mask: lt.mask, text: lt.text, secretKey: r.preset === 'secretLike' ? secretKeyKind : () => false, rep: r.replacement ?? DEFAULT_REDACTION_REPLACEMENT, pem: r.preset === 'secretLike' };
   // 欄を書いたら、その欄の下だけを見る (道の形でない欄は使わない。すべて使えなくても本体全体は見ない: 正本と同じ)
   const declared = Array.isArray(r.fields) && r.fields.length > 0;
   const fields = (r.fields ?? []).filter((f) => FIELD.test(f));

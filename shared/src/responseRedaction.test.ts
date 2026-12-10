@@ -174,7 +174,7 @@ describe("再レビュー (55e9f11c) の指摘", () => {
     };
     expect(applyResponseRedaction(body, { preset: "secretLike" })).toEqual({
       authorization_endpoint: "https://idp/authorize", token_endpoint: "https://idp/oauth2/issue", tokenCount: 5, passwordPolicy: { minLength: 8 }, secretSanta: "bob", accessKeyId: "id-1", token_type: "Bearer", expires_at: "2026-12-11",
-      access_token: "[伏せた]", refresh_token: "[伏せた]", password: "[伏せた]", nested: { clientSecret: "[伏せた]", apiKey: "[伏せた]", api_key: "[伏せた]", privateKey: "[伏せた]" }, tokens: ["t1", 3],
+      access_token: "[伏せた]", refresh_token: "[伏せた]", password: "[伏せた]", nested: { clientSecret: "[伏せた]", apiKey: "[伏せた]", api_key: "[伏せた]", privateKey: "[伏せた]" }, tokens: ["[伏せた]", 3],
     });
   });
   it("細かい 3: Cookie・Set-Cookie は値の全体を伏せる (名前も値も残さない)。改行の無い Authorization Basic も伏せる", () => {
@@ -252,5 +252,24 @@ describe("4 回目のレビュー (e59ec5fc) の指摘", () => {
     expect(applyResponseRedaction("ok\n-----BEGIN PRIVATE KEY-----\nMIIB\nabc", P)).toBe("ok\n[伏せた]\n[伏せた]\n[伏せた]");
     // END のあとの行は伏せない
     expect(applyResponseRedaction(`${pem}\nafter`, P)).toBe("[伏せた]\n[伏せた]\n[伏せた]\n[伏せた]\nafter");
+  });
+});
+
+describe("5 回目のレビュー (c97abc88) の Nit", () => {
+  const P: ResponseRedaction = { preset: "secretLike" };
+  it("Nit 1 (限り: 誤検知): 説明の文の中の BEGIN からも、文字の終わりまで伏せる (END が無ければ終わりまでの方針どおり)", () => {
+    expect(applyResponseRedaction("Paste a key like -----BEGIN RSA PRIVATE KEY----- here\nline2\nline3", P)).toBe("[伏せた]\n[伏せた]\n[伏せた]");
+  });
+  it("Nit 2: PGP の秘密鍵 (PRIVATE KEY BLOCK) も BEGIN から END までまとめて伏せる", () => {
+    const pgp = "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQOYBGXabc\n=abcd\n-----END PGP PRIVATE KEY BLOCK-----";
+    expect(applyResponseRedaction(`a\n${pgp}\nb`, P)).toBe("a\n[伏せた]\n[伏せた]\n[伏せた]\n[伏せた]\n[伏せた]\nb");
+    expect(applyResponseRedaction("-----BEGIN PGP PRIVATE KEY BLOCK-----", P)).toBe("[伏せた]");
+    // 公開鍵は伏せない
+    expect(applyResponseRedaction("-----BEGIN PGP PUBLIC KEY BLOCK-----\nmQENBGX\n-----END PGP PUBLIC KEY BLOCK-----", P)).toBe("-----BEGIN PGP PUBLIC KEY BLOCK-----\nmQENBGX\n-----END PGP PUBLIC KEY BLOCK-----");
+  });
+  it("Nit 3: 最後の語が tokens の欄は、数を残し、文字だけを伏せる (件数の欄の数は残る)", () => {
+    expect(applyResponseRedaction({ tokens: ["shortsecret1", 3], input_tokens: 50, max_tokens: 100, refresh_tokens: { a: "x", n: 2 }, usage: { total_tokens: 62 } }, P))
+      .toEqual({ tokens: ["[伏せた]", 3], input_tokens: 50, max_tokens: 100, refresh_tokens: { a: "[伏せた]", n: 2 }, usage: { total_tokens: 62 } });
+    expect(applyResponseRedaction({ data: { tokens: ["shortsecret1"] } }, { preset: "secretLike", fields: ["data.tokens"] })).toEqual({ data: { tokens: ["[伏せた]"] } });
   });
 });
