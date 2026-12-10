@@ -210,5 +210,6 @@ export class {{processFlow.meta.name | toPascalCase}}Module {}
 ## DB の初期化 (dev)
 
 - `npx prisma db push` で `schema.prisma` から表を作る (マイグレーション履歴を持たない。設計途中向け)
+- 消えては困る行を持つ DB (本番・共有) を作る前に、版を持つ形に切り替える: [`MIGRATION.md`](./MIGRATION.md)。初期データは [`SEED.md`](./SEED.md)
 - 接続先は `DATABASE_URL` (sqlite は `file:./dev.db`、postgresql / mysql は開発コンテナの環境変数に設定済み)。**sqlite の相対パスは、プロジェクトのルートではなく `schema.prisma` のあるフォルダ (`prisma/`) からの相対**。`file:./prisma/dev.db` と書くと `prisma/prisma/dev.db` に作られ、テスト (generate-tests) が補う絶対パス `prisma/dev.db` と別のファイルになる (実機で確認)。`prisma db push` も実行時の PrismaClient も同じ規則なので、環境変数を書き分けなければ食い違わない。
 - 雛形: `templates/devcontainer/nestjs-*/` (SKILL.md の「DB と ORM の読み方」)

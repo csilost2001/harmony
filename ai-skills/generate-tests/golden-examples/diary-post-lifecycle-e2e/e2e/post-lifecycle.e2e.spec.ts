@@ -8,16 +8,16 @@
  *
  * シナリオ: 投稿ライフサイクル
  * 対象画面:
- *   login-screen (ログイン, kind=login, path=/login)
- *   → post-list-screen (投稿一覧, kind=list,   path=/)
- *   → post-edit-screen (投稿編集, kind=form,   path=/post/edit/:id?)  ← 新規作成
- *   → post-detail-screen (投稿詳細, kind=detail, path=/post/:id)
- *   → post-edit-screen (投稿編集, kind=form,   path=/post/edit/:id?)  ← 編集
- *   → post-list-screen (投稿一覧, kind=list,   path=/)  ← 削除後
+ *   login (ログイン, kind=login, path=/login)
+ *   → post-list (投稿一覧, kind=list,   path=/)
+ *   → post-edit (投稿編集, kind=form,   path=/post/edit/:id?)  ← 新規作成
+ *   → post-detail (投稿詳細, kind=detail, path=/post/:id)
+ *   → post-edit (投稿編集, kind=form,   path=/post/edit/:id?)  ← 編集
+ *   → post-list (投稿一覧, kind=list,   path=/)  ← 削除後
  *
  * 遷移導出: 3次 path-based fallback
  *   diary の entities.screenTransitions[] = [] (空配列)
- *   events[] も未補完 (#864 OPEN)
+ *   画面の events[] は呼ぶ処理フローを持つが、次の画面は持たない (処理フローにも screenTransition が無い)
  *   → kind 慣習 (list→form(新規) / form→detail / detail→form(編集) / form→list) で推測
  *
  * === screen path index ===
@@ -59,7 +59,7 @@
  *
  * step 7: 投稿内容 更新
  *   // Spec: Scenario post-lifecycle step:7 via ProcessFlow 投稿更新 (b3a1c2d4...)
- *   → フォーム上書き → 保存 → PATCH /api/posts/:id → 詳細画面へ遷移
+ *   → フォーム上書き → 保存 → PUT /api/posts/:id → 詳細画面へ遷移
  *
  * step 8: 投稿削除
  *   // Spec: Scenario post-lifecycle step:8 via ProcessFlow 投稿削除 (c4d5e6f7...)
@@ -71,18 +71,18 @@
  *
  * === 申し送り事項 ===
  * SCENARIO-1: entities.screenTransitions[] が空のため 3次 path-based fallback で遷移導出。
- *             #864 (events[] 補完) + screenTransitions 補完後に /generate-tests --scenario
+ *             screenTransitions の補完後に /generate-tests --scenario
  *             を再実行し、TODO コメントを解消すること。
  * SCENARIO-2: auth helper の POST /api/auth/login エンドポイントおよびレスポンスフィールド名
  *             (accessToken) は PLACEHOLDER。diary アプリの実装に合わせて調整すること。
  * SCENARIO-3: data-testid 属性名は PLACEHOLDER。コンポーネント実装に合わせて置換が必要。
- * SCENARIO-4: ProcessFlow httpRoute (POST /api/posts, PATCH /api/posts/:id, DELETE /api/posts/:id)
- *             は diary の ProcessFlow JSON から推定。実際のルートパスを確認すること。
+ * SCENARIO-4: ProcessFlow httpRoute (POST /api/posts, PUT /api/posts/:id, DELETE /api/posts/:id)
+ *             は diary の ProcessFlow JSON の httpRoute。
  */
 
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { loginAs } from './helpers/auth';
-import { seedTestData, truncateTestData, deletePost } from './helpers/db';
+import { seedTestData, truncateTestData, track } from './helpers/db';
 
 // ===HARMONY_GENERATED_SECTION_START scenario=post-lifecycle===
 
@@ -91,7 +91,7 @@ import { seedTestData, truncateTestData, deletePost } from './helpers/db';
  * PLACEHOLDER: テスト環境の認証情報および入力値に置換すること
  */
 const TEST_USER = {
-  username: 'testuser',
+  username: 'e2e-testuser',
   password: 'password',  // PLACEHOLDER: 実際のテスト用パスワードに変更
 };
 
@@ -108,10 +108,30 @@ const UPDATED_POST = {
 
 // ===HARMONY_GENERATED_SECTION_END===
 
+const authHeaders = async (page: Page) => ({
+  Authorization: `Bearer ${await page.evaluate(() => localStorage.getItem('accessToken'))}`,
+});
+
+/** API で公開の投稿を作る。一覧の検索 (post-search) は、指定が無いと公開済みだけを返す */
+async function createPublishedPost(page: Page, title: string): Promise<number> {
+  const response = await page.request.post('/api/posts', {
+    headers: await authHeaders(page),
+    data: { ...NEW_POST, title, status: 'published' },
+  });
+  expect(response.status()).toBe(201);
+  const { postId } = await response.json() as { postId: number };
+  track('post', postId);
+  return postId;
+}
+
+/** 投稿の詳細の口 (post-detail-get) の応答の番号 */
+async function postStatus(page: Page, postId: number): Promise<number> {
+  return (await page.request.get(`/api/posts/${postId}`, { headers: await authHeaders(page) })).status();
+}
+
 test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 詳細 → 編集 → 削除)', () => {
   let context: BrowserContext;
   let page: Page;
-  let createdPostId: number | undefined;
 
   test.beforeAll(async ({ browser }) => {
     // 認証済みコンテキストを作成
@@ -123,16 +143,15 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
       users: [
         {
           username: TEST_USER.username,
-          email: `${TEST_USER.username}@example.com`,
-          passwordHash: '$2b$10$PLACEHOLDER_HASH',  // PLACEHOLDER: 実際のハッシュに変更
-          role: 'user',
+          // TEST_USER.password の bcrypt ハッシュ。PLACEHOLDER: アプリのハッシュ方式に合わせる
+          passwordHash: '$2b$10$oqxRcj2vdNRmUj7YMAo0BuWyXrjsmolw.Yb38QanCXB3zKsx/hM1G',
         },
       ],
     });
   });
 
   test.afterAll(async () => {
-    // テストデータのクリーンアップ
+    // このシナリオが作った行だけを消す
     await truncateTestData();
     await context.close();
   });
@@ -146,18 +165,6 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     await loginAs(page, TEST_USER);
   });
 
-  test.afterEach(async () => {
-    // 各テストで作成した投稿のクリーンアップ
-    if (createdPostId !== undefined) {
-      try {
-        await deletePost(createdPostId);
-      } catch {
-        // クリーンアップ失敗は無視 (既に削除済みの場合など)
-      }
-      createdPostId = undefined;
-    }
-  });
-
   // =========================================================================
   // step 2: 投稿一覧 表示確認
   // =========================================================================
@@ -167,14 +174,14 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      * Spec: Scenario post-lifecycle step:2
      * TODO: screenTransitions 補完待ち
      *   遷移導出: path-based fallback (ログイン後 → list kind の "/" へ)
-     *   Screen: post-list-screen (投稿一覧, kind=list, path=/)
+     *   Screen: post-list (投稿一覧, kind=list, path=/)
      *   ⚠️ 推測で生成: screenTransitions[] または events[] を補完後に再生成すること
      */
     await page.goto('/');
     await expect(page).toHaveURL('/');
 
     /**
-     * Spec: Screen post-list-screen item:posts
+     * Spec: Screen post-list item:posts
      *   direction=output, type=array
      *   data-testid="posts" (親コンテナ)
      */
@@ -191,36 +198,36 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      * Spec: Scenario post-lifecycle step:3
      * TODO: screenTransitions 補完待ち
      *   遷移導出: path-based fallback (list→form 慣習: 一覧の "新規作成" ボタン → /post/edit)
-     *   Screen: post-edit-screen (投稿編集, kind=form, path=/post/edit/:id?)
+     *   Screen: post-edit (投稿編集, kind=form, path=/post/edit/:id?)
      *   ⚠️ 推測で生成: :id? なしで新規作成ページとして扱う
      */
     await page.goto('/post/edit');
     await expect(page).toHaveURL(/\/post\/edit/);
 
     /**
-     * Spec: Screen post-edit-screen item:title
+     * Spec: Screen post-edit item:postTitle
      *   direction=input, type=string
-     *   data-testid="title"
+     *   data-testid="postTitle"
      * PLACEHOLDER: data-testid 名を実装に合わせて変更
      */
-    await expect(page.getByTestId('title')).toBeVisible();
+    await expect(page.getByTestId('postTitle')).toBeVisible();
 
     /**
-     * Spec: Screen post-edit-screen item:body
-     *   direction=input, type=text (長文)
-     *   data-testid="body"
+     * Spec: Screen post-edit item:postBody
+     *   direction=input, type=string (長文)
+     *   data-testid="postBody"
      * PLACEHOLDER: data-testid 名を実装に合わせて変更
      */
-    await expect(page.getByTestId('body')).toBeVisible();
+    await expect(page.getByTestId('postBody')).toBeVisible();
 
     /**
-     * Spec: Scenario post-lifecycle step:4 via ProcessFlow 投稿作成 (post-create-flow)
+     * Spec: Scenario post-lifecycle step:4 via ProcessFlow 投稿作成 (post-create)
      *   ProcessFlow: 投稿作成 → httpRoute: POST /api/posts
      *   フォーム入力 → 送信 → API レスポンス → 詳細画面へ遷移
      */
     // フォーム入力
-    await page.fill('[data-testid="title"]', NEW_POST.title);
-    await page.fill('[data-testid="body"]', NEW_POST.body);
+    await page.fill('[data-testid="postTitle"]', NEW_POST.title);
+    await page.fill('[data-testid="postBody"]', NEW_POST.body);
 
     // status フィールドがある場合 (PLACEHOLDER: 実装に合わせて調整)
     // await page.selectOption('[data-testid="status"]', NEW_POST.status);
@@ -233,7 +240,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
           resp.request().method() === 'POST',
       ),
       // PLACEHOLDER: 送信ボタンの data-testid を実装に合わせて変更
-      page.click('[data-testid="submitButton"]'),
+      page.click('[data-testid="saveButton"]'),
     ]);
 
     /**
@@ -243,9 +250,10 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      */
     expect(response.status()).toBe(201);
 
-    const responseBody = await response.json() as { id: number; title: string };
-    expect(responseBody).toHaveProperty('id');
-    createdPostId = responseBody.id;  // afterEach cleanup 用
+    // 出力は ProcessFlow の outputs (postId)
+    const responseBody = await response.json() as { postId: number };
+    expect(responseBody).toHaveProperty('postId');
+    track('post', responseBody.postId);  // afterAll の後片付け用
 
     // 作成後の詳細画面へ遷移確認
     await page.waitForURL(/\/post\/\d+/);
@@ -260,11 +268,10 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      * Spec: Scenario post-lifecycle step:5
      * TODO: screenTransitions 補完待ち
      *   遷移導出: path-based fallback (form→detail: 作成後 → /post/:id へリダイレクト)
-     *   Screen: post-detail-screen (投稿詳細, kind=detail, path=/post/:id)
+     *   Screen: post-detail (投稿詳細, kind=detail, path=/post/:id)
      *   ⚠️ 推測で生成: 作成後の自動リダイレクトを想定
      *
-     * 前提: step 3-4 で投稿作成済みの場合、createdPostId が設定されている。
-     *       独立テストとして実行する場合は別途テストデータを seed すること。
+     * 前の step に頼らないよう、このテストの中で投稿を作る。
      */
 
     // テスト用に投稿を作成してから詳細画面へ
@@ -281,22 +288,22 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
       data: NEW_POST,
     });
     expect(createResponse.status()).toBe(201);
-    const { id: postId } = await createResponse.json() as { id: number };
-    createdPostId = postId;
+    const { postId } = await createResponse.json() as { postId: number };
+    track('post', postId);
 
     // 詳細画面へ遷移
     await page.goto(`/post/${postId}`);
     await expect(page).toHaveURL(`/post/${postId}`);
 
     /**
-     * Spec: Screen post-detail-screen item:title
+     * Spec: Screen post-detail item:postTitle
      *   direction=output → 投稿タイトルの表示確認
      * PLACEHOLDER: data-testid="postTitle" は実装に合わせて変更
      */
     await expect(page.getByTestId('postTitle')).toContainText(NEW_POST.title);
 
     /**
-     * Spec: Screen post-detail-screen item:body
+     * Spec: Screen post-detail item:postBody
      *   direction=output → 投稿本文の表示確認
      * PLACEHOLDER: data-testid="postBody" は実装に合わせて変更
      */
@@ -317,8 +324,8 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
       data: NEW_POST,
     });
     expect(createResponse.status()).toBe(201);
-    const { id: postId } = await createResponse.json() as { id: number };
-    createdPostId = postId;
+    const { postId } = await createResponse.json() as { postId: number };
+    track('post', postId);
 
     // 詳細画面から編集画面へ遷移
     await page.goto(`/post/${postId}`);
@@ -327,7 +334,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      * Spec: Scenario post-lifecycle step:6
      * TODO: screenTransitions 補完待ち
      *   遷移導出: path-based fallback (detail→form 慣習: 詳細の "編集" ボタン → /post/edit/:id)
-     *   Screen: post-edit-screen (投稿編集, kind=form, path=/post/edit/:id?)
+     *   Screen: post-edit (投稿編集, kind=form, path=/post/edit/:id?)
      *   ⚠️ 推測で生成: 詳細画面の "editButton" をクリックして編集画面へ遷移
      */
     // PLACEHOLDER: 編集ボタンの data-testid を実装に合わせて変更
@@ -335,33 +342,33 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     await page.waitForURL(`/post/edit/${postId}`);
 
     /**
-     * Spec: Screen post-edit-screen item:title
+     * Spec: Screen post-edit item:postTitle
      *   direction=input — 既存の投稿タイトルがフォームに入っていること (pre-populate)
      */
-    await expect(page.getByTestId('title')).toHaveValue(NEW_POST.title);
+    await expect(page.getByTestId('postTitle')).toHaveValue(NEW_POST.title);
 
     /**
-     * Spec: Scenario post-lifecycle step:7 via ProcessFlow 投稿更新 (post-update-flow)
-     *   ProcessFlow: 投稿更新 → httpRoute: PATCH /api/posts/:id
+     * Spec: Scenario post-lifecycle step:7 via ProcessFlow 投稿更新 (post-update)
+     *   ProcessFlow: 投稿更新 → httpRoute: PUT /api/posts/:id
      *   フォーム上書き → 保存 → API レスポンス → 詳細画面へ遷移
      */
     // フォーム内容を上書き
-    await page.fill('[data-testid="title"]', UPDATED_POST.title);
-    await page.fill('[data-testid="body"]', UPDATED_POST.body);
+    await page.fill('[data-testid="postTitle"]', UPDATED_POST.title);
+    await page.fill('[data-testid="postBody"]', UPDATED_POST.body);
 
     // 保存 API 呼び出しを監視
     const [updateResponse] = await Promise.all([
       page.waitForResponse(
         resp =>
           resp.url().includes(`/api/posts/${postId}`) &&
-          (resp.request().method() === 'PATCH' || resp.request().method() === 'PUT'),
+          resp.request().method() === 'PUT',
       ),
-      page.click('[data-testid="submitButton"]'),
+      page.click('[data-testid="saveButton"]'),
     ]);
 
     /**
      * Spec: ProcessFlow 投稿更新 (b3a1c2d4...) responses[200]
-     *   PATCH /api/posts/:id → 200 OK
+     *   PUT /api/posts/:id → 200 OK
      */
     expect(updateResponse.status()).toBe(200);
 
@@ -376,30 +383,28 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
   // =========================================================================
 
   test('step 8-9: 投稿を削除すると一覧から消える', async () => {
-    // 事前条件: 投稿を作成
-    const createResponse = await page.request.post('/api/posts', {
-      headers: {
-        Authorization: `Bearer ${await page.evaluate(() => localStorage.getItem('accessToken'))}`,
-        'Content-Type': 'application/json',
-      },
-      data: NEW_POST,
-    });
-    expect(createResponse.status()).toBe(201);
-    const { id: postId } = await createResponse.json() as { id: number };
-    createdPostId = postId;
+    // 事前条件: 消す投稿と、消さない投稿 (一覧の読み込みが終わったことを見る目印) を作る
+    const postId = await createPublishedPost(page, NEW_POST.title);
+    const keptId = await createPublishedPost(page, `${NEW_POST.title} (残る)`);
+
+    // 消す前は一覧にも詳細の口にもある (下の「無い」の確かめが、最初から成り立つものではないこと)
+    await page.goto('/');
+    await expect(page.getByTestId(`post-${postId}`)).toHaveCount(1);
+    expect(await postStatus(page, postId)).toBe(200);
 
     // 詳細画面に遷移
     await page.goto(`/post/${postId}`);
     await expect(page).toHaveURL(`/post/${postId}`);
 
     /**
-     * Spec: Scenario post-lifecycle step:8 via ProcessFlow 投稿削除 (post-delete-flow)
+     * Spec: Scenario post-lifecycle step:8 via ProcessFlow 投稿削除 (post-delete)
      *   ProcessFlow: 投稿削除 → httpRoute: DELETE /api/posts/:id
      *   削除ボタンクリック → DELETE API → 一覧画面へ遷移
      * TODO: screenTransitions 補完待ち
      *   ⚠️ 推測で生成: 詳細画面の "deleteButton" をクリックして削除
      */
     // 削除 API 呼び出しを監視
+    // 削除は画面の定義で deleteConfirm の events につながる。確認がある実装は、ここで deleteConfirm を通す
     const [deleteResponse] = await Promise.all([
       page.waitForResponse(
         resp =>
@@ -411,10 +416,10 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     ]);
 
     /**
-     * Spec: ProcessFlow 投稿削除 (c4d5e6f7...) responses[200]
-     *   DELETE /api/posts/:id → 200 OK
+     * Spec: ProcessFlow 投稿削除 (c4d5e6f7...) responses[204]
+     *   DELETE /api/posts/:id → 204 No Content
      */
-    expect(deleteResponse.status()).toBe(200);
+    expect(deleteResponse.status()).toBe(204);
 
     /**
      * Spec: Scenario post-lifecycle step:9
@@ -427,15 +432,13 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     await expect(page).toHaveURL('/');
 
     /**
-     * Spec: Screen post-list-screen item:posts
+     * Spec: Screen post-list item:posts
      *   削除した投稿が一覧に存在しないことを確認
      */
-    // 削除した投稿のタイトルが一覧に表示されないことを確認
-    const postItems = page.getByTestId(`post-${postId}`);
-    await expect(postItems).toHaveCount(0);
-
-    // afterEach の cleanup は不要 (削除済み)
-    createdPostId = undefined;
+    // 一覧は読み込みが終わるまで 0 件なので、残る投稿が出てから、消した投稿が無いことを見る
+    await expect(page.getByTestId(`post-${keptId}`)).toHaveCount(1);
+    await expect(page.getByTestId(`post-${postId}`)).toHaveCount(0);
+    expect(await postStatus(page, postId)).toBe(404);
   });
 
   // =========================================================================
@@ -466,24 +469,26 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      *   path-based fallback: list→form (/post/edit)
      */
     await page.goto('/post/edit');
-    await expect(page.getByTestId('title')).toBeVisible();
+    await expect(page.getByTestId('postTitle')).toBeVisible();
 
     // --- step 4: 投稿送信 ---
     /**
      * Spec: Scenario post-lifecycle step:4 via ProcessFlow 投稿作成 (0671b051...)
      */
-    await page.fill('[data-testid="title"]', NEW_POST.title);
-    await page.fill('[data-testid="body"]', NEW_POST.body);
+    await page.fill('[data-testid="postTitle"]', NEW_POST.title);
+    await page.fill('[data-testid="postBody"]', NEW_POST.body);
+    // 公開で作る (下書きは一覧に出ないので、削除後の確かめができない)。PLACEHOLDER: 選択部品の作りに合わせる
+    await page.selectOption('[data-testid="status"]', 'published');
 
     const [createResp] = await Promise.all([
       page.waitForResponse(
         resp => resp.url().includes('/api/posts') && resp.request().method() === 'POST',
       ),
-      page.click('[data-testid="submitButton"]'),
+      page.click('[data-testid="saveButton"]'),
     ]);
     expect(createResp.status()).toBe(201);
-    const { id: postId } = await createResp.json() as { id: number };
-    createdPostId = postId;
+    const { postId } = await createResp.json() as { postId: number };
+    track('post', postId);
 
     // --- step 5: 詳細画面 ---
     /**
@@ -501,32 +506,40 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      */
     await page.click('[data-testid="editButton"]');
     await page.waitForURL(`/post/edit/${postId}`);
-    await expect(page.getByTestId('title')).toHaveValue(NEW_POST.title);
+    await expect(page.getByTestId('postTitle')).toHaveValue(NEW_POST.title);
 
     // --- step 7: 投稿更新 ---
     /**
      * Spec: Scenario post-lifecycle step:7 via ProcessFlow 投稿更新 (b3a1c2d4...)
      */
-    await page.fill('[data-testid="title"]', UPDATED_POST.title);
-    await page.fill('[data-testid="body"]', UPDATED_POST.body);
+    await page.fill('[data-testid="postTitle"]', UPDATED_POST.title);
+    await page.fill('[data-testid="postBody"]', UPDATED_POST.body);
 
     const [updateResp] = await Promise.all([
       page.waitForResponse(
         resp =>
           resp.url().includes(`/api/posts/${postId}`) &&
-          (resp.request().method() === 'PATCH' || resp.request().method() === 'PUT'),
+          resp.request().method() === 'PUT',
       ),
-      page.click('[data-testid="submitButton"]'),
+      page.click('[data-testid="saveButton"]'),
     ]);
     expect(updateResp.status()).toBe(200);
 
     await page.waitForURL(`/post/${postId}`);
     await expect(page.getByTestId('postTitle')).toContainText(UPDATED_POST.title);
 
+    // --- step 8 の前: 消す投稿が一覧と詳細の口にあることを確かめる ---
+    const keptId = await createPublishedPost(page, `${NEW_POST.title} (残る)`);
+    await page.goto('/');
+    await expect(page.getByTestId(`post-${postId}`)).toHaveCount(1);
+    expect(await postStatus(page, postId)).toBe(200);
+    await page.goto(`/post/${postId}`);
+
     // --- step 8: 投稿削除 ---
     /**
      * Spec: Scenario post-lifecycle step:8 via ProcessFlow 投稿削除 (c4d5e6f7...)
      */
+    // 削除は画面の定義で deleteConfirm の events につながる。確認がある実装は、ここで deleteConfirm を通す
     const [deleteResp] = await Promise.all([
       page.waitForResponse(
         resp =>
@@ -535,7 +548,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
       ),
       page.click('[data-testid="deleteButton"]'),
     ]);
-    expect(deleteResp.status()).toBe(200);
+    expect(deleteResp.status()).toBe(204);
 
     // --- step 9: 削除後 一覧確認 ---
     /**
@@ -544,8 +557,8 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      *   path-based fallback: form→list (削除後 → "/")
      */
     await page.waitForURL('/');
+    await expect(page.getByTestId(`post-${keptId}`)).toHaveCount(1);
     await expect(page.getByTestId(`post-${postId}`)).toHaveCount(0);
-
-    createdPostId = undefined;  // 削除済みのため cleanup 不要
+    expect(await postStatus(page, postId)).toBe(404);
   });
 });
