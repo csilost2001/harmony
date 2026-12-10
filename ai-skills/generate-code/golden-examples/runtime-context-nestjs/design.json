@@ -1,5 +1,8 @@
 {
-  "project": { "id": "runtime-context-sample", "name": "式の名前空間の見本" },
+  "project": {
+    "id": "runtime-context-sample",
+    "name": "式の名前空間の見本"
+  },
   "screens": [],
   "tables": [
     {
@@ -7,9 +10,23 @@
       "physicalName": "settings",
       "name": "設定",
       "columns": [
-        { "id": "col-id", "physicalName": "id", "dataType": "BIGINT", "primaryKey": true },
-        { "id": "col-key", "physicalName": "key", "dataType": "VARCHAR", "unique": true },
-        { "id": "col-value", "physicalName": "value", "dataType": "JSON" }
+        {
+          "id": "col-id",
+          "physicalName": "id",
+          "dataType": "BIGINT",
+          "primaryKey": true
+        },
+        {
+          "id": "col-key",
+          "physicalName": "key",
+          "dataType": "VARCHAR",
+          "unique": true
+        },
+        {
+          "id": "col-value",
+          "physicalName": "value",
+          "dataType": "JSON"
+        }
       ]
     }
   ],
@@ -19,25 +36,68 @@
       "name": "SettingDefaults",
       "tableId": "tbl-setting",
       "rows": [
-        { "key": "retry.max", "value": "2" },
-        { "key": "agent.propose.perCard", "value": "3" },
-        { "key": "review.mode", "value": "\"human\"" },
-        { "col-key": "usage.temporaryOpenUntil", "col-value": "null" },
-        { "key": "notice.text", "value": "そのままの文" }
+        {
+          "key": "retry.max",
+          "value": "2"
+        },
+        {
+          "key": "agent.propose.perCard",
+          "value": "3"
+        },
+        {
+          "key": "review.mode",
+          "value": "\"human\""
+        },
+        {
+          "col-key": "usage.temporaryOpenUntil",
+          "col-value": "null"
+        },
+        {
+          "key": "notice.text",
+          "value": "そのままの文"
+        }
       ]
     }
   ],
   "flows": [
     {
-      "meta": { "id": "card-create", "name": "カードを作る" },
+      "meta": {
+        "id": "card-create",
+        "name": "カードを作る"
+      },
       "context": {
         "catalogs": {
           "functions": {
-            "uuid": { "signature": "uuid(): string", "returnType": "string", "description": "id" },
-            "slug": { "signature": "slug(text: string, max: integer, fallback: string): string", "returnType": "string", "description": "ブランチの名前" },
-            "fill": { "signature": "fill(template: string, values: object): string", "returnType": "string", "description": "穴埋め" },
-            "jsonInt": { "signature": "jsonInt(text: string, min: integer, max: integer): boolean", "returnType": "boolean", "description": "設定の値の範囲" },
-            "roleAtLeast": { "signature": "roleAtLeast(identity: object, min: string): boolean", "returnType": "boolean", "description": "役が min 以上か (業務の役の順。手書き)" }
+            "uuid": {
+              "signature": "uuid(): string",
+              "returnType": "string",
+              "description": "id"
+            },
+            "slug": {
+              "signature": "slug(text: string, max: integer, fallback: string): string",
+              "returnType": "string",
+              "description": "ブランチの名前"
+            },
+            "fill": {
+              "signature": "fill(template: string, values: object): string",
+              "returnType": "string",
+              "description": "穴埋め"
+            },
+            "jsonInt": {
+              "signature": "jsonInt(text: string, min: integer, max: integer): boolean",
+              "returnType": "boolean",
+              "description": "設定の値の範囲"
+            },
+            "roleAtLeast": {
+              "signature": "roleAtLeast(identity: object, min: string): boolean",
+              "returnType": "boolean",
+              "description": "役が min 以上か (業務の役の順。手書き)"
+            },
+            "hashPassword": {
+              "signature": "hashPassword(text: string): Promise<string>",
+              "returnType": "Promise<string>",
+              "description": "パスワードのハッシュ (非同期。手書き)"
+            }
           }
         }
       },
@@ -46,12 +106,55 @@
           "id": "act-001",
           "name": "作る",
           "trigger": "submit",
-          "inputs": [{ "name": "title", "type": "string", "required": true }],
+          "inputs": [
+            {
+              "name": "title",
+              "type": "string",
+              "required": true
+            }
+          ],
           "steps": [
-            { "id": "step-01", "kind": "compute", "description": "役", "expression": "@fn.roleAtLeast(@identity, 'writer')", "outputBinding": { "name": "allowed" } },
-            { "id": "step-02", "kind": "compute", "description": "ブランチ", "expression": "'feat/' + @fn.slug(@inputs.title, 24, 'card')", "outputBinding": { "name": "branch" } },
-            { "id": "step-03", "kind": "dbAccess", "description": "記録", "operation": "INSERT", "tableId": "tbl-card", "sql": "INSERT INTO card (id, branch, attempts_max, actor, token_hash) VALUES (@fn.uuid(), @branch, @setting.retryMax, @identity.sub, @request.tokenSha256)" },
-            { "id": "step-04", "kind": "return", "description": "返す", "bodyExpression": "{ text: @fn.fill('{{n}} 件', { n: @setting.agentProposePerCard }), mode: @setting.reviewMode }" }
+            {
+              "id": "step-01",
+              "kind": "compute",
+              "description": "役",
+              "expression": "@fn.roleAtLeast(@identity, 'writer')",
+              "outputBinding": {
+                "name": "allowed"
+              }
+            },
+            {
+              "id": "step-02",
+              "kind": "compute",
+              "description": "ブランチ",
+              "expression": "'feat/' + @fn.slug(@inputs.title, 24, 'card')",
+              "outputBinding": {
+                "name": "branch"
+              }
+            },
+            {
+              "id": "step-03",
+              "kind": "dbAccess",
+              "description": "記録",
+              "operation": "INSERT",
+              "tableId": "tbl-card",
+              "sql": "INSERT INTO card (id, branch, attempts_max, actor, token_hash) VALUES (@fn.uuid(), @branch, @setting.retryMax, @identity.sub, @request.tokenSha256)"
+            },
+            {
+              "id": "step-035",
+              "kind": "compute",
+              "description": "鍵",
+              "expression": "@fn.hashPassword(@inputs.title)",
+              "outputBinding": {
+                "name": "hashed"
+              }
+            },
+            {
+              "id": "step-04",
+              "kind": "return",
+              "description": "返す",
+              "bodyExpression": "{ text: @fn.fill('{{n}} 件', { n: @setting.agentProposePerCard }), mode: @setting.reviewMode }"
+            }
           ]
         }
       ]

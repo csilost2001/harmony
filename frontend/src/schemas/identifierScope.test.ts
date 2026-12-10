@@ -1255,6 +1255,11 @@ describe("checkIdentifierScopes — 組み込みの @setting・@request (#1648)"
     expect(identifiers(flow("SELECT @setting, @setting['retry.max']"))).toEqual(["setting", "setting"]);
   });
 
+  it("省略できる参照 (?.) も同じに確かめる", () => {
+    expect(identifiers(flow("SELECT @setting?.retryMax, @request?.method, @request?.tokenSha256"))).toEqual([]);
+    expect(identifiers(flow("SELECT @request?.headers"))).toEqual(["request.headers"]);
+  });
+
   it("@request は tokenSha256 / method / path だけ。名前の無いもの・一覧に無い名前・値の下の名前・角括弧はエラー", () => {
     expect(identifiers(flow("SELECT @request.tokenSha256, @request.method, @request.path"))).toEqual([]);
     expect(identifiers(flow("SELECT @request, @request.headers, @request.path.length, @request['path']")))

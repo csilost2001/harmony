@@ -217,7 +217,7 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 
 - 式の名前を、キーから作った名前と別に決めない (`@setting.proposePerCard` のように、前の部分を落とすと、実装が設定を読めず null になる)。実装の「キー → 名前」も、この 1 つの決まりで作る (関数は `settingExpressionName`・`shared/src/analysis/designLint.ts`)
 - 点検 (check-design) は、設定の目録があるとき、目録のキーから作れない `@setting.*` を警告する (design-check.md)
-- 名前の無い `@setting` はエラー (処理フローの画面の検証と `validate:samples`)。`@setting.<name>` の下は値なので、項目・添字を続けられる
+- 名前の無い `@setting` はエラー (処理フローの画面の検証と `validate:samples`)。`@setting.<name>` の下は値なので、項目・添字を続けられる。`@setting?.<name>` も同じに読む
 - **値の読み方**: 設定の値が文字なら JSON として読み、読めなければ文字のまま (`"3"` → 3・`"\"human\""` → `"human"`・`"null"` → null・`そのままの文` → 文字)。文字でない値はそのまま。DB に行が無いキーは、目録 (seed-data) の値を同じ読み方で読んだものを既定にする (null で読まない)。生成の部品はこの決まりで作る (`npm run export:runtime-context`。[code-generation.md](code-generation.md) 7.2.3)
 
 **`@template.*` は名前空間にしない** (#1648): 頼み方・文面の雛形は業務ごとに表の形が違う (役ごと・版ごと・プロジェクトごとなど) ので、組み込みにしない。雛形は `dbAccess` の工程で読んで結果の変数に入れるか、組み立ての関数を `@fn` の目録に載せる。文の穴埋めは標準の関数 `@fn.fill` (§4.6) を使える。

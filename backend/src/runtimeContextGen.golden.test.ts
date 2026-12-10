@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
+import ts from "typescript";
 import { CALLER_CONTEXT_TS, generateRuntimeContext, type DesignDocInput } from "@harmony/shared";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -46,9 +47,38 @@ describe("generateRuntimeContext の見本", () => {
       uses: { identity: true, request: true, setting: true, fn: true },
       settings: 5,
       standardFunctions: ["fill", "jsonInt", "slug", "uuid"],
-      handwrittenFunctions: ["roleAtLeast"],
+      handwrittenFunctions: ["hashPassword", "roleAtLeast"],
       problems: [],
     });
+  });
+
+  it("生成物は、e2e の雛形 (generate-tests の E2E_SPEC.md) と同じ ES2020 の lib・strict で型検査に通り、設定は目録の既定値の型で読める", async () => {
+    await load("src/common/caller-context.ts");
+    // Service の書き方 (SERVICE.md「式の名前空間の部品」) を真似た使い方
+    writeFileSync(join(work, "src/usage.ts"), [
+      "import { SettingsService } from './common/settings.service';",
+      "import * as fn from './common/fn';",
+      "import { callerFrom, requestHeadFrom, NO_REQUEST } from './common/caller-context';",
+      "export async function run(service: SettingsService): Promise<string> {",
+      "  const setting = await service.all();",
+      "  const max: number = setting.retryMax + setting.agentProposePerCard;",
+      "  const mode: string = setting.reviewMode;",
+      "  const until: string | null = setting.usageTemporaryOpenUntil;",
+      "  const head = requestHeadFrom({ method: 'GET', headers: {} });",
+      "  const hashed: string = await fn.hashPassword('x');",
+      "  return [max, mode, until, head.path, NO_REQUEST.method, callerFrom().kind, fn.slug('a', 3, 'x'), fn.fill('{{a}}', { a: 1 }), hashed].join(',');",
+      "}",
+    ].join("\n"));
+    writeFileSync(join(work, "src/prisma/prisma.service.ts"), "export class PrismaService { setting!: { findMany(args: unknown): Promise<unknown[]> } }\n");
+    writeFileSync(join(work, "node_modules/@nestjs/common/index.d.ts"), "export declare function Injectable(): ClassDecorator;\n");
+    const files = filesUnder(join(work, "src")).filter((f) => f.endsWith(".ts"));
+    const program = ts.createProgram(files, {
+      strict: true, noEmit: true, target: ts.ScriptTarget.ES2020, lib: ["lib.es2020.d.ts"], module: ts.ModuleKind.CommonJS,
+      moduleResolution: ts.ModuleResolutionKind.Node10, experimentalDecorators: true, types: ["node"], skipLibCheck: true,
+      typeRoots: [join(dirname(fileURLToPath(import.meta.url)), "../../node_modules/@types")], ignoreDeprecations: "6.0",
+    });
+    const messages = ts.getPreEmitDiagnostics(program).map((d) => `${d.file ? relative(work, d.file.fileName) : ""}: ${ts.flattenDiagnosticMessageText(d.messageText, "\n")}`);
+    expect(messages).toEqual([]);
   });
 
   it("ジョブの見本 (retail-runtime-nestjs) の caller-context.ts は、生成と同じ中身", () => {
@@ -81,6 +111,7 @@ describe("generateRuntimeContext の見本", () => {
     expect(fn.jsonInt("3.5", 0, 10)).toBe(false);
     expect(fn.jsonInt("x", 0, 10)).toBe(false);
     expect(() => fn.roleAtLeast({}, "writer")).toThrow("TODO(手書き): @fn.roleAtLeast");
+    expect(readFileSync(join(golden, "generated/src/common/fn.handwritten.ts"), "utf8")).toContain("export function hashPassword(text: string): Promise<string> {");
   });
 
   it("要求の頭: Bearer のトークンは sha256 だけを持つ。要求の無い呼び出しは、どれも null", async () => {

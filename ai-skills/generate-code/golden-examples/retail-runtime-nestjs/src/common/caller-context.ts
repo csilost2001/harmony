@@ -33,7 +33,7 @@ export function systemContext(name: string): CallerContext {
 
 /** `@identity.claims.<name>` の値。無ければ null (継承した名前 (constructor など) は拾わない) */
 export function claimValue(ctx: CallerContext, name: string): unknown {
-  return Object.hasOwn(ctx.claims, name) ? (ctx.claims[name] ?? null) : null;
+  return Object.prototype.hasOwnProperty.call(ctx.claims, name) ? (ctx.claims[name] ?? null) : null;
 }
 
 /**

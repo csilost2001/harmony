@@ -225,8 +225,9 @@ function extractReferences(src: string): Array<{ root: string; path: string[]; b
   const result: Array<{ root: string; path: string[]; bracket: boolean }> = [];
   const re = /@([a-zA-Z_][\w]*)(?:\.([a-zA-Z0-9_][\w-]*(?:\.[a-zA-Z0-9_][\w-]*)*))?/g;
   let m: RegExpExecArray | null;
-  // `@identity?.deviceId` も名前の確かめにかける (省略できる参照の `?.` は、`@identity` の道ではただの `.` と同じ)
-  const normalized = src.replace(/@identity(?:\??\.[\w-]+)+/g, (ref) => ref.replaceAll("?", ""));
+  // `@identity?.deviceId`・`@setting?.retryMax`・`@request?.method` も名前の確かめにかける
+  // (組み込みの名前空間の道では、省略できる参照の `?.` はただの `.` と同じ)
+  const normalized = src.replace(/@(?:identity|request|setting)(?:\??\.[\w-]+)+/g, (ref) => ref.replaceAll("?", ""));
   while ((m = re.exec(normalized)) !== null) {
     const bracket = /^(?:\?\.)?\[/.test(normalized.slice(re.lastIndex));
     result.push({ root: m[1], path: m[2]?.split(".") ?? [], bracket });

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 
 // 標準に無い関数は、手書きのファイルに書く (無い関数・名前の違いは、ここの読み込みが型検査で落ちる)
 export {
+  hashPassword,
   roleAtLeast,
 } from './fn.handwritten';
 
@@ -14,7 +15,7 @@ const parseJson = (value: unknown): { ok: boolean; value?: unknown } => {
 
 /** fill(template: string, values: object, max?: integer): string: {{名前}} を values の値で埋める (無い名前は空)。max を越えたら例外 */
 export function fill(template: unknown, values: Record<string, unknown>, max?: number): string {
-  const text = String(template ?? '').replace(/\{\{\s*([^}\s]+)\s*\}\}/g, (_, k: string) => (values && Object.hasOwn(values, k) ? String(values[k] ?? '') : ''));
+  const text = String(template ?? '').replace(/\{\{\s*([^}\s]+)\s*\}\}/g, (_, k: string) => (values && Object.prototype.hasOwnProperty.call(values, k) ? String(values[k] ?? '') : ''));
   if (max !== undefined && text.length > max) throw new Error(`穴埋めの結果が ${max} 文字を越えた`);
   return text;
 }

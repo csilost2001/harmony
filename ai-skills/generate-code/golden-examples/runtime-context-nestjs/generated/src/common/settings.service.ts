@@ -23,8 +23,27 @@ export const SETTING_KEYS: Readonly<Record<string, string>> = Object.freeze({
   noticeText: "notice.text",
 });
 
+/**
+ * 設定 (式の名前 → 値)。型は目録の既定値から決める (null の既定は string | null)。
+ * DB の値の型は確かめないので、値を書き換える口 (設定の保存) で型と範囲を確かめる
+ */
+export interface Settings {
+  /** retry.max */
+  retryMax: number;
+  /** agent.propose.perCard */
+  agentProposePerCard: number;
+  /** review.mode */
+  reviewMode: string;
+  /** usage.temporaryOpenUntil */
+  usageTemporaryOpenUntil: string | null;
+  /** notice.text */
+  noticeText: string;
+  /** 目録に無いキー (同じ決まりで名前を作る) */
+  [name: string]: unknown;
+}
+
 /** 目録の既定値 (式の名前 → 値)。DB に行が無いキーは、この値で読む (null で読まない) */
-export const SETTING_DEFAULTS: Readonly<Record<string, unknown>> = Object.freeze({
+export const SETTING_DEFAULTS: Readonly<Settings> = Object.freeze({
   retryMax: 2,
   agentProposePerCard: 3,
   reviewMode: "human",
@@ -33,8 +52,8 @@ export const SETTING_DEFAULTS: Readonly<Record<string, unknown>> = Object.freeze
 });
 
 /** DB の行から、式の名前 → 値の表を作る。目録の既定値に、DB の値を重ねる (目録に無いキーも同じ決まりで名前を作る) */
-export function settingsFromRows(rows: Array<{ key: string; value: unknown }>): Record<string, unknown> {
-  const out: Record<string, unknown> = Object.assign(Object.create(null), SETTING_DEFAULTS);
+export function settingsFromRows(rows: Array<{ key: string; value: unknown }>): Settings {
+  const out: Settings = Object.assign(Object.create(null), SETTING_DEFAULTS);
   for (const r of rows) out[settingName(r.key)] = decodeSettingValue(r.value);
   return out;
 }
@@ -44,7 +63,7 @@ export class SettingsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** いまの設定 (式の名前 → 値)。`@setting.*` を読むアクションの最初に 1 回読み、`setting.<名前>` で引く */
-  async all(): Promise<Record<string, unknown>> {
+  async all(): Promise<Settings> {
     const rows = await this.prisma.setting.findMany({ select: { key: true, value: true } });
     return settingsFromRows(rows as Array<{ key: string; value: unknown }>);
   }

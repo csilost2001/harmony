@@ -83,7 +83,7 @@ export const STANDARD_FUNCTIONS: Readonly<Record<string, StandardFunction>> = {
   fill: {
     params: [2, 3], signature: "fill(template: string, values: object, max?: integer): string", description: "{{名前}} を values の値で埋める (無い名前は空)。max を越えたら例外",
     code: `export function fill(template: unknown, values: Record<string, unknown>, max?: number): string {
-  const text = String(template ?? '').replace(/\\{\\{\\s*([^}\\s]+)\\s*\\}\\}/g, (_, k: string) => (values && Object.hasOwn(values, k) ? String(values[k] ?? '') : ''));
+  const text = String(template ?? '').replace(/\\{\\{\\s*([^}\\s]+)\\s*\\}\\}/g, (_, k: string) => (values && Object.prototype.hasOwnProperty.call(values, k) ? String(values[k] ?? '') : ''));
   if (max !== undefined && text.length > max) throw new Error(\`穴埋めの結果が \${max} 文字を越えた\`);
   return text;
 }`,
@@ -179,6 +179,8 @@ export function tsTypeOf(type: string): string {
   if (t === "integer" || t === "number" || t === "int" || t === "decimal") return "number";
   if (t === "boolean" || t === "bool") return "boolean";
   if (t === "void") return "void";
+  const promise = /^promise<(.+)>$/i.exec(type.trim());
+  if (promise) return `Promise<${tsTypeOf(promise[1])}>`;
   if (t.endsWith("[]")) { const inner = tsTypeOf(t.slice(0, -2)); return inner === "unknown" ? "unknown[]" : `${inner}[]`; }
   return "unknown";
 }
@@ -261,12 +263,15 @@ export function readSettingCatalog(input: DesignDocInput, problems: string[] = [
 
 // ---- 式の参照を集める -------------------------------------------------------------
 
-/** JSON の中の文字列の値をすべて集める (context.catalogs の説明は除く) */
+/** 式でない、人が読む文の欄 (ここに @request.headers と書いても知らせない) */
+const PROSE_KEYS = new Set(["description", "purpose", "responsibilities", "notes", "note", "comment", "label", "name", "title"]);
+
+/** JSON の中の文字列の値をすべて集める (context.catalogs と、人が読む文の欄は除く) */
 function* expressionStrings(node: unknown, inCatalogs = false): Generator<string> {
   if (typeof node === "string") { if (!inCatalogs) yield node; return; }
   if (Array.isArray(node)) { for (const n of node) yield* expressionStrings(n, inCatalogs); return; }
   if (!isRecord(node)) return;
-  for (const [k, v] of Object.entries(node)) yield* expressionStrings(v, inCatalogs || k === "catalogs");
+  for (const [k, v] of Object.entries(node)) yield* expressionStrings(v, inCatalogs || k === "catalogs" || PROSE_KEYS.has(k));
 }
 
 interface Refs {
@@ -360,7 +365,7 @@ export function systemContext(name: string): CallerContext {
 
 /** \`@identity.claims.<name>\` の値。無ければ null (継承した名前 (constructor など) は拾わない) */
 export function claimValue(ctx: CallerContext, name: string): unknown {
-  return Object.hasOwn(ctx.claims, name) ? (ctx.claims[name] ?? null) : null;
+  return Object.prototype.hasOwnProperty.call(ctx.claims, name) ? (ctx.claims[name] ?? null) : null;
 }
 
 /**
@@ -396,13 +401,25 @@ const literal = (v: unknown): string => {
   const s = JSON.stringify(v ?? null);
   return s === undefined ? "null" : s;
 };
-const prop = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) && name !== "__proto__" ? name : JSON.stringify(name));
+/** 物の項目の名前 (\`__proto__\` は計算した名前にしないと、項目でなく親の物の指定になる) */
+const prop = (name: string) => (name === "__proto__" ? `[${JSON.stringify(name)}]` : /^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
+/** 注釈の中に置く文字 (注釈を閉じない・改行で外へ出ない) */
+const commentText = (s: string) => s.replace(/\*\//g, "* /").replace(/[\r\n]+/g, " ");
+
+/** 設定の値の TypeScript の型 (目録の既定値から決める。null の既定は string | null、配列・物は unknown) */
+export function settingTsType(value: unknown): string {
+  if (typeof value === "number") return "number";
+  if (typeof value === "boolean") return "boolean";
+  if (typeof value === "string" || value === null || value === undefined) return value === null || value === undefined ? "string | null" : "string";
+  return "unknown";
+}
 
 function settingsServiceTs(c: SettingCatalog): string {
   const accessor = c.model.charAt(0).toLowerCase() + c.model.slice(1);
   const defaults = c.rows.map((r) => `  ${prop(r.name)}: ${literal(r.value)},`).join("\n");
   const keys = c.rows.map((r) => `  ${prop(r.name)}: ${JSON.stringify(r.key)},`).join("\n");
-  const sources = [...new Set(c.rows.map((r) => r.from))].join("・");
+  const types = c.rows.map((r) => `  /** ${commentText(r.key)} */\n  ${prop(r.name)}: ${settingTsType(r.value)};`).join("\n");
+  const sources = commentText([...new Set(c.rows.map((r) => r.from))].join("・"));
   return `${HEADER(`@setting.* (設定) の読み先。設定の目録: テーブル ${c.table} の seed-data (${sources || "なし"})`)}import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -422,14 +439,24 @@ export const SETTING_KEYS: Readonly<Record<string, string>> = Object.freeze({
 ${keys}
 });
 
+/**
+ * 設定 (式の名前 → 値)。型は目録の既定値から決める (null の既定は string | null)。
+ * DB の値の型は確かめないので、値を書き換える口 (設定の保存) で型と範囲を確かめる
+ */
+export interface Settings {
+${types}
+  /** 目録に無いキー (同じ決まりで名前を作る) */
+  [name: string]: unknown;
+}
+
 /** 目録の既定値 (式の名前 → 値)。DB に行が無いキーは、この値で読む (null で読まない) */
-export const SETTING_DEFAULTS: Readonly<Record<string, unknown>> = Object.freeze({
+export const SETTING_DEFAULTS: Readonly<Settings> = Object.freeze({
 ${defaults}
 });
 
 /** DB の行から、式の名前 → 値の表を作る。目録の既定値に、DB の値を重ねる (目録に無いキーも同じ決まりで名前を作る) */
-export function settingsFromRows(rows: Array<{ ${c.keyColumn}: string; ${c.valueColumn}: unknown }>): Record<string, unknown> {
-  const out: Record<string, unknown> = Object.assign(Object.create(null), SETTING_DEFAULTS);
+export function settingsFromRows(rows: Array<{ ${c.keyColumn}: string; ${c.valueColumn}: unknown }>): Settings {
+  const out: Settings = Object.assign(Object.create(null), SETTING_DEFAULTS);
   for (const r of rows) out[settingName(r.${c.keyColumn})] = decodeSettingValue(r.${c.valueColumn});
   return out;
 }
@@ -439,7 +466,7 @@ export class SettingsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** いまの設定 (式の名前 → 値)。\`@setting.*\` を読むアクションの最初に 1 回読み、\`setting.<名前>\` で引く */
-  async all(): Promise<Record<string, unknown>> {
+  async all(): Promise<Settings> {
     const rows = await this.prisma.${accessor}.findMany({ select: { ${c.keyColumn}: true, ${c.valueColumn}: true } });
     return settingsFromRows(rows as Array<{ ${c.keyColumn}: string; ${c.valueColumn}: unknown }>);
   }
@@ -469,6 +496,8 @@ function fnTs(standard: string[], handwritten: Array<{ name: string }>): string 
   return lines.join("\n");
 }
 
+const RESERVED = new Set(["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "yield", "let", "static", "implements", "interface", "package", "private", "protected", "public", "await"]);
+
 function fnHandwrittenTs(fns: Array<{ name: string; signature: string; returnType: string; description: string }>): string {
   const lines: string[] = [
     "// 手で書く: 関数の目録 (@fn.*) のうち、Harmony の標準に無い関数 (#1648)。",
@@ -478,11 +507,15 @@ function fnHandwrittenTs(fns: Array<{ name: string; signature: string; returnTyp
   ];
   for (const f of fns) {
     const sig = parseSignature(f.signature);
-    const params = sig ? sig.params.map((p) => `${p.name}${p.optional ? "?" : ""}: ${tsTypeOf(p.type)}`).join(", ") : "...args: unknown[]";
+    // 省略できる引数のあとの引数も省略できるものにする (TS1016)。予約語の名前は _ を付ける
+    let optional = false;
+    const names = sig ? sig.params.map((p) => (RESERVED.has(p.name) ? `_${p.name}` : p.name)) : [];
+    const params = sig ? sig.params.map((p, i) => { optional ||= p.optional; return `${names[i]}${optional ? "?" : ""}: ${tsTypeOf(p.type)}`; }).join(", ") : "...args: unknown[]";
     const ret = tsTypeOf(sig?.returnType ?? f.returnType);
-    lines.push(`/** ${f.signature}${f.description ? `: ${f.description.replace(/\*\//g, "* /")}` : ""} */`);
+    if (/\bPromise</i.test(sig?.returnType ?? f.returnType)) lines.push("// 非同期の関数: Service は await を付けて呼ぶ (付けないと Promise のまま、条件では常に真になる)");
+    lines.push(`/** ${commentText(f.signature)}${f.description ? `: ${commentText(f.description)}` : ""} */`);
     lines.push(`export function ${f.name}(${params}): ${ret} {`);
-    if (sig) for (const p of sig.params) lines.push(`  void ${p.name};`);
+    if (sig) for (const n of names) lines.push(`  void ${n};`);
     else lines.push("  void args;");
     lines.push(`  throw new Error('TODO(手書き): @fn.${f.name}');`);
     lines.push("}", "");

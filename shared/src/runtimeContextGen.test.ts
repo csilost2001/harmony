@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DesignDocInput } from "./designDocument.js";
-import { generateRuntimeContext, parseSignature, prismaModelName, readSettingCatalog, tsTypeOf } from "./runtimeContextGen.js";
+import { generateRuntimeContext, parseSignature, prismaModelName, readSettingCatalog, settingTsType, tsTypeOf } from "./runtimeContextGen.js";
 
 type Fns = Record<string, { signature: string; returnType: string; description: string }>;
 const flow = (id: string, exprs: string[], functions?: Fns) => ({
@@ -85,6 +85,37 @@ describe("generateRuntimeContext (#1648)", () => {
   });
 });
 
+describe("generateRuntimeContext の崩れやすい入力 (#1648 のレビュー)", () => {
+  it("手書きの雛形: 省略できる引数のあとは省略できるものにし、予約語の引数に _ を付け、非同期の関数に注意を書く", () => {
+    const r = generateRuntimeContext(input({
+      flows: [flow("f", [], { save: fnEntry("save(path?: string, default: string): Promise<boolean>") })] as never,
+    }));
+    const hand = file(r, "src/common/fn.handwritten.ts") ?? "";
+    expect(hand).toContain("export function save(path?: string, _default?: string): Promise<boolean> {");
+    expect(hand).toContain("Service は await を付けて呼ぶ");
+  });
+
+  it("注釈を閉じる文字・改行を、注釈の外へ出さない", () => {
+    const r = generateRuntimeContext(input({
+      tables: [settingTable()] as never,
+      genericDefinitions: [{ ...seed([{ key: "a.b", value: "1" }]), name: "Defaults\nconst x = 1;" }],
+      flows: [flow("f", [], { odd: { signature: "odd(): string", returnType: "string", description: "閉じる */ 文" } })] as never,
+    }));
+    expect(file(r, "src/common/fn.handwritten.ts")).toContain("閉じる * / 文");
+    expect(file(r, "src/common/settings.service.ts")).toContain("(Defaults const x = 1;)");
+  });
+
+  it("設定のキー __proto__ も、既定値の表の自分の項目にする", () => {
+    const r = generateRuntimeContext(input({ tables: [settingTable()] as never, genericDefinitions: [seed([{ key: "__proto__", value: "1" }])] }));
+    expect(file(r, "src/common/settings.service.ts")).toContain('  ["__proto__"]: 1,');
+  });
+
+  it("説明の欄の @request は知らせない (式の欄だけを読む)", () => {
+    const f = { ...flow("f", ["@request.method"]), meta: { id: "f", name: "f", description: "@request.headers は読まない" } };
+    expect(generateRuntimeContext(input({ flows: [f] as never })).problems).toEqual([]);
+  });
+});
+
 describe("部品", () => {
   it("prismaModelName は PRISMA_SCHEMA.md の単数形の規則", () => {
     expect(["settings", "setting", "app_settings", "categories", "addresses", "statuses", "progress"].map(prismaModelName))
@@ -97,6 +128,7 @@ describe("部品", () => {
       returnType: "boolean",
     });
     expect(parseSignature("not a signature")).toBe(null);
-    expect(["string", "integer", "boolean", "object", "string[]", "void"].map(tsTypeOf)).toEqual(["string", "number", "boolean", "unknown", "string[]", "void"]);
+    expect(["string", "integer", "boolean", "object", "string[]", "void", "Promise<boolean>"].map(tsTypeOf)).toEqual(["string", "number", "boolean", "unknown", "string[]", "void", "Promise<boolean>"]);
+    expect([3, "x", true, null, [1], { a: 1 }].map(settingTsType)).toEqual(["number", "string", "boolean", "string | null", "unknown", "unknown"]);
   });
 });
