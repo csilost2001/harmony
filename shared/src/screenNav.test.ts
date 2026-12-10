@@ -64,7 +64,7 @@ describe("一覧の絞り込みの入力 (queryParam → 読むアクション�
   });
   it("受け取る入力が無い絞り込み・渡せない必須の入力を知らせる", () => {
     const s = logScreen();
-    (s.items as Array<{ binding?: { path?: string } }>)[1].binding!.path = "card";
+    (s.items as unknown as Array<{ binding: { path?: string } }>)[1].binding.path = "card";
     const f: NavFlowLike = { ...logFlow, actions: [{ ...logFlow.actions![0], inputs: [...logFlow.actions![0].inputs!, { name: "projectId", required: true }] }] };
     const ps = screenFilterProblems(s, [f]);
     expect(codes(ps).sort()).toEqual(["filter-unknown-input", "load-input-missing"]);
