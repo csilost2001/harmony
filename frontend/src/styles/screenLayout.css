@@ -402,6 +402,29 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 .sld-node:has(.sld-node:hover) > .sld-node-tag { display: none; }
 .sld-node.is-selected:has(.sld-node:hover) > .sld-node-tag { display: inline-flex; }
 
+/* 一覧とリンクの印 (#1650): 幅ごとの出し分け・行の選択・行のリンク・リンクの引数。紙面の色 (--pv-*) で、部品の右上に常に出す */
+.sld-node-marks {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 1;
+  display: inline-flex;
+  gap: 2px;
+  pointer-events: auto;
+}
+.sld-node-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  border: 1px solid var(--pv-line-strong);
+  border-radius: 3px;
+  background: var(--pv-bg);
+  color: var(--pv-fg);
+  font-size: calc(10px * var(--hm-font-scale));
+  line-height: 14px;
+}
+
 .sld-drop-line {
   position: fixed;
   z-index: 50;

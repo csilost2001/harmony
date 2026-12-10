@@ -38,7 +38,7 @@ async function screenIdsOf(root: string): Promise<Set<string> | undefined> {
 /**
  * 一覧の行のリンク・選択・リンクの引数・幅ごとの出し分けの点検 (#1650)。行き先の道を見るため、参照している画面だけ読む
  */
-async function navIssues(screenId: string, entity: Record<string, unknown>, items: unknown[], layout: ScreenLayout | null, root: string): Promise<Array<{ severity: "warning" | "info"; code: string; message: string; nodeId?: string; itemId?: string }>> {
+async function navIssues(screenId: string, entity: Record<string, unknown>, items: unknown[], layout: ScreenLayout | null, root: string): Promise<Array<{ severity: "warning" | "info"; code: string; message: string; nodeId?: string; itemId?: string; detail?: string }>> {
   const refs = new Set<string>();
   if (layout) walkLayout(layout.nodes as LayoutNode[], (n) => { const r = n.props?.screenRef; if (r && !r.startsWith("{{")) refs.add(r); });
   for (const it of items) {
@@ -52,7 +52,7 @@ async function navIssues(screenId: string, entity: Record<string, unknown>, item
     if (isRecord(e)) screens.push({ id, name: typeof e.name === "string" ? e.name : undefined, path: typeof e.path === "string" ? e.path : undefined });
   }
   return screenNavProblems({ id: screenId, path: screens[0].path, items: items as NavScreenLike["items"], layout: layout ?? undefined }, screens)
-    .map((p) => ({ severity: p.severity, code: "screen-nav", message: p.message, ...(p.nodeId ? { nodeId: p.nodeId } : {}), ...(p.itemId ? { itemId: p.itemId } : {}) }));
+    .map((p) => ({ severity: p.severity, code: "screen-nav", detail: p.code, message: p.message, ...(p.nodeId ? { nodeId: p.nodeId } : {}), ...(p.itemId ? { itemId: p.itemId } : {}) }));
 }
 
 export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId) => {

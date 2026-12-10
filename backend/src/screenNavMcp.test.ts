@@ -51,7 +51,7 @@ describe("一覧とリンク (#1650) の MCP", () => {
     const r = await J("designer__set_screen_layout", { screenId: "order-list", layout, items });
     const nav = r.issues.filter((i: { code?: string }) => i.code === "screen-nav");
     expect(nav.map((i: { message: string }) => i.message).join("\n")).toContain("一覧「orderListRows」の行のリンクの行き先「配送指示」(/orders/:id/dispatch) の「id」に渡す値がありません");
-    expect(nav.find((i: { itemId?: string }) => i.itemId === "orderListRows")).toBeTruthy();
+    expect(nav.find((i: { itemId?: string }) => i.itemId === "orderListRows")?.detail).toBe("link-param-missing"); // 元の印を残す
     expect(nav.find((i: { nodeId?: string }) => i.nodeId === "toDispatch")?.message).toContain("行き先の画面 (screenRef) がありません");
     const g = await J("designer__get_screen_layout", { screenId: "order-list" });
     expect(g.issues.filter((i: { code?: string }) => i.code === "screen-nav")).toHaveLength(2);
@@ -73,6 +73,12 @@ describe("一覧とリンク (#1650) の MCP", () => {
     expect(t).toContain('- 一覧 `orderListRows` の行のリンク → 画面 `shipment-dispatch` (/orders/:id/dispatch) 引数 {"id":"@row.col1"} / リンクにする列 `col1`');
     expect(t).toContain("- 部品 `toDispatch` は narrow の幅では出さない");
     expect(t).toContain("(要確認) 部品「toDispatch」の行き先「配送指示」(/orders/:id/dispatch) の「id」に渡す値がありません");
+    // 経路から暗に渡すリンクも読める (配送指示 /orders/:id/dispatch から同じ画面へ: id はこの画面の経路から)
+    const d = await readScreen("shipment-dispatch");
+    d.layout = { version: 1, nodes: [...(d.layout?.nodes ?? []), { id: "reload", type: "link", props: { label: "読み直す", screenRef: "shipment-dispatch" } }] };
+    await fs.writeFile(screenFile("shipment-dispatch"), JSON.stringify(d, null, 2));
+    const t2 = await call("designer__get_generation_brief", { screenId: "shipment-dispatch" });
+    expect(t2).toContain("- 部品 `reload` のリンク → 画面 `shipment-dispatch` (/orders/:id/dispatch) この画面の経路から渡す id ← @route.id");
   });
 
   it("rename_screen_item: リンクの引数・行のリンクの @item.<旧> も付け替える", async () => {

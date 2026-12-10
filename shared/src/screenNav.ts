@@ -2,7 +2,7 @@
  * 一覧と画面のつながりの形と点検 (#1650)。
  *
  * - 一覧の絞り込みの入力: 画面項目の `binding.kind = "queryParam"` (path = 一覧を読むアクションの入力の名前)
- * - 行の選択: 一覧の画面項目の `presentation.selection = "single"`。ボタンの `@self.row.*` は、この行
+ * - 行の選択: 一覧の画面項目の `presentation.selection = "single"`。ボタンのイベントは `@this.item.<一覧>.selectedRow.<道>` でこの行の値を渡す
  * - 行のリンク: 一覧の画面項目の `presentation.rowLink` (行き先の画面・引数・リンクにする列)
  * - リンクの引数: リンク / ボタンの部品の `props.params` (行き先の道の `:名前` / `[名前]` に入れる値。道に無い名前は問い合わせの文字列)
  * - 幅ごとの出し分け: 部品の `props.hideOn` (narrow / medium / wide)
@@ -36,8 +36,8 @@ export type ScreenSelection = "none" | "single";
 
 export interface NavProblem {
   severity: "warning" | "info";
-  code: "link-param-missing" | "nav-bad-value" | "nav-unknown-screen" | "params-without-screen" | "hidden-everywhere"
-    | "row-link-bad-column" | "row-not-list" | "row-ref-ambiguous" | "filter-unknown-input" | "load-input-missing";
+  code: "link-param-missing" | "nav-bad-value" | "nav-unknown-screen" | "params-without-screen" | "hidden-everywhere" | "hidden-required-input"
+    | "row-link-bad-column" | "row-not-list" | "self-row" | "selected-row-not-selectable" | "filter-unknown-input" | "load-input-missing";
   message: string;
   nodeId?: string;
   itemId?: string;
@@ -110,11 +110,19 @@ export function buildScreenHref(targetPath: string, values: Readonly<Record<stri
       used.add(n);
       const v = values[n];
       if (v === undefined || v === null) return optional ? "" : all;
+      // [...名前] / [[...名前]] (残りの道すべて) に配列を渡したら、1 つずつ道の区切りにする
+      const catchAll = b !== undefined || (c !== undefined && all.includes("..."));
+      if (Array.isArray(v)) {
+        if (!catchAll) throw new Error(`道の引数「${n}」に配列は渡せません (配列は [...${n}] の道だけ)`);
+        if (!v.length) return optional ? "" : all;
+        return `${slash}${v.map((x) => encodeURIComponent(str(x))).join("/")}`;
+      }
       return `${slash}${encodeURIComponent(str(v))}`;
     });
   if (!path) path = "/";
   const q = Object.entries(values).filter(([k, v]) => !used.has(k) && v !== undefined && v !== null);
-  if (q.length) path += `?${q.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(str(v))}`).join("&")}`;
+  // 問い合わせの配列は、同じ名前を繰り返す (?tag=a&tag=b)
+  if (q.length) path += `?${q.flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => `${encodeURIComponent(k)}=${encodeURIComponent(str(x))}`)).join("&")}`;
   return path;
 }
 
@@ -127,9 +135,10 @@ export interface NavScreenLike {
     label?: unknown;
     binding?: { kind?: string; path?: string; processFlowId?: string };
     presentation?: { kind?: string; columns?: ReadonlyArray<{ id: string }>; selection?: unknown; rowLink?: unknown };
-    events?: ReadonlyArray<{ argumentMapping?: Record<string, unknown> }>;
+    events?: ReadonlyArray<{ handlerFlowId?: string; handlerActionId?: string; argumentMapping?: Record<string, unknown> }>;
     nonVisual?: boolean;
     direction?: string;
+    required?: boolean;
   }>;
   layout?: { nodes: LayoutNode[] };
 }
@@ -184,23 +193,45 @@ export function screenNavProblems(screen: NavScreenLike, screens: ReadonlyArray<
         const known = !ref.startsWith("{{") && byId.has(ref);
         checkParams(props.params, known ? ref : undefined, where, false, { nodeId: n.id });
       }
-      if (Array.isArray(props.hideOn)) {
-        const set = new Set(props.hideOn.filter((x): x is WidthClass => WIDTH_CLASSES.includes(x as WidthClass)));
-        if (set.size === WIDTH_CLASSES.length) out.push({ severity: "warning", code: "hidden-everywhere", nodeId: n.id, message: `${where}は、どの幅でも隠れます (hideOn にすべての幅)。画面に出さないなら部品を消すか、画面項目を「画面に表示しない」にしてください` });
-      }
     });
+    // 幅ごとの出し分け: 親の hideOn は子にも効く (親子を合わせてどの幅でも隠れる部品・必須の入力を隠す部品)
+    const requiredItems = new Set(items.filter((i) => i.required === true).map((i) => i.id));
+    const hideOf = (n: LayoutNode): Set<WidthClass> => new Set((Array.isArray(n.props?.hideOn) ? n.props.hideOn : []).filter((x): x is WidthClass => WIDTH_CLASSES.includes(x as WidthClass)));
+    const requiredUnder = (n: LayoutNode): string[] => {
+      const found: string[] = [];
+      walkLayout([n], (c) => { if (c.itemRef && requiredItems.has(c.itemRef) && !found.includes(c.itemRef)) found.push(c.itemRef); });
+      return found;
+    };
+    const visit = (nodes: readonly LayoutNode[], inherited: ReadonlySet<WidthClass>, parentId?: string) => {
+      for (const n of nodes) {
+        const own = hideOf(n);
+        const eff = new Set([...inherited, ...own]);
+        const where = `部品「${n.id}」`;
+        if (inherited.size < WIDTH_CLASSES.length) {
+          if (own.size === WIDTH_CLASSES.length) {
+            out.push({ severity: "warning", code: "hidden-everywhere", nodeId: n.id, message: `${where}は、どの幅でも隠れます (hideOn にすべての幅)。画面に出さないなら部品を消すか、画面項目を「画面に表示しない」にしてください` });
+          } else if (eff.size === WIDTH_CLASSES.length) {
+            out.push({ severity: "warning", code: "hidden-everywhere", nodeId: n.id, message: `${where}は、親の部品「${parentId ?? ""}」の hideOn と合わせると、どの幅でも隠れます` });
+          } else if (own.size) {
+            const req = requiredUnder(n);
+            if (req.length) out.push({ severity: "warning", code: "hidden-required-input", nodeId: n.id,
+              message: `${where}は ${[...own].map((w) => WIDTH_CLASS_LABELS[w]).join("・")} の幅で隠れますが、必須の入力 (${req.join("・")}) を含みます。その幅では入力も送信もできません` });
+          }
+        }
+        if (n.children) visit(n.children, eff, n.id);
+      }
+    };
+    visit(screen.layout.nodes, new Set());
   }
 
   // 一覧の行の選択・行のリンク
-  const selectable: string[] = [];
   for (const it of items) {
     const pr = it.presentation;
     if (!pr) continue;
     const isList = LIST_KINDS.has(pr.kind ?? "");
     const where = `一覧「${it.id}」`;
-    if (pr.selection === "single") {
-      if (isList) selectable.push(it.id);
-      else out.push({ severity: "warning", code: "row-not-list", itemId: it.id, message: `項目「${it.id}」は一覧 (表示形態 table / list) ではないので、行を選べません (presentation.selection)` });
+    if (pr.selection === "single" && !isList) {
+      out.push({ severity: "warning", code: "row-not-list", itemId: it.id, message: `項目「${it.id}」は一覧 (表示形態 table / list) ではないので、行を選べません (presentation.selection)` });
     }
     if (pr.rowLink !== undefined) {
       if (!isList) { out.push({ severity: "warning", code: "row-not-list", itemId: it.id, message: `項目「${it.id}」は一覧 (表示形態 table / list) ではないので、行のリンクを持てません (presentation.rowLink)` }); continue; }
@@ -213,21 +244,36 @@ export function screenNavProblems(screen: NavScreenLike, screens: ReadonlyArray<
       }
     }
   }
-  // ボタンの `@self.row.*` が、どの一覧の行か決まるか (一覧そのもののイベントは、その一覧の行)
+  // 一覧で選んだ行の参照: `@screen.<画面>.item.<一覧>.selectedRow.<道>` / `@this.item.<一覧>.selectedRow.<道>`。
+  // 一覧を名指すので、行を選べる一覧が複数あっても決まる。`@self` はその項目自身 (designer-time alias) なので、行には使わない
+  const itemById = new Map(items.map((i) => [i.id, i]));
   for (const it of items) {
-    if (LIST_KINDS.has(it.presentation?.kind ?? "")) continue;
-    const usesRow = (it.events ?? []).some((e) => Object.values(e.argumentMapping ?? {}).some((v) => typeof v === "string" && v.includes("@self.row")));
-    if (!usesRow) continue;
-    if (selectable.length === 1) continue;
-    out.push({ severity: "warning", code: "row-ref-ambiguous", itemId: it.id, message: selectable.length === 0
-      ? `項目「${it.id}」のイベントが選んだ行 (@self.row) を使いますが、行を選べる一覧 (presentation.selection = single) がこの画面にありません`
-      : `項目「${it.id}」のイベントが選んだ行 (@self.row) を使いますが、行を選べる一覧が ${selectable.length} つあり (${selectable.join("・")})、どれの行か決まりません` });
+    for (const e of it.events ?? []) {
+      for (const v of Object.values(e.argumentMapping ?? {})) {
+        if (typeof v !== "string") continue;
+        if (/@self\.row(?![A-Za-z0-9_])/.test(v)) {
+          out.push({ severity: "warning", code: "self-row", itemId: it.id, message: `項目「${it.id}」のイベントの ${v} は使えません (@self はこの項目自身)。一覧で選んだ行は @this.item.<一覧>.selectedRow.id のように一覧を名指して書きます` });
+        }
+        for (const m of v.matchAll(/@(?:screen\.([A-Za-z0-9_-]+)|this)\.item\.([A-Za-z_][A-Za-z0-9_]*)\.selectedRow(?![A-Za-z0-9_])/g)) {
+          const [ref, scr, listId] = m;
+          if (scr !== undefined && scr !== screen.id) {
+            out.push({ severity: "warning", code: "selected-row-not-selectable", itemId: it.id, message: `項目「${it.id}」のイベントの ${ref} は、ほかの画面「${scr}」の一覧を指しています (選んだ行は同じ画面の一覧のものだけ)` });
+            continue;
+          }
+          const list = itemById.get(listId);
+          if (list && LIST_KINDS.has(list.presentation?.kind ?? "") && list.presentation?.selection === "single") continue;
+          out.push({ severity: "warning", code: "selected-row-not-selectable", itemId: it.id, message: !list
+            ? `項目「${it.id}」のイベントの ${ref} の一覧「${listId}」が、この画面にありません`
+            : `項目「${it.id}」のイベントが、一覧「${listId}」で選んだ行 (${ref}) を使いますが、その一覧は行を選べません (presentation.selection = single にしてください)` });
+        }
+      }
+    }
   }
   return out;
 }
 
 export interface NavFlowLike {
-  meta: { id: string; name?: string };
+  meta: { id: string; name?: string; screenId?: string };
   actions?: ReadonlyArray<{ id?: string; trigger?: unknown; inputs?: ReadonlyArray<{ name: string; required?: boolean; defaultValue?: unknown }> }>;
 }
 
@@ -237,7 +283,12 @@ export interface NavFlowLike {
  */
 export function screenLoadActions(screen: NavScreenLike, flows: readonly NavFlowLike[]): Array<{ flow: NavFlowLike; action: NonNullable<NavFlowLike["actions"]>[number] }> {
   const ids = new Set<string>();
-  for (const it of screen.items ?? []) if (it.binding?.kind === "flowVariable" && it.binding.processFlowId) ids.add(it.binding.processFlowId);
+  for (const it of screen.items ?? []) {
+    if (it.binding?.kind !== "flowVariable") continue;
+    if (it.binding.processFlowId) { ids.add(it.binding.processFlowId); continue; }
+    // processFlowId を省いた結びつきは、この画面の処理フロー (meta.screenId) のもの
+    for (const f of flows) if (f.meta.screenId === screen.id) ids.add(f.meta.id);
+  }
   const out: Array<{ flow: NavFlowLike; action: NonNullable<NavFlowLike["actions"]>[number] }> = [];
   for (const id of ids) {
     const f = flows.find((x) => x.meta.id === id);
@@ -267,9 +318,13 @@ export function screenFilterProblems(screen: NavScreenLike, flows: readonly NavF
   const routeItems = (screen.items ?? []).filter((i) => i.binding?.kind === "routeParam" || i.binding?.kind === "session").map((i) => i.id);
   const supplied = new Set([...routeNames, ...filters.map(filterName), ...routeItems]);
   for (const l of loads) {
+    // そのアクションを呼ぶイベント (変更で読み直すなど) の argumentMapping のキーも渡せる
+    const byEvent = new Set((screen.items ?? []).flatMap((i) => (i.events ?? [])
+      .filter((e) => e.handlerFlowId === l.flow.meta.id && (!e.handlerActionId || e.handlerActionId === l.action.id))
+      .flatMap((e) => Object.keys(e.argumentMapping ?? {}))));
     for (const inp of l.action.inputs ?? []) {
       // 既定値のある入力は、渡さなくても読める
-      if (!inp.required || inp.defaultValue !== undefined || supplied.has(inp.name)) continue;
+      if (!inp.required || inp.defaultValue !== undefined || supplied.has(inp.name) || byEvent.has(inp.name)) continue;
       out.push({ severity: "warning", code: "load-input-missing",
         message: `画面を開いたときに読むアクション ${l.flow.meta.id}/${l.action.id ?? "?"} の必須の入力「${inp.name}」を、この画面が渡せません (画面の経路の :${inp.name}・問い合わせの名前「${inp.name}」の絞り込みの入力 (binding.kind = queryParam)・経路に結んだ画面項目「${inp.name}」(binding.kind = routeParam) のどれかを置いてください)` });
     }

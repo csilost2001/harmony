@@ -510,6 +510,10 @@ function ItemEditor({ item, editable, onItemChange, onCommit, isTable, screens, 
               <p className="sld-hint">入れると、この欄の値を ?名前=値 で URL に持ち、画面を開いたときに読むアクションの同じ名前の入力に渡します (一覧の絞り込み)。</p>
             </Row>
           )}
+          {item.binding && item.binding.kind !== "queryParam" && (
+            // 既に別の結びつき (form など) の項目は、一覧の絞り込みにできない。外すときは「値の結びつき」から (#1650)
+            <p className="sld-hint" data-testid="sld-item-query-hint">一覧の絞り込みにするには、値の結びつき ({String(item.binding.kind)}) を外してください。絞り込みの入力は、結びつきの無い入力の項目か、結びつきが「問い合わせ」(queryParam) の項目です。</p>
+          )}
           <Row label="入力例 (プレースホルダ)" htmlFor="sld-item-ph"><TextInput id="sld-item-ph" value={(item.placeholder as string) ?? ""} disabled={!editable} onLive={(v) => set("placeholder", v as ScreenItem["placeholder"], false)} onDone={onCommit} /></Row>
           <Row label="選択肢 (1 行 1 件、値:表示名)" htmlFor="sld-item-options">
             <textarea id="sld-item-options" className="sld-input sld-mono" rows={3} value={optDraft} disabled={!editable}
@@ -579,9 +583,9 @@ function RowNavEditor({ item, editable, onItemChange, screens, screenPath }: {
   return (
     <>
       <div className="sld-checks">
-        <label title="1 行を選べるようにします。同じ画面のボタンの @self.row.* は、この一覧で選んだ行です">
+        <label title={`1 行を選べるようにします。同じ画面のボタンのイベントでは @this.item.${item.id}.selectedRow.<道> で、この一覧で選んだ行の値を渡せます`}>
           <input type="checkbox" checked={pr?.selection === "single"} disabled={!editable} data-testid="layout-row-selection"
-            onChange={(e) => setPr((p) => { const n = { ...p }; if (e.target.checked) n.selection = "single"; else delete n.selection; return n; })} /> 行を選べる (ボタンの @self.row)
+            onChange={(e) => setPr((p) => { const n = { ...p }; if (e.target.checked) n.selection = "single"; else delete n.selection; return n; })} /> 行を選べる (ボタンからは selectedRow)
         </label>
       </div>
       <Row label="行のリンク (行き先の画面)" htmlFor="sld-row-link">

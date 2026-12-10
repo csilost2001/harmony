@@ -59,6 +59,12 @@ describe("screenPathParams / buildScreenHref", () => {
     expect(paramsForNewTarget({ id: "1" }, "/sessions/:id", "/log", true)).toBeUndefined();
     expect(paramsForNewTarget({ tab: "open" }, "/log", undefined, false)).toBeUndefined();
   });
+  it("[...名前] に配列を渡すと道の区切りにする。ほかの道の引数に配列は渡せない。問い合わせの配列は名前を繰り返す", () => {
+    expect(buildScreenHref("/docs/[...slug]", { slug: ["a b", "c"] })).toBe("/docs/a%20b/c");
+    expect(buildScreenHref("/docs/[[...slug]]", { slug: [] })).toBe("/docs");
+    expect(() => buildScreenHref("/sessions/:id", { id: [1, 2] })).toThrow(/配列は渡せません/);
+    expect(buildScreenHref("/log", { tag: ["a", "b"] })).toBe("/log?tag=a&tag=b");
+  });
   it("値の読み方", () => {
     expect(navValueRef("@row.id")).toEqual({ kind: "row", name: "id" });
     expect(navValueRef("@route.projectId")).toEqual({ kind: "route", name: "projectId" });
@@ -92,6 +98,24 @@ describe("一覧の絞り込みの入力 (queryParam → 読むアクション�
     s.items = [...s.items!, { id: "userId", binding: { kind: "session", path: "user.id" } }];
     const f: NavFlowLike = { ...logFlow, actions: [{ ...logFlow.actions![0], inputs: [...logFlow.actions![0].inputs!, { name: "userId", required: true }, { name: "limit", required: true, defaultValue: 200 }] }] };
     expect(screenFilterProblems(s, [f])).toEqual([]);
+  });
+  it("processFlowId を省いた結びつきは、処理フローの meta.screenId で自分の画面のものに解く", () => {
+    const s = logScreen();
+    s.items = s.items!.map((i) => i.binding?.kind === "flowVariable" ? { ...i, binding: { kind: "flowVariable", path: "rows" } } : i);
+    const own: NavFlowLike = { ...logFlow, meta: { ...logFlow.meta, screenId: "log" } };
+    const other: NavFlowLike = { ...logFlow, meta: { id: "other", screenId: "else" } };
+    expect(screenLoadActions(s, [own, other]).map((l) => l.flow.meta.id)).toEqual([logFlow.meta.id]);
+    expect(screenLoadActions(s, [other])).toEqual([]);
+  });
+  it("読むアクションを呼ぶイベントの argumentMapping のキーも、渡せると数える", () => {
+    const s = logScreen();
+    const f: NavFlowLike = { ...logFlow, actions: [{ ...logFlow.actions![0], inputs: [...logFlow.actions![0].inputs!, { name: "yearMonth", required: true }] }] };
+    expect(codes(screenFilterProblems(s, [f]))).toEqual(["load-input-missing"]);
+    s.items = [...s.items!, { id: "month", events: [{ handlerFlowId: f.meta.id, handlerActionId: f.actions![0].id, argumentMapping: { yearMonth: "@self.value" } }] }];
+    expect(screenFilterProblems(s, [f])).toEqual([]);
+    // 別のアクションを呼ぶイベントは数えない
+    s.items = [...s.items!.slice(0, -1), { id: "month", events: [{ handlerFlowId: f.meta.id, handlerActionId: "act-save", argumentMapping: { yearMonth: "@self.value" } }] }];
+    expect(codes(screenFilterProblems(s, [f]))).toEqual(["load-input-missing"]);
   });
   it("経路に結んだ画面項目 (routeParam) の ID も、読むアクションの入力に渡せる", () => {
     const s = logScreen();
@@ -143,7 +167,7 @@ describe("行の選択・行のリンク", () => {
     id: "sessions", path: "/sessions",
     items: [
       { id: "sessions", presentation: { kind: "list", columns: [{ id: "id" }, { id: "title" }], selection: "single", rowLink: { screenRef: "session-detail", params: { id: "@row.id" }, column: "title" } } },
-      { id: "takeover", events: [{ argumentMapping: { id: "@self.row.id", version: "@self.row.version" } }] },
+      { id: "takeover", events: [{ argumentMapping: { id: "@screen.sessions.item.sessions.selectedRow.id", version: "@this.item.sessions.selectedRow.version" } }] },
     ],
   });
   it("整っていれば 0 件", () => { expect(screenNavProblems(sessions(), screens)).toEqual([]); });
@@ -152,13 +176,22 @@ describe("行の選択・行のリンク", () => {
     (s.items![0].presentation as { rowLink: { params?: unknown; column?: string } }).rowLink = { screenRef: "session-detail", column: "nope" } as never;
     expect(codes(screenNavProblems(s, screens)).sort()).toEqual(["link-param-missing", "row-link-bad-column"]);
   });
-  it("@self.row は、行を選べる一覧が 1 つのときだけ決まる", () => {
+  it("選んだ行は一覧を名指す (selectedRow)。行を選べない一覧・無い項目・ほかの画面の一覧を指すと警告", () => {
     const s = sessions();
     delete (s.items![0].presentation as { selection?: string }).selection;
-    expect(codes(screenNavProblems(s, screens))).toEqual(["row-ref-ambiguous"]);
+    const ps = screenNavProblems(s, screens);
+    expect(codes(ps)).toEqual(["selected-row-not-selectable", "selected-row-not-selectable"]);
+    expect(ps[0].itemId).toBe("takeover");
     const t = sessions();
-    t.items = [...t.items!, { id: "lost", presentation: { kind: "table", selection: "single" } }];
-    expect(screenNavProblems(t, screens).find((p) => p.code === "row-ref-ambiguous")?.message).toContain("2 つ");
+    t.items = [t.items![0], { id: "go", events: [{ argumentMapping: { a: "@this.item.nope.selectedRow.id", b: "@screen.other.item.sessions.selectedRow.id" } }] }];
+    expect(screenNavProblems(t, screens).map((p) => p.message).join("\n")).toMatch(/「nope」[\s\S]*ほかの画面/);
+  });
+  it("@self.row は使えない (@self はその項目自身)。selectedRow の書き方を示す。@self.rowCount などは対象外", () => {
+    const s = sessions();
+    s.items = [s.items![0], { id: "takeover", events: [{ argumentMapping: { id: "@self.row.id", n: "@self.rowCount" } }] }];
+    const ps = screenNavProblems(s, screens);
+    expect(codes(ps)).toEqual(["self-row"]);
+    expect(ps[0].message).toContain("@this.item.<一覧>.selectedRow.id");
   });
   it("一覧でない項目の選択・行のリンク", () => {
     const s: NavScreenLike = { id: "x", path: "/x", items: [{ id: "a", presentation: { kind: "field", selection: "single", rowLink: { screenRef: "log" } } }] };
@@ -167,6 +200,26 @@ describe("行の選択・行のリンク", () => {
 });
 
 describe("幅ごとの出し分け (props.hideOn)", () => {
+  it("親子の hideOn を合わせてどの幅でも隠れる部品を知らせる (親で知らせたら子では重ねない)", () => {
+    const s: NavScreenLike = { id: "x", path: "/x", layout: { nodes: [
+      { id: "p", type: "section", props: { title: "t", hideOn: ["narrow"] }, children: [
+        { id: "c", type: "section", props: { title: "t", hideOn: ["medium", "wide"] }, children: [{ id: "g", type: "text", props: { text: "t" } }] },
+      ] },
+      { id: "q", type: "section", props: { title: "t", hideOn: ["narrow", "medium", "wide"] }, children: [{ id: "h", type: "text", props: { text: "t", hideOn: ["wide"] } }] },
+    ] } };
+    const ps = screenNavProblems(s, screens);
+    expect(ps.map((p) => `${p.code}:${p.nodeId}`)).toEqual(["hidden-everywhere:c", "hidden-everywhere:q"]);
+    expect(ps[0].message).toContain("親の部品「p」");
+  });
+  it("必須の入力を含む部品を、ある幅で隠すと知らせる", () => {
+    const s: NavScreenLike = { id: "x", path: "/x", items: [{ id: "name", required: true }, { id: "memo" }], layout: { nodes: [
+      { id: "form", type: "form", props: { hideOn: ["narrow"] }, children: [{ id: "f1", type: "field", itemRef: "name" }, { id: "f2", type: "field", itemRef: "memo" }] },
+      { id: "side", type: "section", props: { hideOn: ["narrow"] }, children: [{ id: "f3", type: "field", itemRef: "memo" }] },
+    ] } };
+    const ps = screenNavProblems(s, screens);
+    expect(ps.map((p) => `${p.code}:${p.nodeId}`)).toEqual(["hidden-required-input:form"]);
+    expect(ps[0].message).toContain("name");
+  });
   it("すべての幅で隠すと警告", () => {
     const s: NavScreenLike = { id: "x", path: "/x", layout: { nodes: [
       { id: "a", type: "text", props: { text: "t", hideOn: ["narrow"] } },

@@ -56,4 +56,18 @@ describe("リンクの引数の欄 (#1650)", () => {
     expect(screen.getByTestId("t-param-postId")).toBeTruthy();
     expect(screen.queryAllByRole("alert")).toHaveLength(0);
   });
+
+  it("保存済みの問い合わせの値を空にしても、欄は残る (打ち直せる)。× で消せる", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<NavParamsEditor idPrefix="t" targetPath="/log" params={{ tab: "open" }} editable onChange={onChange} />);
+    fireEvent.change(screen.getByTestId("t-param-tab"), { target: { value: "" } });
+    expect(onChange).toHaveBeenLastCalledWith(undefined, false);
+    rerender(<NavParamsEditor idPrefix="t" targetPath="/log" params={undefined} editable onChange={onChange} />);
+    const input = screen.getByTestId("t-param-tab");
+    fireEvent.change(input, { target: { value: "closed" } });
+    expect(onChange).toHaveBeenLastCalledWith({ tab: "closed" }, false);
+    rerender(<NavParamsEditor idPrefix="t" targetPath="/log" params={undefined} editable onChange={onChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "引数 tab を消す" }));
+    expect(screen.queryByTestId("t-param-tab")).toBeNull();
+  });
 });

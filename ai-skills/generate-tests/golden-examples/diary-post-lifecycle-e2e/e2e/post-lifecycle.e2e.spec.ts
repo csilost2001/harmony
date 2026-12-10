@@ -10,9 +10,9 @@
  * 対象画面:
  *   login (ログイン, kind=login, path=/login)
  *   → post-list (投稿一覧, kind=list,   path=/)
- *   → post-edit (投稿編集, kind=form,   path=/post/edit/:id?)  ← 新規作成
- *   → post-detail (投稿詳細, kind=detail, path=/post/:id)
- *   → post-edit (投稿編集, kind=form,   path=/post/edit/:id?)  ← 編集
+ *   → post-edit (投稿編集, kind=form,   path=/post/edit/:postId?)  ← 新規作成
+ *   → post-detail (投稿詳細, kind=detail, path=/post/:postId)
+ *   → post-edit (投稿編集, kind=form,   path=/post/edit/:postId?)  ← 編集
  *   → post-list (投稿一覧, kind=list,   path=/)  ← 削除後
  *
  * 遷移導出: 3次 path-based fallback
@@ -23,9 +23,9 @@
  * === screen path index ===
  *   ログイン        : path="/login"        (kind=login)
  *   投稿一覧        : path="/"             (kind=list)
- *   投稿編集(新規)  : path="/post/edit"    (:id? なしで新規作成)
- *   投稿詳細        : path="/post/:id"     (:id は作成した投稿 ID)
- *   投稿編集(編集)  : path="/post/edit/:id" (作成した投稿 ID)
+ *   投稿編集(新規)  : path="/post/edit"    (:postId? なしで新規作成)
+ *   投稿詳細        : path="/post/:postId"     (:postId は作成した投稿 ID)
+ *   投稿編集(編集)  : path="/post/edit/:postId" (作成した投稿 ID)
  *
  * === シナリオ step mapping ===
  *
@@ -50,12 +50,12 @@
  * step 5: 投稿詳細 表示 (ffec74d0...)
  *   // Spec: Scenario post-lifecycle step:5
  *   // TODO: screenTransitions 補完待ち
- *   → URL /post/:id 確認 → 入力したタイトル/本文を DOM で確認
+ *   → URL /post/:postId 確認 → 入力したタイトル/本文を DOM で確認
  *
  * step 6: 投稿編集 フォーム表示 (531619ae...)
  *   // Spec: Scenario post-lifecycle step:6
  *   // TODO: screenTransitions 補完待ち
- *   → 編集ボタンクリック → /post/edit/:id へ遷移 → 既存値がフォームに入っている確認
+ *   → 編集ボタンクリック → /post/edit/:postId へ遷移 → 既存値がフォームに入っている確認
  *
  * step 7: 投稿内容 更新
  *   // Spec: Scenario post-lifecycle step:7 via ProcessFlow 投稿更新 (b3a1c2d4...)
@@ -198,8 +198,8 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      * Spec: Scenario post-lifecycle step:3
      * TODO: screenTransitions 補完待ち
      *   遷移導出: path-based fallback (list→form 慣習: 一覧の "新規作成" ボタン → /post/edit)
-     *   Screen: post-edit (投稿編集, kind=form, path=/post/edit/:id?)
-     *   ⚠️ 推測で生成: :id? なしで新規作成ページとして扱う
+     *   Screen: post-edit (投稿編集, kind=form, path=/post/edit/:postId?)
+     *   ⚠️ 推測で生成: :postId? なしで新規作成ページとして扱う
      */
     await page.goto('/post/edit');
     await expect(page).toHaveURL(/\/post\/edit/);
@@ -267,8 +267,8 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     /**
      * Spec: Scenario post-lifecycle step:5
      * TODO: screenTransitions 補完待ち
-     *   遷移導出: path-based fallback (form→detail: 作成後 → /post/:id へリダイレクト)
-     *   Screen: post-detail (投稿詳細, kind=detail, path=/post/:id)
+     *   遷移導出: path-based fallback (form→detail: 作成後 → /post/:postId へリダイレクト)
+     *   Screen: post-detail (投稿詳細, kind=detail, path=/post/:postId)
      *   ⚠️ 推測で生成: 作成後の自動リダイレクトを想定
      *
      * 前の step に頼らないよう、このテストの中で投稿を作る。
@@ -333,8 +333,8 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     /**
      * Spec: Scenario post-lifecycle step:6
      * TODO: screenTransitions 補完待ち
-     *   遷移導出: path-based fallback (detail→form 慣習: 詳細の "編集" ボタン → /post/edit/:id)
-     *   Screen: post-edit (投稿編集, kind=form, path=/post/edit/:id?)
+     *   遷移導出: path-based fallback (detail→form 慣習: 詳細の "編集" ボタン → /post/edit/:postId)
+     *   Screen: post-edit (投稿編集, kind=form, path=/post/edit/:postId?)
      *   ⚠️ 推測で生成: 詳細画面の "editButton" をクリックして編集画面へ遷移
      */
     // PLACEHOLDER: 編集ボタンの data-testid を実装に合わせて変更
@@ -502,7 +502,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     /**
      * Spec: Scenario post-lifecycle step:6
      * TODO: screenTransitions 補完待ち
-     *   path-based fallback: detail→form (/post/edit/:id)
+     *   path-based fallback: detail→form (/post/edit/:postId)
      */
     await page.click('[data-testid="editButton"]');
     await page.waitForURL(`/post/edit/${postId}`);

@@ -104,6 +104,11 @@ function instantiate(n: LayoutNode, def: LayoutComponentDef, args: Record<string
       const cur = props[key];
       if (typeof cur === "string") props[key] = substitute(cur, def, args);
     }
+    // リンクの引数の値にも差し込む (#1650)。空になった値は落とす (空の値はスキーマ違反)
+    if (n.props.params) {
+      const params = Object.fromEntries(Object.entries(n.props.params).map(([k, v]) => [k, substitute(v, def, args)]).filter(([, v]) => v !== ""));
+      if (Object.keys(params).length) props.params = params; else delete props.params;
+    }
     out.props = props as LayoutNodeProps;
   }
   // 入れ子の独自部品に渡す値にも、外側の差し込み口を差し込む
@@ -202,6 +207,7 @@ export function renameComponentParam(def: LayoutComponentDef, oldId: string, new
     if (n.props) {
       const props: Record<string, unknown> = { ...n.props };
       for (const key of STRING_PROPS) if (typeof props[key] === "string") props[key] = sub(props[key] as string);
+      if (n.props.params) props.params = Object.fromEntries(Object.entries(n.props.params).map(([k, v]) => [k, sub(v)]));
       out.props = props as LayoutNodeProps;
     }
     if (n.args) out.args = Object.fromEntries(Object.entries(n.args).map(([k, v]) => [k, sub(v)]));

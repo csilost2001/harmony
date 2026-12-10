@@ -19,8 +19,8 @@ diary アプリ (`examples/diary/harmony.json`) を題材にした
 |---|---|---|---|
 | `login` | ログイン | login | /login |
 | `post-list` | 投稿一覧 | list | / |
-| `post-detail` | 投稿詳細 | detail | /post/:id |
-| `post-edit` | 投稿編集 | form | /post/edit/:id? |
+| `post-detail` | 投稿詳細 | detail | /post/:postId |
+| `post-edit` | 投稿編集 | form | /post/edit/:postId? |
 | `tag-management` | タグ管理 | list | /tags |
 
 ## 遷移導出フロー
@@ -46,8 +46,8 @@ diary アプリ (`examples/diary/harmony.json`) を題材にした
 
 生成された遷移チェーン (post-lifecycle):
   ログイン (/login) → 投稿一覧 (/) → 投稿編集 (/post/edit)
-  → [作成後] 投稿詳細 (/post/:id) → 投稿編集 (/post/edit/:id)
-  → [更新後] 投稿詳細 (/post/:id) → [削除後] 投稿一覧 (/)
+  → [作成後] 投稿詳細 (/post/:postId) → 投稿編集 (/post/edit/:postId)
+  → [更新後] 投稿詳細 (/post/:postId) → [削除後] 投稿一覧 (/)
 ```
 
 ---
@@ -163,7 +163,7 @@ step 5: 新タグを選択して投稿作成
 
 step 6: 詳細画面でタグ確認
   // Spec: Scenario tag-post-creation step:6
-  → /post/:id → タグラベルに新タグ名が表示されること
+  → /post/:postId → タグラベルに新タグ名が表示されること
 ```
 
 ### 第2シナリオで必要な PLACEHOLDER
@@ -224,14 +224,14 @@ screenTransitions または events[] が補完された場合 (`#864` close 後)
 3. **screen path index 構築**:
    - `login` → path="/login" (kind=login) ✓
    - `post-list` → path="/" (kind=list) ✓
-   - `post-edit` → path="/post/edit/:id?" (kind=form) ✓
-   - `post-detail` → path="/post/:id" (kind=detail) ✓
+   - `post-edit` → path="/post/edit/:postId?" (kind=form) ✓
+   - `post-detail` → path="/post/:postId" (kind=detail) ✓
 4. **遷移導出**: screenTransitions=[] → 3次 path-based fallback を選択 ✓
 5. **kind 慣習適用**:
    - login→list: ログイン → "/" ✓
    - list→form: 一覧 → "/post/edit" ✓
-   - form→detail: 作成後 → "/post/:id" ✓
-   - detail→form: 編集 → "/post/edit/:id" ✓
+   - form→detail: 作成後 → "/post/:postId" ✓
+   - detail→form: 編集 → "/post/edit/:postId" ✓
    - detail→list: 削除後 → "/" ✓
 6. **anchor 付与**: 全 step に `// Spec: Scenario post-lifecycle step:N` + TODO コメント ✓
 7. **ProcessFlow index**: 投稿作成/更新/削除の httpRoute を ProcessFlow JSON から解決 ✓

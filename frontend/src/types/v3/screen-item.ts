@@ -127,7 +127,7 @@ export interface ScreenItemPresentation {
   viewDefinitionId?: ViewDefinitionId;
   /** インライン列定義。binding.path が rows 配列、columns[].path が row 内 accessor。 */
   columns?: ScreenItemPresentationColumn[];
-  /** 行の選択 (#1650)。single = 1 行を選べる。ボタンの @self.row.* はこの行 */
+  /** 行の選択 (#1650)。single = 1 行を選べる。同じ画面のボタンのイベントは @this.item.<この一覧>.selectedRow.<道> でこの行の値を渡す */
   selection?: "none" | "single";
   /** 一覧の行から別の画面へのリンク (#1650) */
   rowLink?: ScreenItemRowLink;

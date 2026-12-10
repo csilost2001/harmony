@@ -3,7 +3,7 @@
   "id": "post-edit",
   "uuid": "531619ae-0f5f-4f55-8043-03e5a9ef6670",
   "name": "投稿編集",
-  "description": "Notion + Substack 風の投稿作成・編集フォーム画面。タイトル入力・Markdownエディタ・写真D&Dアップロード・AI assistサイドパネル (要約/タグ提案/校正/画像alt)・mood/weather/locationフィールド・保存ボタン (sticky bottom)。path :id? の有無で新規作成 / 更新モードを切り替え。saveButton.events に create/update 双方を結線し、UI 側で URL parameter から実行 event を選ぶ実装を想定。",
+  "description": "Notion + Substack 風の投稿作成・編集フォーム画面。タイトル入力・Markdownエディタ・写真D&Dアップロード・AI assistサイドパネル (要約/タグ提案/校正/画像alt)・mood/weather/locationフィールド・保存ボタン (sticky bottom)。path :postId? の有無で新規作成 / 更新モードを切り替え。saveButton.events に create/update 双方を結線し、UI 側で URL parameter から実行 event を選ぶ実装を想定。",
   "kind": "form",
   "path": "/post/edit/:postId?",
   "auth": "required",
@@ -290,7 +290,7 @@
       "label": "投稿ID",
       "type": "integer",
       "direction": "out",
-      "description": "URL :id? が指定されている場合の編集対象 postId。新規モードでは null。投稿詳細取得 ProcessFlow の outputs.post.postId を IdentifierPath (post.postId) で参照する。",
+      "description": "URL :postId? が指定されている場合の編集対象 postId。新規モードでは null。投稿詳細取得 ProcessFlow の outputs.post.postId を IdentifierPath (post.postId) で参照する。",
       "binding": {
         "kind": "flowVariable",
         "path": "post.postId",
@@ -333,7 +333,7 @@
       "label": "保存",
       "type": "string",
       "direction": "in",
-      "description": "保存ボタン (公開 / 下書きは status item の値で決まる)。新規モード (postId=null) では 投稿作成 を、更新モード (postId 有) では 投稿更新 を起動する。UI 側で URL :id? の有無により click-create / click-update を選択する。",
+      "description": "保存ボタン (公開 / 下書きは status item の値で決まる)。新規モード (postId=null) では 投稿作成 を、更新モード (postId 有) では 投稿更新 を起動する。UI 側で URL :postId? の有無により click-create / click-update を選択する。",
       "required": false,
       "events": [
         {

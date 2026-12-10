@@ -81,6 +81,10 @@ test.describe("一覧とリンク (#1650)", () => {
     // 見出し: 狭い幅では出さない
     await selectNode(page, "heading");
     await page.getByTestId("layout-hide-on-narrow").check();
+    // 紙面にも印が出る (隠れる幅・行を選べる・行のリンク)
+    await expect(page.getByTestId("layout-node-marks-heading").locator('[data-mark="hide"]')).toHaveAttribute("title", /狭い/);
+    await expect(page.locator('[data-mark="sel"]')).toHaveCount(1);
+    await expect(page.locator('[data-mark="rowlink"]')).toHaveAttribute("title", "行のリンク → shipment-dispatch");
 
     await page.getByTestId("edit-mode-save").click();
     await expect.poll(async () => (await readScreen("order-list")).items.find((i: { id: string }) => i.id === "orderListRows")?.presentation?.rowLink, { timeout: 10000 })

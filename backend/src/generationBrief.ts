@@ -6,7 +6,7 @@
  * 中身 (工程の原本など) を丸ごとは載せない。必要なら get_process_flow / get_table で読む。大きさには上限がある。
  * 仕様: docs/spec/code-generation.md
  */
-import { deriveTestViewpointSheet, screenFilterProblems, screenLoadActions, screenNavProblems, walkAllSteps, walkLayout, type DesignDocInput, type DocFlow, type DocScreen, type DocTable } from "@harmony/shared";
+import { deriveTestViewpointSheet, requiredPathParams, screenFilterProblems, screenLoadActions, screenNavProblems, walkAllSteps, walkLayout, type DesignDocInput, type DocFlow, type DocScreen, type DocTable } from "@harmony/shared";
 import { loadDesignInputFromRoot } from "./designInput.js";
 import { readProject } from "./projectStorage.js";
 import { actionsOf, flowContext, storyOf } from "./handlers/designInsight.js";
@@ -161,13 +161,27 @@ function navBriefLines(screen: DocScreen, input: DesignDocInput): string[] {
   }
   for (const it of items) {
     const pr = it.presentation;
-    if (pr?.selection === "single") lines.push(`- 一覧 \`${it.id}\` は 1 行を選べる (ボタンの \`@self.row.*\` はこの行)`);
-    if (pr?.rowLink) lines.push(`- 一覧 \`${it.id}\` の行のリンク → 画面 \`${pr.rowLink.screenRef}\` (${input.screens.find((s) => s.id === pr.rowLink?.screenRef)?.path ?? "?"})${pr.rowLink.params ? ` 引数 ${JSON.stringify(pr.rowLink.params)}` : ""}${pr.rowLink.column ? ` / リンクにする列 \`${pr.rowLink.column}\`` : " / 行全体"}`);
+    if (pr?.selection === "single") lines.push(`- 一覧 \`${it.id}\` は 1 行を選べる (ボタンのイベントの \`@this.item.${it.id}.selectedRow.*\` / \`@screen.${screen.id}.item.${it.id}.selectedRow.*\` はこの行)`);
+    if (pr?.rowLink) lines.push(`- 一覧 \`${it.id}\` の行のリンク → 画面 \`${pr.rowLink.screenRef}\` (${input.screens.find((s) => s.id === pr.rowLink?.screenRef)?.path ?? "?"})${pr.rowLink.params ? ` 引数 ${JSON.stringify(pr.rowLink.params)}` : ""}${(() => {
+      const own = requiredPathParams(screen.path);
+      const implicit = requiredPathParams(input.screens.find((s) => s.id === pr.rowLink?.screenRef)?.path).filter((k) => !Object.hasOwn(pr.rowLink?.params ?? {}, k) && own.includes(k));
+      return implicit.length ? ` / この画面の経路から渡す ${implicit.map((k) => `${k} ← @route.${k}`).join("・")}` : "";
+    })()}${pr.rowLink.column ? ` / リンクにする列 \`${pr.rowLink.column}\`` : " / 行全体"}`);
   }
   if (screen.layout) {
     walkLayout(screen.layout.nodes, (n) => {
       const p = n.props;
-      if (p?.params && p.screenRef) lines.push(`- 部品 \`${n.id}\` のリンク → 画面 \`${p.screenRef}\` (${input.screens.find((s) => s.id === p.screenRef)?.path ?? "?"}) 引数 ${JSON.stringify(p.params)}`);
+      if (p?.screenRef) {
+        // 引数を書いたリンクと、この画面の経路から同じ名前を暗に渡すリンク (書いていない道の引数) を出す
+        const path = input.screens.find((s) => s.id === p.screenRef)?.path;
+        const own = requiredPathParams(screen.path);
+        const implicit = requiredPathParams(path).filter((k) => !Object.hasOwn(p.params ?? {}, k) && own.includes(k));
+        const parts = [
+          ...(p.params ? [`引数 ${JSON.stringify(p.params)}`] : []),
+          ...(implicit.length ? [`この画面の経路から渡す ${implicit.map((k) => `${k} ← @route.${k}`).join("・")}`] : []),
+        ];
+        if (parts.length) lines.push(`- 部品 \`${n.id}\` のリンク → 画面 \`${p.screenRef}\` (${path ?? "?"}) ${parts.join(" / ")}`);
+      }
       if (p?.hideOn?.length) lines.push(`- 部品 \`${n.id}\` は ${p.hideOn.join("・")} の幅では出さない`);
     });
   }

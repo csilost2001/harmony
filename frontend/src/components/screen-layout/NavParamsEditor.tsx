@@ -67,7 +67,11 @@ export function NavParamsEditor({ idPrefix, targetPath, screenPath, params, edit
             <input id={`${idPrefix}-param-${n}`} ref={focusName === n ? focusRef : undefined} className="sld-input sld-mono" value={cur[n] ?? ""} disabled={!editable} placeholder={ph}
               aria-invalid={missing || undefined} data-testid={`${idPrefix}-param-${n}`}
               // 空にした値は、その場で取り除く (保存がいつ来ても、空の値を原本に書かない)
-              onChange={(e) => onChange(clean({ ...cur, [n]: e.target.value }), false)}
+              onChange={(e) => {
+                // 問い合わせの名前は、値を空にしても欄を残す (原本からは消えるが、打ち直せるように。消すのは ×)
+                if (!spec && !e.target.value.trim()) setPending((ps) => (ps.includes(n) ? ps : [...ps, n]));
+                onChange(clean({ ...cur, [n]: e.target.value }), false);
+              }}
               onBlur={() => onChange(clean(cur), true)} />
             {!spec && <button type="button" className="sld-icon-btn danger" disabled={!editable} title="引数を消す" aria-label={`引数 ${n} を消す`} onClick={() => remove(n)}><i className="bi bi-x" /></button>}
             {missing && <p className="sld-hint sld-hint-error" role="alert">「{n}」に渡す値がありません (行き先の道に要ります)</p>}

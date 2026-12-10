@@ -234,7 +234,7 @@
         "selection": {
           "type": "string",
           "enum": ["none", "single"],
-          "description": "行の選択 (#1650)。single = 1 行を選べる。同じ画面のボタンのイベントの @self.row.<道> は、この一覧で選んだ行 (行を選べる一覧が画面に 1 つのとき)。省くと none (選べない)。kind が table / list のときだけ。"
+          "description": "行の選択 (#1650)。single = 1 行を選べる。同じ画面のボタンのイベントの argumentMapping では、@screen.<画面>.item.<この一覧>.selectedRow.<道> (@this.item.<この一覧>.selectedRow.<道>) で選んだ行の値を渡す。省くと none (選べない)。kind が table / list のときだけ。"
         },
         "rowLink": { "$ref": "#/$defs/ScreenItemRowLink" }
       }

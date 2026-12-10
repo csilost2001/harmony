@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { buildComponentDef, buildHarmonyAjv, suggestParams, validateComponentDefs, validateLayoutWithComponents, type LayoutComponentDef, type LayoutNode } from "@harmony/shared";
+import { buildComponentDef, buildHarmonyAjv, expandComponentNode, suggestParams, validateComponentDefs, validateLayoutWithComponents, type LayoutComponentDef, type LayoutNode } from "@harmony/shared";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const SCHEMAS = path.join(ROOT, "schemas", "v3");
@@ -67,6 +67,23 @@ describe("layout-components.v3.schema", () => {
     // 画面側 (screen.v3) の itemRef は識別子だけ。差し込み口は定義の中でだけ使える
     const screen = { id: "s", uuid: "11111111-1111-4111-8111-111111111111", name: "画面", kind: "form", path: "/s", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", items: [], layout: { version: 1, nodes: [{ id: "f", type: "field", itemRef: "{{p0}}" }] } };
     expect(validateScreen()(screen)).toBe(false);
+  });
+
+  it("リンクの引数 (params) と幅ごとの出し分け (hideOn) を持つ部品を登録した定義も schema に通り、引数の値の差し込み口も展開する (#1650)", () => {
+    const panel: LayoutNode = { id: "box", type: "section", props: { title: "箱", hideOn: ["narrow"] }, children: [
+      { id: "go", type: "link", props: { label: "詳細", screenRef: "order-detail", params: { id: "@item.orderId", tab: "open" } } },
+    ] };
+    const { def } = buildComponentDef({ id: "go-box", label: "行き先の箱", nodes: [panel], params: [] });
+    const v = validateComponents();
+    expect(v({ version: 1, components: [def] }), JSON.stringify(v.errors)).toBe(true);
+    // 引数の値に差し込み口を書ける。展開すると値が入る
+    const tpl: LayoutComponentDef = { id: "go-box", label: "行き先の箱", params: [{ id: "who", label: "項目", kind: "item" }],
+      nodes: [{ id: "go", type: "link", props: { screenRef: "order-detail", params: { id: "@item.{{who}}" }, hideOn: ["narrow", "medium"] } }] };
+    expect(v({ version: 1, components: [tpl] }), JSON.stringify(v.errors)).toBe(true);
+    expect(v({ version: 1, components: [{ ...tpl, nodes: [{ id: "go", type: "link", props: { hideOn: ["tiny"] } }] }] })).toBe(false);
+    const ex = expandComponentNode({ id: "c1", type: "component", componentRef: "go-box", args: { who: "orderId" } }, [tpl]);
+    expect(ex.nodes[0].props?.params).toEqual({ id: "@item.orderId" });
+    expect(ex.nodes[0].props?.hideOn).toEqual(["narrow", "medium"]);
   });
 
   it("画面の schema は参照部品 (type=component / componentRef / args) を受け付ける", () => {
