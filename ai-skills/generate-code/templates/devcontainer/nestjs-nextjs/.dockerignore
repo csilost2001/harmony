@@ -11,3 +11,5 @@ dist
 data
 .env
 .env.*
+# Next.js が build のときに読む公開の値 (NEXT_PUBLIC_*) は持ち込む。秘密は書かない (最後の image には残らない)
+!.env.production

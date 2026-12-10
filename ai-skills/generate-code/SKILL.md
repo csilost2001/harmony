@@ -2126,7 +2126,7 @@ nestjs × react には、1 つの `package.json` の形 (`nestjs-nextjs`、既�
 
 - **DB のパスワードは git に入れない。** 全組合せの本番用 `docker-compose.yml` は、`.env` の `DB_PASSWORD` を読む (`${DB_PASSWORD:?...}`。無ければ起動しない)。雛形は `.env.example` (値は空) を持つ。`.env` は書かない。`<出力先>/.gitignore` に `.env` の行を足す (無ければ作る。すでにあれば足さない)
 - **公開は `127.0.0.1` だけ。** `ports` は `"127.0.0.1:<番号>:<番号>"`。コンテナの中は `0.0.0.0` で待つ (NestJS は環境の値 `HOST` を `main.ts` が読む。`templates/backend/typescript-nestjs/CONTROLLER.md` の `main.ts`。Next.js は `next start -H 0.0.0.0`。Spring Boot は既定のままで全部の口)
-- **`nestjs-nextjs` (1 つの `package.json`) の本番は 2 サービス**: `app` (NestJS、3001) と `web` (Next.js、3000。同じ image を `next start` で起動)。`next.config.mjs` は、`/api/:path*` を `process.env.API_URL` (無ければ `http://127.0.0.1:3001`) に渡す `rewrites` を持つ。渡し先は **build のときの値**で決まる (`docker-compose.yml` の `args` が `http://app:3001` を渡す)。`next` は `dependencies` に入れる
+- **`nestjs-nextjs` (1 つの `package.json`) の本番は 2 サービス**: `app` (NestJS、3001) と `web` (Next.js、3000。同じ image を `next start` で起動)。`next.config.mjs` は、`/api/:path*` を `process.env.API_URL` (無ければ `http://127.0.0.1:3001`) に渡す `rewrites` を持つ。渡し先は **build のときの値**で決まる (`docker-compose.yml` の `args` が `http://app:3001` を渡す)。設定ファイルは `next.config.mjs` (`.js` も可)。`next.config.ts` は作らない (本番の依存に typescript が無く `next start` が読めないので、Dockerfile が build で断る)。`next` は `dependencies` に入れる
 - 開発コンテナの `.devcontainer/compose.yml` の DB は、公開する口の無い使い捨ての DB なので、`app` / `app` のまま
 
 ### AI CLI 3 種同梱 + 永続化 4 種方針 (#1111 / #1114)

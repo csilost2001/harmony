@@ -1303,6 +1303,20 @@ describe("server と web が別の package.json の形の組合せ (#1649)", () 
     }
   });
 
+  it("点検の覚えは、server / web の lock が増減したら作り直す (記録の無いアプリの組合せが変わる)", async () => {
+    await seedWs(tech);
+    await write(path.join(ROOT, ".devcontainer/compose.yml"), COMPOSE_WITH_HARMONY);
+    await pkg("server", false);
+    await pkg("web", false);
+    const message = async () => (await collectScaffoldIssues(ROOT))[0]?.message;
+    expect(await message()).toContain("雛形 nestjs-nextjs、");
+    await pkg("server");
+    await pkg("web");
+    expect(await message()).toContain("雛形 nestjs-nextjs-split、");
+    await fs.rm(path.join(ROOT, "web/package-lock.json"));
+    expect(await message()).toContain("雛形 nestjs-nextjs、");
+  });
+
   it("ほかの組合せは、server / web があっても変わらない", async () => {
     await seedWs({ backend: { framework: "spring-boot" }, frontend: { library: "react" } });
     await pkg("server");

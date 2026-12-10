@@ -443,4 +443,26 @@ describe("nestjs-nextjs の本番は、API (app) と画面 (web) の 2 サービ
     expect(dockerfile).not.toMatch(/next build.*\|\| true/);
     expect(dockerfile).toContain("/build/next.config.* ./");
   });
+  it("next.config.ts は build で断る (本番の依存に typescript が無い)。.mjs と .js は通る", () => {
+    const line = read("nestjs-nextjs", "Dockerfile").split("\n").find((l) => l.startsWith("RUN for f in next.config.ts"))!;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harmony-nextconfig-"));
+    try {
+      const run = () => spawnSync("sh", ["-c", line.slice("RUN ".length)], { cwd: dir, encoding: "utf8" });
+      for (const ok of ["next.config.mjs", "next.config.js"]) fs.writeFileSync(path.join(dir, ok), "");
+      expect(run().status).toBe(0);
+      for (const bad of ["next.config.ts", "next.config.mts"]) {
+        fs.writeFileSync(path.join(dir, bad), "");
+        const r = run();
+        expect(r.status, bad).toBe(1);
+        expect(r.stderr).toContain("next.config.mjs");
+        fs.rmSync(path.join(dir, bad));
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it(".env.production は build に持ち込み、ほかの .env は持ち込まない", () => {
+    const lines = read("nestjs-nextjs", ".dockerignore").split("\n");
+    expect(lines.indexOf("!.env.production")).toBeGreaterThan(lines.indexOf(".env.*"));
+  });
 });
