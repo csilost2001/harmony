@@ -5,7 +5,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Kanban } from "../../../ai-skills/generate-code/golden-examples/kanban-react/generated/Kanban";
 import { boardKanbanConfig } from "../../../ai-skills/generate-code/golden-examples/kanban-react/generated/board-kanban.kanban";
-import { allowedLanes, buildMoveRequest, dropTarget, groupRows } from "../../../ai-skills/generate-code/golden-examples/kanban-react/generated/kanban-model";
+import { allowedLanes, buildMoveRequest, describeMoveFailure, dropTarget, groupRows } from "../../../ai-skills/generate-code/golden-examples/kanban-react/generated/kanban-model";
 
 const rows = () => [
   { id: 1, number: 11, title: "起票のカード", state: "Draft", priority: 1, version: 3 },
@@ -104,5 +104,70 @@ describe("生成のカンバンの部品 (Kanban.tsx)", () => {
     expect(within(card("対応中のカード")).queryByRole("combobox")).toBeNull();
     await act(async () => { fireEvent.change(select, { target: { value: "done" } }); });
     expect(fetcher).toHaveBeenCalledWith("/api/cards/7/complete", expect.objectContaining({ body: JSON.stringify({ version: 9 }) }));
+  });
+
+  it("条件の式で断られた 409 (TRANSITION_GUARD_FAILED) は、先に動いたとは言わず、条件に合わないと知らせる (レビューの指摘 1)", async () => {
+    const reload = vi.fn();
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ code: "TRANSITION_GUARD_FAILED", message: "届け先がありません" }), { status: 409 }));
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={reload} fetcher={fetcher} />);
+    fireEvent.dragStart(card("起票のカード"));
+    await act(async () => { fireEvent.drop(lane("対応待ち")); });
+    expect(within(lane("起票")).getByText("起票のカード")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("条件に合わない");
+    expect(screen.getByRole("alert")).toHaveTextContent("届け先がありません");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("先に動かされました");
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("動かせたあとに読み直しが失敗しても、元に戻さず、読み直せなかったことだけ知らせる (レビューの指摘 2)", async () => {
+    const reload = vi.fn(async () => { throw new Error("network"); });
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={reload} fetcher={respond(200)} />);
+    fireEvent.dragStart(card("起票のカード"));
+    await act(async () => { fireEvent.drop(lane("対応待ち")); });
+    expect(within(lane("対応待ち")).getByText("起票のカード")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("読み直せませんでした");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("動かせませんでした");
+  });
+
+  it("呼び出し中に届いた新しい行は、失敗で元に戻すときも消さない (レビューの指摘 3)", async () => {
+    let answer!: (r: Response) => void;
+    const fetcher = vi.fn(() => new Promise<Response>((r) => { answer = r; }));
+    const { rerender } = render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={fetcher} />);
+    fireEvent.dragStart(card("起票のカード"));
+    await act(async () => { fireEvent.drop(lane("対応待ち")); });
+    const fresh = rows().map((r) => (r.id === 3 ? { ...r, state: "Ready", version: 6 } : r)); // ほかの人が止まったカードを戻した
+    rerender(<Kanban config={boardKanbanConfig} rows={fresh} reload={vi.fn()} fetcher={fetcher} />);
+    expect(within(lane("対応待ち")).getByText("起票のカード")).toBeInTheDocument(); // 動かしている途中の見せ方は残る
+    await act(async () => { answer(new Response("{}", { status: 500 })); });
+    expect(within(lane("起票")).getByText("起票のカード")).toBeInTheDocument();
+    expect(within(lane("対応待ち")).getByText("止まったカード")).toBeInTheDocument();
+  });
+
+  it("落とせない列では dragover の既定を止めない (落ちない)。落とせる列では止める (Nit 7)", () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} />);
+    fireEvent.dragStart(card("起票のカード"));
+    expect(fireEvent.dragOver(lane("対応中"))).toBe(true); // 既定のまま (落とせない)
+    expect(fireEvent.dragOver(lane("対応待ち"))).toBe(false); // preventDefault (落とせる)
+  });
+
+  it("呼び出し中にほかのカードを落とすと、黙らずに知らせ、呼ばない (Nit 6)", async () => {
+    const fetcher = vi.fn(() => new Promise<Response>(() => undefined));
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={fetcher} />);
+    fireEvent.dragStart(card("起票のカード"));
+    await act(async () => { fireEvent.drop(lane("対応待ち")); });
+    fireEvent.dragStart(card("止まったカード"));
+    await act(async () => { fireEvent.drop(lane("起票")); });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("動かしている途中");
+  });
+});
+
+describe("失敗の知らせ方 (describeMoveFailure)", () => {
+  it("409 の code で、版のぶつかりと条件の不成立を分ける", () => {
+    expect(describeMoveFailure(409, { code: "TRANSITION_GUARD_FAILED", message: "届け先がありません" })).toEqual({ message: "条件に合わないので動かせません: 届け先がありません", reload: false });
+    expect(describeMoveFailure(409, { code: "CONCURRENT_UPDATE" }).reload).toBe(true);
+    expect(describeMoveFailure(409, { code: "CARD_CONFLICT" }).message).toContain("先に動かされました");
+    expect(describeMoveFailure(409, null).reload).toBe(true);
+    expect(describeMoveFailure(403, { message: "人が動かせない動きです" })).toEqual({ message: "動かせませんでした (403): 人が動かせない動きです", reload: false });
   });
 });

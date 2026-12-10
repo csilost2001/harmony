@@ -84,13 +84,48 @@ describe("カンバンの生成の材料 (#1636)", () => {
     ]));
   });
 
-  it("呼び先に、カンバンから渡せない必須の入力があれば error で、その動きは呼ばない", () => {
+  it("呼び先に、カンバンから渡せない必須の入力がある遷移は、動きから外して info (入力の画面から起こす遷移。error にしない。レビューの指摘 4)", () => {
     const d = design();
     const f = d.flows.find((x) => x.meta.id === "card-complete")!;
     (f.actions[0].inputs as Rec[]).push({ name: "reason", type: "string", required: true });
     const [p] = buildKanbanPlans(d);
-    expect(p.moves.find((m) => m.to === "Done")!.call).toBeNull();
-    expect(p.problems.find((x) => x.severity === "error")!.message).toContain("必須の入力「reason」");
+    expect(p.moves.some((m) => m.to === "Done")).toBe(false);
+    expect(p.problems.filter((x) => x.severity !== "info")).toEqual([]);
+    expect(p.problems.find((x) => x.message.includes("必須の入力「reason」"))!.severity).toBe("info");
+  });
+
+  it("パスの :名前 が、渡す入力 (鍵・先の状態・版) に無ければ error (レビューの指摘 5)", () => {
+    const d = design();
+    const f = d.flows.find((x) => x.meta.id === "card-transition")!;
+    (f.actions[0].httpRoute as Rec).path = "/api/boards/:boardId/cards/:id/transition";
+    const [p] = buildKanbanPlans(d);
+    const errors = p.problems.filter((x) => x.severity === "error").map((x) => x.message);
+    expect(errors).toEqual([expect.stringContaining(":boardId")]); // 同じ口の誤りは 1 件にまとめる
+    expect(p.moves.filter((m) => m.call?.processFlowId === "card-transition")).toEqual([]);
+  });
+
+  it("同じ誤りは 1 件にまとめる (鍵の列が無いと、動きの数だけ並ばない。Nit 1)", () => {
+    const d = design();
+    delete kanban(d).keyColumn;
+    const [p] = buildKanbanPlans(d);
+    expect(p.problems.filter((x) => x.severity === "error")).toHaveLength(1);
+    expect(p.problems[0].message).toContain("keyColumn");
+  });
+
+  it("状態の無い列は error (Nit 2)", () => {
+    const d = design();
+    (kanban(d).lanes as Rec[])[2].states = [];
+    const [p] = buildKanbanPlans(d);
+    expect(p.problems.some((x) => x.severity === "error" && x.message.includes("列「対応中」に状態がありません"))).toBe(true);
+  });
+
+  it("同じ元から同じ列への 2 つ目の人の遷移は、使わないことを info で知らせる (Nit 3)", () => {
+    const d = design();
+    (kanban(d).lanes as Rec[])[0].states = ["Draft", "Withdrawn"];
+    (machine(d).transitions as Rec[]).push({ from: "Stopped", to: "Withdrawn", trigger: "人が取り下げる", manual: true });
+    const [p] = buildKanbanPlans(d);
+    expect(p.moves.filter((m) => m.from === "Stopped" && m.lane === "draft").map((m) => m.to)).toEqual(["Draft"]);
+    expect(p.problems.some((x) => x.severity === "info" && x.message.includes("Stopped → Withdrawn") && x.message.includes("Stopped → Draft"))).toBe(true);
   });
 
   it("先の状態を受ける入力が無く、UPDATE のリテラルが遷移の先と違えば error", () => {
