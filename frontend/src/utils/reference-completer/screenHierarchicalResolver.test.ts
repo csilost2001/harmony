@@ -86,10 +86,10 @@ describe("一覧で選んだ行の補完 (#1650)", () => {
   it("この画面の、行を選べる一覧の後ろでは selectedRow を出す", () => {
     const v = "@screen.s.item.sessions.sel";
     const r = screenHierarchicalResolver.match(v, v.length, ctx);
-    expect(r?.candidates.map((c) => c.value)).toEqual(["selectedRow"]);
-    expect(r?.replaceLen).toBe(3);
+    expect(r?.phase === "active" ? r.candidates.map((c) => c.value) : null).toEqual(["selectedRow"]);
+    expect(r?.phase === "active" ? r.replaceLen : null).toBe(3);
   });
   it("行を選べない項目・ほかの画面では出さない", () => {
-    for (const v of ["@screen.s.item.name.", "@screen.t.item.sessions."]) expect(screenHierarchicalResolver.match(v, v.length, ctx)?.candidates ?? []).toEqual([]);
+    for (const v of ["@screen.s.item.name.", "@screen.t.item.sessions."]) expect(((r) => (r?.phase === "active" ? r.candidates : []))(screenHierarchicalResolver.match(v, v.length, ctx))).toEqual([]);
   });
 });

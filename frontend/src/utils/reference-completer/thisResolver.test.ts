@@ -215,7 +215,7 @@ describe("一覧で選んだ行の補完 (#1650)", () => {
   it("行を選べる一覧の後ろでは selectedRow を出す", () => {
     const v = "@this.item.sessions.";
     const r = thisResolver.match(v, v.length, ctx);
-    expect(r?.candidates.map((c) => c.value)).toEqual(["selectedRow"]);
+    expect(r?.phase === "active" ? r.candidates.map((c) => c.value) : null).toEqual(["selectedRow"]);
   });
   it("行を選べない項目の後ろでは出さない", () => {
     const v = "@this.item.name.sel";
