@@ -4,7 +4,7 @@
  * 処理フローの `externalSystem` 工程の `responseRedaction` と、応答の流しの `relay.redaction` に書く。
  * 応答の中の文字列を行 (\n) ごとに見て、決まった型の組 (preset) か自分の型 (patterns) に合う行を伏せる。
  * preset に合う行は scope に依らずいつも丸ごと伏せる (値を残さない)。scope: "match" は自分の型にだけ効き、合った所だけを置き換える。
- * preset のとき、JSON の欄の名前の最後の語が秘密を表す (password・access_token・apiKey・Cookie など) なら、その値 (文字。入れ子の中も) を伏せる。
+ * preset のとき、JSON の欄の名前の最後の語が秘密を表す (password・access_token・apiKey・Cookie など) なら、その値 (文字・数。入れ子の中も) を伏せる。文字の値の中の PEM の秘密鍵は BEGIN から END までまとめて伏せる。
  *
  * ここの applyResponseRedaction が意味の正本。生成するアプリは同じ動きを写す (ai-skills/generate-code の Step 3-F)。
  * 仕様: docs/spec/process-flow-external-system.md「応答の伏せ字」
@@ -51,26 +51,33 @@ export const SECRET_LIKE_PATTERNS: ReadonlyArray<{ source: string; ignoreCase: b
   { source: "token|secret|password|key=", ignoreCase: true },
   { source: "passwd|passphrase|credential|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|bearer\\s|(?<![A-Za-z])pass\\s*[:=]|authorization\\s*[:=]|authorization\\s+(?:basic|bearer)\\b|(?<![A-Za-z-])(?:set-)?cookie\\s*:", ignoreCase: true },
   { source: "-----BEGIN [A-Z ]*PRIVATE KEY-----", ignoreCase: false },
-  { source: "\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})|\\bsk-[A-Za-z0-9_-]{12,}|\\b(?:pk|rk)-[A-Za-z0-9_-]{16,}|\\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|\\bAIza[0-9A-Za-z_-]{35}|\\bxox[abeoprs]-[A-Za-z0-9-]{10,}|\\bxapp-\\d-[A-Za-z0-9-]{10,}|\\bnpm_[A-Za-z0-9]{36}\\b|\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b|\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{5,}|\\bBasic\\s+[A-Za-z0-9+/]{12,}={0,2}", ignoreCase: false },
+  { source: "\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})|\\bsk-[A-Za-z0-9_-]{12,}|\\b(?:pk|rk)-[A-Za-z0-9_-]{16,}|\\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|\\bAIza[0-9A-Za-z_-]{35}|\\bxox[abeoprs]-[A-Za-z0-9-]{10,}|\\bxapp-\\d-[A-Za-z0-9-]{10,}|\\bnpm_[A-Za-z0-9]{36}\\b|\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b|\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{5,}|\\bBasic\\s+(?:(?=[A-Za-z0-9+/]*[0-9+/])[A-Za-z0-9+/]{12,}={0,2}|[A-Za-z0-9+/]{12,}={1,2})", ignoreCase: false },
   { source: ":\\/\\/[^/\\s:@]*:[^/\\s@$<{]+@", ignoreCase: false },
   { source: "(?<![A-Za-z0-9])(?!(?:[0-9a-f]{40}|[0-9a-f]{64})(?![A-Za-z0-9]))[A-Za-z0-9]{40,}", ignoreCase: false },
   { source: "(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{40,}", ignoreCase: false },
 ];
 
-/** 欄の名前の最後の語がこれなら、値 (文字) を伏せる (preset のとき) */
-export const SECRET_KEY_LAST_WORDS: readonly string[] = ["password", "passwords", "passwd", "passphrase", "secret", "secrets", "token", "tokens", "credential", "credentials", "authorization", "cookie", "cookies", "apikey"];
-/** 最後の語が key なら、その前の語がこれのとき伏せる (api_key・accessKey・privateKey・secret_key など) */
-export const SECRET_KEY_KEY_PREFIXES: readonly string[] = ["api", "access", "private", "secret", "signing", "encryption", "client", "auth"];
+/** 欄の名前の最後の語がこれなら、値を伏せる (preset のとき) */
+export const SECRET_KEY_LAST_WORDS: readonly string[] = ["password", "passwords", "passwd", "passphrase", "passcode", "otp", "secret", "secrets", "token", "tokens", "credential", "credentials", "authorization", "cookie", "cookies", "apikey"];
+/**
+ * 最後の語が key なら、その前の語がこれのとき伏せる (許す語の一覧。PR #1676 の 3 回目のレビュー・harbor の決め)。
+ * primary_key・sort_key・cache_key・idempotency_key・object_key のような秘密でない欄は伏せない。欄の名前がちょうど key のときは伏せる (harbor の KEY= の行と同じ)
+ */
+export const SECRET_KEY_KEY_PREFIXES: readonly string[] = ["api", "secret", "private", "access", "ssh", "master", "hmac", "shared", "account", "signing", "encryption", "webhook", "client", "auth", "session"];
 
 /**
  * 欄の名前が秘密を表すか: 名前を語 (snake_case・kebab-case・camelCase・空白) に分け、最後の語で決める
- * (token_endpoint・tokenCount・passwordPolicy・secretSanta・accessKeyId・token_type は伏せない)
+ * (token_endpoint・tokenCount・passwordPolicy・secretSanta・accessKeyId・token_type は伏せない)。
+ * password に数字が付くもの (password2)・password_confirmation も伏せる。pin は端子の番号などと紛れるので入れない (限り: 伏せ漏れ)
  */
 export function isSecretKeyName(name: string): boolean {
   const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w.toLowerCase());
   const last = words[words.length - 1] ?? "";
-  if (SECRET_KEY_LAST_WORDS.includes(last)) return true;
-  return last === "key" && words.length >= 2 && SECRET_KEY_KEY_PREFIXES.includes(words[words.length - 2]);
+  const prev = words[words.length - 2];
+  if (SECRET_KEY_LAST_WORDS.includes(last) || /^password\d+$/.test(last)) return true;
+  if (last === "confirmation") return prev === "password";
+  if (last === "key") return words.length === 1 || (prev !== undefined && SECRET_KEY_KEY_PREFIXES.includes(prev));
+  return false;
 }
 
 /** 端末の制御の並び: OSC・DCS などの文字列・CSI・そのほかの ESC の並び・残りの制御文字 (タブ・改行・\r は残す) */
@@ -139,19 +146,22 @@ function secretKeyFn(r: ResponseRedaction): (key: string) => boolean {
   return r.preset === "secretLike" ? isSecretKeyName : () => false;
 }
 
-/** 秘密の欄の値: 文字を置き換える (入れ子の中も)。数・真偽・null はそのまま (件数などの型を壊さない) */
+/** 秘密の欄の値: 文字と数を置き換える (入れ子の中も。password: 123456 も漏らさない)。真偽・null はそのまま。件数の欄 (token_count) は最後の語で外れる */
 function maskAll(v: unknown, rep: string): unknown {
-  if (typeof v === "string") return rep;
+  if (typeof v === "string" || typeof v === "number" || typeof v === "bigint") return rep;
   if (Array.isArray(v)) return v.map((x) => maskAll(x, rep));
   if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskAll(x, rep)]));
   return v;
 }
 
-interface Ctx { fn: (line: string) => string; secretKey: (key: string) => boolean; rep: string }
+interface Ctx { fn: (line: string) => string; secretKey: (key: string) => boolean; rep: string; pem: boolean }
+
+/** 文字の値の中の PEM の秘密鍵 (BEGIN から END まで。行をまたぐ)。preset のとき、まとめて伏せる */
+const PEM_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
 
 /** 文字・配列・入れ子の中の文字列をすべて、行ごとに伏せる。秘密を表す名前の欄は値ごと伏せる (元は変えない) */
 function redactDeep(v: unknown, c: Ctx): unknown {
-  if (typeof v === "string") return v.split("\n").map((l) => {
+  if (typeof v === "string") return (c.pem ? v.replace(PEM_BLOCK, c.rep) : v).split("\n").map((l) => {
     // \r\n の \r は行の終わりとして残す
     const cr = l.endsWith("\r");
     const body = cr ? l.slice(0, -1) : l;
@@ -176,7 +186,7 @@ function redactAt(v: unknown, path: string[], c: Ctx, secret: boolean): unknown 
  */
 export function applyResponseRedaction(body: unknown, r: ResponseRedaction | undefined): unknown {
   if (!r) return body;
-  const c: Ctx = { fn: redactLineFn(r), secretKey: secretKeyFn(r), rep: typeof r.replacement === "string" ? r.replacement : DEFAULT_REDACTION_REPLACEMENT };
+  const c: Ctx = { fn: redactLineFn(r), secretKey: secretKeyFn(r), rep: typeof r.replacement === "string" ? r.replacement : DEFAULT_REDACTION_REPLACEMENT, pem: r.preset === "secretLike" };
   if (typeof body === "string" || !r.fields || r.fields.length === 0) return redactDeep(body, c);
   return r.fields.reduce<unknown>((acc, f) => (typeof f === "string" && FIELD.test(f) ? redactAt(acc, f.split("."), c, false) : acc), body);
 }

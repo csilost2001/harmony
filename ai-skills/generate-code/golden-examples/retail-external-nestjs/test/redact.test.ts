@@ -45,7 +45,7 @@ describe('再現の台本 (PR #1676 のレビュー) の例を、土台でも同
   it('誤検知の候補は伏せない・知られている伏せ漏れも正本と同じ', () => { for (const line of [...PROBE_FP, ...PROBE_KNOWN_MISS]) assert.equal(makeRedactor({ preset: 'secretLike' })(line), line, line); });
   it('harbor が伏せる誤検知の候補は伏せる (harbor ⊆ preset)', () => { for (const line of PROBE_FP_HARBOR_MASKS) assert.equal(makeRedactor({ preset: 'secretLike' })(line), '[伏せた]', line); });
   it('欄の名前の見分けが正本と同じ', () => {
-    for (const k of ['access_token', 'token_endpoint', 'tokenCount', 'passwordPolicy', 'secretSanta', 'accessKeyId', 'token_type', 'apiKey', 'api_key', 'x-api-key', 'Set-Cookie', 'clientSecret', 'authorization_endpoint', 'Authorization', 'tokens', 'sort_key']) assert.equal(isSecretKeyName(k), sharedIsSecretKeyName(k), k);
+    for (const k of ['access_token', 'token_endpoint', 'tokenCount', 'passwordPolicy', 'secretSanta', 'accessKeyId', 'token_type', 'apiKey', 'api_key', 'x-api-key', 'Set-Cookie', 'clientSecret', 'authorization_endpoint', 'Authorization', 'tokens', 'sort_key', 'ssh_key', 'master_key', 'hmacKey', 'storage_account_key', 'key', 'password2', 'password_confirmation', 'passcode', 'otp', 'primary_key', 'cache_key', 'idempotency_key', 'object_key', 'sortKey', 'pin', 'keyId']) assert.equal(isSecretKeyName(k), sharedIsSecretKeyName(k), k);
   });
   it('道の形でない欄だけのときは、何も伏せない (正本と同じ。細かい 1)', () => {
     const d: ResponseRedaction = { preset: 'secretLike', fields: ['a-b'] };
@@ -53,6 +53,19 @@ describe('再現の台本 (PR #1676 のレビュー) の例を、土台でも同
     assert.deepEqual(makeRedactor(d)({ a: 'token=x' }), applyResponseRedaction({ a: 'token=x' }, d));
   });
   it('流しの行は伏せる所が無ければ元のまま', () => { for (const [line, r] of PROBE_STREAM) assert.equal(makeStreamLineRedactor(r)(line), line, line); });
+});
+
+describe('3 回目のレビュー (48395384) の直しも、正本と同じ', () => {
+  const P: ResponseRedaction = { preset: 'secretLike' };
+  const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAK\nabc\n-----END RSA PRIVATE KEY-----';
+  const inputs: unknown[] = [
+    'Basic configuration settings', 'Basic authentication is disabled', 'Basic dXNlcjpwYXNzd29yZA==', 'Fortune cookie: yum',
+    { token_endpoint: 'https://oauth2.googleapis.com/token', issuer: 'https://accounts.example.com', tokenCount: 5 },
+    { password: 123456, passcode: 1234, otp: [12, 34], token_count: 3, password_set: true, secret: null, sort_key: 'a', key: 'k' },
+    { note: `before\n${pem}\nafter` }, `x\r\n${pem.replace(/\n/g, '\r\n')}\r\ny`,
+  ];
+  it('Basic・欄の名前・数・PEM', () => { for (const v of inputs) assert.deepEqual(makeRedactor(P)(v), applyResponseRedaction(v, P), JSON.stringify(v)); });
+  it('流しの行の PEM', () => { const l = JSON.stringify({ screen: `ok\n${pem}` }); assert.equal(makeStreamLineRedactor(P)(l), redactStreamLine(l, P)); assert.equal(makeStreamLineRedactor(P)(l), JSON.stringify({ screen: 'ok\n[伏せた]' })); });
 });
 
 describe('呼び出しの土台に redact を渡す', () => {

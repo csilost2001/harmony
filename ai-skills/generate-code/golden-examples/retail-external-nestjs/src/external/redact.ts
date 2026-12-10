@@ -23,23 +23,26 @@ export const SECRET_LIKE_PATTERNS: ReadonlyArray<{ source: string; ignoreCase: b
   { source: 'token|secret|password|key=', ignoreCase: true },
   { source: 'passwd|passphrase|credential|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|bearer\\s|(?<![A-Za-z])pass\\s*[:=]|authorization\\s*[:=]|authorization\\s+(?:basic|bearer)\\b|(?<![A-Za-z-])(?:set-)?cookie\\s*:', ignoreCase: true },
   { source: '-----BEGIN [A-Z ]*PRIVATE KEY-----', ignoreCase: false },
-  { source: '\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})|\\bsk-[A-Za-z0-9_-]{12,}|\\b(?:pk|rk)-[A-Za-z0-9_-]{16,}|\\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|\\bAIza[0-9A-Za-z_-]{35}|\\bxox[abeoprs]-[A-Za-z0-9-]{10,}|\\bxapp-\\d-[A-Za-z0-9-]{10,}|\\bnpm_[A-Za-z0-9]{36}\\b|\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b|\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{5,}|\\bBasic\\s+[A-Za-z0-9+/]{12,}={0,2}', ignoreCase: false },
+  { source: '\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})|\\bsk-[A-Za-z0-9_-]{12,}|\\b(?:pk|rk)-[A-Za-z0-9_-]{16,}|\\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|\\bAIza[0-9A-Za-z_-]{35}|\\bxox[abeoprs]-[A-Za-z0-9-]{10,}|\\bxapp-\\d-[A-Za-z0-9-]{10,}|\\bnpm_[A-Za-z0-9]{36}\\b|\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b|\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{5,}|\\bBasic\\s+(?:(?=[A-Za-z0-9+/]*[0-9+/])[A-Za-z0-9+/]{12,}={0,2}|[A-Za-z0-9+/]{12,}={1,2})', ignoreCase: false },
   { source: ':\\/\\/[^/\\s:@]*:[^/\\s@$<{]+@', ignoreCase: false },
   { source: '(?<![A-Za-z0-9])(?!(?:[0-9a-f]{40}|[0-9a-f]{64})(?![A-Za-z0-9]))[A-Za-z0-9]{40,}', ignoreCase: false },
   { source: '(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{40,}', ignoreCase: false },
 ];
 
-/** 欄の名前の最後の語がこれなら、値 (文字) を伏せる (preset のとき) */
-export const SECRET_KEY_LAST_WORDS: readonly string[] = ['password', 'passwords', 'passwd', 'passphrase', 'secret', 'secrets', 'token', 'tokens', 'credential', 'credentials', 'authorization', 'cookie', 'cookies', 'apikey'];
-/** 最後の語が key なら、その前の語がこれのとき伏せる */
-export const SECRET_KEY_KEY_PREFIXES: readonly string[] = ['api', 'access', 'private', 'secret', 'signing', 'encryption', 'client', 'auth'];
+/** 欄の名前の最後の語がこれなら、値を伏せる (preset のとき) */
+export const SECRET_KEY_LAST_WORDS: readonly string[] = ['password', 'passwords', 'passwd', 'passphrase', 'passcode', 'otp', 'secret', 'secrets', 'token', 'tokens', 'credential', 'credentials', 'authorization', 'cookie', 'cookies', 'apikey'];
+/** 最後の語が key なら、その前の語がこれのとき伏せる (許す語の一覧)。欄の名前がちょうど key のときも伏せる */
+export const SECRET_KEY_KEY_PREFIXES: readonly string[] = ['api', 'secret', 'private', 'access', 'ssh', 'master', 'hmac', 'shared', 'account', 'signing', 'encryption', 'webhook', 'client', 'auth', 'session'];
 
-/** 欄の名前が秘密を表すか (名前を語に分け、最後の語で決める。token_endpoint・tokenCount・accessKeyId は伏せない) */
+/** 欄の名前が秘密を表すか (名前を語に分け、最後の語で決める。token_endpoint・tokenCount・sort_key・pin は伏せない) */
 export function isSecretKeyName(name: string): boolean {
   const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w.toLowerCase());
   const last = words[words.length - 1] ?? '';
-  if (SECRET_KEY_LAST_WORDS.includes(last)) return true;
-  return last === 'key' && words.length >= 2 && SECRET_KEY_KEY_PREFIXES.includes(words[words.length - 2]);
+  const prev = words[words.length - 2];
+  if (SECRET_KEY_LAST_WORDS.includes(last) || /^password\d+$/.test(last)) return true;
+  if (last === 'confirmation') return prev === 'password';
+  if (last === 'key') return words.length === 1 || (prev !== undefined && SECRET_KEY_KEY_PREFIXES.includes(prev));
+  return false;
 }
 
 // 端末の制御の並び (OSC・DCS など・CSI・そのほかの ESC・残りの制御文字。タブ・改行・\r は残す) と、色の指定 (SGR)
@@ -65,18 +68,21 @@ function lineFn(r: ResponseRedaction): (line: string) => string {
   };
 }
 
-interface Ctx { fn: (line: string) => string; secretKey: (key: string) => boolean; rep: string }
+interface Ctx { fn: (line: string) => string; secretKey: (key: string) => boolean; rep: string; pem: boolean }
+
+/** 文字の値の中の PEM の秘密鍵 (BEGIN から END まで。行をまたぐ)。preset のとき、まとめて伏せる */
+const PEM_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
 
 /** 秘密の欄の値: 文字を置き換える (入れ子の中も)。数・真偽・null はそのまま */
 function maskAll(v: unknown, rep: string): unknown {
-  if (typeof v === 'string') return rep;
+  if (typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint') return rep;
   if (Array.isArray(v)) return v.map((x) => maskAll(x, rep));
   if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskAll(x, rep)]));
   return v;
 }
 
 function deep(v: unknown, c: Ctx): unknown {
-  if (typeof v === 'string') return v.split('\n').map((l) => (l.endsWith('\r') ? `${c.fn(l.slice(0, -1))}\r` : c.fn(l))).join('\n');
+  if (typeof v === 'string') return (c.pem ? v.replace(PEM_BLOCK, c.rep) : v).split('\n').map((l) => (l.endsWith('\r') ? `${c.fn(l.slice(0, -1))}\r` : c.fn(l))).join('\n');
   if (Array.isArray(v)) return v.map((x) => deep(x, c));
   if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, c.secretKey(k) ? maskAll(x, c.rep) : deep(x, c)]));
   return v;
@@ -91,7 +97,7 @@ function at(v: unknown, path: string[], c: Ctx, secret: boolean): unknown {
 
 /** 宣言から、応答の本体 (JSON を読んだ値か文字) を伏せる関数を作る。型は作るときに読む (誤りは起動のときに投げる) */
 export function makeRedactor(r: ResponseRedaction): (body: unknown) => unknown {
-  const c: Ctx = { fn: lineFn(r), secretKey: r.preset === 'secretLike' ? isSecretKeyName : () => false, rep: r.replacement ?? DEFAULT_REDACTION_REPLACEMENT };
+  const c: Ctx = { fn: lineFn(r), secretKey: r.preset === 'secretLike' ? isSecretKeyName : () => false, rep: r.replacement ?? DEFAULT_REDACTION_REPLACEMENT, pem: r.preset === 'secretLike' };
   // 欄を書いたら、その欄の下だけを見る (道の形でない欄は使わない。すべて使えなくても本体全体は見ない: 正本と同じ)
   const declared = Array.isArray(r.fields) && r.fields.length > 0;
   const fields = (r.fields ?? []).filter((f) => FIELD.test(f));

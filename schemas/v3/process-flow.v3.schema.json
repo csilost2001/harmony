@@ -935,7 +935,7 @@
       "additionalProperties": false,
       "anyOf": [{ "required": ["preset"] }, { "required": ["patterns"] }],
       "properties": {
-        "preset": { "type": "string", "enum": ["secretLike"], "description": "決まった型の組。secretLike は harbor の fn.maskSecretLines が伏せる行を 1 行も伏せ漏らさない: harbor の語 token・secret・password・key= (大文字と小文字を区別せず、語の中の一部にも合う) に、passwd・passphrase・credential・api key・access key・private key・client secret・bearer・pass:・authorization:・Cookie:・Set-Cookie: と鍵の形 (よく知られた鍵の頭・PEM の秘密鍵・URL の中のパスワード・40 文字以上の乱数らしい並び) を足す。合う行は scope に依らず丸ごと伏せる。JSON の欄の名前の最後の語が秘密を表す (password・access_token・apiKey・Cookie など。token_endpoint・tokenCount は除く) なら、その値 (文字。入れ子の中も。数・真偽はそのまま) を伏せる。型の正本は shared/src/responseRedaction.ts の SECRET_LIKE_PATTERNS。" },
+        "preset": { "type": "string", "enum": ["secretLike"], "description": "決まった型の組。secretLike は harbor の fn.maskSecretLines が伏せる行を 1 行も伏せ漏らさない: harbor の語 token・secret・password・key= (大文字と小文字を区別せず、語の中の一部にも合う) に、passwd・passphrase・credential・api key・access key・private key・client secret・bearer・pass:・authorization:・Cookie:・Set-Cookie: と鍵の形 (よく知られた鍵の頭・PEM の秘密鍵・URL の中のパスワード・40 文字以上の乱数らしい並び) を足す。合う行は scope に依らず丸ごと伏せる。JSON の欄の名前の最後の語が秘密を表す (password・access_token・apiKey・ssh_key・passcode・Cookie・ちょうど key など。token_endpoint・tokenCount・sort_key・pin は除く) なら、その値 (文字・数。入れ子の中も。真偽はそのまま) を伏せる。文字の値の中の PEM の秘密鍵は BEGIN から END までまとめて伏せる。型の正本は shared/src/responseRedaction.ts の SECRET_LIKE_PATTERNS。" },
         "patterns": {
           "type": "array",
           "minItems": 1,

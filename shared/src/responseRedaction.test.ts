@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applyResponseRedaction, redactStreamLine, responseRedactionProblems, type ResponseRedaction } from "./responseRedaction.js";
+import { applyResponseRedaction, isSecretKeyName, redactStreamLine, responseRedactionProblems, type ResponseRedaction } from "./responseRedaction.js";
 import { harborMaskSecretLines } from "./__fixtures__/harborMaskSecretLines.js";
 import { PROBE_FP, PROBE_FP_HARBOR_MASKS, PROBE_KNOWN_MISS, PROBE_SECRET, PROBE_STREAM } from "./__fixtures__/redactionProbe.js";
 
@@ -128,11 +128,11 @@ describe("レビューの指摘 (PR #1676): 秘密が漏れる組み合わせ", 
     expect(applyResponseRedaction("id ata_123 end", r)).toBe("id *** end");
     expect(responseRedactionProblems(r).join("\n")).toContain("決まった型の組");
   });
-  it("M2: JSON の欄の名前が秘密を表すなら、値 (文字) を伏せる (入れ子の中も。数は再レビューの S1 で伏せないことにした)", () => {
+  it("M2: JSON の欄の名前が秘密を表すなら、値 (文字・数) を伏せる (入れ子の中も。3 回目のレビューの細かい 2 で数も伏せる)", () => {
     const body = { access_token: "abc", refresh_token: "def", password: "hunter2", expires_in: 3600, token_type: "bearer", nested: { clientSecret: "x", pin: 1234, apiKey: 42 }, list: [{ secret: "s" }] };
     expect(applyResponseRedaction(body, { preset: "secretLike" })).toEqual({
       access_token: "[伏せた]", refresh_token: "[伏せた]", password: "[伏せた]", expires_in: 3600, token_type: "bearer",
-      nested: { clientSecret: "[伏せた]", pin: 1234, apiKey: 42 }, list: [{ secret: "[伏せた]" }],
+      nested: { clientSecret: "[伏せた]", pin: 1234, apiKey: "[伏せた]" }, list: [{ secret: "[伏せた]" }],
     });
     // fields で欄を指しても、その欄の名前で伏せる
     expect(applyResponseRedaction({ data: { access_token: "abc", user: "u" } }, { preset: "secretLike", fields: ["data.access_token", "data.user"] })).toEqual({ data: { access_token: "[伏せた]", user: "u" } });
@@ -165,14 +165,14 @@ describe("再現の台本 (PR #1676 のレビュー)", () => {
 });
 
 describe("再レビュー (55e9f11c) の指摘", () => {
-  it("S1: 欄の名前は、最後の語が秘密を表すときだけ値を伏せる。数・真偽は伏せない", () => {
+  it("S1: 欄の名前は、最後の語が秘密を表すときだけ値を伏せる (数も。3 回目の細かい 2)。真偽は伏せない", () => {
     const body = {
       authorization_endpoint: "https://idp/authorize", token_endpoint: "https://idp/oauth2/issue", tokenCount: 5, passwordPolicy: { minLength: 8 }, secretSanta: "bob", accessKeyId: "id-1", token_type: "Bearer", expires_at: "2026-12-11",
       access_token: "a1", refresh_token: "r1", password: "p", nested: { clientSecret: "x", apiKey: 42, api_key: "k", privateKey: "pk" }, tokens: ["t1", 3],
     };
     expect(applyResponseRedaction(body, { preset: "secretLike" })).toEqual({
       authorization_endpoint: "https://idp/authorize", token_endpoint: "https://idp/oauth2/issue", tokenCount: 5, passwordPolicy: { minLength: 8 }, secretSanta: "bob", accessKeyId: "id-1", token_type: "Bearer", expires_at: "2026-12-11",
-      access_token: "[伏せた]", refresh_token: "[伏せた]", password: "[伏せた]", nested: { clientSecret: "[伏せた]", apiKey: 42, api_key: "[伏せた]", privateKey: "[伏せた]" }, tokens: ["[伏せた]", 3],
+      access_token: "[伏せた]", refresh_token: "[伏せた]", password: "[伏せた]", nested: { clientSecret: "[伏せた]", apiKey: "[伏せた]", api_key: "[伏せた]", privateKey: "[伏せた]" }, tokens: ["[伏せた]", "[伏せた]"],
     });
   });
   it("細かい 3: Cookie・Set-Cookie は値の全体を伏せる (名前も値も残さない)。改行の無い Authorization Basic も伏せる", () => {
@@ -187,5 +187,36 @@ describe("再レビュー (55e9f11c) の指摘", () => {
   });
   it("細かい 1: 道の形でない欄だけのときは、何も伏せない (本体全体を見に行かない)", () => {
     expect(applyResponseRedaction({ a: "token=x" }, { preset: "secretLike", fields: ["a-b"] })).toEqual({ a: "token=x" });
+  });
+});
+
+describe("3 回目のレビュー (48395384) の指摘", () => {
+  const P: ResponseRedaction = { preset: "secretLike" };
+  it("S1: 欄の名前で伏せなくても、値に token などがあれば行の型で伏せる (token_endpoint の URL)。読みたい欄は fields でほかの欄だけを指す", () => {
+    const body = { token_endpoint: "https://oauth2.googleapis.com/token", issuer: "https://accounts.example.com", tokenCount: 5 };
+    expect(applyResponseRedaction(body, P)).toEqual({ token_endpoint: "[伏せた]", issuer: "https://accounts.example.com", tokenCount: 5 });
+    expect(applyResponseRedaction(body, { preset: "secretLike", fields: ["issuer"] })).toEqual(body);
+  });
+  it("S2: Basic の型は base64 らしい値 (数字か + / = を含む) か Authorization の後だけ。言葉の Basic は伏せない", () => {
+    for (const ok of ["Basic configuration settings", "Basic authentication is disabled", "Basic usage of the API is free"]) expect(applyResponseRedaction(ok, P), ok).toBe(ok);
+    for (const ng of ["Basic dXNlcjpwYXNzd29yZA==", "Basic dXNlcjE6cGFzczEyMw", "Authorization Basic abcdefghijklmnop", "authorization: Basic abc"]) expect(applyResponseRedaction(ng, P), ng).toBe("[伏せた]");
+    // 限り (誤検知): cookie の後に : が続く言葉は伏せる
+    expect(applyResponseRedaction("Fortune cookie: yum", P)).toBe("[伏せた]");
+  });
+  it("細かい 1: 欄の名前の語を広げる (key は前の語が秘密を表す語のときと、ちょうど key・password に数字や _confirmation・passcode・otp)", () => {
+    for (const k of ["ssh_key", "master_key", "hmacKey", "sharedKey", "storage_account_key", "webhook_key", "sessionKey", "key", "KEY", "password2", "password_confirmation", "passwordConfirmation", "passcode", "otp", "totpOtp"]) expect(isSecretKeyName(k), k).toBe(true);
+    // 秘密でない key の欄 (DB・保存の場所・冪等の印)・pin (端子の番号などと紛れる: 限りの伏せ漏れ)
+    for (const k of ["primary_key", "foreign_key", "sort_key", "partition_key", "cache_key", "idempotency_key", "object_key", "sortKey", "keyId", "key_id", "keyName", "pin", "user_pin", "token_count", "otp_sent_at", "password_policy"]) expect(isSecretKeyName(k), k).toBe(false);
+  });
+  it("細かい 2: 秘密を表す名前の欄は、数も伏せる。真偽・null と件数の欄は伏せない", () => {
+    expect(applyResponseRedaction({ password: 123456, passcode: 1234, otp: [12, 34], token_count: 3, tokens: 7, password_set: true, secret: null, nested: { api_key: 42 }, big: { key: 123n } }, P))
+      .toEqual({ password: "[伏せた]", passcode: "[伏せた]", otp: ["[伏せた]", "[伏せた]"], token_count: 3, tokens: "[伏せた]", password_set: true, secret: null, nested: { api_key: "[伏せた]" }, big: { key: "[伏せた]" } });
+  });
+  it("細かい 3: 文字の値の中の PEM の秘密鍵は、BEGIN から END までまとめて伏せる (本体の短い行も残さない)", () => {
+    const pem = "-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAK\nabc\n-----END RSA PRIVATE KEY-----";
+    expect(applyResponseRedaction({ note: `before\n${pem}\nafter` }, P)).toEqual({ note: "before\n[伏せた]\nafter" });
+    expect(applyResponseRedaction(`x\r\n${pem.replace(/\n/g, "\r\n")}\r\ny`, P)).toBe("x\r\n[伏せた]\r\ny");
+    // 流しの JSON の行の文字の中も同じ
+    expect(redactStreamLine(JSON.stringify({ screen: `ok\n${pem}` }), P)).toBe(JSON.stringify({ screen: "ok\n[伏せた]" }));
   });
 });
