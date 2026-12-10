@@ -1,0 +1,52 @@
+/**
+ * カンバンの生成 (#1636) を、ai-skills/generate-code/golden-examples/kanban-react の見本と照合する。
+ * - 設定 (board-kanban.kanban.ts) は generateKanbanConfig の出力と同じ
+ * - 部品 (Kanban.tsx・kanban-model.ts) は雛形 (templates/frontend/react-tailwind-next/kanban/) の写しと同じ
+ * - 書き出しの道具 (scripts/export-kanban.mjs) は、同じ 3 つのファイルを書く
+ * 道具を意図して変えたあとは `UPDATE_GOLDEN=1 npm --prefix backend test -- kanbanGen` で書き直す。
+ */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildKanbanPlans, generateKanbanConfig, type DesignDocInput } from "@harmony/shared";
+import { afterAll, describe, expect, it } from "vitest";
+
+const repo = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const golden = join(repo, "ai-skills/generate-code/golden-examples/kanban-react");
+const templates = join(repo, "ai-skills/generate-code/templates/frontend/react-tailwind-next/kanban");
+const design = (): DesignDocInput => JSON.parse(readFileSync(join(golden, "design.json"), "utf8")) as DesignDocInput;
+const work = mkdtempSync(join(tmpdir(), "kanban-gen-"));
+afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+describe("カンバンの生成の見本", () => {
+  it("設定は generateKanbanConfig の出力と同じ (UPDATE_GOLDEN=1 で書き直す)", () => {
+    const [plan] = buildKanbanPlans(design());
+    const text = generateKanbanConfig(plan);
+    const file = join(golden, "generated/board-kanban.kanban.ts");
+    if (process.env.UPDATE_GOLDEN) writeFileSync(file, text);
+    expect(text).toBe(readFileSync(file, "utf8"));
+  });
+
+  it("部品は雛形の写しと同じ", () => {
+    for (const f of readdirSync(templates)) expect(readFileSync(join(golden, "generated", f), "utf8"), f).toBe(readFileSync(join(templates, f), "utf8"));
+    expect(readdirSync(join(golden, "generated")).sort()).toEqual(["Kanban.tsx", "board-kanban.kanban.ts", "kanban-model.ts"]);
+  });
+
+  it("書き出しの道具 (export-kanban) は、同じ 3 つのファイルを書き、見本の設計では error が無い", () => {
+    const ws = join(work, "ws");
+    const data = join(ws, "harmony");
+    const d = design();
+    const w = (p: string, v: unknown) => { execFileSync("mkdir", ["-p", dirname(join(data, p))]); writeFileSync(join(data, p), JSON.stringify(v)); };
+    execFileSync("mkdir", ["-p", data]);
+    writeFileSync(join(ws, "harmony.json"), JSON.stringify({ meta: { name: "見本" }, dataDir: "harmony", entities: {} }));
+    for (const t of d.tables) w(`tables/${t.id}.json`, t);
+    for (const f of d.flows) w(`process-flows/${f.meta.id}.json`, f);
+    for (const g of d.genericDefinitions ?? []) w(`generic-definitions/${g.kind}/${g.name}.json`, g);
+    for (const v of d.viewDefinitions ?? []) w(`view-definitions/${String((v as { id: string }).id)}.json`, v);
+    const out = join(work, "out");
+    execFileSync(process.execPath, [join(repo, "scripts/export-kanban.mjs"), ws, "--out", out], { encoding: "utf8" });
+    for (const f of ["Kanban.tsx", "kanban-model.ts", "board-kanban.kanban.ts"]) expect(readFileSync(join(out, f), "utf8"), f).toBe(readFileSync(join(golden, "generated", f), "utf8"));
+  });
+});

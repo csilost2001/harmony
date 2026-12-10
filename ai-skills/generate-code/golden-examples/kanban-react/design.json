@@ -1,0 +1,432 @@
+{
+  "project": {
+    "id": "kanban-sample",
+    "name": "カンバンの見本 (harbor のボードを縮めたもの)"
+  },
+  "screens": [],
+  "tables": [
+    {
+      "id": "card",
+      "physicalName": "card",
+      "name": "カード",
+      "columns": [
+        {
+          "id": "col-id",
+          "physicalName": "id",
+          "dataType": "BIGINT",
+          "primaryKey": true
+        },
+        {
+          "id": "col-number",
+          "physicalName": "number",
+          "dataType": "INTEGER"
+        },
+        {
+          "id": "col-title",
+          "physicalName": "title",
+          "dataType": "VARCHAR"
+        },
+        {
+          "id": "col-state",
+          "physicalName": "state",
+          "dataType": "VARCHAR"
+        },
+        {
+          "id": "col-priority",
+          "physicalName": "priority",
+          "dataType": "INTEGER"
+        },
+        {
+          "id": "col-version",
+          "physicalName": "version",
+          "dataType": "INTEGER"
+        }
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "meta": {
+        "id": "card-transition",
+        "name": "カードを動かす (人)"
+      },
+      "actions": [
+        {
+          "id": "act-001",
+          "name": "動かす",
+          "trigger": "submit",
+          "httpRoute": {
+            "method": "POST",
+            "path": "/api/cards/:id/transition",
+            "auth": "required"
+          },
+          "inputs": [
+            {
+              "name": "id",
+              "type": "integer",
+              "required": true
+            },
+            {
+              "name": "to",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "version",
+              "type": "integer",
+              "required": true
+            },
+            {
+              "name": "note",
+              "type": "string"
+            }
+          ],
+          "responses": [
+            {
+              "id": "200-ok",
+              "status": 200
+            },
+            {
+              "id": "409-conflict",
+              "status": 409
+            }
+          ],
+          "steps": [
+            {
+              "id": "step-01",
+              "kind": "dbAccess",
+              "tableId": "card",
+              "operation": "UPDATE",
+              "sql": "UPDATE card SET state = @inputs.to, version = version + 1 WHERE id = @inputs.id AND version = @inputs.version",
+              "affectedRowsCheck": {
+                "operator": "=",
+                "expected": 1,
+                "onViolation": "throw",
+                "errorCode": "CARD_CONFLICT"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "meta": {
+        "id": "card-complete",
+        "name": "カードを完了にする"
+      },
+      "actions": [
+        {
+          "id": "act-001",
+          "name": "完了にする",
+          "trigger": "submit",
+          "httpRoute": {
+            "method": "POST",
+            "path": "/api/cards/:cardId/complete",
+            "auth": "required"
+          },
+          "inputs": [
+            {
+              "name": "cardId",
+              "type": "integer",
+              "required": true
+            },
+            {
+              "name": "version",
+              "type": "integer",
+              "required": true
+            }
+          ],
+          "steps": [
+            {
+              "id": "step-01",
+              "kind": "dbAccess",
+              "tableId": "card",
+              "operation": "UPDATE",
+              "sql": "UPDATE card SET state = 'Done', version = version + 1 WHERE id = @inputs.cardId AND version = @inputs.version"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "genericDefinitions": [
+    {
+      "kind": "state-machine",
+      "name": "CardState",
+      "stateColumn": {
+        "tableId": "card",
+        "columnId": "col-state"
+      },
+      "states": [
+        {
+          "name": "Draft",
+          "label": "起票",
+          "initial": true
+        },
+        {
+          "name": "Ready",
+          "label": "対応待ち"
+        },
+        {
+          "name": "Working",
+          "label": "対応中"
+        },
+        {
+          "name": "Waiting",
+          "label": "判断待ち"
+        },
+        {
+          "name": "ReviewReady",
+          "label": "レビュー待ち"
+        },
+        {
+          "name": "Reviewing",
+          "label": "レビュー中"
+        },
+        {
+          "name": "Confirming",
+          "label": "確認待ち"
+        },
+        {
+          "name": "Done",
+          "label": "完了",
+          "final": true
+        },
+        {
+          "name": "Stopped",
+          "label": "止まった"
+        },
+        {
+          "name": "Withdrawn",
+          "label": "取り下げ",
+          "final": true
+        }
+      ],
+      "transitions": [
+        {
+          "from": "Draft",
+          "to": "Ready",
+          "trigger": "人が対応待ちへ動かす",
+          "manual": true
+        },
+        {
+          "from": "Ready",
+          "to": "Working",
+          "trigger": "オーケストレーターが割り当てる"
+        },
+        {
+          "from": "Working",
+          "to": "Waiting",
+          "trigger": "エージェントの報告 blocked"
+        },
+        {
+          "from": "Waiting",
+          "to": "Working",
+          "trigger": "エージェントの報告 resumed"
+        },
+        {
+          "from": "Working",
+          "to": "Stopped",
+          "trigger": "時間切れ"
+        },
+        {
+          "from": "Waiting",
+          "to": "Stopped",
+          "trigger": "時間切れ"
+        },
+        {
+          "from": "Working",
+          "to": "ReviewReady",
+          "trigger": "エージェントの報告 done"
+        },
+        {
+          "from": "ReviewReady",
+          "to": "Reviewing",
+          "trigger": "レビューを割り当てる"
+        },
+        {
+          "from": "Reviewing",
+          "to": "Confirming",
+          "trigger": "レビュー ok"
+        },
+        {
+          "from": "Confirming",
+          "to": "Done",
+          "trigger": "人が完了にする",
+          "manual": true,
+          "processFlowId": "card-complete",
+          "actionId": "act-001"
+        },
+        {
+          "from": "Confirming",
+          "to": "Ready",
+          "trigger": "人が差し戻す",
+          "manual": true
+        },
+        {
+          "from": "Stopped",
+          "to": "Ready",
+          "trigger": "人が戻す",
+          "manual": true
+        },
+        {
+          "from": "Ready",
+          "to": "Draft",
+          "trigger": "人が止める",
+          "manual": true
+        },
+        {
+          "from": "Waiting",
+          "to": "Draft",
+          "trigger": "人が止める",
+          "manual": true
+        },
+        {
+          "from": "Stopped",
+          "to": "Draft",
+          "trigger": "人が止める",
+          "manual": true
+        },
+        {
+          "from": "Draft",
+          "to": "Withdrawn",
+          "trigger": "人が取り下げる",
+          "manual": true
+        }
+      ]
+    }
+  ],
+  "viewDefinitions": [
+    {
+      "id": "board-kanban",
+      "name": "ボード (カンバン)",
+      "kind": "kanban",
+      "sourceTableId": "card",
+      "columns": [
+        {
+          "name": "id",
+          "tableColumnRef": {
+            "tableId": "card",
+            "columnId": "col-id"
+          },
+          "displayName": "番号の鍵",
+          "type": "integer"
+        },
+        {
+          "name": "number",
+          "tableColumnRef": {
+            "tableId": "card",
+            "columnId": "col-number"
+          },
+          "displayName": "番号",
+          "type": "integer"
+        },
+        {
+          "name": "title",
+          "tableColumnRef": {
+            "tableId": "card",
+            "columnId": "col-title"
+          },
+          "displayName": "題",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "tableColumnRef": {
+            "tableId": "card",
+            "columnId": "col-state"
+          },
+          "displayName": "状態",
+          "type": "string"
+        },
+        {
+          "name": "priority",
+          "tableColumnRef": {
+            "tableId": "card",
+            "columnId": "col-priority"
+          },
+          "displayName": "優先度",
+          "type": "integer"
+        },
+        {
+          "name": "version",
+          "tableColumnRef": {
+            "tableId": "card",
+            "columnId": "col-version"
+          },
+          "displayName": "版",
+          "type": "integer"
+        }
+      ],
+      "groupBy": "state",
+      "sortDefaults": [
+        {
+          "columnName": "priority",
+          "order": "asc"
+        }
+      ],
+      "kanban": {
+        "stateMachine": "CardState",
+        "keyColumn": "id",
+        "versionColumn": "version",
+        "moveAction": {
+          "processFlowId": "card-transition",
+          "actionId": "act-001"
+        },
+        "lanes": [
+          {
+            "id": "draft",
+            "label": "起票",
+            "states": [
+              "Draft"
+            ]
+          },
+          {
+            "id": "ready",
+            "label": "対応待ち",
+            "states": [
+              "Ready"
+            ]
+          },
+          {
+            "id": "working",
+            "label": "対応中",
+            "states": [
+              "Working"
+            ]
+          },
+          {
+            "id": "needsHuman",
+            "label": "人の手が要る",
+            "states": [
+              "Waiting",
+              "Stopped"
+            ]
+          },
+          {
+            "id": "review",
+            "label": "レビュー",
+            "states": [
+              "ReviewReady",
+              "Reviewing"
+            ]
+          },
+          {
+            "id": "confirming",
+            "label": "確認待ち",
+            "states": [
+              "Confirming"
+            ]
+          },
+          {
+            "id": "done",
+            "label": "完了",
+            "states": [
+              "Done"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

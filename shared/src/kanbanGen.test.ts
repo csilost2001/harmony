@@ -1,0 +1,150 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import type { DesignDocInput } from "./designDocument.js";
+import { buildDesignDocument } from "./designDocument.js";
+import { buildKanbanPlans, checkKanbans, generateKanbanConfig } from "./kanbanGen.js";
+
+const goldenDir = join(dirname(fileURLToPath(import.meta.url)), "../../ai-skills/generate-code/golden-examples/kanban-react");
+const design = (): DesignDocInput => JSON.parse(readFileSync(join(goldenDir, "design.json"), "utf8")) as DesignDocInput;
+type Rec = Record<string, unknown>;
+const view = (d: DesignDocInput): Rec => (d.viewDefinitions as Rec[])[0];
+const kanban = (d: DesignDocInput): Rec => view(d).kanban as Rec;
+const machine = (d: DesignDocInput): Rec => d.genericDefinitions!.find((g) => g.kind === "state-machine") as Rec;
+
+describe("カンバンの生成の材料 (#1636)", () => {
+  it("列は lanes の順で、複数の状態をまとめる。どの列にも無い状態は unplacedStates", () => {
+    const [p] = buildKanbanPlans(design());
+    expect(p.viewDefinitionId).toBe("board-kanban");
+    expect(p.lanes.map((l) => [l.id, l.label, l.states.map((s) => s.name)])).toEqual([
+      ["draft", "起票", ["Draft"]],
+      ["ready", "対応待ち", ["Ready"]],
+      ["working", "対応中", ["Working"]],
+      ["needsHuman", "人の手が要る", ["Waiting", "Stopped"]],
+      ["review", "レビュー", ["ReviewReady", "Reviewing"]],
+      ["confirming", "確認待ち", ["Confirming"]],
+      ["done", "完了", ["Done"]],
+    ]);
+    expect(p.lanes[3].states.map((s) => s.label)).toEqual(["判断待ち", "止まった"]);
+    expect(p.unplacedStates).toEqual(["Withdrawn"]);
+    expect(p.groupBy).toBe("state");
+    expect(p.keyColumn).toBe("id");
+    expect(p.versionColumn).toBe("version");
+    expect(p.cardColumns.map((c) => c.name)).toEqual(["number", "title", "priority"]);
+  });
+
+  it("動かせるのは manual の遷移だけで、遷移の処理フローがあればそれを、無ければ moveAction を呼ぶ", () => {
+    const [p] = buildKanbanPlans(design());
+    const moves = p.moves.map((m) => `${m.from}>${m.to}@${m.lane}`);
+    // 人でない遷移 (割り当て・報告) は入らない。列に無い先 (Withdrawn) も入らない
+    expect(moves).toEqual(["Draft>Ready@ready", "Confirming>Done@done", "Confirming>Ready@ready", "Stopped>Ready@ready", "Ready>Draft@draft", "Waiting>Draft@draft", "Stopped>Draft@draft"]);
+    const viaMove = p.moves.find((m) => m.from === "Draft")!;
+    expect(viaMove.call).toEqual({ processFlowId: "card-transition", actionId: "act-001", method: "POST", path: "/api/cards/:id/transition", keyInput: "id", toInput: "to", versionInput: "version" });
+    const own = p.moves.find((m) => m.to === "Done")!;
+    // 遷移の処理フロー: 主キーの入力は <表>Id、先の状態は UPDATE のリテラルなので渡さない
+    expect(own.call).toEqual({ processFlowId: "card-complete", actionId: "act-001", method: "POST", path: "/api/cards/:cardId/complete", keyInput: "cardId", toInput: null, versionInput: "version" });
+    expect(p.problems.filter((x) => x.severity === "error")).toEqual([]);
+  });
+
+  it("列の中の状態の順で、いまの状態から行ける最初の状態を先にする", () => {
+    const d = design();
+    const lanes = kanban(d).lanes as Rec[];
+    lanes[0].states = ["Withdrawn", "Draft"]; // 起票の列に取り下げもまとめる
+    const [p] = buildKanbanPlans(d);
+    expect(p.moves.filter((m) => m.from === "Stopped" && m.lane === "draft").map((m) => m.to)).toEqual(["Draft"]);
+    expect(p.moves.filter((m) => m.lane === "draft").map((m) => `${m.from}>${m.to}`)).toEqual(["Ready>Draft", "Waiting>Draft", "Stopped>Draft"]);
+    // 同じ列の中の動き (Draft → Withdrawn) は、列を変えないので落とせない
+    expect(p.moves.some((m) => m.from === "Draft" && m.to === "Withdrawn")).toBe(false);
+  });
+
+  it("lanes が無ければ、状態 1 つにつき 1 列 (状態の一覧の順)", () => {
+    const d = design();
+    delete kanban(d).lanes;
+    const [p] = buildKanbanPlans(d);
+    expect(p.lanes.map((l) => l.id)).toEqual(["Draft", "Ready", "Working", "Waiting", "ReviewReady", "Reviewing", "Confirming", "Done", "Stopped", "Withdrawn"]);
+    expect(p.lanes.map((l) => l.label)[0]).toBe("起票");
+    expect(p.unplacedStates).toEqual([]);
+  });
+
+  it("設定の誤りを problems に返す", () => {
+    const d = design();
+    const k = kanban(d);
+    (k.lanes as Rec[])[1].states = ["Ready", "Draft", "Nope"]; // Draft が 2 つの列・無い状態
+    (k.lanes as Rec[])[2].id = "draft"; // 列の id の重なり
+    k.versionColumn = "rev";
+    delete k.moveAction;
+    const [p] = buildKanbanPlans(d);
+    const errors = p.problems.filter((x) => x.severity === "error").map((x) => x.message);
+    expect(errors).toEqual(expect.arrayContaining([
+      expect.stringContaining("「Nope」"),
+      expect.stringContaining("状態「Draft」が 2 つの列"),
+      expect.stringContaining("列の id「draft」"),
+      expect.stringContaining("版の列「rev」"),
+      expect.stringContaining("処理フロー (processFlowId) が無く、moveAction もありません"),
+    ]));
+  });
+
+  it("呼び先に、カンバンから渡せない必須の入力があれば error で、その動きは呼ばない", () => {
+    const d = design();
+    const f = d.flows.find((x) => x.meta.id === "card-complete")!;
+    (f.actions[0].inputs as Rec[]).push({ name: "reason", type: "string", required: true });
+    const [p] = buildKanbanPlans(d);
+    expect(p.moves.find((m) => m.to === "Done")!.call).toBeNull();
+    expect(p.problems.find((x) => x.severity === "error")!.message).toContain("必須の入力「reason」");
+  });
+
+  it("先の状態を受ける入力が無く、UPDATE のリテラルが遷移の先と違えば error", () => {
+    const d = design();
+    const f = d.flows.find((x) => x.meta.id === "card-complete")!;
+    (f.actions[0].steps as Rec[])[0].sql = "UPDATE card SET state = 'Ready' WHERE id = @inputs.cardId";
+    const [p] = buildKanbanPlans(d);
+    expect(p.problems.some((x) => x.severity === "error" && x.message.includes("'Ready'") && x.message.includes("Done"))).toBe(true);
+  });
+
+  it("manual の遷移が無ければ warning (引いて動かせない)", () => {
+    const d = design();
+    for (const t of machine(d).transitions as Rec[]) delete t.manual;
+    const [p] = buildKanbanPlans(d);
+    expect(p.moves).toEqual([]);
+    expect(p.problems.some((x) => x.severity === "warning" && x.message.includes("manual"))).toBe(true);
+  });
+
+  it("groupBy の列が状態のカラムと違えば warning・状態遷移が無ければ error", () => {
+    const d = design();
+    view(d).groupBy = "title";
+    let [p] = buildKanbanPlans(d);
+    expect(p.problems.some((x) => x.severity === "warning" && x.message.includes("groupBy"))).toBe(true);
+    kanban(d).stateMachine = "Nothing";
+    [p] = buildKanbanPlans(d);
+    expect(p.problems.some((x) => x.severity === "error" && x.message.includes("「Nothing」"))).toBe(true);
+  });
+
+  it("点検 (check_design) は、ビュー定義の節で problems を出し、設計書の要確認にも入る", () => {
+    const d = design();
+    delete kanban(d).moveAction;
+    const issues = checkKanbans(d);
+    expect(issues.some((i) => i.severity === "error" && i.section === "ビュー定義 board-kanban")).toBe(true);
+    expect(buildDesignDocument(d).issues.some((i) => i.section === "ビュー定義 board-kanban")).toBe(true);
+    // 見本そのままでは error / warning が無い (列に無い状態は info)
+    expect(checkKanbans(design()).filter((i) => i.severity !== "info")).toEqual([]);
+  });
+
+  it("kanban の設定は kind = kanban のときだけ", () => {
+    const d = design();
+    view(d).kind = "list";
+    expect(buildKanbanPlans(d)).toEqual([]);
+    expect(checkKanbans(d).some((i) => i.severity === "warning" && i.message.includes("kind"))).toBe(true);
+  });
+
+  it("generateKanbanConfig は、部品 (kanban-model.ts) の KanbanConfig の形の TypeScript を書く", () => {
+    const [p] = buildKanbanPlans(design());
+    const ts = generateKanbanConfig(p);
+    expect(ts).toContain("import type { KanbanConfig } from './kanban-model';");
+    expect(ts).toContain("export const boardKanbanConfig: KanbanConfig = ");
+    const json = JSON.parse(ts.slice(ts.indexOf("= ") + 2, ts.lastIndexOf(";")));
+    expect(json.lanes[3]).toEqual({ id: "needsHuman", label: "人の手が要る", states: ["Waiting", "Stopped"] });
+    expect(json.moves[0]).toEqual({ from: "Draft", to: "Ready", lane: "ready", call: { method: "POST", path: "/api/cards/:id/transition", keyInput: "id", toInput: "to", versionInput: "version" } });
+    expect(json.stateLabels.Stopped).toBe("止まった");
+  });
+});

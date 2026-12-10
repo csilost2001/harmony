@@ -87,6 +87,8 @@ export interface GenericTransition {
   guardExpression?: string;
   processFlowId?: string;
   actionId?: string;
+  /** 人が画面から起こせる遷移か (#1636)。カンバンで引いて動かせるのは、この印のある遷移だけ */
+  manual?: boolean;
   description?: string;
 }
 

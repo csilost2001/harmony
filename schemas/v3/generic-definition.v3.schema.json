@@ -145,6 +145,7 @@
         "guardExpression": { "type": "string", "minLength": 1, "maxLength": 2000, "description": "遷移できる条件の式 (#1646)。真のときだけ遷移できる。生成のコードは、状態のカラムを変える唯一の入口 (store) で判定し、偽なら遷移しない (409)。読めるのは @row.<カラム> (状態の表の今の行)・@setting.<名前> (設定)・@identity.<名前> (呼び出し元。kind・sub・role・scopes・via・claims.<名前>)・@inputs.<名前> (遷移を起こす処理フローの入力。processFlowId が要る) だけ。書ける演算は処理フローの式の言葉の一部 (generic-definition-layer.md §4.2.1)。言葉の guard のうち式で書ける部分を書く。" },
         "processFlowId": { "$ref": "common.v3.schema.json#/$defs/EntityId", "description": "この遷移を起こす処理フロー。", "x-ref-kind": "processFlow" },
         "actionId": { "$ref": "common.v3.schema.json#/$defs/LocalId", "description": "処理フローの中のアクション。", "x-ref-kind": "action" },
+        "manual": { "type": "boolean", "description": "人が画面から起こせる遷移か (#1636)。カンバン (view-definition の kanban) で、カードを引いて動かせるのは、この印のある遷移だけ。オーケストレーターや外の報告で動く遷移には付けない。" },
         "description": { "type": "string" }
       },
       "unevaluatedProperties": false
