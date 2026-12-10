@@ -2079,6 +2079,7 @@ nestjs × react には、1 つの `package.json` の形 (`nestjs-nextjs`、既�
 - Next.js の生成物 (`app/`・`components/`・`next.config.mjs`・Tailwind の設定・`package.json`) は `<出力先>/web/` に置く。`web/package.json` の scripts は `dev` = `next dev -H 127.0.0.1 -p 3000`、`build` = `next build`、`start` = `next start -H 127.0.0.1 -p 3000`
 - `web/next.config.mjs` は、`/api/:path*` を `process.env.API_URL` (無ければ `http://127.0.0.1:3001`) に渡す `rewrites` を持つ。画面は同じ origin の `/api/...` を呼ぶ
 - `Dockerfile` / `docker-compose.yml` / `.dockerignore` / `.env.example` は `<出力先>` (server と web の親) に置く。`docker-compose.yml` は `server`・`web`・DB・道具 (`tools`、`--profile tools`) の構成
+- sqlite のときの `.gitignore` の行は、`server/` の下を指すように `server/prisma/dev.db*`・`server/data/` と書く (雛形の「DB ごとのブロック」の下の説明の `prisma/dev.db*`・`data/` の代わり)
 
 #### 本番の配置の秘密と待ち受け (#1649)
 
