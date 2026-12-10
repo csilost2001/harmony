@@ -411,11 +411,11 @@ function findToValue(action: DocFlow["actions"][number], table: string, column: 
 
 /**
  * 状態の更新までに、条件の式の読む列 (cols) を書く工程 (#1677 v2 の 2)。先の判定は書く前の値で判定してしまう。
- * 状態を変える UPDATE 自身の SET が式の列も書く場合も含む (same: true。差し戻し 3 の (1))
+ * 状態を変える UPDATE 自身の SET が式の列も書く場合も含む (same: true。差し戻し 3 の (1))。失敗の後片付けは数えない (本筋だけをたどる)
  */
 function writesBeforeStateUpdate(action: DocFlow["actions"][number], table: string, stateCol: string, cols: readonly string[]): { step: string; cols: string[]; same: boolean } | null {
   let done = false, hit: { step: string; cols: string[]; same: boolean } | null = null;
-  forEachStep((action as { steps?: FlowStep[] }).steps, (s) => {
+  forEachMainStep((action as { steps?: FlowStep[] }).steps, (s) => {
     if (done || hit) return;
     const sql = str((s as Rec).sql);
     const w = cols.filter((c) => setValueOf(sql, table, c));
