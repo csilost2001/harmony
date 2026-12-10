@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionConstraints, bodyToTs, generateValidation, guardOf } from "./validationGen.js";
+import { actionConstraints, bodyToTs, errorsSide, generateValidation, guardOf } from "./validationGen.js";
 
 // 出力全体の見本との照合と、生成した画面の確かめの振る舞いは backend/src/validationGen.golden.test.ts
 describe("検証の生成: 欄の制約", () => {
@@ -63,6 +63,7 @@ describe("検証の生成: 欄の制約", () => {
     expect(bodyToTs("${ { errors: @e, list: [1, true] } }", "e")).toBe('{ "errors": fieldErrors, "list": [1, true] }');
     expect(bodyToTs("{ code: @conv.msg.x }", "e", { messages: { x: { template: "誤り" } } })).toBe('{ "code": "誤り" }');
     expect(bodyToTs("{ at: @now }", "e")).toBeNull();
+    expect(bodyToTs("{ __proto__: 1 }", "e")).toBeNull();
     expect(bodyToTs("{ a: process.env.X }", "e")).toBeNull();
     expect(bodyToTs("{ a: 1 }; boom()", "e")).toBeNull();
   });
@@ -115,5 +116,47 @@ describe("検証の生成: 欄の制約", () => {
     const screen = files.find((f) => f.path.endsWith("s.validation.ts"))!.content;
     expect(screen).toContain('maxLength: [200, "200 まで"]');
     expect(screen).toContain("export const item1b2clickChecks");
+  });
+
+  it("直後の分岐は、@fieldErrors が空でない側の道だけを NG と読む。成功の道の return と処理は数えない", () => {
+    const ret = (responseId: string) => ({ id: `ret-${responseId}`, kind: "return", responseId });
+    const when = (expression: string, steps: unknown[]) => ({ condition: { kind: "expression", expression }, steps });
+    const read = (branch: Record<string, unknown>) => actionConstraints({
+      inputs: [{ name: "a", type: "string" }],
+      responses: [{ id: "ok", status: 200 }, { id: "ng", status: 422 }],
+      steps: [{ id: "v", kind: "validation", fieldErrorsVar: "fieldErrors", rules: [{ field: "a", type: "maxLength", length: 1 }] }, { id: "b", kind: "branch", ...branch }],
+    } as never);
+    const save = { id: "d", kind: "dbAccess" };
+    for (const branch of [
+      // 再現 1: 成功の道が先
+      { branches: [when("@fieldErrors.length == 0", [ret("ok")])], elseBranch: { steps: [ret("ng")] } },
+      // 再現 2: 順が逆で、成功の道に処理がある
+      { branches: [when("@fieldErrors.length > 0", [ret("ng")])], elseBranch: { steps: [save, ret("ok")] } },
+      { branches: [when("Object.keys(@fieldErrors).length === 0", [save, ret("ok")]), when("true", [ret("ng")])] },
+      { branches: [when("@fieldErrors != null && @fieldErrors.length >= 1", [ret("ng")])] },
+    ]) {
+      const r = read(branch);
+      expect(r.reply).toMatchObject({ status: 422, body: "{ fieldErrors }" });
+      expect(r.fields[0].maxLength?.value).toBe(1);
+      expect(r.manual).toEqual([]);
+    }
+    const unknown = read({ branches: [when("@fn.ok(@fieldErrors)", [ret("ok")])], elseBranch: { steps: [ret("ng")] } });
+    expect(unknown.reply.status).toBe(400);
+    expect(unknown.reply.notes.join()).toContain("読み取れません");
+    // 分岐から読んだ成功の返し方は、NG の応答にしない
+    expect(read({ branches: [when("@fieldErrors", [ret("ok")])] }).reply.status).toBe(400);
+  });
+
+  it("条件が「誤りがある」か「ない」かを読む", () => {
+    for (const c of ["@e", "@e != null", "@e.length > 0", "@e?.length", "Object.keys(@e).length != 0"]) expect(errorsSide(c, "e"), c).toBe("present");
+    for (const c of ["!@e", "@e == null", "@e.length === 0", "Object.keys(@e).length < 1"]) expect(errorsSide(c, "e"), c).toBe("absent");
+    for (const c of ["@e.length == 0 && @x", "@e || @x", "@errors", "@fn.f(@e)", ""]) expect(errorsSide(c, "e"), c).toBeNull();
+  });
+
+  it("本文の文字列の逃がしの文字を戻す。物でない本文は返せないので知らせる", () => {
+    expect(bodyToTs(String.raw`{ m: 'x\ny\'zあ\\' }`, "e")).toBe(JSON.stringify({ m: "x\ny'zあ\\" }).replace('{"m":', '{ "m": ').replace(/}$/, " }"));
+    const r = actionConstraints({ inputs: [{ name: "a", type: "string" }], responses: [{ id: "r", status: 400 }], steps: [{ id: "v", kind: "validation", inlineBranch: { ok: [], ng: [], ngResponseId: "r", ngBodyExpression: "'invalid'" }, rules: [] }] } as never);
+    expect(r.reply.body).toBe("{ fieldErrors }");
+    expect(r.reply.notes.join()).toContain("物・配列でない本文");
   });
 });

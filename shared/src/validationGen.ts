@@ -249,7 +249,7 @@ export function bodyToTs(expression: string, fieldErrorsVar: string, ctx: Ctx = 
   let at = 0;
   const fail = (): never => { throw new Error("unreadable"); };
   const next = (): string => tokens[at++] ?? fail();
-  const text = (t: string): string => t.slice(1, -1).replace(/\\(.)/g, "$1");
+  const text = (t: string): string => unescapeString(t.slice(1, -1));
   const message = (t: string): string => q((convKey(t, "msg") && ctx.messages?.[convKey(t, "msg")!]?.template) || (convKey(t, "msg") ? fail() : t));
   const list = (end: string, item: () => string): string[] => {
     const out: string[] = [];
@@ -263,7 +263,7 @@ export function bodyToTs(expression: string, fieldErrorsVar: string, ctx: Ctx = 
   };
   const value = (): string => {
     const t = next();
-    if (t === "{") return `{ ${list("}", () => { const k = next(); const key = /^['"]/.test(k) ? text(k) : /^[A-Za-z_$]/.test(k) ? k : fail(); if (next() !== ":") fail(); return `${q(key)}: ${value()}`; }).join(", ")} }`;
+    if (t === "{") return `{ ${list("}", () => { const k = next(); const key = /^['"]/.test(k) ? text(k) : /^[A-Za-z_$]/.test(k) ? k : fail(); if (key === "__proto__") fail(); if (next() !== ":") fail(); return `${q(key)}: ${value()}`; }).join(", ")} }`;
     if (t === "[") return `[${list("]", value).join(", ")}]`;
     if (t === `@${fieldErrorsVar}`) return "fieldErrors";
     if (t.startsWith("@conv.msg.")) return message(t);
@@ -281,6 +281,52 @@ export function bodyToTs(expression: string, fieldErrorsVar: string, ctx: Ctx = 
 
 const DEFAULT_BODY = "{ fieldErrors }";
 
+const ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", "0": "\0" };
+/** 文字列の中の逃がしの文字 (`\n`・`\u3042`・`\'` など) を戻す */
+const unescapeString = (s: string): string =>
+  s.replace(/\\(u\{[0-9a-fA-F]{1,6}\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[\s\S])/g, (_, e: string) =>
+    e.length > 1 ? String.fromCodePoint(Number.parseInt(e.replace(/[ux{}]/g, ""), 16)) : (ESCAPES[e] ?? e));
+
+/**
+ * 分岐の条件が、検証の誤り (`@<variable>`) が「ある」と「ない」のどちらを言うか。読めない条件は null。
+ * `&&` でつないだ条件は、どれかが「ある」なら「ある」(その道には誤りがあるときだけ入る)
+ */
+export function errorsSide(condition: string, variable: string): "present" | "absent" | null {
+  const v = `@${variable.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
+  const size = `(?:${v}\\??\\.length|Object\\.(?:keys|values|entries)\\(\\s*${v}\\s*\\)\\.length)`;
+  const test = (patterns: string[], part: string): boolean => patterns.some((p) => new RegExp(`^${p}$`).test(part));
+  const side = (part: string): "present" | "absent" | null => {
+    if (test([`(?:!!)?${v}`, `${v}\\s*!==?\\s*(?:null|undefined)`, `${size}(?:\\s*(?:>\\s*0|>=\\s*1|!==?\\s*0))?`], part)) return "present";
+    if (test([`!\\s*${v}`, `${v}\\s*===?\\s*(?:null|undefined)`, `!\\s*${size}`, `${size}\\s*(?:===?\\s*0|<\\s*1|<=\\s*0)`], part)) return "absent";
+    return null;
+  };
+  const expression = condition.trim();
+  if (expression.includes("||")) return null;
+  const parts = expression.split("&&").map((x) => x.trim());
+  if (parts.length === 1) return side(parts[0]);
+  // `x != null && x.length == 0` のような「ない」は、全部が「ない」か null の確かめのときだけ
+  const sides = parts.map(side);
+  if (sides.some((x) => x === "absent")) return sides.every((x, i) => x === "absent" || new RegExp(`^${v}\\s*!==?\\s*(?:null|undefined)$`).test(parts[i])) ? "absent" : null;
+  return sides.includes("present") ? "present" : null;
+}
+
+/**
+ * 直後の分岐のうち、検証の誤りがあるときに通る道の工程。道は上から順に調べるので、
+ * 「誤りが無い」の道より後ろの道と「それ以外」は、誤りがあるときの道
+ */
+function errorSteps(next: Record<string, unknown>, variable: string): unknown[] {
+  const out: unknown[] = [];
+  let afterOk = false;
+  for (const b of (Array.isArray(next.branches) ? next.branches : []) as Array<{ condition?: unknown; steps?: unknown[] }>) {
+    const c = b.condition;
+    const side = errorsSide(typeof c === "string" ? c : isRecord(c) && c.kind === "expression" ? String(c.expression ?? "") : "", variable);
+    if (side === "absent") afterOk = true;
+    else if (side === "present" || afterOk) out.push(...(b.steps ?? []));
+  }
+  if (afterOk) out.push(...((next.elseBranch as { steps?: unknown[] } | undefined)?.steps ?? []));
+  return out;
+}
+
 /** 工程の中の、すべての return */
 const returnsIn = (steps: readonly unknown[]): Array<Record<string, unknown>> =>
   steps.flatMap((s) => (!isRecord(s) ? [] : s.kind === "return" ? [s] : stepChildLists(s as unknown as FlowStep).flatMap((g) => returnsIn(g.steps as unknown[]))));
@@ -295,23 +341,29 @@ function ngOf(step: Record<string, unknown>, next: unknown, action: Action, ctx:
   const variable = String(step.fieldErrorsVar ?? "fieldErrors");
   let ng = Array.isArray(branch.ng) ? branch.ng : [];
   let from = `${String(step.id ?? "?")}`;
-  if (!ng.length && !branch.ngResponseId && isRecord(next) && next.kind === "branch" && JSON.stringify(next.branches ?? []).includes(`@${variable}`)) {
-    ng = ((next.branches as Array<{ steps?: unknown[] }> | undefined) ?? []).flatMap((b) => b.steps ?? []);
-    from = `${String(next.id ?? "?")}`;
-  }
   const notes: string[] = [];
-  const returns = returnsIn(ng);
+  const statusOf = (id: unknown): number | undefined => action.responses?.find((r) => r.id === id)?.status;
+  let inferred = false;
+  if (!ng.length && !branch.ngResponseId && isRecord(next) && next.kind === "branch" && JSON.stringify([next.branches, next.elseBranch]).includes(`@${variable}`)) {
+    ng = errorSteps(next, variable);
+    inferred = true;
+    if (ng.length) from = `${String(next.id ?? "?")}`;
+    else notes.push(`直後の分岐 ${String(next.id ?? "?")} から、@${variable} が空でないときの道を読み取れません`);
+  }
+  // 分岐から読むときは、成功の返し方 (400 未満) を NG の応答にしない
+  const returns = returnsIn(ng).filter((r) => !inferred || (statusOf(r.responseId) ?? 400) >= 400);
   const ids = new Set(returns.map((r) => r.responseId));
   if (!branch.ngResponseId && ids.size > 1) notes.push("NG の道に返し方が複数あります。最初のものにしました");
   const responseId = branch.ngResponseId ?? (returns[0]?.responseId as string | undefined);
   const expression = branch.ngBodyExpression ?? (returns[0]?.bodyExpression as string | undefined);
-  const status = action.responses?.find((r) => r.id === responseId)?.status;
+  const status = statusOf(responseId);
   if (status === undefined) notes.push("設計に NG の応答がありません。pipe は 400 で返します");
   let body = DEFAULT_BODY;
   if (expression) {
     const ts = bodyToTs(expression, variable, ctx);
-    if (ts) body = ts;
-    else notes.push(`設計の NG の本文は ${expression}、pipe は ${DEFAULT_BODY} です (式を読み取れません)`);
+    // 文字列などの本文は、NestJS が { statusCode, message } に包むので、そのまま返せない
+    if (ts && (ts === "fieldErrors" || ts.startsWith("{") || ts.startsWith("["))) body = ts;
+    else notes.push(`設計の NG の本文は ${expression}、pipe は ${DEFAULT_BODY} です (${ts ? "物・配列でない本文は、NestJS がそのまま返せません" : "式を読み取れません"})`);
   } else notes.push(`設計に NG の本文がありません。pipe は ${DEFAULT_BODY} で返します`);
   const effects = branch.ngEventPublish || ng.some((s) => isRecord(s) && !["return", "log"].includes(String(s.kind)));
   return {

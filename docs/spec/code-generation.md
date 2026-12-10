@@ -319,6 +319,8 @@ job-definition と state-machine (`generic-definitions/`) は、処理フロー�
 - `rules[].condition`: `custom` では**真なら違反**。ほかの種類では「確かめる条件」で、生成できるのは「値があるときだけ」(`@inputs.x != null` / `!= ''`) の形だけ
 - `severity` を書かない rules は `error` として扱う。`noaccept` (値を受け付けない) も止める側として生成する
 - NG の応答は `inlineBranch.ngResponseId` / `ngBodyExpression` と NG の道の `return` (`responseId` / `bodyExpression`) から読む。本文は、物・配列・文字列・数・真偽・null・`@<fieldErrorsVar>`・`@conv.msg.*` だけの式なら写す。読めないとき・定義が無いときは `{ fieldErrors }` で返し、報告に出す。NG の道に返す以外の処理がある検証と、先の検証と応答が違う検証は、DTO にせず Service に回す
+- `inlineBranch` に NG の道も `ngResponseId` も無いときは、直後の分岐 (`@<fieldErrorsVar>` を見るもの) から読む。NG と見るのは、誤りが**ある**ときに通る道だけ: 条件が「ある」(`@fieldErrors`・`!= null`・`.length > 0`・`Object.keys(…).length > 0` など) の道と、「ない」(`.length == 0`・`!@fieldErrors` など) の道より後ろの道と「それ以外」。status が 400 未満の `return` は NG の応答にしない。どちらとも読めない条件の道は NG と見ず、400 `{ fieldErrors }` にして報告に出す
+- NG の本文が物・配列でないとき (文字列だけの式など) は、NestJS が `{statusCode, message}` に包むので写さず、`{ fieldErrors }` で返して報告に出す
 - 任意の欄の空文字は、画面もサーバも未指定と見なす。`condition: "@inputs.x != null"` だけの rules は空文字も確かめる
 - ファイルの入力があるアクションは multipart として、ほかの値は文字列から型を直す。ファイルは DTO に入れない
 - `date` / `datetime` は文字列であることだけを確かめる (形は確かめない。形が要るときは `regex` の rules を書く)
