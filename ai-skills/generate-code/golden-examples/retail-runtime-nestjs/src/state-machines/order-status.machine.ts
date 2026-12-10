@@ -121,7 +121,7 @@ interface OrderStatusGuard {
   expression: string;
   /** 式が読む、状態の表のカラム (物理名) */
   columns: readonly string[];
-  /** 条件つき更新の WHERE に読んだ値で入れる列 (export の whereColumns = columns から日時を除いたもの。#1677 v2) */
+  /** 条件つき更新の WHERE に読んだ値で入れる列の、ORM の名前 (export の whereColumns[].prismaField。typeorm なら typeormProperty。日時の列は入らない。#1677) */
   where: readonly string[];
   /** 式が読む、行のほかの値 (無ければ判定せずに 500) */
   needs: readonly ('setting' | 'identity' | 'inputs')[];
@@ -170,7 +170,7 @@ export function orderStatusGuardRow(row: { total_amount?: unknown; shipping_addr
 
 /**
  * 条件つき更新の WHERE に足す、その遷移の式が読んだ列と読んだ値 (#1677 v2 の 3)。式の無い遷移は {} (式の列の変更で止めない)。
- * row は ORM の行 (そろえる前。WHERE は DB の値の形のまま比べる)
+ * row は ORM の行 (そろえる前。鍵は ORM の名前、値は DB の値の形のまま比べる)
  */
 export function guardWhere<R extends Record<string, unknown>>(transition: OrderStatusTransition, row: R): Partial<R> {
   const guard = ORDER_STATUS_GUARDS[`${transition.from}>${transition.to}`];

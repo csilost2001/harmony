@@ -299,7 +299,7 @@ export interface StateGuardPlan {
    * 条件つき更新の WHERE に、読んだ値で入れる列 (#1677 v2 の 3)。この遷移の式が読む列から、日時の列を除いたもの
    * (日時は精度の差 (JS はミリ秒・pg は 6 桁) で読んだ値と一致しないことがある。日時の競合は行の鍵 FOR UPDATE で守る)
    */
-  whereColumns: string[];
+  whereColumns: GuardColumnSpec[];
   settings: string[];
   identity: string[];
   inputs: string[];
@@ -402,24 +402,49 @@ function setValueOf(sql: string, table: string, column: string): ToValue | null 
  */
 function findToValue(action: DocFlow["actions"][number], table: string, column: string): (ToValue & { many?: string[] }) | null {
   const found: ToValue[] = [];
-  forEachStep((action as { steps?: FlowStep[] }).steps, (s) => { const v = setValueOf(str((s as Rec).sql), table, column); if (v) found.push(v); });
+  forEachMainStep((action as { steps?: FlowStep[] }).steps, (s) => { const v = setValueOf(str((s as Rec).sql), table, column); if (v) found.push(v); });
   if (!found.length) return null;
   const key = (v: ToValue) => v.input !== undefined ? `@inputs.${v.input}` : v.literal !== undefined ? v.literal : "(式)";
   const distinct = [...new Set(found.map(key))];
   return distinct.length > 1 ? { other: true, many: distinct } : found[0];
 }
 
-/** 状態の更新より前に、条件の式の読む列 (cols) を書く工程 (#1677 v2 の 2)。先の判定は書く前の値で判定してしまう */
-function writesBeforeStateUpdate(action: DocFlow["actions"][number], table: string, stateCol: string, cols: readonly string[]): { step: string; cols: string[] } | null {
-  let done = false, hit: { step: string; cols: string[] } | null = null;
+/**
+ * 状態の更新までに、条件の式の読む列 (cols) を書く工程 (#1677 v2 の 2)。先の判定は書く前の値で判定してしまう。
+ * 状態を変える UPDATE 自身の SET が式の列も書く場合も含む (same: true。差し戻し 3 の (1))
+ */
+function writesBeforeStateUpdate(action: DocFlow["actions"][number], table: string, stateCol: string, cols: readonly string[]): { step: string; cols: string[]; same: boolean } | null {
+  let done = false, hit: { step: string; cols: string[]; same: boolean } | null = null;
   forEachStep((action as { steps?: FlowStep[] }).steps, (s) => {
     if (done || hit) return;
     const sql = str((s as Rec).sql);
-    if (setValueOf(sql, table, stateCol)) { done = true; return; }
     const w = cols.filter((c) => setValueOf(sql, table, c));
-    if (w.length) hit = { step: str((s as Rec).id), cols: w };
+    const isState = !!setValueOf(sql, table, stateCol);
+    if (w.length) hit = { step: str((s as Rec).id), cols: w, same: isState };
+    if (isState) done = true;
   });
   return hit;
+}
+
+/**
+ * 失敗の後に走る子の工程か (catch の枝・外の呼び出しの失敗 / 時間切れの枝と sideEffects・onRollback)。
+ * 先の判定は本筋の行き先のためのもので、失敗の後片付け (SET status = 'failed' など) は行き先に数えない (差し戻し 3 の (b))
+ */
+function isFailureChild(step: FlowStep, role: string): boolean {
+  if (role === "onRollback" || role === "outcome:failure" || role === "outcome:timeout") return true;
+  if (!role.startsWith("branch:")) return false;
+  const code = role.slice("branch:".length);
+  const b = ((step as Rec).branches as Rec[] | undefined)?.find((x) => isRecord(x) && (str(x.code) || str(x.id) || "?") === code);
+  const c = b && isRecord(b.condition) ? b.condition : undefined;
+  return !!c && (c.kind === "tryCatch" || (c.kind === "externalOutcome" && (c.outcome === "failure" || c.outcome === "timeout")));
+}
+
+/** 本筋の工程だけをたどる (失敗の後に走る子は入らない) */
+function forEachMainStep(steps: readonly FlowStep[] | undefined, visit: (s: FlowStep) => void): void {
+  for (const s of steps ?? []) {
+    visit(s);
+    for (const g of stepChildLists(s)) if (!isFailureChild(s, g.role)) forEachMainStep(g.steps, visit);
+  }
 }
 
 /** 副作用の工程 (外の相手・出来事・ほかの処理・AI・DB の書き込み)。条件の式は、これより前に確かめる */
@@ -502,7 +527,7 @@ export function buildStateMachinePlans(input: DesignDocInput, names?: readonly s
           rowColumnSpecs.push({ column: c, prismaField: options.prismaNaming === "camel" ? camel(c) : c, typeormProperty: camel(c), kind: columnKind(byPhys.dataType, (byPhys as Rec).length) });
         }
       }
-      const whereColumns = rowColumnSpecs.filter((c) => c.kind !== "datetime").map((c) => c.column);
+      const whereColumns = rowColumnSpecs.filter((c) => c.kind !== "datetime"); // 鍵は ORM で選ぶ (prismaField / typeormProperty。差し戻し 3 の (2))
       guards.push({ ...base, ts: errors.length ? null : a.ts, rowColumns, rowColumnSpecs, whereColumns, settings: a.settings, identity: a.identity, inputs: a.inputs, errors });
     }
 
@@ -558,8 +583,9 @@ export function buildStateMachinePlans(input: DesignDocInput, names?: readonly s
       const early = writesBeforeStateUpdate(action, stateTable.physicalName, stateTable.stateColumn, cols);
       const why = !fi.idInput ? "主キーを受ける入力がありません"
         : toValue?.many ? `状態を変える UPDATE が複数あり、値が違います (${toValue.many.join("・")})。枝ごとの先の判定はしません (枝の条件が副作用の前に決まるとは限らないため)`
+        : early?.same ? `状態を変える工程 (${early.step}) が、同じ SET で条件の式の読む列 (${early.cols.join("・")}) も書きます。先に判定すると、書く前の値で判定してしまいます`
         : early ? `状態の更新より前の工程 (${early.step}) が、条件の式の読む列 (${early.cols.join("・")}) を書きます。先に判定すると、書く前の値で判定してしまいます`
-        : !to ? "状態に入れる値がリテラルでも入力でもありません (CASE など。手順書の「CASE のとき」)" : null;
+        : !to ? "状態に入れる値がリテラルでも入力でもありません (CASE など。STATE_MACHINE.md の「状態に入れる値が CASE のとき」)" : null;
       if (!why) fi.precheck = { beforeStepId: first.top, ...to! };
       else fi.notes.push(`外への副作用 (${first.step}) の前に、条件の式を先に確かめられません (${why})。副作用のあとの store の判定で偽になると、トランザクションは戻りますが、外への副作用は戻りません`);
     }
