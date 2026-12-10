@@ -211,6 +211,23 @@ describe("独自部品 (layout components)", () => {
     const doc = buildDesignDocument({ ...withComponent, screens: [{ ...withComponent.screens[0], layout: { version: 1, nodes: [] } }] });
     expect(doc.issues.some((i) => i.section.includes("キーワード検索") && i.message.includes("使われていません"))).toBe(true);
   });
+
+  it("手書きの部品 (#1659): 画面では置き場所の印と「ここに手書きの部品が入ります」、章には置き場所と default export を出し、引数の項目は配置済みに数える", () => {
+    const hand = { id: "console", label: "端末の表示", params: [{ id: "runId", label: "実行", kind: "item" as const }], nodes: [], implementation: { kind: "handwritten" as const, module: "web/components/Console.tsx" } };
+    const doc = buildDesignDocument({
+      ...withComponent,
+      screens: [{ ...withComponent.screens[0], items: [{ id: "q", label: "検索語", type: "string", direction: "in" }], layout: { version: 1, nodes: [{ id: "con", type: "component", componentRef: "console", args: { runId: "q" } }] } }],
+      layoutComponents: [hand],
+    });
+    const section = doc.html.slice(doc.html.indexOf('id="screen-s1"'), doc.html.indexOf('id="components"'));
+    expect(section).toContain("手書きの部品");
+    expect(section).toContain("ここに手書きの部品が入ります");
+    expect(section).not.toContain("未配置");
+    const chapter = doc.html.slice(doc.html.indexOf('id="components"'));
+    expect(chapter).toContain("<code>web/components/Console.tsx</code> (default export)");
+    const named = buildDesignDocument({ ...withComponent, layoutComponents: [{ ...hand, implementation: { ...hand.implementation, export: "Console" } }] });
+    expect(named.html).toContain("<code>web/components/Console.tsx</code> の <code>Console</code>");
+  });
 });
 
 describe("要確認事項の対象 (ref)", () => {

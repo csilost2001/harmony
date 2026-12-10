@@ -38,6 +38,18 @@ describe("layout-components.v3.schema", () => {
     expect(v({ ...good, components: [{ ...good.components[0], extra: 1 }] })).toBe(false);
   });
 
+  it("手書きの部品 (implementation。#1659): 置き場所と部品の名前を書ける。種類・置き場所の空・名前の形・知らない欄は誤り", () => {
+    const v = validateComponents();
+    const hand = (impl: unknown) => ({ ...good, components: [{ ...good.components[0], nodes: [], implementation: impl }] });
+    expect(v(hand({ kind: "handwritten", module: "web/components/Console.tsx", export: "Console" }))).toBe(true);
+    expect(v(hand({ kind: "handwritten", module: "web/components/Console.tsx" }))).toBe(true);
+    expect(v(hand({ kind: "generated", module: "x.tsx" }))).toBe(false);
+    expect(v(hand({ kind: "handwritten", module: "" }))).toBe(false);
+    expect(v(hand({ kind: "handwritten" }))).toBe(false);
+    expect(v(hand({ kind: "handwritten", module: "x.tsx", export: "2bad" }))).toBe(false);
+    expect(v(hand({ kind: "handwritten", module: "x.tsx", path: "y" }))).toBe(false);
+  });
+
   it("画面の部品を「独自部品として登録」して作った定義 (差し込み口入り) が schema に通る。画面側の itemRef に差し込み口は書けない", () => {
     const panel: LayoutNode = { id: "searchPanel", type: "search-panel", props: { title: "商品検索", columns: 2 }, children: [
       { id: "code", type: "field", itemRef: "productCode" },

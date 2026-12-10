@@ -66,6 +66,24 @@ schemas/v3/layout-components.v3.schema.json。
 - テンプレート内の `{{paramId}}` が、画面側の `args[paramId]` (無ければ `default`) で置き換わる。`text` の未指定は空文字、`item` / `screen` で `args` も `default` も無いと警告
 - 独自部品の中に別の独自部品 (`type: "component"`) を入れ子にできる。入れ子は 5 段まで、循環は不可
 
+#### 手書きの部品 (`implementation`。#1659、設計者承認 2026-12-10)
+
+生成できない部品 (端末の画面の表示・会話のチャット・版の差分など) を、手で書いた部品として置くための印。
+
+```json
+{ "id": "console", "label": "端末の表示", "params": [{ "id": "runId", "label": "実行", "kind": "item" }], "nodes": [],
+  "implementation": { "kind": "handwritten", "module": "web/components/Console.tsx", "export": "Console" } }
+```
+
+- `kind`: いまは `handwritten` だけ (生成しない)
+- `module`: 手書きの部品の置き場所 (生成するアプリの根からの相対の道)。`export`: その中の部品の名前 (省くと default export)
+- 生成はこの部品を作らず、`module` の部品を読み込んで置く。差し込み口 (`params`) は部品の引数になる
+- `nodes` は画面デザイナ・設計書での仮の見た目 (空でもよい。空なら「ここに手書きの部品が入ります」と出す)
+- Thymeleaf の断片にするときは、`module` をテンプレートの根 (`src/main/resources/templates/`) の下に置き、`export` に断片の名前を書く (省くと独自部品の id を使うため、独自部品を改名すると手書きの `th:fragment` と食い違う)
+- 点検: 画面に置いた手書きの部品は、部品の木が空でも、差し込み口に渡した値を直接確かめる (`item` は画面項目があるか・あれば「配置済み」に数える、`screen` は遷移先があるか)。定義の `implementation` の形の誤り (`kind` が `handwritten` でない・使えない欄・置き場所が無い / 絶対の道 / URL / `..`・名前の形でない `export`) は `bad-implementation` のエラーで、保存しない
+- 手書きの部品は「展開して通常の部品にする」を出さない (仮の見た目が本物の部品として残り、手書きとのつながりが切れるため)
+- 画面: 独自部品の編集の「実装」で「手書きの部品 (生成しない)」を切り替え、置き場所と部品の名前を入れる。一覧・パレット・画面に置いた部品の右の欄に「手書き」の印
+
 ### 2.2 参照: 画面の `layout` に置く部品 (`type: "component"`)
 
 ```json
@@ -114,7 +132,8 @@ schemas/v3/layout-components.v3.schema.json。
 | 画面 | `missing-arg` 差し込み口 (画面項目・遷移先) が未設定 / `missing-screen` 遷移先の画面が存在しない (画面一覧が分かるとき) | warning |
 | 画面 | `invalid-child` 参照部品を置けない場所 | error |
 | 定義 | `duplicate-component` ID 重複 / `bad-component-id` kebab-case でない / `duplicate-param` 差し込み口の ID が重複・不正 / `undeclared-param` 未定義の差し込み口を使っている / `component-cycle` / `invalid-child` | error |
-| 定義 | `unused-param` 使われていない差し込み口 | warning |
+| 定義 | `unused-param` 使われていない差し込み口 (手書きの部品では出さない。差し込み口は部品の引数) | warning |
+| 定義 | `bad-implementation` 手書きの部品の置き場所が無い・絶対の道や URL・アプリの外 (`..`)・部品の名前 (`export`) の形が違う | error |
 
 展開後の部品の木には、通常の `validateLayout` (項目の存在・必須割当・未配置の項目 等) をそのまま適用する。
 
@@ -142,3 +161,5 @@ schemas/v3/layout-components.v3.schema.json。
 
 - 設計書ビュー / HTML 出力は、画面レイアウトを展開して描く。章「独自部品」に定義の一覧・差し込み口・使用箇所を出す (docs/spec/design-document.md)
 - `/generate-code` は展開後の部品の木を画面構造の一次情報として読み、独自部品は再利用可能なコンポーネントとして生成する
+- 手書きの部品 (`implementation.kind = handwritten`) は生成せず、`module` の部品を読み込んで置く。`module` のファイルは生成でも再生成でも作らない・上書きしない (ai-skills/generate-code/SKILL.md)
+- 設計書の「独自部品」の章に、手書きの部品の置き場所を出す

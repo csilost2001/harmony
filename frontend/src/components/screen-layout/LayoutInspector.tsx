@@ -3,7 +3,7 @@
  * 何も選択していないときは、画面全体の検証結果 (要確認事項) を表示する。
  */
 import { useState, type ReactNode } from "react";
-import { LAYOUT_NODE_LABELS, type LayoutComponentDef, type LayoutComponentParam, type LayoutIssue, type LayoutNode, type LayoutNodeProps } from "@harmony/shared";
+import { LAYOUT_NODE_LABELS, isHandwritten, type LayoutComponentDef, type LayoutComponentParam, type LayoutIssue, type LayoutNode, type LayoutNodeProps } from "@harmony/shared";
 import type { ScreenItem, ScreenItemPresentationColumn } from "../../types/v3/screen-item";
 import { isValidNodeId } from "./layoutModel";
 import { AttrClipboardBar } from "./AttrClipboardBar";
@@ -314,6 +314,11 @@ function ComponentArgsPanel({ node, def, items, screens, editable, onSetArg, onE
   return (
     <div className="sld-component-panel" data-testid="layout-component-panel">
       <h2 className="sld-group-title"><i className="bi bi-puzzle" /> 独自部品「{def.label}」</h2>
+      {isHandwritten(def) && (
+        <p className="sld-hint" data-testid="layout-component-handwritten">
+          <i className="bi bi-pencil-square" /> 手書きの部品 (生成しない): <code>{def.implementation?.module}</code>{def.implementation?.export ? ` の ${def.implementation.export}` : ""}
+        </p>
+      )}
       {def.description && <p className="sld-hint">{def.description}</p>}
       {def.params.length === 0 && <p className="sld-hint">この独自部品には差し込み口がありません。</p>}
       {def.params.map((q) => {
@@ -339,7 +344,7 @@ function ComponentArgsPanel({ node, def, items, screens, editable, onSetArg, onE
       })}
       <div className="sld-btn-row">
         {onEditComponent && <button type="button" className="sld-btn" onClick={() => onEditComponent(def.id)} data-testid="layout-edit-component"><i className="bi bi-pencil-square" /> 定義を編集</button>}
-        {onDetachComponent && <button type="button" className="sld-btn" disabled={!editable} onClick={onDetachComponent} data-testid="layout-detach-component" title="定義とのつながりを切って、通常の部品として個別に編集できるようにします"><i className="bi bi-box-arrow-up-right" /> 展開して通常の部品にする</button>}
+        {onDetachComponent && !isHandwritten(def) && <button type="button" className="sld-btn" disabled={!editable} onClick={onDetachComponent} data-testid="layout-detach-component" title="定義とのつながりを切って、通常の部品として個別に編集できるようにします"><i className="bi bi-box-arrow-up-right" /> 展開して通常の部品にする</button>}
       </div>
     </div>
   );

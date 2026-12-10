@@ -32,9 +32,23 @@ export interface LayoutComponentDef {
   /** パレット上の分類名 */
   category?: string;
   params: LayoutComponentParam[];
-  /** テンプレートの部品の木。文字列値と itemRef に `{{paramId}}` を書ける */
+  /** テンプレートの部品の木。文字列値と itemRef に `{{paramId}}` を書ける。手書きの部品では、画面デザイナでの見た目 (空でもよい) */
   nodes: LayoutNode[];
+  /** 実装の置き場所 (#1659)。handwritten なら生成はこの部品を作らず、module の部品を import して置く */
+  implementation?: LayoutComponentImplementation;
 }
+
+/** 独自部品の実装の置き場所 (#1659) */
+export interface LayoutComponentImplementation {
+  kind: "handwritten";
+  /** 手書きの部品の置き場所 (生成するアプリの根からの相対の道。例: web/components/Console.tsx) */
+  module: string;
+  /** module の中の部品の名前 (省くと default export) */
+  export?: string;
+}
+
+/** 手書きの部品か (生成しない) */
+export const isHandwritten = (def: LayoutComponentDef | undefined): boolean => def?.implementation?.kind === "handwritten";
 
 export interface LayoutComponentsFile {
   version: 1;
@@ -47,6 +61,8 @@ export type ExpandedNode = Omit<LayoutNode, "children"> & { via?: string; childr
 export const MAX_COMPONENT_DEPTH = 5;
 
 const PLACEHOLDER = /\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g;
+/** 値がまだ差し込み口のまま (独自部品の定義の中) */
+const PLACEHOLDER_ONLY = /^\{\{\s*[A-Za-z][A-Za-z0-9_]*\s*\}\}$/;
 const STRING_PROPS: ReadonlyArray<keyof LayoutNodeProps> = ["title", "text", "label", "screenRef", "html", "src", "alt"];
 
 export function emptyComponentsFile(): LayoutComponentsFile {
@@ -152,7 +168,28 @@ export function expandLayout(nodes: readonly LayoutNode[], defs: readonly Layout
 export function collectExpandedItemRefs(nodes: readonly LayoutNode[], defs: readonly LayoutComponentDef[]): Set<string> {
   const refs = new Set<string>();
   walkLayout(expandLayout(nodes, defs).nodes as LayoutNode[], (n) => { if (n.itemRef) refs.add(n.itemRef); });
+  // 手書きの部品は部品の木を持たないため、差し込み口 (item) に渡した項目を配置済みに数える (#1659)
+  for (const v of handwrittenItemArgs(nodes, defs)) refs.add(v.itemId);
   return refs;
+}
+
+/** 画面に置いた手書きの部品の、差し込み口 (item / screen) に渡した値 (差し込み口のままの値は除く) */
+export function handwrittenArgs(nodes: readonly LayoutNode[], defs: readonly LayoutComponentDef[]): Array<{ nodeId: string; param: LayoutComponentParam; value: string }> {
+  const out: Array<{ nodeId: string; param: LayoutComponentParam; value: string }> = [];
+  walkLayout(nodes as LayoutNode[], (n) => {
+    if (n.type !== "component" || !n.componentRef) return;
+    const def = defs.find((d) => d.id === n.componentRef);
+    if (!def || !isHandwritten(def)) return;
+    for (const param of def.params) {
+      const value = n.args?.[param.id] ?? param.default;
+      if (value && !PLACEHOLDER_ONLY.test(value)) out.push({ nodeId: n.id, param, value });
+    }
+  });
+  return out;
+}
+
+function handwrittenItemArgs(nodes: readonly LayoutNode[], defs: readonly LayoutComponentDef[]): Array<{ nodeId: string; itemId: string }> {
+  return handwrittenArgs(nodes, defs).filter((a) => a.param.kind === "item").map((a) => ({ nodeId: a.nodeId, itemId: a.value }));
 }
 
 /** 差し込み口の ID を変える。定義の中の `{{旧}}` も新しい ID に書き換える (args のキーは呼び出し側が扱う) */
@@ -317,13 +354,31 @@ export function detachComponentNode(node: LayoutNode, defs: readonly LayoutCompo
 
 export interface ComponentDefIssue {
   severity: "error" | "warning";
-  code: "duplicate-component" | "bad-component-id" | "duplicate-param" | "undeclared-param" | "unused-param" | "component-cycle" | "invalid-child";
+  code: "duplicate-component" | "bad-component-id" | "duplicate-param" | "undeclared-param" | "unused-param" | "component-cycle" | "invalid-child" | "bad-implementation";
   componentId: string;
   message: string;
 }
 
 const KEBAB = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const LOWER_CAMEL = /^[a-z][A-Za-z0-9]*$/;
+
+/** 手書きの部品の置き場所の誤り (#1659) */
+function implementationProblems(d: LayoutComponentDef): string[] {
+  if (!("implementation" in d) || d.implementation === undefined) return [];
+  const raw: unknown = d.implementation;
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return [`独自部品「${d.id}」の実装 (implementation) の形が誤っています`];
+  const impl = raw as Record<string, unknown>;
+  const out: string[] = [];
+  if (impl.kind !== "handwritten") out.push(`独自部品「${d.id}」の実装の種類 (kind)「${String(impl.kind)}」は使えません (handwritten だけ)`);
+  const extra = Object.keys(impl).filter((k) => !["kind", "module", "export"].includes(k));
+  if (extra.length) out.push(`独自部品「${d.id}」の実装に、使えない欄 (${extra.join(", ")}) があります`);
+  const mod = typeof impl.module === "string" ? impl.module.trim() : "";
+  if (!mod) out.push(`手書きの部品「${d.id}」に、置き場所 (module) がありません`);
+  else if (/^[\\/]/.test(mod) || /^[a-z][a-z0-9+.-]*:/i.test(mod)) out.push(`手書きの部品「${d.id}」の置き場所「${mod}」は、生成するアプリの根からの相対の道にしてください (絶対の道や URL は使えません)`);
+  else if (mod.split(/[\\/]/).includes("..")) out.push(`手書きの部品「${d.id}」の置き場所「${mod}」が、アプリの外 (..) を指しています`);
+  if (impl.export !== undefined && (typeof impl.export !== "string" || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(impl.export))) out.push(`手書きの部品「${d.id}」の部品の名前 (export)「${String(impl.export)}」は、JavaScript の名前の形にしてください`);
+  return out;
+}
 
 /** 独自部品の定義の整合を検査する (保存は妨げず警告として返す) */
 export function validateComponentDefs(defs: readonly LayoutComponentDef[]): ComponentDefIssue[] {
@@ -349,7 +404,9 @@ export function validateComponentDefs(defs: readonly LayoutComponentDef[]): Comp
       }
     });
     for (const u of used) if (!declared.has(u)) issues.push({ severity: "error", code: "undeclared-param", componentId: d.id, message: `独自部品「${d.id}」が未定義の差し込み口「${u}」を使っています` });
-    for (const p of declared) if (!used.has(p)) issues.push({ severity: "warning", code: "unused-param", componentId: d.id, message: `独自部品「${d.id}」の差し込み口「${p}」はどこにも使われていません` });
+    // 手書きの部品では、差し込み口は部品の引数になる (仮の木で使わなくてよい)
+    if (!isHandwritten(d)) for (const p of declared) if (!used.has(p)) issues.push({ severity: "warning", code: "unused-param", componentId: d.id, message: `独自部品「${d.id}」の差し込み口「${p}」はどこにも使われていません` });
+    for (const m of implementationProblems(d)) issues.push({ severity: "error", code: "bad-implementation", componentId: d.id, message: m });
     // 循環 (定義どうしの参照)
     const probe: LayoutNode = { id: "probe", type: "component", componentRef: d.id };
     for (const i of expandComponentNode(probe, defs).issues) {
@@ -384,7 +441,19 @@ export function validateLayoutWithComponents(
   }
   const via = new Map<string, string>();
   walkLayout(nodes as LayoutNode[], (n) => { const v = (n as ExpandedNode).via; if (v) via.set(n.id, v); });
+  // 手書きの部品は部品の木を持たない (空でよい) ため、差し込み口に渡した値 (args) を直接確かめる (#1659)
+  const itemIds = new Set(items.map((it) => it.id));
+  const placedByHandwritten = new Set<string>();
+  for (const { nodeId, param, value } of handwrittenArgs(layout.nodes, defs)) {
+    if (param.kind === "item") {
+      if (itemIds.has(value)) placedByHandwritten.add(value);
+      else issues.push({ severity: "error", code: "missing-item", nodeId, itemId: value, message: `画面項目「${value}」が存在しません (手書きの部品「${nodeId}」の差し込み口「${param.label || param.id}」)` });
+    } else if (param.kind === "screen" && screenIds && !screenIds.has(value)) {
+      issues.push({ severity: "warning", code: "missing-screen", nodeId, message: `遷移先の画面「${value}」が存在しません (手書きの部品「${nodeId}」の差し込み口「${param.label || param.id}」)` });
+    }
+  }
   for (const i of validateLayout({ version: 1, nodes: nodes as LayoutNode[] }, items)) {
+    if (i.code === "unplaced-item" && i.itemId && placedByHandwritten.has(i.itemId)) continue;
     issues.push(i.nodeId && via.has(i.nodeId) ? { ...i, nodeId: via.get(i.nodeId) } : i);
   }
   if (screenIds) {

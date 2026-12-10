@@ -68,3 +68,29 @@ describe("ComponentEditor", () => {
     expect((label as HTMLInputElement).value).toBe("お知らせ");
   });
 });
+
+describe("ComponentEditor — 手書きの部品 (#1659)", () => {
+  it("「手書きの部品 (生成しない)」を入れると、置き場所と部品の名前を入れられ、保存に載る。外すと消える", async () => {
+    const onSave = vi.fn(async () => undefined);
+    render(<ComponentEditor initial={{ ...initial, params: [{ id: "runId", label: "実行", kind: "item" }] }} isNew={false} others={[]} screens={[]} onSave={onSave} onClose={vi.fn()} />);
+    expect(screen.queryByTestId("component-impl-module")).toBeNull();
+    fireEvent.click(screen.getByTestId("component-handwritten"));
+    fireEvent.change(screen.getByTestId("component-impl-module"), { target: { value: " web/components/Console.tsx " } });
+    fireEvent.blur(screen.getByTestId("component-impl-module"));
+    fireEvent.change(screen.getByTestId("component-impl-export"), { target: { value: "Console" } });
+    // 差し込み口が仮の木で使われていなくても「使われていません」は出さない
+    expect(screen.getByTestId("component-issues").textContent).not.toContain("どこにも使われていません");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /保存/ })); });
+    expect(onSave).toHaveBeenCalled();
+    const saved = (onSave.mock.calls[0] as unknown as [LayoutComponentDef])[0];
+    expect(saved.implementation).toEqual({ kind: "handwritten", module: "web/components/Console.tsx", export: "Console" });
+    fireEvent.click(screen.getByTestId("component-handwritten"));
+    expect(screen.queryByTestId("component-impl-module")).toBeNull();
+  });
+
+  it("置き場所が空なら、要確認に出る", () => {
+    render(<ComponentEditor initial={{ ...initial, implementation: { kind: "handwritten", module: "" } }} isNew={false} others={[]} screens={[]} onSave={vi.fn(async () => undefined)} onClose={vi.fn()} />);
+    expect(screen.getByTestId("component-issues").textContent).toContain("置き場所 (module) がありません");
+  });
+});
+

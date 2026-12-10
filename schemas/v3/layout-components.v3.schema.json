@@ -41,7 +41,19 @@
         "description": { "type": "string", "description": "何のための部品か、どこで使うか。" },
         "category": { "type": "string", "description": "パレット上の分類名。" },
         "params": { "type": "array", "items": { "$ref": "#/$defs/LayoutComponentParam" } },
-        "nodes": { "type": "array", "items": { "$ref": "#/$defs/LayoutTemplateNode" }, "description": "テンプレートの部品の木 (上から順)。独自部品を入れ子にできる (循環は不可)。" }
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/LayoutTemplateNode" }, "description": "テンプレートの部品の木 (上から順)。独自部品を入れ子にできる (循環は不可)。implementation が handwritten のときは、画面デザイナでの見た目 (仮の木) で、空でもよい。" },
+        "implementation": { "$ref": "#/$defs/LayoutComponentImplementation" }
+      }
+    },
+    "LayoutComponentImplementation": {
+      "description": "この部品の実装の置き場所 (#1659。設計者承認 2026-12-10)。kind=handwritten なら、生成はこの部品を作らず、module の部品を import して置く (差し込み口 params が部品の引数になる)。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "module"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["handwritten"], "description": "handwritten = 手書きの部品 (生成しない)。" },
+        "module": { "type": "string", "minLength": 1, "description": "手書きの部品の置き場所 (生成するアプリの根からの相対の道。例: web/components/Console.tsx)。" },
+        "export": { "type": "string", "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$", "description": "module の中の部品の名前 (省くと default export)。" }
       }
     },
     "TemplatePlaceholder": {

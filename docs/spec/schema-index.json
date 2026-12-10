@@ -786,7 +786,7 @@
         "version",
         "components"
       ],
-      "defCount": 6,
+      "defCount": 7,
       "defs": [
         {
           "name": "LayoutComponentParamKind",
@@ -810,6 +810,14 @@
             "label",
             "params",
             "nodes"
+          ]
+        },
+        {
+          "name": "LayoutComponentImplementation",
+          "description": "この部品の実装の置き場所 (#1659。設計者承認 2026-12-10)。",
+          "required": [
+            "kind",
+            "module"
           ]
         },
         {

@@ -99,7 +99,7 @@ export function ComponentManager({ initialEditId, screens, onClose }: ComponentM
                   const u = usages[c.id];
                   return (
                     <tr key={c.id} data-testid={`component-row-${c.id}`}>
-                      <td><b>{c.label}</b>{c.category && <span className="sld-chip-static">{c.category}</span>}{c.description && <div className="sld-hint">{c.description}</div>}</td>
+                      <td><b>{c.label}</b>{c.category && <span className="sld-chip-static">{c.category}</span>}{c.implementation?.kind === "handwritten" && <span className="sld-chip-static" title={`生成せず、手書きの部品 ${c.implementation.module} を置く`} data-testid={`component-handwritten-${c.id}`}>手書き</span>}{c.description && <div className="sld-hint">{c.description}</div>}</td>
                       <td><code>{c.id}</code></td>
                       <td>{c.params.length}</td>
                       <td>{u ? `${u.screens.length} 画面${u.components.length ? ` / ${u.components.length} 部品` : ""}` : "…"}</td>

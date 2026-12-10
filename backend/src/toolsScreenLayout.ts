@@ -45,7 +45,8 @@ export const screenLayoutTools = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        component: { type: "object", description: "{ id (kebab-case), label, description?, category?, params: [{id,label,kind,default?}], nodes: LayoutNode[] }" },
+        component: { type: "object", description: "{ id (kebab-case), label, description?, category?, params: [{id,label,kind,default?}], nodes: LayoutNode[], implementation? }。" +
+            "implementation: { kind: \"handwritten\", module: 生成するアプリの根からの相対の道, export?: 部品の名前 } を付けると手書きの部品 (生成しない。nodes は画面デザイナでの見た目で、空でもよい)" },
       },
       required: ["component"],
     },

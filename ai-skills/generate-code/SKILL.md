@@ -1224,6 +1224,13 @@ Screen JSON に `layout` がある場合、画面の構造はこれに従う。�
 `type: "component"` の部品はプロジェクト独自部品の参照: `layout-components.json` の定義を `args` で展開した部品の木として扱い、
 同じ定義を使う箇所は再利用可能なコンポーネントとして 1 回だけ生成する ([docs/spec/layout-components.md](../../docs/spec/layout-components.md))。
 
+**手書きの部品** (定義に `implementation: { kind: "handwritten", module, export? }` がある独自部品。#1659): 部品の木 (`nodes`) から生成**しない** (`nodes` は画面デザイナでの仮の見た目)。代わりに、
+- React: `import { <export> } from '<module からの相対の道>'` (`export` が無ければ `import <PascalCase(id)> from '...'`) をして、参照部品の位置に `<X {...args} />` を置く。`args` は差し込み口の値 (`item` は画面項目の値・`text` は文言・`screen` は遷移先の道)
+- Thymeleaf: `th:replace="~{<テンプレート名> :: <export か id>(<差し込み口の値>…)}"` で断片を差し込む。テンプレート名は、`module` (アプリの根からの道。例: `src/main/resources/templates/fragments/console.html`) から、テンプレートの根 (`src/main/resources/templates/`) と `.html` を除いたもの (例: `fragments/console`)。`module` がテンプレートの根の下に無ければ、生成せず最終レポートに挙げる。Thymeleaf では `export` (断片の名前) を書いてもらう。省くと独自部品の id を断片の名前に使うが、独自部品を改名すると手書きの `th:fragment` と食い違うので、最終レポートに「`export` を付けること」と挙げる
+- `module` の置き場所のファイルは、生成でも再生成でも**作らない・上書きしない**。無ければ最終レポートに「手書きの部品 <module> を用意すること」と挙げる (仮の空の部品を作るのは、利用者が頼んだときだけ)
+- 生成の記録 (Step 5.8 の `designer__record_generation`) に、手書きの部品の `module` のファイルを**載せない** (生成したファイルではない。載せると、人が手で直すたびに作り直しの検査が「書き換えられた」と出す)
+- 点検 (`bad-implementation`): 置き場所が無い・絶対の道や URL・アプリの外 (`..`)・`export` が名前の形でない。誤りがあれば、その部品を生成せず最終レポートに挙げる
+
 `layout.nodes` を上から順に、入れ子のまま次のように出力する。部品が参照する項目 (`itemRef`) の定義は `items[]` から取る。
 
 | 部品 | Thymeleaf (Bootstrap) | React (Tailwind) |
@@ -2346,6 +2353,7 @@ Harmony 利用者は **意味のある folder 名** (例: `retail-app/`、`inven
 - `outputs[].path`: 書き出したファイルの、`base` からの相対パス。出力先が既定の `.tmp/generated-code/` なら `base: "generated-code"`、ワークスペースの中なら `base` を省略 (= workspace)。**それ以外の場所 (別のフォルダ) に出したファイルは、記録しても書き換えを検出できない** (警告が返る)
 - `outputs[].sources`: そのファイルの元にした設計。ProcessFlow → `{ kind: "processFlow", id }`、画面 → `{ kind: "screen", id }`、テーブル定義を使ったなら `{ kind: "table", id }` も足す (テーブルが変わったときも「再生成が必要」と検出するため)
 - `generator`: `generate-code`
+- 手書きの部品 (独自部品の `implementation.kind: "handwritten"`) の `module` のファイルは、生成したファイルではないので `outputs` に載せない
 - 再生成のとき (すでに記録のある設計を、もう一度生成するとき): 書き出す前に `designer__check_generation_drift` で状態を見る。`design-changed` なら `designer__get_regeneration_diff` で、変わった箇所だけを確かめ、その部分だけを直して書き出す。`output-changed` / `both-changed` (人が生成物を書き換えている) ときは、**上書きせず**、どちらを正とするかを利用者に確かめる
 
 ## Step 6: smoke 検証 (§11)
