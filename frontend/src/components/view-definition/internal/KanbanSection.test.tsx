@@ -6,6 +6,7 @@ import { useState } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import design from "../../../../../ai-skills/generate-code/golden-examples/kanban-react/design.json";
 import type { ViewDefinition } from "../../../types/v3/view-definition";
+import type { Identifier } from "../../../types/v3/common";
 import { KanbanSection } from "./KanbanSection";
 
 vi.mock("../../../store/genericDefinitionStore", () => ({
@@ -17,16 +18,16 @@ vi.mock("../../../store/processFlowStore", () => ({
 }));
 vi.mock("../../../store/tableStore", () => ({ loadAllTables: async () => design.tables }));
 
-let latest: ViewDefinition;
+/** 最後に書き換えた結果 (書き換えの関数の中で入れる。描画の中では触らない) */
+const store: { vd?: ViewDefinition } = {};
 function Harness({ initial }: { initial: ViewDefinition }) {
   const [vd, setVd] = useState(initial);
-  latest = vd;
   return (
     <KanbanSection
       viewDefinition={vd}
       columnNames={vd.columns.map((c) => c.name)}
       isReadonly={false}
-      updateWithDraft={(fn) => setVd((prev) => { const d = structuredClone(prev); fn(d); return d; })}
+      updateWithDraft={(fn) => setVd((prev) => { const d = structuredClone(prev); fn(d); store.vd = d; return d; })}
     />
   );
 }
@@ -37,20 +38,20 @@ const mount = async (vd: ViewDefinition) => { await act(async () => { render(<Ha
 describe("KanbanSection", () => {
   it("列の中の状態は、チェックした順に後ろへ足す (状態遷移の順に並べ直さない)。前へ送れる", async () => {
     const vd = base();
-    vd.kanban!.lanes = [{ id: "needsHuman", label: "人の手が要る", states: ["Stopped"] }];
+    vd.kanban!.lanes = [{ id: "needsHuman" as Identifier, label: "人の手が要る", states: ["Stopped"] }];
     await mount(vd);
     fireEvent.click(screen.getByLabelText("列 1 に 判断待ち"));
-    expect(latest.kanban!.lanes![0].states).toEqual(["Stopped", "Waiting"]);
+    expect(store.vd!.kanban!.lanes![0].states).toEqual(["Stopped", "Waiting"]);
     fireEvent.click(screen.getByRole("button", { name: "列 1 の 判断待ち を前へ" }));
-    expect(latest.kanban!.lanes![0].states).toEqual(["Waiting", "Stopped"]);
+    expect(store.vd!.kanban!.lanes![0].states).toEqual(["Waiting", "Stopped"]);
   });
 
   it("列の順を上へ・下へ変えられる", async () => {
     await mount(base());
     fireEvent.click(screen.getByRole("button", { name: "列 2 を上へ" }));
-    expect(latest.kanban!.lanes!.slice(0, 2).map((l) => l.id)).toEqual(["ready", "draft"]);
+    expect(store.vd!.kanban!.lanes!.slice(0, 2).map((l) => l.id)).toEqual(["ready", "draft"]);
     fireEvent.click(screen.getByRole("button", { name: "列 1 を下へ" }));
-    expect(latest.kanban!.lanes!.slice(0, 2).map((l) => l.id)).toEqual(["draft", "ready"]);
+    expect(store.vd!.kanban!.lanes!.slice(0, 2).map((l) => l.id)).toEqual(["draft", "ready"]);
     expect(screen.getByRole("button", { name: "列 1 を上へ" })).toBeDisabled();
   });
 

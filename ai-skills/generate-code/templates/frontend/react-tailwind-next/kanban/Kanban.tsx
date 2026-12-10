@@ -4,11 +4,17 @@
  * - 列は設定 (<ビュー定義>.kanban.ts) の lanes。1 列に複数の状態をまとめたときは、カードに状態の呼び名を出す
  * - カードを引いて別の列に落とすと、人が起こせる遷移の口を呼ぶ。行けない列には落とせない
  * - 触れる端末とキーボードでは、カードの「移す先」で選ぶ (行ける列だけが並ぶ)
- * - すぐに動かして見せ、失敗なら元に戻して知らせる。409 (版が合わない・先に動かされた) なら読み直す。成功しても読み直す (新しい版を読む)
+ * - 動かしている途中は、仮の状態 (鍵 → 先の状態) を最新の rows に重ねて見せる。失敗なら仮の状態を消す (途中で届いた rows は消さない)
+ * - 409 は code で分ける: 条件に合わない (TRANSITION_GUARD_FAILED) / ほかの人か処理が先に動かした (読み直す)
+ * - 成功したら読み直す (新しい版を読む)。読み直しが失敗しても、動かしたことは戻さない
+ * - 呼び出しは 1 つずつ。途中でほかのカードを落とすと知らせる
  * - 携帯の幅では列を縦に並べる (md 以上で横)
  */
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { allowedLanes, buildMoveRequest, dropTarget, groupRows, withState, type KanbanConfig, type KanbanRow } from './kanban-model';
+import {
+  allowedLanes, buildMoveRequest, describeMoveFailure, dropTarget, groupRows, withOverrides,
+  type KanbanConfig, type KanbanRow,
+} from './kanban-model';
 
 export interface KanbanProps {
   config: KanbanConfig;
@@ -21,39 +27,68 @@ export interface KanbanProps {
 }
 
 export function Kanban({ config, rows, reload, fetcher }: KanbanProps) {
-  const [view, setView] = useState<KanbanRow[]>(rows);
+  // 仮の状態。動かせたもの (settled) は、そのときの rows が新しく届くまで残す (読み直しの前に元の列へ跳ねない)
+  const [pending, setPending] = useState<ReadonlyMap<unknown, { to: string; settledOn?: KanbanRow[] }>>(new Map());
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const dragging = useRef<KanbanRow | null>(null);
-  useEffect(() => { setView(rows); }, [rows]);
+  const latestRows = useRef(rows);
+  useEffect(() => { latestRows.current = rows; }, [rows]);
 
+  const overrides = new Map<unknown, string>();
+  for (const [k, p] of pending) if (!p.settledOn || p.settledOn === rows) overrides.set(k, p.to);
+  const view = withOverrides(config, rows, overrides);
   const groups = groupRows(config, view);
   const keyOf = (r: KanbanRow) => r[config.keyColumn];
+  const setPendingOf = (key: unknown, p: { to: string; settledOn?: KanbanRow[] } | null) => setPending((prev) => {
+    const next = new Map(prev);
+    for (const [k, v] of next) if (v.settledOn && v.settledOn !== latestRows.current) next.delete(k); // 新しい rows が届いたものは片付ける
+    if (p === null) next.delete(key); else next.set(key, p);
+    return next;
+  });
 
   async function moveTo(row: KanbanRow, laneId: string) {
     const move = dropTarget(config, row, laneId);
-    if (!move || busy) return;
-    const before = view;
-    setMessage(null);
+    if (!move) return;
+    if (busyRef.current) { setMessage('ほかのカードを動かしている途中です。終わってから動かしてください'); return; }
+    const key = keyOf(row);
+    busyRef.current = true;
     setBusy(true);
-    setView(withState(config, view, keyOf(row), move.to));
+    setMessage(null);
+    setPendingOf(key, { to: move.to });
     const req = buildMoveRequest(config, move, row);
+    const init: RequestInit = { method: req.method };
+    if (req.body) { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(req.body); }
+    let res: Response | null = null;
     try {
-      const res = await (fetcher ?? fetch)(req.url, {
-        method: req.method,
-        headers: req.body ? { 'Content-Type': 'application/json' } : undefined,
-        body: req.body ? JSON.stringify(req.body) : undefined,
-      });
-      if (res.ok) { await reload(); return; }
-      setView(before);
-      if (res.status === 409) {
-        setMessage('ほかの人か処理に先に動かされました。読み直しました');
-        await reload();
-      } else setMessage(`動かせませんでした (${res.status})`);
+      res = await (fetcher ?? fetch)(req.url, init);
     } catch {
-      setView(before);
-      setMessage('動かせませんでした (つながりません)');
+      res = null;
+    }
+    try {
+      if (!res) {
+        setPendingOf(key, null);
+        setMessage('動かせませんでした (つながりません)');
+        return;
+      }
+      if (!res.ok) {
+        const body: unknown = await res.json().catch(() => null);
+        const f = describeMoveFailure(res.status, body);
+        setPendingOf(key, null);
+        setMessage(f.message);
+        if (f.reload) await Promise.resolve(reload()).catch(() => undefined);
+        return;
+      }
+      // 動かせた。新しい rows が届くまで仮の状態を残す。読み直しの失敗では戻さない (知らせるだけ)
+      setPendingOf(key, { to: move.to, settledOn: latestRows.current });
+      try {
+        await reload();
+      } catch {
+        setMessage('動かしましたが、読み直せませんでした。あとで読み直してください');
+      }
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -74,7 +109,7 @@ export function Kanban({ config, rows, reload, fetcher }: KanbanProps) {
   };
 
   return (
-    <section aria-label={config.title} className="space-y-2">
+    <section aria-label={config.title} aria-busy={busy} className="space-y-2">
       {message && (
         <p role="alert" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">{message}</p>
       )}
@@ -98,32 +133,34 @@ export function Kanban({ config, rows, reload, fetcher }: KanbanProps) {
               {items.map((row) => {
                 const targets = allowedLanes(config, row);
                 const state = String(row[config.groupBy] ?? '');
+                const moving = pending.has(keyOf(row)) && !pending.get(keyOf(row))!.settledOn;
                 return (
                   <div key={String(keyOf(row))} role="listitem">
-                  <article
-                    draggable={targets.length > 0}
-                    onDragStart={onDragStart(row)}
-                    className={`rounded border border-gray-200 bg-white p-2 text-sm shadow-sm ${targets.length ? 'cursor-grab' : ''}`}
-                  >
-                    {config.cardColumns.map((c) => (
-                      <div key={c.name} className="truncate" title={c.label}>{String(row[c.name] ?? '')}</div>
-                    ))}
-                    {lane.states.length > 1 && (
-                      <span className="mt-1 inline-block rounded bg-gray-200 px-1.5 text-xs text-gray-700">{config.stateLabels[state] ?? state}</span>
-                    )}
-                    {targets.length > 0 && (
-                      <select
-                        aria-label="移す先"
-                        value=""
-                        disabled={busy}
-                        onChange={(e) => { if (e.target.value) void moveTo(row, e.target.value); }}
-                        className="mt-2 block w-full rounded border border-gray-300 px-1 py-0.5 text-xs"
-                      >
-                        <option value="">移す先…</option>
-                        {targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-                      </select>
-                    )}
-                  </article>
+                    <article
+                      draggable={targets.length > 0}
+                      onDragStart={onDragStart(row)}
+                      aria-busy={moving}
+                      className={`rounded border border-gray-200 bg-white p-2 text-sm shadow-sm ${targets.length ? 'cursor-grab' : ''} ${moving ? 'opacity-60' : ''}`}
+                    >
+                      {config.cardColumns.map((c) => (
+                        <div key={c.name} className="truncate" title={c.label}>{String(row[c.name] ?? '')}</div>
+                      ))}
+                      {lane.states.length > 1 && (
+                        <span className="mt-1 inline-block rounded bg-gray-200 px-1.5 text-xs text-gray-700">{config.stateLabels[state] ?? state}</span>
+                      )}
+                      {targets.length > 0 && (
+                        <select
+                          aria-label="移す先"
+                          value=""
+                          disabled={busy}
+                          onChange={(e) => { if (e.target.value) void moveTo(row, e.target.value); }}
+                          className="mt-2 block w-full rounded border border-gray-300 px-1 py-0.5 text-xs"
+                        >
+                          <option value="">移す先…</option>
+                          {targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                        </select>
+                      )}
+                    </article>
                   </div>
                 );
               })}

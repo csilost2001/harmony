@@ -109,7 +109,7 @@ describe("カンバンの生成の材料 (#1636)", () => {
     delete kanban(d).keyColumn;
     const [p] = buildKanbanPlans(d);
     expect(p.problems.filter((x) => x.severity === "error")).toHaveLength(1);
-    expect(p.problems[0].message).toContain("keyColumn");
+    expect(p.problems.find((x) => x.severity === "error")!.message).toContain("keyColumn");
   });
 
   it("状態の無い列は error (Nit 2)", () => {

@@ -74,3 +74,6 @@
 .vd-kanban-plan { margin-top: 8px; }
 .vd-kanban-moves { margin: 0 0 6px; padding-left: 18px; font-size: 0.8rem; color: var(--hm-fg); }
 .vd-kanban-call { margin-left: 6px; font-size: 0.76rem; color: var(--hm-fg-2); }
+.vd-kanban-order { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 4px; font-size: 0.76rem; color: var(--hm-fg-2); }
+.vd-kanban-order-item { display: inline-flex; align-items: center; gap: 2px; }
+.vd-kanban-lane-ops { white-space: nowrap; }

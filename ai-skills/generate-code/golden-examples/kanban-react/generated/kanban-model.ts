@@ -94,7 +94,28 @@ export function buildMoveRequest(config: Pick<KanbanConfig, 'keyColumn' | 'versi
   return { method, url, body: rest };
 }
 
-/** 行の状態を変えた写し (すぐ動かす表示と、失敗で戻すのに使う) */
-export function withState(config: KanbanConfig, rows: readonly KanbanRow[], key: unknown, state: string): KanbanRow[] {
-  return rows.map((r) => (r[config.keyColumn] === key ? { ...r, [config.groupBy]: state } : r));
+/** 条件の式 (state-machine の guardExpression) が偽のときの 409 の code。版のぶつかりと分けて知らせる */
+export const GUARD_FAILED_CODE = 'TRANSITION_GUARD_FAILED';
+
+/**
+ * 呼び出しの失敗の知らせ方。body は応答の JSON (読めなければ null)。
+ * - 409 で code が TRANSITION_GUARD_FAILED: 条件に合わない (読み直さない。本文の message を添える)
+ * - ほかの 409 (CONCURRENT_UPDATE・INVALID_STATE_TRANSITION・版の食い違いの code など): ほかの人か処理が先に動かした (読み直す)
+ * - それ以外: 状態の番号と本文の message
+ */
+export function describeMoveFailure(status: number, body: unknown): { message: string; reload: boolean } {
+  const b = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+  const detail = typeof b.message === 'string' && b.message ? `: ${b.message}` : '';
+  if (status === 409 && b.code === GUARD_FAILED_CODE) return { message: `条件に合わないので動かせません${detail}`, reload: false };
+  if (status === 409) return { message: 'ほかの人か処理に先に動かされました。読み直しました', reload: true };
+  return { message: `動かせませんでした (${status})${detail}`, reload: false };
+}
+
+/** 動かしている途中の仮の状態 (鍵 → 先の状態) を、最新の行に重ねる。届いた行は消さない */
+export function withOverrides(config: KanbanConfig, rows: readonly KanbanRow[], overrides: ReadonlyMap<unknown, string>): KanbanRow[] {
+  if (!overrides.size) return [...rows];
+  return rows.map((r) => {
+    const key = r[config.keyColumn];
+    return overrides.has(key) ? { ...r, [config.groupBy]: overrides.get(key)! } : r;
+  });
 }

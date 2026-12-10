@@ -142,7 +142,7 @@ export function KanbanSection({ viewDefinition, columnNames, isReadonly, updateW
 
       {k && (
         <>
-          <h4 className="vd-kanban-subtitle">列 (1 列に複数の状態をまとめられます。無ければ状態 1 つにつき 1 列)</h4>
+          <h4 className="vd-kanban-subtitle">列 (1 列に複数の状態をまとめられます。無ければ状態 1 つにつき 1 列。列の中の順は、落としたときに先にする状態の順)</h4>
           {(k.lanes ?? []).length > 0 && (
             <table className="vd-editor-sub-table" aria-label="カンバンの列">
               <thead><tr><th>見出し</th><th>id</th><th>まとめる状態</th><th>操作</th></tr></thead>
@@ -160,15 +160,40 @@ export function KanbanSection({ viewDefinition, columnNames, isReadonly, updateW
                             <input type="checkbox" aria-label={`列 ${li + 1} に ${s.label}`} checked={lane.states.includes(s.name)} disabled={isReadonly}
                               onChange={(e) => setLane(li, (l) => {
                                 const on = e.target.checked;
-                                l.states = on ? states.map((x) => x.name).filter((n) => n === s.name || l.states.includes(n)) : l.states.filter((n) => n !== s.name);
+                                // 書いた順を保つ (チェックした状態は後ろへ足す。列の中の順は、落としたときの先の選び方に効く)
+                                l.states = on ? [...l.states.filter((n) => n !== s.name), s.name] : l.states.filter((n) => n !== s.name);
                               })} />
                             {s.label}
                           </label>
                         ))}
                         {lane.states.filter((n) => !states.some((s) => s.name === n)).map((n) => <span key={n} className="vd-kanban-state vd-editor-issue--error">{n} (無い状態)</span>)}
                       </div>
+                      {lane.states.length > 1 && (
+                        <div className="vd-kanban-order" aria-label={`列 ${li + 1} の状態の順`}>
+                          <span className="vd-kanban-order-label">順:</span>
+                          {lane.states.map((n, si) => (
+                            <span key={n} className="vd-kanban-order-item">
+                              {si > 0 && (
+                                <button type="button" className="tbl-btn-icon" disabled={isReadonly} aria-label={`列 ${li + 1} の ${stateLabel(n)} を前へ`} title="前へ"
+                                  onClick={() => setLane(li, (l) => { const i = l.states.indexOf(n); if (i > 0) l.states.splice(i - 1, 2, l.states[i], l.states[i - 1]); })}>
+                                  <i className="bi bi-chevron-left" />
+                                </button>
+                              )}
+                              {stateLabel(n)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </td>
-                    <td>
+                    <td className="vd-kanban-lane-ops">
+                      <button type="button" className="tbl-btn-icon" title="上へ" aria-label={`列 ${li + 1} を上へ`} disabled={isReadonly || li === 0}
+                        onClick={() => set((kb) => { const ls = kb.lanes ?? []; [ls[li - 1], ls[li]] = [ls[li], ls[li - 1]]; })}>
+                        <i className="bi bi-arrow-up" />
+                      </button>
+                      <button type="button" className="tbl-btn-icon" title="下へ" aria-label={`列 ${li + 1} を下へ`} disabled={isReadonly || li === (k.lanes ?? []).length - 1}
+                        onClick={() => set((kb) => { const ls = kb.lanes ?? []; [ls[li], ls[li + 1]] = [ls[li + 1], ls[li]]; })}>
+                        <i className="bi bi-arrow-down" />
+                      </button>
                       <button type="button" className="tbl-btn-icon danger" title="列を消す" aria-label={`列 ${li + 1} を消す`} disabled={isReadonly}
                         onClick={() => set((kb) => { kb.lanes = (kb.lanes ?? []).filter((_, i) => i !== li); if (!kb.lanes.length) delete kb.lanes; })}>
                         <i className="bi bi-trash" />

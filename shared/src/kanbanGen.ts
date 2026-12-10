@@ -95,7 +95,7 @@ export function buildKanbanPlan(input: DesignDocInput, view: View): KanbanPlan |
     cardColumns: columns.filter((c) => ![groupBy, keyColumn, versionColumn].includes(str(c.name))).map((c) => ({ name: str(c.name), label: str(c.displayName) || str(c.name) })),
     lanes: [], unplacedStates: [], moves: [], problems,
   };
-  if (!sm) { err(`状態遷移「${smName}」(kanban.stateMachine) がありません`); return plan; }
+  if (!sm) { err(`状態遷移「${smName}」(kanban.stateMachine) がありません`); return dedupe(plan); }
 
   const states = recs(sm.states).map((s) => ({ name: str(s.name), label: str(s.label) || str(s.name) })).filter((s) => s.name);
   const stateByName = new Map(states.map((s) => [s.name, s] as const));
@@ -125,6 +125,7 @@ export function buildKanbanPlan(input: DesignDocInput, view: View): KanbanPlan |
         placed.set(n, str(l.label) || id);
         ls.push(s);
       }
+      if (!(Array.isArray(l.states) && l.states.length)) err(`列「${str(l.label) || id}」に状態がありません (1 つ以上の状態を選びます)`);
       plan.lanes.push({ id, label: str(l.label) || id, states: ls });
     }
     plan.unplacedStates = states.filter((s) => !placed.has(s.name)).map((s) => s.name);
@@ -137,40 +138,57 @@ export function buildKanbanPlan(input: DesignDocInput, view: View): KanbanPlan |
   // 動き: 人が起こせる遷移
   const transitions = recs(sm.transitions);
   const manual = transitions.filter((t) => t.manual === true);
-  if (!manual.length) { warn(`状態遷移「${smName}」に、人が起こせる遷移 (manual: true) がありません。カードを引いて動かせません`); return plan; }
+  if (!manual.length) { warn(`状態遷移「${smName}」に、人が起こせる遷移 (manual: true) がありません。カードを引いて動かせません`); return dedupe(plan); }
   const flowById = new Map(input.flows.map((f) => [f.meta.id, f] as const));
   const move = isRecord(k.moveAction) ? k.moveAction : undefined;
-  const chosen = new Map<string, { t: Rec; index: number }>();
+  // 列をまたぐ人の遷移ごとに呼び先を決める。カンバンから渡せない必須の入力がある遷移は、入力の画面から起こすもので、動きから外す (info)
+  type Cand = { t: Rec; from: string; to: string; lane: string; index: number; call: KanbanCallPlan | null };
+  const cands: Cand[] = [];
   for (const t of manual) {
     const from = str(t.from), to = str(t.to);
     const lf = laneOf.get(from), lt = laneOf.get(to);
     if (!lf || !lt) { if (stateByName.has(from) && stateByName.has(to)) info(`遷移「${str(t.trigger)}」(${from} → ${to}) は、元か先の状態がどの列にも無いので、カンバンでは動かせません`); continue; }
     if (lf.id === lt.id) continue; // 同じ列の中の動きは、引いて表せない
-    const key = `${from}\u0000${lt.id}`;
-    const prev = chosen.get(key);
-    if (!prev || lt.index < prev.index) chosen.set(key, { t, index: lt.index });
-  }
-  for (const t of manual) {
-    const from = str(t.from), to = str(t.to);
-    const lt = laneOf.get(to);
-    if (!lt || chosen.get(`${from}\u0000${lt.id}`)?.t !== t) continue;
     const label = `遷移「${str(t.trigger)}」(${from} → ${to})`;
     const pid = str(t.processFlowId) || str(move?.processFlowId);
     const aid = str(t.processFlowId) ? str(t.actionId) : str(move?.actionId);
     let call: KanbanCallPlan | null = null;
     if (!pid) err(`${label} に処理フロー (processFlowId) が無く、moveAction もありません。カードを落としたときに呼ぶ所がありません`);
-    else call = resolveCall(input, flowById.get(pid), pid, aid, label, to, !str(t.processFlowId), { keyColumn, versionColumn, st }, err, warn);
-    plan.moves.push({ from, to, lane: lt.id, trigger: str(t.trigger), call });
+    else {
+      const r = resolveCall(flowById.get(pid), pid, aid, label, to, !str(t.processFlowId), { keyColumn, versionColumn, st }, err, warn);
+      if (r && "needsInput" in r) { info(`${label} は、呼び先の必須の入力「${r.needsInput.join("・")}」をカンバンからは渡せない (渡せるのは 鍵・先の状態・版 だけ) ので、カンバンでは動かせません。入力の画面から起こします`); continue; }
+      call = r;
+    }
+    cands.push({ t, from, to, lane: lt.id, index: lt.index, call });
+  }
+  // (元の状態, 落とす列) ごとに、列の状態の順で最初のもの。2 つ目からは使わない (info)
+  const chosen = new Map<string, Cand>();
+  for (const c of cands) {
+    const key = `${c.from}\u0000${c.lane}`;
+    const prev = chosen.get(key);
+    if (!prev || c.index < prev.index) chosen.set(key, c);
+  }
+  for (const c of cands) {
+    const win = chosen.get(`${c.from}\u0000${c.lane}`)!;
+    if (win !== c) { info(`遷移「${str(c.t.trigger)}」(${c.from} → ${c.to}) は、同じ列へ先に ${win.from} → ${win.to} があるので、カンバンでは使いません (列の状態の順で前のものを使います)`); continue; }
+    plan.moves.push({ from: c.from, to: c.to, lane: c.lane, trigger: str(c.t.trigger), call: c.call });
   }
   if (move && !manual.some((t) => !str(t.processFlowId))) info("moveAction は、処理フローを持たない人の遷移が無いので使いません");
+  return dedupe(plan);
+}
+
+/** 同じ誤り (同じ呼び先の誤りが動きの数だけ出るもの) は 1 件にまとめる */
+function dedupe(plan: KanbanPlan): KanbanPlan {
+  const seen = new Set<string>();
+  plan.problems.splice(0, plan.problems.length, ...plan.problems.filter((p) => { const k = `${p.severity}\u0000${p.message}`; if (seen.has(k)) return false; seen.add(k); return true; }));
   return plan;
 }
 
 function resolveCall(
-  input: DesignDocInput, f: DocFlow | undefined, pid: string, aid: string, label: string, to: string, viaMove: boolean,
+  f: DocFlow | undefined, pid: string, aid: string, label: string, to: string, viaMove: boolean,
   ctx: { keyColumn: string | null; versionColumn: string | null; st: ReturnType<typeof stateTableOf> },
   err: (m: string) => void, warn: (m: string) => void,
-): KanbanCallPlan | null {
+): KanbanCallPlan | { needsInput: string[] } | null {
   const where = viaMove ? `moveAction の処理フロー「${f?.meta.name ?? pid}」` : `${label} の処理フロー「${f?.meta.name ?? pid}」`;
   if (!f) { err(`${viaMove ? "moveAction" : label} の処理フロー「${pid}」がありません`); return null; }
   const action = findAction(f, aid);
@@ -179,7 +197,7 @@ function resolveCall(
   if (!route?.path || !route.method) { err(`${where} のアクションに httpRoute (method・path) が無いので、画面から呼べません`); return null; }
   const inputs = action.inputs ?? [];
   const has = (n: string) => inputs.some((i) => i.name === n);
-  if (!ctx.keyColumn) { err(`カードの行を指す鍵の列 (kanban.keyColumn) がありません。${label} の呼び出しに渡せません`); return null; }
+  if (!ctx.keyColumn) { err("カードの行を指す鍵の列 (kanban.keyColumn) がありません。動かす呼び出しに行の鍵を渡せません"); return null; }
   const pkCands = ctx.st?.primaryKey ? primaryKeyInputCandidates(ctx.st.table, ctx.st.primaryKey) : [];
   const keyInput = [ctx.keyColumn, ...pkCands].find(has);
   if (!keyInput) { err(`${where} に、行の鍵を受ける入力 (${[...new Set([ctx.keyColumn, ...pkCands])].join(" / ")} のどれか) がありません`); return null; }
@@ -198,7 +216,10 @@ function resolveCall(
   }
   const given = new Set([keyInput, toInput, versionInput].filter(Boolean) as string[]);
   const missing = inputs.filter((i) => i.required === true && !given.has(i.name)).map((i) => i.name);
-  if (missing.length) { err(`${where} の必須の入力「${missing.join("・")}」を、カンバンからは渡せません (渡せるのは 鍵・先の状態・版 だけ)。${label} は動かせません`); return null; }
+  if (missing.length) return { needsInput: missing };
+  // パスの :名前 は、渡す入力で埋める。渡さない名前があると空のまま呼んでしまう
+  const unfilled = [...route.path.matchAll(/:([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]).filter((n) => !given.has(n));
+  if (unfilled.length) { err(`${where} の httpRoute.path の ${unfilled.map((n) => `:${n}`).join("・")} を、カンバンからは埋められません (埋められるのは 鍵・先の状態・版 の入力だけ)`); return null; }
   return { processFlowId: pid, actionId: str(action.id), method: route.method.toUpperCase(), path: route.path, keyInput, toInput, versionInput };
 }
 

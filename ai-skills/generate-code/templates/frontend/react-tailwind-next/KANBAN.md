@@ -51,13 +51,15 @@ export function BoardScreen() {
 | 引いて落とす | 落とせるのは、いまの状態からその列へ、人が起こせる遷移 (`manual`) があるときだけ (`dragover` を受けない列には落ちない) |
 | 「移す先」 | 触れる端末とキーボード用。カードごとに、落とせる列だけを並べる。落とせる列が無いカードには出さない (引けない) |
 | 呼び出し | `httpRoute` の method と path。パスの `:名前` は入力の値で埋め、残り (先の状態・版) は JSON の本文 (GET / DELETE は問い合わせの文字列) |
-| 成功 | すぐ動かして見せたまま、`reload()` で読み直す (新しい版を読む) |
-| 409 | 元の列に戻し、「ほかの人か処理に先に動かされました。読み直しました」と出して `reload()` |
-| ほかの失敗 | 元の列に戻し、「動かせませんでした (<状態の番号>)」と出す (読み直さない) |
+| 動かしている途中 | 仮の状態 (鍵 → 先の状態) を最新の `rows` に重ねて見せる (途中で届いた `rows` も出す)。呼び出しは 1 つずつで、途中でほかのカードを落とすと「動かしている途中です」と出して呼ばない |
+| 成功 | 動かして見せたまま `reload()` で読み直す (新しい版を読む)。新しい `rows` が届くまで仮の状態を残す。読み直しが失敗しても戻さず「読み直せませんでした」とだけ出す |
+| 409 (`code` が `TRANSITION_GUARD_FAILED`) | 仮の状態を消し、「条件に合わないので動かせません: <本文の message>」と出す (読み直さない) |
+| ほかの 409 | 仮の状態を消し、「ほかの人か処理に先に動かされました。読み直しました」と出して `reload()` |
+| ほかの失敗 | 仮の状態を消し、「動かせませんでした (<状態の番号>): <本文の message>」と出す (読み直さない) |
 | 幅 | 携帯の幅では列を縦に並べる (`flex-col`)、`md` 以上で横 (`md:flex-row`、はみ出す分は横に送る) |
 
 ## サーバの側 (処理フローの生成。SKILL.md Step 3-A)
 
-- 呼び先のアクション (遷移の `processFlowId`、または `kanban.moveAction`) は、ふつうの処理フローとして生成する。版が合わなければ 409 を返す (例: `UPDATE ... WHERE id = @inputs.id AND version = @inputs.version` の `affectedRowsCheck` → `409-conflict`)
+- 呼び先のアクション (遷移の `processFlowId`、または `kanban.moveAction`) は、ふつうの処理フローとして生成する。版が合わなければ 409 を返す (例: `UPDATE ... WHERE id = @inputs.id AND version = @inputs.version` の `affectedRowsCheck` → `409-conflict`)。失敗の本文は JSON の `{ code, message }` (部品が `code` で知らせ方を分け、`message` を添える)
 - 人でない遷移を断る (403) のは呼び先の処理フローの工程 (harbor の `card-transition` の `agentOnlyTransition`)。画面が落とせないのは見た目の決まりで、守りではない
 - 状態のカラムの更新は、状態遷移の store を通す (STATE_MACHINE.md)。遷移の表に無い動き・条件の式が偽の動きは 409
