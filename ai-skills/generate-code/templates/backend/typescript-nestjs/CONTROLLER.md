@@ -125,7 +125,9 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.useGlobalPipes(new ValidationPipe({ transform: true, forbidUnknownValues: false }));
-  await app.listen(Number(process.env.PORT ?? 3000));
+  // 待ち受ける口と番号は配置の環境の値で決める (#1649)。HOST が無ければ今までどおり (全部の口)。コンテナの雛形は HOST=0.0.0.0 を渡し、外への公開を 127.0.0.1 に絞る
+  const port = Number(process.env.PORT ?? 3000);
+  await (process.env.HOST ? app.listen(port, process.env.HOST) : app.listen(port));
 }
 void bootstrap();
 ```

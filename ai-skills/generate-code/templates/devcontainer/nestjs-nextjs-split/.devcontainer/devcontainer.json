@@ -1,0 +1,63 @@
+{
+  "name": "App Dev (NestJS server + Next.js web)",
+  "dockerComposeFile": "compose.yml",
+  "service": "dev",
+  "runServices": ["dev", "harmony"],
+  "workspaceFolder": "/workspaces/app",
+  "shutdownAction": "stopCompose",
+
+  "features": {
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1.0": {},
+    "ghcr.io/devcontainers/features/copilot-cli:1.1.2": {}
+  },
+
+  "forwardPorts": [5179, 3000, 3001],
+  "portsAttributes": {
+    "5179": { "label": "Harmony (設計)", "onAutoForward": "notify" },
+    "3000": { "label": "Frontend (Next.js)", "onAutoForward": "notify" },
+    "3001": { "label": "Backend (NestJS)", "onAutoForward": "notify" }
+  },
+
+  "mounts": [
+    "source=${localEnv:HOME}/.agent-containers/${localWorkspaceFolderBasename}/.claude,target=/home/node/.claude,type=bind,consistency=cached",
+    "source=${localEnv:HOME}/.agent-containers/${localWorkspaceFolderBasename}/.codex,target=/home/node/.codex,type=bind,consistency=cached",
+    "source=${localEnv:HOME}/.agent-containers/${localWorkspaceFolderBasename}/.copilot,target=/home/node/.copilot,type=bind,consistency=cached",
+    "source=${localEnv:HOME}/.config/gh,target=/home/node/.config/gh,type=bind,consistency=cached"
+  ],
+
+  "onCreateCommand": "sudo chown -R node:node /home/node/.claude /home/node/.codex /home/node/.copilot /home/node/.config/gh",
+
+  // @orm prisma
+  "postCreateCommand": "([ -f server/package.json ] && (cd server && npm install) || true) && ([ -f web/package.json ] && (cd web && npm install) || true) && ([ -f server/prisma/schema.prisma ] && (cd server && npx prisma generate) || true) && npm install -g @openai/codex && ([ -f ~/.claude/.config.json ] || echo '{}' > ~/.claude/.config.json) && (npx -y -p @playwright/mcp@latest playwright install --with-deps chromium || echo 'Playwright のブラウザを入れられませんでした。ネットにつながってから npx -y -p @playwright/mcp@latest playwright install --with-deps chromium を実行してください')",
+  // @end-orm
+  // @orm typeorm
+  "postCreateCommand": "([ -f server/package.json ] && (cd server && npm install) || true) && ([ -f web/package.json ] && (cd web && npm install) || true) && npm install -g @openai/codex && ([ -f ~/.claude/.config.json ] || echo '{}' > ~/.claude/.config.json) && (npx -y -p @playwright/mcp@latest playwright install --with-deps chromium || echo 'Playwright のブラウザを入れられませんでした。ネットにつながってから npx -y -p @playwright/mcp@latest playwright install --with-deps chromium を実行してください')",
+  // @end-orm
+
+  "postStartCommand": "(npx -y -p @playwright/mcp@latest playwright install chromium >/dev/null 2>&1 || echo 'Playwright のブラウザを入れられませんでした。ネットにつながってから npx -y -p @playwright/mcp@latest playwright install chromium を実行してください')",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "bradlc.vscode-tailwindcss",
+        // @orm prisma
+        "Prisma.prisma",
+        // @end-orm
+        "anthropic.claude-code"
+      ],
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash",
+        "files.eol": "\n"
+      }
+    }
+  },
+
+  "remoteUser": "node",
+
+  "containerEnv": {
+    "DISABLE_AUTOUPDATER": "1"
+  }
+}

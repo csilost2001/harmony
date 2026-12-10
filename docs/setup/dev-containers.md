@@ -554,7 +554,7 @@ Dev Containers の image を CI でも使うと、ローカル / CI 完全一致
 
 本 doc は **Harmony 本体** (Harnize Harmony 自身の開発環境) の Dev Containers 設定について解説する。
 
-`/generate-code` skill が出力する**業務アプリ**には、同じ思想 (pre-build しない、MS 公式 base image + features 構成) で `.devcontainer/devcontainer.json` + `Dockerfile` + `docker-compose.yml` を同梱する (#1048)。techStack 4 組合せ (spring-boot × thymeleaf / nextjs、nestjs × thymeleaf / nextjs) のテンプレが `ai-skills/generate-code/templates/devcontainer/` 配下に配置されており、`/generate-code` 実行時に techStack を判定して該当テンプレをコピー出力する。詳細は [`SKILL.md` Step 5.5](../../ai-skills/generate-code/SKILL.md) を参照。
+`/generate-code` skill が出力する**業務アプリ**には、同じ思想 (pre-build しない、MS 公式 base image + features 構成) で `.devcontainer/devcontainer.json` + `Dockerfile` + `docker-compose.yml` を同梱する (#1048)。techStack の組合せ (spring-boot × thymeleaf / nextjs、nestjs × thymeleaf / nextjs。nestjs × nextjs は server と web が別の `package.json` の形 `nestjs-nextjs-split` もある) のテンプレが `ai-skills/generate-code/templates/devcontainer/` 配下に配置されており、`/generate-code` 実行時に techStack を判定して該当テンプレをコピー出力する。詳細は [`SKILL.md` Step 5.5](../../ai-skills/generate-code/SKILL.md) を参照。
 
 **`<出力先>` の運用想定**: `/generate-code <id> <出力先>` の `<出力先>` は **業務アプリ project root** を指す (project-root model)。Harmony 利用者は意味のある folder 名 (例: `~/projects/retail-app/`) を独立した project root として作り、それを `<出力先>` に指定して VS Code / Dev Container で開く。`examples/<id>/generated/<techStack>/` は Harmony 同梱サンプル / dogfood 参照物であり、常用の project root として開く運用は想定しない (`${localWorkspaceFolderBasename}` が `generated` で衝突するため)。詳細は [`SKILL.md` Step 5.5](../../ai-skills/generate-code/SKILL.md) の「出力先の運用想定 (project-root model)」を参照。設定駆動 (`harmony.json` の `outputDir` 等) は [#1116](https://github.com/csilost2001/harmony/issues/1116) で検討中。
 
@@ -569,7 +569,7 @@ Harmony は Node と npm を **常に最新の LTS** にそろえる (#1571)。�
 | `.devcontainer/base/Dockerfile` | `FROM ...typescript-node:<新>-trixie`。続けて上の「更新手順」で `publish-dev-image` に新しい版 (例: 0.5) を出す |
 | `.devcontainer/Dockerfile` (overlay) | `FROM ...harmony-devcontainer-base:<新しい版>`。**ghcr への公開が先** (公開前に merge すると、利用者の Dev Containers が build できない) |
 | `Dockerfile` (配布用) | build / runtime 両方の `node:<新>-alpine` |
-| `ai-skills/generate-code/templates/devcontainer/` の 4 組 | compose の `typescript-node:<新>`、各 `Dockerfile` の `node:<新>-alpine`、spring の 2 組は `devcontainer.json` の `features/node:1` の `version`。あわせて `ai-skills/generate-code/SKILL.md` の表と構成の説明 |
+| `ai-skills/generate-code/templates/devcontainer/` の 5 組 | compose の `typescript-node:<新>`、各 `Dockerfile` の `node:<新>-alpine`、spring の 2 組は `devcontainer.json` の `features/node:1` の `version`。あわせて `ai-skills/generate-code/SKILL.md` の表と構成の説明 |
 | 資料 | この文書・`wsl2-native.md`・`distribution-roadmap.md`・`frontend/README.md`・`docs-site/README.md` の Node の記述 |
 
 そのあと `npm run check`・回帰 E2E・配布 image の smoke (`bash scripts/smoke-harmony-compose.sh local`) を通す。ホストの nvm も `nvm install <新>` と `nvm alias default <新>` で上げ、VS Code を開き直す ([`wsl2-native.md`](./wsl2-native.md))。

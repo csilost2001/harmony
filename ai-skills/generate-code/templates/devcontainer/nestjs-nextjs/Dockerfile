@@ -16,11 +16,17 @@ RUN mkdir -p public .next data
 RUN npx prisma generate 2>/dev/null || true
 # @end-orm
 RUN npm run build
-RUN npx next build 2>/dev/null || true
+# 画面の /api/* の渡し先は、build のときに決まる (next.config の rewrites が process.env.API_URL を読む)
+ARG API_URL=http://127.0.0.1:3001
+ENV API_URL=$API_URL
+# 画面の設定は next.config.mjs (.js も可)。TypeScript の設定は断る: 本番の npm ci --omit=dev では typescript が入らず、next start が読めない
+RUN for f in next.config.ts next.config.mts next.config.cts; do test ! -e "$f" || { echo "$f は使えません。next.config.mjs に書き直してください (本番の依存に typescript が無く、next start が読めないため)" >&2; exit 1; }; done
+RUN npx next build
 
 FROM node:26-alpine
 WORKDIR /app
-COPY --from=builder /build/package*.json ./
+# next.config は .mjs / .js (無くてもよい。package*.json があるので COPY は失敗しない)
+COPY --from=builder /build/package*.json /build/next.config.* ./
 RUN npm ci --omit=dev
 COPY --from=builder /build/dist ./dist
 COPY --from=builder /build/.next ./.next

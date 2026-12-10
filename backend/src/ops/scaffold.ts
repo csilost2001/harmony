@@ -33,8 +33,8 @@ export function defaultTemplatesRoot(env: NodeJS.ProcessEnv = process.env): stri
   return path.join(findDocsRoot(env) ?? PROJECT_ROOT, TEMPLATES_REL);
 }
 
-/** generate-code の表 (backend.framework × frontend.library → 雛形のフォルダ) と同じ 4 つ */
-export const SCAFFOLD_COMBOS = ["spring-boot-thymeleaf", "spring-boot-nextjs", "nestjs-thymeleaf", "nestjs-nextjs"] as const;
+/** generate-code の表 (backend.framework × frontend.library → 雛形のフォルダ) の 4 つと、server と web が別の package.json の形 (nestjs-nextjs-split) */
+export const SCAFFOLD_COMBOS = ["spring-boot-thymeleaf", "spring-boot-nextjs", "nestjs-thymeleaf", "nestjs-nextjs", "nestjs-nextjs-split"] as const;
 export type ScaffoldCombo = (typeof SCAFFOLD_COMBOS)[number];
 const isCombo = (v: unknown): v is ScaffoldCombo => typeof v === "string" && (SCAFFOLD_COMBOS as readonly string[]).includes(v);
 
@@ -124,8 +124,27 @@ export async function loadTemplate(combo: ScaffoldCombo, outDir: string, templat
   } catch { return null; }
 }
 
-/** harmony.json の techStack (backend.framework × frontend.library) から、雛形の組合せ。決まらなければ null */
-export async function comboFromTechStack(root: string): Promise<ScaffoldCombo | null> {
+/**
+ * server と web がそれぞれ自分の lock を持つ別々の形か。出力先の server/ と web/ の両方に package.json と package-lock.json があること。
+ * npm workspaces の形 (ワークスペースのルートか出力先の package.json に workspaces。lock がルートだけ) は違う (雛形の Dockerfile は server/ と web/ のそれぞれで npm ci する)。
+ * ワークスペースの外を指す symlink は「無い」とする
+ */
+async function isSplitLayout(root: string, outDir: string): Promise<boolean> {
+  for (const rel of new Set(["package.json", path.join(outDir, "package.json")])) {
+    const text = await readApp(root, rel);
+    if (text !== null && hasWorkspaces(text)) return false;
+  }
+  for (const rel of ["server/package.json", "server/package-lock.json", "web/package.json", "web/package-lock.json"]) {
+    if (!(await hasAppFile(root, path.join(outDir, rel)))) return false;
+  }
+  return true;
+}
+const hasWorkspaces = (packageJson: string): boolean => {
+  try { const v: unknown = JSON.parse(packageJson); return isRecord(v) && v.workspaces !== undefined; } catch { return false; }
+};
+
+/** harmony.json の techStack (backend.framework × frontend.library) から、雛形の組合せ。決まらなければ null。nestjs-nextjs は、出力先の形が server / web に分かれていれば nestjs-nextjs-split (techStack では表せないので、ファイルで見る) */
+export async function comboFromTechStack(root: string, outDir = "."): Promise<ScaffoldCombo | null> {
   try {
     const hj: unknown = JSON.parse(await fs.readFile(path.join(root, "harmony.json"), "utf-8"));
     const ts = isRecord(hj) && isRecord(hj.techStack) ? hj.techStack : null;
@@ -133,7 +152,9 @@ export async function comboFromTechStack(root: string): Promise<ScaffoldCombo | 
     const lib = isRecord(ts?.frontend) ? String(ts.frontend.library ?? "").trim().toLowerCase() : "";
     const back = fw === "spring-boot" || fw === "nestjs" ? fw : null;
     const front = lib === "thymeleaf" ? "thymeleaf" : lib === "react" ? "nextjs" : null;
-    return back && front ? (`${back}-${front}` as ScaffoldCombo) : null;
+    if (!back || !front) return null;
+    const combo = `${back}-${front}` as ScaffoldCombo;
+    return combo === "nestjs-nextjs" && (await isSplitLayout(root, outDir)) ? "nestjs-nextjs-split" : combo;
   } catch { return null; }
 }
 
@@ -153,8 +174,8 @@ interface Resolved { summary: ScaffoldSummary; record: ScaffoldRecord | null; te
 
 async function resolve(root: string, templatesRoot: string): Promise<Resolved> {
   const { value: record, problems } = await scaffoldStore.read(root);
-  const combo = record?.combo ?? await comboFromTechStack(root);
   const outDir = record?.outDir ?? ".";
+  const combo = record?.combo ?? await comboFromTechStack(root, outDir);
   if (!combo) {
     const harmony = await usesHarmonyImage(root);
     return { summary: harmony
@@ -187,9 +208,16 @@ export function issuesOfSummary(s: ScaffoldSummary): SchemaIssue[] {
 async function computeScaffoldIssues(root: string, templatesRoot: string): Promise<SchemaIssue[]> {
   try { return issuesOfSummary(await scaffoldSummary(root, templatesRoot)); } catch { return []; /* 点検は、雛形が読めなくても止めない */ }
 }
-/** 点検のたびに雛形 7 ファイルと compose を読んで SHA-256 を取らないよう、設計のデータとルートの compose.yml が変わらないあいだは前の結果を使う (雛形そのものは Harmony の更新まで変わらない) */
-const composeSignature = async (root: string): Promise<string> => { const st = await fs.stat(path.join(root, ".devcontainer/compose.yml")); return `${st.size}:${Math.round(st.mtimeMs)}`; };
-const scaffoldIssuesMemo = memoizeBySignature((root: string) => computeScaffoldIssues(root, defaultTemplatesRoot()), composeSignature);
+/**
+ * 点検のたびに雛形の全ファイル (組合せにより 8〜9 個) と compose を読んで SHA-256 を取らないよう、次が変わらないあいだは前の結果を使う (雛形そのものは Harmony の更新まで変わらない):
+ * 設計のデータ・ルートの compose.yml・server/ と web/ の package-lock.json の有無 (記録の無いアプリの組合せが変わる)
+ */
+const scaffoldSignature = async (root: string): Promise<string> => {
+  const compose = await fs.stat(path.join(root, ".devcontainer/compose.yml")).then((st) => `${st.size}:${Math.round(st.mtimeMs)}`, () => "-");
+  const locks = await Promise.all(["server", "web"].map((d) => hasAppFile(root, `${d}/package-lock.json`)));
+  return `${compose}:${locks.map(Number).join("")}`;
+};
+const scaffoldIssuesMemo = memoizeBySignature((root: string) => computeScaffoldIssues(root, defaultTemplatesRoot()), scaffoldSignature);
 
 /** 設計の要確認 (info) に足す。該当しないワークスペースには何も出さない。雛形の置き場を指定したとき (試験) は覚えない */
 export async function collectScaffoldIssues(root: string, templatesRoot?: string): Promise<SchemaIssue[]> {
@@ -204,10 +232,10 @@ export interface RecordScaffoldInput { combo?: unknown; outDir?: unknown; skippe
 export async function recordScaffold(root: string, input: RecordScaffoldInput, actor = "AI", templatesRoot = defaultTemplatesRoot()): Promise<{ combo: ScaffoldCombo; outDir: string; templateVersion: string; recorded: number; skipped: string[] }> {
   const prev = (await scaffoldStore.read(root)).value;
   if (input.combo !== undefined && !isCombo(input.combo)) throw new Error(`combo は ${SCAFFOLD_COMBOS.join(" / ")} のどれかです`);
-  const combo = (input.combo as ScaffoldCombo | undefined) ?? prev?.combo ?? await comboFromTechStack(root);
-  if (!combo) throw new Error("雛形の組合せを決められません。combo を指定するか、harmony.json の techStack (backend.framework と frontend.library) を決めてください");
   if (input.outDir !== undefined && !isOutDir(input.outDir)) throw new Error(`outDir が正しくありません (ワークスペースからの安全な相対パスか "." で書いてください): ${String(input.outDir)}`);
   const outDir = (input.outDir as string | undefined) ?? prev?.outDir ?? ".";
+  const combo = (input.combo as ScaffoldCombo | undefined) ?? prev?.combo ?? await comboFromTechStack(root, outDir);
+  if (!combo) throw new Error("雛形の組合せを決められません。combo を指定するか、harmony.json の techStack (backend.framework と frontend.library) を決めてください");
   const tpl = await loadTemplate(combo, outDir, templatesRoot);
   if (!tpl) throw new Error(`雛形 (${combo}) が見つかりません`);
   const known = new Set(tpl.files.map((f) => f.template));
@@ -270,14 +298,24 @@ const GUIDE = [
   "7. .devcontainer/ のファイルを変えたときは、利用者に VS Code の「Dev Containers: Rebuild Container」を頼みます (変更は作り直すまで効きません)。problems に「DB のメジャー版が変わります」があるときは、頼む前に、既存の DB のデータをどうするか (dump して戻す・ボリュームを消す) を利用者に確かめます。「技術スタックの DB の版が…古いメジャー版です」のときは、ボリュームには触らず、先に techStack.database.version を確かめます。",
 ];
 
+/** ワークスペースの中の実体のパス。ワークスペースの外を指す symlink は null。無いときは throw */
+async function realInside(root: string, rel: string): Promise<string | null> {
+  const real = await fs.realpath(path.join(root, rel));
+  const base = await fs.realpath(root);
+  return real === base || real.startsWith(base + path.sep) ? real : null;
+}
 async function readApp(root: string, rel: string): Promise<string | null> {
   try {
-    const abs = path.join(root, rel);
-    const real = await fs.realpath(abs);
-    const base = await fs.realpath(root);
-    if (real !== base && !real.startsWith(base + path.sep)) return null; // ワークスペースの外を指す symlink は読まない
-    return lf(await fs.readFile(real, "utf-8"));
+    const real = await realInside(root, rel);
+    return real === null ? null : lf(await fs.readFile(real, "utf-8"));
   } catch { return null; }
+}
+/** 中身を読まずに、ワークスペースの中のファイルとして在るかだけを見る (lock は大きいので読まない) */
+async function hasAppFile(root: string, rel: string): Promise<boolean> {
+  try {
+    const real = await realInside(root, rel);
+    return real !== null && (await fs.stat(real)).isFile();
+  } catch { return false; }
 }
 
 /** 上限のバイト数で切る。日本語などの途中で切らないよう、切り口は文字の境界に寄せる (UTF-8 の後続バイトの手前まで戻る) */

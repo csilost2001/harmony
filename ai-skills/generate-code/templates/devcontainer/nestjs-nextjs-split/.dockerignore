@@ -1,0 +1,16 @@
+# image の build に持ち込まない物。host の node_modules は `npm ci` の結果を上書きし、
+# DB のファイル (sqlite)・秘密 (.env)・dev の作業物は image に入れない
+**/node_modules
+**/dist
+**/.next
+.git
+.tmp
+.devcontainer
+**/*.db
+**/*.db-journal
+data
+server/data
+**/.env
+**/.env.*
+# Next.js が build のときに読む公開の値 (NEXT_PUBLIC_*) は持ち込む。秘密は書かない (web の最後の image には残らない)
+!web/.env.production

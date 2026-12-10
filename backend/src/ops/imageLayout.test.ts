@@ -123,11 +123,11 @@ describe("smoke の script が image の中を確かめる", () => {
     expect(smoke).toMatch(/addEventListener\("close"/);
     expect(smoke).toContain("接続の直後に閉じられました");
   });
-  it("雛形の 4 組合せ × 7 ファイルが image にあることを確かめる (script の組合せとファイルが、コードの定義と同じ)", () => {
+  it("雛形の組合せ × 8 ファイルが image にあることを確かめる (script の組合せとファイルが、コードの定義と同じ)", () => {
     const combos = /for combo in ([^;]+); do/.exec(smoke)?.[1].trim().split(/\s+/);
     expect(combos).toEqual([...SCAFFOLD_COMBOS]);
     const files = /for f in ([^;]+); do/.exec(smoke)?.[1].trim().split(/\s+/) ?? [];
-    expect(files).toHaveLength(7);
+    expect(files).toHaveLength(8);
     for (const combo of SCAFFOLD_COMBOS) for (const f of files) expect(fs.existsSync(path.join(DEFAULT_TEMPLATES_ROOT, combo, f)), `${combo}/${f}`).toBe(true);
     expect(smoke).toContain("/app/ai-skills/generate-code/templates/devcontainer");
   });

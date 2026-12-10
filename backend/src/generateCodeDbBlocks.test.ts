@@ -20,7 +20,7 @@ import { DB_VERSION_TOKEN, applyDbVersion, dropEmptyComposeKeys, isUsableDbVersi
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TEMPLATES = path.join(REPO, "ai-skills/generate-code/templates/devcontainer");
-const COMBOS = ["nestjs-nextjs", "nestjs-thymeleaf"] as const;
+const COMBOS = ["nestjs-nextjs", "nestjs-nextjs-split", "nestjs-thymeleaf"] as const;
 const DBS = ["sqlite", "postgresql", "mysql"] as const;
 const ORMS = ["prisma", "typeorm"] as const;
 type Ctx = { db: string; orm: string; dbVersion?: string };
@@ -123,12 +123,12 @@ describe.each(COMBOS)("雛形 %s の DB ごとのブロック (#1560)", (combo) 
         expect(/condition: service_healthy/.test(prod)).toBe(hasDb);
         expect(/condition: service_healthy/.test(dev)).toBe(hasDb);
         if (db === "postgresql") {
-          expect(prod).toContain("postgresql://app:app@db:5432/app");
+          expect(prod).toContain("postgresql://app:${DB_PASSWORD}@db:5432/app");
           expect(dev).toContain("postgresql://app:app@db:5432/app");
           expect(prod).toContain("image: postgres:15");
         }
         if (db === "mysql") {
-          expect(prod).toContain("mysql://app:app@db:3306/app");
+          expect(prod).toContain("mysql://app:${DB_PASSWORD}@db:3306/app");
           expect(dev).toContain("mysql://app:app@db:3306/app");
           expect(prod).toContain("image: mysql:8");
         }
@@ -145,7 +145,7 @@ describe.each(COMBOS)("雛形 %s の DB ごとのブロック (#1560)", (combo) 
           expect(prod).not.toMatch(/^\s+DATABASE_URL:/m);
           expect(dev).not.toMatch(/^\s+DATABASE_URL:/m);
           expect(prod).not.toMatch(/^\s*volumes:\s*$/m);
-          expect(prod).not.toMatch(/^ {4}depends_on:/m);
+          expect(prod).not.toMatch(/^ {4}depends_on:\n {6}db:/m); // web が server を待つ depends_on (別の形) は残る
         }
       });
 
@@ -180,7 +180,7 @@ describe.each(COMBOS)("雛形 %s の DB ごとのブロック (#1560)", (combo) 
         expect(json.postCreateCommand.includes("prisma generate")).toBe(orm === "prisma");
         expect(json.postCreateCommand).toContain("npm install -g @openai/codex");
         expect(json.postCreateCommand).toContain("playwright install --with-deps chromium");
-        if (combo === "nestjs-nextjs") {
+        if (combo.startsWith("nestjs-nextjs")) {
           expect(json.customizations?.vscode?.extensions?.includes("Prisma.prisma")).toBe(orm === "prisma");
         }
       });
@@ -191,6 +191,7 @@ describe.each(COMBOS)("雛形 %s の DB ごとのブロック (#1560)", (combo) 
         try {
           fs.mkdirSync(path.join(dir, ".devcontainer"));
           fs.writeFileSync(path.join(dir, "Dockerfile"), "FROM scratch\n");
+          fs.writeFileSync(path.join(dir, ".env"), "DB_PASSWORD=test\n");
           for (const f of ["docker-compose.yml", ".devcontainer/compose.yml"]) {
             const file = path.join(dir, f);
             fs.writeFileSync(file, prune(f, read(combo, f), ctx));
@@ -347,5 +348,121 @@ describe("DB の版 (techStack.database.version) の置き換え (#1587)", () =>
     expect(resolveDbVersion("mysql", 8)).toBe("8");
     expect(resolveDbVersion("sqlite", "3")).toBeUndefined(); // DB サービスの無い DB は、指定があっても使わない
     expect(resolveDbVersion("sqlite", undefined)).toBeUndefined();
+  });
+});
+
+describe.each(["nestjs-nextjs", "nestjs-nextjs-split", "nestjs-thymeleaf", "spring-boot-nextjs", "spring-boot-thymeleaf"])("雛形 %s の本番の配置: DB のパスワードは .env から・公開は 127.0.0.1 だけ (#1649)", (combo) => {
+  const dbs = combo.startsWith("spring-") ? (["postgresql"] as const) : (["postgresql", "mysql", "sqlite"] as const);
+
+  describe.each(dbs)("database.type=%s", (db) => {
+    const compose = () => prune("docker-compose.yml", read(combo, "docker-compose.yml"), { db, orm: "prisma" });
+    const hasDb = db !== "sqlite";
+
+    it("パスワードを直に書かず、.env の DB_PASSWORD を読む。無ければ起動しない書き方にする", () => {
+      const out = compose();
+      expect(out).not.toMatch(/PASSWORD: ["']?app\b/);
+      expect(out).not.toMatch(/:\/\/app:app@/);
+      expect(out.includes("${DB_PASSWORD:?")).toBe(hasDb);
+    });
+
+    it("公開する番号はすべて 127.0.0.1 に絞る", () => {
+      const services = Object.values(asMap(asMap(parseYaml(compose())).services)).map(asMap);
+      const ports = services.flatMap((s) => (s.ports === undefined ? [] : Array.isArray(s.ports) ? s.ports : [s.ports])).map(String);
+      expect(ports.length).toBeGreaterThan(0);
+      for (const p of ports) expect(p).toMatch(/^\[?"127\.0\.0\.1:/);
+    });
+
+    it(".env.example は DB_PASSWORD を空で持つ (DB のある種類だけ)。値は書かない", () => {
+      const example = prune(".env.example", read(combo, ".env.example"), { db, orm: "prisma" });
+      expect(/^DB_PASSWORD=$/m.test(example)).toBe(hasDb);
+      expect(example).not.toMatch(/^[A-Z_]*PASSWORD=.+$/m);
+      expect(MARKER_LINE.test(example)).toBe(false);
+    });
+
+    it.skipIf(!dockerAvailable)("docker compose config: DB_PASSWORD が無ければ止まり、あれば通って、公開は 127.0.0.1 だけになる (docker があるときだけ)", () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harmony-compose-env-"));
+      try {
+        fs.writeFileSync(path.join(dir, "docker-compose.yml"), compose());
+        const env = { ...process.env, DB_PASSWORD: "", DATABASE_URL: "" };
+        delete (env as Record<string, string>).DB_PASSWORD;
+        const run = () => spawnSync("docker", ["compose", "-f", "docker-compose.yml", "config", "--format", "json"], { cwd: dir, encoding: "utf8", env });
+        const without = run();
+        if (hasDb) { expect(without.status).not.toBe(0); expect(without.stderr).toContain("DB_PASSWORD"); }
+        else expect(without.status, without.stderr).toBe(0);
+        fs.writeFileSync(path.join(dir, ".env"), "DB_PASSWORD=s3cretvalue\n");
+        const ok = run();
+        expect(ok.status, ok.stderr).toBe(0);
+        const config = JSON.parse(ok.stdout) as { services: Record<string, { ports?: Array<{ host_ip?: string }> }> };
+        const ports = Object.values(config.services).flatMap((s) => s.ports ?? []);
+        expect(ports.length).toBeGreaterThan(0);
+        for (const p of ports) expect(p.host_ip).toBe("127.0.0.1");
+        if (hasDb) expect(ok.stdout).toContain("s3cretvalue");
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+});
+
+describe("server と web が別の package.json の形 (nestjs-nextjs-split、#1649)", () => {
+  const dockerfile = (orm: string) => prune("Dockerfile", read("nestjs-nextjs-split", "Dockerfile"), { db: "postgresql", orm });
+  it.each(ORMS)("Dockerfile (orm=%s) は server / web / tools の段を持ち、それぞれの package.json から入れる", (orm) => {
+    const out = dockerfile(orm);
+    for (const stage of ["server", "web", "tools"]) expect(out).toMatch(new RegExp(`^FROM \\S+ AS ${stage}$`, "m"));
+    expect(out).toContain("COPY server/package*.json ./");
+    expect(out).toContain("COPY web/package*.json ./");
+  });
+  it("compose の server と web は、コンテナの中では 0.0.0.0 で待つ (server は HOST、web は Dockerfile の -H)", () => {
+    const services = asMap(asMap(parseYaml(prune("docker-compose.yml", read("nestjs-nextjs-split", "docker-compose.yml"), { db: "postgresql", orm: "prisma" }))).services);
+    expect(asMap(asMap(services.server).environment).HOST).toBe("0.0.0.0");
+    expect(asMap(asMap(services.web).build).target).toBe("web");
+    expect(dockerfile("prisma")).toContain('"-H", "0.0.0.0"');
+  });
+  it("devcontainer.json は server と web の両方で npm install する", () => {
+    const out = prune(".devcontainer/devcontainer.json", read("nestjs-nextjs-split", ".devcontainer/devcontainer.json"), { db: "postgresql", orm: "prisma" });
+    expect(out).toContain("cd server && npm install");
+    expect(out).toContain("cd web && npm install");
+    expect(out).toContain("cd server && npx prisma generate");
+  });
+});
+
+describe("nestjs-nextjs の本番は、API (app) と画面 (web) の 2 サービス (#1649)", () => {
+  const services = () => asMap(asMap(parseYaml(prune("docker-compose.yml", read("nestjs-nextjs", "docker-compose.yml"), { db: "postgresql", orm: "prisma" }))).services);
+  it("app は 3001、web は同じ image を next start で起動して 3000 を出す", () => {
+    const { app, web } = services();
+    expect(asMap(app).ports).toEqual(['"127.0.0.1:${BACKEND_PORT:-3001}:3001"']);
+    expect(asMap(web).ports).toEqual(['"127.0.0.1:${FRONTEND_PORT:-3000}:3000"']);
+    expect(asMap(web).command).toBe('["npx", "next", "start", "-H", "0.0.0.0", "-p", "3000"]');
+  });
+  it("/api/* の渡し先 (API_URL) は build の引数で app を指し、next build はその値で走り、失敗を握りつぶさない", () => {
+    const { app, web } = services();
+    for (const svc of [app, web]) expect(asMap(asMap(asMap(svc).build).args).API_URL).toBe("http://app:3001");
+    const dockerfile = read("nestjs-nextjs", "Dockerfile");
+    expect(dockerfile.indexOf("ENV API_URL=$API_URL")).toBeGreaterThan(-1);
+    expect(dockerfile.indexOf("ENV API_URL=$API_URL")).toBeLessThan(dockerfile.indexOf("RUN npx next build"));
+    expect(dockerfile).not.toMatch(/next build.*\|\| true/);
+    expect(dockerfile).toContain("/build/next.config.* ./");
+  });
+  it("next.config.ts は build で断る (本番の依存に typescript が無い)。.mjs と .js は通る", () => {
+    const line = read("nestjs-nextjs", "Dockerfile").split("\n").find((l) => l.startsWith("RUN for f in next.config.ts"))!;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harmony-nextconfig-"));
+    try {
+      const run = () => spawnSync("sh", ["-c", line.slice("RUN ".length)], { cwd: dir, encoding: "utf8" });
+      for (const ok of ["next.config.mjs", "next.config.js"]) fs.writeFileSync(path.join(dir, ok), "");
+      expect(run().status).toBe(0);
+      for (const bad of ["next.config.ts", "next.config.mts"]) {
+        fs.writeFileSync(path.join(dir, bad), "");
+        const r = run();
+        expect(r.status, bad).toBe(1);
+        expect(r.stderr).toContain("next.config.mjs");
+        fs.rmSync(path.join(dir, bad));
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it(".env.production は build に持ち込み、ほかの .env は持ち込まない", () => {
+    const lines = read("nestjs-nextjs", ".dockerignore").split("\n");
+    expect(lines.indexOf("!.env.production")).toBeGreaterThan(lines.indexOf(".env.*"));
   });
 });
