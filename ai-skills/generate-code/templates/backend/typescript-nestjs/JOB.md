@@ -14,6 +14,7 @@
 | `schedule.kind = manual` | 契機のデコレータを付けない。`run()` だけを持つ (別の処理や運用の手から呼ぶ) |
 | `schedule.kind = startup` (#1633) | クラスに `implements OnApplicationBootstrap`。`async onApplicationBootstrap() { await this.onSchedule(); }` (下の「起動のとき」)。デコレータと `@nestjs/schedule` は要らない |
 | `schedule.kind = stream` (#1632) | クラスに `implements OnApplicationBootstrap, OnApplicationShutdown`。土台 `SseStream` (`src/jobs/sse-stream.ts`) で流れにつなぎ続ける (下の「流れを受ける」)。デコレータと `@nestjs/schedule` は要らない。`retry` は使わない (流れのつなぎ直しは土台が受け持つ) |
+| `exclusionGroup` (#1645) | `<NAME>_LOCK` に `'group:<exclusionGroup>'` を足す (下の「重なりの単位」)。無ければ `['flow:<processFlowId>']` だけ |
 | `retry` | `const <NAME>_RETRY: RetryPolicy = { maxAttempts, backoff, intervalSeconds }` (`backoff` 省略は `'fixed'`、`intervalSeconds` 省略は `0`)。`retry` が無ければ `NO_RETRY` (1 回だけ) |
 | `processFlowId` | その処理フローの Service (SERVICE.md のクラス名) を constructor で受け、そのアクションのメソッドを呼ぶ。アクションが 1 つなら `execute`。複数なら、`httpRoute` を持たないアクション → 先頭のアクションの順に選び、選んだことをコメントに書く。引数の渡し方は下の「処理フローを呼ぶ文脈」。入力 (`inputs[]`) が要る処理フローは、必須の入力が無い形で呼べないので、生成を止めて知らせる (ジョブは入力を持たない。**stream だけは例外**で、届いた出来事の中身を入力として渡す。下の「流れを受ける」) |
 
@@ -29,13 +30,13 @@
 ジョブごとの `running` の印だけでは、同じ処理フローを呼ぶ別のジョブ (起動のときの 1 回と 30 秒の周回、周回と流れの受け取り) は重なる。そこで、処理フローを呼ぶ所は**すべて** `JobLock` を通す。
 
 - 鍵は処理フロー単位: `flow:<呼ぶ処理フローの processFlowId>`。ジョブが 1 つしか呼ばない処理フローでも同じ形にする (あとでジョブが増えても直さなくてよい)
-- **別の処理フローどうしも重ねたくないとき** (**仮・設計者の判断待ち**): それぞれの job-definition の `mappingHints.exclusionName` に同じ名前を書く。鍵に `name:<exclusionName>` を足す (処理フローの鍵は残す)。`mappingHints` だけで設計の意図を表すのは本来禁止なので (`generic-definition-layer.md` 4.1)、`constraints` にも「<相手のジョブ> と重ねない」と言葉で書く。正式な欄ができたら移す
-- 流れを受けるジョブは、`events[]` の受け手ごとに、その処理フローの鍵を使う (`exclusionName` があれば、どの受け手にも足す)
+- **別の処理フローどうしも重ねたくないとき**: job-definition の `exclusionGroup` (同時に動かさない組の名前。設計者承認 2026-12-10) に同じ名前を付けたジョブは、鍵に `group:<exclusionGroup>` を足す (処理フローの鍵は残す)。Java の `synchronized` と同じ考え
+- 流れを受けるジョブは、`events[]` の受け手ごとに、その処理フローの鍵を使う (`exclusionGroup` があれば、どの受け手にも足す)
 - **待つ (飛ばさない)**。起動のときのジョブは、先に動いている周回が終わってから自分の回を動かす (要求を受けるのは、その後)。流れの出来事も、捨てずに順に渡る
 - 鍵は **1 回の試行の間だけ**持つ (`runWithRetry` の中で `lock.run`)。再実行の間隔を待つあいだは、ほかのジョブに譲る
 - `JobLock` は生成物に 1 つ (見本 `src/jobs/job-lock.ts` をそのまま写す)。`JobsModule` の `providers` に入れる
 - 防ぐのは**ジョブどうし**の重なりだけ。同じ処理フローを HTTP の口や出来事の受け手 (`eventSubscribe`) からも呼ぶときは、この鍵は掛からない。それも重ねたくないなら、処理フローの中の DB の鍵で防ぐ (下の「複数台で動かすとき」と同じ方法)
-- 鍵を持ったまま、同じ鍵を待たない: 処理フローの中から、同じ処理フローを呼ぶ (または同じ `exclusionName` の) ジョブの `run()` を `await` しない。終わらなくなる
+- 鍵を持ったまま、同じ鍵を待たない: 処理フローの中から、同じ処理フローを呼ぶ (または同じ `exclusionGroup` の) ジョブの `run()` を `await` しない。終わらなくなる
 
 ## 処理フローを呼ぶ文脈 (#1645)
 
@@ -64,7 +65,7 @@
 `running` と `JobLock` はプロセスの中の印なので、アプリを複数台で動かすと、台の数だけ動く。生成のコードは、台をまたぐ鍵を持たない。設計・配置で次のどれかを選び、生成の報告で知らせる。
 
 1. **ジョブを動かすのは 1 台だけ**にする (一番単純)。ジョブを動かすプロセスを分けるか、ほかの台では `JobsModule` を読み込まない配置にする
-2. **処理フローの中で DB の鍵を取る**。PostgreSQL なら `transactionScope` の頭で `SELECT pg_advisory_xact_lock(hashtext('flow:<processFlowId>'))` (Prisma は `` tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))` ``。`$queryRaw` は戻り値の型 `void` を読めない)。transaction が終われば外れる。**あわせて、更新は条件つきの `UPDATE` (版・状態) にして 0 行を扱う** (鍵を待つ前に読んだ値は古いことがある。読むのは鍵を取った後にする)
+2. **処理フローの中で DB の鍵を取る** (**同時に動かさない組 (`exclusionGroup`) は台をまたがない**。処理フローはどの組に入るかを知らないため。組の排他を複数台で守るなら 1 か 3 にする)。PostgreSQL なら `transactionScope` の頭で `SELECT pg_advisory_xact_lock(hashtext('flow:<processFlowId>'))` (Prisma は `` tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))` ``。`$queryRaw` は戻り値の型 `void` を読めない)。transaction が終われば外れる。**あわせて、更新は条件つきの `UPDATE` (版・状態) にして 0 行を扱う** (鍵を待つ前に読んだ値は古いことがある。読むのは鍵を取った後にする)
 3. transaction に入らない工程 (外部システムの呼び出しなど) をまたいで守りたいときは、期限つきの借り (lease) の表を設計に足す (`name`・`owner`・`until`。取れたときだけ動き、期限で外れる)
 
 - `pg_advisory_lock` (transaction の外の鍵) は使わない。接続の使い回し (プール) では、取った接続と外す接続が同じとは限らない
@@ -81,7 +82,7 @@ import { JobLock } from './job-lock';
 // 処理フローが @identity.* を読むときだけ: import { systemContext } from '../common/caller-context';
 
 export const {{NAME}}_RETRY: RetryPolicy = { maxAttempts: {{retry.maxAttempts}}, backoff: '{{retry.backoff}}', intervalSeconds: {{retry.intervalSeconds}} };
-export const {{NAME}}_LOCK = ['flow:{{processFlowId}}'] as const;  // mappingHints.exclusionName があれば 'name:<exclusionName>' も (仮)
+export const {{NAME}}_LOCK = ['flow:{{processFlowId}}'] as const;  // exclusionGroup があれば 'group:{{exclusionGroup}}' も
 
 @Injectable()
 export class {{Name}}Job {
@@ -113,6 +114,8 @@ export class {{Name}}Job {
 `run-with-retry.ts` はゴールデン (`golden-examples/retail-runtime-nestjs/src/jobs/run-with-retry.ts`) をそのまま写す。
 
 ## 起動のとき (`schedule.kind = startup`。#1633)
+
+起動のときのジョブも鍵を通すので、同じ処理フローを呼ぶ (または同じ `exclusionGroup` の) 長い周回が動いていると、それが終わるまで `onApplicationBootstrap` が待ち、起動が遅れる。組を付けるときは、生成の報告でこのことを知らせる。
 
 上のテンプレートの `@Cron(...)` を外し、クラスに `implements OnApplicationBootstrap` を付けて、次を足す。重ならない・再実行・`run()` / `onSchedule()` の 2 つの入口は、ほかのジョブと同じ。
 
@@ -147,7 +150,7 @@ import { Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShut
 import { SseStream, type SseEvent } from './sse-stream';
 import { JobLock } from './job-lock';
 
-// 受け手ごとの鍵。mappingHints.exclusionName があれば、どの鍵の並びにも 'name:<exclusionName>' を足す (仮)
+// 受け手ごとの鍵。exclusionGroup があれば、どの鍵の並びにも 'group:{{exclusionGroup}}' を足す
 export const {{NAME}}_LOCK = {
   events: { '{{events[i].event}}': ['flow:{{events[i].processFlowId}}'] },
   fallback: ['flow:{{processFlowId}}'],

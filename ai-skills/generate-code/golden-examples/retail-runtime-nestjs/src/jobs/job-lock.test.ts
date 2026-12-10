@@ -48,13 +48,13 @@ test('鍵が違えば並んで動く', async () => {
   await both;
 });
 
-test('排他の名前が同じなら、処理フローが違っても重ならない (鍵が複数でも行き詰まらない)', async () => {
+test('同時に動かさない組が同じなら、処理フローが違っても重ならない (鍵が複数でも行き詰まらない)', async () => {
   const lock = new JobLock();
   const started: string[] = [];
   const a = gate('a', started), b = gate('b', started), c = gate('c', started);
   const all = Promise.all([
-    lock.run(['flow:a', 'name:stock'], a.task),
-    lock.run(['flow:b', 'name:stock'], b.task),
+    lock.run(['flow:a', 'group:stock'], a.task),
+    lock.run(['flow:b', 'group:stock'], b.task),
     lock.run(['flow:b'], c.task), // b の後ろに並ぶ
   ]);
   await tick();

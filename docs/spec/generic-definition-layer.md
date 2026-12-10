@@ -234,7 +234,7 @@ category: schema
 | `state-machine` | `states[]` (名前・呼び名・initial・creatable・final)・`transitions[]` (from・to・trigger・guard・processFlowId・actionId)・`stateColumn` (tableId・columnId) | states・transitions | 最初の状態が 1 つ・状態の重複・存在しない状態への遷移・終わりからの遷移・行き止まり・たどり着けない状態 (最初の状態と作るときに使える状態から)・同じ契機で条件なしの遷移が複数・処理フロー / アクション / テーブル / カラムの有無・最初の状態に付けた不要な creatable (info) |
 | `seed-data` | `tableId`・`rows[]` (キーはカラムの id か物理名) | tableId・rows | テーブルの有無・ないカラム・必須の欠け / null・数でない値・長さ超過・主キーの重複・同じテーブルへの初期データが複数 |
 | `requirement` | `measure` (metric・operator・value・unit・percentile)・`processFlowId` | measure | 測るものが空・対象の処理フローに SLA の宣言がない (知らせ) |
-| `job-definition` | `schedule` (kind=cron / interval / event / manual / startup / stream・expression・timezone。stream のときは systemRef・path・events)・`retry` (maxAttempts・backoff・intervalSeconds)・`processFlowId` | schedule・processFlowId | cron が 5 つの欄・interval が ISO 8601 の期間・event の名前・stream のつなぐ先 (systemRef・path) と出来事の名前の空・重なり・処理フローの有無・再実行の間隔 |
+| `job-definition` | `schedule` (kind=cron / interval / event / manual / startup / stream・expression・timezone。stream のときは systemRef・path・events)・`retry` (maxAttempts・backoff・intervalSeconds)・`processFlowId`・`exclusionGroup` (同時に動かさない組の名前。#1645) | schedule・processFlowId | 同時に動かさない組のジョブが 1 つだけ (info。名前の書き間違い)・cron が 5 つの欄・interval が ISO 8601 の期間・event の名前・stream のつなぐ先 (systemRef・path) と出来事の名前の空・重なり・処理フローの有無・再実行の間隔 |
 
 - 画面: 汎用定義の一覧から種類を選んで開く。編集画面に、種類ごとの入力欄 (状態の表・遷移の表・テーブルと行・目標値・時刻と再実行) が出る (`KindSections.tsx`)
 - 設計書: 「状態遷移・初期データ・要件・ジョブ」の章。状態遷移は Mermaid の図 (`stateMachineToMermaid`)

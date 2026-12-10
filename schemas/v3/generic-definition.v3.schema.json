@@ -115,7 +115,8 @@
         "processFlowId": { "$ref": "common.v3.schema.json#/$defs/EntityId", "description": "対象の処理フロー (job-definition: 実行する処理 / requirement: 要件を課す処理)。", "x-ref-kind": "processFlow" },
         "measure": { "$ref": "#/$defs/GenericMeasure", "description": "要件の目標値 (requirement で使う)。" },
         "schedule": { "$ref": "#/$defs/GenericSchedule", "description": "実行の時刻 (job-definition で使う)。" },
-        "retry": { "$ref": "#/$defs/GenericRetry", "description": "失敗したときの再実行の方針 (job-definition で使う)。" }
+        "retry": { "$ref": "#/$defs/GenericRetry", "description": "失敗したときの再実行の方針 (job-definition で使う)。" },
+        "exclusionGroup": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$", "description": "同時に動かさない組の名前 (job-definition で使う。#1645、設計者承認 2026-12-10)。同じ名前のジョブは、別の処理フローを呼ぶものでも 1 つずつ動く (Java の synchronized と同じ考え)。同じ処理フローを呼ぶジョブどうしは、この欄が無くても 1 つずつ動く。" }
       },
       "unevaluatedProperties": false
     },
