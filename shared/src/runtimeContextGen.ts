@@ -496,13 +496,14 @@ function fnTs(standard: string[], handwritten: Array<{ name: string }>): string 
   return lines.join("\n");
 }
 
-const RESERVED = new Set(["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "yield", "let", "static", "implements", "interface", "package", "private", "protected", "public", "await"]);
+const RESERVED = new Set(["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "yield", "let", "static", "implements", "interface", "package", "private", "protected", "public", "await", "eval", "arguments"]);
 
 function fnHandwrittenTs(fns: Array<{ name: string; signature: string; returnType: string; description: string }>): string {
   const lines: string[] = [
     "// 手で書く: 関数の目録 (@fn.*) のうち、Harmony の標準に無い関数 (#1648)。",
     "// npm run export:runtime-context は、このファイルが無いときだけ雛形を書く (あれば触らない)。",
     "// 目録に関数を足したら、ここにも足す (生成した fn.ts の読み込みが、無い関数を型検査で知らせる)。",
+    "// 返りの型を変えない (同期の関数を async にしない。非同期にするときは、目録の返りの型を Promise<…> に直して作り直す)。",
     "",
   ];
   for (const f of fns) {
@@ -577,6 +578,7 @@ export function generateRuntimeContext(input: DesignDocInput): RuntimeContextRes
     if (!sig) problems.push(`関数 @fn.${name} の signature「${f.signature}」が読めません。手書きの雛形の引数は ...args にしました`);
     if (std && sig && sig.params.length >= std.params[0] && sig.params.length <= std.params[1]) { standard.push(name); continue; }
     if (std) problems.push(`関数 @fn.${name} は標準の関数 (${std.signature}) と引数の数が違うので、手書きに回しました`);
+    if (RESERVED.has(name)) { problems.push(`関数 @fn.${name} の名前は JavaScript の予約語なので、生成できません。目録の名前を変えてください`); continue; }
     handwritten.push({ name, ...f });
   }
   for (const [name, flows] of [...refs.fn].sort(([a], [b]) => a.localeCompare(b))) {

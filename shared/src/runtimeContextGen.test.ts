@@ -95,6 +95,12 @@ describe("generateRuntimeContext の崩れやすい入力 (#1648 のレビュー
     expect(hand).toContain("Service は await を付けて呼ぶ");
   });
 
+  it("関数の名前が予約語なら生成せず知らせる", () => {
+    const r = generateRuntimeContext(input({ flows: [flow("f", [], { delete: fnEntry("delete(id: string): void") })] as never }));
+    expect(r.handwrittenFunctions).toEqual([]);
+    expect(r.problems).toEqual(["関数 @fn.delete の名前は JavaScript の予約語なので、生成できません。目録の名前を変えてください"]);
+  });
+
   it("注釈を閉じる文字・改行を、注釈の外へ出さない", () => {
     const r = generateRuntimeContext(input({
       tables: [settingTable()] as never,

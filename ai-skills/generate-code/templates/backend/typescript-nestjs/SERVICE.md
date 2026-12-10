@@ -536,7 +536,7 @@ it('TX rollback: UNIQUE 違反で全 INSERT が rollback されること', async
 |---|---|
 | `@request.tokenSha256` / `method` / `path` | アクションに出るときだけ、`ctx` のあと (無ければ最後) の引数に `request: RequestHead` を受け、`request.<名前>` で読む。Controller は `requestHeadFrom(req)`、ジョブと出来事の受け手は `NO_REQUEST` を渡す |
 | `@setting.<名前>` | `SettingsService` を constructor で受け、アクションの最初に `const setting = await this.settings.all();` を 1 回だけ置き、`setting.<名前>` で読む (途中で読み直さない。1 回の処理の中で値がそろう)。型は生成の `Settings` (目録の既定値から決まる。null の既定は `string \| null`) なので、数・文字として比べられる。SQL に渡すときは `${setting.<名前>}` |
-| `@fn.<名前>(…)` | `import * as fn from './src/common/fn';` で `fn.<名前>(…)`。中身を Service に書かない (標準に無い関数は `src/common/fn.handwritten.ts` に書く)。**非同期の関数** (目録の返りの型が `Promise<…>`) は `await fn.<名前>(…)` で呼ぶ (付けないと Promise のままで、条件では常に真になる)。`fn.ts` は名前を読み込むだけなので、手書きの関数の引数・返りの型の食い違いは、Service の型検査が見つける |
+| `@fn.<名前>(…)` | `import * as fn from './src/common/fn';` で `fn.<名前>(…)`。中身を Service に書かない (標準に無い関数は `src/common/fn.handwritten.ts` に書く)。**非同期の関数** (目録の返りの型が `Promise<…>`) は `await fn.<名前>(…)` で呼ぶ (付けないと Promise のままで、条件では常に真になる)。`fn.ts` は名前を読み込むだけで、手書きの関数の型が目録と合っているかは確かめない。**手書きの関数の返りの型を変えない** (特に、同期の関数を `async` にしない。`if (!fn.check(…))` は Promise でも型検査を通り、常に偽になる)。非同期にするときは、目録の返りの型を `Promise<…>` に直して、Service も作り直す |
 
 ## ambientVariables → NestJS パターン
 
