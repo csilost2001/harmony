@@ -11,6 +11,7 @@
  */
 import type { DesignDocInput, DocTable } from "./designDocument.js";
 import { settingExpressionName } from "./analysis/designLint.js";
+import { normalizeSignature, parseSignature, tsTypeOf } from "./fnSignature.js";
 
 export interface RuntimeContextFile {
   path: string;
@@ -144,65 +145,7 @@ export const STANDARD_FUNCTIONS: Readonly<Record<string, StandardFunction>> = {
   },
 };
 
-// ---- 目録の signature を読む ---------------------------------------------------------
-
-export interface ParsedSignature {
-  params: Array<{ name: string; type: string; optional: boolean }>;
-  returnType: string;
-}
-
-/** `name(a: string, b?: integer): boolean` を読む。読めなければ null */
-export function parseSignature(signature: string): ParsedSignature | null {
-  const m = /^\s*[A-Za-z_$][\w$]*\s*\(([^()]*)\)\s*(?::\s*(.+?))?\s*$/.exec(signature);
-  if (!m) return null;
-  const body = m[1].trim();
-  const params: ParsedSignature["params"] = [];
-  if (body) {
-    for (const part of splitTopLevel(body)) {
-      const p = /^\s*([A-Za-z_$][\w$]*)\s*(\?)?\s*(?::\s*(.+?))?\s*$/.exec(part);
-      if (!p) return null;
-      params.push({ name: p[1], type: (p[3] ?? "any").trim(), optional: !!p[2] });
-    }
-  }
-  // 返りの型が無い signature は空 (目録の returnType を使う)
-  return { params, returnType: (m[2] ?? "").trim() };
-}
-
-/** 括弧・山括弧の外のカンマで分ける (`Record<string, number>` を割らない) */
-function splitTopLevel(s: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = "";
-  for (const ch of s) {
-    if ("<[{(".includes(ch)) depth++;
-    else if (">]})".includes(ch)) depth--;
-    if (ch === "," && depth === 0) { out.push(cur); cur = ""; continue; }
-    cur += ch;
-  }
-  out.push(cur);
-  return out;
-}
-
-/** 目録の型の名前 → TypeScript の型 (分からない型は unknown) */
-export function tsTypeOf(type: string): string {
-  const raw = type.trim();
-  const t = raw.toLowerCase();
-  // 中括弧の型 ({ width: integer, … }) は、中の型の名前だけを直してそのまま写す (Service が項目を読める)
-  if (raw.startsWith("{") && raw.endsWith("}") && !/[`$\\]|\*\//.test(raw)) {
-    return raw.replace(/(:\s*)(integer|int|decimal|datetime|date|bool|object|any)\b/g, (_, head: string, w: string) => head + ({ integer: "number", int: "number", decimal: "number", datetime: "string", date: "string", bool: "boolean", object: "Record<string, any>", any: "any" } as Record<string, string>)[w]);
-  }
-  // 写せない物 (object / any) は、Service が項目を読めるように any にする
-  if (t === "object") return "Record<string, any>";
-  if (t === "any") return "any";
-  if (t === "string" || t === "date" || t === "datetime") return "string";
-  if (t === "integer" || t === "number" || t === "int" || t === "decimal") return "number";
-  if (t === "boolean" || t === "bool") return "boolean";
-  if (t === "void") return "void";
-  const promise = /^promise<(.+)>$/i.exec(type.trim());
-  if (promise) return `Promise<${tsTypeOf(promise[1])}>`;
-  if (t.endsWith("[]")) { const inner = tsTypeOf(raw.slice(0, -2)); return /^[\w.]+(<.*>)?$/.test(inner) ? `${inner}[]` : `Array<${inner}>`; }
-  return "unknown";
-}
+// ---- 目録の signature は fnSignature.ts (点検と共通) ------------------------------------
 
 // ---- 設定の目録 -----------------------------------------------------------------
 
@@ -303,33 +246,16 @@ interface Refs {
   fn: Map<string, string[]>;
 }
 
-/** 処理フローで宣言した変数の名前 (ambientVariables・inputs・工程の結果の変数・繰り返しの変数) */
-function declaredNames(flow: unknown): Set<string> {
-  const out = new Set<string>();
-  const visit = (node: unknown, key = ""): void => {
-    if (Array.isArray(node)) { for (const n of node) visit(n, key); return; }
-    if (!isRecord(node)) return;
-    if ((key === "ambientVariables" || key === "inputs") && typeof node.name === "string") out.add(node.name);
-    if (key === "outputBinding" && typeof node.name === "string") out.add(node.name);
-    for (const k of ["collectionItemName", "collectionIndexName", "fieldErrorsVar", "errorVar"]) if (typeof node[k] === "string") out.add(node[k] as string);
-    for (const [k, v] of Object.entries(node)) if (k !== "catalogs") visit(v, k);
-  };
-  visit(flow);
-  return out;
-}
-
 function collectRefs(input: DesignDocInput): Refs {
   const refs: Refs = { identity: false, request: new Set(), setting: new Map(), fn: new Map() };
   const add = (m: Map<string, string[]>, k: string, flow: string) => { const l = m.get(k) ?? []; if (!l.includes(flow)) l.push(flow); m.set(k, l); };
   for (const f of input.flows) {
     const flowName = f.meta?.name ?? f.meta?.id ?? "";
-    // 同じ名前の変数を宣言した処理フローでは、@request・@setting はその変数 (点検と同じ。式の仕様 §6.7)
-    const declared = declaredNames(f);
     for (const s of expressionStrings(f)) {
       if (!s.includes("@")) continue;
       if (/@identity\b/.test(s)) refs.identity = true;
-      if (!declared.has("request")) for (const m of s.matchAll(/@request\b(?:\??\.([A-Za-z_$][\w$]*))?/g)) refs.request.add(m[1] ?? "");
-      if (!declared.has("setting")) for (const m of s.matchAll(/@setting\??\.([A-Za-z_$][\w$]*)/g)) add(refs.setting, m[1], flowName);
+      for (const m of s.matchAll(/@request\b(?:\??\.([A-Za-z_$][\w$]*))?/g)) refs.request.add(m[1] ?? "");
+      for (const m of s.matchAll(/@setting\??\.([A-Za-z_$][\w$]*)/g)) add(refs.setting, m[1], flowName);
       for (const m of s.matchAll(/@fn\??\.([A-Za-z_$][\w$]*)/g)) add(refs.fn, m[1], flowName);
     }
   }
@@ -342,8 +268,8 @@ interface FunctionEntryLike { signature?: unknown; returnType?: unknown; descrip
 function collectFunctions(input: DesignDocInput, problems: string[]): Map<string, { signature: string; returnType: string; description: string; flow: string }> {
   const out = new Map<string, { signature: string; returnType: string; description: string; flow: string }>();
   const flows = [...input.flows].sort((a, b) => String(a.meta?.id ?? "").localeCompare(String(b.meta?.id ?? "")));
-  // プロジェクト共通の目録 (catalogs/external.json) を先に読む。処理フローの目録に同じ名前があれば、そちらが優先 (スキーマの決まり) だが、
-  // 実装は 1 つなので、signature が違えば知らせる
+  // プロジェクト共通の目録 (catalogs/external.json) を先に読む。同じ名前の関数は実装が 1 つなので、signature が同じなら共通の 1 つを使い、
+  // 違えば知らせる (check:design はエラーにする。式の仕様 §4.6)
   const sources: Array<{ name: string; catalog: unknown }> = [
     { name: "プロジェクト共通の目録", catalog: input.projectCatalogs?.functions },
     ...flows.map((f) => ({ name: f.meta?.name ?? f.meta?.id ?? "", catalog: (f as unknown as { context?: { catalogs?: { functions?: unknown } } }).context?.catalogs?.functions })),
@@ -356,19 +282,13 @@ function collectFunctions(input: DesignDocInput, problems: string[]): Map<string
       const entry = { signature: String(e.signature ?? `${name}()`), returnType: String(e.returnType ?? "any"), description: String(e.description ?? ""), flow: flowName };
       const prev = out.get(name);
       if (!prev) { out.set(name, entry); continue; }
-      if (normalizeSig(prev.signature) !== normalizeSig(entry.signature)) {
-        problems.push(`関数 @fn.${name} の signature が処理フローで違います (「${prev.flow}」: ${prev.signature} / 「${entry.flow}」: ${entry.signature})。「${prev.flow}」のものを使いました`);
+      if (normalizeSignature(prev.signature, prev.returnType) !== normalizeSignature(entry.signature, entry.returnType)) {
+        problems.push(`関数 @fn.${name} の signature が違います (「${prev.flow}」: ${prev.signature} / 「${entry.flow}」: ${entry.signature})。実装は 1 つなので、そろえてください (check:design は、共通の目録と違えばエラー・処理フローどうしなら警告)。「${prev.flow}」のものを使いました`);
       }
     }
   }
   return out;
 }
-
-/** 引数の名前は比べない (型・省略できるか・返りの型だけ) */
-const normalizeSig = (s: string): string => {
-  const p = parseSignature(s);
-  return p ? `${p.params.map((x) => `${x.optional ? "?" : ""}${x.type.toLowerCase()}`).join(",")}:${p.returnType.toLowerCase()}` : s.replace(/\s+/g, "");
-};
 
 // ---- 出力 -----------------------------------------------------------------------
 
@@ -543,7 +463,7 @@ function fnTs(standard: string[], handwritten: Array<{ name: string }>): string 
 
 const RESERVED = new Set(["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "yield", "let", "static", "implements", "interface", "package", "private", "protected", "public", "await", "eval", "arguments"]);
 
-function fnHandwrittenTs(fns: Array<{ name: string; signature: string; returnType: string; description: string }>): string {
+function fnHandwrittenTs(fns: Array<{ name: string; signature: string; returnType: string; description: string }>, problems: string[]): string {
   const lines: string[] = [
     "// 手で書く: 関数の目録 (@fn.*) のうち、Harmony の標準に無い関数 (#1648)。",
     "// npm run export:runtime-context は、このファイルが無いときだけ雛形を書く (あれば触らない)。",
@@ -556,9 +476,11 @@ function fnHandwrittenTs(fns: Array<{ name: string; signature: string; returnTyp
     // 省略できる引数のあとの引数も省略できるものにする (TS1016)。予約語の名前は _ を付ける
     let optional = false;
     const names = sig ? sig.params.map((p) => (RESERVED.has(p.name) ? `_${p.name}` : p.name)) : [];
-    const params = sig ? sig.params.map((p, i) => { optional ||= p.optional; return `${names[i]}${optional ? "?" : ""}: ${tsTypeOf(p.type)}`; }).join(", ") : "...args: unknown[]";
+    // 型に使える文字でない型は Record<string, any> に落とし、知らせる (設計の文字を、コードとして生成物に入れない)
+    const unsafe = (t: string) => problems.push(`関数 @fn.${f.name} の型「${t.replace(/\s+/g, " ")}」は、型に使える文字 (英数字・_・空白・: , ; ? { } [ ] < > | と、引用符で囲んだ英数字) でないので、Record<string, any> にしました`);
+    const params = sig ? sig.params.map((p, i) => { optional ||= p.optional; return `${names[i]}${optional ? "?" : ""}: ${tsTypeOf(p.type, unsafe)}`; }).join(", ") : "...args: unknown[]";
     const retType = sig?.returnType || f.returnType;
-    const ret = tsTypeOf(retType);
+    const ret = tsTypeOf(retType, unsafe);
     if (/\bPromise</i.test(retType)) lines.push("// 非同期の関数: Service は await を付けて呼ぶ (付けないと Promise のまま、条件では常に真になる)");
     lines.push(`/** ${commentText(f.signature)}${f.description ? `: ${commentText(f.description)}` : ""} */`);
     lines.push(`export function ${f.name}(${params}): ${ret} {`);
@@ -635,7 +557,7 @@ export function generateRuntimeContext(input: DesignDocInput): RuntimeContextRes
   }
   if (fns.size) {
     files.push({ path: "src/common/fn.ts", content: fnTs(standard, handwritten) });
-    if (handwritten.length) files.push({ path: "src/common/fn.handwritten.ts", content: fnHandwrittenTs(handwritten), writeOnce: true });
+    if (handwritten.length) files.push({ path: "src/common/fn.handwritten.ts", content: fnHandwrittenTs(handwritten, problems), writeOnce: true });
   }
 
   const result: Omit<RuntimeContextResult, "files"> = {

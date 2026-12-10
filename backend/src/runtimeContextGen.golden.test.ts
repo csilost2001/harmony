@@ -81,6 +81,26 @@ describe("generateRuntimeContext の見本", () => {
     expect(messages).toEqual([]);
   });
 
+  it("signature に書いたコードは、生成物の中で実行されない (型に使える文字だけを写す。#1678 の再レビュー M1)", async () => {
+    const payload = "inj(a: string): { a: string }; (function(){ (globalThis as Record<string, unknown>).__injectedRan = 'INJECTED-RAN' })(); export function zz(): { b: string }";
+    const d = design();
+    const fns = (d.flows[0] as unknown as { context: { catalogs: { functions: Record<string, unknown> } } }).context.catalogs.functions;
+    fns.inj = { signature: payload, returnType: "object", description: "" };
+    fns.injArg = { signature: "injArg(a: { x: string }); (function(){ (globalThis as Record<string, unknown>).__injectedRan = 'INJECTED-ARG' })(); function q(b: string): string", returnType: "string", description: "" };
+    const r = generateRuntimeContext(d);
+    const dir = mkdtempSync(join(tmpdir(), "runtime-context-inj-"));
+    try {
+      for (const f of r.files) { mkdirSync(dirname(join(dir, f.path)), { recursive: true }); writeFileSync(join(dir, f.path), f.content); }
+      // esbuild で読み込む (tsx・ts-node --transpile-only と同じく、型検査をしない)
+      await import(/* @vite-ignore */ pathToFileURL(join(dir, "src/common/fn.handwritten.ts")).href);
+      expect((globalThis as Record<string, unknown>).__injectedRan).toBeUndefined();
+      expect(r.problems.filter((p) => p.includes("@fn.inj"))).not.toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      delete (globalThis as Record<string, unknown>).__injectedRan;
+    }
+  });
+
   it("ジョブの見本 (retail-runtime-nestjs) の caller-context.ts は、生成と同じ中身", () => {
     expect(readFileSync(join(root, "retail-runtime-nestjs/src/common/caller-context.ts"), "utf8")).toBe(CALLER_CONTEXT_TS);
   });

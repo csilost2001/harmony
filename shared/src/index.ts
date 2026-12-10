@@ -57,6 +57,7 @@ export * from "./report.js";
 export * from "./testViewpoints.js";
 export * from "./validationGen.js";
 export * from "./runtimeContextGen.js";
+export * from "./fnSignature.js";
 export { RPC_METHODS, isRpcMethod, type RpcMethod } from "./rpcMethods.js";
 export * from "./analysis/index.js";
 export * from "./seedExport.js";

@@ -289,6 +289,30 @@ describe("設定の参照 @setting.<名前> (#1648)", () => {
   });
 });
 
+describe("関数の目録の食い違い (#1648。実装は 1 つ)", () => {
+  const fns = (sig: string, returnType = "boolean") => ({ functions: { isAgent: { signature: sig, returnType, description: "" } } });
+  const withCatalogs = (common: string | null, ...flowSigs: string[]): DesignDocInput => {
+    const i = base();
+    if (common) (i as unknown as { projectCatalogs: unknown }).projectCatalogs = fns(common);
+    (i as unknown as { flows: unknown[] }).flows = flowSigs.map((sig, n) => ({ meta: { id: `f${n}`, name: `処理${n}` }, context: { catalogs: fns(sig) }, actions: [] }));
+    return i;
+  };
+  const fnIssues = (i: DesignDocInput) => checkDesignLint(i).filter((x) => x.message.startsWith("関数の目録の")).map((x) => `${x.severity}|${x.section}`);
+
+  it("プロジェクト共通の目録と処理フローの目録で signature が違えばエラー (引数の名前の違いは問わない)", () => {
+    expect(fnIssues(withCatalogs("isAgent(identity: object): boolean", "isAgent(who: object): boolean", "isAgent(identity: Identity): boolean"))).toEqual(["error|処理フロー 処理1"]);
+  });
+
+  it("処理フローどうしで違えば警告 (1 つの名前に 1 回)", () => {
+    expect(fnIssues(withCatalogs(null, "isAgent(identity: object): boolean", "isAgent(identity: Identity): boolean", "isAgent(identity: string): boolean"))).toEqual(["warning|処理フロー 処理1"]);
+  });
+
+  it("返りの型の無い signature は、目録の returnType で比べる", () => {
+    const i = withCatalogs(null, "isAgent(identity: object)", "isAgent(identity: object): boolean");
+    expect(fnIssues(i)).toEqual([]);
+  });
+});
+
 describe("入力の検証の書き方 (#1647)", () => {
   const withValidation = (step: Record<string, unknown>) => {
     const i = base();

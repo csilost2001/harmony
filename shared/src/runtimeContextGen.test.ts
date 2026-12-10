@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DesignDocInput } from "./designDocument.js";
-import { generateRuntimeContext, parseSignature, prismaModelName, readSettingCatalog, settingTsType, tsTypeOf } from "./runtimeContextGen.js";
+import { generateRuntimeContext, prismaModelName, readSettingCatalog, settingTsType } from "./runtimeContextGen.js";
+import { isSafeTypeText, normalizeSignature, parseSignature, tsTypeOf } from "./fnSignature.js";
 
 type Fns = Record<string, { signature: string; returnType: string; description: string }>;
 const flow = (id: string, exprs: string[], functions?: Fns) => ({
@@ -127,7 +128,7 @@ describe("差し戻しの指摘 (#1678 のレビュー)", () => {
     expect(tsTypeOf("{ width: integer, height: integer, date: date }")).toBe("{ width: number, height: number, date: string }");
     expect(tsTypeOf("object")).toBe("Record<string, any>");
     expect(tsTypeOf("Promise<{ path: string, size: integer }>")).toBe("Promise<{ path: string, size: number }>");
-    expect(tsTypeOf("{ a: number }[]")).toBe("Array<{ a: number }>");
+    expect(tsTypeOf("{ a: number }[]")).toBe("{ a: number }[]");
   });
 
   it("S3: signature に返りの型が無ければ、目録の returnType を使う (非同期の注意も)", () => {
@@ -147,12 +148,6 @@ describe("差し戻しの指摘 (#1678 のレビュー)", () => {
     expect([r.standardFunctions, r.handwrittenFunctions, r.problems]).toEqual([["uuid"], ["mask"], []]);
   });
 
-  it("細かい 1: 変数 request・setting を宣言した処理フローでは、組み込みとして数えない", () => {
-    const f = { ...flow("f", ["@request.anything", "@setting.x"]), context: { ambientVariables: [{ name: "request", type: "object" }, { name: "setting", type: "object" }] } };
-    const r = generateRuntimeContext(input({ flows: [f] as never }));
-    expect([r.uses, r.problems, r.files.map((x) => x.path)]).toEqual([{ identity: false, request: false, setting: false, fn: false }, [], ["runtime-context-report.md"]]);
-  });
-
   it("細かい 2・3: 式で 1 つの名前にならないキーと、精度が落ちる既定値を知らせる", () => {
     const r = generateRuntimeContext(input({
       tables: [settingTable()] as never,
@@ -162,6 +157,33 @@ describe("差し戻しの指摘 (#1678 のレビュー)", () => {
       "設定のキー「a-b.c」から作った名前「a-bC」は、式では 1 つの名前として読めません (- などは演算子になる)。キーを英数字と . だけにしてください",
       "設定「big.id」の既定値 9007199254740993 は、数として読むと精度が落ちます (±2^53-1 の外)。文字の値 (引用符つき) にしてください",
     ]);
+  });
+});
+
+describe("再レビューの指摘 (#1678 の 2 回目)", () => {
+  it("M1: 型に使える文字でない型は写さず Record<string, any> にし、知らせる", () => {
+    const payload = "{ a: string }; (function(){ console.log('INJECTED-RAN') })(); export function zz(): { b: string }";
+    const seen: string[] = [];
+    expect(tsTypeOf(payload, (t) => seen.push(t))).toBe("Record<string, any>");
+    expect(seen).toEqual([payload]);
+    expect(["{ a: string }\n; x", "a = b", "{ a: string ", "string; x", "{ a: 'x y' }", "`x`"].map((t) => isSafeTypeText(t))).toEqual([false, false, false, false, false, false]);
+    expect(["{ a?: string; b: 'x' | \"y\" }", "Record<string, number>[]", "Promise<{ ok: boolean }>"].map((t) => isSafeTypeText(t))).toEqual([true, true, true]);
+    const r = generateRuntimeContext(input({ flows: [flow("f", [], { inj: fnEntry(`inj(a: string): ${payload}`) })] as never }));
+    // 注釈 (説明として残す signature。*/ は逃がしてある) の外には出ない
+    const code = (file(r, "src/common/fn.handwritten.ts") ?? "").split("\n").filter((l) => !/^\s*(\/\/|\/\*\*)/.test(l));
+    expect(code.filter((l) => l.includes("INJECTED-RAN"))).toEqual([]);
+    expect(file(r, "src/common/fn.handwritten.ts")).toContain("export function inj(a: string): Record<string, any> {");
+    expect(r.problems.some((p) => p.startsWith("関数 @fn.inj の型「"))).toBe(true);
+  });
+
+  it("新 S1: 中括弧の中の分からない名前は any にし、項目の名前と文字の型は変えない", () => {
+    expect(tsTypeOf("{ profile: User, tags: Tag[], date: date, kind: 'a' | 'b', when?: Date }")).toBe("{ profile: any, tags: any[], date: string, kind: 'a' | 'b', when?: Date }");
+    expect(tsTypeOf("Identity")).toBe("any");
+  });
+
+  it("細かい 3: 返りの型の無い signature は、目録の returnType で比べる", () => {
+    expect(normalizeSignature("noret(a: string)", "Promise<boolean>")).toBe(normalizeSignature("noret(b: string): Promise<boolean>", "any"));
+    expect(normalizeSignature("noret(a: string)", "string")).not.toBe(normalizeSignature("noret(a: string): boolean"));
   });
 });
 
@@ -177,7 +199,7 @@ describe("部品", () => {
       returnType: "boolean",
     });
     expect(parseSignature("not a signature")).toBe(null);
-    expect(["string", "integer", "boolean", "object", "string[]", "void", "Promise<boolean>"].map(tsTypeOf)).toEqual(["string", "number", "boolean", "Record<string, any>", "string[]", "void", "Promise<boolean>"]);
+    expect(["string", "integer", "boolean", "object", "string[]", "void", "Promise<boolean>"].map((t) => tsTypeOf(t))).toEqual(["string", "number", "boolean", "Record<string, any>", "string[]", "void", "Promise<boolean>"]);
     expect([3, "x", true, null, [1], { a: 1 }].map(settingTsType)).toEqual(["number", "string", "boolean", "string | null", "unknown", "unknown"]);
   });
 });

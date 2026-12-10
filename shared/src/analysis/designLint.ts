@@ -18,6 +18,7 @@
  *
  * 純粋関数で、書き込まない。仕様: docs/spec/design-check.md
  */
+import { normalizeSignature } from "../fnSignature.js";
 import type { DesignDocInput, DocIssue, DocTable } from "../designDocument.js";
 import type { FlowStep } from "../flowStructure.js";
 import { stepChildLists } from "../flowWords.js";
@@ -348,5 +349,46 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
       }
     }
   }
+
+  // ── 関数の目録 (@fn.*) の食い違い (#1648) ──
+  functionCatalogIssues(input, out);
   return out;
+}
+
+/**
+ * 同じ名前の関数の signature が目録ごとに違わないか。実装は 1 つ (生成の fn.ts) なので、
+ * プロジェクト共通の目録と処理フローの目録で違えばエラー (どちらかを黙って使わない)、処理フローどうしで違えば警告
+ */
+function functionCatalogIssues(input: DesignDocInput, out: DocIssue[]): void {
+  type Entry = { signature: string; norm: string };
+  const read = (catalog: unknown): Map<string, Entry> => {
+    const m = new Map<string, Entry>();
+    if (!isRecord(catalog)) return m;
+    for (const [name, e] of Object.entries(catalog)) {
+      if (!isRecord(e) || typeof e.signature !== "string") continue;
+      m.set(name, { signature: e.signature, norm: normalizeSignature(e.signature, typeof e.returnType === "string" ? e.returnType : undefined) });
+    }
+    return m;
+  };
+  const common = read(input.projectCatalogs?.functions);
+  const firstInFlows = new Map<string, Entry & { flow: string }>();
+  const warned = new Set<string>();
+  for (const f of input.flows) {
+    const flowName = f.meta.name ?? f.meta.id;
+    const own = read((f as unknown as { context?: { catalogs?: { functions?: unknown } } }).context?.catalogs?.functions);
+    for (const [name, e] of own) {
+      const c = common.get(name);
+      if (c && c.norm !== e.norm) {
+        out.push({ severity: "error", section: `処理フロー ${flowName}`, message: `関数の目録の「${name}」の signature (${e.signature}) が、プロジェクト共通の目録 (${c.signature}) と違います。同じ名前の関数の実装は 1 つなので、どちらかにそろえてください (違う関数なら名前を変える)`, ref: { kind: "processFlow", id: f.meta.id } });
+        continue;
+      }
+      if (c) continue;
+      const first = firstInFlows.get(name);
+      if (!first) { firstInFlows.set(name, { ...e, flow: flowName }); continue; }
+      if (first.norm !== e.norm && !warned.has(name)) {
+        warned.add(name);
+        out.push({ severity: "warning", section: `処理フロー ${flowName}`, message: `関数の目録の「${name}」の signature (${e.signature}) が、処理フロー「${first.flow}」(${first.signature}) と違います。同じ名前の関数の実装は 1 つなので、そろえてください`, ref: { kind: "processFlow", id: f.meta.id } });
+      }
+    }
+  }
 }

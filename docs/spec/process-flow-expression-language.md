@@ -240,7 +240,7 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 
 - `jsonMatches` は、利用者が送った値に設計の正規表現を当てる。入れ子の繰り返し (`(a+)+` など) は、長い入力で極端に遅くなる (ReDoS)。端を固定し (`^…$`)、長さの上限 (`jsonString`・`maxLength`) を先に確かめる
 - 名前が標準と同じで引数の数が範囲の外なら、手書きに回し、生成の報告に出す
-- 同じ名前の関数を複数の処理フローの目録に載せるときは、引数の型・返りの型をそろえる (違えば生成の報告に出す。引数の名前の違いは問わない)
+- 同じ名前の関数は実装が 1 つ (生成の `fn.ts`) なので、目録ごとに signature (引数の型・省略できるか・返りの型。引数の名前は問わない。signature に返りの型が無ければ目録の `returnType`) をそろえる。プロジェクト共通の目録 (`catalogs/external.json`) と処理フローの目録で違えば `check:design` のエラー、処理フローどうしで違えば警告。同じなら共通の 1 つを使う (ほかの目録と違い、処理フローの目録で上書きしない。上書きを許すと、処理フローごとに違う実装が要るため)
 
 ## 5. 許容されない構文
 
@@ -325,7 +325,7 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 | `@identity.claims.<name>` | 印のそのほかの項目 (無ければ null) | null |
 
 - 名前はこの一覧だけ。ほかの項目は `@identity.claims.<name>` で読む。点検は、一覧に無い名前 (`@identity.deviceId` など)・名前の無い `@identity.claims`・1 つの値の下の名前 (`@identity.sub.x`・`@identity.sub.length`)・角括弧の書き方 (`@identity['sub']`) を未定義エラーにする。`@identity.scopes` は配列の操作 (`length`・`includes`) だけを、`@identity.claims.<name>` はその下の項目を続けられる (処理フローの画面の検証と `validate:samples` に出る。`check-design` には出ない)
-- `ambientVariables` に宣言しない。`identity` は予約の名前で、`ambientVariables`・inputs・結果の変数 (繰り返しの変数を含む) の名前に使うと点検がエラーにする
+- `ambientVariables` に宣言しない。`identity` (と `request`・`setting`。§6.7) は予約の名前で、`ambientVariables`・inputs・結果の変数 (繰り返しの変数・入力の誤りの変数を含む) の名前に使うと点検がエラーにする
 - 1 つの処理フローで、呼んだ人は `@identity` か `ambientVariables` (`sessionUserId` など) の**どちらか一方**で受ける。`ambientVariables` の人の値は、要求の無い呼び出しでは埋められない (生成が止まる)
 - 否定の形の条件 (`@identity.role != 'viewer'`) は、`role` が null のジョブでも真になる。役で分けるときは、許す側を書く (`@identity.role == 'admin'`) か、`@identity.kind` も見る
 
@@ -340,7 +340,7 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 | `@request.path` | 要求の道 (問い合わせの `?` より前) |
 
 - 名前はこの一覧だけ。名前の無い `@request`・一覧に無い名前・値の下の名前 (`@request.path.length`)・角括弧の書き方は、点検が未定義エラーにする (処理フローの画面の検証と `validate:samples`)
-- `ambientVariables` などに `request` という名前の変数を宣言していれば、`@request` はその変数を指す (`@setting` も同じ。`@identity` は予約の名前)
+- `request`・`setting` は `identity` と同じく予約の名前で、変数 (`ambientVariables`・inputs・結果の変数など) に宣言できない。取り込みや AI の編集で入った宣言は、点検がエラーにする (#1678 のレビュー。宣言した変数が組み込みを隠す決まりは、生成と点検で同じ範囲を見るのが難しいのでやめた)
 - 呼んだ相手を見分けるのは `@identity` (§6.6)。`@request.tokenSha256` は、アプリが自分で発行したトークン (エージェントの鍵など) を表の値と突き合わせるときに使う
 
 ### 6.5a `ValidationStep.fieldErrorsVar` (#1221 で明示必須化)

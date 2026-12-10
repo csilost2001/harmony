@@ -1266,8 +1266,15 @@ describe("checkIdentifierScopes — 組み込みの @setting・@request (#1648)"
       .toEqual(["request", "request.headers", "request.path.length", "request"]);
   });
 
-  it("同じ名前の変数を宣言していれば、その変数を指す", () => {
-    expect(identifiers(flow("SELECT @request.anything, @setting", "request"))).toEqual(["setting"]);
+  it("request・setting は予約の名前: 変数に宣言するとエラーで、@request・@setting は組み込みとして確かめる (#1678 の再レビュー)", () => {
+    const issues = checkIdentifierScopes(flow("SELECT @request.anything, @setting.x", "request"));
+    expect(issues.map((i) => i.identifier)).toEqual(["request", "request.anything"]);
+    expect(issues[0].message).toContain("request は要求の頭を指す組み込みの名前です");
+    const declared = {
+      context: { ambientVariables: [{ name: "setting", type: "object" }] },
+      actions: [{ id: "act-001", steps: [{ id: "step-01", kind: "compute", expression: "1", outputBinding: { name: "request" } }] }],
+    } as unknown as ProcessFlow;
+    expect(checkIdentifierScopes(declared).map((i) => i.identifier)).toEqual(["setting", "request"]);
   });
 });
 

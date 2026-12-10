@@ -123,7 +123,7 @@ const BUILTIN_AMBIENTS = new Set<string>([
 /**
  * 組み込みの `@identity.<name>` (呼び出し元) で読める名前 (process-flow-expression-language.md §6.6)。
  * 名前の無い `@identity` は呼び出し元の全体。これ以外の印の項目は `@identity.claims.<name>`。
- * `identity` は予約の名前で、ambientVariables・inputs・結果の変数の名前に使わない。
+ * `identity` (と `request`・`setting`) は予約の名前で、ambientVariables・inputs・結果の変数の名前に使わない。
  */
 const IDENTITY_NAMES = new Set<string>(["kind", "sub", "role", "scopes", "via", "claims"]);
 
@@ -178,13 +178,21 @@ function builtinNamespaceProblem(root: string, refPath: string[], bracket: boole
   return undefined;
 }
 
-/** 予約の名前 `identity` を、変数の宣言に使っていないか */
-function reservedNameIssue(path: string): IdentifierIssue {
+/** 組み込みの名前空間の名前 (変数の名前に使えない。#1645・#1648) */
+const RESERVED_NAMES: Readonly<Record<string, string>> = {
+  identity: "呼び出し元",
+  request: "要求の頭",
+  setting: "設定",
+};
+const isReservedName = (name: unknown): name is string => typeof name === "string" && Object.hasOwn(RESERVED_NAMES, name);
+
+/** 予約の名前 (identity・request・setting) を、変数の宣言に使っていないか */
+function reservedNameIssue(path: string, name: string): IdentifierIssue {
   return {
     path,
     code: "UNKNOWN_IDENTIFIER",
-    identifier: "identity",
-    message: "identity は呼び出し元を指す組み込みの名前です。変数 (ambientVariables・inputs・結果の変数) の名前に使わないでください",
+    identifier: name,
+    message: `${name} は${RESERVED_NAMES[name]}を指す組み込みの名前です。変数 (ambientVariables・inputs・結果の変数) の名前に使わないでください`,
   };
 }
 
@@ -299,12 +307,12 @@ export function checkIdentifierScopes(
   // #939 提案 C: project-level catalogs と flow-level の envVars を merge して検査
   const merged = mergeCatalogsForFlow(group, projectCatalogs);
   const envVarNames = new Set(Object.keys(merged.envVars ?? {}));
-  if (ambientNames.has("identity")) issues.push(reservedNameIssue("context.ambientVariables"));
+  for (const name of ambientNames) if (isReservedName(name)) issues.push(reservedNameIssue("context.ambientVariables", name));
 
   group.actions.forEach((action, ai) => {
     const knownInAction = new Set<string>(ambientNames);
     const actionInputs = new Set<string>(fieldNames(action.inputs));
-    if (actionInputs.has("identity")) issues.push(reservedNameIssue(`actions[${ai}].inputs`));
+    for (const name of actionInputs) if (isReservedName(name)) issues.push(reservedNameIssue(`actions[${ai}].inputs`, name));
     // inputs: 個別フィールド名 + "inputs" 全体 (@inputs.field 参照を許容)
     if (Array.isArray(action.inputs)) {
       knownInAction.add("inputs");
@@ -351,7 +359,7 @@ export function checkIdentifierScopes(
             if (!(key && !sub && envVarNames.has(key))) issues.push({ path, code: "UNKNOWN_IDENTIFIER", identifier: ["env", ...refPath].join("."), message: `@env.${refPath.join(".")} が envVars catalog (project + flow merged) で宣言されていません` });
             continue;
           }
-          const builtin = root !== "identity" && knownInAction.has(root) ? undefined : builtinNamespaceProblem(root, refPath, bracket);
+          const builtin = builtinNamespaceProblem(root, refPath, bracket);
           if (builtin !== undefined) {
             if (builtin) issues.push({ path, code: "UNKNOWN_IDENTIFIER", identifier: [root, ...refPath].join("."), message: builtin });
             continue;
@@ -762,7 +770,7 @@ function checkStep(
     ["fieldErrorsVar", (step as { fieldErrorsVar?: unknown }).fieldErrorsVar],
   ];
   for (const [field, name] of declared) {
-    if (name === "identity") issues.push(reservedNameIssue(`${path}.${field}`));
+    if (isReservedName(name)) issues.push(reservedNameIssue(`${path}.${field}`, name));
   }
 
   // outputBinding.initialValue: 文字列式のみ識別子検査 (JSON 値なら skip)
@@ -791,8 +799,8 @@ function checkStep(
         continue;
       }
       // 組み込みの呼び出し元・要求の頭・設定。名前は決まった一覧だけ (@identity は名前の無いものは全体)。
-      // @request・@setting は、同じ名前の変数を宣言していれば、その変数を指す (@identity は予約の名前)
-      const builtin = root !== "identity" && available.has(root) ? undefined : builtinNamespaceProblem(root, refPath, bracket);
+      // identity・request・setting は予約の名前で、同じ名前の変数は宣言できない (宣言は上でエラー)
+      const builtin = builtinNamespaceProblem(root, refPath, bracket);
       if (builtin !== undefined) {
         if (builtin) issues.push({ path: `${path}.${field}`, code: "UNKNOWN_IDENTIFIER", identifier: [root, ...refPath].join("."), message: builtin });
         continue;
