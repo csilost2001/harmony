@@ -8,8 +8,11 @@ import { makeRedactor, makeStreamLineRedactor, SECRET_LIKE_PATTERNS, type Respon
 import { callExternal } from '../src/external/external-call';
 // 意味の正本 (Harmony の shared)。土台が正本とずれていないかを、同じ入力で比べる
 import { applyResponseRedaction, redactStreamLine, SECRET_LIKE_PATTERNS as SHARED_PATTERNS } from '../../../../../shared/src/responseRedaction';
+// PR #1676 のレビューの再現の台本の例 (shared の試験と同じ)
+import { PROBE_FP, PROBE_KNOWN_MISS, PROBE_SECRET, PROBE_STREAM } from '../../../../../shared/src/__fixtures__/redactionProbe';
 
 const screen = { screen: ['$ ls', 'export API_TOKEN=abc', 'id ata_123 end\r', 'Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdo', 'commit 3f786850e387550fdab836ed7e6dc881de23001b', '\x1b[31mto\x1b[0mken=1', '\x1b]8;;https://x/\x1b\\link\x1b]8;;\x1b\\', 'ok'].join('\n'), cols: 80, items: [{ text: 'password: x' }, { text: 'fine' }] };
+const tokenBody = { access_token: 'abc', refresh_token: 'def', password: 'hunter2', expires_in: 3600, nested: { clientSecret: 'x', apiKey: 42 }, note: 'password=hunter2hunter2', id: 12345678901234567890 };
 const decls: ResponseRedaction[] = [
   { preset: 'secretLike' },
   { preset: 'secretLike', fields: ['screen'] },
@@ -18,6 +21,8 @@ const decls: ResponseRedaction[] = [
   { patterns: ['password'], fields: ['items.text', 'nothing.here'] },
   { preset: 'secretLike', patterns: ['ata_', 'atd_'], fields: ['screen'], terminal: true },
   { preset: 'secretLike', scope: 'match', terminal: true },
+  { preset: 'secretLike', scope: 'match', patterns: ['ata_\\w+'], replacement: '***' },
+  { preset: 'secretLike', fields: ['nested.apiKey', 'access_token'] },
 ];
 
 describe('redact.ts は正本 (shared の applyResponseRedaction) と同じ結果', () => {
@@ -28,8 +33,17 @@ describe('redact.ts は正本 (shared の applyResponseRedaction) と同じ結�
       assert.deepEqual(makeRedactor(d)(screen.screen), applyResponseRedaction(screen.screen, d));
       assert.equal(makeStreamLineRedactor(d)(JSON.stringify(screen)), redactStreamLine(JSON.stringify(screen), d));
       assert.equal(makeStreamLineRedactor(d)('plain token line'), redactStreamLine('plain token line', d));
+      assert.deepEqual(makeRedactor(d)(tokenBody), applyResponseRedaction(tokenBody, d));
+      const raw = '{"id": 12345678901234567890, "screen": "ok"}';
+      assert.equal(makeStreamLineRedactor(d)(raw), redactStreamLine(raw, d));
     });
   }
+});
+
+describe('再現の台本 (PR #1676 のレビュー) の例を、土台でも同じに扱う', () => {
+  it('秘密は伏せる', () => { for (const [label, input, r, want] of PROBE_SECRET) assert.deepEqual(makeRedactor(r)(input), want, label); });
+  it('誤検知の候補は伏せない・知られている伏せ漏れも正本と同じ', () => { for (const line of [...PROBE_FP, ...PROBE_KNOWN_MISS]) assert.equal(makeRedactor({ preset: 'secretLike' })(line), line, line); });
+  it('流しの行は伏せる所が無ければ元のまま', () => { for (const [line, r] of PROBE_STREAM) assert.equal(makeStreamLineRedactor(r)(line), line, line); });
 });
 
 describe('呼び出しの土台に redact を渡す', () => {

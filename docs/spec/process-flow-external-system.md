@@ -159,28 +159,35 @@ SendGrid mail send (v3 形式):
 
 | 欄 | 意味 | 省くと |
 |---|---|---|
-| `preset` | 決まった型の組。`secretLike` = 秘密らしい語 (`password` `passwd` `passphrase` `secret` `token` `credential` `authorization` `bearer ` `api key` `access key` `private key` `client secret` `key=`。大文字と小文字は区別しない) と鍵の形 (`sk-` `AIza` `ghp_` `github_pat_` `xoxb-` `AKIA` `ASIA` JWT などの頭・PEM の秘密鍵・URL の中のパスワード・長い乱数らしい並び = 切れ目の無い英数字 40 文字以上 (git の commit の番号・sha256 の小文字の 16 進は除く) か、`_` `-` を含む 40 文字以上で大文字・小文字・数字がそろうもの (UUID・長い名前は通す))。型の正本は `shared/src/responseRedaction.ts` の `SECRET_LIKE_PATTERNS` | 使わない |
-| `patterns` | 自分の型 (正規表現。JavaScript の書き方で、フラグは書かない)。1 つ以上 | 使わない (`preset` か `patterns` のどちらかは要る) |
+| `preset` | 決まった型の組。`secretLike` = 秘密らしい語 (`password` `passwd` `passphrase` `secret` `token` `credential` `api key` `access key` `private key` `client secret` と、`key=<8 文字以上の値>` `bearer ` `pass:` `pass=` `authorization:` `authorization=`。語の切れ目つきで、小文字・大文字・PascalCase・camelCase、語の組は `_` `-` で区切ってもよい。例: `API_TOKEN` `accessToken` `client-secret`) と鍵の形 (`sk-` (12 文字以上) `sk_live_` `rk_test_` `AIza` `ghp_` `github_pat_` `xoxb-` `xapp-` `npm_` `AKIA` `ASIA` JWT などの頭・PEM の秘密鍵・URL の中のパスワード・長い乱数らしい並び = 切れ目の無い英数字 40 文字以上 (git の commit の番号・sha256 の 16 進 (小文字だけか大文字だけ) は除く) か、`_` `-` を含む 40 文字以上で大文字・小文字・数字がそろうもの (UUID・長い名前は通す))。**合う行は `scope` に依らず丸ごと伏せる**。JSON の**欄の名前**が秘密を表す語なら、その値 (文字・数。入れ子の中も) を伏せる (下の「欄の名前で伏せる」)。型の正本は `shared/src/responseRedaction.ts` の `SECRET_LIKE_PATTERNS` | 使わない |
+| `patterns` | 自分の型 (正規表現。JavaScript の書き方で、フラグは書かない。前後の空白も型のうち)。1 つ以上 | 使わない (`preset` か `patterns` のどちらかは要る) |
 | `ignoreCase` | `patterns` で大文字と小文字を区別しない | `true` |
-| `scope` | `line` = 合った行を丸ごと伏せる / `match` = 合った所だけを置き換える (例: `id ata_123 end` → `id *** end`) | `line` |
+| `scope` | **自分の型 (`patterns`) の**伏せ方。`line` = 合った行を丸ごと伏せる / `match` = 合った所だけを置き換える (例: `replacement: "***"` のとき `id ata_123 end` → `id *** end`。既定の置き換えなら `id [伏せた] end`)。`preset` に合う行には効かない (いつも丸ごと伏せる。一緒に書くと点検が警告) | `line` |
 | `replacement` | 置き換える文字 | `[伏せた]` |
 | `fields` | 見る欄 (本体からの道。`screen`・`data.text`。途中の配列は要素ごとにたどる。無い欄は何もしない) | 本体の中の文字列をすべて (入れ子・配列の中も) |
 | `terminal` | 端末の画面の文字として扱う: 色の指定 (SGR) だけを残してほかの制御の並び (リンクの URL・題など) を落とし、色の指定を除いた文字で見分け (色の切れ目で語が分かれても当たる)、伏せた行にも色の指定を残す (次の行へ続く色を変えない) | `false` |
 
 ### 当て方 (意味の正本は `shared/src/responseRedaction.ts` の `applyResponseRedaction`・`redactStreamLine`)
 
-- 本体が JSON なら、中の文字列を行 (`\n`) ごとに見る。数・真偽・`null` と欄の名前は変えない。本体が文字なら、`fields` に依らず文字全体を行ごとに見る。`\r\n` の `\r` は残す
+- **`preset` に合う行は、`scope` に依らずいつも丸ごと伏せる**。`scope: match` で語だけを置き換えると、`password=hunter2` の値や `Authorization: Bearer <鍵>` の鍵が残るため (PR #1676 のレビュー M1)。`scope: match` は自分の型にだけ効く
+- **欄の名前で伏せる** (`preset` のとき。レビュー M2): JSON の欄の名前が秘密を表す語 (上の語の一覧と `authorization`。`key=` `bearer ` `pass:` は除く。例: `password` `access_token` `refresh_token` `id_token` `token_type` `clientSecret` `apiKey` `API_KEY`) なら、その値を伏せる。値が文字・数なら置き換える文字に (数も文字になる)、配列・物なら中の文字・数をすべて置き換える。真偽・`null` はそのまま。`fields` で欄を指したときも、道の途中か先の欄の名前で同じに伏せる。`patterns` の型は欄の名前には当てない
+- 本体が JSON なら、中の文字列を行 (`\n`) ごとに見る。数・真偽・`null` と欄の名前は変えない (上の欄の名前で伏せる値を除く)。本体が文字なら、`fields` に依らず文字全体を行ごとに見る。`\r\n` の `\r` は残す
 - `line` は行の数を変えない (画面の行の位置がずれない)
 - 伏せる前の値は、工程のあと・行ごとの関数の前より先に残らない (生成するアプリはログにも出さない)
 - 当てない: `fireAndForget` の工程 (応答を待たない。点検が知らせる)
-- 限り: 行ごとの文字の型で見分けるので、1 つの秘密が 2 行にまたがると当たらないことがある。`scope: match` と `terminal` を合わせたときは、色の指定で分かれた語は当たらないことがある (`line` なら当たる)
+- 流しの行は、伏せる所が無ければ元の行のまま流す (JSON を書き直すと、大きな整数の桁・空白・エスケープが変わるため。レビュー S2)
+- 限り (伏せ漏れ): 行ごとの文字の型で見分けるので、1 つの秘密が 2 行にまたがると当たらないことがある。`scope: match` と `terminal` を合わせたときは、色の指定で分かれた自分の型は当たらないことがある (`line` なら当たる)。語の切れ目を付けたので、英字に続く語 (`mytoken=`・`apitoken`)・複数形の `tokens`・書き方の混ざった `PassWord` には合わない。`key=` の値が 8 文字未満の行 (`key=Enter`・`key=abc`) は伏せない。文脈の無い AWS のシークレットキー (`/` `+` を含む 40 文字)・32 桁の 16 進の鍵 (`f3a9c2b1…`)・12 文字未満の `sk-` は、ふつうの値 (ハッシュ・名前など) と見分けられないので入れていない。要るなら `patterns` に書く
+- 限り (誤検知): 伏せ漏れより誤検知を選ぶ。語として現れれば、秘密でなくても伏せる (`my secret plan`・`token_type: bearer`・`credentials.json`・`Authorization: Basic` の行)。語の中の一部 (`monkey=`・`hotkey=`・`Tokenizer`・`Secretary`・`max_tokens`)・`Authorization required` (`:` `=` が続かない)・`key=` の短い値・大文字の 16 進の commit の番号には合わないようにした (レビュー S3 と再現の台本。例は `shared/src/__fixtures__/redactionProbe.ts`)
+- 自分の型の速さ: 型は JavaScript の正規表現そのままなので、入れ子の繰り返し (`(a+)+`・`(\w*)*` など) は長い行で極端に遅くなる (ReDoS)。そうした型を書かない (点検は型の速さを確かめない)。決まった型の組は、20 万文字の行でも 10 ミリ秒前後 (7 通りの行で確かめた)
+- 生成の土台 (`redact.ts`) は、自分の型が正規表現として読めなければ起動のときに投げる (正本は点検が知らせ、その型を使わない)。空の型・道の形でない欄は、どちらも使わない
 
 ### harbor の伏せ方と照らした結果
 
 harbor の `fn.maskSecretLines` (harbor/main の `server/src/common/fn.ts`。秘密らしい語 `token|secret|password|key=|ata_|atd_` と `secret-check.ts` の `findSecrets`、端末の制御の並びの扱い) と、`{ preset: "secretLike", patterns: ["ata_", "atd_"], terminal: true }` を、harbor の画面に出うる行 (色の指定・リンクの制御の並び・git の commit の番号・UUID・各種の鍵を含む 50 行) で照らした (`shared/src/responseRedaction.test.ts`。harbor の規則は `shared/src/__fixtures__/harborMaskSecretLines.ts` に写した)。
 
-- harbor が伏せる行は、すべて同じに伏せる (伏せた行に残す色の指定も同じ)。harbor が伏せない行も、下の語の行を除いて同じ
+- harbor が伏せる行は、語の中の一部に合っただけの行を除いて、すべて同じに伏せる (伏せた行に残す色の指定も同じ)
 - secretLike の方が多く伏せる行: harbor の語に無い `credential`・`authorization`・`passphrase`・`private_key` などを含む行 (安全の側の違い)
+- secretLike の方が伏せない行: 語の中の一部に合っただけの行 (`monkey=banana`・`Tokenizer loaded`・`max_tokens: 1024`・`Secretary of State`・`mytoken=abc`)・`key=` の値が 8 文字未満の行 (`use key=abc`・`KEY=VALUE`)・大文字の 16 進 40 桁。harbor の `SECRET_LINE` は語の切れ目と値の長さを見ないので伏せる。誤検知を減らすための違い (レビュー S3。harbor の決め)
 - harbor 固有の語 (`ata_`・`atd_` = tsunagi の鍵の頭) は preset に入れず、`patterns` に書く
 
 harbor の `maskScreenLine` (流しの行ごとの関数) のうち、宣言で書けるのは**伏せ方** (`screen` の欄の秘密らしい行を伏せる) だけ。次の 4 つは伏せ字ではなく出来事の形を変える処理なので、宣言には入れず、`lineFilter` の手書きの関数に残す (`relay.redaction` を書けば、関数の中の `fn.maskSecretLines` の呼び出しは要らなくなる)。
@@ -192,7 +199,7 @@ harbor の `maskScreenLine` (流しの行ごとの関数) のうち、宣言で�
 
 ### 点検 (`designer__check_design` の参照の整合)
 
-- 宣言の形: `preset` も `patterns` も無い・正規表現として読めない型・空の文字にも合う型 (すべての行を伏せる)・型の重なり・`fields` の道の形・知らない欄 (警告)。流しの側は「上流の行の伏せ字」として流しの指摘に出す
+- 宣言の形: `preset` も `patterns` も無い・正規表現として読めない型・空の文字にも合う型 (すべての行を伏せる)・型の重なり・`fields` の道の形・知らない欄・`preset` と `scope: match` を一緒に書いている (警告)。流しの側は「上流の行の伏せ字」として流しの指摘に出す
 - `fireAndForget` の工程に書いている (当たらない。警告)
 - 画面: 処理フローの編集画面の「外部システム」の工程の欄 (「応答の秘密らしい行を伏せる」) と、アクションの応答の流しの欄 (「上流の行の秘密らしい行を伏せる」) で書け、同じ指摘をその場で出す
 

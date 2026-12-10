@@ -98,6 +98,7 @@ export function ResponseStreamEditor({ response, index, externalSystems = [], on
           <ResponseRedactionPanel
             value={isRecord(relay.redaction) ? relay.redaction : undefined}
             testIdPrefix={tid("redaction")}
+            showProblems={false}
             label="上流の行の秘密らしい行を伏せる (伏せ字。行ごとの関数より先に当てる)"
             note="上流から届いた出来事の data: の行ごとに、行ごとの関数より先に当てます。行が JSON なら中の文字を (見る欄は JSON からの道)、JSON でなければ行の文字を見ます。"
             onChange={(next) => { const r = { ...relay }; if (next) r.redaction = next; else delete r.redaction; setStream({ ...st, relay: r }); }}

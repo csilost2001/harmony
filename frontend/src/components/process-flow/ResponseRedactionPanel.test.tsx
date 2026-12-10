@@ -50,4 +50,28 @@ describe("ResponseRedactionPanel (#1653 応答の伏せ字)", () => {
     rerender(<ResponseRedactionPanel value={{ patterns: ["b", "c"] }} onChange={vi.fn()} />);
     expect((screen.getByTestId("response-redaction-patterns") as HTMLTextAreaElement).value).toBe("b\nc");
   });
+
+  it("型も無いまま決まった組を外すと、宣言ごと外す ({} を残さない)。型があれば組だけ外す", () => {
+    const spy = vi.fn();
+    const { unmount } = render(<Host initial={{ preset: "secretLike" }} spy={spy} />);
+    fireEvent.click(screen.getByTestId("response-redaction-preset"));
+    expect(spy).toHaveBeenLastCalledWith(undefined);
+    unmount();
+    const spy2 = vi.fn();
+    render(<Host initial={{ preset: "secretLike", patterns: ["ata_"] }} spy={spy2} />);
+    fireEvent.click(screen.getByTestId("response-redaction-preset"));
+    expect(spy2).toHaveBeenLastCalledWith({ patterns: ["ata_"] });
+  });
+
+  it("型の前後の空白を削らない", () => {
+    const spy = vi.fn();
+    render(<Host initial={{ preset: "secretLike" }} spy={spy} />);
+    fireEvent.change(screen.getByTestId("response-redaction-patterns"), { target: { value: " key \nx" } });
+    expect(spy).toHaveBeenLastCalledWith({ preset: "secretLike", patterns: [" key ", "x"] });
+  });
+
+  it("preset と scope: match を一緒に書くと、その場で知らせる (M1)", () => {
+    render(<Host initial={{ preset: "secretLike", scope: "match", patterns: ["ata_"] }} spy={vi.fn()} />);
+    expect(screen.getByTestId("response-redaction-problems").textContent).toContain("自分の型 (patterns) にだけ効きます");
+  });
 });

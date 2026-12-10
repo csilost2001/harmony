@@ -21,11 +21,14 @@ interface Props {
   label?: string;
   /** 当てる時の説明 (既定: 外部システムの工程の説明) */
   note?: string;
+  /** 宣言の指摘をこの欄に出すか (流しの欄は、流しの指摘にまとめて出すので出さない) */
+  showProblems?: boolean;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-const linesOf = (text: string): string[] => text.split("\n").map((l) => l.trim()).filter((l) => l !== "");
+// 型は前後の空白も型のうちなので削らない (空の行と行の終わりの \r だけ除く)
+const linesOf = (text: string): string[] => text.split("\n").map((l) => l.replace(/\r$/, "")).filter((l) => l !== "");
 const fieldsOf = (text: string): string[] => text.split(/[\s,、]+/).map((l) => l.trim()).filter((l) => l !== "");
 
 /** 欄を取り除いた宣言 (空の欄を原本に残さない) */
@@ -36,7 +39,7 @@ function set<K extends keyof ResponseRedaction>(r: ResponseRedaction, k: K, v: R
   return next;
 }
 
-export function ResponseRedactionPanel({ value, readOnly, onChange, onCommit, testIdPrefix = "response-redaction", label = "応答の秘密らしい行を伏せる (応答の伏せ字)", note }: Props) {
+export function ResponseRedactionPanel({ value, readOnly, onChange, onCommit, testIdPrefix = "response-redaction", label = "応答の秘密らしい行を伏せる (応答の伏せ字)", note, showProblems = true }: Props) {
   const t = (k?: string) => (k ? `${testIdPrefix}-${k}` : testIdPrefix);
   const uid = useId();
   const r = isRecord(value) ? (value as ResponseRedaction) : undefined;
@@ -66,8 +69,12 @@ export function ResponseRedactionPanel({ value, readOnly, onChange, onCommit, te
           <p className="small text-muted mb-1">{note ?? "応答を受け取った直後 (成功の判定・結果の変数・キャッシュの前) に、応答の中の文字を行ごとに見て、合う行を伏せます。"} 置き換える文字の既定は「{DEFAULT_REDACTION_REPLACEMENT}」です。</p>
           <div className="form-check">
             <input id={id("preset")} type="checkbox" className="form-check-input" data-testid={t("preset")} checked={r.preset === "secretLike"} disabled={readOnly}
-              onChange={(e) => { onChange(set(r, "preset", e.target.checked ? "secretLike" : undefined)); onCommit?.(); }} />
-            <label htmlFor={id("preset")} className="form-check-label small">決まった型の組: 秘密らしい語 (password・secret・token・api key・key= など) と鍵の形</label>
+              onChange={(e) => {
+                // 型も無いまま決まった組を外すと、何も伏せない宣言 ({}) が残るので、宣言ごと外す
+                onChange(e.target.checked ? set(r, "preset", "secretLike") : patterns.length ? set(r, "preset", undefined) : undefined);
+                onCommit?.();
+              }} />
+            <label htmlFor={id("preset")} className="form-check-label small">決まった型の組: 秘密らしい語 (password・secret・token・api key・key= など) と鍵の形 (合う行はいつも丸ごと伏せる。秘密を表す名前の欄の値も伏せる)</label>
           </div>
           <label htmlFor={id("patterns")} className="form-label small mb-0 mt-1">自分の型 (正規表現。1 行に 1 つ)</label>
           <textarea id={id("patterns")} className="form-control form-control-sm" rows={2} data-testid={t("patterns")} value={patDraft} readOnly={readOnly}
@@ -80,11 +87,11 @@ export function ResponseRedactionPanel({ value, readOnly, onChange, onCommit, te
             onBlur={onCommit} />
           <div className="row g-2 mt-1 align-items-end">
             <div className="col-auto">
-              <label htmlFor={id("scope")} className="form-label small mb-0">伏せる範囲</label>
+              <label htmlFor={id("scope")} className="form-label small mb-0">自分の型の伏せる範囲</label>
               <select id={id("scope")} className="form-select form-select-sm" data-testid={t("scope")} value={r.scope ?? "line"} disabled={readOnly}
                 onChange={(e) => { onChange(set(r, "scope", e.target.value === "match" ? "match" : undefined)); onCommit?.(); }}>
                 <option value="line">合った行を丸ごと</option>
-                <option value="match">合った所だけ</option>
+                <option value="match">合った所だけ (自分の型だけ)</option>
               </select>
             </div>
             <div className="col-auto">
@@ -115,7 +122,7 @@ export function ResponseRedactionPanel({ value, readOnly, onChange, onCommit, te
               onChange={(e) => { onChange(set(r, "terminal", e.target.checked ? true : undefined)); onCommit?.(); }} />
             <label htmlFor={id("terminal")} className="form-check-label small">端末の画面の文字として扱う (色の指定だけを残し、ほかの制御の並びを落として見分ける)</label>
           </div>
-          {problems.length > 0 && (
+          {showProblems && problems.length > 0 && (
             <ul className="small mb-1" data-testid={t("problems")} style={{ color: "var(--hm-warning)" }}>
               {problems.map((m) => <li key={m}>{m}</li>)}
             </ul>

@@ -71,6 +71,8 @@ describe("上流の行の伏せ字 (relay.redaction。#1653)", () => {
   it("誤った伏せ字は、流しの指摘にも出る", () => {
     render(<ResponseStreamEditor response={resp({ ...base, stream: { ...base.stream, relay: { ...base.stream.relay, redaction: { patterns: ["(a"] } } } })} index={0} onChange={() => undefined} />);
     expect(screen.getByTestId("response-stream-problems-0").textContent).toContain("上流の行の伏せ字");
-    expect(screen.getByTestId("response-stream-redaction-0-problems").textContent).toContain("正規表現として読めません");
+    expect(screen.getByTestId("response-stream-problems-0").textContent).toContain("正規表現として読めません");
+    // 同じ指摘を伏せ字の欄で 2 回出さない
+    expect(screen.queryByTestId("response-stream-redaction-0-problems")).toBeNull();
   });
 });

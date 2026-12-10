@@ -10,7 +10,7 @@ ProcessFlow の `externalSystem` 工程 (外の API を呼ぶ)・`eventPublish` 
 | 作るもの | 置き場所 | 数 |
 |---|---|---|
 | 呼び出しの土台 `external-call.ts` (時間切れ・再試行・回路の遮断・成功の判定・結果の 3 分け) | `src/external/external-call.ts` | プロジェクトに 1 つ。見本の `external-call.ts` をそのまま写す (設計の値を持たない) |
-| 応答の伏せ字の土台 `redact.ts` (#1653) | `src/external/redact.ts` | `responseRedaction` を持つ `externalSystem` 工程が 1 つでもあるとき、プロジェクトに 1 つ。見本の `redact.ts` をそのまま写す (設計の値を持たない) |
+| 応答の伏せ字の土台 `redact.ts` (#1653) | `src/external/redact.ts` | `responseRedaction` を持つ `externalSystem` 工程か、`stream.relay.redaction` を持つ流しの応答が 1 つでもあるとき、プロジェクトに 1 つ。見本の `redact.ts` をそのまま写す (設計の値を持たない) |
 | 外部システムのクライアント `<systemRef>.client.ts` | `src/external/<kebab(systemRef)>.client.ts` | **外部システムの目録 1 件につき 1 つ** (`context.catalogs.externalSystems` と、プロジェクト共通の `catalogs/external.json`。同じキーは処理フローの側が優先)。その目録を参照する `externalSystem` 工程ごとに、メソッドを 1 つ |
 | クライアントの登録 | その工程を持つ Service の Module の `providers` (`useFactory`) | 目録 1 件につき 1 つ (singleton。回路の遮断の状態を共有するため) |
 | 出来事の受け手 `<processFlowName>-<アクション id>.listener.ts` (クラス `<ProcessFlowName><アクション id>Listener`) | Service と同じ所 (`<出力先>/` の直下。SKILL.md の生成ファイル一覧) | `eventSubscribe` で始まるアクション 1 つにつき 1 つ |
