@@ -11,7 +11,7 @@ export function hashPassword(text: string): Promise<string> {
 }
 
 /** roleAtLeast(identity: object, min: string): boolean: 役が min 以上か (業務の役の順。手書き) */
-export function roleAtLeast(identity: unknown, min: string): boolean {
+export function roleAtLeast(identity: Record<string, any>, min: string): boolean {
   void identity;
   void min;
   throw new Error('TODO(手書き): @fn.roleAtLeast');

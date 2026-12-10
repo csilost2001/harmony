@@ -53,7 +53,7 @@
 
 `@identity` は式の言語の組み込み (`process-flow-expression-language.md` §6.6。仮・設計者の確かめ待ち) で、`ambientVariables` には宣言しない。上の表の `ambientVariables` の引数と `ctx` は別のもの。
 
-`systemContext` (`src/common/caller-context.ts`。見本をそのまま写す) は、`kind: 'system'`・`sub: 'system:<ジョブ名>'`・役なし・権限なし・`via` なし・印の項目なし。
+`systemContext` (`src/common/caller-context.ts`。`npm run export:runtime-context` が作る。SKILL.md「式の名前空間の読み替えは書き写さず、生成する」) は、`kind: 'system'`・`sub: 'system:<ジョブ名>'`・役なし・権限なし・`via` なし・印の項目なし。
 
 - 空の印 (`sub` が無い) を渡さない。記録の「誰が」(`actor = @identity.sub`) が `NULL` になり、NOT NULL の列なら実行のときに落ちる。`system:<ジョブ名>` なら、どのジョブの操作かが残る
 - `@identity.role`・`scopes`・`via`・`claims.*` は、`null` / 空。これらで分かれる工程がジョブで通る道を、生成の報告で知らせる。否定の形の条件 (`@identity.role != 'viewer'`) は役の無いジョブでも**真になる**ので、特に挙げる
@@ -207,7 +207,7 @@ export class {{Name}}Job implements OnApplicationBootstrap, OnApplicationShutdow
 
 - `src/jobs/jobs.module.ts` (ジョブが 1 つ以上あるときだけ): `imports` に、ジョブが呼ぶ処理フローの Module (Service を `exports` している) と、**cron / interval のジョブがあるときだけ** `ScheduleModule.forRoot()`。`providers` に `JobLock` と全ジョブ。`AppModule` が `JobsModule` を import する
 - `package.json`: cron / interval のジョブがあるときだけ dependencies に `@nestjs/schedule` (startup / stream / manual / event のジョブだけなら要らない)
-- `src/jobs/job-lock.ts` と `run-with-retry.ts` は、ジョブがあれば写す。`src/common/caller-context.ts` は、`@identity.*` を読むアクションがあるときだけ写す
+- `src/jobs/job-lock.ts` と `run-with-retry.ts` は、ジョブがあれば写す。`src/common/caller-context.ts` (`@identity.*` か `@request.*` を読むアクションがあるとき)・`settings.service.ts`・`fn.ts` は写さず、`npm run export:runtime-context` で作る (#1648)
 - stream のジョブがあるときだけ、土台 `src/jobs/sse-stream.ts` を写す
 - `schedule.kind = event` のジョブがあるときは、`@nestjs/event-emitter` と `AppModule` の `EventEmitterModule.forRoot()` を足す。条件は「`eventPublish` の工程・`eventSubscribe` の工程・`schedule.kind = event` のジョブのどれかが 1 つでもあるとき」で、処理フロー側 (SERVICE.md の「eventPublish の有無で変わるもの」) と同じ 1 つの条件にする (Module を 2 回 forRoot しない)
 

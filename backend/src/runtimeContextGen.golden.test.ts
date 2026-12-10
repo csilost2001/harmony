@@ -46,7 +46,7 @@ describe("generateRuntimeContext の見本", () => {
     expect({ uses, settings, standardFunctions, handwrittenFunctions, problems }).toEqual({
       uses: { identity: true, request: true, setting: true, fn: true },
       settings: 5,
-      standardFunctions: ["fill", "jsonInt", "slug", "uuid"],
+      standardFunctions: ["fill", "isJson", "jsonEnum", "jsonInt", "jsonNull", "jsonText", "randomDigits", "slug", "uuid"],
       handwrittenFunctions: ["hashPassword", "roleAtLeast"],
       problems: [],
     });
@@ -110,6 +110,16 @@ describe("generateRuntimeContext の見本", () => {
     expect(fn.jsonInt("3", 0, 10)).toBe(true);
     expect(fn.jsonInt("3.5", 0, 10)).toBe(false);
     expect(fn.jsonInt("x", 0, 10)).toBe(false);
+    // JSON として読める「文字」か (文字でない値は false。§4.6)
+    expect([fn.isJson(null), fn.jsonNull(null), fn.jsonInt(5, 0, 10), fn.isJson(true)]).toEqual([false, false, false, false]);
+    expect([fn.isJson("null"), fn.jsonNull("null"), fn.isJson(" 1 ")]).toEqual([true, true, true]);
+    // 引数の確かめ: 空の候補は選べない・桁数は 0 以上の整数・物は JSON の文字にする
+    expect([fn.jsonEnum('""', "a|"), fn.jsonEnum('"a"', "a|"), fn.jsonEnum('"b"', "a|b")]).toEqual([false, true, true]);
+    expect(() => fn.randomDigits(2.7)).toThrow(RangeError);
+    expect(() => fn.randomDigits(-1)).toThrow(RangeError);
+    expect(fn.randomDigits(0)).toBe("");
+    expect(fn.randomDigits(6)).toMatch(/^\d{6}$/);
+    expect([fn.jsonText({ a: 1 }), fn.jsonText('a"b'), fn.jsonText(null), fn.jsonText(3)]).toEqual(['{\\"a\\":1}', 'a\\"b', "", "3"]);
     expect(() => fn.roleAtLeast({}, "writer")).toThrow("TODO(手書き): @fn.roleAtLeast");
     expect(readFileSync(join(golden, "generated/src/common/fn.handwritten.ts"), "utf8")).toContain("export function hashPassword(text: string): Promise<string> {");
   });

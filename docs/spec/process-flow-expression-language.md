@@ -230,14 +230,15 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 |---|---|
 | `uuid(): string` | UUID (v4) |
 | `now(): string` | いまの日時 (ISO 8601・UTC) |
-| `randomDigits(n: integer): string` | n 桁の数字 (頭の 0 も残す。暗号に使える乱数) |
-| `randomToken(bytes: integer): string` | bytes バイトの乱数の base64url |
+| `randomDigits(n: integer): string` | n 桁の数字 (頭の 0 も残す。暗号に使える乱数)。n が 0 以上の整数でなければ例外 |
+| `randomToken(bytes: integer): string` | bytes バイトの乱数の base64url。bytes が 1 以上の整数でなければ例外 |
 | `slug(text: string, max: integer, fallback?: string): string` | 小文字の英数字とハイフンだけにして max 文字までに切る。何も残らなければ fallback (省くと空文字) |
 | `fill(template: string, values: object, max?: integer): string` | `{{名前}}` を values の値で埋める (無い名前・継承した名前は空)。max を越えたら例外 |
-| `jsonText(value: any): string` | JSON の文字列の引用符の内側に入れる形 (null は空文字) |
-| `isJson(value: any): boolean` | JSON として読める文字か |
-| `jsonInt(value, min, max)` / `jsonBool(value)` / `jsonEnum(value, values)` / `jsonString(value, max)` / `jsonMatches(value, pattern)` / `jsonNull(value)` | JSON の文字が、整数で min〜max / 真偽 / `|` で区切った values のどれか / 1〜max 文字 (UTF-16 の単位) / pattern に合う文字 / null か。読めない JSON は false |
+| `jsonText(value: any): string` | JSON の文字列の引用符の内側に入れる形 (null は空文字。物・配列は JSON の文字にしてから) |
+| `isJson(value: any): boolean` | JSON として読める**文字**か (文字でない値は false) |
+| `jsonInt(value, min, max)` / `jsonBool(value)` / `jsonEnum(value, values)` / `jsonString(value, max)` / `jsonMatches(value, pattern)` / `jsonNull(value)` | JSON の文字が、整数で min〜max / 真偽 / `|` で区切った values のどれか (空の候補は数えない) / 1〜max 文字 (UTF-16 の単位) / pattern に合う文字 / null か。読めない JSON と、文字でない値は false |
 
+- `jsonMatches` は、利用者が送った値に設計の正規表現を当てる。入れ子の繰り返し (`(a+)+` など) は、長い入力で極端に遅くなる (ReDoS)。端を固定し (`^…$`)、長さの上限 (`jsonString`・`maxLength`) を先に確かめる
 - 名前が標準と同じで引数の数が範囲の外なら、手書きに回し、生成の報告に出す
 - 同じ名前の関数を複数の処理フローの目録に載せるときは、引数の型・返りの型をそろえる (違えば生成の報告に出す。引数の名前の違いは問わない)
 

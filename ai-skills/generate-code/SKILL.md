@@ -1041,11 +1041,11 @@ npm run export:runtime-context -- <workspace-dir> --out <出力先>
 |---|---|
 | `src/common/caller-context.ts` | `@identity.*` か `@request.*` があるとき。`CallerContext` (`ctx`) と `RequestHead` (`request`)。渡し方は SERVICE.md「呼び出し元の文脈」「式の名前空間の部品」 |
 | `src/common/settings.service.ts` | 設定の目録 (テーブル `setting` / `settings` の seed-data) があるとき。`SettingsService` を AppModule の providers に足す (PrismaModule が要る)。DB に行が無いキーは目録の既定値で読む |
-| `src/common/fn.ts` | 関数の目録があるとき。標準の関数 (式の仕様 §4.6) は中身まで。Service は `import * as fn from './src/common/fn'` |
+| `src/common/fn.ts` | 関数の目録 (処理フローの目録と、プロジェクト共通の `catalogs/external.json`) があるとき。標準の関数 (式の仕様 §4.6) は中身まで。Service は `import * as fn from './src/common/fn'` |
 | `src/common/fn.handwritten.ts` | 標準に無い関数の**手書きの雛形** (`TODO(手書き)` で例外)。無いときだけ書く (あれば触らない)。関数を足したら、ここに中身を書く。無い関数は `fn.ts` の読み込みが型検査で落ちる |
 | `runtime-context-report.md` | 名前空間ごとの使われ方・設定の表・関数の分け・**知らせ** (目録から作れない `@setting.*`・目録に無い `@fn.*`・標準と引数の数が違う関数・処理フローで signature の違う関数)。知らせが出たら、設計を直してから作り直す |
 
-`@template.*` は名前空間ではない (式の仕様 §4.5)。見つけたら、`dbAccess` の工程か `@fn` の関数に直すよう報告する。Java Spring Boot は、この道具の対象外 (`CallerContext.java` は JOB.md の方針で書く)。見本: `golden-examples/runtime-context-nestjs/`。
+道具は書くだけで消さない。目録や設定の表を消したら、前に作った部品は手で消す。`@template.*` は名前空間ではない (式の仕様 §4.5)。見つけたら、`dbAccess` の工程か `@fn` の関数に直すよう報告する。Java Spring Boot は、この道具の対象外 (`CallerContext.java` は JOB.md の方針で書く)。見本: `golden-examples/runtime-context-nestjs/`。
 
 ### 生成ファイル一覧 (Java Spring Boot)
 

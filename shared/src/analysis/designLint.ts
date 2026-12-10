@@ -340,7 +340,7 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
     const squash = (x: string): string => x.toLowerCase().replace(/[^a-z0-9]/g, "");
     for (const f of input.flows) {
       const used = new Set<string>();
-      for (const str of stringsOf(f)) for (const m of str.matchAll(/@setting\.([A-Za-z_]\w*)/g)) used.add(m[1]);
+      for (const str of stringsOf(f)) for (const m of str.matchAll(/@setting\??\.([A-Za-z_]\w*)/g)) used.add(m[1]);
       for (const name of used) {
         if (catalog.has(name)) continue;
         const near = keys.find((k) => squash(k).endsWith(squash(name)) || squash(name).endsWith(squash(k)));

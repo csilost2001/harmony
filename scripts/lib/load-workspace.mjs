@@ -61,6 +61,8 @@ export function loadWorkspaceInput(dir, warn = console.warn) {
   const tables = pickRegistered(listJson(path.join(dataDir, "tables")), harmony.entities?.tables, "テーブル", (t) => t.id);
   const conventions = readOptional(path.join(dataDir, "conventions", "catalog.json"), "conventions/catalog.json");
   const layoutComponents = readOptional(path.join(dataDir, "layout-components.json"), "layout-components.json")?.components ?? [];
+  // プロジェクト共通の目録 (関数・秘密など。処理フローの目録の土台)。式の名前空間の生成が関数の目録を読む (#1648)
+  const projectCatalogs = readOptional(path.join(dataDir, "catalogs", "external.json"), "catalogs/external.json");
   const businessFlows = listJson(path.join(dataDir, "business-flows"));
   const reports = listJson(path.join(dataDir, "reports"));
 
@@ -139,6 +141,7 @@ export function loadWorkspaceInput(dir, warn = console.warn) {
     ...(checkSettings ? { checkSettings } : {}),
     ...(template ? { template } : {}),
     ...(Object.keys(externalSpecs).length ? { externalSpecs: { ...externalSpecs } } : {}),
+    ...(projectCatalogs && typeof projectCatalogs === "object" && !Array.isArray(projectCatalogs) ? { projectCatalogs } : {}),
   };
   return { input, dataDir, problems, counts: { screens: screens.length, flows: flows.length, tables: tables.length, businessFlows: businessFlows.length, reports: reports.length } };
 }

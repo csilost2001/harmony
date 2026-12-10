@@ -122,6 +122,49 @@ describe("generateRuntimeContext の崩れやすい入力 (#1648 のレビュー
   });
 });
 
+describe("差し戻しの指摘 (#1678 のレビュー)", () => {
+  it("S2: 中括弧の型はそのまま写し (中の型の名前は直す)、写せない object は Record<string, any>", () => {
+    expect(tsTypeOf("{ width: integer, height: integer, date: date }")).toBe("{ width: number, height: number, date: string }");
+    expect(tsTypeOf("object")).toBe("Record<string, any>");
+    expect(tsTypeOf("Promise<{ path: string, size: integer }>")).toBe("Promise<{ path: string, size: number }>");
+    expect(tsTypeOf("{ a: number }[]")).toBe("Array<{ a: number }>");
+  });
+
+  it("S3: signature に返りの型が無ければ、目録の returnType を使う (非同期の注意も)", () => {
+    const r = generateRuntimeContext(input({
+      flows: [flow("f", [], { load: { signature: "load(id: string)", returnType: "Promise<string>", description: "" } })] as never,
+    }));
+    const hand = file(r, "src/common/fn.handwritten.ts") ?? "";
+    expect(hand).toContain("export function load(id: string): Promise<string> {");
+    expect(hand).toContain("Service は await を付けて呼ぶ");
+  });
+
+  it("S4: プロジェクト共通の目録 (catalogs/external.json) の関数も読む", () => {
+    const r = generateRuntimeContext(input({
+      projectCatalogs: { functions: { uuid: fnEntry("uuid(): string"), mask: fnEntry("mask(text: string): string") } },
+      flows: [flow("f", ["@fn.uuid()", "@fn.mask(@x)"])] as never,
+    }));
+    expect([r.standardFunctions, r.handwrittenFunctions, r.problems]).toEqual([["uuid"], ["mask"], []]);
+  });
+
+  it("細かい 1: 変数 request・setting を宣言した処理フローでは、組み込みとして数えない", () => {
+    const f = { ...flow("f", ["@request.anything", "@setting.x"]), context: { ambientVariables: [{ name: "request", type: "object" }, { name: "setting", type: "object" }] } };
+    const r = generateRuntimeContext(input({ flows: [f] as never }));
+    expect([r.uses, r.problems, r.files.map((x) => x.path)]).toEqual([{ identity: false, request: false, setting: false, fn: false }, [], ["runtime-context-report.md"]]);
+  });
+
+  it("細かい 2・3: 式で 1 つの名前にならないキーと、精度が落ちる既定値を知らせる", () => {
+    const r = generateRuntimeContext(input({
+      tables: [settingTable()] as never,
+      genericDefinitions: [seed([{ key: "a-b.c", value: "1" }, { key: "big.id", value: "9007199254740993" }])],
+    }));
+    expect(r.problems).toEqual([
+      "設定のキー「a-b.c」から作った名前「a-bC」は、式では 1 つの名前として読めません (- などは演算子になる)。キーを英数字と . だけにしてください",
+      "設定「big.id」の既定値 9007199254740993 は、数として読むと精度が落ちます (±2^53-1 の外)。文字の値 (引用符つき) にしてください",
+    ]);
+  });
+});
+
 describe("部品", () => {
   it("prismaModelName は PRISMA_SCHEMA.md の単数形の規則", () => {
     expect(["settings", "setting", "app_settings", "categories", "addresses", "statuses", "progress"].map(prismaModelName))
@@ -134,7 +177,7 @@ describe("部品", () => {
       returnType: "boolean",
     });
     expect(parseSignature("not a signature")).toBe(null);
-    expect(["string", "integer", "boolean", "object", "string[]", "void", "Promise<boolean>"].map(tsTypeOf)).toEqual(["string", "number", "boolean", "unknown", "string[]", "void", "Promise<boolean>"]);
+    expect(["string", "integer", "boolean", "object", "string[]", "void", "Promise<boolean>"].map(tsTypeOf)).toEqual(["string", "number", "boolean", "Record<string, any>", "string[]", "void", "Promise<boolean>"]);
     expect([3, "x", true, null, [1], { a: 1 }].map(settingTsType)).toEqual(["number", "string", "boolean", "string | null", "unknown", "unknown"]);
   });
 });

@@ -62,11 +62,17 @@ export const STANDARD_FUNCTIONS: Readonly<Record<string, StandardFunction>> = {
   },
   randomDigits: {
     params: [1, 1], signature: "randomDigits(n: integer): string", description: "n 桁の数字の文字 (頭の 0 も残す。暗号に使える乱数)", crypto: ["randomInt"],
-    code: "export const randomDigits = (n: number): string => Array.from({ length: n }, () => String(randomInt(0, 10))).join('');",
+    code: `export function randomDigits(n: number): string {
+  if (!Number.isInteger(n) || n < 0) throw new RangeError(\`randomDigits の桁数は 0 以上の整数: \${n}\`);
+  return Array.from({ length: n }, () => String(randomInt(0, 10))).join('');
+}`,
   },
   randomToken: {
     params: [1, 1], signature: "randomToken(bytes: integer): string", description: "bytes バイトの乱数を base64url にした文字", crypto: ["randomBytes"],
-    code: "export const randomToken = (bytes: number): string => randomBytes(bytes).toString('base64url');",
+    code: `export function randomToken(bytes: number): string {
+  if (!Number.isInteger(bytes) || bytes < 1) throw new RangeError(\`randomToken のバイト数は 1 以上の整数: \${bytes}\`);
+  return randomBytes(bytes).toString('base64url');
+}`,
   },
   slug: {
     params: [2, 3], signature: "slug(text: string, max: integer, fallback?: string): string", description: "小文字の英数字とハイフンだけにして max 文字までに切る。何も残らなければ fallback (省くと空文字)",
@@ -89,11 +95,14 @@ export const STANDARD_FUNCTIONS: Readonly<Record<string, StandardFunction>> = {
 }`,
   },
   jsonText: {
-    params: [1, 1], signature: "jsonText(value: any): string", description: "JSON の文字列の引用符の内側に入れる形 (null は空文字)",
-    code: "export const jsonText = (value: unknown): string => JSON.stringify(String(value ?? '')).slice(1, -1);",
+    params: [1, 1], signature: "jsonText(value: any): string", description: "JSON の文字列の引用符の内側に入れる形 (null は空文字・物と配列は JSON の文字にしてから)",
+    code: `export function jsonText(value: unknown): string {
+  const text = value === null || value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+  return JSON.stringify(text).slice(1, -1);
+}`,
   },
   isJson: {
-    params: [1, 1], signature: "isJson(value: any): boolean", description: "JSON として読める文字か", json: true,
+    params: [1, 1], signature: "isJson(value: any): boolean", description: "JSON として読める文字か (文字でない値は false)", json: true,
     code: "export const isJson = (value: unknown): boolean => parseJson(value).ok;",
   },
   jsonInt: {
@@ -108,10 +117,11 @@ export const STANDARD_FUNCTIONS: Readonly<Record<string, StandardFunction>> = {
     code: "export const jsonBool = (value: unknown): boolean => { const p = parseJson(value); return p.ok && typeof p.value === 'boolean'; };",
   },
   jsonEnum: {
-    params: [2, 2], signature: "jsonEnum(value: string, values: string): boolean", description: "JSON の文字で、values (| で区切る) のどれかか", json: true,
+    params: [2, 2], signature: "jsonEnum(value: string, values: string): boolean", description: "JSON の文字で、values (| で区切る。空の候補は数えない) のどれかか", json: true,
     code: `export function jsonEnum(value: unknown, values: string): boolean {
   const p = parseJson(value);
-  return p.ok && typeof p.value === 'string' && String(values).split('|').includes(p.value);
+  // 空の候補 ("a|" の後ろ) は選べる値にしない
+  return p.ok && typeof p.value === 'string' && String(values).split('|').filter((v) => v !== '').includes(p.value);
 }`,
   },
   jsonString: {
@@ -154,7 +164,8 @@ export function parseSignature(signature: string): ParsedSignature | null {
       params.push({ name: p[1], type: (p[3] ?? "any").trim(), optional: !!p[2] });
     }
   }
-  return { params, returnType: (m[2] ?? "any").trim() };
+  // 返りの型が無い signature は空 (目録の returnType を使う)
+  return { params, returnType: (m[2] ?? "").trim() };
 }
 
 /** 括弧・山括弧の外のカンマで分ける (`Record<string, number>` を割らない) */
@@ -174,14 +185,22 @@ function splitTopLevel(s: string): string[] {
 
 /** 目録の型の名前 → TypeScript の型 (分からない型は unknown) */
 export function tsTypeOf(type: string): string {
-  const t = type.trim().toLowerCase();
+  const raw = type.trim();
+  const t = raw.toLowerCase();
+  // 中括弧の型 ({ width: integer, … }) は、中の型の名前だけを直してそのまま写す (Service が項目を読める)
+  if (raw.startsWith("{") && raw.endsWith("}") && !/[`$\\]|\*\//.test(raw)) {
+    return raw.replace(/(:\s*)(integer|int|decimal|datetime|date|bool|object|any)\b/g, (_, head: string, w: string) => head + ({ integer: "number", int: "number", decimal: "number", datetime: "string", date: "string", bool: "boolean", object: "Record<string, any>", any: "any" } as Record<string, string>)[w]);
+  }
+  // 写せない物 (object / any) は、Service が項目を読めるように any にする
+  if (t === "object") return "Record<string, any>";
+  if (t === "any") return "any";
   if (t === "string" || t === "date" || t === "datetime") return "string";
   if (t === "integer" || t === "number" || t === "int" || t === "decimal") return "number";
   if (t === "boolean" || t === "bool") return "boolean";
   if (t === "void") return "void";
   const promise = /^promise<(.+)>$/i.exec(type.trim());
   if (promise) return `Promise<${tsTypeOf(promise[1])}>`;
-  if (t.endsWith("[]")) { const inner = tsTypeOf(t.slice(0, -2)); return inner === "unknown" ? "unknown[]" : `${inner}[]`; }
+  if (t.endsWith("[]")) { const inner = tsTypeOf(raw.slice(0, -2)); return /^[\w.]+(<.*>)?$/.test(inner) ? `${inner}[]` : `Array<${inner}>`; }
   return "unknown";
 }
 
@@ -255,6 +274,9 @@ export function readSettingCatalog(input: DesignDocInput, problems: string[] = [
         continue;
       }
       seen.set(name, key);
+      if (!/^[A-Za-z_$][\w$]*$/.test(name)) problems.push(`設定のキー「${key}」から作った名前「${name}」は、式では 1 つの名前として読めません (- などは演算子になる)。キーを英数字と . だけにしてください`);
+      const v = decodeSettingValue(pick(r, valueCol));
+      if (typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v)) problems.push(`設定「${key}」の既定値 ${String(pick(r, valueCol))} は、数として読むと精度が落ちます (±2^53-1 の外)。文字の値 (引用符つき) にしてください`);
       catalog.rows.push({ key, name, value: decodeSettingValue(pick(r, valueCol)), from: String(g.name ?? "") });
     }
   }
@@ -281,16 +303,33 @@ interface Refs {
   fn: Map<string, string[]>;
 }
 
+/** 処理フローで宣言した変数の名前 (ambientVariables・inputs・工程の結果の変数・繰り返しの変数) */
+function declaredNames(flow: unknown): Set<string> {
+  const out = new Set<string>();
+  const visit = (node: unknown, key = ""): void => {
+    if (Array.isArray(node)) { for (const n of node) visit(n, key); return; }
+    if (!isRecord(node)) return;
+    if ((key === "ambientVariables" || key === "inputs") && typeof node.name === "string") out.add(node.name);
+    if (key === "outputBinding" && typeof node.name === "string") out.add(node.name);
+    for (const k of ["collectionItemName", "collectionIndexName", "fieldErrorsVar", "errorVar"]) if (typeof node[k] === "string") out.add(node[k] as string);
+    for (const [k, v] of Object.entries(node)) if (k !== "catalogs") visit(v, k);
+  };
+  visit(flow);
+  return out;
+}
+
 function collectRefs(input: DesignDocInput): Refs {
   const refs: Refs = { identity: false, request: new Set(), setting: new Map(), fn: new Map() };
   const add = (m: Map<string, string[]>, k: string, flow: string) => { const l = m.get(k) ?? []; if (!l.includes(flow)) l.push(flow); m.set(k, l); };
   for (const f of input.flows) {
     const flowName = f.meta?.name ?? f.meta?.id ?? "";
+    // 同じ名前の変数を宣言した処理フローでは、@request・@setting はその変数 (点検と同じ。式の仕様 §6.7)
+    const declared = declaredNames(f);
     for (const s of expressionStrings(f)) {
       if (!s.includes("@")) continue;
       if (/@identity\b/.test(s)) refs.identity = true;
-      for (const m of s.matchAll(/@request\b(?:\??\.([A-Za-z_$][\w$]*))?/g)) refs.request.add(m[1] ?? "");
-      for (const m of s.matchAll(/@setting\??\.([A-Za-z_$][\w$]*)/g)) add(refs.setting, m[1], flowName);
+      if (!declared.has("request")) for (const m of s.matchAll(/@request\b(?:\??\.([A-Za-z_$][\w$]*))?/g)) refs.request.add(m[1] ?? "");
+      if (!declared.has("setting")) for (const m of s.matchAll(/@setting\??\.([A-Za-z_$][\w$]*)/g)) add(refs.setting, m[1], flowName);
       for (const m of s.matchAll(/@fn\??\.([A-Za-z_$][\w$]*)/g)) add(refs.fn, m[1], flowName);
     }
   }
@@ -303,10 +342,14 @@ interface FunctionEntryLike { signature?: unknown; returnType?: unknown; descrip
 function collectFunctions(input: DesignDocInput, problems: string[]): Map<string, { signature: string; returnType: string; description: string; flow: string }> {
   const out = new Map<string, { signature: string; returnType: string; description: string; flow: string }>();
   const flows = [...input.flows].sort((a, b) => String(a.meta?.id ?? "").localeCompare(String(b.meta?.id ?? "")));
-  for (const f of flows) {
-    const catalog = (f as unknown as { context?: { catalogs?: { functions?: unknown } } }).context?.catalogs?.functions;
+  // プロジェクト共通の目録 (catalogs/external.json) を先に読む。処理フローの目録に同じ名前があれば、そちらが優先 (スキーマの決まり) だが、
+  // 実装は 1 つなので、signature が違えば知らせる
+  const sources: Array<{ name: string; catalog: unknown }> = [
+    { name: "プロジェクト共通の目録", catalog: input.projectCatalogs?.functions },
+    ...flows.map((f) => ({ name: f.meta?.name ?? f.meta?.id ?? "", catalog: (f as unknown as { context?: { catalogs?: { functions?: unknown } } }).context?.catalogs?.functions })),
+  ];
+  for (const { name: flowName, catalog } of sources) {
     if (!isRecord(catalog)) continue;
-    const flowName = f.meta?.name ?? f.meta?.id ?? "";
     for (const name of Object.keys(catalog).sort()) {
       const e = catalog[name] as FunctionEntryLike;
       if (!isRecord(e) || !/^[A-Za-z_$][\w$]*$/.test(name)) continue;
@@ -485,7 +528,9 @@ function fnTs(standard: string[], handwritten: Array<{ name: string }>): string 
   }
   if (json) {
     lines.push(`const parseJson = (value: unknown): { ok: boolean; value?: unknown } => {
-  try { return { ok: true, value: JSON.parse(String(value)) }; } catch { return { ok: false }; }
+  // JSON として読める「文字」だけを読む (文字でない値は、JSON の文字でない)
+  if (typeof value !== 'string') return { ok: false };
+  try { return { ok: true, value: JSON.parse(value) }; } catch { return { ok: false }; }
 };
 `);
   }
@@ -512,8 +557,9 @@ function fnHandwrittenTs(fns: Array<{ name: string; signature: string; returnTyp
     let optional = false;
     const names = sig ? sig.params.map((p) => (RESERVED.has(p.name) ? `_${p.name}` : p.name)) : [];
     const params = sig ? sig.params.map((p, i) => { optional ||= p.optional; return `${names[i]}${optional ? "?" : ""}: ${tsTypeOf(p.type)}`; }).join(", ") : "...args: unknown[]";
-    const ret = tsTypeOf(sig?.returnType ?? f.returnType);
-    if (/\bPromise</i.test(sig?.returnType ?? f.returnType)) lines.push("// 非同期の関数: Service は await を付けて呼ぶ (付けないと Promise のまま、条件では常に真になる)");
+    const retType = sig?.returnType || f.returnType;
+    const ret = tsTypeOf(retType);
+    if (/\bPromise</i.test(retType)) lines.push("// 非同期の関数: Service は await を付けて呼ぶ (付けないと Promise のまま、条件では常に真になる)");
     lines.push(`/** ${commentText(f.signature)}${f.description ? `: ${commentText(f.description)}` : ""} */`);
     lines.push(`export function ${f.name}(${params}): ${ret} {`);
     if (sig) for (const n of names) lines.push(`  void ${n};`);

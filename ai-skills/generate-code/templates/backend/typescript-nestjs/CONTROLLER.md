@@ -34,8 +34,8 @@ import { {{processFlow.actions[0].name | toPascalCase}}RequestDto } from './dto/
 import { {{processFlow.actions[0].name | toPascalCase}}ResponseDto } from './dto/{{processFlow.actions[0].name | toKebabCase}}-response.dto';
 // import { SessionGuard } from '../auth/session.guard'; // auth.method=session の場合
 // import { JwtAuthGuard } from '../auth/jwt.guard';     // auth.method=jwt の場合
-// アクションが @identity を読む場合の 2 行 (Controller は出力先の直下。src/ の下の部品は './src/…' で読む):
-// import { callerFrom } from './src/common/caller-context';
+// アクションが @identity / @request を読む場合 (Controller は出力先の直下。src/ の下の部品は './src/…' で読む):
+// import { callerFrom, requestHeadFrom } from './src/common/caller-context';  // @request を読まなければ callerFrom だけ
 // import type { Principal } from './src/auth/signed-header';  // signedHeader の場合
 
 /**
@@ -69,9 +69,10 @@ export class {{processFlow.meta.name | toPascalCase}}Controller {
     // ambientVariables: sessionCustomerId
     const sessionCustomerId: number = (req.session as any)?.customerId;
 
-    // アクションが @identity を読むときは、最後の引数に呼び出し元の文脈を足す。
+    // アクションが @identity を読むときは、最後の引数に呼び出し元の文脈を足す。@request を読むときは、そのあとに要求の頭を足す。
     //   signedHeader: callerFrom((req as Request & { principal?: Principal }).principal)
-    return this.{{processFlow.meta.name | toCamelCase}}Service.execute(dto, sessionCustomerId /*, callerFrom(...) */);
+    //   @request: requestHeadFrom(req)
+    return this.{{processFlow.meta.name | toCamelCase}}Service.execute(dto, sessionCustomerId /*, callerFrom(...), requestHeadFrom(req) */);
   }
 }
 ```

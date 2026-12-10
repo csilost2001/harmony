@@ -278,6 +278,10 @@ describe("設定の参照 @setting.<名前> (#1648)", () => {
     expect(r).not.toContain("retryMax」は");
   });
 
+  it("省略できる参照 (@setting?.x) も突き合わせる", () => {
+    expect(msgs(withSettings("@setting?.retryMx"))).toContain("warning|処理フロー 処理1|式の「@setting.retryMx」");
+  });
+
   it("目録 (設定の seed-data) が無い設計では突き合わせない", () => {
     const i = base();
     flowOf(i).actions[0].steps.push({ id: "s-9", kind: "compute", expression: "@setting.anything" });

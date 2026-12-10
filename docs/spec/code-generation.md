@@ -337,14 +337,16 @@ job-definition と state-machine (`generic-definitions/`) は、処理フロー�
 |---|---|---|
 | `@identity.*` / `@request.*` | 組み込み (式の仕様 §6.6・§6.7) | `src/common/caller-context.ts`: `CallerContext`・`callerFrom`・`systemContext`・`claimValue` と `RequestHead`・`requestHeadFrom`・`NO_REQUEST` |
 | `@setting.*` | 設定のテーブル (`setting` / `settings`。列 `key` と `value` か `value_json`) の seed-data | `src/common/settings.service.ts`: キー → 名前 (`settingName`)・`SETTING_KEYS`・目録の既定値 `SETTING_DEFAULTS`・`settingsFromRows`・`SettingsService.all()` |
-| `@fn.*` | 処理フローの `context.catalogs.functions` | `src/common/fn.ts`: 標準の関数 (式の仕様 §4.6) は中身まで、ほかは `./fn.handwritten` から読み込む。`src/common/fn.handwritten.ts` は手書きの雛形で、**無いときだけ**書く (あれば触らない) |
+| `@fn.*` | 処理フローの `context.catalogs.functions` と、プロジェクト共通の目録 (`catalogs/external.json` の `functions`) | `src/common/fn.ts`: 標準の関数 (式の仕様 §4.6) は中身まで、ほかは `./fn.handwritten` から読み込む。`src/common/fn.handwritten.ts` は手書きの雛形で、**無いときだけ**書く (あれば触らない) |
 | (報告) | | `runtime-context-report.md`: 名前空間ごとの使われ方・設定の表 (キー・式・既定値・使う処理フロー)・関数の実装の分け・知らせ |
 
 - **設定の既定値と型**: DB に行が無いキーは、目録の値で読む。目録から作れない `@setting.*` は報告に出す (実行のときは null。`check:design` の警告と同じ)。値の型 (`Settings`) は目録の既定値から決める (数・文字・真偽。null の既定は `string | null`、配列・物は `unknown`)。DB の値の型は読むときに確かめないので、設定を保存する口で型と範囲を確かめる (`@fn.jsonInt` など)
 - **秘密を設定に置かない**: 目録の値は `settings.service.ts` と報告にそのまま書き出される。鍵・パスワードは `@secret` で読む
 - **生成物の前提**: Node 18 以上・TypeScript の lib ES2020 以上 (e2e の雛形 `generate-tests` の `E2E_SPEC.md` と同じ)。生成物は `Object.hasOwn` など ES2022 の機能を使わない (見本の試験が ES2020 の lib で型検査する)
-- **関数の手書き**: 手書きのファイルに無い関数は、生成した `fn.ts` の読み込みが型検査で落ちる (黙って undefined にならない)。雛形の引数・返りの型は目録の signature から作る (`integer` → `number`・`Promise<T>` はそのまま・物は `unknown`)。非同期の関数は Service が `await` を付けて呼ぶ。生成した `fn.ts` は名前を読み込むだけで、型の食い違いは確かめない。手書きの関数の返りの型を変えない (同期の関数を `async` にすると、`if (!fn.x(…))` が型検査を通ったまま常に偽になる)。非同期にするときは、目録の返りの型を `Promise<…>` に直して作り直す
+- **関数の手書き**: 手書きのファイルに無い関数は、生成した `fn.ts` の読み込みが型検査で落ちる (黙って undefined にならない)。雛形の引数・返りの型は目録の signature から作る (`integer` → `number`・`Promise<T>` はそのまま・中括弧の型 `{ width: integer }` は中の型の名前だけ直して写す・`object` / `any` は `Record<string, any>` / `any`。signature に返りの型が無ければ目録の `returnType`)。非同期の関数は Service が `await` を付けて呼ぶ。生成した `fn.ts` は名前を読み込むだけで、型の食い違いは確かめない。手書きの関数の返りの型を変えない (同期の関数を `async` にすると、`if (!fn.x(…))` が型検査を通ったまま常に偽になる)。非同期にするときは、目録の返りの型を `Promise<…>` に直して作り直す
 - **Service の引数**: `@identity.*` を読むアクションは `ctx: CallerContext`、`@request.*` を読むアクションは `request: RequestHead` を `ctx` のあとに受ける。Controller は `callerFrom(req.principal)` と `requestHeadFrom(req)`、ジョブと出来事の受け手は `systemContext('<名前>')` と `NO_REQUEST` を渡す (SERVICE.md「呼び出し元の文脈」)
+- **作り直しで消えないもの**: 道具は書くだけで消さない。目録や設定の表を消して作り直したら、前に作った `settings.service.ts` / `fn.ts` / `caller-context.ts` は手で消す (報告の表に「生成したもの」が出ない名前空間の部品が、消してよいもの)
+- **報告に出る知らせ** (設計を直す): 目録から作れない `@setting.*`・式で 1 つの名前にならない設定のキー (`-` を含むなど)・数にすると精度が落ちる既定値 (±2^53-1 の外)・目録に無い `@fn.*`・標準と引数の数が違う関数・処理フローで signature の違う関数・予約語の関数の名前
 - **`@template.*`** は名前空間にしない (式の仕様 §4.5)
 - **スキーマは変えていない**。決めたことと選ばなかった案:
 

@@ -97,6 +97,31 @@
               "signature": "hashPassword(text: string): Promise<string>",
               "returnType": "Promise<string>",
               "description": "パスワードのハッシュ (非同期。手書き)"
+            },
+            "isJson": {
+              "signature": "isJson(value: string): boolean",
+              "returnType": "boolean",
+              "description": "JSON か"
+            },
+            "jsonNull": {
+              "signature": "jsonNull(value: string): boolean",
+              "returnType": "boolean",
+              "description": "null か"
+            },
+            "jsonEnum": {
+              "signature": "jsonEnum(value: string, values: string): boolean",
+              "returnType": "boolean",
+              "description": "選べる値か"
+            },
+            "randomDigits": {
+              "signature": "randomDigits(n: integer): string",
+              "returnType": "string",
+              "description": "数字"
+            },
+            "jsonText": {
+              "signature": "jsonText(value: any): string",
+              "returnType": "string",
+              "description": "JSON の文字の内側"
             }
           }
         }
