@@ -71,6 +71,8 @@ export interface GenericState {
   name: string;
   label?: string;
   initial?: boolean;
+  /** 最初の状態のほかに、行を作るとき (INSERT) に入れてよい状態か (#1644) */
+  creatable?: boolean;
   final?: boolean;
   description?: string;
 }

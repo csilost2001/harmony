@@ -37,6 +37,18 @@ const goodSm = () => ({
 describe("状態遷移 (state-machine)", () => {
   it("整った定義は指摘なし", () => { expect(msgs(withDef(goodSm()))).toEqual([]); });
 
+  it("作るときに使える状態 (#1644) はたどり着ける起点に数え、最初の状態に付けた印は info", () => {
+    const sm = goodSm();
+    // C は A からたどれないが、作るときに使える状態なので、たどり着けないとは言わない
+    sm.states = [{ name: "A", initial: true, creatable: true }, { name: "B" }, { name: "C", creatable: true }, { name: "D", final: true }] as never;
+    sm.transitions = [{ from: "A", to: "B", trigger: "t1" }, { from: "B", to: "D", trigger: "t2" }, { from: "C", to: "D", trigger: "t3" }] as never;
+    const out = msgs(withDef(sm)).join("\n");
+    expect(out).not.toContain("たどり着けません");
+    expect(out).toContain("状態「A」は最初の状態なので、「作るときに使える」の印は要りません");
+    sm.states = [{ name: "A", initial: true }, { name: "B" }, { name: "C" }, { name: "D", final: true }] as never;
+    expect(msgs(withDef(sm)).join("\n")).toContain("状態「C」は、最初の状態からたどり着けません");
+  });
+
   it("最初の状態がない・複数・重複・存在しない状態への遷移・到達できない状態・行き止まり・終わりからの遷移を指摘する", () => {
     const sm = goodSm();
     sm.states = [{ name: "A" }, { name: "B", initial: true }, { name: "B" }, { name: "D" }, { name: "C", final: true }] as never;

@@ -48,17 +48,20 @@ function StateMachineSection({ def, updateDef, renderIssues }: Props) {
   const stripEmpty = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== false)) as T;
   return (
     <>
-      <Section title="状態 (states)" hintText="最初の状態は 1 つ。終わりの状態からは遷移しない">
+      <Section title="状態 (states)" hintText="最初の状態は 1 つ。終わりの状態からは遷移しない。行を作るときに最初の状態のほかの状態も入れるなら「作るときに使える」に印">
         {renderIssues(["states"])}
         {states.length > 0 && (
           <table style={{ width: "100%", borderCollapse: "collapse" }} data-testid="gd-states">
-            <thead><tr><th style={th}>名前 (コードの値)</th><th style={th}>呼び名</th><th style={th}>最初</th><th style={th}>終わり</th><th style={th}>説明</th><th style={th} /></tr></thead>
+            <thead><tr><th style={th}>名前 (コードの値)</th><th style={th}>呼び名</th><th style={th}>最初</th><th style={th} title="最初の状態のほかに、行を作るときに入れてよい状態 (設定の値や入力で作るときの状態を変えるとき)">作るときに使える</th><th style={th}>終わり</th><th style={th}>説明</th><th style={th} /></tr></thead>
             <tbody>
               {states.map((s, i) => (
                 <tr key={i}>
                   <td style={td}><input aria-label={`状態 ${i + 1} の名前`} value={s.name} onChange={(e) => patchState(i, { name: e.target.value })} style={input} placeholder="例: Ordered" /></td>
                   <td style={td}><input aria-label={`状態 ${i + 1} の呼び名`} value={s.label ?? ""} onChange={(e) => patchState(i, { label: e.target.value || undefined })} style={input} placeholder="例: 注文済み" /></td>
-                  <td style={td}><input type="checkbox" aria-label={`状態 ${i + 1} は最初の状態`} checked={s.initial === true} onChange={(e) => setStates(states.map((x, j) => (j === i ? stripEmpty({ ...x, initial: e.target.checked }) : e.target.checked ? stripEmpty({ ...x, initial: false }) : x)))} /></td>
+                  <td style={td}><input type="checkbox" aria-label={`状態 ${i + 1} は最初の状態`} checked={s.initial === true} onChange={(e) => setStates(states.map((x, j) => (j === i ? stripEmpty({ ...x, initial: e.target.checked, ...(e.target.checked ? { creatable: undefined } : {}) }) : e.target.checked ? stripEmpty({ ...x, initial: false }) : x)))} /></td>
+                  <td style={td}><input type="checkbox" aria-label={`状態 ${i + 1} は作るときに使える状態`} data-testid={`gd-state-creatable-${i}`}
+                    checked={s.initial === true || s.creatable === true} disabled={s.initial === true} title={s.initial === true ? "最初の状態はいつも作るときに使えます" : undefined}
+                    onChange={(e) => patchState(i, { creatable: e.target.checked || undefined })} /></td>
                   <td style={td}><input type="checkbox" aria-label={`状態 ${i + 1} は終わりの状態`} checked={s.final === true} onChange={(e) => patchState(i, { final: e.target.checked || undefined })} /></td>
                   <td style={td}><input aria-label={`状態 ${i + 1} の説明`} value={s.description ?? ""} onChange={(e) => patchState(i, { description: e.target.value || undefined })} style={input} /></td>
                   <td style={td}><button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setStates(states.filter((_, j) => j !== i))}>削除</button></td>

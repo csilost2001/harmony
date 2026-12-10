@@ -231,7 +231,7 @@ category: schema
 
 | kind | 項目 (親 schema の任意の項目) | 必須 | 点検 (`designer__check_design`) |
 |---|---|---|---|
-| `state-machine` | `states[]` (名前・呼び名・initial・final)・`transitions[]` (from・to・trigger・guard・processFlowId・actionId)・`stateColumn` (tableId・columnId) | states・transitions | 最初の状態が 1 つ・状態の重複・存在しない状態への遷移・終わりからの遷移・行き止まり・たどり着けない状態・同じ契機で条件なしの遷移が複数・処理フロー / アクション / テーブル / カラムの有無 |
+| `state-machine` | `states[]` (名前・呼び名・initial・creatable・final)・`transitions[]` (from・to・trigger・guard・processFlowId・actionId)・`stateColumn` (tableId・columnId) | states・transitions | 最初の状態が 1 つ・状態の重複・存在しない状態への遷移・終わりからの遷移・行き止まり・たどり着けない状態 (最初の状態と作るときに使える状態から)・同じ契機で条件なしの遷移が複数・処理フロー / アクション / テーブル / カラムの有無・最初の状態に付けた不要な creatable (info) |
 | `seed-data` | `tableId`・`rows[]` (キーはカラムの id か物理名) | tableId・rows | テーブルの有無・ないカラム・必須の欠け / null・数でない値・長さ超過・主キーの重複・同じテーブルへの初期データが複数 |
 | `requirement` | `measure` (metric・operator・value・unit・percentile)・`processFlowId` | measure | 測るものが空・対象の処理フローに SLA の宣言がない (知らせ) |
 | `job-definition` | `schedule` (kind=cron / interval / event / manual / startup / stream・expression・timezone。stream のときは systemRef・path・events)・`retry` (maxAttempts・backoff・intervalSeconds)・`processFlowId` | schedule・processFlowId | cron が 5 つの欄・interval が ISO 8601 の期間・event の名前・stream のつなぐ先 (systemRef・path) と出来事の名前の空・重なり・処理フローの有無・再実行の間隔 |
@@ -242,6 +242,18 @@ category: schema
 - コード生成: 状態遷移とジョブは、`/generate-code` が常駐の部品 (遷移の表と不正な遷移を弾く判定・状態のカラムの唯一の更新・スケジューラのジョブ) に写す ([code-generation.md](code-generation.md) 7.1 節、#1629)
 - サンプル: `examples/retail/harmony/generic-definitions/` の `OrderStatus` `StoreMasterSeed` `OrderConfirmResponseTime` `DashboardKpiNightly`
 - 経緯: 改善提案 第 3 弾 (#1498) で、スキーマの追加が要るため見送った部分を、設計者の承認 (2026-10-29) のもとで実施した (#1499)
+
+#### 作るときに使える状態 (`states[].creatable`。#1644、設計者承認 2026-12-10)
+
+状態機械の最初の状態 (`initial`) は、行を作るときの既定の状態。作るときの状態を設定の値や入力で変える処理 (例: 起票の口が `@setting.agentProposeTarget` (既定 `Ready`) で作り、最初の状態は `Draft`) のために、ほかに作るときに入れてよい状態へ `creatable: true` の印を付ける。
+
+- 作るときに使える状態 = 最初の状態 + `creatable` の印のある状態。最初の状態に印は要らない (付けると info)
+- 点検: たどり着けるかは、最初の状態と作るときに使える状態から数える
+- 画面: 汎用定義の状態遷移の「状態」の表に「作るときに使える」の列 (最初の状態の行は印が付いた形で変えられない)
+- 設計書: 状態の「種類」に「作るときに使える」。図 (Mermaid) は始まりからの矢印に「作るとき」を付ける
+- 生成: 作るときに使える状態の並びは、先頭に最初の状態、続けて印のある状態を設計の順に。INSERT の状態の値がリテラル、または設定 (`@setting.*`) の初期データの値なら、生成のときに集合と照らす (外れればその処理フローを生成せずに報告)。入力・設定の値は INSERT の前に実行のときにも確かめる (入力は 422 `INVALID_CREATE_STATE`、設定は 500 `INVALID_CREATE_STATE_SETTING`。設定は利用者の誤りではないため)。起動のときは 1 か所で設定を読み、外れていれば知らせるだけで起動は止めない (止めると設定を画面から直せなくなる) (ai-skills/generate-code/templates/backend/*/STATE_MACHINE.md)
+- 点検が INSERT の値と照らさない理由: 状態のカラムへの INSERT は、処理フローの工程の SQL の文字 (列の並びと値の並び・`INSERT … SELECT`・式) から読み取る必要があり、点検で確実には読めない。誤検知を出さないため、照らすのは生成のとき (AI が SQL と設定の初期データを読むとき) にする。状態の名前を変えたときに SQL のリテラルや設定の値が追わない (改名の前からある振る舞い) のも、生成のときの照らし合わせで見つかる
+- 画面で最初の状態を別の状態へ移すと、元の最初の状態は印の無い状態に戻る (作るときに使えなくなる)。続けて作るなら、元の最初の状態に「作るときに使える」の印を付ける
 
 ### 4.3 既存仕様との関係
 
