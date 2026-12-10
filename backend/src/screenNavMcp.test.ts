@@ -25,8 +25,10 @@ const call = async (name: string, args: Record<string, unknown> = {}) => {
 };
 const J = async (name: string, args: Record<string, unknown> = {}) => JSON.parse(await call(name, args));
 const screenFile = (id: string) => path.join(WS, "harmony", "screens", `${id}.json`);
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const readScreen = async (id: string): Promise<any> => JSON.parse(await fs.readFile(screenFile(id), "utf8"));
+interface Item { id: string; presentation?: Record<string, unknown> & { rowLink?: { params?: Record<string, string> } }; binding?: unknown }
+interface Node { id: string; type?: string; props?: Record<string, unknown> & { params?: Record<string, string> } }
+interface ScreenJson { items: Item[]; layout: { version: 1; nodes: Node[] } }
+const readScreen = async (id: string): Promise<ScreenJson> => JSON.parse(await fs.readFile(screenFile(id), "utf8"));
 
 beforeAll(async () => {
   await fs.mkdir(WS, { recursive: true });
@@ -44,8 +46,7 @@ afterAll(async () => { await closeAll(); wsDisconnect(SESSION); await fs.rm(WS, 
 describe("一覧とリンク (#1650) の MCP", () => {
   it("set_screen_layout: 行のリンクの渡せない引数と、行き先の無い引数を issues に返す。get_screen_layout も同じ", async () => {
     const s = await readScreen("order-list");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const items = s.items.map((i: any) => i.id === "orderListRows" ? { ...i, presentation: { ...i.presentation, selection: "single", rowLink: { screenRef: "shipment-dispatch" } } } : i);
+    const items = s.items.map((i: Item) => i.id === "orderListRows" ? { ...i, presentation: { ...i.presentation, selection: "single", rowLink: { screenRef: "shipment-dispatch" } } } : i);
     const layout = { ...s.layout, nodes: [...s.layout.nodes, { id: "toDispatch", type: "link", props: { label: "出荷", params: { id: "1" } } }] };
     const r = await J("designer__set_screen_layout", { screenId: "order-list", layout, items });
     const nav = r.issues.filter((i: { code?: string }) => i.code === "screen-nav");
@@ -56,16 +57,14 @@ describe("一覧とリンク (#1650) の MCP", () => {
     expect(g.issues.filter((i: { code?: string }) => i.code === "screen-nav")).toHaveLength(2);
     // 保存した原本に載っている
     const saved = await readScreen("order-list");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect(saved.items.find((i: any) => i.id === "orderListRows").presentation.rowLink).toEqual({ screenRef: "shipment-dispatch" });
+    expect(saved.items.find((i: Item) => i.id === "orderListRows")?.presentation?.rowLink).toEqual({ screenRef: "shipment-dispatch" });
   });
 
   it("生成の指示書: 「一覧とリンク」の節に、絞り込み・行の選択・行のリンク・幅の出し分けと、要確認の指摘を出す", async () => {
     const s = await readScreen("order-list");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    s.items = s.items.map((i: any) => i.id === "orderListRows" ? { ...i, presentation: { ...i.presentation, selection: "single", rowLink: { screenRef: "shipment-dispatch", params: { id: "@row.col1" }, column: "col1" } } }
+    s.items = s.items.map((i: Item) => i.id === "orderListRows" ? { ...i, presentation: { ...i.presentation, selection: "single", rowLink: { screenRef: "shipment-dispatch", params: { id: "@row.col1" }, column: "col1" } } }
       : i.id === "orderNumberFilter" ? { ...i, binding: { kind: "queryParam", path: "orderNumber" } } : i);
-    s.layout.nodes = [...s.layout.nodes.filter((n: { id: string }) => n.id !== "toDispatch"), { id: "toDispatch", type: "link", props: { label: "出荷", screenRef: "shipment-dispatch", hideOn: ["narrow"] } }];
+    s.layout.nodes = [...s.layout.nodes.filter((n) => n.id !== "toDispatch"), { id: "toDispatch", type: "link", props: { label: "出荷", screenRef: "shipment-dispatch", hideOn: ["narrow"] } }];
     await fs.writeFile(screenFile("order-list"), JSON.stringify(s, null, 2));
     const t = await call("designer__get_generation_brief", { screenId: "order-list" });
     expect(t).toContain("## 一覧とリンク");
@@ -78,14 +77,12 @@ describe("一覧とリンク (#1650) の MCP", () => {
 
   it("rename_screen_item: リンクの引数・行のリンクの @item.<旧> も付け替える", async () => {
     const s = await readScreen("order-list");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    s.items = s.items.map((i: any) => i.id === "orderListRows" ? { ...i, presentation: { ...i.presentation, rowLink: { screenRef: "shipment-dispatch", params: { id: "@row.col1", status: "@item.statusFilter" } } } } : i);
-    s.layout.nodes = [...s.layout.nodes.filter((n: { id: string }) => n.id !== "toDispatch"), { id: "toDispatch", type: "link", props: { label: "出荷", screenRef: "shipment-dispatch", params: { id: "@item.statusFilter.value" } } }];
+    s.items = s.items.map((i: Item) => i.id === "orderListRows" ? { ...i, presentation: { ...i.presentation, rowLink: { screenRef: "shipment-dispatch", params: { id: "@row.col1", status: "@item.statusFilter" } } } } : i);
+    s.layout.nodes = [...s.layout.nodes.filter((n) => n.id !== "toDispatch"), { id: "toDispatch", type: "link", props: { label: "出荷", screenRef: "shipment-dispatch", params: { id: "@item.statusFilter.value" } } }];
     await fs.writeFile(screenFile("order-list"), JSON.stringify(s, null, 2));
     await call("designer__rename_screen_item", { screenId: "order-list", oldId: "statusFilter", newId: "orderStatus" });
     const after = await readScreen("order-list");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect(after.items.find((i: any) => i.id === "orderListRows").presentation.rowLink.params).toEqual({ id: "@row.col1", status: "@item.orderStatus" });
-    expect(after.layout.nodes.find((n: { id: string }) => n.id === "toDispatch").props.params).toEqual({ id: "@item.orderStatus.value" });
+    expect(after.items.find((i: Item) => i.id === "orderListRows")?.presentation?.rowLink?.params).toEqual({ id: "@row.col1", status: "@item.orderStatus" });
+    expect(after.layout.nodes.find((n) => n.id === "toDispatch")?.props?.params).toEqual({ id: "@item.orderStatus.value" });
   });
 });
