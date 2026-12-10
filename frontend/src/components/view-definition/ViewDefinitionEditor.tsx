@@ -77,6 +77,7 @@ import { ColumnsSection } from "./internal/ColumnsSection";
 import { SortDefaultsSection } from "./internal/SortDefaultsSection";
 import { FilterDefaultsSection } from "./internal/FilterDefaultsSection";
 import { MiscSection } from "./internal/MiscSection";
+import { KanbanSection } from "./internal/KanbanSection";
 import { reportFailure } from "../../utils/failureToast";
 import { EntityMarkerSection } from "../common/EntityMarkerSection";
 import { authoringWithMarkers } from "../../utils/markerDoc";
@@ -795,6 +796,16 @@ export function ViewDefinitionEditor() {
             updateWithDraft={updateWithDraft}
             getIssues={getIssues}
           />
+
+          {/* ───── カンバン (kind = kanban。#1636) ─────────────────────────── */}
+          {viewDefinition.kind === "kanban" && (
+            <KanbanSection
+              viewDefinition={viewDefinition}
+              columnNames={columnNames}
+              isReadonly={isReadonly}
+              updateWithDraft={updateWithDraft}
+            />
+          )}
 
         </div>{/* seq-editor-left-col */}
       </div>

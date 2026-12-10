@@ -74,6 +74,8 @@ export function loadWorkspaceInput(dir, warn = console.warn) {
       for (const g of listJson(path.join(genRoot, kind))) genericDefinitions.push({ ...g, kind });
     }
   }
+  // ビュー定義 (カンバンの点検と生成が使う。#1636)
+  const viewDefinitions = listJson(path.join(dataDir, "view-definitions")).filter((v) => v && typeof v.id === "string");
   // 点検の設定 (抑制・独自ルール)。読めない項目は捨てて、問題として知らせる
   const checkFile = path.join(dataDir, "design-check.json");
   let checkSettings;
@@ -138,6 +140,7 @@ export function loadWorkspaceInput(dir, warn = console.warn) {
     regex: conventions?.regex ?? {},
     db: conventions?.db ?? {},
     genericDefinitions,
+    viewDefinitions,
     ...(checkSettings ? { checkSettings } : {}),
     ...(template ? { template } : {}),
     ...(Object.keys(externalSpecs).length ? { externalSpecs: { ...externalSpecs } } : {}),

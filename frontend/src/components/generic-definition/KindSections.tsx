@@ -72,11 +72,11 @@ function StateMachineSection({ def, updateDef, renderIssues }: Props) {
         )}
         <button type="button" className="btn btn-outline-primary btn-sm" data-testid="gd-add-state" onClick={() => setStates([...states, { name: "" }])}>+ 状態を足す</button>
       </Section>
-      <Section title="遷移 (transitions)" hintText="どの契機で、どの状態からどの状態へ。遷移を起こす処理フローを結びつける。条件のうち、行の値・設定・呼び出し元・入力で決まる部分は「条件の式」に書くと、生成のコードが判定する (別の表の値や件数で決まる条件は、言葉のまま処理フローで確かめる)">
+      <Section title="遷移 (transitions)" hintText="どの契機で、どの状態からどの状態へ。遷移を起こす処理フローを結びつける。人が画面から起こす遷移には「人が動かす」を付けると、カンバンで引いて動かせる。条件のうち、行の値・設定・呼び出し元・入力で決まる部分は「条件の式」に書くと、生成のコードが判定する (別の表の値や件数で決まる条件は、言葉のまま処理フローで確かめる)">
         {renderIssues(["transitions"])}
         {transitions.length > 0 && (
           <table style={{ width: "100%", borderCollapse: "collapse" }} data-testid="gd-transitions">
-            <thead><tr><th style={th}>元の状態</th><th style={th}>先の状態</th><th style={th}>契機</th><th style={th}>条件</th><th style={th} title="真のときだけ遷移できる式。@row.<カラム>・@setting.<名前>・@identity.<名前>・@inputs.<名前> を読める。生成のコードが状態を変えるときに判定する">条件の式</th><th style={th}>処理フロー</th><th style={th} /></tr></thead>
+            <thead><tr><th style={th}>元の状態</th><th style={th}>先の状態</th><th style={th}>契機</th><th style={th}>条件</th><th style={th} title="真のときだけ遷移できる式。@row.<カラム>・@setting.<名前>・@identity.<名前>・@inputs.<名前> を読める。生成のコードが状態を変えるときに判定する">条件の式</th><th style={th}>処理フロー</th><th style={th} title="人が画面から起こせる遷移。カンバン (ビュー定義) で、カードを引いて動かせるのはこの印のある遷移だけ">人が動かす</th><th style={th} /></tr></thead>
             <tbody>
               {transitions.map((t, i) => (
                 <tr key={i}>
@@ -92,6 +92,7 @@ function StateMachineSection({ def, updateDef, renderIssues }: Props) {
                       {t.processFlowId && !refs.processFlows.some((f) => f.id === t.processFlowId) && <option value={t.processFlowId}>{t.processFlowId} (見つからない)</option>}
                     </select>
                   </td>
+                  <td style={{ ...td, textAlign: "center" }}><input type="checkbox" aria-label={`遷移 ${i + 1} は人が動かす`} data-testid={`gd-transition-manual-${i}`} checked={t.manual === true} onChange={(e) => patchTr(i, { manual: e.target.checked || undefined })} /></td>
                   <td style={td}><button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setTransitions(transitions.filter((_, j) => j !== i))}>削除</button></td>
                 </tr>
               ))}

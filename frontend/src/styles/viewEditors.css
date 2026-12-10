@@ -64,3 +64,13 @@
 }
 :where(.seq-editor-body, .table-editor-page) :where(input, select, textarea):focus { outline: none; border-color: var(--hm-accent); box-shadow: 0 0 0 3px var(--hm-focus); }
 :where(.seq-editor-body, .table-editor-page) :where(input, select, textarea):disabled { background: var(--hm-surface-2); color: var(--hm-fg); }
+
+/* カンバン (#1636) */
+.vd-editor-issue--info { color: var(--hm-fg-2); }
+.vd-kanban-subtitle { margin: 12px 0 6px; font-size: 0.82rem; font-weight: 600; color: var(--hm-fg-2); }
+.vd-kanban-states { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.vd-kanban-state { display: inline-flex; align-items: center; gap: 3px; font-size: 0.8rem; white-space: nowrap; }
+.vd-kanban-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.vd-kanban-plan { margin-top: 8px; }
+.vd-kanban-moves { margin: 0 0 6px; padding-left: 18px; font-size: 0.8rem; color: var(--hm-fg); }
+.vd-kanban-call { margin-left: 6px; font-size: 0.76rem; color: var(--hm-fg-2); }

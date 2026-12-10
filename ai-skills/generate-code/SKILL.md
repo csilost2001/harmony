@@ -1393,6 +1393,7 @@ Screen JSON に `layout` がある場合、画面の構造はこれに従う。�
 | `input` | `datetime` | `<input type="datetime-local">` | `<input type="datetime-local">` |
 | `output` | any | `<span th:text="${X}">` | `<span>{X}</span>` |
 | `viewer` | array + viewDefinitionId | `<table th:each="row : ${rows}">` | データテーブルコンポーネント |
+| `viewer` | array + viewDefinitionId (kind = kanban で `kanban` あり) | (対象外) | カンバン: `npm run export:kanban` が書き出す `Kanban` 部品と設定を使う (`templates/frontend/react-tailwind-next/KANBAN.md`。#1636) |
 
 ### items[].required → バリデーション
 
@@ -2022,6 +2023,8 @@ ai-skills/generate-code/templates/
     PAGE.md       — Next.js App Router ページ生成ルール (kind 別パターン + Layout Wrap モード)
     LAYOUT.md     — Custom AppLayout component 生成ルール (Step 3-D 用、default export、Server Component)
     COMPONENT.md  — Gadget client component + Route Handler 生成ルール (Step 3-C 用)
+    KANBAN.md     — カンバン (ビュー定義 kind = kanban の kanban) の部品と設定 (npm run export:kanban。#1636)
+    kanban/       — カンバンの部品の雛形 (Kanban.tsx・kanban-model.ts。書き出しがそのまま写す)
   devcontainer/                  — プロジェクト scaffold (#1048、Step 5.5 で参照)
     spring-boot-thymeleaf/       — JDK 21 + Maven + Node features 構成 (#1050 で 17→21)
     spring-boot-nextjs/          — 同上 + Next.js dev server forward

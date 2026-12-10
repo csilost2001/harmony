@@ -34,6 +34,15 @@ const firstId = (sub) => {
   const f = fs.readdirSync(dir).filter((n) => n.endsWith(".json") && !n.includes(".design.") && !n.includes("puck-data")).sort()[0];
   return f ? f.replace(/\.json$/, "") : null;
 };
+/** kind = kanban で kanban の設定があるビュー定義 (カンバンの欄を見る。#1636)。無ければ null */
+const firstKanbanId = () => {
+  const dir = path.join(dataDir, "view-definitions");
+  if (!fs.existsSync(dir)) return null;
+  for (const n of fs.readdirSync(dir).filter((x) => x.endsWith(".json")).sort()) {
+    try { const v = JSON.parse(fs.readFileSync(path.join(dir, n), "utf8")); if (v.kind === "kanban" && v.kanban) return n.replace(/\.json$/, ""); } catch { /* 読めないものは飛ばす */ }
+  }
+  return null;
+};
 const routes = [
   ["dashboard", "/"], ["screen-flow", "/screen/flow"], ["screen-list", "/screen/list"],
   ["screen-design", "/screen/design/cart"], ["screen-items", "/screen/items/cart"],
@@ -42,6 +51,7 @@ const routes = [
   ["sequence-list", "/sequence/list"], ["sequence-edit", `/sequence/edit/${firstId("sequences")}`],
   ["view-list", "/view/list"], ["view-edit", `/view/edit/${firstId("views")}`],
   ["view-definition-list", "/view-definition/list"], ["view-definition-edit", `/view-definition/edit/${firstId("view-definitions")}`],
+  ...(firstKanbanId() ? [["view-definition-kanban", `/view-definition/edit/${firstKanbanId()}`, null, async (page) => { await page.getByTestId("vd-kanban-section").scrollIntoViewIfNeeded(); }]] : []),
   ["page-layout-list", "/page-layout/list"], ["page-layout-edit", `/page-layout/edit/${firstId("page-layouts")}`],
   ["gadget-list", "/gadget/list"], ["generic-definition", "/generic-definition"],
   ["generic-definition-list", "/generic-definition/message"], ["conventions", "/conventions/catalog"],

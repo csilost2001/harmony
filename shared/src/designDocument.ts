@@ -31,6 +31,7 @@ import { stateMachineToMermaid } from "./diagrams.js";
 import { checkIntegrity } from "./analysis/integrity.js";
 import { checkDesignLint } from "./analysis/designLint.js";
 import { checkGenericDefinitions } from "./analysis/genericChecks.js";
+import { checkKanbans } from "./kanbanGen.js";
 import { namingIssues } from "./analysis/naming.js";
 import { deriveOperationMatrix } from "./analysis/accessOps.js";
 import { customRuleIssues } from "./analysis/customRules.js";
@@ -129,6 +130,8 @@ export interface DesignDocInput {
   db?: Record<string, { namingConvention?: string; default?: boolean; timestampColumns?: string[]; logicalDeleteColumn?: string }>;
   /** 汎用定義 (種類と名前だけ。未使用の検出と影響分析が使う。中身も、参照の走査に使う) */
   genericDefinitions?: Array<{ kind: string; name: string; [k: string]: unknown }>;
+  /** ビュー定義 (画面の一覧の表示設定)。カンバンの点検と生成が使う (#1636) */
+  viewDefinitions?: Array<{ id: string; name?: string; kind?: string; [k: string]: unknown }>;
   /** 外部システムの定義 (OpenAPI) の要約。キーは `externalSystems[].openApiSpec` の値。呼び出し側と提供側の突き合わせに使う */
   externalSpecs?: Record<string, ExternalSpecSummary>;
   /** プロジェクト共通の目録 (`<データフォルダ>/catalogs/external.json`)。式の名前空間の生成 (`@fn`) が関数の目録を読む (#1648) */
@@ -900,7 +903,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
 
   // 要確認事項 (設計の外で検出したものも含める)。命名規約・独自ルールの違反も加え、理由つきで抑制されたものを除く
   for (const x of input.extraIssues ?? []) issues.push(x);
-  issues.push(...checkIntegrity(input), ...checkDesignLint(input), ...checkGenericDefinitions(input), ...namingIssues(input), ...customRuleIssues(input));
+  issues.push(...checkIntegrity(input), ...checkDesignLint(input), ...checkGenericDefinitions(input), ...checkKanbans(input), ...namingIssues(input), ...customRuleIssues(input));
   for (const x of issues) x.key = issueKey(x);
   const { active, status: suppression } = applySuppressions(issues, input.checkSettings?.suppressions ?? [], input.generatedAt ? date : localDate()); // 期限の判定は、利用者の (この環境の) 日付で
   issues.length = 0;

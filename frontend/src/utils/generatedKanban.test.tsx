@@ -36,9 +36,9 @@ describe("生成のカンバンの設定と判定 (kanban-model)", () => {
 
   it("呼び出しは、パスの :名前 を埋め、残りの入力を本文に入れる", () => {
     const m = dropTarget(boardKanbanConfig, rows()[0], "ready")!;
-    expect(buildMoveRequest(m, rows()[0])).toEqual({ method: "POST", url: "/api/cards/1/transition", body: { to: "Ready", version: 3 } });
+    expect(buildMoveRequest(boardKanbanConfig, m, rows()[0])).toEqual({ method: "POST", url: "/api/cards/1/transition", body: { to: "Ready", version: 3 } });
     const done = dropTarget(boardKanbanConfig, rows()[4], "done")!;
-    expect(buildMoveRequest(done, rows()[4])).toEqual({ method: "POST", url: "/api/cards/7/complete", body: { version: 9 } });
+    expect(buildMoveRequest(boardKanbanConfig, done, rows()[4])).toEqual({ method: "POST", url: "/api/cards/7/complete", body: { version: 9 } });
   });
 });
 

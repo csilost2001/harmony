@@ -231,7 +231,7 @@ category: schema
 
 | kind | 項目 (親 schema の任意の項目) | 必須 | 点検 (`designer__check_design`) |
 |---|---|---|---|
-| `state-machine` | `states[]` (名前・呼び名・initial・creatable・final)・`transitions[]` (from・to・trigger・guard・guardExpression・processFlowId・actionId)・`stateColumn` (tableId・columnId) | states・transitions | 最初の状態が 1 つ・状態の重複・存在しない状態への遷移・終わりからの遷移・行き止まり・たどり着けない状態 (最初の状態と作るときに使える状態から)・同じ契機で条件なしの遷移が複数・処理フロー / アクション / テーブル / カラムの有無・最初の状態に付けた不要な creatable (info)・条件の式 (読めない式・読めない参照・表に無いカラム・処理フローの入力に無い `@inputs`・設定の目録に無い `@setting`)・確かめる所の無い言葉の条件 (info) |
+| `state-machine` | `states[]` (名前・呼び名・initial・creatable・final)・`transitions[]` (from・to・trigger・guard・guardExpression・processFlowId・actionId・manual)・`stateColumn` (tableId・columnId) | states・transitions | 最初の状態が 1 つ・状態の重複・存在しない状態への遷移・終わりからの遷移・行き止まり・たどり着けない状態 (最初の状態と作るときに使える状態から)・同じ契機で条件なしの遷移が複数・処理フロー / アクション / テーブル / カラムの有無・最初の状態に付けた不要な creatable (info)・条件の式 (読めない式・読めない参照・表に無いカラム・処理フローの入力に無い `@inputs`・設定の目録に無い `@setting`)・確かめる所の無い言葉の条件 (info) |
 | `seed-data` | `tableId`・`rows[]` (キーはカラムの id か物理名) | tableId・rows | テーブルの有無・ないカラム・必須の欠け / null・数でない値・長さ超過・主キーの重複・同じテーブルへの初期データが複数 |
 | `requirement` | `measure` (metric・operator・value・unit・percentile)・`processFlowId` | measure | 測るものが空・対象の処理フローに SLA の宣言がない (知らせ) |
 | `job-definition` | `schedule` (kind=cron / interval / event / manual / startup / stream・expression・timezone。stream のときは systemRef・path・events)・`retry` (maxAttempts・backoff・intervalSeconds)・`processFlowId`・`exclusionGroup` (同時に動かさない組の名前。#1645) | schedule・processFlowId | 同時に動かさない組のジョブが 1 つだけ (info。名前の書き間違い)・cron が 5 つの欄・interval が ISO 8601 の期間・event の名前・stream のつなぐ先 (systemRef・path) と出来事の名前の空・重なり・処理フローの有無・再実行の間隔 |
@@ -306,6 +306,16 @@ category: schema
 - 残り (`callerInputs`): 版 (`version`)・理由など。型 `Omit<Dto, idInput | toInput>` に残り、呼び手が渡す
 
 スキーマに「どの入力が何か」を書く欄を足す案は採らなかった: 主キーと状態のカラムは表から、状態に入れる入力は処理フローの SQL から、決まった形で読める (設計者が二重に書かなくてよい)。読めないとき (主キーの入力が無いなど) は、書き出しの `notes` と生成の報告に出す。
+
+#### 人が起こせる遷移 (`transitions[].manual`。#1636、2026-12-11)
+
+`manual: true` の遷移は、人が画面から起こせる。カンバン (ビュー定義の `kanban`) で、カードを引いて動かせるのはこの印のある遷移だけ ([view-definition.md「カンバン」](view-definition.md))。
+オーケストレーター・外の報告・時刻で動く遷移には付けない。印の無い状態遷移を結び付けたカンバンは動かせず、点検が warning で知らせる。
+
+- 画面: 状態遷移の遷移の表の「人が動かす」の印
+- 生成: カンバンの設定 (`npm run export:kanban`) が、この印のある遷移だけを動きに入れる。サーバの拒否 (人でない遷移の 403) は、遷移を起こす処理フローが確かめる (harbor の `card-transition` の `agentOnlyTransition`)
+
+選ばなかった案: ビュー定義に動かせる遷移を並べる (同じ決まりを画面ごとに書き写す) / 印が無いときは全部を動かせる (割り当て・報告の遷移まで人が動かせてしまう) / 契機の言葉 (「人が…」) から読む (言葉に頼る判定は壊れやすい)。
 
 ### 4.3 既存仕様との関係
 

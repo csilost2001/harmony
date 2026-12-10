@@ -1,13 +1,12 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { DesignDocInput } from "./designDocument.js";
 import { buildDesignDocument } from "./designDocument.js";
 import { buildKanbanPlans, checkKanbans, generateKanbanConfig } from "./kanbanGen.js";
 
-const goldenDir = join(dirname(fileURLToPath(import.meta.url)), "../../ai-skills/generate-code/golden-examples/kanban-react");
-const design = (): DesignDocInput => JSON.parse(readFileSync(join(goldenDir, "design.json"), "utf8")) as DesignDocInput;
+// shared は node の型を持たない (ブラウザでも動く) ので、試験だけ fs を動的に読む
+const fs = (await import("node:fs" as string)) as { readFileSync(p: URL, enc: "utf8"): string };
+const designText = fs.readFileSync(new URL("../../ai-skills/generate-code/golden-examples/kanban-react/design.json", import.meta.url), "utf8");
+const design = (): DesignDocInput => JSON.parse(designText) as DesignDocInput;
 type Rec = Record<string, unknown>;
 const view = (d: DesignDocInput): Rec => (d.viewDefinitions as Rec[])[0];
 const kanban = (d: DesignDocInput): Rec => view(d).kanban as Rec;

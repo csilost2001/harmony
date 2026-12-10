@@ -602,3 +602,18 @@ export function buildStateMachinePlans(input: DesignDocInput, names?: readonly s
   }
   return out;
 }
+
+/**
+ * カンバンの生成 (kanbanGen.ts。#1636) が、呼び先の入力を分けるのに使う。主キーの入力の候補と、アクションが状態のカラムに入れる値
+ * (`@inputs.<x>` なら input、リテラルなら literal、式なら other。枝ごとに違えば many)
+ */
+export function stateTableOf(input: DesignDocInput, machine: Record<string, unknown>): { table: DocTable; physicalName: string; primaryKey: string | null; stateColumn: string } | null {
+  const sc = isRecord(machine.stateColumn) ? machine.stateColumn : undefined;
+  const t = sc ? input.tables.find((x) => x.id === str(sc.tableId)) : undefined;
+  const col = t && sc ? columnName(t, str(sc.columnId)) : null;
+  return t && col ? { table: t, physicalName: t.physicalName ?? t.id, primaryKey: primaryKeyOf(t), stateColumn: col } : null;
+}
+export function primaryKeyInputCandidates(t: DocTable, pk: string): string[] { return idInputCandidates(t, pk); }
+export function stateValueOfAction(action: DocFlow["actions"][number], table: string, column: string): { input?: string; literal?: string; other?: true; many?: string[] } | null {
+  return findToValue(action, table, column);
+}

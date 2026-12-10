@@ -16,7 +16,7 @@
     "view",
     "viewDefinition"
   ],
-  "count": 75,
+  "count": 77,
   "refs": [
     {
       "schema": "common",
@@ -527,6 +527,20 @@
       "def": "ViewDefinition",
       "property": "sourceTableId",
       "refKind": "table",
+      "many": false
+    },
+    {
+      "schema": "view-definition",
+      "def": "KanbanSettings",
+      "property": "processFlowId",
+      "refKind": "processFlow",
+      "many": false
+    },
+    {
+      "schema": "view-definition",
+      "def": "KanbanSettings",
+      "property": "actionId",
+      "refKind": "action",
       "many": false
     },
     {
