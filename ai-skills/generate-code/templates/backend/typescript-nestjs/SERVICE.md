@@ -62,7 +62,7 @@ ProcessFlow の `actions[]` 全体を 1 つの `@Injectable` Service クラス�
 | 数値演算 | `bigint` と `number` を混ぜない (`tsc` のエラー / 実行時の `TypeError`)。足すなら `id + 1n` | `nextId = row.id + 1n` |
 | レスポンスに出す (JSON) | `bigint` はそのままでは `JSON.stringify` できないので、**返す直前**に `toSafeNumber(x)` (`prisma.service.ts`。`PRISMA_SCHEMA.md`) で数にする。±(2^53-1) の外は丸めずに `RangeError` になる (HTTP なら 500)。`Number(x)` は黙って丸めるので使わない。**`String(x)` にするのは、設計でその欄の型を `string` と宣言したものだけ** (DTO の型も `string`)。値の大きさや列の性質を見て生成の側で `string` に変えない (2^53 を超えうる列は、設計で `string` にするよう生成の報告で知らせる)。`toJSON` は取りこぼしの受け皿で、DTO の型は直さないので、変換の代わりにしない | `return { postId: toSafeNumber(newPostId) };` / `tagId: toSafeNumber(t.id)` |
 | 入力 (パスの `:id`・クエリ・ヘッダの user id・DTO) | 型は `number` / `string` で受け、Prisma に渡す所で `BigInt(...)` にする。**`BigInt('abc')` / `BigInt(NaN)` / `BigInt(1.5)` は例外 (500 になる) ので、先に検証して 400 にする** (Controller の `ParseIntPipe` / `Number.isSafeInteger` / DTO の `@IsInt()`) | `@Param('id', ParseIntPipe) id: number` → `BigInt(id)` |
-| 生 SQL (`$queryRaw` / `$executeRaw`) | bind 変数には `bigint` を渡す。結果の `BIGINT` 列と、postgresql の `COUNT(*)` / `SUM()` は `bigint` で返る | `` tx.$executeRaw`... WHERE post_id = ${created.id}` `` / `Number(rows[0].c)` |
+| 生 SQL (`$queryRaw` / `$executeRaw`) | bind 変数には `bigint` を渡す。結果の `BIGINT` 列と、postgresql の `COUNT(*)` / `SUM()` は `bigint` で返る | `` tx.$executeRaw`... WHERE post_id = ${created.id}` `` / `toSafeNumber(rows[0].c)` |
 | 件数 `prisma.<model>.count()` | `number` (`bigint` ではない)。`bigint` の id と混ぜて計算・比較しない | `const n: number = await this.prisma.post.count();` |
 | `in: [...]` の配列 | 要素は `bigint` だけ (または `number` だけ)。混ぜると型エラー | `where: { id: { in: ids.map(BigInt) } }` |
 | `groupBy` / `aggregate` の `_sum` / `_max` (BigInt 列) | `bigint \| null` で返る。`toSafeNumber()` に通す | `toSafeNumber(g._sum.user_id ?? 0n)` |
@@ -153,7 +153,8 @@ dbAccess / transactionScope 以外の step は、ORM が何でも同じに展開
 import { Injectable, Logger, HttpException, HttpStatus } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';   // ProcessFlow に kind=eventPublish の工程があるときだけ書く (無い Service では、この行ごと消す。依存 `@nestjs/event-emitter` が無いと `tsc` が落ちる)
 import { Prisma } from '@prisma/client';   // transactionScope を使わない Service では、この行は消す (未使用 import で lint の警告になる)。tx の型 (Prisma.TransactionClient) を使うときだけ残す
-import { PrismaService } from './src/prisma/prisma.service';   // Service は出力先の直下、PrismaService は src/prisma/ (出力先の位置を変えたときは相対パスを合わせる)
+import { PrismaService, toSafeNumber } from './src/prisma/prisma.service';   // Service は出力先の直下、PrismaService は src/prisma/ (出力先の位置を変えたときは相対パスを合わせる)
+// toSafeNumber は、bigint を返さない Service (sqlite を含む) では付けない
 import { {{processFlow.meta.name | toPascalCase}}RequestDto } from './dto/{{processFlow.meta.name | toKebabCase}}-request.dto';
 import { {{processFlow.meta.name | toPascalCase}}ResponseDto } from './dto/{{processFlow.meta.name | toKebabCase}}-response.dto';
 // AI flow 含有時のみ:

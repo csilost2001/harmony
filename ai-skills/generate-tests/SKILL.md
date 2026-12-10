@@ -365,7 +365,7 @@ TypeORM では、アプリの DataSource に `synchronize` を効かせて表を
 | seed で作った行の id を持つ変数 | `let userId: bigint;` / `const createdPostIds: bigint[] = [];`。`userId = user.id;` (`Number()` を通さない) |
 | レスポンスの id で DB を検証 | `await prisma.post.findUnique({ where: { id: BigInt(res.body.postId) } })` (`res.body.postId` は `number`)。cleanup 用の配列にも `BigInt(res.body.postId)` を入れる |
 | 値の比較 | `expect(row!.user_id).toBe(userId)` (`bigint` 同士)。リテラルは `expect(row!.id).toBe(1n)`。number と比べるなら `expect(Number(row!.id)).toBe(res.body.postId)`。`toBe` に `bigint` と `number` を混ぜると常に失敗する |
-| リクエストに id を入れる (JSON ボディ・パス・ヘッダ) | `{ id: Number(tag.id) }` / `` `/api/posts/${String(id)}` `` / `.set('x-session-user-id', String(userId))`。JSON ボディに `bigint` を入れると `JSON.stringify` が例外になる |
+| リクエストに id を入れる (JSON ボディ・パス・ヘッダ) | `{ id: Number(tag.id) }` / `` `/api/posts/${String(id)}` `` / `.set('x-session-user-id', String(userId))`。JSON ボディに `bigint` をそのまま入れない (`prisma.service` を読み込んだ試験では ±(2^53-1) の中なら数になるが、外は例外。読み込んでいない試験では、どの値でも `JSON.stringify` が例外) |
 | 1 行 seed の `data` / 複数条件の `where` | `bigint` を渡す (`post_id: p.id`)。リテラルは `1n`。`{ in: [a, b] }` の要素は `bigint` だけにそろえる |
 | 件数 (`count`) | `number`。`expect(await prisma.photo.count({ where: { post_id: id } })).toBe(2)` (`2n` にしない) |
 | 生 SQL (`$queryRaw`) の結果 | `COUNT(*)` や `BIGINT` 列は `bigint` で返る → `Number(rows[0].c)` で比べる |
