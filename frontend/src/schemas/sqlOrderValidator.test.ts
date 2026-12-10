@@ -131,6 +131,26 @@ describe("観点 1: NULL_NOT_ALLOWED_AT_INSERT", () => {
     expect(issues.filter((i) => i.code === "NULL_NOT_ALLOWED_AT_INSERT")).toHaveLength(0);
   });
 
+  it("正常系: 組み込みの @request.* と @setting.* (#1648) は、宣言なしでバインド済み", () => {
+    const tokenTables: OrderTableDefinition[] = [
+      makeTable("tbl-tokens", "tokens", [
+        { physicalName: "id", notNull: true, autoIncrement: true, primaryKey: true },
+        { physicalName: "hash", notNull: true },
+        { physicalName: "lim", notNull: true },
+      ]),
+    ];
+    const flow = makeFlow({
+      actions: [{
+        id: "act-001", name: "鍵を記録", trigger: "submit", inputs: [],
+        steps: [{
+          id: "step-01", kind: "dbAccess", description: "INSERT", tableId: "tbl-tokens", operation: "INSERT",
+          sql: "INSERT INTO tokens (hash, lim) VALUES (@request.tokenSha256, @setting.retryMax)",
+        }],
+      }],
+    });
+    expect(checkSqlOrder(flow, tokenTables).filter((i) => i.code === "NULL_NOT_ALLOWED_AT_INSERT")).toEqual([]);
+  });
+
   it("検出: NOT NULL カラムが変数参照で、変数が未バインド", () => {
     const flow = makeFlow({
       actions: [

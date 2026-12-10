@@ -329,6 +329,36 @@ job-definition と state-machine (`generic-definitions/`) は、処理フロー�
 - `domain`・`extension` などの型の入力は、値の型を確かめない (知らせに出す)
 - 検証の工程に `rules` が無い (文章だけの) ときは、`check:design` が警告する ([design-check.md](design-check.md))
 
+### 7.2.3 式の名前空間の読み替え → 呼び出し元・要求の頭・設定・関数 (#1648)
+
+式の `@identity.*`・`@request.*`・`@setting.*`・`@fn.*` を実行のときに読む部品は、設計から一意に決まるので、AI が書き写さず `npm run export:runtime-context -- <workspace> --out <server の根>` で作る (`shared/src/runtimeContextGen.ts`。対象は TypeScript の NestJS と Prisma)。見本: `ai-skills/generate-code/golden-examples/runtime-context-nestjs/`。
+
+| 式 | 設計 | 出力 |
+|---|---|---|
+| `@identity.*` / `@request.*` | 組み込み (式の仕様 §6.6・§6.7) | `src/common/caller-context.ts`: `CallerContext`・`callerFrom`・`systemContext`・`claimValue` と `RequestHead`・`requestHeadFrom`・`NO_REQUEST` |
+| `@setting.*` | 設定のテーブル (`setting` / `settings`。列 `key` と `value` か `value_json`) の seed-data | `src/common/settings.service.ts`: キー → 名前 (`settingName`)・`SETTING_KEYS`・目録の既定値 `SETTING_DEFAULTS`・`settingsFromRows`・`SettingsService.all()` |
+| `@fn.*` | 処理フローの `context.catalogs.functions` と、プロジェクト共通の目録 (`catalogs/external.json` の `functions`) | `src/common/fn.ts`: 標準の関数 (式の仕様 §4.6) は中身まで、ほかは `./fn.handwritten` から読み込む。`src/common/fn.handwritten.ts` は手書きの雛形で、**無いときだけ**書く (あれば触らない) |
+| (報告) | | `runtime-context-report.md`: 名前空間ごとの使われ方・設定の表 (キー・式・既定値・使う処理フロー)・関数の実装の分け・知らせ |
+
+- **設定の既定値と型**: DB に行が無いキーは、目録の値で読む。目録から作れない `@setting.*` は報告に出す (実行のときは null。`check:design` の警告と同じ)。値の型 (`Settings`) は目録の既定値から決める (数・文字・真偽。null の既定は `string | null`、配列・物は `unknown`)。DB の値の型は読むときに確かめないので、設定を保存する口で型と範囲を確かめる (`@fn.jsonInt` など)
+- **秘密を設定に置かない**: 目録の値は `settings.service.ts` と報告にそのまま書き出される。鍵・パスワードは `@secret` で読む
+- **生成物の前提**: Node 18 以上・TypeScript の lib ES2020 以上 (e2e の雛形 `generate-tests` の `E2E_SPEC.md` と同じ)。生成物は `Object.hasOwn` など ES2022 の機能を使わない (見本の試験が ES2020 の lib で型検査する)
+- **関数の手書き**: 手書きのファイルに無い関数は、生成した `fn.ts` の読み込みが型検査で落ちる (黙って undefined にならない)。雛形の引数・返りの型は目録の signature から作る (`integer` → `number`・`Promise<T>` はそのまま・中括弧の型 `{ width: integer }` は中の型の名前だけ直して写す・`object` / `any` は `Record<string, any>` / `any`・分からない名前 (`User` など) は `any`。signature に返りの型が無ければ目録の `returnType`)。**写すのは型に使える文字と形だけ** (英数字・`_`・空白・`: , ; ? { } [ ] < > |` と、引用符で囲んだ英数字だけの文字の型。名前・`名前<型, …>`・中括弧の型・`[型, …]`・文字の型を、`[]` と `|` でつないだ形として読み、一番外の型は 1 つ。`{ a: string } { }` のように 2 つ並べたものは、2 つ目が関数の本体になるので読まない)。外れた型 (かっこ・`=`・改行など) は `Record<string, any>` にして報告に出す。分からない総称型 (`Map<string, User>`) は `<…>` ごと `any`、`typeof`・`keyof` を含む型は `any` にし、報告に知らせを出す (ただの分からない名前 `User` は、黙って `any`)。signature は取り込みや AI の編集からも入るので、設計の文字をコードとして生成物に入れない (tsx・esbuild は型検査をせずに実行する)。非同期の関数は Service が `await` を付けて呼ぶ。生成した `fn.ts` は名前を読み込むだけで、型の食い違いは確かめない。手書きの関数の返りの型を変えない (同期の関数を `async` にすると、`if (!fn.x(…))` が型検査を通ったまま常に偽になる)。非同期にするときは、目録の返りの型を `Promise<…>` に直して作り直す
+- **Service の引数**: `@identity.*` を読むアクションは `ctx: CallerContext`、`@request.*` を読むアクションは `request: RequestHead` を `ctx` のあとに受ける。Controller は `callerFrom(req.principal)` と `requestHeadFrom(req)`、ジョブと出来事の受け手は `systemContext('<名前>')` と `NO_REQUEST` を渡す (SERVICE.md「呼び出し元の文脈」)
+- **作り直しで消えないもの**: 道具は書くだけで消さない。目録や設定の表を消して作り直したら、前に作った `settings.service.ts` / `fn.ts` / `caller-context.ts` は手で消す (報告の表に「生成したもの」が出ない名前空間の部品が、消してよいもの)
+- **報告に出る知らせ** (設計を直す): 目録から作れない `@setting.*`・式で 1 つの名前にならない設定のキー (`-` を含むなど)・数にすると精度が落ちる既定値 (±2^53-1 の外)・目録に無い `@fn.*`・標準と引数の数が違う関数・処理フローで signature の違う関数・予約語の関数の名前・型に使える文字でない型 (`Record<string, any>` にした)
+- **`@template.*`** は名前空間にしない (式の仕様 §4.5)
+- **スキーマは変えていない**。決めたことと選ばなかった案:
+
+| 決めたこと | 選ばなかった案 | 理由 |
+|---|---|---|
+| 同じ名前の関数の signature は、目録ごとに違えば点検で知らせる (共通と処理フローならエラー) | ほかの目録と同じく、処理フローの目録で上書きする | 実装は 1 つなので、上書きを許すと処理フローごとに別の実装が要る。黙ってどちらかを使うと、片方の呼び方で型が合わない |
+| `identity`・`request`・`setting` は予約の名前 (宣言はエラー) | 同じ名前の変数を宣言したら、その変数を指す | 隠す範囲 (処理フロー・アクション・工程の位置) を、生成と点検でそろえるのが難しい。名前を予約すれば食い違わない |
+| 標準の関数は名前と引数の数で決め、意味は仕様 (§4.6) に置く | 関数の目録 (`FunctionEntry`) に `standard: true` や実装の欄 (`HandwrittenFunctionRef`) を足す | 既存の設計は手を入れずに生成に乗る。意味の違う同名の関数は、別の名前にすれば済む (業務の設計で表せるなら、まず既存の欄で表す: AGENTS.md の 1) |
+| 手書きの関数は 1 つのファイル (`fn.handwritten.ts`) から読み込む | 関数ごとに置き場所 (`module` / `export`) を目録に書く | 置き場所の決まりが 1 つなら、設計に書く欄が要らない。分けたいときは、手書きのファイルの中で re-export する |
+| `@request` を組み込みにし、名前を 3 つに絞る | `ambientVariables` に宣言させる / 頭を自由に読ませる (`@request.headers.<名前>`) | 宣言させると、要求の無い呼び出しで埋められない値が増える。頭を自由に読ませると、秘密 (トークン・クッキー) が式・記録に流れる |
+| `@template` は名前空間にしない | 雛形の表 (役 → 本文) を組み込みにする | 雛形の表の形は業務ごとに違い、一般の決まりにできない。`dbAccess` と `@fn` で表せる |
+
 ### 7.2.2 表の版 (移行)・初期データ・画面の e2e (#1651)
 
 | もの | 決まり | 手順の正本 |

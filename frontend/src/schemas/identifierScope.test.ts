@@ -1241,6 +1241,43 @@ describe("checkIdentifierScopes — 組み込みの @identity (#1645)", () => {
   });
 });
 
+describe("checkIdentifierScopes — 組み込みの @setting・@request (#1648)", () => {
+  const flow = (sql: string, input?: string) => ({
+    actions: [{ id: "act-001", ...(input ? { inputs: [{ name: input, type: "string" }] } : {}), steps: [{ id: "step-01", kind: "dbAccess", sql }] }],
+  }) as unknown as ProcessFlow;
+  const identifiers = (f: ProcessFlow) => checkIdentifierScopes(f).map((i) => i.identifier);
+
+  it("@setting.<名前> は、宣言なしで参照できる (値の下の項目・添字も)", () => {
+    expect(identifiers(flow("SELECT @setting.retryMax, @setting.agentProposePerCard > 0, @setting.list[0], @setting.limits.perDay"))).toEqual([]);
+  });
+
+  it("名前の無い @setting はエラー", () => {
+    expect(identifiers(flow("SELECT @setting, @setting['retry.max']"))).toEqual(["setting", "setting"]);
+  });
+
+  it("省略できる参照 (?.) も同じに確かめる", () => {
+    expect(identifiers(flow("SELECT @setting?.retryMax, @request?.method, @request?.tokenSha256"))).toEqual([]);
+    expect(identifiers(flow("SELECT @request?.headers"))).toEqual(["request.headers"]);
+  });
+
+  it("@request は tokenSha256 / method / path だけ。名前の無いもの・一覧に無い名前・値の下の名前・角括弧はエラー", () => {
+    expect(identifiers(flow("SELECT @request.tokenSha256, @request.method, @request.path"))).toEqual([]);
+    expect(identifiers(flow("SELECT @request, @request.headers, @request.path.length, @request['path']")))
+      .toEqual(["request", "request.headers", "request.path.length", "request"]);
+  });
+
+  it("request・setting は予約の名前: 変数に宣言するとエラーで、@request・@setting は組み込みとして確かめる (#1678 の再レビュー)", () => {
+    const issues = checkIdentifierScopes(flow("SELECT @request.anything, @setting.x", "request"));
+    expect(issues.map((i) => i.identifier)).toEqual(["request", "request.anything"]);
+    expect(issues[0].message).toContain("request は要求の頭を指す組み込みの名前です");
+    const declared = {
+      context: { ambientVariables: [{ name: "setting", type: "object" }] },
+      actions: [{ id: "act-001", steps: [{ id: "step-01", kind: "compute", expression: "1", outputBinding: { name: "request" } }] }],
+    } as unknown as ProcessFlow;
+    expect(checkIdentifierScopes(declared).map((i) => i.identifier)).toEqual(["setting", "request"]);
+  });
+});
+
 describe("checkIdentifierScopes — 流しの応答の式 (#1673)", () => {
   const flow = (query: Record<string, string>, where: string) => makeGroup({
     actions: [{

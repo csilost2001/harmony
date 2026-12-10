@@ -5,7 +5,7 @@
  */
 import type { DesignDocInput } from "@harmony/shared";
 import {
-  readScreenEntity, readEntityReadOnly, listEntitiesReadOnly, readConventions,
+  readScreenEntity, readEntityReadOnly, listEntitiesReadOnly, readConventions, readExternalCatalogs,
   readLayoutComponents, listBusinessFlowsDetailed, listReportsDetailed,
 } from "./projectStorage.js";
 import { memoizeBySignature } from "./dataSignature.js";
@@ -70,6 +70,8 @@ async function computeDesignInput(root: string): Promise<LoadedDesignInput> {
   for (const f of reports.unreadable) skipped.push(`reports/${f}`);
 
   const genericDefinitions = await readGenericDefinitions(root);
+  // プロジェクト共通の目録 (catalogs/external.json)。点検が関数の目録の食い違いを見る (#1648)
+  const projectCatalogs = await readExternalCatalogs(root).catch(() => null);
   const checkSettings = (await readCheckSettings(root).catch(() => null))?.settings;
   const template = (await templateStore.read(root).catch(() => null))?.value;
   const input: DesignDocInput = {
@@ -91,6 +93,7 @@ async function computeDesignInput(root: string): Promise<LoadedDesignInput> {
     genericDefinitions,
     ...(checkSettings ? { checkSettings } : {}),
     ...(template ? { template } : {}),
+    ...(isRecord(projectCatalogs) ? { projectCatalogs: projectCatalogs as NonNullable<DesignDocInput["projectCatalogs"]> } : {}),
   };
   return { input, skipped, counts: { screens: screens.length, flows: flows.length, tables: tables.length, businessFlows: businessFlows.flows.length, reports: reports.reports.length } };
 }

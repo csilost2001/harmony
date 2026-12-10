@@ -129,6 +129,8 @@ export interface DesignDocInput {
   genericDefinitions?: Array<{ kind: string; name: string; [k: string]: unknown }>;
   /** 外部システムの定義 (OpenAPI) の要約。キーは `externalSystems[].openApiSpec` の値。呼び出し側と提供側の突き合わせに使う */
   externalSpecs?: Record<string, ExternalSpecSummary>;
+  /** プロジェクト共通の目録 (`<データフォルダ>/catalogs/external.json`)。式の名前空間の生成 (`@fn`) が関数の目録を読む (#1648) */
+  projectCatalogs?: { functions?: Record<string, unknown>; [catalog: string]: unknown };
   /** 点検の設定 (抑制・独自ルール)。`<データフォルダ>/design-check.json` */
   checkSettings?: CheckSettings;
   /** 設計の外で検出した要確認 (スキーマに合っていない点など)。要確認事項に加える */

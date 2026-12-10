@@ -74,6 +74,7 @@ npm run kill           # 5173 / 5179 を握るプロセスを停止
 | 設計の要確認事項の検査 (終了コードで判定。`npm run check` に含まれる) | `npm run check:design -- examples/<project-id> [--strict] [--info]` |
 | テスト観点表の書き出し (画面入力の境界値・処理の分岐。ID つき。テストコード生成の入力) | `npm run export:tests -- examples/<project-id> --format json` |
 | 入力の検証のコードの書き出し (class-validator の DTO と画面の確かめ。[code-generation.md](docs/spec/code-generation.md) 7.2.1) | `npm run export:validation -- examples/<project-id> --out .tmp/validation` |
+| 式の名前空間 (`@identity` / `@request` / `@setting` / `@fn`) を読む部品の書き出し (NestJS。[code-generation.md](docs/spec/code-generation.md) 7.2.3) | `npm run export:runtime-context -- examples/<project-id> --out .tmp/runtime-context` |
 | 初期データ (汎用定義 seed-data) の書き出し (INSERT 文 / JSON) | `npm run export:seed -- examples/<project-id> [--format sql\|json]` |
 | 設計書 HTML の書き出し | `npm run export:doc -- examples/<project-id> --out .tmp/doc.html` |
 | 大きなプロジェクトでの性能 (画面 約 300 / 処理フロー 約 150 / テーブル 約 170。回帰には含めない) | `cd frontend && npx playwright test e2e/perf-large-project.spec.ts` (大きなワークスペースは `scripts/dev/make-large-workspace.mjs` が作る) |

@@ -518,13 +518,25 @@ it('TX rollback: UNIQUE 違反で全 INSERT が rollback されること', async
 
 ## 呼び出し元の文脈 (`@identity.*`。#1645)
 
-`@identity` は式の言語の組み込みで (`process-flow-expression-language.md` §6.6。仮・設計者の確かめ待ち)、`ambientVariables` には宣言しない (引数が二重にならない)。式に `@identity` / `@identity.<名前>` が出るアクションは、Service のメソッドの**最後の引数**に `ctx: CallerContext` を受ける (`execute(dto, …ambient, ctx)`)。出ないアクションには足さない。`CallerContext` は `src/common/caller-context.ts` (見本 `golden-examples/retail-runtime-nestjs/src/common/` をそのまま写す) で、名前の無い `@identity` (`@fn.roleAtLeast(@identity, 'writer')` のような関数の引数) は `ctx` をそのまま渡す (その関数の引数の型は `CallerContext`)。`@identity.kind` / `sub` / `role` / `scopes` / `via` は `ctx.<名前>`、`@identity.claims.<名前>` は `claimValue(ctx, '<名前>')` (無ければ `null`)。
+`@identity` は式の言語の組み込みで (`process-flow-expression-language.md` §6.6。仮・設計者の確かめ待ち)、`ambientVariables` には宣言しない (引数が二重にならない)。式に `@identity` / `@identity.<名前>` が出るアクションは、Service のメソッドの**最後の引数**に `ctx: CallerContext` を受ける (`execute(dto, …ambient, ctx)`)。出ないアクションには足さない。`CallerContext` は `src/common/caller-context.ts` (`npm run export:runtime-context` が作る。見本 `golden-examples/retail-runtime-nestjs/src/common/` と同じ中身) で、名前の無い `@identity` (`@fn.roleAtLeast(@identity, 'writer')` のような関数の引数) は `ctx` をそのまま渡す (その関数の引数の型は `CallerContext`)。`@identity.kind` / `sub` / `role` / `scopes` / `via` は `ctx.<名前>`、`@identity.claims.<名前>` は `claimValue(ctx, '<名前>')` (無ければ `null`)。
 
 | 呼ぶ側 | 渡すもの |
 |---|---|
 | Controller | `callerFrom(req.principal)` (`AUTH_SIGNED_HEADER.md` の Principal。認証の部品が違えば、同じ形に直して渡す。印が無ければ `anonymous`) |
 | ジョブ | `systemContext('<ジョブの name>')` (JOB.md「処理フローを呼ぶ文脈」) |
 | 出来事の受け手 (`eventSubscribe`) | Service を呼ばないので、受け手のメソッドの最初に `const ctx = systemContext('<受け手のクラス名>')` を置き、中の工程が使う (EXTERNAL_SYSTEM.md) |
+
+`src/common/caller-context.ts` は書き写さず、`npm run export:runtime-context` で作る (#1648。下の「式の名前空間の部品」)。
+
+## 式の名前空間の部品 (`@request.*` / `@setting.*` / `@fn.*`。#1648)
+
+部品は `npm run export:runtime-context -- <workspace> --out <server の根>` が作る (`code-generation.md` 7.2.3)。Service はそれを呼ぶだけにし、読み替えの中身を書かない。
+
+| 式 | Service の書き方 |
+|---|---|
+| `@request.tokenSha256` / `method` / `path` | アクションに出るときだけ、`ctx` のあと (無ければ最後) の引数に `request: RequestHead` を受け、`request.<名前>` で読む。Controller は `requestHeadFrom(req)`、ジョブと出来事の受け手は `NO_REQUEST` を渡す |
+| `@setting.<名前>` | `SettingsService` を constructor で受け、アクションの最初に `const setting = await this.settings.all();` を 1 回だけ置き、`setting.<名前>` で読む (途中で読み直さない。1 回の処理の中で値がそろう)。型は生成の `Settings` (目録の既定値から決まる。null の既定は `string \| null`) なので、数・文字として比べられる。SQL に渡すときは `${setting.<名前>}` |
+| `@fn.<名前>(…)` | `import * as fn from './src/common/fn';` で `fn.<名前>(…)`。中身を Service に書かない (標準に無い関数は `src/common/fn.handwritten.ts` に書く)。**非同期の関数** (目録の返りの型が `Promise<…>`) は `await fn.<名前>(…)` で呼ぶ (付けないと Promise のままで、条件では常に真になる)。`fn.ts` は名前を読み込むだけで、手書きの関数の型が目録と合っているかは確かめない。**手書きの関数の返りの型を変えない** (特に、同期の関数を `async` にしない。`if (!fn.check(…))` は Promise でも型検査を通り、常に偽になる)。非同期にするときは、目録の返りの型を `Promise<…>` に直して、Service も作り直す |
 
 ## ambientVariables → NestJS パターン
 

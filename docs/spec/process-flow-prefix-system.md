@@ -43,7 +43,7 @@ Issue: [RFC #1254](https://github.com/csilost2001/harmony/issues/1254) 件 3.7 /
 
 (計 24 — `@var` は runtime scope 専用なので catalog 23 + runtime 1、#1436 で `@fragment` 廃止)。designer-time alias (`@this` / `@self`) は別表で §11 参照、含めると計 26。
 
-この表のほかに、宣言も catalog も無い**組み込み**の `@identity` / `@identity.<name>` (呼び出し元。#1645、仮・設計者の確かめ待ち) がある。名前の一覧は [process-flow-expression-language.md §6.6](process-flow-expression-language.md)。
+この表のほかに、宣言も catalog も無い**組み込み**の `@identity` / `@identity.<name>` (呼び出し元。#1645、仮・設計者の確かめ待ち) がある。同じく組み込みの `@request.<name>` (要求の頭) と `@setting.<name>` (設定) がある (#1648)。名前の一覧は [process-flow-expression-language.md](process-flow-expression-language.md) の §6.6 (`@identity`)・§6.7 (`@request`)・§4.5 (`@setting`)。
 
 ## 2. 副作用 inline 禁止 (validator dispatch rule)
 
