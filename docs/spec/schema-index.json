@@ -882,7 +882,7 @@
         "meta",
         "actions"
       ],
-      "defCount": 89,
+      "defCount": 90,
       "defs": [
         {
           "name": "Meta",
@@ -1141,6 +1141,10 @@
             "description",
             "systemRef"
           ]
+        },
+        {
+          "name": "ResponseRedaction",
+          "description": "外部システムの応答の伏せ字 (#1653)。"
         },
         {
           "name": "ExternalHttpCall",

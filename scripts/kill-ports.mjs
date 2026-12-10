@@ -9,6 +9,11 @@
  *   node scripts/kill-ports.mjs              # 5173 と 5179 両方
  *   node scripts/kill-ports.mjs --port 5179  # 5179 のみ (backend 再起動用)
  *   node scripts/kill-ports.mjs --port 5173  # 5173 のみ (frontend 再起動用)
+ *
+ * 止めるのは、その口で待ち受けている (LISTEN) プロセスだけ。口に接続しているだけの
+ * プロセス (MCP で backend につないだ Claude Code・ブラウザなど) は止めない。
+ * 待ち受けていても、作業の場所 (cwd) がこのリポジトリ (worktree を含む) の外のものは
+ * 止めずに知らせる (同じ PC の別の複製の backend を巻き込まない)。
  */
 
 import { execSync } from "node:child_process";
@@ -34,6 +39,18 @@ const PORTS = parsePorts();
 const selfPids = new Set([process.pid, process.ppid].filter(Boolean));
 const repoRoot = process.cwd();
 
+// worktree (.tmp/worktrees/<name>) から流しても、本体の作業ツリーの backend を止められるよう、
+// 待ち受けの判定は「共通の .git を持つ作業ツリー」を境にする
+function mainRepoRoot() {
+  try {
+    const common = execSync("git rev-parse --path-format=absolute --git-common-dir", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return common ? path.dirname(common) : repoRoot;
+  } catch {
+    return repoRoot;
+  }
+}
+const listenerRoot = mainRepoRoot();
+
 function execText(command) {
   try {
     return execSync(command, { encoding: "utf8" });
@@ -57,10 +74,10 @@ function readProcessTable() {
     .filter(Boolean);
 }
 
-function cwdIsUnderRepo(pid) {
+function cwdIsUnderRepo(pid, root = repoRoot) {
   try {
     const cwd = readlinkSync(`/proc/${pid}/cwd`);
-    const relative = path.relative(repoRoot, cwd);
+    const relative = path.relative(root, cwd);
     return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
   } catch {
     return false;
@@ -97,13 +114,25 @@ function collectBackendProcessPids() {
   return [...descendantsOf(seedPids, processes)].filter((pid) => !selfPids.has(pid));
 }
 
+let skippedOutside = false;
+
 function collectPortPids(port) {
-  return execText(`lsof -ti:${port}`)
+  // -sTCP:LISTEN: 待ち受けだけ。付けないと、接続しているだけのプロセスまで拾う
+  const listening = execText(`lsof -nP -ti tcp:${port} -sTCP:LISTEN`)
     .trim()
     .split("\n")
     .filter(Boolean)
     .map((pid) => Number(pid))
     .filter((pid) => Number.isInteger(pid) && !selfPids.has(pid));
+  const outside = listening.filter((pid) => !cwdIsUnderRepo(pid, listenerRoot));
+  if (outside.length > 0) {
+    skippedOutside = true;
+    const commands = new Map(readProcessTable().map((p) => [p.pid, p.command]));
+    for (const pid of outside) {
+      console.log(`\x1b[33m[kill-ports]\x1b[0m Port ${port} は、このリポジトリの外のプロセスが使っているので止めません (PID ${pid}: ${commands.get(pid) ?? "?"})`);
+    }
+  }
+  return listening.filter((pid) => !outside.includes(pid));
 }
 
 function killPids(pidList, label) {
@@ -158,6 +187,6 @@ if (PORTS.includes(5179)) {
   }
 }
 
-if (!killed) {
+if (!killed && !skippedOutside) {
   console.log(`\x1b[32m[kill-ports]\x1b[0m ${PORTS.join(" / ")} は使用中ではありません`);
 }

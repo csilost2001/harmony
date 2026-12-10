@@ -297,3 +297,32 @@ describe("流しの形の足し (#1673)", () => {
     expect(html).toContain("つながっているか (真偽) を <code>status</code> に渡す");
   });
 });
+
+describe("外部システムの応答の伏せ字 (#1653)", () => {
+  it("外部インタフェース一覧に、何をどの欄で伏せるかを添える", () => {
+    const flow = {
+      meta: { id: "session-peek", name: "画面を見る" },
+      actions: [{ id: "peek", name: "見る", steps: [
+        { id: "step-04", kind: "externalSystem", description: "画面を読む", systemRef: "runner", httpCall: { method: "POST", path: "/rpc/sessions.read" }, responseRedaction: { preset: "secretLike", patterns: ["ata_"], fields: ["screen"] } },
+        { id: "step-05", kind: "externalSystem", description: "一覧を読む", systemRef: "runner", httpCall: { method: "POST", path: "/rpc/sessions.list" } },
+      ] }],
+    };
+    const doc = buildDesignDocument({ ...input, screens: [], flows: [flow as never], tables: [] });
+    const sec = doc.html.slice(doc.html.indexOf("外部インタフェース一覧"));
+    expect(sec).toContain("応答の伏せ字</span> 秘密らしい語・鍵の形・<code>ata_</code> (欄 <code>screen</code>) の行を伏せる");
+    expect(sec.match(/応答の伏せ字<\/span>/g)?.length).toBe(1);
+  });
+});
+
+describe("流しの上流の行の伏せ字 (relay.redaction。#1653)", () => {
+  it("流しの応答の「行ごとの関数」の欄に、伏せ字を添える", () => {
+    const flow = {
+      meta: { id: "session-screen-stream", name: "画面の流し" },
+      actions: [{ id: "stream", name: "流す", steps: [], responses: [{ id: "200-ok", status: 200, contentType: "text/event-stream", stream: {
+        relay: { systemRef: "runner", path: "/rpc/sessions.read", redaction: { preset: "secretLike", patterns: ["ata_", "atd_"], fields: ["screen"], terminal: true } },
+        lineFilter: { module: "server/src/stream/screen-filter.ts", export: "maskScreenLine" }, events: ["screen", "bye"] } }] }],
+    };
+    const doc = buildDesignDocument({ ...input, screens: [], flows: [flow as never], tables: [] });
+    expect(doc.html).toContain("<code>maskScreenLine</code> <span class=\"hd-tag\">手書き</span><br><span class=\"hd-tag\">応答の伏せ字</span> 秘密らしい語・鍵の形・<code>ata_</code>・<code>atd_</code> (欄 <code>screen</code>) の行を伏せる (端末の文字として)");
+  });
+});

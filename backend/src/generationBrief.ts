@@ -103,7 +103,7 @@ export async function buildGenerationBrief(root: string, args: { processFlowId?:
 
     out.push(`# 生成の指示書: ${flow.meta.name ?? flow.meta.id} (処理フロー \`${flow.meta.id}\`)`, "");
     out.push("## 何を作るか", "", flow.meta.description ?? "(説明なし)", "");
-    for (const a of actionList) out.push(`- アクション \`${a.id ?? ""}\` ${a.name ?? ""}${a.httpRoute ? ` — ${a.httpRoute.method} ${a.httpRoute.path}${a.httpRoute.auth ? ` (認証: ${a.httpRoute.auth})` : ""}` : ""}${a.requiredPermissions?.length ? ` / 必要な権限: ${a.requiredPermissions.join(", ")}` : ""}`, ...streamLines(a.responses));
+    for (const a of actionList) out.push(`- アクション \`${a.id ?? ""}\` ${a.name ?? ""}${a.httpRoute ? ` — ${a.httpRoute.method} ${a.httpRoute.path}${a.httpRoute.auth ? ` (認証: ${a.httpRoute.auth})` : ""}` : ""}${a.requiredPermissions?.length ? ` / 必要な権限: ${a.requiredPermissions.join(", ")}` : ""}`, ...streamLines(a.responses), ...redactionLines(a.steps));
     out.push("", "## 技術スタック", "", techStack ? techStackBlock(techStack) : "(未設定。designer__get_tech_stack / save_tech_stack)", "");
     let story: string;
     try { story = storyOf(flow as never, actionsOf(flow as never, undefined), await flowContext(root)); } catch { story = "(処理の流れを組み立てられませんでした。設計が壊れている可能性があります。designer__check_design で確かめてください)"; }
@@ -190,12 +190,30 @@ function streamLines(responses: unknown): string[] {
     if (!isRecord(r) || !isRecord(r.stream)) continue;
     const st = r.stream;
     const relay = isRecord(st.relay) ? `${String(st.relay.systemRef)} の ${String(st.relay.path)}` : "?";
+    const redact = isRecord(st.relay) && isRecord(st.relay.redaction) ? ` / 上流の行を、行ごとの関数より先に伏せる: ${redactionText(st.relay.redaction)} (土台 src/external/redact.ts の makeStreamLineRedactor。手順書 Step 3-A「流しの応答」)` : "";
     const filter = isRecord(st.lineFilter) ? ` / 行ごとに手書きの関数 \`${String(st.lineFilter.module)}\`${st.lineFilter.export ? ` の \`${String(st.lineFilter.export)}\`` : " (default export)"} を当てる (作らない・上書きしない)` : "";
     const ev = Array.isArray(st.events) && st.events.length ? ` / 出来事: ${st.events.join(", ")}` : "";
     const q = isRecord(st.relay) && isRecord(st.relay.query) ? `?${Object.entries(st.relay.query).map(([k, v]) => `${k}=${String(v)}`).join("&")}` : "";
     const srcs = Array.isArray(st.sources) ? st.sources.filter(isRecord).map((s) => `${String(s.event)} (表 ${String(s.tableId)}${s.where ? ` の ${String(s.where)}` : ""} を ${String(s.intervalSeconds)} 秒ごと。見る列 ${Array.isArray(s.watchColumns) ? s.watchColumns.join("・") : ""}${isRecord(s.payload) ? `。中身 ${Object.entries(s.payload).map(([k, c]) => `${k}←${String(c)}`).join("・")}` : ""}${isRecord(s.closeOnChange) ? `。${String(s.closeOnChange.column)} が変わったら bye (${String(s.closeOnChange.reason)})` : ""})`).join("、") : "";
-    out.push(`  - 応答 \`${String(r.id)}\` は流し (SSE): 上流 ${relay}${q} を中継${srcs ? ` / 定期的に読む源: ${srcs}` : ""}${filter}${ev}${st.heartbeatSeconds ? ` / ping ${st.heartbeatSeconds} 秒ごと` : ""}${st.maxDurationSeconds ? ` / ${st.maxDurationSeconds} 秒で閉じる` : ""} (手順書 Step 3-A「流しの応答」)`);
+    out.push(`  - 応答 \`${String(r.id)}\` は流し (SSE): 上流 ${relay}${q} を中継${srcs ? ` / 定期的に読む源: ${srcs}` : ""}${redact}${filter}${ev}${st.heartbeatSeconds ? ` / ping ${st.heartbeatSeconds} 秒ごと` : ""}${st.maxDurationSeconds ? ` / ${st.maxDurationSeconds} 秒で閉じる` : ""} (手順書 Step 3-A「流しの応答」)`);
   }
+  return out;
+}
+
+/** 伏せ字の宣言を 1 行に (#1653。宣言そのものは土台 redact.ts の makeRedactor にそのまま渡す) */
+function redactionText(r: Record<string, unknown>): string {
+  return `\`${JSON.stringify(r)}\``;
+}
+
+/** 応答の伏せ字を持つ外部システムの工程 (#1653) を、指示書の行にする */
+function redactionLines(steps: unknown): string[] {
+  const out: string[] = [];
+  try {
+    for (const st of walkAllSteps(Array.isArray(steps) ? (steps as never) : undefined)) {
+      if (!isRecord(st) || st.kind !== "externalSystem" || !isRecord(st.responseRedaction)) continue;
+      out.push(`  - 工程 \`${String(st.id)}\` (外部システム ${String(st.systemRef)}) の応答を、受け取った直後 (成功の判定・結果の変数の前) に伏せる: ${redactionText(st.responseRedaction)} (土台 src/external/redact.ts の makeRedactor に渡す。手順書 Step 3-F)`);
+    }
+  } catch { /* 壊れた工程は飛ばす */ }
   return out;
 }
 

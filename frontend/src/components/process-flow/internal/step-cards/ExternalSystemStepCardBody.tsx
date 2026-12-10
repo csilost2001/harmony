@@ -9,6 +9,7 @@ import type { WorkspaceRefs } from "../../../../utils/reference-completer/types"
 import { secretRefResolver } from "../../../../utils/reference-completer/workspaceResolver";
 import { ReferenceCompletionInput } from "../../../common/ReferenceCompletionInput";
 import { ExternalOutcomesPanel } from "../../ExternalOutcomesPanel";
+import { ResponseRedactionPanel } from "../../ResponseRedactionPanel";
 import { trimToUndefined } from "../stepCardConstants";
 import type { StepCardBodyBaseProps, StepCardBodyCatalogProps } from "./types";
 
@@ -257,6 +258,13 @@ export function ExternalSystemStepCardBody({
           />
         </div>
       </div>
+      {/* #1653: 応答の後処理 (秘密らしい行を伏せる) */}
+      <ResponseRedactionPanel
+        value={step.responseRedaction}
+        readOnly={readOnly}
+        onChange={(next) => onChange({ responseRedaction: next })}
+        onCommit={onCommit}
+      />
       <ExternalOutcomesPanel
         step={step}
         group={group}

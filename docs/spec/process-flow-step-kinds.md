@@ -15,7 +15,7 @@ category: process-flow
 |---|---|---|---|---|---|
 | `validation` | 入力チェック | `ValidationStep` | `fieldErrorsVar` | — | `conditions`, `rules`, `fieldErrorsVar`, `inlineBranch` |
 | `dbAccess` | DBアクセス | `DbAccessStep` | `tableId`, `operation` | — | `tableId`, `operation`, `fields`, `sql`, `naturalQuery`, `bulkValues`, `affectedRowsCheck`, `cache` |
-| `externalSystem` | 外部システム | `ExternalSystemStep` | `systemRef` | — | `systemRef`, `httpCall`, `operationRef`, `operationId`, `requestBodyRef`, `responseRef`, `timeoutMs`, `circuitBreaker`, `bulkhead`, `fireAndForget` ほか 6 |
+| `externalSystem` | 外部システム | `ExternalSystemStep` | `systemRef` | — | `systemRef`, `httpCall`, `operationRef`, `operationId`, `requestBodyRef`, `responseRef`, `timeoutMs`, `circuitBreaker`, `bulkhead`, `fireAndForget` ほか 7 |
 | `commonProcess` | 共通処理 | `CommonProcessStep` | `refId` | — | `refId`, `argumentMapping` |
 | `componentCall` | コンポーネント呼出 | `ComponentCallStep` | `componentRef` | — | `componentRef`, `operation`, `argumentMapping` |
 | `screenTransition` | 画面遷移 | `ScreenTransitionStep` | `targetScreenId` | — | `targetScreenId` |

@@ -334,7 +334,7 @@
     {
       "file": "docs/spec/process-flow-external-system.md",
       "title": "ProcessFlow ExternalSystemStep OpenAPI 参照 (#413)",
-      "description": "ExternalSystemStep の OpenAPI operation 参照 (openApiSpec / operationRef)",
+      "description": "ExternalSystemStep の OpenAPI operation 参照 (openApiSpec / operationRef) と、応答の伏せ字 (工程の responseRedaction・流しの relay.redaction)",
       "status": "current",
       "category": "process-flow"
     },

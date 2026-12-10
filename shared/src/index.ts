@@ -48,6 +48,7 @@ export {
 export * from "./layoutComponents.js";
 export * from "./screenStream.js";
 export * from "./screenNav.js";
+export * from "./responseRedaction.js";
 export * from "./layoutAutoPlace.js";
 export * from "./accessMatrix.js";
 export * from "./flowStructure.js";
