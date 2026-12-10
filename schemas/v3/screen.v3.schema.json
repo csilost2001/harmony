@@ -36,6 +36,11 @@
           "x-ref-kind": "processFlow",
           "description": "本 Screen に紐付く ProcessFlow の ID (#1019/#1020 の「1 画面 = 1 処理フロー + 複数アクション」モデル)。gadget Screen の場合は自律 controller として機能 (例: logout / file-upload handler を内包)。"
         },
+        "refreshIntervalSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "画面を開いている間、表示する値を読み直す間隔 (秒) (#1635)。画面を開いたときに読む値 (処理フローの初期表示) を、この間隔でもう一度読む。利用者の入力中の値は消さない。画面が見えていない間 (別タブ等) は止める。未指定は読み直さない。"
+        },
         "auth": {
           "type": "string",
           "enum": ["required", "optional", "none"],

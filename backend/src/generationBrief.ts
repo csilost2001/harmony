@@ -133,7 +133,7 @@ export async function buildGenerationBrief(root: string, args: { processFlowId?:
     const sheet = deriveTestViewpointSheet({ ...testCtx, screens: [screen], flows: [] });
     const cases = sheet.screens.flatMap((s) => s.cases);
     out.push(`# 生成の指示書: ${screen.name ?? screen.id} (画面 \`${screen.id}\`)`, "");
-    out.push("## 何を作るか", "", `${screen.description ?? "(説明なし)"}`, "", `- 経路: ${screen.path ?? "(未設定)"} / 種類: ${screen.kind ?? "?"}${screen.auth ? ` / 認証: ${screen.auth}` : ""}${screen.permissions?.length ? ` / 必要な権限: ${screen.permissions.join(", ")}` : ""}`, "");
+    out.push("## 何を作るか", "", `${screen.description ?? "(説明なし)"}`, "", `- 経路: ${screen.path ?? "(未設定)"} / 種類: ${screen.kind ?? "?"}${screen.auth ? ` / 認証: ${screen.auth}` : ""}${screen.permissions?.length ? ` / 必要な権限: ${screen.permissions.join(", ")}` : ""}`, ...(isRefreshInterval(screen.refreshIntervalSeconds) ? [`- 読み直し: 画面を開いている間、${screen.refreshIntervalSeconds} 秒ごとに表示する値を読み直す (見えない間は止める・入力中の値は消さない。手順書 Step 3-B「読み直しの間隔」)`] : []), "");
     out.push("## 技術スタック", "", techStack ? techStackBlock(techStack) : "(未設定)", "");
     const it = more(screen.items ?? [], MAX_ITEMS);
     out.push("## 画面項目", "", it.shown.length ? it.shown.map(itemLine).join("\n") : "(項目なし)", ...(it.extra ? [`\n(ほか ${it.extra} 件)`] : []), "");
@@ -145,4 +145,9 @@ export async function buildGenerationBrief(root: string, args: { processFlowId?:
     return out.join("\n");
   }
   throw new Error("processFlowId か screenId のどちらかを指定してください");
+}
+
+/** 読み直しの間隔として使える値か (1 以上の整数。#1635) */
+function isRefreshInterval(v: unknown): v is number {
+  return typeof v === "number" && Number.isInteger(v) && v >= 1;
 }

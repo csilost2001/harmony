@@ -96,6 +96,7 @@
 }
 .sld-group-title code { font-size: calc(11px * var(--hm-font-scale)); color: var(--hm-fg-faint); margin-left: 4px; letter-spacing: 0; }
 .sld-hint { margin: 0; font-size: calc(12px * var(--hm-font-scale)); color: var(--hm-fg-muted); line-height: 1.6; }
+.sld-hint.sld-hint-error { color: var(--hm-danger); }
 
 .sld-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .sld-part {

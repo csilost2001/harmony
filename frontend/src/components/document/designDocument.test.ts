@@ -249,3 +249,14 @@ describe("要確認事項の対象 (ref)", () => {
     expect(doc.html).toContain('href="#business-flow-bf1"');
   });
 });
+
+describe("画面の読み直しの間隔 (#1635)", () => {
+  it("書いた画面だけ、画面の章に「読み直し」を出す", () => {
+    const base: DesignDocInput = { ...input, screens: [{ id: "s1", name: "一覧", items: [] }, { id: "s2", name: "状況", items: [], refreshIntervalSeconds: 30 }], flows: [], tables: [] };
+    const doc = buildDesignDocument(base);
+    const s1 = doc.html.slice(doc.html.indexOf('id="screen-s1"'), doc.html.indexOf('id="screen-s2"'));
+    const s2 = doc.html.slice(doc.html.indexOf('id="screen-s2"'));
+    expect(s1).not.toContain("読み直し");
+    expect(s2).toContain("30 秒ごと (画面が見えている間)");
+  });
+});

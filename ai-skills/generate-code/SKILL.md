@@ -1216,6 +1216,18 @@ generated code に `@this/@self` の文字列を **残さない**。展開ルー
 | `dashboard` | ダッシュボード (固定セクション) | ダッシュボードページ |
 | `retail:cart` 等の業界拡張 kind | extensions/ 配下の定義を参照してフォールバック (なければ `list` 扱い) | 同左 |
 
+### 読み直しの間隔 (`refreshIntervalSeconds`。#1635)
+
+画面に `refreshIntervalSeconds` (秒) があれば、画面を開いている間、開いたときに読む値 (表示用のデータ) を、その間隔でもう一度読む。無ければ読み直しの仕組みを作らない。読み直すのは、画面を開いたときに呼ぶ処理 (画面に紐づく処理フローの初期表示のアクション) と同じもの。
+
+- 前の読み込みが終わらないうちに次の間隔が来たら、重ねて呼ばない (その回は飛ばす)
+- 一覧で検索条件を入れているときは、いまの条件 (確定した検索条件・ページ・並び順) で読み直す
+
+- React / Next: 表示用のデータを読む関数を、`useEffect` の中の `setInterval(load, refreshIntervalSeconds * 1000)` で呼ぶ。`document.visibilityState !== "visible"` の間は呼ばず (`visibilitychange` で見えたら 1 回読んで再開)、画面を離れたら `clearInterval` する。Server Component の一覧なら、Client Component で `router.refresh()` を同じ間隔で呼ぶ
+- Thymeleaf: 画面の JS で、表示部分の断片 (`th:fragment`) を返す道を `fetch` し、その部分だけ差し替える。間隔と見えない間の止め方は React と同じ。画面全体を読み込み直さない (入力中の値が消えるため)
+- 利用者が入力している値 (フォームの入力欄・選択) は、読み直しで上書きしない。読み直すのは表示用の値だけ
+- 読み直しの失敗は、画面を壊さず、次の間隔でもう一度読む (続けて失敗したら、画面の上に小さく知らせる)
+
 ### layout (業務部品の木) → 画面構造 (layout がある画面ではこちらが一次情報)
 
 Screen JSON に `layout` がある場合、画面の構造はこれに従う。仕様: [docs/spec/screen-layout.md](../../docs/spec/screen-layout.md)。

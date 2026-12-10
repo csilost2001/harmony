@@ -248,3 +248,11 @@ export function insertionPlace(nodes: readonly LayoutNode[], selected: LayoutNod
     node = parent;
   }
 }
+
+/** 読み直しの間隔の入力を数に直す。空欄・1 未満・整数でない値は「指定なし」(undefined)。 */
+export function parseRefreshInterval(raw: string): number | undefined {
+  const t = raw.trim();
+  if (t === "") return undefined;
+  const n = Number(t);
+  return Number.isInteger(n) && n >= 1 ? n : undefined;
+}

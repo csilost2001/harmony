@@ -67,6 +67,8 @@ export interface DocScreen {
   /** 表示に必要な権限 (すべて必要) */
   permissions?: string[];
   maturity?: string;
+  /** 画面を開いている間、表示する値を読み直す間隔 (秒)。#1635 */
+  refreshIntervalSeconds?: number;
   items?: DocScreenItem[];
   layout?: ScreenLayout;
 }
@@ -476,7 +478,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
     let partsCount = 0;
     if (s.layout) walkLayout(expandedNodes, () => { partsCount++; });
     sec(anchor("screen", s.id), `${s.name ?? s.id}`, 2, `
-      ${infoGrid([["画面 ID", `<code>${esc(s.id)}</code>`], ["種別", esc(s.purpose === "gadget" ? "部品画面" : s.kind ?? "")], ["URL", `<code>${esc(s.path ?? "")}</code>`], ["認証", esc(s.auth ?? "")], ["成熟度", esc(MATURITY[s.maturity ?? ""] ?? s.maturity ?? "")], ["関連処理", relFlows.map((f) => `<a href="#${anchor("flow", f.meta.id)}">${esc(f.meta.name ?? f.meta.id)}</a>`).join("、")]])}
+      ${infoGrid([["画面 ID", `<code>${esc(s.id)}</code>`], ["種別", esc(s.purpose === "gadget" ? "部品画面" : s.kind ?? "")], ["URL", `<code>${esc(s.path ?? "")}</code>`], ["認証", esc(s.auth ?? "")], ...(typeof s.refreshIntervalSeconds === "number" && Number.isInteger(s.refreshIntervalSeconds) && s.refreshIntervalSeconds >= 1 ? [["読み直し", esc(`${s.refreshIntervalSeconds} 秒ごと (画面が見えている間)`)] as [string, string]] : []), ["成熟度", esc(MATURITY[s.maturity ?? ""] ?? s.maturity ?? "")], ["関連処理", relFlows.map((f) => `<a href="#${anchor("flow", f.meta.id)}">${esc(f.meta.name ?? f.meta.id)}</a>`).join("、")]])}
       ${s.description ? `<p class="hd-desc">${prose(s.description)}</p>` : ""}
       <h4 class="hd-sub">画面レイアウト${s.layout ? `<small>部品 ${partsCount}</small>` : ""}</h4>
       ${layoutToHtml(s.layout, items, defs)}
