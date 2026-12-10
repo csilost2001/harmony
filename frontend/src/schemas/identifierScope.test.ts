@@ -1216,6 +1216,18 @@ describe("checkIdentifierScopes — 組み込みの @identity (#1645)", () => {
       .toEqual(["identity.deviceId", "identity.deviceId", "identity.claims", "identity.sub.x"]);
   });
 
+  it("角括弧の書き方はエラー (名前の確かめをすり抜けない)。claims の項目の下は通る", () => {
+    expect(identifiers(flow("SELECT @identity['deviceId'], @identity?.['sub'], @identity.sub['x'], @identity.scopes[0], @identity.claims['x']")))
+      .toEqual(["identity", "identity", "identity.sub", "identity.scopes", "identity.claims"]);
+    expect(identifiers(flow("SELECT @identity.claims.groups[0], [@identity], @fn.f([@identity.sub])"))).toEqual([]);
+  });
+
+  it("値の下の名前は length もエラー。scopes に続けられるのは length と includes だけ", () => {
+    expect(identifiers(flow("SELECT @identity.sub.length, @identity.role?.length, @identity.scopes.foo, @identity.scopes.length.x")))
+      .toEqual(["identity.sub.length", "identity.role.length", "identity.scopes.foo", "identity.scopes.length.x"]);
+    expect(identifiers(flow("SELECT @identity.scopes.length, @identity.scopes.includes('a'), @identity.scopes?.includes('b')"))).toEqual([]);
+  });
+
   it("identity を ambientVariables・inputs・結果の変数の名前に使うとエラー", () => {
     expect(identifiers(flow("SELECT 1", "identity"))).toEqual(["identity"]);
     const declared = {

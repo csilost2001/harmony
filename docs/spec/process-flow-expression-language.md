@@ -299,7 +299,7 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 | `@identity.via` | 人の代わりに呼んだアプリ (無ければ null) | null |
 | `@identity.claims.<name>` | 印のそのほかの項目 (無ければ null) | null |
 
-- 名前はこの一覧だけ。ほかの項目は `@identity.claims.<name>` で読む。点検は、一覧に無い名前 (`@identity.deviceId` など)・名前の無い `@identity.claims`・1 つの値の下の名前 (`@identity.sub.x`) を未定義エラーにする。`@identity.scopes` は配列の操作 (`length`・`includes`) を、`@identity.claims.<name>` はその下の項目を続けられる (処理フローの画面の検証と `validate:samples` に出る。`check-design` には出ない)
+- 名前はこの一覧だけ。ほかの項目は `@identity.claims.<name>` で読む。点検は、一覧に無い名前 (`@identity.deviceId` など)・名前の無い `@identity.claims`・1 つの値の下の名前 (`@identity.sub.x`・`@identity.sub.length`)・角括弧の書き方 (`@identity['sub']`) を未定義エラーにする。`@identity.scopes` は配列の操作 (`length`・`includes`) だけを、`@identity.claims.<name>` はその下の項目を続けられる (処理フローの画面の検証と `validate:samples` に出る。`check-design` には出ない)
 - `ambientVariables` に宣言しない。`identity` は予約の名前で、`ambientVariables`・inputs・結果の変数 (繰り返しの変数を含む) の名前に使うと点検がエラーにする
 - 1 つの処理フローで、呼んだ人は `@identity` か `ambientVariables` (`sessionUserId` など) の**どちらか一方**で受ける。`ambientVariables` の人の値は、要求の無い呼び出しでは埋められない (生成が止まる)
 - 否定の形の条件 (`@identity.role != 'viewer'`) は、`role` が null のジョブでも真になる。役で分けるときは、許す側を書く (`@identity.role == 'admin'`) か、`@identity.kind` も見る

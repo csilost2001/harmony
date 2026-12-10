@@ -128,17 +128,22 @@ const BUILTIN_AMBIENTS = new Set<string>([
 const IDENTITY_NAMES = new Set<string>(["kind", "sub", "role", "scopes", "via", "claims"]);
 
 /** `@identity` の参照の指摘。問題が無ければ null */
-function identityProblem(refPath: string[]): string | null {
+function identityProblem(refPath: string[], bracket: boolean): string | null {
   const [name, ...rest] = refPath;
+  const written = ["@identity", ...refPath].join(".");
+  // 角括弧の書き方は無い (名前の確かめをすり抜ける)。claims の項目の下だけは自由
+  if (bracket && !(name === "claims" && rest.length)) return `${written}[…] の書き方は使えません。@identity.<名前> の形で参照します`;
   if (name === undefined) return null; // 全体 (@fn の引数など)
-  const written = `@identity.${refPath.join(".")}`;
   if (!IDENTITY_NAMES.has(name)) {
     return `${written} という名前はありません (kind / sub / role / scopes / via / claims)。印のそのほかの項目は @identity.claims.${name} で読みます`;
   }
   if (name === "claims") return rest.length ? null : "@identity.claims は項目の名前をつけて参照します (@identity.claims.<名前>)";
-  // scopes は配列なので、配列の操作 (length・includes など) を続けられる。claims の項目の下も自由
-  if (name !== "scopes" && rest.length && rest[0] !== "length") return `${written} は参照できません。@identity.${name} は 1 つの値です`;
-  return null;
+  if (!rest.length) return null;
+  // scopes は配列なので、length・includes だけを続けられる
+  if (name === "scopes") {
+    return rest.length === 1 && (rest[0] === "length" || rest[0] === "includes") ? null : `${written} は参照できません。@identity.scopes に続けられるのは length と includes だけです`;
+  }
+  return `${written} は参照できません。@identity.${name} は 1 つの値です`;
 }
 
 /** 予約の名前 `identity` を、変数の宣言に使っていないか */
@@ -183,14 +188,16 @@ const TX_RESERVED_VALUES = new Set<string>(["committed", "error", "diagnostics"]
  * を拾えるようにする)。これにより processFlowAntipatternValidator.ts:426 の REF_RE
  * と非対称が解消する。root 部は引き続き Identifier (camelCase / letter-start) のみ。
  */
-function extractReferences(src: string): Array<{ root: string; path: string[] }> {
-  const result: Array<{ root: string; path: string[] }> = [];
+/** bracket: 参照のすぐ後に角括弧が続くか (`@a[0]` / `@a?.['x']`) */
+function extractReferences(src: string): Array<{ root: string; path: string[]; bracket: boolean }> {
+  const result: Array<{ root: string; path: string[]; bracket: boolean }> = [];
   const re = /@([a-zA-Z_][\w]*)(?:\.([a-zA-Z0-9_][\w-]*(?:\.[a-zA-Z0-9_][\w-]*)*))?/g;
   let m: RegExpExecArray | null;
   // `@identity?.deviceId` も名前の確かめにかける (省略できる参照の `?.` は、`@identity` の道ではただの `.` と同じ)
   const normalized = src.replace(/@identity(?:\??\.[\w-]+)+/g, (ref) => ref.replaceAll("?", ""));
   while ((m = re.exec(normalized)) !== null) {
-    result.push({ root: m[1], path: m[2]?.split(".") ?? [] });
+    const bracket = /^(?:\?\.)?\[/.test(normalized.slice(re.lastIndex));
+    result.push({ root: m[1], path: m[2]?.split(".") ?? [], bracket });
   }
   return result;
 }
@@ -701,7 +708,7 @@ function checkStep(
 
   for (const { src, field } of expressions) {
     const refs = extractReferences(src);
-    for (const { root, path: refPath } of refs) {
+    for (const { root, path: refPath, bracket } of refs) {
       if (root === "env") {
         const [key, subfield] = refPath;
         if (key && !subfield && envVarNames.has(key)) continue;
@@ -720,7 +727,7 @@ function checkStep(
       }
       // 組み込みの呼び出し元。名前は決まった一覧だけ (名前の無いものは全体)
       if (root === "identity") {
-        const message = identityProblem(refPath);
+        const message = identityProblem(refPath, bracket);
         if (message) issues.push({ path: `${path}.${field}`, code: "UNKNOWN_IDENTIFIER", identifier: ["identity", ...refPath].join("."), message });
         continue;
       }
