@@ -7,6 +7,7 @@
  * - 共通処理の呼び出し (`commonProcess`) の引数と、呼び先の入力の食い違い (余分な引数・必須の入力に渡していない)
  * - 結果の形の宣言 (`outputBinding.shape`) と、あとの工程での読み方の食い違い (一覧を項目名で読む・1 件を添字で読む)
  * - 上のほか、スキーマの `x-ref-kind` (schemas/v3 の参照の宣言) がついた項目が指す、テーブル・画面・処理フローの有無 (どこに書かれていても)
+ * - 外部システムの工程の応答の伏せ字 (`responseRedaction`) の型が読めるか・応答を待たない工程に書いていないか (#1653)
  * - 規約の参照 (`@conv.limit.*` `@conv.regex.*` `@conv.msg.*` `@conv.role.*` `@conv.permission.*`) が、規約に定義されているか
  *
  * 画面側の検査 (frontend/src/schemas の各 Validator と `validate:samples`) は、式の中の変数・SQL の列・画面項目の型など、より細かい契約を見る。
@@ -19,6 +20,7 @@ import { stepChildLists } from "../flowWords.js";
 import { jsonText } from "./common.js";
 import { REF_KINDS_BY_PROPERTY } from "./refKinds.generated.js";
 import { responseStreamProblems, screenStreamProblems } from "../screenStream.js";
+import { responseRedactionProblems } from "../responseRedaction.js";
 import { walkLayout } from "../screenLayout.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -108,6 +110,11 @@ export function checkIntegrity(input: DesignDocInput): DocIssue[] {
               for (const inp of inputsOf(acts[0])) if (inp.required === true && inp.defaultValue === undefined && typeof inp.name === "string" && !args.includes(inp.name)) warn(sec, `${at}: 呼び先の処理フロー「${calleeName}」の必須の入力「${inp.name}」に、引数が渡されていません (argumentMapping)`, ref);
             }
           }
+        }
+        // 外部システムの応答の伏せ字 (#1653)
+        if (x.kind === "externalSystem" && x.responseRedaction !== undefined) {
+          for (const m of responseRedactionProblems(x.responseRedaction)) warn(sec, `${at}: ${m}`, ref);
+          if (x.fireAndForget === true) warn(sec, `${at}: 応答を待たない (fireAndForget) ので、応答の伏せ字 (responseRedaction) は当たりません`, ref);
         }
         if (x.kind === "return" && typeof x.responseId === "string" && x.responseId && !responseIds.has(x.responseId)) warn(sec, `${at}: レスポンス「${x.responseId}」が、このアクションの responses にありません (responseId)`, ref);
         const ng = isRecord(x.inlineBranch) ? x.inlineBranch.ngResponseId : undefined;

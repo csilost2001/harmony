@@ -253,6 +253,15 @@ function infoGrid(pairs: Array<[string, string]>): string {
   return `<dl class="hd-info">${pairs.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v || "―"}</dd></div>`).join("")}</dl>`;
 }
 
+/** 応答の伏せ字 (#1653): 何をどの欄で伏せるかを 1 行で添える (外部システムの工程の responseRedaction・流しの relay.redaction) */
+function redactionNote(r: unknown): string {
+  if (!isPlainObject(r)) return "";
+  const rr = r as { preset?: unknown; patterns?: unknown; fields?: unknown; scope?: unknown; terminal?: unknown };
+  const what = [rr.preset === "secretLike" ? "秘密らしい語・鍵の形" : "", ...(Array.isArray(rr.patterns) ? rr.patterns.map((p) => `<code>${esc(String(p))}</code>`) : [])].filter(Boolean).join("・");
+  const where = Array.isArray(rr.fields) && rr.fields.length ? ` (欄 ${rr.fields.map((f) => `<code>${esc(String(f))}</code>`).join("・")})` : "";
+  return `<br><span class="hd-tag">応答の伏せ字</span> ${what || "なし"}${where}${rr.scope === "match" ? " の合った所" : " の行"}を伏せる${rr.terminal === true ? " (端末の文字として)" : ""}`;
+}
+
 // ── 流し (SSE。#1635 の 2 段目) ───────────────────────────────────────────
 
 /** アクションの流しの応答 (上流の中継・行ごとの関数・出来事) */
@@ -262,9 +271,10 @@ function responseStreamsHtml(responses: ReadonlyArray<{ id: string; stream?: Res
     const q = isPlainObject(st.relay?.query) ? Object.entries(st.relay.query as Record<string, string>).map(([k, v]) => `${esc(k)}=<code>${esc(v)}</code>`).join("&amp;") : "";
     const relay = isPlainObject(st.relay) ? `<code>${esc(st.relay.systemRef)}</code> の <code>${esc(st.relay.path)}</code>${q ? `?${q}` : ""}` : "";
     const filter = isPlainObject(st.lineFilter) ? `<code>${esc(st.lineFilter!.module)}</code>${st.lineFilter!.export ? ` の <code>${esc(st.lineFilter!.export)}</code>` : " (default export)"} <span class="hd-tag">手書き</span>` : "なし";
+    const redaction = isPlainObject(st.relay) ? redactionNote((st.relay as { redaction?: unknown }).redaction) : "";
     const events = Array.isArray(st.events) ? st.events.map((e) => `<code>${esc(e)}</code>`).join("、") : "";
     const extra = [st.heartbeatSeconds ? `ping ${st.heartbeatSeconds} 秒ごと` : "", st.maxDurationSeconds ? `${st.maxDurationSeconds} 秒で閉じる` : ""].filter(Boolean).join(" / ");
-    return [`<code>${esc(r.id)}</code>`, relay, filter, events, esc(extra)];
+    return [`<code>${esc(r.id)}</code>`, relay, filter + redaction, events, esc(extra)];
   });
   // 定期的に読む出来事の源 (#1673)
   const srcRows = (responses ?? []).filter((r) => isPlainObject(r?.stream) && Array.isArray(r.stream!.sources)).flatMap((r) => (r.stream!.sources ?? []).filter(isPlainObject).map((s) => [
@@ -650,7 +660,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
       const x = st as Record<string, unknown>;
       if (st.kind === "externalSystem") {
         const http = (x.httpCall ?? {}) as { method?: string; url?: string; path?: string };
-        ext.push([`<a href="#${anchor("flow", f.meta.id)}">${esc(f.meta.name ?? f.meta.id)}</a>`, `<code>${esc(String(x.systemRef ?? ""))}</code>`, esc([http.method, http.url ?? http.path].filter(Boolean).join(" ")), esc(stepText(st))]);
+        ext.push([`<a href="#${anchor("flow", f.meta.id)}">${esc(f.meta.name ?? f.meta.id)}</a>`, `<code>${esc(String(x.systemRef ?? ""))}</code>`, esc([http.method, http.url ?? http.path].filter(Boolean).join(" ")), esc(stepText(st)) + redactionNote(x.responseRedaction)]);
       }
       const topic = String(x.topic ?? x.eventRef ?? x.event ?? "");
       if (st.kind === "eventPublish" && topic) (pub.get(topic) ?? pub.set(topic, new Set()).get(topic)!).add(f.meta.id);

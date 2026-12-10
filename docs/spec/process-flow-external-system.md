@@ -1,5 +1,5 @@
 ---
-description: "ExternalSystemStep の OpenAPI operation 参照 (openApiSpec / operationRef)"
+description: "ExternalSystemStep の OpenAPI operation 参照 (openApiSpec / operationRef) と、応答の伏せ字 (工程の responseRedaction・流しの relay.redaction)"
 status: current
 category: process-flow
 ---
@@ -121,8 +121,111 @@ SendGrid mail send (v3 形式):
 }
 ```
 
+## 応答の伏せ字 (`responseRedaction`・`relay.redaction`。#1653)
+
+外部システムの応答に、秘密らしい行 (鍵・トークン・パスワードなど) が混ざることがある (例: 端末の画面を読む API)。その応答を人に返す・残す前に伏せる後処理を、手書きの関数ではなく**宣言**で書く。同じ形 (`$defs/ResponseRedaction`) を 2 か所に置ける。
+
+| 置く所 | 当てるもの | 当てる時 |
+|---|---|---|
+| 外部システムの工程の `responseRedaction` | 工程が受け取った応答の本体 (JSON を読んだ値か文字) | 受け取った直後。成功の判定 (`successCriteria`)・結果の変数 (`outputBinding`)・キャッシュ (`cache`)・失敗のときの本体のどれも、伏せたあとの値を見る |
+| 応答の流しの `stream.relay.redaction` ([screen-layout.md](screen-layout.md) §6.2) | 上流から届いた出来事の `data:` の行 1 本ずつ。行が JSON なら読んだ値 (`fields` はその値からの道) に当てて JSON に戻し、JSON でなければ行の文字に当てる | 行ごとの関数 (`lineFilter`) より**先**。出来事の種類 (`event:`) によらず、すべての行に当てる |
+
+外部システムの工程の例 (harbor の `session-peek` の画面の読み取り):
+
+```json
+{
+  "kind": "externalSystem",
+  "id": "step-04",
+  "description": "画面を読む (sessions.read)",
+  "systemRef": "runner",
+  "httpCall": { "method": "POST", "path": "/rpc/sessions.read" },
+  "outputBinding": { "name": "screen" },
+  "responseRedaction": { "preset": "secretLike", "patterns": ["ata_", "atd_"], "fields": ["screen"], "terminal": true }
+}
+```
+
+応答の流しの例 (harbor の `session-screen-stream` のコンソールの流し):
+
+```json
+"stream": {
+  "relay": {
+    "systemRef": "runner", "path": "/rpc/sessions.read",
+    "redaction": { "preset": "secretLike", "patterns": ["ata_", "atd_"], "fields": ["screen"], "terminal": true }
+  },
+  "lineFilter": { "module": "server/src/stream/screen-filter.ts", "export": "maskScreenLine" },
+  "events": ["screen", "run", "bye"]
+}
+```
+
+| 欄 | 意味 | 省くと |
+|---|---|---|
+| `preset` | 決まった型の組。`secretLike` = 秘密らしい語 (`password` `passwd` `passphrase` `secret` `token` `credential` `authorization` `bearer ` `api key` `access key` `private key` `client secret` `key=`。大文字と小文字は区別しない) と鍵の形 (`sk-` `AIza` `ghp_` `github_pat_` `xoxb-` `AKIA` `ASIA` JWT などの頭・PEM の秘密鍵・URL の中のパスワード・長い乱数らしい並び = 切れ目の無い英数字 40 文字以上 (git の commit の番号・sha256 の小文字の 16 進は除く) か、`_` `-` を含む 40 文字以上で大文字・小文字・数字がそろうもの (UUID・長い名前は通す))。型の正本は `shared/src/responseRedaction.ts` の `SECRET_LIKE_PATTERNS` | 使わない |
+| `patterns` | 自分の型 (正規表現。JavaScript の書き方で、フラグは書かない)。1 つ以上 | 使わない (`preset` か `patterns` のどちらかは要る) |
+| `ignoreCase` | `patterns` で大文字と小文字を区別しない | `true` |
+| `scope` | `line` = 合った行を丸ごと伏せる / `match` = 合った所だけを置き換える (例: `id ata_123 end` → `id *** end`) | `line` |
+| `replacement` | 置き換える文字 | `[伏せた]` |
+| `fields` | 見る欄 (本体からの道。`screen`・`data.text`。途中の配列は要素ごとにたどる。無い欄は何もしない) | 本体の中の文字列をすべて (入れ子・配列の中も) |
+| `terminal` | 端末の画面の文字として扱う: 色の指定 (SGR) だけを残してほかの制御の並び (リンクの URL・題など) を落とし、色の指定を除いた文字で見分け (色の切れ目で語が分かれても当たる)、伏せた行にも色の指定を残す (次の行へ続く色を変えない) | `false` |
+
+### 当て方 (意味の正本は `shared/src/responseRedaction.ts` の `applyResponseRedaction`・`redactStreamLine`)
+
+- 本体が JSON なら、中の文字列を行 (`\n`) ごとに見る。数・真偽・`null` と欄の名前は変えない。本体が文字なら、`fields` に依らず文字全体を行ごとに見る。`\r\n` の `\r` は残す
+- `line` は行の数を変えない (画面の行の位置がずれない)
+- 伏せる前の値は、工程のあと・行ごとの関数の前より先に残らない (生成するアプリはログにも出さない)
+- 当てない: `fireAndForget` の工程 (応答を待たない。点検が知らせる)
+- 限り: 行ごとの文字の型で見分けるので、1 つの秘密が 2 行にまたがると当たらないことがある。`scope: match` と `terminal` を合わせたときは、色の指定で分かれた語は当たらないことがある (`line` なら当たる)
+
+### harbor の伏せ方と照らした結果
+
+harbor の `fn.maskSecretLines` (harbor/main の `server/src/common/fn.ts`。秘密らしい語 `token|secret|password|key=|ata_|atd_` と `secret-check.ts` の `findSecrets`、端末の制御の並びの扱い) と、`{ preset: "secretLike", patterns: ["ata_", "atd_"], terminal: true }` を、harbor の画面に出うる行 (色の指定・リンクの制御の並び・git の commit の番号・UUID・各種の鍵を含む 50 行) で照らした (`shared/src/responseRedaction.test.ts`。harbor の規則は `shared/src/__fixtures__/harborMaskSecretLines.ts` に写した)。
+
+- harbor が伏せる行は、すべて同じに伏せる (伏せた行に残す色の指定も同じ)。harbor が伏せない行も、下の語の行を除いて同じ
+- secretLike の方が多く伏せる行: harbor の語に無い `credential`・`authorization`・`passphrase`・`private_key` などを含む行 (安全の側の違い)
+- harbor 固有の語 (`ata_`・`atd_` = tsunagi の鍵の頭) は preset に入れず、`patterns` に書く
+
+harbor の `maskScreenLine` (流しの行ごとの関数) のうち、宣言で書けるのは**伏せ方** (`screen` の欄の秘密らしい行を伏せる) だけ。次の 4 つは伏せ字ではなく出来事の形を変える処理なので、宣言には入れず、`lineFilter` の手書きの関数に残す (`relay.redaction` を書けば、関数の中の `fn.maskSecretLines` の呼び出しは要らなくなる)。
+
+1. `screen` の出来事を決まった欄 (`screen`・`cols`・`rows`) だけにする
+2. 読んだ時刻 `readAt` を足す
+3. `bye` の理由の文を渡さず `{ reason: "upstream" }` にする
+4. `screen`・`bye` のほかの出来事 (`end` など) と、読めない行を流さない
+
+### 点検 (`designer__check_design` の参照の整合)
+
+- 宣言の形: `preset` も `patterns` も無い・正規表現として読めない型・空の文字にも合う型 (すべての行を伏せる)・型の重なり・`fields` の道の形・知らない欄 (警告)。流しの側は「上流の行の伏せ字」として流しの指摘に出す
+- `fireAndForget` の工程に書いている (当たらない。警告)
+- 画面: 処理フローの編集画面の「外部システム」の工程の欄 (「応答の秘密らしい行を伏せる」) と、アクションの応答の流しの欄 (「上流の行の秘密らしい行を伏せる」) で書け、同じ指摘をその場で出す
+
+### 生成
+
+- TypeScript NestJS: 土台 `src/external/redact.ts` (プロジェクトに 1 つ。見本をそのまま写す)。工程は `makeRedactor(<宣言>)` を `callExternal` の `redact` に渡し、土台 `external-call.ts` が本体を読んだ直後・`isSuccess` の前に当てる。流しは `makeStreamLineRedactor(<宣言>)` を `data:` の行ごとに、行ごとの関数より先に当てる。写し方: `ai-skills/generate-code/SKILL.md` の Step 3-A「流しの応答」・Step 3-F と `templates/backend/typescript-nestjs/EXTERNAL_SYSTEM.md`。見本と試験: `golden-examples/retail-external-nestjs/` (`test/redact.test.ts` が正本と同じ結果になることを確かめる)
+- 生成の指示書 (`designer__get_generation_brief`): 伏せ字のある工程・流しの宣言を、そのまま添える
+- 設計書: 外部インタフェース一覧の「内容」と、流しの応答の「行ごとの関数」の欄に、何をどの欄で伏せるかを添える
+
+### 決めたこと: 流しの行ごとの関数 (`lineFilter`。#1673) とは分け、同じ宣言を工程と流しの上流の両方に置く
+
+応答の流し (`responses[].stream.lineFilter`) にも「秘密らしい行を伏せる」用途がある (harbor のコンソールの流しが、`lineFilter` の中で `fn.maskSecretLines` を呼んでいる。この課題の起票のもと)。`lineFilter` に寄せる (一本にする) か、分けるかを、次の理由で**分ける**と決めた。そのうえで、伏せ字の宣言は工程の `responseRedaction` と流しの `relay.redaction` に同じ形で置く (2026-12-11。スキーマの判断は AI に任されている: AGENTS.md の 1)。
+
+1. **やることの広さが違う**: `lineFilter` は出来事ごとに形を選ぶ・欄を落とす・行を捨てる (`null`) まで行う自由な変換で、宣言では書き切れないので手書きの関数にした (上の harbor の 1〜4)。伏せ字は「型に合う行を伏せる」だけで、宣言で書き切れる。宣言にすれば、点検・画面・設計書・生成の試験が中身を読める (手書きの関数は中身が見えない)。秘密の扱いが手書きの中に隠れない
+2. **当てる所が 2 つある**: 流しの無い普通の工程 (harbor の `session-peek` の画面の読み取り) には `lineFilter` を置く所が無い。流しの側は上流から届いた行に当てたい。同じ `$defs/ResponseRedaction` を両方に置けば、伏せ方は 1 つの意味 (`applyResponseRedaction`) で済む
+3. **流しでは関数より先に当てる**: 手書きの関数に伏せる前の行が渡らない (関数が誤って伏せる前の値を流したり残したりしない)。関数の側は形の変換だけを持てばよい
+
+選ばなかった案:
+
+| 案 | 選ばなかった理由 |
+|---|---|
+| `lineFilter` (手書きの関数の参照) を `externalSystem` の工程にも置く | 伏せ字のたびに手書きのファイルが要り、点検・設計書が中身を読めない。課題の「宣言で書ける」にならない |
+| `lineFilter` を「宣言か手書きか」の両方を取る形に広げる (`oneOf`) | 伏せ字と形の変換の両方が要る流し (harbor) では、どちらか 1 つしか書けない。#1673 で入ったばかりの形を変えることになる |
+| 流しの宣言を `relay` ではなく `stream` の直下に置く | 当てる対象は上流 (`relay`) から届いた行で、定期的に読む源 (`sources`) が作る出来事 (設計の表の値) ではない。`relay` の中に置くと、何に当たるかが形から読める |
+| 流しには置かず、工程だけにする | 起票のもと (harbor のコンソールの流し) が宣言で書けないまま残る |
+| 拡張機構 (`extensions/<namespace>/`) で表す | 伏せ字は特定の業務に閉じない、外部の応答の共通の後処理。点検・生成の土台が読む必要があり、本体の形に置く方がよい |
+| 手順書で「応答の後処理は Service の工程 (`compute`) で書く」と案内するだけにする | 手書きの関数が要るのは変わらず、課題の困りごと (宣言で書けない) が残る |
+| preset を harbor の規則とまったく同じにする | harbor 固有の語 (`ata_`・`atd_`) は他のプロジェクトには意味が無いので `patterns` に書く。`credential` などの語は、他のプロジェクトの画面でも秘密らしいので preset に入れた (harbor より多く伏せるのは安全の側) |
+
 ## 関連
 
 - スキーマ: `schemas/v3/process-flow.v3.schema.json` — `ExternalSystemStep` 定義
 - `docs/spec/process-flow-runtime-conventions.md` §2 — HTTP body 直列化規約
 - `docs/spec/process-flow-criterion.md` — ExternalSystemStep.successCriteria
+- `shared/src/responseRedaction.ts` — 応答の伏せ字の点検と当て方 (#1653)
+- `docs/spec/screen-layout.md` §6.2 — 流しの行ごとの関数 (`lineFilter`)

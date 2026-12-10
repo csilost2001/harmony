@@ -38,6 +38,11 @@ export interface CallSpec {
   retry?: RetryPolicy;
   /** 書き込み (POST / PATCH) は、これがあるときだけ再試行する。ヘッダー Idempotency-Key で送る */
   idempotencyKey?: string;
+  /**
+   * 応答の伏せ字 (工程の responseRedaction を redact.ts の makeRedactor で写したもの。#1653)。
+   * 応答を読んだ直後、成功の判定 (isSuccess) と結果を返す前に当てる (失敗の body も伏せる)
+   */
+  redact?: (body: unknown) => unknown;
   /** successCriteria を写した判定。無ければ 2xx を成功とする */
   isSuccess?: (status: number, body: unknown) => boolean;
   /**
@@ -148,6 +153,7 @@ async function once<T>(spec: CallSpec, authHeaders: Record<string, string> = {})
     const text = await res.text();
     let parsed: unknown = text;
     try { parsed = text ? JSON.parse(text) : null; } catch { /* JSON でなければ文字のまま */ }
+    if (spec.redact) parsed = spec.redact(parsed);
     const ok = spec.isSuccess ? spec.isSuccess(res.status, parsed) : res.status >= 200 && res.status < 300;
     if (ok) return { kind: 'success', status: res.status, body: parsed as T };
     const reason = res.status >= 200 && res.status < 300 ? 'criteria' : 'status';

@@ -53,3 +53,24 @@ describe("定期的に読む源 (#1673)", () => {
     expect((screen.getByTestId("response-stream-source-event-0-0") as HTMLInputElement).value).toBe("other");
   });
 });
+
+describe("上流の行の伏せ字 (relay.redaction。#1653)", () => {
+  const base = { contentType: "text/event-stream", stream: { relay: { systemRef: "runner", path: "/rpc/sessions.read" }, lineFilter: { module: "server/src/stream/screen-filter.ts", export: "maskScreenLine" } } };
+  it("入れると relay に redaction を足し (ほかの欄は残す)、外すと取り除く", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<ResponseStreamEditor response={resp(base)} index={0} onChange={onChange} />);
+    fireEvent.click(screen.getByTestId("response-stream-redaction-0-on"));
+    expect(onChange).toHaveBeenLastCalledWith({ stream: { ...base.stream, relay: { ...base.stream.relay, redaction: { preset: "secretLike" } } } });
+    const withR = { ...base, stream: { ...base.stream, relay: { ...base.stream.relay, redaction: { preset: "secretLike" as const } } } };
+    rerender(<ResponseStreamEditor response={resp(withR)} index={0} onChange={onChange} />);
+    fireEvent.click(screen.getByTestId("response-stream-redaction-0-terminal"));
+    expect(onChange).toHaveBeenLastCalledWith({ stream: { ...base.stream, relay: { ...base.stream.relay, redaction: { preset: "secretLike", terminal: true } } } });
+    fireEvent.click(screen.getByTestId("response-stream-redaction-0-on"));
+    expect(onChange).toHaveBeenLastCalledWith({ stream: base.stream });
+  });
+  it("誤った伏せ字は、流しの指摘にも出る", () => {
+    render(<ResponseStreamEditor response={resp({ ...base, stream: { ...base.stream, relay: { ...base.stream.relay, redaction: { patterns: ["(a"] } } } })} index={0} onChange={() => undefined} />);
+    expect(screen.getByTestId("response-stream-problems-0").textContent).toContain("上流の行の伏せ字");
+    expect(screen.getByTestId("response-stream-redaction-0-problems").textContent).toContain("正規表現として読めません");
+  });
+});

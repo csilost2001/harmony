@@ -1,0 +1,108 @@
+import { describe, it, expect } from "vitest";
+import { applyResponseRedaction, redactStreamLine, responseRedactionProblems, type ResponseRedaction } from "./responseRedaction.js";
+import { harborMaskSecretLines } from "./__fixtures__/harborMaskSecretLines.js";
+
+describe("外部システムの応答の伏せ字 (#1653)", () => {
+  // harbor の画面の読み取り (session-peek の sessions.read) の応答の見本
+  const screen = {
+    screen: ["$ ls", "README.md", "export API_TOKEN=abc", "password: hunter2", "ok"].join("\n"),
+    cols: 80,
+    rows: 24,
+    meta: { note: "secret note" },
+  };
+
+  it("preset secretLike は、秘密らしい語の行を伏せ、ほかの行と数は変えない", () => {
+    const out = applyResponseRedaction(screen, { preset: "secretLike" }) as typeof screen;
+    expect(out.screen.split("\n")).toEqual(["$ ls", "README.md", "[伏せた]", "[伏せた]", "ok"]);
+    expect(out.cols).toBe(80);
+    expect(out.meta.note).toBe("[伏せた]");
+    // 元は変えない
+    expect(screen.screen).toContain("hunter2");
+  });
+
+  it("鍵の形 (よく知られた頭・英字と数字が混ざった長い並び・PEM) を伏せる", () => {
+    const text = ["ghp_abcdefghijklmnopqrstuvwxyz0123", "x AKIAABCDEFGHIJKLMNOP y", "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdo", "-----BEGIN RSA PRIVATE KEY-----", "hello world", "commit 3f786850e387550fdab836ed7e6dc881de23001b"].join("\n");
+    expect(String(applyResponseRedaction(text, { preset: "secretLike" })).split("\n")).toEqual(["[伏せた]", "[伏せた]", "[伏せた]", "[伏せた]", "hello world", "commit 3f786850e387550fdab836ed7e6dc881de23001b"]);
+  });
+
+  it("fields を書くと、その欄の下だけを見る (配列の要素もたどる)", () => {
+    const out = applyResponseRedaction(screen, { preset: "secretLike", fields: ["screen"] }) as typeof screen;
+    expect(out.screen.split("\n")[2]).toBe("[伏せた]");
+    expect(out.meta.note).toBe("secret note");
+    const rows = applyResponseRedaction({ items: [{ text: "token=1" }, { text: "fine" }] }, { patterns: ["token="], fields: ["items.text"] });
+    expect(rows).toEqual({ items: [{ text: "[伏せた]" }, { text: "fine" }] });
+    // 無い欄は何もしない
+    expect(applyResponseRedaction({ a: "token" }, { patterns: ["token"], fields: ["b"] })).toEqual({ a: "token" });
+  });
+
+  it("自分の型・scope match・置き換える文字・大文字と小文字・\\r\\n", () => {
+    expect(applyResponseRedaction("id ata_123 end\r\nok", { patterns: ["ata_\\w+"], scope: "match", replacement: "***" })).toBe("id *** end\r\nok");
+    expect(applyResponseRedaction("KEY=1", { patterns: ["key="] })).toBe("[伏せた]");
+    expect(applyResponseRedaction("KEY=1", { patterns: ["key="], ignoreCase: false })).toBe("KEY=1");
+    expect(applyResponseRedaction(42, { preset: "secretLike" })).toBe(42);
+    expect(applyResponseRedaction(screen, undefined)).toBe(screen);
+  });
+
+  it("点検: 正しい形は指摘なし。型も preset も無い・読めない正規表現・空に合う型・知らない欄・道の形を知らせる", () => {
+    expect(responseRedactionProblems({ preset: "secretLike" })).toEqual([]);
+    expect(responseRedactionProblems({ patterns: ["ata_", "atd_"], scope: "match", replacement: "x", fields: ["screen", "data.text"] })).toEqual([]);
+    expect(responseRedactionProblems({})[0]).toContain("1 つ以上");
+    expect(responseRedactionProblems({ patterns: ["(a"] })[0]).toContain("正規表現として読めません");
+    expect(responseRedactionProblems({ patterns: ["x*"] })[0]).toContain("すべての行");
+    expect(responseRedactionProblems({ preset: "secretLike", mode: "x" })[0]).toContain("知らない欄");
+    expect(responseRedactionProblems({ preset: "secretLike", fields: ["a[0]"] })[0]).toContain("応答の本体からの道");
+    expect(responseRedactionProblems({ preset: "all" })[0]).toContain("secretLike");
+    expect(responseRedactionProblems("x")[0]).toContain("形が誤っています");
+  });
+
+  it("誤った型は当てるときに使わない (落ちない)", () => {
+    expect(applyResponseRedaction("token", { patterns: ["(a", "tok"] })).toBe("[伏せた]");
+  });
+});
+
+// harbor のコンソールの画面 (sessions.read の screen) に出うる行
+const ESC = "\x1b";
+const CORPUS = [
+  "$ ls -la", "README.md  package.json", "", "  ok  ", "合格しました (12 件)",
+  "export API_TOKEN=abcdefgh1234", "password: hunter2", "Password = <パスワード>", "my secret plan", "use key=abc", "KEY=VALUE",
+  "ata_0123456789abcdefXYZ", "atd_xxxxxxxxxxxxxxxxxxxx", "harbor ata_",
+  "load credentials.json", "Authorization: Basic", "enter passphrase", "private_key path",
+  "ghp_abcdefghijklmnopqrstuvwxyz0123", "github_pat_11ABCDEFG0123456789_abcdefghijklmnop", "sk-abcdefghijklmnopqrstuvwxyz", "AIzaSyA1234567890abcdefghijklmnopqrstu",
+  "xoxb-1234567890-abcdef", "aws AKIAABCDEFGHIJKLMNOP", "ASIAABCDEFGHIJKLMNOP", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcdefghijk",
+  "Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345", "curl https://user:pa55word@example.com/x", "https://example.com/a@b",
+  "-----BEGIN OPENSSH PRIVATE KEY-----", "--password=Secr3tValue", "--api-key Abcdefgh12345",
+  "commit 3f786850e387550fdab836ed7e6dc881de23001b", "sha256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "3F786850E387550FDAB836ED7E6DC881DE23001B", "3f786850e387550fdab836ed7e6dc881de23001b0",
+  "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWpr", "Abc_def-123_Ghi-456_jkl-789_MNO-012_pqr-345", "550e8400-e29b-41d4-a716-446655440000",
+  "very_long_identifier_name_without_any_digits_at_all_here", "ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789_ABCDEF",
+  `${ESC}[31mto${ESC}[0mken=abc`, `${ESC}[1m${ESC}[32mPASSED${ESC}[0m`, `${ESC}]8;;https://x.example/?token=1${ESC}\\link${ESC}]8;;${ESC}\\ text`, `${ESC}[33mpass${ESC}[0mword: x${ESC}[0m`,
+  "line with cr\r", "tab\tseparated", "\x07bell",
+];
+// secretLike が harbor より多く伏せる行 (harbor の SECRET_LINE に無い語: credential・authorization・passphrase・private key)。安全の側の違いとして認める
+const MORE_THAN_HARBOR = new Set(["load credentials.json", "Authorization: Basic", "enter passphrase", "private_key path"]);
+const HARBOR_LIKE: ResponseRedaction = { preset: "secretLike", patterns: ["ata_", "atd_"], terminal: true };
+
+describe("harbor の伏せ字 (fn.maskSecretLines) と照らす (#1653)", () => {
+  it("harbor が伏せる行は、preset secretLike + 型 ata_・atd_ + terminal で、すべて同じに伏せる (色の指定の残し方も同じ)", () => {
+    for (const line of CORPUS) {
+      const h = harborMaskSecretLines(line);
+      const m = applyResponseRedaction(line, HARBOR_LIKE);
+      if (MORE_THAN_HARBOR.has(line)) { expect(m, line).toBe("[伏せた]"); expect(h, line).not.toBe("[伏せた]"); continue; }
+      expect(m, JSON.stringify(line)).toBe(h);
+    }
+  });
+  it("違う行は MORE_THAN_HARBOR だけ (harbor が伏せて secretLike が伏せない行は無い)", () => {
+    const diff = CORPUS.filter((l) => applyResponseRedaction(l, HARBOR_LIKE) !== harborMaskSecretLines(l));
+    expect(diff).toEqual([...MORE_THAN_HARBOR]);
+  });
+  it("harbor の画面の値 (screen・cols・rows) を fields: [screen] で伏せると、harbor の maskSecretLines と同じ", () => {
+    const value = { screen: CORPUS.filter((l) => !MORE_THAN_HARBOR.has(l)).join("\n"), cols: 120, rows: 40 };
+    expect(applyResponseRedaction(value, { ...HARBOR_LIKE, fields: ["screen"] })).toEqual(harborMaskSecretLines(value));
+  });
+  it("流しの data: の行 (JSON) に当てる: screen の欄だけ伏せ、ほかの欄・JSON でない行も扱う", () => {
+    const line = JSON.stringify({ screen: "ok\ntoken=1", cols: 80, note: "token" });
+    expect(JSON.parse(redactStreamLine(line, { ...HARBOR_LIKE, fields: ["screen"] }))).toEqual({ screen: "ok\n[伏せた]", cols: 80, note: "token" });
+    expect(redactStreamLine("plain token", HARBOR_LIKE)).toBe("[伏せた]");
+    expect(redactStreamLine(line, undefined)).toBe(line);
+  });
+});

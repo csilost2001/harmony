@@ -298,7 +298,7 @@ job-definition と state-machine (`generic-definitions/`) は、処理フロー�
 
 | step.kind | Java Spring Boot | TypeScript NestJS |
 |---|---|---|
-| `externalSystem` | 目録 1 件につき `RestClient` のクライアント + Resilience4j (方針だけ。見本と試験は無い) | 目録 1 件につきクライアント 1 つ + 土台 `external-call.ts` (時間切れ・再試行・回路の遮断・successCriteria)。結果を success / failure / timeout で返し、Service が `errorHandling.outcomes` で分ける |
+| `externalSystem` | 目録 1 件につき `RestClient` のクライアント + Resilience4j (方針だけ。見本と試験は無い) | 目録 1 件につきクライアント 1 つ + 土台 `external-call.ts` (時間切れ・再試行・回路の遮断・successCriteria) と、応答の伏せ字 (`responseRedaction`) があれば土台 `redact.ts`。結果を success / failure / timeout で返し、Service が `errorHandling.outcomes` で分ける |
 | `eventSubscribe` (アクションの最初の工程) | `@EventListener` (方針だけ) | そのアクションを `@OnEvent('<topic>', { async: true })` の受け手にする |
 
 - **結果の分かれ**: success は応答を結果の変数に入れて続ける。failure / timeout で `continue` なら、`sideEffects` を流して結果の変数を `null` にして続ける。`abort` は例外にする (`sla.errorCode` があればその状態、無ければ 502)。`outcomes` が無いときは failure / timeout を `abort` にする

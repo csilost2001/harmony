@@ -120,6 +120,23 @@ describe("checkIntegrity (設計どうしの参照)", () => {
   });
 });
 
+describe("外部システムの応答の伏せ字 (#1653)", () => {
+  it("読めない型・型の無い宣言・応答を待たない工程への宣言を警告する。正しい宣言は指摘なし", () => {
+    const i = base();
+    (i.flows[0] as unknown as { actions: Array<{ steps: unknown[] }> }).actions[0].steps.push(
+      { id: "ok", kind: "externalSystem", systemRef: "runner", responseRedaction: { preset: "secretLike", patterns: ["ata_"], fields: ["screen"] } },
+      { id: "bad", kind: "externalSystem", systemRef: "runner", responseRedaction: { patterns: ["(a"] } },
+      { id: "none", kind: "externalSystem", systemRef: "runner", responseRedaction: {} },
+      { id: "ff", kind: "externalSystem", systemRef: "runner", fireAndForget: true, responseRedaction: { preset: "secretLike" } },
+    );
+    const out = msgs(i);
+    expect(out.filter((m) => m.includes("工程 ok"))).toEqual([]);
+    expect(out.find((m) => m.includes("工程 bad"))).toContain("正規表現として読めません");
+    expect(out.find((m) => m.includes("工程 none"))).toContain("1 つ以上");
+    expect(out.find((m) => m.includes("工程 ff"))).toContain("fireAndForget");
+  });
+});
+
 describe("forEachStep: 入れ子の置き場所をすべて歩く", () => {
   it("steps / subSteps / 分岐の道 / 上記以外 / コミット後・ロールバック時 / 承認・却下・期限切れ / 検証の OK・NG / 失敗系の副作用", () => {
     const steps = [
@@ -256,6 +273,9 @@ describe("issueHint: 主な指摘に、直し方が付く (実際の文言で)",
     ["アクション a の工程 s: 変数「rows」は 1 件 (shape: one) と宣言されていますが、一覧として読んでいます (@rows[0])。一覧なら…", /"list"/],
     ["アクション act-001 の工程 step-02: テーブル「no-such-table」がありません (tableId)", /list_tables.*tableId/],
     ["呼び出す画面「x」がありません (meta.screenId)", /list_screens.*update_process_flow/],
+    ["アクション a の工程 s: 伏せる型「(a」が正規表現として読めません (Invalid regular expression)", /responseRedaction/],
+    ["アクション a の工程 s: 伏せる型 (patterns) か、決まった型の組 (preset) を 1 つ以上書いてください (何も伏せません)", /secretLike/],
+    ["アクション a の工程 s: 応答を待たない (fireAndForget) ので、応答の伏せ字 (responseRedaction) は当たりません", /fireAndForget/],
     ["アクション a の工程 s: 遷移先の画面「x」がありません (targetScreenId)", /targetScreenId/],
     ["項目「i」の結びつき先のテーブル「x」がありません (binding.ref.tableId)", /editSession__create/],
     ["項目「i」の結びつき先のカラム「x」が、テーブル「t」にありません (binding.ref.columnId)", /editSession__update/],

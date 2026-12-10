@@ -39,6 +39,7 @@ const RULES: Array<[RegExp, (m: RegExpExecArray) => string, RegExp?]> = [
   [/式に、式の言語にない関数「([^」(]+)\(」があります/, (m) => `designer__get_step で式を確かめ、update_step の patch で直す。SQL の関数なら DB アクセスの SQL の側で計算する (COALESCE(a, b) は SQL に書くか、式の側では、括弧で囲んで (@a != null ? @a : b) と書く)。業務の関数 (「${m[1]}」) を呼びたいなら、処理フローの context.catalogs.functions に宣言して @fn.${m[1]}(…) と書く。使える書き方は docs/spec/process-flow-expression-language.md`],
   [/SQL の中に JavaScript の式/, () => "SQL の前に計算の工程 (compute) を足して値を作り (例: @inputs.items.map(i => i.accountId) を outputBinding で accountIds に)、SQL ではその変数を渡す (IN (@accountIds))。update_step / edit_steps で直す"],
   [/の入力「[^」]+」は、どの工程からも読まれていません/, () => "designer__get_process_flow でアクションの inputs を確かめ、要らない入力を消した完全な定義を update_process_flow に渡す。使うつもりの入力なら、工程の式・SQL で @inputs.<名前> として読む"],
+  [/応答の伏せ字|伏せる型|見る欄「|決まった型の組「|伏せる範囲「/, () => "designer__get_step で外部システムの工程の responseRedaction を確かめ、update_step の patch で直す (preset: \"secretLike\" か patterns に 1 つ以上の正規表現。fireAndForget の工程なら responseRedaction を消す)。形と意味は docs/spec/process-flow-external-system.md「応答の伏せ字」"],
   [/画面レイアウト \(業務部品\) が未作成です/, () => "designer__set_screen_layout で部品の木を作る (近い画面は designer__get_screen_layout で読む)"],
 ];
 
