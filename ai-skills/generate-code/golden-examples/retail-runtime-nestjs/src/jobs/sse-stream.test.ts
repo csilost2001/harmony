@@ -190,4 +190,14 @@ describe('流れを受ける (schedule.kind = stream)', () => {
     await until(() => conns >= 2);
     assert.equal(reasons[0], 'no data for 50 ms');
   });
+
+  it('受け手が idleTimeoutMs より長くかかっても、切らない (JobLock を待つ分も無通信に数えない)', async () => {
+    let conns = 0;
+    const url = await fakeServer((c) => { conns += 1; c.res.write('data: 1\n\n'); setTimeout(() => c.res.write('data: 2\n\n'), 20); });
+    const got: string[] = [];
+    open({ url, initialDelayMs: 10, idleTimeoutMs: 100, fallback: async (e) => { if (e.data === '1') await sleep(250); got.push(e.data); } });
+    await until(() => got.length >= 2);
+    assert.deepEqual(got, ['1', '2']);
+    assert.equal(conns, 1);
+  });
 });

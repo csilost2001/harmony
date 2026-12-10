@@ -72,7 +72,7 @@ const list = (v?: string) => { const a = (v ?? '').split(',').map((s) => s.trim(
 export class AuthModule {}
 ```
 
-業務の Module は `AuthModule` を import する。見分けた相手は `req.principal` (`Principal`) に入る。処理フローの `ambientVariables` で人の id が要るときは `req.principal.sub` を渡す。
+業務の Module は `AuthModule` を import する。見分けた相手は `req.principal` (`Principal`) に入る。処理フローの `ambientVariables` で人の id が要るときは `req.principal.sub` を渡す。式の `@identity.*` (組み込み。`ambientVariables` に宣言しない) を読むアクションには `callerFrom(req.principal)` を渡す (SERVICE.md「呼び出し元の文脈」)。
 
 ## 5. 開発と試験 (`dev-identity.ts`)
 

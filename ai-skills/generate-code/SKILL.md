@@ -1035,7 +1035,8 @@ Service には、DTO にした rules を書き直さない (`validation-report.m
   .mvn/wrapper/maven-wrapper.properties
 
   # 汎用定義の振る舞いがあるときだけ (Step 3-E。java-spring-boot/JOB.md / STATE_MACHINE.md):
-  job/<Name>Job.java                    (job-definition 1 件ごと) と job/Retry.java・RetryPolicy.java・SchedulingConfig.java (1 つ)
+  common/CallerContext.java             (@identity.* を読むアクションがあるときだけ)
+  job/<Name>Job.java                    (job-definition 1 件ごと) と job/JobLock.java・Retry.java・RetryPolicy.java・SchedulingConfig.java (1 つ)
   statemachine/<Name>.java / <Name>Transitions.java / Invalid<Name>TransitionException.java  (state-machine 1 件ごと)
   statemachine/<Name>Store.java / <Name>TransitionService.java                              (stateColumn があるとき)
 
@@ -1084,7 +1085,8 @@ Spring Boot 出力には **必ず** Maven Wrapper を verbatim コピー同梱�
   src/database/typeorm.config.ts         (TypeOrmModule.forRootAsync の設定と、全 Entity の列挙。AppModule で 1 回 import)
 
   # 汎用定義の振る舞いがあるときだけ (Step 3-E。JOB.md / STATE_MACHINE.md):
-  src/jobs/<kebab-name>.job.ts           (job-definition 1 件ごと) と run-with-retry.ts・jobs.module.ts (1 つ)。stream のジョブがあるときだけ sse-stream.ts (1 つ)
+  src/common/caller-context.ts           (@identity.* を読むアクションがあるときだけ。SERVICE.md「呼び出し元の文脈」)
+  src/jobs/<kebab-name>.job.ts           (job-definition 1 件ごと) と job-lock.ts・run-with-retry.ts・jobs.module.ts (1 つ)。stream のジョブがあるときだけ sse-stream.ts (1 つ)
   src/state-machines/<kebab-name>.machine.ts      (state-machine 1 件ごと。表と判定)
   src/state-machines/<kebab-name>.store.ts / .transitions.ts / -store.module.ts / .module.ts  (stateColumn があるとき)
 
@@ -1866,13 +1868,13 @@ Gadget の smoke 検証は Page と同じ手順 (Thymeleaf: well-formed チェ�
 1. 生成の前に `designer__check_design` (CLI: `npm run check:design -- <ws> --strict`) で、その汎用定義に要確認が無いことを確かめる (cron の形・処理フローの有無・行き止まり・たどり着けない状態などは点検が見る。要確認が残っていれば、生成を止めて知らせる)
 2. state-machine を先に作る (処理フローの生成 Step 3-A が、状態のカラムを UPDATE する工程を store に通すため)。`stateColumn` の表とカラムは `tables/<tableId>.json` から物理名・主キーの型を取る
 3. 処理フローの生成 (Step 3-A) では、`dbAccess` の UPDATE が**状態のカラムを変える**工程を、ORM の update ではなく `<Name>Store.transition(...)` を通して写す (STATE_MACHINE.md「処理フローの UPDATE も、store を通す」。他の `SET`・`CASE`・`@inputs`・状態や版の条件がある UPDATE は、`WHERE` を写し、0 行なら store を呼ばない手順)。どの処理フローの工程がそれに当たるかは、`stateColumn` の表の物理名とカラムの物理名が `UPDATE <表> [別名] SET ... <カラム> = <値や式>` の代入に出てくるかで決める (`WHERE` に出るだけのものは当たらない)
-4. job-definition を作る。`processFlowId` の処理フローの Service を呼ぶ。入力の要る処理フロー・年や月の interval は、生成を止めて知らせる (JOB.md)
+4. job-definition を作る。`processFlowId` の処理フローの Service を、共通の鍵 `JobLock` を通して呼ぶ (同じ処理フローを呼ぶジョブは重ならない)。引数は JOB.md「処理フローを呼ぶ文脈」(`@identity.*` には `systemContext`)。入力や必須の `ambientVariables` の要る処理フロー・年や月の interval は、生成を止めて知らせる (JOB.md)
 5. 依存と Module: NestJS は `@nestjs/schedule` と `ScheduleModule.forRoot()` を cron / interval のジョブがあるときだけ。`@nestjs/event-emitter` と `EventEmitterModule.forRoot()` は「`eventPublish` の工程・`eventSubscribe` の工程・`schedule.kind = event` のジョブのどれかがあるとき」だけ (1 回だけ)。Spring Boot は `@EnableScheduling` を `job/SchedulingConfig.java` に、cron / interval のジョブがあるときだけ
 6. テストも一緒に生成する (テンプレートの「テスト」。ゴールデンの `*.spec.ts`)。少なくとも、スケジュールが設計の式とタイムゾーンで登録されること・不正な遷移が 409 で弾かれること
 
-生成の報告に必ず書くこと: 重ならないのは同じプロセスの中だけ (複数台で動かすなら、処理フローの中で DB のロックなどが要る) / 処理フローの無い遷移に `guard` がある (条件を確かめる処理が無い) / `timezone` の無い cron (サーバの時刻で動く)。
+生成の報告に必ず書くこと: 重ならないのは同じプロセスの中だけ (複数台で動かすなら、JOB.md「複数台で動かすとき」のどれかを選ぶ) / 同じ処理フローを呼ぶジョブの組 (順に動く) / ジョブが呼ぶ処理フローのうち、`@identity.*` を読むもの (`system:<ジョブ名>` で呼ぶ) と `requiredPermissions` を持つもの / 処理フローの無い遷移に `guard` がある (条件を確かめる処理が無い) / `timezone` の無い cron (サーバの時刻で動く)。
 
-ゴールデン: `ai-skills/generate-code/golden-examples/retail-runtime-nestjs/` (retail の `DashboardKpiNightly` と `OrderStatus`。jest で 27 件。確かめ方は README)。版を持つ表と、状態と一緒に他のカラムを変える UPDATE は `golden-examples/state-update-nestjs/` (#1644)。
+ゴールデン: `ai-skills/generate-code/golden-examples/retail-runtime-nestjs/` (retail の `DashboardKpiNightly` と `OrderStatus`。jest で 30 件。確かめ方は README)。版を持つ表と、状態と一緒に他のカラムを変える UPDATE は `golden-examples/state-update-nestjs/` (#1644)。
 
 ## Step 3-F: 外部システムの呼び出しとイベントの購読 (ProcessFlow の externalSystem / eventSubscribe)
 

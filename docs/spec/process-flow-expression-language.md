@@ -203,6 +203,7 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 | `@secret.<key>` | `ProcessFlow.context.catalogs.secrets[<key>]` | `@secret.cicApiToken` |
 | `@env.<KEY>` | `ProcessFlow.context.catalogs.envVars[<KEY>]` (UPPER_SNAKE) | `@env.STRIPE_API_BASE` |
 | `@fn.<name>(...)` | `ProcessFlow.context.catalogs.functions[<name>]` | `@fn.calculateRequiredQuantity(@a, @b, @c)` |
+| `@identity` / `@identity.<name>` | **組み込み** (catalog も宣言も無い)。呼び出し元 (名前が無ければ全体)。名前は §6.6 の一覧だけ (#1645) | `@identity.sub` / `@identity.claims.deviceId` / `@fn.roleAtLeast(@identity, 'writer')` |
 | `@setting.<name>` | 設定のテーブル (`setting` / `settings`) の seed-data (設定の目録) の `key` から作る名前 (#1648)。作り方は下の「設定のキー → `@setting.<name>`」の 1 つだけ | `@setting.agentProposePerCard` (キー `agent.propose.perCard`) |
 
 **設定のキー → `@setting.<name>` (#1648。作り方は 1 つ)**: キーを `.` で区切り、最初の部分はそのまま、2 つ目からは**先頭の 1 字だけを大文字**にして、つなぐ (残りの字は変えない)。
@@ -280,7 +281,28 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 }
 ```
 
-`@` 参照時、**inputs / outputBinding / ループ変数 / ambientVariables / catalog のいずれにも無い変数は未定義エラー**扱い (将来の型推論バリデータで検査)。現状は運用規約として扱う。
+`@` 参照時、**inputs / outputBinding / ループ変数 / ambientVariables / catalog のいずれにも無い変数は未定義エラー**扱い (将来の型推論バリデータで検査)。現状は運用規約として扱う。組み込みの `@identity` (§6.6) は宣言せずに参照できる。
+
+## 6.6 呼び出し元 `@identity` (組み込み。#1645)
+
+> **仕様の追加 (仮)**: 設計者の確かめ待ち。
+
+処理を呼んだ相手を指す組み込みの名前。値は `techStack.auth` の認証の部品が確かめたものから作る (`signedHeader` なら印)。要求の無い呼び出し (ジョブ・出来事の受け手) では、生成物が決まった値を渡す。
+
+| 参照 | 値 | ジョブ・出来事の受け手では |
+|---|---|---|
+| `@identity` (名前なし) | 呼び出し元の全体 (下の `kind`・`sub`・`role`・`scopes`・`via`・`claims` を持つもの)。主に `@fn` の引数に使う | 下の列の値を持つ全体 |
+| `@identity.kind` | `'human'` / `'app'` / `'system'` / `'anonymous'` (印の無い要求) | `'system'` |
+| `@identity.sub` | 相手の id (`anonymous` は null) | `'system:<ジョブか受け手の名前>'` |
+| `@identity.role` | 人の役 (無ければ null) | null |
+| `@identity.scopes` | アプリの範囲の配列 (無ければ空) | `[]` |
+| `@identity.via` | 人の代わりに呼んだアプリ (無ければ null) | null |
+| `@identity.claims.<name>` | 印のそのほかの項目 (無ければ null) | null |
+
+- 名前はこの一覧だけ。ほかの項目は `@identity.claims.<name>` で読む。点検は、一覧に無い名前 (`@identity.deviceId` など)・名前の無い `@identity.claims`・1 つの値の下の名前 (`@identity.sub.x`・`@identity.sub.length`)・角括弧の書き方 (`@identity['sub']`) を未定義エラーにする。`@identity.scopes` は配列の操作 (`length`・`includes`) だけを、`@identity.claims.<name>` はその下の項目を続けられる (処理フローの画面の検証と `validate:samples` に出る。`check-design` には出ない)
+- `ambientVariables` に宣言しない。`identity` は予約の名前で、`ambientVariables`・inputs・結果の変数 (繰り返しの変数を含む) の名前に使うと点検がエラーにする
+- 1 つの処理フローで、呼んだ人は `@identity` か `ambientVariables` (`sessionUserId` など) の**どちらか一方**で受ける。`ambientVariables` の人の値は、要求の無い呼び出しでは埋められない (生成が止まる)
+- 否定の形の条件 (`@identity.role != 'viewer'`) は、`role` が null のジョブでも真になる。役で分けるときは、許す側を書く (`@identity.role == 'admin'`) か、`@identity.kind` も見る
 
 ### 6.5a `ValidationStep.fieldErrorsVar` (#1221 で明示必須化)
 

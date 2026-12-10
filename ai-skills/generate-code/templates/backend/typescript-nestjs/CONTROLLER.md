@@ -12,6 +12,7 @@ ProcessFlow の `actions[].httpRoute` から `@Controller` クラスを生成す
 | `actions[].inputs[]` | `@Body() dto: RequestDto` / `@Param()` / `@Query()`。**`inputs[]` が無いアクションは、Request DTO を作らず、引数にも `@Body()` / `@Query()` を書かない** (下の「入力の無いアクション」) |
 | `actions[].responses[]` | `@HttpCode(status)` |
 | `context.ambientVariables` | `@Session()` / `@Req()` 経由で取得 |
+| アクションの式の `@identity` / `@identity.*` | Service の最後の引数に `callerFrom(req.principal)` (SERVICE.md「呼び出し元の文脈」) |
 
 ## テンプレート本体
 
@@ -32,6 +33,9 @@ import { {{processFlow.actions[0].name | toPascalCase}}RequestDto } from './dto/
 import { {{processFlow.actions[0].name | toPascalCase}}ResponseDto } from './dto/{{processFlow.actions[0].name | toKebabCase}}-response.dto';
 // import { SessionGuard } from '../auth/session.guard'; // auth.method=session の場合
 // import { JwtAuthGuard } from '../auth/jwt.guard';     // auth.method=jwt の場合
+// アクションが @identity を読む場合の 2 行 (Controller は出力先の直下。src/ の下の部品は './src/…' で読む):
+// import { callerFrom } from './src/common/caller-context';
+// import type { Principal } from './src/auth/signed-header';  // signedHeader の場合
 
 /**
  * {{processFlow.meta.name}} コントローラ。
@@ -64,7 +68,9 @@ export class {{processFlow.meta.name | toPascalCase}}Controller {
     // ambientVariables: sessionCustomerId
     const sessionCustomerId: number = (req.session as any)?.customerId;
 
-    return this.{{processFlow.meta.name | toCamelCase}}Service.execute(dto, sessionCustomerId);
+    // アクションが @identity を読むときは、最後の引数に呼び出し元の文脈を足す。
+    //   signedHeader: callerFrom((req as Request & { principal?: Principal }).principal)
+    return this.{{processFlow.meta.name | toCamelCase}}Service.execute(dto, sessionCustomerId /*, callerFrom(...) */);
   }
 }
 ```

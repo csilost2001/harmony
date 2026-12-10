@@ -286,6 +286,8 @@ httpRoute.auth == "required" ?
   └─ no → スキーム解決不要 (auth: "none" / "optional")
 ```
 
+`techStack.auth.method = signedHeader` のアプリは、呼んだ人を組み込みの `@identity.*` で受けられる ([process-flow-expression-language.md §6.6](process-flow-expression-language.md))。このときは `ambientVariables` に人の id を宣言しない。
+
 0005 の例: `httpRoute.auth: "required"` + `context.ambientVariables` に `sessionId` があるが `userId` なし → product-scope §6 の規定 (Session cookie + httpOnly) を採用。
 
 ## 9. Ambient Context — 規約カタログ defaults と ambientOverrides (#369)

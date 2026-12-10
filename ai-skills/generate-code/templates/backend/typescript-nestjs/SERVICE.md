@@ -516,6 +516,16 @@ it('TX rollback: UNIQUE 違反で全 INSERT が rollback されること', async
 
 ---
 
+## 呼び出し元の文脈 (`@identity.*`。#1645)
+
+`@identity` は式の言語の組み込みで (`process-flow-expression-language.md` §6.6。仮・設計者の確かめ待ち)、`ambientVariables` には宣言しない (引数が二重にならない)。式に `@identity` / `@identity.<名前>` が出るアクションは、Service のメソッドの**最後の引数**に `ctx: CallerContext` を受ける (`execute(dto, …ambient, ctx)`)。出ないアクションには足さない。`CallerContext` は `src/common/caller-context.ts` (見本 `golden-examples/retail-runtime-nestjs/src/common/` をそのまま写す) で、名前の無い `@identity` (`@fn.roleAtLeast(@identity, 'writer')` のような関数の引数) は `ctx` をそのまま渡す (その関数の引数の型は `CallerContext`)。`@identity.kind` / `sub` / `role` / `scopes` / `via` は `ctx.<名前>`、`@identity.claims.<名前>` は `claimValue(ctx, '<名前>')` (無ければ `null`)。
+
+| 呼ぶ側 | 渡すもの |
+|---|---|
+| Controller | `callerFrom(req.principal)` (`AUTH_SIGNED_HEADER.md` の Principal。認証の部品が違えば、同じ形に直して渡す。印が無ければ `anonymous`) |
+| ジョブ | `systemContext('<ジョブの name>')` (JOB.md「処理フローを呼ぶ文脈」) |
+| 出来事の受け手 (`eventSubscribe`) | Service を呼ばないので、受け手のメソッドの最初に `const ctx = systemContext('<受け手のクラス名>')` を置き、中の工程が使う (EXTERNAL_SYSTEM.md) |
+
 ## ambientVariables → NestJS パターン
 
 ```typescript

@@ -7,9 +7,10 @@ import { Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { DashboardKpiSummaryModule } from '../../dashboard-kpi-summary.module';
 import { DashboardKpiNightlyJob } from './dashboard-kpi-nightly.job';
+import { JobLock } from './job-lock';
 
 @Module({
   imports: [ScheduleModule.forRoot(), DashboardKpiSummaryModule],
-  providers: [DashboardKpiNightlyJob],
+  providers: [JobLock, DashboardKpiNightlyJob],
 })
 export class JobsModule {}

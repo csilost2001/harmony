@@ -1113,7 +1113,7 @@ export function checkSqlOrder(
   );
   // 暗黙的にどこでも参照可能な特殊ルート変数名
   // (@inputs.xxx / @conv.xxx / @env.xxx / @secret.xxx / @now 等は常にバインド済みとみなす)
-  const ALWAYS_BOUND = new Set(["inputs", "outputs", "conv", "env", "secret", "now", "requestId", "fn"]);
+  const ALWAYS_BOUND = new Set(["inputs", "outputs", "conv", "env", "secret", "now", "requestId", "fn", "identity"]);
 
   flow.actions.forEach((action, ai) => {
     // inputs は action 開始時点で全てバインド済み

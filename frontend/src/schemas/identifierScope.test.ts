@@ -1198,3 +1198,45 @@ describe("checkIdentifierScopes — 配下の工程 (subSteps) は親の本体�
     expect(issues.some((i) => i.code === "UNKNOWN_IDENTIFIER" && i.identifier === "var.nothing")).toBe(true);
   });
 });
+
+describe("checkIdentifierScopes — 組み込みの @identity (#1645)", () => {
+  const flow = (sql: string, ambient?: string) => ({
+    ...(ambient ? { context: { ambientVariables: [{ name: ambient, type: "string" }] } } : {}),
+    actions: [{ id: "act-001", steps: [{ id: "step-01", kind: "dbAccess", sql }] }],
+  }) as unknown as ProcessFlow;
+  const identifiers = (f: ProcessFlow) => checkIdentifierScopes(f).map((i) => i.identifier);
+
+  it("決まった名前と、名前の無い @identity (全体) は、宣言なしで参照できる", () => {
+    const sql = "SELECT @identity.kind, @identity.sub, @identity.role, @identity.scopes.length, @identity.via, @identity.claims.deviceId, @identity?.sub, @fn.roleAtLeast(@identity, 'writer'), !@fn.isAgent(@identity)";
+    expect(identifiers(flow(sql))).toEqual([]);
+  });
+
+  it("一覧に無い名前・名前の無い claims・値の下の名前はエラー", () => {
+    expect(identifiers(flow("SELECT @identity.deviceId, @identity?.deviceId, @identity.claims, @identity.sub.x")))
+      .toEqual(["identity.deviceId", "identity.deviceId", "identity.claims", "identity.sub.x"]);
+  });
+
+  it("角括弧の書き方はエラー (名前の確かめをすり抜けない)。claims の項目の下は通る", () => {
+    expect(identifiers(flow("SELECT @identity['deviceId'], @identity?.['sub'], @identity.sub['x'], @identity.scopes[0], @identity.claims['x']")))
+      .toEqual(["identity", "identity", "identity.sub", "identity.scopes", "identity.claims"]);
+    expect(identifiers(flow("SELECT @identity.claims.groups[0], [@identity], @fn.f([@identity.sub])"))).toEqual([]);
+  });
+
+  it("値の下の名前は length もエラー。scopes に続けられるのは length と includes だけ", () => {
+    expect(identifiers(flow("SELECT @identity.sub.length, @identity.role?.length, @identity.scopes.foo, @identity.scopes.length.x")))
+      .toEqual(["identity.sub.length", "identity.role.length", "identity.scopes.foo", "identity.scopes.length.x"]);
+    expect(identifiers(flow("SELECT @identity.scopes.length, @identity.scopes.includes('a'), @identity.scopes?.includes('b')"))).toEqual([]);
+  });
+
+  it("identity を ambientVariables・inputs・結果の変数の名前に使うとエラー", () => {
+    expect(identifiers(flow("SELECT 1", "identity"))).toEqual(["identity"]);
+    const declared = {
+      actions: [{
+        id: "act-001",
+        inputs: [{ name: "identity", type: "string" }],
+        steps: [{ id: "step-01", kind: "compute", expression: "1", outputBinding: { name: "identity" } }],
+      }],
+    } as unknown as ProcessFlow;
+    expect(identifiers(declared)).toEqual(["identity", "identity"]);
+  });
+});

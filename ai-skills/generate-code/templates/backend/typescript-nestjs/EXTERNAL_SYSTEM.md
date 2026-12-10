@@ -91,7 +91,7 @@ ProcessFlow の `externalSystem` 工程 (外の API を呼ぶ)・`eventPublish` 
 | 設計 | NestJS での書き方 |
 |---|---|
 | `eventPublish` (topic・payload) | `this.eventEmitter.emit('<topic>', <payload>)`。payload の型は `context.catalogs.events[<topic>].payload` から作る |
-| アクションの**最初の工程**が `eventSubscribe` (topic・filter・outputBinding) | そのアクションは HTTP の口ではなく、**出来事の受け手**にする。`@Injectable()` のクラスに `@OnEvent('<topic>', { async: true })` のメソッドを 1 つ。引数の名前は `outputBinding.name` (無ければ `event`)。`filter` があれば、最初に `if (!(<filter>)) return;`。残りの工程は、Service と同じ写し方で、このメソッドの中に書く |
+| アクションの**最初の工程**が `eventSubscribe` (topic・filter・outputBinding) | そのアクションは HTTP の口ではなく、**出来事の受け手**にする。`@Injectable()` のクラスに `@OnEvent('<topic>', { async: true })` のメソッドを 1 つ。引数の名前は `outputBinding.name` (無ければ `event`)。`filter` があれば、最初に `if (!(<filter>)) return;`。残りの工程は、Service と同じ写し方で、このメソッドの中に書く。受け手には要求が無いので、`@identity.*` を読むときはメソッドの最初に `const ctx = systemContext('<クラス名>')` を置き (`src/common/caller-context.ts`)、`ambientVariables` の値は JOB.md「処理フローを呼ぶ文脈」の表で作る。発行した側の呼び出し元は引き継がない (要るなら payload に入れる設計にする) |
 | アクションの途中にある `eventSubscribe` (出来事を待つ) | この版では写さない (同じプロセスの出来事で「待つ」は作らない)。`// TODO:` を書いて最終レポートに挙げる |
 
 - 受け手の中の失敗は、ログに残して止める (例外を外に出さない)。発行した側の応答は、受け手の成否で変わらない

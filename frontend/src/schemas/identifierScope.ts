@@ -121,6 +121,42 @@ const BUILTIN_AMBIENTS = new Set<string>([
 ]);
 
 /**
+ * 組み込みの `@identity.<name>` (呼び出し元) で読める名前 (process-flow-expression-language.md §6.6)。
+ * 名前の無い `@identity` は呼び出し元の全体。これ以外の印の項目は `@identity.claims.<name>`。
+ * `identity` は予約の名前で、ambientVariables・inputs・結果の変数の名前に使わない。
+ */
+const IDENTITY_NAMES = new Set<string>(["kind", "sub", "role", "scopes", "via", "claims"]);
+
+/** `@identity` の参照の指摘。問題が無ければ null */
+function identityProblem(refPath: string[], bracket: boolean): string | null {
+  const [name, ...rest] = refPath;
+  const written = ["@identity", ...refPath].join(".");
+  // 角括弧の書き方は無い (名前の確かめをすり抜ける)。claims の項目の下だけは自由
+  if (bracket && !(name === "claims" && rest.length)) return `${written}[…] の書き方は使えません。@identity.<名前> の形で参照します`;
+  if (name === undefined) return null; // 全体 (@fn の引数など)
+  if (!IDENTITY_NAMES.has(name)) {
+    return `${written} という名前はありません (kind / sub / role / scopes / via / claims)。印のそのほかの項目は @identity.claims.${name} で読みます`;
+  }
+  if (name === "claims") return rest.length ? null : "@identity.claims は項目の名前をつけて参照します (@identity.claims.<名前>)";
+  if (!rest.length) return null;
+  // scopes は配列なので、length・includes だけを続けられる
+  if (name === "scopes") {
+    return rest.length === 1 && (rest[0] === "length" || rest[0] === "includes") ? null : `${written} は参照できません。@identity.scopes に続けられるのは length と includes だけです`;
+  }
+  return `${written} は参照できません。@identity.${name} は 1 つの値です`;
+}
+
+/** 予約の名前 `identity` を、変数の宣言に使っていないか */
+function reservedNameIssue(path: string): IdentifierIssue {
+  return {
+    path,
+    code: "UNKNOWN_IDENTIFIER",
+    identifier: "identity",
+    message: "identity は呼び出し元を指す組み込みの名前です。変数 (ambientVariables・inputs・結果の変数) の名前に使わないでください",
+  };
+}
+
+/**
  * `@var.<scope>.<name>` の明示 scope 6 値 (RFC #1264 verdict / process-flow-variables.md §3.6)。
  * `step` / `tx` は後続に step-id が続く (`@var.step.<step-id>.<name>`)。
  */
@@ -152,12 +188,16 @@ const TX_RESERVED_VALUES = new Set<string>(["committed", "error", "diagnostics"]
  * を拾えるようにする)。これにより processFlowAntipatternValidator.ts:426 の REF_RE
  * と非対称が解消する。root 部は引き続き Identifier (camelCase / letter-start) のみ。
  */
-function extractReferences(src: string): Array<{ root: string; path: string[] }> {
-  const result: Array<{ root: string; path: string[] }> = [];
+/** bracket: 参照のすぐ後に角括弧が続くか (`@a[0]` / `@a?.['x']`) */
+function extractReferences(src: string): Array<{ root: string; path: string[]; bracket: boolean }> {
+  const result: Array<{ root: string; path: string[]; bracket: boolean }> = [];
   const re = /@([a-zA-Z_][\w]*)(?:\.([a-zA-Z0-9_][\w-]*(?:\.[a-zA-Z0-9_][\w-]*)*))?/g;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(src)) !== null) {
-    result.push({ root: m[1], path: m[2]?.split(".") ?? [] });
+  // `@identity?.deviceId` も名前の確かめにかける (省略できる参照の `?.` は、`@identity` の道ではただの `.` と同じ)
+  const normalized = src.replace(/@identity(?:\??\.[\w-]+)+/g, (ref) => ref.replaceAll("?", ""));
+  while ((m = re.exec(normalized)) !== null) {
+    const bracket = /^(?:\?\.)?\[/.test(normalized.slice(re.lastIndex));
+    result.push({ root: m[1], path: m[2]?.split(".") ?? [], bracket });
   }
   return result;
 }
@@ -226,10 +266,12 @@ export function checkIdentifierScopes(
   // #939 提案 C: project-level catalogs と flow-level の envVars を merge して検査
   const merged = mergeCatalogsForFlow(group, projectCatalogs);
   const envVarNames = new Set(Object.keys(merged.envVars ?? {}));
+  if (ambientNames.has("identity")) issues.push(reservedNameIssue("context.ambientVariables"));
 
   group.actions.forEach((action, ai) => {
     const knownInAction = new Set<string>(ambientNames);
     const actionInputs = new Set<string>(fieldNames(action.inputs));
+    if (actionInputs.has("identity")) issues.push(reservedNameIssue(`actions[${ai}].inputs`));
     // inputs: 個別フィールド名 + "inputs" 全体 (@inputs.field 参照を許容)
     if (Array.isArray(action.inputs)) {
       knownInAction.add("inputs");
@@ -648,6 +690,16 @@ function checkStep(
     });
   }
 
+  // 予約の名前を、結果の変数・繰り返しの変数・入力の誤りの変数に使っていないか
+  const declared: Array<[string, unknown]> = [
+    ["outputBinding.name", getBindingName(step.outputBinding)],
+    ["collectionItemName", (step as { collectionItemName?: unknown }).collectionItemName],
+    ["fieldErrorsVar", (step as { fieldErrorsVar?: unknown }).fieldErrorsVar],
+  ];
+  for (const [field, name] of declared) {
+    if (name === "identity") issues.push(reservedNameIssue(`${path}.${field}`));
+  }
+
   // outputBinding.initialValue: 文字列式のみ識別子検査 (JSON 値なら skip)
   const initialValue = step.outputBinding?.initialValue;
   if (typeof initialValue === "string" && initialValue) {
@@ -656,7 +708,7 @@ function checkStep(
 
   for (const { src, field } of expressions) {
     const refs = extractReferences(src);
-    for (const { root, path: refPath } of refs) {
+    for (const { root, path: refPath, bracket } of refs) {
       if (root === "env") {
         const [key, subfield] = refPath;
         if (key && !subfield && envVarNames.has(key)) continue;
@@ -671,6 +723,12 @@ function checkStep(
       // #1289: @var.<scope>.<name> grammar-aware check
       if (root === "var") {
         checkVarReference(refPath, `${path}.${field}`, knownForVar, loopItems, actionInputs, stepIndex, issues);
+        continue;
+      }
+      // 組み込みの呼び出し元。名前は決まった一覧だけ (名前の無いものは全体)
+      if (root === "identity") {
+        const message = identityProblem(refPath, bracket);
+        if (message) issues.push({ path: `${path}.${field}`, code: "UNKNOWN_IDENTIFIER", identifier: ["identity", ...refPath].join("."), message });
         continue;
       }
       // 組み込み関数・グローバル識別子は宣言不要
