@@ -1,4 +1,4 @@
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
 import { ScheduleModule, SchedulerRegistry } from '@nestjs/schedule';
 import { DashboardKpiNightlyJob, DASHBOARD_KPI_NIGHTLY_RETRY as RETRY } from './dashboard-kpi-nightly.job';
 import { DashboardKpiSummaryService } from '../../dashboard-kpi-summary.service';
@@ -8,6 +8,12 @@ import { JobLock } from './job-lock';
 describe('ジョブ DashboardKpiNightly', () => {
   const noWait = jest.fn(async (_ms: number) => undefined);
   beforeEach(() => noWait.mockClear());
+  // 途中の expect が落ちても close する (cron の予約が残ると jest が終わらない)
+  let opened: TestingModule | undefined;
+  afterEach(async () => {
+    await opened?.close();
+    opened = undefined;
+  });
 
   async function build(execute: jest.Mock) {
     const moduleRef = await Test.createTestingModule({
@@ -15,6 +21,7 @@ describe('ジョブ DashboardKpiNightly', () => {
       providers: [JobLock, DashboardKpiNightlyJob, { provide: DashboardKpiSummaryService, useValue: { execute } }],
     }).compile();
     await moduleRef.init();
+    opened = moduleRef;
     return moduleRef;
   }
 
@@ -26,7 +33,6 @@ describe('ジョブ DashboardKpiNightly', () => {
     // 次の実行は、日本時間の 6:00
     const next = cron.nextDate().setZone('Asia/Tokyo');
     expect([next.hour, next.minute]).toEqual([6, 0]);
-    await moduleRef.close();
   });
 
   it('処理フローを 1 回呼ぶ', async () => {
@@ -34,7 +40,6 @@ describe('ジョブ DashboardKpiNightly', () => {
     const moduleRef = await build(execute);
     await expect(moduleRef.get(DashboardKpiNightlyJob).run(noWait)).resolves.toBe('done');
     expect(execute).toHaveBeenCalledTimes(1);
-    await moduleRef.close();
   });
 
   it('失敗したら、間隔を延ばしながら 3 回まで試す (60 秒 → 120 秒)', async () => {
@@ -44,7 +49,6 @@ describe('ジョブ DashboardKpiNightly', () => {
     expect(execute).toHaveBeenCalledTimes(3);
     expect(noWait.mock.calls.map((c) => c[0])).toEqual([60_000, 120_000]);
     expect([retryWaitMs(RETRY, 1), retryWaitMs(RETRY, 2)]).toEqual([60_000, 120_000]);
-    await moduleRef.close();
   });
 
   it('3 回とも失敗したら、最後の失敗を返す (時刻の契機からは、ログに残して投げない)', async () => {
@@ -56,7 +60,6 @@ describe('ジョブ DashboardKpiNightly', () => {
     // 時刻の契機 (onSchedule) は、使い切った失敗を投げずにログに残す
     jest.spyOn(job, 'run').mockRejectedValueOnce(new Error('down'));
     await expect(job.onSchedule()).resolves.toBeUndefined();
-    await moduleRef.close();
   });
 
   it('前の回が終わっていなければ、次の回を飛ばす (重ならない)', async () => {
@@ -75,7 +78,6 @@ describe('ジョブ DashboardKpiNightly', () => {
     execute.mockImplementationOnce(async () => undefined);
     await expect(job.run(noWait)).resolves.toBe('done'); // 終われば、次は動く
     expect(execute).toHaveBeenCalledTimes(2);
-    await moduleRef.close();
   });
 
   it('同じ処理フローを呼ぶ別のジョブが動いている間は、終わるのを待ってから動く (飛ばさない)', async () => {
@@ -93,6 +95,5 @@ describe('ジョブ DashboardKpiNightly', () => {
     }
     await expect(run).resolves.toBe('done');
     expect(execute).toHaveBeenCalledTimes(1);
-    await moduleRef.close();
   });
 });

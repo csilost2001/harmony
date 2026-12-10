@@ -1206,16 +1206,25 @@ describe("checkIdentifierScopes — 組み込みの @identity (#1645)", () => {
   }) as unknown as ProcessFlow;
   const identifiers = (f: ProcessFlow) => checkIdentifierScopes(f).map((i) => i.identifier);
 
-  it("決まった名前は、宣言なしで参照できる", () => {
-    const sql = "SELECT @identity.kind, @identity.sub, @identity.role, @identity.scopes, @identity.via, @identity.claims.deviceId";
+  it("決まった名前と、名前の無い @identity (全体) は、宣言なしで参照できる", () => {
+    const sql = "SELECT @identity.kind, @identity.sub, @identity.role, @identity.scopes.length, @identity.via, @identity.claims.deviceId, @identity?.sub, @fn.roleAtLeast(@identity, 'writer'), !@fn.isAgent(@identity)";
     expect(identifiers(flow(sql))).toEqual([]);
   });
 
-  it("一覧に無い名前と、名前の無い @identity はエラー", () => {
-    expect(identifiers(flow("SELECT @identity.deviceId, @identity"))).toEqual(["identity.deviceId", "identity"]);
+  it("一覧に無い名前・名前の無い claims・値の下の名前はエラー", () => {
+    expect(identifiers(flow("SELECT @identity.deviceId, @identity?.deviceId, @identity.claims, @identity.sub.x")))
+      .toEqual(["identity.deviceId", "identity.deviceId", "identity.claims", "identity.sub.x"]);
   });
 
-  it("ambientVariables に identity を宣言するとエラー", () => {
+  it("identity を ambientVariables・inputs・結果の変数の名前に使うとエラー", () => {
     expect(identifiers(flow("SELECT 1", "identity"))).toEqual(["identity"]);
+    const declared = {
+      actions: [{
+        id: "act-001",
+        inputs: [{ name: "identity", type: "string" }],
+        steps: [{ id: "step-01", kind: "compute", expression: "1", outputBinding: { name: "identity" } }],
+      }],
+    } as unknown as ProcessFlow;
+    expect(identifiers(declared)).toEqual(["identity", "identity"]);
   });
 });

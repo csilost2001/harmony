@@ -47,7 +47,7 @@
 | `ambientVariables` の値: 名前が `requestId`・`traceId`・`correlationId` のどれか (`required` でも、そうでなくても) | 回ごとに `randomUUID()` |
 | `ambientVariables` の値: そのほか、`required` でないもの | `undefined` |
 | `ambientVariables` の値: そのほか、`required: true` (人の id・セッションの値など) | **生成を止めて知らせる** (作った値で埋めない)。ジョブ用の処理フローを分けるか、`required` を外すよう設計を直す |
-| `ctx: CallerContext` (`@identity.*` を読むアクション) | `systemContext('<ジョブの name>')` |
+| `ctx: CallerContext` (`@identity` / `@identity.*` を読むアクション) | `systemContext('<ジョブの name>')` |
 
 `@identity` は式の言語の組み込み (`process-flow-expression-language.md` §6.6。仮・設計者の確かめ待ち) で、`ambientVariables` には宣言しない。上の表の `ambientVariables` の引数と `ctx` は別のもの。
 
