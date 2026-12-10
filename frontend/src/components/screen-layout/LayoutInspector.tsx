@@ -5,9 +5,10 @@
 import { useState, type ReactNode } from "react";
 import { LAYOUT_NODE_LABELS, type LayoutComponentDef, type LayoutComponentParam, type LayoutIssue, type LayoutNode, type LayoutNodeProps } from "@harmony/shared";
 import type { ScreenItem, ScreenItemPresentationColumn } from "../../types/v3/screen-item";
-import { isValidNodeId } from "./layoutModel";
+import { isValidNodeId, parseRefreshInterval } from "./layoutModel";
 import { AttrClipboardBar } from "./AttrClipboardBar";
 import { applyAttrs } from "../../utils/itemAttrs";
+import { isPlainEnter } from "../../utils/imeKeys";
 
 export interface LayoutInspectorProps {
   editable: boolean;
@@ -48,14 +49,6 @@ export interface LayoutInspectorProps {
   onRefreshIntervalChange?: (v: number | undefined) => void;
 }
 
-/** 読み直しの間隔の入力を数に直す。空欄・1 未満・整数でない値は「指定なし」(undefined)。 */
-export function parseRefreshInterval(raw: string): number | undefined {
-  const t = raw.trim();
-  if (t === "") return undefined;
-  const n = Number(t);
-  return Number.isInteger(n) && n >= 1 ? n : undefined;
-}
-
 /** 読み直しの間隔の欄。入力中は下書きを持ち、確定 (フォーカスを外す・Enter) で反映する */
 function RefreshIntervalField({ value, editable, onChange }: { value: number | undefined; editable: boolean; onChange: (v: number | undefined) => void }) {
   const [draft, setDraft] = useState(value === undefined ? "" : String(value));
@@ -74,7 +67,7 @@ function RefreshIntervalField({ value, editable, onChange }: { value: number | u
         className="sld-input sld-num" value={draft} disabled={!editable} placeholder="例: 30"
         aria-invalid={invalid || undefined}
         onChange={(e) => setDraft(e.target.value)} onBlur={done}
-        onKeyDown={(e) => { if (e.key === "Enter") done(); }} />
+        onKeyDown={(e) => { if (isPlainEnter(e)) done(); }} />
       {invalid
         ? <p className="sld-hint sld-hint-error" role="alert">1 以上の整数で入れてください (空欄は読み直さない)</p>
         : <p className="sld-hint">画面を開いている間、表示する値をこの間隔で読み直します。入力中の値は消しません。画面が見えていない間は止めます。空欄は読み直しません。</p>}
