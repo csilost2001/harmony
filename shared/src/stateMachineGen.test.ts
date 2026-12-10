@@ -139,3 +139,57 @@ describe("状態遷移の生成の材料 (#1646)", () => {
     expect(plan.flowInputs[0]).toMatchObject({ idInput: "orderId", toInput: null, callerInputs: [{ name: "carrierId", required: true }], notes: [] });
   });
 });
+
+describe("レビューの指摘 (#1677)", () => {
+  it("M2: @row は物理名で書く。列の id で書いたらエラー (読む列と生成のコードが食い違うため)", () => {
+    const [plan] = buildStateMachinePlans(input([{ from: "A", to: "B", trigger: "t", guardExpression: "@row.col-title != null" }, { from: "B", to: "C", trigger: "t", guardExpression: "@row.title != null" }]));
+    // col-title は - を含むので読めない。id と物理名の違う列で確かめる
+    expect(plan.guards[1].errors).toEqual([]);
+    const tbl = { ...card, columns: [...card.columns, { id: "qty1", physicalName: "qty" }] };
+    const [p2] = buildStateMachinePlans({ ...input([{ from: "A", to: "B", trigger: "t", guardExpression: "@row.qty1 > 0" }]), tables: [tbl] });
+    expect(p2.guards[0].ts).toBeNull();
+    expect(p2.guards[0].errors.join()).toContain("@row.qty1 は列の id です。@row には物理名を書きます (@row.qty)");
+  });
+
+  it("M3: 式が読む列ごとに、Prisma のフィールド名・TypeORM のプロパティ名・値の種類を出す", () => {
+    const tbl = { ...card, columns: [...card.columns, { id: "c-amt", physicalName: "total_amount", dataType: "DECIMAL" }, { id: "c-n", physicalName: "attempt_count", dataType: "BIGINT" }, { id: "c-ok", physicalName: "is_ok", dataType: "BOOLEAN" }, { id: "c-at", physicalName: "merged_at", dataType: "TIMESTAMP" }] };
+    const [p] = buildStateMachinePlans({ ...input([{ from: "A", to: "B", trigger: "t", guardExpression: "@row.total_amount > 0 && @row.attempt_count < 3 && @row.is_ok && @row.merged_at != null && @row.title != null" }]), tables: [tbl] });
+    expect(p.guards[0].rowColumnSpecs).toEqual([
+      { column: "total_amount", prismaField: "total_amount", typeormProperty: "totalAmount", kind: "number" },
+      { column: "attempt_count", prismaField: "attempt_count", typeormProperty: "attemptCount", kind: "integer" },
+      { column: "is_ok", prismaField: "is_ok", typeormProperty: "isOk", kind: "boolean" },
+      { column: "merged_at", prismaField: "merged_at", typeormProperty: "mergedAt", kind: "datetime" },
+      { column: "title", prismaField: "title", typeormProperty: "title", kind: "string" },
+    ]);
+  });
+
+  it("M1: 条件の式のある遷移の処理フローに、最初の副作用の前で先に判定する所と to を出す", () => {
+    const sideFlow = { meta: { id: "ship", name: "出荷" }, actions: [{ id: "a", inputs: [{ name: "orderId", required: true }], steps: [
+      { id: "s1", kind: "dbAccess", operation: "SELECT", sql: "SELECT * FROM orders WHERE id = @inputs.orderId" },
+      { id: "s2", kind: "branch", branches: [{ id: "b", steps: [{ id: "s2a", kind: "externalSystem" }] }] },
+      { id: "s3", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE orders SET status = 'shipped' WHERE id = @inputs.orderId" },
+    ] }] };
+    const orders = { id: "order", physicalName: "orders", columns: [{ id: "c1", physicalName: "id", primaryKey: true }, { id: "c2", physicalName: "status" }, { id: "c3", physicalName: "addr" }] };
+    const mk = (tr: Record<string, unknown>[], flows: unknown[] = [sideFlow]) => buildStateMachinePlans({
+      project: { name: "p" }, screens: [], tables: [orders], flows: flows as DesignDocInput["flows"],
+      genericDefinitions: [{ kind: "state-machine", name: "O", stateColumn: { tableId: "order", columnId: "c2" }, transitions: tr }],
+    })[0];
+    const p = mk([{ from: "a", to: "shipped", trigger: "t", processFlowId: "ship", guardExpression: "@row.addr != null" }]);
+    expect(p.flowInputs[0].precheck).toEqual({ beforeStepId: "s2", toLiteral: "shipped" });
+    // 条件の式が無ければ、先の判定は要らない
+    expect(mk([{ from: "a", to: "shipped", trigger: "t", processFlowId: "ship" }]).flowInputs[0].precheck).toBeNull();
+    // to が入力: 状態に入れる入力から
+    const byInput = { ...sideFlow, actions: [{ ...sideFlow.actions[0], inputs: [{ name: "orderId", required: true }, { name: "to", required: true }], steps: [sideFlow.actions[0].steps[1], { id: "s3", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE orders SET status = @inputs.to WHERE id = @inputs.orderId" }] }] };
+    expect(mk([{ from: "a", to: "shipped", trigger: "t", processFlowId: "ship", guardExpression: "@row.addr != null" }], [byInput]).flowInputs[0].precheck).toEqual({ beforeStepId: "s2", toInput: "to" });
+    // to が CASE で決まらない: 先に判定できないので、知らせる
+    const byCase = { ...sideFlow, actions: [{ ...sideFlow.actions[0], steps: [sideFlow.actions[0].steps[1], { id: "s3", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE orders SET status = CASE WHEN 1 = 1 THEN 'shipped' END WHERE id = @inputs.orderId" }] }] };
+    const pc = mk([{ from: "a", to: "shipped", trigger: "t", processFlowId: "ship", guardExpression: "@row.addr != null" }], [byCase]).flowInputs[0];
+    expect(pc.precheck).toBeNull();
+    expect(pc.notes.join()).toContain("外への副作用 (s2) の前に、条件の式を先に確かめられません");
+  });
+
+  it("6: 同じ元 → 先の遷移が 2 つあり、どちらかに式があれば、判定の鍵がぶつかるのでエラー", () => {
+    const [p] = buildStateMachinePlans(input([{ from: "A", to: "B", trigger: "t1", guardExpression: "@row.title != null" }, { from: "A", to: "B", trigger: "t2" }]));
+    expect(p.guards[0].errors.join()).toContain("同じ元と先 (A → B) の遷移が 2 つあります");
+  });
+});

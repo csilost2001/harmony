@@ -52,12 +52,48 @@ describe("状態遷移 (state-machine)", () => {
       { from: "A", to: "C", trigger: "閉じる", guardExpression: "@row.qty === 0" },
     ] as never;
     const out = msgs(withDef(sm)).join("\n");
-    expect(out).toContain("遷移「進む」(A → B) の条件の式: @inputs.version が、処理フロー「処理1」の入力にありません");
+    expect(out).toContain("error|状態遷移 S|遷移「進む」(A → B) の条件の式: @inputs.version が、処理フロー「処理1」の入力にありません");
     expect(out).toContain("遷移「終える」(B → C) の条件の式: 条件の式で読めるのは");
     expect(out).toContain("@project.x");
     expect(out).toContain("@row.nothing のカラムが、テーブル「表1」にありません");
     expect(out).toContain("遷移「戻す」(B → A) の条件の式: @inputs を読むには、遷移を起こす処理フロー (processFlowId) が要ります");
     expect(out).toContain("遷移「閉じる」(A → C) の条件の式: 「===」は書けません");
+  });
+
+  it("レビューの指摘 (#1677): 読めない条件の式は error。列の id で書いた @row も error", () => {
+    const sm = goodSm();
+    sm.transitions = [
+      { from: "A", to: "B", trigger: "進む", processFlowId: "f1", actionId: "a1", guardExpression: "@row.c-qty > 0" },
+      { from: "B", to: "C", trigger: "終える", guardExpression: "@row.c_qty > 0" },
+    ] as never;
+    const i = withDef(sm);
+    (i.tables[0].columns as unknown[]).push({ id: "c_qty", physicalName: "qty2", dataType: "INTEGER" });
+    const out = msgs(i);
+    expect(out.some((m) => m.startsWith("error|状態遷移 S|遷移「進む」(A → B) の条件の式:"))).toBe(true);
+    expect(out).toContain("error|状態遷移 S|遷移「終える」(B → C) の条件の式: @row.c_qty は列の id です。@row には物理名を書きます (@row.qty2)");
+  });
+
+  it("レビューの指摘 (#1677): 同じ元と先の遷移が複数あると warning (どの遷移の判定か決まらない)", () => {
+    const sm = goodSm();
+    sm.transitions = [...sm.transitions, { from: "A", to: "B", trigger: "別の契機" }] as never;
+    expect(msgs(withDef(sm))).toContain("warning|状態遷移 S|状態「A」から「B」への遷移が 2 つあります (契機: 進む・別の契機)。生成のコードは元と先で遷移を引くので、1 つにまとめてください");
+  });
+
+  it("レビューの指摘 (#1677 M1): 外への副作用が状態の更新より前にあり、条件の式を先に確かめられない処理フローは warning", () => {
+    const sm = goodSm();
+    sm.transitions = [{ from: "A", to: "B", trigger: "進む", processFlowId: "f1", actionId: "a1", guardExpression: "@row.qty > 0" }, { from: "B", to: "C", trigger: "終える" }] as never;
+    const i = withDef(sm);
+    (i.flows[0].actions[0] as unknown as Record<string, unknown>).inputs = [{ name: "id", required: true }];
+    (i.flows[0].actions[0] as unknown as Record<string, unknown>).steps = [
+      { id: "x1", kind: "externalSystem" },
+      { id: "u1", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE t1 SET status = CASE WHEN qty > 0 THEN 'B' ELSE 'A' END WHERE id = @inputs.id" },
+    ];
+    expect(msgs(i).join("\n")).toContain("warning|状態遷移 S|処理フロー「処理1」: 外への副作用 (x1) の前に、条件の式を先に確かめられません");
+    (i.flows[0].actions[0] as unknown as Record<string, unknown>).steps = [
+      { id: "x1", kind: "externalSystem" },
+      { id: "u1", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE t1 SET status = 'B' WHERE id = @inputs.id" },
+    ];
+    expect(msgs(i).join("\n")).not.toContain("先に確かめられません");
   });
 
   it("言葉だけの条件で、処理フローも式も無い遷移は info で知らせる (#1646)", () => {

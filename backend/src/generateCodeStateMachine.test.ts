@@ -68,3 +68,52 @@ describe("状態遷移の見本 OrderStatus (#1646)", () => {
     expect(tmpl).toContain("toInput");
   });
 });
+
+describe("レビューの指摘 (#1677) の見本", () => {
+  const GV = path.join(SKILL, "golden-examples/retail-runtime-nestjs/src/common/guard-values.ts");
+  const loadGv = async () => (await import(/* @vite-ignore */ pathToFileURL(GV).href)) as {
+    guardInteger(v: unknown, column: string): number | null;
+    guardNumber(v: unknown, column: string): number | null;
+  };
+
+  it("M3: 数の列は number にそろえる (pg の文字列・bigint・Decimal)。範囲外・数でない値は RangeError", async () => {
+    const { guardInteger, guardNumber } = await loadGv();
+    expect(guardNumber("1000.50", "total_amount")).toBe(1000.5);
+    expect(guardNumber({ toNumber: () => 12.5 }, "total_amount")).toBe(12.5);
+    expect(guardNumber(null, "total_amount")).toBeNull();
+    expect(guardInteger("42", "attempts")).toBe(42);
+    expect(guardInteger(7n, "attempts")).toBe(7);
+    expect(() => guardInteger(2n ** 60n, "attempts")).toThrow(RangeError);
+    expect(() => guardInteger("9007199254740993", "attempts")).toThrow(RangeError);
+    expect(() => guardNumber("abc", "total_amount")).toThrow(RangeError);
+    expect(() => guardInteger("1.5", "attempts")).toThrow(RangeError);
+  });
+
+  it("M3: 見本の行のそろえ方は、export の列の種類と、Prisma のフィールド名から作る", async () => {
+    const [plan] = buildStateMachinePlans(await retail(), ["OrderStatus"]);
+    const machine = fs.readFileSync(MACHINE, "utf8");
+    const specs = new Map(plan.guards.flatMap((g) => g.rowColumnSpecs).map((c) => [c.column, c] as const));
+    expect([...specs.keys()].sort()).toEqual(["shipping_address", "total_amount"]);
+    for (const c of specs.values()) {
+      const conv = c.kind === "number" ? `guardNumber(row.${c.prismaField}, '${c.column}')` : c.kind === "integer" ? `guardInteger(row.${c.prismaField}, '${c.column}')` : `row.${c.prismaField}`;
+      expect(machine).toContain(`${c.column}: ${conv},`);
+    }
+  });
+
+  it("M1: 配送指示は、外のキャリアを呼ぶ前 (step-05 の前) に、条件の式を先に確かめる", async () => {
+    const [plan] = buildStateMachinePlans(await retail(), ["OrderStatus"]);
+    expect(plan.flowInputs[0].precheck).toEqual({ beforeStepId: "step-05", toLiteral: "shipped" });
+    const svc = fs.readFileSync(path.join(SKILL, "golden-examples/retail-external-nestjs/shipment-dispatch.service.ts"), "utf8");
+    const pre = svc.indexOf("await this.store.assertCanShip(");
+    expect(pre).toBeGreaterThan(0);
+    expect(pre).toBeLessThan(svc.indexOf("this.carrierApi.dispatchShipment("));
+    const store = fs.readFileSync(STORE, "utf8");
+    expect(store).toContain("async assertCanTransition(");
+  });
+
+  it("4: 条件つき更新の WHERE に、式が読んだ列の読んだ値も入れる (読んだあとに変わったら 0 行で 409)", () => {
+    const store = fs.readFileSync(STORE, "utf8");
+    expect(store).toMatch(/updateMany\(\{\s*where: \{ id: orderId, status: row\.status, shipping_address: row\.shipping_address, total_amount: row\.total_amount \}/);
+  });
+});
+
