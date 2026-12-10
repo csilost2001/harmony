@@ -75,7 +75,7 @@ docker compose up --build
 ```
 
 - **待ち受け**: コンテナの中は 0.0.0.0、外への公開は `127.0.0.1` だけ (`docker-compose.yml` の `ports`)。ほかの機械に出すときは、前に逆プロキシを置くか `ports` を書き換える
-- **前の雛形で作った DB** はパスワードが `app` のまま残っている。`.env` に `DB_PASSWORD=app` と書いて起動し、DB の中で変えてから (`ALTER USER`) `.env` を書き換える
-
+- `.env` が無いと、`docker compose down` や `logs` も止まる (どの命令も `DB_PASSWORD` を読むため)
+- **以前の版の雛形で作った DB を使い続けるときだけ**: パスワードが `app` のまま残っている。`.env` に `DB_PASSWORD=app` と書いて起動し、DB の中で変えてから (`ALTER USER`) `.env` を書き換える
 
 `Dockerfile` は本番用 multi-stage build (Maven → JRE 21)、dev は `.devcontainer/` を参照。

@@ -124,11 +124,25 @@ export async function loadTemplate(combo: ScaffoldCombo, outDir: string, templat
   } catch { return null; }
 }
 
-/** 出力先に server/package.json と web/package.json の両方があるか (server と web が別の package.json の形) */
+/**
+ * server と web がそれぞれ自分の lock を持つ別々の形か。出力先の server/ と web/ の両方に package.json と package-lock.json があること。
+ * npm workspaces の形 (ワークスペースのルートか出力先の package.json に workspaces。lock がルートだけ) は違う (雛形の Dockerfile は server/ と web/ のそれぞれで npm ci する)。
+ * ファイルは readApp で読むので、ワークスペースの外を指す symlink は「無い」とする
+ */
 async function isSplitLayout(root: string, outDir: string): Promise<boolean> {
-  const has = (dir: string) => fs.access(path.join(root, outDir, dir, "package.json")).then(() => true, () => false);
-  return (await has("server")) && (await has("web"));
+  const at = (rel: string) => readApp(root, path.join(outDir, rel));
+  for (const rel of new Set(["package.json", path.join(outDir, "package.json")])) {
+    const text = await readApp(root, rel);
+    if (text !== null && hasWorkspaces(text)) return false;
+  }
+  for (const rel of ["server/package.json", "server/package-lock.json", "web/package.json", "web/package-lock.json"]) {
+    if ((await at(rel)) === null) return false;
+  }
+  return true;
 }
+const hasWorkspaces = (packageJson: string): boolean => {
+  try { const v: unknown = JSON.parse(packageJson); return isRecord(v) && v.workspaces !== undefined; } catch { return false; }
+};
 
 /** harmony.json の techStack (backend.framework × frontend.library) から、雛形の組合せ。決まらなければ null。nestjs-nextjs は、出力先の形が server / web に分かれていれば nestjs-nextjs-split (techStack では表せないので、ファイルで見る) */
 export async function comboFromTechStack(root: string, outDir = "."): Promise<ScaffoldCombo | null> {

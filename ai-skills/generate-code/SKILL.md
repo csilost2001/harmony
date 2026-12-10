@@ -2036,7 +2036,7 @@ Step 0 で `--all` / `--workspace <wsId>` が指定された場合、Step 1〜6 
 
 | File | 用途 | 配布対象 | techStack 依存 |
 |---|---|---|---|
-| `.devcontainer/devcontainer.json` | 開発時 (Reopen in Container)。compose 形式 (`dockerComposeFile: compose.yml`、`service: dev`) | B チーム (開発者) | Yes (4 組合せ) |
+| `.devcontainer/devcontainer.json` | 開発時 (Reopen in Container)。compose 形式 (`dockerComposeFile: compose.yml`、`service: dev`) | B チーム (開発者) | Yes (組合せごと) |
 | `.devcontainer/compose.yml` | 開発コンテナ (`dev`) と Harmony (`harmony`、配布 image・ネットワーク共有) の 2 サービス (#1561)。Harmony の版は `image:` の既定値を書き換えて固定する (git で共有) | B チーム (開発者) | `dev` の image だけ Yes |
 | `.mcp.json` | dev の AI CLI から Harmony の MCP (`http://localhost:5179/mcp`) と、ブラウザの自動操作の Playwright MCP (`playwright` / `playwright-headed`、#1573) に接続する設定 | B チーム (開発者) | No |
 | `.tmp/.gitignore` | Playwright MCP の出力先 `.tmp/playwright-mcp/` を git に入れない (`*` と `!.gitignore`、#1573) | B チーム (開発者) | No |
@@ -2045,7 +2045,7 @@ Step 0 で `--all` / `--workspace <wsId>` が指定された場合、Step 1〜6 
 | `.env.example` | `.env` の見本 (`DB_PASSWORD=` は空。`.env` は git に入れない) | エンドユーザー | DB の種類だけ |
 | `README.md` (scaffold セクション追記) | 開発者向け手順書 | B チーム | No (定型) |
 
-**Harmony の同居 (#1561)**: 4 組合せすべてで、開発コンテナ (`dev`) と Harmony (`harmony`) を compose で同居させる。`harmony` は `network_mode: service:dev` (dev の localhost:5179 で届く) で、プロジェクトのフォルダを dev と同じパス `/workspaces/app` に bind mount する。これでプロジェクトのルートがそのまま Harmony のワークスペース (`harmony.json` + `design/`、ソースは同じフォルダの中) になり、`designer__record_generation` / `designer__check_generation_drift` が今のまま使える。ファイルの持ち主は dev・harmony とも uid 1000 (`node` / `vscode`) で、いまはホストのユーザー ID が 1000 のとき (WSL2 の既定のユーザー、Docker Desktop など) を前提とする。それ以外の Linux は既知の制約。手順: [docs/setup/app-devcontainer-sidecar.md](../../docs/setup/app-devcontainer-sidecar.md)
+**Harmony の同居 (#1561)**: すべての組合せで、開発コンテナ (`dev`) と Harmony (`harmony`) を compose で同居させる。`harmony` は `network_mode: service:dev` (dev の localhost:5179 で届く) で、プロジェクトのフォルダを dev と同じパス `/workspaces/app` に bind mount する。これでプロジェクトのルートがそのまま Harmony のワークスペース (`harmony.json` + `design/`、ソースは同じフォルダの中) になり、`designer__record_generation` / `designer__check_generation_drift` が今のまま使える。ファイルの持ち主は dev・harmony とも uid 1000 (`node` / `vscode`) で、いまはホストのユーザー ID が 1000 のとき (WSL2 の既定のユーザー、Docker Desktop など) を前提とする。それ以外の Linux は既知の制約。手順: [docs/setup/app-devcontainer-sidecar.md](../../docs/setup/app-devcontainer-sidecar.md)
 
 **Phase 1 では `Dockerfile.dev` を作らない** — dev container は MS 公式 base image + features + `postCreateCommand` 構成 (Harmony 本体 #847 / PR #1047 と同じ方針)。pre-build しない代わりに初回 6-12 分 (features install + ブラウザ) を許容し、`Dockerfile.dev` のメンテナンスコストを払わない。
 
@@ -2056,7 +2056,7 @@ Step 0 で `--all` / `--workspace <wsId>` が指定された場合、Step 1〜6 
 - dev container は docker-compose の DB だけ参照する設計 (`forwardPorts` で 5432 を内部接続)
 - Harmony は設計ツールで、業務アプリの runtime ではない。開発用の `.devcontainer/compose.yml` に置き、本番の `docker-compose.yml` には入れない
 
-### techStack 組合せ別テンプレ (4 組合せ)
+### techStack 組合せ別テンプレ
 
 判定キー: `techStack.backend.framework` ∈ {`spring-boot`, `nestjs`} × `techStack.frontend.library` ∈ {`thymeleaf`, `react`} (nestjs × react は、置き場所の形で `nestjs-nextjs` と `nestjs-nextjs-split` に分かれる)
 
@@ -2071,10 +2071,11 @@ Step 0 で `--all` / `--workspace <wsId>` が指定された場合、Step 1〜6 
 
 #### server と web が別の `package.json` の形 (`nestjs-nextjs-split`、#1649)
 
-nestjs × react には、1 つの `package.json` の形 (`nestjs-nextjs`、既定) のほかに、`<出力先>/server/` (NestJS) と `<出力先>/web/` (Next.js) がそれぞれ `package.json` を持つ形がある。**利用者が分けた形を頼んだとき、または `<出力先>/server/package.json` と `<出力先>/web/package.json` の両方がすでにあるとき**は、雛形に `templates/devcontainer/nestjs-nextjs-split/` を使う (`designer__record_scaffold` の `combo` は `nestjs-nextjs-split`。省略しても、両方の `package.json` があればサーバがこの組合せを選ぶ)。techStack では表せないので、`harmony.json` は変えない。
+nestjs × react には、1 つの `package.json` の形 (`nestjs-nextjs`、既定) のほかに、`<出力先>/server/` (NestJS) と `<出力先>/web/` (Next.js) がそれぞれ `package.json` を持つ形がある。これは **それぞれが自分の lock を持つ別々の形** (npm workspaces ではない)。**利用者が分けた形を頼んだとき、または `<出力先>/server/` と `<出力先>/web/` の両方に `package.json` と `package-lock.json` がすでにあるとき**は、雛形に `templates/devcontainer/nestjs-nextjs-split/` を使う (`designer__record_scaffold` の `combo` は `nestjs-nextjs-split`。省略したときは、4 つのファイルがそろっていればサーバがこの組合せを選ぶ。lock をまだ作っていないときは `combo` を渡す)。ルート (ワークスペースか出力先) の `package.json` に `workspaces` がある形は、この雛形に当たらない (`server/` に lock が無く、`npm ci` が止まる)。techStack では表せないので、`harmony.json` は変えない。
 
 この形で生成するときの置き場所と決まり:
 
+- ルートに `package.json` の `workspaces` は作らない。生成のあと `server/` と `web/` のそれぞれで `npm install` して `package-lock.json` を作り、git に入れる (最終レポートで頼む)
 - NestJS の生成物 (業務の Service・Controller・`src/`・`prisma/`・`package.json`・`tsconfig*.json`・`nest-cli.json`) は、すべて `<出力先>/server/` に置く (「生成ファイル一覧 (TypeScript NestJS)」の `<出力先>` を `<出力先>/server` と読む)。`prisma` と `@prisma/client` は `server/package.json` の `dependencies` に入れる
 - Next.js の生成物 (`app/`・`components/`・`next.config.mjs`・Tailwind の設定・`package.json`) は `<出力先>/web/` に置く。`web/package.json` の scripts は `dev` = `next dev -H 127.0.0.1 -p 3000`、`build` = `next build`、`start` = `next start -H 127.0.0.1 -p 3000`
 - `web/next.config.mjs` は、`/api/:path*` を `process.env.API_URL` (無ければ `http://127.0.0.1:3001`) に渡す `rewrites` を持つ。画面は同じ origin の `/api/...` を呼ぶ
@@ -2085,6 +2086,7 @@ nestjs × react には、1 つの `package.json` の形 (`nestjs-nextjs`、既�
 
 - **DB のパスワードは git に入れない。** 全組合せの本番用 `docker-compose.yml` は、`.env` の `DB_PASSWORD` を読む (`${DB_PASSWORD:?...}`。無ければ起動しない)。雛形は `.env.example` (値は空) を持つ。`.env` は書かない。`<出力先>/.gitignore` に `.env` の行を足す (無ければ作る。すでにあれば足さない)
 - **公開は `127.0.0.1` だけ。** `ports` は `"127.0.0.1:<番号>:<番号>"`。コンテナの中は `0.0.0.0` で待つ (NestJS は環境の値 `HOST` を `main.ts` が読む。`templates/backend/typescript-nestjs/CONTROLLER.md` の `main.ts`。Next.js は `next start -H 0.0.0.0`。Spring Boot は既定のままで全部の口)
+- **`nestjs-nextjs` (1 つの `package.json`) の本番は 2 サービス**: `app` (NestJS、3001) と `web` (Next.js、3000。同じ image を `next start` で起動)。`next.config.mjs` は、`/api/:path*` を `process.env.API_URL` (無ければ `http://127.0.0.1:3001`) に渡す `rewrites` を持つ。渡し先は **build のときの値**で決まる (`docker-compose.yml` の `args` が `http://app:3001` を渡す)。`next` は `dependencies` に入れる
 - 開発コンテナの `.devcontainer/compose.yml` の DB は、公開する口の無い使い捨ての DB なので、`app` / `app` のまま
 
 ### AI CLI 3 種同梱 + 永続化 4 種方針 (#1111 / #1114)
@@ -2102,7 +2104,7 @@ nestjs × react には、1 つの `package.json` の形 (`nestjs-nextjs`、既�
 - `${localEnv:HOME}/.agent-containers/${localWorkspaceFolderBasename}/.copilot` → `/home/<user>/.copilot` (Copilot CLI session-state + command-history-state.json + memory、#1114 で追加) ← **Copilot CLI 公式 default、`COPILOT_HOME` で上書き可**
 - `${localEnv:HOME}/.config/gh` → `/home/<user>/.config/gh` (GitHub CLI auth、Copilot CLI の認証元、`gh` 単体でも有用)
 
-**ブラウザの自動操作 (Playwright MCP、#1573)**: 4 組合せすべてに既定で入れる。AI が画面を開いて確かめる・E2E の確認に使う。
+**ブラウザの自動操作 (Playwright MCP、#1573)**: すべての組合せに既定で入れる。AI が画面を開いて確かめる・E2E の確認に使う。
 - `.mcp.json`: `playwright` (headless。ふだん使う) と `playwright-headed` (人が「画面を見たい」と言ったときだけ)。どちらも `npx -y @playwright/mcp@latest --isolated --browser chromium --output-dir /workspaces/app/.tmp/playwright-mcp` (headless は `--headless` 付き)
 - `devcontainer.json`: `postCreateCommand` の末尾で `(npx -y -p @playwright/mcp@latest playwright install --with-deps chromium || echo '<入れられなかった旨の案内>')` (依存ライブラリは初回だけ。失敗しても `|| echo` で postCreate 全体を止めない)。`postStartCommand` で起動のたびに `(playwright install chromium >/dev/null 2>&1 || echo '<案内>')` (最新の MCP に合うブラウザを入れ直す。入っていれば数秒で出力なし、失敗したときだけ案内を出す。起動は止めない。postStart の出力を捨てるのは、Playwright が依存を入れていないプロジェクトで毎回出す英語の WARNING 枠が、失敗に見えるため (#1579)。postCreate は apt の進み具合が見えるよう出力を残すので、**初回の postCreate のログだけ**にその WARNING が 1 回出る。無視してよい (ブラウザは入っている) と README にも書く)
 - `compose.yml`: `dev` に WSLg の X11 (`/tmp/.X11-unix`・`/mnt/wslg`・`DISPLAY=":0"`) を渡す。headed の窓を Windows のデスクトップに出すため (Harmony 本体の開発コンテナと同じ。Windows + WSL2 + Docker Desktop 前提)。プロジェクトのフォルダは WSL の中に置いて WSL から開く (Windows 側から開くと窓が出ない)。macOS / Linux native では 4 行 (volumes の `/tmp/.X11-unix` と `/mnt/wslg` の 2 行、`environment:` と `DISPLAY` の 2 行) を消す (Docker Desktop for Mac など共有されていないパスでは、消さないと起動しないおそれがある。Linux native では空のフォルダができるだけ。NestJS の雛形は `environment:` に `DATABASE_URL` などが続くことがあるので、そのときは `environment:` の行を残して `DISPLAY` の行だけ消す)。`WAYLAND_DISPLAY` は設定しない
@@ -2244,7 +2246,7 @@ NestJS 系の雛形は、DB の種類 (postgresql / mysql / sqlite) と ORM (pri
 
 **この方式を選んだ理由** (DB ごとに雛形のフォルダを分けない / DB の種類の差し替え文字にしない。**DB の版だけは、1 語の値なので `__DB_VERSION__` の差し替え文字**にした。規則 7):
 
-- `designer__record_scaffold` / `designer__get_scaffold_update` と、雛形の版 (組合せのフォルダの全ファイルの SHA-256) は、組合せ (`nestjs-nextjs` など 4 つ) ごとのフォルダを単位にしている。DB ごとにフォルダを分けると、組合せが 4 → 10 に増え、backend の組合せの一覧 (`SCAFFOLD_COMBOS`)・記録の形・点検・試験を変えることになる。ブロック方式なら組合せの一覧・記録の形・雛形の版は今のまま (版は「フォルダの中身のハッシュ」で決まる)。backend の変更は、更新の比較の前にアプリの techStack でブロックを消すことだけ (下の「雛形の記録と更新」)
+- `designer__record_scaffold` / `designer__get_scaffold_update` と、雛形の版 (組合せのフォルダの全ファイルの SHA-256) は、組合せ (`nestjs-nextjs` など) ごとのフォルダを単位にしている。DB ごとにフォルダを分けると組合せが何倍にも増え、backend の組合せの一覧 (`SCAFFOLD_COMBOS`)・記録の形・点検・試験を変えることになる。ブロック方式なら組合せの一覧・記録の形・雛形の版は今のまま (版は「フォルダの中身のハッシュ」で決まる)。backend の変更は、更新の比較の前にアプリの techStack でブロックを消すことだけ (下の「雛形の記録と更新」)
 - 差し替え文字は、複数行 (`depends_on` / `volumes` / DB サービス丸ごと) を AI が組み立てることになり、書き方がぶれる。ブロックは「消すだけ」なので、結果が一意に決まる。DB の版は 1 語 (image のタグ・README の数字) で、組み立てるものが無く結果が一意に決まるので、置き換えで足りる (印は YAML として妥当な `postgres:__DB_VERSION__` の形で、置き換えの規則と、版の形の検査 (任意の文字列を通さない) は `scaffoldBlocks.ts` の 1 か所)
 - 雛形そのもの (全ブロックが入った状態) は、そのままでは 1 つの YAML として有効でない (キーが重なる)。写した結果 (ブロックを消したあと) が有効であることを、`backend/src/generateCodeDbBlocks.test.ts` が組合せ × DB × ORM の全部で確かめている
 
@@ -2367,7 +2369,7 @@ frontend は Thymeleaf (同 project root の `src/main/resources/templates/`) or
 ├── tsconfig.json
 ├── tsconfig.build.json                 ← build 用 (test/ を除く)
 ├── nest-cli.json                       ← NestJS CLI 設定 (`sourceRoot: "src"`)
-├── next.config.mjs                     ← Next.js 設定
+├── next.config.mjs                     ← Next.js 設定 (`/api/*` を `process.env.API_URL ?? 'http://127.0.0.1:3001'` に渡す rewrites)
 ├── tailwind.config.ts                  ← Tailwind (cssFramework=tailwind の場合)
 ├── <processFlowName>.service.ts        ← NestJS @Injectable Service (root 直下、actions → Service)
 ├── <processFlowName>.controller.ts     ← NestJS @Controller (root 直下、httpRoute → Controller)

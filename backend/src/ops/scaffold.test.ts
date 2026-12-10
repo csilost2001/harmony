@@ -685,7 +685,7 @@ describe("実物の README.snippet.md (全組合せ。5 つの ## の節から�
   // server と web が別の形は、techStack では表せないので、ファイルで決まる (#1649)
   const seedApp = async (combo: string) => {
     await seedWs(TECH[combo]);
-    if (combo === "nestjs-nextjs-split") for (const d of ["server", "web"]) await write(path.join(ROOT, d, "package.json"), "{}\n");
+    if (combo === "nestjs-nextjs-split") for (const d of ["server", "web"]) for (const f of ["package.json", "package-lock.json"]) await write(path.join(ROOT, d, f), "{}\n");
   };
   // 雛形は DB / ORM ごとのブロック入り。アプリの README はブロックを消した形 (techStack 省略 = postgresql × prisma) なので、アプリに写す snippet はその形 (#1560)
   const snippetOf = async (combo: string) => pruneScaffoldFile("README.snippet.md", await fs.readFile(path.join(DEFAULT_TEMPLATES_ROOT, combo, "README.snippet.md"), "utf-8"), { db: "postgresql", orm: "prisma" });
@@ -1246,9 +1246,12 @@ describe("dbVersionDrift (DB の image の行だけを、アプリの行と照�
 
 describe("server と web が別の package.json の形の組合せ (#1649)", () => {
   const tech = { backend: { framework: "nestjs" }, frontend: { library: "react" } };
-  const pkg = async (dir: string) => write(path.join(ROOT, dir, "package.json"), "{}\n");
+  const pkg = async (dir: string, lock = true) => {
+    await write(path.join(ROOT, dir, "package.json"), "{}\n");
+    if (lock) await write(path.join(ROOT, dir, "package-lock.json"), "{}\n");
+  };
 
-  it("server/package.json と web/package.json の両方があるときだけ nestjs-nextjs-split になる", async () => {
+  it("server と web の両方が package.json と lock を持つときだけ nestjs-nextjs-split になる", async () => {
     await seedWs(tech);
     expect(await comboFromTechStack(ROOT)).toBe("nestjs-nextjs");
     await pkg("server");
@@ -1268,6 +1271,36 @@ describe("server と web が別の package.json の形の組合せ (#1649)", () 
     const u = await getScaffoldUpdate(ROOT, DEFAULT_TEMPLATES_ROOT);
     expect(u.status).toBe("current");
     expect(u.combo).toBe("nestjs-nextjs-split");
+  });
+
+  it("lock が片方でも無ければ分かれた形にしない (雛形の Dockerfile は各フォルダで npm ci する)", async () => {
+    await seedWs(tech);
+    await pkg("server", false);
+    await pkg("web");
+    expect(await comboFromTechStack(ROOT)).toBe("nestjs-nextjs");
+  });
+
+  it.each([".", "app"])("npm workspaces の形 (ルートの package.json に workspaces) は分かれた形にしない (出力先 %s)", async (outDir) => {
+    await seedWs(tech);
+    await pkg(path.join(outDir, "server"));
+    await pkg(path.join(outDir, "web"));
+    expect(await comboFromTechStack(ROOT, outDir)).toBe("nestjs-nextjs-split");
+    await write(path.join(ROOT, "package.json"), JSON.stringify({ workspaces: ["server", "web"] }));
+    expect(await comboFromTechStack(ROOT, outDir)).toBe("nestjs-nextjs");
+  });
+
+  it("ワークスペースの外を指す symlink は、あるものと数えない", async () => {
+    await seedWs(tech);
+    await pkg("web");
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "outside-"));
+    try {
+      await write(path.join(outside, "package.json"), "{}\n");
+      await write(path.join(outside, "package-lock.json"), "{}\n");
+      await fs.symlink(outside, path.join(ROOT, "server"));
+      expect(await comboFromTechStack(ROOT)).toBe("nestjs-nextjs");
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
   });
 
   it("ほかの組合せは、server / web があっても変わらない", async () => {

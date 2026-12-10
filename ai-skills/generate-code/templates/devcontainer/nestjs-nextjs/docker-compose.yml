@@ -3,10 +3,12 @@
 # (規則: ai-skills/generate-code/SKILL.md「DB と ORM の読み方」)。
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        API_URL: http://app:3001
     ports:
       - "127.0.0.1:${BACKEND_PORT:-3001}:3001"
-      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
     environment:
       # コンテナの中は 0.0.0.0 で待つ (main.ts が HOST を読む)。外への公開は ports が 127.0.0.1 に絞る
       HOST: 0.0.0.0
@@ -45,6 +47,22 @@ services:
       # DB のファイル (data/dev.db) だけを残す (ORM が違っても同じ場所)
       - app-data:/app/data
     # @end-db
+
+  # 画面 (Next.js)。app と同じ image を、起動の命令だけ替えて使う
+  web:
+    build:
+      context: .
+      args:
+        # 画面の /api/* の渡し先。build のときに決まる (起動のときに変えても効かない)
+        API_URL: http://app:3001
+    command: ["npx", "next", "start", "-H", "0.0.0.0", "-p", "3000"]
+    environment:
+      # Route Handler など、実行のときに API の場所を読むところ向け
+      API_URL: http://app:3001
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      - app
 
   # @db postgresql
   db:

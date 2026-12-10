@@ -425,3 +425,22 @@ describe("server と web が別の package.json の形 (nestjs-nextjs-split、#1
     expect(out).toContain("cd server && npx prisma generate");
   });
 });
+
+describe("nestjs-nextjs の本番は、API (app) と画面 (web) の 2 サービス (#1649)", () => {
+  const services = () => asMap(asMap(parseYaml(prune("docker-compose.yml", read("nestjs-nextjs", "docker-compose.yml"), { db: "postgresql", orm: "prisma" }))).services);
+  it("app は 3001、web は同じ image を next start で起動して 3000 を出す", () => {
+    const { app, web } = services();
+    expect(asMap(app).ports).toEqual(['"127.0.0.1:${BACKEND_PORT:-3001}:3001"']);
+    expect(asMap(web).ports).toEqual(['"127.0.0.1:${FRONTEND_PORT:-3000}:3000"']);
+    expect(asMap(web).command).toBe('["npx", "next", "start", "-H", "0.0.0.0", "-p", "3000"]');
+  });
+  it("/api/* の渡し先 (API_URL) は build の引数で app を指し、next build はその値で走り、失敗を握りつぶさない", () => {
+    const { app, web } = services();
+    for (const svc of [app, web]) expect(asMap(asMap(asMap(svc).build).args).API_URL).toBe("http://app:3001");
+    const dockerfile = read("nestjs-nextjs", "Dockerfile");
+    expect(dockerfile.indexOf("ENV API_URL=$API_URL")).toBeGreaterThan(-1);
+    expect(dockerfile.indexOf("ENV API_URL=$API_URL")).toBeLessThan(dockerfile.indexOf("RUN npx next build"));
+    expect(dockerfile).not.toMatch(/next build.*\|\| true/);
+    expect(dockerfile).toContain("/build/next.config.* ./");
+  });
+});

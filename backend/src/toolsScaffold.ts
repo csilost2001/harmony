@@ -9,7 +9,7 @@ export const scaffoldTools = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        combo: { type: "string", enum: ["spring-boot-thymeleaf", "spring-boot-nextjs", "nestjs-thymeleaf", "nestjs-nextjs", "nestjs-nextjs-split"], description: "雛形の組合せ。省略は、前回の記録、無ければ harmony.json の techStack (backend.framework × frontend.library) から決めます (nestjs + react で、出力先に server/package.json と web/package.json があれば nestjs-nextjs-split)。" },
+        combo: { type: "string", enum: ["spring-boot-thymeleaf", "spring-boot-nextjs", "nestjs-thymeleaf", "nestjs-nextjs", "nestjs-nextjs-split"], description: "雛形の組合せ。省略は、前回の記録、無ければ harmony.json の techStack (backend.framework × frontend.library) から決めます (nestjs + react で、出力先の server/ と web/ がそれぞれ package.json と package-lock.json を持てば (npm workspaces でなければ) nestjs-nextjs-split)。" },
         outDir: { type: "string", description: "本番用の Dockerfile・docker-compose.yml・README.md を置いた出力先 (ワークスペースからの安全な相対パス。省略は前回の記録、無ければ \".\")。" },
         skipped: { type: "array", items: { type: "string" }, description: "既存のため写さなかった・当てなかったファイルの、雛形のパス (例: \"Dockerfile\"、\".devcontainer/compose.yml\")。" },
       },

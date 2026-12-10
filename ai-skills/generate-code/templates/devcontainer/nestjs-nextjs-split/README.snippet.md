@@ -28,7 +28,7 @@ VSCode + Dev Containers 拡張があれば、`git clone` 後に `Reopen in Conta
 <!-- @end-orm -->
 <!-- @orm typeorm -->
 <!-- @db sqlite -->
-4. DB 初期化 (TypeORM + SQLite、dev 用): コマンドは要らない。バックエンドの起動時に、表が無ければ作る (`DB_SYNCHRONIZE=true`。DB のファイルは `data/dev.db`)
+4. DB 初期化 (TypeORM + SQLite、dev 用): コマンドは要らない。バックエンドの起動時に、表が無ければ作る (`DB_SYNCHRONIZE=true`。DB のファイルは `server/data/dev.db`)
 <!-- @end-db -->
 <!-- @db postgresql,mysql -->
 4. DB 初期化 (TypeORM、dev 用): コマンドは要らない。DB は開発コンテナと一緒に `db` サービス (`.devcontainer/compose.yml`) として起動していて、`DATABASE_URL` も開発コンテナに設定済み。バックエンドの起動時に、表が無ければ作る (`DB_SYNCHRONIZE=true`)
@@ -46,10 +46,10 @@ VSCode + Dev Containers 拡張があれば、`git clone` 後に `Reopen in Conta
 
 <!-- @db sqlite -->
 <!-- @orm prisma -->
-**DB**: SQLite (Prisma 経由。dev は `file:./dev.db` = `prisma/dev.db`、`docker compose up` は `file:../data/dev.db` = `data/dev.db` で `app-data` ボリュームに残る。どちらも `DATABASE_URL` の相対パスは `prisma/schema.prisma` のあるフォルダから)。DB のファイルは git に入れない (`/generate-code` が `.gitignore` に `prisma/dev.db*` と `data/` を足す)。PostgreSQL / MySQL に変えるときは、`techStack.database` を変えて `/generate-code` をやり直し、雛形の更新として取り込む。
+**DB**: SQLite (Prisma 経由。dev は `file:./dev.db` = `server/prisma/dev.db`、`docker compose up` は `file:../data/dev.db` = コンテナの `data/dev.db` で `app-data` ボリュームに残る。どちらも `DATABASE_URL` の相対パスは `server/prisma/schema.prisma` のあるフォルダから)。DB のファイルは git に入れない (`/generate-code` が `.gitignore` に `server/prisma/dev.db*` と `server/data/` を足す)。PostgreSQL / MySQL に変えるときは、`techStack.database` を変えて `/generate-code` をやり直し、雛形の更新として取り込む。
 <!-- @end-orm -->
 <!-- @orm typeorm -->
-**DB**: SQLite (`file:./data/dev.db`、TypeORM 経由。`docker compose up` のときは `app-data` ボリュームに残る)。DB のファイルは git に入れない (`/generate-code` が `.gitignore` に `data/` を足す)。PostgreSQL / MySQL に変えるときは、`techStack.database` を変えて `/generate-code` をやり直し、雛形の更新として取り込む。
+**DB**: SQLite (`file:./data/dev.db` = dev は `server/data/dev.db`、TypeORM 経由。`docker compose up` のときは `app-data` ボリュームに残る)。DB のファイルは git に入れない (`/generate-code` が `.gitignore` に `server/data/` を足す)。PostgreSQL / MySQL に変えるときは、`techStack.database` を変えて `/generate-code` をやり直し、雛形の更新として取り込む。
 <!-- @end-orm -->
 <!-- @end-db -->
 <!-- @db postgresql -->
@@ -116,12 +116,13 @@ cp .env.example .env   # DB_PASSWORD を書く (.env は git に入れない)
 docker compose up --build
 ```
 
+- **番号**: 画面 (`web`) は http://localhost:3000、API (`server`) は http://localhost:3001
 - **待ち受け**: コンテナの中は 0.0.0.0、外への公開は `127.0.0.1` だけ (`docker-compose.yml` の `ports`)。ほかの機械に出すときは、前に逆プロキシを置くか `ports` を書き換える
 <!-- @db postgresql,mysql -->
-- **前の雛形で作った DB** はパスワードが `app` のまま残っている。`.env` に `DB_PASSWORD=app` と書いて起動し、DB の中で変えてから (`ALTER USER`) `.env` を書き換える
+- `.env` が無いと、`docker compose down` や `logs` も止まる (どの命令も `DB_PASSWORD` を読むため)
 <!-- @end-db -->
 
-このアプリは `server/` (NestJS) と `web/` (Next.js) が別の `package.json` を持つ。`Dockerfile` は本番用 multi-stage build (`server` / `web` / 道具の `tools`)、dev は `.devcontainer/` を参照。`web` は `/api/*` を `server` に渡す (`web/next.config.mjs` の `rewrites`。渡し先は build のときの `API_URL`)。
+このアプリは `server/` (NestJS) と `web/` (Next.js) が、それぞれ自分の `package.json` と `package-lock.json` を持つ別々の形 (npm workspaces は使わない。`npm install` は各フォルダで行う)。`Dockerfile` は本番用 multi-stage build (`server` / `web` / 道具の `tools`)、dev は `.devcontainer/` を参照。`web` は `/api/*` を `server` に渡す (`web/next.config.mjs` の `rewrites`。拡張子は `.mjs`。渡し先は build のときの `API_URL`)。
 
 <!-- @db sqlite -->
 本番の DB を PostgreSQL / MySQL に切り替えるときは、`techStack.database` を変えて `/generate-code` をやり直す (`docker-compose.yml` に `db` サービスが入る。`DATABASE_URL` と ORM 側の設定も合わせて変わる)。
