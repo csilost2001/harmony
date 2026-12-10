@@ -25,6 +25,10 @@ export interface LayoutNodeProps {
   tone?: "normal" | "muted" | "note" | "warning";
   collapsible?: boolean;
   screenRef?: string;
+  /** link / button の行き先の道の `:名前` に入れる値 (道に無い名前は問い合わせの文字列)。定数・@route.<名前>・@item.<画面項目> (#1650) */
+  params?: Record<string, string>;
+  /** この幅のときは出さない (#1650)。narrow = 768px 未満・medium = 768〜1023px・wide = 1024px 以上 */
+  hideOn?: Array<"narrow" | "medium" | "wide">;
   html?: string;
   src?: string;
   alt?: string;
@@ -233,7 +237,9 @@ export function cloneNode(nodes: readonly LayoutNode[], node: LayoutNode): Layou
 export interface LayoutIssue {
   severity: "error" | "warning" | "info";
   code: "duplicate-id" | "missing-item" | "item-required" | "invalid-child" | "unplaced-item" | "empty-container" | "html-node"
-    | "unknown-component" | "component-cycle" | "component-depth" | "missing-arg" | "missing-screen";
+    | "unknown-component" | "component-cycle" | "component-depth" | "missing-arg" | "missing-screen"
+    /** 一覧の行のリンク・選択・リンクの引数・幅ごとの出し分け (#1650。screenNav.ts) */
+    | "screen-nav";
   message: string;
   nodeId?: string;
   itemId?: string;

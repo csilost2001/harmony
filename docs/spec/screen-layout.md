@@ -212,6 +212,45 @@ harbor がコンソールの画面の流しを設計データに移したとき�
 - AI (MCP): 画面の `stream` は `designer__set_screen_layout` の `stream` (query・liveTarget を含む)。応答の stream はふだんの処理フローの保存
 
 
+### 6.4 一覧とリンク: 絞り込みの入力・行の選択・行のリンク・リンクの引数・幅ごとの出し分け (#1650、2026-12-11)
+
+harbor が画面を生成したとき、手で書くしかなかった 4 つ (一覧の絞り込みの欄・一覧の行から詳細へのリンク・行き先の引数を元の画面が持たないリンク・スマホでは出さない部品) を形にした。方針・形とも AI の判断 (AGENTS.md の 1)。
+
+| | 欄 | 中身 |
+|---|---|---|
+| (a) 一覧の絞り込みの入力 | 画面項目の `binding: { kind: "queryParam", path }` (**既存の欄。スキーマは変えない**) | 入力欄の値を画面の URL の問い合わせ `?<path>=値` に持ち、画面を開いたときに読むアクションの、同じ名前の入力に渡す。`path` を省くと項目の ID |
+| (b) 行の選択 | 一覧の画面項目の `presentation.selection` (`none` / `single`) | `single` で 1 行を選べる。同じ画面のボタンのイベントの `@self.row.<道>` は、この一覧で選んだ行 |
+| (c) 行のリンク | 一覧の画面項目の `presentation.rowLink` (`screenRef`・`params`・`column`) | 行 (`column` があればその列のセル) を、行き先の画面へのリンクにする |
+| (d) リンクの引数 | `link` / `button` の部品の `props.params` | 行き先の道の `:名前` (Next.js の書き方 `[名前]` も) に入れる値。道に無い名前は問い合わせの文字列 |
+| (e) 幅ごとの出し分け | 部品の `props.hideOn` (`narrow` / `medium` / `wide` の配列) | その幅では部品を出さない。narrow = 768px 未満 (スマホ)・medium = 768〜1023px (タブレット)・wide = 1024px 以上 |
+
+```json
+{ "id": "sessions", "presentation": { "kind": "list", "viewDefinitionId": "session-list", "selection": "single",
+  "rowLink": { "screenRef": "session-detail", "params": { "id": "@row.id" }, "column": "title" } } }
+{ "id": "toBoard", "type": "link", "props": { "label": "ボード", "screenRef": "board", "params": { "projectId": "@item.cards.0.projectId" } } }
+{ "id": "usage", "type": "section", "props": { "title": "使用量", "hideOn": ["narrow"] } }
+```
+
+- **値の書き方** (`params`): 定数 (引用符は要らない)・`@route.<この画面の経路の名前>`・`@item.<画面項目の ID>[.<道>]` (いまの値)・行のリンクだけ `@row.<行の中の道>`。画面の流しの問い合わせ (§6.3 (d)) と同じ。処理フローの式の `@inputs` は画面では使わない (書くと点検が `@route.<名前>` を勧める)。値の渡し方も §6.3 と同じ (真偽は `true` / `false`・`null` は付けない)
+- **画面を開いたときに読むアクション**: 画面項目が結びつく処理フロー (`binding.kind = "flowVariable"` の `processFlowId`) の、`trigger = "load"` のアクション。無ければ最初のアクション
+- **行き先の道の引数**: `params` に無い名前は、この画面の経路の同じ名前の値を使う。どちらにも無ければ点検が警告し、生成は仮の値を入れずに最終レポートに挙げる
+- **点検** (`designer__check_design`・画面デザイナの要確認・`designer__get/set_screen_layout` の issues。`shared/src/screenNav.ts`):
+  - 行き先の道の引数を渡せない (`link-param-missing`)・値の誤り (経路に無い `@route`・無い画面項目・部品のリンクの `@row`・読めない値・`@inputs`)・行き先の無い引数 / 無い画面
+  - どの幅でも隠れる部品 (`hidden-everywhere`)
+  - 一覧でない項目の選択・行のリンク (`row-not-list`)・一覧の列に無い `column` (`row-link-bad-column`)
+  - ボタンの `@self.row` が、どの一覧の行か決まらない (`row-ref-ambiguous`: 行を選べる一覧が 0 か 2 以上)
+  - 読むアクションの入力に無い絞り込みの名前 (`filter-unknown-input`)・読むアクションの必須の入力を、経路にも絞り込みにも持たない (`load-input-missing`)。処理フローを読むので `designer__check_design` と生成の指示書だけ
+- **画面**: 画面デザイナの右の欄。リンク / ボタンで行き先の画面を選ぶと「引数」(行き先の道の `:名前` ごとの欄と、問い合わせの名前を足す欄。渡せない引数はその場で知らせる)。一覧の部品は「行を選べる」「行のリンク」(行き先・リンクにする列・引数)。入力の項目は「一覧の絞り込み (問い合わせの名前)」。どの部品にも「この幅では出さない」
+- **改名**: 画面項目の改名 (`designer__rename_screen_item`) で、`params` の `@item.<旧>` も付け替える
+- **AI (MCP)**: 部品の `props` と画面項目の `presentation` として `designer__set_screen_layout` で書く。生成の指示書 (`designer__get_generation_brief`) に「一覧とリンク」の節
+- **生成**: ai-skills/generate-code/SKILL.md Step 3-B「一覧とリンク」
+- **選ばなかった案**:
+  - (a) 一覧の項目に `filters: [{ input, item }]` を足す案: 既存の `queryParam` の結びつき (画面項目 ↔ URL の問い合わせ) と、読むアクションの入力の名前で一意に決まるので、新しい欄は要らない (AGENTS.md の 1「既存の欄で表せるならまず既存で」)。名前の食い違いは点検で見つける
+  - (b) `@self.row` に一覧の ID を書く (`@self.row(sessions).id` など) 案: 式の書き方が増え、既存の `@self.row` の設計が書き換えになる。行を選べる一覧を宣言するだけで、1 つの画面では決まる
+  - (c)(d) 行き先の道を文字で書く (`href: "/sessions/{id}"`) 案: 画面の経路を変えたときに追従できず、行き先の必須の引数の点検もできない
+  - (d) 値を処理フローと同じ `@inputs.<名前>` にする案: 画面の式は §6.3 (d) で `@route` / `@item` に決めてあり、画面の中で 2 つの書き方が混ざる
+  - (e) 部品に `showOn` (出す幅) を持つ案: 要望は「スマホでは出さない」の形で、省いたら全部の幅で出す既定と、隠す幅だけ書く方が短い。CSS のクラスを直接持つ案は、描画方式を原本に持たない原則 (§2.2) に反する
+
 ## キーボード操作 (第 4 弾)
 
 画面デザイナは「部品の入れ子」で、座標を持たない (整列ガイド・スナップは対象外)。キーボードだけで、部品の選択と入れ子の組み替えができる:

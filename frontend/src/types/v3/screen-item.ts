@@ -127,6 +127,20 @@ export interface ScreenItemPresentation {
   viewDefinitionId?: ViewDefinitionId;
   /** インライン列定義。binding.path が rows 配列、columns[].path が row 内 accessor。 */
   columns?: ScreenItemPresentationColumn[];
+  /** 行の選択 (#1650)。single = 1 行を選べる。ボタンの @self.row.* はこの行 */
+  selection?: "none" | "single";
+  /** 一覧の行から別の画面へのリンク (#1650) */
+  rowLink?: ScreenItemRowLink;
+}
+
+/** 一覧の行から別の画面へのリンク (#1650) */
+export interface ScreenItemRowLink {
+  /** 行き先の画面 id */
+  screenRef: string;
+  /** 行き先の道の引数。定数・@row.<道>・@route.<名前>・@item.<画面項目> */
+  params?: Record<string, string>;
+  /** リンクにする列 (columns[].id)。省くと行全体 */
+  column?: string;
 }
 
 /**

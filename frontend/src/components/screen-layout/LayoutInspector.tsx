@@ -3,7 +3,7 @@
  * 何も選択していないときは、画面全体の検証結果 (要確認事項) を表示する。
  */
 import { useMemo, useState, type ReactNode } from "react";
-import { LAYOUT_NODE_LABELS, isHandwritten, type LayoutComponentDef, type LayoutComponentParam, type LayoutIssue, type LayoutNode, type LayoutNodeProps, type ScreenStream } from "@harmony/shared";
+import { LAYOUT_NODE_LABELS, WIDTH_CLASSES, WIDTH_CLASS_LABELS, isHandwritten, type WidthClass, type LayoutComponentDef, type LayoutComponentParam, type LayoutIssue, type LayoutNode, type LayoutNodeProps, type ScreenStream } from "@harmony/shared";
 import type { ScreenItem, ScreenItemPresentationColumn } from "../../types/v3/screen-item";
 import { isValidNodeId, parseRefreshInterval } from "./layoutModel";
 import { AttrClipboardBar } from "./AttrClipboardBar";
@@ -11,6 +11,7 @@ import { applyAttrs } from "../../utils/itemAttrs";
 import { isPlainEnter } from "../../utils/imeKeys";
 import { showToast } from "../../utils/toast";
 import { ScreenStreamEditor } from "./ScreenStreamEditor";
+import { NavParamsEditor } from "./NavParamsEditor";
 
 export interface LayoutInspectorProps {
   editable: boolean;
@@ -18,7 +19,8 @@ export interface LayoutInspectorProps {
   nodes: LayoutNode[];
   items: ScreenItem[];
   issues: LayoutIssue[];
-  screens: Array<{ id: string; name: string }>;
+  /** 画面の一覧 (path はリンクの引数の欄が行き先の道の :名前 を出すのに使う) */
+  screens: Array<{ id: string; name: string; path?: string }>;
   /** commit=false は入力中 (undo 履歴に積まない)、true で確定 */
   onNodeChange: (id: string, fn: (n: LayoutNode) => LayoutNode, commit: boolean) => void;
   onItemChange: (itemId: string, fn: (i: ScreenItem) => ScreenItem, commit: boolean) => void;
@@ -323,6 +325,10 @@ function NodePanel(props: LayoutInspectorProps & { node: LayoutNode }) {
               {props.screens.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </Row>
+          {p.screenRef && !p.screenRef.startsWith("{{") && (
+            <NavParamsEditor idPrefix="layout-link" targetPath={props.screens.find((s) => s.id === p.screenRef)?.path} screenPath={props.screenPath}
+              params={p.params} editable={editable} onChange={(v, commit) => setProp("params", v, commit)} />
+          )}
         </>
       )}
       {node.type === "image" && (
@@ -348,7 +354,7 @@ function NodePanel(props: LayoutInspectorProps & { node: LayoutNode }) {
         </Row>
       )}
 
-      {item && !props.hideItemEditor && <ItemEditor key={item.id as string} item={item} editable={editable} onItemChange={onItemChange} onCommit={onCommit} isTable={node.type === "table"} />}
+      {item && !props.hideItemEditor && <ItemEditor key={item.id as string} item={item} editable={editable} onItemChange={onItemChange} onCommit={onCommit} isTable={node.type === "table"} screens={screens} screenPath={props.screenPath} />}
 
       {props.onRegisterComponent && node.type !== "component" && node.type !== "column" && node.type !== "tab" && (
         <div className="sld-row">
@@ -356,6 +362,23 @@ function NodePanel(props: LayoutInspectorProps & { node: LayoutNode }) {
             title="この部品 (と中の部品) を、他の画面でも使えるプロジェクト独自部品として登録します">
             <i className="bi bi-puzzle" /> 独自部品として登録…
           </button>
+        </div>
+      )}
+
+      {node.type !== "column" && node.type !== "tab" && (
+        <div className="sld-row">
+          <span className="sld-field-label">この幅では出さない</span>
+          <div className="sld-checks sld-checks-wrap" data-testid="layout-hide-on">
+            {WIDTH_CLASSES.map((w) => (
+              <label key={w}><input type="checkbox" checked={!!p.hideOn?.includes(w)} disabled={!editable} data-testid={`layout-hide-on-${w}`}
+                onChange={(e) => {
+                  const cur = new Set<WidthClass>(p.hideOn ?? []);
+                  if (e.target.checked) cur.add(w); else cur.delete(w);
+                  const next = WIDTH_CLASSES.filter((x) => cur.has(x));
+                  setProp("hideOn", next.length ? next : undefined);
+                }} /> {WIDTH_CLASS_LABELS[w]}</label>
+            ))}
+          </div>
         </div>
       )}
 
@@ -415,8 +438,8 @@ function ComponentArgsPanel({ node, def, items, screens, editable, onSetArg, onE
   );
 }
 
-function ItemEditor({ item, editable, onItemChange, onCommit, isTable }: {
-  item: ScreenItem; editable: boolean; isTable: boolean;
+function ItemEditor({ item, editable, onItemChange, onCommit, isTable, screens, screenPath }: {
+  item: ScreenItem; editable: boolean; isTable: boolean; screens: Array<{ id: string; name: string; path?: string }>; screenPath?: string;
   onItemChange: LayoutInspectorProps["onItemChange"]; onCommit: () => void;
 }) {
   const id = item.id as string;
@@ -468,6 +491,14 @@ function ItemEditor({ item, editable, onItemChange, onCommit, isTable }: {
             </div>
           )}
           <Row label="入力書式 (正規表現 / @conv 参照)" htmlFor="sld-item-pattern"><TextInput id="sld-item-pattern" mono value={(item.pattern as string) ?? ""} disabled={!editable} placeholder="例: @conv.regex.postalCode" onLive={(v) => set("pattern", v as ScreenItem["pattern"], false)} onDone={onCommit} /></Row>
+          {(!item.binding || item.binding.kind === "queryParam") && (
+            <Row label="一覧の絞り込み (問い合わせの名前)" htmlFor="sld-item-query">
+              <TextInput id="sld-item-query" mono value={item.binding?.kind === "queryParam" ? (item.binding.path ?? "") : ""} disabled={!editable}
+                placeholder="例: cardId (一覧を読むアクションの入力の名前)"
+                onLive={(v) => set("binding", (v.trim() ? { kind: "queryParam", path: v.trim() } : undefined) as ScreenItem["binding"], false)} onDone={onCommit} />
+              <p className="sld-hint">入れると、この欄の値を ?名前=値 で URL に持ち、画面を開いたときに読むアクションの同じ名前の入力に渡します (一覧の絞り込み)。</p>
+            </Row>
+          )}
           <Row label="入力例 (プレースホルダ)" htmlFor="sld-item-ph"><TextInput id="sld-item-ph" value={(item.placeholder as string) ?? ""} disabled={!editable} onLive={(v) => set("placeholder", v as ScreenItem["placeholder"], false)} onDone={onCommit} /></Row>
           <Row label="選択肢 (1 行 1 件、値:表示名)" htmlFor="sld-item-options">
             <textarea id="sld-item-options" className="sld-input sld-mono" rows={3} value={optDraft} disabled={!editable}
@@ -483,6 +514,7 @@ function ItemEditor({ item, editable, onItemChange, onCommit, isTable }: {
         </>
       )}
       {isTable && <ColumnsEditor item={item} editable={editable} onItemChange={onItemChange} />}
+      {isTable && <RowNavEditor item={item} editable={editable} onItemChange={onItemChange} screens={screens} screenPath={screenPath} />}
       <Row label="補足説明 (入力欄の下に表示)" htmlFor="sld-item-help"><TextInput id="sld-item-help" value={(item.helperText as string) ?? ""} disabled={!editable} onLive={(v) => set("helperText", v as ScreenItem["helperText"], false)} onDone={onCommit} /></Row>
       <Row label="説明 (設計書用)" htmlFor="sld-item-desc"><TextInput id="sld-item-desc" multiline value={(item.description as string) ?? ""} disabled={!editable} onLive={(v) => set("description", v as ScreenItem["description"], false)} onDone={onCommit} /></Row>
     </div>
@@ -520,5 +552,50 @@ function ColumnsEditor({ item, editable, onItemChange }: { item: ScreenItem; edi
         setCols([...cols, { id: `col${n}` as ScreenItemPresentationColumn["id"], label: `列 ${n}` as ScreenItemPresentationColumn["label"], path: `col${n}`, type: "string" }]);
       }}><i className="bi bi-plus" /> 列を追加</button>
     </div>
+  );
+}
+
+/** 一覧の行の選択と行のリンク (#1650。presentation.selection / rowLink) */
+function RowNavEditor({ item, editable, onItemChange, screens, screenPath }: {
+  item: ScreenItem; editable: boolean; onItemChange: LayoutInspectorProps["onItemChange"]; screens: Array<{ id: string; name: string; path?: string }>; screenPath?: string;
+}) {
+  const id = item.id as string;
+  const pr = item.presentation;
+  const setPr = (fn: (p: NonNullable<ScreenItem["presentation"]>) => NonNullable<ScreenItem["presentation"]>, commit = true) =>
+    onItemChange(id, (i) => ({ ...i, presentation: fn({ ...(i.presentation ?? { kind: "table" }), kind: i.presentation?.kind ?? "table" }) }), commit);
+  const rl = pr?.rowLink;
+  const cols = pr?.columns ?? [];
+  return (
+    <>
+      <div className="sld-checks">
+        <label title="1 行を選べるようにします。同じ画面のボタンの @self.row.* は、この一覧で選んだ行です">
+          <input type="checkbox" checked={pr?.selection === "single"} disabled={!editable} data-testid="layout-row-selection"
+            onChange={(e) => setPr((p) => { const n = { ...p }; if (e.target.checked) n.selection = "single"; else delete n.selection; return n; })} /> 行を選べる (ボタンの @self.row)
+        </label>
+      </div>
+      <Row label="行のリンク (行き先の画面)" htmlFor="sld-row-link">
+        <select id="sld-row-link" className="sld-input" value={rl?.screenRef ?? ""} disabled={!editable} data-testid="layout-row-link"
+          onChange={(e) => setPr((p) => { const n = { ...p }; if (e.target.value) n.rowLink = { ...(p.rowLink ?? {}), screenRef: e.target.value }; else delete n.rowLink; return n; })}>
+          <option value="">（なし）</option>
+          {screens.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      </Row>
+      {rl && (
+        <>
+          {cols.length > 0 && (
+            <Row label="リンクにする列" htmlFor="sld-row-link-col">
+              <select id="sld-row-link-col" className="sld-input" value={rl.column ?? ""} disabled={!editable} data-testid="layout-row-link-column"
+                onChange={(e) => setPr((p) => { const r = { ...p.rowLink! }; if (e.target.value) r.column = e.target.value; else delete r.column; return { ...p, rowLink: r }; })}>
+                <option value="">（行全体）</option>
+                {cols.map((c) => <option key={c.id} value={c.id}>{(c.label as string) || c.id}</option>)}
+              </select>
+            </Row>
+          )}
+          <NavParamsEditor idPrefix="layout-row-link" forRow targetPath={screens.find((s) => s.id === rl.screenRef)?.path} screenPath={screenPath}
+            params={rl.params} editable={editable}
+            onChange={(v, commit) => setPr((p) => { const r = { ...p.rowLink! }; if (v) r.params = v; else delete r.params; return { ...p, rowLink: r }; }, commit)} />
+        </>
+      )}
+    </>
   );
 }

@@ -1652,7 +1652,7 @@
       "title": "ScreenItem (v3 画面項目定義)",
       "description": "画面項目 1 件の正規定義。",
       "rootRef": "#/$defs/ScreenItem",
-      "defCount": 6,
+      "defCount": 7,
       "defs": [
         {
           "name": "ScreenItem",
@@ -1683,6 +1683,13 @@
           "description": "画面項目の表示形態。",
           "required": [
             "kind"
+          ]
+        },
+        {
+          "name": "ScreenItemRowLink",
+          "description": "一覧の行から別の画面へのリンク (#1650)。",
+          "required": [
+            "screenRef"
           ]
         },
         {

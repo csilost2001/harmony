@@ -20,6 +20,7 @@ import { jsonText } from "./common.js";
 import { REF_KINDS_BY_PROPERTY } from "./refKinds.generated.js";
 import { responseStreamProblems, screenStreamProblems } from "../screenStream.js";
 import { walkLayout } from "../screenLayout.js";
+import { screenFilterProblems, screenNavProblems } from "../screenNav.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -186,6 +187,14 @@ export function checkIntegrity(input: DesignDocInput): DocIssue[] {
     const targets = new Set<string>((s.items ?? []).map((it) => it.id));
     if (s.layout) walkLayout(s.layout.nodes, (n) => { targets.add(n.id); });
     for (const p of screenStreamProblems(s.stream, input.flows, targets, { hasRefreshInterval: typeof s.refreshIntervalSeconds === "number", screenPath: s.path ?? "", itemIds: new Set((s.items ?? []).map((it) => it.id)) })) {
+      out.push({ severity: p.severity, section: `画面 ${s.name ?? s.id}`, message: p.message, ref: { kind: "screen", id: s.id } });
+    }
+  }
+
+  // ── 一覧の絞り込み・行の選択と行のリンク・リンクの引数・幅ごとの出し分け (#1650) ──
+  const navScreens = input.screens.map((s) => ({ id: s.id, name: s.name, path: s.path }));
+  for (const s of input.screens) {
+    for (const p of [...screenNavProblems(s, navScreens), ...screenFilterProblems(s, input.flows)]) {
       out.push({ severity: p.severity, section: `画面 ${s.name ?? s.id}`, message: p.message, ref: { kind: "screen", id: s.id } });
     }
   }

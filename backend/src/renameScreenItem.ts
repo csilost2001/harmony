@@ -6,7 +6,7 @@
  * - 業務部品の木 (layout) の itemRef と、独自部品の差し込み値 (画面項目) を更新
  * - 全処理フローの `screenItemRef.itemId` を更新
  */
-import { renameLayoutItemRefs, renameStreamTargets, type LayoutComponentDef, type LayoutNode } from "@harmony/shared";
+import { renameLayoutItemRefs, renameNavItemRefs, renameStreamTargets, type LayoutComponentDef, type LayoutNode } from "@harmony/shared";
 import {
   readScreenItems,
   writeScreenItems,
@@ -274,6 +274,9 @@ export async function renameScreenItemId(
     // 画面の流しの置き換え先 (#1635 の 2 段目)
     const st = renameStreamTargets(entity.stream, { [oldId]: newId });
     if (st.count > 0) { next = { ...next, stream: st.stream }; layoutUpdated = true; }
+    // リンクの引数・一覧の行のリンクの @item.<旧> (#1650)
+    const nav = renameNavItemRefs(next as { items?: unknown; layout?: unknown }, oldId, newId);
+    if (nav.count > 0) { next = nav.screen as Record<string, unknown>; layoutUpdated = true; }
     if (next !== entity) await writeScreenEntity(screenId, { ...next, updatedAt: new Date().toISOString() }, root);
   }
 

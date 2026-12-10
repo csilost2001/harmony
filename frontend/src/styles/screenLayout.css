@@ -234,6 +234,11 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 .sld-num { max-width: 120px; }
 .sld-error-text { font-size: calc(11.5px * var(--hm-font-scale)); color: var(--hm-danger); }
 .sld-checks { display: flex; gap: 14px; font-size: calc(12.5px * var(--hm-font-scale)); }
+.sld-checks-wrap { flex-wrap: wrap; row-gap: 4px; }
+/* リンクの引数 (#1650) */
+.sld-param-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; align-items: center; margin-bottom: 4px; }
+.sld-param-row > .sld-hint { grid-column: 1 / -1; margin: 0; }
+.sld-param-name { font-size: calc(12px * var(--hm-font-scale)); min-width: 5em; }
 .sld-checks label { display: inline-flex; gap: 5px; align-items: center; }
 .sld-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .sld-chip {

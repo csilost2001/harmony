@@ -230,7 +230,30 @@
           "type": "array",
           "description": "インライン列定義。binding.path が rows 配列、columns[].path が 1 row 内 accessor path。viewDefinitionId と併用する場合は inline columns を局所 override として扱う。",
           "items": { "$ref": "#/$defs/ScreenItemPresentationColumn" }
-        }
+        },
+        "selection": {
+          "type": "string",
+          "enum": ["none", "single"],
+          "description": "行の選択 (#1650)。single = 1 行を選べる。同じ画面のボタンのイベントの @self.row.<道> は、この一覧で選んだ行 (行を選べる一覧が画面に 1 つのとき)。省くと none (選べない)。kind が table / list のときだけ。"
+        },
+        "rowLink": { "$ref": "#/$defs/ScreenItemRowLink" }
+      }
+    },
+
+    "ScreenItemRowLink": {
+      "description": "一覧の行から別の画面へのリンク (#1650)。行 (または column の列のセル) を、行き先の画面へのリンクにする。kind が table / list のときだけ。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["screenRef"],
+      "properties": {
+        "screenRef": { "$ref": "common.v3.schema.json#/$defs/EntityId", "description": "行き先の画面 id。" },
+        "params": {
+          "type": "object",
+          "description": "行き先の道の引数。名前 → 値。名前が行き先の道の :名前 (または [名前]) なら道に入れ、道に無い名前は問い合わせの文字列にする。値は定数・@row.<行の中の道>・@route.<この画面の経路の名前>・@item.<画面項目の ID>。",
+          "additionalProperties": { "type": "string", "minLength": 1 },
+          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$" }
+        },
+        "column": { "$ref": "common.v3.schema.json#/$defs/Identifier", "description": "リンクにする列 (columns[].id)。省くと行全体を押せる (と最初の列をリンクの文字にする)。" }
       }
     },
 

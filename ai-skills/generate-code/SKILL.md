@@ -1323,6 +1323,30 @@ generated code に `@this/@self` の文字列を **残さない**。展開ルー
 - React / Next: Client Component の `useEffect` で `EventSource` (トークンの認証なら fetch で読む) を作り、`addEventListener(<event>, …)` で状態を置き換える。離れたら `close()`
 - Thymeleaf: 画面の JS で `EventSource` を作り、置き換える先の要素 (`data-item-id` / `id`) の中身を書き換える。`reload` は、読み直しの間隔と同じ断片の差し替え
 
+### 一覧とリンク (#1650。絞り込みの入力・行の選択・行のリンク・リンクの引数・幅ごとの出し分け)
+
+仕様: [docs/spec/screen-layout.md](../../docs/spec/screen-layout.md) §6.4。値の書き方は画面の流しの問い合わせとそろえる: 定数 (引用符は要らない)・`@route.<この画面の経路の名前>`・`@item.<画面項目の ID>` (いまの値)・行のリンクだけ `@row.<行の中の道>`。値の渡し方も同じ (真偽は `true` / `false`・`null` と undefined は付けない・物と配列は渡せない)。
+
+- **画面を開いたときに読むアクション**: 画面項目が結びつく処理フロー (`binding.kind = "flowVariable"` の `processFlowId`) の、`trigger = "load"` のアクション (無ければ最初のアクション)。その `httpRoute` を呼び、`:名前` は画面の経路の同じ名前の値で埋める
+- **一覧の絞り込みの入力** (`binding.kind = "queryParam"`、`path` = 問い合わせの名前。省くと項目の ID): 入力欄を出し、値を画面の URL の問い合わせ (`?cardId=…`) に持つ。画面を開いたとき・読み直し・絞り込みを確定したときに、読むアクションへ同じ名前の問い合わせとして渡す (空の欄は付けない)。URL に持つので、再読み込み・戻る・リンクの共有で条件が残る
+  - React / Next: `useSearchParams` で初期値を読み、確定 (`search-panel` の送信・Enter) で `router.replace('?…')` してから読み直す。型は画面項目の型で変換する (整数は `Number`・日時は ISO の文字列)
+  - Thymeleaf: `search-panel` を `<form method="get">` にし、Controller の `@RequestParam(required = false)` で受けてサービスへ渡す
+- **行の選択** (`presentation.selection = "single"`): 一覧の各行に選ぶ印 (ラジオ・行の押下) を付け、選んだ行を画面の状態に持つ。同じ画面のボタンのイベントの `@self.row.<道>` は、その行の値。行が選ばれていない間は、そのボタンを押せなくする。読み直しのあとは、同じ id の行を選んだままにする (無くなったら選択を外す)。行を選べる一覧が 2 つ以上あるときの `@self.row` は決まらない (点検が警告する。生成しない)
+- **行のリンク** (`presentation.rowLink`): 行き先の画面 (`screenRef`) の道 (`path`) に `params` の値を入れたリンク (`<Link href>` / `<a th:href>`)。`params` の名前が行き先の道の `:名前` (Next.js の `[名前]` も) ならそこへ `encodeURIComponent` して入れ、道に無い名前は問い合わせの文字列 (`?名前=値`) にする。行き先の道の引数で `params` に無いものは、この画面の経路の同じ名前の値を使う。`column` があればその列のセルの文字をリンクにし、無ければ行全体を押せるようにする (最初の列の文字をリンクにして、キーボードでも辿れるようにする)。行の選択と両方あるときは、リンクの文字の押下はリンク、ほかの所の押下は選択
+- **部品のリンクの引数** (`props.params`。`link` / `button` の `screenRef` に付く): 行のリンクと同じ作り方で href を作る。行き先の道の引数が `params` にも、この画面の経路にも無いときは、仮の値 (`1` など) を入れて生成**しない**。点検 (`link-param-missing`) を最終レポートに挙げる
+- **幅ごとの出し分け** (`props.hideOn`): その幅では部品を出さない。幅の区切りは narrow < 768px ≤ medium < 1024px ≤ wide (Bootstrap は lg が 992px なので、medium / wide の境は 992px で読み替える)
+  | hideOn | Tailwind | Bootstrap |
+  |---|---|---|
+  | `["narrow"]` | `hidden md:block` | `d-none d-md-block` |
+  | `["medium"]` | `md:hidden lg:block` | `d-md-none d-lg-block` |
+  | `["wide"]` | `lg:hidden` | `d-lg-none` |
+  | `["narrow","medium"]` | `hidden lg:block` | `d-none d-lg-block` |
+  | `["medium","wide"]` | `md:hidden` | `d-md-none` |
+  | `["narrow","wide"]` | `hidden md:block lg:hidden` | `d-none d-md-block d-lg-none` |
+
+  `block` は部品の表示の形 (`flex` / `grid` / `table` など) に合わせる。隠すのは見た目だけで、権限の代わりにしない (隠した操作も、サーバの権限の確かめはそのまま)
+- 生成しない所は、仮の値で埋めずに最終レポートに挙げる: 渡せないリンクの引数・決まらない `@self.row`・読むアクションの入力に無い絞り込みの名前 (点検の `filter-unknown-input`)
+
 ### layout (業務部品の木) → 画面構造 (layout がある画面ではこちらが一次情報)
 
 Screen JSON に `layout` がある場合、画面の構造はこれに従う。仕様: [docs/spec/screen-layout.md](../../docs/spec/screen-layout.md)。

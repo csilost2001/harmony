@@ -1,0 +1,277 @@
+/**
+ * 一覧と画面のつながりの形と点検 (#1650)。
+ *
+ * - 一覧の絞り込みの入力: 画面項目の `binding.kind = "queryParam"` (path = 一覧を読むアクションの入力の名前)
+ * - 行の選択: 一覧の画面項目の `presentation.selection = "single"`。ボタンの `@self.row.*` は、この行
+ * - 行のリンク: 一覧の画面項目の `presentation.rowLink` (行き先の画面・引数・リンクにする列)
+ * - リンクの引数: リンク / ボタンの部品の `props.params` (行き先の道の `:名前` / `[名前]` に入れる値。道に無い名前は問い合わせの文字列)
+ * - 幅ごとの出し分け: 部品の `props.hideOn` (narrow / medium / wide)
+ *
+ * 値の書き方は画面の流しの問い合わせ (screen-layout.md §6.3 (d)) とそろえる:
+ * 定数・`@route.<この画面の経路の名前>`・`@item.<画面項目>`。行のリンクだけ `@row.<行の中の道>` も使える。
+ *
+ * 仕様: docs/spec/screen-layout.md §6.4
+ */
+import { walkLayout, type LayoutNode } from "./screenLayout.js";
+
+export type WidthClass = "narrow" | "medium" | "wide";
+export const WIDTH_CLASSES: readonly WidthClass[] = ["narrow", "medium", "wide"];
+export const WIDTH_CLASS_LABELS: Record<WidthClass, string> = {
+  narrow: "狭い (スマホ。768px 未満)",
+  medium: "中 (タブレット。768〜1023px)",
+  wide: "広い (1024px 以上)",
+};
+
+/** 一覧の行のリンク */
+export interface RowLink {
+  /** 行き先の画面 */
+  screenRef: string;
+  /** 行き先の道の `:名前` / `[名前]` に入れる値 (道に無い名前は問い合わせの文字列) */
+  params?: Record<string, string>;
+  /** リンクにする列 (presentation.columns[].id)。省くと行全体 (と最初の列) */
+  column?: string;
+}
+
+export type ScreenSelection = "none" | "single";
+
+export interface NavProblem {
+  severity: "warning" | "info";
+  code: "link-param-missing" | "nav-bad-value" | "nav-unknown-screen" | "params-without-screen" | "hidden-everywhere"
+    | "row-link-bad-column" | "row-not-list" | "row-ref-ambiguous" | "filter-unknown-input" | "load-input-missing";
+  message: string;
+  nodeId?: string;
+  itemId?: string;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const PARAM_NAME = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+const LIST_KINDS = new Set(["table", "list"]);
+
+/** 画面の道の引数の名前。Harmony の `:名前` と、Next.js の書き方 `[名前]` / `[...名前]` の両方を読む */
+export function screenPathParams(path: unknown): string[] {
+  if (typeof path !== "string") return [];
+  const out: string[] = [];
+  for (const m of path.matchAll(/:([A-Za-z_][A-Za-z0-9_]*)|\[(?:\.\.\.)?([A-Za-z_][A-Za-z0-9_]*)\]/g)) {
+    const n = m[1] ?? m[2];
+    if (!out.includes(n)) out.push(n);
+  }
+  return out;
+}
+
+/** 値の参照の読み方。`@` で始まらないものは定数 */
+export function navValueRef(v: string): { kind: "route" | "item" | "row" | "const" | "unknown"; name: string } {
+  if (!v.startsWith("@")) return { kind: "const", name: v };
+  const m = /^@(route|item|row)\.([A-Za-z_][A-Za-z0-9_.]*)$/.exec(v);
+  if (m) return { kind: m[1] as "route" | "item" | "row", name: m[2] };
+  return { kind: "unknown", name: v };
+}
+
+/**
+ * 行き先の道へ値を入れた href を作る (生成の見本・試験用)。道の引数は `encodeURIComponent` で埋め、
+ * 道に無い名前は問い合わせの文字列にする。値が null / undefined の問い合わせは付けない
+ */
+export function buildScreenHref(targetPath: string, values: Readonly<Record<string, unknown>>): string {
+  const used = new Set<string>();
+  const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v));
+  let path = targetPath.replace(/:([A-Za-z_][A-Za-z0-9_]*)|\[(?:\.\.\.)?([A-Za-z_][A-Za-z0-9_]*)\]/g, (all, a: string | undefined, b: string | undefined) => {
+    const n = (a ?? b) as string;
+    used.add(n);
+    const v = values[n];
+    return v === undefined || v === null ? all : encodeURIComponent(str(v));
+  });
+  const q = Object.entries(values).filter(([k, v]) => !used.has(k) && v !== undefined && v !== null);
+  if (q.length) path += `?${q.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(str(v))}`).join("&")}`;
+  return path;
+}
+
+export interface NavScreenLike {
+  id: string;
+  name?: string;
+  path?: string;
+  items?: ReadonlyArray<{
+    id: string;
+    label?: unknown;
+    binding?: { kind?: string; path?: string; processFlowId?: string };
+    presentation?: { kind?: string; columns?: ReadonlyArray<{ id: string }>; selection?: unknown; rowLink?: unknown };
+    events?: ReadonlyArray<{ argumentMapping?: Record<string, unknown> }>;
+    nonVisual?: boolean;
+    direction?: string;
+  }>;
+  layout?: { nodes: LayoutNode[] };
+}
+
+/** 一覧の行のリンク・選択・部品のリンクの引数・幅ごとの出し分けの点検 (処理フローを要らないもの) */
+export function screenNavProblems(screen: NavScreenLike, screens: ReadonlyArray<{ id: string; name?: string; path?: string }>): NavProblem[] {
+  const out: NavProblem[] = [];
+  const byId = new Map(screens.map((s) => [s.id, s] as const));
+  const routeNames = screenPathParams(screen.path);
+  const items = screen.items ?? [];
+  const itemIds = new Set(items.map((i) => i.id));
+
+  /** 引数 (名前 → 値) の点検。where は文言の頭 (「部品「x」のリンク」など) */
+  const checkParams = (params: unknown, targetId: string | undefined, where: string, allowRow: boolean, at: { nodeId?: string; itemId?: string }): void => {
+    const p = isRecord(params) ? params : {};
+    for (const [k, raw] of Object.entries(p)) {
+      if (!PARAM_NAME.test(k)) { out.push({ severity: "warning", code: "nav-bad-value", ...at, message: `${where}の引数の名前「${k}」は使えません (英字・数字・_ . -)` }); continue; }
+      const v = typeof raw === "string" ? raw : "";
+      if (!v.trim()) { out.push({ severity: "warning", code: "nav-bad-value", ...at, message: `${where}の引数「${k}」の値が空です` }); continue; }
+      const r = navValueRef(v);
+      if (r.kind === "route" && !routeNames.includes(r.name)) out.push({ severity: "warning", code: "nav-bad-value", ...at, message: `${where}の引数「${k}」の ${v} が、この画面の経路 (${screen.path ?? "なし"}) にありません` });
+      else if (r.kind === "item" && !itemIds.has(r.name.split(".")[0])) out.push({ severity: "warning", code: "nav-bad-value", ...at, message: `${where}の引数「${k}」の画面項目「${r.name}」がありません` });
+      else if (r.kind === "row" && !allowRow) out.push({ severity: "warning", code: "nav-bad-value", ...at, message: `${where}の引数「${k}」の ${v} は、一覧の行のリンクでだけ使えます` });
+      else if (r.kind === "unknown") {
+        const hint = /^@inputs\.([A-Za-z_]\w*)$/.exec(v);
+        out.push({ severity: "warning", code: "nav-bad-value", ...at, message: hint
+          ? `${where}の引数「${k}」の ${v} は画面では使えません。画面の経路の値は @route.${hint[1]} と書きます (@inputs は処理フローの式)`
+          : `${where}の引数「${k}」の値 ${v} は読めません (定数・@route.<経路の名前>・@item.<画面項目>${allowRow ? "・@row.<行の中の道>" : ""})` });
+      }
+    }
+    if (!targetId) return;
+    const target = byId.get(targetId);
+    if (!target) { out.push({ severity: "warning", code: "nav-unknown-screen", ...at, message: `${where}の行き先の画面「${targetId}」がありません` }); return; }
+    for (const n of screenPathParams(target.path)) {
+      if (Object.hasOwn(p, n) || routeNames.includes(n)) continue;
+      out.push({ severity: "warning", code: "link-param-missing", ...at,
+        message: `${where}の行き先「${target.name ?? target.id}」(${target.path}) の「${n}」に渡す値がありません。引数 (params) に書くか、この画面の経路に同じ名前を持たせてください` });
+    }
+  };
+
+  if (screen.layout) {
+    walkLayout(screen.layout.nodes, (n) => {
+      const props = (n.props ?? {}) as Record<string, unknown>;
+      const where = `部品「${n.id}」`;
+      const ref = typeof props.screenRef === "string" ? props.screenRef : "";
+      if (props.params !== undefined && !ref) {
+        out.push({ severity: "warning", code: "params-without-screen", nodeId: n.id, message: `${where}に引数 (params) がありますが、行き先の画面 (screenRef) がありません` });
+      } else if (ref) {
+        // 行き先の有無は部品の点検 (missing-screen) が見る。差し込み口 ({{…}}) は独自部品の展開のあとの値なので、道の引数はここでは見ない
+        const known = !ref.startsWith("{{") && byId.has(ref);
+        checkParams(props.params, known ? ref : undefined, where, false, { nodeId: n.id });
+      }
+      if (Array.isArray(props.hideOn)) {
+        const set = new Set(props.hideOn.filter((x): x is WidthClass => WIDTH_CLASSES.includes(x as WidthClass)));
+        if (set.size === WIDTH_CLASSES.length) out.push({ severity: "warning", code: "hidden-everywhere", nodeId: n.id, message: `${where}は、どの幅でも隠れます (hideOn にすべての幅)。画面に出さないなら部品を消すか、画面項目を「画面に表示しない」にしてください` });
+      }
+    });
+  }
+
+  // 一覧の行の選択・行のリンク
+  const selectable: string[] = [];
+  for (const it of items) {
+    const pr = it.presentation;
+    if (!pr) continue;
+    const isList = LIST_KINDS.has(pr.kind ?? "");
+    const where = `一覧「${it.id}」`;
+    if (pr.selection === "single") {
+      if (isList) selectable.push(it.id);
+      else out.push({ severity: "warning", code: "row-not-list", itemId: it.id, message: `項目「${it.id}」は一覧 (表示形態 table / list) ではないので、行を選べません (presentation.selection)` });
+    }
+    if (pr.rowLink !== undefined) {
+      if (!isList) { out.push({ severity: "warning", code: "row-not-list", itemId: it.id, message: `項目「${it.id}」は一覧 (表示形態 table / list) ではないので、行のリンクを持てません (presentation.rowLink)` }); continue; }
+      const rl = isRecord(pr.rowLink) ? pr.rowLink : {};
+      const target = typeof rl.screenRef === "string" ? rl.screenRef : "";
+      checkParams(rl.params, target || undefined, `${where}の行のリンク`, true, { itemId: it.id });
+      if (!target) out.push({ severity: "warning", code: "nav-unknown-screen", itemId: it.id, message: `${where}の行のリンクに、行き先の画面 (screenRef) がありません` });
+      if (typeof rl.column === "string" && pr.columns?.length && !pr.columns.some((c) => c.id === rl.column)) {
+        out.push({ severity: "warning", code: "row-link-bad-column", itemId: it.id, message: `${where}の行のリンクにする列「${rl.column}」が、一覧の列 (presentation.columns) にありません` });
+      }
+    }
+  }
+  // ボタンの `@self.row.*` が、どの一覧の行か決まるか (一覧そのもののイベントは、その一覧の行)
+  for (const it of items) {
+    if (LIST_KINDS.has(it.presentation?.kind ?? "")) continue;
+    const usesRow = (it.events ?? []).some((e) => Object.values(e.argumentMapping ?? {}).some((v) => typeof v === "string" && v.includes("@self.row")));
+    if (!usesRow) continue;
+    if (selectable.length === 1) continue;
+    out.push({ severity: "warning", code: "row-ref-ambiguous", itemId: it.id, message: selectable.length === 0
+      ? `項目「${it.id}」のイベントが選んだ行 (@self.row) を使いますが、行を選べる一覧 (presentation.selection = single) がこの画面にありません`
+      : `項目「${it.id}」のイベントが選んだ行 (@self.row) を使いますが、行を選べる一覧が ${selectable.length} つあり (${selectable.join("・")})、どれの行か決まりません` });
+  }
+  return out;
+}
+
+export interface NavFlowLike {
+  meta: { id: string; name?: string };
+  actions?: ReadonlyArray<{ id?: string; trigger?: unknown; inputs?: ReadonlyArray<{ name: string; required?: boolean }> }>;
+}
+
+/** 画面を開いたときに読むアクション: 画面項目が結びつく処理フロー (binding.kind = flowVariable) の、trigger が load のアクション (無ければ最初のアクション) */
+export function screenLoadActions(screen: NavScreenLike, flows: readonly NavFlowLike[]): Array<{ flow: NavFlowLike; action: NonNullable<NavFlowLike["actions"]>[number] }> {
+  const ids = new Set<string>();
+  for (const it of screen.items ?? []) if (it.binding?.kind === "flowVariable" && it.binding.processFlowId) ids.add(it.binding.processFlowId);
+  const out: Array<{ flow: NavFlowLike; action: NonNullable<NavFlowLike["actions"]>[number] }> = [];
+  for (const id of ids) {
+    const f = flows.find((x) => x.meta.id === id);
+    const acts = f?.actions ?? [];
+    if (!f || !acts.length) continue;
+    const loads = acts.filter((a) => a.trigger === "load");
+    for (const a of loads.length ? loads : [acts[0]]) out.push({ flow: f, action: a });
+  }
+  return out;
+}
+
+/** 一覧の絞り込みの入力 (queryParam の画面項目) と、画面を開いたときに読むアクションの入力の突き合わせ */
+export function screenFilterProblems(screen: NavScreenLike, flows: readonly NavFlowLike[]): NavProblem[] {
+  const out: NavProblem[] = [];
+  const loads = screenLoadActions(screen, flows);
+  if (!loads.length) return out;
+  const routeNames = screenPathParams(screen.path);
+  const filters = (screen.items ?? []).filter((i) => i.binding?.kind === "queryParam");
+  const filterName = (i: (typeof filters)[number]): string => i.binding?.path || i.id;
+  const inputNames = new Set(loads.flatMap((l) => (l.action.inputs ?? []).map((x) => x.name)));
+  for (const f of filters) {
+    const n = filterName(f);
+    if (!inputNames.has(n)) out.push({ severity: "warning", code: "filter-unknown-input", itemId: f.id,
+      message: `絞り込みの入力「${f.id}」(問い合わせの名前「${n}」) を受け取る入力が、画面を開いたときに読むアクション (${loads.map((l) => `${l.flow.meta.id}/${l.action.id ?? "?"}`).join("・")}) にありません` });
+  }
+  const supplied = new Set([...routeNames, ...filters.map(filterName)]);
+  for (const l of loads) {
+    for (const inp of l.action.inputs ?? []) {
+      if (!inp.required || supplied.has(inp.name)) continue;
+      out.push({ severity: "warning", code: "load-input-missing",
+        message: `画面を開いたときに読むアクション ${l.flow.meta.id}/${l.action.id ?? "?"} の必須の入力「${inp.name}」を、この画面が渡せません (画面の経路の :${inp.name} か、問い合わせの名前「${inp.name}」の絞り込みの入力 (binding.kind = queryParam) を置いてください)` });
+    }
+  }
+  return out;
+}
+
+/** 画面項目の改名に、リンクの引数・行のリンクの `@item.<旧>` を追従させる (画面の原本を新しく返す) */
+export function renameNavItemRefs<T extends { items?: unknown; layout?: unknown }>(screen: T, oldId: string, newId: string): { screen: T; count: number } {
+  let count = 0;
+  const re = new RegExp(`^@item\\.${oldId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|\\.)`);
+  const fix = (params: unknown): unknown => {
+    if (!isRecord(params)) return params;
+    let changed = false;
+    const next = Object.fromEntries(Object.entries(params).map(([k, v]) => {
+      if (typeof v === "string" && re.test(v)) { changed = true; count++; return [k, v.replace(re, `@item.${newId}`)]; }
+      return [k, v];
+    }));
+    return changed ? next : params;
+  };
+  const walk = (nodes: unknown): unknown => Array.isArray(nodes) ? nodes.map((n) => {
+    if (!isRecord(n)) return n;
+    let m: Record<string, unknown> = n;
+    if (isRecord(n.props) && n.props.params !== undefined) {
+      const p = fix(n.props.params);
+      if (p !== n.props.params) m = { ...m, props: { ...n.props, params: p } };
+    }
+    if (Array.isArray(n.children)) { const c = walk(n.children); if (c !== n.children) m = { ...m, children: c }; }
+    return m;
+  }) : nodes;
+  let next: T = screen;
+  if (isRecord(screen.layout) && Array.isArray(screen.layout.nodes)) {
+    const before = count;
+    const nodes = walk(screen.layout.nodes);
+    if (count > before) next = { ...next, layout: { ...screen.layout, nodes } };
+  }
+  if (Array.isArray(screen.items)) {
+    const before = count;
+    const items = screen.items.map((it: unknown) => {
+      if (!isRecord(it) || !isRecord(it.presentation) || !isRecord(it.presentation.rowLink)) return it;
+      const p = fix(it.presentation.rowLink.params);
+      return p === it.presentation.rowLink.params ? it : { ...it, presentation: { ...it.presentation, rowLink: { ...it.presentation.rowLink, params: p } } };
+    });
+    if (count > before) next = { ...next, items };
+  }
+  return { screen: next, count };
+}
