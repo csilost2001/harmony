@@ -11,7 +11,7 @@
 | `statemachine/Invalid<Name>CreateStateSettingException.java` (#1644、設定の値を使う INSERT があるとき) | `@ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)` (500)。`code` は `INVALID_CREATE_STATE_SETTING`。設定の誤りなので利用者の入力のせいにしない |
 | `statemachine/<Name>Store.java` (`stateColumn` があるとき) | `@Service`。`@Transactional public Transition transition(<主キーの型> id, <Name> to)` (版を持つ表では `boolean bumpVersion` を足し、2 引数の形は `true` で呼ぶ): 読む (無ければ 404 の例外) → `assertTransition` → 条件つき更新 → 0 行なら 409 |
 | `statemachine/<Name>TransitionService.java` (`stateColumn` があるとき) | `perform(id, from, to, inputs)`。処理フローのある遷移はその Service を呼び、無い遷移は store |
-| `statemachine/<Name>Guards.java` (#1646、`guardExpression` のある遷移があるとき。方針だけ) | `Map<String, Guard>` (キーは `<from>><to>`)。`Guard` は `expression`・読むカラム・`Predicate<GuardContext>`。式は `npm run export:state-machine` の `ts` を Java に直す (`===` は `Objects.equals`、`?.` は null の確かめ)。偽なら `<Name>GuardFailedException` (409、`code` は `TRANSITION_GUARD_FAILED`)。store が `assertTransition` のあと、更新の前に呼ぶ (NestJS の「条件の式」と同じ) |
+| `statemachine/<Name>Guards.java` (#1646、`guardExpression` のある遷移があるとき。方針だけ) | `Map<String, Guard>` (キーは `<from>><to>`)。`Guard` は `expression`・読むカラム・`Predicate<GuardContext>`。式は `npm run export:state-machine` の `ts` を Java に直す (`?.` は null の確かめ)。**数の比べ方** (#1677): 行の数の列 (`rowColumnSpecs[].kind` が integer / number)・数のリテラル・数の設定は、すべて `BigDecimal` にそろえて `compareTo` で比べる (`==` は `compareTo(...) == 0`。`Objects.equals(5L, 5)` は偽になるので数には使わない)。数でない値どうしの `==` は `Objects.equals`、null との `==` は `== null`。先の判定は `assertCanTransition` (NestJS の「判定する所」と同じ)。偽なら `<Name>GuardFailedException` (409、`code` は `TRANSITION_GUARD_FAILED`)。store が `assertTransition` のあと、更新の前に呼ぶ (NestJS の「条件の式」と同じ) |
 
 ## 条件つき更新 (Repository に足すメソッド)
 

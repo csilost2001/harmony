@@ -48,7 +48,7 @@ ProcessFlow の `actions[]` 全体を 1 つの `@Injectable` Service クラス�
 
 `<model>` は Prisma client のプロパティ名 (`PRISMA_SCHEMA.md` の規則。`posts` → `post`)。transactionScope の中では `this.prisma` ではなく `tx` を使う。
 
-**状態遷移の状態のカラムを変える UPDATE** (`state-machine` の `stateColumn` の表とカラムを `SET` する工程) は、状態のカラムを ORM の update で書かず、`await this.<name>Store.transition(<id>, '<to>', tx)` を通す (TypeORM でも同じ。他の `SET`・`CASE`・状態や版の条件がある UPDATE の写し方は `STATE_MACHINE.md`「処理フローの UPDATE も、store を通す」)。
+**状態遷移の状態のカラムを変える UPDATE** (`state-machine` の `stateColumn` の表とカラムを `SET` する工程) は、状態のカラムを ORM の update で書かず、`await this.<name>Store.transition(<id>, '<to>', tx, { identity: ctx.identity })` を通す (遷移の `processFlowId` の処理フローなら `inputs: dto` も。条件の式が読む値。#1646 / #1677)。遷移に条件の式があり、`npm run export:state-machine` の `flowInputs[].precheck` が出る処理フローは、その `beforeStepId` の工程の直前で `await this.<name>Store.assertCanTransition(...)` を呼ぶ (外への副作用の前に確かめる) (TypeORM でも同じ。他の `SET`・`CASE`・状態や版の条件がある UPDATE の写し方は `STATE_MACHINE.md`「処理フローの UPDATE も、store を通す」)。
 
 #### BigInt の列の扱い (Prisma。`techStack.database.type` が `postgresql` / `mysql` のとき)
 

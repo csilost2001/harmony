@@ -261,7 +261,7 @@ category: schema
 
 | 参照 | 値 | 例 |
 |---|---|---|
-| `@row.<カラム>` | 状態の表 (`stateColumn.tableId`) の今の行 (物理名か列の id)。更新の直前の値 (同じトランザクションで先に変えた他の欄を含む)。`stateColumn` が要る | `@row.title != null && @row.title.trim() != ''` |
+| `@row.<カラム>` | 状態の表 (`stateColumn.tableId`) の今の行。**物理名で書く** (列の id で書くと点検が error。#1677)。更新の直前の値 (同じトランザクションで先に変えた他の欄を含む)。数の列 (INT・BIGINT・DECIMAL など) は number として比べる (ORM や DB の値の形によらない)。`stateColumn` が要る | `@row.title != null && @row.title.trim() != ''` |
 | `@setting.<名前>` | 設定 (式の言葉 §4.5。名前はキーから作る) | `@row.review_rounds <= @setting.reviewMaxRounds` |
 | `@identity.<名前>` | 呼び出し元 (式の言葉 §6.6 の `kind`・`sub`・`role`・`scopes`・`via`・`claims.<名前>`)。ジョブからは `role` が null | `['operator', 'admin'].includes(@identity.role)` |
 | `@inputs.<名前>` | 遷移を起こす処理フロー (`processFlowId`・`actionId`) の入力。`processFlowId` が要る | `@inputs.reason != null` |
@@ -272,8 +272,12 @@ category: schema
   - 件数を数える・集める問い合わせ (例: 「空きの条件をすべて満たす」= 動いているセッションの数)
   - 外の相手への問い合わせ・時間のかかる判定
   - 言葉の条件の一部だけが書けるなら、その部分を式にし、残りを言葉のまま処理フローで確かめる (式は必要条件)
-- 判定する所: 生成のコードは、状態のカラムを変える唯一の入口 (store) で、読んだ行で判定する。偽なら更新せずに 409 `TRANSITION_GUARD_FAILED`。式が読む `@identity` / `@inputs` / `@setting` を呼び手が渡していなければ 500 `GUARD_CONTEXT_MISSING` (偽とみなすと、否定の形の式が通るため)
-- 点検: 読めない式・読めない参照・表に無いカラム・`processFlowId` の無い遷移の `@inputs`・処理フローの入力に無い名前は warning。設定の目録に無い `@setting.*` は warning (処理フローの式と同じ)。言葉の `guard` だけで、処理フローも式も無い遷移は info (「確かめる所がありません」)。式のある遷移は「条件なしの遷移が複数」に数えない
+- 判定する所: 生成のコードは、状態のカラムを変える唯一の入口 (store) で、読んだ行で判定する。偽なら更新せずに 409 `TRANSITION_GUARD_FAILED`。式が読む `@identity` / `@inputs` を呼び手が渡していなければ 500 `GUARD_CONTEXT_MISSING` (偽とみなすと、否定の形の式が通るため)。`@setting` は store が設定から読む
+- **外への副作用の前の先の判定** (#1677): 遷移を起こす処理フローに、状態の更新より前の外への副作用 (外部システム・出来事・ほかの処理の呼び出し・AI・DB の書き込み) があると、store の判定で偽になってもトランザクションしか戻らず、外への指示は残る。そこで生成のコードは、最初の副作用の工程の前で、同じ判定を先に行う (状態は変えない)。どこで行うかは `npm run export:state-machine` の `flowInputs[].precheck` が決める。先に判定できない (主キーの入力が無い・状態に入れる値が CASE などで決まらない) ときは、点検が warning を出す
+- 競合: store は条件つき更新の `WHERE` に、状態と、式が読んだ列の読んだ値を入れる。読んだあとに別の要求が変えていれば 409 `CONCURRENT_UPDATE`
+- 複数の行をまとめて変える処理で 1 行でも式が偽なら、トランザクション全体を戻す (止める)。周回のジョブで合わない行を飛ばしたいときは、同じ条件を SQL の `WHERE` にも書く
+- 式の値の決まり: `?.` の先や無い値は「値が無い」(null と同じ)。`null` と比べる `==` / `!=` は、値が無いことを確かめる。ほかの `==` は型を変えずに比べるので、**値が無いものどうし** (`@row.a == @row.b` で両方 null) は真になり、`!@row.tags.includes('x')` は `tags` が null だと真になる (素通りする側)。値が無いときに通したくない式は、`@row.tags != null && …` と書く。日時どうしの `==` はいつも偽になる (`<` `>` は比べられる)
+- 点検: 読めない式・読めない参照・表に無いカラム・列の id で書いた `@row`・`processFlowId` の無い遷移の `@inputs`・処理フローの入力に無い名前は **error** (生成できない。#1677)。設定の目録に無い `@setting.*` は warning (処理フローの式と同じ。文字のリテラルの中は数えない)。同じ元と先の遷移が複数・外への副作用の前に先に判定できない処理フローは warning。言葉の `guard` だけで、処理フローも式も無い遷移は info (「確かめる所がありません」)。式のある遷移は「条件なしの遷移が複数」に数えない
 - 画面: 汎用定義の状態遷移の「遷移」の表に「条件の式」の列 (言葉の「条件」の隣)
 - 設計書: 遷移の「条件」の欄に、言葉の下に式。図 (Mermaid) は言葉が無いときに式を出す
 - 生成: 式からコードへの写しは `npm run export:state-machine -- <workspace>` が決まった形で作る (AI が書き写さない)。ai-skills/generate-code/templates/backend/typescript-nestjs/STATE_MACHINE.md「条件の式」

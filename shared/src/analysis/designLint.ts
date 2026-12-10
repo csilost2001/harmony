@@ -18,6 +18,7 @@
  *
  * 純粋関数で、書き込まない。仕様: docs/spec/design-check.md
  */
+import { analyzeGuardExpression } from "../stateMachineGen.js";
 import type { DesignDocInput, DocIssue, DocTable } from "../designDocument.js";
 import type { FlowStep } from "../flowStructure.js";
 import { stepChildLists } from "../flowWords.js";
@@ -351,7 +352,12 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
     for (const g of input.genericDefinitions ?? []) {
       if (g.kind !== "state-machine" || !Array.isArray(g.transitions)) continue;
       const used = new Set<string>();
-      for (const t of g.transitions as unknown[]) if (isRecord(t) && typeof t.guardExpression === "string") for (const m of t.guardExpression.matchAll(/@setting\.([A-Za-z_]\w*)/g)) used.add(m[1]);
+      // 式を読んで数える (文字のリテラルの中の「@setting.x」は数えない。#1677)
+      for (const t of g.transitions as unknown[]) {
+        if (!isRecord(t) || typeof t.guardExpression !== "string") continue;
+        const a = analyzeGuardExpression(t.guardExpression);
+        if (a.ok) for (const n of a.settings) used.add(n);
+      }
       for (const name of used) {
         if (catalog.has(name)) continue;
         const near = keys.find((k) => squash(k).endsWith(squash(name)) || squash(name).endsWith(squash(k)));

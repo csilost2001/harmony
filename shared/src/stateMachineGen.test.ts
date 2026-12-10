@@ -125,6 +125,7 @@ describe("状態遷移の生成の材料 (#1646)", () => {
       transitions: [{ from: "Draft", to: "Ready" }, { from: "Ready", to: "Draft" }],
       idInput: "id", toInput: "to",
       callerInputs: [{ name: "version", required: true }, { name: "reason", required: false }],
+      precheck: null,
       notes: [],
     }]);
   });
@@ -185,7 +186,7 @@ describe("レビューの指摘 (#1677)", () => {
     const byCase = { ...sideFlow, actions: [{ ...sideFlow.actions[0], steps: [sideFlow.actions[0].steps[1], { id: "s3", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE orders SET status = CASE WHEN 1 = 1 THEN 'shipped' END WHERE id = @inputs.orderId" }] }] };
     const pc = mk([{ from: "a", to: "shipped", trigger: "t", processFlowId: "ship", guardExpression: "@row.addr != null" }], [byCase]).flowInputs[0];
     expect(pc.precheck).toBeNull();
-    expect(pc.notes.join()).toContain("外への副作用 (s2) の前に、条件の式を先に確かめられません");
+    expect(pc.notes.join()).toContain("外への副作用 (s2a) の前に、条件の式を先に確かめられません");
   });
 
   it("6: 同じ元 → 先の遷移が 2 つあり、どちらかに式があれば、判定の鍵がぶつかるのでエラー", () => {

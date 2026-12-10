@@ -4,6 +4,7 @@
  * この file は設計から機械的に写したもの。状態・遷移を変えるときは、設計 (状態遷移) を直して生成し直す。
  */
 import { ConflictException, InternalServerErrorException, UnprocessableEntityException } from '@nestjs/common';
+import { guardNumber } from '../common/guard-values';
 
 export const ORDER_STATUSES = ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
@@ -35,7 +36,7 @@ export interface OrderStatusTransition {
 }
 
 export const ORDER_STATUS_TRANSITIONS: readonly OrderStatusTransition[] = [
-  { from: 'pending', to: 'confirmed', trigger: '注文を確認する', guard: '在庫が引き当て済み' },
+  { from: 'pending', to: 'confirmed', trigger: '注文を確認する', guard: '在庫が引き当て済み。金額が 0 より大きい', guardExpression: "@row.total_amount > 0" },
   { from: 'confirmed', to: 'shipped', trigger: '配送を指示する', guard: '届け先がある', guardExpression: "@row.shipping_address != null && @row.shipping_address.trim() != ''", processFlowId: 'shipment-dispatch', actionId: 'act-001' },
   { from: 'pending', to: 'shipped', trigger: '配送を指示する', guard: '確認を待たずに出荷する (配送指示は、注文済み・確認済みのどちらからでもできる)。届け先がある', guardExpression: "@row.shipping_address != null && @row.shipping_address.trim() != ''", processFlowId: 'shipment-dispatch', actionId: 'act-001' },
   { from: 'shipped', to: 'delivered', trigger: '配達完了を受け取る' },
@@ -103,8 +104,12 @@ export function assertOrderStatusCreatable(value: string, source: 'input' | 'set
 
 // ───────── 遷移の条件の式 (#1646) ─────────
 // 式は設計 (transitions[].guardExpression) のまま、test は `npm run export:state-machine` の ts をそのまま写す (手で書き換えない)。
+// 式が 1 つも無い状態遷移でも、ORDER_STATUS_GUARDS は空の {} で作る (store の形をそろえる)。
 
-/** 条件の式が読む値。row は状態の表の今の行 (同じトランザクションで先に変えた欄を含む)。setting / identity / inputs は、式が読むときだけ要る */
+/**
+ * 条件の式が読む値。row は状態の表の行を orderStatusGuardRow でそろえたもの (鍵は物理名・数の列は number)。
+ * setting は store が設定の部品から読む (OrderStatus の式は読まない)。identity / inputs は呼び手が渡す
+ */
 export interface OrderStatusGuardContext {
   row: Readonly<Record<string, unknown>>;
   setting?: Readonly<Record<string, unknown>>;
@@ -114,7 +119,7 @@ export interface OrderStatusGuardContext {
 
 interface OrderStatusGuard {
   expression: string;
-  /** 式が読む、状態の表のカラム (store が行と一緒に読む) */
+  /** 式が読む、状態の表のカラム (物理名) */
   columns: readonly string[];
   /** 式が読む、行のほかの値 (無ければ判定せずに 500) */
   needs: readonly ('setting' | 'identity' | 'inputs')[];
@@ -122,8 +127,14 @@ interface OrderStatusGuard {
   test: (g: { row: Record<string, any>; setting: Record<string, any>; identity: Record<string, any>; inputs: Record<string, any> }) => unknown;
 }
 
-/** 条件の式のある遷移 (キーは `<from>><to>`) */
+/** 条件の式のある遷移 (キーは `<from>><to>`。同じ元と先の遷移は 1 つだけ = 点検が見る) */
 export const ORDER_STATUS_GUARDS: Readonly<Record<string, OrderStatusGuard>> = {
+  'pending>confirmed': {
+    expression: "@row.total_amount > 0",
+    columns: ['total_amount'],
+    needs: [],
+    test: (g) => g.row.total_amount > 0,
+  },
   'confirmed>shipped': {
     expression: "@row.shipping_address != null && @row.shipping_address.trim() != ''",
     columns: ['shipping_address'],
@@ -138,8 +149,19 @@ export const ORDER_STATUS_GUARDS: Readonly<Record<string, OrderStatusGuard>> = {
   },
 };
 
-/** store が状態と一緒に読むカラム (すべての条件の式の columns) */
-export const ORDER_STATUS_GUARD_COLUMNS = ['shipping_address'] as const;
+/** store が状態と一緒に読むカラム (すべての条件の式の columns。物理名) */
+export const ORDER_STATUS_GUARD_COLUMNS = ['total_amount', 'shipping_address'] as const;
+
+/**
+ * 行を、式に渡す形にそろえる (#1677 の M3)。鍵は物理名、数の列は number (export の rowColumnSpecs[].kind)。
+ * 引数は ORM の行 (Prisma のフィールド名 = 物理名。TypeORM ならプロパティ名 totalAmount / shippingAddress から読む)。そろえられない値は RangeError (500)
+ */
+export function orderStatusGuardRow(row: { total_amount?: unknown; shipping_address?: unknown }): Record<string, unknown> {
+  return {
+    total_amount: guardNumber(row.total_amount, 'total_amount'),
+    shipping_address: row.shipping_address,
+  };
+}
 
 /** 条件の式が偽 (409)。状態は変えない */
 export class OrderStatusGuardFailedError extends ConflictException {
@@ -163,18 +185,10 @@ export class OrderStatusGuardContextMissingError extends InternalServerErrorExce
   }
 }
 
-/** DB の値を、式の言葉の値にする (BIGINT は number、DECIMAL は number。日時はそのまま) */
-function guardValue(v: unknown): unknown {
-  if (typeof v === 'bigint') return Number(v);
-  if (v && typeof v === 'object' && typeof (v as { toNumber?: unknown }).toNumber === 'function') return (v as { toNumber(): number }).toNumber();
-  return v;
-}
-
-/** 遷移に条件の式があれば判定する。偽なら OrderStatusGuardFailedError (409)。式の無い遷移は何もしない */
+/** 遷移に条件の式があれば判定する。偽なら OrderStatusGuardFailedError (409)。式の無い遷移は何もしない。ctx.row は orderStatusGuardRow でそろえたもの */
 export function assertOrderStatusGuard(transition: OrderStatusTransition, ctx: OrderStatusGuardContext): void {
   const guard = ORDER_STATUS_GUARDS[`${transition.from}>${transition.to}`];
   if (!guard) return;
   for (const n of guard.needs) if (ctx[n] === undefined) throw new OrderStatusGuardContextMissingError(transition, n);
-  const row = Object.fromEntries(Object.entries(ctx.row).map(([k, v]) => [k, guardValue(v)]));
-  if (!guard.test({ row, setting: ctx.setting ?? {}, identity: ctx.identity ?? {}, inputs: ctx.inputs ?? {} })) throw new OrderStatusGuardFailedError(transition, guard.expression);
+  if (!guard.test({ row: { ...ctx.row }, setting: ctx.setting ?? {}, identity: ctx.identity ?? {}, inputs: ctx.inputs ?? {} })) throw new OrderStatusGuardFailedError(transition, guard.expression);
 }

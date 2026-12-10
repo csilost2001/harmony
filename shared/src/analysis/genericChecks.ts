@@ -53,7 +53,7 @@ export function checkGenericDefinitions(input: DesignDocInput): DocIssue[] {
     const sec = `${KIND_LABEL[g.kind]} ${g.name}`;
     const warn = (message: string): void => { out.push({ severity: "warning", section: sec, message }); };
     const info = (message: string): void => { out.push({ severity: "info", section: sec, message }); };
-    if (g.kind === "state-machine") checkStateMachine(g, warn, info, tableById, flowById, input);
+    if (g.kind === "state-machine") checkStateMachine(g, warn, info, tableById, flowById, input, (message) => { out.push({ severity: "error", section: sec, message }); });
     else if (g.kind === "seed-data") checkSeedData(g, warn, tableById);
     else if (g.kind === "requirement") checkRequirement(g, warn, info, flowById);
     else checkJob(g, warn, info);
@@ -88,7 +88,7 @@ function columnMatches(t: DocTable, key: string): boolean {
   return (t.columns ?? []).some((c) => c.id === key || c.physicalName === key);
 }
 
-function checkStateMachine(g: G, warn: Warn, info: Warn, tableById: Map<string, DocTable>, flowById: Map<string, DesignDocInput["flows"][number]>, input: DesignDocInput): void {
+function checkStateMachine(g: G, warn: Warn, info: Warn, tableById: Map<string, DocTable>, flowById: Map<string, DesignDocInput["flows"][number]>, input: DesignDocInput, error: Warn): void {
   const states = recs(g.states);
   const transitions = recs(g.transitions);
   const names = states.map((s) => str(s.name));
@@ -112,7 +112,14 @@ function checkStateMachine(g: G, warn: Warn, info: Warn, tableById: Map<string, 
   }
   // 条件の式 (#1646): 読めるか・表のカラムと処理フローの入力にあるか。言葉だけの条件で、確かめる所が無いもの
   const [plan] = buildStateMachinePlans({ ...input, genericDefinitions: [g] });
-  for (const gp of plan?.guards ?? []) for (const e of gp.errors) warn(`遷移「${gp.trigger}」(${gp.from} → ${gp.to}) の条件の式: ${e}`);
+  // 読めない式は生成できないので error (#1677)。元と先の重なりは下の warning で知らせる
+  for (const gp of plan?.guards ?? []) for (const e of gp.errors) if (!e.startsWith("同じ元と先")) error(`遷移「${gp.trigger}」(${gp.from} → ${gp.to}) の条件の式: ${e}`);
+  // 外への副作用のあとでしか条件の式を確かめられない処理フロー (#1677 の M1)
+  for (const fi of plan?.flowInputs ?? []) for (const n of fi.notes) if (n.startsWith("外への副作用")) warn(`処理フロー「${flowById.get(fi.processFlowId)?.meta.name ?? fi.processFlowId}」: ${n}`);
+  // 同じ元と先の遷移が複数あると、生成のコード (find(from, to)) がどれか 1 つしか引けない (#1677)
+  const byPair = new Map<string, string[]>();
+  for (const t of transitions) { const k = `${str(t.from)}\u0000${str(t.to)}`; byPair.set(k, [...(byPair.get(k) ?? []), str(t.trigger)]); }
+  for (const [k, triggers] of byPair) if (triggers.length > 1) { const [from, to] = k.split("\u0000"); warn(`状態「${from}」から「${to}」への遷移が ${triggers.length} つあります (契機: ${triggers.join("・")})。生成のコードは元と先で遷移を引くので、1 つにまとめてください`); }
   for (const t of transitions) {
     if (str(t.guard) && !str(t.guardExpression) && !str(t.processFlowId)) info(`遷移「${str(t.trigger)}」(${str(t.from)} → ${str(t.to)}) の条件「${str(t.guard)}」を確かめる所がありません (処理フローが無く、式 (guardExpression) もありません)。行の値・設定・呼び出し元・入力で決まる条件なら式で書くと、生成のコードが判定します`);
   }

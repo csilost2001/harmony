@@ -49,7 +49,8 @@
       "from": "pending",
       "to": "confirmed",
       "trigger": "注文を確認する",
-      "guard": "在庫が引き当て済み"
+      "guard": "在庫が引き当て済み。金額が 0 より大きい",
+      "guardExpression": "@row.total_amount > 0"
     },
     {
       "from": "confirmed",

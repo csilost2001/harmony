@@ -36,19 +36,39 @@
 |---|---|
 | `from` / `to` / `guardExpression` | `<NAME>_GUARDS['<from>><to>'].expression` (設計の式のまま。エラーの本文に使う) |
 | `ts` | `test: (g) => <ts>,` (**そのまま**。`==`→`===` (null と比べるときは `==` のまま)・参照の先は `?.`) |
-| `rowColumns` | `columns: [...]`。すべての遷移の和を `<NAME>_GUARD_COLUMNS` |
+| `rowColumns` | `columns: [...]`。すべての遷移の和を `<NAME>_GUARD_COLUMNS` (物理名) |
+| `rowColumnSpecs[]` (`column`・`prismaField`・`typeormProperty`・`kind`) | `<name>GuardRow(row)` (下の「行をそろえる」) |
 | `settings` / `identity` / `inputs` (空でないもの) | `needs: ['setting' \| 'identity' \| 'inputs']` |
 
-- `assert<Name>Guard(transition, ctx)`: 式のある遷移だけ判定する。`needs` の値を呼び手が渡していなければ `<Name>GuardContextMissingError` (`InternalServerErrorException` 500、`code: 'GUARD_CONTEXT_MISSING'`)。偽とみなさない (否定の形の式 `@identity.role != 'viewer'` が通ってしまう)。行の値は BIGINT・DECIMAL を number にしてから渡す。偽なら `<Name>GuardFailedError` (`ConflictException` 409、本文は `{ code: 'TRANSITION_GUARD_FAILED', stateMachine, from, to, guard, guardExpression, message }`)
-- **判定する所は store だけ**: `transition(id, to, db?, guard?)` が、状態と一緒に `<NAME>_GUARD_COLUMNS` を読み、`assert<Name>Transition` のあと、更新の前に `assert<Name>Guard(transition, { ...guard, row })` を呼ぶ。偽なら**更新しない**。状態のカラムを変える唯一の入口なので、処理フローの UPDATE からも、`perform` からも、同じ判定が通る
-- 第 4 引数 `guard: <Name>GuardInput = {}` (`{ setting?, identity?, inputs? }`) は、式が `@identity`・`@inputs`・`@setting` を読む状態遷移でだけ意味を持つ。版を持つ表の `{ bumpVersion }` と合わせるときは、1 つの物 `{ bumpVersion?, identity?, inputs?, setting? }` にまとめる
-  - `identity`: 処理フローの Service から呼ぶときは、その処理の呼び出し元 (`ctx.identity`。#1645 の `@identity`)。ジョブからは `systemContext(...)` の値 (`role` は null)
-  - `inputs`: 遷移を起こす処理フロー (`processFlowId`) の入力 (DTO)。式の `@inputs.<名前>` は、その処理フローの入力の名前 (点検が照らす)
-  - `setting`: 式が読む `@setting.<名前>` だけを、生成物の設定の読み方 (`@setting.*` を読む部品) で読んで渡す。store が設定の部品を受けて自分で読んでもよい (どちらかに決めて、全部の呼び手でそろえる)
-- `@row` は、**更新の直前の行** (同じトランザクションで先に変えた他の欄を含む。「処理フローの UPDATE も、store を通す」の手順 2 のあと)。例: 回数を 1 増やしてから遷移する処理では、`@row.review_rounds` は増やしたあとの値
-- 読んだあとに、式が読むカラムが別の要求で変わる競合は、条件つき更新 (状態だけを見る) では防げない。守りが要るなら、呼び手のトランザクションで行の鍵 (`FOR UPDATE`) か版を使う
-- 式で書けない条件 (別の表の値・件数を数える条件・外の相手への問い合わせ) は `guard` (言葉) のまま、遷移を起こす処理フローの工程が確かめる。言葉の `guard` のうち式で書ける部分だけを `guardExpression` に書いてよい (式は必要条件。残りは処理フロー)
+- 式が 1 つも無い状態遷移でも、`<NAME>_GUARDS` は空の `{}`・`<NAME>_GUARD_COLUMNS` は `[]` で作り、store の形をそろえる
+- `export` の `errors` に「同じ元と先の遷移が複数」があれば生成を止める (`<NAME>_GUARDS` の鍵がぶつかり、`find(from, to)` も 1 つしか引けない。点検も warning を出す)
+- `assert<Name>Guard(transition, ctx)`: 式のある遷移だけ判定する。`needs` の値を呼び手が渡していなければ `<Name>GuardContextMissingError` (`InternalServerErrorException` 500、`code: 'GUARD_CONTEXT_MISSING'`)。偽とみなさない (否定の形の式 `@identity.role != 'viewer'` が通ってしまう)。偽なら `<Name>GuardFailedError` (`ConflictException` 409、本文は `{ code: 'TRANSITION_GUARD_FAILED', stateMachine, from, to, guard, guardExpression, message }`)
 
+### 行をそろえる (`<name>GuardRow`。#1677)
+
+式は `@row.<物理名>` で書き、値は式の言葉の値 (数は number) として比べる。ORM の行はそのままでは合わない (TypeORM のプロパティ名は camelCase、Prisma の BIGINT は bigint・DECIMAL は Decimal、pg を直接使うと BIGINT・DECIMAL は文字列。`@row.total == 1000` が偽になる)。そこで、store は行を読んだら `<name>GuardRow(row)` で**鍵を物理名・数の列を number** にそろえてから式に渡す。
+
+| `kind` | 写し方 (`<column>: …`) |
+|---|---|
+| `integer` (INT・BIGINT など) | `guardInteger(row.<名前>, '<column>')` (整数でない・安全な整数の範囲の外は `RangeError` = 500) |
+| `number` (DECIMAL・NUMERIC・FLOAT など) | `guardNumber(row.<名前>, '<column>')` (数でない文字は `RangeError`。DECIMAL は number にするので、細かい桁は丸まる) |
+| `boolean` / `datetime` / `string` | `row.<名前>` のまま (日時は `Date`。日時どうしを `==` で比べると、いつも偽になる。`<` `>` は比べられる) |
+
+- `<名前>` は orm で決める: prisma は `prismaField` (PRISMA_SCHEMA.md の既定 = 物理名。camelCase と `@map` にしたプロジェクトは camelCase)、typeorm は `typeormProperty`。select (prisma) / `select: [...]` (typeorm) にも同じ名前を使う
+- `guardInteger` / `guardNumber` は依存の無い土台 `src/common/guard-values.ts` (見本の `golden-examples/retail-runtime-nestjs/src/common/guard-values.ts` を写す)
+
+### 判定する所 (store と、副作用の前の先の判定)
+
+- **store の判定 (最後の守り)**: `transition(id, to, db?, guard?)` が、状態と一緒に `<NAME>_GUARD_COLUMNS` を読み、`assert<Name>Transition` のあと、更新の前に `assert<Name>Guard(transition, { ...guard, setting, row: <name>GuardRow(row) })` を呼ぶ。偽なら**更新しない**。状態のカラムを変える唯一の入口なので、処理フローの UPDATE からも、`perform` からも、同じ判定が通る
+- **条件つき更新に、式が読んだ列も入れる** (#1677): `WHERE <主キー> = ? AND <状態> = <読んだ状態> AND <式の列> = <読んだ値>` (prisma は `where: { id, status: row.status, <列>: row.<列> }`。null は Prisma が `IS NULL` にする。typeorm は `IsNull()`)。読んだあとに別の要求が式の列を変えていれば 0 行 → `CONCURRENT_UPDATE` (409)
+- **先の判定 (#1677 の M1)**: `store.assertCanTransition(id, to, db?, guard?)` = 読む → `assert<Name>Transition` → `assert<Name>Guard` (状態は変えない)。`export` の `flowInputs[].precheck` がある処理フローの Service は、**`precheck.beforeStepId` の工程の直前**で呼ぶ: `await this.<name>Store.assertCanTransition(<dto.idInput>, <'toLiteral' か dto.toInput>, tx, { identity: ctx.identity, inputs: dto })`。外への副作用 (externalSystem・eventPublish・ほかの処理の呼び出し・AI・DB の書き込み) は戻せないので、そのあとの store の判定で偽になると、外への指示だけが残る。`precheck` は、この処理フローの遷移に条件の式があり、最初の副作用が状態の更新でないときだけ出る。先に確かめられない (主キーの入力が無い・状態に入れる値が CASE など) ときは `notes` と点検の warning に出るので、生成の報告で知らせる
+- 第 4 引数 `guard: <Name>GuardInput = {}` (`{ identity?, inputs? }`) は、式が `@identity`・`@inputs` を読む状態遷移でだけ意味を持つ。版を持つ表の `{ bumpVersion }` と合わせるときは、1 つの物 `{ bumpVersion?, identity?, inputs? }` にまとめる
+  - `identity`: 処理フローの Service から呼ぶときは、その処理の呼び出し元 (`ctx.identity`。#1645 の `@identity`)。ジョブからは `systemContext(...)` の値 (`role` は null)。**状態のカラムを変える処理フローの工程は、どれも identity を渡す** (渡さないと、式が `@identity` を読む遷移で 500)
+  - `inputs`: **遷移を起こす処理フロー (`processFlowId`) だけ**が、自分の入力 (DTO) を渡す。式の `@inputs.<名前>` は、その処理フローの入力の名前 (点検が照らす)。ほかの処理フロー・ジョブは渡さない (式が `@inputs` を読む遷移をそれらが起こすと 500。設計で、その遷移を起こす処理フローを結ぶ)
+  - `setting`: **呼び手は渡さない**。式が `@setting` を読む状態遷移では、store が生成物の設定の部品 (`@setting.*` を読む部品) を constructor で受け、`needs` に `setting` がある遷移の判定の前に、式が読む名前 (`export` の `settings`) だけを読んで `setting` に入れる (#1677 で一意に決めた)
+- `@row` は、**更新の直前の行** (同じトランザクションで先に変えた他の欄を含む。「処理フローの UPDATE も、store を通す」の手順 2 のあと)。例: 回数を 1 増やしてから遷移する処理では、`@row.review_rounds` は増やしたあとの値 (先の判定は増やす前の値で判定する。どちらでも通る式にする)
+- **複数の行をまとめて変える処理フロー** (「処理フローの UPDATE も、store を通す」の手順 3) で、1 行でも式が偽なら、409 でトランザクション全体を戻す (止める。#1677 で決めた)。見直しの周回のジョブのように、条件に合わない行を飛ばして続けたいときは、同じ条件を元の SQL の `WHERE` にも書く (合わない行は 0 行として読まれず、store を呼ばない)
+- 式で書けない条件 (別の表の値・件数を数える条件・外の相手への問い合わせ) は `guard` (言葉) のまま、遷移を起こす処理フローの工程が確かめる。言葉の `guard` のうち式で書ける部分だけを `guardExpression` に書いてよい (式は必要条件。残りは処理フロー)
 
 ## store.ts — 状態のカラムの更新を 1 か所にまとめる
 
@@ -56,7 +76,7 @@
 
 1. 行を読む (無ければ `NotFoundException` 404)
 2. `assert<Name>Transition(今の状態, to)` (行けなければ 409。**更新しない**)
-3. **条件つき更新**: `WHERE <主キー> = ? AND <状態のカラム> = <1 で読んだ状態>`。更新が 0 行なら、読んだあとに別の要求が変えたので `ConflictException` (409。`code: 'CONCURRENT_UPDATE'`)。表に `updated_at` 相当のカラムがあれば一緒に更新する。**版を持つ表**なら版も 1 上げる (下の「版を持つ表」)
+3. **条件つき更新**: `WHERE <主キー> = ? AND <状態のカラム> = <1 で読んだ状態>` (条件の式があれば、式が読んだ列の読んだ値も。上の「判定する所」)。更新が 0 行なら、読んだあとに別の要求が変えたので `ConflictException` (409。`code: 'CONCURRENT_UPDATE'`)。表に `updated_at` 相当のカラムがあれば一緒に更新する。**版を持つ表**なら版も 1 上げる (下の「版を持つ表」)
 
 ### 版を持つ表
 
@@ -86,7 +106,7 @@
 
 | 元の SQL | 写し方 |
 |---|---|
-| `SET` が状態のカラムだけ (`updated_at` は数えない) で、値がリテラル、`WHERE` が主キーだけ | `await <name>Store.transition(id, '<to>', tx)` の 1 行 |
+| `SET` が状態のカラムだけ (`updated_at` は数えない) で、値がリテラル、`WHERE` が主キーだけ | `await <name>Store.transition(id, '<to>', tx, { identity: ctx.identity })` の 1 行 (遷移を起こす処理フローなら `inputs: dto` も) |
 | それ以外 (他の `SET` がある / 値が `CASE`・`@inputs.<x>`・変数 / `WHERE` に状態や版の条件がある / `UPDATE … FROM` / `RETURNING` / `affectedRowsCheck` がある) | 下の手順 |
 
 **`WHERE` の条件は、状態の条件 (`state IN (...)` など) も含めて写す。** 落とすと、元は 0 行で何もしなかった行 (状態がもう進んでいたカードなど) が store の 409 になり、見直しの周回のジョブがそこで止まる。0 行なら store を呼ばない。
@@ -95,7 +115,7 @@
 
 1. **行と `to` を読む**: `SELECT <主キー>, <状態のカラム>, <状態に入れる式> AS to_state FROM <表> WHERE <元の WHERE> FOR UPDATE`。`<状態に入れる式>` は元の `SET <状態のカラム> =` の右辺をそのまま (`CASE` など)。右辺がリテラルや `@inputs.<x>` だけなら `to_state` は読まず、その値を `to` にする (知らない値は store が 409)。**必ず 2 の更新より先に読む** (SQL の `SET` の右辺は更新前の値を見る。後で読むと `attempts + 1` や `version = @inputs.version` がずれる)。`FOR UPDATE` は postgresql / mysql だけ (sqlite は書き手が 1 つなので付けない)。`UPDATE … FROM u` は `FROM <表> a, u … FOR UPDATE OF a` にする
 2. **他の `SET` を、元の `WHERE` のまま更新する** (状態のカラムの代入だけを除く。右辺の `CASE` も SQL のまま)。`affectedRowsCheck` はこの更新の件数で確かめる。件数が手順 1 で読んだ行数と違えば、`ConflictException` (`code: 'CONCURRENT_UPDATE'`) で全部を戻す。他の `SET` が無ければ、この更新は書かず、`affectedRowsCheck` は手順 1 で読んだ行数で確かめる
-3. **読んだ行ごとに、`to_state` が今の状態と違うときだけ** `transition(行の主キー, to_state, tx)` を呼ぶ (同じなら呼ばない。表に自分への遷移が無ければ、呼ぶと 409 になる)。手順 2 の `SET` に `version = version + 1` があれば `{ bumpVersion: false }` を渡す
+3. **読んだ行ごとに、`to_state` が今の状態と違うときだけ** `transition(行の主キー, to_state, tx, { identity: ctx.identity })` を呼ぶ (遷移を起こす処理フローなら `inputs: dto` も。上の「判定する所」) (同じなら呼ばない。表に自分への遷移が無ければ、呼ぶと 409 になる)。手順 2 の `SET` に `version = version + 1` があれば `{ bumpVersion: false }` を渡す
 4. `RETURNING` があれば、手順 2 か 3 のあとに同じ主キーの行を読んで返す (状態のカラムを返すなら、手順 3 のあと)。0 行なら、元と同じく結果は空
 
 `transactionScope` の中の工程はその `tx` を使う。**外の工程は `this.prisma.$transaction(async (tx) => { ... })` で包む** (typeorm は `this.dataSource.transaction(async (manager) => { ... })`)。包まないと、他の `SET` だけが書かれて状態が変わらない行が残る。
@@ -112,7 +132,7 @@ await this.prisma.$transaction(async (tx) => {
      WHERE id = ${cardId} AND state IN ('Working', 'Reviewing')`;
   if (count !== rows.length) throw new ConflictException({ code: 'CONCURRENT_UPDATE', message: '…' });
   for (const row of rows) {
-    if (row.to_state !== row.state) await this.cardStateStore.transition(row.id, row.to_state, tx, { bumpVersion: false });
+    if (row.to_state !== row.state) await this.cardStateStore.transition(row.id, row.to_state, tx, { bumpVersion: false, identity: ctx.identity });
   }
 });
 ```
@@ -120,11 +140,11 @@ await this.prisma.$transaction(async (tx) => {
 ## transitions.ts — 遷移として動かす入口
 
 ```typescript
-async perform(id, from: string, to: <Name>, inputs: <Name>FlowInputs = {}): Promise<<Name>Transition> {
+async perform(id, from: string, to: <Name>, inputs: <Name>FlowInputs = {}, identity?: CallerContext): Promise<<Name>Transition> {
   const transition = assert<Name>Transition(from, to);          // 行けなければ、処理フローを呼ばずに 409
   switch (transition.processFlowId) {
     case '<flow-id>': return (await this.<flow>.<action>({ ...inputs['<flow-id>'], <id の入力名>: id }), transition);
-    default: return this.store.transition(id, to);              // 処理フローの無い遷移は、状態だけ
+    default: return this.store.transition(id, to, undefined, { identity }); // 処理フローの無い遷移は、状態だけ (式が @identity を読むときのため、呼び手を渡す)
   }
 }
 ```
@@ -154,4 +174,4 @@ store を `<Name>Module` に入れると、「`<Name>Module` → 処理フロー
 - store: 行ける遷移は条件つきで更新 / 行けない遷移は**更新せずに** 409 / 行が無ければ 404 / 読んだあとに変わっていたら 409 (上書きしない) / 版を持つ表では版も上がる (`bumpVersion: false` なら上げない)
 - 状態のカラムを他の `SET` と一緒に変える処理フロー: 0 行なら store を呼ばない / `to` が今と同じなら呼ばない / `affectedRowsCheck` の違反では何も呼ばない
 - transitions: 処理フローのある遷移はその処理フローを呼ぶ (store は呼ばない) / 無い遷移は store / 行けない遷移は処理フローを呼ばない
-- 条件の式 (#1646): 見本の `<NAME>_GUARDS` が設計の式と `export:state-machine` の `ts` にそろう (`backend/src/generateCodeStateMachine.test.ts`) / 真なら通り、偽なら**更新せずに** 409 `TRANSITION_GUARD_FAILED` / 式の無い遷移は判定しない / `needs` の値が無ければ 500
+- 条件の式 (#1646): 見本の `<NAME>_GUARDS` が設計の式と `export:state-machine` の `ts` にそろう (`backend/src/generateCodeStateMachine.test.ts`) / 真なら通り、偽なら**更新せずに** 409 `TRANSITION_GUARD_FAILED` / 式の無い遷移は判定しない / `needs` の値が無ければ 500 / 数の列は文字列・Decimal でも数として比べる / 読んだあとに式の列が変われば 409 `CONCURRENT_UPDATE` / `assertCanTransition` は状態を変えない / 先の判定のある処理フローは、偽のとき外への副作用を起こさない (見本の `retail-external-nestjs`)

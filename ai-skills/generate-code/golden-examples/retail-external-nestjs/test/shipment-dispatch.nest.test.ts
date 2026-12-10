@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Global, Logger, Module } from '@nestjs/common';
+import { ConflictException, Global, Logger, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ShipmentDispatchModule } from '../shipment-dispatch.module';
@@ -14,7 +14,9 @@ import { ShipmentDispatchService, ShipmentOrderStore } from '../shipment-dispatc
 
 test('配送指示 → 出来事 → 受け手 (NestJS で起動。偽のキャリア API に向ける)', async () => {
   let status = 201;
+  let carrierCalls = 0;
   const server = http.createServer((req, res) => {
+    carrierCalls++;
     req.resume();
     req.on('end', () => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify({ trackingNumber: 'T-777', estimatedDelivery: '2026-12-12' })); });
   });
@@ -24,7 +26,9 @@ test('配送指示 → 出来事 → 受け手 (NestJS で起動。偽のキャ�
 
   const shipped: number[] = [];
   class FakeStore extends ShipmentOrderStore {
-    async findDispatchable(id: number) { return id === 1 ? { id: 1, orderNumber: 'ORD-1', shippingAddress: '東京都新宿区' } : null; }
+    async findDispatchable(id: number) { return id === 1 || id === 2 ? { id, orderNumber: `ORD-${id}`, shippingAddress: id === 1 ? '東京都新宿区' : '' } : null; }
+    // 実物は OrderStatusStore.assertCanTransition(id, 'shipped')。注文 2 は届け先が空なので、条件の式が偽 (409)
+    async assertCanShip(id: number) { if (id === 2) throw new ConflictException({ code: 'TRANSITION_GUARD_FAILED' }); }
     async markShipped(id: number) { shipped.push(id); return 1; }
   }
   @Global() @Module({ providers: [{ provide: ShipmentOrderStore, useClass: FakeStore }], exports: [ShipmentOrderStore] })
@@ -44,6 +48,12 @@ test('配送指示 → 出来事 → 受け手 (NestJS で起動。偽のキャ�
     assert.deepEqual(shipped, [1]);
     await new Promise((ok) => setTimeout(ok, 50)); // 受け手は async
     assert.ok(logs.some((m) => (m as { audit?: string; orderId?: number })?.audit === 'order.shipment.notified' && (m as { orderId?: number }).orderId === 1), '受け手 (act-002) が呼ばれた');
+
+    // 先の判定 (#1677 の M1): 条件の式が偽なら、外のキャリアを呼ばずに 409。状態も変えない
+    const before = carrierCalls;
+    await assert.rejects(() => svc.execute({ orderId: 2, carrierId: 'yamato' }), (e: { getStatus(): number; getResponse(): { code: string } }) => e.getStatus() === 409 && e.getResponse().code === 'TRANSITION_GUARD_FAILED');
+    assert.equal(carrierCalls, before, 'キャリアは呼ばれない');
+    assert.deepEqual(shipped, [1]);
 
     status = 503; // 失敗 (再試行のあとも 503) → step-06 で 502。status は変えない
     await assert.rejects(() => svc.execute({ orderId: 1, carrierId: 'yamato' }), (e: { getStatus(): number; getResponse(): { code: string } }) => e.getStatus() === 502 && e.getResponse().code === 'CARRIER_API_FAILED');
