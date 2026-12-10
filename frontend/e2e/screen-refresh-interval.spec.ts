@@ -2,7 +2,7 @@
  * 画面の読み直しの間隔 (refreshIntervalSeconds。#1635 の 1 段目) の E2E。
  *
  * - 画面デザイナで何も選んでいないときの「画面の設定」で間隔を入れ、保存すると画面の原本に載る
- * - 1 未満・整数でない値は、その場で知らせて反映しない
+ * - 1 未満・整数でない値は、入力中に知らせ、欄を離れると反映せず元の値に戻す
  * - 空欄にして保存すると欄が消える (読み直さない)
  */
 import fs from "node:fs/promises";
@@ -42,10 +42,11 @@ test.describe("画面の読み直しの間隔 (#1635)", () => {
     await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 10000 });
     await expect(input).toBeEnabled();
 
-    // 誤った値はその場で知らせ、反映しない
+    // 誤った値は入力中に知らせ、欄を離れると反映せず元の値 (空欄) に戻す
     await input.fill("0");
-    await input.blur();
     await expect(page.getByRole("alert").filter({ hasText: "1 以上の整数" })).toBeVisible();
+    await input.blur();
+    await expect(input).toHaveValue("");
 
     await input.fill("45");
     await input.press("Enter");

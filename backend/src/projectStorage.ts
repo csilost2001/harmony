@@ -792,15 +792,26 @@ export async function writeScreenItems(screenId: string, data: unknown, root: st
   // 業務部品デザイナは items と layout を同じ編集セッションで保存する。layout を持たない
   // payload (画面項目画面からの保存) では既存の layout をそのまま残す。
   const layout = data && typeof data === "object" && "layout" in data ? (data as { layout?: unknown }).layout : undefined;
-  const next = {
+  const next: Record<string, unknown> = {
     ...(current ?? buildDefaultScreenEntity(screenId, getScreenEntry(project, screenId), [], dataRoot)),
     items,
     ...(layout && typeof layout === "object" ? { layout } : {}),
     updatedAt: new Date().toISOString(),
   };
+  // 読み直しの間隔 (#1635): payload に欄があれば反映 (null は消す)。欄が無い payload (MCP の
+  // designer__set_screen_layout 等) では、原本の値をそのまま残す
+  applyRefreshInterval(next, data);
   await writeScreenEntity(screenId, next, r);
   try { await fs.unlink(path.join(screenItemsDir(dataRoot), `${screenId}.json`)); } catch { /* ignore */ }
   if (layout && typeof layout === "object") await syncScreenHasDesign(screenId, layoutHasContent(layout), r);
+}
+
+/** 画面項目の保存の payload にある読み直しの間隔 (#1635) を原本に写す。1 以上の整数は設定、null は削除、欄が無いときは触らない */
+export function applyRefreshInterval(target: Record<string, unknown>, data: unknown): void {
+  if (!isRecord(data) || !("refreshIntervalSeconds" in data)) return;
+  const v = data.refreshIntervalSeconds;
+  if (v === null || v === undefined) delete target.refreshIntervalSeconds;
+  else if (typeof v === "number" && Number.isInteger(v) && v >= 1) target.refreshIntervalSeconds = v;
 }
 
 /** 業務部品の木に中身があるか。画面名の見出しだけの画面は「未デザイン」 */

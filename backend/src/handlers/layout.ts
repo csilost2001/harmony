@@ -48,7 +48,7 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       const layout = (entity.layout ?? null) as ScreenLayout | null;
       const defs = (await readLayoutComponents(root)).components as unknown as LayoutComponentDef[];
       const issues = layout ? validateLayoutWithComponents(layout, items as Array<{ id: string }>, defs, await screenIdsOf(root)) : [];
-      return json({ screenId: a.screenId, layout, items, issues });
+      return json({ screenId: a.screenId, layout, items, issues, ...(entity.refreshIntervalSeconds !== undefined ? { refreshIntervalSeconds: entity.refreshIntervalSeconds } : {}) });
     }
 
     case "designer__set_screen_layout": {
@@ -60,7 +60,12 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       const entity = await readScreenEntity(a.screenId, root);
       if (!isRecord(entity)) throw new McpError(ErrorCode.InvalidParams, `画面「${a.screenId}」が見つかりません`);
       const items = Array.isArray(a.items) ? a.items : (Array.isArray(entity.items) ? entity.items : []);
-      await writeScreenItems(a.screenId, { screenId: a.screenId, items, layout }, root);
+      // 読み直しの間隔 (#1635): 省略は既存を保持、null は取り除く、それ以外は 1 以上の整数だけ
+      const refresh = a.refreshIntervalSeconds as unknown;
+      if (refresh !== undefined && refresh !== null && !(typeof refresh === "number" && Number.isInteger(refresh) && refresh >= 1)) {
+        throw new McpError(ErrorCode.InvalidParams, "refreshIntervalSeconds は 1 以上の整数 (秒) か null (取り除く) で指定してください");
+      }
+      await writeScreenItems(a.screenId, { screenId: a.screenId, items, layout, ...(refresh !== undefined ? { refreshIntervalSeconds: refresh } : {}) }, root);
       wsBridge.broadcast({ wsId: wsId(), event: "screenItemsChanged", data: { screenId: a.screenId } });
       wsBridge.broadcast({ wsId: wsId(), event: "screenChanged", data: { screenId: a.screenId } });
       const defs = (await readLayoutComponents(root)).components as unknown as LayoutComponentDef[];

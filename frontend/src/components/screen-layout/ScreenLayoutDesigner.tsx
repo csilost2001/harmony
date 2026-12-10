@@ -690,10 +690,11 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
             onEditComponent={(id) => setManaging({ editId: id })}
             onDetachComponent={detachSelected}
             onRegisterComponent={() => setRegistering(true)}
-            refreshIntervalSeconds={doc?.refreshIntervalSeconds}
+            refreshIntervalSeconds={doc?.refreshIntervalSeconds ?? undefined}
             onRefreshIntervalChange={(v) => {
               if (!editable) return;
-              update((draft) => { if (v === undefined) delete draft.refreshIntervalSeconds; else draft.refreshIntervalSeconds = v; });
+              // 消すときは null を送る (欄が無い保存は原本の値を残すため)
+              update((draft) => { draft.refreshIntervalSeconds = v ?? null; });
               syncDraft();
             }}
           />

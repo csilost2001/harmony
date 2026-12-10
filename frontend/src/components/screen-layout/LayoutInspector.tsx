@@ -9,6 +9,7 @@ import { isValidNodeId, parseRefreshInterval } from "./layoutModel";
 import { AttrClipboardBar } from "./AttrClipboardBar";
 import { applyAttrs } from "../../utils/itemAttrs";
 import { isPlainEnter } from "../../utils/imeKeys";
+import { showToast } from "../../utils/toast";
 
 export interface LayoutInspectorProps {
   editable: boolean;
@@ -49,21 +50,27 @@ export interface LayoutInspectorProps {
   onRefreshIntervalChange?: (v: number | undefined) => void;
 }
 
-/** 読み直しの間隔の欄。入力中は下書きを持ち、確定 (フォーカスを外す・Enter) で反映する */
+/** 読み直しの間隔の欄。入力中は下書きを持ち、確定 (フォーカスを外す・Enter) で反映する。誤った値は反映せず元に戻す */
 function RefreshIntervalField({ value, editable, onChange }: { value: number | undefined; editable: boolean; onChange: (v: number | undefined) => void }) {
-  const [draft, setDraft] = useState(value === undefined ? "" : String(value));
+  const shown = value === undefined ? "" : String(value);
+  const [draft, setDraft] = useState(shown);
   const [lastValue, setLastValue] = useState(value);
-  if (lastValue !== value) { setLastValue(value); setDraft(value === undefined ? "" : String(value)); }
+  if (lastValue !== value) { setLastValue(value); setDraft(shown); }
   const invalid = draft.trim() !== "" && parseRefreshInterval(draft) === undefined;
   const done = () => {
-    if (invalid) return;
+    if (invalid) {
+      // 誤った値のまま保存されて、保存された値と欄の表示が食い違わないよう、元の値に戻す
+      showToast(`読み直しの間隔「${draft.trim()}」は使えません。1 以上の整数で入れてください (元の値に戻しました)`, "info");
+      setDraft(shown);
+      return;
+    }
     const v = parseRefreshInterval(draft);
     if (v !== value) onChange(v);
   };
   return (
     <div className="sld-row">
       <label className="sld-field-label" htmlFor="sld-refresh-interval">読み直しの間隔 (秒)</label>
-      <input id="sld-refresh-interval" data-testid="screen-refresh-interval" type="number" min={1} step={1}
+      <input id="sld-refresh-interval" data-testid="screen-refresh-interval" type="text" inputMode="numeric"
         className="sld-input sld-num" value={draft} disabled={!editable} placeholder="例: 30"
         aria-invalid={invalid || undefined}
         onChange={(e) => setDraft(e.target.value)} onBlur={done}
