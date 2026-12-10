@@ -25,9 +25,10 @@ export interface SseStreamOptions {
   url: string;
   headers?: Record<string, string>;
   /** 出来事の名前ごとの受け手 (設計の schedule.events) */
-  handlers: Record<string, (e: SseEvent) => Promise<void>>;
+  /** 受け手。戻り値は使わない (処理フローの Service の結果をそのまま返してよい) */
+  handlers: Record<string, (e: SseEvent) => Promise<unknown>>;
   /** 名前が handlers に無い出来事の受け手 (設計のジョブの processFlowId。無いジョブでは、ログに残して捨てる受け手) */
-  fallback: (e: SseEvent) => Promise<void>;
+  fallback: (e: SseEvent) => Promise<unknown>;
   /** 受け手が失敗したとき (流れは止めない)。省くと console.error */
   onHandlerError?: (e: SseEvent, error: unknown) => void;
   /** つながった・切れた・やめた (ログ用) */
@@ -123,7 +124,7 @@ export class SseStream {
           connected = true;
           failures = 0;
           this.o.onState?.('connected');
-          reason = await this.read(res.body, kick);
+          reason = await this.read(res.body, kick, () => clearTimeout(idleTimer));
         }
       } catch (e) {
         if (e instanceof Stopped || this.stopped) break;
@@ -142,7 +143,7 @@ export class SseStream {
   }
 
   /** 流れを最後まで読む。切れた理由を返す */
-  private async read(body: ReadableStream<Uint8Array>, kick: () => void): Promise<string> {
+  private async read(body: ReadableStream<Uint8Array>, kick: () => void, pause: () => void): Promise<string> {
     const reader = body.getReader();
     const decoder = new TextDecoder();
     let buf = '';
@@ -155,8 +156,11 @@ export class SseStream {
       if (!send) return;
       if (this.stopped) throw new Stopped();
       const handler = this.o.handlers[e.event] ?? this.o.fallback;
+      // 受け手が動いている間は読んでいないので、無通信に数えない (JobLock を待つ分も)
+      pause();
       try { await handler(e); } // 1 つずつ (前が終わるまで次を渡さない)
       catch (error) { (this.o.onHandlerError ?? ((ev, err) => console.error(`SSE の出来事 ${ev.event} の処理に失敗しました`, err)))(e, error); }
+      finally { kick(); }
     };
     const line = async (l: string) => {
       if (l === '') return dispatch();

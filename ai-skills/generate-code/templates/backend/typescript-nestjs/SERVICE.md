@@ -515,6 +515,15 @@ it('TX rollback: UNIQUE 違反で全 INSERT が rollback されること', async
 
 ---
 
+## 呼び出し元の文脈 (`@identity.*`。#1645)
+
+式に `@identity.<名前>` が出るアクションは、Service のメソッドの**最後の引数**に `ctx: CallerContext` を受ける (`execute(dto, …ambient, ctx)`)。出ないアクションには足さない。`CallerContext` は `src/common/caller-context.ts` (見本 `golden-examples/retail-runtime-nestjs/src/common/` をそのまま写す) で、`@identity.sub` は `ctx.sub`、ほかの名前は `identityValue(ctx, '<名前>')` (無ければ `null`)。
+
+| 呼ぶ側 | 渡すもの |
+|---|---|
+| Controller | `callerFrom(req.principal)` (`AUTH_SIGNED_HEADER.md` の Principal。認証の部品が違えば、同じ形に直して渡す。印が無ければ `anonymous`) |
+| ジョブ・出来事の受け手 | `systemContext('<名前>')` (JOB.md「処理フローを呼ぶ文脈」) |
+
 ## ambientVariables → NestJS パターン
 
 ```typescript

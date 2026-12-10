@@ -279,14 +279,16 @@ job-definition と state-machine (`generic-definitions/`) は、処理フロー�
 | `schedule.kind = startup` (#1633) | `@EventListener(ApplicationReadyEvent.class)` で 1 度 (方針だけ) | `OnApplicationBootstrap` で 1 度。終わるまで待ってから要求を受ける。失敗は投げずにログ |
 | `schedule.kind = stream` (#1632。systemRef・path・events) | `WebClient` + `ServerSentEvent` + `Retry.backoff` (方針だけ) | 土台 `SseStream` (`sse-stream.ts`) で、出来事の名前ごとに処理フローへ振り分け (無い名前はジョブの `processFlowId`)。届いた順に 1 つずつ。切れたらつなぎ直しの時間 (既定 1 秒・相手の `retry:` に従う) 待ち、つながらない失敗が続けば 2 倍ずつ (上限 60 秒) 延ばす。`Last-Event-ID` を送る。204 でやめる。無通信の見張り (`idleTimeoutMs`)。取りこぼしは interval のジョブの見直しで埋める |
 | `retry` (maxAttempts は最初の 1 回を含む・none / fixed / exponential) | 生成物の `Retry.run(...)` (spring-retry は使わない) | 生成物の `runWithRetry(...)` |
-| 重ならない | `AtomicBoolean` で、動いているあいだの回を飛ばす | `running` の印で同じ |
+| 重ならない (同じジョブ) | `AtomicBoolean` で、動いているあいだの回を飛ばす | `running` の印で同じ |
+| 重ならない (同じ処理フローを呼ぶジョブどうし。#1645) | `JobLock` (方針だけ) で順に待つ | `JobLock` (`job-lock.ts`) で順に待つ (飛ばさない)。鍵は `flow:<processFlowId>`、`mappingHints.exclusionName` があれば別の処理フローともまとめる |
+| ジョブが処理フローを呼ぶ文脈 (#1645) | `CallerContext` の record (方針だけ) | `@identity.*` には `systemContext('<ジョブ名>')` (`sub` = `system:<ジョブ名>`・役と権限なし)。必須の `ambientVariables` が人の値なら生成を止める |
 | `processFlowId` | その処理フローの Service のメソッドを呼ぶ | 同左 |
 | `state-machine` の `states[]` / `transitions[]` | enum + 遷移の表 (`record Transition`) + `assertTransition` (行けなければ 409 の例外) | `as const` の状態の一覧 + 遷移の表 + `assert<Name>Transition` (`ConflictException` を継ぐ 409) |
 | `stateColumn` | `<Name>Store.transition(id, to)`: 読む → 表で確かめる → 条件つき更新 (`WHERE id = ? AND <カラム> = <読んだ状態>`、0 行なら 409) | 同左 (Prisma: `updateMany` の `count` / TypeORM: `update` の `affected`) |
 | 処理フローの UPDATE が状態のカラムを変える工程 | ORM の update を直接書かず、`<Name>Store.transition(...)` を呼ぶ (**状態のカラムの更新は 1 か所**) | 同左 |
 | `transitions[].processFlowId` | `<Name>TransitionService.perform(...)` が、遷移の処理フローを呼ぶ (無い遷移は store で状態だけ) | `<Name>Transitions.perform(...)` (同左) |
 
-- 「重ならない」は同じプロセスの中だけ。複数台で動かすときは、処理フローの中で DB のロックなどが要る (生成の報告で知らせる)
+- 「重ならない」は同じプロセスの中だけ。複数台で動かすときは、ジョブを動かす台を 1 台にするか、処理フローの transaction の中で DB の鍵 (PostgreSQL の `pg_advisory_xact_lock`) と条件つきの更新で守る (生成の報告で知らせる)。正本は `templates/backend/typescript-nestjs/JOB.md`「重なりの単位」「処理フローを呼ぶ文脈」「複数台で動かすとき」
 - 遷移の `guard` (条件) は言葉なので、生成するコードでは判定しない。遷移を起こす処理フローの工程が確かめる
 - NestJS の依存: `@nestjs/schedule` と `ScheduleModule.forRoot()` は cron / interval のジョブがあるときだけ。`@nestjs/event-emitter` と `EventEmitterModule.forRoot()` は「`eventPublish` の工程・`eventSubscribe` の工程・`schedule.kind = event` のジョブのどれかがあるとき」だけ (1 回)
 

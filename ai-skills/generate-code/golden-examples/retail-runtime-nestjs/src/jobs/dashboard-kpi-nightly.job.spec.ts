@@ -3,6 +3,7 @@ import { ScheduleModule, SchedulerRegistry } from '@nestjs/schedule';
 import { DashboardKpiNightlyJob, DASHBOARD_KPI_NIGHTLY_RETRY as RETRY } from './dashboard-kpi-nightly.job';
 import { DashboardKpiSummaryService } from '../../dashboard-kpi-summary.service';
 import { retryWaitMs } from './run-with-retry';
+import { JobLock } from './job-lock';
 
 describe('ジョブ DashboardKpiNightly', () => {
   const noWait = jest.fn(async (_ms: number) => undefined);
@@ -11,7 +12,7 @@ describe('ジョブ DashboardKpiNightly', () => {
   async function build(execute: jest.Mock) {
     const moduleRef = await Test.createTestingModule({
       imports: [ScheduleModule.forRoot()],
-      providers: [DashboardKpiNightlyJob, { provide: DashboardKpiSummaryService, useValue: { execute } }],
+      providers: [JobLock, DashboardKpiNightlyJob, { provide: DashboardKpiSummaryService, useValue: { execute } }],
     }).compile();
     await moduleRef.init();
     return moduleRef;
@@ -71,6 +72,21 @@ describe('ジョブ DashboardKpiNightly', () => {
     execute.mockImplementationOnce(async () => undefined);
     await expect(job.run(noWait)).resolves.toBe('done'); // 終われば、次は動く
     expect(execute).toHaveBeenCalledTimes(2);
+    await moduleRef.close();
+  });
+
+  it('同じ処理フローを呼ぶ別のジョブが動いている間は、終わるのを待ってから動く (飛ばさない)', async () => {
+    const execute = jest.fn(async () => ({}));
+    const moduleRef = await build(execute);
+    let release!: () => void;
+    const other = moduleRef.get(JobLock).run(['flow:dashboard-kpi-summary'], () => new Promise<void>((r) => { release = r; }));
+    const run = moduleRef.get(DashboardKpiNightlyJob).run(noWait);
+    await new Promise((r) => setImmediate(r));
+    expect(execute).not.toHaveBeenCalled();
+    release();
+    await expect(run).resolves.toBe('done');
+    await other;
+    expect(execute).toHaveBeenCalledTimes(1);
     await moduleRef.close();
   });
 });

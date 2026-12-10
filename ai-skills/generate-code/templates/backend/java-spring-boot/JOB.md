@@ -18,6 +18,7 @@
 
 ## 決まった振る舞い
 
+- **同じ処理フローを呼ぶジョブどうし** (#1645): 生成物に 1 つの `job/JobLock.java` (`ConcurrentHashMap<String, ReentrantLock>` を公平な鍵で持つ。複数の鍵は名前の順に取り、逆順に放す) を通して呼ぶ。鍵の作り方 (`flow:<processFlowId>`・`mappingHints.exclusionName`)・飛ばさず待つ・試行の間だけ持つ・呼ぶ文脈 (`CallerContext` の record と `systemContext`)・複数台の方針は NestJS の JOB.md と同じ (方針だけ。見本と試験は TypeScript NestJS のみ)。`@Scheduled` のスレッドが 1 本のままだと、待つ回がほかのジョブを止めるので、鍵を分け合うジョブがあれば `spring.task.scheduling.pool.size` をジョブの数にする
 - **重ならない**: `private final AtomicBoolean running = new AtomicBoolean(false)`。`if (!running.compareAndSet(false, true)) { log.warn(...); return RunResult.SKIPPED; }`。Spring の cron / fixedDelay は同じメソッドを並べて動かさないが、手での `run()` と重なるのを防ぐ。複数台で動かすときの注意は NestJS と同じ (生成の報告で知らせる)
 - **再実行**: 待ち時間は `none` = 0 / `fixed` = `intervalSeconds` 秒 / `exponential` = `intervalSeconds` × 2^(n-1) 秒。待ちは `Sleeper` (既定は `Thread.sleep`。テストで差し替える)
 - **入口**: `@Scheduled` のメソッド `onSchedule()` は `run()` を呼び、使い切った失敗を `log.error` に残して投げない。`run()` は失敗を投げる
@@ -25,7 +26,7 @@
 ## 依存と設定
 
 - `@EnableScheduling` を、cron / interval のジョブがあるときだけ `job/SchedulingConfig.java` (`@Configuration`) に付ける (Application クラスに付けない。テストで外しやすくするため)
-- `application.yml` は変えない (既定の 1 本のスレッドで足りる。ジョブが長く、ほかのジョブを待たせるときだけ `spring.task.scheduling.pool.size` を増やすよう、生成の報告で知らせる)
+- `application.yml` は、鍵を分け合うジョブが無ければ変えない (既定の 1 本のスレッドで足りる。ジョブが長く、ほかのジョブを待たせるときは `spring.task.scheduling.pool.size` を増やすよう、生成の報告で知らせる)
 
 ## テスト
 
