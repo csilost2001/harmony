@@ -86,6 +86,8 @@ describe("generateRuntimeContext の見本", () => {
     const d = design();
     const fns = (d.flows[0] as unknown as { context: { catalogs: { functions: Record<string, unknown> } } }).context.catalogs.functions;
     fns.inj = { signature: payload, returnType: "object", description: "" };
+    // 中括弧の型を 2 つ並べると、2 つ目が関数の本体になり、雛形の throw がモジュールの直下に残る (読み込むだけで例外。差し戻し 3 の N-a)
+    fns.twoBraces = { signature: "twoBraces(a: string): { a: string } { }", returnType: "object", description: "" };
     fns.injArg = { signature: "injArg(a: { x: string }); (function(){ (globalThis as Record<string, unknown>).__injectedRan = 'INJECTED-ARG' })(); function q(b: string): string", returnType: "string", description: "" };
     const r = generateRuntimeContext(d);
     const dir = mkdtempSync(join(tmpdir(), "runtime-context-inj-"));

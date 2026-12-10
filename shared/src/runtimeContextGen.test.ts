@@ -176,6 +176,33 @@ describe("再レビューの指摘 (#1678 の 2 回目)", () => {
     expect(r.problems.some((p) => p.startsWith("関数 @fn.inj の型「"))).toBe(true);
   });
 
+  it("N-a: 一番外の型は 1 つ (中括弧の型を 2 つ並べたものは写さない。| でつないだものはよい)", () => {
+    expect(["{ a: string } { }", "string string", "{ a: string } []x", "string[] { }"].map((t) => isSafeTypeText(t))).toEqual([false, false, false, false]);
+    expect(["{ a: string } | { b: number }", "string[][]", "[string, number]", "Record<string, { a: string }[]>"].map((t) => isSafeTypeText(t))).toEqual([true, true, true, true]);
+    const seen: string[] = [];
+    expect(tsTypeOf("{ a: string } { }", (t) => seen.push(t))).toBe("Record<string, any>");
+    expect(seen).toEqual(["{ a: string } { }"]);
+  });
+
+  it("N-b: 分からない総称型は <…> ごと any、typeof・keyof を含む型は any にし、知らせる", () => {
+    const notes: string[] = [];
+    const ty = (t: string) => tsTypeOf(t, (_, note) => notes.push(note ?? ""));
+    expect(ty("Map<string, User>")).toBe("any");
+    expect(ty("{ m: Map<string, User>, p: Promise<User>, r: Record<string, Tag[]> }")).toBe("{ m: any, p: Promise<any>, r: Record<string, any[]> }");
+    expect(ty("Set<Promise<string>>[]")).toBe("any[]");
+    expect(ty("typeof x")).toBe("any");
+    expect(ty("{ k: keyof T }")).toBe("any");
+    expect(ty("Date<string>")).toBe("any");
+    expect(ty("Promise")).toBe("any");
+    // 知らせは、<…> ごと・typeof / keyof で丸めたものだけ (ただの分からない名前 User は、黙って any。新 S1)
+    expect(notes.length).toBe(7);
+    expect(notes.every((n) => n.length > 0)).toBe(true);
+    // 決まった名前だけの型は知らせない
+    const quiet: string[] = [];
+    tsTypeOf("Promise<Record<string, integer[]>>", (t) => quiet.push(t));
+    expect(quiet).toEqual([]);
+  });
+
   it("新 S1: 中括弧の中の分からない名前は any にし、項目の名前と文字の型は変えない", () => {
     expect(tsTypeOf("{ profile: User, tags: Tag[], date: date, kind: 'a' | 'b', when?: Date }")).toBe("{ profile: any, tags: any[], date: string, kind: 'a' | 'b', when?: Date }");
     expect(tsTypeOf("Identity")).toBe("any");

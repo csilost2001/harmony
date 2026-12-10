@@ -43,54 +43,149 @@ function splitTopLevel(s: string): string[] {
   return out;
 }
 
-/** 引用符で囲んだ文字の型 (英数字と _ だけ) */
-const QUOTED = /('[A-Za-z0-9_]*'|"[A-Za-z0-9_]*")/;
+/** 大文字小文字を区別して引く名前 (TypeScript の名前) と、受け取る型引数の数 */
+const EXACT: Record<string, { ts: string; args: number }> = {
+  Date: { ts: "Date", args: 0 }, Record: { ts: "Record", args: 2 }, Promise: { ts: "Promise", args: 1 }, Array: { ts: "Array", args: 1 },
+};
+/** 目録の型の名前 (小文字で引く) → TypeScript の型 */
+const NAMES: Record<string, { ts: string; args: number }> = {
+  string: { ts: "string", args: 0 }, date: { ts: "string", args: 0 }, datetime: { ts: "string", args: 0 }, time: { ts: "string", args: 0 },
+  integer: { ts: "number", args: 0 }, int: { ts: "number", args: 0 }, number: { ts: "number", args: 0 }, decimal: { ts: "number", args: 0 }, float: { ts: "number", args: 0 },
+  boolean: { ts: "boolean", args: 0 }, bool: { ts: "boolean", args: 0 },
+  void: { ts: "void", args: 0 }, null: { ts: "null", args: 0 }, undefined: { ts: "undefined", args: 0 }, any: { ts: "any", args: 0 }, unknown: { ts: "unknown", args: 0 },
+  object: { ts: "Record<string, any>", args: 0 },
+  promise: { ts: "Promise", args: 1 }, record: { ts: "Record", args: 2 }, array: { ts: "Array", args: 1 },
+};
+const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+const known = (name: string) => (has(EXACT, name) ? EXACT[name] : has(NAMES, name.toLowerCase()) ? NAMES[name.toLowerCase()] : undefined);
 
-/**
- * 型に使える文字だけでできているか: 英数字・_・空白 (改行を除く)・`: , ; ? { } [ ] < > |` と、引用符で囲んだ英数字だけの文字の型。
- * かっこ・`=`・改行・ほかの文字を含むもの、かっこの釣り合わないもの、中括弧の外の `;` は読まない
- */
-export function isSafeTypeText(type: string): boolean {
-  const parts = type.split(QUOTED);
-  const code = parts.filter((_, i) => i % 2 === 0).join("");
-  if (!/^[A-Za-z0-9_ \t:,;?{}[\]<>|]*$/.test(code)) return false;
-  const stack: string[] = [];
-  const pair: Record<string, string> = { "}": "{", "]": "[", ">": "<" };
-  for (const ch of code) {
-    if (ch === "{" || ch === "[" || ch === "<") stack.push(ch);
-    else if (ch in pair) { if (stack.pop() !== pair[ch]) return false; }
-    else if (ch === ";" && !stack.includes("{")) return false;
+type Token = { kind: "name" | "quoted" | "num" | "punct"; text: string };
+
+/** 型に使える文字だけを字句に分ける。ほかの文字 (かっこ・= ・改行・引用符の中のほかの文字など) があれば null */
+function tokenize(type: string): Token[] | null {
+  const out: Token[] = [];
+  const re = /[ \t]+|([A-Za-z_]\w*)|('[A-Za-z0-9_]*'|"[A-Za-z0-9_]*")|(\d+)|([:,;?{}[\]<>|])/y;
+  let i = 0;
+  while (i < type.length) {
+    re.lastIndex = i;
+    const m = re.exec(type);
+    if (!m) return null;
+    i = re.lastIndex;
+    if (m[1]) out.push({ kind: "name", text: m[1] });
+    else if (m[2]) out.push({ kind: "quoted", text: m[2] });
+    else if (m[3]) out.push({ kind: "num", text: m[3] });
+    else if (m[4]) out.push({ kind: "punct", text: m[4] });
   }
-  return stack.length === 0;
+  return out;
 }
 
-/** 大文字小文字を区別して引く名前 (TypeScript の名前) */
-const EXACT: Record<string, string> = { Date: "Date", Record: "Record", Promise: "Promise", Array: "Array" };
-/** 目録の型の名前 (小文字で引く) → TypeScript の型 */
-const NAMES: Record<string, string> = {
-  string: "string", date: "string", datetime: "string", time: "string",
-  integer: "number", int: "number", number: "number", decimal: "number", float: "number",
-  boolean: "boolean", bool: "boolean",
-  void: "void", null: "null", undefined: "undefined", any: "any", unknown: "unknown",
-  object: "Record<string, any>",
-  promise: "Promise", record: "Record", array: "Array",
-};
+class Unreadable extends Error {}
 
 /**
- * 目録の型 → TypeScript の型。決まった名前は直し、分からない名前 (`User` など) は any にする (読む側が項目を読める)。
- * 型に使える文字でできていなければ `Record<string, any>` にし、onUnsafe で知らせる
+ * 型の文法 (使える形だけ): 型 = 後置 ( "|" 後置 )* / 後置 = 基本 ( "[" "]" )* /
+ * 基本 = 名前 ( "<" 型 ( "," 型 )* ">" )? | "{" ( 項目 ( "," | ";" )? )* "}" | "[" 型 ( "," 型 )* "]" | 引用符の文字 | 数 /
+ * 項目 = ( 名前 | 引用符の文字 ) "?"? ":" 型。
+ * 読みながら TypeScript の型に直す。一番外の型が 1 つでない・形が崩れている・typeof / keyof を含むものは読まない
  */
-export function tsTypeOf(type: string, onUnsafe?: (type: string) => void): string {
+function convert(tokens: Token[], note: (n: string) => void): string {
+  let i = 0;
+  const peek = (t?: string) => (i < tokens.length && (t === undefined || tokens[i].text === t) ? tokens[i] : undefined);
+  const take = (t: string) => { if (!peek(t)) throw new Unreadable(); i++; };
+  const type = (): string => {
+    const parts = [postfix()];
+    while (peek("|")) { i++; parts.push(postfix()); }
+    return parts.join(" | ");
+  };
+  const postfix = (): string => {
+    let t = primary();
+    while (peek("[") && tokens[i + 1]?.text === "]") { i += 2; t = /^[\w.]+(<.*>)?(\[\])*$|^\{.*\}$/s.test(t) && !t.includes(" | ") ? `${t}[]` : `Array<${t}>`; }
+    return t;
+  };
+  const args = (): string[] => {
+    take("<");
+    const out = [type()];
+    while (peek(",")) { i++; out.push(type()); }
+    take(">");
+    return out;
+  };
+  const primary = (): string => {
+    const tok = tokens[i];
+    if (!tok) throw new Unreadable();
+    if (tok.kind === "quoted" || tok.kind === "num") { i++; return tok.text; }
+    if (tok.kind === "name") {
+      i++;
+      const k = known(tok.text);
+      const a = peek("<") ? args() : null;
+      if (!k) {
+        if (a) note(`分からない総称型 ${tok.text}<…> は、<…> ごと any にしました`);
+        return "any";
+      }
+      if ((a?.length ?? 0) !== k.args) {
+        note(k.args ? `${tok.text} は型引数を ${k.args} つ取ります。any にしました` : `${tok.text} は型引数を取りません。any にしました`);
+        return "any";
+      }
+      return a ? `${k.ts}<${a.join(", ")}>` : k.ts;
+    }
+    if (tok.text === "{") {
+      i++;
+      const members: string[] = [];
+      while (!peek("}")) {
+        const name = tokens[i];
+        if (!name || (name.kind !== "name" && name.kind !== "quoted")) throw new Unreadable();
+        i++;
+        const opt = peek("?") ? (i++, "?") : "";
+        take(":");
+        members.push(`${name.text}${opt}: ${type()}`);
+        if (peek(",") || peek(";")) i++;
+        else if (!peek("}")) throw new Unreadable();
+      }
+      i++;
+      return members.length ? `{ ${members.join(", ")} }` : "{}";
+    }
+    if (tok.text === "[") {
+      i++;
+      const items = [type()];
+      while (peek(",")) { i++; items.push(type()); }
+      take("]");
+      return `[${items.join(", ")}]`;
+    }
+    throw new Unreadable();
+  };
+  const out = type();
+  if (i !== tokens.length) throw new Unreadable(); // 一番外の型が 1 つでない (例: { a: string } { })
+  return out;
+}
+
+/** 読めた型 (TypeScript の型と、丸めた知らせ)。読めなければ null */
+function readType(type: string): { ts: string; notes: string[] } | null {
+  const tokens = tokenize(type.trim());
+  if (!tokens || !tokens.length) return null;
+  const notes: string[] = [];
+  // typeof・keyof は、値や別の型に頼る型で、生成物では意味が無い (型ごと any にする)
+  if (tokens.some((t) => t.kind === "name" && (t.text === "typeof" || t.text === "keyof"))) return { ts: "any", notes: ["typeof・keyof を含む型は、any にしました"] };
+  try { return { ts: convert(tokens, (n) => notes.push(n)), notes }; } catch (e) { if (e instanceof Unreadable) return null; throw e; }
+}
+
+/**
+ * 型に使える文字・形だけでできているか: 英数字・_・空白 (改行を除く)・`: , ; ? { } [ ] < > |` と、引用符で囲んだ英数字だけの文字の型で、
+ * 文法 (convert の注釈) どおりに読め、一番外の型が 1 つ (| でつなぐのはよい) であること
+ */
+export function isSafeTypeText(type: string): boolean {
+  return readType(type) !== null;
+}
+
+/**
+ * 目録の型 → TypeScript の型。決まった名前は直し、分からない名前 (`User` など) は any にする (読む側が項目を読める。新 S1)。
+ * 分からない総称型 (`Map<string, User>`) は <…> ごと any、typeof・keyof を含む型は any にし、onNote で知らせる (note つき)。
+ * 型に使える文字・形でなければ `Record<string, any>` にし、onNote で知らせる (note なし)
+ */
+export function tsTypeOf(type: string, onNote?: (type: string, note?: string) => void): string {
   const raw = type.trim();
   if (!raw) return "any";
-  if (!isSafeTypeText(raw)) { onUnsafe?.(raw); return "Record<string, any>"; }
-  return raw
-    .split(QUOTED)
-    .map((part, i) => (i % 2 === 1 ? part : part.replace(/([A-Za-z_]\w*)(\s*\??\s*:)?/g, (_, name: string, prop?: string) => {
-      if (prop) return name + prop; // 中括弧の中の項目の名前
-      return EXACT[name] ?? NAMES[name.toLowerCase()] ?? "any";
-    })))
-    .join("");
+  const r = readType(raw);
+  if (!r) { onNote?.(raw); return "Record<string, any>"; }
+  for (const n of r.notes) onNote?.(raw, n);
+  return r.ts;
 }
 
 /** 比べるための形 (引数の名前は比べない。型・省略できるか・返りの型。signature に返りの型が無ければ目録の returnType) */

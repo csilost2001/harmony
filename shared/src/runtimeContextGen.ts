@@ -477,7 +477,9 @@ function fnHandwrittenTs(fns: Array<{ name: string; signature: string; returnTyp
     let optional = false;
     const names = sig ? sig.params.map((p) => (RESERVED.has(p.name) ? `_${p.name}` : p.name)) : [];
     // 型に使える文字でない型は Record<string, any> に落とし、知らせる (設計の文字を、コードとして生成物に入れない)
-    const unsafe = (t: string) => problems.push(`関数 @fn.${f.name} の型「${t.replace(/\s+/g, " ")}」は、型に使える文字 (英数字・_・空白・: , ; ? { } [ ] < > | と、引用符で囲んだ英数字) でないので、Record<string, any> にしました`);
+    const unsafe = (t: string, note?: string) => problems.push(note
+      ? `関数 @fn.${f.name} の型「${t.replace(/\s+/g, " ")}」: ${note}`
+      : `関数 @fn.${f.name} の型「${t.replace(/\s+/g, " ")}」は、型に使える文字・形 (英数字・_・空白・: , ; ? { } [ ] < > | と、引用符で囲んだ英数字。一番外の型は 1 つ) でないので、Record<string, any> にしました`);
     const params = sig ? sig.params.map((p, i) => { optional ||= p.optional; return `${names[i]}${optional ? "?" : ""}: ${tsTypeOf(p.type, unsafe)}`; }).join(", ") : "...args: unknown[]";
     const retType = sig?.returnType || f.returnType;
     const ret = tsTypeOf(retType, unsafe);

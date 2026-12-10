@@ -373,7 +373,9 @@ function functionCatalogIssues(input: DesignDocInput, out: DocIssue[]): void {
   const common = read(input.projectCatalogs?.functions);
   const firstInFlows = new Map<string, Entry & { flow: string }>();
   const warned = new Set<string>();
-  for (const f of input.flows) {
+  // 生成 (runtimeContextGen) と同じく、処理フローを id の順に見る (先の処理フローの signature を生成が使う)
+  const flows = [...input.flows].sort((a, b) => String(a.meta?.id ?? "").localeCompare(String(b.meta?.id ?? "")));
+  for (const f of flows) {
     const flowName = f.meta.name ?? f.meta.id;
     const own = read((f as unknown as { context?: { catalogs?: { functions?: unknown } } }).context?.catalogs?.functions);
     for (const [name, e] of own) {
@@ -387,7 +389,7 @@ function functionCatalogIssues(input: DesignDocInput, out: DocIssue[]): void {
       if (!first) { firstInFlows.set(name, { ...e, flow: flowName }); continue; }
       if (first.norm !== e.norm && !warned.has(name)) {
         warned.add(name);
-        out.push({ severity: "warning", section: `処理フロー ${flowName}`, message: `関数の目録の「${name}」の signature (${e.signature}) が、処理フロー「${first.flow}」(${first.signature}) と違います。同じ名前の関数の実装は 1 つなので、そろえてください`, ref: { kind: "processFlow", id: f.meta.id } });
+        out.push({ severity: "warning", section: `処理フロー ${flowName}`, message: `関数の目録の「${name}」の signature (${e.signature}) が、処理フロー「${first.flow}」(${first.signature}) と違います。同じ名前の関数の実装は 1 つなので、そろえてください。生成 (export:runtime-context) は、id の順で先の処理フロー「${first.flow}」の signature (${first.signature}) を使います (いまは警告。既存の設計がそろったら、エラーに上げる予定: 式の仕様 §4.6)`, ref: { kind: "processFlow", id: f.meta.id } });
       }
     }
   }

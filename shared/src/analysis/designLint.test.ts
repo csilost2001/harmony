@@ -307,6 +307,15 @@ describe("関数の目録の食い違い (#1648。実装は 1 つ)", () => {
     expect(fnIssues(withCatalogs(null, "isAgent(identity: object): boolean", "isAgent(identity: Identity): boolean", "isAgent(identity: string): boolean"))).toEqual(["warning|処理フロー 処理1"]);
   });
 
+  it("処理フローどうしの警告に、生成が使う signature (id の順で先の処理フロー) を出す (差し戻し 3 の 2)", () => {
+    const i = withCatalogs(null, "isAgent(identity: object): boolean", "isAgent(identity: Identity): boolean");
+    (i.flows as unknown as Array<{ meta: { id: string } }>)[0].meta.id = "z-late";
+    const w = checkDesignLint(i).find((x) => x.message.startsWith("関数の目録の"));
+    expect(w?.section).toBe("処理フロー 処理0");
+    expect(w?.message).toContain("id の順で先の処理フロー「処理1」の signature (isAgent(identity: Identity): boolean) を使います");
+    expect(w?.message).toContain("エラーに上げる予定");
+  });
+
   it("返りの型の無い signature は、目録の returnType で比べる", () => {
     const i = withCatalogs(null, "isAgent(identity: object)", "isAgent(identity: object): boolean");
     expect(fnIssues(i)).toEqual([]);
