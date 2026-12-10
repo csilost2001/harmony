@@ -58,6 +58,19 @@ export function checkGenericDefinitions(input: DesignDocInput): DocIssue[] {
     else checkJob(g, warn, info);
   }
 
+  // 同時に動かさない組 (#1645): 組の名前は、2 つ以上のジョブで同じにして初めて効く
+  const byGroup = new Map<string, string[]>();
+  // ジョブ以外の種類 (メッセージ・ドメイン型など、上の 4 種類のほかも含む) に付けたものも見る
+  for (const g of input.genericDefinitions ?? []) {
+    const grp = typeof g.exclusionGroup === "string" ? g.exclusionGroup : "";
+    if (!grp) continue;
+    if (g.kind !== "job-definition") { out.push({ severity: "info", section: `${KIND_LABEL[g.kind] ?? g.kind} ${g.name}`, message: `同時に動かさない組 (exclusionGroup「${grp}」) は、ジョブでだけ使います` }); continue; }
+    byGroup.set(grp, [...(byGroup.get(grp) ?? []), g.name]);
+  }
+  for (const [grp, names] of byGroup) {
+    if (names.length === 1) out.push({ severity: "info", section: `ジョブ ${names[0]}`, message: `同時に動かさない組「${grp}」のジョブが、ほかにありません (組は 2 つ以上のジョブに同じ名前を付けて使います。名前の書き間違いかもしれません)` });
+  }
+
   // 同じテーブルへの初期データが複数あると、どちらが正か分からない
   const byTable = new Map<string, string[]>();
   for (const g of defs) if (g.kind === "seed-data" && typeof g.tableId === "string") byTable.set(g.tableId, [...(byTable.get(g.tableId) ?? []), g.name]);

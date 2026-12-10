@@ -44,7 +44,8 @@ async function connectedBridge() {
   return { receive, buildVersion };
 }
 
-describe("mcpBridge が registered の buildId を画面の版と比べる (#1572)", () => {
+// mcpBridge を毎回読み込み直すので、ほかの試験と並んで重いときは 5 秒を超えることがある (単独なら 1 秒ほど)
+describe("mcpBridge が registered の buildId を画面の版と比べる (#1572)", { timeout: 30_000 }, () => {
   it("画面と違う buildId の registered を受けると古い画面になる", async () => {
     vi.stubGlobal("__HARMONY_BUILD_ID__", "client-1");
     const { receive, buildVersion } = await connectedBridge();

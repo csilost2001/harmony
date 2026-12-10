@@ -150,6 +150,8 @@ export interface GenericDefinition {
   /** job-definition */
   schedule?: GenericSchedule;
   retry?: GenericRetry;
+  /** job-definition: 同時に動かさない組の名前 (#1645)。同じ名前のジョブは 1 つずつ動く */
+  exclusionGroup?: string;
 }
 
 export interface DataContractDefinition extends GenericDefinition {

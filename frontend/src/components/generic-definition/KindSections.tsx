@@ -233,7 +233,7 @@ function JobSection({ def, updateDef, renderIssues }: Props) {
   return (
     <>
       <Section title="実行の時刻 (schedule)" hintText="cron は 5 つの欄 (分 時 日 月 曜日)。例: 0 2 * * *">
-        {renderIssues(["schedule", "processFlowId"])}
+        {renderIssues(["schedule", "processFlowId", "exclusionGroup"])}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "8px", maxWidth: "820px" }}>
           <label>種類
             <select aria-label="実行の種類" value={s.kind ?? ""} onChange={(e) => { const kind = e.target.value as GenericSchedule["kind"]; setS({ kind, expression: undefined, ...(kind === "startup" || kind === "stream" ? { timezone: undefined } : {}), ...(kind !== "stream" ? { systemRef: undefined, path: undefined, events: undefined } : {}) }); }} style={input}>
@@ -254,6 +254,17 @@ function JobSection({ def, updateDef, renderIssues }: Props) {
             {def.processFlowId && !refs.processFlows.some((f) => f.id === def.processFlowId) && <option value={def.processFlowId}>{def.processFlowId} (見つからない)</option>}
           </select>
         </label>
+        {/* 同時に動かさない組 (#1645): 同じ名前のジョブは、別の処理フローを呼ぶものでも 1 つずつ動く (synchronized と同じ) */}
+        <label style={{ display: "block", marginTop: "10px", maxWidth: "420px" }} title="同じ名前を付けたジョブは、別の処理フローを呼ぶものでも同時には動かず、1 つずつ動きます (Java の synchronized と同じ考え)。同じ処理フローを呼ぶジョブどうしは、この欄が無くても 1 つずつ動きます">同時に動かさない組 (任意)
+          <input aria-label="同時に動かさない組" data-testid="gd-exclusion-group" value={def.exclusionGroup ?? ""} style={input} placeholder="例: card-state"
+            onChange={(e) => updateDef((p) => {
+              // 名前に空白は使えないので、打った時点で除く (欄を離れる前に保存しても、空白が原本に入らない)
+              const v = e.target.value.replace(/\s+/g, "");
+              if (v) return { ...p, exclusionGroup: v };
+              const { exclusionGroup: _x, ...rest } = p; void _x; return rest as GenericDefinition;
+            })} />
+        </label>
+        <p style={{ margin: "4px 0 0", color: "var(--hm-fg-muted)", maxWidth: "820px" }}>同じ名前を付けたジョブは、同時には動かず 1 つずつ動きます (例: 「カードを進める」と「カードを戻す」に同じ名前)。同じ処理フローを呼ぶジョブどうしは、名前が無くても 1 つずつです。名前は英数字と <code>_</code> <code>.</code> <code>-</code> (先頭は英数字・64 文字まで)。</p>
       </Section>
       <Section title="再実行の方針 (retry)" hintText="失敗したときに、何回まで・どんな間隔で試すか">
         {renderIssues(["retry"])}

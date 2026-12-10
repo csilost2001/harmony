@@ -165,6 +165,14 @@ describe("KindSections", () => {
     expect(dump().measure).not.toHaveProperty("unit", "ms");
   });
 
+  it("ジョブ: 同時に動かさない組 (#1645) を入れ、空白は打った時点で除き、空にすると欄が外れる", () => {
+    render(<Host initial={base("job-definition")} />);
+    fireEvent.change(screen.getByLabelText("同時に動かさない組"), { target: { value: " card-state " } });
+    expect(dump().exclusionGroup).toBe("card-state");
+    fireEvent.change(screen.getByLabelText("同時に動かさない組"), { target: { value: "" } });
+    expect("exclusionGroup" in dump()).toBe(false);
+  });
+
   it("ジョブ: 時刻・タイムゾーン・再実行を入れる。回数を空にすると再実行の方針ごと外れる", () => {
     render(<Host initial={base("job-definition")} />);
     fireEvent.change(screen.getByLabelText("実行の種類"), { target: { value: "cron" } });

@@ -4,7 +4,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
  * 並べて表示の右ペイン (iframe) は、左のアプリと sessionStorage を共有する。接続の ID が同じだと、別の接続が同じ利用者として混ざるので、
  * 右ペイン (URL に ?pane=1) は、別の ID を持つ。
  */
-describe("mcpBridge の接続 ID", () => {
+// mcpBridge を毎回読み込み直すので、ほかの試験と並んで重いときは 5 秒を超えることがある (単独なら 1 秒ほど)
+describe("mcpBridge の接続 ID", { timeout: 30_000 }, () => {
   beforeEach(() => { sessionStorage.clear(); vi.resetModules(); });
   afterEach(() => { window.history.replaceState({}, "", "/"); });
 
