@@ -116,6 +116,8 @@ function checkStateMachine(g: G, warn: Warn, info: Warn, tableById: Map<string, 
   for (const gp of plan?.guards ?? []) for (const e of gp.errors) if (!e.startsWith("同じ元と先")) error(`遷移「${gp.trigger}」(${gp.from} → ${gp.to}) の条件の式: ${e}`);
   // 外への副作用のあとでしか条件の式を確かめられない処理フロー (#1677 の M1)
   for (const fi of plan?.flowInputs ?? []) for (const n of fi.notes) if (n.startsWith("外への副作用")) warn(`処理フロー「${flowById.get(fi.processFlowId)?.meta.name ?? fi.processFlowId}」: ${n}`);
+  // 遷移に結ばれていない処理フローが状態を変える: 先の判定も @inputs も対象外 (#1677 v2)。条件の式があるときだけ知らせる
+  if (plan?.guards.length) for (const u of plan.unlinkedFlows) info(`処理フロー「${u.name}」は状態のカラムを変えますが、どの遷移の processFlowId にもありません。条件の式は状態を変えるときに判定されますが、外への副作用の前の先の判定と @inputs は対象外です。遷移を起こす処理フローなら、遷移に結んでください`);
   // 同じ元と先の遷移が複数あると、生成のコード (find(from, to)) がどれか 1 つしか引けない (#1677)
   const byPair = new Map<string, string[]>();
   for (const t of transitions) { const k = `${str(t.from)}\u0000${str(t.to)}`; byPair.set(k, [...(byPair.get(k) ?? []), str(t.trigger)]); }

@@ -53,6 +53,7 @@ test('配送指示 → 出来事 → 受け手 (NestJS で起動。偽のキャ�
     const before = carrierCalls;
     await assert.rejects(() => svc.execute({ orderId: 2, carrierId: 'yamato' }), (e: { getStatus(): number; getResponse(): { code: string } }) => e.getStatus() === 409 && e.getResponse().code === 'TRANSITION_GUARD_FAILED');
     assert.equal(carrierCalls, before, 'キャリアは呼ばれない');
+    assert.ok(!logs.some((m) => (m as { audit?: string; orderId?: number })?.audit === 'order.dispatch' && (m as { orderId?: number }).orderId === 2), '監査 (step-04) にも残らない (#1677 v2 の 4)');
     assert.deepEqual(shipped, [1]);
 
     status = 503; // 失敗 (再試行のあとも 503) → step-06 で 502。status は変えない

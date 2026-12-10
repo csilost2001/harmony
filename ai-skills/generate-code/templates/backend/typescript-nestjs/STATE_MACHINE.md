@@ -52,16 +52,22 @@
 |---|---|
 | `integer` (INT・BIGINT など) | `guardInteger(row.<名前>, '<column>')` (整数でない・安全な整数の範囲の外は `RangeError` = 500) |
 | `number` (DECIMAL・NUMERIC・FLOAT など) | `guardNumber(row.<名前>, '<column>')` (数でない文字は `RangeError`。DECIMAL は number にするので、細かい桁は丸まる) |
-| `boolean` / `datetime` / `string` | `row.<名前>` のまま (日時は `Date`。日時どうしを `==` で比べると、いつも偽になる。`<` `>` は比べられる) |
+| `boolean` (BOOLEAN・TINYINT(1)・BIT) | `guardBoolean(row.<名前>, '<column>')` (MySQL の TINYINT(1) は 0 / 1 の数、BIT は Buffer で来る。ほかの値は `RangeError`) |
+| `datetime` / `string` | `row.<名前>` のまま (日時は `Date`。日時どうしを `==` で比べると、いつも偽になる。`<` `>` は比べられる) |
 
-- `<名前>` は orm で決める: prisma は `prismaField` (PRISMA_SCHEMA.md の既定 = 物理名。camelCase と `@map` にしたプロジェクトは camelCase)、typeorm は `typeormProperty`。select (prisma) / `select: [...]` (typeorm) にも同じ名前を使う
-- `guardInteger` / `guardNumber` は依存の無い土台 `src/common/guard-values.ts` (見本の `golden-examples/retail-runtime-nestjs/src/common/guard-values.ts` を写す)
+- `<名前>` は orm で決める: prisma は `prismaField` (PRISMA_SCHEMA.md の既定 = 物理名。camelCase と `@map` にしたプロジェクトは `npm run export:state-machine -- <ws> --prisma-naming camel` で camelCase が出る)、typeorm は `typeormProperty`。select (prisma) / `select: [...]` (typeorm) にも同じ名前を使う
+- `guardInteger` / `guardNumber` / `guardBoolean` は依存の無い土台 `src/common/guard-values.ts` (見本の `golden-examples/retail-runtime-nestjs/src/common/guard-values.ts` を写す)
 
 ### 判定する所 (store と、副作用の前の先の判定)
 
 - **store の判定 (最後の守り)**: `transition(id, to, db?, guard?)` が、状態と一緒に `<NAME>_GUARD_COLUMNS` を読み、`assert<Name>Transition` のあと、更新の前に `assert<Name>Guard(transition, { ...guard, setting, row: <name>GuardRow(row) })` を呼ぶ。偽なら**更新しない**。状態のカラムを変える唯一の入口なので、処理フローの UPDATE からも、`perform` からも、同じ判定が通る
-- **条件つき更新に、式が読んだ列も入れる** (#1677): `WHERE <主キー> = ? AND <状態> = <読んだ状態> AND <式の列> = <読んだ値>` (prisma は `where: { id, status: row.status, <列>: row.<列> }`。null は Prisma が `IS NULL` にする。typeorm は `IsNull()`)。読んだあとに別の要求が式の列を変えていれば 0 行 → `CONCURRENT_UPDATE` (409)
-- **先の判定 (#1677 の M1)**: `store.assertCanTransition(id, to, db?, guard?)` = 読む → `assert<Name>Transition` → `assert<Name>Guard` (状態は変えない)。`export` の `flowInputs[].precheck` がある処理フローの Service は、**`precheck.beforeStepId` の工程の直前**で呼ぶ: `await this.<name>Store.assertCanTransition(<dto.idInput>, <'toLiteral' か dto.toInput>, tx, { identity: ctx.identity, inputs: dto })`。外への副作用 (externalSystem・eventPublish・ほかの処理の呼び出し・AI・DB の書き込み) は戻せないので、そのあとの store の判定で偽になると、外への指示だけが残る。`precheck` は、この処理フローの遷移に条件の式があり、最初の副作用が状態の更新でないときだけ出る。先に確かめられない (主キーの入力が無い・状態に入れる値が CASE など) ときは `notes` と点検の warning に出るので、生成の報告で知らせる
+- **条件つき更新に、その遷移の式が読んだ列も入れる** (#1677): `WHERE <主キー> = ? AND <状態> = <読んだ状態> AND <式の列> = <読んだ値>`。入れる列は export の `whereColumns` (その遷移の式が読む列から日時を除いたもの)。`<NAME>_GUARDS` の `where` に写し、`guardWhere(transition, row)` で足す (prisma は `where: { id, status: row.status, ...guardWhere(transition, row) }`。null は Prisma が `IS NULL` にする。typeorm は `IsNull()`)。読んだあとに別の要求が式の列を変えていれば 0 行 → `CONCURRENT_UPDATE` (409)。式の無い遷移 (キャンセルなど) は、式の列が変わっても止めない
+  - 日時の列を WHERE に入れない理由: JS の `Date` はミリ秒、pg の TIMESTAMP は 6 桁なので、読んだ値と一致せず、いつも 0 行になりうる。日時を読む式で競合を防ぐなら、呼び手のトランザクションで行の鍵 (`SELECT … FOR UPDATE`) を取ってから store を呼ぶ (版の列は、全部の表にあるとは限らないので使わない)
+- **先の判定 (#1677 の M1)**: `store.assertCanTransition(id, to, db?, guard?)` = 読む → `assert<Name>Transition` → `assert<Name>Guard` (状態は変えない)。`export` の `flowInputs[].precheck` がある処理フローの Service は、**`precheck.beforeStepId` の工程の直前**で呼ぶ: `await this.<name>Store.assertCanTransition(<dto.idInput>, <'toLiteral' か dto.toInput>, tx, { identity: ctx.identity, inputs: dto })`。外への副作用 (externalSystem・eventPublish・ほかの処理の呼び出し・AI・DB の書き込み) は戻せないので、そのあとの store の判定で偽になると、外への指示だけが残る。`precheck` は、この処理フローの遷移に条件の式があり、最初の副作用が状態の更新でないときだけ出る。
+  - 副作用に数える工程: externalSystem・eventPublish・commonProcess・workflow・aiAgent・aiCall・cdc・**audit・auditLog** (断られた指示を、監査に「指示した」と残さない)・dbAccess の SELECT と LOCK 以外
+  - **tx を渡さない**: `beforeStepId` は一番上の工程なので、最初の副作用が `transactionScope` の中にあっても、先の判定はその前 (トランザクションの外) で走る。`assertCanTransition(id, to, undefined, { identity, inputs })` と呼ぶ (読むだけ。最後の守りは、トランザクションの中の store の判定)
+  - 先に確かめられないときは `precheck` を出さず、`notes` と点検の warning に出るので、生成の報告で知らせる: 主キーの入力が無い / **状態を変える UPDATE が複数あり値が違う** (枝ごとに別の状態へ変える。最初の UPDATE の状態で判定すると、別の枝の正しい遷移 (却下など) が止まる) / **状態の更新より前の工程が、式の読む列を書く** (書く前の値で判定してしまう) / 状態に入れる値が CASE など (手順 1 の SELECT を先に流せば、行ごとの `to_state` で先に判定できるが、今回はしない)
+  - 遷移の `processFlowId` に無いのに状態のカラムを変える処理フローは、先の判定と `@inputs` の対象外 (store の判定だけ)。点検が info で知らせる
 - 第 4 引数 `guard: <Name>GuardInput = {}` (`{ identity?, inputs? }`) は、式が `@identity`・`@inputs` を読む状態遷移でだけ意味を持つ。版を持つ表の `{ bumpVersion }` と合わせるときは、1 つの物 `{ bumpVersion?, identity?, inputs? }` にまとめる
   - `identity`: 処理フローの Service から呼ぶときは、その処理の呼び出し元 (`ctx.identity`。#1645 の `@identity`)。ジョブからは `systemContext(...)` の値 (`role` は null)。**状態のカラムを変える処理フローの工程は、どれも identity を渡す** (渡さないと、式が `@identity` を読む遷移で 500)
   - `inputs`: **遷移を起こす処理フロー (`processFlowId`) だけ**が、自分の入力 (DTO) を渡す。式の `@inputs.<名前>` は、その処理フローの入力の名前 (点検が照らす)。ほかの処理フロー・ジョブは渡さない (式が `@inputs` を読む遷移をそれらが起こすと 500。設計で、その遷移を起こす処理フローを結ぶ)
@@ -174,4 +180,4 @@ store を `<Name>Module` に入れると、「`<Name>Module` → 処理フロー
 - store: 行ける遷移は条件つきで更新 / 行けない遷移は**更新せずに** 409 / 行が無ければ 404 / 読んだあとに変わっていたら 409 (上書きしない) / 版を持つ表では版も上がる (`bumpVersion: false` なら上げない)
 - 状態のカラムを他の `SET` と一緒に変える処理フロー: 0 行なら store を呼ばない / `to` が今と同じなら呼ばない / `affectedRowsCheck` の違反では何も呼ばない
 - transitions: 処理フローのある遷移はその処理フローを呼ぶ (store は呼ばない) / 無い遷移は store / 行けない遷移は処理フローを呼ばない
-- 条件の式 (#1646): 見本の `<NAME>_GUARDS` が設計の式と `export:state-machine` の `ts` にそろう (`backend/src/generateCodeStateMachine.test.ts`) / 真なら通り、偽なら**更新せずに** 409 `TRANSITION_GUARD_FAILED` / 式の無い遷移は判定しない / `needs` の値が無ければ 500 / 数の列は文字列・Decimal でも数として比べる / 読んだあとに式の列が変われば 409 `CONCURRENT_UPDATE` / `assertCanTransition` は状態を変えない / 先の判定のある処理フローは、偽のとき外への副作用を起こさない (見本の `retail-external-nestjs`)
+- 条件の式 (#1646): 見本の `<NAME>_GUARDS` が設計の式と `export:state-machine` の `ts` にそろう (`backend/src/generateCodeStateMachine.test.ts`) / 真なら通り、偽なら**更新せずに** 409 `TRANSITION_GUARD_FAILED` / 式の無い遷移は判定しない / `needs` の値が無ければ 500 / 数の列は文字列・Decimal でも数として比べる / 読んだあとに式の列が変われば 409 `CONCURRENT_UPDATE` / `assertCanTransition` は状態を変えない / 先の判定のある処理フローは、偽のとき外への副作用も監査も起こさない (見本の `retail-external-nestjs`) / 式の無い遷移は、式の列が変わっても止めない / 真偽の列は Buffer・0 / 1 でも boolean で比べる

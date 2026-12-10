@@ -106,7 +106,7 @@ describe("状態遷移 (state-machine)", () => {
       { id: "u1", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE t1 SET status = 'B' WHERE id = @inputs.id" },
       { id: "u2", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE t1 SET status = 'C' WHERE id = @inputs.id" },
     ];
-    expect(msgs(i).join("\n")).toContain("warning|状態遷移 S|処理フロー「処理1」: 外への副作用 (x1) の前に、条件の式を先に確かめられません (状態を変える UPDATE が複数あり、値が違います (B・C))");
+    expect(msgs(i).join("\n")).toContain("warning|状態遷移 S|処理フロー「処理1」: 外への副作用 (x1) の前に、条件の式を先に確かめられません (状態を変える UPDATE が複数あり、値が違います (B・C)。");
   });
 
   it("再レビュー (#1677 v2): 遷移に結ばれていない処理フローが状態を変えると info (先の判定・入力の対象外)", () => {

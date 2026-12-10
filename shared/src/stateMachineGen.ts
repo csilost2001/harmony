@@ -295,6 +295,11 @@ export interface StateGuardPlan {
   rowColumns: string[];
   /** 行から読むカラムの、ORM での名前と値の種類 (rowColumns と同じ順) */
   rowColumnSpecs: GuardColumnSpec[];
+  /**
+   * 条件つき更新の WHERE に、読んだ値で入れる列 (#1677 v2 の 3)。この遷移の式が読む列から、日時の列を除いたもの
+   * (日時は精度の差 (JS はミリ秒・pg は 6 桁) で読んだ値と一致しないことがある。日時の競合は行の鍵 FOR UPDATE で守る)
+   */
+  whereColumns: string[];
   settings: string[];
   identity: string[];
   inputs: string[];
@@ -322,11 +327,18 @@ export interface StateFlowInputPlan {
   notes: string[];
 }
 
+export interface StateMachinePlanOptions {
+  /** Prisma のフィールド名: physical (既定。PRISMA_SCHEMA.md の既定 = 物理名) / camel (camelCase と @map にしたプロジェクト) */
+  prismaNaming?: "physical" | "camel";
+}
+
 export interface StateMachinePlan {
   name: string;
   stateTable: { id: string; physicalName: string; primaryKey: string | null; stateColumn: string } | null;
   guards: StateGuardPlan[];
   flowInputs: StateFlowInputPlan[];
+  /** 状態のカラムを変えるのに、どの遷移の processFlowId にも無い処理フロー (先の判定・入力の対象外。#1677 v2) */
+  unlinkedFlows: Array<{ processFlowId: string; name: string }>;
 }
 
 const camel = (s: string): string => s.replace(/[_-]+([a-zA-Z0-9])/g, (_, c: string) => c.toUpperCase());
@@ -336,8 +348,10 @@ function columnName(t: DocTable, key: string): string | null {
   return c ? c.physicalName : null;
 }
 
-function columnKind(dataType: string | undefined): GuardColumnKind {
-  const d = (dataType ?? "").toUpperCase();
+function columnKind(dataType: string | undefined, length?: unknown): GuardColumnKind {
+  const d = (dataType ?? "").toUpperCase().replace(/\s+/g, "");
+  // MySQL の真偽: TINYINT(1) (数で来る)・BIT (Buffer で来る)。guardBoolean でそろえる (#1677 v2)
+  if (/^TINYINT\(1\)/.test(d) || (d === "TINYINT" && Number(length) === 1)) return "boolean";
   if (/^(TINYINT|SMALLINT|MEDIUMINT|INT|INTEGER|BIGINT|SERIAL|BIGSERIAL)\b/.test(d)) return "integer";
   if (/^(DECIMAL|NUMERIC|NUMBER|FLOAT|DOUBLE|REAL|MONEY)\b/.test(d)) return "number";
   if (/^(BOOLEAN|BOOL|BIT)\b/.test(d)) return "boolean";
@@ -368,32 +382,55 @@ function forEachStep(steps: readonly FlowStep[] | undefined, visit: (s: FlowStep
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** 処理フローのアクションの UPDATE で、状態のカラムに入れる値 (`SET ... <カラム> = @inputs.<x>` か `= '<リテラル>'`)。式 (CASE など) なら kind: other */
-function findToValue(action: DocFlow["actions"][number], table: string, column: string): { input?: string; literal?: string; other?: true } | null {
-  let found: { input?: string; literal?: string; other?: true } | null = null;
+type ToValue = { input?: string; literal?: string; other?: true };
+
+/** UPDATE の SET の中で、カラム column に入れる値 (`= @inputs.<x>` か `= '<リテラル>'`。式 (CASE など) なら other)。table の UPDATE でなければ null */
+function setValueOf(sql: string, table: string, column: string): ToValue | null {
+  const m = new RegExp(`\\bUPDATE\\s+${escapeRe(table)}\\b[\\s\\S]*?\\bSET\\b([\\s\\S]*?)(?:\\bWHERE\\b|\\bFROM\\b|\\bRETURNING\\b|$)`, "i").exec(sql);
+  if (!m) return null;
+  const head = new RegExp(`(?:^|[\\s,.])${escapeRe(column)}\\s*=\\s*`, "i").exec(m[1]);
+  if (!head) return null;
+  const rest = m[1].slice(head.index + head[0].length);
+  const inp = /^@inputs\.([A-Za-z_]\w*)\b(?!\s*[.([])/.exec(rest);
+  const lit = /^'([^']*)'\s*(?:,|$)/.exec(rest.trimEnd());
+  return inp ? { input: inp[1] } : lit ? { literal: lit[1] } : { other: true };
+}
+
+/**
+ * 処理フローのアクションで、状態のカラムに入れる値。UPDATE が複数で値が違えば kind: many (枝ごとに別の状態へ変える。#1677 v2 の 1)。
+ * 最初に見つけた値だけで先の判定をすると、別の枝の正しい遷移 (却下など) が、別の遷移の式で止まる
+ */
+function findToValue(action: DocFlow["actions"][number], table: string, column: string): (ToValue & { many?: string[] }) | null {
+  const found: ToValue[] = [];
+  forEachStep((action as { steps?: FlowStep[] }).steps, (s) => { const v = setValueOf(str((s as Rec).sql), table, column); if (v) found.push(v); });
+  if (!found.length) return null;
+  const key = (v: ToValue) => v.input !== undefined ? `@inputs.${v.input}` : v.literal !== undefined ? v.literal : "(式)";
+  const distinct = [...new Set(found.map(key))];
+  return distinct.length > 1 ? { other: true, many: distinct } : found[0];
+}
+
+/** 状態の更新より前に、条件の式の読む列 (cols) を書く工程 (#1677 v2 の 2)。先の判定は書く前の値で判定してしまう */
+function writesBeforeStateUpdate(action: DocFlow["actions"][number], table: string, stateCol: string, cols: readonly string[]): { step: string; cols: string[] } | null {
+  let done = false, hit: { step: string; cols: string[] } | null = null;
   forEachStep((action as { steps?: FlowStep[] }).steps, (s) => {
-    if (found) return;
+    if (done || hit) return;
     const sql = str((s as Rec).sql);
-    const m = new RegExp(`\\bUPDATE\\s+${escapeRe(table)}\\b[\\s\\S]*?\\bSET\\b([\\s\\S]*?)(?:\\bWHERE\\b|\\bFROM\\b|\\bRETURNING\\b|$)`, "i").exec(sql);
-    if (!m) return;
-    const head = new RegExp(`(?:^|[\\s,.])${escapeRe(column)}\\s*=\\s*`, "i").exec(m[1]);
-    if (!head) return;
-    const rest = m[1].slice(head.index + head[0].length);
-    const inp = /^@inputs\.([A-Za-z_]\w*)\b(?!\s*[.([])/.exec(rest);
-    const lit = /^'([^']*)'\s*(?:,|$)/.exec(rest.trimEnd());
-    found = inp ? { input: inp[1] } : lit ? { literal: lit[1] } : { other: true };
+    if (setValueOf(sql, table, stateCol)) { done = true; return; }
+    const w = cols.filter((c) => setValueOf(sql, table, c));
+    if (w.length) hit = { step: str((s as Rec).id), cols: w };
   });
-  return found;
+  return hit;
 }
 
 /** 副作用の工程 (外の相手・出来事・ほかの処理・AI・DB の書き込み)。条件の式は、これより前に確かめる */
-const SIDE_EFFECT_KINDS = new Set(["externalSystem", "eventPublish", "commonProcess", "workflow", "aiAgent", "aiCall", "cdc"]);
+// audit / auditLog も数える (断られた指示が、監査に「指示した」と残らないように。#1677 v2 の 4)
+const SIDE_EFFECT_KINDS = new Set(["externalSystem", "eventPublish", "commonProcess", "workflow", "aiAgent", "aiCall", "cdc", "audit", "auditLog"]);
 function isSideEffect(s: FlowStep): boolean {
   const r = s as Rec;
   if (SIDE_EFFECT_KINDS.has(str(r.kind))) return true;
   if (r.kind !== "dbAccess") return false;
   const op = str(r.operation).toUpperCase() || (/^\s*(\w+)/.exec(str(r.sql))?.[1] ?? "").toUpperCase();
-  return op !== "" && op !== "SELECT";
+  return op !== "" && op !== "SELECT" && op !== "LOCK"; // LOCK は行の鍵で、外へ残らない
 }
 
 /** 最初の副作用を含む、アクションの一番上の工程の id (無ければ null) と、その副作用の工程の id */
@@ -416,7 +453,7 @@ const findAction = (f: DocFlow | undefined, aid: string): DocFlow["actions"][num
   f ? (aid ? f.actions.find((x) => x.id === aid) : f.actions.length === 1 ? f.actions[0] : undefined) : undefined;
 
 /** 設計の状態遷移ごとに、生成の材料を作る */
-export function buildStateMachinePlans(input: DesignDocInput, names?: readonly string[]): StateMachinePlan[] {
+export function buildStateMachinePlans(input: DesignDocInput, names?: readonly string[], options: StateMachinePlanOptions = {}): StateMachinePlan[] {
   const tableById = new Map(input.tables.map((t) => [t.id, t] as const));
   const flowById = new Map(input.flows.map((f) => [f.meta.id, f] as const));
   const out: StateMachinePlan[] = [];
@@ -439,7 +476,7 @@ export function buildStateMachinePlans(input: DesignDocInput, names?: readonly s
       const errors: string[] = [];
       const pairs = pairCount.get(`${base.from}>${base.to}`) ?? 0;
       if (pairs > 1) errors.push(`同じ元と先 (${base.from} → ${base.to}) の遷移が ${pairs} つあります。生成のコードは元と先で条件の式を引くので、1 つにまとめてください`);
-      if (!a.ok) { guards.push({ ...base, ts: null, rowColumns: [], rowColumnSpecs: [], settings: [], identity: [], inputs: [], errors: [a.error, ...errors] }); continue; }
+      if (!a.ok) { guards.push({ ...base, ts: null, rowColumns: [], rowColumnSpecs: [], whereColumns: [], settings: [], identity: [], inputs: [], errors: [a.error, ...errors] }); continue; }
       if (a.otherRefs.length) errors.push(`条件の式で読めるのは @row.<カラム>・@setting.<名前>・@identity.<名前> (kind・sub・role・scopes・via・claims.<名前>)・@inputs.<名前> だけです (${a.otherRefs.join("・")})。別の表の値や件数が要る条件は、言葉の guard のまま処理フローで確かめます`);
       if (a.inputs.length) {
         const pid = str(tr.processFlowId);
@@ -462,10 +499,11 @@ export function buildStateMachinePlans(input: DesignDocInput, names?: readonly s
         else if (!byPhys) errors.push(`@row.${c} のカラムが、テーブル「${t.name ?? t.id}」にありません`);
         else {
           rowColumns.push(c);
-          rowColumnSpecs.push({ column: c, prismaField: c, typeormProperty: camel(c), kind: columnKind(byPhys.dataType) });
+          rowColumnSpecs.push({ column: c, prismaField: options.prismaNaming === "camel" ? camel(c) : c, typeormProperty: camel(c), kind: columnKind(byPhys.dataType, (byPhys as Rec).length) });
         }
       }
-      guards.push({ ...base, ts: errors.length ? null : a.ts, rowColumns, rowColumnSpecs, settings: a.settings, identity: a.identity, inputs: a.inputs, errors });
+      const whereColumns = rowColumnSpecs.filter((c) => c.kind !== "datetime").map((c) => c.column);
+      guards.push({ ...base, ts: errors.length ? null : a.ts, rowColumns, rowColumnSpecs, whereColumns, settings: a.settings, identity: a.identity, inputs: a.inputs, errors });
     }
 
     const flowInputs: StateFlowInputPlan[] = [];
@@ -516,10 +554,25 @@ export function buildStateMachinePlans(input: DesignDocInput, names?: readonly s
       forEachStep((action as { steps?: FlowStep[] }).steps, (s) => { if (str((s as Rec).id) === first.step) firstIsStateUpdate = isStateUpdate(s, stateTable.physicalName, stateTable.stateColumn); });
       if (firstIsStateUpdate) continue; // 最初の副作用が状態の更新なら、store の判定で足りる
       const to = toValue?.literal !== undefined ? { toLiteral: toValue.literal } : fi.toInput ? { toInput: fi.toInput } : null;
-      if (fi.idInput && to) fi.precheck = { beforeStepId: first.top, ...to };
-      else fi.notes.push(`外への副作用 (${first.step}) の前に、条件の式を先に確かめられません (${!fi.idInput ? "主キーを受ける入力がありません" : "状態に入れる値がリテラルでも入力でもありません (CASE など)"})。副作用のあとの store の判定で偽になると、トランザクションは戻りますが、外への副作用は戻りません`);
+      const cols = [...new Set(guards.filter((gp) => fi.transitions.some((x) => gp.from === x.from && gp.to === x.to)).flatMap((gp) => gp.rowColumns))];
+      const early = writesBeforeStateUpdate(action, stateTable.physicalName, stateTable.stateColumn, cols);
+      const why = !fi.idInput ? "主キーを受ける入力がありません"
+        : toValue?.many ? `状態を変える UPDATE が複数あり、値が違います (${toValue.many.join("・")})。枝ごとの先の判定はしません (枝の条件が副作用の前に決まるとは限らないため)`
+        : early ? `状態の更新より前の工程 (${early.step}) が、条件の式の読む列 (${early.cols.join("・")}) を書きます。先に判定すると、書く前の値で判定してしまいます`
+        : !to ? "状態に入れる値がリテラルでも入力でもありません (CASE など。手順書の「CASE のとき」)" : null;
+      if (!why) fi.precheck = { beforeStepId: first.top, ...to! };
+      else fi.notes.push(`外への副作用 (${first.step}) の前に、条件の式を先に確かめられません (${why})。副作用のあとの store の判定で偽になると、トランザクションは戻りますが、外への副作用は戻りません`);
     }
-    out.push({ name: g.name, stateTable, guards, flowInputs });
+    // 遷移に結ばれていない処理フローが状態のカラムを変える (先の判定・入力の対象外。#1677 v2)
+    const linked = new Set(transitions.map((tr) => str(tr.processFlowId)).filter(Boolean));
+    const unlinkedFlows: StateMachinePlan["unlinkedFlows"] = [];
+    if (stateTable) for (const f of input.flows) {
+      if (linked.has(f.meta.id)) continue;
+      let hit = false;
+      for (const ac of f.actions) forEachStep((ac as { steps?: FlowStep[] }).steps, (s) => { if (!hit && setValueOf(str((s as Rec).sql), stateTable.physicalName, stateTable.stateColumn)) hit = true; });
+      if (hit) unlinkedFlows.push({ processFlowId: f.meta.id, name: f.meta.name ?? f.meta.id });
+    }
+    out.push({ name: g.name, stateTable, guards, flowInputs, unlinkedFlows });
   }
   return out;
 }

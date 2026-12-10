@@ -121,6 +121,8 @@ interface OrderStatusGuard {
   expression: string;
   /** 式が読む、状態の表のカラム (物理名) */
   columns: readonly string[];
+  /** 条件つき更新の WHERE に読んだ値で入れる列 (export の whereColumns = columns から日時を除いたもの。#1677 v2) */
+  where: readonly string[];
   /** 式が読む、行のほかの値 (無ければ判定せずに 500) */
   needs: readonly ('setting' | 'identity' | 'inputs')[];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 式の値の型は設計に無い (式の言葉のまま比べる)
@@ -132,18 +134,21 @@ export const ORDER_STATUS_GUARDS: Readonly<Record<string, OrderStatusGuard>> = {
   'pending>confirmed': {
     expression: "@row.total_amount > 0",
     columns: ['total_amount'],
+    where: ['total_amount'],
     needs: [],
     test: (g) => g.row.total_amount > 0,
   },
   'confirmed>shipped': {
     expression: "@row.shipping_address != null && @row.shipping_address.trim() != ''",
     columns: ['shipping_address'],
+    where: ['shipping_address'],
     needs: [],
     test: (g) => (g.row.shipping_address != null) && (g.row.shipping_address?.trim() !== ""),
   },
   'pending>shipped': {
     expression: "@row.shipping_address != null && @row.shipping_address.trim() != ''",
     columns: ['shipping_address'],
+    where: ['shipping_address'],
     needs: [],
     test: (g) => (g.row.shipping_address != null) && (g.row.shipping_address?.trim() !== ""),
   },
@@ -161,6 +166,17 @@ export function orderStatusGuardRow(row: { total_amount?: unknown; shipping_addr
     total_amount: guardNumber(row.total_amount, 'total_amount'),
     shipping_address: row.shipping_address,
   };
+}
+
+/**
+ * 条件つき更新の WHERE に足す、その遷移の式が読んだ列と読んだ値 (#1677 v2 の 3)。式の無い遷移は {} (式の列の変更で止めない)。
+ * row は ORM の行 (そろえる前。WHERE は DB の値の形のまま比べる)
+ */
+export function guardWhere<R extends Record<string, unknown>>(transition: OrderStatusTransition, row: R): Partial<R> {
+  const guard = ORDER_STATUS_GUARDS[`${transition.from}>${transition.to}`];
+  const out: Partial<R> = {};
+  for (const c of guard?.where ?? []) (out as Record<string, unknown>)[c] = row[c];
+  return out;
 }
 
 /** 条件の式が偽 (409)。状態は変えない */

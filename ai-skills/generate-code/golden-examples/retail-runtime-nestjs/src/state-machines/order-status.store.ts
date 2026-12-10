@@ -7,7 +7,7 @@ import { Injectable, NotFoundException, ConflictException } from '@nestjs/common
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
-  assertOrderStatusGuard, assertOrderStatusTransition, orderStatusGuardRow, type OrderStatus, type OrderStatusGuardContext, type OrderStatusTransition,
+  assertOrderStatusGuard, assertOrderStatusTransition, guardWhere, orderStatusGuardRow, type OrderStatus, type OrderStatusGuardContext, type OrderStatusTransition,
 } from './order-status.machine';
 
 type Db = Pick<Prisma.TransactionClient, 'order'>;
@@ -41,7 +41,7 @@ export class OrderStatusStore {
   /**
    * 注文 orderId の状態を to に変える。今の状態から行けない遷移なら 409 (InvalidOrderStatusTransitionError)、注文が無ければ 404。
    * 遷移に条件の式 (#1646) があれば、読んだ行で判定し、偽なら更新せずに 409 (OrderStatusGuardFailedError)。先の判定のあとも、ここで判定し直す (最後の守り)。
-   * 読んでから書くまでに別の要求が状態か、式が読んだ列を変えていたら 409 (条件つき更新: WHERE status = 読んだ状態 AND 式の列 = 読んだ値。null は IS NULL)。
+   * 読んでから書くまでに別の要求が状態か、この遷移の式が読んだ列を変えていたら 409 (条件つき更新: WHERE status = 読んだ状態 AND 式の列 = 読んだ値。null は IS NULL。日時の列は入れない)。
    * transactionScope の中から呼ぶときは、その tx を渡す。
    */
   async transition(orderId: bigint, to: OrderStatus, db: Db = this.prisma, guard: OrderStatusGuardInput = {}): Promise<OrderStatusTransition> {
@@ -49,7 +49,7 @@ export class OrderStatusStore {
     const transition = assertOrderStatusTransition(row.status, to);
     assertOrderStatusGuard(transition, { ...guard, row: orderStatusGuardRow(row) });
     const { count } = await db.order.updateMany({
-      where: { id: orderId, status: row.status, shipping_address: row.shipping_address, total_amount: row.total_amount },
+      where: { id: orderId, status: row.status, ...guardWhere(transition, row) },
       data: { status: to, updated_at: new Date() },
     });
     if (count === 0) throw new ConflictException({ code: 'CONCURRENT_UPDATE', message: '注文の状態が、ほかの操作で先に変わりました。読み直してください' });
