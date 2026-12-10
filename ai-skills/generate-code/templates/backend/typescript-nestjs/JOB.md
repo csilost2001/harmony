@@ -14,6 +14,7 @@
 | `schedule.kind = manual` | 契機のデコレータを付けない。`run()` だけを持つ (別の処理や運用の手から呼ぶ) |
 | `schedule.kind = startup` (#1633) | クラスに `implements OnApplicationBootstrap`。`async onApplicationBootstrap() { await this.onSchedule(); }` (下の「起動のとき」)。デコレータと `@nestjs/schedule` は要らない |
 | `schedule.kind = stream` (#1632) | クラスに `implements OnApplicationBootstrap, OnApplicationShutdown`。土台 `SseStream` (`src/jobs/sse-stream.ts`) で流れにつなぎ続ける (下の「流れを受ける」)。デコレータと `@nestjs/schedule` は要らない。`retry` は使わない (流れのつなぎ直しは土台が受け持つ) |
+| `exclusionGroup` (#1645) | `<NAME>_LOCK` に `'group:<exclusionGroup>'` を足す (下の「重なりの単位」)。無ければ `['flow:<processFlowId>']` だけ |
 | `retry` | `const <NAME>_RETRY: RetryPolicy = { maxAttempts, backoff, intervalSeconds }` (`backoff` 省略は `'fixed'`、`intervalSeconds` 省略は `0`)。`retry` が無ければ `NO_RETRY` (1 回だけ) |
 | `processFlowId` | その処理フローの Service (SERVICE.md のクラス名) を constructor で受け、そのアクションのメソッドを呼ぶ。アクションが 1 つなら `execute`。複数なら、`httpRoute` を持たないアクション → 先頭のアクションの順に選び、選んだことをコメントに書く。引数の渡し方は下の「処理フローを呼ぶ文脈」。入力 (`inputs[]`) が要る処理フローは、必須の入力が無い形で呼べないので、生成を止めて知らせる (ジョブは入力を持たない。**stream だけは例外**で、届いた出来事の中身を入力として渡す。下の「流れを受ける」) |
 
@@ -64,7 +65,7 @@
 `running` と `JobLock` はプロセスの中の印なので、アプリを複数台で動かすと、台の数だけ動く。生成のコードは、台をまたぐ鍵を持たない。設計・配置で次のどれかを選び、生成の報告で知らせる。
 
 1. **ジョブを動かすのは 1 台だけ**にする (一番単純)。ジョブを動かすプロセスを分けるか、ほかの台では `JobsModule` を読み込まない配置にする
-2. **処理フローの中で DB の鍵を取る**。PostgreSQL なら `transactionScope` の頭で `SELECT pg_advisory_xact_lock(hashtext('flow:<processFlowId>'))` (Prisma は `` tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))` ``。`$queryRaw` は戻り値の型 `void` を読めない)。transaction が終われば外れる。**あわせて、更新は条件つきの `UPDATE` (版・状態) にして 0 行を扱う** (鍵を待つ前に読んだ値は古いことがある。読むのは鍵を取った後にする)
+2. **処理フローの中で DB の鍵を取る** (**同時に動かさない組 (`exclusionGroup`) は台をまたがない**。処理フローはどの組に入るかを知らないため。組の排他を複数台で守るなら 1 か 3 にする)。PostgreSQL なら `transactionScope` の頭で `SELECT pg_advisory_xact_lock(hashtext('flow:<processFlowId>'))` (Prisma は `` tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))` ``。`$queryRaw` は戻り値の型 `void` を読めない)。transaction が終われば外れる。**あわせて、更新は条件つきの `UPDATE` (版・状態) にして 0 行を扱う** (鍵を待つ前に読んだ値は古いことがある。読むのは鍵を取った後にする)
 3. transaction に入らない工程 (外部システムの呼び出しなど) をまたいで守りたいときは、期限つきの借り (lease) の表を設計に足す (`name`・`owner`・`until`。取れたときだけ動き、期限で外れる)
 
 - `pg_advisory_lock` (transaction の外の鍵) は使わない。接続の使い回し (プール) では、取った接続と外す接続が同じとは限らない
@@ -113,6 +114,8 @@ export class {{Name}}Job {
 `run-with-retry.ts` はゴールデン (`golden-examples/retail-runtime-nestjs/src/jobs/run-with-retry.ts`) をそのまま写す。
 
 ## 起動のとき (`schedule.kind = startup`。#1633)
+
+起動のときのジョブも鍵を通すので、同じ処理フローを呼ぶ (または同じ `exclusionGroup` の) 長い周回が動いていると、それが終わるまで `onApplicationBootstrap` が待ち、起動が遅れる。組を付けるときは、生成の報告でこのことを知らせる。
 
 上のテンプレートの `@Cron(...)` を外し、クラスに `implements OnApplicationBootstrap` を付けて、次を足す。重ならない・再実行・`run()` / `onSchedule()` の 2 つの入口は、ほかのジョブと同じ。
 

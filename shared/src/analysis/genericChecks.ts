@@ -60,10 +60,11 @@ export function checkGenericDefinitions(input: DesignDocInput): DocIssue[] {
 
   // 同時に動かさない組 (#1645): 組の名前は、2 つ以上のジョブで同じにして初めて効く
   const byGroup = new Map<string, string[]>();
-  for (const g of defs) {
-    const grp = typeof g.exclusionGroup === "string" ? g.exclusionGroup.trim() : "";
+  // ジョブ以外の種類 (メッセージ・ドメイン型など、上の 4 種類のほかも含む) に付けたものも見る
+  for (const g of input.genericDefinitions ?? []) {
+    const grp = typeof g.exclusionGroup === "string" ? g.exclusionGroup : "";
     if (!grp) continue;
-    if (g.kind !== "job-definition") { out.push({ severity: "info", section: `${KIND_LABEL[g.kind]} ${g.name}`, message: `同時に動かさない組 (exclusionGroup「${grp}」) は、ジョブでだけ使います` }); continue; }
+    if (g.kind !== "job-definition") { out.push({ severity: "info", section: `${KIND_LABEL[g.kind] ?? g.kind} ${g.name}`, message: `同時に動かさない組 (exclusionGroup「${grp}」) は、ジョブでだけ使います` }); continue; }
     byGroup.set(grp, [...(byGroup.get(grp) ?? []), g.name]);
   }
   for (const [grp, names] of byGroup) {

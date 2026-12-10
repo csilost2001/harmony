@@ -110,5 +110,7 @@ describe("設計書: ジョブの同時に動かさない組 (#1645)", () => {
     const html = buildDesignDocument(input([{ ...defs[3], exclusionGroup: "card-state" }])).html;
     expect(html).toContain("<th>同時に動かさない組</th>");
     expect(html).toContain("<td>card-state</td>");
+    // どのジョブにも組が無ければ、列を出さない
+    expect(buildDesignDocument(input([defs[3]])).html).not.toContain("<th>同時に動かさない組</th>");
   });
 });

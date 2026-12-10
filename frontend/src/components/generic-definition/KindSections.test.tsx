@@ -165,10 +165,9 @@ describe("KindSections", () => {
     expect(dump().measure).not.toHaveProperty("unit", "ms");
   });
 
-  it("ジョブ: 同時に動かさない組 (#1645) を入れ、前後の空白は確定のときに除き、空にすると欄が外れる", () => {
+  it("ジョブ: 同時に動かさない組 (#1645) を入れ、空白は打った時点で除き、空にすると欄が外れる", () => {
     render(<Host initial={base("job-definition")} />);
     fireEvent.change(screen.getByLabelText("同時に動かさない組"), { target: { value: " card-state " } });
-    fireEvent.blur(screen.getByLabelText("同時に動かさない組"));
     expect(dump().exclusionGroup).toBe("card-state");
     fireEvent.change(screen.getByLabelText("同時に動かさない組"), { target: { value: "" } });
     expect("exclusionGroup" in dump()).toBe(false);

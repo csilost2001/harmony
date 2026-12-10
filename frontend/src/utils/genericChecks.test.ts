@@ -157,6 +157,8 @@ describe("ジョブ (job-definition)", () => {
     expect(one).toContain("info|ジョブ B|同時に動かさない組「card-stat」のジョブが、ほかにありません");
     const sm = { kind: "state-machine", name: "S", states: [{ name: "a", initial: true, final: true }], transitions: [], exclusionGroup: "x" };
     expect(msgs(withDefs(sm)).join("\n")).toContain("同時に動かさない組 (exclusionGroup「x」) は、ジョブでだけ使います");
+    // 点検の 4 種類の外 (メッセージなど) に付けたものも見る
+    expect(msgs(withDefs({ kind: "message", name: "M", exclusionGroup: "y" })).join("\n")).toContain("同時に動かさない組 (exclusionGroup「y」) は、ジョブでだけ使います");
   });
 
   it("cron は 5 つの欄・interval は ISO 8601 の期間・event は名前を見る", () => {

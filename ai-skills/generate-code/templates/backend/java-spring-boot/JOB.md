@@ -13,6 +13,7 @@
 | `schedule.kind = manual` | 契機のアノテーションを付けない。`run()` だけ |
 | `schedule.kind = startup` (#1633) | `@EventListener(ApplicationReadyEvent.class)` で `run()` を 1 度。使い切った失敗はログに残し、起動は止めない (方針だけ。見本と試験は TypeScript NestJS のみ) |
 | `schedule.kind = stream` (#1632) | `WebClient` の `bodyToFlux(ServerSentEvent.class)` で流れを受け、`event()` の名前で処理フローに振り分ける。切れたら `retryWhen(Retry.backoff(...))` でつなぎ直す (方針だけ。見本と試験は TypeScript NestJS のみ) |
+| `exclusionGroup` (#1645) | ジョブの鍵の並びに `group:<exclusionGroup>` を足す (NestJS の JOB.md と同じ) |
 | `retry` | `private static final RetryPolicy RETRY = new RetryPolicy(maxAttempts, Backoff.EXPONENTIAL, intervalSeconds)` と、生成物に 1 つの `job/RetryPolicy.java` / `job/Retry.java` (`Retry.run(Callable, RetryPolicy, Sleeper)`)。spring-retry には頼らない (依存を増やさない) |
 | `processFlowId` | その処理フローの Service (SERVICE.md) を constructor で受け、アクションのメソッドを呼ぶ (選び方は NestJS と同じ) |
 
