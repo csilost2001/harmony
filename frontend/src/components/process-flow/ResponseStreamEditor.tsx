@@ -5,7 +5,7 @@
  * 原本の形が崩れていても (AI や手書きの誤り) 落ちないよう、配列・物かどうかを確かめてから読む。
  * 仕様: docs/spec/screen-layout.md §6.2
  */
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { responseStreamProblems, type ResponseStream, type ResponseStreamPollSource } from "@harmony/shared";
 import { KeyValueRows } from "../common/KeyValueRows";
 import type { HttpResponseSpec } from "../../types/v3";
@@ -146,14 +146,19 @@ export function ResponseStreamEditor({ response, index, externalSystems = [], on
 
 /** 定期的に表を読み、見る列の組が変わったら出来事を出す源 (#1673) */
 function SourcesEditor({ sources, tid, onChange }: { sources: ResponseStreamPollSource[]; tid: (k: string) => string; onChange: (s: ResponseStreamPollSource[]) => void }) {
+  // 源ごとの key (原本には保存しない)。打った値を key に入れると、1 文字ごとに枠が作り直されて入力の位置が外れるので、
+  // 足す・消すに合わせて動かす番号にする (消したときに、ほかの源の下書きが隣へ移らない)
+  const ids = useRef<number[]>([]);
+  const seq = useRef(0);
+  while (ids.current.length < sources.length) ids.current.push(seq.current++);
+  if (ids.current.length > sources.length) ids.current = ids.current.slice(0, sources.length);
   const set = (i: number, patch: Partial<ResponseStreamPollSource>) => onChange(sources.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   const drop = <K extends keyof ResponseStreamPollSource>(i: number, k: K) => onChange(sources.map((s, j) => { if (j !== i) return s; const n = { ...s }; delete n[k]; return n; }));
   return (
     <div className="mb-1">
       <span className="form-label small mb-0 d-block">定期的に読む出来事の源 (上流に無い出来事を、表を読んで作る)</span>
       {sources.map((src, i) => (
-        // 源を消したとき、ほかの源の下書き (中身の表) が隣へ移らないよう、中身から key を作る
-        <div key={`${i}:${sources.length}:${src.event}:${src.tableId}`} style={{ border: "1px solid var(--hm-border)", borderRadius: 4, padding: 4, marginBottom: 4 }} data-testid={tid(`source-${i}`)}>
+        <div key={ids.current[i]} style={{ border: "1px solid var(--hm-border)", borderRadius: 4, padding: 4, marginBottom: 4 }} data-testid={tid(`source-${i}`)}>
           <div className="row g-1 mb-1">
             <div className="col-3"><input className="form-control form-control-sm" aria-label={`源 ${i + 1} の出来事`} value={src.event ?? ""} placeholder="例: run" data-testid={tid(`source-event-${i}`)} onChange={(e) => set(i, { event: e.target.value })} /></div>
             <div className="col-3"><input className="form-control form-control-sm" aria-label={`源 ${i + 1} の表`} value={src.tableId ?? ""} placeholder="例: run" data-testid={tid(`source-table-${i}`)} onChange={(e) => set(i, { tableId: e.target.value })} /></div>
@@ -168,7 +173,7 @@ function SourcesEditor({ sources, tid, onChange }: { sources: ResponseStreamPoll
               <input key={String(src.intervalSeconds ?? "")} className="form-control form-control-sm" inputMode="numeric" aria-label={`源 ${i + 1} の間隔 (秒)`} defaultValue={src.intervalSeconds ?? ""} placeholder="例: 1" data-testid={tid(`source-interval-${i}`)}
                 onBlur={(e) => { const n = toPosInt(e.target.value); if (n === undefined) { e.target.value = src.intervalSeconds ? String(src.intervalSeconds) : ""; return; } if (n !== src.intervalSeconds) set(i, { intervalSeconds: n }); }} />
             </div>
-            <div className="col-auto"><button type="button" className="btn btn-sm btn-link text-danger p-0" title="この源を取り除く" data-testid={tid(`source-remove-${i}`)} onClick={() => onChange(sources.filter((_, j) => j !== i))}>×</button></div>
+            <div className="col-auto"><button type="button" className="btn btn-sm btn-link text-danger p-0" title="この源を取り除く" data-testid={tid(`source-remove-${i}`)} onClick={() => { ids.current.splice(i, 1); onChange(sources.filter((_, j) => j !== i)); }}>×</button></div>
           </div>
           <span className="small text-muted d-block">中身 (名前 → 列。省くと見る列をそのまま。日時は ISO の文字列)</span>
           <KeyValueRows value={src.payload} testId={tid(`source-payload-${i}`)} keyLabel={`源 ${i + 1} の中身の名前`} valueLabel={`源 ${i + 1} の中身の列`} keyPlaceholder="例: lastInput" valuePlaceholder="例: last_input_at"

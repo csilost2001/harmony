@@ -182,7 +182,8 @@ export function screenStreamProblems(stream: unknown, flows: readonly StreamFlow
     else if (!(action.responses ?? []).some((r) => isRecord(r.stream))) out.push({ severity: "warning", message: `処理フロー「${flowId}」のアクション「${actionId}」に、流し (stream) の応答がありません (画面の流し)` });
     else {
       events = streamEventsOf(action);
-      if (Array.isArray(action.inputs)) actionInputs = new Set(action.inputs.map((x) => (x && typeof x.name === "string" ? x.name : "")).filter(Boolean));
+      // 入力の無いアクションは、空の入力として照らす (画面が送っても受け取らない)
+      actionInputs = new Set((Array.isArray(action.inputs) ? action.inputs : []).map((x) => (x && typeof x.name === "string" ? x.name : "")).filter(Boolean));
       const path = action.httpRoute?.path;
       if (typeof path !== "string" || !path.trim()) out.push({ severity: "warning", message: `処理フロー「${flowId}」のアクション「${actionId}」に経路 (httpRoute) がありません。画面がつなぐ道を決められません (画面の流し)` });
       else if (screenPath !== undefined) {

@@ -71,8 +71,8 @@ test.describe("流し (SSE) で画面を描き直す (#1635 の 2 段目)", () =
     await page.getByTestId(`response-stream-query-${idx}-value-0`).blur();
     // 定期的に読む出来事の源 (#1673)
     await page.getByTestId(`response-stream-source-add-${idx}`).click();
-    await page.getByTestId(`response-stream-source-event-0-${idx}`).fill("run");
-    await page.getByTestId(`response-stream-source-table-0-${idx}`).fill("orders");
+    await page.getByTestId(`response-stream-source-event-0-${idx}`).pressSequentially("run"); // 1 文字ずつ打つ (打っている間に欄が作り直されないこと)
+    await page.getByTestId(`response-stream-source-table-0-${idx}`).pressSequentially("orders");
     await page.getByTestId(`response-stream-source-watch-0-${idx}`).fill("status");
     await page.getByTestId(`response-stream-source-watch-0-${idx}`).blur();
     await expect(page.getByTestId(`response-stream-problems-${idx}`)).toHaveCount(0);
