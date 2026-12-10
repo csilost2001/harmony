@@ -1058,12 +1058,9 @@ async function cmdWait(dirArg, opts) {
   if (!Number.isFinite(timeoutMin) || timeoutMin < 0) throw new Stop(2, "--timeout-min は 0 以上の数にしてください (0 は時間切れなし)");
   const POLL = Number(process.env.HTML_QA_POLL_MS) || 2500;
   const waitingFile = all ? path.join(root, ".listening.json") : path.join(dir, ".waiting.json");
-  fs.mkdirSync(path.dirname(waitingFile), { recursive: true });
-  fs.writeFileSync(waitingFile, JSON.stringify({ pid: process.pid, since: new Date().toISOString() }));
+  // 終わらせる処理と信号の受け口は、印を書く前に作る (unwait は印を見て SIGTERM を送る。受け口が後だと、143 で終わらず信号で死んだり、印が残ったりする)
   const clear = () => { try { if (JSON.parse(fs.readFileSync(waitingFile, "utf8")).pid === process.pid) fs.unlinkSync(waitingFile); } catch { /* もう無い */ } };
-  out(`[html-qa] ハブ (${cfg.url}) 経由で待ちます: プロジェクト ${cfg.project} / ${all ? "すべての議題の回答と、画面からの指示" : `議題 ${topic}`}${timeoutMin > 0 ? ` (${timeoutMin} 分まで)` : ""}`);
-  await beat(cfg, topic);
-  const beatTimer = setInterval(() => beat(cfg, topic), 10_000);
+  let beatTimer;
   let finishing = false;
   const finish = async (code, msg, after) => {
     if (finishing) return code;
@@ -1077,6 +1074,11 @@ async function cmdWait(dirArg, opts) {
   };
   process.once("SIGINT", async () => process.exit(await finish(130)));
   process.once("SIGTERM", async () => process.exit(await finish(143)));
+  fs.mkdirSync(path.dirname(waitingFile), { recursive: true });
+  fs.writeFileSync(waitingFile, JSON.stringify({ pid: process.pid, since: new Date().toISOString() }));
+  out(`[html-qa] ハブ (${cfg.url}) 経由で待ちます: プロジェクト ${cfg.project} / ${all ? "すべての議題の回答と、画面からの指示" : `議題 ${topic}`}${timeoutMin > 0 ? ` (${timeoutMin} 分まで)` : ""}`);
+  await beat(cfg, topic);
+  beatTimer = setInterval(() => beat(cfg, topic), 10_000);
   const started = Date.now();
   const parent = process.ppid;
   const seenLocal = (list) => list.filter((p) => isSeenLocal(path.join(root, p.topic), p.version));
@@ -1578,7 +1580,7 @@ async function cmdUpdate(root, opts) {
 }
 
 // ---- 引数 ----
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const opts = {};
   const rest = [];
   const withValue = new Set(["hub-url", "project", "timeout-min", "skill-dir", "q", "name", "prompt", "prompt-file"]);
@@ -1590,6 +1592,9 @@ function parseArgs(argv) {
         const v = argv[i + 1];
         if (v === undefined || v.startsWith("--")) throw new Stop(2, `--${k} には値を指定してください`);
         opts[k] = v; i++;
+      } else if (k === "resume" && argv[i + 1] !== undefined && /^(last|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(argv[i + 1])) {
+        // 値を省ける引数: 続きが会話の ID か last なら、その値 (前は読まずに last にしていた)
+        opts[k] = argv[i + 1].toLowerCase(); i++;
       } else opts[k] = true;
     } else rest.push(a);
   }

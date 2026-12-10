@@ -6,7 +6,7 @@
  * - 業務部品の木 (layout) の itemRef と、独自部品の差し込み値 (画面項目) を更新
  * - 全処理フローの `screenItemRef.itemId` を更新
  */
-import { renameLayoutItemRefs, type LayoutComponentDef, type LayoutNode } from "@harmony/shared";
+import { renameLayoutItemRefs, renameStreamTargets, type LayoutComponentDef, type LayoutNode } from "@harmony/shared";
 import {
   readScreenItems,
   writeScreenItems,
@@ -264,13 +264,17 @@ export async function renameScreenItemId(
   // 1b. 業務部品の木 (layout) の itemRef と、独自部品の差し込み値 (画面項目) を更新
   let layoutUpdated = false;
   const entity = (await readScreenEntity(screenId, root)) as { layout?: { version: 1; nodes: LayoutNode[] } } & Record<string, unknown> | null;
-  if (entity?.layout && Array.isArray(entity.layout.nodes)) {
-    const defs = (await readLayoutComponents(root)).components as unknown as LayoutComponentDef[];
-    const { nodes, count } = renameLayoutItemRefs(entity.layout.nodes, { [oldId]: newId }, defs);
-    if (count > 0) {
-      await writeScreenEntity(screenId, { ...entity, layout: { ...entity.layout, nodes }, updatedAt: new Date().toISOString() }, root);
-      layoutUpdated = true;
+  if (entity) {
+    let next: Record<string, unknown> = entity;
+    if (entity.layout && Array.isArray(entity.layout.nodes)) {
+      const defs = (await readLayoutComponents(root)).components as unknown as LayoutComponentDef[];
+      const { nodes, count } = renameLayoutItemRefs(entity.layout.nodes, { [oldId]: newId }, defs);
+      if (count > 0) { next = { ...next, layout: { ...entity.layout, nodes } }; layoutUpdated = true; }
     }
+    // 画面の流しの置き換え先 (#1635 の 2 段目)
+    const st = renameStreamTargets(entity.stream, { [oldId]: newId });
+    if (st.count > 0) { next = { ...next, stream: st.stream }; layoutUpdated = true; }
+    if (next !== entity) await writeScreenEntity(screenId, { ...next, updatedAt: new Date().toISOString() }, root);
   }
 
   // 2. 画面 HTML (GrapesJS JSON) を更新

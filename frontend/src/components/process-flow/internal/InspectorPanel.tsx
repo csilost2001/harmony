@@ -111,6 +111,7 @@ export function InspectorPanel({
             <div className="process-flow-inspector-section">
               <ActionHttpContractPanel
                 action={activeAction}
+                externalSystems={Object.keys(group?.context?.catalogs?.externalSystems ?? {})}
                 onChange={(patch) => {
                   updateGroupSilent((g) => {
                     const act = g.actions.find((a) => a.id === activeActionId);

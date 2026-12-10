@@ -42,3 +42,36 @@ describe("writeScreenItems + layout", () => {
     expect(s.items[0].label).toBe("数量 (個)");
   });
 });
+
+describe("writeScreenItems + 読み直しの間隔 (#1635)", () => {
+  const read = async () => (await readScreenEntity("cart", ROOT)) as { refreshIntervalSeconds?: number };
+  const items = [{ id: "qty", label: "数量", type: "integer" }];
+
+  it("payload に欄があれば反映し、欄が無ければ原本の値を残し、null で取り除く", async () => {
+    await writeScreenItems("cart", { screenId: "cart", items, refreshIntervalSeconds: 45 }, ROOT);
+    expect((await read()).refreshIntervalSeconds).toBe(45);
+    // 欄が無い payload (MCP の set_screen_layout・古い画面からの保存) は残す
+    await writeScreenItems("cart", { screenId: "cart", items }, ROOT);
+    expect((await read()).refreshIntervalSeconds).toBe(45);
+    // 誤った値は書かず、原本の値を残す
+    await writeScreenItems("cart", { screenId: "cart", items, refreshIntervalSeconds: 0 }, ROOT);
+    expect((await read()).refreshIntervalSeconds).toBe(45);
+    await writeScreenItems("cart", { screenId: "cart", items, refreshIntervalSeconds: null }, ROOT);
+    expect("refreshIntervalSeconds" in (await read())).toBe(false);
+  });
+});
+
+describe("writeScreenItems + 画面の流し (#1635 の 2 段目)", () => {
+  const read = async () => (await readScreenEntity("cart", ROOT)) as { stream?: unknown };
+  const items = [{ id: "qty", label: "数量", type: "integer" }];
+  const stream = { processFlowId: "f", actionId: "a", on: [{ event: "run", reload: true }] };
+
+  it("payload に欄があれば反映し、欄が無ければ原本の値を残し、null で取り除く", async () => {
+    await writeScreenItems("cart", { screenId: "cart", items, stream }, ROOT);
+    expect((await read()).stream).toEqual(stream);
+    await writeScreenItems("cart", { screenId: "cart", items }, ROOT);
+    expect((await read()).stream).toEqual(stream);
+    await writeScreenItems("cart", { screenId: "cart", items, stream: null }, ROOT);
+    expect("stream" in (await read())).toBe(false);
+  });
+});

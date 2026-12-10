@@ -11,7 +11,7 @@
 import { buildVarLabels, conditionText, noteWithWords, segsToText, walkAllSteps } from "./flowWords.js";
 import { buildDecisionModel, decisionColumnName, isGuardLike } from "./flowDecision.js";
 import { buildOutline, layoutFlow, deriveTestViewpoints, stepText, truncate, type FlowStep, type FlowActionLike, type DiagramLayout, type FlowContext } from "./flowStructure.js";
-import { walkLayout, collectItemRefs, type LayoutNode, type ScreenLayout } from "./screenLayout.js";
+import { walkLayout, type LayoutNode, type ScreenLayout } from "./screenLayout.js";
 import { businessFlowToSvg, validateBusinessFlow, BUSINESS_STEP_KIND_LABELS, BUSINESS_LANE_KIND_LABELS, type BusinessFlow } from "./businessFlow.js";
 import {
   reportToHtml, validateReport, parseSource, fieldWidths, REPORT_SECTION_LABELS, REPORT_FIELD_KIND_LABELS, REPORT_AGGREGATE_LABELS, REPORT_FORMAT_LABELS,
@@ -19,6 +19,7 @@ import {
 } from "./report.js";
 import { deriveAccessMatrix, type AccessPermission, type AccessRole } from "./accessMatrix.js";
 import { deriveScreenInputCases } from "./testViewpoints.js";
+import type { ResponseStream, ScreenStream } from "./screenStream.js";
 import { expandComponentNode, expandLayout, validateLayoutWithComponents, type LayoutComponentDef } from "./layoutComponents.js";
 import type { CheckSettings } from "./analysis/settings.js";
 import type { ExternalSpecSummary } from "./analysis/externalContract.js";
@@ -67,6 +68,10 @@ export interface DocScreen {
   /** 表示に必要な権限 (すべて必要) */
   permissions?: string[];
   maturity?: string;
+  /** 画面を開いている間、表示する値を読み直す間隔 (秒)。#1635 */
+  refreshIntervalSeconds?: number;
+  /** 画面がつなぐ流しと、出来事ごとの描き直し。#1635 の 2 段目 */
+  stream?: ScreenStream;
   items?: DocScreenItem[];
   layout?: ScreenLayout;
 }
@@ -80,7 +85,7 @@ export interface DocFlow {
     requiredPermissions?: string[];
     sla?: unknown;
     httpRoute?: { method?: string; path?: string; auth?: string };
-    responses?: Array<{ id: string; status: number; contentType?: string; description?: string; when?: string; bodySchema?: { typeRef?: string; schema?: unknown } }>;
+    responses?: Array<{ id: string; status: number; contentType?: string; description?: string; when?: string; bodySchema?: { typeRef?: string; schema?: unknown }; stream?: ResponseStream }>;
     inputs?: Array<{ name: string; type?: unknown; required?: boolean; description?: string }>;
     outputs?: Array<{ name: string; type?: unknown; description?: string }>;
   }>;
@@ -248,6 +253,38 @@ function infoGrid(pairs: Array<[string, string]>): string {
   return `<dl class="hd-info">${pairs.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v || "―"}</dd></div>`).join("")}</dl>`;
 }
 
+// ── 流し (SSE。#1635 の 2 段目) ───────────────────────────────────────────
+
+/** アクションの流しの応答 (上流の中継・行ごとの関数・出来事) */
+function responseStreamsHtml(responses: ReadonlyArray<{ id: string; stream?: ResponseStream }> | undefined): string {
+  const rows = (responses ?? []).filter((r) => isPlainObject(r?.stream)).map((r) => {
+    const st = r.stream!;
+    const relay = isPlainObject(st.relay) ? `<code>${esc(st.relay.systemRef)}</code> の <code>${esc(st.relay.path)}</code>` : "";
+    const filter = isPlainObject(st.lineFilter) ? `<code>${esc(st.lineFilter!.module)}</code>${st.lineFilter!.export ? ` の <code>${esc(st.lineFilter!.export)}</code>` : " (default export)"} <span class="hd-tag">手書き</span>` : "なし";
+    const events = Array.isArray(st.events) ? st.events.map((e) => `<code>${esc(e)}</code>`).join("、") : "";
+    const extra = [st.heartbeatSeconds ? `ping ${st.heartbeatSeconds} 秒ごと` : "", st.maxDurationSeconds ? `${st.maxDurationSeconds} 秒で閉じる` : ""].filter(Boolean).join(" / ");
+    return [`<code>${esc(r.id)}</code>`, relay, filter, events, esc(extra)];
+  });
+  return rows.length ? `<h4 class="hd-sub">流しの応答 (SSE)</h4>${table(["応答", "中継する上流", "行ごとの関数", "出来事", "つながり"], rows)}` : "";
+}
+
+/** 画面の流しと、出来事ごとの描き直し */
+function screenStreamHtml(stream: ScreenStream | undefined, flowIds: ReadonlySet<string>): string {
+  if (!isPlainObject(stream)) return "";
+  const st = stream!;
+  const on = Array.isArray(st.on) ? st.on : [];
+  const rows = on.map((o) => [
+    `<code>${esc(o?.event ?? "")}</code>`,
+    (Array.isArray(o?.set) ? o.set : []).map((x) => `<code>${esc(x?.target)}</code> ← <code>${esc(x?.from)}</code>`).join("<br>"),
+    o?.reload ? "読み直す" : "",
+  ]);
+  const fb = st.fallback;
+  const fallback = `つながっていない間は${fb?.useRefreshInterval === false ? "読み直さない" : "間隔の読み直し"}・${fb?.retryAfterSeconds ?? 60} 秒後につなぎ直す`;
+  return `<h4 class="hd-sub">流し (SSE)<small>${esc(fallback)}</small></h4>
+      <p class="hd-desc">処理フロー ${flowIds.has(st.processFlowId) ? `<a href="#${anchor("flow", st.processFlowId)}">${esc(st.processFlowId)}</a>` : `<code>${esc(st.processFlowId)}</code> (ありません)`} のアクション <code>${esc(st.actionId)}</code> の流しにつなぐ。</p>
+      ${table(["出来事", "置き換える値 (先 ← 中身)", "読み直し"], rows)}`;
+}
+
 // ── 画面レイアウトの静的描画 ──────────────────────────────────────────────
 
 /** 数のはずの値 (props の level / columns / span) を、数にして出す。文字列が来ても (スキーマ違反でも保存できる)、属性に混ぜない */
@@ -304,7 +341,9 @@ export function layoutToHtml(layout: ScreenLayout | undefined, items: readonly D
       case "component": {
         const def = defs.find((c) => c.id === n.componentRef);
         if (!def) return `<div class="lv-missing">独自部品「${esc(n.componentRef ?? "")}」の定義が見つかりません</div>`;
-        return `<div class="lv-component"><div class="lv-component-tag">独自部品 ${esc(def.label)}</div>${expandComponentNode(n, defs).nodes.map((x) => render(x as LayoutNode)).join("")}</div>`;
+        const inner = expandComponentNode(n, defs).nodes.map((x) => render(x as LayoutNode)).join("");
+        const hand = def.implementation?.kind === "handwritten";
+        return `<div class="lv-component"><div class="lv-component-tag">${hand ? "手書きの部品" : "独自部品"} ${esc(def.label)}</div>${inner || (hand ? `<div class="lv-empty">（ここに手書きの部品が入ります: ${esc(def.implementation?.module ?? "")}）</div>` : "")}</div>`;
       }
       case "button-bar": return `<div class="lv-bar lv-align-${esc(p.align ?? "left")}">${kids}</div>`;
       default: return "";
@@ -462,25 +501,28 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
     const relFlows = input.flows.filter((f) => f.meta.screenId === s.id || items.some((it) => (it.events ?? []).some((e) => e.handlerFlowId === f.meta.id)));
     const defs = input.layoutComponents ?? [];
     const screenIdSet = new Set(input.screens.map((x) => x.id));
+    const flowIdSet = new Set(input.flows.map((x) => x.meta.id));
     const expandedNodes = s.layout ? (expandLayout(s.layout.nodes, defs).nodes as LayoutNode[]) : [];
     const layoutIssues = validateLayoutWithComponents(s.layout, items, defs, screenIdSet);
     for (const li of layoutIssues.filter((x) => x.severity !== "info")) issues.push({ severity: li.severity, section: `画面 ${s.name ?? s.id}`, message: li.message, ref: { kind: "screen", id: s.id } });
     const unplaced = layoutIssues.filter((x) => x.code === "unplaced-item").length;
     if (s.layout && unplaced) issues.push({ severity: "info", section: `画面 ${s.name ?? s.id}`, message: `画面に配置されていない項目が ${unplaced} 件あります`, ref: { kind: "screen", id: s.id } });
     if (!s.layout) issues.push({ severity: "warning", section: `画面 ${s.name ?? s.id}`, message: "画面レイアウト (業務部品) が未作成です", ref: { kind: "screen", id: s.id } });
-    const placed = s.layout ? collectItemRefs(expandedNodes) : new Set<string>();
+    // 配置済みかは点検と同じ判定 (手書きの部品の引数に渡した項目も配置済み。#1659)
+    const unplacedIds = new Set(layoutIssues.filter((x) => x.code === "unplaced-item").map((x) => x.itemId));
     const events = items.flatMap((it) => (it.events ?? []).map((e) => [esc(it.label ?? it.id), esc(e.id ?? ""), e.handlerFlowId ? `<a href="#${anchor("flow", e.handlerFlowId)}">${esc(input.flows.find((f) => f.meta.id === e.handlerFlowId)?.meta.name ?? e.handlerFlowId)}</a>${e.handlerActionId ? ` / ${esc(e.handlerActionId)}` : ""}` : "", esc(e.description ?? "")]));
     let partsCount = 0;
     if (s.layout) walkLayout(expandedNodes, () => { partsCount++; });
     sec(anchor("screen", s.id), `${s.name ?? s.id}`, 2, `
-      ${infoGrid([["画面 ID", `<code>${esc(s.id)}</code>`], ["種別", esc(s.purpose === "gadget" ? "部品画面" : s.kind ?? "")], ["URL", `<code>${esc(s.path ?? "")}</code>`], ["認証", esc(s.auth ?? "")], ["成熟度", esc(MATURITY[s.maturity ?? ""] ?? s.maturity ?? "")], ["関連処理", relFlows.map((f) => `<a href="#${anchor("flow", f.meta.id)}">${esc(f.meta.name ?? f.meta.id)}</a>`).join("、")]])}
+      ${infoGrid([["画面 ID", `<code>${esc(s.id)}</code>`], ["種別", esc(s.purpose === "gadget" ? "部品画面" : s.kind ?? "")], ["URL", `<code>${esc(s.path ?? "")}</code>`], ["認証", esc(s.auth ?? "")], ...(typeof s.refreshIntervalSeconds === "number" && Number.isInteger(s.refreshIntervalSeconds) && s.refreshIntervalSeconds >= 1 ? [["読み直し", esc(`${s.refreshIntervalSeconds} 秒ごと (画面が見えている間)`)] as [string, string]] : []), ["成熟度", esc(MATURITY[s.maturity ?? ""] ?? s.maturity ?? "")], ["関連処理", relFlows.map((f) => `<a href="#${anchor("flow", f.meta.id)}">${esc(f.meta.name ?? f.meta.id)}</a>`).join("、")]])}
       ${s.description ? `<p class="hd-desc">${prose(s.description)}</p>` : ""}
+      ${screenStreamHtml(s.stream, flowIdSet)}
       <h4 class="hd-sub">画面レイアウト${s.layout ? `<small>部品 ${partsCount}</small>` : ""}</h4>
       ${layoutToHtml(s.layout, items, defs)}
       <h4 class="hd-sub">項目定義<small>${items.length} 件</small></h4>
       ${table(["No", "項目名", "項目 ID", "型", "桁 / 範囲", "必須", "入出力", "書式・選択肢", "説明"], items.map((it, k) => [
         String(k + 1),
-        esc(it.label ?? "") + (it.nonVisual ? ` <span class="hd-tag">非表示</span>` : s.layout && !placed.has(it.id) ? ` <span class="hd-tag">未配置</span>` : ""),
+        esc(it.label ?? "") + (it.nonVisual ? ` <span class="hd-tag">非表示</span>` : s.layout && unplacedIds.has(it.id) ? ` <span class="hd-tag">未配置</span>` : ""),
         `<code>${esc(it.id)}</code>`,
         esc(typeText(it.type)),
         esc([it.minLength !== undefined || it.maxLength !== undefined ? `${it.minLength ?? ""}〜${it.maxLength ?? ""}桁` : "", it.min !== undefined || it.max !== undefined ? `${it.min ?? ""}〜${it.max ?? ""}` : ""].filter(Boolean).join(" ")),
@@ -514,6 +556,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
         <h4 class="hd-sub">アクション: ${esc(a.name ?? a.id ?? "")}${a.httpRoute ? `<small><code>${esc(a.httpRoute.method)} ${esc(a.httpRoute.path)}</code></small>` : ""}</h4>
         ${a.description ? `<p class="hd-desc">${prose(a.description)}</p>` : ""}
         ${io.length ? table(["区分", "名前", "型", "必須", "説明"], io) : ""}
+        ${responseStreamsHtml(a.responses)}
         <div class="hd-diagram-wrap">${diagramToSvg(layoutFlow(a, ctx), `${f.meta.name ?? f.meta.id} ${a.name ?? ""} の処理フロー図`)}</div>
         ${outline}
         ${decisionTablesHtml(a, labels, rows)}
@@ -640,6 +683,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
       const users = usedBy(c.id);
       sec(anchor("component", c.id), `${c.label}（${c.id}）`, 2, `
         ${c.description ? `<p class="hd-desc">${prose(c.description)}</p>` : ""}
+        ${c.implementation?.kind === "handwritten" ? `<p class="hd-desc"><strong>手書きの部品</strong> (生成しない): <code>${esc(c.implementation.module)}</code>${c.implementation.export ? ` の <code>${esc(c.implementation.export)}</code>` : " (default export)"}。差し込み口は部品の引数になる。下の「見た目」は画面デザイナでの仮の見た目。</p>` : ""}
         <h4 class="hd-sub">差し込み口<small>${c.params.length} 件</small></h4>
         ${table(["差し込み口", "ID", "種類", "既定値"], c.params.map((q) => [esc(q.label), `<code>${esc(q.id)}</code>`, esc(KIND[q.kind] ?? q.kind), esc(q.default ?? "")]))}
         <h4 class="hd-sub">見た目</h4>
@@ -1035,7 +1079,7 @@ export const DESIGN_DOC_CSS = `
 .lv-table{border-collapse:collapse;width:100%;background:#fff}.lv-table th,.lv-table td{border:1px solid var(--d-line);padding:3px 6px;text-align:left;font-size:.92em}.lv-table th{background:var(--d-fill)}
 .lv-component{border:1px dashed var(--d-accent,#2b5bd7);border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:6px;background:rgba(43,91,215,.04)}
 .lv-component-tag{font-size:11px;font-weight:700;color:var(--d-accent,#2b5bd7)}
-.lv-table-empty,.lv-image,.lv-html,.lv-missing{border:1px dashed #b9c1cd;padding:6px;color:var(--d-muted);text-align:center;background:#fff}
+.lv-table-empty,.lv-image,.lv-html,.lv-missing,.lv-empty{border:1px dashed #b9c1cd;padding:6px;color:var(--d-muted);text-align:center;background:#fff}
 .lv-bar{display:flex;gap:6px;flex-wrap:wrap}.lv-align-right{justify-content:flex-end}.lv-align-center{justify-content:center}.lv-align-between{justify-content:space-between}
 .lv-btn{display:inline-block;padding:2px 12px;border:1px solid #b9c1cd;border-radius:4px;background:#fff;font-weight:600}.lv-btn-primary{background:#2f5bd3;border-color:#2f5bd3;color:#fff}.lv-btn-danger{border-color:var(--d-err);color:var(--d-err)}
 .lv-link{color:var(--d-accent);text-decoration:underline}

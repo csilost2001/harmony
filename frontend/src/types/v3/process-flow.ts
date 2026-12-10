@@ -361,6 +361,9 @@ export type BodySchema =
   | { typeRef: string; schema?: never }
   | { schema: Record<string, unknown>; typeRef?: never };
 
+/** 流し (SSE) の応答: 上流の流しを中継し、行ごとに手書きの関数を当てる。shared/src/screenStream.ts と同じ形 */
+export type ResponseStream = import("@harmony/shared").ResponseStream;
+
 /** HTTP response 仕様。 */
 export interface HttpResponseSpec {
   /** Response ID (例: `201-created`, `400-validation`)。 */
@@ -371,6 +374,8 @@ export interface HttpResponseSpec {
   description?: Description;
   /** 発生条件 (人間向け説明)。 */
   when?: string;
+  /** この応答が流し (SSE) のとき、中身の作り方 (#1635 の 2 段目)。contentType は text/event-stream。 */
+  stream?: ResponseStream;
 }
 
 /** Action 1 件の定義。 */

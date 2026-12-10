@@ -36,6 +36,15 @@
           "x-ref-kind": "processFlow",
           "description": "本 Screen に紐付く ProcessFlow の ID (#1019/#1020 の「1 画面 = 1 処理フロー + 複数アクション」モデル)。gadget Screen の場合は自律 controller として機能 (例: logout / file-upload handler を内包)。"
         },
+        "refreshIntervalSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "画面を開いている間、表示する値を読み直す間隔 (秒) (#1635)。画面を開いたときに読む値 (処理フローの初期表示) を、この間隔でもう一度読む。利用者の入力中の値は消さない。画面が見えていない間 (別タブ等) は止める。未指定は読み直さない。"
+        },
+        "stream": {
+          "$ref": "#/$defs/ScreenStream",
+          "description": "画面を開いている間、サーバの流し (SSE) につなぎ、出来事ごとに値を置き換える・読み直す (#1635 の 2 段目)。"
+        },
         "auth": {
           "type": "string",
           "enum": ["required", "optional", "none"],
@@ -94,6 +103,53 @@
           "description": "拡張 ScreenKind 参照。namespace:kindName 形式 (例: 'retail:storefront')。"
         }
       ]
+    },
+
+    "ScreenStream": {
+      "type": "object",
+      "description": "画面がつなぐ流し (SSE) と、出来事ごとの描き直し (#1635 の 2 段目、設計者承認 2026-12-10)。つなげない・切れたときは、間隔の読み直し (refreshIntervalSeconds) に戻り、しばらくしてつなぎ直す。",
+      "required": ["processFlowId", "actionId", "on"],
+      "additionalProperties": false,
+      "properties": {
+        "processFlowId": { "$ref": "common.v3.schema.json#/$defs/EntityId", "x-ref-kind": "processFlow", "description": "流しを返す処理フロー。" },
+        "actionId": { "type": "string", "minLength": 1, "description": "流しを返すアクションの ID (応答に stream を持つもの)。経路の :名前 は、画面の経路の同じ名前の値を使う。" },
+        "on": {
+          "type": "array",
+          "minItems": 1,
+          "description": "出来事ごとの描き直し。",
+          "items": {
+            "type": "object",
+            "required": ["event"],
+            "additionalProperties": false,
+            "properties": {
+              "event": { "type": "string", "minLength": 1, "description": "出来事の名前 (SSE の event: の値)。" },
+              "set": {
+                "type": "array",
+                "description": "出来事の中身から、画面の値を置き換える。",
+                "items": {
+                  "type": "object",
+                  "required": ["target", "from"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "target": { "type": "string", "minLength": 1, "description": "置き換える先。画面項目の ID (表示の値) / 「部品の ID.差し込み口の ID」(独自部品・手書きの部品のその差し込み口) / 部品の ID だけ (その部品の value)。" },
+                    "from": { "type": "string", "pattern": "^\\$", "description": "出来事の中身 (SSE の data を JSON として読んだもの。$ がその中身) のどこを使うか ($ で始まる道。例: $.status)。" }
+                  }
+                }
+              },
+              "reload": { "type": "boolean", "description": "true なら、画面を開いたときに読む値をもう一度読む。" }
+            }
+          }
+        },
+        "fallback": {
+          "type": "object",
+          "description": "つなげない・切れたときの振る舞い。",
+          "additionalProperties": false,
+          "properties": {
+            "useRefreshInterval": { "type": "boolean", "description": "つながっていない間、間隔の読み直し (refreshIntervalSeconds) を使う。省くと true。" },
+            "retryAfterSeconds": { "type": "integer", "minimum": 1, "description": "つなぎ直すまでの時間 (秒)。省くと生成の既定 (60 秒)。" }
+          }
+        }
+      }
     },
 
     "ScreenLayout": {

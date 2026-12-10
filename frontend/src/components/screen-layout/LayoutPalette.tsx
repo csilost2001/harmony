@@ -138,8 +138,9 @@ export function LayoutPalette({ editable, nodes, items, tables, selectedId, onAd
                     title={`${c.description ?? c.label}（ドラッグで配置 / クリックで選択中の部品の後ろに追加）`}
                     data-testid={`layout-component-${c.id}`}
                   >
-                    <i className="bi bi-puzzle" />
+                    <i className={c.implementation?.kind === "handwritten" ? "bi bi-pencil-square" : "bi bi-puzzle"} />
                     <span>{c.label}</span>
+                    {c.implementation?.kind === "handwritten" && <span className="sld-chip-static" title="生成せず、手書きの部品を置く">手書き</span>}
                   </button>
                 ))}
               </div>

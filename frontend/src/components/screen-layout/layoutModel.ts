@@ -16,6 +16,8 @@ import type { FieldType } from "../../types/v3/common";
 export interface LayoutDoc {
   items: ScreenItem[];
   layout?: ScreenLayout;
+  /** 画面の流し (#1635 の 2 段目)。部品・項目の改名で置き換え先を追従させるために通す (画面の文書だけ。null は取り除いた印) */
+  stream?: unknown;
 }
 
 /** 新規画面・空の画面のレイアウト */
@@ -247,4 +249,12 @@ export function insertionPlace(nodes: readonly LayoutNode[], selected: LayoutNod
     if (!parent) return { parentId: null };
     node = parent;
   }
+}
+
+/** 読み直しの間隔の入力を数に直す。空欄・1 未満・整数でない値は「指定なし」(undefined)。 */
+export function parseRefreshInterval(raw: string): number | undefined {
+  const t = raw.trim();
+  if (t === "") return undefined;
+  const n = Number(t);
+  return Number.isInteger(n) && n >= 1 ? n : undefined;
 }

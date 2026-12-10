@@ -217,6 +217,13 @@ export function ComponentEditor({ initial, isNew, others, screens, onSave, onClo
   );
 }
 
+/** 部品の名前 (export) を設定する。空なら欄を取り除く (default export) */
+function setImplExport(d: LayoutComponentDef, v: string): LayoutComponentDef {
+  const { export: _x, ...impl } = d.implementation!;
+  void _x;
+  return { ...d, implementation: v ? { ...impl, export: v } : impl };
+}
+
 function ParamsPanel({ def, lockedParams, issues, onChange, onCommit }: {
   def: LayoutComponentDef; lockedParams: Set<string>;
   issues: Array<{ severity: string; message: string }>;
@@ -273,6 +280,36 @@ function ParamsPanel({ def, lockedParams, issues, onChange, onCommit }: {
           );
         })}
         <button type="button" className="sld-btn" onClick={addParam} data-testid="component-add-param"><i className="bi bi-plus" /> 差し込み口を追加</button>
+
+        <h4 className="sld-group-title">実装</h4>
+        <label>
+          <input type="checkbox" checked={def.implementation?.kind === "handwritten"} data-testid="component-handwritten"
+            onChange={(e) => onChange((d) => {
+              if (e.target.checked) return { ...d, implementation: { kind: "handwritten" as const, module: d.implementation?.module ?? "" } };
+              const { implementation: _i, ...rest } = d;
+              return rest;
+            })} />
+          手書きの部品 (生成しない)
+        </label>
+        {def.implementation?.kind === "handwritten" && (
+          <>
+            <p className="sld-hint">生成はこの部品を作らず、下の部品を読み込んで置きます。差し込み口は部品の引数になります。中の部品の木は、画面デザイナでの見た目です (空でもよい)。</p>
+            <div className="sld-row">
+              <label className="sld-field-label" htmlFor="impl-module">置き場所</label>
+              <input id="impl-module" className="sld-input sld-mono" value={def.implementation.module} data-testid="component-impl-module"
+                placeholder="例: web/components/Console.tsx"
+                onChange={(e) => onChange((d) => ({ ...d, implementation: { ...d.implementation!, module: e.target.value } }), false)}
+                onBlur={(e) => { onChange((d) => ({ ...d, implementation: { ...d.implementation!, module: e.target.value.trim() } }), false); onCommit(); }} />
+            </div>
+            <div className="sld-row">
+              <label className="sld-field-label" htmlFor="impl-export">部品の名前 (export)</label>
+              <input id="impl-export" className="sld-input sld-mono" value={def.implementation.export ?? ""} data-testid="component-impl-export"
+                placeholder="例: Console (省くと default export)"
+                onChange={(e) => onChange((d) => setImplExport(d, e.target.value), false)}
+                onBlur={(e) => { onChange((d) => setImplExport(d, e.target.value.trim()), false); onCommit(); }} />
+            </div>
+          </>
+        )}
 
         <h4 className="sld-group-title">説明・分類</h4>
         <div className="sld-row">

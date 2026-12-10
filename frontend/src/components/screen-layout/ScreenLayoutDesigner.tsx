@@ -42,7 +42,7 @@ import { LayoutCanvas } from "./LayoutCanvas";
 import { LayoutPalette } from "./LayoutPalette";
 import { GROUPS as PALETTE_GROUPS } from "./layoutPaletteGroups";
 import { QuickPickMenu, type QuickPickItem } from "../common/QuickPickMenu";
-import { LAYOUT_NODE_LABELS } from "@harmony/shared";
+import { LAYOUT_NODE_LABELS, isHandwritten } from "@harmony/shared";
 import { LayoutInspector } from "./LayoutInspector";
 import { LayoutMultiPanel } from "./LayoutMultiPanel";
 import { ListContextMenu, type ContextMenuItem } from "../common/ListContextMenu";
@@ -187,9 +187,10 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
   const apply = useCallback((fn: (d: LayoutDoc) => LayoutDoc, commitNow = true) => {
     if (!editable) return;
     const mutate = (draft: ScreenItemsDocument) => {
-      const next = fn({ items: draft.items, layout: draft.layout });
+      const next = fn({ items: draft.items, layout: draft.layout, ...(draft.stream ? { stream: draft.stream } : {}) });
       draft.items = next.items;
       if (next.layout) draft.layout = next.layout; else delete draft.layout;
+      if (next.stream !== undefined && next.stream !== draft.stream) draft.stream = next.stream as typeof draft.stream;
     };
     if (commitNow) update(mutate); else updateSilent(mutate);
     syncDraft();
@@ -282,6 +283,8 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
 
   const detachSelected = useCallback(() => {
     if (!selected || selected.type !== "component") return;
+    // 手書きの部品は展開しない (仮の見た目が本物の部品として残り、手書きとのつながりが切れるため。#1659)
+    if (isHandwritten(components.find((c) => c.id === selected.componentRef))) return;
     apply((d) => {
       const rest = removeNode(d.layout?.nodes ?? [], selected.id).nodes;
       return docReplaceNode(d, selected.id, detachComponentNode(selected, components, rest));
@@ -690,6 +693,21 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
             onEditComponent={(id) => setManaging({ editId: id })}
             onDetachComponent={detachSelected}
             onRegisterComponent={() => setRegistering(true)}
+            refreshIntervalSeconds={doc?.refreshIntervalSeconds ?? undefined}
+            onRefreshIntervalChange={(v) => {
+              if (!editable) return;
+              // 消すときは null を送る (欄が無い保存は原本の値を残すため)
+              update((draft) => { draft.refreshIntervalSeconds = v ?? null; });
+              syncDraft();
+            }}
+            stream={doc?.stream ?? undefined}
+            screenPath={screens.find((x) => x.id === screenId)?.path}
+            onStreamChange={(v) => {
+              if (!editable) return;
+              // 消すときは null を送る (欄が無い保存は原本の値を残すため)
+              update((draft) => { draft.stream = v ?? null; });
+              syncDraft();
+            }}
           />
           )}
         </div>

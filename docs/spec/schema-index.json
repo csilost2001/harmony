@@ -786,7 +786,7 @@
         "version",
         "components"
       ],
-      "defCount": 6,
+      "defCount": 7,
       "defs": [
         {
           "name": "LayoutComponentParamKind",
@@ -810,6 +810,14 @@
             "label",
             "params",
             "nodes"
+          ]
+        },
+        {
+          "name": "LayoutComponentImplementation",
+          "description": "この部品の実装の置き場所 (#1659。設計者承認 2026-12-10)。",
+          "required": [
+            "kind",
+            "module"
           ]
         },
         {
@@ -874,7 +882,7 @@
         "meta",
         "actions"
       ],
-      "defCount": 86,
+      "defCount": 88,
       "defs": [
         {
           "name": "Meta",
@@ -988,6 +996,20 @@
           "required": [
             "id",
             "status"
+          ]
+        },
+        {
+          "name": "ResponseStream",
+          "description": "流し (SSE) の応答。",
+          "required": [
+            "relay"
+          ]
+        },
+        {
+          "name": "HandwrittenFunctionRef",
+          "description": "手書きの関数の置き場所 (#1659 の手書きの部品と同じ書き方)。",
+          "required": [
+            "module"
           ]
         },
         {
@@ -1677,7 +1699,7 @@
       "title": "Screen (v3 画面定義)",
       "description": "画面 entity 1 件分の正規定義。",
       "rootRef": "#/$defs/Screen",
-      "defCount": 7,
+      "defCount": 8,
       "defs": [
         {
           "name": "Screen",
@@ -1690,6 +1712,15 @@
           "name": "ScreenKind",
           "description": "画面種別。",
           "oneOf": 2
+        },
+        {
+          "name": "ScreenStream",
+          "description": "画面がつなぐ流し (SSE) と、出来事ごとの描き直し (#1635 の 2 段目、設計者承認 2026-12-10)。",
+          "required": [
+            "processFlowId",
+            "actionId",
+            "on"
+          ]
         },
         {
           "name": "ScreenLayout",

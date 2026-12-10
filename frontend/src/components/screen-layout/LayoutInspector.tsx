@@ -2,12 +2,15 @@
  * 業務部品デザイナの右パネル。選択中の部品の属性と、部品が参照する画面項目の定義を編集する。
  * 何も選択していないときは、画面全体の検証結果 (要確認事項) を表示する。
  */
-import { useState, type ReactNode } from "react";
-import { LAYOUT_NODE_LABELS, type LayoutComponentDef, type LayoutComponentParam, type LayoutIssue, type LayoutNode, type LayoutNodeProps } from "@harmony/shared";
+import { useMemo, useState, type ReactNode } from "react";
+import { LAYOUT_NODE_LABELS, isHandwritten, type LayoutComponentDef, type LayoutComponentParam, type LayoutIssue, type LayoutNode, type LayoutNodeProps, type ScreenStream } from "@harmony/shared";
 import type { ScreenItem, ScreenItemPresentationColumn } from "../../types/v3/screen-item";
-import { isValidNodeId } from "./layoutModel";
+import { isValidNodeId, parseRefreshInterval } from "./layoutModel";
 import { AttrClipboardBar } from "./AttrClipboardBar";
 import { applyAttrs } from "../../utils/itemAttrs";
+import { isPlainEnter } from "../../utils/imeKeys";
+import { showToast } from "../../utils/toast";
+import { ScreenStreamEditor } from "./ScreenStreamEditor";
 
 export interface LayoutInspectorProps {
   editable: boolean;
@@ -43,6 +46,46 @@ export interface LayoutInspectorProps {
   paramChips?: LayoutComponentParam[];
   /** 画面項目の定義欄 (型・桁数等) を出さない (独自部品の定義編集では項目は差し込み口のため) */
   hideItemEditor?: boolean;
+  /** 画面の読み直しの間隔 (秒)。onRefreshIntervalChange があるときだけ「画面の設定」に出す (#1635) */
+  refreshIntervalSeconds?: number;
+  onRefreshIntervalChange?: (v: number | undefined) => void;
+  /** 画面の流し (#1635 の 2 段目)。onStreamChange があるときだけ「画面の設定」に出す */
+  stream?: ScreenStream;
+  onStreamChange?: (v: ScreenStream | undefined) => void;
+  /** 画面の経路 (流しのつなぐ道の :名前 の点検に使う) */
+  screenPath?: string;
+}
+
+/** 読み直しの間隔の欄。入力中は下書きを持ち、確定 (フォーカスを外す・Enter) で反映する。誤った値は反映せず元に戻す */
+function RefreshIntervalField({ value, editable, onChange }: { value: number | undefined; editable: boolean; onChange: (v: number | undefined) => void }) {
+  const shown = value === undefined ? "" : String(value);
+  const [draft, setDraft] = useState(shown);
+  const [lastValue, setLastValue] = useState(value);
+  if (lastValue !== value) { setLastValue(value); setDraft(shown); }
+  const invalid = draft.trim() !== "" && parseRefreshInterval(draft) === undefined;
+  const done = () => {
+    if (invalid) {
+      // 誤った値のまま保存されて、保存された値と欄の表示が食い違わないよう、元の値に戻す
+      showToast(`読み直しの間隔「${draft.trim()}」は使えません。1 以上の整数で入れてください (元の値に戻しました)`, "info");
+      setDraft(shown);
+      return;
+    }
+    const v = parseRefreshInterval(draft);
+    if (v !== value) onChange(v);
+  };
+  return (
+    <div className="sld-row">
+      <label className="sld-field-label" htmlFor="sld-refresh-interval">読み直しの間隔 (秒)</label>
+      <input id="sld-refresh-interval" data-testid="screen-refresh-interval" type="text" inputMode="numeric"
+        className="sld-input sld-num" value={draft} disabled={!editable} placeholder="例: 30"
+        aria-invalid={invalid || undefined}
+        onChange={(e) => setDraft(e.target.value)} onBlur={done}
+        onKeyDown={(e) => { if (isPlainEnter(e)) done(); }} />
+      {invalid
+        ? <p className="sld-hint sld-hint-error" role="alert">1 以上の整数で入れてください (空欄は読み直さない)</p>
+        : <p className="sld-hint">画面を開いている間、表示する値をこの間隔で読み直します。入力中の値は消しません。画面が見えていない間は止めます。空欄は読み直しません。</p>}
+    </div>
+  );
 }
 
 const PRIMITIVES: Array<[string, string]> = [
@@ -88,7 +131,22 @@ export function LayoutInspector(props: LayoutInspectorProps) {
   );
 }
 
-function ScreenPanel({ issues, onSelect, items, nodes }: LayoutInspectorProps) {
+function ScreenPanel({ issues, onSelect, items, nodes, editable, refreshIntervalSeconds, onRefreshIntervalChange, stream, onStreamChange, components = [], screenPath }: LayoutInspectorProps) {
+  // 流しの置き換え先: 画面項目・部品・独自部品 (手書きの部品を含む) の差し込み口 (「部品の ID.差し込み口の ID」)
+  const targets = useMemo(() => {
+    const out: Array<{ id: string; label: string }> = items.map((i) => ({ id: i.id as string, label: `項目: ${i.label || i.id} (${i.id})` }));
+    const seen = new Set(out.map((t) => t.id));
+    const walkNodes = (ns: LayoutNode[]) => ns.forEach((n) => {
+      if (!seen.has(n.id) && !n.itemRef) { seen.add(n.id); out.push({ id: n.id, label: `部品: ${LAYOUT_NODE_LABELS[n.type] ?? n.type} (${n.id})` }); }
+      if (n.type === "component") {
+        const def = components.find((c) => c.id === n.componentRef);
+        for (const p of def?.params ?? []) out.push({ id: `${n.id}.${p.id}`, label: `部品: ${def!.label} の ${p.label} (${n.id}.${p.id})` });
+      }
+      if (n.children) walkNodes(n.children);
+    });
+    walkNodes(nodes);
+    return out;
+  }, [items, nodes, components]);
   const sev = { error: issues.filter((i) => i.severity === "error"), warning: issues.filter((i) => i.severity === "warning"), info: issues.filter((i) => i.severity === "info") };
   let count = 0;
   const walk = (ns: LayoutNode[]) => ns.forEach((n) => { count++; if (n.children) walk(n.children); });
@@ -103,6 +161,13 @@ function ScreenPanel({ issues, onSelect, items, nodes }: LayoutInspectorProps) {
         <div className={sev.warning.length ? "is-warning" : ""}><b>{sev.warning.length}</b><span>警告</span></div>
       </div>
       <p className="sld-hint">部品をクリックすると、ここで詳細と画面項目の定義を編集できます。</p>
+      {onRefreshIntervalChange && (
+        <>
+          <h2 className="sld-group-title">画面の設定</h2>
+          <RefreshIntervalField value={refreshIntervalSeconds} editable={editable} onChange={onRefreshIntervalChange} />
+          {onStreamChange && <ScreenStreamEditor value={stream} editable={editable} targets={targets} hasRefreshInterval={refreshIntervalSeconds !== undefined} screenPath={screenPath} onChange={onStreamChange} />}
+        </>
+      )}
       {issues.length > 0 && <h2 className="sld-group-title">要確認</h2>}
       <ul className="sld-issues" data-testid="layout-issues">
         {[...sev.error, ...sev.warning, ...sev.info].map((i, k) => (
@@ -314,6 +379,11 @@ function ComponentArgsPanel({ node, def, items, screens, editable, onSetArg, onE
   return (
     <div className="sld-component-panel" data-testid="layout-component-panel">
       <h2 className="sld-group-title"><i className="bi bi-puzzle" /> 独自部品「{def.label}」</h2>
+      {isHandwritten(def) && (
+        <p className="sld-hint" data-testid="layout-component-handwritten">
+          <i className="bi bi-pencil-square" /> 手書きの部品 (生成しない): <code>{def.implementation?.module}</code>{def.implementation?.export ? ` の ${def.implementation.export}` : ""}
+        </p>
+      )}
       {def.description && <p className="sld-hint">{def.description}</p>}
       {def.params.length === 0 && <p className="sld-hint">この独自部品には差し込み口がありません。</p>}
       {def.params.map((q) => {
@@ -339,7 +409,7 @@ function ComponentArgsPanel({ node, def, items, screens, editable, onSetArg, onE
       })}
       <div className="sld-btn-row">
         {onEditComponent && <button type="button" className="sld-btn" onClick={() => onEditComponent(def.id)} data-testid="layout-edit-component"><i className="bi bi-pencil-square" /> 定義を編集</button>}
-        {onDetachComponent && <button type="button" className="sld-btn" disabled={!editable} onClick={onDetachComponent} data-testid="layout-detach-component" title="定義とのつながりを切って、通常の部品として個別に編集できるようにします"><i className="bi bi-box-arrow-up-right" /> 展開して通常の部品にする</button>}
+        {onDetachComponent && !isHandwritten(def) && <button type="button" className="sld-btn" disabled={!editable} onClick={onDetachComponent} data-testid="layout-detach-component" title="定義とのつながりを切って、通常の部品として個別に編集できるようにします"><i className="bi bi-box-arrow-up-right" /> 展開して通常の部品にする</button>}
       </div>
     </div>
   );

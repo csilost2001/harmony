@@ -211,6 +211,23 @@ describe("独自部品 (layout components)", () => {
     const doc = buildDesignDocument({ ...withComponent, screens: [{ ...withComponent.screens[0], layout: { version: 1, nodes: [] } }] });
     expect(doc.issues.some((i) => i.section.includes("キーワード検索") && i.message.includes("使われていません"))).toBe(true);
   });
+
+  it("手書きの部品 (#1659): 画面では置き場所の印と「ここに手書きの部品が入ります」、章には置き場所と default export を出し、引数の項目は配置済みに数える", () => {
+    const hand = { id: "console", label: "端末の表示", params: [{ id: "runId", label: "実行", kind: "item" as const }], nodes: [], implementation: { kind: "handwritten" as const, module: "web/components/Console.tsx" } };
+    const doc = buildDesignDocument({
+      ...withComponent,
+      screens: [{ ...withComponent.screens[0], items: [{ id: "q", label: "検索語", type: "string", direction: "in" }], layout: { version: 1, nodes: [{ id: "con", type: "component", componentRef: "console", args: { runId: "q" } }] } }],
+      layoutComponents: [hand],
+    });
+    const section = doc.html.slice(doc.html.indexOf('id="screen-s1"'), doc.html.indexOf('id="components"'));
+    expect(section).toContain("手書きの部品");
+    expect(section).toContain("ここに手書きの部品が入ります");
+    expect(section).not.toContain("未配置");
+    const chapter = doc.html.slice(doc.html.indexOf('id="components"'));
+    expect(chapter).toContain("<code>web/components/Console.tsx</code> (default export)");
+    const named = buildDesignDocument({ ...withComponent, layoutComponents: [{ ...hand, implementation: { ...hand.implementation, export: "Console" } }] });
+    expect(named.html).toContain("<code>web/components/Console.tsx</code> の <code>Console</code>");
+  });
 });
 
 describe("要確認事項の対象 (ref)", () => {
@@ -230,5 +247,37 @@ describe("要確認事項の対象 (ref)", () => {
     expect(doc.issues.find((i) => i.section === "画面 下書き画面")?.ref).toEqual({ kind: "screen", id: "draft-screen" });
     expect(doc.issues.find((i) => i.section === "業務フロー 業務")?.ref).toEqual({ kind: "businessFlow", id: "bf1" });
     expect(doc.html).toContain('href="#business-flow-bf1"');
+  });
+});
+
+describe("画面の読み直しの間隔 (#1635)", () => {
+  it("書いた画面だけ、画面の章に「読み直し」を出す", () => {
+    const base: DesignDocInput = { ...input, screens: [{ id: "s1", name: "一覧", items: [] }, { id: "s2", name: "状況", items: [], refreshIntervalSeconds: 30 }], flows: [], tables: [] };
+    const doc = buildDesignDocument(base);
+    const s1 = doc.html.slice(doc.html.indexOf('id="screen-s1"'), doc.html.indexOf('id="screen-s2"'));
+    const s2 = doc.html.slice(doc.html.indexOf('id="screen-s2"'));
+    expect(s1).not.toContain("読み直し");
+    expect(s2).toContain("30 秒ごと (画面が見えている間)");
+  });
+});
+
+describe("流し (SSE。#1635 の 2 段目)", () => {
+  const flow = {
+    meta: { id: "session-screen-stream", name: "画面の流し" },
+    actions: [{ id: "stream", name: "流す", httpRoute: { method: "GET", path: "/api/runs/:id/screen/stream" }, steps: [],
+      responses: [{ id: "200-stream", status: 200, contentType: "text/event-stream", stream: { relay: { systemRef: "runner", path: "/rpc/sessions.read" }, lineFilter: { module: "server/src/stream/redact.ts", export: "redactSecrets" }, events: ["screen", "bye"], heartbeatSeconds: 15 } }] }],
+  };
+  const screen = { id: "s1", name: "セッション", items: [{ id: "runStatus", label: "状態", type: "string" }],
+    stream: { processFlowId: "session-screen-stream", actionId: "stream", on: [{ event: "screen", set: [{ target: "runStatus", from: "$.payload.status" }] }, { event: "bye", reload: true }] } };
+
+  it("処理フローに「流しの応答」、画面に「流し (SSE)」を出す", () => {
+    const doc = buildDesignDocument({ ...input, screens: [screen], flows: [flow as never], tables: [] });
+    expect(doc.html).toContain("流しの応答 (SSE)");
+    expect(doc.html).toContain("<code>server/src/stream/redact.ts</code> の <code>redactSecrets</code>");
+    expect(doc.html).toContain("ping 15 秒ごと");
+    const s = doc.html.slice(doc.html.indexOf('id="screen-s1"'));
+    expect(s).toContain("流し (SSE)");
+    expect(s).toContain("<code>runStatus</code> ← <code>$.payload.status</code>");
+    expect(s).toContain("間隔の読み直し・60 秒後につなぎ直す");
   });
 });

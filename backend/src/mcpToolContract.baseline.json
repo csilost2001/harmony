@@ -1946,8 +1946,14 @@
       "layout": {
         "type": "object"
       },
+      "refreshIntervalSeconds": {
+        "type": "integer|null"
+      },
       "screenId": {
         "type": "string"
+      },
+      "stream": {
+        "type": "null|object"
       }
     }
   },

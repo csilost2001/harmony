@@ -25,6 +25,8 @@ export const screenLayoutTools = [
         screenId: { type: "string", description: "画面 ID (kebab-case)" },
         layout: { type: "object", description: "{ version: 1, nodes: LayoutNode[] }" },
         items: { type: "array", description: "画面項目 (省略時は既存を保持)", items: { type: "object" } },
+        refreshIntervalSeconds: { type: ["integer", "null"], minimum: 1, description: "画面を開いている間、表示する値を読み直す間隔 (秒、1 以上)。null で取り除く。省略時は既存を保持 (#1635)" },
+        stream: { type: ["object", "null"], description: "画面の流し (SSE) と出来事ごとの描き直し { processFlowId, actionId, on: [{ event, set?: [{ target, from }], reload? }], fallback?: { useRefreshInterval?, retryAfterSeconds? } }。null で取り除く。省略時は既存を保持 (#1635 の 2 段目)" },
       },
       required: ["screenId", "layout"],
     },
@@ -45,7 +47,8 @@ export const screenLayoutTools = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        component: { type: "object", description: "{ id (kebab-case), label, description?, category?, params: [{id,label,kind,default?}], nodes: LayoutNode[] }" },
+        component: { type: "object", description: "{ id (kebab-case), label, description?, category?, params: [{id,label,kind,default?}], nodes: LayoutNode[], implementation? }。" +
+            "implementation: { kind: \"handwritten\", module: 生成するアプリの根からの相対の道, export?: 部品の名前 } を付けると手書きの部品 (生成しない。nodes は画面デザイナでの見た目で、空でもよい)" },
       },
       required: ["component"],
     },

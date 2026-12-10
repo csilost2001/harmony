@@ -442,6 +442,25 @@ if (updated[1] !== 1) {
 - `httpRoute.path: "/api/retail/orders"` → `@RequestMapping("/api/retail")` + `@PostMapping("/orders")`
 - `httpRoute.auth: "required"` → Spring Security の `SecurityFilterChain` で `authenticated()`、または `@UseGuards(SessionGuard)`。詳細は次節「認証 (techStack.auth) 生成ルール」参照
 
+### 流しの応答 (`responses[].stream`。#1635 の 2 段目)
+
+アクションの応答に `stream` があれば、そのアクションは流し (SSE、`text/event-stream`) を返す。
+
+1. アクションの工程 (役の確かめ・対象の読み込み・見つからなければ 404 など) は、ふだんどおり生成する。最後の応答の代わりに流しを始める
+2. 上流 `relay.systemRef` (外部システムの目録の baseUrl と認証) の `relay.path` に SSE でつなぐ。道の `:名前` は、アクションの経路の同じ名前の値で埋める
+3. 上流から届いた出来事を、`lineFilter` の手書きの関数に通してから、画面へ流す。関数は `import { <export> } from '<module からの相対の道>'` (`export` が無ければ default import)。**関数のファイルは作らない・上書きしない**。無ければ最終レポートに「手書きの関数 <module> を用意すること」と挙げる。生成の記録 (Step 5.8) にも載せない
+   - 「行」は、SSE の 1 つの出来事の `data:` の行 1 本ずつ (`data:` を除いた中身の文字)。`event:` / `id:` / コメントの行は関数に通さない
+   - 関数の形: `(line: string, ctx: { event: string }) => string | null`。`ctx.event` は、その行が属する出来事の名前 (`event:` が無ければ `message`)。出来事は空行までまとめてから、`data:` の行ごとに関数を呼ぶ
+   - `null` を返した行は流さない。出来事の `data:` の行がすべて `null` になったら、その出来事ごと流さない
+4. `events` があれば、その名前の出来事だけを流す
+   - **出来事の中身** = SSE の `data` (複数行なら改行でつないだもの) を JSON として読んだもの。中身の型は `context.catalogs.events.<名前>.payload` (JSON Schema) で、中継はこの中身を包み直さない (画面の `from` の `$` は、この中身そのもの)
+5. `heartbeatSeconds` ごとに ping (`: ping` のコメント行) を送る。`maxDurationSeconds` が来たら、閉じる前に `event: bye` / `data: {"reason":"timeout"}` を送ってから閉じる (画面は `bye` の `reason` が `timeout` ならすぐつなぎ直す)。どちらも、書いていなければ作らない
+6. 流しを始める前に上流につなげなければ、502 を返す (画面は間隔の読み直しに戻る)。始めたあとで上流が切れたら、流しを閉じる
+7. 画面の側が切れたら、上流のつながりも閉じる (つなぎっぱなしにしない)
+
+- NestJS: Controller は `@Sse()` か、`res` に `text/event-stream` を書く。上流は `fetch` の本文を行ごとに読む (外部のライブラリを足さない)。工程のあとで流しに替える処理は、Interceptor ではなく Controller の中に書く
+- Spring Boot: `SseEmitter` を返す。上流は `WebClient` の `bodyToFlux(ServerSentEvent.class)`
+
 ### 認証 (techStack.auth) 生成ルール
 
 `techStack.auth.method` の値に応じて Security 設定を生成する。**`method` 未設定なら認証関連の生成を行わず、`httpRoute.auth="required"` は warning コメントで残す**。
@@ -1216,6 +1235,39 @@ generated code に `@this/@self` の文字列を **残さない**。展開ルー
 | `dashboard` | ダッシュボード (固定セクション) | ダッシュボードページ |
 | `retail:cart` 等の業界拡張 kind | extensions/ 配下の定義を参照してフォールバック (なければ `list` 扱い) | 同左 |
 
+### 読み直しの間隔 (`refreshIntervalSeconds`。#1635)
+
+画面に `refreshIntervalSeconds` (秒) があれば、画面を開いている間、開いたときに読む値 (表示用のデータ) を、その間隔でもう一度読む。無ければ読み直しの仕組みを作らない。読み直すのは、画面を開いたときに呼ぶ処理 (画面に紐づく処理フローの初期表示のアクション) と同じもの。
+
+- 前の読み込みが終わらないうちに次の間隔が来たら、重ねて呼ばない (その回は飛ばす)
+- 一覧で検索条件を入れているときは、いまの条件 (確定した検索条件・ページ・並び順) で読み直す
+
+- React / Next: 表示用のデータを読む関数を、`useEffect` の中の `setInterval(load, refreshIntervalSeconds * 1000)` で呼ぶ。`document.visibilityState !== "visible"` の間は呼ばず (`visibilitychange` で見えたら 1 回読んで再開)、画面を離れたら `clearInterval` する。Server Component の一覧なら、Client Component で `router.refresh()` を同じ間隔で呼ぶ
+- Thymeleaf: 画面の JS で、表示部分の断片 (`th:fragment`) を返す道を `fetch` し、その部分だけ差し替える。間隔と見えない間の止め方は React と同じ。画面全体を読み込み直さない (入力中の値が消えるため)
+- 利用者が入力している値 (フォームの入力欄・選択) は、読み直しで上書きしない。読み直すのは表示用の値だけ
+- 読み直しの失敗は、画面を壊さず、次の間隔でもう一度読む (続けて失敗したら、画面の上に小さく知らせる)
+
+### 画面の流し (`stream`。#1635 の 2 段目)
+
+画面に `stream` があれば、画面を開いている間、処理フロー `processFlowId` のアクション `actionId` の流し (SSE) につなぎ、出来事ごとに描き直す。
+
+- つなぐ道は、そのアクションの `httpRoute.path`。`:名前` は、画面の経路の同じ名前の値で埋める
+- `on[]` の出来事ごとに:
+  - `set[]`: 出来事の中身 (SSE の `data` を JSON として読んだもの。`$` がこの中身そのもの) の `from` (`$.text` なら中身の `text`) を、`target` の値に置き換える
+    - `target` が画面項目の ID: その項目の表示の値
+    - `target` が「部品の ID.差し込み口の ID」(独自部品・手書きの部品): その部品の、その差し込み口の値 (手書きの部品なら `<X {...args} />` の、その名前の prop)
+    - `target` が部品の ID だけ: その部品の `value` (手書きの部品なら `value` の prop)
+  - `reload: true`: 画面を開いたときに読む値を、もう一度読む (「読み直しの間隔」と同じ読み方)
+- つながらない・切れたとき (`fallback`):
+  - `useRefreshInterval` が false でなく、画面に `refreshIntervalSeconds` があれば、つながっていない間は間隔の読み直しをする。つながったら読み直しを止める
+  - `retryAfterSeconds` (省くと 60 秒) あとに、つなぎ直す。相手が時間で閉じた (`maxDurationSeconds`) ときは、すぐにつなぎ直してよい
+- つなぎ直しの見分け: 相手が時間で閉じるときは、閉じる前に `bye` (`reason: "timeout"`) が届く。それを受けたらすぐにつなぎ直す。`bye` 無しで切れた (`error`) ときは、`retryAfterSeconds` 待ってからつなぎ直す (`EventSource` の自動のつなぎ直しは使わず、`close()` してから作り直す)
+- 認証: 同じ origin のセッションの cookie で守る画面は `EventSource` (`withCredentials` は別 origin のときだけ)。techStack の認証がヘッダのトークン (`Authorization`) なら、`EventSource` はヘッダを送れないので、`fetch` の本文を読んで SSE を自分で区切る (`text/event-stream` の行を `event:` / `data:` / 空行で分ける)。トークンを問い合わせの文字列 (`?token=`) に載せない (記録に残るため)
+- 画面が見えていない間は、つながりを閉じる。見えたら、1 回読み直してからつなぐ
+- 利用者が入力している値は、置き換えない
+- React / Next: Client Component の `useEffect` で `EventSource` (トークンの認証なら fetch で読む) を作り、`addEventListener(<event>, …)` で状態を置き換える。離れたら `close()`
+- Thymeleaf: 画面の JS で `EventSource` を作り、置き換える先の要素 (`data-item-id` / `id`) の中身を書き換える。`reload` は、読み直しの間隔と同じ断片の差し替え
+
 ### layout (業務部品の木) → 画面構造 (layout がある画面ではこちらが一次情報)
 
 Screen JSON に `layout` がある場合、画面の構造はこれに従う。仕様: [docs/spec/screen-layout.md](../../docs/spec/screen-layout.md)。
@@ -1223,6 +1275,13 @@ Screen JSON に `layout` がある場合、画面の構造はこれに従う。�
 `layout` が無い画面 (旧形式で未移行) は、Harmony の業務部品デザイナで「旧デザインから自動変換」してから生成する。
 `type: "component"` の部品はプロジェクト独自部品の参照: `layout-components.json` の定義を `args` で展開した部品の木として扱い、
 同じ定義を使う箇所は再利用可能なコンポーネントとして 1 回だけ生成する ([docs/spec/layout-components.md](../../docs/spec/layout-components.md))。
+
+**手書きの部品** (定義に `implementation: { kind: "handwritten", module, export? }` がある独自部品。#1659): 部品の木 (`nodes`) から生成**しない** (`nodes` は画面デザイナでの仮の見た目)。代わりに、
+- React: `import { <export> } from '<module からの相対の道>'` (`export` が無ければ `import <PascalCase(id)> from '...'`) をして、参照部品の位置に `<X {...args} />` を置く。`args` は差し込み口の値 (`item` は画面項目の値・`text` は文言・`screen` は遷移先の道)
+- Thymeleaf: `th:replace="~{<テンプレート名> :: <export か id>(<差し込み口の値>…)}"` で断片を差し込む。テンプレート名は、`module` (アプリの根からの道。例: `src/main/resources/templates/fragments/console.html`) から、テンプレートの根 (`src/main/resources/templates/`) と `.html` を除いたもの (例: `fragments/console`)。`module` がテンプレートの根の下に無ければ、生成せず最終レポートに挙げる。Thymeleaf では `export` (断片の名前) を書いてもらう。省くと独自部品の id を断片の名前に使うが、独自部品を改名すると手書きの `th:fragment` と食い違うので、最終レポートに「`export` を付けること」と挙げる
+- `module` の置き場所のファイルは、生成でも再生成でも**作らない・上書きしない**。無ければ最終レポートに「手書きの部品 <module> を用意すること」と挙げる (仮の空の部品を作るのは、利用者が頼んだときだけ)
+- 生成の記録 (Step 5.8 の `designer__record_generation`) に、手書きの部品の `module` のファイルを**載せない** (生成したファイルではない。載せると、人が手で直すたびに作り直しの検査が「書き換えられた」と出す)
+- 点検 (`bad-implementation`): 置き場所が無い・絶対の道や URL・アプリの外 (`..`)・`export` が名前の形でない。誤りがあれば、その部品を生成せず最終レポートに挙げる
 
 `layout.nodes` を上から順に、入れ子のまま次のように出力する。部品が参照する項目 (`itemRef`) の定義は `items[]` から取る。
 
@@ -2346,6 +2405,7 @@ Harmony 利用者は **意味のある folder 名** (例: `retail-app/`、`inven
 - `outputs[].path`: 書き出したファイルの、`base` からの相対パス。出力先が既定の `.tmp/generated-code/` なら `base: "generated-code"`、ワークスペースの中なら `base` を省略 (= workspace)。**それ以外の場所 (別のフォルダ) に出したファイルは、記録しても書き換えを検出できない** (警告が返る)
 - `outputs[].sources`: そのファイルの元にした設計。ProcessFlow → `{ kind: "processFlow", id }`、画面 → `{ kind: "screen", id }`、テーブル定義を使ったなら `{ kind: "table", id }` も足す (テーブルが変わったときも「再生成が必要」と検出するため)
 - `generator`: `generate-code`
+- 手書きの部品 (独自部品の `implementation.kind: "handwritten"`) の `module` のファイルは、生成したファイルではないので `outputs` に載せない
 - 再生成のとき (すでに記録のある設計を、もう一度生成するとき): 書き出す前に `designer__check_generation_drift` で状態を見る。`design-changed` なら `designer__get_regeneration_diff` で、変わった箇所だけを確かめ、その部分だけを直して書き出す。`output-changed` / `both-changed` (人が生成物を書き換えている) ときは、**上書きせず**、どちらを正とするかを利用者に確かめる
 
 ## Step 6: smoke 検証 (§11)

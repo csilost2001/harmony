@@ -4,7 +4,7 @@
  */
 import { useCallback, useMemo } from "react";
 import {
-  LAYOUT_NODE_LABELS, createComponentNode, findNode, findParent, moveNode, updateNode,
+  LAYOUT_NODE_LABELS, createComponentNode, findNode, findParent, moveNode, renameStreamTargets, updateNode,
   type LayoutComponentDef, type LayoutNode, type LayoutNodeType,
 } from "@harmony/shared";
 import type { ScreenItem } from "../../types/v3/screen-item";
@@ -189,7 +189,8 @@ export function useLayoutOps({ apply, nodes, items, tables, components, selected
   }, [selectedId, nodes, apply]);
 
   const renameNode = useCallback((oldId: string, newId: string) => {
-    apply((d) => ({ ...d, layout: { version: 1, nodes: updateNode(d.layout?.nodes ?? [], oldId, (n) => ({ ...n, id: newId })) } }));
+    // 流しの置き換え先 (部品の ID・部品の ID.差し込み口) も付け替える (#1635 の 2 段目)
+    apply((d) => ({ ...d, layout: { version: 1, nodes: updateNode(d.layout?.nodes ?? [], oldId, (n) => ({ ...n, id: newId })) }, ...(d.stream ? { stream: renameStreamTargets(d.stream, { [oldId]: newId }).stream } : {}) }));
     setSelectedId(newId);
   }, [apply, setSelectedId]);
 

@@ -96,6 +96,7 @@
 }
 .sld-group-title code { font-size: calc(11px * var(--hm-font-scale)); color: var(--hm-fg-faint); margin-left: 4px; letter-spacing: 0; }
 .sld-hint { margin: 0; font-size: calc(12px * var(--hm-font-scale)); color: var(--hm-fg-muted); line-height: 1.6; }
+.sld-hint.sld-hint-error { color: var(--hm-danger); }
 
 .sld-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .sld-part {
@@ -207,6 +208,13 @@
 .sld-icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .sld-row { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+/* 画面の流し (#1635 の 2 段目) */
+.sld-check-row { display: flex; align-items: center; gap: 6px; font-size: calc(12px * var(--hm-font-scale)); cursor: pointer; }
+.sld-row-inline { flex-direction: row; align-items: center; gap: 4px; }
+.sld-row-inline > .sld-input { flex: 1 1 0; min-width: 0; }
+.sld-stream { display: flex; flex-direction: column; gap: 6px; }
+.sld-stream-on { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--hm-border); border-radius: 6px; }
+.sld-stream-set { padding-left: 8px; }
 .sld-row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .sld-field-label { font-size: calc(11.5px * var(--hm-font-scale)); color: var(--hm-fg-muted); }
 .sld-input {
@@ -579,6 +587,7 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 /* キャンバス上の参照部品 (定義を展開して表示。中の部品は触れない) */
 .pv-component { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px dashed var(--pv-accent); border-radius: 6px; background: var(--pv-accent-soft); }
 .pv-component-head { font-size: calc(11px * var(--hm-font-scale)); color: var(--pv-accent); font-weight: 600; display: flex; align-items: center; gap: 4px; }
+.pv-handwritten { font-weight: 400; color: var(--pv-muted); }
 .sld-node.is-frozen { pointer-events: none; }
 .sld-node.is-frozen .pv-tab { pointer-events: auto; }
 .sld-modal-lg { width: min(1000px, 100%); }

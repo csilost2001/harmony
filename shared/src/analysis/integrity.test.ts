@@ -325,3 +325,17 @@ describe("メッセージに渡す引数 @conv.msg.<キー>(…)[ラベル] (#16
     expect(msgArgUses("@conv.msg.k(@x == 1)")).toEqual([{ key: "k", names: [], positional: 1 }]);
   });
 });
+
+describe("checkIntegrity: 流し (SSE。#1635 の 2 段目)", () => {
+  it("応答の流しの誤りと、画面の流しの切れた参照を、それぞれの設計の指摘にする (x-ref-kind の一般の検査と二重にしない)", () => {
+    const i = base();
+    (i.flows[0].actions[0].responses as unknown[]).push({ id: "r-stream", status: 200, contentType: "application/json", stream: { relay: { systemRef: "", path: "/p" }, events: ["run"] } });
+    (i.screens[0] as { stream?: unknown }).stream = { processFlowId: "nope", actionId: "a1", on: [{ event: "run", reload: true }] };
+    const all = checkIntegrity(i);
+    expect(all.some((x) => x.ref?.kind === "processFlow" && x.message.includes("応答 r-stream") && x.message.includes("relay.systemRef"))).toBe(true);
+    expect(all.some((x) => x.ref?.kind === "processFlow" && x.message.includes("text/event-stream"))).toBe(true);
+    expect(all.some((x) => x.severity === "info" && x.message.includes("流す出来事「run」の中身の型が、出来事のカタログ"))).toBe(true);
+    const screenIssues = all.filter((x) => x.ref?.kind === "screen" && x.message.includes("nope"));
+    expect(screenIssues).toHaveLength(1);
+  });
+});

@@ -84,7 +84,7 @@ category: ui
 
 - 左: 部品パレット / 画面項目 (未配置の項目) / テーブル (列から項目を作成) / 構成ツリー
 - 中央: 紙面プレビュー (設計対象アプリの見本。アプリのテーマに関係なく明色)。表示幅 (PC / タブレット / スマホ)・密度・設計情報 (項目 ID・型・桁) を切替
-- 右: 選択した部品の属性と、参照する画面項目の定義 (型・桁・必須・書式・選択肢・一覧の列)。未選択時は画面全体の検証結果
+- 右: 選択した部品の属性と、参照する画面項目の定義 (型・桁・必須・書式・選択肢・一覧の列)。未選択時は画面全体の検証結果と「画面の設定」(読み直しの間隔)
 - 操作: ドラッグ & ドロップ / クリックで追加 (ドラッグ & ドロップと同じ「入れてよい場所」の規則。選択中が入れられる容器なら末尾、入れられなければ直後、そこにも置けなければ置ける祖先の直後) / Alt+↑↓ 移動 / Ctrl+D 複製 / Delete 削除 / Ctrl+Z・Y 取り消し / Ctrl+S 保存
 - テーブル列をドラッグすると、型・桁数・必須 (NOT NULL かつ自動採番・既定値なし)・表示名・DB 列参照 (`binding.kind=tableColumn`) を引き継いだ入力項目を作る
 - 保存は画面項目と同じ編集セッション (`screen-item`) で items と layout を同時に確定する。画面を開いただけでは原本を書き換えない
@@ -132,6 +132,65 @@ category: ui
 ## 6. コード生成との関係
 
 `/generate-code` は layout を画面構造の一次情報として読む (ai-skills/generate-code/SKILL.md Step 3-B)。layout が無い画面は従来どおり items と旧デザインから生成する。
+
+### 6.1 読み直しの間隔 (`refreshIntervalSeconds`。#1635、設計者承認 2026-12-10)
+
+画面の最上位の任意の欄。1 以上の整数 (秒)。画面を開いている間、開いたときに読む値 (表示用のデータ) を、この間隔でもう一度読む。書かなければ読み直さない。
+
+- 利用者が入力している値は消さない (読み直すのは表示用の値だけ)
+- 画面が見えていない間 (別のタブ・最小化) は止め、見えたら 1 回読んで再開する
+- 画面: 画面デザイナで何も選んでいないときの右の欄「画面の設定」の「読み直しの間隔 (秒)」。空欄は読み直さない。1 未満・整数でない値は、入力中に知らせ、欄を離れると反映せず元の値に戻す。保存は画面項目と同じ編集セッション (保存の payload に欄があれば反映、`null` は取り除く、欄が無ければ原本の値を残す)
+- AI (MCP): `designer__set_screen_layout` の `refreshIntervalSeconds` (省略は保持・`null` で取り除く)。`designer__get_screen_layout` と生成の指示書 (`designer__get_generation_brief`) に出る。画面の複製で引き継ぐ
+- 設計書: 画面の章の項目に「読み直し: N 秒ごと (画面が見えている間)」(書いたときだけ)
+- 生成: ai-skills/generate-code/SKILL.md Step 3-B の「読み直しの間隔」
+- 2 段目 (流しにつなぎ、出来事の名前ごとに部品を描き直す) は §6.2
+
+### 6.2 流し (SSE) で描き直す (`stream`。#1635 の 2 段目、設計者承認 2026-12-10)
+
+サーバの出来事で、画面をその場で新しくする。4 つを 1 つの形にまとめた (議題 `stream-1635` v1: 4 つを 1 つの形に・中継はアクションの応答に・行ごとの関数は手書きの `{ module, export }`・画面の最上位に `stream` を 1 つ)。
+
+**(a) サーバ: アクションの応答の `stream`** (`process-flow.v3.schema.json` の `ResponseStream`)
+
+```json
+{ "id": "200-stream", "status": 200, "contentType": "text/event-stream",
+  "stream": { "relay": { "systemRef": "runner", "path": "/rpc/sessions.read" },
+              "lineFilter": { "module": "server/src/stream/redact.ts", "export": "redactSecrets" },
+              "events": ["screen", "run", "bye"], "heartbeatSeconds": 15, "maxDurationSeconds": 600 } }
+```
+
+- `relay`: 中継する上流 (外部システムの目録のキーと、上流の流しの道)。経路・役の確かめはアクションの工程のまま
+- `lineFilter`: 行ごとに当てる手書きの関数 (#1659 の手書きの部品と同じ書き方。生成は作らずに読み込む)。省くとそのまま流す
+- `events`: 流す出来事の名前。`heartbeatSeconds`: ping の間隔。`maxDurationSeconds`: 1 回のつながりを閉じるまでの時間
+
+**(b) 出来事の中身の型**: 処理フローの `context.catalogs.events` (名前 → `payload` の JSON Schema) に書く (新しい形は足さない)
+
+**(c)(d) 画面: 最上位の `stream`** (`screen.v3.schema.json` の `ScreenStream`)
+
+```json
+"stream": { "processFlowId": "session-screen-stream", "actionId": "stream",
+  "on": [ { "event": "screen", "set": [{ "target": "console.text", "from": "$.text" }] },
+          { "event": "run", "set": [{ "target": "runStatus", "from": "$.status" }] },
+          { "event": "bye", "reload": true } ],
+  "fallback": { "useRefreshInterval": true, "retryAfterSeconds": 60 } }
+```
+
+- `processFlowId` / `actionId`: 流しを返すアクション (応答に `stream` を持つもの)。道の `:名前` は画面の経路の同じ名前の値
+- `on[]`: 出来事ごとに、`set[]` (中身の `from` を `target` の値に置き換える)、`reload` (開いたときに読む値を読み直す)
+  - 出来事の中身 = SSE の `data` を JSON として読んだもの。`from` の `$` はこの中身そのもの (中継は包み直さない)。中身の型は (b) の `payload`
+  - `target`: 画面項目の ID (表示の値) / 「部品の ID.差し込み口の ID」(独自部品・手書きの部品のその差し込み口。手書きの部品ならその名前の prop) / 部品の ID だけ (その部品の `value`)
+  - 画面項目・部品の ID を改名すると (画面デザイナ・`designer__rename_screen_item`)、`target` も付け替わる
+- 行ごとの関数 (`lineFilter`): SSE の出来事の `data:` の行 1 本ずつに `(line, { event }) => string | null` で当てる。`null` の行は流さない
+- 相手が時間 (`maxDurationSeconds`) で閉じるときは、閉じる前に `bye` (`reason: "timeout"`) を送る。画面はそれを受けたらすぐつなぎ直し、`bye` 無しで切れたら `retryAfterSeconds` 待つ
+- `fallback`: つながっていない間は間隔の読み直し (`refreshIntervalSeconds`) を使い (`useRefreshInterval` 省略時 true)、`retryAfterSeconds` (省略時 60 秒) 後につなぎ直す
+
+**画面**
+
+- 処理フロー: アクションの「HTTP 契約」の応答ごとに「流し (SSE) を中継する」。入れると、上流 (外部システムの目録から選べる。目録に無ければ知らせる)・行ごとの関数・出来事・ping・閉じるまでを書ける。入れると `contentType` は `text/event-stream` になり、外すと取り除く
+- 画面デザイナ: 何も選んでいないときの右の欄「画面の設定」の「サーバの流し (SSE) で描き直す」。つなぐ処理フロー (流しの応答を持つものだけ)・アクション・出来事ごとの置き換え (先は画面項目と部品から選ぶ)・読み直す・つながらないとき。保存は画面項目と同じ編集セッション (payload に欄があれば反映、`null` は取り除く、欄が無ければ原本の値を残す)
+- 点検 (`designer__check_design` と画面の要確認): 応答の流しは、上流・道が無い / 上流の道の `:名前` がアクションの経路に無い / 関数の置き場所の誤り / 1 以上の整数でない時間 / `text/event-stream` でない contentType / 出来事の型がカタログに無い (info)。画面の流しは、処理フロー・アクションが無い / 流しの応答が無い / アクションの経路が無い / 経路の `:名前` が画面の経路に無い / 流さない出来事 / 重なる出来事 / 置き換える先が無い / `$` で始まらない元 / 読み直しの間隔が無い (info)。`designer__set_screen_layout` も、保存したあとの流しの点検を issues に返す
+- AI (MCP): `designer__set_screen_layout` の `stream` (省略は保持・`null` で取り除く)、`designer__get_screen_layout` と生成の指示書に出る。処理フローの応答はふだんの処理フローの保存で書く
+- 設計書: 画面の章に「流し (SSE)」、処理フローのアクションに「流しの応答 (SSE)」
+- 生成: ai-skills/generate-code/SKILL.md の Step 3-A「流しの応答」と Step 3-B「画面の流し」
 
 
 ## キーボード操作 (第 4 弾)
