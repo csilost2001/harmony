@@ -187,9 +187,10 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
   const apply = useCallback((fn: (d: LayoutDoc) => LayoutDoc, commitNow = true) => {
     if (!editable) return;
     const mutate = (draft: ScreenItemsDocument) => {
-      const next = fn({ items: draft.items, layout: draft.layout });
+      const next = fn({ items: draft.items, layout: draft.layout, ...(draft.stream ? { stream: draft.stream } : {}) });
       draft.items = next.items;
       if (next.layout) draft.layout = next.layout; else delete draft.layout;
+      if (next.stream !== undefined && next.stream !== draft.stream) draft.stream = next.stream as typeof draft.stream;
     };
     if (commitNow) update(mutate); else updateSilent(mutate);
     syncDraft();
@@ -697,6 +698,14 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
               if (!editable) return;
               // 消すときは null を送る (欄が無い保存は原本の値を残すため)
               update((draft) => { draft.refreshIntervalSeconds = v ?? null; });
+              syncDraft();
+            }}
+            stream={doc?.stream ?? undefined}
+            screenPath={screens.find((x) => x.id === screenId)?.path}
+            onStreamChange={(v) => {
+              if (!editable) return;
+              // 消すときは null を送る (欄が無い保存は原本の値を残すため)
+              update((draft) => { draft.stream = v ?? null; });
               syncDraft();
             }}
           />

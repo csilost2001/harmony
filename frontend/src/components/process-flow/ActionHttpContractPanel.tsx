@@ -1,8 +1,11 @@
 import { useState } from "react";
 import type { ActionDefinition, HttpMethod, HttpAuthRequirement, HttpResponseSpec, LocalId, BodySchema } from "../../types/v3";
+import { ResponseStreamEditor } from "./ResponseStreamEditor";
 
 interface Props {
   action: ActionDefinition;
+  /** 外部システムの目録のキー (流しの応答の上流の選択肢) */
+  externalSystems?: string[];
   onChange: (patch: Partial<ActionDefinition>) => void;
 }
 
@@ -13,7 +16,7 @@ const AUTHS: HttpAuthRequirement[] = ["required", "optional", "none"];
  * Action の HTTP 契約 (httpRoute / responses[]) 編集パネル (#206)。
  * 折りたたみ可能。
  */
-export function ActionHttpContractPanel({ action, onChange }: Props) {
+export function ActionHttpContractPanel({ action, externalSystems, onChange }: Props) {
   const [expanded, setExpanded] = useState(!!action.httpRoute || !!action.responses?.length);
 
   const route = action.httpRoute;
@@ -115,7 +118,8 @@ export function ActionHttpContractPanel({ action, onChange }: Props) {
             </button>
           </div>
           {responses.map((r, i) => (
-            <div key={i} className="row g-1 mb-1 align-items-center" style={{ fontSize: "0.8rem" }}>
+            <div key={i}>
+            <div className="row g-1 mb-1 align-items-center" style={{ fontSize: "0.8rem" }}>
               <div className="col-auto" style={{ width: 60 }}>
                 <input
                   type="number"
@@ -165,6 +169,8 @@ export function ActionHttpContractPanel({ action, onChange }: Props) {
                   <i className="bi bi-x" />
                 </button>
               </div>
+            </div>
+            <ResponseStreamEditor response={r} index={i} externalSystems={externalSystems} onChange={(patch) => updateResponse(i, patch)} />
             </div>
           ))}
         </div>

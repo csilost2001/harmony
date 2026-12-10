@@ -60,3 +60,18 @@ describe("writeScreenItems + 読み直しの間隔 (#1635)", () => {
     expect("refreshIntervalSeconds" in (await read())).toBe(false);
   });
 });
+
+describe("writeScreenItems + 画面の流し (#1635 の 2 段目)", () => {
+  const read = async () => (await readScreenEntity("cart", ROOT)) as { stream?: unknown };
+  const items = [{ id: "qty", label: "数量", type: "integer" }];
+  const stream = { processFlowId: "f", actionId: "a", on: [{ event: "run", reload: true }] };
+
+  it("payload に欄があれば反映し、欄が無ければ原本の値を残し、null で取り除く", async () => {
+    await writeScreenItems("cart", { screenId: "cart", items, stream }, ROOT);
+    expect((await read()).stream).toEqual(stream);
+    await writeScreenItems("cart", { screenId: "cart", items }, ROOT);
+    expect((await read()).stream).toEqual(stream);
+    await writeScreenItems("cart", { screenId: "cart", items, stream: null }, ROOT);
+    expect("stream" in (await read())).toBe(false);
+  });
+});

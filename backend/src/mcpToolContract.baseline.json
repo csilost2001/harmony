@@ -1951,6 +1951,9 @@
       },
       "screenId": {
         "type": "string"
+      },
+      "stream": {
+        "type": "null|object"
       }
     }
   },

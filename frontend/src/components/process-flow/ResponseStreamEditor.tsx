@@ -1,0 +1,136 @@
+/**
+ * 応答の流し (SSE) の編集 (#1635 の 2 段目)。
+ * 「流し (SSE) を中継する」を入れると、上流 (外部システムと道)・行ごとの手書きの関数・流す出来事・ping・時間の上限を書ける。
+ * 入れると contentType を text/event-stream にし、外すと text/event-stream の contentType を取り除く。
+ * 原本の形が崩れていても (AI や手書きの誤り) 落ちないよう、配列・物かどうかを確かめてから読む。
+ * 仕様: docs/spec/screen-layout.md §6.2
+ */
+import { useId } from "react";
+import { responseStreamProblems, type ResponseStream } from "@harmony/shared";
+import type { HttpResponseSpec } from "../../types/v3";
+
+interface Props {
+  response: HttpResponseSpec;
+  index: number;
+  /** 外部システムの目録のキー (選択肢と「目録に無い」の表示に使う) */
+  externalSystems?: string[];
+  onChange: (patch: Partial<HttpResponseSpec>) => void;
+}
+
+const SSE = "text/event-stream";
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** 1 以上の整数だけを数にする (空欄・誤りは undefined) */
+const toPosInt = (raw: string): number | undefined => {
+  const n = Number(raw.trim());
+  return raw.trim() !== "" && Number.isInteger(n) && n >= 1 ? n : undefined;
+};
+
+/** 欄を取り除いた流し */
+function without<K extends keyof ResponseStream>(st: ResponseStream, k: K): ResponseStream {
+  const next = { ...st };
+  delete next[k];
+  return next;
+}
+
+export function ResponseStreamEditor({ response, index, externalSystems = [], onChange }: Props) {
+  const uid = useId();
+  const st = isRecord(response.stream) ? (response.stream as ResponseStream) : undefined;
+  const tid = (k: string) => `response-stream-${k}-${index}`;
+  const relay = isRecord(st?.relay) ? st!.relay : { systemRef: "", path: "" };
+  const lineFilter = isRecord(st?.lineFilter) ? st!.lineFilter : undefined;
+  const events = Array.isArray(st?.events) ? st!.events.filter((e): e is string => typeof e === "string") : [];
+  const setStream = (next: ResponseStream) => onChange({ stream: next });
+  const toggle = (on: boolean) => {
+    if (on) onChange({ stream: { relay: { systemRef: "", path: "" } }, contentType: SSE });
+    else onChange({ stream: undefined, ...(response.contentType === SSE ? { contentType: undefined } : {}) });
+  };
+  const problems = st ? responseStreamProblems(st, response.contentType) : [];
+  const systemRef = str(relay.systemRef);
+  const unknownSystem = !!systemRef && externalSystems.length > 0 && !externalSystems.includes(systemRef);
+  const setLineFilter = (module: string, exp: string) => {
+    if (!st) return;
+    if (!module && !exp) { setStream(without(st, "lineFilter")); return; }
+    setStream({ ...st, lineFilter: { module, ...(exp ? { export: exp } : {}) } });
+  };
+  /** 数の欄: 値が変わったときだけ反映する (Tab で通り抜けただけで変更ありにしない) */
+  const numBlur = (k: "heartbeatSeconds" | "maxDurationSeconds", raw: string, el: HTMLInputElement) => {
+    if (!st) return;
+    const v = toPosInt(raw);
+    el.value = v ? String(v) : (raw.trim() === "" ? "" : String(st[k] ?? ""));
+    if (raw.trim() !== "" && v === undefined) return; // 誤った値は反映せず元に戻す
+    if (v === st[k]) return;
+    setStream(v ? { ...st, [k]: v } : without(st, k));
+  };
+  return (
+    <div className="response-stream-editor" style={{ marginLeft: 12, marginBottom: 6, fontSize: "0.8rem" }}>
+      <label className="d-flex align-items-center gap-1" style={{ cursor: "pointer" }}>
+        <input type="checkbox" checked={!!st} onChange={(e) => toggle(e.target.checked)} data-testid={tid("toggle")} />
+        <span>流し (SSE) を中継する</span>
+      </label>
+      {st && (
+        <div style={{ borderLeft: "2px solid var(--hm-border)", paddingLeft: 8, marginTop: 4 }}>
+          <div className="row g-1 mb-1">
+            <div className="col-4">
+              <label className="form-label small mb-0" htmlFor={tid("system")}>上流の外部システム</label>
+              <input id={tid("system")} className="form-control form-control-sm" value={systemRef} data-testid={tid("system")}
+                list={externalSystems.length ? `${uid}-systems` : undefined}
+                placeholder="例: runner" onChange={(e) => setStream({ ...st, relay: { ...relay, systemRef: e.target.value } })} />
+              {externalSystems.length > 0 && <datalist id={`${uid}-systems`}>{externalSystems.map((k) => <option key={k} value={k} />)}</datalist>}
+              {unknownSystem && <div className="small" style={{ color: "var(--hm-warning)" }} data-testid={tid("system-unknown")}>外部システムの目録に「{systemRef}」がありません</div>}
+            </div>
+            <div className="col">
+              <label className="form-label small mb-0" htmlFor={tid("path")}>上流の流しの道</label>
+              <input id={tid("path")} className="form-control form-control-sm" value={str(relay.path)} data-testid={tid("path")}
+                placeholder="例: /rpc/sessions.read" onChange={(e) => setStream({ ...st, relay: { ...relay, path: e.target.value } })} />
+            </div>
+          </div>
+          <div className="row g-1 mb-1">
+            <div className="col">
+              <label className="form-label small mb-0" htmlFor={tid("filter-module")}>行ごとの関数 (手書き・省くとそのまま流す)</label>
+              <input id={tid("filter-module")} className="form-control form-control-sm" value={str(lineFilter?.module)} data-testid={tid("filter-module")}
+                placeholder="例: server/src/stream/redact.ts"
+                onChange={(e) => setLineFilter(e.target.value, str(lineFilter?.export))} />
+            </div>
+            <div className="col-3">
+              <label className="form-label small mb-0" htmlFor={tid("filter-export")}>関数の名前</label>
+              <input id={tid("filter-export")} className="form-control form-control-sm" value={str(lineFilter?.export)} data-testid={tid("filter-export")}
+                placeholder="例: redactSecrets"
+                onChange={(e) => setLineFilter(str(lineFilter?.module), e.target.value.trim())} />
+            </div>
+          </div>
+          <div className="row g-1 mb-1">
+            <div className="col">
+              <label className="form-label small mb-0" htmlFor={tid("events")}>流す出来事 (読点か , で区切る)</label>
+              {/* 値が外から変わったら (取り消し・行の削除) 欄を作り直す */}
+              <input key={events.join("\u0000")} id={tid("events")} className="form-control form-control-sm" defaultValue={events.join(", ")} data-testid={tid("events")}
+                placeholder="例: screen, run, bye"
+                onBlur={(e) => {
+                  const next = [...new Set(e.target.value.split(/[,、\s]+/).map((x) => x.trim()).filter(Boolean))];
+                  if (next.join("\u0000") === events.join("\u0000")) return; // 変わっていなければ反映しない
+                  setStream(next.length ? { ...st, events: next } : without(st, "events"));
+                }} />
+            </div>
+            <div className="col-3">
+              <label className="form-label small mb-0" htmlFor={tid("heartbeat")}>ping (秒)</label>
+              <input key={String(st.heartbeatSeconds ?? "")} id={tid("heartbeat")} className="form-control form-control-sm" inputMode="numeric" defaultValue={st.heartbeatSeconds ?? ""} data-testid={tid("heartbeat")}
+                placeholder="例: 15" onBlur={(e) => numBlur("heartbeatSeconds", e.target.value, e.target)} />
+            </div>
+            <div className="col-3">
+              <label className="form-label small mb-0" htmlFor={tid("max")}>閉じるまで (秒)</label>
+              <input key={String(st.maxDurationSeconds ?? "")} id={tid("max")} className="form-control form-control-sm" inputMode="numeric" defaultValue={st.maxDurationSeconds ?? ""} data-testid={tid("max")}
+                placeholder="例: 600" onBlur={(e) => numBlur("maxDurationSeconds", e.target.value, e.target)} />
+            </div>
+          </div>
+          <p className="small text-muted mb-1">出来事の中身 (SSE の data の JSON) の型は、処理フローの「出来事のカタログ」(context.catalogs.events) に書きます。経路・役の確かめは、このアクションの工程のままです。</p>
+          {problems.length > 0 && (
+            <ul className="small mb-1" data-testid={tid("problems")} style={{ color: "var(--hm-warning)" }}>
+              {problems.map((m) => <li key={m}>{m}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

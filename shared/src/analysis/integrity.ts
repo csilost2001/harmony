@@ -18,6 +18,8 @@ import type { FlowStep } from "../flowStructure.js";
 import { stepChildLists } from "../flowWords.js";
 import { jsonText } from "./common.js";
 import { REF_KINDS_BY_PROPERTY } from "./refKinds.generated.js";
+import { responseStreamProblems, screenStreamProblems } from "../screenStream.js";
+import { walkLayout } from "../screenLayout.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -55,6 +57,15 @@ export function checkIntegrity(input: DesignDocInput): DocIssue[] {
     if (f.meta.screenId && !screenIds.has(f.meta.screenId)) warn(sec, `呼び出す画面「${f.meta.screenId}」がありません (meta.screenId)`, ref);
     const across = new Map<string, number>(); // 工程 id → それを持つアクションの数
     for (const a of f.actions ?? []) {
+      // 流しの応答 (#1635 の 2 段目)
+      for (const r of a.responses ?? []) {
+        if (r.stream === undefined) continue;
+        for (const m of responseStreamProblems(r.stream, r.contentType, a.httpRoute?.path)) warn(sec, `アクション ${a.id ?? "?"} の応答 ${r.id}: ${m}`, ref);
+        // 流す出来事の中身の型は、出来事のカタログに書く
+        const catalog = f.context?.catalogs?.events ?? {};
+        const evs = isRecord(r.stream) && Array.isArray(r.stream.events) ? r.stream.events.filter((e): e is string => typeof e === "string") : [];
+        for (const e of evs) if (!(e in catalog)) out.push({ severity: "info", section: sec, message: `アクション ${a.id ?? "?"} の応答 ${r.id}: 流す出来事「${e}」の中身の型が、出来事のカタログ (context.catalogs.events) にありません`, ref });
+      }
       const ids = new Map<string, number>();
       const responseIds = new Set((a.responses ?? []).map((r) => r.id));
       for (const s of stepsOf(a.steps as FlowStep[] | undefined)) {
@@ -148,6 +159,17 @@ export function checkIntegrity(input: DesignDocInput): DocIssue[] {
         if (!flow) warn(sec, `項目「${it.id}」のイベントが呼ぶ処理フロー「${ev.handlerFlowId}」がありません (handlerFlowId)`, ref);
         else if (ev.handlerActionId && !(flow.actions ?? []).some((a) => a.id === ev.handlerActionId)) warn(sec, `項目「${it.id}」のイベントが呼ぶアクション「${ev.handlerActionId}」が、処理フロー「${flow.meta.name ?? flow.meta.id}」にありません (handlerActionId)`, ref);
       }
+    }
+  }
+
+  // ── 画面の流し (#1635 の 2 段目) ──
+  for (const s of input.screens) {
+    if (s.stream === undefined) continue;
+    seen(s.stream, "processFlowId");
+    const targets = new Set<string>((s.items ?? []).map((it) => it.id));
+    if (s.layout) walkLayout(s.layout.nodes, (n) => { targets.add(n.id); });
+    for (const p of screenStreamProblems(s.stream, input.flows, targets, { hasRefreshInterval: typeof s.refreshIntervalSeconds === "number", screenPath: s.path ?? "" })) {
+      out.push({ severity: p.severity, section: `画面 ${s.name ?? s.id}`, message: p.message, ref: { kind: "screen", id: s.id } });
     }
   }
 

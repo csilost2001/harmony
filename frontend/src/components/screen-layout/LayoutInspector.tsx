@@ -2,14 +2,15 @@
  * 業務部品デザイナの右パネル。選択中の部品の属性と、部品が参照する画面項目の定義を編集する。
  * 何も選択していないときは、画面全体の検証結果 (要確認事項) を表示する。
  */
-import { useState, type ReactNode } from "react";
-import { LAYOUT_NODE_LABELS, isHandwritten, type LayoutComponentDef, type LayoutComponentParam, type LayoutIssue, type LayoutNode, type LayoutNodeProps } from "@harmony/shared";
+import { useMemo, useState, type ReactNode } from "react";
+import { LAYOUT_NODE_LABELS, isHandwritten, type LayoutComponentDef, type LayoutComponentParam, type LayoutIssue, type LayoutNode, type LayoutNodeProps, type ScreenStream } from "@harmony/shared";
 import type { ScreenItem, ScreenItemPresentationColumn } from "../../types/v3/screen-item";
 import { isValidNodeId, parseRefreshInterval } from "./layoutModel";
 import { AttrClipboardBar } from "./AttrClipboardBar";
 import { applyAttrs } from "../../utils/itemAttrs";
 import { isPlainEnter } from "../../utils/imeKeys";
 import { showToast } from "../../utils/toast";
+import { ScreenStreamEditor } from "./ScreenStreamEditor";
 
 export interface LayoutInspectorProps {
   editable: boolean;
@@ -48,6 +49,11 @@ export interface LayoutInspectorProps {
   /** 画面の読み直しの間隔 (秒)。onRefreshIntervalChange があるときだけ「画面の設定」に出す (#1635) */
   refreshIntervalSeconds?: number;
   onRefreshIntervalChange?: (v: number | undefined) => void;
+  /** 画面の流し (#1635 の 2 段目)。onStreamChange があるときだけ「画面の設定」に出す */
+  stream?: ScreenStream;
+  onStreamChange?: (v: ScreenStream | undefined) => void;
+  /** 画面の経路 (流しのつなぐ道の :名前 の点検に使う) */
+  screenPath?: string;
 }
 
 /** 読み直しの間隔の欄。入力中は下書きを持ち、確定 (フォーカスを外す・Enter) で反映する。誤った値は反映せず元に戻す */
@@ -125,7 +131,22 @@ export function LayoutInspector(props: LayoutInspectorProps) {
   );
 }
 
-function ScreenPanel({ issues, onSelect, items, nodes, editable, refreshIntervalSeconds, onRefreshIntervalChange }: LayoutInspectorProps) {
+function ScreenPanel({ issues, onSelect, items, nodes, editable, refreshIntervalSeconds, onRefreshIntervalChange, stream, onStreamChange, components = [], screenPath }: LayoutInspectorProps) {
+  // 流しの置き換え先: 画面項目・部品・独自部品 (手書きの部品を含む) の差し込み口 (「部品の ID.差し込み口の ID」)
+  const targets = useMemo(() => {
+    const out: Array<{ id: string; label: string }> = items.map((i) => ({ id: i.id as string, label: `項目: ${i.label || i.id} (${i.id})` }));
+    const seen = new Set(out.map((t) => t.id));
+    const walkNodes = (ns: LayoutNode[]) => ns.forEach((n) => {
+      if (!seen.has(n.id) && !n.itemRef) { seen.add(n.id); out.push({ id: n.id, label: `部品: ${LAYOUT_NODE_LABELS[n.type] ?? n.type} (${n.id})` }); }
+      if (n.type === "component") {
+        const def = components.find((c) => c.id === n.componentRef);
+        for (const p of def?.params ?? []) out.push({ id: `${n.id}.${p.id}`, label: `部品: ${def!.label} の ${p.label} (${n.id}.${p.id})` });
+      }
+      if (n.children) walkNodes(n.children);
+    });
+    walkNodes(nodes);
+    return out;
+  }, [items, nodes, components]);
   const sev = { error: issues.filter((i) => i.severity === "error"), warning: issues.filter((i) => i.severity === "warning"), info: issues.filter((i) => i.severity === "info") };
   let count = 0;
   const walk = (ns: LayoutNode[]) => ns.forEach((n) => { count++; if (n.children) walk(n.children); });
@@ -144,6 +165,7 @@ function ScreenPanel({ issues, onSelect, items, nodes, editable, refreshInterval
         <>
           <h2 className="sld-group-title">画面の設定</h2>
           <RefreshIntervalField value={refreshIntervalSeconds} editable={editable} onChange={onRefreshIntervalChange} />
+          {onStreamChange && <ScreenStreamEditor value={stream} editable={editable} targets={targets} hasRefreshInterval={refreshIntervalSeconds !== undefined} screenPath={screenPath} onChange={onStreamChange} />}
         </>
       )}
       {issues.length > 0 && <h2 className="sld-group-title">要確認</h2>}
