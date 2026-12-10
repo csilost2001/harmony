@@ -3,13 +3,15 @@
  * 注文 (orders.status) が取る状態と、遷移できる先。状態のカラムを変えるときは、必ずこの表を通す (order-status.store.ts)。
  * この file は設計から機械的に写したもの。状態・遷移を変えるときは、設計 (状態遷移) を直して生成し直す。
  */
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, InternalServerErrorException, UnprocessableEntityException } from '@nestjs/common';
 
 export const ORDER_STATUSES = ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 export const ORDER_STATUS_INITIAL: OrderStatus = 'pending';
 export const ORDER_STATUS_FINAL: readonly OrderStatus[] = ['delivered', 'cancelled'];
+/** 行を作るときに入れてよい状態 (#1644): 先頭に最初の状態、続けて creatable の印のある状態。OrderStatus には印が無いので最初の状態だけ */
+export const ORDER_STATUS_CREATABLE: readonly OrderStatus[] = ['pending'];
 
 export const ORDER_STATUS_LABELS: Readonly<Record<OrderStatus, string>> = {
   pending: '注文済み',
@@ -70,4 +72,29 @@ export function assertOrderStatusTransition(from: string, to: string): OrderStat
   const t = isOrderStatus(from) && isOrderStatus(to) ? findOrderStatusTransition(from, to) : undefined;
   if (!t) throw new InvalidOrderStatusTransitionError(from, to);
   return t;
+}
+
+/** 入力の値が、作るときに使えない状態 (422) */
+export class InvalidOrderStatusCreateStateError extends UnprocessableEntityException {
+  constructor(readonly state: string) {
+    super({ code: 'INVALID_CREATE_STATE', stateMachine: 'OrderStatus', state, allowed: ORDER_STATUS_CREATABLE, message: createStateMessage(state) });
+  }
+}
+
+/** 設定の値が、作るときに使えない状態 (500。利用者ではなく設定の誤り) */
+export class InvalidOrderStatusCreateStateSettingError extends InternalServerErrorException {
+  constructor(readonly state: string) {
+    super({ code: 'INVALID_CREATE_STATE_SETTING', stateMachine: 'OrderStatus', state, allowed: ORDER_STATUS_CREATABLE, message: `設定の値が誤っています: ${createStateMessage(state)}` });
+  }
+}
+
+function createStateMessage(state: string): string {
+  const allowed = ORDER_STATUS_CREATABLE.map((s) => ORDER_STATUS_LABELS[s]).join('・');
+  return `注文を「${ORDER_STATUS_LABELS[state as OrderStatus] ?? state}」の状態では作れません (作れる状態: ${allowed})`;
+}
+
+/** 作るときに使える状態なら、その状態を返す。使えなければ、入力は 422・設定は 500 (#1644) */
+export function assertOrderStatusCreatable(value: string, source: 'input' | 'setting' = 'input'): OrderStatus {
+  if (isOrderStatus(value) && ORDER_STATUS_CREATABLE.includes(value)) return value;
+  throw source === 'setting' ? new InvalidOrderStatusCreateStateSettingError(value) : new InvalidOrderStatusCreateStateError(value);
 }

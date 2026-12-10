@@ -15,12 +15,13 @@
 |---|---|
 | `states[].name` | `export const <NAME>S = ['a', 'b', ...] as const` と `type <Name> = (typeof <NAME>S)[number]`。値は `name` をそのまま (DB の状態のカラムの値と同じにする) |
 | `states[].initial` / `final` | `<NAME>_INITIAL` / `<NAME>_FINAL` |
-| `states[].creatable` (#1644) | `<NAME>_CREATABLE: readonly <Name>[]` = 最初の状態と、`creatable` の印のある状態 (設計の順)。`assert<Name>Creatable(state)` (集合に無ければ `Invalid<Name>CreateStateError`)。印が 1 つも無ければ `[<NAME>_INITIAL]` だけ |
+| `states[].creatable` (#1644) | `<NAME>_CREATABLE: readonly <Name>[]` = **先頭に最初の状態**、続けて `creatable` の印のある状態を設計の順に (印が 1 つも無ければ `[<NAME>_INITIAL]` だけ)。`assert<Name>Creatable(value, source: 'input' \| 'setting' = 'input'): <Name>` (集合にあればその状態を返す。無ければ、`input` は `Invalid<Name>CreateStateError`、`setting` は `Invalid<Name>CreateStateSettingError`) |
 | `states[].label` | `<NAME>_LABELS: Record<<Name>, string>` (エラーの文に使う。無ければ name) |
 | `transitions[]` | `<NAME>_TRANSITIONS: readonly <Name>Transition[]`。`from` / `to` / `trigger` / `guard` / `processFlowId` / `actionId` を**設計の順に、そのまま**写す (足したり減らしたりしない) |
 | — | `is<Name>(v)` / `<name>TransitionsFrom(from)` / `find<Name>Transition(from, to)` / `assert<Name>Transition(from, to)` (行けなければ `Invalid<Name>TransitionError`) |
 | — | `class Invalid<Name>TransitionError extends ConflictException` (409。本文は `{ code: 'INVALID_STATE_TRANSITION', stateMachine, from, to, message }`) |
-| — | `class Invalid<Name>CreateStateError extends ConflictException` (409。本文は `{ code: 'INVALID_CREATE_STATE', stateMachine, state, allowed: <NAME>_CREATABLE, message }`) |
+| — | `class Invalid<Name>CreateStateError extends UnprocessableEntityException` (422。入力の値が作るときに使えない状態。本文は `{ code: 'INVALID_CREATE_STATE', stateMachine, state, allowed: <NAME>_CREATABLE, message }`) |
+| — | `class Invalid<Name>CreateStateSettingError extends InternalServerErrorException` (500。設定の値が作るときに使えない状態 = 利用者ではなく設定の誤り。本文は `{ code: 'INVALID_CREATE_STATE_SETTING', stateMachine, state, allowed, message }`) |
 
 - 知らない状態 (DB に表にない値が入っている) も `Invalid…Error` にする
 - `guard` (遷移できる条件) は**言葉**なので、machine.ts では判定しない。遷移を起こす処理フロー (`processFlowId`) の工程 (branch / validation) が確かめる。処理フローの無い遷移に `guard` があるときは、生成の報告で「条件を確かめる処理が無い」と知らせる (設計に処理フローを足すか、`guard` を外す)
@@ -52,8 +53,10 @@
 
 処理フローの `dbAccess` (UPDATE) が状態のカラムを変える (`SET <状態のカラム> = ...`) 工程は、状態のカラムを ORM の update や SQL で直接書かず、`<name>Store.transition(...)` で変える。INSERT (状態のカラムに値を入れて行を作る工程) は、入れる値を「作るときに使える状態」(`<NAME>_CREATABLE` = 最初の状態と `creatable` の印のある状態。#1644) で確かめる:
 
-- 値がリテラル: 生成のときに集合と照らす。外れていれば生成せず、生成の報告で知らせる (設計の状態機械に `creatable` の印を足すか、INSERT の値を直す)
-- 値が式 (`@setting.<名前>`・`@inputs.<x>`・変数): INSERT の前に `assert<Name>Creatable(値)` を呼ぶ。外れていれば 409 (`INVALID_CREATE_STATE`) で、行を作らない。設定の値なら、アプリの起動のときにも 1 回確かめ、外れていれば起動を止めて設定の誤りを知らせる
+- 値がリテラル: 生成のときに集合と照らす。外れていれば、**その処理フローの Service を生成せず**、生成の報告で知らせる (設計の状態機械に `creatable` の印を足すか、INSERT の値を直す)
+- 値が設定 (`@setting.<名前>`): 生成のときに、設定の初期データ (seed-data) のその行の値も集合と照らす。外れていれば、リテラルと同じく生成せずに報告する (印の付け忘れを、動かす前に見つける)。実行のときは、INSERT の前に `assert<Name>Creatable(値, 'setting')` を呼ぶ (外れれば 500 `INVALID_CREATE_STATE_SETTING`、行を作らない。動いている途中で設定を変えた場合の守り)
+- 値が入力・変数 (`@inputs.<x>` など): INSERT の前に `assert<Name>Creatable(値)` を呼ぶ (外れれば 422 `INVALID_CREATE_STATE`、行を作らない)
+- 起動のとき: 設定の値を使う INSERT があれば、`<kebab-name>.module.ts` の `<Name>Module` の `onApplicationBootstrap()` で 1 回だけ設定を読み、集合に無ければ `Logger.error` で知らせる。**起動は止めない** (止めると、その設定を画面から直せなくなる。守りは INSERT の前の確かめ)。アプリに設定を変える処理があれば、変えるときにも `assert<Name>Creatable(値, 'setting')` で確かめる
 
 元の SQL の形は、次の 2 つに分かれる。
 
@@ -117,7 +120,8 @@ store を `<Name>Module` に入れると、「`<Name>Module` → 処理フロー
 
 ## テスト (ゴールデンの `*.spec.ts`)
 
-- machine: 表の遷移はすべて通る (`it.each`) / 表に無い遷移・終わりの状態からの遷移・知らない状態は `Invalid…Error` で 409 / 表には状態の一覧にある状態だけ
+- machine: 表の遷移はすべて通る (`it.each`) / 表に無い遷移・終わりの状態からの遷移・知らない状態は `Invalid…Error` で 409 / 表には状態の一覧にある状態だけ / 作るときに使える状態は通り、ほかは入力なら 422・設定なら 500 (#1644)
+- 状態を入れて作る処理フロー (#1644): 作るときに使えない状態では INSERT しない
 - store: 行ける遷移は条件つきで更新 / 行けない遷移は**更新せずに** 409 / 行が無ければ 404 / 読んだあとに変わっていたら 409 (上書きしない) / 版を持つ表では版も上がる (`bumpVersion: false` なら上げない)
 - 状態のカラムを他の `SET` と一緒に変える処理フロー: 0 行なら store を呼ばない / `to` が今と同じなら呼ばない / `affectedRowsCheck` の違反では何も呼ばない
 - transitions: 処理フローのある遷移はその処理フローを呼ぶ (store は呼ばない) / 無い遷移は store / 行けない遷移は処理フローを呼ばない
