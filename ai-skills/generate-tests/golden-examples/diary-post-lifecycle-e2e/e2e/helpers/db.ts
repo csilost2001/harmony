@@ -3,8 +3,8 @@
 // DB ヘルパー — Playwright E2E テスト用 Prisma seed / truncate
 //
 // PLACEHOLDER 解決表:
-//   <DATABASE_URL>  : file:./dev.db  (diary アプリの SQLite パス。Prisma は schema.prisma のあるフォルダからの相対なので prisma/dev.db を指す)
-//   Prisma model 名 : post, postTag, photo, tag, user
+//   DATABASE_URL    : global-setup.ts が試験用の DB (.tmp/e2e/test.db) を指す値にする
+//   Prisma model 名 : post, postTag, photo, tag, user (列名はテーブル定義の物理名)
 //   削除順          : postTag → photo → post → tag → user (FK 依存の逆順)
 //
 // 決まり (SCENARIO.md 9 章): 消すのは試験が作った行だけ。テーブル全体を消さない。seed-data の表の行は消さない・書き換えない。
@@ -12,9 +12,13 @@
 
 import { PrismaClient } from '@prisma/client';
 
-// global-setup.ts が試験用の DB を指す値にする。無いまま開発の DB につながないように止める
-if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL が未設定です (global-setup.ts を通して流す)');
-const prisma = new PrismaClient();
+// 最初に使うときに作る (読み込んだだけでは確かめない。`playwright test --list` や試験の一覧は globalSetup を通らないため)
+let client: PrismaClient | undefined;
+function db(): PrismaClient {
+  // 無いまま開発の DB につながないように止める
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL が未設定です (global-setup.ts を通して流す)');
+  return (client ??= new PrismaClient());
+}
 
 /** 試験が作った行の id (model ごと) */
 const createdIds = { post: [] as number[], tag: [] as number[], user: [] as number[] };
@@ -24,10 +28,9 @@ export function track(model: keyof typeof createdIds, id: number): void {
 
 export interface SeedUser {
   username: string;
-  email: string;
-  /** bcrypt ハッシュ化済みパスワードを渡すこと */
+  displayName?: string;
+  /** ハッシュ化済みパスワードを渡すこと */
   passwordHash: string;
-  role?: 'user' | 'admin';
 }
 
 export interface SeedPost {
@@ -45,17 +48,8 @@ export interface SeedOptions {
 const DEFAULT_USERS: SeedUser[] = [
   {
     username: 'e2e-testuser',
-    email: 'e2e-testuser@example.com',
-    // PLACEHOLDER: bcrypt.hashSync('password', 10) の値を設定
-    passwordHash: '$2b$10$PLACEHOLDER_HASH',
-    role: 'user',
-  },
-  {
-    username: 'e2e-admin',
-    email: 'e2e-admin@example.com',
-    // PLACEHOLDER: bcrypt.hashSync('diary-admin', 10) の値を設定
-    passwordHash: '$2b$10$PLACEHOLDER_ADMIN_HASH',
-    role: 'admin',
+    // 'password' の bcrypt ハッシュ。PLACEHOLDER: アプリのハッシュ方式が違えば、その方式で作り直す
+    passwordHash: '$2b$10$oqxRcj2vdNRmUj7YMAo0BuWyXrjsmolw.Yb38QanCXB3zKsx/hM1G',
   },
 ];
 
@@ -70,14 +64,13 @@ export async function seedTestData(options: SeedOptions = {}): Promise<void> {
 
   for (const user of users) {
     // PLACEHOLDER: User モデルのフィールド名を確認して調整
-    const row = await prisma.user.upsert({
+    const row = await db().user.upsert({
       where: { username: user.username },
       update: {},
       create: {
         username: user.username,
-        email: user.email,
-        password: user.passwordHash,  // PLACEHOLDER: フィールド名が "password" か "passwordHash" か確認
-        role: user.role ?? 'user',
+        display_name: user.displayName,
+        password_hash: user.passwordHash,
       },
     });
     track('user', row.id);
@@ -87,12 +80,12 @@ export async function seedTestData(options: SeedOptions = {}): Promise<void> {
   if (options.posts) {
     for (const post of options.posts) {
       // PLACEHOLDER: Post モデルのフィールド名を確認して調整
-      const row = await prisma.post.create({
+      const row = await db().post.create({
         data: {
           title: post.title,
           body: post.body,
           status: post.status ?? 'draft',
-          author: {
+          user: {
             connect: { username: post.authorUsername },
           },
         },
@@ -112,14 +105,14 @@ export async function seedTestData(options: SeedOptions = {}): Promise<void> {
  */
 export async function truncateTestData(): Promise<void> {
   const { post, tag, user } = createdIds;
-  await prisma.postTag.deleteMany({ where: { postId: { in: post } } });
-  await prisma.photo.deleteMany({ where: { postId: { in: post } } });
-  await prisma.post.deleteMany({ where: { id: { in: post } } });
-  await prisma.tag.deleteMany({ where: { id: { in: tag } } });
-  await prisma.user.deleteMany({ where: { id: { in: user } } });
+  await db().postTag.deleteMany({ where: { post_id: { in: post } } });
+  await db().photo.deleteMany({ where: { post_id: { in: post } } });
+  await db().post.deleteMany({ where: { id: { in: post } } });
+  await db().tag.deleteMany({ where: { id: { in: tag } } });
+  await db().user.deleteMany({ where: { id: { in: user } } });
   post.length = 0;
   tag.length = 0;
   user.length = 0;
 }
 
-export { prisma };
+export { db };

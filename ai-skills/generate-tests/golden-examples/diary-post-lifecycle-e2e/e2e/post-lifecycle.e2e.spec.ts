@@ -122,9 +122,8 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
       users: [
         {
           username: TEST_USER.username,
-          email: `${TEST_USER.username}@example.com`,
-          passwordHash: '$2b$10$PLACEHOLDER_HASH',  // PLACEHOLDER: 実際のハッシュに変更
-          role: 'user',
+          // TEST_USER.password の bcrypt ハッシュ。PLACEHOLDER: アプリのハッシュ方式に合わせる
+          passwordHash: '$2b$10$oqxRcj2vdNRmUj7YMAo0BuWyXrjsmolw.Yb38QanCXB3zKsx/hM1G',
         },
       ],
     });
@@ -187,18 +186,18 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     /**
      * Spec: Screen post-edit-screen item:title
      *   direction=input, type=string
-     *   data-testid="title"
+     *   data-testid="postTitle"
      * PLACEHOLDER: data-testid 名を実装に合わせて変更
      */
-    await expect(page.getByTestId('title')).toBeVisible();
+    await expect(page.getByTestId('postTitle')).toBeVisible();
 
     /**
      * Spec: Screen post-edit-screen item:body
      *   direction=input, type=text (長文)
-     *   data-testid="body"
+     *   data-testid="postBody"
      * PLACEHOLDER: data-testid 名を実装に合わせて変更
      */
-    await expect(page.getByTestId('body')).toBeVisible();
+    await expect(page.getByTestId('postBody')).toBeVisible();
 
     /**
      * Spec: Scenario post-lifecycle step:4 via ProcessFlow 投稿作成 (post-create-flow)
@@ -206,8 +205,8 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      *   フォーム入力 → 送信 → API レスポンス → 詳細画面へ遷移
      */
     // フォーム入力
-    await page.fill('[data-testid="title"]', NEW_POST.title);
-    await page.fill('[data-testid="body"]', NEW_POST.body);
+    await page.fill('[data-testid="postTitle"]', NEW_POST.title);
+    await page.fill('[data-testid="postBody"]', NEW_POST.body);
 
     // status フィールドがある場合 (PLACEHOLDER: 実装に合わせて調整)
     // await page.selectOption('[data-testid="status"]', NEW_POST.status);
@@ -220,7 +219,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
           resp.request().method() === 'POST',
       ),
       // PLACEHOLDER: 送信ボタンの data-testid を実装に合わせて変更
-      page.click('[data-testid="submitButton"]'),
+      page.click('[data-testid="saveButton"]'),
     ]);
 
     /**
@@ -230,9 +229,10 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      */
     expect(response.status()).toBe(201);
 
-    const responseBody = await response.json() as { id: number; title: string };
-    expect(responseBody).toHaveProperty('id');
-    track('post', responseBody.id);  // afterAll の後片付け用
+    // 出力は ProcessFlow の outputs (postId)
+    const responseBody = await response.json() as { postId: number };
+    expect(responseBody).toHaveProperty('postId');
+    track('post', responseBody.postId);  // afterAll の後片付け用
 
     // 作成後の詳細画面へ遷移確認
     await page.waitForURL(/\/post\/\d+/);
@@ -267,7 +267,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
       data: NEW_POST,
     });
     expect(createResponse.status()).toBe(201);
-    const { id: postId } = await createResponse.json() as { id: number };
+    const { postId } = await createResponse.json() as { postId: number };
     track('post', postId);
 
     // 詳細画面へ遷移
@@ -303,7 +303,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
       data: NEW_POST,
     });
     expect(createResponse.status()).toBe(201);
-    const { id: postId } = await createResponse.json() as { id: number };
+    const { postId } = await createResponse.json() as { postId: number };
     track('post', postId);
 
     // 詳細画面から編集画面へ遷移
@@ -324,7 +324,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      * Spec: Screen post-edit-screen item:title
      *   direction=input — 既存の投稿タイトルがフォームに入っていること (pre-populate)
      */
-    await expect(page.getByTestId('title')).toHaveValue(NEW_POST.title);
+    await expect(page.getByTestId('postTitle')).toHaveValue(NEW_POST.title);
 
     /**
      * Spec: Scenario post-lifecycle step:7 via ProcessFlow 投稿更新 (post-update-flow)
@@ -332,8 +332,8 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      *   フォーム上書き → 保存 → API レスポンス → 詳細画面へ遷移
      */
     // フォーム内容を上書き
-    await page.fill('[data-testid="title"]', UPDATED_POST.title);
-    await page.fill('[data-testid="body"]', UPDATED_POST.body);
+    await page.fill('[data-testid="postTitle"]', UPDATED_POST.title);
+    await page.fill('[data-testid="postBody"]', UPDATED_POST.body);
 
     // 保存 API 呼び出しを監視
     const [updateResponse] = await Promise.all([
@@ -342,7 +342,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
           resp.url().includes(`/api/posts/${postId}`) &&
           (resp.request().method() === 'PATCH' || resp.request().method() === 'PUT'),
       ),
-      page.click('[data-testid="submitButton"]'),
+      page.click('[data-testid="saveButton"]'),
     ]);
 
     /**
@@ -371,7 +371,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
       data: NEW_POST,
     });
     expect(createResponse.status()).toBe(201);
-    const { id: postId } = await createResponse.json() as { id: number };
+    const { postId } = await createResponse.json() as { postId: number };
     track('post', postId);
 
     // 詳細画面に遷移
@@ -449,23 +449,23 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      *   path-based fallback: list→form (/post/edit)
      */
     await page.goto('/post/edit');
-    await expect(page.getByTestId('title')).toBeVisible();
+    await expect(page.getByTestId('postTitle')).toBeVisible();
 
     // --- step 4: 投稿送信 ---
     /**
      * Spec: Scenario post-lifecycle step:4 via ProcessFlow 投稿作成 (0671b051...)
      */
-    await page.fill('[data-testid="title"]', NEW_POST.title);
-    await page.fill('[data-testid="body"]', NEW_POST.body);
+    await page.fill('[data-testid="postTitle"]', NEW_POST.title);
+    await page.fill('[data-testid="postBody"]', NEW_POST.body);
 
     const [createResp] = await Promise.all([
       page.waitForResponse(
         resp => resp.url().includes('/api/posts') && resp.request().method() === 'POST',
       ),
-      page.click('[data-testid="submitButton"]'),
+      page.click('[data-testid="saveButton"]'),
     ]);
     expect(createResp.status()).toBe(201);
-    const { id: postId } = await createResp.json() as { id: number };
+    const { postId } = await createResp.json() as { postId: number };
     track('post', postId);
 
     // --- step 5: 詳細画面 ---
@@ -484,14 +484,14 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      */
     await page.click('[data-testid="editButton"]');
     await page.waitForURL(`/post/edit/${postId}`);
-    await expect(page.getByTestId('title')).toHaveValue(NEW_POST.title);
+    await expect(page.getByTestId('postTitle')).toHaveValue(NEW_POST.title);
 
     // --- step 7: 投稿更新 ---
     /**
      * Spec: Scenario post-lifecycle step:7 via ProcessFlow 投稿更新 (b3a1c2d4...)
      */
-    await page.fill('[data-testid="title"]', UPDATED_POST.title);
-    await page.fill('[data-testid="body"]', UPDATED_POST.body);
+    await page.fill('[data-testid="postTitle"]', UPDATED_POST.title);
+    await page.fill('[data-testid="postBody"]', UPDATED_POST.body);
 
     const [updateResp] = await Promise.all([
       page.waitForResponse(
@@ -499,7 +499,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
           resp.url().includes(`/api/posts/${postId}`) &&
           (resp.request().method() === 'PATCH' || resp.request().method() === 'PUT'),
       ),
-      page.click('[data-testid="submitButton"]'),
+      page.click('[data-testid="saveButton"]'),
     ]);
     expect(updateResp.status()).toBe(200);
 

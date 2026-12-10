@@ -414,9 +414,13 @@ export async function logout(page: Page): Promise<void> {
 // e2e/helpers/db.ts
 import { PrismaClient } from '@prisma/client';
 
-// global-setup.ts が試験用の DB を指す値にする。無いまま開発の DB につながないように止める
-if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL が未設定です (global-setup.ts を通して流す)');
-export const prisma = new PrismaClient();
+// 最初に使うときに作る (読み込んだだけでは確かめない。`playwright test --list` や試験の一覧は globalSetup を通らないため)
+let client: PrismaClient | undefined;
+export function db(): PrismaClient {
+  // global-setup.ts が試験用の DB を指す値にする。無いまま開発の DB につながないように止める
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL が未設定です (global-setup.ts を通して流す)');
+  return (client ??= new PrismaClient());
+}
 
 /** 試験が作った行の id (model ごと) */
 const createdIds = { post: [] as number[], user: [] as number[] };   // PLACEHOLDER: 作る model に合わせる
@@ -428,15 +432,15 @@ export function track(model: keyof typeof createdIds, id: number) {
 export async function seedTestData(): Promise<void> {
   // PLACEHOLDER: テーブル定義に合わせる。試験だけの値を使い、パスワードはハッシュにする
   // 版を持つ postgresql の試験用 DB は前の回の行が残ることがあるので、試験だけのキーで upsert する
-  const user = await prisma.user.upsert({ where: { username: 'e2e-user' }, update: {}, create: { username: 'e2e-user', password: '<HASH>' } });
+  const user = await db().user.upsert({ where: { username: 'e2e-user' }, update: {}, create: { username: 'e2e-user', password: '<HASH>' } });
   track('user', user.id);
 }
 
 /** 試験が作った行だけを、子 → 親の順に消す */
 export async function truncateTestData(): Promise<void> {
-  await prisma.postTag.deleteMany({ where: { post_id: { in: createdIds.post } } });   // アプリが作る子の行は親の id で
-  await prisma.post.deleteMany({ where: { id: { in: createdIds.post } } });
-  await prisma.user.deleteMany({ where: { id: { in: createdIds.user } } });
+  await db().postTag.deleteMany({ where: { post_id: { in: createdIds.post } } });   // アプリが作る子の行は親の id で
+  await db().post.deleteMany({ where: { id: { in: createdIds.post } } });
+  await db().user.deleteMany({ where: { id: { in: createdIds.user } } });
   createdIds.post.length = 0;
   createdIds.user.length = 0;
 }

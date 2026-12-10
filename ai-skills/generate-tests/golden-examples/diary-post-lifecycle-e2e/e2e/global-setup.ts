@@ -1,5 +1,6 @@
 // SETUP.md の global-setup.ts (SQLite の版)。diary は単一の package.json の形にそろえた前提 (PLACEHOLDER: apps/api・apps/web に分かれる場合は cwd とコマンドを合わせる)
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -54,7 +55,8 @@ export default async function globalSetup() {
 
     db = await prepareDatabase();
     process.env.DATABASE_URL = db.url; // 試験のファイル (helpers/db.ts) もこの値を読む
-    const env = { ...process.env, API_URL: `http://127.0.0.1:${API_PORT}` };
+    // 認証は JWT。試験だけの秘密鍵を毎回作る (実の鍵を使わない)。PLACEHOLDER: アプリが読む環境の値の名前に合わせる
+    const env = { ...process.env, API_URL: `http://127.0.0.1:${API_PORT}`, JWT_SECRET: randomBytes(32).toString('hex') };
 
     // Prisma Client を作ってから、表と初期データ。版があれば版で作る (本番と同じ形にする)
     run('npx', ['prisma', 'generate'], env);

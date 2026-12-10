@@ -193,6 +193,8 @@ test('入口から店舗一覧を開くと、初期データの店舗が出る',
 | 開発コンテナ (中に docker が無く、`DATABASE_URL` がある) | compose の `db` と同じサーバの `<名前>_e2e` (例 `app_e2e`)。無ければ `db push` / `migrate deploy` が作る。**開発の DB (`app`) は使わない** |
 | どちらも無い | `docker run` の使い捨てのコンテナ |
 
+手元の `DATABASE_URL` が共有・検証用のサーバを指しているときは、そのサーバに `<名前>_e2e` ができてしまうので、`E2E_DATABASE_URL` を指定する。
+
 `PG_IMAGE` は `techStack.database.version` (省略時 15) に合わせる。`_e2e` の DB は流すたびに残るので、版を持たない出力先で表の形が合わなくなったら、その DB だけを消して流し直す。
 
 **SQLite** (`database.type: sqlite`) は、`prepareDatabase`・`sibling`・`PG_IMAGE` を次の 1 つに置き換える (`import path from 'node:path';` を足す)。
@@ -221,6 +223,13 @@ MySQL は流していない。雛形の `db` の利用者 `app` は `app` 以外
 | `session` | 試験用の利用者を seed する (パスワードはハッシュ)。画面からログインする helper (`loginViaUI`) |
 | `jwt` | 同じく利用者を seed し、ログインの API で取る。試験の秘密鍵は `global-setup.ts` で環境の値に入れる (実の鍵を使わない) |
 | `signedHeader` (前段の署名) | 試験の鍵を作る前段の偽物を `global-setup.ts` で立て (`API_URL` を偽物に向ける)、要求ごとに印を付けて backend へ中継する。終わったら閉じる |
+
+`jwt` の鍵は、`global-setup.ts` の `env` に足す (backend と seed に渡る)。名前はアプリが読むものに合わせる。
+
+```typescript
+import { randomBytes } from 'node:crypto';
+const env = { ...process.env, API_URL: `http://127.0.0.1:${API_PORT}`, JWT_SECRET: randomBytes(32).toString('hex') };
+```
 
 役ごとに見え方が違う画面は、**使えない役で 403 になること**も 1 本入れる。
 

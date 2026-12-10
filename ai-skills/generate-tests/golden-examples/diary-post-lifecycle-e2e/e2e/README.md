@@ -58,12 +58,12 @@ diary アプリ (`examples/diary/harmony.json`) を題材にした
 | PLACEHOLDER | 解決元 | 推定値 / 確認方法 |
 |---|---|---|
 | `TEST_USER.password` | テスト用パスワード | `apps/api/prisma/seed.ts` の testuser パスワードを確認 |
-| `PLACEHOLDER_HASH` | bcrypt ハッシュ値 | `bcrypt.hashSync('password', 10)` で生成 |
+| `passwordHash` | 試験の利用者のハッシュ (bcrypt の `password`) | アプリのハッシュ方式が違えば作り直す |
 | `[data-testid="posts"]` | 投稿一覧コンポーネント | `apps/web/src/app/(dashboard)/page.tsx` を確認 |
-| `[data-testid="title"]` | 投稿タイトル input | `apps/web/src/app/post/edit/page.tsx` を確認 |
-| `[data-testid="body"]` | 投稿本文 input/textarea | 同上 |
-| `[data-testid="submitButton"]` | フォーム送信ボタン | 同上 |
-| `[data-testid="postTitle"]` | 詳細画面のタイトル表示 | `apps/web/src/app/post/[id]/page.tsx` を確認 |
+| `[data-testid="postTitle"]` | 投稿タイトル input (画面項目 ID) | `apps/web/src/app/post/edit/page.tsx` を確認 |
+| `[data-testid="postBody"]` | 投稿本文 input/textarea (画面項目 ID) | 同上 |
+| `[data-testid="saveButton"]` | フォーム送信ボタン (画面項目 ID) | 同上 |
+| `[data-testid="postTitle"]` | 詳細画面のタイトル表示 (画面項目 ID) | `apps/web/src/app/post/[id]/page.tsx` を確認 |
 | `[data-testid="postBody"]` | 詳細画面の本文表示 | 同上 |
 | `[data-testid="editButton"]` | 詳細画面の編集ボタン | 同上 |
 | `[data-testid="deleteButton"]` | 詳細画面の削除ボタン | 同上 |

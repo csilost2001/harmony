@@ -73,7 +73,7 @@ export async function loginViaUI(page: Page, credentials: LoginCredentials): Pro
   await page.fill('[data-testid="password"]', credentials.password);
   await page.click('[data-testid="loginButton"]');
   // ログイン後のリダイレクト先 (トップページ "/") まで待機
-  await page.waitForURL(url => !url.toString().includes('/login'));
+  await page.waitForURL(url => !url.pathname.includes('/login'));
 }
 
 /**

@@ -351,7 +351,7 @@ TypeORM では、アプリの DataSource に `synchronize` を効かせて表を
 | seed (1 行作る) | `await prisma.user.create({ data: { login_id: 'u1', ... } })` | `const repo = dataSource.getRepository(User); await repo.save(repo.create({ loginId: 'u1', ... }))` |
 | seed (あれば更新) | `await prisma.user.upsert({ where, update, create })` | `await dataSource.getRepository(User).upsert({ ... }, ['loginId'])` |
 | 条件で消す | `await prisma.post.deleteMany({ where: { id } })` | `await dataSource.getRepository(Post).delete({ id })` (ID の配列 `delete([a, b])` も可。**空配列 `[]` は `Empty criteria` で落ちる**ので、空かもしれないときは `if (ids.length > 0)` で囲む) |
-| 全部消す | `await prisma.post.deleteMany({})` | `await dataSource.getRepository(Post).createQueryBuilder().delete().execute()` (`delete({})` は空条件でエラーになる) |
+| 全部消す (backend の E2E 用。画面の e2e では使わない) | `await prisma.post.deleteMany({})` | `await dataSource.getRepository(Post).createQueryBuilder().delete().execute()` (`delete({})` は空条件でエラーになる) |
 | フィールド | `row.user_id` | `row.userId` |
 | 大きい整数 (BIGINT) | `postgresql` / `mysql` は **`bigint`** で返る (`sqlite` は `Int` なので `number`)。書き方は下の「Prisma の BigInt の id」 | `postgresql` は文字列で返る → `Number(row.id)` (下の TypeORM の節・generate-code の `ENTITY.md`) |
 | 接続を閉じる | `await prisma.$disconnect()` | (`app.close()` が閉じる) |
@@ -384,17 +384,23 @@ Prisma (既定) は SCENARIO.md 12 章。
 import { DataSource, In } from 'typeorm';
 import { Post } from '../../entity/posts.entity';
 // ... 使う Entity を import
-if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL が未設定です (global-setup.ts を通して流す)');
-const dataSource = new DataSource({
-  type: 'better-sqlite3',   // techStack.database.type=sqlite のとき。postgresql は 'postgres'、mysql は 'mysql'
-  database: process.env.DATABASE_URL.replace(/^file:/, ''),   // postgresql / mysql は url: process.env.DATABASE_URL
-  entities: [Post /* , ... */],
-});
+// 最初に使うときに作る (読み込んだだけでは確かめない。試験の一覧は globalSetup を通らないため)
+let dataSource: DataSource | undefined;
+async function db(): Promise<DataSource> {
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL が未設定です (global-setup.ts を通して流す)');
+  dataSource ??= new DataSource({
+    type: 'better-sqlite3',   // techStack.database.type=sqlite のとき。postgresql は 'postgres'、mysql は 'mysql'
+    database: process.env.DATABASE_URL.replace(/^file:/, ''),   // postgresql / mysql は url: process.env.DATABASE_URL
+    entities: [Post /* , ... */],
+  });
+  if (!dataSource.isInitialized) await dataSource.initialize();
+  return dataSource;
+}
 const createdIds = { post: [] as number[], user: [] as number[] };
 export async function truncateTestData() {
-  if (!dataSource.isInitialized) await dataSource.initialize();
+  const ds = await db();
   for (const [entity, ids] of [[Post, createdIds.post], [User, createdIds.user]] as const) {   // 子 → 親
-    if (ids.length) await dataSource.getRepository(entity).delete({ id: In(ids) });
+    if (ids.length) await ds.getRepository(entity).delete({ id: In(ids) });
     ids.length = 0;
   }
 }
