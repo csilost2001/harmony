@@ -13,6 +13,7 @@ ProcessFlow の `actions[].httpRoute` から `@Controller` クラスを生成す
 | `actions[].responses[]` | `@HttpCode(status)` |
 | `context.ambientVariables` | `@Session()` / `@Req()` 経由で取得 |
 | アクションの式の `@identity` / `@identity.*` | Service の最後の引数に `callerFrom(req.principal)` (SERVICE.md「呼び出し元の文脈」) |
+| アクションの式の `@request.*` | Service の `ctx` のあと (無ければ最後) の引数に `requestHeadFrom(req)` (`src/common/caller-context.ts`。SERVICE.md「式の名前空間の部品」) |
 
 ## テンプレート本体
 

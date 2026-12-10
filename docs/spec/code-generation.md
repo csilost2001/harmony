@@ -329,6 +329,30 @@ job-definition と state-machine (`generic-definitions/`) は、処理フロー�
 - `domain`・`extension` などの型の入力は、値の型を確かめない (知らせに出す)
 - 検証の工程に `rules` が無い (文章だけの) ときは、`check:design` が警告する ([design-check.md](design-check.md))
 
+### 7.2.3 式の名前空間の読み替え → 呼び出し元・要求の頭・設定・関数 (#1648)
+
+式の `@identity.*`・`@request.*`・`@setting.*`・`@fn.*` を実行のときに読む部品は、設計から一意に決まるので、AI が書き写さず `npm run export:runtime-context -- <workspace> --out <server の根>` で作る (`shared/src/runtimeContextGen.ts`。対象は TypeScript の NestJS と Prisma)。見本: `ai-skills/generate-code/golden-examples/runtime-context-nestjs/`。
+
+| 式 | 設計 | 出力 |
+|---|---|---|
+| `@identity.*` / `@request.*` | 組み込み (式の仕様 §6.6・§6.7) | `src/common/caller-context.ts`: `CallerContext`・`callerFrom`・`systemContext`・`claimValue` と `RequestHead`・`requestHeadFrom`・`NO_REQUEST` |
+| `@setting.*` | 設定のテーブル (`setting` / `settings`。列 `key` と `value` か `value_json`) の seed-data | `src/common/settings.service.ts`: キー → 名前 (`settingName`)・`SETTING_KEYS`・目録の既定値 `SETTING_DEFAULTS`・`settingsFromRows`・`SettingsService.all()` |
+| `@fn.*` | 処理フローの `context.catalogs.functions` | `src/common/fn.ts`: 標準の関数 (式の仕様 §4.6) は中身まで、ほかは `./fn.handwritten` から読み込む。`src/common/fn.handwritten.ts` は手書きの雛形で、**無いときだけ**書く (あれば触らない) |
+| (報告) | | `runtime-context-report.md`: 名前空間ごとの使われ方・設定の表 (キー・式・既定値・使う処理フロー)・関数の実装の分け・知らせ |
+
+- **設定の既定値**: DB に行が無いキーは、目録の値で読む。目録から作れない `@setting.*` は報告に出す (実行のときは null。`check:design` の警告と同じ)
+- **関数の手書き**: 手書きのファイルに無い関数は、生成した `fn.ts` の読み込みが型検査で落ちる (黙って undefined にならない)
+- **Service の引数**: `@identity.*` を読むアクションは `ctx: CallerContext`、`@request.*` を読むアクションは `request: RequestHead` を `ctx` のあとに受ける。Controller は `callerFrom(req.principal)` と `requestHeadFrom(req)`、ジョブと出来事の受け手は `systemContext('<名前>')` と `NO_REQUEST` を渡す (SERVICE.md「呼び出し元の文脈」)
+- **`@template.*`** は名前空間にしない (式の仕様 §4.5)
+- **スキーマは変えていない**。決めたことと選ばなかった案:
+
+| 決めたこと | 選ばなかった案 | 理由 |
+|---|---|---|
+| 標準の関数は名前と引数の数で決め、意味は仕様 (§4.6) に置く | 関数の目録 (`FunctionEntry`) に `standard: true` や実装の欄 (`HandwrittenFunctionRef`) を足す | 既存の設計は手を入れずに生成に乗る。意味の違う同名の関数は、別の名前にすれば済む (業務の設計で表せるなら、まず既存の欄で表す: AGENTS.md の 1) |
+| 手書きの関数は 1 つのファイル (`fn.handwritten.ts`) から読み込む | 関数ごとに置き場所 (`module` / `export`) を目録に書く | 置き場所の決まりが 1 つなら、設計に書く欄が要らない。分けたいときは、手書きのファイルの中で re-export する |
+| `@request` を組み込みにし、名前を 3 つに絞る | `ambientVariables` に宣言させる / 頭を自由に読ませる (`@request.headers.<名前>`) | 宣言させると、要求の無い呼び出しで埋められない値が増える。頭を自由に読ませると、秘密 (トークン・クッキー) が式・記録に流れる |
+| `@template` は名前空間にしない | 雛形の表 (役 → 本文) を組み込みにする | 雛形の表の形は業務ごとに違い、一般の決まりにできない。`dbAccess` と `@fn` で表せる |
+
 ### 7.2.2 表の版 (移行)・初期データ・画面の e2e (#1651)
 
 | もの | 決まり | 手順の正本 |

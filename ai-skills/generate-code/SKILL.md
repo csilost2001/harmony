@@ -280,6 +280,7 @@ ProcessFlow JSON 内の文字列値 (sql / payload / filter / expression / condi
 - `retry.max` → `@setting.retryMax` / `agent.propose.perCard` → `@setting.agentProposePerCard` / `usage.stop.fiveHourPct` → `@setting.usageStopFiveHourPct`
 - 実装 (設定を読む部品) は、目録のキーごとに、この決まりで作った名前で値を引けるようにする。名前が合わないと、設定が読めず null になる
 - 生成の前に `designer__check_design` (または `npm run check:design`) を通す。目録のキーから作れない `@setting.*` は警告になる。警告が出たら、式の名前を直す (キーを足すのは、設計者が決めること)
+- 設定を読む部品は書き写さず、`npm run export:runtime-context` で作る (Step 3 の「式の名前空間の読み替えは書き写さず、生成する」)。DB に行が無いキーは目録の既定値で読む
 - 仕様: [docs/spec/process-flow-expression-language.md §4.5](../../docs/spec/process-flow-expression-language.md) / 名前を作る関数 `settingExpressionName` (`shared/src/analysis/designLint.ts`)
 
 ### テンプレート選択
@@ -1028,6 +1029,24 @@ npm run export:validation -- <workspace-dir> --out <出力先>/.validation
 
 Service には、DTO にした rules を書き直さない (`validation-report.md` に出たものだけを書く)。検証の工程に `rules` が無い (文章だけの) ときは `check:design` が警告するので、生成の前に rules に直す。Java Spring Boot / Thymeleaf は、この道具の対象外 (上の対応表で書く)。見本: `golden-examples/validation-nestjs/`。
 
+#### 式の名前空間の読み替えは書き写さず、生成する (TypeScript。#1648)
+
+式の `@identity.*`・`@request.*`・`@setting.*`・`@fn.*` を読む部品を**手で書かない**。次を実行して、出力をそのまま使う (同じ設計からは同じ出力になる)。
+
+```bash
+npm run export:runtime-context -- <workspace-dir> --out <出力先>
+```
+
+| 出力 | 置き場所と使い方 |
+|---|---|
+| `src/common/caller-context.ts` | `@identity.*` か `@request.*` があるとき。`CallerContext` (`ctx`) と `RequestHead` (`request`)。渡し方は SERVICE.md「呼び出し元の文脈」「式の名前空間の部品」 |
+| `src/common/settings.service.ts` | 設定の目録 (テーブル `setting` / `settings` の seed-data) があるとき。`SettingsService` を AppModule の providers に足す (PrismaModule が要る)。DB に行が無いキーは目録の既定値で読む |
+| `src/common/fn.ts` | 関数の目録があるとき。標準の関数 (式の仕様 §4.6) は中身まで。Service は `import * as fn from './src/common/fn'` |
+| `src/common/fn.handwritten.ts` | 標準に無い関数の**手書きの雛形** (`TODO(手書き)` で例外)。無いときだけ書く (あれば触らない)。関数を足したら、ここに中身を書く。無い関数は `fn.ts` の読み込みが型検査で落ちる |
+| `runtime-context-report.md` | 名前空間ごとの使われ方・設定の表・関数の分け・**知らせ** (目録から作れない `@setting.*`・目録に無い `@fn.*`・標準と引数の数が違う関数・処理フローで signature の違う関数)。知らせが出たら、設計を直してから作り直す |
+
+`@template.*` は名前空間ではない (式の仕様 §4.5)。見つけたら、`dbAccess` の工程か `@fn` の関数に直すよう報告する。Java Spring Boot は、この道具の対象外 (`CallerContext.java` は JOB.md の方針で書く)。見本: `golden-examples/runtime-context-nestjs/`。
+
 ### 生成ファイル一覧 (Java Spring Boot)
 
 ```
@@ -1098,7 +1117,10 @@ Spring Boot 出力には **必ず** Maven Wrapper を verbatim コピー同梱�
   src/database/typeorm.config.ts         (TypeOrmModule.forRootAsync の設定と、全 Entity の列挙。AppModule で 1 回 import)
 
   # 汎用定義の振る舞いがあるときだけ (Step 3-E。JOB.md / STATE_MACHINE.md):
-  src/common/caller-context.ts           (@identity.* を読むアクションがあるときだけ。SERVICE.md「呼び出し元の文脈」)
+  # 式の名前空間の部品 (npm run export:runtime-context が作る。上の「式の名前空間の読み替えは書き写さず、生成する」):
+  src/common/caller-context.ts           (@identity.* か @request.* を読むアクションがあるときだけ。SERVICE.md「呼び出し元の文脈」)
+  src/common/settings.service.ts         (設定の目録があるときだけ。@setting.*)
+  src/common/fn.ts / fn.handwritten.ts   (関数の目録があるときだけ。@fn.*。fn.handwritten.ts は手書き)
   src/jobs/<kebab-name>.job.ts           (job-definition 1 件ごと) と job-lock.ts・run-with-retry.ts・jobs.module.ts (1 つ)。stream のジョブがあるときだけ sse-stream.ts (1 つ)
   src/state-machines/<kebab-name>.machine.ts      (state-machine 1 件ごと。表と判定)
   src/state-machines/<kebab-name>.store.ts / .transitions.ts / -store.module.ts / .module.ts  (stateColumn があるとき)

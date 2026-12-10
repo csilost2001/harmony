@@ -204,7 +204,8 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 | `@env.<KEY>` | `ProcessFlow.context.catalogs.envVars[<KEY>]` (UPPER_SNAKE) | `@env.STRIPE_API_BASE` |
 | `@fn.<name>(...)` | `ProcessFlow.context.catalogs.functions[<name>]` | `@fn.calculateRequiredQuantity(@a, @b, @c)` |
 | `@identity` / `@identity.<name>` | **組み込み** (catalog も宣言も無い)。呼び出し元 (名前が無ければ全体)。名前は §6.6 の一覧だけ (#1645) | `@identity.sub` / `@identity.claims.deviceId` / `@fn.roleAtLeast(@identity, 'writer')` |
-| `@setting.<name>` | 設定のテーブル (`setting` / `settings`) の seed-data (設定の目録) の `key` から作る名前 (#1648)。作り方は下の「設定のキー → `@setting.<name>`」の 1 つだけ | `@setting.agentProposePerCard` (キー `agent.propose.perCard`) |
+| `@setting.<name>` | **組み込み** (宣言しない)。設定のテーブル (`setting` / `settings`) の seed-data (設定の目録) の `key` から作る名前 (#1648)。作り方は下の「設定のキー → `@setting.<name>`」の 1 つだけ | `@setting.agentProposePerCard` (キー `agent.propose.perCard`) |
+| `@request.<name>` | **組み込み** (宣言しない)。要求の頭 (#1648)。名前は §6.7 の一覧だけ | `@request.tokenSha256` |
 
 **設定のキー → `@setting.<name>` (#1648。作り方は 1 つ)**: キーを `.` で区切り、最初の部分はそのまま、2 つ目からは**先頭の 1 字だけを大文字**にして、つなぐ (残りの字は変えない)。
 
@@ -216,6 +217,29 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 
 - 式の名前を、キーから作った名前と別に決めない (`@setting.proposePerCard` のように、前の部分を落とすと、実装が設定を読めず null になる)。実装の「キー → 名前」も、この 1 つの決まりで作る (関数は `settingExpressionName`・`shared/src/analysis/designLint.ts`)
 - 点検 (check-design) は、設定の目録があるとき、目録のキーから作れない `@setting.*` を警告する (design-check.md)
+- 名前の無い `@setting` はエラー (処理フローの画面の検証と `validate:samples`)。`@setting.<name>` の下は値なので、項目・添字を続けられる
+- **値の読み方**: 設定の値が文字なら JSON として読み、読めなければ文字のまま (`"3"` → 3・`"\"human\""` → `"human"`・`"null"` → null・`そのままの文` → 文字)。文字でない値はそのまま。DB に行が無いキーは、目録 (seed-data) の値を同じ読み方で読んだものを既定にする (null で読まない)。生成の部品はこの決まりで作る (`npm run export:runtime-context`。[code-generation.md](code-generation.md) 7.2.3)
+
+**`@template.*` は名前空間にしない** (#1648): 頼み方・文面の雛形は業務ごとに表の形が違う (役ごと・版ごと・プロジェクトごとなど) ので、組み込みにしない。雛形は `dbAccess` の工程で読んで結果の変数に入れるか、組み立ての関数を `@fn` の目録に載せる。文の穴埋めは標準の関数 `@fn.fill` (§4.6) を使える。
+
+### 4.6 標準の関数 (`@fn.<name>`。#1648)
+
+関数の目録 (`context.catalogs.functions`) に、下の名前で、引数の数が範囲に入る関数を載せると、生成は**この表の意味で中身まで**作る (目録の `description` は読まない。意味を変えたいときは別の名前にする)。ほかの関数は、生成が手書きのファイル (`src/common/fn.handwritten.ts`) から読み込む形にする。
+
+| 関数 | 意味 |
+|---|---|
+| `uuid(): string` | UUID (v4) |
+| `now(): string` | いまの日時 (ISO 8601・UTC) |
+| `randomDigits(n: integer): string` | n 桁の数字 (頭の 0 も残す。暗号に使える乱数) |
+| `randomToken(bytes: integer): string` | bytes バイトの乱数の base64url |
+| `slug(text: string, max: integer, fallback?: string): string` | 小文字の英数字とハイフンだけにして max 文字までに切る。何も残らなければ fallback (省くと空文字) |
+| `fill(template: string, values: object, max?: integer): string` | `{{名前}}` を values の値で埋める (無い名前・継承した名前は空)。max を越えたら例外 |
+| `jsonText(value: any): string` | JSON の文字列の引用符の内側に入れる形 (null は空文字) |
+| `isJson(value: any): boolean` | JSON として読める文字か |
+| `jsonInt(value, min, max)` / `jsonBool(value)` / `jsonEnum(value, values)` / `jsonString(value, max)` / `jsonMatches(value, pattern)` / `jsonNull(value)` | JSON の文字が、整数で min〜max / 真偽 / `|` で区切った values のどれか / 1〜max 文字 (UTF-16 の単位) / pattern に合う文字 / null か。読めない JSON は false |
+
+- 名前が標準と同じで引数の数が範囲の外なら、手書きに回し、生成の報告に出す
+- 同じ名前の関数を複数の処理フローの目録に載せるときは、引数の型・返りの型をそろえる (違えば生成の報告に出す。引数の名前の違いは問わない)
 
 ## 5. 許容されない構文
 
@@ -303,6 +327,20 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 - `ambientVariables` に宣言しない。`identity` は予約の名前で、`ambientVariables`・inputs・結果の変数 (繰り返しの変数を含む) の名前に使うと点検がエラーにする
 - 1 つの処理フローで、呼んだ人は `@identity` か `ambientVariables` (`sessionUserId` など) の**どちらか一方**で受ける。`ambientVariables` の人の値は、要求の無い呼び出しでは埋められない (生成が止まる)
 - 否定の形の条件 (`@identity.role != 'viewer'`) は、`role` が null のジョブでも真になる。役で分けるときは、許す側を書く (`@identity.role == 'admin'`) か、`@identity.kind` も見る
+
+## 6.7 要求の頭 `@request` (組み込み。#1648)
+
+処理を呼んだ HTTP の要求の頭。値は生成物が要求から作る (`requestHeadFrom(req)`)。要求の無い呼び出し (ジョブ・出来事の受け手) では、どれも null。
+
+| 参照 | 値 |
+|---|---|
+| `@request.tokenSha256` | `Authorization: Bearer <トークン>` のトークンの sha256 (16 進の小文字)。無ければ null。トークンそのものは式から読めない (ログ・記録に残さないため) |
+| `@request.method` | HTTP のメソッド (大文字) |
+| `@request.path` | 要求の道 (問い合わせの `?` より前) |
+
+- 名前はこの一覧だけ。名前の無い `@request`・一覧に無い名前・値の下の名前 (`@request.path.length`)・角括弧の書き方は、点検が未定義エラーにする (処理フローの画面の検証と `validate:samples`)
+- `ambientVariables` などに `request` という名前の変数を宣言していれば、`@request` はその変数を指す (`@setting` も同じ。`@identity` は予約の名前)
+- 呼んだ相手を見分けるのは `@identity` (§6.6)。`@request.tokenSha256` は、アプリが自分で発行したトークン (エージェントの鍵など) を表の値と突き合わせるときに使う
 
 ### 6.5a `ValidationStep.fieldErrorsVar` (#1221 で明示必須化)
 

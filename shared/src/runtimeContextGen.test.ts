@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import type { DesignDocInput } from "./designDocument.js";
+import { generateRuntimeContext, parseSignature, prismaModelName, readSettingCatalog, tsTypeOf } from "./runtimeContextGen.js";
+
+type Fns = Record<string, { signature: string; returnType: string; description: string }>;
+const flow = (id: string, exprs: string[], functions?: Fns) => ({
+  meta: { id, name: id },
+  ...(functions ? { context: { catalogs: { functions } } } : {}),
+  actions: [{ id: "act-001", name: "a", trigger: "click", steps: exprs.map((e, i) => ({ id: `s${i}`, kind: "compute", description: "", expression: e })) }],
+});
+const settingTable = (physicalName = "setting") => ({
+  id: "t-setting", physicalName,
+  columns: [{ id: "c-key", physicalName: "key" }, { id: "c-value", physicalName: "value" }],
+});
+const seed = (rows: unknown[], tableId = "t-setting") => ({ kind: "seed-data", name: "SettingDefaults", tableId, rows });
+const input = (over: Partial<DesignDocInput>): DesignDocInput => ({ project: { name: "p" }, screens: [], flows: [], tables: [], ...over }) as DesignDocInput;
+const fnEntry = (signature: string): Fns[string] => ({ signature, returnType: "any", description: "" });
+const file = (r: ReturnType<typeof generateRuntimeContext>, path: string) => r.files.find((f) => f.path === path)?.content;
+
+describe("generateRuntimeContext (#1648)", () => {
+  it("式に出ない名前空間の部品は作らない (報告だけ)", () => {
+    const r = generateRuntimeContext(input({ flows: [flow("f", ["1 + 1"])] as never }));
+    expect(r.files.map((f) => f.path)).toEqual(["runtime-context-report.md"]);
+    expect(r.uses).toEqual({ identity: false, request: false, setting: false, fn: false });
+  });
+
+  it("@identity だけでも caller-context.ts を作る。@request の一覧に無い名前は知らせる", () => {
+    const r = generateRuntimeContext(input({ flows: [flow("f", ["@identity.sub", "@request.headers"])] as never }));
+    expect(r.files.map((f) => f.path)).toContain("src/common/caller-context.ts");
+    expect(r.problems).toEqual(["@request.headers は読めません (名前は tokenSha256 / method / path)"]);
+  });
+
+  it("設定: 目録のキーから名前を作り、目録から作れない @setting.* と、同じ名前になるキーを知らせる", () => {
+    const r = generateRuntimeContext(input({
+      tables: [settingTable()] as never,
+      genericDefinitions: [seed([{ key: "agent.propose.perCard", value: "3" }, { key: "agentPropose.perCard", value: "4" }])],
+      flows: [flow("割り当て", ["@setting.agentProposePerCard", "@setting.proposePerCard"])] as never,
+    }));
+    expect(r.settings).toBe(1);
+    expect(file(r, "src/common/settings.service.ts")).toContain("agentProposePerCard: 3,");
+    expect(r.problems).toEqual([
+      "設定のキー「agent.propose.perCard」と「agentPropose.perCard」が、同じ式の名前 @setting.agentProposePerCard になります。先のキーを既定にしました",
+      "@setting.proposePerCard (割り当て) は設定の目録のキーから作れません。実行のときは null になります (check:design の警告と同じ)",
+    ]);
+  });
+
+  it("設定の目録が無いのに @setting.* があれば知らせる。key / value の列が無いテーブルも知らせる", () => {
+    expect(generateRuntimeContext(input({ flows: [flow("f", ["@setting.retryMax"])] as never })).problems)
+      .toEqual(["式に @setting.* がありますが、設定の目録 (テーブル setting / settings の seed-data) がありません。設定を読む部品を生成しませんでした"]);
+    const problems: string[] = [];
+    expect(readSettingCatalog(input({ tables: [{ id: "t-setting", physicalName: "setting", columns: [{ physicalName: "name" }] }] as never, genericDefinitions: [seed([{ name: "x" }])] }), problems)).toBe(null);
+    expect(problems[0]).toContain("key と value");
+  });
+
+  it("関数: 標準の名前で引数の数が合えば中身まで生成し、合わなければ手書きに回す。目録に無い @fn.* を知らせる", () => {
+    const r = generateRuntimeContext(input({
+      flows: [flow("f", ["@fn.uuid()", "@fn.slug(@t)", "@fn.maskSecrets(@x)", "@fn.unknownFn()"], {
+        uuid: fnEntry("uuid(): string"),
+        slug: fnEntry("slug(text: string): string"),
+        maskSecrets: fnEntry("maskSecrets(text: string, keep?: integer): string"),
+      })] as never,
+    }));
+    expect(r.standardFunctions).toEqual(["uuid"]);
+    expect(r.handwrittenFunctions).toEqual(["maskSecrets", "slug"]);
+    expect(r.problems).toEqual([
+      "関数 @fn.slug は標準の関数 (slug(text: string, max: integer, fallback?: string): string) と引数の数が違うので、手書きに回しました",
+      "@fn.unknownFn (f) が、どの処理フローの関数の目録 (context.catalogs.functions) にもありません",
+    ]);
+    expect(file(r, "src/common/fn.ts")).toContain("export {\n  maskSecrets,\n  slug,\n} from './fn.handwritten';");
+    const hand = r.files.find((f) => f.path === "src/common/fn.handwritten.ts");
+    expect(hand?.writeOnce).toBe(true);
+    expect(hand?.content).toContain("export function maskSecrets(text: string, keep?: number): string {");
+  });
+
+  it("同じ関数の signature が処理フローで違えば知らせる (引数の名前の違いだけなら知らせない)", () => {
+    const r = generateRuntimeContext(input({
+      flows: [
+        flow("a", ["@fn.roleAtLeast(@identity, 'x')"], { roleAtLeast: fnEntry("roleAtLeast(identity: object, min: string): boolean") }),
+        flow("b", [], { roleAtLeast: fnEntry("roleAtLeast(who: object, role: string): boolean") }),
+        flow("c", [], { roleAtLeast: fnEntry("roleAtLeast(who: object): boolean") }),
+      ] as never,
+    }));
+    expect(r.problems).toHaveLength(1);
+    expect(r.problems[0]).toContain("「a」のものを使いました");
+  });
+});
+
+describe("部品", () => {
+  it("prismaModelName は PRISMA_SCHEMA.md の単数形の規則", () => {
+    expect(["settings", "setting", "app_settings", "categories", "addresses", "statuses", "progress"].map(prismaModelName))
+      .toEqual(["Setting", "Setting", "AppSetting", "Category", "Address", "Status", "Progress"]);
+  });
+
+  it("parseSignature と tsTypeOf", () => {
+    expect(parseSignature("f(a: string, b?: integer, c: Record<string, number>): boolean")).toEqual({
+      params: [{ name: "a", type: "string", optional: false }, { name: "b", type: "integer", optional: true }, { name: "c", type: "Record<string, number>", optional: false }],
+      returnType: "boolean",
+    });
+    expect(parseSignature("not a signature")).toBe(null);
+    expect(["string", "integer", "boolean", "object", "string[]", "void"].map(tsTypeOf)).toEqual(["string", "number", "boolean", "unknown", "string[]", "void"]);
+  });
+});
