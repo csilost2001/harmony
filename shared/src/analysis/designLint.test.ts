@@ -278,6 +278,15 @@ describe("設定の参照 @setting.<名前> (#1648)", () => {
     expect(r).not.toContain("retryMax」は");
   });
 
+  it("状態遷移の条件の式 (#1646) の @setting も照らす。文字のリテラルの中の @setting は数えない (#1677 のレビュー)", () => {
+    const i = withSettings("@setting.retryMax");
+    (i.genericDefinitions as unknown[]).push({ kind: "state-machine", name: "S", transitions: [{ from: "A", to: "B", trigger: "t", guardExpression: "@setting.retryMax > 0 && @row.note != '@setting.notInCatalog' && @setting.typo == 1" }] });
+    const r = msgs(i);
+    expect(r).toContain("warning|状態遷移 S|条件の式の「@setting.typo」");
+    expect(r).not.toContain("notInCatalog");
+    expect(r).not.toContain("retryMax」");
+  });
+
   it("省略できる参照 (@setting?.x) も突き合わせる", () => {
     expect(msgs(withSettings("@setting?.retryMx"))).toContain("warning|処理フロー 処理1|式の「@setting.retryMx」");
   });

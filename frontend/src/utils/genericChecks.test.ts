@@ -37,6 +37,103 @@ const goodSm = () => ({
 describe("状態遷移 (state-machine)", () => {
   it("整った定義は指摘なし", () => { expect(msgs(withDef(goodSm()))).toEqual([]); });
 
+  it("条件の式 (#1646) はスキーマに通り、読めない式・表に無いカラム・処理フローの無い @inputs・入力に無い名前・読めない参照を警告する", () => {
+    const sm = goodSm();
+    sm.transitions = [
+      { from: "A", to: "B", trigger: "進む", processFlowId: "f1", actionId: "a1", guardExpression: "@row.qty > 0 && ['admin'].includes(@identity.role)" },
+      { from: "B", to: "C", trigger: "終える", guard: "数が上限の内", guardExpression: "@row.qty <= @setting.maxQty" },
+    ] as never;
+    expect(validateGenericDefinition({ ...sm, purpose: "p", responsibilities: ["r"], targets: ["backend"] } as never)).toEqual([]);
+    expect(msgs(withDef(sm))).toEqual([]);
+    sm.transitions = [
+      { from: "A", to: "B", trigger: "進む", processFlowId: "f1", actionId: "a1", guardExpression: "@inputs.version == 1" },
+      { from: "B", to: "C", trigger: "終える", guardExpression: "@row.nothing > 0 && @project.x == 1" },
+      { from: "B", to: "A", trigger: "戻す", guardExpression: "@inputs.reason != null" },
+      { from: "A", to: "C", trigger: "閉じる", guardExpression: "@row.qty === 0" },
+    ] as never;
+    const out = msgs(withDef(sm)).join("\n");
+    expect(out).toContain("error|状態遷移 S|遷移「進む」(A → B) の条件の式: @inputs.version が、処理フロー「処理1」の入力にありません");
+    expect(out).toContain("遷移「終える」(B → C) の条件の式: 条件の式で読めるのは");
+    expect(out).toContain("@project.x");
+    expect(out).toContain("@row.nothing のカラムが、テーブル「表1」にありません");
+    expect(out).toContain("遷移「戻す」(B → A) の条件の式: @inputs を読むには、遷移を起こす処理フロー (processFlowId) が要ります");
+    expect(out).toContain("遷移「閉じる」(A → C) の条件の式: 「===」は書けません");
+  });
+
+  it("レビューの指摘 (#1677): 読めない条件の式は error。列の id で書いた @row も error", () => {
+    const sm = goodSm();
+    sm.transitions = [
+      { from: "A", to: "B", trigger: "進む", processFlowId: "f1", actionId: "a1", guardExpression: "@row.c-qty > 0" },
+      { from: "B", to: "C", trigger: "終える", guardExpression: "@row.c_qty > 0" },
+    ] as never;
+    const i = withDef(sm);
+    (i.tables[0].columns as unknown[]).push({ id: "c_qty", physicalName: "qty2", dataType: "INTEGER" });
+    const out = msgs(i);
+    expect(out.some((m) => m.startsWith("error|状態遷移 S|遷移「進む」(A → B) の条件の式:"))).toBe(true);
+    expect(out).toContain("error|状態遷移 S|遷移「終える」(B → C) の条件の式: @row.c_qty は列の id です。@row には物理名を書きます (@row.qty2)");
+  });
+
+  it("レビューの指摘 (#1677): 同じ元と先の遷移が複数あると warning (どの遷移の判定か決まらない)", () => {
+    const sm = goodSm();
+    sm.transitions = [...sm.transitions, { from: "A", to: "B", trigger: "別の契機" }] as never;
+    expect(msgs(withDef(sm))).toContain("warning|状態遷移 S|状態「A」から「B」への遷移が 2 つあります (契機: 進む・別の契機)。生成のコードは元と先で遷移を引くので、1 つにまとめてください");
+  });
+
+  it("レビューの指摘 (#1677 M1): 外への副作用が状態の更新より前にあり、条件の式を先に確かめられない処理フローは warning", () => {
+    const sm = goodSm();
+    sm.transitions = [{ from: "A", to: "B", trigger: "進む", processFlowId: "f1", actionId: "a1", guardExpression: "@row.qty > 0" }, { from: "B", to: "C", trigger: "終える" }] as never;
+    const i = withDef(sm);
+    (i.flows[0].actions[0] as unknown as Record<string, unknown>).inputs = [{ name: "id", required: true }];
+    (i.flows[0].actions[0] as unknown as Record<string, unknown>).steps = [
+      { id: "x1", kind: "externalSystem" },
+      { id: "u1", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE t1 SET status = CASE WHEN qty > 0 THEN 'B' ELSE 'A' END WHERE id = @inputs.id" },
+    ];
+    expect(msgs(i).join("\n")).toContain("warning|状態遷移 S|処理フロー「処理1」: 外への副作用 (x1) の前に、条件の式を先に確かめられません");
+    (i.flows[0].actions[0] as unknown as Record<string, unknown>).steps = [
+      { id: "x1", kind: "externalSystem" },
+      { id: "u1", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE t1 SET status = 'B' WHERE id = @inputs.id" },
+    ];
+    expect(msgs(i).join("\n")).not.toContain("先に確かめられません");
+  });
+
+  it("再レビュー (#1677 v2 の 1): 枝ごとに別の状態へ変える処理フローは、先の判定を出せないので warning", () => {
+    const sm = goodSm();
+    sm.transitions = [{ from: "A", to: "B", trigger: "進む", processFlowId: "f1", actionId: "a1", guardExpression: "@row.qty > 0" }, { from: "A", to: "C", trigger: "却下", processFlowId: "f1", actionId: "a1" }] as never;
+    const i = withDef(sm);
+    (i.flows[0].actions[0] as unknown as Record<string, unknown>).inputs = [{ name: "id", required: true }];
+    (i.flows[0].actions[0] as unknown as Record<string, unknown>).steps = [
+      { id: "x1", kind: "eventPublish" },
+      { id: "u1", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE t1 SET status = 'B' WHERE id = @inputs.id" },
+      { id: "u2", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE t1 SET status = 'C' WHERE id = @inputs.id" },
+    ];
+    expect(msgs(i).join("\n")).toContain("warning|状態遷移 S|処理フロー「処理1」: 外への副作用 (x1) の前に、条件の式を先に確かめられません (状態を変える UPDATE が複数あり、値が違います (B・C)。");
+  });
+
+  it("再レビュー (#1677 v2): 遷移に結ばれていない処理フローが状態を変えると info (先の判定・入力の対象外)", () => {
+    const sm = goodSm();
+    sm.transitions = [{ from: "A", to: "B", trigger: "進む", guardExpression: "@row.qty > 0" }, { from: "B", to: "C", trigger: "終える" }] as never;
+    const i = withDef(sm);
+    (i.flows[0].actions[0] as unknown as Record<string, unknown>).steps = [{ id: "u1", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE t1 SET status = 'B' WHERE id = 1" }];
+    expect(msgs(i).join("\n")).toContain("info|状態遷移 S|処理フロー「処理1」は状態のカラムを変えますが、どの遷移の processFlowId にもありません");
+  });
+
+  it("言葉だけの条件で、処理フローも式も無い遷移は info で知らせる (#1646)", () => {
+    const sm = goodSm();
+    sm.transitions = [
+      { from: "A", to: "B", trigger: "進む", guard: "処理フローが確かめる", processFlowId: "f1", actionId: "a1" },
+      { from: "B", to: "C", trigger: "終える", guard: "数が上限の内" },
+    ] as never;
+    const out = msgs(withDef(sm));
+    expect(out).toEqual(["info|状態遷移 S|遷移「終える」(B → C) の条件「数が上限の内」を確かめる所がありません (処理フローが無く、式 (guardExpression) もありません)。行の値・設定・呼び出し元・入力で決まる条件なら式で書くと、生成のコードが判定します"]);
+  });
+
+  it("条件の式があれば、同じ契機の遷移が複数でも「条件なし」に数えない (#1646)", () => {
+    const sm = goodSm();
+    sm.states = [{ name: "A", initial: true }, { name: "B", final: true }, { name: "C", final: true }] as never;
+    sm.transitions = [{ from: "A", to: "B", trigger: "進む", guardExpression: "@row.qty > 0" }, { from: "A", to: "C", trigger: "進む", guardExpression: "@row.qty <= 0" }] as never;
+    expect(msgs(withDef(sm))).toEqual([]);
+  });
+
   it("作るときに使える状態 (#1644) はたどり着ける起点に数え、最初の状態に付けた印は info", () => {
     const sm = goodSm();
     // C は A からたどれないが、作るときに使える状態なので、たどり着けないとは言わない

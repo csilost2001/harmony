@@ -141,7 +141,8 @@
         "from": { "type": "string", "minLength": 1, "description": "遷移元の状態の名前。" },
         "to": { "type": "string", "minLength": 1, "description": "遷移先の状態の名前。" },
         "trigger": { "type": "string", "minLength": 1, "maxLength": 100, "description": "契機 (例: 出荷を確定する)。" },
-        "guard": { "type": "string", "description": "遷移できる条件 (言葉)。" },
+        "guard": { "type": "string", "description": "遷移できる条件 (言葉)。式で書けない部分 (別の表の値・件数を数える条件など) は、遷移を起こす処理フローの工程が確かめる。" },
+        "guardExpression": { "type": "string", "minLength": 1, "maxLength": 2000, "description": "遷移できる条件の式 (#1646)。真のときだけ遷移できる。生成のコードは、状態のカラムを変える唯一の入口 (store) で判定し、偽なら遷移しない (409)。読めるのは @row.<カラム> (状態の表の今の行)・@setting.<名前> (設定)・@identity.<名前> (呼び出し元。kind・sub・role・scopes・via・claims.<名前>)・@inputs.<名前> (遷移を起こす処理フローの入力。processFlowId が要る) だけ。書ける演算は処理フローの式の言葉の一部 (generic-definition-layer.md §4.2.1)。言葉の guard のうち式で書ける部分を書く。" },
         "processFlowId": { "$ref": "common.v3.schema.json#/$defs/EntityId", "description": "この遷移を起こす処理フロー。", "x-ref-kind": "processFlow" },
         "actionId": { "$ref": "common.v3.schema.json#/$defs/LocalId", "description": "処理フローの中のアクション。", "x-ref-kind": "action" },
         "description": { "type": "string" }

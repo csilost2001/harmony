@@ -231,7 +231,7 @@ category: schema
 
 | kind | 項目 (親 schema の任意の項目) | 必須 | 点検 (`designer__check_design`) |
 |---|---|---|---|
-| `state-machine` | `states[]` (名前・呼び名・initial・creatable・final)・`transitions[]` (from・to・trigger・guard・processFlowId・actionId)・`stateColumn` (tableId・columnId) | states・transitions | 最初の状態が 1 つ・状態の重複・存在しない状態への遷移・終わりからの遷移・行き止まり・たどり着けない状態 (最初の状態と作るときに使える状態から)・同じ契機で条件なしの遷移が複数・処理フロー / アクション / テーブル / カラムの有無・最初の状態に付けた不要な creatable (info) |
+| `state-machine` | `states[]` (名前・呼び名・initial・creatable・final)・`transitions[]` (from・to・trigger・guard・guardExpression・processFlowId・actionId)・`stateColumn` (tableId・columnId) | states・transitions | 最初の状態が 1 つ・状態の重複・存在しない状態への遷移・終わりからの遷移・行き止まり・たどり着けない状態 (最初の状態と作るときに使える状態から)・同じ契機で条件なしの遷移が複数・処理フロー / アクション / テーブル / カラムの有無・最初の状態に付けた不要な creatable (info)・条件の式 (読めない式・読めない参照・表に無いカラム・処理フローの入力に無い `@inputs`・設定の目録に無い `@setting`)・確かめる所の無い言葉の条件 (info) |
 | `seed-data` | `tableId`・`rows[]` (キーはカラムの id か物理名) | tableId・rows | テーブルの有無・ないカラム・必須の欠け / null・数でない値・長さ超過・主キーの重複・同じテーブルへの初期データが複数 |
 | `requirement` | `measure` (metric・operator・value・unit・percentile)・`processFlowId` | measure | 測るものが空・対象の処理フローに SLA の宣言がない (知らせ) |
 | `job-definition` | `schedule` (kind=cron / interval / event / manual / startup / stream・expression・timezone。stream のときは systemRef・path・events)・`retry` (maxAttempts・backoff・intervalSeconds)・`processFlowId`・`exclusionGroup` (同時に動かさない組の名前。#1645) | schedule・processFlowId | 同時に動かさない組のジョブが 1 つだけ (info。名前の書き間違い)・cron が 5 つの欄・interval が ISO 8601 の期間・event の名前・stream のつなぐ先 (systemRef・path) と出来事の名前の空・重なり・処理フローの有無・再実行の間隔 |
@@ -254,6 +254,58 @@ category: schema
 - 生成: 作るときに使える状態の並びは、先頭に最初の状態、続けて印のある状態を設計の順に。INSERT の状態の値がリテラル、または設定 (`@setting.*`) の初期データの値なら、生成のときに集合と照らす (外れればその処理フローを生成せずに報告)。入力・設定の値は INSERT の前に実行のときにも確かめる (入力は 422 `INVALID_CREATE_STATE`、設定は 500 `INVALID_CREATE_STATE_SETTING`。設定は利用者の誤りではないため)。起動のときは 1 か所で設定を読み、外れていれば知らせるだけで起動は止めない (止めると設定を画面から直せなくなる) (ai-skills/generate-code/templates/backend/*/STATE_MACHINE.md)
 - 点検が INSERT の値と照らさない理由: 状態のカラムへの INSERT は、処理フローの工程の SQL の文字 (列の並びと値の並び・`INSERT … SELECT`・式) から読み取る必要があり、点検で確実には読めない。誤検知を出さないため、照らすのは生成のとき (AI が SQL と設定の初期データを読むとき) にする。状態の名前を変えたときに SQL のリテラルや設定の値が追わない (改名の前からある振る舞い) のも、生成のときの照らし合わせで見つかる
 - 画面で最初の状態を別の状態へ移すと、元の最初の状態は印の無い状態に戻る (作るときに使えなくなる)。続けて作るなら、元の最初の状態に「作るときに使える」の印を付ける
+
+#### 遷移の条件の式 (`transitions[].guardExpression`。#1646、2026-12-11)
+
+遷移の `guard` は言葉なので、生成のコードでは判定できなかった (処理フローの無い遷移では、どこでも確かめない)。言葉のうち、**行の値・設定・呼び出し元・遷移の入力だけで決まる部分**を、式で `guardExpression` に書けるようにした。式は真のときだけ遷移できる (必要条件)。
+
+| 参照 | 値 | 例 |
+|---|---|---|
+| `@row.<カラム>` | 状態の表 (`stateColumn.tableId`) の今の行。**物理名で書く** (列の id で書くと点検が error。#1677)。更新の直前の値 (同じトランザクションで先に変えた他の欄を含む)。数の列 (INT・BIGINT・DECIMAL など) は number として比べる (ORM や DB の値の形によらない)。`stateColumn` が要る | `@row.title != null && @row.title.trim() != ''` |
+| `@setting.<名前>` | 設定 (式の言葉 §4.5。名前はキーから作る) | `@row.review_rounds <= @setting.reviewMaxRounds` |
+| `@identity.<名前>` | 呼び出し元 (式の言葉 §6.6 の `kind`・`sub`・`role`・`scopes`・`via`・`claims.<名前>`)。ジョブからは `role` が null | `['operator', 'admin'].includes(@identity.role)` |
+| `@inputs.<名前>` | 遷移を起こす処理フロー (`processFlowId`・`actionId`) の入力。`processFlowId` が要る | `@inputs.reason != null` |
+
+- 書ける演算: リテラル・上の参照・`.名前` / `?.名前` (`length` など)・`includes` / `startsWith` / `endsWith` / `trim` / `toLowerCase` / `toUpperCase`・配列のリテラル・`Math.min` / `max` / `floor` / `ceil` / `round` / `abs`・`!` `-`・四則と `%`・比べる (`==` `!=` は型を変えない。`null` と比べるときは、値が無い (undefined を含む) を同じに読む)・`&&` `||`・`?:`・括弧 (`shared/src/stateMachineGen.ts`)。`@fn`・アロー関数・添字は書けない (役の上下は、許す役を `includes` で並べる)
+- **式で書けるもの / 書けないものの基準**: 判定に要る値が、(1) 状態の表のその行の列、(2) 設定、(3) 呼び出し元、(4) 遷移を起こす処理フローの入力、だけで決まるなら式で書ける。次のどれかが要るなら書けない — **言葉の `guard` のまま、判定は遷移を起こす処理フローの工程** (branch / validation) が行う:
+  - 別の表の値 (例: カードの行ではなくプロジェクトの行の列「確認待ちを入れるプロジェクト」)
+  - 件数を数える・集める問い合わせ (例: 「空きの条件をすべて満たす」= 動いているセッションの数)
+  - 外の相手への問い合わせ・時間のかかる判定
+  - 言葉の条件の一部だけが書けるなら、その部分を式にし、残りを言葉のまま処理フローで確かめる (式は必要条件)
+- 判定する所: 生成のコードは、状態のカラムを変える唯一の入口 (store) で、読んだ行で判定する。偽なら更新せずに 409 `TRANSITION_GUARD_FAILED`。式が読む `@identity` / `@inputs` を呼び手が渡していなければ 500 `GUARD_CONTEXT_MISSING` (偽とみなすと、否定の形の式が通るため)。`@setting` は store が設定から読む
+- **外への副作用の前の先の判定** (#1677): 遷移を起こす処理フローに、状態の更新より前の外への副作用 (外部システム・出来事・ほかの処理の呼び出し・AI・DB の書き込み) があると、store の判定で偽になってもトランザクションしか戻らず、外への指示は残る。そこで生成のコードは、最初の副作用の工程の前で、同じ判定を先に行う (状態は変えない)。どこで行うかは `npm run export:state-machine` の `flowInputs[].precheck` が決める。先に判定できない (主キーの入力が無い・状態に入れる値が CASE などで決まらない) ときは、点検が warning を出す
+- 先の判定を出さない場合 (点検の warning): 主キーの入力が無い / 状態を変える UPDATE が複数あり値が違う (枝ごとに別の状態へ変える) / 状態の更新までの工程が、式の読む列を書く (状態を変える UPDATE 自身の SET も) / 状態に入れる値が CASE など。行き先の数えには、catch の枝・外の呼び出しの失敗 / 時間切れの枝と sideEffects・onRollback の UPDATE を入れない (失敗の後の後片付けで、先の判定は本筋の行き先のためのもの)。副作用に数えるのは、外部システム・出来事・ほかの処理・ワークフロー・AI・CDC・監査 (audit・auditLog)・SELECT と LOCK 以外の DB 操作
+  - 選ばなかった案: **枝ごとの先の判定** (枝の中の UPDATE の状態で、枝ごとに判定する)。枝の条件が副作用の前に決まるとは限らない (副作用の結果で枝を選ぶ処理がある) ので、今回はしない。**CASE の状態を先に求める** (手順 1 の SELECT を先に流し、行ごとの `to_state` で判定する) も、処理の順を生成が組み替えることになるので、今回は warning にとどめる
+- 遷移の `processFlowId` に無いのに状態のカラムを変える処理フローは、先の判定と `@inputs` の対象外 (状態を変えるときの store の判定だけ)。式のある状態遷移では、点検が info で知らせる
+- 競合: store は条件つき更新の `WHERE` に、状態と、**その遷移の式が読んだ列** (日時の列を除く。鍵は ORM の名前) の読んだ値を入れる。読んだあとに別の要求が変えていれば 409 `CONCURRENT_UPDATE`。式の無い遷移は、式の列が変わっても止めない。日時の列は精度の差 (JS はミリ秒・pg は 6 桁) で一致しないことがあるので入れず、守りが要るときは行の鍵 (`FOR UPDATE`) を使う (版の列は全部の表にあるとは限らないので使わない)
+- 値の形: 数の列 (INT・BIGINT・DECIMAL など) は number、真偽の列 (BOOLEAN・TINYINT(1)・BIT) は boolean にそろえてから比べる (ORM や DB の値の形によらない)
+- 複数の行をまとめて変える処理で 1 行でも式が偽なら、トランザクション全体を戻す (止める)。周回のジョブで合わない行を飛ばしたいときは、同じ条件を SQL の `WHERE` にも書く
+- 式の値の決まり: `?.` の先や無い値は「値が無い」(null と同じ)。`null` と比べる `==` / `!=` は、値が無いことを確かめる。ほかの `==` は型を変えずに比べるので、**値が無いものどうし** (`@row.a == @row.b` で両方 null) は真になり、`!@row.tags.includes('x')` は `tags` が null だと真になる (素通りする側)。値が無いときに通したくない式は、`@row.tags != null && …` と書く。日時どうしの `==` はいつも偽になる (`<` `>` は比べられる)
+- 点検: 読めない式・読めない参照・表に無いカラム・列の id で書いた `@row`・`processFlowId` の無い遷移の `@inputs`・処理フローの入力に無い名前は **error** (生成できない。#1677)。設定の目録に無い `@setting.*` は warning (処理フローの式と同じ。文字のリテラルの中は数えない)。同じ元と先の遷移が複数・外への副作用の前に先に判定できない処理フローは warning。言葉の `guard` だけで、処理フローも式も無い遷移は info (「確かめる所がありません」)。式のある遷移は「条件なしの遷移が複数」に数えない
+- 画面: 汎用定義の状態遷移の「遷移」の表に「条件の式」の列 (言葉の「条件」の隣)
+- 設計書: 遷移の「条件」の欄に、言葉の下に式。図 (Mermaid) は言葉が無いときに式を出す
+- 生成: 式からコードへの写しは `npm run export:state-machine -- <workspace>` が決まった形で作る (AI が書き写さない)。ai-skills/generate-code/templates/backend/typescript-nestjs/STATE_MACHINE.md「条件の式」
+
+**決めた理由と選ばなかった案** (スキーマの判断は AI に任されている。AGENTS.md の 1):
+
+| 案 | 採否 | 理由 |
+|---|---|---|
+| A. 遷移に `guardExpression` (文字列の式) を足す。言葉の `guard` は残す | **採用** | 言葉は人が読む説明として残り、式は機械が判定する部分だけを持つ。言葉の一部だけが式で書ける条件 (harbor の「review.mode = human。確認待ちを入れるプロジェクト」) も表せる。既存のデータを変えずに足せる |
+| B. `guard` を「文字列か `{ text, expression }`」にする | 不採用 | 既存の読み手 (設計書・図・検索・点検・画面) がすべて形の分かれを扱う必要があり、利点は A と同じ |
+| C. スキーマを変えず、処理フローの branch で確かめる (今まで) | 不採用 | 処理フローの無い遷移 (人がボードで動かすだけ・store だけで変わる遷移) では、どこでも確かめない。harbor で 10 件の guard が生成の報告に「確かめる処理が無い」と出ていた |
+| D. 参照を `@row` と `@setting` だけにする | 不採用 | harbor の意見 (2026-12-11): 「operator 以上」のような役の条件は `@identity` が要る。版・理由の条件は `@inputs` が要る |
+| E. 別の表を読む参照 (`@table.<表>.<列>`) や件数の関数を足す | 不採用 | 結合のキー・問い合わせの形を式に持たせることになり、SQL の工程 (処理フロー) の領分と重なる。store の判定が問い合わせを増やし、ロックの範囲も広がる。処理フローの工程のほうが読みやすく、試験もしやすい |
+| F. 判定を `perform` (遷移の入口) でだけ行う | 不採用 | 処理フローの UPDATE は `perform` を通らず store を呼ぶ。store で判定すれば、どの道からも同じ判定が通る |
+
+#### 処理フローを持つ遷移の入力の型 (#1646、スキーマの変更なし)
+
+遷移の入口 `<Name>Transitions.perform(id, from, to, inputs)` が処理フローを呼ぶとき、処理フローの入力を次の 3 つに分ける (`npm run export:state-machine` の `flowInputs[]`。`shared/src/stateMachineGen.ts`)。
+
+- 主キーの入力 (`idInput`): 表の主キーと同じ名前 (`id`) か `<表>Id` (`orders` → `orderId`)。`perform` の `id` で埋める
+- 状態に入れる入力 (`toInput`): その処理フローの UPDATE が `SET <状態のカラム> = @inputs.<x>` と書く入力 (harbor の `card-transition` の `to`)。`perform` の `to` で埋める。状態をリテラルで入れる処理フローには無い
+- 残り (`callerInputs`): 版 (`version`)・理由など。型 `Omit<Dto, idInput | toInput>` に残り、呼び手が渡す
+
+スキーマに「どの入力が何か」を書く欄を足す案は採らなかった: 主キーと状態のカラムは表から、状態に入れる入力は処理フローの SQL から、決まった形で読める (設計者が二重に書かなくてよい)。読めないとき (主キーの入力が無いなど) は、書き出しの `notes` と生成の報告に出す。
 
 ### 4.3 既存仕様との関係
 

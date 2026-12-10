@@ -19,6 +19,7 @@
  * 純粋関数で、書き込まない。仕様: docs/spec/design-check.md
  */
 import { normalizeSignature } from "../fnSignature.js";
+import { analyzeGuardExpression } from "../stateMachineGen.js";
 import type { DesignDocInput, DocIssue, DocTable } from "../designDocument.js";
 import type { FlowStep } from "../flowStructure.js";
 import { stepChildLists } from "../flowWords.js";
@@ -346,6 +347,22 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
         if (catalog.has(name)) continue;
         const near = keys.find((k) => squash(k).endsWith(squash(name)) || squash(name).endsWith(squash(k)));
         out.push({ severity: "warning", section: `処理フロー ${f.meta.name ?? f.meta.id}`, message: `式の「@setting.${name}」は、設定の目録 (seed-data のキー) から作れません。名前は、キーの . のあとの先頭を大文字にしてつなぎます (agent.propose.perCard → @setting.agentProposePerCard)。${near ? `近いキー: 「${near}」→ @setting.${settingExpressionName(near)}` : "キーを目録に足すか、式の名前を直してください"}`, ref: { kind: "processFlow", id: f.meta.id } });
+      }
+    }
+    // 状態遷移の条件の式 (#1646) も、同じ目録に照らす
+    for (const g of input.genericDefinitions ?? []) {
+      if (g.kind !== "state-machine" || !Array.isArray(g.transitions)) continue;
+      const used = new Set<string>();
+      // 式を読んで数える (文字のリテラルの中の「@setting.x」は数えない。#1677)
+      for (const t of g.transitions as unknown[]) {
+        if (!isRecord(t) || typeof t.guardExpression !== "string") continue;
+        const a = analyzeGuardExpression(t.guardExpression);
+        if (a.ok) for (const n of a.settings) used.add(n);
+      }
+      for (const name of used) {
+        if (catalog.has(name)) continue;
+        const near = keys.find((k) => squash(k).endsWith(squash(name)) || squash(name).endsWith(squash(k)));
+        out.push({ severity: "warning", section: `状態遷移 ${g.name}`, message: `条件の式の「@setting.${name}」は、設定の目録 (seed-data のキー) から作れません。${near ? `近いキー: 「${near}」→ @setting.${settingExpressionName(near)}` : "キーを目録に足すか、式の名前を直してください"}` });
       }
     }
   }

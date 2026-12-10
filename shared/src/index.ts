@@ -62,6 +62,7 @@ export * from "./fnSignature.js";
 export { RPC_METHODS, isRpcMethod, type RpcMethod } from "./rpcMethods.js";
 export * from "./analysis/index.js";
 export * from "./seedExport.js";
+export * from "./stateMachineGen.js";
 export * from "./export/index.js";
 export * from "./docTemplate.js";
 export * from "./ops/index.js";

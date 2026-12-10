@@ -7,6 +7,9 @@
 //   step-02 (注文の取得) は SERVICE.md の写し方 (Prisma)
 //   step-07 (orders.status を shipped に) は状態のカラムの更新なので、STATE_MACHINE.md のとおり OrderStatusStore.transition(orderId, 'shipped') を通す
 //   (retail には状態遷移 OrderStatus があり、状態のカラムの更新は 1 か所に集める決まり。Prisma の update を直接書かない)
+//   先の判定 (#1677 の M1): 遷移 → shipped には条件の式 (届け先がある) があり、step-05 で外のキャリアに指示を出す。外への指示は戻せないので、
+//   export:state-machine の flowInputs[].precheck (beforeStepId: step-04・toLiteral: shipped) のとおり、step-04 (監査。監査も副作用) の前で
+//   OrderStatusStore.assertCanTransition(orderId, 'shipped', undefined, { identity, inputs: dto }) を呼ぶ (assertCanShip)。step-07 の store の判定は最後の守りとして残る
 import { BadGatewayException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CarrierApiClient, type CarrierShipmentResult } from './src/external/carrier-api.client';
@@ -21,6 +24,8 @@ export interface DispatchableOrder {
 /** step-02 と step-07 の DB の工程 (上のコメント) */
 export abstract class ShipmentOrderStore {
   abstract findDispatchable(orderId: number): Promise<DispatchableOrder | null>;
+  /** 実物は OrderStatusStore.assertCanTransition(orderId, 'shipped')。行けない遷移・条件の式が偽なら 409 (状態は変えない) */
+  abstract assertCanShip(orderId: number): Promise<void>;
   /** 実物は OrderStatusStore.transition(orderId, 'shipped')。行けない遷移・0 行は例外 */
   abstract markShipped(orderId: number): Promise<number>;
 }
@@ -49,6 +54,9 @@ export class ShipmentDispatchService {
     if (!order) {
       throw new NotFoundException({ code: 'ORDER_NOT_FOUND', message: `注文 ID ${dto.orderId} は存在しないか、配送指示対象外のステータスです。` });
     }
+
+    // 先の判定 (precheck: step-04 の前): 遷移 → shipped の条件の式を、監査と外への指示の前に確かめる (偽なら 409。監査に残さず、キャリアは呼ばない)
+    await this.store.assertCanShip(dto.orderId);
 
     // step-04: 監査ログ (SERVICE.md の audit の写し方)
     this.logger.log({ audit: 'order.dispatch', orderId: order.id });
