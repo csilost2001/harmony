@@ -1,0 +1,141 @@
+# このファイルは /generate-code が techStack (database.type / backend.orm) に合わせて組み立てる。
+# `# @db <種別>` / `# @orm <名前>` から `# @end-db` / `# @end-orm` までは、techStack に合うブロックだけ残す
+# (規則: ai-skills/generate-code/SKILL.md「DB と ORM の読み方」)。
+services:
+  server:
+    build:
+      context: .
+      target: server
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-3001}:3001"
+    environment:
+      # コンテナの中は 0.0.0.0 で待つ (main.ts が HOST を読む)。外への公開は ports が 127.0.0.1 に絞る
+      HOST: 0.0.0.0
+      PORT: "3001"
+      # @db sqlite
+      # @orm prisma
+      # Prisma の sqlite の相対パスは schema.prisma のあるフォルダ (prisma/) から。DB のファイルは schema.prisma と別のフォルダ (data/) に置く
+      # (ボリュームを prisma/ に載せると、イメージの schema.prisma が古いボリュームに隠れて、db push が古い schema を使うため)
+      DATABASE_URL: ${DATABASE_URL:-file:../data/dev.db}
+      # @end-orm
+      # @orm typeorm
+      DATABASE_URL: ${DATABASE_URL:-file:./data/dev.db}
+      # @end-orm
+      # @end-db
+      # @db postgresql
+      DATABASE_URL: ${DATABASE_URL:-postgresql://app:${DB_PASSWORD}@db:5432/app}
+      # @end-db
+      # @db mysql
+      DATABASE_URL: ${DATABASE_URL:-mysql://app:${DB_PASSWORD}@db:3306/app}
+      # @end-db
+      # @orm typeorm
+      # 初回の表づくり (TypeORM の synchronize)。運用が始まったらマイグレーションに切り替えて消す
+      DB_SYNCHRONIZE: "true"
+      # @end-orm
+    # @orm prisma
+    # 表づくり (prisma db push) をしてから起動する。prisma は server の dependencies に入れておく
+    command: ["sh", "-c", "npx prisma db push --skip-generate && node dist/src/main"]
+    # @end-orm
+    # @db postgresql,mysql
+    depends_on:
+      db:
+        condition: service_healthy
+    # @end-db
+    # @db sqlite
+    volumes:
+      # DB のファイル (data/dev.db) だけを残す (ORM が違っても同じ場所)
+      - app-data:/app/data
+    # @end-db
+
+  web:
+    build:
+      context: .
+      target: web
+      args:
+        API_URL: http://server:3001
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      - server
+
+  # 開発用の依存を含む道具 (種の流し込みなど): docker compose --profile tools run --rm tools <コマンド>
+  tools:
+    profiles: ["tools"]
+    build:
+      context: .
+      target: tools
+    environment:
+      # @db sqlite
+      # @orm prisma
+      # Prisma の sqlite の相対パスは schema.prisma のあるフォルダ (prisma/) から。DB のファイルは schema.prisma と別のフォルダ (data/) に置く
+      # (ボリュームを prisma/ に載せると、イメージの schema.prisma が古いボリュームに隠れて、db push が古い schema を使うため)
+      DATABASE_URL: ${DATABASE_URL:-file:../data/dev.db}
+      # @end-orm
+      # @orm typeorm
+      DATABASE_URL: ${DATABASE_URL:-file:./data/dev.db}
+      # @end-orm
+      # @end-db
+      # @db postgresql
+      DATABASE_URL: ${DATABASE_URL:-postgresql://app:${DB_PASSWORD}@db:5432/app}
+      # @end-db
+      # @db mysql
+      DATABASE_URL: ${DATABASE_URL:-mysql://app:${DB_PASSWORD}@db:3306/app}
+      # @end-db
+      # @orm typeorm
+      # 初回の表づくり (TypeORM の synchronize)。運用が始まったらマイグレーションに切り替えて消す
+      DB_SYNCHRONIZE: "true"
+      # @end-orm
+    # @db postgresql,mysql
+    depends_on:
+      db:
+        condition: service_healthy
+    # @end-db
+    # @db sqlite
+    volumes:
+      - app-data:/build/data
+    # @end-db
+
+  # @db postgresql
+  db:
+    restart: unless-stopped
+    image: postgres:__DB_VERSION__
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?.env に DB_PASSWORD を書く。.env.example を写す}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  # @end-db
+  # @db mysql
+  db:
+    restart: unless-stopped
+    image: mysql:__DB_VERSION__
+    environment:
+      MYSQL_DATABASE: app
+      MYSQL_USER: app
+      MYSQL_PASSWORD: ${DB_PASSWORD:?.env に DB_PASSWORD を書く。.env.example を写す}
+      # root の鍵は起動のたびに使わないので、乱数にする
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uapp -p\"$$MYSQL_PASSWORD\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  # @end-db
+
+volumes:
+  # @db sqlite
+  app-data:
+  # @end-db
+  # @db postgresql,mysql
+  db-data:
+  # @end-db

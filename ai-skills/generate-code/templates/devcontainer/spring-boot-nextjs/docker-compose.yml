@@ -1,11 +1,11 @@
 services:
   app:
     build: .
-    ports: ["${APP_PORT:-8080}:8080"]
+    ports: ["127.0.0.1:${APP_PORT:-8080}:8080"]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/app
       SPRING_DATASOURCE_USERNAME: app
-      SPRING_DATASOURCE_PASSWORD: app
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?.env に DB_PASSWORD を書く。.env.example を写す}
     depends_on:
       db:
         condition: service_healthy
@@ -15,7 +15,7 @@ services:
     environment:
       POSTGRES_DB: app
       POSTGRES_USER: app
-      POSTGRES_PASSWORD: app
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?.env に DB_PASSWORD を書く。.env.example を写す}
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:

@@ -37,7 +37,7 @@ Harmony 本体を開発する人は [dev-containers.md](./dev-containers.md)、H
 
 まだ設計もソースも無い、最初の 1 回は **取り出し方 2 (Harmony の repo からコピー)** を使う。取り出し方 1 と 3 は、すでに Harmony に MCP でつながっている AI が必要なので、Harmony が起動してから使える (つなげるまでは使えない)。
 
-雛形は `ai-skills/generate-code/templates/devcontainer/<組合せ>/` にある。組合せは `nestjs-nextjs` / `nestjs-thymeleaf` / `spring-boot-nextjs` / `spring-boot-thymeleaf` の 4 つ。どれにも同じ Harmony の構成が入っている。取り出し方は 3 つ。
+雛形は `ai-skills/generate-code/templates/devcontainer/<組合せ>/` にある。組合せは `nestjs-nextjs` / `nestjs-nextjs-split` (server と web が別の `package.json` の形) / `nestjs-thymeleaf` / `spring-boot-nextjs` / `spring-boot-thymeleaf` の 5 つ。どれにも同じ Harmony の構成が入っている。取り出し方は 3 つ。
 
 1. **`/generate-code` に任せる** (Harmony につながってから): ワークスペースのルートに `.devcontainer/` がまだ無ければ、`/generate-code` が技術スタックに合う雛形を置く (すでにあるファイルは飛ばす。本番用の `Dockerfile` などは、`.devcontainer/` があっても出力先に作られる) ([generate-code-workflow.md](../user-guide/generate-code-workflow.md))
 2. **Harmony の repo から取る** (初めての 1 回はこれ): 上のフォルダの `.devcontainer/`・`.mcp.json`・`.tmp/.gitignore` を、業務プロジェクトのルートにコピーする (隠しフォルダ `.devcontainer/` と `.tmp/` も忘れずに)
@@ -154,7 +154,7 @@ SELinux が有効なホスト (Fedora など) では、フォルダの共有 (`v
 
 ## ブラウザの自動操作 (Playwright MCP)
 
-AI が画面を開いて見た目や動きを確かめる (E2E の確認にも使う) ために、雛形の 4 組合せすべてに Playwright MCP を入れている (#1573)。
+AI が画面を開いて見た目や動きを確かめる (E2E の確認にも使う) ために、雛形のすべての組合せに Playwright MCP を入れている (#1573)。
 
 | MCP の名前 | 使いどころ |
 |---|---|

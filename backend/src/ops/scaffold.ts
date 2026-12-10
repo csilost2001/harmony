@@ -33,8 +33,8 @@ export function defaultTemplatesRoot(env: NodeJS.ProcessEnv = process.env): stri
   return path.join(findDocsRoot(env) ?? PROJECT_ROOT, TEMPLATES_REL);
 }
 
-/** generate-code の表 (backend.framework × frontend.library → 雛形のフォルダ) と同じ 4 つ */
-export const SCAFFOLD_COMBOS = ["spring-boot-thymeleaf", "spring-boot-nextjs", "nestjs-thymeleaf", "nestjs-nextjs"] as const;
+/** generate-code の表 (backend.framework × frontend.library → 雛形のフォルダ) の 4 つと、server と web が別の package.json の形 (nestjs-nextjs-split) */
+export const SCAFFOLD_COMBOS = ["spring-boot-thymeleaf", "spring-boot-nextjs", "nestjs-thymeleaf", "nestjs-nextjs", "nestjs-nextjs-split"] as const;
 export type ScaffoldCombo = (typeof SCAFFOLD_COMBOS)[number];
 const isCombo = (v: unknown): v is ScaffoldCombo => typeof v === "string" && (SCAFFOLD_COMBOS as readonly string[]).includes(v);
 
@@ -124,8 +124,14 @@ export async function loadTemplate(combo: ScaffoldCombo, outDir: string, templat
   } catch { return null; }
 }
 
-/** harmony.json の techStack (backend.framework × frontend.library) から、雛形の組合せ。決まらなければ null */
-export async function comboFromTechStack(root: string): Promise<ScaffoldCombo | null> {
+/** 出力先に server/package.json と web/package.json の両方があるか (server と web が別の package.json の形) */
+async function isSplitLayout(root: string, outDir: string): Promise<boolean> {
+  const has = (dir: string) => fs.access(path.join(root, outDir, dir, "package.json")).then(() => true, () => false);
+  return (await has("server")) && (await has("web"));
+}
+
+/** harmony.json の techStack (backend.framework × frontend.library) から、雛形の組合せ。決まらなければ null。nestjs-nextjs は、出力先の形が server / web に分かれていれば nestjs-nextjs-split (techStack では表せないので、ファイルで見る) */
+export async function comboFromTechStack(root: string, outDir = "."): Promise<ScaffoldCombo | null> {
   try {
     const hj: unknown = JSON.parse(await fs.readFile(path.join(root, "harmony.json"), "utf-8"));
     const ts = isRecord(hj) && isRecord(hj.techStack) ? hj.techStack : null;
@@ -133,7 +139,9 @@ export async function comboFromTechStack(root: string): Promise<ScaffoldCombo | 
     const lib = isRecord(ts?.frontend) ? String(ts.frontend.library ?? "").trim().toLowerCase() : "";
     const back = fw === "spring-boot" || fw === "nestjs" ? fw : null;
     const front = lib === "thymeleaf" ? "thymeleaf" : lib === "react" ? "nextjs" : null;
-    return back && front ? (`${back}-${front}` as ScaffoldCombo) : null;
+    if (!back || !front) return null;
+    const combo = `${back}-${front}` as ScaffoldCombo;
+    return combo === "nestjs-nextjs" && (await isSplitLayout(root, outDir)) ? "nestjs-nextjs-split" : combo;
   } catch { return null; }
 }
 
@@ -153,8 +161,8 @@ interface Resolved { summary: ScaffoldSummary; record: ScaffoldRecord | null; te
 
 async function resolve(root: string, templatesRoot: string): Promise<Resolved> {
   const { value: record, problems } = await scaffoldStore.read(root);
-  const combo = record?.combo ?? await comboFromTechStack(root);
   const outDir = record?.outDir ?? ".";
+  const combo = record?.combo ?? await comboFromTechStack(root, outDir);
   if (!combo) {
     const harmony = await usesHarmonyImage(root);
     return { summary: harmony
@@ -204,10 +212,10 @@ export interface RecordScaffoldInput { combo?: unknown; outDir?: unknown; skippe
 export async function recordScaffold(root: string, input: RecordScaffoldInput, actor = "AI", templatesRoot = defaultTemplatesRoot()): Promise<{ combo: ScaffoldCombo; outDir: string; templateVersion: string; recorded: number; skipped: string[] }> {
   const prev = (await scaffoldStore.read(root)).value;
   if (input.combo !== undefined && !isCombo(input.combo)) throw new Error(`combo は ${SCAFFOLD_COMBOS.join(" / ")} のどれかです`);
-  const combo = (input.combo as ScaffoldCombo | undefined) ?? prev?.combo ?? await comboFromTechStack(root);
-  if (!combo) throw new Error("雛形の組合せを決められません。combo を指定するか、harmony.json の techStack (backend.framework と frontend.library) を決めてください");
   if (input.outDir !== undefined && !isOutDir(input.outDir)) throw new Error(`outDir が正しくありません (ワークスペースからの安全な相対パスか "." で書いてください): ${String(input.outDir)}`);
   const outDir = (input.outDir as string | undefined) ?? prev?.outDir ?? ".";
+  const combo = (input.combo as ScaffoldCombo | undefined) ?? prev?.combo ?? await comboFromTechStack(root, outDir);
+  if (!combo) throw new Error("雛形の組合せを決められません。combo を指定するか、harmony.json の techStack (backend.framework と frontend.library) を決めてください");
   const tpl = await loadTemplate(combo, outDir, templatesRoot);
   if (!tpl) throw new Error(`雛形 (${combo}) が見つかりません`);
   const known = new Set(tpl.files.map((f) => f.template));

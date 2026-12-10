@@ -110,8 +110,16 @@ WSL2 host 側 `~/.claude/` (WSL2 native claude 用) には触りません — `~
 ## 本番デプロイ (Docker)
 
 ```bash
+<!-- @db postgresql,mysql -->
+cp .env.example .env   # DB_PASSWORD を書く (.env は git に入れない)
+<!-- @end-db -->
 docker compose up --build
 ```
+
+- **待ち受け**: コンテナの中は 0.0.0.0、外への公開は `127.0.0.1` だけ (`docker-compose.yml` の `ports`)。ほかの機械に出すときは、前に逆プロキシを置くか `ports` を書き換える
+<!-- @db postgresql,mysql -->
+- **前の雛形で作った DB** はパスワードが `app` のまま残っている。`.env` に `DB_PASSWORD=app` と書いて起動し、DB の中で変えてから (`ALTER USER`) `.env` を書き換える
+<!-- @end-db -->
 
 `Dockerfile` は本番用 multi-stage build (NestJS + Next.js)、dev は `.devcontainer/` を参照。
 

@@ -1423,7 +1423,8 @@
           "spring-boot-thymeleaf",
           "spring-boot-nextjs",
           "nestjs-thymeleaf",
-          "nestjs-nextjs"
+          "nestjs-nextjs",
+          "nestjs-nextjs-split"
         ]
       },
       "outDir": {

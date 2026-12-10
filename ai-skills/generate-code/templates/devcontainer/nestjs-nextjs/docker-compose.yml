@@ -5,9 +5,12 @@ services:
   app:
     build: .
     ports:
-      - "${BACKEND_PORT:-3001}:3001"
-      - "${FRONTEND_PORT:-3000}:3000"
+      - "127.0.0.1:${BACKEND_PORT:-3001}:3001"
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
     environment:
+      # コンテナの中は 0.0.0.0 で待つ (main.ts が HOST を読む)。外への公開は ports が 127.0.0.1 に絞る
+      HOST: 0.0.0.0
+      PORT: "3001"
       # @db sqlite
       # @orm prisma
       # Prisma の sqlite の相対パスは schema.prisma のあるフォルダ (prisma/) から。DB のファイルは schema.prisma と別のフォルダ (data/) に置く
@@ -19,10 +22,10 @@ services:
       # @end-orm
       # @end-db
       # @db postgresql
-      DATABASE_URL: ${DATABASE_URL:-postgresql://app:app@db:5432/app}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://app:${DB_PASSWORD}@db:5432/app}
       # @end-db
       # @db mysql
-      DATABASE_URL: ${DATABASE_URL:-mysql://app:app@db:3306/app}
+      DATABASE_URL: ${DATABASE_URL:-mysql://app:${DB_PASSWORD}@db:3306/app}
       # @end-db
       # @orm typeorm
       # 初回の表づくり (TypeORM の synchronize)。運用が始まったらマイグレーションに切り替えて消す
@@ -49,7 +52,7 @@ services:
     environment:
       POSTGRES_DB: app
       POSTGRES_USER: app
-      POSTGRES_PASSWORD: app
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?.env に DB_PASSWORD を書く。.env.example を写す}
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -64,12 +67,13 @@ services:
     environment:
       MYSQL_DATABASE: app
       MYSQL_USER: app
-      MYSQL_PASSWORD: app
-      MYSQL_ROOT_PASSWORD: app
+      MYSQL_PASSWORD: ${DB_PASSWORD:?.env に DB_PASSWORD を書く。.env.example を写す}
+      # root の鍵は起動のたびに使わないので、乱数にする
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
     volumes:
       - db-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uapp -papp"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uapp -p\"$$MYSQL_PASSWORD\""]
       interval: 5s
       timeout: 5s
       retries: 20

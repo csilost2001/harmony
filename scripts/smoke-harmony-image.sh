@@ -92,7 +92,7 @@ ws.addEventListener("error", (ev) => {
 #     HARMONY_SMOKE_EXPECT_COMMIT (build のときの完全な commit) を渡したときだけ、それとも一致すること。渡さなければ host の checkout の HEAD とは照合しない
 #     (build のあとに host で commit した・pull した、別の image を確かめることがあるため。違うときは注意を出すだけ)
 #     (commit を記録していない image = git の作業コピーでなく作った image は、この確認を飛ばす)
-# (2) 開発コンテナの雛形 (generate-code の 4 組合せ × 7 ファイル) が /app/ai-skills の中にあること (designer__get_scaffold_update が読む)
+# (2) 開発コンテナの雛形 (generate-code の組合せ × 8 ファイル) が /app/ai-skills の中にあること (designer__get_scaffold_update が読む)
 BUILD_INFO="$("${ENGINE}" exec "${CONTAINER_NAME}" cat /app/build-info.json)" || {
   echo "image に /app/build-info.json がありません (Dockerfile の build-info の書き込みを確認してください)" >&2
   exit 1
@@ -157,8 +157,8 @@ if [ -n "${IMAGE_COMMIT}" ] && [ -z "${HARMONY_SMOKE_SKIP_NOTES:-}" ]; then
 fi
 
 TEMPLATES="/app/ai-skills/generate-code/templates/devcontainer"
-for combo in spring-boot-thymeleaf spring-boot-nextjs nestjs-thymeleaf nestjs-nextjs; do
-  for f in .devcontainer/compose.yml .devcontainer/devcontainer.json .mcp.json .tmp/.gitignore Dockerfile README.snippet.md docker-compose.yml; do
+for combo in spring-boot-thymeleaf spring-boot-nextjs nestjs-thymeleaf nestjs-nextjs nestjs-nextjs-split; do
+  for f in .devcontainer/compose.yml .devcontainer/devcontainer.json .env.example .mcp.json .tmp/.gitignore Dockerfile README.snippet.md docker-compose.yml; do
     if ! "${ENGINE}" exec "${CONTAINER_NAME}" test -f "${TEMPLATES}/${combo}/${f}"; then
       echo "image に開発コンテナの雛形がありません: ${TEMPLATES}/${combo}/${f} (.dockerignore や COPY ai-skills を確認してください)" >&2
       exit 1

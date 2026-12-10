@@ -157,7 +157,11 @@ code ~/projects/retail-app/      # project root を VS Code で開く
 
 `/generate-code` は同じ `<出力先>` への再実行で生成ファイルを上書きします。生成後に手で加えた修正は `git diff` で確認 → 必要に応じてマージしてください。設計駆動でやり直したい変更は Harmony designer 側で行い、再生成するのが原則です。
 
-scaffold (`.devcontainer/` / `.mcp.json` / `.tmp/.gitignore` / `Dockerfile` / `docker-compose.yml` / `README.md`) は既存があれば上書きせずスキップされます (#1048)。
+scaffold (`.devcontainer/` / `.mcp.json` / `.tmp/.gitignore` / `Dockerfile` / `docker-compose.yml` / `.env.example` / `README.md`) は既存があれば上書きせずスキップされます (#1048)。
+
+### 3-1. 本番の起動 (DB のパスワードと公開する口)
+
+本番用の `docker-compose.yml` は、DB のパスワードを同じフォルダの `.env` から読みます。`.env.example` を `.env` に写して `DB_PASSWORD` を書いてから `docker compose up --build` します (`.env` は git に入れません)。公開は `127.0.0.1` だけなので、ほかの機械に出すときは逆プロキシを前に置きます。NestJS + Next.js で、サーバと画面をそれぞれの `package.json` に分けたいときは、生成を頼むときにそう伝えます (`server/` と `web/` に分かれた形の雛形になります)。
 
 ### 3-2. NestJS の ORM と DB は技術スタックで決まる
 

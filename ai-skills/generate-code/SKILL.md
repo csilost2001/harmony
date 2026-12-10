@@ -2041,7 +2041,8 @@ Step 0 で `--all` / `--workspace <wsId>` が指定された場合、Step 1〜6 
 | `.mcp.json` | dev の AI CLI から Harmony の MCP (`http://localhost:5179/mcp`) と、ブラウザの自動操作の Playwright MCP (`playwright` / `playwright-headed`、#1573) に接続する設定 | B チーム (開発者) | No |
 | `.tmp/.gitignore` | Playwright MCP の出力先 `.tmp/playwright-mcp/` を git に入れない (`*` と `!.gitignore`、#1573) | B チーム (開発者) | No |
 | `Dockerfile` | 本番 image build | エンドユーザー (顧客本番) | Yes (java/node) |
-| `docker-compose.yml` | 本番 stack 起動 (app + DB) | エンドユーザー (顧客本番) | Yes |
+| `docker-compose.yml` | 本番 stack 起動 (app + DB)。公開は `127.0.0.1` だけ・DB のパスワードは `.env` から (下の「本番の配置の秘密と待ち受け」) | エンドユーザー (顧客本番) | Yes |
+| `.env.example` | `.env` の見本 (`DB_PASSWORD=` は空。`.env` は git に入れない) | エンドユーザー | DB の種類だけ |
 | `README.md` (scaffold セクション追記) | 開発者向け手順書 | B チーム | No (定型) |
 
 **Harmony の同居 (#1561)**: 4 組合せすべてで、開発コンテナ (`dev`) と Harmony (`harmony`) を compose で同居させる。`harmony` は `network_mode: service:dev` (dev の localhost:5179 で届く) で、プロジェクトのフォルダを dev と同じパス `/workspaces/app` に bind mount する。これでプロジェクトのルートがそのまま Harmony のワークスペース (`harmony.json` + `design/`、ソースは同じフォルダの中) になり、`designer__record_generation` / `designer__check_generation_drift` が今のまま使える。ファイルの持ち主は dev・harmony とも uid 1000 (`node` / `vscode`) で、いまはホストのユーザー ID が 1000 のとき (WSL2 の既定のユーザー、Docker Desktop など) を前提とする。それ以外の Linux は既知の制約。手順: [docs/setup/app-devcontainer-sidecar.md](../../docs/setup/app-devcontainer-sidecar.md)
@@ -2057,7 +2058,7 @@ Step 0 で `--all` / `--workspace <wsId>` が指定された場合、Step 1〜6 
 
 ### techStack 組合せ別テンプレ (4 組合せ)
 
-判定キー: `techStack.backend.framework` ∈ {`spring-boot`, `nestjs`} × `techStack.frontend.library` ∈ {`thymeleaf`, `react`}
+判定キー: `techStack.backend.framework` ∈ {`spring-boot`, `nestjs`} × `techStack.frontend.library` ∈ {`thymeleaf`, `react`} (nestjs × react は、置き場所の形で `nestjs-nextjs` と `nestjs-nextjs-split` に分かれる)
 
 | backend × frontend | base image | features 追加 (基本) | features 追加 (AI CLI、#1111) | docker-compose default |
 |---|---|---|---|---|
@@ -2067,6 +2068,23 @@ Step 0 で `--all` / `--workspace <wsId>` が指定された場合、Step 1〜6 
 | nestjs × nextjs | `mcr.microsoft.com/devcontainers/typescript-node:26` | `github-cli:1` | 同上 | 同上 |
 
 > nestjs × thymeleaf 組合せは稀。当面は最小テンプレ提供で、需要が顕在化したら拡充。
+
+#### server と web が別の `package.json` の形 (`nestjs-nextjs-split`、#1649)
+
+nestjs × react には、1 つの `package.json` の形 (`nestjs-nextjs`、既定) のほかに、`<出力先>/server/` (NestJS) と `<出力先>/web/` (Next.js) がそれぞれ `package.json` を持つ形がある。**利用者が分けた形を頼んだとき、または `<出力先>/server/package.json` と `<出力先>/web/package.json` の両方がすでにあるとき**は、雛形に `templates/devcontainer/nestjs-nextjs-split/` を使う (`designer__record_scaffold` の `combo` は `nestjs-nextjs-split`。省略しても、両方の `package.json` があればサーバがこの組合せを選ぶ)。techStack では表せないので、`harmony.json` は変えない。
+
+この形で生成するときの置き場所と決まり:
+
+- NestJS の生成物 (業務の Service・Controller・`src/`・`prisma/`・`package.json`・`tsconfig*.json`・`nest-cli.json`) は、すべて `<出力先>/server/` に置く (「生成ファイル一覧 (TypeScript NestJS)」の `<出力先>` を `<出力先>/server` と読む)。`prisma` と `@prisma/client` は `server/package.json` の `dependencies` に入れる
+- Next.js の生成物 (`app/`・`components/`・`next.config.mjs`・Tailwind の設定・`package.json`) は `<出力先>/web/` に置く。`web/package.json` の scripts は `dev` = `next dev -H 127.0.0.1 -p 3000`、`build` = `next build`、`start` = `next start -H 127.0.0.1 -p 3000`
+- `web/next.config.mjs` は、`/api/:path*` を `process.env.API_URL` (無ければ `http://127.0.0.1:3001`) に渡す `rewrites` を持つ。画面は同じ origin の `/api/...` を呼ぶ
+- `Dockerfile` / `docker-compose.yml` / `.dockerignore` / `.env.example` は `<出力先>` (server と web の親) に置く。`docker-compose.yml` は `server`・`web`・DB・道具 (`tools`、`--profile tools`) の構成
+
+#### 本番の配置の秘密と待ち受け (#1649)
+
+- **DB のパスワードは git に入れない。** 全組合せの本番用 `docker-compose.yml` は、`.env` の `DB_PASSWORD` を読む (`${DB_PASSWORD:?...}`。無ければ起動しない)。雛形は `.env.example` (値は空) を持つ。`.env` は書かない。`<出力先>/.gitignore` に `.env` の行を足す (無ければ作る。すでにあれば足さない)
+- **公開は `127.0.0.1` だけ。** `ports` は `"127.0.0.1:<番号>:<番号>"`。コンテナの中は `0.0.0.0` で待つ (NestJS は環境の値 `HOST` を `main.ts` が読む。`templates/backend/typescript-nestjs/CONTROLLER.md` の `main.ts`。Next.js は `next start -H 0.0.0.0`。Spring Boot は既定のままで全部の口)
+- 開発コンテナの `.devcontainer/compose.yml` の DB は、公開する口の無い使い捨ての DB なので、`app` / `app` のまま
 
 ### AI CLI 3 種同梱 + 永続化 4 種方針 (#1111 / #1114)
 
@@ -2179,34 +2197,16 @@ docker compose up --build
 ```
 ai-skills/generate-code/templates/devcontainer/
   spring-boot-thymeleaf/
-    .devcontainer/devcontainer.json
-    .devcontainer/compose.yml
-    .mcp.json
-    .tmp/.gitignore
-    Dockerfile
-    docker-compose.yml
-    README.snippet.md
   spring-boot-nextjs/
-    .devcontainer/devcontainer.json
-    .devcontainer/compose.yml
-    .mcp.json
-    .tmp/.gitignore
-    Dockerfile
-    docker-compose.yml
-    README.snippet.md
   nestjs-thymeleaf/
-    .devcontainer/devcontainer.json
-    .devcontainer/compose.yml
-    .dockerignore
-    .mcp.json
-    .tmp/.gitignore
-    Dockerfile
-    docker-compose.yml
-    README.snippet.md
   nestjs-nextjs/
+  nestjs-nextjs-split/
+
+  # NestJS 系は 9 ファイル、Spring 系は 8 ファイル
     .devcontainer/devcontainer.json
     .devcontainer/compose.yml
-    .dockerignore
+    .dockerignore                    (NestJS 系だけ)
+    .env.example
     .mcp.json
     .tmp/.gitignore
     Dockerfile
@@ -2216,7 +2216,7 @@ ai-skills/generate-code/templates/devcontainer/
 
 各テンプレは **静的ファイル** (placeholder は最小、必要なら `__APP_NAME__` 程度)。AI は組合せ判定後にコピーするのみで、AI 生成のブレ (memory: 決定的変換は TS script に集約) を防ぐ。**テンプレート自身が golden output を兼ねる** — 出力 scaffold ファイルはテンプレ verbatim のため、別途 `golden-examples/` への複製は行わない (二重メンテ回避)。
 
-**例外: NestJS 系 (`nestjs-thymeleaf` / `nestjs-nextjs`) は「DB ごとのブロック」だけ消して写す。** 次の節を参照。
+**例外: NestJS 系 (`nestjs-thymeleaf` / `nestjs-nextjs` / `nestjs-nextjs-split`) は「DB ごとのブロック」だけ消して写す。** 次の節を参照。
 
 #### DB ごとのブロック (NestJS 系の雛形。`techStack.database.type` と `techStack.backend.orm` で選ぶ)
 
@@ -2224,7 +2224,7 @@ NestJS 系の雛形は、DB の種類 (postgresql / mysql / sqlite) と ORM (pri
 
 | ファイル | マーカーの書き方 |
 |---|---|
-| `docker-compose.yml`・`.devcontainer/compose.yml`・`Dockerfile` | `# @db <種別>[,<種別>]` ... `# @end-db`、`# @orm <名前>` ... `# @end-orm` |
+| `docker-compose.yml`・`.devcontainer/compose.yml`・`Dockerfile`・`.env.example` | `# @db <種別>[,<種別>]` ... `# @end-db`、`# @orm <名前>` ... `# @end-orm` |
 | `.devcontainer/devcontainer.json` (JSONC。`postCreateCommand` と拡張 `Prisma.prisma` が `@orm` だけ持つ) | `// @orm <名前>` ... `// @end-orm` (`@db` は持たない) |
 | `README.snippet.md` | `<!-- @db <種別>[,<種別>] -->` ... `<!-- @end-db -->`、`<!-- @orm <名前> -->` ... `<!-- @end-orm -->` |
 
@@ -2263,11 +2263,11 @@ NestJS 系の雛形は、DB の種類 (postgresql / mysql / sqlite) と ORM (pri
    | `spring-boot` | `thymeleaf` | `templates/devcontainer/spring-boot-thymeleaf/` |
    | `spring-boot` | `react` | `templates/devcontainer/spring-boot-nextjs/` |
    | `nestjs` | `thymeleaf` | `templates/devcontainer/nestjs-thymeleaf/` |
-   | `nestjs` | `react` | `templates/devcontainer/nestjs-nextjs/` |
+   | `nestjs` | `react` | `templates/devcontainer/nestjs-nextjs/`。server と web が別の `package.json` の形は `templates/devcontainer/nestjs-nextjs-split/` |
 
 3. **既存 scaffold check (ファイルごとに判定する)**: 置き場所は 2 つ。ワークスペースのルート (`harmony.json` のあるフォルダ) と `<出力先>`。出力先をルート直下にしたときは同じ場所になる。
    - `.devcontainer/` (devcontainer.json・compose.yml) と `.mcp.json` は、**常にワークスペースのルート**に置く。ルートに `.devcontainer/devcontainer.json` があれば `.devcontainer/` は作らない。ルートに `.mcp.json` があれば `.mcp.json` も作らない (`mcpServers.harmony` に加えて `playwright` / `playwright-headed` (雛形の `.mcp.json` の該当項目) を足す案内だけ最終レポートに書く)。ルートに `.devcontainer/` があって飛ばしたときは、雛形の `postCreateCommand` / `postStartCommand` の Playwright の行と `compose.yml` の WSLg の 4 行 (volumes の 2 行、`environment:` と `DISPLAY` の 2 行) を足す案内も書く。`.tmp/.gitignore` もワークスペースのルートに置く (すでにあれば飛ばす)。出力先を `backend/` などにしても、`backend/.devcontainer/` を入れ子で作らない
-   - `Dockerfile`・`docker-compose.yml`・`.dockerignore` (NestJS 系のみ) は**出力先**に置く。出力先にすでにある**ファイルだけ**を飛ばす (上書きしない)。無いほうは作る
+   - `Dockerfile`・`docker-compose.yml`・`.env.example`・`.dockerignore` (NestJS 系のみ) は**出力先**に置く。出力先にすでにある**ファイルだけ**を飛ばす (上書きしない)。無いほうは作る
    - 飛ばしたファイルは「既存のため飛ばした」と最終レポートに書く
 4. **ファイルコピー**: 選択したテンプレディレクトリ配下の以下を Read → Write で verbatim コピー (改変・補完なし、AI 解釈なし)。ただし NestJS 系は、上の「DB ごとのブロック」の規則で、合わないブロックを消し、`__DB_VERSION__` を `techStack.database.version` (形に合わない・省略は DB ごとの既定。規則 7) に置き換えてから書く (`.devcontainer/devcontainer.json` は `// @orm` ブロックだけ消す。`.mcp.json`・`.tmp/.gitignore`・`.dockerignore` はブロックを持たないのでそのまま)。ステップ 3 で飛ばすと決めたものは書かない:
    - `.devcontainer/devcontainer.json` → `<ワークスペースのルート>/.devcontainer/devcontainer.json`
@@ -2275,6 +2275,7 @@ NestJS 系の雛形は、DB の種類 (postgresql / mysql / sqlite) と ORM (pri
    - `.mcp.json` → `<ワークスペースのルート>/.mcp.json`
    - `.tmp/.gitignore` → `<ワークスペースのルート>/.tmp/.gitignore` (すでにあれば飛ばす)
    - `Dockerfile` → `<出力先>/Dockerfile`
+   - `.env.example` → `<出力先>/.env.example` (NestJS 系はブロックを消して写す)。あわせて `<出力先>/.gitignore` に `.env` の行を足す (ファイルが無ければ作る。すでにあれば足さない)。`.env` は作らない (利用者が値を書く。最終レポートで頼む)
    - `.dockerignore` (NestJS 系のみ。そのまま写す) → `<出力先>/.dockerignore`
    - `docker-compose.yml` → `<出力先>/docker-compose.yml`
    - `.gitignore` への追記 (NestJS 系で `techStack.database.type` が `sqlite` のときだけ。雛形のファイルではなく、書き足す): `<出力先>/.gitignore` に、DB のファイルを git に入れないための行を足す (ファイルが無ければ作る。すでにある行は足さない)。`orm: prisma` は `prisma/dev.db*` と `data/`、`orm: typeorm` は `data/`。postgresql / mysql のときは足さない。足した旨を最終レポートに書く
@@ -2290,7 +2291,7 @@ NestJS 系の雛形は、DB の種類 (postgresql / mysql / sqlite) と ORM (pri
 
 ### 雛形の更新の取り込み (#1577)
 
-Harmony の雛形が新しくなると、`designer__check_design` の info (section「開発コンテナの雛形」)・`designer__get_project_context` の `scaffold`・画面「連携と運用 → 版と更新」が知らせる。利用者に「開発コンテナの雛形の更新を取り込んで」と頼まれたら、次の順で行う (この手順の対象は、雛形が書くファイル全部: `.devcontainer/` の 2 つ・`.mcp.json`・`.tmp/.gitignore`・`Dockerfile`・`docker-compose.yml`・README の節)。
+Harmony の雛形が新しくなると、`designer__check_design` の info (section「開発コンテナの雛形」)・`designer__get_project_context` の `scaffold`・画面「連携と運用 → 版と更新」が知らせる。利用者に「開発コンテナの雛形の更新を取り込んで」と頼まれたら、次の順で行う (この手順の対象は、雛形が書くファイル全部: `.devcontainer/` の 2 つ・`.mcp.json`・`.tmp/.gitignore`・`Dockerfile`・`docker-compose.yml`・`.env.example`・README の節。`docker-compose.yml` が `.env` の `DB_PASSWORD` を読むようになる更新を取り込むときは、`.env` と `.gitignore` を整え、前の雛形で作った DB のボリュームはパスワードが `app` のままなので `DB_PASSWORD=app` で起動してから変えるよう伝える)。
 
 1. `designer__get_scaffold_update` を呼ぶ。NestJS 系の「DB ごとのブロック」は、サーバがアプリの `techStack.database.type` / `techStack.backend.orm` で消してから比べて返す (ブロックを消した差と DB の版の置き換えは手入れに見えない。自分で消したり置き換えたりしなくてよい。ただし `database.version` を変えたあとは、`status` が `current` でも `files[].appEdited` と `problems[]` を見る)。`status` が `outdated` (雛形が新しくなった) か `no-record` (記録が無い古いアプリ) でなければ、取り込むものは無い。`files[]` のうち `state` が `unchanged` でないものが対象 (`guide` に同じ手順が付く)
 2. ファイルごとの差分は、`files[]` の **`diff` (いまのアプリ → 新しい雛形)**・`base` があるときは **`templateDiff` (雛形の変更)** と **`appChanges` (利用者の手入れ)** にある (unified diff)。**自分で差分を作らず、これを利用者に見せる** (`diffTooLarge: true` のファイルだけ、`app` と `latest` を自分で比べる。`diffTruncated` は差分が切れているので同じく自分で読み直す)。比べ方は次のとおり:

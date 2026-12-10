@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TEMPLATES = path.join(REPO, "ai-skills/generate-code/templates/devcontainer");
-const COMBOS = ["nestjs-nextjs", "nestjs-thymeleaf", "spring-boot-nextjs", "spring-boot-thymeleaf"] as const;
+const COMBOS = ["nestjs-nextjs", "nestjs-nextjs-split", "nestjs-thymeleaf", "spring-boot-nextjs", "spring-boot-thymeleaf"] as const;
 const OUTPUT_DIR = "/workspaces/app/.tmp/playwright-mcp";
 const COMMON_ARGS = ["-y", "@playwright/mcp@latest"];
 const TAIL_ARGS = ["--isolated", "--browser", "chromium", "--output-dir", OUTPUT_DIR];
@@ -119,7 +119,7 @@ describe.each(COMBOS)("雛形 %s の Playwright MCP (#1573)", (combo) => {
   });
 });
 
-describe("4 組合せの Playwright MCP の設定が同じ", () => {
+describe("組合せの Playwright MCP の設定が同じ", () => {
   it(".mcp.json は 4 組合せで完全に同一", () => {
     const first = read(COMBOS[0], ".mcp.json");
     for (const c of COMBOS.slice(1)) expect(read(c, ".mcp.json")).toBe(first);

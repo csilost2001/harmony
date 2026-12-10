@@ -9,7 +9,7 @@ import { buildProjectContext } from "../projectContext.js";
 import { tools } from "../tools.js";
 import { isInProfile, PROFILES } from "../security/mcpProfiles.js";
 import { isReadOnlyTool } from "../security/mcpAccess.js";
-import { dbVersionDrift, destinationOf, getScaffoldUpdate, pruneScaffoldFile, BLOCK_MARKER_LINE, loadTemplate, parseScaffold, recordScaffold, SCAFFOLD_COMBOS, scaffoldStore, scaffoldSummary, collectScaffoldIssues, templateVersionOf, DEFAULT_TEMPLATES_ROOT, HARMONY_IMAGE, MAX_SCAFFOLD_CONTENT, cutAtCharBoundary, defaultTemplatesRoot, usesHarmonyImage, issuesOfSummary } from "./scaffold.js";
+import { dbVersionDrift, destinationOf, getScaffoldUpdate, pruneScaffoldFile, BLOCK_MARKER_LINE, loadTemplate, parseScaffold, recordScaffold, SCAFFOLD_COMBOS, scaffoldStore, scaffoldSummary, collectScaffoldIssues, templateVersionOf, DEFAULT_TEMPLATES_ROOT, HARMONY_IMAGE, MAX_SCAFFOLD_CONTENT, cutAtCharBoundary, defaultTemplatesRoot, usesHarmonyImage, issuesOfSummary, comboFromTechStack } from "./scaffold.js";
 import { classifyChangedPath } from "../externalChanges.js";
 import { scaffoldTools } from "../toolsScaffold.js";
 
@@ -55,7 +55,7 @@ describe("雛形の版", () => {
 });
 
 describe("実際の 4 組合せの雛形", () => {
-  const COMMON = [".devcontainer/compose.yml", ".devcontainer/devcontainer.json", ".mcp.json", ".tmp/.gitignore", "Dockerfile", "README.snippet.md", "docker-compose.yml"];
+  const COMMON = [".devcontainer/compose.yml", ".devcontainer/devcontainer.json", ".env.example", ".mcp.json", ".tmp/.gitignore", "Dockerfile", "README.snippet.md", "docker-compose.yml"];
   // NestJS 系は、image の build に持ち込まない物 (host の node_modules・sqlite の DB ファイル) を .dockerignore で外す (#1560)
   const expectedOf = (combo: string) => (combo.startsWith("nestjs-") ? [".dockerignore", ...COMMON] : COMMON).sort();
   it.each(SCAFFOLD_COMBOS)("%s: 版が計算でき、列挙したファイルが行き先の表と合う", async (combo) => {
@@ -73,9 +73,9 @@ describe("実際の 4 組合せの雛形", () => {
     const t2 = await loadTemplate(combo, "backend", DEFAULT_TEMPLATES_ROOT);
     expect(Object.fromEntries(t2!.files.map((f) => [f.template, f.path]))).toMatchObject({ ".mcp.json": ".mcp.json", Dockerfile: "backend/Dockerfile", "docker-compose.yml": "backend/docker-compose.yml", "README.snippet.md": "backend/README.md" });
   });
-  it("4 組合せの版は互いに違う", async () => {
+  it("組合せの版は互いに違う", async () => {
     const versions = await Promise.all(SCAFFOLD_COMBOS.map(async (c) => (await loadTemplate(c, ".", DEFAULT_TEMPLATES_ROOT))!.version));
-    expect(new Set(versions).size).toBe(4);
+    expect(new Set(versions).size).toBe(SCAFFOLD_COMBOS.length);
   });
   it("表にないファイルは、出力先に同じ相対パスで置く扱い", () => {
     expect(destinationOf("extra/x.txt", "app")).toEqual({ path: "app/extra/x.txt", kind: "file" });
@@ -674,12 +674,18 @@ describe("guide と案内が diff / appSection を言う", () => {
 
 // ── PR #1578 3 回目のレビュー: 実物の README.snippet.md (5 つの ## の節) ・節の完全一致 ──
 
-describe("実物の README.snippet.md (4 組合せ。5 つの ## の節から成る) (レビュー M1)", () => {
+describe("実物の README.snippet.md (全組合せ。5 つの ## の節から成る) (レビュー M1)", () => {
   const TECH: Record<string, unknown> = {
     "spring-boot-thymeleaf": { backend: { framework: "spring-boot" }, frontend: { library: "thymeleaf" } },
     "spring-boot-nextjs": { backend: { framework: "spring-boot" }, frontend: { library: "react" } },
     "nestjs-thymeleaf": { backend: { framework: "nestjs" }, frontend: { library: "thymeleaf" } },
     "nestjs-nextjs": { backend: { framework: "nestjs" }, frontend: { library: "react" } },
+    "nestjs-nextjs-split": { backend: { framework: "nestjs" }, frontend: { library: "react" } },
+  };
+  // server と web が別の形は、techStack では表せないので、ファイルで決まる (#1649)
+  const seedApp = async (combo: string) => {
+    await seedWs(TECH[combo]);
+    if (combo === "nestjs-nextjs-split") for (const d of ["server", "web"]) await write(path.join(ROOT, d, "package.json"), "{}\n");
   };
   // 雛形は DB / ORM ごとのブロック入り。アプリの README はブロックを消した形 (techStack 省略 = postgresql × prisma) なので、アプリに写す snippet はその形 (#1560)
   const snippetOf = async (combo: string) => pruneScaffoldFile("README.snippet.md", await fs.readFile(path.join(DEFAULT_TEMPLATES_ROOT, combo, "README.snippet.md"), "utf-8"), { db: "postgresql", orm: "prisma" });
@@ -693,7 +699,7 @@ describe("実物の README.snippet.md (4 組合せ。5 つの ## の節から成
   it.each(SCAFFOLD_COMBOS)("%s: 記録なしで、README が雛形そのまま (前後に別の節) なら unchanged。節の範囲は snippet 全体", async (combo) => {
     const snippet = await snippetOf(combo);
     const lines = snippet.replace(/\s+$/, "").split("\n").length;
-    await seedWs(TECH[combo]);
+    await seedApp(combo);
     await write(path.join(ROOT, ".devcontainer/compose.yml"), COMPOSE_WITH_HARMONY);
     await write(path.join(ROOT, "README.md"), `# app\n\n${snippet}\n# 付録\n外の節\n`);
     const u = await getScaffoldUpdate(ROOT); // 本体の実物の雛形
@@ -990,8 +996,9 @@ describe("DB ごとのブロック入りの雛形 × ブロックを消したア
         const prod = pruneScaffoldFile("docker-compose.yml", tpl.files.find((f) => f.template === "docker-compose.yml")!.content, { db, orm });
         expect(prod).not.toMatch(markers);
         expect(prod).not.toMatch(/^\s*volumes:\s*$/m); // DB のブロックが全部消えるので、volumes: は丸ごと消える
-        if (orm === "prisma") expect(prod).not.toMatch(/^\s*environment:\s*$/m); // 子の行が無くなる
-        else expect(prod).toMatch(/^ {4}environment:\s*\n(?: {6}#.*\n)* {6}DB_SYNCHRONIZE:/m); // 子がある environment: は残る
+        // 本番の environment: は、待ち受け (HOST / PORT) を持つので残る (#1649)
+        expect(prod).toMatch(/^ {4}environment:\s*\n(?: {6}#.*\n)* {6}HOST:/m);
+        if (orm === "typeorm") expect(prod).toContain("DB_SYNCHRONIZE:");
         const dev = pruneScaffoldFile(".devcontainer/compose.yml", tpl.files.find((f) => f.template === ".devcontainer/compose.yml")!.content, { db, orm });
         expect(dev).toMatch(/^ {4}environment:\s*\n(?: {6}#.*\n)* {6}DISPLAY:/m);
         expect(dev).toMatch(/^volumes:\s*\n {2}harmony-state:/m);
@@ -1234,5 +1241,39 @@ describe("dbVersionDrift (DB の image の行だけを、アプリの行と照�
     }
     expect(dbVersionDrift("a.yml", t, "x: 15!\n", pg("16"))).toBe("15"); // 隣り合う印は 1 つの値として読む
     expect(dbVersionDrift("a.yml", t, "x: 16!\n", pg("16"))).toBeNull();
+  });
+});
+
+describe("server と web が別の package.json の形の組合せ (#1649)", () => {
+  const tech = { backend: { framework: "nestjs" }, frontend: { library: "react" } };
+  const pkg = async (dir: string) => write(path.join(ROOT, dir, "package.json"), "{}\n");
+
+  it("server/package.json と web/package.json の両方があるときだけ nestjs-nextjs-split になる", async () => {
+    await seedWs(tech);
+    expect(await comboFromTechStack(ROOT)).toBe("nestjs-nextjs");
+    await pkg("server");
+    expect(await comboFromTechStack(ROOT)).toBe("nestjs-nextjs");
+    await pkg("web");
+    expect(await comboFromTechStack(ROOT)).toBe("nestjs-nextjs-split");
+  });
+
+  it("出力先の中を見る。記録は combo を省いても分かれた形になり、更新の比較も同じ組合せで行う", async () => {
+    await seedWs(tech);
+    await pkg("app/server");
+    await pkg("app/web");
+    expect(await comboFromTechStack(ROOT)).toBe("nestjs-nextjs");
+    expect(await comboFromTechStack(ROOT, "app")).toBe("nestjs-nextjs-split");
+    const r = await recordScaffold(ROOT, { outDir: "app" }, "AI", DEFAULT_TEMPLATES_ROOT);
+    expect(r.combo).toBe("nestjs-nextjs-split");
+    const u = await getScaffoldUpdate(ROOT, DEFAULT_TEMPLATES_ROOT);
+    expect(u.status).toBe("current");
+    expect(u.combo).toBe("nestjs-nextjs-split");
+  });
+
+  it("ほかの組合せは、server / web があっても変わらない", async () => {
+    await seedWs({ backend: { framework: "spring-boot" }, frontend: { library: "react" } });
+    await pkg("server");
+    await pkg("web");
+    expect(await comboFromTechStack(ROOT)).toBe("spring-boot-nextjs");
   });
 });
