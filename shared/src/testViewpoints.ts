@@ -108,7 +108,7 @@ const convKey = (ref: string | undefined, kind: string): string | undefined => {
 };
 
 /** 項目の制約のうち、規約カタログの参照 (`maxRef` など) で書かれたものを値にする */
-function resolveItem(it: TestItemLike, ctx: TestContext): { item: TestItemLike; validExample?: string; invalidExample?: string } {
+export function resolveItem(it: TestItemLike, ctx: TestContext): { item: TestItemLike; validExample?: string; invalidExample?: string } {
   const num = (direct: number | undefined, ref: string | undefined): number | undefined => {
     if (direct !== undefined) return direct;
     const k = convKey(ref, "limit");

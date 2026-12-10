@@ -1,0 +1,121 @@
+{
+  "project": { "name": "validation-nestjs (検証の生成の見本)" },
+  "limits": { "cardTitleMax": { "value": 200 } },
+  "regex": { "branchName": { "pattern": "^[a-z0-9._/-]+$" } },
+  "messages": { "titleRequired": { "template": "題を入力してください" } },
+  "tables": [],
+  "flows": [
+    {
+      "meta": { "id": "card-save", "name": "カードの起票と直し" },
+      "actions": [
+        {
+          "id": "act-001",
+          "name": "起票する",
+          "httpRoute": { "method": "POST", "path": "/api/projects/:projectId/cards", "auth": "required" },
+          "responses": [{ "id": "400-validation", "status": 400 }, { "id": "201-created", "status": 201 }],
+          "inputs": [
+            { "name": "projectId", "type": "integer", "required": true },
+            { "name": "title", "type": "string", "required": true },
+            { "name": "kind", "type": "string", "required": true },
+            { "name": "priority", "type": "integer" },
+            { "name": "branch", "type": "string" },
+            { "name": "dependsOn", "type": { "kind": "array", "itemType": "integer" } },
+            { "name": "autonomous", "type": "boolean" }
+          ],
+          "steps": [
+            {
+              "id": "step-01",
+              "kind": "validation",
+              "description": "題・種類・優先度・ブランチを確かめる",
+              "fieldErrorsVar": "fieldErrors",
+              "inlineBranch": { "ok": [], "ng": [{ "id": "step-01-ng", "kind": "return", "description": "400 を返す", "responseId": "400-validation", "bodyExpression": "{ code: 'VALIDATION_ERROR', message: '入力値が不正です。', details: @fieldErrors }" }] },
+              "rules": [
+                { "field": "title", "type": "required", "message": "@conv.msg.titleRequired" },
+                { "field": "title", "type": "maxLength", "lengthRef": "@conv.limit.cardTitleMax", "message": "題は 200 文字まで" },
+                { "field": "kind", "type": "enum", "values": ["work", "research", "bug"] },
+                { "field": "priority", "type": "range", "min": 1, "max": 5, "message": "優先度は 1 から 5 まで" },
+                { "field": "branch", "type": "regex", "patternRef": "@conv.regex.branchName", "condition": "@inputs.branch != null && @inputs.branch != ''" },
+                { "field": "dependsOn", "type": "maxLength", "length": 3, "message": "先に済ませるカードは 3 件まで" },
+                { "field": "title", "type": "custom", "condition": "@fn.looksSecret(@inputs.title)", "message": "鍵・トークンらしい値は入れられない" }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "act-002",
+          "name": "一覧を絞る",
+          "httpRoute": { "method": "GET", "path": "/api/cards", "auth": "required" },
+          "inputs": [
+            { "name": "limit", "type": "integer" },
+            { "name": "mine", "type": "boolean" }
+          ],
+          "steps": [
+            {
+              "id": "step-01",
+              "kind": "validation",
+              "description": "件数を確かめる",
+              "fieldErrorsVar": "fieldErrors",
+              "rules": [{ "field": "limit", "type": "range", "min": 1, "max": 100, "message": "件数は 1 から 100 まで" }]
+            }
+          ]
+        },
+        {
+          "id": "act-003",
+          "name": "添付を足す",
+          "httpRoute": { "method": "POST", "path": "/api/attachments", "auth": "required" },
+          "responses": [{ "id": "422-validation", "status": 422 }],
+          "inputs": [
+            { "name": "cardId", "type": "integer", "required": true },
+            { "name": "file", "type": { "kind": "file", "format": "image/*" }, "required": true },
+            { "name": "caption", "type": "string" }
+          ],
+          "steps": [
+            {
+              "id": "step-01",
+              "kind": "validation",
+              "description": "添付を確かめる",
+              "fieldErrorsVar": "errors",
+              "inlineBranch": { "ok": [], "ng": [], "ngResponseId": "422-validation", "ngBodyExpression": "${ { errors: @errors } }" },
+              "rules": [
+                { "field": "caption", "type": "minLength", "length": 2, "condition": "@inputs.caption != null", "message": "説明は 2 文字以上" },
+                { "field": "file.bytes", "type": "range", "max": 1000, "message": "画像が大きすぎます" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "id": "card-form",
+      "name": "カードの起票",
+      "items": [
+        { "id": "title", "label": "題", "type": "string", "required": true, "direction": "in" },
+        { "id": "kind", "label": "種類", "type": "string", "required": true, "direction": "in", "options": [{ "value": "work", "label": "作る" }, { "value": "research", "label": "調べる" }, { "value": "bug", "label": "直す" }] },
+        { "id": "priority", "label": "優先度", "type": "integer", "direction": "in" },
+        { "id": "branch", "label": "ブランチ", "type": "string", "direction": "in" },
+        { "id": "memo", "label": "控え", "type": "string", "direction": "in", "maxLength": 10 },
+        {
+          "id": "save",
+          "label": "起票する",
+          "type": "string",
+          "direction": "out",
+          "events": [
+            {
+              "id": "click",
+              "handlerFlowId": "card-save",
+              "handlerActionId": "act-001",
+              "argumentMapping": {
+                "title": "@screen.card-form.item.title",
+                "kind": "@screen.card-form.item.kind",
+                "priority": "@screen.card-form.item.priority",
+                "branch": "@screen.card-form.item.branch"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
