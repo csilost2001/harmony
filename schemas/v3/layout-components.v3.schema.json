@@ -99,6 +99,19 @@
           "description": "link / button の遷移先画面 id。差し込み口 (`{{paramId}}`) も書ける。",
           "oneOf": [{ "$ref": "#/$defs/TemplatePlaceholder" }, { "$ref": "common.v3.schema.json#/$defs/EntityId" }]
         },
+        "params": {
+          "type": "object",
+          "description": "link / button の行き先の道の引数 (#1650。screen.v3 の LayoutNodeProps.params と同じ)。値に差し込み口 (`{{paramId}}`。例: `@item.{{who}}`) も書ける。",
+          "additionalProperties": { "type": "string", "minLength": 1 },
+          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$" }
+        },
+        "hideOn": {
+          "type": "array",
+          "description": "この幅のときは部品を出さない (#1650。screen.v3 の LayoutNodeProps.hideOn と同じ)。",
+          "items": { "type": "string", "enum": ["narrow", "medium", "wide"] },
+          "minItems": 1,
+          "uniqueItems": true
+        },
         "html": { "type": "string" },
         "src": { "type": "string" },
         "alt": { "type": "string" }

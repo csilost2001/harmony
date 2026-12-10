@@ -20,6 +20,7 @@ import {
 import { deriveAccessMatrix, type AccessPermission, type AccessRole } from "./accessMatrix.js";
 import { deriveScreenInputCases } from "./testViewpoints.js";
 import type { ResponseStream, ScreenStream } from "./screenStream.js";
+import type { RowLink } from "./screenNav.js";
 import { expandComponentNode, expandLayout, validateLayoutWithComponents, type LayoutComponentDef } from "./layoutComponents.js";
 import type { CheckSettings } from "./analysis/settings.js";
 import type { ExternalSpecSummary } from "./analysis/externalContract.js";
@@ -52,13 +53,14 @@ export interface DocScreenItem {
   pattern?: string;
   options?: Array<{ value: string; label: string }>;
   description?: string;
-  presentation?: { kind?: string; viewDefinitionId?: string; columns?: Array<{ id: string; label: string; path: string; type?: unknown }> };
-  events?: Array<{ id?: string; handlerFlowId?: string; handlerActionId?: string; description?: string }>;
-  binding?: { kind?: string; path?: string; ref?: { tableId?: string; columnId?: string } };
+  presentation?: { kind?: string; viewDefinitionId?: string; columns?: Array<{ id: string; label: string; path: string; type?: unknown }>; selection?: "none" | "single"; rowLink?: RowLink };
+  events?: Array<{ id?: string; handlerFlowId?: string; handlerActionId?: string; description?: string; argumentMapping?: Record<string, unknown> }>;
+  binding?: { kind?: string; path?: string; processFlowId?: string; ref?: { tableId?: string; columnId?: string } };
 }
 
 export interface DocScreen {
   id: string;
+  uuid?: string;
   name?: string;
   description?: string;
   kind?: string;

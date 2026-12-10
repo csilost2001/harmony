@@ -23,8 +23,8 @@ export const screenLayoutTools = [
       type: "object" as const,
       properties: {
         screenId: { type: "string", description: "画面 ID (kebab-case)" },
-        layout: { type: "object", description: "{ version: 1, nodes: LayoutNode[] }" },
-        items: { type: "array", description: "画面項目 (省略時は既存を保持)", items: { type: "object" } },
+        layout: { type: "object", description: "{ version: 1, nodes: LayoutNode[] }。link / button の props.params (行き先の道の :名前 に入れる値: 定数・@route.<名前>・@item.<画面項目>)・どの部品にも props.hideOn (narrow / medium / wide。その幅では出さない) (#1650)" },
+        items: { type: "array", description: "画面項目 (省略時は既存を保持)。一覧の presentation.selection (single で行を選べる。ボタンのイベントの argumentMapping は @screen.<画面>.item.<一覧>.selectedRow.<道> でその行の値を渡す)・presentation.rowLink { screenRef, params?: 名前 → @row.<道> など, column? }・絞り込みの入力は binding { kind: \"queryParam\", path: 読むアクションの入力の名前 } (#1650)", items: { type: "object" } },
         refreshIntervalSeconds: { type: ["integer", "null"], minimum: 1, description: "画面を開いている間、表示する値を読み直す間隔 (秒、1 以上)。null で取り除く。省略時は既存を保持 (#1635)" },
         stream: { type: ["object", "null"], description: "画面の流し (SSE) と出来事ごとの描き直し { processFlowId, actionId, on: [{ event, set?: [{ target, from }], reload? }], query?: { 名前: 定数 | @route.<名前> | @item.<画面項目> }, liveTarget?: つながっているかを渡す先, fallback?: { useRefreshInterval?, retryAfterSeconds? } }。null で取り除く。省略時は既存を保持 (#1635 の 2 段目)" },
       },

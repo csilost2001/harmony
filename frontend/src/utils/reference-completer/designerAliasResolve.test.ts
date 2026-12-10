@@ -198,3 +198,14 @@ describe("findDesignerAliases (#1322 Phase B-3b)", () => {
     expect(matches[0].resolution.kind).toBe("unresolved");
   });
 });
+
+describe("一覧で選んだ行 (#1650): @this.item.<一覧>.selectedRow.<道>", () => {
+  it("既存の @this.item の展開で、一覧の項目の selectedRow の道に解ける (@self は使わない)", () => {
+    const [m] = findDesignerAliases("@this.item.sessions.selectedRow.id", screenCtx);
+    expect(m.resolution).toEqual({ kind: "screenItem", screenId: screenCtx.screenId, itemId: "sessions", path: ["selectedRow", "id"] });
+  });
+  it("@self.row は screenItem の欄ではないので解けない (点検の self-row が書き方を示す)", () => {
+    const [m] = findDesignerAliases("@self.row.id", screenCtx);
+    expect(m.resolution.kind).toBe("unresolved");
+  });
+});

@@ -128,6 +128,13 @@ export const thisResolver: Resolver = {
 
     // Screen: @this.item.<itemId>
     if (kind === "screen") {
+      // @this.item.<一覧>.selectedRow (行を選べる一覧だけ。#1650)
+      const mRow = before.match(/@this\.item\.([\w-]+)\.(\w*)$/);
+      if (mRow) {
+        const list = (ctx.currentScreenItems ?? []).find((i) => i.id === mRow[1]);
+        if (!list?.selectable || !looseMatch("selectedRow", mRow[2])) return null;
+        return { phase: "active", resolverId: "this", prefix: mRow[2], candidates: [{ value: "selectedRow", label: "一覧で選んだ行", trailing: "." }], replaceLen: mRow[2].length };
+      }
       const mItem = before.match(/@this\.item\.([\w-]*)$/);
       if (mItem) {
         const prefix = mItem[1];

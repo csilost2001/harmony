@@ -20,6 +20,12 @@ interface ReferenceCompletionInputProps {
   popupLabel?: string;
   /** 式・条件の欄 (書き間違いの指摘と、平文の言い直しを出す) */
   expression?: boolean;
+  /** 入力欄の id (label の htmlFor 用) */
+  id?: string;
+  testId?: string;
+  /** 値の誤りを外から知らせる (書き間違いの指摘が無くても aria-invalid にする) */
+  invalid?: boolean;
+  autoFocus?: boolean;
 }
 
 /**
@@ -41,6 +47,10 @@ export function ReferenceCompletionInput({
   title,
   popupLabel,
   expression,
+  id,
+  testId,
+  invalid,
+  autoFocus,
 }: ReferenceCompletionInputProps) {
   const { inputRef, candidates, isOpen, safeIndex, pick, handlers, hints, preview, applyFix } = useReferenceCompletion<HTMLInputElement>({
     value,
@@ -64,7 +74,10 @@ export function ReferenceCompletionInput({
         title={title ?? COMPLETION_TITLE}
         autoComplete="off"
         disabled={disabled}
-        aria-invalid={hints.length > 0 ? true : undefined}
+        id={id}
+        data-testid={testId}
+        autoFocus={autoFocus}
+        aria-invalid={hints.length > 0 || invalid ? true : undefined}
         {...handlers}
       />
       {isOpen && <CompletionPopup candidates={candidates} activeIndex={safeIndex} onPick={pick} ariaLabel={popupLabel} />}

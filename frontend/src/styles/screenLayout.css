@@ -234,6 +234,11 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 .sld-num { max-width: 120px; }
 .sld-error-text { font-size: calc(11.5px * var(--hm-font-scale)); color: var(--hm-danger); }
 .sld-checks { display: flex; gap: 14px; font-size: calc(12.5px * var(--hm-font-scale)); }
+.sld-checks-wrap { flex-wrap: wrap; row-gap: 4px; }
+/* リンクの引数 (#1650) */
+.sld-param-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; align-items: center; margin-bottom: 4px; }
+.sld-param-row > .sld-hint { grid-column: 1 / -1; margin: 0; }
+.sld-param-name { font-size: calc(12px * var(--hm-font-scale)); min-width: 5em; }
 .sld-checks label { display: inline-flex; gap: 5px; align-items: center; }
 .sld-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .sld-chip {
@@ -396,6 +401,29 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 .sld-node:hover > .sld-node-tag, .sld-node.is-selected > .sld-node-tag { display: inline-flex; }
 .sld-node:has(.sld-node:hover) > .sld-node-tag { display: none; }
 .sld-node.is-selected:has(.sld-node:hover) > .sld-node-tag { display: inline-flex; }
+
+/* 一覧とリンクの印 (#1650): 幅ごとの出し分け・行の選択・行のリンク・リンクの引数。紙面の色 (--pv-*) で、部品の右上に常に出す */
+.sld-node-marks {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 1;
+  display: inline-flex;
+  gap: 2px;
+  pointer-events: auto;
+}
+.sld-node-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  border: 1px solid var(--pv-line-strong);
+  border-radius: 3px;
+  background: var(--pv-bg);
+  color: var(--pv-fg);
+  font-size: calc(10px * var(--hm-font-scale));
+  line-height: 14px;
+}
 
 .sld-drop-line {
   position: fixed;

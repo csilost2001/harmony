@@ -82,7 +82,8 @@ export interface CompletionContext {
   /** handlerActionId resolver: 対象 flow の id。 */
   handlerFlowId?: string;
   /** 現在編集中の画面の画面項目一覧 (@screen.<id>.item.<id> resolver 用、#1282)。 */
-  currentScreenItems?: { id: string; label?: string }[];
+  /** selectable: 行を選べる一覧 (presentation.selection = single)。後ろに selectedRow を補う (#1650) */
+  currentScreenItems?: { id: string; label?: string; selectable?: boolean }[];
   /** 現在編集中の画面の screenId (@screen.<id>.item.<id> resolver 用、#1282)。 */
   currentScreenId?: string;
   /**

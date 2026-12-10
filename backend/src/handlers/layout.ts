@@ -13,7 +13,7 @@
  */
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import {
-  screenStreamProblems, validateComponentDefs, validateLayoutWithComponents, walkLayout,
+  screenStreamProblems, screenNavProblems, type NavScreenLike, validateComponentDefs, validateLayoutWithComponents, walkLayout,
   type LayoutComponentDef, type LayoutNode, type ScreenLayout, type StreamFlowLike,
 } from "@harmony/shared";
 import {
@@ -35,6 +35,26 @@ async function screenIdsOf(root: string): Promise<Set<string> | undefined> {
   } catch { return undefined; }
 }
 
+/**
+ * 一覧の行のリンク・選択・リンクの引数・幅ごとの出し分けの点検 (#1650)。行き先の道を見るため、参照している画面だけ読む
+ */
+async function navIssues(screenId: string, entity: Record<string, unknown>, items: unknown[], layout: ScreenLayout | null, root: string): Promise<Array<{ severity: "warning" | "info"; code: string; message: string; nodeId?: string; itemId?: string; detail?: string }>> {
+  const refs = new Set<string>();
+  if (layout) walkLayout(layout.nodes as LayoutNode[], (n) => { const r = n.props?.screenRef; if (r && !r.startsWith("{{")) refs.add(r); });
+  for (const it of items) {
+    const rl = isRecord(it) && isRecord(it.presentation) && isRecord(it.presentation.rowLink) ? it.presentation.rowLink : null;
+    if (rl && typeof rl.screenRef === "string") refs.add(rl.screenRef);
+  }
+  const screens: Array<{ id: string; name?: string; path?: string }> = [{ id: screenId, path: typeof entity.path === "string" ? entity.path : undefined }];
+  for (const id of refs) {
+    if (id === screenId) continue;
+    const e = await readScreenEntity(id, root).catch(() => null);
+    if (isRecord(e)) screens.push({ id, name: typeof e.name === "string" ? e.name : undefined, path: typeof e.path === "string" ? e.path : undefined });
+  }
+  return screenNavProblems({ id: screenId, uuid: typeof entity.uuid === "string" ? entity.uuid : undefined, path: screens[0].path, items: items as NavScreenLike["items"], layout: layout ?? undefined }, screens)
+    .map((p) => ({ severity: p.severity, code: "screen-nav", detail: p.code, message: p.message, ...(p.nodeId ? { nodeId: p.nodeId } : {}), ...(p.itemId ? { itemId: p.itemId } : {}) }));
+}
+
 export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId) => {
   const a = args ?? {};
   const wsId = () => workspaceContextManager.getActivePath(sessionId);
@@ -47,7 +67,8 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       const items = Array.isArray(entity.items) ? entity.items : [];
       const layout = (entity.layout ?? null) as ScreenLayout | null;
       const defs = (await readLayoutComponents(root)).components as unknown as LayoutComponentDef[];
-      const issues = layout ? validateLayoutWithComponents(layout, items as Array<{ id: string }>, defs, await screenIdsOf(root)) : [];
+      const issues: Array<{ severity: "error" | "warning" | "info"; code?: string; message: string; nodeId?: string }> = layout ? validateLayoutWithComponents(layout, items as Array<{ id: string }>, defs, await screenIdsOf(root)) : [];
+      issues.push(...await navIssues(a.screenId, entity, items, layout, root));
       return json({ screenId: a.screenId, layout, items, issues, ...(entity.refreshIntervalSeconds !== undefined ? { refreshIntervalSeconds: entity.refreshIntervalSeconds } : {}), ...(entity.stream !== undefined ? { stream: entity.stream } : {}) });
     }
 
@@ -86,6 +107,7 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
           issues.push({ severity: p.severity, code: "stream", message: p.message });
         }
       }
+      if (isRecord(saved)) issues.push(...await navIssues(a.screenId, saved, items, layout as unknown as ScreenLayout, root));
       const counts = { error: 0, warning: 0, info: 0 };
       for (const i of issues) counts[i.severity]++;
       return json({ saved: true, screenId: a.screenId, counts, issues: issues.filter((i) => i.severity !== "info") });

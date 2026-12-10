@@ -9,7 +9,7 @@ import { measureSelection, type MeasureLabel } from "./layoutMeasure";
 import { sampleText, type PreviewState, type SampleMode } from "../../utils/sampleValues";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import DOMPurify from "dompurify";
-import { CONTAINER_TYPES, LAYOUT_NODE_LABELS, expandComponentNode, findParent, type LayoutComponentDef, type LayoutNode, type LayoutNodeType } from "@harmony/shared";
+import { CONTAINER_TYPES, LAYOUT_NODE_LABELS, WIDTH_CLASS_LABELS, expandComponentNode, findParent, type LayoutComponentDef, type LayoutNode, type LayoutNodeType } from "@harmony/shared";
 import type { ScreenItem } from "../../types/v3/screen-item";
 import { ROOT_ID, computeDropTarget, getDragPayload, setDragPayload, DND_MIME, type DropTarget, type DragPayload } from "./layoutDnd";
 import { inlineTarget } from "./layoutInline";
@@ -423,10 +423,30 @@ function NodeView({ node, parentType, frozen = false }: { node: LayoutNode; pare
       {...longPress}
     >
       <span className="sld-node-tag">{LAYOUT_NODE_LABELS[node.type]}<code>{node.id}</code></span>
+      <NodeMarks node={node} item={node.itemRef ? itemsById.get(node.itemRef) : undefined} />
       {body}
       {editing && <InlineEditor node={node} />}
       {editable && node.type === "column" && <ColumnHandle node={node} />}
     </div>
+  );
+}
+
+// ── 一覧とリンクの印 (#1650) ────────────────────────────────────────────────
+
+/** 紙面の部品の右上に、幅ごとの出し分け・行の選択・行のリンク・リンクの引数の印を出す (どの部品がスマホで隠れるかを見渡せるように) */
+function NodeMarks({ node, item }: { node: LayoutNode; item: ScreenItem | undefined }) {
+  const marks: Array<{ key: string; icon: string; title: string; text?: string }> = [];
+  const hide = node.props?.hideOn ?? [];
+  if (hide.length) marks.push({ key: "hide", icon: "bi-eye-slash", title: `この幅では出さない: ${hide.map((w) => WIDTH_CLASS_LABELS[w]).join("・")}`, text: hide.map((w) => WIDTH_CLASS_LABELS[w].slice(0, 1)).join("") });
+  if (node.props?.params && Object.keys(node.props.params).length) marks.push({ key: "params", icon: "bi-signpost", title: `リンクの引数: ${Object.entries(node.props.params).map(([k, v]) => `${k}=${v}`).join(" / ")}` });
+  const pr = item?.presentation;
+  if (pr?.selection === "single") marks.push({ key: "sel", icon: "bi-check2-square", title: "行を選べる一覧" });
+  if (pr?.rowLink) marks.push({ key: "rowlink", icon: "bi-box-arrow-up-right", title: `行のリンク → ${pr.rowLink.screenRef}` });
+  if (!marks.length) return null;
+  return (
+    <span className="sld-node-marks" data-testid={`layout-node-marks-${node.id}`}>
+      {marks.map((m) => <span key={m.key} className="sld-node-mark" title={m.title} aria-label={m.title} data-mark={m.key}><i className={`bi ${m.icon}`} aria-hidden="true" />{m.text}</span>)}
+    </span>
   );
 }
 

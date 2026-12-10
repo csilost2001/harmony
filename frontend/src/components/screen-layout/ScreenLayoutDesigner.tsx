@@ -11,7 +11,7 @@ import { PREVIEW_STATE_LABELS, SAMPLE_MODE_LABELS, type PreviewState, type Sampl
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  autoPlaceItems, designToLayout, detachComponentNode, findNode, findParent, removeNode, updateNode, validateLayoutWithComponents, walkLayout,
+  autoPlaceItems, designToLayout, detachComponentNode, findNode, findParent, removeNode, updateNode, validateLayoutWithComponents, walkLayout, screenNavProblems, type NavScreenLike, type LayoutIssue,
   type LayoutComponentDef,
 } from "@harmony/shared";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
@@ -207,7 +207,20 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
   const selected = selectedId ? findNode(nodes, selectedId) : null;
   // 遷移先の画面一覧を読み込むまでは遷移先の存在確認をしない (読み込み前に警告が出ないように)
   const screenIds = useMemo(() => (screens.length ? new Set(screens.map((s) => s.id)) : undefined), [screens]);
-  const issues = useMemo(() => validateLayoutWithComponents(doc?.layout, items, components, screenIds), [doc?.layout, items, components, screenIds]);
+  const issues = useMemo(() => {
+    const base = validateLayoutWithComponents(doc?.layout, items, components, screenIds);
+    if (!screens.length || !doc) return base;
+    // 一覧の行のリンク・選択・リンクの引数・幅ごとの出し分け (#1650)。行き先の道は画面の一覧の path で見る
+    const self = screens.find((s) => s.id === screenId);
+    const nav = screenNavProblems({ id: screenId, uuid: (doc as { uuid?: unknown }).uuid as string | undefined, path: self?.path, items: items as unknown as NavScreenLike["items"], layout: doc.layout }, screens);
+    // 一覧 (画面項目) の指摘は、その項目を置いた部品に結びつける (部品の印と右の欄に出すため)
+    const nodeOfItem = new Map<string, string>();
+    walkLayout(doc.layout?.nodes ?? [], (n) => { if (n.itemRef && !nodeOfItem.has(n.itemRef)) nodeOfItem.set(n.itemRef, n.id); });
+    return [...base, ...nav.map((p): LayoutIssue => {
+      const nodeId = p.nodeId ?? (p.itemId ? nodeOfItem.get(p.itemId) : undefined);
+      return { severity: p.severity, code: "screen-nav", message: p.message, ...(nodeId ? { nodeId } : {}), ...(p.itemId ? { itemId: p.itemId } : {}) };
+    })];
+  }, [doc, items, components, screenIds, screens, screenId]);
   const issuesByNode = useMemo(() => {
     const m = new Map<string, "error" | "warning">();
     for (const i of issues) if (i.nodeId && i.severity !== "info" && m.get(i.nodeId) !== "error") m.set(i.nodeId, i.severity as "error" | "warning");

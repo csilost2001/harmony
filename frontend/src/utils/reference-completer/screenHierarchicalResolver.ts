@@ -17,6 +17,14 @@ export const screenHierarchicalResolver: Resolver = {
   match(value: string, cursorPos: number, ctx: CompletionContext): CompletionState | null {
     const before = value.slice(0, cursorPos);
 
+    // @screen.<この画面>.item.<一覧>.selectedRow 補完 (行を選べる一覧だけ。#1650)
+    const mRow = before.match(/@screen\.([\w-]+)\.item\.([\w-]+)\.(\w*)$/);
+    if (mRow) {
+      const list = mRow[1] === ctx.currentScreenId ? (ctx.currentScreenItems ?? []).find((i) => i.id === mRow[2]) : undefined;
+      const candidates = list?.selectable && looseMatch("selectedRow", mRow[3]) ? [{ value: "selectedRow", label: "一覧で選んだ行", trailing: "." }] : [];
+      return { phase: "active", resolverId: "screenHierarchical", prefix: mRow[3], candidates, replaceLen: mRow[3].length };
+    }
+
     // Phase 2: @screen.<screenId>.item.<itemId> 補完
     const m2 = before.match(/@screen\.([\w-]+)\.item\.([\w-]*)$/);
     if (m2) {

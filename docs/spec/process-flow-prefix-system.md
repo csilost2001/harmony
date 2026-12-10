@@ -206,6 +206,8 @@ severity は maturity 連動 (`committed`=error / `draft`/`provisional`=warning)
 | Sequence 編集 | `@seq.<currentSequenceId>` | `@this.startValue` / `@this.physicalName` (collection 無し、flat 構造) | resolver: ✅、bind: ⏳ (同上) |
 | PageLayout 編集 | `@layout.<currentPageLayoutId>` | `@this.region.<name>` (schema field `regions`) | resolver: ✅、bind: ⏳ (同上) |
 
+一覧で選んだ行 (#1650) は `@self` ではない: ボタンのイベントからは `@this.item.<一覧>.selectedRow.<道>` (展開後 `@screen.<画面>.item.<一覧>.selectedRow.<道>`) と一覧を名指して書く。`@self.row` は screenItem の欄ではなく、展開できない (screen-layout.md §6.4)。
+
 実装範囲 (#1308 完了時点):
 
 - **resolver 層**: 全 7 kind に対応 (Phase B で `thisResolver.ts` の `screen only` guard 解除、kind 別 top-level fields table + ProcessFlow `@this.action.<id>` 補完を追加)
