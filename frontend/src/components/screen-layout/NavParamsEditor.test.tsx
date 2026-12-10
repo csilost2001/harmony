@@ -70,4 +70,14 @@ describe("リンクの引数の欄 (#1650)", () => {
     fireEvent.click(screen.getByRole("button", { name: "引数 tab を消す" }));
     expect(screen.queryByTestId("t-param-tab")).toBeNull();
   });
+
+  it("引数の欄で @item.<一覧>.selectedRow を補完する (行を選べる一覧だけ)", () => {
+    const items = [{ id: "sessions", selectable: true }, { id: "name" }];
+    render(<NavParamsEditor idPrefix="t" targetPath="/sessions/:id" params={{ id: "@item.sessions." }} items={items} editable onChange={() => undefined} />);
+    const input = screen.getByTestId("t-param-id") as HTMLInputElement;
+    fireEvent.focus(input);
+    input.setSelectionRange(input.value.length, input.value.length);
+    fireEvent.select(input);
+    expect(screen.getByRole("option", { name: /一覧で選んだ行/ })).toBeTruthy();
+  });
 });

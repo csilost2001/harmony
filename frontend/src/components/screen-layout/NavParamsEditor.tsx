@@ -3,9 +3,13 @@
  * 一覧の行のリンク (presentation.rowLink.params) で使う。行き先の道の引数を先に並べ、ほかの名前 (問い合わせの文字列) も足せる。
  * 値は定数・@route.<この画面の経路の名前>・@item.<画面項目>・(行のリンクだけ) @row.<行の中の道>。仕様: docs/spec/screen-layout.md §6.4
  */
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { requiredPathParams, screenPathParamSpecs } from "@harmony/shared";
 import { isPlainEnter } from "../../utils/imeKeys";
+import { ReferenceCompletionInput } from "../common/ReferenceCompletionInput";
+import { screenParamItemResolver } from "../../utils/reference-completer/screenParamItemResolver";
+
+const RESOLVERS = [screenParamItemResolver];
 
 export interface NavParamsEditorProps {
   idPrefix: string;
@@ -19,6 +23,8 @@ export interface NavParamsEditorProps {
   forRow?: boolean;
   /** commit=false は入力中 (undo 履歴に積まない) */
   onChange: (next: Record<string, string> | undefined, commit: boolean) => void;
+  /** この画面の画面項目 (@item.<id> と、行を選べる一覧の @item.<一覧>.selectedRow を補完する) */
+  items?: ReadonlyArray<{ id: string; label?: string; selectable?: boolean }>;
 }
 
 const clean = (p: Record<string, string>): Record<string, string> | undefined => {
@@ -26,7 +32,7 @@ const clean = (p: Record<string, string>): Record<string, string> | undefined =>
   return Object.keys(out).length ? out : undefined;
 };
 
-export function NavParamsEditor({ idPrefix, targetPath, screenPath, params, editable, forRow, onChange }: NavParamsEditorProps) {
+export function NavParamsEditor({ idPrefix, targetPath, screenPath, params, editable, forRow, onChange, items }: NavParamsEditorProps) {
   const specs = screenPathParamSpecs(targetPath);
   const pathNames = specs.map((x) => x.name);
   // この画面の経路の省けない引数は、同じ名前の行き先の引数へ暗に渡る (点検と同じ決まり)
@@ -37,7 +43,7 @@ export function NavParamsEditor({ idPrefix, targetPath, screenPath, params, edit
   const names = [...pathNames, ...Object.keys(cur).filter((k) => !pathNames.includes(k)), ...pending.filter((k) => !pathNames.includes(k) && !Object.hasOwn(cur, k))];
   const [newName, setNewName] = useState("");
   const [focusName, setFocusName] = useState<string | null>(null);
-  const focusRef = useCallback((el: HTMLInputElement | null) => { if (el) { el.focus(); setFocusName(null); } }, []);
+  const ctx = { currentScreenItems: (items ?? []).map((i) => ({ id: i.id, label: i.label, selectable: i.selectable })) };
   const remove = (k: string) => {
     setPending((ps) => ps.filter((x) => x !== k));
     if (!Object.hasOwn(cur, k)) return;
@@ -64,15 +70,15 @@ export function NavParamsEditor({ idPrefix, targetPath, screenPath, params, edit
         return (
           <div key={n} className="sld-param-row">
             <label className="sld-mono sld-param-name" htmlFor={`${idPrefix}-param-${n}`}>{spec ? `:${n}${spec.optional ? "?" : ""}` : `?${n}`}</label>
-            <input id={`${idPrefix}-param-${n}`} ref={focusName === n ? focusRef : undefined} className="sld-input sld-mono" value={cur[n] ?? ""} disabled={!editable} placeholder={ph}
-              aria-invalid={missing || undefined} data-testid={`${idPrefix}-param-${n}`}
-              // 空にした値は、その場で取り除く (保存がいつ来ても、空の値を原本に書かない)
-              onChange={(e) => {
-                // 問い合わせの名前は、値を空にしても欄を残す (原本からは消えるが、打ち直せるように。消すのは ×)
-                if (!spec && !e.target.value.trim()) setPending((ps) => (ps.includes(n) ? ps : [...ps, n]));
-                onChange(clean({ ...cur, [n]: e.target.value }), false);
+            <ReferenceCompletionInput id={`${idPrefix}-param-${n}`} testId={`${idPrefix}-param-${n}`} autoFocus={focusName === n}
+              className="sld-input sld-mono" value={cur[n] ?? ""} disabled={!editable} placeholder={ph} invalid={missing}
+              resolvers={RESOLVERS} ctx={ctx} popupLabel="引数の値の候補"
+              // 空にした値は、その場で取り除く (保存がいつ来ても、空の値を原本に書かない)。問い合わせの名前は、値を空にしても欄を残す (消すのは ×)
+              onValueChange={(val) => {
+                if (!spec && !val.trim()) setPending((ps) => (ps.includes(n) ? ps : [...ps, n]));
+                onChange(clean({ ...cur, [n]: val }), false);
               }}
-              onBlur={() => onChange(clean(cur), true)} />
+              onCommit={() => { setFocusName(null); onChange(clean(cur), true); }} />
             {!spec && <button type="button" className="sld-icon-btn danger" disabled={!editable} title="引数を消す" aria-label={`引数 ${n} を消す`} onClick={() => remove(n)}><i className="bi bi-x" /></button>}
             {missing && <p className="sld-hint sld-hint-error" role="alert">「{n}」に渡す値がありません (行き先の道に要ります)</p>}
           </div>

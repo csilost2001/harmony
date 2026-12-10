@@ -12,6 +12,7 @@ import { isPlainEnter } from "../../utils/imeKeys";
 import { showToast } from "../../utils/toast";
 import { ScreenStreamEditor } from "./ScreenStreamEditor";
 import { NavParamsEditor } from "./NavParamsEditor";
+import { queryHintKind } from "./layoutQueryHint";
 
 export interface LayoutInspectorProps {
   editable: boolean;
@@ -338,7 +339,7 @@ function NodePanel(props: LayoutInspectorProps & { node: LayoutNode }) {
           </Row>
           {p.screenRef && !p.screenRef.startsWith("{{") && (
             <NavParamsEditor idPrefix="layout-link" targetPath={props.screens.find((s) => s.id === p.screenRef)?.path} screenPath={props.screenPath}
-              params={p.params} editable={editable} onChange={(v, commit) => setProp("params", v, commit)} />
+              params={p.params} editable={editable} items={navItems(props.items)} onChange={(v, commit) => setProp("params", v, commit)} />
           )}
         </>
       )}
@@ -365,7 +366,7 @@ function NodePanel(props: LayoutInspectorProps & { node: LayoutNode }) {
         </Row>
       )}
 
-      {item && !props.hideItemEditor && <ItemEditor key={item.id as string} item={item} editable={editable} onItemChange={onItemChange} onCommit={onCommit} isTable={node.type === "table"} screens={screens} screenPath={props.screenPath} />}
+      {item && !props.hideItemEditor && <ItemEditor key={item.id as string} item={item} editable={editable} onItemChange={onItemChange} onCommit={onCommit} isTable={node.type === "table"} screens={screens} screenPath={props.screenPath} nodeId={node.id} nodes={props.nodes} allItems={props.items} />}
 
       {props.onRegisterComponent && node.type !== "component" && node.type !== "column" && node.type !== "tab" && (
         <div className="sld-row">
@@ -449,11 +450,16 @@ function ComponentArgsPanel({ node, def, items, screens, editable, onSetArg, onE
   );
 }
 
-function ItemEditor({ item, editable, onItemChange, onCommit, isTable, screens, screenPath }: {
+/** リンクの引数の欄の補完に渡す画面項目 (行を選べる一覧には selectedRow を補う) */
+const navItems = (items: ScreenItem[]) => items.map((i) => ({ id: i.id as string, label: i.label as string | undefined, selectable: i.presentation?.selection === "single" }));
+
+function ItemEditor({ item, editable, onItemChange, onCommit, isTable, screens, screenPath, nodeId, nodes, allItems }: {
   item: ScreenItem; editable: boolean; isTable: boolean; screens: Array<{ id: string; name: string; path?: string }>; screenPath?: string;
+  nodeId: string; nodes: LayoutNode[]; allItems: ScreenItem[];
   onItemChange: LayoutInspectorProps["onItemChange"]; onCommit: () => void;
 }) {
   const id = item.id as string;
+  const queryHint = queryHintKind(item as { binding?: { kind?: string } }, nodeId, nodes, allItems as Array<{ id: string; binding?: { kind?: string } }>);
   const set = <K extends keyof ScreenItem>(k: K, v: ScreenItem[K] | undefined, commit = true) =>
     onItemChange(id, (i) => { const next = { ...i }; if (v === undefined || (v as unknown) === "") delete next[k]; else next[k] = v; return next; }, commit);
   const primitive = typeof item.type === "string" ? item.type : "";
@@ -510,10 +516,10 @@ function ItemEditor({ item, editable, onItemChange, onCommit, isTable, screens, 
               <p className="sld-hint">入れると、この欄の値を ?名前=値 で URL に持ち、画面を開いたときに読むアクションの同じ名前の入力に渡します (一覧の絞り込み)。</p>
             </Row>
           )}
-          {item.binding && item.binding.kind !== "queryParam" && (
-            // 既に別の結びつき (form など) の項目。入力の項目には値の結びつきの欄が無いので、ここで付け替えられるようにする (#1650。元に戻すで戻せる)
+          {queryHint && (
+            // 検索条件の中の項目か、同じ画面に絞り込みが既にあるときだけ出す。経路・セッションの結びつきは対象外 (#1650。layoutQueryHint.ts)
             <div className="sld-row" data-testid="sld-item-query-hint">
-              <p className="sld-hint">この項目は値の結びつき ({String(item.binding.kind)}) を持つため、一覧の絞り込みになっていません。絞り込みにすると、結びつきを「問い合わせ」(queryParam。名前は項目の ID) に付け替えます。</p>
+              <p className="sld-hint">一覧の絞り込みに使うときは、下のボタンで Binding 設定を「問い合わせ」(queryParam。名前は項目の ID) に付け替えます (いまの Binding 設定: {queryHint})。付け替えると、いまの Binding 設定の path・formatHint などは消えます (元に戻すで戻せます)。</p>
               <button type="button" className="sld-btn" disabled={!editable} data-testid="sld-item-query-apply"
                 onClick={() => set("binding", { kind: "queryParam", path: item.id } as ScreenItem["binding"])}>
                 <i className="bi bi-funnel" /> 一覧の絞り込みにする
@@ -535,7 +541,7 @@ function ItemEditor({ item, editable, onItemChange, onCommit, isTable, screens, 
         </>
       )}
       {isTable && <ColumnsEditor item={item} editable={editable} onItemChange={onItemChange} />}
-      {isTable && <RowNavEditor item={item} editable={editable} onItemChange={onItemChange} screens={screens} screenPath={screenPath} />}
+      {isTable && <RowNavEditor item={item} editable={editable} onItemChange={onItemChange} screens={screens} screenPath={screenPath} allItems={allItems} />}
       <Row label="補足説明 (入力欄の下に表示)" htmlFor="sld-item-help"><TextInput id="sld-item-help" value={(item.helperText as string) ?? ""} disabled={!editable} onLive={(v) => set("helperText", v as ScreenItem["helperText"], false)} onDone={onCommit} /></Row>
       <Row label="説明 (設計書用)" htmlFor="sld-item-desc"><TextInput id="sld-item-desc" multiline value={(item.description as string) ?? ""} disabled={!editable} onLive={(v) => set("description", v as ScreenItem["description"], false)} onDone={onCommit} /></Row>
     </div>
@@ -577,8 +583,8 @@ function ColumnsEditor({ item, editable, onItemChange }: { item: ScreenItem; edi
 }
 
 /** 一覧の行の選択と行のリンク (#1650。presentation.selection / rowLink) */
-function RowNavEditor({ item, editable, onItemChange, screens, screenPath }: {
-  item: ScreenItem; editable: boolean; onItemChange: LayoutInspectorProps["onItemChange"]; screens: Array<{ id: string; name: string; path?: string }>; screenPath?: string;
+function RowNavEditor({ item, editable, onItemChange, screens, screenPath, allItems }: {
+  item: ScreenItem; editable: boolean; onItemChange: LayoutInspectorProps["onItemChange"]; screens: Array<{ id: string; name: string; path?: string }>; screenPath?: string; allItems: ScreenItem[];
 }) {
   const id = item.id as string;
   const pr = item.presentation;
@@ -622,7 +628,7 @@ function RowNavEditor({ item, editable, onItemChange, screens, screenPath }: {
             </Row>
           )}
           <NavParamsEditor idPrefix="layout-row-link" forRow targetPath={screens.find((s) => s.id === rl.screenRef)?.path} screenPath={screenPath}
-            params={rl.params} editable={editable}
+            params={rl.params} editable={editable} items={navItems(allItems)}
             onChange={(v, commit) => setPr((p) => { const r = { ...p.rowLink! }; if (v) r.params = v; else delete r.params; return { ...p, rowLink: r }; }, commit)} />
         </>
       )}
