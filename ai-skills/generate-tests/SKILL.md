@@ -684,7 +684,11 @@ ProcessFlow:
     // 対照: 壊さない入力なら 1 件入る (探し方の誤りや手前の失敗で 0 件になったのではないこと)
     const ok = await request(...).post(...).send({ <同じ条件の壊さない入力> });
     expect(ok.status).toBe(<successStatus>);
-    expect(await prisma.<MainModel>.findMany({ where: { <identifierFilter> } })).toHaveLength(1);
+    const inserted = await prisma.<MainModel>.findMany({ where: { <identifierFilter> } });
+    for (const row of inserted) {
+      createdIds['<physicalName>'] = [...(createdIds['<physicalName>'] ?? []), Number(row.id)];
+    }
+    expect(inserted).toHaveLength(1);
   });
 ```
 
@@ -718,7 +722,8 @@ ProcessFlow:
    *   runIf=true: tag.id が未指定 → name で既存タグを検索
    */
   it('#N runIf=true: <条件説明> のケース', async () => {
-    // step が書く行・値が「できる・変わる」ことを見る (番号だけで終わらせない)
+    // step が行を書くときは件数、書かないとき (SELECT など) は値の変化を見る (番号だけで終わらせない)。
+    // 下は行を書く step の例
     const countBefore = await prisma.<Model>.count({ where: <filter> });
     const res = await request(...).post(...).send({ <runIf が true の入力> });
     expect(res.status).toBe(<successStatus>);
@@ -911,10 +916,14 @@ ProcessFlow:
     // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
     expect(remainingRows).toHaveLength(0);
 
-    // 対照: 壊さない入力なら 1 件入る。入った行は createdIds に登録する
+    // 対照: 壊さない入力なら 1 件入る (入った行も後片付けに登録する)
     const ok = await request(...).post(...).send({ <同じ条件の壊さない入力> });
     expect(ok.status).toBe(<successStatus>);
-    expect(await prisma.<beginTableModel>.findMany({ where: { <uniqueIdentifierFilter> } })).toHaveLength(1);
+    const inserted = await prisma.<beginTableModel>.findMany({ where: { <uniqueIdentifierFilter> } });
+    for (const row of inserted) {
+      createdIds['<beginTablePhysical>'] = [...(createdIds['<beginTablePhysical>'] ?? []), Number(row.id)];
+    }
+    expect(inserted).toHaveLength(1);
   });
 ```
 
@@ -1016,9 +1025,11 @@ ProcessFlow:
 
   // シナリオ B: 複数行の場合も許容
   it('#N affectedRowsCheck(log): 複数行でも <successStatus> が返る (想定範囲外だが log のみ)', async () => {
+    const countBefore = await prisma.<Model>.count({ where: <multiRowFilter> });
     const res = await request(...).post(...).send({ <multiRowPayload> });
     expect(res.status).toBe(<successStatus>);
-    expect(await prisma.<Model>.count({ where: <multiRowFilter> })).toBeGreaterThan(1);   // 本当に複数行だった
+    const countAfter = await prisma.<Model>.count({ where: <multiRowFilter> });
+    expect(countAfter - countBefore).toBeGreaterThan(1);   // この要求で本当に複数行だった (前からある行では成り立たせない)
   });
 ```
 

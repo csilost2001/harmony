@@ -439,7 +439,7 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
     // エラーが返ることを確認
     expect(res.status).toBe(${HTTP_STATUS_ERROR});
 
-    // TX 実装状況の文書化: ${TABLE_MAIN} 行が残っているかを確認
+    // TX の巻き戻し確認: ${TABLE_MAIN} 行が残っていないこと
     const remainingRows = await prisma.${mainModelPrisma}.findMany({
       where: { ${REQUIRED_FIELD_1}: '${TEST_VALUE_TX}' },
       orderBy: { createdAt: 'desc' },

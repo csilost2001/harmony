@@ -164,15 +164,19 @@ const StubPostsListPage: React.FC = () => {
   const [posts, setPosts] = React.useState<typeof mockPosts>([]);
   const [availableTags] = React.useState([{ id: 1, name: 'タグ1', slug: 'tag-1', color: '#ff0000' }]);
   const [totalCount, setTotalCount] = React.useState<number>(0);
+  const [loadError, setLoadError] = React.useState(false);
 
   React.useEffect(() => {
     fetch('/api/posts/search')
-      .then(r => r.json())
+      .then(r => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json();
+      })
       .then(data => {
         setPosts(data.items ?? []);
         setTotalCount(data.total ?? 0);
       })
-      .catch(() => {});
+      .catch(() => setLoadError(true));
   }, []);
 
   return (
@@ -215,6 +219,9 @@ const StubPostsListPage: React.FC = () => {
         <option value="published">公開</option>
         <option value="draft">下書き</option>
       </select>
+
+      {/* PLACEHOLDER: 読み込みの失敗の表示 (画面項目には無い。実装の testid に合わせる) */}
+      {loadError && <p data-testid="error-message">読み込みに失敗しました</p>}
 
       {/* Spec: Screen post-list-screen item:posts direction=output type=array valueFrom.kind=flowVariable */}
       <ul data-testid="posts">
@@ -450,11 +457,8 @@ describe('投稿一覧コンポーネント', () => {
      *   API エラー時の挙動 (msw で 500 を返す)
      */
     it('#16 GET /api/posts/search が 500 を返しても posts エリアは表示される', async () => {
-      // posts の枠は呼ぶ前からあるので、500 が返ったあとに見る
-      let responded = false;
       server.use(
         http.get('*/api/posts/search', () => {
-          responded = true;
           return new HttpResponse(null, { status: 500 });
         }),
       );
@@ -462,8 +466,8 @@ describe('投稿一覧コンポーネント', () => {
       renderWithProviders(<StubPostsListPage />);
 
       // エラー時は posts が空のまま表示される (クラッシュしないこと)
-      await waitFor(() => expect(responded).toBe(true));
-      await new Promise((r) => setTimeout(r, 50));   // 応答を受けた後の描画を待つ
+      // posts の枠は呼ぶ前からあるので、500 のあとの表示が出るのを待ってから見る
+      await waitFor(() => expect(screen.getByTestId('error-message')).toBeInTheDocument());
       expect(screen.getByTestId('posts')).toBeInTheDocument();
     });
 

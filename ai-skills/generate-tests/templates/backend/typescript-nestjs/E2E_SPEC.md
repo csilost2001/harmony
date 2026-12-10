@@ -646,7 +646,8 @@ it(`#N TX: affectedRowsCheck 0 行 (${AFFECTED_ERROR_CODE}) → ${AFFECTED_HTTP_
  * 0 行条件でも成功の番号が返り、後ろの処理まで進むことを確かめる。
  */
 it(`#N affectedRowsCheck(log): 0 行条件でも ${SUCCESS_STATUS} が返る (エラーにならない)`, async () => {
-  const duplicate = { ${DUPLICATE_FIELD}: '${EXISTING_DUPLICATE_VALUE}' };
+  // 同じ値を指すが、DB の列名と要求の項目名は別の PLACEHOLDER (名前が違うことがある)
+  const duplicate = { ${DUPLICATE_COLUMN}: '${EXISTING_DUPLICATE_VALUE}' };
   // 0 行になる条件が本当にあること
   expect(await prisma.${childModelPrisma}.count({ where: duplicate })).toBe(1);
 
@@ -656,7 +657,7 @@ it(`#N affectedRowsCheck(log): 0 行条件でも ${SUCCESS_STATUS} が返る (�
     .send({
       ${REQUIRED_FIELD_1}: '${TEST_VALUE_LOG_AFFECTED}',
       ${REQUIRED_FIELD_2}: '${TEST_VALUE_2}',
-      ...duplicate,  // 既存と重複 (INSERT → 0 行)
+      ${DUPLICATE_REQUEST_FIELD}: '${EXISTING_DUPLICATE_VALUE}',  // 既存と重複 (INSERT → 0 行)
     });
 
   expect(res.status).toBe(${SUCCESS_STATUS});   // 4xx では通さない
