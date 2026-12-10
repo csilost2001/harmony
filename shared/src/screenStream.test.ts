@@ -80,7 +80,7 @@ describe("流しの形の足し (#1673)", () => {
     for (const w of ["問い合わせの名前「a b」", "問い合わせ「id」の値", "出来事「run」が、流す出来事 (events) にありません", "読む表 (tableId) がありません", "見る列 (watchColumns) がありません", "読む間隔 (intervalSeconds)", "閉じる条件 (closeOnChange)"]) expect(out, w).toContain(w);
   });
   it("画面: 問い合わせの値 (@route は画面の経路に・@item は画面項目に・ほかの @ は使えない)、liveTarget の先", () => {
-    const flows = [{ meta: { id: "f" }, actions: [{ id: "s", httpRoute: { path: "/api/runs/:id/stream" }, responses: [{ stream: { relay } }] }] }];
+    const flows = [{ meta: { id: "f" }, actions: [{ id: "s", httpRoute: { path: "/api/runs/:id/stream" }, inputs: ["ansi", "id", "s", "a", "b", "c"].map((name) => ({ name })), responses: [{ stream: { relay } }] }] }];
     const targets = new Set(["console", "status"]);
     const base = { processFlowId: "f", actionId: "s", on: [{ event: "bye", reload: true }] };
     const msgs = (st: unknown) => screenStreamProblems(st, flows, targets, { hasRefreshInterval: true, screenPath: "/runs/:id" }).map((p) => `${p.severity}:${p.message}`);
@@ -112,6 +112,9 @@ describe("流しの形の足し: レビューの直し (#1673)", () => {
     const msgs = (st: unknown) => screenStreamProblems(st, flows, new Set(["item1", "node1"]), { hasRefreshInterval: true, itemIds: new Set(["item1"]) }).map((p) => p.message).join("\n");
     expect(msgs({ ...base, query: { ansi: "1" } })).toBe("");
     expect(msgs({ ...base, query: { other: "1" } })).toContain("「other」を、つなぐアクションの入力 (inputs) が受け取りません");
+    // 入力の無いアクションも、空の入力として照らす
+    const noInputs = [{ meta: { id: "f" }, actions: [{ id: "s", httpRoute: { path: "/x" }, responses: [{ stream: { relay } }] }] }];
+    expect(screenStreamProblems({ ...base, query: { ansi: "1" } }, noInputs, new Set(), { hasRefreshInterval: true }).map((p) => p.message).join()).toContain("受け取りません");
     expect(msgs({ ...base, query: { ansi: "@item.node1" } })).toContain("@item.node1 の画面項目がありません");
   });
 });
