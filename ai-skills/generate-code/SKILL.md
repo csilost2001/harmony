@@ -1079,6 +1079,8 @@ Spring Boot 出力には **必ず** Maven Wrapper を verbatim コピー同梱�
   prisma/schema.prisma                   (表の範囲は PRISMA_SCHEMA.md「生成する表の範囲」→ model。provider は techStack.database.type)
   src/prisma/prisma.service.ts           (PrismaClient を継承した @Injectable)
   src/prisma/prisma.module.ts            (@Global の Module。AppModule で 1 回 import)
+  prisma/seed.ts                         (seed-data があるときだけ。package.json に db:seed と tsx。Step 3-G・SEED.md)
+  prisma/migrations/<NNNN_名前>/migration.sql  (版を持つときだけ。足すだけで、書き換えない。Step 3-G・MIGRATION.md)
   #   orm: typeorm — ENTITY.md。prisma/ と src/prisma/ は出さない
   entity/<tableName>.entity.ts           (表の範囲は schema.prisma の model と同じ → TypeORM Entity)
   src/database/typeorm.config.ts         (TypeOrmModule.forRootAsync の設定と、全 Entity の列挙。AppModule で 1 回 import)
@@ -1888,6 +1890,28 @@ ProcessFlow に `externalSystem` の工程か `eventSubscribe` の工程があ�
 
 Java Spring Boot は、写し方の表 (Step 3-A) の方針だけで、見本と試験はまだ無い。Java で生成するときは、そのことを最終レポートに書く。
 
+## Step 3-G: 表の版 (移行) と初期データ (#1651)
+
+表の定義から `schema.prisma` / Entity / DDL を作っただけでは、**行がある DB の形は変えられず、最初に要る行も入らない**。次の 2 つを行う。
+
+### 移行の版
+
+| 状況 | すること |
+|---|---|
+| `prisma/migrations/` (Java は `db/migration/`) が無く、DB の中身を捨ててよい | 版は作らない (`db push` のまま)。最終レポートに「版は持っていない。消えては困る DB を作る前に切り替える」と書く |
+| 版が無いが、本番・共有の DB を作る (または既にある) | 最初の版を作る。`db push` で作った DB があれば baseline する |
+| 版がある出力先で、表が変わった | **版を足す**。`schema.prisma` の更新だけで終わらせない。流し済みの版は書き換えない |
+
+手順の正本: [`templates/backend/typescript-nestjs/MIGRATION.md`](templates/backend/typescript-nestjs/MIGRATION.md) (改名・値の移し替え・CHECK / 部分索引 / trigger のように、**道具の出す SQL に任せない範囲**と、版を足したあとの確かめ) / Java は [`templates/backend/java-spring-boot/MIGRATION.md`](templates/backend/java-spring-boot/MIGRATION.md)。
+
+### 初期データ
+
+汎用定義 `seed-data` があり、その `tableId` が生成する表の範囲に入るなら、何度流しても同じ結果になる流し込みを作る (TypeScript は `prisma/seed.ts` と `npm run db:seed`)。範囲に入らない表の seed-data は、表を範囲に足すかを利用者に確かめる (設定の目録のように、`@setting.*` が読む表は足す)。値は `npm run export:seed` を元にする。正本: [`templates/backend/typescript-nestjs/SEED.md`](templates/backend/typescript-nestjs/SEED.md)。
+
+### 画面の e2e
+
+画面と処理フローの両方を生成したら、実際のブラウザで主な流れを通す e2e は `/generate-tests --scenario` / `--scenario-name` で作る。DB・backend・web を試験が自分で立てる手順は [`ai-skills/generate-tests/templates/e2e/playwright/SETUP.md`](../generate-tests/templates/e2e/playwright/SETUP.md)。生成していないときは、最終レポートに「画面の e2e は未生成」と書く。
+
 ## Step 4: テンプレート詳細参照
 
 各テンプレートファイルを Read で参照してコード生成品質を確認する。
@@ -1913,6 +1937,8 @@ ai-skills/generate-code/templates/
     AI_SERVICE.md — AI runtime service 生成ルール (Phase 2-C、aiCall/aiAgent 含有時)
     JOB.md        — ジョブ (job-definition) 生成ルール (Step 3-E)
     STATE_MACHINE.md — 状態遷移 (state-machine) 生成ルール (Step 3-E)
+    MIGRATION.md  — 表の版 (prisma migrate) の足し方 (Step 3-G)
+    SEED.md       — 初期データ (seed-data) の流し込み (Step 3-G)
   frontend/thymeleaf-bootstrap/
     PAGE.md       — Thymeleaf HTML テンプレート生成ルール (kind 別パターン + Layout Decorate モード)
     LAYOUT.md     — PageLayout passive layout 生成ルール (Step 3-D 用)
@@ -2510,6 +2536,11 @@ tsc が利用不可またはプロジェクト設定が不整合の場合はス�
 - 制約 1 (backend matrix): ✓ / 違反なし
 - 制約 2 (vue→framework): ✓ / 違反なし
 - 制約 3 (react→framework): ✓ / 違反なし
+
+### 移行と初期データ (Step 3-G)
+- 版: 持っていない (`db push`) / 足した版の名前と手で直した所 / 版と schema の差 0・行のある DB での確かめ (流せなかったものは、そう書く)
+- 初期データ: なし / `prisma/seed.ts` (2 回流して行の数が同じ: ✓ / 未確認)
+- 画面の e2e: `/generate-tests` で生成 / 未生成
 
 ### smoke 検証
 - Java 構文: ✓ / スキップ (javac 利用不可) / ❌ (エラー内容)

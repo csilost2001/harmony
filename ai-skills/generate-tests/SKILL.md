@@ -2029,6 +2029,8 @@ Step 0 で `--scenario` / `--scenario-name` フラグが検出された場合、
 
 テンプレート規約: `ai-skills/generate-tests/templates/e2e/playwright/SCENARIO.md` を Read して参照すること。
 
+立て方 (DB・backend・web・認証) は `ai-skills/generate-tests/templates/e2e/playwright/SETUP.md` (P4-10.5)。
+
 ゴールデン出力も参照:
 ```
 ai-skills/generate-tests/golden-examples/diary-post-lifecycle-e2e/
@@ -2217,7 +2219,7 @@ export default defineConfig({
 });
 ```
 
-`database.type = "sqlite"` 以外 (Postgres / MySQL) の場合は `fullyParallel: true` でよい。
+`database.type = "sqlite"` 以外 (Postgres / MySQL) でも、試験どうしが同じ行を seed / 削除するなら `workers: 1` にする。データを試験ごとに分けているときだけ `fullyParallel: true` でよい。
 
 ### P4-9. 出力ファイル
 
@@ -2225,6 +2227,7 @@ export default defineConfig({
 <出力先>/
   <scenarioName>.e2e.spec.ts   — E2E スペックファイル (本体)
   playwright.config.ts         — Playwright 設定 (SQLite workers=1)
+  global-setup.ts              — DB・backend・web を立てて、終わったら消す (SETUP.md)
   helpers/
     auth.ts                    — loginAs() / loginViaUI() helper
     db.ts                      — seedTestData() / truncateTestData() helper
@@ -2234,8 +2237,7 @@ export default defineConfig({
 ### P4-10. smoke 検証 (playwright headless)
 
 ```bash
-# 前提: backend と frontend を手動起動しておくこと
-# (AI は dev server を spawn しない — feedback_no_ai_managed_dev_server.md)
+# DB・backend・web は global-setup.ts が立てて、終わったら消す (SETUP.md)。手で起動しておくものは無い
 npx playwright test --config=<出力先>/playwright.config.ts --workers=1 2>&1 | tail -30
 ```
 
@@ -2243,9 +2245,13 @@ npx playwright test --config=<出力先>/playwright.config.ts --workers=1 2>&1 |
 
 実行環境が整っていない場合はスキップし、最終レポートに以下を記載:
 ```
-smoke 検証: スキップ (dev server 未起動 / playwright install 未実施)
+smoke 検証: スキップ (DB を立てられない / playwright install 未実施)
 推奨コマンド: npx playwright test --config=<出力先>/playwright.config.ts --workers=1
 ```
+
+### P4-10.5 画面の e2e の立て方 (#1651)
+
+**[`templates/e2e/playwright/SETUP.md`](templates/e2e/playwright/SETUP.md) を Read して従う**: 試験が DB・backend・web を自分で立てて消す `global-setup.ts`、番号と名前が重ならない決め方、認証、書き方と、落ちたときの切り分け。
 
 ### P4-11. 最終レポート (P4 モード)
 

@@ -88,3 +88,13 @@ CREATE SEQUENCE seq_order_number START 1 INCREMENT 1;
 - `V1__create_<table>.sql` — テーブル作成 (初回)
 - `V2__add_<column>_to_<table>.sql` — カラム追加
 - `V3__create_index_<table>_<column>.sql` — インデックス追加
+
+## 版を足すときの決まり
+
+- すでに版があるときは、`V1__` を書き直さず、**次の番号の版を足す**。どこかの DB に当てた版は直さない (Flyway は中身の違いを見つけて起動を止める)
+- 版の SQL は、前の版の形と、今の表の定義の差から書く。列の改名は `RENAME COLUMN` (削除 + 追加にすると値が消える)。行がある表への NOT NULL の列は「NULL 可で足す → 埋める → NOT NULL」。値を移すときは「作る → 写す → 消す」の順。消える値があるときは、利用者に確かめる
+- 行を入れた DB (1 つ前の版まで当てたもの) に新しい版を当てて、値が残る・移ることを確かめる
+
+## 初期データ (seed-data)
+
+値は `npm run export:seed -- <workspace> --format sql` (Harmony のリポジトリの命令。行のキーを物理名にそろえ、無いテーブル・カラムがあれば失敗する) を元にし、打ち直さない。何度流しても同じになる形 (PostgreSQL は `INSERT … ON CONFLICT DO NOTHING`、MySQL は `INSERT IGNORE`。一意の制約が無い表は `WHERE NOT EXISTS`) に直して、版 `V<次の番号>__seed_<table>.sql` にする。参照される表が先。あとで値を変えるときは、次の版で書く。この手順は、まだ見本で確かめていない (生成の報告に書く)。
