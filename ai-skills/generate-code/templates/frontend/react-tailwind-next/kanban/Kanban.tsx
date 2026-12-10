@@ -82,6 +82,7 @@ export function Kanban({ config, rows, reload, fetcher }: KanbanProps) {
       }
       // 動かせた。新しい rows が届くまで仮の状態を残す。読み直しの失敗では戻さない (知らせるだけ)
       setPendingOf(key, { to: move.to, settledOn: latestRows.current });
+      setMessage(null); // 呼び出し中に出した「動かしている途中です」を消す
       try {
         await reload();
       } catch {

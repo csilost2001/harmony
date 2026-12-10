@@ -11,6 +11,8 @@ export interface KanbanCall {
   /** `:名前` は、その入力の値で埋める */
   path: string;
   keyInput: string;
+  /** 同じ鍵の値を渡す、ほかの必須の鍵の入力 (無ければ省く) */
+  keyAliases?: string[];
   /** 先の状態を入れる入力。呼び先が状態を決めるなら null */
   toInput: string | null;
   /** 版を入れる入力。null なら版を渡さない */
@@ -78,6 +80,7 @@ export function allowedLanes(config: KanbanConfig, row: KanbanRow): Array<{ id: 
 /** 呼び出し。パスの `:名前` を入力の値で埋め、残りの入力は本文 (GET / DELETE は問い合わせの文字列) */
 export function buildMoveRequest(config: Pick<KanbanConfig, 'keyColumn' | 'versionColumn'>, move: KanbanMove, row: KanbanRow): KanbanRequest {
   const values: Record<string, unknown> = { [move.call.keyInput]: row[config.keyColumn] };
+  for (const alias of move.call.keyAliases ?? []) values[alias] = row[config.keyColumn];
   if (move.call.toInput) values[move.call.toInput] = move.to;
   if (move.call.versionInput && config.versionColumn) values[move.call.versionInput] = row[config.versionColumn];
   const rest = { ...values };

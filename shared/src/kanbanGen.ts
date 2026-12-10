@@ -26,6 +26,8 @@ export interface KanbanCallPlan {
   path: string;
   /** 行の鍵 (keyColumn の値) を入れる入力 */
   keyInput: string;
+  /** 同じ鍵の値を渡す、ほかの必須の鍵の入力 (keyColumn・主キーの候補で、keyInput でないもの。例: パスが :cardId で、入力 id も必須) */
+  keyAliases: string[];
   /** 先の状態を入れる入力。呼び先が状態をリテラルで決めるなら null (渡さない) */
   toInput: string | null;
   /** 版 (versionColumn の値) を入れる入力。無ければ null */
@@ -199,7 +201,10 @@ function resolveCall(
   const has = (n: string) => inputs.some((i) => i.name === n);
   if (!ctx.keyColumn) { err("カードの行を指す鍵の列 (kanban.keyColumn) がありません。動かす呼び出しに行の鍵を渡せません"); return null; }
   const pkCands = ctx.st?.primaryKey ? primaryKeyInputCandidates(ctx.st.table, ctx.st.primaryKey) : [];
-  const keyInput = [ctx.keyColumn, ...pkCands].find(has);
+  // 鍵の候補のうち、パスに出る名前を先に (パスを埋められないと呼べない)。ほかの必須の候補にも同じ値を渡す
+  const keyCands = [...new Set([ctx.keyColumn, ...pkCands])];
+  const inPath = new Set([...route.path.matchAll(/:([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]));
+  const keyInput = keyCands.find((n) => inPath.has(n) && has(n)) ?? keyCands.find(has);
   if (!keyInput) { err(`${where} に、行の鍵を受ける入力 (${[...new Set([ctx.keyColumn, ...pkCands])].join(" / ")} のどれか) がありません`); return null; }
   // 先の状態: 状態のカラムへの SET が入力なら、その入力。リテラルなら、遷移の先と同じか
   let toInput: string | null = null;
@@ -214,13 +219,14 @@ function resolveCall(
     if (has(ctx.versionColumn)) versionInput = ctx.versionColumn;
     else warn(`${where} に、版を受ける入力「${ctx.versionColumn}」がありません (版の食い違い (409) を確かめられません)`);
   }
-  const given = new Set([keyInput, toInput, versionInput].filter(Boolean) as string[]);
+  const keyAliases = keyCands.filter((n) => n !== keyInput && n !== toInput && n !== versionInput && inputs.some((i) => i.name === n && i.required === true));
+  const given = new Set([keyInput, ...keyAliases, toInput, versionInput].filter(Boolean) as string[]);
   const missing = inputs.filter((i) => i.required === true && !given.has(i.name)).map((i) => i.name);
   if (missing.length) return { needsInput: missing };
   // パスの :名前 は、渡す入力で埋める。渡さない名前があると空のまま呼んでしまう
   const unfilled = [...route.path.matchAll(/:([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]).filter((n) => !given.has(n));
   if (unfilled.length) { err(`${where} の httpRoute.path の ${unfilled.map((n) => `:${n}`).join("・")} を、カンバンからは埋められません (埋められるのは 鍵・先の状態・版 の入力だけ)`); return null; }
-  return { processFlowId: pid, actionId: str(action.id), method: route.method.toUpperCase(), path: route.path, keyInput, toInput, versionInput };
+  return { processFlowId: pid, actionId: str(action.id), method: route.method.toUpperCase(), path: route.path, keyInput, keyAliases, toInput, versionInput };
 }
 
 /** 設計のカンバン (kind = kanban で kanban の設定があるビュー定義) ごとに、生成の材料を作る */
@@ -264,7 +270,7 @@ export function generateKanbanConfig(plan: KanbanPlan): string {
     lanes: plan.lanes.map((l) => ({ id: l.id, label: l.label, states: l.states.map((s) => s.name) })),
     moves: plan.moves.filter((m) => m.call).map((m) => ({
       from: m.from, to: m.to, lane: m.lane,
-      call: { method: m.call!.method, path: m.call!.path, keyInput: m.call!.keyInput, toInput: m.call!.toInput, versionInput: m.call!.versionInput },
+      call: { method: m.call!.method, path: m.call!.path, keyInput: m.call!.keyInput, ...(m.call!.keyAliases.length ? { keyAliases: m.call!.keyAliases } : {}), toInput: m.call!.toInput, versionInput: m.call!.versionInput },
     })),
   };
   const name = `${camel(plan.viewDefinitionId) || "kanban"}Config`;

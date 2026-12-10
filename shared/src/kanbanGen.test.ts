@@ -39,10 +39,10 @@ describe("カンバンの生成の材料 (#1636)", () => {
     // 人でない遷移 (割り当て・報告) は入らない。列に無い先 (Withdrawn) も入らない
     expect(moves).toEqual(["Draft>Ready@ready", "Confirming>Done@done", "Confirming>Ready@ready", "Stopped>Ready@ready", "Ready>Draft@draft", "Waiting>Draft@draft", "Stopped>Draft@draft"]);
     const viaMove = p.moves.find((m) => m.from === "Draft")!;
-    expect(viaMove.call).toEqual({ processFlowId: "card-transition", actionId: "act-001", method: "POST", path: "/api/cards/:id/transition", keyInput: "id", toInput: "to", versionInput: "version" });
+    expect(viaMove.call).toEqual({ processFlowId: "card-transition", actionId: "act-001", method: "POST", path: "/api/cards/:id/transition", keyInput: "id", keyAliases: [], toInput: "to", versionInput: "version" });
     const own = p.moves.find((m) => m.to === "Done")!;
     // 遷移の処理フロー: 主キーの入力は <表>Id、先の状態は UPDATE のリテラルなので渡さない
-    expect(own.call).toEqual({ processFlowId: "card-complete", actionId: "act-001", method: "POST", path: "/api/cards/:cardId/complete", keyInput: "cardId", toInput: null, versionInput: "version" });
+    expect(own.call).toEqual({ processFlowId: "card-complete", actionId: "act-001", method: "POST", path: "/api/cards/:cardId/complete", keyInput: "cardId", keyAliases: [], toInput: null, versionInput: "version" });
     expect(p.problems.filter((x) => x.severity === "error")).toEqual([]);
   });
 
