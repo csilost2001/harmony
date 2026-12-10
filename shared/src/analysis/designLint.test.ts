@@ -312,7 +312,9 @@ describe("入力の検証の書き方 (#1647)", () => {
     const r = msgs(withValidation({ rules: [
       { field: "a", type: "custom", condition: "@inputs.a != null && @inputs.a.length > 200" },
       { field: "b", type: "custom", condition: "@inputs.b < 1" },
+      { field: "c", type: "custom", condition: "@inputs.a != null && @inputs.c.length > 5" },
     ] }));
+    expect(r).not.toContain("欄「c」の custom");
     expect(r).toContain("info|処理フロー 処理1|アクション a1 の工程 v-1: 欄「a」の custom の式は、rules の maxLength (欄「a」)");
     expect(r).toContain("rules の range (欄「b」)");
   });

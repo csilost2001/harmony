@@ -13,6 +13,8 @@ export interface InputCheck {
   values?: [string[], string];
   /** 型の誤りの文 */
   typeMessage?: string;
+  /** 任意の欄の空文字も確かめる (サーバの DTO と同じ) */
+  checkEmpty?: boolean;
 }
 
 function lengthOf(s: string): number {
@@ -22,7 +24,8 @@ function lengthOf(s: string): number {
 }
 
 function checkOne(c: InputCheck, raw: unknown): string | undefined {
-  if (raw === undefined || raw === null || raw === "") return c.required;
+  if (raw === undefined || raw === null || (raw === "" && !c.checkEmpty)) return c.required;
+  if (raw === "" && c.required) return c.required;
   const text = String(raw);
   if (c.values && !c.values[0].includes(text)) return c.values[1];
   if (c.type !== "string") {

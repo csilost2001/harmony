@@ -23,7 +23,7 @@ describe("generateValidation の見本", () => {
     }
     expect(files.map((f) => f.path).sort()).toEqual(filesUnder(out).map((f) => relative(out, f)).sort());
     for (const f of files) expect(f.content, f.path).toBe(readFileSync(join(out, f.path), "utf8"));
-    expect({ dtos, screens, manual, problems }).toEqual({ dtos: 2, screens: 1, manual: 1, problems: [] });
+    expect({ dtos, screens, manual, problems }).toEqual({ dtos: 3, screens: 1, manual: 3, problems: [] });
   });
 
   it("画面の確かめ: 必須・長さ・範囲・列挙・形を、項目の ID ごとに返す", async () => {

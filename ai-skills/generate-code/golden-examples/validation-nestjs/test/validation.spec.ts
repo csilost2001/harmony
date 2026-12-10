@@ -4,19 +4,23 @@ import { Test } from "@nestjs/testing";
 import { createValidationPipe, RequestInput } from "../generated/backend/common/validation-pipe";
 import { CardSaveAct001RequestDto } from "../generated/backend/card-save/dto/card-save-act-001-request.dto";
 import { CardSaveAct002RequestDto } from "../generated/backend/card-save/dto/card-save-act-002-request.dto";
+import { CardSaveAct003RequestDto } from "../generated/backend/card-save/dto/card-save-act-003-request.dto";
 
 const run = (metatype: new () => object, value: unknown, type: "body" | "query" = "body") =>
   createValidationPipe().transform(value, { type, metatype });
-const errorsOf = async (metatype: new () => object, value: unknown, type: "body" | "query" = "body") => {
+const replyOf = async (metatype: new () => object, value: unknown, type: "body" | "query" = "body") => {
   try {
     await run(metatype, value, type);
-    return {};
+    return { status: 0, body: {} as Record<string, unknown> };
   } catch (e) {
-    const response = (e as { getResponse(): { code: string; fieldErrors: Record<string, string> }; getStatus(): number });
-    expect(response.getStatus()).toBe(400);
-    expect(response.getResponse().code).toBe("VALIDATION");
-    return response.getResponse().fieldErrors;
+    const error = e as { getResponse(): Record<string, unknown>; getStatus(): number };
+    return { status: error.getStatus(), body: error.getResponse() };
   }
+};
+/** 誤りの欄と理由 (設計の本文の details か errors か fieldErrors) */
+const errorsOf = async (metatype: new () => object, value: unknown, type: "body" | "query" = "body") => {
+  const { body } = await replyOf(metatype, value, type);
+  return (body.details ?? body.errors ?? body.fieldErrors ?? {}) as Record<string, string>;
 };
 
 describe("生成した DTO", () => {
@@ -39,6 +43,26 @@ describe("生成した DTO", () => {
     await expect(errorsOf(CardSaveAct001RequestDto, { ...ok, title: "a".repeat(201) })).resolves.toEqual({ title: "題は 200 文字まで" });
   });
 
+  it("NG の応答は、設計の NG の道の status と本文で返す", async () => {
+    await expect(replyOf(CardSaveAct001RequestDto, { projectId: 1, title: "題" })).resolves.toEqual({
+      status: 400,
+      body: { code: "VALIDATION_ERROR", message: "入力値が不正です。", details: { kind: "kindは必須です" } },
+    });
+    await expect(replyOf(CardSaveAct003RequestDto, { cardId: "x" })).resolves.toEqual({ status: 422, body: { errors: { cardId: "cardIdは整数で指定してください" } } });
+    // 設計に本文の定義が無いときは { fieldErrors }
+    await expect(replyOf(CardSaveAct002RequestDto, { limit: "0" }, "query")).resolves.toEqual({ status: 400, body: { fieldErrors: { limit: "件数は 1 から 100 まで" } } });
+  });
+
+  it("multipart: 文字列の値は型を直し、ファイルは本文に無くても通す", async () => {
+    await expect(run(CardSaveAct003RequestDto, { cardId: "3" })).resolves.toMatchObject({ cardId: 3 });
+    // condition が「null でないとき」だけの rules は、空文字も確かめる
+    await expect(errorsOf(CardSaveAct003RequestDto, { cardId: "3", caption: "" })).resolves.toEqual({ caption: "説明は 2 文字以上" });
+  });
+
+  it("任意の欄の空文字は、未指定と見なす", async () => {
+    await expect(run(CardSaveAct001RequestDto, { projectId: 1, title: "題", kind: "work", priority: "", branch: "" })).resolves.toMatchObject({ priority: undefined, branch: "" });
+  });
+
   it("パスの値と本文を合わせて確かめる (RequestInput)", async () => {
     @Controller("api/projects/:projectId/cards")
     class CardsController {
@@ -59,7 +83,7 @@ describe("生成した DTO", () => {
       await expect(post("/api/projects/7/cards", { title: "題", kind: "work" })).resolves.toEqual({ status: 201, body: { projectId: 7, title: "題", kind: "work" } });
       await expect(post("/api/projects/abc/cards", { title: "題", kind: "work", projectId: 1 })).resolves.toEqual({
         status: 400,
-        body: { code: "VALIDATION", fieldErrors: { projectId: "projectIdは整数で指定してください" } },
+        body: { code: "VALIDATION_ERROR", message: "入力値が不正です。", details: { projectId: "projectIdは整数で指定してください" } },
       });
     } finally {
       await app.close();

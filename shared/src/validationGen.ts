@@ -45,8 +45,8 @@ export interface FieldConstraint {
   /** 配列の要素の型 */
   itemKind?: FieldKind;
   required?: { message: string };
-  /** 空文字も未指定と見なす (rules の condition が「空でないとき」) */
-  skipEmpty?: boolean;
+  /** 任意の欄の空文字も確かめる (rules の condition が「null でないとき」だけ。ほかは、任意の欄の空文字は未指定と見なす) */
+  checkEmpty?: boolean;
   minLength?: Bound;
   maxLength?: Bound;
   min?: Bound;
@@ -65,11 +65,25 @@ export interface ManualCheck {
   reason: string;
 }
 
+/** 検証の NG のときの応答 (設計の NG の道から読む) */
+export interface NgReply {
+  status: number;
+  /** 本文を作る TypeScript の式 (変数 fieldErrors を使える) */
+  body: string;
+  /** 設計のどこから読んだか */
+  from: string;
+  /** 設計どおりにできなかった点 (報告に出す) */
+  notes: string[];
+}
+
 export interface ActionConstraints {
   fields: FieldConstraint[];
   manual: ManualCheck[];
-  /** 検証の NG のときの応答の status (400 以外が指定されているときに知らせる) */
-  ngStatuses: number[];
+  reply: NgReply;
+  /** ファイルの入力があるので multipart で受ける (値は文字列で届く) */
+  multipart: boolean;
+  /** 知らせ (確かめられない入力・解けない参照) */
+  problems: string[];
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -103,10 +117,14 @@ const APPLICABLE: Record<string, (k: FieldKind) => boolean> = {
 
 const convKey = (ref: string | undefined, kind: string): string | undefined => ref?.match(new RegExp(`^@conv\\.${kind}\\.([A-Za-z0-9_.\\-]+)$`))?.[1];
 
-function messageText(message: string | undefined, ctx: Ctx): string | undefined {
+/** 文。解けない `@conv.msg.*` は、そのまま利用者に出さず、知らせて既定の文にする */
+function messageText(message: string | undefined, ctx: Ctx, problems?: string[]): string | undefined {
   if (!message) return undefined;
   const k = convKey(message, "msg");
-  return (k && ctx.messages?.[k]?.template) || message;
+  if (!k) return message;
+  const found = ctx.messages?.[k]?.template;
+  if (!found) problems?.push(`メッセージ ${message} が規約カタログにありません。既定の文にします`);
+  return found;
 }
 
 function numberOf(direct: number | undefined, ref: string | undefined, ctx: Ctx): number | undefined {
@@ -153,19 +171,26 @@ export function guardOf(condition: string, field: string): "present" | "nonEmpty
 const strictest = (cur: Bound | undefined, next: Bound, pick: "min" | "max"): Bound =>
   !cur || (pick === "min" ? next.value < cur.value : next.value > cur.value) ? next : cur;
 
+/** 空文字を通さない rules か */
+function rejectsEmpty(rule: ValidationRuleLike, ctx: Ctx): boolean {
+  if (rule.type === "minLength") return (numberOf(rule.length, rule.lengthRef, ctx) ?? 0) > 0;
+  if (rule.type === "enum") return !!rule.values?.length && !rule.values.includes("");
+  if (rule.type === "regex") { const p = patternOf(rule, ctx); return !!p && !new RegExp(p.source, p.flags).test(""); }
+  return false;
+}
+
+/** 止める severity (noaccept は「値を受け付けない」)。msg は続けられる・default は既定値を入れる */
+const BLOCKING = new Set(["error", "noaccept"]);
+
 /** rules 1 件を欄の制約に足す。足せなければ理由を返す */
-function applyRule(c: FieldConstraint, rule: ValidationRuleLike, ctx: Ctx): string | null {
+function applyRule(c: FieldConstraint, rule: ValidationRuleLike, ctx: Ctx, problems: string[]): string | null {
   const type = rule.type ?? "";
   if (type === "custom") return "custom の式 (真なら違反)";
-  if ((rule.severity ?? "error") !== "error") return `severity が ${rule.severity} (処理を止めない)`;
+  if (!BLOCKING.has(rule.severity ?? "error")) return rule.severity === "default" ? "severity が default (違反のとき既定値を入れる)" : `severity が ${rule.severity} (処理を止めない)`;
   if (!APPLICABLE[type]) return `DTO にできない種類 (${type})`;
   if (!APPLICABLE[type](c.kind)) return `欄の型に当てられない (${type})`;
-  if (rule.condition) {
-    const guard = guardOf(rule.condition, c.name);
-    if (!guard) return "条件 (condition) つき";
-    if (guard === "nonEmpty") c.skipEmpty = true;
-  }
-  const msg = (fallback: string): string => messageText(rule.message, ctx) ?? fallback;
+  if (rule.condition && !guardOf(rule.condition, c.name)) return "条件 (condition) つき";
+  const msg = (fallback: string): string => messageText(rule.message, ctx, problems) ?? fallback;
   const l = c.label;
   switch (type) {
     case "required":
@@ -197,7 +222,8 @@ function applyRule(c: FieldConstraint, rule: ValidationRuleLike, ctx: Ctx): stri
     case "enum": {
       if (!rule.values?.length) return "選べる値 (values) がない";
       const numeric = c.kind === "integer" || c.kind === "number" || c.itemKind === "integer" || c.itemKind === "number";
-      const values = numeric ? rule.values.map(Number) : [...rule.values];
+      // Number("") は 0 になるので、空の値は数値として扱わない
+      const values = numeric ? rule.values.map((v) => (String(v).trim() === "" ? Number.NaN : Number(v))) : [...rule.values];
       if (values.some((v) => typeof v === "number" && !Number.isFinite(v))) return "数値の欄の values に、数値でない値がある";
       c.values = { values, message: msg(`${l}は ${rule.values.join(" / ")} のどれかにしてください`) };
       return null;
@@ -207,69 +233,181 @@ function applyRule(c: FieldConstraint, rule: ValidationRuleLike, ctx: Ctx): stri
   }
 }
 
+// ───────────────────────── 検証の NG の応答 ─────────────────────────
+
+const q = (s: unknown): string => JSON.stringify(s).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+
+/**
+ * 設計の本文の式 (`{ code: 'X', details: @fieldErrors }`) を TypeScript の式にする。
+ * 読めるのは、物・配列・文字列・数・真偽・null・fieldErrors の変数・`@conv.msg.*` だけ。ほかの式があれば null
+ */
+export function bodyToTs(expression: string, fieldErrorsVar: string, ctx: Ctx = {}): string | null {
+  let src = expression.trim().replace(/^=\s*/, "");
+  const wrapped = /^\$\{([\s\S]*)\}$/.exec(src);
+  if (wrapped) src = wrapped[1].trim();
+  const tokens = src.match(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|@[\w.-]+|-?\d+(?:\.\d+)?|[A-Za-z_$][\w$]*|\S/g) ?? [];
+  let at = 0;
+  const fail = (): never => { throw new Error("unreadable"); };
+  const next = (): string => tokens[at++] ?? fail();
+  const text = (t: string): string => t.slice(1, -1).replace(/\\(.)/g, "$1");
+  const message = (t: string): string => q((convKey(t, "msg") && ctx.messages?.[convKey(t, "msg")!]?.template) || (convKey(t, "msg") ? fail() : t));
+  const list = (end: string, item: () => string): string[] => {
+    const out: string[] = [];
+    while (tokens[at] !== end) {
+      out.push(item());
+      if (tokens[at] === ",") at++;
+      else if (tokens[at] !== end) fail();
+    }
+    at++;
+    return out;
+  };
+  const value = (): string => {
+    const t = next();
+    if (t === "{") return `{ ${list("}", () => { const k = next(); const key = /^['"]/.test(k) ? text(k) : /^[A-Za-z_$]/.test(k) ? k : fail(); if (next() !== ":") fail(); return `${q(key)}: ${value()}`; }).join(", ")} }`;
+    if (t === "[") return `[${list("]", value).join(", ")}]`;
+    if (t === `@${fieldErrorsVar}`) return "fieldErrors";
+    if (t.startsWith("@conv.msg.")) return message(t);
+    if (/^['"]/.test(t) && t.length > 1) return message(text(t));
+    if (/^-?\d/.test(t) || t === "true" || t === "false" || t === "null") return t;
+    return fail();
+  };
+  try {
+    const out = value();
+    return at === tokens.length ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+const DEFAULT_BODY = "{ fieldErrors }";
+
+/** 工程の中の、すべての return */
+const returnsIn = (steps: readonly unknown[]): Array<Record<string, unknown>> =>
+  steps.flatMap((s) => (!isRecord(s) ? [] : s.kind === "return" ? [s] : stepChildLists(s as unknown as FlowStep).flatMap((g) => returnsIn(g.steps as unknown[]))));
+
+/**
+ * 検証の工程の NG の応答。inlineBranch の ngResponseId / ngBodyExpression、NG の道の return、
+ * それも無ければ直後の「@fieldErrors を見る分岐」の return の順に読む。
+ * `blocked` は、DTO で弾くと設計の動きが落ちる (NG の道に return 以外の処理がある) ときの理由
+ */
+function ngOf(step: Record<string, unknown>, next: unknown, action: Action, ctx: Ctx): { reply: NgReply; blocked?: string } {
+  const branch = (step.inlineBranch ?? {}) as { ng?: unknown[]; ngResponseId?: string; ngBodyExpression?: string; ngEventPublish?: unknown };
+  const variable = String(step.fieldErrorsVar ?? "fieldErrors");
+  let ng = Array.isArray(branch.ng) ? branch.ng : [];
+  let from = `${String(step.id ?? "?")}`;
+  if (!ng.length && !branch.ngResponseId && isRecord(next) && next.kind === "branch" && JSON.stringify(next.branches ?? []).includes(`@${variable}`)) {
+    ng = ((next.branches as Array<{ steps?: unknown[] }> | undefined) ?? []).flatMap((b) => b.steps ?? []);
+    from = `${String(next.id ?? "?")}`;
+  }
+  const notes: string[] = [];
+  const returns = returnsIn(ng);
+  const ids = new Set(returns.map((r) => r.responseId));
+  if (!branch.ngResponseId && ids.size > 1) notes.push("NG の道に返し方が複数あります。最初のものにしました");
+  const responseId = branch.ngResponseId ?? (returns[0]?.responseId as string | undefined);
+  const expression = branch.ngBodyExpression ?? (returns[0]?.bodyExpression as string | undefined);
+  const status = action.responses?.find((r) => r.id === responseId)?.status;
+  if (status === undefined) notes.push("設計に NG の応答がありません。pipe は 400 で返します");
+  let body = DEFAULT_BODY;
+  if (expression) {
+    const ts = bodyToTs(expression, variable, ctx);
+    if (ts) body = ts;
+    else notes.push(`設計の NG の本文は ${expression}、pipe は ${DEFAULT_BODY} です (式を読み取れません)`);
+  } else notes.push(`設計に NG の本文がありません。pipe は ${DEFAULT_BODY} で返します`);
+  const effects = branch.ngEventPublish || ng.some((s) => isRecord(s) && !["return", "log"].includes(String(s.kind)));
+  return {
+    reply: { status: status ?? 400, body, from: responseId ? `${from} → ${responseId}` : from, notes },
+    ...(effects ? { blocked: "NG の道に返す以外の処理があるので、DTO で弾くとその処理が動かない" } : {}),
+  };
+}
+
 /**
  * アクションの入力の制約。無条件に通る工程 (最上位・runIf なし) の検証だけを DTO にする。
  * `labels` は、文を指定していない rules の既定の文に使う名前 (入力の名前 → 表示名。画面の確かめが項目の表示名を渡す)
  */
 export function actionConstraints(action: Action, ctx: Ctx = {}, labels: Record<string, string> = {}): ActionConstraints {
   const fields: FieldConstraint[] = [];
+  const manual: ManualCheck[] = [];
+  const problems: string[] = [];
+  const files = new Set<string>();
+  const isFile = (t: unknown): boolean => isRecord(t) && (t.kind === "file" || (t.kind === "array" && isFile(t.itemType)));
   for (const i of action.inputs ?? []) {
+    if (!isRecord(i) || typeof i.name !== "string" || !i.name) continue;
     // 名前は生成するコードの識別子になる
-    if (!isRecord(i) || typeof i.name !== "string" || !IDENTIFIER.test(i.name)) continue;
+    if (!IDENTIFIER.test(i.name)) { problems.push(`入力「${i.name}」は識別子にならない名前なので、確かめを生成しません`); continue; }
     const given = (i as unknown as { label?: unknown }).label;
     const label = labels[i.name] ?? (typeof given === "string" && given ? given : i.name);
+    if (isFile(i.type)) {
+      files.add(i.name);
+      manual.push({ field: i.name, type: "file", severity: "error", reason: `ファイルは本文に無いので DTO に入れない。@UploadedFile() で受けて確かめる${i.required ? " (必須)" : ""}` });
+      continue;
+    }
     const c: FieldConstraint = { name: i.name, label, ...typeOf(i.type), patterns: [] };
+    if (c.kind === "other" && i.type !== "json") problems.push(`入力「${i.name}」の型 (${isRecord(i.type) ? String(i.type.kind) : String(i.type)}) は確かめを生成できません。値の型と制約は Service で確かめてください`);
     if (i.required) c.required = { message: `${label}は必須です` };
     fields.push(c);
   }
   const byName = new Map(fields.map((f) => [f.name, f] as const));
-  const manual: ManualCheck[] = [];
-  const ngStatuses = new Set<number>();
+  let reply: NgReply | undefined;
 
-  const take = (step: Record<string, unknown>, conditional: boolean): void => {
+  const candidates: Array<{ c: FieldConstraint; rule: ValidationRuleLike }> = [];
+  const toManual = (field: string, rule: ValidationRuleLike, reason: string): void => {
+    manual.push({ field, type: String(rule.type ?? ""), severity: rule.severity ?? "error", reason, ...(rule.condition ? { condition: rule.condition } : {}), ...(rule.message ? { message: messageText(rule.message, ctx, problems) ?? rule.message } : {}) });
+  };
+  const take = (step: Record<string, unknown>, next: unknown, conditional: boolean): void => {
     if (step.kind !== "validation") return;
-    const ng = (step.inlineBranch as { ngResponseId?: string } | undefined)?.ngResponseId;
-    const status = action.responses?.find((r) => r.id === ng)?.status;
-    if (status !== undefined) ngStatuses.add(status);
+    let stepReason: string | undefined;
+    if (!conditional) {
+      const ng = ngOf(step, next, action, ctx);
+      reply ??= ng.reply;
+      stepReason = ng.blocked ?? (ng.reply.status !== reply.status || ng.reply.body !== reply.body ? `NG の応答が先の検証と違う (${ng.reply.status} ${ng.reply.body})` : undefined);
+    }
     for (const rule of (Array.isArray(step.rules) ? step.rules : []) as ValidationRuleLike[]) {
       if (!rule || typeof rule !== "object") continue;
       const field = String(rule.field ?? "").replace(/^@?inputs\./, "");
       const c = byName.get(field);
-      const reason: string | null = conditional ? "条件のある道の検証 (分岐・繰り返し・runIf の中か、先に成功で返る道がある)"
-        : !c ? (/[.[]/.test(field) ? "入れ子の欄" : "入力 (inputs) に無い欄")
-        : applyRule(c, rule, ctx);
-      if (reason) {
-        manual.push({ field, type: String(rule.type ?? ""), severity: rule.severity ?? "error", reason, ...(rule.condition ? { condition: rule.condition } : {}), ...(rule.message ? { message: messageText(rule.message, ctx) } : {}) });
-      }
+      const reason = conditional ? "条件のある道の検証 (分岐・繰り返し・runIf の中か、先に成功で返る道がある)"
+        : files.has(field.split(/[.[]/)[0]) ? "ファイルの確かめ"
+        : stepReason ?? (!c ? (/[.[]/.test(field) ? "入れ子の欄" : "入力 (inputs) に無い欄") : null);
+      if (reason || !c) toManual(field, rule, reason ?? "入力 (inputs) に無い欄");
+      else candidates.push({ c, rule });
     }
   };
   /** その工程の中に、成功で返る道があるか (あとの検証を通らずに処理が終わる道) */
-  const returnsEarly = (s: FlowStep): boolean => {
-    const x = s as Record<string, unknown>;
-    if (x.kind === "return") {
-      const status = action.responses?.find((r) => r.id === x.responseId)?.status;
+  const returnsEarly = (s: FlowStep): boolean =>
+    returnsIn([s]).some((r) => {
+      const status = action.responses?.find((x) => x.id === r.responseId)?.status;
       return status === undefined || status < 400;
-    }
-    return stepChildLists(s).some((g) => (g.steps as FlowStep[]).some((c) => isRecord(c) && returnsEarly(c as FlowStep)));
-  };
+    });
   const walk = (steps: readonly FlowStep[] | undefined, inherited: boolean): void => {
     let conditional = inherited;
-    for (const s of steps ?? []) {
-      if (!isRecord(s)) continue;
+    (steps ?? []).forEach((s, index) => {
+      if (!isRecord(s)) return;
       const own = conditional || !!s.runIf;
-      take(s as Record<string, unknown>, own);
+      take(s as Record<string, unknown>, steps![index + 1], own);
       // 工程の中の道は、通るとは限らないので、条件つきとして扱う
       for (const g of stepChildLists(s as FlowStep)) walk(g.steps, true);
       if (returnsEarly(s as FlowStep)) conditional = true;
-    }
+    });
   };
   walk(action.steps as FlowStep[] | undefined, false);
-  return { fields, manual, ngStatuses: [...ngStatuses] };
+
+  // 任意の欄の空文字は未指定と見なす。condition が「null でないとき」だけの rules は空文字も確かめるので、
+  // 同じ欄に両方があると 1 つの DTO にできない。そのときは「null でないとき」の方を Service に回す
+  const strict = (r: ValidationRuleLike, c: FieldConstraint): boolean => !!r.condition && guardOf(r.condition, c.name) === "present";
+  for (const { c, rule } of candidates) {
+    const empties = candidates.filter((x) => x.c === c && !c.required && BLOCKING.has(x.rule.severity ?? "error") && rejectsEmpty(x.rule, ctx));
+    const mine = empties.some((x) => x.rule === rule);
+    if (mine && strict(rule, c) && empties.some((x) => !strict(x.rule, c))) { toManual(c.name, rule, "同じ欄の rules で、空文字の扱いが違う"); continue; }
+    const reason = applyRule(c, rule, ctx, problems);
+    if (reason) toManual(c.name, rule, reason);
+    else if (mine && strict(rule, c)) c.checkEmpty = true;
+  }
+  const multipart = files.size > 0;
+  return { fields, manual, multipart, problems: [...new Set(problems)], reply: reply ?? { status: 400, body: DEFAULT_BODY, from: "検証の工程なし", notes: [`設計に検証の工程が無いので、必須と型の誤りは 400 ${DEFAULT_BODY} で返します`] } };
 }
 
 // ───────────────────────── サーバ: class-validator の DTO ─────────────────────────
 
-const q = (s: unknown): string => JSON.stringify(s).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 /** 注釈の 1 行 (改行と、注釈の終わりを消す) */
 const commentLine = (s: string): string => s.replace(/[\r\n\u2028\u2029]+/g, " ").replace(/\*\//g, "* /");
 const pascal = (s: string): string => s.split(/[^A-Za-z0-9]+/).filter(Boolean).map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join("");
@@ -286,23 +424,28 @@ function dtoProperty(c: FieldConstraint, fromString: boolean, used: Set<string>,
   const each = c.kind === "array";
   const eachOpt = (message: string): string => opt(message, each ? "each: true" : undefined);
 
-  // クエリ・パスの値は文字列で届くので、型を直してから確かめる
-  if (fromString) {
-    const one = c.kind === "array" ? c.itemKind : c.kind;
-    const conv = one === "integer" || one === "number" ? "toNumber" : one === "boolean" ? "toBoolean" : null;
-    if (conv) helpers.add(conv);
-    if (c.kind === "array") {
-      transformers.add("Transform");
-      out.push(`  @Transform(({ value }) => (value === undefined ? undefined : [value].flat()${conv ? `.map(${conv})` : ""}))`);
-    } else if (conv) {
-      transformers.add("Transform");
-      out.push(`  @Transform(({ value }) => ${conv}(value))`);
-    }
+  // 空文字を通さない制約があるか (任意の欄の空文字は、未指定と見なして飛ばす)
+  const rejects = (c.minLength?.value ?? 0) > 0 || c.patterns.some((p) => !new RegExp(p.source, p.flags).test("")) || (!!c.values && !c.values.values.includes(""));
+  // クエリ・パス・multipart の値は文字列で届くので、型を直してから確かめる
+  const one = c.kind === "array" ? c.itemKind : c.kind;
+  const conv = !fromString ? null : one === "integer" || one === "number" ? "toNumber" : one === "boolean" ? "toBoolean" : null;
+  if (conv) helpers.add(conv);
+  if (fromString && c.kind === "array") {
+    transformers.add("Transform");
+    out.push(`  @Transform(({ value }) => (value === undefined || value === "" ? undefined : [value].flat()${conv ? `.map(${conv})` : ""}))`);
+  } else if (conv) {
+    transformers.add("Transform");
+    out.push(`  @Transform(({ value }) => ${conv}(value))`);
+  } else if (!c.required && c.kind !== "string" && c.kind !== "other") {
+    // 画面は空欄を "" で送る。任意の欄 (文字列以外) の "" は、未指定にする
+    transformers.add("Transform");
+    helpers.add("emptyToUndefined");
+    out.push("  @Transform(({ value }) => emptyToUndefined(value))");
   }
   if (c.required) {
     if (c.kind === "string") dec("IsNotEmpty", [opt(c.required.message)]);
     else dec("IsDefined", [opt(c.required.message)]);
-  } else if (c.skipEmpty) {
+  } else if (c.kind === "string" && rejects && !c.checkEmpty) {
     dec("ValidateIf", [`(o) => o.${c.name} !== undefined && o.${c.name} !== null && o.${c.name} !== ""`]);
   } else dec("IsOptional");
 
@@ -333,31 +476,39 @@ function dtoProperty(c: FieldConstraint, fromString: boolean, used: Set<string>,
 
 const HEADER = "// このファイルは `npm run export:validation` が作る。手で直さず、設計 (inputs・validation の rules・画面項目) を直して作り直す。";
 
+const replyText = (r: NgReply): string => `${r.status} ${r.body}`;
+
 function dtoFile(flow: DocFlow, action: Action, className: string, con: ActionConstraints): string {
   const method = action.httpRoute?.method?.toUpperCase();
   const params = new Set([...(action.httpRoute?.path ?? "").matchAll(/:([A-Za-z_]\w*)/g)].map((m) => m[1]));
   const used = new Set<string>();
   const helpers = new Set<string>();
   const transformers = new Set<string>();
-  const body = con.fields.map((c) => dtoProperty(c, method === "GET" || method === "DELETE" || params.has(c.name), used, helpers, transformers).join("\n")).join("\n\n");
+  const fromString = (name: string): boolean => con.multipart || method === "GET" || method === "DELETE" || params.has(name);
+  const body = con.fields.map((c) => dtoProperty(c, fromString(c.name), used, helpers, transformers).join("\n")).join("\n\n");
   const imports = [
     ...(transformers.size ? [`import { ${[...transformers].sort().join(", ")} } from "class-transformer";`] : []),
     `import { ${[...used].sort().join(", ")} } from "class-validator";`,
-    ...(helpers.size ? [`import { ${[...helpers].sort().join(", ")} } from "../../common/validation-pipe";`] : []),
+    `import { ${[...helpers].sort().map((h) => `${h}, `).join("")}type InvalidReply } from "../../common/validation-pipe";`,
   ];
   const doc = [
     "/**",
     ` * ${commentLine(`${flow.meta.id} / ${action.id ?? "?"}${(action as { name?: string }).name ? ` ${(action as { name?: string }).name}` : ""}`)}`,
     ...(action.httpRoute?.path ? [` * ${commentLine(`${method ?? ""} ${action.httpRoute.path}`)}`] : []),
     ...(con.fields.some((c) => params.has(c.name)) ? [" * パスの値も入力なので、Controller は `@RequestInput() dto: " + className + "` で受ける (common/validation-pipe)"] : []),
+    ...(con.multipart ? [" * ファイルは @UploadedFile() で受ける (multipart。ほかの値は文字列で届くので、型を直す)"] : []),
     ...(con.manual.length ? [" *", " * ここで確かめないもの (Service に書く):", ...con.manual.map((m) => ` * ${manualLine(m)}`)] : []),
     " */",
   ];
-  return [HEADER, ...imports, "", ...doc, `export class ${className} {`, body, "}", ""].join("\n");
+  const reply = [
+    `  /** ${commentLine(`検証の NG の応答 (設計の ${con.reply.from})`)} */`,
+    `  static readonly invalidReply: InvalidReply = { status: ${con.reply.status}, body: (${con.reply.body.includes("fieldErrors") ? "fieldErrors" : ""}) => (${con.reply.body}) };`,
+  ].join("\n");
+  return [HEADER, ...imports, "", ...doc, `export class ${className} {`, reply, "", body, "}", ""].join("\n");
 }
 
 const PIPE_FILE = `${HEADER}
-import { createParamDecorator, HttpException, ValidationPipe, type ExecutionContext, type ValidationError } from "@nestjs/common";
+import { createParamDecorator, HttpException, ValidationPipe, type ArgumentMetadata, type ExecutionContext, type ValidationError } from "@nestjs/common";
 
 // 1 つの欄に誤りが複数あるときは、「無い」「型が違う」を先に返す
 const FIRST = ["isDefined", "isNotEmpty", "isString", "isInt", "isNumber", "isBoolean", "isArray", "isObject"];
@@ -372,14 +523,39 @@ export function toFieldErrors(errors: ValidationError[]): Record<string, string>
   return out;
 }
 
-/** main.ts の app.useGlobalPipes(createValidationPipe()) で使う。誤りは { code: "VALIDATION", fieldErrors } で返る */
-export function createValidationPipe(status = 400, validateCustomDecorators = false): ValidationPipe {
-  return new ValidationPipe({
+/** 検証の NG のときの応答。DTO の static invalidReply (設計の NG の道から生成) */
+export interface InvalidReply {
+  status: number;
+  body: (fieldErrors: Record<string, string>) => unknown;
+}
+
+class InvalidInput extends Error {
+  constructor(readonly fieldErrors: Record<string, string>) {
+    super("invalid input");
+  }
+}
+
+/** 検証の誤りを、その DTO の設計どおりの status と本文で返す */
+class DesignValidationPipe extends ValidationPipe {
+  override async transform(value: unknown, metadata: ArgumentMetadata): Promise<unknown> {
+    try {
+      return await super.transform(value, metadata);
+    } catch (e) {
+      if (!(e instanceof InvalidInput)) throw e;
+      const reply = (metadata.metatype as { invalidReply?: InvalidReply } | undefined)?.invalidReply ?? { status: 400, body: (fieldErrors) => ({ fieldErrors }) };
+      throw new HttpException(reply.body(e.fieldErrors) as Record<string, unknown>, reply.status);
+    }
+  }
+}
+
+/** main.ts の app.useGlobalPipes(createValidationPipe()) で使う */
+export function createValidationPipe(validateCustomDecorators = false): ValidationPipe {
+  return new DesignValidationPipe({
     transform: true,
     validateCustomDecorators,
     // 入力の項目が無い DTO を 400 にしない
     forbidUnknownValues: false,
-    exceptionFactory: (errors) => new HttpException({ code: "VALIDATION", fieldErrors: toFieldErrors(errors) }, status),
+    exceptionFactory: (errors) => new InvalidInput(toFieldErrors(errors)),
   });
 }
 
@@ -390,9 +566,13 @@ const RequestValues = createParamDecorator((_: unknown, context: ExecutionContex
 });
 
 /** パスの値 (:id など) も入力のときに使う: \`@RequestInput() dto: XxxRequestDto\`。パスの値と本文 (GET / DELETE はクエリ) を合わせて確かめる */
-export const RequestInput = (status = 400): ParameterDecorator => RequestValues(createValidationPipe(status, true));
+export const RequestInput = (): ParameterDecorator => RequestValues(createValidationPipe(true));
 
-/** クエリ・パスの値の型を直す。空は未指定。直せない値はそのまま返して、型の確かめで落とす */
+export function emptyToUndefined(value: unknown): unknown {
+  return value === "" ? undefined : value;
+}
+
+/** クエリ・パス・multipart の値の型を直す。空は未指定。直せない値はそのまま返して、型の確かめで落とす */
 export function toNumber(value: unknown): unknown {
   if (value === "" || value === null || value === undefined) return undefined;
   const n = Number(value);
@@ -423,6 +603,8 @@ export interface InputCheck {
   values?: [string[], string];
   /** 型の誤りの文 */
   typeMessage?: string;
+  /** 任意の欄の空文字も確かめる (サーバの DTO と同じ) */
+  checkEmpty?: boolean;
 }
 
 function lengthOf(s: string): number {
@@ -432,7 +614,8 @@ function lengthOf(s: string): number {
 }
 
 function checkOne(c: InputCheck, raw: unknown): string | undefined {
-  if (raw === undefined || raw === null || raw === "") return c.required;
+  if (raw === undefined || raw === null || (raw === "" && !c.checkEmpty)) return c.required;
+  if (raw === "" && c.required) return c.required;
   const text = String(raw);
   if (c.values && !c.values[0].includes(text)) return c.values[1];
   if (c.type !== "string") {
@@ -462,35 +645,47 @@ export function checkInput(checks: InputCheck[], values: Record<string, unknown>
 interface ScreenEventLike { id?: string; handlerFlowId?: string; handlerActionId?: string; argumentMapping?: Record<string, string> }
 
 /** 画面項目の制約と、呼ぶアクションの入力の制約を合わせる (厳しい方)。確かめることが無ければ null */
-function screenCheck(item: TestItemLike, field: FieldConstraint | undefined, ctx: Ctx): string | null {
+function screenCheck(item: TestItemLike, field: FieldConstraint | undefined, ctx: Ctx, problems: string[]): string | null {
   const { item: it } = resolveItem(item, ctx as Parameters<typeof resolveItem>[1]);
   const kind = field?.kind ?? scalarKind(it.type);
   if (kind !== "string" && kind !== "integer" && kind !== "number") return null;
   const label = it.label || it.id;
-  const own = (key: string, fallback: string | undefined): string => it.errorMessages?.[key] ?? fallback ?? "";
+  /** 画面項目の errorMessages。解けない @conv.msg は使わない */
+  const own = (key: string): string | undefined => {
+    const m = it.errorMessages?.[key];
+    if (!m?.startsWith("@conv.msg.")) return m;
+    problems.push(`画面項目「${it.id}」のメッセージ ${m} が規約カタログにありません`);
+    return undefined;
+  };
+  // 境界は厳しい方。画面の文は、画面の値が勝った (か同じ) ときだけ使う
   const bound = (a: number | undefined, key: string, text: string, b: Bound | undefined, pick: "min" | "max"): Bound | undefined => {
-    const mine = typeof a !== "number" ? undefined : { value: a, message: own(key, text) };
-    if (!b) return mine;
-    const theirs = { value: b.value, message: own(key, b.message) };
-    return mine ? strictest(mine, theirs, pick) : theirs;
+    if (typeof a !== "number") return b;
+    if (b && (pick === "min" ? b.value < a : b.value > a)) return b;
+    return { value: a, message: own(key) ?? (b && b.value === a ? b.message : text) };
   };
   const props: string[] = [`item: ${q(it.id)}`, `type: ${q(kind)}`];
-  if (it.required || field?.required) props.push(`required: ${q(own("required", field?.required?.message ?? `${label}は必須です`))}`);
+  if (it.required) props.push(`required: ${q(own("required") ?? field?.required?.message ?? `${label}は必須です`)}`);
+  else if (field?.required) props.push(`required: ${q(field.required.message)}`);
   const put = (name: string, b: Bound | undefined): void => { if (b) props.push(`${name}: [${b.value}, ${q(b.message)}]`); };
   if (kind === "string") {
     put("minLength", bound(it.minLength, "minLength", `${label}は ${it.minLength} 文字以上にしてください`, field?.minLength, "max"));
     put("maxLength", bound(it.maxLength, "maxLength", `${label}は ${it.maxLength} 文字までです`, field?.maxLength, "min"));
-    const patterns = (field?.patterns ?? []).map((p) => ({ ...p, message: own("invalidFormat", p.message) }));
+    const patterns = [...(field?.patterns ?? [])];
     const mine = it.pattern ? patternOf({ pattern: it.pattern }, ctx) : undefined;
-    if (mine && !patterns.some((p) => p.source === mine.source)) patterns.push({ ...mine, message: own("invalidFormat", `${label}の形式が正しくありません`) });
+    if (mine) {
+      const same = patterns.findIndex((p) => p.source === mine.source);
+      if (same < 0) patterns.push({ ...mine, message: own("invalidFormat") ?? `${label}の形式が正しくありません` });
+      else patterns[same] = { ...patterns[same], message: own("invalidFormat") ?? patterns[same].message };
+    }
     if (patterns.length) props.push(`patterns: [${patterns.map((p) => `[${q(p.source)}, ${q(p.flags)}, ${q(p.message)}]`).join(", ")}]`);
   } else {
     put("min", bound(it.min, "outOfRange", `${label}は ${it.min} 以上にしてください`, field?.min, "max"));
     put("max", bound(it.max, "outOfRange", `${label}は ${it.max} 以下にしてください`, field?.max, "min"));
-    props.push(`typeMessage: ${q(own("invalidFormat", `${label}は${kind === "integer" ? "整数" : "数値"}で入力してください`))}`);
+    props.push(`typeMessage: ${q(own("invalidFormat") ?? `${label}は${kind === "integer" ? "整数" : "数値"}で入力してください`)}`);
   }
   const values = field?.values?.values.map(String) ?? it.options?.map((o) => o.value);
   if (values?.length) props.push(`values: [[${values.map(q).join(", ")}], ${q(field?.values?.message ?? `${label}は選択肢から選んでください`)}]`);
+  if (field?.checkEmpty && kind === "string") props.push("checkEmpty: true");
   // 型だけ (必須も制約も無い) の文字列は、確かめることが無い
   if (kind === "string" && props.length === 2) return null;
   return `  { ${props.join(", ")} },`;
@@ -526,16 +721,18 @@ function screenFile(screen: DocScreen, flows: Map<string, DocFlow>, ctx: Ctx, pr
         if (seen.has(item.id)) continue;
         seen.add(item.id);
         covered.add(item.id);
-        const line = screenCheck(item, fields.get(input), ctx);
+        const line = screenCheck(item, fields.get(input), ctx, problems);
         if (line) checks.push(line);
       }
       let name = `${pascal(owner.id)}${pascal(e.id ?? "event")}`;
+      // 数字で始まる名前は、変数名にできない
+      if (/^[0-9]/.test(name)) name = `Item${name}`;
       while (names.has(name)) name = `${name}_`;
       names.add(name);
       block(name, `「${owner.label || owner.id}」の ${e.id ?? "操作"} → ${flow!.meta.id} ${action.id ?? ""}`, checks);
     }
   }
-  const rest = [...inputs.values()].filter((i) => !covered.has(i.id)).map((i) => screenCheck(i, undefined, ctx)).filter((x): x is string => !!x);
+  const rest = [...inputs.values()].filter((i) => !covered.has(i.id)).map((i) => screenCheck(i, undefined, ctx, problems)).filter((x): x is string => !!x);
   block("Items", "処理に渡す対応 (argumentMapping) の無い入力項目 (画面項目の制約だけ)", rest);
   if (!blocks.length) return null;
   return [HEADER, `import { checkInput, type InputCheck } from "./input-check";`, "", blocks.join("\n\n"), ""].join("\n");
@@ -569,25 +766,25 @@ export function generateValidation(input: DesignDocInput): ValidationGenResult {
       if (!SAFE_ID.test(actionId)) { problems.push(`アクションの ID がファイル名に使えないため、飛ばしました: ${id} ${actionId}`); continue; }
       const suffix = (flow.actions ?? []).length > 1 ? `-${actionId}` : "";
       const con = actionConstraints(a, ctx);
+      problems.push(...con.problems.map((p) => `${id} / ${actionId}: ${p}`));
       const http = !!a.httpRoute?.path;
       const lines: string[] = [];
-      if (http) {
+      if (http && con.fields.length) {
         const name = pascal(`${id}${suffix}`);
         const className = `${/^[0-9]/.test(name) ? "Flow" : ""}${name}RequestDto`;
         const path = `backend/${id}/dto/${id}${suffix}-request.dto.ts`;
         files.push({ path, content: dtoFile(flow, a, className, con) });
         dtos++;
-        lines.push(`- DTO: \`${path}\` (\`${className}\`)`);
-        const other = con.ngStatuses.filter((s) => s !== 400);
-        if (other.length) lines.push(`- 検証の NG の応答は ${other.join(" / ")}。createValidationPipe(status) の既定は 400 なので、Controller でそろえる`);
+        lines.push(`- DTO: \`${path}\` (\`${className}\`)`, `- 検証の NG の応答: \`${commentLine(replyText(con.reply))}\` (設計の ${commentLine(con.reply.from)})`, ...con.reply.notes.map((n) => `  - ${commentLine(n)}`));
+        manual += con.manual.length;
+        if (con.manual.length) lines.push("- Service に書く確かめ:", ...con.manual.map((m) => `  ${manualLine(m)}`));
       } else {
-        // HTTP の入口が無いアクションは ValidationPipe を通らないので、rules はすべて Service が確かめる
+        // DTO が無いとき (HTTP の入口が無い・本文で受ける欄が無い) は、rules はすべて Service が確かめる
         const rules = con.fields.flatMap((f) => [f.required && "required", f.minLength && "minLength", f.maxLength && "maxLength", (f.min || f.max) && "range", f.patterns.length && "regex", f.values && "enum"].filter(Boolean).map((t) => `${f.name} (${t as string})`));
         if (!rules.length && !con.manual.length) continue;
-        lines.push("- HTTP の入口が無い (ジョブ・出来事の受け手など)。DTO は作らない。次を Service で確かめる", ...rules.map((r) => `- ${r}`));
+        manual += rules.length + con.manual.length;
+        lines.push(`- ${http ? "本文で受ける欄が無い" : "HTTP の入口が無い (ジョブ・出来事の受け手など)"}。DTO は作らない。次を Service で確かめる`, ...rules.map((r) => `- ${r}`), ...con.manual.map((m) => manualLine(m)));
       }
-      manual += con.manual.length;
-      if (con.manual.length) lines.push("- Service に書く確かめ:", ...con.manual.map((m) => `  ${manualLine(m)}`));
       report.push(`## ${id} / ${actionId}`, "", ...lines, "");
     }
   }
@@ -604,6 +801,7 @@ export function generateValidation(input: DesignDocInput): ValidationGenResult {
   }
   if (screens) files.push({ path: "frontend/validation/input-check.ts", content: INPUT_CHECK_FILE });
 
-  files.push({ path: "validation-report.md", content: [`# 入力の検証の生成: ${commentLine(input.project.name)}`, "", `DTO ${dtos} 件・画面 ${screens} 件・Service に書く確かめ ${manual} 件`, "", ...report, ...(problems.length ? ["## 知らせ", "", ...problems.map((p) => `- ${commentLine(p)}`), ""] : [])].join("\n") });
-  return { files, dtos, screens, manual, problems };
+  const notices = [...new Set(problems)];
+  files.push({ path: "validation-report.md", content: [`# 入力の検証の生成: ${commentLine(input.project.name)}`, "", `DTO ${dtos} 件・画面 ${screens} 件・Service に書く確かめ ${manual} 件`, "", ...report, ...(notices.length ? ["## 知らせ", "", ...notices.map((p) => `- ${commentLine(p)}`), ""] : [])].join("\n") });
+  return { files, dtos, screens, manual, problems: notices };
 }

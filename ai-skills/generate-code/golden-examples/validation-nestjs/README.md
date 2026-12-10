@@ -4,4 +4,4 @@
 
 - 出力が変わっていないことと、画面の確かめの振る舞い: `npm --prefix backend test -- validationGen`
 - 道具を意図して変えたあとの書き直し: `UPDATE_GOLDEN=1 npm --prefix backend test -- validationGen`
-- DTO と ValidationPipe の振る舞い (`test/validation.spec.ts`): このフォルダを NestJS のプロジェクト (jest + ts-jest。`class-validator` `class-transformer` `@nestjs/common` `@nestjs/core` `@nestjs/platform-express` `@nestjs/testing`、`experimentalDecorators` と `emitDecoratorMetadata` が true) にコピーして `npx jest`
+- DTO と ValidationPipe の振る舞い (`test/validation.spec.ts`): このフォルダを NestJS のプロジェクト (jest + ts-jest。`class-validator` `class-transformer` `@nestjs/common` `@nestjs/core` `@nestjs/platform-express` `@nestjs/testing`。**`@nestjs/*` は 11 を使う** (12 は ESM で、jest が読み込めない)。`experimentalDecorators` と `emitDecoratorMetadata` が true) にコピーして `npx jest`

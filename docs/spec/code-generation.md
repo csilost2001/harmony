@@ -312,12 +312,17 @@ job-definition と state-machine (`generic-definitions/`) は、処理フロー�
 
 | 設計 | 出力 |
 |---|---|
-| アクションの `inputs[]` と、無条件に通る検証の工程の `rules` (分岐の中・`runIf`・先に成功で返る道のあとの工程は含めない) | class-validator の Request DTO と、`fieldErrors` を返す ValidationPipe |
+| アクションの `inputs[]` と、無条件に通る検証の工程の `rules` (分岐の中・`runIf`・先に成功で返る道のあとの工程は含めない) | class-validator の Request DTO と、設計の NG の応答 (status と本文) を返す ValidationPipe |
 | 画面項目の制約 (`required` / `minLength` / `maxLength` / `min` / `max` / `pattern` / `options`) と、イベントが呼ぶアクションの `rules` | 依存の無い画面の確かめ (厳しい方) |
-| `custom` の式・条件つきの rules・分岐の中の検証・入れ子の欄・`severity` が `error` でないもの | 生成しない。`validation-report.md` と DTO の注釈に出し、Service に書く |
+| `custom` の式・条件つきの rules・分岐の中の検証・入れ子の欄・ファイル・`severity` が `msg` / `default` のもの | 生成しない。`validation-report.md` と DTO の注釈に出し、Service に書く |
 
 - `rules[].condition`: `custom` では**真なら違反**。ほかの種類では「確かめる条件」で、生成できるのは「値があるときだけ」(`@inputs.x != null` / `!= ''`) の形だけ
-- `severity` を書かない rules は `error` として扱う
+- `severity` を書かない rules は `error` として扱う。`noaccept` (値を受け付けない) も止める側として生成する
+- NG の応答は `inlineBranch.ngResponseId` / `ngBodyExpression` と NG の道の `return` (`responseId` / `bodyExpression`) から読む。本文は、物・配列・文字列・数・真偽・null・`@<fieldErrorsVar>`・`@conv.msg.*` だけの式なら写す。読めないとき・定義が無いときは `{ fieldErrors }` で返し、報告に出す。NG の道に返す以外の処理がある検証と、先の検証と応答が違う検証は、DTO にせず Service に回す
+- 任意の欄の空文字は、画面もサーバも未指定と見なす。`condition: "@inputs.x != null"` だけの rules は空文字も確かめる
+- ファイルの入力があるアクションは multipart として、ほかの値は文字列から型を直す。ファイルは DTO に入れない
+- `date` / `datetime` は文字列であることだけを確かめる (形は確かめない。形が要るときは `regex` の rules を書く)
+- `domain`・`extension` などの型の入力は、値の型を確かめない (知らせに出す)
 - 検証の工程に `rules` が無い (文章だけの) ときは、`check:design` が警告する ([design-check.md](design-check.md))
 
 ### NestJS の ORM と DB (#1560 / #1570)

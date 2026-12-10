@@ -12,7 +12,7 @@
           "id": "act-001",
           "name": "起票する",
           "httpRoute": { "method": "POST", "path": "/api/projects/:projectId/cards", "auth": "required" },
-          "responses": [{ "id": "invalid", "status": 400 }, { "id": "ok", "status": 201 }],
+          "responses": [{ "id": "400-validation", "status": 400 }, { "id": "201-created", "status": 201 }],
           "inputs": [
             { "name": "projectId", "type": "integer", "required": true },
             { "name": "title", "type": "string", "required": true },
@@ -28,7 +28,7 @@
               "kind": "validation",
               "description": "題・種類・優先度・ブランチを確かめる",
               "fieldErrorsVar": "fieldErrors",
-              "inlineBranch": { "ok": [], "ng": [], "ngResponseId": "invalid" },
+              "inlineBranch": { "ok": [], "ng": [{ "id": "step-01-ng", "kind": "return", "description": "400 を返す", "responseId": "400-validation", "bodyExpression": "{ code: 'VALIDATION_ERROR', message: '入力値が不正です。', details: @fieldErrors }" }] },
               "rules": [
                 { "field": "title", "type": "required", "message": "@conv.msg.titleRequired" },
                 { "field": "title", "type": "maxLength", "lengthRef": "@conv.limit.cardTitleMax", "message": "題は 200 文字まで" },
@@ -56,6 +56,30 @@
               "description": "件数を確かめる",
               "fieldErrorsVar": "fieldErrors",
               "rules": [{ "field": "limit", "type": "range", "min": 1, "max": 100, "message": "件数は 1 から 100 まで" }]
+            }
+          ]
+        },
+        {
+          "id": "act-003",
+          "name": "添付を足す",
+          "httpRoute": { "method": "POST", "path": "/api/attachments", "auth": "required" },
+          "responses": [{ "id": "422-validation", "status": 422 }],
+          "inputs": [
+            { "name": "cardId", "type": "integer", "required": true },
+            { "name": "file", "type": { "kind": "file", "format": "image/*" }, "required": true },
+            { "name": "caption", "type": "string" }
+          ],
+          "steps": [
+            {
+              "id": "step-01",
+              "kind": "validation",
+              "description": "添付を確かめる",
+              "fieldErrorsVar": "errors",
+              "inlineBranch": { "ok": [], "ng": [], "ngResponseId": "422-validation", "ngBodyExpression": "${ { errors: @errors } }" },
+              "rules": [
+                { "field": "caption", "type": "minLength", "length": 2, "condition": "@inputs.caption != null", "message": "説明は 2 文字以上" },
+                { "field": "file.bytes", "type": "range", "max": 1000, "message": "画像が大きすぎます" }
+              ]
             }
           ]
         }

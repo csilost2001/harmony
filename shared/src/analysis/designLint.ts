@@ -213,11 +213,14 @@ function* stringsOf(node: unknown): Generator<string> {
 
 /** custom の condition (真なら違反) が、1 つの欄の長さ・範囲だけの比較なら、代わりに書ける rules の種類を返す (#1647) */
 export function ruleForCustomCondition(condition: string): { field: string; type: "maxLength" | "minLength" | "range" } | null {
-  // 「値があって、かつ」「値が無いか、または」の前置きは、rules では要らない (省略は inputs の required が扱う)
-  const body = condition.trim().replace(/^@inputs\.(\w+)\s*!=\s*null\s*&&\s*/, "");
+  // 「値があって、かつ」の前置きは、rules では要らない (省略は inputs の required が扱う)
+  const guard = /^@inputs\.(\w+)\s*!==?\s*null\s*&&\s*/.exec(condition.trim());
+  const body = condition.trim().slice(guard?.[0].length ?? 0);
   const m = /^@inputs\.(\w+)(\.length)?\s*(<=|>=|<|>)\s*-?\d+(?:\.\d+)?$/.exec(body);
   if (!m) return null;
   const [, field, length, op] = m;
+  // 前置きがほかの欄なら、その条件は rules にすると失われる
+  if (guard && guard[1] !== field) return null;
   if (!length) return { field, type: "range" };
   return { field, type: op.startsWith(">") ? "maxLength" : "minLength" };
 }

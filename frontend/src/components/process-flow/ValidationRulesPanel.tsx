@@ -166,7 +166,7 @@ export function ValidationRulesPanel({ rules, onChange, conventions }: Props) {
                 value={r.condition ?? ""}
                 onValueChange={(v) => updateRule(i, { condition: v })}
                 conventions={conventions ?? null}
-                placeholder="condition (例: @items.length >= 1)"
+                placeholder="違反の条件 (例: @items.length == 0)"
                 style={{ fontSize: "0.8rem" }}
               />
             </div>
