@@ -1035,6 +1035,7 @@ Service には、DTO にした rules を書き直さない (`validation-report.m
   .mvn/wrapper/maven-wrapper.properties
 
   # 汎用定義の振る舞いがあるときだけ (Step 3-E。java-spring-boot/JOB.md / STATE_MACHINE.md):
+  common/CallerContext.java             (@identity.* を読むアクションがあるときだけ)
   job/<Name>Job.java                    (job-definition 1 件ごと) と job/JobLock.java・Retry.java・RetryPolicy.java・SchedulingConfig.java (1 つ)
   statemachine/<Name>.java / <Name>Transitions.java / Invalid<Name>TransitionException.java  (state-machine 1 件ごと)
   statemachine/<Name>Store.java / <Name>TransitionService.java                              (stateColumn があるとき)
@@ -1873,7 +1874,7 @@ Gadget の smoke 検証は Page と同じ手順 (Thymeleaf: well-formed チェ�
 
 生成の報告に必ず書くこと: 重ならないのは同じプロセスの中だけ (複数台で動かすなら、JOB.md「複数台で動かすとき」のどれかを選ぶ) / 同じ処理フローを呼ぶジョブの組 (順に動く) / ジョブが呼ぶ処理フローのうち、`@identity.*` を読むもの (`system:<ジョブ名>` で呼ぶ) と `requiredPermissions` を持つもの / 処理フローの無い遷移に `guard` がある (条件を確かめる処理が無い) / `timezone` の無い cron (サーバの時刻で動く)。
 
-ゴールデン: `ai-skills/generate-code/golden-examples/retail-runtime-nestjs/` (retail の `DashboardKpiNightly` と `OrderStatus`。jest で 28 件。確かめ方は README)。版を持つ表と、状態と一緒に他のカラムを変える UPDATE は `golden-examples/state-update-nestjs/` (#1644)。
+ゴールデン: `ai-skills/generate-code/golden-examples/retail-runtime-nestjs/` (retail の `DashboardKpiNightly` と `OrderStatus`。jest で 30 件。確かめ方は README)。版を持つ表と、状態と一緒に他のカラムを変える UPDATE は `golden-examples/state-update-nestjs/` (#1644)。
 
 ## Step 3-F: 外部システムの呼び出しとイベントの購読 (ProcessFlow の externalSystem / eventSubscribe)
 

@@ -36,10 +36,10 @@ describe("見本の JobLock", () => {
 
 describe("見本の呼び出し元の文脈", () => {
   it("ジョブは system:<名前>・役も権限も無し", async () => {
-    const { systemContext, identityValue } = await load<{ systemContext(n: string): unknown; identityValue(c: unknown, n: string): unknown }>("common/caller-context.ts");
+    const { systemContext, claimValue } = await load<{ systemContext(n: string): unknown; claimValue(c: unknown, n: string): unknown }>("common/caller-context.ts");
     const ctx = systemContext("Reconcile");
-    expect(ctx).toEqual({ kind: "system", sub: "system:Reconcile", role: null, scopes: [], claims: {} });
-    expect(identityValue(ctx, "deviceId")).toBeNull();
+    expect(ctx).toEqual({ kind: "system", sub: "system:Reconcile", role: null, scopes: [], via: null, claims: {} });
+    expect(claimValue(ctx, "constructor")).toBeNull();
   });
 });
 
@@ -49,6 +49,7 @@ describe("手順書と雛形", () => {
   it("JOB.md に、重なりの単位・呼ぶ文脈・複数台の節があり、雛形は JobLock を通して呼ぶ", () => {
     for (const heading of ["## 重なりの単位", "## 処理フローを呼ぶ文脈", "## 複数台で動かすとき"]) expect(job).toContain(heading);
     expect(job).toContain("this.lock.run({{NAME}}_LOCK, () => this.{{flow}}.execute())");
+    expect(job).toContain("this.lock.run({{NAME}}_LOCK.fallback,");
     // 流れの受け手も、鍵を通さずに呼ばない
     expect(job).not.toMatch(/=> this\.\{\{(eventFlow|flow)\}\}\.execute\(this\.payload\(e\)\),\n/);
     expect(read("templates/backend/typescript-nestjs/SERVICE.md")).toContain("systemContext(");

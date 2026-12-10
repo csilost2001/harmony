@@ -197,7 +197,7 @@ export function clauseProblem(c: Clause): string {
 export function undefinedRefs(expr: string, cands: readonly VarCandidate[]): string[] {
   // 入力は、`@inputs.x` のほかに、公開された短縮形 `@x` でも使われる
   const known = new Set([...cands.map((c) => c.ref.slice(1)), ...(cands.find((c) => c.ref === "@inputs")?.props.map((p) => p.name) ?? [])]);
-  const external = new Set(["inputs", "conv", "env", "secret", "const", "msg", "var", "global", "session"]);
+  const external = new Set(["inputs", "conv", "env", "secret", "const", "msg", "var", "global", "session", "identity"]);
   const out = new Set<string>();
   for (const m of expr.matchAll(/@var\.(?:action|loop|flowParameter|global)\.([A-Za-z_]\w*)|@var\.(?:step|tx)\.[\w-]+\.([A-Za-z_]\w*)|@var\.([A-Za-z_]\w*)|@([A-Za-z_]\w*)/g)) {
     const name = m[1] ?? m[2] ?? m[3] ?? m[4];

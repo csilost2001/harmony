@@ -13,7 +13,7 @@
 
 ## 確かめ方
 
-このフォルダだけでは動かない (処理フローの Service・Prisma の client は、生成物の別の部分)。確かめるときは、空のフォルダに `src/` を写し、次を足して `npx tsc --noEmit` と `npx jest` を流す (`*.test.ts` は `node:test` 用なので jest と tsc から外し、下のとおり `tsx` で流す。2026-12-10 に jest 28 件がすべて通ることを確かめた。Module の組み立て — `JobsModule` と `OrderStatusModule` を一緒に compile して循環が無いこと — も含む):
+このフォルダだけでは動かない (処理フローの Service・Prisma の client は、生成物の別の部分)。確かめるときは、空のフォルダに `src/` を写し、次を足して `npx tsc --noEmit` と `npx jest` を流す (`*.test.ts` は `node:test` 用なので jest と tsc から外し、下のとおり `tsx` で流す。2026-12-10 に jest 30 件がすべて通ることを確かめた。Module の組み立て — `JobsModule` と `OrderStatusModule` を一緒に compile して循環が無いこと — も含む):
 
 - 依存: `@nestjs/common@11` `@nestjs/core@11` `@nestjs/schedule@6` `@nestjs/testing@11` `@nestjs/platform-express@11` `reflect-metadata` `rxjs` `@prisma/client@6`、開発: `prisma@6` `typescript@5` `jest@29` `ts-jest@29` `@types/jest@29` `@types/node`
 - `prisma/schema.prisma` に `model Order { id BigInt @id; status String; updated_at DateTime; @@map("orders") }` → `npx prisma generate`

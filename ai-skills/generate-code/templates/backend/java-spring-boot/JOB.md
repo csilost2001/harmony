@@ -18,7 +18,7 @@
 
 ## 決まった振る舞い
 
-- **同じ処理フローを呼ぶジョブどうし** (#1645): 生成物に 1 つの `job/JobLock.java` (`ConcurrentHashMap<String, ReentrantLock>` を公平な鍵で持つ。複数の鍵は名前の順に取り、逆順に放す) を通して呼ぶ。鍵の作り方 (`flow:<processFlowId>`・`mappingHints.exclusionName`)・飛ばさず待つ・試行の間だけ持つ・呼ぶ文脈 (`CallerContext` の record と `systemContext`)・複数台の方針は NestJS の JOB.md と同じ (方針だけ。見本と試験は TypeScript NestJS のみ)。`@Scheduled` のスレッドが 1 本のままだと、待つ回がほかのジョブを止めるので、鍵を分け合うジョブがあれば `spring.task.scheduling.pool.size` をジョブの数にする
+- **同じ処理フローを呼ぶジョブどうし** (#1645): 生成物に 1 つの `job/JobLock.java` (`ConcurrentHashMap<String, Semaphore>` に `new Semaphore(1, true)` を持つ。`ReentrantLock` は同じスレッドが二度取れて TypeScript の振る舞いと違うので使わない。複数の鍵は名前の順に取り、逆順に放す) を通して呼ぶ。鍵の作り方 (`flow:<processFlowId>`・`mappingHints.exclusionName` (仮・設計者の判断待ち))・飛ばさず待つ・試行の間だけ持つ・呼ぶ文脈 (`common/CallerContext.java` の record と `systemContext`)・複数台の方針は NestJS の JOB.md と同じ (方針だけ。見本と試験は TypeScript NestJS のみ)。流れのジョブ (`WebClient`) の受け手で鍵を待つと reactor のスレッドが止まるので、`publishOn(Schedulers.boundedElastic())` のあとの `concatMap` で 1 つずつ呼ぶ。`@Scheduled` のスレッドが 1 本のままだと、待つ回がほかのジョブを止めるので、鍵を分け合うジョブがあれば `spring.task.scheduling.pool.size` をジョブの数にする
 - **重ならない**: `private final AtomicBoolean running = new AtomicBoolean(false)`。`if (!running.compareAndSet(false, true)) { log.warn(...); return RunResult.SKIPPED; }`。Spring の cron / fixedDelay は同じメソッドを並べて動かさないが、手での `run()` と重なるのを防ぐ。複数台で動かすときの注意は NestJS と同じ (生成の報告で知らせる)
 - **再実行**: 待ち時間は `none` = 0 / `fixed` = `intervalSeconds` 秒 / `exponential` = `intervalSeconds` × 2^(n-1) 秒。待ちは `Sleeper` (既定は `Thread.sleep`。テストで差し替える)
 - **入口**: `@Scheduled` のメソッド `onSchedule()` は `run()` を呼び、使い切った失敗を `log.error` に残して投げない。`run()` は失敗を投げる
@@ -30,5 +30,5 @@
 
 ## テスト
 
-- `@SpringBootTest` を使わず、`new <Name>Job(mockService, noSleep)` で: 1 回呼ぶ / 間隔どおりに試し直す / 使い切ったら投げる / `onSchedule()` は投げない / 動いているあいだの `run()` は `SKIPPED`
+- `@SpringBootTest` を使わず、`new <Name>Job(mockService, new JobLock(), noSleep)` で: 1 回呼ぶ / 間隔どおりに試し直す / 使い切ったら投げる / `onSchedule()` は投げない / 動いているあいだの `run()` は `SKIPPED`
 - cron の式: `CronExpression.parse("<6 欄>")` の `next(<日本時間の日時>)` が設計どおりの時刻 (例: 6:00) になること

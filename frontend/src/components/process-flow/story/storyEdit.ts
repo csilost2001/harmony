@@ -260,7 +260,7 @@ export function ensureGroup(steps: Step[], ownerId: string, key: string): boolea
 }
 
 /** 変数の名前に使えない語 (処理の外の名前空間・予約) */
-export const RESERVED_VAR_NAMES: readonly string[] = ["inputs", "var", "conv", "env", "secret", "const", "msg", "global", "session", "ctx", "this"];
+export const RESERVED_VAR_NAMES: readonly string[] = ["inputs", "var", "conv", "env", "secret", "const", "msg", "global", "session", "ctx", "this", "identity"];
 
 /**
  * 変数の名前を変えたとき、その変数を作る工程 (同じ名前を作る工程すべて。結果変数・繰り返しの 1 行・番号) と、

@@ -29,7 +29,7 @@
 ジョブごとの `running` の印だけでは、同じ処理フローを呼ぶ別のジョブ (起動のときの 1 回と 30 秒の周回、周回と流れの受け取り) は重なる。そこで、処理フローを呼ぶ所は**すべて** `JobLock` を通す。
 
 - 鍵は処理フロー単位: `flow:<呼ぶ処理フローの processFlowId>`。ジョブが 1 つしか呼ばない処理フローでも同じ形にする (あとでジョブが増えても直さなくてよい)
-- **別の処理フローどうしも重ねたくないとき**は、それぞれの job-definition の `mappingHints.exclusionName` に同じ名前を書く。鍵に `name:<exclusionName>` を足す (処理フローの鍵は残す)。`mappingHints` は自由な欄なので、スキーマは変えない
+- **別の処理フローどうしも重ねたくないとき** (**仮・設計者の判断待ち**): それぞれの job-definition の `mappingHints.exclusionName` に同じ名前を書く。鍵に `name:<exclusionName>` を足す (処理フローの鍵は残す)。`mappingHints` だけで設計の意図を表すのは本来禁止なので (`generic-definition-layer.md` 4.1)、`constraints` にも「<相手のジョブ> と重ねない」と言葉で書く。正式な欄ができたら移す
 - 流れを受けるジョブは、`events[]` の受け手ごとに、その処理フローの鍵を使う (`exclusionName` があれば、どの受け手にも足す)
 - **待つ (飛ばさない)**。起動のときのジョブは、先に動いている周回が終わってから自分の回を動かす (要求を受けるのは、その後)。流れの出来事も、捨てずに順に渡る
 - 鍵は **1 回の試行の間だけ**持つ (`runWithRetry` の中で `lock.run`)。再実行の間隔を待つあいだは、ほかのジョブに譲る
@@ -44,18 +44,20 @@
 | Service の引数 | ジョブが渡すもの |
 |---|---|
 | `dto` (入力) | 入力の無いアクションは空の `{}` (引数が無ければ何も渡さない)。必須の入力があれば生成を止める。流れの受け手は、出来事の中身 |
-| `ambientVariables` の値: `requestId` のような、要求を追う ID | 回ごとに `randomUUID()` |
+| `ambientVariables` の値: 名前が `requestId`・`traceId`・`correlationId` のどれか (`required` でも、そうでなくても) | 回ごとに `randomUUID()` |
 | `ambientVariables` の値: そのほか、`required` でないもの | `undefined` |
 | `ambientVariables` の値: そのほか、`required: true` (人の id・セッションの値など) | **生成を止めて知らせる** (作った値で埋めない)。ジョブ用の処理フローを分けるか、`required` を外すよう設計を直す |
 | `ctx: CallerContext` (`@identity.*` を読むアクション) | `systemContext('<ジョブの name>')` |
 
-`systemContext` (`src/common/caller-context.ts`。見本をそのまま写す) は、`kind: 'system'`・`sub: 'system:<ジョブ名>'`・役なし・権限なし・印の項目なし。
+`@identity` は式の言語の組み込み (`process-flow-expression-language.md` §6.6。仮・設計者の確かめ待ち) で、`ambientVariables` には宣言しない。上の表の `ambientVariables` の引数と `ctx` は別のもの。
+
+`systemContext` (`src/common/caller-context.ts`。見本をそのまま写す) は、`kind: 'system'`・`sub: 'system:<ジョブ名>'`・役なし・権限なし・`via` なし・印の項目なし。
 
 - 空の印 (`sub` が無い) を渡さない。記録の「誰が」(`actor = @identity.sub`) が `NULL` になり、NOT NULL の列なら実行のときに落ちる。`system:<ジョブ名>` なら、どのジョブの操作かが残る
-- `@identity.role`・`scopes`・`deviceId` などは、`null` / 空。これらで分かれる工程がジョブで通る道を、生成の報告で知らせる
+- `@identity.role`・`scopes`・`via`・`claims.*` は、`null` / 空。これらで分かれる工程がジョブで通る道を、生成の報告で知らせる。否定の形の条件 (`@identity.role != 'viewer'`) は役の無いジョブでも**真になる**ので、特に挙げる
 - 権限の確かめ (`requiredPermissions`) は HTTP の口 (Guard) が受け持つので、ジョブの呼び出しには掛からない。ジョブが呼ぶアクションに `requiredPermissions` があれば、生成の報告で知らせる (人の操作と共用の処理フローを、定期にも動かしてよいかは設計者が決める)
 - `sub` の `system:` を、権限の判断に使わない (外から来る印の `sub` と同じ扱いにならないように。見分けるなら `kind`)
-- 出来事の受け手 (`eventSubscribe` の `@OnEvent`) も要求が無いので、同じく `systemContext('<受け手のクラス名>')` を渡す。流れのジョブの受け手は、ジョブの名前
+- 出来事の受け手 (`eventSubscribe` の `@OnEvent`) も要求が無い。受け手は Service を呼ばずに工程を中に持つので、`@identity.*` を読むときはメソッドの最初に `const ctx = systemContext('<受け手のクラス名>')` を置く (EXTERNAL_SYSTEM.md)。流れのジョブの受け手は、ジョブの名前を使う
 
 ## 複数台で動かすとき
 
@@ -79,7 +81,7 @@ import { JobLock } from './job-lock';
 // 処理フローが @identity.* を読むときだけ: import { systemContext } from '../common/caller-context';
 
 export const {{NAME}}_RETRY: RetryPolicy = { maxAttempts: {{retry.maxAttempts}}, backoff: '{{retry.backoff}}', intervalSeconds: {{retry.intervalSeconds}} };
-export const {{NAME}}_LOCK = ['flow:{{processFlowId}}'];  // mappingHints.exclusionName があれば 'name:<exclusionName>' も
+export const {{NAME}}_LOCK = ['flow:{{processFlowId}}'] as const;  // mappingHints.exclusionName があれば 'name:<exclusionName>' も (仮)
 
 @Injectable()
 export class {{Name}}Job {
@@ -145,6 +147,12 @@ import { Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShut
 import { SseStream, type SseEvent } from './sse-stream';
 import { JobLock } from './job-lock';
 
+// 受け手ごとの鍵。mappingHints.exclusionName があれば、どの鍵の並びにも 'name:<exclusionName>' を足す (仮)
+export const {{NAME}}_LOCK = {
+  events: { '{{events[i].event}}': ['flow:{{events[i].processFlowId}}'] },
+  fallback: ['flow:{{processFlowId}}'],
+} as const;
+
 @Injectable()
 export class {{Name}}Job implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger({{Name}}Job.name);
@@ -161,9 +169,9 @@ export class {{Name}}Job implements OnApplicationBootstrap, OnApplicationShutdow
       url: new URL('{{schedule.path}}', process.env.{{SYSTEM}}_BASE_URL ?? '{{catalog.baseUrl}}').toString(),
       headers: { /* 目録の auth (例: 'X-Api-Key': process.env.{{SECRET}} ?? '') */ },
       handlers: {
-        '{{events[i].event}}': (e) => this.lock.run(['flow:{{events[i].processFlowId}}'], () => this.{{eventFlow}}.execute(this.payload(e))),
+        '{{events[i].event}}': (e) => this.lock.run({{NAME}}_LOCK.events['{{events[i].event}}'], () => this.{{eventFlow}}.execute(this.payload(e))),
       },
-      fallback: (e) => this.lock.run(['flow:{{processFlowId}}'], () => this.{{flow}}.execute(this.payload(e))),
+      fallback: (e) => this.lock.run({{NAME}}_LOCK.fallback, () => this.{{flow}}.execute(this.payload(e))),
       onHandlerError: (e, error) => this.logger.error(`{{Name}}: 出来事 ${e.event} (id ${e.id ?? '-'}) の処理に失敗しました`, error instanceof Error ? error.stack : String(error)),
       onState: (state, detail) =>
         state === 'connected' ? this.logger.log('{{Name}}: つながりました')

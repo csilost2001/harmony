@@ -280,7 +280,7 @@ job-definition と state-machine (`generic-definitions/`) は、処理フロー�
 | `schedule.kind = stream` (#1632。systemRef・path・events) | `WebClient` + `ServerSentEvent` + `Retry.backoff` (方針だけ) | 土台 `SseStream` (`sse-stream.ts`) で、出来事の名前ごとに処理フローへ振り分け (無い名前はジョブの `processFlowId`)。届いた順に 1 つずつ。切れたらつなぎ直しの時間 (既定 1 秒・相手の `retry:` に従う) 待ち、つながらない失敗が続けば 2 倍ずつ (上限 60 秒) 延ばす。`Last-Event-ID` を送る。204 でやめる。無通信の見張り (`idleTimeoutMs`)。取りこぼしは interval のジョブの見直しで埋める |
 | `retry` (maxAttempts は最初の 1 回を含む・none / fixed / exponential) | 生成物の `Retry.run(...)` (spring-retry は使わない) | 生成物の `runWithRetry(...)` |
 | 重ならない (同じジョブ) | `AtomicBoolean` で、動いているあいだの回を飛ばす | `running` の印で同じ |
-| 重ならない (同じ処理フローを呼ぶジョブどうし。#1645) | `JobLock` (方針だけ) で順に待つ | `JobLock` (`job-lock.ts`) で順に待つ (飛ばさない)。鍵は `flow:<processFlowId>`、`mappingHints.exclusionName` があれば別の処理フローともまとめる |
+| 重ならない (同じ処理フローを呼ぶジョブどうし。#1645) | `JobLock` (方針だけ) で順に待つ | `JobLock` (`job-lock.ts`) で順に待つ (飛ばさない)。鍵は `flow:<processFlowId>`、`mappingHints.exclusionName` があれば別の処理フローともまとめる (この欄の使い方は仮・設計者の判断待ち) |
 | ジョブが処理フローを呼ぶ文脈 (#1645) | `CallerContext` の record (方針だけ) | `@identity.*` には `systemContext('<ジョブ名>')` (`sub` = `system:<ジョブ名>`・役と権限なし)。必須の `ambientVariables` が人の値なら生成を止める |
 | `processFlowId` | その処理フローの Service のメソッドを呼ぶ | 同左 |
 | `state-machine` の `states[]` / `transitions[]` | enum + 遷移の表 (`record Transition`) + `assertTransition` (行けなければ 409 の例外) | `as const` の状態の一覧 + 遷移の表 + `assert<Name>Transition` (`ConflictException` を継ぐ 409) |
@@ -355,6 +355,8 @@ generate-tests の DB 検証・seed も同じ ORM で書く (`ai-skills/generate
 |---|---|---|
 | `sessionCustomerId` | `HttpSession.getAttribute("customerId")` | `(req.session as any).customerId` |
 | `requestId` | `HttpServletRequest.getHeader("X-Request-ID")` | `req.headers['x-request-id']` |
+
+組み込みの `@identity.*` (呼び出し元) は `ambientVariables` ではない。Service は最後の引数の `CallerContext` から読み、Controller は `callerFrom(req.principal)`、ジョブと出来事の受け手は `systemContext('<名前>')` を渡す (#1645。式の仕様 `process-flow-expression-language.md` §6.6)。
 
 ### httpRoute → Controller メソッドシグネチャ
 

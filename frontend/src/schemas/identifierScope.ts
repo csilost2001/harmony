@@ -121,6 +121,12 @@ const BUILTIN_AMBIENTS = new Set<string>([
 ]);
 
 /**
+ * 組み込みの `@identity.<name>` (呼び出し元) で読める名前 (process-flow-expression-language.md §6.6)。
+ * これ以外の印の項目は `@identity.claims.<name>`。`identity` は予約の名前で、ambientVariables に宣言しない。
+ */
+const IDENTITY_NAMES = new Set<string>(["kind", "sub", "role", "scopes", "via", "claims"]);
+
+/**
  * `@var.<scope>.<name>` の明示 scope 6 値 (RFC #1264 verdict / process-flow-variables.md §3.6)。
  * `step` / `tx` は後続に step-id が続く (`@var.step.<step-id>.<name>`)。
  */
@@ -226,6 +232,14 @@ export function checkIdentifierScopes(
   // #939 提案 C: project-level catalogs と flow-level の envVars を merge して検査
   const merged = mergeCatalogsForFlow(group, projectCatalogs);
   const envVarNames = new Set(Object.keys(merged.envVars ?? {}));
+  if (ambientNames.has("identity")) {
+    issues.push({
+      path: "context.ambientVariables",
+      code: "UNKNOWN_IDENTIFIER",
+      identifier: "identity",
+      message: "identity は組み込みの名前です。ambientVariables に宣言せず、@identity.sub などをそのまま参照してください",
+    });
+  }
 
   group.actions.forEach((action, ai) => {
     const knownInAction = new Set<string>(ambientNames);
@@ -671,6 +685,19 @@ function checkStep(
       // #1289: @var.<scope>.<name> grammar-aware check
       if (root === "var") {
         checkVarReference(refPath, `${path}.${field}`, knownForVar, loopItems, actionInputs, stepIndex, issues);
+        continue;
+      }
+      // 組み込みの呼び出し元。名前は決まった一覧だけ
+      if (root === "identity") {
+        if (IDENTITY_NAMES.has(refPath[0] ?? "")) continue;
+        issues.push({
+          path: `${path}.${field}`,
+          code: "UNKNOWN_IDENTIFIER",
+          identifier: ["identity", ...refPath].join("."),
+          message: refPath[0]
+            ? `@identity.${refPath.join(".")} という名前はありません (kind / sub / role / scopes / via / claims)。印のそのほかの項目は @identity.claims.${refPath[0]} で読みます`
+            : "@identity は名前をつけて参照します (@identity.sub など)",
+        });
         continue;
       }
       // 組み込み関数・グローバル識別子は宣言不要

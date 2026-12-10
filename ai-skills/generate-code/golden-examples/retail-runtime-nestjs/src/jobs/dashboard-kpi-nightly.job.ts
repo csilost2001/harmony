@@ -12,7 +12,7 @@ import { JobLock } from './job-lock';
 import { runWithRetry, type RetryPolicy } from './run-with-retry';
 
 export const DASHBOARD_KPI_NIGHTLY_RETRY: RetryPolicy = { maxAttempts: 3, backoff: 'exponential', intervalSeconds: 60 };
-export const DASHBOARD_KPI_NIGHTLY_LOCK = ['flow:dashboard-kpi-summary'];
+export const DASHBOARD_KPI_NIGHTLY_LOCK = ['flow:dashboard-kpi-summary'] as const;
 
 @Injectable()
 export class DashboardKpiNightlyJob {

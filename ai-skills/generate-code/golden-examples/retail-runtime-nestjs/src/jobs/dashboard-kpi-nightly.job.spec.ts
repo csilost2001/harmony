@@ -65,8 +65,11 @@ describe('ジョブ DashboardKpiNightly', () => {
     const moduleRef = await build(execute);
     const job = moduleRef.get(DashboardKpiNightlyJob);
     const first = job.run(noWait);
-    await expect(job.run(noWait)).resolves.toBe('skipped');
-    release();
+    try {
+      await expect(job.run(noWait)).resolves.toBe('skipped');
+    } finally {
+      release(); // 途中で落ちても、止めた処理を終わらせる (jest が終わらなくならないように)
+    }
     await expect(first).resolves.toBe('done');
     expect(execute).toHaveBeenCalledTimes(1);
     execute.mockImplementationOnce(async () => undefined);
@@ -81,11 +84,14 @@ describe('ジョブ DashboardKpiNightly', () => {
     let release!: () => void;
     const other = moduleRef.get(JobLock).run(['flow:dashboard-kpi-summary'], () => new Promise<void>((r) => { release = r; }));
     const run = moduleRef.get(DashboardKpiNightlyJob).run(noWait);
-    await new Promise((r) => setImmediate(r));
-    expect(execute).not.toHaveBeenCalled();
-    release();
+    try {
+      await new Promise((r) => setImmediate(r));
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      release(); // 途中で落ちても、止めた処理を終わらせて close まで届くように
+      await other;
+    }
     await expect(run).resolves.toBe('done');
-    await other;
     expect(execute).toHaveBeenCalledTimes(1);
     await moduleRef.close();
   });

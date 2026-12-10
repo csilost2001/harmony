@@ -1,21 +1,23 @@
 /** CallerContext の試験 (依存なし): `npx tsx --test <このファイル>` */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { callerFrom, identityValue, systemContext } from './caller-context';
+import { callerFrom, claimValue, systemContext } from './caller-context';
 
-test('ジョブの文脈は、sub が system:<名前>。役・権限・印の項目は無い', () => {
+test('ジョブの文脈は、kind が system・sub が system:<名前>。役・権限・via・印の項目は無い', () => {
   const ctx = systemContext('ReconcileOnStartup');
-  assert.equal(ctx.kind, 'system');
-  assert.equal(identityValue(ctx, 'sub'), 'system:ReconcileOnStartup');
-  assert.equal(identityValue(ctx, 'role'), null);
-  assert.deepEqual(identityValue(ctx, 'scopes'), []);
-  assert.equal(identityValue(ctx, 'deviceId'), null);
+  assert.deepEqual(ctx, { kind: 'system', sub: 'system:ReconcileOnStartup', role: null, scopes: [], via: null, claims: {} });
+  assert.equal(claimValue(ctx, 'deviceId'), null);
 });
 
-test('HTTP の口は、確かめた相手をそのまま写す。無ければ anonymous (sub は null)', () => {
-  const ctx = callerFrom({ kind: 'human', sub: 'u_1', role: 'operator', claims: { deviceId: 'd1' } });
-  assert.deepEqual([identityValue(ctx, 'sub'), identityValue(ctx, 'role'), identityValue(ctx, 'deviceId')], ['u_1', 'operator', 'd1']);
+test('HTTP の口は、確かめた相手をそのまま写す (kind と via も)。無ければ anonymous', () => {
+  const ctx = callerFrom({ kind: 'human', sub: 'u_1', role: 'operator', via: 'app:cli', claims: { deviceId: 'd1' } });
+  assert.deepEqual([ctx.kind, ctx.sub, ctx.role, ctx.via, claimValue(ctx, 'deviceId')], ['human', 'u_1', 'operator', 'app:cli', 'd1']);
   assert.deepEqual(ctx.scopes, []);
-  assert.equal(callerFrom(undefined).kind, 'anonymous');
-  assert.equal(identityValue(callerFrom(), 'sub'), null);
+  assert.deepEqual([callerFrom().kind, callerFrom().sub, callerFrom().via], ['anonymous', null, null]);
+});
+
+test('継承した名前は、印の項目として拾わない', () => {
+  const ctx = callerFrom({ kind: 'human', sub: 'u_1' });
+  assert.equal(claimValue(ctx, 'constructor'), null);
+  assert.equal(claimValue(ctx, 'toString'), null);
 });

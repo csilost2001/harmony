@@ -1198,3 +1198,24 @@ describe("checkIdentifierScopes — 配下の工程 (subSteps) は親の本体�
     expect(issues.some((i) => i.code === "UNKNOWN_IDENTIFIER" && i.identifier === "var.nothing")).toBe(true);
   });
 });
+
+describe("checkIdentifierScopes — 組み込みの @identity (#1645)", () => {
+  const flow = (sql: string, ambient?: string) => ({
+    ...(ambient ? { context: { ambientVariables: [{ name: ambient, type: "string" }] } } : {}),
+    actions: [{ id: "act-001", steps: [{ id: "step-01", kind: "dbAccess", sql }] }],
+  }) as unknown as ProcessFlow;
+  const identifiers = (f: ProcessFlow) => checkIdentifierScopes(f).map((i) => i.identifier);
+
+  it("決まった名前は、宣言なしで参照できる", () => {
+    const sql = "SELECT @identity.kind, @identity.sub, @identity.role, @identity.scopes, @identity.via, @identity.claims.deviceId";
+    expect(identifiers(flow(sql))).toEqual([]);
+  });
+
+  it("一覧に無い名前と、名前の無い @identity はエラー", () => {
+    expect(identifiers(flow("SELECT @identity.deviceId, @identity"))).toEqual(["identity.deviceId", "identity"]);
+  });
+
+  it("ambientVariables に identity を宣言するとエラー", () => {
+    expect(identifiers(flow("SELECT 1", "identity"))).toEqual(["identity"]);
+  });
+});
