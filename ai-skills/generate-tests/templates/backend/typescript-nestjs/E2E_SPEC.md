@@ -349,7 +349,7 @@ it(`#N loop-insert: ${LOOP_FIELD} N 件 → ${CHILD_TABLE} に N 行 + 親 ID �
   childRows.forEach((row) => expect(row.${PARENT_FK_FIELD}).toBe(parentId));
 });
 
-// 空配列 (0 件) の場合
+// 空配列 (0 件) の場合。何も入れない実装でも通るので、上の「N 件」のテストと必ず対で生成する
 it(`#N loop-insert: ${LOOP_FIELD} 0 件 → ${CHILD_TABLE} に 0 行`, async () => {
   const res = await request(app.getHttpServer())
     .post('${HTTP_ROUTE_PATH}')
@@ -388,7 +388,7 @@ TX 内の INSERT テーブルに UNIQUE / @@id 制約がある場合の最優先
  * TX rollback 検証 (D-3):
  *   同一 ID を 2 回送ることで ${TABLE_JUNCTION} の UNIQUE 制約違反を誘起。
  *   $transaction 実装あり → posts に行が残らない (rollback 成功)
- *   $transaction 未実装 → posts に行が残る (spec ↔ impl 乖離として文書化)
+ *   $transaction 未実装 → posts に行が残り、テストは落ちる (spec ↔ impl 乖離)
  *
  * 【spec ↔ impl 乖離検出器】
  *   このテストが fail する場合、transactionScope step (${STEP_TX_SCOPE_ID}) が
@@ -431,7 +431,8 @@ it(`#N TX: 同一 ${JUNCTION_ITEM_LABEL} 2 回指定 (${TABLE_JUNCTION} UNIQUE �
     createdIds['${TABLE_MAIN}'] = [...(createdIds['${TABLE_MAIN}'] ?? []), Number(row.id)];
   }
 
-  // このテストは「エラーが返る」ことの確認で pass とし、TX 未実装は申し送り
+  // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
+  expect(remainingRows).toHaveLength(0);
 });
 ```
 
@@ -476,6 +477,9 @@ it(`#N TX: 存在しない ${PARENT_LABEL} ID 指定 (FK 違反) → 5xx + TX ro
   for (const row of remainingRows) {
     createdIds['${TABLE_MAIN}'] = [...(createdIds['${TABLE_MAIN}'] ?? []), Number(row.id)];
   }
+
+  // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
+  expect(remainingRows).toHaveLength(0);
 });
 ```
 
@@ -520,6 +524,9 @@ it(`#N TX: ${TX_OVERFLOW_FIELD} 上限超過 (value too long) → 5xx + TX rollb
   for (const row of remainingRows) {
     createdIds['${TABLE_MAIN}'] = [...(createdIds['${TABLE_MAIN}'] ?? []), Number(row.id)];
   }
+
+  // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
+  expect(remainingRows).toHaveLength(0);
 });
 ```
 
@@ -558,6 +565,9 @@ it(`#N TX: affectedRowsCheck 0 行 (${AFFECTED_ERROR_CODE}) → ${AFFECTED_HTTP_
   for (const row of remainingRows) {
     createdIds['${TABLE_MAIN}'] = [...(createdIds['${TABLE_MAIN}'] ?? []), Number(row.id)];
   }
+
+  // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
+  expect(remainingRows).toHaveLength(0);
 });
 ```
 
@@ -607,7 +617,7 @@ P2 対応後のファイルヘッダー `spec → test mapping` セクション�
  *   → TX rollback テスト (D-3):
  *     故意 UNIQUE 違反 → ${HTTP_STATUS_TX_ERROR}
  *     $transaction あり → ${TABLE_MAIN} に行残らず (rollback 成功)
- *     $transaction なし → ${TABLE_MAIN} に行残存 (TX-1 文書化、spec ↔ impl 乖離)
+ *     $transaction なし → ${TABLE_MAIN} に行が残り、テストは落ちる (TX-1、spec ↔ impl 乖離)
  *
  * [step ${STEP_AFFECTED_ROWS_ID}: affectedRowsCheck.onViolation="throw"]
  *   → 0 行誘起 → ${AFFECTED_HTTP_STATUS}
@@ -879,6 +889,8 @@ describe('AI flow テスト [mock mode]', () => {
       .send({ ${REQUIRED_FIELDS_VALID} });
 
     expect(res.status).toBe(200);
+    // 候補を持つ mock が実際に呼ばれていること (呼ばれなくても 0 件になるため)
+    expect(aiRuntimeSpy).toHaveBeenCalledTimes(1);
     expect(res.body.candidates).toHaveLength(0);
   });
 

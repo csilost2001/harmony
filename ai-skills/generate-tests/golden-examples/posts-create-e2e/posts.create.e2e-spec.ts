@@ -55,7 +55,7 @@
  * TX-1: 実装 (${SERVICE_FILE}) では $transaction が使われない場合がある。
  *        ProcessFlow の transactionScope step (${STEP_TX_SCOPE_ID}) が
  *        サービス層で TX として実装されていない場合、tag の途中失敗時に posts は残る。
- *        テスト #10 は「${HTTP_STATUS_ERROR} が返る」ことの確認で pass とし、TX 未実装は申し送り。
+ *        テスト #10 は行が残っていれば落ちる (D-3。TX 未実装は申し送り)。
  *
  * TX-2: SQLite は WAL モードでも同一プロセス内の Prisma client が
  *        別トランザクションコンテキストを持つので、テスト用 Prisma client と
@@ -432,8 +432,7 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
    *
    * 注意 (TX-1 申し送り): 実装 (${SERVICE_FILE}) が $transaction を使わない場合、
    * ${TABLE_JUNCTION} の UNIQUE 違反後に ${TABLE_MAIN} の行が残存する。
-   * このテストは「${HTTP_STATUS_ERROR} が返る」ことの確認で pass とし、
-   * TX 未実装は文書化して申し送る。
+   * このテストは行が残っていれば落ちる。実装を $transaction で包む (テストは緩めない)。
    */
   it(`#10 TX: 同一${MASTER_MODEL_JA} 2 回指定 (${TABLE_JUNCTION} UNIQUE 違反) → ${HTTP_STATUS_ERROR} + TX rollback 確認`, async () => {
     // 同じ ${JUNCTION_ITEM_VAR} id を 2 回送ることで ${TABLE_JUNCTION} の UNIQUE 違反を起こす
@@ -471,7 +470,9 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
         `残存 ID: ${remainingRows.map((r) => r.id).join(', ')}`,
       );
     }
-    // このテストは「エラーが返る」ことの確認で pass、TX 未実装は P2 以降で対応
+
+    // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
+    expect(remainingRows).toHaveLength(0);
   });
 
   // ──────────────────────────────────────────────────────────────
@@ -633,41 +634,9 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
    *
    * または CHECK 制約違反など DB レベルの誘起方法を実装チームで選択すること。
    */
-  it(`#15 affectedRowsCheck(throw): INSERT 0 行誘起 → 500 (POST_CREATE_FAILED)`, async () => {
-    // 【TODO: 誘起方法を実装に合わせて選択】
-    // 現 diary 実装では Prisma create が必ず 1 行返すため、
-    // mock または CHECK 制約で 0 行を強制する必要がある。
-    // 以下は「存在しないはずの検証条件」を意図的に仕込むプレースホルダー:
-
-    // Option A: jest.spyOn で Prisma create をモック
-    // const prismaSvc = app.get(PrismaService);  // NestJS DI から取得
-    // jest.spyOn(prismaSvc.post, 'create').mockRejectedValueOnce(
-    //   new Error('Forced INSERT failure for affectedRowsCheck test'),
-    // );
-
-    // Option B: DB 制約違反 (実装による)
-    // 例: NOT NULL 制約のあるカラムに null を直接渡す (Prisma の型チェックを回避)
-
-    // 注: テストフレームワークの mock が使えない場合は以下の「文書化テスト」として記録:
-    // このテストケースは affectedRowsCheck.onViolation=throw の契約を文書化する。
-    // 実際の 0 行誘起は実装チームがサービス層の単体テストで担保することを推奨。
-
-    // プレースホルダー assertion (テスト実行可能にするため正常系で代用)
-    // 実際の 0 行誘起テストは TODO として残す。
-    // expect(true).toBe(true);  // ← 実装後に削除
-
-    // 【現時点での代替検証】: affectedRowsCheck が期待 1 行の場合、
-    // 正常 INSERT → 1 行 → pass のフローは #7 で確認済み。
-    // onViolation=throw の検証は実装側の単体テストに委ねる。
-    // この it() は「受け入れ基準 4 の存在を文書化する」目的で保持する。
-    console.warn(
-      '[P2 TODO] affectedRowsCheck.onViolation=throw の 0 行誘起テストは ' +
-      'mock または DB 制約を使った実装が必要。詳細は E2E_SPEC.md § 14-D を参照。',
-    );
-
-    // スキップせず文書化 pass とする
-    expect(true).toBe(true);
-  });
+  // 0 行を誘起する方法は実装しだい (上の mock か DB 制約)。決まるまでは todo にする
+  // (中身の無いテストは何が起きても pass し、確かめたように見えるため)
+  it.todo(`#15 affectedRowsCheck(throw): INSERT 0 行誘起 → 500 (POST_CREATE_FAILED)`);
 
   // ──────────────────────────────────────────────────────────────
   // テストケース #15b: affectedRowsCheck.onViolation=log → 0 行でも 201 が返る

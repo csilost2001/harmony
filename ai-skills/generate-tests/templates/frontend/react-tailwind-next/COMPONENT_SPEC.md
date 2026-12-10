@@ -563,6 +563,10 @@ it('#N showIf=true: <条件説明> → <ITEM_LABEL> が表示される', async (
 it('#N showIf=false: <条件説明> → <ITEM_LABEL> が表示されない', async () => {
   renderWithProviders(<COMPONENT_NAME props={{ <conditionFalseProps> }} />);
 
+  // 先に、条件に関係なく出る項目で描画の完了を確かめる (描画前や描画の失敗でも「無い」は成り立つため)
+  await waitFor(() => {
+    expect(screen.getByTestId('<ALWAYS_VISIBLE_ITEM_ID>')).toBeInTheDocument();
+  });
   // queryByTestId は存在しない場合 null を返す (getByTestId と異なりエラーにならない)
   expect(screen.queryByTestId('<ITEM_ID>')).not.toBeInTheDocument();
 });

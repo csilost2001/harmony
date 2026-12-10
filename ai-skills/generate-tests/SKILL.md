@@ -47,7 +47,7 @@ disable-model-invocation: true
     P2 (backend DB 副作用 + TX — #871):
       - DB 副作用 (dbAccess INSERT/UPDATE/DELETE) の SELECT 検証 (techStack.backend.orm が prisma / 省略なら Prisma、typeorm なら TypeORM の DataSource / Repository)
       - loop collectionSource の配列 N 件 assertion
-      - transactionScope 故意失敗テスト (TX 未実装の場合は文書化テストとして生成、#1221 で旧 txBoundary は廃止)
+      - transactionScope 故意失敗テスト (TX 未実装なら fail する、#1221 で旧 txBoundary は廃止)
       - affectedRowsCheck.onViolation=throw/log テスト
       - step.kind=compute → DB 値の null/non-null アサーション
 
@@ -648,7 +648,7 @@ ProcessFlow:
    *   kind="transactionScope", steps[]=<innerSteps>
    *
    * TX rollback 検証: 故意に UNIQUE/CHECK 制約違反を誘起して TX 全体が rollback されるか確認。
-   * 注: $transaction を使わない実装では rollback が保証されないため「rollback なし」を文書化テストとして生成。
+   * 注: $transaction を使わない実装では行が残り、このテストは落ちる (乖離を見つけるのが目的。下の「運用ノート」)。
    */
   it('#N TX: <constraint 違反説明> → <expectedStatus> + TX rollback 確認', async () => {
     // TX 失敗を誘起する入力 (UNIQUE 違反等)
@@ -657,12 +657,15 @@ ProcessFlow:
 
     // TX rollback の検証:
     //   $transaction 実装あり → 親テーブルに row が残らないこと
-    //   $transaction 未実装 → 親テーブルに row が残ることを文書化
+    //   $transaction 未実装 → 親テーブルに row が残り、テストは落ちる
     const remainingRows = await prisma.<MainModel>.findMany({ where: { <identifierFilter> } });
     if (remainingRows.length > 0) {
       console.warn('[TX 文書化] TX が未実装: <stepId> 失敗後も <physicalName> 行が残存している。');
     }
-    // cleanup
+    // cleanup: 残った行を createdIds に登録する
+
+    // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
+    expect(remainingRows).toHaveLength(0);
   });
 ```
 
@@ -816,7 +819,7 @@ ProcessFlow:
   });
 ```
 
-N = 0 のケース (空配列) も生成する:
+N = 0 のケース (空配列) も生成する。何も入れない実装でも通るので、必ず上の「N 件」のテストと対にする:
 ```
   it('#N loop-insert: <field> 0 件 → <childPhysicalName> に 0 行', async () => {
     const res = await request(...).post(...).send({ ..., <field>: [] });
@@ -847,7 +850,7 @@ ProcessFlow:
    *
    * 【spec ↔ impl 乖離検出器として機能】
    *   $transaction が実装されていない場合、内部 step の INSERT が rollback されずに残る。
-   *   この場合テストは「rollback なし」として文書化し、spec ↔ impl 乖離として申し送る。
+   *   この場合テストは落ちる。spec ↔ impl 乖離として申し送る。
    */
   it('#N TX: <故意失敗説明> → <expectedStatus> + TX rollback 確認', async () => {
     // 故意失敗ペイロード (<故意失敗パターン> に従う)
@@ -868,11 +871,13 @@ ProcessFlow:
         `残存 ID: ${remainingRows.map((r) => r.id).join(', ')}`,
       );
     }
-    // このテストは「エラーが返る」ことの確認で pass とし、TX 未実装は申し送り
     // cleanup
     for (const row of remainingRows) {
       createdIds['<beginTablePhysical>'] = [...(createdIds['<beginTablePhysical>'] ?? []), Number(row.id)];
     }
+
+    // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
+    expect(remainingRows).toHaveLength(0);
   });
 ```
 

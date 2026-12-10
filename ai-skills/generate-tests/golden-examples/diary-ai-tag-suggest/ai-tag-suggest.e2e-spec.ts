@@ -280,6 +280,8 @@ describe('POST /api/ai/tag-suggest (AIタグ提案 E2E) [mock mode]', () => {
       .send({ title: '全低信頼度テスト', body: '全タグが閾値未満のテストデータ。' });
 
     expect(res.status).toBe(200);
+    // 候補を持つ mock が実際に呼ばれていること (呼ばれなくても 0 件になるため)
+    expect(aiRuntimeSpy).toHaveBeenCalledTimes(1);
     expect(res.body.candidates).toHaveLength(0);
   });
 

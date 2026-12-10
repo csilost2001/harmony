@@ -108,6 +108,27 @@ const UPDATED_POST = {
 
 // ===HARMONY_GENERATED_SECTION_END===
 
+const authHeaders = async (page: Page) => ({
+  Authorization: `Bearer ${await page.evaluate(() => localStorage.getItem('accessToken'))}`,
+});
+
+/** API で公開の投稿を作る。一覧の検索 (post-search) は、指定が無いと公開済みだけを返す */
+async function createPublishedPost(page: Page, title: string): Promise<number> {
+  const response = await page.request.post('/api/posts', {
+    headers: await authHeaders(page),
+    data: { ...NEW_POST, title, status: 'published' },
+  });
+  expect(response.status()).toBe(201);
+  const { postId } = await response.json() as { postId: number };
+  track('post', postId);
+  return postId;
+}
+
+/** 投稿の詳細の口 (post-detail-get) の応答の番号 */
+async function postStatus(page: Page, postId: number): Promise<number> {
+  return (await page.request.get(`/api/posts/${postId}`, { headers: await authHeaders(page) })).status();
+}
+
 test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 詳細 → 編集 → 削除)', () => {
   let context: BrowserContext;
   let page: Page;
@@ -193,7 +214,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
 
     /**
      * Spec: Screen post-edit item:postBody
-     *   direction=input, type=text (長文)
+     *   direction=input, type=string (長文)
      *   data-testid="postBody"
      * PLACEHOLDER: data-testid 名を実装に合わせて変更
      */
@@ -362,22 +383,14 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
   // =========================================================================
 
   test('step 8-9: 投稿を削除すると一覧から消える', async () => {
-    // 事前条件: 投稿を作成
-    const createResponse = await page.request.post('/api/posts', {
-      headers: {
-        Authorization: `Bearer ${await page.evaluate(() => localStorage.getItem('accessToken'))}`,
-        'Content-Type': 'application/json',
-      },
-      // 一覧の検索 (post-search) は指定が無いと公開済みだけを返す。下書きだと下の「消えた」の確認が常に通るので公開で作る
-      data: { ...NEW_POST, status: 'published' },
-    });
-    expect(createResponse.status()).toBe(201);
-    const { postId } = await createResponse.json() as { postId: number };
-    track('post', postId);
+    // 事前条件: 消す投稿と、消さない投稿 (一覧の読み込みが終わったことを見る目印) を作る
+    const postId = await createPublishedPost(page, NEW_POST.title);
+    const keptId = await createPublishedPost(page, `${NEW_POST.title} (残る)`);
 
-    // 消す前は一覧に出ている
+    // 消す前は一覧にも詳細の口にもある (下の「無い」の確かめが、最初から成り立つものではないこと)
     await page.goto('/');
     await expect(page.getByTestId(`post-${postId}`)).toHaveCount(1);
+    expect(await postStatus(page, postId)).toBe(200);
 
     // 詳細画面に遷移
     await page.goto(`/post/${postId}`);
@@ -391,6 +404,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      *   ⚠️ 推測で生成: 詳細画面の "deleteButton" をクリックして削除
      */
     // 削除 API 呼び出しを監視
+    // 削除は画面の定義で deleteConfirm の events につながる。確認がある実装は、ここで deleteConfirm を通す
     const [deleteResponse] = await Promise.all([
       page.waitForResponse(
         resp =>
@@ -421,9 +435,10 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      * Spec: Screen post-list item:posts
      *   削除した投稿が一覧に存在しないことを確認
      */
-    // 削除した投稿のタイトルが一覧に表示されないことを確認
-    const postItems = page.getByTestId(`post-${postId}`);
-    await expect(postItems).toHaveCount(0);
+    // 一覧は読み込みが終わるまで 0 件なので、残る投稿が出てから、消した投稿が無いことを見る
+    await expect(page.getByTestId(`post-${keptId}`)).toHaveCount(1);
+    await expect(page.getByTestId(`post-${postId}`)).toHaveCount(0);
+    expect(await postStatus(page, postId)).toBe(404);
   });
 
   // =========================================================================
@@ -462,6 +477,8 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      */
     await page.fill('[data-testid="postTitle"]', NEW_POST.title);
     await page.fill('[data-testid="postBody"]', NEW_POST.body);
+    // 公開で作る (下書きは一覧に出ないので、削除後の確かめができない)。PLACEHOLDER: 選択部品の作りに合わせる
+    await page.selectOption('[data-testid="status"]', 'published');
 
     const [createResp] = await Promise.all([
       page.waitForResponse(
@@ -511,10 +528,18 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     await page.waitForURL(`/post/${postId}`);
     await expect(page.getByTestId('postTitle')).toContainText(UPDATED_POST.title);
 
+    // --- step 8 の前: 消す投稿が一覧と詳細の口にあることを確かめる ---
+    const keptId = await createPublishedPost(page, `${NEW_POST.title} (残る)`);
+    await page.goto('/');
+    await expect(page.getByTestId(`post-${postId}`)).toHaveCount(1);
+    expect(await postStatus(page, postId)).toBe(200);
+    await page.goto(`/post/${postId}`);
+
     // --- step 8: 投稿削除 ---
     /**
      * Spec: Scenario post-lifecycle step:8 via ProcessFlow 投稿削除 (c4d5e6f7...)
      */
+    // 削除は画面の定義で deleteConfirm の events につながる。確認がある実装は、ここで deleteConfirm を通す
     const [deleteResp] = await Promise.all([
       page.waitForResponse(
         resp =>
@@ -532,7 +557,8 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      *   path-based fallback: form→list (削除後 → "/")
      */
     await page.waitForURL('/');
+    await expect(page.getByTestId(`post-${keptId}`)).toHaveCount(1);
     await expect(page.getByTestId(`post-${postId}`)).toHaveCount(0);
-
+    expect(await postStatus(page, postId)).toBe(404);
   });
 });
