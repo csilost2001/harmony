@@ -673,6 +673,29 @@ export interface ExternalSystemStep extends StepBaseProps {
   apiVersion?: string;
   cache?: CacheHint;
   successCriteria?: Criterion[];
+  /** 応答の後処理: 秘密らしい行を伏せる・文字を置き換える (#1653)。応答を受け取った直後に当てる。 */
+  responseRedaction?: ResponseRedaction;
+}
+
+/**
+ * 外部システムの応答の伏せ字 (#1653)。応答の中の文字列を行ごとに見て、型か決まった型の組に合う行を伏せる。
+ * 意味の正本は @harmony/shared の applyResponseRedaction。仕様: docs/spec/process-flow-external-system.md
+ */
+export interface ResponseRedaction {
+  /** 決まった型の組。secretLike = 秘密らしい語・鍵の形 */
+  preset?: "secretLike";
+  /** 伏せる型 (正規表現。フラグは書かない) */
+  patterns?: string[];
+  /** patterns で大文字と小文字を区別しない (省くと true) */
+  ignoreCase?: boolean;
+  /** line = 合った行を丸ごと伏せる (既定) / match = 合った所だけを置き換える */
+  scope?: "line" | "match";
+  /** 置き換える文字 (省くと「[伏せた]」) */
+  replacement?: string;
+  /** 見る欄 (応答の本体からの道)。省くと応答の中の文字列をすべて */
+  fields?: string[];
+  /** 端末の画面の文字として扱う (色の指定だけ残し、ほかの制御の並びを落として見分ける) */
+  terminal?: boolean;
 }
 
 // ─── 残り step variants ────────────────────────────────────────────────

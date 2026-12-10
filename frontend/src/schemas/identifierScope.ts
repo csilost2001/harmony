@@ -123,7 +123,7 @@ const BUILTIN_AMBIENTS = new Set<string>([
 /**
  * 組み込みの `@identity.<name>` (呼び出し元) で読める名前 (process-flow-expression-language.md §6.6)。
  * 名前の無い `@identity` は呼び出し元の全体。これ以外の印の項目は `@identity.claims.<name>`。
- * `identity` は予約の名前で、ambientVariables・inputs・結果の変数の名前に使わない。
+ * `identity` (と `request`・`setting`) は予約の名前で、ambientVariables・inputs・結果の変数の名前に使わない。
  */
 const IDENTITY_NAMES = new Set<string>(["kind", "sub", "role", "scopes", "via", "claims"]);
 
@@ -146,13 +146,53 @@ function identityProblem(refPath: string[], bracket: boolean): string | null {
   return `${written} は参照できません。@identity.${name} は 1 つの値です`;
 }
 
-/** 予約の名前 `identity` を、変数の宣言に使っていないか */
-function reservedNameIssue(path: string): IdentifierIssue {
+/**
+ * 組み込みの `@request.<name>` (要求の頭) で読める名前 (process-flow-expression-language.md §6.7。#1648)。
+ * 要求の無い呼び出し (ジョブ・出来事の受け手) では、どれも null。
+ */
+export const REQUEST_NAMES = ["tokenSha256", "method", "path"] as const;
+const REQUEST_NAME_SET = new Set<string>(REQUEST_NAMES);
+
+/** `@request` の参照の指摘。問題が無ければ null */
+function requestProblem(refPath: string[], bracket: boolean): string | null {
+  const [name, ...rest] = refPath;
+  const written = ["@request", ...refPath].join(".");
+  if (bracket) return `${written}[…] の書き方は使えません。@request.<名前> の形で参照します`;
+  if (name === undefined) return `@request は名前をつけて参照します (@request.${REQUEST_NAMES.join(" / @request.")})`;
+  if (!REQUEST_NAME_SET.has(name)) return `${written} という名前はありません (${REQUEST_NAMES.join(" / ")})`;
+  return rest.length ? `${written} は参照できません。@request.${name} は 1 つの値です` : null;
+}
+
+/** `@setting` の参照の指摘 (#1648)。名前が設定の目録にあるかは、点検 (check-design) が目録と突き合わせる */
+function settingProblem(refPath: string[]): string | null {
+  const [name] = refPath;
+  if (name === undefined) return "@setting は名前をつけて参照します (@setting.<名前>。名前は設定のキーから作る: agent.propose.perCard → @setting.agentProposePerCard)";
+  return null; // @setting.<名前> の下は値 (配列の添字なども書ける)
+}
+
+/** 組み込みの名前空間 (@identity・@request・@setting) の指摘。組み込みでなければ undefined、問題が無ければ null */
+function builtinNamespaceProblem(root: string, refPath: string[], bracket: boolean): string | null | undefined {
+  if (root === "identity") return identityProblem(refPath, bracket);
+  if (root === "request") return requestProblem(refPath, bracket);
+  if (root === "setting") return settingProblem(refPath);
+  return undefined;
+}
+
+/** 組み込みの名前空間の名前 (変数の名前に使えない。#1645・#1648) */
+const RESERVED_NAMES: Readonly<Record<string, string>> = {
+  identity: "呼び出し元",
+  request: "要求の頭",
+  setting: "設定",
+};
+const isReservedName = (name: unknown): name is string => typeof name === "string" && Object.hasOwn(RESERVED_NAMES, name);
+
+/** 予約の名前 (identity・request・setting) を、変数の宣言に使っていないか */
+function reservedNameIssue(path: string, name: string): IdentifierIssue {
   return {
     path,
     code: "UNKNOWN_IDENTIFIER",
-    identifier: "identity",
-    message: "identity は呼び出し元を指す組み込みの名前です。変数 (ambientVariables・inputs・結果の変数) の名前に使わないでください",
+    identifier: name,
+    message: `${name} は${RESERVED_NAMES[name]}を指す組み込みの名前です。変数 (ambientVariables・inputs・結果の変数) の名前に使わないでください`,
   };
 }
 
@@ -193,8 +233,9 @@ function extractReferences(src: string): Array<{ root: string; path: string[]; b
   const result: Array<{ root: string; path: string[]; bracket: boolean }> = [];
   const re = /@([a-zA-Z_][\w]*)(?:\.([a-zA-Z0-9_][\w-]*(?:\.[a-zA-Z0-9_][\w-]*)*))?/g;
   let m: RegExpExecArray | null;
-  // `@identity?.deviceId` も名前の確かめにかける (省略できる参照の `?.` は、`@identity` の道ではただの `.` と同じ)
-  const normalized = src.replace(/@identity(?:\??\.[\w-]+)+/g, (ref) => ref.replaceAll("?", ""));
+  // `@identity?.deviceId`・`@setting?.retryMax`・`@request?.method` も名前の確かめにかける
+  // (組み込みの名前空間の道では、省略できる参照の `?.` はただの `.` と同じ)
+  const normalized = src.replace(/@(?:identity|request|setting)(?:\??\.[\w-]+)+/g, (ref) => ref.replaceAll("?", ""));
   while ((m = re.exec(normalized)) !== null) {
     const bracket = /^(?:\?\.)?\[/.test(normalized.slice(re.lastIndex));
     result.push({ root: m[1], path: m[2]?.split(".") ?? [], bracket });
@@ -266,12 +307,12 @@ export function checkIdentifierScopes(
   // #939 提案 C: project-level catalogs と flow-level の envVars を merge して検査
   const merged = mergeCatalogsForFlow(group, projectCatalogs);
   const envVarNames = new Set(Object.keys(merged.envVars ?? {}));
-  if (ambientNames.has("identity")) issues.push(reservedNameIssue("context.ambientVariables"));
+  for (const name of ambientNames) if (isReservedName(name)) issues.push(reservedNameIssue("context.ambientVariables", name));
 
   group.actions.forEach((action, ai) => {
     const knownInAction = new Set<string>(ambientNames);
     const actionInputs = new Set<string>(fieldNames(action.inputs));
-    if (actionInputs.has("identity")) issues.push(reservedNameIssue(`actions[${ai}].inputs`));
+    for (const name of actionInputs) if (isReservedName(name)) issues.push(reservedNameIssue(`actions[${ai}].inputs`, name));
     // inputs: 個別フィールド名 + "inputs" 全体 (@inputs.field 参照を許容)
     if (Array.isArray(action.inputs)) {
       knownInAction.add("inputs");
@@ -318,9 +359,9 @@ export function checkIdentifierScopes(
             if (!(key && !sub && envVarNames.has(key))) issues.push({ path, code: "UNKNOWN_IDENTIFIER", identifier: ["env", ...refPath].join("."), message: `@env.${refPath.join(".")} が envVars catalog (project + flow merged) で宣言されていません` });
             continue;
           }
-          if (root === "identity") {
-            const message = identityProblem(refPath, bracket);
-            if (message) issues.push({ path, code: "UNKNOWN_IDENTIFIER", identifier: ["identity", ...refPath].join("."), message });
+          const builtin = builtinNamespaceProblem(root, refPath, bracket);
+          if (builtin !== undefined) {
+            if (builtin) issues.push({ path, code: "UNKNOWN_IDENTIFIER", identifier: [root, ...refPath].join("."), message: builtin });
             continue;
           }
           if (root === "var" || BUILTIN_AMBIENTS.has(root)) continue;
@@ -729,7 +770,7 @@ function checkStep(
     ["fieldErrorsVar", (step as { fieldErrorsVar?: unknown }).fieldErrorsVar],
   ];
   for (const [field, name] of declared) {
-    if (name === "identity") issues.push(reservedNameIssue(`${path}.${field}`));
+    if (isReservedName(name)) issues.push(reservedNameIssue(`${path}.${field}`, name));
   }
 
   // outputBinding.initialValue: 文字列式のみ識別子検査 (JSON 値なら skip)
@@ -757,10 +798,11 @@ function checkStep(
         checkVarReference(refPath, `${path}.${field}`, knownForVar, loopItems, actionInputs, stepIndex, issues);
         continue;
       }
-      // 組み込みの呼び出し元。名前は決まった一覧だけ (名前の無いものは全体)
-      if (root === "identity") {
-        const message = identityProblem(refPath, bracket);
-        if (message) issues.push({ path: `${path}.${field}`, code: "UNKNOWN_IDENTIFIER", identifier: ["identity", ...refPath].join("."), message });
+      // 組み込みの呼び出し元・要求の頭・設定。名前は決まった一覧だけ (@identity は名前の無いものは全体)。
+      // identity・request・setting は予約の名前で、同じ名前の変数は宣言できない (宣言は上でエラー)
+      const builtin = builtinNamespaceProblem(root, refPath, bracket);
+      if (builtin !== undefined) {
+        if (builtin) issues.push({ path: `${path}.${field}`, code: "UNKNOWN_IDENTIFIER", identifier: [root, ...refPath].join("."), message: builtin });
         continue;
       }
       // 組み込み関数・グローバル識別子は宣言不要

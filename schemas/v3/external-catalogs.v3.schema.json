@@ -41,7 +41,7 @@
 
     "functions": {
       "type": "object",
-      "description": "組み込み関数 catalog。process-flow.v3 schema の context.catalogs.functions と同型。",
+      "description": "組み込み関数 catalog。process-flow.v3 schema の context.catalogs.functions と同型。ほかの catalog と違い、処理フローの目録で上書きしない: 同じ名前の関数は実装が 1 つなので、処理フローの目録にも書くときは signature をそろえる (違えば check:design のエラー。#1648)。",
       "propertyNames": { "$ref": "common.v3.schema.json#/$defs/Identifier" },
       "additionalProperties": { "$ref": "process-flow.v3.schema.json#/$defs/FunctionEntry" }
     },

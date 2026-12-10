@@ -280,6 +280,7 @@ ProcessFlow JSON 内の文字列値 (sql / payload / filter / expression / condi
 - `retry.max` → `@setting.retryMax` / `agent.propose.perCard` → `@setting.agentProposePerCard` / `usage.stop.fiveHourPct` → `@setting.usageStopFiveHourPct`
 - 実装 (設定を読む部品) は、目録のキーごとに、この決まりで作った名前で値を引けるようにする。名前が合わないと、設定が読めず null になる
 - 生成の前に `designer__check_design` (または `npm run check:design`) を通す。目録のキーから作れない `@setting.*` は警告になる。警告が出たら、式の名前を直す (キーを足すのは、設計者が決めること)
+- 設定を読む部品は書き写さず、`npm run export:runtime-context` で作る (Step 3 の「式の名前空間の読み替えは書き写さず、生成する」)。DB に行が無いキーは目録の既定値で読む
 - 仕様: [docs/spec/process-flow-expression-language.md §4.5](../../docs/spec/process-flow-expression-language.md) / 名前を作る関数 `settingExpressionName` (`shared/src/analysis/designLint.ts`)
 
 ### テンプレート選択
@@ -447,9 +448,9 @@ if (updated[1] !== 1) {
 アクションの応答に `stream` があれば、そのアクションは流し (SSE、`text/event-stream`) を返す。
 
 1. アクションの工程 (役の確かめ・対象の読み込み・見つからなければ 404 など) は、ふだんどおり生成する。最後の応答の代わりに流しを始める
-2. 上流 `relay.systemRef` (外部システムの目録の baseUrl と認証) の `relay.path` に SSE でつなぐ。道の `:名前` は、アクションの経路の同じ名前の値で埋める。`relay.query` があれば、各値の式を、アクションの工程を流したあとの値 (工程の結果の変数・`@inputs`。経路の `:名前` も `@inputs.<名前>`) で評価し、`?名前=値` (URL の符号化) を付ける (#1673)。値の文字の定数は式の書き方 (`'tail'`)、数はそのまま
+2. 上流 `relay.systemRef` (外部システムの目録の baseUrl と認証) の `relay.path` に SSE でつなぐ。道の `:名前` は、アクションの経路の同じ名前の値で埋める。`relay.query` があれば、各値の式を、アクションの工程を流したあとの値 (工程の結果の変数・`@inputs`。経路の `:名前` も `@inputs.<名前>`) で評価し、`?名前=値` (URL の符号化) を付ける (#1673)。値の文字の定数は式の書き方 (`'tail'`)、数はそのまま。評価した値の渡し方は、文字はそのまま・数は 10 進・真偽は `true` / `false`・日時は ISO 8601・`null` と undefined は付けない・物と配列は生成を止めて知らせる (screen-layout.md §6.3)
    - 画面の流しが付ける問い合わせ (画面の `stream.query`) は、このアクションの入力 (`inputs`) として受け取る (GET の問い合わせの値。名前はアクションの入力の名前と同じ)
-3. 上流から届いた出来事を、`lineFilter` の手書きの関数に通してから、画面へ流す。関数は `import { <export> } from '<module からの相対の道>'` (`export` が無ければ default import)。**関数のファイルは作らない・上書きしない**。無ければ最終レポートに「手書きの関数 <module> を用意すること」と挙げる。生成の記録 (Step 5.8) にも載せない
+3. 上流から届いた出来事の `data:` の行に、`relay.redaction` (上流の行の伏せ字。#1653) があれば先に当てる。土台 `src/external/redact.ts` (Step 3-F と同じ。見本をそのまま写す) の `makeStreamLineRedactor(<宣言をそのまま>)` を起動のときに 1 回作り、行 1 本ずつに通す (行が JSON なら読んだ値に当てて JSON に戻す。`fields` はその値からの道)。伏せる前の行はログにも出さない。そのあと、上流から届いた出来事を、`lineFilter` の手書きの関数に通してから、画面へ流す。関数は `import { <export> } from '<module からの相対の道>'` (`export` が無ければ default import)。**関数のファイルは作らない・上書きしない**。無ければ最終レポートに「手書きの関数 <module> を用意すること」と挙げる。生成の記録 (Step 5.8) にも載せない
    - 「行」は、SSE の 1 つの出来事の `data:` の行 1 本ずつ (`data:` を除いた中身の文字)。`event:` / `id:` / コメントの行は関数に通さない
    - 関数の形: `(line: string, ctx: { event: string }) => string | null`。`ctx.event` は、その行が属する出来事の名前 (`event:` が無ければ `message`)。出来事は空行までまとめてから、`data:` の行ごとに関数を呼ぶ
    - `null` を返した行は流さない。出来事の `data:` の行がすべて `null` になったら、その出来事ごと流さない
@@ -1028,6 +1029,24 @@ npm run export:validation -- <workspace-dir> --out <出力先>/.validation
 
 Service には、DTO にした rules を書き直さない (`validation-report.md` に出たものだけを書く)。検証の工程に `rules` が無い (文章だけの) ときは `check:design` が警告するので、生成の前に rules に直す。Java Spring Boot / Thymeleaf は、この道具の対象外 (上の対応表で書く)。見本: `golden-examples/validation-nestjs/`。
 
+#### 式の名前空間の読み替えは書き写さず、生成する (TypeScript。#1648)
+
+式の `@identity.*`・`@request.*`・`@setting.*`・`@fn.*` を読む部品を**手で書かない**。次を実行して、出力をそのまま使う (同じ設計からは同じ出力になる)。
+
+```bash
+npm run export:runtime-context -- <workspace-dir> --out <出力先>
+```
+
+| 出力 | 置き場所と使い方 |
+|---|---|
+| `src/common/caller-context.ts` | `@identity.*` か `@request.*` があるとき。`CallerContext` (`ctx`) と `RequestHead` (`request`)。渡し方は SERVICE.md「呼び出し元の文脈」「式の名前空間の部品」 |
+| `src/common/settings.service.ts` | 設定の目録 (テーブル `setting` / `settings` の seed-data) があるとき。`SettingsService` を AppModule の providers に足す (PrismaModule が要る)。DB に行が無いキーは目録の既定値で読む |
+| `src/common/fn.ts` | 関数の目録 (処理フローの目録と、プロジェクト共通の `catalogs/external.json`) があるとき。標準の関数 (式の仕様 §4.6) は中身まで。Service は `import * as fn from './src/common/fn'` |
+| `src/common/fn.handwritten.ts` | 標準に無い関数の**手書きの雛形** (`TODO(手書き)` で例外)。無いときだけ書く (あれば触らない)。関数を足したら、ここに中身を書く。無い関数は `fn.ts` の読み込みが型検査で落ちる |
+| `runtime-context-report.md` | 名前空間ごとの使われ方・設定の表・関数の分け・**知らせ** (目録から作れない `@setting.*`・目録に無い `@fn.*`・標準と引数の数が違う関数・処理フローで signature の違う関数)。知らせが出たら、設計を直してから作り直す |
+
+道具は書くだけで消さない。目録や設定の表を消したら、前に作った部品は手で消す。`@template.*` は名前空間ではない (式の仕様 §4.5)。見つけたら、`dbAccess` の工程か `@fn` の関数に直すよう報告する。Java Spring Boot は、この道具の対象外 (`CallerContext.java` は JOB.md の方針で書く)。見本: `golden-examples/runtime-context-nestjs/`。
+
 ### 生成ファイル一覧 (Java Spring Boot)
 
 ```
@@ -1098,7 +1117,10 @@ Spring Boot 出力には **必ず** Maven Wrapper を verbatim コピー同梱�
   src/database/typeorm.config.ts         (TypeOrmModule.forRootAsync の設定と、全 Entity の列挙。AppModule で 1 回 import)
 
   # 汎用定義の振る舞いがあるときだけ (Step 3-E。JOB.md / STATE_MACHINE.md):
-  src/common/caller-context.ts           (@identity.* を読むアクションがあるときだけ。SERVICE.md「呼び出し元の文脈」)
+  # 式の名前空間の部品 (npm run export:runtime-context が作る。上の「式の名前空間の読み替えは書き写さず、生成する」):
+  src/common/caller-context.ts           (@identity.* か @request.* を読むアクションがあるときだけ。SERVICE.md「呼び出し元の文脈」)
+  src/common/settings.service.ts         (設定の目録があるときだけ。@setting.*)
+  src/common/fn.ts / fn.handwritten.ts   (関数の目録があるときだけ。@fn.*。fn.handwritten.ts は手書き)
   src/jobs/<kebab-name>.job.ts           (job-definition 1 件ごと) と job-lock.ts・run-with-retry.ts・jobs.module.ts (1 つ)。stream のジョブがあるときだけ sse-stream.ts (1 つ)
   src/state-machines/<kebab-name>.machine.ts      (state-machine 1 件ごと。表と判定)
   src/state-machines/<kebab-name>.store.ts / .transitions.ts / -store.module.ts / .module.ts  (stateColumn があるとき)
@@ -1283,7 +1305,7 @@ generated code に `@this/@self` の文字列を **残さない**。展開ルー
 
 画面に `stream` があれば、画面を開いている間、処理フロー `processFlowId` のアクション `actionId` の流し (SSE) につなぎ、出来事ごとに描き直す。
 
-- つなぐ道は、そのアクションの `httpRoute.path`。`:名前` は、画面の経路の同じ名前の値で埋める。`query` があれば `?名前=値` を付ける (値は定数・`@route.<名前>` = 画面の経路の値・`@item.<画面項目>` = つなぐときのその項目の値。#1673)
+- つなぐ道は、そのアクションの `httpRoute.path`。`:名前` は、画面の経路の同じ名前の値で埋める。`query` があれば `?名前=値` を付ける (値は定数・`@route.<名前>` = 画面の経路の値・`@item.<画面項目>` = つなぐときのその項目の値。値の渡し方は Step 3-A と同じ: 真偽は `true` / `false`、`null` と undefined は付けない。#1673)
 - `liveTarget` があれば、つながったら `true`・切れたら `false` をその先に渡す (画面項目の表示の値・「部品の ID.差し込み口の ID」の prop・部品の ID だけなら `value`)。手書きの部品は、`false` の間は古い値のまま止まらず、読み直しの値を使う
 - `on[]` の出来事ごとに:
   - `set[]`: 出来事の中身 (SSE の `data` を JSON として読んだもの。`$` がこの中身そのもの) の `from` (`$.text` なら中身の `text`) を、`target` の値に置き換える
@@ -1905,7 +1927,7 @@ Gadget の smoke 検証は Page と同じ手順 (Thymeleaf: well-formed チェ�
 ProcessFlow に `externalSystem` の工程か `eventSubscribe` の工程があるとき、Step 3-A の Service に加えて次を作る (#1630)。TypeScript NestJS の写し方の正本は [`templates/backend/typescript-nestjs/EXTERNAL_SYSTEM.md`](templates/backend/typescript-nestjs/EXTERNAL_SYSTEM.md)、見本は [`golden-examples/retail-external-nestjs/`](golden-examples/retail-external-nestjs/) (偽の相手に向けた試験つき)。
 
 1. **呼び出しの土台** `src/external/external-call.ts` をプロジェクトに 1 つ (見本をそのまま写す。設計の値を持たない)
-2. **外部システムのクライアント**: 外部システムの目録 1 件につき 1 つ (`src/external/<kebab(systemRef)>.client.ts`)。その目録を参照する `externalSystem` 工程ごとにメソッド 1 つ。`baseUrl`・`auth`・`timeoutMs`・`retryPolicy` は目録から、`httpCall`・`idempotencyKey`・`circuitBreaker`・`successCriteria` は工程から (工程が優先)。Module の `useFactory` で singleton として登録する
+2. **外部システムのクライアント**: 外部システムの目録 1 件につき 1 つ (`src/external/<kebab(systemRef)>.client.ts`)。その目録を参照する `externalSystem` 工程ごとにメソッド 1 つ。`baseUrl`・`auth`・`timeoutMs`・`retryPolicy` は目録から、`httpCall`・`idempotencyKey`・`circuitBreaker`・`successCriteria`・`responseRedaction` は工程から (工程が優先)。Module の `useFactory` で singleton として登録する。工程に `responseRedaction` (応答の伏せ字。#1653) があれば、土台 `src/external/redact.ts` (見本をそのまま写す。プロジェクトに 1 つ) の `makeRedactor(<宣言をそのまま>)` を、メソッドが `callExternal` の `redact` に渡す (本体を読んだ直後・成功の判定の前に伏せる)。伏せたあとの値を結果の変数にし、伏せる前の値をログにも出さない
 3. **Service の結果の分かれ**: クライアントは例外にせず success / failure / timeout を返す。Service は工程の `errorHandling.outcomes` (`continue` / `abort` / `sameAs`) で分ける。failure / timeout で `continue` のときは、結果の変数を `null` にして続ける。`outcomes` が無いときは、failure / timeout を `abort` にする
 4. **出来事の受け手**: アクションの最初の工程が `eventSubscribe` なら、そのアクションは HTTP の口ではなく `@OnEvent('<topic>', { async: true })` の受け手にする
 5. **鍵を取ってから呼ぶ** (#1631): `auth.kind` が `oauth2` で `tokenUrl` があれば、土台 `client-credentials.ts` で鍵を取り、期限の少し前まで使い回し、401 で 1 度だけ取り直す。鍵 (`@secret`) は `secrets.ts` の `readSecret` で読む (`<NAME>_FILE` を優先・無ければ `<NAME>`。両方なら警告 1 行)

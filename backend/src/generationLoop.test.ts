@@ -57,14 +57,27 @@ describe("生成の指示書 (get_generation_brief)", () => {
     const orig = await fs.readFile(f, "utf8");
     const flow = JSON.parse(orig);
     flow.actions[0].responses = [...(flow.actions[0].responses ?? []), { id: "200-stream", status: 200, contentType: "text/event-stream", stream: {
-      relay: { systemRef: "runner", path: "/rpc/sessions.read", query: { id: "@session.id" } },
+      relay: { systemRef: "runner", path: "/rpc/sessions.read", query: { id: "@session.id" }, redaction: { preset: "secretLike", fields: ["screen"], terminal: true } },
       sources: [{ event: "run", tableId: "run", where: "id = @run.id", watchColumns: ["state", "can_input"], intervalSeconds: 1, payload: { canInput: "can_input" }, closeOnChange: { column: "session_id", reason: "session" } }],
     } }];
     try {
       await fs.writeFile(f, JSON.stringify(flow, null, 2));
       const t = await call("designer__get_generation_brief", { processFlowId: "cart-add" });
       expect(t).toContain("上流 runner の /rpc/sessions.read?id=@session.id を中継");
+      expect(t).toContain('上流の行を、行ごとの関数より先に伏せる: `{"preset":"secretLike","fields":["screen"],"terminal":true}`'); // #1653
       expect(t).toContain("run (表 run の id = @run.id を 1 秒ごと。見る列 state・can_input。中身 canInput←can_input。session_id が変わったら bye (session))");
+    } finally { await fs.writeFile(f, orig); }
+  });
+
+  it("外部システムの工程の応答の伏せ字 (#1653): 工程と宣言を出す", async () => {
+    const f = path.join(WS, "harmony", "process-flows", "cart-add.json");
+    const orig = await fs.readFile(f, "utf8");
+    const flow = JSON.parse(orig);
+    flow.actions[0].steps = [...flow.actions[0].steps, { id: "step-read", kind: "externalSystem", description: "画面を読む", systemRef: "runner", httpCall: { method: "POST", path: "/rpc/sessions.read" }, responseRedaction: { preset: "secretLike", patterns: ["ata_"] } }];
+    try {
+      await fs.writeFile(f, JSON.stringify(flow, null, 2));
+      const t = await call("designer__get_generation_brief", { processFlowId: "cart-add" });
+      expect(t).toContain('工程 `step-read` (外部システム runner) の応答を、受け取った直後 (成功の判定・結果の変数の前) に伏せる: `{"preset":"secretLike","patterns":["ata_"]}`');
     } finally { await fs.writeFile(f, orig); }
   });
 

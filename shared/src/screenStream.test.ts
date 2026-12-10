@@ -16,6 +16,11 @@ describe("応答の流しの点検 (#1635 の 2 段目)", () => {
     expect(responseStreamProblems({ relay: { systemRef: "r", path: "/s/:sid" } }, undefined, "/api/runs/:id")[0]).toContain("「:sid」が、アクションの経路");
     expect(responseStreamProblems({ relay: { systemRef: "r", path: "/s/:id" } }, undefined, "/api/runs/:id")).toEqual([]);
   });
+  it("上流の行の伏せ字 (relay.redaction。#1653): 正しい形は指摘なし・誤りは知らせる", () => {
+    expect(responseStreamProblems({ ...good, relay: { ...good.relay, redaction: { preset: "secretLike", patterns: ["ata_"], fields: ["screen"], terminal: true } } })).toEqual([]);
+    expect(responseStreamProblems({ ...good, relay: { ...good.relay, redaction: { patterns: ["(a"] } } })[0]).toMatch(/^上流の行の伏せ字: .*正規表現として読めません/);
+    expect(responseStreamProblems({ ...good, relay: { ...good.relay, redaction: "x" } })[0]).toContain("上流の行の伏せ字 (relay.redaction) の形");
+  });
   it("置き場所: 空・絶対の道・URL・アプリの外", () => {
     expect(modulePathProblem("web/x.ts")).toBeNull();
     for (const bad of ["", "/x", "C:\\x", "https://e/x", "file:x", "../x"]) expect(modulePathProblem(bad), bad).not.toBeNull();

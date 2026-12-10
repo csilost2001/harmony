@@ -287,10 +287,47 @@ describe("設定の参照 @setting.<名前> (#1648)", () => {
     expect(r).not.toContain("retryMax」");
   });
 
+  it("省略できる参照 (@setting?.x) も突き合わせる", () => {
+    expect(msgs(withSettings("@setting?.retryMx"))).toContain("warning|処理フロー 処理1|式の「@setting.retryMx」");
+  });
+
   it("目録 (設定の seed-data) が無い設計では突き合わせない", () => {
     const i = base();
     flowOf(i).actions[0].steps.push({ id: "s-9", kind: "compute", expression: "@setting.anything" });
     expect(checkDesignLint(i)).toEqual([]);
+  });
+});
+
+describe("関数の目録の食い違い (#1648。実装は 1 つ)", () => {
+  const fns = (sig: string, returnType = "boolean") => ({ functions: { isAgent: { signature: sig, returnType, description: "" } } });
+  const withCatalogs = (common: string | null, ...flowSigs: string[]): DesignDocInput => {
+    const i = base();
+    if (common) (i as unknown as { projectCatalogs: unknown }).projectCatalogs = fns(common);
+    (i as unknown as { flows: unknown[] }).flows = flowSigs.map((sig, n) => ({ meta: { id: `f${n}`, name: `処理${n}` }, context: { catalogs: fns(sig) }, actions: [] }));
+    return i;
+  };
+  const fnIssues = (i: DesignDocInput) => checkDesignLint(i).filter((x) => x.message.startsWith("関数の目録の")).map((x) => `${x.severity}|${x.section}`);
+
+  it("プロジェクト共通の目録と処理フローの目録で signature が違えばエラー (引数の名前の違いは問わない)", () => {
+    expect(fnIssues(withCatalogs("isAgent(identity: object): boolean", "isAgent(who: object): boolean", "isAgent(identity: Identity): boolean"))).toEqual(["error|処理フロー 処理1"]);
+  });
+
+  it("処理フローどうしで違えば警告 (1 つの名前に 1 回)", () => {
+    expect(fnIssues(withCatalogs(null, "isAgent(identity: object): boolean", "isAgent(identity: Identity): boolean", "isAgent(identity: string): boolean"))).toEqual(["warning|処理フロー 処理1"]);
+  });
+
+  it("処理フローどうしの警告に、生成が使う signature (id の順で先の処理フロー) を出す (差し戻し 3 の 2)", () => {
+    const i = withCatalogs(null, "isAgent(identity: object): boolean", "isAgent(identity: Identity): boolean");
+    (i.flows as unknown as Array<{ meta: { id: string } }>)[0].meta.id = "z-late";
+    const w = checkDesignLint(i).find((x) => x.message.startsWith("関数の目録の"));
+    expect(w?.section).toBe("処理フロー 処理0");
+    expect(w?.message).toContain("id の順で先の処理フロー「処理1」の signature (isAgent(identity: Identity): boolean) を使います");
+    expect(w?.message).toContain("エラーに上げる予定");
+  });
+
+  it("返りの型の無い signature は、目録の returnType で比べる", () => {
+    const i = withCatalogs(null, "isAgent(identity: object)", "isAgent(identity: object): boolean");
+    expect(fnIssues(i)).toEqual([]);
   });
 });
 

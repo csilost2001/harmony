@@ -10,6 +10,7 @@ ProcessFlow の `externalSystem` 工程 (外の API を呼ぶ)・`eventPublish` 
 | 作るもの | 置き場所 | 数 |
 |---|---|---|
 | 呼び出しの土台 `external-call.ts` (時間切れ・再試行・回路の遮断・成功の判定・結果の 3 分け) | `src/external/external-call.ts` | プロジェクトに 1 つ。見本の `external-call.ts` をそのまま写す (設計の値を持たない) |
+| 応答の伏せ字の土台 `redact.ts` (#1653) | `src/external/redact.ts` | `responseRedaction` を持つ `externalSystem` 工程か、`stream.relay.redaction` を持つ流しの応答が 1 つでもあるとき、プロジェクトに 1 つ。見本の `redact.ts` をそのまま写す (設計の値を持たない) |
 | 外部システムのクライアント `<systemRef>.client.ts` | `src/external/<kebab(systemRef)>.client.ts` | **外部システムの目録 1 件につき 1 つ** (`context.catalogs.externalSystems` と、プロジェクト共通の `catalogs/external.json`。同じキーは処理フローの側が優先)。その目録を参照する `externalSystem` 工程ごとに、メソッドを 1 つ |
 | クライアントの登録 | その工程を持つ Service の Module の `providers` (`useFactory`) | 目録 1 件につき 1 つ (singleton。回路の遮断の状態を共有するため) |
 | 出来事の受け手 `<processFlowName>-<アクション id>.listener.ts` (クラス `<ProcessFlowName><アクション id>Listener`) | Service と同じ所 (`<出力先>/` の直下。SKILL.md の生成ファイル一覧) | `eventSubscribe` で始まるアクション 1 つにつき 1 つ |
@@ -30,6 +31,7 @@ ProcessFlow の `externalSystem` 工程 (外の API を呼ぶ)・`eventPublish` 
 | 工程 `idempotencyKey` | メソッドの引数。ヘッダー `Idempotency-Key` で送る。**POST / PATCH は、これがあるときだけ再試行する** (同じ依頼を 2 度出さないため。無ければ `maxAttempts` があっても 1 回) |
 | 工程 `circuitBreaker` (`failureThreshold`・`timeout`・`halfOpenMaxCalls`) | クライアントが `CircuitBreaker` を 1 つ持つ (目録 1 件につき 1 つ)。続けて `failureThreshold` 回失敗すると開き、`timeout` ミリ秒は呼ばずに失敗 (`circuitOpen`) にする。過ぎたら `halfOpenMaxCalls` 回 (0 や省略は 1) だけ試し、成功で閉じ、失敗でまた開く。数える失敗は再試行と同じ (時間切れ・通信・5xx・429)。4xx は数えない (相手は答えている)。再試行の途中で開いたときは、前の回の結果 (timeout など) を返す。同じ目録を呼ぶ工程どうしで設定が違うときは、最初の工程の設定を使い、最終レポートで知らせる |
 | 工程 `successCriteria` | `isSuccess(status, body)` の判定に写す (`type: simple` の `$statusCode == 201` → `status === 201`、`$response.body#/status == 'ok'` → `body.status === 'ok'`。`regex` は `RegExp#test`、`jsonpath` / `xpath` は `// TODO:` にして最終レポートに挙げる)。無ければ 2xx を成功とする |
+| 工程 `responseRedaction` (応答の伏せ字。#1653) | 土台 `src/external/redact.ts` の `makeRedactor(<宣言をそのまま>)` を、クラスの読み込みのときに 1 回作り (正規表現は起動のときに読む)、`callExternal` の `redact` に渡す。土台が本体を読んだ直後・`isSuccess` の前に当てる (成功も失敗も伏せた本体を返す)。伏せる前の本体はログにも出さない。意味は [process-flow-external-system.md](../../../../../docs/spec/process-flow-external-system.md)「応答の伏せ字」 |
 | 工程 `operationRef` / `operationId` (OpenAPI 駆動) | 目録の `openApiSpec` から、その operation の method・path・body の型を読んで、`httpCall` と同じに書く。spec が読めないときは `// TODO:` にして最終レポートに挙げる |
 | 工程 `bulkhead` / `cache` / `apiVersion` | この版では写さない。`// TODO:` を書き、最終レポートに挙げる |
 
@@ -91,7 +93,7 @@ ProcessFlow の `externalSystem` 工程 (外の API を呼ぶ)・`eventPublish` 
 | 設計 | NestJS での書き方 |
 |---|---|
 | `eventPublish` (topic・payload) | `this.eventEmitter.emit('<topic>', <payload>)`。payload の型は `context.catalogs.events[<topic>].payload` から作る |
-| アクションの**最初の工程**が `eventSubscribe` (topic・filter・outputBinding) | そのアクションは HTTP の口ではなく、**出来事の受け手**にする。`@Injectable()` のクラスに `@OnEvent('<topic>', { async: true })` のメソッドを 1 つ。引数の名前は `outputBinding.name` (無ければ `event`)。`filter` があれば、最初に `if (!(<filter>)) return;`。残りの工程は、Service と同じ写し方で、このメソッドの中に書く。受け手には要求が無いので、`@identity.*` を読むときはメソッドの最初に `const ctx = systemContext('<クラス名>')` を置き (`src/common/caller-context.ts`)、`ambientVariables` の値は JOB.md「処理フローを呼ぶ文脈」の表で作る。発行した側の呼び出し元は引き継がない (要るなら payload に入れる設計にする) |
+| アクションの**最初の工程**が `eventSubscribe` (topic・filter・outputBinding) | そのアクションは HTTP の口ではなく、**出来事の受け手**にする。`@Injectable()` のクラスに `@OnEvent('<topic>', { async: true })` のメソッドを 1 つ。引数の名前は `outputBinding.name` (無ければ `event`)。`filter` があれば、最初に `if (!(<filter>)) return;`。残りの工程は、Service と同じ写し方で、このメソッドの中に書く。受け手には要求が無いので、`@identity.*` を読むときはメソッドの最初に `const ctx = systemContext('<クラス名>')` を置き (`src/common/caller-context.ts`)、`@request.*` を読むときは `const request = NO_REQUEST` (どれも null)、`@setting.*` を読むときは受け手のクラスの constructor で `SettingsService` を受けてメソッドの最初に `const setting = await this.settings.all()` を置く (処理フローの Module の providers に `SettingsService` があること。部品は `npm run export:runtime-context` が作る。SERVICE.md「式の名前空間の部品」)。`ambientVariables` の値は JOB.md「処理フローを呼ぶ文脈」の表で作る。発行した側の呼び出し元は引き継がない (要るなら payload に入れる設計にする) |
 | アクションの途中にある `eventSubscribe` (出来事を待つ) | この版では写さない (同じプロセスの出来事で「待つ」は作らない)。`// TODO:` を書いて最終レポートに挙げる |
 
 - 受け手の中の失敗は、ログに残して止める (例外を外に出さない)。発行した側の応答は、受け手の成否で変わらない

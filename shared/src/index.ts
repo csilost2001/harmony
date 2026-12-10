@@ -47,6 +47,7 @@ export {
 } from "./designToLayout.js";
 export * from "./layoutComponents.js";
 export * from "./screenStream.js";
+export * from "./responseRedaction.js";
 export * from "./layoutAutoPlace.js";
 export * from "./accessMatrix.js";
 export * from "./flowStructure.js";
@@ -56,6 +57,8 @@ export * from "./businessFlow.js";
 export * from "./report.js";
 export * from "./testViewpoints.js";
 export * from "./validationGen.js";
+export * from "./runtimeContextGen.js";
+export * from "./fnSignature.js";
 export { RPC_METHODS, isRpcMethod, type RpcMethod } from "./rpcMethods.js";
 export * from "./analysis/index.js";
 export * from "./seedExport.js";

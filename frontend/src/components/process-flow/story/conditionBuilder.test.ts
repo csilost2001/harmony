@@ -93,6 +93,8 @@ describe("条件の足りないところ・作られていない変数", () => {
     const cands = [{ ref: "@customer", label: "取引先", props: [] }, { ref: "@inputs", label: "入力", props: [] }];
     expect(undefinedRefs("@customer == null && @later > 1 && @conv.limit.x > 0 && @inputs.a == 1", cands)).toEqual(["later"]);
     expect(undefinedRefs("@var.action.later2 == 1", cands)).toEqual(["later2"]);
+    // 組み込みの名前空間 (#1648) は、作られていない変数ではない
+    expect(undefinedRefs("@setting.retryMax > 0 && @request.method == 'POST' && @fn.isJson(@inputs.a)", cands)).toEqual([]);
     expect(undefinedRefs("@customer == null", cands)).toEqual([]);
   });
   it("入力の公開された短縮形 (@入力名) は、「作られていない」変数にしない", () => {
