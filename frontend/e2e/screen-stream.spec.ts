@@ -64,11 +64,23 @@ test.describe("流し (SSE) で画面を描き直す (#1635 の 2 段目)", () =
     await page.getByTestId(`response-stream-filter-export-${idx}`).fill("redactSecrets");
     await page.getByTestId(`response-stream-events-${idx}`).fill("screen, run, bye");
     await page.getByTestId(`response-stream-events-${idx}`).blur();
+    // 上流の問い合わせ (#1673)
+    await page.getByTestId(`response-stream-query-${idx}-add`).click();
+    await page.getByTestId(`response-stream-query-${idx}-key-0`).fill("lines");
+    await page.getByTestId(`response-stream-query-${idx}-value-0`).fill("300");
+    await page.getByTestId(`response-stream-query-${idx}-value-0`).blur();
+    // 定期的に読む出来事の源 (#1673)
+    await page.getByTestId(`response-stream-source-add-${idx}`).click();
+    await page.getByTestId(`response-stream-source-event-0-${idx}`).fill("run");
+    await page.getByTestId(`response-stream-source-table-0-${idx}`).fill("orders");
+    await page.getByTestId(`response-stream-source-watch-0-${idx}`).fill("status");
+    await page.getByTestId(`response-stream-source-watch-0-${idx}`).blur();
     await expect(page.getByTestId(`response-stream-problems-${idx}`)).toHaveCount(0);
     await page.getByTestId("edit-mode-save").click();
     await expect.poll(async () => (await readJson<Flow>("process-flows", "cart-add")).actions[0].responses?.[idx], { timeout: 10000 }).toMatchObject({
       contentType: "text/event-stream",
-      stream: { relay: { systemRef: "runner", path: "/rpc/sessions.read" }, lineFilter: { module: "server/src/stream/redact.ts", export: "redactSecrets" }, events: ["screen", "run", "bye"] },
+      stream: { relay: { systemRef: "runner", path: "/rpc/sessions.read", query: { lines: "300" } }, lineFilter: { module: "server/src/stream/redact.ts", export: "redactSecrets" }, events: ["screen", "run", "bye"],
+        sources: [{ event: "run", tableId: "orders", watchColumns: ["status"], intervalSeconds: 1 }] },
     });
     await endEditing(page);
   });
@@ -98,11 +110,17 @@ test.describe("流し (SSE) で画面を描き直す (#1635 の 2 段目)", () =
     await page.getByTestId("screen-stream-event-1").fill("bye");
     await page.getByTestId("screen-stream-event-1").blur();
     await page.getByTestId("screen-stream-reload-1").check();
+    // つなぐ道の問い合わせと、つながりの様子を渡す先 (#1673)
+    await page.getByTestId("screen-stream-query-add").click();
+    await page.getByTestId("screen-stream-query-key-0").fill("ansi");
+    await page.getByTestId("screen-stream-query-value-0").fill("1");
+    await page.getByTestId("screen-stream-query-value-0").blur();
+    await page.getByTestId("screen-stream-live-target").selectOption(firstItem!);
     // 読み直しの間隔が無いので、知らせが出る (保存は妨げない)
     await expect(page.getByTestId("screen-stream-problems")).toContainText("refreshIntervalSeconds");
     await page.getByTestId("edit-mode-save").click();
     await expect.poll(async () => (await readJson<Screen>("screens", "product-search")).stream, { timeout: 10000 }).toEqual({
-      processFlowId: "cart-add", actionId: "act-001",
+      processFlowId: "cart-add", actionId: "act-001", query: { ansi: "1" }, liveTarget: firstItem,
       on: [{ event: "run", set: [{ target: firstItem, from: "$.payload.status" }] }, { event: "bye", reload: true }],
     });
 

@@ -281,3 +281,19 @@ describe("流し (SSE。#1635 の 2 段目)", () => {
     expect(s).toContain("間隔の読み直し・60 秒後につなぎ直す");
   });
 });
+
+describe("流しの形の足し (#1673)", () => {
+  it("上流の問い合わせ・定期的に読む源・画面の問い合わせ・つながりの渡し先を出す", () => {
+    const flow = { meta: { id: "f", name: "F" }, actions: [{ id: "a", steps: [], responses: [{ id: "200-stream", status: 200, contentType: "text/event-stream", stream: {
+      relay: { systemRef: "runner", path: "/rpc/sessions.read", query: { id: "@session.id" } },
+      sources: [{ event: "run", tableId: "run", where: "id = @run.id", watchColumns: ["state"], intervalSeconds: 1, payload: { lastInput: "last_input_at" }, closeOnChange: { column: "session_id", reason: "session" } }],
+    } }] }] };
+    const screen = { id: "s1", name: "S", items: [{ id: "status", label: "状態", type: "string" }], stream: { processFlowId: "f", actionId: "a", on: [{ event: "bye", reload: true }], query: { ansi: "1" }, liveTarget: "status" } };
+    const html = buildDesignDocument({ ...input, screens: [screen], flows: [flow as never], tables: [] }).html;
+    expect(html).toContain("?id=<code>@session.id</code>");
+    expect(html).toContain("定期的に読む出来事の源");
+    expect(html).toContain("<code>session_id</code> が変わったら bye (session)");
+    expect(html).toContain("問い合わせ: ansi=<code>1</code>");
+    expect(html).toContain("つながっているか (真偽) を <code>status</code> に渡す");
+  });
+});

@@ -71,3 +71,31 @@ describe("改名に流しの置き換え先を追従させる (#1635 の 2 段�
     expect(renameStreamTargets({ on: "broken" }, { a: "b" }).count).toBe(0);
   });
 });
+
+describe("流しの形の足し (#1673)", () => {
+  const relay = { systemRef: "runner", path: "/rpc/sessions.read" };
+  it("応答: 問い合わせの名前・空の値、源の出来事・表・列・間隔・閉じる条件・events に無い出来事", () => {
+    expect(responseStreamProblems({ relay: { ...relay, query: { id: "@s.id" } }, sources: [{ event: "run", tableId: "run", watchColumns: ["state"], intervalSeconds: 1 }] })).toEqual([]);
+    const out = responseStreamProblems({ relay: { ...relay, query: { "a b": "x", id: "" } }, events: ["screen"], sources: [{ event: "run", tableId: "", watchColumns: [], intervalSeconds: 0, closeOnChange: { column: "x" } }] }).join("\n");
+    for (const w of ["問い合わせの名前「a b」", "問い合わせ「id」の値", "出来事「run」が、流す出来事 (events) にありません", "読む表 (tableId) がありません", "見る列 (watchColumns) がありません", "読む間隔 (intervalSeconds)", "閉じる条件 (closeOnChange)"]) expect(out, w).toContain(w);
+  });
+  it("画面: 問い合わせの値 (@route は画面の経路に・@item は画面項目に・ほかの @ は使えない)、liveTarget の先", () => {
+    const flows = [{ meta: { id: "f" }, actions: [{ id: "s", httpRoute: { path: "/api/runs/:id/stream" }, responses: [{ stream: { relay } }] }] }];
+    const targets = new Set(["console", "status"]);
+    const base = { processFlowId: "f", actionId: "s", on: [{ event: "bye", reload: true }] };
+    const msgs = (st: unknown) => screenStreamProblems(st, flows, targets, { hasRefreshInterval: true, screenPath: "/runs/:id" }).map((p) => `${p.severity}:${p.message}`);
+    expect(msgs({ ...base, query: { ansi: "1", id: "@route.id", s: "@item.status" }, liveTarget: "console.live" })).toEqual([]);
+    const out = msgs({ ...base, query: { a: "@route.nope", b: "@item.nope", c: "@inputs.x" }, liveTarget: "ghost" }).join("\n");
+    expect(out).toMatch(/warning:.*@route\.nope が、画面の経路/);
+    expect(out).toMatch(/warning:.*@item\.nope の画面項目がありません/);
+    expect(out).toMatch(/error:.*「@inputs\.x」は使えません/);
+    expect(out).toMatch(/warning:.*渡す先「ghost」/);
+  });
+  it("改名で liveTarget と @item.<旧> も付け替える", () => {
+    const st = { processFlowId: "f", actionId: "s", on: [{ event: "e", reload: true }], liveTarget: "a.live", query: { x: "@item.a", y: "@item.b", z: "1" } };
+    const r = renameStreamTargets(st, { a: "z" });
+    expect(r.count).toBe(2);
+    expect(r.stream.liveTarget).toBe("z.live");
+    expect(r.stream.query).toEqual({ x: "@item.z", y: "@item.b", z: "1" });
+  });
+});

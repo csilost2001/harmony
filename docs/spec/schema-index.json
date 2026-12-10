@@ -882,7 +882,7 @@
         "meta",
         "actions"
       ],
-      "defCount": 88,
+      "defCount": 89,
       "defs": [
         {
           "name": "Meta",
@@ -1003,6 +1003,16 @@
           "description": "流し (SSE) の応答。",
           "required": [
             "relay"
+          ]
+        },
+        {
+          "name": "ResponseStreamPollSource",
+          "description": "定期的に表を読み、見る列の組が変わったら出来事を出す源 (#1673)。",
+          "required": [
+            "event",
+            "tableId",
+            "watchColumns",
+            "intervalSeconds"
           ]
         },
         {

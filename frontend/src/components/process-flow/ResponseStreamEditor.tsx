@@ -6,7 +6,8 @@
  * 仕様: docs/spec/screen-layout.md §6.2
  */
 import { useId } from "react";
-import { responseStreamProblems, type ResponseStream } from "@harmony/shared";
+import { responseStreamProblems, type ResponseStream, type ResponseStreamPollSource } from "@harmony/shared";
+import { KeyValueRows } from "../common/KeyValueRows";
 import type { HttpResponseSpec } from "../../types/v3";
 
 interface Props {
@@ -86,6 +87,12 @@ export function ResponseStreamEditor({ response, index, externalSystems = [], on
                 placeholder="例: /rpc/sessions.read" onChange={(e) => setStream({ ...st, relay: { ...relay, path: e.target.value } })} />
             </div>
           </div>
+          <div className="mb-1">
+            <span className="form-label small mb-0 d-block">上流の問い合わせ (?名前=値。値は式。工程のあとの値を使える)</span>
+            <KeyValueRows value={isRecord(relay.query) ? (relay.query as Record<string, string>) : undefined} testId={tid("query")}
+              keyLabel="問い合わせの名前" valueLabel="問い合わせの値 (式)" keyPlaceholder="例: id" valuePlaceholder="例: @session.id"
+              onChange={(q) => { const r = { ...relay }; if (q) r.query = q; else delete r.query; setStream({ ...st, relay: r }); }} />
+          </div>
           <div className="row g-1 mb-1">
             <div className="col">
               <label className="form-label small mb-0" htmlFor={tid("filter-module")}>行ごとの関数 (手書き・省くとそのまま流す)</label>
@@ -123,6 +130,8 @@ export function ResponseStreamEditor({ response, index, externalSystems = [], on
                 placeholder="例: 600" onBlur={(e) => numBlur("maxDurationSeconds", e.target.value, e.target)} />
             </div>
           </div>
+          <SourcesEditor sources={Array.isArray(st.sources) ? st.sources : []} tid={tid}
+            onChange={(sources) => setStream(sources.length ? { ...st, sources } : without(st, "sources"))} />
           <p className="small text-muted mb-1">出来事の中身 (SSE の data の JSON) の型は、処理フローの「出来事のカタログ」(context.catalogs.events) に書きます。経路・役の確かめは、このアクションの工程のままです。</p>
           {problems.length > 0 && (
             <ul className="small mb-1" data-testid={tid("problems")} style={{ color: "var(--hm-warning)" }}>
@@ -131,6 +140,47 @@ export function ResponseStreamEditor({ response, index, externalSystems = [], on
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** 定期的に表を読み、見る列の組が変わったら出来事を出す源 (#1673) */
+function SourcesEditor({ sources, tid, onChange }: { sources: ResponseStreamPollSource[]; tid: (k: string) => string; onChange: (s: ResponseStreamPollSource[]) => void }) {
+  const set = (i: number, patch: Partial<ResponseStreamPollSource>) => onChange(sources.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  const drop = <K extends keyof ResponseStreamPollSource>(i: number, k: K) => onChange(sources.map((s, j) => { if (j !== i) return s; const n = { ...s }; delete n[k]; return n; }));
+  return (
+    <div className="mb-1">
+      <span className="form-label small mb-0 d-block">定期的に読む出来事の源 (上流に無い出来事を、表を読んで作る)</span>
+      {sources.map((src, i) => (
+        <div key={i} style={{ border: "1px solid var(--hm-border)", borderRadius: 4, padding: 4, marginBottom: 4 }} data-testid={tid(`source-${i}`)}>
+          <div className="row g-1 mb-1">
+            <div className="col-3"><input className="form-control form-control-sm" aria-label={`源 ${i + 1} の出来事`} value={src.event ?? ""} placeholder="例: run" data-testid={tid(`source-event-${i}`)} onChange={(e) => set(i, { event: e.target.value })} /></div>
+            <div className="col-3"><input className="form-control form-control-sm" aria-label={`源 ${i + 1} の表`} value={src.tableId ?? ""} placeholder="例: run" data-testid={tid(`source-table-${i}`)} onChange={(e) => set(i, { tableId: e.target.value })} /></div>
+            <div className="col"><input className="form-control form-control-sm" aria-label={`源 ${i + 1} の条件`} value={src.where ?? ""} placeholder="例: id = @run.id" data-testid={tid(`source-where-${i}`)} onChange={(e) => (e.target.value ? set(i, { where: e.target.value }) : drop(i, "where"))} /></div>
+          </div>
+          <div className="row g-1 mb-1">
+            <div className="col">
+              <input key={(src.watchColumns ?? []).join("\u0000")} className="form-control form-control-sm" aria-label={`源 ${i + 1} の見る列`} defaultValue={(src.watchColumns ?? []).join(", ")} placeholder="例: state, last_input_at" data-testid={tid(`source-watch-${i}`)}
+                onBlur={(e) => { const cols = [...new Set(e.target.value.split(/[,、\s]+/).map((x) => x.trim()).filter(Boolean))]; if (cols.join("\u0000") !== (src.watchColumns ?? []).join("\u0000")) set(i, { watchColumns: cols }); }} />
+            </div>
+            <div className="col-3">
+              <input key={String(src.intervalSeconds ?? "")} className="form-control form-control-sm" inputMode="numeric" aria-label={`源 ${i + 1} の間隔 (秒)`} defaultValue={src.intervalSeconds ?? ""} placeholder="例: 1" data-testid={tid(`source-interval-${i}`)}
+                onBlur={(e) => { const n = toPosInt(e.target.value); if (n === undefined) { e.target.value = src.intervalSeconds ? String(src.intervalSeconds) : ""; return; } if (n !== src.intervalSeconds) set(i, { intervalSeconds: n }); }} />
+            </div>
+            <div className="col-auto"><button type="button" className="btn btn-sm btn-link text-danger p-0" title="この源を取り除く" data-testid={tid(`source-remove-${i}`)} onClick={() => onChange(sources.filter((_, j) => j !== i))}>×</button></div>
+          </div>
+          <span className="small text-muted d-block">中身 (名前 → 列。省くと見る列をそのまま。日時は ISO の文字列)</span>
+          <KeyValueRows value={src.payload} testId={tid(`source-payload-${i}`)} keyLabel={`源 ${i + 1} の中身の名前`} valueLabel={`源 ${i + 1} の中身の列`} keyPlaceholder="例: lastInput" valuePlaceholder="例: last_input_at"
+            onChange={(p) => (p ? set(i, { payload: p }) : drop(i, "payload"))} />
+          <div className="row g-1 mt-1">
+            <div className="col"><input className="form-control form-control-sm" aria-label={`源 ${i + 1} の閉じる列`} value={src.closeOnChange?.column ?? ""} placeholder="閉じる列 (例: session_id)" data-testid={tid(`source-close-column-${i}`)}
+              onChange={(e) => { const column = e.target.value; const reason = src.closeOnChange?.reason ?? ""; if (!column && !reason) drop(i, "closeOnChange"); else set(i, { closeOnChange: { column, reason } }); }} /></div>
+            <div className="col"><input className="form-control form-control-sm" aria-label={`源 ${i + 1} の閉じる理由`} value={src.closeOnChange?.reason ?? ""} placeholder="bye の理由 (例: session)" data-testid={tid(`source-close-reason-${i}`)}
+              onChange={(e) => { const reason = e.target.value; const column = src.closeOnChange?.column ?? ""; if (!column && !reason) drop(i, "closeOnChange"); else set(i, { closeOnChange: { column, reason } }); }} /></div>
+          </div>
+        </div>
+      ))}
+      <button type="button" className="btn btn-sm btn-outline-secondary py-0" data-testid={tid("source-add")} onClick={() => onChange([...sources, { event: "", tableId: "", watchColumns: [], intervalSeconds: 1 }])}>+ 源を足す</button>
     </div>
   );
 }

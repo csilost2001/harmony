@@ -71,3 +71,22 @@ describe("画面の stream (screen)", () => {
     ]) expect(screenValid({ ...screen(), stream: bad }), JSON.stringify(bad)).toBe(false);
   });
 });
+
+describe("流しの形の足し (#1673)", () => {
+  const src = { event: "run", tableId: "run", where: "id = @run.id", watchColumns: ["state", "last_input_at"], intervalSeconds: 1, payload: { lastInput: "last_input_at" }, closeOnChange: { column: "session_id", reason: "session" } };
+  it("relay.query・sources・画面の query・liveTarget を受け付ける", () => {
+    expect(flowValid(withResponse({ ...goodStream, relay: { ...goodStream.relay, query: { id: "@session.id", lines: "300" } }, sources: [src] }))).toBe(true);
+    expect(screenValid({ ...screen(), stream: { ...goodScreenStream, query: { ansi: "1", id: "@route.id" }, liveTarget: "console.live" } })).toBe(true);
+  });
+  it("誤った形を拒否する", () => {
+    for (const bad of [
+      { ...goodStream, relay: { ...goodStream.relay, query: { "bad name": "x" } } },
+      { ...goodStream, relay: { ...goodStream.relay, query: { id: "" } } },
+      { ...goodStream, sources: [{ ...src, intervalSeconds: 0 }] },
+      { ...goodStream, sources: [{ ...src, watchColumns: [] }] },
+      { ...goodStream, sources: [{ ...src, closeOnChange: { column: "x" } }] },
+      { ...goodStream, sources: [{ ...src, extra: 1 }] },
+    ]) expect(flowValid(withResponse(bad)), JSON.stringify(bad)).toBe(false);
+    expect(screenValid({ ...screen(), stream: { ...goodScreenStream, liveTarget: "" } })).toBe(false);
+  });
+});

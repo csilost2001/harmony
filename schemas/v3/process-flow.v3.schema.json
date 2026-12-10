@@ -435,8 +435,19 @@
           "additionalProperties": false,
           "properties": {
             "systemRef": { "type": "string", "minLength": 1, "description": "上流の外部システム。外部システムの目録 (catalogs/external.json の externalSystems) のキー。baseUrl と認証はそこから取る。" },
-            "path": { "type": "string", "minLength": 1, "description": "上流の流しの道 (外部システムの baseUrl からの相対。例: /rpc/sessions.read)。アクションの経路の :名前 を使える。" }
+            "path": { "type": "string", "minLength": 1, "description": "上流の流しの道 (外部システムの baseUrl からの相対。例: /rpc/sessions.read)。アクションの経路の :名前 を使える。" },
+            "query": {
+              "type": "object",
+              "description": "上流につなぐときの問い合わせ (?名前=値) (#1673)。値は式 (処理フローの式の言語)。アクションの工程を流したあとの値 (工程の結果の変数・@inputs・@params) を使える。例: { \"id\": \"@session.id\", \"lines\": \"300\" }",
+              "additionalProperties": { "type": "string", "minLength": 1 },
+              "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$" }
+            }
           }
+        },
+        "sources": {
+          "type": "array",
+          "description": "上流に無い出来事を、表を定期的に読んで作り、流しに混ぜる源 (#1673)。見る列の組が変わったら出来事を出す。",
+          "items": { "$ref": "#/$defs/ResponseStreamPollSource" }
         },
         "lineFilter": { "$ref": "#/$defs/HandwrittenFunctionRef", "description": "上流から届いた行ごとに当てる手書きの関数 (秘密らしい行を伏せる等)。生成はこの関数を作らず、読み込んで当てる。省くとそのまま流す。" },
         "events": {
@@ -447,6 +458,39 @@
         },
         "heartbeatSeconds": { "type": "integer", "minimum": 1, "description": "つながりを保つ ping を送る間隔 (秒)。省くと送らない。" },
         "maxDurationSeconds": { "type": "integer", "minimum": 1, "description": "1 回のつながりを閉じるまでの時間 (秒)。画面はつなぎ直す。省くと閉じない。" }
+      }
+    },
+
+    "ResponseStreamPollSource": {
+      "type": "object",
+      "description": "定期的に表を読み、見る列の組が変わったら出来事を出す源 (#1673)。流しがつながっている間だけ動く。",
+      "required": ["event", "tableId", "watchColumns", "intervalSeconds"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "type": "string", "minLength": 1, "description": "出す出来事の名前 (SSE の event: の値)。中身の型は context.catalogs.events に書く。" },
+        "tableId": { "$ref": "common.v3.schema.json#/$defs/EntityId", "x-ref-kind": "table", "description": "読む表。" },
+        "where": { "type": "string", "minLength": 1, "description": "読む行の条件 (SQL の WHERE の中身)。値には、relay.query と同じく、アクションの工程を流したあとの値 (経路の @params・@inputs・工程の結果の変数) の式を書ける。1 行に絞る。例: id = @run.id" },
+        "watchColumns": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "description": "変わったかを見る列 (列の id か物理名)。この組が前に読んだときと違えば出来事を出す。つないだ直後の 1 回目も出す。",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "intervalSeconds": { "type": "integer", "minimum": 1, "description": "読む間隔 (秒)。" },
+        "payload": {
+          "type": "object",
+          "description": "出来事の中身 (名前 → 列の id か物理名)。列の値をそのまま出す (日時は ISO 8601 の文字列)。省くと watchColumns の列を、列の名前で出す。",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "closeOnChange": {
+          "type": "object",
+          "description": "この列の値が、つないで最初に読んだとき (基準。最初の 1 回では閉じない) と変わったら、bye の出来事 ({ reason }) を出して流しを閉じる (例: 回のセッションが替わった)。行が無くなったときも同じく閉じる。",
+          "required": ["column", "reason"],
+          "additionalProperties": false,
+          "properties": {
+            "column": { "type": "string", "minLength": 1, "description": "見る列 (列の id か物理名)。" },
+            "reason": { "type": "string", "minLength": 1, "description": "bye の中身の reason の値 (例: session)。" }
+          }
+        }
       }
     },
 

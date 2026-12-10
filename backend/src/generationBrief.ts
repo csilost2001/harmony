@@ -162,7 +162,9 @@ function streamLines(responses: unknown): string[] {
     const relay = isRecord(st.relay) ? `${String(st.relay.systemRef)} の ${String(st.relay.path)}` : "?";
     const filter = isRecord(st.lineFilter) ? ` / 行ごとに手書きの関数 \`${String(st.lineFilter.module)}\`${st.lineFilter.export ? ` の \`${String(st.lineFilter.export)}\`` : " (default export)"} を当てる (作らない・上書きしない)` : "";
     const ev = Array.isArray(st.events) && st.events.length ? ` / 出来事: ${st.events.join(", ")}` : "";
-    out.push(`  - 応答 \`${String(r.id)}\` は流し (SSE): 上流 ${relay} を中継${filter}${ev}${st.heartbeatSeconds ? ` / ping ${st.heartbeatSeconds} 秒ごと` : ""}${st.maxDurationSeconds ? ` / ${st.maxDurationSeconds} 秒で閉じる` : ""} (手順書 Step 3-A「流しの応答」)`);
+    const q = isRecord(st.relay) && isRecord(st.relay.query) ? `?${Object.entries(st.relay.query).map(([k, v]) => `${k}=${String(v)}`).join("&")}` : "";
+    const srcs = Array.isArray(st.sources) ? st.sources.filter(isRecord).map((s) => `${String(s.event)} (表 ${String(s.tableId)} を ${String(s.intervalSeconds)} 秒ごと)`).join("、") : "";
+    out.push(`  - 応答 \`${String(r.id)}\` は流し (SSE): 上流 ${relay}${q} を中継${srcs ? ` / 定期的に読む源: ${srcs}` : ""}${filter}${ev}${st.heartbeatSeconds ? ` / ping ${st.heartbeatSeconds} 秒ごと` : ""}${st.maxDurationSeconds ? ` / ${st.maxDurationSeconds} 秒で閉じる` : ""} (手順書 Step 3-A「流しの応答」)`);
   }
   return out;
 }
