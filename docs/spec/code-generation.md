@@ -329,6 +329,14 @@ job-definition と state-machine (`generic-definitions/`) は、処理フロー�
 - `domain`・`extension` などの型の入力は、値の型を確かめない (知らせに出す)
 - 検証の工程に `rules` が無い (文章だけの) ときは、`check:design` が警告する ([design-check.md](design-check.md))
 
+### 7.2.2 表の版 (移行)・初期データ・画面の e2e (#1651)
+
+| もの | 決まり | 手順の正本 |
+|---|---|---|
+| 表の版 | 中身を捨ててよい DB は `db push`。消えては困る行を持つ DB は版 (`prisma/migrations/`) を持ち、表が変わるたびに足す。流し済みは書き換えない。道具の SQL は下書きで、改名・値の移し替え・CHECK / 部分索引 / trigger は手で書く | `templates/backend/typescript-nestjs/MIGRATION.md` |
+| 初期データ | `seed-data` から、何度流しても同じ `prisma/seed.ts` を作る。値は `npm run export:seed` を元にする | 同 `SEED.md` |
+| 画面の e2e | `/generate-tests --scenario`。試験が DB・backend・web を立てて消し、実際のブラウザで主な流れを通す | `ai-skills/generate-tests/templates/e2e/playwright/SETUP.md` |
+
 ### NestJS の ORM と DB (#1560 / #1570)
 
 NestJS の DB 層は、`techStack.backend.orm` (`prisma` / `typeorm`。**省略時は `prisma`**) と `techStack.database.type` (**省略時は `postgresql`**) で決まる。**1 つの生成物の中で 2 つの ORM を混ぜない** (`orm: typeorm` のときは `prisma/` `@prisma/client` `PrismaService` を一切出さず、`orm: prisma` のときは `typeorm` `@nestjs/typeorm` `*.entity.ts` を一切出さない)。

@@ -47,7 +47,7 @@ disable-model-invocation: true
     P2 (backend DB 副作用 + TX — #871):
       - DB 副作用 (dbAccess INSERT/UPDATE/DELETE) の SELECT 検証 (techStack.backend.orm が prisma / 省略なら Prisma、typeorm なら TypeORM の DataSource / Repository)
       - loop collectionSource の配列 N 件 assertion
-      - transactionScope 故意失敗テスト (TX 未実装の場合は文書化テストとして生成、#1221 で旧 txBoundary は廃止)
+      - transactionScope 故意失敗テスト (TX 未実装なら fail する、#1221 で旧 txBoundary は廃止)
       - affectedRowsCheck.onViolation=throw/log テスト
       - step.kind=compute → DB 値の null/non-null アサーション
 
@@ -65,8 +65,8 @@ disable-model-invocation: true
       - screenTransitions[] / events.handlerFlowId / path-based の 3段 fallback 遷移導出
       - 起動形式: /generate-tests --scenario <from> <to> または --scenario-name "<name>" <id1>...<idN>
       - auth helper (loginAs API 経由 / loginViaUI UI 経由)
-      - DB seed/truncate helper (orm に従う。Prisma が既定、typeorm なら DataSource)
-      - playwright.config.ts 雛形 (webServer はコメントアウト — AI は dev server を spawn しない)
+      - DB seed と後片付けの helper (orm に従う。Prisma が既定、typeorm なら DataSource。消すのは試験が作った行だけ)
+      - playwright.config.ts と e2e/global-setup.ts (試験が DB・backend・web を立てて消す。SETUP.md)
 
     P5 (AI flow mock + 実 API 切替 — #874 / Phase 2-B + 2-C):
       - kind ∈ {aiCall, aiAgent} の step 検出 → modelEndpoints catalog (project + flow merge) 参照
@@ -351,7 +351,7 @@ TypeORM では、アプリの DataSource に `synchronize` を効かせて表を
 | seed (1 行作る) | `await prisma.user.create({ data: { login_id: 'u1', ... } })` | `const repo = dataSource.getRepository(User); await repo.save(repo.create({ loginId: 'u1', ... }))` |
 | seed (あれば更新) | `await prisma.user.upsert({ where, update, create })` | `await dataSource.getRepository(User).upsert({ ... }, ['loginId'])` |
 | 条件で消す | `await prisma.post.deleteMany({ where: { id } })` | `await dataSource.getRepository(Post).delete({ id })` (ID の配列 `delete([a, b])` も可。**空配列 `[]` は `Empty criteria` で落ちる**ので、空かもしれないときは `if (ids.length > 0)` で囲む) |
-| 全部消す | `await prisma.post.deleteMany({})` | `await dataSource.getRepository(Post).createQueryBuilder().delete().execute()` (`delete({})` は空条件でエラーになる) |
+| 全部消す (backend の E2E 用。画面の e2e では使わない) | `await prisma.post.deleteMany({})` | `await dataSource.getRepository(Post).createQueryBuilder().delete().execute()` (`delete({})` は空条件でエラーになる) |
 | フィールド | `row.user_id` | `row.userId` |
 | 大きい整数 (BIGINT) | `postgresql` / `mysql` は **`bigint`** で返る (`sqlite` は `Int` なので `number`)。書き方は下の「Prisma の BigInt の id」 | `postgresql` は文字列で返る → `Number(row.id)` (下の TypeORM の節・generate-code の `ENTITY.md`) |
 | 接続を閉じる | `await prisma.$disconnect()` | (`app.close()` が閉じる) |
@@ -373,42 +373,40 @@ TypeORM では、アプリの DataSource に `synchronize` を効かせて表を
 
 TypeORM の `bigint` 列は `postgresql` で**文字列**になる (上の対応表・generate-code の `ENTITY.md`)。Prisma の `bigint` とは別なので、この節の書き方を TypeORM に持ち込まない。
 
-### seed / truncate の helper (`helpers/db.ts`、P4 の Playwright シナリオ)
+### seed / 後片付けの helper (`e2e/helpers/db.ts`、P4 の Playwright シナリオ)
 
-どちらの ORM でも、**子 → 親の順** (外部キーの向きの逆) に消す。`TRUNCATE` は外部キーがあると失敗する DB があるので使わず、1 テーブルずつ全削除する。seed は親 → 子の順。
+どちらの ORM でも、決まりは `templates/e2e/playwright/SCENARIO.md` 9 章のとおり: **消すのは試験が作った行だけ** (`createdIds`)・テーブル全体を消さない・seed-data の表の行は消さない / 書き換えない。消す順は子 → 親 (外部キーの向きの逆)、作る順は親 → 子。`TRUNCATE` は使わない。DB は `global-setup.ts` が指す試験用の DB で、`DATABASE_URL` が無ければ止める (`dev.db` を補わない)。
 
-```typescript
-// Prisma (既定)
-import { PrismaClient } from '@prisma/client';
-const prisma = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL ?? `file:${require('path').resolve(process.cwd(), 'prisma/dev.db')}` } } });
-export async function truncateTestData() {
-  await prisma.postTag.deleteMany({});   // 子
-  await prisma.photo.deleteMany({});
-  await prisma.post.deleteMany({});
-  await prisma.tag.deleteMany({});
-  await prisma.user.deleteMany({});      // 親
-  await prisma.$disconnect();
-}
-```
+Prisma (既定) は SCENARIO.md 12 章。
 
 ```typescript
 // TypeORM (orm: typeorm のときだけ)。Playwright はアプリの外から DB に触るので、テスト専用の DataSource を作る
-import { DataSource } from 'typeorm';
-import { Post } from '../entity/posts.entity';
+import { DataSource, In } from 'typeorm';
+import { Post } from '../../entity/posts.entity';
 // ... 使う Entity を import
-const dataSource = new DataSource({
-  type: 'better-sqlite3',   // techStack.database.type=sqlite のとき。postgresql は 'postgres'、mysql は 'mysql'
-  database: (process.env.DATABASE_URL ?? `file:${require('path').resolve(process.cwd(), 'data/dev.db')}`).replace(/^file:/, ''),   // postgresql / mysql は url: process.env.DATABASE_URL
-  entities: [Post /* , ... */],
-});
-export async function truncateTestData() {
+// 最初に使うときに作る (読み込んだだけでは確かめない。試験の一覧は globalSetup を通らないため)
+let dataSource: DataSource | undefined;
+async function db(): Promise<DataSource> {
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL が未設定です (global-setup.ts を通して流す)');
+  dataSource ??= new DataSource({
+    type: 'better-sqlite3',   // techStack.database.type=sqlite のとき。postgresql は 'postgres'、mysql は 'mysql'
+    database: process.env.DATABASE_URL.replace(/^file:/, ''),   // postgresql / mysql は url: process.env.DATABASE_URL
+    entities: [Post /* , ... */],
+  });
   if (!dataSource.isInitialized) await dataSource.initialize();
-  for (const entity of [PostTag, Photo, Post, Tag, User]) {   // 子 → 親
-    await dataSource.getRepository(entity).createQueryBuilder().delete().execute();
+  return dataSource;
+}
+const createdIds = { post: [] as number[], user: [] as number[] };
+export async function truncateTestData() {
+  const ds = await db();
+  for (const [entity, ids] of [[Post, createdIds.post], [User, createdIds.user]] as const) {   // 子 → 親
+    if (ids.length) await ds.getRepository(entity).delete({ id: In(ids) });
+    ids.length = 0;
   }
-  await dataSource.destroy();
 }
 ```
+
+TypeORM の版は、`global-setup.ts` の表づくりも `DB_SYNCHRONIZE=true` で backend に任せる形に直す (`SETUP.md` の見本は Prisma。TypeORM では流していない)。
 
 ---
 
@@ -487,6 +485,18 @@ describe('<httpRoute.method> <httpRoute.path> (<action.name> E2E)', () => {
 
 ### 3-3. spec → test 変換ルール (コア知識)
 
+**確かめは、確かめたい振る舞いを壊したら落ちる形にする。** 生成したら 1 つずつ次を問う。
+
+| 形 | 何もしなくても通る理由 | 書き方 |
+|---|---|---|
+| 「400 が返る」(入力の検証) | 別の項目が悪くても 400 | 成功する入力 (happy path で 201 を確かめたもの) から、**その 1 項目だけ**を変えて作る |
+| 「エラーにならない」 | `toBeLessThan(500)` は 4xx でも通る | 成功の番号をそのまま見て、違反の条件が本当に起きたことも確かめる |
+| 「残っていない」(TX の巻き戻し) | INSERT の前に落ちれば、TX が無くても 0 件 | 壊すのは TX の **2 番目以降の step**。400 (入力の検証) では通さない。同じ条件の壊さない入力で 1 件入ることも確かめる |
+| 「0 件」「無い」「消えた」 | 読み込み前・呼ばれない・探し方の誤りでも成り立つ | 先に「ある」状態を作るか、「ある」側の確かめを同じ試験に置く |
+| 「呼ばれる」「移る」 | 開いた時点で呼ばれている・そこにいる | 操作の前に、まだ呼ばれていない・そこにいないことを確かめる |
+| 繰り返しで中身を確かめる | 空の配列なら 1 度も確かめない | 先に件数が 1 以上であることを確かめる。`if` で囲んで確かめを飛ばさない |
+
+
 各ルールで生成する `it()` には必ず `Spec: ProcessFlow <flowId> <step-id>` コメントを付与すること (D-1)。
 
 #### A. inputs[].required=true → missing field → 400
@@ -504,12 +514,14 @@ ProcessFlow:
     const res = await request(app.getHttpServer())
       .post('<path>')
       .set('Authorization', `Bearer ${accessToken}`)  // auth=required の場合
-      .send({ /* <field> を除いた必須フィールドのみ */ });
+      .send({ ...VALID_PAYLOAD, <field>: undefined });   // happy path で 201 を確かめた入力から、この項目だけを抜く
     expect(res.status).toBe(400);
   });
 ```
 
 #### B. validation rules[].type ごとの boundary テスト
+
+どのケースも `{ ...VALID_PAYLOAD, <field>: <境界の値> }` で作る (変えるのは 1 項目だけ)。
 
 ```
 maxLength, length=N:
@@ -650,7 +662,7 @@ ProcessFlow:
    *   kind="transactionScope", steps[]=<innerSteps>
    *
    * TX rollback 検証: 故意に UNIQUE/CHECK 制約違反を誘起して TX 全体が rollback されるか確認。
-   * 注: $transaction を使わない実装では rollback が保証されないため「rollback なし」を文書化テストとして生成。
+   * 注: $transaction を使わない実装では行が残り、このテストは落ちる (乖離を見つけるのが目的。下の「運用ノート」)。
    */
   it('#N TX: <constraint 違反説明> → <expectedStatus> + TX rollback 確認', async () => {
     // TX 失敗を誘起する入力 (UNIQUE 違反等)
@@ -659,12 +671,24 @@ ProcessFlow:
 
     // TX rollback の検証:
     //   $transaction 実装あり → 親テーブルに row が残らないこと
-    //   $transaction 未実装 → 親テーブルに row が残ることを文書化
+    //   $transaction 未実装 → 親テーブルに row が残り、テストは落ちる
     const remainingRows = await prisma.<MainModel>.findMany({ where: { <identifierFilter> } });
     if (remainingRows.length > 0) {
-      console.warn('[TX 文書化] TX が未実装: <stepId> 失敗後も <physicalName> 行が残存している。');
+      console.warn('[TX 未実装] TX が未実装: <stepId> 失敗後も <physicalName> 行が残存している。');
     }
-    // cleanup
+    // cleanup: 残った行を createdIds に登録する
+
+    // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
+    expect(remainingRows).toHaveLength(0);
+
+    // 対照: 壊さない入力なら 1 件入る (探し方の誤りや手前の失敗で 0 件になったのではないこと)
+    const ok = await request(...).post(...).send({ <同じ条件の壊さない入力> });
+    expect(ok.status).toBe(<successStatus>);
+    const inserted = await prisma.<MainModel>.findMany({ where: { <identifierFilter> } });
+    for (const row of inserted) {
+      createdIds['<physicalName>'] = [...(createdIds['<physicalName>'] ?? []), Number(row.id)];
+    }
+    expect(inserted).toHaveLength(1);
   });
 ```
 
@@ -697,14 +721,27 @@ ProcessFlow:
    * Spec: ProcessFlow <flowId> <stepId> runIf="@tag.id == null"
    *   runIf=true: tag.id が未指定 → name で既存タグを検索
    */
-  it('#N runIf=true: <条件説明> のケース', async () => { ... });
+  it('#N runIf=true: <条件説明> のケース', async () => {
+    // step が行を書くときは件数、書かないとき (SELECT など) は値の変化を見る (番号だけで終わらせない)。
+    // 下は行を書く step の例
+    const countBefore = await prisma.<Model>.count({ where: <filter> });
+    const res = await request(...).post(...).send({ <runIf が true の入力> });
+    expect(res.status).toBe(<successStatus>);
+    expect(await prisma.<Model>.count({ where: <filter> })).toBe(countBefore + 1);
+  });
 
 生成テスト (false 分岐: runIf が falsy のケース):
   /**
    * Spec: ProcessFlow <flowId> <stepId> runIf="@tag.id == null"
    *   runIf=false: tag.id が指定済み → name 検索をスキップ
    */
-  it('#N runIf=false: <条件説明> のケース', async () => { ... });
+  // 「増えない」は何もしなくても成り立つので、上の true の試験と必ず対にする
+  it('#N runIf=false: <条件説明> のケース', async () => {
+    const countBefore = await prisma.<Model>.count({ where: <filter> });
+    const res = await request(...).post(...).send({ <runIf が false の入力> });
+    expect(res.status).toBe(<successStatus>);
+    expect(await prisma.<Model>.count({ where: <filter> })).toBe(countBefore);
+  });
 ```
 
 #### K. step.kind=compute → DB 値で結果を確認 (Spike L-2)
@@ -774,7 +811,7 @@ ProcessFlow:
   it('#N lineage: DELETE 後に <physicalName> の行数が 1 減少する', async () => {
     const countBefore = await prisma.<ModelName>.count({ where: { <filterCondition> } });
     const res = await request(...).delete('/<path>/<id>').set('Authorization', `Bearer ${accessToken}`);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(<successStatus>);   // responses[] の成功の番号 (削除は 204 のことが多い)
     const countAfter = await prisma.<ModelName>.count({ where: { <filterCondition> } });
     expect(countAfter).toBe(countBefore - 1);
   });
@@ -818,12 +855,13 @@ ProcessFlow:
   });
 ```
 
-N = 0 のケース (空配列) も生成する:
+N = 0 のケース (空配列) も生成する。何も入れない実装でも通るので、必ず上の「N 件」のテストと対にする:
 ```
   it('#N loop-insert: <field> 0 件 → <childPhysicalName> に 0 行', async () => {
     const res = await request(...).post(...).send({ ..., <field>: [] });
     expect(res.status).toBe(201);
     const parentId = res.body.<outputIdField>;
+    expect(parentId).toBeDefined();   // 無いと where の条件が落ちて、別の行を数える
     const childRows = await prisma.<childModelPrisma>.findMany({ where: { <parentFKField>: parentId } });
     expect(childRows).toHaveLength(0);
   });
@@ -849,7 +887,7 @@ ProcessFlow:
    *
    * 【spec ↔ impl 乖離検出器として機能】
    *   $transaction が実装されていない場合、内部 step の INSERT が rollback されずに残る。
-   *   この場合テストは「rollback なし」として文書化し、spec ↔ impl 乖離として申し送る。
+   *   この場合テストは落ちる。spec ↔ impl 乖離として申し送る。
    */
   it('#N TX: <故意失敗説明> → <expectedStatus> + TX rollback 確認', async () => {
     // 故意失敗ペイロード (<故意失敗パターン> に従う)
@@ -864,17 +902,28 @@ ProcessFlow:
     });
 
     if (remainingRows.length > 0) {
-      // 【TX-1 文書化】 $transaction 未実装を記録
+      // 【TX-1】 $transaction 未実装を知らせる
       console.warn(
-        `[TX-1 文書化] TX が未実装: <失敗ステップ>失敗後も <beginTablePhysical> 行が残存。` +
+        `[TX-1 未実装] TX が未実装: <失敗ステップ>失敗後も <beginTablePhysical> 行が残存。` +
         `残存 ID: ${remainingRows.map((r) => r.id).join(', ')}`,
       );
     }
-    // このテストは「エラーが返る」ことの確認で pass とし、TX 未実装は申し送り
     // cleanup
     for (const row of remainingRows) {
       createdIds['<beginTablePhysical>'] = [...(createdIds['<beginTablePhysical>'] ?? []), Number(row.id)];
     }
+
+    // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
+    expect(remainingRows).toHaveLength(0);
+
+    // 対照: 壊さない入力なら 1 件入る (入った行も後片付けに登録する)
+    const ok = await request(...).post(...).send({ <同じ条件の壊さない入力> });
+    expect(ok.status).toBe(<successStatus>);
+    const inserted = await prisma.<beginTableModel>.findMany({ where: { <uniqueIdentifierFilter> } });
+    for (const row of inserted) {
+      createdIds['<beginTablePhysical>'] = [...(createdIds['<beginTablePhysical>'] ?? []), Number(row.id)];
+    }
+    expect(inserted).toHaveLength(1);
   });
 ```
 
@@ -901,6 +950,8 @@ spec に `UNIQUE_VIOLATION` errorCode があれば UNIQUE 制約パターンを�
 >
 > - `$transaction` 実装あり → TX rollback テスト pass (spec と実装が一致)
 > - `$transaction` 未実装 → TX rollback テスト fail (spec が定義する TX 境界が実装されていない)
+>
+> 壊す値は TX の 2 番目以降の step に向け、入力の検証 (400) で通る値は使わない。生成したら、`$transaction` を外すと落ちることを一度確かめる。
 >
 > テスト fail = バグ検出成功。テスト pass のために実装を改ざんするのは禁止。
 > fail の場合は「実装側の修正が必要: transactionScope step <id> の steps[] を $transaction でラップする」を
@@ -932,6 +983,7 @@ ProcessFlow:
       .send({ <validPayload> });
 
     expect(res.status).toBe(<httpStatus>);  // errorCode → httpStatus
+    expect(res.body.code).toBe('<errorCode>');  // 番号だけだと、道の誤りの 404 などでも通る
   });
 ```
 
@@ -956,23 +1008,28 @@ ProcessFlow:
    *   (onViolation=log なので 0 行でもエラーにならない設計)
    *
    * 検証方針:
-   *   1. 0 行になる条件でリクエスト → 200/201 が返る (エラーにならないこと)
+   *   1. 0 行になる条件でリクエスト → 成功の番号が返る (エラーにならないこと)
    *   2. 可能であれば console.warn / logger.warn が呼ばれることを確認
    *      (jest の spyOn(console, 'warn') または NestJS Logger spy)
    */
 
-  // シナリオ A: 0 行でも 201 が返る (エラーにならない)
-  it('#N affectedRowsCheck(log): 0 行でも 201 が返る', async () => {
-    // 既存レコードと重複するペイロード (UNIQUE 違反 → INSERT 0 行)
+  // シナリオ A: 0 行でも成功の番号が返る (エラーにならない)
+  it('#N affectedRowsCheck(log): 0 行でも <successStatus> が返る', async () => {
+    // 0 行になる条件が本当にあること (重複する相手が 1 件)
+    expect(await prisma.<Model>.count({ where: <duplicateFilter> })).toBe(1);
     const res = await request(...).post(...).send({ <duplicatePayload> });
-    // onViolation=log なのでエラーにならずに続行
-    expect(res.status).toBeLessThan(500);
+    expect(res.status).toBe(<successStatus>);   // toBeLessThan(500) は 4xx でも通るので使わない
+    expect(await prisma.<Model>.count({ where: <duplicateFilter> })).toBe(1);   // 0 行だった
+    expect(await prisma.<MainModel>.count({ where: <identifierFilter> })).toBe(1);   // 続きまで進んだ
   });
 
   // シナリオ B: 複数行の場合も許容
-  it('#N affectedRowsCheck(log): 複数行でも 201 が返る (想定範囲外だが log のみ)', async () => {
+  it('#N affectedRowsCheck(log): 複数行でも <successStatus> が返る (想定範囲外だが log のみ)', async () => {
+    const countBefore = await prisma.<Model>.count({ where: <multiRowFilter> });
     const res = await request(...).post(...).send({ <multiRowPayload> });
-    expect(res.status).toBeLessThan(500);
+    expect(res.status).toBe(<successStatus>);
+    const countAfter = await prisma.<Model>.count({ where: <multiRowFilter> });
+    expect(countAfter - countBefore).toBeGreaterThan(1);   // この要求で本当に複数行だった (前からある行では成り立たせない)
   });
 ```
 
@@ -1066,11 +1123,12 @@ ai-skills/generate-tests/golden-examples/
     vitest.config.ts              — vitest 設定
     README.md                     — PLACEHOLDER 解決表、mental invocation 結果
   diary-post-lifecycle-e2e/       ← P4 (Playwright E2E) ゴールデン
-    post-lifecycle.e2e.spec.ts    — 投稿ライフサイクルシナリオ (9 steps, 6 tests)
     playwright.config.ts          — SQLite workers=1 設定
-    helpers/auth.ts               — loginAs() / loginViaUI() helper
-    helpers/db.ts                 — seedTestData() / truncateTestData() helper
-    README.md                     — PLACEHOLDER 解決表、遷移導出フロー、再 invocation 例
+    e2e/env.ts, global-setup.ts   — DB・backend・web を立てて消す
+    e2e/post-lifecycle.e2e.spec.ts — 投稿ライフサイクルシナリオ (9 steps, 6 tests)
+    e2e/helpers/auth.ts           — loginAs() / loginViaUI() helper
+    e2e/helpers/db.ts             — seedTestData() / truncateTestData() helper
+    e2e/README.md                 — PLACEHOLDER 解決表、遷移導出フロー、再 invocation 例
 ```
 
 ## Step 5: spec トレースコメント規約 (D-1 / D-4)
@@ -1527,6 +1585,10 @@ Screen:
     const user = userEvent.setup();
     renderWithProviders(<COMPONENT_NAME />);
 
+    // 開いたときの読み込みが同じ口を呼ぶことがある。終わるのを待って記録を消し、クリックの分だけを見る
+    await waitFor(() => expect(screen.getByText('<開いたときに出る値>')).toBeInTheDocument());
+    fetchMock.mockClear();
+
     const button = screen.getByTestId('<triggerItemId>');
     await user.click(button);
 
@@ -1722,6 +1784,8 @@ class <ScreenName>PageLayoutTest {
 - `<headerGadgetMarker>` は Gadget の items[] の label や output テキストから選択してください。
   例: items[direction=output] の label が "ログアウト" であれば `containsString("ログアウト")` に置き換える。
   セッション依存の動的テキスト (storeName / userName 等) は label 文字列で代替してください。
+- `<headerGadgetMarker>`・`<itemLabel>` は、**Page の本文には出ない文字列**を選んでください (本文にあると、Gadget が無くても通ります)。
+- `<redirectPath>` を `/` のような短い値にすると、ログイン画面への転送でも通ります。転送先の全体を `redirectedUrl(...)` で見てください。
 - `<screen.path>` は Screen JSON の `path` フィールド値で置き換えてください (例: `"/"`, `"/dashboard"`)。
 
 #### Spring Security 認証済みセッションでの MockMvc テストヘルパ
@@ -1803,14 +1867,19 @@ test.describe('<screen.name> — layout 込み描画 (<pageLayoutId>)', () => {
     await page.goto('<screen.path>');
 
     // PageLayout 外枠 region の存在確認
+    // 中身が空の外枠でも「表示されている」は通るので、空でないことも確かめる
     // region: header — <headerGadgetId>
     await expect(page.locator('header')).toBeVisible();
+    await expect(page.locator('header')).not.toBeEmpty();
     // region: sidebar — <sidebarGadgetId>
     await expect(page.locator('aside')).toBeVisible();
+    await expect(page.locator('aside')).not.toBeEmpty();
     // region: main — Page 本文 (children)
     await expect(page.locator('main')).toBeVisible();
+    await expect(page.locator('main')).not.toBeEmpty();
     // region: footer — <footerGadgetId>
     await expect(page.locator('footer')).toBeVisible();
+    await expect(page.locator('footer')).not.toBeEmpty();
   });
 
   /**
@@ -1932,9 +2001,10 @@ class <GadgetName>GadgetFragmentTest {
      */
     @Test
     void 未認証でのGadgetアクションは認証エラーになる() throws Exception {
-        // セッションなしで POST → Spring Security: 401 または 302 (ログインページへリダイレクト)
+        // セッションなしで POST → ログインページへ転送。「302 ならよい」にすると、認証が無くても成功の転送で通る
+        // (401 を返す API は .andExpect(status().isUnauthorized()))
         mockMvc.perform(post("<action.httpRoute.path>").with(csrf()))
-            .andExpect(status().is(org.hamcrest.Matchers.oneOf(401, 302, 403)));
+            .andExpect(redirectedUrlPattern("**/login*"));
     }
 }
 ```
@@ -1982,7 +2052,9 @@ describe('<GadgetName>Gadget (purpose=gadget)', () => {
     render(<GadgetName>Gadget />);
     const input = screen.getByRole('textbox', { name: '<inputItemLabel>' });
     // ↑ PLACEHOLDER: 実際の input item の label に置き換える
-    expect(input).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'テスト入力値' } });
+    expect(input).toHaveValue('テスト入力値');
+    expect(input).toBeEnabled();   // 置いてあるだけでは「入力できる」を確かめたことにならない
   });
 
   // processFlowId あり かつ events[] に handlerFlowId がある場合のみ生成
@@ -1998,6 +2070,7 @@ describe('<GadgetName>Gadget (purpose=gadget)', () => {
 
     const button = screen.getByRole('button', { name: '<submitButtonLabel>' });
     // ↑ PLACEHOLDER: 実際の submit ボタンの label に置き換える
+    expect(<gadgetActionName>Action).not.toHaveBeenCalled();   // 開いただけで呼ばれていたら、下の確かめに意味が無い
     fireEvent.click(button);
 
     expect(<gadgetActionName>Action).toHaveBeenCalledOnce();
@@ -2029,14 +2102,17 @@ Step 0 で `--scenario` / `--scenario-name` フラグが検出された場合、
 
 テンプレート規約: `ai-skills/generate-tests/templates/e2e/playwright/SCENARIO.md` を Read して参照すること。
 
+立て方 (DB・backend・web・認証) は `ai-skills/generate-tests/templates/e2e/playwright/SETUP.md` (P4-10.5)。
+
 ゴールデン出力も参照:
 ```
 ai-skills/generate-tests/golden-examples/diary-post-lifecycle-e2e/
-  post-lifecycle.e2e.spec.ts   — 投稿ライフサイクルシナリオ (全 6 テスト, 9 steps)
-  playwright.config.ts         — SQLite workers=1 設定
-  helpers/auth.ts              — loginAs() / loginViaUI() helper
-  helpers/db.ts                — seedTestData() / truncateTestData() helper
-  README.md                    — PLACEHOLDER 解決表 + 遷移導出フロー + 再 invocation 例
+  playwright.config.ts           — SQLite workers=1 設定
+  e2e/env.ts, global-setup.ts    — DB・backend・web を立てて消す (SQLite の版)
+  e2e/post-lifecycle.e2e.spec.ts — 投稿ライフサイクルシナリオ (全 6 テスト, 9 steps)
+  e2e/helpers/auth.ts            — loginAs() / loginViaUI() helper
+  e2e/helpers/db.ts              — seedTestData() / truncateTestData() helper
+  e2e/README.md                  — PLACEHOLDER 解決表 + 遷移導出フロー + 再 invocation 例
 ```
 
 ### P4-0. 引数解析 (--scenario フラグ)
@@ -2135,14 +2211,14 @@ ProcessFlow index 構築手順:
 
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { loginAs } from './helpers/auth';
-import { seedTestData, truncateTestData } from './helpers/db';
+import { seedTestData, truncateTestData, track } from './helpers/db';
 
 test.describe('<シナリオ名> E2E', () => {
   let context: BrowserContext;
   let page: Page;
 
   // beforeAll: context 作成 + seedTestData()
-  // afterAll: truncateTestData() + context.close()
+  // afterAll: truncateTestData() (このシナリオが作った行だけ) + context.close()
   // beforeEach: loginAs() (auth=required の screen が含まれる場合)
 
   // step 2〜N の test() ブロック
@@ -2217,35 +2293,41 @@ export default defineConfig({
 });
 ```
 
-`database.type = "sqlite"` 以外 (Postgres / MySQL) の場合は `fullyParallel: true` でよい。
+`database.type = "sqlite"` 以外 (Postgres / MySQL) でも、試験どうしが同じ行を seed / 削除するなら `workers: 1` にする。データを試験ごとに分けているときだけ `fullyParallel: true` でよい。
 
 ### P4-9. 出力ファイル
 
 ```
 <出力先>/
-  <scenarioName>.e2e.spec.ts   — E2E スペックファイル (本体)
-  playwright.config.ts         — Playwright 設定 (SQLite workers=1)
-  helpers/
-    auth.ts                    — loginAs() / loginViaUI() helper
-    db.ts                      — seedTestData() / truncateTestData() helper
-  README.md                    — PLACEHOLDER 解決表 + 遷移導出フロー + 再 invocation 例
+  playwright.config.ts           — Playwright 設定 (testDir './e2e'・SQLite workers=1)
+  e2e/
+    env.ts                       — 番号
+    global-setup.ts              — DB・backend・web を立てて、終わったら消す (SETUP.md)
+    <scenarioName>.e2e.spec.ts   — E2E スペックファイル (本体)
+    helpers/auth.ts              — loginAs() / loginViaUI() helper
+    helpers/db.ts                — seedTestData() / truncateTestData() helper
+    README.md                    — PLACEHOLDER 解決表 + 遷移導出フロー + 再 invocation 例
 ```
 
 ### P4-10. smoke 検証 (playwright headless)
 
 ```bash
-# 前提: backend と frontend を手動起動しておくこと
-# (AI は dev server を spawn しない — feedback_no_ai_managed_dev_server.md)
-npx playwright test --config=<出力先>/playwright.config.ts --workers=1 2>&1 | tail -30
+# DB・backend・web は global-setup.ts が立てて、終わったら消す (SETUP.md)。手で起動しておくものは無い
+# アプリのルートで流す (アプリの外に出力したときは、playwright.config.ts と e2e/ を写してから)
+npx playwright test --workers=1 2>&1 | tail -30
 ```
 
 開発コンテナ (generate-code の雛形) の Playwright MCP が入れるブラウザとは別に、`@playwright/test` の版のブラウザを `npx playwright install chromium` で入れる必要がある (版が違うと Chromium の rev が違い、2 つ入るのは正常。#1573)。
 
 実行環境が整っていない場合はスキップし、最終レポートに以下を記載:
 ```
-smoke 検証: スキップ (dev server 未起動 / playwright install 未実施)
-推奨コマンド: npx playwright test --config=<出力先>/playwright.config.ts --workers=1
+smoke 検証: スキップ (DB を立てられない / playwright install 未実施)
+推奨コマンド (アプリのルートで): npx playwright test --workers=1
 ```
+
+### P4-10.5 画面の e2e の立て方 (#1651)
+
+**[`templates/e2e/playwright/SETUP.md`](templates/e2e/playwright/SETUP.md) を Read して従う**: 試験が DB・backend・web を自分で立てて消す `global-setup.ts`、番号と名前が重ならない決め方、認証、書き方と、落ちたときの切り分け。
 
 ### P4-11. 最終レポート (P4 モード)
 
@@ -2263,11 +2345,12 @@ smoke 検証: スキップ (dev server 未起動 / playwright install 未実施)
 | <id1> | <name1> | <path1> | <kind1> |
 
 ### 生成ファイル
-- `<出力先>/<scenarioName>.e2e.spec.ts` (N 行, M テスト)
 - `<出力先>/playwright.config.ts` (workers=1)
-- `<出力先>/helpers/auth.ts`
-- `<出力先>/helpers/db.ts`
-- `<出力先>/README.md`
+- `<出力先>/e2e/env.ts` / `e2e/global-setup.ts`
+- `<出力先>/e2e/<scenarioName>.e2e.spec.ts` (N 行, M テスト)
+- `<出力先>/e2e/helpers/auth.ts`
+- `<出力先>/e2e/helpers/db.ts`
+- `<出力先>/e2e/README.md`
 
 ### シナリオステップ一覧
 | step | 画面 | 操作 | spec anchor | 遷移導出 |

@@ -68,7 +68,7 @@ diary-ai-tag-suggest/
 |---|---|---|---|
 | AI-1: 業務フィルタ (threshold = 0.6) | #5, #6 | `below-threshold` 除外 / `exact-threshold` 採用 / 空配列 | compute step step-04 が @aiResponse.object.tags.filter(...) で適用 |
 | AI-2: ANTHROPIC_API_KEY 未設定 → 503 | #7 | `expect(res.status).toBe(503)` | auth.kind=bearer 前提 |
-| AI-3: format violation (structuredObject) | #8 | `expect(res.status).toBe(502)` | runtime schema 検証失敗 → 502 |
+| AI-3: format violation (structuredObject) | #8 | `expect(res.status).toBe(502)` | runtime が返す例外 → 502 (schema 検証そのものは単体テスト) |
 | AI-4: provider 失敗 → 502 | #9 | `expect(res.status).toBe(502)` | outcomes.failure.action=abort → 502-ai-error |
 
 ---

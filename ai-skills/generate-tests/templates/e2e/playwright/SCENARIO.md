@@ -19,7 +19,7 @@ Playwright E2E スペックファイルの構造規約とコードテンプレ�
 | **navigation** | `page.goto(<screenPath>)` + URL 検証 |
 | **dom-assertion** | `data-testid` 要素 query + 値確認 |
 | **api-mock** | `page.route()` または `page.request` で API モック/ベリファイ |
-| **db-cleanup** | Prisma seed / truncate ヘルパー呼び出し |
+| **db-cleanup** | 試験の行の seed と、作った行だけの後片付け |
 | **playwright-config** | `playwright.config.ts` 雛形 |
 
 ---
@@ -70,7 +70,7 @@ Playwright E2E スペックファイルの構造規約とコードテンプレ�
 ```typescript
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { loginAs } from './helpers/auth';
-import { seedTestData, truncateTestData } from './helpers/db';
+import { seedTestData, truncateTestData, track } from './helpers/db';
 ```
 
 ---
@@ -91,12 +91,12 @@ test.describe('<シナリオ名> E2E', () => {
     context = await browser.newContext();
     page = await context.newPage();
 
-    // テストデータ初期化 (D-7: SQLite --workers=1 前提)
+    // このシナリオの行を作る (初期データは global-setup.ts が入れてある)
     await seedTestData();
   });
 
   test.afterAll(async () => {
-    await truncateTestData();
+    await truncateTestData();   // このシナリオが作った行だけを消す (9 章)
     await context.close();
   });
 
@@ -105,11 +105,6 @@ test.describe('<シナリオ名> E2E', () => {
   test.beforeEach(async () => {
     // 各テストの前にログイン状態をリセット (必要に応じて)
     await loginAs(page, { username: '<TEST_USERNAME>', password: '<TEST_PASSWORD>' });
-  });
-
-  test.afterEach(async () => {
-    // 各テスト後のクリーンアップ (テスト間独立性確保)
-    // 特定テストで作成したリソースは test 内の try/finally で cleanup
   });
 
   // テストケース群 ...
@@ -171,7 +166,8 @@ async function loginViaUI(page: Page, username: string, password: string) {
  *   to: <toScreenName> (<toPath>)
  *   trigger: <trigger (button click / link / etc.)>
  */
-// 前画面でアクション実行
+// 前画面でアクション実行。押す前に移り先にいないことを確かめる (いると、何も起きなくても下の確かめが通る)
+await expect(page).not.toHaveURL('<toPath>');
 await page.click('[data-testid="<triggerItemId>"]');
 // 遷移先画面の確認
 await page.waitForURL('<toPath>');
@@ -188,6 +184,7 @@ expect(page.url()).toContain('<toPath>');
  *   httpRoute: <method> <path>
  */
 // ProcessFlow を発火するボタンをクリック
+await expect(page).not.toHaveURL('<nextScreenPath>');   // 押す前から移り先にいないこと
 await page.click('[data-testid="<triggerItemId>"]');
 // API 完了後の画面遷移を待機
 await page.waitForURL('<nextScreenPath>');
@@ -205,6 +202,7 @@ await page.waitForURL('<nextScreenPath>');
  *   ⚠️ 推測で生成: screenTransitions[] または events[] を補完後に再生成すること
  */
 // PLACEHOLDER: 実際の遷移 trigger element に置き換える
+await expect(page).not.toHaveURL('<toPath>');   // 押す前から移り先にいないこと
 await page.click('[data-testid="PLACEHOLDER_TRIGGER"]');
 await page.waitForURL('<toPath>');
 ```
@@ -254,6 +252,7 @@ await expect(page.getByTestId('<inputItemId>')).toHaveValue('<expectedValue>');
  *   direction=output, type=array → 件数確認
  */
 const items = page.getByTestId('<listItemId>');
+// 期待が 0 件のときは、読み込み前でも通る。§9 の「消えた・無い・0 件」の形にする
 await expect(items).toHaveCount(<expectedCount>);
 ```
 
@@ -309,128 +308,42 @@ expect(postBody).toMatchObject({
 
 ## 9. db-cleanup テンプレート
 
-### 9-1. beforeEach seed
+DB には、`global-setup.ts` が入れた初期データ (`seed-data`) と、試験が作った行がある。
+
+| 決まり | 内容 |
+|---|---|
+| 消すのは、試験が作った行だけ | 作った行の id を `createdIds` に覚え、子 → 親の順に `id: { in: ... }` で消す。**テーブル全体の `deleteMany` はしない** |
+| seed-data の表の行は消さない・書き換えない | 書き換えが要る試験は、自分で行を作って、その行を書き換える |
+| 試験の行は重ならないキーで作る | 利用者名・コード・題に、試験だけの値を入れる (初期データや開発の値と同じにしない) |
+| 画面から作った行も覚える | 応答の id を `track()` に渡す。応答に無ければ、試験だけの一意な値で引いて id を覚える。アプリが作った子の行 (中間の表・履歴) は、親の id で消す |
+| 消すのは `afterAll` | 状態を順に進めるシナリオは、step の間で消さない |
 
 ```typescript
-test.beforeEach(async () => {
-  // DB を known state にリセット (テスト間独立性)
-  await seedTestData({
-    users: [{ username: 'testuser', password: 'password', role: 'user' }],
-    // ... 必要な seed data
-  });
+test.afterAll(async () => {
+  await truncateTestData();   // createdIds の行だけ
+  await context.close();
 });
-```
 
-### 9-2. afterEach truncate
-
-```typescript
-test.afterEach(async () => {
-  // テストデータの削除 (外部キー依存順に削除)
-  await truncateTestData();
-});
-```
-
-### 9-3. test 内 cleanup (特定リソース)
-
-```typescript
-test('投稿作成 → 詳細表示', async () => {
-  let createdPostId: number | undefined;
-
-  try {
-    // 投稿作成操作
-    // ...
-    createdPostId = <取得した ID>;
-
-    // assertions
-    // ...
-  } finally {
-    // cleanup: 作成した投稿を削除
-    if (createdPostId) {
-      await helpers.deletePost(createdPostId);
-    }
-  }
-});
+// 画面から作った行を覚える
+const [response] = await Promise.all([
+  page.waitForResponse((r) => r.url().includes('/api/posts') && r.request().method() === 'POST'),
+  page.getByRole('button', { name: '保存' }).click(),
+]);
+track('post', (await response.json() as { id: number }).id);
 ```
 
 ---
 
+**「消えた・無い・0 件」の確かめは、先に「ある」ことを確かめる。** 一覧は読み込みが終わるまで 0 件なので、削除は次の形にする。
+
+- 消す前に、消す行が一覧に 1 件出ること (と、詳細の口が 200 であること) を確かめる
+- 消さない行を 1 件置き、それが出てから、消した行が 0 件であることを見る
+- 最後に詳細の口が 404 であることも確かめる (口があるとき)
+- 一覧に出る条件 (公開の状態など。一覧の処理フローを読む) を満たす行を作る
+
 ## 10. playwright-config 雛形 (Section 8)
 
-> **注意**: AI は `npm run dev` を background spawn しない (memory `feedback_no_ai_managed_dev_server.md`)。
-> 事前に `backend` と `frontend` を手動起動しておくこと。
-> `playwright.config.ts` の `webServer` セクションは雛形として提示するが、
-> **コメントアウト状態で提供**する。自動起動が必要な場合は手動でコメントアウトを外すこと。
-
-```typescript
-// playwright.config.ts
-import { defineConfig, devices } from '@playwright/test';
-
-export default defineConfig({
-  // P4 生成物はプロジェクトルート直下: spec.ts と config.ts が同階層に配置される
-  // testDir: './e2e' にすると discover されないため '.' を使用
-  testDir: '.',
-  testMatch: '*.e2e.spec.ts',
-
-  // SQLite --workers=1 必須 (D-7)
-  // Postgres/MySQL の場合は fullyParallel: true, workers: undefined に変更可
-  fullyParallel: false,
-  workers: 1,
-
-  // CI 環境設定
-  forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
-
-  reporter: [
-    ['html', { open: 'never' }],
-    ['list'],
-  ],
-
-  use: {
-    // Next.js dev server の URL
-    baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000',
-
-    // ヘッドレス設定 (CI では headless: true)
-    headless: !!process.env.CI,
-
-    // スクリーンショットは失敗時のみ
-    screenshot: 'only-on-failure',
-    trace: 'on-first-retry',
-  },
-
-  projects: [
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-    },
-    // CI では単一ブラウザのみ
-    // {
-    //   name: 'firefox',
-    //   use: { ...devices['Desktop Firefox'] },
-    // },
-  ],
-
-  // ========= webServer セクション (手動起動前提のためコメントアウト) =========
-  // AI は dev server を spawn しない原則 (feedback_no_ai_managed_dev_server.md)
-  // 事前に以下を手動起動してください:
-  //   cd backend && npm run dev    (port 5179)
-  //   cd apps/api && npm run dev   (NestJS API port 3001)
-  //   cd apps/web && npm run dev   (Next.js port 3000)
-  //
-  // webServer: [
-  //   {
-  //     command: 'cd apps/api && npm run dev',
-  //     url: 'http://localhost:3001/health',
-  //     reuseExistingServer: !process.env.CI,
-  //   },
-  //   {
-  //     command: 'cd apps/web && npm run dev',
-  //     url: 'http://localhost:3000',
-  //     reuseExistingServer: !process.env.CI,
-  //   },
-  // ],
-  // =========================================================================
-});
-```
+`playwright.config.ts`・`e2e/global-setup.ts`・`e2e/env.ts`・置き場所は [`SETUP.md`](./SETUP.md) のとおりに作る。
 
 ---
 
@@ -466,7 +379,8 @@ export async function loginAs(page: Page, credentials: LoginCredentials): Promis
 
   const { accessToken } = await response.json() as { accessToken: string };
 
-  // JWT を localStorage にセット (Next.js アプリの auth 方式に応じて調整)
+  // JWT を localStorage にセット (Next.js アプリの auth 方式に応じて調整)。about:blank では localStorage が使えないので、先にアプリを開く
+  if (page.url() === 'about:blank') await page.goto('/');
   await page.evaluate((token: string) => {
     localStorage.setItem('accessToken', token);
   }, accessToken);
@@ -488,7 +402,7 @@ export async function loginViaUI(page: Page, credentials: LoginCredentials): Pro
   await page.fill('[data-testid="password"]', credentials.password);
   await page.click('[data-testid="loginButton"]');
   // ログイン後のリダイレクト先まで待機
-  await page.waitForURL(url => !url.includes('/login'));
+  await page.waitForURL(url => !url.pathname.includes('/login'));
 }
 
 /**
@@ -503,80 +417,47 @@ export async function logout(page: Page): Promise<void> {
 
 ---
 
-## 12. db helper テンプレート (helpers/db.ts)
+## 12. db helper テンプレート (e2e/helpers/db.ts)
 
-> 下の例は **Prisma (`techStack.backend.orm` が `prisma` または省略のとき、既定)**。`orm: typeorm` のときは `ai-skills/generate-tests/SKILL.md` の「DB 検証の ORM 別の書き方」の `helpers/db.ts` (DataSource 版) を使う。1 つの生成物に 2 つの ORM を混ぜない。`file:` の補いは `techStack.database.type=sqlite` のときだけ。
+> 下の例は **Prisma (`techStack.backend.orm` が `prisma` または省略のとき、既定)**。`orm: typeorm` のときは `ai-skills/generate-tests/SKILL.md` の「DB 検証の ORM 別の書き方」の `helpers/db.ts` (DataSource 版) を使う。1 つの生成物に 2 つの ORM を混ぜない。
 
 ```typescript
-// helpers/db.ts
+// e2e/helpers/db.ts
 import { PrismaClient } from '@prisma/client';
 
-// DATABASE_URL 絶対パス対応 (Spike L-6 知見)
-const dbUrl =
-  process.env.DATABASE_URL ??
-  `file:${require('path').resolve(process.cwd(), 'prisma/dev.db')}`;
-
-const prisma = new PrismaClient({
-  datasources: { db: { url: dbUrl } },
-});
-
-export interface SeedOptions {
-  users?: Array<{
-    username: string;
-    email?: string;
-    password: string;
-    role?: string;
-  }>;
-  // 追加 seed データ型をここに拡張
+// 最初に使うときに作る (読み込んだだけでは確かめない。`playwright test --list` や試験の一覧は globalSetup を通らないため)
+let client: PrismaClient | undefined;
+export function db(): PrismaClient {
+  // global-setup.ts が試験用の DB を指す値にする。無いまま開発の DB につながないように止める
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL が未設定です (global-setup.ts を通して流す)');
+  return (client ??= new PrismaClient());
 }
 
-/**
- * テストデータ seed
- * beforeEach / beforeAll で呼び出す
- */
-export async function seedTestData(options: SeedOptions = {}): Promise<void> {
-  // デフォルト seed データ
-  const { users = [{ username: 'testuser', password: 'hashed_password', email: 'test@example.com' }] } = options;
-
-  // PLACEHOLDER: 実際の seed ロジックを実装
-  // seed.ts の createUser / createPost 等のヘルパーを再利用することを推奨
-  //
-  // 例:
-  // for (const user of users) {
-  //   await prisma.user.upsert({
-  //     where: { username: user.username },
-  //     update: {},
-  //     create: {
-  //       username: user.username,
-  //       email: user.email ?? `${user.username}@test.example`,
-  //       password: user.password,
-  //       role: user.role ?? 'user',
-  //     },
-  //   });
-  // }
+/** 試験が作った行の id (model ごと) */
+const createdIds = { post: [] as number[], user: [] as number[] };   // PLACEHOLDER: 作る model に合わせる
+export function track(model: keyof typeof createdIds, id: number) {
+  createdIds[model].push(id);
 }
 
-/**
- * テストデータ truncate
- * afterEach / afterAll で呼び出す
- * 外部キー依存順に削除すること
- */
+/** このシナリオの行を作る。初期データの表は読むだけ */
+export async function seedTestData(): Promise<void> {
+  // PLACEHOLDER: テーブル定義に合わせる。試験だけの値を使い、パスワードはハッシュにする
+  // 版を持つ postgresql の試験用 DB は前の回の行が残ることがあるので、試験だけのキーで upsert する
+  const user = await db().user.upsert({ where: { username: 'e2e-user' }, update: {}, create: { username: 'e2e-user', password: '<HASH>' } });
+  track('user', user.id);
+}
+
+/** 試験が作った行だけを、子 → 親の順に消す */
 export async function truncateTestData(): Promise<void> {
-  // PLACEHOLDER: テーブル定義に合わせた削除順序に変更すること
-  // 外部キー依存の逆順で削除 (child → parent)
-  //
-  // 例 (diary アプリ):
-  // await prisma.postTag.deleteMany({});
-  // await prisma.photo.deleteMany({});
-  // await prisma.post.deleteMany({});
-  // await prisma.tag.deleteMany({});
-  // await prisma.user.deleteMany({});
-
-  await prisma.$disconnect();
+  await db().postTag.deleteMany({ where: { post_id: { in: createdIds.post } } });   // アプリが作る子の行は親の id で
+  await db().post.deleteMany({ where: { id: { in: createdIds.post } } });
+  await db().user.deleteMany({ where: { id: { in: createdIds.user } } });
+  createdIds.post.length = 0;
+  createdIds.user.length = 0;
 }
-
-export { prisma };
 ```
+
+`BIGINT` の主キー (postgresql / mysql) は `bigint` で持つ (SKILL.md の「Prisma の BigInt の id」)。
 
 ---
 
@@ -681,11 +562,12 @@ fallback で生成したシナリオは README の PLACEHOLDER 解決表に記�
 | ...
 
 ### 生成ファイル
-- `<出力先>/<scenario-name>.e2e.spec.ts` (N 行, M テストステップ)
 - `<出力先>/playwright.config.ts` (workers=1 設定)
-- `<出力先>/helpers/auth.ts` (loginAs helper)
-- `<出力先>/helpers/db.ts` (seed/truncate helper)
-- `<出力先>/README.md` (PLACEHOLDER 解決表 + 起動方法)
+- `<出力先>/e2e/env.ts` / `e2e/global-setup.ts` (DB・backend・web を立てる)
+- `<出力先>/e2e/<scenario-name>.e2e.spec.ts` (N 行, M テストステップ)
+- `<出力先>/e2e/helpers/auth.ts` (loginAs helper)
+- `<出力先>/e2e/helpers/db.ts` (試験の行の seed と後片付け)
+- `<出力先>/e2e/README.md` (PLACEHOLDER 解決表 + 起動方法)
 
 ### シナリオステップ一覧
 | step | 画面 | 操作 | spec anchor | 遷移導出 |
