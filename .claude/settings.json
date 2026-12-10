@@ -46,6 +46,18 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|SendMessage|AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/ai-skills/html-qa/html-qa.mjs grant-hook",
+            "timeout": 15
+          }
+        ]
+      }
     ]
   }
 }

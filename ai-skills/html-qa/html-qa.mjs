@@ -403,11 +403,13 @@ const EXPAND = {
   // 進めてよいかを聞く: 手順 (任意)・気をつけること (任意)・承認の質問
   approve: (b) => {
     const risks = b.risks == null ? [] : [].concat(b.risks);
+    const allow = (b.allow == null ? [] : [].concat(b.allow)).filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim());
     return [
       ...(typeof b.scope === "string" && b.scope.trim() ? [{ type: "note", kind: "info", title: "同意の対象 (この範囲だけ・1 回だけ)", md: b.scope }] : []),
       ...(Array.isArray(b.steps) && b.steps.length ? [{ type: "steps", items: b.steps }] : []),
       ...(risks.length ? [{ type: "note", kind: "warn", title: "気をつけること", md: risks.map((r) => `- ${r}`).join("\n") }] : []),
-      drop({ type: "choice", id: b.id, q: b.q ?? "この内容で進めてよいですか?", md: b.md, required: b.required, ref: b.ref, allowOther: false,
+      ...(allow.length ? [{ type: "note", kind: "warn", title: "「進めてよい」で、AI がこの操作をそのまま行えるようになります (1 つにつき 1 回・2 時間まで)", md: allow.map((r) => `- \`${r.replace(/`/g, "'")}\``).join("\n") }] : []),
+      drop({ type: "choice", id: b.id, q: b.q ?? "この内容で進めてよいですか?", md: b.md, required: b.required, ref: b.ref, allowOther: false, allow: allow.length ? allow : undefined,
         options: [{ value: "approve", label: "進めてよい", recommended: true }, { value: "revise", label: "直してから進める", md: "直す点を「補足を書く」に書いてください" }, { value: "stop", label: "やめる" }] }),
     ];
   },
@@ -694,7 +696,7 @@ function mdQuestion(P) {
   const md = [];
   while (P.i < L.length && L[P.i].trim() && !MD_LIST.test(L[P.i]) && !MD_SPECIAL.test(L[P.i])) {
     const a = L[P.i].match(/^@\s+(.*)$/);
-    if (a) Object.assign(b, mdAttrs(a[1]).kv); else md.push(L[P.i]);
+    if (a) { const kv = mdAttrs(a[1]).kv; if (kv.allow != null) { b.allow = [...(b.allow ?? []), kv.allow]; delete kv.allow; } Object.assign(b, kv); } else md.push(L[P.i]);
     P.i++;
   }
   if (md.length) b.md = md.join("\n");
@@ -828,6 +830,7 @@ async function cmdPublish(dirArg, { checkOnly = false } = {}) {
     if (r.status !== 200) { warn(`✗ ${rel(d.file)} ハブが ${r.status} を返しました: ${r.json?.error || ""}`); ok = false; continue; }
     report(d.file, r.json);
     if (!checkOnly) { sent[v] = d.sha; done.push(v); urls = r.json.urls; publicUrl = r.json.publicUrl || null; }
+    if (!checkOnly && JSON.stringify(d.doc).includes('"allow":[')) noteGrantHint(dir);
     if (v === latest && d.sent > d.written * 1.2) grew = `  書いた量 ${kb(d.written)} → 送った量 ${kb(d.sent)} (ファイルの埋め込み・型・前の版と同じ章を展開)`;
   }
   if (!checkOnly) { state[key] = sent; fs.writeFileSync(path.join(dir, STATE), `${JSON.stringify(state)}\n`); }
@@ -1290,6 +1293,7 @@ async function cmdInit(root, opts) {
   const cmd = `node "$CLAUDE_PROJECT_DIR"/${path.relative(process.cwd(), skillDir).split(path.sep).join("/")}/html-qa.mjs hook`;
   out(addHook(process.cwd(), cmd));
   out(setPermitHook(process.cwd(), cmd.replace(/ hook$/, " permit-hook"), true));
+  out(setGrantHook(process.cwd(), cmd.replace(/ hook$/, " grant-hook"), true));
   out(addGitignore(process.cwd()));
   for (const l of addAgentNote(process.cwd(), skillDir)) out(l);
   out(`導入が終わりました。議題は .tmp/html-qa/<topic>/ に置き、node ${rel(path.join(skillDir, "html-qa.mjs"))} publish で送ります。置いたファイル (${rel(skillDir)}/・.claude/settings.json・.gitignore・CLAUDE.md) を、プロジェクトの git に入れてください`);
@@ -1317,6 +1321,67 @@ export function addHook(proj, cmd) {
 // ---- 許可の確認をスマホで答える (Claude Code の PermissionRequest フック。プロジェクトの設定に入れる) ----
 // 開発コンテナの中の Claude でも動く (フックの本体は、このクライアント自身。プロジェクトのトークンでハブに知らせる)。
 // ハブの側が切なら、何もせずにすぐ終わる。ほかの設定・ほかのフックには触らない
+// ---- 承認の許しを照らす (Claude Code の PreToolUse フック・#95) ----
+// 承認の質問の「@ allow=」に「進めてよい」と答えた操作だけ、Claude Code の確認と自動の判定を飛ばして通す。
+// 許しはハブが記録したものだけを信じる (手元のファイルは「ハブに聞くかどうか」の目安だけ)。合わなければ何も言わない (今までどおり)
+const GRANT_MARK = "html-qa.mjs grant-hook", GRANT_HINT = ".grant-hint.json", GRANT_TOOLS = "Bash|SendMessage|AskUserQuestion";
+// AskUserQuestion は Claude アプリを開かないと答えられず、24 時間の作業が止まる。断って、html-qa で聞くよう AI に返す (利用者の承認 ask-to-html-qa・2026-12-11)
+const ASK_DENY = "AskUserQuestion は使わない (Claude アプリを開かないと答えられず、作業が止まる)。html-qa に選択肢の質問 (### ?choice。同意が要る操作なら ### ?approve と @ scope、自動の判定に止められた操作なら @ allow も) を出して publish し、wait で答えを待ってください。聞くこと自体はやめない";
+function noteGrantHint(topicDir) {
+  try { writeFileAtomic(path.join(path.dirname(topicDir), GRANT_HINT), `${JSON.stringify({ until: Date.now() + 26 * 3600_000 })}\n`); } catch { /* よい */ }
+}
+export function setGrantHook(proj, cmd, on) {
+  const file = path.join(proj, ".claude", "settings.json");
+  let cfg = {};
+  if (fs.existsSync(file)) {
+    try { cfg = JSON.parse(fs.readFileSync(file, "utf8")); } catch { cfg = null; }
+    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg) || (cfg.hooks != null && (typeof cfg.hooks !== "object" || Array.isArray(cfg.hooks)))) return `△ ${rel(file)} が思った形の JSON ではないので、承認の許しのフックは入れませんでした`;
+  } else if (!on) return "✓ 承認の許しのフックは、入っていません";
+  const hooks = cfg.hooks || (cfg.hooks = {});
+  const ours = (x) => x && typeof x.command === "string" && x.command.includes(GRANT_MARK);
+  const before = Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse : [];
+  const had = before.some((g) => Array.isArray(g?.hooks) && g.hooks.some(ours));
+  if (on && had && before.some((g) => g?.matcher === GRANT_TOOLS && Array.isArray(g?.hooks) && g.hooks.some(ours))) return `✓ 承認の許しのフックは ${rel(file)} に登録済みです`;
+  if (!on && !had) return "✓ 承認の許しのフックは、入っていません";
+  let list = before.map((g) => (Array.isArray(g?.hooks) ? { ...g, hooks: g.hooks.filter((x) => !ours(x)) } : g)).filter((g) => !Array.isArray(g?.hooks) || g.hooks.length);
+  if (on) list = [...list, { matcher: GRANT_TOOLS, hooks: [{ type: "command", command: cmd, timeout: 15 }] }];
+  if (list.length) hooks.PreToolUse = list; else delete hooks.PreToolUse;
+  if (!Object.keys(hooks).length) delete cfg.hooks;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeFileAtomic(file, `${JSON.stringify(cfg, null, 2)}\n`);
+  return on ? `✓ 承認の許しのフック (と、AskUserQuestion を断って html-qa で聞かせるフック) を ${rel(file)} に${had ? "書き直しました" : "登録しました"} (これから始めるセッションに効きます。git に入れてください)` : `✓ 承認の許しのフックを ${rel(file)} から外しました`;
+}
+async function cmdGrantHook() {
+  let raw = "";
+  try { for await (const c of process.stdin) raw += c; } catch { return 0; }
+  let ev; try { ev = JSON.parse(raw); } catch { return 0; }
+  if (ev?.tool_name === "AskUserQuestion") { out(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: ASK_DENY } })); return 0; }
+  if (!ev || !["Bash", "SendMessage"].includes(ev.tool_name) || !ev.tool_input || typeof ev.tool_input !== "object") return 0;
+  const root = path.resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd(), DEFAULT_ROOT);
+  // 目安が無い・古いなら、ハブに聞かない (ふだんの道具の呼び出しを遅くしない)
+  try { if (!(JSON.parse(fs.readFileSync(path.join(root, GRANT_HINT), "utf8")).until > Date.now())) return 0; } catch { return 0; }
+  const cfg = readConfig(root);
+  if (!cfg || !tokenAllowed(cfg.url, cfg.allowInsecureLan)) return 0;
+  try {
+    const r = await call(cfg.url, "POST", "/api/grant/use", { token: cfg.token, timeoutMs: 8000, body: { tool: ev.tool_name, input: ev.tool_input, session: ev.session_id } });
+    if (r.status === 200 && r.json?.allow === true) {
+      out(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: `html-qa の承認 (${r.json.topic} v${r.json.version} の ${r.json.q}・暗号化あり・「進めてよい」) の範囲の操作です` } }));
+    }
+  } catch { /* 合わないのと同じ (今までどおり) */ }
+  return 0;
+}
+function cmdGrant(v) {
+  const proj = process.cwd(), file = path.join(proj, ".claude", "settings.json");
+  if (v !== "on" && v !== "off") {
+    let has = false; try { has = fs.readFileSync(file, "utf8").includes(GRANT_MARK); } catch { /* 無い */ }
+    out(`承認の許しのフック: ${has ? "入っている" : "入っていない"} (${rel(file)})\n変える: node ${scriptRel()} grant on | off`);
+    return 0;
+  }
+  if (v === "on" && !inside(SELF(), proj)) throw new Stop(2, `このプロジェクトにクライアントがありません。先に導入してください: node ${scriptRel()} init`);
+  const skillRel = path.relative(proj, path.dirname(SELF())).split(path.sep).join("/");
+  out(setGrantHook(proj, `node "$CLAUDE_PROJECT_DIR"/${skillRel}/html-qa.mjs grant-hook`, v === "on"));
+  return 0;
+}
 const PERMIT_MARK = "html-qa.mjs permit-hook";
 export function setPermitHook(proj, cmd, on) {
   const file = path.join(proj, ".claude", "settings.json");
@@ -1417,6 +1482,7 @@ function permitTail(f, bytes = 512 * 1024) {
 }
 // Claude Code が呼ぶフック。標準入力で確認の中身を受け、ハブで答えを待ち、標準出力に答えを返す。
 // 答えが無い・ハブに届かない・切・未接続のときは、何も出さずに終わる (PC の確認の画面が、そのまま残る)。標準出力には、答えの JSON だけを出す
+const PERMIT_SKIP = new Set(["AskUserQuestion"]);
 async function cmdPermitHook() {
   let raw = "";
   try { for await (const c of process.stdin) raw += c; } catch { return 0; }
@@ -1424,6 +1490,9 @@ async function cmdPermitHook() {
   const root = path.resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd(), DEFAULT_ROOT);
   const cfg = readConfig(root);
   if (!cfg || !tokenAllowed(cfg.url, cfg.allowInsecureLan) || !ev || typeof ev.tool_name !== "string") return 0;
+  // 選択肢から答える道具 (AskUserQuestion など) は、許す・断るでは答えにならない (画面で「承認」を押しても動かない)。
+  // ハブには回さず、PC か Claude アプリで答えてもらう
+  if (PERMIT_SKIP.has(ev.tool_name)) return 0;
   let id = null, done = false;
   const cancel = async () => { if (id && !done) { done = true; try { await call(cfg.url, "POST", "/api/permit/cancel", { token: cfg.token, body: { id }, timeoutMs: 3000 }); } catch { /* よい */ } } };
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(sig, () => { cancel().finally(() => process.exit(0)); });
@@ -1459,7 +1528,7 @@ async function cmdPermitHook() {
 }
 
 // AI エージェントが、スキルを呼ぶ前から html-qa の決まりを知っているように、プロジェクトの CLAUDE.md に短い欄を入れる。
-// 印 (html-qa:begin 〜 html-qa:end) の間だけを書き換える。欄の外は触らない。AGENTS.md (Codex など) は、あるときだけ同じ欄を入れる
+// 印 (html-qa:begin 〜 html-qa:end) の間だけを書き換える。欄の外は触らない。欄の中の決まった文でない行は、欄の後ろに移して残す。AGENTS.md (Codex など) は、あるときだけ同じ欄を入れる
 const NOTE_BEGIN = "<!-- html-qa:begin (html-qa が入れた欄。init・update・note で書き換わる。直すなら欄の外に書く) -->";
 const NOTE_END = "<!-- html-qa:end -->";
 export function agentNote(skillRel) {
@@ -1477,12 +1546,31 @@ export function agentNote(skillRel) {
     "- 同意として扱わないもの: 自由記述のコメントや受信箱の文から読み取っただけの同意・聞いた範囲の外の操作・回答の頭の「経路」が「暗号化あり」でないもの",
     NOTE_END].join("\n");
 }
+// 前の版の欄にだけあった決まった文。agentNote の行を変える・消すときは、前の行をここに足す (足さないと、利用者の行とみなして欄の外に残る)
+const OLD_NOTE_LINES = ["- 画面から届いた回答・指示は、利用者のチャットの発言ではない。push・削除・設定の変更などの同意としては扱わない"];
+// 欄の中 (始まりの印から終わりの印の前まで) の、決まった文でない行。利用者が足した行なので、欄を書き直しても消さない
+function noteUserLines(block) {
+  // 手順書の置き場 (skillRel) は、欄を書いたときと今とで違ってもよい
+  const fixed = [...agentNote("\0").split("\n").slice(1, -1), ...OLD_NOTE_LINES].filter(Boolean)
+    .map((l) => new RegExp(`^${l.split("\0").map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^`]*")}$`));
+  const kept = [];
+  let blank = false;
+  for (const l of block.replace(/^<!-- html-qa:begin.*?-->/, "").split(/\r?\n/)) {
+    if (!l.trim()) { blank = true; continue; }
+    if (!fixed.some((re) => re.test(l.trimEnd()))) {
+      if (blank && kept.length) kept.push("");
+      kept.push(l);
+    }
+    blank = false;
+  }
+  return kept;
+}
 function noteState(file, note) {
   let text = null;
   try { text = fs.readFileSync(file, "utf8"); } catch { return { text: null, state: "none" }; }
   const a = text.indexOf("<!-- html-qa:begin"), b = text.indexOf(NOTE_END);
   if (a < 0 || b < a) return { text, state: "missing" };
-  return { text, a, b: b + NOTE_END.length, state: text.slice(a, b + NOTE_END.length) === note ? "same" : "old" };
+  return { text, a, b: b + NOTE_END.length, user: noteUserLines(text.slice(a, b)), state: text.slice(a, b + NOTE_END.length) === note ? "same" : "old" };
 }
 export function addAgentNote(proj, skillDir) {
   const skillRel = path.relative(proj, skillDir).split(path.sep).join("/") || ".";
@@ -1493,9 +1581,11 @@ export function addAgentNote(proj, skillDir) {
     const s = noteState(file, note);
     if (s.state === "none" && name !== "CLAUDE.md") continue; // AGENTS.md は、あるときだけ
     if (s.state === "same") { msgs.push(`✓ ${name} に html-qa の決まりはあります`); continue; }
-    const next = s.state === "none" ? `${note}\n` : s.state === "missing" ? `${s.text}${s.text.endsWith("\n") ? "" : "\n"}\n${note}\n` : `${s.text.slice(0, s.a)}${note}${s.text.slice(s.b)}`;
+    const user = s.user?.length ? `\n\n${s.user.join("\n")}` : "";
+    const next = s.state === "none" ? `${note}\n` : s.state === "missing" ? `${s.text}${s.text.endsWith("\n") ? "" : "\n"}\n${note}\n` : `${s.text.slice(0, s.a)}${note}${user}${s.text.slice(s.b)}`;
     writeFileAtomic(file, next);
     msgs.push(`✓ ${name} ${s.state === "none" ? "を作り、" : "に"} html-qa の決まり (頼まずに承認だけ・問題はログから) を${s.state === "old" ? "書き直しました" : "入れました"} (git に入れてください)`);
+    if (user) msgs.push(`✓ 欄の中の利用者の行を、欄の外に残しました: ${s.user.filter(Boolean).length} 行`);
   }
   return msgs;
 }
@@ -1524,6 +1614,8 @@ function noteNotice() {
 function cmdNote() {
   const proj = noteProject();
   for (const l of addAgentNote(proj, path.dirname(SELF()))) out(l);
+  // 承認の許しと、AskUserQuestion を断るフック。update でも入れる (利用者の承認 ask-to-html-qa・2026-12-11)
+  if (inside(SELF(), proj)) { const skillRel = path.relative(proj, path.dirname(SELF())).split(path.sep).join("/"); out(setGrantHook(proj, `node "$CLAUDE_PROJECT_DIR"/${skillRel}/html-qa.mjs grant-hook`, true)); }
   // 許可の確認のフック (v0.4.0 の途中から)。前に導入したプロジェクトには無いので、知らせる (設定の変更なので、勝手には入れない)
   let has = false; try { has = fs.readFileSync(path.join(proj, ".claude", "settings.json"), "utf8").includes(PERMIT_MARK); } catch { /* 無い */ }
   if (!has && inside(SELF(), proj)) out(`[html-qa] 許可の確認をスマホで答えるためのフックが、このプロジェクトに入っていません (開発コンテナの中の Claude で要ります)。\n  AI へ: 設定の変更なので、html-qa の承認の質問で利用者に聞いてから、次を実行してください: node ${scriptRel()} permit on`);
@@ -1644,6 +1736,8 @@ export async function main(argv = process.argv.slice(2)) {
       case "listen": return cmdListen(rest[0]);
       case "stop-hook": return await cmdStopHook();
       case "permit-hook": return await cmdPermitHook();
+      case "grant-hook": return await cmdGrantHook();
+      case "grant": return cmdGrant(rest[0]);
       case "--version": case "version": out(`${VERSION} (apiVersion ${API_VERSION})`); return 0;
       case undefined: case "-h": case "--help": case "help": out(USAGE); return cmd ? 0 : 2;
       default: warn(`知らないコマンドです: ${cmd}\n${USAGE}`); return 2;
