@@ -52,6 +52,13 @@ describe("設計書: 状態遷移・初期データ・要件・ジョブ", () =>
     expect(html).toContain("<td>作るときに使える・終わり</td>");
     expect(html).toContain("<td>最初</td>");
   });
+
+  it("遷移の条件の式 (#1646) を、言葉の条件の下に出す", () => {
+    const sm = { ...defs[0], transitions: [{ from: "pending", to: "shipped", trigger: "出荷", guard: "届け先がある", guardExpression: "@row.address != null" }] };
+    const html = buildDesignDocument(input([sm])).html;
+    expect(html).toContain("<td>届け先がある<br><code>@row.address != null</code></td>");
+    expect(stateMachineToMermaid({ transitions: [{ from: "a", to: "b", trigger: "t", guardExpression: "@row.n > 0" }] })).toContain("a --> b : t [@row.n > 0]");
+  });
 });
 
 describe("stateMachineToMermaid", () => {

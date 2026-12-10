@@ -415,7 +415,7 @@ export function businessFlowSvg(input: DesignDocInput, flowId: string): string |
 }
 
 /** 状態遷移 (汎用定義 state-machine) の Mermaid 図。状態の呼び名・契機・条件を入れる (#1499) */
-export function stateMachineToMermaid(def: { states?: Array<{ name?: string; label?: string; initial?: boolean; creatable?: boolean; final?: boolean }>; transitions?: Array<{ from?: string; to?: string; trigger?: string; guard?: string }> }): string {
+export function stateMachineToMermaid(def: { states?: Array<{ name?: string; label?: string; initial?: boolean; creatable?: boolean; final?: boolean }>; transitions?: Array<{ from?: string; to?: string; trigger?: string; guard?: string; guardExpression?: string }> }): string {
   const q = (s: string) => s.replace(/"/g, "'").replace(/[\r\n]+/g, " ");
   // Mermaid の予約語 (end・state など) は、図の id にできない
   const RESERVED = new Set(["end", "state", "note", "direction", "class", "classDef", "click", "style", "default", "fork", "join", "choice"]);
@@ -427,7 +427,8 @@ export function stateMachineToMermaid(def: { states?: Array<{ name?: string; lab
   for (const s of def.states ?? []) if (s.name && s.creatable && !s.initial) lines.push(`  [*] --> ${id(s.name)} : 作るとき`);
   for (const t of def.transitions ?? []) {
     if (!t.from || !t.to) continue;
-    const label = [t.trigger, t.guard ? `[${t.guard}]` : ""].filter(Boolean).join(" ");
+    const cond = t.guard || t.guardExpression;
+    const label = [t.trigger, cond ? `[${cond}]` : ""].filter(Boolean).join(" ");
     lines.push(`  ${id(t.from)} --> ${id(t.to)}${label ? ` : ${q(label)}` : ""}`);
   }
   for (const s of def.states ?? []) if (s.name && s.final) lines.push(`  ${id(s.name)} --> [*]`);

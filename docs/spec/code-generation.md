@@ -287,9 +287,10 @@ job-definition と state-machine (`generic-definitions/`) は、処理フロー�
 | `stateColumn` | `<Name>Store.transition(id, to)`: 読む → 表で確かめる → 条件つき更新 (`WHERE id = ? AND <カラム> = <読んだ状態>`、0 行なら 409) | 同左 (Prisma: `updateMany` の `count` / TypeORM: `update` の `affected`) |
 | 処理フローの UPDATE が状態のカラムを変える工程 | ORM の update を直接書かず、`<Name>Store.transition(...)` を呼ぶ (**状態のカラムの更新は 1 か所**) | 同左 |
 | `transitions[].processFlowId` | `<Name>TransitionService.perform(...)` が、遷移の処理フローを呼ぶ (無い遷移は store で状態だけ) | `<Name>Transitions.perform(...)` (同左) |
+| `transitions[].guardExpression` (#1646) | `<Name>Guards` の判定を store が呼ぶ (方針だけ) | `<NAME>_GUARDS` と `assert<Name>Guard` を store が更新の前に呼ぶ (409 `TRANSITION_GUARD_FAILED`) |
 
 - 「重ならない」は同じプロセスの中だけ。複数台で動かすときは、ジョブを動かす台を 1 台にするか、処理フローの transaction の中で DB の鍵 (PostgreSQL の `pg_advisory_xact_lock`) と条件つきの更新で守る (生成の報告で知らせる)。正本は `templates/backend/typescript-nestjs/JOB.md`「重なりの単位」「処理フローを呼ぶ文脈」「複数台で動かすとき」
-- 遷移の `guard` (条件) は言葉なので、生成するコードでは判定しない。遷移を起こす処理フローの工程が確かめる
+- 遷移の `guard` (条件) は言葉なので、生成するコードでは判定しない。遷移を起こす処理フローの工程が確かめる。`guardExpression` (条件の式。#1646) は、store が更新の前に判定する (偽なら 409 `TRANSITION_GUARD_FAILED`)。式からコードへの写しと、処理フローを持つ遷移の入力の分け方 (主キー・状態に入れる入力・残り) は `npm run export:state-machine` が作る
 - NestJS の依存: `@nestjs/schedule` と `ScheduleModule.forRoot()` は cron / interval のジョブがあるときだけ。`@nestjs/event-emitter` と `EventEmitterModule.forRoot()` は「`eventPublish` の工程・`eventSubscribe` の工程・`schedule.kind = event` のジョブのどれかがあるとき」だけ (1 回)
 
 ### 7.2 外部システムとイベント → クライアントと受け手 (#1630)

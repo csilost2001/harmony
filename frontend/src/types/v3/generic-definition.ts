@@ -83,6 +83,8 @@ export interface GenericTransition {
   to: string;
   trigger: string;
   guard?: string;
+  /** 遷移できる条件の式 (#1646)。@row.<カラム>・@setting.<名前>・@identity.<名前>・@inputs.<名前> を読む。生成の store が判定する */
+  guardExpression?: string;
   processFlowId?: string;
   actionId?: string;
   description?: string;

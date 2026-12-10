@@ -231,7 +231,7 @@ category: schema
 
 | kind | 項目 (親 schema の任意の項目) | 必須 | 点検 (`designer__check_design`) |
 |---|---|---|---|
-| `state-machine` | `states[]` (名前・呼び名・initial・creatable・final)・`transitions[]` (from・to・trigger・guard・processFlowId・actionId)・`stateColumn` (tableId・columnId) | states・transitions | 最初の状態が 1 つ・状態の重複・存在しない状態への遷移・終わりからの遷移・行き止まり・たどり着けない状態 (最初の状態と作るときに使える状態から)・同じ契機で条件なしの遷移が複数・処理フロー / アクション / テーブル / カラムの有無・最初の状態に付けた不要な creatable (info) |
+| `state-machine` | `states[]` (名前・呼び名・initial・creatable・final)・`transitions[]` (from・to・trigger・guard・guardExpression・processFlowId・actionId)・`stateColumn` (tableId・columnId) | states・transitions | 最初の状態が 1 つ・状態の重複・存在しない状態への遷移・終わりからの遷移・行き止まり・たどり着けない状態 (最初の状態と作るときに使える状態から)・同じ契機で条件なしの遷移が複数・処理フロー / アクション / テーブル / カラムの有無・最初の状態に付けた不要な creatable (info)・条件の式 (読めない式・読めない参照・表に無いカラム・処理フローの入力に無い `@inputs`・設定の目録に無い `@setting`)・確かめる所の無い言葉の条件 (info) |
 | `seed-data` | `tableId`・`rows[]` (キーはカラムの id か物理名) | tableId・rows | テーブルの有無・ないカラム・必須の欠け / null・数でない値・長さ超過・主キーの重複・同じテーブルへの初期データが複数 |
 | `requirement` | `measure` (metric・operator・value・unit・percentile)・`processFlowId` | measure | 測るものが空・対象の処理フローに SLA の宣言がない (知らせ) |
 | `job-definition` | `schedule` (kind=cron / interval / event / manual / startup / stream・expression・timezone。stream のときは systemRef・path・events)・`retry` (maxAttempts・backoff・intervalSeconds)・`processFlowId`・`exclusionGroup` (同時に動かさない組の名前。#1645) | schedule・processFlowId | 同時に動かさない組のジョブが 1 つだけ (info。名前の書き間違い)・cron が 5 つの欄・interval が ISO 8601 の期間・event の名前・stream のつなぐ先 (systemRef・path) と出来事の名前の空・重なり・処理フローの有無・再実行の間隔 |
@@ -254,6 +254,50 @@ category: schema
 - 生成: 作るときに使える状態の並びは、先頭に最初の状態、続けて印のある状態を設計の順に。INSERT の状態の値がリテラル、または設定 (`@setting.*`) の初期データの値なら、生成のときに集合と照らす (外れればその処理フローを生成せずに報告)。入力・設定の値は INSERT の前に実行のときにも確かめる (入力は 422 `INVALID_CREATE_STATE`、設定は 500 `INVALID_CREATE_STATE_SETTING`。設定は利用者の誤りではないため)。起動のときは 1 か所で設定を読み、外れていれば知らせるだけで起動は止めない (止めると設定を画面から直せなくなる) (ai-skills/generate-code/templates/backend/*/STATE_MACHINE.md)
 - 点検が INSERT の値と照らさない理由: 状態のカラムへの INSERT は、処理フローの工程の SQL の文字 (列の並びと値の並び・`INSERT … SELECT`・式) から読み取る必要があり、点検で確実には読めない。誤検知を出さないため、照らすのは生成のとき (AI が SQL と設定の初期データを読むとき) にする。状態の名前を変えたときに SQL のリテラルや設定の値が追わない (改名の前からある振る舞い) のも、生成のときの照らし合わせで見つかる
 - 画面で最初の状態を別の状態へ移すと、元の最初の状態は印の無い状態に戻る (作るときに使えなくなる)。続けて作るなら、元の最初の状態に「作るときに使える」の印を付ける
+
+#### 遷移の条件の式 (`transitions[].guardExpression`。#1646、2026-12-11)
+
+遷移の `guard` は言葉なので、生成のコードでは判定できなかった (処理フローの無い遷移では、どこでも確かめない)。言葉のうち、**行の値・設定・呼び出し元・遷移の入力だけで決まる部分**を、式で `guardExpression` に書けるようにした。式は真のときだけ遷移できる (必要条件)。
+
+| 参照 | 値 | 例 |
+|---|---|---|
+| `@row.<カラム>` | 状態の表 (`stateColumn.tableId`) の今の行 (物理名か列の id)。更新の直前の値 (同じトランザクションで先に変えた他の欄を含む)。`stateColumn` が要る | `@row.title != null && @row.title.trim() != ''` |
+| `@setting.<名前>` | 設定 (式の言葉 §4.5。名前はキーから作る) | `@row.review_rounds <= @setting.reviewMaxRounds` |
+| `@identity.<名前>` | 呼び出し元 (式の言葉 §6.6 の `kind`・`sub`・`role`・`scopes`・`via`・`claims.<名前>`)。ジョブからは `role` が null | `['operator', 'admin'].includes(@identity.role)` |
+| `@inputs.<名前>` | 遷移を起こす処理フロー (`processFlowId`・`actionId`) の入力。`processFlowId` が要る | `@inputs.reason != null` |
+
+- 書ける演算: リテラル・上の参照・`.名前` / `?.名前` (`length` など)・`includes` / `startsWith` / `endsWith` / `trim` / `toLowerCase` / `toUpperCase`・配列のリテラル・`Math.min` / `max` / `floor` / `ceil` / `round` / `abs`・`!` `-`・四則と `%`・比べる (`==` `!=` は型を変えない)・`&&` `||`・`?:`・括弧 (`shared/src/stateMachineGen.ts`)。`@fn`・アロー関数・添字は書けない (役の上下は、許す役を `includes` で並べる)
+- **式で書けるもの / 書けないものの基準**: 判定に要る値が、(1) 状態の表のその行の列、(2) 設定、(3) 呼び出し元、(4) 遷移を起こす処理フローの入力、だけで決まるなら式で書ける。次のどれかが要るなら書けない — **言葉の `guard` のまま、判定は遷移を起こす処理フローの工程** (branch / validation) が行う:
+  - 別の表の値 (例: カードの行ではなくプロジェクトの行の列「確認待ちを入れるプロジェクト」)
+  - 件数を数える・集める問い合わせ (例: 「空きの条件をすべて満たす」= 動いているセッションの数)
+  - 外の相手への問い合わせ・時間のかかる判定
+  - 言葉の条件の一部だけが書けるなら、その部分を式にし、残りを言葉のまま処理フローで確かめる (式は必要条件)
+- 判定する所: 生成のコードは、状態のカラムを変える唯一の入口 (store) で、読んだ行で判定する。偽なら更新せずに 409 `TRANSITION_GUARD_FAILED`。式が読む `@identity` / `@inputs` / `@setting` を呼び手が渡していなければ 500 `GUARD_CONTEXT_MISSING` (偽とみなすと、否定の形の式が通るため)
+- 点検: 読めない式・読めない参照・表に無いカラム・`processFlowId` の無い遷移の `@inputs`・処理フローの入力に無い名前は warning。設定の目録に無い `@setting.*` は warning (処理フローの式と同じ)。言葉の `guard` だけで、処理フローも式も無い遷移は info (「確かめる所がありません」)。式のある遷移は「条件なしの遷移が複数」に数えない
+- 画面: 汎用定義の状態遷移の「遷移」の表に「条件の式」の列 (言葉の「条件」の隣)
+- 設計書: 遷移の「条件」の欄に、言葉の下に式。図 (Mermaid) は言葉が無いときに式を出す
+- 生成: 式からコードへの写しは `npm run export:state-machine -- <workspace>` が決まった形で作る (AI が書き写さない)。ai-skills/generate-code/templates/backend/typescript-nestjs/STATE_MACHINE.md「条件の式」
+
+**決めた理由と選ばなかった案** (スキーマの判断は AI に任されている。AGENTS.md の 1):
+
+| 案 | 採否 | 理由 |
+|---|---|---|
+| A. 遷移に `guardExpression` (文字列の式) を足す。言葉の `guard` は残す | **採用** | 言葉は人が読む説明として残り、式は機械が判定する部分だけを持つ。言葉の一部だけが式で書ける条件 (harbor の「review.mode = human。確認待ちを入れるプロジェクト」) も表せる。既存のデータを変えずに足せる |
+| B. `guard` を「文字列か `{ text, expression }`」にする | 不採用 | 既存の読み手 (設計書・図・検索・点検・画面) がすべて形の分かれを扱う必要があり、利点は A と同じ |
+| C. スキーマを変えず、処理フローの branch で確かめる (今まで) | 不採用 | 処理フローの無い遷移 (人がボードで動かすだけ・store だけで変わる遷移) では、どこでも確かめない。harbor で 10 件の guard が生成の報告に「確かめる処理が無い」と出ていた |
+| D. 参照を `@row` と `@setting` だけにする | 不採用 | harbor の意見 (2026-12-11): 「operator 以上」のような役の条件は `@identity` が要る。版・理由の条件は `@inputs` が要る |
+| E. 別の表を読む参照 (`@table.<表>.<列>`) や件数の関数を足す | 不採用 | 結合のキー・問い合わせの形を式に持たせることになり、SQL の工程 (処理フロー) の領分と重なる。store の判定が問い合わせを増やし、ロックの範囲も広がる。処理フローの工程のほうが読みやすく、試験もしやすい |
+| F. 判定を `perform` (遷移の入口) でだけ行う | 不採用 | 処理フローの UPDATE は `perform` を通らず store を呼ぶ。store で判定すれば、どの道からも同じ判定が通る |
+
+#### 処理フローを持つ遷移の入力の型 (#1646、スキーマの変更なし)
+
+遷移の入口 `<Name>Transitions.perform(id, from, to, inputs)` が処理フローを呼ぶとき、処理フローの入力を次の 3 つに分ける (`npm run export:state-machine` の `flowInputs[]`。`shared/src/stateMachineGen.ts`)。
+
+- 主キーの入力 (`idInput`): 表の主キーと同じ名前 (`id`) か `<表>Id` (`orders` → `orderId`)。`perform` の `id` で埋める
+- 状態に入れる入力 (`toInput`): その処理フローの UPDATE が `SET <状態のカラム> = @inputs.<x>` と書く入力 (harbor の `card-transition` の `to`)。`perform` の `to` で埋める。状態をリテラルで入れる処理フローには無い
+- 残り (`callerInputs`): 版 (`version`)・理由など。型 `Omit<Dto, idInput | toInput>` に残り、呼び手が渡す
+
+スキーマに「どの入力が何か」を書く欄を足す案は採らなかった: 主キーと状態のカラムは表から、状態に入れる入力は処理フローの SQL から、決まった形で読める (設計者が二重に書かなくてよい)。読めないとき (主キーの入力が無いなど) は、書き出しの `notes` と生成の報告に出す。
 
 ### 4.3 既存仕様との関係
 

@@ -815,7 +815,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
           <h4 class="hd-sub">状態<small>${states.length} 件</small></h4>
           ${table(["状態", "呼び名", "種類", "説明"], states.map((x) => [`<code>${esc(s(x.name))}</code>`, esc(s(x.label)), [x.initial ? "最初" : x.creatable ? "作るときに使える" : "", x.final ? "終わり" : ""].filter(Boolean).join("・"), esc(s(x.description))]))}
           <h4 class="hd-sub">遷移<small>${trs.length} 件</small></h4>
-          ${table(["元の状態", "先の状態", "契機", "条件", "処理フロー"], trs.map((x) => [esc(label.get(s(x.from)) ?? s(x.from)), esc(label.get(s(x.to)) ?? s(x.to)), esc(s(x.trigger)), esc(s(x.guard)), flowLink2(s(x.processFlowId))]))}
+          ${table(["元の状態", "先の状態", "契機", "条件", "処理フロー"], trs.map((x) => [esc(label.get(s(x.from)) ?? s(x.from)), esc(label.get(s(x.to)) ?? s(x.to)), esc(s(x.trigger)), [esc(s(x.guard)), s(x.guardExpression) ? `<code>${esc(s(x.guardExpression))}</code>` : ""].filter(Boolean).join("<br>"), flowLink2(s(x.processFlowId))]))}
           <h4 class="hd-sub">状態遷移図 (Mermaid)</h4><pre class="hd-code">${esc(stateMachineToMermaid(g as never))}</pre>`);
       }
       for (const g of seeds) {

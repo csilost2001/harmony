@@ -72,11 +72,11 @@ function StateMachineSection({ def, updateDef, renderIssues }: Props) {
         )}
         <button type="button" className="btn btn-outline-primary btn-sm" data-testid="gd-add-state" onClick={() => setStates([...states, { name: "" }])}>+ 状態を足す</button>
       </Section>
-      <Section title="遷移 (transitions)" hintText="どの契機で、どの状態からどの状態へ。遷移を起こす処理フローを結びつける">
+      <Section title="遷移 (transitions)" hintText="どの契機で、どの状態からどの状態へ。遷移を起こす処理フローを結びつける。条件のうち、行の値・設定・呼び出し元・入力で決まる部分は「条件の式」に書くと、生成のコードが判定する (別の表の値や件数で決まる条件は、言葉のまま処理フローで確かめる)">
         {renderIssues(["transitions"])}
         {transitions.length > 0 && (
           <table style={{ width: "100%", borderCollapse: "collapse" }} data-testid="gd-transitions">
-            <thead><tr><th style={th}>元の状態</th><th style={th}>先の状態</th><th style={th}>契機</th><th style={th}>条件</th><th style={th}>処理フロー</th><th style={th} /></tr></thead>
+            <thead><tr><th style={th}>元の状態</th><th style={th}>先の状態</th><th style={th}>契機</th><th style={th}>条件</th><th style={th} title="真のときだけ遷移できる式。@row.<カラム>・@setting.<名前>・@identity.<名前>・@inputs.<名前> を読める。生成のコードが状態を変えるときに判定する">条件の式</th><th style={th}>処理フロー</th><th style={th} /></tr></thead>
             <tbody>
               {transitions.map((t, i) => (
                 <tr key={i}>
@@ -84,6 +84,7 @@ function StateMachineSection({ def, updateDef, renderIssues }: Props) {
                   <td style={td}><StateSelect label={`遷移 ${i + 1} の先の状態`} value={t.to} states={states} onChange={(v) => patchTr(i, { to: v })} /></td>
                   <td style={td}><input aria-label={`遷移 ${i + 1} の契機`} value={t.trigger} onChange={(e) => patchTr(i, { trigger: e.target.value })} style={input} placeholder="例: 出荷を確定する" /></td>
                   <td style={td}><input aria-label={`遷移 ${i + 1} の条件`} value={t.guard ?? ""} onChange={(e) => patchTr(i, { guard: e.target.value || undefined })} style={input} placeholder="例: 在庫が引き当て済み" /></td>
+                  <td style={td}><input aria-label={`遷移 ${i + 1} の条件の式`} data-testid={`gd-transition-guard-expression-${i}`} value={t.guardExpression ?? ""} onChange={(e) => patchTr(i, { guardExpression: e.target.value || undefined })} style={{ ...input, fontFamily: "monospace" }} placeholder="例: @row.qty > 0" /></td>
                   <td style={td}>
                     <select aria-label={`遷移 ${i + 1} の処理フロー`} value={t.processFlowId ?? ""} onChange={(e) => patchTr(i, { processFlowId: e.target.value || undefined, actionId: undefined })} style={input}>
                       <option value="">（なし）</option>

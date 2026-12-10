@@ -63,6 +63,14 @@ describe("KindSections", () => {
     expect(within(screen.getByLabelText("遷移 1 の元の状態")).getByRole("option", { name: "A (定義にない状態)" })).toBeTruthy();
   });
 
+  it("状態遷移: 遷移の「条件の式」(#1646) を書け、空にすると欄が消える", () => {
+    render(<Host initial={base("state-machine", { states: [{ name: "A", initial: true }, { name: "B", final: true }], transitions: [{ from: "A", to: "B", trigger: "進める", guard: "数がある" }] })} />);
+    fireEvent.change(screen.getByLabelText("遷移 1 の条件の式"), { target: { value: "@row.qty > 0" } });
+    expect(dump().transitions).toEqual([{ from: "A", to: "B", trigger: "進める", guard: "数がある", guardExpression: "@row.qty > 0" }]);
+    fireEvent.change(screen.getByLabelText("遷移 1 の条件の式"), { target: { value: "" } });
+    expect(dump().transitions).toEqual([{ from: "A", to: "B", trigger: "進める", guard: "数がある" }]);
+  });
+
   it("状態遷移: 「作るときに使える」の印 (#1644)。最初の状態は印が付いた形で変えられず、最初の状態にすると印は外れる", () => {
     render(<Host initial={{ ...base("state-machine"), states: [{ name: "Draft", initial: true }, { name: "Ready" }, { name: "Done", final: true }] } as never} />);
     expect((screen.getByLabelText("状態 1 は作るときに使える状態") as HTMLInputElement).checked).toBe(true);

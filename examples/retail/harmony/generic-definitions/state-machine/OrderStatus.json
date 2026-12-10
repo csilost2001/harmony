@@ -55,6 +55,8 @@
       "from": "confirmed",
       "to": "shipped",
       "trigger": "配送を指示する",
+      "guard": "届け先がある",
+      "guardExpression": "@row.shipping_address != null && @row.shipping_address.trim() != ''",
       "processFlowId": "shipment-dispatch",
       "actionId": "act-001"
     },
@@ -62,7 +64,8 @@
       "from": "pending",
       "to": "shipped",
       "trigger": "配送を指示する",
-      "guard": "確認を待たずに出荷する (配送指示は、注文済み・確認済みのどちらからでもできる)",
+      "guard": "確認を待たずに出荷する (配送指示は、注文済み・確認済みのどちらからでもできる)。届け先がある",
+      "guardExpression": "@row.shipping_address != null && @row.shipping_address.trim() != ''",
       "processFlowId": "shipment-dispatch",
       "actionId": "act-001"
     },

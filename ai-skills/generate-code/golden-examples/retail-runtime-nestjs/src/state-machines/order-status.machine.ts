@@ -25,8 +25,10 @@ export interface OrderStatusTransition {
   from: OrderStatus;
   to: OrderStatus;
   trigger: string;
-  /** 遷移できる条件 (言葉)。確かめるのは、遷移を起こす処理フロー (processFlowId) の工程 */
+  /** 遷移できる条件 (言葉)。式で書けない部分を確かめるのは、遷移を起こす処理フロー (processFlowId) の工程 */
   guard?: string;
+  /** 遷移できる条件の式 (#1646)。判定は ORDER_STATUS_GUARDS (store が状態を変える前に呼ぶ) */
+  guardExpression?: string;
   /** この遷移を起こす処理フロー と そのアクション */
   processFlowId?: string;
   actionId?: string;
@@ -34,8 +36,8 @@ export interface OrderStatusTransition {
 
 export const ORDER_STATUS_TRANSITIONS: readonly OrderStatusTransition[] = [
   { from: 'pending', to: 'confirmed', trigger: '注文を確認する', guard: '在庫が引き当て済み' },
-  { from: 'confirmed', to: 'shipped', trigger: '配送を指示する', processFlowId: 'shipment-dispatch', actionId: 'act-001' },
-  { from: 'pending', to: 'shipped', trigger: '配送を指示する', guard: '確認を待たずに出荷する (配送指示は、注文済み・確認済みのどちらからでもできる)', processFlowId: 'shipment-dispatch', actionId: 'act-001' },
+  { from: 'confirmed', to: 'shipped', trigger: '配送を指示する', guard: '届け先がある', guardExpression: "@row.shipping_address != null && @row.shipping_address.trim() != ''", processFlowId: 'shipment-dispatch', actionId: 'act-001' },
+  { from: 'pending', to: 'shipped', trigger: '配送を指示する', guard: '確認を待たずに出荷する (配送指示は、注文済み・確認済みのどちらからでもできる)。届け先がある', guardExpression: "@row.shipping_address != null && @row.shipping_address.trim() != ''", processFlowId: 'shipment-dispatch', actionId: 'act-001' },
   { from: 'shipped', to: 'delivered', trigger: '配達完了を受け取る' },
   { from: 'pending', to: 'cancelled', trigger: 'キャンセルする' },
   { from: 'confirmed', to: 'cancelled', trigger: 'キャンセルする', guard: '出荷前' },
@@ -97,4 +99,82 @@ function createStateMessage(state: string): string {
 export function assertOrderStatusCreatable(value: string, source: 'input' | 'setting' = 'input'): OrderStatus {
   if (isOrderStatus(value) && ORDER_STATUS_CREATABLE.includes(value)) return value;
   throw source === 'setting' ? new InvalidOrderStatusCreateStateSettingError(value) : new InvalidOrderStatusCreateStateError(value);
+}
+
+// ───────── 遷移の条件の式 (#1646) ─────────
+// 式は設計 (transitions[].guardExpression) のまま、test は `npm run export:state-machine` の ts をそのまま写す (手で書き換えない)。
+
+/** 条件の式が読む値。row は状態の表の今の行 (同じトランザクションで先に変えた欄を含む)。setting / identity / inputs は、式が読むときだけ要る */
+export interface OrderStatusGuardContext {
+  row: Readonly<Record<string, unknown>>;
+  setting?: Readonly<Record<string, unknown>>;
+  identity?: Readonly<Record<string, unknown>>;
+  inputs?: Readonly<Record<string, unknown>>;
+}
+
+interface OrderStatusGuard {
+  expression: string;
+  /** 式が読む、状態の表のカラム (store が行と一緒に読む) */
+  columns: readonly string[];
+  /** 式が読む、行のほかの値 (無ければ判定せずに 500) */
+  needs: readonly ('setting' | 'identity' | 'inputs')[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 式の値の型は設計に無い (式の言葉のまま比べる)
+  test: (g: { row: Record<string, any>; setting: Record<string, any>; identity: Record<string, any>; inputs: Record<string, any> }) => unknown;
+}
+
+/** 条件の式のある遷移 (キーは `<from>><to>`) */
+export const ORDER_STATUS_GUARDS: Readonly<Record<string, OrderStatusGuard>> = {
+  'confirmed>shipped': {
+    expression: "@row.shipping_address != null && @row.shipping_address.trim() != ''",
+    columns: ['shipping_address'],
+    needs: [],
+    test: (g) => (g.row.shipping_address !== null) && (g.row.shipping_address?.trim() !== ""),
+  },
+  'pending>shipped': {
+    expression: "@row.shipping_address != null && @row.shipping_address.trim() != ''",
+    columns: ['shipping_address'],
+    needs: [],
+    test: (g) => (g.row.shipping_address !== null) && (g.row.shipping_address?.trim() !== ""),
+  },
+};
+
+/** store が状態と一緒に読むカラム (すべての条件の式の columns) */
+export const ORDER_STATUS_GUARD_COLUMNS = ['shipping_address'] as const;
+
+/** 条件の式が偽 (409)。状態は変えない */
+export class OrderStatusGuardFailedError extends ConflictException {
+  constructor(readonly transition: OrderStatusTransition, readonly expression: string) {
+    super({
+      code: 'TRANSITION_GUARD_FAILED',
+      stateMachine: 'OrderStatus',
+      from: transition.from,
+      to: transition.to,
+      guard: transition.guard ?? null,
+      guardExpression: expression,
+      message: `注文の状態を「${ORDER_STATUS_LABELS[transition.from]}」から「${ORDER_STATUS_LABELS[transition.to]}」には、条件 (${transition.guard ?? expression}) を満たさないので変えられません`,
+    });
+  }
+}
+
+/** 式が読む値を、呼び手が渡していない (500。生成物の呼び方の誤り。偽として扱うと、否定の形の式が通ってしまうので止める) */
+export class OrderStatusGuardContextMissingError extends InternalServerErrorException {
+  constructor(readonly transition: OrderStatusTransition, readonly missing: string) {
+    super({ code: 'GUARD_CONTEXT_MISSING', stateMachine: 'OrderStatus', from: transition.from, to: transition.to, missing, message: `遷移の条件の式が読む @${missing} が渡されていません` });
+  }
+}
+
+/** DB の値を、式の言葉の値にする (BIGINT は number、DECIMAL は number。日時はそのまま) */
+function guardValue(v: unknown): unknown {
+  if (typeof v === 'bigint') return Number(v);
+  if (v && typeof v === 'object' && typeof (v as { toNumber?: unknown }).toNumber === 'function') return (v as { toNumber(): number }).toNumber();
+  return v;
+}
+
+/** 遷移に条件の式があれば判定する。偽なら OrderStatusGuardFailedError (409)。式の無い遷移は何もしない */
+export function assertOrderStatusGuard(transition: OrderStatusTransition, ctx: OrderStatusGuardContext): void {
+  const guard = ORDER_STATUS_GUARDS[`${transition.from}>${transition.to}`];
+  if (!guard) return;
+  for (const n of guard.needs) if (ctx[n] === undefined) throw new OrderStatusGuardContextMissingError(transition, n);
+  const row = Object.fromEntries(Object.entries(ctx.row).map(([k, v]) => [k, guardValue(v)]));
+  if (!guard.test({ row, setting: ctx.setting ?? {}, identity: ctx.identity ?? {}, inputs: ctx.inputs ?? {} })) throw new OrderStatusGuardFailedError(transition, guard.expression);
 }

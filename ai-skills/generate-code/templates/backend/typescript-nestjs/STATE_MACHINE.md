@@ -17,14 +17,38 @@
 | `states[].initial` / `final` | `<NAME>_INITIAL` / `<NAME>_FINAL` |
 | `states[].creatable` (#1644) | `<NAME>_CREATABLE: readonly <Name>[]` = **先頭に最初の状態**、続けて `creatable` の印のある状態を設計の順に (印が 1 つも無ければ `[<NAME>_INITIAL]` だけ)。`assert<Name>Creatable(value, source: 'input' \| 'setting' = 'input'): <Name>` (集合にあればその状態を返す。無ければ、`input` は `Invalid<Name>CreateStateError`、`setting` は `Invalid<Name>CreateStateSettingError`) |
 | `states[].label` | `<NAME>_LABELS: Record<<Name>, string>` (エラーの文に使う。無ければ name) |
-| `transitions[]` | `<NAME>_TRANSITIONS: readonly <Name>Transition[]`。`from` / `to` / `trigger` / `guard` / `processFlowId` / `actionId` を**設計の順に、そのまま**写す (足したり減らしたりしない) |
+| `transitions[]` | `<NAME>_TRANSITIONS: readonly <Name>Transition[]`。`from` / `to` / `trigger` / `guard` / `guardExpression` / `processFlowId` / `actionId` を**設計の順に、そのまま**写す (足したり減らしたりしない) |
+| `transitions[].guardExpression` (#1646) | `<NAME>_GUARDS` / `<NAME>_GUARD_COLUMNS` / `assert<Name>Guard` / `<Name>GuardFailedError` (409) / `<Name>GuardContextMissingError` (500)。下の「条件の式」 |
 | — | `is<Name>(v)` / `<name>TransitionsFrom(from)` / `find<Name>Transition(from, to)` / `assert<Name>Transition(from, to)` (行けなければ `Invalid<Name>TransitionError`) |
 | — | `class Invalid<Name>TransitionError extends ConflictException` (409。本文は `{ code: 'INVALID_STATE_TRANSITION', stateMachine, from, to, message }`) |
 | — | `class Invalid<Name>CreateStateError extends UnprocessableEntityException` (422。入力の値が作るときに使えない状態。本文は `{ code: 'INVALID_CREATE_STATE', stateMachine, state, allowed: <NAME>_CREATABLE, message }`) |
 | — | `class Invalid<Name>CreateStateSettingError extends InternalServerErrorException` (500。設定の値が作るときに使えない状態 = 利用者ではなく設定の誤り。本文は `{ code: 'INVALID_CREATE_STATE_SETTING', stateMachine, state, allowed, message }`) |
 
 - 知らない状態 (DB に表にない値が入っている) も `Invalid…Error` にする
-- `guard` (遷移できる条件) は**言葉**なので、machine.ts では判定しない。遷移を起こす処理フロー (`processFlowId`) の工程 (branch / validation) が確かめる。処理フローの無い遷移に `guard` があるときは、生成の報告で「条件を確かめる処理が無い」と知らせる (設計に処理フローを足すか、`guard` を外す)
+- `guard` (遷移できる条件) は**言葉**なので、machine.ts では判定しない。遷移を起こす処理フロー (`processFlowId`) の工程 (branch / validation) が確かめる。処理フローも `guardExpression` も無い遷移に `guard` があるときは、生成の報告で「条件を確かめる処理が無い」と知らせる (設計に式か処理フローを足すか、`guard` を外す)
+- `guardExpression` (遷移できる条件の**式**。#1646) は、下の「条件の式」のとおり machine.ts に写し、store が判定する
+
+## 条件の式 (`transitions[].guardExpression`。#1646)
+
+式から生成のコードへの写しは、AI が書き写さず **`npm run export:state-machine -- <workspace> [--name <Name>]`** の出力 (`guards[]`) をそのまま使う (`shared/src/stateMachineGen.ts`)。出力の `errors` が空でない遷移があれば (終了コード 1)、生成を止めて報告する (設計を直す)。
+
+| 出力 (`guards[]`) | 生成物 (machine.ts) |
+|---|---|
+| `from` / `to` / `guardExpression` | `<NAME>_GUARDS['<from>><to>'].expression` (設計の式のまま。エラーの本文に使う) |
+| `ts` | `test: (g) => <ts>,` (**そのまま**。`==`→`===`・参照の先は `?.`) |
+| `rowColumns` | `columns: [...]`。すべての遷移の和を `<NAME>_GUARD_COLUMNS` |
+| `settings` / `identity` / `inputs` (空でないもの) | `needs: ['setting' \| 'identity' \| 'inputs']` |
+
+- `assert<Name>Guard(transition, ctx)`: 式のある遷移だけ判定する。`needs` の値を呼び手が渡していなければ `<Name>GuardContextMissingError` (`InternalServerErrorException` 500、`code: 'GUARD_CONTEXT_MISSING'`)。偽とみなさない (否定の形の式 `@identity.role != 'viewer'` が通ってしまう)。行の値は BIGINT・DECIMAL を number にしてから渡す。偽なら `<Name>GuardFailedError` (`ConflictException` 409、本文は `{ code: 'TRANSITION_GUARD_FAILED', stateMachine, from, to, guard, guardExpression, message }`)
+- **判定する所は store だけ**: `transition(id, to, db?, guard?)` が、状態と一緒に `<NAME>_GUARD_COLUMNS` を読み、`assert<Name>Transition` のあと、更新の前に `assert<Name>Guard(transition, { ...guard, row })` を呼ぶ。偽なら**更新しない**。状態のカラムを変える唯一の入口なので、処理フローの UPDATE からも、`perform` からも、同じ判定が通る
+- 第 4 引数 `guard: <Name>GuardInput = {}` (`{ setting?, identity?, inputs? }`) は、式が `@identity`・`@inputs`・`@setting` を読む状態遷移でだけ意味を持つ。版を持つ表の `{ bumpVersion }` と合わせるときは、1 つの物 `{ bumpVersion?, identity?, inputs?, setting? }` にまとめる
+  - `identity`: 処理フローの Service から呼ぶときは、その処理の呼び出し元 (`ctx.identity`。#1645 の `@identity`)。ジョブからは `systemContext(...)` の値 (`role` は null)
+  - `inputs`: 遷移を起こす処理フロー (`processFlowId`) の入力 (DTO)。式の `@inputs.<名前>` は、その処理フローの入力の名前 (点検が照らす)
+  - `setting`: 式が読む `@setting.<名前>` だけを、生成物の設定の読み方 (`@setting.*` を読む部品) で読んで渡す。store が設定の部品を受けて自分で読んでもよい (どちらかに決めて、全部の呼び手でそろえる)
+- `@row` は、**更新の直前の行** (同じトランザクションで先に変えた他の欄を含む。「処理フローの UPDATE も、store を通す」の手順 2 のあと)。例: 回数を 1 増やしてから遷移する処理では、`@row.review_rounds` は増やしたあとの値
+- 読んだあとに、式が読むカラムが別の要求で変わる競合は、条件つき更新 (状態だけを見る) では防げない。守りが要るなら、呼び手のトランザクションで行の鍵 (`FOR UPDATE`) か版を使う
+- 式で書けない条件 (別の表の値・件数を数える条件・外の相手への問い合わせ) は `guard` (言葉) のまま、遷移を起こす処理フローの工程が確かめる。言葉の `guard` のうち式で書ける部分だけを `guardExpression` に書いてよい (式は必要条件。残りは処理フロー)
+
 
 ## store.ts — 状態のカラムの更新を 1 か所にまとめる
 
@@ -106,7 +130,12 @@ async perform(id, from: string, to: <Name>, inputs: <Name>FlowInputs = {}): Prom
 ```
 
 - 処理フローのある遷移では、状態の更新は**処理フローの中** (上の「処理フローの UPDATE も、store を通す」) で起きる。`perform` は store を呼ばない (2 回更新しない)
-- `<Name>FlowInputs` は、遷移に出てくる処理フローごとに、その処理フローの入力 DTO から主キーの入力を除いた型。処理フローの入力のうち、どれが主キーかは、`stateColumn.tableId` の主キーと同じ名前の入力 (例: `orderId`) で決める
+- `<Name>FlowInputs` は、遷移に出てくる処理フローごとに、その処理フローの入力 DTO から、**主キーの入力** (`idInput`) と**状態に入れる入力** (`toInput`) を除いた型 (`Omit<Dto, '<idInput>' | '<toInput>'>`)。どちらも **`npm run export:state-machine` の `flowInputs[]`** をそのまま使う (#1646)
+  - `idInput`: 表の主キーと同じ名前の入力 (`id`)、または `<表>Id` (`orders` → `orderId`)
+  - `toInput`: その処理フローの UPDATE が `SET <状態のカラム> = @inputs.<x>` と書く入力 (例: harbor の `card-transition` の `to`)。`perform` が引数の `to` で埋める (呼び手が二度書かない・食い違わない)。状態をリテラルで入れる処理フロー (`SET status = 'shipped'`) には無い
+  - `callerInputs`: 残りの入力 (版 `version`・理由など)。型に残り、呼び手が渡す。`required` のものが 1 つでもあれば、`perform` はその処理フローの入力が無いとき `TypeError` で止める (見本の `shipment-dispatch`)
+  - 呼ぶ形: `this.<flow>.<action>({ ...input, <idInput>: id, <toInput>: to }, ctx)`。`notes` が空でないときは、生成の報告で知らせる (主キーの入力が無い処理フローは、遷移の入口から呼べない)
+- `perform` は、処理フローの無い遷移で store を呼ぶとき、呼び手の `identity` (式が読むとき) を第 4 引数で渡す。処理フローのある遷移では、処理フローが store を呼ぶときに渡す
 - constructor は store と、遷移に出てくる処理フローの Service だけを受ける
 
 ## Module (循環させない)
@@ -125,3 +154,4 @@ store を `<Name>Module` に入れると、「`<Name>Module` → 処理フロー
 - store: 行ける遷移は条件つきで更新 / 行けない遷移は**更新せずに** 409 / 行が無ければ 404 / 読んだあとに変わっていたら 409 (上書きしない) / 版を持つ表では版も上がる (`bumpVersion: false` なら上げない)
 - 状態のカラムを他の `SET` と一緒に変える処理フロー: 0 行なら store を呼ばない / `to` が今と同じなら呼ばない / `affectedRowsCheck` の違反では何も呼ばない
 - transitions: 処理フローのある遷移はその処理フローを呼ぶ (store は呼ばない) / 無い遷移は store / 行けない遷移は処理フローを呼ばない
+- 条件の式 (#1646): 見本の `<NAME>_GUARDS` が設計の式と `export:state-machine` の `ts` にそろう (`backend/src/generateCodeStateMachine.test.ts`) / 真なら通り、偽なら**更新せずに** 409 `TRANSITION_GUARD_FAILED` / 式の無い遷移は判定しない / `needs` の値が無ければ 500

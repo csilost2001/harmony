@@ -37,6 +37,46 @@ const goodSm = () => ({
 describe("状態遷移 (state-machine)", () => {
   it("整った定義は指摘なし", () => { expect(msgs(withDef(goodSm()))).toEqual([]); });
 
+  it("条件の式 (#1646) はスキーマに通り、読めない式・表に無いカラム・処理フローの無い @inputs・入力に無い名前・読めない参照を警告する", () => {
+    const sm = goodSm();
+    sm.transitions = [
+      { from: "A", to: "B", trigger: "進む", processFlowId: "f1", actionId: "a1", guardExpression: "@row.qty > 0 && ['admin'].includes(@identity.role)" },
+      { from: "B", to: "C", trigger: "終える", guard: "数が上限の内", guardExpression: "@row.qty <= @setting.maxQty" },
+    ] as never;
+    expect(validateGenericDefinition({ ...sm, purpose: "p", responsibilities: ["r"], targets: ["backend"] } as never)).toEqual([]);
+    expect(msgs(withDef(sm))).toEqual([]);
+    sm.transitions = [
+      { from: "A", to: "B", trigger: "進む", processFlowId: "f1", actionId: "a1", guardExpression: "@inputs.version == 1" },
+      { from: "B", to: "C", trigger: "終える", guardExpression: "@row.nothing > 0 && @project.x == 1" },
+      { from: "B", to: "A", trigger: "戻す", guardExpression: "@inputs.reason != null" },
+      { from: "A", to: "C", trigger: "閉じる", guardExpression: "@row.qty === 0" },
+    ] as never;
+    const out = msgs(withDef(sm)).join("\n");
+    expect(out).toContain("遷移「進む」(A → B) の条件の式: @inputs.version が、処理フロー「処理1」の入力にありません");
+    expect(out).toContain("遷移「終える」(B → C) の条件の式: 条件の式で読めるのは");
+    expect(out).toContain("@project.x");
+    expect(out).toContain("@row.nothing のカラムが、テーブル「表1」にありません");
+    expect(out).toContain("遷移「戻す」(B → A) の条件の式: @inputs を読むには、遷移を起こす処理フロー (processFlowId) が要ります");
+    expect(out).toContain("遷移「閉じる」(A → C) の条件の式: 「===」は書けません");
+  });
+
+  it("言葉だけの条件で、処理フローも式も無い遷移は info で知らせる (#1646)", () => {
+    const sm = goodSm();
+    sm.transitions = [
+      { from: "A", to: "B", trigger: "進む", guard: "処理フローが確かめる", processFlowId: "f1", actionId: "a1" },
+      { from: "B", to: "C", trigger: "終える", guard: "数が上限の内" },
+    ] as never;
+    const out = msgs(withDef(sm));
+    expect(out).toEqual(["info|状態遷移 S|遷移「終える」(B → C) の条件「数が上限の内」を確かめる所がありません (処理フローが無く、式 (guardExpression) もありません)。行の値・設定・呼び出し元・入力で決まる条件なら式で書くと、生成のコードが判定します"]);
+  });
+
+  it("条件の式があれば、同じ契機の遷移が複数でも「条件なし」に数えない (#1646)", () => {
+    const sm = goodSm();
+    sm.states = [{ name: "A", initial: true }, { name: "B", final: true }, { name: "C", final: true }] as never;
+    sm.transitions = [{ from: "A", to: "B", trigger: "進む", guardExpression: "@row.qty > 0" }, { from: "A", to: "C", trigger: "進む", guardExpression: "@row.qty <= 0" }] as never;
+    expect(msgs(withDef(sm))).toEqual([]);
+  });
+
   it("作るときに使える状態 (#1644) はたどり着ける起点に数え、最初の状態に付けた印は info", () => {
     const sm = goodSm();
     // C は A からたどれないが、作るときに使える状態なので、たどり着けないとは言わない

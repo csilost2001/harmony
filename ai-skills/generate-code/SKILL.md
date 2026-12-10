@@ -1890,13 +1890,13 @@ Gadget の smoke 検証は Page と同じ手順 (Thymeleaf: well-formed チェ�
 手順:
 
 1. 生成の前に `designer__check_design` (CLI: `npm run check:design -- <ws> --strict`) で、その汎用定義に要確認が無いことを確かめる (cron の形・処理フローの有無・行き止まり・たどり着けない状態などは点検が見る。要確認が残っていれば、生成を止めて知らせる)
-2. state-machine を先に作る (処理フローの生成 Step 3-A が、状態のカラムを UPDATE する工程を store に通すため)。`stateColumn` の表とカラムは `tables/<tableId>.json` から物理名・主キーの型を取る
+2. state-machine を先に作る (処理フローの生成 Step 3-A が、状態のカラムを UPDATE する工程を store に通すため)。条件の式 (`guardExpression`) の判定のコードと、処理フローを持つ遷移の入力の分け方は `npm run export:state-machine -- <ws> --name <Name>` の出力をそのまま写す (#1646)。`stateColumn` の表とカラムは `tables/<tableId>.json` から物理名・主キーの型を取る
 3. 処理フローの生成 (Step 3-A) では、`dbAccess` の UPDATE が**状態のカラムを変える**工程を、ORM の update ではなく `<Name>Store.transition(...)` を通して写す (STATE_MACHINE.md「処理フローの UPDATE も、store を通す」。他の `SET`・`CASE`・`@inputs`・状態や版の条件がある UPDATE は、`WHERE` を写し、0 行なら store を呼ばない手順)。どの処理フローの工程がそれに当たるかは、`stateColumn` の表の物理名とカラムの物理名が `UPDATE <表> [別名] SET ... <カラム> = <値や式>` の代入に出てくるかで決める (`WHERE` に出るだけのものは当たらない)
 4. job-definition を作る。`processFlowId` の処理フローの Service を、共通の鍵 `JobLock` を通して呼ぶ (同じ処理フローを呼ぶジョブは重ならない。`exclusionGroup` が同じジョブは、別の処理フローでも重ならない)。引数は JOB.md「処理フローを呼ぶ文脈」(`@identity.*` には `systemContext`)。入力や必須の `ambientVariables` の要る処理フロー・年や月の interval は、生成を止めて知らせる (JOB.md)
 5. 依存と Module: NestJS は `@nestjs/schedule` と `ScheduleModule.forRoot()` を cron / interval のジョブがあるときだけ。`@nestjs/event-emitter` と `EventEmitterModule.forRoot()` は「`eventPublish` の工程・`eventSubscribe` の工程・`schedule.kind = event` のジョブのどれかがあるとき」だけ (1 回だけ)。Spring Boot は `@EnableScheduling` を `job/SchedulingConfig.java` に、cron / interval のジョブがあるときだけ
 6. テストも一緒に生成する (テンプレートの「テスト」。ゴールデンの `*.spec.ts`)。少なくとも、スケジュールが設計の式とタイムゾーンで登録されること・不正な遷移が 409 で弾かれること
 
-生成の報告に必ず書くこと: 重ならないのは同じプロセスの中だけ (複数台で動かすなら、JOB.md「複数台で動かすとき」のどれかを選ぶ) / 同じ処理フローを呼ぶジョブの組と、同じ `exclusionGroup` のジョブの組 (順に動く。組は台をまたがない) / ジョブが呼ぶ処理フローのうち、`@identity.*` を読むもの (`system:<ジョブ名>` で呼ぶ) と `requiredPermissions` を持つもの / 処理フローの無い遷移に `guard` がある (条件を確かめる処理が無い) / `timezone` の無い cron (サーバの時刻で動く)。
+生成の報告に必ず書くこと: 重ならないのは同じプロセスの中だけ (複数台で動かすなら、JOB.md「複数台で動かすとき」のどれかを選ぶ) / 同じ処理フローを呼ぶジョブの組と、同じ `exclusionGroup` のジョブの組 (順に動く。組は台をまたがない) / ジョブが呼ぶ処理フローのうち、`@identity.*` を読むもの (`system:<ジョブ名>` で呼ぶ) と `requiredPermissions` を持つもの / 処理フローも `guardExpression` も無い遷移に `guard` がある (条件を確かめる処理が無い) / `export:state-machine` の `errors` (読めない条件の式。生成を止める) と `flowInputs[].notes` / `timezone` の無い cron (サーバの時刻で動く)。
 
 ゴールデン: `ai-skills/generate-code/golden-examples/retail-runtime-nestjs/` (retail の `DashboardKpiNightly` と `OrderStatus`。jest で 30 件。確かめ方は README)。版を持つ表と、状態と一緒に他のカラムを変える UPDATE は `golden-examples/state-update-nestjs/` (#1644)。
 
