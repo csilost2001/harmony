@@ -9,6 +9,8 @@
 | 流れを受けるジョブ (`schedule.kind = stream`。#1632) の土台。retail には流れを受けるジョブが無いので、土台と、その試験だけを置く | `src/jobs/sse-stream.ts` / `sse-stream.test.ts` |
 | `generic-definitions/state-machine/OrderStatus.json` (状態 5・遷移 6・`stateColumn` = orders.status) | `src/state-machines/order-status.machine.ts` (表と判定) / `order-status.store.ts` (状態のカラムの唯一の更新) / `order-status.transitions.ts` (遷移の入口。`shipment-dispatch` を呼ぶ) / `order-status-store.module.ts` / `order-status.module.ts` |
 
+遷移の条件の式 (#1646): retail の `OrderStatus` の出荷の 2 遷移に `guardExpression` (届け先がある) がある。`order-status.machine.ts` の `ORDER_STATUS_GUARDS` は `npm run export:state-machine -- examples/retail --name OrderStatus` の `ts` をそのまま写したもの。`order-status.store.ts` が状態と一緒に `shipping_address` を読み、更新の前に判定する (偽なら 409 `TRANSITION_GUARD_FAILED`)。設計・書き出し・見本がそろっていることは `npm run check` の `backend/src/generateCodeStateMachine.test.ts` が見張る (確かめ方の偽の Prisma の model には `shipping_address String?` を足す)。
+
 テスト (`*.spec.ts`、jest): スケジュールが設計の cron・タイムゾーンで登録される / 再実行の回数と間隔 / 重ならない・同じ処理フローの別の呼び出しを待つ / 表の遷移はすべて通り、表に無い遷移・終わりの状態からの遷移は 409 / 状態のカラムは条件つきで更新し、行けない遷移では更新しない / 処理フローのある遷移はその処理フローを呼ぶ。
 
 ## 確かめ方
@@ -16,7 +18,7 @@
 このフォルダだけでは動かない (処理フローの Service・Prisma の client は、生成物の別の部分)。確かめるときは、空のフォルダに `src/` を写し、次を足して `npx tsc --noEmit` と `npx jest` を流す (`*.test.ts` は `node:test` 用なので jest と tsc から外し、下のとおり `tsx` で流す。2026-12-10 に jest 30 件がすべて通ることを確かめた。Module の組み立て — `JobsModule` と `OrderStatusModule` を一緒に compile して循環が無いこと — も含む):
 
 - 依存: `@nestjs/common@11` `@nestjs/core@11` `@nestjs/schedule@6` `@nestjs/testing@11` `@nestjs/platform-express@11` `reflect-metadata` `rxjs` `@prisma/client@6`、開発: `prisma@6` `typescript@5` `jest@29` `ts-jest@29` `@types/jest@29` `@types/node`
-- `prisma/schema.prisma` に `model Order { id BigInt @id; status String; updated_at DateTime; @@map("orders") }` → `npx prisma generate`
+- `prisma/schema.prisma` に `model Order { id BigInt @id; status String; shipping_address String?; updated_at DateTime; @@map("orders") }` → `npx prisma generate`
 - 偽物: `dashboard-kpi-summary.service.ts` / `.module.ts` (`execute()`)、`shipment-dispatch.service.ts` (`OrderStatusStore` を受けて `transition(..., 'shipped')`) / `.module.ts` (`OrderStatusStoreModule` を import)、`dto/shipment-dispatch-request.dto.ts`、`src/prisma/prisma.service.ts`
 
 ## 鍵と文脈の確かめ方 (#1645)
