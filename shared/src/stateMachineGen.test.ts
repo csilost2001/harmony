@@ -289,4 +289,13 @@ describe("再レビューの指摘 (#1677 v2)", () => {
     ]);
     expect(p.flowInputs[0].precheck).toEqual({ beforeStepId: "s1", toLiteral: "shipped" });
   });
+
+  it("最後の Nit (1): 失敗の後片付けが式の列を書いても、先の判定を止めない (行き先の数えとそろえる)", () => {
+    const p = mk([
+      { id: "s1", kind: "externalSystem", errorHandling: { outcomes: { failure: { action: "continue", sideEffects: [{ id: "o1", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE orders SET addr = NULL WHERE id = @inputs.orderId" }] } } } },
+      { id: "s2", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE orders SET status = 'shipped' WHERE id = @inputs.orderId" },
+    ], [{ from: "a", to: "shipped", trigger: "t", processFlowId: "f", guardExpression: "@row.addr != null" }]);
+    expect(p.flowInputs[0].notes).toEqual([]);
+    expect(p.flowInputs[0].precheck).toEqual({ beforeStepId: "s1", toLiteral: "shipped" });
+  });
 });
