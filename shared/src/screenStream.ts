@@ -7,6 +7,8 @@
  * 仕様: docs/spec/screen-layout.md §6.2
  */
 
+import { responseRedactionProblems, type ResponseRedaction } from "./responseRedaction.js";
+
 /** 手書きの関数の置き場所 (#1659 の手書きの部品と同じ書き方) */
 export interface HandwrittenFunctionRef {
   module: string;
@@ -26,7 +28,8 @@ export interface ResponseStreamPollSource {
 }
 
 export interface ResponseStream {
-  relay: { systemRef: string; path: string; query?: Record<string, string> };
+  /** redaction: 行ごとの関数より先に当てる伏せ字 (#1653) */
+  relay: { systemRef: string; path: string; query?: Record<string, string>; redaction?: ResponseRedaction };
   sources?: ResponseStreamPollSource[];
   lineFilter?: HandwrittenFunctionRef;
   events?: string[];
@@ -102,6 +105,8 @@ export function responseStreamProblems(stream: unknown, contentType?: string, ac
       else if (/^[A-Za-z_][A-Za-z0-9_-]*$/.test(v.trim()) && !["true", "false", "null"].includes(v.trim())) out.push(`上流の問い合わせ「${k}」の値「${v}」は式として読まれます。文字の定数なら '${v.trim()}' と引用符で囲んでください`);
     }
   }
+  // 上流の行の伏せ字 (#1653)
+  if (isRecord(relay) && relay.redaction !== undefined) for (const m of responseRedactionProblems(relay.redaction)) out.push(`上流の行の${m.startsWith("応答の伏せ字") ? m.replace("応答の伏せ字 (responseRedaction)", "伏せ字 (relay.redaction)").replace(/^応答の伏せ字/, "伏せ字") : `伏せ字: ${m}`}`);
   if (stream.sources !== undefined) {
     if (!Array.isArray(stream.sources)) out.push("定期的に読む源 (sources) の形が誤っています");
     else {

@@ -2,6 +2,7 @@
  * 設計どうしの参照の整合 (shared/src/analysis/integrity.ts) と、工程の入れ子の置き場所をすべて歩く forEachStep。
  * 以前は shared に試験の実行がなく、frontend/src/utils に置いていた (#1611 で shared へ移した)。
  */
+import { isFatalRedactionProblem } from "../responseRedaction.js";
 import { describe, expect, it } from "vitest";
 import { REF_KINDS_BY_PROPERTY, checkIntegrity, dropBrokenFlowParts, forEachStep, issueHint, msgArgUses, type DesignDocInput } from "../index.js";
 
@@ -117,6 +118,27 @@ describe("checkIntegrity (設計どうしの参照)", () => {
     );
     const out = msgs(i).join("\n");
     for (const t of ["gone-ng", "gone-ap", "gone-se"]) expect(out, t).toContain(`テーブル「${t}」`);
+  });
+});
+
+describe("外部システムの応答の伏せ字 (#1653)", () => {
+  it("読めない型・型の無い宣言・応答を待たない工程への宣言を警告する。正しい宣言は指摘なし", () => {
+    const i = base();
+    (i.flows[0] as unknown as { actions: Array<{ steps: unknown[] }> }).actions[0].steps.push(
+      { id: "ok", kind: "externalSystem", systemRef: "runner", responseRedaction: { preset: "secretLike", patterns: ["ata_"], fields: ["screen"] } },
+      { id: "bad", kind: "externalSystem", systemRef: "runner", responseRedaction: { patterns: ["(a"] } },
+      { id: "none", kind: "externalSystem", systemRef: "runner", responseRedaction: {} },
+      { id: "ff", kind: "externalSystem", systemRef: "runner", fireAndForget: true, responseRedaction: { preset: "secretLike" } },
+      { id: "pm", kind: "externalSystem", systemRef: "runner", responseRedaction: { preset: "secretLike", scope: "match" } },
+      { id: "badpath", kind: "externalSystem", systemRef: "runner", responseRedaction: { preset: "secretLike", fields: ["a-b"] } },
+    );
+    const out = msgs(i);
+    expect(out.filter((m) => m.includes("工程 ok"))).toEqual([]);
+    expect(out.find((m) => m.includes("工程 bad"))).toContain("正規表現として読めません");
+    expect(out.find((m) => m.includes("工程 none"))).toContain("1 つ以上");
+    expect(out.find((m) => m.includes("工程 ff"))).toContain("fireAndForget");
+    expect(out.find((m) => m.includes("工程 pm"))).toMatch(/^warning\|.*scope: match は自分の型/); // M1: 情報でなく警告
+    expect(out.find((m) => m.includes("工程 badpath"))).toMatch(/^error\|.*見る欄「a-b」/); // 再レビューの細かい 1: 何も伏せないので error
   });
 });
 
@@ -256,6 +278,10 @@ describe("issueHint: 主な指摘に、直し方が付く (実際の文言で)",
     ["アクション a の工程 s: 変数「rows」は 1 件 (shape: one) と宣言されていますが、一覧として読んでいます (@rows[0])。一覧なら…", /"list"/],
     ["アクション act-001 の工程 step-02: テーブル「no-such-table」がありません (tableId)", /list_tables.*tableId/],
     ["呼び出す画面「x」がありません (meta.screenId)", /list_screens.*update_process_flow/],
+    ["アクション a の工程 s: 伏せる型「(a」が正規表現として読めません (Invalid regular expression)", /responseRedaction/],
+    ["アクション a の工程 s: 伏せる型 (patterns) か、決まった型の組 (preset) を 1 つ以上書いてください (何も伏せません)", /secretLike/],
+    ["アクション a の工程 s: 応答を待たない (fireAndForget) ので、応答の伏せ字 (responseRedaction) は当たりません", /fireAndForget/],
+    ["アクション a の工程 s: 決まった型の組 (preset) に合う行は、伏せる範囲 (scope) に依らず丸ごと伏せます。scope: match は自分の型 (patterns) にだけ効きます (preset の語だけを置き換えると値が残るため)", /scope: \"match\" は書かない/],
     ["アクション a の工程 s: 遷移先の画面「x」がありません (targetScreenId)", /targetScreenId/],
     ["項目「i」の結びつき先のテーブル「x」がありません (binding.ref.tableId)", /editSession__create/],
     ["項目「i」の結びつき先のカラム「x」が、テーブル「t」にありません (binding.ref.columnId)", /editSession__update/],
@@ -354,3 +380,12 @@ describe("checkIntegrity: 定期的に読む源 (#1673)", () => {
     expect(checkIntegrity(i).filter((x) => x.message.includes("ghost"))).toHaveLength(1);
   });
 });
+
+describe("応答の伏せ字の見る欄 (PR #1676 の再レビューの細かい 1)", () => {
+  it("道の形でない見る欄は error。ほかの伏せ字の指摘は warning のまま", () => {
+    expect(isFatalRedactionProblem("見る欄「a-b」は、応答の本体からの道 (例: screen・data.text) にしてください")).toBe(true);
+    expect(isFatalRedactionProblem("上流の行の伏せ字: 見る欄「a-b」は、応答の本体からの道 (例: screen・data.text) にしてください")).toBe(true);
+    expect(isFatalRedactionProblem("伏せる型「(」が正規表現として読めません")).toBe(false);
+  });
+});
+

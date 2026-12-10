@@ -8,6 +8,7 @@
 import { useId, useState } from "react";
 import { responseStreamProblems, type ResponseStream, type ResponseStreamPollSource } from "@harmony/shared";
 import { KeyValueRows } from "../common/KeyValueRows";
+import { ResponseRedactionPanel } from "./ResponseRedactionPanel";
 import type { HttpResponseSpec } from "../../types/v3";
 
 interface Props {
@@ -93,6 +94,15 @@ export function ResponseStreamEditor({ response, index, externalSystems = [], on
               keyLabel="問い合わせの名前" valueLabel="問い合わせの値 (式)" keyPlaceholder="例: id" valuePlaceholder="例: @session.id"
               onChange={(q) => { const r = { ...relay }; if (q) r.query = q; else delete r.query; setStream({ ...st, relay: r }); }} />
           </div>
+          {/* 上流の行の伏せ字 (#1653): 行ごとの関数より先に当てる */}
+          <ResponseRedactionPanel
+            value={isRecord(relay.redaction) ? relay.redaction : undefined}
+            testIdPrefix={tid("redaction")}
+            showProblems={false}
+            label="上流の行の秘密らしい行を伏せる (伏せ字。行ごとの関数より先に当てる)"
+            note="上流から届いた出来事の data: の行ごとに、行ごとの関数より先に当てます。行が JSON なら中の文字を (見る欄は JSON からの道)、JSON でなければ行の文字を見ます。"
+            onChange={(next) => { const r = { ...relay }; if (next) r.redaction = next; else delete r.redaction; setStream({ ...st, relay: r }); }}
+          />
           <div className="row g-1 mb-1">
             <div className="col">
               <label className="form-label small mb-0" htmlFor={tid("filter-module")}>行ごとの関数 (手書き・省くとそのまま流す)</label>

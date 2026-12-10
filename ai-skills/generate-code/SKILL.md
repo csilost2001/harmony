@@ -450,7 +450,7 @@ if (updated[1] !== 1) {
 1. アクションの工程 (役の確かめ・対象の読み込み・見つからなければ 404 など) は、ふだんどおり生成する。最後の応答の代わりに流しを始める
 2. 上流 `relay.systemRef` (外部システムの目録の baseUrl と認証) の `relay.path` に SSE でつなぐ。道の `:名前` は、アクションの経路の同じ名前の値で埋める。`relay.query` があれば、各値の式を、アクションの工程を流したあとの値 (工程の結果の変数・`@inputs`。経路の `:名前` も `@inputs.<名前>`) で評価し、`?名前=値` (URL の符号化) を付ける (#1673)。値の文字の定数は式の書き方 (`'tail'`)、数はそのまま。評価した値の渡し方は、文字はそのまま・数は 10 進・真偽は `true` / `false`・日時は ISO 8601・`null` と undefined は付けない・物と配列は生成を止めて知らせる (screen-layout.md §6.3)
    - 画面の流しが付ける問い合わせ (画面の `stream.query`) は、このアクションの入力 (`inputs`) として受け取る (GET の問い合わせの値。名前はアクションの入力の名前と同じ)
-3. 上流から届いた出来事を、`lineFilter` の手書きの関数に通してから、画面へ流す。関数は `import { <export> } from '<module からの相対の道>'` (`export` が無ければ default import)。**関数のファイルは作らない・上書きしない**。無ければ最終レポートに「手書きの関数 <module> を用意すること」と挙げる。生成の記録 (Step 5.8) にも載せない
+3. 上流から届いた出来事の `data:` の行に、`relay.redaction` (上流の行の伏せ字。#1653) があれば先に当てる。土台 `src/external/redact.ts` (Step 3-F と同じ。見本をそのまま写す) の `makeStreamLineRedactor(<宣言をそのまま>)` を起動のときに 1 回作り、行 1 本ずつに通す (行が JSON なら読んだ値に当てて JSON に戻す。`fields` はその値からの道)。伏せる前の行はログにも出さない。そのあと、上流から届いた出来事を、`lineFilter` の手書きの関数に通してから、画面へ流す。関数は `import { <export> } from '<module からの相対の道>'` (`export` が無ければ default import)。**関数のファイルは作らない・上書きしない**。無ければ最終レポートに「手書きの関数 <module> を用意すること」と挙げる。生成の記録 (Step 5.8) にも載せない
    - 「行」は、SSE の 1 つの出来事の `data:` の行 1 本ずつ (`data:` を除いた中身の文字)。`event:` / `id:` / コメントの行は関数に通さない
    - 関数の形: `(line: string, ctx: { event: string }) => string | null`。`ctx.event` は、その行が属する出来事の名前 (`event:` が無ければ `message`)。出来事は空行までまとめてから、`data:` の行ごとに関数を呼ぶ
    - `null` を返した行は流さない。出来事の `data:` の行がすべて `null` になったら、その出来事ごと流さない
@@ -1927,7 +1927,7 @@ Gadget の smoke 検証は Page と同じ手順 (Thymeleaf: well-formed チェ�
 ProcessFlow に `externalSystem` の工程か `eventSubscribe` の工程があるとき、Step 3-A の Service に加えて次を作る (#1630)。TypeScript NestJS の写し方の正本は [`templates/backend/typescript-nestjs/EXTERNAL_SYSTEM.md`](templates/backend/typescript-nestjs/EXTERNAL_SYSTEM.md)、見本は [`golden-examples/retail-external-nestjs/`](golden-examples/retail-external-nestjs/) (偽の相手に向けた試験つき)。
 
 1. **呼び出しの土台** `src/external/external-call.ts` をプロジェクトに 1 つ (見本をそのまま写す。設計の値を持たない)
-2. **外部システムのクライアント**: 外部システムの目録 1 件につき 1 つ (`src/external/<kebab(systemRef)>.client.ts`)。その目録を参照する `externalSystem` 工程ごとにメソッド 1 つ。`baseUrl`・`auth`・`timeoutMs`・`retryPolicy` は目録から、`httpCall`・`idempotencyKey`・`circuitBreaker`・`successCriteria` は工程から (工程が優先)。Module の `useFactory` で singleton として登録する
+2. **外部システムのクライアント**: 外部システムの目録 1 件につき 1 つ (`src/external/<kebab(systemRef)>.client.ts`)。その目録を参照する `externalSystem` 工程ごとにメソッド 1 つ。`baseUrl`・`auth`・`timeoutMs`・`retryPolicy` は目録から、`httpCall`・`idempotencyKey`・`circuitBreaker`・`successCriteria`・`responseRedaction` は工程から (工程が優先)。Module の `useFactory` で singleton として登録する。工程に `responseRedaction` (応答の伏せ字。#1653) があれば、土台 `src/external/redact.ts` (見本をそのまま写す。プロジェクトに 1 つ) の `makeRedactor(<宣言をそのまま>)` を、メソッドが `callExternal` の `redact` に渡す (本体を読んだ直後・成功の判定の前に伏せる)。伏せたあとの値を結果の変数にし、伏せる前の値をログにも出さない
 3. **Service の結果の分かれ**: クライアントは例外にせず success / failure / timeout を返す。Service は工程の `errorHandling.outcomes` (`continue` / `abort` / `sameAs`) で分ける。failure / timeout で `continue` のときは、結果の変数を `null` にして続ける。`outcomes` が無いときは、failure / timeout を `abort` にする
 4. **出来事の受け手**: アクションの最初の工程が `eventSubscribe` なら、そのアクションは HTTP の口ではなく `@OnEvent('<topic>', { async: true })` の受け手にする
 5. **鍵を取ってから呼ぶ** (#1631): `auth.kind` が `oauth2` で `tokenUrl` があれば、土台 `client-credentials.ts` で鍵を取り、期限の少し前まで使い回し、401 で 1 度だけ取り直す。鍵 (`@secret`) は `secrets.ts` の `readSecret` で読む (`<NAME>_FILE` を優先・無ければ `<NAME>`。両方なら警告 1 行)

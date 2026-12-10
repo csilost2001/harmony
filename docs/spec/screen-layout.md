@@ -159,7 +159,7 @@ category: ui
 ```
 
 - `relay`: 中継する上流 (外部システムの目録のキーと、上流の流しの道)。経路・役の確かめはアクションの工程のまま
-- `lineFilter`: 行ごとに当てる手書きの関数 (#1659 の手書きの部品と同じ書き方。生成は作らずに読み込む)。省くとそのまま流す
+- `lineFilter`: 行ごとに当てる手書きの関数 (#1659 の手書きの部品と同じ書き方。生成は作らずに読み込む)。省くとそのまま流す。秘密らしい行を伏せるだけなら、宣言の `relay.redaction` (#1653) に書く (`lineFilter` より先に当てる。外部システムの工程の `responseRedaction` と同じ形。`lineFilter` と分けた理由: [process-flow-external-system.md](process-flow-external-system.md)「応答の伏せ字」)
 - `events`: 流す出来事の名前。`heartbeatSeconds`: ping の間隔。`maxDurationSeconds`: 1 回のつながりを閉じるまでの時間
 
 **(b) 出来事の中身の型**: 処理フローの `context.catalogs.events` (名前 → `payload` の JSON Schema) に書く (新しい形は足さない)
@@ -179,6 +179,7 @@ category: ui
   - 出来事の中身 = SSE の `data` を JSON として読んだもの。`from` の `$` はこの中身そのもの (中継は包み直さない)。中身の型は (b) の `payload`
   - `target`: 画面項目の ID (表示の値) / 「部品の ID.差し込み口の ID」(独自部品・手書きの部品のその差し込み口。手書きの部品ならその名前の prop) / 部品の ID だけ (その部品の `value`)
   - 画面項目・部品の ID を改名すると (画面デザイナ・`designer__rename_screen_item`)、`target` も付け替わる
+- 上流の行の伏せ字 (`relay.redaction`。#1653): 行ごとの関数より先に、`data:` の行 1 本ずつに当てる (行が JSON なら読んだ値に当てて JSON に戻す)
 - 行ごとの関数 (`lineFilter`): SSE の出来事の `data:` の行 1 本ずつに `(line, { event }) => string | null` で当てる。`null` の行は流さない
 - 相手が時間 (`maxDurationSeconds`) で閉じるときは、閉じる前に `bye` (`reason: "timeout"`) を送る。画面はそれを受けたらすぐつなぎ直し、`bye` 無しで切れたら `retryAfterSeconds` 待つ
 - `fallback`: つながっていない間は間隔の読み直し (`refreshIntervalSeconds`) を使い (`useRefreshInterval` 省略時 true)、`retryAfterSeconds` (省略時 60 秒) 後につなぎ直す
