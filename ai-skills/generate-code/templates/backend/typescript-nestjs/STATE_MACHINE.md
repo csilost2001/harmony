@@ -1,6 +1,6 @@
 # TypeScript NestJS — 状態遷移 (state-machine) テンプレート
 
-汎用定義 `state-machine` (`generic-definitions/state-machine/<Name>.json`) 1 件を、次の 3 つに写す (#1629)。ゴールデン: `golden-examples/retail-runtime-nestjs/src/state-machines/`。
+汎用定義 `state-machine` (`generic-definitions/state-machine/<Name>.json`) 1 件を、次の 3 つに写す (#1629)。ゴールデン: `golden-examples/retail-runtime-nestjs/src/state-machines/`。版を持つ表と、状態と一緒に他のカラムを変える UPDATE の見本は `golden-examples/state-update-nestjs/` (#1644)。
 
 | ファイル | 役目 | 生成する条件 |
 |---|---|---|
@@ -25,11 +25,19 @@
 
 ## store.ts — 状態のカラムの更新を 1 か所にまとめる
 
-`stateColumn` (`tableId` / `columnId`) の表とカラムを、`techStack.backend.orm` に合わせて更新する。手順はいつも同じ:
+`stateColumn` (`tableId` / `columnId`) の表とカラムを、`techStack.backend.orm` に合わせて更新する。署名は `transition(id, to, db?, options?)`。手順はいつも同じ:
 
 1. 行を読む (無ければ `NotFoundException` 404)
 2. `assert<Name>Transition(今の状態, to)` (行けなければ 409。**更新しない**)
-3. **条件つき更新**: `WHERE <主キー> = ? AND <状態のカラム> = <1 で読んだ状態>`。更新が 0 行なら、読んだあとに別の要求が変えたので `ConflictException` (409。`code: 'CONCURRENT_UPDATE'`)。表に `updated_at` 相当のカラムがあれば一緒に更新する
+3. **条件つき更新**: `WHERE <主キー> = ? AND <状態のカラム> = <1 で読んだ状態>`。更新が 0 行なら、読んだあとに別の要求が変えたので `ConflictException` (409。`code: 'CONCURRENT_UPDATE'`)。表に `updated_at` 相当のカラムがあれば一緒に更新する。**版を持つ表**なら版も 1 上げる (下の「版を持つ表」)
+
+### 版を持つ表
+
+`stateColumn` の表に、物理名が `version` か `lock_version` の整数のカラムがあれば、版を持つ表とする。状態が変われば版も変わらないと、画面や API が持つ古い版での更新が通ってしまうので、store の条件つき更新は版も上げる。
+
+- 4 つ目の引数 `options: { bumpVersion?: boolean } = {}` を持ち、**既定は上げる** (prisma: `data: { ..., version: { increment: 1 } }`、typeorm: `version: () => 'version + 1'`)
+- 呼ぶ側の SQL がもう版を上げている (下の「処理フローの UPDATE も、store を通す」の「他の SET」に `version = version + 1` がある) ときだけ `{ bumpVersion: false }` を渡す (2 回上げない)
+- 版の無い表の store には、`options` を作らない
 
 | orm | 読む | 条件つき更新 | transactionScope の中から呼ぶとき |
 |---|---|---|---|
@@ -40,7 +48,42 @@
 
 ### 処理フローの UPDATE も、store を通す
 
-処理フローの `dbAccess` (UPDATE) が状態のカラムを変える (`SET <状態のカラム> = ...`) とき、その工程は ORM の update を直接書かず、`<name>Store.transition(id, '<to>', tx)` を呼ぶ。`to` は SQL の値 (リテラル) から取る。SQL の `WHERE ... AND <状態のカラム> IN (...)` の条件は、遷移の表の確かめと条件つき更新が代わりにするので、写さない。状態のカラムを変える INSERT は、値が `initial` の状態であることを確かめる (違えば生成の報告で知らせる)。
+処理フローの `dbAccess` (UPDATE) が状態のカラムを変える (`SET <状態のカラム> = ...`) 工程は、状態のカラムを ORM の update や SQL で直接書かず、`<name>Store.transition(...)` で変える。INSERT は、状態のカラムに入れる値が `initial` の状態であることを確かめる (違えば生成の報告で知らせる)。
+
+元の SQL の形は、次の 2 つに分かれる。
+
+| 元の SQL | 写し方 |
+|---|---|
+| `SET` が状態のカラムだけ (`updated_at` は数えない) で、値がリテラル、`WHERE` が主キーだけ | `await <name>Store.transition(id, '<to>', tx)` の 1 行 |
+| それ以外 (他の `SET` がある / 値が `CASE`・`@inputs.<x>`・変数 / `WHERE` に状態や版の条件がある / `UPDATE … FROM` / `RETURNING` / `affectedRowsCheck` がある) | 下の手順 |
+
+**`WHERE` の条件は、状態の条件 (`state IN (...)` など) も含めて写す。** 落とすと、元は 0 行で何もしなかった行 (状態がもう進んでいたカードなど) が store の 409 になり、見直しの周回のジョブがそこで止まる。0 行なら store を呼ばない。
+
+#### 手順 (1 つのトランザクションの中で)
+
+1. **行と `to` を読む**: `SELECT <主キー>, <状態のカラム>, <状態に入れる式> AS to_state FROM <表> WHERE <元の WHERE> FOR UPDATE`。`<状態に入れる式>` は元の `SET <状態のカラム> =` の右辺をそのまま (`CASE` など)。右辺がリテラルや `@inputs.<x>` だけなら `to_state` は読まず、その値を `to` にする (知らない値は store が 409)。**必ず 2 の更新より先に読む** (SQL の `SET` の右辺は更新前の値を見る。後で読むと `attempts + 1` や `version = @inputs.version` がずれる)。`FOR UPDATE` は postgresql / mysql だけ (sqlite は書き手が 1 つなので付けない)。`UPDATE … FROM u` は `FROM <表> a, u … FOR UPDATE OF a` にする
+2. **他の `SET` を、元の `WHERE` のまま更新する** (状態のカラムの代入だけを除く。右辺の `CASE` も SQL のまま)。`affectedRowsCheck` はこの更新の件数で確かめる。件数が手順 1 で読んだ行数と違えば、`ConflictException` (`code: 'CONCURRENT_UPDATE'`) で全部を戻す。他の `SET` が無ければ、この更新は書かず、`affectedRowsCheck` は手順 1 で読んだ行数で確かめる
+3. **読んだ行ごとに、`to_state` が今の状態と違うときだけ** `transition(行の主キー, to_state, tx)` を呼ぶ (同じなら呼ばない。表に自分への遷移が無ければ、呼ぶと 409 になる)。手順 2 の `SET` に `version = version + 1` があれば `{ bumpVersion: false }` を渡す
+4. `RETURNING` があれば、手順 2 か 3 のあとに同じ主キーの行を読んで返す (状態のカラムを返すなら、手順 3 のあと)。0 行なら、元と同じく結果は空
+
+`transactionScope` の中の工程はその `tx` を使う。**外の工程は `this.prisma.$transaction(async (tx) => { ... })` で包む** (typeorm は `this.dataSource.transaction(async (manager) => { ... })`)。包まないと、他の `SET` だけが書かれて状態が変わらない行が残る。
+
+```typescript
+// 元の SQL: UPDATE card SET state = CASE WHEN attempts + 1 > @setting.retryMax THEN 'Stopped' ELSE 'Ready' END,
+//           attempts = attempts + 1, version = version + 1 WHERE id = @r.cardId AND state IN ('Working', 'Reviewing')
+await this.prisma.$transaction(async (tx) => {
+  const rows = await tx.$queryRaw<{ id: bigint; state: string; to_state: CardState }[]>`
+    SELECT id, state, CASE WHEN attempts + 1 > ${retryMax} THEN 'Stopped' ELSE 'Ready' END AS to_state
+      FROM card WHERE id = ${cardId} AND state IN ('Working', 'Reviewing') FOR UPDATE`;
+  const count = await tx.$executeRaw`
+    UPDATE card SET attempts = attempts + 1, version = version + 1
+     WHERE id = ${cardId} AND state IN ('Working', 'Reviewing')`;
+  if (count !== rows.length) throw new ConflictException({ code: 'CONCURRENT_UPDATE', message: '…' });
+  for (const row of rows) {
+    if (row.to_state !== row.state) await this.cardStateStore.transition(row.id, row.to_state, tx, { bumpVersion: false });
+  }
+});
+```
 
 ## transitions.ts — 遷移として動かす入口
 
@@ -70,5 +113,6 @@ store を `<Name>Module` に入れると、「`<Name>Module` → 処理フロー
 ## テスト (ゴールデンの `*.spec.ts`)
 
 - machine: 表の遷移はすべて通る (`it.each`) / 表に無い遷移・終わりの状態からの遷移・知らない状態は `Invalid…Error` で 409 / 表には状態の一覧にある状態だけ
-- store: 行ける遷移は条件つきで更新 / 行けない遷移は**更新せずに** 409 / 行が無ければ 404 / 読んだあとに変わっていたら 409 (上書きしない)
+- store: 行ける遷移は条件つきで更新 / 行けない遷移は**更新せずに** 409 / 行が無ければ 404 / 読んだあとに変わっていたら 409 (上書きしない) / 版を持つ表では版も上がる (`bumpVersion: false` なら上げない)
+- 状態のカラムを他の `SET` と一緒に変える処理フロー: 0 行なら store を呼ばない / `to` が今と同じなら呼ばない / `affectedRowsCheck` の違反では何も呼ばない
 - transitions: 処理フローのある遷移はその処理フローを呼ぶ (store は呼ばない) / 無い遷移は store / 行けない遷移は処理フローを呼ばない

@@ -48,7 +48,7 @@ ProcessFlow の `actions[]` 全体を 1 つの `@Injectable` Service クラス�
 
 `<model>` は Prisma client のプロパティ名 (`PRISMA_SCHEMA.md` の規則。`posts` → `post`)。transactionScope の中では `this.prisma` ではなく `tx` を使う。
 
-**状態遷移の状態のカラムを変える UPDATE** (`state-machine` の `stateColumn` の表とカラムを `SET` する工程) は、ORM の update を書かず、`await this.<name>Store.transition(<id>, '<to>', tx)` を呼ぶ (TypeORM でも同じ。`STATE_MACHINE.md`)。
+**状態遷移の状態のカラムを変える UPDATE** (`state-machine` の `stateColumn` の表とカラムを `SET` する工程) は、状態のカラムを ORM の update で書かず、`await this.<name>Store.transition(<id>, '<to>', tx)` を通す (TypeORM でも同じ。他の `SET`・`CASE`・状態や版の条件がある UPDATE の写し方は `STATE_MACHINE.md`「処理フローの UPDATE も、store を通す」)。
 
 #### BigInt の列の扱い (Prisma。`techStack.database.type` が `postgresql` / `mysql` のとき)
 
