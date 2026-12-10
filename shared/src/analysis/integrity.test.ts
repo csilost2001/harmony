@@ -2,6 +2,7 @@
  * 設計どうしの参照の整合 (shared/src/analysis/integrity.ts) と、工程の入れ子の置き場所をすべて歩く forEachStep。
  * 以前は shared に試験の実行がなく、frontend/src/utils に置いていた (#1611 で shared へ移した)。
  */
+import { isFatalRedactionProblem } from "../responseRedaction.js";
 import { describe, expect, it } from "vitest";
 import { REF_KINDS_BY_PROPERTY, checkIntegrity, dropBrokenFlowParts, forEachStep, issueHint, msgArgUses, type DesignDocInput } from "../index.js";
 
@@ -129,6 +130,7 @@ describe("外部システムの応答の伏せ字 (#1653)", () => {
       { id: "none", kind: "externalSystem", systemRef: "runner", responseRedaction: {} },
       { id: "ff", kind: "externalSystem", systemRef: "runner", fireAndForget: true, responseRedaction: { preset: "secretLike" } },
       { id: "pm", kind: "externalSystem", systemRef: "runner", responseRedaction: { preset: "secretLike", scope: "match" } },
+      { id: "badpath", kind: "externalSystem", systemRef: "runner", responseRedaction: { preset: "secretLike", fields: ["a-b"] } },
     );
     const out = msgs(i);
     expect(out.filter((m) => m.includes("工程 ok"))).toEqual([]);
@@ -136,6 +138,7 @@ describe("外部システムの応答の伏せ字 (#1653)", () => {
     expect(out.find((m) => m.includes("工程 none"))).toContain("1 つ以上");
     expect(out.find((m) => m.includes("工程 ff"))).toContain("fireAndForget");
     expect(out.find((m) => m.includes("工程 pm"))).toMatch(/^warning\|.*scope: match は自分の型/); // M1: 情報でなく警告
+    expect(out.find((m) => m.includes("工程 badpath"))).toMatch(/^error\|.*見る欄「a-b」/); // 再レビューの細かい 1: 何も伏せないので error
   });
 });
 
@@ -377,3 +380,12 @@ describe("checkIntegrity: 定期的に読む源 (#1673)", () => {
     expect(checkIntegrity(i).filter((x) => x.message.includes("ghost"))).toHaveLength(1);
   });
 });
+
+describe("応答の伏せ字の見る欄 (PR #1676 の再レビューの細かい 1)", () => {
+  it("道の形でない見る欄は error。ほかの伏せ字の指摘は warning のまま", () => {
+    expect(isFatalRedactionProblem("見る欄「a-b」は、応答の本体からの道 (例: screen・data.text) にしてください")).toBe(true);
+    expect(isFatalRedactionProblem("上流の行の伏せ字: 見る欄「a-b」は、応答の本体からの道 (例: screen・data.text) にしてください")).toBe(true);
+    expect(isFatalRedactionProblem("伏せる型「(」が正規表現として読めません")).toBe(false);
+  });
+});
+

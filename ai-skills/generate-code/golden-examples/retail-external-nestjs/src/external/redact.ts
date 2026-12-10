@@ -15,37 +15,32 @@ export interface ResponseRedaction {
 
 export const DEFAULT_REDACTION_REPLACEMENT = '[伏せた]';
 
-/** 秘密を表す語 (語の組・複数形の s を許すか)。語の中の一部 (monkey= の key=・Tokenizer の Token) には合わない */
-const SECRET_WORDS: ReadonlyArray<[string[], boolean]> = [
-  [['password'], true], [['passwd'], false], [['passphrase'], true], [['secret'], true], [['token'], false], [['credential'], true], [['authorization'], false],
-  [['api', 'key'], true], [['access', 'key'], true], [['private', 'key'], true], [['client', 'secret'], true],
-];
-const cap = (w: string): string => w[0].toUpperCase() + w.slice(1);
-/** 語の書き方 (小文字・大文字・PascalCase・camelCase。語の組は _ - で区切ってもよい) を、語の切れ目つきの型にする */
-function wordSource(parts: string[], plural: boolean, suffix = ''): string {
-  const sep = '[_-]?';
-  const lower = parts.join(sep);
-  const upper = parts.map((p) => p.toUpperCase()).join(sep);
-  const pascal = parts.map(cap).join(sep);
-  const camel = [parts[0], ...parts.slice(1).map(cap)].join(sep);
-  const end = (upperCase: boolean) => (suffix ? suffix : `${plural ? (upperCase ? 'S?' : 's?') : ''}(?![${upperCase ? 'A-Za-z' : 'a-z'}])`);
-  const forms = [`(?<![A-Za-z])${lower}${end(false)}`, `(?<![A-Za-z])${upper}${end(true)}`, `(?<![A-Z])${pascal}${end(false)}`];
-  if (camel !== lower) forms.push(`(?<![A-Za-z])${camel}${end(false)}`);
-  return forms.map((f) => `(?:${f})`).join('|');
-}
-/** 欄の名前が秘密を表すか (preset のとき) */
-export const SECRET_KEY_SOURCE = SECRET_WORDS.map(([w, pl]) => wordSource(w, pl)).join('|');
-
-/** preset secretLike の型 (どれも大文字と小文字を区別する) */
+/**
+ * preset secretLike の型。harbor の maskSecretLines が伏せる行は 1 行も伏せ漏らさない (harbor ⊆ preset)。
+ * 意味の正本は Harmony の shared/src/responseRedaction.ts の SECRET_LIKE_PATTERNS (試験が同じであることを確かめる)
+ */
 export const SECRET_LIKE_PATTERNS: ReadonlyArray<{ source: string; ignoreCase: boolean }> = [
-  { source: SECRET_WORDS.filter(([w]) => w[0] !== 'authorization').map(([w, pl]) => wordSource(w, pl)).join('|'), ignoreCase: false },
-  { source: `${wordSource(['key'], false, '=[^\\s&\'"]{8,}')}|${wordSource(['bearer'], false, '\\s')}|${wordSource(['pass'], false, '\\s*[:=]')}|${wordSource(['authorization'], false, '\\s*[:=]')}`, ignoreCase: false },
+  { source: 'token|secret|password|key=', ignoreCase: true },
+  { source: 'passwd|passphrase|credential|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|bearer\\s|(?<![A-Za-z])pass\\s*[:=]|authorization\\s*[:=]|authorization\\s+(?:basic|bearer)\\b|(?<![A-Za-z-])(?:set-)?cookie\\s*:', ignoreCase: true },
   { source: '-----BEGIN [A-Z ]*PRIVATE KEY-----', ignoreCase: false },
-  { source: '\\bsk-[A-Za-z0-9_-]{12,}|\\b(?:pk|rk)-[A-Za-z0-9_-]{16,}|\\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|\\bAIza[0-9A-Za-z_-]{35}|\\bgh[pousr]_[A-Za-z0-9]{20,}|\\bgithub_pat_[A-Za-z0-9_]{20,}|\\bxox[abeoprs]-[A-Za-z0-9-]{10,}|\\bxapp-\\d-[A-Za-z0-9-]{10,}|\\bnpm_[A-Za-z0-9]{36}\\b|\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b|\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{5,}', ignoreCase: false },
+  { source: '\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})|\\bsk-[A-Za-z0-9_-]{12,}|\\b(?:pk|rk)-[A-Za-z0-9_-]{16,}|\\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|\\bAIza[0-9A-Za-z_-]{35}|\\bxox[abeoprs]-[A-Za-z0-9-]{10,}|\\bxapp-\\d-[A-Za-z0-9-]{10,}|\\bnpm_[A-Za-z0-9]{36}\\b|\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b|\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{5,}|\\bBasic\\s+[A-Za-z0-9+/]{12,}={0,2}', ignoreCase: false },
   { source: ':\\/\\/[^/\\s:@]*:[^/\\s@$<{]+@', ignoreCase: false },
-  { source: '(?<![A-Za-z0-9])(?!(?:[0-9a-f]{40}|[0-9A-F]{40}|[0-9a-f]{64}|[0-9A-F]{64})(?![A-Za-z0-9]))[A-Za-z0-9]{40,}', ignoreCase: false },
+  { source: '(?<![A-Za-z0-9])(?!(?:[0-9a-f]{40}|[0-9a-f]{64})(?![A-Za-z0-9]))[A-Za-z0-9]{40,}', ignoreCase: false },
   { source: '(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{40,}', ignoreCase: false },
 ];
+
+/** 欄の名前の最後の語がこれなら、値 (文字) を伏せる (preset のとき) */
+export const SECRET_KEY_LAST_WORDS: readonly string[] = ['password', 'passwords', 'passwd', 'passphrase', 'secret', 'secrets', 'token', 'tokens', 'credential', 'credentials', 'authorization', 'cookie', 'cookies', 'apikey'];
+/** 最後の語が key なら、その前の語がこれのとき伏せる */
+export const SECRET_KEY_KEY_PREFIXES: readonly string[] = ['api', 'access', 'private', 'secret', 'signing', 'encryption', 'client', 'auth'];
+
+/** 欄の名前が秘密を表すか (名前を語に分け、最後の語で決める。token_endpoint・tokenCount・accessKeyId は伏せない) */
+export function isSecretKeyName(name: string): boolean {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w.toLowerCase());
+  const last = words[words.length - 1] ?? '';
+  if (SECRET_KEY_LAST_WORDS.includes(last)) return true;
+  return last === 'key' && words.length >= 2 && SECRET_KEY_KEY_PREFIXES.includes(words[words.length - 2]);
+}
 
 // 端末の制御の並び (OSC・DCS など・CSI・そのほかの ESC・残りの制御文字。タブ・改行・\r は残す) と、色の指定 (SGR)
 const ESCAPES = /\x1b[\]P^_X][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[ -/]*[0-~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
@@ -72,9 +67,9 @@ function lineFn(r: ResponseRedaction): (line: string) => string {
 
 interface Ctx { fn: (line: string) => string; secretKey: (key: string) => boolean; rep: string }
 
-/** 秘密の欄の値: 文字と数を置き換える (入れ子の中も)。真偽・null はそのまま */
+/** 秘密の欄の値: 文字を置き換える (入れ子の中も)。数・真偽・null はそのまま */
 function maskAll(v: unknown, rep: string): unknown {
-  if (typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint') return rep;
+  if (typeof v === 'string') return rep;
   if (Array.isArray(v)) return v.map((x) => maskAll(x, rep));
   if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskAll(x, rep)]));
   return v;
@@ -96,10 +91,11 @@ function at(v: unknown, path: string[], c: Ctx, secret: boolean): unknown {
 
 /** 宣言から、応答の本体 (JSON を読んだ値か文字) を伏せる関数を作る。型は作るときに読む (誤りは起動のときに投げる) */
 export function makeRedactor(r: ResponseRedaction): (body: unknown) => unknown {
-  const keyRe = r.preset === 'secretLike' ? new RegExp(SECRET_KEY_SOURCE) : null;
-  const c: Ctx = { fn: lineFn(r), secretKey: (k) => !!keyRe && keyRe.test(k), rep: r.replacement ?? DEFAULT_REDACTION_REPLACEMENT };
+  const c: Ctx = { fn: lineFn(r), secretKey: r.preset === 'secretLike' ? isSecretKeyName : () => false, rep: r.replacement ?? DEFAULT_REDACTION_REPLACEMENT };
+  // 欄を書いたら、その欄の下だけを見る (道の形でない欄は使わない。すべて使えなくても本体全体は見ない: 正本と同じ)
+  const declared = Array.isArray(r.fields) && r.fields.length > 0;
   const fields = (r.fields ?? []).filter((f) => FIELD.test(f));
-  return (body) => (typeof body === 'string' || fields.length === 0 ? deep(body, c) : fields.reduce<unknown>((acc, f) => at(acc, f.split('.'), c, false), body));
+  return (body) => (typeof body === 'string' || !declared ? deep(body, c) : fields.reduce<unknown>((acc, f) => at(acc, f.split('.'), c, false), body));
 }
 
 /** 流し (SSE) の data: の行 1 本を伏せる関数を作る。行が JSON なら読んだ値に当てて JSON に戻し、JSON でなければ文字として当てる。伏せる所が無ければ元の行のまま */

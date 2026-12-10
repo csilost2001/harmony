@@ -159,7 +159,7 @@ SendGrid mail send (v3 形式):
 
 | 欄 | 意味 | 省くと |
 |---|---|---|
-| `preset` | 決まった型の組。`secretLike` = 秘密らしい語 (`password` `passwd` `passphrase` `secret` `token` `credential` `api key` `access key` `private key` `client secret` と、`key=<8 文字以上の値>` `bearer ` `pass:` `pass=` `authorization:` `authorization=`。語の切れ目つきで、小文字・大文字・PascalCase・camelCase、語の組は `_` `-` で区切ってもよい。例: `API_TOKEN` `accessToken` `client-secret`) と鍵の形 (`sk-` (12 文字以上) `sk_live_` `rk_test_` `AIza` `ghp_` `github_pat_` `xoxb-` `xapp-` `npm_` `AKIA` `ASIA` JWT などの頭・PEM の秘密鍵・URL の中のパスワード・長い乱数らしい並び = 切れ目の無い英数字 40 文字以上 (git の commit の番号・sha256 の 16 進 (小文字だけか大文字だけ) は除く) か、`_` `-` を含む 40 文字以上で大文字・小文字・数字がそろうもの (UUID・長い名前は通す))。**合う行は `scope` に依らず丸ごと伏せる**。JSON の**欄の名前**が秘密を表す語なら、その値 (文字・数。入れ子の中も) を伏せる (下の「欄の名前で伏せる」)。型の正本は `shared/src/responseRedaction.ts` の `SECRET_LIKE_PATTERNS` | 使わない |
+| `preset` | 決まった型の組。`secretLike` は **harbor の `fn.maskSecretLines` が伏せる行を 1 行も伏せ漏らさない** (harbor ⊆ preset。PR #1676 の再レビュー M1・harbor の決め) ように、harbor の型をそのまま含み、その上に足す: (1) harbor の語 `token` `secret` `password` `key=` (大文字と小文字を区別せず、語の中の一部にも合う。`PGPASSWORD=` `AUTHTOKEN=` `GITHUB_TOKENS=` `PassWord:` も伏せる) (2) 足した語 `passwd` `passphrase` `credential` `api key` `access key` `private key` `client secret` (`_` `-` 区切りも)・`bearer `・`pass:` `pass=`・`authorization:` `authorization=` `Authorization Basic/Bearer`・`Cookie:` `Set-Cookie:` (3) 鍵の形 (`sk-` (12 文字以上) `sk_live_` `rk_test_` `AIza` `ghp_` `github_pat_` `xoxb-` `xapp-` `npm_` `AKIA` `ASIA` JWT・`Basic` の値などの頭・PEM の秘密鍵・URL の中のパスワード・長い乱数らしい並び = 切れ目の無い英数字 40 文字以上 (小文字の 16 進 40 桁・64 桁 = git の commit の番号・sha256 は除く) か、`_` `-` を含む 40 文字以上で大文字・小文字・数字がそろうもの (UUID・長い名前は通す))。**合う行は `scope` に依らず丸ごと伏せる**。JSON の**欄の名前**の最後の語が秘密を表すなら、その値 (文字。入れ子の中も) を伏せる (下の「欄の名前で伏せる」)。型の正本は `shared/src/responseRedaction.ts` の `SECRET_LIKE_PATTERNS` | 使わない |
 | `patterns` | 自分の型 (正規表現。JavaScript の書き方で、フラグは書かない。前後の空白も型のうち)。1 つ以上 | 使わない (`preset` か `patterns` のどちらかは要る) |
 | `ignoreCase` | `patterns` で大文字と小文字を区別しない | `true` |
 | `scope` | **自分の型 (`patterns`) の**伏せ方。`line` = 合った行を丸ごと伏せる / `match` = 合った所だけを置き換える (例: `replacement: "***"` のとき `id ata_123 end` → `id *** end`。既定の置き換えなら `id [伏せた] end`)。`preset` に合う行には効かない (いつも丸ごと伏せる。一緒に書くと点検が警告) | `line` |
@@ -170,14 +170,14 @@ SendGrid mail send (v3 形式):
 ### 当て方 (意味の正本は `shared/src/responseRedaction.ts` の `applyResponseRedaction`・`redactStreamLine`)
 
 - **`preset` に合う行は、`scope` に依らずいつも丸ごと伏せる**。`scope: match` で語だけを置き換えると、`password=hunter2` の値や `Authorization: Bearer <鍵>` の鍵が残るため (PR #1676 のレビュー M1)。`scope: match` は自分の型にだけ効く
-- **欄の名前で伏せる** (`preset` のとき。レビュー M2): JSON の欄の名前が秘密を表す語 (上の語の一覧と `authorization`。`key=` `bearer ` `pass:` は除く。例: `password` `access_token` `refresh_token` `id_token` `token_type` `clientSecret` `apiKey` `API_KEY`) なら、その値を伏せる。値が文字・数なら置き換える文字に (数も文字になる)、配列・物なら中の文字・数をすべて置き換える。真偽・`null` はそのまま。`fields` で欄を指したときも、道の途中か先の欄の名前で同じに伏せる。`patterns` の型は欄の名前には当てない
+- **欄の名前で伏せる** (`preset` のとき。レビュー M2・再レビュー S1): JSON の欄の名前を語 (`_` `-` 空白・camelCase の区切り) に分け、**最後の語**が秘密を表すときだけ、その値を伏せる。最後の語: `password(s)` `passwd` `passphrase` `secret(s)` `token(s)` `credential(s)` `authorization` `cookie(s)` `apikey`、または `key` でその前の語が `api` `access` `private` `secret` `signing` `encryption` `client` `auth` (例: `password` `access_token` `refresh_token` `clientSecret` `apiKey` `API_KEY` `x-api-key` `Set-Cookie` `Authorization`)。`token_endpoint` `authorization_endpoint` `tokenCount` `token_type` `passwordPolicy` `secretSanta` `accessKeyId` `expires_at` は伏せない (次の工程の `successCriteria`・`outputBinding`・キャッシュがその値を読むため)。伏せるのは**文字の値だけ** (配列・物なら中の文字をすべて)。数・真偽・`null` は件数などの型を壊さないよう、そのまま。`fields` で欄を指したときも、道の途中か先の欄の名前で同じに伏せる。`patterns` の型は欄の名前には当てない。`fields` に道の形でない欄しか無いときは、何も伏せない (本体全体を見に行かない。点検が error を出す。生成の見本も同じ: 再レビューの細かい 1)
 - 本体が JSON なら、中の文字列を行 (`\n`) ごとに見る。数・真偽・`null` と欄の名前は変えない (上の欄の名前で伏せる値を除く)。本体が文字なら、`fields` に依らず文字全体を行ごとに見る。`\r\n` の `\r` は残す
 - `line` は行の数を変えない (画面の行の位置がずれない)
 - 伏せる前の値は、工程のあと・行ごとの関数の前より先に残らない (生成するアプリはログにも出さない)
 - 当てない: `fireAndForget` の工程 (応答を待たない。点検が知らせる)
-- 流しの行は、伏せる所が無ければ元の行のまま流す (JSON を書き直すと、大きな整数の桁・空白・エスケープが変わるため。レビュー S2)
-- 限り (伏せ漏れ): 行ごとの文字の型で見分けるので、1 つの秘密が 2 行にまたがると当たらないことがある。`scope: match` と `terminal` を合わせたときは、色の指定で分かれた自分の型は当たらないことがある (`line` なら当たる)。語の切れ目を付けたので、英字に続く語 (`mytoken=`・`apitoken`)・複数形の `tokens`・書き方の混ざった `PassWord` には合わない。`key=` の値が 8 文字未満の行 (`key=Enter`・`key=abc`) は伏せない。文脈の無い AWS のシークレットキー (`/` `+` を含む 40 文字)・32 桁の 16 進の鍵 (`f3a9c2b1…`)・12 文字未満の `sk-` は、ふつうの値 (ハッシュ・名前など) と見分けられないので入れていない。要るなら `patterns` に書く
-- 限り (誤検知): 伏せ漏れより誤検知を選ぶ。語として現れれば、秘密でなくても伏せる (`my secret plan`・`token_type: bearer`・`credentials.json`・`Authorization: Basic` の行)。語の中の一部 (`monkey=`・`hotkey=`・`Tokenizer`・`Secretary`・`max_tokens`)・`Authorization required` (`:` `=` が続かない)・`key=` の短い値・大文字の 16 進の commit の番号には合わないようにした (レビュー S3 と再現の台本。例は `shared/src/__fixtures__/redactionProbe.ts`)
+- 流しの行は、伏せる所が無ければ元の行のまま流す (JSON を書き直すと、大きな整数の桁・空白・エスケープが変わるため。レビュー S2)。1 か所でも伏せた行は、JSON として書き直して流す (大きな整数の桁・空白・エスケープが変わりうる。再レビューの細かい 2)
+- 限り (伏せ漏れ): 行ごとの文字の型で見分けるので、1 つの秘密が 2 行にまたがると当たらないことがある。`scope: match` と `terminal` を合わせたときは、色の指定で分かれた自分の型は当たらないことがある (`line` なら当たる)。文脈の無い AWS のシークレットキー (`/` `+` を含む 40 文字)・32 桁の 16 進の鍵 (`f3a9c2b1…`)・12 文字未満の `sk-` は、ふつうの値 (ハッシュ・名前など) と見分けられないので、語を伴わなければ伏せない (harbor も伏せない)。`Cookie` の値の続きが次の行に折り返されると、続きの行は伏せない。欄の名前で伏せるとき、最後の語で決めるので、`sessionId` のような秘密の値を持つが語を含まない欄は伏せない (要るなら `fields` と `patterns` で書く)。要るなら `patterns` に書く
+- 限り (誤検知): 伏せ漏れより誤検知を選ぶ。harbor の伏せ方を含むので、harbor が伏せる誤検知も伏せる: 語の中の一部に合う行 (`monkey=banana`・`hotkey=F5`・`Tokenizer loaded`・`max_tokens: 1024`・`Secretary of State`)・`key=` の短い値 (`keyboard key=Enter`)・`sha 3F78…` のように `sha` を伴う行 (`sha` は harbor の型 `secret|...` には合わないが、大文字の 16 進 40 桁が harbor の `findSecrets` の長い乱数に合う)。**これらは harbor の伏せ方を外さない限り避けられない** (再レビューで、伏せ漏れを出さないことを誤検知を減らすことより優先すると決めた)。ほかに `my secret plan`・`token_type: bearer`・`credentials.json` の行も伏せる。伏せないようにしたのは harbor も伏せない形だけ: `Authorization required` (`:` `=` が続かない)・`cookie policy updated` (`:` が続かない)。選ばなかった案: 語の切れ目を求める (55e9f11c。`PGPASSWORD=` などを伏せ漏らした)・欄の名前の部分一致で伏せる (`token_endpoint` を伏せて次の工程が読めない)・欄の数も伏せる (件数の型が壊れる)。例は `shared/src/__fixtures__/redactionProbe.ts`
 - 自分の型の速さ: 型は JavaScript の正規表現そのままなので、入れ子の繰り返し (`(a+)+`・`(\w*)*` など) は長い行で極端に遅くなる (ReDoS)。そうした型を書かない (点検は型の速さを確かめない)。決まった型の組は、20 万文字の行でも 10 ミリ秒前後 (7 通りの行で確かめた)
 - 生成の土台 (`redact.ts`) は、自分の型が正規表現として読めなければ起動のときに投げる (正本は点検が知らせ、その型を使わない)。空の型・道の形でない欄は、どちらも使わない
 
@@ -185,12 +185,11 @@ SendGrid mail send (v3 形式):
 
 harbor の `fn.maskSecretLines` (harbor/main の `server/src/common/fn.ts`。秘密らしい語 `token|secret|password|key=|ata_|atd_` と `secret-check.ts` の `findSecrets`、端末の制御の並びの扱い) と、`{ preset: "secretLike", patterns: ["ata_", "atd_"], terminal: true }` を、harbor の画面に出うる行 (色の指定・リンクの制御の並び・git の commit の番号・UUID・各種の鍵を含む 50 行) で照らした (`shared/src/responseRedaction.test.ts`。harbor の規則は `shared/src/__fixtures__/harborMaskSecretLines.ts` に写した)。
 
-- harbor が伏せる行は、語の中の一部に合っただけの行を除いて、すべて同じに伏せる (伏せた行に残す色の指定も同じ)
-- secretLike の方が多く伏せる行: harbor の語に無い `credential`・`authorization`・`passphrase`・`private_key` などを含む行 (安全の側の違い)
-- secretLike の方が伏せない行: 語の中の一部に合っただけの行 (`monkey=banana`・`Tokenizer loaded`・`max_tokens: 1024`・`Secretary of State`・`mytoken=abc`)・`key=` の値が 8 文字未満の行 (`use key=abc`・`KEY=VALUE`)・大文字の 16 進 40 桁。harbor の `SECRET_LINE` は語の切れ目と値の長さを見ないので伏せる。誤検知を減らすための違い (レビュー S3。harbor の決め)
+- **harbor が伏せる行は、すべて同じに伏せる** (伏せた行に残す色の指定も同じ)。試験は、50 行に再レビューの 7 例 (`PGPASSWORD=hunter2`・`DBPASSWORD=hunter2`・`AUTHTOKEN=abc123`・`export SLACKTOKEN=xoxp`・`GITHUB_TOKENS=abc`・`PassWord: hunter2`・`KEY=hunter2`) を足した 57 行で、harbor の伏せる行が preset で伏せ漏れないこと (`LESS_THAN_HARBOR` が空) を確かめる
+- secretLike の方が多く伏せる行: harbor の語に無い `credential`・`authorization:`・`passphrase`・`private_key`・`Cookie:` などを含む行 (安全の側の違い)
 - harbor 固有の語 (`ata_`・`atd_` = tsunagi の鍵の頭) は preset に入れず、`patterns` に書く
 
-harbor の `maskScreenLine` (流しの行ごとの関数) のうち、宣言で書けるのは**伏せ方** (`screen` の欄の秘密らしい行を伏せる) だけ。次の 4 つは伏せ字ではなく出来事の形を変える処理なので、宣言には入れず、`lineFilter` の手書きの関数に残す (`relay.redaction` を書けば、関数の中の `fn.maskSecretLines` の呼び出しは要らなくなる)。
+harbor の `maskScreenLine` (流しの行ごとの関数) のうち、宣言で書けるのは**伏せ方** (`screen` の欄の秘密らしい行を伏せる) だけ。次の 4 つは伏せ字ではなく出来事の形を変える処理なので、宣言には入れず、`lineFilter` の手書きの関数に残す (試験が `LESS_THAN_HARBOR` が空であることを守る。空である限り、harbor は関数の中の `fn.maskSecretLines` の呼び出しを `relay.redaction` に替えられる)。
 
 1. `screen` の出来事を決まった欄 (`screen`・`cols`・`rows`) だけにする
 2. 読んだ時刻 `readAt` を足す

@@ -4,12 +4,12 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { makeRedactor, makeStreamLineRedactor, SECRET_LIKE_PATTERNS, type ResponseRedaction } from '../src/external/redact';
+import { isSecretKeyName, makeRedactor, makeStreamLineRedactor, SECRET_LIKE_PATTERNS, type ResponseRedaction } from '../src/external/redact';
 import { callExternal } from '../src/external/external-call';
 // 意味の正本 (Harmony の shared)。土台が正本とずれていないかを、同じ入力で比べる
-import { applyResponseRedaction, redactStreamLine, SECRET_LIKE_PATTERNS as SHARED_PATTERNS } from '../../../../../shared/src/responseRedaction';
+import { applyResponseRedaction, isSecretKeyName as sharedIsSecretKeyName, redactStreamLine, SECRET_LIKE_PATTERNS as SHARED_PATTERNS } from '../../../../../shared/src/responseRedaction';
 // PR #1676 のレビューの再現の台本の例 (shared の試験と同じ)
-import { PROBE_FP, PROBE_KNOWN_MISS, PROBE_SECRET, PROBE_STREAM } from '../../../../../shared/src/__fixtures__/redactionProbe';
+import { PROBE_FP, PROBE_FP_HARBOR_MASKS, PROBE_KNOWN_MISS, PROBE_SECRET, PROBE_STREAM } from '../../../../../shared/src/__fixtures__/redactionProbe';
 
 const screen = { screen: ['$ ls', 'export API_TOKEN=abc', 'id ata_123 end\r', 'Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdo', 'commit 3f786850e387550fdab836ed7e6dc881de23001b', '\x1b[31mto\x1b[0mken=1', '\x1b]8;;https://x/\x1b\\link\x1b]8;;\x1b\\', 'ok'].join('\n'), cols: 80, items: [{ text: 'password: x' }, { text: 'fine' }] };
 const tokenBody = { access_token: 'abc', refresh_token: 'def', password: 'hunter2', expires_in: 3600, nested: { clientSecret: 'x', apiKey: 42 }, note: 'password=hunter2hunter2', id: 12345678901234567890 };
@@ -43,6 +43,15 @@ describe('redact.ts は正本 (shared の applyResponseRedaction) と同じ結�
 describe('再現の台本 (PR #1676 のレビュー) の例を、土台でも同じに扱う', () => {
   it('秘密は伏せる', () => { for (const [label, input, r, want] of PROBE_SECRET) assert.deepEqual(makeRedactor(r)(input), want, label); });
   it('誤検知の候補は伏せない・知られている伏せ漏れも正本と同じ', () => { for (const line of [...PROBE_FP, ...PROBE_KNOWN_MISS]) assert.equal(makeRedactor({ preset: 'secretLike' })(line), line, line); });
+  it('harbor が伏せる誤検知の候補は伏せる (harbor ⊆ preset)', () => { for (const line of PROBE_FP_HARBOR_MASKS) assert.equal(makeRedactor({ preset: 'secretLike' })(line), '[伏せた]', line); });
+  it('欄の名前の見分けが正本と同じ', () => {
+    for (const k of ['access_token', 'token_endpoint', 'tokenCount', 'passwordPolicy', 'secretSanta', 'accessKeyId', 'token_type', 'apiKey', 'api_key', 'x-api-key', 'Set-Cookie', 'clientSecret', 'authorization_endpoint', 'Authorization', 'tokens', 'sort_key']) assert.equal(isSecretKeyName(k), sharedIsSecretKeyName(k), k);
+  });
+  it('道の形でない欄だけのときは、何も伏せない (正本と同じ。細かい 1)', () => {
+    const d: ResponseRedaction = { preset: 'secretLike', fields: ['a-b'] };
+    assert.deepEqual(makeRedactor(d)({ a: 'token=x' }), { a: 'token=x' });
+    assert.deepEqual(makeRedactor(d)({ a: 'token=x' }), applyResponseRedaction({ a: 'token=x' }, d));
+  });
   it('流しの行は伏せる所が無ければ元のまま', () => { for (const [line, r] of PROBE_STREAM) assert.equal(makeStreamLineRedactor(r)(line), line, line); });
 });
 

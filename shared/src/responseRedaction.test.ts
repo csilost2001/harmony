@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { applyResponseRedaction, redactStreamLine, responseRedactionProblems, type ResponseRedaction } from "./responseRedaction.js";
 import { harborMaskSecretLines } from "./__fixtures__/harborMaskSecretLines.js";
-import { PROBE_FP, PROBE_KNOWN_MISS, PROBE_SECRET, PROBE_STREAM } from "./__fixtures__/redactionProbe.js";
+import { PROBE_FP, PROBE_FP_HARBOR_MASKS, PROBE_KNOWN_MISS, PROBE_SECRET, PROBE_STREAM } from "./__fixtures__/redactionProbe.js";
 
 describe("外部システムの応答の伏せ字 (#1653)", () => {
   // harbor の画面の読み取り (session-peek の sessions.read) の応答の見本
@@ -69,6 +69,8 @@ const CORPUS = [
   "ata_0123456789abcdefXYZ", "atd_xxxxxxxxxxxxxxxxxxxx", "harbor ata_",
   "load credentials.json", "Authorization: Basic", "enter passphrase", "private_key path",
   "monkey=banana", "Tokenizer loaded", "max_tokens: 1024", "Secretary of State", "mytoken=abc",
+  // 再レビュー (55e9f11c) の M1: 大文字の続く名前・複数形・大文字小文字の混ざり・短い値の KEY=
+  "PGPASSWORD=hunter2", "DBPASSWORD=hunter2", "AUTHTOKEN=abc123", "export SLACKTOKEN=xoxp", "GITHUB_TOKENS=abc", "PassWord: hunter2", "KEY=hunter2",
   "ghp_abcdefghijklmnopqrstuvwxyz0123", "github_pat_11ABCDEFG0123456789_abcdefghijklmnop", "sk-abcdefghijklmnopqrstuvwxyz", "AIzaSyA1234567890abcdefghijklmnopqrstu",
   "xoxb-1234567890-abcdef", "aws AKIAABCDEFGHIJKLMNOP", "ASIAABCDEFGHIJKLMNOP", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcdefghijk",
   "Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345", "curl https://user:pa55word@example.com/x", "https://example.com/a@b",
@@ -82,12 +84,16 @@ const CORPUS = [
 ];
 // secretLike が harbor より多く伏せる行 (harbor の SECRET_LINE に無い語: credential・authorization・passphrase・private key)。安全の側の違いとして認める
 const MORE_THAN_HARBOR = new Set(["load credentials.json", "Authorization: Basic", "enter passphrase", "private_key path"]);
-// secretLike が harbor より伏せない行 (誤検知を減らすため。PR #1676 のレビュー S3 と再現の台本):
-// 語の中の一部に合っただけの行・key= の値が 8 文字未満の行・大文字の 16 進 40 桁 (commit の番号の書き方)
-const LESS_THAN_HARBOR = new Set(["monkey=banana", "Tokenizer loaded", "max_tokens: 1024", "Secretary of State", "mytoken=abc", "use key=abc", "KEY=VALUE", "3F786850E387550FDAB836ED7E6DC881DE23001B"]);
+// secretLike が harbor より伏せない行。方針 (再レビューの M1・harbor の決め): preset は harbor が伏せる行を 1 行も伏せ漏らさないので、空でなければならない
+const LESS_THAN_HARBOR = new Set<string>();
 const HARBOR_LIKE: ResponseRedaction = { preset: "secretLike", patterns: ["ata_", "atd_"], terminal: true };
 
 describe("harbor の伏せ字 (fn.maskSecretLines) と照らす (#1653)", () => {
+  it("方針: harbor が伏せる行は、preset secretLike + 型 ata_・atd_ + terminal も全部伏せる (harbor ⊆ preset。LESS_THAN_HARBOR は空)", () => {
+    expect(LESS_THAN_HARBOR.size).toBe(0);
+    const leaked = CORPUS.filter((l) => harborMaskSecretLines(l) !== l && applyResponseRedaction(l, HARBOR_LIKE) !== harborMaskSecretLines(l));
+    expect(leaked).toEqual([]);
+  });
   it("harbor が伏せる行は、語の中の一部に合っただけの行を除き、preset secretLike + 型 ata_・atd_ + terminal で同じに伏せる (色の指定の残し方も同じ)", () => {
     for (const line of CORPUS) {
       const h = harborMaskSecretLines(line);
@@ -122,11 +128,11 @@ describe("レビューの指摘 (PR #1676): 秘密が漏れる組み合わせ", 
     expect(applyResponseRedaction("id ata_123 end", r)).toBe("id *** end");
     expect(responseRedactionProblems(r).join("\n")).toContain("決まった型の組");
   });
-  it("M2: JSON の欄の名前が秘密を表すなら、値を伏せる (入れ子の中も・数も)", () => {
+  it("M2: JSON の欄の名前が秘密を表すなら、値 (文字) を伏せる (入れ子の中も。数は再レビューの S1 で伏せないことにした)", () => {
     const body = { access_token: "abc", refresh_token: "def", password: "hunter2", expires_in: 3600, token_type: "bearer", nested: { clientSecret: "x", pin: 1234, apiKey: 42 }, list: [{ secret: "s" }] };
     expect(applyResponseRedaction(body, { preset: "secretLike" })).toEqual({
-      access_token: "[伏せた]", refresh_token: "[伏せた]", password: "[伏せた]", expires_in: 3600, token_type: "[伏せた]",
-      nested: { clientSecret: "[伏せた]", pin: 1234, apiKey: "[伏せた]" }, list: [{ secret: "[伏せた]" }],
+      access_token: "[伏せた]", refresh_token: "[伏せた]", password: "[伏せた]", expires_in: 3600, token_type: "bearer",
+      nested: { clientSecret: "[伏せた]", pin: 1234, apiKey: 42 }, list: [{ secret: "[伏せた]" }],
     });
     // fields で欄を指しても、その欄の名前で伏せる
     expect(applyResponseRedaction({ data: { access_token: "abc", user: "u" } }, { preset: "secretLike", fields: ["data.access_token", "data.user"] })).toEqual({ data: { access_token: "[伏せた]", user: "u" } });
@@ -135,8 +141,8 @@ describe("レビューの指摘 (PR #1676): 秘密が漏れる組み合わせ", 
     const line = '{"id": 12345678901234567890, "html": "\\u003cb\\u003e", "screen": "ok"}';
     expect(redactStreamLine(line, { preset: "secretLike", fields: ["screen"] })).toBe(line);
   });
-  it("S3: 語の中の一部 (monkey=・hotkey=・Tokenizer・Secretary・max_tokens) は伏せない。語としての秘密は伏せる", () => {
-    for (const ok of ["monkey=banana", "hotkey=F5", "Tokenizer loaded", "Secretary of State", "max_tokens: 1024"]) expect(applyResponseRedaction(ok, { preset: "secretLike" }), ok).toBe(ok);
+  it("S3 (再レビューで方針を変えた): 語の中の一部 (monkey=・hotkey=・Tokenizer・Secretary・max_tokens) は、harbor も伏せるので伏せる (限り: 誤検知)。語としての秘密も伏せる", () => {
+    for (const fp of ["monkey=banana", "hotkey=F5", "Tokenizer loaded", "Secretary of State", "max_tokens: 1024"]) expect(applyResponseRedaction(fp, { preset: "secretLike" }), fp).toBe("[伏せた]");
     for (const ng of ["my_token=1", "API_TOKEN=x", "accessToken: x", "Secret: x", "ssh_key=abcdefgh12", "apiKey: x", "credentials.json"]) expect(applyResponseRedaction(ng, { preset: "secretLike" }), ng).toBe("[伏せた]");
   });
   it("細かい 7: よく知られた鍵 (sk_live_・xapp-・npm_) を伏せる", () => {
@@ -149,7 +155,37 @@ describe("レビューの指摘 (PR #1676): 秘密が漏れる組み合わせ", 
 
 describe("再現の台本 (PR #1676 のレビュー)", () => {
   for (const [label, input, r, want] of PROBE_SECRET) it(`秘密は伏せる: ${label}`, () => { expect(applyResponseRedaction(input, r)).toEqual(want); });
-  for (const line of PROBE_FP) it(`誤検知の候補は伏せない: ${line}`, () => { expect(applyResponseRedaction(line, { preset: "secretLike" })).toBe(line); });
+  for (const line of PROBE_FP) it(`誤検知の候補は伏せない (harbor も伏せない): ${line}`, () => { expect(harborMaskSecretLines(line)).toBe(line); expect(applyResponseRedaction(line, { preset: "secretLike" })).toBe(line); });
+  for (const line of PROBE_FP_HARBOR_MASKS) it(`誤検知の候補でも、harbor が伏せるので伏せる: ${line}`, () => {
+    expect(harborMaskSecretLines(line)).toBe("[伏せた]");
+    expect(applyResponseRedaction(line, { preset: "secretLike" })).toBe("[伏せた]");
+  });
   for (const line of PROBE_KNOWN_MISS) it(`知られている伏せ漏れ (仕様書の「限り」): ${line}`, () => { expect(applyResponseRedaction(line, { preset: "secretLike" })).toBe(line); });
   for (const [line, r] of PROBE_STREAM) it(`流しの行は伏せる所が無ければ元のまま: ${line}`, () => { expect(redactStreamLine(line, r)).toBe(line); });
+});
+
+describe("再レビュー (55e9f11c) の指摘", () => {
+  it("S1: 欄の名前は、最後の語が秘密を表すときだけ値を伏せる。数・真偽は伏せない", () => {
+    const body = {
+      authorization_endpoint: "https://idp/authorize", token_endpoint: "https://idp/oauth2/issue", tokenCount: 5, passwordPolicy: { minLength: 8 }, secretSanta: "bob", accessKeyId: "id-1", token_type: "Bearer", expires_at: "2026-12-11",
+      access_token: "a1", refresh_token: "r1", password: "p", nested: { clientSecret: "x", apiKey: 42, api_key: "k", privateKey: "pk" }, tokens: ["t1", 3],
+    };
+    expect(applyResponseRedaction(body, { preset: "secretLike" })).toEqual({
+      authorization_endpoint: "https://idp/authorize", token_endpoint: "https://idp/oauth2/issue", tokenCount: 5, passwordPolicy: { minLength: 8 }, secretSanta: "bob", accessKeyId: "id-1", token_type: "Bearer", expires_at: "2026-12-11",
+      access_token: "[伏せた]", refresh_token: "[伏せた]", password: "[伏せた]", nested: { clientSecret: "[伏せた]", apiKey: 42, api_key: "[伏せた]", privateKey: "[伏せた]" }, tokens: ["[伏せた]", 3],
+    });
+  });
+  it("細かい 3: Cookie・Set-Cookie は値の全体を伏せる (名前も値も残さない)。改行の無い Authorization Basic も伏せる", () => {
+    const P: ResponseRedaction = { preset: "secretLike" };
+    for (const l of ["Cookie: sid=abc123; theme=dark", "Set-Cookie: sid=abc123; Path=/; HttpOnly", "set-cookie:sid=1", "> cookie: a=b", "Authorization Basic dXNlcjpwYXNzd29yZA=="]) expect(applyResponseRedaction(l, P), l).toBe("[伏せた]");
+    // scope: match でも、preset に合う行は丸ごと
+    expect(applyResponseRedaction("Set-Cookie: sid=abc123", { preset: "secretLike", scope: "match" })).toBe("[伏せた]");
+    // JSON の欄の名前が Cookie・Set-Cookie なら値の全体
+    expect(applyResponseRedaction({ headers: { Cookie: "sid=abc; theme=dark", "Set-Cookie": ["sid=abc; Path=/", "x=y"] } }, P)).toEqual({ headers: { Cookie: "[伏せた]", "Set-Cookie": ["[伏せた]", "[伏せた]"] } });
+    // Cookie の語を含むだけの行は伏せない
+    expect(applyResponseRedaction("cookie policy updated", P)).toBe("cookie policy updated");
+  });
+  it("細かい 1: 道の形でない欄だけのときは、何も伏せない (本体全体を見に行かない)", () => {
+    expect(applyResponseRedaction({ a: "token=x" }, { preset: "secretLike", fields: ["a-b"] })).toEqual({ a: "token=x" });
+  });
 });

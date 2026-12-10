@@ -5,7 +5,18 @@ import type { ResponseRedaction } from "../responseRedaction.js";
 
 // 秘密は伏せる・誤検知の候補は伏せない・流しの行は元のまま
 export const PROBE_SECRET: Array<[string, unknown, ResponseRedaction, unknown]> = [
-  ["oauth", { access_token: "a1b2c3d4e5f6g7h8i9j0", token_type: "Bearer", refresh_token: "zzz111yyy222" }, { preset: "secretLike" }, { access_token: "[伏せた]", token_type: "[伏せた]", refresh_token: "[伏せた]" }],
+  ["oauth", { access_token: "a1b2c3d4e5f6g7h8i9j0", token_type: "Bearer", refresh_token: "zzz111yyy222" }, { preset: "secretLike" }, { access_token: "[伏せた]", token_type: "Bearer", refresh_token: "[伏せた]" }],
+  // 再レビュー (55e9f11c) の M1: harbor が伏せる大文字の続く名前など
+  ["PGPASSWORD", "PGPASSWORD=hunter2", { preset: "secretLike" }, "[伏せた]"],
+  ["DBPASSWORD", "DBPASSWORD=hunter2", { preset: "secretLike" }, "[伏せた]"],
+  ["AUTHTOKEN", "AUTHTOKEN=abc123", { preset: "secretLike" }, "[伏せた]"],
+  ["SLACKTOKEN", "export SLACKTOKEN=xoxp", { preset: "secretLike" }, "[伏せた]"],
+  ["GITHUB_TOKENS", "GITHUB_TOKENS=abc", { preset: "secretLike" }, "[伏せた]"],
+  ["PassWord", "PassWord: hunter2", { preset: "secretLike" }, "[伏せた]"],
+  ["KEY= short", "KEY=hunter2", { preset: "secretLike" }, "[伏せた]"],
+  // 再レビューの細かい 3: Cookie・Set-Cookie は値の全体
+  ["cookie", "Cookie: sid=abc123; theme=dark", { preset: "secretLike" }, "[伏せた]"],
+  ["set-cookie", "Set-Cookie: sid=abc123; Path=/", { preset: "secretLike" }, "[伏せた]"],
   ["pwd", { password: "hunter2hunter2" }, { preset: "secretLike" }, { password: "[伏せた]" }],
   ["match-preset", "password=hunter2hunter2", { preset: "secretLike", scope: "match" }, "[伏せた]"],
   ["match-bearer", "Authorization: Bearer abcdefghijklmn123", { preset: "secretLike", scope: "match" }, "[伏せた]"],
@@ -18,7 +29,10 @@ export const PROBE_SECRET: Array<[string, unknown, ResponseRedaction, unknown]> 
   ["osc term", "\x1b]0;sk-abcdefghijklmnopqrstu\x07 hello", { preset: "secretLike", terminal: true }, " hello"],
   ["CR mid", "progress 10%\rtoken=abc", { preset: "secretLike" }, "[伏せた]"],
 ];
-export const PROBE_FP = ["max_tokens: 1024", "Tokenizer loaded", "Secretary of State", "Authorization required", "keyboard key=Enter", "monkey=banana", "uuid 123e4567-e89b-12d3-a456-426614174000", "sha 3F786850E387550FDAB836ED7E6DC881DE23001B"];
+// 誤検知の候補のうち、伏せないもの
+export const PROBE_FP = ["Authorization required", "uuid 123e4567-e89b-12d3-a456-426614174000", "cookie policy updated"];
+// 誤検知の候補のうち、harbor の maskSecretLines が伏せるので preset も伏せるもの (harbor ⊆ preset を守るため。仕様書の「限り (誤検知)」)
+export const PROBE_FP_HARBOR_MASKS = ["max_tokens: 1024", "Tokenizer loaded", "Secretary of State", "keyboard key=Enter", "monkey=banana", "sha 3F786850E387550FDAB836ED7E6DC881DE23001B"];
 // 32 桁の 16 進は、ハッシュと見分けられないので伏せない (仕様書の「限り」)
 export const PROBE_KNOWN_MISS = ["f3a9c2b1d4e5f60718293a4b5c6d7e8f"];
 export const PROBE_STREAM: Array<[string, ResponseRedaction]> = [
