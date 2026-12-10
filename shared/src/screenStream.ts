@@ -98,6 +98,8 @@ export function responseStreamProblems(stream: unknown, contentType?: string, ac
     else for (const [k, v] of Object.entries(relay.query)) {
       if (!QUERY_NAME.test(k)) out.push(`上流の問い合わせの名前「${k}」は、英数字と _ . - にしてください`);
       if (typeof v !== "string" || !v.trim()) out.push(`上流の問い合わせ「${k}」の値 (式) がありません`);
+      // 値は式なので、引用符の無い文字 (tail など) は変数の名前と読まれる。文字の定数なら 'tail' と書く
+      else if (/^[A-Za-z_][A-Za-z0-9_-]*$/.test(v.trim()) && !["true", "false", "null"].includes(v.trim())) out.push(`上流の問い合わせ「${k}」の値「${v}」は式として読まれます。文字の定数なら '${v.trim()}' と引用符で囲んでください`);
     }
   }
   if (stream.sources !== undefined) {
@@ -136,7 +138,7 @@ export function responseStreamProblems(stream: unknown, contentType?: string, ac
 /** 点検に渡す処理フローの最小の形 */
 export interface StreamFlowLike {
   meta: { id: string };
-  actions?: Array<{ id?: string; httpRoute?: { path?: string }; responses?: Array<{ stream?: unknown }> }>;
+  actions?: Array<{ id?: string; httpRoute?: { path?: string }; inputs?: Array<{ name?: string }>; responses?: Array<{ stream?: unknown }> }>;
 }
 
 export interface ScreenStreamCheckOptions {
@@ -144,6 +146,8 @@ export interface ScreenStreamCheckOptions {
   hasRefreshInterval: boolean;
   /** 画面の経路 (アクションの経路の `:名前` を埋められるかを見る) */
   screenPath?: string;
+  /** 画面項目の ID (問い合わせの @item.<ID> を照らす。省くと置き換え先の集合で照らす) */
+  itemIds?: ReadonlySet<string>;
 }
 
 /** 応答の流しで流す出来事の名前 (アクションの流しの応答から。events を書いていなければ null = 照合しない) */
@@ -161,7 +165,8 @@ function streamEventsOf(action: { responses?: Array<{ stream?: unknown }> }): Se
  * @param targets 置き換える先として使える ID (画面項目の ID と部品の ID)。部品の差し込み口は「部品の ID.差し込み口の ID」で書けて、部品の ID で照らす
  */
 export function screenStreamProblems(stream: unknown, flows: readonly StreamFlowLike[], targets: ReadonlySet<string>, opts: ScreenStreamCheckOptions): Array<{ severity: "error" | "warning" | "info"; message: string }> {
-  const { hasRefreshInterval, screenPath } = opts;
+  const { hasRefreshInterval, screenPath, itemIds } = opts;
+  let actionInputs: Set<string> | null = null;
   const out: Array<{ severity: "error" | "warning" | "info"; message: string }> = [];
   if (!isRecord(stream)) return [{ severity: "error", message: "画面の流し (stream) の形が誤っています" }];
   const flowId = typeof stream.processFlowId === "string" ? stream.processFlowId : "";
@@ -177,6 +182,7 @@ export function screenStreamProblems(stream: unknown, flows: readonly StreamFlow
     else if (!(action.responses ?? []).some((r) => isRecord(r.stream))) out.push({ severity: "warning", message: `処理フロー「${flowId}」のアクション「${actionId}」に、流し (stream) の応答がありません (画面の流し)` });
     else {
       events = streamEventsOf(action);
+      if (Array.isArray(action.inputs)) actionInputs = new Set(action.inputs.map((x) => (x && typeof x.name === "string" ? x.name : "")).filter(Boolean));
       const path = action.httpRoute?.path;
       if (typeof path !== "string" || !path.trim()) out.push({ severity: "warning", message: `処理フロー「${flowId}」のアクション「${actionId}」に経路 (httpRoute) がありません。画面がつなぐ道を決められません (画面の流し)` });
       else if (screenPath !== undefined) {
@@ -211,12 +217,13 @@ export function screenStreamProblems(stream: unknown, flows: readonly StreamFlow
       const routeNames = screenPath !== undefined ? new Set(routeParams(screenPath)) : null;
       for (const [k, v] of Object.entries(stream.query)) {
         if (!QUERY_NAME.test(k)) out.push({ severity: "error", message: `画面の流しの問い合わせの名前「${k}」は、英数字と _ . - にしてください` });
+        else if (actionInputs && !actionInputs.has(k)) out.push({ severity: "warning", message: `画面の流しの問い合わせ「${k}」を、つなぐアクションの入力 (inputs) が受け取りません` });
         if (typeof v !== "string" || !v.trim()) { out.push({ severity: "error", message: `画面の流しの問い合わせ「${k}」の値がありません` }); continue; }
         if (!v.startsWith("@")) continue;
         const route = /^@route\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(v);
         const item = /^@item\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(v);
         if (route) { if (routeNames && !routeNames.has(route[1])) out.push({ severity: "warning", message: `画面の流しの問い合わせ「${k}」の ${v} が、画面の経路 (${screenPath || "なし"}) にありません` }); }
-        else if (item) { if (!targets.has(item[1])) out.push({ severity: "warning", message: `画面の流しの問い合わせ「${k}」の ${v} の画面項目がありません` }); }
+        else if (item) { if (!(itemIds ?? targets).has(item[1])) out.push({ severity: "warning", message: `画面の流しの問い合わせ「${k}」の ${v} の画面項目がありません` }); }
         else out.push({ severity: "error", message: `画面の流しの問い合わせ「${k}」の値「${v}」は使えません (定数・@route.<名前>・@item.<画面項目> のどれか)` });
       }
     }

@@ -152,7 +152,8 @@ function SourcesEditor({ sources, tid, onChange }: { sources: ResponseStreamPoll
     <div className="mb-1">
       <span className="form-label small mb-0 d-block">定期的に読む出来事の源 (上流に無い出来事を、表を読んで作る)</span>
       {sources.map((src, i) => (
-        <div key={i} style={{ border: "1px solid var(--hm-border)", borderRadius: 4, padding: 4, marginBottom: 4 }} data-testid={tid(`source-${i}`)}>
+        // 源を消したとき、ほかの源の下書き (中身の表) が隣へ移らないよう、中身から key を作る
+        <div key={`${i}:${sources.length}:${src.event}:${src.tableId}`} style={{ border: "1px solid var(--hm-border)", borderRadius: 4, padding: 4, marginBottom: 4 }} data-testid={tid(`source-${i}`)}>
           <div className="row g-1 mb-1">
             <div className="col-3"><input className="form-control form-control-sm" aria-label={`源 ${i + 1} の出来事`} value={src.event ?? ""} placeholder="例: run" data-testid={tid(`source-event-${i}`)} onChange={(e) => set(i, { event: e.target.value })} /></div>
             <div className="col-3"><input className="form-control form-control-sm" aria-label={`源 ${i + 1} の表`} value={src.tableId ?? ""} placeholder="例: run" data-testid={tid(`source-table-${i}`)} onChange={(e) => set(i, { tableId: e.target.value })} /></div>

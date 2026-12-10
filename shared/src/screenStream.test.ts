@@ -99,3 +99,19 @@ describe("流しの形の足し (#1673)", () => {
     expect(r.stream.query).toEqual({ x: "@item.z", y: "@item.b", z: "1" });
   });
 });
+
+describe("流しの形の足し: レビューの直し (#1673)", () => {
+  const relay = { systemRef: "runner", path: "/p" };
+  it("上流の問い合わせの値が引用符の無い文字なら知らせる (数・true・式・引用符つきは通す)", () => {
+    expect(responseStreamProblems({ relay: { ...relay, query: { a: "300", b: "true", c: "@s.id", d: "'tail'" } } })).toEqual([]);
+    expect(responseStreamProblems({ relay: { ...relay, query: { mode: "tail" } } })[0]).toContain("'tail' と引用符で囲んで");
+  });
+  it("画面の問い合わせの名前が、つなぐアクションの入力に無ければ知らせる。@item は画面項目だけで照らす", () => {
+    const flows = [{ meta: { id: "f" }, actions: [{ id: "s", httpRoute: { path: "/x" }, inputs: [{ name: "ansi" }], responses: [{ stream: { relay } }] }] }];
+    const base = { processFlowId: "f", actionId: "s", on: [{ event: "bye", reload: true }] };
+    const msgs = (st: unknown) => screenStreamProblems(st, flows, new Set(["item1", "node1"]), { hasRefreshInterval: true, itemIds: new Set(["item1"]) }).map((p) => p.message).join("\n");
+    expect(msgs({ ...base, query: { ansi: "1" } })).toBe("");
+    expect(msgs({ ...base, query: { other: "1" } })).toContain("「other」を、つなぐアクションの入力 (inputs) が受け取りません");
+    expect(msgs({ ...base, query: { ansi: "@item.node1" } })).toContain("@item.node1 の画面項目がありません");
+  });
+});

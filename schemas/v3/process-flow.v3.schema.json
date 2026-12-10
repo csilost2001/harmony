@@ -438,7 +438,7 @@
             "path": { "type": "string", "minLength": 1, "description": "上流の流しの道 (外部システムの baseUrl からの相対。例: /rpc/sessions.read)。アクションの経路の :名前 を使える。" },
             "query": {
               "type": "object",
-              "description": "上流につなぐときの問い合わせ (?名前=値) (#1673)。値は式 (処理フローの式の言語)。アクションの工程を流したあとの値 (工程の結果の変数・@inputs・@params) を使える。例: { \"id\": \"@session.id\", \"lines\": \"300\" }",
+              "description": "上流につなぐときの問い合わせ (?名前=値) (#1673)。値は式 (処理フローの式の言語)。アクションの工程を流したあとの値 (工程の結果の変数・@inputs。経路の :名前 も @inputs.<名前>) を使える。文字の定数は 'tail' のように引用符で囲む (数はそのまま)。例: { \"id\": \"@session.id\", \"lines\": \"300\", \"mode\": \"'tail'\" }",
               "additionalProperties": { "type": "string", "minLength": 1 },
               "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$" }
             }
@@ -469,16 +469,16 @@
       "properties": {
         "event": { "type": "string", "minLength": 1, "description": "出す出来事の名前 (SSE の event: の値)。中身の型は context.catalogs.events に書く。" },
         "tableId": { "$ref": "common.v3.schema.json#/$defs/EntityId", "x-ref-kind": "table", "description": "読む表。" },
-        "where": { "type": "string", "minLength": 1, "description": "読む行の条件 (SQL の WHERE の中身)。値には、relay.query と同じく、アクションの工程を流したあとの値 (経路の @params・@inputs・工程の結果の変数) の式を書ける。1 行に絞る。例: id = @run.id" },
+        "where": { "type": "string", "minLength": 1, "description": "読む行の条件 (SQL の WHERE の中身)。値には、relay.query と同じく、アクションの工程を流したあとの値 (@inputs・工程の結果の変数) の式を書ける。生成は式の値を必ずバインド変数にする (文字列で SQL につながない)。1 行に絞る (複数行なら最初の 1 行)。例: id = @run.id" },
         "watchColumns": {
           "type": "array", "minItems": 1, "uniqueItems": true,
-          "description": "変わったかを見る列 (列の id か物理名)。この組が前に読んだときと違えば出来事を出す。つないだ直後の 1 回目も出す。",
+          "description": "変わったかを見る列 (列の id か物理名。id を先に探す)。この組が前に読んだときと違えば出来事を出す。つないだ直後の 1 回目も出す。",
           "items": { "type": "string", "minLength": 1 }
         },
         "intervalSeconds": { "type": "integer", "minimum": 1, "description": "読む間隔 (秒)。" },
         "payload": {
           "type": "object",
-          "description": "出来事の中身 (名前 → 列の id か物理名)。列の値をそのまま出す (日時は ISO 8601 の文字列)。省くと watchColumns の列を、列の名前で出す。",
+          "description": "出来事の中身 (名前 → 列の id か物理名)。列の値をそのまま出す (日時は ISO 8601 の文字列)。省くと watchColumns の列を、列の物理名を名前にして出す。",
           "additionalProperties": { "type": "string", "minLength": 1 }
         },
         "closeOnChange": {

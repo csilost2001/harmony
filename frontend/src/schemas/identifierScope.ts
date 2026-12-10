@@ -296,6 +296,38 @@ export function checkIdentifierScopes(
       stepIndex,
       issues,
     );
+
+    // 流しの応答の式 (#1673): 上流の問い合わせの値と、定期的に読む源の where。工程を流したあとの値 (工程の結果の変数) まで使える
+    (action.responses ?? []).forEach((r, ri) => {
+      const st = (r as { stream?: unknown }).stream;
+      if (!st || typeof st !== "object") return;
+      const s = st as { relay?: { query?: unknown }; sources?: unknown };
+      const exprs: Array<{ src: string; path: string }> = [];
+      const q = s.relay?.query;
+      if (q && typeof q === "object" && !Array.isArray(q)) {
+        for (const [k, v] of Object.entries(q as Record<string, unknown>)) if (typeof v === "string") exprs.push({ src: v, path: `actions[${ai}].responses[${ri}].stream.relay.query.${k}` });
+      }
+      if (Array.isArray(s.sources)) s.sources.forEach((src, si) => {
+        const w = (src as { where?: unknown } | null)?.where;
+        if (typeof w === "string") exprs.push({ src: w, path: `actions[${ai}].responses[${ri}].stream.sources[${si}].where` });
+      });
+      for (const { src, path } of exprs) {
+        for (const { root, path: refPath, bracket } of extractReferences(src)) {
+          if (root === "env") {
+            const [key, sub] = refPath;
+            if (!(key && !sub && envVarNames.has(key))) issues.push({ path, code: "UNKNOWN_IDENTIFIER", identifier: ["env", ...refPath].join("."), message: `@env.${refPath.join(".")} が envVars catalog (project + flow merged) で宣言されていません` });
+            continue;
+          }
+          if (root === "identity") {
+            const message = identityProblem(refPath, bracket);
+            if (message) issues.push({ path, code: "UNKNOWN_IDENTIFIER", identifier: ["identity", ...refPath].join("."), message });
+            continue;
+          }
+          if (root === "var" || BUILTIN_AMBIENTS.has(root)) continue;
+          if (!knownInAction.has(root)) issues.push({ path, code: "UNKNOWN_IDENTIFIER", identifier: root, message: `@${root} が、このアクションの入力・工程の結果の変数・ambientVariables のどれにもありません (流しの応答の式)` });
+        }
+      }
+    });
   });
 
   return issues;
