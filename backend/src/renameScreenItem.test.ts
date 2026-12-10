@@ -381,6 +381,17 @@ describe("renameScreenItemId — layout / 独自部品", () => {
     expect(node.args).toEqual({ who: "loginId", caption: "userName" }); // 文言の「userName」はそのまま
   });
 
+  it("画面の流しの置き換え先 (target) も新しい ID に付け替える (#1635 の 2 段目)", async () => {
+    store.entities[SCREEN_ID] = {
+      id: SCREEN_ID,
+      stream: { processFlowId: "f", actionId: "a", on: [{ event: "run", set: [{ target: "userName", from: "$.name" }, { target: "password", from: "$.x" }] }] },
+    };
+    const res = await renameScreenItemId(SCREEN_ID, "userName", "loginId", TEST_ROOT);
+    expect(res.layoutUpdated).toBe(true);
+    const st = (store.entities[SCREEN_ID] as { stream: { on: Array<{ set: Array<{ target: string }> }> } }).stream;
+    expect(st.on[0].set.map((x) => x.target)).toEqual(["loginId", "password"]);
+  });
+
   it("layout が無い画面・参照が無い画面では何も書き換えない", async () => {
     store.entities[SCREEN_ID] = { id: SCREEN_ID, layout: { version: 1, nodes: [{ id: "t", type: "text", props: { text: "userName" } }] } };
     const before = JSON.stringify(store.entities[SCREEN_ID]);

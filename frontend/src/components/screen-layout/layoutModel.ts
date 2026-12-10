@@ -16,6 +16,8 @@ import type { FieldType } from "../../types/v3/common";
 export interface LayoutDoc {
   items: ScreenItem[];
   layout?: ScreenLayout;
+  /** 画面の流し (#1635 の 2 段目)。部品・項目の改名で置き換え先を追従させるために通す (画面の文書だけ。null は取り除いた印) */
+  stream?: unknown;
 }
 
 /** 新規画面・空の画面のレイアウト */

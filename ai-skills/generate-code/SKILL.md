@@ -448,10 +448,13 @@ if (updated[1] !== 1) {
 
 1. アクションの工程 (役の確かめ・対象の読み込み・見つからなければ 404 など) は、ふだんどおり生成する。最後の応答の代わりに流しを始める
 2. 上流 `relay.systemRef` (外部システムの目録の baseUrl と認証) の `relay.path` に SSE でつなぐ。道の `:名前` は、アクションの経路の同じ名前の値で埋める
-3. 上流から届いた出来事を、行ごとに `lineFilter` の手書きの関数に通してから、画面へ流す。関数は `import { <export> } from '<module からの相対の道>'` (`export` が無ければ default import)。**関数のファイルは作らない・上書きしない**。無ければ最終レポートに「手書きの関数 <module> を用意すること」と挙げる。生成の記録 (Step 5.8) にも載せない
-   - 関数の形: `(line: string, ctx: { event?: string }) => string | null`。`null` を返した行は流さない
-4. `events` があれば、その名前の出来事だけを流す。中身の型は `context.catalogs.events` の `payload`
-5. `heartbeatSeconds` ごとに ping (`: ping` のコメント行) を送る。`maxDurationSeconds` が来たら閉じる (画面がつなぎ直す)。どちらも、書いていなければ作らない
+3. 上流から届いた出来事を、`lineFilter` の手書きの関数に通してから、画面へ流す。関数は `import { <export> } from '<module からの相対の道>'` (`export` が無ければ default import)。**関数のファイルは作らない・上書きしない**。無ければ最終レポートに「手書きの関数 <module> を用意すること」と挙げる。生成の記録 (Step 5.8) にも載せない
+   - 「行」は、SSE の 1 つの出来事の `data:` の行 1 本ずつ (`data:` を除いた中身の文字)。`event:` / `id:` / コメントの行は関数に通さない
+   - 関数の形: `(line: string, ctx: { event: string }) => string | null`。`ctx.event` は、その行が属する出来事の名前 (`event:` が無ければ `message`)。出来事は空行までまとめてから、`data:` の行ごとに関数を呼ぶ
+   - `null` を返した行は流さない。出来事の `data:` の行がすべて `null` になったら、その出来事ごと流さない
+4. `events` があれば、その名前の出来事だけを流す
+   - **出来事の中身** = SSE の `data` (複数行なら改行でつないだもの) を JSON として読んだもの。中身の型は `context.catalogs.events.<名前>.payload` (JSON Schema) で、中継はこの中身を包み直さない (画面の `from` の `$` は、この中身そのもの)
+5. `heartbeatSeconds` ごとに ping (`: ping` のコメント行) を送る。`maxDurationSeconds` が来たら、閉じる前に `event: bye` / `data: {"reason":"timeout"}` を送ってから閉じる (画面は `bye` の `reason` が `timeout` ならすぐつなぎ直す)。どちらも、書いていなければ作らない
 6. 流しを始める前に上流につなげなければ、502 を返す (画面は間隔の読み直しに戻る)。始めたあとで上流が切れたら、流しを閉じる
 7. 画面の側が切れたら、上流のつながりも閉じる (つなぎっぱなしにしない)
 
@@ -1250,14 +1253,19 @@ generated code に `@this/@self` の文字列を **残さない**。展開ルー
 
 - つなぐ道は、そのアクションの `httpRoute.path`。`:名前` は、画面の経路の同じ名前の値で埋める
 - `on[]` の出来事ごとに:
-  - `set[]`: 出来事の中身 (JSON) の `from` (`$` で始まる道。`$.payload.text` なら中身の `payload.text`) を、`target` の値に置き換える。`target` が画面項目ならその項目の表示の値、部品 (手書きの部品を含む) ならその部品に渡す値
+  - `set[]`: 出来事の中身 (SSE の `data` を JSON として読んだもの。`$` がこの中身そのもの) の `from` (`$.text` なら中身の `text`) を、`target` の値に置き換える
+    - `target` が画面項目の ID: その項目の表示の値
+    - `target` が「部品の ID.差し込み口の ID」(独自部品・手書きの部品): その部品の、その差し込み口の値 (手書きの部品なら `<X {...args} />` の、その名前の prop)
+    - `target` が部品の ID だけ: その部品の `value` (手書きの部品なら `value` の prop)
   - `reload: true`: 画面を開いたときに読む値を、もう一度読む (「読み直しの間隔」と同じ読み方)
 - つながらない・切れたとき (`fallback`):
   - `useRefreshInterval` が false でなく、画面に `refreshIntervalSeconds` があれば、つながっていない間は間隔の読み直しをする。つながったら読み直しを止める
   - `retryAfterSeconds` (省くと 60 秒) あとに、つなぎ直す。相手が時間で閉じた (`maxDurationSeconds`) ときは、すぐにつなぎ直してよい
+- つなぎ直しの見分け: 相手が時間で閉じるときは、閉じる前に `bye` (`reason: "timeout"`) が届く。それを受けたらすぐにつなぎ直す。`bye` 無しで切れた (`error`) ときは、`retryAfterSeconds` 待ってからつなぎ直す (`EventSource` の自動のつなぎ直しは使わず、`close()` してから作り直す)
+- 認証: 同じ origin のセッションの cookie で守る画面は `EventSource` (`withCredentials` は別 origin のときだけ)。techStack の認証がヘッダのトークン (`Authorization`) なら、`EventSource` はヘッダを送れないので、`fetch` の本文を読んで SSE を自分で区切る (`text/event-stream` の行を `event:` / `data:` / 空行で分ける)。トークンを問い合わせの文字列 (`?token=`) に載せない (記録に残るため)
 - 画面が見えていない間は、つながりを閉じる。見えたら、1 回読み直してからつなぐ
 - 利用者が入力している値は、置き換えない
-- React / Next: Client Component の `useEffect` で `EventSource` を作り、`addEventListener(<event>, …)` で状態を置き換える。離れたら `close()`
+- React / Next: Client Component の `useEffect` で `EventSource` (トークンの認証なら fetch で読む) を作り、`addEventListener(<event>, …)` で状態を置き換える。離れたら `close()`
 - Thymeleaf: 画面の JS で `EventSource` を作り、置き換える先の要素 (`data-item-id` / `id`) の中身を書き換える。`reload` は、読み直しの間隔と同じ断片の差し替え
 
 ### layout (業務部品の木) → 画面構造 (layout がある画面ではこちらが一次情報)

@@ -133,7 +133,7 @@ export async function buildGenerationBrief(root: string, args: { processFlowId?:
     const sheet = deriveTestViewpointSheet({ ...testCtx, screens: [screen], flows: [] });
     const cases = sheet.screens.flatMap((s) => s.cases);
     out.push(`# 生成の指示書: ${screen.name ?? screen.id} (画面 \`${screen.id}\`)`, "");
-    out.push("## 何を作るか", "", `${screen.description ?? "(説明なし)"}`, "", `- 経路: ${screen.path ?? "(未設定)"} / 種類: ${screen.kind ?? "?"}${screen.auth ? ` / 認証: ${screen.auth}` : ""}${screen.permissions?.length ? ` / 必要な権限: ${screen.permissions.join(", ")}` : ""}`, ...(isRefreshInterval(screen.refreshIntervalSeconds) ? [`- 読み直し: 画面を開いている間、${screen.refreshIntervalSeconds} 秒ごとに表示する値を読み直す (見えない間は止める・入力中の値は消さない。手順書 Step 3-B「読み直しの間隔」)`] : []), ...(isRecord(screen.stream) ? [`- 流し: 処理フロー \`${screen.stream.processFlowId}\` のアクション \`${screen.stream.actionId}\` の流し (SSE) につなぎ、出来事ごとに描き直す (手順書 Step 3-B「画面の流し」):`, "```json", JSON.stringify(screen.stream, null, 2), "```"] : []), "");
+    out.push("## 何を作るか", "", `${screen.description ?? "(説明なし)"}`, "", `- 経路: ${screen.path ?? "(未設定)"} / 種類: ${screen.kind ?? "?"}${screen.auth ? ` / 認証: ${screen.auth}` : ""}${screen.permissions?.length ? ` / 必要な権限: ${screen.permissions.join(", ")}` : ""}`, ...(isRefreshInterval(screen.refreshIntervalSeconds) ? [`- 読み直し: 画面を開いている間、${screen.refreshIntervalSeconds} 秒ごとに表示する値を読み直す (見えない間は止める・入力中の値は消さない。手順書 Step 3-B「読み直しの間隔」)`] : []), ...(isRecord(screen.stream) ? [`- 流し: 処理フロー \`${screen.stream.processFlowId}\` のアクション \`${screen.stream.actionId}\`${streamRoute(input.flows, screen.stream)} の流し (SSE) につなぎ、出来事ごとに描き直す (手順書 Step 3-B「画面の流し」):`, "```json", JSON.stringify(screen.stream, null, 2), "```"] : []), "");
     out.push("## 技術スタック", "", techStack ? techStackBlock(techStack) : "(未設定)", "");
     const it = more(screen.items ?? [], MAX_ITEMS);
     out.push("## 画面項目", "", it.shown.length ? it.shown.map(itemLine).join("\n") : "(項目なし)", ...(it.extra ? [`\n(ほか ${it.extra} 件)`] : []), "");
@@ -165,4 +165,11 @@ function streamLines(responses: unknown): string[] {
     out.push(`  - 応答 \`${String(r.id)}\` は流し (SSE): 上流 ${relay} を中継${filter}${ev}${st.heartbeatSeconds ? ` / ping ${st.heartbeatSeconds} 秒ごと` : ""}${st.maxDurationSeconds ? ` / ${st.maxDurationSeconds} 秒で閉じる` : ""} (手順書 Step 3-A「流しの応答」)`);
   }
   return out;
+}
+
+/** 画面の流しがつなぐアクションの経路 (指示書に添える。処理フローを読み直さずに済むように) */
+function streamRoute(flows: readonly DocFlow[], stream: { processFlowId?: string; actionId?: string }): string {
+  const flow = flows.find((f) => f.meta.id === stream.processFlowId);
+  const action = Array.isArray(flow?.actions) ? flow!.actions.find((a) => isRecord(a) && a.id === stream.actionId) : undefined;
+  return action?.httpRoute?.path ? ` (\`${action.httpRoute.method ?? "GET"} ${action.httpRoute.path}\`)` : " (経路なし)";
 }

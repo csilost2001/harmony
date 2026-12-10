@@ -269,7 +269,7 @@ function responseStreamsHtml(responses: ReadonlyArray<{ id: string; stream?: Res
 }
 
 /** 画面の流しと、出来事ごとの描き直し */
-function screenStreamHtml(stream: ScreenStream | undefined): string {
+function screenStreamHtml(stream: ScreenStream | undefined, flowIds: ReadonlySet<string>): string {
   if (!isPlainObject(stream)) return "";
   const st = stream!;
   const on = Array.isArray(st.on) ? st.on : [];
@@ -281,7 +281,7 @@ function screenStreamHtml(stream: ScreenStream | undefined): string {
   const fb = st.fallback;
   const fallback = `つながっていない間は${fb?.useRefreshInterval === false ? "読み直さない" : "間隔の読み直し"}・${fb?.retryAfterSeconds ?? 60} 秒後につなぎ直す`;
   return `<h4 class="hd-sub">流し (SSE)<small>${esc(fallback)}</small></h4>
-      <p class="hd-desc">処理フロー <a href="#${anchor("flow", st.processFlowId)}">${esc(st.processFlowId)}</a> のアクション <code>${esc(st.actionId)}</code> の流しにつなぐ。</p>
+      <p class="hd-desc">処理フロー ${flowIds.has(st.processFlowId) ? `<a href="#${anchor("flow", st.processFlowId)}">${esc(st.processFlowId)}</a>` : `<code>${esc(st.processFlowId)}</code> (ありません)`} のアクション <code>${esc(st.actionId)}</code> の流しにつなぐ。</p>
       ${table(["出来事", "置き換える値 (先 ← 中身)", "読み直し"], rows)}`;
 }
 
@@ -501,6 +501,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
     const relFlows = input.flows.filter((f) => f.meta.screenId === s.id || items.some((it) => (it.events ?? []).some((e) => e.handlerFlowId === f.meta.id)));
     const defs = input.layoutComponents ?? [];
     const screenIdSet = new Set(input.screens.map((x) => x.id));
+    const flowIdSet = new Set(input.flows.map((x) => x.meta.id));
     const expandedNodes = s.layout ? (expandLayout(s.layout.nodes, defs).nodes as LayoutNode[]) : [];
     const layoutIssues = validateLayoutWithComponents(s.layout, items, defs, screenIdSet);
     for (const li of layoutIssues.filter((x) => x.severity !== "info")) issues.push({ severity: li.severity, section: `画面 ${s.name ?? s.id}`, message: li.message, ref: { kind: "screen", id: s.id } });
@@ -515,7 +516,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
     sec(anchor("screen", s.id), `${s.name ?? s.id}`, 2, `
       ${infoGrid([["画面 ID", `<code>${esc(s.id)}</code>`], ["種別", esc(s.purpose === "gadget" ? "部品画面" : s.kind ?? "")], ["URL", `<code>${esc(s.path ?? "")}</code>`], ["認証", esc(s.auth ?? "")], ...(typeof s.refreshIntervalSeconds === "number" && Number.isInteger(s.refreshIntervalSeconds) && s.refreshIntervalSeconds >= 1 ? [["読み直し", esc(`${s.refreshIntervalSeconds} 秒ごと (画面が見えている間)`)] as [string, string]] : []), ["成熟度", esc(MATURITY[s.maturity ?? ""] ?? s.maturity ?? "")], ["関連処理", relFlows.map((f) => `<a href="#${anchor("flow", f.meta.id)}">${esc(f.meta.name ?? f.meta.id)}</a>`).join("、")]])}
       ${s.description ? `<p class="hd-desc">${prose(s.description)}</p>` : ""}
-      ${screenStreamHtml(s.stream)}
+      ${screenStreamHtml(s.stream, flowIdSet)}
       <h4 class="hd-sub">画面レイアウト${s.layout ? `<small>部品 ${partsCount}</small>` : ""}</h4>
       ${layoutToHtml(s.layout, items, defs)}
       <h4 class="hd-sub">項目定義<small>${items.length} 件</small></h4>

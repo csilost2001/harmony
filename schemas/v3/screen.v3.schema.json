@@ -131,8 +131,8 @@
                   "required": ["target", "from"],
                   "additionalProperties": false,
                   "properties": {
-                    "target": { "type": "string", "minLength": 1, "description": "置き換える先。画面項目の ID か、部品の ID (手書きの部品なら、その部品に渡す値)。" },
-                    "from": { "type": "string", "pattern": "^\\$", "description": "出来事の中身のどこを使うか ($ で始まる道。例: $.payload.text)。" }
+                    "target": { "type": "string", "minLength": 1, "description": "置き換える先。画面項目の ID (表示の値) / 「部品の ID.差し込み口の ID」(独自部品・手書きの部品のその差し込み口) / 部品の ID だけ (その部品の value)。" },
+                    "from": { "type": "string", "pattern": "^\\$", "description": "出来事の中身 (SSE の data を JSON として読んだもの。$ がその中身) のどこを使うか ($ で始まる道。例: $.status)。" }
                   }
                 }
               },

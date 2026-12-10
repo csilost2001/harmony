@@ -60,7 +60,11 @@ export function checkIntegrity(input: DesignDocInput): DocIssue[] {
       // 流しの応答 (#1635 の 2 段目)
       for (const r of a.responses ?? []) {
         if (r.stream === undefined) continue;
-        for (const m of responseStreamProblems(r.stream, r.contentType)) warn(sec, `アクション ${a.id ?? "?"} の応答 ${r.id}: ${m}`, ref);
+        for (const m of responseStreamProblems(r.stream, r.contentType, a.httpRoute?.path)) warn(sec, `アクション ${a.id ?? "?"} の応答 ${r.id}: ${m}`, ref);
+        // 流す出来事の中身の型は、出来事のカタログに書く
+        const catalog = f.context?.catalogs?.events ?? {};
+        const evs = isRecord(r.stream) && Array.isArray(r.stream.events) ? r.stream.events.filter((e): e is string => typeof e === "string") : [];
+        for (const e of evs) if (!(e in catalog)) out.push({ severity: "info", section: sec, message: `アクション ${a.id ?? "?"} の応答 ${r.id}: 流す出来事「${e}」の中身の型が、出来事のカタログ (context.catalogs.events) にありません`, ref });
       }
       const ids = new Map<string, number>();
       const responseIds = new Set((a.responses ?? []).map((r) => r.id));
@@ -164,7 +168,7 @@ export function checkIntegrity(input: DesignDocInput): DocIssue[] {
     seen(s.stream, "processFlowId");
     const targets = new Set<string>((s.items ?? []).map((it) => it.id));
     if (s.layout) walkLayout(s.layout.nodes, (n) => { targets.add(n.id); });
-    for (const p of screenStreamProblems(s.stream, input.flows, targets, typeof s.refreshIntervalSeconds === "number")) {
+    for (const p of screenStreamProblems(s.stream, input.flows, targets, { hasRefreshInterval: typeof s.refreshIntervalSeconds === "number", screenPath: s.path ?? "" })) {
       out.push({ severity: p.severity, section: `画面 ${s.name ?? s.id}`, message: p.message, ref: { kind: "screen", id: s.id } });
     }
   }

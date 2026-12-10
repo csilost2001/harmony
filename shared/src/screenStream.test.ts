@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { modulePathProblem, responseStreamProblems, screenStreamProblems } from "./screenStream.js";
+import { modulePathProblem, renameStreamTargets, responseStreamProblems, screenStreamProblems } from "./screenStream.js";
 
 describe("応答の流しの点検 (#1635 の 2 段目)", () => {
   const good = { relay: { systemRef: "runner", path: "/rpc/sessions.read" }, lineFilter: { module: "server/src/redact.ts", export: "redact" }, heartbeatSeconds: 15 };
@@ -13,6 +13,8 @@ describe("応答の流しの点検 (#1635 の 2 段目)", () => {
     expect(responseStreamProblems({ ...good, lineFilter: { module: "x.ts", export: "2x" } })[0]).toContain("名前");
     expect(responseStreamProblems({ ...good, maxDurationSeconds: 0 })[0]).toContain("1 以上の整数");
     expect(responseStreamProblems(good, "application/json")[0]).toContain("text/event-stream");
+    expect(responseStreamProblems({ relay: { systemRef: "r", path: "/s/:sid" } }, undefined, "/api/runs/:id")[0]).toContain("「:sid」が、アクションの経路");
+    expect(responseStreamProblems({ relay: { systemRef: "r", path: "/s/:id" } }, undefined, "/api/runs/:id")).toEqual([]);
   });
   it("置き場所: 空・絶対の道・URL・アプリの外", () => {
     expect(modulePathProblem("web/x.ts")).toBeNull();
@@ -21,12 +23,18 @@ describe("応答の流しの点検 (#1635 の 2 段目)", () => {
 });
 
 describe("画面の流しの点検 (#1635 の 2 段目)", () => {
-  const flows = [{ meta: { id: "f" }, actions: [{ id: "s", responses: [{ stream: { relay: { systemRef: "r", path: "/p" }, events: ["screen", "run", "bye"] } }] }, { id: "plain", responses: [{}] }] }];
+  const flows = [{ meta: { id: "f" }, actions: [{ id: "s", httpRoute: { path: "/api/runs/:id/stream" }, responses: [{ stream: { relay: { systemRef: "r", path: "/p" }, events: ["screen", "run", "bye"] } }] }, { id: "plain", responses: [{}] }] }];
   const targets = new Set(["console", "runStatus"]);
-  const sev = (stream: unknown, refresh = true) => screenStreamProblems(stream, flows, targets, refresh).map((p) => `${p.severity}:${p.message}`);
+  const sev = (stream: unknown, refresh = true, screenPath = "/runs/:id") => screenStreamProblems(stream, flows, targets, { hasRefreshInterval: refresh, screenPath }).map((p) => `${p.severity}:${p.message}`);
 
   it("正しい形は指摘なし", () => {
-    expect(sev({ processFlowId: "f", actionId: "s", on: [{ event: "screen", set: [{ target: "console", from: "$.payload.text" }] }, { event: "bye", reload: true }] })).toEqual([]);
+    expect(sev({ processFlowId: "f", actionId: "s", on: [{ event: "screen", set: [{ target: "console", from: "$.text" }, { target: "console.text", from: "$.text" }] }, { event: "bye", reload: true }] })).toEqual([]);
+  });
+  it("つなぐ道の :名前 が画面の経路に無い・アクションに経路が無い", () => {
+    const base = { processFlowId: "f", actionId: "s", on: [{ event: "bye", reload: true }] };
+    expect(sev(base, true, "/runs")[0]).toMatch(/^warning:.*「:id」が、画面の経路/);
+    const noRoute = [{ meta: { id: "f" }, actions: [{ id: "s", responses: [{ stream: { relay: { systemRef: "r", path: "/p" } } }] }] }];
+    expect(screenStreamProblems(base, noRoute, targets, { hasRefreshInterval: true }).map((p) => p.message).join()).toContain("経路 (httpRoute) がありません");
   });
   it("処理フロー・アクション・流しの応答が無い", () => {
     expect(sev({ processFlowId: "nope", actionId: "s", on: [{ event: "run", reload: true }] })[0]).toMatch(/^warning:.*処理フロー「nope」がありません/);
@@ -50,5 +58,16 @@ describe("画面の流しの点検 (#1635 の 2 段目)", () => {
     expect(sev(base, false).some((m) => m.startsWith("info:") && m.includes("refreshIntervalSeconds"))).toBe(true);
     expect(sev({ ...base, fallback: { useRefreshInterval: false } }, false)).toEqual([]);
     expect(sev({ ...base, fallback: { retryAfterSeconds: 0 } }).some((m) => m.startsWith("error:"))).toBe(true);
+  });
+});
+
+describe("改名に流しの置き換え先を追従させる (#1635 の 2 段目)", () => {
+  it("ID そのものと「部品の ID.差し込み口」の部品の部分を付け替え、ほかは触らない", () => {
+    const st = { processFlowId: "f", actionId: "s", on: [{ event: "e", set: [{ target: "a", from: "$" }, { target: "a.text", from: "$" }, { target: "b", from: "$" }] }, { event: "x", reload: true }] };
+    const r = renameStreamTargets(st, { a: "z" });
+    expect(r.count).toBe(2);
+    expect(r.stream.on[0].set!.map((x) => x.target)).toEqual(["z", "z.text", "b"]);
+    expect(renameStreamTargets(st, { q: "w" }).stream).toBe(st);
+    expect(renameStreamTargets({ on: "broken" }, { a: "b" }).count).toBe(0);
   });
 });

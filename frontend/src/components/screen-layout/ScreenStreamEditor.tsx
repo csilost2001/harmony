@@ -4,8 +4,8 @@
  * 文字の欄は入力中は下書きを持ち、欄を離れたときに反映する (1 文字ごとに取り消しの履歴を積まない)。
  * 仕様: docs/spec/screen-layout.md §6.2
  */
-import { useEffect, useMemo, useState } from "react";
-import { screenStreamProblems, type ScreenStream, type ScreenStreamOn, type StreamFlowLike } from "@harmony/shared";
+import { useEffect, useId, useMemo, useState } from "react";
+import { normalizeScreenStream, screenStreamProblems, type ScreenStream, type ScreenStreamOn, type StreamFlowLike } from "@harmony/shared";
 import { loadAllProcessFlows } from "../../store/processFlowStore";
 import { reportFailure } from "../../utils/failureToast";
 
@@ -15,30 +15,39 @@ interface Props {
   /** 置き換える先の候補 (画面項目と部品) */
   targets: Array<{ id: string; label: string }>;
   hasRefreshInterval: boolean;
+  /** 画面の経路 (つなぐ道の :名前 を埋められるかの点検に使う) */
+  screenPath?: string;
   onChange: (v: ScreenStream | undefined) => void;
 }
 
 type FlowLite = StreamFlowLike & { meta: { id: string; name?: string }; actions?: Array<{ id?: string; name?: string; responses?: Array<{ stream?: { events?: string[] } }> }> };
 
-const hasStream = (a: NonNullable<FlowLite["actions"]>[number]) => (a.responses ?? []).some((r) => !!r.stream);
+const hasStream = (a: NonNullable<FlowLite["actions"]>[number]) => Array.isArray(a?.responses) && a.responses.some((r) => !!r?.stream);
+const actionsOf = (f: FlowLite | undefined) => (Array.isArray(f?.actions) ? f!.actions : []);
 
-export function ScreenStreamEditor({ value, editable, targets, hasRefreshInterval, onChange }: Props) {
+export function ScreenStreamEditor({ value: rawValue, editable, targets, hasRefreshInterval, screenPath, onChange }: Props) {
+  const uid = useId();
+  const value = useMemo(() => normalizeScreenStream(rawValue), [rawValue]);
   const [draft, setDraft] = useState<ScreenStream | undefined>(value);
   const [lastValue, setLastValue] = useState(value);
   if (lastValue !== value) { setLastValue(value); setDraft(value); }
   const [flows, setFlows] = useState<FlowLite[] | null>(null);
+  const [flowsVersion, setFlowsVersion] = useState(0);
   const enabled = !!value;
   useEffect(() => {
-    if (!enabled || flows) return;
+    if (!enabled) return;
     let alive = true;
     loadAllProcessFlows()
       .then((m) => { if (alive) setFlows([...m.values()] as unknown as FlowLite[]); })
       .catch((e) => reportFailure(e, "画面デザイナの処理フローの読み込み"));
     return () => { alive = false; };
-  }, [enabled, flows]);
+  }, [enabled, flowsVersion]);
+  /** 選択肢を開くたびに読み直す (別のタブで流しの応答を足したときに出るように)。1 回の RPC で全件 */
+  const refreshFlows = () => setFlowsVersion((v) => v + 1);
 
   const targetIds = useMemo(() => new Set(targets.map((t) => t.id)), [targets]);
-  const problems = useMemo(() => (value && flows ? screenStreamProblems(value, flows, targetIds, hasRefreshInterval) : []), [value, flows, targetIds, hasRefreshInterval]);
+  // 点検は原本の形のまま (崩れた形も指摘する)
+  const problems = useMemo(() => (rawValue && flows ? screenStreamProblems(rawValue, flows, targetIds, { hasRefreshInterval, screenPath }) : []), [rawValue, flows, targetIds, hasRefreshInterval, screenPath]);
 
   if (!enabled || !draft) {
     return (
@@ -56,11 +65,11 @@ export function ScreenStreamEditor({ value, editable, targets, hasRefreshInterva
     if (now) commit(next); else setDraft(next);
   };
   const done = () => { if (draft !== value) onChange(draft); };
-  const streamFlows = (flows ?? []).filter((f) => (f.actions ?? []).some(hasStream));
+  const streamFlows = (flows ?? []).filter((f) => actionsOf(f).some(hasStream));
   const flow = (flows ?? []).find((f) => f.meta.id === draft.processFlowId);
-  const actions = (flow?.actions ?? []).filter(hasStream);
+  const actions = actionsOf(flow).filter(hasStream);
   const action = actions.find((a) => a.id === draft.actionId);
-  const events = [...new Set((action?.responses ?? []).flatMap((r) => r.stream?.events ?? []))];
+  const events = [...new Set((action?.responses ?? []).flatMap((r) => (Array.isArray(r.stream?.events) ? r.stream!.events.filter((e): e is string => typeof e === "string") : [])))];
 
   return (
     <div className="sld-stream" data-testid="screen-stream-editor">
@@ -69,8 +78,8 @@ export function ScreenStreamEditor({ value, editable, targets, hasRefreshInterva
         <span>サーバの流し (SSE) で描き直す</span>
       </label>
       <div className="sld-row">
-        <label className="sld-field-label" htmlFor="sld-stream-flow">つなぐ処理フロー</label>
-        <select id="sld-stream-flow" className="sld-input" value={draft.processFlowId} disabled={!editable} data-testid="screen-stream-flow"
+        <label className="sld-field-label" htmlFor={`${uid}-flow`}>つなぐ処理フロー</label>
+        <select id={`${uid}-flow`} className="sld-input" value={draft.processFlowId} disabled={!editable} data-testid="screen-stream-flow" onFocus={refreshFlows}
           onChange={(e) => commit({ ...draft, processFlowId: e.target.value, actionId: "" })}>
           <option value="">{flows ? "（選ぶ）" : "（読み込み中…）"}</option>
           {draft.processFlowId && !streamFlows.some((f) => f.meta.id === draft.processFlowId) && <option value={draft.processFlowId}>{draft.processFlowId} (流しの応答がありません)</option>}
@@ -78,8 +87,8 @@ export function ScreenStreamEditor({ value, editable, targets, hasRefreshInterva
         </select>
       </div>
       <div className="sld-row">
-        <label className="sld-field-label" htmlFor="sld-stream-action">アクション</label>
-        <select id="sld-stream-action" className="sld-input" value={draft.actionId} disabled={!editable || !draft.processFlowId} data-testid="screen-stream-action"
+        <label className="sld-field-label" htmlFor={`${uid}-action`}>アクション</label>
+        <select id={`${uid}-action`} className="sld-input" value={draft.actionId} disabled={!editable || !draft.processFlowId} data-testid="screen-stream-action"
           onChange={(e) => commit({ ...draft, actionId: e.target.value })}>
           <option value="">（選ぶ）</option>
           {draft.actionId && !actions.some((a) => a.id === draft.actionId) && <option value={draft.actionId}>{draft.actionId}</option>}
@@ -92,7 +101,7 @@ export function ScreenStreamEditor({ value, editable, targets, hasRefreshInterva
       {draft.on.map((o, i) => (
         <div key={i} className="sld-stream-on" data-testid={`screen-stream-on-${i}`}>
           <div className="sld-row sld-row-inline">
-            <input className="sld-input" value={o.event} disabled={!editable} placeholder="例: run" aria-label="出来事の名前" list={events.length ? "sld-stream-events" : undefined}
+            <input className="sld-input" value={o.event} disabled={!editable} placeholder="例: run" aria-label="出来事の名前" list={events.length ? `${uid}-events` : undefined}
               data-testid={`screen-stream-event-${i}`} onChange={(e) => setOn(i, (x) => ({ ...x, event: e.target.value }))} onBlur={done} />
             <label className="sld-check-row">
               <input type="checkbox" checked={!!o.reload} disabled={!editable} data-testid={`screen-stream-reload-${i}`}
@@ -111,17 +120,17 @@ export function ScreenStreamEditor({ value, editable, targets, hasRefreshInterva
                 {targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
               </select>
               <span aria-hidden="true">←</span>
-              <input className="sld-input sld-mono" value={st.from} disabled={!editable} placeholder="例: $.payload.text" aria-label="出来事の中身のどこを使うか"
+              <input className="sld-input sld-mono" value={st.from} disabled={!editable} placeholder="例: $.status" aria-label="出来事の中身のどこを使うか"
                 data-testid={`screen-stream-from-${i}-${j}`} onChange={(e) => setOn(i, (x) => ({ ...x, set: (x.set ?? []).map((y, k) => (k === j ? { ...y, from: e.target.value } : y)) }))} onBlur={done} />
               <button type="button" className="sld-btn" disabled={!editable} title="この置き換えを取り除く"
                 onClick={() => setOn(i, (x) => { const set = (x.set ?? []).filter((_, k) => k !== j); const { set: _s, ...rest } = x; void _s; return set.length ? { ...rest, set } : rest; }, true)}><i className="bi bi-x" /></button>
             </div>
           ))}
           <button type="button" className="sld-btn" disabled={!editable} data-testid={`screen-stream-add-set-${i}`}
-            onClick={() => setOn(i, (x) => ({ ...x, set: [...(x.set ?? []), { target: "", from: "$.payload" }] }), true)}><i className="bi bi-plus-lg" /> 置き換える値を足す</button>
+            onClick={() => setOn(i, (x) => ({ ...x, set: [...(x.set ?? []), { target: "", from: "$." }] }), true)}><i className="bi bi-plus-lg" /> 置き換える値を足す</button>
         </div>
       ))}
-      {events.length > 0 && <datalist id="sld-stream-events">{events.map((e) => <option key={e} value={e} />)}</datalist>}
+      {events.length > 0 && <datalist id={`${uid}-events`}>{events.map((e) => <option key={e} value={e} />)}</datalist>}
       <button type="button" className="sld-btn" disabled={!editable} data-testid="screen-stream-add-on"
         onClick={() => commit({ ...draft, on: [...draft.on, { event: "" }] })}><i className="bi bi-plus-lg" /> 出来事を足す</button>
 
@@ -139,8 +148,8 @@ export function ScreenStreamEditor({ value, editable, targets, hasRefreshInterva
         <span>つながっていない間は、間隔の読み直しを使う</span>
       </label>
       <div className="sld-row">
-        <label className="sld-field-label" htmlFor="sld-stream-retry">つなぎ直すまで (秒)</label>
-        <input id="sld-stream-retry" className="sld-input sld-num" inputMode="numeric" disabled={!editable} placeholder="例: 60 (空欄は 60 秒)" data-testid="screen-stream-retry"
+        <label className="sld-field-label" htmlFor={`${uid}-retry`}>つなぎ直すまで (秒)</label>
+        <input id={`${uid}-retry`} className="sld-input sld-num" inputMode="numeric" disabled={!editable} placeholder="例: 60 (空欄は 60 秒)" data-testid="screen-stream-retry"
           key={String(draft.fallback?.retryAfterSeconds ?? "")} defaultValue={draft.fallback?.retryAfterSeconds ?? ""}
           onBlur={(e) => {
             const n = Number(e.target.value.trim());

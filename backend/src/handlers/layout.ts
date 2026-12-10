@@ -13,11 +13,11 @@
  */
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import {
-  validateComponentDefs, validateLayoutWithComponents,
-  type LayoutComponentDef, type ScreenLayout,
+  screenStreamProblems, validateComponentDefs, validateLayoutWithComponents, walkLayout,
+  type LayoutComponentDef, type LayoutNode, type ScreenLayout, type StreamFlowLike,
 } from "@harmony/shared";
 import {
-  readScreenEntity, writeScreenItems, listExistingEntityIds,
+  readScreenEntity, writeScreenItems, listExistingEntityIds, readProcessFlow,
   readLayoutComponents, upsertLayoutComponent, deleteLayoutComponent, findLayoutComponentUsages,
 } from "../projectStorage.js";
 import { wsBridge } from "../wsBridge.js";
@@ -74,7 +74,18 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       wsBridge.broadcast({ wsId: wsId(), event: "screenItemsChanged", data: { screenId: a.screenId } });
       wsBridge.broadcast({ wsId: wsId(), event: "screenChanged", data: { screenId: a.screenId } });
       const defs = (await readLayoutComponents(root)).components as unknown as LayoutComponentDef[];
-      const issues = validateLayoutWithComponents(layout as unknown as ScreenLayout, items as Array<{ id: string }>, defs, await screenIdsOf(root));
+      const issues: Array<{ severity: "error" | "warning" | "info"; code?: string; message: string; nodeId?: string }> = validateLayoutWithComponents(layout as unknown as ScreenLayout, items as Array<{ id: string }>, defs, await screenIdsOf(root));
+      // 画面の流し (#1635 の 2 段目) の点検。保存したあとの原本で見る (省略して残った流しも見る)
+      const saved = await readScreenEntity(a.screenId, root);
+      if (isRecord(saved) && saved.stream !== undefined) {
+        const flowId = isRecord(saved.stream) && typeof saved.stream.processFlowId === "string" ? saved.stream.processFlowId : "";
+        const flow = flowId ? await readProcessFlow(flowId, root).catch(() => null) : null;
+        const targets = new Set<string>((items as Array<{ id?: unknown }>).map((i) => String(i.id)));
+        walkLayout((layout as unknown as ScreenLayout).nodes as LayoutNode[], (n) => { targets.add(n.id); });
+        for (const p of screenStreamProblems(saved.stream, isRecord(flow) ? [flow as unknown as StreamFlowLike] : [], targets, { hasRefreshInterval: typeof saved.refreshIntervalSeconds === "number", screenPath: typeof saved.path === "string" ? saved.path : "" })) {
+          issues.push({ severity: p.severity, code: "stream", message: p.message });
+        }
+      }
       const counts = { error: 0, warning: 0, info: 0 };
       for (const i of issues) counts[i.severity]++;
       return json({ saved: true, screenId: a.screenId, counts, issues: issues.filter((i) => i.severity !== "info") });
