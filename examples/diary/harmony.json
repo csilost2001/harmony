@@ -54,7 +54,7 @@
         "no": 2,
         "name": "投稿詳細",
         "kind": "detail",
-        "path": "/post/:id",
+        "path": "/post/:postId",
         "maturity": "draft",
         "updatedAt": "2026-05-06T14:30:00.000Z",
         "hasDesign": true
@@ -64,7 +64,7 @@
         "no": 3,
         "name": "投稿編集",
         "kind": "form",
-        "path": "/post/edit/:id?",
+        "path": "/post/edit/:postId?",
         "maturity": "draft",
         "updatedAt": "2026-05-06T14:30:00.000Z",
         "hasDesign": true

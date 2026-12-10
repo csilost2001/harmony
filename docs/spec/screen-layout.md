@@ -232,14 +232,14 @@ harbor が画面を生成したとき、手で書くしかなかった 4 つ (�
 ```
 
 - **値の書き方** (`params`): 定数 (引用符は要らない)・`@route.<この画面の経路の名前>`・`@item.<画面項目の ID>[.<道>]` (いまの値)・行のリンクだけ `@row.<行の中の道>`。画面の流しの問い合わせ (§6.3 (d)) と同じ。処理フローの式の `@inputs` は画面では使わない (書くと点検が `@route.<名前>` を勧める)。値の渡し方も §6.3 と同じ (真偽は `true` / `false`・`null` は付けない)
-- **画面を開いたときに読むアクション**: 画面項目が結びつく処理フロー (`binding.kind = "flowVariable"` の `processFlowId`) の、`trigger = "load"` のアクション。無ければ最初のアクション
+- **画面を開いたときに読むアクション**: 画面項目が結びつく処理フロー (`binding.kind = "flowVariable"` の `processFlowId`) の、`trigger = "load"` のアクション。load のアクションが無い処理フロー (送信の結果を出す項目など) は、開いたときには呼ばない (絞り込みの点検もしない)
 - **行き先の道の引数**: `params` に無い名前は、この画面の経路の同じ名前の値を使う。どちらにも無ければ点検が警告し、生成は仮の値を入れずに最終レポートに挙げる
 - **点検** (`designer__check_design`・画面デザイナの要確認・`designer__get/set_screen_layout` の issues。`shared/src/screenNav.ts`):
   - 行き先の道の引数を渡せない (`link-param-missing`)・値の誤り (経路に無い `@route`・無い画面項目・部品のリンクの `@row`・読めない値・`@inputs`)・行き先の無い引数 / 無い画面
   - どの幅でも隠れる部品 (`hidden-everywhere`)
   - 一覧でない項目の選択・行のリンク (`row-not-list`)・一覧の列に無い `column` (`row-link-bad-column`)
   - ボタンの `@self.row` が、どの一覧の行か決まらない (`row-ref-ambiguous`: 行を選べる一覧が 0 か 2 以上)
-  - 読むアクションの入力に無い絞り込みの名前 (`filter-unknown-input`)・読むアクションの必須の入力を、経路にも絞り込みにも持たない (`load-input-missing`)。処理フローを読むので `designer__check_design` と生成の指示書だけ
+  - 読むアクションの入力に無い絞り込みの名前 (`filter-unknown-input`)・読むアクションの必須の入力を、経路の `:名前`・絞り込みの入力・経路に結んだ画面項目 (`binding.kind = "routeParam"` で ID が入力の名前と同じもの) のどれでも渡せない (`load-input-missing`。サンプルの diary は経路を `:id` → `:postId` に直した)。処理フローを読むので `designer__check_design` と生成の指示書だけ
 - **画面**: 画面デザイナの右の欄。リンク / ボタンで行き先の画面を選ぶと「引数」(行き先の道の `:名前` ごとの欄と、問い合わせの名前を足す欄。渡せない引数はその場で知らせる)。一覧の部品は「行を選べる」「行のリンク」(行き先・リンクにする列・引数)。入力の項目は「一覧の絞り込み (問い合わせの名前)」。どの部品にも「この幅では出さない」
 - **改名**: 画面項目の改名 (`designer__rename_screen_item`) で、`params` の `@item.<旧>` も付け替える
 - **AI (MCP)**: 部品の `props` と画面項目の `presentation` として `designer__set_screen_layout` で書く。生成の指示書 (`designer__get_generation_brief`) に「一覧とリンク」の節

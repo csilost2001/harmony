@@ -16,9 +16,7 @@ test.describe.configure({ mode: "serial" });
 const KEY = `screen-list-nav-${Date.now()}`;
 let ws: OpenedWorkspace;
 const screenFile = (id: string) => path.join(ws.workspacePath, "harmony", "screens", `${id}.json`);
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const readScreen = async (id: string): Promise<any> => JSON.parse(await fs.readFile(screenFile(id), "utf-8"));
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const findNode = (nodes: any[], id: string): any => {
   for (const n of nodes ?? []) {
     if (n.id === id) return n;

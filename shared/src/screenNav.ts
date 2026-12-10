@@ -195,7 +195,10 @@ export interface NavFlowLike {
   actions?: ReadonlyArray<{ id?: string; trigger?: unknown; inputs?: ReadonlyArray<{ name: string; required?: boolean }> }>;
 }
 
-/** 画面を開いたときに読むアクション: 画面項目が結びつく処理フロー (binding.kind = flowVariable) の、trigger が load のアクション (無ければ最初のアクション) */
+/**
+ * 画面を開いたときに読むアクション: 画面項目が結びつく処理フロー (binding.kind = flowVariable) の、trigger が load のアクション。
+ * load のアクションが無い処理フローは数えない (送信の結果を出す項目などで、開いたときには呼ばない)
+ */
 export function screenLoadActions(screen: NavScreenLike, flows: readonly NavFlowLike[]): Array<{ flow: NavFlowLike; action: NonNullable<NavFlowLike["actions"]>[number] }> {
   const ids = new Set<string>();
   for (const it of screen.items ?? []) if (it.binding?.kind === "flowVariable" && it.binding.processFlowId) ids.add(it.binding.processFlowId);
@@ -204,8 +207,7 @@ export function screenLoadActions(screen: NavScreenLike, flows: readonly NavFlow
     const f = flows.find((x) => x.meta.id === id);
     const acts = f?.actions ?? [];
     if (!f || !acts.length) continue;
-    const loads = acts.filter((a) => a.trigger === "load");
-    for (const a of loads.length ? loads : [acts[0]]) out.push({ flow: f, action: a });
+    for (const a of acts.filter((x) => x.trigger === "load")) out.push({ flow: f, action: a });
   }
   return out;
 }
@@ -224,12 +226,14 @@ export function screenFilterProblems(screen: NavScreenLike, flows: readonly NavF
     if (!inputNames.has(n)) out.push({ severity: "warning", code: "filter-unknown-input", itemId: f.id,
       message: `絞り込みの入力「${f.id}」(問い合わせの名前「${n}」) を受け取る入力が、画面を開いたときに読むアクション (${loads.map((l) => `${l.flow.meta.id}/${l.action.id ?? "?"}`).join("・")}) にありません` });
   }
-  const supplied = new Set([...routeNames, ...filters.map(filterName)]);
+  // 経路の名前・絞り込みの名前・経路に結んだ画面項目 (binding.kind = routeParam) の ID
+  const routeItems = (screen.items ?? []).filter((i) => i.binding?.kind === "routeParam").map((i) => i.id);
+  const supplied = new Set([...routeNames, ...filters.map(filterName), ...routeItems]);
   for (const l of loads) {
     for (const inp of l.action.inputs ?? []) {
       if (!inp.required || supplied.has(inp.name)) continue;
       out.push({ severity: "warning", code: "load-input-missing",
-        message: `画面を開いたときに読むアクション ${l.flow.meta.id}/${l.action.id ?? "?"} の必須の入力「${inp.name}」を、この画面が渡せません (画面の経路の :${inp.name} か、問い合わせの名前「${inp.name}」の絞り込みの入力 (binding.kind = queryParam) を置いてください)` });
+        message: `画面を開いたときに読むアクション ${l.flow.meta.id}/${l.action.id ?? "?"} の必須の入力「${inp.name}」を、この画面が渡せません (画面の経路の :${inp.name}・問い合わせの名前「${inp.name}」の絞り込みの入力 (binding.kind = queryParam)・経路に結んだ画面項目「${inp.name}」(binding.kind = routeParam) のどれかを置いてください)` });
     }
   }
   return out;

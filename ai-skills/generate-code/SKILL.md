@@ -1327,7 +1327,7 @@ generated code に `@this/@self` の文字列を **残さない**。展開ルー
 
 仕様: [docs/spec/screen-layout.md](../../docs/spec/screen-layout.md) §6.4。値の書き方は画面の流しの問い合わせとそろえる: 定数 (引用符は要らない)・`@route.<この画面の経路の名前>`・`@item.<画面項目の ID>` (いまの値)・行のリンクだけ `@row.<行の中の道>`。値の渡し方も同じ (真偽は `true` / `false`・`null` と undefined は付けない・物と配列は渡せない)。
 
-- **画面を開いたときに読むアクション**: 画面項目が結びつく処理フロー (`binding.kind = "flowVariable"` の `processFlowId`) の、`trigger = "load"` のアクション (無ければ最初のアクション)。その `httpRoute` を呼び、`:名前` は画面の経路の同じ名前の値で埋める
+- **画面を開いたときに読むアクション**: 画面項目が結びつく処理フロー (`binding.kind = "flowVariable"` の `processFlowId`) の、`trigger = "load"` のアクション (load のアクションが無い処理フローは、開いたときには呼ばない)。その `httpRoute` を呼び、入力には画面の経路の同じ名前の値・絞り込みの入力の値・経路に結んだ画面項目 (`binding.kind = "routeParam"`、ID が入力の名前と同じもの) の値を渡す
 - **一覧の絞り込みの入力** (`binding.kind = "queryParam"`、`path` = 問い合わせの名前。省くと項目の ID): 入力欄を出し、値を画面の URL の問い合わせ (`?cardId=…`) に持つ。画面を開いたとき・読み直し・絞り込みを確定したときに、読むアクションへ同じ名前の問い合わせとして渡す (空の欄は付けない)。URL に持つので、再読み込み・戻る・リンクの共有で条件が残る
   - React / Next: `useSearchParams` で初期値を読み、確定 (`search-panel` の送信・Enter) で `router.replace('?…')` してから読み直す。型は画面項目の型で変換する (整数は `Number`・日時は ISO の文字列)
   - Thymeleaf: `search-panel` を `<form method="get">` にし、Controller の `@RequestParam(required = false)` で受けてサービスへ渡す

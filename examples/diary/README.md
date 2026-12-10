@@ -90,8 +90,8 @@ examples/diary/
 | ID | name | kind | path |
 |---|---|---|---|
 | `31d56212-...` | 投稿一覧 | list | `/` |
-| `ffec74d0-...` | 投稿詳細 | detail | `/post/:id` |
-| `531619ae-...` | 投稿編集 | form | `/post/edit/:id?` |
+| `ffec74d0-...` | 投稿詳細 | detail | `/post/:postId` |
+| `531619ae-...` | 投稿編集 | form | `/post/edit/:postId?` |
 | `c0bd613a-...` | タグ管理 | list | `/tags` |
 | `a5088d22-...` | ログイン | login | `/login` |
 

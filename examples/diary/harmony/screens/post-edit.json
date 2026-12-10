@@ -5,7 +5,7 @@
   "name": "投稿編集",
   "description": "Notion + Substack 風の投稿作成・編集フォーム画面。タイトル入力・Markdownエディタ・写真D&Dアップロード・AI assistサイドパネル (要約/タグ提案/校正/画像alt)・mood/weather/locationフィールド・保存ボタン (sticky bottom)。path :id? の有無で新規作成 / 更新モードを切り替え。saveButton.events に create/update 双方を結線し、UI 側で URL parameter から実行 event を選ぶ実装を想定。",
   "kind": "form",
-  "path": "/post/edit/:id?",
+  "path": "/post/edit/:postId?",
   "auth": "required",
   "maturity": "draft",
   "createdAt": "2026-05-06T14:30:00.000Z",

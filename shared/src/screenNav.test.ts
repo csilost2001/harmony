@@ -54,6 +54,11 @@ describe("一覧の絞り込みの入力 (queryParam → 読むアクション�
   it("読むアクションは trigger=load", () => {
     expect(screenLoadActions(logScreen(), [logFlow]).map((l) => l.action.id)).toEqual(["act-001"]);
   });
+  it("load のアクションが無い処理フロー (送信の結果を出す項目など) は数えない", () => {
+    const submit: NavFlowLike = { meta: { id: "log-get" }, actions: [{ id: "act-001", trigger: "submit", inputs: [{ name: "body", required: true }] }] };
+    expect(screenLoadActions(logScreen(), [submit])).toEqual([]);
+    expect(screenFilterProblems(logScreen(), [submit])).toEqual([]);
+  });
   it("入力の名前がそろえば 0 件", () => {
     expect(screenFilterProblems(logScreen(), [logFlow])).toEqual([]);
   });
@@ -64,6 +69,12 @@ describe("一覧の絞り込みの入力 (queryParam → 読むアクション�
     const ps = screenFilterProblems(s, [f]);
     expect(codes(ps).sort()).toEqual(["filter-unknown-input", "load-input-missing"]);
     expect(ps.find((p) => p.code === "load-input-missing")?.message).toContain("projectId");
+  });
+  it("経路に結んだ画面項目 (routeParam) の ID も、読むアクションの入力に渡せる", () => {
+    const s = logScreen();
+    s.items = [...s.items!, { id: "projectId", binding: { kind: "routeParam", path: "pid" } }];
+    const f: NavFlowLike = { ...logFlow, actions: [{ ...logFlow.actions![0], inputs: [...logFlow.actions![0].inputs!, { name: "projectId", required: true }] }] };
+    expect(screenFilterProblems(s, [f])).toEqual([]);
   });
 });
 
