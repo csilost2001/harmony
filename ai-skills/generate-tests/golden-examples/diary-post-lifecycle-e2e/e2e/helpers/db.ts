@@ -7,20 +7,20 @@
 //   Prisma model 名 : post, postTag, photo, tag, user
 //   削除順          : postTag → photo → post → tag → user (FK 依存の逆順)
 //
+// 決まり (SCENARIO.md 9 章): 消すのは試験が作った行だけ。テーブル全体を消さない。seed-data の表の行は消さない・書き換えない。
 // 注意: D-7 (SQLite --workers=1) に従い、このヘルパーは並列実行を想定しない。
-//       各テストは beforeEach で seed、afterEach で truncate する。
 
 import { PrismaClient } from '@prisma/client';
-import * as path from 'path';
 
-// DATABASE_URL 絶対パス対応 (Spike L-6 知見)
-const dbUrl =
-  process.env.DATABASE_URL ??
-  `file:${path.resolve(process.cwd(), 'prisma/dev.db')}`;
+// global-setup.ts が試験用の DB を指す値にする。無いまま開発の DB につながないように止める
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL が未設定です (global-setup.ts を通して流す)');
+const prisma = new PrismaClient();
 
-const prisma = new PrismaClient({
-  datasources: { db: { url: dbUrl } },
-});
+/** 試験が作った行の id (model ごと) */
+const createdIds = { post: [] as number[], tag: [] as number[], user: [] as number[] };
+export function track(model: keyof typeof createdIds, id: number): void {
+  createdIds[model].push(id);
+}
 
 export interface SeedUser {
   username: string;
@@ -44,15 +44,15 @@ export interface SeedOptions {
 
 const DEFAULT_USERS: SeedUser[] = [
   {
-    username: 'testuser',
-    email: 'testuser@example.com',
+    username: 'e2e-testuser',
+    email: 'e2e-testuser@example.com',
     // PLACEHOLDER: bcrypt.hashSync('password', 10) の値を設定
     passwordHash: '$2b$10$PLACEHOLDER_HASH',
     role: 'user',
   },
   {
-    username: 'admin',
-    email: 'admin@example.com',
+    username: 'e2e-admin',
+    email: 'e2e-admin@example.com',
     // PLACEHOLDER: bcrypt.hashSync('diary-admin', 10) の値を設定
     passwordHash: '$2b$10$PLACEHOLDER_ADMIN_HASH',
     role: 'admin',
@@ -70,7 +70,7 @@ export async function seedTestData(options: SeedOptions = {}): Promise<void> {
 
   for (const user of users) {
     // PLACEHOLDER: User モデルのフィールド名を確認して調整
-    await prisma.user.upsert({
+    const row = await prisma.user.upsert({
       where: { username: user.username },
       update: {},
       create: {
@@ -80,13 +80,14 @@ export async function seedTestData(options: SeedOptions = {}): Promise<void> {
         role: user.role ?? 'user',
       },
     });
+    track('user', row.id);
   }
 
   // posts の seed (指定された場合のみ)
   if (options.posts) {
     for (const post of options.posts) {
       // PLACEHOLDER: Post モデルのフィールド名を確認して調整
-      await prisma.post.create({
+      const row = await prisma.post.create({
         data: {
           title: post.title,
           body: post.body,
@@ -96,37 +97,29 @@ export async function seedTestData(options: SeedOptions = {}): Promise<void> {
           },
         },
       });
+      track('post', row.id);
     }
   }
 }
 
 /**
- * テストデータ truncate
- * afterEach / afterAll で呼び出す
+ * テストデータの後片付け。afterAll で呼び出す
  *
- * 削除順序: FK 依存の逆順 (child → parent)
- *   postTag → photo → post → tag → user
+ * 試験が作った行だけを、FK 依存の逆順 (child → parent) で消す。
+ * アプリが作る子の行 (postTag・photo) は、親の post の id で消す。
  *
  * PLACEHOLDER: テーブル定義の FK 構造に合わせて削除順序を調整すること。
  */
 export async function truncateTestData(): Promise<void> {
-  // FK 依存の逆順で削除
-  await prisma.postTag.deleteMany({});   // 中間テーブルを先に削除
-  await prisma.photo.deleteMany({});     // 写真 (post FK)
-  await prisma.post.deleteMany({});      // 投稿
-  await prisma.tag.deleteMany({});       // タグ (post_tags 削除後)
-  await prisma.user.deleteMany({});      // ユーザー (最後)
-}
-
-/**
- * 特定投稿の削除 (test 内 cleanup 用)
- */
-export async function deletePost(postId: number | string): Promise<void> {
-  const id = typeof postId === 'string' ? parseInt(postId, 10) : postId;
-  // 子テーブルを先に削除
-  await prisma.postTag.deleteMany({ where: { postId: id } });
-  await prisma.photo.deleteMany({ where: { postId: id } });
-  await prisma.post.delete({ where: { id } });
+  const { post, tag, user } = createdIds;
+  await prisma.postTag.deleteMany({ where: { postId: { in: post } } });
+  await prisma.photo.deleteMany({ where: { postId: { in: post } } });
+  await prisma.post.deleteMany({ where: { id: { in: post } } });
+  await prisma.tag.deleteMany({ where: { id: { in: tag } } });
+  await prisma.user.deleteMany({ where: { id: { in: user } } });
+  post.length = 0;
+  tag.length = 0;
+  user.length = 0;
 }
 
 export { prisma };

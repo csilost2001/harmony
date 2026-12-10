@@ -82,7 +82,7 @@
 
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { loginAs } from './helpers/auth';
-import { seedTestData, truncateTestData, deletePost } from './helpers/db';
+import { seedTestData, truncateTestData, track } from './helpers/db';
 
 // ===HARMONY_GENERATED_SECTION_START scenario=post-lifecycle===
 
@@ -91,7 +91,7 @@ import { seedTestData, truncateTestData, deletePost } from './helpers/db';
  * PLACEHOLDER: テスト環境の認証情報および入力値に置換すること
  */
 const TEST_USER = {
-  username: 'testuser',
+  username: 'e2e-testuser',
   password: 'password',  // PLACEHOLDER: 実際のテスト用パスワードに変更
 };
 
@@ -111,7 +111,6 @@ const UPDATED_POST = {
 test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 詳細 → 編集 → 削除)', () => {
   let context: BrowserContext;
   let page: Page;
-  let createdPostId: number | undefined;
 
   test.beforeAll(async ({ browser }) => {
     // 認証済みコンテキストを作成
@@ -132,7 +131,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
   });
 
   test.afterAll(async () => {
-    // テストデータのクリーンアップ
+    // このシナリオが作った行だけを消す
     await truncateTestData();
     await context.close();
   });
@@ -144,18 +143,6 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      *   techStack.auth.method = "jwt"
      */
     await loginAs(page, TEST_USER);
-  });
-
-  test.afterEach(async () => {
-    // 各テストで作成した投稿のクリーンアップ
-    if (createdPostId !== undefined) {
-      try {
-        await deletePost(createdPostId);
-      } catch {
-        // クリーンアップ失敗は無視 (既に削除済みの場合など)
-      }
-      createdPostId = undefined;
-    }
   });
 
   // =========================================================================
@@ -245,7 +232,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
 
     const responseBody = await response.json() as { id: number; title: string };
     expect(responseBody).toHaveProperty('id');
-    createdPostId = responseBody.id;  // afterEach cleanup 用
+    track('post', responseBody.id);  // afterAll の後片付け用
 
     // 作成後の詳細画面へ遷移確認
     await page.waitForURL(/\/post\/\d+/);
@@ -263,8 +250,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
      *   Screen: post-detail-screen (投稿詳細, kind=detail, path=/post/:id)
      *   ⚠️ 推測で生成: 作成後の自動リダイレクトを想定
      *
-     * 前提: step 3-4 で投稿作成済みの場合、createdPostId が設定されている。
-     *       独立テストとして実行する場合は別途テストデータを seed すること。
+     * 前の step に頼らないよう、このテストの中で投稿を作る。
      */
 
     // テスト用に投稿を作成してから詳細画面へ
@@ -282,7 +268,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     });
     expect(createResponse.status()).toBe(201);
     const { id: postId } = await createResponse.json() as { id: number };
-    createdPostId = postId;
+    track('post', postId);
 
     // 詳細画面へ遷移
     await page.goto(`/post/${postId}`);
@@ -318,7 +304,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     });
     expect(createResponse.status()).toBe(201);
     const { id: postId } = await createResponse.json() as { id: number };
-    createdPostId = postId;
+    track('post', postId);
 
     // 詳細画面から編集画面へ遷移
     await page.goto(`/post/${postId}`);
@@ -386,7 +372,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     });
     expect(createResponse.status()).toBe(201);
     const { id: postId } = await createResponse.json() as { id: number };
-    createdPostId = postId;
+    track('post', postId);
 
     // 詳細画面に遷移
     await page.goto(`/post/${postId}`);
@@ -433,9 +419,6 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     // 削除した投稿のタイトルが一覧に表示されないことを確認
     const postItems = page.getByTestId(`post-${postId}`);
     await expect(postItems).toHaveCount(0);
-
-    // afterEach の cleanup は不要 (削除済み)
-    createdPostId = undefined;
   });
 
   // =========================================================================
@@ -483,7 +466,7 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     ]);
     expect(createResp.status()).toBe(201);
     const { id: postId } = await createResp.json() as { id: number };
-    createdPostId = postId;
+    track('post', postId);
 
     // --- step 5: 詳細画面 ---
     /**
@@ -546,6 +529,5 @@ test.describe('投稿ライフサイクル E2E (login → 一覧 → 作成 → 
     await page.waitForURL('/');
     await expect(page.getByTestId(`post-${postId}`)).toHaveCount(0);
 
-    createdPostId = undefined;  // 削除済みのため cleanup 不要
   });
 });

@@ -4,6 +4,10 @@
 
 移行の SQL は、生成だけでは決まらない (列の改名か、削除と追加かは、前後の定義からは分からない)。**道具が出した SQL を下書きにして、読んで直してから版にする**。
 
+## 実の DB に流してよい命令
+
+**消えては困る DB に流してよいのは `prisma migrate deploy` と `prisma migrate resolve` だけ。** `migrate reset`・`migrate dev`・`db push --accept-data-loss`・`db push --force-reset` は、中身を捨ててよい使い捨ての DB だけ。起動や適用が失敗しても、これらを足して通さない (行が消える)。ずれを見つけて reset を求められたら、断って、版を書いて直す。
+
 ## いつ `db push` から移行に切り替えるか
 
 | 状況 | 表の作り方 |
@@ -30,7 +34,7 @@ printf 'provider = "postgresql"\n' > prisma/migrations/migration_lock.toml   # t
 その DB に最初の版をそのまま当てると、`P3005` (空でない) で止まる。
 
 1. `0001_init` は、**その DB が今持っている形**の `schema.prisma` から作る (表を変える前に作る。変えたあとなら、git の前の版の `schema.prisma` を取り出して `--to-schema-datamodel` に渡す)
-2. 形が合うことを確かめる: `npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel <1 で使った schema> --exit-code` が 0
+2. 形が合うことを確かめる: `npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel <1 で使った schema> --exit-code` が 0。sqlite の `--from-url` の相対パスは、流したフォルダから解決される (`DATABASE_URL=file:./dev.db` のまま渡すと `P1003`)。`file:./prisma/dev.db` か絶対パスで渡す
 3. 流さずに「当てた」と記録する: `npx prisma migrate resolve --applied 0001_init`
 4. 以後は `npx prisma migrate deploy`
 
@@ -41,7 +45,13 @@ baseline するときは、手書きの分 (CHECK・部分索引・trigger) を 
 表を変えるたびに 1 つ足す。名前は `NNNN_<英小文字とアンダースコア>` (4 桁の連番)。Prisma は**名前の順**に当てる。すでに `prisma migrate dev` の日時の名前を使っている出力先は、その形を続ける (混ぜると順が崩れる)。
 
 1. `prisma/schema.prisma` を、変わった表の定義に合わせる
-2. 比べるための**空の使い捨ての DB** (shadow) を用意する。中身は毎回作り直されるので、**実の DB を指定しない**
+2. 比べるための**空の使い捨ての DB** (shadow) を用意する。中身は毎回作り直されるので、**実の DB を指定しない** (`DATABASE_URL` をそのまま使わない)。postgresql は、開発の DB サーバに別の DB を 1 つ作り (`psql` は要らない)、URL の DB 名だけを変える
+
+   ```bash
+   echo 'CREATE DATABASE app_shadow;' | npx prisma db execute --url "$DATABASE_URL" --stdin   # 1 回だけ
+   export SHADOW_DATABASE_URL="${DATABASE_URL%/*}/app_shadow"                                  # ?schema=… などの指定があれば付け直す
+   ```
+
 3. 下書きを出す (前の版を shadow に当てた形と、`schema.prisma` の差)
 
    ```bash
@@ -50,11 +60,11 @@ baseline するときは、手書きの分 (CHECK・部分索引・trigger) を 
      --shadow-database-url "$SHADOW_DATABASE_URL" --script > prisma/migrations/0002_add_store_kind/migration.sql
    ```
 
-   sqlite は `--shadow-database-url "file:./shadow.db"` (終わったら消す)
+   sqlite は `--shadow-database-url "file:./shadow.db"` (流したフォルダからの相対。終わったら消す)
 4. **SQL を全部読んで**、下の表に当たる所を直す。手で足した・直した行には `-- 手書き: <理由>` を書く
 5. 下の「確かめる」を通してから commit する
 
-`npx prisma migrate dev` は対話の道具で、AI の実行や CI のような非対話の環境では `non-interactive, which is not supported` で止まる。人が端末で使うなら `migrate dev --create-only` で下書きを出し、4 以降は同じ。
+`npx prisma migrate dev` は対話の道具で、AI の実行や CI のような非対話の環境では `non-interactive, which is not supported` で止まる。人が端末で使うなら、**使い捨ての DB に向けて** `migrate dev --create-only` で下書きを出し (ずれがあると、その DB の作り直しを求められる)、4 以降は同じ。
 
 ## 生成だけに任せない範囲
 
@@ -66,8 +76,10 @@ baseline するときは、手書きの分 (CHECK・部分索引・trigger) を 
 | 型の変更・長さを縮める | `ALTER COLUMN … TYPE` (失敗か切り捨て) | `USING` で変換を書く。入らない値が無いかを先に数える |
 | 値を別の列・表へ**移す** | 新しい列・表の作成と、古い列の削除 | 作成 → `INSERT … SELECT` / `UPDATE` で移す → 削除、の順に書く |
 | 一意の追加 | `CREATE UNIQUE INDEX` (重複があると失敗) | 先に重複を直す。どの行を残すかは利用者に聞く |
-| 列・表の**削除** | `DROP …` (警告のコメントだけ) | 消してよいことを利用者に確かめる |
+| 列・表の**削除** | `DROP …` (`migrate diff --script` の出力には**警告が出ない**) | 下書きを `grep -nE "DROP|new_"` で調べ、消してよいことを利用者に確かめる |
 | 表の定義の `kind=check`・部分索引・trigger・関数・DB の拡張 | **何も出ない** (Prisma の schema で表せない) | 手で書く |
+
+**SQLite** は、列の改名や型の変更が表の作り直し (`new_<表>` を作り、`INSERT … SELECT` で写し、古い表を `DROP`) で出る。改名した列は `INSERT` と `SELECT` の両方から落ちるので、**写す列の並びが前の表の列より少なくないか**を見て、`INSERT INTO "new_Store" ("id", "title") SELECT "id", "name" FROM "Store"` のように足す。
 
 最後の行のものは、`migrate diff` の差にも出ない (手で足しても差は 0 のまま。落としても、足し忘れても気づけない)。表の定義の `constraints[]` と突き合わせて確かめる。`db push` で作った DB にも無いので、試験の DB も `migrate deploy` で作る。
 
@@ -96,7 +108,7 @@ baseline するときは、手書きの分 (CHECK・部分索引・trigger) を 
 
 | ファイル | 直し |
 |---|---|
-| `docker-compose.yml` の `command` | `npx prisma db push --skip-generate` → `npx prisma migrate deploy` (済みの版は飛ばすので、起動のたびに流してよい。Dockerfile は `prisma/` を写すので、版も入る) |
+| `docker-compose.yml` の `command` (雛形は `db push`。名前付きボリュームに行が残る) | `npx prisma db push --skip-generate` → `npx prisma migrate deploy` (済みの版は飛ばすので、起動のたびに流してよい。Dockerfile は `prisma/` を写すので、版も入る) |
 | `README.md` の DB の初期化 | `migrate deploy` と、版の足し方 (本ファイルの要点) |
 | `.devcontainer/devcontainer.json` の `postCreateCommand` に `db push` を足していたら | `migrate deploy` |
 | 試験の DB の準備 (`globalSetup` など) | `migrate deploy` |

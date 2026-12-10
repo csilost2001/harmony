@@ -2,7 +2,23 @@
 
 シナリオの書き方は [`SCENARIO.md`](./SCENARIO.md)。本ファイルは、**試験が DB・backend・web を自分で立てて、終わったら消す**所を扱う (人や AI が手でサーバを起動しておかない)。
 
-対象は generate-code の NestJS + Next.js の出力先 (package.json が 1 つ、`orm: prisma`、PostgreSQL)。下の 4 つのファイルは、この形の小さな見本で通した (2026-12-10)。実際の出力先で形が違う所 (フォルダが `server/` と `web/` に分かれる、DB が違う) は、`cwd` とコマンドを合わせる。
+対象は generate-code の NestJS + Next.js の出力先 (package.json が 1 つ、`orm: prisma`、PostgreSQL か SQLite)。下の 4 つのファイルは、この形の小さな見本で通した (2026-12-10)。実際の出力先で形が違う所 (フォルダが `server/` と `web/` に分かれる) は、`cwd` とコマンドを合わせる。
+
+## 置き場所と流し方
+
+```
+<アプリのルート>/
+  playwright.config.ts
+  e2e/
+    env.ts               — 番号
+    global-setup.ts      — DB・backend・web を立てて、終わったら消す
+    <シナリオ>.e2e.spec.ts
+    helpers/auth.ts      — ログイン (SCENARIO.md 11 章)
+    helpers/db.ts        — 試験の行を作る・消す (SCENARIO.md 9・12 章)
+    README.md            — PLACEHOLDER の解決表
+```
+
+アプリのルートで `npx playwright test` (別の場所に出力したときは `playwright.config.ts` と `e2e/` を写してから)。
 
 ## 準備
 
@@ -11,11 +27,11 @@ npm i -D @playwright/test
 npx playwright install chromium    # @playwright/test の版に合うブラウザ。版を変えたら入れ直す
 ```
 
-`.gitignore` に `.tmp/`・`test-results/` を足す。Jest の E2E (backend) とファイル名が重ならないように、Jest の側の対象から `*.e2e.spec.ts` の画面の試験を外す (置き場所を分けるのが簡単)。
+`.gitignore` に `.tmp/`・`test-results/`・`playwright-report/` を足す。Jest の E2E (backend) とファイル名が重ならないように、Jest の側の対象から `*.e2e.spec.ts` の画面の試験を外す (置き場所を分けるのが簡単)。
 
 ## 画面から backend に届くことを先に確かめる
 
-生成する画面は、相対の `/api/…` を `fetch` する。web と backend の番号が違う構成では、`next.config.mjs` の `rewrites` (か前段の中継) が無いと届かない。無ければ足す (本番でも要る。最終レポートに書く)。
+生成する画面は、相対の `/api/…` を `fetch` する。web と backend の番号が違う構成では、`next.config` の `rewrites` (か前段の中継) が要る。generate-code が下の形で書く。無ければ足し (本番でも要る。最終レポートに書く)、`http://localhost:3001` のような向け先が書き込まれていれば、環境の値 `API_URL` を読む形に直す (直さないと、試験の画面が開発の backend につながる)。
 
 ```javascript
 // next.config.mjs
@@ -59,7 +75,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import { API_PORT, WEB_PORT } from './env';
 
-const NAME = `app-e2e-pg-${process.pid}`; // 同時に流しても重ならない名前
+const PG_IMAGE = 'postgres:15'; // techStack.database.version に合わせる (省略時 15)
 const NEXT = 'node_modules/next/dist/bin/next';
 const run = (cmd: string, args: string[], env: NodeJS.ProcessEnv = process.env) => execFileSync(cmd, args, { stdio: 'pipe', env });
 
@@ -78,8 +94,40 @@ const assertFree = (port: number) => new Promise<void>((ok, ng) => {
   s.listen(port, '127.0.0.1', () => s.close(() => ok()));
 });
 
+type Db = { url: string; dispose: () => void };
+
+/** 試験用の DB を用意する。開発の DB は使わない (試験の後片付けや移行で中身が変わる) */
+async function prepareDatabase(): Promise<Db> {
+  // 1. 指定があればそれ。2. 開発コンテナ (docker が無い) は、開発の DB と同じサーバの `<名前>_e2e`。DB が無ければ prisma が作る
+  const given = process.env.E2E_DATABASE_URL ?? sibling(process.env.DATABASE_URL);
+  if (given) {
+    if (!new URL(given).pathname.endsWith('_e2e')) throw new Error('試験の DB の名前は _e2e で終える');
+    return { url: given, dispose: () => {} };
+  }
+  // 3. どちらも無ければ、使い捨てのコンテナ。ホスト側の番号は docker に選ばせる
+  const name = `app-e2e-pg-${process.pid}`; // 同時に流しても重ならない名前
+  const dispose = () => { try { run('docker', ['rm', '-f', name]); } catch { /* 立てる前に失敗した */ } };
+  try {
+    run('docker', ['run', '-d', '--rm', '--name', name, '-e', 'POSTGRES_USER=app', '-e', 'POSTGRES_PASSWORD=app', '-e', 'POSTGRES_DB=app_e2e', '-p', '127.0.0.1::5432', PG_IMAGE]);
+    await waitFor(() => !!run('docker', ['exec', name, 'pg_isready', '-h', '127.0.0.1', '-U', 'app']), 'PostgreSQL');
+    const port = run('docker', ['port', name, '5432/tcp']).toString().trim().split(':').pop();
+    return { url: `postgresql://app:app@127.0.0.1:${port}/app_e2e`, dispose };
+  } catch (e) {
+    dispose();
+    throw e;
+  }
+}
+
+const sibling = (url?: string) => {
+  if (!url) return undefined;
+  const u = new URL(url);
+  u.pathname = `${u.pathname.replace(/_e2e$/, '')}_e2e`;
+  return u.toString();
+};
+
 export default async function globalSetup() {
   const children: ChildProcess[] = [];
+  let db: Db | undefined;
   const teardown = async () => {
     // 終わるまで待つ (待たないと番号が空く前に次の試験が始まる)
     await Promise.all(children.map((c) => new Promise<void>((ok) => {
@@ -87,7 +135,7 @@ export default async function globalSetup() {
       c.once('exit', () => ok());
       c.kill();
     })));
-    try { run('docker', ['rm', '-f', NAME]); } catch { /* 立てる前に失敗した */ }
+    db?.dispose();
   };
   const start = (args: string[], env: NodeJS.ProcessEnv, log: string) => {
     const fd = fs.openSync(`.tmp/e2e/${log}`, 'w');
@@ -98,14 +146,12 @@ export default async function globalSetup() {
     await assertFree(API_PORT);
     await assertFree(WEB_PORT);
 
-    // DB: 使い捨て。ホスト側の番号は docker に選ばせる
-    run('docker', ['run', '-d', '--rm', '--name', NAME, '-e', 'POSTGRES_USER=app', '-e', 'POSTGRES_PASSWORD=app', '-e', 'POSTGRES_DB=app', '-p', '127.0.0.1::5432', 'postgres:16']);
-    await waitFor(() => !!run('docker', ['exec', NAME, 'pg_isready', '-h', '127.0.0.1', '-U', 'app']), 'PostgreSQL');
-    const dbPort = run('docker', ['port', NAME, '5432/tcp']).toString().trim().split(':').pop();
-    process.env.DATABASE_URL = `postgresql://app:app@127.0.0.1:${dbPort}/app`; // 試験のファイルからも読める
+    db = await prepareDatabase();
+    process.env.DATABASE_URL = db.url; // 試験のファイル (helpers/db.ts) もこの値を読む
     const env = { ...process.env, API_URL: `http://127.0.0.1:${API_PORT}` };
 
-    // 表と初期データ。版があれば版で作る (本番と同じ形にする)
+    // Prisma Client を作ってから、表と初期データ。版があれば版で作る (本番と同じ形にする)
+    run('npx', ['prisma', 'generate'], env);
     run('npx', ['prisma', ...(fs.existsSync('prisma/migrations') ? ['migrate', 'deploy'] : ['db', 'push', '--skip-generate'])], env);
     if (fs.existsSync('prisma/seed.ts')) run('npx', ['tsx', 'prisma/seed.ts'], env);
 
@@ -139,6 +185,32 @@ test('入口から店舗一覧を開くと、初期データの店舗が出る',
 });
 ```
 
+### DB の選び方
+
+| 状況 | 使う DB |
+|---|---|
+| `E2E_DATABASE_URL` がある | その DB (postgresql は名前が `_e2e` で終わること) |
+| 開発コンテナ (中に docker が無く、`DATABASE_URL` がある) | compose の `db` と同じサーバの `<名前>_e2e` (例 `app_e2e`)。無ければ `db push` / `migrate deploy` が作る。**開発の DB (`app`) は使わない** |
+| どちらも無い | `docker run` の使い捨てのコンテナ |
+
+`PG_IMAGE` は `techStack.database.version` (省略時 15) に合わせる。`_e2e` の DB は流すたびに残るので、版を持たない出力先で表の形が合わなくなったら、その DB だけを消して流し直す。
+
+**SQLite** (`database.type: sqlite`) は、`prepareDatabase`・`sibling`・`PG_IMAGE` を次の 1 つに置き換える (`import path from 'node:path';` を足す)。
+
+```typescript
+async function prepareDatabase(): Promise<Db> {
+  const file = path.resolve('.tmp/e2e/test.db'); // 絶対パス (相対だと schema.prisma のフォルダからになる)
+  fs.rmSync(file, { force: true });
+  return { url: `file:${file}`, dispose: () => {} };
+}
+```
+
+MySQL は流していない。雛形の `db` の利用者 `app` は `app` 以外の DB を作れないので、root で `app_e2e` を作って権限を与え、`E2E_DATABASE_URL` に指定する。
+
+## 初期データと後片付け
+
+初期データ (`seed-data`) は `global-setup.ts` が 1 回だけ入れる。試験の後片付けは**自分が作った行だけ**で、テーブルを丸ごと消さない ([`SCENARIO.md`](./SCENARIO.md) 9 章)。
+
 流すのは `npx playwright test`。上がらないときは `.tmp/e2e/api.log`・`web.log` を読む。`next build` は `.next/` を作り直すので、同じ出力先で `next dev` を動かしたまま流さない。
 
 ## 認証 (`techStack.auth.method`)
@@ -157,7 +229,7 @@ test('入口から店舗一覧を開くと、初期データの店舗が出る',
 - **主な流れを 1 本通す**: 入口の画面から、リンクとボタンだけで目的の画面まで行く。`page.goto` で直接開くだけだと、画面どうしのリンクの欠けに気づけない
 - 要素は `getByRole` / `getByLabel` で引く。`data-testid` は、生成した画面にあるときだけ使う (無ければ足さずに役と名前で引く)
 - 操作の結果は、画面の表示と、DB の行 (`process.env.DATABASE_URL` を Prisma に渡して読む) の両方で確かめる
-- DB は試験のファイル全体で 1 つ。試験ごとに自分の行を作り、ほかの試験と重ならないキーを使う。状態を順に進める流れは `test.describe.configure({ mode: 'serial' })`
+- DB は試験のファイル全体で 1 つ。試験ごとに自分の行を作り、ほかの試験と重ならないキーを使う。seed-data の行は読むだけで、書き換えない。状態を順に進める流れは `test.describe.configure({ mode: 'serial' })`
 - 画面の読み直し (`refreshIntervalSeconds`) は、待たずに `page.clock` で時間を進める
 - 固定の時間の待ち (`waitForTimeout`) を書かない。`expect(...).toBeVisible()` などの待つ確かめを使う
 - 画面の例外 (`page.on('pageerror')`) が 0 であることを見る

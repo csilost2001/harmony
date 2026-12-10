@@ -49,6 +49,8 @@ export async function loginAs(page: Page, credentials: LoginCredentials): Promis
   // PLACEHOLDER: Next.js アプリの auth 実装に応じて調整
   //   - localStorage 方式: localStorage.setItem('accessToken', token)
   //   - cookie 方式: context.addCookies([{ name: 'accessToken', value: token, url: ... }])
+  // about:blank では localStorage が使えないので、先にアプリを開く
+  if (page.url() === 'about:blank') await page.goto('/');
   await page.evaluate((token: string) => {
     localStorage.setItem('accessToken', token);
   }, accessToken);

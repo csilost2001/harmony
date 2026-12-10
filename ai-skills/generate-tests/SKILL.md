@@ -65,8 +65,8 @@ disable-model-invocation: true
       - screenTransitions[] / events.handlerFlowId / path-based の 3段 fallback 遷移導出
       - 起動形式: /generate-tests --scenario <from> <to> または --scenario-name "<name>" <id1>...<idN>
       - auth helper (loginAs API 経由 / loginViaUI UI 経由)
-      - DB seed/truncate helper (orm に従う。Prisma が既定、typeorm なら DataSource)
-      - playwright.config.ts 雛形 (webServer はコメントアウト — AI は dev server を spawn しない)
+      - DB seed と後片付けの helper (orm に従う。Prisma が既定、typeorm なら DataSource。消すのは試験が作った行だけ)
+      - playwright.config.ts と e2e/global-setup.ts (試験が DB・backend・web を立てて消す。SETUP.md)
 
     P5 (AI flow mock + 実 API 切替 — #874 / Phase 2-B + 2-C):
       - kind ∈ {aiCall, aiAgent} の step 検出 → modelEndpoints catalog (project + flow merge) 参照
@@ -373,42 +373,34 @@ TypeORM では、アプリの DataSource に `synchronize` を効かせて表を
 
 TypeORM の `bigint` 列は `postgresql` で**文字列**になる (上の対応表・generate-code の `ENTITY.md`)。Prisma の `bigint` とは別なので、この節の書き方を TypeORM に持ち込まない。
 
-### seed / truncate の helper (`helpers/db.ts`、P4 の Playwright シナリオ)
+### seed / 後片付けの helper (`e2e/helpers/db.ts`、P4 の Playwright シナリオ)
 
-どちらの ORM でも、**子 → 親の順** (外部キーの向きの逆) に消す。`TRUNCATE` は外部キーがあると失敗する DB があるので使わず、1 テーブルずつ全削除する。seed は親 → 子の順。
+どちらの ORM でも、決まりは `templates/e2e/playwright/SCENARIO.md` 9 章のとおり: **消すのは試験が作った行だけ** (`createdIds`)・テーブル全体を消さない・seed-data の表の行は消さない / 書き換えない。消す順は子 → 親 (外部キーの向きの逆)、作る順は親 → 子。`TRUNCATE` は使わない。DB は `global-setup.ts` が指す試験用の DB で、`DATABASE_URL` が無ければ止める (`dev.db` を補わない)。
 
-```typescript
-// Prisma (既定)
-import { PrismaClient } from '@prisma/client';
-const prisma = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL ?? `file:${require('path').resolve(process.cwd(), 'prisma/dev.db')}` } } });
-export async function truncateTestData() {
-  await prisma.postTag.deleteMany({});   // 子
-  await prisma.photo.deleteMany({});
-  await prisma.post.deleteMany({});
-  await prisma.tag.deleteMany({});
-  await prisma.user.deleteMany({});      // 親
-  await prisma.$disconnect();
-}
-```
+Prisma (既定) は SCENARIO.md 12 章。
 
 ```typescript
 // TypeORM (orm: typeorm のときだけ)。Playwright はアプリの外から DB に触るので、テスト専用の DataSource を作る
-import { DataSource } from 'typeorm';
-import { Post } from '../entity/posts.entity';
+import { DataSource, In } from 'typeorm';
+import { Post } from '../../entity/posts.entity';
 // ... 使う Entity を import
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL が未設定です (global-setup.ts を通して流す)');
 const dataSource = new DataSource({
   type: 'better-sqlite3',   // techStack.database.type=sqlite のとき。postgresql は 'postgres'、mysql は 'mysql'
-  database: (process.env.DATABASE_URL ?? `file:${require('path').resolve(process.cwd(), 'data/dev.db')}`).replace(/^file:/, ''),   // postgresql / mysql は url: process.env.DATABASE_URL
+  database: process.env.DATABASE_URL.replace(/^file:/, ''),   // postgresql / mysql は url: process.env.DATABASE_URL
   entities: [Post /* , ... */],
 });
+const createdIds = { post: [] as number[], user: [] as number[] };
 export async function truncateTestData() {
   if (!dataSource.isInitialized) await dataSource.initialize();
-  for (const entity of [PostTag, Photo, Post, Tag, User]) {   // 子 → 親
-    await dataSource.getRepository(entity).createQueryBuilder().delete().execute();
+  for (const [entity, ids] of [[Post, createdIds.post], [User, createdIds.user]] as const) {   // 子 → 親
+    if (ids.length) await dataSource.getRepository(entity).delete({ id: In(ids) });
+    ids.length = 0;
   }
-  await dataSource.destroy();
 }
 ```
+
+TypeORM の版は、`global-setup.ts` の表づくりも `DB_SYNCHRONIZE=true` で backend に任せる形に直す (`SETUP.md` の見本は Prisma。TypeORM では流していない)。
 
 ---
 
@@ -1066,11 +1058,12 @@ ai-skills/generate-tests/golden-examples/
     vitest.config.ts              — vitest 設定
     README.md                     — PLACEHOLDER 解決表、mental invocation 結果
   diary-post-lifecycle-e2e/       ← P4 (Playwright E2E) ゴールデン
-    post-lifecycle.e2e.spec.ts    — 投稿ライフサイクルシナリオ (9 steps, 6 tests)
     playwright.config.ts          — SQLite workers=1 設定
-    helpers/auth.ts               — loginAs() / loginViaUI() helper
-    helpers/db.ts                 — seedTestData() / truncateTestData() helper
-    README.md                     — PLACEHOLDER 解決表、遷移導出フロー、再 invocation 例
+    e2e/env.ts, global-setup.ts   — DB・backend・web を立てて消す
+    e2e/post-lifecycle.e2e.spec.ts — 投稿ライフサイクルシナリオ (9 steps, 6 tests)
+    e2e/helpers/auth.ts           — loginAs() / loginViaUI() helper
+    e2e/helpers/db.ts             — seedTestData() / truncateTestData() helper
+    e2e/README.md                 — PLACEHOLDER 解決表、遷移導出フロー、再 invocation 例
 ```
 
 ## Step 5: spec トレースコメント規約 (D-1 / D-4)
@@ -2034,11 +2027,12 @@ Step 0 で `--scenario` / `--scenario-name` フラグが検出された場合、
 ゴールデン出力も参照:
 ```
 ai-skills/generate-tests/golden-examples/diary-post-lifecycle-e2e/
-  post-lifecycle.e2e.spec.ts   — 投稿ライフサイクルシナリオ (全 6 テスト, 9 steps)
-  playwright.config.ts         — SQLite workers=1 設定
-  helpers/auth.ts              — loginAs() / loginViaUI() helper
-  helpers/db.ts                — seedTestData() / truncateTestData() helper
-  README.md                    — PLACEHOLDER 解決表 + 遷移導出フロー + 再 invocation 例
+  playwright.config.ts           — SQLite workers=1 設定
+  e2e/env.ts, global-setup.ts    — DB・backend・web を立てて消す (SQLite の版)
+  e2e/post-lifecycle.e2e.spec.ts — 投稿ライフサイクルシナリオ (全 6 テスト, 9 steps)
+  e2e/helpers/auth.ts            — loginAs() / loginViaUI() helper
+  e2e/helpers/db.ts              — seedTestData() / truncateTestData() helper
+  e2e/README.md                  — PLACEHOLDER 解決表 + 遷移導出フロー + 再 invocation 例
 ```
 
 ### P4-0. 引数解析 (--scenario フラグ)
@@ -2137,14 +2131,14 @@ ProcessFlow index 構築手順:
 
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { loginAs } from './helpers/auth';
-import { seedTestData, truncateTestData } from './helpers/db';
+import { seedTestData, truncateTestData, track } from './helpers/db';
 
 test.describe('<シナリオ名> E2E', () => {
   let context: BrowserContext;
   let page: Page;
 
   // beforeAll: context 作成 + seedTestData()
-  // afterAll: truncateTestData() + context.close()
+  // afterAll: truncateTestData() (このシナリオが作った行だけ) + context.close()
   // beforeEach: loginAs() (auth=required の screen が含まれる場合)
 
   // step 2〜N の test() ブロック
@@ -2225,20 +2219,22 @@ export default defineConfig({
 
 ```
 <出力先>/
-  <scenarioName>.e2e.spec.ts   — E2E スペックファイル (本体)
-  playwright.config.ts         — Playwright 設定 (SQLite workers=1)
-  global-setup.ts              — DB・backend・web を立てて、終わったら消す (SETUP.md)
-  helpers/
-    auth.ts                    — loginAs() / loginViaUI() helper
-    db.ts                      — seedTestData() / truncateTestData() helper
-  README.md                    — PLACEHOLDER 解決表 + 遷移導出フロー + 再 invocation 例
+  playwright.config.ts           — Playwright 設定 (testDir './e2e'・SQLite workers=1)
+  e2e/
+    env.ts                       — 番号
+    global-setup.ts              — DB・backend・web を立てて、終わったら消す (SETUP.md)
+    <scenarioName>.e2e.spec.ts   — E2E スペックファイル (本体)
+    helpers/auth.ts              — loginAs() / loginViaUI() helper
+    helpers/db.ts                — seedTestData() / truncateTestData() helper
+    README.md                    — PLACEHOLDER 解決表 + 遷移導出フロー + 再 invocation 例
 ```
 
 ### P4-10. smoke 検証 (playwright headless)
 
 ```bash
 # DB・backend・web は global-setup.ts が立てて、終わったら消す (SETUP.md)。手で起動しておくものは無い
-npx playwright test --config=<出力先>/playwright.config.ts --workers=1 2>&1 | tail -30
+# アプリのルートで流す (アプリの外に出力したときは、playwright.config.ts と e2e/ を写してから)
+npx playwright test --workers=1 2>&1 | tail -30
 ```
 
 開発コンテナ (generate-code の雛形) の Playwright MCP が入れるブラウザとは別に、`@playwright/test` の版のブラウザを `npx playwright install chromium` で入れる必要がある (版が違うと Chromium の rev が違い、2 つ入るのは正常。#1573)。
@@ -2246,7 +2242,7 @@ npx playwright test --config=<出力先>/playwright.config.ts --workers=1 2>&1 |
 実行環境が整っていない場合はスキップし、最終レポートに以下を記載:
 ```
 smoke 検証: スキップ (DB を立てられない / playwright install 未実施)
-推奨コマンド: npx playwright test --config=<出力先>/playwright.config.ts --workers=1
+推奨コマンド (アプリのルートで): npx playwright test --workers=1
 ```
 
 ### P4-10.5 画面の e2e の立て方 (#1651)
@@ -2269,11 +2265,12 @@ smoke 検証: スキップ (DB を立てられない / playwright install 未実
 | <id1> | <name1> | <path1> | <kind1> |
 
 ### 生成ファイル
-- `<出力先>/<scenarioName>.e2e.spec.ts` (N 行, M テスト)
 - `<出力先>/playwright.config.ts` (workers=1)
-- `<出力先>/helpers/auth.ts`
-- `<出力先>/helpers/db.ts`
-- `<出力先>/README.md`
+- `<出力先>/e2e/env.ts` / `e2e/global-setup.ts`
+- `<出力先>/e2e/<scenarioName>.e2e.spec.ts` (N 行, M テスト)
+- `<出力先>/e2e/helpers/auth.ts`
+- `<出力先>/e2e/helpers/db.ts`
+- `<出力先>/e2e/README.md`
 
 ### シナリオステップ一覧
 | step | 画面 | 操作 | spec anchor | 遷移導出 |

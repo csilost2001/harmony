@@ -1490,6 +1490,16 @@ import path は `@/app/components/layouts/<pageLayoutId>` (default import)。
 - `ai-skills/generate-code/golden-examples/product-search-thymeleaf/product-search.html`
   - Screen `product-search` (商品検索, kind=search) のゴールデン
 
+### 画面から backend への向け先 (React + Next.js と NestJS を別の番号で動かすとき)
+
+生成する画面は相対の `/api/…` を `fetch` するので、`next.config.mjs` (すでにある `next.config.js` / `.ts` があればそれ) に次を書く。向け先は**環境の値 `API_URL`** から読み、`localhost:3001` を書き込まない (画面の e2e は別の番号の backend に向ける)。値は `next build` のときに埋まる。
+
+```javascript
+async rewrites() { return [{ source: '/api/:path*', destination: `${process.env.API_URL ?? 'http://127.0.0.1:3001'}/api/:path*` }]; }
+```
+
+同じ出力先に Next.js の Route Handler (`app/api/…`) があれば、そちらが先に使われる。
+
 ## Step 3-C: Gadget 生成パス (Screen.purpose=gadget)
 
 Step 1.5 で `purpose === "gadget"` にルーティングされた場合、以下の手順で Gadget コードを生成する。
@@ -1901,6 +1911,10 @@ Java Spring Boot は、写し方の表 (Step 3-A) の方針だけで、見本と
 | `prisma/migrations/` (Java は `db/migration/`) が無く、DB の中身を捨ててよい | 版は作らない (`db push` のまま)。最終レポートに「版は持っていない。消えては困る DB を作る前に切り替える」と書く |
 | 版が無いが、本番・共有の DB を作る (または既にある) | 最初の版を作る。`db push` で作った DB があれば baseline する |
 | 版がある出力先で、表が変わった | **版を足す**。`schema.prisma` の更新だけで終わらせない。流し済みの版は書き換えない |
+
+雛形の本番用 `docker-compose.yml` は、行を名前付きボリュームに残し、起動のたびに `db push` を流す。版を持たないままこれを出した (またはある) ときは、最終レポートに**必ず**「本番の構成が `db push` のまま。本番に行が入る前に版へ切り替える」と書く。
+
+**消えては困る DB に流してよいのは `migrate deploy` と `migrate resolve` だけ**。`migrate reset`・`migrate dev`・`db push --accept-data-loss` / `--force-reset` は使い捨ての DB だけ (起動の失敗を、これらを足して直さない)。
 
 手順の正本: [`templates/backend/typescript-nestjs/MIGRATION.md`](templates/backend/typescript-nestjs/MIGRATION.md) (改名・値の移し替え・CHECK / 部分索引 / trigger のように、**道具の出す SQL に任せない範囲**と、版を足したあとの確かめ) / Java は [`templates/backend/java-spring-boot/MIGRATION.md`](templates/backend/java-spring-boot/MIGRATION.md)。
 
@@ -2538,7 +2552,7 @@ tsc が利用不可またはプロジェクト設定が不整合の場合はス�
 - 制約 3 (react→framework): ✓ / 違反なし
 
 ### 移行と初期データ (Step 3-G)
-- 版: 持っていない (`db push`) / 足した版の名前と手で直した所 / 版と schema の差 0・行のある DB での確かめ (流せなかったものは、そう書く)
+- 版: 持っていない (`db push`。本番用の docker-compose があれば「本番の構成が `db push` のまま」と明記) / 足した版の名前と手で直した所 / 版と schema の差 0・行のある DB での確かめ (流せなかったものは、そう書く)
 - 初期データ: なし / `prisma/seed.ts` (2 回流して行の数が同じ: ✓ / 未確認)
 - 画面の e2e: `/generate-tests` で生成 / 未生成
 

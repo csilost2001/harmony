@@ -93,12 +93,15 @@ diary アプリ (`examples/diary/harmony.json`) を題材にした
 
 ```
 diary-post-lifecycle-e2e/
-├ post-lifecycle.e2e.spec.ts  — 投稿ライフサイクル E2E (シナリオ 1)
-├ playwright.config.ts        — Playwright 設定 (SQLite workers=1)
-├ helpers/
-│  ├ auth.ts                  — loginAs() / loginViaUI() / logout()
-│  └ db.ts                    — seedTestData() / truncateTestData() / deletePost()
-└ README.md                   — 本ファイル
+├ playwright.config.ts           — Playwright 設定 (testDir './e2e'・SQLite workers=1)
+└ e2e/
+   ├ env.ts                      — 番号
+   ├ global-setup.ts             — DB・backend・web を立てて消す (SETUP.md の SQLite の版)
+   ├ post-lifecycle.e2e.spec.ts  — 投稿ライフサイクル E2E (シナリオ 1)
+   ├ helpers/
+   │  ├ auth.ts                  — loginAs() / loginViaUI() / logout()
+   │  └ db.ts                    — seedTestData() / track() / truncateTestData()
+   └ README.md                   — 本ファイル
 ```
 
 ---
@@ -179,14 +182,8 @@ step 6: 詳細画面でタグ確認
 ## 実行方法
 
 ```bash
-# 前提: backend と frontend を手動起動しておくこと
-# (AI は dev server を spawn しない — feedback_no_ai_managed_dev_server.md)
-cd backend && npm run dev           # Harmony backend (port 5179)
-cd apps/api && npm run start:dev    # NestJS API (port 3001)
-cd apps/web && npm run dev          # Next.js (port 3000)
-
-# E2E テスト実行 (SQLite: --workers=1 必須 D-7)
-npx playwright test --config=<出力先>/playwright.config.ts --workers=1
+# アプリのルートで。DB・backend・web は e2e/global-setup.ts が立てて、終わったら消す
+npx playwright test --workers=1
 
 # 特定スペックのみ実行
 npx playwright test post-lifecycle --workers=1
@@ -252,7 +249,7 @@ screenTransitions または events[] が補完された場合 (`#864` close 後)
 | 3b | 遷移導出: events.handlerFlowId → ProcessFlow 完了後 (2次) | SCENARIO.md 14節 定義済み | ✅ |
 | 3c | 遷移導出: path+kind 推測 (3次 fallback) + TODO コメント | golden 全ステップに `// TODO: screenTransitions 補完待ち` | ✅ |
 | 4 | DOM 検証 (`data-testid` query → 値確認) | `page.getByTestId()` + `toContainText()` / `toHaveValue()` | ✅ |
-| 5 | CI 統合 (playwright headless + playwright.config.ts) | `playwright.config.ts` (workers=1, headless=!!CI) | ✅ |
+| 5 | CI 統合 (playwright headless + playwright.config.ts) | `playwright.config.ts` (workers=1, headless) | ✅ |
 
 ---
 
@@ -264,4 +261,4 @@ screenTransitions または events[] が補完された場合 (`#864` close 後)
   - AI flow mock: ProcessFlow JSON の `steps[kind=external]` をモックする設計
 - auth helper の `loginAs()` は API 経由のため、`page.route('**/api/auth/login', ...)` で mock 可能。
 - DB ヘルパーは現在 Prisma 直接接続。P5 では API 経由 seed (POST /api/admin/seed) に切替可能。
-- `playwright.config.ts` の `webServer` セクション (コメントアウト済み) を P5 で有効化することで CI 自動起動に対応できる。
+- サーバの起動は `e2e/global-setup.ts` が受け持つので、CI でも同じ形で流せる (docker か `E2E_DATABASE_URL` が要る。SQLite はどちらも要らない)。

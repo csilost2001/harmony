@@ -1,37 +1,20 @@
 // playwright.config.ts
 //
 // diary アプリ E2E テスト — Playwright 設定
+// 置き場所と立て方は templates/e2e/playwright/SETUP.md。DB・backend・web は e2e/global-setup.ts が立てて消す。
 //
-// PLACEHOLDER 解決表:
-//   PLAYWRIGHT_BASE_URL : Next.js dev server の URL (default: http://localhost:3000)
-//   testDir             : E2E スペックファイルの配置ディレクトリ
-//
-// 実行方法:
-//   # 事前に以下を手動起動しておくこと (AI は dev server を spawn しない)
-//   cd backend && npm run dev       # Harmony backend (port 5179)
-//   cd apps/api && npm run dev      # NestJS API (port 3001)
-//   cd apps/web && npm run dev      # Next.js (port 3000)
-//
-//   # E2E テスト実行 (SQLite: --workers=1 必須 D-7)
+// 実行方法 (アプリのルートで):
 //   npx playwright test --workers=1
-//
-//   # 特定スペックのみ実行
-//   npx playwright test post-lifecycle --workers=1
-//
-//   # ヘッドフル実行 (デバッグ時)
-//   npx playwright test --headed --workers=1
 
 import { defineConfig, devices } from '@playwright/test';
+import { WEB_PORT } from './e2e/env';
 
 export default defineConfig({
-  // P4 生成物はプロジェクトルート直下: spec.ts と config.ts が同階層に配置される
-  // testDir: './e2e' にすると discover されないため '.' を使用
-  testDir: '.',
-  testMatch: '*.e2e.spec.ts',
+  testDir: './e2e',
+  testMatch: '**/*.e2e.spec.ts',
+  globalSetup: './e2e/global-setup.ts',
 
-  // SQLite --workers=1 必須 (D-7)
-  // SQLite は並列実行すると DB ロック競合が発生する。
-  // Postgres/MySQL の場合は fullyParallel: true, workers: undefined に変更可。
+  // SQLite --workers=1 必須 (D-7): 並列実行すると DB ロック競合が発生する
   fullyParallel: false,
   workers: 1,
 
@@ -45,16 +28,13 @@ export default defineConfig({
   ],
 
   use: {
-    // Next.js dev server の URL
-    // 環境変数 PLAYWRIGHT_BASE_URL で上書き可能
-    baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000',
+    baseURL: `http://127.0.0.1:${WEB_PORT}`,
 
-    // ヘッドレス設定 (CI では headless: true、ローカルでは false も可)
-    headless: !!process.env.CI,
+    // 画面を見たいときは --headed
+    headless: true,
 
-    // スクリーンショット / トレース (失敗時のみ)
     screenshot: 'only-on-failure',
-    trace: 'on-first-retry',
+    trace: 'retain-on-failure',
 
     // タイムアウト設定 (ネットワーク遅延を考慮)
     actionTimeout: 10_000,
@@ -69,38 +49,5 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
-    // CI では単一ブラウザで十分
-    // 複数ブラウザでのテストが必要な場合はコメントアウトを外す:
-    // {
-    //   name: 'firefox',
-    //   use: { ...devices['Desktop Firefox'] },
-    // },
-    // {
-    //   name: 'webkit',
-    //   use: { ...devices['Desktop Safari'] },
-    // },
   ],
-
-  // ========= webServer セクション (手動起動前提のためコメントアウト) =========
-  // AI は dev server を spawn しない原則 (feedback_no_ai_managed_dev_server.md)
-  // 事前に以下を手動起動してください:
-  //   cd apps/api && npm run dev   (NestJS API port 3001)
-  //   cd apps/web && npm run dev   (Next.js port 3000)
-  //
-  // 自動起動が必要な場合はコメントアウトを外す:
-  // webServer: [
-  //   {
-  //     command: 'cd apps/api && npm run start:dev',
-  //     url: 'http://localhost:3001/api/health',
-  //     reuseExistingServer: !process.env.CI,
-  //     timeout: 60_000,
-  //   },
-  //   {
-  //     command: 'cd apps/web && npm run dev',
-  //     url: 'http://localhost:3000',
-  //     reuseExistingServer: !process.env.CI,
-  //     timeout: 60_000,
-  //   },
-  // ],
-  // =========================================================================
 });

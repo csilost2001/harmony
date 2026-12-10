@@ -97,4 +97,4 @@ CREATE SEQUENCE seq_order_number START 1 INCREMENT 1;
 
 ## 初期データ (seed-data)
 
-値は `npm run export:seed -- <workspace> --format sql` (Harmony のリポジトリの命令。行のキーを物理名にそろえ、無いテーブル・カラムがあれば失敗する) を元にし、打ち直さない。何度流しても同じになる形 (PostgreSQL は `INSERT … ON CONFLICT DO NOTHING`、MySQL は `INSERT IGNORE`。一意の制約が無い表は `WHERE NOT EXISTS`) に直して、版 `V<次の番号>__seed_<table>.sql` にする。参照される表が先。あとで値を変えるときは、次の版で書く。この手順は、まだ見本で確かめていない (生成の報告に書く)。
+値は `npm run export:seed -- <workspace> --format sql` (Harmony のリポジトリの命令。行のキーを物理名にそろえ、無いテーブル・カラムがあれば失敗する) を元にし、打ち直さない。何度流しても同じになる形 (PostgreSQL は `INSERT … ON CONFLICT DO NOTHING`、MySQL は `INSERT … ON DUPLICATE KEY UPDATE <列> = <列>`。`INSERT IGNORE` は重複以外の誤りも警告にしてしまうので使わない。`export:seed` は識別子を `"…"` で囲むので、MySQL はバッククォートに直すか `ANSI_QUOTES` にする。一意の制約が無い表は `WHERE NOT EXISTS`) に直して、版 `V<次の番号>__seed_<table>.sql` にする。参照される表が先。あとで値を変えるときは、次の版で書く。この手順は、まだ見本で確かめていない (生成の報告に書く)。
