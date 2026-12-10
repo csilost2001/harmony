@@ -254,6 +254,13 @@ function JobSection({ def, updateDef, renderIssues }: Props) {
             {def.processFlowId && !refs.processFlows.some((f) => f.id === def.processFlowId) && <option value={def.processFlowId}>{def.processFlowId} (見つからない)</option>}
           </select>
         </label>
+        {/* 同時に動かさない組 (#1645): 同じ名前のジョブは、別の処理フローを呼ぶものでも 1 つずつ動く (synchronized と同じ) */}
+        <label style={{ display: "block", marginTop: "10px", maxWidth: "420px" }} title="同じ名前を付けたジョブは、別の処理フローを呼ぶものでも同時には動かず、1 つずつ動きます (Java の synchronized と同じ考え)。同じ処理フローを呼ぶジョブどうしは、この欄が無くても 1 つずつ動きます">同時に動かさない組 (任意)
+          <input aria-label="同時に動かさない組" data-testid="gd-exclusion-group" value={def.exclusionGroup ?? ""} style={input} placeholder="例: card-state"
+            onChange={(e) => updateDef((p) => { const v = e.target.value; if (v) return { ...p, exclusionGroup: v }; const { exclusionGroup: _x, ...rest } = p; void _x; return rest as GenericDefinition; })}
+            onBlur={(e) => { const v = e.target.value.trim(); if (v !== e.target.value) updateDef((p) => { if (v) return { ...p, exclusionGroup: v }; const { exclusionGroup: _x, ...rest } = p; void _x; return rest as GenericDefinition; }); }} />
+        </label>
+        <p style={{ margin: "4px 0 0", color: "var(--hm-fg-muted)", maxWidth: "820px" }}>同じ名前を付けたジョブは、同時には動かず 1 つずつ動きます (例: 「カードを進める」と「カードを戻す」に同じ名前)。同じ処理フローを呼ぶジョブどうしは、名前が無くても 1 つずつです。</p>
       </Section>
       <Section title="再実行の方針 (retry)" hintText="失敗したときに、何回まで・どんな間隔で試すか">
         {renderIssues(["retry"])}

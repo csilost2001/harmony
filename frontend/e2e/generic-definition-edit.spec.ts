@@ -103,4 +103,21 @@ test.describe("汎用定義の編集", () => {
     await page.getByTestId("edit-mode-save").click();
     await expect.poll(async () => "creatable" in ((await read()).states.find((x) => x.name === "confirmed") ?? {}), { timeout: 10000 }).toBe(false);
   });
+
+  test("ジョブ: 「同時に動かさない組」を入れて保存すると原本に載り、空にすると消える (#1645) @regression", async ({ page }) => {
+    const file = path.join(ws.workspacePath, "harmony", "generic-definitions", "job-definition", "DashboardKpiNightly.json");
+    const read = async () => JSON.parse(await fs.readFile(file, "utf-8")) as { exclusionGroup?: string };
+    await ws.gotoActive(page, "/generic-definition/job-definition/DashboardKpiNightly");
+    const box = page.getByTestId("gd-exclusion-group");
+    await expect(box).toBeVisible({ timeout: 10000 });
+    await expect(box).toBeDisabled(); // 閲覧中
+    await page.getByTestId("edit-mode-start").click();
+    await box.fill("kpi");
+    await box.blur();
+    await page.getByTestId("edit-mode-save").click();
+    await expect.poll(async () => (await read()).exclusionGroup, { timeout: 10000 }).toBe("kpi");
+    await box.fill("");
+    await page.getByTestId("edit-mode-save").click();
+    await expect.poll(async () => "exclusionGroup" in (await read()), { timeout: 10000 }).toBe(false);
+  });
 });

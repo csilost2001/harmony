@@ -29,13 +29,13 @@
 ジョブごとの `running` の印だけでは、同じ処理フローを呼ぶ別のジョブ (起動のときの 1 回と 30 秒の周回、周回と流れの受け取り) は重なる。そこで、処理フローを呼ぶ所は**すべて** `JobLock` を通す。
 
 - 鍵は処理フロー単位: `flow:<呼ぶ処理フローの processFlowId>`。ジョブが 1 つしか呼ばない処理フローでも同じ形にする (あとでジョブが増えても直さなくてよい)
-- **別の処理フローどうしも重ねたくないとき** (**仮・設計者の判断待ち**): それぞれの job-definition の `mappingHints.exclusionName` に同じ名前を書く。鍵に `name:<exclusionName>` を足す (処理フローの鍵は残す)。`mappingHints` だけで設計の意図を表すのは本来禁止なので (`generic-definition-layer.md` 4.1)、`constraints` にも「<相手のジョブ> と重ねない」と言葉で書く。正式な欄ができたら移す
-- 流れを受けるジョブは、`events[]` の受け手ごとに、その処理フローの鍵を使う (`exclusionName` があれば、どの受け手にも足す)
+- **別の処理フローどうしも重ねたくないとき**: job-definition の `exclusionGroup` (同時に動かさない組の名前。設計者承認 2026-12-10) に同じ名前を付けたジョブは、鍵に `group:<exclusionGroup>` を足す (処理フローの鍵は残す)。Java の `synchronized` と同じ考え
+- 流れを受けるジョブは、`events[]` の受け手ごとに、その処理フローの鍵を使う (`exclusionGroup` があれば、どの受け手にも足す)
 - **待つ (飛ばさない)**。起動のときのジョブは、先に動いている周回が終わってから自分の回を動かす (要求を受けるのは、その後)。流れの出来事も、捨てずに順に渡る
 - 鍵は **1 回の試行の間だけ**持つ (`runWithRetry` の中で `lock.run`)。再実行の間隔を待つあいだは、ほかのジョブに譲る
 - `JobLock` は生成物に 1 つ (見本 `src/jobs/job-lock.ts` をそのまま写す)。`JobsModule` の `providers` に入れる
 - 防ぐのは**ジョブどうし**の重なりだけ。同じ処理フローを HTTP の口や出来事の受け手 (`eventSubscribe`) からも呼ぶときは、この鍵は掛からない。それも重ねたくないなら、処理フローの中の DB の鍵で防ぐ (下の「複数台で動かすとき」と同じ方法)
-- 鍵を持ったまま、同じ鍵を待たない: 処理フローの中から、同じ処理フローを呼ぶ (または同じ `exclusionName` の) ジョブの `run()` を `await` しない。終わらなくなる
+- 鍵を持ったまま、同じ鍵を待たない: 処理フローの中から、同じ処理フローを呼ぶ (または同じ `exclusionGroup` の) ジョブの `run()` を `await` しない。終わらなくなる
 
 ## 処理フローを呼ぶ文脈 (#1645)
 
@@ -81,7 +81,7 @@ import { JobLock } from './job-lock';
 // 処理フローが @identity.* を読むときだけ: import { systemContext } from '../common/caller-context';
 
 export const {{NAME}}_RETRY: RetryPolicy = { maxAttempts: {{retry.maxAttempts}}, backoff: '{{retry.backoff}}', intervalSeconds: {{retry.intervalSeconds}} };
-export const {{NAME}}_LOCK = ['flow:{{processFlowId}}'] as const;  // mappingHints.exclusionName があれば 'name:<exclusionName>' も (仮)
+export const {{NAME}}_LOCK = ['flow:{{processFlowId}}'] as const;  // exclusionGroup があれば 'group:{{exclusionGroup}}' も
 
 @Injectable()
 export class {{Name}}Job {
@@ -147,7 +147,7 @@ import { Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShut
 import { SseStream, type SseEvent } from './sse-stream';
 import { JobLock } from './job-lock';
 
-// 受け手ごとの鍵。mappingHints.exclusionName があれば、どの鍵の並びにも 'name:<exclusionName>' を足す (仮)
+// 受け手ごとの鍵。exclusionGroup があれば、どの鍵の並びにも 'group:{{exclusionGroup}}' を足す
 export const {{NAME}}_LOCK = {
   events: { '{{events[i].event}}': ['flow:{{events[i].processFlowId}}'] },
   fallback: ['flow:{{processFlowId}}'],

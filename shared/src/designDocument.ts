@@ -822,10 +822,10 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
       }
       if (jobs.length) {
         const kindLabel2: Record<string, string> = { cron: "cron", interval: "間隔", event: "出来事", manual: "手で起動", startup: "起動のとき", stream: "流れを受ける" };
-        sec("jobs", "ジョブ", 2, table(["ジョブ", "実行の時刻", "処理フロー", "再実行", "説明"], jobs.map((g) => {
+        sec("jobs", "ジョブ", 2, table(["ジョブ", "実行の時刻", "処理フロー", "再実行", "同時に動かさない組", "説明"], jobs.map((g) => {
           const sc = isPlainObject(g.schedule) ? (g.schedule as Record<string, unknown>) : {};
           const rt = isPlainObject(g.retry) ? (g.retry as Record<string, unknown>) : {};
-          return [esc(g.name), esc(`${kindLabel2[s(sc.kind)] ?? s(sc.kind)}${s(sc.expression) ? ` ${s(sc.expression)}` : ""}${s(sc.systemRef) || s(sc.path) ? ` ${s(sc.systemRef)}${s(sc.path)}` : ""}${Array.isArray(sc.events) && sc.events.length ? ` (出来事 ${sc.events.length} 件)` : ""}${s(sc.timezone) ? ` (${s(sc.timezone)})` : ""}`), flowLink2(s(g.processFlowId)), rt.maxAttempts ? esc(`最大 ${s(rt.maxAttempts)} 回${s(rt.backoff) && s(rt.backoff) !== "none" ? `・${s(rt.backoff) === "fixed" ? "一定" : "だんだん長く"}` : ""}`) : "", esc(s(g.purpose))];
+          return [esc(g.name), esc(`${kindLabel2[s(sc.kind)] ?? s(sc.kind)}${s(sc.expression) ? ` ${s(sc.expression)}` : ""}${s(sc.systemRef) || s(sc.path) ? ` ${s(sc.systemRef)}${s(sc.path)}` : ""}${Array.isArray(sc.events) && sc.events.length ? ` (出来事 ${sc.events.length} 件)` : ""}${s(sc.timezone) ? ` (${s(sc.timezone)})` : ""}`), flowLink2(s(g.processFlowId)), rt.maxAttempts ? esc(`最大 ${s(rt.maxAttempts)} 回${s(rt.backoff) && s(rt.backoff) !== "none" ? `・${s(rt.backoff) === "fixed" ? "一定" : "だんだん長く"}` : ""}`) : "", esc(s(g.exclusionGroup)), esc(s(g.purpose))];
         })));
       }
       chap += 1;

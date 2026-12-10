@@ -148,6 +148,17 @@ describe("非機能要件 (requirement)", () => {
 describe("ジョブ (job-definition)", () => {
   const job = (schedule: unknown, retry?: unknown) => ({ kind: "job-definition", name: "J", processFlowId: "f1", schedule, ...(retry ? { retry } : {}) });
 
+  it("同時に動かさない組 (#1645): 1 つのジョブにしか無い名前と、ジョブ以外に付けた名前は info。2 つ以上で同じなら指摘なし", () => {
+    const sched = { kind: "cron", expression: "0 2 * * *" };
+    const withDefs = (...gs: Record<string, unknown>[]) => { const i = base(); i.genericDefinitions = gs as never; return i; };
+    expect(msgs(withDefs({ ...job(sched), name: "A", exclusionGroup: "card-state" }, { ...job(sched), name: "B", exclusionGroup: "card-state" }))).toEqual([]);
+    const one = msgs(withDefs({ ...job(sched), name: "A", exclusionGroup: "card-state" }, { ...job(sched), name: "B", exclusionGroup: "card-stat" })).join("\n");
+    expect(one).toContain("info|ジョブ A|同時に動かさない組「card-state」のジョブが、ほかにありません");
+    expect(one).toContain("info|ジョブ B|同時に動かさない組「card-stat」のジョブが、ほかにありません");
+    const sm = { kind: "state-machine", name: "S", states: [{ name: "a", initial: true, final: true }], transitions: [], exclusionGroup: "x" };
+    expect(msgs(withDefs(sm)).join("\n")).toContain("同時に動かさない組 (exclusionGroup「x」) は、ジョブでだけ使います");
+  });
+
   it("cron は 5 つの欄・interval は ISO 8601 の期間・event は名前を見る", () => {
     expect(msgs(withDef(job({ kind: "cron", expression: "0 2 * * *" })))).toEqual([]);
     expect(msgs(withDef(job({ kind: "cron", expression: "*/15 0-6 1,15 * MON-FRI" })))).toEqual([]);
