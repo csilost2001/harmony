@@ -200,6 +200,7 @@ describe("再レビューの指摘 (#1677 v2)", () => {
     { id: "c1", physicalName: "id", primaryKey: true }, { id: "c2", physicalName: "status" }, { id: "c3", physicalName: "amount", dataType: "DECIMAL" },
     { id: "c4", physicalName: "addr" }, { id: "c5", physicalName: "checked_at", dataType: "TIMESTAMP" },
     { id: "c6", physicalName: "flag", dataType: "TINYINT", length: 1 }, { id: "c7", physicalName: "bits", dataType: "BIT" },
+    { id: "c8", physicalName: "ship_to" },
   ] };
   const mk = (steps: unknown[], tr: Record<string, unknown>[], opts?: { prismaNaming?: "physical" | "camel" }, extraFlows: unknown[] = []) => buildStateMachinePlans({
     project: { name: "p" }, screens: [], tables: [orders],
@@ -234,7 +235,7 @@ describe("再レビューの指摘 (#1677 v2)", () => {
 
   it("3: 条件つき更新の WHERE に入れる列は、その遷移の式が読む列から日時を除いたもの", () => {
     const p = mk([], [{ from: "a", to: "b", trigger: "t", guardExpression: "@row.addr != null && @row.checked_at != null" }, { from: "b", to: "c", trigger: "t" }]);
-    expect(p.guards[0].whereColumns).toEqual(["addr"]);
+    expect(p.guards[0].whereColumns.map((c) => c.column)).toEqual(["addr"]);
   });
 
   it("4: audit / auditLog も副作用に数える (断られた指示が監査に残らないように)。LOCK は数えない", () => {
@@ -256,5 +257,36 @@ describe("再レビューの指摘 (#1677 v2)", () => {
     const other = { meta: { id: "g", name: "別の流れ" }, actions: [{ id: "a", steps: [{ id: "x", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE orders SET status = 'b' WHERE id = 1" }] }] };
     const p = mk([], [{ from: "a", to: "b", trigger: "t", processFlowId: "f", guardExpression: "@row.addr != null" }], undefined, [other]);
     expect(p.unlinkedFlows).toEqual([{ processFlowId: "g", name: "別の流れ" }]);
+  });
+
+  it("差し戻し 3 の (1): 状態を変える同じ UPDATE の SET が式の列も書くなら、先の判定を出さずに知らせる", () => {
+    const p = mk([
+      { id: "s1", kind: "eventPublish" },
+      { id: "s3", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE orders SET addr = @inputs.addr, status = 'B' WHERE id = @inputs.orderId" },
+    ], [{ from: "a", to: "B", trigger: "t", processFlowId: "f", guardExpression: "@row.addr != null" }]);
+    expect(p.flowInputs[0].precheck).toBeNull();
+    expect(p.flowInputs[0].notes.join()).toContain("状態を変える工程 (s3) が、同じ SET で条件の式の読む列 (addr) も書きます");
+  });
+
+  it("差し戻し 3 の (2): whereColumns は rowColumnSpecs と同じ形 (camelCase の Prisma・TypeORM でも WHERE の鍵が引ける)", () => {
+    const p = mk([], [{ from: "a", to: "b", trigger: "t", guardExpression: "@row.ship_to != null && @row.checked_at != null" }], { prismaNaming: "camel" });
+    expect(p.guards[0].whereColumns).toEqual([{ column: "ship_to", prismaField: "shipTo", typeormProperty: "shipTo", kind: "string" }]);
+  });
+
+  it("差し戻し 3 の (b): catch と失敗の枝の UPDATE は、先の判定の行き先に数えない (本筋の行き先で判定する)", () => {
+    const upd = (id: string, st: string) => ({ id, kind: "dbAccess", operation: "UPDATE", sql: `UPDATE orders SET status = '${st}' WHERE id = @inputs.orderId` });
+    const p = mk([
+      { id: "s1", kind: "externalSystem", errorHandling: { outcomes: { failure: { action: "continue", sideEffects: [upd("o1", "failed")] }, timeout: { action: "continue", sideEffects: [upd("o2", "failed")] } } } },
+      { id: "s2", kind: "branch", branches: [
+        { id: "b1", code: "A", condition: { kind: "tryCatch", errorCode: "E" }, steps: [upd("c1", "failed")] },
+        { id: "b2", code: "B", condition: { kind: "externalOutcome", stepId: "s1", outcome: "failure" }, steps: [upd("c2", "failed")] },
+        { id: "b3", code: "C", condition: { kind: "externalOutcome", stepId: "s1", outcome: "success" }, steps: [upd("u1", "shipped")] },
+      ] },
+      { id: "s3", kind: "transactionScope", steps: [upd("u2", "shipped")], onRollback: [upd("r1", "failed")] },
+    ], [
+      { from: "a", to: "shipped", trigger: "t", processFlowId: "f", guardExpression: "@row.addr != null" },
+      { from: "a", to: "failed", trigger: "t2", processFlowId: "f" },
+    ]);
+    expect(p.flowInputs[0].precheck).toEqual({ beforeStepId: "s1", toLiteral: "shipped" });
   });
 });

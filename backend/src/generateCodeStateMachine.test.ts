@@ -131,7 +131,7 @@ describe("レビューの指摘 (#1677) の見本", () => {
   it("再レビュー (#1677 v2 の 3): 条件つき更新の WHERE には、その遷移の式が読む列だけ (日時の列は入れない)。export の whereColumns と見本の表がそろう", async () => {
     const [plan] = buildStateMachinePlans(await retail(), ["OrderStatus"]);
     const machine = fs.readFileSync(path.join(SKILL, "golden-examples/retail-runtime-nestjs/src/state-machines/order-status.machine.ts"), "utf8");
-    for (const g of plan.guards) expect(machine).toContain(`'${g.from}>${g.to}': {\n    expression: ${JSON.stringify(g.guardExpression)},\n    columns: ${JSON.stringify(g.rowColumns).replace(/"/g, "'").replace(/,/g, ", ")},\n    where: ${JSON.stringify(g.whereColumns).replace(/"/g, "'").replace(/,/g, ", ")},`);
+    for (const g of plan.guards) expect(machine).toContain(`'${g.from}>${g.to}': {\n    expression: ${JSON.stringify(g.guardExpression)},\n    columns: ${JSON.stringify(g.rowColumns).replace(/"/g, "'").replace(/,/g, ", ")},\n    where: ${JSON.stringify(g.whereColumns.map((c) => c.prismaField)).replace(/"/g, "'").replace(/,/g, ", ")},`);
     const store = fs.readFileSync(STORE, "utf8");
     expect(store).toContain("where: { id: orderId, status: row.status, ...guardWhere(transition, row) }");
     expect(store).not.toMatch(/where: \{ id: orderId, status: row\.status, shipping_address/);
