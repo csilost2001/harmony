@@ -208,7 +208,8 @@ describe('<Screen.name> コンポーネント', () => {
 
 ### Section 2: input — direction=input items の state 更新
 
-`direction=input` の items は、type 別に適切な DOM element を操作して state が更新されることを確認する。
+`direction=input` の items は、type 別に適切な DOM element を操作して、欄の値が変わることを確認する。
+DOM の値だけでは state に入ったかまでは分からない (非制御の欄は state が無くても値が残る)。値の行き先 (表示・送信) があれば、そちらでも確かめる。
 
 #### type 別 snippet
 
@@ -219,7 +220,7 @@ describe('<Screen.name> コンポーネント', () => {
  * Spec: Screen <screenId> item:<ITEM_ID>
  *   direction=input, type=string
  */
-it('#N <ITEM_LABEL> に値を入力すると state が更新される', async () => {
+it('#N <ITEM_LABEL> に入力した値が欄に残る', async () => {
   const user = userEvent.setup();
   renderWithProviders(<COMPONENT_NAME />);
 
@@ -273,7 +274,7 @@ it('#N <ITEM_LABEL> のチェックボックスを選択すると配列に追加
 });
 
 // パターン B: data-item-id 付き select[multiple]
-it('#N <ITEM_LABEL> で複数選択すると state が更新される', async () => {
+it('#N <ITEM_LABEL> で複数選べる', async () => {
   const user = userEvent.setup();
   renderWithProviders(<COMPONENT_NAME />);
 
@@ -311,7 +312,7 @@ it('#N <ITEM_LABEL> のトグルが切り替わる', async () => {
  * Spec: Screen <screenId> item:<ITEM_ID>
  *   direction=input, type=date (または string + format=date)
  */
-it('#N <ITEM_LABEL> に日付を入力すると state が更新される', async () => {
+it('#N <ITEM_LABEL> に入力した日付が欄に残る', async () => {
   const user = userEvent.setup();
   renderWithProviders(<COMPONENT_NAME />);
 
@@ -365,8 +366,8 @@ it('#N <ITEM_LABEL> に日付を入力すると state が更新される', async
       await waitFor(() => {
         // PLACEHOLDER: totalCount 等の整数を表示する要素の testid と値
         const el = screen.getByTestId('<OUTPUT_ITEM_ID>');
-        expect(el).toBeInTheDocument();
-        expect(el.textContent).toBeTruthy();
+        // 「空でない」だと、読み込み前の初期値 "0" でも通る。mock の値と比べる
+        expect(el.textContent).toBe('<MOCK_INTEGER_VALUE>');
       });
     });
 
@@ -415,6 +416,10 @@ it('#N <ITEM_LABEL> に日付を入力すると state が更新される', async
 
       const user = userEvent.setup();
       renderWithProviders(<COMPONENT_NAME />);
+
+      // 開いたときの読み込みが同じ口を呼ぶことがある。終わるのを待って記録を消し、クリックの分だけを見る
+      await waitFor(() => expect(screen.getByText('<開いたときに出る値>')).toBeInTheDocument());
+      fetchMock.mockClear();
 
       // イベントトリガーとなるボタンを探す
       const button = screen.getByTestId('<EVENT_TRIGGER_ITEM_ID>');

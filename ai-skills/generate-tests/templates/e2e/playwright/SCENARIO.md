@@ -166,7 +166,8 @@ async function loginViaUI(page: Page, username: string, password: string) {
  *   to: <toScreenName> (<toPath>)
  *   trigger: <trigger (button click / link / etc.)>
  */
-// 前画面でアクション実行
+// 前画面でアクション実行。押す前に移り先にいないことを確かめる (いると、何も起きなくても下の確かめが通る)
+await expect(page).not.toHaveURL('<toPath>');
 await page.click('[data-testid="<triggerItemId>"]');
 // 遷移先画面の確認
 await page.waitForURL('<toPath>');
@@ -183,6 +184,7 @@ expect(page.url()).toContain('<toPath>');
  *   httpRoute: <method> <path>
  */
 // ProcessFlow を発火するボタンをクリック
+await expect(page).not.toHaveURL('<nextScreenPath>');   // 押す前から移り先にいないこと
 await page.click('[data-testid="<triggerItemId>"]');
 // API 完了後の画面遷移を待機
 await page.waitForURL('<nextScreenPath>');
@@ -200,6 +202,7 @@ await page.waitForURL('<nextScreenPath>');
  *   ⚠️ 推測で生成: screenTransitions[] または events[] を補完後に再生成すること
  */
 // PLACEHOLDER: 実際の遷移 trigger element に置き換える
+await expect(page).not.toHaveURL('<toPath>');   // 押す前から移り先にいないこと
 await page.click('[data-testid="PLACEHOLDER_TRIGGER"]');
 await page.waitForURL('<toPath>');
 ```
@@ -249,6 +252,7 @@ await expect(page.getByTestId('<inputItemId>')).toHaveValue('<expectedValue>');
  *   direction=output, type=array → 件数確認
  */
 const items = page.getByTestId('<listItemId>');
+// 期待が 0 件のときは、読み込み前でも通る。§9 の「消えた・無い・0 件」の形にする
 await expect(items).toHaveCount(<expectedCount>);
 ```
 

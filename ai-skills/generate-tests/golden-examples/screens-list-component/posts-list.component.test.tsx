@@ -309,7 +309,7 @@ describe('投稿一覧コンポーネント', () => {
      *   direction=input, type=string
      *   <input type="text"> に文字入力 → value が更新される
      */
-    it('#7 searchQuery に値を入力すると state が更新される', async () => {
+    it('#7 searchQuery に入力した値が欄に残る', async () => {
       const user = userEvent.setup();
       renderWithProviders(<StubPostsListPage />);
 
@@ -325,7 +325,7 @@ describe('投稿一覧コンポーネント', () => {
      *   direction=input, type=enum, options=[all,published,draft]
      *   <select> の選択値変更 → value が更新される
      */
-    it('#8 statusFilter の選択値を "published" に変更すると state が更新される', async () => {
+    it('#8 statusFilter で "published" を選べる', async () => {
       const user = userEvent.setup();
       renderWithProviders(<StubPostsListPage />);
 
@@ -450,8 +450,11 @@ describe('投稿一覧コンポーネント', () => {
      *   API エラー時の挙動 (msw で 500 を返す)
      */
     it('#16 GET /api/posts/search が 500 を返しても posts エリアは表示される', async () => {
+      // posts の枠は呼ぶ前からあるので、500 が返ったあとに見る
+      let responded = false;
       server.use(
         http.get('*/api/posts/search', () => {
+          responded = true;
           return new HttpResponse(null, { status: 500 });
         }),
       );
@@ -459,9 +462,9 @@ describe('投稿一覧コンポーネント', () => {
       renderWithProviders(<StubPostsListPage />);
 
       // エラー時は posts が空のまま表示される (クラッシュしないこと)
-      await waitFor(() => {
-        expect(screen.getByTestId('posts')).toBeInTheDocument();
-      });
+      await waitFor(() => expect(responded).toBe(true));
+      await new Promise((r) => setTimeout(r, 50));   // 応答を受けた後の描画を待つ
+      expect(screen.getByTestId('posts')).toBeInTheDocument();
     });
 
   });

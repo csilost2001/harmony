@@ -152,6 +152,9 @@ describe('POST /api/ai/tag-suggest (AIタグ提案 E2E) [mock mode]', () => {
     }
   });
 
+  /** 200 になる入力 (#4)。400 の試験は、ここから 1 項目だけを抜く */
+  const validPayload = () => ({ title: '簡単パスタの作り方', body: '今日は簡単なパスタを作りました。' });
+
   // ──────────────────────────────────────────────────────────────
   // P1: 基本テスト (validation / auth)
   // ──────────────────────────────────────────────────────────────
@@ -165,7 +168,7 @@ describe('POST /api/ai/tag-suggest (AIタグ提案 E2E) [mock mode]', () => {
     const res = await request(app.getHttpServer())
       .post('/api/ai/tag-suggest')
       .set('Authorization', `Bearer ${accessToken}`)
-      .send({ body: 'テスト本文' });
+      .send({ ...validPayload(), title: undefined });
 
     expect(res.status).toBe(400);
   });
@@ -179,7 +182,7 @@ describe('POST /api/ai/tag-suggest (AIタグ提案 E2E) [mock mode]', () => {
     const res = await request(app.getHttpServer())
       .post('/api/ai/tag-suggest')
       .set('Authorization', `Bearer ${accessToken}`)
-      .send({ title: 'テストタイトル' });
+      .send({ ...validPayload(), body: undefined });
 
     expect(res.status).toBe(400);
   });
@@ -211,11 +214,13 @@ describe('POST /api/ai/tag-suggest (AIタグ提案 E2E) [mock mode]', () => {
     const res = await request(app.getHttpServer())
       .post('/api/ai/tag-suggest')
       .set('Authorization', `Bearer ${accessToken}`)
-      .send({ title: '簡単パスタの作り方', body: '今日は簡単なパスタを作りました。' });
+      .send(validPayload());
 
     expect(res.status).toBe(200);
-    expect(res.body).toHaveProperty('candidates');
-    expect(Array.isArray(res.body.candidates)).toBe(true);
+    // 空の配列でも「配列である」は通るので、mock の 2 件が返ることを見る
+    const slugs = (res.body.candidates as MockTagCandidate[]).map((c) => c.slug);
+    expect(slugs).toHaveLength(2);
+    expect(slugs).toEqual(expect.arrayContaining(['cooking', 'recipe']));
   });
 
   // ──────────────────────────────────────────────────────────────
@@ -315,12 +320,13 @@ describe('POST /api/ai/tag-suggest (AIタグ提案 E2E) [mock mode]', () => {
   /**
    * Spec: ProcessFlow ai-tag-suggest-flow step:step-03 [ai-mode:mock]
    *
-   * AI-3: AI 応答が responseFormat=structuredObject 不適合 → 502 (provider violation)
+   * AI-3: runtime が responseFormat=structuredObject の不適合を例外で返したら 502 (provider violation)
+   * この試験は invoke を差し替えるので、runtime の schema 検証そのものは通らない (そこは AiRuntimeService の単体テストで確かめる)
    *
    * runtime が schema 検証で失敗するケース。mock では検証失敗の例外を直接 throw する想定。
    * 実装が 500 を返す場合はその status に合わせて変更すること。
    */
-  it('#8 AI-3: AI 応答が responseFormat 不適合 (structuredObject) → 502', async () => {
+  it('#8 AI-3: runtime が responseFormat 不適合 (structuredObject) の例外を返す → 502', async () => {
     aiRuntimeSpy = mockAiFormatViolation(aiRuntime);
 
     const res = await request(app.getHttpServer())
@@ -424,7 +430,8 @@ describe('POST /api/ai/tag-suggest (AIタグ提案 E2E) [mock mode]', () => {
         expect(res.body).toHaveProperty('candidates');
         expect(Array.isArray(res.body.candidates)).toBe(true);
 
-        // 信頼度フィルタが適用されていること (全候補が >= threshold)
+        // 信頼度フィルタが適用されていること (全候補が >= threshold)。空だと下の繰り返しは何も確かめない
+        expect(res.body.candidates.length).toBeGreaterThan(0);
         for (const c of res.body.candidates as MockTagCandidate[]) {
           expect(c.confidence).toBeGreaterThanOrEqual(AI_TAG_SUGGEST_THRESHOLD);
           expect(c).toHaveProperty('slug');
@@ -457,9 +464,8 @@ describe('POST /api/ai/tag-suggest (AIタグ提案 E2E) [mock mode]', () => {
         expect(res.status).toBe(200);
         const candidates = res.body.candidates as Array<MockTagCandidate & { isNew: boolean }>;
 
-        if (candidates.length > 0) {
-          expect(typeof candidates[0].isNew).toBe('boolean');
-        }
+        expect(candidates.length).toBeGreaterThan(0);   // 0 件のときに確かめを飛ばさない
+        expect(typeof candidates[0].isNew).toBe('boolean');
       },
       60_000,
     );

@@ -485,6 +485,18 @@ describe('<httpRoute.method> <httpRoute.path> (<action.name> E2E)', () => {
 
 ### 3-3. spec → test 変換ルール (コア知識)
 
+**確かめは、確かめたい振る舞いを壊したら落ちる形にする。** 生成したら 1 つずつ次を問う。
+
+| 形 | 何もしなくても通る理由 | 書き方 |
+|---|---|---|
+| 「400 が返る」(入力の検証) | 別の項目が悪くても 400 | 成功する入力 (happy path で 201 を確かめたもの) から、**その 1 項目だけ**を変えて作る |
+| 「エラーにならない」 | `toBeLessThan(500)` は 4xx でも通る | 成功の番号をそのまま見て、違反の条件が本当に起きたことも確かめる |
+| 「残っていない」(TX の巻き戻し) | INSERT の前に落ちれば、TX が無くても 0 件 | 壊すのは TX の **2 番目以降の step**。400 (入力の検証) では通さない。同じ条件の壊さない入力で 1 件入ることも確かめる |
+| 「0 件」「無い」「消えた」 | 読み込み前・呼ばれない・探し方の誤りでも成り立つ | 先に「ある」状態を作るか、「ある」側の確かめを同じ試験に置く |
+| 「呼ばれる」「移る」 | 開いた時点で呼ばれている・そこにいる | 操作の前に、まだ呼ばれていない・そこにいないことを確かめる |
+| 繰り返しで中身を確かめる | 空の配列なら 1 度も確かめない | 先に件数が 1 以上であることを確かめる。`if` で囲んで確かめを飛ばさない |
+
+
 各ルールで生成する `it()` には必ず `Spec: ProcessFlow <flowId> <step-id>` コメントを付与すること (D-1)。
 
 #### A. inputs[].required=true → missing field → 400
@@ -502,12 +514,14 @@ ProcessFlow:
     const res = await request(app.getHttpServer())
       .post('<path>')
       .set('Authorization', `Bearer ${accessToken}`)  // auth=required の場合
-      .send({ /* <field> を除いた必須フィールドのみ */ });
+      .send({ ...VALID_PAYLOAD, <field>: undefined });   // happy path で 201 を確かめた入力から、この項目だけを抜く
     expect(res.status).toBe(400);
   });
 ```
 
 #### B. validation rules[].type ごとの boundary テスト
+
+どのケースも `{ ...VALID_PAYLOAD, <field>: <境界の値> }` で作る (変えるのは 1 項目だけ)。
 
 ```
 maxLength, length=N:
@@ -660,12 +674,17 @@ ProcessFlow:
     //   $transaction 未実装 → 親テーブルに row が残り、テストは落ちる
     const remainingRows = await prisma.<MainModel>.findMany({ where: { <identifierFilter> } });
     if (remainingRows.length > 0) {
-      console.warn('[TX 文書化] TX が未実装: <stepId> 失敗後も <physicalName> 行が残存している。');
+      console.warn('[TX 未実装] TX が未実装: <stepId> 失敗後も <physicalName> 行が残存している。');
     }
     // cleanup: 残った行を createdIds に登録する
 
     // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
     expect(remainingRows).toHaveLength(0);
+
+    // 対照: 壊さない入力なら 1 件入る (探し方の誤りや手前の失敗で 0 件になったのではないこと)
+    const ok = await request(...).post(...).send({ <同じ条件の壊さない入力> });
+    expect(ok.status).toBe(<successStatus>);
+    expect(await prisma.<MainModel>.findMany({ where: { <identifierFilter> } })).toHaveLength(1);
   });
 ```
 
@@ -698,14 +717,26 @@ ProcessFlow:
    * Spec: ProcessFlow <flowId> <stepId> runIf="@tag.id == null"
    *   runIf=true: tag.id が未指定 → name で既存タグを検索
    */
-  it('#N runIf=true: <条件説明> のケース', async () => { ... });
+  it('#N runIf=true: <条件説明> のケース', async () => {
+    // step が書く行・値が「できる・変わる」ことを見る (番号だけで終わらせない)
+    const countBefore = await prisma.<Model>.count({ where: <filter> });
+    const res = await request(...).post(...).send({ <runIf が true の入力> });
+    expect(res.status).toBe(<successStatus>);
+    expect(await prisma.<Model>.count({ where: <filter> })).toBe(countBefore + 1);
+  });
 
 生成テスト (false 分岐: runIf が falsy のケース):
   /**
    * Spec: ProcessFlow <flowId> <stepId> runIf="@tag.id == null"
    *   runIf=false: tag.id が指定済み → name 検索をスキップ
    */
-  it('#N runIf=false: <条件説明> のケース', async () => { ... });
+  // 「増えない」は何もしなくても成り立つので、上の true の試験と必ず対にする
+  it('#N runIf=false: <条件説明> のケース', async () => {
+    const countBefore = await prisma.<Model>.count({ where: <filter> });
+    const res = await request(...).post(...).send({ <runIf が false の入力> });
+    expect(res.status).toBe(<successStatus>);
+    expect(await prisma.<Model>.count({ where: <filter> })).toBe(countBefore);
+  });
 ```
 
 #### K. step.kind=compute → DB 値で結果を確認 (Spike L-2)
@@ -775,7 +806,7 @@ ProcessFlow:
   it('#N lineage: DELETE 後に <physicalName> の行数が 1 減少する', async () => {
     const countBefore = await prisma.<ModelName>.count({ where: { <filterCondition> } });
     const res = await request(...).delete('/<path>/<id>').set('Authorization', `Bearer ${accessToken}`);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(<successStatus>);   // responses[] の成功の番号 (削除は 204 のことが多い)
     const countAfter = await prisma.<ModelName>.count({ where: { <filterCondition> } });
     expect(countAfter).toBe(countBefore - 1);
   });
@@ -825,6 +856,7 @@ N = 0 のケース (空配列) も生成する。何も入れない実装でも�
     const res = await request(...).post(...).send({ ..., <field>: [] });
     expect(res.status).toBe(201);
     const parentId = res.body.<outputIdField>;
+    expect(parentId).toBeDefined();   // 無いと where の条件が落ちて、別の行を数える
     const childRows = await prisma.<childModelPrisma>.findMany({ where: { <parentFKField>: parentId } });
     expect(childRows).toHaveLength(0);
   });
@@ -865,9 +897,9 @@ ProcessFlow:
     });
 
     if (remainingRows.length > 0) {
-      // 【TX-1 文書化】 $transaction 未実装を記録
+      // 【TX-1】 $transaction 未実装を知らせる
       console.warn(
-        `[TX-1 文書化] TX が未実装: <失敗ステップ>失敗後も <beginTablePhysical> 行が残存。` +
+        `[TX-1 未実装] TX が未実装: <失敗ステップ>失敗後も <beginTablePhysical> 行が残存。` +
         `残存 ID: ${remainingRows.map((r) => r.id).join(', ')}`,
       );
     }
@@ -878,6 +910,11 @@ ProcessFlow:
 
     // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
     expect(remainingRows).toHaveLength(0);
+
+    // 対照: 壊さない入力なら 1 件入る。入った行は createdIds に登録する
+    const ok = await request(...).post(...).send({ <同じ条件の壊さない入力> });
+    expect(ok.status).toBe(<successStatus>);
+    expect(await prisma.<beginTableModel>.findMany({ where: { <uniqueIdentifierFilter> } })).toHaveLength(1);
   });
 ```
 
@@ -904,6 +941,8 @@ spec に `UNIQUE_VIOLATION` errorCode があれば UNIQUE 制約パターンを�
 >
 > - `$transaction` 実装あり → TX rollback テスト pass (spec と実装が一致)
 > - `$transaction` 未実装 → TX rollback テスト fail (spec が定義する TX 境界が実装されていない)
+>
+> 壊す値は TX の 2 番目以降の step に向け、入力の検証 (400) で通る値は使わない。生成したら、`$transaction` を外すと落ちることを一度確かめる。
 >
 > テスト fail = バグ検出成功。テスト pass のために実装を改ざんするのは禁止。
 > fail の場合は「実装側の修正が必要: transactionScope step <id> の steps[] を $transaction でラップする」を
@@ -935,6 +974,7 @@ ProcessFlow:
       .send({ <validPayload> });
 
     expect(res.status).toBe(<httpStatus>);  // errorCode → httpStatus
+    expect(res.body.code).toBe('<errorCode>');  // 番号だけだと、道の誤りの 404 などでも通る
   });
 ```
 
@@ -959,23 +999,26 @@ ProcessFlow:
    *   (onViolation=log なので 0 行でもエラーにならない設計)
    *
    * 検証方針:
-   *   1. 0 行になる条件でリクエスト → 200/201 が返る (エラーにならないこと)
+   *   1. 0 行になる条件でリクエスト → 成功の番号が返る (エラーにならないこと)
    *   2. 可能であれば console.warn / logger.warn が呼ばれることを確認
    *      (jest の spyOn(console, 'warn') または NestJS Logger spy)
    */
 
-  // シナリオ A: 0 行でも 201 が返る (エラーにならない)
-  it('#N affectedRowsCheck(log): 0 行でも 201 が返る', async () => {
-    // 既存レコードと重複するペイロード (UNIQUE 違反 → INSERT 0 行)
+  // シナリオ A: 0 行でも成功の番号が返る (エラーにならない)
+  it('#N affectedRowsCheck(log): 0 行でも <successStatus> が返る', async () => {
+    // 0 行になる条件が本当にあること (重複する相手が 1 件)
+    expect(await prisma.<Model>.count({ where: <duplicateFilter> })).toBe(1);
     const res = await request(...).post(...).send({ <duplicatePayload> });
-    // onViolation=log なのでエラーにならずに続行
-    expect(res.status).toBeLessThan(500);
+    expect(res.status).toBe(<successStatus>);   // toBeLessThan(500) は 4xx でも通るので使わない
+    expect(await prisma.<Model>.count({ where: <duplicateFilter> })).toBe(1);   // 0 行だった
+    expect(await prisma.<MainModel>.count({ where: <identifierFilter> })).toBe(1);   // 続きまで進んだ
   });
 
   // シナリオ B: 複数行の場合も許容
-  it('#N affectedRowsCheck(log): 複数行でも 201 が返る (想定範囲外だが log のみ)', async () => {
+  it('#N affectedRowsCheck(log): 複数行でも <successStatus> が返る (想定範囲外だが log のみ)', async () => {
     const res = await request(...).post(...).send({ <multiRowPayload> });
-    expect(res.status).toBeLessThan(500);
+    expect(res.status).toBe(<successStatus>);
+    expect(await prisma.<Model>.count({ where: <multiRowFilter> })).toBeGreaterThan(1);   // 本当に複数行だった
   });
 ```
 
@@ -1531,6 +1574,10 @@ Screen:
     const user = userEvent.setup();
     renderWithProviders(<COMPONENT_NAME />);
 
+    // 開いたときの読み込みが同じ口を呼ぶことがある。終わるのを待って記録を消し、クリックの分だけを見る
+    await waitFor(() => expect(screen.getByText('<開いたときに出る値>')).toBeInTheDocument());
+    fetchMock.mockClear();
+
     const button = screen.getByTestId('<triggerItemId>');
     await user.click(button);
 
@@ -1726,6 +1773,8 @@ class <ScreenName>PageLayoutTest {
 - `<headerGadgetMarker>` は Gadget の items[] の label や output テキストから選択してください。
   例: items[direction=output] の label が "ログアウト" であれば `containsString("ログアウト")` に置き換える。
   セッション依存の動的テキスト (storeName / userName 等) は label 文字列で代替してください。
+- `<headerGadgetMarker>`・`<itemLabel>` は、**Page の本文には出ない文字列**を選んでください (本文にあると、Gadget が無くても通ります)。
+- `<redirectPath>` を `/` のような短い値にすると、ログイン画面への転送でも通ります。転送先の全体を `redirectedUrl(...)` で見てください。
 - `<screen.path>` は Screen JSON の `path` フィールド値で置き換えてください (例: `"/"`, `"/dashboard"`)。
 
 #### Spring Security 認証済みセッションでの MockMvc テストヘルパ
@@ -1807,14 +1856,19 @@ test.describe('<screen.name> — layout 込み描画 (<pageLayoutId>)', () => {
     await page.goto('<screen.path>');
 
     // PageLayout 外枠 region の存在確認
+    // 中身が空の外枠でも「表示されている」は通るので、空でないことも確かめる
     // region: header — <headerGadgetId>
     await expect(page.locator('header')).toBeVisible();
+    await expect(page.locator('header')).not.toBeEmpty();
     // region: sidebar — <sidebarGadgetId>
     await expect(page.locator('aside')).toBeVisible();
+    await expect(page.locator('aside')).not.toBeEmpty();
     // region: main — Page 本文 (children)
     await expect(page.locator('main')).toBeVisible();
+    await expect(page.locator('main')).not.toBeEmpty();
     // region: footer — <footerGadgetId>
     await expect(page.locator('footer')).toBeVisible();
+    await expect(page.locator('footer')).not.toBeEmpty();
   });
 
   /**
@@ -1936,9 +1990,10 @@ class <GadgetName>GadgetFragmentTest {
      */
     @Test
     void 未認証でのGadgetアクションは認証エラーになる() throws Exception {
-        // セッションなしで POST → Spring Security: 401 または 302 (ログインページへリダイレクト)
+        // セッションなしで POST → ログインページへ転送。「302 ならよい」にすると、認証が無くても成功の転送で通る
+        // (401 を返す API は .andExpect(status().isUnauthorized()))
         mockMvc.perform(post("<action.httpRoute.path>").with(csrf()))
-            .andExpect(status().is(org.hamcrest.Matchers.oneOf(401, 302, 403)));
+            .andExpect(redirectedUrlPattern("**/login*"));
     }
 }
 ```
@@ -1986,7 +2041,9 @@ describe('<GadgetName>Gadget (purpose=gadget)', () => {
     render(<GadgetName>Gadget />);
     const input = screen.getByRole('textbox', { name: '<inputItemLabel>' });
     // ↑ PLACEHOLDER: 実際の input item の label に置き換える
-    expect(input).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'テスト入力値' } });
+    expect(input).toHaveValue('テスト入力値');
+    expect(input).toBeEnabled();   // 置いてあるだけでは「入力できる」を確かめたことにならない
   });
 
   // processFlowId あり かつ events[] に handlerFlowId がある場合のみ生成
@@ -2002,6 +2059,7 @@ describe('<GadgetName>Gadget (purpose=gadget)', () => {
 
     const button = screen.getByRole('button', { name: '<submitButtonLabel>' });
     // ↑ PLACEHOLDER: 実際の submit ボタンの label に置き換える
+    expect(<gadgetActionName>Action).not.toHaveBeenCalled();   // 開いただけで呼ばれていたら、下の確かめに意味が無い
     fireEvent.click(button);
 
     expect(<gadgetActionName>Action).toHaveBeenCalledOnce();

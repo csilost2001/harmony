@@ -195,6 +195,8 @@ async function loginAs${HelperName}(app: INestApplication): Promise<string> {
 
 ## 9. spec 要素 → テスト構造マッピング (サマリ)
 
+400 を見る試験は、成功する入力 `VALID_PAYLOAD` (happy path で 201 を確かめたもの) から**その 1 項目だけ**を変えて作る (`{ ...VALID_PAYLOAD, <field>: <値> }`)。別の項目が悪くて 400 になっても通ってしまうため。ほかの確かめの形は `SKILL.md` の 3-3 の最初の表。
+
 | ProcessFlow 要素 | 生成テスト種別 | assertion |
 |---|---|---|
 | `inputs[].required=true` | 欠落 → 400 | `expect(res.status).toBe(400)` |
@@ -203,11 +205,11 @@ async function loginAs${HelperName}(app: INestApplication): Promise<string> {
 | `httpRoute.auth="required"` | JWT なし → 401 | `expect(res.status).toBe(401)` |
 | `responses[].status=201` | happy path | `expect(res.status).toBe(201)` |
 | `outputs[].name="X", type="integer"` | happy path 内 | `typeof res.body.X === 'number'` |
-| `step.dbAccess INSERT` | DB 行追加 | `prisma.Model.findUnique(...)` |
+| `step.dbAccess INSERT` | DB 行追加 | `prisma.Model.findUnique(...)` が `not.toBeNull()` |
 | `step.loop collection` | N 件 → N 行 | `expect(rows).toHaveLength(N)` |
-| `step.kind=transactionScope` | 故意失敗 TX | `expect(res.status).toBe(500 or 409)` + Prisma 残存確認 (#1221 で旧 txBoundary 廃止し本パターンに一本化) |
+| `step.kind=transactionScope` | 故意失敗 TX | `expect(res.status).toBe(500 or 409)` (400 は不可) + 残存 0 件 + 壊さない入力で 1 件 (#1221 で旧 txBoundary 廃止し本パターンに一本化) |
 | `step.runIf` | true / false 両分岐 | 各ケースの期待動作 |
-| `step.compute` | DB SELECT で値確認 | `expect(post.publishedAt).toBeNull()` 等 |
+| `step.compute` | DB SELECT で値確認 | `toBeNull()` は、`not.toBeNull()` になる条件の試験と必ず対にする |
 | `affectedRowsCheck.onViolation=throw` | 0 行誘起 | `expect(res.status).toBeGreaterThanOrEqual(500)` |
 | `context.catalogs.errors[].httpStatus` | エラーコード対応表 | assertion 期待値に展開 |
 
@@ -362,6 +364,7 @@ it(`#N loop-insert: ${LOOP_FIELD} 0 件 → ${CHILD_TABLE} に 0 行`, async () 
 
   expect(res.status).toBe(201);
   const parentId = res.body.${OUTPUT_ID_FIELD};
+  expect(parentId).toBeDefined();   // 無いと where の条件が落ちて、別の行を数える
   createdIds['${TABLE_MAIN}'] = [...(createdIds['${TABLE_MAIN}'] ?? []), parentId];
 
   const childRows = await prisma.${childModelPrisma}.findMany({
@@ -378,6 +381,10 @@ it(`#N loop-insert: ${LOOP_FIELD} 0 件 → ${CHILD_TABLE} に 0 行`, async () 
 ### 14-A. 基本形 (UNIQUE 制約違反パターン)
 
 TX 内の INSERT テーブルに UNIQUE / @@id 制約がある場合の最優先パターン。
+
+`${SUCCESS_STATUS}` は `responses[]` の成功の番号。
+
+**14-A〜14-C に共通**: 壊す値は TX の **2 番目以降の step** の表に向ける (最初の INSERT で落ちると、`$transaction` が無くても 0 件になる)。入力の検証 (400) で弾かれる値は使えない。生成したら、`$transaction` を外すとこの試験が落ちることを一度確かめる。
 
 ```typescript
 /**
@@ -419,9 +426,9 @@ it(`#N TX: 同一 ${JUNCTION_ITEM_LABEL} 2 回指定 (${TABLE_JUNCTION} UNIQUE �
   });
 
   if (remainingRows.length > 0) {
-    // 【TX-1 文書化】 $transaction 未実装を記録
+    // 【TX-1】 $transaction 未実装を知らせる
     console.warn(
-      `[TX-1 文書化] TX が未実装: ${TABLE_JUNCTION} UNIQUE 違反後も ${TABLE_MAIN} 行が残存。` +
+      `[TX-1 未実装] TX が未実装: ${TABLE_JUNCTION} UNIQUE 違反後も ${TABLE_MAIN} 行が残存。` +
       `残存 ID: ${remainingRows.map((r) => r.id).join(', ')}`,
     );
   }
@@ -433,6 +440,22 @@ it(`#N TX: 同一 ${JUNCTION_ITEM_LABEL} 2 回指定 (${TABLE_JUNCTION} UNIQUE �
 
   // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
   expect(remainingRows).toHaveLength(0);
+
+  // 対照: 壊さない入力なら 1 件入る (上の 0 件が、探し方の誤りや手前の失敗で成り立ったのではないこと)
+  const ok = await request(app.getHttpServer())
+    .post('${HTTP_ROUTE_PATH}')
+    .set('Authorization', `Bearer ${accessToken}`)
+    .send({
+      ${REQUIRED_FIELD_1}: '${TEST_VALUE_TX_UNIQUE}',
+      ${REQUIRED_FIELD_2}: '${TEST_VALUE_2}',
+      ${JUNCTION_COLLECTION_FIELD}: [{ id: ${TEST_MASTER_ID_VAR}, source: 'manual' }],
+    });
+  expect(ok.status).toBe(${SUCCESS_STATUS});
+  const inserted = await prisma.${mainModelPrisma}.findMany({ where: { ${REQUIRED_FIELD_1}: '${TEST_VALUE_TX_UNIQUE}' } });
+  for (const row of inserted) {
+    createdIds['${TABLE_MAIN}'] = [...(createdIds['${TABLE_MAIN}'] ?? []), Number(row.id)];
+  }
+  expect(inserted).toHaveLength(1);
 });
 ```
 
@@ -447,6 +470,7 @@ TX 内に FK 参照がある場合の代替パターン。
  *
  * TX rollback 検証 (FK 違反パターン):
  *   存在しない親 ID を子テーブルの FK に渡して FK 制約違反を誘起。
+ *   その子の INSERT が TX の 2 番目以降で、入力の検証や先の SELECT が ID の有無を見ないときだけ使える。
  */
 it(`#N TX: 存在しない ${PARENT_LABEL} ID 指定 (FK 違反) → 5xx + TX rollback 確認`, async () => {
   const nonExistentParentId = 999999999;
@@ -460,7 +484,9 @@ it(`#N TX: 存在しない ${PARENT_LABEL} ID 指定 (FK 違反) → 5xx + TX ro
       ${CHILD_FK_FIELD}: nonExistentParentId,
     });
 
-  expect(res.status).toBeGreaterThanOrEqual(400);
+  // 400 は不可: 入力の検証で弾かれると TX が始まらず、下の 0 件は TX が無くても成り立つ。
+  // DB の制約の失敗を 409・422 に写すアプリは、その番号をそのまま書く
+  expect(res.status).toBeGreaterThanOrEqual(500);
 
   // TX rollback 確認
   const remainingRows = await prisma.${mainModelPrisma}.findMany({
@@ -469,7 +495,7 @@ it(`#N TX: 存在しない ${PARENT_LABEL} ID 指定 (FK 違反) → 5xx + TX ro
 
   if (remainingRows.length > 0) {
     console.warn(
-      `[TX-2 文書化] TX が未実装: FK 違反後も ${TABLE_MAIN} 行が残存。` +
+      `[TX-2 未実装] TX が未実装: FK 違反後も ${TABLE_MAIN} 行が残存。` +
       `残存 ID: ${remainingRows.map((r) => r.id).join(', ')}`,
     );
   }
@@ -480,6 +506,22 @@ it(`#N TX: 存在しない ${PARENT_LABEL} ID 指定 (FK 違反) → 5xx + TX ro
 
   // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
   expect(remainingRows).toHaveLength(0);
+
+  // 対照: 壊さない入力なら 1 件入る (上の 0 件が、探し方の誤りや手前の失敗で成り立ったのではないこと)
+  const ok = await request(app.getHttpServer())
+    .post('${HTTP_ROUTE_PATH}')
+    .set('Authorization', `Bearer ${accessToken}`)
+    .send({
+      ${REQUIRED_FIELD_1}: '${TEST_VALUE_TX_FK}',
+      ${REQUIRED_FIELD_2}: '${TEST_VALUE_2}',
+      ${CHILD_FK_FIELD}: ${TEST_MASTER_ID_VAR},
+    });
+  expect(ok.status).toBe(${SUCCESS_STATUS});
+  const inserted = await prisma.${mainModelPrisma}.findMany({ where: { ${REQUIRED_FIELD_1}: '${TEST_VALUE_TX_FK}' } });
+  for (const row of inserted) {
+    createdIds['${TABLE_MAIN}'] = [...(createdIds['${TABLE_MAIN}'] ?? []), Number(row.id)];
+  }
+  expect(inserted).toHaveLength(1);
 });
 ```
 
@@ -493,7 +535,8 @@ TX 内の INSERT テーブルに varchar 上限があり UNIQUE/FK パターン�
  *   transactionScope (kind=transactionScope, id="${STEP_TX_SCOPE_ID}")
  *
  * TX rollback 検証 (value too long パターン):
- *   varchar 上限を超えるペイロードで DB エラーを誘起。
+ *   varchar 上限を超える値で DB エラーを誘起。使えるのは、**2 番目以降の INSERT の列**で、入力の検証 (DTO) が長さを見ておらず、
+ *   DB が長さを守る (SQLite は守らない) ときだけ。当てはまらなければ、このパターンは生成しない。
  */
 it(`#N TX: ${TX_OVERFLOW_FIELD} 上限超過 (value too long) → 5xx + TX rollback 確認`, async () => {
   const overLengthValue = 'x'.repeat(${TX_OVERFLOW_MAX_LENGTH} + 1);
@@ -507,7 +550,9 @@ it(`#N TX: ${TX_OVERFLOW_FIELD} 上限超過 (value too long) → 5xx + TX rollb
       ${TX_OVERFLOW_FIELD}: overLengthValue,
     });
 
-  expect(res.status).toBeGreaterThanOrEqual(400);
+  // 400 は不可: 入力の検証で弾かれると TX が始まらず、下の 0 件は TX が無くても成り立つ。
+  // DB の制約の失敗を 409・422 に写すアプリは、その番号をそのまま書く
+  expect(res.status).toBeGreaterThanOrEqual(500);
 
   // TX rollback 確認
   const remainingRows = await prisma.${mainModelPrisma}.findMany({
@@ -516,7 +561,7 @@ it(`#N TX: ${TX_OVERFLOW_FIELD} 上限超過 (value too long) → 5xx + TX rollb
 
   if (remainingRows.length > 0) {
     console.warn(
-      `[TX-3 文書化] TX が未実装: value too long 後も ${TABLE_MAIN} 行が残存。` +
+      `[TX-3 未実装] TX が未実装: value too long 後も ${TABLE_MAIN} 行が残存。` +
       `残存 ID: ${remainingRows.map((r) => r.id).join(', ')}`,
     );
   }
@@ -527,6 +572,22 @@ it(`#N TX: ${TX_OVERFLOW_FIELD} 上限超過 (value too long) → 5xx + TX rollb
 
   // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
   expect(remainingRows).toHaveLength(0);
+
+  // 対照: 壊さない入力なら 1 件入る (上の 0 件が、探し方の誤りや手前の失敗で成り立ったのではないこと)
+  const ok = await request(app.getHttpServer())
+    .post('${HTTP_ROUTE_PATH}')
+    .set('Authorization', `Bearer ${accessToken}`)
+    .send({
+      ${REQUIRED_FIELD_1}: '${TEST_VALUE_TX_OVERFLOW}',
+      ${REQUIRED_FIELD_2}: '${TEST_VALUE_2}',
+      ${TX_OVERFLOW_FIELD}: 'x',
+    });
+  expect(ok.status).toBe(${SUCCESS_STATUS});
+  const inserted = await prisma.${mainModelPrisma}.findMany({ where: { ${REQUIRED_FIELD_1}: '${TEST_VALUE_TX_OVERFLOW}' } });
+  for (const row of inserted) {
+    createdIds['${TABLE_MAIN}'] = [...(createdIds['${TABLE_MAIN}'] ?? []), Number(row.id)];
+  }
+  expect(inserted).toHaveLength(1);
 });
 ```
 
@@ -542,6 +603,7 @@ TX 内に `affectedRowsCheck.onViolation=throw` の step があり UNIQUE/FK が
  *
  * TX rollback 検証 (affectedRowsCheck.onViolation=throw パターン):
  *   affected rows = 0 になるペイロードで onViolation=throw を誘起。
+ *   行が残っていないことの確かめは、**この step より前に INSERT がある形のときだけ**意味がある (無ければ書かない)。
  */
 it(`#N TX: affectedRowsCheck 0 行 (${AFFECTED_ERROR_CODE}) → ${AFFECTED_HTTP_STATUS} + TX rollback 確認`, async () => {
   // UPDATE/DELETE なら存在しない ID → affected rows = 0
@@ -552,14 +614,16 @@ it(`#N TX: affectedRowsCheck 0 行 (${AFFECTED_ERROR_CODE}) → ${AFFECTED_HTTP_
     .send({ ${validUpdatePayload} });
 
   expect(res.status).toBe(${AFFECTED_HTTP_STATUS});
+  // 番号だけだと、道の誤りの 404 などでも通る
+  expect(res.body.code).toBe('${AFFECTED_ERROR_CODE}');
 
-  // TX rollback 確認
+  // TX rollback 確認 (この step より前に INSERT がある形のときだけ)
   const remainingRows = await prisma.${mainModelPrisma}.findMany({
     where: { ${UNIQUE_IDENTIFIER_FIELD}: '${TEST_VALUE_AFFECTED}' },
   });
 
   if (remainingRows.length > 0) {
-    console.warn(`[TX-4 文書化] affectedRowsCheck throw 後も ${TABLE_MAIN} 行が残存。`);
+    console.warn(`[TX-4 未実装] affectedRowsCheck throw 後も ${TABLE_MAIN} 行が残存。`);
   }
 
   for (const row of remainingRows) {
@@ -579,23 +643,30 @@ it(`#N TX: affectedRowsCheck 0 行 (${AFFECTED_ERROR_CODE}) → ${AFFECTED_HTTP_
  *   affectedRowsCheck: onViolation="log", errorCode="${LOG_ERROR_CODE}"
  *   (onViolation=log → 制約違反でもエラーにしない設計)
  *
- * 0 行条件でリクエストしても 2xx が返ることを確認する (エラーにならない)。
+ * 0 行条件でも成功の番号が返り、後ろの処理まで進むことを確かめる。
  */
-it(`#N affectedRowsCheck(log): 0 行条件でも 2xx が返る (エラーにならない)`, async () => {
-  // 既存レコードと重複するペイロード (INSERT → UNIQUE 違反 → 0 行)
+it(`#N affectedRowsCheck(log): 0 行条件でも ${SUCCESS_STATUS} が返る (エラーにならない)`, async () => {
+  const duplicate = { ${DUPLICATE_FIELD}: '${EXISTING_DUPLICATE_VALUE}' };
+  // 0 行になる条件が本当にあること
+  expect(await prisma.${childModelPrisma}.count({ where: duplicate })).toBe(1);
+
   const res = await request(app.getHttpServer())
     .post('${HTTP_ROUTE_PATH}')
     .set('Authorization', `Bearer ${accessToken}`)
     .send({
       ${REQUIRED_FIELD_1}: '${TEST_VALUE_LOG_AFFECTED}',
       ${REQUIRED_FIELD_2}: '${TEST_VALUE_2}',
-      ${DUPLICATE_FIELD}: '${EXISTING_DUPLICATE_VALUE}',  // 既存と重複
+      ...duplicate,  // 既存と重複 (INSERT → 0 行)
     });
 
-  // onViolation=log なのでエラーにならずに続行
-  expect(res.status).toBeLessThan(500);
-  // 注: logger.warn / console.warn が呼ばれることは NestJS Logger spy で確認可能
-  // (jest.spyOn(logger, 'warn') / jest.spyOn(console, 'warn'))
+  expect(res.status).toBe(${SUCCESS_STATUS});   // 4xx では通さない
+  expect(await prisma.${childModelPrisma}.count({ where: duplicate })).toBe(1);   // 0 行だった
+  const rows = await prisma.${mainModelPrisma}.findMany({ where: { ${REQUIRED_FIELD_1}: '${TEST_VALUE_LOG_AFFECTED}' } });
+  for (const row of rows) {
+    createdIds['${TABLE_MAIN}'] = [...(createdIds['${TABLE_MAIN}'] ?? []), Number(row.id)];
+  }
+  expect(rows).toHaveLength(1);   // 続きの処理まで進んだ
+  // 注: logger.warn が呼ばれることは NestJS Logger の spy で確かめられる
 });
 ```
 
@@ -623,7 +694,7 @@ P2 対応後のファイルヘッダー `spec → test mapping` セクション�
  *   → 0 行誘起 → ${AFFECTED_HTTP_STATUS}
  *
  * [step ${STEP_LOG_AFFECTED_ID}: affectedRowsCheck.onViolation="log"]
- *   → 0 行でも 2xx (エラーにならない) [optional]
+ *   → 0 行でも成功の番号 (エラーにならない) [optional]
  *
  * [step ${STEP_COMPUTE_ID}: kind=compute, outputBinding="${COMPUTED_VAR}"]
  *   → condition=false → DB の ${DB_COLUMN} が null
@@ -932,12 +1003,13 @@ describe('AI flow テスト [mock mode]', () => {
 
   /**
    * Spec: ProcessFlow ${FLOW_ID} step:${STEP_AI_ID} [ai-mode:mock]
-   * AI-3: AI 応答が responseFormat=${RESPONSE_FORMAT_KIND} の制約に違反 → 502 (provider violation)
+   * AI-3: runtime が responseFormat=${RESPONSE_FORMAT_KIND} の不適合を例外で返したら 502 (provider violation)
+   * この試験は invoke を差し替えるので、runtime の検証そのもの (parse・schema) は通らない。そこは AiRuntimeService の単体テストで確かめる
    *
    * runtime が parse / schema 検証を担うため、mock では検証失敗の例外を直接 throw する想定。
    * 実装が 500 を返す場合はその status に合わせて変更すること。
    */
-  it(`#N AI-3: AI 応答が responseFormat 不適合 (${RESPONSE_FORMAT_KIND}) → 502`, async () => {
+  it(`#N AI-3: runtime が responseFormat 不適合 (${RESPONSE_FORMAT_KIND}) の例外を返す → 502`, async () => {
     aiRuntimeSpy = mockAiFormatViolation(aiRuntime);
 
     const res = await request(app.getHttpServer())
@@ -1010,6 +1082,8 @@ const res = await request(app.getHttpServer())
   .send({ userInput: 'I had pasta for lunch.', turnContext, generateAudio: false });
 
 expect(res.status).toBe(200);
+// 過去の発話が AI に渡っていること (番号だけだと、展開されなくても通る)
+expect(JSON.stringify(aiRuntimeSpy.mock.calls[0])).toContain('Hi! How are you today?');
 ```
 
 **generateAudio=true のテスト assertion**: TTS 分岐 (例: ProcessFlow `96118ae1` step-04 br-tts-on)
@@ -1097,6 +1171,7 @@ const res2 = await request(app.getHttpServer())
         .send({ ${REQUIRED_FIELDS_VALID_LIVE} });
 
       expect(res.status).toBe(200);
+      expect(res.body.${AI_OUTPUT_FIELD}).toBeDefined();   // 番号だけだと、中身が空でも通る
       // 実 API レスポンスは非決定論的なため、structure のみ確認
       // (responseFormat=structuredObject の場合は schema 準拠を assertion してもよい)
     }, 60_000);
@@ -1112,7 +1187,9 @@ const res2 = await request(app.getHttpServer())
         .send({ ${REQUIRED_FIELDS_VALID_LIVE_2} });
 
       expect(res.status).toBe(200);
-      // 適用範囲は AI-1 の compute step に依存
+      const candidates = res.body.candidates as Array<{ confidence: number }>;
+      expect(candidates.length).toBeGreaterThan(0);   // 空だと下の every は何でも通る
+      expect(candidates.every((c) => c.confidence >= ${AI_THRESHOLD_VALUE})).toBe(true);
     }, 60_000);
   },
 );
@@ -1126,6 +1203,7 @@ const res2 = await request(app.getHttpServer())
 | PLACEHOLDER | 展開元 | 例 |
 |---|---|---|
 | `${AI_STEP_KIND}` | `step.kind` | `aiCall` / `aiAgent` |
+| `${AI_OUTPUT_FIELD}` | AI の結果を載せる `outputs[].name` | `candidates` |
 | `${AI_MODEL_REF}` | `step.modelRef` | `tagSuggestModel` |
 | `${AI_PROVIDER}` | `merged.modelEndpoints[modelRef].provider` | `anthropic` |
 | `${AI_MODEL_NAME}` | `merged.modelEndpoints[modelRef].model` | `claude-opus-4-7` |

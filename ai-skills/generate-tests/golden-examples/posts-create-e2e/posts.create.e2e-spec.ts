@@ -165,6 +165,13 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
     }
   });
 
+  /** #5b・#7 と同じ、201 になる入力。400 の試験は、ここから 1 項目だけを変える (別の項目が悪くて 400 になっても通ってしまうため) */
+  const validPayload = () => ({
+    ${REQUIRED_FIELD_1}: '${TEST_VALUE_1}',
+    ${REQUIRED_FIELD_2}: '${TEST_VALUE_2}',
+    ${STATUS_FIELD}: '${STATUS_DRAFT}',
+  });
+
   // ──────────────────────────────────────────────────────────────
   // テストケース #1: Happy Path
   // ──────────────────────────────────────────────────────────────
@@ -207,11 +214,7 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
     const res = await request(app.getHttpServer())
       .post('${HTTP_ROUTE_PATH}')
       .set('Authorization', `Bearer ${accessToken}`)
-      .send({
-        // ${REQUIRED_FIELD_1} を意図的に省略
-        ${REQUIRED_FIELD_2}: '${TEST_VALUE_2}',
-        ${STATUS_FIELD}: '${STATUS_DRAFT}',
-      });
+      .send({ ...validPayload(), ${REQUIRED_FIELD_1}: undefined });
 
     expect(res.status).toBe(400);
   });
@@ -227,11 +230,7 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
     const res = await request(app.getHttpServer())
       .post('${HTTP_ROUTE_PATH}')
       .set('Authorization', `Bearer ${accessToken}`)
-      .send({
-        ${REQUIRED_FIELD_1}: '${TEST_VALUE_1}',
-        // ${REQUIRED_FIELD_2} を意図的に省略
-        ${STATUS_FIELD}: '${STATUS_DRAFT}',
-      });
+      .send({ ...validPayload(), ${REQUIRED_FIELD_2}: undefined });
 
     expect(res.status).toBe(400);
   });
@@ -247,11 +246,7 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
     const res = await request(app.getHttpServer())
       .post('${HTTP_ROUTE_PATH}')
       .set('Authorization', `Bearer ${accessToken}`)
-      .send({
-        ${REQUIRED_FIELD_1}: '${TEST_VALUE_ENUM_ERROR}',
-        ${REQUIRED_FIELD_2}: '${TEST_VALUE_2}',
-        ${STATUS_FIELD}: 'invalid',
-      });
+      .send({ ...validPayload(), ${STATUS_FIELD}: 'invalid' });
 
     expect(res.status).toBe(400);
   });
@@ -270,11 +265,7 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
     const res = await request(app.getHttpServer())
       .post('${HTTP_ROUTE_PATH}')
       .set('Authorization', `Bearer ${accessToken}`)
-      .send({
-        ${TITLE_FIELD}: overLengthTitle,
-        ${REQUIRED_FIELD_2}: '${TEST_VALUE_2}',
-        ${STATUS_FIELD}: '${STATUS_DRAFT}',
-      });
+      .send({ ...validPayload(), ${TITLE_FIELD}: overLengthTitle });
 
     expect(res.status).toBe(400);
   });
@@ -292,11 +283,7 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
     const res = await request(app.getHttpServer())
       .post('${HTTP_ROUTE_PATH}')
       .set('Authorization', `Bearer ${accessToken}`)
-      .send({
-        ${TITLE_FIELD}: boundaryTitle,
-        ${REQUIRED_FIELD_2}: '${TEST_VALUE_2}',
-        ${STATUS_FIELD}: '${STATUS_DRAFT}',
-      });
+      .send({ ...validPayload(), ${TITLE_FIELD}: boundaryTitle });
 
     expect(res.status).toBe(201);
     expect(res.body).toHaveProperty('${OUTPUT_ID_FIELD}');
@@ -466,13 +453,28 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
     // TX 未実装の場合、${TABLE_MAIN} に row が残る (実装 bug として記録)
     if (remainingRows.length > 0) {
       console.warn(
-        `[TX-1 文書化] TX が未実装: ${TABLE_JUNCTION} UNIQUE 違反後も ${TABLE_MAIN} 行が残存。` +
+        `[TX-1 未実装] TX が未実装: ${TABLE_JUNCTION} UNIQUE 違反後も ${TABLE_MAIN} 行が残存。` +
         `残存 ID: ${remainingRows.map((r) => r.id).join(', ')}`,
       );
     }
 
     // 巻き戻っていなければ落とす (後片付けの登録のあとに置く)
     expect(remainingRows).toHaveLength(0);
+
+    // 対照: ${JUNCTION_ITEM_VAR} が 1 件なら入る (上の 0 件が、探し方の誤りや手前の失敗で成り立ったのではないこと)
+    const ok = await request(app.getHttpServer())
+      .post('${HTTP_ROUTE_PATH}')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        ${REQUIRED_FIELD_1}: '${TEST_VALUE_TX}',
+        ${REQUIRED_FIELD_2}: '${TEST_VALUE_2}',
+        ${STATUS_FIELD}: '${STATUS_DRAFT}',
+        ${JUNCTION_COLLECTION_FIELD}: [{ id: ${TEST_MASTER_ID_VAR}, source: 'manual' }],
+      });
+    expect(ok.status).toBe(201);
+    createdIds['${TABLE_MAIN}'] = [...(createdIds['${TABLE_MAIN}'] ?? []), ok.body.${OUTPUT_ID_FIELD}];
+    const inserted = await prisma.${mainModelPrisma}.findMany({ where: { ${REQUIRED_FIELD_1}: '${TEST_VALUE_TX}' } });
+    expect(inserted).toHaveLength(1);
   });
 
   // ──────────────────────────────────────────────────────────────
@@ -484,6 +486,7 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
    *   expression=@inputs.${STATUS_FIELD} == '${STATUS_PUBLISHED}' ? new Date().toISOString() : null
    *   → status="${STATUS_DRAFT}" → ${COMPUTED_DATE_FIELD}=null
    */
+  // null は何も書かなくても成り立つ。#12 (non-null) と対で意味を持つ
   it(`#11 compute: status="${STATUS_DRAFT}" → ${COMPUTED_DATE_FIELD} が null`, async () => {
     const res = await request(app.getHttpServer())
       .post('${HTTP_ROUTE_PATH}')
@@ -639,7 +642,7 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
   it.todo(`#15 affectedRowsCheck(throw): INSERT 0 行誘起 → 500 (POST_CREATE_FAILED)`);
 
   // ──────────────────────────────────────────────────────────────
-  // テストケース #15b: affectedRowsCheck.onViolation=log → 0 行でも 201 が返る
+  // テストケース #15b: runIf=false で step-05-02 (onViolation=log) を飛ばす。0 行を log で許す確かめではない
   // P2 追加: #871 受け入れ基準 5 (optional)
   // ──────────────────────────────────────────────────────────────
   /**
@@ -669,6 +672,9 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
       where: { id: ${TEST_MASTER_ID_VAR} },
     });
 
+    // 無いと下の ?? の代わりの名前で新規のタグができ、「既存のタグを使う」を確かめないまま通る
+    expect(existingRecord).not.toBeNull();
+
     // 既存タグ名で投稿 (id を指定せず name のみで指定)
     const res = await request(app.getHttpServer())
       .post('${HTTP_ROUTE_PATH}')
@@ -679,14 +685,14 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
         ${STATUS_FIELD}: '${STATUS_DRAFT}',
         ${JUNCTION_COLLECTION_FIELD}: [
           {
-            name: existingRecord?.name ?? `${TEST_NEW_RECORD_PREFIX}-existing`,
+            name: existingRecord!.name,
             source: 'ai',
             confidence: 0.7,
           },
         ],
       });
 
-    // onViolation=log の runIf フロー → 201 が返る
+    // runIf=false の流れ → 201 が返る
     expect(res.status).toBe(201);
     const parentId = res.body.${OUTPUT_ID_FIELD};
     createdIds['${TABLE_MAIN}'] = [...(createdIds['${TABLE_MAIN}'] ?? []), parentId];
@@ -695,5 +701,6 @@ describe(`${HTTP_ROUTE_METHOD} ${HTTP_ROUTE_PATH} (${ACTION_NAME} E2E)`, () => {
     const junctionRows = await prisma.${childModel2Prisma}.findMany({ where: { ${parentIdField2}: parentId } });
     expect(junctionRows).toHaveLength(1);
     expect(junctionRows[0].source).toBe('ai');
+    expect(Number(junctionRows[0].${masterFKField})).toBe(${TEST_MASTER_ID_VAR});   // 新しいタグではなく、既存のタグ
   });
 });
