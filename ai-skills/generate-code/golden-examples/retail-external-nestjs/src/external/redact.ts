@@ -30,7 +30,7 @@ export const SECRET_LIKE_PATTERNS: ReadonlyArray<{ source: string; ignoreCase: b
 ];
 
 /** 欄の名前の最後の語がこれなら、値を伏せる (preset のとき) */
-export const SECRET_KEY_LAST_WORDS: readonly string[] = ['password', 'passwords', 'passwd', 'passphrase', 'passcode', 'otp', 'secret', 'secrets', 'token', 'tokens', 'credential', 'credentials', 'authorization', 'cookie', 'cookies', 'apikey'];
+export const SECRET_KEY_LAST_WORDS: readonly string[] = ['password', 'passwords', 'passwd', 'passphrase', 'passcode', 'otp', 'secret', 'secrets', 'token', 'credential', 'credentials', 'authorization', 'cookie', 'cookies', 'apikey'];
 /** 最後の語が key なら、その前の語がこれのとき伏せる (許す語の一覧)。欄の名前がちょうど key のときも伏せる */
 export const SECRET_KEY_KEY_PREFIXES: readonly string[] = ['api', 'secret', 'private', 'access', 'ssh', 'master', 'hmac', 'shared', 'account', 'signing', 'encryption', 'webhook', 'client', 'auth', 'session'];
 
@@ -52,12 +52,15 @@ const FIELD = /^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 // 正本との違い: 自分の型が正規表現として読めなければ、作るとき (起動のとき) に投げる (正本は点検が知らせ、その型を使わない)。空の型・道の形でない欄は、正本と同じく使わない
-function lineFn(r: ResponseRedaction): (line: string) => string {
+/** 1 行の道具: 伏せる関数・行を丸ごと伏せる関数 (terminal なら色の指定を残す)・見分けに使う文字 */
+function lineTools(r: ResponseRedaction): { fn: (line: string) => string; mask: (line: string) => string; text: (line: string) => string } {
   const own = (r.patterns ?? []).filter((p) => p !== '').map((p) => new RegExp(p, r.ignoreCase === false ? '' : 'i'));
   const preset = r.preset === 'secretLike' ? SECRET_LIKE_PATTERNS.map((p) => new RegExp(p.source, p.ignoreCase ? 'i' : '')) : [];
   const rep = r.replacement ?? DEFAULT_REDACTION_REPLACEMENT;
   const global = r.scope === 'match' ? own.map((x) => new RegExp(x.source, `${x.flags}g`)) : [];
-  return (line) => {
+  const mask = (line: string): string => rep + (r.terminal === true ? (line.match(ESCAPES) ?? []).filter((e) => SGR.test(e)).join('') : '');
+  const text = (line: string): string => (r.terminal === true ? line.replace(ESCAPES, '') : line);
+  const fn = (line: string): string => {
     const kept = r.terminal === true ? line.replace(ESCAPES, (e) => (SGR.test(e) ? e : '')) : line;
     const text = r.terminal === true ? kept.replace(ESCAPES, '') : line;
     const masked = () => rep + (r.terminal === true ? (kept.match(ESCAPES) ?? []).join('') : '');
@@ -66,14 +69,23 @@ function lineFn(r: ResponseRedaction): (line: string) => string {
     if (r.scope === 'match') return global.reduce((acc, re) => acc.replace(re, (m) => (m === '' ? m : rep)), kept);
     return own.some((re) => re.test(text)) ? masked() : kept;
   };
+  return { fn, mask, text };
 }
 
-interface Ctx { fn: (line: string) => string; secretKey: (key: string) => boolean; rep: string; pem: boolean }
+interface Ctx { fn: (line: string) => string; mask: (line: string) => string; text: (line: string) => string; secretKey: (key: string) => boolean; rep: string; pem: boolean }
 
-/** 文字の値の中の PEM の秘密鍵 (BEGIN から END まで。行をまたぐ)。preset のとき、まとめて伏せる */
-const PEM_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
+/** PEM の秘密鍵の印の、行の中の最後の位置 (無ければ -1)。正規表現で BEGIN から END を探すと 2 乗に遅くなるので、indexOf で 1 回だけ走査する */
+function lastPemMark(t: string, mark: '-----BEGIN ' | '-----END '): number {
+  let at = t.lastIndexOf(mark);
+  while (at >= 0) {
+    const close = t.indexOf('-----', at + mark.length);
+    if (close >= 0 && t.slice(at + mark.length, close).endsWith('PRIVATE KEY') && /^[A-Z ]*$/.test(t.slice(at + mark.length, close))) return at;
+    at = at === 0 ? -1 : t.lastIndexOf(mark, at - 1);
+  }
+  return -1;
+}
 
-/** 秘密の欄の値: 文字を置き換える (入れ子の中も)。数・真偽・null はそのまま */
+/** 秘密の欄の値: 文字と数を置き換える (入れ子の中も)。真偽・null はそのまま */
 function maskAll(v: unknown, rep: string): unknown {
   if (typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint') return rep;
   if (Array.isArray(v)) return v.map((x) => maskAll(x, rep));
@@ -82,7 +94,23 @@ function maskAll(v: unknown, rep: string): unknown {
 }
 
 function deep(v: unknown, c: Ctx): unknown {
-  if (typeof v === 'string') return (c.pem ? v.replace(PEM_BLOCK, c.rep) : v).split('\n').map((l) => (l.endsWith('\r') ? `${c.fn(l.slice(0, -1))}\r` : c.fn(l))).join('\n');
+  if (typeof v === 'string') {
+    // PEM の秘密鍵 (preset のとき): BEGIN の行から END の行までを、行の数を変えずに 1 行ずつ丸ごと伏せる。END が無ければ文字の終わりまで
+    let inPem = false;
+    return v.split('\n').map((l) => {
+      const cr = l.endsWith('\r');
+      const body = cr ? l.slice(0, -1) : l;
+      if (c.pem && (inPem || body.includes('-----'))) {
+        const t = c.text(body);
+        const b = lastPemMark(t, '-----BEGIN ');
+        const e = lastPemMark(t, '-----END ');
+        const touched = inPem || b >= 0;
+        inPem = b > e ? true : e >= 0 ? false : inPem;
+        if (touched) return c.mask(body) + (cr ? '\r' : '');
+      }
+      return c.fn(body) + (cr ? '\r' : '');
+    }).join('\n');
+  }
   if (Array.isArray(v)) return v.map((x) => deep(x, c));
   if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, c.secretKey(k) ? maskAll(x, c.rep) : deep(x, c)]));
   return v;
@@ -97,7 +125,8 @@ function at(v: unknown, path: string[], c: Ctx, secret: boolean): unknown {
 
 /** 宣言から、応答の本体 (JSON を読んだ値か文字) を伏せる関数を作る。型は作るときに読む (誤りは起動のときに投げる) */
 export function makeRedactor(r: ResponseRedaction): (body: unknown) => unknown {
-  const c: Ctx = { fn: lineFn(r), secretKey: r.preset === 'secretLike' ? isSecretKeyName : () => false, rep: r.replacement ?? DEFAULT_REDACTION_REPLACEMENT, pem: r.preset === 'secretLike' };
+  const lt = lineTools(r);
+  const c: Ctx = { fn: lt.fn, mask: lt.mask, text: lt.text, secretKey: r.preset === 'secretLike' ? isSecretKeyName : () => false, rep: r.replacement ?? DEFAULT_REDACTION_REPLACEMENT, pem: r.preset === 'secretLike' };
   // 欄を書いたら、その欄の下だけを見る (道の形でない欄は使わない。すべて使えなくても本体全体は見ない: 正本と同じ)
   const declared = Array.isArray(r.fields) && r.fields.length > 0;
   const fields = (r.fields ?? []).filter((f) => FIELD.test(f));

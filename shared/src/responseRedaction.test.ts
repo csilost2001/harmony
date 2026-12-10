@@ -22,8 +22,9 @@ describe("外部システムの応答の伏せ字 (#1653)", () => {
   });
 
   it("鍵の形 (よく知られた頭・英字と数字が混ざった長い並び・PEM) を伏せる", () => {
-    const text = ["ghp_abcdefghijklmnopqrstuvwxyz0123", "x AKIAABCDEFGHIJKLMNOP y", "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdo", "-----BEGIN RSA PRIVATE KEY-----", "hello world", "commit 3f786850e387550fdab836ed7e6dc881de23001b"].join("\n");
-    expect(String(applyResponseRedaction(text, { preset: "secretLike" })).split("\n")).toEqual(["[伏せた]", "[伏せた]", "[伏せた]", "[伏せた]", "hello world", "commit 3f786850e387550fdab836ed7e6dc881de23001b"]);
+    const text = ["ghp_abcdefghijklmnopqrstuvwxyz0123", "x AKIAABCDEFGHIJKLMNOP y", "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdo", "-----BEGIN RSA PRIVATE KEY-----", "-----END RSA PRIVATE KEY-----", "hello world", "commit 3f786850e387550fdab836ed7e6dc881de23001b"].join("\n");
+    // PEM は BEGIN から END まで伏せる (END が無ければ文字の終わりまで。4 回目のレビューの細かい 1)
+    expect(String(applyResponseRedaction(text, { preset: "secretLike" })).split("\n")).toEqual(["[伏せた]", "[伏せた]", "[伏せた]", "[伏せた]", "[伏せた]", "hello world", "commit 3f786850e387550fdab836ed7e6dc881de23001b"]);
   });
 
   it("fields を書くと、その欄の下だけを見る (配列の要素もたどる)", () => {
@@ -108,7 +109,8 @@ describe("harbor の伏せ字 (fn.maskSecretLines) と照らす (#1653)", () => 
     expect(diff.sort()).toEqual([...MORE_THAN_HARBOR, ...LESS_THAN_HARBOR].sort());
   });
   it("harbor の画面の値 (screen・cols・rows) を fields: [screen] で伏せると、harbor の maskSecretLines と同じ", () => {
-    const value = { screen: CORPUS.filter((l) => !MORE_THAN_HARBOR.has(l) && !LESS_THAN_HARBOR.has(l)).join("\n"), cols: 120, rows: 40 };
+    // BEGIN だけの PEM の行は除く: 行をまとめた値では、preset は END が無ければ文字の終わりまで伏せる (harbor より多く伏せる側の違い。4 回目のレビューの細かい 1)
+    const value = { screen: CORPUS.filter((l) => !MORE_THAN_HARBOR.has(l) && !LESS_THAN_HARBOR.has(l) && !l.startsWith("-----BEGIN")).join("\n"), cols: 120, rows: 40 };
     expect(applyResponseRedaction(value, { ...HARBOR_LIKE, fields: ["screen"] })).toEqual(harborMaskSecretLines(value));
   });
   it("流しの data: の行 (JSON) に当てる: screen の欄だけ伏せ、ほかの欄・JSON でない行も扱う", () => {
@@ -172,7 +174,7 @@ describe("再レビュー (55e9f11c) の指摘", () => {
     };
     expect(applyResponseRedaction(body, { preset: "secretLike" })).toEqual({
       authorization_endpoint: "https://idp/authorize", token_endpoint: "https://idp/oauth2/issue", tokenCount: 5, passwordPolicy: { minLength: 8 }, secretSanta: "bob", accessKeyId: "id-1", token_type: "Bearer", expires_at: "2026-12-11",
-      access_token: "[伏せた]", refresh_token: "[伏せた]", password: "[伏せた]", nested: { clientSecret: "[伏せた]", apiKey: "[伏せた]", api_key: "[伏せた]", privateKey: "[伏せた]" }, tokens: ["[伏せた]", "[伏せた]"],
+      access_token: "[伏せた]", refresh_token: "[伏せた]", password: "[伏せた]", nested: { clientSecret: "[伏せた]", apiKey: "[伏せた]", api_key: "[伏せた]", privateKey: "[伏せた]" }, tokens: ["t1", 3],
     });
   });
   it("細かい 3: Cookie・Set-Cookie は値の全体を伏せる (名前も値も残さない)。改行の無い Authorization Basic も伏せる", () => {
@@ -210,13 +212,45 @@ describe("3 回目のレビュー (48395384) の指摘", () => {
   });
   it("細かい 2: 秘密を表す名前の欄は、数も伏せる。真偽・null と件数の欄は伏せない", () => {
     expect(applyResponseRedaction({ password: 123456, passcode: 1234, otp: [12, 34], token_count: 3, tokens: 7, password_set: true, secret: null, nested: { api_key: 42 }, big: { key: 123n } }, P))
-      .toEqual({ password: "[伏せた]", passcode: "[伏せた]", otp: ["[伏せた]", "[伏せた]"], token_count: 3, tokens: "[伏せた]", password_set: true, secret: null, nested: { api_key: "[伏せた]" }, big: { key: "[伏せた]" } });
+      .toEqual({ password: "[伏せた]", passcode: "[伏せた]", otp: ["[伏せた]", "[伏せた]"], token_count: 3, tokens: 7, password_set: true, secret: null, nested: { api_key: "[伏せた]" }, big: { key: "[伏せた]" } });
   });
-  it("細かい 3: 文字の値の中の PEM の秘密鍵は、BEGIN から END までまとめて伏せる (本体の短い行も残さない)", () => {
+  it("細かい 3: 文字の値の中の PEM の秘密鍵は、BEGIN から END までの行をすべて伏せる (本体の短い行も残さない)", () => {
     const pem = "-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAK\nabc\n-----END RSA PRIVATE KEY-----";
-    expect(applyResponseRedaction({ note: `before\n${pem}\nafter` }, P)).toEqual({ note: "before\n[伏せた]\nafter" });
-    expect(applyResponseRedaction(`x\r\n${pem.replace(/\n/g, "\r\n")}\r\ny`, P)).toBe("x\r\n[伏せた]\r\ny");
+    // 行の数は変えない (4 回目のレビューの S1)
+    expect(applyResponseRedaction({ note: `before\n${pem}\nafter` }, P)).toEqual({ note: "before\n[伏せた]\n[伏せた]\n[伏せた]\n[伏せた]\nafter" });
     // 流しの JSON の行の文字の中も同じ
-    expect(redactStreamLine(JSON.stringify({ screen: `ok\n${pem}` }), P)).toBe(JSON.stringify({ screen: "ok\n[伏せた]" }));
+    expect(redactStreamLine(JSON.stringify({ screen: `ok\n${pem}` }), P)).toBe(JSON.stringify({ screen: "ok\n[伏せた]\n[伏せた]\n[伏せた]\n[伏せた]" }));
+  });
+});
+
+describe("4 回目のレビュー (e59ec5fc) の指摘", () => {
+  const P: ResponseRedaction = { preset: "secretLike" };
+  const pem = "-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAK\nabc\n-----END RSA PRIVATE KEY-----";
+  it("M1: 件数の欄 (*_tokens・tokens・max_tokens) の数は伏せない (LLM の使用量・料金の計算を壊さない)。文字の秘密は値の行の型で伏せる", () => {
+    const body = { usage: { input_tokens: 50, output_tokens: 12, total_tokens: 62 }, tokens: 5, max_tokens: 100, token: "abc", list: { tokens: ["ghp_abcdefghijklmnopqrstuvwxyz0123"] } };
+    expect(applyResponseRedaction(body, P)).toEqual({ usage: { input_tokens: 50, output_tokens: 12, total_tokens: 62 }, tokens: 5, max_tokens: 100, token: "[伏せた]", list: { tokens: ["[伏せた]"] } });
+    for (const k of ["tokens", "input_tokens", "max_tokens", "totalTokens"]) expect(isSecretKeyName(k), k).toBe(false);
+  });
+  it("S1: PEM をまとめて伏せても行の数は変えない。terminal のときは各行の色の指定を残す", () => {
+    expect(applyResponseRedaction({ note: `before\n${pem}\nafter` }, P)).toEqual({ note: "before\n[伏せた]\n[伏せた]\n[伏せた]\n[伏せた]\nafter" });
+    expect(applyResponseRedaction(`x\r\n${pem.replace(/\n/g, "\r\n")}\r\ny`, P)).toBe("x\r\n[伏せた]\r\n[伏せた]\r\n[伏せた]\r\n[伏せた]\r\ny");
+    const colored = "\x1b[31m-----BEGIN RSA PRIVATE KEY-----\nMIIB\x1b[0m\n\x1b[32m-----END RSA PRIVATE KEY-----\x1b[0m";
+    expect(applyResponseRedaction(colored, { preset: "secretLike", terminal: true })).toBe("[伏せた]\x1b[31m\n[伏せた]\x1b[0m\n[伏せた]\x1b[32m\x1b[0m");
+  });
+  it("S2: END の無い BEGIN が多い大きな文字でも、2 乗に遅くならない (3MB で 200ms 未満。直す前は 10 秒ほど)", () => {
+    for (const big of ["-----BEGIN RSA PRIVATE KEY-----x".repeat(100_000), "-----BEGIN ".repeat(300_000), "-----END AAAA".repeat(250_000)]) {
+      const t0 = performance.now();
+      applyResponseRedaction({ a: big }, P);
+      expect(performance.now() - t0, big.slice(0, 15)).toBeLessThan(200);
+    }
+  });
+  it("細かい 2 (限り: 伏せ漏れ): 単独の行の短い Basic の値で、数字も + / = も含まないものは伏せない。Authorization の後なら伏せる", () => {
+    expect(applyResponseRedaction("Basic dXNlcjpwYXNz", P)).toBe("Basic dXNlcjpwYXNz");
+    expect(applyResponseRedaction("Authorization: Basic dXNlcjpwYXNz", P)).toBe("[伏せた]");
+  });
+  it("細かい 1: END が無ければ、BEGIN から文字の終わりまで伏せる", () => {
+    expect(applyResponseRedaction("ok\n-----BEGIN PRIVATE KEY-----\nMIIB\nabc", P)).toBe("ok\n[伏せた]\n[伏せた]\n[伏せた]");
+    // END のあとの行は伏せない
+    expect(applyResponseRedaction(`${pem}\nafter`, P)).toBe("[伏せた]\n[伏せた]\n[伏せた]\n[伏せた]\nafter");
   });
 });

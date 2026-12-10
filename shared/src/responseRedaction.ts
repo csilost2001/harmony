@@ -58,7 +58,7 @@ export const SECRET_LIKE_PATTERNS: ReadonlyArray<{ source: string; ignoreCase: b
 ];
 
 /** 欄の名前の最後の語がこれなら、値を伏せる (preset のとき) */
-export const SECRET_KEY_LAST_WORDS: readonly string[] = ["password", "passwords", "passwd", "passphrase", "passcode", "otp", "secret", "secrets", "token", "tokens", "credential", "credentials", "authorization", "cookie", "cookies", "apikey"];
+export const SECRET_KEY_LAST_WORDS: readonly string[] = ["password", "passwords", "passwd", "passphrase", "passcode", "otp", "secret", "secrets", "token", "credential", "credentials", "authorization", "cookie", "cookies", "apikey"];
 /**
  * 最後の語が key なら、その前の語がこれのとき伏せる (許す語の一覧。PR #1676 の 3 回目のレビュー・harbor の決め)。
  * primary_key・sort_key・cache_key・idempotency_key・object_key のような秘密でない欄は伏せない。欄の名前がちょうど key のときは伏せる (harbor の KEY= の行と同じ)
@@ -123,13 +123,20 @@ export function responseRedactionProblems(r: unknown): string[] {
 
 /** 1 行に当てる関数を作る。宣言が誤っていれば、その型は使わない (点検が知らせる) */
 export function redactLineFn(r: ResponseRedaction): (line: string) => string {
+  return lineTools(r).fn;
+}
+
+/** 1 行の道具: 伏せる関数・行を丸ごと伏せる関数 (terminal なら色の指定を残す)・見分けに使う文字 (terminal なら制御の並びを除く) */
+function lineTools(r: ResponseRedaction): { fn: (line: string) => string; mask: (line: string) => string; text: (line: string) => string } {
   const compile = (p: string, f: string): RegExp | null => { try { return new RegExp(p, f); } catch { return null; } };
   const own = (r.patterns ?? []).filter((p) => typeof p === "string" && p !== "").map((p) => compile(p, r.ignoreCase === false ? "" : "i")).filter((x): x is RegExp => x !== null);
   const preset = r.preset === "secretLike" ? SECRET_LIKE_PATTERNS.map((p) => compile(p.source, p.ignoreCase ? "i" : "")).filter((x): x is RegExp => x !== null) : [];
   const rep = typeof r.replacement === "string" ? r.replacement : DEFAULT_REDACTION_REPLACEMENT;
   // 自分の型を合った所だけ置き換える (空に合う型は置き換えない: 行の文字の間すべてに入ってしまう)
   const global = r.scope === "match" ? own.map((x) => new RegExp(x.source, `${x.flags}g`)) : [];
-  return (line) => {
+  const mask = (line: string): string => rep + (r.terminal === true ? (line.match(ESCAPES) ?? []).filter((e) => SGR.test(e)).join("") : "");
+  const text = (line: string): string => (r.terminal === true ? line.replace(ESCAPES, "") : line);
+  const fn = (line: string): string => {
     // 端末の文字: 色の指定だけを残し、色の指定を除いた文字で見分ける。伏せた行にも色の指定を残す
     const kept = r.terminal === true ? line.replace(ESCAPES, (e) => (SGR.test(e) ? e : "")) : line;
     const text = r.terminal === true ? kept.replace(ESCAPES, "") : line;
@@ -139,6 +146,7 @@ export function redactLineFn(r: ResponseRedaction): (line: string) => string {
     if (r.scope === "match") return global.reduce((acc, re) => acc.replace(re, (m) => (m === "" ? m : rep)), kept);
     return own.some((re) => re.test(text)) ? masked() : kept;
   };
+  return { fn, mask, text };
 }
 
 /** 欄の名前で伏せるか (preset のとき。秘密を表す語の欄) */
@@ -154,19 +162,42 @@ function maskAll(v: unknown, rep: string): unknown {
   return v;
 }
 
-interface Ctx { fn: (line: string) => string; secretKey: (key: string) => boolean; rep: string; pem: boolean }
+interface Ctx { fn: (line: string) => string; mask: (line: string) => string; text: (line: string) => string; secretKey: (key: string) => boolean; rep: string; pem: boolean }
 
-/** 文字の値の中の PEM の秘密鍵 (BEGIN から END まで。行をまたぐ)。preset のとき、まとめて伏せる */
-const PEM_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
+/**
+ * PEM の秘密鍵の印の、行の中の最後の位置 (無ければ -1)。正規表現の [\s\S]*? で BEGIN から END を探すと、END の無い BEGIN が多い文字で
+ * 2 乗に遅くなる (4 回目のレビューの S2) ので、行ごとに indexOf で 1 回だけ走査する
+ */
+function lastPemMark(t: string, mark: "-----BEGIN " | "-----END "): number {
+  let at = t.lastIndexOf(mark);
+  while (at >= 0) {
+    const close = t.indexOf("-----", at + mark.length);
+    if (close >= 0 && t.slice(at + mark.length, close).endsWith("PRIVATE KEY") && /^[A-Z ]*$/.test(t.slice(at + mark.length, close))) return at;
+    at = at === 0 ? -1 : t.lastIndexOf(mark, at - 1);
+  }
+  return -1;
+}
 
 /** 文字・配列・入れ子の中の文字列をすべて、行ごとに伏せる。秘密を表す名前の欄は値ごと伏せる (元は変えない) */
 function redactDeep(v: unknown, c: Ctx): unknown {
-  if (typeof v === "string") return (c.pem ? v.replace(PEM_BLOCK, c.rep) : v).split("\n").map((l) => {
-    // \r\n の \r は行の終わりとして残す
-    const cr = l.endsWith("\r");
-    const body = cr ? l.slice(0, -1) : l;
-    return c.fn(body) + (cr ? "\r" : "");
-  }).join("\n");
+  if (typeof v === "string") {
+    // PEM の秘密鍵 (preset のとき): BEGIN の行から END の行までを、行の数を変えずに 1 行ずつ丸ごと伏せる。END が無ければ文字の終わりまで
+    let inPem = false;
+    return v.split("\n").map((l) => {
+      // \r\n の \r は行の終わりとして残す
+      const cr = l.endsWith("\r");
+      const body = cr ? l.slice(0, -1) : l;
+      if (c.pem && (inPem || body.includes("-----"))) {
+        const t = c.text(body);
+        const b = lastPemMark(t, "-----BEGIN ");
+        const e = lastPemMark(t, "-----END ");
+        const touched = inPem || b >= 0;
+        inPem = b > e ? true : e >= 0 ? false : inPem;
+        if (touched) return c.mask(body) + (cr ? "\r" : "");
+      }
+      return c.fn(body) + (cr ? "\r" : "");
+    }).join("\n");
+  }
   if (Array.isArray(v)) return v.map((x) => redactDeep(x, c));
   if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, c.secretKey(k) ? maskAll(x, c.rep) : redactDeep(x, c)]));
   return v;
@@ -186,7 +217,8 @@ function redactAt(v: unknown, path: string[], c: Ctx, secret: boolean): unknown 
  */
 export function applyResponseRedaction(body: unknown, r: ResponseRedaction | undefined): unknown {
   if (!r) return body;
-  const c: Ctx = { fn: redactLineFn(r), secretKey: secretKeyFn(r), rep: typeof r.replacement === "string" ? r.replacement : DEFAULT_REDACTION_REPLACEMENT, pem: r.preset === "secretLike" };
+  const lt = lineTools(r);
+  const c: Ctx = { fn: lt.fn, mask: lt.mask, text: lt.text, secretKey: secretKeyFn(r), rep: typeof r.replacement === "string" ? r.replacement : DEFAULT_REDACTION_REPLACEMENT, pem: r.preset === "secretLike" };
   if (typeof body === "string" || !r.fields || r.fields.length === 0) return redactDeep(body, c);
   return r.fields.reduce<unknown>((acc, f) => (typeof f === "string" && FIELD.test(f) ? redactAt(acc, f.split("."), c, false) : acc), body);
 }
