@@ -6,11 +6,12 @@
  * 道具を意図して変えたあとは `UPDATE_GOLDEN=1 npm --prefix backend test -- kanbanGen` で書き直す。
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildKanbanPlans, generateKanbanConfig, type DesignDocInput } from "@harmony/shared";
+import { buildKanbanPlans, checkKanbans, generateKanbanConfig, type DesignDocInput } from "@harmony/shared";
+import { loadDesignInputFromRoot } from "./designInput.js";
 import { afterAll, describe, expect, it } from "vitest";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -34,19 +35,38 @@ describe("カンバンの生成の見本", () => {
     expect(readdirSync(join(golden, "generated")).sort()).toEqual(["Kanban.tsx", "board-kanban.kanban.ts", "kanban-model.ts"]);
   });
 
-  it("書き出しの道具 (export-kanban) は、同じ 3 つのファイルを書き、見本の設計では error が無い", () => {
-    const ws = join(work, "ws");
+  /** 見本の設計を、ワークスペースのファイルに広げる */
+  const writeWorkspace = (ws: string): void => {
     const data = join(ws, "harmony");
     const d = design();
-    const w = (p: string, v: unknown) => { execFileSync("mkdir", ["-p", dirname(join(data, p))]); writeFileSync(join(data, p), JSON.stringify(v)); };
-    execFileSync("mkdir", ["-p", data]);
+    const w = (p: string, v: unknown) => { mkdirSync(dirname(join(data, p)), { recursive: true }); writeFileSync(join(data, p), JSON.stringify(v)); };
+    mkdirSync(data, { recursive: true });
     writeFileSync(join(ws, "harmony.json"), JSON.stringify({ meta: { name: "見本" }, dataDir: "harmony", entities: {} }));
     for (const t of d.tables) w(`tables/${t.id}.json`, t);
     for (const f of d.flows) w(`process-flows/${f.meta.id}.json`, f);
     for (const g of d.genericDefinitions ?? []) w(`generic-definitions/${g.kind}/${g.name}.json`, g);
     for (const v of d.viewDefinitions ?? []) w(`view-definitions/${String((v as { id: string }).id)}.json`, v);
+  };
+
+  it("書き出しの道具 (export-kanban) は、同じ 3 つのファイルを書き、見本の設計では error が無い", () => {
+    const ws = join(work, "ws");
+    writeWorkspace(ws);
     const out = join(work, "out");
     execFileSync(process.execPath, [join(repo, "scripts/export-kanban.mjs"), ws, "--out", out], { encoding: "utf8" });
     for (const f of ["Kanban.tsx", "kanban-model.ts", "board-kanban.kanban.ts"]) expect(readFileSync(join(out, f), "utf8"), f).toBe(readFileSync(join(golden, "generated", f), "utf8"));
+  });
+
+  it("backend の設計の入力 (check_design・設計書) にビュー定義が入り、カンバンの点検が効く", async () => {
+    const ws = join(work, "ws-backend");
+    writeWorkspace(ws);
+    const { input } = await loadDesignInputFromRoot(ws);
+    expect((input.viewDefinitions ?? []).map((v) => v.id)).toEqual(["board-kanban"]);
+    expect(checkKanbans(input).filter((i) => i.severity !== "info")).toEqual([]);
+    const f = join(ws, "harmony/view-definitions/board-kanban.json");
+    const v = JSON.parse(readFileSync(f, "utf8")) as { kanban: Record<string, unknown> };
+    delete v.kanban.moveAction;
+    writeFileSync(f, JSON.stringify(v));
+    const again = await loadDesignInputFromRoot(ws);
+    expect(checkKanbans(again.input).some((i) => i.severity === "error" && i.section === "ビュー定義 board-kanban")).toBe(true);
   });
 });
