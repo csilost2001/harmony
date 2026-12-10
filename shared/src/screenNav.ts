@@ -101,7 +101,12 @@ export function navValueRef(v: string): { kind: "route" | "item" | "row" | "cons
  */
 export function buildScreenHref(targetPath: string, values: Readonly<Record<string, unknown>>): string {
   const used = new Set<string>();
-  const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v));
+  // 値は文字・数・真偽だけ (§6.3 の値の渡し方と同じ)。物は例外にする (黙って JSON の文字列を埋めない)。配列は下の決まり
+  const str = (v: unknown, name: string): string => {
+    if (typeof v === "string") return v;
+    if (typeof v === "number" || typeof v === "boolean") return String(v);
+    throw new Error(`引数「${name}」に物 (オブジェクト) は渡せません (文字・数・真偽だけ)`);
+  };
   // 省ける引数で値が無いときは、前の / ごと消す。省けない引数で値が無いときは、元の書き方のまま残す (点検が知らせる)
   let path = targetPath.replace(/(\/?)(?::([A-Za-z_][A-Za-z0-9_]*)(\?)?|\[\[\.\.\.([A-Za-z_][A-Za-z0-9_]*)\]\]|\[(?:\.\.\.)?([A-Za-z_][A-Za-z0-9_]*)\])/g,
     (all, slash: string, a: string | undefined, q: string | undefined, b: string | undefined, c: string | undefined) => {
@@ -115,19 +120,21 @@ export function buildScreenHref(targetPath: string, values: Readonly<Record<stri
       if (Array.isArray(v)) {
         if (!catchAll) throw new Error(`道の引数「${n}」に配列は渡せません (配列は [...${n}] の道だけ)`);
         if (!v.length) return optional ? "" : all;
-        return `${slash}${v.map((x) => encodeURIComponent(str(x))).join("/")}`;
+        return `${slash}${v.map((x) => encodeURIComponent(str(x, n))).join("/")}`;
       }
-      return `${slash}${encodeURIComponent(str(v))}`;
+      return `${slash}${encodeURIComponent(str(v, n))}`;
     });
   if (!path) path = "/";
   const q = Object.entries(values).filter(([k, v]) => !used.has(k) && v !== undefined && v !== null);
   // 問い合わせの配列は、同じ名前を繰り返す (?tag=a&tag=b)
-  if (q.length) path += `?${q.flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => `${encodeURIComponent(k)}=${encodeURIComponent(str(x))}`)).join("&")}`;
+  if (q.length) path += `?${q.flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => `${encodeURIComponent(k)}=${encodeURIComponent(str(x, k))}`)).join("&")}`;
   return path;
 }
 
 export interface NavScreenLike {
   id: string;
+  /** 画面の uuid。`@screen.<uuid>` と書いた参照も自分の画面として読む */
+  uuid?: string;
   name?: string;
   path?: string;
   items?: ReadonlyArray<{
@@ -152,6 +159,7 @@ export function screenNavProblems(screen: NavScreenLike, screens: ReadonlyArray<
   const ownRequired = requiredPathParams(screen.path);
   const items = screen.items ?? [];
   const itemIds = new Set(items.map((i) => i.id));
+  const selectableList = (id: string): boolean => items.some((i) => i.id === id && LIST_KINDS.has(i.presentation?.kind ?? "") && i.presentation?.selection === "single");
 
   /** 引数 (名前 → 値) の点検。where は文言の頭 (「部品「x」のリンク」など) */
   const checkParams = (params: unknown, targetId: string | undefined, where: string, allowRow: boolean, at: { nodeId?: string; itemId?: string }): void => {
@@ -163,6 +171,10 @@ export function screenNavProblems(screen: NavScreenLike, screens: ReadonlyArray<
       const r = navValueRef(v);
       if (r.kind === "route" && !routeNames.includes(r.name)) out.push({ severity: "warning", code: "nav-bad-value", ...at, message: `${where}の引数「${k}」の ${v} が、この画面の経路 (${screen.path ?? "なし"}) にありません` });
       else if (r.kind === "item" && !itemIds.has(r.name.split(".")[0])) out.push({ severity: "warning", code: "nav-bad-value", ...at, message: `${where}の引数「${k}」の画面項目「${r.name}」がありません` });
+      else if (r.kind === "item" && r.name.split(".")[1] === "selectedRow" && !selectableList(r.name.split(".")[0])) {
+        // 一覧で選んだ行 (@item.<一覧>.selectedRow.<道>) は、行を選べる一覧だけ (イベントの selectedRow と同じ点検)
+        out.push({ severity: "warning", code: "selected-row-not-selectable", ...at, message: `${where}の引数「${k}」が、一覧「${r.name.split(".")[0]}」で選んだ行 (${v}) を使いますが、その項目は行を選べる一覧ではありません (presentation.selection = single にしてください)` });
+      }
       else if (r.kind === "row" && !allowRow) out.push({ severity: "warning", code: "nav-bad-value", ...at, message: `${where}の引数「${k}」の ${v} は、一覧の行のリンクでだけ使えます` });
       else if (r.kind === "unknown") {
         const hint = /^@inputs\.([A-Za-z_]\w*)$/.exec(v);
@@ -212,10 +224,12 @@ export function screenNavProblems(screen: NavScreenLike, screens: ReadonlyArray<
             out.push({ severity: "warning", code: "hidden-everywhere", nodeId: n.id, message: `${where}は、どの幅でも隠れます (hideOn にすべての幅)。画面に出さないなら部品を消すか、画面項目を「画面に表示しない」にしてください` });
           } else if (eff.size === WIDTH_CLASSES.length) {
             out.push({ severity: "warning", code: "hidden-everywhere", nodeId: n.id, message: `${where}は、親の部品「${parentId ?? ""}」の hideOn と合わせると、どの幅でも隠れます` });
-          } else if (own.size) {
+          } else if ([...own].some((w) => !inherited.has(w))) {
+            // 祖先が既に隠している幅は、祖先で知らせているので重ねない。新しく隠す幅だけを知らせる
+            const fresh = [...own].filter((w) => !inherited.has(w));
             const req = requiredUnder(n);
             if (req.length) out.push({ severity: "warning", code: "hidden-required-input", nodeId: n.id,
-              message: `${where}は ${[...own].map((w) => WIDTH_CLASS_LABELS[w]).join("・")} の幅で隠れますが、必須の入力 (${req.join("・")}) を含みます。その幅では入力も送信もできません` });
+              message: `${where}は ${fresh.map((w) => WIDTH_CLASS_LABELS[w]).join("・")} の幅で隠れますが、必須の入力 (${req.join("・")}) を含みます。その幅では入力も送信もできません` });
           }
         }
         if (n.children) visit(n.children, eff, n.id);
@@ -256,12 +270,12 @@ export function screenNavProblems(screen: NavScreenLike, screens: ReadonlyArray<
         }
         for (const m of v.matchAll(/@(?:screen\.([A-Za-z0-9_-]+)|this)\.item\.([A-Za-z_][A-Za-z0-9_]*)\.selectedRow(?![A-Za-z0-9_])/g)) {
           const [ref, scr, listId] = m;
-          if (scr !== undefined && scr !== screen.id) {
+          if (scr !== undefined && scr !== screen.id && scr !== screen.uuid) {
             out.push({ severity: "warning", code: "selected-row-not-selectable", itemId: it.id, message: `項目「${it.id}」のイベントの ${ref} は、ほかの画面「${scr}」の一覧を指しています (選んだ行は同じ画面の一覧のものだけ)` });
             continue;
           }
           const list = itemById.get(listId);
-          if (list && LIST_KINDS.has(list.presentation?.kind ?? "") && list.presentation?.selection === "single") continue;
+          if (selectableList(listId)) continue;
           out.push({ severity: "warning", code: "selected-row-not-selectable", itemId: it.id, message: !list
             ? `項目「${it.id}」のイベントの ${ref} の一覧「${listId}」が、この画面にありません`
             : `項目「${it.id}」のイベントが、一覧「${listId}」で選んだ行 (${ref}) を使いますが、その一覧は行を選べません (presentation.selection = single にしてください)` });

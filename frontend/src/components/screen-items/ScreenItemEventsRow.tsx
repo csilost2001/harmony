@@ -157,7 +157,7 @@ export function ScreenItemEventsRow({
                           workspace,
                           conventions,
                           currentScreenId: screenId,
-                          currentScreenItems: (file?.items ?? []).map((it) => ({ id: it.id, label: it.label })),
+                          currentScreenItems: (file?.items ?? []).map((it) => ({ id: it.id, label: it.label, selectable: it.presentation?.selection === "single" })),
                           currentDocumentKind: "screen",
                           currentSelfRef: file?.items[i]
                             ? { kind: "screenItem", id: file.items[i].id }
@@ -359,7 +359,7 @@ export function ScreenItemEventsRow({
                               workspace,
                               conventions,
                               currentScreenId: screenId,
-                              currentScreenItems: (file?.items ?? []).map((it) => ({ id: it.id, label: it.label })),
+                              currentScreenItems: (file?.items ?? []).map((it) => ({ id: it.id, label: it.label, selectable: it.presentation?.selection === "single" })),
                               currentDocumentKind: "screen",
                               currentSelfRef: file?.items[i]
                                 ? { kind: "screenItem", id: file.items[i].id }
@@ -389,7 +389,7 @@ export function ScreenItemEventsRow({
                               workspace,
                               conventions,
                               currentScreenId: screenId,
-                              currentScreenItems: (file?.items ?? []).map((it) => ({ id: it.id, label: it.label })),
+                              currentScreenItems: (file?.items ?? []).map((it) => ({ id: it.id, label: it.label, selectable: it.presentation?.selection === "single" })),
                               currentDocumentKind: "screen",
                               currentSelfRef: file?.items[i]
                                 ? { kind: "screenItem", id: file.items[i].id }

@@ -511,8 +511,14 @@ function ItemEditor({ item, editable, onItemChange, onCommit, isTable, screens, 
             </Row>
           )}
           {item.binding && item.binding.kind !== "queryParam" && (
-            // 既に別の結びつき (form など) の項目は、一覧の絞り込みにできない。外すときは「値の結びつき」から (#1650)
-            <p className="sld-hint" data-testid="sld-item-query-hint">一覧の絞り込みにするには、値の結びつき ({String(item.binding.kind)}) を外してください。絞り込みの入力は、結びつきの無い入力の項目か、結びつきが「問い合わせ」(queryParam) の項目です。</p>
+            // 既に別の結びつき (form など) の項目。入力の項目には値の結びつきの欄が無いので、ここで付け替えられるようにする (#1650。元に戻すで戻せる)
+            <div className="sld-row" data-testid="sld-item-query-hint">
+              <p className="sld-hint">この項目は値の結びつき ({String(item.binding.kind)}) を持つため、一覧の絞り込みになっていません。絞り込みにすると、結びつきを「問い合わせ」(queryParam。名前は項目の ID) に付け替えます。</p>
+              <button type="button" className="sld-btn" disabled={!editable} data-testid="sld-item-query-apply"
+                onClick={() => set("binding", { kind: "queryParam", path: item.id } as ScreenItem["binding"])}>
+                <i className="bi bi-funnel" /> 一覧の絞り込みにする
+              </button>
+            </div>
           )}
           <Row label="入力例 (プレースホルダ)" htmlFor="sld-item-ph"><TextInput id="sld-item-ph" value={(item.placeholder as string) ?? ""} disabled={!editable} onLive={(v) => set("placeholder", v as ScreenItem["placeholder"], false)} onDone={onCommit} /></Row>
           <Row label="選択肢 (1 行 1 件、値:表示名)" htmlFor="sld-item-options">

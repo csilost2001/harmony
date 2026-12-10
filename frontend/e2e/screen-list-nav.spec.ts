@@ -126,4 +126,26 @@ test.describe("一覧とリンク (#1650)", () => {
     expect(findNode((await readScreen("dashboard")).layout.nodes, "orderListButton").props.screenRef).toBeUndefined();
     await discard(page);
   });
+
+  test("別の結びつきの入力の項目は、案内のボタンで一覧の絞り込みにできる @regression", async ({ page }) => {
+    // 入力の項目 (direction=in) は値の結びつきの欄が出ないので、案内の中のボタンで付け替える
+    const orig = await readScreen("order-list");
+    const s = structuredClone(orig);
+    s.items.find((i: { id: string }) => i.id === "customerNameFilter").binding = { kind: "form", path: "customer.name" };
+    await fs.writeFile(screenFile("order-list"), JSON.stringify(s, null, 2));
+    try {
+      await openDesignerEditing(page, "order-list");
+      await selectNode(page, "customerNameFilter");
+      await expect(page.getByTestId("sld-item-query-hint")).toBeVisible();
+      await page.getByTestId("sld-item-query-apply").click();
+      await expect(page.locator("#sld-item-query")).toHaveValue("customerNameFilter");
+      await expect(page.getByTestId("sld-item-query-hint")).toHaveCount(0);
+      await page.getByTestId("edit-mode-save").click();
+      await expect.poll(async () => (await readScreen("order-list")).items.find((i: { id: string }) => i.id === "customerNameFilter")?.binding, { timeout: 10000 })
+        .toEqual({ kind: "queryParam", path: "customerNameFilter" });
+      await discard(page).catch(() => undefined);
+    } finally {
+      await fs.writeFile(screenFile("order-list"), JSON.stringify(orig, null, 2));
+    }
+  });
 });

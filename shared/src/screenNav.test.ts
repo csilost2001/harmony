@@ -65,6 +65,10 @@ describe("screenPathParams / buildScreenHref", () => {
     expect(() => buildScreenHref("/sessions/:id", { id: [1, 2] })).toThrow(/配列は渡せません/);
     expect(buildScreenHref("/log", { tag: ["a", "b"] })).toBe("/log?tag=a&tag=b");
   });
+  it("物 (オブジェクト) は道の引数にも問い合わせにも渡せない (§6.3 と同じ。黙って JSON を埋めない)", () => {
+    expect(() => buildScreenHref("/sessions/:id", { id: { a: 1 } })).toThrow(/渡せません/);
+    expect(() => buildScreenHref("/log", { f: { a: 1 } })).toThrow(/渡せません/);
+  });
   it("値の読み方", () => {
     expect(navValueRef("@row.id")).toEqual({ kind: "row", name: "id" });
     expect(navValueRef("@route.projectId")).toEqual({ kind: "route", name: "projectId" });
@@ -193,6 +197,21 @@ describe("行の選択・行のリンク", () => {
     expect(codes(ps)).toEqual(["self-row"]);
     expect(ps[0].message).toContain("@this.item.<一覧>.selectedRow.id");
   });
+  it("自分の画面を uuid で書いた selectedRow も、この画面の一覧として読む", () => {
+    const s = { ...sessions(), uuid: "11111111-1111-4111-8111-111111111111" };
+    s.items = [s.items![0], { id: "go", events: [{ argumentMapping: { id: "@screen.11111111-1111-4111-8111-111111111111.item.sessions.selectedRow.id" } }] }];
+    expect(screenNavProblems(s, screens)).toEqual([]);
+  });
+  it("リンクの引数の @item.<一覧>.selectedRow も、行を選べる一覧か点検する", () => {
+    const s = sessions();
+    s.layout = { nodes: [{ id: "toLog", type: "link", props: { screenRef: "log", params: { sid: "@item.sessions.selectedRow.id" } } }] };
+    expect(screenNavProblems(s, screens)).toEqual([]);
+    delete (s.items![0].presentation as { selection?: string }).selection;
+    s.items = [s.items![0]];
+    const ps = screenNavProblems(s, screens);
+    expect(codes(ps)).toEqual(["selected-row-not-selectable"]);
+    expect(ps[0].nodeId).toBe("toLog");
+  });
   it("一覧でない項目の選択・行のリンク", () => {
     const s: NavScreenLike = { id: "x", path: "/x", items: [{ id: "a", presentation: { kind: "field", selection: "single", rowLink: { screenRef: "log" } } }] };
     expect(codes(screenNavProblems(s, screens))).toEqual(["row-not-list", "row-not-list"]);
@@ -210,6 +229,18 @@ describe("幅ごとの出し分け (props.hideOn)", () => {
     const ps = screenNavProblems(s, screens);
     expect(ps.map((p) => `${p.code}:${p.nodeId}`)).toEqual(["hidden-everywhere:c", "hidden-everywhere:q"]);
     expect(ps[0].message).toContain("親の部品「p」");
+  });
+  it("必須の入力を隠す指摘は、祖先が同じ幅で隠しているときは子で重ねない (新しく隠す幅があれば知らせる)", () => {
+    const s: NavScreenLike = { id: "x", path: "/x", items: [{ id: "name", required: true }], layout: { nodes: [
+      { id: "outer", type: "section", props: { hideOn: ["narrow"] }, children: [
+        { id: "inner", type: "form", props: { hideOn: ["narrow"] }, children: [{ id: "f1", type: "field", itemRef: "name" }] },
+        { id: "inner2", type: "form", props: { hideOn: ["medium"] }, children: [{ id: "f2", type: "field", itemRef: "name" }] },
+      ] },
+    ] } };
+    const ps = screenNavProblems(s, screens);
+    expect(ps.map((p) => `${p.code}:${p.nodeId}`)).toEqual(["hidden-required-input:outer", "hidden-required-input:inner2"]);
+    expect(ps[1].message).toContain("中");
+    expect(ps[1].message).not.toContain("狭い");
   });
   it("必須の入力を含む部品を、ある幅で隠すと知らせる", () => {
     const s: NavScreenLike = { id: "x", path: "/x", items: [{ id: "name", required: true }, { id: "memo" }], layout: { nodes: [

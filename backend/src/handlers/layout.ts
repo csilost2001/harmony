@@ -51,7 +51,7 @@ async function navIssues(screenId: string, entity: Record<string, unknown>, item
     const e = await readScreenEntity(id, root).catch(() => null);
     if (isRecord(e)) screens.push({ id, name: typeof e.name === "string" ? e.name : undefined, path: typeof e.path === "string" ? e.path : undefined });
   }
-  return screenNavProblems({ id: screenId, path: screens[0].path, items: items as NavScreenLike["items"], layout: layout ?? undefined }, screens)
+  return screenNavProblems({ id: screenId, uuid: typeof entity.uuid === "string" ? entity.uuid : undefined, path: screens[0].path, items: items as NavScreenLike["items"], layout: layout ?? undefined }, screens)
     .map((p) => ({ severity: p.severity, code: "screen-nav", detail: p.code, message: p.message, ...(p.nodeId ? { nodeId: p.nodeId } : {}), ...(p.itemId ? { itemId: p.itemId } : {}) }));
 }
 

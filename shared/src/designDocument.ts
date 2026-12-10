@@ -60,6 +60,7 @@ export interface DocScreenItem {
 
 export interface DocScreen {
   id: string;
+  uuid?: string;
   name?: string;
   description?: string;
   kind?: string;

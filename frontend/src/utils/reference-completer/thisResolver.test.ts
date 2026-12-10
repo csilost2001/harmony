@@ -209,3 +209,16 @@ describe("thisResolver — collection 補完は data 無いと候補 0", () => {
     expect(state.candidates).toHaveLength(0);
   });
 });
+
+describe("一覧で選んだ行の補完 (#1650)", () => {
+  const ctx: CompletionContext = { currentDocumentKind: "screen", currentScreenItems: [{ id: "sessions", label: "セッション", selectable: true }, { id: "name" }] };
+  it("行を選べる一覧の後ろでは selectedRow を出す", () => {
+    const v = "@this.item.sessions.";
+    const r = thisResolver.match(v, v.length, ctx);
+    expect(r?.candidates.map((c) => c.value)).toEqual(["selectedRow"]);
+  });
+  it("行を選べない項目の後ろでは出さない", () => {
+    const v = "@this.item.name.sel";
+    expect(thisResolver.match(v, v.length, ctx)).toBeNull();
+  });
+});

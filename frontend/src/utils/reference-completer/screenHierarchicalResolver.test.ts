@@ -80,3 +80,16 @@ describe("screenHierarchicalResolver", () => {
     expect(state.candidates).toHaveLength(0);
   });
 });
+
+describe("一覧で選んだ行の補完 (#1650)", () => {
+  const ctx: CompletionContext = { currentScreenId: "s", currentScreenItems: [{ id: "sessions", selectable: true }, { id: "name" }] };
+  it("この画面の、行を選べる一覧の後ろでは selectedRow を出す", () => {
+    const v = "@screen.s.item.sessions.sel";
+    const r = screenHierarchicalResolver.match(v, v.length, ctx);
+    expect(r?.candidates.map((c) => c.value)).toEqual(["selectedRow"]);
+    expect(r?.replaceLen).toBe(3);
+  });
+  it("行を選べない項目・ほかの画面では出さない", () => {
+    for (const v of ["@screen.s.item.name.", "@screen.t.item.sessions."]) expect(screenHierarchicalResolver.match(v, v.length, ctx)?.candidates ?? []).toEqual([]);
+  });
+});
