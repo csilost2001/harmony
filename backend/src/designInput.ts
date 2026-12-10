@@ -70,6 +70,9 @@ async function computeDesignInput(root: string): Promise<LoadedDesignInput> {
   for (const f of reports.unreadable) skipped.push(`reports/${f}`);
 
   const genericDefinitions = await readGenericDefinitions(root);
+  // ビュー定義 (カンバンの点検が使う。#1636)
+  type ViewDef = NonNullable<DesignDocInput["viewDefinitions"]>[number];
+  const viewDefinitions: ViewDef[] = (await listEntitiesReadOnly("viewDefinition", root).catch((): unknown[] => [])).filter((v): v is ViewDef => isRecord(v) && typeof v.id === "string");
   // プロジェクト共通の目録 (catalogs/external.json)。点検が関数の目録の食い違いを見る (#1648)
   const projectCatalogs = await readExternalCatalogs(root).catch(() => null);
   const checkSettings = (await readCheckSettings(root).catch(() => null))?.settings;
@@ -91,6 +94,7 @@ async function computeDesignInput(root: string): Promise<LoadedDesignInput> {
     regex: conv.regex ?? {},
     db: conv.db ?? {},
     genericDefinitions,
+    viewDefinitions,
     ...(checkSettings ? { checkSettings } : {}),
     ...(template ? { template } : {}),
     ...(isRecord(projectCatalogs) ? { projectCatalogs: projectCatalogs as NonNullable<DesignDocInput["projectCatalogs"]> } : {}),

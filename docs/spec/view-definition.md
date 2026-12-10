@@ -271,11 +271,87 @@ ScreenItem の `binding` でフロー変数や JSON state へ結線し、一覧 
 |---|---|---|
 | **list** | テーブル (行 = レコード、列 = ViewColumn) | columns / sortDefaults / pageSize |
 | **detail** | 1 レコードのフォーム表示 | columns (フィールド表示順)、sortDefaults / pageSize は無効 |
-| **kanban** | カラム = groupBy 値、カード = レコード | groupBy 必須、columns はカード本文に表示 |
+| **kanban** | カラム = groupBy 値 (状態遷移に結び付けたときは `kanban.lanes`)、カード = レコード | groupBy 必須、columns はカード本文に表示。引いて動かすなら `kanban` (下の「カンバン」) |
 | **calendar** | カレンダー上に時系列でレコードを配置 | 日時列を columns に含める (validator 上の必須化はないが慣習) |
 | `namespace:kindName` | 業界拡張 (例: `retail:storefront`) | extensions の `viewDefinitionKinds` で別途定義 |
 
 組み込み 4 種以外の kind を使う場合、`extensions/<namespace>/view-definition-kinds.json` で `kind / requiredFields / layoutHint` を宣言する。
+
+## カンバン (列を状態遷移に結び付け、カードを引いて動かす) (#1636)
+
+`kind: "kanban"` のビュー定義に `kanban` を書くと、列を状態遷移 (汎用定義 `state-machine`) に結び付け、カードを別の列へ引いて動かせる。
+書かなければ、従来どおり `groupBy` の値ごとの列で、動かせない。
+
+```jsonc
+// view-definitions/board-kanban.json (harbor のボードを縮めたもの。全体は ai-skills/generate-code/golden-examples/kanban-react/design.json)
+{
+  "id": "board-kanban", "kind": "kanban", "sourceTableId": "card",
+  "columns": [ { "name": "id", ... }, { "name": "title", ... }, { "name": "state", ... }, { "name": "version", ... } ],
+  "groupBy": "state",
+  "kanban": {
+    "stateMachine": "CardState",
+    "keyColumn": "id",
+    "versionColumn": "version",
+    "moveAction": { "processFlowId": "card-transition", "actionId": "act-001" },
+    "lanes": [
+      { "id": "draft", "label": "起票", "states": ["Draft"] },
+      { "id": "needsHuman", "label": "人の手が要る", "states": ["Waiting", "Stopped"] },
+      { "id": "review", "label": "レビュー", "states": ["ReviewReady", "Reviewing"] }
+    ]
+  }
+}
+```
+
+| 欄 | 意味 |
+|---|---|
+| `stateMachine` | 列の元にする状態遷移の名前。`groupBy` の列の値が、その状態の名前 (`groupBy` の列は状態遷移の `stateColumn` を指す) |
+| `lanes[]` | 列の並び。`states` に並べた状態のカードを 1 列にまとめる (例: 判断待ち + 止まった)。1 つの状態は 1 つの列にだけ置く。無ければ状態 1 つにつき 1 列 (状態の一覧の順)。どの列にも無い状態のカードは出さない |
+| `keyColumn` | カードの行を指す鍵の列。動かす呼び出しの主キーの入力に渡す |
+| `versionColumn` | 版の列 (楽観ロック)。動かす呼び出しに同じ名前の入力で渡す。呼び先は版が合わなければ 409 を返す |
+| `moveAction` | 処理フローを持たない遷移で呼ぶ、状態を変える共通の口 (入力: 鍵・先の状態・版) |
+
+### 引いて動かせる動き
+
+- 動かせるのは、状態遷移の **人が起こせる遷移** (`transitions[].manual: true`) だけ。オーケストレーター・外の報告・時刻で動く遷移は、列を引いても起こせない (落とせない)
+- カードを列に落とすと、いまの状態から、その列の `states` の順で、人が起こせる遷移のある最初の状態へ動かす。同じ列の中の動き (例: 判断待ち → 止まった) は、引いて表せないので対象外
+- 呼び先: 遷移に `processFlowId` があればその処理フローのアクション、無ければ `moveAction`。アクションは `httpRoute` (method・path) を持つ
+- 渡す入力: 鍵 (アクションの入力のうち `keyColumn` と同じ名前、無ければ主キーの入力の候補 `id` / `<表>Id` など。候補が複数あればパスの `:名前` に出るものを先にし、ほかの必須の候補にも同じ鍵の値を渡す (`keyAliases`))・先の状態 (状態のカラムへの `SET <状態> = @inputs.<x>` の `x`、無ければ `to`。呼び先が `SET <状態> = '<リテラル>'` で決めるなら渡さない)・版 (`versionColumn` と同じ名前の入力)。パスの `:名前` はパスに埋め (渡す入力で埋められない名前があれば点検の error)、残りは本文 (GET / DELETE は問い合わせの文字列)
+- 呼び先に、ほかの必須の入力 (配送の業者など) がある人の遷移は、入力の画面から起こす遷移として、カンバンの動きから外す (点検は info。`manual` は正しいままでよい)。同じ列のほかの状態への遷移があれば、そちらを使う
+- (元の状態, 落とす列) に人の遷移が 2 つ以上あれば、列の `states` の順で前のものを使い、残りは使わない (点検は info)
+- 画面は落とした時点で、仮の状態 (鍵 → 先の状態) を最新の行に重ねて見せる。失敗なら仮の状態を消す (呼び出し中に届いた新しい行は消さない)
+- 409 は応答の `code` で分ける: `TRANSITION_GUARD_FAILED` (状態遷移の条件の式が偽。[generic-definition-layer.md](generic-definition-layer.md) §4.2.1) は「条件に合わないので動かせません」と本文の `message` を出す (読み直さない)。ほかの 409 (`CONCURRENT_UPDATE`・`INVALID_STATE_TRANSITION`・処理フローの版の食い違いの `errorCode` など) は「ほかの人か処理に先に動かされました」と出して読み直す。ほかの失敗は状態の番号と `message` を出す
+- 成功したら読み直す (新しい版を読む)。読み直しが失敗しても、動かしたことは戻さず「読み直せませんでした」とだけ知らせる
+- 呼び出しは 1 つずつ。呼び出し中にほかのカードを落とすと「動かしている途中です」と知らせ、呼ばない
+
+### 点検 (check_design・節は「ビュー定義 <id>」)
+
+| 重さ | 内容 |
+|---|---|
+| error | `groupBy` が無い・列に無い / 状態遷移が無い / 状態の無い列 / 列の状態が状態遷移に無い・2 つの列にある / 列の id の重なり / 鍵の列・版の列が `columns` に無い / 人が起こせる遷移に呼び先が無い (`processFlowId` も `moveAction` も無い) / 呼び先の処理フロー・アクション・`httpRoute` が無い / 鍵・先の状態を受ける入力が無い / 呼び先が状態をリテラルで決め、その値が遷移の先と違う / パスの `:名前` を渡す入力 (鍵・先の状態・版) で埋められない |
+| warning | `groupBy` の列が状態遷移の状態のカラムを指していない / 人が起こせる遷移が 1 つも無い / 版の列があるのに呼び先に版の入力が無い / `kanban` があるのに kind が kanban でない |
+| info | どの列にも無い状態 (カードを出さない) / 元か先が列に無い人の遷移 / 呼び先にカンバンから渡せない必須の入力がある人の遷移 (入力の画面から起こす。動きから外す) / 同じ元と列への 2 つ目の人の遷移 (使わない) / 使われない `moveAction` |
+
+同じ誤り (同じ呼び先の誤りが動きの数だけ出るもの) は 1 件にまとめる。
+
+画面 (ビュー定義の編集の「カンバン」の欄) は、列の順 (上へ・下へ) と列の中の状態の順 (チェックした順に後ろへ足す・前へ送る) を変えられ、同じ判定 (`@harmony/shared` の `buildKanbanPlan`) で、動きの一覧と指摘をその場で出す。
+
+### 生成
+
+`npm run export:kanban -- <ワークスペース> --out <web>/components/kanban` が、React の部品 (`Kanban.tsx`・`kanban-model.ts`。雛形の写し) と設定 (`<ビュー定義の id>.kanban.ts`) を書く。
+携帯の幅では列を縦に並べ (md 以上で横)、触れる端末とキーボードでは、カードの「移す先」で行ける列を選ぶ。
+手順: [KANBAN.md](../../ai-skills/generate-code/templates/frontend/react-tailwind-next/KANBAN.md)。見本: [golden-examples/kanban-react](../../ai-skills/generate-code/golden-examples/kanban-react/)。
+
+### 決めたこと・選ばなかった案
+
+- **列のまとめは、ビュー定義の `kanban.lanes` に書く** (状態遷移には書かない)。どの状態を 1 列にまとめるかは見せ方で、同じ状態遷移を別の画面で別の列にまとめたいことがある。
+  選ばなかった案: 状態遷移の状態に「群」(`states[].group`) を持たせる — 見せ方を業務の定義に混ぜ、画面ごとに変えられない
+- **人が起こせるかは、状態遷移の遷移の印 `manual` に書く** (ビュー定義には書かない)。誰が遷移を起こすかは業務の決まりで、サーバの拒否 (403) やほかの画面とも共有する。
+  選ばなかった案: (1) ビュー定義に「動かせる遷移」の一覧を持つ — 同じ決まりを画面ごとに書き写す / (2) 印の無いときは全部を動かせる — 印を付け忘れた遷移 (割り当て・報告) まで人が動かせてしまう。印の無い状態遷移では動かせず、点検が warning で知らせる / (3) 契機の言葉 (「人が…」) から読む — 言葉に頼る判定は壊れやすい
+- **呼び先は、遷移の `processFlowId` を先に、無ければ `moveAction`**。遷移ごとの処理 (配送の指示など) を持つ設計と、状態を変える共通の口 (harbor の `card-transition`) で版と人の決まりをまとめて守る設計の、どちらも書ける。
+  選ばなかった案: 呼び先を必ず `moveAction` にする — 遷移ごとの処理フローを持つ設計 (見本 retail の配送の指示) が使えない
+- **渡す入力は 鍵・先の状態・版 だけ**。ほかの必須の入力 (配送の業者など) が要る遷移は、カードを引くだけでは決まらないので、カンバンの動きから外して info で知らせる (入力の画面から起こす。`manual` は「人が画面から起こせる」で、どの画面かは問わないので、正しい設計で error を 0 件にできる)。
+  選ばなかった案: error にする (正しい設計でも消せず、`manual` を外して定義を偽るか抑制するしかない。PR #1683 のレビューの指摘 4) / 入力の画面を開く (範囲外)
+- **409 は応答の `code` で分ける**。条件の式の不成立 (`TRANSITION_GUARD_FAILED`) は読み直しても変わらないので、競合と同じ「先に動かされました」にしない (レビューの指摘 1)。版の食い違いの `code` はプロジェクトごとに違う (harbor は `CARD_CONFLICT`) ので、`TRANSITION_GUARD_FAILED` 以外の 409 は競合として扱う
 
 ## Screen との連携
 
@@ -439,4 +515,4 @@ ScreenItem の `binding` と `presentation` が両者を仲介する。ViewDefin
 ## 今後の拡張候補
 
 - 業界拡張 `kind` の登録機構 (`extensions/<namespace>/view-definition-kinds.json`、現状 schema は受け入れるが extensions 側の宣言フォーマットは未確定)
-- detail / kanban / calendar 各 kind 固有の必須フィールド早見表 (現状は list 中心の検証、他 kind は実例不足)
+- detail / calendar 各 kind 固有の必須フィールド早見表 (現状は list 中心の検証、他 kind は実例不足。kanban は上の「カンバン」)

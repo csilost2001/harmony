@@ -55,6 +55,7 @@
     "export:seed": "node scripts/export-seed-data.mjs",
     "export:validation": "node scripts/export-validation.mjs",
     "export:state-machine": "node scripts/export-state-machine.mjs",
+    "export:kanban": "node scripts/export-kanban.mjs",
     "export:runtime-context": "node scripts/export-runtime-context.mjs",
     "clean:tmp": "node scripts/dev/clean-tmp.mjs",
     "setup": "node scripts/setup.mjs",

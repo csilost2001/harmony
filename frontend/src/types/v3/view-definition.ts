@@ -178,5 +178,29 @@ export interface ViewDefinition extends EntityMeta {
   pageSize?: number;
   /** kanban / グルーピング表示時の集約キー。columns[].name を参照。 */
   groupBy?: Identifier;
+  /** kind = kanban のとき、列を状態遷移に結び付け、カードを引いて動かす設定 (#1636)。 */
+  kanban?: KanbanSettings;
   authoring?: Authoring;
+}
+
+/** カンバンの列 1 つ (#1636)。states に並べた状態のカードを出す。落とすと、states の順に行ける最初の状態へ動かす。 */
+export interface KanbanLane {
+  id: Identifier;
+  label: string;
+  /** state-machine の states[].name */
+  states: string[];
+}
+
+/** カンバンの列と、カードを引いて動かす設定 (#1636)。仕様: docs/spec/view-definition.md「カンバン」 */
+export interface KanbanSettings {
+  /** 汎用定義 state-machine の name */
+  stateMachine: string;
+  /** 列の並び (状態をまとめた見出し)。無ければ状態 1 つにつき 1 列 */
+  lanes?: KanbanLane[];
+  /** カードの行の鍵の列 (columns[].name)。動かす呼び出しの主キーの入力 */
+  keyColumn?: Identifier;
+  /** 版の列 (columns[].name)。動かす呼び出しに渡し、合わなければ 409 */
+  versionColumn?: Identifier;
+  /** processFlowId を持たない遷移で呼ぶ、状態を変える共通の口 */
+  moveAction?: { processFlowId: string; actionId?: string };
 }

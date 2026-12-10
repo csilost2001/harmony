@@ -57,9 +57,69 @@
           "$ref": "common.v3.schema.json#/$defs/Identifier",
           "description": "kanban / グルーピング表示時の集約キー。columns[].name を参照。"
         },
+        "kanban": {
+          "$ref": "#/$defs/KanbanSettings",
+          "description": "kind = kanban のとき、列を状態遷移 (汎用定義 state-machine) に結び付け、カードを引いて動かす設定 (#1636)。無ければ、groupBy の値ごとの列で、動かせない。"
+        },
         "authoring": { "$ref": "common.v3.schema.json#/$defs/Authoring" }
       },
       "unevaluatedProperties": false
+    },
+
+    "KanbanSettings": {
+      "description": "カンバンの列と、カードを引いて動かす設定 (#1636)。列 (lanes) は状態をまとめた見出し。カードを別の列へ落とすと、いまの状態からその列の状態への、人が起こせる遷移 (state-machine の transitions[].manual = true) を探し、遷移の処理フロー (processFlowId があればそれ、無ければ moveAction) を呼ぶ。失敗 (409 など) なら元の列に戻して知らせる。仕様: docs/spec/view-definition.md「カンバン」。",
+      "type": "object",
+      "required": ["stateMachine"],
+      "additionalProperties": false,
+      "properties": {
+        "stateMachine": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+          "description": "列の元にする状態遷移 (汎用定義 state-machine の name)。groupBy の列の値が、その状態の名前。"
+        },
+        "lanes": {
+          "type": "array",
+          "minItems": 1,
+          "description": "列の並び。1 列に複数の状態をまとめられる (例: 判断待ち + 止まった)。無ければ、状態 1 つにつき 1 列 (状態の一覧の順)。どの列にも無い状態のカードは出さない。",
+          "items": { "$ref": "#/$defs/KanbanLane" }
+        },
+        "keyColumn": {
+          "$ref": "common.v3.schema.json#/$defs/Identifier",
+          "description": "カードの行を指す鍵の列 (columns[].name)。動かす呼び出しに、主キーの入力として渡す。引いて動かすときは必須。"
+        },
+        "versionColumn": {
+          "$ref": "common.v3.schema.json#/$defs/Identifier",
+          "description": "版の列 (columns[].name。楽観ロック)。あれば、動かす呼び出しに、同じ名前の入力として渡す。呼び先は版が合わなければ 409 を返し、画面は元に戻して読み直す。"
+        },
+        "moveAction": {
+          "type": "object",
+          "required": ["processFlowId"],
+          "additionalProperties": false,
+          "description": "処理フロー (processFlowId) を持たない遷移で、カードを落としたときに呼ぶ処理フローのアクション (状態を変える共通の口。入力: 鍵・先の状態・版)。",
+          "properties": {
+            "processFlowId": { "$ref": "common.v3.schema.json#/$defs/EntityId", "x-ref-kind": "processFlow" },
+            "actionId": { "$ref": "common.v3.schema.json#/$defs/LocalId", "x-ref-kind": "action", "description": "アクション。処理フローのアクションが 1 つなら省ける。" }
+          }
+        }
+      }
+    },
+
+    "KanbanLane": {
+      "description": "カンバンの列 1 つ。states に並べた状態のカードを出す。カードをこの列に落とすと、states の順に、いまの状態から行ける (manual の遷移がある) 最初の状態へ動かす。",
+      "type": "object",
+      "required": ["id", "label", "states"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "common.v3.schema.json#/$defs/Identifier", "description": "列の識別子。同じビュー定義の中で一意。" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 64, "description": "列の見出し (例: 人の手が要る)。" },
+        "states": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "この列にまとめる状態の名前 (state-machine の states[].name)。1 つの状態は 1 つの列にだけ置く。",
+          "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$" }
+        }
+      }
     },
 
     "ViewQuery": {

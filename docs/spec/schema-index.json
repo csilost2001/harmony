@@ -1910,7 +1910,7 @@
       "title": "ViewDefinition (v3 画面 一覧 UI 表示定義)",
       "description": "画面側の一覧 UI 表示設定 (list / detail / kanban / calendar 等)。",
       "rootRef": "#/$defs/ViewDefinition",
-      "defCount": 9,
+      "defCount": 11,
       "defs": [
         {
           "name": "ViewDefinition",
@@ -1918,6 +1918,22 @@
           "required": [
             "kind",
             "columns"
+          ]
+        },
+        {
+          "name": "KanbanSettings",
+          "description": "カンバンの列と、カードを引いて動かす設定 (#1636)。",
+          "required": [
+            "stateMachine"
+          ]
+        },
+        {
+          "name": "KanbanLane",
+          "description": "カンバンの列 1 つ。",
+          "required": [
+            "id",
+            "label",
+            "states"
           ]
         },
         {
