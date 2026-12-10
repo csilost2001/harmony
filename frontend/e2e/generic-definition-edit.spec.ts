@@ -1,6 +1,8 @@
 /**
  * 汎用定義の編集: 他の画面と同じ「閲覧中 → 編集開始 → 編集中」。開いただけでは触れず、保存・破棄ができる。
  */
+import fs from "node:fs/promises";
+import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
 
@@ -82,5 +84,23 @@ test.describe("汎用定義の編集", () => {
     await page.locator("h2").first().click();
     await page.keyboard.press("Control+z");
     await expect(purpose).toHaveValue(original);
+  });
+
+  test("状態遷移: 「作るときに使える」の印を付けて保存すると原本に載り、外すと消える (#1644) @regression", async ({ page }) => {
+    const file = path.join(ws.workspacePath, "harmony", "generic-definitions", "state-machine", "OrderStatus.json");
+    const read = async () => JSON.parse(await fs.readFile(file, "utf-8")) as { states: Array<{ name: string; creatable?: boolean }> };
+    await ws.gotoActive(page, "/generic-definition/state-machine/OrderStatus");
+    const box = page.getByLabel("状態 2 は作るときに使える状態");
+    await expect(box).toBeVisible({ timeout: 10000 });
+    await expect(box).toBeDisabled(); // 閲覧中
+    await expect(page.getByLabel("状態 1 は作るときに使える状態")).toBeChecked(); // 最初の状態はいつも作れる
+    await page.getByTestId("edit-mode-start").click();
+    await expect(page.getByLabel("状態 1 は作るときに使える状態")).toBeDisabled();
+    await box.check();
+    await page.getByTestId("edit-mode-save").click();
+    await expect.poll(async () => (await read()).states.find((x) => x.name === "confirmed")?.creatable, { timeout: 10000 }).toBe(true);
+    await box.uncheck();
+    await page.getByTestId("edit-mode-save").click();
+    await expect.poll(async () => "creatable" in ((await read()).states.find((x) => x.name === "confirmed") ?? {}), { timeout: 10000 }).toBe(false);
   });
 });

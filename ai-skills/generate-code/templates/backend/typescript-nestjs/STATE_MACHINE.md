@@ -15,10 +15,12 @@
 |---|---|
 | `states[].name` | `export const <NAME>S = ['a', 'b', ...] as const` と `type <Name> = (typeof <NAME>S)[number]`。値は `name` をそのまま (DB の状態のカラムの値と同じにする) |
 | `states[].initial` / `final` | `<NAME>_INITIAL` / `<NAME>_FINAL` |
+| `states[].creatable` (#1644) | `<NAME>_CREATABLE: readonly <Name>[]` = 最初の状態と、`creatable` の印のある状態 (設計の順)。`assert<Name>Creatable(state)` (集合に無ければ `Invalid<Name>CreateStateError`)。印が 1 つも無ければ `[<NAME>_INITIAL]` だけ |
 | `states[].label` | `<NAME>_LABELS: Record<<Name>, string>` (エラーの文に使う。無ければ name) |
 | `transitions[]` | `<NAME>_TRANSITIONS: readonly <Name>Transition[]`。`from` / `to` / `trigger` / `guard` / `processFlowId` / `actionId` を**設計の順に、そのまま**写す (足したり減らしたりしない) |
 | — | `is<Name>(v)` / `<name>TransitionsFrom(from)` / `find<Name>Transition(from, to)` / `assert<Name>Transition(from, to)` (行けなければ `Invalid<Name>TransitionError`) |
 | — | `class Invalid<Name>TransitionError extends ConflictException` (409。本文は `{ code: 'INVALID_STATE_TRANSITION', stateMachine, from, to, message }`) |
+| — | `class Invalid<Name>CreateStateError extends ConflictException` (409。本文は `{ code: 'INVALID_CREATE_STATE', stateMachine, state, allowed: <NAME>_CREATABLE, message }`) |
 
 - 知らない状態 (DB に表にない値が入っている) も `Invalid…Error` にする
 - `guard` (遷移できる条件) は**言葉**なので、machine.ts では判定しない。遷移を起こす処理フロー (`processFlowId`) の工程 (branch / validation) が確かめる。処理フローの無い遷移に `guard` があるときは、生成の報告で「条件を確かめる処理が無い」と知らせる (設計に処理フローを足すか、`guard` を外す)
@@ -48,7 +50,10 @@
 
 ### 処理フローの UPDATE も、store を通す
 
-処理フローの `dbAccess` (UPDATE) が状態のカラムを変える (`SET <状態のカラム> = ...`) 工程は、状態のカラムを ORM の update や SQL で直接書かず、`<name>Store.transition(...)` で変える。INSERT は、状態のカラムに入れる値が `initial` の状態であることを確かめる (違えば生成の報告で知らせる)。
+処理フローの `dbAccess` (UPDATE) が状態のカラムを変える (`SET <状態のカラム> = ...`) 工程は、状態のカラムを ORM の update や SQL で直接書かず、`<name>Store.transition(...)` で変える。INSERT (状態のカラムに値を入れて行を作る工程) は、入れる値を「作るときに使える状態」(`<NAME>_CREATABLE` = 最初の状態と `creatable` の印のある状態。#1644) で確かめる:
+
+- 値がリテラル: 生成のときに集合と照らす。外れていれば生成せず、生成の報告で知らせる (設計の状態機械に `creatable` の印を足すか、INSERT の値を直す)
+- 値が式 (`@setting.<名前>`・`@inputs.<x>`・変数): INSERT の前に `assert<Name>Creatable(値)` を呼ぶ。外れていれば 409 (`INVALID_CREATE_STATE`) で、行を作らない。設定の値なら、アプリの起動のときにも 1 回確かめ、外れていれば起動を止めて設定の誤りを知らせる
 
 元の SQL の形は、次の 2 つに分かれる。
 

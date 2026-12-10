@@ -52,7 +52,7 @@ export function checkGenericDefinitions(input: DesignDocInput): DocIssue[] {
     const sec = `${KIND_LABEL[g.kind]} ${g.name}`;
     const warn = (message: string): void => { out.push({ severity: "warning", section: sec, message }); };
     const info = (message: string): void => { out.push({ severity: "info", section: sec, message }); };
-    if (g.kind === "state-machine") checkStateMachine(g, warn, tableById, flowById);
+    if (g.kind === "state-machine") checkStateMachine(g, warn, info, tableById, flowById);
     else if (g.kind === "seed-data") checkSeedData(g, warn, tableById);
     else if (g.kind === "requirement") checkRequirement(g, warn, info, flowById);
     else checkJob(g, warn, info);
@@ -74,7 +74,7 @@ function columnMatches(t: DocTable, key: string): boolean {
   return (t.columns ?? []).some((c) => c.id === key || c.physicalName === key);
 }
 
-function checkStateMachine(g: G, warn: Warn, tableById: Map<string, DocTable>, flowById: Map<string, DesignDocInput["flows"][number]>): void {
+function checkStateMachine(g: G, warn: Warn, info: Warn, tableById: Map<string, DocTable>, flowById: Map<string, DesignDocInput["flows"][number]>): void {
   const states = recs(g.states);
   const transitions = recs(g.transitions);
   const names = states.map((s) => str(s.name));
@@ -110,11 +110,15 @@ function checkStateMachine(g: G, warn: Warn, tableById: Map<string, DocTable>, f
     if (s.final === true && (out.get(n) ?? []).length) warn(`終わりの状態「${n}」から、遷移が出ています`);
     if (s.final !== true && n && leaves(n) && transitions.length) warn(`状態「${n}」は、行き先の遷移がなく、終わりの状態でもありません (行き止まり)`);
   }
+  // 作るときに使える状態 (#1644): 最初の状態のほかに、行を作るときに入れてよい状態。たどり着けるかの起点にもなる
+  const creatable = states.filter((s) => s.creatable === true && s.initial !== true).map((s) => str(s.name)).filter(Boolean);
+  for (const s of states) if (s.creatable === true && s.initial === true) info(`状態「${str(s.name)}」は最初の状態なので、「作るときに使える」の印は要りません (最初の状態はいつも作れます)`);
   if (initial.length === 1) {
-    const reach = new Set<string>([initial[0]]);
-    const queue = [initial[0]];
+    const roots = [initial[0], ...creatable];
+    const reach = new Set<string>(roots);
+    const queue = [...roots];
     while (queue.length) for (const to of out.get(queue.shift()!) ?? []) if (!reach.has(to)) { reach.add(to); queue.push(to); }
-    for (const n of names) if (n && !reach.has(n)) warn(`状態「${n}」は、最初の状態からたどり着けません`);
+    for (const n of names) if (n && !reach.has(n)) warn(`状態「${n}」は、最初の状態${creatable.length ? "・作るときに使える状態" : ""}からたどり着けません`);
   }
   const sc = isRecord(g.stateColumn) ? g.stateColumn : undefined;
   if (sc) {

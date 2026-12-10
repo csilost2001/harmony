@@ -125,7 +125,8 @@
       "properties": {
         "name": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$", "minLength": 1, "maxLength": 64, "description": "状態の名前 (コードの値と対応させる。例: Ordered / Shipped)。" },
         "label": { "type": "string", "minLength": 1, "maxLength": 64, "description": "状態の呼び名 (例: 注文済み)。" },
-        "initial": { "type": "boolean", "description": "最初の状態か (1 つだけ)。" },
+        "initial": { "type": "boolean", "description": "最初の状態か (1 つだけ)。行を作るときの既定の状態。" },
+        "creatable": { "type": "boolean", "description": "最初の状態のほかに、行を作るとき (INSERT) に入れてよい状態か (#1644、設計者承認 2026-12-10)。作るときの状態を設定の値や入力で変える (例: 既定 Ready) ときに、使える状態をここで並べる。最初の状態はいつも作るときに使える (印は要らない)。" },
         "final": { "type": "boolean", "description": "終わりの状態か (これ以上、遷移しない)。" },
         "description": { "type": "string" }
       },

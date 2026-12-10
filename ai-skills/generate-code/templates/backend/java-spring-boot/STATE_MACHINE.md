@@ -4,7 +4,7 @@
 
 | ファイル | 中身 |
 |---|---|
-| `statemachine/<Name>.java` | `enum <Name> { PENDING("pending", "注文済み"), ... }` (`value` は設計の `name` = DB の値、`label`)。`static <Name> fromValue(String)` (知らない値は `Invalid<Name>TransitionException`)。`INITIAL` / `isFinal()` |
+| `statemachine/<Name>.java` | `enum <Name> { PENDING("pending", "注文済み"), ... }` (`value` は設計の `name` = DB の値、`label`)。`static <Name> fromValue(String)` (知らない値は `Invalid<Name>TransitionException`)。`INITIAL` / `isFinal()`。`static final Set<<Name>> CREATABLE` (最初の状態と `creatable` の印のある状態。#1644) と `static <Name> assertCreatable(String value)` (外れていれば `Invalid<Name>CreateStateException`、409・`INVALID_CREATE_STATE`) |
 | `statemachine/<Name>Transitions.java` | `record Transition(<Name> from, <Name> to, String trigger, String guard, String processFlowId, String actionId)` の `List.of(...)` (設計の順に、そのまま)。`find(from, to)` / `from(state)` / `assertTransition(String from, String to)` |
 | `statemachine/Invalid<Name>TransitionException.java` | `@ResponseStatus(HttpStatus.CONFLICT)`、`RuntimeException` を継ぐ。メッセージは「注文の状態を「確認済み」から「注文済み」には変えられません」の形 |
 | `statemachine/<Name>Store.java` (`stateColumn` があるとき) | `@Service`。`@Transactional public Transition transition(<主キーの型> id, <Name> to)` (版を持つ表では `boolean bumpVersion` を足し、2 引数の形は `true` で呼ぶ): 読む (無ければ 404 の例外) → `assertTransition` → 条件つき更新 → 0 行なら 409 |
@@ -19,6 +19,8 @@ int updateStatusIf(@Param("id") Long id, @Param("from") String from, @Param("to"
 ```
 
 戻り値が 0 なら、読んだあとに別の要求が変えたので `ResponseStatusException(HttpStatus.CONFLICT, ...)`。`updatedAt` 相当のカラムが無ければ、その部分を書かない。処理フローの UPDATE (状態のカラムを変える工程) は、この Repository のメソッドを直接呼ばず、`<Name>Store.transition(...)` を呼ぶ (同じトランザクションの中で動く)。
+
+**作るときの状態** (#1644): INSERT の値の確かめ方は NestJS と同じ (リテラルは生成のときに `CREATABLE` と照らす。式の値は INSERT の前に `assertCreatable`、設定の値は起動のときにも `@PostConstruct` で確かめる)。
 
 **版を持つ表** (判定は NestJS の「版を持つ表」) では、`SET` に `e.version = e.version + :bump` を足す (`bumpVersion` が真なら 1、偽なら 0。JPQL の一括更新は `@Version` を自動では上げない)。呼ぶ側の SQL がもう版を上げているときだけ `false` を渡す。
 
