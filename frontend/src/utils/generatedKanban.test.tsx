@@ -160,6 +160,26 @@ describe("生成のカンバンの部品 (Kanban.tsx)", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert")).toHaveTextContent("動かしている途中");
   });
+
+  it("「動かしている途中です」の知らせは、最初の呼び出しが成功したら消える (再レビューの Nit 1)", async () => {
+    let answer!: (r: Response) => void;
+    const fetcher = vi.fn(() => new Promise<Response>((r) => { answer = r; }));
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={fetcher} />);
+    fireEvent.dragStart(card("起票のカード"));
+    await act(async () => { fireEvent.drop(lane("対応待ち")); });
+    fireEvent.dragStart(card("止まったカード"));
+    await act(async () => { fireEvent.drop(lane("起票")); });
+    expect(screen.getByRole("alert")).toHaveTextContent("動かしている途中");
+    await act(async () => { answer(new Response("{}", { status: 200 })); });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("鍵の別名 (keyAliases) にも同じ鍵の値を渡す (再レビューの Nit 2)", () => {
+    const move = { from: "Draft", to: "Ready", lane: "ready", call: { method: "POST", path: "/api/cards/:cardId/transition", keyInput: "cardId", keyAliases: ["id"], toInput: "to", versionInput: "version" } };
+    const req = buildMoveRequest(boardKanbanConfig, move, rows()[0]);
+    expect(req.url).toBe(`/api/cards/${rows()[0].id}/transition`);
+    expect(req.body).toEqual({ id: rows()[0].id, to: "Ready", version: rows()[0].version });
+  });
 });
 
 describe("失敗の知らせ方 (describeMoveFailure)", () => {

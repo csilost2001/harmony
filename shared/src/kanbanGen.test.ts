@@ -104,6 +104,21 @@ describe("カンバンの生成の材料 (#1636)", () => {
     expect(p.moves.filter((m) => m.call?.processFlowId === "card-transition")).toEqual([]);
   });
 
+  it("鍵の候補が入力に 2 つある (id と cardId) ときは、パスに出る名前を鍵の入力にする (再レビューの Nit 2)", () => {
+    for (const required of [true, false]) {
+      const d = design();
+      const f = d.flows.find((x) => x.meta.id === "card-transition")!;
+      (f.actions[0].httpRoute as Rec).path = "/api/cards/:cardId/transition";
+      (f.actions[0].inputs as Rec[]).push({ name: "cardId", type: "number", required });
+      const [p] = buildKanbanPlans(d);
+      expect(p.problems.filter((x) => x.severity === "error")).toEqual([]);
+      expect(p.problems.some((x) => x.message.includes("cardId"))).toBe(false);
+      const call = p.moves.find((m) => m.from === "Draft" && m.to === "Ready")!.call!;
+      expect(call.keyInput).toBe("cardId");
+      expect(call.keyAliases).toEqual(["id"]); // id も必須の鍵の候補なので、同じ値を渡す
+    }
+  });
+
   it("同じ誤りは 1 件にまとめる (鍵の列が無いと、動きの数だけ並ばない。Nit 1)", () => {
     const d = design();
     delete kanban(d).keyColumn;
