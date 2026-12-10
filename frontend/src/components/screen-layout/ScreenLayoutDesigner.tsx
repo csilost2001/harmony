@@ -213,7 +213,13 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
     // 一覧の行のリンク・選択・リンクの引数・幅ごとの出し分け (#1650)。行き先の道は画面の一覧の path で見る
     const self = screens.find((s) => s.id === screenId);
     const nav = screenNavProblems({ id: screenId, path: self?.path, items: items as unknown as NavScreenLike["items"], layout: doc.layout }, screens);
-    return [...base, ...nav.map((p): LayoutIssue => ({ severity: p.severity, code: "screen-nav", message: p.message, ...(p.nodeId ? { nodeId: p.nodeId } : {}), ...(p.itemId ? { itemId: p.itemId } : {}) }))];
+    // 一覧 (画面項目) の指摘は、その項目を置いた部品に結びつける (部品の印と右の欄に出すため)
+    const nodeOfItem = new Map<string, string>();
+    walkLayout(doc.layout?.nodes ?? [], (n) => { if (n.itemRef && !nodeOfItem.has(n.itemRef)) nodeOfItem.set(n.itemRef, n.id); });
+    return [...base, ...nav.map((p): LayoutIssue => {
+      const nodeId = p.nodeId ?? (p.itemId ? nodeOfItem.get(p.itemId) : undefined);
+      return { severity: p.severity, code: "screen-nav", message: p.message, ...(nodeId ? { nodeId } : {}), ...(p.itemId ? { itemId: p.itemId } : {}) };
+    })];
   }, [doc, items, components, screenIds, screens, screenId]);
   const issuesByNode = useMemo(() => {
     const m = new Map<string, "error" | "warning">();

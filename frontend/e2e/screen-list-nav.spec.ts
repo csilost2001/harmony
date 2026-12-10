@@ -64,9 +64,12 @@ test.describe("一覧とリンク (#1650)", () => {
     const idParam = page.getByTestId("layout-row-link-param-id");
     await expect(idParam).toBeVisible();
     await expect(page.getByRole("alert").filter({ hasText: "「id」に渡す値がありません" })).toBeVisible();
+    // 一覧 (画面項目) の指摘も、一覧の部品の欄に出る
+    await expect(page.locator(".sld-inline-issue").filter({ hasText: "行のリンクの行き先" })).toBeVisible();
     await idParam.fill("@row.col1");
     await idParam.blur();
     await expect(page.getByRole("alert").filter({ hasText: "「id」に渡す値がありません" })).toHaveCount(0);
+    await expect(page.locator(".sld-inline-issue").filter({ hasText: "行のリンクの行き先" })).toHaveCount(0);
     await page.getByTestId("layout-row-link-column").selectOption("col1");
 
     // 入力の項目: 一覧の絞り込み (問い合わせの名前)
@@ -111,6 +114,12 @@ test.describe("一覧とリンク (#1650)", () => {
     await page.getByTestId("edit-mode-save").click();
     await expect.poll(async () => findNode((await readScreen("dashboard")).layout.nodes, "orderListButton")?.props, { timeout: 10000 })
       .toMatchObject({ screenRef: "shipment-dispatch", params: { id: "1001" } });
+
+    // 行き先を外すと、引数も消える (画面から消せない引数を残さない)
+    await page.locator("#sld-screen").selectOption("");
+    await page.getByTestId("edit-mode-save").click();
+    await expect.poll(async () => findNode((await readScreen("dashboard")).layout.nodes, "orderListButton")?.props?.params, { timeout: 10000 }).toBeUndefined();
+    expect(findNode((await readScreen("dashboard")).layout.nodes, "orderListButton").props.screenRef).toBeUndefined();
     await discard(page);
   });
 });

@@ -47,15 +47,44 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const PARAM_NAME = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 const LIST_KINDS = new Set(["table", "list"]);
 
-/** 画面の道の引数の名前。Harmony の `:名前` と、Next.js の書き方 `[名前]` / `[...名前]` の両方を読む */
-export function screenPathParams(path: unknown): string[] {
+/**
+ * 道の引数の書き方: `:名前` / `:名前?` (省ける) / Next.js の `[名前]` / `[...名前]` / `[[...名前]]` (省ける)。
+ * 1: `:名前`、2: `:名前` の後ろの `?`、3: `[[...名前]]` の名前、4: `[名前]` / `[...名前]` の名前
+ */
+const PATH_PARAM = /:([A-Za-z_][A-Za-z0-9_]*)(\?)?|\[\[\.\.\.([A-Za-z_][A-Za-z0-9_]*)\]\]|\[(?:\.\.\.)?([A-Za-z_][A-Za-z0-9_]*)\]/g;
+
+/** 画面の道の引数 (名前と、省けるか)。同じ名前は 1 つにまとめる */
+export function screenPathParamSpecs(path: unknown): Array<{ name: string; optional: boolean }> {
   if (typeof path !== "string") return [];
-  const out: string[] = [];
-  for (const m of path.matchAll(/:([A-Za-z_][A-Za-z0-9_]*)|\[(?:\.\.\.)?([A-Za-z_][A-Za-z0-9_]*)\]/g)) {
-    const n = m[1] ?? m[2];
-    if (!out.includes(n)) out.push(n);
+  const out: Array<{ name: string; optional: boolean }> = [];
+  for (const m of path.matchAll(PATH_PARAM)) {
+    const name = (m[1] ?? m[3] ?? m[4]) as string;
+    const optional = m[1] !== undefined ? m[2] === "?" : m[3] !== undefined;
+    if (!out.some((x) => x.name === name)) out.push({ name, optional });
   }
   return out;
+}
+
+/** 画面の道の引数の名前。Harmony の `:名前` (`:名前?`) と、Next.js の書き方 `[名前]` / `[...名前]` / `[[...名前]]` の両方を読む */
+export function screenPathParams(path: unknown): string[] {
+  return screenPathParamSpecs(path).map((x) => x.name);
+}
+
+/** 道の引数のうち、省けないものの名前 */
+export function requiredPathParams(path: unknown): string[] {
+  return screenPathParamSpecs(path).filter((x) => !x.optional).map((x) => x.name);
+}
+
+/**
+ * 行き先を替えたときの引数: 行き先が無くなれば引数も消す。前の行き先の道の引数で、新しい行き先の道に無い名前は落とす
+ * (残すと、新しい行き先では黙って問い合わせ (?名前=値) になるため)。問い合わせとして足した名前は残す
+ */
+export function paramsForNewTarget(params: Readonly<Record<string, string>> | undefined, oldPath: string | undefined, newPath: string | undefined, hasTarget: boolean): Record<string, string> | undefined {
+  if (!hasTarget || !params) return undefined;
+  const oldNames = screenPathParams(oldPath);
+  const newNames = screenPathParams(newPath);
+  const out = Object.fromEntries(Object.entries(params).filter(([k]) => newNames.includes(k) || !oldNames.includes(k)));
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** 値の参照の読み方。`@` で始まらないものは定数 */
@@ -73,12 +102,17 @@ export function navValueRef(v: string): { kind: "route" | "item" | "row" | "cons
 export function buildScreenHref(targetPath: string, values: Readonly<Record<string, unknown>>): string {
   const used = new Set<string>();
   const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v));
-  let path = targetPath.replace(/:([A-Za-z_][A-Za-z0-9_]*)|\[(?:\.\.\.)?([A-Za-z_][A-Za-z0-9_]*)\]/g, (all, a: string | undefined, b: string | undefined) => {
-    const n = (a ?? b) as string;
-    used.add(n);
-    const v = values[n];
-    return v === undefined || v === null ? all : encodeURIComponent(str(v));
-  });
+  // 省ける引数で値が無いときは、前の / ごと消す。省けない引数で値が無いときは、元の書き方のまま残す (点検が知らせる)
+  let path = targetPath.replace(/(\/?)(?::([A-Za-z_][A-Za-z0-9_]*)(\?)?|\[\[\.\.\.([A-Za-z_][A-Za-z0-9_]*)\]\]|\[(?:\.\.\.)?([A-Za-z_][A-Za-z0-9_]*)\])/g,
+    (all, slash: string, a: string | undefined, q: string | undefined, b: string | undefined, c: string | undefined) => {
+      const n = (a ?? b ?? c) as string;
+      const optional = a !== undefined ? q === "?" : b !== undefined;
+      used.add(n);
+      const v = values[n];
+      if (v === undefined || v === null) return optional ? "" : all;
+      return `${slash}${encodeURIComponent(str(v))}`;
+    });
+  if (!path) path = "/";
   const q = Object.entries(values).filter(([k, v]) => !used.has(k) && v !== undefined && v !== null);
   if (q.length) path += `?${q.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(str(v))}`).join("&")}`;
   return path;
@@ -105,6 +139,8 @@ export function screenNavProblems(screen: NavScreenLike, screens: ReadonlyArray<
   const out: NavProblem[] = [];
   const byId = new Map(screens.map((s) => [s.id, s] as const));
   const routeNames = screenPathParams(screen.path);
+  // この画面の経路の、省けない引数だけが、行き先の道へ暗に値を渡せる (省ける引数は値が無いことがある)
+  const ownRequired = requiredPathParams(screen.path);
   const items = screen.items ?? [];
   const itemIds = new Set(items.map((i) => i.id));
 
@@ -129,8 +165,8 @@ export function screenNavProblems(screen: NavScreenLike, screens: ReadonlyArray<
     if (!targetId) return;
     const target = byId.get(targetId);
     if (!target) { out.push({ severity: "warning", code: "nav-unknown-screen", ...at, message: `${where}の行き先の画面「${targetId}」がありません` }); return; }
-    for (const n of screenPathParams(target.path)) {
-      if (Object.hasOwn(p, n) || routeNames.includes(n)) continue;
+    for (const n of requiredPathParams(target.path)) {
+      if (Object.hasOwn(p, n) || ownRequired.includes(n)) continue;
       out.push({ severity: "warning", code: "link-param-missing", ...at,
         message: `${where}の行き先「${target.name ?? target.id}」(${target.path}) の「${n}」に渡す値がありません。引数 (params) に書くか、この画面の経路に同じ名前を持たせてください` });
     }
@@ -192,7 +228,7 @@ export function screenNavProblems(screen: NavScreenLike, screens: ReadonlyArray<
 
 export interface NavFlowLike {
   meta: { id: string; name?: string };
-  actions?: ReadonlyArray<{ id?: string; trigger?: unknown; inputs?: ReadonlyArray<{ name: string; required?: boolean }> }>;
+  actions?: ReadonlyArray<{ id?: string; trigger?: unknown; inputs?: ReadonlyArray<{ name: string; required?: boolean; defaultValue?: unknown }> }>;
 }
 
 /**
@@ -227,11 +263,13 @@ export function screenFilterProblems(screen: NavScreenLike, flows: readonly NavF
       message: `絞り込みの入力「${f.id}」(問い合わせの名前「${n}」) を受け取る入力が、画面を開いたときに読むアクション (${loads.map((l) => `${l.flow.meta.id}/${l.action.id ?? "?"}`).join("・")}) にありません` });
   }
   // 経路の名前・絞り込みの名前・経路に結んだ画面項目 (binding.kind = routeParam) の ID
-  const routeItems = (screen.items ?? []).filter((i) => i.binding?.kind === "routeParam").map((i) => i.id);
+  // 経路・セッションに結んだ画面項目 (routeParam / session) も、ID が同じ名前の入力に渡せる
+  const routeItems = (screen.items ?? []).filter((i) => i.binding?.kind === "routeParam" || i.binding?.kind === "session").map((i) => i.id);
   const supplied = new Set([...routeNames, ...filters.map(filterName), ...routeItems]);
   for (const l of loads) {
     for (const inp of l.action.inputs ?? []) {
-      if (!inp.required || supplied.has(inp.name)) continue;
+      // 既定値のある入力は、渡さなくても読める
+      if (!inp.required || inp.defaultValue !== undefined || supplied.has(inp.name)) continue;
       out.push({ severity: "warning", code: "load-input-missing",
         message: `画面を開いたときに読むアクション ${l.flow.meta.id}/${l.action.id ?? "?"} の必須の入力「${inp.name}」を、この画面が渡せません (画面の経路の :${inp.name}・問い合わせの名前「${inp.name}」の絞り込みの入力 (binding.kind = queryParam)・経路に結んだ画面項目「${inp.name}」(binding.kind = routeParam) のどれかを置いてください)` });
     }

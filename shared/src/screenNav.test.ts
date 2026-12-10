@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  buildScreenHref, checkIntegrity, navValueRef, renameNavItemRefs, screenFilterProblems, screenLoadActions, screenNavProblems, screenPathParams,
+  buildScreenHref, checkIntegrity, paramsForNewTarget, requiredPathParams, screenPathParamSpecs, navValueRef, renameNavItemRefs, screenFilterProblems, screenLoadActions, screenNavProblems, screenPathParams,
   type DesignDocInput, type NavFlowLike, type NavScreenLike,
 } from "./index.js";
 
@@ -42,6 +42,23 @@ describe("screenPathParams / buildScreenHref", () => {
     expect(buildScreenHref("/projects/[projectId]/board", { projectId: 3, cardId: "a b", none: null })).toBe("/projects/3/board?cardId=a%20b");
     expect(buildScreenHref("/sessions/:id", { id: "x/y" })).toBe("/sessions/x%2Fy");
   });
+  it("省ける引数 (:名前? と [[...名前]]) を見分ける", () => {
+    expect(screenPathParamSpecs("/post/edit/:postId?")).toEqual([{ name: "postId", optional: true }]);
+    expect(screenPathParamSpecs("/docs/[[...slug]]")).toEqual([{ name: "slug", optional: true }]);
+    expect(requiredPathParams("/projects/[projectId]/post/:postId?")).toEqual(["projectId"]);
+  });
+  it("省ける引数: 値があれば埋め、無ければ / ごと消す", () => {
+    expect(buildScreenHref("/post/edit/:postId?", { postId: 5, q: "x" })).toBe("/post/edit/5?q=x");
+    expect(buildScreenHref("/post/edit/:postId?", {})).toBe("/post/edit");
+    expect(buildScreenHref("/docs/[[...slug]]", {})).toBe("/docs");
+    expect(buildScreenHref("/:id?", {})).toBe("/");
+  });
+  it("行き先を替えたら、前の行き先の道の引数を落とし、問い合わせは残す。行き先を外したら全部消す", () => {
+    expect(paramsForNewTarget({ id: "@row.id", tab: "open" }, "/sessions/:id", "/log", true)).toEqual({ tab: "open" });
+    expect(paramsForNewTarget({ id: "@row.id" }, "/sessions/:id", "/cards/:id", true)).toEqual({ id: "@row.id" });
+    expect(paramsForNewTarget({ id: "1" }, "/sessions/:id", "/log", true)).toBeUndefined();
+    expect(paramsForNewTarget({ tab: "open" }, "/log", undefined, false)).toBeUndefined();
+  });
   it("値の読み方", () => {
     expect(navValueRef("@row.id")).toEqual({ kind: "row", name: "id" });
     expect(navValueRef("@route.projectId")).toEqual({ kind: "route", name: "projectId" });
@@ -70,6 +87,12 @@ describe("一覧の絞り込みの入力 (queryParam → 読むアクション�
     expect(codes(ps).sort()).toEqual(["filter-unknown-input", "load-input-missing"]);
     expect(ps.find((p) => p.code === "load-input-missing")?.message).toContain("projectId");
   });
+  it("既定値のある必須の入力・セッションに結んだ画面項目は、渡せないと言わない", () => {
+    const s = logScreen();
+    s.items = [...s.items!, { id: "userId", binding: { kind: "session", path: "user.id" } }];
+    const f: NavFlowLike = { ...logFlow, actions: [{ ...logFlow.actions![0], inputs: [...logFlow.actions![0].inputs!, { name: "userId", required: true }, { name: "limit", required: true, defaultValue: 200 }] }] };
+    expect(screenFilterProblems(s, [f])).toEqual([]);
+  });
   it("経路に結んだ画面項目 (routeParam) の ID も、読むアクションの入力に渡せる", () => {
     const s = logScreen();
     s.items = [...s.items!, { id: "projectId", binding: { kind: "routeParam", path: "pid" } }];
@@ -94,6 +117,14 @@ describe("リンクの引数 (props.params)", () => {
     const s = needsHuman();
     s.path = "/projects/:projectId/inbox";
     expect(screenNavProblems(s, screens)).toEqual([]);
+  });
+  it("省ける引数は渡さなくてよい (新規作成のリンク)", () => {
+    const s: NavScreenLike = { id: "post-list", path: "/posts", layout: { nodes: [{ id: "toNew", type: "link", props: { screenRef: "post-edit" } }] } };
+    expect(screenNavProblems(s, [...screens, { id: "post-edit", path: "/post/edit/:postId?" }])).toEqual([]);
+  });
+  it("この画面の経路の省ける引数は、行き先の省けない引数に暗に渡せない", () => {
+    const s: NavScreenLike = { id: "x", path: "/x/:id?", layout: { nodes: [{ id: "l", type: "link", props: { screenRef: "session-detail" } }] } };
+    expect(codes(screenNavProblems(s, screens))).toEqual(["link-param-missing"]);
   });
   it("値の誤り: 経路に無い @route・無い画面項目・部品での @row・@inputs (画面では @route)", () => {
     const ps = screenNavProblems(needsHuman({ projectId: "@route.projectId", a: "@item.nope", b: "@row.id", c: "@inputs.projectId" }), screens);

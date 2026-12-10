@@ -3,8 +3,8 @@
  * 一覧の行のリンク (presentation.rowLink.params) で使う。行き先の道の引数を先に並べ、ほかの名前 (問い合わせの文字列) も足せる。
  * 値は定数・@route.<この画面の経路の名前>・@item.<画面項目>・(行のリンクだけ) @row.<行の中の道>。仕様: docs/spec/screen-layout.md §6.4
  */
-import { useState } from "react";
-import { screenPathParams } from "@harmony/shared";
+import { useCallback, useState } from "react";
+import { requiredPathParams, screenPathParamSpecs } from "@harmony/shared";
 import { isPlainEnter } from "../../utils/imeKeys";
 
 export interface NavParamsEditorProps {
@@ -27,34 +27,49 @@ const clean = (p: Record<string, string>): Record<string, string> | undefined =>
 };
 
 export function NavParamsEditor({ idPrefix, targetPath, screenPath, params, editable, forRow, onChange }: NavParamsEditorProps) {
-  const pathNames = screenPathParams(targetPath);
-  const routeNames = screenPathParams(screenPath);
+  const specs = screenPathParamSpecs(targetPath);
+  const pathNames = specs.map((x) => x.name);
+  // この画面の経路の省けない引数は、同じ名前の行き先の引数へ暗に渡る (点検と同じ決まり)
+  const ownRequired = requiredPathParams(screenPath);
   const cur = params ?? {};
-  const names = [...pathNames, ...Object.keys(cur).filter((k) => !pathNames.includes(k))];
+  // 足したが、まだ値を入れていない問い合わせの名前 (原本には値が入るまで書かない。空の値はスキーマ違反のため)
+  const [pending, setPending] = useState<string[]>([]);
+  const names = [...pathNames, ...Object.keys(cur).filter((k) => !pathNames.includes(k)), ...pending.filter((k) => !pathNames.includes(k) && !Object.hasOwn(cur, k))];
   const [newName, setNewName] = useState("");
-  const remove = (k: string) => { const next = { ...cur }; delete next[k]; onChange(clean(next), true); };
+  const [focusName, setFocusName] = useState<string | null>(null);
+  const focusRef = useCallback((el: HTMLInputElement | null) => { if (el) { el.focus(); setFocusName(null); } }, []);
+  const remove = (k: string) => {
+    setPending((ps) => ps.filter((x) => x !== k));
+    if (!Object.hasOwn(cur, k)) return;
+    const next = { ...cur };
+    delete next[k];
+    onChange(clean(next), true);
+  };
   const addName = () => {
     const n = newName.trim();
     if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(n) || names.includes(n)) return;
     setNewName("");
-    onChange({ ...cur, [n]: forRow ? `@row.${n}` : "" }, !!forRow);
+    if (forRow) { onChange({ ...cur, [n]: `@row.${n}` }, true); return; }
+    setPending((ps) => [...ps, n]);
+    setFocusName(n);
   };
   return (
     <div className="sld-row" data-testid={`${idPrefix}-params`}>
       <span className="sld-field-label">引数 (行き先の道の値・問い合わせ)</span>
       {names.length === 0 && <p className="sld-hint">行き先の道に引数はありません。問い合わせ (?名前=値) を付けるときは名前を足します。</p>}
       {names.map((n) => {
-        const inPath = pathNames.includes(n);
-        const missing = inPath && !(cur[n] ?? "").trim() && !routeNames.includes(n);
-        const ph = routeNames.includes(n) ? `既定: この画面の @route.${n}` : forRow ? `例: @row.${n}` : `例: @item.${n} / @route.${n} / 定数`;
+        const spec = specs.find((x) => x.name === n);
+        const missing = !!spec && !spec.optional && !(cur[n] ?? "").trim() && !ownRequired.includes(n);
+        const ph = ownRequired.includes(n) ? `既定: この画面の @route.${n}` : forRow ? `例: @row.${n}` : `例: @item.${n} / @route.${n} / 定数`;
         return (
           <div key={n} className="sld-param-row">
-            <label className="sld-mono sld-param-name" htmlFor={`${idPrefix}-param-${n}`}>{inPath ? `:${n}` : `?${n}`}</label>
-            <input id={`${idPrefix}-param-${n}`} className="sld-input sld-mono" value={cur[n] ?? ""} disabled={!editable} placeholder={ph}
+            <label className="sld-mono sld-param-name" htmlFor={`${idPrefix}-param-${n}`}>{spec ? `:${n}${spec.optional ? "?" : ""}` : `?${n}`}</label>
+            <input id={`${idPrefix}-param-${n}`} ref={focusName === n ? focusRef : undefined} className="sld-input sld-mono" value={cur[n] ?? ""} disabled={!editable} placeholder={ph}
               aria-invalid={missing || undefined} data-testid={`${idPrefix}-param-${n}`}
-              onChange={(e) => onChange({ ...cur, [n]: e.target.value }, false)}
+              // 空にした値は、その場で取り除く (保存がいつ来ても、空の値を原本に書かない)
+              onChange={(e) => onChange(clean({ ...cur, [n]: e.target.value }), false)}
               onBlur={() => onChange(clean(cur), true)} />
-            {!inPath && <button type="button" className="sld-icon-btn danger" disabled={!editable} title="引数を消す" aria-label={`引数 ${n} を消す`} onClick={() => remove(n)}><i className="bi bi-x" /></button>}
+            {!spec && <button type="button" className="sld-icon-btn danger" disabled={!editable} title="引数を消す" aria-label={`引数 ${n} を消す`} onClick={() => remove(n)}><i className="bi bi-x" /></button>}
             {missing && <p className="sld-hint sld-hint-error" role="alert">「{n}」に渡す値がありません (行き先の道に要ります)</p>}
           </div>
         );
@@ -68,3 +83,4 @@ export function NavParamsEditor({ idPrefix, targetPath, screenPath, params, edit
     </div>
   );
 }
+

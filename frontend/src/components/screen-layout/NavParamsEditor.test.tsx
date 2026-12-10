@@ -19,7 +19,7 @@ describe("リンクの引数の欄 (#1650)", () => {
     render(<NavParamsEditor idPrefix="t" targetPath="/sessions/:id" params={{ id: "1", tab: "" }} editable onChange={onChange} />);
     const input = screen.getByTestId("t-param-id");
     fireEvent.change(input, { target: { value: "@row.id" } });
-    expect(onChange).toHaveBeenLastCalledWith({ id: "@row.id", tab: "" }, false);
+    expect(onChange).toHaveBeenLastCalledWith({ id: "@row.id" }, false);
     fireEvent.blur(input);
     expect(onChange).toHaveBeenLastCalledWith({ id: "1" }, true);
   });
@@ -30,5 +30,30 @@ describe("リンクの引数の欄 (#1650)", () => {
     fireEvent.change(screen.getByTestId("t-param-new"), { target: { value: "cardId" } });
     fireEvent.click(screen.getByText("足す"));
     expect(onChange).toHaveBeenLastCalledWith({ cardId: "@row.cardId" }, true);
+  });
+
+  it("部品のリンクで問い合わせの名前を足しても、値を入れるまで原本に書かない (空の値はスキーマ違反)", () => {
+    const onChange = vi.fn();
+    render(<NavParamsEditor idPrefix="t" targetPath="/log" params={undefined} editable onChange={onChange} />);
+    fireEvent.change(screen.getByTestId("t-param-new"), { target: { value: "tab" } });
+    fireEvent.click(screen.getByText("足す"));
+    expect(onChange).not.toHaveBeenCalled();
+    const input = screen.getByTestId("t-param-tab");
+    expect(document.activeElement).toBe(input);
+    fireEvent.change(input, { target: { value: "open" } });
+    expect(onChange).toHaveBeenLastCalledWith({ tab: "open" }, false);
+  });
+
+  it("入力中に値を空にすると、その場で取り除く (保存がいつ来ても空の値を書かない)", () => {
+    const onChange = vi.fn();
+    render(<NavParamsEditor idPrefix="t" targetPath="/sessions/:id" params={{ id: "1" }} editable onChange={onChange} />);
+    fireEvent.change(screen.getByTestId("t-param-id"), { target: { value: "" } });
+    expect(onChange).toHaveBeenLastCalledWith(undefined, false);
+  });
+
+  it("省ける引数 (:名前?) は、空でも知らせない", () => {
+    render(<NavParamsEditor idPrefix="t" targetPath="/post/edit/:postId?" params={undefined} editable onChange={() => undefined} />);
+    expect(screen.getByTestId("t-param-postId")).toBeTruthy();
+    expect(screen.queryAllByRole("alert")).toHaveLength(0);
   });
 });

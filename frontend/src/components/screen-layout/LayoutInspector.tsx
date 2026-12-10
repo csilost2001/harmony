@@ -3,7 +3,7 @@
  * 何も選択していないときは、画面全体の検証結果 (要確認事項) を表示する。
  */
 import { useMemo, useState, type ReactNode } from "react";
-import { LAYOUT_NODE_LABELS, WIDTH_CLASSES, WIDTH_CLASS_LABELS, isHandwritten, type WidthClass, type LayoutComponentDef, type LayoutComponentParam, type LayoutIssue, type LayoutNode, type LayoutNodeProps, type ScreenStream } from "@harmony/shared";
+import { LAYOUT_NODE_LABELS, WIDTH_CLASSES, WIDTH_CLASS_LABELS, isHandwritten, paramsForNewTarget, type WidthClass, type LayoutComponentDef, type LayoutComponentParam, type LayoutIssue, type LayoutNode, type LayoutNodeProps, type ScreenStream } from "@harmony/shared";
 import type { ScreenItem, ScreenItemPresentationColumn } from "../../types/v3/screen-item";
 import { isValidNodeId, parseRefreshInterval } from "./layoutModel";
 import { AttrClipboardBar } from "./AttrClipboardBar";
@@ -319,7 +319,18 @@ function NodePanel(props: LayoutInspectorProps & { node: LayoutNode }) {
             </Row>
           )}
           <Row label="遷移先画面" htmlFor="sld-screen">
-            <select id="sld-screen" className="sld-input" value={p.screenRef ?? ""} disabled={!editable} onChange={(e) => setProp("screenRef", e.target.value || undefined)}>
+            <select id="sld-screen" className="sld-input" value={p.screenRef ?? ""} disabled={!editable} onChange={(e) => {
+              // 行き先を替えたら、前の行き先の道の引数を落とす。行き先を外したら引数も消す (#1650)
+              const next = e.target.value || undefined;
+              const pathOf = (id: string | undefined) => props.screens.find((s) => s.id === id)?.path;
+              onNodeChange(node.id, (n) => {
+                const np = { ...(n.props ?? {}) };
+                if (next) np.screenRef = next; else delete np.screenRef;
+                const params = paramsForNewTarget(n.props?.params, pathOf(n.props?.screenRef), pathOf(next), !!next);
+                if (params) np.params = params; else delete np.params;
+                return { ...n, props: np };
+              }, true);
+            }}>
               <option value="">（なし）</option>
               {(paramChips ?? []).filter((q) => q.kind === "screen").map((q) => <option key={`{{${q.id}}}`} value={`{{${q.id}}}`}>差し込み口: {q.label}</option>)}
               {props.screens.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -495,7 +506,7 @@ function ItemEditor({ item, editable, onItemChange, onCommit, isTable, screens, 
             <Row label="一覧の絞り込み (問い合わせの名前)" htmlFor="sld-item-query">
               <TextInput id="sld-item-query" mono value={item.binding?.kind === "queryParam" ? (item.binding.path ?? "") : ""} disabled={!editable}
                 placeholder="例: cardId (一覧を読むアクションの入力の名前)"
-                onLive={(v) => set("binding", (v.trim() ? { kind: "queryParam", path: v.trim() } : undefined) as ScreenItem["binding"], false)} onDone={onCommit} />
+                onLive={(v) => set("binding", (v.trim() ? { ...(item.binding ?? {}), kind: "queryParam", path: v.trim() } : undefined) as ScreenItem["binding"], false)} onDone={onCommit} />
               <p className="sld-hint">入れると、この欄の値を ?名前=値 で URL に持ち、画面を開いたときに読むアクションの同じ名前の入力に渡します (一覧の絞り込み)。</p>
             </Row>
           )}
@@ -575,7 +586,16 @@ function RowNavEditor({ item, editable, onItemChange, screens, screenPath }: {
       </div>
       <Row label="行のリンク (行き先の画面)" htmlFor="sld-row-link">
         <select id="sld-row-link" className="sld-input" value={rl?.screenRef ?? ""} disabled={!editable} data-testid="layout-row-link"
-          onChange={(e) => setPr((p) => { const n = { ...p }; if (e.target.value) n.rowLink = { ...(p.rowLink ?? {}), screenRef: e.target.value }; else delete n.rowLink; return n; })}>
+          onChange={(e) => setPr((p) => {
+            const n = { ...p };
+            if (!e.target.value) { delete n.rowLink; return n; }
+            // 行き先を替えたら、前の行き先の道の引数を落とす (#1650)
+            const pathOf = (id: string | undefined) => screens.find((s) => s.id === id)?.path;
+            const params = paramsForNewTarget(p.rowLink?.params, pathOf(p.rowLink?.screenRef), pathOf(e.target.value), true);
+            const rl: NonNullable<typeof p.rowLink> = { screenRef: e.target.value, ...(params ? { params } : {}), ...(p.rowLink?.column ? { column: p.rowLink.column } : {}) };
+            n.rowLink = rl;
+            return n;
+          })}>
           <option value="">（なし）</option>
           {screens.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
