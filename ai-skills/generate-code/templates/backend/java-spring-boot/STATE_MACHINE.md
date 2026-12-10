@@ -4,9 +4,11 @@
 
 | ファイル | 中身 |
 |---|---|
-| `statemachine/<Name>.java` | `enum <Name> { PENDING("pending", "注文済み"), ... }` (`value` は設計の `name` = DB の値、`label`)。`static <Name> fromValue(String)` (知らない値は `Invalid<Name>TransitionException`)。`INITIAL` / `isFinal()` |
+| `statemachine/<Name>.java` | `enum <Name> { PENDING("pending", "注文済み"), ... }` (`value` は設計の `name` = DB の値、`label`)。`static <Name> fromValue(String)` (知らない値は `Invalid<Name>TransitionException`)。`INITIAL` / `isFinal()`。`static final List<<Name>> CREATABLE` (先頭に最初の状態、続けて `creatable` の印のある状態を設計の順に。#1644) と `static <Name> assertCreatable(String value, boolean fromSetting)` (外れていれば、入力は `Invalid<Name>CreateStateException`、設定は `Invalid<Name>CreateStateSettingException`) |
 | `statemachine/<Name>Transitions.java` | `record Transition(<Name> from, <Name> to, String trigger, String guard, String processFlowId, String actionId)` の `List.of(...)` (設計の順に、そのまま)。`find(from, to)` / `from(state)` / `assertTransition(String from, String to)` |
 | `statemachine/Invalid<Name>TransitionException.java` | `@ResponseStatus(HttpStatus.CONFLICT)`、`RuntimeException` を継ぐ。メッセージは「注文の状態を「確認済み」から「注文済み」には変えられません」の形 |
+| `statemachine/Invalid<Name>CreateStateException.java` (#1644) | `@ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)` (422)、`RuntimeException` を継ぐ。メッセージは「注文を「出荷済み」の状態では作れません (作れる状態: 注文済み・確認済み)」の形。`code` は `INVALID_CREATE_STATE` |
+| `statemachine/Invalid<Name>CreateStateSettingException.java` (#1644、設定の値を使う INSERT があるとき) | `@ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)` (500)。`code` は `INVALID_CREATE_STATE_SETTING`。設定の誤りなので利用者の入力のせいにしない |
 | `statemachine/<Name>Store.java` (`stateColumn` があるとき) | `@Service`。`@Transactional public Transition transition(<主キーの型> id, <Name> to)` (版を持つ表では `boolean bumpVersion` を足し、2 引数の形は `true` で呼ぶ): 読む (無ければ 404 の例外) → `assertTransition` → 条件つき更新 → 0 行なら 409 |
 | `statemachine/<Name>TransitionService.java` (`stateColumn` があるとき) | `perform(id, from, to, inputs)`。処理フローのある遷移はその Service を呼び、無い遷移は store |
 
@@ -19,6 +21,8 @@ int updateStatusIf(@Param("id") Long id, @Param("from") String from, @Param("to"
 ```
 
 戻り値が 0 なら、読んだあとに別の要求が変えたので `ResponseStatusException(HttpStatus.CONFLICT, ...)`。`updatedAt` 相当のカラムが無ければ、その部分を書かない。処理フローの UPDATE (状態のカラムを変える工程) は、この Repository のメソッドを直接呼ばず、`<Name>Store.transition(...)` を呼ぶ (同じトランザクションの中で動く)。
+
+**作るときの状態** (#1644): INSERT の値の確かめ方は NestJS と同じ (リテラルと設定の初期データの値は生成のときに `CREATABLE` と照らす。入力・設定の値は INSERT の前に `assertCreatable`)。起動のときの確かめは `@EventListener(ApplicationReadyEvent.class)` の 1 か所で設定を読み、外れていれば `log.error` で知らせる (起動は止めない。`@PostConstruct` は `@Transactional` の proxy が効く前に動くので DB を読む処理に使わない)。
 
 **版を持つ表** (判定は NestJS の「版を持つ表」) では、`SET` に `e.version = e.version + :bump` を足す (`bumpVersion` が真なら 1、偽なら 0。JPQL の一括更新は `@Version` を自動では上げない)。呼ぶ側の SQL がもう版を上げているときだけ `false` を渡す。
 

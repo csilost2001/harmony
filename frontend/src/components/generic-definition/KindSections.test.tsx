@@ -63,6 +63,19 @@ describe("KindSections", () => {
     expect(within(screen.getByLabelText("遷移 1 の元の状態")).getByRole("option", { name: "A (定義にない状態)" })).toBeTruthy();
   });
 
+  it("状態遷移: 「作るときに使える」の印 (#1644)。最初の状態は印が付いた形で変えられず、最初の状態にすると印は外れる", () => {
+    render(<Host initial={{ ...base("state-machine"), states: [{ name: "Draft", initial: true }, { name: "Ready" }, { name: "Done", final: true }] } as never} />);
+    expect((screen.getByLabelText("状態 1 は作るときに使える状態") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("状態 1 は作るときに使える状態") as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("状態 2 は作るときに使える状態"));
+    expect(dump().states?.[1]).toEqual({ name: "Ready", creatable: true });
+    fireEvent.click(screen.getByLabelText("状態 2 は作るときに使える状態"));
+    expect(dump().states?.[1]).toEqual({ name: "Ready" });
+    fireEvent.click(screen.getByLabelText("状態 2 は作るときに使える状態"));
+    fireEvent.click(screen.getByLabelText("状態 2 は最初の状態"));
+    expect(dump().states?.slice(0, 2)).toEqual([{ name: "Draft" }, { name: "Ready", initial: true }]);
+  });
+
   it("初期データ: テーブルを選び、行を JSON で直せる。不正な JSON は反映しない", () => {
     render(<Host initial={base("seed-data")} />);
     fireEvent.change(screen.getByLabelText("対象のテーブル"), { target: { value: "t1" } });

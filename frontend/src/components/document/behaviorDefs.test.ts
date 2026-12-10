@@ -45,6 +45,13 @@ describe("設計書: 状態遷移・初期データ・要件・ジョブ", () =>
     expect(html).toContain("最大 3 回・だんだん長く");
     expect(html).toMatch(/href="#[^"]*f1[^"]*"/);
   });
+
+  it("作るときに使える状態 (#1644) を、状態の種類に出す", () => {
+    const sm = { ...defs[0], states: [{ name: "pending", initial: true }, { name: "ready", creatable: true, final: true }] };
+    const html = buildDesignDocument(input([sm])).html;
+    expect(html).toContain("<td>作るときに使える・終わり</td>");
+    expect(html).toContain("<td>最初</td>");
+  });
 });
 
 describe("stateMachineToMermaid", () => {
@@ -60,6 +67,8 @@ describe("stateMachineToMermaid", () => {
     ]);
     expect(stateMachineToMermaid({ states: [{ name: "a-b", label: 'x"y' }], transitions: [{ from: "a-b", to: "a-b", trigger: "再\n試行" }] })).toContain('a_b --> a_b : 再 試行');
     expect(stateMachineToMermaid({})).toBe("stateDiagram-v2");
+    // 作るときに使える状態 (#1644) は、始まりからの矢印に「作るとき」を付ける
+    expect(stateMachineToMermaid({ states: [{ name: "Draft", initial: true }, { name: "Ready", creatable: true }] }).split("\n")).toEqual(expect.arrayContaining(["  [*] --> Draft", "  [*] --> Ready : 作るとき"]));
   });
 });
 
