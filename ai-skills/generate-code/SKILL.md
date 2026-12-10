@@ -1000,6 +1000,23 @@ ProcessFlow inputs[]:
   → TS: @IsIn(['credit_card', 'bank_transfer', 'cod']) paymentMethod: string;
 ```
 
+#### 入力の検証は書き写さず、生成する (TypeScript。#1647)
+
+NestJS / React (Next.js) の組合せでは、DTO の検証と画面の入力の確かめを**手で書かない**。次を実行して、出力をそのまま使う (同じ設計からは同じ出力になる)。
+
+```bash
+npm run export:validation -- <workspace-dir> --out <出力先>/.validation
+```
+
+| 出力 | 置き場所と使い方 |
+|---|---|
+| `backend/<flowId>/dto/<flowId>[-<actionId>]-request.dto.ts` | そのアクションの Request DTO (`<actionName>-request.dto.ts` の代わり)。inputs と、**無条件に通る**検証の工程の rules (`required` / `minLength` / `maxLength` / `range` / `regex` / `enum`) を class-validator にしたもの |
+| `backend/common/validation-pipe.ts` | `src/common/` に置く (DTO の `../../common/` の import は置き場所に合わせる)。`main.ts` は `app.useGlobalPipes(createValidationPipe())`。誤りは 400 `{ code: "VALIDATION", fieldErrors: { 欄: 理由 } }`。パスの値も入力のアクションは、Controller の引数を `@RequestInput() dto: XxxRequestDto` にする (`emitDecoratorMetadata` が要る。NestJS の既定)。`class-validator` と `class-transformer` を dependencies に入れる |
+| `frontend/validation/<screenId>.validation.ts` と `input-check.ts` | 画面の送信の前に `check<項目><イベント>(values)` を呼ぶ (キーは画面項目の ID。返り値が空でなければ送らず、項目の下に理由を出す)。呼ぶアクションの rules と画面項目の制約の、厳しい方 |
+| `validation-report.md` | **生成していない確かめの一覧**。`custom` の式 (真なら違反)・条件 (`condition`) つきの rules・分岐の中の検証・入れ子の欄 (`a.b` / `items[*].x`)・`severity` が `error` でないもの・HTTP の入口の無いアクション。Service に書く。NG の応答が 400 でないアクションは、status をそろえる |
+
+Service には、DTO にした rules を書き直さない (`validation-report.md` に出たものだけを書く)。検証の工程に `rules` が無い (文章だけの) ときは `check:design` が警告するので、生成の前に rules に直す。Java Spring Boot / Thymeleaf は、この道具の対象外 (上の対応表で書く)。見本: `golden-examples/validation-nestjs/`。
+
 ### 生成ファイル一覧 (Java Spring Boot)
 
 ```
@@ -1317,7 +1334,7 @@ Screen JSON に `layout` がある場合、画面の構造はこれに従う。�
 ### items[].required → バリデーション
 
 - Thymeleaf: HTML `required` 属性 + `class="is-invalid"` + `<div class="invalid-feedback">` パターン
-- React: `required` 属性 + useState + onSubmit バリデーション + エラーメッセージ表示
+- React: `required` 属性 + useState + onSubmit バリデーション + エラーメッセージ表示。確かめの中身は `npm run export:validation` が作る `frontend/validation/` を呼ぶ (Step 3-A「入力の検証は書き写さず、生成する」)
 
 ### items[].events[] → ボタン / フォームアクション
 

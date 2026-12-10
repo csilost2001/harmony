@@ -53,6 +53,7 @@
     "migrate:schema": "tsx scripts/migrate-schema.mts",
     "export:tests": "node scripts/export-test-viewpoints.mjs",
     "export:seed": "node scripts/export-seed-data.mjs",
+    "export:validation": "node scripts/export-validation.mjs",
     "clean:tmp": "node scripts/dev/clean-tmp.mjs",
     "setup": "node scripts/setup.mjs",
     "release:notes": "node scripts/release/notes.mjs"

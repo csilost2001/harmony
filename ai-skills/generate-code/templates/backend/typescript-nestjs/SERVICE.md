@@ -15,7 +15,7 @@ ProcessFlow の `actions[]` 全体を 1 つの `@Injectable` Service クラス�
 | `steps` (kind=branch) | if/else 文 |
 | `steps` (kind=eventPublish) | `EventEmitter2.emit(topic, payload)` (eventPublish の工程がある Service だけ。import / constructor / 依存 / `EventEmitterModule.forRoot()` は下の「eventPublish の有無で変わるもの」) |
 | `steps` (kind=compute) | ローカル変数計算ロジック |
-| `steps` (kind=validation) | class-validator / 手動バリデーション |
+| `steps` (kind=validation) | rules は生成した DTO (`npm run export:validation`)。`validation-report.md` に出たもの (custom の式は真なら違反) だけを Service に書く |
 | `steps` (kind=return) | `return { ... }` 文 |
 | `steps` (kind=loop) | for...of / forEach 文 |
 | `steps` (kind=log) | `this.logger.error(...)` / `this.logger.log(...)` |
@@ -191,7 +191,7 @@ export class {{processFlow.meta.name | toPascalCase}}Service {
   ): Promise<{{processFlow.actions[0].name | toPascalCase}}ResponseDto> {
 
     // Step: バリデーション (processFlow step kind=validation から展開)
-    // class-validator で @IsNotEmpty(), @Matches(/^\d{7}$/) 等を DTO に付与
+    // 入力の rules は生成した DTO (npm run export:validation) が確かめる。ここに書くのは validation-report.md に出たもの (custom など) だけ
 
     // Step: メインロジック (processFlow actions[0].steps を順に展開)
     // [kind=dbAccess, operation=SELECT]
@@ -293,7 +293,7 @@ export class {{processFlow.meta.name | toPascalCase}}Service {
   ): Promise<{{processFlow.actions[0].name | toPascalCase}}ResponseDto> {
 
     // Step: バリデーション (processFlow step kind=validation から展開)
-    // class-validator で @IsNotEmpty(), @Matches(/^\d{7}$/) 等を DTO に付与
+    // 入力の rules は生成した DTO (npm run export:validation) が確かめる。ここに書くのは validation-report.md に出たもの (custom など) だけ
 
     // Step: メインロジック (processFlow actions[0].steps を順に展開)
     // [kind=dbAccess, operation=SELECT]

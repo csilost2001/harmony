@@ -14,6 +14,7 @@
  * - DB アクセスの SQL の中に、JavaScript の式 (`.map(` などの一覧の関数) を書いている (#1598)
  * - アクションの入力のうち、どの工程からも読まれていないもの (info)
  * - 設定の目録 (設定のテーブルの seed-data) のキーから作れない `@setting.<名前>` (#1648)
+ * - 入力の検証が文章だけ (rules がない)・rules に値がない・custom の式がない。custom の式が rules で書ける形 (info) (#1647)
  *
  * 純粋関数で、書き込まない。仕様: docs/spec/design-check.md
  */
@@ -210,6 +211,44 @@ function* stringsOf(node: unknown): Generator<string> {
   else if (isRecord(node)) for (const v of Object.values(node)) yield* stringsOf(v);
 }
 
+/** custom の condition (真なら違反) が、1 つの欄の長さ・範囲だけの比較なら、代わりに書ける rules の種類を返す (#1647) */
+export function ruleForCustomCondition(condition: string): { field: string; type: "maxLength" | "minLength" | "range" } | null {
+  // 「値があって、かつ」「値が無いか、または」の前置きは、rules では要らない (省略は inputs の required が扱う)
+  const body = condition.trim().replace(/^@inputs\.(\w+)\s*!=\s*null\s*&&\s*/, "");
+  const m = /^@inputs\.(\w+)(\.length)?\s*(<=|>=|<|>)\s*-?\d+(?:\.\d+)?$/.exec(body);
+  if (!m) return null;
+  const [, field, length, op] = m;
+  if (!length) return { field, type: "range" };
+  return { field, type: op.startsWith(">") ? "maxLength" : "minLength" };
+}
+
+/** 検証の工程が、DTO と画面の確かめに生成できる形で書かれているか (#1647) */
+function validationIssues(x: Record<string, unknown>, at: string): Array<{ severity: DocIssue["severity"]; message: string }> {
+  const rules = (Array.isArray(x.rules) ? x.rules : []).filter(isRecord);
+  if (!rules.length) {
+    return [{ severity: "warning", message: `${at}: 入力の検証が文章だけです (rules がありません)。DTO と画面の確かめを生成できません。rules の required / regex / minLength / maxLength / range / enum で書き、それで表せないものは custom の condition に式 (真なら違反) を書いてください` }];
+  }
+  const out: Array<{ severity: DocIssue["severity"]; message: string }> = [];
+  const has = (...keys: string[]) => (r: Record<string, unknown>): boolean => keys.some((k) => r[k] !== undefined && r[k] !== "");
+  const needs: Record<string, [(r: Record<string, unknown>) => boolean, string]> = {
+    regex: [has("pattern", "patternRef"), "pattern か patternRef"],
+    minLength: [has("length", "lengthRef"), "length か lengthRef"],
+    maxLength: [has("length", "lengthRef"), "length か lengthRef"],
+    range: [has("min", "max", "minRef", "maxRef"), "min / max (か minRef / maxRef)"],
+    enum: [(r) => Array.isArray(r.values) && r.values.length > 0, "values"],
+    custom: [has("condition"), "condition (式。真なら違反)"],
+  };
+  for (const r of rules) {
+    const need = needs[String(r.type)];
+    if (need && !need[0](r)) out.push({ severity: "warning", message: `${at}: 欄「${String(r.field)}」の ${String(r.type)} の rules に ${need[1]} がありません。確かめを生成できません` });
+    else if (r.type === "custom") {
+      const alt = ruleForCustomCondition(String(r.condition));
+      if (alt) out.push({ severity: "info", message: `${at}: 欄「${String(r.field)}」の custom の式は、rules の ${alt.type} (欄「${alt.field}」) で書けます。rules で書くと、DTO と画面の確かめに生成されます` });
+    }
+  }
+  return out;
+}
+
 export function checkDesignLint(input: DesignDocInput): DocIssue[] {
   const out: DocIssue[] = [];
   const tableById = new Map(input.tables.map((t) => [t.id, t] as const));
@@ -244,6 +283,7 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
       for (const s of stepsOf(a.steps as FlowStep[] | undefined)) {
         const x = s as Record<string, unknown>;
         const at = `アクション ${a.id ?? "?"} の工程 ${String(x.id ?? "?")}`;
+        if (x.kind === "validation") for (const i of validationIssues(x, at)) out.push({ ...i, section: sec, ref });
         if (typeof x.sql === "string") {
           const hit = jsInSql(x.sql);
           if (hit) out.push({ severity: "warning", section: sec, message: `${at}: SQL の中に JavaScript の式 (${hit.trim()}) があります。SQL には埋め込めません。計算の工程 (compute) で値を作り、その変数を SQL に渡してください (sql)`, ref });

@@ -182,7 +182,7 @@ describe("checkDesignLint (設計の書き間違い)", () => {
 
   it("人向けの自由記述 (validation の conditions・説明) は、式として見ない", () => {
     const i = base();
-    flowOf(i).actions[0].steps.push({ id: "s-9", kind: "validation", conditions: "数量は SUM(明細) 以下 (上限は max(…) を参照)", description: "check(必須)" });
+    flowOf(i).actions[0].steps.push({ id: "s-9", kind: "validation", conditions: "数量は SUM(明細) 以下 (上限は max(…) を参照)", description: "check(必須)", rules: [{ field: "orderId", type: "required" }] });
     expect(checkDesignLint(i)).toEqual([]);
   });
 
@@ -282,5 +282,38 @@ describe("設定の参照 @setting.<名前> (#1648)", () => {
     const i = base();
     flowOf(i).actions[0].steps.push({ id: "s-9", kind: "compute", expression: "@setting.anything" });
     expect(checkDesignLint(i)).toEqual([]);
+  });
+});
+
+describe("入力の検証の書き方 (#1647)", () => {
+  const withValidation = (step: Record<string, unknown>) => {
+    const i = base();
+    flowOf(i).actions[0].steps.push({ id: "v-1", kind: "validation", fieldErrorsVar: "fieldErrors", ...step });
+    return i;
+  };
+
+  it("文章だけの検証を警告する", () => {
+    const r = msgs(withValidation({ conditions: "題は 1〜200 文字" }));
+    expect(r).toContain("warning|処理フロー 処理1|アクション a1 の工程 v-1: 入力の検証が文章だけです");
+  });
+
+  it("確かめる値の無い rules と、条件の無い custom を警告する", () => {
+    const r = msgs(withValidation({ rules: [
+      { field: "a", type: "regex" }, { field: "b", type: "maxLength" }, { field: "c", type: "range" }, { field: "d", type: "enum", values: [] }, { field: "e", type: "custom" },
+    ] }));
+    for (const f of ["a", "b", "c", "d", "e"]) expect(r).toContain(`欄「${f}」の`);
+  });
+
+  it("整った rules は指摘しない。custom の式が rules で書ける形なら案内する", () => {
+    expect(checkDesignLint(withValidation({ rules: [
+      { field: "a", type: "required" }, { field: "a", type: "maxLength", lengthRef: "@conv.limit.x" }, { field: "b", type: "range", minRef: "@conv.limit.y" },
+      { field: "c", type: "custom", condition: "@inputs.c == null && @inputs.d == null" },
+    ] }))).toEqual([]);
+    const r = msgs(withValidation({ rules: [
+      { field: "a", type: "custom", condition: "@inputs.a != null && @inputs.a.length > 200" },
+      { field: "b", type: "custom", condition: "@inputs.b < 1" },
+    ] }));
+    expect(r).toContain("info|処理フロー 処理1|アクション a1 の工程 v-1: 欄「a」の custom の式は、rules の maxLength (欄「a」)");
+    expect(r).toContain("rules の range (欄「b」)");
   });
 });

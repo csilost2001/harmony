@@ -45,6 +45,7 @@ category: design
 **直し方 (`hint`)**: `designer__check_design` の指摘には、直し方の案内が付く (`shared/src/analysis/issueHints.ts`。指摘の文言の型から決める機械的な案内で、付かない指摘もある)。`shared/src/analysis/integrity.test.ts` が、規則ごとに実際の文言を通して、付くことを見張る。
 
 **回帰試験**: `backend/src/designMutation.test.ts` が、正しい設計 (retail) をわざと壊し (テーブルの削除・参照先の誤り・工程 id の重複・規約の参照切れ・必須項目の欠落・JSON の破損 ほか 15 種)、検査が見つけることと、雑音で原因が埋もれないことを確かめる。検査に穴を見つけたら、壊し方をここに足す。
+- 入力の検証 (#1647): 検証の工程に `rules` が無く文章 (`conditions`・説明) だけ、`rules` に確かめる値が無い (`regex` に `pattern` / `patternRef` が無いなど)、`custom` に `condition` が無い (いずれも警告)。`custom` の式が 1 つの欄の長さ・範囲の比較だけなら、`rules` の `maxLength` / `minLength` / `range` で書ける (info)。`rules` から DTO と画面の確かめを作るのは `npm run export:validation` ([code-generation.md](code-generation.md))
 
 ## 抑制
 

@@ -71,6 +71,8 @@ export class {{processFlow.meta.name | toPascalCase}}Controller {
 
 ## DTO テンプレート (Request)
 
+Request DTO は `npm run export:validation` が作る (`../../../SKILL.md` の「入力の検証は書き写さず、生成する」)。下の雛形は、生成したものの形の説明。手で書くのは、道具の対象外のときだけ。
+
 ```typescript
 // {{processFlow.actions[0].name | toKebabCase}}-request.dto.ts
 import { IsNotEmpty, IsString, IsIn, MaxLength, Matches } from 'class-validator';

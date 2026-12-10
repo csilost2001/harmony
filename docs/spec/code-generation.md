@@ -306,6 +306,20 @@ job-definition と state-machine (`generic-definitions/`) は、処理フロー�
 - **鍵の読み方**: `@secret.<key>` は、目録 `secrets.<key>.name` (source=env) の環境の値。`<NAME>_FILE` (ファイルの道) を優先し、無ければ `<NAME>`。両方なら警告 1 行
 - **EventEmitter の有無**: `eventPublish` の工程・`eventSubscribe` の工程・`schedule.kind=event` のジョブのどれかがあるときだけ、依存 `@nestjs/event-emitter` と `EventEmitterModule.forRoot()` を足す
 
+### 7.2.1 入力の検証 → DTO と画面の確かめ (#1647)
+
+検証の工程の `rules` と画面項目の制約は、入力が一意に決まる変換なので、AI が書き写さず `npm run export:validation -- <workspace> --out <dir>` で作る (`shared/src/validationGen.ts`。対象は TypeScript の NestJS と React)。
+
+| 設計 | 出力 |
+|---|---|
+| アクションの `inputs[]` と、無条件に通る検証の工程の `rules` (分岐の中・`runIf`・先に成功で返る道のあとの工程は含めない) | class-validator の Request DTO と、`fieldErrors` を返す ValidationPipe |
+| 画面項目の制約 (`required` / `minLength` / `maxLength` / `min` / `max` / `pattern` / `options`) と、イベントが呼ぶアクションの `rules` | 依存の無い画面の確かめ (厳しい方) |
+| `custom` の式・条件つきの rules・分岐の中の検証・入れ子の欄・`severity` が `error` でないもの | 生成しない。`validation-report.md` と DTO の注釈に出し、Service に書く |
+
+- `rules[].condition`: `custom` では**真なら違反**。ほかの種類では「確かめる条件」で、生成できるのは「値があるときだけ」(`@inputs.x != null` / `!= ''`) の形だけ
+- `severity` を書かない rules は `error` として扱う
+- 検証の工程に `rules` が無い (文章だけの) ときは、`check:design` が警告する ([design-check.md](design-check.md))
+
 ### NestJS の ORM と DB (#1560 / #1570)
 
 NestJS の DB 層は、`techStack.backend.orm` (`prisma` / `typeorm`。**省略時は `prisma`**) と `techStack.database.type` (**省略時は `postgresql`**) で決まる。**1 つの生成物の中で 2 つの ORM を混ぜない** (`orm: typeorm` のときは `prisma/` `@prisma/client` `PrismaService` を一切出さず、`orm: prisma` のときは `typeorm` `@nestjs/typeorm` `*.entity.ts` を一切出さない)。

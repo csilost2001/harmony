@@ -241,7 +241,7 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 | `ComputeStep.expression` | 任意式 | `"Math.floor(@subtotal * 0.10)"` |
 | `ReturnStep.bodyExpression` | object literal 式 | `"{ code: 'STOCK_SHORTAGE', detail: @shortageList }"` |
 | `ValidationStep.conditions` | 自由記述 (人間向け補足) | — |
-| `ValidationRule.condition` | 真偽式 (type=custom 時) | `"@items.length >= 1"` |
+| `ValidationRule.condition` | 真偽式。`type=custom` では**真なら違反**。ほかの type では確かめる条件 (真のときだけ確かめる。#1647) | `"@items.length >= 1"` |
 | `ValidationRule.pattern` | 正規表現 (type=regex 時) | `"^\\d{3}-\\d{4}$"` |
 | `BranchCondition.expression` (kind=expression) | 真偽式 | `"@duplicateCustomer != null"` |
 | `LoopStep.countExpression` | 数値式 | `"@items.length"` |

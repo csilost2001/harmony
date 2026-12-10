@@ -88,6 +88,15 @@ ProcessFlow JSON に含めるべき要素 (5/5 達成サンプル準拠):
 
 各セクション 0 件は許されない (eventsCatalog と decisions と testScenarios は特に必須)。
 
+### 入力の検証は rules で書く (#1647)
+
+`validation` の工程の条件は、`conditions` の文章だけにせず `rules` で書く。DTO と画面の確かめは `rules` から生成される (`npm run export:validation`)。
+
+- 必須・長さ・範囲・列挙・形は、`required` / `minLength` / `maxLength` / `range` / `enum` / `regex` (規約があれば `patternRef`・`lengthRef`・`minRef`)。1 つの欄の長さや範囲を `custom` の式にしない
+- 「値があるときだけ」は、`condition: "@inputs.x != null"` (空文字も除くなら `&& @inputs.x != ''`)
+- `rules` で表せないもの (欄の組み合わせ・関数での判定) だけ `custom`。`condition` は**真なら違反**
+- 文章だけの工程は `check:design` が警告する
+
 ### testScenarios fixture バリエーション網羅 (#608)
 
 testScenarios 設計時に、各 `dbAccess SELECT` で使用するテーブルについて、以下のバリエーションを最低 1 件ずつ含める:
