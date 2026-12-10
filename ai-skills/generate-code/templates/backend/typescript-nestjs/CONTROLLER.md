@@ -9,7 +9,7 @@ ProcessFlow の `actions[].httpRoute` から `@Controller` クラスを生成す
 | `actions[].httpRoute.method` | `@Get()` / `@Post()` / `@Put()` / `@Delete()` / `@Patch()` |
 | `actions[].httpRoute.path` | `@Controller(path)` / `@Get(subpath)` |
 | `actions[].httpRoute.auth: "required"` | `@UseGuards(SessionGuard)` / `@UseGuards(JwtAuthGuard)` |
-| `actions[].inputs[]` | `@Body() dto: RequestDto` / `@Param()` / `@Query()` |
+| `actions[].inputs[]` | `@Body() dto: RequestDto` / `@Param()` / `@Query()`。**`inputs[]` が無いアクションは、Request DTO を作らず、引数にも `@Body()` / `@Query()` を書かない** (下の「入力の無いアクション」) |
 | `actions[].responses[]` | `@HttpCode(status)` |
 | `context.ambientVariables` | `@Session()` / `@Req()` 経由で取得 |
 
@@ -98,6 +98,30 @@ export class {{processFlow.actions[0].name | toPascalCase}}RequestDto {
   // @IsString()
   // note?: string;
 }
+```
+
+## 入力の無いアクション
+
+`inputs[]` が無いアクションは、Request DTO を作らず、`@Body()` / `@Query()` の引数も書かない (`export:validation` も DTO を出さない)。欄の無い DTO は、NestJS 11 の `ValidationPipe` では既定で通る (内部で `{ forbidUnknownValues: false, ...options }` にする) が、`forbidUnknownValues: true` を明示したときと、`class-validator` の `validate` / `validateSync` を直接呼んだとき (こちらは既定が `true`) は誤りになる。
+
+## main.ts の ValidationPipe
+
+`export:validation` の出力があるときは、`new ValidationPipe(...)` の代わりに `app.useGlobalPipes(createValidationPipe())` (`common/validation-pipe`)。無いときは次の形。`forbidUnknownValues: false` は NestJS 11 の既定と同じだが、念のため書く。`class-validator` の `validate` / `validateSync` を自分で呼ぶ部品を書くときは、`forbidUnknownValues: false` を必ず渡す (`ValidationPipe` と違い、既定が `true`)。
+
+`whitelist` は付けない (`createValidationPipe()` と同じ)。付けると、デコレータの無い欄 (手で書いた DTO の確かめの無い欄) が黙って消える。そのため DTO に無い欄も handler まで届くので、Service は DTO の欄を名指しで使い、`dto` をまるごと `data` に広げない。
+
+```typescript
+// src/main.ts
+import { NestFactory } from '@nestjs/core';
+import { ValidationPipe } from '@nestjs/common';
+import { AppModule } from './app.module';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  app.useGlobalPipes(new ValidationPipe({ transform: true, forbidUnknownValues: false }));
+  await app.listen(Number(process.env.PORT ?? 3000));
+}
+void bootstrap();
 ```
 
 ## DTO テンプレート (Response)

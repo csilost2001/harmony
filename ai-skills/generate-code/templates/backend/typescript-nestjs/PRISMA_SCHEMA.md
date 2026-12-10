@@ -56,7 +56,7 @@ generate-tests (`ai-skills/generate-tests/SKILL.md` Step 6) が同じ規則で `
 | `TEXT` | `String` | `@db.Text` | mysql は `@db.Text` を付けないと VARCHAR(191) になる |
 | `INTEGER` | `Int` | | |
 | `SMALLINT` | `Int` | `@db.SmallInt` | |
-| `BIGINT` | `BigInt` (`sqlite` は **`Int`**) | | `provider` ごとに Service の型が変わる。**`postgresql` / `mysql` は `BigInt` で、Prisma は JS の `bigint` で返す** (`number` ではない)。Service・テストでの扱い (変数・戻り値は `bigint`、返す直前に `Number()`、入力は `BigInt()`) は `SERVICE.md` の「BigInt の列の扱い (postgresql / mysql)」。**sqlite は `BigInt` の主キー (`autoincrement`) だと自動採番されず `Null constraint violation on the fields: (id)` で INSERT が失敗する** (実機で確認)。SQLite の INTEGER は 64 bit なので、sqlite のときは `BIGINT` 列 (主キー・外部キー) をすべて `Int` にし、Service も `bigint` ではなく `number` で書く |
+| `BIGINT` | `BigInt` (`sqlite` は **`Int`**) | | `provider` ごとに Service の型が変わる。**`postgresql` / `mysql` は `BigInt` で、Prisma は JS の `bigint` で返す** (`number` ではない)。Service・テストでの扱い (変数・戻り値は `bigint`、返す直前に `toSafeNumber()` (設計で型を `string` と宣言した欄は `String()`)、入力は `BigInt()`) は `SERVICE.md` の「BigInt の列の扱い (postgresql / mysql)」。**sqlite は `BigInt` の主キー (`autoincrement`) だと自動採番されず `Null constraint violation on the fields: (id)` で INSERT が失敗する** (実機で確認)。SQLite の INTEGER は 64 bit なので、sqlite のときは `BIGINT` 列 (主キー・外部キー) をすべて `Int` にし、Service も `bigint` ではなく `number` で書く |
 | `DECIMAL(p,s)` | `Decimal` | `@db.Decimal(p, s)` | `Prisma.Decimal` で返る (**`number` ではない**。どの `provider` でも同じ。`SERVICE.md` の「BigInt の列の扱い」の末尾の表) |
 | `FLOAT` | `Float` | | |
 | `BOOLEAN` | `Boolean` | | |
@@ -144,6 +144,17 @@ model {{table.physicalName | toModelName}} {
 import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 
+// Prisma は BIGINT を bigint で返し、そのままでは JSON.stringify が落ちる。ここに置くのは、main.ts を通らない呼び方 (部品を直接呼ぶ単体の試験・ジョブ) でも効かせるため。
+// JSON の型は値の大きさで変えない (常に数)。±(2^53-1) の外は、丸めずに投げる
+export function toSafeNumber(value: bigint): number {
+  const n = Number(value);
+  if (!Number.isSafeInteger(n)) throw new RangeError(`BIGINT の値 ${value} は number で正確に表せません (±(2^53-1) の外)`);
+  return n;
+}
+(BigInt.prototype as unknown as { toJSON: () => number }).toJSON = function (this: bigint) {
+  return toSafeNumber(this);
+};
+
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
@@ -155,6 +166,10 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   }
 }
 ```
+
+- `toJSON` は `prisma.service.ts` に置く (`main.ts` には置かない)。`provider` が `sqlite` で `bigint` が出ないときも、そのまま写してよい (害は無い)。これは取りこぼしの受け皿で、レスポンスの値は `SERVICE.md` の「BigInt の列の扱い」のとおり返す直前に変換する
+- JSON に出る `BIGINT` の欄は、どれも数。±(2^53-1) = ±9007199254740991 の外の値は `RangeError` になる (HTTP の応答なら 500、ジョブならその回の失敗。SSE は 500 にならず、200 のあとに `event: error` が来て流しが切れる)。文字で出すのは、設計で型を `string` と宣言した欄だけで、その欄は返す直前に `String(x)` にする (`toSafeNumber` を通さない)
+- この `toJSON` は**プロセス全体に効く**。`JSON.stringify` は replacer より先に `toJSON` を呼ぶので、replacer で `bigint` を扱う部品 (`new ConsoleLogger(context, { json: true })` のような JSON 形式のロガーなど) の振る舞いが変わる (範囲の中は数になり、範囲の外は投げる。例外処理の途中のログで投げると、元の例外が隠れる)。**ログには、`bigint` を `String(x)` にしてから渡す**
 
 ```typescript
 // src/prisma/prisma.module.ts

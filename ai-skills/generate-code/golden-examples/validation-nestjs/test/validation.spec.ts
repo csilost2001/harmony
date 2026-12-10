@@ -1,6 +1,7 @@
 // 生成した DTO と ValidationPipe の振る舞いの試験 (jest + ts-jest。tsconfig は experimentalDecorators と emitDecoratorMetadata が true (NestJS の既定))
-import { Controller, Post } from "@nestjs/common";
+import { Controller, Post, ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
+import { validateSync } from "class-validator";
 import { createValidationPipe, RequestInput } from "../generated/backend/common/validation-pipe";
 import { CardSaveAct001RequestDto } from "../generated/backend/card-save/dto/card-save-act-001-request.dto";
 import { CardSaveAct002RequestDto } from "../generated/backend/card-save/dto/card-save-act-002-request.dto";
@@ -88,6 +89,15 @@ describe("生成した DTO", () => {
     } finally {
       await app.close();
     }
+  });
+
+  it("欄の無い DTO (入力の無い口) は 400 にしない (#1652)", async () => {
+    class EmptyDto {}
+    await expect(run(EmptyDto, {}, "query")).resolves.toBeInstanceOf(EmptyDto);
+    // 設定を外すと落ちることも確かめる (この試験が何も見ていない状態にしない)
+    await expect(new ValidationPipe({ forbidUnknownValues: true }).transform({}, { type: "query", metatype: EmptyDto })).rejects.toMatchObject({ status: 400 });
+    expect(validateSync(new EmptyDto())).toHaveLength(1);
+    expect(validateSync(new EmptyDto(), { forbidUnknownValues: false })).toHaveLength(0);
   });
 
   it("クエリの文字列は、型を直してから確かめる", async () => {
