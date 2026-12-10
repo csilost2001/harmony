@@ -219,11 +219,17 @@ test.describe("帳票", () => {
     const paperOrder = () => page.locator('section[data-section="lines"] .rp-row:not(.rp-labels)').first().locator("[data-field]").evaluateAll((els) => els.map((x) => x.getAttribute("data-field")));
     const drop = async (from: string, to: string, half: "left" | "right") => {
       const target = page.getByTestId(`rp-field-${to}`).first();
-      await expect(target).toBeVisible();
-      await target.scrollIntoViewIfNeeded();
-      const box = await target.boundingBox();
-      if (!box) throw new Error(`項目 ${to} が見つかりません`);
-      await page.getByTestId(`rp-field-${from}`).first().dragTo(target, { targetPosition: { x: half === "left" ? 4 : box.width - 4, y: 4 } });
+      // 保存や並べ替えの直後は用紙の見本が描き直され、つかんだ要素が DOM から外れることがある (3 回に 1 回。#1646 の照合で見つけた)。
+      // 描き直しが終わるまで、見せる・位置を測るをやり直す
+      let width = 0;
+      await expect(async () => {
+        await expect(target).toBeVisible({ timeout: 2000 });
+        await target.scrollIntoViewIfNeeded({ timeout: 2000 });
+        const box = await target.boundingBox();
+        if (!box) throw new Error(`項目 ${to} が見つかりません`);
+        width = box.width;
+      }).toPass({ timeout: 10000 });
+      await page.getByTestId(`rp-field-${from}`).first().dragTo(target, { targetPosition: { x: half === "left" ? 4 : width - 4, y: 4 } });
     };
     await drop(f1, f3, "left");   // a を c の前へ        → b a c d e
     await expect.poll(paperOrder).toEqual([f2, f1, f3, f4, f5]);
