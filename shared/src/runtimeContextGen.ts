@@ -477,12 +477,13 @@ function fnHandwrittenTs(fns: Array<{ name: string; signature: string; returnTyp
     let optional = false;
     const names = sig ? sig.params.map((p) => (RESERVED.has(p.name) ? `_${p.name}` : p.name)) : [];
     // 型に使える文字でない型は Record<string, any> に落とし、知らせる (設計の文字を、コードとして生成物に入れない)
-    const unsafe = (t: string, note?: string) => problems.push(note
-      ? `関数 @fn.${f.name} の型「${t.replace(/\s+/g, " ")}」: ${note}`
-      : `関数 @fn.${f.name} の型「${t.replace(/\s+/g, " ")}」は、型に使える文字・形 (英数字・_・空白・: , ; ? { } [ ] < > | と、引用符で囲んだ英数字。一番外の型は 1 つ) でないので、Record<string, any> にしました`);
-    const params = sig ? sig.params.map((p, i) => { optional ||= p.optional; return `${names[i]}${optional ? "?" : ""}: ${tsTypeOf(p.type, unsafe)}`; }).join(", ") : "...args: unknown[]";
+    // where: 「引数 m の型」「返りの型」(同じ型が引数と返りにあっても、どちらの知らせか分かる)
+    const unsafe = (where: string) => (t: string, note?: string) => problems.push(note
+      ? `関数 @fn.${f.name} の${where}「${t.replace(/\s+/g, " ")}」: ${note}`
+      : `関数 @fn.${f.name} の${where}「${t.replace(/\s+/g, " ")}」は、型に使える文字・形 (英数字・_・空白・: , ; ? { } [ ] < > | と、引用符で囲んだ英数字。一番外の型は 1 つ) でないので、Record<string, any> にしました`);
+    const params = sig ? sig.params.map((p, i) => { optional ||= p.optional; return `${names[i]}${optional ? "?" : ""}: ${tsTypeOf(p.type, unsafe(`引数 ${p.name} の型`))}`; }).join(", ") : "...args: unknown[]";
     const retType = sig?.returnType || f.returnType;
-    const ret = tsTypeOf(retType, unsafe);
+    const ret = tsTypeOf(retType, unsafe("返りの型"));
     if (/\bPromise</i.test(retType)) lines.push("// 非同期の関数: Service は await を付けて呼ぶ (付けないと Promise のまま、条件では常に真になる)");
     lines.push(`/** ${commentText(f.signature)}${f.description ? `: ${commentText(f.description)}` : ""} */`);
     lines.push(`export function ${f.name}(${params}): ${ret} {`);

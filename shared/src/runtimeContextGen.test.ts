@@ -173,7 +173,7 @@ describe("再レビューの指摘 (#1678 の 2 回目)", () => {
     const code = (file(r, "src/common/fn.handwritten.ts") ?? "").split("\n").filter((l) => !/^\s*(\/\/|\/\*\*)/.test(l));
     expect(code.filter((l) => l.includes("INJECTED-RAN"))).toEqual([]);
     expect(file(r, "src/common/fn.handwritten.ts")).toContain("export function inj(a: string): Record<string, any> {");
-    expect(r.problems.some((p) => p.startsWith("関数 @fn.inj の型「"))).toBe(true);
+    expect(r.problems.some((p) => p.startsWith("関数 @fn.inj の返りの型「"))).toBe(true);
   });
 
   it("N-a: 一番外の型は 1 つ (中括弧の型を 2 つ並べたものは写さない。| でつないだものはよい)", () => {
@@ -201,6 +201,15 @@ describe("再レビューの指摘 (#1678 の 2 回目)", () => {
     const quiet: string[] = [];
     tsTypeOf("Promise<Record<string, integer[]>>", (t) => quiet.push(t));
     expect(quiet).toEqual([]);
+  });
+
+  it("型の知らせに、引数の型か返りの型かを出す (差し戻し 4 の Nit)", () => {
+    const r = generateRuntimeContext(input({ flows: [flow("f", [], { gen: fnEntry("gen(m: Map<string, User>, n: { a: string } { }): Map<string, User>") })] as never }));
+    expect(r.problems.filter((p) => p.startsWith("関数 @fn.gen の"))).toEqual([
+      "関数 @fn.gen の引数 m の型「Map<string, User>」: 分からない総称型 Map<…> は、<…> ごと any にしました",
+      "関数 @fn.gen の引数 n の型「{ a: string } { }」は、型に使える文字・形 (英数字・_・空白・: , ; ? { } [ ] < > | と、引用符で囲んだ英数字。一番外の型は 1 つ) でないので、Record<string, any> にしました",
+      "関数 @fn.gen の返りの型「Map<string, User>」: 分からない総称型 Map<…> は、<…> ごと any にしました",
+    ]);
   });
 
   it("新 S1: 中括弧の中の分からない名前は any にし、項目の名前と文字の型は変えない", () => {
