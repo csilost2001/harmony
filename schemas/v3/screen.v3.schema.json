@@ -113,6 +113,13 @@
       "properties": {
         "processFlowId": { "$ref": "common.v3.schema.json#/$defs/EntityId", "x-ref-kind": "processFlow", "description": "流しを返す処理フロー。" },
         "actionId": { "type": "string", "minLength": 1, "description": "流しを返すアクションの ID (応答に stream を持つもの)。経路の :名前 は、画面の経路の同じ名前の値を使う。" },
+        "query": {
+          "type": "object",
+          "description": "つなぐ道の問い合わせ (?名前=値) (#1673)。値は定数か、@route.<画面の経路の :名前> か、@item.<画面項目の ID> (いまの値)。",
+          "additionalProperties": { "type": "string", "minLength": 1 },
+          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$" }
+        },
+        "liveTarget": { "type": "string", "minLength": 1, "description": "流しにつながっているか (真偽) を渡す先 (#1673)。画面項目の ID・「部品の ID.差し込み口の ID」・部品の ID (その部品の value)。切れたら false になり、部品は古い値で止まらず読み直しに戻れる。" },
         "on": {
           "type": "array",
           "minItems": 1,

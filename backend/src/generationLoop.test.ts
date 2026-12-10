@@ -52,6 +52,22 @@ describe("生成の指示書 (get_generation_brief)", () => {
     expect(t).not.toContain("@inputs."); // 流れは言葉
   });
 
+  it("流しの応答 (#1635・#1673): 上流・問い合わせ・定期的に読む源 (条件・見る列・中身・閉じる条件) を出す", async () => {
+    const f = path.join(WS, "harmony", "process-flows", "cart-add.json");
+    const orig = await fs.readFile(f, "utf8");
+    const flow = JSON.parse(orig);
+    flow.actions[0].responses = [...(flow.actions[0].responses ?? []), { id: "200-stream", status: 200, contentType: "text/event-stream", stream: {
+      relay: { systemRef: "runner", path: "/rpc/sessions.read", query: { id: "@session.id" } },
+      sources: [{ event: "run", tableId: "run", where: "id = @run.id", watchColumns: ["state", "can_input"], intervalSeconds: 1, payload: { canInput: "can_input" }, closeOnChange: { column: "session_id", reason: "session" } }],
+    } }];
+    try {
+      await fs.writeFile(f, JSON.stringify(flow, null, 2));
+      const t = await call("designer__get_generation_brief", { processFlowId: "cart-add" });
+      expect(t).toContain("上流 runner の /rpc/sessions.read?id=@session.id を中継");
+      expect(t).toContain("run (表 run の id = @run.id を 1 秒ごと。見る列 state・can_input。中身 canInput←can_input。session_id が変わったら bye (session))");
+    } finally { await fs.writeFile(f, orig); }
+  });
+
   it("技術スタック: TypeScript で ORM が未指定なら、既定の prisma で作ることを添える。指定済み・TypeScript 以外には添えない (#1560)", async () => {
     const hj = path.join(WS, "harmony.json");
     const orig = await fs.readFile(hj, "utf8");

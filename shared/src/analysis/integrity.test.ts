@@ -339,3 +339,18 @@ describe("checkIntegrity: 流し (SSE。#1635 の 2 段目)", () => {
     expect(screenIssues).toHaveLength(1);
   });
 });
+
+describe("checkIntegrity: 定期的に読む源 (#1673)", () => {
+  it("読む表と列 (見る列・中身・閉じる列) があるかを見る (x-ref-kind の一般の検査と二重にしない)", () => {
+    const i = base();
+    (i.flows[0].actions[0].responses as unknown[]).push({ id: "r-s", status: 200, contentType: "text/event-stream", stream: { relay: { systemRef: "r", path: "/p" }, sources: [
+      { event: "a", tableId: "t1", watchColumns: ["c1", "nope"], intervalSeconds: 1, payload: { x: "col_1", y: "nope2" }, closeOnChange: { column: "nope3", reason: "r" } },
+      { event: "b", tableId: "ghost", watchColumns: ["c1"], intervalSeconds: 1 },
+    ] } });
+    const all = checkIntegrity(i).map((x) => x.message).join("\n");
+    for (const c of ["nope", "nope2", "nope3"]) expect(all).toContain(`列「${c}」が、表「表1」にありません`);
+    expect(all).not.toContain("列「c1」");
+    expect(all).not.toContain("列「col_1」");
+    expect(checkIntegrity(i).filter((x) => x.message.includes("ghost"))).toHaveLength(1);
+  });
+});

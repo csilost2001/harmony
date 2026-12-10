@@ -65,6 +65,23 @@ export function checkIntegrity(input: DesignDocInput): DocIssue[] {
         const catalog = f.context?.catalogs?.events ?? {};
         const evs = isRecord(r.stream) && Array.isArray(r.stream.events) ? r.stream.events.filter((e): e is string => typeof e === "string") : [];
         for (const e of evs) if (!(e in catalog)) out.push({ severity: "info", section: sec, message: `アクション ${a.id ?? "?"} の応答 ${r.id}: 流す出来事「${e}」の中身の型が、出来事のカタログ (context.catalogs.events) にありません`, ref });
+        // 定期的に読む源 (#1673): 読む表と列があるか
+        const sources = isRecord(r.stream) && Array.isArray(r.stream.sources) ? r.stream.sources.filter(isRecord) : [];
+        for (const src of sources) {
+          const e = typeof src.event === "string" ? src.event : "";
+          if (e && !evs.includes(e) && !(e in catalog)) out.push({ severity: "info", section: sec, message: `アクション ${a.id ?? "?"} の応答 ${r.id}: 定期的に読む源の出来事「${e}」の中身の型が、出来事のカタログ (context.catalogs.events) にありません`, ref });
+        }
+        sources.forEach((src, i) => {
+          seen(src, "tableId");
+          const tid = typeof src.tableId === "string" ? src.tableId : "";
+          if (!tid) return;
+          const t = tableById.get(tid);
+          const at = `アクション ${a.id ?? "?"} の応答 ${r.id} の定期的に読む源 ${i + 1}`;
+          if (!t) { warn(sec, `${at}: 表「${tid}」がありません (tableId)`, ref); return; }
+          const has = (c: unknown) => typeof c === "string" && (t.columns ?? []).some((col) => col.id === c || col.physicalName === c);
+          const cols = [...(Array.isArray(src.watchColumns) ? src.watchColumns : []), ...(isRecord(src.payload) ? Object.values(src.payload) : []), ...(isRecord(src.closeOnChange) ? [src.closeOnChange.column] : [])];
+          for (const c of new Set(cols)) if (typeof c === "string" && !has(c)) warn(sec, `${at}: 列「${c}」が、表「${t.name ?? t.id}」にありません`, ref);
+        });
       }
       const ids = new Map<string, number>();
       const responseIds = new Set((a.responses ?? []).map((r) => r.id));
@@ -168,7 +185,7 @@ export function checkIntegrity(input: DesignDocInput): DocIssue[] {
     seen(s.stream, "processFlowId");
     const targets = new Set<string>((s.items ?? []).map((it) => it.id));
     if (s.layout) walkLayout(s.layout.nodes, (n) => { targets.add(n.id); });
-    for (const p of screenStreamProblems(s.stream, input.flows, targets, { hasRefreshInterval: typeof s.refreshIntervalSeconds === "number", screenPath: s.path ?? "" })) {
+    for (const p of screenStreamProblems(s.stream, input.flows, targets, { hasRefreshInterval: typeof s.refreshIntervalSeconds === "number", screenPath: s.path ?? "", itemIds: new Set((s.items ?? []).map((it) => it.id)) })) {
       out.push({ severity: p.severity, section: `画面 ${s.name ?? s.id}`, message: p.message, ref: { kind: "screen", id: s.id } });
     }
   }

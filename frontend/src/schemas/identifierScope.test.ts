@@ -1240,3 +1240,20 @@ describe("checkIdentifierScopes — 組み込みの @identity (#1645)", () => {
     expect(identifiers(declared)).toEqual(["identity", "identity"]);
   });
 });
+
+describe("checkIdentifierScopes — 流しの応答の式 (#1673)", () => {
+  const flow = (query: Record<string, string>, where: string) => makeGroup({
+    actions: [{
+      id: "a1", name: "f", trigger: "click",
+      inputs: [{ name: "id", type: "string" }],
+      steps: [{ id: "s1", kind: "dbAccess", description: "", tableId: "t", operation: "SELECT", outputBinding: { name: "session" } }],
+      responses: [{ id: "r", status: 200, stream: { relay: { systemRef: "x", path: "/p", query }, sources: [{ event: "run", tableId: "t", where, watchColumns: ["a"], intervalSeconds: 1 }] } }],
+    }],
+  });
+  it("入力・工程の結果の変数を使う式は通り、無い名前は知らせる", () => {
+    expect(checkIdentifierScopes(flow({ id: "@session.id", lines: "300" }, "id = @inputs.id"))).toEqual([]);
+    const issues = checkIdentifierScopes(flow({ id: "@sesion.id" }, "id = @nope"));
+    expect(issues.map((i) => i.path)).toEqual(["actions[0].responses[0].stream.relay.query.id", "actions[0].responses[0].stream.sources[0].where"]);
+    expect(issues.map((i) => i.identifier)).toEqual(["sesion", "nope"]);
+  });
+});

@@ -14,8 +14,20 @@ export interface HandwrittenFunctionRef {
 }
 
 /** 処理フローのアクションの応答の流し */
+/** 定期的に表を読み、見る列の組が変わったら出来事を出す源 (#1673) */
+export interface ResponseStreamPollSource {
+  event: string;
+  tableId: string;
+  where?: string;
+  watchColumns: string[];
+  intervalSeconds: number;
+  payload?: Record<string, string>;
+  closeOnChange?: { column: string; reason: string };
+}
+
 export interface ResponseStream {
-  relay: { systemRef: string; path: string };
+  relay: { systemRef: string; path: string; query?: Record<string, string> };
+  sources?: ResponseStreamPollSource[];
   lineFilter?: HandwrittenFunctionRef;
   events?: string[];
   heartbeatSeconds?: number;
@@ -38,10 +50,15 @@ export interface ScreenStream {
   processFlowId: string;
   actionId: string;
   on: ScreenStreamOn[];
+  /** つなぐ道の問い合わせ (#1673)。値は定数・@route.<名前>・@item.<画面項目> */
+  query?: Record<string, string>;
+  /** つながっているか (真偽) を渡す先 (#1673) */
+  liveTarget?: string;
   fallback?: { useRefreshInterval?: boolean; retryAfterSeconds?: number };
 }
 
 const NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+const QUERY_NAME = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const posInt = (v: unknown): boolean => typeof v === "number" && Number.isInteger(v) && v >= 1;
 
@@ -76,6 +93,32 @@ export function responseStreamProblems(stream: unknown, contentType?: string, ac
       for (const p of routeParams(relay.path)) if (!have.has(p)) out.push(`上流の流しの道の「:${p}」が、アクションの経路 (${actionPath}) にありません`);
     }
   }
+  if (isRecord(relay) && relay.query !== undefined) {
+    if (!isRecord(relay.query)) out.push("上流の問い合わせ (relay.query) の形が誤っています (名前 → 式)");
+    else for (const [k, v] of Object.entries(relay.query)) {
+      if (!QUERY_NAME.test(k)) out.push(`上流の問い合わせの名前「${k}」は、英数字と _ . - にしてください`);
+      if (typeof v !== "string" || !v.trim()) out.push(`上流の問い合わせ「${k}」の値 (式) がありません`);
+      // 値は式なので、引用符の無い文字 (tail など) は変数の名前と読まれる。文字の定数なら 'tail' と書く
+      else if (/^[A-Za-z_][A-Za-z0-9_-]*$/.test(v.trim()) && !["true", "false", "null"].includes(v.trim())) out.push(`上流の問い合わせ「${k}」の値「${v}」は式として読まれます。文字の定数なら '${v.trim()}' と引用符で囲んでください`);
+    }
+  }
+  if (stream.sources !== undefined) {
+    if (!Array.isArray(stream.sources)) out.push("定期的に読む源 (sources) の形が誤っています");
+    else {
+      const listed = Array.isArray(stream.events) ? new Set(stream.events.filter((e): e is string => typeof e === "string")) : null;
+      stream.sources.forEach((src, i) => {
+        const at = `定期的に読む源 ${i + 1}`;
+        if (!isRecord(src)) { out.push(`${at} の形が誤っています`); return; }
+        const ev = typeof src.event === "string" ? src.event.trim() : "";
+        if (!ev) out.push(`${at} に、出す出来事の名前 (event) がありません`);
+        else if (listed && !listed.has(ev)) out.push(`${at} の出来事「${ev}」が、流す出来事 (events) にありません`);
+        if (typeof src.tableId !== "string" || !src.tableId.trim()) out.push(`${at} に、読む表 (tableId) がありません`);
+        if (!Array.isArray(src.watchColumns) || src.watchColumns.length === 0) out.push(`${at} に、変わったかを見る列 (watchColumns) がありません`);
+        if (!posInt(src.intervalSeconds)) out.push(`${at} の読む間隔 (intervalSeconds) は 1 以上の整数 (秒) にしてください`);
+        if (src.closeOnChange !== undefined && !(isRecord(src.closeOnChange) && typeof src.closeOnChange.column === "string" && src.closeOnChange.column && typeof src.closeOnChange.reason === "string" && src.closeOnChange.reason)) out.push(`${at} の閉じる条件 (closeOnChange) には、列 (column) と理由 (reason) が要ります`);
+      });
+    }
+  }
   if (stream.lineFilter !== undefined) {
     if (!isRecord(stream.lineFilter)) out.push("行ごとの関数 (lineFilter) の形が誤っています");
     else {
@@ -95,7 +138,7 @@ export function responseStreamProblems(stream: unknown, contentType?: string, ac
 /** 点検に渡す処理フローの最小の形 */
 export interface StreamFlowLike {
   meta: { id: string };
-  actions?: Array<{ id?: string; httpRoute?: { path?: string }; responses?: Array<{ stream?: unknown }> }>;
+  actions?: Array<{ id?: string; httpRoute?: { path?: string }; inputs?: Array<{ name?: string }>; responses?: Array<{ stream?: unknown }> }>;
 }
 
 export interface ScreenStreamCheckOptions {
@@ -103,6 +146,8 @@ export interface ScreenStreamCheckOptions {
   hasRefreshInterval: boolean;
   /** 画面の経路 (アクションの経路の `:名前` を埋められるかを見る) */
   screenPath?: string;
+  /** 画面項目の ID (問い合わせの @item.<ID> を照らす。省くと置き換え先の集合で照らす) */
+  itemIds?: ReadonlySet<string>;
 }
 
 /** 応答の流しで流す出来事の名前 (アクションの流しの応答から。events を書いていなければ null = 照合しない) */
@@ -120,7 +165,8 @@ function streamEventsOf(action: { responses?: Array<{ stream?: unknown }> }): Se
  * @param targets 置き換える先として使える ID (画面項目の ID と部品の ID)。部品の差し込み口は「部品の ID.差し込み口の ID」で書けて、部品の ID で照らす
  */
 export function screenStreamProblems(stream: unknown, flows: readonly StreamFlowLike[], targets: ReadonlySet<string>, opts: ScreenStreamCheckOptions): Array<{ severity: "error" | "warning" | "info"; message: string }> {
-  const { hasRefreshInterval, screenPath } = opts;
+  const { hasRefreshInterval, screenPath, itemIds } = opts;
+  let actionInputs: Set<string> | null = null;
   const out: Array<{ severity: "error" | "warning" | "info"; message: string }> = [];
   if (!isRecord(stream)) return [{ severity: "error", message: "画面の流し (stream) の形が誤っています" }];
   const flowId = typeof stream.processFlowId === "string" ? stream.processFlowId : "";
@@ -136,6 +182,8 @@ export function screenStreamProblems(stream: unknown, flows: readonly StreamFlow
     else if (!(action.responses ?? []).some((r) => isRecord(r.stream))) out.push({ severity: "warning", message: `処理フロー「${flowId}」のアクション「${actionId}」に、流し (stream) の応答がありません (画面の流し)` });
     else {
       events = streamEventsOf(action);
+      // 入力の無いアクションは、空の入力として照らす (画面が送っても受け取らない)
+      actionInputs = new Set((Array.isArray(action.inputs) ? action.inputs : []).map((x) => (x && typeof x.name === "string" ? x.name : "")).filter(Boolean));
       const path = action.httpRoute?.path;
       if (typeof path !== "string" || !path.trim()) out.push({ severity: "warning", message: `処理フロー「${flowId}」のアクション「${actionId}」に経路 (httpRoute) がありません。画面がつなぐ道を決められません (画面の流し)` });
       else if (screenPath !== undefined) {
@@ -162,6 +210,29 @@ export function screenStreamProblems(stream: unknown, flows: readonly StreamFlow
       else if (!targets.has(target) && !targets.has(target.split(".")[0])) out.push({ severity: "warning", message: `出来事「${ev}」の置き換える先「${target}」が、画面項目にも部品にもありません` });
       if (typeof st.from !== "string" || !st.from.startsWith("$")) out.push({ severity: "error", message: `出来事「${ev}」の置き換えの元 (from) は $ で始まる道にしてください (例: $.status)` });
     }
+  }
+  // つなぐ道の問い合わせ (#1673): 定数・@route.<画面の経路の :名前>・@item.<画面項目>
+  if (stream.query !== undefined) {
+    if (!isRecord(stream.query)) out.push({ severity: "error", message: "画面の流しの問い合わせ (query) の形が誤っています (名前 → 値)" });
+    else {
+      const routeNames = screenPath !== undefined ? new Set(routeParams(screenPath)) : null;
+      for (const [k, v] of Object.entries(stream.query)) {
+        if (!QUERY_NAME.test(k)) out.push({ severity: "error", message: `画面の流しの問い合わせの名前「${k}」は、英数字と _ . - にしてください` });
+        else if (actionInputs && !actionInputs.has(k)) out.push({ severity: "warning", message: `画面の流しの問い合わせ「${k}」を、つなぐアクションの入力 (inputs) が受け取りません` });
+        if (typeof v !== "string" || !v.trim()) { out.push({ severity: "error", message: `画面の流しの問い合わせ「${k}」の値がありません` }); continue; }
+        if (!v.startsWith("@")) continue;
+        const route = /^@route\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(v);
+        const item = /^@item\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(v);
+        if (route) { if (routeNames && !routeNames.has(route[1])) out.push({ severity: "warning", message: `画面の流しの問い合わせ「${k}」の ${v} が、画面の経路 (${screenPath || "なし"}) にありません` }); }
+        else if (item) { if (!(itemIds ?? targets).has(item[1])) out.push({ severity: "warning", message: `画面の流しの問い合わせ「${k}」の ${v} の画面項目がありません` }); }
+        else out.push({ severity: "error", message: `画面の流しの問い合わせ「${k}」の値「${v}」は使えません (定数・@route.<名前>・@item.<画面項目> のどれか)` });
+      }
+    }
+  }
+  if (stream.liveTarget !== undefined) {
+    const lt = typeof stream.liveTarget === "string" ? stream.liveTarget : "";
+    if (!lt) out.push({ severity: "error", message: "つながりの様子を渡す先 (liveTarget) が空です" });
+    else if (!targets.has(lt) && !targets.has(lt.split(".")[0])) out.push({ severity: "warning", message: `つながりの様子を渡す先「${lt}」が、画面項目にも部品にもありません` });
   }
   const fb = stream.fallback;
   if (isRecord(fb)) {
@@ -190,7 +261,25 @@ export function renameStreamTargets<T>(stream: T, map: Readonly<Record<string, s
       return { ...st, target: next };
     }) };
   });
-  return { stream: (count ? { ...stream, on } : stream) as T, count };
+  const renameOne = (t: string): string | undefined => {
+    const [base, ...rest] = t.split(".");
+    return map[t] ?? (map[base] !== undefined ? [map[base], ...rest].join(".") : undefined);
+  };
+  let extra: Record<string, unknown> = {};
+  if (typeof stream.liveTarget === "string") {
+    const next = renameOne(stream.liveTarget);
+    if (next !== undefined && next !== stream.liveTarget) { extra = { ...extra, liveTarget: next }; count++; }
+  }
+  if (isRecord(stream.query)) {
+    let changed = false;
+    const query = Object.fromEntries(Object.entries(stream.query).map(([k, v]) => {
+      const m = typeof v === "string" ? /^@item\.(.+)$/.exec(v) : null;
+      if (m && map[m[1]] !== undefined && map[m[1]] !== m[1]) { changed = true; count++; return [k, `@item.${map[m[1]]}`]; }
+      return [k, v];
+    }));
+    if (changed) extra = { ...extra, query };
+  }
+  return { stream: (count ? { ...stream, on, ...extra } : stream) as T, count };
 }
 
 /**
@@ -206,5 +295,6 @@ export function normalizeScreenStream(v: unknown): ScreenStream | undefined {
     return { event: str(o.event), ...(set && set.length ? { set } : {}), ...(o.reload === true ? { reload: true } : {}) };
   });
   const fb = typeof r.fallback === "object" && r.fallback !== null && !Array.isArray(r.fallback) ? (r.fallback as ScreenStream["fallback"]) : undefined;
-  return { processFlowId: str(r.processFlowId), actionId: str(r.actionId), on, ...(fb ? { fallback: fb } : {}) };
+  const query = typeof r.query === "object" && r.query !== null && !Array.isArray(r.query) ? Object.fromEntries(Object.entries(r.query as Record<string, unknown>).map(([k, v]) => [k, str(v)])) : undefined;
+  return { processFlowId: str(r.processFlowId), actionId: str(r.actionId), on, ...(query ? { query } : {}), ...(typeof r.liveTarget === "string" ? { liveTarget: r.liveTarget } : {}), ...(fb ? { fallback: fb } : {}) };
 }

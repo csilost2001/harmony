@@ -16,7 +16,7 @@
     "view",
     "viewDefinition"
   ],
-  "count": 74,
+  "count": 75,
   "refs": [
     {
       "schema": "common",
@@ -345,6 +345,13 @@
       "def": "ErrorCatalogEntry",
       "property": "responseId",
       "refKind": "response",
+      "many": false
+    },
+    {
+      "schema": "process-flow",
+      "def": "ResponseStreamPollSource",
+      "property": "tableId",
+      "refKind": "table",
       "many": false
     },
     {

@@ -8,6 +8,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { normalizeScreenStream, screenStreamProblems, type ScreenStream, type ScreenStreamOn, type StreamFlowLike } from "@harmony/shared";
 import { loadAllProcessFlows } from "../../store/processFlowStore";
 import { reportFailure } from "../../utils/failureToast";
+import { KeyValueRows } from "../common/KeyValueRows";
 
 interface Props {
   value: ScreenStream | undefined;
@@ -133,6 +134,23 @@ export function ScreenStreamEditor({ value: rawValue, editable, targets, hasRefr
       {events.length > 0 && <datalist id={`${uid}-events`}>{events.map((e) => <option key={e} value={e} />)}</datalist>}
       <button type="button" className="sld-btn" disabled={!editable} data-testid="screen-stream-add-on"
         onClick={() => commit({ ...draft, on: [...draft.on, { event: "" }] })}><i className="bi bi-plus-lg" /> 出来事を足す</button>
+
+      <h3 className="sld-field-label">つなぐ道の問い合わせ</h3>
+      <p className="sld-hint">値は定数か、<code>@route.&lt;経路の名前&gt;</code> (画面の経路の :名前) か、<code>@item.&lt;画面項目&gt;</code> (いまの値)。</p>
+      <KeyValueRows value={draft.query} disabled={!editable} testId="screen-stream-query" inputClassName="sld-input" buttonClassName="sld-btn"
+        keyLabel="問い合わせの名前" valueLabel="問い合わせの値" keyPlaceholder="例: ansi" valuePlaceholder="例: 1"
+        onChange={(q) => { const { query: _q, ...rest } = draft; void _q; commit(q ? { ...rest, query: q } : rest); }} />
+
+      <div className="sld-row">
+        <label className="sld-field-label" htmlFor={`${uid}-live`}>つながっているかを渡す先</label>
+        <select id={`${uid}-live`} className="sld-input" value={draft.liveTarget ?? ""} disabled={!editable} data-testid="screen-stream-live-target"
+          onChange={(e) => { const { liveTarget: _l, ...rest } = draft; void _l; commit(e.target.value ? { ...rest, liveTarget: e.target.value } : rest); }}>
+          <option value="">（渡さない）</option>
+          {draft.liveTarget && !targetIds.has(draft.liveTarget) && <option value={draft.liveTarget}>{draft.liveTarget} (ありません)</option>}
+          {targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+        </select>
+        <p className="sld-hint">切れたら false になります。部品は古い値で止まらず、読み直しに戻れます。</p>
+      </div>
 
       <h3 className="sld-field-label">つながらないとき</h3>
       <label className="sld-check-row">

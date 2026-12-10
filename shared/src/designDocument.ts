@@ -259,13 +259,24 @@ function infoGrid(pairs: Array<[string, string]>): string {
 function responseStreamsHtml(responses: ReadonlyArray<{ id: string; stream?: ResponseStream }> | undefined): string {
   const rows = (responses ?? []).filter((r) => isPlainObject(r?.stream)).map((r) => {
     const st = r.stream!;
-    const relay = isPlainObject(st.relay) ? `<code>${esc(st.relay.systemRef)}</code> の <code>${esc(st.relay.path)}</code>` : "";
+    const q = isPlainObject(st.relay?.query) ? Object.entries(st.relay.query as Record<string, string>).map(([k, v]) => `${esc(k)}=<code>${esc(v)}</code>`).join("&amp;") : "";
+    const relay = isPlainObject(st.relay) ? `<code>${esc(st.relay.systemRef)}</code> の <code>${esc(st.relay.path)}</code>${q ? `?${q}` : ""}` : "";
     const filter = isPlainObject(st.lineFilter) ? `<code>${esc(st.lineFilter!.module)}</code>${st.lineFilter!.export ? ` の <code>${esc(st.lineFilter!.export)}</code>` : " (default export)"} <span class="hd-tag">手書き</span>` : "なし";
     const events = Array.isArray(st.events) ? st.events.map((e) => `<code>${esc(e)}</code>`).join("、") : "";
     const extra = [st.heartbeatSeconds ? `ping ${st.heartbeatSeconds} 秒ごと` : "", st.maxDurationSeconds ? `${st.maxDurationSeconds} 秒で閉じる` : ""].filter(Boolean).join(" / ");
     return [`<code>${esc(r.id)}</code>`, relay, filter, events, esc(extra)];
   });
-  return rows.length ? `<h4 class="hd-sub">流しの応答 (SSE)</h4>${table(["応答", "中継する上流", "行ごとの関数", "出来事", "つながり"], rows)}` : "";
+  // 定期的に読む出来事の源 (#1673)
+  const srcRows = (responses ?? []).filter((r) => isPlainObject(r?.stream) && Array.isArray(r.stream!.sources)).flatMap((r) => (r.stream!.sources ?? []).filter(isPlainObject).map((s) => [
+    `<code>${esc(r.id)}</code>`, `<code>${esc(s.event)}</code>`,
+    `<code>${esc(s.tableId)}</code>${s.where ? ` (<code>${esc(s.where)}</code>)` : ""}`,
+    (Array.isArray(s.watchColumns) ? s.watchColumns : []).map((c) => `<code>${esc(c)}</code>`).join("、"),
+    esc(`${s.intervalSeconds ?? "?"} 秒ごと`),
+    isPlainObject(s.payload) ? Object.entries(s.payload!).map(([k, c]) => `${esc(k)} ← <code>${esc(c)}</code>`).join("<br>") : "見る列そのまま",
+    isPlainObject(s.closeOnChange) ? `<code>${esc(s.closeOnChange!.column)}</code> が変わったら bye (${esc(s.closeOnChange!.reason)})` : "",
+  ]));
+  const srcTable = srcRows.length ? `<h4 class="hd-sub">定期的に読む出来事の源</h4>${table(["応答", "出来事", "読む表 (条件)", "見る列", "間隔", "中身", "閉じる"], srcRows)}` : "";
+  return rows.length ? `<h4 class="hd-sub">流しの応答 (SSE)</h4>${table(["応答", "中継する上流", "行ごとの関数", "出来事", "つながり"], rows)}${srcTable}` : "";
 }
 
 /** 画面の流しと、出来事ごとの描き直し */
@@ -282,6 +293,8 @@ function screenStreamHtml(stream: ScreenStream | undefined, flowIds: ReadonlySet
   const fallback = `つながっていない間は${fb?.useRefreshInterval === false ? "読み直さない" : "間隔の読み直し"}・${fb?.retryAfterSeconds ?? 60} 秒後につなぎ直す`;
   return `<h4 class="hd-sub">流し (SSE)<small>${esc(fallback)}</small></h4>
       <p class="hd-desc">処理フロー ${flowIds.has(st.processFlowId) ? `<a href="#${anchor("flow", st.processFlowId)}">${esc(st.processFlowId)}</a>` : `<code>${esc(st.processFlowId)}</code> (ありません)`} のアクション <code>${esc(st.actionId)}</code> の流しにつなぐ。</p>
+      ${isPlainObject(st.query) ? `<p class="hd-desc">問い合わせ: ${Object.entries(st.query!).map(([k, v]) => `${esc(k)}=<code>${esc(v)}</code>`).join("、")}</p>` : ""}
+      ${st.liveTarget ? `<p class="hd-desc">つながっているか (真偽) を <code>${esc(st.liveTarget)}</code> に渡す。</p>` : ""}
       ${table(["出来事", "置き換える値 (先 ← 中身)", "読み直し"], rows)}`;
 }
 
