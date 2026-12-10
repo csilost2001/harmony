@@ -5,7 +5,7 @@
 // PLACEHOLDER 解決表:
 //   DATABASE_URL    : global-setup.ts が試験用の DB (.tmp/e2e/test.db) を指す値にする
 //   Prisma model 名 : post, postTag, photo, tag, user (列名はテーブル定義の物理名)
-//   削除順          : postTag → photo → post → tag → user (FK 依存の逆順)
+//   削除順          : postTag → photo → post → tag → user (子 → 親)
 //
 // 決まり (SCENARIO.md 9 章): 消すのは試験が作った行だけ。テーブル全体を消さない。seed-data の表の行は消さない・書き換えない。
 // 注意: D-7 (SQLite --workers=1) に従い、このヘルパーは並列実行を想定しない。
@@ -79,15 +79,14 @@ export async function seedTestData(options: SeedOptions = {}): Promise<void> {
   // posts の seed (指定された場合のみ)
   if (options.posts) {
     for (const post of options.posts) {
-      // PLACEHOLDER: Post モデルのフィールド名を確認して調整
+      // posts には外部キーの制約が無い (Post の model に user の関係は作られない) ので、user_id に id を直接入れる
+      const author = await db().user.findUniqueOrThrow({ where: { username: post.authorUsername } });
       const row = await db().post.create({
         data: {
+          user_id: author.id,
           title: post.title,
           body: post.body,
           status: post.status ?? 'draft',
-          user: {
-            connect: { username: post.authorUsername },
-          },
         },
       });
       track('post', row.id);
@@ -98,10 +97,10 @@ export async function seedTestData(options: SeedOptions = {}): Promise<void> {
 /**
  * テストデータの後片付け。afterAll で呼び出す
  *
- * 試験が作った行だけを、FK 依存の逆順 (child → parent) で消す。
+ * 試験が作った行だけを、子の行から親の順 (child → parent) で消す。
  * アプリが作る子の行 (postTag・photo) は、親の post の id で消す。
  *
- * PLACEHOLDER: テーブル定義の FK 構造に合わせて削除順序を調整すること。
+ * PLACEHOLDER: テーブル定義の親子に合わせて削除順序を調整すること。
  */
 export async function truncateTestData(): Promise<void> {
   const { post, tag, user } = createdIds;

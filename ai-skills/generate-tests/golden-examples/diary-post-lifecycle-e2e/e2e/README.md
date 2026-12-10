@@ -7,8 +7,8 @@ diary アプリ (`examples/diary/harmony.json`) を題材にした
 
 **シナリオ 1**: ログイン → 投稿一覧 → 新規投稿作成 → 投稿詳細 → 編集 → 削除 (`post-lifecycle.e2e.spec.ts`)
 
-**注意**: diary の `entities.screenTransitions[] = []` (空配列) かつ `events[]` も未補完 (#864 OPEN) のため、
-本 golden は **3次 path-based fallback** で遷移を推測して生成している。
+**注意**: diary の `entities.screenTransitions[]` は空で、画面の `events[]` は呼ぶ処理フローを持つが次の画面は持たない
+(処理フローにも `screenTransition` が無い)。そのため本 golden は **3次 path-based fallback** で遷移を推測して生成している。
 各ステップに `// TODO: screenTransitions 補完待ち` コメントを付与済み。
 
 ---
@@ -17,11 +17,11 @@ diary アプリ (`examples/diary/harmony.json`) を題材にした
 
 | screen.id | name | kind | path |
 |---|---|---|---|
-| `login-screen` | ログイン | login | /login |
-| `post-list-screen` | 投稿一覧 | list | / |
-| `post-detail-screen` | 投稿詳細 | detail | /post/:id |
-| `post-edit-screen` | 投稿編集 | form | /post/edit/:id? |
-| `tag-management-screen` | タグ管理 | list | /tags |
+| `login` | ログイン | login | /login |
+| `post-list` | 投稿一覧 | list | / |
+| `post-detail` | 投稿詳細 | detail | /post/:id |
+| `post-edit` | 投稿編集 | form | /post/edit/:id? |
+| `tag-management` | タグ管理 | list | /tags |
 
 ## 遷移導出フロー
 
@@ -32,7 +32,8 @@ diary アプリ (`examples/diary/harmony.json`) を題材にした
   → diary では [] (空配列) のためスキップ
 
 2次ソース: screen.events[].handlerFlowId → ProcessFlow → next screen
-  → diary ではすべての screen.events が未定義 (#864 OPEN) のためスキップ
+  → diary の events[] は処理フローを呼ぶ (login / post-create / post-update / post-delete / post-search / logout ほか) が、
+    次の画面の指定が無いためスキップ
 
 3次ソース: path-based 推測 (本 golden が採用)
   kind 慣習:
@@ -65,27 +66,25 @@ diary アプリ (`examples/diary/harmony.json`) を題材にした
 | `[data-testid="saveButton"]` | フォーム送信ボタン (画面項目 ID) | 同上 |
 | `[data-testid="postTitle"]` | 詳細画面のタイトル表示 (画面項目 ID) | `apps/web/src/app/post/[id]/page.tsx` を確認 |
 | `[data-testid="postBody"]` | 詳細画面の本文表示 | 同上 |
-| `[data-testid="editButton"]` | 詳細画面の編集ボタン | 同上 |
-| `[data-testid="deleteButton"]` | 詳細画面の削除ボタン | 同上 |
-| `[data-testid="post-{id}"]` | 一覧の投稿 item | `apps/web/src/app/(dashboard)/page.tsx` を確認 |
-| `POST /api/posts` | 投稿作成 API | ProcessFlow `post-create-flow` の httpRoute を確認 |
-| `PATCH /api/posts/:id` | 投稿更新 API | ProcessFlow `post-update-flow` の httpRoute を確認 |
-| `DELETE /api/posts/:id` | 投稿削除 API | ProcessFlow `post-delete-flow` の httpRoute を確認 |
+| `[data-testid="editButton"]` | 詳細画面の編集ボタン (画面項目に無い。実装の名前に合わせる) | 同上 |
+| `[data-testid="deleteButton"]` | 詳細画面の削除ボタン (画面項目に無い。定義にあるのは削除実行の `deleteConfirm`) | 同上 |
+| `[data-testid="post-{id}"]` | 一覧の投稿 item (画面項目に無い。項目は `posts`) | `apps/web/src/app/(dashboard)/page.tsx` を確認 |
+| `POST /api/posts` | 投稿作成 API | ProcessFlow `post-create` の httpRoute を確認 |
+| `PUT /api/posts/:id` | 投稿更新 API | ProcessFlow `post-update` の httpRoute を確認 |
+| `DELETE /api/posts/:id` | 投稿削除 API | ProcessFlow `post-delete` の httpRoute を確認 |
 | `POST /api/auth/login` | ログイン API | `apps/api/src/auth/auth.controller.ts` を確認 |
 | `accessToken` | JWT レスポンスキー | `apps/api/src/auth/auth.service.ts` を確認 |
 | `localStorage.setItem('accessToken', ...)` | フロントエンドの auth 保存方式 | `apps/web/src/lib/auth.ts` 等を確認 |
 
 ### ProcessFlow → httpRoute 解決ログ
 
-| ProcessFlow | id | 推定 httpRoute |
-|---|---|---|
-| 投稿作成 | `post-create-flow` | POST /api/posts |
-| 投稿更新 | `post-update-flow` | PATCH /api/posts/:id |
-| 投稿削除 | `post-delete-flow` | DELETE /api/posts/:id |
-| 投稿詳細取得 | `post-detail-get-flow` | GET /api/posts/:id |
-
-**注意**: 上記は ProcessFlow の flowType/name から推定した値 (#1263 Phase X1: meta.kind → meta.flowType)。
-実際の httpRoute.path は各 ProcessFlow JSON を Read して確認すること。
+| ProcessFlow | id | httpRoute | 成功の応答 |
+|---|---|---|---|
+| ログイン | `login` | POST /api/auth/login | 200 |
+| 投稿作成 | `post-create` | POST /api/posts | 201 (`postId`) |
+| 投稿更新 | `post-update` | PUT /api/posts/:id | 200 (`postId`・`updatedAt`) |
+| 投稿削除 | `post-delete` | DELETE /api/posts/:id | 204 (本文なし) |
+| 投稿詳細取得 | `post-detail-get` | GET /api/posts/:id | 200 (`post`) |
 
 ---
 
@@ -110,8 +109,8 @@ diary-post-lifecycle-e2e/
 
 | # | テスト内容 | spec anchor | 遷移導出 |
 |---|---|---|---|
-| 1 | 投稿一覧画面が表示される | Scenario post-lifecycle step:2, Screen post-list-screen item:posts | 3次 path-based |
-| 2 | 新規投稿作成フォームを表示して投稿を作成できる | Scenario post-lifecycle step:3-4 via ProcessFlow post-create-flow | 3次 path-based |
+| 1 | 投稿一覧画面が表示される | Scenario post-lifecycle step:2, Screen post-list item:posts | 3次 path-based |
+| 2 | 新規投稿作成フォームを表示して投稿を作成できる | Scenario post-lifecycle step:3-4 via ProcessFlow post-create | 3次 path-based |
 | 3 | 投稿詳細画面が表示され入力した内容が確認できる | Scenario post-lifecycle step:5 | 3次 path-based |
 | 4 | 投稿編集フォームで内容を更新できる | Scenario post-lifecycle step:6-7 via ProcessFlow b3a1c2d4 | 3次 path-based |
 | 5 | 投稿を削除すると一覧から消える | Scenario post-lifecycle step:8-9 via ProcessFlow c4d5e6f7 | 3次 path-based |
@@ -127,16 +126,16 @@ diary-post-lifecycle-e2e/
 
 ```
 /generate-tests --scenario-name "タグ管理→新タグ付き投稿作成" \
-  tag-management-screen \
-  post-edit-screen
+  tag-management \
+  post-edit
 ```
 
 または
 
 ```
 /generate-tests --scenario \
-  tag-management-screen \
-  post-edit-screen
+  tag-management \
+  post-edit
 ```
 
 ### 想定シナリオ構成
@@ -158,7 +157,7 @@ step 4: 投稿作成フォームへ遷移
   → page.goto('/post/edit') または ナビゲーションリンク
 
 step 5: 新タグを選択して投稿作成
-  // Spec: Scenario tag-post-creation step:5 via ProcessFlow 投稿作成 (post-create-flow...)
+  // Spec: Scenario tag-post-creation step:5 via ProcessFlow 投稿作成 (post-create...)
   → title / body 入力 → タグ選択で step 3 で作成したタグをチェック
   → POST /api/posts → { tags: [{ id: <newTagId> }] }
 
@@ -173,8 +172,8 @@ step 6: 詳細画面でタグ確認
 |---|---|
 | `[data-testid="tags"]` | タグ管理コンポーネント (c0bd613a...) の実装 |
 | `[data-testid="newTagName"]` | タグ追加 input の data-testid |
-| `[data-testid="addTagButton"]` | タグ追加ボタンの data-testid |
-| `[data-testid="tagCheckbox-{tagId}"]` | 投稿フォームのタグ選択 checkbox |
+| `[data-testid="createTagButton"]` | タグ追加ボタンの data-testid |
+| `[data-testid="tagCheckbox-{tagId}"]` | 投稿フォームのタグ選択 checkbox (画面項目に無い。項目は `tagIds`) |
 | `POST /api/tags` | タグ作成 ProcessFlow の httpRoute |
 
 ---
@@ -205,10 +204,10 @@ screenTransitions または events[] が補完された場合 (`#864` close 後)
 # /generate-tests スキルを再実行
 # (anchor 外の人手追記 assertion は保護される)
 /generate-tests --scenario-name "投稿ライフサイクル" \
-  login-screen \
-  post-list-screen \
-  post-edit-screen \
-  post-detail-screen
+  login \
+  post-list \
+  post-edit \
+  post-detail
 ```
 
 再生成時は `===HARMONY_GENERATED_SECTION_START scenario=post-lifecycle===` から
@@ -223,10 +222,10 @@ screenTransitions または events[] が補完された場合 (`#864` close 後)
 1. **引数解析**: `--scenario-name` フラグあり → P4 E2E シナリオ生成ルートへ
 2. **harmony.json 読込**: techStack.frontend.framework=next, techStack.auth.method=jwt ✓
 3. **screen path index 構築**:
-   - `login-screen` → path="/login" (kind=login) ✓
-   - `post-list-screen` → path="/" (kind=list) ✓
-   - `post-edit-screen` → path="/post/edit/:id?" (kind=form) ✓
-   - `post-detail-screen` → path="/post/:id" (kind=detail) ✓
+   - `login` → path="/login" (kind=login) ✓
+   - `post-list` → path="/" (kind=list) ✓
+   - `post-edit` → path="/post/edit/:id?" (kind=form) ✓
+   - `post-detail` → path="/post/:id" (kind=detail) ✓
 4. **遷移導出**: screenTransitions=[] → 3次 path-based fallback を選択 ✓
 5. **kind 慣習適用**:
    - login→list: ログイン → "/" ✓
@@ -260,5 +259,5 @@ screenTransitions または events[] が補完された場合 (`#864` close 後)
   - mock 切替フラグ: `process.env.USE_MOCK_API` で `page.route()` を有効/無効化
   - AI flow mock: ProcessFlow JSON の `steps[kind=external]` をモックする設計
 - auth helper の `loginAs()` は API 経由のため、`page.route('**/api/auth/login', ...)` で mock 可能。
-- DB ヘルパーは現在 Prisma 直接接続。P5 では API 経由 seed (POST /api/admin/seed) に切替可能。
+- DB ヘルパーは現在 Prisma 直接接続。P5 では試験用の API を足して (定義には無い)、API 経由の seed に切り替えられる。
 - サーバの起動は `e2e/global-setup.ts` が受け持つので、CI でも同じ形で流せる (docker か `E2E_DATABASE_URL` が要る。SQLite はどちらも要らない)。
