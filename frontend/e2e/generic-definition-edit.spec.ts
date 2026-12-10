@@ -104,6 +104,25 @@ test.describe("汎用定義の編集", () => {
     await expect.poll(async () => "creatable" in ((await read()).states.find((x) => x.name === "confirmed") ?? {}), { timeout: 10000 }).toBe(false);
   });
 
+  test("状態遷移: 遷移の「条件の式」を入れて保存すると原本に載り、空にすると消える (#1646) @regression", async ({ page }) => {
+    const file = path.join(ws.workspacePath, "harmony", "generic-definitions", "state-machine", "OrderStatus.json");
+    const read = async () => JSON.parse(await fs.readFile(file, "utf-8")) as { transitions: Array<{ from: string; to: string; guardExpression?: string }> };
+    const first = async () => (await read()).transitions.find((t) => t.from === "pending" && t.to === "confirmed");
+    await ws.gotoActive(page, "/generic-definition/state-machine/OrderStatus");
+    const box = page.getByLabel("遷移 1 の条件の式");
+    await expect(box).toBeVisible({ timeout: 10000 });
+    await expect(box).toBeDisabled(); // 閲覧中
+    await expect(page.getByLabel("遷移 2 の条件の式")).toHaveValue("@row.shipping_address != null && @row.shipping_address.trim() != ''");
+    await page.getByTestId("edit-mode-start").click();
+    await box.fill("@row.total_amount > 0");
+    await box.blur();
+    await page.getByTestId("edit-mode-save").click();
+    await expect.poll(async () => (await first())?.guardExpression, { timeout: 10000 }).toBe("@row.total_amount > 0");
+    await box.fill("");
+    await page.getByTestId("edit-mode-save").click();
+    await expect.poll(async () => "guardExpression" in ((await first()) ?? {}), { timeout: 10000 }).toBe(false);
+  });
+
   test("ジョブ: 「同時に動かさない組」を入れて保存すると原本に載り、空にすると消える (#1645) @regression", async ({ page }) => {
     const file = path.join(ws.workspacePath, "harmony", "generic-definitions", "job-definition", "DashboardKpiNightly.json");
     const read = async () => JSON.parse(await fs.readFile(file, "utf-8")) as { exclusionGroup?: string };
