@@ -74,6 +74,7 @@ describe("レビューの指摘 (#1677) の見本", () => {
   const loadGv = async () => (await import(/* @vite-ignore */ pathToFileURL(GV).href)) as {
     guardInteger(v: unknown, column: string): number | null;
     guardNumber(v: unknown, column: string): number | null;
+    guardBoolean(v: unknown, column: string): boolean | null;
   };
 
   it("M3: 数の列は number にそろえる (pg の文字列・bigint・Decimal)。範囲外・数でない値は RangeError", async () => {
@@ -89,6 +90,20 @@ describe("レビューの指摘 (#1677) の見本", () => {
     expect(() => guardInteger("1.5", "attempts")).toThrow(RangeError);
   });
 
+  it("再レビュー (#1677 v2): 真偽の列は boolean にそろえる (MySQL の BIT は Buffer・TINYINT(1) は数)。ほかの値は RangeError", async () => {
+    const { guardBoolean } = await loadGv();
+    expect(guardBoolean(Buffer.from([1]), "flag")).toBe(true);
+    expect(guardBoolean(Buffer.from([0]), "flag")).toBe(false);
+    expect(guardBoolean(1, "flag")).toBe(true);
+    expect(guardBoolean(0, "flag")).toBe(false);
+    expect(guardBoolean("1", "flag")).toBe(true);
+    expect(guardBoolean("f", "flag")).toBe(false);
+    expect(guardBoolean(true, "flag")).toBe(true);
+    expect(guardBoolean(null, "flag")).toBeNull();
+    expect(() => guardBoolean(2, "flag")).toThrow(RangeError);
+    expect(() => guardBoolean("yes", "flag")).toThrow(RangeError);
+  });
+
   it("M3: 見本の行のそろえ方は、export の列の種類と、Prisma のフィールド名から作る", async () => {
     const [plan] = buildStateMachinePlans(await retail(), ["OrderStatus"]);
     const machine = fs.readFileSync(MACHINE, "utf8");
@@ -102,18 +117,24 @@ describe("レビューの指摘 (#1677) の見本", () => {
 
   it("M1: 配送指示は、外のキャリアを呼ぶ前 (step-05 の前) に、条件の式を先に確かめる", async () => {
     const [plan] = buildStateMachinePlans(await retail(), ["OrderStatus"]);
-    expect(plan.flowInputs[0].precheck).toEqual({ beforeStepId: "step-05", toLiteral: "shipped" });
+    // 再レビュー (#1677 v2 の 4): 監査 (step-04) も副作用。断られた指示を「指示した」と監査に残さない
+    expect(plan.flowInputs[0].precheck).toEqual({ beforeStepId: "step-04", toLiteral: "shipped" });
     const svc = fs.readFileSync(path.join(SKILL, "golden-examples/retail-external-nestjs/shipment-dispatch.service.ts"), "utf8");
     const pre = svc.indexOf("await this.store.assertCanShip(");
     expect(pre).toBeGreaterThan(0);
     expect(pre).toBeLessThan(svc.indexOf("this.carrierApi.dispatchShipment("));
+    expect(pre).toBeLessThan(svc.indexOf("// step-04"));
     const store = fs.readFileSync(STORE, "utf8");
     expect(store).toContain("async assertCanTransition(");
   });
 
-  it("4: 条件つき更新の WHERE に、式が読んだ列の読んだ値も入れる (読んだあとに変わったら 0 行で 409)", () => {
+  it("再レビュー (#1677 v2 の 3): 条件つき更新の WHERE には、その遷移の式が読む列だけ (日時の列は入れない)。export の whereColumns と見本の表がそろう", async () => {
+    const [plan] = buildStateMachinePlans(await retail(), ["OrderStatus"]);
+    const machine = fs.readFileSync(path.join(SKILL, "golden-examples/retail-runtime-nestjs/src/state-machines/order-status.machine.ts"), "utf8");
+    for (const g of plan.guards) expect(machine).toContain(`'${g.from}>${g.to}': {\n    expression: ${JSON.stringify(g.guardExpression)},\n    columns: ${JSON.stringify(g.rowColumns).replace(/"/g, "'").replace(/,/g, ", ")},\n    where: ${JSON.stringify(g.whereColumns).replace(/"/g, "'").replace(/,/g, ", ")},`);
     const store = fs.readFileSync(STORE, "utf8");
-    expect(store).toMatch(/updateMany\(\{\s*where: \{ id: orderId, status: row\.status, shipping_address: row\.shipping_address, total_amount: row\.total_amount \}/);
+    expect(store).toContain("where: { id: orderId, status: row.status, ...guardWhere(transition, row) }");
+    expect(store).not.toMatch(/where: \{ id: orderId, status: row\.status, shipping_address/);
   });
 });
 

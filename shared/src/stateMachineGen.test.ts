@@ -194,3 +194,67 @@ describe("レビューの指摘 (#1677)", () => {
     expect(p.guards[0].errors.join()).toContain("同じ元と先 (A → B) の遷移が 2 つあります");
   });
 });
+
+describe("再レビューの指摘 (#1677 v2)", () => {
+  const orders = { id: "order", physicalName: "orders", columns: [
+    { id: "c1", physicalName: "id", primaryKey: true }, { id: "c2", physicalName: "status" }, { id: "c3", physicalName: "amount", dataType: "DECIMAL" },
+    { id: "c4", physicalName: "addr" }, { id: "c5", physicalName: "checked_at", dataType: "TIMESTAMP" },
+    { id: "c6", physicalName: "flag", dataType: "TINYINT", length: 1 }, { id: "c7", physicalName: "bits", dataType: "BIT" },
+  ] };
+  const mk = (steps: unknown[], tr: Record<string, unknown>[], opts?: { prismaNaming?: "physical" | "camel" }, extraFlows: unknown[] = []) => buildStateMachinePlans({
+    project: { name: "p" }, screens: [], tables: [orders],
+    flows: [{ meta: { id: "f", name: "流れ" }, actions: [{ id: "a", inputs: [{ name: "orderId", required: true }, { name: "addr" }], steps }] }, ...extraFlows] as unknown as DesignDocInput["flows"],
+    genericDefinitions: [{ kind: "state-machine", name: "O", stateColumn: { tableId: "order", columnId: "c2" }, transitions: tr }],
+  }, undefined, opts)[0];
+
+  it("1: 枝ごとに別の状態へ変える処理フローは、先の判定を出さずに知らせる (最初の UPDATE の状態で判定すると、正しい却下が 409 で止まる)", () => {
+    const p = mk([
+      { id: "s1", kind: "eventPublish" },
+      { id: "s2", kind: "branch", branches: [
+        { id: "b1", steps: [{ id: "u1", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE orders SET status = 'approved' WHERE id = @inputs.orderId" }] },
+        { id: "b2", steps: [{ id: "u2", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE orders SET status = 'rejected' WHERE id = @inputs.orderId" }] },
+      ] },
+    ], [
+      { from: "pending", to: "approved", trigger: "t", processFlowId: "f", guardExpression: "@row.amount > 0" },
+      { from: "pending", to: "rejected", trigger: "t", processFlowId: "f" },
+    ]);
+    expect(p.flowInputs[0].precheck).toBeNull();
+    expect(p.flowInputs[0].notes.join()).toContain("状態を変える UPDATE が複数あり、値が違います (approved・rejected)");
+  });
+
+  it("2: 状態の更新より前に、式の読む列を書く工程があれば、先の判定を出さずに知らせる", () => {
+    const p = mk([
+      { id: "s1", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE orders SET addr = @inputs.addr WHERE id = @inputs.orderId" },
+      { id: "s2", kind: "externalSystem" },
+      { id: "s3", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE orders SET status = 'shipped' WHERE id = @inputs.orderId" },
+    ], [{ from: "a", to: "shipped", trigger: "t", processFlowId: "f", guardExpression: "@row.addr != null" }]);
+    expect(p.flowInputs[0].precheck).toBeNull();
+    expect(p.flowInputs[0].notes.join()).toContain("状態の更新より前の工程 (s1) が、条件の式の読む列 (addr) を書きます");
+  });
+
+  it("3: 条件つき更新の WHERE に入れる列は、その遷移の式が読む列から日時を除いたもの", () => {
+    const p = mk([], [{ from: "a", to: "b", trigger: "t", guardExpression: "@row.addr != null && @row.checked_at != null" }, { from: "b", to: "c", trigger: "t" }]);
+    expect(p.guards[0].whereColumns).toEqual(["addr"]);
+  });
+
+  it("4: audit / auditLog も副作用に数える (断られた指示が監査に残らないように)。LOCK は数えない", () => {
+    const p = mk([
+      { id: "s0", kind: "dbAccess", operation: "LOCK", sql: "LOCK TABLE orders" },
+      { id: "s1", kind: "audit" },
+      { id: "s2", kind: "externalSystem" },
+      { id: "s3", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE orders SET status = 'shipped' WHERE id = @inputs.orderId" },
+    ], [{ from: "a", to: "shipped", trigger: "t", processFlowId: "f", guardExpression: "@row.addr != null" }]);
+    expect(p.flowInputs[0].precheck).toEqual({ beforeStepId: "s1", toLiteral: "shipped" });
+  });
+
+  it("細かい: TINYINT(1) と BIT は真偽の列。Prisma を camelCase にしたプロジェクトでは prismaField も camelCase", () => {
+    const p = mk([], [{ from: "a", to: "b", trigger: "t", guardExpression: "@row.flag == true && @row.bits == true && @row.checked_at != null" }], { prismaNaming: "camel" });
+    expect(p.guards[0].rowColumnSpecs.map((c) => [c.column, c.kind, c.prismaField])).toEqual([["flag", "boolean", "flag"], ["bits", "boolean", "bits"], ["checked_at", "datetime", "checkedAt"]]);
+  });
+
+  it("細かい: 遷移に結ばれていない処理フローが状態を変えると、先の判定の対象外として知らせる", () => {
+    const other = { meta: { id: "g", name: "別の流れ" }, actions: [{ id: "a", steps: [{ id: "x", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE orders SET status = 'b' WHERE id = 1" }] }] };
+    const p = mk([], [{ from: "a", to: "b", trigger: "t", processFlowId: "f", guardExpression: "@row.addr != null" }], undefined, [other]);
+    expect(p.unlinkedFlows).toEqual([{ processFlowId: "g", name: "別の流れ" }]);
+  });
+});

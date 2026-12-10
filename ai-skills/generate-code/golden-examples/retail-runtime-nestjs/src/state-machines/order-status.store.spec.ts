@@ -15,7 +15,7 @@ function fakeDb(status: string | null, opts: { raceTo?: string; raceAddress?: st
       updateMany: jest.fn(async ({ where, data }: { where: { status: string; shipping_address?: unknown; total_amount?: unknown }; data: { status: string } }) => {
         if (opts.raceTo && row) row.status = opts.raceTo; // 読んだあとに、別の要求が状態を変えた
         if (opts.raceAddress !== undefined && row) row.shipping_address = opts.raceAddress; // 読んだあとに、式が読む列を変えた
-        if (!row || row.status !== where.status || row.shipping_address !== where.shipping_address || row.total_amount !== where.total_amount) return { count: 0 };
+        if (!row || row.status !== where.status || ('shipping_address' in where && row.shipping_address !== where.shipping_address) || ('total_amount' in where && row.total_amount !== where.total_amount)) return { count: 0 };
         row.status = data.status;
         return { count: 1 };
       }),
@@ -31,7 +31,7 @@ describe('OrderStatusStore (注文の状態を変える、ただ 1 つの入口)
     const { db, row } = fakeDb('confirmed');
     await expect(store.transition(1n, 'shipped', db as never)).resolves.toMatchObject({ from: 'confirmed', to: 'shipped' });
     expect(row?.status).toBe('shipped');
-    expect(db.order.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 1n, status: 'confirmed', shipping_address: '東京都千代田区1-1', total_amount: '1000.00' } }));
+    expect(db.order.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 1n, status: 'confirmed', shipping_address: '東京都千代田区1-1' } }));
   });
 
   it('行けない遷移は、更新せずに 409', async () => {
@@ -66,6 +66,13 @@ describe('OrderStatusStore (注文の状態を変える、ただ 1 つの入口)
     const error = await store.transition(1n, 'shipped', db as never).catch((e: unknown) => e);
     expect((error as ConflictException).getResponse()).toMatchObject({ code: 'CONCURRENT_UPDATE' });
     expect(row?.status).toBe('confirmed');
+  });
+
+  it('式の無い遷移は、式の列が読んだあとに変わっても止めない (#1677 v2 の 3。WHERE はその遷移の式の列だけ)', async () => {
+    const { db, row } = fakeDb('confirmed', { raceAddress: '大阪府' });
+    await expect(store.transition(1n, 'cancelled', db as never)).resolves.toMatchObject({ to: 'cancelled' });
+    expect(row?.status).toBe('cancelled');
+    expect(db.order.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 1n, status: 'confirmed' } }));
   });
 
   it('assertCanTransition (#1677 の M1): 状態を変えずに、行けるか・条件の式を満たすかだけを確かめる', async () => {

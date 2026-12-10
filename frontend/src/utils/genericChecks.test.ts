@@ -96,6 +96,27 @@ describe("状態遷移 (state-machine)", () => {
     expect(msgs(i).join("\n")).not.toContain("先に確かめられません");
   });
 
+  it("再レビュー (#1677 v2 の 1): 枝ごとに別の状態へ変える処理フローは、先の判定を出せないので warning", () => {
+    const sm = goodSm();
+    sm.transitions = [{ from: "A", to: "B", trigger: "進む", processFlowId: "f1", actionId: "a1", guardExpression: "@row.qty > 0" }, { from: "A", to: "C", trigger: "却下", processFlowId: "f1", actionId: "a1" }] as never;
+    const i = withDef(sm);
+    (i.flows[0].actions[0] as unknown as Record<string, unknown>).inputs = [{ name: "id", required: true }];
+    (i.flows[0].actions[0] as unknown as Record<string, unknown>).steps = [
+      { id: "x1", kind: "eventPublish" },
+      { id: "u1", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE t1 SET status = 'B' WHERE id = @inputs.id" },
+      { id: "u2", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE t1 SET status = 'C' WHERE id = @inputs.id" },
+    ];
+    expect(msgs(i).join("\n")).toContain("warning|状態遷移 S|処理フロー「処理1」: 外への副作用 (x1) の前に、条件の式を先に確かめられません (状態を変える UPDATE が複数あり、値が違います (B・C))");
+  });
+
+  it("再レビュー (#1677 v2): 遷移に結ばれていない処理フローが状態を変えると info (先の判定・入力の対象外)", () => {
+    const sm = goodSm();
+    sm.transitions = [{ from: "A", to: "B", trigger: "進む", guardExpression: "@row.qty > 0" }, { from: "B", to: "C", trigger: "終える" }] as never;
+    const i = withDef(sm);
+    (i.flows[0].actions[0] as unknown as Record<string, unknown>).steps = [{ id: "u1", kind: "dbAccess", operation: "UPDATE", sql: "UPDATE t1 SET status = 'B' WHERE id = 1" }];
+    expect(msgs(i).join("\n")).toContain("info|状態遷移 S|処理フロー「処理1」は状態のカラムを変えますが、どの遷移の processFlowId にもありません");
+  });
+
   it("言葉だけの条件で、処理フローも式も無い遷移は info で知らせる (#1646)", () => {
     const sm = goodSm();
     sm.transitions = [
