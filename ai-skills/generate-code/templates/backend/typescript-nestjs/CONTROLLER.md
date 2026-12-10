@@ -9,7 +9,7 @@ ProcessFlow の `actions[].httpRoute` から `@Controller` クラスを生成す
 | `actions[].httpRoute.method` | `@Get()` / `@Post()` / `@Put()` / `@Delete()` / `@Patch()` |
 | `actions[].httpRoute.path` | `@Controller(path)` / `@Get(subpath)` |
 | `actions[].httpRoute.auth: "required"` | `@UseGuards(SessionGuard)` / `@UseGuards(JwtAuthGuard)` |
-| `actions[].inputs[]` | `@Body() dto: RequestDto` / `@Param()` / `@Query()` |
+| `actions[].inputs[]` | `@Body() dto: RequestDto` / `@Param()` / `@Query()`。**`inputs[]` が無いアクションは、Request DTO を作らず、引数にも `@Body()` / `@Query()` を書かない** (下の「入力の無いアクション」) |
 | `actions[].responses[]` | `@HttpCode(status)` |
 | `context.ambientVariables` | `@Session()` / `@Req()` 経由で取得 |
 
@@ -98,6 +98,28 @@ export class {{processFlow.actions[0].name | toPascalCase}}RequestDto {
   // @IsString()
   // note?: string;
 }
+```
+
+## 入力の無いアクション
+
+`inputs[]` が無いアクションは、Request DTO を作らず、`@Body()` / `@Query()` の引数も書かない (`export:validation` も DTO を出さない)。欄の無い DTO を `class-validator` で確かめると、既定の `forbidUnknownValues: true` では 400 になる。
+
+## main.ts の ValidationPipe
+
+`export:validation` の出力があるときは、`new ValidationPipe(...)` の代わりに `app.useGlobalPipes(createValidationPipe())` (`common/validation-pipe`)。無いときは次の形。`class-validator` の `validate` / `validateSync` を自分で呼ぶ部品を書くときも、`forbidUnknownValues: false` を渡す (NestJS の `ValidationPipe` と違い、既定が `true`)。
+
+```typescript
+// src/main.ts
+import { NestFactory } from '@nestjs/core';
+import { ValidationPipe } from '@nestjs/common';
+import { AppModule } from './app.module';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  app.useGlobalPipes(new ValidationPipe({ transform: true, forbidUnknownValues: false }));
+  await app.listen(Number(process.env.PORT ?? 3000));
+}
+void bootstrap();
 ```
 
 ## DTO テンプレート (Response)

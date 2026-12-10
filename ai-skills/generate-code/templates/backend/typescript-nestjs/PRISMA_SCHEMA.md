@@ -144,6 +144,17 @@ model {{table.physicalName | toModelName}} {
 import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 
+// Prisma は BIGINT を bigint で返し、そのままでは JSON.stringify が落ちる。ここに置くのは、main.ts を通らない呼び方 (部品を直接呼ぶ単体の試験・ジョブ) でも効かせるため。
+// JSON の型は値の大きさで変えない (常に数)。±(2^53-1) の外は、丸めずに投げる
+export function toSafeNumber(value: bigint): number {
+  const n = Number(value);
+  if (!Number.isSafeInteger(n)) throw new RangeError(`BIGINT の値 ${value} は number で正確に表せません (±(2^53-1) の外)`);
+  return n;
+}
+(BigInt.prototype as unknown as { toJSON: () => number }).toJSON = function (this: bigint) {
+  return toSafeNumber(this);
+};
+
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
@@ -155,6 +166,9 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   }
 }
 ```
+
+- `toJSON` は `prisma.service.ts` に置く (`main.ts` には置かない)。`provider` が `sqlite` で `bigint` が出ないときも、そのまま写してよい (害は無い)。これは取りこぼしの受け皿で、レスポンスの値は `SERVICE.md` の「BigInt の列の扱い」のとおり返す直前に変換する
+- JSON に出る `BIGINT` の欄は、どれも数。±(2^53-1) = ±9007199254740991 の外の値は `RangeError` になる (HTTP の応答なら 500、ジョブならその回の失敗)。文字で出すのは、設計で型を `string` と宣言した欄だけで、その欄は返す直前に `String(x)` にする (`toSafeNumber` を通さない)
 
 ```typescript
 // src/prisma/prisma.module.ts

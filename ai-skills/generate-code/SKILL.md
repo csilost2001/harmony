@@ -300,7 +300,7 @@ NestJS の出力は、**ORM** と **DB の種類** の 2 つを `harmony.json` �
 | DB の種類 | `techStack.database.type` (`postgresql` / `mysql` / `sqlite` / `sqlserver` / `oracle`) | schema の既定値の **`postgresql`** | Prisma の `datasource.provider`・TypeORM の `type`・scaffold の `@db` ブロック (compose.yml の DB サービス / `DATABASE_URL` / README の DB の初期化) |
 | DB の版 (開発コンテナの DB の image のタグ) | `techStack.database.version` (`16`・`8.4`・`16-alpine`・`16.4-bookworm` のように、数字とドット + 小文字英数字のサフィックス 1 つ。サフィックスは単語 (`alpine`)、または数字で終わる単語に `.数字` が続く形 (`alpine3.20`) で、`alpine.3` は不可。全体で 32 文字まで) | postgresql は **`15`**、mysql は **`8`**。この形でない値 (`latest`・空・大文字・`;` や空白を含む・文字列でない値) も、この既定に戻す (戻したら最終レポートに書く。規則 7) | scaffold の `docker-compose.yml` / `.devcontainer/compose.yml` の DB サービスの `image:` (`postgres:<版>` / `mysql:<版>`) と README の「DB」の行。**NestJS 系の雛形だけ** (Spring Boot 系の雛形は `postgres:15` 固定で、この版を反映しない)。`sqlite` / `sqlserver` / `oracle` は DB サービスが無いので使わない。下の「DB ごとのブロック」の規則 7 |
 | model / Entity 名 | `tables[].physicalName` | - | snake_case の語を PascalCase にし、最後の語を単数形にする (`posts` → `Post`)。generate-tests も同じ規則 |
-| `BIGINT` 列の型 (Prisma) | `techStack.database.type` | `postgresql` | `sqlite` は `Int` / `number`。`postgresql` / `mysql` は `BigInt` / `bigint` (Service の中は `bigint`、API の境界で `Number()` / `BigInt()`)。下の「postgresql / mysql のときの Prisma の注意」 |
+| `BIGINT` 列の型 (Prisma) | `techStack.database.type` | `postgresql` | `sqlite` は `Int` / `number`。`postgresql` / `mysql` は `BigInt` / `bigint` (Service の中は `bigint`、API の境界で `toSafeNumber()` / `BigInt()`)。下の「postgresql / mysql のときの Prisma の注意」 |
 
 `orm` は `language: typescript` のときだけ意味がある (`java` / `spring-boot` では読まない)。
 
@@ -322,7 +322,7 @@ NestJS の出力は、**ORM** と **DB の種類** の 2 つを `harmony.json` �
 **postgresql / mysql のときの Prisma の注意** (実機で確認した。詳細は `SERVICE.md` の「BigInt の列の扱い」):
 
 - `BIGINT` の列は `BigInt` にする (設計の型を `Int` に狭めない)。Prisma は `BigInt` を JS の **`bigint`** で返すので、Service の中では id の変数・戻り値・引数を **`bigint`** で書く。`let newPostId: number` と決め打ちすると `tsc` が `Type 'bigint' is not assignable to type 'number'` で落ち、`nest build` (Docker の build) が通らない
-- 変換は **API の境界**で行う: レスポンスに出す直前に `Number(x)` (id が `Number.MAX_SAFE_INTEGER` を超えうる列は `String(x)`)、パスの `:id`・クエリ・ヘッダの user id・DTO は `number` / `string` で受けて Prisma に渡す所で `BigInt(...)` (`BigInt('abc')` は例外なので先に 400 で検証)
+- 変換は **API の境界**で行う: レスポンスに出す直前に `toSafeNumber(x)` (`prisma.service.ts`。±(2^53-1) の外は投げる。`String(x)` は設計で型を `string` と宣言した欄だけ)、パスの `:id`・クエリ・ヘッダの user id・DTO は `number` / `string` で受けて Prisma に渡す所で `BigInt(...)` (`BigInt('abc')` は例外なので先に 400 で検証)
 - `Decimal` は `Prisma.Decimal`、`Json` は `Prisma.JsonValue` で返り、`number` / `Record` ではない (これは sqlite でも同じ)
 
 DB の種類が `oracle` のとき、Prisma は対応していないので生成を止めて利用者に知らせる (`orm: typeorm` に変えれば生成できる)。`sqlserver` と `oracle` は、開発コンテナの雛形に DB サービスが無い (下の「DB ごとのブロック」の対象外) ので、`@db` ブロックは全部消え、`DATABASE_URL` (接続先) も compose.yml に書かれない。値が無くなった `environment:` / `volumes:` のキーは、規則 6 で行ごと消えるので、compose.yml は YAML として妥当なまま残る。そのときは、接続先 (`DATABASE_URL`) と DB のコンテナを利用者が決めて足す旨を最終レポートに書く。
@@ -1065,7 +1065,7 @@ Spring Boot 出力には **必ず** Maven Wrapper を verbatim コピー同梱�
   <processFlowName>.service.ts           (actions → @Injectable Service)
   <processFlowName>.controller.ts        (httpRoute → @Controller)
   <processFlowName>.module.ts            (Module definition)
-  dto/<actionName>-request.dto.ts        (inputs[] → DTO)
+  dto/<actionName>-request.dto.ts        (inputs[] → DTO。inputs[] が無いアクションには作らない)
   dto/<actionName>-response.dto.ts       (outputs[] → DTO)
 
   # アプリの入口 (プロジェクトに 1 セット。generate-tests の E2E が `../src/app.module` を import する):

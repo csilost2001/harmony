@@ -9,7 +9,7 @@
 | `name` | クラス名 `<Name>Job`、ファイル `src/jobs/<kebab-name>.job.ts`、スケジューラ上の名前 (`@Cron(..., { name })` / `@Interval(name, ms)`) |
 | `purpose` / `responsibilities` | クラスの先頭のコメント |
 | `schedule.kind = cron` | `@Cron('<expression>', { name: '<Name>', timeZone: '<timezone>' })`。式は 5 つの欄のまま (`@nestjs/schedule` は 5 欄も 6 欄も読む)。`timezone` が無ければ `timeZone` を書かない (サーバの時刻になる。設計に書くよう、生成の報告で知らせる) |
-| `schedule.kind = interval` | `@Interval('<Name>', <ミリ秒>)`。`expression` (ISO 8601 の期間。例: `PT15M`) を生成のときにミリ秒へ直して数で書く (`PT15M` → `900_000`)。年・月 (`P1M` など、長さが決まらないもの) は interval にできないので、生成を止めて cron にするよう知らせる。`timezone` は使わない |
+| `schedule.kind = interval` | `@Interval('<Name>', <ミリ秒>)`。`expression` (ISO 8601 の期間。例: `PT15M`) を生成のときにミリ秒へ直して数で書く (`PT15M` → `900_000`)。年・月 (`P1M` など、長さが決まらないもの) は interval にできないので、生成を止めて cron にするよう知らせる。`timezone` は使わない。**最初の 1 回は、起動してから interval 後** (起動してすぐは動かない)。上がり直したときの突き合わせがすぐ要るなら、同じ処理フローを呼ぶ `schedule.kind = startup` のジョブを設計に足す (#1633。重ならないのはジョブごとなので、起動の回が interval より長いと 2 つが重なる)。生成の報告で知らせる |
 | `schedule.kind = event` | `@OnEvent('<expression>')` (`@nestjs/event-emitter`)。受け取った中身 (payload) は使わずに 1 回動かす (中身が要るなら、処理フローの入力として設計に書く)。依存と Module は下の「依存と Module」 |
 | `schedule.kind = manual` | 契機のデコレータを付けない。`run()` だけを持つ (別の処理や運用の手から呼ぶ) |
 | `schedule.kind = startup` (#1633) | クラスに `implements OnApplicationBootstrap`。`async onApplicationBootstrap() { await this.onSchedule(); }` (下の「起動のとき」)。デコレータと `@nestjs/schedule` は要らない |
