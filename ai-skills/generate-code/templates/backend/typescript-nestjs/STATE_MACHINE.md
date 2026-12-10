@@ -35,7 +35,7 @@
 | 出力 (`guards[]`) | 生成物 (machine.ts) |
 |---|---|
 | `from` / `to` / `guardExpression` | `<NAME>_GUARDS['<from>><to>'].expression` (設計の式のまま。エラーの本文に使う) |
-| `ts` | `test: (g) => <ts>,` (**そのまま**。`==`→`===`・参照の先は `?.`) |
+| `ts` | `test: (g) => <ts>,` (**そのまま**。`==`→`===` (null と比べるときは `==` のまま)・参照の先は `?.`) |
 | `rowColumns` | `columns: [...]`。すべての遷移の和を `<NAME>_GUARD_COLUMNS` |
 | `settings` / `identity` / `inputs` (空でないもの) | `needs: ['setting' \| 'identity' \| 'inputs']` |
 

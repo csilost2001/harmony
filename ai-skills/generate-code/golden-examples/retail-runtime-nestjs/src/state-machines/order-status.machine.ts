@@ -128,13 +128,13 @@ export const ORDER_STATUS_GUARDS: Readonly<Record<string, OrderStatusGuard>> = {
     expression: "@row.shipping_address != null && @row.shipping_address.trim() != ''",
     columns: ['shipping_address'],
     needs: [],
-    test: (g) => (g.row.shipping_address !== null) && (g.row.shipping_address?.trim() !== ""),
+    test: (g) => (g.row.shipping_address != null) && (g.row.shipping_address?.trim() !== ""),
   },
   'pending>shipped': {
     expression: "@row.shipping_address != null && @row.shipping_address.trim() != ''",
     columns: ['shipping_address'],
     needs: [],
-    test: (g) => (g.row.shipping_address !== null) && (g.row.shipping_address?.trim() !== ""),
+    test: (g) => (g.row.shipping_address != null) && (g.row.shipping_address?.trim() !== ""),
   },
 };
 

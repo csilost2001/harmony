@@ -17,7 +17,7 @@ describe("遷移の条件の式 (#1646)", () => {
     expect(a.identity).toEqual(["role"]);
     expect(a.inputs).toEqual(["version"]);
     expect(a.otherRefs).toEqual([]);
-    expect(a.ts).toBe("((((g.row.title !== null) && (g.row.title?.trim() !== \"\")) && [\"operator\", \"admin\"]?.includes(g.identity.role)) && (g.inputs.version === g.row.version)) && (g.row.review_rounds <= g.setting.reviewMaxRounds)");
+    expect(a.ts).toBe("((((g.row.title != null) && (g.row.title?.trim() !== \"\")) && [\"operator\", \"admin\"]?.includes(g.identity.role)) && (g.inputs.version === g.row.version)) && (g.row.review_rounds <= g.setting.reviewMaxRounds)");
   });
 
   it("写したコードは、式の言葉と同じに判定する (null の先は undefined・型を変えずに比べる)", () => {
@@ -28,6 +28,13 @@ describe("遷移の条件の式 (#1646)", () => {
     expect(run(ts, { row: { title: null }, identity: { role: "admin" } })).toBe(false);
     expect(run(ts, { row: { title: "題" }, identity: { role: "writer" } })).toBe(false);
     expect(run(ts, { row: { title: "題" }, identity: { role: null } })).toBe(false);
+    // ?. の先 (undefined) も、null と比べると「値が無い」(式の言葉では null)
+    const missing = (analyzeGuardExpression("@identity.claims.team == null") as { ts: string }).ts;
+    expect(run(missing, { identity: { claims: null } })).toBe(true);
+    expect(run(missing, { identity: { claims: { team: "a" } } })).toBe(false);
+    const neg = analyzeGuardExpression("- -@row.a > 0");
+    expect(neg.ok && neg.ts).toBe("-(-g.row.a) > 0");
+    expect(run((neg as { ts: string }).ts, { row: { a: 2 } })).toBe(true);
     const eq = (analyzeGuardExpression("@row.n == 1") as { ts: string }).ts;
     expect(run(eq, { row: { n: "1" } })).toBe(false);
     const claims = analyzeGuardExpression("@identity.claims.team == 'core' ? Math.max(@row.a, 0) > 1 : -@row.a < 0");

@@ -240,7 +240,7 @@ export function analyzeGuardExpression(expr: string): GuardAnalysis {
 const IDENT = /^[A-Za-z_$][\w$]*$/;
 const prop = (name: string): string => (IDENT.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`);
 
-/** TypeScript の式に写す。== / != は === / !== (型を変えずに比べる。式の言葉 §3.3)。参照の先は ?. でたどる (null の先は undefined) */
+/** TypeScript の式に写す。== / != は === / !== (型を変えずに比べる。式の言葉 §3.3)。ただし null と比べるときは == / != (undefined も null と同じに読む)。参照の先は ?. でたどる */
 function emit(n: Node, top = false): string {
   const wrap = (s: string): string => (top ? s : `(${s})`);
   switch (n.k) {
@@ -250,9 +250,12 @@ function emit(n: Node, top = false): string {
     case "call": return `${emit(n.obj)}?.${n.method}(${n.args.map((a) => emit(a, true)).join(", ")})`;
     case "math": return `Math.${n.fn}(${n.args.map((a) => emit(a, true)).join(", ")})`;
     case "arr": return `[${n.items.map((a) => emit(a, true)).join(", ")}]`;
-    case "un": return `${n.op}${emit(n.x)}`;
+    // - -x を --x にしない
+    case "un": return `${n.op}${n.x.k === "un" ? `(${emit(n.x, true)})` : emit(n.x)}`;
     case "bin": {
-      const op = n.op === "==" ? "===" : n.op === "!=" ? "!==" : n.op;
+      // null と比べるときだけ == / != のまま (?. の先は undefined になるが、式の言葉では null。どちらも「値が無い」と読む)
+      const withNull = (n.l.k === "lit" && n.l.v === null) || (n.r.k === "lit" && n.r.v === null);
+      const op = n.op === "==" ? (withNull ? "==" : "===") : n.op === "!=" ? (withNull ? "!=" : "!==") : n.op;
       return wrap(`${emit(n.l)} ${op} ${emit(n.r)}`);
     }
     case "cond": return wrap(`${emit(n.c)} ? ${emit(n.a)} : ${emit(n.b)}`);

@@ -266,7 +266,7 @@ category: schema
 | `@identity.<名前>` | 呼び出し元 (式の言葉 §6.6 の `kind`・`sub`・`role`・`scopes`・`via`・`claims.<名前>`)。ジョブからは `role` が null | `['operator', 'admin'].includes(@identity.role)` |
 | `@inputs.<名前>` | 遷移を起こす処理フロー (`processFlowId`・`actionId`) の入力。`processFlowId` が要る | `@inputs.reason != null` |
 
-- 書ける演算: リテラル・上の参照・`.名前` / `?.名前` (`length` など)・`includes` / `startsWith` / `endsWith` / `trim` / `toLowerCase` / `toUpperCase`・配列のリテラル・`Math.min` / `max` / `floor` / `ceil` / `round` / `abs`・`!` `-`・四則と `%`・比べる (`==` `!=` は型を変えない)・`&&` `||`・`?:`・括弧 (`shared/src/stateMachineGen.ts`)。`@fn`・アロー関数・添字は書けない (役の上下は、許す役を `includes` で並べる)
+- 書ける演算: リテラル・上の参照・`.名前` / `?.名前` (`length` など)・`includes` / `startsWith` / `endsWith` / `trim` / `toLowerCase` / `toUpperCase`・配列のリテラル・`Math.min` / `max` / `floor` / `ceil` / `round` / `abs`・`!` `-`・四則と `%`・比べる (`==` `!=` は型を変えない。`null` と比べるときは、値が無い (undefined を含む) を同じに読む)・`&&` `||`・`?:`・括弧 (`shared/src/stateMachineGen.ts`)。`@fn`・アロー関数・添字は書けない (役の上下は、許す役を `includes` で並べる)
 - **式で書けるもの / 書けないものの基準**: 判定に要る値が、(1) 状態の表のその行の列、(2) 設定、(3) 呼び出し元、(4) 遷移を起こす処理フローの入力、だけで決まるなら式で書ける。次のどれかが要るなら書けない — **言葉の `guard` のまま、判定は遷移を起こす処理フローの工程** (branch / validation) が行う:
   - 別の表の値 (例: カードの行ではなくプロジェクトの行の列「確認待ちを入れるプロジェクト」)
   - 件数を数える・集める問い合わせ (例: 「空きの条件をすべて満たす」= 動いているセッションの数)
