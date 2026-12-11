@@ -31,6 +31,8 @@ import {
   type SaveEvent as EditSessionSaveEvent,
 } from "../editSessionStore.js";
 import { DraftHistoryStore } from "../draftHistoryStore.js";
+import { syncRegistryEntry } from "../fileVersions.js";
+import { logWarn } from "../serverLog.js";
 import {
   writeTable,
   writeProcessFlow,
@@ -489,6 +491,12 @@ export class EditSessionService {
             break;
           default:
             break;
+        }
+        // 一覧 (harmony.json の entities.<種類>) の要約 (名前・列数・更新日時など) を、保存した内容に合わせる。
+        // 一覧画面は harmony.json の要約を表示するので、合わせないと、編集画面で変えた名前が一覧に出ない (#1627)。
+        // 変更の通知 (下の resourceChange) より前に書き、通知を受けて読み直す一覧が、新しい要約を読むようにする
+        if (resourceChange) {
+          await syncRegistryEntry(root, type, resId).catch((e) => logWarn("edit-session", "一覧の要約の更新に失敗", { type, id: resId, error: e instanceof Error ? e.message : String(e) }));
         }
       } catch (writeErr) {
         console.error(`[editSession.save] resource file 書き込み失敗 (type=${type}, id=${resId}):`, writeErr);

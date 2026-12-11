@@ -14,7 +14,7 @@ import {
   type ColumnTemplate,
 } from "./tableConstants";
 import type { SqlDialect } from "../../utils/ddlGenerator";
-import { loadTable, saveTable, addColumn, removeColumn } from "../../store/tableStore";
+import { loadTable, saveTable, addColumn, removeColumn, nextColumnIds } from "../../store/tableStore";
 import { listTables, loadAllTables } from "../../store/tableStore";
 import { generateDdl, generateTableMarkdown } from "../../utils/ddlGenerator";
 import { mcpBridge } from "../../mcp/mcpBridge";
@@ -771,8 +771,10 @@ function ColumnsTab({
   };
 
   const handleAddBlank = () => {
-    let newColId: string = "";
-    update((t) => { newColId = addColumn(t).id; });
+    // 新しいカラムの ID は、更新関数の外で先に決める。更新関数は、ほかの更新 (下書きの往復など) が待っていると
+    // 描画のときまで遅れて呼ばれ、中で決めた ID を外で読むと空のまま → 詳細が開かない (全件の E2E で見つけた。#1627)
+    const [newColId] = nextColumnIds(table.columns);
+    update((t) => { addColumn(t, { id: newColId as Column["id"] }); });
     selection.setSelectedIds(new Set<string>([newColId]));
     setActiveColId(newColId);
   };
@@ -808,18 +810,16 @@ function ColumnsTab({
   ]);
 
   const handlePasteColumns = (cols: ParsedColumn[], updates: Array<{ id: string; patch: Partial<Column> }>) => {
-    const newIds: string[] = [];
+    // 新しいカラムの ID は、更新関数の外で先に決める (更新関数は遅れて呼ばれることがあり、中で決めた ID を外で読めない。#1627)
+    const newIds = nextColumnIds(table.columns, cols.length);
     update((t) => {
       for (const u of updates) {
         const target = t.columns.find((c) => c.id === u.id);
         if (target) Object.assign(target, u.patch);
       }
-      for (const c of cols) {
-        // 既存のカラム ID と重ならない ID を付ける
-        let n = t.columns.length + 1;
-        while (t.columns.some((x) => x.id === `col-${String(n).padStart(2, "0")}`)) n++;
-        newIds.push(addColumn(t, { ...c, id: `col-${String(n).padStart(2, "0")}` as Column["id"], physicalName: c.physicalName as PhysicalName, name: c.name as DisplayName }).id);
-      }
+      cols.forEach((c, i) => {
+        addColumn(t, { ...c, id: newIds[i] as Column["id"], physicalName: c.physicalName as PhysicalName, name: c.name as DisplayName });
+      });
     });
     if (newIds.length > 0) {
       selection.setSelectedIds(new Set<string>(newIds));
@@ -828,8 +828,8 @@ function ColumnsTab({
   };
 
   const handleAddFromTemplate = (tpl: ColumnTemplate) => {
-    let newColId: string = "";
-    update((t) => { newColId = addColumn(t, { ...tpl.column }).id; });
+    const [newColId] = nextColumnIds(table.columns); // 更新関数の外で先に決める (#1627)
+    update((t) => { addColumn(t, { ...tpl.column, id: newColId as Column["id"] }); });
     selection.setSelectedIds(new Set<string>([newColId]));
     setActiveColId(newColId);
     setShowTemplates(false);

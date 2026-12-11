@@ -16,6 +16,7 @@ import {
   type OpenedWorkspace,
 } from "./helpers/realWorkspace";
 import fs from "node:fs/promises";
+import { saveAndWait } from "./helpers/saveAndWait";
 import path from "node:path";
 import { buildProject } from "./__fixtures__/builders";
 import type { HarmonyEntities, Timestamp } from "../src/types/v3";
@@ -153,8 +154,7 @@ test.describe("画面項目定義プロトタイプ (#318)", { tag: ["@regressio
     // 保存 (EditorHeader 内の SaveResetButtons)
     const saveBtn = page.locator('[data-testid="edit-mode-save"]');
     await expect(saveBtn).toBeEnabled();
-    await saveBtn.click();
-    await expect(saveBtn).toBeDisabled({ timeout: 3000 }); // isDirty 解消
+    await saveAndWait(page); // 原本に書き終えて、変更が無くなる
   });
 
   test("Excel の項目定義の表を貼り付けて、画面項目をまとめて追加し、保存できる", async ({ page }) => {
@@ -171,8 +171,8 @@ test.describe("画面項目定義プロトタイプ (#318)", { tag: ["@regressio
     await expect(page.locator('.screen-items-table input[placeholder="例: email"]').first()).toHaveValue("customerName");
     const saveBtn = page.locator('[data-testid="edit-mode-save"]');
     await expect(saveBtn).toBeEnabled();
-    await saveBtn.click();
-    await expect(saveBtn).toBeDisabled({ timeout: 3000 });
+    // 保存の書き込みが終わってから原本を読む (toBeDisabled は「保存中」でも成り立つ。#1627)
+    await saveAndWait(page);
     const saved = await readScreenItemsFile(screenId1);
     expect(saved?.items.map((i) => i.id)).toEqual(["customerName", "birthDate"]);
     expect(saved?.items[0]).toMatchObject({ label: "顧客名", type: "string", direction: "in", required: true, maxLength: 100 });

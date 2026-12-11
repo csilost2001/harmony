@@ -217,6 +217,23 @@ export async function commitTables(
 // ─── カラム操作 (Table mutate ヘルパー) ──────────────────────────────────
 
 /** カラムを追加 (column.id は LocalId 形式で `col-NN` 採番) */
+/**
+ * 新しいカラムに付ける ID を count 個決める (既存と重ならない `col-NN`。addColumn が振るものと同じ形)。
+ * 画面の追加の操作は、状態の更新関数の外で ID を先に決めてから addColumn に渡す。更新関数は、ほかの更新が
+ * 待っていると描画のときまで遅れて呼ばれるので、中で決めた ID を外で読むと空のままになる (#1627)
+ */
+export function nextColumnIds(columns: ReadonlyArray<{ id: string }>, count = 1): string[] {
+  const taken = new Set(columns.map((c) => c.id as string));
+  const out: string[] = [];
+  let n = columns.length + 1;
+  while (out.length < count) {
+    const id = `col-${String(n).padStart(2, "0")}`;
+    if (!taken.has(id)) { out.push(id); taken.add(id); }
+    n++;
+  }
+  return out;
+}
+
 export function addColumn(
   table: Table,
   partial?: Partial<Column>,

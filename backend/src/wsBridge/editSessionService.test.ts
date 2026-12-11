@@ -101,6 +101,37 @@ describe("EditSessionService.save resource change broadcast", () => {
     expect(broadcasts.find((call) => call.event === "businessFlowChanged")?.data).toEqual({ flowId: "order-flow" });
   });
 
+  it("保存すると、一覧 (harmony.json の entities) の要約 (名前・列数) も保存した内容に合わせる。並び番号は保ち、要約が変わらなければ harmony.json を書かない (#1627)", async () => {
+    const project = {
+      schemaVersion: "v3", dataDir: "data",
+      entities: { viewDefinitions: [{ id: "orders-list", no: 3, name: "注文一覧", kind: "list", columnCount: 0 }] },
+    };
+    await fs.writeFile(path.join(tmpDir, "harmony.json"), JSON.stringify(project, null, 2), "utf-8");
+    const { editSession } = service.create("client-editor", "view-definition", "orders-list", "注文一覧");
+    const editSessionId = (editSession as { id: string }).id;
+    service.update("client-editor", editSessionId, {
+      id: "orders-list", name: "注文一覧 (改)", kind: "list", sourceTableId: "orders",
+      columns: [{ name: "orderNumber", type: "string" }],
+    });
+
+    expect((await service.save("client-editor", editSessionId)).ok).toBe(true);
+    const harmonyPath = path.join(tmpDir, "harmony.json");
+    const after = JSON.parse(await fs.readFile(harmonyPath, "utf-8"));
+    expect(after.entities.viewDefinitions[0]).toMatchObject({ id: "orders-list", no: 3, name: "注文一覧 (改)", kind: "list", sourceTableId: "orders", columnCount: 1 });
+    // 一覧の要約は、変更の通知より前に書く (通知を受けて読み直す一覧が、新しい名前を読む)
+    expect(broadcasts.some((call) => call.event === "viewDefinitionChanged")).toBe(true);
+
+    // 同じ内容でもう一度保存しても、harmony.json は書き換えない
+    const mtime = (await fs.stat(harmonyPath)).mtimeMs;
+    await new Promise((r) => setTimeout(r, 20));
+    service.update("client-editor", editSessionId, {
+      id: "orders-list", name: "注文一覧 (改)", kind: "list", sourceTableId: "orders",
+      columns: [{ name: "orderNumber", type: "string" }],
+    });
+    expect((await service.save("client-editor", editSessionId)).ok).toBe(true);
+    expect((await fs.stat(harmonyPath)).mtimeMs).toBe(mtime);
+  });
+
   it("帳票の編集セッションを保存すると、reports/<id>.json に書かれて reportChanged が配信される", async () => {
     const { editSession } = service.create("client-editor", "report", "delivery", "帳票");
     const editSessionId = (editSession as { id: string }).id;

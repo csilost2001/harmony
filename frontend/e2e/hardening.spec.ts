@@ -9,6 +9,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
 import { esdClick } from "./helpers/editSessionDropdown";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 test.describe.configure({ mode: "serial" });
 
@@ -71,8 +72,7 @@ test.describe("安全性・データの堅牢性", () => {
     // 保存を 1 回 (カラムの表示名を変える)
     await page.locator(".columns-data-list .data-list-row").first().dblclick();
     await page.getByTestId("column-detail").locator("input[type=text]").nth(1).fill("版のテスト");
-    await page.getByTestId("edit-mode-save").click();
-    await expect(page.getByTestId("edit-mode-save")).toBeDisabled({ timeout: 10000 });
+    await saveAndWait(page);
 
     // 履歴 (保存前の版) を開く
     await esdClick(page, "esd-toggle-btn");
@@ -91,8 +91,7 @@ test.describe("安全性・データの堅牢性", () => {
     expect(original).toBeTruthy();
 
     // 保存すると、読み込んだ内容がファイルになる (保存前の「版のテスト」は、さらに新しい版として残る)
-    await page.getByTestId("edit-mode-save").click();
-    await expect(page.getByTestId("edit-mode-save")).toBeDisabled({ timeout: 10000 });
+    await saveAndWait(page);
     expect(JSON.stringify(await readTable())).not.toContain("版のテスト");
   });
 
@@ -106,13 +105,11 @@ test.describe("安全性・データの堅牢性", () => {
     // 1 回目の保存 (表示名 = 復元元)
     await page.locator(".columns-data-list .data-list-row").first().dblclick();
     await rowName().fill("復元元");
-    await page.getByTestId("edit-mode-save").click();
-    await expect(page.getByTestId("edit-mode-save")).toBeDisabled({ timeout: 10000 });
+    await saveAndWait(page);
     // 2 回目の保存 (表示名 = 別の変更)
     await page.locator(".columns-data-list .data-list-row").first().dblclick();
     await rowName().fill("別の変更");
-    await page.getByTestId("edit-mode-save").click();
-    await expect(page.getByTestId("edit-mode-save")).toBeDisabled({ timeout: 10000 });
+    await saveAndWait(page);
     expect(JSON.stringify(await readTable("product-master"))).toContain("別の変更");
 
     // draft 履歴: 古い方の「保存」の記録から復元する

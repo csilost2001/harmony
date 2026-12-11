@@ -119,8 +119,11 @@ const REGISTRY: Record<string, { key: string; kind: "table" | "processFlow" | "v
   "sequence": { key: "sequences", kind: "sequence", summary: (d) => pick(d, ["name", "physicalName", "conventionRef", "maturity", "updatedAt"]) },
 };
 
-/** 書き戻した設計の要約を、一覧 (harmony.json) の項目へ反映する (一覧に載っている項目だけ。並び番号は保つ)。業務フロー・帳票は、一覧に載らない */
-async function syncRegistryEntry(root: string, resourceType: string, id: string): Promise<void> {
+/**
+ * 保存した (書き戻した) 設計の要約を、一覧 (harmony.json) の項目へ反映する (一覧に載っている項目だけ。並び番号は保つ)。業務フロー・帳票は、一覧に載らない。
+ * 版の書き戻しと、編集セッションの保存 (画面の「保存」。editSessionService) から呼ぶ。要約が変わらないときは harmony.json を書かない (#1627)
+ */
+export async function syncRegistryEntry(root: string, resourceType: string, id: string): Promise<void> {
   const r = REGISTRY[resourceType];
   if (!r) return;
   await withProjectLock(root, async () => { // 読んで書く間に、他の更新が入って消えないように (#1591)
@@ -131,8 +134,11 @@ async function syncRegistryEntry(root: string, resourceType: string, id: string)
     if (idx < 0) return;
     const saved = await readEntityReadOnly(r.kind, id, root);
     if (!isRecord(saved)) return;
+    const cur = list[idx] as Record<string, unknown>;
+    const summary = r.summary(saved);
+    if (Object.entries(summary).every(([k, v]) => JSON.stringify(cur[k]) === JSON.stringify(v))) return; // 変わらない: 書かない
     const next = [...list];
-    next[idx] = { ...(list[idx] as Record<string, unknown>), ...r.summary(saved) };
+    next[idx] = { ...cur, ...summary };
     await writeProject({ ...project, entities: { ...project.entities, [r.key]: next } }, root);
   });
 }

@@ -5,6 +5,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 test.describe.configure({ mode: "serial" });
 
@@ -42,10 +43,8 @@ test.describe("履歴・比較・共有・書き出し", () => {
       await expect(rows.last()).toContainText("new_column", { timeout: 10000 });
       await page.getByTestId("column-detail").locator(".tbl-field input[type=text]").first().fill(memo);
       await page.keyboard.press("Escape");
-      await page.getByTestId("edit-mode-save").click();
-      await expect(page.getByTestId("edit-mode-save")).not.toBeDisabled({ timeout: 15000 });
-      await page.waitForTimeout(600);
-      // 保存すると編集が終わる (もう一度、編集を始める)
+      await saveAndWait(page);
+      // 保存しても編集は続く。編集が終わっていたら、もう一度始める
       const start = page.getByTestId("edit-mode-start");
       if (memo === "memo_x" && await start.isVisible().catch(() => false)) { await start.click(); await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 15000 }); }
     }

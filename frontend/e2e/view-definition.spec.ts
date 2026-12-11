@@ -15,6 +15,7 @@ import {
 } from "./helpers/realWorkspace";
 import { buildProject } from "./__fixtures__/builders";
 import type { HarmonyEntities, Timestamp } from "../src/types/v3";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 // RFC #1284 / I-7: top-level entity id は kebab-case EntityId (UUID-like reject)
 const TABLE_ID = "vd-spec-products-table";
@@ -123,8 +124,8 @@ test.describe("ビュー定義 E2E", { tag: ["@regression"] }, () => {
     // SaveResetButtons の保存ボタン (edit-mode-save と区別)
     const saveBtn = page.locator('[data-testid="edit-mode-save"]');
     await expect(saveBtn).toBeEnabled();
-    await saveBtn.click();
-    await expect(saveBtn).toBeDisabled();
+    // 保存の書き込みが終わってから一覧へ戻る (押した直後の「保存中」でも押せなくなるので、toBeDisabled では保存の完了を待てない。#1627)
+    await saveAndWait(page);
 
     await page.getByTestId("editor-header-back").click();
     await expect(page).toHaveURL(/\/w\/[^/]+\/view-definition\/list$/);

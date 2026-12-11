@@ -7,6 +7,7 @@ import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
 import { discardAllEditSessions } from "./helpers/editSessions";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 test.describe.configure({ mode: "default" });
 
@@ -326,8 +327,7 @@ test.describe("画面フローのキーボード移動", () => {
     await page.waitForTimeout(800); // 操作が落ち着いてから、位置が保存へ回る
     const moved = await pos();
     expect(moved).not.toBe(before);
-    await page.getByTestId("edit-mode-save").click();
-    await expect(page.getByTestId("edit-mode-save")).not.toBeDisabled({ timeout: 15000 });
+    await saveAndWait(page);
     await page.reload();
     await expect(page.locator(`.react-flow__node[data-id="${id}"]`)).toBeVisible({ timeout: 20000 });
     expect(await pos()).toBe(moved);

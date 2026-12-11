@@ -3,6 +3,7 @@
  */
 import { test, expect } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 test.describe.configure({ mode: "serial" });
 
@@ -137,8 +138,7 @@ test.describe("処理フローのキーボード操作", () => {
     await page.getByTestId("pf-outline-apply").click();
     await page.getByTestId("pf-view-cards").click();
     await expect(page.locator(".sub-steps .step-card")).toHaveCount(1);
-    await page.getByTestId("edit-mode-save").click();
-    await expect(page.getByTestId("edit-mode-save")).toBeDisabled({ timeout: 10000 });
+    await saveAndWait(page);
     // 保存した原本はスキーマに合う: 設計書 (要確認) にスキーマ違反が出ない
     await ws.gotoActive(page, "/document");
     await expect(page.getByTestId("design-document-view")).toBeVisible({ timeout: 15000 });

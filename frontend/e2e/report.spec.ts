@@ -11,6 +11,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { openBrowserSessionWorkspace, closeBrowserSession, sendBrowserRequest } from "./mcp/_helpers";
 import { discardAllEditSessions } from "./helpers/editSessions";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 test.describe.configure({ mode: "serial" });
 
@@ -241,7 +242,8 @@ test.describe("帳票", () => {
     await expect.poll(paperOrder).toEqual([f4, f5, f1, f3, f2]);
     await drop(f4, f5, "left");   // すでにその位置なら、並びは変わらない
     await expect.poll(paperOrder).toEqual([f4, f5, f1, f3, f2]);
-    await saveEdit(page);
+    // 保存の書き込みが終わってから原本を読む (「未保存」の印が消えただけでは、まだ書いていないことがある。#1627)
+    await saveAndWait(page);
     await expect(page.getByTestId("rp-dirty")).toHaveCount(0);
     const after = (await read("delivery-note")).sections.find((s: { kind: string }) => s.kind === "detail").fields.map((f: { id: string }) => f.id);
     expect(after).toEqual([f4, f5, f1, f3, f2, ...ids.slice(5)]);

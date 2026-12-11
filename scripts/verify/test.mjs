@@ -28,6 +28,7 @@ import {
   evaluate,
   runSummary,
   skipProblem,
+  firstErrorLine,
 } from "./regression-trace-check.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -263,6 +264,20 @@ group("findTracingIssues with gh stub", () => {
   ]);
   const m3 = findTracingIssues("e2e/foo.spec.ts", 1, runGhBody);
   assert("body containing spec path → match", m3.length === 1 && m3[0].number === 555);
+});
+
+// ─────────────────────────────────────────────────────────────
+// firstErrorLine (#1627: 照合の出力に失敗の要点を残す)
+// ─────────────────────────────────────────────────────────────
+group("firstErrorLine", () => {
+  assert("null → null", firstErrorLine(null) === null);
+  assert("空 → null", firstErrorLine("\n  \n") === null);
+  assert(
+    "色の符号を除いて最初の行",
+    firstErrorLine("\u001b[31mError: expect(locator).toBeVisible() failed\u001b[39m\n\nLocator: x") === "Error: expect(locator).toBeVisible() failed",
+  );
+  const long = firstErrorLine("x".repeat(300));
+  assert("長い行は 200 字で切る", long !== null && long.length === 201 && long.endsWith("…"));
 });
 
 // ─────────────────────────────────────────────────────────────

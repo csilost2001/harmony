@@ -775,6 +775,20 @@ function runProcImpl(cmd, args, opts = {}) {
 }
 
 /**
+ * エラーの本文から、色の符号を除いた最初の空でない行を返す (長すぎる行は切る)。
+ * @param {string | null | undefined} message
+ * @returns {string | null}
+ */
+export function firstErrorLine(message) {
+  if (typeof message !== "string") return null;
+  // eslint-disable-next-line no-control-regex -- 端末の色の符号 (ESC [ … m) を除くため
+  const plain = message.replace(/\u001b\[[0-9;]*m/g, "");
+  const line = plain.split(/\r?\n/).map((l) => l.trim()).find((l) => l.length > 0);
+  if (!line) return null;
+  return line.length > 200 ? `${line.slice(0, 200)}…` : line;
+}
+
+/**
  * @param {Evaluation[]} evaluations
  * @param {boolean} gateOk
  * @param {boolean} jsonOutput
@@ -797,6 +811,7 @@ function emitReport(evaluations, gateOk, jsonOutput) {
         verdict: e.verdict,
         detail: e.detail,
         tracingIssues: e.tracingIssues,
+        errorFirstLine: firstErrorLine(e.failed.errorMessage),
       })),
     }, null, 2));
     return;
@@ -813,6 +828,9 @@ function emitReport(evaluations, gateOk, jsonOutput) {
       : e.verdict === "flake-confirmed" ? "FLAKE confirmed"
       : "UNTRACED";
     console.log(`  ${icon} ${e.failed.file}:${e.failed.line} [${e.failed.status}] — ${tag}: ${e.detail}`);
+    // 失敗の要点 (エラーの 1 行目)。全件の実行でだけ落ちる試験を、あとで調べられるように残す (#1627)
+    const first = firstErrorLine(e.failed.errorMessage);
+    if (first) console.log(`      ↳ ${first}`);
   }
   const summary = {
     traced: evaluations.filter((e) => e.verdict === "traced").length,

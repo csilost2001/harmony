@@ -209,4 +209,15 @@ describe("addColumn — id は、すでにあるカラムと重ならない", ()
     expect(addColumn(t, { id: "col-99" as never }).id).toBe("col-99");
     expect(new Set(t.columns.map((c) => c.id)).size).toBe(4);
   });
+  it("nextColumnIds は、更新の前に決めた ID が addColumn の振る ID と同じになり、複数でも重ならない (#1627)", async () => {
+    const { addColumn, nextColumnIds } = await import("./tableStore");
+    const t = mk(["col-01", "col-03"]);
+    const [pre] = nextColumnIds(t.columns);
+    expect(pre).toBe("col-04");
+    expect(addColumn(t, { id: pre as never }).id).toBe(pre);
+    const many = nextColumnIds(t.columns, 3);
+    expect(many).toEqual(["col-05", "col-06", "col-07"]);
+    const t2 = mk(["col-01", "col-03"]);
+    expect(nextColumnIds(t2.columns, 2)).toEqual(["col-04", "col-05"]);
+  });
 });
