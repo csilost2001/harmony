@@ -42,8 +42,8 @@
       "length": 20,
       "notNull": true,
       "defaultValue": "'active'",
-      "comment": "active: 使用中 (いまの値は active だけ)",
-      "description": "注文確定フロー (S-3) では status を変えず、カート明細を削除して空にする。以前は 'ordered' に変えていたが、customer_id の一意制約と次のカート追加 (INSERT) が衝突するため廃した (#1623)。状態を足す余地として列は残す。"
+      "comment": "active: 使用中 (いまは active だけを取る。将来の状態を足す余地として列を残す)",
+      "description": "注文確定フロー (S-3) では status を変えず、カート明細を削除して空にする。以前は 'ordered' に変えていたが、customer_id の一意制約と次のカート追加 (INSERT) が衝突するため廃した (#1623)。値は active だけになったが、列は残す: カート追加 (cart-add)・カート集計 (cart-summary)・注文確定 (order-confirm) の処理とそれを呼ぶ画面が status = 'active' でカートを読むため、また将来の状態 (例: 放置カートの保留) を足す余地とするため。"
     },
     {
       "id": "col-created-at",
@@ -81,7 +81,7 @@
       "kind": "check",
       "physicalName": "chk_carts_status",
       "expression": "status IN ('active')",
-      "description": "カートステータス値制約"
+      "description": "カートステータス値制約。いまは active だけを許す (注文確定でも状態を変えないため。#1623)。列を読む処理 (cart-add / cart-summary / order-confirm) が status = 'active' で絞るので列と制約は残し、将来の状態を足すときはこの式に値を加える。"
     },
     {
       "id": "fk-customer",
