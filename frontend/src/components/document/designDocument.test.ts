@@ -25,7 +25,7 @@ describe("deriveCrud (retail 実データ)", () => {
   it("DB アクセスの操作から CRUD を導出する (UPSERT=C+U、在庫減算=U)", () => {
     expect(cell("cart-add", "cart-item")).toEqual(["C", "R", "U"]);
     expect(cell("order-confirm", "cart-item")).toEqual(["D"]);
-    expect(cell("order-confirm", "inventory-by-store")).toEqual(["U"]);
+    expect(cell("order-confirm", "inventory-by-store")).toEqual(["R", "U"]);
     expect(cell("order-confirm", "order")).toEqual(["C", "R"]);
   });
 

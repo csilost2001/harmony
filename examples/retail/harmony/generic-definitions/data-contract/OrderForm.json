@@ -8,35 +8,48 @@
     "ProcessFlow 注文確定処理の入力契約として機能する",
     "在庫引当・与信・配送指示の各 step に必要な最小情報を持つ"
   ],
-  "targets": ["backend", "frontend"],
+  "targets": [
+    "backend",
+    "frontend"
+  ],
   "fields": [
     {
       "name": "customerId",
       "type": "string",
-      "constraints": ["必須", "UUID 形式"],
+      "constraints": [
+        "必須",
+        "UUID 形式"
+      ],
       "description": "注文者の顧客 ID。session から自動補完される想定。"
     },
     {
       "name": "items",
       "type": "OrderLineItem[]",
-      "constraints": ["最低 1 件", "最大 50 件"],
+      "constraints": [
+        "最低 1 件",
+        "最大 50 件"
+      ],
       "description": "注文明細。商品コード / 数量 / 単価を含む。"
     },
     {
       "name": "shippingAddressId",
       "type": "string",
-      "constraints": ["必須"],
+      "constraints": [
+        "必須"
+      ],
       "description": "配送先住所 ID。customer.addresses から選択。"
     },
     {
       "name": "paymentMethod",
       "type": "string",
-      "constraints": ["enum: credit / bank-transfer / cod"],
+      "constraints": [
+        "enum: credit / bank-transfer / cod"
+      ],
       "description": "決済手段。"
     }
   ],
   "constraints": [
     "shippingAddressId は customerId の所有する住所 ID であること",
-    "items の合計金額が顧客の与信枠を超えないこと (検証は OrderValidator が担当)"
+    "items の合計金額が顧客の与信枠を超えないこと (OrderValidator で検証する想定。retail の見本には与信枠のデータが無く、検証しない)"
   ]
 }

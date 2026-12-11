@@ -3,7 +3,7 @@
   "id": "cart",
   "uuid": "a32e1a09-bcbc-467f-86b0-983cd7ee61c6",
   "name": "カート",
-  "description": "顧客のショッピングカートを管理するトランザクションテーブル。顧客 1:1 設計 (customer_id UNIQUE) で、複数回の注文確定後はカートをクリアして再利用する。カート明細は cart_items で管理。",
+  "description": "顧客のショッピングカートを管理するトランザクションテーブル。顧客 1:1 設計 (customer_id UNIQUE) で、注文確定 (S-3) では行を active のまま残して明細 (cart_items) だけを消し、次の注文で同じ行を再利用する。カート明細は cart_items で管理。",
   "maturity": "committed",
   "createdAt": "2026-05-02T00:00:00.000Z",
   "updatedAt": "2026-05-02T00:00:00.000Z",
@@ -31,7 +31,7 @@
       "notNull": true,
       "unique": true,
       "comment": "FK → customers.id。1 顧客につき 1 カート",
-      "description": "顧客 1:1 制約。カート追加 (S-2) で顧客認証後に参照し、存在しなければ INSERT する。"
+      "description": "顧客 1:1 制約。カート追加 (S-2) で顧客認証後に参照し、存在しなければ INSERT する。注文確定ではこの行を消さず status も変えないので、一意キーと衝突しない (#1623)。"
     },
     {
       "id": "col-status",
@@ -42,8 +42,8 @@
       "length": 20,
       "notNull": true,
       "defaultValue": "'active'",
-      "comment": "active: 使用中 / ordered: 注文済みでクリア待ち",
-      "description": "注文確定フロー (S-3) で 'ordered' に変更し、カート明細を削除してクリアする。"
+      "comment": "active: 使用中 (いまの値は active だけ)",
+      "description": "注文確定フロー (S-3) では status を変えず、カート明細を削除して空にする。以前は 'ordered' に変えていたが、customer_id の一意制約と次のカート追加 (INSERT) が衝突するため廃した (#1623)。状態を足す余地として列は残す。"
     },
     {
       "id": "col-created-at",
@@ -80,7 +80,7 @@
       "id": "chk-status",
       "kind": "check",
       "physicalName": "chk_carts_status",
-      "expression": "status IN ('active', 'ordered')",
+      "expression": "status IN ('active')",
       "description": "カートステータス値制約"
     },
     {
