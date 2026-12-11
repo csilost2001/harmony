@@ -12,7 +12,7 @@ npm run export:kanban -- <workspace-dir> --plan                          # 材�
 
 | 書き出すファイル | 中身 | 直してよいか |
 |---|---|---|
-| `Kanban.tsx` | 部品 (`'use client'`)。列・カード・引いて落とす・「移す先」の選択・失敗の知らせ・カードのリンク・読むだけのカード・携帯の幅の並べ方 | 直さない (雛形 [kanban/Kanban.tsx](kanban/Kanban.tsx) の写し) |
+| `Kanban.tsx` | 部品 (`'use client'`)。列・カード・引いて落とす・「移す先」の選択・失敗の知らせ・カードのリンク・読むだけのカード・携帯の幅の並べ方 (タブを含む)・見た目の差し替え口 (CSS 変数・描く関数・印) | 直さない (雛形 [kanban/Kanban.tsx](kanban/Kanban.tsx) の写し) |
 | `kanban-model.ts` | 判定 (列のまとめ・落とせる列・呼び出しの組み立て・読むだけか・カードのリンクの href) | 直さない (雛形 [kanban/kanban-model.ts](kanban/kanban-model.ts) の写し) |
 | `<ビュー定義の id>.kanban.ts` | 設定 `export const <camelCase の id>Config: KanbanConfig` (列・状態の呼び名・人が引いて動かせる動きと呼び先・携帯の幅の並べ方・カードのリンク・読むだけの条件) | 直さない (設計を直して書き出し直す) |
 
@@ -45,8 +45,75 @@ export function BoardScreen() {
 ```
 
 - 認証の見出し (トークンなど) が要る口なら、`fetcher` に、見出しを付けて `fetch` を呼ぶ関数を渡す (部品は直さない)
+- 見た目を変えるときも部品は直さない。CSS 変数・描く関数・印で変える (下の「見た目の差し替え」)
 - 行には、カードのリンクの引数の列 (`cardLink.args[].column`) と読むだけの条件の列 (`readOnlyWhen.column`) も入れる (ビュー定義の `columns[].name` の名前で)。無いと、リンクにならない (省けない引数の値が空) / 読むだけにならない
 - 並び順は一覧の問い合わせの順 (ビュー定義の `sortDefaults` は問い合わせの `ORDER BY` に写す)
+
+## 見た目の差し替え (#1691)
+
+部品は写すだけで直さないので、見た目は **CSS 変数** と **props の描く関数** で変える。
+
+### CSS 変数
+
+色・角丸・影は、既定の値つきの Tailwind の任意値 (例 `bg-[color:var(--kanban-lane-bg,#f3f4f6)]`) で書いてある。生成先が変数を決めれば差し替わり、決めなければ下の既定の値 (今の見た目) になる。変数は、部品を包む要素か `:root` に書く (CSS の継承で届く)。
+
+| 変数 | 役 | 既定の値 |
+|---|---|---|
+| `--kanban-lane-bg` | 面: 列の面 (と、選んでいないタブ) | `#f3f4f6` |
+| `--kanban-card-bg` | 面: カードの面 (と、選んだタブ) | `#ffffff` |
+| `--kanban-text` | 文字: 列の見出し・タブ | `#374151` |
+| `--kanban-card-text` | 文字: カードの文字 | `inherit` (親の文字の色) |
+| `--kanban-muted` | 薄い文字: 列の件数・錠の印 | `#4b5563` |
+| `--kanban-border` | 線: カードの枠 | `#e5e7eb` |
+| `--kanban-control-border` | 線: 「移す先」の選択の枠 | `#d1d5db` |
+| `--kanban-accent` | 強調: フォーカスの輪・選んだタブの輪 | `#3b82f6` |
+| `--kanban-alert-bg` / `--kanban-alert-border` / `--kanban-alert-text` | 知らせ (動かせなかった・読み直せなかった) | `#fffbeb` / `#fcd34d` / `#78350f` |
+| `--kanban-tone-<tone>-bg` / `--kanban-tone-<tone>-text` | 状態ごとの色: 印 (`badges` の `tone`) とまとめた列の状態の呼び名 (`neutral`)。`<tone>` は `neutral`・`info`・`success`・`warning`・`danger` | neutral `#e5e7eb`/`#374151`・info `#dbeafe`/`#1e40af`・success `#dcfce7`/`#166534`・warning `#fef3c7`/`#92400e`・danger `#fee2e2`/`#991b1b` |
+| `--kanban-radius` | 角丸: カード・印・「移す先」・知らせ・タブ | `0.25rem` |
+| `--kanban-lane-radius` | 角丸: 列 | `0.5rem` |
+| `--kanban-card-shadow` | 影: カード・選んだタブ (`box-shadow` の値) | `0 1px 2px 0 rgb(0 0 0 / 0.05)` |
+
+```css
+/* 例: 明るい面の見た目 (生成先の globals.css) */
+.board-theme {
+  --kanban-lane-bg: #f6f7fb;
+  --kanban-card-bg: #ffffff;
+  --kanban-text: #1f2937;
+  --kanban-border: #e3e6ee;
+  --kanban-accent: #4f46e5;
+  --kanban-radius: 0.75rem;
+  --kanban-lane-radius: 1rem;
+  --kanban-card-shadow: 0 1px 3px rgb(15 23 42 / 0.08);
+}
+```
+
+- 既定の値の文字と面の組は、コントラスト 4.5:1 以上 (薄い文字 `--kanban-muted` は、列の面の上の件数で 4.5 に足りるよう `#4b5563`)。変数を変えるときも、文字と面の組を 4.5:1 以上にする
+- 選ばなかった案: 役の名前のクラス (`bg-surface` など) — 生成先の `tailwind.config` に色を足さないと何も出ないので、写すだけでは動かない。任意値の変数なら、Tailwind 3 の既定の設定のままで出る (型の印 `color:` を付けて、色として読ませる)
+
+### 描く関数と印 (props)
+
+| props | 形 | 描くもの |
+|---|---|---|
+| `renderCard` | `(row, ctx: KanbanCardContext) => ReactNode` | カードの中身。`ctx` は `lane`・`state`・`stateLabel`・`columns` (設定のカードの列)・`readOnly`・`moving`・`href`・`targets` (落とせる列)。渡さなければ、設定の列を 1 行ずつと、まとめた列の状態の呼び名 |
+| `renderColumnHeader` | `(lane, ctx: KanbanColumnHeaderContext) => ReactNode` | 列の見出し (`h3`) の中身。`ctx` は `count`・`rows`。渡さなければ、列の名前と件数 |
+| `badges` | `(row) => KanbanBadge[]` (`{ label, tone? }`) | カードの印。中身の下に並べる (`renderCard` を渡したときも)。`tone` は上の状態ごとの色 (省くと `neutral`) |
+
+- **引く・落とす・「移す先」・読むだけ (錠の印・引けない)・カードのリンク・列の名付け (`h3` と `aria-labelledby`) は部品の側に残る**。描く関数は中身だけを描く。カードのリンクがあるとき、中身はリンク (`a`) の中に入るので、描く関数の中にリンクやボタンを入れない (入れ子の操作部品になる)
+- 設計データ (スキーマ) には入れない。関数は設計データで表せず、見た目は生成先の決めごとなので
+
+```tsx
+<Kanban config={boardKanbanConfig} rows={rows} reload={load}
+  badges={(row) => (row.priority === 1 ? [{ label: '急ぎ', tone: 'danger' }] : [])}
+  renderCard={(row, ctx) => (
+    <>
+      <div className="text-xs text-[color:var(--kanban-muted,#4b5563)]">#{String(row.number)}</div>
+      <div className="font-medium">{String(row.title)}</div>
+      {ctx.lane.states.length > 1 && <div className="text-xs">{ctx.stateLabel}</div>}
+    </>
+  )}
+  renderColumnHeader={(lane, ctx) => <><span>{lane.label}</span><span className="text-xs">{ctx.count}</span></>}
+/>
+```
 
 ## 振る舞い (部品が持つ。生成のコードに書き足さない)
 
@@ -61,8 +128,8 @@ export function BoardScreen() {
 | 409 (`code` が `TRANSITION_GUARD_FAILED`) | 仮の状態を消し、「条件に合わないので動かせません: <本文の message>」と出す (読み直さない) |
 | ほかの 409 | 仮の状態を消し、「ほかの人か処理に先に動かされました。読み直しました」と出して `reload()` |
 | ほかの失敗 | 仮の状態を消し、「動かせませんでした (<状態の番号>): <本文の message>」と出す (読み直さない) |
-| 幅 (`narrowLayout`) | `stack` (既定): 携帯の幅では列を縦に並べる (`flex-col`)、`md` 以上で横 (`md:flex-row`、はみ出す分は横に送る)。`scroll`: 携帯の幅でも列を横に並べ (`flex-row`)、スナップ付き (`snap-x snap-mandatory`、列は `snap-start`・幅 85%。md 以上はスナップなし `md:snap-none`) で横に送る |
-| 押すもの | 「移す先」の選択とカードのリンクの面は、`narrowLayout` に依らず、いつも 44px (`min-h-11`) 以上 |
+| 幅 (`narrowLayout`) | `stack` (既定): 携帯の幅では列を縦に並べる (`flex-col`)、`md` 以上で横 (`md:flex-row`、はみ出す分は横に送る)。`scroll`: 携帯の幅でも列を横に並べ (`flex-row`)、スナップ付き (`snap-x snap-mandatory`、列は `snap-start`・幅 85%。md 以上はスナップなし `md:snap-none`) で横に送る。`tabs` (#1691): 携帯の幅では列の名前のタブ (件数つき) を `role="tablist"` (名前「列」) で並べ、選んだ列だけを出す (ほかの列は `hidden md:flex`)。最初は先頭の列。タブは押すか、矢印キー (左右。端から反対の端へ回る)・`Home`・`End` で移り、フォーカスも移る (選んだタブだけ `tabindex="0"`)。タブの `aria-controls` は列の `section`。md 以上はタブを隠し (`md:hidden`)、`stack` と同じに横に並べる |
+| 押すもの | 「移す先」の選択・カードのリンクの面・タブは、`narrowLayout` に依らず、いつも 44px (`min-h-11`。タブは `min-w-11` も) 以上 |
 | カードのリンク (`cardLink`) | カードの文字をまとめた `next/link` の `Link` (`href`) を付け (basePath を守り、ページを読み直さずに遷移する。行のリンクの `<Link href>` と同じ)、リンクの面をカード全体に広げる (`after:absolute after:inset-0`。「移す先」は `z-10` でリンクの外・上)。href は行の値で画面の path の `:名前` を埋め (`encodeURIComponent`)、path に無い引数は `?名前=値`。省ける `:名前?` が空なら前の `/` ごと消す。道の区切りの途中の `:名前` (`item-:名前`) も埋める (shared の `buildScreenHref` と同じ解釈)。省けない引数の値が空の行・値が物 (オブジェクト・Date・配列) の行はリンクにしない (描画は止めない)。リンクにも「読むだけ」(`sr-only`) を添える。リンクは既定のドラッグにしない (`draggable="false"`。引くのはカード) |
 | 読むだけのカード (`readOnlyWhen`) | `values` が無ければ列の値が真 (JavaScript の truthy。偽は 空の文字・0・false・null・undefined)、あればそのどれかと厳密に等しい行。引けない (`draggable="false"`)・「移す先」を出さない・落としても呼ばない・錠の印 (`role="img"` `aria-label="読むだけ (動かせません)"`)・`data-read-only="true"`。リンクは付く。見た目の決まりで、守りは呼び先の処理フロー |
 

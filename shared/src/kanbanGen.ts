@@ -10,7 +10,7 @@
  * - カードのリンク (cardLink。#1684): カード全体を行き先の画面へのリンクにする。画面の path の `:名前` を、params か同じ名前の列で埋める。
  *   材料には、解いた道 (`:名前` / `:名前?` の形にそろえたもの) と、引数 → 列の対応を出す
  * - 読むだけのカード (readOnlyWhen。#1684): 列の値が真 (JavaScript の truthy)、values があればそのどれかと等しいカード
- * - 携帯の幅の並べ方 (narrowLayout。#1684): stack (既定) / scroll
+ * - 携帯の幅の並べ方 (narrowLayout。#1684・#1691): stack (既定) / scroll / tabs
  *
  * 純粋関数で、書き込まない。書き出しは scripts/export-kanban.mjs (npm run export:kanban)。
  * 仕様: docs/spec/view-definition.md「カンバン」/ ai-skills/generate-code/templates/frontend/react-tailwind-next/KANBAN.md
@@ -84,9 +84,13 @@ export interface KanbanPlan {
   /** 読むだけのカードの条件。無ければ (または誤りがあれば) null */
   readOnlyWhen: KanbanReadOnlyPlan | null;
   /** 携帯の幅での列の並べ方 (既定 stack) */
-  narrowLayout: "stack" | "scroll";
+  narrowLayout: KanbanNarrowLayout;
   problems: KanbanProblem[];
 }
+
+/** 携帯の幅 (md 未満) での列の並べ方 (#1684・#1691)。stack = 縦に積む / scroll = 横に並べて送る / tabs = 列の名前のタブで 1 列ずつ */
+export const KANBAN_NARROW_LAYOUTS = ["stack", "scroll", "tabs"] as const;
+export type KanbanNarrowLayout = (typeof KANBAN_NARROW_LAYOUTS)[number];
 
 type View = NonNullable<DesignDocInput["viewDefinitions"]>[number];
 type Action = DocFlow["actions"][number];
@@ -119,8 +123,9 @@ export function buildKanbanPlan(input: DesignDocInput, view: View): KanbanPlan |
   const cardLink = resolveCardLink(input, k, colNames, err, warn, info);
   const readOnlyWhen = resolveReadOnlyWhen(k, colNames, groupBy, err, warn);
   const nl = k.narrowLayout;
-  if (nl !== undefined && nl !== "stack" && nl !== "scroll") err(`narrowLayout「${String(nl)}」は使えません (stack か scroll)`);
-  const narrowLayout: "stack" | "scroll" = nl === "scroll" ? "scroll" : "stack";
+  const isLayout = (v: unknown): v is KanbanNarrowLayout => (KANBAN_NARROW_LAYOUTS as readonly unknown[]).includes(v);
+  if (nl !== undefined && !isLayout(nl)) err(`narrowLayout「${String(nl)}」は使えません (${KANBAN_NARROW_LAYOUTS.join("・")} のどれか)`);
+  const narrowLayout: KanbanNarrowLayout = isLayout(nl) ? nl : "stack";
 
   const sm = (input.genericDefinitions ?? []).find((g) => g.kind === "state-machine" && g.name === smName);
   const plan: KanbanPlan = {

@@ -487,7 +487,7 @@ describe("携帯の幅で列を 1 つずつ切り替える (narrowLayout: tabs�
     const tablist = screen.getByRole("tablist", { name: "列" });
     expect(tablist.className).toMatch(/(^|\s)md:hidden(\s|$)/);
     const tabs = within(tablist).getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(boardKanbanConfig.lanes.map((l) => `${l.label}${groupRows(boardKanbanConfig, rows()).get(l.id)!.length}`));
+    expect(tabs.map((t) => t.textContent)).toEqual(boardKanbanConfig.lanes.map((l) => `${l.label}${groupRows(boardKanbanConfig, rows()).get(l.id)!.length} 件`));
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     expect(tabs[0]).toHaveAttribute("tabindex", "0");
     expect(tabs[1]).toHaveAttribute("aria-selected", "false");

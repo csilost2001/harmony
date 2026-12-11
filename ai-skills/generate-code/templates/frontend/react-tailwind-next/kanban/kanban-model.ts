@@ -2,7 +2,7 @@
  * カンバンの判定 (Harmony の生成の雛形。KANBAN.md。そのまま写す。手で直さない)。
  * 列 (lanes) は状態をまとめた見出し。カードを別の列へ落とすと、設定の moves から (元の状態, 落とす列) の動きを引き、その呼び先を呼ぶ。
  * moves に無い動き (人が起こせない遷移・行けない先) は落とせない。
- * カードのリンク (cardLink)・読むだけのカード (readOnlyWhen)・携帯の幅の並べ方 (narrowLayout) もここで決める (#1684)。
+ * カードのリンク (cardLink)・読むだけのカード (readOnlyWhen)・携帯の幅の並べ方 (narrowLayout。tabs は #1691) もここで決める (#1684)。
  */
 
 export type KanbanRow = Record<string, unknown>;
@@ -49,8 +49,8 @@ export interface KanbanConfig {
   keyColumn: string;
   /** 版の列 (楽観ロック)。null なら版を使わない */
   versionColumn: string | null;
-  /** 携帯の幅 (md 未満) での列の並べ方。stack = 縦に積む / scroll = 横に並べ、スナップ付きで横に送る */
-  narrowLayout: 'stack' | 'scroll';
+  /** 携帯の幅 (md 未満) での列の並べ方。stack = 縦に積む / scroll = 横に並べ、スナップ付きで横に送る / tabs = 列の名前のタブで 1 列ずつ切り替える */
+  narrowLayout: KanbanNarrowLayout;
   /** カード全体を、その画面へのリンクにする。無ければリンクにしない */
   cardLink?: KanbanCardLink;
   /** 読むだけのカード (引けない・「移す先」が無い)。無ければ、すべて動かせる */
@@ -59,9 +59,18 @@ export interface KanbanConfig {
   cardColumns: Array<{ name: string; label: string }>;
   /** 状態の呼び名 */
   stateLabels: Record<string, string>;
-  lanes: Array<{ id: string; label: string; states: string[] }>;
+  lanes: KanbanLane[];
   moves: KanbanMove[];
 }
+
+/** 列。states の状態のカードを 1 列にまとめる */
+export interface KanbanLane {
+  id: string;
+  label: string;
+  states: string[];
+}
+
+export type KanbanNarrowLayout = 'stack' | 'scroll' | 'tabs';
 
 export interface KanbanRequest {
   method: string;

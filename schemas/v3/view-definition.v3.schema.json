@@ -124,9 +124,9 @@
         },
         "narrowLayout": {
           "type": "string",
-          "enum": ["stack", "scroll"],
+          "enum": ["stack", "scroll", "tabs"],
           "default": "stack",
-          "description": "携帯の幅 (md 未満) での列の並べ方 (#1684)。stack = 列を縦に積む (既定)。scroll = 列を横に並べ、スナップ付きで横に送る。押すもの (「移す先」・カードのリンク) は、どちらでも 44px 以上。"
+          "description": "携帯の幅 (md 未満) での列の並べ方 (#1684・#1691)。stack = 列を縦に積む (既定)。scroll = 列を横に並べ、スナップ付きで横に送る。tabs = 列の名前のタブ (件数つき) を並べ、選んだ列だけを出す (md 以上は stack と同じ)。押すもの (「移す先」・カードのリンク・タブ) は、どれでも 44px 以上。"
         },
         "moveAction": {
           "type": "object",
