@@ -89,7 +89,11 @@ Spring `@Transactional` / EF Core `TransactionScopeOption` 由来。既存 TX �
 
 - **設計の点検** (`designer__check_design`。[design-check.md](design-check.md)):
   - **error**: `mandatory` の処理を、`commonProcess` で取引の外から呼んでいる。「取引の中」とは、呼ぶ工程が `transactionScope` の `steps[]` の中 (入れ子の分岐・繰り返しの中も含む) にあるか、呼び元のアクション自身も `mandatory` のとき。`onCommit`・`onRollback` の中は、取引の外。呼ぶ先の処理フローのアクションが複数あるときは、すべて `mandatory` のときだけ数える (どのアクションを呼ぶかは `commonProcess` からは決まらない)
-  - **warning**: 取引の中で呼ぶ共通処理 (その中でさらに呼ぶ共通処理もたどる) が、`externalSystem` を含む。DB の取引に外部の呼び出しは巻き込めず (§2.5)、外部が遅いと取引が長くなり、取引が戻っても外部の結果は戻らない。呼ぶ先の `onCommit`・`onRollback` の中の外部呼び出しと、`fireAndForget: true` の外部呼び出しは、取引の外で動くので除く。文言には、呼ぶ先の処理フローと外部呼び出しの工程が入る
+  - **warning**: 取引の中で呼ぶ共通処理 (その中でさらに呼ぶ共通処理もたどる) が、`externalSystem` を含む。DB の取引に外部の呼び出しは巻き込めず (§2.5)、外部が遅いと取引が長くなり、取引が戻っても外部の結果は戻らない。呼ぶ先の `onCommit`・`onRollback` の中の外部呼び出しと、`fireAndForget: true` の外部呼び出しは、取引の外で動くので除く。文言には、呼ぶ先の処理フローと外部呼び出しの工程が入る。補足:
+    - **対象は `externalSystem` だけ** (`aiCall`・`eventPublish` など、ほかの外へ出る工程は見ない)
+    - **呼ぶ先のアクションが複数あるときは、どのアクションに外部呼び出しがあっても出す** (error は、すべてのアクションが `mandatory` のときだけ。warning は、取引の中で外部を呼ぶ可能性があれば知らせる側に倒す)
+    - **呼ぶ先の `onCommit`・`onRollback` の下に、さらに `transactionScope` を書くと、その取引の中の外部呼び出しは対象になる** (そこは新しい取引の中なので)
+  - **指摘しないもの**: `mandatory` を、画面の起動や HTTP の入口 (`httpRoute` を持つ) のアクションに付けても指摘しない。呼ばれ方は設計から決まらない場合があり (入口を、別の処理の取引の中から呼ぶ作りもある)、`mandatory` が実際に働くのは `commonProcess` で呼ばれるときだけなので
 - **画面**: 処理フローの編集で、アクションの設定の「取引の中でだけ呼ばれる」(チェック) を選ぶ
 - **生成**: [ai-skills/generate-code/SKILL.md](../../ai-skills/generate-code/SKILL.md) の「commonProcess と取引」。呼ぶ先を呼び元の取引の中で同じ接続で動かし、`mandatory` の処理は取引が無ければ例外にする
 - **選ばなかった案**: `propagation` と同じ列挙 (`REQUIRED` など) をアクションに持たせる。アクションの取引の入り方は `transactionScope` の `propagation` で既に書けるので、足りないのは「取引の外から呼ぶと誤り」という 1 つの約束だけ。列挙にすると、同じ概念の表現が 2 か所になる。値が `mandatory` だけの理由は、これが取引の有無を呼び元に要求する唯一の約束だから (必要になれば、列挙の値を足す)

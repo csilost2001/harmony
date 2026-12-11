@@ -1,6 +1,7 @@
 // Phase-2 (#1145): StepCard.tsx の `step.kind === "compute"` body を抽出。
 
-import { fromEditorText, toEditorText } from "@harmony/shared";
+import { fromEditorTextAs, toEditorText } from "@harmony/shared";
+import { useMultilineForm } from "../../../../hooks/useMultilineForm";
 import type { ComputeStep } from "../../../../types/v3";
 import { ConvCompletionInput } from "../../../common/ConvCompletionInput";
 import { ReferenceCompletionTextarea } from "../../../common/ReferenceCompletionTextarea";
@@ -21,6 +22,8 @@ export function ComputeStepCardBody({
   conventions,
   group,
 }: ComputeStepCardBodyProps) {
+  // 行の配列・改行を含む文字列は複数行の欄で見せ、空にしたあとも、書かれた形を保つ (#1686)
+  const { form, area } = useMultilineForm(step.id, step.expression);
   return (
     <div className="row g-2 mb-2" data-field-path="expression">
       <div className="col-12">
@@ -28,12 +31,12 @@ export function ComputeStepCardBody({
           <i className="bi bi-calculator me-1" />
           代入式 (expression)
         </label>
-        {Array.isArray(step.expression) ? (
-          // 行の配列で書かれた式は、改行を保てる複数行の欄で見せ・直す (書かれた形を保つ。#1686)
+        {area ? (
+          // 改行を保てる複数行の欄で見せ・直す
           <ReferenceCompletionTextarea
             className="form-control form-control-sm"
             value={toEditorText(step.expression)}
-            onValueChange={(v) => onChange({ expression: fromEditorText(step.expression, v) ?? "" })}
+            onValueChange={(v) => onChange({ expression: fromEditorTextAs(form, v) ?? "" })}
             onCommit={onCommit}
             resolvers={EXPRESSION_RESOLVERS}
             ctx={expressionCtx({ conventions: conventions ?? null, flow: group, stepId: step.id })}
@@ -45,7 +48,7 @@ export function ComputeStepCardBody({
           <ConvCompletionInput
             className="form-control form-control-sm"
             value={toEditorText(step.expression)}
-            onValueChange={(v) => onChange({ expression: fromEditorText(step.expression, v) ?? "" })}
+            onValueChange={(v) => onChange({ expression: fromEditorTextAs(form, v) ?? "" })}
             onCommit={onCommit}
             conventions={conventions ?? null}
             flow={group}

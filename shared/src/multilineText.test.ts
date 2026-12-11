@@ -2,7 +2,7 @@
  * 長い文を行の配列でも書ける (MultilineText。#1686): 配列は "\n" でつないだ 1 つの文字列と同じ。
  */
 import { describe, expect, it } from "vitest";
-import { formOf, fromEditorText, fromEditorTextAs, isMultilineText, mapMultilineText, textOf, textOrEmpty, toEditorText } from "./multilineText.js";
+import { formOf, fromEditorText, fromEditorTextAs, isMultilineText, textOf, textOrEmpty, toEditorText } from "./multilineText.js";
 
 describe("textOf", () => {
   it("文字列はそのまま返す", () => { expect(textOf("SELECT 1")).toBe("SELECT 1"); });
@@ -31,15 +31,6 @@ describe("textOrEmpty / isMultilineText", () => {
     expect(isMultilineText([])).toBe(false);
     expect(isMultilineText(["x", 2])).toBe(false);
     expect(isMultilineText(undefined)).toBe(false);
-  });
-});
-
-describe("mapMultilineText (書かれた形を保って変換する)", () => {
-  it("文字列は文字列のまま・配列は行ごとに変換して配列のまま", () => {
-    const up = (s: string) => s.toUpperCase();
-    expect(mapMultilineText("a b", up)).toBe("A B");
-    expect(mapMultilineText(["a", "b"], up)).toEqual(["A", "B"]);
-    expect(mapMultilineText(undefined, up)).toBeUndefined();
   });
 });
 

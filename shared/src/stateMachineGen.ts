@@ -267,8 +267,9 @@ function emit(n: Node, top = false): string {
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
-/** 文字列として読む。sql は行の配列でも書けるので、textOrEmpty を通す (#1686) */
-const str = (v: unknown): string => textOrEmpty(v);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+/** sql は行の配列でも書けるので、sql だけ textOrEmpty で読む (#1686) */
+const sqlOf = (s: unknown): string => textOrEmpty((s as Rec).sql);
 
 /** 式が読む列の値の種類 (生成のコードが、行の値をそろえてから式に渡す。#1677 の M3) */
 export type GuardColumnKind = "integer" | "number" | "boolean" | "datetime" | "string";
@@ -404,7 +405,7 @@ function setValueOf(sql: string, table: string, column: string): ToValue | null 
  */
 function findToValue(action: DocFlow["actions"][number], table: string, column: string): (ToValue & { many?: string[] }) | null {
   const found: ToValue[] = [];
-  forEachMainStep((action as { steps?: FlowStep[] }).steps, (s) => { const v = setValueOf(str((s as Rec).sql), table, column); if (v) found.push(v); });
+  forEachMainStep((action as { steps?: FlowStep[] }).steps, (s) => { const v = setValueOf(sqlOf(s), table, column); if (v) found.push(v); });
   if (!found.length) return null;
   const key = (v: ToValue) => v.input !== undefined ? `@inputs.${v.input}` : v.literal !== undefined ? v.literal : "(式)";
   const distinct = [...new Set(found.map(key))];
@@ -419,7 +420,7 @@ function writesBeforeStateUpdate(action: DocFlow["actions"][number], table: stri
   let done = false, hit: { step: string; cols: string[]; same: boolean } | null = null;
   forEachMainStep((action as { steps?: FlowStep[] }).steps, (s) => {
     if (done || hit) return;
-    const sql = str((s as Rec).sql);
+    const sql = sqlOf(s);
     const w = cols.filter((c) => setValueOf(sql, table, c));
     const isState = !!setValueOf(sql, table, stateCol);
     if (w.length) hit = { step: str((s as Rec).id), cols: w, same: isState };
@@ -456,7 +457,7 @@ function isSideEffect(s: FlowStep): boolean {
   const r = s as Rec;
   if (SIDE_EFFECT_KINDS.has(str(r.kind))) return true;
   if (r.kind !== "dbAccess") return false;
-  const op = str(r.operation).toUpperCase() || (/^\s*(\w+)/.exec(str(r.sql))?.[1] ?? "").toUpperCase();
+  const op = str(r.operation).toUpperCase() || (/^\s*(\w+)/.exec(textOrEmpty(r.sql))?.[1] ?? "").toUpperCase();
   return op !== "" && op !== "SELECT" && op !== "LOCK"; // LOCK は行の鍵で、外へ残らない
 }
 
@@ -472,7 +473,7 @@ function firstSideEffect(action: DocFlow["actions"][number]): { top: string; ste
 
 /** 状態のカラムを変える UPDATE の工程が、最初の副作用か (先の判定が要らない) */
 function isStateUpdate(s: FlowStep, table: string, column: string): boolean {
-  const sql = str((s as Rec).sql);
+  const sql = sqlOf(s);
   return new RegExp(`\\bUPDATE\\s+${escapeRe(table)}\\b[\\s\\S]*?\\bSET\\b[\\s\\S]*?(?:^|[\\s,.])${escapeRe(column)}\\s*=`, "i").test(sql);
 }
 
@@ -597,7 +598,7 @@ export function buildStateMachinePlans(input: DesignDocInput, names?: readonly s
     if (stateTable) for (const f of input.flows) {
       if (linked.has(f.meta.id)) continue;
       let hit = false;
-      for (const ac of f.actions) forEachStep((ac as { steps?: FlowStep[] }).steps, (s) => { if (!hit && setValueOf(str((s as Rec).sql), stateTable.physicalName, stateTable.stateColumn)) hit = true; });
+      for (const ac of f.actions) forEachStep((ac as { steps?: FlowStep[] }).steps, (s) => { if (!hit && setValueOf(sqlOf(s), stateTable.physicalName, stateTable.stateColumn)) hit = true; });
       if (hit) unlinkedFlows.push({ processFlowId: f.meta.id, name: f.meta.name ?? f.meta.id });
     }
     out.push({ name: g.name, stateTable, guards, flowInputs, unlinkedFlows });

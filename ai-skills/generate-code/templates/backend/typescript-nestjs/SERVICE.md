@@ -353,7 +353,8 @@ Harmony spec の TX 表現は `step.kind = "transactionScope"` に一本化さ�
 - アクションが `transaction: "mandatory"` のとき (取引の中でだけ呼ばれる処理) は、`tx` / `manager` を**必須の引数**にし、無ければ例外にする (Spring の `MANDATORY`):
 
 ```typescript
-async logAudit(input: AuditInput, tx?: Prisma.TransactionClient): Promise<void> {
+async logAudit(input: AuditInput, tx: Prisma.TransactionClient): Promise<void> {
+  // 型で必須にしたうえで、型を回避した呼び出し (JS・any) にも備えて、実行時にも確かめる
   if (!tx) throw new Error('logAudit は取引の中でだけ呼べます (transaction: mandatory)');
   await tx.auditLog.create({ data: { ... } });
 }

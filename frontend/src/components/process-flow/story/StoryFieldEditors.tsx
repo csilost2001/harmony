@@ -12,8 +12,7 @@ import { patchStep } from "./storyEdit";
 import { useStoryUi } from "./storyUi";
 
 type Rec = Record<string, unknown>;
-/** 文字列として読む。sql・naturalQuery は行の配列でも書けるので、textOrEmpty を通す (#1686) */
-const str = (v: unknown): string => textOrEmpty(v);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 interface PopProps {
   anchor: HTMLElement | null;
@@ -200,7 +199,7 @@ export function SqlEditor({ anchor, stepId, onClose }: PopProps & { stepId: stri
       patchStep(a.steps, stepId, { sql: fromEditorText(step?.sql, sql) }); });
     onClose();
   };
-  const nq = str(step?.naturalQuery);
+  const nq = textOrEmpty(step?.naturalQuery); // 行の配列でも書ける (#1686)
   return (
     <StoryPopover anchor={anchor} title="SQL" onClose={onClose} width={560}>
       {nq && <p className="pfs-note">やりたいこと (自然な言葉): {nq}</p>}

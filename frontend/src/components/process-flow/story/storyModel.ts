@@ -20,8 +20,9 @@ export type Loose = FlowStep & Record<string, unknown>;
 export const asLoose = (s: Step | FlowStep): Loose => s as unknown as Loose;
 export const asLooseList = (l: readonly (Step | FlowStep)[] | undefined): Loose[] => (Array.isArray(l) ? l : []) as unknown as Loose[];
 
-/** 文字列として読む。sql・naturalQuery・expression は行の配列でも書けるので、textOrEmpty を通す (#1686) */
-const str = (v: unknown): string => textOrEmpty(v);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+/** sql・naturalQuery・expression は行の配列でも書けるので、この 3 欄だけ textOrEmpty で読む (#1686) */
+const ml = textOrEmpty;
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
 
 // ─── 入れ子 ────────────────────────────────────────────
@@ -371,13 +372,13 @@ export function stepChips(step: Loose, ctx: StepChipCtx): Chip[] {
       const t = str(step.tableId);
       chips.push({ text: ctx.flow.tableName(t) ?? (t || "（テーブルを選ぶ）"), tone: t ? "table" : "warn", edit: "table" });
       chips.push({ text: dbOperationLabel(str(step.operation)), tone: "rule", edit: "operation" });
-      const w = sqlWhere(str(step.sql));
+      const w = sqlWhere(ml(step.sql));
       if (w) chips.push({ text: `条件: ${w.length > 48 ? `${w.slice(0, 48)}…` : w}`, tone: "rule", title: w, edit: "sql" });
-      if (!str(step.sql) && str(step.naturalQuery)) chips.push({ text: `SQL はまだ: ${str(step.naturalQuery)}`, tone: "warn", edit: "sql" });
+      if (!ml(step.sql) && ml(step.naturalQuery)) chips.push({ text: `SQL はまだ: ${ml(step.naturalQuery)}`, tone: "warn", edit: "sql" });
       const arc = affectedRowsText(rec(step.affectedRowsCheck));
       if (arc) chips.push({ text: arc, tone: "rule" });
       // 検索の結果が、一覧になりうるとき (1 件に絞る条件がないとき) は、印を出す: 0 件でも「ない」にならず、項目は `[0].列` で読む
-      if (step.operation === "SELECT" && str(step.sql).trim() && str(rec(step.outputBinding).name) && selectShape(str(step.sql), ctx.shapeEnv) === "list") {
+      if (step.operation === "SELECT" && ml(step.sql).trim() && str(rec(step.outputBinding).name) && selectShape(ml(step.sql), ctx.shapeEnv) === "list") {
         chips.push({ text: "結果は一覧", tone: "rule", title: "1 件に絞る条件 (LIMIT 1・集計だけ・主キーや一意の列の一致) がないので、結果は一覧になりえます。一覧なら、0 件でも「ない」にはならず、1 件目は 〜[0].列 で読みます (SQL からの推定。1 件を返す設計なら、気にしなくて構いません)" });
       }
       chips.push(...outputChip(step));
@@ -475,8 +476,8 @@ export function stepChips(step: Loose, ctx: StepChipCtx): Chip[] {
 /** 「実装」の細かさで出す、SQL や式 */
 export function stepCode(step: Loose): string | undefined {
   switch (step.kind) {
-    case "dbAccess": return str(step.sql) || undefined;
-    case "compute": return str(step.expression) || undefined;
+    case "dbAccess": return ml(step.sql) || undefined;
+    case "compute": return ml(step.expression) || undefined;
     case "eventPublish": return str(step.payload) || undefined;
     case "return": return str(step.bodyExpression) || undefined;
     case "setGlobal": return str(step.value) || undefined;

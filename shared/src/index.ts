@@ -134,4 +134,4 @@ export {
   constraintClause,
   autoIncrementType,
 } from "./ddl.js";
-export { type MultilineText, MULTILINE_TEXT_KEYS, isMultilineText, textOf, textOrEmpty, mapMultilineText, toEditorText, fromEditorText } from "./multilineText.js";
+export { type MultilineText, type MultilineForm, MULTILINE_TEXT_KEYS, isMultilineText, textOf, textOrEmpty, formOf, toEditorText, fromEditorText, fromEditorTextAs } from "./multilineText.js";
