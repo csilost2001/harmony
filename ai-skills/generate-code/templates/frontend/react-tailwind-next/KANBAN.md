@@ -12,7 +12,7 @@ npm run export:kanban -- <workspace-dir> --plan                          # 材�
 
 | 書き出すファイル | 中身 | 直してよいか |
 |---|---|---|
-| `Kanban.tsx` | 部品 (`'use client'`)。列・カード・引いて落とす・「移す先」の選択・失敗の知らせ・カードのリンク・読むだけのカード・携帯の幅の並べ方 (タブを含む)・見た目の差し替え口 (CSS 変数・描く関数・印) | 直さない (雛形 [kanban/Kanban.tsx](kanban/Kanban.tsx) の写し) |
+| `Kanban.tsx` | 部品 (`'use client'`)。列・カード・引いて落とす・「移す先」の選択・失敗の知らせ・カードのリンク・読むだけのカード・携帯の幅の並べ方 (タブを含む)・見た目の差し替え口 (CSS 変数・描く関数・印)・カードごとの操作の口 (`renderCardActions`) | 直さない (雛形 [kanban/Kanban.tsx](kanban/Kanban.tsx) の写し) |
 | `kanban-model.ts` | 判定 (列のまとめ・落とせる列・呼び出しの組み立て・読むだけか・カードのリンクの href) | 直さない (雛形 [kanban/kanban-model.ts](kanban/kanban-model.ts) の写し) |
 | `<ビュー定義の id>.kanban.ts` | 設定 `export const <camelCase の id>Config: KanbanConfig` (列・状態の呼び名・人が引いて動かせる動きと呼び先・携帯の幅の並べ方・カードのリンク・読むだけの条件) | 直さない (設計を直して書き出し直す) |
 
@@ -73,6 +73,8 @@ export function BoardScreen() {
 | `--kanban-radius` | 角丸: カード・印・「移す先」・知らせ・タブ | `0.25rem` |
 | `--kanban-lane-radius` | 角丸: 列 | `0.5rem` |
 | `--kanban-card-shadow` | 影: カード・選んだタブ (`box-shadow` の値) | `0 1px 2px 0 rgb(0 0 0 / 0.05)` |
+| `--kanban-actions-top` / `--kanban-actions-right` | 位置: カードごとの操作 (`renderCardActions`) の右上からの距離。読むだけのカードでは、錠の印の分 (`1.5rem`) を右に足す | `0.25rem` / `0.25rem` |
+| `--kanban-actions-space` | 余白: 操作があるカードの右の余白 (中身が操作の下に潜らない。操作が広いときは大きくする) | `3rem` |
 
 ```css
 /* 例: 明るい面の見た目 (生成先の globals.css) */
@@ -98,8 +100,14 @@ export function BoardScreen() {
 | `renderCard` | `(row, ctx: KanbanCardContext) => ReactNode` | カードの中身。`ctx` は `lane`・`state`・`stateLabel`・`columns` (設定のカードの列)・`readOnly`・`moving`・`href`・`targets` (落とせる列)。渡さなければ、設定の列を 1 行ずつと、まとめた列の状態の呼び名 |
 | `renderColumnHeader` | `(lane, ctx: KanbanColumnHeaderContext) => ReactNode` | 列の見出し (`h3`) の中身。`ctx` は `count`・`rows`。渡さなければ、列の名前と件数 |
 | `badges` | `(row) => KanbanBadge[]` (`{ label, tone? }`) | カードの印。中身の下に並べる (`renderCard` を渡したときも)。`tone` は上の状態ごとの色 (省くと `neutral`) |
+| `renderCardActions` (#1696) | `(row, ctx: KanbanCardContext) => ReactNode` | カードごとの操作 (「そのほか (…)」のメニューのボタンなど)。`ctx` は `renderCard` と同じ。カードの枠の中・**リンクの外**に、`data-kanban-card-actions` の要素 (`z-10`。リンクの面より上) で包んで描く。位置は既定で右上 (上の `--kanban-actions-*`。包む要素を `[data-kanban-card-actions]` の CSS で動かしてもよい)。`null` を返したカードには何も足さない。渡さなければ今の描き方 |
 
 - **引く・落とす・「移す先」・読むだけ (錠の印・引けない)・カードのリンク・列の名付け (`h3` と `aria-labelledby`) は部品の側に残る**。描く関数は中身だけを描く。カードのリンクがあるとき、中身はリンク (`a`) の中に入るので、描く関数の中にリンクやボタンを入れない (入れ子の操作部品になる)
+- カードごとの操作 (`renderCardActions`) は:
+  - **読むだけのカード (`ctx.readOnly`)・動かしている途中 (`ctx.moving`) も描く**。使えるか (押せない・出さない) は、渡す関数が `ctx` を見て決める
+  - 操作の中で押しても、リンクは動かない (リンクの外なので `click` が届かない) し、押したまま引いてもカードのドラッグは始まらない (部品が、操作の中で `pointerdown` したときと、`dragstart` の的が操作の中のときに、ドラッグを止める)。`pointerdown` の伝わりは止めない (メニューの「外を押したら閉じる」を壊さない)
+  - Tab の順は リンク → 操作 → 「移す先」 (DOM の順。`tabIndex` を正にしない)
+  - 押すもの (ボタン) は 44px (`min-h-11 min-w-11`) 以上にする。メニューは、生成先の部品 (`<details>` やポップアップ) で作る
 - 設計データ (スキーマ) には入れない。関数は設計データで表せず、見た目は生成先の決めごとなので
 
 ```tsx
@@ -113,6 +121,10 @@ export function BoardScreen() {
     </>
   )}
   renderColumnHeader={(lane, ctx) => <><span>{lane.label}</span><span className="text-xs">{ctx.count}</span></>}
+  renderCardActions={(row, ctx) => (
+    <button type="button" aria-label={`そのほか (${String(row.title)})`} disabled={ctx.readOnly || ctx.moving}
+      onClick={() => openMenu(row)} className="min-h-11 min-w-11 rounded-[var(--kanban-radius,0.25rem)]">…</button>
+  )}
 />
 ```
 
@@ -133,6 +145,7 @@ export function BoardScreen() {
 | 幅 (`narrowLayout`) | `stack` (既定): 携帯の幅では列を縦に並べる (`flex-col`)、`md` 以上で横 (`md:flex-row`、はみ出す分は横に送る)。`scroll`: 携帯の幅でも列を横に並べ (`flex-row`)、スナップ付き (`snap-x snap-mandatory`、列は `snap-start`・幅 85%。md 以上はスナップなし `md:snap-none`) で横に送る。`tabs` (#1691): 携帯の幅では列の名前のタブ (件数つき) を `role="tablist"` (名前「列」) で並べ、選んだ列だけを出す (ほかの列は `hidden md:flex`)。最初は先頭の列。タブは押すか、矢印キー (左右。端から反対の端へ回る)・`Home`・`End` で移り、フォーカスも移る (選んだタブだけ `tabindex="0"`)。タブの `aria-controls` は列の `section` (tabs のときだけ `role="tabpanel"`)。md 以上はタブを隠し (`md:hidden`)、`stack` と同じに横に並べる。見えている列が 1 つなので、**列の間は「移す先」で移すか、カードをタブへ落とす** (落とせる列のタブだけが受ける)。列が 0 個ならタブの並びを出さない。カードの無い列の `tabpanel` は `tabIndex=0` (中にフォーカスの入るものが無いので) |
 | 押すもの | 「移す先」の選択・カードのリンクの面・タブは、`narrowLayout` に依らず、いつも 44px (`min-h-11`。タブは `min-w-11` も) 以上 |
 | カードのリンク (`cardLink`) | カードの文字をまとめた `next/link` の `Link` (`href`) を付け (basePath を守り、ページを読み直さずに遷移する。行のリンクの `<Link href>` と同じ)、リンクの面をカード全体に広げる (`after:absolute after:inset-0`。「移す先」は `z-10` でリンクの外・上)。href は行の値で画面の path の `:名前` を埋め (`encodeURIComponent`)、path に無い引数は `?名前=値`。省ける `:名前?` が空なら前の `/` ごと消す。道の区切りの途中の `:名前` (`item-:名前`) も埋める (shared の `buildScreenHref` と同じ解釈)。省けない引数の値が空の行・値が物 (オブジェクト・Date・配列) の行はリンクにしない (描画は止めない)。リンクにも「読むだけ」(`sr-only`) を添える。リンクは既定のドラッグにしない (`draggable="false"`。引くのはカード) |
+| カードごとの操作 (`renderCardActions`。#1696) | カードの枠 (`article`) の中・リンクの外に、`data-kanban-card-actions` (`absolute`・`z-10`・既定は右上。読むだけのカードは錠の印の左) で包んで描く。カードの右に `--kanban-actions-space` の余白。読むだけ・動かしている途中も描く。操作の中で押しても、リンクもドラッグも動かない。Tab の順は リンク → 操作 → 「移す先」。関数が `null` を返したカードには包む要素も余白も付けない |
 | 読むだけのカード (`readOnlyWhen`) | `values` が無ければ列の値が真 (JavaScript の truthy。偽は 空の文字・0・false・null・undefined)、あればそのどれかと厳密に等しい行。引けない (`draggable="false"`)・「移す先」を出さない・落としても呼ばない・錠の印 (`role="img"` `aria-label="読むだけ (動かせません)"`)・`data-read-only="true"`。リンクは付く。見た目の決まりで、守りは呼び先の処理フロー |
 
 ## サーバの側 (処理フローの生成。SKILL.md Step 3-A)

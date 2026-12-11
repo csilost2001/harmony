@@ -753,3 +753,125 @@ describe("「移す先」で動かしたときのフォーカス (再レビュ�
     expect(panelOf("起票")).not.toHaveAttribute("tabindex");
   });
 });
+
+// ─── カードごとの操作の口 (renderCardActions。#1696) ───
+
+describe("カードごとの操作 (renderCardActions。#1696)", () => {
+  const menu = (row: Record<string, unknown>, ctx: KanbanCardContext) => (
+    <button type="button" aria-label={`そのほか ${String(row.id)}`} disabled={ctx.readOnly || ctx.moving}>…</button>
+  );
+  const actionsOf = (c: HTMLElement) => c.querySelector("[data-kanban-card-actions]") as HTMLElement | null;
+
+  it("カードの枠 (article) の中・リンクの外に描き、包む要素は z-10 で既定は右上 (CSS 変数で変えられる)", () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} renderCardActions={menu} />);
+    const c = card("起票のカード");
+    const btn = within(c).getByRole("button", { name: "そのほか 1" });
+    const link = within(c).getByRole("link");
+    expect(c.contains(btn)).toBe(true);
+    expect(link.contains(btn)).toBe(false);
+    const wrap = actionsOf(c)!;
+    expect(wrap.contains(btn)).toBe(true);
+    expect(wrap.className).toContain("z-10");
+    expect(wrap.className).toContain("absolute");
+    expect(wrap.className).toContain("top-[var(--kanban-actions-top,0.25rem)]");
+    expect(wrap.className).toContain("right-[var(--kanban-actions-right,0.25rem)]");
+    expect(c.className).toContain("pr-[var(--kanban-actions-space,3rem)]"); // 中身が操作の下に潜らない
+  });
+
+  it("押しても、リンクは動かず (click がリンクへ届かない)、操作の関数だけが呼ばれる", () => {
+    const onClick = vi.fn();
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)}
+      renderCardActions={(row) => <button type="button" onClick={onClick}>{`操作 ${String(row.id)}`}</button>} />);
+    const c = card("起票のカード");
+    const linkClicked = vi.fn();
+    within(c).getByRole("link").addEventListener("click", linkClicked);
+    fireEvent.click(within(c).getByRole("button", { name: "操作 1" }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(linkClicked).not.toHaveBeenCalled();
+  });
+
+  it("操作の中で押してから引いても、カードのドラッグは始まらない (落としても呼ばない)。カードの面から引けば今までどおり", async () => {
+    const fetcher = respond(200);
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={fetcher} renderCardActions={menu} />);
+    const c = card("起票のカード");
+    fireEvent.pointerDown(within(c).getByRole("button", { name: "そのほか 1" }));
+    const started = fireEvent.dragStart(c);
+    expect(started).toBe(false); // 既定 (ドラッグ) を止めた
+    fireEvent.dragOver(lane("対応待ち"));
+    await act(async () => { fireEvent.drop(lane("対応待ち")); });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(within(lane("起票")).getByText("起票のカード")).toBeInTheDocument();
+    // カードの面 (リンク) から引けば動く
+    fireEvent.pointerDown(within(c).getByRole("link"));
+    expect(fireEvent.dragStart(c)).toBe(true);
+    await act(async () => { fireEvent.drop(lane("対応待ち")); });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("操作の中の要素が引かれても (dragstart の的が操作の中)、カードのドラッグにしない", () => {
+    const fetcher = respond(200);
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={fetcher}
+      renderCardActions={() => <span draggable data-testid="grip">≡</span>} />);
+    const c = card("起票のカード");
+    expect(fireEvent.dragStart(within(c).getByTestId("grip"))).toBe(false);
+  });
+
+  it("Tab の順は リンク → 操作 → 移す先", () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} renderCardActions={menu} />);
+    const c = card("起票のカード");
+    const order = [...c.querySelectorAll<HTMLElement>("a[href], button, select")].filter((el) => el.tabIndex >= 0);
+    expect(order).toEqual([within(c).getByRole("link"), within(c).getByRole("button", { name: "そのほか 1" }), within(c).getByRole("combobox", { name: "移す先" })]);
+  });
+
+  it("読むだけのカードにも描き (ctx.readOnly で関数が決める)、錠の印とは重ならない (錠の左)", () => {
+    const seen: Array<[unknown, boolean]> = [];
+    render(<Kanban config={boardKanbanConfig} rows={withClaim(2, "taro")} reload={vi.fn()} fetcher={respond(200)}
+      renderCardActions={(row, ctx) => { seen.push([row.id, ctx.readOnly]); return menu(row, ctx); }} />);
+    const ro = card("判断待ちのカード");
+    expect(within(ro).getByRole("button", { name: "そのほか 2" })).toBeDisabled();
+    expect(within(ro).getByRole("img", { name: /読むだけ/ })).toBeInTheDocument();
+    expect(actionsOf(ro)!.className).toContain("right-[calc(var(--kanban-actions-right,0.25rem)+1.5rem)]");
+    expect(seen).toContainEqual([2, true]);
+    expect(within(card("起票のカード")).getByRole("button", { name: "そのほか 1" })).toBeEnabled();
+  });
+
+  it("呼び出しの途中も描き、ctx.moving が true", async () => {
+    let finish: (r: Response) => void = () => undefined;
+    const fetcher = vi.fn(() => new Promise<Response>((res) => { finish = res; }));
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={fetcher} renderCardActions={menu} />);
+    const select = within(card("起票のカード")).getByRole("combobox", { name: "移す先" });
+    await act(async () => { fireEvent.change(select, { target: { value: "ready" } }); });
+    expect(within(card("起票のカード")).getByRole("button", { name: "そのほか 1" })).toBeDisabled();
+    await act(async () => { finish(new Response("{}", { status: 200 })); });
+    expect(within(card("起票のカード")).getByRole("button", { name: "そのほか 1" })).toBeEnabled();
+  });
+
+  it("ctx は renderCard と同じ中身", () => {
+    const fromCard: KanbanCardContext[] = [];
+    const fromActions: KanbanCardContext[] = [];
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)}
+      renderCard={(row, ctx) => { if (row.id === 1) fromCard.push(ctx); return <span>{String(row.title)}</span>; }}
+      renderCardActions={(row, ctx) => { if (row.id === 1) fromActions.push(ctx); return null; }} />);
+    expect(fromActions.at(-1)).toEqual(fromCard.at(-1));
+  });
+
+  it("渡さない・関数が null を返すときは、包む要素も余白も付けない (今の描き方)", () => {
+    const { unmount } = render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} />);
+    expect(document.querySelector("[data-kanban-card-actions]")).toBeNull();
+    expect(card("起票のカード").className).not.toContain("--kanban-actions-space");
+    unmount();
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} renderCardActions={(row, ctx) => (row.id === 1 ? menu(row, ctx) : null)} />);
+    expect(actionsOf(card("起票のカード"))).not.toBeNull();
+    expect(actionsOf(card("対応中のカード"))).toBeNull();
+    expect(card("対応中のカード").className).not.toContain("--kanban-actions-space");
+  });
+
+  for (const narrowLayout of ["stack", "tabs"] as const) {
+    it(`axe: ${narrowLayout} で違反が無い (ボタンがリンクの中に無い。読むだけ・リンクつき)`, async () => {
+      const { container } = render(<Kanban config={{ ...boardKanbanConfig, narrowLayout }} rows={withClaim(2, "taro")} reload={vi.fn()} fetcher={respond(200)} renderCardActions={menu} />);
+      const r = await axe.run(container, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
+      expect(r.violations.map((v) => v.id)).toEqual([]);
+      for (const b of container.querySelectorAll("[data-kanban-card-actions] button")) expect(b.closest("a")).toBeNull();
+    });
+  }
+});

@@ -377,6 +377,7 @@ ScreenItem の `binding` でフロー変数や JSON state へ結線し、一覧 
 `npm run export:kanban -- <ワークスペース> --out <web>/components/kanban` が、React の部品 (`Kanban.tsx`・`kanban-model.ts`。雛形の写し) と設定 (`<ビュー定義の id>.kanban.ts`) を書く。
 携帯の幅の並べ方は `narrowLayout` (既定は列を縦に並べ、md 以上で横)、触れる端末とキーボードでは、カードの「移す先」で行ける列を選ぶ。`cardLink`・`readOnlyWhen`・`narrowLayout` は設定 (`<ビュー定義の id>.kanban.ts`) に入り、部品が読む。
 見た目は生成先で差し替える (#1691): 色・角丸・影は CSS 変数 (`--kanban-*`。既定の値つきの Tailwind の任意値。変数の組は KANBAN.md の表)、カードの中身・列の見出しの中身・カードの印は `Kanban` の props (`renderCard`・`renderColumnHeader`・`badges`)。引く・落とす・「移す先」・読むだけ・リンクの仕組みは部品の側に残る。
+カードごとの操作 (メニューのボタンなど。#1696) は `renderCardActions` (`(row, ctx) => ReactNode`。`ctx` は `renderCard` と同じ) で渡す。部品は、カードの枠の中・リンクの外 (`z-10`。既定は右上、`--kanban-actions-*` で位置を変える) に描く (`renderCard` の中身はリンクの中なので、ボタンを入れると入れ子の操作部品になる)。読むだけのカード・動かしている途中も描き、使えるかは関数が `ctx.readOnly`・`ctx.moving` で決める。操作の中で押しても、リンクもカードのドラッグも動かない。Tab の順は リンク → 操作 → 「移す先」。関数なので設計データ (スキーマ) には入れない。
 手順: [KANBAN.md](../../ai-skills/generate-code/templates/frontend/react-tailwind-next/KANBAN.md)。見本: [golden-examples/kanban-react](../../ai-skills/generate-code/golden-examples/kanban-react/)。
 
 ### 決めたこと・選ばなかった案

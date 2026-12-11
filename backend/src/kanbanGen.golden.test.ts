@@ -86,11 +86,11 @@ describe("カンバンの生成の見本", () => {
     expect(checkKanbans(again.input).some((i) => i.severity === "error" && i.message.includes("「gone」"))).toBe(true);
   });
 
-  it("部品と設定は、生成先の厳しい型検査 (strict + exactOptionalPropertyTypes + noUncheckedIndexedAccess) を通る。描く関数・印・tabs を使う画面も通る (#1691)", () => {
+  it("部品と設定は、生成先の厳しい型検査 (strict + exactOptionalPropertyTypes + noUncheckedIndexedAccess) を通る。描く関数・印・tabs・カードごとの操作を使う画面も通る (#1691・#1696)", () => {
     const dir = join(work, "tsc");
     mkdirSync(dir, { recursive: true });
     const gen = join(golden, "generated");
-    // 生成先の画面の例: 描く関数 (renderCard・renderColumnHeader)・印 (badges)・携帯の幅のタブ
+    // 生成先の画面の例: 描く関数 (renderCard・renderColumnHeader)・印 (badges)・携帯の幅のタブ・カードごとの操作 (renderCardActions)
     writeFileSync(join(dir, "page.tsx"), [
       "import { Kanban, type KanbanBadge } from " + JSON.stringify(join(gen, "Kanban")) + ";",
       "import { boardKanbanConfig } from " + JSON.stringify(join(gen, "board-kanban.kanban")) + ";",
@@ -98,7 +98,8 @@ describe("カンバンの生成の見本", () => {
       "export function Board({ rows }: { rows: Array<Record<string, unknown>> }) {",
       "  return <Kanban config={{ ...boardKanbanConfig, narrowLayout: 'tabs' }} rows={rows} reload={() => undefined} badges={badges}",
       "    renderCard={(row, ctx) => <span>{String(row.title)}{ctx.stateLabel}{ctx.readOnly ? '!' : ''}{ctx.href ?? ''}{ctx.targets.length}</span>}",
-      "    renderColumnHeader={(lane, ctx) => <>{lane.label}{ctx.count}</>} />;",
+      "    renderColumnHeader={(lane, ctx) => <>{lane.label}{ctx.count}</>}",
+      "    renderCardActions={(row, ctx) => (ctx.readOnly ? null : <button type='button' disabled={ctx.moving} aria-label={`そのほか ${String(row.id)}`}>…</button>)} />;",
       "}",
       "",
     ].join("\n"));
