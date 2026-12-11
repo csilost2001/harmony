@@ -4,6 +4,7 @@
  * SQL は、WHERE の中の「列 = / IN / 範囲」を拾う簡易の読み取りで、候補を出すだけ (採用するかは、人が決める)。サブクエリ・別名つきの列は、対象のテーブルの別名のものだけ数える。
  */
 import type { Column, ForeignKeyConstraint, Table } from "../types/v3";
+import { textOf, type MultilineText } from "@harmony/shared";
 
 export interface IndexSuggestion {
   /** 列の物理名 (等号の列が先、範囲の列が後) */
@@ -14,7 +15,7 @@ export interface IndexSuggestion {
 }
 
 interface FlowLike { meta: { id: string; name?: string }; actions: Array<{ steps?: unknown[] }> }
-type StepLike = { id?: string; kind?: string; tableId?: string; operation?: string; sql?: string; description?: string; subSteps?: unknown[]; steps?: unknown[]; branches?: Array<{ steps?: unknown[] }>; elseBranch?: { steps?: unknown[] } };
+type StepLike = { id?: string; kind?: string; tableId?: string; operation?: string; sql?: MultilineText; description?: string; subSteps?: unknown[]; steps?: unknown[]; branches?: Array<{ steps?: unknown[] }>; elseBranch?: { steps?: unknown[] } };
 
 function* walk(steps: readonly unknown[] | undefined): Generator<StepLike> {
   for (const raw of steps ?? []) {
@@ -97,10 +98,11 @@ export function suggestIndexes(table: Table, flows: readonly FlowLike[]): IndexS
   for (const f of flows) {
     for (const a of f.actions ?? []) {
       for (const s of walk(a.steps)) {
-        if (s.kind !== "dbAccess" || s.tableId !== table.id || !s.sql) continue;
+        const sql = textOf(s.sql);
+        if (s.kind !== "dbAccess" || s.tableId !== table.id || !sql) continue;
         const op = String(s.operation ?? "").toUpperCase();
         if (op === "INSERT") continue;
-        const w = whereColumns(s.sql, table);
+        const w = whereColumns(sql, table);
         const cols = [...w.eq, ...w.range].slice(0, 3);
         add(cols, `検索条件 (WHERE) に使われています`, `処理フロー「${f.meta.name ?? f.meta.id}」${s.description ? `: ${String(s.description).slice(0, 30)}` : ""}`);
       }

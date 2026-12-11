@@ -500,6 +500,27 @@ SELECT 'ORD-' || EXTRACT(YEAR FROM CURRENT_DATE)::text || '-' || LPAD(nextval('s
 - 既存サンプルが `CAST(... AS INTEGER)` で書かれている場合、SQL から CAST を解除し `transformations` に置き換える migration が望ましい
 - 対応する `/review-flow` 観点: 17
 
+### 書き方の決まり: 長い SQL・式は行の配列で書く (#1686)
+
+`dbAccess.sql`・`dbAccess.naturalQuery`・`compute.expression` が長い (目安: 1 行 80 文字を超える・複数の条件や句を持つ) ときは、**文字列 1 つではなく、文字列の配列 (1 要素 1 行) で書く**。配列は `"\n"` でつないだ 1 つの文字列と同じ意味で、点検・生成はどちらの形も同じに読む。
+
+- 理由: 長い SQL が JSON の 1 行になると、条件を 1 つずつ足す 2 つの変更が git の同じ行に当たって必ず衝突し、差分も 1 行まるごとの変更になる。1 要素 1 行にすれば、足した条件の行だけが差分になる
+- 空の配列・文字列でない要素は不可 (スキーマが拒否する)。短い 1 行の SQL・式は、これまでどおり文字列でよい
+- 例:
+  ```json
+  {
+    "kind": "dbAccess",
+    "operation": "SELECT",
+    "sql": [
+      "SELECT id, name",
+      "  FROM customers",
+      " WHERE id = @inputs.customerId",
+      "   AND status = 'active'"
+    ]
+  }
+  ```
+- 既存の設計を直すときも、書かれた形 (配列か文字列か) を変えない。仕様: [process-flow-runtime-conventions.md](../../docs/spec/process-flow-runtime-conventions.md) 1.6
+
 ## Step 4: 拡張定義の使い方
 
 ### 既存 namespace を使う場合

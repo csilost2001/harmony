@@ -80,6 +80,32 @@ WHERE id IN ($1, $2, $3)
 -- パラメータ: [10, 20, 30]
 ```
 
+### 1.6 長い文を行の配列で書く (`sql` / `naturalQuery` / `compute.expression`。#1686)
+
+長い SQL・自然言語の SQL・計算式は、**文字列 1 つ**か、**文字列の配列 (1 要素 1 行・1 行以上)** のどちらでも書ける (スキーマの `MultilineText`。`schemas/v3/common.v3.schema.json`)。対象は `dbAccess.sql`・`dbAccess.naturalQuery`・`compute.expression` の 3 つだけ。
+
+```jsonc
+// 文字列 1 つ (これまでどおり。そのまま通る)
+"sql": "SELECT id, name FROM customers WHERE id = @inputs.customerId AND status = 'active'"
+
+// 行の配列 (1 要素 1 行。"\n" でつないだ 1 つの文字列と同じ意味)
+"sql": [
+  "SELECT id, name",
+  "  FROM customers",
+  " WHERE id = @inputs.customerId",
+  "   AND status = 'active'"
+]
+```
+
+- **意味**: 配列は `"\n"` でつないだ 1 つの文字列と同じ。読む側 (点検・補完・SQL の解析・生成・設計書・検索) は、すべて 1 つの文字列として扱う (`@harmony/shared` の `textOf`)。行の途中で SQL や式が終わっていなくてもよい (行は書き方の区切りで、文の区切りではない)
+- **空の配列・文字列でない要素は不可** (スキーマが拒否する。`minItems: 1`)。何も書かないときは、欄ごと省く
+- **画面から保存するとき**: 書かれた形を保つ。もとが配列なら、編集欄の改行で分けた配列で戻す。もとが文字列なら文字列のまま。新しく作るときは文字列。欄を空にしたら欄ごと消す。AI (MCP) の `update_step` も、渡された形のまま保存する
+- **決めた理由**: 長い SQL (1700 文字ほど) が JSON の 1 行になると、並べて動く 2 つの作業が条件を 1 つずつ足すだけで git の同じ行に当たって必ず衝突し、差分も 1 行まるごとの変更で読めない。1 要素 1 行にすれば、足した条件の行だけが差分になり、別々の行への変更は自動でマージされる
+- **選ばなかった案**:
+  - 文字列の中の `\n` のまま: JSON では 1 行のままで、衝突も差分の読みにくさも直らない
+  - 別ファイルの `.sql`: 設計データが 2 か所に分かれ、AI と画面が 2 つを見て整合を取る必要がある。ファイルの参照切れ・改名・保存の同時性 (明示保存モデル) も増える
+  - すべての文字列欄を配列にできるようにする: 読む所が際限なく増え、意味の違う配列 (`rules` など) と取り違える。長くなりやすい 3 欄に絞った (増やすときは、同じ型 `MultilineText` を使う)
+
 ## 2. HTTP body の直列化 (`ExternalSystemStep.httpCall.body`)
 
 ### 2.1 既定: `application/json`

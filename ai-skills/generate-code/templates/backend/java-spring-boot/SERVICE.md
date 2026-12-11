@@ -160,3 +160,9 @@ public class {{processFlow.meta.name | toPascalCase}}Service {
 | `propagation: "REQUIRED"` | `@Transactional(propagation = Propagation.REQUIRED)` (デフォルト) |
 | `timeoutMs: 10000` | `@Transactional(timeout = 10)` |
 | `rollbackOn: ["STOCK_SHORTAGE"]` | ロジック内で該当例外 throw 時の comment で注記 |
+
+### commonProcess と取引 (#1686)
+
+- `transactionScope.steps[]` の中の `commonProcess` が呼ぶ処理は、**呼び元の取引の中で、同じ接続**で動かす。呼ぶ先を別の `@Service` Bean にし、呼び元の `@Transactional` の中から呼ぶ (既定の `Propagation.REQUIRED` で参加する。同じクラスの self-call は AOP proxy を通らない)
+- 呼ぶ先の中の `transactionScope` は、その `propagation` に従う (`REQUIRED` / `REQUIRES_NEW` / `NESTED`。上の表)
+- アクションが `transaction: "mandatory"` (取引の中でだけ呼ばれる処理) のときは、呼ぶ先のメソッドに `@Transactional(propagation = Propagation.MANDATORY)` を付ける (取引が無ければ `IllegalTransactionStateException`)

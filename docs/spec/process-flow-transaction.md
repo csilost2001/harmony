@@ -7,7 +7,7 @@ category: process-flow
 # Process Flow — Transaction Scope (`TransactionScopeStep`)
 
 ISSUE: #415 / 親 #396 (Power Platform Changeset / EF Core TransactionScope 由来)
-**改訂日: 2026-04-28 (#539 で v3 反映)**
+**改訂日: 2026-12-11 (#1686 で commonProcess と取引の決まり・アクションの `transaction: "mandatory"` を §2.2 に追加。旧: 2026-04-28 #539 で v3 反映)**
 
 複数 DB 操作を atomic な TX 単位でラップする meta-step。「注文登録 + 在庫減算」のように、一連の DB 書き込みを「全部成功するか、何も無かったかにする」のを宣言的に表現する。一次成果物は `schemas/v3/process-flow.v3.schema.json` の `TransactionScopeStep` ($defs)。
 
@@ -67,6 +67,36 @@ Spring `@Transactional` / EF Core `TransactionScopeOption` 由来。既存 TX �
 | `NESTED` | 新規 TX 開始 | 既存 TX 内で savepoint を作る (内側だけ部分 rollback 可能) |
 
 選定指針: 大半は `REQUIRED`。**監査ログ・通知記録など「呼び元 TX とは独立に必ず残したい」処理**は `REQUIRES_NEW`。**try-catch で部分 rollback したい**場合は `NESTED`。
+
+#### 共通処理 (`commonProcess`) と取引 (#1686)
+
+`transactionScope` の `steps[]` の中の `commonProcess` が呼ぶ処理フローは、**呼び元の取引の中で、同じ接続で動く**。
+
+- **呼ぶ先の `dbAccess` は、既定で呼び元の取引に入る** (`REQUIRED`)。呼ぶ先が失敗して rollback すれば、呼び元の書き込みも戻る。呼び元の `transactionScope` が rollback すれば、呼ぶ先の書き込みも戻る
+- **呼ぶ先の中に `transactionScope` があれば、その `propagation` に従う** (`REQUIRED` なら呼び元の取引に参加、`REQUIRES_NEW` なら呼び元を一時停止して独立に commit、`NESTED` なら savepoint)。呼ぶ先に `transactionScope` が無ければ、上の既定どおり呼び元の取引に入る
+- **呼び元が取引の外 (どの `transactionScope` の `steps[]` にも入っていない) なら、呼ぶ先は取引なしで動く**。呼ぶ先の `transactionScope` だけが、自分の取引を開く
+- **理由**: Spring の `@Transactional` の既定 (`REQUIRED`) と同じで、呼び元が「この範囲を 1 つの取引で」と囲んだ意図に合う。共通処理に分けただけで取引の外に出ると、利用者には見えない形で、**部分的な書き込みが残る** (呼び元が rollback しても、呼ぶ先の書き込みだけ残る)
+- **選ばなかった案**: 「既定で呼び元の取引に入らない (呼ぶ先ごとに別の取引)」。囲んだ意図に反して部分的な書き込みが残る。取引を分けたい処理 (監査ログなど) は、呼ぶ先に `propagation: "REQUIRES_NEW"` の `transactionScope` を書いて表す (取引の分け方が設計に見える)
+
+#### アクションの `transaction: "mandatory"` (取引の中でだけ呼ばれる処理)
+
+アクション (`actions[]`) に `transaction: "mandatory"` を付けると、「呼び元の取引の中でだけ呼ばれる処理」を表す (Spring の `Propagation.MANDATORY`)。取引が無いときに呼ばれたら、それは設計の誤り。
+
+| 値 | 意味 |
+|---|---|
+| (省略) | 取引の中でも外でも呼べる |
+| `mandatory` | 取引の中でだけ呼べる。生成するコードは、取引が無ければ例外にする |
+
+- **設計の点検** (`designer__check_design`。[design-check.md](design-check.md)):
+  - **error**: `mandatory` の処理を、`commonProcess` で取引の外から呼んでいる。「取引の中」とは、呼ぶ工程が `transactionScope` の `steps[]` の中 (入れ子の分岐・繰り返しの中も含む) にあるか、呼び元のアクション自身も `mandatory` のとき。`onCommit`・`onRollback` の中は、取引の外。呼ぶ先の処理フローのアクションが複数あるときは、すべて `mandatory` のときだけ数える (どのアクションを呼ぶかは `commonProcess` からは決まらない)
+  - **warning**: 取引の中で呼ぶ共通処理 (その中でさらに呼ぶ共通処理もたどる) が、`externalSystem` を含む。DB の取引に外部の呼び出しは巻き込めず (§2.5)、外部が遅いと取引が長くなり、取引が戻っても外部の結果は戻らない。呼ぶ先の `onCommit`・`onRollback` の中の外部呼び出しと、`fireAndForget: true` の外部呼び出しは、取引の外で動くので除く。文言には、呼ぶ先の処理フローと外部呼び出しの工程が入る。補足:
+    - **対象は `externalSystem` だけ** (`aiCall`・`eventPublish` など、ほかの外へ出る工程は見ない)
+    - **呼ぶ先のアクションが複数あるときは、どのアクションに外部呼び出しがあっても出す** (error は、すべてのアクションが `mandatory` のときだけ。warning は、取引の中で外部を呼ぶ可能性があれば知らせる側に倒す)
+    - **呼ぶ先の `onCommit`・`onRollback` の下に、さらに `transactionScope` を書くと、その取引の中の外部呼び出しは対象になる** (そこは新しい取引の中なので)
+  - **指摘しないもの**: `mandatory` を、画面の起動や HTTP の入口 (`httpRoute` を持つ) のアクションに付けても指摘しない。呼ばれ方は設計から決まらない場合があり (入口を、別の処理の取引の中から呼ぶ作りもある)、`mandatory` が実際に働くのは `commonProcess` で呼ばれるときだけなので
+- **画面**: 処理フローの編集で、アクションの設定の「取引の中でだけ呼ばれる」(チェック) を選ぶ
+- **生成**: [ai-skills/generate-code/SKILL.md](../../ai-skills/generate-code/SKILL.md) の「commonProcess と取引」。呼ぶ先を呼び元の取引の中で同じ接続で動かし、`mandatory` の処理は取引が無ければ例外にする
+- **選ばなかった案**: `propagation` と同じ列挙 (`REQUIRED` など) をアクションに持たせる。アクションの取引の入り方は `transactionScope` の `propagation` で既に書けるので、足りないのは「取引の外から呼ぶと誤り」という 1 つの約束だけ。列挙にすると、同じ概念の表現が 2 か所になる。値が `mandatory` だけの理由は、これが取引の有無を呼び元に要求する唯一の約束だから (必要になれば、列挙の値を足す)
 
 ### §2.3 `timeoutMs`
 

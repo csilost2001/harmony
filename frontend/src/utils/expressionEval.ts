@@ -6,6 +6,8 @@
  *   リテラル (数・文字・true / false / null / undefined)・`@名前` と `.名前` `[式]` の参照 (null の先は undefined)・
  *   `! - +` `* / %` `+ -` `< <= > >=` `== != === !==` `&&` `||` `?:`・括弧・許した文字列 / 配列の操作 (includes startsWith など)
  */
+import { textOf } from "@harmony/shared";
+
 export type EvalResult = { ok: true; value: unknown } | { ok: false; error: string };
 
 type Tok =
@@ -236,7 +238,7 @@ export function collectExpressions(steps: ReadonlyArray<{ id: string; [k: string
   const out: ExpressionSite[] = [];
   const visit = (list: ReadonlyArray<{ id: string; [k: string]: unknown }> | undefined) => {
     for (const s of list ?? []) {
-      for (const [key, label] of EXPR_KEYS) { const v = s[key]; if (typeof v === "string" && v.trim()) out.push({ stepId: s.id, where: label, text: v }); }
+      for (const [key, label] of EXPR_KEYS) { const v = textOf(s[key]); if (v !== undefined && v.trim()) out.push({ stepId: s.id, where: label, text: v }); }
       if (Array.isArray(s.branches)) {
         for (const b of s.branches as Array<{ code?: string; condition?: { kind?: string; expression?: string }; steps?: never }>) {
           if (b.condition?.kind === "expression" && b.condition.expression?.trim()) out.push({ stepId: s.id, where: `分岐 ${b.code ?? ""} の条件`, text: b.condition.expression });

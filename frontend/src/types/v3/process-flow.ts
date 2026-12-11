@@ -26,6 +26,7 @@ import type {
   LocalId,
   Maturity,
   Mode,
+  MultilineText,
   Note,
   ProcessFlowId,
   ScreenId,
@@ -393,6 +394,8 @@ export interface ActionDefinition {
   /** `@conv.permission.<key>` または permission キー名。 */
   requiredPermissions?: string[];
   httpRoute?: HttpRoute;
+  /** `mandatory` = 取引の中でだけ呼ばれる処理 (Spring の MANDATORY。#1686)。 */
+  transaction?: "mandatory";
   responses?: HttpResponseSpec[];
   steps: Step[];
 }
@@ -589,15 +592,15 @@ export interface DbAccessStep extends StepBaseProps {
   operation: DbOperation;
   /** 対象フィールド (人間向け簡易表記)。 */
   fields?: string;
-  /** 完全 SQL 文 (式補間は @<var> / @conv.* / @env.* 等)。`maturity: "committed"` で必須、`draft` で省略可。 */
-  sql?: string;
+  /** 完全 SQL 文 (式補間は @<var> / @conv.* / @env.* 等)。`maturity: "committed"` で必須、`draft` で省略可。長い SQL は行の配列でも書ける (#1686)。 */
+  sql?: MultilineText;
   /**
    * 自然言語による SQL 記述 (#1263 Phase X3 / #1254 件 5)。設計初期の dual representation で AI が後で
    * 実 SQL に変換する想定。例: `"在庫数を product_id で取得"` / `"カート明細を customer_id で SELECT、店舗情報と JOIN"`。
    * `maturity: "draft"` の段階で sql の代わりに記述可能、`committed` で実 SQL に変換必須
    * (validator Check 33 で enforce)。
    */
-  naturalQuery?: TemplateString;
+  naturalQuery?: MultilineText;
   /** 一括 INSERT 時に VALUES に展開する配列変数の式。 */
   bulkValues?: TemplateString;
   affectedRowsCheck?: AffectedRowsCheck;
@@ -837,7 +840,8 @@ export interface JumpStep extends StepBaseProps {
 export interface ComputeStep extends StepBaseProps {
   kind: "compute";
   description: Description;
-  expression: TemplateString;
+  /** 計算式。長い式は行の配列でも書ける (#1686)。 */
+  expression: MultilineText;
 }
 
 export interface ReturnStep extends StepBaseProps {

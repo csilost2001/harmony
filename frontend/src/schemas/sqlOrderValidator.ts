@@ -33,6 +33,7 @@
 import { Parser } from "node-sql-parser/build/postgresql";
 import type { ProcessFlow, LoopStep, Step, TransactionScopeStep } from "../types/v3";
 import { isBuiltinStep } from "./stepGuards";
+import { textOf, textOrEmpty } from "@harmony/shared";
 
 // ─── 入力型: テーブル定義 (v3 形式) ────────────────────────────────────────
 
@@ -607,9 +608,9 @@ function collectTxWriteTableNames(
     for (const step of steps) {
       if (!isBuiltinStep(step)) continue;
 
-      if (step.kind === "dbAccess" && (step.operation === "INSERT" || step.operation === "UPDATE") && step.sql) {
+      if (step.kind === "dbAccess" && (step.operation === "INSERT" || step.operation === "UPDATE") && textOf(step.sql)) {
         // SQL パースでテーブル名を取得
-        const substituted = substituteAtVars(step.sql);
+        const substituted = substituteAtVars(textOrEmpty(step.sql));
         try {
           const rawAst = parser.astify(substituted, { database: DIALECT }) as unknown as SqlRootNode | SqlRootNode[];
           const ast: SqlRootNode | undefined = Array.isArray(rawAst) ? rawAst[0] : rawAst;
@@ -820,8 +821,8 @@ function checkAction(
     }
 
     // dbAccess SELECT: WHERE カラムを収集 (観点 3 の false positive 抑止用)
-    if (step.kind === "dbAccess" && step.operation === "SELECT" && step.sql) {
-      const substitutedSel = substituteAtVars(step.sql);
+    if (step.kind === "dbAccess" && step.operation === "SELECT" && textOf(step.sql)) {
+      const substitutedSel = substituteAtVars(textOrEmpty(step.sql));
       try {
         const rawSel = parser.astify(substitutedSel, { database: DIALECT }) as unknown as SqlRootNode | SqlRootNode[];
         const astSel: SqlRootNode | undefined = Array.isArray(rawSel) ? rawSel[0] : rawSel;
@@ -854,8 +855,8 @@ function checkAction(
     }
 
     // dbAccess DELETE: 観点 4 (CASCADE_DELETE_OMITTED) の検査
-    if (step.kind === "dbAccess" && step.operation === "DELETE" && step.sql) {
-      const delSql = step.sql;
+    if (step.kind === "dbAccess" && step.operation === "DELETE" && textOf(step.sql)) {
+      const delSql = textOrEmpty(step.sql);
       const delSubstituted = substituteAtVars(delSql);
       let delAst: SqlRootNode | SqlRootNode[] | null;
       try {
@@ -909,7 +910,7 @@ function checkAction(
     // dbAccess INSERT のみ検査
     if (step.kind !== "dbAccess") return;
     if (step.operation !== "INSERT") return;
-    const sql = step.sql;
+    const sql = textOf(step.sql);
     if (!sql) return;
 
     // INSERT 先テーブルを記録

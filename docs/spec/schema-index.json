@@ -60,7 +60,7 @@
       "uri": "harmony://schema/common",
       "title": "Common (v3 共通定義)",
       "description": "全 v3 schema が参照する共通 $defs。",
-      "defCount": 42,
+      "defCount": 43,
       "defs": [
         {
           "name": "Uuid",
@@ -135,6 +135,11 @@
         {
           "name": "TemplateString",
           "description": "テンプレート文字列 (#1254 件 3 / #1263 Phase X2)。"
+        },
+        {
+          "name": "MultilineText",
+          "description": "長い文 (SQL・自然言語の SQL・式) を、文字列 1 つか、文字列の配列 (1 要素 1 行・1 行以上) のどちらでも書ける型 (#1686)。",
+          "oneOf": 2
         },
         {
           "name": "SelectorString",

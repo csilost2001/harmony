@@ -3,6 +3,8 @@
 // Phase-3 (#1255): SQL body textarea に @conv / @stepResult / @inputs / @fieldErrors 補完を追加。
 // #1308 Phase B: SQL body textarea に @this / @self 補完を追加 (currentDocumentKind="processFlow" + currentSelfRef step)。
 
+import { fromEditorTextAs, toEditorText } from "@harmony/shared";
+import { useMultilineForm } from "../../../../hooks/useMultilineForm";
 import type { DbAccessStep, DbOperation, TableId, ErrorCode } from "../../../../types/v3";
 import { dbOperationLabel } from "../../../../utils/processFlowMetadata";
 import { DB_OPS } from "../stepCardConstants";
@@ -34,6 +36,8 @@ export function DbAccessStepCardBody({
   workspace,
   readOnly,
 }: DbAccessStepCardBodyProps) {
+  // 空にしたあとも、書かれた形 (行の配列か文字列か) を覚えておく (#1686)
+  const sqlForm = useMultilineForm(step.id, step.sql);
   const sqlResolvers = [convResolver, thisResolver, selfResolver, ...ALL_PROCESS_FLOW_SCOPE_RESOLVERS, sqlSchemaResolver];
   const sqlCtx = {
     workspace,
@@ -85,8 +89,8 @@ export function DbAccessStepCardBody({
       <div className="form-group" data-field-path="sql">
         <label className="form-label">完全 SQL (sql、fields より優先)</label>
         <ReferenceCompletionTextarea
-          value={step.sql ?? ""}
-          onValueChange={(v) => onChange({ sql: v || undefined })}
+          value={toEditorText(step.sql)}
+          onValueChange={(v) => onChange({ sql: fromEditorTextAs(sqlForm.form, v) })}
           onCommit={onCommit}
           resolvers={sqlResolvers}
           ctx={sqlCtx}

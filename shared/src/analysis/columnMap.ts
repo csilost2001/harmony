@@ -5,6 +5,7 @@
 import type { DesignDocInput, DocIssueRef } from "../designDocument.js";
 import { isInputItem } from "../testViewpoints.js";
 import { bindingColumnRef, forEachStep, toCsv } from "./common.js";
+import { textOrEmpty } from "../multilineText.js";
 import { parseSource } from "../report.js";
 
 export interface ColumnMapRow {
@@ -70,9 +71,10 @@ export function deriveColumnMap(input: DesignDocInput): ColumnMapResult {
   for (const f of input.flows) for (const a of f.actions) forEachStep(a.steps, (st) => {
     const x = st as Record<string, unknown>;
     if (st.kind !== "dbAccess" || typeof x.tableId !== "string") return;
-    const text = `${String(x.sql ?? "")}\n${String(x.fields ?? "")}\n${String(x.naturalQuery ?? "")}`;
+    const sql = textOrEmpty(x.sql);
+    const text = `${sql}\n${String(x.fields ?? "")}\n${textOrEmpty(x.naturalQuery)}`;
     sqlOf.set(x.tableId, `${sqlOf.get(x.tableId) ?? ""}\n${text}`);
-    if (!text.trim() || /\*/.test(String(x.sql ?? "")) || /(^|[^A-Za-z0-9_])(全列|全項目|all columns)/i.test(text)) opaque.add(x.tableId);
+    if (!text.trim() || /\*/.test(sql) || /(^|[^A-Za-z0-9_])(全列|全項目|all columns)/i.test(text)) opaque.add(x.tableId);
   });
   for (const r of input.reports ?? []) for (const sec of r.sections) for (const fld of sec.fields) {
     const p = fld.source ? parseSource(fld.source) : null;

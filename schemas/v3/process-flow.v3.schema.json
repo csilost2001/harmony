@@ -378,6 +378,7 @@
           "items": { "type": "string", "description": "@conv.permission.<key> または permission キー名。" }
         },
         "httpRoute": { "$ref": "#/$defs/HttpRoute" },
+        "transaction": { "type": "string", "enum": ["mandatory"], "description": "`mandatory` = 取引の中でだけ呼ばれる処理 (Spring の MANDATORY)。commonProcess で取引の外から呼ぶと点検の error。生成では、取引が無ければ例外にする。省略時は、取引の中でも外でも呼べる。詳細: docs/spec/process-flow-transaction.md §2.2 (#1686)。" },
         "responses": {
           "type": "array",
           "items": { "$ref": "#/$defs/HttpResponseSpec" }
@@ -839,9 +840,9 @@
             "tableId": { "$ref": "common.v3.schema.json#/$defs/EntityId", "description": "対象 Table の EntityId (物理名直書きは v3 廃止)。", "x-ref-kind": "table" },
             "operation": { "$ref": "#/$defs/DbOperation" },
             "fields": { "type": "string", "description": "対象フィールド (人間向け簡易表記)。" },
-            "sql": { "type": "string", "description": "完全 SQL 文 (式補間は @<var> / @conv.* / @env.* 等)。`maturity: \"committed\"` で必須、`draft` で省略可 (#1263 Phase X3)。" },
+            "sql": { "$ref": "common.v3.schema.json#/$defs/MultilineText", "description": "完全 SQL 文 (式補間は @<var> / @conv.* / @env.* 等)。`maturity: \"committed\"` で必須、`draft` で省略可 (#1263 Phase X3)。長い SQL は、文字列の配列 (1 要素 1 行) でも書ける (配列は \"\\n\" でつないだ 1 つの文字列と同じ。#1686)。" },
             "naturalQuery": {
-              "$ref": "common.v3.schema.json#/$defs/TemplateString",
+              "$ref": "common.v3.schema.json#/$defs/MultilineText",
               "description": "自然言語による SQL 記述 (#1263 Phase X3 / #1254 件 5)。設計初期の dual representation で AI が後で実 SQL に変換する想定。例: `\"在庫数を product_id で取得\"` / `\"カート明細を customer_id で SELECT、店舗情報と JOIN\"`。`maturity: \"draft\"` の段階で sql の代わりに記述可能、`committed` で実 SQL に変換必須 (validator Check 33 で enforce)。"
             },
             "bulkValues": { "$ref": "common.v3.schema.json#/$defs/TemplateString", "description": "一括 INSERT 時に VALUES に展開する配列変数の式。" },
@@ -1603,7 +1604,7 @@
           "required": ["id", "kind", "description", "expression"],
           "properties": {
             "kind": { "const": "compute" },
-            "expression": { "$ref": "common.v3.schema.json#/$defs/TemplateString" }
+            "expression": { "$ref": "common.v3.schema.json#/$defs/MultilineText", "description": "計算式。長い式は、文字列の配列 (1 要素 1 行) でも書ける (配列は \"\\n\" でつないだ 1 つの文字列と同じ。#1686)。" }
           }
         }
       ],

@@ -19,6 +19,7 @@ import type {
   DefaultDefinition,
   TriggerDefinition,
 } from "../types/v3";
+import { textOf } from "@harmony/shared";
 import type { ErLayout } from "../types/v3";
 import type { FlowProject } from "../types/flow";
 import type { ProcessFlow, Step } from "../types/v3";
@@ -386,7 +387,7 @@ function toSpecStep(s: Step, index: number, number: string = getStepLabel(index)
       detail.jumpTo = s.jumpTo;
       break;
     case "compute":
-      detail.expression = s.expression;
+      detail.expression = textOf(s.expression) ?? s.expression; // 行の配列も、1 つの文字列にして書き出す (#1686)
       if (s.outputBinding) detail.outputBinding = s.outputBinding;
       break;
     case "return":

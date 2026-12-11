@@ -3,6 +3,7 @@
  * 触らない項目 (参照・拡張の項目など) は、そのまま残す。仕様: docs/spec/process-flow-story-view.md
  */
 import { useMemo, useRef, useState } from "react";
+import { fromEditorText, textOrEmpty, toEditorText } from "@harmony/shared";
 import { isPlainEnter } from "../../../utils/imeKeys";
 import { isValidIdentifier } from "../../../utils/identifierHints";
 import { selectColumns } from "./conditionBuilder";
@@ -182,7 +183,7 @@ function findStep(steps: readonly Rec[], id: string): Rec | null {
 export function SqlEditor({ anchor, stepId, onClose }: PopProps & { stepId: string }) {
   const ui = useStoryUi();
   const step = useMemo(() => findStep(ui.ctx.action.steps as unknown as Rec[], stepId), [ui.ctx.action.steps, stepId]);
-  const [sql, setSql] = useState(str(step?.sql));
+  const [sql, setSql] = useState(toEditorText(step?.sql));
   const ta = useRef<HTMLTextAreaElement>(null);
   const cols = useMemo(() => selectColumns(sql), [sql]);
   const insert = (text: string) => {
@@ -194,10 +195,11 @@ export function SqlEditor({ anchor, stepId, onClose }: PopProps & { stepId: stri
     requestAnimationFrame(() => { el.focus(); el.setSelectionRange(a + text.length, a + text.length); });
   };
   const apply = () => {
-    ui.edit?.mutate((a) => { patchStep(a.steps, stepId, { sql: sql.trim() ? sql : undefined }); });
+    ui.edit?.mutate((a) => { // 書かれた形を保つ: もとが行の配列なら配列のまま、文字列なら文字列のまま (#1686)
+      patchStep(a.steps, stepId, { sql: fromEditorText(step?.sql, sql) }); });
     onClose();
   };
-  const nq = str(step?.naturalQuery);
+  const nq = textOrEmpty(step?.naturalQuery); // 行の配列でも書ける (#1686)
   return (
     <StoryPopover anchor={anchor} title="SQL" onClose={onClose} width={560}>
       {nq && <p className="pfs-note">やりたいこと (自然な言葉): {nq}</p>}

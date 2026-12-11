@@ -86,6 +86,8 @@ export interface DocFlow {
     id?: string;
     description?: string;
     requiredPermissions?: string[];
+    /** `mandatory` = 取引の中でだけ呼ばれる処理 (#1686) */
+    transaction?: string;
     sla?: unknown;
     httpRoute?: { method?: string; path?: string; auth?: string };
     responses?: Array<{ id: string; status: number; contentType?: string; description?: string; when?: string; bodySchema?: { typeRef?: string; schema?: unknown }; stream?: ResponseStream }>;

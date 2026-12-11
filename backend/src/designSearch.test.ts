@@ -27,6 +27,14 @@ beforeAll(async () => {
       { id: "step-01", kind: "compute", description: "在庫を確認する", subSteps: [{ id: "step-02", kind: "log", description: "不足なら在庫切れを記録する" }] },
     ] }],
   }, ROOT);
+  // 行の配列で書かれた sql・compute の式 (#1686)
+  await writeProcessFlow("lines-flow", {
+    meta: { id: "lines-flow", name: "行の配列", flowType: "common", createdAt: ts, updatedAt: ts },
+    actions: [{ id: "act-001", name: "a", trigger: "click", steps: [
+      { id: "step-01", kind: "dbAccess", description: "d", tableId: "orders", operation: "SELECT", sql: ["SELECT id", "  FROM orders", " WHERE warehouse_zzq = @w"] },
+      { id: "step-02", kind: "compute", description: "e", expression: ["@aaa +", "@yyqq"] },
+    ] }],
+  } as never, ROOT);
 });
 beforeAll(async () => {
   await writeGenericDefinition("OrderForm", "data-contract", {
@@ -36,6 +44,13 @@ beforeAll(async () => {
 afterAll(async () => { await fs.rm(ROOT, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
 
 describe("設計の本文検索", () => {
+  it("行の配列で書かれた sql・式の中の語も、探せる", async () => {
+    const sqlHits = await searchDesign(ROOT, "warehouse_zzq");
+    expect(sqlHits.map((h) => h.id)).toContain("lines-flow");
+    const exprHits = await searchDesign(ROOT, "yyqq");
+    expect(exprHits.find((h) => h.id === "lines-flow")?.matches[0].text).toContain("@aaa +");
+  });
+
   it("カラムの備考・工程の説明 (入れ子の中も) から、どこに合ったかつきで探せる", async () => {
     const hits = await searchDesign(ROOT, "在庫");
     expect(hits.map((h) => `${h.kind}:${h.id}`).sort()).toEqual(["process-flow:order-confirm", "table:orders"]);

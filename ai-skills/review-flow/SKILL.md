@@ -135,6 +135,10 @@ npm run validate:samples -- ../examples/<project-id>
 - `npm run validate:samples` 自体が失敗 (依存解決等) → 同上、Step 1 に進む
 - バリデータ未呼び出しは **Step 2 の「validator 検出済」欄を「未実行」と明記** (隠さない)
 
+## 書き方の確認 (観点とは別。Nit): 長い SQL・式
+
+`dbAccess.sql`・`dbAccess.naturalQuery`・`compute.expression` が長いのに文字列 1 つ (1 行) で書かれていたら、Nit として「行の配列 (1 要素 1 行。`"\n"` でつないだ 1 つの文字列と同じ意味) で書く」ことを提案する。理由は git の衝突と差分の読みやすさ (長い SQL が JSON の 1 行だと、並べて動く 2 つの変更が必ず衝突する)。配列の形に直すときは、中身 (SQL・式の意味) を変えない。仕様: [process-flow-runtime-conventions.md](../../docs/spec/process-flow-runtime-conventions.md) 1.6
+
 ## Step 1: 検証項目 (17 観点)
 
 各観点を **必ず実施**。「該当なし」の場合もその旨を明記する。

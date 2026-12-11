@@ -138,6 +138,12 @@ export type Namespace = Brand<string, "Namespace">;
 export type TemplateString = string;
 
 /**
+ * 長い文 (SQL・自然言語の SQL・式) の、文字列 1 つか行の配列 (#1686)。配列は "\n" でつないだ 1 つの文字列と同じ意味。
+ * 読む側は `textOf` (`@harmony/shared`) を通す。定義と関数は shared/src/multilineText.ts。
+ */
+export type { MultilineText } from "@harmony/shared";
+
+/**
  * JSONPath sublanguage (#1254 件 3 / #1263 Phase X2)。
  * `$.path.to.value` 形式の JSONPath 専用文字列。TemplateString と構文体系が完全に別。
  * Marker.anchor.fieldPath / TestAssertion.output.path 等で使用。

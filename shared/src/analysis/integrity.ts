@@ -18,6 +18,8 @@ import type { DesignDocInput, DocIssue } from "../designDocument.js";
 import type { FlowStep } from "../flowStructure.js";
 import { stepChildLists } from "../flowWords.js";
 import { jsonText } from "./common.js";
+import { MULTILINE_TEXT_KEYS, textOf } from "../multilineText.js";
+import { checkTransactionRules } from "./transactionChecks.js";
 import { REF_KINDS_BY_PROPERTY } from "./refKinds.generated.js";
 import { responseStreamProblems, screenStreamProblems } from "../screenStream.js";
 import { isFatalRedactionProblem, responseRedactionProblems } from "../responseRedaction.js";
@@ -38,7 +40,8 @@ function* stepsOf(steps: readonly FlowStep[] | undefined): Generator<FlowStep> {
 /** 工程自身の文字 (入れ子の工程・結果の束縛・id を除く)。変数の読み方を調べる */
 // (説明文・見出しは式ではない。検証の ok / ng・失敗時の副作用は、入れ子の工程として別に見る)
 const OWN_SKIP = new Set(["subSteps", "steps", "onCommit", "onRollback", "onApproved", "onRejected", "onTimeout", "outputBinding", "id", "inlineBranch", "sideEffects", "description", "notes", "heading"]);
-const ownText = (s: unknown): string => JSON.stringify(s, (k, v) => (OWN_SKIP.has(k) ? undefined : v)) ?? "";
+// 行の配列で書かれた式・SQL (#1686) は、つないだ 1 つの文字列として見る
+const ownText = (s: unknown): string => JSON.stringify(s, (k, v) => (OWN_SKIP.has(k) ? undefined : MULTILINE_TEXT_KEYS.has(k) && Array.isArray(v) && textOf(v) !== undefined ? textOf(v) : v)) ?? "";
 const ARRAY_MEMBERS = "length|map|filter|find|findIndex|some|every|reduce|forEach|includes|slice|join|concat|indexOf|sort|flatMap|at|push";
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -166,6 +169,9 @@ export function checkIntegrity(input: DesignDocInput): DocIssue[] {
     const shared = [...across].filter(([, n]) => n > 1).map(([id]) => id);
     if (shared.length) warn(sec, `アクションをまたいで、同じ工程の id が使われています (${shared.slice(0, 5).map((x) => `「${x}」`).join("")}${shared.length > 5 ? ` ほか ${shared.length - 5} 件` : ""})。工程を id で指す操作 (update_step など) は、actionId を付けないと断ります。designer__renumber_step_ids で振り直してください`, ref);
   }
+
+  // ── 共通処理の呼び出しと取引の決まり (#1686) ──
+  out.push(...checkTransactionRules(input));
 
   // ── 画面項目 → テーブルの列・処理フロー ──
   for (const s of input.screens) {

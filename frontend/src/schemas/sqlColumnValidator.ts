@@ -12,6 +12,7 @@
 import { Parser } from "node-sql-parser/build/postgresql";
 import type { ProcessFlow, DbAccessStep, Step } from "../types/v3";
 import { isBuiltinStep } from "./stepGuards";
+import { textOf } from "@harmony/shared";
 
 /** テーブル定義 (最小シェイプ、examples/<project-id>/tables/*.json 形式) */
 export interface TableDefinition {
@@ -215,8 +216,9 @@ export function checkSqlColumns(
 
   group.actions.forEach((action, ai) => {
     walkSteps(action.steps ?? [], `actions[${ai}].steps`, (step, path) => {
-      if (isBuiltinStep(step) && step.kind === "dbAccess" && step.sql) {
-        issues.push(...validateSql(step.sql, defsByName, `${path}.sql`));
+      const sql = isBuiltinStep(step) && step.kind === "dbAccess" ? textOf(step.sql) : undefined;
+      if (sql) {
+        issues.push(...validateSql(sql, defsByName, `${path}.sql`));
       }
     });
   });
