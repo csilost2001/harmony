@@ -692,3 +692,64 @@ describe("既定の色のコントラスト (雛形の既定の値から計算�
     }
   });
 });
+
+// ─── PR #1694 の再レビュー ───
+
+describe("「移す先」で動かしたときのフォーカス (再レビュー Should-fix・Nit 1・2)", () => {
+  const tabsConfig: KanbanConfig = { ...boardKanbanConfig, narrowLayout: "tabs" };
+  const deferred = () => {
+    let finish: (r: Response) => void = () => undefined;
+    const fetcher = vi.fn(() => new Promise<Response>((res) => { finish = res; }));
+    return { fetcher, finish: (r: Response) => finish(r) };
+  };
+
+  it("仮に移した直後 (呼び出しの途中) に、フォーカスは body に落ちず、移した先の列の見出しにある", async () => {
+    const d = deferred();
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={d.fetcher} />);
+    const select = within(card("起票のカード")).getByRole("combobox", { name: "移す先" });
+    select.focus();
+    await act(async () => { fireEvent.change(select, { target: { value: "ready" } }); });
+    expect(document.activeElement).toBe(within(lane("対応待ち").closest("section[data-lane]") as HTMLElement).getByRole("heading", { level: 3 }));
+    await act(async () => { d.finish(new Response("{}", { status: 200 })); });
+  });
+
+  it("失敗 (409) したら、元のカードの「移す先」へフォーカスを戻す (stack)", async () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(409)} />);
+    const select = within(card("止まったカード")).getByRole("combobox", { name: "移す先" });
+    select.focus();
+    await act(async () => { fireEvent.change(select, { target: { value: "ready" } }); });
+    expect(within(lane("人の手が要る")).getByText("止まったカード")).toBeInTheDocument();
+    expect(document.activeElement).toBe(within(card("止まったカード")).getByRole("combobox", { name: "移す先" }));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("失敗 (つながらない) したら、tabs でも元のカードの「移す先」へフォーカスを戻す", async () => {
+    render(<Kanban config={tabsConfig} rows={rows()} reload={vi.fn()} fetcher={vi.fn(async () => { throw new Error("offline"); })} />);
+    const select = within(card("起票のカード")).getByRole("combobox", { name: "移す先" });
+    select.focus();
+    await act(async () => { fireEvent.change(select, { target: { value: "ready" } }); });
+    expect(document.activeElement).toBe(within(card("起票のカード")).getByRole("combobox", { name: "移す先" }));
+  });
+
+  it("呼び出しの途中で別のタブを選んだら、終わったあとも、その (今の) タブのフォーカスを動かさない", async () => {
+    const d = deferred();
+    render(<Kanban config={tabsConfig} rows={rows()} reload={vi.fn()} fetcher={d.fetcher} />);
+    const select = within(card("起票のカード")).getByRole("combobox", { name: "移す先" });
+    select.focus();
+    await act(async () => { fireEvent.change(select, { target: { value: "ready" } }); });
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: /^起票/ }));
+    const other = screen.getByRole("tab", { name: /^対応中/ });
+    fireEvent.click(other);
+    other.focus();
+    await act(async () => { d.finish(new Response("{}", { status: 200 })); });
+    expect(document.activeElement).toBe(other);
+    expect(other).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("tabs の空の列の tabpanel は tabIndex=0 (フォーカスが入る)。カードのある列には付けない", () => {
+    render(<Kanban config={tabsConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} />);
+    const panelOf = (label: string) => document.getElementById(screen.getByRole("tab", { name: new RegExp(`^${label}`) }).getAttribute("aria-controls")!)!;
+    expect(panelOf("完了")).toHaveAttribute("tabindex", "0");
+    expect(panelOf("起票")).not.toHaveAttribute("tabindex");
+  });
+});
