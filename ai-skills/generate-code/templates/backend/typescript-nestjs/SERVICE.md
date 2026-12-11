@@ -509,6 +509,8 @@ try {
 }
 ```
 
+> 文言は、処理フローの return の bodyExpression (`@conv.msg.*`) に従う。固定の文は例のため。
+
 #### 重要なルール (TypeORM)
 
 1. **TX の `manager` を中で使うこと**。`this.dataSource.*` や、constructor で注入した `Repository` をうっかり使うと **TX 外の別接続** で実行され、rollback されない silent bug になる (TX 内では `manager.getRepository(Post)` か `manager.save(...)`)

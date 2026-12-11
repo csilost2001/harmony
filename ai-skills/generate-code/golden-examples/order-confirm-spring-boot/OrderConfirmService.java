@@ -135,6 +135,13 @@ public class OrderConfirmService {
      * 読み直したときに在庫が戻っていて該当の行が無いときは @conv.msg.stockShortageUnknown。</p>
      */
     private String buildStockShortageMessage(Long sessionCustomerId) {
+        // step-07-a-00 の SQL (足りない明細だけ・store_code → added_at → id の並び・LIMIT 1):
+        //   SELECT p.name AS "productName", COALESCE(i.quantity_available, 0) AS "available", ci.quantity AS "requested"
+        //   FROM carts c JOIN cart_items ci ON ci.cart_id = c.id JOIN products p ON p.id = ci.product_id
+        //   JOIN stores s ON s.id = ci.store_id
+        //   LEFT JOIN inventory i ON i.product_id = ci.product_id AND i.store_id = ci.store_id
+        //   WHERE c.customer_id = ? AND c.status = 'active' AND COALESCE(i.quantity_available, 0) < ci.quantity
+        //   ORDER BY s.store_code, ci.added_at, ci.id LIMIT 1
         Optional<Map<String, Object>> shortage = cartItemRepository.findFirstShortageItem(sessionCustomerId);
         if (shortage.isEmpty()) {
             // @conv.msg.stockShortageUnknown
