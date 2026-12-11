@@ -203,4 +203,25 @@ export interface KanbanSettings {
   versionColumn?: Identifier;
   /** processFlowId を持たない遷移で呼ぶ、状態を変える共通の口 */
   moveAction?: { processFlowId: string; actionId?: string };
+  /** カード全体を、その画面へのリンクにする (#1684)。画面の path の `:名前` を、params か同じ名前の列で埋める */
+  cardLink?: KanbanCardLink;
+  /** 読むだけのカードの条件 (#1684)。引けない・「移す先」が無い・錠の印 */
+  readOnlyWhen?: KanbanReadOnlyWhen;
+  /** 携帯の幅での列の並べ方 (#1684)。既定 stack (縦に積む)。scroll = 横に並べて横に送る */
+  narrowLayout?: KanbanNarrowLayout;
 }
+
+/** カードのリンク (#1684)。screenId は画面の id (x-ref-kind: screen) */
+export interface KanbanCardLink {
+  screenId: string;
+  /** 引数の名前 → 列 (columns[].name)。道に無い名前は問い合わせの文字列になる */
+  params?: Record<string, Identifier>;
+}
+
+/** 読むだけのカードの条件 (#1684)。values が無ければ、列の値が真 (JavaScript の truthy) のとき */
+export interface KanbanReadOnlyWhen {
+  column: Identifier;
+  values?: Array<string | number | boolean>;
+}
+
+export type KanbanNarrowLayout = "stack" | "scroll";

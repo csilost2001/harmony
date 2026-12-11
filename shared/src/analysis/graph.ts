@@ -2,7 +2,7 @@
  * 設計どうしの参照のつながり (グラフ)。影響分析・対応表・未使用の検出が、同じつながりを使う。
  *
  * 辺は「from が to に頼っている (to を変えると from に影響する)」向き。
- * 画面項目 → 列、画面 → 処理 (イベント)、処理 → テーブル / 画面 / 別の処理、業務フロー → 画面・処理、帳票 → 画面・処理・列、
+ * 画面項目 → 列、画面 → 処理 (イベント)、画面 → カードのリンク先の画面 (カンバンの cardLink)、処理 → テーブル / 画面 / 別の処理、業務フロー → 画面・処理、帳票 → 画面・処理・列、
  * テーブル → 外部キーの参照先、画面 → 独自部品、設計 → メッセージ・正規表現・上限値・汎用定義 (文字列の `@conv.*` / `generic-definitions/*` の参照)。
  * 入力 (`DesignDocInput`) に含まれる種類だけが対象 (シーケンス・ビュー・ページレイアウトは含まれない)。
  */
@@ -72,10 +72,19 @@ export function buildDesignGraph(input: DesignDocInput): DesignGraph {
   };
   const tableNameOf = (id: string) => nodes.get(nodeKey("table", id))?.name ?? id;
 
+  // カンバンのカードのリンク (#1684): viewer の項目が指すビュー定義の kanban.cardLink が、行き先の画面を指す
+  const cardLinkOf = new Map<string, string>();
+  for (const v of input.viewDefinitions ?? []) {
+    const k = v.kanban as { cardLink?: { screenId?: unknown } } | undefined;
+    if (typeof k?.cardLink?.screenId === "string") cardLinkOf.set(v.id, k.cardLink.screenId);
+  }
+
   // 画面
   for (const s of input.screens) {
     const me = nodeKey("screen", s.id);
     for (const it of s.items ?? []) {
+      const target = it.presentation?.viewDefinitionId ? cardLinkOf.get(it.presentation.viewDefinitionId) : undefined;
+      if (target) link(me, nodeKey("screen", target), "カードのリンク");
       const ref = bindingColumnRef(it);
       if (ref) link(me, nodeKey("table", ref.tableId), `画面項目「${it.label ?? it.id}」が ${tableNameOf(ref.tableId)} の列に結び付いている`, ref.columnId);
       for (const e of it.events ?? []) if (e.handlerFlowId) link(me, nodeKey("processFlow", e.handlerFlowId), `画面項目「${it.label ?? it.id}」のイベントから呼ぶ`);

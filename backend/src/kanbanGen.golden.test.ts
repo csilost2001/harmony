@@ -41,7 +41,9 @@ describe("カンバンの生成の見本", () => {
     const d = design();
     const w = (p: string, v: unknown) => { mkdirSync(dirname(join(data, p)), { recursive: true }); writeFileSync(join(data, p), JSON.stringify(v)); };
     mkdirSync(data, { recursive: true });
-    writeFileSync(join(ws, "harmony.json"), JSON.stringify({ meta: { name: "見本" }, dataDir: "harmony", entities: {} }));
+    const screens = (d.screens ?? []) as Array<{ id: string; name?: string; kind?: string; path?: string }>;
+    writeFileSync(join(ws, "harmony.json"), JSON.stringify({ meta: { name: "見本" }, dataDir: "harmony", entities: { screens: screens.map((s) => ({ id: s.id, name: s.name, kind: s.kind, path: s.path })) } }));
+    for (const sc of screens) w(`screens/${sc.id}.json`, sc);
     for (const t of d.tables) w(`tables/${t.id}.json`, t);
     for (const f of d.flows) w(`process-flows/${f.meta.id}.json`, f);
     for (const g of d.genericDefinitions ?? []) w(`generic-definitions/${g.kind}/${g.name}.json`, g);
@@ -68,5 +70,19 @@ describe("カンバンの生成の見本", () => {
     writeFileSync(f, JSON.stringify(v));
     const again = await loadDesignInputFromRoot(ws);
     expect(checkKanbans(again.input).some((i) => i.severity === "error" && i.section === "ビュー定義 board-kanban")).toBe(true);
+  });
+
+  it("カードのリンク先の画面 (#1684) が設計の入力に入り、画面が無くなれば点検の error になる", async () => {
+    const ws = join(work, "ws-link");
+    writeWorkspace(ws);
+    const { input } = await loadDesignInputFromRoot(ws);
+    expect(input.screens.map((s) => s.id)).toEqual(["card-detail"]);
+    expect(buildKanbanPlans(input)[0].cardLink).toEqual({ screenId: "card-detail", path: "/cards/:cardId", args: [{ name: "cardId", column: "id" }] });
+    const f = join(ws, "harmony/view-definitions/board-kanban.json");
+    const v = JSON.parse(readFileSync(f, "utf8")) as { kanban: { cardLink: { screenId: string } } };
+    v.kanban.cardLink.screenId = "gone";
+    writeFileSync(f, JSON.stringify(v));
+    const again = await loadDesignInputFromRoot(ws);
+    expect(checkKanbans(again.input).some((i) => i.severity === "error" && i.message.includes("「gone」"))).toBe(true);
   });
 });

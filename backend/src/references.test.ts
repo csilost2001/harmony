@@ -3,7 +3,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { findReferences } from "./references.js";
-import { writeScreenEntity, writeBusinessFlow, writeReport, writeTable, writeScreenFlowPositions } from "./projectStorage.js";
+import { previewEntityRename } from "./renameEntity.js";
+import { writeScreenEntity, writeViewDefinition, writeBusinessFlow, writeReport, writeTable, writeScreenFlowPositions } from "./projectStorage.js";
 
 const ROOT = path.join(os.tmpdir(), `references-${process.pid}-${Date.now()}`);
 
@@ -75,3 +76,17 @@ describe("参照元の検索 (範囲)", () => {
   });
 });
 
+describe("ビュー定義のカンバンのカードのリンク (#1684)", () => {
+  it("kanban.cardLink.screenId は、画面の参照元に出て、画面の改名の予行にも乗る (x-ref-kind: screen の宣言で自動)", async () => {
+    await writeViewDefinition("board-kanban", {
+      id: "board-kanban", name: "ボード", kind: "kanban", sourceTableId: "master", groupBy: "state",
+      columns: [{ name: "id", tableColumnRef: { tableId: "master", columnId: "c" }, displayName: "鍵", type: "integer" }],
+      kanban: { stateMachine: "CardState", cardLink: { screenId: "cart", params: { cartId: "id" } } },
+    }, ROOT);
+    const r = await findReferences("screen", "cart", ROOT);
+    expect(r.referrers.some((x) => x.kind === "viewDefinition" && x.id === "board-kanban")).toBe(true);
+    const preview = await previewEntityRename("screen", "cart", "cart2", ROOT);
+    const hit = preview.refUpdates.find((u) => u.entityKind === "viewDefinition" && u.entityId === "board-kanban");
+    expect(hit?.jsonPointer).toContain("/kanban/cardLink/screenId");
+  });
+});

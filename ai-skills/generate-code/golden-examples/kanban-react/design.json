@@ -3,7 +3,14 @@
     "id": "kanban-sample",
     "name": "カンバンの見本 (harbor のボードを縮めたもの)"
   },
-  "screens": [],
+  "screens": [
+    {
+      "id": "card-detail",
+      "name": "カードの詳細",
+      "kind": "detail",
+      "path": "/cards/:cardId"
+    }
+  ],
   "tables": [
     {
       "id": "card",
@@ -40,6 +47,11 @@
           "id": "col-version",
           "physicalName": "version",
           "dataType": "INTEGER"
+        },
+        {
+          "id": "col-claimed-by",
+          "physicalName": "claimedBy",
+          "dataType": "VARCHAR"
         }
       ]
     }
@@ -356,6 +368,15 @@
           },
           "displayName": "版",
           "type": "integer"
+        },
+        {
+          "name": "claimedBy",
+          "tableColumnRef": {
+            "tableId": "card",
+            "columnId": "col-claimed-by"
+          },
+          "displayName": "担当",
+          "type": "string"
         }
       ],
       "groupBy": "state",
@@ -425,7 +446,16 @@
               "Done"
             ]
           }
-        ]
+        ],
+        "cardLink": {
+          "screenId": "card-detail",
+          "params": {
+            "cardId": "id"
+          }
+        },
+        "readOnlyWhen": {
+          "column": "claimedBy"
+        }
       }
     }
   ]

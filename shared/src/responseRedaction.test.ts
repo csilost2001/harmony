@@ -237,11 +237,11 @@ describe("4 回目のレビュー (e59ec5fc) の指摘", () => {
     const colored = "\x1b[31m-----BEGIN RSA PRIVATE KEY-----\nMIIB\x1b[0m\n\x1b[32m-----END RSA PRIVATE KEY-----\x1b[0m";
     expect(applyResponseRedaction(colored, { preset: "secretLike", terminal: true })).toBe("[伏せた]\x1b[31m\n[伏せた]\x1b[0m\n[伏せた]\x1b[32m\x1b[0m");
   });
-  it("S2: END の無い BEGIN が多い大きな文字でも、2 乗に遅くならない (3MB で 200ms 未満。直す前は 10 秒ほど)", () => {
+  it("S2: END の無い BEGIN が多い大きな文字でも、2 乗に遅くならない (3MB で 1.5 秒未満。直す前は 10 秒ほど。ふだんは 10ms 前後だが、ほかの試験と並べて流す負荷で 200ms を超えたので、2 乗との差が分かる範囲で余裕を持たせる)", () => {
     for (const big of ["-----BEGIN RSA PRIVATE KEY-----x".repeat(100_000), "-----BEGIN ".repeat(300_000), "-----END AAAA".repeat(250_000)]) {
       const t0 = performance.now();
       applyResponseRedaction({ a: big }, P);
-      expect(performance.now() - t0, big.slice(0, 15)).toBeLessThan(200);
+      expect(performance.now() - t0, big.slice(0, 15)).toBeLessThan(1500);
     }
   });
   it("細かい 2 (限り: 伏せ漏れ): 単独の行の短い Basic の値で、数字も + / = も含まないものは伏せない。Authorization の後なら伏せる", () => {

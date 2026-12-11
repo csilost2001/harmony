@@ -8,11 +8,16 @@
  * - 409 は code で分ける: 条件に合わない (TRANSITION_GUARD_FAILED) / ほかの人か処理が先に動かした (読み直す)
  * - 成功したら読み直す (新しい版を読む)。読み直しが失敗しても、動かしたことは戻さない
  * - 呼び出しは 1 つずつ。途中でほかのカードを落とすと知らせる
- * - 携帯の幅では列を縦に並べる (md 以上で横)
+ * - 携帯の幅の並べ方は設定の narrowLayout: stack = 列を縦に並べる (既定。md 以上で横) / scroll = 列を横に並べ、スナップ付きで横に送る
+ * - カードのリンク (cardLink): カード全体を、行の値で埋めた href の next/link の Link にする (basePath を守り、ページを読み直さずに遷移する。カードの文字がリンク。「移す先」はリンクの外)
+ * - 列は section (見出しの h3 で名付け) で包み、その下の role="list" の直下は listitem だけ (aria-required-children)。ドラッグの受け口は section
+ * - 読むだけのカード (readOnlyWhen): 引けない・「移す先」が無い・錠の印と読み上げの説明 (リンクにも「読むだけ」を添える。リンクは付く)
+ * - 押すもの (「移す先」・カードのリンクの面) は 44px (min-h-11) 以上。narrowLayout に依らない
  */
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import Link from 'next/link';
+import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import {
-  allowedLanes, buildMoveRequest, describeMoveFailure, dropTarget, groupRows, withOverrides,
+  allowedLanes, buildCardHref, buildMoveRequest, describeMoveFailure, dropTarget, groupRows, isReadOnly, withOverrides,
   type KanbanConfig, type KanbanRow,
 } from './kanban-model';
 
@@ -25,6 +30,12 @@ export interface KanbanProps {
   /** 呼び出し (既定は fetch。認証の見出しを付けるときなどに渡す) */
   fetcher?: (url: string, init: RequestInit) => Promise<Response>;
 }
+
+// Tailwind が見つけられるよう、クラスは文字のまま書く (組み立てない)
+const NARROW_LAYOUT = {
+  stack: { board: 'flex flex-col gap-3 md:flex-row md:items-start md:overflow-x-auto', lane: 'w-full md:w-64 md:shrink-0' },
+  scroll: { board: 'flex flex-row items-start gap-3 overflow-x-auto snap-x snap-mandatory md:snap-none', lane: 'w-[85%] max-w-xs shrink-0 snap-start md:w-64' },
+} as const;
 
 export function Kanban({ config, rows, reload, fetcher }: KanbanProps) {
   // 仮の状態。動かせたもの (settled) は、そのときの rows が新しく届くまで残す (読み直しの前に元の列へ跳ねない)
@@ -109,63 +120,90 @@ export function Kanban({ config, rows, reload, fetcher }: KanbanProps) {
     if (row) void moveTo(row, laneId);
   };
 
+  const uid = useId();
+  const layout = NARROW_LAYOUT[config.narrowLayout === 'scroll' ? 'scroll' : 'stack'];
+
   return (
     <section aria-label={config.title} aria-busy={busy} className="space-y-2">
       {message && (
         <p role="alert" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">{message}</p>
       )}
-      <div data-kanban-lanes className="flex flex-col gap-3 md:flex-row md:items-start md:overflow-x-auto">
+      <div data-kanban-lanes data-narrow-layout={config.narrowLayout} className={layout.board}>
         {config.lanes.map((lane) => {
           const items = groups.get(lane.id) ?? [];
           return (
-            <div
+            <section
               key={lane.id}
-              role="list"
-              aria-label={lane.label}
+              aria-labelledby={`${uid}-${lane.id}`}
               data-lane={lane.id}
               onDragOver={onDragOver(lane.id)}
               onDrop={onDrop(lane.id)}
-              className="flex w-full flex-col gap-2 rounded-lg bg-gray-100 p-2 md:w-64 md:shrink-0"
+              className={`flex flex-col gap-2 rounded-lg bg-gray-100 p-2 ${layout.lane}`}
             >
-              <h3 className="flex items-center justify-between px-1 text-sm font-semibold text-gray-700">
+              <h3 id={`${uid}-${lane.id}`} className="flex items-center justify-between px-1 text-sm font-semibold text-gray-700">
                 <span>{lane.label}</span>
                 <span className="text-xs font-normal text-gray-500">{items.length}</span>
               </h3>
-              {items.map((row) => {
-                const targets = allowedLanes(config, row);
-                const state = String(row[config.groupBy] ?? '');
-                const moving = pending.has(keyOf(row)) && !pending.get(keyOf(row))!.settledOn;
-                return (
-                  <div key={String(keyOf(row))} role="listitem">
-                    <article
-                      draggable={targets.length > 0}
-                      onDragStart={onDragStart(row)}
-                      aria-busy={moving}
-                      className={`rounded border border-gray-200 bg-white p-2 text-sm shadow-sm ${targets.length ? 'cursor-grab' : ''} ${moving ? 'opacity-60' : ''}`}
-                    >
+              <div role="list" aria-label={lane.label} className="flex flex-col gap-2">
+                {items.map((row) => {
+                  const targets = allowedLanes(config, row);
+                  const state = String(row[config.groupBy] ?? '');
+                  const moving = pending.has(keyOf(row)) && !pending.get(keyOf(row))!.settledOn;
+                  const readOnly = isReadOnly(config, row);
+                  const href = buildCardHref(config, row);
+                  const body = (
+                    <>
                       {config.cardColumns.map((c) => (
                         <div key={c.name} className="truncate" title={c.label}>{String(row[c.name] ?? '')}</div>
                       ))}
                       {lane.states.length > 1 && (
                         <span className="mt-1 inline-block rounded bg-gray-200 px-1.5 text-xs text-gray-700">{config.stateLabels[state] ?? state}</span>
                       )}
-                      {targets.length > 0 && (
-                        <select
-                          aria-label="移す先"
-                          value=""
-                          disabled={busy}
-                          onChange={(e) => { if (e.target.value) void moveTo(row, e.target.value); }}
-                          className="mt-2 block w-full rounded border border-gray-300 px-1 py-0.5 text-xs"
-                        >
-                          <option value="">移す先…</option>
-                          {targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-                        </select>
-                      )}
-                    </article>
-                  </div>
-                );
-              })}
-            </div>
+                    </>
+                  );
+                  return (
+                    <div key={String(keyOf(row))} role="listitem">
+                      <article
+                        draggable={targets.length > 0}
+                        data-read-only={readOnly ? 'true' : undefined}
+                        onDragStart={onDragStart(row)}
+                        aria-busy={moving}
+                        className={`relative min-h-11 rounded border border-gray-200 bg-white p-2 text-sm shadow-sm ${targets.length ? 'cursor-grab' : ''} ${readOnly ? 'pr-7' : ''} ${moving ? 'opacity-60' : ''}`}
+                      >
+                        {readOnly && (
+                          <svg role="img" aria-label="読むだけ (動かせません)" viewBox="0 0 16 16" fill="currentColor" className="absolute right-1.5 top-1.5 z-10 h-4 w-4 text-gray-500">
+                            <title>読むだけ (動かせません)</title>
+                            <path d="M8 1a3 3 0 0 0-3 3v2H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-1V4a3 3 0 0 0-3-3Zm-1.5 3a1.5 1.5 0 0 1 3 0v2h-3V4Z" />
+                          </svg>
+                        )}
+                        {href ? (
+                          <Link
+                            href={href}
+                            draggable={false}
+                            className="block after:absolute after:inset-0 after:rounded focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-blue-500"
+                          >
+                            {body}
+                            {readOnly && <span className="sr-only">(読むだけ)</span>}
+                          </Link>
+                        ) : body}
+                        {targets.length > 0 && (
+                          <select
+                            aria-label="移す先"
+                            value=""
+                            disabled={busy}
+                            onChange={(e) => { if (e.target.value) void moveTo(row, e.target.value); }}
+                            className="relative z-10 mt-2 block min-h-11 w-full rounded border border-gray-300 px-2 text-sm"
+                          >
+                            <option value="">移す先…</option>
+                            {targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                          </select>
+                        )}
+                      </article>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
           );
         })}
       </div>

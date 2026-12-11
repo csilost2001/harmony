@@ -2,6 +2,7 @@
  * カンバンの判定 (Harmony の生成の雛形。KANBAN.md。そのまま写す。手で直さない)。
  * 列 (lanes) は状態をまとめた見出し。カードを別の列へ落とすと、設定の moves から (元の状態, 落とす列) の動きを引き、その呼び先を呼ぶ。
  * moves に無い動き (人が起こせない遷移・行けない先) は落とせない。
+ * カードのリンク (cardLink)・読むだけのカード (readOnlyWhen)・携帯の幅の並べ方 (narrowLayout) もここで決める (#1684)。
  */
 
 export type KanbanRow = Record<string, unknown>;
@@ -26,6 +27,19 @@ export interface KanbanMove {
   call: KanbanCall;
 }
 
+/** カード全体のリンク。path は `:名前` / `:名前?` の形。args は 引数 (道の `:名前` と問い合わせ) → 行の列 */
+export interface KanbanCardLink {
+  screenId: string;
+  path: string;
+  args: Array<{ name: string; column: string }>;
+}
+
+/** 読むだけのカードの条件。values が無ければ、列の値が真 (JavaScript の truthy) のとき。あればそのどれかと等しいとき */
+export interface KanbanReadOnlyWhen {
+  column: string;
+  values?: Array<string | number | boolean>;
+}
+
 export interface KanbanConfig {
   id: string;
   title: string;
@@ -35,6 +49,12 @@ export interface KanbanConfig {
   keyColumn: string;
   /** 版の列 (楽観ロック)。null なら版を使わない */
   versionColumn: string | null;
+  /** 携帯の幅 (md 未満) での列の並べ方。stack = 縦に積む / scroll = 横に並べ、スナップ付きで横に送る */
+  narrowLayout: 'stack' | 'scroll';
+  /** カード全体を、その画面へのリンクにする。無ければリンクにしない */
+  cardLink?: KanbanCardLink;
+  /** 読むだけのカード (引けない・「移す先」が無い)。無ければ、すべて動かせる */
+  readOnlyWhen?: KanbanReadOnlyWhen;
   /** カードに出す列 */
   cardColumns: Array<{ name: string; label: string }>;
   /** 状態の呼び名 */
@@ -66,8 +86,59 @@ export function groupRows(config: KanbanConfig, rows: readonly KanbanRow[]): Map
   return out;
 }
 
-/** その行を、その列に落としたときの動き (落とせなければ null) */
+/** 読むだけのカードか。values が無ければ列の値が真 (偽になるのは 空の文字・0・false・null・undefined) のとき、あればそのどれかと厳密に等しいとき */
+export function isReadOnly(config: Pick<KanbanConfig, 'readOnlyWhen'>, row: KanbanRow): boolean {
+  const rule = config.readOnlyWhen;
+  if (!rule) return false;
+  const v = row[rule.column];
+  return rule.values ? rule.values.some((x) => x === v) : Boolean(v);
+}
+
+/**
+ * カードのリンクの href (shared の buildScreenHref と同じ解釈。試験で突き合わせる)。
+ * 道の `:名前` は、道の区切りの途中 (`item-:名前`) でも行の値で埋め (encodeURIComponent)、省ける `:名前?` が空なら前の `/` ごと消す。
+ * 道に無い引数は問い合わせの文字列 (値が空のものは付けない)。
+ * cardLink が無い・省けない引数の値が空・値が文字・数・真偽でない (物・Date・配列) ならリンクにしない (null。描画は止めない)
+ */
+export function buildCardHref(config: Pick<KanbanConfig, 'cardLink'>, row: KanbanRow): string | null {
+  const link = config.cardLink;
+  if (!link) return null;
+  const empty = (v: unknown) => v === undefined || v === null || v === '';
+  const scalar = (v: unknown) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' || typeof v === 'bigint';
+  const valueOf = (name: string): unknown => {
+    const a = link.args.find((x) => x.name === name);
+    return a ? row[a.column] : undefined;
+  };
+  const used = new Set<string>();
+  let broken = false;
+  const path = link.path.replace(/(\/?):([A-Za-z_][A-Za-z0-9_]*)(\?)?/g, (all: string, slash: string, name: string, optional?: string) => {
+    used.add(name);
+    const v = valueOf(name);
+    if (empty(v)) {
+      if (optional) return '';
+      broken = true;
+      return all;
+    }
+    if (!scalar(v)) {
+      broken = true;
+      return all;
+    }
+    return `${slash}${encodeURIComponent(String(v))}`;
+  });
+  const query: string[] = [];
+  for (const a of link.args) {
+    const v = row[a.column];
+    if (used.has(a.name) || empty(v)) continue;
+    if (!scalar(v)) broken = true;
+    else query.push(`${encodeURIComponent(a.name)}=${encodeURIComponent(String(v))}`);
+  }
+  if (broken) return null;
+  return `${path || '/'}${query.length ? `?${query.join('&')}` : ''}`;
+}
+
+/** その行を、その列に落としたときの動き (落とせなければ null。読むだけのカードは動かせない) */
 export function dropTarget(config: KanbanConfig, row: KanbanRow, laneId: string): KanbanMove | null {
+  if (isReadOnly(config, row)) return null;
   const from = stateOf(config, row);
   return config.moves.find((m) => m.from === from && m.lane === laneId) ?? null;
 }

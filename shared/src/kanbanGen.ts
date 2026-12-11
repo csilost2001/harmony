@@ -7,11 +7,17 @@
  * - 呼び先 (call): 遷移に processFlowId があればその処理フローのアクション、無ければ kanban.moveAction。
  *   入力は 鍵 (keyColumn)・先の状態 (状態のカラムへの `SET = @inputs.<x>`、無ければ `to`)・版 (versionColumn) だけを渡す
  *
+ * - カードのリンク (cardLink。#1684): カード全体を行き先の画面へのリンクにする。画面の path の `:名前` を、params か同じ名前の列で埋める。
+ *   材料には、解いた道 (`:名前` / `:名前?` の形にそろえたもの) と、引数 → 列の対応を出す
+ * - 読むだけのカード (readOnlyWhen。#1684): 列の値が真 (JavaScript の truthy)、values があればそのどれかと等しいカード
+ * - 携帯の幅の並べ方 (narrowLayout。#1684): stack (既定) / scroll
+ *
  * 純粋関数で、書き込まない。書き出しは scripts/export-kanban.mjs (npm run export:kanban)。
  * 仕様: docs/spec/view-definition.md「カンバン」/ ai-skills/generate-code/templates/frontend/react-tailwind-next/KANBAN.md
  */
 import type { DesignDocInput, DocFlow, DocIssue } from "./designDocument.js";
 import { primaryKeyInputCandidates, stateTableOf, stateValueOfAction } from "./stateMachineGen.js";
+import { screenPathParamSpecs } from "./screenNav.js";
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
@@ -44,6 +50,19 @@ export interface KanbanMovePlan {
   call: KanbanCallPlan | null;
 }
 
+/** カードのリンクの材料。path は `:名前` / `:名前?` の形 (Next.js の `[名前]` もそろえる)。args は 道の引数 + 問い合わせの引数 → 列 */
+export interface KanbanCardLinkPlan {
+  screenId: string;
+  path: string;
+  args: Array<{ name: string; column: string }>;
+}
+
+export interface KanbanReadOnlyPlan {
+  column: string;
+  /** あれば、列の値がこのどれかと等しいとき。無ければ、列の値が真のとき */
+  values?: Array<string | number | boolean>;
+}
+
 export interface KanbanProblem { severity: "error" | "warning" | "info"; message: string }
 
 export interface KanbanPlan {
@@ -60,6 +79,12 @@ export interface KanbanPlan {
   /** どの列にも無い状態 (そのカードは出さない) */
   unplacedStates: string[];
   moves: KanbanMovePlan[];
+  /** カードのリンク。無ければ (または誤りがあれば) null */
+  cardLink: KanbanCardLinkPlan | null;
+  /** 読むだけのカードの条件。無ければ (または誤りがあれば) null */
+  readOnlyWhen: KanbanReadOnlyPlan | null;
+  /** 携帯の幅での列の並べ方 (既定 stack) */
+  narrowLayout: "stack" | "scroll";
   problems: KanbanProblem[];
 }
 
@@ -91,11 +116,17 @@ export function buildKanbanPlan(input: DesignDocInput, view: View): KanbanPlan |
   if (keyColumn && !colNames.has(keyColumn)) err(`鍵の列「${keyColumn}」(keyColumn) が、列 (columns) にありません`);
   if (versionColumn && !colNames.has(versionColumn)) err(`版の列「${versionColumn}」(versionColumn) が、列 (columns) にありません`);
 
+  const cardLink = resolveCardLink(input, k, colNames, err, warn, info);
+  const readOnlyWhen = resolveReadOnlyWhen(k, colNames, groupBy, err, warn);
+  const nl = k.narrowLayout;
+  if (nl !== undefined && nl !== "stack" && nl !== "scroll") err(`narrowLayout「${String(nl)}」は使えません (stack か scroll)`);
+  const narrowLayout: "stack" | "scroll" = nl === "scroll" ? "scroll" : "stack";
+
   const sm = (input.genericDefinitions ?? []).find((g) => g.kind === "state-machine" && g.name === smName);
   const plan: KanbanPlan = {
     viewDefinitionId: view.id, name: str(view.name) || view.id, stateMachine: smName, groupBy, keyColumn, versionColumn,
     cardColumns: columns.filter((c) => ![groupBy, keyColumn, versionColumn].includes(str(c.name))).map((c) => ({ name: str(c.name), label: str(c.displayName) || str(c.name) })),
-    lanes: [], unplacedStates: [], moves: [], problems,
+    lanes: [], unplacedStates: [], moves: [], cardLink, readOnlyWhen, narrowLayout, problems,
   };
   if (!sm) { err(`状態遷移「${smName}」(kanban.stateMachine) がありません`); return dedupe(plan); }
 
@@ -177,6 +208,61 @@ export function buildKanbanPlan(input: DesignDocInput, view: View): KanbanPlan |
   }
   if (move && !manual.some((t) => !str(t.processFlowId))) info("moveAction は、処理フローを持たない人の遷移が無いので使いません");
   return dedupe(plan);
+}
+
+/** 画面の道を `:名前` / `:名前?` の形にそろえる (Next.js の `[名前]` `[...名前]` は `:名前`、`[[...名前]]` は `:名前?`) */
+function normalizePath(path: string): string {
+  return path.replace(/\[\[\.\.\.([A-Za-z_][A-Za-z0-9_]*)\]\]/g, ":$1?").replace(/\[(?:\.\.\.)?([A-Za-z_][A-Za-z0-9_]*)\]/g, ":$1");
+}
+
+/** カードのリンク (#1684)。誤りがあれば error を出して null (設定には入れない) */
+function resolveCardLink(input: DesignDocInput, k: Rec, colNames: ReadonlySet<string>, err: (m: string) => void, warn: (m: string) => void, info: (m: string) => void): KanbanCardLinkPlan | null {
+  if (k.cardLink === undefined) return null;
+  const link = isRecord(k.cardLink) ? k.cardLink : {};
+  const screenId = str(link.screenId);
+  if (!screenId) { err("カードのリンクに、行き先の画面 (cardLink.screenId) がありません"); return null; }
+  const screen = input.screens.find((s) => s.id === screenId);
+  if (!screen) { err(`カードのリンク先の画面「${screenId}」(kanban.cardLink.screenId) がありません`); return null; }
+  const label = screen.name || screen.id;
+  const path = str(screen.path);
+  if (!path) { err(`カードのリンク先の画面「${label}」に path がありません (画面の path が、行き先の URL になります)`); return null; }
+  if (screen.purpose === "gadget") warn(`カードのリンク先の画面「${label}」はガジェットです (ガジェットはページの一部の部品で、行き先の URL にはなりません。ページの画面を選びます)`);
+  const params = isRecord(link.params) ? link.params : {};
+  let bad = false;
+  const fail = (m: string) => { bad = true; err(m); };
+  for (const [name, col] of Object.entries(params)) if (!colNames.has(str(col))) fail(`カードのリンクの引数「${name}」の列「${str(col)}」が、列 (columns) にありません`);
+  const specs = screenPathParamSpecs(path);
+  const args: Array<{ name: string; column: string }> = [];
+  for (const sp of specs) {
+    const explicit = Object.hasOwn(params, sp.name);
+    const col = explicit ? str(params[sp.name]) : colNames.has(sp.name) ? sp.name : "";
+    if (col && colNames.has(col)) args.push({ name: sp.name, column: col });
+    else if (!explicit && !sp.optional) fail(`カードのリンク先の画面「${label}」の道 ${path} の :${sp.name} を埋められません (params に列を指定するか、同じ名前の列を columns に置きます)`);
+  }
+  for (const [name, col] of Object.entries(params)) {
+    if (specs.some((sp) => sp.name === name) || !colNames.has(str(col))) continue;
+    args.push({ name, column: str(col) });
+    info(`カードのリンクの引数「${name}」は画面の道に無いので、問い合わせの文字列 (?${name}=値) にします`);
+  }
+  return bad ? null : { screenId, path: normalizePath(path), args };
+}
+
+/** 読むだけのカードの条件 (#1684)。誤りがあれば error を出して null */
+function resolveReadOnlyWhen(k: Rec, colNames: ReadonlySet<string>, groupBy: string, err: (m: string) => void, warn: (m: string) => void): KanbanReadOnlyPlan | null {
+  if (k.readOnlyWhen === undefined) return null;
+  const r = isRecord(k.readOnlyWhen) ? k.readOnlyWhen : {};
+  const column = str(r.column);
+  if (!column) { err("読むだけの条件に、見る列 (readOnlyWhen.column) がありません"); return null; }
+  if (!colNames.has(column)) { err(`読むだけの条件の列「${column}」(readOnlyWhen.column) が、列 (columns) にありません`); return null; }
+  if (r.values === undefined) {
+    if (column === groupBy) warn(`読むだけの条件の列「${column}」は groupBy (状態の列) で、values がありません。状態の値は空でない文字なので、すべてのカードが読むだけになります (values で、読むだけにする状態を指定します)`);
+    return { column };
+  }
+  const given = Array.isArray(r.values) ? r.values : [];
+  const values = given.filter((v): v is string | number | boolean => ["string", "number", "boolean"].includes(typeof v));
+  if (values.length !== given.length) { err("読むだけの条件の値 (readOnlyWhen.values) に、文字・数・真偽でない値があります (物・null は使えません)"); return null; }
+  if (!values.length) { err("読むだけの条件の値 (readOnlyWhen.values) が空です (値を並べるか、省いて「値が真のとき」にします)"); return null; }
+  return { column, values };
 }
 
 /** 同じ誤り (同じ呼び先の誤りが動きの数だけ出るもの) は 1 件にまとめる */
@@ -265,6 +351,9 @@ export function generateKanbanConfig(plan: KanbanPlan): string {
     groupBy: plan.groupBy,
     keyColumn: plan.keyColumn ?? "",
     versionColumn: plan.versionColumn,
+    narrowLayout: plan.narrowLayout,
+    ...(plan.cardLink ? { cardLink: plan.cardLink } : {}),
+    ...(plan.readOnlyWhen ? { readOnlyWhen: plan.readOnlyWhen } : {}),
     cardColumns: plan.cardColumns,
     stateLabels: Object.fromEntries(plan.lanes.flatMap((l) => l.states.map((s) => [s.name, s.label]))),
     lanes: plan.lanes.map((l) => ({ id: l.id, label: l.label, states: l.states.map((s) => s.name) })),

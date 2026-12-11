@@ -2,19 +2,22 @@
  * KanbanSection — カンバン (kind = kanban) の列と、カードを引いて動かす設定 (#1636)
  *
  * - 列の元にする状態遷移 (汎用定義 state-machine)・列 (状態をまとめた見出し)・鍵の列・版の列・状態を変える共通の口 (moveAction)
+ * - カード全体のリンク (cardLink)・読むだけのカード (readOnlyWhen)・携帯の幅の並べ方 (narrowLayout) (#1684)
  * - 設定から決まる「引いて動かせる動き」と、その呼び先・指摘 (shared の buildKanbanPlan。check_design と同じ判定) を下に出す
  * 仕様: docs/spec/view-definition.md「カンバン」
  */
 import { useEffect, useMemo, useState } from "react";
-import { buildKanbanPlan, type DesignDocInput } from "@harmony/shared";
-import type { KanbanLane, KanbanSettings, ViewDefinition } from "../../../types/v3/view-definition";
+import { buildKanbanPlan, paramsForNewTarget, screenPathParamSpecs, type DesignDocInput } from "@harmony/shared";
+import type { KanbanLane, KanbanNarrowLayout, KanbanSettings, ViewDefinition } from "../../../types/v3/view-definition";
 import type { Identifier } from "../../../types/v3/common";
 import type { GenericDefinition } from "../../../types/v3/generic-definition";
 import type { ProcessFlow } from "../../../types/v3/process-flow";
 import { listGenericDefinitions, loadGenericDefinition } from "../../../store/genericDefinitionStore";
 import { loadAllProcessFlows } from "../../../store/processFlowStore";
+import { loadProject } from "../../../store/flowStore";
 import { loadAllTables } from "../../../store/tableStore";
 import { reportFailure } from "../../../utils/failureToast";
+import { formatReadOnlyValues, parseReadOnlyValues, sameReadOnlyValues } from "./kanbanReadOnlyValues";
 
 interface Props {
   viewDefinition: ViewDefinition;
@@ -23,20 +26,25 @@ interface Props {
   updateWithDraft: (fn: (s: ViewDefinition) => void) => void;
 }
 
-/** 状態遷移の一覧と、選んだ状態遷移の中身・処理フロー・テーブル (呼び先の入力を分けるのに使う) */
+/** カードのリンク先の候補にする画面 (id・名前・path・用途) */
+interface ScreenRef { id: string; name: string; path: string; purpose?: string }
+
+/** 状態遷移の一覧と、選んだ状態遷移の中身・処理フロー・テーブル (呼び先の入力を分けるのに使う)・画面 (カードのリンク先) */
 function useKanbanReferences(stateMachine: string | undefined) {
   const [machines, setMachines] = useState<string[]>([]);
   const [loaded, setLoaded] = useState<{ name: string; def: GenericDefinition | null } | null>(null);
   const [flows, setFlows] = useState<ProcessFlow[]>([]);
   const [tables, setTables] = useState<DesignDocInput["tables"]>([]);
+  const [screens, setScreens] = useState<ScreenRef[]>([]);
   useEffect(() => {
     let cancelled = false;
-    Promise.all([listGenericDefinitions("state-machine"), loadAllProcessFlows(), loadAllTables()])
-      .then(([ms, fs, ts]) => {
+    Promise.all([listGenericDefinitions("state-machine"), loadAllProcessFlows(), loadAllTables(), loadProject()])
+      .then(([ms, fs, ts, project]) => {
         if (cancelled) return;
         setMachines(ms.map((m) => m.name));
         setFlows([...fs.values()]);
         setTables(ts as unknown as DesignDocInput["tables"]);
+        setScreens(project.screens.map((x) => ({ id: x.id, name: x.name, path: x.path, ...(x.purpose ? { purpose: x.purpose } : {}) })));
       })
       .catch((e) => reportFailure(e, "ビュー定義のカンバンの読み込み"));
     return () => { cancelled = true; };
@@ -50,26 +58,76 @@ function useKanbanReferences(stateMachine: string | undefined) {
     return () => { cancelled = true; };
   }, [stateMachine]);
   const machine = stateMachine && loaded?.name === stateMachine ? loaded.def : null;
-  return { machines, machine, flows, tables };
+  return { machines, machine, flows, tables, screens };
+}
+
+/** 読むだけにする値の入力。打っている途中の文字 (末尾のカンマなど) を保つため、文字は自分で持ち、読めた値を設計へ入れる */
+function ReadOnlyValuesInput({ values, disabled, onChange }: { values: ReadonlyArray<string | number | boolean> | undefined; disabled: boolean; onChange: (v: Array<string | number | boolean>) => void }) {
+  const [text, setText] = useState(() => formatReadOnlyValues(values));
+  // 設計の値が外から変わったとき (元に戻す・やり直し・リセット) は、文字も合わせ直す。打っている途中の文字は、読んだ値が同じなら保つ
+  const [seen, setSeen] = useState(values);
+  if (seen !== values) {
+    setSeen(values);
+    if (!sameReadOnlyValues(parseReadOnlyValues(text), values ?? [])) setText(formatReadOnlyValues(values));
+  }
+  return (
+    <input aria-label="読むだけにする値" value={text} disabled={disabled} placeholder="空なら、値が真のとき。例: Done, 7, true"
+      onChange={(e) => { setText(e.target.value); onChange(parseReadOnlyValues(e.target.value)); }} />
+  );
+}
+
+/** 問い合わせの引数 1 行 (名前と列)。名前は、打っている途中の文字を保つ (空・重なりは設計へ入れない) */
+function QueryParamRow({ index, name, column, columnNames, names, disabled, onRename, onColumn, onRemove }: {
+  index: number; name: string; column: string; columnNames: string[]; names: string[]; disabled: boolean;
+  onRename: (to: string) => void; onColumn: (c: string) => void; onRemove: () => void;
+}) {
+  const [text, setText] = useState(name);
+  // 名前が外から変わったとき (別の行を消した・付け替えた) は、打っている文字を合わせ直す
+  const [seen, setSeen] = useState(name);
+  if (seen !== name) { setSeen(name); setText(name); }
+  // 設計へ入れられない名前は、入力欄の直下に理由を出す
+  const problem = text === name ? null
+    : !text ? "名前を入れてください"
+      : !/^[A-Za-z_][A-Za-z0-9_]*$/.test(text) ? "名前は英字か _ で始め、英数字と _ だけにしてください"
+        : names.includes(text) ? "同じ名前の引数があります (道の引数と同じ名前も使えません)" : null;
+  return (
+    <li className="vd-kanban-query-param">
+      <input aria-label={`問い合わせの引数 ${index + 1} の名前`} value={text} disabled={disabled} placeholder="例: from"
+        onChange={(e) => {
+          const v = e.target.value;
+          setText(v);
+          if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(v) && (v === name || !names.includes(v))) onRename(v);
+        }} aria-invalid={problem ? true : undefined} />
+      <span> ← </span>
+      <select aria-label={`問い合わせの引数 ${index + 1} の列`} value={column} disabled={disabled} onChange={(e) => onColumn(e.target.value)}>
+        {!columnNames.includes(column) && <option value={column}>{column} (無い列)</option>}
+        {columnNames.map((c) => <option key={c} value={c}>{c}</option>)}
+      </select>
+      <button type="button" className="tbl-btn-icon danger" title="引数を消す" aria-label={`問い合わせの引数 ${index + 1} を消す`} disabled={disabled} onClick={onRemove}>
+        <i className="bi bi-trash" />
+      </button>
+      {problem && <small className="vd-editor-issue vd-editor-issue--error vd-kanban-query-param-problem" role="alert">{problem}</small>}
+    </li>
+  );
 }
 
 export function KanbanSection({ viewDefinition, columnNames, isReadonly, updateWithDraft }: Props) {
   const k = viewDefinition.kanban;
-  const { machines, machine, flows, tables } = useKanbanReferences(k?.stateMachine);
+  const { machines, machine, flows, tables, screens } = useKanbanReferences(k?.stateMachine);
   const states = useMemo(() => (machine?.states ?? []).map((s) => ({ name: s.name, label: s.label ?? s.name })), [machine]);
 
   const plan = useMemo(() => {
     if (!k?.stateMachine) return null;
     const input: DesignDocInput = {
       project: { name: "" },
-      screens: [],
+      screens: screens.map((x) => ({ id: x.id, name: x.name, path: x.path })),
       tables,
       flows: flows as unknown as DesignDocInput["flows"],
       genericDefinitions: machine ? [{ ...(machine as unknown as Record<string, unknown>), kind: "state-machine", name: machine.name }] : [],
       viewDefinitions: [viewDefinition as unknown as NonNullable<DesignDocInput["viewDefinitions"]>[number]],
     };
     return buildKanbanPlan(input, input.viewDefinitions![0]);
-  }, [k, machine, flows, tables, viewDefinition]);
+  }, [k, machine, flows, tables, screens, viewDefinition]);
 
   const set = (fn: (kb: KanbanSettings) => void) => updateWithDraft((d) => {
     if (!d.kanban) return;
@@ -78,6 +136,16 @@ export function KanbanSection({ viewDefinition, columnNames, isReadonly, updateW
   const setLane = (li: number, fn: (l: KanbanLane) => void) => set((kb) => { if (kb.lanes?.[li]) fn(kb.lanes[li]); });
   const moveFlow = flows.find((f) => f.meta.id === k?.moveAction?.processFlowId);
   const laneLabel = (id: string) => plan?.lanes.find((l) => l.id === id)?.label ?? id;
+  const link = k?.cardLink;
+  const linkScreen = screens.find((x) => x.id === link?.screenId);
+  const linkPathNames = screenPathParamSpecs(linkScreen?.path).map((x) => x.name);
+  const linkQueryParams = Object.entries(link?.params ?? {}).filter(([n]) => !linkPathNames.includes(n));
+  /** params を書き換える (空になれば params ごと消す) */
+  const setParams = (fn: (p: Record<string, Identifier>) => Record<string, Identifier>) => set((kb) => {
+    if (!kb.cardLink) return;
+    const next = fn({ ...(kb.cardLink.params ?? {}) });
+    if (Object.keys(next).length) kb.cardLink.params = next; else delete kb.cardLink.params;
+  });
   const stateLabel = (n: string) => states.find((s) => s.name === n)?.label ?? n;
 
   return (
@@ -142,6 +210,95 @@ export function KanbanSection({ viewDefinition, columnNames, isReadonly, updateW
 
       {k && (
         <>
+          <h4 className="vd-kanban-subtitle">カード (リンク・読むだけ・携帯の幅)</h4>
+          <div className="seq-editor-grid">
+            <label className="tbl-field">
+              <span>カード全体のリンク先の画面</span>
+              <select aria-label="カードのリンク先の画面" value={link?.screenId ?? ""} disabled={isReadonly}
+                onChange={(e) => set((kb) => {
+                  const id = e.target.value;
+                  if (!id) { delete kb.cardLink; return; }
+                  const next = screens.find((x) => x.id === id);
+                  const params = paramsForNewTarget(kb.cardLink?.params, linkScreen?.path, next?.path, true);
+                  kb.cardLink = { screenId: id, ...(params ? { params: params as Record<string, Identifier> } : {}) };
+                })}>
+                <option value="">— なし (カードはリンクにしない) —</option>
+                {screens.filter((x) => x.purpose !== "gadget" || x.id === link?.screenId).map((x) => <option key={x.id} value={x.id}>{x.name} ({x.path})</option>)}
+                {link?.screenId && !screens.some((x) => x.id === link.screenId) && <option value={link.screenId}>{link.screenId} (無い画面)</option>}
+              </select>
+            </label>
+            {link && screenPathParamSpecs(linkScreen?.path).map((sp) => (
+              <label key={sp.name} className="tbl-field">
+                <span>道の引数 :{sp.name}{sp.optional ? " (省ける)" : ""} の列</span>
+                <select aria-label={`道の引数 :${sp.name} の列`} value={link.params?.[sp.name] ?? ""} disabled={isReadonly}
+                  onChange={(e) => setParams((p) => { if (e.target.value) p[sp.name] = e.target.value as Identifier; else delete p[sp.name]; return p; })}>
+                  <option value="">{columnNames.includes(sp.name) ? `— 同じ名前の列 (${sp.name}) —` : sp.optional ? "— 渡さない —" : "— 選ぶ —"}</option>
+                  {link.params?.[sp.name] && !columnNames.includes(link.params[sp.name] as string) && <option value={link.params[sp.name]}>{link.params[sp.name]} (無い列)</option>}
+                  {columnNames.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </label>
+            ))}
+            <label className="tbl-field">
+              <span>読むだけにする列 (動かせないカード)</span>
+              <select aria-label="読むだけにする列" value={k.readOnlyWhen?.column ?? ""} disabled={isReadonly}
+                onChange={(e) => set((kb) => {
+                  if (!e.target.value) { delete kb.readOnlyWhen; return; }
+                  kb.readOnlyWhen = { ...(kb.readOnlyWhen ?? {}), column: e.target.value as Identifier };
+                })}>
+                <option value="">— なし (すべて動かせる) —</option>
+                {k.readOnlyWhen?.column && !columnNames.includes(k.readOnlyWhen.column) && <option value={k.readOnlyWhen.column}>{k.readOnlyWhen.column} (無い列)</option>}
+                {columnNames.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+            {k.readOnlyWhen && (
+              <div className="tbl-field">
+                <span>読むだけにする値 (カンマ区切り。true / false・数・"…" で囲む文字)</span>
+                <ReadOnlyValuesInput values={k.readOnlyWhen.values} disabled={isReadonly}
+                  onChange={(vs) => set((kb) => { if (!kb.readOnlyWhen) return; if (vs.length) kb.readOnlyWhen.values = vs; else delete kb.readOnlyWhen.values; })} />
+                <small>
+                  {k.readOnlyWhen.values?.length
+                    ? "値が、並べたどれかと等しいとき、読むだけになります。"
+                    : "値が真 (空の文字・0・false・未設定以外) のとき、読むだけになります。"}
+                  {" "}読むだけのカードは、引けず・「移す先」が出ず・錠の印が付きます (リンクは付きます)。守りは呼び先の処理フローで行います。
+                </small>
+              </div>
+            )}
+            <label className="tbl-field">
+              <span>携帯の幅での列の並べ方</span>
+              <select aria-label="携帯の幅での列の並べ方" value={k.narrowLayout ?? "stack"} disabled={isReadonly}
+                onChange={(e) => set((kb) => { if (e.target.value === "scroll") kb.narrowLayout = "scroll" as KanbanNarrowLayout; else delete kb.narrowLayout; })}>
+                <option value="stack">縦に積む (既定)</option>
+                <option value="scroll">横に並べて、横に送る</option>
+              </select>
+            </label>
+          </div>
+          {link && (
+            <div className="vd-kanban-query-params">
+              <h4 className="vd-kanban-subtitle">問い合わせの引数 (画面の道に無い引数。?名前=値 としてリンクに付く)</h4>
+              {linkQueryParams.length > 0 && (
+                <ul className="vd-kanban-moves" aria-label="問い合わせの引数">
+                  {linkQueryParams.map(([name, col], i) => (
+                    <QueryParamRow key={i} index={i} name={name} column={col} columnNames={columnNames} names={[...Object.keys(link.params ?? {}), ...linkPathNames]} disabled={isReadonly}
+                      onRename={(to) => setParams((p) => Object.fromEntries(Object.entries(p).map(([n, c]) => [n === name ? to : n, c])) as Record<string, Identifier>)}
+                      onColumn={(c) => setParams((p) => { p[name] = c as Identifier; return p; })}
+                      onRemove={() => setParams((p) => { delete p[name]; return p; })} />
+                  ))}
+                </ul>
+              )}
+              <div className="vd-kanban-actions">
+                <button type="button" className="tbl-btn tbl-btn-ghost" disabled={isReadonly || columnNames.length === 0}
+                  onClick={() => setParams((p) => {
+                    let n = 1;
+                    while (`param${n}` in p) n++;
+                    p[`param${n}`] = columnNames[0] as Identifier;
+                    return p;
+                  })}>
+                  <i className="bi bi-plus-lg" /> 問い合わせの引数を足す
+                </button>
+              </div>
+            </div>
+          )}
+
           <h4 className="vd-kanban-subtitle">列 (1 列に複数の状態をまとめられます。無ければ状態 1 つにつき 1 列。列の中の順は、落としたときに先にする状態の順)</h4>
           {(k.lanes ?? []).length > 0 && (
             <table className="vd-editor-sub-table" aria-label="カンバンの列">
@@ -219,6 +376,12 @@ export function KanbanSection({ viewDefinition, columnNames, isReadonly, updateW
 
           {plan && (
             <div className="vd-kanban-plan" data-testid="vd-kanban-plan">
+              {plan.cardLink && (
+                <p className="vd-kanban-cardlink" data-testid="vd-kanban-cardlink">
+                  カードのリンク: <code className="vd-kanban-call">{plan.cardLink.path}</code>
+                  {plan.cardLink.args.length > 0 && <> ({plan.cardLink.args.map((a) => `${a.name} ← ${a.column}`).join("、")})</>}
+                </p>
+              )}
               <h4 className="vd-kanban-subtitle">引いて動かせる動き ({plan.moves.length} 件。人が起こせる遷移 (manual) だけ)</h4>
               {plan.moves.length > 0 && (
                 <ul className="vd-kanban-moves">
