@@ -30,7 +30,7 @@ describe("カンバンの生成の材料 (#1636)", () => {
     expect(p.groupBy).toBe("state");
     expect(p.keyColumn).toBe("id");
     expect(p.versionColumn).toBe("version");
-    expect(p.cardColumns.map((c) => c.name)).toEqual(["number", "title", "priority"]);
+    expect(p.cardColumns.map((c) => c.name)).toEqual(["number", "title", "priority", "claimedBy"]); // 見本に「担当」の列 (読むだけの印) を足したので追従
   });
 
   it("動かせるのは manual の遷移だけで、遷移の処理フローがあればそれを、無ければ moveAction を呼ぶ", () => {
@@ -195,5 +195,91 @@ describe("カンバンの生成の材料 (#1636)", () => {
     expect(json.lanes[3]).toEqual({ id: "needsHuman", label: "人の手が要る", states: ["Waiting", "Stopped"] });
     expect(json.moves[0]).toEqual({ from: "Draft", to: "Ready", lane: "ready", call: { method: "POST", path: "/api/cards/:id/transition", keyInput: "id", toInput: "to", versionInput: "version" } });
     expect(json.stateLabels.Stopped).toBe("止まった");
+  });
+
+  // ─── #1684: カードのリンク・読むだけのカード・携帯の幅 ───
+  const screenOf = (d: DesignDocInput): Rec => d.screens[0] as unknown as Rec;
+  const errorsOf = (d: DesignDocInput): string[] => buildKanbanPlans(d)[0].problems.filter((x) => x.severity === "error").map((x) => x.message);
+
+  it("cardLink: 画面の path と、引数 → 列の対応を材料に出す (見本は error 無し)", () => {
+    const [p] = buildKanbanPlans(design());
+    expect(p.cardLink).toEqual({ screenId: "card-detail", path: "/cards/:cardId", args: [{ name: "cardId", column: "id" }] });
+    expect(p.problems.filter((x) => x.severity !== "info")).toEqual([]);
+  });
+
+  it("cardLink: params に無い :名前 は、同じ名前の列で埋める (暗に渡す)。params が無くてもよい", () => {
+    const d = design();
+    screenOf(d).path = "/cards/:id";
+    delete (kanban(d).cardLink as Rec).params;
+    const [p] = buildKanbanPlans(d);
+    expect(p.cardLink).toEqual({ screenId: "card-detail", path: "/cards/:id", args: [{ name: "id", column: "id" }] });
+    expect(p.problems.filter((x) => x.severity !== "info")).toEqual([]);
+  });
+
+  it("cardLink: Next.js の [id] / [[...tab]] の書き方は、:名前 / :名前? にそろえる。道に無い params は問い合わせ (info)", () => {
+    const d = design();
+    screenOf(d).path = "/cards/[cardId]/[[...tab]]";
+    (kanban(d).cardLink as Rec).params = { cardId: "id", from: "title" };
+    const [p] = buildKanbanPlans(d);
+    expect(p.cardLink).toEqual({ screenId: "card-detail", path: "/cards/:cardId/:tab?", args: [{ name: "cardId", column: "id" }, { name: "from", column: "title" }] });
+    expect(p.problems.filter((x) => x.severity === "error")).toEqual([]); // 省ける :tab? は、埋められなくても error にしない
+    expect(p.problems.some((x) => x.severity === "info" && x.message.includes("「from」") && x.message.includes("問い合わせ"))).toBe(true);
+  });
+
+  it("cardLink の誤り: 画面が無い・path が無い・:名前 を埋められない・params の列が無い は error", () => {
+    let d = design();
+    (kanban(d).cardLink as Rec).screenId = "nothing";
+    expect(errorsOf(d)).toEqual([expect.stringContaining("「nothing」")]);
+
+    d = design();
+    delete screenOf(d).path;
+    expect(errorsOf(d)).toEqual([expect.stringContaining("path がありません")]);
+
+    d = design();
+    screenOf(d).path = "/boards/:boardId/cards/:cardId";
+    expect(errorsOf(d)).toEqual([expect.stringContaining(":boardId")]);
+
+    d = design();
+    (kanban(d).cardLink as Rec).params = { cardId: "nope" };
+    expect(errorsOf(d)).toEqual([expect.stringContaining("「nope」")]);
+  });
+
+  it("cardLink の誤りは check_design (checkKanbans) にも、ビュー定義の節で出る", () => {
+    const d = design();
+    (kanban(d).cardLink as Rec).screenId = "nothing";
+    expect(checkKanbans(d).some((i) => i.severity === "error" && i.section === "ビュー定義 board-kanban" && i.message.includes("カードのリンク"))).toBe(true);
+  });
+
+  it("readOnlyWhen: 列と値を材料に出す。列が columns に無ければ error", () => {
+    expect(buildKanbanPlans(design())[0].readOnlyWhen).toEqual({ column: "claimedBy" });
+    const d = design();
+    kanban(d).readOnlyWhen = { column: "state", values: ["Done", 1, true] };
+    expect(buildKanbanPlans(d)[0].readOnlyWhen).toEqual({ column: "state", values: ["Done", 1, true] });
+    kanban(d).readOnlyWhen = { column: "nope" };
+    expect(errorsOf(d)).toEqual([expect.stringContaining("「nope」")]);
+  });
+
+  it("narrowLayout: 既定は stack。scroll を選べる", () => {
+    const d = design();
+    expect(buildKanbanPlans(d)[0].narrowLayout).toBe("stack");
+    kanban(d).narrowLayout = "scroll";
+    expect(buildKanbanPlans(d)[0].narrowLayout).toBe("scroll");
+  });
+
+  it("generateKanbanConfig: cardLink・readOnlyWhen・narrowLayout を設定に入れる。無ければ cardLink・readOnlyWhen は書かない", () => {
+    const d = design();
+    kanban(d).narrowLayout = "scroll";
+    const parse = (ts: string) => JSON.parse(ts.slice(ts.indexOf("= ") + 2, ts.lastIndexOf(";")));
+    const json = parse(generateKanbanConfig(buildKanbanPlans(d)[0]));
+    expect(json.cardLink).toEqual({ screenId: "card-detail", path: "/cards/:cardId", args: [{ name: "cardId", column: "id" }] });
+    expect(json.readOnlyWhen).toEqual({ column: "claimedBy" });
+    expect(json.narrowLayout).toBe("scroll");
+    delete kanban(d).cardLink;
+    delete kanban(d).readOnlyWhen;
+    delete kanban(d).narrowLayout;
+    const bare = parse(generateKanbanConfig(buildKanbanPlans(d)[0]));
+    expect("cardLink" in bare).toBe(false);
+    expect("readOnlyWhen" in bare).toBe(false);
+    expect(bare.narrowLayout).toBe("stack");
   });
 });
