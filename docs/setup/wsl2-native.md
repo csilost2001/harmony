@@ -248,6 +248,8 @@ curl -s http://localhost:5179/mcp -o /dev/null -w "%{http_code}\n"
 - [ ] curl で何らかのレスポンスコードが返る (具体的な値は問わず、connection refused でないこと)
 - [ ] 別タブから `lsof -iTCP:5179` で listening 確認できる (任意)
 
+> **任意: 待ち受けを WSL の中 (loopback) に絞る**: `HARMONY_LISTEN_HOST=loopback npm run backend` / `VITE_HOST=127.0.0.1 npm run frontend`。Windows のブラウザからは `localhost` の転送で今までどおり届き、同じ LAN の機器からは届かなくなる (Windows のブラウザから届くことは、実機では未確認。既定を変える 2 段目の前に確かめる)。既定 (未設定) は今までどおり `0.0.0.0`。詳細: [server-security.md](../spec/server-security.md)「待ち受けの宛先」
+
 ---
 
 ## Step 1-5: frontend 起動確認

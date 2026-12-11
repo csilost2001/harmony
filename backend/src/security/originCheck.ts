@@ -5,7 +5,8 @@
  * OK なら null、NG なら拒否理由文字列を返す。
  *
  * 設計方針:
- * - bind は 0.0.0.0 維持 (WSL2 cross-OS 経路維持、CLAUDE.md / AGENTS.md 前提)
+ * - bind の既定は 0.0.0.0 (WSL2 cross-OS 経路維持、CLAUDE.md / AGENTS.md 前提)。HARMONY_LISTEN_HOST で絞れる
+ *   (security/listenHost.ts)。絞っても、この検査は外さない (二重の守り)
  * - Origin ヘッダーあり → allowlist、または localhost/127.0.0.1 の same-host と照合
  * - Origin ヘッダーなし (CLI クライアント) → remote IP が loopback なら許可
  * - Docker published port 経由の no-Origin CLI は env opt-in 時のみ Host localhost/127.0.0.1 を許可

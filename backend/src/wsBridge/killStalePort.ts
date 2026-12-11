@@ -24,7 +24,7 @@ function killStaleProcessOnPortWin32(port: number): boolean {
 
     for (const line of lines) {
       if (!/LISTENING/.test(line)) continue;
-      // 127.0.0.1 / 0.0.0.0 / [::] いずれの bind でも検出 (#302 対応で HTTP サーバは 0.0.0.0 bind)
+      // 127.0.0.1 / 0.0.0.0 / [::] いずれの bind でも検出 (#302 対応で HTTP サーバは既定 0.0.0.0 bind。HARMONY_LISTEN_HOST で 127.0.0.1 / ::1 にもなる)
       const match = line.match(/(?:127\.0\.0\.1|0\.0\.0\.0|\[::\]|\[::1\]):(\d+)\s+\S+\s+LISTENING\s+(\d+)/);
       if (!match) continue;
       if (parseInt(match[1], 10) !== port) continue;

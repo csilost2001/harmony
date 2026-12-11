@@ -118,7 +118,7 @@ docker compose up --build
 ```
 
 - **番号**: 画面 (`web`) は http://localhost:3000、API (`server`) は http://localhost:3001
-- **待ち受け**: コンテナの中は 0.0.0.0、外への公開は `127.0.0.1` だけ (`docker-compose.yml` の `ports`)。ほかの機械に出すときは、前に逆プロキシを置くか `ports` を書き換える
+- **待ち受け**: コンテナの中は 0.0.0.0、外への公開は `127.0.0.1` だけ (`docker-compose.yml` の `ports`。公開の口は `.env` の `PUBLISH_HOST`、既定 `127.0.0.1`)。ほかの機械に出すときは、前に逆プロキシを置くか `PUBLISH_HOST` を出す口の IP にする。コンテナの中の待ち受け (NestJS の `HOST`・Next.js の `WEB_HOST`・Spring Boot の `SERVER_ADDRESS`) は 0.0.0.0 のままにする (127.0.0.1 にすると公開ポートから届かない。コンテナの外で素のまま動かすときに 127.0.0.1 にする)
 <!-- @db postgresql,mysql -->
 - `.env` が無いと、`docker compose down` や `logs` も止まる (どの命令も `DB_PASSWORD` を読むため)
 <!-- @end-db -->

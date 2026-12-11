@@ -1,8 +1,11 @@
 services:
   app:
     build: .
-    ports: ["127.0.0.1:${APP_PORT:-8080}:8080"]
+    ports: ["${PUBLISH_HOST:-127.0.0.1}:${APP_PORT:-8080}:8080"]
     environment:
+      # コンテナの中は 0.0.0.0 で待つ (Spring Boot は環境の値 SERVER_ADDRESS を server.address として読む)。外への公開は ports が PUBLISH_HOST (既定 127.0.0.1) に絞る。
+      # コンテナの外 (java -jar) で、この機器の中だけに絞るなら SERVER_ADDRESS=127.0.0.1
+      SERVER_ADDRESS: 0.0.0.0
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/app
       SPRING_DATASOURCE_USERNAME: app
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?.env に DB_PASSWORD を書く。.env.example を写す}

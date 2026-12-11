@@ -106,8 +106,14 @@ if (!process.env.HARMONY_E2E_NO_AUTO_ACTIVATE) {
   logInfo("workspace", "HARMONY_E2E_NO_AUTO_ACTIVATE=1: autoActivateOnStartup をスキップ (e2e モード)");
 }
 
-// HTTP + WebSocket サーバ起動 (port 5179 に両方同居)
-await wsBridge.start();
+// HTTP + WebSocket サーバ起動 (port 5179 に両方同居)。
+// 待ち受けの宛先 (HARMONY_LISTEN_HOST) が不正なときなどは、理由を出して終了する (既定へ戻して広い方で待たない)
+try {
+  await wsBridge.start();
+} catch (e) {
+  logError("lifecycle", "backend を起動できません", { error: e instanceof Error ? e.message : String(e) });
+  process.exit(1);
+}
 wsBridge.on("connected", () => logInfo("ws-bridge", "Designer connected via WebSocket"));
 wsBridge.on("disconnected", () => logInfo("ws-bridge", "Designer disconnected"));
 

@@ -4,9 +4,9 @@
 services:
   app:
     build: .
-    ports: ["127.0.0.1:${APP_PORT:-3000}:3000"]
+    ports: ["${PUBLISH_HOST:-127.0.0.1}:${APP_PORT:-3000}:3000"]
     environment:
-      # コンテナの中は 0.0.0.0 で待つ (main.ts が HOST を読む)。外への公開は ports が 127.0.0.1 に絞る
+      # コンテナの中は 0.0.0.0 で待つ (main.ts が HOST を読む)。外への公開は ports が PUBLISH_HOST (既定 127.0.0.1) に絞る
       HOST: 0.0.0.0
       PORT: "3000"
       # @db sqlite

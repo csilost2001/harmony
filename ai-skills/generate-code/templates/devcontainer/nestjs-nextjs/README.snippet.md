@@ -121,7 +121,7 @@ docker compose up --build
 - **画面から API へ**: 画面の `/api/*` は `web` が `app` に渡す。渡し先は **build のときの `API_URL`** (`docker-compose.yml` の `args`。`http://app:3001`) で決まり、起動のときの環境の値を変えても効かない。`next.config.mjs` の `rewrites` は `process.env.API_URL` を読むこと (`localhost` を直に書くと、コンテナでは API に届かない)
 - **画面の設定ファイル**: `next.config.mjs` で書く (`.js` も可)。`next.config.ts` は build で断る (本番の依存に typescript が入らず、起動で読めないため)
 - **前の版の雛形から取り込んだアプリ**: API の番号は 3000 から 3001 に変わった (3000 は画面)。API を直接呼んでいた先 (外の連携・監視・逆プロキシ) の URL を直す
-- **待ち受け**: コンテナの中は 0.0.0.0、外への公開は `127.0.0.1` だけ (`docker-compose.yml` の `ports`)。ほかの機械に出すときは、前に逆プロキシを置くか `ports` を書き換える
+- **待ち受け**: コンテナの中は 0.0.0.0、外への公開は `127.0.0.1` だけ (`docker-compose.yml` の `ports`。公開の口は `.env` の `PUBLISH_HOST`、既定 `127.0.0.1`)。ほかの機械に出すときは、前に逆プロキシを置くか `PUBLISH_HOST` を出す口の IP にする。コンテナの中の待ち受け (NestJS の `HOST`・Next.js の `WEB_HOST`・Spring Boot の `SERVER_ADDRESS`) は 0.0.0.0 のままにする (127.0.0.1 にすると公開ポートから届かない。コンテナの外で素のまま動かすときに 127.0.0.1 にする)
 <!-- @db postgresql,mysql -->
 - `.env` が無いと、`docker compose down` や `logs` も止まる (どの命令も `DB_PASSWORD` を読むため)
 - **以前の版の雛形で作った DB を使い続けるときだけ**: パスワードが `app` のまま残っている。`.env` に `DB_PASSWORD=app` と書いて起動し、DB の中で変えてから (`ALTER USER`) `.env` を書き換える

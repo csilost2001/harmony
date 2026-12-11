@@ -8,9 +8,9 @@ services:
       args:
         API_URL: http://app:3001
     ports:
-      - "127.0.0.1:${BACKEND_PORT:-3001}:3001"
+      - "${PUBLISH_HOST:-127.0.0.1}:${BACKEND_PORT:-3001}:3001"
     environment:
-      # コンテナの中は 0.0.0.0 で待つ (main.ts が HOST を読む)。外への公開は ports が 127.0.0.1 に絞る
+      # コンテナの中は 0.0.0.0 で待つ (main.ts が HOST を読む)。外への公開は ports が PUBLISH_HOST (既定 127.0.0.1) に絞る
       HOST: 0.0.0.0
       PORT: "3001"
       # @db sqlite
@@ -55,12 +55,13 @@ services:
       args:
         # 画面の /api/* の渡し先。build のときに決まる (起動のときに変えても効かない)
         API_URL: http://app:3001
-    command: ["npx", "next", "start", "-H", "0.0.0.0", "-p", "3000"]
+    # 画面の待ち受けの宛先は WEB_HOST (既定 0.0.0.0 = コンテナの中の全部の口)。コンテナの中で 127.0.0.1 にすると、公開ポートから届かない
+    command: ["npx", "next", "start", "-H", "${WEB_HOST:-0.0.0.0}", "-p", "3000"]
     environment:
       # Route Handler など、実行のときに API の場所を読むところ向け
       API_URL: http://app:3001
     ports:
-      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+      - "${PUBLISH_HOST:-127.0.0.1}:${FRONTEND_PORT:-3000}:3000"
     depends_on:
       - app
 
