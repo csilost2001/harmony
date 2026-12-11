@@ -875,3 +875,67 @@ describe("カードごとの操作 (renderCardActions。#1696)", () => {
     });
   }
 });
+
+// ─── PR #1697 のレビュー ───
+
+describe("カードごとの操作のレビュー (PR #1697 の Should-fix 1・2、Nit 1・2)", () => {
+  const menu = (row: Record<string, unknown>) => <button type="button" aria-label={`そのほか ${String(row.id)}`}>…</button>;
+  const actionsOf = (c: HTMLElement) => c.querySelector("[data-kanban-card-actions]") as HTMLElement;
+
+  it("操作の中のボタンが pointerdown の伝わりを止めても、そこから引けばカードのドラッグは始まらない (Should-fix 1)", async () => {
+    const fetcher = respond(200);
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={fetcher}
+      renderCardActions={(row) => <button type="button" onPointerDown={(e) => e.stopPropagation()}>{`止める ${String(row.id)}`}</button>} />);
+    const c = card("起票のカード");
+    fireEvent.pointerDown(within(c).getByRole("button", { name: "止める 1" }));
+    expect(fireEvent.dragStart(c)).toBe(false);
+    await act(async () => { fireEvent.drop(lane("対応待ち")); });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("操作で押して引かずに、次にリンクから引けば、カードのドラッグは始まる (印を戻す。Nit 1)", () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} renderCardActions={menu} />);
+    const c = card("起票のカード");
+    fireEvent.pointerDown(within(c).getByRole("button", { name: "そのほか 1" }));
+    fireEvent.pointerDown(within(c).getByRole("link"));
+    expect(fireEvent.dragStart(c)).toBe(true);
+  });
+
+  it("操作の中のメニューを開いている (フォーカスがある・open の要素がある) ときは、包む要素とカードを z-20 に上げ、「移す先」(z-10) やほかのカードの上に出す (Should-fix 2)", () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} renderCardActions={menu} />);
+    const c = card("起票のカード");
+    for (const el of [actionsOf(c), c]) {
+      expect(el.className).toContain("focus-within:z-20");
+      expect(el.className).toContain("has-[[open]]:z-20");
+    }
+    expect(card("対応中のカード").className).toContain("focus-within:z-20"); // 操作のあるカードはどれも
+  });
+
+  it("操作のあるカードは、操作 (44px) が下の端からはみ出さない高さ (Nit 2)。無いカードは今の min-h-11", () => {
+    render(<Kanban config={without(boardKanbanConfig, "cardLink")} rows={withClaim(2, "taro")} reload={vi.fn()} fetcher={respond(200)}
+      renderCardActions={(row) => (row.id === 2 ? menu(row) : null)} />);
+    const ro = card("判断待ちのカード");
+    expect(ro.className).toContain("min-h-[calc(var(--kanban-actions-top,0.25rem)+3rem)]");
+    expect(ro.className).not.toMatch(/(^|\s)min-h-11(\s|$)/);
+    expect(card("起票のカード").className).toMatch(/(^|\s)min-h-11(\s|$)/);
+    expect(card("起票のカード").className).not.toContain("focus-within:z-20");
+  });
+
+  it("axe: KANBAN.md の例の <details> のメニュー (開いた状態) でも違反が無く、メニューはリンクの外", async () => {
+    const { container } = render(<Kanban config={boardKanbanConfig} rows={withClaim(2, "taro")} reload={vi.fn()} fetcher={respond(200)}
+      renderCardActions={(row, ctx) => (ctx.readOnly ? null : (
+        <details className="relative" open={row.id === 1}>
+          <summary aria-label={`そのほか (${String(row.title)})`} className="flex min-h-11 min-w-11 list-none">…</summary>
+          <div className="absolute right-0 top-full flex flex-col">
+            <button type="button" disabled={ctx.moving} className="min-h-11">保留</button>
+            <button type="button" disabled={ctx.moving} className="min-h-11">取り下げ</button>
+          </div>
+        </details>
+      ))} />);
+    const r = await axe.run(container, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
+    expect(r.violations.map((v) => v.id)).toEqual([]);
+    const hold = within(card("起票のカード")).getByRole("button", { name: "保留" });
+    expect(hold.closest("a")).toBeNull();
+    expect(actionsOf(card("判断待ちのカード"))).toBeNull(); // 読むだけのカードは null を返したので何も足さない
+  });
+});

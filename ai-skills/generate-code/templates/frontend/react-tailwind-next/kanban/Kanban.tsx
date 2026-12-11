@@ -23,7 +23,7 @@
  *   引く・落とす・「移す先」・読むだけ・リンクの仕組みは、この部品の側に残す (描く関数は中身だけを描く)
  * - カードごとの操作 (renderCardActions。#1696): カードの枠の中・リンクの外 (z-10。既定は右上。--kanban-actions-* で位置を変える) に描く。
  *   読むだけのカード・動かしている途中も描く (使えるかは関数が ctx.readOnly・ctx.moving で決める)。操作の中で押しても、リンクもドラッグも動かない。
- *   Tab の順は リンク → 操作 → 「移す先」
+ *   Tab の順は リンク → 操作 → 「移す先」。メニューを開いている (フォーカスがある・open の要素がある) 間は、操作とカードを z-20 に上げて「移す先」とほかのカードの上に出す
  */
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
@@ -357,7 +357,7 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
                         onDragStart={onDragStart(row)}
                         onPointerDownCapture={() => { pressedInActions.current = false; }}
                         aria-busy={moving}
-                        className={`relative min-h-11 rounded-[var(--kanban-radius,0.25rem)] border border-[color:var(--kanban-border,#e5e7eb)] bg-[color:var(--kanban-card-bg,#ffffff)] p-2 text-sm text-[color:var(--kanban-card-text,inherit)] shadow-[var(--kanban-card-shadow,0_1px_2px_0_rgb(0_0_0/0.05))] ${targets.length ? 'cursor-grab' : ''} ${hasActions ? (readOnly ? 'pr-[calc(var(--kanban-actions-space,3rem)+1.5rem)]' : 'pr-[var(--kanban-actions-space,3rem)]') : readOnly ? 'pr-7' : ''} ${moving ? 'opacity-60' : ''}`}
+                        className={`relative ${hasActions ? 'min-h-[calc(var(--kanban-actions-top,0.25rem)+3rem)] focus-within:z-20 has-[[open]]:z-20' : 'min-h-11'} rounded-[var(--kanban-radius,0.25rem)] border border-[color:var(--kanban-border,#e5e7eb)] bg-[color:var(--kanban-card-bg,#ffffff)] p-2 text-sm text-[color:var(--kanban-card-text,inherit)] shadow-[var(--kanban-card-shadow,0_1px_2px_0_rgb(0_0_0/0.05))] ${targets.length ? 'cursor-grab' : ''} ${hasActions ? (readOnly ? 'pr-[calc(var(--kanban-actions-space,3rem)+1.5rem)]' : 'pr-[var(--kanban-actions-space,3rem)]') : readOnly ? 'pr-7' : ''} ${moving ? 'opacity-60' : ''}`}
                       >
                         {readOnly && (
                           <svg role="img" aria-label="読むだけ (動かせません)" viewBox="0 0 16 16" fill="currentColor" className="absolute right-1.5 top-1.5 z-10 h-4 w-4 text-[color:var(--kanban-muted,#4b5563)]">
@@ -379,8 +379,8 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
                           <div
                             data-kanban-card-actions
                             draggable={false}
-                            onPointerDown={() => { pressedInActions.current = true; }} // 止めない (メニューの「外を押したら閉じる」が document で聞くので)
-                            className={`absolute top-[var(--kanban-actions-top,0.25rem)] z-10 flex items-center gap-1 ${readOnly ? 'right-[calc(var(--kanban-actions-right,0.25rem)+1.5rem)]' : 'right-[var(--kanban-actions-right,0.25rem)]'} cursor-auto`}
+                            onPointerDownCapture={() => { pressedInActions.current = true; }} // 捕捉の段で印を立てる (中のボタンが伝わりを止めても効く)。伝わりは止めない (メニューの「外を押したら閉じる」が document で聞くので)
+                            className={`absolute top-[var(--kanban-actions-top,0.25rem)] z-10 focus-within:z-20 has-[[open]]:z-20 flex items-center gap-1 ${readOnly ? 'right-[calc(var(--kanban-actions-right,0.25rem)+1.5rem)]' : 'right-[var(--kanban-actions-right,0.25rem)]'} cursor-auto`}
                           >
                             {actions}
                           </div>
