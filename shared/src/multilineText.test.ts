@@ -2,7 +2,7 @@
  * 長い文を行の配列でも書ける (MultilineText。#1686): 配列は "\n" でつないだ 1 つの文字列と同じ。
  */
 import { describe, expect, it } from "vitest";
-import { fromEditorText, isMultilineText, mapMultilineText, textOf, textOrEmpty, toEditorText } from "./multilineText.js";
+import { formOf, fromEditorText, fromEditorTextAs, isMultilineText, mapMultilineText, textOf, textOrEmpty, toEditorText } from "./multilineText.js";
 
 describe("textOf", () => {
   it("文字列はそのまま返す", () => { expect(textOf("SELECT 1")).toBe("SELECT 1"); });
@@ -61,4 +61,25 @@ describe("画面の編集欄の往復 (toEditorText / fromEditorText)", () => {
     expect(fromEditorText(["a"], "   \n ")).toBeUndefined();
   });
   it("\\r\\n の改行も行に分ける", () => { expect(fromEditorText(["a"], "a\r\nb")).toEqual(["a", "b"]); });
+});
+
+describe("書かれた形を覚えて戻す (formOf / fromEditorTextAs。#1686 の差し戻し)", () => {
+  it("formOf: 配列は lines、文字列は text。空・未設定は undefined (形が分からない)", () => {
+    expect(formOf(["a"])).toBe("lines");
+    expect(formOf("a")).toBe("text");
+    expect(formOf("")).toBeUndefined();
+    expect(formOf(undefined)).toBeUndefined();
+    expect(formOf([])).toBeUndefined();
+  });
+  it("fromEditorTextAs: 覚えた形で戻す (空のあいだに、もとの値が消えていても)", () => {
+    expect(fromEditorTextAs("lines", "a\nb")).toEqual(["a", "b"]);
+    expect(fromEditorTextAs("lines", "a")).toEqual(["a"]);
+    expect(fromEditorTextAs("text", "a\nb")).toBe("a\nb");
+    expect(fromEditorTextAs("lines", "  ")).toBeUndefined();
+  });
+  it("fromEditorText は、もとの値の形で fromEditorTextAs に渡したのと同じ", () => {
+    expect(fromEditorText(["x"], "a\nb")).toEqual(fromEditorTextAs("lines", "a\nb"));
+    expect(fromEditorText("x", "a\nb")).toEqual(fromEditorTextAs("text", "a\nb"));
+    expect(fromEditorText(undefined, "a")).toBe("a");
+  });
 });

@@ -3,6 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { render, fireEvent } from "@testing-library/react";
+import { useState } from "react";
 import { ComputeStepCardBody, DbAccessStepCardBody } from "./index";
 import { ActionTransactionField } from "../../ActionTransactionField";
 import type { ActionDefinition } from "../../../../types/v3";
@@ -79,5 +80,78 @@ describe("アクションの「取引の中でだけ呼ばれる」(#1686)", () 
     expect((getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
     fireEvent.click(getByRole("checkbox"));
     expect(onChange).toHaveBeenLastCalledWith({ transaction: undefined });
+  });
+});
+
+// ── 差し戻し (#1686): 改行を含む文字列の式・空にしたあとの形 ──
+function Stateful({ kind, init, tablesProp }: { kind: "compute" | "dbAccess"; init: unknown; tablesProp?: typeof tables }) {
+  const [step, setStep] = useState(() => base(kind === "compute" ? { kind, expression: init } : { kind, tableId: "orders", operation: "SELECT", sql: init }));
+  const patch = (p: Record<string, unknown>) => setStep((s: never) => ({ ...(s as object), ...p }) as never);
+  return (
+    <>
+      {kind === "compute"
+        ? <ComputeStepCardBody step={step} allSteps={[]} onChange={patch} />
+        : <DbAccessStepCardBody step={step} allSteps={[]} tables={tablesProp ?? tables} onChange={patch} />}
+      <pre data-testid="dump">{JSON.stringify(step)}</pre>
+    </>
+  );
+}
+const dumped = (c: HTMLElement) => JSON.parse(c.querySelector('[data-testid="dump"]')!.textContent ?? "{}") as Record<string, unknown>;
+const exprArea = (c: HTMLElement) => c.querySelector('[data-field-path="expression"] textarea') as HTMLTextAreaElement | null;
+const exprInput = (c: HTMLElement) => c.querySelector('[data-field-path="expression"] input') as HTMLInputElement | null;
+
+describe("compute の式の欄: 改行を含む文字列・空にしたあとの形 (#1686 の差し戻し)", () => {
+  it("改行を含む「文字列」の式も、複数行の欄で見せ、改行を失わない", () => {
+    const { container } = render(<Stateful kind="compute" init={"@a +\n@b"} />);
+    expect(exprInput(container)).toBeNull();
+    expect(exprArea(container)!.value).toBe("@a +\n@b");
+    fireEvent.change(exprArea(container)!, { target: { value: "@a +\n@b +\n@c" } });
+    expect(dumped(container).expression).toBe("@a +\n@b +\n@c"); // 文字列のまま
+  });
+
+  it("配列の式を一度空にしても、複数行の欄のまま・打ち直すと配列で保存する", () => {
+    const { container } = render(<Stateful kind="compute" init={["@a +", "@b"]} />);
+    fireEvent.change(exprArea(container)!, { target: { value: "" } });
+    expect(exprInput(container)).toBeNull();
+    expect(exprArea(container)).not.toBeNull();
+    fireEvent.change(exprArea(container)!, { target: { value: "@c" } });
+    expect(dumped(container).expression).toEqual(["@c"]);
+  });
+
+  it("文字列の式は、空にしても 1 行の欄のまま・文字列で保存する", () => {
+    const { container } = render(<Stateful kind="compute" init="@a" />);
+    fireEvent.change(exprInput(container)!, { target: { value: "" } });
+    expect(exprInput(container)).not.toBeNull();
+    fireEvent.change(exprInput(container)!, { target: { value: "@c" } });
+    expect(dumped(container).expression).toBe("@c");
+  });
+});
+
+describe("dbAccess の SQL の欄: 空にしたあとの形 (#1686 の差し戻し)", () => {
+  const sqlArea = (c: HTMLElement) => c.querySelector('[data-field-path="sql"] textarea') as HTMLTextAreaElement;
+
+  it("配列の sql を一度空にして打ち直しても、配列で保存する", () => {
+    const { container } = render(<Stateful kind="dbAccess" init={["SELECT *", "  FROM orders"]} />);
+    fireEvent.change(sqlArea(container), { target: { value: "" } });
+    expect(dumped(container).sql).toBeUndefined();
+    fireEvent.change(sqlArea(container), { target: { value: "SELECT 1\n FROM t" } });
+    expect(dumped(container).sql).toEqual(["SELECT 1", " FROM t"]);
+  });
+
+  it("文字列の sql は、空にして打ち直しても文字列のまま", () => {
+    const { container } = render(<Stateful kind="dbAccess" init="SELECT 1" />);
+    fireEvent.change(sqlArea(container), { target: { value: "" } });
+    fireEvent.change(sqlArea(container), { target: { value: "SELECT 2\nFROM t" } });
+    expect(dumped(container).sql).toBe("SELECT 2\nFROM t");
+  });
+
+  it("別の工程に切り替わったら、覚えた形は引き継がない", () => {
+    const arr = base({ id: "s-a", kind: "dbAccess", tableId: "orders", operation: "SELECT", sql: ["SELECT 1"] });
+    const str = base({ id: "s-b", kind: "dbAccess", tableId: "orders", operation: "SELECT" });
+    const onChange = vi.fn();
+    const { container, rerender } = render(<DbAccessStepCardBody step={arr} allSteps={[]} tables={tables} onChange={onChange} />);
+    rerender(<DbAccessStepCardBody step={str} allSteps={[]} tables={tables} onChange={onChange} />);
+    fireEvent.change(sqlArea(container), { target: { value: "SELECT 9" } });
+    expect(onChange).toHaveBeenLastCalledWith({ sql: "SELECT 9" });
   });
 });

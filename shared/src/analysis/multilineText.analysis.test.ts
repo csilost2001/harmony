@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { analyzeImpact, buildDesignGraph, checkDesignLint, checkIntegrity, deriveColumnMap, deriveSqlCatalog, issueHint, type DesignDocInput } from "../index.js";
 import { buildStateMachinePlans } from "../stateMachineGen.js";
+import { generateRuntimeContext } from "../runtimeContextGen.js";
 
 type Rec = Record<string, unknown>;
 
@@ -174,5 +175,47 @@ describe("取引の点検の指摘には、直し方の案内 (hint) が付く (
     expect(issueHint(e)).toContain("transactionScope");
     const w = issues(withFlows([txScope([call("pay")])], {}, callee("pay", [ext("charge")])), "外部システム")[0];
     expect(issueHint(w)).toContain("fireAndForget");
+  });
+});
+
+describe("配列の式・SQL を読む所の後戻り防止 (#1686)", () => {
+  it("designLint: 配列の compute.expression の、式にない関数も指摘する (文字列と同じ)", () => {
+    const msgs = (expression: unknown) => checkDesignLint(flowInput([{ id: "s1", kind: "compute", expression }])).map((i) => i.message).filter((m) => m.includes("parseInt"));
+    expect(msgs("parseInt(@a) + 1").length).toBe(1);
+    expect(msgs(["parseInt(@a)", "  + 1"])).toEqual(msgs("parseInt(@a)\n  + 1"));
+    expect(msgs(["parseInt(@a)", "  + 1"]).length).toBe(1);
+  });
+
+  it("runtimeContextGen: 配列の式が読む @identity・@setting を、文字列と同じに集める", () => {
+    const gen = (expression: unknown) => generateRuntimeContext({
+      project: { name: "p" }, screens: [], tables: [],
+      flows: [{ meta: { id: "f", name: "f" }, actions: [{ id: "a", name: "a", trigger: "click", steps: [{ id: "s", kind: "compute", description: "", expression }] }] }],
+    } as unknown as DesignDocInput);
+    const lines = ["@identity.sub +", "@setting.retryMax"];
+    expect(gen(lines).uses).toEqual(gen(lines.join("\n")).uses);
+    expect(gen(lines).uses.identity).toBe(true);
+    expect(gen(lines).uses.setting).toBe(true);
+  });
+});
+
+describe("共通処理と取引の点検の補足 (#1686 の差し戻し)", () => {
+  it("呼ぶ先のアクションが複数のとき、外部呼び出しの warning は、どのアクションにあっても出す (error は全アクションが mandatory のときだけ)", () => {
+    const two = { meta: { id: "two", name: "二つ", flowType: "common" }, actions: [{ id: "x", name: "x", trigger: "auto", steps: [], transaction: "mandatory" }, { id: "y", name: "y", trigger: "auto", steps: [ext("charge")] }] };
+    expect(issues(withFlows([txScope([call("two")])], {}, two), "外部システム")).toHaveLength(1);
+    expect(issues(withFlows([call("two")], {}, two), "取引の中でだけ")).toEqual([]);
+  });
+
+  it("呼ぶ先の onCommit の下に、さらに transactionScope を書けば、その取引の中の外部呼び出しは対象になる", () => {
+    const inner = txScope([ext("charge")]);
+    const r = issues(withFlows([txScope([call("pay")])], {}, callee("pay", [txScope([], { onCommit: [inner] })])), "外部システム");
+    expect(r).toHaveLength(1);
+    expect(r[0].message).toContain("charge");
+  });
+
+  it("対象は externalSystem だけ (aiCall・eventPublish は指摘しない)。mandatory を HTTP の入口のアクションに付けても指摘しない", () => {
+    const others = callee("pay", [{ id: "ai", kind: "aiCall", description: "AI" }, { id: "ev", kind: "eventPublish", description: "発行", topic: "t" }]);
+    expect(issues(withFlows([txScope([call("pay")])], {}, others), "外部システム")).toEqual([]);
+    const http = withFlows([{ id: "w", kind: "dbAccess", description: "d" }], { transaction: "mandatory", httpRoute: { method: "POST", path: "/x" } });
+    expect(checkIntegrity(http).filter((i) => i.message.includes("取引"))).toEqual([]);
   });
 });
