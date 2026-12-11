@@ -16,7 +16,8 @@
  * - 押すもの (「移す先」・カードのリンクの面・タブ) は 44px (min-h-11) 以上。narrowLayout に依らない
  * - tabs の列は role="tabpanel"。tabs では見えている列が 1 つなので、列の間は「移す先」で移すか、カードをタブへ落とす
  * - 動かせたら「『〜』へ移しました」を role="status" で知らせる。「移す先」で動かしたときは、カードが消えてもフォーカスが迷わないよう、
- *   選んでいるタブ (tabs。見えなければ次へ) か、移した先の列の見出しへフォーカスを移す
+ *   仮に移した直後に、選んでいるタブ (tabs。見えなければ次へ) か、移した先の列の見出しへフォーカスを移す。失敗したら、元のカードの「移す先」へ戻す
+ * - tabs の空の列 (tabpanel) は tabIndex=0 (中にフォーカスの入るものが無いので)
  * - 見た目 (#1691): 色・角丸・影は CSS 変数 (--kanban-*。既定の値つきの Tailwind の任意値。変数の組は KANBAN.md)。生成先が変数を決めれば差し替わる。
  *   カードの中身 (renderCard)・列の見出しの中身 (renderColumnHeader)・カードの印 (badges) は props で渡せる。渡さなければ今の描き方。
  *   引く・落とす・「移す先」・読むだけ・リンクの仕組みは、この部品の側に残す (描く関数は中身だけを描く)
@@ -106,6 +107,20 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
   const dragging = useRef<KanbanRow | null>(null);
   const latestRows = useRef(rows);
   useEffect(() => { latestRows.current = rows; }, [rows]);
+  // 「移す先」のフォーカス: 仮に移した直後に置いた先 (parked) と、失敗したときに戻す「移す先」のカードの鍵 (refocus)
+  const selectRefs = useRef(new Map<string, HTMLSelectElement>());
+  const parked = useRef<HTMLElement | null>(null);
+  const refocus = useRef<string | null>(null);
+  useEffect(() => {
+    const k = refocus.current;
+    if (k === null || busy) return; // 呼び出しの途中は「移す先」が使えない (disabled) ので、終わってから戻す
+    refocus.current = null;
+    const el = selectRefs.current.get(k);
+    const now = document.activeElement;
+    // 置いた先にフォーカスが残っている (か、落ちた) ときだけ戻す。利用者がほかへ移したフォーカスは奪わない
+    if (el?.isConnected && (now === parked.current || now === document.body || now === null)) el.focus();
+    parked.current = null;
+  });
 
   const overrides = new Map<unknown, string>();
   for (const [k, p] of pending) if (!p.settledOn || p.settledOn === rows) overrides.set(k, p.to);
@@ -129,6 +144,8 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
     setMessage(null);
     setNotice('');
     setPendingOf(key, { to: move.to });
+    if (fromSelect) focusAfterMove(laneId); // カードと「移す先」は別の列へ移る (tabs では見えなくなる) ので、すぐにフォーカスを置き直す
+    const failed = () => { if (fromSelect) refocus.current = String(key); };
     const req = buildMoveRequest(config, move, row);
     const init: RequestInit = { method: req.method };
     if (req.body) { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(req.body); }
@@ -141,6 +158,7 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
     try {
       if (!res) {
         setPendingOf(key, null);
+        failed();
         setMessage('動かせませんでした (つながりません)');
         return;
       }
@@ -148,6 +166,7 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
         const body: unknown = await res.json().catch(() => null);
         const f = describeMoveFailure(res.status, body);
         setPendingOf(key, null);
+        failed();
         setMessage(f.message);
         if (f.reload) await Promise.resolve(reload()).catch(() => undefined);
         return;
@@ -156,7 +175,7 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
       setPendingOf(key, { to: move.to, settledOn: latestRows.current });
       setMessage(null); // 呼び出し中に出した「動かしている途中です」を消す
       setNotice(`「${config.lanes.find((l) => l.id === laneId)?.label ?? laneId}」へ移しました`);
-      if (fromSelect) focusAfterMove(laneId);
+      parked.current = null;
       try {
         await reload();
       } catch {
@@ -190,17 +209,20 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
   const [chosenLane, setChosenLane] = useState<string | null>(null);
   const shownLane = config.lanes.some((l) => l.id === chosenLane) ? chosenLane : config.lanes[0]?.id ?? null;
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
+  const shownLaneRef = useRef(shownLane);
+  useEffect(() => { shownLaneRef.current = shownLane; }, [shownLane]); // 呼び出しの途中で選び直したタブを、あとで読む
   const laneDomId = (laneId: string) => `${uid}-lane-${laneId}`;
   const chooseLane = (laneId: string, focus: boolean) => {
     setChosenLane(laneId);
     if (focus) tabRefs.current.get(laneId)?.focus();
   };
-  // 「移す先」で動かしたあと: カードと選択は別の列へ移る (tabs では見えなくなる) ので、フォーカスを置き直す
+  // 「移す先」で動かしたとき: 選んでいるタブ (tabs で見えているとき) か、移した先の列の見出しへフォーカスを置く
   const focusAfterMove = (laneId: string) => {
-    const tab = tabbed && shownLane ? tabRefs.current.get(shownLane) : undefined;
+    const lane = shownLaneRef.current;
+    const tab = tabbed && lane ? tabRefs.current.get(lane) : undefined;
     tab?.focus();
-    if (tab && document.activeElement === tab) return; // md 以上ではタブが隠れていて、フォーカスが入らない
-    document.getElementById(`${uid}-${laneId}`)?.focus();
+    if (!(tab && document.activeElement === tab)) document.getElementById(`${uid}-${laneId}`)?.focus(); // md 以上ではタブが隠れていて、フォーカスが入らない
+    parked.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   };
   const onTabKeyDown = (index: number) => (e: KeyboardEvent<HTMLButtonElement>) => {
     const n = config.lanes.length;
@@ -263,6 +285,7 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
               key={lane.id}
               id={laneDomId(lane.id)}
               role={tabbed ? 'tabpanel' : undefined}
+              tabIndex={tabbed && items.length === 0 ? 0 : undefined}
               aria-labelledby={`${uid}-${lane.id}`}
               data-lane={lane.id}
               onDragOver={onDragOver(lane.id)}
@@ -335,6 +358,7 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
                         {targets.length > 0 && (
                           <select
                             aria-label="移す先"
+                            ref={(el) => { if (el) selectRefs.current.set(String(keyOf(row)), el); }}
                             value=""
                             disabled={busy}
                             onChange={(e) => { if (e.target.value) void moveTo(row, e.target.value, true); }}
