@@ -86,7 +86,7 @@ describe("カンバンの生成の見本", () => {
     expect(checkKanbans(again.input).some((i) => i.severity === "error" && i.message.includes("「gone」"))).toBe(true);
   });
 
-  it("部品と設定は、生成先の厳しい型検査 (strict + exactOptionalPropertyTypes) を通る。描く関数・印・tabs を使う画面も通る (#1691)", () => {
+  it("部品と設定は、生成先の厳しい型検査 (strict + exactOptionalPropertyTypes + noUncheckedIndexedAccess) を通る。描く関数・印・tabs を使う画面も通る (#1691)", () => {
     const dir = join(work, "tsc");
     mkdirSync(dir, { recursive: true });
     const gen = join(golden, "generated");
@@ -105,7 +105,7 @@ describe("カンバンの生成の見本", () => {
     writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({
       compilerOptions: {
         target: "es2022", lib: ["ES2022", "DOM", "DOM.Iterable"], module: "esnext", moduleResolution: "bundler", jsx: "react-jsx",
-        strict: true, exactOptionalPropertyTypes: true, noUnusedLocals: true, noUnusedParameters: true, noImplicitReturns: true,
+        strict: true, exactOptionalPropertyTypes: true, noUncheckedIndexedAccess: true, noUnusedLocals: true, noUnusedParameters: true, noImplicitReturns: true,
         noEmit: true, skipLibCheck: true, types: [], typeRoots: [join(repo, "node_modules/@types")],
         paths: { "next/link": [join(repo, "frontend/src/test/stubs/next-link.tsx")] },
       },

@@ -553,3 +553,142 @@ describe("axe (読み上げとキーボードの決まり。色のコントラ�
     });
   }
 });
+
+// ─── PR #1694 のレビュー ───
+
+describe("雛形の部品は 'use client' で始まる (App Router のサーバーの部品から import できる。レビュー Must-fix 1)", () => {
+  for (const f of ["templates/frontend/react-tailwind-next/kanban/Kanban.tsx", "golden-examples/kanban-react/generated/Kanban.tsx"]) {
+    it(f, () => {
+      expect(readFileSync(resolve(__dirname, "../../../ai-skills/generate-code", f), "utf8").startsWith("'use client';\n")).toBe(true);
+    });
+  }
+});
+
+describe("tabs の列は tabpanel・移したあとのフォーカスと知らせ・タブへ落とす (レビュー Should-fix 1・2、Nit 1・4)", () => {
+  const tabsConfig: KanbanConfig = { ...boardKanbanConfig, narrowLayout: "tabs" };
+
+  it("tabs のときだけ、列の section は role=tabpanel (タブと同じ数・タブの aria-controls が指す)。stack / scroll では付けない", () => {
+    const { unmount } = render(<Kanban config={tabsConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} />);
+    const tabs = screen.getAllByRole("tab");
+    const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
+    expect(panels).toHaveLength(tabs.length);
+    for (const t of tabs) expect(document.getElementById(t.getAttribute("aria-controls")!)!.getAttribute("role")).toBe("tabpanel");
+    unmount();
+    for (const narrowLayout of ["stack", "scroll"] as const) {
+      const r = render(<Kanban config={{ ...boardKanbanConfig, narrowLayout }} rows={rows()} reload={vi.fn()} fetcher={respond(200)} />);
+      expect(document.querySelectorAll('[role="tabpanel"]'), narrowLayout).toHaveLength(0);
+      r.unmount();
+    }
+  });
+
+  it("tabs で「移す先」を選んで動かせたら、選んでいるタブにフォーカスを戻し、「『〜』へ移しました」を role=status で知らせる", async () => {
+    render(<Kanban config={tabsConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} />);
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("");
+    const select = within(card("起票のカード")).getByRole("combobox", { name: "移す先" });
+    select.focus();
+    await act(async () => { fireEvent.change(select, { target: { value: "ready" } }); });
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: /^起票/ }));
+    expect(status).toHaveTextContent("「対応待ち」へ移しました");
+  });
+
+  it("stack で「移す先」を選んで動かせたら、移した先の列の見出しにフォーカスを移し、知らせる", async () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} />);
+    const select = within(card("起票のカード")).getByRole("combobox", { name: "移す先" });
+    select.focus();
+    await act(async () => { fireEvent.change(select, { target: { value: "ready" } }); });
+    const heading = within(lane("対応待ち").closest("section[data-lane]") as HTMLElement).getByRole("heading", { level: 3 });
+    expect(document.activeElement).toBe(heading);
+    expect(screen.getByRole("status")).toHaveTextContent("「対応待ち」へ移しました");
+  });
+
+  it("失敗したら、移しましたとは知らせない (知らせは role=alert)", async () => {
+    render(<Kanban config={tabsConfig} rows={rows()} reload={vi.fn()} fetcher={respond(409)} />);
+    const select = within(card("止まったカード")).getByRole("combobox", { name: "移す先" });
+    await act(async () => { fireEvent.change(select, { target: { value: "ready" } }); });
+    expect(screen.getByRole("status")).toHaveTextContent("");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("タブへ落とすと、その列へ移す (落とせる列のタブだけが受ける)", async () => {
+    const fetcher = respond(200);
+    render(<Kanban config={tabsConfig} rows={rows()} reload={vi.fn()} fetcher={fetcher} />);
+    fireEvent.dragStart(card("起票のカード"));
+    expect(fireEvent.dragOver(screen.getByRole("tab", { name: /^対応中/ }))).toBe(true); // 行けない列は受けない (preventDefault しない)
+    const ready = screen.getByRole("tab", { name: /^対応待ち/ });
+    expect(fireEvent.dragOver(ready)).toBe(false);
+    await act(async () => { fireEvent.drop(ready); });
+    expect(fetcher).toHaveBeenCalledWith("/api/cards/1/transition", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("列が 0 個なら、空のタブの並びを出さない", () => {
+    render(<Kanban config={{ ...tabsConfig, lanes: [] }} rows={rows()} reload={vi.fn()} fetcher={respond(200)} />);
+    expect(screen.queryByRole("tablist")).toBeNull();
+  });
+});
+
+describe("描く関数と印・変数の約束を守る試験 (レビュー Should-fix 3・4)", () => {
+  it("renderCard と badges を同時に渡しても、印が出る", () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)}
+      renderCard={(row) => <span>{`中身 ${String(row.id)}`}</span>}
+      badges={(row) => (row.id === 1 ? [{ label: "急ぎ", tone: "danger" }] : [])} />);
+    const c = screen.getByText("中身 1").closest("article") as HTMLElement;
+    expect(within(c).getByText("急ぎ")).toBeInTheDocument();
+  });
+
+  it("動かしている途中は ctx.moving が true", async () => {
+    let finish: (r: Response) => void = () => undefined;
+    const fetcher = vi.fn(() => new Promise<Response>((res) => { finish = res; }));
+    const seen: Array<[unknown, boolean]> = [];
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={fetcher}
+      renderCard={(row, ctx) => { seen.push([row.id, ctx.moving]); return <span>{`中身 ${String(row.id)}${ctx.moving ? " 動かし中" : ""}`}</span>; }} />);
+    const select = within(screen.getByText("中身 1").closest("article") as HTMLElement).getByRole("combobox", { name: "移す先" });
+    await act(async () => { fireEvent.change(select, { target: { value: "ready" } }); });
+    expect(screen.getByText("中身 1 動かし中")).toBeInTheDocument();
+    expect(seen.some(([id, m]) => id === 1 && m)).toBe(true);
+    await act(async () => { finish(new Response("{}", { status: 200 })); });
+    expect(screen.queryByText("中身 1 動かし中")).toBeNull();
+  });
+
+  it("カードの文字は --kanban-card-text、「移す先」の面と文字は --kanban-control-bg / --kanban-control-text", () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} />);
+    const c = card("起票のカード");
+    expect(c.className).toContain("text-[color:var(--kanban-card-text,inherit)]");
+    const select = within(c).getByRole("combobox", { name: "移す先" });
+    expect(select.className).toContain("bg-[color:var(--kanban-control-bg,#ffffff)]");
+    expect(select.className).toContain("text-[color:var(--kanban-control-text,inherit)]");
+  });
+});
+
+describe("既定の色のコントラスト (雛形の既定の値から計算し、KANBAN.md の表とも突き合わせる。レビュー Nit 2・3)", () => {
+  const src = readFileSync(resolve(__dirname, "../../../ai-skills/generate-code/templates/frontend/react-tailwind-next/kanban/Kanban.tsx"), "utf8");
+  const md = readFileSync(resolve(__dirname, "../../../ai-skills/generate-code/templates/frontend/react-tailwind-next/KANBAN.md"), "utf8");
+  const defaults = new Map<string, string>();
+  for (const m of src.matchAll(/var\((--kanban-[a-z-]+),(#[0-9a-f]{6})\)/g)) {
+    expect(defaults.get(m[1]) ?? m[2], `${m[1]} の既定の値が場所で違う`).toBe(m[2]);
+    defaults.set(m[1], m[2]);
+  }
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const ratio = (a: string, b: string) => { const [x, y] = [lum(defaults.get(a)!), lum(defaults.get(b)!)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+
+  it("文字と面の組は 4.5:1 以上", () => {
+    const pairs: Array<[string, string]> = [
+      ["--kanban-text", "--kanban-lane-bg"], ["--kanban-text", "--kanban-card-bg"],
+      ["--kanban-muted", "--kanban-lane-bg"], ["--kanban-muted", "--kanban-card-bg"],
+      ["--kanban-alert-text", "--kanban-alert-bg"],
+      ...["neutral", "info", "success", "warning", "danger"].map((t): [string, string] => [`--kanban-tone-${t}-text`, `--kanban-tone-${t}-bg`]),
+    ];
+    for (const [fg, bg] of pairs) expect(ratio(fg, bg), `${fg} / ${bg}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("KANBAN.md の表の既定の値は、雛形の既定の値と同じ", () => {
+    for (const [name, value] of defaults) {
+      const row = md.split("\n").find((l) => l.startsWith("|") && l.includes(`\`${name}\``) || (name.startsWith("--kanban-tone-") && l.includes("--kanban-tone-<tone>")));
+      expect(row, name).toBeDefined();
+      expect(row!.toLowerCase(), name).toContain(value);
+    }
+  });
+});
