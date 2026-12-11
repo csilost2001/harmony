@@ -22,6 +22,7 @@ import {
 } from "./helpers/realWorkspace";
 import { buildProject } from "./__fixtures__/builders";
 import type { HarmonyEntities, Timestamp } from "../src/types/v3";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 const SCREEN_ID = `scr-e2e-edit-session-${Date.now()}`;
 const SCREEN_NORM = normalizeId(SCREEN_ID);
@@ -86,7 +87,7 @@ test.describe("画面デザイナー edit-session — シナリオ 1: 編集開�
     // 変更がないあいだは保存できないので、業務部品形式にしてから (原本の変更になる) 保存する
     await page.getByRole("button", { name: /空の画面から作る/ }).click();
     await expect(page.getByTestId("edit-mode-save")).toBeEnabled({ timeout: 5000 });
-    await page.getByTestId("edit-mode-save").click();
+    await saveAndWait(page); // 保存の完了を待ってから、破棄へ進む (#1627)
 
     // spec §159: save 後も Active 状態が継続、複数回 save 可能 (Q2 合意)。
     // edit-mode-save / edit-mode-discard は表示され続け、edit-mode-start には戻らない。

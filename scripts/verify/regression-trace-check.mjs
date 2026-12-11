@@ -736,6 +736,20 @@ Exit codes:
 }
 
 /**
+ * 照合するコミット (と、コミットしていない変更の有無) の 1 行。git が使えないときは、そう書く
+ * @returns {string}
+ */
+export function describeCommit(run = (args) => execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf8" })) {
+  try {
+    const head = run(["log", "-1", "--format=%h %s"]).trim();
+    const dirty = run(["status", "--porcelain", "--untracked-files=no"]).trim() !== "";
+    return `照合するコミット: ${head}${dirty ? " (コミットしていない変更あり)" : ""}`;
+  } catch {
+    return "照合するコミット: (git で読めませんでした)";
+  }
+}
+
+/**
  * @param {string} path
  * @returns {unknown}
  */
@@ -869,6 +883,9 @@ async function main() {
     printHelp();
     process.exit(2);
   }
+
+  // 何を照合したかを、出力の先頭に残す (log を PR に示したとき、どのコミットの結果かを確かめられるように。#1627)
+  if (opt.autoRun && !opt.jsonOutput) console.log(describeCommit());
 
   try {
     const result = evaluate({

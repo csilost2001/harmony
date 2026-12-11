@@ -18,6 +18,7 @@ import { measure as measureHygiene } from "./hygiene.mjs";
 import { licenseOk, latestLts } from "../dev/deps-report.mjs";
 import {
   parseArgs,
+  describeCommit,
   extractFailedTests,
   findTracingIssues,
   sanitizeSpecName,
@@ -67,6 +68,12 @@ await group("runSummary / skipProblem", async () => {
   assert("ちょうど 3 割は問題なし", skipProblem(sum(70, 30)) === null);
   assert("上限は引数で変えられる", skipProblem(sum(60, 40), 0.5) === null && skipProblem(sum(95, 5), 0.01) !== null);
   assert("失敗だけの実行は、skip の問題ではない (失敗の判定に任せる)", skipProblem(sum(0, 0, 5)) === null);
+  {
+    const fake = (dirty) => (args) => (args[0] === "log" ? "abc1234 件名\n" : dirty ? " M a.ts\n" : "");
+    assert("describeCommit: コミットを出す", describeCommit(fake(false)) === "照合するコミット: abc1234 件名");
+    assert("describeCommit: コミットしていない変更を示す", describeCommit(fake(true)) === "照合するコミット: abc1234 件名 (コミットしていない変更あり)");
+    assert("describeCommit: git が使えなくても止まらない", describeCommit(() => { throw new Error("x"); }).includes("読めませんでした"));
+  }
   assert("--max-skipped-ratio を読む", parseArgs(["r.json", "--max-skipped-ratio", "0.5"]).maxSkippedRatio === 0.5);
   assert("--save-report を読む (リポジトリの根からの場所にする)", parseArgs(["--auto-run", "--save-report", ".tmp/logs/r.json"]).saveReportPath?.endsWith("/.tmp/logs/r.json") === true);
   { let threw = false; try { parseArgs(["--auto-run", "--save-report"]); } catch { threw = true; } assert("--save-report は場所が要る", threw); }

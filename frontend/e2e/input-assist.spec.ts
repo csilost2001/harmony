@@ -127,6 +127,7 @@ test.describe("入力補助", { tag: ["@regression"] }, () => {
     const pick = dlg.locator('[data-testid^="items-from-table-pick-"]').first();
     await pick.click();
     await expect(dlg.getByTestId("items-from-table-preview")).toBeVisible();
+    await expect(page.locator(".screen-items-table tbody tr").first()).toBeVisible({ timeout: 15000 }); // 読み込みを待ってから数える (count は待たない。#1627)
     const before = await page.locator(".screen-items-table tbody tr").count();
     await dlg.getByTestId("items-from-table-apply").click();
     await expect.poll(async () => page.locator(".screen-items-table tbody tr").count()).toBeGreaterThan(before);

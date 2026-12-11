@@ -216,6 +216,7 @@ test.describe("画面項目", () => {
     await openInApp(page, "カート確認", /項目定義/);
     await expect(page).toHaveURL(/\/screen\/items\/cart-confirm/, { timeout: 15000 });
     await startEditing(page);
+    await expect(page.locator(".screen-items-table tbody tr").first()).toBeVisible({ timeout: 15000 }); // 読み込みを待ってから数える (count は待たない。#1627)
     const before = await page.locator(".screen-items-table tbody tr").count();
     page.once("dialog", (d) => { void d.accept(); });
     await page.getByTestId("items-paste").click();
