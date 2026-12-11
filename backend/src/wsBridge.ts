@@ -34,7 +34,7 @@ import { browserRequiredMessage } from "./uiUrl.js";
 import { schedulePrewarm } from "./prewarm.js";
 import { RateLimiter, checkContentLength, maxWsPayloadBytes, maxWsRequestsPer10s } from "./security/requestLimits.js";
 import { getServerBuildId } from "./buildId.js";
-import { formatListenAddress, listenHostWarning, parseListenHosts } from "./security/listenHost.js";
+import { formatListenAddress, listenHostWarnings, parseListenHosts } from "./security/listenHost.js";
 
 type Command = { id: string; method: string; params?: unknown };
 type Response = { id: string; result?: unknown; error?: string };
@@ -323,8 +323,7 @@ export class WsBridge extends EventEmitter {
       logError("ws-bridge", "待ち受けの宛先の設定が不正なため、起動しません", { error: listen.error });
       throw new Error(listen.error);
     }
-    const listenWarning = listenHostWarning(listen.hosts);
-    if (listenWarning) logWarn("ws-bridge", listenWarning, { host: listen.hosts.join(",") });
+    for (const w of listenHostWarnings(listen.hosts)) logWarn("ws-bridge", w, { host: listen.hosts.join(",") });
     // workspace 切替モード対応 (#671): startup 時点で workspace 未選択のことがあるため、
     // ensureDataDir() は呼ばない。各 read/write 関数が必要時に ensureDataDir() を呼ぶ。
     if (killStaleProcessOnPort(WS_PORT)) {
@@ -407,6 +406,8 @@ export class WsBridge extends EventEmitter {
     // (待ち受けの失敗の扱いは listenOne の reject。ここはログだけ)
     wss.on("error", (e: Error) => logWarn("ws-bridge", "server error", { error: e.message }));
     for (const extra of servers.slice(1)) {
+      // 1 つめは ws が error を wss へ転送する (上の受け手)。2 つめ以降は ws が付かないので、ここで受ける (ログだけ。待ち受けの失敗は listenOne)
+      extra.on("error", (e: Error) => logWarn("ws-bridge", "server error", { error: e.message }));
       extra.on("upgrade", (req: IncomingMessage, socket, head) => {
         wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
       });

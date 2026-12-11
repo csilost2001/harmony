@@ -39,15 +39,32 @@ function canConnect(host: string): Promise<boolean> {
   });
 }
 
-function wsClose(url: string, headers: Record<string, string> = {}): Promise<{ opened: boolean; code: number }> {
+type WsOutcome = { registered: boolean; code?: number; reason?: string };
+
+/**
+ * WebSocket でつなぎ、register を送る。`registered` が返れば受け入れ (registered: true)。
+ * 先に切られたら、close の code と reason (Forbidden / Unauthorized / 1009 など) を返す。
+ * payload を渡すと、register の代わりにそれを送る (上限の試験)
+ */
+function wsTry(url: string, headers: Record<string, string> = {}, payload?: string): Promise<WsOutcome> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url, { headers });
-    let opened = false;
-    ws.on("open", () => { opened = true; ws.close(1000); });
-    ws.on("close", (code) => resolve({ opened, code }));
-    ws.on("error", reject);
+    let done = false;
+    const finish = (o: WsOutcome) => { if (!done) { done = true; resolve(o); } };
+    ws.on("open", () => ws.send(payload ?? JSON.stringify({ type: "register", clientId: `c-listen-${Math.random()}` })));
+    ws.on("message", (d) => {
+      const m = JSON.parse(d.toString()) as { type?: string };
+      if (m.type === "registered") { finish({ registered: true }); ws.close(1000); }
+    });
+    ws.on("close", (code, reason) => finish({ registered: false, code, reason: reason.toString() }));
+    ws.on("error", (e) => { if (!done) reject(e); });
+    setTimeout(() => { finish({ registered: false, code: -1, reason: "timeout" }); ws.terminate(); }, 5000);
   });
 }
+
+/** ::1 の口へ、ブラウザと同じ Host (localhost) で */
+const v6 = () => `ws://[::1]:${PORT}/`;
+const localHost = () => ({ Host: `localhost:${PORT}` });
 
 let bridge: WsBridge | null = null;
 afterEach(async () => {
@@ -84,21 +101,47 @@ describe("HARMONY_LISTEN_HOST=127.0.0.1", () => {
 });
 
 describe.skipIf(!ipv6Loopback)("HARMONY_LISTEN_HOST=loopback (127.0.0.1 と ::1 の 2 つの口)", () => {
-  it("両方の口で HTTP と WebSocket に届く。外向きの口からは断られる", async () => {
+  it("両方の口で HTTP と WebSocket に届き、受け入れられる (registered が返る)。外向きの口からは断られる", async () => {
     await startWith("loopback");
     expect(await canConnect("127.0.0.1")).toBe(true);
     expect(await canConnect("::1")).toBe(true);
     if (externalIPv4) expect(await canConnect(externalIPv4)).toBe(false);
     const body = await (await fetch(`http://[::1]:${PORT}/health`)).json() as { listen?: string[] };
     expect(body.listen).toEqual([`127.0.0.1:${PORT}`, `[::1]:${PORT}`]);
-    expect((await wsClose(`ws://127.0.0.1:${PORT}/`)).opened).toBe(true);
-    expect((await wsClose(`ws://[::1]:${PORT}/`)).opened).toBe(true);
+    expect(await wsTry(`ws://127.0.0.1:${PORT}/`)).toEqual({ registered: true });
+    expect(await wsTry(v6(), localHost())).toEqual({ registered: true });
   });
 
-  it("2 つめの口 (::1) の WebSocket でも、Origin の検査が効く (他サイトは close 1008)", async () => {
+  it("2 つめの口 (::1) でも Host の検査が効く (Host が [::1] のままなら close 1008 Forbidden)", async () => {
     await startWith("loopback");
-    const r = await wsClose(`ws://[::1]:${PORT}/`, { Origin: "http://evil.example" });
-    expect(r.code).toBe(1008);
+    expect(await wsTry(v6())).toMatchObject({ registered: false, code: 1008, reason: "Forbidden" });
+  });
+
+  it("2 つめの口 (::1) でも Origin の検査が効く (Host は localhost・他サイトの Origin は close 1008 Forbidden)", async () => {
+    await startWith("loopback");
+    expect(await wsTry(v6(), { ...localHost(), Origin: "http://evil.example" })).toMatchObject({ registered: false, code: 1008, reason: "Forbidden" });
+    expect(await wsTry(v6(), { ...localHost(), Origin: "http://localhost:5173" })).toEqual({ registered: true });
+  });
+
+  it("2 つめの口 (::1) でも接続トークンが効く (無い・違うと close 1008 Unauthorized、合えば受け入れ)", async () => {
+    vi.stubEnv("HARMONY_AUTH_TOKEN", "t0k3n-for-listen-test");
+    await startWith("loopback");
+    expect(await wsTry(v6(), localHost())).toMatchObject({ registered: false, code: 1008, reason: "Unauthorized" });
+    expect(await wsTry(`${v6()}?token=t0k3n-for-listen-test`, localHost())).toEqual({ registered: true });
+  });
+
+  it("2 つめの口 (::1) でも、1 メッセージの上限 (maxPayload) が効く (超えると close 1009)", async () => {
+    vi.stubEnv("HARMONY_MAX_WS_PAYLOAD_BYTES", "1024");
+    await startWith("loopback");
+    expect(await wsTry(v6(), localHost(), "x".repeat(4096))).toMatchObject({ registered: false, code: 1009 });
+  });
+});
+
+describe.skipIf(!ipv6Loopback)("IPv6 の書き方の違い (正規化)", () => {
+  it("::1 と 0:0:0:0:0:0:0:1 を並べても、1 つの口として待つ (自分どうしで EADDRINUSE にならない)", async () => {
+    await startWith("::1,0:0:0:0:0:0:0:1");
+    const body = await (await fetch(`http://[::1]:${PORT}/health`)).json() as { listen?: string[] };
+    expect(body.listen).toEqual([`[::1]:${PORT}`]);
   });
 });
 

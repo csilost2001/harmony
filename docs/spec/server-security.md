@@ -31,18 +31,20 @@ Origin / Host の検査に加えて、**待ち受ける口そのもの**を絞�
 
 | 設定 | 既定 | 内容 |
 |---|---|---|
-| `HARMONY_LISTEN_HOST` | 未設定 = `0.0.0.0` (IPv4 の全部の口) | backend (5179) の待ち受けの宛先。`loopback` (= `127.0.0.1` と `::1`)・IP のリテラル (`127.0.0.1` / `::1` / `0.0.0.0` / `::` / この機器の IP)。カンマで複数 (`127.0.0.1,::1`)。空は未設定と同じ |
-| `VITE_HOST` | 未設定 = 全部の口・Host を見ない (`host: true`・`allowedHosts: true`) | 画面の dev server (5173、開発のときだけ) の待ち受けの宛先。値 (`127.0.0.1` など。1 つ) を入れると、その宛先で待ち、Host も `localhost` / `127.0.0.1` に絞る (Vite は IP の Host を別に通す) |
+| `HARMONY_LISTEN_HOST` | 未設定 = `0.0.0.0` (IPv4 の全部の口) | backend (5179) の待ち受けの宛先。`loopback` (= `127.0.0.1` と `::1`)・IP のリテラル (`127.0.0.1` / `::1` / `0.0.0.0` / `::` / この機器の IP)。カンマで複数 (`127.0.0.1,::1`)。空は未設定と同じ。**`::` は IPv6 だけでなく IPv4 も含めた全部の口で待つ** (既定の `0.0.0.0` より広い)。**この機器の IP (LAN の IP など) だけを書くと Harmony は使えない** (下の「loopback の無い宛先」) |
+| `VITE_HOST` | 未設定 = 全部の口・Host を見ない (`host: true`・`allowedHosts: true`) | 画面の dev server (5173、開発のときだけ) の待ち受けの宛先。**1 つの IP か名前** (`127.0.0.1` など。Vite の `server.host` にそのまま渡す。`loopback` の語・カンマでの複数は使えない)。値を入れると、その宛先で待ち、Host も `localhost` / `127.0.0.1` に絞る (Vite は IP の Host を別に通す) |
 
 - **`HARMONY_LISTEN_HOST` の不正な値では、起動しない** (理由をログ `ws-bridge` と標準エラーに出して終了する)。名前 (`localhost` など。名前解決の結果の 1 つでしか待たない)・番号つき (`127.0.0.1:5179`)・空の宛先 (`127.0.0.1,`)・全部の口 (`0.0.0.0` / `::`) とほかの宛先の並び、が不正。上の「要求の上限」の値は不正なら既定に戻るが、ここで既定へ戻すと、**絞ったつもりで広い方 (`0.0.0.0`) で待つことになるため**、違えている。古いプロセスの停止より先に確かめる (起動できないのに、動いている backend を止めない)
+- IPv6 の書き方は、正規化してから判定する (`::0` → `::`、`0:0:0:0:0:0:0:1` → `::1`、IPv4 射影 `::ffff:127.0.0.1` → `127.0.0.1`)。同じ宛先の別の書き方は 1 つにまとめ (自分どうしで EADDRINUSE にならない)、全部の口とほかの並び・loopback の判定も、正規化した後の値で見る。ゾーンつき (`fe80::1%eth0`) は受けない
+- **loopback の無い宛先**: 宛先に loopback が 1 つも無い (全部の口でもない。例: `HARMONY_LISTEN_HOST=172.17.0.2`) と、起動時に警告する。Host の検査は `localhost` / `127.0.0.1` だけを通すので、その口への接続は断られ (HTTP 403 / WebSocket close 1008)、`localhost` からもつながらない。LAN の口でも待つなら loopback と並べる (`loopback,192.168.1.10`。それでも LAN の IP 宛ての要求は Host の検査で断られる) か、前に逆プロキシを置いて Host を `localhost` にする
 - `loopback` の `::1` は、IPv6 の無い機器 (IPv6 を無効にした WSL・ネットワークの名前空間など) では待てない。そのときは警告を出して `127.0.0.1` だけで待つ。`::1` と明示したときは、待てなければ起動しない
 - 宛先が 1 つのときは、今までと同じ 1 つの server。複数のときは宛先ごとに server を作り、2 つめ以降の WebSocket の upgrade も同じ WebSocket の受け口に入れる (接続の数え方・上限・Origin / トークンの検査は 1 か所のまま)
 - 起動のログ `HTTP + WebSocket listening` と `/health` の詳細 (loopback からのみ) の `listen` (`["127.0.0.1:5179","[::1]:5179"]` など) に、実際に待っている宛先が出る
 - **食い違いの警告**: `HARMONY_TRUST_LOCALHOST_PUBLISHED_PORT=1` (Docker の公開ポートの経路) と loopback だけの待ち受けが同時に設定されたら、起動時に警告する。コンテナの中で loopback に絞ると、Docker の公開ポート (コンテナの外の口から入る) からは届かないため。配布 image (compose) では `HARMONY_LISTEN_HOST` を設定せず、公開の側 (`127.0.0.1:${HARMONY_PORT}:5179`) で絞る ([compose-runtime.md](../setup/compose-runtime.md))
 - 待ち受けを絞っても、Origin / Host の検査は外さない (二重の守り。逆プロキシの後ろでも Host は書き換えられうる)
-- 動く組み合わせ: WSL2 native (Windows の `localhost` 転送は WSL の loopback の待ち受けにも届く)・開発コンテナ (VS Code の `forwardPorts` はコンテナの中の `localhost` へつなぐ)・E2E (ブラウザ・dev server・backend が同じ名前空間の `lo` の上)・サイドカー (`network_mode: service:dev`) では `loopback` に絞ってよい。`.mcp.json` の `http://localhost:5179/mcp` は loopback を通るので、MCP は切れない
+- 動く組み合わせ: E2E (ブラウザ・dev server・backend が同じ名前空間の `lo` の上) は `loopback` で確かめた。WSL2 native (Windows の `localhost` 転送は WSL の loopback の待ち受けにも届く)・開発コンテナ (VS Code の `forwardPorts` はコンテナの中の `localhost` へつなぐ)・サイドカー (`network_mode: service:dev`) は、仕組みのうえでは `loopback` に絞っても動くはずだが、**実機では未確認** (既定を変える 2 段目の前に確かめる)。`.mcp.json` の `http://localhost:5179/mcp` は loopback を通るので、MCP は切れない
 - 古いプロセスの停止 (`wsBridge/killStalePort.ts`) は、どの宛先の待ち受けも番号で見つける (変更なし)
-- 試験: `backend/src/security/listenHost.test.ts` (値の読み方)・`listenHost.wiring.test.ts` (`127.0.0.1` で待つと外向きの口と `::1` から断られる・`loopback` の 2 つの口で HTTP / WebSocket が届き Origin の検査が効く・不正な値で待たない)
+- 試験: `backend/src/security/listenHost.test.ts` (値の読み方・正規化・警告)・`listenHost.wiring.test.ts` (`127.0.0.1` で待つと外向きの口と `::1` から断られる・`loopback` の 2 つめの口 (`::1`) でも Host / Origin / 接続トークン / 1 メッセージの上限が効く・書き方の違う同じ宛先は 1 つの口・不正な値で待たない)
 
 ## 要求の上限
 

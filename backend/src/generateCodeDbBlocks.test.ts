@@ -386,6 +386,7 @@ describe.each(["nestjs-nextjs", "nestjs-nextjs-split", "nestjs-thymeleaf", "spri
         const env = { ...process.env, DB_PASSWORD: "", DATABASE_URL: "" };
         delete (env as Record<string, string>).DB_PASSWORD;
         delete (env as Record<string, string>).PUBLISH_HOST; // 既定 (127.0.0.1) を見る
+        delete (env as Record<string, string>).WEB_HOST; // 既定 (0.0.0.0) を見る
         const run = () => spawnSync("docker", ["compose", "-f", "docker-compose.yml", "config", "--format", "json"], { cwd: dir, encoding: "utf8", env });
         const without = run();
         if (hasDb) { expect(without.status).not.toBe(0); expect(without.stderr).toContain("DB_PASSWORD"); }
@@ -393,10 +394,18 @@ describe.each(["nestjs-nextjs", "nestjs-nextjs-split", "nestjs-thymeleaf", "spri
         fs.writeFileSync(path.join(dir, ".env"), "DB_PASSWORD=s3cretvalue\n");
         const ok = run();
         expect(ok.status, ok.stderr).toBe(0);
-        const config = JSON.parse(ok.stdout) as { services: Record<string, { ports?: Array<{ host_ip?: string }> }> };
+        const config = JSON.parse(ok.stdout) as { services: Record<string, { ports?: Array<{ host_ip?: string }>; command?: string[]; environment?: Record<string, string> }> };
         const ports = Object.values(config.services).flatMap((s) => s.ports ?? []);
         expect(ports.length).toBeGreaterThan(0);
         for (const p of ports) expect(p.host_ip).toBe("127.0.0.1");
+        // #1637: 画面 (Next.js) の -H は ${WEB_HOST:-0.0.0.0} の展開で 0.0.0.0 になる。Spring Boot は SERVER_ADDRESS=0.0.0.0
+        const web = config.services.web;
+        if (web?.command) {
+          const i = web.command.indexOf("-H");
+          expect(i, web.command.join(" ")).toBeGreaterThan(-1);
+          expect(web.command[i + 1]).toBe("0.0.0.0");
+        }
+        if (combo.startsWith("spring-")) expect(config.services.app.environment?.SERVER_ADDRESS).toBe("0.0.0.0");
         if (hasDb) expect(ok.stdout).toContain("s3cretvalue");
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });

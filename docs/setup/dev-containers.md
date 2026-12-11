@@ -216,7 +216,7 @@ WSL2 native 開発に即戻る。`.devcontainer/` は repo に残っているが
 
 `/workspaces/harmony` (container 内 path) と `~/projects/harmony` (WSL2 path) は **同じ実体** (bind mount) なので、片方で編集したファイルはもう片方からも見える。同時起動はポート競合するので避ける。
 
-任意: 開発コンテナの中でも、待ち受けを loopback に絞れる (`HARMONY_LISTEN_HOST=loopback npm run backend` / `VITE_HOST=127.0.0.1 npm run frontend`)。`forwardPorts` は VS Code がコンテナの中の `localhost` へつなぐ転送なので、ホストのブラウザから今までどおり届く。詳細: [server-security.md](../spec/server-security.md)「待ち受けの宛先」
+任意: 開発コンテナの中でも、待ち受けを loopback に絞れる (`HARMONY_LISTEN_HOST=loopback npm run backend` / `VITE_HOST=127.0.0.1 npm run frontend`)。`forwardPorts` は VS Code がコンテナの中の `localhost` へつなぐ転送なので、ホストのブラウザから今までどおり届くはず (実機では未確認。既定を変える 2 段目の前に確かめる)。詳細: [server-security.md](../spec/server-security.md)「待ち受けの宛先」
 
 ## AI CLI (Claude Code / Codex) の扱い
 

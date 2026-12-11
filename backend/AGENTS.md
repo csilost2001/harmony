@@ -53,7 +53,7 @@ npm run build      # shared rebuild → Compile to dist/
 
 | env | 効果 | デフォルト |
 |---|---|---|
-| `HARMONY_LISTEN_HOST` | 待ち受けの宛先。`loopback` (= `127.0.0.1,::1`)・IP のリテラル (カンマで複数)。不正な値では起動しない (既定へ戻すと広い方で待つため)。コンテナの中では設定しない | unset (`0.0.0.0`) |
+| `HARMONY_LISTEN_HOST` | 待ち受けの宛先。`loopback` (= `127.0.0.1,::1`)・IP のリテラル (カンマで複数)。不正な値では起動しない (既定へ戻すと広い方で待つため)。IPv6 の書き方は正規化して判定。loopback が 1 つも無いと警告 (Host の検査で使えない)。コンテナの中では設定しない | unset (`0.0.0.0`) |
 | `HARMONY_AUTH_TOKEN` | 設定すると、トークンを持たない HTTP / WebSocket 接続を拒否 (`Authorization: Bearer` / `?token=`) | unset (認証なし) |
 | `HARMONY_MCP_MODE` | `readonly` で、AI (MCP) は読み取りの tool だけ | `full` |
 | `HARMONY_MCP_DENY` | 使わせない MCP tool の名前 (カンマ区切り。`designer__` は省略可) | unset |
