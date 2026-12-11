@@ -874,16 +874,20 @@ async function main() {
     const result = evaluate({
       options: opt,
       loadReport: loadReportFromFile,
-      runRegressionSuite: runRegressionSuiteImpl,
+      // --auto-run の結果は標準出力から読むだけで残らないので、頼まれたらファイルにも残す (照合の結果を PR に示すため。#1627)。
+      // 失敗の確かめ (gh など) で止まっても残るよう、走らせた直後に書く
+      runRegressionSuite: () => {
+        const report = runRegressionSuiteImpl();
+        if (opt.saveReportPath && report) {
+          mkdirSync(dirname(opt.saveReportPath), { recursive: true });
+          writeFileSync(opt.saveReportPath, JSON.stringify(report), "utf8");
+          if (!opt.jsonOutput) console.log(`Playwright の結果を保存しました: ${opt.saveReportPath}`);
+        }
+        return report;
+      },
       runGh: runGhCli,
       runProc: runProcImpl,
     });
-    // --auto-run の結果は標準出力から読むだけで残らないので、頼まれたらファイルにも残す (照合の結果を PR に示すため。#1627)
-    if (opt.saveReportPath && result.report) {
-      mkdirSync(dirname(opt.saveReportPath), { recursive: true });
-      writeFileSync(opt.saveReportPath, JSON.stringify(result.report), "utf8");
-      if (!opt.jsonOutput) console.log(`Playwright の結果を保存しました: ${opt.saveReportPath}`);
-    }
     // 失敗が無くても、動いていない実行 (全部 skip・skip が多すぎる) は通さない
     const sum = runSummary(result.report);
     const problem = skipProblem(sum, opt.maxSkippedRatio);

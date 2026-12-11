@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 
 /**
  * 更新関数 (useResourceEditor の `update(fn)`) の中で決まった値 (新しく足した行の ID など) を使う処理を、
@@ -14,12 +14,15 @@ import { useCallback, useEffect, useRef } from "react";
  * const afterUpdate = useAfterUpdate();
  * update((t) => { const id = addIndex(t).id; afterUpdate(() => setEditingId(id)); });
  * ```
+ * 処理は useLayoutEffect で行う。中で state を変えると、その描画は同じ処理の中で (画面に出す前・次のキー入力より前に) 続けて行われる。
+ * useEffect だと、「行は増えたが詳細はまだ前のカラム」の画面の間にキー入力が入り、打った文字が前のカラムへ入った
+ * (Ctrl+Enter で足したカラムの物理名の 1 文字目が消えた。全件の E2E の table-keyboard で見つけた)。
  * 更新関数は (StrictMode などで) 2 回呼ばれることがあるので、予約は 1 つだけで、あとから渡した処理が前の処理を置き換える
  * (同じ描画で 2 つの操作が重なったときも、あとの操作の処理だけを行う)。
  */
 export function useAfterUpdate(): (fn: () => void) => void {
   const pending = useRef<(() => void) | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const fn = pending.current;
     if (!fn) return;
     pending.current = null;
