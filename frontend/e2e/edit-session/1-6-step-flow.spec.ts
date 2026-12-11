@@ -29,6 +29,7 @@ import {
 } from "../helpers/realWorkspace";
 import { buildProject, buildProcessFlow } from "../__fixtures__/builders";
 import type { HarmonyEntities, Timestamp } from "../../src/types/v3";
+import { saveAndWait } from "../helpers/saveAndWait";
 
 const FIXED_TS = "2026-05-08T00:00:00.000Z" as unknown as Timestamp;
 const PF_ID = `pf-edit-session-flow-${Date.now()}`;
@@ -125,7 +126,7 @@ test.describe("spec §5 1-6 step 完全フロー (EditSession ライフサイク
       await pageA.getByPlaceholder("例: 登録ボタン、検索ボタン").fill("検証アクション");
       await pageA.getByRole("button", { name: "追加", exact: true }).click();
       await expect(pageA.getByTestId("edit-mode-save")).toBeEnabled({ timeout: 10000 });
-      await pageA.getByTestId("edit-mode-save").click();
+      await saveAndWait(pageA); // 保存の完了を待ってから、破棄へ進む (#1627)
       // save 成功後も edit-mode-save / edit-mode-discard は表示され続ける
       await expect(pageA.getByTestId("edit-mode-save")).toBeVisible({ timeout: 10000 });
       await expect(pageA.getByTestId("edit-mode-discard")).toBeVisible();

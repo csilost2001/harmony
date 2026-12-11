@@ -101,6 +101,85 @@ describe("EditSessionService.save resource change broadcast", () => {
     expect(broadcasts.find((call) => call.event === "businessFlowChanged")?.data).toEqual({ flowId: "order-flow" });
   });
 
+  it("保存すると、一覧 (harmony.json の entities) の要約 (名前・列数) も保存した内容に合わせる。並び番号は保ち、要約が変わらなければ harmony.json を書かない (#1627)", async () => {
+    const project = {
+      schemaVersion: "v3", dataDir: "data",
+      entities: { viewDefinitions: [{ id: "orders-list", no: 3, name: "注文一覧", kind: "list", columnCount: 0 }] },
+    };
+    await fs.writeFile(path.join(tmpDir, "harmony.json"), JSON.stringify(project, null, 2), "utf-8");
+    const { editSession } = service.create("client-editor", "view-definition", "orders-list", "注文一覧");
+    const editSessionId = (editSession as { id: string }).id;
+    service.update("client-editor", editSessionId, {
+      id: "orders-list", name: "注文一覧 (改)", kind: "list", sourceTableId: "orders",
+      columns: [{ name: "orderNumber", type: "string" }],
+    });
+
+    expect((await service.save("client-editor", editSessionId)).ok).toBe(true);
+    const harmonyPath = path.join(tmpDir, "harmony.json");
+    const after = JSON.parse(await fs.readFile(harmonyPath, "utf-8"));
+    expect(after.entities.viewDefinitions[0]).toMatchObject({ id: "orders-list", no: 3, name: "注文一覧 (改)", kind: "list", sourceTableId: "orders", columnCount: 1 });
+    // 一覧の要約は、変更の通知より前に書く (通知を受けて読み直す一覧が、新しい名前を読む)
+    expect(broadcasts.some((call) => call.event === "viewDefinitionChanged")).toBe(true);
+
+    // 同じ内容でもう一度保存しても、harmony.json は書き換えない
+    const mtime = (await fs.stat(harmonyPath)).mtimeMs;
+    await new Promise((r) => setTimeout(r, 20));
+    service.update("client-editor", editSessionId, {
+      id: "orders-list", name: "注文一覧 (改)", kind: "list", sourceTableId: "orders",
+      columns: [{ name: "orderNumber", type: "string" }],
+    });
+    expect((await service.save("client-editor", editSessionId)).ok).toBe(true);
+    expect((await fs.stat(harmonyPath)).mtimeMs).toBe(mtime);
+  });
+
+  it("ページレイアウトを保存すると、一覧の要約 (名前・region の数・割り当て・処理フローの有無) も合わせる (#1627)", async () => {
+    const project = {
+      schemaVersion: "v3", dataDir: "data",
+      entities: { pageLayouts: [{ id: "main-layout", no: 2, name: "旧名", regionCount: 0, assignmentCount: 0, hasProcessFlow: false, hasDesign: false }] },
+    };
+    await fs.writeFile(path.join(tmpDir, "harmony.json"), JSON.stringify(project, null, 2), "utf-8");
+    const { editSession } = service.create("client-editor", "page-layout", "main-layout", "旧名");
+    const editSessionId = (editSession as { id: string }).id;
+    service.update("client-editor", editSessionId, {
+      id: "main-layout", name: "共通の枠", maturity: "draft", processFlowId: "layout-init",
+      regions: [{ id: "header" }, { id: "footer" }],
+      assignments: { header: "site-header" },
+    });
+
+    expect((await service.save("client-editor", editSessionId)).ok).toBe(true);
+    const after = JSON.parse(await fs.readFile(path.join(tmpDir, "harmony.json"), "utf-8"));
+    expect(after.entities.pageLayouts[0]).toEqual({
+      id: "main-layout", no: 2, name: "共通の枠", maturity: "draft",
+      regionCount: 2, assignmentCount: 1, hasProcessFlow: true, hasDesign: true,
+    });
+  });
+
+  it("処理フローを保存すると、一覧の要約に screenId・注記の数も合わせ、原本から外した項目は一覧からも消す (#1627)", async () => {
+    const project = {
+      schemaVersion: "v3", dataDir: "data",
+      entities: { processFlows: [{ id: "order-confirm", no: 1, name: "注文確定", flowType: "screen", screenId: "order-screen", actionCount: 0, notesCount: 0 }] },
+    };
+    await fs.writeFile(path.join(tmpDir, "harmony.json"), JSON.stringify(project, null, 2), "utf-8");
+    const { editSession } = service.create("client-editor", "process-flow", "order-confirm", "注文確定");
+    const editSessionId = (editSession as { id: string }).id;
+    service.update("client-editor", editSessionId, {
+      meta: { id: "order-confirm", name: "注文を確定する", flowType: "screen" }, // screenId を外した
+      authoring: { notes: [{ id: "n1" }] },
+      actions: [{
+        id: "a1", steps: [
+          { id: "s1", kind: "branch", notes: [{ id: "n2" }], branches: [{ steps: [{ id: "s2", notes: [{ id: "n3" }] }] }] },
+          { id: "s3", kind: "loop", steps: [{ id: "s4", notes: [{ id: "n4" }] }] },
+        ],
+      }],
+    });
+
+    expect((await service.save("client-editor", editSessionId)).ok).toBe(true);
+    const after = JSON.parse(await fs.readFile(path.join(tmpDir, "harmony.json"), "utf-8"));
+    expect(after.entities.processFlows[0]).toEqual({
+      id: "order-confirm", no: 1, name: "注文を確定する", flowType: "screen", actionCount: 1, notesCount: 4,
+    });
+  });
+
   it("帳票の編集セッションを保存すると、reports/<id>.json に書かれて reportChanged が配信される", async () => {
     const { editSession } = service.create("client-editor", "report", "delivery", "帳票");
     const editSessionId = (editSession as { id: string }).id;

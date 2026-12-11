@@ -7,6 +7,7 @@ import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
 import { discardAllEditSessions } from "./helpers/editSessions";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 test.describe.configure({ mode: "default" });
 
@@ -119,6 +120,7 @@ test.describe("テーブルのカラム", () => {
     await ws.gotoActive(page, "/table/edit/cart");
     await startEditing(page);
     const rows = page.locator(".columns-data-list .data-list-row");
+    await expect(rows.first()).toBeVisible({ timeout: 15000 }); // 読み込みを待ってから数える (count は待たない。#1627)
     const n0 = await rows.count();
     await page.getByRole("button", { name: /カラム追加/ }).click();
     await page.getByRole("button", { name: /カラム追加/ }).click();
@@ -214,6 +216,7 @@ test.describe("画面項目", () => {
     await openInApp(page, "カート確認", /項目定義/);
     await expect(page).toHaveURL(/\/screen\/items\/cart-confirm/, { timeout: 15000 });
     await startEditing(page);
+    await expect(page.locator(".screen-items-table tbody tr").first()).toBeVisible({ timeout: 15000 }); // 読み込みを待ってから数える (count は待たない。#1627)
     const before = await page.locator(".screen-items-table tbody tr").count();
     page.once("dialog", (d) => { void d.accept(); });
     await page.getByTestId("items-paste").click();
@@ -326,8 +329,7 @@ test.describe("画面フローのキーボード移動", () => {
     await page.waitForTimeout(800); // 操作が落ち着いてから、位置が保存へ回る
     const moved = await pos();
     expect(moved).not.toBe(before);
-    await page.getByTestId("edit-mode-save").click();
-    await expect(page.getByTestId("edit-mode-save")).not.toBeDisabled({ timeout: 15000 });
+    await saveAndWait(page);
     await page.reload();
     await expect(page.locator(`.react-flow__node[data-id="${id}"]`)).toBeVisible({ timeout: 20000 });
     expect(await pos()).toBe(moved);

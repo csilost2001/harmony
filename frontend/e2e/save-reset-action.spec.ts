@@ -15,6 +15,7 @@ import {
 } from "./helpers/realWorkspace";
 import { buildProject, buildProcessFlow } from "./__fixtures__/builders";
 import type { HarmonyEntities, Timestamp } from "../src/types/v3";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 const PROCESS_FLOW_ID = "test-ag-0001-4000-8000-000000000001";
 const FIXED_TS = "2026-05-08T00:00:00.000Z" as unknown as Timestamp;
@@ -160,8 +161,7 @@ test.describe("処理フローエディタ：保存/リセットボタン", { ta
     await setupProcessFlowEditor(page);
     await addAction(page, "登録ボタン");
     await expect(page.locator(toolbarSave)).toBeEnabled();
-    await page.keyboard.press("Control+s");
-    await expect(page.locator(toolbarSave)).toBeDisabled();
+    await saveAndWait(page, { press: "Control+s" });
   });
 
   // 元 spec の「reload しても isDirty が復元される」は旧 localStorage seed 仕様前提。

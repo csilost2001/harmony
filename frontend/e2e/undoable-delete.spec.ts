@@ -27,6 +27,7 @@ test.describe("取り消せる削除", { tag: ["@regression"] }, () => {
     await expect(page.getByRole("button", { name: /保存/ }).first()).toBeVisible({ timeout: 10000 });
 
     const edges = page.locator(".react-flow__edge");
+    await expect(edges.first()).toBeAttached({ timeout: 15000 }); // 線を描き終えてから数える (count は待たない。線は箱より後に描かれる。#1627)
     const before = await edges.count();
     await page.getByRole("button", { name: /リレーション追加/ }).click();
     const modal = page.locator(".er-relation-modal");

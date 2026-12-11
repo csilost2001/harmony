@@ -18,6 +18,7 @@ import { measure as measureHygiene } from "./hygiene.mjs";
 import { licenseOk, latestLts } from "../dev/deps-report.mjs";
 import {
   parseArgs,
+  describeCommit,
   extractFailedTests,
   findTracingIssues,
   sanitizeSpecName,
@@ -28,6 +29,7 @@ import {
   evaluate,
   runSummary,
   skipProblem,
+  firstErrorLine,
 } from "./regression-trace-check.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -66,7 +68,15 @@ await group("runSummary / skipProblem", async () => {
   assert("ちょうど 3 割は問題なし", skipProblem(sum(70, 30)) === null);
   assert("上限は引数で変えられる", skipProblem(sum(60, 40), 0.5) === null && skipProblem(sum(95, 5), 0.01) !== null);
   assert("失敗だけの実行は、skip の問題ではない (失敗の判定に任せる)", skipProblem(sum(0, 0, 5)) === null);
+  {
+    const fake = (dirty) => (args) => (args[0] === "log" ? "abc1234 件名\n" : dirty ? " M a.ts\n" : "");
+    assert("describeCommit: コミットを出す", describeCommit(fake(false)) === "照合するコミット: abc1234 件名");
+    assert("describeCommit: コミットしていない変更を示す", describeCommit(fake(true)) === "照合するコミット: abc1234 件名 (コミットしていない変更あり)");
+    assert("describeCommit: git が使えなくても止まらない", describeCommit(() => { throw new Error("x"); }).includes("読めませんでした"));
+  }
   assert("--max-skipped-ratio を読む", parseArgs(["r.json", "--max-skipped-ratio", "0.5"]).maxSkippedRatio === 0.5);
+  assert("--save-report を読む (リポジトリの根からの場所にする)", parseArgs(["--auto-run", "--save-report", ".tmp/logs/r.json"]).saveReportPath?.endsWith("/.tmp/logs/r.json") === true);
+  { let threw = false; try { parseArgs(["--auto-run", "--save-report"]); } catch { threw = true; } assert("--save-report は場所が要る", threw); }
   let threw = false;
   try { parseArgs(["r.json", "--max-skipped-ratio", "2"]); } catch { threw = true; }
   assert("範囲の外の --max-skipped-ratio は断る", threw);
@@ -263,6 +273,20 @@ group("findTracingIssues with gh stub", () => {
   ]);
   const m3 = findTracingIssues("e2e/foo.spec.ts", 1, runGhBody);
   assert("body containing spec path → match", m3.length === 1 && m3[0].number === 555);
+});
+
+// ─────────────────────────────────────────────────────────────
+// firstErrorLine (#1627: 照合の出力に失敗の要点を残す)
+// ─────────────────────────────────────────────────────────────
+group("firstErrorLine", () => {
+  assert("null → null", firstErrorLine(null) === null);
+  assert("空 → null", firstErrorLine("\n  \n") === null);
+  assert(
+    "色の符号を除いて最初の行",
+    firstErrorLine("\u001b[31mError: expect(locator).toBeVisible() failed\u001b[39m\n\nLocator: x") === "Error: expect(locator).toBeVisible() failed",
+  );
+  const long = firstErrorLine("x".repeat(300));
+  assert("長い行は 200 字で切る", long !== null && long.length === 201 && long.endsWith("…"));
 });
 
 // ─────────────────────────────────────────────────────────────

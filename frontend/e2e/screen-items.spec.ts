@@ -16,6 +16,7 @@ import {
   type OpenedWorkspace,
 } from "./helpers/realWorkspace";
 import fs from "node:fs/promises";
+import { saveAndWait } from "./helpers/saveAndWait";
 import path from "node:path";
 import { buildProject } from "./__fixtures__/builders";
 import type { HarmonyEntities, Timestamp } from "../src/types/v3";
@@ -153,8 +154,7 @@ test.describe("画面項目定義プロトタイプ (#318)", { tag: ["@regressio
     // 保存 (EditorHeader 内の SaveResetButtons)
     const saveBtn = page.locator('[data-testid="edit-mode-save"]');
     await expect(saveBtn).toBeEnabled();
-    await saveBtn.click();
-    await expect(saveBtn).toBeDisabled({ timeout: 3000 }); // isDirty 解消
+    await saveAndWait(page); // 原本に書き終えて、変更が無くなる
   });
 
   test("Excel の項目定義の表を貼り付けて、画面項目をまとめて追加し、保存できる", async ({ page }) => {
@@ -171,8 +171,8 @@ test.describe("画面項目定義プロトタイプ (#318)", { tag: ["@regressio
     await expect(page.locator('.screen-items-table input[placeholder="例: email"]').first()).toHaveValue("customerName");
     const saveBtn = page.locator('[data-testid="edit-mode-save"]');
     await expect(saveBtn).toBeEnabled();
-    await saveBtn.click();
-    await expect(saveBtn).toBeDisabled({ timeout: 3000 });
+    // 保存の書き込みが終わってから原本を読む (toBeDisabled は「保存中」でも成り立つ。#1627)
+    await saveAndWait(page);
     const saved = await readScreenItemsFile(screenId1);
     expect(saved?.items.map((i) => i.id)).toEqual(["customerName", "birthDate"]);
     expect(saved?.items[0]).toMatchObject({ label: "顧客名", type: "string", direction: "in", required: true, maxLength: 100 });
@@ -185,8 +185,7 @@ test.describe("画面項目定義プロトタイプ (#318)", { tag: ["@regressio
     const label = page.locator('.screen-items-table input[placeholder="例: メールアドレス"]').first();
     await label.fill("打ち込み直後");
     await expect(label).toBeFocused();
-    await page.keyboard.press("Control+s");
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 5000 });
+    await saveAndWait(page, { press: "Control+s" });
     const saved = await readScreenItemsFile(screenId1);
     expect(saved?.items.find((i) => i.id === "quickSave")).toMatchObject({ label: "打ち込み直後" });
   });
@@ -196,8 +195,7 @@ test.describe("画面項目定義プロトタイプ (#318)", { tag: ["@regressio
     // scr-1 に 1 件追加 + 保存
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
     await page.locator('.screen-items-table input[placeholder="例: email"]').first().fill("field1");
-    await page.locator('[data-testid="edit-mode-save"]').click();
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 3000 });
+    await saveAndWait(page);
     // scr-2 の URL に遷移
     await ws.gotoActive(page, `/screen/items/${SCREEN2_NORM}`);
     await expect(page.locator(".screen-items-view")).toBeVisible({ timeout: 10000 });
@@ -301,8 +299,7 @@ test.describe("@conv.* lint + 補完 + errorMessages 永続化 (#351 #352)", { t
     await patternInput.fill("@conv.regex.no-such-key");
     await patternInput.blur();
     // 保存
-    await page.locator('[data-testid="edit-mode-save"]').click();
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 3000 });
+    await saveAndWait(page);
     // lint バナーが表示される
     await expect(page.locator(".screen-items-lint-warnings")).toBeVisible({ timeout: 3000 });
     await expect(page.locator(".screen-items-lint-warnings")).toContainText("@conv.regex.no-such-key");
@@ -316,8 +313,7 @@ test.describe("@conv.* lint + 補完 + errorMessages 永続化 (#351 #352)", { t
     const patternInput = row.locator('input[placeholder="例: @conv.regex.email-simple"]');
     await patternInput.fill("@conv.regex.email-simple");
     await patternInput.blur();
-    await page.locator('[data-testid="edit-mode-save"]').click();
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 3000 });
+    await saveAndWait(page);
     await expect(page.locator(".screen-items-lint-warnings")).toHaveCount(0);
   });
 
@@ -346,8 +342,7 @@ test.describe("@conv.* lint + 補完 + errorMessages 永続化 (#351 #352)", { t
     await requiredInput.fill("@conv.msg.required");
     await requiredInput.blur();
     // 保存
-    await page.locator('[data-testid="edit-mode-save"]').click();
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 3000 });
+    await saveAndWait(page);
     // localStorage に errorMessages が書き込まれていることを確認
     const stored = await readScreenItemsFile(screenId1);
     expect(stored).not.toBeNull();
@@ -381,8 +376,7 @@ test.describe("@conv.* lint + 補完 + errorMessages 永続化 (#351 #352)", { t
     await row.locator('button[aria-label="エラーメッセージ展開"]').click();
     await expect(page.locator(".screen-items-error-row")).toBeVisible({ timeout: 3000 });
     // 保存して別画面に遷移
-    await page.locator('[data-testid="edit-mode-save"]').click();
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 3000 });
+    await saveAndWait(page);
     await ws.gotoActive(page, `/screen/items/${SCREEN2_NORM}`);
     await expect(page.locator(".screen-items-view")).toBeVisible({ timeout: 10000 });
     // scr-2 では展開行なし
@@ -418,8 +412,7 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     await expect(detailRow).toBeVisible({ timeout: 3000 });
     await detailRow.locator('input[aria-label="readonly"]').check();
     // 保存
-    await page.locator('[data-testid="edit-mode-save"]').click();
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 3000 });
+    await saveAndWait(page);
     // localStorage で確認
     const stored = await readScreenItemsFile(screenId1);
     expect(stored).not.toBeNull();
@@ -437,8 +430,7 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     const placeholderInput = detailRow.locator('input[aria-label="placeholder"]');
     await placeholderInput.fill("例: user@example.com");
     await placeholderInput.blur();
-    await page.locator('[data-testid="edit-mode-save"]').click();
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 3000 });
+    await saveAndWait(page);
     const stored = await readScreenItemsFile(screenId1);
     expect(stored?.items[0].placeholder).toBe("例: user@example.com");
   });
@@ -454,8 +446,7 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     const helperTextInput = detailRow.locator('input[aria-label="helperText"]');
     await helperTextInput.fill("半角英数字で入力してください");
     await helperTextInput.blur();
-    await page.locator('[data-testid="edit-mode-save"]').click();
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 3000 });
+    await saveAndWait(page);
     const stored = await readScreenItemsFile(screenId1);
     expect(stored?.items[0].helperText).toBe("半角英数字で入力してください");
   });
@@ -471,8 +462,7 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     const visibleWhenInput = detailRow.locator('input[aria-label="visibleWhen"]');
     await visibleWhenInput.fill("@inputs.role === 'admin'");
     await visibleWhenInput.blur();
-    await page.locator('[data-testid="edit-mode-save"]').click();
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 3000 });
+    await saveAndWait(page);
     const stored = await readScreenItemsFile(screenId1);
     expect(stored?.items[0].visibleWhen).toBe("@inputs.role === 'admin'");
   });
@@ -504,8 +494,7 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     await row.locator('button[aria-label="詳細展開"]').click();
     await expect(page.locator(".screen-items-detail-row")).toBeVisible({ timeout: 3000 });
     // 保存して別画面に遷移
-    await page.locator('[data-testid="edit-mode-save"]').click();
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 3000 });
+    await saveAndWait(page);
     await ws.gotoActive(page, `/screen/items/${SCREEN2_NORM}`);
     await expect(page.locator(".screen-items-view")).toBeVisible({ timeout: 10000 });
     await expect(page.locator(".screen-items-detail-row")).toHaveCount(0);
@@ -553,8 +542,7 @@ test.describe("per-screen タブ独立編集 (#696)", { tag: ["@regression"] }, 
     await page2.locator('.screen-items-table input[placeholder="例: email"]').first().fill("screen2Field");
     await expect(page2.locator('[data-testid="edit-mode-save"]')).toBeEnabled({ timeout: 3000 });
 
-    await page2.locator('[data-testid="edit-mode-save"]').click();
-    await expect(page2.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 3000 });
+    await saveAndWait(page2);
     await expect(page1.locator('[data-testid="edit-mode-save"]')).toBeEnabled();
 
     await context.close();

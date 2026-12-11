@@ -11,6 +11,7 @@ import {
   type OpenedWorkspace,
 } from "./helpers/realWorkspace";
 import { buildProject } from "./__fixtures__/builders";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 const dummyProject = buildProject({ name: "conventions-product" });
 
@@ -166,8 +167,7 @@ test.describe("プロダクト規約タブ (#347)", { tag: ["@regression"] }, ()
     await expect(valueInput).toHaveValue("overseas");
 
     // 保存
-    await page.locator('[data-testid="edit-mode-save"]').click();
-    await expect(page.locator('[data-testid="edit-mode-save"]')).not.toHaveClass(/dirty/, { timeout: 5000 });
+    await saveAndWait(page); // 保存の完了 (原本を書いた) を待つ。保存ボタンに dirty の class は無いので、class では待てない (#1627)
 
     // SPA リロード ではなく workspace 経由で再 navigate (page.reload は backend 接続を切るため)
     await ws.gotoActive(page, "/conventions/catalog");

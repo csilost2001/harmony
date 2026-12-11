@@ -22,6 +22,7 @@ import {
   type OpenedWorkspace,
 } from "./helpers/realWorkspace";
 import { buildProject, buildViewDefinition } from "./__fixtures__/builders";
+import { saveAndWait } from "./helpers/saveAndWait";
 import type { Column, HarmonyEntities, Timestamp, ViewDefinition } from "../src/types/v3";
 
 // ── Fixture データ ────────────────────────────────────────────────────────────
@@ -177,17 +178,6 @@ async function startEditing(page: import("@playwright/test").Page): Promise<bool
   await editBtn.click();
   await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 5000 });
   return true;
-}
-
-/**
- * 保存ボタンをクリックし、saving=false (disabled 解除) になるまで待機する。
- * EditModeToolbar.tsx:46 の disabled={saving} を根拠に判定。(M2)
- */
-async function saveAndWait(page: import("@playwright/test").Page): Promise<void> {
-  const saveBtn = page.getByTestId("edit-mode-save");
-  await saveBtn.click();
-  // saving=false に戻るのを待機 (== 保存完了)
-  await expect(saveBtn).not.toBeDisabled({ timeout: 15000 });
 }
 
 // ── TestWorkspace セットアップ ─────────────────────────────────────────────

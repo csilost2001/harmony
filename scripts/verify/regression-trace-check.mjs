@@ -165,6 +165,12 @@ export function parseArgs(argv) {
     if (a === "--no-gh") { opt.useGh = false; continue; }
     if (a === "--json") { opt.jsonOutput = true; continue; }
     if (a === "--keep-workspaces") { opt.keepWorkspaces = true; continue; }
+    if (a === "--save-report") {
+      const v = argv[++i];
+      if (!v) throw new Error("--save-report requires a path");
+      opt.saveReportPath = resolve(REPO_ROOT, v);
+      continue;
+    }
     if (a === "--max-skipped-ratio") {
       const v = Number(argv[++i]);
       if (!Number.isFinite(v) || v < 0 || v > 1) throw new Error("--max-skipped-ratio は 0〜1 の数で指定してください (例: 0.3)");
@@ -716,6 +722,7 @@ Options:
                              例: --traced e2e/foo.spec.ts:1342
   --max-skipped-ratio <0-1>  skip の割合の上限 (既定 0.3)。超えると失敗 (backend 未起動の見逃しを防ぐ)
   --keep-workspaces          通っても、E2E の試験用のワークスペース (.tmp/e2e-workspaces) を消さない
+  --save-report <path>       読んだ Playwright の JSON の結果を、このファイルにも保存する (--auto-run の結果を、あとで見返す・PR に示すため)
   --json                     JSON 出力
   --verbose, -v              詳細出力
   --help, -h                 このヘルプ
@@ -726,6 +733,20 @@ Exit codes:
   2  入力 / 設定エラー
 
 詳細: scripts/verify/regression-trace-check.mjs top コメント参照。`);
+}
+
+/**
+ * 照合するコミット (と、コミットしていない変更の有無) の 1 行。git が使えないときは、そう書く
+ * @returns {string}
+ */
+export function describeCommit(run = (args) => execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf8" })) {
+  try {
+    const head = run(["log", "-1", "--format=%h %s"]).trim();
+    const dirty = run(["status", "--porcelain", "--untracked-files=no"]).trim() !== "";
+    return `照合するコミット: ${head}${dirty ? " (コミットしていない変更あり)" : ""}`;
+  } catch {
+    return "照合するコミット: (git で読めませんでした)";
+  }
 }
 
 /**
@@ -775,6 +796,20 @@ function runProcImpl(cmd, args, opts = {}) {
 }
 
 /**
+ * エラーの本文から、色の符号を除いた最初の空でない行を返す (長すぎる行は切る)。
+ * @param {string | null | undefined} message
+ * @returns {string | null}
+ */
+export function firstErrorLine(message) {
+  if (typeof message !== "string") return null;
+  // eslint-disable-next-line no-control-regex -- 端末の色の符号 (ESC [ … m) を除くため
+  const plain = message.replace(/\u001b\[[0-9;]*m/g, "");
+  const line = plain.split(/\r?\n/).map((l) => l.trim()).find((l) => l.length > 0);
+  if (!line) return null;
+  return line.length > 200 ? `${line.slice(0, 200)}…` : line;
+}
+
+/**
  * @param {Evaluation[]} evaluations
  * @param {boolean} gateOk
  * @param {boolean} jsonOutput
@@ -797,6 +832,7 @@ function emitReport(evaluations, gateOk, jsonOutput) {
         verdict: e.verdict,
         detail: e.detail,
         tracingIssues: e.tracingIssues,
+        errorFirstLine: firstErrorLine(e.failed.errorMessage),
       })),
     }, null, 2));
     return;
@@ -813,6 +849,9 @@ function emitReport(evaluations, gateOk, jsonOutput) {
       : e.verdict === "flake-confirmed" ? "FLAKE confirmed"
       : "UNTRACED";
     console.log(`  ${icon} ${e.failed.file}:${e.failed.line} [${e.failed.status}] — ${tag}: ${e.detail}`);
+    // 失敗の要点 (エラーの 1 行目)。全件の実行でだけ落ちる試験を、あとで調べられるように残す (#1627)
+    const first = firstErrorLine(e.failed.errorMessage);
+    if (first) console.log(`      ↳ ${first}`);
   }
   const summary = {
     traced: evaluations.filter((e) => e.verdict === "traced").length,
@@ -845,11 +884,24 @@ async function main() {
     process.exit(2);
   }
 
+  // 何を照合したかを、出力の先頭に残す (log を PR に示したとき、どのコミットの結果かを確かめられるように。#1627)
+  if (opt.autoRun && !opt.jsonOutput) console.log(describeCommit());
+
   try {
     const result = evaluate({
       options: opt,
       loadReport: loadReportFromFile,
-      runRegressionSuite: runRegressionSuiteImpl,
+      // --auto-run の結果は標準出力から読むだけで残らないので、頼まれたらファイルにも残す (照合の結果を PR に示すため。#1627)。
+      // 失敗の確かめ (gh など) で止まっても残るよう、走らせた直後に書く
+      runRegressionSuite: () => {
+        const report = runRegressionSuiteImpl();
+        if (opt.saveReportPath && report) {
+          mkdirSync(dirname(opt.saveReportPath), { recursive: true });
+          writeFileSync(opt.saveReportPath, JSON.stringify(report), "utf8");
+          if (!opt.jsonOutput) console.log(`Playwright の結果を保存しました: ${opt.saveReportPath}`);
+        }
+        return report;
+      },
       runGh: runGhCli,
       runProc: runProcImpl,
     });

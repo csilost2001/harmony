@@ -71,12 +71,13 @@ test.describe("ProcessFlowListView 操作 (#248)", { tag: ["@regression"] }, () 
 
   test("表モードで 名前列 ヘッダクリックでソート", async ({ page }) => {
     await page.getByRole("button", { name: "表表示" }).click();
+    // allTextContents は待たない。一覧の読み込み (backend への問い合わせ) が終わって 4 行そろってから読む (#1627)
+    await expect(page.locator(".data-list-row")).toHaveCount(4);
     const rowsBefore = await page.locator(".data-list-row").allTextContents();
     expect(rowsBefore[0]).toContain("Alpha");
     await page.getByRole("columnheader", { name: /名前/ }).click();
     await page.getByRole("columnheader", { name: /名前/ }).click();
-    const rowsDesc = await page.locator(".data-list-row").allTextContents();
-    expect(rowsDesc[0]).toContain("Delta");
+    await expect(page.locator(".data-list-row").first()).toContainText("Delta");
   });
 
   test("Ctrl+A で全件選択、Delete で ghost 表示", async ({ page }) => {

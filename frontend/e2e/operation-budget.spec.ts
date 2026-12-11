@@ -77,6 +77,7 @@ test.describe("入力の手数の予算", { tag: ["@regression"] }, () => {
     await startCounting(page);
     await page.getByTestId("edit-mode-start").click();
     const rows = page.locator(".screen-items-table tbody tr[data-grid-row]");
+    await expect(rows.first()).toBeVisible({ timeout: 15000 }); // 読み込みを待ってから数える (count は待たない。#1627)
     const before = await rows.count();
     await page.locator(".screen-items-add").click();
     await expect(rows).toHaveCount(before + 1);

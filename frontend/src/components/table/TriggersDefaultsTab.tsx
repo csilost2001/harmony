@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { useAfterUpdate } from "../../hooks/useAfterUpdate";
 import type {
   Table,
   Column,
@@ -40,6 +41,7 @@ interface Props {
 export function TriggersDefaultsTab({ table, update }: Props) {
   const [editingDefaultColId, setEditingDefaultColId] = useState<string | null>(null);
   const [editingTriggerId, setEditingTriggerId] = useState<string | null>(null);
+  const afterUpdate = useAfterUpdate();
   const [sequences, setSequences] = useState<SequenceEntry[]>([]);
   const [conventions, setConventions] = useState<ConventionsCatalog | null>(null);
 
@@ -90,12 +92,11 @@ export function TriggersDefaultsTab({ table, update }: Props) {
   // ── トリガー ─────────────────────────────────────────────────────────────
 
   const handleAddTrigger = () => {
-    let newId: string = "";
+    // 開くのは、更新関数の中で実際に振られた ID で、描画のあとに行う (更新関数は遅れて呼ばれることがある。#1627)
     update((t) => {
-      const trg = addTrigger(t);
-      newId = trg.id;
+      const newId = addTrigger(t).id;
+      afterUpdate(() => setEditingTriggerId(newId));
     });
-    setTimeout(() => setEditingTriggerId(newId), 0);
   };
 
   const handleDeleteTrigger = (id: string) => {
