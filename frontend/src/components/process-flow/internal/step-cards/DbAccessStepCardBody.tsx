@@ -3,6 +3,7 @@
 // Phase-3 (#1255): SQL body textarea に @conv / @stepResult / @inputs / @fieldErrors 補完を追加。
 // #1308 Phase B: SQL body textarea に @this / @self 補完を追加 (currentDocumentKind="processFlow" + currentSelfRef step)。
 
+import { fromEditorText, toEditorText } from "@harmony/shared";
 import type { DbAccessStep, DbOperation, TableId, ErrorCode } from "../../../../types/v3";
 import { dbOperationLabel } from "../../../../utils/processFlowMetadata";
 import { DB_OPS } from "../stepCardConstants";
@@ -85,8 +86,8 @@ export function DbAccessStepCardBody({
       <div className="form-group" data-field-path="sql">
         <label className="form-label">完全 SQL (sql、fields より優先)</label>
         <ReferenceCompletionTextarea
-          value={step.sql ?? ""}
-          onValueChange={(v) => onChange({ sql: v || undefined })}
+          value={toEditorText(step.sql)}
+          onValueChange={(v) => onChange({ sql: fromEditorText(step.sql, v) })}
           onCommit={onCommit}
           resolvers={sqlResolvers}
           ctx={sqlCtx}

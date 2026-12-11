@@ -8,7 +8,7 @@ const flowAndApply = {
 export const flowEditTools = [
   {
     name: "designer__update_action",
-    description: "処理フローのアクション 1 つに patch を合わせる (一番上の項目ごとに置き換え。値を null にした項目は消す)。名前・説明・trigger・inputs・outputs・httpRoute・responses などを、処理フロー全体を送り直さずに直す。id と steps は変えられない (工程は edit_steps / update_step など)。既定は予行 (apply: true で保存)。画面で開いている処理フローは断る。この編集で増えたスキーマ違反を返す。",
+    description: "処理フローのアクション 1 つに patch を合わせる (一番上の項目ごとに置き換え。値を null にした項目は消す)。名前・説明・trigger・inputs・outputs・httpRoute・transaction (\"mandatory\" = 取引の中でだけ呼ばれる処理)・responses などを、処理フロー全体を送り直さずに直す。id と steps は変えられない (工程は edit_steps / update_step など)。既定は予行 (apply: true で保存)。画面で開いている処理フローは断る。この編集で増えたスキーマ違反を返す。",
     inputSchema: {
       type: "object" as const,
       properties: { ...flowAndApply, actionId: { type: "string" }, patch: { type: "object", description: "合わせる項目 (例: { \"description\": \"…\", \"inputs\": [...] })" } },

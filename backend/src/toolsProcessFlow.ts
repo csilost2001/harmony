@@ -139,7 +139,7 @@ export const processFlowTools = [
         },
         detail: {
           type: "object",
-          description: "ステップ種別固有の詳細（tableId, operation, sql 等）。省略可。",
+          description: "ステップ種別固有の詳細（tableId, operation, sql 等）。省略可。長い sql・naturalQuery・compute の expression は、文字列 1 つか、行の配列 (1 要素 1 行。\"\\n\" でつないだ 1 つの文字列と同じ意味。git の衝突と差分が読みやすい) で書ける。",
         },
         position: {
           type: "number",
@@ -156,7 +156,7 @@ export const processFlowTools = [
   {
     name: "designer__update_step",
     description:
-      "既存ステップの任意フィールドをパッチ更新します。patch にマージされます。",
+      "既存ステップの任意フィールドをパッチ更新します。patch にマージされます。sql・naturalQuery・compute の expression は、文字列か行の配列 (1 要素 1 行) で渡せる (書かれた形が保たれる)。",
     inputSchema: {
       type: "object" as const,
       properties: {

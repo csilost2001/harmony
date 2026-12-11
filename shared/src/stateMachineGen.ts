@@ -17,6 +17,7 @@
 import type { DesignDocInput, DocFlow, DocTable } from "./designDocument.js";
 import type { FlowStep } from "./flowStructure.js";
 import { stepChildLists } from "./flowWords.js";
+import { textOrEmpty } from "./multilineText.js";
 
 type Node =
   | { k: "lit"; v: string | number | boolean | null }
@@ -266,7 +267,8 @@ function emit(n: Node, top = false): string {
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
+/** 文字列として読む。sql は行の配列でも書けるので、textOrEmpty を通す (#1686) */
+const str = (v: unknown): string => textOrEmpty(v);
 
 /** 式が読む列の値の種類 (生成のコードが、行の値をそろえてから式に渡す。#1677 の M3) */
 export type GuardColumnKind = "integer" | "number" | "boolean" | "datetime" | "string";

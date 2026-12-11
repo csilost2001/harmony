@@ -26,6 +26,7 @@ import type {
   StructuredField,
 } from "../types/v3";
 import { isBuiltinStep } from "./stepGuards";
+import { textOf, textOrEmpty } from "@harmony/shared";
 
 export interface IdentifierIssue {
   path: string;
@@ -715,7 +716,7 @@ function checkStep(
   if (step.runIf) expressions.push({ src: step.runIf, field: "runIf" });
 
   if (step.kind === "compute") {
-    expressions.push({ src: step.expression, field: "expression" });
+    expressions.push({ src: textOrEmpty(step.expression), field: "expression" });
   }
   if (step.kind === "return") {
     if (step.bodyExpression) expressions.push({ src: step.bodyExpression, field: "bodyExpression" });
@@ -743,7 +744,8 @@ function checkStep(
     if (step.collectionSource) expressions.push({ src: step.collectionSource, field: "collectionSource" });
   }
   if (step.kind === "dbAccess") {
-    if (step.sql) expressions.push({ src: step.sql, field: "sql" });
+    const sql = textOf(step.sql);
+    if (sql) expressions.push({ src: sql, field: "sql" });
     if (step.fields) expressions.push({ src: step.fields, field: "fields" });
   }
   if (step.kind === "externalSystem") {

@@ -19,6 +19,7 @@
  * 純粋関数で、書き込まない。仕様: docs/spec/design-check.md
  */
 import { normalizeSignature } from "../fnSignature.js";
+import { MULTILINE_TEXT_KEYS, textOf } from "../multilineText.js";
 import { analyzeGuardExpression } from "../stateMachineGen.js";
 import type { DesignDocInput, DocIssue, DocTable } from "../designDocument.js";
 import type { FlowStep } from "../flowStructure.js";
@@ -289,8 +290,9 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
         const x = s as Record<string, unknown>;
         const at = `アクション ${a.id ?? "?"} の工程 ${String(x.id ?? "?")}`;
         if (x.kind === "validation") for (const i of validationIssues(x, at)) out.push({ ...i, section: sec, ref });
-        if (typeof x.sql === "string") {
-          const hit = jsInSql(x.sql);
+        const sqlText = textOf(x.sql);
+        if (sqlText !== undefined) {
+          const hit = jsInSql(sqlText);
           if (hit) out.push({ severity: "warning", section: sec, message: `${at}: SQL の中に JavaScript の式 (${hit.trim()}) があります。SQL には埋め込めません。計算の工程 (compute) で値を作り、その変数を SQL に渡してください (sql)`, ref });
         }
         // 入れ子の工程 (道の中・検証の ok / ng・失敗時の副作用 など) は、stepsOf が別に歩く。ここでは工程自身の欄だけを歩く
@@ -312,6 +314,9 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
             const p = path ? `${path}.${k}` : k;
             // 引数の対応 (argumentMapping) は、値がどれも式。それ以外は、欄の名前で決める (文字列のときだけ)
             if (EXPRESSION_MAP_KEYS.has(k) && isRecord(v)) { for (const [name, expr] of Object.entries(v)) visit(expr, name, `${p}.${name}`, typeof expr === "string"); continue; }
+            // 行の配列で書かれた式 (compute.expression など) は、つないだ 1 つの文字列として見る (#1686)
+            const lines = Array.isArray(v) && MULTILINE_TEXT_KEYS.has(k) ? textOf(v) : undefined;
+            if (lines !== undefined) { visit(lines, k, p, EXPRESSION_KEYS.has(k)); continue; }
             visit(v, k, p, typeof v === "string" && EXPRESSION_KEYS.has(k));
           }
         };

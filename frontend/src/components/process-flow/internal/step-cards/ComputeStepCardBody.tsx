@@ -1,7 +1,10 @@
 // Phase-2 (#1145): StepCard.tsx の `step.kind === "compute"` body を抽出。
 
+import { fromEditorText, toEditorText } from "@harmony/shared";
 import type { ComputeStep } from "../../../../types/v3";
 import { ConvCompletionInput } from "../../../common/ConvCompletionInput";
+import { ReferenceCompletionTextarea } from "../../../common/ReferenceCompletionTextarea";
+import { EXPRESSION_RESOLVERS, expressionCtx } from "../../../../utils/reference-completer/expressionPreset";
 import type {
   StepCardBodyBaseProps,
   StepCardBodyCatalogProps,
@@ -25,17 +28,32 @@ export function ComputeStepCardBody({
           <i className="bi bi-calculator me-1" />
           代入式 (expression)
         </label>
-        <ConvCompletionInput
-          className="form-control form-control-sm"
-          value={step.expression}
-          onValueChange={(v) => onChange({ expression: v })}
-          onCommit={onCommit}
-          conventions={conventions ?? null}
-          flow={group}
-          stepId={step.id}
-          placeholder="例: Math.floor(@subtotal * 0.10) / @subtotal + @taxAmount"
-          style={{ fontFamily: "monospace" }}
-        />
+        {Array.isArray(step.expression) ? (
+          // 行の配列で書かれた式は、改行を保てる複数行の欄で見せ・直す (書かれた形を保つ。#1686)
+          <ReferenceCompletionTextarea
+            className="form-control form-control-sm"
+            value={toEditorText(step.expression)}
+            onValueChange={(v) => onChange({ expression: fromEditorText(step.expression, v) ?? "" })}
+            onCommit={onCommit}
+            resolvers={EXPRESSION_RESOLVERS}
+            ctx={expressionCtx({ conventions: conventions ?? null, flow: group, stepId: step.id })}
+            rows={4}
+            expression
+            style={{ fontFamily: "monospace" }}
+          />
+        ) : (
+          <ConvCompletionInput
+            className="form-control form-control-sm"
+            value={toEditorText(step.expression)}
+            onValueChange={(v) => onChange({ expression: fromEditorText(step.expression, v) ?? "" })}
+            onCommit={onCommit}
+            conventions={conventions ?? null}
+            flow={group}
+            stepId={step.id}
+            placeholder="例: Math.floor(@subtotal * 0.10) / @subtotal + @taxAmount"
+            style={{ fontFamily: "monospace" }}
+          />
+        )}
       </div>
     </div>
   );

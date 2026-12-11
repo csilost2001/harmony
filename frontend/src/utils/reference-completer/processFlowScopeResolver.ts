@@ -9,6 +9,7 @@
  * ctx.flow に ProcessFlow が渡されている場合のみ動作する。
  */
 
+import { textOf } from "@harmony/shared";
 import type { Candidate, CompletionContext, CompletionState, Resolver } from "./types";
 import { varScopeResolver } from "./varScopeResolver";
 import { secretPrefixResolver } from "./secretPrefixResolver";
@@ -66,7 +67,7 @@ export const stepResultResolver: Resolver = {
 
     // dbAccess step の sql フィールドから SELECT alias 抽出
     if (stepAny.kind === "dbAccess") {
-      const sql = stepAny.sql as string | undefined;
+      const sql = textOf(stepAny.sql);
       if (sql) {
         // コメント内の alias を誤検出しないよう、ブロックコメント・行末コメントを先に除去する
         const stripped = sql

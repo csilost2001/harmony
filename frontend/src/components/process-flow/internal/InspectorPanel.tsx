@@ -6,6 +6,7 @@ import type { ActionDefinition, ProcessFlow } from "../../../types/v3";
 import { AiRequestPanel } from "../AiRequestPanel";
 import { ActionMetaTabBar } from "../ActionMetaTabBar";
 import { ActionHttpContractPanel } from "../ActionHttpContractPanel";
+import { ActionTransactionField } from "../ActionTransactionField";
 import { SlaPanel } from "../SlaPanel";
 import { StructuredFieldsEditor, type ScreenItemPickResult } from "../StructuredFieldsEditor";
 import type { UseAiContextChipsResult } from "../../../hooks/useAiContextChips";
@@ -116,6 +117,20 @@ export function InspectorPanel({
                   updateGroupSilent((g) => {
                     const act = g.actions.find((a) => a.id === activeActionId);
                     if (act) Object.assign(act, patch);
+                  });
+                  commitGroup();
+                }}
+              />
+            </div>
+            <div className="process-flow-inspector-section">
+              <ActionTransactionField
+                action={activeAction}
+                onChange={(patch) => {
+                  updateGroupSilent((g) => {
+                    const act = g.actions.find((a) => a.id === activeActionId);
+                    if (!act) return;
+                    if (patch.transaction) act.transaction = patch.transaction;
+                    else delete act.transaction;
                   });
                   commitGroup();
                 }}

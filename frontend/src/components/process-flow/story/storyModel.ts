@@ -10,7 +10,7 @@
  *
  * 仕様: docs/spec/process-flow-story-view.md
  */
-import { dbOperationLabel, kindLabel, returnStatus, type FlowContext, type FlowStep } from "@harmony/shared";
+import { dbOperationLabel, kindLabel, returnStatus, textOrEmpty, type FlowContext, type FlowStep } from "@harmony/shared";
 import type { ActionDefinition, Step } from "../../../types/v3";
 import { buildVarLabels, conditionText, expressionSegments, parseVarRef, segsToText, type VarLabels } from "@harmony/shared";
 import { selectShape, type ShapeEnv } from "./sqlShape";
@@ -20,7 +20,8 @@ export type Loose = FlowStep & Record<string, unknown>;
 export const asLoose = (s: Step | FlowStep): Loose => s as unknown as Loose;
 export const asLooseList = (l: readonly (Step | FlowStep)[] | undefined): Loose[] => (Array.isArray(l) ? l : []) as unknown as Loose[];
 
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
+/** 文字列として読む。sql・naturalQuery・expression は行の配列でも書けるので、textOrEmpty を通す (#1686) */
+const str = (v: unknown): string => textOrEmpty(v);
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
 
 // ─── 入れ子 ────────────────────────────────────────────

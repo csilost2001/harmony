@@ -3,7 +3,7 @@
  * 仕様: docs/spec/process-flow-story-view.md
  */
 import { memo, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { kindLabel, returnStatus } from "@harmony/shared";
+import { kindLabel, returnStatus, textOrEmpty } from "@harmony/shared";
 import type { Step } from "../../../types/v3";
 import { showToast } from "../../../utils/toast";
 import { captureNextAction, latestAction } from "./actionTracker";
@@ -461,7 +461,7 @@ function EditExtras({ step, setPop, bindRef }: { step: Loose; setPop: (p: PopSta
   return (
     <>
       {step.kind === "dbAccess" && (
-        <button type="button" className="pfs-chip pfs-chip--dashed pfs-chip-btn" onClick={(e) => { e.stopPropagation(); setPop({ kind: "sql", anchor: e.currentTarget }); }} data-testid="pfs-edit-sql">{typeof step.sql === "string" && step.sql.trim() ? "SQL を直す" : "＋ SQL を書く"}</button>
+        <button type="button" className="pfs-chip pfs-chip--dashed pfs-chip-btn" onClick={(e) => { e.stopPropagation(); setPop({ kind: "sql", anchor: e.currentTarget }); }} data-testid="pfs-edit-sql">{textOrEmpty(step.sql).trim() ? "SQL を直す" : "＋ SQL を書く"}</button>
       )}
       {step.kind === "validation" && (
         <button type="button" className="pfs-chip pfs-chip--dashed pfs-chip-btn" onClick={(e) => { e.stopPropagation(); setPop({ kind: "rules", anchor: e.currentTarget }); }} data-testid="pfs-edit-rules">＋ ルールを足す・直す</button>

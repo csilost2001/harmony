@@ -7,7 +7,7 @@
  * 仕様: docs/spec/process-flow-story-view.md
  */
 import type { ActionDefinition } from "../../../types/v3";
-import { composeClause, parseClause, SIMPLE_VALUE_RE, splitTopLevel, type Clause, type CondOp } from "@harmony/shared";
+import { textOrEmpty, composeClause, parseClause, SIMPLE_VALUE_RE, splitTopLevel, type Clause, type CondOp } from "@harmony/shared";
 
 export { composeClause, parseClause, type Clause, type CondOp } from "@harmony/shared";
 import { selectShape, type ShapeEnv } from "./sqlShape";
@@ -165,9 +165,10 @@ export function varCandidates(action: Pick<ActionDefinition, "steps" | "inputs">
     const props: VarCandidate["props"] = [];
     let shape: VarCandidate["shape"];
     if (def?.kind === "dbAccess") {
-      for (const c of selectColumns(String(def.sql ?? ""))) props.push({ name: c, label: c });
-      if (def.operation === "SELECT" && String(def.sql ?? "").trim()) {
-        shape = selectShape(String(def.sql), shapeEnv);
+      const defSql = textOrEmpty(def.sql);
+      for (const c of selectColumns(defSql)) props.push({ name: c, label: c });
+      if (def.operation === "SELECT" && defSql.trim()) {
+        shape = selectShape(defSql, shapeEnv);
         if (shape === "list") props.unshift({ name: "length", label: "件数" });
       }
     }

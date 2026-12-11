@@ -55,6 +55,7 @@
  *   例: TX 内 `step-06a` で `outputBinding: { name: "newScore" }`、TX 外 `step-07` で
  *   `@newScore.id` 参照 → 本 Check 32 が違反として報告。
  */
+import { MULTILINE_TEXT_KEYS, textOf } from "@harmony/shared";
 import type { ProcessFlow, Step } from "../types/v3";
 import {
   PROCESS_FLOW_META_FIELD_NAMES,
@@ -874,6 +875,9 @@ function collectStringValues(obj: unknown, basePath: string, out: Array<{ path: 
     const childPath = `${basePath}.${key}`;
     if (typeof value === "string") {
       out.push({ path: childPath, value });
+    } else if (MULTILINE_TEXT_KEYS.has(key) && textOf(value) !== undefined) {
+      // sql・naturalQuery・expression は行の配列でも書ける。つないだ 1 つの文字列として検査する (#1686)
+      out.push({ path: childPath, value: textOf(value) as string });
     } else if (value && typeof value === "object") {
       collectStringValues(value, childPath, out);
     }
@@ -1025,7 +1029,7 @@ export function checkAntipatterns(
 
       // Check 23: MULTIPLE_STATEMENTS_IN_SQL — dbAccess.sql のみ対象
       if (isBuiltinStep(step) && step.kind === "dbAccess") {
-        const sql = (step as unknown as { sql?: string }).sql;
+        const sql = textOf((step as unknown as { sql?: unknown }).sql);
         if (typeof sql === "string" && hasMultipleStatements(sql)) {
           issues.push({
             validator: "processFlowAntipatternValidator",
@@ -1041,15 +1045,15 @@ export function checkAntipatterns(
       // maturity-aware: dbAccess step は maturity=committed 時に sql 必須、draft は naturalQuery のみで可。
       // 継承順: step.maturity > action.maturity > flow.meta.maturity (Round 2 SF-3 で action-level 対応)。
       if (isBuiltinStep(step) && step.kind === "dbAccess") {
-        const dbStep = step as unknown as { sql?: string; naturalQuery?: string; maturity?: string };
+        const dbStep = step as unknown as { sql?: unknown; naturalQuery?: unknown; maturity?: string };
         const stepMaturity = dbStep.maturity ?? actionMaturity;
-        if (stepMaturity === "committed" && !dbStep.sql) {
+        if (stepMaturity === "committed" && !textOf(dbStep.sql)) {
           issues.push({
             validator: "processFlowAntipatternValidator",
             severity: "error",
             code: "DB_ACCESS_SQL_REQUIRED_FOR_COMMITTED",
             path: `${stepPath}.sql`,
-            message: `\`dbAccess\` step は \`maturity: "committed"\` の場合 \`sql\` 必須です${dbStep.naturalQuery ? ` (現状 \`naturalQuery\` のみで sql 未設定)` : ""}。draft 期間で \`naturalQuery\` を AI が実 SQL に変換してから committed 昇格してください。`,
+            message: `\`dbAccess\` step は \`maturity: "committed"\` の場合 \`sql\` 必須です${textOf(dbStep.naturalQuery) ? ` (現状 \`naturalQuery\` のみで sql 未設定)` : ""}。draft 期間で \`naturalQuery\` を AI が実 SQL に変換してから committed 昇格してください。`,
           });
         }
       }

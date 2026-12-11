@@ -4,6 +4,7 @@
  * 設計は書き換えない。仕様: docs/spec/design-analysis.md
  */
 import type { DesignDocInput } from "../designDocument.js";
+import { textOf } from "../multilineText.js";
 import type { FlowStep } from "../flowStructure.js";
 import { toCsv } from "./common.js";
 
@@ -71,7 +72,8 @@ export function deriveSqlCatalog(input: DesignDocInput): SqlEntry[] {
     for (const [i, a] of f.actions.entries()) {
       for (const s of walk(a.steps)) {
         const x = s as Record<string, unknown>;
-        if (s.kind !== "dbAccess" || typeof x.sql !== "string" || !x.sql.trim()) continue;
+        const sql = textOf(x.sql);
+        if (s.kind !== "dbAccess" || sql === undefined || !sql.trim()) continue;
         const tid = typeof x.tableId === "string" ? x.tableId : "";
         out.push({
           flow: { id: f.meta.id, name: f.meta.name ?? f.meta.id },
@@ -80,7 +82,7 @@ export function deriveSqlCatalog(input: DesignDocInput): SqlEntry[] {
           description: typeof s.description === "string" ? s.description : "",
           table: tid ? tableOf.get(tid) ?? { id: tid, name: tid } : null,
           operation: typeof x.operation === "string" ? x.operation : "",
-          sql: x.sql,
+          sql,
           binding: typeof (x.outputBinding as { name?: unknown } | undefined)?.name === "string" ? String((x.outputBinding as { name: string }).name) : "",
         });
       }

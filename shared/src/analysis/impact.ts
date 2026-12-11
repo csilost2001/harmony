@@ -4,6 +4,7 @@
  */
 import type { DesignDocInput } from "../designDocument.js";
 import { forEachStep, nodeKey } from "./common.js";
+import { textOrEmpty } from "../multilineText.js";
 import { buildDesignGraph, type DesignGraph, type DesignNode } from "./graph.js";
 
 export interface ImpactHit {
@@ -36,7 +37,7 @@ function flowsMentioningColumn(input: DesignDocInput, tableId: string, physicalN
   for (const f of input.flows) {
     for (const a of f.actions) forEachStep(a.steps, (st) => {
       const x = st as Record<string, unknown>;
-      if (st.kind === "dbAccess" && x.tableId === tableId && (re.test(String(x.sql ?? "")) || re.test(String(x.fields ?? "")) || re.test(String(x.naturalQuery ?? "")))) out.add(nodeKey("processFlow", f.meta.id));
+      if (st.kind === "dbAccess" && x.tableId === tableId && (re.test(textOrEmpty(x.sql)) || re.test(String(x.fields ?? "")) || re.test(textOrEmpty(x.naturalQuery)))) out.add(nodeKey("processFlow", f.meta.id));
     });
   }
   return out;

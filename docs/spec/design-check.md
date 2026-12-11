@@ -36,6 +36,7 @@ category: design
   - 処理フローの SQL: DB アクセスの `sql` の中に JavaScript の一覧の関数 (`.map(` `.filter(` など) がある (警告。SQL のコメント・文字列の値の中は見ない)。矢印 (`=>`) だけでは指摘しない (PostgreSQL / Oracle の名前つき引数 `make_interval(days => 1)` は正しい SQL)
   - 処理フローの入力: アクションの入力のうち、どの工程からも読まれていないもの (**情報**。入力ごとに 1 件)。読み方は `@名前`・`@inputs.名前`・`@inputs['名前']`・検証の `rules[].field` (`@` なしの名前)。`@inputs` をまるごと渡す工程があるとき・工程が 1 つもないときは見ない
   - 入力の検証 (#1647): 検証の工程に `rules` が無く文章 (`conditions`・説明) だけ、`rules` に確かめる値が無い (`regex` に `pattern` / `patternRef` が無いなど)、`custom` に `condition` が無い (いずれも警告)。`custom` の式が 1 つの欄の長さ・範囲の比較だけなら、`rules` の `maxLength` / `minLength` / `range` で書ける (info)。`rules` から DTO と画面の確かめを作るのは `npm run export:validation` ([code-generation.md](code-generation.md))
+- **共通処理と取引 (#1686。`shared/src/analysis/transactionChecks.ts`)**: アクションが `transaction: "mandatory"` (取引の中でだけ呼ばれる処理) の共通処理を、`commonProcess` で取引の外から呼んでいる (**エラー**。取引の中 = `transactionScope` の `steps[]` の中、または呼び元のアクション自身も `mandatory`)。取引の中で呼ぶ共通処理 (さらに呼ぶ先もたどる) が `externalSystem` を含む (**警告**。呼ぶ先の `onCommit`・`onRollback` の中と `fireAndForget: true` は除く)。仕様: [process-flow-transaction.md](process-flow-transaction.md) §2.2
 - **共通処理の呼び出しの契約**: `commonProcess` の `argumentMapping` が、呼び先の入力に無い名前を渡していないか、呼び先のアクションが 1 つのとき必須の入力 (既定値なし) に渡しているか
 - **状態遷移・初期データ・非機能要件・ジョブ** (`shared/src/analysis/genericChecks.ts`): 最初の状態が 1 つ・たどり着けない状態・行き止まり・初期データのカラム / 必須 / 型 / 長さ / 主キーの重複・cron の形 など。項目の一覧は [generic-definition-layer.md](generic-definition-layer.md) §4.2.1
 - **結果の形 (`outputBinding.shape`)**: 一覧と宣言した変数を項目名で読む・1 件と宣言した変数を添字や `.map` で読む食い違い

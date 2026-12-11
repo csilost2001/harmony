@@ -344,6 +344,23 @@ Harmony spec の TX 表現は `step.kind = "transactionScope"` に一本化さ�
 
 **transactionScope.steps[] 内の全 step を TX の中に展開すること**。1 つでも漏らすと TX 範囲が崩れる silent bug の元になる。
 
+### commonProcess を取引の中で呼ぶ (ORM 共通。#1686)
+
+`transactionScope.steps[]` の中の `commonProcess` が呼ぶ処理は、**呼び元の取引の中で、同じ接続**で動かす (呼ぶ先の `dbAccess` は既定で呼び元の取引に入る)。
+
+- 呼ぶ先のメソッドは、取引のクライアントを引数で受け取り (Prisma: `tx: Prisma.TransactionClient`、TypeORM: `manager: EntityManager`)、その中の `dbAccess` はそれだけを使う。呼び元は、自分の `tx` / `manager` を渡す
+- 呼ぶ先の中に `transactionScope` があれば、その `propagation` に従う: `REQUIRED` は渡された `tx` をそのまま使う (新しく開かない)、`REQUIRES_NEW` は呼び元の `tx` を使わず、`this.prisma.$transaction` / `dataSource.transaction` で別の取引を開く、`NESTED` は savepoint
+- アクションが `transaction: "mandatory"` のとき (取引の中でだけ呼ばれる処理) は、`tx` / `manager` を**必須の引数**にし、無ければ例外にする (Spring の `MANDATORY`):
+
+```typescript
+async logAudit(input: AuditInput, tx?: Prisma.TransactionClient): Promise<void> {
+  if (!tx) throw new Error('logAudit は取引の中でだけ呼べます (transaction: mandatory)');
+  await tx.auditLog.create({ data: { ... } });
+}
+```
+
+- 取引の外から呼ぶ `commonProcess` (どの `transactionScope` の `steps[]` にも入っていない) は、`tx` を渡さず、呼ぶ先が自分の接続を使う。`mandatory` の処理を取引の外から呼ぶ設計は、点検 (`designer__check_design`) の error なので、生成の前に直っている
+
 ### Prisma (既定)
 
 `techStack.backend.orm` が `prisma` または省略のとき。`techStack.database.type=sqlite|postgresql|mysql` のどれでも同じ。

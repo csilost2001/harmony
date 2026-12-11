@@ -12,6 +12,7 @@
 import type { DesignDocInput, DocTable } from "./designDocument.js";
 import { settingExpressionName } from "./analysis/designLint.js";
 import { normalizeSignature, parseSignature, tsTypeOf } from "./fnSignature.js";
+import { MULTILINE_TEXT_KEYS, textOf } from "./multilineText.js";
 
 export interface RuntimeContextFile {
   path: string;
@@ -236,7 +237,11 @@ function* expressionStrings(node: unknown, inCatalogs = false): Generator<string
   if (typeof node === "string") { if (!inCatalogs) yield node; return; }
   if (Array.isArray(node)) { for (const n of node) yield* expressionStrings(n, inCatalogs); return; }
   if (!isRecord(node)) return;
-  for (const [k, v] of Object.entries(node)) yield* expressionStrings(v, inCatalogs || k === "catalogs" || PROSE_KEYS.has(k));
+  for (const [k, v] of Object.entries(node)) {
+    // 行の配列で書かれた式・SQL は、つないだ 1 つの文字列として見る (#1686)
+    if (Array.isArray(v) && MULTILINE_TEXT_KEYS.has(k) && textOf(v) !== undefined) { if (!(inCatalogs || k === "catalogs")) yield textOf(v) as string; continue; }
+    yield* expressionStrings(v, inCatalogs || k === "catalogs" || PROSE_KEYS.has(k));
+  }
 }
 
 interface Refs {

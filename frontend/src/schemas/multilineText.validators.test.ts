@@ -4,8 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { checkAntipatterns } from "./processFlowAntipatternValidator";
-import { checkSqlColumns } from "./sqlColumnValidator";
-import type { ProcessFlow, TableDefinition } from "../types/v3";
+import { checkSqlColumns, type TableDefinition } from "./sqlColumnValidator";
+import type { ProcessFlow } from "../types/v3";
 
 function makeFlow(steps: unknown[]): ProcessFlow {
   return ({

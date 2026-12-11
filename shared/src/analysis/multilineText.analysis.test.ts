@@ -3,7 +3,7 @@
  * 配列は "\n" でつないだ 1 つの文字列と同じ意味。
  */
 import { describe, expect, it } from "vitest";
-import { analyzeImpact, buildDesignGraph, checkDesignLint, checkIntegrity, deriveColumnMap, deriveSqlCatalog, type DesignDocInput } from "../index.js";
+import { analyzeImpact, buildDesignGraph, checkDesignLint, checkIntegrity, deriveColumnMap, deriveSqlCatalog, issueHint, type DesignDocInput } from "../index.js";
 import { buildStateMachinePlans } from "../stateMachineGen.js";
 
 type Rec = Record<string, unknown>;
@@ -151,8 +151,8 @@ describe("取引の中で呼ぶ処理が外部システムを含むと warning (
     expect(run([txScope([ext("mail", { fireAndForget: true })], { onCommit: [ext("after")] })])).toEqual([]);
   });
 
-  it("onRollback の中の外部呼び出しは、除かない (補償は取引の外だが、仕様の除外は onCommit のみ)", () => {
-    expect(run([txScope([], { onRollback: [ext("undo")] })]).length).toBeGreaterThanOrEqual(0);
+  it("onRollback の中の外部呼び出し (補償) も、取引の外なので除く", () => {
+    expect(run([txScope([], { onRollback: [ext("undo")] })])).toEqual([]);
   });
 
   it("呼ぶ側が取引の外なら出ない / 呼び元の action が mandatory のときは中とみなす", () => {
@@ -164,5 +164,15 @@ describe("取引の中で呼ぶ処理が外部システムを含むと warning (
   it("呼び合いのループでも止まる", () => {
     const a = callee("a", [call("b", "c2")]); const b = callee("b", [call("a", "c3"), ext("x")]);
     expect(issues(withFlows([txScope([call("a")])], {}, a, b), WORD)).toHaveLength(1);
+  });
+});
+
+describe("取引の点検の指摘には、直し方の案内 (hint) が付く (#1686)", () => {
+  it("2 つの指摘とも hint がある", () => {
+    const mandatory = callee("audit-log", [], { transaction: "mandatory" });
+    const e = issues(withFlows([call("audit-log")], {}, mandatory), "取引の中でだけ")[0];
+    expect(issueHint(e)).toContain("transactionScope");
+    const w = issues(withFlows([txScope([call("pay")])], {}, callee("pay", [ext("charge")])), "外部システム")[0];
+    expect(issueHint(w)).toContain("fireAndForget");
   });
 });

@@ -132,6 +132,14 @@
       "type": "string"
     },
 
+    "MultilineText": {
+      "description": "長い文 (SQL・自然言語の SQL・式) を、文字列 1 つか、文字列の配列 (1 要素 1 行・1 行以上) のどちらでも書ける型 (#1686)。配列は \"\\n\" でつないだ 1 つの文字列と同じ意味。長い文を JSON の 1 行にすると、条件を 1 つずつ足す 2 つの変更が git で衝突し、差分も読めないため。各行の中身は TemplateString と同じ (`${...}` 補間・`@<仕様書名>.<key>` 参照)。読む側は textOf (@harmony/shared) で 1 つの文字列にして扱う。詳細: docs/spec/process-flow-runtime-conventions.md 1.6「長い文を行の配列で書く」。",
+      "oneOf": [
+        { "$ref": "#/$defs/TemplateString" },
+        { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/TemplateString" } }
+      ]
+    },
+
     "SelectorString": {
       "description": "JSONPath sublanguage (#1254 件 3 / #1263 Phase X2)。`$.path.to.value` 形式の JSONPath 専用文字列。TemplateString と構文体系が完全に別であるため別 type として扱う。Marker.anchor.fieldPath / TestAssertion.output.path 等で使用。",
       "type": "string",

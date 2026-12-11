@@ -332,6 +332,8 @@ DB の種類が `oracle` のとき、Prisma は対応していないので生成
 
 各 step を走査して対応するコードブロックを生成する。
 
+**長い文は行の配列でも書かれている** (#1686): `dbAccess.sql`・`dbAccess.naturalQuery`・`compute.expression` は、文字列 1 つか、文字列の配列 (1 要素 1 行) で書かれる。**配列は `"\n"` でつないだ 1 つの文字列と同じ**。生成では必ず 1 つの文字列として読み (`sql.join("\n")`)、行ごとに別の文として扱わない。SQL の行の途中で文が続いていても (`WHERE a = 1` / `AND b = 2`)、1 つの SQL 文である。設計の JSON を書き換えるときは、書かれた形 (配列か文字列か) を保つ。仕様: [process-flow-runtime-conventions.md](../../docs/spec/process-flow-runtime-conventions.md) 1.6。
+
 | step.kind | Java Spring Boot 生成 | TypeScript NestJS 生成 |
 |---|---|---|
 | `dbAccess` (SELECT) | `repository.findBy...()` または `@Query native` | Prisma (既定): `prisma.<model>.findUnique()` / `findMany()`、生 SQL は `prisma.$queryRaw`。`orm: typeorm`: `repository.findOneBy()` / `find()`、生 SQL は `dataSource.query()` |
@@ -340,6 +342,7 @@ DB の種類が `oracle` のとき、Prisma は対応していないので生成
 | `dbAccess` (DELETE) | `@Modifying @Query` | Prisma: `prisma.<model>.delete()`。`orm: typeorm`: `repository.delete()` |
 | `dbAccess` (拡張 op) | `// TODO: {{step.operation}} — 拡張操作。extensions/ 定義参照` | 同左 |
 | `transactionScope` | `@Transactional` メソッド + isolation / timeout / rollbackOn を適用 (`@Transactional` は private/同クラス self-call では AOP proxy を bypass するため別 `@Service` Bean か `TransactionTemplate` 利用に注意)。`steps[]` 内全 step を 1 TX で wrap | `steps[]` 内全 step を 1 TX で wrap。**`techStack.backend.orm` で分ける**: Prisma (既定・省略時) は `prisma.$transaction(async (tx) => { ... })`、`orm: typeorm` は `dataSource.transaction(async (manager) => { ... })`。2 つを同じ生成物に混ぜない。詳細は `templates/backend/typescript-nestjs/SERVICE.md` の「transactionScope mapping」セクションの ORM ごとの節を参照 (#875 / #1221 で旧 txBoundary 廃止し本パターンに一本化) |
+| `commonProcess` | 呼ぶ先の処理フローのメソッドを呼ぶ。**呼び元の取引の中で、同じ接続で動かす** (下の「commonProcess と取引」) | 呼ぶ先の Service のメソッドを呼ぶ。**呼び元の取引の中で、同じ接続 (`tx` / `manager`) で動かす** (下の「commonProcess と取引」) |
 | `compute` | ローカル変数計算 (stream / reduce / mapToLong 等) | ローカル変数計算 (reduce / map 等) |
 | `branch` | `if (...) { ... } else { ... }` + 例外 throw | 同左 + `throw new HttpException(...)` |
 | `loop` (collection) | `for (Type item : collection) { ... }` | `for (const item of collection) { ... }` |
@@ -354,6 +357,17 @@ DB の種類が `oracle` のとき、Prisma は対応していないので生成
 | `aiAgent` (#935 / Phase 2-C) | aiCall と同形 + `AiInvocationRequest.AgentSpec(maxIterations, toolRunner)` を渡す。tool 実行ループは `AiRuntimeService` 内部で完結 (業務 Service は toolRunner だけ書く) | 同左、`agent: { maxIterations, toolRunner: async (call) => ... }` を渡す |
 | `setGlobal` (#1322 Phase B-3e) | lifetime に応じて分岐: `application` → `@Bean` singleton (`@Service` + ConcurrentHashMap)、`session` → `HttpSession.setAttribute(globalName + "." + field, value)`、`request` → `@RequestScope` Bean に setter。field 省略時は object 全体を 1 entry として set | 同様の lifetime 分岐: `application` → DI Container 内 singleton (`@Injectable({ scope: Scope.DEFAULT })`)、`session` → `req.session[globalName] = ...` (express-session)、`request` → `@Injectable({ scope: Scope.REQUEST })` の per-request store。詳細は `templates/backend/typescript-nestjs/GLOBALS.md` 参照 |
 | `other` | `// TODO: {{step.description}}` + outputSchema で型推定 (注: schema の `kind` に `other` は存在しない。extension step では `type: "other"` を使う別階層の概念であるため混同注意) | 同左 |
+
+### commonProcess と取引 (#1686。仕様: [process-flow-transaction.md](../../docs/spec/process-flow-transaction.md) §2.2)
+
+- **呼び元の取引の中で、同じ接続で動かす**: `transactionScope` の `steps[]` の中の `commonProcess` は、呼ぶ先の処理 (メソッド) を、呼び元の取引と**同じ接続**で動かす。呼ぶ先の `dbAccess` は、既定で呼び元の取引に入る (`REQUIRED`)。呼ぶ先が失敗すれば呼び元の書き込みも戻り、呼び元が戻れば呼ぶ先の書き込みも戻る
+  - Java (Spring): 呼ぶ先を別の `@Service` Bean にし、呼び元の `@Transactional` の中から呼ぶ (既定の `REQUIRED` で、同じ取引に参加する)。同じクラスの中の self-call は AOP proxy を通らないので避ける
+  - TypeScript (NestJS): 呼ぶ先のメソッドに、呼び元の取引のクライアントを引数で渡す (Prisma: `tx` (`Prisma.TransactionClient`)、TypeORM: `manager` (`EntityManager`))。呼ぶ先が自分の `this.prisma` / `this.dataSource` を使うと別の接続になり、呼び元の取引の外で動く (部分的な書き込みが残る) ので、取引の中から呼ぶ場面では、渡された `tx` / `manager` だけを使う。取引の外から呼ぶ場面では、`tx` を省略 (`undefined`) して、呼ぶ先が自分の接続を使う
+- **呼ぶ先の中の `transactionScope` は、その `propagation` に従う**: `REQUIRED` は呼び元の取引に参加 (新しい取引を開かない)、`REQUIRES_NEW` は呼び元を一時停止して別の接続で独立に commit、`NESTED` は savepoint。呼ぶ先に `transactionScope` が無ければ、呼び元の取引に入る
+- **`transaction: "mandatory"` のアクション (取引の中でだけ呼ばれる処理) は、取引が無ければ例外にする** (Spring の `Propagation.MANDATORY` に当たる)
+  - Java: `@Transactional(propagation = Propagation.MANDATORY)` (取引が無ければ `IllegalTransactionStateException`)
+  - TypeScript: 取引のクライアント (`tx` / `manager`) を**必須の引数**にし、無ければ `throw new Error('<処理の名前> は取引の中でだけ呼べます')` で始める (呼ぶ側の型でも、`tx` を省略できないようにする)
+- 設計の点検 (`designer__check_design`) が、`mandatory` の処理を取引の外から呼ぶ設計を error にしている。生成の前に error が 0 件であることを確かめる
 
 ### setGlobal step 詳細 (#1322 Phase B-3e、globals catalog write)
 

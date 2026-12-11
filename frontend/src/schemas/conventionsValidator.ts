@@ -13,6 +13,7 @@ import type {
   Conventions,
 } from "../types/v3";
 import { isBuiltinStep } from "./stepGuards";
+import { textOf, textOrEmpty } from "@harmony/shared";
 
 /**
  * 既存呼び出し側互換のため `ConventionsCatalog` 名で v3 `Conventions` を再エクスポート。
@@ -380,7 +381,7 @@ function checkStep(step: Step, path: string, catalog: ConventionsCatalog, issues
 
   // kind 固有フィールドは組み込み step に絞る (拡張 step の固有 property は config 内に閉じる仕様)
   if (isBuiltinStep(step)) {
-    if (step.kind === "compute") texts.push({ src: step.expression, field: "expression" });
+    if (step.kind === "compute") texts.push({ src: textOrEmpty(step.expression), field: "expression" });
     if (step.kind === "return" && step.bodyExpression) texts.push({ src: step.bodyExpression, field: "bodyExpression" });
     if (step.kind === "validation") {
       if (step.conditions) texts.push({ src: step.conditions, field: "conditions" });
@@ -398,7 +399,8 @@ function checkStep(step: Step, path: string, catalog: ConventionsCatalog, issues
       }
     }
     if (step.kind === "dbAccess") {
-      if (step.sql) texts.push({ src: step.sql, field: "sql" });
+      const sql = textOf(step.sql);
+      if (sql) texts.push({ src: sql, field: "sql" });
     }
     if (step.kind === "externalSystem") {
       if (step.httpCall?.body) texts.push({ src: step.httpCall.body, field: "httpCall.body" });

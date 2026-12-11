@@ -2,6 +2,7 @@
  * 設計の本文検索。クイックオープン (Ctrl+K) が、名前・ID に合わないときでも「説明・カラム名・項目のラベル・工程の説明」
  * などの本文から探せるようにする。画面・テーブル・処理フロー・業務フロー・帳票を、設計書・検査と同じ入力 (loadDesignInputFromRoot。データが変わらないあいだは使い回す) から、文字列を走査する (書き込まない)。
  */
+import { MULTILINE_TEXT_KEYS, textOf } from "@harmony/shared";
 import { loadDesignInputFromRoot } from "./designInput.js";
 import { memoizeBySignature } from "./dataSignature.js";
 import { listEntitiesReadOnly, listGenericDefinitionsReadOnly } from "./projectStorage.js";
@@ -92,11 +93,13 @@ function scan(entity: unknown, tokens: string[]): SearchMatch[] {
     const ident = (typeof v.physicalName === "string" && v.physicalName) || (typeof v.id === "string" && v.id) || (typeof v.name === "string" && v.name) || "";
     for (const [k, x] of Object.entries(v)) {
       if (out.length >= MAX_MATCHES_PER_ENTITY) return;
-      if (typeof x === "string") {
-        if (!TEXT_KEYS.has(k) || !x) continue;
+      // sql・naturalQuery・expression は行の配列でも書ける。つないだ 1 つの文字列として探す (#1686)
+      const text = typeof x === "string" ? x : MULTILINE_TEXT_KEYS.has(k) && Array.isArray(x) ? textOf(x) : undefined;
+      if (text !== undefined) {
+        if (!TEXT_KEYS.has(k) || !text) continue;
         if (!where && k === "name") continue; // 設計そのものの名前は、名前検索の側で拾う
-        const norm = normalizeForSearch(x);
-        if (tokens.every((t) => norm.includes(t))) out.push({ where: where || "全体", text: snippet(x, norm, tokens[0]) });
+        const norm = normalizeForSearch(text);
+        if (tokens.every((t) => norm.includes(t))) out.push({ where: where || "全体", text: snippet(text, norm, tokens[0]) });
       } else if (Array.isArray(x) || isRecord(x)) {
         const label = ARRAY_LABELS[k];
         const next = label ? `${label}${Array.isArray(x) ? "" : ` ${ident}`}` : where || (ident ? ident : "");
