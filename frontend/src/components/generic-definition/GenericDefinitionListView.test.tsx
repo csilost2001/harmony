@@ -150,9 +150,9 @@ describe("GenericDefinitionListView", () => {
       fireEvent.click(getByTestId("gd-add-submit"));
     };
     await submit("GetStock");
-    expect((await findByText(/小文字の英数字と _/)).textContent).toMatch(/get_stock/);
+    expect((await findByText(/英字から始めてください/)).textContent).toMatch(/get_stock/);
     await submit(`a${"b".repeat(63)}`); // 64 文字
-    expect((await findByText(/63 文字まで/)).textContent).toContain("63 文字まで");
+    expect((await findByText(/63 文字までです/)).textContent).toContain("63 文字までです");
     await submit("user");
     expect((await findByText(/予約語/)).textContent).toContain("予約語");
   });

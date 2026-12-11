@@ -97,7 +97,7 @@ CREATE SEQUENCE seq_order_number START 1 INCREMENT 1;
 
 ## DB の関数 (db-function)
 
-汎用定義 `db-function` (PostgreSQL だけが対象) があれば、`npm run export:db-functions -- <workspace> --out <絶対パス>/.tmp/db-functions.sql` (Harmony のリポジトリの命令) で書き出した `CREATE OR REPLACE FUNCTION` を、**表を作る版より後**の版 `V<次の番号>__db_functions.sql` に写す。直したときは、次の版に直した関数だけを足す。繰り返しの版 `R__db_functions.sql` (中身が変わると流し直される) にしてもよい。返りの型・引数の名前を変えるときは、先に `DROP FUNCTION IF EXISTS <名前>(<前の引数の型>, …);`。DB が PostgreSQL でなければ作らず、報告に書く。
+汎用定義 `db-function` (PostgreSQL だけが対象) があれば、`npm run export:db-functions -- <workspace> --out <絶対パス>/.tmp/db-functions.sql` (Harmony のリポジトリの命令。呼ばれる側が先の並びで、先頭に `SET check_function_bodies = false;` が付く) で書き出した `CREATE OR REPLACE FUNCTION` を、**表を作る版より後**の版 `V<次の番号>__db_functions.sql` に写す。直したときは、次の版に直した関数だけを足す。繰り返しの版 `R__db_functions.sql` (中身が変わると流し直される) にしてもよい。**引数の数・型・名前、返りの型を変えるときは、`CREATE OR REPLACE` では足りない** (名前・返りの型は通らず、引数の数・型は別のオーバーロードが増えて古い関数が残る)。同じ版の先頭に、前の引数の型の並びで `DROP FUNCTION IF EXISTS <名前>(<前の引数の型>, …);`。DB が PostgreSQL でなければ作らず、報告に書く。
 
 ## 初期データ (seed-data)
 

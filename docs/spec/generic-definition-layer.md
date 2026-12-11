@@ -326,15 +326,18 @@ category: schema
 
 | 欄 (親 schema の任意の項目) | 内容 |
 |---|---|
-| `name` (必須) | 関数の名前。DB の識別子: 小文字の英数字と `_`、英字で始まる、63 文字まで。ファイル名と一致 |
-| `params[]` | 引数の並び。`{ name, type }`。`type` は SQL の型の文字列 (`integer` / `text` / `timestamptz` / `uuid` / `numeric(10,2)` / `text[]`)。並びが、呼び出しの引数の順 |
-| `returns` (必須) | 返りの型の文字列。`boolean` / `setof record` / `TABLE(id integer, name text)` も文字列で書く |
+| `name` (必須) | 関数の名前。DB の識別子: 小文字の英数字と `_`、英字で始まる、63 文字まで。PostgreSQL の予約語 (`user`・`select`・`position` など) は使えない。ファイル名と一致 |
+| `params[]` | 引数の並び。`{ name, type }`。`name` は小文字の英数字と `_` (IN / OUT / INOUT / VARIADIC と予約語は使えない・重複は不可)。`type` は SQL の型の文字列 (`integer` / `text` / `timestamptz` / `uuid` / `numeric(10,2)` / `text[]` / `timestamp with time zone` / `double precision`)。並びが、呼び出しの引数の順 |
+| `returns` (必須) | 返りの型の文字列。型・`setof <型>`・`TABLE(名前 型, …)` だけ (`boolean` / `setof record` / `TABLE(id integer, name text)`) |
 | `volatility` | `immutable` / `stable` / `volatile`。省略は `volatile` (PostgreSQL と同じ) |
 | `language` | `sql` / `plpgsql`。省略は `sql` |
 | `body` | 本体の SQL (`$$` の中に入れる文)。文字列 1 つか、行の配列 ([process-flow-runtime-conventions.md 1.6](process-flow-runtime-conventions.md)。読む側は `textOf`) |
 | `description` | 説明 (長い文章。1〜2 行の要約は共通の `purpose`) |
 
-型・名前の欄は、書き出す SQL に入る。SQL を壊す文字 (`;` `'` `"` `$` `-` など) はスキーマの `pattern` が止め、書き出し (`dbFunctionProblems`) も止める。
+型・名前の欄は、書き出す SQL に入る。**文法で検証する**ので、関数の属性や別の引数を紛れ込ませられない (スキーマの `pattern` と書き出し `dbFunctionProblems` が、同じ文法。`shared/src/dbFunction.ts`。食い違いは `dbFunction.test.ts` が止める)。
+- 型 = 識別子 (`.識別子`)・`(数[,数])`・続く語 (`varying` `precision` `with` `without` `time` `zone` `character` `char` のうち 0〜3 個)・`(数[,数])`・`[]` の繰り返し。トップレベルのカンマ・`DEFAULT`・`STRICT`・`SECURITY`・`SET`・`LANGUAGE`・`;` `'` `"` `$` `-` は入らない (`int STRICT SECURITY DEFINER` も `int, b int` も `int DEFAULT 5` も誤り)
+- 返りの型 = 型 / `setof` 型 / `TABLE(名前 型, …)` (列の名前は小文字の英数字と `_`・予約語は不可)
+- 予約語 = PostgreSQL の「予約」と「列名のみ」の語 (`pg_get_keywords()` の R・C) に、IN / OUT / INOUT / VARIADIC を足したもの。引用符で囲んで通す直し方はしない (呼ぶ SQL がすべて引用符つきになるため)
 
 **点検** (`designer__check_design`。`shared/src/analysis/genericChecks.ts`・呼び出しの読み取りは `shared/src/dbFunction.ts`):
 
@@ -342,14 +345,17 @@ category: schema
   - 数えるのはトップレベルのカンマだけ。`()` `[]`・文字列 (`'…'`・`$$…$$`)・コメントの中のカンマは数えない。引数が空なら 0
   - スキーマ修飾 (`public.名前(…)`) は、最後の名前で照らす。引用符なしの名前は小文字にそろえて照らす
   - **定義に無い名前は知らせない** (組み込みの関数と区別できないため)。`INSERT INTO 名前 (カラム, …)` の表名と、`IN (` `VALUES (` など関数でない語は、呼び出しに数えない
-  - 別の db-function の本体の SQL の中の呼び出しも、同じに照らす (自分自身の再帰は照らさない)
+  - 別の db-function の本体 (**自分自身の再帰も**)・テーブルのトリガー (本体と WHEN 句)・CHECK 制約の式・列の既定値 (`defaultValue` と `defaults[]`)・ビュー定義の query の SQL の中の呼び出しも、同じに照らす
   - 既定値つきの引数・可変長の引数 (`VARIADIC`) は、まだ表せない (引数は全部必須として数える)
+- 引数の名前の重複 (**エラー**。PostgreSQL で作れない)
 - 同じ名前の関数が 2 つ (**エラー**): 名前は小文字にそろえて比べる。PostgreSQL は引数の違う同名の関数 (オーバーロード) を許すが、**いまは許さない** (呼び出しの引数の数だけでは、どの関数か決まらないため。必要になったら、型で照らす形に広げる)
 - 本体が空 (**警告**)
-- 引数の名前の重複 (**警告**)
-- 未使用 (設計の分析の「未使用」): どの処理フローの SQL からも、別の関数の本体からも呼ばれない関数 (自分自身の再帰だけでは使われているとは数えない)。呼ばれていれば出さない。影響分析にも、SQL から呼ぶ処理フローが「関数 → 処理フロー」のつながりとして出る
+- 未使用 (設計の分析の「未使用」): どの処理フローの SQL・別の関数の本体・テーブルのトリガー / CHECK 式 / 列の既定値・ビュー定義の query からも呼ばれない関数 (自分自身の再帰だけでは使われているとは数えない)。呼ばれていれば出さない。**返りが `trigger` の関数は出さない** (テーブルの `CREATE TRIGGER` から呼ぶため)。影響分析にも、SQL から呼ぶ処理フロー・テーブルが、つながりとして出る
+  - **読めないもの**: DB ビュー (`view`)・シーケンスの SQL は、設計書の入力に無いので読めない。そこからだけ呼ばれる関数は、未使用に出る (消す前に、画面の検索 (`designer__search_design`) で確かめる)
 
-**画面**: 汎用定義の一覧から「DB の関数」を選んで新規作成する (名前は小文字の英数字と `_`)。編集画面に、引数の表 (名前と型・足す・消す・上へ・下へ)・返りの型・印・言語の選択・本体 (複数行の欄。書かれた形 = 文字列か行の配列を保つ)・説明が出る (`KindSections.tsx`)。設計書は「DB の関数」の章。
+**名前の変更と参照元**: 汎用定義は `designer__rename_entity` / `designer__find_references` の対象外 (画面・テーブル・処理フロー・シーケンス・ビュー・ビュー定義・ページレイアウトだけ)。**関数の名前を変えても、SQL の中の呼び出しは直らない**。呼び出しの名前が定義と合わなくなると、その呼び出しは「定義に無い名前」になり、**点検は黙る** (組み込みの関数と区別できないため)。名前を変えるときは、先に `designer__analyze_design` の影響分析 (関数 → 呼ぶ処理フロー・テーブル) で参照元を見て、SQL の呼び出しを手で直す。関数を消す・名前を変えたあと、実行のときに「function does not exist」で初めて分かる、という失敗が起こりうる。
+
+**画面**: 汎用定義の一覧から「DB の関数」を選んで新規作成する (名前は小文字の英数字と `_`)。編集画面に、引数の表 (名前と型・足す・消す・上へ・下へ)・返りの型・印・言語の選択・本体 (複数行の欄。書かれた形 = 文字列か行の配列を保つ)・説明が出る (`KindSections.tsx`)。設計書は「DB の関数」の章。設計全体の検索 (`designer__search_design`) は、本体 (`body`) も探す。
 
 **書き出し**: `npm run export:db-functions -- <workspace> [--out <file>] [--name <名前>]`。名前の順に、1 つの関数を 1 つの文にする。
 
@@ -359,15 +365,16 @@ SELECT …
 $$;
 ```
 
-本体に `$$` が含まれるときは、ぶつからない区切り (`$fn$`、それも含まれるなら `$fn1$` …) にする。閉じる区切りの前には改行を入れる。書き出せない関数 (名前・型・印・言語の誤り・本体が空・同じ名前) があれば、理由を出して何も書かない (終了コード 1)。
-`CREATE OR REPLACE` は、返りの型と引数の名前を変えられない (PostgreSQL の決まり)。変えるときは移行で `DROP FUNCTION` してから作る。移行に入れる手順と、`prisma db push` の試験の DB への流し込みは、[ai-skills/generate-code/SKILL.md](../../ai-skills/generate-code/SKILL.md) の「DB の関数」。
+並びは、**呼ばれる側が先** (独立なものは名前の順。循環は名前の順)。先頭に `SET check_function_bodies = false;` を出す (pg_dump と同じ。sql 言語の関数の本体は、作るときに検査されず、呼ぶときに決まる)。本体に `$$` が含まれるときは、ぶつからない区切り (`$fn$`、それも含まれるなら `$fn1$` …) にする。閉じる区切りの前には改行を入れる。書き出せない関数 (名前・型・予約語・印・言語の誤り・本体が空・同じ名前・引数の名前の重複・関数どうしの呼び出しの引数の数の食い違い) や、`--name` の誤り (値が無い・無い名前) があれば、理由を出して何も書かない (終了コード 1)。
+書き出した SQL は、実際の PostgreSQL (PGlite) に流して、作れて呼べることを確かめている (`shared/src/dbFunction.pglite.test.ts`)。
+`CREATE OR REPLACE` は、返りの型と引数の名前を変えられず、**引数の数・型を変えると別の関数 (オーバーロード) が増えて、古い関数が残る**。変えるときは移行で、**前の型の並びで** `DROP FUNCTION IF EXISTS 名前(前の型, …)` してから作る。書き出した SQL は、git に載る固定の場所 `prisma/db-functions.sql` に置く。移行に入れる手順と、`prisma db push` の試験の DB への流し込み (push のあと・初期データの前) は、[ai-skills/generate-code/SKILL.md](../../ai-skills/generate-code/SKILL.md) の「DB の関数」。
 
 **決めた理由と、選ばなかった案** (schema は AI が決める: [schema-governance.md](schema-governance.md)。依頼元 harbor のカード 273、ISSUE #1687)
 
 | 案 | 結果 | 理由 |
 |---|---|---|
 | A. 汎用定義の 1 つの種類 `db-function` | **採用** | 一覧・編集の画面・MCP・保存・点検の入口・設計書・未使用の検出が、汎用定義のものをそのまま使える。業務の設計で表せる (既存の拡張機構 = 汎用定義の種類) ので、置き場は足さない |
-| B. 新しい置き場 `harmony/db-functions/` | 不採用 | 画面の一覧・編集・MCP の tool・保存・検索・名前の変更・バックアップを作り直すことになる。得るものは名前だけ |
+| B. 新しい置き場 `harmony/db-functions/` | 不採用 | 画面の一覧・編集・MCP の tool (`list_designs` など)・保存・検索・バックアップの置き場を、新しい種類として作り直すことになる。得るものは名前だけ。(名前の変更・参照元の検索は、汎用定義の種類のままでも対象外なので、置き場を分けても得るものにならない) |
 | C. テーブル定義に持たせる | 不採用 | 関数は表に属さない (複数の表・処理から呼ぶ)。表を消すと関数が消える形になる |
 | D. 本体を別ファイルの `.sql` にする | 不採用 | 設計データが 2 か所に分かれ、保存・検索・版・点検・書き出しがそれぞれ 2 つのファイルを読むことになる。長い SQL の差分と衝突は、行の配列 (`body`) で足りる |
 | E. `dialect` の欄を持つ | 不採用 | いまは PostgreSQL だけ。使わない欄を先に足さない (必要になったら足す) |

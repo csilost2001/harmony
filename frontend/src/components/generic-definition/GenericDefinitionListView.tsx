@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { isDbFunctionReservedWord } from "@harmony/shared";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import {
   GENERIC_DEFINITION_KINDS,
@@ -242,9 +243,11 @@ export function GenericDefinitionListView() {
       setAddError("名前は英数字・アンダースコアで始まる必要があります (例: OrderForm)");
       return;
     }
-    if (kind === "db-function" && !/^[a-z][a-z0-9_]*$/.test(addName.trim())) {
-      setAddError("DB の関数の名前は、小文字の英数字と _ で、英字から始めてください (例: get_stock)");
-      return;
+    if (kind === "db-function") {
+      const n = addName.trim();
+      if (!/^[a-z][a-z0-9_]*$/.test(n)) { setAddError("DB の関数の名前は、小文字の英数字と _ で、英字から始めてください (例: get_stock)"); return; }
+      if (n.length > 63) { setAddError("DB の関数の名前は 63 文字までです (PostgreSQL の識別子の長さ)"); return; }
+      if (isDbFunctionReservedWord(n)) { setAddError(`「${n}」は PostgreSQL の予約語なので、関数の名前にできません (別の名前にしてください)`); return; }
     }
     if (addName.length > 64) {
       setAddError("名前は 64 文字以内にしてください");
@@ -500,14 +503,15 @@ export function GenericDefinitionListView() {
             {addError && <div style={{ color: "color-mix(in srgb, var(--hm-hue-red) 80%, var(--hm-fg))", marginBottom: "12px", fontSize: "0.88rem" }}>{addError}</div>}
             <div style={{ marginBottom: "12px" }}>
               <label style={{ display: "block", fontWeight: 600, marginBottom: "4px", fontSize: "0.88rem" }}>
-                名前 (PascalCase、例: OrderForm)
+                {kind === "db-function" ? "名前 (小文字の英数字と _、63 文字まで。例: get_stock)" : "名前 (PascalCase、例: OrderForm)"}
               </label>
               <input
                 type="text"
+                data-testid="gd-add-name"
                 value={addName}
                 onChange={(e) => setAddName(e.target.value)}
                 style={{ width: "100%", border: "1px solid var(--hm-border-strong)", borderRadius: "4px", padding: "6px 10px" }}
-                placeholder="例: OrderForm"
+                placeholder={kind === "db-function" ? "例: get_stock" : "例: OrderForm"}
               />
             </div>
             <div style={{ marginBottom: "12px" }}>
@@ -515,6 +519,7 @@ export function GenericDefinitionListView() {
                 目的 (1〜200 文字)
               </label>
               <textarea
+                data-testid="gd-add-purpose"
                 value={addPurpose}
                 onChange={(e) => setAddPurpose(e.target.value)}
                 rows={2}
@@ -527,6 +532,7 @@ export function GenericDefinitionListView() {
                 責務 (1 行 1 件、最低 1 件)
               </label>
               <textarea
+                data-testid="gd-add-responsibilities"
                 value={addResponsibilities}
                 onChange={(e) => setAddResponsibilities(e.target.value)}
                 rows={3}
@@ -557,7 +563,7 @@ export function GenericDefinitionListView() {
             </div>
             <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end" }}>
               <button className="btn btn-outline-secondary btn-sm" onClick={() => setShowAdd(false)}>キャンセル</button>
-              <button className="btn btn-primary btn-sm" onClick={handleAddSubmit}>作成</button>
+              <button className="btn btn-primary btn-sm" data-testid="gd-add-submit" onClick={handleAddSubmit}>作成</button>
             </div>
           </div>
         </div>

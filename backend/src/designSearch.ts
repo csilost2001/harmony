@@ -33,11 +33,11 @@ export function normalizeForSearch(s: string): string {
 const TEXT_KEYS = new Set([
   "name", "label", "description", "comment", "physicalName", "conditions", "title", "path", "message", "note", "text", "purpose",
   "condition", "expression", "sql", "defaultValue", "placeholder", "helperText",
-  "trigger", "guard", "guardExpression", "metric", "body",
+  "trigger", "guard", "guardExpression", "metric",
 ]);
 /** 配列の見出し (「カラム order_id」のように、どの要素かを示す) */
 const ARRAY_LABELS: Record<string, string> = {
-  columns: "カラム", items: "項目", actions: "アクション", steps: "工程", subSteps: "工程", branches: "分岐", fields: "項目",
+  triggers: "トリガー", columns: "カラム", items: "項目", actions: "アクション", steps: "工程", subSteps: "工程", branches: "分岐", fields: "項目",
   constraints: "制約", indexes: "インデックス", lanes: "レーン", rules: "ルール", inputs: "入力", outputs: "出力", sections: "区画", notes: "付箋",
 };
 const MAX_MATCHES_PER_ENTITY = 3;
@@ -85,18 +85,20 @@ function snippet(text: string, normText: string, firstToken: string): string {
 /** エンティティ 1 件を走査して、全語が (名前以外の) 1 つの文字列に合う場所を集める */
 function scan(entity: unknown, tokens: string[]): SearchMatch[] {
   const out: SearchMatch[] = [];
-  const walk = (v: unknown, where: string): void => {
+  const walk = (v: unknown, where: string, bodyOk = false): void => {
     if (out.length >= MAX_MATCHES_PER_ENTITY) return;
-    if (Array.isArray(v)) { v.forEach((x) => walk(x, where)); return; }
+    if (Array.isArray(v)) { v.forEach((x) => walk(x, where, bodyOk)); return; }
     if (!isRecord(v)) return;
     // この要素の呼び名 (「カラム order_id」)
     const ident = (typeof v.physicalName === "string" && v.physicalName) || (typeof v.id === "string" && v.id) || (typeof v.name === "string" && v.name) || "";
     for (const [k, x] of Object.entries(v)) {
       if (out.length >= MAX_MATCHES_PER_ENTITY) return;
       // sql・naturalQuery・expression は行の配列でも書ける。つないだ 1 つの文字列として探す (#1686)
-      const text = typeof x === "string" ? x : (MULTILINE_TEXT_KEYS.has(k) || k === "body") && Array.isArray(x) ? textOf(x) : undefined;
+      // body は、DB の関数 (汎用定義 db-function) とテーブルのトリガーの本体だけ探す。マーカーの本文・応答の例などにも body があるので、どこでも探すことはしない (#1687)
+      const isBody = k === "body" && bodyOk;
+      const text = typeof x === "string" ? x : (MULTILINE_TEXT_KEYS.has(k) || isBody) && Array.isArray(x) ? textOf(x) : undefined;
       if (text !== undefined) {
-        if (!TEXT_KEYS.has(k) || !text) continue;
+        if (!(TEXT_KEYS.has(k) || isBody) || !text) continue;
         if (!where && k === "name") continue; // 設計そのものの名前は、名前検索の側で拾う
         const norm = normalizeForSearch(text);
         if (tokens.every((t) => norm.includes(t))) out.push({ where: where || "全体", text: snippet(text, norm, tokens[0]) });
@@ -108,14 +110,14 @@ function scan(entity: unknown, tokens: string[]): SearchMatch[] {
           for (const el of x) {
             if (isRecord(el)) {
               const id = (typeof el.physicalName === "string" && el.physicalName) || (typeof el.id === "string" && el.id) || (typeof el.name === "string" && el.name) || "";
-              walk(el, `${label}${id ? ` ${id}` : ""}`);
+              walk(el, `${label}${id ? ` ${id}` : ""}`, k === "triggers");
             } else walk(el, next);
           }
         } else walk(x, next);
       }
     }
   };
-  walk(entity, "");
+  walk(entity, "", isRecord(entity) && entity.kind === "db-function");
   return out;
 }
 

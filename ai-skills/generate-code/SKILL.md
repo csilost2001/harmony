@@ -2000,14 +2000,14 @@ Java Spring Boot は、写し方の表 (Step 3-A) の方針だけで、見本と
 
 ### DB の関数
 
-汎用定義 `db-function` (PostgreSQL の関数。処理フローの SQL が呼ぶ。[generic-definition-layer.md](../../docs/spec/generic-definition-layer.md) §4.2.2) があれば、**移行に関数の SQL を入れる**。`prisma db push` は関数を作らないので、入れないと、関数を呼ぶ SQL が実行のときに失敗する。
+汎用定義 `db-function` (PostgreSQL の関数。処理フローの SQL が呼ぶ。[generic-definition-layer.md](../../docs/spec/generic-definition-layer.md) §4.2.2) があれば、**書き出した SQL を、git に載る固定の場所 `prisma/db-functions.sql` に置き、移行と試験の DB の準備に入れる**。`prisma db push` は関数を作らないので、入れないと、関数を呼ぶ SQL が実行のときに失敗する。
 
-- 値の正本: `npm run export:db-functions -- <workspace> --out <出力先の絶対パス>/.tmp/db-functions.sql` (Harmony のリポジトリの命令。名前の順の `CREATE OR REPLACE FUNCTION … AS $$ … $$;`。打ち直さない。書き出せない関数 (名前・型の誤り・本体が空・同じ名前) があれば失敗する)。`--name <関数の名前>` で 1 つだけに絞れる
-- 版を持つ出力先 (`prisma/migrations/`・Java は `db/migration/`): **表を作る版より後の版**に、書き出した SQL をそのまま入れる (SQL の関数は、作るときに本体の表・列を確かめるので、表が先)。関数を変えたら、**次の版**に、変えた関数の `CREATE OR REPLACE FUNCTION` を足す (流し済みの版は書き換えない)。返りの型・引数の名前を変えるときは、`CREATE OR REPLACE` が通らないので、先に `DROP FUNCTION IF EXISTS <名前>(<前の引数の型>, …);` を同じ版に書く。Flyway は、繰り返しの版 (`R__db_functions.sql`。中身が変わると流し直される) にしてもよい
-- 版を持たない出力先 (`db push` のまま): **`prisma db push` の試験の DB には、push のあとに書き出しの SQL を流す**。`npx prisma db execute --file <db-functions.sql> --schema prisma/schema.prisma` (`CREATE OR REPLACE` なので何度流してもよい)。試験の DB の準備 (`globalSetup` など) と、開発の DB の初期化の手順 (README・`postCreateCommand`) に、`db push` → 関数 → 初期データの順で書く
+- 値の正本と置き場: `npm run export:db-functions -- <workspace> --out <出力先の絶対パス>/prisma/db-functions.sql` (Harmony のリポジトリの命令。**出力先の `prisma/db-functions.sql` は commit する**。`.tmp/` には置かない)。呼ばれる側が先の並びで、先頭に `SET check_function_bodies = false;` が付く。打ち直さない。書き出せない関数 (名前・型の誤り・予約語・本体が空・同じ名前・関数どうしの引数の数の食い違い) があれば失敗する。設計の関数を直したら、このファイルを書き出し直す。`--name <関数の名前>` で一部だけに絞れる (作ったファイルを置き換えるときは使わない)
+- 版を持つ出力先 (`prisma/migrations/`・Java は `db/migration/`): **表を作る版より後の版**に、書き出した SQL (または、変えた関数の `CREATE OR REPLACE FUNCTION`) を入れる。SQL の関数は、作るときに本体の表・列を確かめるので、表が先 (`SET check_function_bodies = false;` を付ければ、確かめは呼ぶときに延ばせる)。流し済みの版は書き換えない。関数を変えたら、**次の版**に足す。引数の数・型・名前、返りの型を変えるときは、`CREATE OR REPLACE` では通らない (名前・返りの型) か、**別の関数 (オーバーロード) が増えて古い関数が残る** (引数の数・型) ので、同じ版の先頭に、**前の引数の型の並びで** `DROP FUNCTION IF EXISTS <名前>(<前の引数の型>, …);` を書く。Flyway は、繰り返しの版 (`R__db_functions.sql`。中身が変わると流し直される) にしてもよい (その場合も、引数の型を変えた関数は、通常の版で DROP する)
+- 版を持たない出力先 (`db push` のまま): **`prisma db push` の試験の DB には、push のあとに書き出しの SQL を流す**。`npx prisma db execute --file prisma/db-functions.sql --schema prisma/schema.prisma` (`CREATE OR REPLACE` なので何度流してもよい)。順番は **push → 関数 → 初期データ**。次の 3 か所に入れる: (1) 試験の DB の準備 (`globalSetup`。[`generate-tests` の SETUP.md](../generate-tests/templates/e2e/playwright/SETUP.md)・`prisma/db-functions.sql` があるときだけ)、(2) 本番用の `docker-compose.yml` の `command` (雛形は `db push` の次に流す形)、(3) 開発の DB の初期化の手順 (README・`postCreateCommand`)
 - DB が PostgreSQL でないとき (`techStack.database.type`): 作らず、最終レポートに「DB の関数は PostgreSQL だけが対象。使えない」と書く
 - 確かめ: 空の DB に版 (または push + 流し込み) を当てたあと、関数ができていること (`SELECT proname FROM pg_proc WHERE proname = '<名前>'`) と、関数を呼ぶ処理が通ること。流せなかったものは、流せなかったと書く
-- 版のファイルは `designer__record_generation` の `outputs` に載せない (足すだけのもの)。DB の関数を直したら、新しい版を足す (記録の検出には入らない)
+- 版のファイルと `prisma/db-functions.sql` は `designer__record_generation` の `outputs` に載せない (設計から作り直す対象は、書き出しの命令の出力)。DB の関数を直したら、新しい版を足して、`prisma/db-functions.sql` を書き出し直す (記録の検出には入らない)
 
 正本: [`templates/backend/typescript-nestjs/MIGRATION.md`](templates/backend/typescript-nestjs/MIGRATION.md) の「DB の関数」/ Java は [`templates/backend/java-spring-boot/MIGRATION.md`](templates/backend/java-spring-boot/MIGRATION.md)。
 

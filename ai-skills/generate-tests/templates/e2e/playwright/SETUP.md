@@ -150,9 +150,11 @@ export default async function globalSetup() {
     process.env.DATABASE_URL = db.url; // 試験のファイル (helpers/db.ts) もこの値を読む
     const env = { ...process.env, API_URL: `http://127.0.0.1:${API_PORT}` };
 
-    // Prisma Client を作ってから、表と初期データ。版があれば版で作る (本番と同じ形にする)
+    // Prisma Client を作ってから、表と初期データ。版があれば版で作る (本番と同じ形にする)。DB の関数があれば、表のあと・初期データの前に流す
     run('npx', ['prisma', 'generate'], env);
     run('npx', ['prisma', ...(fs.existsSync('prisma/migrations') ? ['migrate', 'deploy'] : ['db', 'push', '--skip-generate'])], env);
+    // DB の関数 (db-function) は db push が作らないので、push のあと・初期データの前に流す (ファイルがあるときだけ。CREATE OR REPLACE なので、版で作る出力先でも流してよい)
+    if (fs.existsSync('prisma/db-functions.sql')) run('npx', ['prisma', 'db', 'execute', '--file', 'prisma/db-functions.sql', '--schema', 'prisma/schema.prisma'], env);
     if (fs.existsSync('prisma/seed.ts')) run('npx', ['tsx', 'prisma/seed.ts'], env);
 
     // backend と web は組み立ててから起動する (古い dist を試験しない)。npx / npm を挟まず node で起動すると、確実に止められる
@@ -210,6 +212,8 @@ async function prepareDatabase(): Promise<Db> {
 MySQL は流していない。雛形の `db` の利用者 `app` は `app` 以外の DB を作れないので、root で `app_e2e` を作って権限を与え、`E2E_DATABASE_URL` に指定する。
 
 ## 初期データと後片付け
+
+DB の関数 (`db-function`) は、`db push` が作らないので、`global-setup.ts` が **push のあと・初期データの前に** `prisma/db-functions.sql` を流す (上の `global-setup.ts` の形。ファイルがあるときだけ。生成の手順: [`generate-code` の SKILL.md](../../../../generate-code/SKILL.md)「DB の関数」)。
 
 初期データ (`seed-data`) は `global-setup.ts` が 1 回だけ入れる。試験の後片付けは**自分が作った行だけ**で、テーブルを丸ごと消さない ([`SCENARIO.md`](./SCENARIO.md) 9 章)。
 

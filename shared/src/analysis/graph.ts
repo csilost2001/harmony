@@ -164,12 +164,14 @@ export function buildDesignGraph(input: DesignDocInput): DesignGraph {
     }
   }
 
-  // DB の関数 (#1687): SQL から呼ぶ処理フロー・本体から呼ぶ別の関数 → その関数 (呼ばれていれば、未使用ではない。自分自身の再帰は数えない)
+  // DB の関数 (#1687): SQL から呼ぶ処理フロー・本体から呼ぶ別の関数・トリガー / CHECK / 既定値から呼ぶテーブル → その関数 (呼ばれていれば、未使用ではない。自分自身の再帰は数えない)
   const dbFns = dbFunctionDefinitions(input);
   if (dbFns.length) {
     for (const { caller, call } of collectDbFunctionCalls(input)) {
-      const from = caller.kind === "flow" ? nodeKey("processFlow", caller.flowId) : nodeKey("genericDefinition", `db-function/${caller.name}`);
-      for (const d of matchDbFunctions(dbFns, call)) link(from, nodeKey("genericDefinition", `db-function/${d.name}`), caller.kind === "flow" ? `DB の関数「${d.name}」を SQL から呼ぶ` : `DB の関数「${d.name}」を本体から呼ぶ`);
+      if (caller.kind === "viewDefinition") continue; // ビュー定義は、つながりの対象の種類ではない (未使用の検出が、別に数える)
+      const from = caller.kind === "flow" ? nodeKey("processFlow", caller.flowId) : caller.kind === "table" ? nodeKey("table", caller.tableId) : nodeKey("genericDefinition", `db-function/${caller.name}`);
+      const label = (n: string): string => caller.kind === "flow" ? `DB の関数「${n}」を SQL から呼ぶ` : caller.kind === "table" ? `DB の関数「${n}」を ${caller.place}から呼ぶ` : `DB の関数「${n}」を本体から呼ぶ`;
+      for (const d of matchDbFunctions(dbFns, call)) link(from, nodeKey("genericDefinition", `db-function/${d.name}`), label(d.name));
     }
   }
 

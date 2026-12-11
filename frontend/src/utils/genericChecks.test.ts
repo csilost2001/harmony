@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkGenericDefinitions, checkIntegrity, type DesignDocInput } from "@harmony/shared";
+import { checkGenericDefinitions, checkIntegrity, dbFunctionProblems, DB_FUNCTION_NAME_SCHEMA_PATTERN, DB_FUNCTION_PARAM_NAME_SCHEMA_PATTERN, DB_FUNCTION_PARAM_TYPE_PATTERN, DB_FUNCTION_RETURNS_PATTERN, type DesignDocInput } from "@harmony/shared";
 import { validateGenericDefinition } from "../schemas/genericDefinitionValidator";
 import type { GenericDefinition } from "../types/v3";
 
@@ -482,5 +482,28 @@ describe("DB の関数 (db-function、#1687)", () => {
     expect(u).toEqual(["db-function/f_unused"]);
     // トリガーの関数 (返りが trigger) は、テーブルの CREATE TRIGGER から呼ぶので、未使用に出さない
     expect(unusedOf(inputWith([noParam("tg_audit", { returns: "trigger", language: "plpgsql", body: "BEGIN RETURN NEW; END" })]))).toEqual([]);
+  });
+});
+
+describe("DB の関数: スキーマの pattern は、書き出し側の決まりと同じ (食い違いを防ぐ)", () => {
+  const read = (rel: string) => JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../schemas/v3", rel), "utf8"));
+  const fnDef = (extra: Record<string, unknown> = {}) => ({ kind: "db-function", name: "get_stock", purpose: "p", responsibilities: ["r"], targets: ["backend"], returns: "integer", body: "SELECT 1", ...extra });
+  const parent = read("generic-definition.v3.schema.json");
+  const kind = read("generic-definitions/db-function.v3.schema.json");
+
+  it("返りの型・引数の型・引数の名前・関数の名前の pattern が一致する", () => {
+    expect(parent.$defs.GenericDefinition.properties.returns.pattern).toBe(DB_FUNCTION_RETURNS_PATTERN);
+    expect(parent.$defs.GenericDbFunctionParam.properties.type.pattern).toBe(DB_FUNCTION_PARAM_TYPE_PATTERN);
+    expect(parent.$defs.GenericDbFunctionParam.properties.name.pattern).toBe(DB_FUNCTION_PARAM_NAME_SCHEMA_PATTERN);
+    expect(kind.properties.name.pattern).toBe(DB_FUNCTION_NAME_SCHEMA_PATTERN);
+  });
+
+  it("pattern と dbFunctionProblems が、同じ例に同じ答えを出す", () => {
+    const rets = ["integer", "setof record", "TABLE(id integer, name text)", "int STRICT", "int, b int", "table(select int)", "setof int; x", "double precision", "numeric(10,2)[]"];
+    for (const r of rets) {
+      const bySchema = new RegExp(parent.$defs.GenericDefinition.properties.returns.pattern).test(r);
+      const byProblems = !dbFunctionProblems(fnDef({ returns: r })).some((m) => m.includes("返りの型") && !m.includes("予約語"));
+      expect(`${r}: ${bySchema}`).toBe(`${r}: ${byProblems}`);
+    }
   });
 });

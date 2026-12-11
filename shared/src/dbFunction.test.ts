@@ -2,7 +2,7 @@
  * DB の関数 (汎用定義 db-function、#1687): SQL の中の関数呼び出しの読み取りと、CREATE OR REPLACE FUNCTION の書き出し。
  */
 import { describe, expect, it } from "vitest";
-import { dbFunctionProblems, dbFunctionSetProblems, dbFunctionToSql, dbFunctionsToSql, findSqlFunctionCalls } from "./dbFunction.js";
+import { DB_FUNCTION_RESERVED_WORDS, dbFunctionProblems, dbFunctionSetProblems, dbFunctionToSql, dbFunctionsToSql, findSqlFunctionCalls } from "./dbFunction.js";
 
 const calls = (sql: string) => findSqlFunctionCalls(sql).map((c) => `${c.qualifier ? `${c.qualifier}.` : ""}${c.name}/${c.argCount}`);
 
@@ -203,5 +203,11 @@ describe("関数どうしの並びと、書き出し全体の検査", () => {
 
   it("同じ名前の関数が 2 つあれば書き出さない", () => {
     expect(dbFunctionSetProblems([fn({ name: "x" }), fn({ name: "x" })]).join()).toContain("同じ名前");
+  });
+});
+
+describe("予約語の一覧", () => {
+  it("並びが整っていて、重複がない (スキーマの pattern の先読みと同じ並び。frontend の genericChecks.test.ts が突き合わせる)", () => {
+    expect([...DB_FUNCTION_RESERVED_WORDS]).toEqual([...new Set([...DB_FUNCTION_RESERVED_WORDS])].sort());
   });
 });

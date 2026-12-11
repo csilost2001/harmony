@@ -59,7 +59,7 @@ export function checkGenericDefinitions(input: DesignDocInput): DocIssue[] {
     if (g.kind === "state-machine") checkStateMachine(g, warn, info, tableById, flowById, input, (message) => { out.push({ severity: "error", section: sec, message }); });
     else if (g.kind === "seed-data") checkSeedData(g, warn, tableById);
     else if (g.kind === "requirement") checkRequirement(g, warn, info, flowById);
-    else if (g.kind === "db-function") checkDbFunction(g, warn);
+    else if (g.kind === "db-function") checkDbFunction(g, warn, (message) => { out.push({ severity: "error", section: sec, message }); });
     else checkJob(g, warn, info);
   }
   checkDbFunctionCalls(input, out);
@@ -253,19 +253,19 @@ function checkStream(s: Record<string, unknown>, warn: Warn): void {
 }
 
 /** DB の関数 (#1687): 定義の中の整合。名前・型・印・言語の形はスキーマが見る。引数の名前の重複と、本体が空 */
-function checkDbFunction(g: G, warn: Warn): void {
+function checkDbFunction(g: G, warn: Warn, error: Warn): void {
   if (!textOrEmpty(g.body).trim()) warn("本体 (body) が空です");
   const seen = new Set<string>();
   for (const p of dbFunctionParams(g)) {
     const n = p.name.toLowerCase();
-    if (n && seen.has(n)) warn(`引数の名前「${p.name}」が重複しています`);
+    if (n && seen.has(n)) error(`引数の名前「${p.name}」が重複しています (PostgreSQL で作れません)`);
     seen.add(n);
   }
 }
 
 /**
  * DB の関数 (#1687): 同じ名前の関数が 2 つ (error。PostgreSQL は引数の違う同名の関数を許すが、いまは許さない) と、
- * SQL の中の呼び出しの引数の数 (処理フローの dbAccess の SQL・別の関数の本体)。定義に無い名前は、組み込みの関数と区別できないので知らせない。
+ * SQL の中の呼び出しの引数の数 (処理フローの dbAccess の SQL・関数の本体 (自分自身の再帰も)・テーブルのトリガー / CHECK / 既定値・ビュー定義)。定義に無い名前は、組み込みの関数と区別できないので知らせない。
  */
 function checkDbFunctionCalls(input: DesignDocInput, out: DocIssue[]): void {
   const defs = dbFunctionDefinitions(input);
@@ -283,15 +283,14 @@ function checkDbFunctionCalls(input: DesignDocInput, out: DocIssue[]): void {
     const hits = matchDbFunctions(defs, call);
     if (hits.length !== 1 || dup.has(hits[0].name.toLowerCase())) continue; // 定義に無い (組み込みの関数など)・名前が重なる (別の指摘が出ている)
     const def = hits[0];
-    if (caller.kind === "function" && caller.name === def.name) continue; // 自分自身の呼び出し (再帰)
     const params = dbFunctionParams(def);
     if (call.argCount === params.length) continue;
-    const where = caller.kind === "flow" ? `工程「${caller.stepId}」の SQL ` : "本体の SQL ";
+    const where = caller.kind === "flow" ? `工程「${caller.stepId}」の SQL ` : caller.kind === "table" ? `${caller.place}の SQL ` : caller.kind === "viewDefinition" ? "ビュー定義の SQL " : "本体の SQL ";
     const message = `${where}が、DB の関数「${def.name}」を引数 ${call.argCount} つで呼んでいますが、定義は引数 ${params.length} つです (${def.name}(${params.map((p) => p.name).join(", ")}))`;
-    const section = caller.kind === "flow" ? `処理フロー ${caller.flowName}` : `DB の関数 ${caller.name}`;
+    const section = caller.kind === "flow" ? `処理フロー ${caller.flowName}` : caller.kind === "table" ? `テーブル ${caller.tableName}` : caller.kind === "viewDefinition" ? `ビュー定義 ${caller.name}` : `DB の関数 ${caller.name}`;
     const key = `${section}|${message}`;
     if (seen.has(key)) continue; // 同じ工程が同じ呼び出しを複数回書いていても、1 件
     seen.add(key);
-    out.push({ severity: "error", section, message, ...(caller.kind === "flow" ? { ref: { kind: "processFlow" as const, id: caller.flowId } } : {}) });
+    out.push({ severity: "error", section, message, ...(caller.kind === "flow" ? { ref: { kind: "processFlow" as const, id: caller.flowId } } : caller.kind === "table" ? { ref: { kind: "table" as const, id: caller.tableId } } : {}) });
   }
 }

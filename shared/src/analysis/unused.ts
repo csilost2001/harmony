@@ -5,6 +5,7 @@
 import type { DesignDocInput, DocIssueRef } from "../designDocument.js";
 import { buildDesignGraph, NODE_KIND_LABELS, OWN_FLOW_LABEL, type DesignGraph, type NodeKind } from "./graph.js";
 import { forEachStep } from "./common.js";
+import { collectDbFunctionCalls, dbFunctionDefinitions, isTriggerFunction, matchDbFunctions } from "./dbFunctionCalls.js";
 
 export interface UnusedItem {
   kind: NodeKind;
@@ -15,8 +16,8 @@ export interface UnusedItem {
   ref?: DocIssueRef;
 }
 
-/** 参照の形 (パス・SQL の中の呼び出し) が決まっていて、使われているかどうかを決められる汎用定義の種類 (db-function は、処理フローの SQL と別の関数の本体からの呼び出しで決める。graph.ts) */
-const PATH_REFERENCED_GENERIC = new Set(["component-definition", "exception-type", "global", "db-function"]);
+/** 参照の形 (パス) が決まっていて、使われているかどうかを決められる汎用定義の種類 (db-function は、SQL の中の呼び出しで決めるので、別に数える) */
+const PATH_REFERENCED_GENERIC = new Set(["component-definition", "exception-type", "global"]);
 
 const REF_KIND: Partial<Record<NodeKind, DocIssueRef["kind"]>> = { screen: "screen", table: "table", processFlow: "processFlow", businessFlow: "businessFlow", report: "report" };
 
@@ -47,6 +48,17 @@ export function findUnused(input: DesignDocInput, graph: DesignGraph = buildDesi
   const subscribes = (f: DesignDocInput["flows"][number]) => { let hit = false; for (const a of f.actions) forEachStep(a.steps, (s) => { if (s.kind === "eventSubscribe") hit = true; }); return hit; };
   for (const f of input.flows) {
     if (!used(`processFlow:${f.meta.id}`) && !entry(f) && !subscribes(f)) push("processFlow", f.meta.id, f.meta.name ?? f.meta.id, "どの画面のイベント・業務フロー・共通処理の呼び出しからも使われていません");
+  }
+  // DB の関数 (#1687): 処理フローの SQL・別の関数の本体・テーブルのトリガー / CHECK / 既定値 (つながり) と、ビュー定義の query から呼ばれていなければ未使用。返りが trigger の関数は、テーブルの CREATE TRIGGER から呼ぶので出さない。
+  // 読めないもの: DB ビュー (view)・シーケンスの SQL (設計書の入力に無い)。そこからだけ呼ばれる関数は、未使用に出る (消す前に確かめる)
+  const dbFns = dbFunctionDefinitions(input);
+  if (dbFns.length) {
+    const byView = new Set<string>();
+    for (const { caller, call } of collectDbFunctionCalls(input)) if (caller.kind === "viewDefinition") for (const d of matchDbFunctions(dbFns, call)) byView.add(d.name);
+    for (const g of dbFns) {
+      if (isTriggerFunction(g) || byView.has(g.name) || used(`genericDefinition:db-function/${g.name}`)) continue;
+      push("genericDefinition", `db-function/${g.name}`, `${g.name} (db-function)`, "どの処理フローの SQL・別の関数の本体・テーブルのトリガー / CHECK / 既定値・ビュー定義からも呼ばれていません");
+    }
   }
   for (const g of input.genericDefinitions ?? []) {
     if (PATH_REFERENCED_GENERIC.has(g.kind) && !used(`genericDefinition:${g.kind}/${g.name}`)) push("genericDefinition", `${g.kind}/${g.name}`, `${g.name} (${g.kind})`, "どこからも参照されていません");
