@@ -16,7 +16,7 @@
     "view",
     "viewDefinition"
   ],
-  "count": 77,
+  "count": 78,
   "refs": [
     {
       "schema": "common",
@@ -527,6 +527,13 @@
       "def": "ViewDefinition",
       "property": "sourceTableId",
       "refKind": "table",
+      "many": false
+    },
+    {
+      "schema": "view-definition",
+      "def": "KanbanSettings",
+      "property": "screenId",
+      "refKind": "screen",
       "many": false
     },
     {

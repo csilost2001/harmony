@@ -2,7 +2,7 @@
 /**
  * export-kanban — カンバン (ビュー定義 kind = kanban の kanban) を、React の部品と設定に書き出す (#1636)。
  * 部品 (Kanban.tsx・kanban-model.ts) は雛形 (ai-skills/generate-code/templates/frontend/react-tailwind-next/kanban/) の写し、
- * 設定 (<ビュー定義の id>.kanban.ts) は列・人が引いて動かせる遷移・その呼び先。/generate-code の KANBAN.md が使う (AI が書き写さない)。
+ * 設定 (<ビュー定義の id>.kanban.ts) は列・人が引いて動かせる遷移・その呼び先・カードのリンク・読むだけの条件・携帯の幅の並べ方 (#1684)。/generate-code の KANBAN.md が使う (AI が書き写さない)。
  *
  * 使い方:
  *   node scripts/export-kanban.mjs <workspace-dir> [--id <ビュー定義の id>] [--out <dir>] [--plan]

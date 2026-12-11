@@ -8,6 +8,20 @@ export const boardKanbanConfig: KanbanConfig = {
   "groupBy": "state",
   "keyColumn": "id",
   "versionColumn": "version",
+  "narrowLayout": "stack",
+  "cardLink": {
+    "screenId": "card-detail",
+    "path": "/cards/:cardId",
+    "args": [
+      {
+        "name": "cardId",
+        "column": "id"
+      }
+    ]
+  },
+  "readOnlyWhen": {
+    "column": "claimedBy"
+  },
   "cardColumns": [
     {
       "name": "number",
@@ -20,6 +34,10 @@ export const boardKanbanConfig: KanbanConfig = {
     {
       "name": "priority",
       "label": "優先度"
+    },
+    {
+      "name": "claimedBy",
+      "label": "担当"
     }
   ],
   "stateLabels": {

@@ -28,11 +28,11 @@ const vd = (patch: Rec = {}): Rec => {
   v.kanban = { ...(v.kanban as Rec), ...patch };
   return v;
 };
-const errors = (v: Rec): string => JSON.stringify(validate.errors ?? []);
+const errors = (): string => JSON.stringify(validate.errors ?? []);
 
 describe("ビュー定義 kanban の schema (#1684)", () => {
   it("見本のビュー定義 (cardLink・readOnlyWhen を持つ) を受け付ける", () => {
-    expect(validate(vd()), errors(vd())).toBe(true);
+    expect(validate(vd()), errors()).toBe(true);
   });
 
   it("cardLink: params は省ける。narrowLayout は stack / scroll。readOnlyWhen の values は文字・数・真偽", () => {
@@ -43,7 +43,7 @@ describe("ビュー定義 kanban の schema (#1684)", () => {
       { narrowLayout: "scroll" },
       { readOnlyWhen: { column: "state", values: ["Done", 1, 2.5, true, false] } },
       { readOnlyWhen: { column: "claimedBy" } },
-    ]) expect(validate(vd(patch)), JSON.stringify(patch) + errors(vd(patch))).toBe(true);
+    ]) expect(validate(vd(patch)), JSON.stringify(patch) + errors()).toBe(true);
   });
 
   it("拒否: cardLink に screenId が無い・余分な項目・画面の id でない値・列でない params", () => {

@@ -4,10 +4,10 @@ harbor のボード (S2) を縮めた設計 ([design.json](design.json)) から�
 
 | ファイル | 中身 |
 |---|---|
-| [design.json](design.json) | 設計 (テーブル card・状態遷移 CardState・処理フロー card-transition (共通の口) と card-complete (遷移の処理)・ビュー定義 board-kanban) |
+| [design.json](design.json) | 設計 (テーブル card・状態遷移 CardState・処理フロー card-transition (共通の口) と card-complete (遷移の処理)・画面 card-detail (カードのリンク先)・ビュー定義 board-kanban) |
 | [generated/Kanban.tsx](generated/Kanban.tsx) / [generated/kanban-model.ts](generated/kanban-model.ts) | 部品 (雛形 `templates/frontend/react-tailwind-next/kanban/` の写し) |
-| [generated/board-kanban.kanban.ts](generated/board-kanban.kanban.ts) | 設定 (列 7 つ。「人の手が要る」= 判断待ち + 止まった、「レビュー」= レビュー待ち + レビュー中。人が起こせる遷移 (`manual`) だけが動き) |
+| [generated/board-kanban.kanban.ts](generated/board-kanban.kanban.ts) | 設定 (列 7 つ・カードのリンク `/cards/:cardId`・読むだけの条件 (担当 `claimedBy` が真)・携帯の幅は縦に積む (既定)。「人の手が要る」= 判断待ち + 止まった、「レビュー」= レビュー待ち + レビュー中。人が起こせる遷移 (`manual`) だけが動き) |
 
 - 見本の照合: `backend/src/kanbanGen.golden.test.ts` (設定は `generateKanbanConfig` と同じ・部品は雛形と同じ・書き出しの道具も同じものを書く)。道具を意図して変えたら `UPDATE_GOLDEN=1 npm --prefix backend test -- kanbanGen` で書き直し、部品は雛形から写し直す
-- 動かす試験: `frontend/src/utils/generatedKanban.test.tsx` (列のまとめ・行ける列だけに落とせる・呼び出しの形・409 で元に戻して読み直す・「移す先」・携帯の幅で縦)
+- 動かす試験: `frontend/src/utils/generatedKanban.test.tsx` (列のまとめ・行ける列だけに落とせる・呼び出しの形・409 で元に戻して読み直す・「移す先」・携帯の幅で縦 / 横に送る・カードのリンクの href と encode・読むだけのカード・44px)
 - 材料と点検の試験: `shared/src/kanbanGen.test.ts`

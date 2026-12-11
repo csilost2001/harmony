@@ -91,6 +91,43 @@
           "$ref": "common.v3.schema.json#/$defs/Identifier",
           "description": "版の列 (columns[].name。楽観ロック)。あれば、動かす呼び出しに、同じ名前の入力として渡す。呼び先は版が合わなければ 409 を返し、画面は元に戻して読み直す。"
         },
+        "cardLink": {
+          "type": "object",
+          "required": ["screenId"],
+          "additionalProperties": false,
+          "description": "カード全体を、別の画面 (詳しい画面) へのリンクにする (#1684)。生成の部品は、カードの行の値で画面の path の `:名前` を埋めた `<a href>` にする (値は encodeURIComponent)。画面の id で指すので、画面の path を変えても・画面の id を改名しても、参照として追える (find_references / rename_entity)。",
+          "properties": {
+            "screenId": { "$ref": "common.v3.schema.json#/$defs/EntityId", "x-ref-kind": "screen", "description": "行き先の画面 (screens の id)。画面の path の `:名前` (Next.js の `[名前]` も同じ) を、下の params か同じ名前の列で埋める。" },
+            "params": {
+              "type": "object",
+              "description": "引数の名前 → 列 (columns[].name)。画面の path の `:名前` に入れる列。path に無い名前は問い合わせの文字列 (?名前=値) になる。params に無い `:名前` は、同じ名前の列があればそれで埋める (暗に渡す)。",
+              "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "additionalProperties": { "$ref": "common.v3.schema.json#/$defs/Identifier" }
+            }
+          }
+        },
+        "readOnlyWhen": {
+          "type": "object",
+          "required": ["column"],
+          "additionalProperties": false,
+          "description": "読むだけのカード (動かせないカード) の条件 (#1684)。当てはまるカードは、引けない・「移す先」の選択が出ない・錠の印と読み上げの説明が付く (リンクは付く)。サーバが断る (409) のを待たずに、画面で動かせなくする見た目の決まりで、守りではない (守りは呼び先の処理フロー)。",
+          "properties": {
+            "column": { "$ref": "common.v3.schema.json#/$defs/Identifier", "description": "見る列 (columns[].name)。" },
+            "values": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "description": "あれば、列の値がこのどれかと等しい (厳密に等しい。文字・数・真偽) とき読むだけ。無ければ、列の値が真 (JavaScript の truthy: 偽になるのは 空の文字・0・false・null・未設定) のとき読むだけ。",
+              "items": { "type": ["string", "number", "boolean"] }
+            }
+          }
+        },
+        "narrowLayout": {
+          "type": "string",
+          "enum": ["stack", "scroll"],
+          "default": "stack",
+          "description": "携帯の幅 (md 未満) での列の並べ方 (#1684)。stack = 列を縦に積む (既定)。scroll = 列を横に並べ、スナップ付きで横に送る。押すもの (「移す先」・カードのリンク) は、どちらでも 44px 以上。"
+        },
         "moveAction": {
           "type": "object",
           "required": ["processFlowId"],
