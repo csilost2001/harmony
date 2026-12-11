@@ -187,5 +187,15 @@ describe("KanbanSection", () => {
     expect(screen.queryByText(/英字か _ で始め|同じ名前の引数|名前を入れてください/)).toBeNull();
     expect(store.vd!.kanban!.cardLink!.params).toEqual({ cardId: "id", from: "id" });
   });
+  it("問い合わせの引数の名前: params を省いて暗に埋める道の引数と同じ名前も、重なりとして止める (行が消えて道の引数に化けない)", async () => {
+    const vd = base();
+    vd.kanban!.cardLink = { screenId: "card-detail" } as never;
+    await mount(vd);
+    fireEvent.click(await screen.findByRole("button", { name: "問い合わせの引数を足す" }));
+    const before = { ...store.vd!.kanban!.cardLink!.params! };
+    fireEvent.change(screen.getByLabelText("問い合わせの引数 1 の名前"), { target: { value: "cardId" } });
+    expect(screen.getByText(/同じ名前の引数/)).toBeInTheDocument();
+    expect(screen.getByLabelText("問い合わせの引数 1 の名前")).toBeInTheDocument();
+    expect(store.vd!.kanban!.cardLink!.params).toEqual(before);
+  });
 });
-

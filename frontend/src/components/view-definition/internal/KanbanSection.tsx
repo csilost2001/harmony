@@ -278,7 +278,7 @@ export function KanbanSection({ viewDefinition, columnNames, isReadonly, updateW
               {linkQueryParams.length > 0 && (
                 <ul className="vd-kanban-moves" aria-label="問い合わせの引数">
                   {linkQueryParams.map(([name, col], i) => (
-                    <QueryParamRow key={i} index={i} name={name} column={col} columnNames={columnNames} names={Object.keys(link.params ?? {})} disabled={isReadonly}
+                    <QueryParamRow key={i} index={i} name={name} column={col} columnNames={columnNames} names={[...Object.keys(link.params ?? {}), ...linkPathNames]} disabled={isReadonly}
                       onRename={(to) => setParams((p) => Object.fromEntries(Object.entries(p).map(([n, c]) => [n === name ? to : n, c])) as Record<string, Identifier>)}
                       onColumn={(c) => setParams((p) => { p[name] = c as Identifier; return p; })}
                       onRemove={() => setParams((p) => { delete p[name]; return p; })} />
