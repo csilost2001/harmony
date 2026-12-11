@@ -45,6 +45,16 @@ export function ComputeStepCardBody({
             style={{ fontFamily: "monospace" }}
           />
         ) : (
+          // 1 行の欄は改行を落とすので、複数行を貼り付けたら、改行を保った文字列で入れる (次の描画で複数行の欄に切り替わる。#1686)
+          <div onPasteCapture={(e) => {
+            const text = e.clipboardData.getData("text/plain");
+            const el = e.target as HTMLInputElement;
+            if (!/[\r\n]/.test(text) || typeof el.value !== "string") return;
+            e.preventDefault();
+            const start = el.selectionStart ?? el.value.length;
+            const end = el.selectionEnd ?? start;
+            onChange({ expression: el.value.slice(0, start) + text.replace(/\r\n?/g, "\n") + el.value.slice(end) });
+          }}>
           <ConvCompletionInput
             className="form-control form-control-sm"
             value={toEditorText(step.expression)}
@@ -56,6 +66,7 @@ export function ComputeStepCardBody({
             placeholder="例: Math.floor(@subtotal * 0.10) / @subtotal + @taxAmount"
             style={{ fontFamily: "monospace" }}
           />
+          </div>
         )}
       </div>
     </div>

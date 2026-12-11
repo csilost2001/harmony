@@ -155,3 +155,28 @@ describe("dbAccess の SQL の欄: 空にしたあとの形 (#1686 の差し戻�
     expect(onChange).toHaveBeenLastCalledWith({ sql: "SELECT 9" });
   });
 });
+
+describe("compute の式の欄: 1 行の欄に複数行を貼り付ける (#1686 の再レビューの Nit 3)", () => {
+  const paste = (el: HTMLElement, text: string) =>
+    fireEvent.paste(el, { clipboardData: { getData: () => text } });
+  it("改行を含む文字を貼ると、改行を保った文字列で入れ、複数行の欄に切り替わる", () => {
+    function Host() {
+      const [step, setStep] = useState(base({ kind: "compute", expression: "@a + " }));
+      return <ComputeStepCardBody step={step} allSteps={[]} onChange={(p) => setStep({ ...(step as object), ...(p as object) } as never)} />;
+    }
+    const { container } = render(<Host />);
+    const input = container.querySelector('[data-field-path="expression"] input') as HTMLInputElement;
+    input.setSelectionRange(input.value.length, input.value.length);
+    paste(input, "@b\r\n+ @c");
+    const area = container.querySelector('[data-field-path="expression"] textarea') as HTMLTextAreaElement;
+    expect(area).not.toBeNull();
+    expect(area.value).toBe("@a + @b\n+ @c");
+  });
+  it("改行の無い文字の貼り付けには手を出さない", () => {
+    const onChange = vi.fn();
+    const { container } = render(<ComputeStepCardBody step={base({ kind: "compute", expression: "@a" })} allSteps={[]} onChange={onChange} />);
+    const input = container.querySelector('[data-field-path="expression"] input') as HTMLInputElement;
+    paste(input, " + @b");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
