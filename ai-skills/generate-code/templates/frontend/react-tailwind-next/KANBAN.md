@@ -108,7 +108,7 @@ export function BoardScreen() {
   - 操作の中で押しても、リンクは動かない (リンクの外なので `click` が届かない) し、押したまま引いてもカードのドラッグは始まらない (部品が、操作の中で `pointerdown` したとき (捕捉の段で聞くので、中のボタンが伝わりを止めても効く) と、`dragstart` の的が操作の中のときに、ドラッグを止める)。部品は `pointerdown` の伝わりを止めない (メニューの「外を押したら閉じる」を壊さない)
   - Tab の順は リンク → 操作 → 「移す先」 (DOM の順。`tabIndex` を正にしない)
   - 押すもの (ボタン) は 44px (`min-h-11 min-w-11`) 以上にする。部品は、操作があるカードの高さを `--kanban-actions-top` + `3rem` 以上にする (44px の操作がはみ出さない)。それより大きい操作は、カードの高さに収まる大きさにする
-  - メニューは、生成先の部品 (`<details>` やポップアップ) で作る。**メニューの中身は、同じカードの「移す先」(`z-10`) やほかのカードに重なる**ので、次のどちらかにする: (a) 包む要素の中に出す (`<details>` など)。部品は、メニューを開いている間 (包む要素の中にフォーカスがある `focus-within`、または `open` の要素がある `has-[[open]]`) は、包む要素とカードを `z-20` に上げる / (b) ポータル (`createPortal` で `body` へ) に出す (カードの重なりに依らない。位置は生成先の部品で決める)
+  - メニューは、生成先の部品 (`<details>` やポップアップ) で作る。**メニューの中身は、同じカードの「移す先」(`z-10`) やほかのカードに重なる**ので、次のどちらかにする: (a) 包む要素の中に出す (`<details>` など)。部品は、メニューを開いている間 (包む要素の中にフォーカスがある `focus-within`、または `open` の要素がある `has-[[open]]`) は、包む要素とカードを `z-20` に上げる。**ただし、列の並び (`data-kanban-lanes`) は横に送るため `overflow: auto` (md 以上と `scroll`) なので、md 以上と `scroll` では、並びの外へ出るメニューは切れる** (並びの下の端を越えた項目は見えず、押せない)。項目が多いメニューや、列の最後の方のカードで使うなら、(b) のポータルにするか、上に開く (`bottom-full`) / (b) ポータル (`createPortal` で `body` へ) に出す (カードの重なりに依らない。位置は生成先の部品で決める)
 - 設計データ (スキーマ) には入れない。関数は設計データで表せず、見た目は生成先の決めごとなので
 
 ```tsx
@@ -123,7 +123,9 @@ export function BoardScreen() {
   )}
   renderColumnHeader={(lane, ctx) => <><span>{lane.label}</span><span className="text-xs">{ctx.count}</span></>}
   renderCardActions={(row, ctx) => (ctx.readOnly ? null : (
-    // 包む要素の中に開くメニュー (開いている間は、部品が包む要素とカードを z-20 に上げる)
+    // 包む要素の中に開くメニュー (案 a。開いている間は、部品が包む要素とカードを z-20 に上げる)。
+    // md 以上と scroll では、列の並び (overflow: auto) の外へ出る部分は切れる。項目が多い・列の最後の方のカードで使うなら、
+    // ポータル (案 b。createPortal で body へ) にするか、上に開く (top-full を bottom-full に)
     <details className="relative">
       <summary aria-label={`そのほか (${String(row.title)})`}
         className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded-[var(--kanban-radius,0.25rem)]">…</summary>
