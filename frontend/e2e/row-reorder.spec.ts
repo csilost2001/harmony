@@ -29,7 +29,7 @@ test.describe("表の行の並べ替え", { tag: ["@regression"] }, () => {
     await ws.gotoActive(page, "/screen/items/cart");
     await startEditing(page);
     const rows = page.locator(".screen-items-table tbody tr[data-grid-row]");
-    expect(await rows.count()).toBeGreaterThanOrEqual(4);
+    await expect(rows.nth(3)).toBeVisible({ timeout: 15000 }); // 4 行以上あること。読み込みを待つ (count は待たない。#1627)
     const idOf = (i: number) => rows.nth(i).locator('input[placeholder="例: email"]');
     const ids = async () => (await rows.locator('input[placeholder="例: email"]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).slice(0, 4);
     const before = await ids();
@@ -59,7 +59,7 @@ test.describe("表の行の並べ替え", { tag: ["@regression"] }, () => {
     const grid = page.getByTestId("column-grid");
     await expect(grid).toBeVisible({ timeout: 10000 });
     const rows = page.getByTestId("column-grid-row");
-    expect(await rows.count()).toBeGreaterThanOrEqual(4);
+    await expect(rows.nth(3)).toBeVisible({ timeout: 15000 }); // 4 行以上あること。読み込みを待つ (count は待たない。#1627)
     const names = async () => (await rows.locator('input[aria-label$="行目の物理名"]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).slice(0, 4);
     const before = await names();
     await rows.nth(0).locator('input[aria-label$="の表示名"]').focus();

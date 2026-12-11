@@ -29,7 +29,7 @@ test.describe("表のオートフィル", { tag: ["@regression"] }, () => {
     await ws.gotoActive(page, "/screen/items/cart");
     await startEditing(page);
     const rows = page.locator(".screen-items-table tbody tr[data-grid-row]");
-    expect(await rows.count()).toBeGreaterThanOrEqual(4);
+    await expect(rows.nth(3)).toBeVisible({ timeout: 15000 }); // 4 行以上あること。読み込みを待つ (count は待たない。#1627)
     const label = (i: number) => rows.nth(i).locator('input[placeholder="例: メールアドレス"]');
 
     await label(0).fill("項目1");
