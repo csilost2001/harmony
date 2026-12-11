@@ -399,13 +399,22 @@ describe.each(["nestjs-nextjs", "nestjs-nextjs-split", "nestjs-thymeleaf", "spri
         expect(ports.length).toBeGreaterThan(0);
         for (const p of ports) expect(p.host_ip).toBe("127.0.0.1");
         // #1637: 画面 (Next.js) の -H は ${WEB_HOST:-0.0.0.0} の展開で 0.0.0.0 になる。Spring Boot は SERVER_ADDRESS=0.0.0.0
+        // web のサービスがある組み合わせ (nestjs-nextjs・nestjs-nextjs-split) は、command が必ずある (無いと黙って通さない)
         const web = config.services.web;
-        if (web?.command) {
-          const i = web.command.indexOf("-H");
-          expect(i, web.command.join(" ")).toBeGreaterThan(-1);
-          expect(web.command[i + 1]).toBe("0.0.0.0");
+        expect(web !== undefined, "web のサービスの有無").toBe(combo === "nestjs-nextjs" || combo === "nestjs-nextjs-split");
+        if (web) {
+          expect(web.command, "web の command").toBeDefined();
+          const i = web.command!.indexOf("-H");
+          expect(i, web.command!.join(" ")).toBeGreaterThan(-1);
+          expect(web.command![i + 1]).toBe("0.0.0.0");
         }
         if (combo.startsWith("spring-")) expect(config.services.app.environment?.SERVER_ADDRESS).toBe("0.0.0.0");
+        // .env.example の例のとおり、IPv6 の公開の口は [...] で書ける (PUBLISH_HOST=[::1] → host_ip ::1)
+        const v6 = spawnSync("docker", ["compose", "-f", "docker-compose.yml", "config", "--format", "json"], { cwd: dir, encoding: "utf8", env: { ...env, PUBLISH_HOST: "[::1]" } });
+        expect(v6.status, v6.stderr).toBe(0);
+        const v6ports = Object.values((JSON.parse(v6.stdout) as typeof config).services).flatMap((s) => s.ports ?? []);
+        expect(v6ports.length).toBeGreaterThan(0);
+        for (const p of v6ports) expect(p.host_ip).toBe("::1");
         if (hasDb) expect(ok.stdout).toContain("s3cretvalue");
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
