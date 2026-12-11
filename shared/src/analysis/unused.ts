@@ -15,8 +15,8 @@ export interface UnusedItem {
   ref?: DocIssueRef;
 }
 
-/** 参照の形 (パス) が決まっていて、使われているかどうかを決められる汎用定義の種類 */
-const PATH_REFERENCED_GENERIC = new Set(["component-definition", "exception-type", "global"]);
+/** 参照の形 (パス・SQL の中の呼び出し) が決まっていて、使われているかどうかを決められる汎用定義の種類 (db-function は、処理フローの SQL と別の関数の本体からの呼び出しで決める。graph.ts) */
+const PATH_REFERENCED_GENERIC = new Set(["component-definition", "exception-type", "global", "db-function"]);
 
 const REF_KIND: Partial<Record<NodeKind, DocIssueRef["kind"]>> = { screen: "screen", table: "table", processFlow: "processFlow", businessFlow: "businessFlow", report: "report" };
 

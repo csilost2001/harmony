@@ -95,6 +95,10 @@ CREATE SEQUENCE seq_order_number START 1 INCREMENT 1;
 - 版の SQL は、前の版の形と、今の表の定義の差から書く。列の改名は `RENAME COLUMN` (削除 + 追加にすると値が消える)。行がある表への NOT NULL の列は「NULL 可で足す → 埋める → NOT NULL」。値を移すときは「作る → 写す → 消す」の順。消える値があるときは、利用者に確かめる
 - 行を入れた DB (1 つ前の版まで当てたもの) に新しい版を当てて、値が残る・移ることを確かめる
 
+## DB の関数 (db-function)
+
+汎用定義 `db-function` (PostgreSQL だけが対象) があれば、`npm run export:db-functions -- <workspace> --out <絶対パス>/.tmp/db-functions.sql` (Harmony のリポジトリの命令) で書き出した `CREATE OR REPLACE FUNCTION` を、**表を作る版より後**の版 `V<次の番号>__db_functions.sql` に写す。直したときは、次の版に直した関数だけを足す。繰り返しの版 `R__db_functions.sql` (中身が変わると流し直される) にしてもよい。返りの型・引数の名前を変えるときは、先に `DROP FUNCTION IF EXISTS <名前>(<前の引数の型>, …);`。DB が PostgreSQL でなければ作らず、報告に書く。
+
 ## 初期データ (seed-data)
 
 値は `npm run export:seed -- <workspace> --format sql` (Harmony のリポジトリの命令。行のキーを物理名にそろえ、無いテーブル・カラムがあれば失敗する) を元にし、打ち直さない。何度流しても同じになる形 (PostgreSQL は `INSERT … ON CONFLICT DO NOTHING`、MySQL は `INSERT … ON DUPLICATE KEY UPDATE <列> = <列>`。`INSERT IGNORE` は重複以外の誤りも警告にしてしまうので使わない。`export:seed` は識別子を `"…"` で囲むので、MySQL はバッククォートに直すか `ANSI_QUOTES` にする。一意の制約が無い表は `WHERE NOT EXISTS`) に直して、版 `V<次の番号>__seed_<table>.sql` にする。参照される表が先。あとで値を変えるときは、次の版で書く。この手順は、まだ見本で確かめていない (生成の報告に書く)。

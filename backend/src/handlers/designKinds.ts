@@ -1,7 +1,7 @@
 /**
  * 画面・処理フロー・テーブル・業務フロー・帳票・ページレイアウト以外の設計を、AI が読み書きする MCP tool handler。
  *
- * - designer__list_designs / get_design / save_design / delete_design   シーケンス・ビュー・ビュー定義・汎用定義 (メッセージ・ドメイン型 など 21 種)
+ * - designer__list_designs / get_design / save_design / delete_design   シーケンス・ビュー・ビュー定義・汎用定義 (メッセージ・ドメイン型 など 22 種)
  * - designer__get_conventions / save_conventions                       規約 (conventions.json。ロール・権限・上限値・正規表現・DB 規約など)。get は絞り込み・検索・区切りができる
  * - designer__update_convention_entries                                規約を 1 件ずつ追加・変更・削除する (まとめて渡せる。既定は予行。apply: true で書く) (#1624)
  * - designer__import_ddl / import_openapi                             DDL (CREATE TABLE) からテーブルを、OpenAPI から処理フローの雛形を作る (既定は予行。apply: true で保存)

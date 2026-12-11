@@ -617,9 +617,9 @@
       "kind": "generic-definition",
       "uri": "harmony://schema/generic-definition",
       "title": "Generic Definition (v3 汎用設計定義 親 schema)",
-      "description": "Layer 2 Generic Definition Catalog の 21 kind 共通メタモデル (#1499 で 17 → 21 kind。状態遷移・初期データ・要件・ジョブ) (#1263 Phase X2 / RFC #1254 件 3.7 で 8 → 14 ki…",
+      "description": "Layer 2 Generic Definition Catalog の 22 kind 共通メタモデル (#1687 で 21 → 22 kind。DB の関数) (#1499 で 17 → 21 kind。状態遷移・初期データ・要件・ジョブ) (#1263 Phase X2…",
       "rootRef": "#/$defs/GenericDefinition",
-      "defCount": 12,
+      "defCount": 13,
       "defs": [
         {
           "name": "GenericDefinition",
@@ -630,6 +630,14 @@
             "purpose",
             "responsibilities",
             "targets"
+          ]
+        },
+        {
+          "name": "GenericDbFunctionParam",
+          "description": "",
+          "required": [
+            "name",
+            "type"
           ]
         },
         {
@@ -673,8 +681,8 @@
         },
         {
           "name": "GenericDefinitionKind",
-          "description": "Generic Definition Catalog の 21 kind (#1254 件 3.7 / #1263 Phase X2 で 14 種 / #1303 で 14→17 種に拡張、#1310 で global 追加、#1436 で ui-fragment 廃止後 17…",
-          "enum": 21
+          "description": "Generic Definition Catalog の 22 kind (#1687 で db-function = DB の関数を追加。#1254 件 3.7 / #1263 Phase X2 で 14 種 / #1303 で 14→17 種に拡張、#1310 で glob…",
+          "enum": 22
         },
         {
           "name": "GenericDefinitionName",
@@ -2060,6 +2068,14 @@
       "kind": "generic-definitions/data-contract",
       "title": "Data Contract (v3 generic-definition kind: data-contract)",
       "description": "Generic Definition Catalog の data-contract kind 固有 schema。",
+      "defCount": 0,
+      "defs": []
+    },
+    {
+      "file": "schemas/v3/generic-definitions/db-function.v3.schema.json",
+      "kind": "generic-definitions/db-function",
+      "title": "DB Function (v3 generic-definition kind: db-function)",
+      "description": "Generic Definition Catalog の db-function kind 固有 schema (#1687)。",
       "defCount": 0,
       "defs": []
     },

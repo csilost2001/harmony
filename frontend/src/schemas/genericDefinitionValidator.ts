@@ -46,6 +46,8 @@ import stateMachineSchema from "../../../schemas/v3/generic-definitions/state-ma
 import seedDataSchema from "../../../schemas/v3/generic-definitions/seed-data.v3.schema.json";
 import requirementSchema from "../../../schemas/v3/generic-definitions/requirement.v3.schema.json";
 import jobDefinitionSchema from "../../../schemas/v3/generic-definitions/job-definition.v3.schema.json";
+// #1687 — DB の関数
+import dbFunctionSchema from "../../../schemas/v3/generic-definitions/db-function.v3.schema.json";
 
 export interface GenericDefinitionIssue {
   kind: GenericDefinitionKind;
@@ -82,6 +84,8 @@ const KIND_SCHEMAS: Partial<Record<GenericDefinitionKind, object>> = {
   "seed-data": seedDataSchema as object,
   requirement: requirementSchema as object,
   "job-definition": jobDefinitionSchema as object,
+  // #1687
+  "db-function": dbFunctionSchema as object,
 };
 
 type ValidateFn = ReturnType<InstanceType<typeof Ajv2020>["compile"]>;

@@ -10,6 +10,7 @@ import type { DesignDocInput } from "../designDocument.js";
 import type { FlowStep } from "../flowStructure.js";
 import { parseSource } from "../report.js";
 import { walkLayout } from "../screenLayout.js";
+import { collectDbFunctionCalls, dbFunctionDefinitions, matchDbFunctions } from "./dbFunctionCalls.js";
 import { bindingColumnRef, convRefs, forEachStep, genericDefinitionRefs, jsonText, nodeKey } from "./common.js";
 
 export type NodeKind = "screen" | "processFlow" | "table" | "businessFlow" | "report" | "component" | "message" | "regex" | "limit" | "genericDefinition";
@@ -138,7 +139,7 @@ export function buildDesignGraph(input: DesignDocInput): DesignGraph {
     }
   }
 
-  // 汎用定義 (状態遷移・初期データ・要件・ジョブ) から、テーブル・処理フローへ
+  // 汎用定義 (状態遷移・初期データ・要件・ジョブ) から、テーブル・処理フローへ。DB の関数への呼び出しは、下の「DB の関数」の節
   for (const g of input.genericDefinitions ?? []) {
     const me = nodeKey("genericDefinition", `${g.kind}/${g.name}`);
     const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -160,6 +161,15 @@ export function buildDesignGraph(input: DesignDocInput): DesignGraph {
         const pid = str((t as { processFlowId?: unknown })?.processFlowId);
         if (pid) link(me, nodeKey("processFlow", pid), `遷移「${str((t as { trigger?: unknown }).trigger)}」を起こす処理`);
       }
+    }
+  }
+
+  // DB の関数 (#1687): SQL から呼ぶ処理フロー・本体から呼ぶ別の関数 → その関数 (呼ばれていれば、未使用ではない。自分自身の再帰は数えない)
+  const dbFns = dbFunctionDefinitions(input);
+  if (dbFns.length) {
+    for (const { caller, call } of collectDbFunctionCalls(input)) {
+      const from = caller.kind === "flow" ? nodeKey("processFlow", caller.flowId) : nodeKey("genericDefinition", `db-function/${caller.name}`);
+      for (const d of matchDbFunctions(dbFns, call)) link(from, nodeKey("genericDefinition", `db-function/${d.name}`), caller.kind === "flow" ? `DB の関数「${d.name}」を SQL から呼ぶ` : `DB の関数「${d.name}」を本体から呼ぶ`);
     }
   }
 

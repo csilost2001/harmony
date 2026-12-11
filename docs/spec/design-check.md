@@ -39,6 +39,7 @@ category: design
 - **共通処理と取引 (#1686。`shared/src/analysis/transactionChecks.ts`)**: アクションが `transaction: "mandatory"` (取引の中でだけ呼ばれる処理) の共通処理を、`commonProcess` で取引の外から呼んでいる (**エラー**。取引の中 = `transactionScope` の `steps[]` の中、または呼び元のアクション自身も `mandatory`)。取引の中で呼ぶ共通処理 (さらに呼ぶ先もたどる) が `externalSystem` を含む (**警告**。呼ぶ先の `onCommit`・`onRollback` の中と `fireAndForget: true` は除く)。仕様: [process-flow-transaction.md](process-flow-transaction.md) §2.2
 - **共通処理の呼び出しの契約**: `commonProcess` の `argumentMapping` が、呼び先の入力に無い名前を渡していないか、呼び先のアクションが 1 つのとき必須の入力 (既定値なし) に渡しているか
 - **状態遷移・初期データ・非機能要件・ジョブ** (`shared/src/analysis/genericChecks.ts`): 最初の状態が 1 つ・たどり着けない状態・行き止まり・初期データのカラム / 必須 / 型 / 長さ / 主キーの重複・cron の形 など。項目の一覧は [generic-definition-layer.md](generic-definition-layer.md) §4.2.1
+- **DB の関数 (#1687。`shared/src/analysis/genericChecks.ts`)**: 処理フローの dbAccess の SQL (と別の関数の本体) の中の `名前(…)` のうち、名前が db-function と一致するものの引数の数が定義と違う (**エラー**)、同じ名前の db-function が 2 つ (**エラー**。オーバーロードは、いまは許さない)、本体が空・引数の名前の重複 (警告)。定義に無い名前 (組み込みの関数) は知らせない。どこからも呼ばれない関数は、設計の分析の「未使用」に出る。詳細: [generic-definition-layer.md](generic-definition-layer.md) §4.2.2
 - **結果の形 (`outputBinding.shape`)**: 一覧と宣言した変数を項目名で読む・1 件と宣言した変数を添字や `.map` で読む食い違い
 - **スキーマ違反** (警告): 画面・テーブル・処理フローに加え、シーケンス・DB ビュー・ビュー定義・ページレイアウト・業務フロー・帳票・汎用定義も検査する (#1638)。工程は、その**種類 (kind) の定義に対してだけ**検査し直した違反を出す (工程は 26 種類の oneOf で、そのまま検査すると 1 つの項目の不足で 100 件以上並ぶ)。種類の綴り間違いは kind の違反 1 件
 - 画面・テーブル・業務フロー・帳票・権限・CRUD・SQL の重複 など (各仕様書)

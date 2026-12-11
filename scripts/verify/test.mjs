@@ -724,6 +724,35 @@ group("export-test-viewpoints", () => {
 });
 
 // ─────────────────────────────────────────────────────────────
+// export-db-functions.mjs (DB の関数の書き出し。#1687)
+// ─────────────────────────────────────────────────────────────
+group("export-db-functions", () => {
+  const repo = resolve(__dirname, "../..");
+  const tmp = mkdtempSync(join(tmpdir(), "db-functions-"));
+  try {
+    cpSync(join(repo, "examples/retail"), join(tmp, "ws"), { recursive: true });
+    const dirOf = join(tmp, "ws/harmony/generic-definitions/db-function");
+    mkdirSync(dirOf, { recursive: true });
+    const def = (name, extra = {}) => ({ kind: "db-function", name, purpose: "試験用", responsibilities: ["試験"], targets: ["backend"], returns: "integer", body: ["SELECT 1"], ...extra });
+    const put = (d) => writeFileSync(join(dirOf, `${d.name}.json`), JSON.stringify(d));
+    const run = (...args) => spawnSync("node", ["scripts/export-db-functions.mjs", join(tmp, "ws"), ...args], { cwd: repo, encoding: "utf8" });
+    assert("関数が無ければ、空の出力 (終了コード 0)", run().status === 0 && run().stdout === "");
+    put(def("b_fn", { params: [{ name: "p_id", type: "integer" }], volatility: "stable" }));
+    put(def("a_fn", { language: "plpgsql", body: "BEGIN RETURN $$x$$::integer; END" }));
+    const r = run();
+    assert("名前の順に CREATE OR REPLACE FUNCTION を書き出す", r.status === 0 && r.stdout.indexOf("a_fn(") >= 0 && r.stdout.indexOf("a_fn(") < r.stdout.indexOf("b_fn("), r.stderr);
+    assert("引数・印・言語が載り、本体の $$ とぶつからない区切りになる", r.stdout.includes("FUNCTION b_fn(p_id integer) RETURNS integer LANGUAGE sql STABLE AS $$") && r.stdout.includes("LANGUAGE plpgsql VOLATILE AS $fn$"));
+    assert("--name で絞れる", run("--name", "b_fn").stdout.includes("b_fn(") && !run("--name", "b_fn").stdout.includes("a_fn("));
+    const out = join(tmp, "fn.sql");
+    assert("--out でファイルに書く", run("--out", out).status === 0 && readFileSync(out, "utf8") === r.stdout);
+    put(def("bad_fn", { returns: "integer; DROP TABLE t" }));
+    const bad = run();
+    assert("書き出せない関数があれば、理由を出して終了コード 1 (何も書かない)", bad.status === 1 && bad.stdout === "" && bad.stderr.includes("bad_fn") && bad.stderr.includes("返りの型"), bad.stderr);
+    assert("引数なしは終了コード 2", spawnSync("node", ["scripts/export-db-functions.mjs"], { cwd: repo, encoding: "utf8" }).status === 2);
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// ─────────────────────────────────────────────────────────────
 // export-design-doc.mjs + document-template.json (CLI の設計書にも、体裁・改訂履歴が効く)
 // ─────────────────────────────────────────────────────────────
 group("export-design-doc (体裁・改訂履歴)", () => {

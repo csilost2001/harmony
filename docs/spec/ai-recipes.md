@@ -82,13 +82,14 @@ Prompt `review-flow`。指摘は `add_review_findings` (位置つきのコメン
 
 ## 8.5 状態遷移・初期データ・要件・ジョブを設計する
 
-汎用定義の `state-machine` `seed-data` `requirement` `job-definition` ([generic-definition-layer.md](generic-definition-layer.md) §4.2.1)。`list_designs` / `get_design` / `save_design` (kind=`genericDefinition`、`definitionKind` に種類) で読み書きする。
+汎用定義の `state-machine` `seed-data` `requirement` `job-definition` ([generic-definition-layer.md](generic-definition-layer.md) §4.2.1) と、DB の関数 `db-function` (§4.2.2。処理フローの SQL が呼ぶ PostgreSQL の関数。書き出しは `npm run export:db-functions`)。`list_designs` / `get_design` / `save_design` (kind=`genericDefinition`、`definitionKind` に種類) で読み書きする。
 
 1. 状態遷移: 状態を持つテーブルのカラムを確かめる (`get_table`)。`states` (最初を 1 つ・終わりを `final`) → `transitions` (契機・条件・遷移を起こす処理フローの id) の順に書く。`stateColumn` で、状態を入れるカラムを示す。コードの値 (`pending` など) を、状態の名前にそろえる
 2. 初期データ: `tableId` と `rows` (キーはカラムの id か物理名)。必須のカラム (NOT NULL で既定値なし) を欠かさない。主キーを重複させない。書き出しは `npm run export:seed`
 3. 非機能要件: `measure` (測るもの・比べ方・目標値・単位)。対象の処理フローには、SLA の宣言も書く (`check_design` が知らせる)
 4. ジョブ: `schedule` (cron は 5 つの欄) と、実行する `processFlowId`。失敗しうる処理は `retry` も。別の処理フローを呼ぶジョブどうしでも同時に動かしたくない (同じ表の状態を変えるなど) ときは、それぞれに同じ `exclusionGroup` (英数字と `_` `.` `-`) を付ける
-5. `check_design` で、状態の行き止まり・たどり着けない状態・初期データの型の食い違いなどを 0 件にする
+5. DB の関数 (`db-function`): `name` (小文字の英数字と `_`)・`params` (名前と型)・`returns`・`body` (長い SQL は行の配列で)。同じ名前を 2 つ作らない。処理フローの SQL の呼び出しは、引数の数が `params` と合うこと (`check_design` が見る)
+6. `check_design` で、状態の行き止まり・たどり着けない状態・初期データの型の食い違いなどを 0 件にする
 
 ## 9. 詰まったとき
 

@@ -242,6 +242,10 @@ export function GenericDefinitionListView() {
       setAddError("名前は英数字・アンダースコアで始まる必要があります (例: OrderForm)");
       return;
     }
+    if (kind === "db-function" && !/^[a-z][a-z0-9_]*$/.test(addName.trim())) {
+      setAddError("DB の関数の名前は、小文字の英数字と _ で、英字から始めてください (例: get_stock)");
+      return;
+    }
     if (addName.length > 64) {
       setAddError("名前は 64 文字以内にしてください");
       return;

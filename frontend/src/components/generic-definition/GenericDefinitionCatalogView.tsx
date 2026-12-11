@@ -33,6 +33,7 @@ const KIND_ICONS: Record<GenericDefinitionKind, string> = {
   "seed-data": "bi-database-add",
   requirement: "bi-speedometer2",
   "job-definition": "bi-clock-history",
+  "db-function": "bi-braces",
 };
 
 const KIND_DESCRIPTIONS: Record<GenericDefinitionKind, string> = {
@@ -57,6 +58,7 @@ const KIND_DESCRIPTIONS: Record<GenericDefinitionKind, string> = {
   "seed-data": "テーブルに最初から入れておく行 (マスタ・初期値) を定義します",
   requirement: "非機能要件 (性能・可用性) の目標値を、対象の処理フローと結びつけて定義します",
   "job-definition": "定期・出来事を契機に動く処理 (実行の時刻・再実行の方針) を定義します",
+  "db-function": "DB の関数 (引数・返りの型・本体の SQL) を定義します。処理フローの SQL から呼ぶ (PostgreSQL)",
 };
 
 export function GenericDefinitionCatalogView() {
@@ -90,7 +92,7 @@ export function GenericDefinitionCatalogView() {
     <div style={{ padding: "24px" }}>
       <h2 style={{ marginBottom: "8px", fontSize: "1.3rem" }}>汎用定義カタログ</h2>
       <p style={{ color: "var(--hm-fg-2)", marginBottom: "24px", fontSize: "0.9rem" }}>
-        Generic Definition Catalog — データ契約・ドメイン型・例外型・状態遷移・初期データなど 21 種類の汎用設計定義を管理します。
+        Generic Definition Catalog — データ契約・ドメイン型・例外型・状態遷移・初期データなど 22 種類の汎用設計定義を管理します。
       </p>
       <div style={{
         display: "grid",

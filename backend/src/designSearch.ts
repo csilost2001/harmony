@@ -33,7 +33,7 @@ export function normalizeForSearch(s: string): string {
 const TEXT_KEYS = new Set([
   "name", "label", "description", "comment", "physicalName", "conditions", "title", "path", "message", "note", "text", "purpose",
   "condition", "expression", "sql", "defaultValue", "placeholder", "helperText",
-  "trigger", "guard", "guardExpression", "metric",
+  "trigger", "guard", "guardExpression", "metric", "body",
 ]);
 /** 配列の見出し (「カラム order_id」のように、どの要素かを示す) */
 const ARRAY_LABELS: Record<string, string> = {
@@ -46,7 +46,7 @@ const MAX_MATCHES_PER_ENTITY = 3;
 export const GENERIC_DEFINITION_KINDS = [
   "data-contract", "domain-type", "exception-type", "application-rule", "validation-rule", "ui-behavior", "runtime-policy",
   "component-definition", "constants", "message", "domain-event", "log-event", "log-config", "dialog", "message-area", "options", "global",
-  "state-machine", "seed-data", "requirement", "job-definition",
+  "state-machine", "seed-data", "requirement", "job-definition", "db-function",
 ] as const;
 
 interface SecondaryTarget { kind: SearchKind; id: string; name: string; entity: unknown }
@@ -94,7 +94,7 @@ function scan(entity: unknown, tokens: string[]): SearchMatch[] {
     for (const [k, x] of Object.entries(v)) {
       if (out.length >= MAX_MATCHES_PER_ENTITY) return;
       // sql・naturalQuery・expression は行の配列でも書ける。つないだ 1 つの文字列として探す (#1686)
-      const text = typeof x === "string" ? x : MULTILINE_TEXT_KEYS.has(k) && Array.isArray(x) ? textOf(x) : undefined;
+      const text = typeof x === "string" ? x : (MULTILINE_TEXT_KEYS.has(k) || k === "body") && Array.isArray(x) ? textOf(x) : undefined;
       if (text !== undefined) {
         if (!TEXT_KEYS.has(k) || !text) continue;
         if (!where && k === "name") continue; // 設計そのものの名前は、名前検索の側で拾う

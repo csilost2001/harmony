@@ -2,7 +2,7 @@
  * Generic Definition Catalog 型定義 (v3 schema 準拠)
  *
  * schema: schemas/v3/generic-definition.v3.schema.json
- * 21 kind (#1254 件 3.7 / #1263 Phase X2 / #1303 / #1310 / #1436 で ui-fragment 廃止 / #1499 で 状態遷移・初期データ・要件・ジョブ):
+ * 22 kind (#1687 で db-function を足した。#1254 件 3.7 / #1263 Phase X2 / #1303 / #1310 / #1436 で ui-fragment 廃止 / #1499 で 状態遷移・初期データ・要件・ジョブ):
  *   既存 7: data-contract / domain-type / exception-type / application-rule /
  *            ui-behavior / runtime-policy / component-definition
  *   新規 6: validation-rule / constants / message / domain-event / log-event / log-config
@@ -34,7 +34,8 @@ export type GenericDefinitionKind =
   | "state-machine"
   | "seed-data"
   | "requirement"
-  | "job-definition";
+  | "job-definition"
+  | "db-function";
 
 export type GenericDefinitionTarget = "backend" | "frontend" | "shared" | "runtime";
 
@@ -121,6 +122,13 @@ export interface GenericStreamEvent {
   processFlowId: string;
 }
 
+/** DB の関数の引数 (db-function) */
+export interface GenericDbFunctionParam {
+  name: string;
+  /** SQL の型の文字列 (integer・text・numeric(10,2) など) */
+  type: string;
+}
+
 /** ジョブの再実行の方針 (job-definition) */
 export interface GenericRetry {
   maxAttempts: number;
@@ -156,6 +164,15 @@ export interface GenericDefinition {
   retry?: GenericRetry;
   /** job-definition: 同時に動かさない組の名前 (#1645)。同じ名前のジョブは 1 つずつ動く */
   exclusionGroup?: string;
+  /** 説明 (db-function) */
+  description?: string;
+  /** db-function (#1687): 引数・返りの型・印・言語・本体。対象は PostgreSQL だけ */
+  params?: GenericDbFunctionParam[];
+  returns?: string;
+  volatility?: "immutable" | "stable" | "volatile";
+  language?: "sql" | "plpgsql";
+  /** 本体の SQL。文字列 1 つか行の配列 (読むときは textOf) */
+  body?: string | string[];
 }
 
 export interface DataContractDefinition extends GenericDefinition {
@@ -188,6 +205,7 @@ export const GENERIC_DEFINITION_KINDS: GenericDefinitionKind[] = [
   "seed-data",
   "requirement",
   "job-definition",
+  "db-function",
 ];
 
 export const GENERIC_DEFINITION_KIND_LABELS: Record<GenericDefinitionKind, string> = {
@@ -212,6 +230,7 @@ export const GENERIC_DEFINITION_KIND_LABELS: Record<GenericDefinitionKind, strin
   "seed-data": "初期データ",
   requirement: "非機能要件",
   "job-definition": "ジョブ",
+  "db-function": "DB の関数",
 };
 
 export const GENERIC_DEFINITION_TARGETS: GenericDefinitionTarget[] = [

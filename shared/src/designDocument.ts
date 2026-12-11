@@ -31,6 +31,7 @@ import { stateMachineToMermaid } from "./diagrams.js";
 import { checkIntegrity } from "./analysis/integrity.js";
 import { checkDesignLint } from "./analysis/designLint.js";
 import { checkGenericDefinitions } from "./analysis/genericChecks.js";
+import { textOrEmpty } from "./multilineText.js";
 import { checkKanbans } from "./kanbanGen.js";
 import { namingIssues } from "./analysis/naming.js";
 import { deriveOperationMatrix } from "./analysis/accessOps.js";
@@ -860,6 +861,26 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
           const rt = isPlainObject(g.retry) ? (g.retry as Record<string, unknown>) : {};
           return [esc(g.name), esc(`${kindLabel2[s(sc.kind)] ?? s(sc.kind)}${s(sc.expression) ? ` ${s(sc.expression)}` : ""}${s(sc.systemRef) || s(sc.path) ? ` ${s(sc.systemRef)}${s(sc.path)}` : ""}${Array.isArray(sc.events) && sc.events.length ? ` (出来事 ${sc.events.length} 件)` : ""}${s(sc.timezone) ? ` (${s(sc.timezone)})` : ""}`), flowLink2(s(g.processFlowId)), rt.maxAttempts ? esc(`最大 ${s(rt.maxAttempts)} 回${s(rt.backoff) && s(rt.backoff) !== "none" ? `・${s(rt.backoff) === "fixed" ? "一定" : "だんだん長く"}` : ""}`) : "", ...(hasGroup ? [esc(s(g.exclusionGroup))] : []), esc(s(g.purpose))];
         })));
+      }
+      chap += 1;
+    }
+  }
+
+  // DB の関数 (汎用定義 db-function。あるときだけ。#1687)
+  {
+    const fns = (input.genericDefinitions ?? []).filter((g) => g.kind === "db-function").sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    if (fns.length) {
+      toc.push({ id: "db-functions", title: "DB の関数", level: 1 });
+      out.push(`<section class="hd-section hd-level-1" id="db-functions"><h2 class="hd-title"><span class="hd-chapter">${chap}</span>DB の関数</h2>
+        <p class="hd-desc">処理フローの SQL が呼ぶ、DB の関数 (PostgreSQL) の定義です。移行には、<code>npm run export:db-functions</code> が書き出す CREATE OR REPLACE FUNCTION を入れます。</p></section>`);
+      const str = (v: unknown): string => (typeof v === "string" ? v : "");
+      for (const g of fns) {
+        const params = (Array.isArray(g.params) ? g.params : []).filter(isPlainObject).map((p) => `${str((p as Record<string, unknown>).name)} ${str((p as Record<string, unknown>).type)}`.trim());
+        sec(anchor("db-function", g.name), `DB の関数: ${g.name}`, 2, `
+          ${g.purpose ? `<p class="hd-desc">${prose(str(g.purpose))}</p>` : ""}
+          ${str(g.description) ? `<p class="hd-desc">${prose(str(g.description))}</p>` : ""}
+          ${infoGrid([["引数", params.length ? params.map((x) => `<code>${esc(x)}</code>`).join("、") : "なし"], ["返りの型", `<code>${esc(str(g.returns))}</code>`], ["印", esc(str(g.volatility) || "volatile")], ["言語", esc(str(g.language) || "sql")]])}
+          <pre class="hd-code">${esc(textOrEmpty(g.body))}</pre>`);
       }
       chap += 1;
     }
