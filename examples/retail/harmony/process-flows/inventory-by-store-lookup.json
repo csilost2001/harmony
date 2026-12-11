@@ -269,7 +269,7 @@
                   "kind": "return",
                   "description": "404 商品なし を返す。",
                   "responseId": "404-product-not-found",
-                  "bodyExpression": "{ code: 'PRODUCT_NOT_FOUND', message: @conv.msg.productNotFound.replace('{productCode}', @inputs.productCode) }"
+                  "bodyExpression": "{ code: 'PRODUCT_NOT_FOUND', message: @conv.msg.productNotFound(productCode=@inputs.productCode) }"
                 }
               ]
             }

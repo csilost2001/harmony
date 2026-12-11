@@ -81,6 +81,14 @@ describe("analyzeExpression: 正しい式を、間違いと指摘しない", () 
     ok("/abc/.test(@a.b)");
     ok("@a.b && /^[0-9]+$/.test(@a.b)");
   });
+  it("メッセージの名前つき引数 (@conv.msg.<key>(name=式)) の「=」は、代入とみなさない (#1623)", () => {
+    ok("@conv.msg.stockShortage(productName=@row.name, available=@row.available, requested=@row.requested)");
+    ok("@rows.length > 0 ? @conv.msg.stockShortage(productName=@rows[0].productName, available=Math.floor(@a), requested=@b) : @conv.msg.stockShortageUnknown");
+    ok("@msg.orderConfirmed(orderNumber=@var.action.newOrderNumber)");
+    // メッセージ以外の呼び出しの「=」・引数の中の比較の書き間違いは、これまでどおり指摘する
+    expect(analyzeExpression("Math.max(a=1, 2)")).toHaveLength(1);
+    expect(analyzeExpression("@conv.msg.x(n=@a = 1)")).toHaveLength(1);
+  });
   it("日本語の語を含む自由記述の条件は、検査しない", () => {
     ok("在庫数 < 注文数");
     ok("在庫が不足していて (要確認");

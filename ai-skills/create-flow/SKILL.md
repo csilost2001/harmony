@@ -451,7 +451,7 @@ SELECT 'ORD-' || EXTRACT(YEAR FROM CURRENT_DATE)::text || '-' || LPAD(nextval('s
 
 ### Rule 29: 単一 `dbAccess.sql` への複数文 SQL 詰め込み禁止 (#740 / retail 落とし穴 23)
 
-- `"sql": "DELETE FROM cart_items WHERE ...; UPDATE carts SET status = 'ordered' WHERE ..."` のように セミコロン区切りで 2 文を 1 step の sql に書かない
+- `"sql": "DELETE FROM reservation_items WHERE ...; UPDATE reservations SET status = 'cancelled' WHERE ..."` のように セミコロン区切りで 2 文を 1 step の sql に書かない
 - PostgreSQL は許容するが多くの ORM / DB ライブラリが **単一文しか実行しない** ため、2 文目が silent skip されるリスク
 - 正しい形: 1 step = 1 SQL 文。複数操作は step を分ける (`step-04-a` で DELETE、`step-04-b` で UPDATE)
 

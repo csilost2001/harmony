@@ -133,9 +133,28 @@ export function analyzeExpression(value: string): ReferenceHint[] {
 
   // 演算子の並び: 演算子の直後に値が無い・演算子が続く・式の先頭 / 末尾の二項演算子
   const operandBefore = (i: number) => i > 0 && ["str", "num", "ref", "ident", "close"].includes(tokens[i - 1].kind);
+  // メッセージの名前つき引数 (`@conv.msg.<key>(name=式, …)`、process-flow-prefix-system.md §4.1) の「=」は代入ではない。
+  // 「(」か「,」のあとの名前に続く「=」で、いちばん内側の開き括弧が @conv.msg / @msg の参照の呼び出しのもの
+  const isNamedMessageArg = (i: number): boolean => {
+    if (tokens[i - 1]?.kind !== "ident") return false;
+    const prev = tokens[i - 2];
+    if (!prev || !((prev.kind === "open" && prev.text === "(") || (prev.kind === "punct" && prev.text === ","))) return false;
+    let depth = 0;
+    for (let j = i - 2; j >= 0; j--) {
+      const tj = tokens[j];
+      if (tj.kind === "close") depth++;
+      else if (tj.kind === "open") {
+        if (depth > 0) { depth--; continue; }
+        const callee = tokens[j - 1];
+        return tj.text === "(" && callee?.kind === "ref" && /^@(?:conv\.msg|msg)\./.test(callee.text);
+      }
+    }
+    return false;
+  };
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (t.kind !== "op") continue;
+    if (t.text === "=" && isNamedMessageArg(i)) continue;
     if (t.text === "=") { hints.push({ message: "「=」は代入です。等しいかを調べるときは「===」(または「==」) を使います" }); break; }
     if (!BINARY.has(t.text)) continue;
     if (!operandBefore(i)) { hints.push({ message: `演算子 ${t.text} の前に値がありません` }); break; }
