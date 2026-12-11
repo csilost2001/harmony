@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/generic-definitions/db-function.v3.schema.json",
+  "title": "DB Function (v3 generic-definition kind: db-function)",
+  "description": "Generic Definition Catalog の db-function kind 固有 schema (#1687)。DB の関数 (PostgreSQL のストアドの関数。複数の処理の SQL が同じ判断を使うときの置き場) を定義する。name は DB の識別子 (小文字の英数字と _) で、returns が必須。params (名前と型)・volatility・language・body (行の配列も可)・description は任意 (本体が空なら check_design が warning)。検査: 処理フローの SQL の中の呼び出しの引数の数・同じ名前の関数・本体が空・どこからも呼ばれない関数 (check_design / 設計の分析の未使用)。書き出し: npm run export:db-functions。仕様: docs/spec/generic-definition-layer.md §4.2.2。",
+  "type": "object",
+  "allOf": [
+    { "$ref": "../generic-definition.v3.schema.json" },
+    { "required": ["returns"] }
+  ],
+  "properties": {
+    "kind": { "const": "db-function" },
+    "name": { "type": "string", "pattern": "^(?!(?:all|analyse|analyze|and|any|array|as|asc|asymmetric|between|bigint|bit|boolean|both|by|case|cast|char|character|check|coalesce|collate|column|conflict|constraint|create|current_catalog|current_date|current_role|current_time|current_timestamp|current_user|dec|decimal|default|deferrable|delete|desc|distinct|do|else|end|except|exists|extract|false|fetch|float|for|foreign|from|grant|greatest|group|grouping|having|if|ilike|in|initially|inout|insert|int|integer|intersect|interval|into|is|join|json|json_array|json_arrayagg|json_exists|json_object|json_objectagg|json_query|json_scalar|json_serialize|json_table|json_value|lateral|leading|least|like|limit|localtime|localtimestamp|materialized|merge_action|national|nchar|none|normalize|not|null|nullif|numeric|offset|on|only|or|order|out|over|overlay|placing|position|precision|primary|real|references|return|returning|returns|row|select|session_user|set|setof|similar|smallint|some|substring|symmetric|system_user|table|then|time|timestamp|to|trailing|treat|trim|true|union|unique|update|user|using|values|varchar|variadic|when|where|window|with|xmlattributes|xmlconcat|xmlelement|xmlexists|xmlforest|xmlnamespaces|xmlparse|xmlpi|xmlroot|xmlserialize|xmltable)$)[a-z][a-z0-9_]{0,62}$", "maxLength": 63, "description": "関数の名前 (DB の識別子。小文字の英数字と _、英字で始まる。63 文字まで。PostgreSQL の予約語 (select・user・position など) と、SQL の中の呼び出しとして読めない語 (update・insert・join・like など) は使えない)。ファイル名と一致させる。" }
+  }
+}

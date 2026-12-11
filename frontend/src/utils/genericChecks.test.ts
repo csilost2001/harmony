@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkGenericDefinitions, checkIntegrity, type DesignDocInput } from "@harmony/shared";
+import { checkGenericDefinitions, checkIntegrity, dbFunctionProblems, DB_FUNCTION_NAME_SCHEMA_PATTERN, DB_FUNCTION_PARAM_NAME_SCHEMA_PATTERN, DB_FUNCTION_PARAM_TYPE_PATTERN, DB_FUNCTION_RETURNS_PATTERN, type DesignDocInput } from "@harmony/shared";
 import { validateGenericDefinition } from "../schemas/genericDefinitionValidator";
 import type { GenericDefinition } from "../types/v3";
 
@@ -364,5 +364,179 @@ describe("影響分析・未使用の検出が、4 種類を読む", () => {
     const g = buildDesignGraph(i);
     expect((g.dependents.get("processFlow:f3") ?? []).map((e) => e.label)).toEqual(["流れの出来事「task.completed」で動かす処理"]);
     expect(findUnused(i, g).map((u) => `${u.kind}:${u.id}`)).not.toContain("processFlow:f3");
+  });
+});
+
+describe("DB の関数 (db-function、#1687)", () => {
+  const fnDef = (extra: Record<string, unknown> = {}) => ({
+    kind: "db-function", name: "get_stock", purpose: "在庫数を返す", responsibilities: ["引当可能な在庫を数える"], targets: ["backend"],
+    params: [{ name: "p_item_id", type: "integer" }, { name: "p_at", type: "timestamptz" }], returns: "integer",
+    volatility: "stable", language: "sql", body: ["SELECT 1", " WHERE p_item_id IS NOT NULL"], ...extra,
+  });
+  const flowWith = (sql: unknown, extra: Record<string, unknown> = {}) => ({ meta: { id: "f1", name: "処理1" }, actions: [{ id: "a1", steps: [{ id: "s1", kind: "dbAccess", tableId: "t1", operation: "SELECT", sql, ...extra }] }] });
+  const inputWith = (defs: unknown[], flows: unknown[] = []) => { const i = base(); i.genericDefinitions = defs as never; i.flows = flows as never; return i; };
+  const errs = (i: DesignDocInput) => msgs(i).filter((m) => m.startsWith("error|") || m.startsWith("warning|"));
+
+  it("スキーマ: 整った定義は通り、印・言語・名前・引数の形・返りの型の誤りは誤り。本体は行の配列でもよい", () => {
+    expect(validateGenericDefinition(fnDef() as never)).toEqual([]);
+    expect(validateGenericDefinition(fnDef({ body: "SELECT 1", params: undefined, volatility: undefined, language: undefined, description: "説明" }) as never)).toEqual([]);
+    expect(validateGenericDefinition(fnDef({ volatility: "fast" }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ language: "c" }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ name: "GetStock" }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ params: [{ name: "p" }] }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ params: [{ name: "p", type: "integer", extra: 1 }] }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ returns: "integer; DROP TABLE t" }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ returns: undefined }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ body: [] }) as never).length).toBeGreaterThan(0);
+  });
+
+  it("整った定義と、引数の数が合う呼び出し (スキーマ修飾・行の配列の SQL も) は指摘なし", () => {
+    expect(errs(inputWith([fnDef()], [flowWith("SELECT get_stock(1, now())")]))).toEqual([]);
+    expect(errs(inputWith([fnDef()], [flowWith(["SELECT public.get_stock(1,", "  now())"])]))).toEqual([]);
+    expect(errs(inputWith([fnDef()], [flowWith("SELECT GET_STOCK(1, 'a,b')")]))).toEqual([]);
+  });
+
+  it("引数の数が定義と違う呼び出しは error。処理フローと工程が分かる", () => {
+    const out = msgs(inputWith([fnDef()], [flowWith("SELECT get_stock(1)")]));
+    expect(out).toContain("error|処理フロー 処理1|工程「s1」の SQL が、DB の関数「get_stock」を引数 1 つで呼んでいますが、定義は引数 2 つです (get_stock(p_item_id, p_at))");
+    const issues = checkGenericDefinitions(inputWith([fnDef()], [flowWith("SELECT get_stock(1)")]));
+    expect(issues.find((x) => x.severity === "error")?.ref).toEqual({ kind: "processFlow", id: "f1" });
+    // 修飾つき・行の配列・引数なし
+    expect(msgs(inputWith([fnDef()], [flowWith("SELECT public.get_stock(1, 2, 3)")])).join("\n")).toContain("引数 3 つで呼んでいますが、定義は引数 2 つです");
+    expect(msgs(inputWith([fnDef({ params: undefined })], [flowWith(["SELECT get_stock(1)"])])).join("\n")).toContain("定義は引数 0 つです (get_stock())");
+  });
+
+  it("定義に無い名前の呼び出し (組み込みの関数など) は、知らせない", () => {
+    expect(errs(inputWith([fnDef()], [flowWith("SELECT coalesce(a, b), now(), lower(x) FROM t1 WHERE other_fn(1) > 0")]))).toEqual([]);
+  });
+
+  it("同じ名前の関数が 2 つあれば error (引数の違うオーバーロードは、いまは許さない)", () => {
+    const out = msgs(inputWith([fnDef(), fnDef({ name: "Get_Stock", params: [{ name: "p", type: "integer" }] })]));
+    expect(out.some((m) => m.startsWith("error|DB の関数 ") && m.includes("同じ名前の DB の関数が 2 つあります"))).toBe(true);
+  });
+
+  it("本体が空なら warning (空白だけ・未設定も)", () => {
+    for (const body of [undefined, "", "  \n ", ["", " "]]) {
+      expect(msgs(inputWith([fnDef({ body })]))).toContain("warning|DB の関数 get_stock|本体 (body) が空です");
+    }
+  });
+
+  it("未使用: どの SQL からも呼ばれない関数は出し、処理フローの SQL・別の関数の本体から呼ばれていれば出さない", async () => {
+    const { buildDesignGraph, findUnused } = await import("@harmony/shared");
+    const unusedOf = (i: DesignDocInput) => findUnused(i, buildDesignGraph(i)).filter((u) => u.kind === "genericDefinition").map((u) => u.id);
+    expect(unusedOf(inputWith([fnDef()], [flowWith("SELECT 1")]))).toContain("db-function/get_stock");
+    expect(unusedOf(inputWith([fnDef()], [flowWith("SELECT get_stock(1, 2)")]))).not.toContain("db-function/get_stock");
+    expect(unusedOf(inputWith([fnDef()], [flowWith(["SELECT public.get_stock(1, 2)"])]))).not.toContain("db-function/get_stock");
+    // 呼ぶ側は、引数の数が違っていても「使っている」(数の違いは別の指摘)
+    expect(unusedOf(inputWith([fnDef()], [flowWith("SELECT get_stock(1)")]))).not.toContain("db-function/get_stock");
+    const caller = fnDef({ name: "get_stock_total", params: [], body: "SELECT get_stock(1, now())" });
+    const u = unusedOf(inputWith([fnDef(), caller]));
+    expect(u).not.toContain("db-function/get_stock");
+    expect(u).toContain("db-function/get_stock_total"); // 呼ばれていない側は出る
+    // 自分自身の再帰の呼び出しだけでは、使われているとは言えない
+    expect(unusedOf(inputWith([fnDef({ body: "SELECT get_stock(1, now())" })]))).toContain("db-function/get_stock");
+  });
+
+  it("つながり: SQL から呼ぶ処理フローは、影響分析に出る", async () => {
+    const { buildDesignGraph } = await import("@harmony/shared");
+    const g = buildDesignGraph(inputWith([fnDef()], [flowWith("SELECT get_stock(1, 2)")]));
+    expect((g.dependents.get("genericDefinition:db-function/get_stock") ?? []).map((e) => e.from)).toEqual(["processFlow:f1"]);
+  });
+
+  it("トリガーの関数 (返りが trigger): テーブルのトリガーの EXECUTE FUNCTION の引数 (TG_ARGV の文字列) は、宣言した引数と照らさない。普通の SQL から呼んだら error", () => {
+    const trg = fnDef({ name: "tg_audit", params: [], returns: "trigger", language: "plpgsql", body: "BEGIN RETURN NEW; END" });
+    const withTrigger = (body: string): DesignDocInput => { const i = inputWith([trg]); i.tables = [{ ...i.tables[0], triggers: [{ id: "tr1", physicalName: "tr_x", timing: "BEFORE", events: ["INSERT"], body }] }] as never; return i; };
+    expect(errs(withTrigger("EXECUTE FUNCTION tg_audit('a', 'b')"))).toEqual([]);
+    expect(errs(withTrigger("EXECUTE FUNCTION tg_audit()"))).toEqual([]);
+    const fromFlow = msgs(inputWith([trg], [flowWith("SELECT tg_audit()")]));
+    expect(fromFlow.some((m) => m.startsWith("error|処理フロー 処理1|") && m.includes("トリガーの関数「tg_audit」") && m.includes("SQL からは呼べません"))).toBe(true);
+    const fromCheck = inputWith([trg]); fromCheck.tables = [{ ...fromCheck.tables[0], constraints: [{ id: "ck1", kind: "check", expression: "tg_audit() > 0" }] }] as never;
+    expect(msgs(fromCheck).some((m) => m.startsWith("error|テーブル ") && m.includes("トリガーの関数「tg_audit」"))).toBe(true);
+    // 普通の関数は、トリガーの外の呼び出しで、引数の数を照らす (これまでどおり)
+    expect(msgs(inputWith([fnDef()], [flowWith("SELECT get_stock(1)")])).some((m) => m.includes("引数 1 つで呼んでいますが"))).toBe(true);
+  });
+
+  it("スキーマ: 関数の名前に、呼び出しの読み取りが関数と見なさない語 (update・insert・join・like など) は使えない", () => {
+    for (const n of ["update", "insert", "delete", "set", "if", "return", "returns", "over", "by", "join", "like", "conflict"]) expect(validateGenericDefinition(fnDef({ name: n }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ params: [{ name: "by", type: "int" }] }) as never)).toEqual([]);
+  });
+
+  it("スキーマ: interval の区間・%TYPE は通り、語の重ねがけ・%ROWTYPE は誤り", () => {
+    const invalid = (type: string) => validateGenericDefinition(fnDef({ params: [{ name: "p", type }] }) as never).length > 0;
+    for (const ok of ["interval day to second(3)", "users.id%TYPE", "timestamp with time zone"]) expect(invalid(ok)).toBe(false);
+    for (const ng of ["int with with with", "precision", "varying", "int with time zone", "users%ROWTYPE"]) expect(invalid(ng)).toBe(true);
+  });
+
+  it("つながり: ビュー定義の query から呼ぶ関数は、影響分析 (つながり) に出る。未使用にも出ない", async () => {
+    const { buildDesignGraph, findUnused } = await import("@harmony/shared");
+    const i = inputWith([fnDef()]);
+    (i as unknown as { viewDefinitions: unknown[] }).viewDefinitions = [{ id: "vd1", name: "在庫の一覧", kind: "list", query: { sql: "SELECT get_stock(1, now()) AS qty" } }];
+    const g = buildDesignGraph(i);
+    expect((g.dependents.get("genericDefinition:db-function/get_stock") ?? []).map((e) => e.from)).toEqual(["viewDefinition:vd1"]);
+    expect(findUnused(i, g).map((u) => u.id)).not.toContain("db-function/get_stock");
+  });
+
+  it("スキーマ: 返りの型・引数の型の属性の注入、引数の名前・関数の名前の予約語は誤り (書き出し側 dbFunctionProblems と同じ決まり)", () => {
+    const invalid = (extra: Record<string, unknown>) => validateGenericDefinition(fnDef(extra) as never).length > 0;
+    expect(invalid({ returns: "int STRICT SECURITY DEFINER SET search_path TO public" })).toBe(true);
+    expect(invalid({ params: [{ name: "a", type: "int, b int" }] })).toBe(true);
+    expect(invalid({ params: [{ name: "a", type: "int DEFAULT 5" }] })).toBe(true);
+    expect(invalid({ params: [{ name: "out", type: "int" }] })).toBe(true);
+    expect(invalid({ params: [{ name: "VARIADIC", type: "int" }] })).toBe(true);
+    expect(invalid({ params: [{ name: "select", type: "int" }] })).toBe(true);
+    expect(invalid({ name: "user" })).toBe(true);
+    expect(invalid({ name: "select" })).toBe(true);
+    for (const t of ["double precision", "character varying(20)", "timestamp(3) with time zone", "int[]", "numeric(10,2)"]) expect(invalid({ params: [{ name: "p", type: t }], returns: t })).toBe(false);
+    for (const r of ["setof record", "TABLE(id integer, name text)", "SETOF public.my_type", "void"]) expect(invalid({ returns: r })).toBe(false);
+  });
+
+  it("引数の名前の重複は error", () => {
+    const out = msgs(inputWith([fnDef({ params: [{ name: "a", type: "int" }, { name: "a", type: "text" }] })]));
+    expect(out.some((m) => m.startsWith("error|DB の関数 get_stock|") && m.includes("引数の名前「a」が重複しています"))).toBe(true);
+  });
+
+  it("自分自身の再帰の呼び出しも、引数の数を点検する", () => {
+    const out = msgs(inputWith([fnDef({ language: "plpgsql", body: "BEGIN RETURN get_stock(1); END" })]));
+    expect(out.some((m) => m.startsWith("error|DB の関数 get_stock|") && m.includes("本体の SQL が、DB の関数「get_stock」を引数 1 つで呼んでいますが、定義は引数 2 つです"))).toBe(true);
+  });
+
+  it("未使用: テーブルのトリガー・CHECK 式・列の既定値・既定の定義から呼ばれる関数は、使われている。トリガーの関数は出さない", async () => {
+    const { buildDesignGraph, findUnused } = await import("@harmony/shared");
+    const unusedOf = (i: DesignDocInput) => findUnused(i, buildDesignGraph(i)).filter((u) => u.kind === "genericDefinition").map((u) => u.id);
+    const noParam = (name: string, extra: Record<string, unknown> = {}) => fnDef({ name, params: [], ...extra });
+    const withTable = (patch: Record<string, unknown>, defs: unknown[]) => { const i = inputWith(defs); i.tables = [{ ...i.tables[0], ...patch }] as never; return i; };
+    const defs = () => [noParam("f_trg_body"), noParam("f_check"), noParam("f_default"), noParam("f_default2"), noParam("f_unused")];
+    const u = unusedOf(withTable({
+      triggers: [{ id: "tr1", physicalName: "tr_x", timing: "BEFORE", events: ["INSERT"], whenCondition: "f_when()", body: "BEGIN PERFORM f_trg_body(); RETURN NEW; END" }],
+      constraints: [{ id: "ck1", kind: "check", expression: "f_check() > 0" }],
+      columns: [{ id: "c-code", physicalName: "code", dataType: "VARCHAR", defaultValue: "f_default()" }],
+      defaults: [{ columnId: "c-qty", kind: "function", value: "f_default2()" }],
+    }, [...defs(), noParam("f_when")]));
+    expect(u).toEqual(["db-function/f_unused"]);
+    // トリガーの関数 (返りが trigger) は、テーブルの CREATE TRIGGER から呼ぶので、未使用に出さない
+    expect(unusedOf(inputWith([noParam("tg_audit", { returns: "trigger", language: "plpgsql", body: "BEGIN RETURN NEW; END" })]))).toEqual([]);
+  });
+});
+
+describe("DB の関数: スキーマの pattern は、書き出し側の決まりと同じ (食い違いを防ぐ)", () => {
+  const read = (rel: string) => JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../schemas/v3", rel), "utf8"));
+  const fnDef = (extra: Record<string, unknown> = {}) => ({ kind: "db-function", name: "get_stock", purpose: "p", responsibilities: ["r"], targets: ["backend"], returns: "integer", body: "SELECT 1", ...extra });
+  const parent = read("generic-definition.v3.schema.json");
+  const kind = read("generic-definitions/db-function.v3.schema.json");
+
+  it("返りの型・引数の型・引数の名前・関数の名前の pattern が一致する", () => {
+    expect(parent.$defs.GenericDefinition.properties.returns.pattern).toBe(DB_FUNCTION_RETURNS_PATTERN);
+    expect(parent.$defs.GenericDbFunctionParam.properties.type.pattern).toBe(DB_FUNCTION_PARAM_TYPE_PATTERN);
+    expect(parent.$defs.GenericDbFunctionParam.properties.name.pattern).toBe(DB_FUNCTION_PARAM_NAME_SCHEMA_PATTERN);
+    expect(kind.properties.name.pattern).toBe(DB_FUNCTION_NAME_SCHEMA_PATTERN);
+  });
+
+  it("pattern と dbFunctionProblems が、同じ例に同じ答えを出す", () => {
+    const rets = ["integer", "setof record", "TABLE(id integer, name text)", "int STRICT", "int, b int", "table(select int)", "setof int; x", "double precision", "numeric(10,2)[]"];
+    for (const r of rets) {
+      const bySchema = new RegExp(parent.$defs.GenericDefinition.properties.returns.pattern).test(r);
+      const byProblems = !dbFunctionProblems(fnDef({ returns: r })).some((m) => m.includes("返りの型") && !m.includes("予約語"));
+      expect(`${r}: ${bySchema}`).toBe(`${r}: ${byProblems}`);
+    }
   });
 });

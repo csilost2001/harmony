@@ -1,17 +1,20 @@
 /**
- * 汎用定義のうち、状態遷移 (state-machine)・初期データ (seed-data)・非機能要件 (requirement)・ジョブ (job-definition) の点検 (#1499)。
+ * 汎用定義のうち、状態遷移 (state-machine)・初期データ (seed-data)・非機能要件 (requirement)・ジョブ (job-definition)・DB の関数 (db-function、#1687) の点検 (#1499)。
  * 設計どうしの参照 (テーブル・処理フローの有無) は integrity.ts の x-ref-kind の検査が見る。ここは、定義の中の整合と、他の設計との突き合わせ。
  * 純粋関数で、書き込まない。仕様: docs/spec/generic-definition-layer.md §4.2.1 / docs/spec/design-check.md
  */
 import type { DesignDocInput, DocIssue, DocTable } from "../designDocument.js";
 import { buildStateMachinePlans } from "../stateMachineGen.js";
+import { dbFunctionParams, isTriggerReturns } from "../dbFunction.js";
+import { textOrEmpty } from "../multilineText.js";
+import { calledOutsideTrigger, collectDbFunctionCalls, dbFunctionDefinitions, matchDbFunctions, type DbFunctionCaller } from "./dbFunctionCalls.js";
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
 const recs = (v: unknown): Rec[] => (Array.isArray(v) ? v.filter(isRecord) : []);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
-const KIND_LABEL: Record<string, string> = { "state-machine": "状態遷移", "seed-data": "初期データ", requirement: "非機能要件", "job-definition": "ジョブ" };
+const KIND_LABEL: Record<string, string> = { "state-machine": "状態遷移", "seed-data": "初期データ", requirement: "非機能要件", "job-definition": "ジョブ", "db-function": "DB の関数" };
 const NUMERIC = /^(TINYINT|SMALLINT|MEDIUMINT|INT|INTEGER|BIGINT|DECIMAL|NUMERIC|FLOAT|DOUBLE|REAL|NUMBER)\b/i;
 const ISO_DURATION = /^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?$/;
 const CRON_MACROS = new Set(["@yearly", "@annually", "@monthly", "@weekly", "@daily", "@midnight", "@hourly"]);
@@ -56,8 +59,10 @@ export function checkGenericDefinitions(input: DesignDocInput): DocIssue[] {
     if (g.kind === "state-machine") checkStateMachine(g, warn, info, tableById, flowById, input, (message) => { out.push({ severity: "error", section: sec, message }); });
     else if (g.kind === "seed-data") checkSeedData(g, warn, tableById);
     else if (g.kind === "requirement") checkRequirement(g, warn, info, flowById);
+    else if (g.kind === "db-function") checkDbFunction(g, warn, (message) => { out.push({ severity: "error", section: sec, message }); });
     else checkJob(g, warn, info);
   }
+  checkDbFunctionCalls(input, out);
 
   // 同時に動かさない組 (#1645): 組の名前は、2 つ以上のジョブで同じにして初めて効く
   const byGroup = new Map<string, string[]>();
@@ -244,5 +249,60 @@ function checkStream(s: Record<string, unknown>, warn: Warn): void {
     if (seen.has(name)) warn(`出来事「${name}」が、出来事ごとの処理フロー (events) に 2 度あります (どちらで動くか決まりません)`);
     seen.add(name);
     // 処理フローの有無は、スキーマの参照の宣言 (x-ref-kind) で integrity.ts が見る。空はスキーマの違反
+  }
+}
+
+/** DB の関数 (#1687): 定義の中の整合。名前・型・印・言語の形はスキーマが見る。引数の名前の重複と、本体が空 */
+function checkDbFunction(g: G, warn: Warn, error: Warn): void {
+  if (!textOrEmpty(g.body).trim()) warn("本体 (body) が空です");
+  const seen = new Set<string>();
+  for (const p of dbFunctionParams(g)) {
+    const n = p.name.toLowerCase();
+    if (n && seen.has(n)) error(`引数の名前「${p.name}」が重複しています (PostgreSQL で作れません)`);
+    seen.add(n);
+  }
+}
+
+/**
+ * DB の関数 (#1687): 同じ名前の関数が 2 つ (error。PostgreSQL は引数の違う同名の関数を許すが、いまは許さない) と、
+ * SQL の中の呼び出しの引数の数 (処理フローの dbAccess の SQL・関数の本体 (自分自身の再帰も)・テーブルのトリガー / CHECK / 既定値・ビュー定義)。定義に無い名前は、組み込みの関数と区別できないので知らせない。
+ */
+function checkDbFunctionCalls(input: DesignDocInput, out: DocIssue[]): void {
+  const defs = dbFunctionDefinitions(input);
+  if (!defs.length) return;
+  const byName = new Map<string, string[]>();
+  for (const g of defs) { const k = g.name.toLowerCase(); byName.set(k, [...(byName.get(k) ?? []), g.name]); }
+  const dup = new Set<string>();
+  for (const [k, names] of byName) {
+    if (names.length < 2) continue;
+    dup.add(k);
+    out.push({ severity: "error", section: `DB の関数 ${names[0]}`, message: `同じ名前の DB の関数が ${names.length} つあります (${names.join("・")})。PostgreSQL は引数の違う同名の関数 (オーバーロード) を許しますが、いまは許していません。名前を分けてください` });
+  }
+  const seen = new Set<string>();
+  const place = (caller: DbFunctionCaller): { where: string; section: string; ref?: DocIssue["ref"] } => caller.kind === "flow"
+    ? { where: `工程「${caller.stepId}」の SQL `, section: `処理フロー ${caller.flowName}`, ref: { kind: "processFlow", id: caller.flowId } }
+    : caller.kind === "table" ? { where: `${caller.place}の SQL `, section: `テーブル ${caller.tableName}`, ref: { kind: "table", id: caller.tableId } }
+    : caller.kind === "viewDefinition" ? { where: "ビュー定義の SQL ", section: `ビュー定義 ${caller.name}` }
+    : { where: "本体の SQL ", section: `DB の関数 ${caller.name}` };
+  const push = (caller: DbFunctionCaller, message: string): void => {
+    const { section, ref } = place(caller);
+    const key = `${section}|${message}`;
+    if (seen.has(key)) return; // 同じ工程が同じ呼び出しを複数回書いていても、1 件
+    seen.add(key);
+    out.push({ severity: "error", section, message, ...(ref ? { ref } : {}) });
+  };
+  for (const { caller, call } of collectDbFunctionCalls(input)) {
+    const hits = matchDbFunctions(defs, call);
+    if (hits.length !== 1 || dup.has(hits[0].name.toLowerCase())) continue; // 定義に無い (組み込みの関数など)・名前が重なる (別の指摘が出ている)
+    const def = hits[0];
+    const { where } = place(caller);
+    // トリガーの関数 (返りが trigger): トリガーの EXECUTE FUNCTION 名前(引数) の引数は TG_ARGV の文字列なので、宣言した引数と照らさない。トリガーの外から呼んでいたら error
+    if (isTriggerReturns(def.returns)) {
+      if (calledOutsideTrigger(caller)) push(caller, `${where}が、トリガーの関数「${def.name}」を呼んでいます (トリガーの関数は、テーブルのトリガーからだけ使えます。SQL からは呼べません)`);
+      continue;
+    }
+    const params = dbFunctionParams(def);
+    if (call.argCount === params.length) continue;
+    push(caller, `${where}が、DB の関数「${def.name}」を引数 ${call.argCount} つで呼んでいますが、定義は引数 ${params.length} つです (${def.name}(${params.map((p) => p.name).join(", ")}))`);
   }
 }

@@ -61,6 +61,8 @@ export default async function globalSetup() {
     // Prisma Client を作ってから、表と初期データ。版があれば版で作る (本番と同じ形にする)
     run('npx', ['prisma', 'generate'], env);
     run('npx', ['prisma', ...(fs.existsSync('prisma/migrations') ? ['migrate', 'deploy'] : ['db', 'push', '--skip-generate'])], env);
+    // DB の関数 (db-function) は db push が作らないので、push のあと・初期データの前に流す (ファイルがあるときだけ。CREATE OR REPLACE なので、版で作る出力先でも流してよい)
+    if (fs.existsSync('prisma/db-functions.sql')) run('npx', ['prisma', 'db', 'execute', '--file', 'prisma/db-functions.sql', '--schema', 'prisma/schema.prisma'], env);
     if (fs.existsSync('prisma/seed.ts')) run('npx', ['tsx', 'prisma/seed.ts'], env);
 
     // backend と web は組み立ててから起動する (古い dist を試験しない)。npx / npm を挟まず node で起動すると、確実に止められる

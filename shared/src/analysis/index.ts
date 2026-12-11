@@ -10,6 +10,7 @@ export * from "./graph.js";
 export * from "./impact.js";
 export * from "./traceability.js";
 export * from "./unused.js";
+export * from "./dbFunctionCalls.js";
 export * from "./terms.js";
 export * from "./naming.js";
 export * from "./customRules.js";

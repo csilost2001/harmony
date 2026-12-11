@@ -34,8 +34,8 @@ services:
       DB_SYNCHRONIZE: "true"
       # @end-orm
     # @orm prisma
-    # 表づくり (prisma db push) をしてから起動する。prisma は server の dependencies に入れておく
-    command: ["sh", "-c", "npx prisma db push --skip-generate && node dist/src/main"]
+    # 表づくり (prisma db push) → DB の関数 (prisma/db-functions.sql があるときだけ。db push は関数を作らない) をしてから起動する。prisma は server の dependencies に入れておく
+    command: ["sh", "-c", "npx prisma db push --skip-generate && { [ ! -f prisma/db-functions.sql ] || npx prisma db execute --file prisma/db-functions.sql --schema prisma/schema.prisma; } && node dist/src/main"]
     # @end-orm
     # @db postgresql,mysql
     depends_on:

@@ -121,3 +121,23 @@ describe("設計書: ジョブの同時に動かさない組 (#1645)", () => {
     expect(buildDesignDocument(input([defs[3]])).html).not.toContain("<th>同時に動かさない組</th>");
   });
 });
+
+describe("設計書: DB の関数 (#1687)", () => {
+  const fn = { kind: "db-function", name: "get_stock", purpose: "在庫数を返す", params: [{ name: "p_item_id", type: "integer" }, { name: "p_at", type: "timestamptz" }], returns: "integer", volatility: "stable", language: "sql", body: ["SELECT <1>", " WHERE true"] };
+
+  it("定義があれば章を出し、引数・返り・印・言語と本体を載せる。値は HTML として解釈されない", () => {
+    const html = buildDesignDocument(input([fn])).html;
+    expect(html).toContain('id="db-functions"');
+    expect(html).toContain("DB の関数");
+    expect(html).toContain("get_stock");
+    expect(html).toContain("p_item_id integer");
+    expect(html).toContain("stable");
+    expect(html).toContain("SELECT &lt;1&gt;\n WHERE true");
+    expect(html).not.toContain("SELECT <1>");
+  });
+
+  it("定義が無ければ章を出さない。ほかの章の見出しは変えない", () => {
+    expect(buildDesignDocument(input([])).html).not.toContain("db-functions");
+    expect(buildDesignDocument(input([defs[3]])).html).toContain("状態遷移・初期データ・要件・ジョブ");
+  });
+});

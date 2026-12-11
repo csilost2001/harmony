@@ -197,9 +197,9 @@ category: schema
 - **`mappingHints` は完全 optional / advisory** (任意): 特定 techStack (Spring / Nest / Next 等) への codegen 時のヒント。設計書の本質ではなく **AI 生成側のチューニング材料**。本 spec の Spring/Nest/Next 例はあくまでサンプルで、Django / Rails / Vue 等への展開も自由
 - `mappingHints` が無くても **言語非依存の本体だけで設計意図は完結する** こと。逆に `mappingHints` だけで設計意図を表現するのは禁止 (本体に migrate する)
 
-### 4.2 21 種類の kind
+### 4.2 22 種類の kind
 
-初期 7 種 (#1064-#1068) → Phase X2 で 14 種 (#1263) → #1303 で 17 種に拡張 → #1310 で 18 種に拡張 → #1436 で `ui-fragment` 廃止 (17 種) → #1499 で 21 種。#1318 で `messageArea` kind を `message-area` に kebab-case 統一 (prefix `@messageArea.<name>` は維持、kind=kebab/prefix=camelCase は log-event/logEvent と同じ分離パターン)。
+初期 7 種 (#1064-#1068) → Phase X2 で 14 種 (#1263) → #1303 で 17 種に拡張 → #1310 で 18 種に拡張 → #1436 で `ui-fragment` 廃止 (17 種) → #1499 で 21 種 → #1687 で 22 種 (`db-function`)。#1318 で `messageArea` kind を `message-area` に kebab-case 統一 (prefix `@messageArea.<name>` は維持、kind=kebab/prefix=camelCase は log-event/logEvent と同じ分離パターン)。
 
 | kind | 用途 | 主な参照元 |
 |---|---|---|
@@ -224,6 +224,7 @@ category: schema
 | `seed-data` | テーブルに最初から入れておく行 (マスタ・初期値)。#1499 | テーブル |
 | `requirement` | 非機能要件の目標値。対象の処理フローと結びつける。#1499 | 処理フローの SLA |
 | `job-definition` | 定期・出来事を契機に動く処理 (時刻・再実行・処理フロー)。#1499 | 処理フロー |
+| `db-function` | DB の関数 (PostgreSQL のストアドの関数。引数・返りの型・本体の SQL)。#1687。§4.2.2 | 処理フローの dbAccess の SQL |
 
 ### 4.2.1 振る舞いの 4 種類 (#1499)
 
@@ -316,6 +317,71 @@ category: schema
 - 生成: カンバンの設定 (`npm run export:kanban`) が、この印のある遷移だけを動きに入れる。サーバの拒否 (人でない遷移の 403) は、遷移を起こす処理フローが確かめる (harbor の `card-transition` の `agentOnlyTransition`)
 
 選ばなかった案: ビュー定義に動かせる遷移を並べる (同じ決まりを画面ごとに書き写す) / 印が無いときは全部を動かせる (割り当て・報告の遷移まで人が動かせてしまう) / 契機の言葉 (「人が…」) から読む (言葉に頼る判定は壊れやすい)。
+
+### 4.2.2 DB の関数 (`db-function`。#1687、2026-12-11)
+
+複数の処理の SQL が同じ判断を使うとき、PostgreSQL の関数にして共有する。置き場が無いと、手書きの移行に隠れて、点検が引数を確かめられず、設計の画面にも出ず、`prisma db push` の試験の DB にもできない。汎用定義の 1 つの種類にして、一覧・編集の画面・MCP (`list_designs` / `get_design` / `save_design`、`definitionKind: "db-function"`)・保存は、汎用定義の仕組みをそのまま使う。
+
+**対象は PostgreSQL だけ**。ほかの DB は、必要になったら足す (そのため、方言 (`dialect`) の欄は持たない)。
+
+| 欄 (親 schema の任意の項目) | 内容 |
+|---|---|
+| `name` (必須) | 関数の名前。DB の識別子: 小文字の英数字と `_`、英字で始まる、63 文字まで。PostgreSQL の予約語 (`user`・`select`・`position` など) と、SQL の中の呼び出しとして読めない語 (`update`・`insert`・`delete`・`set`・`if`・`return`・`returns`・`over`・`by`・`join`・`like`・`conflict` など。点検の読み取りが関数と見なさない語) は使えない。ファイル名と一致 |
+| `params[]` | 引数の並び。`{ name, type }`。`name` は小文字の英数字と `_` (IN / OUT / INOUT / VARIADIC と予約語は使えない・重複は不可)。`type` は SQL の型の文字列 (`integer` / `text` / `timestamptz` / `uuid` / `numeric(10,2)` / `text[]` / `timestamp with time zone` / `double precision`)。並びが、呼び出しの引数の順 |
+| `returns` (必須) | 返りの型の文字列。型・`setof <型>`・`TABLE(名前 型, …)` だけ (`boolean` / `setof record` / `TABLE(id integer, name text)`) |
+| `volatility` | `immutable` / `stable` / `volatile`。省略は `volatile` (PostgreSQL と同じ) |
+| `language` | `sql` / `plpgsql`。省略は `sql` |
+| `body` | 本体の SQL (`$$` の中に入れる文)。文字列 1 つか、行の配列 ([process-flow-runtime-conventions.md 1.6](process-flow-runtime-conventions.md)。読む側は `textOf`) |
+| `description` | 説明 (長い文章。1〜2 行の要約は共通の `purpose`) |
+
+型・名前の欄は、書き出す SQL に入る。**文法で検証する**ので、関数の属性や別の引数を紛れ込ませられない (スキーマの `pattern` と書き出し `dbFunctionProblems` が、同じ文法。`shared/src/dbFunction.ts`。食い違いは `dbFunction.test.ts` が止める)。
+- 型 = 決まった形だけ。通常 (`識別子(.識別子)[(数[,数])]`)・参照 (`users.id%TYPE`・`public.users.id%TYPE`。表.列 かスキーマ.表.列。`%ROWTYPE` は plpgsql の宣言の中だけで関数の宣言には書けない (PostgreSQL が断る)。表の行の型は表の名前をそのまま書く)・時刻 (`timestamp(3) with time zone`・`time without time zone`)・可変長 (`character varying(20)`・`bit varying(8)`・`national character varying`)・`double precision`・区間 (`interval`・`interval year to month`・`interval day to second(3)`)。どの型も、続けて `[]` を重ねられる。語の重ねがけ (`int with with with`)・語だけ (`precision`・`varying`)・合わない組み合わせ (`int with time zone`) は誤り。トップレベルのカンマ・`DEFAULT`・`STRICT`・`SECURITY`・`SET`・`LANGUAGE`・`;` `'` `"` `$` `-` は入らない (`int STRICT SECURITY DEFINER` も `int, b int` も `int DEFAULT 5` も誤り)
+- **表せないもの**: 引用符つきの型名 (`"My Type"`)・引用符つきの列名・大文字の列名 (`TABLE(Id int)`。引用符なしの名前は小文字にそろえられるので、小文字で書く)。必要になったら、文法に足す
+- 返りの型 = 型 / `setof` 型 / `TABLE(名前 型, …)` (列の名前は小文字の英数字と `_`・予約語は不可)
+- 予約語 = PostgreSQL の「予約」と「列名のみ」の語 (`pg_get_keywords()` の R・C) に、IN / OUT / INOUT / VARIADIC を足したもの。引用符で囲んで通す直し方はしない (呼ぶ SQL がすべて引用符つきになるため)。関数の名前には、これに加えて、予約語ではないが点検の呼び出しの読み取りが関数と見なさない語 (`update`・`insert`・`join`・`like` など。引数の名前には使える) も使えない。スキーマ・書き出し・画面の新規作成の 3 か所が、同じ語の一覧で断る
+
+**点検** (`designer__check_design`。`shared/src/analysis/genericChecks.ts`・呼び出しの読み取りは `shared/src/dbFunction.ts`):
+
+- 呼び出しの引数の数 (**エラー**): 処理フローの dbAccess の `sql` (`textOf` で読む) の中の関数呼び出し `名前(…)` のうち、名前が db-function と一致するものの引数の数を、定義の `params` の数と照らす。数が違えばエラー (指摘は処理フローに付き、工程の id が分かる)。
+  - 数えるのはトップレベルのカンマだけ。`()` `[]`・文字列 (`'…'`・`$$…$$`)・コメントの中のカンマは数えない。引数が空なら 0
+  - スキーマ修飾 (`public.名前(…)`) は、最後の名前で照らす。引用符なしの名前は小文字にそろえて照らす
+  - **トリガーの関数** (返りが `trigger` / `event_trigger`) は、引数の数を照らさない。テーブルのトリガーの `EXECUTE FUNCTION 名前(引数)` の引数は、`TG_ARGV` に入る文字列で、宣言した引数とは関係ないため。逆に、処理フローの SQL・関数の本体・CHECK 式・既定値・ビュー定義など、**トリガーの外から呼んでいたら error** (PostgreSQL も断る)
+  - **定義に無い名前は知らせない** (組み込みの関数と区別できないため)。`INSERT INTO 名前 (カラム, …)` の表名と、`IN (` `VALUES (` など関数でない語は、呼び出しに数えない
+  - 別の db-function の本体 (**自分自身の再帰も**)・テーブルのトリガー (本体と WHEN 句)・CHECK 制約の式・列の既定値 (`defaultValue` と `defaults[]`)・ビュー定義の query の SQL の中の呼び出しも、同じに照らす
+  - 既定値つきの引数・可変長の引数 (`VARIADIC`) は、まだ表せない (引数は全部必須として数える)
+  - **読み取りの限り**: `AS` を省いた別名の列名 (`FROM t h (a, b)`) は、呼び出しと見分けられない (定義と同じ名前の別名を付けたときだけ誤って数える。`AS h (a, b)` と書けば数えない)。文字列・コメント・`$$` の中は読まない。動的 SQL (plpgsql の `EXECUTE '…'`) の中の呼び出しは、文字列なので読まない
+- 引数の名前の重複 (**エラー**。PostgreSQL で作れない)
+- 同じ名前の関数が 2 つ (**エラー**): 名前は小文字にそろえて比べる。PostgreSQL は引数の違う同名の関数 (オーバーロード) を許すが、**いまは許さない** (呼び出しの引数の数だけでは、どの関数か決まらないため。必要になったら、型で照らす形に広げる)
+- 本体が空 (**警告**)
+- 未使用 (設計の分析の「未使用」): どの処理フローの SQL・別の関数の本体・テーブルのトリガー / CHECK 式 / 列の既定値・ビュー定義の query からも呼ばれない関数 (自分自身の再帰だけでは使われているとは数えない)。呼ばれていれば出さない。**返りが `trigger` の関数は出さない** (テーブルの `CREATE TRIGGER` から呼ぶため)。影響分析にも、SQL から呼ぶ処理フロー・テーブル・ビュー定義が、つながりとして出る (ビュー定義は「関数を呼ぶ側」としてだけ載る)
+  - **読めないもの**: DB ビュー (`view`)・シーケンスの SQL は、設計書の入力に無いので読めない。そこからだけ呼ばれる関数は、未使用に出る (消す前に、画面の検索 (`designer__search_design`) で確かめる)
+
+**名前の変更と参照元**: 汎用定義は `designer__rename_entity` / `designer__find_references` の対象外 (画面・テーブル・処理フロー・シーケンス・ビュー・ビュー定義・ページレイアウトだけ)。**関数の名前を変えても、SQL の中の呼び出しは直らない**。呼び出しの名前が定義と合わなくなると、その呼び出しは「定義に無い名前」になり、**点検は黙る** (組み込みの関数と区別できないため)。名前を変えるときは、先に `designer__analyze_design` の影響分析 (関数 → 呼ぶ処理フロー・テーブル) で参照元を見て、SQL の呼び出しを手で直す。関数を消す・名前を変えたあと、実行のときに「function does not exist」で初めて分かる、という失敗が起こりうる。
+
+**画面**: 汎用定義の一覧から「DB の関数」を選んで新規作成する (名前は小文字の英数字と `_`)。編集画面に、引数の表 (名前と型・足す・消す・上へ・下へ)・返りの型・印・言語の選択・本体 (複数行の欄。書かれた形 = 文字列か行の配列を保つ)・説明が出る (`KindSections.tsx`)。設計書は「DB の関数」の章。設計全体の検索 (`designer__search_design`) は、本体 (`body`) も探す。
+
+**書き出し**: `npm run export:db-functions -- <workspace> [--out <file>] [--name <名前>]`。名前の順に、1 つの関数を 1 つの文にする。
+
+```sql
+CREATE OR REPLACE FUNCTION get_stock(p_item_id integer, p_at timestamptz) RETURNS integer LANGUAGE sql STABLE AS $$
+SELECT …
+$$;
+```
+
+並びは、**呼ばれる側が先** (独立なものは名前の順。循環は名前の順)。先頭に `SET check_function_bodies = false;` を出す (pg_dump と同じ。sql 言語の関数の本体は、作るときに検査されず、呼ぶときに決まる)。本体に `$$` が含まれるときは、ぶつからない区切り (`$fn$`、それも含まれるなら `$fn1$` …) にする。閉じる区切りの前には改行を入れる。書き出せない関数 (名前・型・予約語・印・言語の誤り・本体が空・同じ名前・引数の名前の重複・関数どうしの呼び出しの引数の数の食い違い) や、`--name` の誤り (値が無い・無い名前) があれば、理由を出して何も書かない (終了コード 1)。
+書き出した SQL は、実際の PostgreSQL (PGlite) に流して、作れて呼べることを確かめている (`shared/src/dbFunction.pglite.test.ts`)。
+`CREATE OR REPLACE` は、返りの型と引数の名前を変えられず、**引数の数・型を変えると別の関数 (オーバーロード) が増えて、古い関数が残る**。変えるときは移行で、**前の型の並びで** `DROP FUNCTION IF EXISTS 名前(前の型, …)` してから作る。書き出した SQL は、git に載る固定の場所 `prisma/db-functions.sql` に置く。移行に入れる手順と、`prisma db push` の試験の DB への流し込み (push のあと・初期データの前) は、[ai-skills/generate-code/SKILL.md](../../ai-skills/generate-code/SKILL.md) の「DB の関数」。
+
+**決めた理由と、選ばなかった案** (schema は AI が決める: [schema-governance.md](schema-governance.md)。依頼元 harbor のカード 273、ISSUE #1687)
+
+| 案 | 結果 | 理由 |
+|---|---|---|
+| A. 汎用定義の 1 つの種類 `db-function` | **採用** | 一覧・編集の画面・MCP・保存・点検の入口・設計書・未使用の検出が、汎用定義のものをそのまま使える。業務の設計で表せる (既存の拡張機構 = 汎用定義の種類) ので、置き場は足さない |
+| B. 新しい置き場 `harmony/db-functions/` | 不採用 | 画面の一覧・編集・MCP の tool (`list_designs` など)・保存・検索・バックアップの置き場を、新しい種類として作り直すことになる。得るものは名前だけ。(名前の変更・参照元の検索は、汎用定義の種類のままでも対象外なので、置き場を分けても得るものにならない) |
+| C. テーブル定義に持たせる | 不採用 | 関数は表に属さない (複数の表・処理から呼ぶ)。表を消すと関数が消える形になる |
+| D. 本体を別ファイルの `.sql` にする | 不採用 | 設計データが 2 か所に分かれ、保存・検索・版・点検・書き出しがそれぞれ 2 つのファイルを読むことになる。長い SQL の差分と衝突は、行の配列 (`body`) で足りる |
+| E. `dialect` の欄を持つ | 不採用 | いまは PostgreSQL だけ。使わない欄を先に足さない (必要になったら足す) |
+| F. 同名のオーバーロードを許し、型で照らす | 保留 | 式の型を SQL から読むのは、点検の範囲を超える。いまは同じ名前を 2 つ持てないことにして、引数の数で照らす |
 
 ### 4.3 既存仕様との関係
 

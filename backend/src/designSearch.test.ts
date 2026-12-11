@@ -20,6 +20,8 @@ beforeAll(async () => {
       { id: "id", no: 1, physicalName: "id", name: "ID", dataType: "BIGINT", primaryKey: true, notNull: true },
       { id: "ship", no: 2, physicalName: "ship_date", name: "出荷予定日", comment: "在庫引当の後に決まる", dataType: "DATE" },
     ],
+    triggers: [{ id: "tr1", physicalName: "tr_orders_audit", timing: "BEFORE", events: ["INSERT"], body: "BEGIN PERFORM trigger_zzbody(); RETURN NEW; END" }],
+    authoring: { markers: [{ id: "m1", kind: "todo", body: "marker_zzbody を確かめる", author: "human", createdAt: ts }] },
   }, ROOT);
   await writeProcessFlow("order-confirm", {
     meta: { id: "order-confirm", name: "注文確定", flowType: "common", createdAt: ts, updatedAt: ts },
@@ -40,6 +42,10 @@ beforeAll(async () => {
   await writeGenericDefinition("OrderForm", "data-contract", {
     kind: "data-contract", name: "OrderForm", purpose: "納品書の入力契約。引当に使う", responsibilities: ["入力を受ける"], targets: ["backend"],
   }, ROOT);
+  // 行の配列で書かれた DB の関数の本体 (#1687)
+  await writeGenericDefinition("calc_zzfn", "db-function", {
+    kind: "db-function", name: "calc_zzfn", purpose: "計算", responsibilities: ["計算する"], targets: ["backend"], returns: "integer", body: ["SELECT 1", "  FROM warehouse_zzfn"],
+  }, ROOT);
 });
 afterAll(async () => { await fs.rm(ROOT, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
 
@@ -49,6 +55,19 @@ describe("設計の本文検索", () => {
     expect(sqlHits.map((h) => h.id)).toContain("lines-flow");
     const exprHits = await searchDesign(ROOT, "yyqq");
     expect(exprHits.find((h) => h.id === "lines-flow")?.matches[0].text).toContain("@aaa +");
+  });
+
+  it("DB の関数の本体 (行の配列) の中の語も、探せる (#1687)", async () => {
+    const hits = await searchDesign(ROOT, "warehouse_zzfn");
+    expect(hits.map((h) => `${h.kind}:${h.id}`)).toEqual(["generic-definition:db-function/calc_zzfn"]);
+    expect(hits[0].matches[0].text).toContain("warehouse_zzfn");
+  });
+
+  it("body の探索は、DB の関数とテーブルのトリガーに限る。マーカー・付箋などの body は探さない (#1687)", async () => {
+    const trig = await searchDesign(ROOT, "trigger_zzbody");
+    expect(trig.map((h) => `${h.kind}:${h.id}`)).toEqual(["table:orders"]);
+    expect(trig[0].matches[0].where).toContain("トリガー");
+    expect((await searchDesign(ROOT, "marker_zzbody")).map((h) => h.id)).toEqual([]);
   });
 
   it("カラムの備考・工程の説明 (入れ子の中も) から、どこに合ったかつきで探せる", async () => {

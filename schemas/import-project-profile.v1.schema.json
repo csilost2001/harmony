@@ -407,7 +407,8 @@
         "state-machine",
         "seed-data",
         "requirement",
-        "job-definition"
+        "job-definition",
+        "db-function"
       ]
     }
   }

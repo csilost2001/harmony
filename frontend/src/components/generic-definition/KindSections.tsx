@@ -1,10 +1,12 @@
 /**
- * 汎用定義の、種類ごとの入力欄 (#1499): 状態遷移 (状態・遷移)・初期データ (テーブル・行)・非機能要件 (目標値・処理フロー)・ジョブ (時刻・再実行・処理フロー)。
+ * 汎用定義の、種類ごとの入力欄 (#1499): 状態遷移 (状態・遷移)・初期データ (テーブル・行)・非機能要件 (目標値・処理フロー)・ジョブ (時刻・再実行・処理フロー)・DB の関数 (引数・返り・印・言語・本体。#1687)。
  * 共通の欄 (目的・責務・フィールド ほか) は GenericDefinitionEditor が持つ。仕様: docs/spec/generic-definition-layer.md §4.2.1
  */
 import { useState, type CSSProperties, type ReactNode } from "react";
-import type { GenericDefinition, GenericMeasure, GenericRetry, GenericSchedule, GenericState, GenericStreamEvent, GenericTransition } from "../../types/v3/generic-definition";
+import { fromEditorTextAs, toEditorText } from "@harmony/shared";
+import type { GenericDbFunctionParam, GenericDefinition, GenericMeasure, GenericRetry, GenericSchedule, GenericState, GenericStreamEvent, GenericTransition } from "../../types/v3/generic-definition";
 import { useWorkspaceReferences } from "../../hooks/useWorkspaceReferences";
+import { useMultilineForm } from "../../hooks/useMultilineForm";
 
 const input: CSSProperties = { width: "100%", border: "1px solid var(--hm-border-strong)", borderRadius: "4px", padding: "6px 10px", fontSize: "0.88rem" };
 const th: CSSProperties = { textAlign: "left", fontSize: "0.8rem", color: "var(--hm-fg-muted)", padding: "4px 6px", fontWeight: 600 };
@@ -287,6 +289,97 @@ function JobSection({ def, updateDef, renderIssues }: Props) {
   );
 }
 
+/** SQL の型の候補 (自由に書ける。選ぶと早い) */
+const SQL_TYPE_CANDIDATES = ["integer", "bigint", "smallint", "numeric", "text", "varchar", "boolean", "date", "timestamptz", "uuid", "jsonb", "record", "setof record", "void"];
+
+/** DB の関数 (#1687): 引数 (名前と型)・返りの型・印・言語・本体の SQL。対象は PostgreSQL だけ */
+function DbFunctionSection({ def, updateDef, renderIssues }: Props) {
+  const params = def.params ?? [];
+  // 本体は、書かれた形 (行の配列か文字列か) を保つ。空にしても形を忘れない (#1686)
+  const bodyForm = useMultilineForm(def.name, def.body);
+  const setParams = (next: GenericDbFunctionParam[]) => updateDef((p) => {
+    if (next.length) return { ...p, params: next };
+    const { params: _x, ...rest } = p; void _x; return rest as GenericDefinition;
+  });
+  const patch = (i: number, v: Partial<GenericDbFunctionParam>) => setParams(params.map((x, j) => (j === i ? { ...x, ...v } : x)));
+  const move = (i: number, d: -1 | 1) => { const next = [...params]; [next[i], next[i + d]] = [next[i + d], next[i]]; setParams(next); };
+  const setOpt = <K extends "description" | "returns">(key: K, v: string) => updateDef((p) => {
+    if (v) return { ...p, [key]: v };
+    const { [key]: _x, ...rest } = p; void _x; return rest as GenericDefinition;
+  });
+  return (
+    <>
+      <Section title="引数 (params)" hintText="SQL の呼び出しの引数の順に並べる。型は SQL の型 (例: integer / text / timestamptz / numeric(10,2))">
+        {renderIssues(["params"])}
+        {params.length > 0 && (
+          <table style={{ width: "100%", maxWidth: "820px", borderCollapse: "collapse" }} data-testid="gd-dbfn-params">
+            <thead><tr><th style={th}>名前</th><th style={th}>型</th><th style={th} /></tr></thead>
+            <tbody>
+              {params.map((p, i) => (
+                <tr key={i}>
+                  <td style={td}><input aria-label={`引数 ${i + 1} の名前`} value={p.name} onChange={(e) => patch(i, { name: e.target.value })} style={input} placeholder="例: p_item_id" /></td>
+                  <td style={td}><input aria-label={`引数 ${i + 1} の型`} list="gd-sql-types" value={p.type} onChange={(e) => patch(i, { type: e.target.value })} style={input} placeholder="例: integer" /></td>
+                  <td style={{ ...td, whiteSpace: "nowrap" }}>
+                    <button type="button" className="btn btn-outline-secondary btn-sm" aria-label={`引数 ${i + 1} を上へ`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>{" "}
+                    <button type="button" className="btn btn-outline-secondary btn-sm" aria-label={`引数 ${i + 1} を下へ`} disabled={i === params.length - 1} onClick={() => move(i, 1)}>↓</button>{" "}
+                    <button type="button" className="btn btn-outline-secondary btn-sm" aria-label={`引数 ${i + 1} を削除`} onClick={() => setParams(params.filter((_, j) => j !== i))}>削除</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <datalist id="gd-sql-types">{SQL_TYPE_CANDIDATES.map((t) => <option key={t} value={t} />)}</datalist>
+        <button type="button" className="btn btn-outline-primary btn-sm" data-testid="gd-add-param" onClick={() => setParams([...params, { name: "", type: "" }])}>+ 引数を足す</button>
+      </Section>
+      <Section title="返り・印・言語" hintText="返りは SQL の型 (例: boolean / integer / setof record / TABLE(id integer, name text))">
+        {renderIssues(["returns", "volatility", "language"])}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "8px", maxWidth: "820px" }}>
+          <label>返りの型<input aria-label="返りの型" list="gd-sql-types" value={def.returns ?? ""} onChange={(e) => setOpt("returns", e.target.value)} style={input} placeholder="例: boolean" /></label>
+          <label>印 (volatility)
+            <select aria-label="関数の印 (volatility)" value={def.volatility ?? "volatile"} onChange={(e) => updateDef((p) => ({ ...p, volatility: e.target.value as NonNullable<GenericDefinition["volatility"]> }))} style={input}>
+              <option value="immutable">immutable (同じ引数なら必ず同じ結果)</option>
+              <option value="stable">stable (1 つの文の中では同じ結果)</option>
+              <option value="volatile">volatile (呼ぶたびに変わりうる)</option>
+            </select>
+          </label>
+          <label>言語
+            <select aria-label="関数の言語" value={def.language ?? "sql"} onChange={(e) => updateDef((p) => ({ ...p, language: e.target.value as NonNullable<GenericDefinition["language"]> }))} style={input}>
+              <option value="sql">sql</option>
+              <option value="plpgsql">plpgsql</option>
+            </select>
+          </label>
+        </div>
+      </Section>
+      <Section title="本体 (body)" hintText="$$ の中に入れる SQL。複数行で書ける">
+        {renderIssues(["body", "description"])}
+        <textarea
+          aria-label="関数の本体 (SQL)"
+          data-testid="gd-dbfn-body"
+          value={toEditorText(def.body)}
+          onChange={(e) => {
+            const v = fromEditorTextAs(bodyForm.form, e.target.value);
+            updateDef((p) => {
+              if (v !== undefined) return { ...p, body: v };
+              const { body: _x, ...rest } = p; void _x; return rest as GenericDefinition;
+            });
+          }}
+          rows={12}
+          style={{ ...input, resize: "vertical", fontFamily: "monospace", fontSize: "0.82rem" }}
+          placeholder={"例:\nSELECT count(*)::integer FROM stocks WHERE item_id = p_item_id"}
+        />
+        <label style={{ display: "block", marginTop: "10px" }}>説明
+          <textarea aria-label="関数の説明" value={def.description ?? ""} onChange={(e) => setOpt("description", e.target.value)} rows={3} style={{ ...input, resize: "vertical" }} placeholder="例: 引当可能な在庫数を返す。複数の処理の SQL が同じ判断を使う" />
+        </label>
+        <p data-testid="gd-dbfn-note" style={{ margin: "8px 0 0", color: "var(--hm-fg-muted)", maxWidth: "820px", fontSize: "0.85rem" }}>
+          対象は PostgreSQL だけです (ほかの DB は、必要になったら足します)。名前は小文字の英数字と _ で、同じ名前の関数 (引数の違うオーバーロード) は、いまは持てません。
+          処理フローの SQL の中の呼び出しは、引数の数を点検します。書き出しは <code>npm run export:db-functions</code> (CREATE OR REPLACE FUNCTION)。
+        </p>
+      </Section>
+    </>
+  );
+}
+
 /** 種類ごとの入力欄 (該当しない種類では何も出さない) */
 export function KindSections(props: Props) {
   switch (props.def.kind) {
@@ -294,6 +387,7 @@ export function KindSections(props: Props) {
     case "seed-data": return <SeedDataSection {...props} />;
     case "requirement": return <RequirementSection {...props} />;
     case "job-definition": return <JobSection {...props} />;
+    case "db-function": return <DbFunctionSection {...props} />;
     default: return null;
   }
 }

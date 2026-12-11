@@ -53,6 +53,7 @@
     "migrate:schema": "tsx scripts/migrate-schema.mts",
     "export:tests": "node scripts/export-test-viewpoints.mjs",
     "export:seed": "node scripts/export-seed-data.mjs",
+    "export:db-functions": "node scripts/export-db-functions.mjs",
     "export:validation": "node scripts/export-validation.mjs",
     "export:state-machine": "node scripts/export-state-machine.mjs",
     "export:kanban": "node scripts/export-kanban.mjs",

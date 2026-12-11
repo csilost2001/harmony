@@ -96,6 +96,23 @@ baseline するときは、手書きの分 (CHECK・部分索引・trigger) を 
 3. **行のある DB** に当てて、値が残る・移る: 使い捨ての場所に、`schema.prisma` と**新しい版を除いた** `migrations/` を写し、空の DB に `migrate deploy --schema <写し>/schema.prisma` → 直す前の形の行を `INSERT` → 本物の `migrate deploy` → `SELECT` で確かめる。改名・移し替え・NOT NULL 化がある版は、この確かめを省かない
 4. 初期データ ([`SEED.md`](./SEED.md)) を 2 回流して通る
 
+## DB の関数 (`db-function`)
+
+汎用定義 `db-function` があるときの手順 (対象は PostgreSQL だけ)。**`prisma db push` も `migrate diff` も関数を作らない・見ない**ので、関数は版の SQL に自分で入れ、`db push` の出力先 (試験の DB・開発の DB) には書き出しの SQL を流す。
+
+```bash
+# Harmony のリポジトリで。--out は絶対パス。prisma/db-functions.sql は git に載せる固定の場所 (.tmp には置かない)
+npm run export:db-functions -- <workspace> --out <出力先の絶対パス>/prisma/db-functions.sql
+```
+
+出力は、呼ばれる側が先の並びで、先頭に `SET check_function_bodies = false;` が付く。設計の関数を直したら、書き出し直して commit する。
+
+- 版にする: **表を作る版より後**の版 (例 `0003_db_functions`) に、書き出した SQL をそのまま写す。`-- 手書き` の印は要らない (書き出しが正本)。関数の本体を直したときは、次の版に、直した関数の `CREATE OR REPLACE FUNCTION` だけを足す
+- 引数の数・型・名前や返りの型を変えるときは、`CREATE OR REPLACE` では足りない。名前・返りの型は「cannot change」で通らず、**引数の数・型は別の関数 (オーバーロード) が増えて、古い関数が残る**。同じ版の先頭に、**前の引数の型の並びで** `DROP FUNCTION IF EXISTS <名前>(<前の引数の型>, …);` を書く。その関数を呼ぶ別の関数・view があれば、先にそちらを直す
+- 版を持たない (`db push` のまま) ときは、**push のあとに**書き出しの SQL を流す: `npx prisma db execute --file prisma/db-functions.sql --schema prisma/schema.prisma` (ファイルがあるときだけ)。試験の DB の準備 (`globalSetup`。[`generate-tests` の SETUP.md](../../../../generate-tests/templates/e2e/playwright/SETUP.md)) と、本番用 `docker-compose.yml` の `command` も、`db push` → 関数 → 初期データ ([`SEED.md`](./SEED.md)) の順にする
+- 版を持つ出力先でも、`prisma/db-functions.sql` は残す (現在の関数の全体。試験の DB の準備が、版を使わないときの流し込みに使う)。版との食い違いは、空の DB に版を当てた形と、`db-functions.sql` を流した形の関数の一覧で比べて確かめる
+- 「確かめる」の 2 のあと、関数ができたかを見る: `SELECT proname FROM pg_proc WHERE proname = '<名前>'`
+
 ## 流し済みの版は書き換えない
 
 - どこかの DB に当てた版は、消さない・直さない (`migrate deploy` は当て済みの版を飛ばすので、直しても反映されない)。直しは、次の版で書く

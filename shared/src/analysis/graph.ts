@@ -10,13 +10,14 @@ import type { DesignDocInput } from "../designDocument.js";
 import type { FlowStep } from "../flowStructure.js";
 import { parseSource } from "../report.js";
 import { walkLayout } from "../screenLayout.js";
+import { collectDbFunctionCalls, dbFunctionDefinitions, matchDbFunctions } from "./dbFunctionCalls.js";
 import { bindingColumnRef, convRefs, forEachStep, genericDefinitionRefs, jsonText, nodeKey } from "./common.js";
 
-export type NodeKind = "screen" | "processFlow" | "table" | "businessFlow" | "report" | "component" | "message" | "regex" | "limit" | "genericDefinition";
+export type NodeKind = "screen" | "processFlow" | "table" | "businessFlow" | "report" | "component" | "message" | "regex" | "limit" | "genericDefinition" | "viewDefinition";
 
 export const NODE_KIND_LABELS: Record<NodeKind, string> = {
   screen: "画面", processFlow: "処理フロー", table: "テーブル", businessFlow: "業務フロー", report: "帳票", component: "独自部品",
-  message: "メッセージ", regex: "正規表現", limit: "上限値", genericDefinition: "汎用定義",
+  message: "メッセージ", regex: "正規表現", limit: "上限値", genericDefinition: "汎用定義", viewDefinition: "ビュー定義",
 };
 
 export interface DesignNode { key: string; kind: NodeKind; id: string; name: string }
@@ -60,6 +61,8 @@ export function buildDesignGraph(input: DesignDocInput): DesignGraph {
   for (const k of Object.keys(input.regex ?? {})) addNode("regex", k, k);
   for (const k of Object.keys(input.limits ?? {})) addNode("limit", k, k);
   for (const g of input.genericDefinitions ?? []) addNode("genericDefinition", `${g.kind}/${g.name}`, `${g.name} (${g.kind})`);
+  // ビュー定義は、DB の関数 (db-function) を呼ぶ側としてだけ、つながりに載る (#1687)
+  for (const v of input.viewDefinitions ?? []) addNode("viewDefinition", v.id, typeof v.name === "string" ? v.name : v.id);
 
   const edges: DesignEdge[] = [];
   const seen = new Set<string>();
@@ -138,7 +141,7 @@ export function buildDesignGraph(input: DesignDocInput): DesignGraph {
     }
   }
 
-  // 汎用定義 (状態遷移・初期データ・要件・ジョブ) から、テーブル・処理フローへ
+  // 汎用定義 (状態遷移・初期データ・要件・ジョブ) から、テーブル・処理フローへ。DB の関数への呼び出しは、下の「DB の関数」の節
   for (const g of input.genericDefinitions ?? []) {
     const me = nodeKey("genericDefinition", `${g.kind}/${g.name}`);
     const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -160,6 +163,16 @@ export function buildDesignGraph(input: DesignDocInput): DesignGraph {
         const pid = str((t as { processFlowId?: unknown })?.processFlowId);
         if (pid) link(me, nodeKey("processFlow", pid), `遷移「${str((t as { trigger?: unknown }).trigger)}」を起こす処理`);
       }
+    }
+  }
+
+  // DB の関数 (#1687): SQL から呼ぶ処理フロー・本体から呼ぶ別の関数・トリガー / CHECK / 既定値から呼ぶテーブル → その関数 (呼ばれていれば、未使用ではない。自分自身の再帰は数えない)
+  const dbFns = dbFunctionDefinitions(input);
+  if (dbFns.length) {
+    for (const { caller, call } of collectDbFunctionCalls(input)) {
+      const from = caller.kind === "flow" ? nodeKey("processFlow", caller.flowId) : caller.kind === "table" ? nodeKey("table", caller.tableId) : caller.kind === "viewDefinition" ? nodeKey("viewDefinition", caller.id) : nodeKey("genericDefinition", `db-function/${caller.name}`);
+      const label = (n: string): string => caller.kind === "flow" ? `DB の関数「${n}」を SQL から呼ぶ` : caller.kind === "table" ? `DB の関数「${n}」を ${caller.place}から呼ぶ` : caller.kind === "viewDefinition" ? `DB の関数「${n}」をビュー定義の query から呼ぶ` : `DB の関数「${n}」を本体から呼ぶ`;
+      for (const d of matchDbFunctions(dbFns, call)) link(from, nodeKey("genericDefinition", `db-function/${d.name}`), label(d.name));
     }
   }
 
