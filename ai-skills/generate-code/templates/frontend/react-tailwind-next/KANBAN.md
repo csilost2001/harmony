@@ -65,8 +65,9 @@ export function BoardScreen() {
 | `--kanban-card-text` | 文字: カードの文字 | `inherit` (親の文字の色) |
 | `--kanban-muted` | 薄い文字: 列の件数・錠の印 | `#4b5563` |
 | `--kanban-border` | 線: カードの枠 | `#e5e7eb` |
-| `--kanban-control-border` | 線: 「移す先」の選択の枠 | `#d1d5db` |
-| `--kanban-accent` | 強調: フォーカスの輪・選んだタブの輪 | `#3b82f6` |
+| `--kanban-control-border` | 線: 「移す先」の選択の枠 (注: 既定の値は白の上で 1.47:1 と、操作部品の枠の 3:1 に足りない。今の見た目を保つための値で、選択は文字「移す先…」と 44px の大きさで分かる。枠で見分けさせたい見た目なら、面との 3:1 以上の値 (例 `#6b7280`) を決める) | `#d1d5db` |
+| `--kanban-control-bg` / `--kanban-control-text` | 面と文字: 「移す先」の選択 (カードを暗くするときは、これも決める) | `#ffffff` / `inherit` (親の文字の色) |
+| `--kanban-accent` | 強調: フォーカスの輪 (カードのリンク・タブ・列の見出し)・選んだタブの輪 | `#3b82f6` |
 | `--kanban-alert-bg` / `--kanban-alert-border` / `--kanban-alert-text` | 知らせ (動かせなかった・読み直せなかった) | `#fffbeb` / `#fcd34d` / `#78350f` |
 | `--kanban-tone-<tone>-bg` / `--kanban-tone-<tone>-text` | 状態ごとの色: 印 (`badges` の `tone`) とまとめた列の状態の呼び名 (`neutral`)。`<tone>` は `neutral`・`info`・`success`・`warning`・`danger` | neutral `#e5e7eb`/`#374151`・info `#dbeafe`/`#1e40af`・success `#dcfce7`/`#166534`・warning `#fef3c7`/`#92400e`・danger `#fee2e2`/`#991b1b` |
 | `--kanban-radius` | 角丸: カード・印・「移す先」・知らせ・タブ | `0.25rem` |
@@ -87,7 +88,7 @@ export function BoardScreen() {
 }
 ```
 
-- 既定の値の文字と面の組は、コントラスト 4.5:1 以上 (薄い文字 `--kanban-muted` は、列の面の上の件数で 4.5 に足りるよう `#4b5563`)。変数を変えるときも、文字と面の組を 4.5:1 以上にする
+- 既定の値の文字と面の組は、コントラスト 4.5:1 以上 (薄い文字 `--kanban-muted` は、列の面の上の件数で 4.5 に足りるよう `#4b5563`)。変数を変えるときも、文字と面の組を 4.5:1 以上にする。試験 (`frontend/src/utils/generatedKanban.test.tsx`) が、雛形の既定の値から組のコントラストを計算し、この表の値とも突き合わせる
 - 選ばなかった案: 役の名前のクラス (`bg-surface` など) — 生成先の `tailwind.config` に色を足さないと何も出ないので、写すだけでは動かない。任意値の変数なら、Tailwind 3 の既定の設定のままで出る (型の印 `color:` を付けて、色として読ませる)
 
 ### 描く関数と印 (props)
@@ -124,11 +125,11 @@ export function BoardScreen() {
 | 「移す先」 | 触れる端末とキーボード用。カードごとに、落とせる列だけを並べる。落とせる列が無いカードには出さない (引けない) |
 | 呼び出し | `httpRoute` の method と path。パスの `:名前` は入力の値で埋め、残り (先の状態・版) は JSON の本文 (GET / DELETE は問い合わせの文字列) |
 | 動かしている途中 | 仮の状態 (鍵 → 先の状態) を最新の `rows` に重ねて見せる (途中で届いた `rows` も出す)。呼び出しは 1 つずつで、途中でほかのカードを落とすと「動かしている途中です」と出して呼ばない |
-| 成功 | 動かして見せたまま `reload()` で読み直す (新しい版を読む)。新しい `rows` が届くまで仮の状態を残す。読み直しが失敗しても戻さず「読み直せませんでした」とだけ出す |
+| 成功 | 「『<列>』へ移しました」を `role="status"` で知らせる (読み上げ。見た目は `sr-only`)。「移す先」で動かしたときは、カードと選択が別の列へ移る (tabs では見えなくなる) ので、フォーカスを、選んでいるタブ (tabs で見えているとき) か、移した先の列の見出し (`h3`。`tabindex="-1"`) へ移す。動かして見せたまま `reload()` で読み直す (新しい版を読む)。新しい `rows` が届くまで仮の状態を残す。読み直しが失敗しても戻さず「読み直せませんでした」とだけ出す |
 | 409 (`code` が `TRANSITION_GUARD_FAILED`) | 仮の状態を消し、「条件に合わないので動かせません: <本文の message>」と出す (読み直さない) |
 | ほかの 409 | 仮の状態を消し、「ほかの人か処理に先に動かされました。読み直しました」と出して `reload()` |
 | ほかの失敗 | 仮の状態を消し、「動かせませんでした (<状態の番号>): <本文の message>」と出す (読み直さない) |
-| 幅 (`narrowLayout`) | `stack` (既定): 携帯の幅では列を縦に並べる (`flex-col`)、`md` 以上で横 (`md:flex-row`、はみ出す分は横に送る)。`scroll`: 携帯の幅でも列を横に並べ (`flex-row`)、スナップ付き (`snap-x snap-mandatory`、列は `snap-start`・幅 85%。md 以上はスナップなし `md:snap-none`) で横に送る。`tabs` (#1691): 携帯の幅では列の名前のタブ (件数つき) を `role="tablist"` (名前「列」) で並べ、選んだ列だけを出す (ほかの列は `hidden md:flex`)。最初は先頭の列。タブは押すか、矢印キー (左右。端から反対の端へ回る)・`Home`・`End` で移り、フォーカスも移る (選んだタブだけ `tabindex="0"`)。タブの `aria-controls` は列の `section`。md 以上はタブを隠し (`md:hidden`)、`stack` と同じに横に並べる |
+| 幅 (`narrowLayout`) | `stack` (既定): 携帯の幅では列を縦に並べる (`flex-col`)、`md` 以上で横 (`md:flex-row`、はみ出す分は横に送る)。`scroll`: 携帯の幅でも列を横に並べ (`flex-row`)、スナップ付き (`snap-x snap-mandatory`、列は `snap-start`・幅 85%。md 以上はスナップなし `md:snap-none`) で横に送る。`tabs` (#1691): 携帯の幅では列の名前のタブ (件数つき) を `role="tablist"` (名前「列」) で並べ、選んだ列だけを出す (ほかの列は `hidden md:flex`)。最初は先頭の列。タブは押すか、矢印キー (左右。端から反対の端へ回る)・`Home`・`End` で移り、フォーカスも移る (選んだタブだけ `tabindex="0"`)。タブの `aria-controls` は列の `section` (tabs のときだけ `role="tabpanel"`)。md 以上はタブを隠し (`md:hidden`)、`stack` と同じに横に並べる。見えている列が 1 つなので、**列の間は「移す先」で移すか、カードをタブへ落とす** (落とせる列のタブだけが受ける)。列が 0 個ならタブの並びを出さない |
 | 押すもの | 「移す先」の選択・カードのリンクの面・タブは、`narrowLayout` に依らず、いつも 44px (`min-h-11`。タブは `min-w-11` も) 以上 |
 | カードのリンク (`cardLink`) | カードの文字をまとめた `next/link` の `Link` (`href`) を付け (basePath を守り、ページを読み直さずに遷移する。行のリンクの `<Link href>` と同じ)、リンクの面をカード全体に広げる (`after:absolute after:inset-0`。「移す先」は `z-10` でリンクの外・上)。href は行の値で画面の path の `:名前` を埋め (`encodeURIComponent`)、path に無い引数は `?名前=値`。省ける `:名前?` が空なら前の `/` ごと消す。道の区切りの途中の `:名前` (`item-:名前`) も埋める (shared の `buildScreenHref` と同じ解釈)。省けない引数の値が空の行・値が物 (オブジェクト・Date・配列) の行はリンクにしない (描画は止めない)。リンクにも「読むだけ」(`sr-only`) を添える。リンクは既定のドラッグにしない (`draggable="false"`。引くのはカード) |
 | 読むだけのカード (`readOnlyWhen`) | `values` が無ければ列の値が真 (JavaScript の truthy。偽は 空の文字・0・false・null・undefined)、あればそのどれかと厳密に等しい行。引けない (`draggable="false"`)・「移す先」を出さない・落としても呼ばない・錠の印 (`role="img"` `aria-label="読むだけ (動かせません)"`)・`data-read-only="true"`。リンクは付く。見た目の決まりで、守りは呼び先の処理フロー |

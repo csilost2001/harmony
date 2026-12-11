@@ -1,3 +1,4 @@
+'use client';
 /**
  * カンバン (Harmony の生成の雛形。KANBAN.md。そのまま写す。手で直さない)。
  * - 列は設定 (<ビュー定義>.kanban.ts) の lanes。1 列に複数の状態をまとめたときは、カードに状態の呼び名を出す
@@ -13,6 +14,9 @@
  * - 列は section (見出しの h3 で名付け) で包み、その下の role="list" の直下は listitem だけ (aria-required-children)。ドラッグの受け口は section
  * - 読むだけのカード (readOnlyWhen): 引けない・「移す先」が無い・錠の印と読み上げの説明 (リンクにも「読むだけ」を添える。リンクは付く)
  * - 押すもの (「移す先」・カードのリンクの面・タブ) は 44px (min-h-11) 以上。narrowLayout に依らない
+ * - tabs の列は role="tabpanel"。tabs では見えている列が 1 つなので、列の間は「移す先」で移すか、カードをタブへ落とす
+ * - 動かせたら「『〜』へ移しました」を role="status" で知らせる。「移す先」で動かしたときは、カードが消えてもフォーカスが迷わないよう、
+ *   選んでいるタブ (tabs。見えなければ次へ) か、移した先の列の見出しへフォーカスを移す
  * - 見た目 (#1691): 色・角丸・影は CSS 変数 (--kanban-*。既定の値つきの Tailwind の任意値。変数の組は KANBAN.md)。生成先が変数を決めれば差し替わる。
  *   カードの中身 (renderCard)・列の見出しの中身 (renderColumnHeader)・カードの印 (badges) は props で渡せる。渡さなければ今の描き方。
  *   引く・落とす・「移す先」・読むだけ・リンクの仕組みは、この部品の側に残す (描く関数は中身だけを描く)
@@ -96,6 +100,7 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
   // 仮の状態。動かせたもの (settled) は、そのときの rows が新しく届くまで残す (読み直しの前に元の列へ跳ねない)
   const [pending, setPending] = useState<ReadonlyMap<unknown, { to: string; settledOn?: KanbanRow[] }>>(new Map());
   const [message, setMessage] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const dragging = useRef<KanbanRow | null>(null);
@@ -114,7 +119,7 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
     return next;
   });
 
-  async function moveTo(row: KanbanRow, laneId: string) {
+  async function moveTo(row: KanbanRow, laneId: string, fromSelect = false) {
     const move = dropTarget(config, row, laneId);
     if (!move) return;
     if (busyRef.current) { setMessage('ほかのカードを動かしている途中です。終わってから動かしてください'); return; }
@@ -122,6 +127,7 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
     busyRef.current = true;
     setBusy(true);
     setMessage(null);
+    setNotice('');
     setPendingOf(key, { to: move.to });
     const req = buildMoveRequest(config, move, row);
     const init: RequestInit = { method: req.method };
@@ -149,6 +155,8 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
       // 動かせた。新しい rows が届くまで仮の状態を残す。読み直しの失敗では戻さない (知らせるだけ)
       setPendingOf(key, { to: move.to, settledOn: latestRows.current });
       setMessage(null); // 呼び出し中に出した「動かしている途中です」を消す
+      setNotice(`「${config.lanes.find((l) => l.id === laneId)?.label ?? laneId}」へ移しました`);
+      if (fromSelect) focusAfterMove(laneId);
       try {
         await reload();
       } catch {
@@ -187,6 +195,13 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
     setChosenLane(laneId);
     if (focus) tabRefs.current.get(laneId)?.focus();
   };
+  // 「移す先」で動かしたあと: カードと選択は別の列へ移る (tabs では見えなくなる) ので、フォーカスを置き直す
+  const focusAfterMove = (laneId: string) => {
+    const tab = tabbed && shownLane ? tabRefs.current.get(shownLane) : undefined;
+    tab?.focus();
+    if (tab && document.activeElement === tab) return; // md 以上ではタブが隠れていて、フォーカスが入らない
+    document.getElementById(`${uid}-${laneId}`)?.focus();
+  };
   const onTabKeyDown = (index: number) => (e: KeyboardEvent<HTMLButtonElement>) => {
     const n = config.lanes.length;
     const to = e.key === 'ArrowRight' ? (index + 1) % n
@@ -210,7 +225,8 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
           {message}
         </p>
       )}
-      {tabbed && (
+      <p role="status" className="sr-only">{notice}</p>
+      {tabbed && config.lanes.length > 0 && (
         <div role="tablist" aria-label="列" className="flex gap-1 overflow-x-auto md:hidden">
           {config.lanes.map((lane, index) => {
             const selected = lane.id === shownLane;
@@ -226,6 +242,8 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
                 ref={(el) => { if (el) tabRefs.current.set(lane.id, el); else tabRefs.current.delete(lane.id); }}
                 onClick={() => chooseLane(lane.id, false)}
                 onKeyDown={onTabKeyDown(index)}
+                onDragOver={onDragOver(lane.id)}
+                onDrop={onDrop(lane.id)}
                 className={`flex min-h-11 min-w-11 shrink-0 items-center gap-1.5 rounded-[var(--kanban-radius,0.25rem)] px-3 text-sm text-[color:var(--kanban-text,#374151)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--kanban-accent,#3b82f6)] ${selected ? 'bg-[color:var(--kanban-card-bg,#ffffff)] font-semibold shadow-[var(--kanban-card-shadow,0_1px_2px_0_rgb(0_0_0/0.05))] ring-1 ring-[color:var(--kanban-accent,#3b82f6)]' : 'bg-[color:var(--kanban-lane-bg,#f3f4f6)]'}`}
               >
                 <span>{lane.label}</span>
@@ -244,13 +262,14 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
             <section
               key={lane.id}
               id={laneDomId(lane.id)}
+              role={tabbed ? 'tabpanel' : undefined}
               aria-labelledby={`${uid}-${lane.id}`}
               data-lane={lane.id}
               onDragOver={onDragOver(lane.id)}
               onDrop={onDrop(lane.id)}
               className={`${display} flex-col gap-2 rounded-[var(--kanban-lane-radius,0.5rem)] bg-[color:var(--kanban-lane-bg,#f3f4f6)] p-2 ${layout.lane}`}
             >
-              <h3 id={`${uid}-${lane.id}`} className="flex items-center justify-between px-1 text-sm font-semibold text-[color:var(--kanban-text,#374151)]">
+              <h3 id={`${uid}-${lane.id}`} tabIndex={-1} className="flex items-center justify-between rounded-[var(--kanban-radius,0.25rem)] px-1 text-sm font-semibold text-[color:var(--kanban-text,#374151)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--kanban-accent,#3b82f6)]">
                 {renderColumnHeader ? renderColumnHeader(lane, { count: items.length, rows: items }) : (
                   <>
                     <span>{lane.label}</span>
@@ -318,8 +337,8 @@ export function Kanban({ config, rows, reload, fetcher, renderCard, renderColumn
                             aria-label="移す先"
                             value=""
                             disabled={busy}
-                            onChange={(e) => { if (e.target.value) void moveTo(row, e.target.value); }}
-                            className="relative z-10 mt-2 block min-h-11 w-full rounded-[var(--kanban-radius,0.25rem)] border border-[color:var(--kanban-control-border,#d1d5db)] px-2 text-sm"
+                            onChange={(e) => { if (e.target.value) void moveTo(row, e.target.value, true); }}
+                            className="relative z-10 mt-2 block min-h-11 w-full rounded-[var(--kanban-radius,0.25rem)] border border-[color:var(--kanban-control-border,#d1d5db)] bg-[color:var(--kanban-control-bg,#ffffff)] px-2 text-sm text-[color:var(--kanban-control-text,inherit)]"
                           >
                             <option value="">移す先…</option>
                             {targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
