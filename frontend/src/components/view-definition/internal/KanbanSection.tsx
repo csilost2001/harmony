@@ -2,7 +2,7 @@
  * KanbanSection — カンバン (kind = kanban) の列と、カードを引いて動かす設定 (#1636)
  *
  * - 列の元にする状態遷移 (汎用定義 state-machine)・列 (状態をまとめた見出し)・鍵の列・版の列・状態を変える共通の口 (moveAction)
- * - カード全体のリンク (cardLink)・読むだけのカード (readOnlyWhen)・携帯の幅の並べ方 (narrowLayout) (#1684)
+ * - カード全体のリンク (cardLink)・読むだけのカード (readOnlyWhen)・携帯の幅の並べ方 (narrowLayout。stack / scroll / tabs) (#1684・#1691)
  * - 設定から決まる「引いて動かせる動き」と、その呼び先・指摘 (shared の buildKanbanPlan。check_design と同じ判定) を下に出す
  * 仕様: docs/spec/view-definition.md「カンバン」
  */
@@ -266,9 +266,10 @@ export function KanbanSection({ viewDefinition, columnNames, isReadonly, updateW
             <label className="tbl-field">
               <span>携帯の幅での列の並べ方</span>
               <select aria-label="携帯の幅での列の並べ方" value={k.narrowLayout ?? "stack"} disabled={isReadonly}
-                onChange={(e) => set((kb) => { if (e.target.value === "scroll") kb.narrowLayout = "scroll" as KanbanNarrowLayout; else delete kb.narrowLayout; })}>
+                onChange={(e) => set((kb) => { const v = e.target.value; if (v === "scroll" || v === "tabs") kb.narrowLayout = v as KanbanNarrowLayout; else delete kb.narrowLayout; })}>
                 <option value="stack">縦に積む (既定)</option>
                 <option value="scroll">横に並べて、横に送る</option>
+                <option value="tabs">列の名前のタブで、1 列ずつ切り替える</option>
               </select>
             </label>
           </div>

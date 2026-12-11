@@ -207,7 +207,7 @@ export interface KanbanSettings {
   cardLink?: KanbanCardLink;
   /** 読むだけのカードの条件 (#1684)。引けない・「移す先」が無い・錠の印 */
   readOnlyWhen?: KanbanReadOnlyWhen;
-  /** 携帯の幅での列の並べ方 (#1684)。既定 stack (縦に積む)。scroll = 横に並べて横に送る */
+  /** 携帯の幅での列の並べ方 (#1684)。既定 stack (縦に積む)。scroll = 横に並べて横に送る。tabs = 列の名前のタブで 1 列ずつ切り替える (#1691) */
   narrowLayout?: KanbanNarrowLayout;
 }
 
@@ -224,4 +224,4 @@ export interface KanbanReadOnlyWhen {
   values?: Array<string | number | boolean>;
 }
 
-export type KanbanNarrowLayout = "stack" | "scroll";
+export type KanbanNarrowLayout = "stack" | "scroll" | "tabs";

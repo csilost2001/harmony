@@ -266,6 +266,17 @@ describe("カンバンの生成の材料 (#1636)", () => {
     expect(buildKanbanPlans(d)[0].narrowLayout).toBe("scroll");
   });
 
+  it("narrowLayout: tabs (携帯の幅で列の名前のタブを並べ、1 列ずつ切り替える。#1691) を選べ、設定に入る。知らない値は error", () => {
+    const d = design();
+    kanban(d).narrowLayout = "tabs";
+    expect(buildKanbanPlans(d)[0].narrowLayout).toBe("tabs");
+    expect(errorsOf(d)).toEqual([]);
+    const ts = generateKanbanConfig(buildKanbanPlans(d)[0]);
+    expect(JSON.parse(ts.slice(ts.indexOf("= ") + 2, ts.lastIndexOf(";"))).narrowLayout).toBe("tabs");
+    kanban(d).narrowLayout = "grid";
+    expect(errorsOf(d)).toEqual([expect.stringContaining("stack・scroll・tabs")]);
+  });
+
   it("generateKanbanConfig: cardLink・readOnlyWhen・narrowLayout を設定に入れる。無ければ cardLink・readOnlyWhen は書かない", () => {
     const d = design();
     kanban(d).narrowLayout = "scroll";

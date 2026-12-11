@@ -41,6 +41,7 @@ describe("ビュー定義 kanban の schema (#1684)", () => {
       { cardLink: { screenId: "card-detail", params: { cardId: "id", tab_name: "title" } } },
       { narrowLayout: "stack" },
       { narrowLayout: "scroll" },
+      { narrowLayout: "tabs" }, // #1691
       { readOnlyWhen: { column: "state", values: ["Done", 1, 2.5, true, false] } },
       { readOnlyWhen: { column: "claimedBy" } },
     ]) expect(validate(vd(patch)), JSON.stringify(patch) + errors()).toBe(true);
@@ -72,7 +73,7 @@ describe("ビュー定義 kanban の schema (#1684)", () => {
     ]) expect(validate(vd({ readOnlyWhen })), JSON.stringify(readOnlyWhen)).toBe(false);
   });
 
-  it("拒否: narrowLayout が stack / scroll 以外", () => {
-    for (const narrowLayout of ["grid", "", 1, null]) expect(validate(vd({ narrowLayout })), String(narrowLayout)).toBe(false);
+  it("拒否: narrowLayout が stack / scroll / tabs 以外", () => {
+    for (const narrowLayout of ["grid", "", "tab", 1, null]) expect(validate(vd({ narrowLayout })), String(narrowLayout)).toBe(false);
   });
 });

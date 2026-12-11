@@ -1409,7 +1409,7 @@ Screen JSON に `layout` がある場合、画面の構造はこれに従う。�
 | `input` | `datetime` | `<input type="datetime-local">` | `<input type="datetime-local">` |
 | `output` | any | `<span th:text="${X}">` | `<span>{X}</span>` |
 | `viewer` | array + viewDefinitionId | `<table th:each="row : ${rows}">` | データテーブルコンポーネント |
-| `viewer` | array + viewDefinitionId (kind = kanban で `kanban` あり) | (対象外) | カンバン: `npm run export:kanban` が書き出す `Kanban` 部品と設定を使う (`templates/frontend/react-tailwind-next/KANBAN.md`。#1636。カードのリンク `cardLink`・読むだけのカード `readOnlyWhen`・携帯の幅の並べ方 `narrowLayout` も設定から。#1684) |
+| `viewer` | array + viewDefinitionId (kind = kanban で `kanban` あり) | (対象外) | カンバン: `npm run export:kanban` が書き出す `Kanban` 部品と設定を使う (`templates/frontend/react-tailwind-next/KANBAN.md`。#1636。カードのリンク `cardLink`・読むだけのカード `readOnlyWhen`・携帯の幅の並べ方 `narrowLayout` (stack / scroll / tabs) も設定から。#1684・#1691。見た目は CSS 変数 `--kanban-*` と props の `renderCard`・`renderColumnHeader`・`badges` で差し替え、部品は直さない) |
 
 ### items[].required → バリデーション
 
