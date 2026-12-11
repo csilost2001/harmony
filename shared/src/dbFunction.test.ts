@@ -62,6 +62,11 @@ describe("findSqlFunctionCalls: SQL の中の `名前(…)` と引数の数", ()
     expect(calls("SELECT * FROM f_rows(1) AS (a int, b int)")).toEqual(["f_rows/1"]);
   });
 
+  it("AS NOT MATERIALIZED ( の MATERIALIZED を、呼び出しとして拾わない", () => {
+    expect(calls("WITH w (a, b) AS NOT MATERIALIZED (SELECT 1, 2) SELECT * FROM w")).toEqual([]);
+    expect(calls("WITH w AS NOT MATERIALIZED (SELECT f(1, 2)) SELECT * FROM w")).toEqual(["f/2"]);
+  });
+
   it("閉じていない呼び出しは、読まない", () => {
     expect(calls("SELECT f(1, 2")).toEqual([]);
   });
@@ -209,5 +214,49 @@ describe("関数どうしの並びと、書き出し全体の検査", () => {
 describe("予約語の一覧", () => {
   it("並びが整っていて、重複がない (スキーマの pattern の先読みと同じ並び。frontend の genericChecks.test.ts が突き合わせる)", () => {
     expect([...DB_FUNCTION_RESERVED_WORDS]).toEqual([...new Set([...DB_FUNCTION_RESERVED_WORDS])].sort());
+  });
+});
+
+describe("型の文法 (interval の区間・%TYPE・語の並びの絞り込み)", () => {
+  const typeOk = (t: string) => dbFunctionProblems(fn({ params: [{ name: "p", type: t }] })).length === 0;
+  const returnsOk = (t: string) => dbFunctionProblems(fn({ returns: t })).length === 0;
+
+  it("正しい型を通す: interval の区間・%TYPE・%ROWTYPE・with / without time zone・varying・precision", () => {
+    for (const t of ["interval", "interval year", "interval year to month", "interval day to second", "interval day to second(3)", "interval hour", "INTERVAL MINUTE TO SECOND", "interval(3)",
+      "users.id%TYPE", "public.users.id%TYPE", "users%ROWTYPE", "public.users%ROWTYPE", "users.id%type",
+      "timestamp(3) with time zone", "time without time zone", "timestamp without time zone", "character varying", "character varying(20)", "bit varying(8)", "national character varying(5)", "double precision", "int[]", "numeric(10, 2)"]) {
+      expect(`${t}: ${typeOk(t)}`).toBe(`${t}: true`);
+    }
+    for (const t of ["interval day to second(3)", "users.id%TYPE", "setof users", "TABLE(a interval hour, b character varying(3), c users.id%TYPE)"]) expect(`${t}: ${returnsOk(t)}`).toBe(`${t}: true`);
+  });
+
+  it("型の後ろの語は決まった並びだけ。語の重ねがけ・語だけ・合わない組み合わせは拒む", () => {
+    for (const t of ["int with with with", "precision", "varying", "with", "without", "zone", "int varying", "int precision", "int with time zone", "double", "character precision", "interval foo", "interval to month", "int year to month", "timestamp with time"]) {
+      expect(`${t}: ${typeOk(t)}`).toBe(`${t}: false`);
+    }
+  });
+
+  it("引用符つきの型名・大文字の列名 TABLE(Id int) は、表せないものとして通さない", () => {
+    expect(typeOk('"My Type"')).toBe(false);
+    expect(returnsOk("TABLE(Id int)")).toBe(false);
+    expect(returnsOk('TABLE("id" int)')).toBe(false);
+  });
+});
+
+describe("関数の名前: 予約語でなくても、呼び出しの読み取りが関数と見なさない語は断る", () => {
+  it("update・insert・delete・set・if・return・returns・over・by・join・like・conflict・materialized は関数の名前にできない。引数の名前には使える", () => {
+    for (const n of ["update", "insert", "delete", "set", "if", "return", "returns", "over", "by", "join", "like", "conflict", "materialized", "ilike", "similar"]) {
+      expect(`${n}: ${dbFunctionProblems(fn({ name: n })).some((m) => m.includes("名前"))}`).toBe(`${n}: true`);
+      expect(`${n}: ${dbFunctionProblems(fn({ params: [{ name: n, type: "int" }] })).length}`).toBe(`${n}: 0`);
+    }
+  });
+});
+
+describe("トリガーの関数 (返りが trigger)", () => {
+  it("関数の本体から呼べない (トリガーの関数は、テーブルのトリガーからだけ使える)", () => {
+    const trg = fn({ name: "tg_audit", params: [], returns: "trigger", language: "plpgsql", body: "BEGIN RETURN NEW; END" });
+    const caller = fn({ name: "caller", params: [], body: "SELECT tg_audit()" });
+    expect(dbFunctionSetProblems([trg, caller]).join()).toContain("トリガーの関数");
+    expect(dbFunctionSetProblems([trg, fn({ name: "other", params: [], body: "SELECT 1" })])).toEqual([]);
   });
 });

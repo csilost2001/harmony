@@ -443,6 +443,39 @@ describe("DB の関数 (db-function、#1687)", () => {
     expect((g.dependents.get("genericDefinition:db-function/get_stock") ?? []).map((e) => e.from)).toEqual(["processFlow:f1"]);
   });
 
+  it("トリガーの関数 (返りが trigger): テーブルのトリガーの EXECUTE FUNCTION の引数 (TG_ARGV の文字列) は、宣言した引数と照らさない。普通の SQL から呼んだら error", () => {
+    const trg = fnDef({ name: "tg_audit", params: [], returns: "trigger", language: "plpgsql", body: "BEGIN RETURN NEW; END" });
+    const withTrigger = (body: string): DesignDocInput => { const i = inputWith([trg]); i.tables = [{ ...i.tables[0], triggers: [{ id: "tr1", physicalName: "tr_x", timing: "BEFORE", events: ["INSERT"], body }] }] as never; return i; };
+    expect(errs(withTrigger("EXECUTE FUNCTION tg_audit('a', 'b')"))).toEqual([]);
+    expect(errs(withTrigger("EXECUTE FUNCTION tg_audit()"))).toEqual([]);
+    const fromFlow = msgs(inputWith([trg], [flowWith("SELECT tg_audit()")]));
+    expect(fromFlow.some((m) => m.startsWith("error|処理フロー 処理1|") && m.includes("トリガーの関数「tg_audit」") && m.includes("SQL からは呼べません"))).toBe(true);
+    const fromCheck = inputWith([trg]); fromCheck.tables = [{ ...fromCheck.tables[0], constraints: [{ id: "ck1", kind: "check", expression: "tg_audit() > 0" }] }] as never;
+    expect(msgs(fromCheck).some((m) => m.startsWith("error|テーブル ") && m.includes("トリガーの関数「tg_audit」"))).toBe(true);
+    // 普通の関数は、トリガーの外の呼び出しで、引数の数を照らす (これまでどおり)
+    expect(msgs(inputWith([fnDef()], [flowWith("SELECT get_stock(1)")])).some((m) => m.includes("引数 1 つで呼んでいますが"))).toBe(true);
+  });
+
+  it("スキーマ: 関数の名前に、呼び出しの読み取りが関数と見なさない語 (update・insert・join・like など) は使えない", () => {
+    for (const n of ["update", "insert", "delete", "set", "if", "return", "returns", "over", "by", "join", "like", "conflict"]) expect(validateGenericDefinition(fnDef({ name: n }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ params: [{ name: "by", type: "int" }] }) as never)).toEqual([]);
+  });
+
+  it("スキーマ: interval の区間・%TYPE は通り、語の重ねがけは誤り", () => {
+    const invalid = (type: string) => validateGenericDefinition(fnDef({ params: [{ name: "p", type }] }) as never).length > 0;
+    for (const ok of ["interval day to second(3)", "users.id%TYPE", "users%ROWTYPE", "timestamp with time zone"]) expect(invalid(ok)).toBe(false);
+    for (const ng of ["int with with with", "precision", "varying", "int with time zone"]) expect(invalid(ng)).toBe(true);
+  });
+
+  it("つながり: ビュー定義の query から呼ぶ関数は、影響分析 (つながり) に出る。未使用にも出ない", async () => {
+    const { buildDesignGraph, findUnused } = await import("@harmony/shared");
+    const i = inputWith([fnDef()]);
+    (i as unknown as { viewDefinitions: unknown[] }).viewDefinitions = [{ id: "vd1", name: "在庫の一覧", kind: "list", query: { sql: "SELECT get_stock(1, now()) AS qty" } }];
+    const g = buildDesignGraph(i);
+    expect((g.dependents.get("genericDefinition:db-function/get_stock") ?? []).map((e) => e.from)).toEqual(["viewDefinition:vd1"]);
+    expect(findUnused(i, g).map((u) => u.id)).not.toContain("db-function/get_stock");
+  });
+
   it("スキーマ: 返りの型・引数の型の属性の注入、引数の名前・関数の名前の予約語は誤り (書き出し側 dbFunctionProblems と同じ決まり)", () => {
     const invalid = (extra: Record<string, unknown>) => validateGenericDefinition(fnDef(extra) as never).length > 0;
     expect(invalid({ returns: "int STRICT SECURITY DEFINER SET search_path TO public" })).toBe(true);

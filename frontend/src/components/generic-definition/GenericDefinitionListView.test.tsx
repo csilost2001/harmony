@@ -155,5 +155,7 @@ describe("GenericDefinitionListView", () => {
     expect((await findByText(/63 文字までです/)).textContent).toContain("63 文字までです");
     await submit("user");
     expect((await findByText(/予約語/)).textContent).toContain("予約語");
+    await submit("update"); // 予約語ではないが、呼び出しの読み取りが関数と見なさない語
+    expect((await findByText(/「update」は/)).textContent).toContain("関数の名前にできません");
   });
 });
