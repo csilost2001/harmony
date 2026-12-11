@@ -2,7 +2,7 @@
  * DB の関数 (汎用定義 db-function、#1687): SQL の中の関数呼び出しの読み取りと、CREATE OR REPLACE FUNCTION の書き出し。
  */
 import { describe, expect, it } from "vitest";
-import { dbFunctionProblems, dbFunctionToSql, dbFunctionsToSql, findSqlFunctionCalls } from "./dbFunction.js";
+import { dbFunctionProblems, dbFunctionSetProblems, dbFunctionToSql, dbFunctionsToSql, findSqlFunctionCalls } from "./dbFunction.js";
 
 const calls = (sql: string) => findSqlFunctionCalls(sql).map((c) => `${c.qualifier ? `${c.qualifier}.` : ""}${c.name}/${c.argCount}`);
 
@@ -48,6 +48,18 @@ describe("findSqlFunctionCalls: SQL の中の `名前(…)` と引数の数", ()
   it("INSERT INTO の表名 (名前 (カラム, …)) は呼び出しではない。FROM の関数は呼び出し", () => {
     expect(calls("INSERT INTO stock (a, b) VALUES (1, 2)")).toEqual([]);
     expect(calls("SELECT * FROM f_rows(1)")).toEqual(["f_rows/1"]);
+  });
+
+  it("AS の直後の名前 (別名・列名の並び) は呼び出しではない", () => {
+    expect(calls("SELECT * FROM t AS foo(a, b)")).toEqual([]);
+    expect(calls("SELECT cast(x AS int)")).toEqual(["cast/1"]);
+  });
+
+  it("WITH 名前 (列名, …) AS ( の CTE の列名の並びは、呼び出しではない。関数の呼び出しの後の AS ( は呼び出し", () => {
+    expect(calls("WITH w (a, b) AS (SELECT 1, 2) SELECT * FROM w")).toEqual([]);
+    expect(calls("WITH RECURSIVE w (a, b) AS MATERIALIZED (SELECT 1, 2) SELECT * FROM w")).toEqual([]);
+    expect(calls("WITH x AS (SELECT 1), w (a, b) AS (VALUES (1, 2)) SELECT * FROM w")).toEqual([]);
+    expect(calls("SELECT * FROM f_rows(1) AS (a int, b int)")).toEqual(["f_rows/1"]);
   });
 
   it("閉じていない呼び出しは、読まない", () => {
@@ -113,5 +125,83 @@ describe("dbFunctionToSql: CREATE OR REPLACE FUNCTION", () => {
     for (const t of ["numeric(10,2)", "text[]", "setof record", "TABLE(id integer, name text)", "timestamp with time zone", "public.my_type"]) {
       expect(dbFunctionProblems(fn({ returns: t }))).toEqual([]);
     }
+  });
+});
+
+describe("型・名前の検証 (属性の注入を通さない)", () => {
+  const bad = (extra: Record<string, unknown>, word: string) => { const p = dbFunctionProblems(fn(extra)).join(); expect(p).toContain(word); };
+
+  it("返りの型に、関数の属性 (STRICT・SECURITY DEFINER・SET など) を足せない", () => {
+    bad({ returns: "int STRICT SECURITY DEFINER SET search_path TO public" }, "返りの型");
+    bad({ returns: "int LANGUAGE plpgsql" }, "返りの型");
+    bad({ returns: "setof int; select 1" }, "返りの型");
+  });
+
+  it("引数の型に、別の引数・DEFAULT を足せない", () => {
+    bad({ params: [{ name: "a", type: "int, b int" }] }, "引数 1");
+    bad({ params: [{ name: "a", type: "int DEFAULT 5" }] }, "引数 1");
+    bad({ params: [{ name: "a", type: "int) RETURNS int AS $$ x $$ LANGUAGE sql; --" }] }, "引数 1");
+    bad({ params: [{ name: "a", type: "setof int" }] }, "引数 1");
+  });
+
+  it("引数の名前に、IN / OUT / INOUT / VARIADIC と PostgreSQL の予約語を使えない (引用符で囲んで直さない)", () => {
+    for (const n of ["OUT", "out", "inout", "VARIADIC", "in", "select", "user", "table"]) bad({ params: [{ name: n, type: "int" }] }, "引数 1");
+  });
+
+  it("関数の名前に、PostgreSQL の予約語を使えない", () => {
+    for (const n of ["user", "select", "table", "position", "coalesce"]) bad({ name: n }, "名前");
+  });
+
+  it("引数の名前の重複は、書き出せない", () => {
+    bad({ params: [{ name: "a", type: "int" }, { name: "A", type: "int" }] }, "重複");
+  });
+
+  it("型の文法: 識別子 (.識別子)・語 0〜3 個・(数[,数])・[] は通る", () => {
+    for (const t of ["double precision", "character varying(20)", "timestamp(3) with time zone", "timestamp with time zone", "int[]", "numeric(10, 2)", "text[][]", "public.my_type", "INTEGER", "int[3]"]) {
+      expect(dbFunctionProblems(fn({ params: [{ name: "p", type: t }], returns: t }))).toEqual([]);
+    }
+    for (const t of ["setof record", "SETOF record", "TABLE(id integer, name text)", "table (a numeric(10,2), b text[])", "setof public.my_type", "void", "trigger"]) {
+      expect(dbFunctionProblems(fn({ returns: t }))).toEqual([]);
+    }
+    bad({ returns: "TABLE(id integer, id2 int) STRICT" }, "返りの型");
+    bad({ returns: "TABLE(select int)" }, "返りの型");
+    bad({ returns: "TABLE(id integer DEFAULT 1)" }, "返りの型");
+  });
+});
+
+describe("関数どうしの並びと、書き出し全体の検査", () => {
+  it("呼ぶ側の名前が先でも、呼ばれる側を先に並べる。先頭に check_function_bodies を切る", () => {
+    const sql = dbFunctionsToSql([fn({ name: "a_first", params: [], body: "SELECT z_last()" }), fn({ name: "z_last", params: [], body: "SELECT 1" })]);
+    expect(sql.startsWith("SET check_function_bodies = false;\n")).toBe(true);
+    expect(sql.indexOf("FUNCTION z_last(")).toBeLessThan(sql.indexOf("FUNCTION a_first("));
+  });
+
+  it("連鎖 (a → b → c) も、c・b・a の順。関係のないものは名前の順", () => {
+    const sql = dbFunctionsToSql([fn({ name: "a", params: [], body: "SELECT b()" }), fn({ name: "b", params: [], body: "SELECT c()" }), fn({ name: "c", params: [], body: "SELECT 1" }), fn({ name: "d", params: [], body: "SELECT 1" })]);
+    const at = (n: string) => sql.indexOf(`FUNCTION ${n}(`);
+    expect(at("c")).toBeLessThan(at("b"));
+    expect(at("b")).toBeLessThan(at("a"));
+    expect(at("c")).toBeLessThan(at("d"));
+  });
+
+  it("循環 (a ⇄ b) は、名前の順で書き出す (落ちない)", () => {
+    const sql = dbFunctionsToSql([fn({ name: "b", params: [], language: "plpgsql", body: "BEGIN RETURN a(); END" }), fn({ name: "a", params: [], language: "plpgsql", body: "BEGIN RETURN b(); END" })]);
+    expect(sql.indexOf("FUNCTION a(")).toBeLessThan(sql.indexOf("FUNCTION b("));
+  });
+
+  it("関数が無ければ、空の文字列", () => { expect(dbFunctionsToSql([])).toBe(""); });
+
+  it("関数どうしの呼び出しの引数の数が合わなければ書き出さない (自分自身の再帰も)", () => {
+    const callee = fn({ name: "callee", params: [{ name: "x", type: "int" }], body: "SELECT x" });
+    const caller = fn({ name: "caller", params: [], body: "SELECT callee(1, 2)" });
+    expect(dbFunctionSetProblems([callee, caller]).join()).toContain("引数 2 つ");
+    expect(() => dbFunctionsToSql([callee, caller])).toThrow(/引数 2 つ/);
+    const rec = fn({ name: "rec", params: [{ name: "x", type: "int" }], language: "plpgsql", body: "BEGIN RETURN rec(); END" });
+    expect(dbFunctionSetProblems([rec]).join()).toContain("引数 0 つ");
+    expect(dbFunctionSetProblems([callee, fn({ name: "ok", params: [], body: "SELECT callee(1)" })])).toEqual([]);
+  });
+
+  it("同じ名前の関数が 2 つあれば書き出さない", () => {
+    expect(dbFunctionSetProblems([fn({ name: "x" }), fn({ name: "x" })]).join()).toContain("同じ名前");
   });
 });

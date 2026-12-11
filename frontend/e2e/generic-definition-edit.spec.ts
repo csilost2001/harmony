@@ -140,4 +140,42 @@ test.describe("汎用定義の編集", () => {
     await page.getByTestId("edit-mode-save").click();
     await expect.poll(async () => "exclusionGroup" in (await read()), { timeout: 10000 }).toBe(false);
   });
+
+  test("DB の関数: 画面で新しく作り、引数・返り・印・言語・本体 (複数行) を入れて保存すると原本に載る (#1687) @regression", async ({ page }) => {
+    const file = path.join(ws.workspacePath, "harmony", "generic-definitions", "db-function", "get_stock.json");
+    const read = async () => JSON.parse(await fs.readFile(file, "utf-8")) as { params?: Array<{ name: string; type: string }>; returns?: string; volatility?: string; language?: string; body?: string | string[] };
+    await ws.gotoActive(page, "/generic-definition/db-function");
+    await page.getByRole("button", { name: "新規作成" }).first().click();
+    await page.getByTestId("gd-add-name").fill("get_stock");
+    await page.getByTestId("gd-add-purpose").fill("引当できる在庫数を返す");
+    await page.getByTestId("gd-add-responsibilities").fill("引当できる在庫数を数える");
+    await page.getByLabel("バックエンド").check();
+    await page.getByTestId("gd-add-submit").click();
+    await expect(page).toHaveURL(/generic-definition\/db-function\/get_stock/, { timeout: 10000 });
+
+    await page.getByTestId("edit-mode-start").click();
+    await page.getByTestId("gd-add-param").click();
+    await page.getByTestId("gd-add-param").click();
+    await page.getByLabel("引数 1 の名前").fill("p_item_id");
+    await page.getByLabel("引数 1 の型").fill("integer");
+    await page.getByLabel("引数 2 の名前").fill("p_at");
+    await page.getByLabel("引数 2 の型").fill("timestamptz");
+    await page.getByLabel("返りの型").fill("integer");
+    await page.getByLabel("関数の印 (volatility)").selectOption("stable");
+    await page.getByLabel("関数の言語").selectOption("plpgsql");
+    await page.getByTestId("gd-dbfn-body").fill("BEGIN\n  RETURN 1;\nEND");
+    await page.getByTestId("gd-dbfn-body").blur();
+    await page.getByTestId("edit-mode-save").click();
+    await expect.poll(async () => (await read().catch(() => ({}))).returns, { timeout: 10000 }).toBe("integer");
+    const saved = await read();
+    expect(saved.params).toEqual([{ name: "p_item_id", type: "integer" }, { name: "p_at", type: "timestamptz" }]);
+    expect(saved.volatility).toBe("stable");
+    expect(saved.language).toBe("plpgsql");
+    expect(saved.body).toBe("BEGIN\n  RETURN 1;\nEND"); // 文字列で書き始めたので、文字列のまま保存される
+
+    // 開き直しても、本体が複数行で戻る
+    await ws.gotoActive(page, "/generic-definition/db-function/get_stock");
+    await expect(page.getByTestId("gd-dbfn-body")).toHaveValue("BEGIN\n  RETURN 1;\nEND", { timeout: 10000 });
+  });
 });
+

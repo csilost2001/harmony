@@ -442,4 +442,45 @@ describe("DB の関数 (db-function、#1687)", () => {
     const g = buildDesignGraph(inputWith([fnDef()], [flowWith("SELECT get_stock(1, 2)")]));
     expect((g.dependents.get("genericDefinition:db-function/get_stock") ?? []).map((e) => e.from)).toEqual(["processFlow:f1"]);
   });
+
+  it("スキーマ: 返りの型・引数の型の属性の注入、引数の名前・関数の名前の予約語は誤り (書き出し側 dbFunctionProblems と同じ決まり)", () => {
+    const invalid = (extra: Record<string, unknown>) => validateGenericDefinition(fnDef(extra) as never).length > 0;
+    expect(invalid({ returns: "int STRICT SECURITY DEFINER SET search_path TO public" })).toBe(true);
+    expect(invalid({ params: [{ name: "a", type: "int, b int" }] })).toBe(true);
+    expect(invalid({ params: [{ name: "a", type: "int DEFAULT 5" }] })).toBe(true);
+    expect(invalid({ params: [{ name: "out", type: "int" }] })).toBe(true);
+    expect(invalid({ params: [{ name: "VARIADIC", type: "int" }] })).toBe(true);
+    expect(invalid({ params: [{ name: "select", type: "int" }] })).toBe(true);
+    expect(invalid({ name: "user" })).toBe(true);
+    expect(invalid({ name: "select" })).toBe(true);
+    for (const t of ["double precision", "character varying(20)", "timestamp(3) with time zone", "int[]", "numeric(10,2)"]) expect(invalid({ params: [{ name: "p", type: t }], returns: t })).toBe(false);
+    for (const r of ["setof record", "TABLE(id integer, name text)", "SETOF public.my_type", "void"]) expect(invalid({ returns: r })).toBe(false);
+  });
+
+  it("引数の名前の重複は error", () => {
+    const out = msgs(inputWith([fnDef({ params: [{ name: "a", type: "int" }, { name: "a", type: "text" }] })]));
+    expect(out.some((m) => m.startsWith("error|DB の関数 get_stock|") && m.includes("引数の名前「a」が重複しています"))).toBe(true);
+  });
+
+  it("自分自身の再帰の呼び出しも、引数の数を点検する", () => {
+    const out = msgs(inputWith([fnDef({ language: "plpgsql", body: "BEGIN RETURN get_stock(1); END" })]));
+    expect(out.some((m) => m.startsWith("error|DB の関数 get_stock|") && m.includes("本体の SQL が、DB の関数「get_stock」を引数 1 つで呼んでいますが、定義は引数 2 つです"))).toBe(true);
+  });
+
+  it("未使用: テーブルのトリガー・CHECK 式・列の既定値・既定の定義から呼ばれる関数は、使われている。トリガーの関数は出さない", async () => {
+    const { buildDesignGraph, findUnused } = await import("@harmony/shared");
+    const unusedOf = (i: DesignDocInput) => findUnused(i, buildDesignGraph(i)).filter((u) => u.kind === "genericDefinition").map((u) => u.id);
+    const noParam = (name: string, extra: Record<string, unknown> = {}) => fnDef({ name, params: [], ...extra });
+    const withTable = (patch: Record<string, unknown>, defs: unknown[]) => { const i = inputWith(defs); i.tables = [{ ...i.tables[0], ...patch }] as never; return i; };
+    const defs = () => [noParam("f_trg_body"), noParam("f_check"), noParam("f_default"), noParam("f_default2"), noParam("f_unused")];
+    const u = unusedOf(withTable({
+      triggers: [{ id: "tr1", physicalName: "tr_x", timing: "BEFORE", events: ["INSERT"], whenCondition: "f_when()", body: "BEGIN PERFORM f_trg_body(); RETURN NEW; END" }],
+      constraints: [{ id: "ck1", kind: "check", expression: "f_check() > 0" }],
+      columns: [{ id: "c-code", physicalName: "code", dataType: "VARCHAR", defaultValue: "f_default()" }],
+      defaults: [{ columnId: "c-qty", kind: "function", value: "f_default2()" }],
+    }, [...defs(), noParam("f_when")]));
+    expect(u).toEqual(["db-function/f_unused"]);
+    // トリガーの関数 (返りが trigger) は、テーブルの CREATE TRIGGER から呼ぶので、未使用に出さない
+    expect(unusedOf(inputWith([noParam("tg_audit", { returns: "trigger", language: "plpgsql", body: "BEGIN RETURN NEW; END" })]))).toEqual([]);
+  });
 });

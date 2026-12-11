@@ -748,6 +748,18 @@ group("export-db-functions", () => {
     put(def("bad_fn", { returns: "integer; DROP TABLE t" }));
     const bad = run();
     assert("書き出せない関数があれば、理由を出して終了コード 1 (何も書かない)", bad.status === 1 && bad.stdout === "" && bad.stderr.includes("bad_fn") && bad.stderr.includes("返りの型"), bad.stderr);
+    rmSync(join(dirOf, "bad_fn.json"));
+    const missing = run("--name", "no_such_fn");
+    assert("--name に無い名前を渡したら、終了コード 1 (何も書かない)", missing.status === 1 && missing.stdout === "" && missing.stderr.includes("no_such_fn"), missing.stderr);
+    const outMissing = join(tmp, "missing.sql");
+    run("--name", "no_such_fn", "--out", outMissing);
+    assert("--name に無い名前のとき、空のファイルを書かない", !existsSync(outMissing));
+    const noValue = run("--name");
+    assert("--name に値が無ければ、終了コード 1", noValue.status === 1 && noValue.stdout === "", noValue.stderr);
+    put(def("caller_fn", { body: "SELECT b_fn(1, 2)" }));
+    const arity = run();
+    assert("関数どうしの呼び出しの引数の数が合わなければ、終了コード 1", arity.status === 1 && arity.stdout === "" && arity.stderr.includes("caller_fn") && arity.stderr.includes("引数 2 つ"), arity.stderr);
+    rmSync(join(dirOf, "caller_fn.json"));
     assert("引数なしは終了コード 2", spawnSync("node", ["scripts/export-db-functions.mjs"], { cwd: repo, encoding: "utf8" }).status === 2);
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 });

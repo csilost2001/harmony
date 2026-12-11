@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, waitFor } from "@testing-library/react";
+import { fireEvent, render, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { GenericDefinitionSummary } from "../../types/v3";
 
@@ -137,5 +137,23 @@ describe("GenericDefinitionListView", () => {
     const { findByTestId } = renderForKind("data-contract");
     const list = await findByTestId("data-list");
     expect(list.textContent).toContain("2 items");
+  });
+
+  it("DB の関数の新規作成: 名前は小文字の英数字と _・63 文字まで (PostgreSQL の識別子)。予約語も断る (#1687)", async () => {
+    const { container, getByTestId, findByText } = renderForKind("db-function");
+    await waitFor(() => expect(container.textContent).toContain("新規作成"));
+    fireEvent.click(Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("新規作成"))!);
+    const submit = async (name: string) => {
+      fireEvent.change(getByTestId("gd-add-name"), { target: { value: name } });
+      fireEvent.change(getByTestId("gd-add-purpose"), { target: { value: "目的" } });
+      fireEvent.change(getByTestId("gd-add-responsibilities"), { target: { value: "責務" } });
+      fireEvent.click(getByTestId("gd-add-submit"));
+    };
+    await submit("GetStock");
+    expect((await findByText(/小文字の英数字と _/)).textContent).toMatch(/get_stock/);
+    await submit(`a${"b".repeat(63)}`); // 64 文字
+    expect((await findByText(/63 文字まで/)).textContent).toContain("63 文字まで");
+    await submit("user");
+    expect((await findByText(/予約語/)).textContent).toContain("予約語");
   });
 });
