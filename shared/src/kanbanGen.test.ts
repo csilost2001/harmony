@@ -282,4 +282,25 @@ describe("カンバンの生成の材料 (#1636)", () => {
     expect("readOnlyWhen" in bare).toBe(false);
     expect(bare.narrowLayout).toBe("stack");
   });
+
+  it("readOnlyWhen.values: 物など、文字・数・真偽でない値は「空です」と分けて error", () => {
+    const d = design();
+    kanban(d).readOnlyWhen = { column: "state", values: [{ a: 1 }] };
+    expect(errorsOf(d)).toEqual([expect.stringContaining("文字・数・真偽でない値")]);
+    kanban(d).readOnlyWhen = { column: "state", values: [] };
+    expect(errorsOf(d)).toEqual([expect.stringContaining("空です")]);
+  });
+
+  it("warning: 読むだけの列が groupBy で values が無い (すべて読むだけになる) / カードのリンク先がガジェットの画面", () => {
+    const warns = (d: DesignDocInput): string[] => buildKanbanPlans(d)[0].problems.filter((x) => x.severity === "warning").map((x) => x.message);
+    let d = design();
+    kanban(d).readOnlyWhen = { column: "state" };
+    expect(warns(d)).toEqual([expect.stringContaining("すべてのカードが読むだけ")]);
+    kanban(d).readOnlyWhen = { column: "state", values: ["Done"] };
+    expect(warns(d)).toEqual([]);
+    d = design();
+    screenOf(d).purpose = "gadget";
+    expect(warns(d)).toEqual([expect.stringContaining("ガジェット")]);
+    expect(buildKanbanPlans(d)[0].cardLink).not.toBeNull(); // warning なので、リンクは作る
+  });
 });

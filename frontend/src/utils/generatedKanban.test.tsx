@@ -3,6 +3,7 @@
  * 部品は templates/frontend/react-tailwind-next/kanban/ の写し (同じであることは backend の kanbanGen.golden.test.ts が確かめる)。
  */
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { buildScreenHref } from "@harmony/shared";
 import { Kanban } from "../../../ai-skills/generate-code/golden-examples/kanban-react/generated/Kanban";
 import { boardKanbanConfig } from "../../../ai-skills/generate-code/golden-examples/kanban-react/generated/board-kanban.kanban";
 import { allowedLanes, buildCardHref, buildMoveRequest, describeMoveFailure, dropTarget, groupRows, isReadOnly, type KanbanConfig } from "../../../ai-skills/generate-code/golden-examples/kanban-react/generated/kanban-model";
@@ -302,9 +303,10 @@ describe("携帯の幅の並べ方 (narrowLayout) と押すものの大きさ (#
     expect(cls).toMatch(/\boverflow-x-auto\b/);
     expect(cls).toMatch(/\bsnap-x\b/);
     expect(cls).toMatch(/\bsnap-mandatory\b/);
+    expect(cls).toMatch(/\bmd:snap-none\b/); // md 以上は横に並ぶだけなので、スナップは外す
     expect(cls).not.toMatch(/\bflex-col\b/);
     expect(lanesOf()).toHaveAttribute("data-narrow-layout", "scroll");
-    const laneEl = lane("対応待ち");
+    const laneEl = lane("対応待ち").closest("[data-lane]") as HTMLElement; // 列を包む section (見出しと一覧を持つ)
     expect(laneEl.className).toMatch(/\bsnap-start\b/);
     expect(laneEl.className).toMatch(/\bshrink-0\b/);
     expect(laneEl.className).not.toMatch(/\bw-full\b/);
@@ -320,3 +322,64 @@ describe("携帯の幅の並べ方 (narrowLayout) と押すものの大きさ (#
     }
   });
 });
+
+describe("カードのリンクの href は shared の buildScreenHref と同じ解釈 (#1684 レビュー)", () => {
+  const cases: Array<{ name: string; path: string; args: Array<{ name: string; column: string }>; row: Record<string, unknown> }> = [
+    { name: "道の末尾", path: "/cards/:cardId", args: [{ name: "cardId", column: "id" }], row: { id: "a b/c?#あ" } },
+    { name: "道の区切りの途中 (item-:cardId)", path: "/cards/item-:cardId", args: [{ name: "cardId", column: "id" }], row: { id: 12 } },
+    { name: "2 つの引数", path: "/:a/:b/edit", args: [{ name: "a", column: "x" }, { name: "b", column: "y" }], row: { x: "p q", y: 7 } },
+    { name: "省ける引数 (値あり)", path: "/cards/:cardId/:tab?", args: [{ name: "cardId", column: "id" }, { name: "tab", column: "tab" }], row: { id: 5, tab: "log" } },
+    { name: "省ける引数 (値なし)", path: "/cards/:cardId/:tab?", args: [{ name: "cardId", column: "id" }, { name: "tab", column: "tab" }], row: { id: 5 } },
+    { name: "問い合わせ", path: "/cards/:cardId", args: [{ name: "cardId", column: "id" }, { name: "from", column: "t" }, { name: "q", column: "n" }], row: { id: 1, t: "x&y=z", n: 3 } },
+    { name: "道に引数が無く、問い合わせだけ", path: "/board", args: [{ name: "q", column: "n" }], row: { n: "あ" } },
+    { name: "真偽・数", path: "/cards/:cardId", args: [{ name: "cardId", column: "id" }, { name: "done", column: "d" }], row: { id: 0, d: false } },
+  ];
+  for (const c of cases) {
+    it(c.name, () => {
+      const values = Object.fromEntries(c.args.map((a) => [a.name, c.row[a.column]]));
+      const config = { cardLink: { screenId: "x", path: c.path, args: c.args } };
+      expect(buildCardHref(config, c.row)).toBe(buildScreenHref(c.path, values));
+    });
+  }
+
+  it("物・Date・配列の値は、リンクにしない (null。buildScreenHref は例外にするが、部品は描画を止めない。文字・数・真偽だけ)", () => {
+    const config = { cardLink: { screenId: "x", path: "/cards/:cardId", args: [{ name: "cardId", column: "id" }, { name: "q", column: "q" }] } };
+    for (const bad of [{ a: 1 }, new Date(0), [1, 2]]) {
+      expect(buildCardHref(config, { id: bad, q: "x" })).toBeNull();
+      expect(buildCardHref(config, { id: 1, q: bad })).toBeNull();
+    }
+  });
+});
+
+describe("部品の構造と読み上げ (#1684 レビュー)", () => {
+  it("リンクは next/link の Link (basePath と、ページを読み直さない遷移のため)", () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} />);
+    expect(within(card("確認待ちのカード")).getByRole("link")).toHaveAttribute("data-next-link", "true");
+  });
+
+  it("列は section (見出しで名付け) で包み、role=list の直下は listitem だけ (aria-required-children)。ドラッグの受け口は包む側", async () => {
+    const fetcher = respond(200);
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={fetcher} />);
+    const list = lane("対応待ち");
+    for (const child of Array.from(list.children)) expect(child.getAttribute("role")).toBe("listitem");
+    const section = list.closest("section[data-lane]") as HTMLElement;
+    expect(section).not.toBeNull();
+    const heading = within(section).getByRole("heading", { level: 3 });
+    expect(section.getAttribute("aria-labelledby")).toBe(heading.id);
+    expect(list.contains(heading)).toBe(false);
+    // 受け口は section。list に落としても (イベントが包む側へ上がって) 動く
+    fireEvent.dragStart(card("起票のカード"));
+    expect(fireEvent.dragOver(section)).toBe(false);
+    await act(async () => { fireEvent.drop(list); });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("読むだけのカード: 錠の印は z-10 (リンクの面の上)、リンクに「読むだけ」を添える", () => {
+    render(<Kanban config={boardKanbanConfig} rows={withClaim(1, "taro")} reload={vi.fn()} fetcher={respond(200)} />);
+    const c = card("起票のカード");
+    expect(within(c).getByRole("img", { name: /読むだけ/ }).getAttribute("class")).toMatch(/\bz-10\b/);
+    expect(within(c).getByRole("link", { name: /読むだけ/ })).toBeInTheDocument();
+    expect(within(c).getByRole("link").querySelector(".sr-only")).not.toBeNull();
+  });
+});
+

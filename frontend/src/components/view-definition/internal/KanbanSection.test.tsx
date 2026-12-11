@@ -140,4 +140,52 @@ describe("KanbanSection", () => {
     fireEvent.change(sel, { target: { value: "stack" } });
     expect(store.vd!.kanban!.narrowLayout).toBeUndefined();
   });
+
+  // ─── #1684 レビュー ───
+  it("読むだけにする値: 外から値が変わったとき (undo・リセットなど) は入力の文字も合わせ直す。打っている途中の文字は保つ", async () => {
+    const a = base();
+    a.kanban!.readOnlyWhen = { column: "state" as Identifier, values: ["Done"] };
+    const b = base();
+    b.kanban!.readOnlyWhen = { column: "state" as Identifier, values: ["Ready", 7] };
+    const props = { columnNames: a.columns.map((c) => c.name), isReadonly: false, updateWithDraft: () => undefined };
+    let utils!: ReturnType<typeof render>;
+    await act(async () => { utils = render(<KanbanSection viewDefinition={a} {...props} />); });
+    const input = await screen.findByLabelText("読むだけにする値");
+    expect((input as HTMLInputElement).value).toBe("Done");
+    fireEvent.change(input, { target: { value: "Done," } }); // 打っている途中 (末尾のカンマ)。親へ入る値は ["Done"] のまま
+    await act(async () => { utils.rerender(<KanbanSection viewDefinition={structuredClone(a)} {...props} />); });
+    expect((screen.getByLabelText("読むだけにする値") as HTMLInputElement).value).toBe("Done,");
+    await act(async () => { utils.rerender(<KanbanSection viewDefinition={b} {...props} />); }); // undo などで別の値に
+    expect((screen.getByLabelText("読むだけにする値") as HTMLInputElement).value).toBe("Ready, 7");
+  });
+
+  it("列の選択に、列に無い値のときは「(無い列)」の選択肢を出す (道の引数の列・読むだけにする列)", async () => {
+    const vd = base();
+    vd.kanban!.cardLink = { screenId: "card-detail", params: { cardId: "gone" as Identifier } };
+    vd.kanban!.readOnlyWhen = { column: "missing" as Identifier };
+    await mount(vd);
+    const param = (await screen.findByLabelText("道の引数 :cardId の列")) as HTMLSelectElement;
+    expect(param.value).toBe("gone");
+    expect(within(param).getByRole("option", { name: "gone (無い列)" })).toBeInTheDocument();
+    const col = screen.getByLabelText("読むだけにする列") as HTMLSelectElement;
+    expect(col.value).toBe("missing");
+    expect(within(col).getByRole("option", { name: "missing (無い列)" })).toBeInTheDocument();
+  });
+
+  it("問い合わせの引数の名前: 使えない名前・重なる名前は、入力欄の直下に理由を出す (設計へは入れない)", async () => {
+    await mount(base());
+    fireEvent.click(await screen.findByRole("button", { name: "問い合わせの引数を足す" }));
+    const name = screen.getByLabelText("問い合わせの引数 1 の名前");
+    fireEvent.change(name, { target: { value: "9bad" } });
+    expect(screen.getByText(/英字か _ で始め/)).toBeInTheDocument();
+    expect(Object.keys(store.vd!.kanban!.cardLink!.params!)).toEqual(["cardId", "param1"]);
+    fireEvent.change(name, { target: { value: "cardId" } });
+    expect(screen.getByText(/同じ名前の引数/)).toBeInTheDocument();
+    fireEvent.change(name, { target: { value: "" } });
+    expect(screen.getByText(/名前を入れてください/)).toBeInTheDocument();
+    fireEvent.change(name, { target: { value: "from" } });
+    expect(screen.queryByText(/英字か _ で始め|同じ名前の引数|名前を入れてください/)).toBeNull();
+    expect(store.vd!.kanban!.cardLink!.params).toEqual({ cardId: "id", from: "id" });
+  });
 });
+

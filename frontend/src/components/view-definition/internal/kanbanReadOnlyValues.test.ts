@@ -13,4 +13,10 @@ describe("読むだけにする値の入力の文字 (#1684)", () => {
     expect(parseReadOnlyValues(text)).toEqual(values);
     expect(formatReadOnlyValues(undefined)).toBe("");
   });
+
+  it("引用符の中のカンマ・引用符では切らず、値 → 文字 → 値 で元に戻る", () => {
+    expect(parseReadOnlyValues("\"a,b\", c")).toEqual(["a,b", "c"]);
+    const values = ["a,b", "say \"hi\"", "back\\slash", "x"];
+    expect(parseReadOnlyValues(formatReadOnlyValues(values))).toEqual(values);
+  });
 });

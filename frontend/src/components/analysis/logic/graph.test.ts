@@ -93,3 +93,29 @@ describe("retail の実データ", () => {
     expect(r.levels[0].depth).toBe(1);
   });
 });
+
+describe("カンバンのカードのリンク (#1684)", () => {
+  /** 注文一覧 (order-list) の viewer の項目が、カンバンのビュー定義を指し、そのカードが注文入力 (order-entry) へのリンクになる設計 */
+  const withKanban = (cardLink: unknown) => {
+    const input = tiny();
+    input.screens[1].items = [{ id: "board", label: "ボード", type: "array", direction: "output", presentation: { kind: "viewer", viewDefinitionId: "board-kanban" } }] as never;
+    input.viewDefinitions = [{ id: "board-kanban", kind: "kanban", kanban: { stateMachine: "S", ...(cardLink ? { cardLink } : {}) } }];
+    return input;
+  };
+
+  it("viewer の項目が指すビュー定義の cardLink から、行き先の画面へ「カードのリンク」の辺を張る", () => {
+    const g = buildDesignGraph(withKanban({ screenId: "order-entry" }));
+    expect(g.edges.some((e) => e.from === "screen:order-list" && e.to === "screen:order-entry" && e.label === "カードのリンク")).toBe(true);
+    expect(buildDesignGraph(withKanban(undefined)).edges.some((e) => e.label === "カードのリンク")).toBe(false);
+  });
+
+  it("カードのリンク先にしかならない画面は、未使用に出ない (リンクが無ければ出る)", () => {
+    const base = tiny();
+    base.screens.push({ id: "card-detail", name: "カードの詳細", items: [] } as never);
+    expect(findUnused(base).some((u) => u.kind === "screen" && u.id === "card-detail")).toBe(true);
+    const linked = withKanban({ screenId: "card-detail" });
+    linked.screens.push({ id: "card-detail", name: "カードの詳細", items: [] } as never);
+    expect(findUnused(linked).some((u) => u.kind === "screen" && u.id === "card-detail")).toBe(false);
+  });
+});
+
