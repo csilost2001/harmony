@@ -5,7 +5,7 @@
 import type { DesignDocInput, DocIssueRef } from "../designDocument.js";
 import { buildDesignGraph, NODE_KIND_LABELS, OWN_FLOW_LABEL, type DesignGraph, type NodeKind } from "./graph.js";
 import { forEachStep } from "./common.js";
-import { collectDbFunctionCalls, dbFunctionDefinitions, isTriggerFunction, matchDbFunctions } from "./dbFunctionCalls.js";
+import { dbFunctionDefinitions, isTriggerFunction } from "./dbFunctionCalls.js";
 
 export interface UnusedItem {
   kind: NodeKind;
@@ -53,10 +53,8 @@ export function findUnused(input: DesignDocInput, graph: DesignGraph = buildDesi
   // 読めないもの: DB ビュー (view)・シーケンスの SQL (設計書の入力に無い)。そこからだけ呼ばれる関数は、未使用に出る (消す前に確かめる)
   const dbFns = dbFunctionDefinitions(input);
   if (dbFns.length) {
-    const byView = new Set<string>();
-    for (const { caller, call } of collectDbFunctionCalls(input)) if (caller.kind === "viewDefinition") for (const d of matchDbFunctions(dbFns, call)) byView.add(d.name);
     for (const g of dbFns) {
-      if (isTriggerFunction(g) || byView.has(g.name) || used(`genericDefinition:db-function/${g.name}`)) continue;
+      if (isTriggerFunction(g) || used(`genericDefinition:db-function/${g.name}`)) continue;
       push("genericDefinition", `db-function/${g.name}`, `${g.name} (db-function)`, "どの処理フローの SQL・別の関数の本体・テーブルのトリガー / CHECK / 既定値・ビュー定義からも呼ばれていません");
     }
   }

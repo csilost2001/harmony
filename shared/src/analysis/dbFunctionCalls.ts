@@ -6,7 +6,7 @@
  * DB ビュー (`view`)・シーケンスの SQL は、設計書の入力 (DesignDocInput) に無いので読めない。
  */
 import type { DesignDocInput } from "../designDocument.js";
-import { findSqlFunctionCalls, matchDbFunctionDefs, type SqlFunctionCall } from "../dbFunction.js";
+import { findSqlFunctionCalls, isTriggerReturns, matchDbFunctionDefs, type SqlFunctionCall } from "../dbFunction.js";
 import { textOf, textOrEmpty } from "../multilineText.js";
 import { forEachStep } from "./common.js";
 
@@ -16,10 +16,13 @@ type GenericDef = NonNullable<DesignDocInput["genericDefinitions"]>[number];
 export type DbFunctionCaller =
   | { kind: "flow"; flowId: string; flowName: string; stepId: string }
   | { kind: "function"; name: string }
-  | { kind: "table"; tableId: string; tableName: string; place: string }
+  | { kind: "table"; tableId: string; tableName: string; place: string; /** テーブルのトリガー (本体・WHEN 句) か。EXECUTE FUNCTION 名前(引数) の引数は TG_ARGV の文字列で、トリガーの関数の宣言した引数とは関係ない */ trigger: boolean }
   | { kind: "viewDefinition"; id: string; name: string };
 
 export interface DbFunctionCallSite { caller: DbFunctionCaller; call: SqlFunctionCall }
+
+/** トリガーの関数 (返りが trigger) を、テーブルのトリガーの外から呼んでいるか。引数の数は照らさず、別の指摘にする */
+export const calledOutsideTrigger = (caller: DbFunctionCaller): boolean => !(caller.kind === "table" && caller.trigger);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -42,7 +45,7 @@ function forEachString(v: unknown, visit: (s: string) => void, depth = 0): void 
 
 /** 返りが trigger の関数か (テーブルの CREATE TRIGGER から呼ぶので、SQL の呼び出しからは使われない) */
 export function isTriggerFunction(g: GenericDef): boolean {
-  return typeof g.returns === "string" && /^(event_)?trigger$/i.test(g.returns.trim());
+  return isTriggerReturns(g.returns);
 }
 
 /** すべての呼び出し。定義の有無は問わない (呼び出しの名前は引く側が定義と照らす) */
@@ -61,12 +64,12 @@ export function collectDbFunctionCalls(input: DesignDocInput): DbFunctionCallSit
   for (const g of dbFunctionDefinitions(input)) add({ kind: "function", name: g.name }, textOrEmpty(g.body));
   for (const t of input.tables) {
     const tname = t.name ?? t.physicalName ?? t.id;
-    const at = (place: string, sql: unknown): void => { if (typeof sql === "string" && sql) add({ kind: "table", tableId: t.id, tableName: tname, place }, sql); };
+    const at = (place: string, sql: unknown, trigger = false): void => { if (typeof sql === "string" && sql) add({ kind: "table", tableId: t.id, tableName: tname, place, trigger }, sql); };
     const x = t as unknown as Record<string, unknown>;
     for (const tr of Array.isArray(x.triggers) ? x.triggers.filter(isRecord) : []) {
       const label = typeof tr.physicalName === "string" ? tr.physicalName : typeof tr.id === "string" ? tr.id : "";
-      at(`トリガー「${label}」の本体`, tr.body);
-      at(`トリガー「${label}」の WHEN 句`, tr.whenCondition);
+      at(`トリガー「${label}」の本体`, tr.body, true);
+      at(`トリガー「${label}」の WHEN 句`, tr.whenCondition, true);
     }
     for (const c of t.constraints ?? []) at("CHECK 制約の式", c.expression);
     for (const c of t.columns ?? []) at(`列「${c.physicalName}」の既定値`, c.defaultValue);

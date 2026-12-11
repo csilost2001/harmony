@@ -48,4 +48,17 @@ describe("書き出した SQL を PostgreSQL に流す", () => {
     const r = await db.query<{ provolatile: string; lanname: string; prosecdef: boolean }>("SELECT p.provolatile, l.lanname, p.prosecdef FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang WHERE proname = 'attr_fn'");
     expect(r.rows).toEqual([{ provolatile: "i", lanname: "plpgsql", prosecdef: false }]);
   });
+
+  it("interval の区間・%TYPE・表の行の型と、トリガーの関数 (EXECUTE FUNCTION の引数は TG_ARGV の文字列で、宣言した引数と関係ない)", async () => {
+    await db.exec(dbFunctionsToSql([
+      def("iv", { returns: "interval day to second", params: [{ name: "a", type: "interval day to second(3)" }, { name: "b", type: "stocks.item_id%TYPE" }, { name: "c", type: "time without time zone" }], body: "SELECT a" }),
+      def("row_qty", { returns: "integer", params: [{ name: "r", type: "stocks" }], body: "SELECT r.qty" }),
+      def("tg_stamp", { returns: "trigger", language: "plpgsql", volatility: "volatile", body: "BEGIN NEW.qty := NEW.qty + TG_ARGV[0]::int; RETURN NEW; END" }),
+    ]));
+    expect((await db.query<{ v: string }>("SELECT iv(interval '1 day', 1, time '10:00')::text AS v")).rows[0].v).toBe("1 day");
+    expect((await db.query<{ v: number }>("SELECT row_qty(ROW(1, 5)::stocks) AS v")).rows[0].v).toBe(5);
+    await db.exec("CREATE TABLE trg_t (qty int); CREATE TRIGGER trg_t_stamp BEFORE INSERT ON trg_t FOR EACH ROW EXECUTE FUNCTION tg_stamp('7'); INSERT INTO trg_t VALUES (1);");
+    expect((await db.query<{ qty: number }>("SELECT qty FROM trg_t")).rows[0].qty).toBe(8);
+    await expect(db.query("SELECT tg_stamp()")).rejects.toThrow(/trigger/i); // 普通の SQL からは呼べない
+  });
 });

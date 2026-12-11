@@ -13,11 +13,11 @@ import { walkLayout } from "../screenLayout.js";
 import { collectDbFunctionCalls, dbFunctionDefinitions, matchDbFunctions } from "./dbFunctionCalls.js";
 import { bindingColumnRef, convRefs, forEachStep, genericDefinitionRefs, jsonText, nodeKey } from "./common.js";
 
-export type NodeKind = "screen" | "processFlow" | "table" | "businessFlow" | "report" | "component" | "message" | "regex" | "limit" | "genericDefinition";
+export type NodeKind = "screen" | "processFlow" | "table" | "businessFlow" | "report" | "component" | "message" | "regex" | "limit" | "genericDefinition" | "viewDefinition";
 
 export const NODE_KIND_LABELS: Record<NodeKind, string> = {
   screen: "画面", processFlow: "処理フロー", table: "テーブル", businessFlow: "業務フロー", report: "帳票", component: "独自部品",
-  message: "メッセージ", regex: "正規表現", limit: "上限値", genericDefinition: "汎用定義",
+  message: "メッセージ", regex: "正規表現", limit: "上限値", genericDefinition: "汎用定義", viewDefinition: "ビュー定義",
 };
 
 export interface DesignNode { key: string; kind: NodeKind; id: string; name: string }
@@ -61,6 +61,8 @@ export function buildDesignGraph(input: DesignDocInput): DesignGraph {
   for (const k of Object.keys(input.regex ?? {})) addNode("regex", k, k);
   for (const k of Object.keys(input.limits ?? {})) addNode("limit", k, k);
   for (const g of input.genericDefinitions ?? []) addNode("genericDefinition", `${g.kind}/${g.name}`, `${g.name} (${g.kind})`);
+  // ビュー定義は、DB の関数 (db-function) を呼ぶ側としてだけ、つながりに載る (#1687)
+  for (const v of input.viewDefinitions ?? []) addNode("viewDefinition", v.id, typeof v.name === "string" ? v.name : v.id);
 
   const edges: DesignEdge[] = [];
   const seen = new Set<string>();
@@ -168,9 +170,8 @@ export function buildDesignGraph(input: DesignDocInput): DesignGraph {
   const dbFns = dbFunctionDefinitions(input);
   if (dbFns.length) {
     for (const { caller, call } of collectDbFunctionCalls(input)) {
-      if (caller.kind === "viewDefinition") continue; // ビュー定義は、つながりの対象の種類ではない (未使用の検出が、別に数える)
-      const from = caller.kind === "flow" ? nodeKey("processFlow", caller.flowId) : caller.kind === "table" ? nodeKey("table", caller.tableId) : nodeKey("genericDefinition", `db-function/${caller.name}`);
-      const label = (n: string): string => caller.kind === "flow" ? `DB の関数「${n}」を SQL から呼ぶ` : caller.kind === "table" ? `DB の関数「${n}」を ${caller.place}から呼ぶ` : `DB の関数「${n}」を本体から呼ぶ`;
+      const from = caller.kind === "flow" ? nodeKey("processFlow", caller.flowId) : caller.kind === "table" ? nodeKey("table", caller.tableId) : caller.kind === "viewDefinition" ? nodeKey("viewDefinition", caller.id) : nodeKey("genericDefinition", `db-function/${caller.name}`);
+      const label = (n: string): string => caller.kind === "flow" ? `DB の関数「${n}」を SQL から呼ぶ` : caller.kind === "table" ? `DB の関数「${n}」を ${caller.place}から呼ぶ` : caller.kind === "viewDefinition" ? `DB の関数「${n}」をビュー定義の query から呼ぶ` : `DB の関数「${n}」を本体から呼ぶ`;
       for (const d of matchDbFunctions(dbFns, call)) link(from, nodeKey("genericDefinition", `db-function/${d.name}`), label(d.name));
     }
   }

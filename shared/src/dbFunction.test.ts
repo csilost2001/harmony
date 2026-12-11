@@ -221,9 +221,9 @@ describe("型の文法 (interval の区間・%TYPE・語の並びの絞り込み
   const typeOk = (t: string) => dbFunctionProblems(fn({ params: [{ name: "p", type: t }] })).length === 0;
   const returnsOk = (t: string) => dbFunctionProblems(fn({ returns: t })).length === 0;
 
-  it("正しい型を通す: interval の区間・%TYPE・%ROWTYPE・with / without time zone・varying・precision", () => {
+  it("正しい型を通す: interval の区間・%TYPE (表.列)・with / without time zone・varying・precision", () => {
     for (const t of ["interval", "interval year", "interval year to month", "interval day to second", "interval day to second(3)", "interval hour", "INTERVAL MINUTE TO SECOND", "interval(3)",
-      "users.id%TYPE", "public.users.id%TYPE", "users%ROWTYPE", "public.users%ROWTYPE", "users.id%type",
+      "users.id%TYPE", "public.users.id%TYPE", "users.id%type",
       "timestamp(3) with time zone", "time without time zone", "timestamp without time zone", "character varying", "character varying(20)", "bit varying(8)", "national character varying(5)", "double precision", "int[]", "numeric(10, 2)"]) {
       expect(`${t}: ${typeOk(t)}`).toBe(`${t}: true`);
     }
@@ -231,7 +231,7 @@ describe("型の文法 (interval の区間・%TYPE・語の並びの絞り込み
   });
 
   it("型の後ろの語は決まった並びだけ。語の重ねがけ・語だけ・合わない組み合わせは拒む", () => {
-    for (const t of ["int with with with", "precision", "varying", "with", "without", "zone", "int varying", "int precision", "int with time zone", "double", "character precision", "interval foo", "interval to month", "int year to month", "timestamp with time"]) {
+    for (const t of ["users%ROWTYPE", "users%TYPE", "int with with with", "precision", "varying", "with", "without", "zone", "int varying", "int precision", "int with time zone", "double", "character precision", "interval foo", "interval to month", "int year to month", "timestamp with time"]) {
       expect(`${t}: ${typeOk(t)}`).toBe(`${t}: false`);
     }
   });

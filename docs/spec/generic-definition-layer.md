@@ -326,7 +326,7 @@ category: schema
 
 | 欄 (親 schema の任意の項目) | 内容 |
 |---|---|
-| `name` (必須) | 関数の名前。DB の識別子: 小文字の英数字と `_`、英字で始まる、63 文字まで。PostgreSQL の予約語 (`user`・`select`・`position` など) は使えない。ファイル名と一致 |
+| `name` (必須) | 関数の名前。DB の識別子: 小文字の英数字と `_`、英字で始まる、63 文字まで。PostgreSQL の予約語 (`user`・`select`・`position` など) と、SQL の中の呼び出しとして読めない語 (`update`・`insert`・`delete`・`set`・`if`・`return`・`returns`・`over`・`by`・`join`・`like`・`conflict` など。点検の読み取りが関数と見なさない語) は使えない。ファイル名と一致 |
 | `params[]` | 引数の並び。`{ name, type }`。`name` は小文字の英数字と `_` (IN / OUT / INOUT / VARIADIC と予約語は使えない・重複は不可)。`type` は SQL の型の文字列 (`integer` / `text` / `timestamptz` / `uuid` / `numeric(10,2)` / `text[]` / `timestamp with time zone` / `double precision`)。並びが、呼び出しの引数の順 |
 | `returns` (必須) | 返りの型の文字列。型・`setof <型>`・`TABLE(名前 型, …)` だけ (`boolean` / `setof record` / `TABLE(id integer, name text)`) |
 | `volatility` | `immutable` / `stable` / `volatile`。省略は `volatile` (PostgreSQL と同じ) |
@@ -335,22 +335,25 @@ category: schema
 | `description` | 説明 (長い文章。1〜2 行の要約は共通の `purpose`) |
 
 型・名前の欄は、書き出す SQL に入る。**文法で検証する**ので、関数の属性や別の引数を紛れ込ませられない (スキーマの `pattern` と書き出し `dbFunctionProblems` が、同じ文法。`shared/src/dbFunction.ts`。食い違いは `dbFunction.test.ts` が止める)。
-- 型 = 識別子 (`.識別子`)・`(数[,数])`・続く語 (`varying` `precision` `with` `without` `time` `zone` `character` `char` のうち 0〜3 個)・`(数[,数])`・`[]` の繰り返し。トップレベルのカンマ・`DEFAULT`・`STRICT`・`SECURITY`・`SET`・`LANGUAGE`・`;` `'` `"` `$` `-` は入らない (`int STRICT SECURITY DEFINER` も `int, b int` も `int DEFAULT 5` も誤り)
+- 型 = 決まった形だけ。通常 (`識別子(.識別子)[(数[,数])]`)・参照 (`users.id%TYPE`・`public.users.id%TYPE`。表.列 かスキーマ.表.列。`%ROWTYPE` は plpgsql の宣言の中だけで関数の宣言には書けない (PostgreSQL が断る)。表の行の型は表の名前をそのまま書く)・時刻 (`timestamp(3) with time zone`・`time without time zone`)・可変長 (`character varying(20)`・`bit varying(8)`・`national character varying`)・`double precision`・区間 (`interval`・`interval year to month`・`interval day to second(3)`)。どの型も、続けて `[]` を重ねられる。語の重ねがけ (`int with with with`)・語だけ (`precision`・`varying`)・合わない組み合わせ (`int with time zone`) は誤り。トップレベルのカンマ・`DEFAULT`・`STRICT`・`SECURITY`・`SET`・`LANGUAGE`・`;` `'` `"` `$` `-` は入らない (`int STRICT SECURITY DEFINER` も `int, b int` も `int DEFAULT 5` も誤り)
+- **表せないもの**: 引用符つきの型名 (`"My Type"`)・引用符つきの列名・大文字の列名 (`TABLE(Id int)`。引用符なしの名前は小文字にそろえられるので、小文字で書く)。必要になったら、文法に足す
 - 返りの型 = 型 / `setof` 型 / `TABLE(名前 型, …)` (列の名前は小文字の英数字と `_`・予約語は不可)
-- 予約語 = PostgreSQL の「予約」と「列名のみ」の語 (`pg_get_keywords()` の R・C) に、IN / OUT / INOUT / VARIADIC を足したもの。引用符で囲んで通す直し方はしない (呼ぶ SQL がすべて引用符つきになるため)
+- 予約語 = PostgreSQL の「予約」と「列名のみ」の語 (`pg_get_keywords()` の R・C) に、IN / OUT / INOUT / VARIADIC を足したもの。引用符で囲んで通す直し方はしない (呼ぶ SQL がすべて引用符つきになるため)。関数の名前には、これに加えて、予約語ではないが点検の呼び出しの読み取りが関数と見なさない語 (`update`・`insert`・`join`・`like` など。引数の名前には使える) も使えない。スキーマ・書き出し・画面の新規作成の 3 か所が、同じ語の一覧で断る
 
 **点検** (`designer__check_design`。`shared/src/analysis/genericChecks.ts`・呼び出しの読み取りは `shared/src/dbFunction.ts`):
 
 - 呼び出しの引数の数 (**エラー**): 処理フローの dbAccess の `sql` (`textOf` で読む) の中の関数呼び出し `名前(…)` のうち、名前が db-function と一致するものの引数の数を、定義の `params` の数と照らす。数が違えばエラー (指摘は処理フローに付き、工程の id が分かる)。
   - 数えるのはトップレベルのカンマだけ。`()` `[]`・文字列 (`'…'`・`$$…$$`)・コメントの中のカンマは数えない。引数が空なら 0
   - スキーマ修飾 (`public.名前(…)`) は、最後の名前で照らす。引用符なしの名前は小文字にそろえて照らす
+  - **トリガーの関数** (返りが `trigger` / `event_trigger`) は、引数の数を照らさない。テーブルのトリガーの `EXECUTE FUNCTION 名前(引数)` の引数は、`TG_ARGV` に入る文字列で、宣言した引数とは関係ないため。逆に、処理フローの SQL・関数の本体・CHECK 式・既定値・ビュー定義など、**トリガーの外から呼んでいたら error** (PostgreSQL も断る)
   - **定義に無い名前は知らせない** (組み込みの関数と区別できないため)。`INSERT INTO 名前 (カラム, …)` の表名と、`IN (` `VALUES (` など関数でない語は、呼び出しに数えない
   - 別の db-function の本体 (**自分自身の再帰も**)・テーブルのトリガー (本体と WHEN 句)・CHECK 制約の式・列の既定値 (`defaultValue` と `defaults[]`)・ビュー定義の query の SQL の中の呼び出しも、同じに照らす
   - 既定値つきの引数・可変長の引数 (`VARIADIC`) は、まだ表せない (引数は全部必須として数える)
+  - **読み取りの限り**: `AS` を省いた別名の列名 (`FROM t h (a, b)`) は、呼び出しと見分けられない (定義と同じ名前の別名を付けたときだけ誤って数える。`AS h (a, b)` と書けば数えない)。文字列・コメント・`$$` の中は読まない。動的 SQL (plpgsql の `EXECUTE '…'`) の中の呼び出しは、文字列なので読まない
 - 引数の名前の重複 (**エラー**。PostgreSQL で作れない)
 - 同じ名前の関数が 2 つ (**エラー**): 名前は小文字にそろえて比べる。PostgreSQL は引数の違う同名の関数 (オーバーロード) を許すが、**いまは許さない** (呼び出しの引数の数だけでは、どの関数か決まらないため。必要になったら、型で照らす形に広げる)
 - 本体が空 (**警告**)
-- 未使用 (設計の分析の「未使用」): どの処理フローの SQL・別の関数の本体・テーブルのトリガー / CHECK 式 / 列の既定値・ビュー定義の query からも呼ばれない関数 (自分自身の再帰だけでは使われているとは数えない)。呼ばれていれば出さない。**返りが `trigger` の関数は出さない** (テーブルの `CREATE TRIGGER` から呼ぶため)。影響分析にも、SQL から呼ぶ処理フロー・テーブルが、つながりとして出る
+- 未使用 (設計の分析の「未使用」): どの処理フローの SQL・別の関数の本体・テーブルのトリガー / CHECK 式 / 列の既定値・ビュー定義の query からも呼ばれない関数 (自分自身の再帰だけでは使われているとは数えない)。呼ばれていれば出さない。**返りが `trigger` の関数は出さない** (テーブルの `CREATE TRIGGER` から呼ぶため)。影響分析にも、SQL から呼ぶ処理フロー・テーブル・ビュー定義が、つながりとして出る (ビュー定義は「関数を呼ぶ側」としてだけ載る)
   - **読めないもの**: DB ビュー (`view`)・シーケンスの SQL は、設計書の入力に無いので読めない。そこからだけ呼ばれる関数は、未使用に出る (消す前に、画面の検索 (`designer__search_design`) で確かめる)
 
 **名前の変更と参照元**: 汎用定義は `designer__rename_entity` / `designer__find_references` の対象外 (画面・テーブル・処理フロー・シーケンス・ビュー・ビュー定義・ページレイアウトだけ)。**関数の名前を変えても、SQL の中の呼び出しは直らない**。呼び出しの名前が定義と合わなくなると、その呼び出しは「定義に無い名前」になり、**点検は黙る** (組み込みの関数と区別できないため)。名前を変えるときは、先に `designer__analyze_design` の影響分析 (関数 → 呼ぶ処理フロー・テーブル) で参照元を見て、SQL の呼び出しを手で直す。関数を消す・名前を変えたあと、実行のときに「function does not exist」で初めて分かる、という失敗が起こりうる。

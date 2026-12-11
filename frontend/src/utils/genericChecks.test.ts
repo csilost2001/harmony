@@ -461,10 +461,10 @@ describe("DB の関数 (db-function、#1687)", () => {
     expect(validateGenericDefinition(fnDef({ params: [{ name: "by", type: "int" }] }) as never)).toEqual([]);
   });
 
-  it("スキーマ: interval の区間・%TYPE は通り、語の重ねがけは誤り", () => {
+  it("スキーマ: interval の区間・%TYPE は通り、語の重ねがけ・%ROWTYPE は誤り", () => {
     const invalid = (type: string) => validateGenericDefinition(fnDef({ params: [{ name: "p", type }] }) as never).length > 0;
-    for (const ok of ["interval day to second(3)", "users.id%TYPE", "users%ROWTYPE", "timestamp with time zone"]) expect(invalid(ok)).toBe(false);
-    for (const ng of ["int with with with", "precision", "varying", "int with time zone"]) expect(invalid(ng)).toBe(true);
+    for (const ok of ["interval day to second(3)", "users.id%TYPE", "timestamp with time zone"]) expect(invalid(ok)).toBe(false);
+    for (const ng of ["int with with with", "precision", "varying", "int with time zone", "users%ROWTYPE"]) expect(invalid(ng)).toBe(true);
   });
 
   it("つながり: ビュー定義の query から呼ぶ関数は、影響分析 (つながり) に出る。未使用にも出ない", async () => {

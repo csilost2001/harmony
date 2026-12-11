@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { isDbFunctionReservedWord } from "@harmony/shared";
+import { isDbFunctionNameForbidden, isDbFunctionReservedWord } from "@harmony/shared";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import {
   GENERIC_DEFINITION_KINDS,
@@ -248,6 +248,7 @@ export function GenericDefinitionListView() {
       if (!/^[a-z][a-z0-9_]*$/.test(n)) { setAddError("DB の関数の名前は、小文字の英数字と _ で、英字から始めてください (例: get_stock)"); return; }
       if (n.length > 63) { setAddError("DB の関数の名前は 63 文字までです (PostgreSQL の識別子の長さ)"); return; }
       if (isDbFunctionReservedWord(n)) { setAddError(`「${n}」は PostgreSQL の予約語なので、関数の名前にできません (別の名前にしてください)`); return; }
+      if (isDbFunctionNameForbidden(n)) { setAddError(`「${n}」は、SQL の中の呼び出しとして読めない語 (update・insert・join・like など) なので、関数の名前にできません (別の名前にしてください)`); return; }
     }
     if (addName.length > 64) {
       setAddError("名前は 64 文字以内にしてください");

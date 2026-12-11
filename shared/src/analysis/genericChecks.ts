@@ -5,9 +5,9 @@
  */
 import type { DesignDocInput, DocIssue, DocTable } from "../designDocument.js";
 import { buildStateMachinePlans } from "../stateMachineGen.js";
-import { dbFunctionParams } from "../dbFunction.js";
+import { dbFunctionParams, isTriggerReturns } from "../dbFunction.js";
 import { textOrEmpty } from "../multilineText.js";
-import { collectDbFunctionCalls, dbFunctionDefinitions, matchDbFunctions } from "./dbFunctionCalls.js";
+import { calledOutsideTrigger, collectDbFunctionCalls, dbFunctionDefinitions, matchDbFunctions, type DbFunctionCaller } from "./dbFunctionCalls.js";
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
@@ -279,18 +279,30 @@ function checkDbFunctionCalls(input: DesignDocInput, out: DocIssue[]): void {
     out.push({ severity: "error", section: `DB の関数 ${names[0]}`, message: `同じ名前の DB の関数が ${names.length} つあります (${names.join("・")})。PostgreSQL は引数の違う同名の関数 (オーバーロード) を許しますが、いまは許していません。名前を分けてください` });
   }
   const seen = new Set<string>();
+  const place = (caller: DbFunctionCaller): { where: string; section: string; ref?: DocIssue["ref"] } => caller.kind === "flow"
+    ? { where: `工程「${caller.stepId}」の SQL `, section: `処理フロー ${caller.flowName}`, ref: { kind: "processFlow", id: caller.flowId } }
+    : caller.kind === "table" ? { where: `${caller.place}の SQL `, section: `テーブル ${caller.tableName}`, ref: { kind: "table", id: caller.tableId } }
+    : caller.kind === "viewDefinition" ? { where: "ビュー定義の SQL ", section: `ビュー定義 ${caller.name}` }
+    : { where: "本体の SQL ", section: `DB の関数 ${caller.name}` };
+  const push = (caller: DbFunctionCaller, message: string): void => {
+    const { section, ref } = place(caller);
+    const key = `${section}|${message}`;
+    if (seen.has(key)) return; // 同じ工程が同じ呼び出しを複数回書いていても、1 件
+    seen.add(key);
+    out.push({ severity: "error", section, message, ...(ref ? { ref } : {}) });
+  };
   for (const { caller, call } of collectDbFunctionCalls(input)) {
     const hits = matchDbFunctions(defs, call);
     if (hits.length !== 1 || dup.has(hits[0].name.toLowerCase())) continue; // 定義に無い (組み込みの関数など)・名前が重なる (別の指摘が出ている)
     const def = hits[0];
+    const { where } = place(caller);
+    // トリガーの関数 (返りが trigger): トリガーの EXECUTE FUNCTION 名前(引数) の引数は TG_ARGV の文字列なので、宣言した引数と照らさない。トリガーの外から呼んでいたら error
+    if (isTriggerReturns(def.returns)) {
+      if (calledOutsideTrigger(caller)) push(caller, `${where}が、トリガーの関数「${def.name}」を呼んでいます (トリガーの関数は、テーブルのトリガーからだけ使えます。SQL からは呼べません)`);
+      continue;
+    }
     const params = dbFunctionParams(def);
     if (call.argCount === params.length) continue;
-    const where = caller.kind === "flow" ? `工程「${caller.stepId}」の SQL ` : caller.kind === "table" ? `${caller.place}の SQL ` : caller.kind === "viewDefinition" ? "ビュー定義の SQL " : "本体の SQL ";
-    const message = `${where}が、DB の関数「${def.name}」を引数 ${call.argCount} つで呼んでいますが、定義は引数 ${params.length} つです (${def.name}(${params.map((p) => p.name).join(", ")}))`;
-    const section = caller.kind === "flow" ? `処理フロー ${caller.flowName}` : caller.kind === "table" ? `テーブル ${caller.tableName}` : caller.kind === "viewDefinition" ? `ビュー定義 ${caller.name}` : `DB の関数 ${caller.name}`;
-    const key = `${section}|${message}`;
-    if (seen.has(key)) continue; // 同じ工程が同じ呼び出しを複数回書いていても、1 件
-    seen.add(key);
-    out.push({ severity: "error", section, message, ...(caller.kind === "flow" ? { ref: { kind: "processFlow" as const, id: caller.flowId } } : caller.kind === "table" ? { ref: { kind: "table" as const, id: caller.tableId } } : {}) });
+    push(caller, `${where}が、DB の関数「${def.name}」を引数 ${call.argCount} つで呼んでいますが、定義は引数 ${params.length} つです (${def.name}(${params.map((p) => p.name).join(", ")}))`);
   }
 }

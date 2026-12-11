@@ -24,6 +24,7 @@ VSCode + Dev Containers 拡張があれば、`git clone` 後に `Reopen in Conta
    ```bash
    npx prisma db push
    ```
+   DB の関数 (`prisma/db-functions.sql`。`db push` は関数を作らない) があれば、続けて `npx prisma db execute --file prisma/db-functions.sql --schema prisma/schema.prisma` で流す。
 <!-- @end-db -->
 <!-- @end-orm -->
 <!-- @orm typeorm -->

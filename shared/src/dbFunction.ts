@@ -21,14 +21,46 @@ export const DB_FUNCTION_NAME_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
 /** 引数の名前 (小文字の英数字と _。引用符なしの名前は PostgreSQL が小文字にそろえるので、大文字は意味を持たない)。予約語は別に断る */
 export const DB_FUNCTION_PARAM_NAME_PATTERN = /^[a-z_][a-z0-9_]{0,62}$/;
 
-// SQL の型の文法: 識別子 (.識別子)・(数[,数])・続く語 (varying / precision / with / without / time / zone / character / char のうち 0〜3 個)・(数[,数])・[] の繰り返し。
-// 属性 (STRICT / SECURITY DEFINER / SET …)・DEFAULT・別の引数 (トップレベルのカンマ) は、この文法に入らない。スキーマの pattern も同じもの (dbFunction.test.ts が突き合わせる)
+/**
+ * 後ろに ( が続いても、関数の呼び出しではない語 (IN (…)・VALUES (…)・EXISTS (…)・AS MATERIALIZED (…) など)。呼び出しの読み取りが、これらを関数と見なさない。
+ * 予約語でない語 (update・insert・join・like・conflict など) は、読み取りが見落とさないよう、関数の名前にも使えない (DB_FUNCTION_NAME_EXTRA_WORDS)
+ */
+export const DB_FUNCTION_NON_CALL_WORDS: readonly string[] = ["all", "and", "any", "as", "between", "by", "case", "conflict", "delete", "distinct", "else", "end", "except", "exists", "from", "group", "having", "if", "ilike", "in", "insert", "intersect", "is", "join", "lateral", "like", "limit", "materialized", "not", "offset", "on", "only", "or", "order", "over", "return", "returning", "returns", "row", "select", "set", "similar", "some", "table", "then", "union", "update", "using", "values", "when", "where", "with"];
+const NOT_FUNCTION = new Set<string>(DB_FUNCTION_NON_CALL_WORDS);
+/** 関数の名前にだけ使えない語: 予約語ではないが、呼び出しの読み取りが関数と見なさない語 */
+export const DB_FUNCTION_NAME_EXTRA_WORDS: readonly string[] = DB_FUNCTION_NON_CALL_WORDS.filter((w) => !RESERVED.has(w));
+/** 関数の名前に使えない語 (予約語 + 上の語)。スキーマの pattern の先読みと同じ並び */
+export const DB_FUNCTION_NAME_FORBIDDEN_WORDS: readonly string[] = [...new Set([...DB_FUNCTION_RESERVED_WORDS, ...DB_FUNCTION_NAME_EXTRA_WORDS])].sort();
+const NAME_FORBIDDEN = new Set<string>(DB_FUNCTION_NAME_FORBIDDEN_WORDS);
+export const isDbFunctionNameForbidden = (w: string): boolean => NAME_FORBIDDEN.has(w.toLowerCase());
+
+// SQL の型の文法 (決まった形だけ。属性 (STRICT / SECURITY DEFINER / SET …)・DEFAULT・別の引数 (トップレベルのカンマ)・語の重ねがけは入らない。スキーマの pattern も同じもの。dbFunction.test.ts が突き合わせる):
+//   通常      識別子 (.識別子)  [(数[,数])]            例: integer / numeric(10,2) / public.my_type
+//   参照      識別子 .識別子 (.識別子)? %TYPE           例: users.id%TYPE / public.users.id%TYPE (表.列 か スキーマ.表.列。%ROWTYPE は plpgsql の宣言の中だけで、関数の宣言には書けない。表の行の型は表の名前をそのまま書く。PostgreSQL 19 (PGlite) で確かめた)
+//   時刻      (time | timestamp) [(数)] (with | without) time zone
+//   可変長    (character | char | bit | national character | national char) varying [(数)]
+//   倍精度    double precision
+//   区間      interval [year | month | day | hour | minute | second [to month | day | hour | minute | second]] [(数)]
+//   どの型も、続けて [] [数] を重ねられる
+// 表せないもの: 引用符つきの型名 ("My Type")・引用符つきの列名・大文字の列名 (TABLE(Id int))。引用符なしの名前は小文字にそろえられるので、小文字で書く
 const ci = (w: string): string => [...w].map((c) => `[${c}${c.toUpperCase()}]`).join("");
 const ID = "[A-Za-z_][A-Za-z0-9_]*";
 const NUM = "\\(\\s*\\d+(?:\\s*,\\s*\\d+)?\\s*\\)";
-const WORD = `(?:${["varying", "precision", "with", "without", "time", "zone", "character", "char"].map(ci).join("|")})`;
+const alt = (ws: string[]): string => `(?:${ws.map(ci).join("|")})`;
+const SP = "\\s+";
+const NOT_BARE = `(?!${alt(["precision", "varying", "with", "without", "zone", "double"])}(?![A-Za-z0-9_]))`;
+const FIELD = alt(["year", "month", "day", "hour", "minute", "second"]);
+const TO_FIELD = alt(["month", "day", "hour", "minute", "second"]);
+const TYPE_FORMS = [
+  `${alt(["time", "timestamp"])}(?:\\s*${NUM})?${SP}${alt(["with", "without"])}${SP}${ci("time")}${SP}${ci("zone")}`,
+  `(?:${ci("national")}${SP})?${alt(["character", "char"])}${SP}${ci("varying")}(?:\\s*${NUM})?|${ci("bit")}${SP}${ci("varying")}(?:\\s*${NUM})?`,
+  `${ci("double")}${SP}${ci("precision")}`,
+  `${ci("interval")}(?:${SP}${FIELD}(?:${SP}${ci("to")}${SP}${TO_FIELD})?)?(?:\\s*${NUM})?`,
+  `${ID}(?:\\.${ID}){1,2}%${ci("type")}`,
+  `${NOT_BARE}${ID}(?:\\.${ID})?(?:\\s*${NUM})?`,
+];
 /** 型の文法 (先頭・末尾の ^ $ なし) */
-export const DB_FUNCTION_TYPE_SOURCE = `${ID}(?:\\.${ID})?(?:\\s*${NUM})?(?:\\s+${WORD}){0,3}(?:\\s*${NUM})?(?:\\s*\\[\\d*\\])*`;
+export const DB_FUNCTION_TYPE_SOURCE = `(?:${TYPE_FORMS.join("|")})(?:\\s*\\[\\d*\\])*`;
 const COLUMN = `[a-z_][a-z0-9_]*\\s+${DB_FUNCTION_TYPE_SOURCE}`;
 /** 引数の型の pattern (スキーマと同じ) */
 export const DB_FUNCTION_PARAM_TYPE_PATTERN = `^${DB_FUNCTION_TYPE_SOURCE}$`;
@@ -36,8 +68,8 @@ export const DB_FUNCTION_PARAM_TYPE_PATTERN = `^${DB_FUNCTION_TYPE_SOURCE}$`;
 export const DB_FUNCTION_RETURNS_PATTERN = `^(?:${ci("setof")}\\s+${DB_FUNCTION_TYPE_SOURCE}|${DB_FUNCTION_TYPE_SOURCE}|${ci("table")}\\s*\\(\\s*${COLUMN}(?:\\s*,\\s*${COLUMN})*\\s*\\))$`;
 const PARAM_TYPE_RE = new RegExp(DB_FUNCTION_PARAM_TYPE_PATTERN);
 const RETURNS_RE = new RegExp(DB_FUNCTION_RETURNS_PATTERN);
-/** 関数の名前の pattern (スキーマと同じ。予約語の先読みつき) */
-export const DB_FUNCTION_NAME_SCHEMA_PATTERN = `^(?!(?:${DB_FUNCTION_RESERVED_WORDS.join("|")})$)[a-z][a-z0-9_]{0,62}$`;
+/** 関数の名前の pattern (スキーマと同じ。予約語と、呼び出しの読み取りが関数と見なさない語の先読みつき) */
+export const DB_FUNCTION_NAME_SCHEMA_PATTERN = `^(?!(?:${DB_FUNCTION_NAME_FORBIDDEN_WORDS.join("|")})$)[a-z][a-z0-9_]{0,62}$`;
 /** 引数の名前の pattern (スキーマと同じ) */
 export const DB_FUNCTION_PARAM_NAME_SCHEMA_PATTERN = `^(?!(?:${DB_FUNCTION_RESERVED_WORDS.join("|")})$)[a-z_][a-z0-9_]{0,62}$`;
 export const DB_FUNCTION_VOLATILITIES = ["immutable", "stable", "volatile"] as const;
@@ -56,13 +88,6 @@ export interface SqlFunctionCall {
   /** 引数の数 (トップレベルのカンマで数える。かっこ・[]・文字列の中のカンマは数えない。空は 0) */
   argCount: number;
 }
-
-/** 後ろに ( が続いても、関数の呼び出しではない語 (IN (…)・VALUES (…)・EXISTS (…) など) */
-const NOT_FUNCTION = new Set([
-  "in", "values", "as", "on", "using", "exists", "any", "all", "some", "and", "or", "not", "when", "then", "else", "end", "case", "between", "like", "ilike",
-  "select", "from", "where", "join", "set", "returning", "over", "by", "union", "intersect", "except", "with", "limit", "offset", "having", "group", "order",
-  "distinct", "row", "lateral", "conflict", "update", "delete", "insert", "table", "only", "is", "similar", "if", "return", "returns",
-]);
 
 type Tok = { t: "id"; v: string; quoted: boolean } | { t: "p"; v: string } | { t: "x" };
 
@@ -180,6 +205,11 @@ export function dbFunctionParams(def: DbFunctionLike): Array<{ name: string; typ
   return (Array.isArray(def.params) ? def.params : []).filter(isRecord).map((p) => ({ name: typeof p.name === "string" ? p.name : "", type: typeof p.type === "string" ? p.type : "" }));
 }
 
+/** 返りが trigger / event_trigger か (トリガーの関数。テーブルのトリガー (EXECUTE FUNCTION 名前(引数)) からだけ使える。その引数は TG_ARGV に入る文字列で、宣言した引数とは関係ない) */
+export function isTriggerReturns(returns: unknown): boolean {
+  return typeof returns === "string" && /^(event_)?trigger$/i.test(returns.trim());
+}
+
 /** 呼び出しの名前を、db-function の定義に引く (引用符なしは小文字にそろえて、引用符つきはそのままの名前で合わせる) */
 export function matchDbFunctionDefs<T extends { name: string }>(defs: readonly T[], call: SqlFunctionCall): T[] {
   return defs.filter((d) => (call.quoted ? d.name === call.name : d.name.toLowerCase() === call.name));
@@ -203,8 +233,8 @@ function tableColumns(returns: string): Array<{ name: string; type: string }> | 
 export function dbFunctionProblems(def: DbFunctionLike): string[] {
   const out: string[] = [];
   const nameOk = (n: string, re: RegExp): boolean => re.test(n) && !isDbFunctionReservedWord(n);
-  if (!nameOk(def.name, DB_FUNCTION_NAME_PATTERN)) {
-    out.push(isDbFunctionReservedWord(def.name) ? `関数の名前「${def.name}」は PostgreSQL の予約語です (別の名前にしてください)` : `関数の名前「${def.name}」は、小文字の英数字と _ で、英字から始めてください (63 文字まで)`);
+  if (!DB_FUNCTION_NAME_PATTERN.test(def.name) || isDbFunctionNameForbidden(def.name)) {
+    out.push(isDbFunctionReservedWord(def.name) ? `関数の名前「${def.name}」は PostgreSQL の予約語です (別の名前にしてください)` : isDbFunctionNameForbidden(def.name) ? `関数の名前「${def.name}」は、SQL の中の呼び出しとして読めない語 (update・insert・join・like など) なので使えません (別の名前にしてください)` : `関数の名前「${def.name}」は、小文字の英数字と _ で、英字から始めてください (63 文字まで)`);
   }
   const params = dbFunctionParams(def);
   params.forEach((p, i) => {
@@ -247,6 +277,7 @@ export function dbFunctionSetProblems(defs: readonly DbFunctionLike[]): string[]
   for (const d of defs) {
     if (dup.has(d.name.toLowerCase())) continue;
     for (const { callee, argCount } of bodyCalls(defs, d)) {
+      if (isTriggerReturns(callee.returns)) { out.push(`DB の関数「${d.name}」: 本体が、トリガーの関数「${callee.name}」を呼んでいます (トリガーの関数は、テーブルのトリガーからだけ使えます。SQL からは呼べません)`); continue; }
       const want = dbFunctionParams(callee).length;
       if (want !== argCount) out.push(`DB の関数「${d.name}」: 本体が、DB の関数「${callee.name}」を引数 ${argCount} つで呼んでいますが、定義は引数 ${want} つです`);
     }
