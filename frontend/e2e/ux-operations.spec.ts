@@ -120,6 +120,7 @@ test.describe("テーブルのカラム", () => {
     await ws.gotoActive(page, "/table/edit/cart");
     await startEditing(page);
     const rows = page.locator(".columns-data-list .data-list-row");
+    await expect(rows.first()).toBeVisible({ timeout: 15000 }); // 読み込みを待ってから数える (count は待たない。#1627)
     const n0 = await rows.count();
     await page.getByRole("button", { name: /カラム追加/ }).click();
     await page.getByRole("button", { name: /カラム追加/ }).click();

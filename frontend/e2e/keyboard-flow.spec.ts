@@ -29,6 +29,7 @@ test.describe("キーボード操作", { tag: ["@regression"] }, () => {
     await ws.gotoActive(page, "/screen/items/cart");
     await startEditing(page);
     const rows = page.locator(".screen-items-table tbody tr[data-grid-row]");
+    await expect(rows.first()).toBeVisible({ timeout: 15000 }); // 読み込みを待ってから数える (count は待たない。#1627)
     const n = await rows.count();
     expect(n).toBeGreaterThan(0);
     const firstId = rows.nth(0).locator('input[placeholder="例: email"]');
@@ -66,6 +67,7 @@ test.describe("キーボード操作", { tag: ["@regression"] }, () => {
     await ws.gotoActive(page, "/screen/items/cart");
     await startEditing(page);
     const rows = page.locator(".screen-items-table tbody tr[data-grid-row]");
+    await expect(rows.first()).toBeVisible({ timeout: 15000 }); // 読み込みを待ってから数える (count は待たない。#1627)
     const n = await rows.count();
     await page.keyboard.press("Control+k");
     await page.keyboard.type(">画面項目を追加");
