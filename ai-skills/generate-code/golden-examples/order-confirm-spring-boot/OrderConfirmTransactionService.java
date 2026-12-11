@@ -84,7 +84,9 @@ public class OrderConfirmTransactionService {
             int updated = inventoryRepository.decrementStock(productId, storeId, quantity);
             if (updated != 1) {
                 log.warn("在庫不足: productId={}, storeId={}, requestedQty={}", productId, storeId, quantity);
-                throw new StockShortageException("在庫が不足しています。");
+                // 文言 (@conv.msg.stockShortage) は TX のロールバック後に OrderConfirmService が組み立てる (step-07-a-00 / 00b)。
+                // ここでは在庫不足であることだけを伝える (rollbackOn: STOCK_SHORTAGE)
+                throw new StockShortageException("STOCK_SHORTAGE");
             }
         }
 
@@ -120,8 +122,11 @@ public class OrderConfirmTransactionService {
         // step-06-04-a: cart_items を全削除 (CLEAR_CART step 1/2)
         cartItemRepository.deleteByCustomerActiveCart(sessionCustomerId);
 
-        // step-06-04-b: carts.status を 'ordered' に更新 (CLEAR_CART step 2/2)
-        cartRepository.updateStatusToOrdered(sessionCustomerId);
+        // step-06-04-b: carts の行は active のまま残し、updated_at だけを進める (CLEAR_CART step 2/2)
+        // carts.customer_id は一意 (顧客 1:1)。行を消したり status を変えたりすると、次のカート追加 (cart-add の
+        // INSERT) が一意キー違反になる (#1623)。chk_carts_status も status IN ('active') だけを許す。
+        // SQL: UPDATE carts SET updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status = 'active'
+        cartRepository.touchActiveCart(sessionCustomerId);
 
         // step-08: TX コミット後に orders を再取得 (ADR-002: TX 内変数ネスト参照回避)
         // @Transactional メソッドがリターンした時点で TX がコミットされるため、

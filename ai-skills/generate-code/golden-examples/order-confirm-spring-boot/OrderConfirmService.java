@@ -5,6 +5,7 @@ import com.example.retail.dto.OrderConfirmResponse;
 import com.example.retail.entity.Order;
 import com.example.retail.event.OrderConfirmedEvent;
 import com.example.retail.exception.CartEmptyException;
+import com.example.retail.exception.StockShortageException;
 import com.example.retail.repository.CartItemRepository;
 import com.example.retail.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 注文確定サービス。
@@ -66,6 +68,10 @@ public class OrderConfirmService {
         // shippingAddress は必須 (300 文字以内)
         // paymentMethod は credit_card / bank_transfer / cod のいずれか
 
+        // step-01a: OrderValidator.validate — retail の見本では業務の規則を持たない (何もせず ok を返す。
+        // component-definition/OrderValidator)。在庫は step-06-01-a の条件つき UPDATE だけで判定し、
+        // 与信・配送可否は見本の範囲の外。何もしない呼び出しはコードにしない (規則を足すときにここで呼ぶ)
+
         // step-02: 顧客のアクティブカートと cart_items を取得 (multi-store inventory 整合のため store 情報も JOIN)
         List<Map<String, Object>> cartItems = cartItemRepository.findActiveCartItemsWithStore(sessionCustomerId);
 
@@ -92,8 +98,14 @@ public class OrderConfirmService {
         // rollbackOn: [STOCK_SHORTAGE, ORDER_NUMBER_CONFLICT]
         // TX メソッドは OrderConfirmTransactionService (別 bean) に委譲することで、
         // Spring AOP proxy 経由の呼び出しを保証し @Transactional 境界を有効化する。
-        Order persistedOrder = orderConfirmTransactionService.executeOrderConfirmTransaction(
-                request, sessionCustomerId, cartItems, totalAmount, newOrderNumber);
+        Order persistedOrder;
+        try {
+            persistedOrder = orderConfirmTransactionService.executeOrderConfirmTransaction(
+                    request, sessionCustomerId, cartItems, totalAmount, newOrderNumber);
+        } catch (StockShortageException ex) {
+            // step-07 (br-07-stock): TX はロールバック済みで、カートの明細は残っている
+            throw new StockShortageException(buildStockShortageMessage(sessionCustomerId));
+        }
 
         // step-09: retail.order.confirmed イベントを発行 (TX コミット後 + persistedOrder 再取得後)
         eventPublisher.publishEvent(new OrderConfirmedEvent(
@@ -112,6 +124,35 @@ public class OrderConfirmService {
                 persistedOrder.getOrderedAt(),
                 "注文が確定しました。注文番号: " + persistedOrder.getOrderNumber()
         );
+    }
+
+    /**
+     * 在庫不足の文言を組み立てる (step-07-a-00 / step-07-a-00b)。
+     *
+     * <p>step-07-a-00: 明細と店舗ごとの在庫を突き合わせ、足りない最初の明細を 1 行読む
+     * (並び順は step-02 と同じ store_code → added_at → id)。
+     * step-07-a-00b: @conv.msg.stockShortage(productName, available, requested) で文言にする。
+     * 読み直したときに在庫が戻っていて該当の行が無いときは @conv.msg.stockShortageUnknown。</p>
+     */
+    private String buildStockShortageMessage(Long sessionCustomerId) {
+        // step-07-a-00 の SQL (足りない明細だけ・store_code → added_at → id の並び・LIMIT 1):
+        //   SELECT p.name AS "productName", COALESCE(i.quantity_available, 0) AS "available", ci.quantity AS "requested"
+        //   FROM carts c JOIN cart_items ci ON ci.cart_id = c.id JOIN products p ON p.id = ci.product_id
+        //   JOIN stores s ON s.id = ci.store_id
+        //   LEFT JOIN inventory i ON i.product_id = ci.product_id AND i.store_id = ci.store_id
+        //   WHERE c.customer_id = ? AND c.status = 'active' AND COALESCE(i.quantity_available, 0) < ci.quantity
+        //   ORDER BY s.store_code, ci.added_at, ci.id LIMIT 1
+        Optional<Map<String, Object>> shortage = cartItemRepository.findFirstShortageItem(sessionCustomerId);
+        if (shortage.isEmpty()) {
+            // @conv.msg.stockShortageUnknown
+            return "在庫が不足しています。数量を減らすか、別の商品をお選びください。";
+        }
+        Map<String, Object> row = shortage.get();
+        // @conv.msg.stockShortage: {productName} の在庫が不足しています (在庫: {available} 個、注文: {requested} 個)。…
+        return String.format("%s の在庫が不足しています (在庫: %d 個、注文: %d 個)。数量を減らすか、別の商品をお選びください。",
+                row.get("productName"),
+                ((Number) row.get("available")).intValue(),
+                ((Number) row.get("requested")).intValue());
     }
 
 }

@@ -2,41 +2,55 @@
   "$schema": "../../../../../schemas/v3/generic-definitions/data-contract.v3.schema.json",
   "kind": "data-contract",
   "name": "OrderForm",
-  "purpose": "EC 注文入力フォームの層間契約 (画面入力 → ProcessFlow 注文確定への受け渡し DTO)",
+  "purpose": "EC 注文入力フォームの層間契約 (カート確認画面の入力 → ProcessFlow 注文確定 order-confirm の @inputs)",
   "responsibilities": [
-    "顧客が注文画面で入力する項目を保持する",
-    "ProcessFlow 注文確定処理の入力契約として機能する",
-    "在庫引当・与信・配送指示の各 step に必要な最小情報を持つ"
+    "顧客がカート確認画面で入力する項目 (配送先・備考・支払方法) を保持する",
+    "ProcessFlow 注文確定 (order-confirm act-001) の inputs と同じ欄・同じ値の範囲を持つ",
+    "注文者と注文明細は持たない: 注文者はセッション (sessionCustomerId)、明細は顧客のアクティブカート (carts / cart_items) から ProcessFlow が読む"
   ],
-  "targets": ["backend", "frontend"],
+  "targets": [
+    "backend",
+    "frontend"
+  ],
   "fields": [
     {
-      "name": "customerId",
+      "name": "shippingPostalCode",
       "type": "string",
-      "constraints": ["必須", "UUID 形式"],
-      "description": "注文者の顧客 ID。session から自動補完される想定。"
+      "constraints": [
+        "必須",
+        "ハイフンなし 7 桁 (@conv.regex.postalCode)"
+      ],
+      "description": "配送先郵便番号。order-confirm の inputs.shippingPostalCode。"
     },
     {
-      "name": "items",
-      "type": "OrderLineItem[]",
-      "constraints": ["最低 1 件", "最大 50 件"],
-      "description": "注文明細。商品コード / 数量 / 単価を含む。"
+      "name": "shippingAddress",
+      "type": "string",
+      "constraints": [
+        "必須",
+        "300 文字以内"
+      ],
+      "description": "配送先住所 (都道府県から番地まで)。order-confirm の inputs.shippingAddress。"
     },
     {
-      "name": "shippingAddressId",
+      "name": "note",
       "type": "string",
-      "constraints": ["必須"],
-      "description": "配送先住所 ID。customer.addresses から選択。"
+      "constraints": [
+        "任意"
+      ],
+      "description": "顧客からの連絡事項。order-confirm の inputs.note。"
     },
     {
       "name": "paymentMethod",
       "type": "string",
-      "constraints": ["enum: credit / bank-transfer / cod"],
-      "description": "決済手段。"
+      "constraints": [
+        "必須",
+        "enum: credit_card / bank_transfer / cod (orders.chk_orders_payment_method と同じ)"
+      ],
+      "description": "支払方法。order-confirm の inputs.paymentMethod。"
     }
   ],
   "constraints": [
-    "shippingAddressId は customerId の所有する住所 ID であること",
-    "items の合計金額が顧客の与信枠を超えないこと (検証は OrderValidator が担当)"
+    "欄と値の範囲は order-confirm act-001 の inputs と step-01 の検査に合わせる (食い違いを作らない)",
+    "与信枠の検証は持たない (retail の見本には与信枠のデータが無い。OrderValidator は規則なし)"
   ]
 }

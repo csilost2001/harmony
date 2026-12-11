@@ -262,7 +262,7 @@
         {
           "id": "step-01a",
           "kind": "componentCall",
-          "description": "OrderValidator で在庫・与信・配送可否のビジネスバリデーションを実施する (#1090 dogfood)。違反時は exception-type 別の業務例外を throw する (StockInsufficientError 等)。",
+          "description": "OrderValidator.validate を呼ぶ。この見本では業務の規則を持たない (何もせず ok を返す。規則は component-definition/OrderValidator に明記)。在庫の判定は step-06-01-a の条件つき UPDATE だけで行い、在庫不足は STOCK_SHORTAGE として step-07 で返す。与信・配送可否は retail の見本の範囲外。業務で規則を足すときは、ここで違反を exception-type で throw する。",
           "componentRef": "generic-definitions/component-definition/OrderValidator",
           "operation": "validate",
           "argumentMapping": {
@@ -277,10 +277,10 @@
           "id": "step-02",
           "heading": "カートを調べて、金額を出す",
           "kind": "dbAccess",
-          "description": "顧客のアクティブカートと cart_items を、各明細が紐付く店舗情報 (storeId / storeCode) と一緒に取得する。multi-store inventory 整合のため、後続の在庫減算 (step-06-01-a) と order_items への店舗スナップショット記録 (step-06-03-a) で参照する。",
+          "description": "顧客のアクティブカートと cart_items を、各明細が紐付く店舗情報 (storeId / storeCode) と一緒に取得する。multi-store inventory 整合のため、後続の在庫減算 (step-06-01-a) と order_items への店舗スナップショット記録 (step-06-03-a) で参照する。 並び順は店舗コード → 追加日時 → 明細 ID で固定する (在庫を減らす順・注文明細の順を DB 任せにしない。cart-summary の明細の順と同じ)。",
           "tableId": "cart",
           "operation": "SELECT",
-          "sql": "SELECT c.id AS \"cartId\", ci.id AS \"itemId\", ci.product_id AS \"productId\", ci.store_id AS \"storeId\", ci.unit_price_snapshot AS \"unitPriceSnapshot\", ci.quantity, p.product_code AS \"productCode\", p.name AS \"productName\", p.unit_price AS \"unitPrice\", s.store_code AS \"storeCode\", s.name AS \"storeName\" FROM carts c JOIN cart_items ci ON ci.cart_id = c.id JOIN products p ON p.id = ci.product_id JOIN stores s ON s.id = ci.store_id WHERE c.customer_id = @sessionCustomerId AND c.status = 'active'",
+          "sql": "SELECT c.id AS \"cartId\", ci.id AS \"itemId\", ci.product_id AS \"productId\", ci.store_id AS \"storeId\", ci.unit_price_snapshot AS \"unitPriceSnapshot\", ci.quantity, p.product_code AS \"productCode\", p.name AS \"productName\", p.unit_price AS \"unitPrice\", s.store_code AS \"storeCode\", s.name AS \"storeName\" FROM carts c JOIN cart_items ci ON ci.cart_id = c.id JOIN products p ON p.id = ci.product_id JOIN stores s ON s.id = ci.store_id WHERE c.customer_id = @sessionCustomerId AND c.status = 'active' ORDER BY s.store_code, ci.added_at, ci.id",
           "outputBinding": {
             "name": "cartItems",
             "label": "カートの明細"
@@ -434,7 +434,7 @@
             {
               "id": "step-06-04-a",
               "kind": "dbAccess",
-              "description": "cart_items を全削除する (CLEAR_CART step 1/2)。顧客のアクティブカートに紐づく全明細を削除する。",
+              "description": "cart_items を全削除する (CLEAR_CART step 1/2)。顧客のアクティブカートに紐づく全明細を削除する。カートの行 (carts) は消さない。",
               "tableId": "cart-item",
               "operation": "DELETE",
               "sql": "DELETE FROM cart_items WHERE cart_id = (SELECT id FROM carts WHERE customer_id = @sessionCustomerId AND status = 'active')"
@@ -442,10 +442,10 @@
             {
               "id": "step-06-04-b",
               "kind": "dbAccess",
-              "description": "carts.status を 'ordered' に更新する (CLEAR_CART step 2/2)。",
+              "description": "carts の行を active のまま残し、更新日時だけを進める (CLEAR_CART step 2/2)。carts.customer_id は一意 (顧客 1:1) のため、行を 'ordered' に変えると次のカート追加 (cart-add の INSERT) が一意キー違反になる。注文の履歴は orders / order_items が持つので、カートは空にして使い回す (#1623)。",
               "tableId": "cart",
               "operation": "UPDATE",
-              "sql": "UPDATE carts SET status = 'ordered', updated_at = CURRENT_TIMESTAMP WHERE customer_id = @sessionCustomerId AND status = 'active'"
+              "sql": "UPDATE carts SET updated_at = CURRENT_TIMESTAMP WHERE customer_id = @sessionCustomerId AND status = 'active'"
             }
           ],
           "onRollback": [
@@ -485,11 +485,33 @@
               },
               "steps": [
                 {
+                  "id": "step-07-a-00",
+                  "kind": "dbAccess",
+                  "description": "在庫不足の文言 (@conv.msg.stockShortage の {productName} / {available} / {requested}) に要る値を読む。TX はロールバック済みでカートの明細は残っているので、明細と店舗ごとの在庫を突き合わせ、足りない最初の明細を 1 行だけ取る。並び順は step-02 と同じ。",
+                  "tableId": "inventory-by-store",
+                  "operation": "SELECT",
+                  "sql": "SELECT p.name AS \"productName\", COALESCE(i.quantity_available, 0) AS \"available\", ci.quantity AS \"requested\" FROM carts c JOIN cart_items ci ON ci.cart_id = c.id JOIN products p ON p.id = ci.product_id JOIN stores s ON s.id = ci.store_id LEFT JOIN inventory i ON i.product_id = ci.product_id AND i.store_id = ci.store_id WHERE c.customer_id = @sessionCustomerId AND c.status = 'active' AND COALESCE(i.quantity_available, 0) < ci.quantity ORDER BY s.store_code, ci.added_at, ci.id LIMIT 1",
+                  "outputBinding": {
+                    "name": "shortageRows",
+                    "label": "在庫が足りない明細"
+                  }
+                },
+                {
+                  "id": "step-07-a-00b",
+                  "kind": "compute",
+                  "description": "在庫不足の文言を組み立てる (@conv.msg.stockShortage に productName / available / requested を渡す)。読み直したときに在庫が戻っていて該当の行が無い (競合のまれな場合) ときは、値を埋めない @conv.msg.stockShortageUnknown にする。",
+                  "expression": "@shortageRows != null && @shortageRows.length > 0 ? @conv.msg.stockShortage(productName=@shortageRows[0].productName, available=@shortageRows[0].available, requested=@shortageRows[0].requested) : @conv.msg.stockShortageUnknown",
+                  "outputBinding": {
+                    "name": "stockShortageMessage",
+                    "label": "在庫不足の文言"
+                  }
+                },
+                {
                   "id": "step-07-a-01",
                   "kind": "return",
                   "description": "422 在庫不足を返す。",
                   "responseId": "422-stock-shortage",
-                  "bodyExpression": "{ code: 'STOCK_SHORTAGE', message: @conv.msg.stockShortage.template }"
+                  "bodyExpression": "{ code: 'STOCK_SHORTAGE', message: @stockShortageMessage }"
                 }
               ]
             },
@@ -671,6 +693,24 @@
         "decision": "cart_items.store_id (商品検索画面で在庫を確認した店舗) を引き継ぎ、step-06-01-a の UPDATE inventory WHERE 句で `store_id = @cartItem.storeId` を直接指定する。step-02 の cart 取得 SELECT で stores を JOIN して storeId / storeCode / storeName を cartItems[] に含める。order_items にも store_code_snapshot を保存して履歴整合を保つ。",
         "consequences": "顧客が商品検索 → カート追加 → 注文確定の遷移で「どの店舗から商品を確保するか」を一貫して保持できる。同一商品でも店舗が異なれば cart_items の別行として保持され、各店舗の inventory を独立に減算できる。中央倉庫モデルが必要になれば 'CENTRAL' 等の専用 storeCode を導入すれば対応可能。",
         "date": "2026-05-03"
+      },
+      {
+        "id": "ADR-008",
+        "title": "注文の確定でカートの行を消さず、active のまま明細だけを消す (#1623)",
+        "status": "accepted",
+        "context": "carts.customer_id は一意 (顧客 1:1)。以前は CLEAR_CART で carts.status を 'ordered' に変えていたため、注文のあとに同じ顧客がカートに入れると cart-add が active の行を見つけられず INSERT し、一意キー違反 (500) になった。",
+        "decision": "CLEAR_CART は cart_items を消し、carts の行は active のまま updated_at だけを進める。chk_carts_status は status IN ('active') にする (列は、cart-add / cart-summary / order-confirm が status = 'active' で読むためと、将来の状態を足す余地として残す)。",
+        "consequences": "注文の履歴は orders / order_items が持つので、カートの行は顧客ごとに 1 行を使い回す。選ばなかった案: 部分一意インデックス (WHERE status = 'active') は MySQL では生成列などの工夫が要り、サンプルが特定の DB に寄るため採らない。",
+        "date": "2026-12-12"
+      },
+      {
+        "id": "ADR-009",
+        "title": "取引の範囲の外: 読んだあとに別のタブで変わった明細・二重送信",
+        "status": "accepted",
+        "context": "カートの明細の読み取り (step-02) は TX (step-06) の外にある。そのため (1) step-02 のあとに別のタブで足された・数量を変えられた明細は、注文に入らないまま step-06-04-a の DELETE で消える、(2) 注文確定の二重送信が同時に走ると、両方が明細を読んでから TX に入り、在庫の減算と注文が 2 回できうる。",
+        "decision": "retail の見本では、どちらも範囲の外とする。直すときの形: (1) は TX の最初に carts の行を SELECT … FOR UPDATE で押さえて明細を TX の中で読み直す、(2) は (1) に加えて冪等キー (画面が送る注文の受付番号) で同じ受付の 2 回目を弾く。",
+        "consequences": "同時に 1 顧客が 1 タブで操作する前提の見本として読む。二重送信は、画面の側でボタンを押したら無効にする (送信中の表示) ことで起きにくくしている前提。",
+        "date": "2026-12-12"
       }
     ],
     "glossary": {
@@ -712,7 +752,7 @@
       {
         "id": "happy-path-order-confirm",
         "name": "カート 2 商品 (同店舗) の注文確定が成功する",
-        "description": "S-001 (東京本店) で在庫十分・配送先情報正常で注文確定 TX が正常コミットされる正常系。multi-store inventory のため stores dbState を含む。",
+        "description": "S-001 (東京本店) で在庫十分・配送先情報正常で注文確定 TX が正常コミットされる正常系。multi-store inventory のため stores dbState を含む。 確定のあと、carts の行は active のまま 1 行残り、明細 (cart_items) は 0 件になる (#1623 の回帰: 行を 'ordered' にすると次のカート追加が一意キー違反になる)。",
         "given": [
           {
             "kind": "sessionContext",
@@ -824,6 +864,23 @@
             "kind": "output",
             "path": "$.orderNumber",
             "matches": "^ORD-\\d{4}-\\d{6}$"
+          },
+          {
+            "kind": "dbRow",
+            "tableId": "cart",
+            "match": {
+              "customer_id": 100,
+              "status": "active"
+            },
+            "count": 1
+          },
+          {
+            "kind": "dbRow",
+            "tableId": "cart-item",
+            "match": {
+              "cart_id": 50
+            },
+            "count": 0
           }
         ],
         "tags": [
@@ -835,7 +892,7 @@
       {
         "id": "stock-shortage-422",
         "name": "在庫不足で 422 — TX ロールバック",
-        "description": "S-001 の quantity_available (3) < 注文数量 (5) で STOCK_SHORTAGE エラーが発生し TX がロールバックされる。",
+        "description": "S-001 の quantity_available (3) < 注文数量 (5) で STOCK_SHORTAGE エラーが発生し TX がロールバックされる。 文言は @conv.msg.stockShortage に、ロールバック後に読み直した値 (商品名・在庫 3・注文 5) を埋めたもの。カートの明細はロールバックで残る。",
         "given": [
           {
             "kind": "sessionContext",
@@ -919,6 +976,23 @@
           {
             "kind": "outcome",
             "expected": "422-stock-shortage"
+          },
+          {
+            "kind": "errorMessage",
+            "msgKey": "stockShortage"
+          },
+          {
+            "kind": "output",
+            "path": "$.message",
+            "equals": "商品A の在庫が不足しています (在庫: 3 個、注文: 5 個)。数量を減らすか、別の商品をお選びください。"
+          },
+          {
+            "kind": "dbRow",
+            "tableId": "cart-item",
+            "match": {
+              "cart_id": 50
+            },
+            "count": 1
           }
         ],
         "tags": [

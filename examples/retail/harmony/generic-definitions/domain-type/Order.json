@@ -17,7 +17,7 @@
     { "name": "items", "type": "OrderLineItem[]", "constraints": ["最低 1 件"], "description": "注文明細。" }
   ],
   "relations": [
-    { "kind": "transformsFrom", "ref": "generic-definitions/data-contract/OrderForm", "description": "注文確定 ProcessFlow が OrderForm から Order へ変換する。" }
+    { "kind": "transformsFrom", "ref": "generic-definitions/data-contract/OrderForm", "description": "注文確定 ProcessFlow が OrderForm (配送先・支払方法) と顧客のアクティブカートの明細から Order を作る。" }
   ],
   "constraints": [
     "status の状態遷移は ProcessFlow 注文確定 / 出荷 / キャンセル の各 flow を経由すること",

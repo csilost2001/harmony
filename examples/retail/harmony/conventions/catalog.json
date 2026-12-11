@@ -50,6 +50,11 @@
       "params": ["productName", "available", "requested"],
       "description": "在庫不足エラーメッセージ。注文確定フロー (S-3) で在庫引き当て失敗時に表示する。"
     },
+    "stockShortageUnknown": {
+      "template": "在庫が不足しています。数量を減らすか、別の商品をお選びください。",
+      "params": [],
+      "description": "在庫不足エラーメッセージ (値なし)。注文確定フロー (S-3) で、ロールバック後に読み直した在庫が戻っていて、足りない明細を特定できなかったときに表示する。"
+    },
     "cartItemAdded": {
       "template": "{productName} をカートに追加しました。",
       "params": ["productName"],

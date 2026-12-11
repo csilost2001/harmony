@@ -607,6 +607,95 @@
         ]
       },
       {
+        "id": "add-after-order-reuses-active-cart",
+        "name": "注文の確定のあと (active で明細 0 件) にカートへ追加できる",
+        "description": "#1623 の回帰。注文確定 (order-confirm) のあとは carts の行が active のまま残り、明細が 0 件になる。その状態で追加すると、既存の行を使い回すので INSERT は走らず (customer_id の一意キーと衝突しない)、200 で返り、carts は 1 行のまま。",
+        "given": [
+          {
+            "kind": "sessionContext",
+            "context": {
+              "sessionCustomerId": 100
+            }
+          },
+          {
+            "kind": "dbState",
+            "tableId": "store-master",
+            "rows": [
+              {
+                "id": 10,
+                "store_code": "S-001",
+                "name": "東京本店",
+                "is_active": true
+              }
+            ]
+          },
+          {
+            "kind": "dbState",
+            "tableId": "product-master",
+            "rows": [
+              {
+                "id": 1,
+                "product_code": "P-0001",
+                "name": "サンプル商品A",
+                "unit_price": 1000,
+                "is_active": true
+              }
+            ]
+          },
+          {
+            "kind": "dbState",
+            "tableId": "cart",
+            "rows": [
+              {
+                "id": 50,
+                "customer_id": 100,
+                "status": "active"
+              }
+            ]
+          },
+          {
+            "kind": "dbState",
+            "tableId": "cart-item",
+            "rows": []
+          }
+        ],
+        "when": {
+          "actionId": "act-001",
+          "input": {
+            "productCode": "P-0001",
+            "storeCode": "S-001",
+            "quantity": 2
+          }
+        },
+        "then": [
+          {
+            "kind": "outcome",
+            "expected": "200-ok"
+          },
+          {
+            "kind": "dbRow",
+            "tableId": "cart",
+            "match": {
+              "customer_id": 100
+            },
+            "count": 1
+          },
+          {
+            "kind": "dbRow",
+            "tableId": "cart-item",
+            "match": {
+              "cart_id": 50,
+              "product_id": 1
+            },
+            "count": 1
+          }
+        ],
+        "tags": [
+          "regression",
+          "s2"
+        ]
+      },
+      {
         "id": "duplicate-same-store-quantity-added",
         "name": "同一商品の同一店舗での重複追加は数量加算になる",
         "description": "S-001 で既にカートにある商品を同店舗で追加した場合、UPSERT で quantity が加算される。",

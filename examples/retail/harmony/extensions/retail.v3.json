@@ -95,7 +95,7 @@
     {
       "value": "CLEAR_CART",
       "label": "カートクリア",
-      "description": "cart_items の cart_id に紐付く全明細を DELETE し、carts.status を 'ordered' に更新する。注文確定 TX (S-3) 完了後に実行する。"
+      "description": "cart_items の cart_id に紐付く全明細を DELETE し、carts の行は active のまま残す (customer_id は一意のため、行を消したり状態を変えたりすると次のカート追加と衝突する)。注文確定 TX (S-3) の最後に実行する。"
     },
     {
       "value": "BULK_INSERT",

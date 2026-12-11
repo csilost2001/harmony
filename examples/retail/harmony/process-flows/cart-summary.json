@@ -128,7 +128,7 @@
           "description": "アクティブカートに紐付く cart_items を products + stores JOIN で取得し、viewer 表示用の行データを生成する。空 cart 時は 0 行が返る (#771)。multi-store inventory 整合のため店舗 (storeCode / storeName) を含める。",
           "tableId": "cart-item",
           "operation": "SELECT",
-          "sql": "SELECT ci.id, p.product_code AS \"productCode\", p.name AS \"productName\", s.store_code AS \"storeCode\", s.name AS \"storeName\", ci.quantity, ci.unit_price_snapshot AS \"unitPrice\", (ci.unit_price_snapshot * ci.quantity) AS subtotal FROM carts c JOIN cart_items ci ON ci.cart_id = c.id JOIN products p ON p.id = ci.product_id JOIN stores s ON s.id = ci.store_id WHERE c.customer_id = @sessionCustomerId AND c.status = 'active' ORDER BY s.store_code ASC, ci.added_at ASC",
+          "sql": "SELECT ci.id, p.product_code AS \"productCode\", p.name AS \"productName\", s.store_code AS \"storeCode\", s.name AS \"storeName\", ci.quantity, ci.unit_price_snapshot AS \"unitPrice\", (ci.unit_price_snapshot * ci.quantity) AS subtotal FROM carts c JOIN cart_items ci ON ci.cart_id = c.id JOIN products p ON p.id = ci.product_id JOIN stores s ON s.id = ci.store_id WHERE c.customer_id = @sessionCustomerId AND c.status = 'active' ORDER BY s.store_code ASC, ci.added_at ASC, ci.id ASC",
           "outputBinding": {
             "name": "cartDetailRows"
           }
@@ -167,7 +167,7 @@
         "id": "ADR-002",
         "title": "LEFT JOIN + COALESCE でアクティブカート不在を 0 として正規化",
         "status": "accepted",
-        "context": "アクティブカートが未生成の顧客 (新規ログイン直後 / 注文確定直後で carts.status='ordered' に遷移済み) では carts に該当行が無い、もしくは cart_items が 0 件のケースがある。",
+        "context": "アクティブカートが未生成の顧客 (新規登録直後でまだカートに入れていない) では carts に該当行が無い。注文確定直後は carts の行が active のまま残り、cart_items が 0 件になる (#1623)。",
         "decision": "carts を起点に cart_items を LEFT JOIN し、COUNT(ci.id) と SUM(ci.unit_price_snapshot * ci.quantity) を COALESCE で 0 に正規化する。aggregate により 0 件でも 1 行が返り、summaryRows[0].item_count = 0 / total_amount = 0 になる。",
         "consequences": "client (画面) は常に (itemCount, totalAmount) のペアを受け取れ、null 分岐が不要。カート未生成は 0 として扱われる。",
         "date": "2026-05-03"
@@ -184,7 +184,7 @@
     ],
     "glossary": {
       "アクティブカート": {
-        "definition": "carts.status='active' な 1 顧客 1 行のカート。注文確定 TX (S-3) で 'ordered' に遷移すると次回注文用に新たに 'active' が作成される (運用前提)。",
+        "definition": "carts.status='active' な 1 顧客 1 行のカート。注文確定 TX (S-3) では行を active のまま残して明細だけを消し、次の注文で同じ行を使い回す (carts.customer_id は一意)。",
         "aliases": [
           "activeCart"
         ],
@@ -347,7 +347,7 @@
       {
         "id": "no-active-cart-zero",
         "name": "アクティブカート自体が無い顧客で (0, 0) を返す",
-        "description": "carts に customer_id=100 / status='active' な行が存在しない。LEFT JOIN により aggregate は (0, 0) を返す。",
+        "description": "carts に customer_id=100 の行が存在しない (まだ一度もカートに入れていない顧客)。LEFT JOIN により aggregate は (0, 0) を返す。",
         "given": [
           {
             "kind": "sessionContext",
@@ -358,13 +358,7 @@
           {
             "kind": "dbState",
             "tableId": "cart",
-            "rows": [
-              {
-                "id": 50,
-                "customer_id": 100,
-                "status": "ordered"
-              }
-            ]
+            "rows": []
           },
           {
             "kind": "dbState",

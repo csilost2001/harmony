@@ -8,24 +8,33 @@
     "不足商品コードと不足数量を保持して UI でメッセージ表示可能にする",
     "ProcessFlow の補償処理 (引当解除) のトリガとなる"
   ],
-  "targets": ["backend", "shared"],
+  "targets": [
+    "backend",
+    "shared"
+  ],
   "fields": [
     {
       "name": "productCode",
       "type": "string",
-      "constraints": ["必須"],
+      "constraints": [
+        "必須"
+      ],
       "description": "在庫不足が発生した商品コード。"
     },
     {
       "name": "requestedQuantity",
       "type": "integer",
-      "constraints": ["1 以上"],
+      "constraints": [
+        "1 以上"
+      ],
       "description": "要求された数量。"
     },
     {
       "name": "availableQuantity",
       "type": "integer",
-      "constraints": ["0 以上"],
+      "constraints": [
+        "0 以上"
+      ],
       "description": "実際の在庫数量。"
     }
   ],
@@ -33,7 +42,7 @@
     {
       "kind": "appliesTo",
       "ref": "generic-definitions/component-definition/OrderValidator",
-      "description": "OrderValidator から throw される。"
+      "description": "規則を足したときに OrderValidator から throw される。retail の見本では order-confirm の在庫の条件つき UPDATE (0 件更新) が STOCK_SHORTAGE としてこの例外に当たる。"
     }
   ],
   "constraints": [

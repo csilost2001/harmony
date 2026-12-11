@@ -444,6 +444,8 @@ if (updated[1] !== 1) {
 }
 ```
 
+> 文言は、処理フローの return の bodyExpression (`@conv.msg.*`) に従う。固定の文は例のため。
+
 ### ambientVariables → フレームワーク引数
 
 | ProcessFlow `ambientVariables[].name` | Java | NestJS |

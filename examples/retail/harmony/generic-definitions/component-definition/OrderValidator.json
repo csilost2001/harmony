@@ -2,23 +2,32 @@
   "$schema": "../../../../../schemas/v3/generic-definition.v3.schema.json",
   "kind": "component-definition",
   "name": "OrderValidator",
-  "purpose": "注文確定前の業務バリデーションを集約する component (在庫・与信・配送可否)",
+  "purpose": "注文確定前の業務バリデーションの差し込み口 (retail の見本では規則を持たず、何もしない)",
   "responsibilities": [
-    "OrderForm を受け取り validation を実施する",
-    "在庫不足 / 与信不足 / 配送先不可 を個別の exception-type で報告する",
+    "注文確定 (order-confirm step-01a) の入力 (配送先・支払方法) を受け取る",
+    "retail の見本では業務の規則を持たず、常に ok を返す (何もしない)",
+    "業務で規則を足すときは、違反を exception-type で throw する",
     "副作用を持たない (在庫引当等の状態変更は別 component の責務)"
   ],
-  "targets": ["backend"],
+  "targets": [
+    "backend"
+  ],
   "operations": [
     {
       "name": "validate",
       "inputs": [
-        { "name": "order", "type": "OrderForm" }
+        {
+          "name": "order",
+          "type": "OrderForm"
+        }
       ],
       "outputs": [
-        { "name": "result", "type": "ValidationResult" }
+        {
+          "name": "result",
+          "type": "ValidationResult"
+        }
       ],
-      "description": "OrderForm 全体を検証する。違反時は対応する exception-type を throw する。"
+      "description": "この見本では何も検証せず { ok: true } を返す。入力の形の検査 (必須・郵便番号・支払方法の値) は order-confirm step-01 が行う。在庫は order-confirm step-06-01-a の条件つき UPDATE (quantity_available >= 数量) だけで判定し、不足は STOCK_SHORTAGE (StockInsufficientError) として step-07 で返す。事前に在庫を読んで判定しないのは、読んだ値が TX までに古くなり、二重の判定が食い違うため。与信 (与信枠) と配送可否 (配送できない地域) は、retail の見本に元のデータ (顧客の与信枠・配送不可の地域の一覧) が無いので、範囲の外とする。"
     }
   ],
   "relations": [
@@ -30,7 +39,8 @@
   ],
   "constraints": [
     "validate は idempotent かつ副作用なし",
-    "throws: StockInsufficientError / CreditLimitExceededError / ShippingUnavailableError のいずれか"
+    "retail の見本の規則: なし (常に ok)。在庫・与信・配送可否の判定はここでは行わない (理由は operations.validate の説明)",
+    "規則を足すときの throw 先: 在庫は StockInsufficientError。与信・配送可否の例外は、規則を足すときに exception-type を定義する"
   ],
   "mappingHints": {
     "backend.spring": {
