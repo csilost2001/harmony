@@ -165,6 +165,12 @@ export function parseArgs(argv) {
     if (a === "--no-gh") { opt.useGh = false; continue; }
     if (a === "--json") { opt.jsonOutput = true; continue; }
     if (a === "--keep-workspaces") { opt.keepWorkspaces = true; continue; }
+    if (a === "--save-report") {
+      const v = argv[++i];
+      if (!v) throw new Error("--save-report requires a path");
+      opt.saveReportPath = resolve(REPO_ROOT, v);
+      continue;
+    }
     if (a === "--max-skipped-ratio") {
       const v = Number(argv[++i]);
       if (!Number.isFinite(v) || v < 0 || v > 1) throw new Error("--max-skipped-ratio は 0〜1 の数で指定してください (例: 0.3)");
@@ -716,6 +722,7 @@ Options:
                              例: --traced e2e/foo.spec.ts:1342
   --max-skipped-ratio <0-1>  skip の割合の上限 (既定 0.3)。超えると失敗 (backend 未起動の見逃しを防ぐ)
   --keep-workspaces          通っても、E2E の試験用のワークスペース (.tmp/e2e-workspaces) を消さない
+  --save-report <path>       読んだ Playwright の JSON の結果を、このファイルにも保存する (--auto-run の結果を、あとで見返す・PR に示すため)
   --json                     JSON 出力
   --verbose, -v              詳細出力
   --help, -h                 このヘルプ
@@ -871,6 +878,12 @@ async function main() {
       runGh: runGhCli,
       runProc: runProcImpl,
     });
+    // --auto-run の結果は標準出力から読むだけで残らないので、頼まれたらファイルにも残す (照合の結果を PR に示すため。#1627)
+    if (opt.saveReportPath && result.report) {
+      mkdirSync(dirname(opt.saveReportPath), { recursive: true });
+      writeFileSync(opt.saveReportPath, JSON.stringify(result.report), "utf8");
+      if (!opt.jsonOutput) console.log(`Playwright の結果を保存しました: ${opt.saveReportPath}`);
+    }
     // 失敗が無くても、動いていない実行 (全部 skip・skip が多すぎる) は通さない
     const sum = runSummary(result.report);
     const problem = skipProblem(sum, opt.maxSkippedRatio);

@@ -29,6 +29,7 @@ import {
   resetWorkspaceRuntimeState,
   type RealWorkspaceFixture,
 } from "./helpers/realWorkspace";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -194,8 +195,7 @@ async function roundTripTableEditor(page: Page): Promise<void> {
   await expect(page.locator(".tabbar-tab.dirty").first()).toBeVisible({ timeout: 5000 });
 
   // 7. Ctrl+S で保存 → save ボタンが無効になることを確認
-  await page.keyboard.press("Control+s");
-  await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 10000 });
+  await saveAndWait(page, { press: "Control+s" });
 
   // 8. アクティブタブを閉じる
   await page.locator(".tabbar-tab.active .tabbar-tab-close").click({ force: true });
@@ -276,8 +276,7 @@ async function roundTripProcessFlowEditor(page: Page): Promise<void> {
   await expect(page.locator(".process-flow-modal")).not.toBeVisible({ timeout: 5000 });
 
   // 7. Ctrl+S で保存
-  await page.keyboard.press("Control+s");
-  await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 10000 });
+  await saveAndWait(page, { press: "Control+s" });
 
   // 8. アクティブタブを閉じる
   await page.locator(".tabbar-tab.active .tabbar-tab-close").click({ force: true });

@@ -3,6 +3,7 @@
  */
 import { test, expect } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 test.describe.configure({ mode: "serial" });
 
@@ -45,8 +46,7 @@ test.describe("変更点ダイアログ", () => {
     await expect(page.getByTestId("edit-mode-save")).toBeEnabled();
 
     // 保存すると、変更点はなくなる (ボタンも消える)
-    await page.getByTestId("edit-mode-save").click();
-    await expect(page.getByTestId("edit-mode-save")).toBeDisabled({ timeout: 10000 });
+    await saveAndWait(page);
     await expect(page.getByTestId("edit-mode-changes")).toHaveCount(0);
   });
 });

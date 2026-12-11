@@ -15,6 +15,7 @@ import {
 } from "./helpers/realWorkspace";
 import { buildProject } from "./__fixtures__/builders";
 import type { HarmonyEntities, Timestamp } from "../src/types/v3";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 // "test-table" は hex でないため UUID_V4_RE に match せず normalizeId が deterministic
 // UUID を生成する。fixture file 名 / project meta の id / URL を全て同じ正規化済 UUID で
@@ -201,8 +202,7 @@ test.describe("テーブルエディタ：保存/リセットボタン", { tag: 
     await setupTableEditor(page);
     await page.getByRole("button", { name: /カラム追加/ }).click();
     await expect(page.locator('[data-testid="edit-mode-save"]')).toBeEnabled();
-    await page.keyboard.press("Control+s");
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled();
+    await saveAndWait(page, { press: "Control+s" });
   });
 
   test("入力欄にカーソルがあっても Ctrl+S で保存できる (ブラウザの保存ダイアログは出さない)", async ({ page }) => {
@@ -212,8 +212,7 @@ test.describe("テーブルエディタ：保存/リセットボタン", { tag: 
     const field = page.locator(".table-editor-page input[type=text], .table-editor-page textarea").first();
     await field.focus();
     await expect(field).toBeFocused();
-    await page.keyboard.press("Control+s");
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled();
+    await saveAndWait(page, { press: "Control+s" });
   });
 
   test("Excel の表を貼り付けて、カラムをまとめて追加し、保存できる", async ({ page }) => {
@@ -229,8 +228,7 @@ test.describe("テーブルエディタ：保存/リセットボタン", { tag: 
     await expect(page.locator('[data-testid="edit-mode-save"]')).toBeEnabled();
     await expect(page.locator(".columns-tab").getByText("user_code").first()).toBeVisible();
     await expect(page.locator(".columns-tab").getByText("created_on").first()).toBeVisible();
-    await page.keyboard.press("Control+s");
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled();
+    await saveAndWait(page, { press: "Control+s" });
   });
 
   test("貼り付けた表で、既にあるカラム (同じ物理名) の表示名を更新できる", async ({ page }) => {

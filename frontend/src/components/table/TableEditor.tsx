@@ -14,7 +14,8 @@ import {
   type ColumnTemplate,
 } from "./tableConstants";
 import type { SqlDialect } from "../../utils/ddlGenerator";
-import { loadTable, saveTable, addColumn, removeColumn, nextColumnIds } from "../../store/tableStore";
+import { loadTable, saveTable, addColumn, removeColumn } from "../../store/tableStore";
+import { useAfterUpdate } from "../../hooks/useAfterUpdate";
 import { listTables, loadAllTables } from "../../store/tableStore";
 import { generateDdl, generateTableMarkdown } from "../../utils/ddlGenerator";
 import { mcpBridge } from "../../mcp/mcpBridge";
@@ -659,7 +660,7 @@ function TableMetaEditor({
 
 // ── カラムタブ ────────────────────────────────────────────────────────────────
 
-function ColumnsTab({
+export function ColumnsTab({
   table, baselineColumns, update, isReadonly = false, markerCounts, onOpenMarkers,
 }: {
   table: Table;
@@ -770,14 +771,13 @@ function ColumnsTab({
     update((t) => { const c = t.columns[index]; if (c) removeColumn(t, c.id); });
   };
 
-  const handleAddBlank = () => {
-    // 新しいカラムの ID は、更新関数の外で先に決める。更新関数は、ほかの更新 (下書きの往復など) が待っていると
-    // 描画のときまで遅れて呼ばれ、中で決めた ID を外で読むと空のまま → 詳細が開かない (全件の E2E で見つけた。#1627)
-    const [newColId] = nextColumnIds(table.columns);
-    update((t) => { addColumn(t, { id: newColId as Column["id"] }); });
-    selection.setSelectedIds(new Set<string>([newColId]));
-    setActiveColId(newColId);
+  // 足したカラムを選ぶ・開くのは、更新関数の中で実際に振られた ID で、描画のあとに行う (理由は useAfterUpdate。#1627)
+  const afterUpdate = useAfterUpdate();
+  const selectAdded = (ids: string[]) => {
+    if (ids.length > 0) { selection.setSelectedIds(new Set<string>(ids)); setActiveColId(ids[ids.length - 1]); }
   };
+
+  const handleAddBlank = () => update((t) => { const id = addColumn(t).id; afterUpdate(() => selectAdded([id])); });
 
   // いまフォーカスのあるカラム (表の行・一覧の選択) の、マーカーの位置。無ければ全体
   const focusedColumnPath = (): string | undefined => {
@@ -810,28 +810,18 @@ function ColumnsTab({
   ]);
 
   const handlePasteColumns = (cols: ParsedColumn[], updates: Array<{ id: string; patch: Partial<Column> }>) => {
-    // 新しいカラムの ID は、更新関数の外で先に決める (更新関数は遅れて呼ばれることがあり、中で決めた ID を外で読めない。#1627)
-    const newIds = nextColumnIds(table.columns, cols.length);
     update((t) => {
       for (const u of updates) {
         const target = t.columns.find((c) => c.id === u.id);
         if (target) Object.assign(target, u.patch);
       }
-      cols.forEach((c, i) => {
-        addColumn(t, { ...c, id: newIds[i] as Column["id"], physicalName: c.physicalName as PhysicalName, name: c.name as DisplayName });
-      });
+      const ids = cols.map((c) => addColumn(t, { ...c, physicalName: c.physicalName as PhysicalName, name: c.name as DisplayName }).id as string);
+      afterUpdate(() => selectAdded(ids));
     });
-    if (newIds.length > 0) {
-      selection.setSelectedIds(new Set<string>(newIds));
-      setActiveColId(newIds[newIds.length - 1]);
-    }
   };
 
   const handleAddFromTemplate = (tpl: ColumnTemplate) => {
-    const [newColId] = nextColumnIds(table.columns); // 更新関数の外で先に決める (#1627)
-    update((t) => { addColumn(t, { ...tpl.column, id: newColId as Column["id"] }); });
-    selection.setSelectedIds(new Set<string>([newColId]));
-    setActiveColId(newColId);
+    update((t) => { const id = addColumn(t, { ...tpl.column }).id; afterUpdate(() => selectAdded([id])); });
     setShowTemplates(false);
   };
 
@@ -845,16 +835,16 @@ function ColumnsTab({
   };
 
   const handleDuplicate = (cols: Column[]) => {
-    const newIds: string[] = [];
     update((t) => {
+      const newIds: string[] = [];
       for (const src of cols) {
         const cur = t.columns.find((c) => c.id === src.id);
         if (!cur) continue;
         // 新しい ID・重ならない物理名 (_copy)・主キーの印は外す (主キーが増えないように)
         newIds.push(addColumn(t, planColumnPaste(t.columns, [cur], true).columns[0]).id);
       }
+      afterUpdate(() => selection.setSelectedIds(new Set<string>(newIds)));
     });
-    selection.setSelectedIds(new Set<string>(newIds));
   };
 
   const moveBlock = (cols: Column[], direction: "up" | "down") => {
@@ -908,10 +898,10 @@ function ColumnsTab({
     }
 
     const consumed = clipboard.consume();
-    const newIds: string[] = [];
-    let notice = "";
 
     update((t) => {
+      const newIds: string[] = [];
+      let notice = "";
       if (mode === "cut") {
         const cutIds = new Set(consumed.map((c) => c.id));
         const pos0 = insertIdx ?? t.columns.length;
@@ -935,9 +925,12 @@ function ColumnsTab({
         }
       }
       t.columns = renumber(t.columns);
+      // 選ぶ・知らせるのは、実際に貼った結果 (ID・変えた物理名) で、描画のあとに 1 回だけ (#1627)
+      afterUpdate(() => {
+        selection.setSelectedIds(new Set<string>(newIds));
+        if (foreign) showToast(`${newIds.length} 件のカラムを貼り付けました${notice ? `: ${notice}` : ""}`, "info");
+      });
     });
-    selection.setSelectedIds(new Set<string>(newIds));
-    if (foreign) showToast(`${newIds.length} 件のカラムを貼り付けました${notice ? `: ${notice}` : ""}`, "info");
   };
 
   const sortActive = sort.sortKeys.length > 0;
@@ -1247,16 +1240,17 @@ function ColumnsTab({
           <SnippetMenu kind="columns" selectionCount={selectedCount} getSelection={() => selection.selectedItems} readonly={isReadonly || sortActive}
             onInsert={(sn) => {
               const items = sn.items as unknown as Column[];
-              const newIds: string[] = [];
-              let renamed = 0;
               update((t) => {
                 const plan = planColumnPaste(t.columns, items, false);
-                renamed = plan.renamed.length;
-                for (const c of plan.columns) newIds.push(addColumn(t, c).id);
+                const renamed = plan.renamed.length;
+                const newIds = plan.columns.map((c) => addColumn(t, c).id as string);
                 t.columns = renumber(t.columns);
+                // 選ぶ・知らせるのは、実際に足した結果で、描画のあとに 1 回だけ (#1627)
+                afterUpdate(() => {
+                  selection.setSelectedIds(new Set<string>(newIds));
+                  showToast(`スニペット「${sn.name}」を挿入しました (${newIds.length} 列${renamed > 0 ? `。物理名が重なる ${renamed} 列は _copy を付けました` : ""})`, "info");
+                });
               });
-              selection.setSelectedIds(new Set<string>(newIds));
-              showToast(`スニペット「${sn.name}」を挿入しました (${newIds.length} 列${renamed > 0 ? `。物理名が重なる ${renamed} 列は _copy を付けました` : ""})`, "info");
             }} />
           <button
             className="tbl-btn tbl-btn-ghost tbl-btn-sm"

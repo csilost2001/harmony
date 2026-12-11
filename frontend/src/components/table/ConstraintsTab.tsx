@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useAfterUpdate } from "../../hooks/useAfterUpdate";
 import type {
   Table,
   Constraint,
@@ -34,19 +35,18 @@ type ConstraintKind = "unique" | "check" | "foreignKey";
 
 export function ConstraintsTab({ table, update, allTables }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
+  const afterUpdate = useAfterUpdate();
   const [addMenuOpen, setAddMenuOpen] = useState(false);
 
   const constraints = table.constraints ?? [];
 
   const handleAdd = (kind: ConstraintKind) => {
     setAddMenuOpen(false);
-    let newId: string = "";
+    // 開くのは、更新関数の中で実際に振られた ID で、描画のあとに行う (更新関数は遅れて呼ばれることがある。#1627)
     update((t) => {
-      const base = buildDefault(kind);
-      const c = addConstraint(t, base);
-      newId = c.id;
+      const newId = addConstraint(t, buildDefault(kind)).id;
+      afterUpdate(() => setEditingId(newId));
     });
-    setTimeout(() => setEditingId(newId), 0);
   };
 
   // 外部キーの候補 (カラム名とテーブル名の対応から)。1 クリックで外部キー制約にする

@@ -17,6 +17,7 @@ import { TableSubToolbar } from "../table/TableSubToolbar";
 import { EditorHeader } from "../common/EditorHeader";
 import { ServerChangeBanner } from "../common/ServerChangeBanner";
 import { useResourceEditor } from "../../hooks/useResourceEditor";
+import { useAfterUpdate } from "../../hooks/useAfterUpdate";
 import { useEditSession } from "../../hooks/useEditSession";
 import { useSaveShortcut } from "../../hooks/useSaveShortcut";
 import { useSessionUrlSync } from "../../hooks/useSessionUrlSync";
@@ -122,6 +123,7 @@ export function ScreenItemsView() {
   // Edit session state
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
   const [showForceReleaseDialog, setShowForceReleaseDialog] = useState(false);
+  const afterUpdate = useAfterUpdate();
   const [showResumeDialog, setShowResumeDialog] = useState(false);
 
   // #1330: ScreenItemsView 起点の Screen rename refactor。完了後は Items 画面に留まる。
@@ -483,8 +485,8 @@ export function ScreenItemsView() {
   // エラーメッセージの下書き (必須・長さ・形式・範囲の設定から。書いていないものだけ)
   const handleDraftMessages = useCallback((indices: number[]) => {
     const msgKeys = new Set(Object.keys((conventions as unknown as { msg?: Record<string, unknown> } | null)?.msg ?? {}));
-    let filled = 0;
     updateWithDraft((doc) => {
+      let filled = 0;
       for (const i of indices) {
         const it = doc.items[i];
         if (!it) continue;
@@ -494,9 +496,10 @@ export function ScreenItemsView() {
         it.errorMessages = { ...(it.errorMessages ?? {}), ...draft };
         filled += keys.length;
       }
+      // 件数は更新関数の中で数えた値を、描画のあとに知らせる (更新関数は遅れて呼ばれ、直後に読むと 0 のことがある。#1627)
+      afterUpdate(() => showToast(filled > 0 ? `エラーメッセージの下書きを ${filled} 件入れました (Ctrl+Z で元に戻せます)` : "下書きを入れられるメッセージがありません (必須・長さ・形式・範囲の設定があり、まだメッセージが無い項目が対象です)", "info"));
     });
-    showToast(filled > 0 ? `エラーメッセージの下書きを ${filled} 件入れました (Ctrl+Z で元に戻せます)` : "下書きを入れられるメッセージがありません (必須・長さ・形式・範囲の設定があり、まだメッセージが無い項目が対象です)", "info");
-  }, [conventions, updateWithDraft]);
+  }, [conventions, updateWithDraft, afterUpdate]);
 
   const handleItemsFromTable = useCallback((items: ScreenItem[], tableName: string) => {
     const start = fileRef.current?.items.length ?? 0;

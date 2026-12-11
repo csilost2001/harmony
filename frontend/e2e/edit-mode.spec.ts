@@ -25,6 +25,7 @@ import {
   buildSequence,
 } from "./__fixtures__/builders";
 import type { Column, HarmonyEntities, Timestamp } from "../src/types/v3";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 const FIXED_TS = "2026-05-08T00:00:00.000Z" as unknown as Timestamp;
 const TABLE_ID = `tbl-e2e-edit-mode-${Date.now()}`;
@@ -159,11 +160,10 @@ test.describe("編集モード UI — TableEditor", { tag: ["@regression"] }, ()
     await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 5000 });
     await page.getByRole("button", { name: /カラム追加/ }).click().catch(() => undefined);
     await page.waitForTimeout(300);
-    await page.getByTestId("edit-mode-save").click();
+    await saveAndWait(page);
     // save 完了後: edit-mode-save は visible のまま (Active 継続) + header save ボタンは
     // disabled に戻る (isDirty=false)。
     await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 10000 });
   });
 
   test("シナリオ 2: 編集開始 → 破棄確認ダイアログ → 破棄", async ({ page }) => {
@@ -211,11 +211,10 @@ test.describe("編集モード UI — ViewEditor (PR-7)", { tag: ["@regression"]
     await expect(page.getByTestId("edit-mode-save")).toBeDisabled();
     await page.locator(".table-editor-page input:not([type=checkbox]):not([type=radio])").nth(1).fill("変更あり");
     await expect(page.getByTestId("edit-mode-save")).toBeEnabled({ timeout: 5000 });
-    await page.getByTestId("edit-mode-save").click();
+    await saveAndWait(page);
     // save 完了後: edit-mode-save は visible のまま (Active 継続) + 保存ボタンは
     // disabled に戻る (isDirty=false)。
     await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('[data-testid="edit-mode-save"]')).toBeDisabled({ timeout: 10000 });
   });
 });
 

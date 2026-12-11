@@ -68,6 +68,8 @@ await group("runSummary / skipProblem", async () => {
   assert("上限は引数で変えられる", skipProblem(sum(60, 40), 0.5) === null && skipProblem(sum(95, 5), 0.01) !== null);
   assert("失敗だけの実行は、skip の問題ではない (失敗の判定に任せる)", skipProblem(sum(0, 0, 5)) === null);
   assert("--max-skipped-ratio を読む", parseArgs(["r.json", "--max-skipped-ratio", "0.5"]).maxSkippedRatio === 0.5);
+  assert("--save-report を読む (リポジトリの根からの場所にする)", parseArgs(["--auto-run", "--save-report", ".tmp/logs/r.json"]).saveReportPath?.endsWith("/.tmp/logs/r.json") === true);
+  { let threw = false; try { parseArgs(["--auto-run", "--save-report"]); } catch { threw = true; } assert("--save-report は場所が要る", threw); }
   let threw = false;
   try { parseArgs(["r.json", "--max-skipped-ratio", "2"]); } catch { threw = true; }
   assert("範囲の外の --max-skipped-ratio は断る", threw);

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAfterUpdate } from "../../hooks/useAfterUpdate";
 import type { Table, Index, LocalId, PhysicalName } from "../../types/v3";
 import { addIndex, removeIndex } from "../../store/tableStore";
 import { EmptyState } from "../common/EmptyState";
@@ -39,13 +40,13 @@ export function IndexesTab({ table, update }: Props) {
 
   const indexes = table.indexes ?? [];
 
+  const afterUpdate = useAfterUpdate();
   const handleAdd = () => {
-    let newId: string = "";
+    // 開くのは、更新関数の中で実際に振られた ID で、描画のあとに行う (更新関数は遅れて呼ばれることがある。#1627)
     update((t) => {
-      const idx = addIndex(t);
-      newId = idx.id;
+      const newId = addIndex(t).id;
+      afterUpdate(() => setEditingId(newId));
     });
-    setTimeout(() => setEditingId(newId), 0);
   };
 
   const handleDelete = (id: string) => {

@@ -12,6 +12,7 @@ import {
   type OpenedWorkspace,
 } from "./helpers/realWorkspace";
 import { buildProject } from "./__fixtures__/builders";
+import { saveAndWait } from "./helpers/saveAndWait";
 
 const dummyProject = buildProject({
   name: "E2Eテスト用プロジェクト",
@@ -135,8 +136,7 @@ test.describe("フロー画面：保存/リセットボタン", { tag: ["@regres
     await setupFlowEditor(page);
     await addScreenViaModal(page, "テスト画面");
     await expect(page.locator(toolbarSave)).toBeEnabled();
-    await page.keyboard.press("Control+s");
-    await expect(page.locator(toolbarSave)).toBeDisabled();
+    await saveAndWait(page, { press: "Control+s" });
   });
 
   // 元 spec の「reload しても isDirty が復元される」は旧 localStorage seed 仕様前提。
