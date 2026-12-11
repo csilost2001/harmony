@@ -81,3 +81,4 @@
 .vd-kanban-cardlink { margin: 0 0 6px; font-size: 0.8rem; color: var(--hm-fg); }
 .vd-kanban-query-params { margin-top: 4px; }
 .vd-kanban-query-param { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-bottom: 4px; list-style: none; }
+.vd-kanban-query-param-problem { flex-basis: 100%; }

@@ -1,6 +1,11 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  resolve: {
+    // 生成の見本の部品 (Next.js 用) が import する next/link。frontend は Next.js を持たないので、試験用の代わりへ向ける
+    alias: { "next/link": fileURLToPath(new URL("./src/test/stubs/next-link.tsx", import.meta.url)) },
+  },
   test: {
     environment: "jsdom",
     globals: true,

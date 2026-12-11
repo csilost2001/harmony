@@ -15,6 +15,7 @@
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
+    "paths": { "next/link": ["./src/test/stubs/next-link.tsx"] },
 
     /* Linting */
     "noUnusedLocals": true,

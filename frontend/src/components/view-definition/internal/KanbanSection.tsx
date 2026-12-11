@@ -17,7 +17,7 @@ import { loadAllProcessFlows } from "../../../store/processFlowStore";
 import { loadProject } from "../../../store/flowStore";
 import { loadAllTables } from "../../../store/tableStore";
 import { reportFailure } from "../../../utils/failureToast";
-import { formatReadOnlyValues, parseReadOnlyValues } from "./kanbanReadOnlyValues";
+import { formatReadOnlyValues, parseReadOnlyValues, sameReadOnlyValues } from "./kanbanReadOnlyValues";
 
 interface Props {
   viewDefinition: ViewDefinition;
@@ -64,6 +64,12 @@ function useKanbanReferences(stateMachine: string | undefined) {
 /** 読むだけにする値の入力。打っている途中の文字 (末尾のカンマなど) を保つため、文字は自分で持ち、読めた値を設計へ入れる */
 function ReadOnlyValuesInput({ values, disabled, onChange }: { values: ReadonlyArray<string | number | boolean> | undefined; disabled: boolean; onChange: (v: Array<string | number | boolean>) => void }) {
   const [text, setText] = useState(() => formatReadOnlyValues(values));
+  // 設計の値が外から変わったとき (元に戻す・やり直し・リセット) は、文字も合わせ直す。打っている途中の文字は、読んだ値が同じなら保つ
+  const [seen, setSeen] = useState(values);
+  if (seen !== values) {
+    setSeen(values);
+    if (!sameReadOnlyValues(parseReadOnlyValues(text), values ?? [])) setText(formatReadOnlyValues(values));
+  }
   return (
     <input aria-label="読むだけにする値" value={text} disabled={disabled} placeholder="空なら、値が真のとき。例: Done, 7, true"
       onChange={(e) => { setText(e.target.value); onChange(parseReadOnlyValues(e.target.value)); }} />
@@ -79,6 +85,11 @@ function QueryParamRow({ index, name, column, columnNames, names, disabled, onRe
   // 名前が外から変わったとき (別の行を消した・付け替えた) は、打っている文字を合わせ直す
   const [seen, setSeen] = useState(name);
   if (seen !== name) { setSeen(name); setText(name); }
+  // 設計へ入れられない名前は、入力欄の直下に理由を出す
+  const problem = text === name ? null
+    : !text ? "名前を入れてください"
+      : !/^[A-Za-z_][A-Za-z0-9_]*$/.test(text) ? "名前は英字か _ で始め、英数字と _ だけにしてください"
+        : names.includes(text) ? "同じ名前の引数があります (道の引数と同じ名前も使えません)" : null;
   return (
     <li className="vd-kanban-query-param">
       <input aria-label={`問い合わせの引数 ${index + 1} の名前`} value={text} disabled={disabled} placeholder="例: from"
@@ -86,7 +97,7 @@ function QueryParamRow({ index, name, column, columnNames, names, disabled, onRe
           const v = e.target.value;
           setText(v);
           if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(v) && (v === name || !names.includes(v))) onRename(v);
-        }} />
+        }} aria-invalid={problem ? true : undefined} />
       <span> ← </span>
       <select aria-label={`問い合わせの引数 ${index + 1} の列`} value={column} disabled={disabled} onChange={(e) => onColumn(e.target.value)}>
         {!columnNames.includes(column) && <option value={column}>{column} (無い列)</option>}
@@ -95,6 +106,7 @@ function QueryParamRow({ index, name, column, columnNames, names, disabled, onRe
       <button type="button" className="tbl-btn-icon danger" title="引数を消す" aria-label={`問い合わせの引数 ${index + 1} を消す`} disabled={disabled} onClick={onRemove}>
         <i className="bi bi-trash" />
       </button>
+      {problem && <small className="vd-editor-issue vd-editor-issue--error vd-kanban-query-param-problem" role="alert">{problem}</small>}
     </li>
   );
 }
@@ -221,6 +233,7 @@ export function KanbanSection({ viewDefinition, columnNames, isReadonly, updateW
                 <select aria-label={`道の引数 :${sp.name} の列`} value={link.params?.[sp.name] ?? ""} disabled={isReadonly}
                   onChange={(e) => setParams((p) => { if (e.target.value) p[sp.name] = e.target.value as Identifier; else delete p[sp.name]; return p; })}>
                   <option value="">{columnNames.includes(sp.name) ? `— 同じ名前の列 (${sp.name}) —` : sp.optional ? "— 渡さない —" : "— 選ぶ —"}</option>
+                  {link.params?.[sp.name] && !columnNames.includes(link.params[sp.name] as string) && <option value={link.params[sp.name]}>{link.params[sp.name]} (無い列)</option>}
                   {columnNames.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </label>
@@ -233,6 +246,7 @@ export function KanbanSection({ viewDefinition, columnNames, isReadonly, updateW
                   kb.readOnlyWhen = { ...(kb.readOnlyWhen ?? {}), column: e.target.value as Identifier };
                 })}>
                 <option value="">— なし (すべて動かせる) —</option>
+                {k.readOnlyWhen?.column && !columnNames.includes(k.readOnlyWhen.column) && <option value={k.readOnlyWhen.column}>{k.readOnlyWhen.column} (無い列)</option>}
                 {columnNames.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </label>

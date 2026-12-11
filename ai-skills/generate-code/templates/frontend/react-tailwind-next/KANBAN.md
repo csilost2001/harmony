@@ -18,6 +18,10 @@ npm run export:kanban -- <workspace-dir> --plan                          # 材�
 
 終了コード 1 (点検の error がある) のとき、呼び先の決まらない動きは設定に入らない (その動きは落とせない)。error の内容を生成の報告に書く。
 
+## 前提 (next/link)
+
+部品は `next/link` の `Link` を使う (Next.js のアプリへ置く前提。ほかのルーターなら、`Kanban.tsx` の import を差し替える)。型検査 (`tsc`) で `next` の型が無い環境では、検査のときだけ `declare module 'next/link'` の型を用意する (Harmony 本体は試験用の代わり `frontend/src/test/stubs/next-link.tsx` を、vitest の alias と `tsconfig.test.json` の `paths` で向けている)。
+
 ## 画面への組み込み
 
 カンバンを出す画面 (ページ) は、一覧の問い合わせ (ビュー定義の行を返す処理フローのアクション。`presentation.viewDefinitionId` で結んだ項目の `binding`) を読み、`Kanban` に渡す。
@@ -48,7 +52,7 @@ export function BoardScreen() {
 
 | 場面 | 振る舞い |
 |---|---|
-| 列 | 設定の `lanes` の順。1 列に複数の状態をまとめたときは、カードに状態の呼び名を出す。どの列にも無い状態のカードは出さない |
+| 列 | 設定の `lanes` の順。1 列は `section` (見出し `h3` で名付け) で、その下の `role="list"` の直下は `listitem` だけ (`aria-required-children`)。ドラッグの受け口 (`dragover` / `drop`) は `section`。1 列に複数の状態をまとめたときは、カードに状態の呼び名を出す。どの列にも無い状態のカードは出さない |
 | 引いて落とす | 落とせるのは、いまの状態からその列へ、人が起こせる遷移 (`manual`) があるときだけ (`dragover` を受けない列には落ちない) |
 | 「移す先」 | 触れる端末とキーボード用。カードごとに、落とせる列だけを並べる。落とせる列が無いカードには出さない (引けない) |
 | 呼び出し | `httpRoute` の method と path。パスの `:名前` は入力の値で埋め、残り (先の状態・版) は JSON の本文 (GET / DELETE は問い合わせの文字列) |
@@ -57,9 +61,9 @@ export function BoardScreen() {
 | 409 (`code` が `TRANSITION_GUARD_FAILED`) | 仮の状態を消し、「条件に合わないので動かせません: <本文の message>」と出す (読み直さない) |
 | ほかの 409 | 仮の状態を消し、「ほかの人か処理に先に動かされました。読み直しました」と出して `reload()` |
 | ほかの失敗 | 仮の状態を消し、「動かせませんでした (<状態の番号>): <本文の message>」と出す (読み直さない) |
-| 幅 (`narrowLayout`) | `stack` (既定): 携帯の幅では列を縦に並べる (`flex-col`)、`md` 以上で横 (`md:flex-row`、はみ出す分は横に送る)。`scroll`: 携帯の幅でも列を横に並べ (`flex-row`)、スナップ付き (`snap-x snap-mandatory`、列は `snap-start`・幅 85%) で横に送る |
+| 幅 (`narrowLayout`) | `stack` (既定): 携帯の幅では列を縦に並べる (`flex-col`)、`md` 以上で横 (`md:flex-row`、はみ出す分は横に送る)。`scroll`: 携帯の幅でも列を横に並べ (`flex-row`)、スナップ付き (`snap-x snap-mandatory`、列は `snap-start`・幅 85%。md 以上はスナップなし `md:snap-none`) で横に送る |
 | 押すもの | 「移す先」の選択とカードのリンクの面は、`narrowLayout` に依らず、いつも 44px (`min-h-11`) 以上 |
-| カードのリンク (`cardLink`) | カードの文字をまとめた `<a href>` を付け、リンクの面をカード全体に広げる (`after:absolute after:inset-0`。「移す先」は `z-10` でリンクの外・上)。href は行の値で画面の path の `:名前` を埋め (`encodeURIComponent`)、path に無い引数は `?名前=値`。省ける `:名前?` が空なら前の `/` ごと消す。省けない引数の値が空の行はリンクにしない。リンクは既定のドラッグにしない (`draggable="false"`。引くのはカード) |
+| カードのリンク (`cardLink`) | カードの文字をまとめた `next/link` の `Link` (`href`) を付け (basePath を守り、ページを読み直さずに遷移する。行のリンクの `<Link href>` と同じ)、リンクの面をカード全体に広げる (`after:absolute after:inset-0`。「移す先」は `z-10` でリンクの外・上)。href は行の値で画面の path の `:名前` を埋め (`encodeURIComponent`)、path に無い引数は `?名前=値`。省ける `:名前?` が空なら前の `/` ごと消す。道の区切りの途中の `:名前` (`item-:名前`) も埋める (shared の `buildScreenHref` と同じ解釈)。省けない引数の値が空の行・値が物 (オブジェクト・Date・配列) の行はリンクにしない (描画は止めない)。リンクにも「読むだけ」(`sr-only`) を添える。リンクは既定のドラッグにしない (`draggable="false"`。引くのはカード) |
 | 読むだけのカード (`readOnlyWhen`) | `values` が無ければ列の値が真 (JavaScript の truthy。偽は 空の文字・0・false・null・undefined)、あればそのどれかと厳密に等しい行。引けない (`draggable="false"`)・「移す先」を出さない・落としても呼ばない・錠の印 (`role="img"` `aria-label="読むだけ (動かせません)"`)・`data-read-only="true"`。リンクは付く。見た目の決まりで、守りは呼び先の処理フロー |
 
 ## サーバの側 (処理フローの生成。SKILL.md Step 3-A)

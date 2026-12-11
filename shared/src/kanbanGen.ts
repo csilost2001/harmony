@@ -116,8 +116,8 @@ export function buildKanbanPlan(input: DesignDocInput, view: View): KanbanPlan |
   if (keyColumn && !colNames.has(keyColumn)) err(`鍵の列「${keyColumn}」(keyColumn) が、列 (columns) にありません`);
   if (versionColumn && !colNames.has(versionColumn)) err(`版の列「${versionColumn}」(versionColumn) が、列 (columns) にありません`);
 
-  const cardLink = resolveCardLink(input, k, colNames, err, info);
-  const readOnlyWhen = resolveReadOnlyWhen(k, colNames, err);
+  const cardLink = resolveCardLink(input, k, colNames, err, warn, info);
+  const readOnlyWhen = resolveReadOnlyWhen(k, colNames, groupBy, err, warn);
   const nl = k.narrowLayout;
   if (nl !== undefined && nl !== "stack" && nl !== "scroll") err(`narrowLayout「${String(nl)}」は使えません (stack か scroll)`);
   const narrowLayout: "stack" | "scroll" = nl === "scroll" ? "scroll" : "stack";
@@ -216,7 +216,7 @@ function normalizePath(path: string): string {
 }
 
 /** カードのリンク (#1684)。誤りがあれば error を出して null (設定には入れない) */
-function resolveCardLink(input: DesignDocInput, k: Rec, colNames: ReadonlySet<string>, err: (m: string) => void, info: (m: string) => void): KanbanCardLinkPlan | null {
+function resolveCardLink(input: DesignDocInput, k: Rec, colNames: ReadonlySet<string>, err: (m: string) => void, warn: (m: string) => void, info: (m: string) => void): KanbanCardLinkPlan | null {
   if (k.cardLink === undefined) return null;
   const link = isRecord(k.cardLink) ? k.cardLink : {};
   const screenId = str(link.screenId);
@@ -226,6 +226,7 @@ function resolveCardLink(input: DesignDocInput, k: Rec, colNames: ReadonlySet<st
   const label = screen.name || screen.id;
   const path = str(screen.path);
   if (!path) { err(`カードのリンク先の画面「${label}」に path がありません (画面の path が、行き先の URL になります)`); return null; }
+  if (screen.purpose === "gadget") warn(`カードのリンク先の画面「${label}」はガジェットです (ガジェットはページの一部の部品で、行き先の URL にはなりません。ページの画面を選びます)`);
   const params = isRecord(link.params) ? link.params : {};
   let bad = false;
   const fail = (m: string) => { bad = true; err(m); };
@@ -247,14 +248,19 @@ function resolveCardLink(input: DesignDocInput, k: Rec, colNames: ReadonlySet<st
 }
 
 /** 読むだけのカードの条件 (#1684)。誤りがあれば error を出して null */
-function resolveReadOnlyWhen(k: Rec, colNames: ReadonlySet<string>, err: (m: string) => void): KanbanReadOnlyPlan | null {
+function resolveReadOnlyWhen(k: Rec, colNames: ReadonlySet<string>, groupBy: string, err: (m: string) => void, warn: (m: string) => void): KanbanReadOnlyPlan | null {
   if (k.readOnlyWhen === undefined) return null;
   const r = isRecord(k.readOnlyWhen) ? k.readOnlyWhen : {};
   const column = str(r.column);
   if (!column) { err("読むだけの条件に、見る列 (readOnlyWhen.column) がありません"); return null; }
   if (!colNames.has(column)) { err(`読むだけの条件の列「${column}」(readOnlyWhen.column) が、列 (columns) にありません`); return null; }
-  if (r.values === undefined) return { column };
-  const values = Array.isArray(r.values) ? r.values.filter((v): v is string | number | boolean => ["string", "number", "boolean"].includes(typeof v)) : [];
+  if (r.values === undefined) {
+    if (column === groupBy) warn(`読むだけの条件の列「${column}」は groupBy (状態の列) で、values がありません。状態の値は空でない文字なので、すべてのカードが読むだけになります (values で、読むだけにする状態を指定します)`);
+    return { column };
+  }
+  const given = Array.isArray(r.values) ? r.values : [];
+  const values = given.filter((v): v is string | number | boolean => ["string", "number", "boolean"].includes(typeof v));
+  if (values.length !== given.length) { err("読むだけの条件の値 (readOnlyWhen.values) に、文字・数・真偽でない値があります (物・null は使えません)"); return null; }
   if (!values.length) { err("読むだけの条件の値 (readOnlyWhen.values) が空です (値を並べるか、省いて「値が真のとき」にします)"); return null; }
   return { column, values };
 }

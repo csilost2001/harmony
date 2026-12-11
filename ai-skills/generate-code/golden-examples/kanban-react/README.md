@@ -11,3 +11,4 @@ harbor のボード (S2) を縮めた設計 ([design.json](design.json)) から�
 - 見本の照合: `backend/src/kanbanGen.golden.test.ts` (設定は `generateKanbanConfig` と同じ・部品は雛形と同じ・書き出しの道具も同じものを書く)。道具を意図して変えたら `UPDATE_GOLDEN=1 npm --prefix backend test -- kanbanGen` で書き直し、部品は雛形から写し直す
 - 動かす試験: `frontend/src/utils/generatedKanban.test.tsx` (列のまとめ・行ける列だけに落とせる・呼び出しの形・409 で元に戻して読み直す・「移す先」・携帯の幅で縦 / 横に送る・カードのリンクの href と encode・読むだけのカード・44px)
 - 材料と点検の試験: `shared/src/kanbanGen.test.ts`
+- 部品は `next/link` を使う。frontend は Next.js を持たないので、試験と型検査は `frontend/src/test/stubs/next-link.tsx` (vitest の alias と `tsconfig.test.json` の paths) で代える

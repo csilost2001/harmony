@@ -95,33 +95,44 @@ export function isReadOnly(config: Pick<KanbanConfig, 'readOnlyWhen'>, row: Kanb
 }
 
 /**
- * カードのリンクの href。道の `:名前` は行の値で埋め (encodeURIComponent)、省ける `:名前?` が空なら前の / ごと消す。
- * 道に無い引数は問い合わせの文字列 (値が空のものは付けない)。cardLink が無い・省けない引数の値が空ならリンクにしない (null)
+ * カードのリンクの href (shared の buildScreenHref と同じ解釈。試験で突き合わせる)。
+ * 道の `:名前` は、道の区切りの途中 (`item-:名前`) でも行の値で埋め (encodeURIComponent)、省ける `:名前?` が空なら前の `/` ごと消す。
+ * 道に無い引数は問い合わせの文字列 (値が空のものは付けない)。
+ * cardLink が無い・省けない引数の値が空・値が文字・数・真偽でない (物・Date・配列) ならリンクにしない (null。描画は止めない)
  */
 export function buildCardHref(config: Pick<KanbanConfig, 'cardLink'>, row: KanbanRow): string | null {
   const link = config.cardLink;
   if (!link) return null;
   const empty = (v: unknown) => v === undefined || v === null || v === '';
+  const scalar = (v: unknown) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' || typeof v === 'bigint';
   const valueOf = (name: string): unknown => {
     const a = link.args.find((x) => x.name === name);
     return a ? row[a.column] : undefined;
   };
   const used = new Set<string>();
-  let missing = false;
-  const path = link.path.replace(/(^|\/):([A-Za-z_][A-Za-z0-9_]*)(\?)?/g, (all: string, slash: string, name: string, optional?: string) => {
+  let broken = false;
+  const path = link.path.replace(/(\/?):([A-Za-z_][A-Za-z0-9_]*)(\?)?/g, (all: string, slash: string, name: string, optional?: string) => {
     used.add(name);
     const v = valueOf(name);
     if (empty(v)) {
       if (optional) return '';
-      missing = true;
+      broken = true;
+      return all;
+    }
+    if (!scalar(v)) {
+      broken = true;
       return all;
     }
     return `${slash}${encodeURIComponent(String(v))}`;
   });
-  if (missing) return null;
-  const query = link.args
-    .filter((a) => !used.has(a.name) && !empty(row[a.column]))
-    .map((a) => `${encodeURIComponent(a.name)}=${encodeURIComponent(String(row[a.column]))}`);
+  const query: string[] = [];
+  for (const a of link.args) {
+    const v = row[a.column];
+    if (used.has(a.name) || empty(v)) continue;
+    if (!scalar(v)) broken = true;
+    else query.push(`${encodeURIComponent(a.name)}=${encodeURIComponent(String(v))}`);
+  }
+  if (broken) return null;
   return `${path || '/'}${query.length ? `?${query.join('&')}` : ''}`;
 }
 
