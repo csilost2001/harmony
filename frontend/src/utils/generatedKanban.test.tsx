@@ -2,9 +2,12 @@
  * 生成のカンバン (#1636) を動かす: ai-skills/generate-code/golden-examples/kanban-react/generated の部品と設定 (harbor のボードを縮めた見本)。
  * 部品は templates/frontend/react-tailwind-next/kanban/ の写し (同じであることは backend の kanbanGen.golden.test.ts が確かめる)。
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import axe from "axe-core";
 import { buildScreenHref } from "@harmony/shared";
-import { Kanban } from "../../../ai-skills/generate-code/golden-examples/kanban-react/generated/Kanban";
+import { Kanban, type KanbanCardContext } from "../../../ai-skills/generate-code/golden-examples/kanban-react/generated/Kanban";
 import { boardKanbanConfig } from "../../../ai-skills/generate-code/golden-examples/kanban-react/generated/board-kanban.kanban";
 import { allowedLanes, buildCardHref, buildMoveRequest, describeMoveFailure, dropTarget, groupRows, isReadOnly, type KanbanConfig } from "../../../ai-skills/generate-code/golden-examples/kanban-react/generated/kanban-model";
 
@@ -383,3 +386,170 @@ describe("部品の構造と読み上げ (#1684 レビュー)", () => {
   });
 });
 
+
+// ─── #1691: 見た目を生成先で差し替えられる形 (CSS 変数・描く関数・印) と、携帯の幅のタブ ───
+
+describe("見た目は CSS 変数 (既定の値つきの Tailwind の任意値) で差し替えられる (#1691)", () => {
+  const src = readFileSync(resolve(__dirname, "../../../ai-skills/generate-code/templates/frontend/react-tailwind-next/kanban/Kanban.tsx"), "utf8");
+
+  it("雛形に、色を直に書いたクラス (text-gray-700・bg-amber-50・ring-blue-500 など) が無い", () => {
+    const direct = src.match(/\b(?:[a-z]+:)*(?:text|bg|border|ring|outline|from|to|via|fill|stroke|shadow|divide|placeholder|accent|caret|decoration)-(?:white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3})\b/g);
+    expect(direct).toBeNull();
+    expect(src).not.toMatch(/\bshadow-(?:sm|md|lg|xl)\b/); // 影も変数
+    expect(src).not.toMatch(/\brounded(?:-(?:sm|md|lg|xl|2xl|full))?\b(?!-\[)/); // 角丸も変数
+  });
+
+  it("列の面・カードの面・線・文字・影・角丸・知らせを --kanban-* の変数で描き、既定の値は今の見た目", () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(409)} />);
+    const section = lane("対応待ち").closest("section[data-lane]") as HTMLElement;
+    expect(section.className).toContain("bg-[color:var(--kanban-lane-bg,#f3f4f6)]");
+    expect(section.className).toContain("rounded-[var(--kanban-lane-radius,0.5rem)]");
+    const c = card("起票のカード");
+    expect(c.className).toContain("bg-[color:var(--kanban-card-bg,#ffffff)]");
+    expect(c.className).toContain("border-[color:var(--kanban-border,#e5e7eb)]");
+    expect(c.className).toContain("rounded-[var(--kanban-radius,0.25rem)]");
+    expect(c.className).toContain("shadow-[var(--kanban-card-shadow,0_1px_2px_0_rgb(0_0_0/0.05))]");
+    const heading = within(section).getByRole("heading", { level: 3 });
+    expect(heading.className).toContain("text-[color:var(--kanban-text,#374151)]");
+  });
+
+  it("知らせ (role=alert) も変数で描く", async () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(409)} />);
+    fireEvent.dragStart(card("止まったカード"));
+    await act(async () => { fireEvent.drop(lane("対応待ち")); });
+    const alert = screen.getByRole("alert");
+    expect(alert.className).toContain("bg-[color:var(--kanban-alert-bg,#fffbeb)]");
+    expect(alert.className).toContain("text-[color:var(--kanban-alert-text,#78350f)]");
+  });
+});
+
+describe("描く関数と印を props で渡せる (renderCard・renderColumnHeader・badges。#1691)", () => {
+  it("renderCard はカードの中身だけを描く。引く・「移す先」・読むだけ・リンクは雛形の側に残る", async () => {
+    const renderCard = vi.fn((row: Record<string, unknown>, ctx: KanbanCardContext) => (
+      <span data-custom-card>{`${String(row.title)} / ${ctx.stateLabel} / ${ctx.lane.label}${ctx.readOnly ? " / 読むだけ" : ""}`}</span>
+    ));
+    const fetcher = respond(200);
+    render(<Kanban config={boardKanbanConfig} rows={withClaim(2, "taro")} reload={vi.fn()} fetcher={fetcher} renderCard={renderCard} />);
+    const c = screen.getByText("起票のカード / 起票 / 起票").closest("article") as HTMLElement;
+    expect(c).toHaveAttribute("draggable", "true");
+    expect(within(c).getByRole("link")).toHaveAttribute("href", "/cards/1"); // リンクは中身を包む
+    expect(within(c).getByRole("combobox", { name: "移す先" })).toBeInTheDocument();
+    const ro = screen.getByText("判断待ちのカード / 判断待ち / 人の手が要る / 読むだけ").closest("article") as HTMLElement;
+    expect(ro).toHaveAttribute("draggable", "false");
+    expect(within(ro).getByRole("img", { name: /読むだけ/ })).toBeInTheDocument();
+    expect(within(ro).queryByRole("combobox")).toBeNull();
+    // 既定の描き方 (列ごとの行) は出さない
+    expect(screen.queryByText("起票のカード")).toBeNull();
+    const ctx = renderCard.mock.calls.find(([r]) => r.id === 1)![1];
+    expect(ctx).toMatchObject({ state: "Draft", stateLabel: "起票", readOnly: false, moving: false, href: "/cards/1", columns: boardKanbanConfig.cardColumns });
+    expect(ctx.targets.map((t) => t.id)).toEqual(["ready"]);
+    // 引いて落とすのも雛形のまま
+    fireEvent.dragStart(c);
+    await act(async () => { fireEvent.drop(lane("対応待ち")); });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("renderColumnHeader は列の見出しの中身を描く。見出し (h3) と列の名付けは雛形の側", () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)}
+      renderColumnHeader={(l, ctx) => <><b>{l.label}</b><i>{`${ctx.count} 枚`}</i></>} />);
+    const section = lane("人の手が要る").closest("section[data-lane]") as HTMLElement;
+    const heading = within(section).getByRole("heading", { level: 3 });
+    expect(heading).toHaveTextContent("人の手が要る2 枚");
+    expect(section.getAttribute("aria-labelledby")).toBe(heading.id);
+  });
+
+  it("badges はカードに印を出す。tone は状態の色の変数 (--kanban-tone-<tone>-*)。無ければ neutral", () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)}
+      badges={(row) => (row.priority === 1 ? [{ label: "急ぎ", tone: "danger" }, { label: "P1" }] : [])} />);
+    const c = card("起票のカード");
+    const urgent = within(c).getByText("急ぎ");
+    expect(urgent.className).toContain("bg-[color:var(--kanban-tone-danger-bg,#fee2e2)]");
+    expect(urgent.className).toContain("text-[color:var(--kanban-tone-danger-text,#991b1b)]");
+    expect(within(c).getByText("P1").className).toContain("bg-[color:var(--kanban-tone-neutral-bg,#e5e7eb)]");
+    expect(within(card("判断待ちのカード")).queryByText("急ぎ")).toBeNull();
+    expect(within(c).getByText("起票のカード")).toBeInTheDocument(); // 既定の描き方のまま、印を足す
+  });
+
+  it("渡さなければ今の描き方 (列ごとの行・まとめた列の状態の呼び名・件数)", () => {
+    render(<Kanban config={boardKanbanConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} />);
+    const section = lane("人の手が要る").closest("section[data-lane]") as HTMLElement;
+    expect(within(section).getByRole("heading", { level: 3 })).toHaveTextContent("人の手が要る2");
+    expect(within(card("止まったカード")).getByText("止まった")).toBeInTheDocument();
+  });
+});
+
+describe("携帯の幅で列を 1 つずつ切り替える (narrowLayout: tabs。#1691)", () => {
+  const tabsConfig: KanbanConfig = { ...boardKanbanConfig, narrowLayout: "tabs" };
+  const sectionOf = (label: string) => lane(label).closest("section[data-lane]") as HTMLElement;
+
+  it("列の名前のタブ (件数つき) を role=tablist で並べ、md 以上では隠す。選んだ列だけを携帯の幅で出す", () => {
+    render(<Kanban config={tabsConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} />);
+    const tablist = screen.getByRole("tablist", { name: "列" });
+    expect(tablist.className).toMatch(/(^|\s)md:hidden(\s|$)/);
+    const tabs = within(tablist).getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(boardKanbanConfig.lanes.map((l) => `${l.label}${groupRows(boardKanbanConfig, rows()).get(l.id)!.length}`));
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    expect(tabs[0]).toHaveAttribute("tabindex", "0");
+    expect(tabs[1]).toHaveAttribute("aria-selected", "false");
+    expect(tabs[1]).toHaveAttribute("tabindex", "-1");
+    expect(tabs[0].getAttribute("aria-controls")).toBe(sectionOf("起票").id);
+    for (const t of tabs) expect(t.className).toMatch(/\bmin-h-11\b/); // 押すものは 44px 以上
+    for (const t of tabs) expect(t.className).toMatch(/\bmin-w-11\b/);
+    // 選んだ列だけ。ほかの列は携帯の幅で隠し、md 以上では出す
+    expect(sectionOf("起票").className).not.toMatch(/(^|\s)hidden(\s|$)/);
+    expect(sectionOf("対応待ち").className).toMatch(/(^|\s)hidden(\s|$)/);
+    expect(sectionOf("対応待ち").className).toMatch(/(^|\s)md:flex(\s|$)/);
+    const board = screen.getByRole("region", { name: "ボード (カンバン)" }).querySelector("[data-kanban-lanes]") as HTMLElement;
+    expect(board).toHaveAttribute("data-narrow-layout", "tabs");
+    expect(board.className).toMatch(/md:flex-row/); // md 以上は stack と同じ横並び
+  });
+
+  it("押す・矢印キー (左右・Home・End) でタブを移り、選んだ列を出す。フォーカスも移る", () => {
+    render(<Kanban config={tabsConfig} rows={rows()} reload={vi.fn()} fetcher={respond(200)} />);
+    const tab = (name: RegExp) => screen.getByRole("tab", { name });
+    fireEvent.click(tab(/^人の手が要る/));
+    expect(tab(/^人の手が要る/)).toHaveAttribute("aria-selected", "true");
+    expect(sectionOf("人の手が要る").className).not.toMatch(/(^|\s)hidden(\s|$)/);
+    expect(sectionOf("起票").className).toMatch(/(^|\s)hidden(\s|$)/);
+    fireEvent.keyDown(tab(/^人の手が要る/), { key: "ArrowRight" });
+    const next = screen.getAllByRole("tab")[4]; // 人の手が要る (4 つ目) の次
+    expect(next).toHaveAttribute("aria-selected", "true");
+    expect(document.activeElement).toBe(next);
+    expect(sectionOf("レビュー").className).not.toMatch(/(^|\s)hidden(\s|$)/);
+    fireEvent.keyDown(next, { key: "ArrowLeft" });
+    expect(screen.getAllByRole("tab")[3]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(screen.getAllByRole("tab")[3], { key: "End" });
+    const all = screen.getAllByRole("tab");
+    expect(all[all.length - 1]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(all[all.length - 1], { key: "ArrowRight" }); // 端から先頭へ回る
+    expect(all[0]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(all[0], { key: "ArrowLeft" });
+    expect(all[all.length - 1]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(all[all.length - 1], { key: "Home" });
+    expect(all[0]).toHaveAttribute("aria-selected", "true");
+    expect(document.activeElement).toBe(all[0]);
+  });
+
+  it("stack と scroll にはタブを出さない", () => {
+    for (const narrowLayout of ["stack", "scroll"] as const) {
+      const { unmount } = render(<Kanban config={{ ...boardKanbanConfig, narrowLayout }} rows={rows()} reload={vi.fn()} fetcher={respond(200)} />);
+      expect(screen.queryByRole("tablist"), narrowLayout).toBeNull();
+      unmount();
+    }
+  });
+});
+
+describe("axe (読み上げとキーボードの決まり。色のコントラストは jsdom で測れないので外す。#1691)", () => {
+  const check = async (el: HTMLElement) => {
+    const r = await axe.run(el, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
+    return r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+  };
+  for (const narrowLayout of ["stack", "scroll", "tabs"] as const) {
+    it(`${narrowLayout}: 違反が無い (読むだけ・リンク・印・描く関数つき)`, async () => {
+      const { container } = render(<Kanban config={{ ...boardKanbanConfig, narrowLayout }} rows={withClaim(2, "taro")} reload={vi.fn()} fetcher={respond(200)}
+        badges={(row) => (row.priority === 1 ? [{ label: "急ぎ", tone: "warning" }] : [])}
+        renderColumnHeader={(l, ctx) => <>{l.label}<span className="sr-only">{`${ctx.count} 件`}</span></>} />);
+      expect(await check(container)).toEqual([]);
+    });
+  }
+});

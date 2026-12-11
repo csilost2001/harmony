@@ -85,4 +85,40 @@ describe("カンバンの生成の見本", () => {
     const again = await loadDesignInputFromRoot(ws);
     expect(checkKanbans(again.input).some((i) => i.severity === "error" && i.message.includes("「gone」"))).toBe(true);
   });
+
+  it("部品と設定は、生成先の厳しい型検査 (strict + exactOptionalPropertyTypes) を通る。描く関数・印・tabs を使う画面も通る (#1691)", () => {
+    const dir = join(work, "tsc");
+    mkdirSync(dir, { recursive: true });
+    const gen = join(golden, "generated");
+    // 生成先の画面の例: 描く関数 (renderCard・renderColumnHeader)・印 (badges)・携帯の幅のタブ
+    writeFileSync(join(dir, "page.tsx"), [
+      "import { Kanban, type KanbanBadge } from " + JSON.stringify(join(gen, "Kanban")) + ";",
+      "import { boardKanbanConfig } from " + JSON.stringify(join(gen, "board-kanban.kanban")) + ";",
+      "const badges = (row: Record<string, unknown>): KanbanBadge[] => (row.priority === 1 ? [{ label: '急ぎ', tone: 'danger' }, { label: 'P1' }] : []);",
+      "export function Board({ rows }: { rows: Array<Record<string, unknown>> }) {",
+      "  return <Kanban config={{ ...boardKanbanConfig, narrowLayout: 'tabs' }} rows={rows} reload={() => undefined} badges={badges}",
+      "    renderCard={(row, ctx) => <span>{String(row.title)}{ctx.stateLabel}{ctx.readOnly ? '!' : ''}{ctx.href ?? ''}{ctx.targets.length}</span>}",
+      "    renderColumnHeader={(lane, ctx) => <>{lane.label}{ctx.count}</>} />;",
+      "}",
+      "",
+    ].join("\n"));
+    writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({
+      compilerOptions: {
+        target: "es2022", lib: ["ES2022", "DOM", "DOM.Iterable"], module: "esnext", moduleResolution: "bundler", jsx: "react-jsx",
+        strict: true, exactOptionalPropertyTypes: true, noUnusedLocals: true, noUnusedParameters: true, noImplicitReturns: true,
+        noEmit: true, skipLibCheck: true, types: [], typeRoots: [join(repo, "node_modules/@types")],
+        paths: { "next/link": [join(repo, "frontend/src/test/stubs/next-link.tsx")] },
+      },
+      files: [join(dir, "page.tsx"), join(gen, "Kanban.tsx"), join(gen, "kanban-model.ts"), join(gen, "board-kanban.kanban.ts")],
+    }));
+    const tsc = join(repo, "node_modules/typescript/bin/tsc");
+    let out = "";
+    try {
+      execFileSync(process.execPath, [tsc, "-p", join(dir, "tsconfig.json")], { encoding: "utf8", stdio: "pipe" });
+    } catch (e) {
+      const x = e as { stdout?: string; stderr?: string };
+      out = `${x.stdout ?? ""}${x.stderr ?? ""}`;
+    }
+    expect(out).toBe("");
+  }, 60_000);
 });

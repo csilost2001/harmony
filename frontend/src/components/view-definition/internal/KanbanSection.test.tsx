@@ -141,6 +141,17 @@ describe("KanbanSection", () => {
     expect(store.vd!.kanban!.narrowLayout).toBeUndefined();
   });
 
+  it("携帯の幅での列の並べ方: 列の名前のタブで 1 列ずつ切り替える (tabs。#1691) を選べる", async () => {
+    await mount(base());
+    const sel = await screen.findByLabelText("携帯の幅での列の並べ方");
+    expect(within(sel).getByRole("option", { name: /タブ/ })).toHaveAttribute("value", "tabs");
+    fireEvent.change(sel, { target: { value: "tabs" } });
+    expect(store.vd!.kanban!.narrowLayout).toBe("tabs");
+    expect((sel as HTMLSelectElement).value).toBe("tabs");
+    fireEvent.change(sel, { target: { value: "stack" } });
+    expect(store.vd!.kanban!.narrowLayout).toBeUndefined();
+  });
+
   // ─── #1684 レビュー ───
   it("読むだけにする値: 外から値が変わったとき (undo・リセットなど) は入力の文字も合わせ直す。打っている途中の文字は保つ", async () => {
     const a = base();
