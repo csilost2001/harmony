@@ -366,3 +366,80 @@ describe("影響分析・未使用の検出が、4 種類を読む", () => {
     expect(findUnused(i, g).map((u) => `${u.kind}:${u.id}`)).not.toContain("processFlow:f3");
   });
 });
+
+describe("DB の関数 (db-function、#1687)", () => {
+  const fnDef = (extra: Record<string, unknown> = {}) => ({
+    kind: "db-function", name: "get_stock", purpose: "在庫数を返す", responsibilities: ["引当可能な在庫を数える"], targets: ["backend"],
+    params: [{ name: "p_item_id", type: "integer" }, { name: "p_at", type: "timestamptz" }], returns: "integer",
+    volatility: "stable", language: "sql", body: ["SELECT 1", " WHERE p_item_id IS NOT NULL"], ...extra,
+  });
+  const flowWith = (sql: unknown, extra: Record<string, unknown> = {}) => ({ meta: { id: "f1", name: "処理1" }, actions: [{ id: "a1", steps: [{ id: "s1", kind: "dbAccess", tableId: "t1", operation: "SELECT", sql, ...extra }] }] });
+  const inputWith = (defs: unknown[], flows: unknown[] = []) => { const i = base(); i.genericDefinitions = defs as never; i.flows = flows as never; return i; };
+  const errs = (i: DesignDocInput) => msgs(i).filter((m) => m.startsWith("error|") || m.startsWith("warning|"));
+
+  it("スキーマ: 整った定義は通り、印・言語・名前・引数の形・返りの型の誤りは誤り。本体は行の配列でもよい", () => {
+    expect(validateGenericDefinition(fnDef() as never)).toEqual([]);
+    expect(validateGenericDefinition(fnDef({ body: "SELECT 1", params: undefined, volatility: undefined, language: undefined, description: "説明" }) as never)).toEqual([]);
+    expect(validateGenericDefinition(fnDef({ volatility: "fast" }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ language: "c" }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ name: "GetStock" }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ params: [{ name: "p" }] }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ params: [{ name: "p", type: "integer", extra: 1 }] }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ returns: "integer; DROP TABLE t" }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ returns: undefined }) as never).length).toBeGreaterThan(0);
+    expect(validateGenericDefinition(fnDef({ body: [] }) as never).length).toBeGreaterThan(0);
+  });
+
+  it("整った定義と、引数の数が合う呼び出し (スキーマ修飾・行の配列の SQL も) は指摘なし", () => {
+    expect(errs(inputWith([fnDef()], [flowWith("SELECT get_stock(1, now())")]))).toEqual([]);
+    expect(errs(inputWith([fnDef()], [flowWith(["SELECT public.get_stock(1,", "  now())"])]))).toEqual([]);
+    expect(errs(inputWith([fnDef()], [flowWith("SELECT GET_STOCK(1, 'a,b')")]))).toEqual([]);
+  });
+
+  it("引数の数が定義と違う呼び出しは error。処理フローと工程が分かる", () => {
+    const out = msgs(inputWith([fnDef()], [flowWith("SELECT get_stock(1)")]));
+    expect(out).toContain("error|処理フロー 処理1|工程「s1」の SQL が、DB の関数「get_stock」を引数 1 つで呼んでいますが、定義は引数 2 つです (get_stock(p_item_id, p_at))");
+    const issues = checkGenericDefinitions(inputWith([fnDef()], [flowWith("SELECT get_stock(1)")]));
+    expect(issues.find((x) => x.severity === "error")?.ref).toEqual({ kind: "processFlow", id: "f1" });
+    // 修飾つき・行の配列・引数なし
+    expect(msgs(inputWith([fnDef()], [flowWith("SELECT public.get_stock(1, 2, 3)")])).join("\n")).toContain("引数 3 つで呼んでいますが、定義は引数 2 つです");
+    expect(msgs(inputWith([fnDef({ params: undefined })], [flowWith(["SELECT get_stock(1)"])])).join("\n")).toContain("定義は引数 0 つです (get_stock())");
+  });
+
+  it("定義に無い名前の呼び出し (組み込みの関数など) は、知らせない", () => {
+    expect(errs(inputWith([fnDef()], [flowWith("SELECT coalesce(a, b), now(), lower(x) FROM t1 WHERE other_fn(1) > 0")]))).toEqual([]);
+  });
+
+  it("同じ名前の関数が 2 つあれば error (引数の違うオーバーロードは、いまは許さない)", () => {
+    const out = msgs(inputWith([fnDef(), fnDef({ name: "Get_Stock", params: [{ name: "p", type: "integer" }] })]));
+    expect(out.some((m) => m.startsWith("error|DB の関数 ") && m.includes("同じ名前の DB の関数が 2 つあります"))).toBe(true);
+  });
+
+  it("本体が空なら warning (空白だけ・未設定も)", () => {
+    for (const body of [undefined, "", "  \n ", ["", " "]]) {
+      expect(msgs(inputWith([fnDef({ body })]))).toContain("warning|DB の関数 get_stock|本体 (body) が空です");
+    }
+  });
+
+  it("未使用: どの SQL からも呼ばれない関数は出し、処理フローの SQL・別の関数の本体から呼ばれていれば出さない", async () => {
+    const { buildDesignGraph, findUnused } = await import("@harmony/shared");
+    const unusedOf = (i: DesignDocInput) => findUnused(i, buildDesignGraph(i)).filter((u) => u.kind === "genericDefinition").map((u) => u.id);
+    expect(unusedOf(inputWith([fnDef()], [flowWith("SELECT 1")]))).toContain("db-function/get_stock");
+    expect(unusedOf(inputWith([fnDef()], [flowWith("SELECT get_stock(1, 2)")]))).not.toContain("db-function/get_stock");
+    expect(unusedOf(inputWith([fnDef()], [flowWith(["SELECT public.get_stock(1, 2)"])]))).not.toContain("db-function/get_stock");
+    // 呼ぶ側は、引数の数が違っていても「使っている」(数の違いは別の指摘)
+    expect(unusedOf(inputWith([fnDef()], [flowWith("SELECT get_stock(1)")]))).not.toContain("db-function/get_stock");
+    const caller = fnDef({ name: "get_stock_total", params: [], body: "SELECT get_stock(1, now())" });
+    const u = unusedOf(inputWith([fnDef(), caller]));
+    expect(u).not.toContain("db-function/get_stock");
+    expect(u).toContain("db-function/get_stock_total"); // 呼ばれていない側は出る
+    // 自分自身の再帰の呼び出しだけでは、使われているとは言えない
+    expect(unusedOf(inputWith([fnDef({ body: "SELECT get_stock(1, now())" })]))).toContain("db-function/get_stock");
+  });
+
+  it("つながり: SQL から呼ぶ処理フローは、影響分析に出る", async () => {
+    const { buildDesignGraph } = await import("@harmony/shared");
+    const g = buildDesignGraph(inputWith([fnDef()], [flowWith("SELECT get_stock(1, 2)")]));
+    expect((g.dependents.get("genericDefinition:db-function/get_stock") ?? []).map((e) => e.from)).toEqual(["processFlow:f1"]);
+  });
+});

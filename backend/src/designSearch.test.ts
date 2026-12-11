@@ -40,6 +40,10 @@ beforeAll(async () => {
   await writeGenericDefinition("OrderForm", "data-contract", {
     kind: "data-contract", name: "OrderForm", purpose: "納品書の入力契約。引当に使う", responsibilities: ["入力を受ける"], targets: ["backend"],
   }, ROOT);
+  // 行の配列で書かれた DB の関数の本体 (#1687)
+  await writeGenericDefinition("calc_zzfn", "db-function", {
+    kind: "db-function", name: "calc_zzfn", purpose: "計算", responsibilities: ["計算する"], targets: ["backend"], returns: "integer", body: ["SELECT 1", "  FROM warehouse_zzfn"],
+  }, ROOT);
 });
 afterAll(async () => { await fs.rm(ROOT, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
 
@@ -49,6 +53,12 @@ describe("設計の本文検索", () => {
     expect(sqlHits.map((h) => h.id)).toContain("lines-flow");
     const exprHits = await searchDesign(ROOT, "yyqq");
     expect(exprHits.find((h) => h.id === "lines-flow")?.matches[0].text).toContain("@aaa +");
+  });
+
+  it("DB の関数の本体 (行の配列) の中の語も、探せる (#1687)", async () => {
+    const hits = await searchDesign(ROOT, "warehouse_zzfn");
+    expect(hits.map((h) => `${h.kind}:${h.id}`)).toEqual(["generic-definition:db-function/calc_zzfn"]);
+    expect(hits[0].matches[0].text).toContain("warehouse_zzfn");
   });
 
   it("カラムの備考・工程の説明 (入れ子の中も) から、どこに合ったかつきで探せる", async () => {

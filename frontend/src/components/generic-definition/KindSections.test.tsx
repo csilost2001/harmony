@@ -205,3 +205,74 @@ describe("KindSections", () => {
     expect(dump().retry).toEqual({ maxAttempts: 3 });
   });
 });
+
+describe("KindSections: DB の関数 (db-function、#1687)", () => {
+  afterEach(() => cleanup());
+  const fnBase = (extra: Partial<GenericDefinition> = {}): GenericDefinition => base("db-function", { name: "get_stock", ...extra });
+
+  it("引数を足す・直す・並べ替える・消す", () => {
+    render(<Host initial={fnBase()} />);
+    expect(screen.queryByLabelText("引数 1 の名前")).toBeNull();
+    fireEvent.click(screen.getByTestId("gd-add-param"));
+    fireEvent.click(screen.getByTestId("gd-add-param"));
+    fireEvent.change(screen.getByLabelText("引数 1 の名前"), { target: { value: "p_item_id" } });
+    fireEvent.change(screen.getByLabelText("引数 1 の型"), { target: { value: "integer" } });
+    fireEvent.change(screen.getByLabelText("引数 2 の名前"), { target: { value: "p_at" } });
+    fireEvent.change(screen.getByLabelText("引数 2 の型"), { target: { value: "timestamptz" } });
+    expect((dump() as { params?: unknown }).params).toEqual([{ name: "p_item_id", type: "integer" }, { name: "p_at", type: "timestamptz" }]);
+    fireEvent.click(screen.getByLabelText("引数 2 を上へ"));
+    expect((dump() as { params?: unknown }).params).toEqual([{ name: "p_at", type: "timestamptz" }, { name: "p_item_id", type: "integer" }]);
+    expect(screen.getByLabelText("引数 1 を上へ")).toBeDisabled();
+    expect(screen.getByLabelText("引数 2 を下へ")).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("引数 1 を下へ"));
+    expect((dump() as { params?: Array<{ name: string }> }).params?.[0].name).toBe("p_item_id");
+    fireEvent.click(screen.getByLabelText("引数 1 を削除"));
+    expect((dump() as { params?: unknown }).params).toEqual([{ name: "p_at", type: "timestamptz" }]);
+    fireEvent.click(screen.getByLabelText("引数 1 を削除"));
+    expect("params" in dump()).toBe(false); // 空の配列は残さない
+  });
+
+  it("返りの型・印・言語・説明を入れる。印と言語は、決められた中から選ぶ", () => {
+    render(<Host initial={fnBase()} />);
+    fireEvent.change(screen.getByLabelText("返りの型"), { target: { value: "setof record" } });
+    fireEvent.change(screen.getByLabelText("関数の印 (volatility)"), { target: { value: "immutable" } });
+    fireEvent.change(screen.getByLabelText("関数の言語"), { target: { value: "plpgsql" } });
+    fireEvent.change(screen.getByLabelText("関数の説明"), { target: { value: "在庫を数える" } });
+    const d = dump() as GenericDefinition & Record<string, unknown>;
+    expect(d.returns).toBe("setof record");
+    expect(d.volatility).toBe("immutable");
+    expect(d.language).toBe("plpgsql");
+    expect(d.description).toBe("在庫を数える");
+    const opts = (label: string) => Array.from(screen.getByLabelText(label).querySelectorAll("option")).map((o) => o.getAttribute("value"));
+    expect(opts("関数の印 (volatility)")).toEqual(["immutable", "stable", "volatile"]);
+    expect(opts("関数の言語")).toEqual(["sql", "plpgsql"]);
+    // 印・言語の既定 (volatile・sql) を選んでいる状態で見せる
+    cleanup();
+    render(<Host initial={fnBase()} />);
+    expect((screen.getByLabelText("関数の印 (volatility)") as HTMLSelectElement).value).toBe("volatile");
+    expect((screen.getByLabelText("関数の言語") as HTMLSelectElement).value).toBe("sql");
+  });
+
+  it("本体は複数行の欄。行の配列で書かれていれば配列のまま、文字列なら文字列のまま保存し、空にしても形を忘れない", () => {
+    render(<Host initial={fnBase({ body: ["SELECT 1", "  FROM t"] } as never)} />);
+    const area = screen.getByLabelText("関数の本体 (SQL)") as HTMLTextAreaElement;
+    expect(area.tagName).toBe("TEXTAREA");
+    expect(area.value).toBe("SELECT 1\n  FROM t");
+    fireEvent.change(area, { target: { value: "SELECT 2\n  FROM t" } });
+    expect((dump() as { body?: unknown }).body).toEqual(["SELECT 2", "  FROM t"]);
+    fireEvent.change(area, { target: { value: "" } });
+    expect("body" in dump()).toBe(false);
+    fireEvent.change(area, { target: { value: "SELECT 3\nFROM t" } });
+    expect((dump() as { body?: unknown }).body).toEqual(["SELECT 3", "FROM t"]);
+    cleanup();
+    render(<Host initial={fnBase({ body: "SELECT 1" } as never)} />);
+    fireEvent.change(screen.getByLabelText("関数の本体 (SQL)"), { target: { value: "SELECT 2\nFROM t" } });
+    expect((dump() as { body?: unknown }).body).toBe("SELECT 2\nFROM t");
+  });
+
+  it("書き出す SQL の前提 (PostgreSQL・同名のオーバーロードは不可) を、画面の中で伝える", () => {
+    render(<Host initial={fnBase()} />);
+    expect(screen.getByTestId("gd-dbfn-note").textContent).toMatch(/PostgreSQL/);
+    expect(screen.getByTestId("gd-dbfn-note").textContent).toMatch(/同じ名前/);
+  });
+});
