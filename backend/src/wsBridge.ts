@@ -34,6 +34,7 @@ import { browserRequiredMessage } from "./uiUrl.js";
 import { schedulePrewarm } from "./prewarm.js";
 import { RateLimiter, checkContentLength, maxWsPayloadBytes, maxWsRequestsPer10s } from "./security/requestLimits.js";
 import { getServerBuildId } from "./buildId.js";
+import { formatListenAddress, listenHostWarning, parseListenHosts } from "./security/listenHost.js";
 
 type Command = { id: string; method: string; params?: unknown };
 type Response = { id: string; result?: unknown; error?: string };
@@ -47,6 +48,17 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** 1 つの宛先で待ち受ける。失敗 (EADDRINUSE など) は reject */
+function listenOne(server: HttpServer, port: number, host: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onError = (err: Error) => { server.off("listening", onListening); reject(err); };
+    const onListening = () => { server.off("error", onError); resolve(); };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(port, host);
+  });
+}
+
 function isEpipe(err: unknown): boolean {
   return err instanceof Error && (err as NodeJS.ErrnoException).code === "EPIPE";
 }
@@ -56,7 +68,10 @@ type HttpRequestHandler = (req: IncomingMessage, res: ServerResponse) => void | 
 
 export class WsBridge extends EventEmitter {
   private wss: WebSocketServer | null = null;
-  private httpServer: HttpServer | null = null;
+  /** 待ち受けの server (宛先ごとに 1 つ。既定は 1 つ) */
+  private httpServers: HttpServer[] = [];
+  /** 実際に待ち受けている宛先 (`127.0.0.1:5179` など)。/health に出す */
+  private listenAddresses: string[] = [];
   private httpRoutes: Array<{ pathPrefix: string; handler: HttpRequestHandler }> = [];
   private httpFallbackHandler: HttpRequestHandler | null = null;
   /** clientId → WebSocket（登録済みクライアント） */
@@ -301,12 +316,21 @@ export class WsBridge extends EventEmitter {
   }
 
   async start(): Promise<void> {
+    // 待ち受けの宛先 (HARMONY_LISTEN_HOST)。不正な値では起動しない (既定へ戻すと広い方で待つため)。
+    // 古いプロセスを止めるより先に確かめる (起動できないのに、動いている backend を止めないように)
+    const listen = parseListenHosts();
+    if (!listen.ok) {
+      logError("ws-bridge", "待ち受けの宛先の設定が不正なため、起動しません", { error: listen.error });
+      throw new Error(listen.error);
+    }
+    const listenWarning = listenHostWarning(listen.hosts);
+    if (listenWarning) logWarn("ws-bridge", listenWarning, { host: listen.hosts.join(",") });
     // workspace 切替モード対応 (#671): startup 時点で workspace 未選択のことがあるため、
     // ensureDataDir() は呼ばない。各 read/write 関数が必要時に ensureDataDir() を呼ぶ。
     if (killStaleProcessOnPort(WS_PORT)) {
       await delay(500);
     }
-    await this._bind();
+    await this._bind(listen.hosts, listen.optional);
     const token = configuredToken();
     if (token && token.length < 32) logWarn("ws-bridge", "HARMONY_AUTH_TOKEN が短すぎます。推測できない長さ (32 文字以上の乱数) にしてください", { length: token.length });
 
@@ -362,51 +386,67 @@ export class WsBridge extends EventEmitter {
       await new Promise<void>((resolve) => wss.close(() => resolve()));
       this.wss = null;
     }
-    if (this.httpServer) {
-      this.httpServer.closeAllConnections?.();
-      const httpServer = this.httpServer;
-      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
-      this.httpServer = null;
+    if (this.httpServers.length > 0) {
+      const servers = this.httpServers;
+      this.httpServers = [];
+      await Promise.all(servers.map((httpServer) => {
+        httpServer.closeAllConnections?.();
+        return new Promise<void>((resolve) => httpServer.close(() => resolve()));
+      }));
     }
   }
 
-  private async _bind(retries = 3): Promise<void> {
-    return new Promise((resolve, reject) => {
-      // HTTP サーバに WS をアタッチ (同一 port で HTTP + WS を提供 — #302)
-      const httpServer = createServer((req, res) => this._handleHttp(req, res));
-      const wss = new WebSocketServer({ server: httpServer, maxPayload: maxWsPayloadBytes() });
-
-      const onError = async (err: NodeJS.ErrnoException) => {
-        httpServer.off("listening", onListening);
-        if (err.code === "EADDRINUSE" && retries > 0) {
-          logWarn("ws-bridge", "Port busy, retrying", { port: WS_PORT, retries });
-          killStaleProcessOnPort(WS_PORT);
-          await delay(500);
-          try {
-            await this._bind(retries - 1);
-            resolve();
-          } catch (e) {
-            reject(e);
+  private async _bind(wanted: readonly string[], optional: readonly string[] = [], retries = 3): Promise<void> {
+    let hosts = [...wanted];
+    // HTTP サーバに WS をアタッチ (同一 port で HTTP + WS を提供 — #302)。
+    // 宛先が 1 つ (既定) のときは今までと同じ 1 つの server。複数 (HARMONY_LISTEN_HOST=loopback など) のときは
+    // 宛先ごとに server を作り、2 つめ以降の upgrade も同じ wss に入れる (接続の数え方・上限・検査は 1 か所のまま)
+    let servers = hosts.map(() => createServer((req, res) => this._handleHttp(req, res)));
+    const wss = new WebSocketServer({ server: servers[0], maxPayload: maxWsPayloadBytes() });
+    // ws は server の error を wss へ転送する。受け手が無いと EADDRINUSE が例外で飛ぶので、ここで受ける
+    // (待ち受けの失敗の扱いは listenOne の reject。ここはログだけ)
+    wss.on("error", (e: Error) => logWarn("ws-bridge", "server error", { error: e.message }));
+    for (const extra of servers.slice(1)) {
+      extra.on("upgrade", (req: IncomingMessage, socket, head) => {
+        wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+      });
+    }
+    const opened: HttpServer[] = [];
+    try {
+      for (let i = 0; i < servers.length; i++) {
+        try {
+          await listenOne(servers[i], WS_PORT, hosts[i]);
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code;
+          // `loopback` の ::1 は、IPv6 の無い機器では待てない。そこだけ飛ばして続ける (i > 0 なので wss の server は残る)
+          if (i > 0 && optional.includes(hosts[i]) && (code === "EADDRNOTAVAIL" || code === "EAFNOSUPPORT")) {
+            logWarn("ws-bridge", "IPv6 の loopback (::1) で待ち受けられないため、127.0.0.1 だけで待ちます", { host: hosts[i], code });
+            continue;
           }
-        } else {
-          logError("ws-bridge", "Failed to bind", { error: err.message, code: err.code, port: WS_PORT });
-          reject(err);
+          throw e;
         }
-      };
-
-      const onListening = () => {
-        httpServer.off("error", onError);
-        this.httpServer = httpServer;
-        this.wss = wss;
-        logInfo("ws-bridge", "HTTP + WebSocket listening", { host: "0.0.0.0", port: WS_PORT });
-        this._attachHandlers();
-        resolve();
-      };
-
-      httpServer.once("error", onError);
-      httpServer.once("listening", onListening);
-      httpServer.listen(WS_PORT, "0.0.0.0");
-    });
+        opened.push(servers[i]);
+      }
+      hosts = hosts.filter((_, i) => opened.includes(servers[i]));
+      servers = opened.slice();
+    } catch (e) {
+      const err = e as NodeJS.ErrnoException;
+      await new Promise<void>((resolve) => wss.close(() => resolve()));
+      await Promise.all(opened.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
+      if (err.code === "EADDRINUSE" && retries > 0) {
+        logWarn("ws-bridge", "Port busy, retrying", { port: WS_PORT, retries });
+        killStaleProcessOnPort(WS_PORT);
+        await delay(500);
+        return this._bind(wanted, optional, retries - 1);
+      }
+      logError("ws-bridge", "Failed to bind", { error: err.message, code: err.code, port: WS_PORT, host: hosts.join(",") });
+      throw err;
+    }
+    this.httpServers = servers;
+    this.wss = wss;
+    this.listenAddresses = hosts.map((h) => formatListenAddress(h, WS_PORT));
+    logInfo("ws-bridge", "HTTP + WebSocket listening", { host: hosts.join(","), port: WS_PORT, listen: this.listenAddresses });
+    this._attachHandlers();
   }
 
   /**
@@ -486,6 +526,7 @@ export class WsBridge extends EventEmitter {
         status: "ok",
         service: "harmony-mcp",
         port: WS_PORT,
+        listen: this.listenAddresses,
         lastWsMessageAt: health.lastWsMessageAt,
         wsConnections: health.wsConnections,
         uptimeMs: health.uptimeMs,

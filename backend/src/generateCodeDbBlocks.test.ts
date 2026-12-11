@@ -365,11 +365,11 @@ describe.each(["nestjs-nextjs", "nestjs-nextjs-split", "nestjs-thymeleaf", "spri
       expect(out.includes("${DB_PASSWORD:?")).toBe(hasDb);
     });
 
-    it("公開する番号はすべて 127.0.0.1 に絞る", () => {
+    it("公開する番号はすべて 127.0.0.1 に絞る (公開の口は PUBLISH_HOST で変えられ、既定が 127.0.0.1。#1637)", () => {
       const services = Object.values(asMap(asMap(parseYaml(compose())).services)).map(asMap);
       const ports = services.flatMap((s) => (s.ports === undefined ? [] : Array.isArray(s.ports) ? s.ports : [s.ports])).map(String);
       expect(ports.length).toBeGreaterThan(0);
-      for (const p of ports) expect(p).toMatch(/^\[?"127\.0\.0\.1:/);
+      for (const p of ports) expect(p).toMatch(/^\[?"\$\{PUBLISH_HOST:-127\.0\.0\.1\}:/);
     });
 
     it(".env.example は DB_PASSWORD を空で持つ (DB のある種類だけ)。値は書かない", () => {
@@ -385,6 +385,7 @@ describe.each(["nestjs-nextjs", "nestjs-nextjs-split", "nestjs-thymeleaf", "spri
         fs.writeFileSync(path.join(dir, "docker-compose.yml"), compose());
         const env = { ...process.env, DB_PASSWORD: "", DATABASE_URL: "" };
         delete (env as Record<string, string>).DB_PASSWORD;
+        delete (env as Record<string, string>).PUBLISH_HOST; // 既定 (127.0.0.1) を見る
         const run = () => spawnSync("docker", ["compose", "-f", "docker-compose.yml", "config", "--format", "json"], { cwd: dir, encoding: "utf8", env });
         const without = run();
         if (hasDb) { expect(without.status).not.toBe(0); expect(without.stderr).toContain("DB_PASSWORD"); }
@@ -412,11 +413,15 @@ describe("server と web が別の package.json の形 (nestjs-nextjs-split、#1
     expect(out).toContain("COPY server/package*.json ./");
     expect(out).toContain("COPY web/package*.json ./");
   });
-  it("compose の server と web は、コンテナの中では 0.0.0.0 で待つ (server は HOST、web は Dockerfile の -H)", () => {
+  it("compose の server と web は、コンテナの中では 0.0.0.0 で待つ (server は HOST、web は Dockerfile の -H と、compose の command の WEB_HOST の既定)", () => {
     const services = asMap(asMap(parseYaml(prune("docker-compose.yml", read("nestjs-nextjs-split", "docker-compose.yml"), { db: "postgresql", orm: "prisma" }))).services);
     expect(asMap(asMap(services.server).environment).HOST).toBe("0.0.0.0");
     expect(asMap(asMap(services.web).build).target).toBe("web");
     expect(dockerfile("prisma")).toContain('"-H", "0.0.0.0"');
+    // #1637: 画面の待ち受けの宛先は WEB_HOST (既定 0.0.0.0)、公開の口は PUBLISH_HOST (既定 127.0.0.1)
+    expect(asMap(services.web).command).toBe('["npx", "next", "start", "-H", "${WEB_HOST:-0.0.0.0}", "-p", "3000"]');
+    expect(asMap(services.server).ports).toEqual(['"${PUBLISH_HOST:-127.0.0.1}:${BACKEND_PORT:-3001}:3001"']);
+    expect(asMap(services.web).ports).toEqual(['"${PUBLISH_HOST:-127.0.0.1}:${FRONTEND_PORT:-3000}:3000"']);
   });
   it("devcontainer.json は server と web の両方で npm install する", () => {
     const out = prune(".devcontainer/devcontainer.json", read("nestjs-nextjs-split", ".devcontainer/devcontainer.json"), { db: "postgresql", orm: "prisma" });
@@ -430,9 +435,10 @@ describe("nestjs-nextjs の本番は、API (app) と画面 (web) の 2 サービ
   const services = () => asMap(asMap(parseYaml(prune("docker-compose.yml", read("nestjs-nextjs", "docker-compose.yml"), { db: "postgresql", orm: "prisma" }))).services);
   it("app は 3001、web は同じ image を next start で起動して 3000 を出す", () => {
     const { app, web } = services();
-    expect(asMap(app).ports).toEqual(['"127.0.0.1:${BACKEND_PORT:-3001}:3001"']);
-    expect(asMap(web).ports).toEqual(['"127.0.0.1:${FRONTEND_PORT:-3000}:3000"']);
-    expect(asMap(web).command).toBe('["npx", "next", "start", "-H", "0.0.0.0", "-p", "3000"]');
+    // #1637: 公開の口は PUBLISH_HOST (既定 127.0.0.1)、画面の待ち受けの宛先は WEB_HOST (既定 0.0.0.0)
+    expect(asMap(app).ports).toEqual(['"${PUBLISH_HOST:-127.0.0.1}:${BACKEND_PORT:-3001}:3001"']);
+    expect(asMap(web).ports).toEqual(['"${PUBLISH_HOST:-127.0.0.1}:${FRONTEND_PORT:-3000}:3000"']);
+    expect(asMap(web).command).toBe('["npx", "next", "start", "-H", "${WEB_HOST:-0.0.0.0}", "-p", "3000"]');
   });
   it("/api/* の渡し先 (API_URL) は build の引数で app を指し、next build はその値で走り、失敗を握りつぶさない", () => {
     const { app, web } = services();
@@ -464,5 +470,15 @@ describe("nestjs-nextjs の本番は、API (app) と画面 (web) の 2 サービ
   it(".env.production は build に持ち込み、ほかの .env は持ち込まない", () => {
     const lines = read("nestjs-nextjs", ".dockerignore").split("\n");
     expect(lines.indexOf("!.env.production")).toBeGreaterThan(lines.indexOf(".env.*"));
+  });
+});
+
+describe("Spring Boot の雛形の待ち受け (#1637)", () => {
+  it.each(["spring-boot-nextjs", "spring-boot-thymeleaf"])("%s: コンテナの中は SERVER_ADDRESS=0.0.0.0、公開の口は PUBLISH_HOST (既定 127.0.0.1)", (combo) => {
+    const app = asMap(asMap(asMap(parseYaml(read(combo, "docker-compose.yml"))).services).app);
+    expect(asMap(app.environment).SERVER_ADDRESS).toBe("0.0.0.0");
+    const ports = (Array.isArray(app.ports) ? app.ports : [app.ports]).map(String);
+    for (const p of ports) expect(p).toMatch(/^\[?"\$\{PUBLISH_HOST:-127\.0\.0\.1\}:/);
+    expect(read(combo, ".env.example")).toContain("# PUBLISH_HOST=127.0.0.1");
   });
 });

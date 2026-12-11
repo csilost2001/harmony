@@ -120,6 +120,8 @@ HARMONY_WORKSPACES=/home/me/harmony-workspaces
 
 `HARMONY_TRUST_LOCALHOST_PUBLISHED_PORT=1` は no-Origin MCP client を Docker / Podman の published port 経由で使うための opt-in。これは `127.0.0.1` bind とセットで使う前提で、`0.0.0.0:5179:5179` のような公開 bind とは組み合わせない。
 
+`HARMONY_LISTEN_HOST` (backend の待ち受けの宛先) は、コンテナの中では設定しない (特に `loopback` / `127.0.0.1` にしない)。Docker の公開ポートはコンテナの外の口から入るので、コンテナの中を loopback に絞ると届かなくなる (backend は起動時に警告を出す)。絞るのは公開の側 (`127.0.0.1:${HARMONY_PORT}:5179`) で行う。詳細: [server-security.md](../spec/server-security.md)「待ち受けの宛先」
+
 ## Podman 補足
 
 Image は Docker 専用機能に依存していないため、Podman でも動作する想定。ただし会社環境の Podman 構成差があるため、以下を確認する。

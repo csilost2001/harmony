@@ -10,7 +10,7 @@ backend (port 5179、MCP + WebSocket + HTTP) の、接続・要求・AI の権�
 
 ## すでにあるもの
 
-- **Origin / Host の検査** (`security/originCheck.ts`): WebSocket・HTTP とも、許可した Origin (localhost の画面) と、loopback からの接続だけを通す (DNS rebinding・他サイトからの接続を防ぐ)。WSL2 / Docker の経路のため待ち受けは `0.0.0.0`
+- **Origin / Host の検査** (`security/originCheck.ts`): WebSocket・HTTP とも、許可した Origin (localhost の画面) と、loopback からの接続だけを通す (DNS rebinding・他サイトからの接続を防ぐ)。待ち受けの宛先は既定で `0.0.0.0` (WSL2 / Docker の経路のため)。絞るなら下の「待ち受けの宛先」
 - **パスの検査** (`security/idValidator.ts`): id・名前・種類・履歴 ID を、パスに使う前に検査。保存層でも `assertPathContained`。ランダム入力のテスト (`security/pathFuzz.test.ts`) で、ワークスペースの外に触れないことを見張る
 - **ログのマスク** (`serverLog.ts`): API キー・Bearer・`?token=`・パスワード・接続トークンをログに残さない。保持は既定 7 日 (`DESIGNER_LOG_RETENTION_DAYS` で変更)
 - **`/health`**: 稼働の確認 (loopback 以外には `{status:"ok"}` だけ)
@@ -24,6 +24,25 @@ backend (port 5179、MCP + WebSocket + HTTP) の、接続・要求・AI の権�
 - `/health` と画面の静的ファイル (`HARMONY_STATIC_DIR`) は、トークンなしで見える (画面を開くため)。設計データ・MCP・WebSocket は、トークンが要る
 - 比較は、時間で推測されない方法 (`timingSafeEqual`)
 - **総当たりへの対策**: 同じ送信元から、違うトークンが 5 回 (60 秒の窓) を超えて続くと、その送信元への**失敗の応答**を倍々で遅くする (最大 5 秒)。**締め出さない** (リバースプロキシ・Docker のポート転送の背後では、全利用者が同じ送信元に見えるため、締め出すと、違うトークンを送るだけで、正しいトークンを持つ全員を断てる)。正しいトークンの要求は遅らせない。トークンが無い要求 (画面を開いただけ) は数えない。トークンは、推測できない長さ (32 文字以上の乱数) にする (短いと、起動時に警告を出す)。遅らせるのは「単純な総当たりを遅くする」ためで、並列の接続では効かない。強さの元は、トークンの長さ
+
+## 待ち受けの宛先 (`HARMONY_LISTEN_HOST`・`VITE_HOST`)
+
+Origin / Host の検査に加えて、**待ち受ける口そのもの**を絞る (#1637)。検査の取りこぼしがあっても届かない二重の守り・同じ LAN からの要求そのものを受けない・監査で「0.0.0.0 で待つ」と指摘されない、のため。**既定は今までどおり** (何も設定しなければ、今と同じ口で待つ)。
+
+| 設定 | 既定 | 内容 |
+|---|---|---|
+| `HARMONY_LISTEN_HOST` | 未設定 = `0.0.0.0` (IPv4 の全部の口) | backend (5179) の待ち受けの宛先。`loopback` (= `127.0.0.1` と `::1`)・IP のリテラル (`127.0.0.1` / `::1` / `0.0.0.0` / `::` / この機器の IP)。カンマで複数 (`127.0.0.1,::1`)。空は未設定と同じ |
+| `VITE_HOST` | 未設定 = 全部の口・Host を見ない (`host: true`・`allowedHosts: true`) | 画面の dev server (5173、開発のときだけ) の待ち受けの宛先。値 (`127.0.0.1` など。1 つ) を入れると、その宛先で待ち、Host も `localhost` / `127.0.0.1` に絞る (Vite は IP の Host を別に通す) |
+
+- **`HARMONY_LISTEN_HOST` の不正な値では、起動しない** (理由をログ `ws-bridge` と標準エラーに出して終了する)。名前 (`localhost` など。名前解決の結果の 1 つでしか待たない)・番号つき (`127.0.0.1:5179`)・空の宛先 (`127.0.0.1,`)・全部の口 (`0.0.0.0` / `::`) とほかの宛先の並び、が不正。上の「要求の上限」の値は不正なら既定に戻るが、ここで既定へ戻すと、**絞ったつもりで広い方 (`0.0.0.0`) で待つことになるため**、違えている。古いプロセスの停止より先に確かめる (起動できないのに、動いている backend を止めない)
+- `loopback` の `::1` は、IPv6 の無い機器 (IPv6 を無効にした WSL・ネットワークの名前空間など) では待てない。そのときは警告を出して `127.0.0.1` だけで待つ。`::1` と明示したときは、待てなければ起動しない
+- 宛先が 1 つのときは、今までと同じ 1 つの server。複数のときは宛先ごとに server を作り、2 つめ以降の WebSocket の upgrade も同じ WebSocket の受け口に入れる (接続の数え方・上限・Origin / トークンの検査は 1 か所のまま)
+- 起動のログ `HTTP + WebSocket listening` と `/health` の詳細 (loopback からのみ) の `listen` (`["127.0.0.1:5179","[::1]:5179"]` など) に、実際に待っている宛先が出る
+- **食い違いの警告**: `HARMONY_TRUST_LOCALHOST_PUBLISHED_PORT=1` (Docker の公開ポートの経路) と loopback だけの待ち受けが同時に設定されたら、起動時に警告する。コンテナの中で loopback に絞ると、Docker の公開ポート (コンテナの外の口から入る) からは届かないため。配布 image (compose) では `HARMONY_LISTEN_HOST` を設定せず、公開の側 (`127.0.0.1:${HARMONY_PORT}:5179`) で絞る ([compose-runtime.md](../setup/compose-runtime.md))
+- 待ち受けを絞っても、Origin / Host の検査は外さない (二重の守り。逆プロキシの後ろでも Host は書き換えられうる)
+- 動く組み合わせ: WSL2 native (Windows の `localhost` 転送は WSL の loopback の待ち受けにも届く)・開発コンテナ (VS Code の `forwardPorts` はコンテナの中の `localhost` へつなぐ)・E2E (ブラウザ・dev server・backend が同じ名前空間の `lo` の上)・サイドカー (`network_mode: service:dev`) では `loopback` に絞ってよい。`.mcp.json` の `http://localhost:5179/mcp` は loopback を通るので、MCP は切れない
+- 古いプロセスの停止 (`wsBridge/killStalePort.ts`) は、どの宛先の待ち受けも番号で見つける (変更なし)
+- 試験: `backend/src/security/listenHost.test.ts` (値の読み方)・`listenHost.wiring.test.ts` (`127.0.0.1` で待つと外向きの口と `::1` から断られる・`loopback` の 2 つの口で HTTP / WebSocket が届き Origin の検査が効く・不正な値で待たない)
 
 ## 要求の上限
 
@@ -118,4 +137,5 @@ tool とは別に、AI が自分で探して読めるようにする。**読み�
 - WebSocket の 1 メッセージが上限を超えると、接続が切れる (close 1009)。画面は再接続するが、そのとき超えた内容を保存できていない (20 MB を超える設計 JSON は、健全性の検査でも「大きすぎる」と知らせる)。上限は `HARMONY_MAX_WS_PAYLOAD_BYTES` で上げられる
 - 通信は暗号化しない (`ws://` / `http://`)。公開するなら、前段にリバースプロキシ (TLS) を置く
 - 接続トークンは 1 つの共通の値。利用者ごとの権限・監査はない ([ロードマップ] 第 5 弾)
-- 待ち受けは `0.0.0.0` のまま (WSL2 の経路のため)。外に公開しない環境では、ファイアウォール・コンテナの公開ポートの設定で絞る
+- 待ち受けの宛先の**既定**は `0.0.0.0` のまま (WSL2 の経路のため。#302)。絞るのは `HARMONY_LISTEN_HOST` を設定したときだけ (上の「待ち受けの宛先」)。設定しない環境では、ファイアウォール・コンテナの公開ポートの設定で絞る。既定そのものを `loopback` に変えるのは 2 段目の候補 (利用者の WSL2 の実機で `HARMONY_LISTEN_HOST=loopback` をしばらく使って確かめてから。変えるなら配布 image の `Dockerfile` に `ENV HARMONY_LISTEN_HOST=0.0.0.0` が要る)
+- Origin の許可リストの `5183` (lockdown の E2E 用の画面の番号) は、配布 image (`NODE_ENV=production`) でも外していない (E2E の経路に触れるため。Host と同じ localhost の Origin は別の条件で通るので、実害は小さい)

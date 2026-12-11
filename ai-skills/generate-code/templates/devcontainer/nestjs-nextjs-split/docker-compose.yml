@@ -8,9 +8,9 @@ services:
       target: server
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${BACKEND_PORT:-3001}:3001"
+      - "${PUBLISH_HOST:-127.0.0.1}:${BACKEND_PORT:-3001}:3001"
     environment:
-      # コンテナの中は 0.0.0.0 で待つ (main.ts が HOST を読む)。外への公開は ports が 127.0.0.1 に絞る
+      # コンテナの中は 0.0.0.0 で待つ (main.ts が HOST を読む)。外への公開は ports が PUBLISH_HOST (既定 127.0.0.1) に絞る
       HOST: 0.0.0.0
       PORT: "3001"
       # @db sqlite
@@ -54,9 +54,11 @@ services:
       target: web
       args:
         API_URL: http://server:3001
+    # 画面の待ち受けの宛先は WEB_HOST (既定 0.0.0.0 = コンテナの中の全部の口。Dockerfile の CMD と同じ)。コンテナの中で 127.0.0.1 にすると、公開ポートから届かない
+    command: ["npx", "next", "start", "-H", "${WEB_HOST:-0.0.0.0}", "-p", "3000"]
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+      - "${PUBLISH_HOST:-127.0.0.1}:${FRONTEND_PORT:-3000}:3000"
     depends_on:
       - server
 
