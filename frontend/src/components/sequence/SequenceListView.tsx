@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import type { Sequence, SequenceEntry, SequenceId, PhysicalName, DisplayName, Timestamp } from "../../types/v3";
-import { listSequences, createSequence, loadSequence, saveSequence, commitSequences } from "../../store/sequenceStore";
+import { loadSequenceListItems } from "../../store/listLoaders";
+import { createSequence, loadSequence, saveSequence, commitSequences } from "../../store/sequenceStore";
 import { generateUUID } from "../../utils/uuid";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { makeTabId } from "../../store/tabStore";
@@ -66,8 +67,8 @@ export function SequenceListView() {
 
   const loadSequences = useCallback(async () => {
     mcpBridge.startWithoutEditor();
-    // 一覧の関数が中で loadProject() する。その前にもう 1 回読むと、往復が直列に倍になる (#1698)
-    return await listSequences();
+    // harmony.json を 1 回だけ読む (store/listLoaders.ts。#1698)
+    return await loadSequenceListItems();
   }, []);
 
   const editor = useListEditor<SequenceEntry>({

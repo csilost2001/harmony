@@ -6,7 +6,7 @@ import { type SqlDialect, SQL_DIALECT_LABELS } from "../../utils/ddlGenerator";
 import { createTable, loadTable, saveTable, loadTableValidationMap, commitTables, addColumn } from "../../store/tableStore";
 import { TABLE_STARTERS, starterColumns } from "./tableStarters";
 import { isValidPhysicalName, suggestPhysicalName } from "../../utils/columnSuggestion";
-import { loadProject } from "../../store/flowStore";
+import { loadTableListData } from "../../store/listLoaders";
 import { generateAllDdl, generateAllTableMarkdown } from "../../utils/ddlGenerator";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { makeTabId } from "../../store/tabStore";
@@ -95,10 +95,10 @@ export function TableListView() {
 
   const loadTables = useCallback(async () => {
     mcpBridge.startWithoutEditor();
-    // 読んだプロジェクトから一覧を取る。listTables() はもう一度 loadProject() するので、往復が直列に倍になる (#1698)
-    const p = await loadProject();
-    setProjectName(p.name);
-    return p.tables ?? [];
+    // harmony.json を 1 回だけ読む (store/listLoaders.ts。#1698)
+    const { items, projectName } = await loadTableListData();
+    setProjectName(projectName);
+    return items;
   }, []);
 
   const editor = useListEditor<TableEntry>({

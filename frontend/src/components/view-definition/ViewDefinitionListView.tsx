@@ -11,13 +11,13 @@ import type {
   Timestamp,
 } from "../../types/v3";
 import {
-  listViewDefinitions,
   createViewDefinition,
   loadViewDefinition,
   saveViewDefinition,
   loadViewDefinitionValidationMap,
   commitViewDefinitions,
 } from "../../store/viewDefinitionStore";
+import { loadViewDefinitionListItems } from "../../store/listLoaders";
 import { listTables } from "../../store/tableStore";
 import { generateUUID } from "../../utils/uuid";
 import { mcpBridge } from "../../mcp/mcpBridge";
@@ -123,8 +123,8 @@ export function ViewDefinitionListView() {
 
   const loadViewDefs = useCallback(async () => {
     mcpBridge.startWithoutEditor();
-    // 一覧の関数が中で loadProject() する。その前にもう 1 回読むと、往復が直列に倍になる (#1698)
-    return await listViewDefinitions();
+    // harmony.json を 1 回だけ読む (store/listLoaders.ts。#1698)
+    return await loadViewDefinitionListItems();
   }, []);
 
   const editor = useListEditor<ViewDefinitionEntry>({

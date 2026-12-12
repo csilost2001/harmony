@@ -92,6 +92,7 @@ node scripts/verify/regression-trace-check.mjs .tmp/regression-results.json
 - exit 0 → 全 fail trace 済 / flake 確認済 → merge 可
 - exit 1 → trace なし fail 残存 → **merge 不可**。trace ISSUE を起票するか、本 PR で fail を解消する
 - exit 2 → 入力 / 設定エラー → 原因究明して再走、未解消で merge 不可
+- `--auto-run` は、失敗した試験の trace を残す (`--trace=retain-on-failure`)。flake の確かめの単独の実行が `frontend/test-results/` を消す前に、`.tmp/regression-traces/<時刻>/<spec>_<行>-<n>.zip` へ写し、出力に場所を出す (`npx playwright show-trace <zip>` で開く)。全件のときだけ揺れる試験は、この trace で元を調べる (#1698)
 
 ## 5. private memory との関係
 

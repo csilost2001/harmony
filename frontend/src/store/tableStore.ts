@@ -119,15 +119,15 @@ export async function loadTable(tableId: string): Promise<Table | null> {
 }
 
 export async function loadAllTables(): Promise<Table[]> {
-  const entries = await listTables();
-  const entryIds = new Set(entries.map((entry) => entry.id));
   const backend = requireBackend();
-
+  // 一覧の要約 (harmony.json) と全件は互いに依らないので、同時に問い合わせる (順に待つと往復が直列に重なる。#1698)
   if (backend.listAllTables) {
-    const all = (await backend.listAllTables()) as Table[];
+    const [entries, all] = await Promise.all([listTables(), backend.listAllTables() as Promise<Table[]>]);
+    const entryIds = new Set(entries.map((entry) => entry.id));
     return all.filter((table) => entryIds.has(table.id));
   }
 
+  const entries = await listTables();
   return (await Promise.all(entries.map((entry) => loadTable(entry.id))))
     .filter((t): t is Table => t !== null);
 }

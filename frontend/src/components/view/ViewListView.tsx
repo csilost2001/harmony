@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import type { View, ViewEntry, ViewId, PhysicalName, DisplayName, Timestamp } from "../../types/v3";
-import { listViews, createView, loadView, saveView, loadViewValidationMap, commitViews } from "../../store/viewStore";
+import { loadViewListItems } from "../../store/listLoaders";
+import { createView, loadView, saveView, loadViewValidationMap, commitViews } from "../../store/viewStore";
 import { generateUUID } from "../../utils/uuid";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { makeTabId } from "../../store/tabStore";
@@ -74,8 +75,8 @@ export function ViewListView() {
 
   const loadViews = useCallback(async () => {
     mcpBridge.startWithoutEditor();
-    // 一覧の関数が中で loadProject() する。その前にもう 1 回読むと、往復が直列に倍になる (#1698)
-    return await listViews();
+    // harmony.json を 1 回だけ読む (store/listLoaders.ts。#1698)
+    return await loadViewListItems();
   }, []);
 
   const editor = useListEditor<ViewEntry>({

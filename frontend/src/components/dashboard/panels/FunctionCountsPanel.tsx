@@ -5,42 +5,14 @@
  * 総数を集計してカード形式で表示する。
  */
 import { useEffect, useState } from "react";
-import { loadProject } from "../../../store/flowStore";
-import { listTables, loadAllTables } from "../../../store/tableStore";
+import { fetchFunctionCounts, type FunctionCounts } from "../../../store/listLoaders";
 import { mcpBridge } from "../../../mcp/mcpBridge";
 import { loadFailureText } from "../../../utils/errorText";
 
-interface Counts {
-  screens: number;
-  tables: number;
-  processFlows: number;
-  foreignKeys: number;
-}
-
-const INITIAL: Counts = { screens: 0, tables: 0, processFlows: 0, foreignKeys: 0 };
-
-async function fetchCounts(): Promise<Counts> {
-  const project = await loadProject();
-  const screens = project.screens?.length ?? 0;
-  const processFlows = project.processFlows?.length ?? 0;
-
-  // 全テーブルを 1 回の問い合わせでまとめて読む (1 件ずつ尋ねると、テーブルの数だけ往復する)
-  const tables = (await listTables()).length;
-  const allTables = await loadAllTables().catch(() => []);
-
-  // FK 数は各テーブル定義の Constraint.foreignKey を集計 (v3 で Column.foreignKey は廃止)
-  let foreignKeys = 0;
-  for (const td of allTables) {
-    for (const c of td.constraints ?? []) {
-      if (c.kind === "foreignKey") foreignKeys += c.columnIds.length;
-    }
-  }
-
-  return { screens, tables, processFlows, foreignKeys };
-}
+const INITIAL: FunctionCounts = { screens: 0, tables: 0, processFlows: 0, foreignKeys: 0 };
 
 export function FunctionCountsPanel() {
-  const [counts, setCounts] = useState<Counts>(INITIAL);
+  const [counts, setCounts] = useState<FunctionCounts>(INITIAL);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,7 +21,7 @@ export function FunctionCountsPanel() {
 
     const reload = async () => {
       try {
-        const c = await fetchCounts();
+        const c = await fetchFunctionCounts();
         if (!cancelled) {
           setCounts(c);
           setError(null);

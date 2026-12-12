@@ -67,7 +67,7 @@
 // PR 作成 / merge 判断時、AI orchestrator は本 script を必ず通過させる。
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync, copyFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve, basename, join } from "node:path";
 
@@ -246,6 +246,58 @@ export function skipProblem(sum, maxRatio = DEFAULT_MAX_SKIPPED_RATIO) {
   if (sum.passed === 0 && sum.failed === 0) return `試験が 1 件も通っていません (${sum.skipped} 件すべて skip)。backend が起動できていない可能性があります (npm run kill のあと、もう一度実行してください)`;
   if (sum.skipped / sum.total > maxRatio) return `skip が多すぎます (${sum.skipped} / ${sum.total} 件。上限 ${Math.round(maxRatio * 100)}%)。E2E の skip の大半は「backend 未起動」の条件つきなので、backend が起動できていない可能性があります (意図した skip なら --max-skipped-ratio で上限を上げる)`;
   return null;
+}
+
+/**
+ * 失敗した試験の trace (Playwright の JSON の attachments の name="trace") を集める (#1698)。
+ * @param {unknown} report
+ * @returns {{ file: string, line: number, title: string, path: string }[]}
+ */
+export function collectFailureTraces(report) {
+  /** @type {{ file: string, line: number, title: string, path: string }[]} */
+  const out = [];
+  /** @param {any} suite */
+  const walk = (suite) => {
+    if (!suite || typeof suite !== "object") return;
+    for (const spec of Array.isArray(suite.specs) ? suite.specs : []) {
+      if (!spec || spec.ok !== false) continue;
+      for (const t of Array.isArray(spec.tests) ? spec.tests : []) {
+        for (const r of Array.isArray(t?.results) ? t.results : []) {
+          if (r?.status !== "failed" && r?.status !== "timedOut") continue;
+          for (const a of Array.isArray(r.attachments) ? r.attachments : []) {
+            if (a?.name === "trace" && typeof a.path === "string") {
+              out.push({ file: String(spec.file ?? ""), line: Number(spec.line ?? 0), title: String(spec.title ?? ""), path: a.path });
+            }
+          }
+        }
+      }
+    }
+    for (const child of Array.isArray(suite.suites) ? suite.suites : []) walk(child);
+  };
+  for (const top of Array.isArray(/** @type {any} */ (report)?.suites) ? /** @type {any} */ (report).suites : []) walk(top);
+  return out;
+}
+
+/**
+ * 失敗した試験の trace を destDir へ写す (#1698)。flake の確かめ (--auto-isolation-rerun) の単独の実行は、
+ * Playwright の出力先 (frontend/test-results) を消してから走るので、写さないと揺れた試験の trace が消える。
+ * 写せなかったもの (ファイルが無いなど) は飛ばす。
+ * @param {unknown} report
+ * @param {string} destDir
+ * @param {(from: string, to: string) => void} [copy]
+ * @returns {{ file: string, line: number, title: string, saved: string }[]}
+ */
+export function preserveFailureTraces(report, destDir, copy = copyFileSync) {
+  const traces = collectFailureTraces(report);
+  /** @type {{ file: string, line: number, title: string, saved: string }[]} */
+  const saved = [];
+  if (traces.length === 0) return saved;
+  mkdirSync(destDir, { recursive: true });
+  traces.forEach((t, i) => {
+    const to = join(destDir, `${sanitizeSpecName(`${t.file}:${t.line}`)}-${i + 1}.zip`);
+    try { copy(t.path, to); saved.push({ file: t.file, line: t.line, title: t.title, saved: to }); } catch { /* 写せない trace は飛ばす */ }
+  });
+  return saved;
 }
 
 export function extractFailedTests(report) {
@@ -767,7 +819,8 @@ function loadReportFromFile(path) {
 function runRegressionSuiteImpl() {
   const r = spawnSync(
     "npx",
-    ["playwright", "test", "--grep", "@regression", "--reporter=json"],
+    // 失敗した試験だけ trace を残す (設定は on-first-retry で、照合は retry 0 なので、そのままでは残らない。#1698)
+    ["playwright", "test", "--grep", "@regression", "--reporter=json", "--trace=retain-on-failure"],
     { cwd: FRONTEND_DIR, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );
   if (r.error) {
@@ -900,6 +953,10 @@ async function main() {
           writeFileSync(opt.saveReportPath, JSON.stringify(report), "utf8");
           if (!opt.jsonOutput) console.log(`Playwright の結果を保存しました: ${opt.saveReportPath}`);
         }
+        // 失敗した試験の trace を、flake の確かめの単独の実行に消される前に .tmp/regression-traces/ へ写す (#1698)
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+        const kept = preserveFailureTraces(report, resolve(REPO_ROOT, ".tmp", "regression-traces", stamp));
+        if (!opt.jsonOutput) for (const k of kept) console.log(`失敗した試験の trace: ${k.file}:${k.line} → ${k.saved} (npx playwright show-trace で開く)`);
         return report;
       },
       runGh: runGhCli,

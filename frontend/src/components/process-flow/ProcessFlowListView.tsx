@@ -14,6 +14,7 @@ import {
   deleteProcessFlow,
 } from "../../store/processFlowStore";
 import { loadProject, saveProject } from "../../store/flowStore";
+import { loadProcessFlowListData } from "../../store/listLoaders";
 import { aggregateValidation } from "../../utils/aggregatedValidation";
 import type { TableDefinition as ValidatorTableDef } from "../../schemas/sqlColumnValidator";
 import type { ConventionsCatalog } from "../../schemas/conventionsValidator";
@@ -121,10 +122,10 @@ export function ProcessFlowListView() {
 
   const loadGroups = useCallback(async () => {
     mcpBridge.startWithoutEditor();
-    // 読んだプロジェクトから一覧を取る。listProcessFlows() はもう一度 loadProject() するので、往復が直列に倍になる (#1698)
-    const p = await loadProject();
-    setScreens(p.screens.map((s) => ({ id: s.id, name: s.name })));
-    return (p.processFlows ?? []) as ProcessFlowMeta[];
+    // harmony.json を 1 回だけ読む (store/listLoaders.ts。#1698)
+    const { items, screens } = await loadProcessFlowListData();
+    setScreens(screens);
+    return items;
   }, []);
 
   const commitGroups = useCallback(async ({ itemsInOrder, deletedIds }: { itemsInOrder: ProcessFlowMeta[]; deletedIds: string[] }) => {

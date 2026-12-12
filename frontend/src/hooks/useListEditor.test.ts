@@ -143,4 +143,25 @@ describe("useListEditor", () => {
     act(() => result.current.markDeleted(["id-1"]));
     expect(result.current.isDirty).toBe(true);
   });
+  it("読み込みが重なったら、最後に始めた読み込みの応答だけを反映する (遅れて届いた古い応答で上書きしない。#1698)", async () => {
+    const resolvers: Array<(items: Item[]) => void> = [];
+    const load = vi.fn<() => Promise<Item[]>>(() => new Promise<Item[]>((r) => { resolvers.push(r); }));
+    const { result } = renderHook(() =>
+      useListEditor<Item>({ getId: (it) => it.id, load, commit: vi.fn(async () => undefined) }),
+    );
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    act(() => {
+      first = result.current.reload();
+      second = result.current.reload();
+    });
+    expect(load).toHaveBeenCalledTimes(2);
+    // あとに始めた読み込みが先に返る
+    await act(async () => { resolvers[1](makeItems(4)); await second; });
+    expect(result.current.items.map((it) => it.id)).toEqual(["id-1", "id-2", "id-3", "id-4"]);
+    // 先に始めた (古い) 読み込みの応答があとに届いても、一覧は変わらない
+    await act(async () => { resolvers[0](makeItems(1)); await first; });
+    expect(result.current.items.map((it) => it.id)).toEqual(["id-1", "id-2", "id-3", "id-4"]);
+    expect(result.current.isDirty).toBe(false);
+  });
 });

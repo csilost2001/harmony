@@ -30,6 +30,8 @@ import {
   runSummary,
   skipProblem,
   firstErrorLine,
+  collectFailureTraces,
+  preserveFailureTraces,
 } from "./regression-trace-check.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -87,6 +89,38 @@ await group("runSummary / skipProblem", async () => {
   const srv = net.createServer(); await new Promise((r) => srv.listen(0, "127.0.0.1", r));
   assert("portInUse: 待ち受けているポートは true (ほかの E2E が使っているかもしれないので、掃除しない)", portInUse(srv.address().port) === true);
   await new Promise((r) => srv.close(r));
+});
+
+// ─────────────────────────────────────────────────────────────
+// 失敗した試験の trace を残す (#1698)
+// ─────────────────────────────────────────────────────────────
+await group("collectFailureTraces / preserveFailureTraces", async () => {
+  const report = {
+    suites: [{
+      suites: [{
+        specs: [
+          { file: "e2e/list-ops.spec.ts", line: 72, title: "並べ替え", ok: false, tests: [{ results: [
+            { status: "failed", attachments: [{ name: "screenshot", path: "/x/a.png" }, { name: "trace", path: "/x/trace-a.zip" }] },
+          ] }] },
+          { file: "e2e/ok.spec.ts", line: 3, title: "通る", ok: true, tests: [{ results: [{ status: "passed", attachments: [{ name: "trace", path: "/x/ok.zip" }] }] }] },
+          { file: "e2e/slow.spec.ts", line: 9, title: "時間切れ", ok: false, tests: [{ results: [{ status: "timedOut", attachments: [{ name: "trace", path: "/x/trace-b.zip" }] }] }] },
+        ],
+      }],
+    }],
+  };
+  const got = collectFailureTraces(report);
+  assert("失敗・時間切れの試験の trace だけを集める", JSON.stringify(got.map((t) => t.path)) === JSON.stringify(["/x/trace-a.zip", "/x/trace-b.zip"]));
+  assert("trace の無い報告・壊れた報告は空", collectFailureTraces({ suites: [] }).length === 0 && collectFailureTraces(null).length === 0);
+  const dest = mkdtempSync(join(tmpdir(), "reg-traces-"));
+  const copied = [];
+  const saved = preserveFailureTraces(report, join(dest, "run"), (from, to) => {
+    if (from === "/x/trace-b.zip") throw new Error("ENOENT");
+    copied.push([from, to]);
+  });
+  assert("写せたものだけを返す (写せないものは飛ばす)", saved.length === 1 && saved[0].file === "e2e/list-ops.spec.ts" && saved[0].line === 72);
+  assert("写し先は spec と行の名前", copied.length === 1 && copied[0][1] === join(dest, "run", "e2e_list-ops.spec.ts_72-1.zip"));
+  assert("失敗が無ければ、写し先のフォルダも作らない", preserveFailureTraces({ suites: [] }, join(dest, "none")).length === 0 && !existsSync(join(dest, "none")));
+  rmSync(dest, { recursive: true, force: true });
 });
 
 // ─────────────────────────────────────────────────────────────
