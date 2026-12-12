@@ -41,6 +41,7 @@ import { RenameEntityUndoToast } from "../common/RenameEntityUndoToast";
 import { useRenameEntityUndoToast } from "../common/useRenameEntityUndoToast";
 import { handleRenameSuccess } from "../../utils/handleRenameSuccess";
 import { mcpBridge } from "../../mcp/mcpBridge";
+import { sendDraftUpdate } from "../../utils/draftUpdate";
 import { useResourceEditor } from "../../hooks/useResourceEditor";
 import { useEditSession } from "../../hooks/useEditSession";
 import { useSaveShortcut } from "../../hooks/useSaveShortcut";
@@ -211,7 +212,7 @@ export function ViewDefinitionEditor() {
     draftUpdateTimer.current = setTimeout(() => {
       if (!viewDefinitionId || !viewDefRef.current) return;
       if (editSession?.id) {
-        mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: viewDefRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+        sendDraftUpdate(editSession.id, viewDefRef.current).catch((err) => reportFailure(err, "下書きの保存"));
       }
     }, 300);
   }, [isReadonly, update, viewDefinitionId, editSession]);
@@ -223,7 +224,7 @@ export function ViewDefinitionEditor() {
     draftUpdateTimer.current = setTimeout(() => {
       if (!viewDefinitionId || !viewDefRef.current) return;
       if (editSession?.id) {
-        mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: viewDefRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+        sendDraftUpdate(editSession.id, viewDefRef.current).catch((err) => reportFailure(err, "下書きの保存"));
       }
     }, 300);
   }, [isReadonly, updateSilent, viewDefinitionId, editSession]);
@@ -236,7 +237,7 @@ export function ViewDefinitionEditor() {
       draftUpdateTimer.current = null;
     }
     if (viewDefRef.current && editSession?.id) {
-      await mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: viewDefRef.current });
+      await sendDraftUpdate(editSession.id, viewDefRef.current);
     }
     // P1 fix (#908): conflict 時は postSave をスキップして clean 化を防ぐ。
     const { conflicted, failed } = await actions.save();

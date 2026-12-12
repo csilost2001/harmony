@@ -18,6 +18,7 @@ import { getUserName } from "../utils/userIdentity";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { showToast } from "../utils/toast";
 import { mcpBridge } from "../mcp/mcpBridge";
+import { markEditSessionEnded, unmarkEditSessionEnded } from "../utils/draftUpdate";
 import type { DraftResourceType } from "../types/draft";
 import { reportFailure } from "../utils/failureToast";
 import { requestApplyVersionWhenReady } from "../utils/applyVersionBus";
@@ -318,6 +319,7 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
     const unsubDiscarded = mcpBridge.onBroadcast("editSession.discarded", (data) => {
       const d = data as { editSessionId: string; reason: "manual" | "ttl" };
       if (d.editSessionId !== targetEditSessionId) return;
+      markEditSessionEnded(d.editSessionId); // 他の画面・期限切れでの破棄 (#1701)
       setEditSession((prev) => {
         if (!prev || prev.id !== targetEditSessionId) return prev;
         return { ...prev, state: "Discarded" };
@@ -328,6 +330,7 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
     const unsubExpired = mcpBridge.onBroadcast("editSession.expired", (data) => {
       const d = data as { editSessionId: string };
       if (d.editSessionId !== targetEditSessionId) return;
+      markEditSessionEnded(d.editSessionId);
       setEditSession(null);
       setMyRole(null);
       setPayload(null);
@@ -611,6 +614,9 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
       return;
     }
     setLoading(true);
+    // 破棄を送る前に「終わった」と覚える。少し間をおいて送る下書き (各編集画面の debounce) が、
+    // 破棄のあとに届いて「Active 状態ではありません (current: Discarded)」になるのを防ぐ (#1701)
+    markEditSessionEnded(es.id);
     try {
       await mcpBridge.request("editSession.discard", {
         editSessionId: es.id,
@@ -618,6 +624,10 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
       setEditSession((prev) => prev ? { ...prev, state: "Discarded" } : null);
       setMyRole(null);
     } catch (e) {
+      // 破棄できなかった: 編集は続くので、下書きの送信も続ける。ただし「すでに Discarded」で断られたときは
+      // セッションは終わっているので、取り消さない (取り消すと、終わったセッションへまた下書きを送る)
+      const alreadyDiscarded = /current: Discarded/.test(e instanceof Error ? e.message : String(e));
+      if (!alreadyDiscarded) unmarkEditSessionEnded(es.id);
       setError(e instanceof Error ? e : new Error(String(e)));
     } finally {
       setLoading(false);

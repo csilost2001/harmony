@@ -58,6 +58,8 @@
 .bfe-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr) 320px; }
 .bfe-left, .bfe-right { overflow: auto; padding: 10px; background: var(--hm-surface); display: flex; flex-direction: column; gap: 14px; }
 .bfe-left { border-right: 1px solid var(--hm-border); }
+/* 左下の「要確認 N 件」の下に隠れないよう、表示中はその分だけ下を空ける (#1701。決まりは docs/spec/ui-input-reliability.md の #88) */
+.bfe-left { padding-bottom: calc(10px + var(--hm-page-issue-nav-space, 0px)); scroll-padding-bottom: var(--hm-page-issue-nav-space, 0px); }
 .bfe-right { border-left: 1px solid var(--hm-border); }
 .bfe-left h4, .bfe-right h4 { margin: 0 0 6px; font-size: calc(12.5px * var(--hm-font-scale)); color: var(--hm-fg-2); display: flex; align-items: baseline; gap: 6px; }
 .bfe-left h4 small, .bfe-right h4 small { color: var(--hm-fg-muted); font-weight: 400; }
@@ -116,6 +118,8 @@
 @media (max-width: 1100px) {
   .bfe-body { grid-template-columns: 200px minmax(0, 1fr); }
   .bfe-right { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--hm-border); }
+  /* この幅では右の欄が下の段に回り、画面の左下に接する。左下の「要確認 N 件」の下に隠れないよう、表示中はその分だけ下を空ける (#1701) */
+  .bfe-right { padding-bottom: calc(10px + var(--hm-page-issue-nav-space, 0px)); scroll-padding-bottom: var(--hm-page-issue-nav-space, 0px); }
 }
 
 /* ドラッグで並べ替える一覧の持ち手 */

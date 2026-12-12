@@ -20,6 +20,7 @@ import { useEditSession } from "../../hooks/useEditSession";
 import { useSessionUrlSync } from "../../hooks/useSessionUrlSync";
 import { useSaveShortcut } from "../../hooks/useSaveShortcut";
 import { mcpBridge } from "../../mcp/mcpBridge";
+import { sendDraftUpdate } from "../../utils/draftUpdate";
 import { loadScreenItems, saveScreenItems, type ScreenItemsDocument } from "../../store/screenItemsStore";
 import { loadProject } from "../../store/flowStore";
 import { loadScreenEntity } from "../../store/screenStore";
@@ -174,14 +175,14 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
     if (draftTimer.current) clearTimeout(draftTimer.current);
     draftTimer.current = setTimeout(() => {
       if (editSession?.id && docRef.current) {
-        mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: docRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+        sendDraftUpdate(editSession.id, docRef.current).catch((err) => reportFailure(err, "下書きの保存"));
       }
     }, 300);
   }, [editSession]);
 
   // 接続が切れて戻ったとき、編集中の内容を下書きへ送り直す
   useResyncDraftOnReconnect(editable && !!editSession?.id, isDirty, () => {
-    if (editSession?.id && docRef.current) mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: docRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+    if (editSession?.id && docRef.current) sendDraftUpdate(editSession.id, docRef.current).catch((err) => reportFailure(err, "下書きの保存"));
   });
 
   const apply = useCallback((fn: (d: LayoutDoc) => LayoutDoc, commitNow = true) => {
@@ -314,7 +315,7 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
     if (!editable || isSaving) return;
     if (draftTimer.current) { clearTimeout(draftTimer.current); draftTimer.current = null; }
     if (editSession?.id && docRef.current) {
-      await mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: docRef.current });
+      await sendDraftUpdate(editSession.id, docRef.current);
     }
     const { conflicted, failed } = await actions.save();
     if (conflicted || failed) return;

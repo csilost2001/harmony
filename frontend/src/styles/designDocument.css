@@ -41,6 +41,8 @@
   flex-direction: column;
   gap: 1px;
 }
+/* 左下の「要確認 N 件」の下に隠れないよう、表示中はその分だけ下を空ける (#1701。決まりは docs/spec/ui-input-reliability.md の #88) */
+.ddv-toc { padding-bottom: calc(24px + var(--hm-page-issue-nav-space, 0px)); scroll-padding-bottom: var(--hm-page-issue-nav-space, 0px); }
 .ddv-toc button {
   flex: 0 0 auto; /* 項目が多くても縮めない (縮むと文字が潰れて重なる) */
   border: 0;

@@ -990,6 +990,8 @@
   min-height: 0;
   flex: 1;
 }
+/* 左下の「要確認 N 件」の下に隠れないよう、表示中はその分だけ下を空ける (#1701。決まりは docs/spec/ui-input-reliability.md の #88) */
+.step-toolbar { padding-bottom: calc(12px + var(--hm-page-issue-nav-space, 0px)); scroll-padding-bottom: var(--hm-page-issue-nav-space, 0px); }
 
 .step-toolbar-btn {
   display: flex;

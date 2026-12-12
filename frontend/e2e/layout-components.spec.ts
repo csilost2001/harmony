@@ -112,6 +112,11 @@ test.describe("プロジェクト独自部品", () => {
     const ref = flat((await readScreen("inventory-list")).layout.nodes).find((n) => n.type === "component")!;
     expect(ref).toMatchObject({ componentRef: "product-search-panel", args: { productCode: "productCodeFilter", storeCode: "storeFilter" } });
     await endEditing(page);
+    // 置いて保存すると、使っている画面の数が増える (商品検索と在庫一覧の 2 画面)
+    await page.getByTestId("layout-manage-components").click();
+    await expect(page.getByTestId("component-row-product-search-panel")).toContainText("2 画面");
+    await page.getByRole("button", { name: "閉じる", exact: true }).first().click();
+    await expect(page.getByTestId("component-manager")).toBeHidden();
   });
 
   test("「定義を編集」で定義を直して保存でき、使っている画面に反映される @regression", async ({ page }) => {
@@ -138,11 +143,41 @@ test.describe("プロジェクト独自部品", () => {
   });
 
   test("空の独自部品を新規作成し、差し込み口を文言に差し込める @regression", async ({ page }) => {
+    // 前の試験が作る部品に頼らない: サンプル (retail) の独自部品 master-search-panel (3 画面で使用) を使う (#1701)
+    // 下書きの送信 (editSession.update) の行方を、WebSocket の要求と応答で追う: 送ったか・止めたか・応答が誤りか
+    const draft = { skipped: 0, answered: 0, errors: [] as string[] };
+    const pendingUpdates = new Set<string>();
+    page.on("console", (m) => { if (m.text().includes("破棄済みの編集セッションへの下書きは送りません")) draft.skipped++; });
+    page.on("websocket", (ws) => {
+      ws.on("framesent", (f) => {
+        const msg = typeof f.payload === "string" ? (JSON.parse(f.payload) as { type?: string; id?: string; method?: string }) : null;
+        if (msg?.type === "request" && msg.method === "editSession.update" && msg.id) pendingUpdates.add(msg.id);
+      });
+      ws.on("framereceived", (f) => {
+        const msg = typeof f.payload === "string" ? (JSON.parse(f.payload) as { type?: string; id?: string; error?: string }) : null;
+        if (msg?.type !== "response" || !msg.id || !pendingUpdates.delete(msg.id)) return;
+        draft.answered++;
+        if (msg.error) draft.errors.push(msg.error);
+      });
+    });
     await openDesigner(page, "inventory-list");
-    await page.getByTestId("layout-manage-components").click();
+    await startEditing(page);
+    // 差し込み口が未設定の部品を置くと、左下に「要確認 N 件」が出る。その表示が、左の欄の下端の
+    // 「独自部品の管理…」を覆って押せなくなっていた (#1701: 全件の照合での時間切れの元)
+    await page.getByTestId("layout-component-master-search-panel").click();
+    await expect(page.getByTestId("page-issue-nav")).toBeVisible();
+    // 左の欄を「ボタンがちょうど見える」所まで送っても (利用者が下へ送ったとき・Playwright が押す前に送るとき)、左下の表示の下に隠れない
+    const manage = page.getByTestId("layout-manage-components");
+    await manage.evaluate((el) => el.scrollIntoView({ block: "end" }));
+    expect(await manage.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return !!hit && el.contains(hit);
+    })).toBe(true);
+    await manage.click();
     await expect(page.getByTestId("component-manager")).toBeVisible();
-    // 商品検索と在庫一覧の 2 画面で使っている
-    await expect(page.getByTestId("component-row-product-search-panel")).toContainText("2 画面");
+    // 使っている画面の数: サンプルの 3 画面 (商品・店舗・顧客のマスタ)。置いただけで保存していない画面は数えない
+    await expect(page.getByTestId("component-row-master-search-panel")).toContainText("3 画面");
 
     await page.getByTestId("component-new").click();
     await page.getByTestId("component-new-label").fill("お知らせ");
@@ -166,6 +201,18 @@ test.describe("プロジェクト独自部品", () => {
     await page.getByTestId("component-close").click();
     // 名前は完全一致で探す: タブの閉じるボタン (「〇〇 を閉じる」) が、読み上げで届くようになった (#1611 のアクセシビリティの修正)。部分一致だと、最初の 1 つがタブの側に当たる
     await page.getByRole("button", { name: "閉じる", exact: true }).first().click();
+    await expect(page.getByTestId("component-manager")).toBeHidden();
+
+    // 置いた部品は保存せずに破棄する。部品を置いた直後に破棄しても、置いた変更の下書きの送信 (300ms おいて送る) が
+    // 破棄のあとに走って「Active 状態ではありません (current: Discarded)」にならない (#1701)
+    const before = { skipped: draft.skipped, answered: draft.answered };
+    await page.getByTestId("layout-component-master-search-panel").click();
+    await endEditing(page);
+    await expect.poll(async () => flat((await readScreen("inventory-list")).layout.nodes).some((n) => n.componentRef === "master-search-panel")).toBe(false);
+    // 置いた変更の下書きが「破棄の前に送られて応答が来た」か「破棄のあとなので止めた」か、どちらかが済むまで待つ (待ち時間で待たない)
+    await expect.poll(() => draft.skipped > before.skipped || draft.answered > before.answered, { timeout: 5000 }).toBe(true);
+    await expect.poll(() => pendingUpdates.size).toBe(0);
+    expect(draft.errors).toEqual([]);
   });
 
   test("手書きの部品 (#1659): 印を付けて置き場所を入れると保存に載り、一覧に「手書き」、画面には「ここに手書きの部品が入ります」と出る @regression", async ({ page }) => {

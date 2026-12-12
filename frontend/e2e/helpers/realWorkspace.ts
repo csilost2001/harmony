@@ -314,7 +314,7 @@ export async function withBrowserSession<T>(
  *
  * 本関数は以下を順に実行してクリーンな状態に戻す:
  *   1. editSession.list で全 session を取得して discard
- *   2. per-session activePath を null reset (workspaceId が指定された場合は workspace.open で再設定)
+ *   2. 使い捨ての接続を閉じる。接続を閉じれば、その接続の active は消える (workspacePath が指定された場合は、最初に workspace.open で自分のワークスペースを開いてから 1 を行う)
  *
  * setupTestWorkspace から test.afterEach で自動呼び出しされる (resetEachTest: true の場合)。
  * page が渡された場合は harmony-prefixed localStorage も clear する。
@@ -333,16 +333,18 @@ export async function resetWorkspaceRuntimeState(
     // 1. editSession 全 discard
     try {
       const result = await call("editSession.list", {}) as
-        | { sessions?: Array<{ id: string }> }
+        | { sessions?: Array<{ id: string; state?: string }> }
         | null;
       for (const s of result?.sessions ?? []) {
+        // 破棄済み (試験の中で「編集を破棄」したもの) は飛ばす。もう一度破棄すると backend が
+        // 「Active 状態ではありません (current: Discarded)」をログに残し、本物の誤りと見分けにくくなる (#1701)
+        if (s.state && s.state !== "Active") continue;
         await call("editSession.discard", { editSessionId: s.id }).catch(() => undefined);
       }
     } catch { /* best-effort */ }
-    // 2. per-session activePath を null 相当にリセット (clearActive)
-    try {
-      await call("workspace.clearActive", {}).catch(() => undefined);
-    } catch { /* best-effort: workspace.clearActive が無い版では workspace.open で代替 */ }
+    // (旧 2. workspace.clearActive は backend に無い要求で、毎回「未知のリクエストメソッド」をログに残していたので消した (#1701)。
+    //  この接続は使い捨てで、閉じればその接続の activePath も消える。workspace.close には置き換えない:
+    //  最後に開いたワークスペースの記録まで外れて、ほかの試験の既定が変わることがあるため)
   });
   // 3. ブラウザ side の harmony-prefixed localStorage を全 clear
   if (page) {
