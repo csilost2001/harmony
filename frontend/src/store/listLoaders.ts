@@ -4,7 +4,9 @@
  * どれも harmony.json (と画面フローの位置) を 1 回だけ読む。一覧の関数 (`listTables()` など) は中で
  * `loadProject()` するので、その前にもう 1 回 `loadProject()` すると、一覧を開くたびに backend への往復が
  * 直列に倍になり、混んでいるときに行が出るのが遅れる。往復の数は `listLoaders.test.ts` が見張る。
+ * 一覧の画面は、ここの関数を useListEditor の load にそのまま渡す (画面の側で読み込みを足さない)。
  */
+import { mcpBridge } from "../mcp/mcpBridge";
 import { loadProject } from "./flowStore";
 import { loadAllTables } from "./tableStore";
 import { listSequences } from "./sequenceStore";
@@ -12,30 +14,47 @@ import { listViews } from "./viewStore";
 import { listViewDefinitions } from "./viewDefinitionStore";
 import type { ProcessFlowEntry, SequenceEntry, TableEntry, ViewDefinitionEntry, ViewEntry } from "../types/v3";
 
-/** 処理フロー一覧: 一覧と、画面の紐付けの候補 (画面の id と名前) */
-export async function loadProcessFlowListData(): Promise<{ items: ProcessFlowEntry[]; screens: { id: string; name: string }[] }> {
-  const p = await loadProject();
-  return {
-    items: (p.processFlows ?? []) as ProcessFlowEntry[],
-    screens: p.screens.map((s) => ({ id: s.id, name: s.name })),
+/** 処理フロー一覧の画面の紐付けの候補 (画面の id と名前) */
+export type ScreenOption = { id: string; name: string };
+
+/**
+ * 処理フロー一覧の読み込み (useListEditor の load にそのまま渡す)。
+ * 一覧と同じ 1 回の読み込みから、画面の紐付けの候補を onScreens に渡す。
+ */
+export function processFlowListLoader(onScreens: (screens: ScreenOption[]) => void): () => Promise<ProcessFlowEntry[]> {
+  return async () => {
+    mcpBridge.startWithoutEditor();
+    const p = await loadProject();
+    onScreens(p.screens.map((s) => ({ id: s.id, name: s.name })));
+    return (p.processFlows ?? []) as ProcessFlowEntry[];
   };
 }
 
-/** テーブル一覧: 一覧と、プロジェクト名 */
-export async function loadTableListData(): Promise<{ items: TableEntry[]; projectName: string }> {
-  const p = await loadProject();
-  return { items: p.tables ?? [], projectName: p.name };
+/** テーブル一覧の読み込み (useListEditor の load にそのまま渡す)。同じ 1 回の読み込みから、プロジェクト名を onProjectName に渡す */
+export function tableListLoader(onProjectName: (name: string) => void): () => Promise<TableEntry[]> {
+  return async () => {
+    mcpBridge.startWithoutEditor();
+    const p = await loadProject();
+    onProjectName(p.name);
+    return p.tables ?? [];
+  };
 }
 
-export function loadSequenceListItems(): Promise<SequenceEntry[]> {
+/** シーケンス一覧の読み込み (useListEditor の load にそのまま渡す) */
+export async function loadSequenceListItems(): Promise<SequenceEntry[]> {
+  mcpBridge.startWithoutEditor();
   return listSequences();
 }
 
-export function loadViewListItems(): Promise<ViewEntry[]> {
+/** ビュー一覧の読み込み (useListEditor の load にそのまま渡す) */
+export async function loadViewListItems(): Promise<ViewEntry[]> {
+  mcpBridge.startWithoutEditor();
   return listViews();
 }
 
-export function loadViewDefinitionListItems(): Promise<ViewDefinitionEntry[]> {
+/** ビュー定義一覧の読み込み (useListEditor の load にそのまま渡す) */
+export async function loadViewDefinitionListItems(): Promise<ViewDefinitionEntry[]> {
+  mcpBridge.startWithoutEditor();
   return listViewDefinitions();
 }
 

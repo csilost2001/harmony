@@ -6,7 +6,7 @@ import { type SqlDialect, SQL_DIALECT_LABELS } from "../../utils/ddlGenerator";
 import { createTable, loadTable, saveTable, loadTableValidationMap, commitTables, addColumn } from "../../store/tableStore";
 import { TABLE_STARTERS, starterColumns } from "./tableStarters";
 import { isValidPhysicalName, suggestPhysicalName } from "../../utils/columnSuggestion";
-import { loadTableListData } from "../../store/listLoaders";
+import { tableListLoader } from "../../store/listLoaders";
 import { generateAllDdl, generateAllTableMarkdown } from "../../utils/ddlGenerator";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { makeTabId } from "../../store/tabStore";
@@ -93,13 +93,8 @@ export function TableListView() {
   // #893: draft history modal
   const [historyModal, setHistoryModal] = useState<{ resourceId: string } | null>(null);
 
-  const loadTables = useCallback(async () => {
-    mcpBridge.startWithoutEditor();
-    // harmony.json を 1 回だけ読む (store/listLoaders.ts。#1698)
-    const { items, projectName } = await loadTableListData();
-    setProjectName(projectName);
-    return items;
-  }, []);
+  // 読み込みは store/listLoaders.ts の関数をそのまま使う (harmony.json を 1 回だけ読む。#1698)
+  const loadTables = useMemo(() => tableListLoader(setProjectName), []);
 
   const editor = useListEditor<TableEntry>({
     getId: (t) => t.id,

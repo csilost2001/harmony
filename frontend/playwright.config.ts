@@ -47,7 +47,12 @@ export default defineConfig({
   reporter: [["list"], ["json", { outputFile: "../.tmp/e2e-results.json" }]],
   use: {
     baseURL: BASE_URL,
-    trace: "on-first-retry",
+    // 既定は retry のときだけ trace を残す。回帰の照合 (regression-trace-check --auto-run) は HARMONY_E2E_TRACE=failure で、
+    // 失敗した試験の trace を残す。全試験で記録するので、所要時間を抑えるため画面の連続写真 (screenshots) と sources は省き、
+    // DOM の写し (snapshots)・操作・console・通信だけにする (#1698)
+    trace: process.env.HARMONY_E2E_TRACE === "failure"
+      ? { mode: "retain-on-failure", snapshots: true, screenshots: false, sources: false }
+      : "on-first-retry",
     screenshot: "only-on-failure",
   },
   projects: [

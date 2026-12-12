@@ -7,13 +7,15 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { setFlowDraftMode, setFlowStorageBackend } from "./flowStore";
 import { setScreenFlowPositionsStorageBackend } from "./screenFlowPositionsStore";
 import { setTableStorageBackend } from "./tableStore";
+import { mcpBridge } from "../mcp/mcpBridge";
 import {
   fetchFunctionCounts,
-  loadProcessFlowListData,
   loadSequenceListItems,
-  loadTableListData,
   loadViewDefinitionListItems,
   loadViewListItems,
+  processFlowListLoader,
+  tableListLoader,
+  type ScreenOption,
 } from "./listLoaders";
 import type { Harmony } from "../types/v3";
 
@@ -45,6 +47,7 @@ const loadPositionsCalls = vi.fn();
 const listAllTablesCalls = vi.fn();
 
 beforeEach(() => {
+  vi.spyOn(mcpBridge, "startWithoutEditor").mockImplementation(() => undefined);
   setFlowDraftMode(false);
   localStorage.clear();
   loadProjectCalls.mockReset().mockImplementation(async () => mkProject());
@@ -68,21 +71,22 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   setFlowStorageBackend(null);
   setScreenFlowPositionsStorageBackend(null);
   setTableStorageBackend(null);
 });
 
 describe("一覧の読み込みは harmony.json と画面フローの位置を 1 回ずつだけ問い合わせる (#1698)", () => {
+  let screens: ScreenOption[] = [];
+  let projectName = "";
   const cases: Array<[string, () => Promise<unknown>, (r: unknown) => void]> = [
-    ["処理フロー一覧", loadProcessFlowListData, (r) => {
-      const { items, screens } = r as Awaited<ReturnType<typeof loadProcessFlowListData>>;
-      expect(items.map((x) => x.id)).toEqual(["pf-1"]);
+    ["処理フロー一覧", processFlowListLoader((s) => { screens = s; }), (r) => {
+      expect((r as { id: string }[]).map((x) => x.id)).toEqual(["pf-1"]);
       expect(screens).toEqual([{ id: "s-1", name: "画面1" }]);
     }],
-    ["テーブル一覧", loadTableListData, (r) => {
-      const { items, projectName } = r as Awaited<ReturnType<typeof loadTableListData>>;
-      expect(items.map((x) => x.id)).toEqual(["t-1"]);
+    ["テーブル一覧", tableListLoader((n) => { projectName = n; }), (r) => {
+      expect((r as { id: string }[]).map((x) => x.id)).toEqual(["t-1"]);
       expect(projectName).toBe("一覧の読み込み");
     }],
     ["シーケンス一覧", loadSequenceListItems, (r) => expect((r as { id: string }[]).map((x) => x.id)).toEqual(["seq-1"])],

@@ -67,7 +67,7 @@
 // PR 作成 / merge 判断時、AI orchestrator は本 script を必ず通過させる。
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync, copyFileSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync, copyFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve, basename, join } from "node:path";
 
@@ -298,6 +298,26 @@ export function preserveFailureTraces(report, destDir, copy = copyFileSync) {
     try { copy(t.path, to); saved.push({ file: t.file, line: t.line, title: t.title, saved: to }); } catch { /* 写せない trace は飛ばす */ }
   });
   return saved;
+}
+
+/** 残しておく trace の写しの回数 (.tmp/regression-traces/<時刻>/ の数)。これより古いものは消す */
+export const KEEP_TRACE_RUNS = 5;
+
+/**
+ * root の下の、照合ごとのフォルダ (<時刻>) を新しい順に keep 個だけ残し、古いものを消す (#1698)。
+ * 時刻の名前 (ISO 形式の : と . を - にしたもの) は、文字の順が時刻の順になる。消したフォルダの名前を返す。
+ * @param {string} root
+ * @param {number} [keep]
+ * @param {{ list?: (dir: string) => string[], remove?: (dir: string) => void }} [io]
+ * @returns {string[]}
+ */
+export function pruneTraceRuns(root, keep = KEEP_TRACE_RUNS, io = {}) {
+  const list = io.list ?? ((dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name) : []));
+  const remove = io.remove ?? ((dir) => rmSync(dir, { recursive: true, force: true }));
+  const names = list(root).sort().reverse();
+  const old = names.slice(Math.max(0, keep));
+  for (const n of old) remove(join(root, n));
+  return old;
 }
 
 export function extractFailedTests(report) {
@@ -819,9 +839,10 @@ function loadReportFromFile(path) {
 function runRegressionSuiteImpl() {
   const r = spawnSync(
     "npx",
-    // 失敗した試験だけ trace を残す (設定は on-first-retry で、照合は retry 0 なので、そのままでは残らない。#1698)
-    ["playwright", "test", "--grep", "@regression", "--reporter=json", "--trace=retain-on-failure"],
-    { cwd: FRONTEND_DIR, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    // 失敗した試験だけ trace を残す (設定は on-first-retry で、照合は retry 0 なので、そのままでは残らない。#1698)。
+    // HARMONY_E2E_TRACE=failure で、playwright.config.ts が画面の連続写真 (screenshots) と sources を省いた軽い trace にする
+    ["playwright", "test", "--grep", "@regression", "--reporter=json"],
+    { cwd: FRONTEND_DIR, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { ...process.env, HARMONY_E2E_TRACE: "failure" } },
   );
   if (r.error) {
     throw new Error(`Failed to run playwright: ${r.error.message}`);
@@ -866,11 +887,14 @@ export function firstErrorLine(message) {
  * @param {Evaluation[]} evaluations
  * @param {boolean} gateOk
  * @param {boolean} jsonOutput
+ * @param {{ file: string, line: number, title: string, saved: string }[]} [traces]
  */
-function emitReport(evaluations, gateOk, jsonOutput) {
+function emitReport(evaluations, gateOk, jsonOutput, traces = []) {
   if (jsonOutput) {
     console.log(JSON.stringify({
       gateOk,
+      // 失敗した試験の trace の写し (--auto-run のとき。#1698)
+      traces: traces.map((t) => ({ file: t.file, line: t.line, title: t.title, path: t.saved })),
       summary: {
         total: evaluations.length,
         traced: evaluations.filter((e) => e.verdict === "traced").length,
@@ -940,6 +964,8 @@ async function main() {
   // 何を照合したかを、出力の先頭に残す (log を PR に示したとき、どのコミットの結果かを確かめられるように。#1627)
   if (opt.autoRun && !opt.jsonOutput) console.log(describeCommit());
 
+  /** @type {{ file: string, line: number, title: string, saved: string }[]} */
+  let keptTraces = [];
   try {
     const result = evaluate({
       options: opt,
@@ -954,9 +980,12 @@ async function main() {
           if (!opt.jsonOutput) console.log(`Playwright の結果を保存しました: ${opt.saveReportPath}`);
         }
         // 失敗した試験の trace を、flake の確かめの単独の実行に消される前に .tmp/regression-traces/ へ写す (#1698)
+        // 写しは、新しい照合の KEEP_TRACE_RUNS 回分だけ残す (溜まり続けないように)
         const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-        const kept = preserveFailureTraces(report, resolve(REPO_ROOT, ".tmp", "regression-traces", stamp));
-        if (!opt.jsonOutput) for (const k of kept) console.log(`失敗した試験の trace: ${k.file}:${k.line} → ${k.saved} (npx playwright show-trace で開く)`);
+        const traceRoot = resolve(REPO_ROOT, ".tmp", "regression-traces");
+        keptTraces = preserveFailureTraces(report, join(traceRoot, stamp));
+        pruneTraceRuns(traceRoot);
+        if (!opt.jsonOutput) for (const k of keptTraces) console.log(`失敗した試験の trace: ${k.file}:${k.line} → ${k.saved} (npx playwright show-trace で開く)`);
         return report;
       },
       runGh: runGhCli,
@@ -967,10 +996,10 @@ async function main() {
     const problem = skipProblem(sum, opt.maxSkippedRatio);
     if (opt.jsonOutput && problem) {
       // JSON でも、判定 (gateOk) と理由を食い違わせない
-      console.log(JSON.stringify({ gateOk: false, skipProblem: problem, run: sum, evaluations: result.evaluations.length }, null, 2));
+      console.log(JSON.stringify({ gateOk: false, skipProblem: problem, run: sum, evaluations: result.evaluations.length, traces: keptTraces.map((t) => ({ file: t.file, line: t.line, title: t.title, path: t.saved })) }, null, 2));
       process.exit(1);
     }
-    emitReport(result.evaluations, result.gateOk, opt.jsonOutput);
+    emitReport(result.evaluations, result.gateOk, opt.jsonOutput, keptTraces);
     if (sum && !opt.jsonOutput) console.log(`実行の内訳: 通過 ${sum.passed} / skip ${sum.skipped} / 失敗 ${sum.failed} (計 ${sum.total} 件)`);
     if (problem) {
       console.error(`✗ ${problem} → gate FAILED.`);

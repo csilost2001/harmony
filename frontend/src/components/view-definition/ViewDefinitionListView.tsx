@@ -121,15 +121,10 @@ export function ViewDefinitionListView() {
       .catch((err) => reportFailure(err, "ビュー定義一覧の読み込み"));
   }, []);
 
-  const loadViewDefs = useCallback(async () => {
-    mcpBridge.startWithoutEditor();
-    // harmony.json を 1 回だけ読む (store/listLoaders.ts。#1698)
-    return await loadViewDefinitionListItems();
-  }, []);
-
   const editor = useListEditor<ViewDefinitionEntry>({
     getId: (v) => String(v.id),
-    load: loadViewDefs,
+    // 読み込みは store/listLoaders.ts の関数をそのまま渡す (harmony.json を 1 回だけ読む。#1698)
+    load: loadViewDefinitionListItems,
     commit: commitViewDefinitions,
     tabId: TAB_ID,
     renumber,

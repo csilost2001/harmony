@@ -73,15 +73,10 @@ export function ViewListView() {
   const references = useReferencesDialog();
   const [validationMap, setValidationMap] = useState<Map<string, ValidationSummary>>(new Map());
 
-  const loadViews = useCallback(async () => {
-    mcpBridge.startWithoutEditor();
-    // harmony.json を 1 回だけ読む (store/listLoaders.ts。#1698)
-    return await loadViewListItems();
-  }, []);
-
   const editor = useListEditor<ViewEntry>({
     getId: (v) => v.id,
-    load: loadViews,
+    // 読み込みは store/listLoaders.ts の関数をそのまま渡す (harmony.json を 1 回だけ読む。#1698)
+    load: loadViewListItems,
     commit: commitViews,
     tabId: TAB_ID,
     renumber,

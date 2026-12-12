@@ -14,7 +14,7 @@ import {
   deleteProcessFlow,
 } from "../../store/processFlowStore";
 import { loadProject, saveProject } from "../../store/flowStore";
-import { loadProcessFlowListData } from "../../store/listLoaders";
+import { processFlowListLoader } from "../../store/listLoaders";
 import { aggregateValidation } from "../../utils/aggregatedValidation";
 import type { TableDefinition as ValidatorTableDef } from "../../schemas/sqlColumnValidator";
 import type { ConventionsCatalog } from "../../schemas/conventionsValidator";
@@ -120,13 +120,8 @@ export function ProcessFlowListView() {
   // #893: draft history modal
   const [historyModal, setHistoryModal] = useState<{ resourceId: string } | null>(null);
 
-  const loadGroups = useCallback(async () => {
-    mcpBridge.startWithoutEditor();
-    // harmony.json を 1 回だけ読む (store/listLoaders.ts。#1698)
-    const { items, screens } = await loadProcessFlowListData();
-    setScreens(screens);
-    return items;
-  }, []);
+  // 読み込みは store/listLoaders.ts の関数をそのまま使う (harmony.json を 1 回だけ読む。#1698)
+  const loadGroups = useMemo(() => processFlowListLoader(setScreens), []);
 
   const commitGroups = useCallback(async ({ itemsInOrder, deletedIds }: { itemsInOrder: ProcessFlowMeta[]; deletedIds: string[] }) => {
     for (const id of deletedIds) {

@@ -65,15 +65,10 @@ export function SequenceListView() {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
   const references = useReferencesDialog();
 
-  const loadSequences = useCallback(async () => {
-    mcpBridge.startWithoutEditor();
-    // harmony.json を 1 回だけ読む (store/listLoaders.ts。#1698)
-    return await loadSequenceListItems();
-  }, []);
-
   const editor = useListEditor<SequenceEntry>({
     getId: (s) => s.id,
-    load: loadSequences,
+    // 読み込みは store/listLoaders.ts の関数をそのまま渡す (harmony.json を 1 回だけ読む。#1698)
+    load: loadSequenceListItems,
     commit: commitSequences,
     tabId: TAB_ID,
     renumber,
