@@ -314,7 +314,7 @@ export async function withBrowserSession<T>(
  *
  * 本関数は以下を順に実行してクリーンな状態に戻す:
  *   1. editSession.list で全 session を取得して discard
- *   2. per-session activePath を null reset (workspaceId が指定された場合は workspace.open で再設定)
+ *   2. 使い捨ての接続を閉じる。接続を閉じれば、その接続の active は消える (workspacePath が指定された場合は、最初に workspace.open で自分のワークスペースを開いてから 1 を行う)
  *
  * setupTestWorkspace から test.afterEach で自動呼び出しされる (resetEachTest: true の場合)。
  * page が渡された場合は harmony-prefixed localStorage も clear する。
