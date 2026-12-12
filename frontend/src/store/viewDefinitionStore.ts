@@ -67,15 +67,16 @@ export async function loadViewDefinition(
 export async function loadViewDefinitionValidationMap(): Promise<
   Map<ViewDefinitionId, ViewDefinitionIssue[]>
 > {
-  const entries = await listViewDefinitions();
-  const entryIds = new Set(entries.map((entry) => String(entry.id)));
   const backend = requireBackend();
 
   let viewDefinitions: ViewDefinition[];
+  // 一覧の要約 (harmony.json) と全件は互いに依らないので、同時に問い合わせる (順に待つと往復が直列に重なる。#1698)
   if (backend.listAllViewDefinitions) {
-    const all = (await backend.listAllViewDefinitions()) as ViewDefinition[];
+    const [entries, all] = await Promise.all([listViewDefinitions(), backend.listAllViewDefinitions() as Promise<ViewDefinition[]>]);
+    const entryIds = new Set(entries.map((entry) => String(entry.id)));
     viewDefinitions = all.filter((vd) => entryIds.has(String(vd.id)));
   } else {
+    const entries = await listViewDefinitions();
     viewDefinitions = (await Promise.all(entries.map((entry) => loadViewDefinition(String(entry.id)))))
       .filter((vd): vd is ViewDefinition => vd !== null);
   }

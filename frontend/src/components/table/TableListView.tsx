@@ -3,10 +3,10 @@ import { useNavigate } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import type { Table, TableEntry, TableId, PhysicalName, DisplayName, Timestamp } from "../../types/v3";
 import { type SqlDialect, SQL_DIALECT_LABELS } from "../../utils/ddlGenerator";
-import { listTables, createTable, loadTable, saveTable, loadTableValidationMap, commitTables, addColumn } from "../../store/tableStore";
+import { createTable, loadTable, saveTable, loadTableValidationMap, commitTables, addColumn } from "../../store/tableStore";
 import { TABLE_STARTERS, starterColumns } from "./tableStarters";
 import { isValidPhysicalName, suggestPhysicalName } from "../../utils/columnSuggestion";
-import { loadProject } from "../../store/flowStore";
+import { tableListLoader } from "../../store/listLoaders";
 import { generateAllDdl, generateAllTableMarkdown } from "../../utils/ddlGenerator";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { makeTabId } from "../../store/tabStore";
@@ -93,12 +93,8 @@ export function TableListView() {
   // #893: draft history modal
   const [historyModal, setHistoryModal] = useState<{ resourceId: string } | null>(null);
 
-  const loadTables = useCallback(async () => {
-    mcpBridge.startWithoutEditor();
-    const p = await loadProject();
-    setProjectName(p.name);
-    return await listTables();
-  }, []);
+  // 読み込みは store/listLoaders.ts の関数をそのまま使う (harmony.json を 1 回だけ読む。#1698)
+  const loadTables = useMemo(() => tableListLoader(setProjectName), []);
 
   const editor = useListEditor<TableEntry>({
     getId: (t) => t.id,

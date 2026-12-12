@@ -2,9 +2,9 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import type { Sequence, SequenceEntry, SequenceId, PhysicalName, DisplayName, Timestamp } from "../../types/v3";
-import { listSequences, createSequence, loadSequence, saveSequence, commitSequences } from "../../store/sequenceStore";
+import { loadSequenceListItems } from "../../store/listLoaders";
+import { createSequence, loadSequence, saveSequence, commitSequences } from "../../store/sequenceStore";
 import { generateUUID } from "../../utils/uuid";
-import { loadProject } from "../../store/flowStore";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { makeTabId } from "../../store/tabStore";
 import { DataList, type DataListColumn } from "../common/DataList";
@@ -65,15 +65,10 @@ export function SequenceListView() {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
   const references = useReferencesDialog();
 
-  const loadSequences = useCallback(async () => {
-    mcpBridge.startWithoutEditor();
-    await loadProject();
-    return await listSequences();
-  }, []);
-
   const editor = useListEditor<SequenceEntry>({
     getId: (s) => s.id,
-    load: loadSequences,
+    // 読み込みは store/listLoaders.ts の関数をそのまま渡す (harmony.json を 1 回だけ読む。#1698)
+    load: loadSequenceListItems,
     commit: commitSequences,
     tabId: TAB_ID,
     renumber,

@@ -11,15 +11,14 @@ import type {
   Timestamp,
 } from "../../types/v3";
 import {
-  listViewDefinitions,
   createViewDefinition,
   loadViewDefinition,
   saveViewDefinition,
   loadViewDefinitionValidationMap,
   commitViewDefinitions,
 } from "../../store/viewDefinitionStore";
+import { loadViewDefinitionListItems } from "../../store/listLoaders";
 import { listTables } from "../../store/tableStore";
-import { loadProject } from "../../store/flowStore";
 import { generateUUID } from "../../utils/uuid";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { makeTabId, openTab } from "../../store/tabStore";
@@ -122,15 +121,10 @@ export function ViewDefinitionListView() {
       .catch((err) => reportFailure(err, "ビュー定義一覧の読み込み"));
   }, []);
 
-  const loadViewDefs = useCallback(async () => {
-    mcpBridge.startWithoutEditor();
-    await loadProject();
-    return await listViewDefinitions();
-  }, []);
-
   const editor = useListEditor<ViewDefinitionEntry>({
     getId: (v) => String(v.id),
-    load: loadViewDefs,
+    // 読み込みは store/listLoaders.ts の関数をそのまま渡す (harmony.json を 1 回だけ読む。#1698)
+    load: loadViewDefinitionListItems,
     commit: commitViewDefinitions,
     tabId: TAB_ID,
     renumber,

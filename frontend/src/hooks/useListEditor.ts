@@ -95,8 +95,15 @@ export function useListEditor<T>(opts: UseListEditorOpts<T>): UseListEditorResul
     if (tabId) setTabDirty(tabId, isDirty);
   }, [tabId, isDirty]);
 
+  // 読み込みごとに番号を振り、最後に始めた読み込みの応答だけを反映する (#1698)。
+  // 開いたときの読み込みと、接続 (connected)・外部の変更 (projectChanged) での読み込みが重なると、
+  // 先に始めた (古い) 応答があとに届いて、新しい一覧を上書きすることがある
+  const reloadSeqRef = useRef(0);
   const reload = useCallback(async () => {
-    const loaded = applyRenumber(await load());
+    const seq = ++reloadSeqRef.current;
+    const raw = await load();
+    if (seq !== reloadSeqRef.current) return;
+    const loaded = applyRenumber(raw);
     setLoadedItems(loaded);
     setItemsState(loaded);
     setDeletedIds(new Set());

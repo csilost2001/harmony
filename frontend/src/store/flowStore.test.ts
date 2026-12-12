@@ -365,3 +365,35 @@ describe("flowStore v3 compose/decompose", () => {
     expect(decomposed.layout.transitions?.[EDGE_ID]).toEqual({ sourceHandle: "right", targetHandle: "left" });
   });
 });
+
+describe("loadProject の問い合わせの順 (#1698)", () => {
+  beforeEach(() => {
+    setFlowDraftMode(false);
+    localStorage.clear();
+  });
+
+  it("harmony.json の応答を待たずに、画面フローの位置も同時に問い合わせる (往復を直列に重ねない)", async () => {
+    let resolveProject: (v: unknown) => void = () => undefined;
+    const projectPending = new Promise((r) => { resolveProject = r; });
+    const loadPositions = vi.fn().mockResolvedValue(mkLayout());
+    setScreenFlowPositionsStorageBackend({
+      loadScreenFlowPositions: loadPositions,
+      saveScreenFlowPositions: vi.fn().mockResolvedValue(undefined),
+    });
+    setFlowStorageBackend({
+      loadProject: vi.fn(() => projectPending) as unknown as FlowStorageBackend["loadProject"],
+      saveProject: vi.fn().mockResolvedValue(undefined),
+      deleteScreenData: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const loading = loadProject();
+    await Promise.resolve();
+    // harmony.json の応答がまだでも、位置の問い合わせはもう出ている
+    expect(loadPositions).toHaveBeenCalledTimes(1);
+    resolveProject(mkPersistedProject());
+    const result = await loading;
+    // 合成の結果は今までと同じ (位置も反映される)
+    expect(result).toEqual(mkNonEmptyProject());
+    expect(loadPositions).toHaveBeenCalledTimes(1);
+  });
+});

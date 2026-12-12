@@ -75,8 +75,12 @@ test.describe("ProcessFlowListView 操作 (#248)", { tag: ["@regression"] }, () 
     await expect(page.locator(".data-list-row")).toHaveCount(4);
     const rowsBefore = await page.locator(".data-list-row").allTextContents();
     expect(rowsBefore[0]).toContain("Alpha");
-    await page.getByRole("columnheader", { name: /名前/ }).click();
-    await page.getByRole("columnheader", { name: /名前/ }).click();
+    // 1 回目で昇順・2 回目で降順になったことを、列の見出しの印 (aria-sort) で確かめてから行を見る (#1698)
+    const nameHeader = page.getByRole("columnheader", { name: /名前/ });
+    await nameHeader.click();
+    await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
+    await nameHeader.click();
+    await expect(nameHeader).toHaveAttribute("aria-sort", "descending");
     await expect(page.locator(".data-list-row").first()).toContainText("Delta");
   });
 

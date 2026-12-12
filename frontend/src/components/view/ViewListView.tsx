@@ -2,8 +2,8 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import type { View, ViewEntry, ViewId, PhysicalName, DisplayName, Timestamp } from "../../types/v3";
-import { listViews, createView, loadView, saveView, loadViewValidationMap, commitViews } from "../../store/viewStore";
-import { loadProject } from "../../store/flowStore";
+import { loadViewListItems } from "../../store/listLoaders";
+import { createView, loadView, saveView, loadViewValidationMap, commitViews } from "../../store/viewStore";
 import { generateUUID } from "../../utils/uuid";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { makeTabId } from "../../store/tabStore";
@@ -73,15 +73,10 @@ export function ViewListView() {
   const references = useReferencesDialog();
   const [validationMap, setValidationMap] = useState<Map<string, ValidationSummary>>(new Map());
 
-  const loadViews = useCallback(async () => {
-    mcpBridge.startWithoutEditor();
-    await loadProject();
-    return await listViews();
-  }, []);
-
   const editor = useListEditor<ViewEntry>({
     getId: (v) => v.id,
-    load: loadViews,
+    // 読み込みは store/listLoaders.ts の関数をそのまま渡す (harmony.json を 1 回だけ読む。#1698)
+    load: loadViewListItems,
     commit: commitViews,
     tabId: TAB_ID,
     renumber,

@@ -7,7 +7,6 @@ import type { ProcessFlowEntry, ProcessFlowType, ProcessFlow, LocalId } from "..
 type ProcessFlowMeta = ProcessFlowEntry; // ファイル内 alias、差分最小化 (#1233 Batch 5b)
 import { PROCESS_FLOW_TYPE_LABELS, PROCESS_FLOW_TYPE_ICONS } from "../../utils/processFlowMetadata";
 import {
-  listProcessFlows,
   loadProcessFlow,
   loadAllProcessFlows,
   saveProcessFlow,
@@ -15,6 +14,7 @@ import {
   deleteProcessFlow,
 } from "../../store/processFlowStore";
 import { loadProject, saveProject } from "../../store/flowStore";
+import { processFlowListLoader } from "../../store/listLoaders";
 import { aggregateValidation } from "../../utils/aggregatedValidation";
 import type { TableDefinition as ValidatorTableDef } from "../../schemas/sqlColumnValidator";
 import type { ConventionsCatalog } from "../../schemas/conventionsValidator";
@@ -120,12 +120,8 @@ export function ProcessFlowListView() {
   // #893: draft history modal
   const [historyModal, setHistoryModal] = useState<{ resourceId: string } | null>(null);
 
-  const loadGroups = useCallback(async () => {
-    mcpBridge.startWithoutEditor();
-    const p = await loadProject();
-    setScreens(p.screens.map((s) => ({ id: s.id, name: s.name })));
-    return await listProcessFlows();
-  }, []);
+  // 読み込みは store/listLoaders.ts の関数をそのまま使う (harmony.json を 1 回だけ読む。#1698)
+  const loadGroups = useMemo(() => processFlowListLoader(setScreens), []);
 
   const commitGroups = useCallback(async ({ itemsInOrder, deletedIds }: { itemsInOrder: ProcessFlowMeta[]; deletedIds: string[] }) => {
     for (const id of deletedIds) {
