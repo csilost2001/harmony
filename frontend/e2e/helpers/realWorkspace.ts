@@ -342,10 +342,9 @@ export async function resetWorkspaceRuntimeState(
         await call("editSession.discard", { editSessionId: s.id }).catch(() => undefined);
       }
     } catch { /* best-effort */ }
-    // 2. per-session activePath を null 相当にリセット (clearActive)
-    try {
-      await call("workspace.clearActive", {}).catch(() => undefined);
-    } catch { /* best-effort: workspace.clearActive が無い版では workspace.open で代替 */ }
+    // (旧 2. workspace.clearActive は backend に無い要求で、毎回「未知のリクエストメソッド」をログに残していたので消した (#1701)。
+    //  この接続は使い捨てで、閉じればその接続の activePath も消える。workspace.close には置き換えない:
+    //  最後に開いたワークスペースの記録まで外れて、ほかの試験の既定が変わることがあるため)
   });
   // 3. ブラウザ side の harmony-prefixed localStorage を全 clear
   if (page) {

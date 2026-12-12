@@ -10,6 +10,7 @@
  * (再開は新しい ID になる) ため、覚えた ID を消す必要はない。
  */
 import { mcpBridge } from "../mcp/mcpBridge";
+import { uiDebug } from "./uiLog";
 
 const ended = new Set<string>();
 
@@ -33,7 +34,11 @@ export function isEditSessionEnded(editSessionId: string | null | undefined): bo
  * @returns 送ったら true、終わったセッションなので送らなかったら false
  */
 export async function sendDraftUpdate(editSessionId: string, payload: unknown): Promise<boolean> {
-  if (ended.has(editSessionId)) return false;
+  if (ended.has(editSessionId)) {
+    // 開発時のコンソールに残す (E2E が「止めた」ことを確かめる印にも使う)
+    uiDebug("guard", "破棄済みの編集セッションへの下書きは送りません", { editSessionId });
+    return false;
+  }
   await mcpBridge.request("editSession.update", { editSessionId, payload });
   return true;
 }

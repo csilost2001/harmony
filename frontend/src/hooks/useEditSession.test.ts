@@ -8,6 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useEditSession } from "./useEditSession";
+import { __resetEndedEditSessionsForTest, isEditSessionEnded, sendDraftUpdate } from "../utils/draftUpdate";
 
 const broadcastHandlers = new Map<string, Set<(data: unknown) => void>>();
 
@@ -1035,5 +1036,68 @@ describe("useEditSession #909 fix: cross-session takeOver(targetId) で payload 
     // fetchPayload は呼ばれていない (同 session は broadcast 経由で payload 同期済み)
     expect(mcpBridge.request).not.toHaveBeenCalledWith("editSession.fetchPayload", expect.anything());
     expect(result.current.myRole).toBe("Edit");
+  });
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// #1701: 破棄したあとに下書き (editSession.update) を送らない
+// ══════════════════════════════════════════════════════════════════════════════
+
+describe("useEditSession #1701: 破棄のあとの下書きの送信を止める", () => {
+  beforeEach(() => { __resetEndedEditSessionsForTest(); });
+
+  async function startedHook() {
+    (mcpBridge.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ editSession: MOCK_EDIT_SESSION });
+    const hook = renderHook(() => useEditSession(NEW_OPTS));
+    await act(async () => { await hook.result.current.startEditing(); });
+    (mcpBridge.request as ReturnType<typeof vi.fn>).mockClear();
+    return hook;
+  }
+  const updateCalls = () => (mcpBridge.request as ReturnType<typeof vi.fn>).mock.calls.filter((c) => c[0] === "editSession.update");
+
+  it("破棄の要求が返る前に、そのセッションへの下書きの送信は送られない (false を返す)", async () => {
+    const { result } = await startedHook();
+    let finishDiscard: (v: unknown) => void = () => undefined;
+    (mcpBridge.request as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise((r) => { finishDiscard = r; }));
+    let discarding: Promise<void> = Promise.resolve();
+    act(() => { discarding = result.current.discard(); });
+    // 破棄はまだ返っていない。この間に届いた下書きの送信 (debounce の timer) は送らない
+    expect(isEditSessionEnded("es-test-001")).toBe(true);
+    await expect(sendDraftUpdate("es-test-001", { data: "late" })).resolves.toBe(false);
+    expect(updateCalls()).toHaveLength(0);
+    await act(async () => { finishDiscard({ discarded: true }); await discarding; });
+    await expect(sendDraftUpdate("es-test-001", { data: "later" })).resolves.toBe(false);
+    expect(updateCalls()).toHaveLength(0);
+  });
+
+  it("破棄が失敗したら取り消され、下書きの送信は続く。すでに Discarded で断られたときは取り消さない", async () => {
+    const { result } = await startedHook();
+    (mcpBridge.request as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("接続が切れました"));
+    await act(async () => { await result.current.discard(); });
+    expect(isEditSessionEnded("es-test-001")).toBe(false);
+    await expect(sendDraftUpdate("es-test-001", { data: "x" })).resolves.toBe(true);
+    expect(updateCalls()).toHaveLength(1);
+
+    (mcpBridge.request as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("EditSession es-test-001 は Active 状態ではありません (current: Discarded)"));
+    await act(async () => { await result.current.discard(); });
+    expect(isEditSessionEnded("es-test-001")).toBe(true);
+    await expect(sendDraftUpdate("es-test-001", { data: "y" })).resolves.toBe(false);
+  });
+
+  it("破棄・期限切れの知らせを受けたら止まる。ほかの ID の知らせでは止まらない", async () => {
+    await startedHook();
+    await act(async () => { fireBroadcast("editSession.discarded", { editSessionId: "es-other", reason: "manual" }); });
+    expect(isEditSessionEnded("es-test-001")).toBe(false);
+    await act(async () => { fireBroadcast("editSession.discarded", { editSessionId: "es-test-001", reason: "ttl" }); });
+    await expect(sendDraftUpdate("es-test-001", {})).resolves.toBe(false);
+
+    __resetEndedEditSessionsForTest();
+    const { unmount } = await startedHook();
+    unmount();
+    const again = await startedHook();
+    void again;
+    await act(async () => { fireBroadcast("editSession.expired", { editSessionId: "es-test-001" }); });
+    await expect(sendDraftUpdate("es-test-001", {})).resolves.toBe(false);
+    expect(updateCalls()).toHaveLength(0);
   });
 });

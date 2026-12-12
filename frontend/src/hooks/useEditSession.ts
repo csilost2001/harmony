@@ -624,7 +624,10 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
       setEditSession((prev) => prev ? { ...prev, state: "Discarded" } : null);
       setMyRole(null);
     } catch (e) {
-      unmarkEditSessionEnded(es.id); // 破棄できなかった: 編集は続くので、下書きの送信も続ける
+      // 破棄できなかった: 編集は続くので、下書きの送信も続ける。ただし「すでに Discarded」で断られたときは
+      // セッションは終わっているので、取り消さない (取り消すと、終わったセッションへまた下書きを送る)
+      const alreadyDiscarded = /current: Discarded/.test(e instanceof Error ? e.message : String(e));
+      if (!alreadyDiscarded) unmarkEditSessionEnded(es.id);
       setError(e instanceof Error ? e : new Error(String(e)));
     } finally {
       setLoading(false);
