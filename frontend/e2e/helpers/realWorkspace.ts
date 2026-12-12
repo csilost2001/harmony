@@ -333,9 +333,12 @@ export async function resetWorkspaceRuntimeState(
     // 1. editSession 全 discard
     try {
       const result = await call("editSession.list", {}) as
-        | { sessions?: Array<{ id: string }> }
+        | { sessions?: Array<{ id: string; state?: string }> }
         | null;
       for (const s of result?.sessions ?? []) {
+        // 破棄済み (試験の中で「編集を破棄」したもの) は飛ばす。もう一度破棄すると backend が
+        // 「Active 状態ではありません (current: Discarded)」をログに残し、本物の誤りと見分けにくくなる (#1701)
+        if (s.state && s.state !== "Active") continue;
         await call("editSession.discard", { editSessionId: s.id }).catch(() => undefined);
       }
     } catch { /* best-effort */ }

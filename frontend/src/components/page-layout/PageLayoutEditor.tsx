@@ -22,6 +22,7 @@ import { RenameEntityUndoToast } from "../common/RenameEntityUndoToast";
 import { useRenameEntityUndoToast } from "../common/useRenameEntityUndoToast";
 import { handleRenameSuccess } from "../../utils/handleRenameSuccess";
 import { mcpBridge } from "../../mcp/mcpBridge";
+import { sendDraftUpdate } from "../../utils/draftUpdate";
 import { useResourceEditor } from "../../hooks/useResourceEditor";
 import { useEditSession } from "../../hooks/useEditSession";
 import { useSaveShortcut } from "../../hooks/useSaveShortcut";
@@ -187,10 +188,7 @@ export function PageLayoutEditor() {
     draftUpdateTimer.current = setTimeout(() => {
       if (!pageLayoutId || !plRef.current) return;
       if (editSession?.id) {
-        mcpBridge.request("editSession.update", {
-          editSessionId: editSession.id,
-          payload: plRef.current,
-        }).catch((err) => reportFailure(err, "下書きの保存"));
+        sendDraftUpdate(editSession.id, plRef.current).catch((err) => reportFailure(err, "下書きの保存"));
       }
     }, 300);
   }, [isReadonly, update, pageLayoutId, editSession]);
@@ -202,10 +200,7 @@ export function PageLayoutEditor() {
       draftUpdateTimer.current = null;
     }
     if (plRef.current && editSession?.id) {
-      await mcpBridge.request("editSession.update", {
-        editSessionId: editSession.id,
-        payload: plRef.current,
-      });
+      await sendDraftUpdate(editSession.id, plRef.current);
     }
     const { conflicted, failed } = await actions.save();
     if (conflicted || failed) return;

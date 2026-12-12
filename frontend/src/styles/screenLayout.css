@@ -72,6 +72,8 @@
 .sld-left { border-right: 1px solid var(--hm-border); }
 .sld-right { border-left: 1px solid var(--hm-border); }
 .sld-left-body, .sld-right-body { flex: 1; overflow-y: auto; padding: 10px 12px 24px; display: flex; flex-direction: column; gap: 10px; }
+/* 左下の「要確認 N 件」が、左の欄の下端 (上の padding の後に置く) (「独自部品の管理…」) を覆わないように (#1701) */
+.sld-left-body { padding-bottom: calc(24px + var(--hm-page-issue-nav-space, 0px)); scroll-padding-bottom: var(--hm-page-issue-nav-space, 0px); }
 
 .sld-tabs { display: flex; border-bottom: 1px solid var(--hm-border); }
 .sld-tabs button {

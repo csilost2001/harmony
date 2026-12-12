@@ -10,6 +10,7 @@ import { RenameEntityUndoToast } from "../common/RenameEntityUndoToast";
 import { useRenameEntityUndoToast } from "../common/useRenameEntityUndoToast";
 import { handleRenameSuccess } from "../../utils/handleRenameSuccess";
 import { mcpBridge } from "../../mcp/mcpBridge";
+import { sendDraftUpdate } from "../../utils/draftUpdate";
 import { useResourceEditor } from "../../hooks/useResourceEditor";
 import { useEditSession } from "../../hooks/useEditSession";
 import { useSessionUrlSync } from "../../hooks/useSessionUrlSync";
@@ -144,14 +145,14 @@ export function ViewEditor() {
     draftUpdateTimer.current = setTimeout(() => {
       if (!viewId || !viewRef.current) return;
       if (editSession?.id) {
-        mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: viewRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+        sendDraftUpdate(editSession.id, viewRef.current).catch((err) => reportFailure(err, "下書きの保存"));
       }
     }, 300);
   }, [isReadonly, update, viewId, editSession]);
 
   // 接続が切れて戻ったとき、編集中の内容を下書きへ送り直す
   useResyncDraftOnReconnect(!isReadonly && !!editSession?.id, isDirty, () => {
-    if (editSession?.id && viewRef.current) mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: viewRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+    if (editSession?.id && viewRef.current) sendDraftUpdate(editSession.id, viewRef.current).catch((err) => reportFailure(err, "下書きの保存"));
   });
 
   const handleSave = useCallback(async () => {
@@ -162,7 +163,7 @@ export function ViewEditor() {
       draftUpdateTimer.current = null;
     }
     if (viewRef.current && editSession?.id) {
-      await mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: viewRef.current });
+      await sendDraftUpdate(editSession.id, viewRef.current);
     }
     // P1 fix (#908): conflict 時は postSave をスキップして clean 化を防ぐ。
     const { conflicted, failed } = await actions.save();

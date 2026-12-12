@@ -42,6 +42,7 @@ import {
 } from "../../schemas/conventionsValidator";
 import type { SemVer } from "../../types/v3";
 import { mcpBridge } from "../../mcp/mcpBridge";
+import { sendDraftUpdate } from "../../utils/draftUpdate";
 import "../../styles/conventions.css";
 import "../../styles/editMode.css";
 
@@ -175,7 +176,7 @@ export function ConventionsCatalogView() {
     draftUpdateTimer.current = setTimeout(() => {
       if (!catalogRef.current) return;
       if (editSession?.id) {
-        mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: catalogRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+        sendDraftUpdate(editSession.id, catalogRef.current).catch((err) => reportFailure(err, "下書きの保存"));
       }
     }, 300);
   }, [isReadonly, update, editSession]);
@@ -187,7 +188,7 @@ export function ConventionsCatalogView() {
     draftUpdateTimer.current = setTimeout(() => {
       if (!catalogRef.current) return;
       if (editSession?.id) {
-        mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: catalogRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+        sendDraftUpdate(editSession.id, catalogRef.current).catch((err) => reportFailure(err, "下書きの保存"));
       }
     }, 300);
   }, [isReadonly, updateSilent, editSession]);
@@ -201,7 +202,7 @@ export function ConventionsCatalogView() {
       draftUpdateTimer.current = null;
     }
     if (catalogRef.current && editSession?.id) {
-      await mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: catalogRef.current });
+      await sendDraftUpdate(editSession.id, catalogRef.current);
     }
     // P1-B fix (#908): conflict check (actions.save) を本体書き込みより先に実行する。
     // P1 fix (#908): conflict 時は postSave をスキップして clean 化を防ぐ。

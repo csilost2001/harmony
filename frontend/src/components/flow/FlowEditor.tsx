@@ -91,6 +91,7 @@ import {
 import { SaveConflictDialog } from "../editing/SaveConflictDialog";
 import { ResumeOrDiscardDialog } from "../editing/ResumeOrDiscardDialog";
 import { mcpBridge } from "../../mcp/mcpBridge";
+import { sendDraftUpdate } from "../../utils/draftUpdate";
 import { openTab, makeTabId, setDirty as setTabDirty } from "../../store/tabStore";
 import { ServerChangeBanner } from "../common/ServerChangeBanner";
 import { useErrorDialog } from "../common/ErrorDialogProvider";
@@ -446,16 +447,14 @@ function FlowEditorInner() {
       if (!isReadonly) {
         saveProject(effective).catch((err) => reportFailure(err, "画面フローの保存"));
         // ドラフト更新 (edit-session-draft)
-        if (editSession?.id) {
-          mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: effective }).catch((err) => reportFailure(err, "下書きの保存"));
-        }
+        if (editSession?.id) sendDraftUpdate(editSession.id, effective).catch((err) => reportFailure(err, "下書きの保存"));
       }
     }, 300);
   }, [project, isReadonly, editSession]);
 
   // 接続が切れて戻ったとき、編集中の内容を下書きへ送り直す
   useResyncDraftOnReconnect(!isReadonly && !!editSession?.id, isDirty, () => {
-    if (editSession?.id && project) mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: project }).catch((err) => reportFailure(err, "下書きの保存"));
+    if (editSession?.id && project) sendDraftUpdate(editSession.id, project).catch((err) => reportFailure(err, "下書きの保存"));
   });
 
   const nodesRef = useRef<RFNode[]>([]);
@@ -1153,7 +1152,7 @@ function FlowEditorInner() {
       saveDebounceRef.current = null;
     }
     if (editSession?.id) {
-      await mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: project });
+      await sendDraftUpdate(editSession.id, project);
     }
     setIsSaving(true);
     try {

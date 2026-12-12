@@ -62,6 +62,7 @@ import { loadProject } from "../../store/flowStore";
 import { checkScreenItemConventionReferences } from "../../schemas/conventionsValidator";
 import type { ConventionIssue } from "../../schemas/conventionsValidator";
 import { mcpBridge } from "../../mcp/mcpBridge";
+import { sendDraftUpdate } from "../../utils/draftUpdate";
 import type {
   ScreenItem,
   ScreenItemEvent,
@@ -241,7 +242,7 @@ export function ScreenItemsView() {
     draftUpdateTimer.current = setTimeout(() => {
       if (!screenId || !fileRef.current) return;
       if (editSession?.id) {
-        mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: fileRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+        sendDraftUpdate(editSession.id, fileRef.current).catch((err) => reportFailure(err, "下書きの保存"));
       }
     }, 300);
   }, [isReadonly, update, screenId, editSession]);
@@ -253,14 +254,14 @@ export function ScreenItemsView() {
     draftUpdateTimer.current = setTimeout(() => {
       if (!screenId || !fileRef.current) return;
       if (editSession?.id) {
-        mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: fileRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+        sendDraftUpdate(editSession.id, fileRef.current).catch((err) => reportFailure(err, "下書きの保存"));
       }
     }, 300);
   }, [isReadonly, updateSilent, screenId, editSession]);
 
   // 接続が切れて戻ったとき、編集中の内容を下書きへ送り直す
   useResyncDraftOnReconnect(!isReadonly && !!editSession?.id, isDirty, () => {
-    if (editSession?.id && fileRef.current) mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: fileRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+    if (editSession?.id && fileRef.current) sendDraftUpdate(editSession.id, fileRef.current).catch((err) => reportFailure(err, "下書きの保存"));
   });
 
   const handleSave = useCallback(async () => {
@@ -272,7 +273,7 @@ export function ScreenItemsView() {
       draftUpdateTimer.current = null;
     }
     if (screenId && fileRef.current && editSession?.id) {
-      await mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: fileRef.current });
+      await sendDraftUpdate(editSession.id, fileRef.current);
     }
     // P1 fix (#908): conflict 時は postSave をスキップして clean 化を防ぐ。
     const { conflicted, failed } = await actions.save();

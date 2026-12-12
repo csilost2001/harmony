@@ -467,6 +467,15 @@ stateDiagram-v2
 | ForcedOutPending → Editing | 「自分で続き」選択 (新規ロック取得 + draft 保持) | 元の編集者が操作 |
 | ForcedOutPending → ReadOnly | 「採用」選択 (解除者に draft を渡し自分は ReadOnly へ) | 元の編集者が操作 |
 
+### 4.3 破棄したあとに下書きを送らない (#1701)
+
+各編集画面は、変更のたびに少し間をおいて (300ms) 下書き (`editSession.update`) を送る。その間に「破棄」が押されると、破棄したあとに下書きの送信が届き、backend が「EditSession … は Active 状態ではありません (current: Discarded)」で断って、利用者に失敗の通知 (「下書きの保存」) が出ていた。
+
+- 下書きの送信は、すべての編集画面で共通の口 `frontend/src/utils/draftUpdate.ts` の `sendDraftUpdate` を通す
+- `useEditSession` は、破棄を送る**前**に、その編集セッションを「終わった」と覚える (`markEditSessionEnded`)。破棄・期限切れの知らせ (`editSession.discarded` / `editSession.expired`) を受けたときも同じ。終わった編集セッションへの下書きは送らずに終える
+- 破棄が失敗した (セッションは Active のまま) ときは、覚えたことを取り消す (`unmarkEditSessionEnded`)。Discarded は戻らない状態 (再開は新しい ID) なので、覚えた ID を消す必要はない
+- 選ばなかった案: 画面ごとに、破棄のときに待ち時間の timer を止める。12 の編集画面に同じ直しが要り、他の画面・期限切れでの破棄には効かないため、共通の口で止める形にした
+
 ---
 
 ## 5. owner / actor 分離モデル (D-7)

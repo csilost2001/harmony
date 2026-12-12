@@ -203,6 +203,10 @@ html.hm-focus-mode .common-header, html.hm-focus-mode .tabbar { display: none !i
   position: fixed; left: 12px; bottom: 10px; z-index: 9300; padding: 3px 12px; border: 1px solid var(--hm-warning); border-radius: 14px;
   background: var(--hm-surface); color: var(--hm-warning); font: inherit; font-size: calc(12px * var(--hm-font-scale)); font-weight: 600; cursor: pointer;
 }
+/* 左下の表示が出ているあいだの、下端の余白 (#1701)。左下に寄った、送れる欄 (画面デザイナの左の欄など) は、
+   この分だけ下に余白と scroll-padding を空け、いちばん下の操作が表示の下に隠れて押せなくならないようにする */
+:root { --hm-page-issue-nav-space: 0px; }
+:root[data-page-issue-nav] { --hm-page-issue-nav-space: 44px; }
 .page-issue-nav kbd { margin-left: 4px; padding: 0 4px; border: 1px solid var(--hm-border-strong); border-radius: 3px; background: var(--hm-surface-2); color: var(--hm-fg-2); font-size: 0.85em; }
 @keyframes page-issue-flash { from { box-shadow: 0 0 0 3px var(--hm-warning); } to { box-shadow: 0 0 0 3px transparent; } }
 .page-issue-flash { animation: page-issue-flash 1.2s ease-out; }

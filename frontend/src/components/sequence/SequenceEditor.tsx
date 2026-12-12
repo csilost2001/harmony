@@ -6,6 +6,7 @@ import { loadSequence, saveSequence } from "../../store/sequenceStore";
 import { loadConventions } from "../../store/conventionsStore";
 import { loadAllTables } from "../../store/tableStore";
 import { mcpBridge } from "../../mcp/mcpBridge";
+import { sendDraftUpdate } from "../../utils/draftUpdate";
 import { useResourceEditor } from "../../hooks/useResourceEditor";
 import { useEditSession } from "../../hooks/useEditSession";
 import { useSaveShortcut } from "../../hooks/useSaveShortcut";
@@ -147,7 +148,7 @@ export function SequenceEditor() {
     draftUpdateTimer.current = setTimeout(() => {
       if (!sequenceId || !seqRef.current) return;
       if (editSession?.id) {
-        mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: seqRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+        sendDraftUpdate(editSession.id, seqRef.current).catch((err) => reportFailure(err, "下書きの保存"));
       }
     }, 300);
   }, [isReadonly, update, sequenceId, editSession]);
@@ -160,7 +161,7 @@ export function SequenceEditor() {
       draftUpdateTimer.current = null;
     }
     if (seqRef.current && editSession?.id) {
-      await mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: seqRef.current });
+      await sendDraftUpdate(editSession.id, seqRef.current);
     }
     // P1 fix (#908): conflict 時は postSave をスキップして clean 化を防ぐ。
     const { conflicted, failed } = await actions.save();

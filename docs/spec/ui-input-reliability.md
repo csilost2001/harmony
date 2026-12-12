@@ -38,7 +38,7 @@ category: ui
 
 | 操作 | 内容 | 実装 |
 |---|---|---|
-| 次の要確認 (#88) | **F8 / Shift+F8** で、いまの画面の次 / 前の要確認へ移る (巡る)。左下に「要確認 N 件 (k 件目)」。ダイアログが開いているあいだは動かない | `shell/PageIssueNav.tsx` / `utils/pageIssues.ts` |
+| 次の要確認 (#88) | **F8 / Shift+F8** で、いまの画面の次 / 前の要確認へ移る (巡る)。左下に「要確認 N 件 (k 件目)」。ダイアログが開いているあいだは動かない。表示が出ているあいだは `<html data-page-issue-nav>` が付き、CSS の `--hm-page-issue-nav-space` (44px) で、左下に寄った送れる欄 (画面デザイナの左の欄) が下に余白と scroll-padding を空ける。いちばん下の操作 (「独自部品の管理…」) が表示の下に隠れて押せなくならないように (#1701) | `shell/PageIssueNav.tsx` / `utils/pageIssues.ts` |
 | 保存失敗後 (#92) | 保存の失敗を通知したあと、最初の要確認の欄へ移る (原因の欄を探さなくてよい)。接続できない失敗では移らない | `utils/failureToast.ts` |
 | 処理フローの目次 (#90) | 左の欄の「ブロック / 目次」。工程を入れ子の番号 (1・2.1・2.2) で並べ、分岐の条件・else・繰り返しの見出しつき。クリック / Enter でその工程へ移り、画面に見えている工程・選んでいる工程を強調。文字で絞り込める | `utils/stepOutline.ts` / `StepOutlinePanel.tsx` |
 | 直接のリンク (#95) | URL の末尾 `#step=s3` / `#item=qty` / `#column=<id>` / `#node=<id>` / `#marker=<id>` で開くと、その要素へ移って強調 (8 秒まで、出るのを待つ)。**Ctrl+Alt+L** で、フォーカスのある工程・項目・カラム・部品・マーカーへのリンクをコピー | `utils/deepLink.ts` / `shell/DeepLinkControl.tsx` (`data-deeplink`) |

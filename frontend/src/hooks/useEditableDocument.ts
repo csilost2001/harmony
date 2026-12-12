@@ -12,6 +12,7 @@ import { useResourceEditor } from "./useResourceEditor";
 import { useSaveShortcut } from "./useSaveShortcut";
 import { useSessionUrlSync } from "./useSessionUrlSync";
 import { mcpBridge } from "../mcp/mcpBridge";
+import { sendDraftUpdate } from "../utils/draftUpdate";
 import { makeTabId, setDirty as setTabDirty, type TabType } from "../store/tabStore";
 import type { MtimeKind } from "../utils/serverMtime";
 import type { DraftResourceType } from "../types/draft";
@@ -73,7 +74,7 @@ export function useEditableDocument<T extends object>(opts: UseEditableDocumentO
     if (draftTimer.current) clearTimeout(draftTimer.current);
     draftTimer.current = setTimeout(() => {
       const sid = editSessionIdRef.current;
-      if (sid && docRef.current) mcpBridge.request("editSession.update", { editSessionId: sid, payload: docRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+      if (sid && docRef.current) sendDraftUpdate(sid, docRef.current).catch((err) => reportFailure(err, "下書きの保存"));
     }, 300);
   }, []);
 
@@ -108,7 +109,7 @@ export function useEditableDocument<T extends object>(opts: UseEditableDocumentO
     if (!editable || isSaving) return;
     if (draftTimer.current) { clearTimeout(draftTimer.current); draftTimer.current = null; }
     if (editSession?.id && docRef.current) {
-      await mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: docRef.current });
+      await sendDraftUpdate(editSession.id, docRef.current);
     }
     // 競合 (他のセッションが先に保存した) のときは、後処理せずダイアログに任せる
     setSaveError(null);

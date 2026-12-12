@@ -54,6 +54,7 @@ import { useEditSession } from "../../hooks/useEditSession";
 import { useSaveShortcut } from "../../hooks/useSaveShortcut";
 import { useSessionUrlSync } from "../../hooks/useSessionUrlSync";
 import { mcpBridge } from "../../mcp/mcpBridge";
+import { sendDraftUpdate } from "../../utils/draftUpdate";
 import { useSelectionKeyboard } from "../../hooks/useSelectionKeyboard";
 import { TableSubToolbar } from "../table/TableSubToolbar";
 import { DrawingOverlay } from "./DrawingOverlay";
@@ -289,7 +290,7 @@ export function ProcessFlowEditor() {
     draftUpdateTimer.current = setTimeout(() => {
       if (!processFlowId || !groupRef.current) return;
       if (editSession?.id) {
-        mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: groupRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+        sendDraftUpdate(editSession.id, groupRef.current).catch((err) => reportFailure(err, "下書きの保存"));
       }
     }, 300);
   }, [processFlowId, editSession]);
@@ -368,7 +369,7 @@ export function ProcessFlowEditor() {
       draftUpdateTimer.current = null;
     }
     if (groupRef.current && editSession?.id) {
-      await mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: groupRef.current });
+      await sendDraftUpdate(editSession.id, groupRef.current);
     }
     // P1 fix (#908): conflict 時は hookPostSave をスキップして clean 化を防ぐ。
     const { conflicted, failed } = await editActions.save();

@@ -40,6 +40,7 @@ import { loadProject } from "../../store/flowStore";
 import { getAllRelations, autoLayout, generateErMermaid, pickEdgeSides } from "../../utils/erUtils";
 import { generateSpecJson } from "../../utils/specExporter";
 import { mcpBridge } from "../../mcp/mcpBridge";
+import { sendDraftUpdate } from "../../utils/draftUpdate";
 import { generateUUID } from "../../utils/uuid";
 import { useUndoKeyboard } from "../../hooks/useUndoKeyboard";
 import { useSaveShortcut } from "../../hooks/useSaveShortcut";
@@ -133,7 +134,7 @@ function ErDiagramInner() {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
       if (!isReadonly && editSession?.id) {
-        mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: ly }).catch((err) => reportFailure(err, "下書きの保存"));
+        sendDraftUpdate(editSession.id, ly).catch((err) => reportFailure(err, "下書きの保存"));
       }
     }, 300);
   }, [editSession, isReadonly]);
@@ -253,7 +254,7 @@ function ErDiagramInner() {
 
   useEffect(() => {
     if (mode.kind === "editing" && editSession?.id && layoutRef.current) {
-      mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: layoutRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+      sendDraftUpdate(editSession.id, layoutRef.current).catch((err) => reportFailure(err, "下書きの保存"));
     }
   }, [mode.kind, editSession?.id]);
 
@@ -417,7 +418,7 @@ function ErDiagramInner() {
       saveTimerRef.current = null;
     }
     if (editSession?.id) {
-      await mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: layoutRef.current });
+      await sendDraftUpdate(editSession.id, layoutRef.current);
     }
     const checkResult = await saveCheckConflict();
     if (checkResult.conflicted || checkResult.failed) return;

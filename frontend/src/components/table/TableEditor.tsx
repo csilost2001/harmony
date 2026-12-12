@@ -19,6 +19,7 @@ import { useAfterUpdate } from "../../hooks/useAfterUpdate";
 import { listTables, loadAllTables } from "../../store/tableStore";
 import { generateDdl, generateTableMarkdown } from "../../utils/ddlGenerator";
 import { mcpBridge } from "../../mcp/mcpBridge";
+import { sendDraftUpdate } from "../../utils/draftUpdate";
 import { useResourceEditor } from "../../hooks/useResourceEditor";
 import { useEditSession } from "../../hooks/useEditSession";
 import { useSaveShortcut } from "../../hooks/useSaveShortcut";
@@ -178,14 +179,14 @@ export function TableEditor() {
     draftUpdateTimer.current = setTimeout(() => {
       if (!tableId || !tableRef.current) return;
       if (editSession?.id) {
-        mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: tableRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+        sendDraftUpdate(editSession.id, tableRef.current).catch((err) => reportFailure(err, "下書きの保存"));
       }
     }, 300);
   }, [isReadonly, update, tableId, editSession]);
 
   // 接続が切れて戻ったとき、編集中の内容を下書きへ送り直す
   useResyncDraftOnReconnect(!isReadonly && !!editSession?.id, isDirty, () => {
-    if (editSession?.id && tableRef.current) mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: tableRef.current }).catch((err) => reportFailure(err, "下書きの保存"));
+    if (editSession?.id && tableRef.current) sendDraftUpdate(editSession.id, tableRef.current).catch((err) => reportFailure(err, "下書きの保存"));
   });
 
   const handleSave = useCallback(async () => {
@@ -196,7 +197,7 @@ export function TableEditor() {
       draftUpdateTimer.current = null;
     }
     if (tableRef.current && editSession?.id) {
-      await mcpBridge.request("editSession.update", { editSessionId: editSession.id, payload: tableRef.current });
+      await sendDraftUpdate(editSession.id, tableRef.current);
     }
     // P1 fix (#908): conflict 時は postSave をスキップして clean 化を防ぐ。
     const { conflicted, failed } = await actions.save();

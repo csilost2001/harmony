@@ -49,6 +49,15 @@ export function PageIssueNav() {
     return () => { mo.disconnect(); document.removeEventListener("focusin", schedule); window.removeEventListener("keydown", onKey); if (timer) clearTimeout(timer); };
   }, [refresh, go]);
 
+  // 表示が出ているあいだ、左下に寄った欄が下に余白を空けられるよう、印を付ける (#1701。CSS の --hm-page-issue-nav-space)
+  const shown = count > 0;
+  useEffect(() => {
+    if (!shown) return;
+    const root = document.documentElement;
+    root.setAttribute("data-page-issue-nav", "");
+    return () => root.removeAttribute("data-page-issue-nav");
+  }, [shown]);
+
   if (count === 0) return null;
   return (
     <button type="button" className="page-issue-nav" onClick={() => go(1)} title="次の要確認へ移る (F8。Shift+F8 で前へ)" data-testid="page-issue-nav" role="status" aria-live="polite">
