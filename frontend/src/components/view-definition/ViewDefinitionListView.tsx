@@ -19,7 +19,6 @@ import {
   commitViewDefinitions,
 } from "../../store/viewDefinitionStore";
 import { listTables } from "../../store/tableStore";
-import { loadProject } from "../../store/flowStore";
 import { generateUUID } from "../../utils/uuid";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { makeTabId, openTab } from "../../store/tabStore";
@@ -124,7 +123,7 @@ export function ViewDefinitionListView() {
 
   const loadViewDefs = useCallback(async () => {
     mcpBridge.startWithoutEditor();
-    await loadProject();
+    // 一覧の関数が中で loadProject() する。その前にもう 1 回読むと、往復が直列に倍になる (#1698)
     return await listViewDefinitions();
   }, []);
 

@@ -640,6 +640,11 @@ const readProjectShared = shareInflight(() => requireBackend().loadProject());
 
 export async function loadProject(): Promise<FlowProject> {
   const backend = requireBackend();
+  // harmony.json と画面フローの位置は互いに依らないので、同時に問い合わせる (#1698)。
+  // 順に待つと、一覧を開くたびに backend への往復が 2 回直列に並び、負荷の高いときに表示が遅れる。
+  // 位置を使わない枝 (harmony.json も救済するデータも無い) では待たないので、失敗は使う枝で受ける
+  const layoutPending = loadScreenFlowPositions();
+  layoutPending.catch(() => undefined);
   const data = await readProjectShared();
   if (data) {
     const persisted = normalizePersisted(data);
@@ -648,7 +653,7 @@ export async function loadProject(): Promise<FlowProject> {
       assertValidHarmony(persisted);
       await backend.saveProject(persisted);
     }
-    const layout = await loadScreenFlowPositions();
+    const layout = await layoutPending;
     return ensureProjectDefaults(composeFlowProject(persisted, layout));
   }
   // backend が空応答の場合のみ、旧 localStorage データを 1 度きり救済して backend に書き戻す
@@ -657,7 +662,7 @@ export async function loadProject(): Promise<FlowProject> {
     // localStorage 側に保存されている screen-flow-positions も合わせて backend に migrate する。
     // 業務情報のみを backend に書き写し、座標を localStorage に置いたままにすると
     // 次回ロード時に backend layout (空) で localStorage layout を上書きしてしまうため。
-    const layout = await loadScreenFlowPositions();
+    const layout = await layoutPending;
     try {
       // AJV validation: schema 違反があれば localStorage→backend migration 書き戻しを中断し例外を投げる (#836)
       assertValidHarmony(local);

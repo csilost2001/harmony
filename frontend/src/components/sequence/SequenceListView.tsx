@@ -4,7 +4,6 @@ import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import type { Sequence, SequenceEntry, SequenceId, PhysicalName, DisplayName, Timestamp } from "../../types/v3";
 import { listSequences, createSequence, loadSequence, saveSequence, commitSequences } from "../../store/sequenceStore";
 import { generateUUID } from "../../utils/uuid";
-import { loadProject } from "../../store/flowStore";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { makeTabId } from "../../store/tabStore";
 import { DataList, type DataListColumn } from "../common/DataList";
@@ -67,7 +66,7 @@ export function SequenceListView() {
 
   const loadSequences = useCallback(async () => {
     mcpBridge.startWithoutEditor();
-    await loadProject();
+    // 一覧の関数が中で loadProject() する。その前にもう 1 回読むと、往復が直列に倍になる (#1698)
     return await listSequences();
   }, []);
 

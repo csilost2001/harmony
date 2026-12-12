@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import type { View, ViewEntry, ViewId, PhysicalName, DisplayName, Timestamp } from "../../types/v3";
 import { listViews, createView, loadView, saveView, loadViewValidationMap, commitViews } from "../../store/viewStore";
-import { loadProject } from "../../store/flowStore";
 import { generateUUID } from "../../utils/uuid";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { makeTabId } from "../../store/tabStore";
@@ -75,7 +74,7 @@ export function ViewListView() {
 
   const loadViews = useCallback(async () => {
     mcpBridge.startWithoutEditor();
-    await loadProject();
+    // 一覧の関数が中で loadProject() する。その前にもう 1 回読むと、往復が直列に倍になる (#1698)
     return await listViews();
   }, []);
 

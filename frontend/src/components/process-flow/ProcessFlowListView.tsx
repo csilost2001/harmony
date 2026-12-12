@@ -7,7 +7,6 @@ import type { ProcessFlowEntry, ProcessFlowType, ProcessFlow, LocalId } from "..
 type ProcessFlowMeta = ProcessFlowEntry; // ファイル内 alias、差分最小化 (#1233 Batch 5b)
 import { PROCESS_FLOW_TYPE_LABELS, PROCESS_FLOW_TYPE_ICONS } from "../../utils/processFlowMetadata";
 import {
-  listProcessFlows,
   loadProcessFlow,
   loadAllProcessFlows,
   saveProcessFlow,
@@ -122,9 +121,10 @@ export function ProcessFlowListView() {
 
   const loadGroups = useCallback(async () => {
     mcpBridge.startWithoutEditor();
+    // 読んだプロジェクトから一覧を取る。listProcessFlows() はもう一度 loadProject() するので、往復が直列に倍になる (#1698)
     const p = await loadProject();
     setScreens(p.screens.map((s) => ({ id: s.id, name: s.name })));
-    return await listProcessFlows();
+    return (p.processFlows ?? []) as ProcessFlowMeta[];
   }, []);
 
   const commitGroups = useCallback(async ({ itemsInOrder, deletedIds }: { itemsInOrder: ProcessFlowMeta[]; deletedIds: string[] }) => {

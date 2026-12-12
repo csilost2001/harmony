@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import type { Table, TableEntry, TableId, PhysicalName, DisplayName, Timestamp } from "../../types/v3";
 import { type SqlDialect, SQL_DIALECT_LABELS } from "../../utils/ddlGenerator";
-import { listTables, createTable, loadTable, saveTable, loadTableValidationMap, commitTables, addColumn } from "../../store/tableStore";
+import { createTable, loadTable, saveTable, loadTableValidationMap, commitTables, addColumn } from "../../store/tableStore";
 import { TABLE_STARTERS, starterColumns } from "./tableStarters";
 import { isValidPhysicalName, suggestPhysicalName } from "../../utils/columnSuggestion";
 import { loadProject } from "../../store/flowStore";
@@ -95,9 +95,10 @@ export function TableListView() {
 
   const loadTables = useCallback(async () => {
     mcpBridge.startWithoutEditor();
+    // 読んだプロジェクトから一覧を取る。listTables() はもう一度 loadProject() するので、往復が直列に倍になる (#1698)
     const p = await loadProject();
     setProjectName(p.name);
-    return await listTables();
+    return p.tables ?? [];
   }, []);
 
   const editor = useListEditor<TableEntry>({
