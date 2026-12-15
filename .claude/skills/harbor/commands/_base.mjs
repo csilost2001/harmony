@@ -9,8 +9,8 @@ export const cutText = (text, max) => text.slice(0, max).replace(/[\ud800-\udbff
 
 export class Stop extends Error { constructor(code, message) { super(message); this.code = code; } }
 
-// 秘密らしい行を伏せる (docs/design.md 5.5)
-export const mask = (s) => String(s ?? "").split("\n").map((l) => (/token|secret|password|key=|ata_|atd_|hrk_|hck_/i.test(l) ? "[伏せた]" : l)).join("\n");
+// 秘密らしい所を伏せる (docs/design.md 5.5)
+export { mask } from "./_mask.mjs";
 
 export function parse(args, valueOpts, flagOpts = []) {
   const pos = [], opt = {};
