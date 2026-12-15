@@ -51,7 +51,7 @@ import { isMcpRunning } from "./helpers/realWorkspace";
 const STRESS_ENABLED = process.env.HARMONY_E2E_VITE_STRESS === "1";
 const VITE_PORT = parseInt(process.env.VITE_PORT ?? "5173", 10);
 const VITE_BASE = `http://localhost:${VITE_PORT}`;
-const BACKEND_BASE = `http://localhost:5179`;
+const BACKEND_BASE = `http://localhost:${Number(process.env.HARMONY_E2E_BACKEND_PORT) > 0 ? Number(process.env.HARMONY_E2E_BACKEND_PORT) : 5179}`;
 
 const CYCLES = parseInt(process.env.HARMONY_E2E_VITE_STRESS_CYCLES ?? "20", 10);
 const PARALLEL_CONTEXTS = parseInt(process.env.HARMONY_E2E_VITE_STRESS_PARALLEL ?? "5", 10);

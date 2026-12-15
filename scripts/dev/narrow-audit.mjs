@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { ensureDevServers, resolveWorkspace } from "./lib/dev-servers.mjs";
+import { ensureDevServers, resolveWorkspace, DEV_BASE_URL } from "./lib/dev-servers.mjs";
 
 const require = createRequire(path.resolve("frontend/package.json"));
 const { chromium } = require("@playwright/test");
@@ -20,7 +20,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, cur, i, arr) 
   if (cur.startsWith("--")) acc.push([cur.slice(2), arr[i + 1]?.startsWith("--") || arr[i + 1] === undefined ? "1" : arr[i + 1]]);
   return acc;
 }, []));
-const BASE = args.base ?? "http://localhost:5173";
+const BASE = args.base ?? DEV_BASE_URL; // この作業フォルダの画面 (本体の作業ツリーは 5173。#1703)
 const widths = (args.width ?? "1024,768").split(",").map(Number);
 const height = Number(args.height ?? 768);
 const wsPath = resolveWorkspace(args.ws ?? "workspaces/dogfood-redesign-20261008");

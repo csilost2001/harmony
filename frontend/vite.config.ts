@@ -1,9 +1,15 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { fileURLToPath } from 'node:url'
+import { devPorts } from '../scripts/lib/dev-ports.mjs'
 
 // https://vite.dev/config/
-// VITE_PORT: worktree 環境で別 port を使う場合に設定 (#703 R-5 D-2)
-const VITE_PORT = parseInt(process.env.VITE_PORT ?? "5173", 10);
+// 待ち受けの口は作業フォルダごとに決める (#1703、scripts/lib/dev-ports.mjs)。本体の作業ツリーは 5173 (画面が繋ぐ backend は 5179)、
+// linked worktree (harbor のカードの作業フォルダなど) は道から決まる別の口。VITE_PORT / DESIGNER_MCP_PORT で上書きできる
+const DEV_PORTS = devPorts({ cwd: fileURLToPath(new URL('.', import.meta.url)) })
+const VITE_PORT = DEV_PORTS.frontend;
+// 画面が繋ぐ backend の口 (frontend/src/mcp/backendEndpoint.ts が読む)。明示が無く、既定 (5179) と違う作業フォルダのときだけ入れる
+if (!process.env.VITE_DESIGNER_MCP_PORT && DEV_PORTS.backend !== 5179) process.env.VITE_DESIGNER_MCP_PORT = String(DEV_PORTS.backend)
 // VITE_HOST: dev server の待ち受けの宛先 (#1637)。未設定なら今までどおり全部の口 (host: true) で、Host を見ない。
 // 値 (127.0.0.1 など) を入れたら、その宛先だけで待ち、Host も localhost / 127.0.0.1 に絞る (docs/spec/server-security.md)
 const VITE_HOST = process.env.VITE_HOST?.trim() || undefined;
@@ -45,7 +51,8 @@ export default defineConfig({
   },
   server: {
     port: VITE_PORT,
-    strictPort: VITE_PORT === 5173, // 標準 port のみ strictPort (worktree は別 port で起動)
+    // 口が埋まっていたら、別の口へずらさずに止める (ずれると、backend の Origin の許可・E2E の baseURL と食い違う。#1703)
+    strictPort: true,
     host: VITE_HOST ?? true,
     allowedHosts: VITE_HOST ? ['localhost', '127.0.0.1'] : true,
   },

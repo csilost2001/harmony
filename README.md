@@ -64,7 +64,9 @@ VS Code 起動後:
 | frontend 起動 | `npm run frontend` |
 | backend 再起動 | `npm run restart:backend` |
 | frontend 再起動 | `npm run restart:frontend` |
-| port 5173 / 5179 を握るプロセスを強制 kill | `npm run kill` |
+| この作業フォルダの port (本体は 5173 / 5179) を握るプロセスを強制 kill | `npm run kill` |
+
+git worktree (`.claude/worktrees/…` など) では、作業フォルダごとに別の port を使います (`scripts/lib/dev-ports.mjs`。本体やほかの worktree とぶつからず、`npm run kill` もほかを止めません)。
 
 `Ctrl+C` で各サーバは 3 秒以内に graceful shutdown します (Codex 孫プロセスも確実に kill、port 即時解放)。詳細・トラブルシューティングは [`AGENTS.md`](AGENTS.md) §「開発サーバ」を参照。
 

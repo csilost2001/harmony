@@ -14,7 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { ensureDevServers, resolveWorkspace } from "./lib/dev-servers.mjs";
+import { ensureDevServers, resolveWorkspace, DEV_BASE_URL } from "./lib/dev-servers.mjs";
 
 const require = createRequire(path.resolve("frontend/package.json"));
 const { chromium } = require("@playwright/test");
@@ -25,7 +25,7 @@ const args = Object.fromEntries(
     return acc;
   }, []),
 );
-const BASE = args.base ?? "http://localhost:5173";
+const BASE = args.base ?? DEV_BASE_URL; // この作業フォルダの画面 (本体の作業ツリーは 5173。#1703)
 const wsPath = resolveWorkspace(args.ws ?? "workspaces/dogfood-redesign-20261008");
 const outDir = path.resolve(args.out ?? ".tmp/screenshots/ui-shots");
 const theme = args.theme; // "light" | "dark" | undefined

@@ -1,7 +1,8 @@
 /**
  * dev-servers — ui-shots / theme-audit が使う「必要なら dev server を起動し、終わったら止める」補助。
  *
- * すでに 5173 (frontend) / 5179 (backend) が起動していればそのまま使い、止めない。
+ * すでにこの作業フォルダの frontend / backend (本体の作業ツリーは 5173 / 5179。linked worktree は別の口。
+ * scripts/lib/dev-ports.mjs) が起動していればそのまま使い、止めない。
  * 起動していなければこのスクリプトが起動し、終了時 (正常・失敗・Ctrl+C) に自分が起動したものだけ止める。
  * これにより `npm run ui:audit` / `npm run ui:shots` を、サーバを別に立てずに 1 コマンドで実行できる。
  */
@@ -10,9 +11,13 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { devPorts } from "../../lib/dev-ports.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const PORTS = { backend: 5179, frontend: 5173 };
+const DEV = devPorts({ cwd: root });
+const PORTS = { backend: DEV.backend, frontend: DEV.frontend };
+/** この作業フォルダの画面の URL (ui-shots / theme-audit / narrow-audit の既定) */
+export const DEV_BASE_URL = `http://localhost:${DEV.frontend}`;
 
 const listening = (port) => new Promise((resolve) => {
   const s = net.connect({ port, host: "127.0.0.1" });
@@ -61,7 +66,7 @@ export async function ensureDevServers() {
       try { process.kill(-c.pid, "SIGTERM"); } catch { /* すでに終了 */ }
     }
     // tsx watch の孫プロセスが残ることがあるため、自分が起動したポートだけ確実に空ける
-    for (const l of started) spawn("node", ["scripts/kill-ports.mjs", "--port", String(PORTS[l])], { cwd: root, stdio: "ignore" });
+    for (const l of started) spawn("node", ["scripts/kill-ports.mjs", "--only", l], { cwd: root, stdio: "ignore" });
   };
   for (const sig of ["SIGINT", "SIGTERM"]) process.once(sig, () => { stop(); process.exit(130); });
   process.once("exit", stop);

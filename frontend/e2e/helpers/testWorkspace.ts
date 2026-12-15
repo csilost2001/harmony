@@ -21,19 +21,21 @@ export function wsPath(path: string): string {
 
 /**
  * MCP WebSocket 接続を無効化する initScript を追加する。
- * port 5179 への WebSocket 接続を即座に close させることで、
+ * backend の口 (本体の作業ツリーは 5179) への WebSocket 接続を即座に close させることで、
  * workspaceStore が error 状態になり localStorage fallback が有効になる。
  *
  * 既存の e2e テスト (localStorage 設定ベース) がワークスペース選択画面に
  * リダイレクトされないようにするため使う。
  */
 export async function disableMcpConnection(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    // WebSocket を override して port 5179 への接続を即失敗させる
+  // backend の口は作業フォルダごとに違う (#1703。playwright.config.ts が HARMONY_E2E_BACKEND_PORT に入れる)
+  const backendPort = Number(process.env.HARMONY_E2E_BACKEND_PORT) > 0 ? Number(process.env.HARMONY_E2E_BACKEND_PORT) : 5179;
+  await page.addInitScript((port: number) => {
+    // WebSocket を override して backend の口への接続を即失敗させる
     const OriginalWebSocket = window.WebSocket;
     // @ts-ignore -- Playwright initScript intentionally monkey-patches browser WebSocket.
     window.WebSocket = function(url: string, protocols?: string | string[]) {
-      if (typeof url === "string" && url.includes(":5179")) {
+      if (typeof url === "string" && url.includes(`:${port}`)) {
         // MCP ポートへの接続: 即座に close するダミー WS を返す
         // new EventTarget() を使う (Object.create では addEventListener が "Illegal invocation" になる)
         const dummy = new EventTarget() as unknown as WebSocket;
@@ -69,5 +71,5 @@ export async function disableMcpConnection(page: Page): Promise<void> {
     window.WebSocket.CLOSED = 3;
     // @ts-ignore -- preserve instanceof behavior for code under test.
     window.WebSocket.prototype = OriginalWebSocket.prototype;
-  });
+  }, backendPort);
 }

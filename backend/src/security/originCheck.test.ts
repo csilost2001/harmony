@@ -215,3 +215,30 @@ describe("getAllowedOriginHeader", () => {
     expect(getAllowedOriginHeader(req)).toBeNull();
   });
 });
+
+// ── #1703: 作業フォルダごとの frontend の口 (VITE_PORT) ─────────────────────────
+
+describe("checkRequestOrigin — VITE_PORT の frontend の口 (#1703)", () => {
+  async function loadWith(vitePort: string | undefined) {
+    vi.resetModules();
+    if (vitePort === undefined) vi.stubEnv("VITE_PORT", "");
+    else vi.stubEnv("VITE_PORT", vitePort);
+    return import("./originCheck.js");
+  }
+
+  it("VITE_PORT=20100 のとき、http://localhost:20100 から backend (別の口) への接続を許す", async () => {
+    const mod = await loadWith("20100");
+    expect(mod.checkRequestOrigin(makeReq({ origin: "http://localhost:20100", host: "localhost:20101" }))).toBeNull();
+    expect(mod.checkRequestOrigin(makeReq({ origin: "http://127.0.0.1:20100", host: "127.0.0.1:20101" }))).toBeNull();
+  });
+
+  it("VITE_PORT が無いとき、ほかの口の Origin は今までどおり断る", async () => {
+    const mod = await loadWith(undefined);
+    expect(mod.checkRequestOrigin(makeReq({ origin: "http://localhost:20100", host: "localhost:20101" }))).toMatch(/Origin not allowed/);
+  });
+
+  it("VITE_PORT が数でないときは、何も足さない", async () => {
+    const mod = await loadWith("abc");
+    expect(mod.checkRequestOrigin(makeReq({ origin: "http://localhost:abc", host: "localhost:5179" }))).toMatch(/Origin not allowed/);
+  });
+});

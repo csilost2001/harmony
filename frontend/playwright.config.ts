@@ -1,10 +1,18 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import { devPorts } from "../scripts/lib/dev-ports.mjs";
 
-// worktree 環境では VITE_PORT で別 port を指定可能 (#703 R-5 D-2 port 競合解決)
-const VITE_PORT = parseInt(process.env.VITE_PORT ?? "5173", 10);
+// 待ち受けの口は作業フォルダごとに決める (#1703)。本体の作業ツリーは 5173 / 5179、linked worktree (harbor のカードの
+// 作業フォルダなど) は道から決まる別の口。VITE_PORT / DESIGNER_MCP_PORT で上書きできる (scripts/lib/dev-ports.mjs)。
+// reuseExistingServer: true なので、口が同じだと、ほかの作業フォルダのサーバ (別のコード) に繋がって試験してしまう
+const PORTS = devPorts({ cwd: path.dirname(fileURLToPath(import.meta.url)) });
+const VITE_PORT = PORTS.frontend;
+const BACKEND_PORT = PORTS.backend;
 const BASE_URL = `http://localhost:${VITE_PORT}`;
+// 試験の worker (別プロセス) と補助 (e2e/helpers・e2e/mcp) が同じ口を読めるよう、環境変数に入れる (worker は親の環境を受け継ぐ)
+process.env.VITE_PORT = String(VITE_PORT);
+process.env.HARMONY_E2E_BACKEND_PORT = String(BACKEND_PORT);
 const cliIncludesEndurance = process.argv.some((arg) => arg.includes("@endurance"));
 const includeEndurance = process.env.E2E_INCLUDE_ENDURANCE === "1" || cliIncludesEndurance;
 
@@ -72,8 +80,10 @@ export default defineConfig({
   // backend を手動で別ターミナルで起動している場合は自動 spawn は行われない。
   webServer: [
     {
-      command: `npm run dev -- --port ${VITE_PORT}`,
+      command: `npm run dev -- --port ${VITE_PORT} --strictPort`,
       url: BASE_URL,
+      // 画面が繋ぐ backend の口 (frontend/src/mcp/backendEndpoint.ts)
+      env: { VITE_PORT: String(VITE_PORT), VITE_DESIGNER_MCP_PORT: String(BACKEND_PORT) },
       reuseExistingServer: true, // 既存サーバーが起動中ならそれを再利用 (worktree 環境でも安全)
       timeout: 30000,
     },
@@ -89,8 +99,9 @@ export default defineConfig({
       // path の全環境で機能させる。
       // HARMONY_SHOW_E2E_WORKSPACES=1: ワークスペース一覧に E2E 用ワークスペースを表示する (通常は隠す)
       // DESIGNER_RECENT_FILE: 最近使ったワークスペースの記録を E2E 専用にし、利用者の ~/.harmony を汚さない
-      command: `cd ../backend && HARMONY_E2E_NO_AUTO_ACTIVATE=1 HARMONY_SHOW_E2E_WORKSPACES=1 DESIGNER_RECENT_FILE=${E2E_RECENT_FILE} HARMONY_ALLOWED_BROWSE_ROOTS=${ALLOWED_BROWSE_ROOTS} npm run dev`,
-      url: "http://localhost:5179",
+      // DESIGNER_MCP_PORT: backend の口。VITE_PORT: backend が Origin を許す frontend の口 (backend/src/security/originCheck.ts)
+      command: `cd ../backend && DESIGNER_MCP_PORT=${BACKEND_PORT} VITE_PORT=${VITE_PORT} HARMONY_E2E_NO_AUTO_ACTIVATE=1 HARMONY_SHOW_E2E_WORKSPACES=1 DESIGNER_RECENT_FILE=${E2E_RECENT_FILE} HARMONY_ALLOWED_BROWSE_ROOTS=${ALLOWED_BROWSE_ROOTS} npm run dev`,
+      url: `http://localhost:${BACKEND_PORT}`,
       reuseExistingServer: true, // 既存 backend があれば再利用 (常駐 backend に接続)
       timeout: 30000,
       // backend 起動失敗は e2e test の skip (MCP 接続チェック) で吸収するため ignoreHTTPSErrors は不要
@@ -99,6 +110,8 @@ export default defineConfig({
       // #959: HARMONY_E2E_NO_AUTO_ACTIVATE=1 で autoActivateOnStartup を skip し
       //       recent.lastActiveId の暗黙引き継ぎを断つ (spec が明示的 workspace.open で制御)
       env: {
+        DESIGNER_MCP_PORT: String(BACKEND_PORT),
+        VITE_PORT: String(VITE_PORT),
         HARMONY_E2E_NO_AUTO_ACTIVATE: "1",
         DESIGNER_RECENT_FILE: E2E_RECENT_FILE,
         HARMONY_ALLOWED_BROWSE_ROOTS: ALLOWED_BROWSE_ROOTS,

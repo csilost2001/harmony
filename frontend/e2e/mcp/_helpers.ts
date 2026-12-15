@@ -1,15 +1,18 @@
 import * as net from "net";
 import WebSocketImpl from "ws";
 
+/** backend の口。playwright.config.ts が作業フォルダごとに決めて HARMONY_E2E_BACKEND_PORT に入れる (#1703) */
+const BACKEND_PORT = Number(process.env.HARMONY_E2E_BACKEND_PORT) > 0 ? Number(process.env.HARMONY_E2E_BACKEND_PORT) : 5179;
+
 /**
- * backend サーバが port 5179 で起動しているかを確認する。
+ * backend サーバが起動しているか (BACKEND_PORT。本体の作業ツリーは 5179) を確認する。
  * 起動していなければ test.skip() を呼び出す側で利用。
  */
 export async function isMcpRunning(): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = new net.Socket();
     socket.setTimeout(500);
-    socket.connect(5179, "127.0.0.1", () => { socket.destroy(); resolve(true); });
+    socket.connect(BACKEND_PORT, "127.0.0.1", () => { socket.destroy(); resolve(true); });
     socket.on("error", () => resolve(false));
     socket.on("timeout", () => resolve(false));
   });
@@ -39,7 +42,7 @@ async function ensureConnected(): Promise<void> {
   if (_ws && _ws.readyState === WebSocketImpl.OPEN) return;
   if (_connectPromise) return _connectPromise;
   _connectPromise = new Promise<void>((resolve, reject) => {
-    const ws = new WebSocketImpl("ws://localhost:5179");
+    const ws = new WebSocketImpl(`ws://localhost:${BACKEND_PORT}`);
     const clientId = `test-client-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     ws.on("open", () => {
       ws.send(JSON.stringify({ type: "register", clientId }));
@@ -125,7 +128,7 @@ export async function observeBroadcastDuring<T>(
   event: string,
   action: () => Promise<T>,
 ): Promise<{ result: T; broadcast: unknown }> {
-  const observer = new WebSocketImpl("ws://localhost:5179");
+  const observer = new WebSocketImpl(`ws://localhost:${BACKEND_PORT}`);
   const observerClientId = `observer-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const openReqId = `observer-open-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
