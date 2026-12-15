@@ -20,10 +20,12 @@
     "source=${localEnv:HOME}/.agent-containers/${localWorkspaceFolderBasename}/.copilot,target=/home/node/.copilot,type=bind,consistency=cached",
     "source=${localEnv:HOME}/.agent-containers/${localWorkspaceFolderBasename}/.harmony,target=/home/node/.harmony,type=bind,consistency=cached",
     "source=${localEnv:HOME}/.config/gh,target=/home/node/.config/gh,type=bind,consistency=cached",
-    // ~/.gitconfig は optional な host 設定であり、AI / gh の永続化ディレクトリとは性質が異なる (#1417)。
-    // 空ファイルを touch して bind mount すると Dev Containers の git config copy 段階と二重処理になり
-    // "unexpected end of parent stream" で起動失敗することがあるため explicit bind mount しない。
-    // git identity は repo local config か、container 内 `git config --global` で必要な人だけ設定する。
+    // ホストの ~/.gitconfig は、読むだけで ~/.gitconfig-host に mount する (git の名前とメールの引き継ぎ)。
+    // ~/.gitconfig そのものに mount すると、Dev Containers の git config copy 段階と二重処理になり
+    // "unexpected end of parent stream" で起動失敗することがある (#1417) ので、別の名前にして、
+    // postCreateCommand の .devcontainer/scripts/setup-git.sh が include で読み込む。
+    // VS Code を通さずに作ったコンテナ (docker exec で使う回) でも、名前と push の資格がそろう
+    "source=${localEnv:HOME}/.gitconfig,target=/home/node/.gitconfig-host,type=bind,readonly",
     // WSLg (Windows + WSL2 + Docker Desktop 前提): on-demand headed browser は X11 経由で表示する。
     // WAYLAND_DISPLAY / XDG_RUNTIME_DIR は設定しない。Dev Containers 拡張の Wayland socket
     // 自動 mount は repo から強制停止できないため、/run/user/<uid>/wayland-0 の bind mount
@@ -37,8 +39,8 @@
   // Dev Containers は内部的に docker `--mount type=bind` を使い、`-v` と違い missing
   // source は自動作成されない (`-v` は legacy 仕様で auto-create するが `--mount` は error)。
   // host shell = bash 前提 (WSL2 / macOS / Linux); 既存 dir / file は no-op。 #1340
-  // ~/.gitconfig は optional なので touch しない (#1417)。AI / gh の永続化 dir のみ事前作成する。
-  "initializeCommand": "bash -c 'mkdir -p ~/.agent-containers/${localWorkspaceFolderBasename}/{.claude,.codex,.copilot,.harmony} ~/.config/gh'",
+  // ~/.gitconfig は、無ければ空のファイルを作る (中身は書かない。読むだけの mount の元が無いと起動に失敗するため)。
+  "initializeCommand": "bash -c 'mkdir -p ~/.agent-containers/${localWorkspaceFolderBasename}/{.claude,.codex,.copilot,.harmony} ~/.config/gh && touch ~/.gitconfig'",
 
   "onCreateCommand": "sudo chown -R node:node /home/node/.claude /home/node/.codex /home/node/.copilot /home/node/.harmony /home/node/.config/gh",
 
@@ -47,7 +49,7 @@
   // hook で `shared/dist/` を build する。subdir 単独 install
   // (`npm install --prefix frontend`) は workspace 認識されず @harmony/shared の
   // registry lookup で 404 fail するため不可。 #1383
-  "postCreateCommand": "npm install && ([ -f ~/.claude/.config.json ] || echo '{}' > ~/.claude/.config.json)",
+  "postCreateCommand": "npm install && ([ -f ~/.claude/.config.json ] || echo '{}' > ~/.claude/.config.json) && bash .devcontainer/scripts/setup-git.sh",
 
   "customizations": {
     "vscode": {
