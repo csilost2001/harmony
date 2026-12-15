@@ -7,6 +7,7 @@
 //
 //   node harbor.mjs card new --title T --body B --acceptance A [--kind K] [--priority 1-3] [--touches a,b] [--depends HB-n,HB-m] [--requirements REQ-3,REQ-5] [--model M --effort E --reason "<理由>"] [--project <略号>]   窓口だけ。対応待ちのカードを起票する (カード 371)。--project は起票先。ほかのプロジェクトを指せるのは全体のオーケストレーターの会話だけ (起票だけ。カード 413)
 //   node harbor.mjs card edit <番号> [--touches a,b] [--append-body 文] [--priority 1-3] [--depends HB-n,HB-m] [--undepend HB-n] [--model M] [--effort E] [--reason "<理由>"] [--signoff required]   窓口だけ。作業中でないカード (起票・対応待ち・判断待ち・止まった) を直す。--touches "" は触る所を消す。--depends は依存に足し、--undepend は外す。--model "" / --effort "" は役の既定に戻す。モデル・深さを指定するときは --reason が要る (カード 444)
+//   node harbor.mjs card retry <番号|HB-番号> [--model M] [--split] [--reason "<理由>"]   窓口だけ。レビューの往復の上限で止まったカードを 1 回で戻す。直っていない must を補足に並べ、往復をあと 1 回だけ許して対応待ちへ。--split は must を続きのカードに起票する (HB-635)。自動では使わない
 //   node harbor.mjs card note <番号|HB-番号> "<文>"                          窓口だけ。カードに補足を足す (2000 文字まで)。作業中のカードにも書け、担当のセッションに届く (カード 434)
 import { cutText, Stop, mask, parse, refuse, list, cardArg, refOf, refField, noCard, STATES, stateName, MAX_REASON } from "./_base.mjs";
 import { needToken, needConv, callOnce } from "./_net.mjs";
@@ -125,6 +126,31 @@ export async function cmdCardNote(args) {
   throw noCard("補足を足せません", target, r) ?? refuse(r.status, "補足を足せません", r.data);
 }
 
+// 窓口が、レビューの往復の上限で止まったカードを戻す (カード HB-635)
+const RETRY_USAGE = '使い方: harbor.mjs card retry <番号|HB-番号> [--model <モデル>] [--split] [--reason "<理由>"]';
+
+export async function cmdCardRetry(args) {
+  const { pos, opt } = parse(args, ["model", "reason"], ["split", "as-proxy"]);
+  if (pos.length !== 1) throw new Stop(2, RETRY_USAGE);
+  const target = cardArg(pos[0], "カードの番号");
+  const f = {};
+  if (opt.model !== undefined) {
+    if (!opt.model.trim()) throw new Stop(2, "--model が空です");
+    f.model = opt.model.trim();
+  }
+  if (opt.reason !== undefined) f.reason = cutText(mask(opt.reason.trim()), MAX_REASON);
+  if (opt.split) f.split = true;
+  const conv = needConv(), token = needToken();
+  const r = await callOnce("POST", `/api/agent/cards/${target.n}/retry`, { conversationId: conv, ...f, ...refField(target), ...proxyField(opt) }, token);
+  if (r.status === 200) {
+    const d = r.data ?? {};
+    return console.log(`harbor: カード ${d.cardRef ?? target.n} を対応待ちに戻しました (往復はあと 1 回・直っていない must ${d.musts} 件を補足に足しました)${f.model ? `。モデルは ${f.model}` : ""}${d.followRef ? `。must は続きのカード ${d.followRef} に分けました` : ""}`);
+  }
+  refusedByScope(r, "カードを戻せません");
+  if (r.status === 409) throw new Stop(4, `カードを戻せません: ${r.data?.code === "409-mirror" ? "手動版の写しのカードです (読むだけ)" : r.data?.code === "409-refused" ? r.data.message : "ほかの操作が先に動かしました。cards --show で読み直してください"}`);
+  throw noCard("カードを戻せません", target, r) ?? refuse(r.status, "カードを戻せません", r.data);
+}
+
 const HOLD_USAGE = '使い方: harbor.mjs card hold <番号|HB-番号> [--until <時刻>] --reason "<理由>" / card hold <番号|HB-番号> --release --reason "<理由>"';
 
 export async function cmdCardHold(args) {
@@ -145,6 +171,7 @@ export async function cmdCard(args) {
   if (sub === "new") return cmdCardNew(rest);
   if (sub === "edit") return cmdCardEdit(rest);
   if (sub === "note") return cmdCardNote(rest);
+  if (sub === "retry") return cmdCardRetry(rest);
   if (sub === "hold") return cmdCardHold(rest);
   if (sub !== "move") throw new Stop(2, CARD_USAGE);
   const { pos, opt } = parse(rest, ["reason"], ["force", "as-proxy"]);
@@ -206,4 +233,4 @@ async function forceMove(target, to, reason, conv, token, proxy = {}) {
   console.log(`harbor: 上書き #${r.data.overrideId}: カード ${r.data.cardRef} を ${stateName(r.data.from)} → ${stateName(to)} に動かしました (--force・動いていた回は閉じました)${r.data.note ? `。${r.data.note}` : ""}`);
 }
 
-export const usage = 'card move [--force] <番号|HB-番号> <状態> --reason … | card new --title … --body … --acceptance … | card edit <番号|HB-番号> [--touches …] [--append-body …] [--priority 1-3] [--depends …] [--undepend …] [--signoff required] | card note <番号|HB-番号> "<文>" | card hold <番号|HB-番号> [--until 時刻 | --release] --reason …';
+export const usage = 'card move [--force] <番号|HB-番号> <状態> --reason … | card new --title … --body … --acceptance … | card edit <番号|HB-番号> [--touches …] [--append-body …] [--priority 1-3] [--depends …] [--undepend …] [--signoff required] | card note <番号|HB-番号> "<文>" | card retry <番号|HB-番号> [--model …] [--split] | card hold <番号|HB-番号> [--until 時刻 | --release] --reason …';

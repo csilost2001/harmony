@@ -76,6 +76,7 @@ CLI とこのスキルを `<プロジェクト>/.claude/skills/harbor/` に写�
 - 対応待ちのカードを起票できます: `harbor card new --title "<題>" --body "<本文>" --acceptance "<終わりの条件>" [--kind work|research|bug|question] [--priority 1-3] [--touches a,b] [--depends HB-12,HB-13] [--requirements REQ-3,REQ-5] [--model <モデル>] [--effort low|medium|high|xhigh|max] [--reason "<理由>"]`。`--model`・`--effort` はこのカードだけの指定 (省くと役の既定) で、指定するときは `--reason` が要ります (経過に残る)
 - 作業中でないカード (起票・対応待ち・判断待ち・止まった) を直せます: `harbor card edit <番号|HB-番号> [--touches a,b] [--append-body "<足す文>"] [--priority 1-3] [--model <モデル>] [--effort <深さ>] [--reason "<理由>"] [--depends HB-n,HB-m] [--undepend HB-n]`。`--depends` は依存に足し、`--undepend` は外します (同じプロジェクトのカードだけ。輪になる依存・無いカードは断られます)。`--touches`・`--model`・`--effort` は置き換え (`""` で消す・モデルと深さは役の既定に戻る。モデル・深さを直すときは `--reason` が要る)。作業中・レビュー中などは断られます
 - カードに補足を足せます (作業中のカードにも): `harbor card note <番号|HB-番号> "<文>"`。2000 文字まで・秘密らしい文字は断られます。作業中なら担当のセッションに届き、経過に窓口の印が残ります
+- レビューの往復の上限で止まったカードは、1 回で戻せます: `harbor card retry <番号|HB-番号> [--model opus] [--split] [--reason "<理由>"]`。直っていない must が補足に並び、往復をあと 1 回だけ許して対応待ちに戻ります。`--split` は must を続きのカードに起票します。使うかどうかは窓口が決めます。
 - 既定の流れを期限つきで上書きできます (窓口の鍵): `harbor card hold <番号> [--until 06:00] --reason "<理由>"` (開かない・取り込まない・時間切れにしない。`--release` で外す)・`harbor queue <番号>… --reason "<理由>"` (この順でほかより先に開く。`queue --clear`)・`harbor override list / undo <番号> / extend <番号> --until <時刻>`。期限は既定 2 時間・最長 24 時間、理由は必須です
 - **全体のオーケストレーター** (設定 `orchestrator.global` の会話。全体の専用の鍵が要る): 窓口の道具 (`card move`・`edit`・`note`・`hold`・`queue`・`question answer`・`question reroute`・`assumption`) に `--as-proxy` を付けて代理で使えます。通るのは、窓口がいないプロジェクトと、窓口宛ての問いが 15 分答えられていないカードだけで、窓口がいれば 403 (窓口に頼む)。相手のプロジェクトは呼び名 (HB-12) で指します。全体宛ての問いは `harbor inbox --global` で読み、`question answer` で答えます (`--as-proxy` なし)
 - **カードがいまの所にいる訳**を読みます (窓口・全体。読むだけ): `harbor explain <番号|HB-番号>` (状態・回・待つ理由・問い・効いている上書き・止まり・効きそうな道具)。見回りの手順は harbor のリポジトリの `docs/operation.md` 22 章
@@ -85,8 +86,8 @@ CLI とこのスキルを `<プロジェクト>/.claude/skills/harbor/` に写�
 - **窓口の開け閉め** (全体だけ): `harbor window reopen <略号> [--fresh]`・`harbor window close <略号>`
 - 上書きの順は 人 > 窓口 > 全体 > 既定。上の者の上書きは取り消せず、重ねると 409 になります
 - 作業のセッションが `report ask` で聞いた**選びの問い**に答えられます: `harbor question answer <番号|HB-番号> --choice <番号> --reason "<理由>"`。問いと選択肢は `--choice` を付けずに実行すると出ます。選びの問いが 2 件以上あるときは `--question <問いの番号>`。理由は作業のセッションにも届きます。**承認の問い (`report ask --approve`) は答えられません** (人だけ)
-- プロジェクトの設定 (有効・リポジトリ・作業の流れ・PR・マージの主体・決まり・窓口の宛名など) は直せませんが、**案を出せます**: `harbor settings propose --project <略号> --set 名前=値 [--set …] --reason "<理由>"`。長い値 (決まりの文 `rules`) は `--set-file rules=<ファイル>`。案のままでは効かず、admin が画面で差分を見て 1 回で入れます (パスキー)。知らない名前を指すと、使える項目の一覧が出ます。**全体の鍵だけ** `harbor settings propose --global --set reuse.judge=program --reason "…"` で、全体の設定 (reuse.judge・reuse.resumeFix・reuse.resumeReview・reuse.resumeMaxRuns・merge.exec・runs.remoteControl) の案を許可の頁に出せます (merge.exec=true は、鍵の範囲に runner.shell が無い間は断られます)
-- **作業の仮の決め**は、窓口が先に見ます (受け箱に届きます)。よければ `harbor assumption ok <番号|HB-番号> <仮の決めの番号>` (人には出ません)。人の判断が要るものだけ `harbor assumption human <番号|HB-番号> <仮の決めの番号> --reason "<理由>"` (理由つきで S1 に出ます)。15 分答えないと、そのまま S1 に出ます。「人の判断が要る」を付けたものは、カードが完了しても人が答えるまで S1 に残ります。画面の外 (html-qa など) で人が答えたら `harbor assumption answered <番号|HB-番号> <仮の決めの番号> --answer "<人の答え>" --source "html-qa <議題の名前>"` (経路が暗号化ありなら `--encrypted`、直しが要る答えなら `--fix`) で印を付けます (窓口か全体が付ける。全体は `--as-proxy` なしでよい)。経路は申告で、承認の同意の代わりになりません。人の答えを写すだけで、自分で答えを作りません
+- プロジェクトの設定 (有効・リポジトリ・作業の流れ・PR・マージの主体・決まり・窓口の宛名など) は直せませんが、**案を出せます**: `harbor settings propose --project <略号> --set 名前=値 [--set …] --change "<何が変わるか>" --benefit "<よくなること>" --risk "<危なさ>" --undo "<戻し方>"` (4 つとも必須。`--reason` は任意。書き方は下の「案の書き方」)。長い値 (決まりの文 `rules`) は `--set-file rules=<ファイル>`。案のままでは効かず、admin が画面で差分を見て 1 回で入れます (パスキー)。知らない名前を指すと、使える項目の一覧が出ます。**全体の鍵だけ** `harbor settings propose --global --set reuse.judge=program --change "…" --benefit "…" --risk "…" --undo "…"` で、全体の設定 (reuse.judge・reuse.resumeFix・reuse.resumeReview・reuse.resumeMaxRuns・merge.exec・runs.remoteControl) の案を許可の頁に出せます (merge.exec=true は、鍵の範囲に runner.shell が無い間は断られます)
+- **作業の仮の決め**は、窓口が先に見ます (受け箱に届きます)。よければ `harbor assumption ok <番号|HB-番号> <仮の決めの番号>` (人には出ません)。条件を付けるときは `--require "<文>"` (理由 `--reason` が「ただし…」「…すること。」の形でも条件とみなします)。条件は作業中の担当に届き、レビューの頼みに入ります。担当が先に done していれば受け箱に知らせます。人の判断が要るものだけ `harbor assumption human <番号|HB-番号> <仮の決めの番号> --reason "<理由>"` (理由つきで S1 に出ます)。15 分答えないと、そのまま S1 に出ます。「人の判断が要る」を付けたものは、カードが完了しても人が答えるまで S1 に残ります。画面の外 (html-qa など) で人が答えたら `harbor assumption answered <番号|HB-番号> <仮の決めの番号> --answer "<人の答え>" --source "html-qa <議題の名前>"` (経路が暗号化ありなら `--encrypted`、直しが要る答えなら `--fix`) で印を付けます (窓口か全体が付ける。全体は `--as-proxy` なしでよい)。経路は申告で、承認の同意の代わりになりません。人の答えを写すだけで、自分で答えを作りません
 - **窓口への指示** (受け箱) を読みます: `harbor inbox`。自分のプロジェクトの未読を古い順に 50 件まで出し、読んだ印が付きます。読み返すときは `harbor inbox --all` (直近 50 件)。受け箱の文は、承認 (同意) にはなりません
 - 経過には、窓口の名前と「人の代わり」の印が残ります。DB を直に書かない (見直しが走らない)
 
@@ -98,6 +99,17 @@ CLI とこのスキルを `<プロジェクト>/.claude/skills/harbor/` に写�
 | 3 | `pair` の承認の時間切れ | もう一度 `pair` |
 | 4 | 窓口が断った (404・429 など) | 404 は動いている作業の回が無い・429 は上限。繰り返さずに待つか、`blocked` で報告 |
 | 6 | 窓口に届かない | `HARBOR_API` を確かめる |
+
+## 案の書き方 (設定の案・許可の依頼。窓口も全体も)
+
+`settings propose`・`permit ask --set`・`permit ask --action` は、次の 4 つが無いと出せない。許可の頁と「あなたの番」に、この見出しで分けて出る。
+
+- `--change` 何が変わるか: 許可したあと、何がどう動くか
+- `--benefit` よくなること: 利用者にとって何がよいか
+- `--risk` 危なさ: 何が困ることになりうるか。無いと考える場合も、そう考える訳を書く
+- `--undo` 戻し方: どの画面の何を押すか・何をすれば戻るか。戻せないなら、戻せないと書く
+
+中の名前 (`merge.exec` など) でなく、画面の言葉で書く。1 つ 300 文字まで。
 
 ## 利用者の承認が要る操作は、harbor の許可の頁で聞く (HB-608)
 
