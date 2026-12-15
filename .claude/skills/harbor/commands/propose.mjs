@@ -1,0 +1,86 @@
+// harbor.mjs のコマンド
+//   node harbor.mjs propose --title T --body B --acceptance A --kind K     作業中に見つけた別の作業を起票する (起票の係の相談では、下書きを作る)
+//       [--role R] [--priority N] [--touches a,b] [--depends 81,D1] [--requirements REQ-3,REQ-5] [--model M] [--effort E] [--extra T] [--reason T] [--project 名]
+//       [--overlap "触る所 #12 …" (何度でも)] [--source 番号|HB-番号] [--urgent 理由]   (この 3 つは起票の係だけ)
+//   node harbor.mjs propose --update D<n> [項目…]                           下書きを直す (起票の係だけ)
+//   node harbor.mjs propose --list                                         下書き (起票の係) か、自分のカードから起票したカードを読む
+import { Stop, mask, parse, refuse, list, number, cardArg, refOf } from "./_base.mjs";
+import { needToken, needConv, call } from "./_net.mjs";
+
+const PROPOSE_OPTS = ["title", "body", "acceptance", "kind", "role", "priority", "touches", "depends", "model", "effort", "extra", "reason", "source", "urgent", "project", "requirements", "update"];
+
+// 引数 → 窓口の本文。指定した項目だけを入れる。文は送る前に秘密らしい行を伏せる (触る所は道なので伏せず、窓口の検査に任せる)
+function proposeFields(opt, overlap) {
+  const f = {};
+  for (const k of ["title", "kind", "role", "model", "effort", "project"]) if (opt[k] !== undefined) f[k] = opt[k];
+  for (const k of ["body", "acceptance", "extra", "reason", "urgent"]) if (opt[k] !== undefined) f[k] = mask(opt[k]);
+  if (opt.touches !== undefined) f.touches = list(opt.touches).join("\n");
+  if (opt.depends !== undefined) f.depends = list(opt.depends);
+  if (opt.requirements !== undefined) f.requirements = list(opt.requirements).join(",");
+  if (opt.priority !== undefined) f.priority = number(opt.priority, "--priority");
+  if (opt.source !== undefined) f.source = cardArg(opt.source, "--source").n;
+  if (overlap.length) f.overlap = mask(overlap.join("\n"));
+  return f;
+}
+
+function printDrafts(items) {
+  if (!items.length) return console.log("harbor: まだありません");
+  const labels = [["project", "プロジェクト"], ["kind", "種類"], ["role", "役"], ["priority", "優先度"], ["touches", "触る所"], ["depends", "依存"], ["requirements", "要件"], ["model", "モデル"], ["effort", "思考の深さ"], ["source", "元のカード"], ["urgent", "急ぐ"], ["overlap", "重なり"], ["reason", "理由"], ["extra", "追加の頼み"], ["humanEdited", "人が直した項目"]];
+  const state = { Open: "開いている", Created: "カードにした", Discarded: "捨てた" };
+  for (const d of items) {
+    // 作業の印: 起票したカード (番号・題・状態だけ)
+    if (!/^D[0-9]+$/.test(d.ref)) { console.log(`${d.ref} ${d.title} (${d.state})`); continue; }
+    const lines = [`## ${d.ref} ${d.title} (${state[d.state] || d.state}${d.cardNumber ? ` ${d.cardRef ?? d.cardNumber}` : ""})`];
+    for (const [k, label] of labels) {
+      const v = Array.isArray(d[k]) ? d[k].join(", ") : d[k];
+      if (v !== null && v !== undefined && v !== "") lines.push(`- ${label}: ${String(v).replace(/\n/g, " / ")}`);
+    }
+    lines.push("### 本文", d.body, "### 終わりの条件", d.acceptance, "");
+    console.log(lines.join("\n"));
+  }
+}
+
+export async function cmdPropose(args) {
+  // --overlap は何度でも並べられる (parse は最後の 1 つだけを持つので、先に抜き出す)
+  const overlap = [], rest = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] !== "--overlap") { rest.push(args[i]); continue; }
+    if (i + 1 >= args.length) throw new Stop(2, "--overlap の値がありません");
+    overlap.push(args[++i]);
+  }
+  const { pos, opt } = parse(rest, PROPOSE_OPTS, ["list"]);
+  if (pos.length) throw new Stop(2, `知らない引数です: ${pos[0]}`);
+
+  if (opt.list) {
+    if (Object.keys(opt).length > 1 || overlap.length) throw new Stop(2, "--list は、ほかの引数と一緒に使えません");
+    const conv = needConv(), token = needToken();
+    const r = await call("GET", `/api/agent/propose?conversationId=${encodeURIComponent(conv)}`, undefined, token);
+    if (r.status !== 200) throw refuse(r.status, "読めません", r.data);
+    return printDrafts(r.data);
+  }
+
+  if (opt.update !== undefined) {
+    const m = /^[Dd]?([0-9]{1,6})$/.exec(opt.update);
+    if (!m) throw new Stop(2, "--update は下書きの番号です (例 D3)");
+    if (opt.project !== undefined) throw new Stop(2, "--project は --update で変えられません (出し直してください)");
+    const fields = proposeFields(opt, overlap);
+    if (!Object.keys(fields).length) throw new Stop(2, "直す項目がありません");
+    const conv = needConv(), token = needToken();
+    const r = await call("PATCH", `/api/agent/propose/${m[1]}`, { conversationId: conv, ...fields }, token);
+    if (r.status === 409) throw new Stop(4, `下書きを直せません: D${m[1]} が無いか、もうカードにした・捨てた下書きです`);
+    if (r.status !== 200) throw refuse(r.status, "下書きを直せません", r.data);
+    console.log(`harbor: 下書き D${m[1]} を直しました`);
+    if (r.data?.kept?.length) console.log(`  人が直した項目は変えていません: ${r.data.kept.join(", ")} (こちらの案は会話の流れに残しました。人に選んでもらってください)`);
+    return;
+  }
+
+  for (const k of ["title", "body", "acceptance", "kind"]) if (!opt[k]) throw new Stop(2, `--${k} が要ります`);
+  const fields = proposeFields(opt, overlap);
+  const conv = needConv(), token = needToken();
+  const r = await call("POST", "/api/agent/propose", { conversationId: conv, ...fields }, token);
+  if (r.status !== 201) throw refuse(r.status, "起票できません", r.data);
+  if (r.data?.draft) return console.log(`harbor: 下書き ${r.data.draft} を出しました (カードにするのは人です)`);
+  console.log(`harbor: 起票しました${r.data?.number ? ` (カード ${refOf(r.data)})` : ""}`);
+}
+
+export const usage = 'propose --title … --body … --acceptance … --kind … [--touches …] [--depends …] / propose --update D<n> … / propose --list';

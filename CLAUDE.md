@@ -58,6 +58,8 @@ Claude Code 向けの補足。プロジェクト共通のルールは [AGENTS.md
 
 harbor から頼まれた作業のセッションは、harbor の聞く口が入ったら、判断の問いを harbor に出す。それまでは今どおり (html-qa)。同意の要る操作 (push・削除・設定の変更など) は、これまでどおり html-qa の承認で聞く (利用者の決定: tsunagi の議題 harbor-approvals v1 の ask-place・approve-place、2026-12-10)。
 
+harbor の CLI とスキルは `.claude/skills/harbor/` (実体のフォルダ。ほかのスキルのような `ai-skills/` への symlink ではない。harbor 側の `cli/install.mjs` が写すもので、ここでは手で直さない。版を上げるときは `node <harbor>/cli/install.mjs .` で入れ直して PR にする)。harbor が開いたカードのセッションは `node .claude/skills/harbor/harbor.mjs show` / `report …` で使う。窓口とトークンは `.tmp/harbor/.client.json` (git に入らない)。
+
 <!-- html-qa:begin (html-qa が入れた欄。init・update・note で書き換わる。直すなら欄の外に書く) -->
 ## html-qa の決まり
 
