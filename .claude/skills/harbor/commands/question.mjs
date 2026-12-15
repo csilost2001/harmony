@@ -1,12 +1,12 @@
 // harbor.mjs のコマンド
 //   node harbor.mjs question reroute <番号|HB-番号> <問いの番号> --to human|coordinator|global --reason "<理由>"
-//   node harbor.mjs question answer <番号|HB-番号> --choice <番号> --reason "<理由>" [--question <問いの番号>]   まとめ役だけ。作業のセッションの選びの問いに人の代わりに答える (承認の問いは人だけ。カード 395)
+//   node harbor.mjs question answer <番号|HB-番号> --choice <番号> --reason "<理由>" [--question <問いの番号>]   窓口だけ。作業のセッションの選びの問いに人の代わりに答える (承認の問いは人だけ。カード 395)
 //   node harbor.mjs question withdraw <番号|HB-番号> <問いの番号> --reason …
 import { cutText, Stop, mask, parse, refuse, number, cardArg, refField, MAX_REASON } from "./_base.mjs";
 import { needToken, needConv, callOnce } from "./_net.mjs";
 import { runTool, cardFields, proxyField, refusedByScope, override } from "./_scope.mjs";
 
-// まとめ役が人の代わりに、作業のセッションが harbor に聞いた選びの問いに答える (カード 395)。承認の問いは人だけ
+// 窓口が人の代わりに、作業のセッションが harbor に聞いた選びの問いに答える (カード 395)。承認の問いは人だけ
 const ANSWER_USAGE = '使い方: harbor.mjs question answer <番号|HB-番号> --choice <番号> --reason "<理由>" [--question <問いの番号>]';
 // 断られたとき (番号が合わない・問いが 2 件以上) に、問いと選択肢を出す
 function questionText(d) {

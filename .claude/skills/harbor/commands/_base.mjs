@@ -63,7 +63,7 @@ export function sameRef(given, card) {
   if (given.ref && card.cardRef && given.ref !== card.cardRef) throw new Stop(4, `${given.ref} は、このプロジェクトのカードではありません (番号 ${given.n} のカードは ${card.cardRef})`);
 }
 
-// まとめ役の口に添える略号。合うかは server が照らす (ボードを読む口は作業の回か起票の係の会話だけで、まとめ役の会話は 404 になる・カード 440)
+// 窓口の口に添える略号。合うかは server が照らす (ボードを読む口は作業の回か起票の係の会話だけで、窓口の会話は 404 になる・カード 440)
 export const refField = (target) => (target.ref ? { cardRef: target.ref } : {});
 // 略号付きで「カードが無い」と断られたときは、指した呼び名を出す (ほかのプロジェクトの略号もここ)
 export const noCard = (what, target, r) => (target.ref && r.status === 404 && r.data?.code === "404-no-card" ? new Stop(4, `${what}: ${target.ref} が、このプロジェクトにありません`) : null);

@@ -69,7 +69,7 @@ export async function cmdCards(args) {
   const conv = needConv(), token = needToken();
   query.set("conversationId", conv);
   const r = await call("GET", `${route}?${query}`, undefined, token);
-  if (r.status === 404 && r.data?.code === "404-no-run") throw new Stop(4, `ボードを読めません: 動いている作業の回が見つかりません。窓口 (まとめ役) の会話なら、プロジェクトの設定の画面の宛名 (会話の ID) と、窓口の鍵を確かめてください (鍵が無いか古いときは、admin が「まとめ役の PC に置く」を押すと、次の実行で受け取ります)`);
+  if (r.status === 404 && r.data?.code === "404-no-run") throw new Stop(4, `ボードを読めません: 動いている作業の回が見つかりません。窓口 の会話なら、プロジェクトの設定の画面の宛名 (会話の ID) と、窓口の鍵を確かめてください (鍵が無いか古いときは、admin が「窓口の PC に置く」を押すと、次の実行で受け取ります)`);
   if (r.status !== 200) throw refuse(r.status, "ボードを読めません", r.data);
   if (shown) { sameRef(shown, r.data); return console.log(showText(r.data)); }
   if (opt.recent) return console.log(recentText(r.data));

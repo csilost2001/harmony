@@ -1,14 +1,14 @@
-// まとめ役の鍵の置き場の読み書き
+// 窓口の鍵の置き場の読み書き
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { Stop } from "./_base.mjs";
 
-// まとめ役の鍵 (カード 376・375・docs/handwritten/c376-coordinator-key.md)。読む順:
+// 窓口の鍵 (カード 376・375・docs/handwritten/c376-coordinator-key.md)。読む順:
 //   1. 環境の HARBOR_COORDINATOR_KEY か、HARBOR_COORDINATOR_KEY_FILE に書いたファイル (あれば、これだけを使う)
 //   2. 決まった置き場 ~/.config/harbor/coordinator-p<プロジェクト>-<会話の ID>.key (0600)。
 //      **自分の会話の ID (CLAUDE_CODE_SESSION_ID) が名前に入ったファイルだけ**を読む。別の会話のセッションには、鍵が自動では付かない
-// 置き場のファイルは、S8 の「まとめ役の PC に置く」のあと、まとめ役の口が断られたときに CLI が 1 回だけ受け取って書く
+// 置き場のファイルは、S8 の「窓口の PC に置く」のあと、窓口の口が断られたときに CLI が 1 回だけ受け取って書く
 export const coordinatorKeyFromEnv = () => !!(process.env.HARBOR_COORDINATOR_KEY || process.env.HARBOR_COORDINATOR_KEY_FILE);
 export const coordinatorKeyDir = () => path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "harbor");
 // 会話の ID は、ファイルの名前に入れられる字だけ (道を辿らせない)
