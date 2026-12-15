@@ -66,6 +66,7 @@
 //
 // PR 作成 / merge 判断時、AI orchestrator は本 script を必ず通過させる。
 
+import { devPorts } from "../lib/dev-ports.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync, copyFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -1011,8 +1012,10 @@ async function main() {
       const dir = resolve(REPO_ROOT, ".tmp", "e2e-workspaces");
       const say = (m) => { if (!opt.jsonOutput) console.log(m); };
       // 同じフォルダで、別の E2E が動いていることがある (dev server を使い回す設定なので、並行して動かせる)。そのワークスペースまで消さないよう、
-      // dev server (5173) か backend (5179) がまだ応答するなら、消さない。この実行が起動したサーバは、Playwright が終わるときに止めている
-      if (portInUse(5173) || portInUse(5179)) say("E2E の試験用のワークスペースは消していません (dev server か backend がまだ動いています。ほかの E2E が使っているかもしれません)。あとで npm run clean:tmp -- --apply で消せます");
+      // この作業フォルダの dev server (本体は 5173) か backend (本体は 5179) がまだ応答するなら、消さない。この実行が起動したサーバは、Playwright が終わるときに止めている
+      // (口は作業フォルダごと。#1703、scripts/lib/dev-ports.mjs)
+      const ports = devPorts({ cwd: REPO_ROOT });
+      if (portInUse(ports.frontend) || portInUse(ports.backend)) say("E2E の試験用のワークスペースは消していません (dev server か backend がまだ動いています。ほかの E2E が使っているかもしれません)。あとで npm run clean:tmp -- --apply で消せます");
       else {
         try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); say("E2E の試験用のワークスペース (.tmp/e2e-workspaces) を消しました"); }
         catch (e) { say(`E2E の試験用のワークスペースを消せませんでした (${e.message})。npm run clean:tmp -- --apply で消せます`); }

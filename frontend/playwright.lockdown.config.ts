@@ -3,9 +3,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 import { lockdownWorkspacePath } from "./e2e/helpers/workspaceFixture.ts";
+import { devPorts } from "../scripts/lib/dev-ports.mjs";
 
-const VITE_PORT = parseInt(process.env.VITE_PORT ?? "5183", 10);
-const MCP_PORT = parseInt(process.env.DESIGNER_MCP_PORT ?? "5189", 10);
+// 主の E2E の口と重ならない口。本体の作業ツリーは 5183 / 5189、linked worktree は道から決まる別の口 (#1703、scripts/lib/dev-ports.mjs)
+const LOCKDOWN_PORTS = devPorts({ cwd: path.dirname(fileURLToPath(import.meta.url)), env: {} });
+const VITE_PORT = parseInt(process.env.VITE_PORT ?? String(LOCKDOWN_PORTS.lockdownFrontend), 10);
+const MCP_PORT = parseInt(process.env.DESIGNER_MCP_PORT ?? String(LOCKDOWN_PORTS.lockdownBackend), 10);
 const BASE_URL = `http://localhost:${VITE_PORT}`;
 // #1359: workspaceFixture.ts:lockdownWorkspacePath() を経由することで、本 config と
 // lockdown-routing.spec.ts の path 構築を 1 つの helper に集約する。
@@ -47,19 +50,20 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `VITE_DESIGNER_MCP_PORT=${MCP_PORT} npm run dev -- --port ${VITE_PORT}`,
+      command: `VITE_DESIGNER_MCP_PORT=${MCP_PORT} npm run dev -- --port ${VITE_PORT} --strictPort`,
       url: BASE_URL,
       reuseExistingServer: true,
       timeout: 30000,
-      env: { VITE_DESIGNER_MCP_PORT: String(MCP_PORT) },
+      env: { VITE_PORT: String(VITE_PORT), VITE_DESIGNER_MCP_PORT: String(MCP_PORT) },
     },
     {
-      command: `cd ../backend && DESIGNER_MCP_PORT=${MCP_PORT} DESIGNER_DATA_DIR="${LOCKDOWN_WORKSPACE}" npm run dev`,
+      command: `cd ../backend && DESIGNER_MCP_PORT=${MCP_PORT} VITE_PORT=${VITE_PORT} DESIGNER_DATA_DIR="${LOCKDOWN_WORKSPACE}" npm run dev`,
       url: `http://localhost:${MCP_PORT}`,
       reuseExistingServer: true,
       timeout: 30000,
       env: {
         DESIGNER_MCP_PORT: String(MCP_PORT),
+        VITE_PORT: String(VITE_PORT),
         DESIGNER_DATA_DIR: LOCKDOWN_WORKSPACE,
       },
     },

@@ -1,31 +1,44 @@
 /**
  * scripts/kill-ports.mjs
  *
- * 5173 / 5179 を占有しているプロセスを強制終了する。
+ * この作業フォルダの frontend / backend の口を占有しているプロセスを強制終了する。
  * `npm run kill` (両方)、または `npm run restart:backend` / `npm run restart:frontend`
  * (片方のみ、#1400) の前置ステップとして使用。
  *
+ * 口は作業フォルダごとに決まる (#1703、scripts/lib/dev-ports.mjs)。本体の作業ツリーは 5173 / 5179、
+ * linked worktree (harbor のカードの作業フォルダ `.claude/worktrees/…` など) は道から決まる別の口。
+ *
  * 使い方:
- *   node scripts/kill-ports.mjs              # 5173 と 5179 両方
- *   node scripts/kill-ports.mjs --port 5179  # 5179 のみ (backend 再起動用)
- *   node scripts/kill-ports.mjs --port 5173  # 5173 のみ (frontend 再起動用)
+ *   node scripts/kill-ports.mjs                  # この作業フォルダの frontend と backend の口
+ *   node scripts/kill-ports.mjs --only backend   # backend の口だけ (backend 再起動用)
+ *   node scripts/kill-ports.mjs --only frontend  # frontend の口だけ (frontend 再起動用)
+ *   node scripts/kill-ports.mjs --port 5179      # 口を直に指定
  *
  * 止めるのは、その口で待ち受けている (LISTEN) プロセスだけ。口に接続しているだけの
  * プロセス (MCP で backend につないだ Claude Code・ブラウザなど) は止めない。
- * 待ち受けていても、作業の場所 (cwd) がこのリポジトリ (worktree を含む) の外のものは
- * 止めずに知らせる (同じ PC の別の複製の backend を巻き込まない)。
+ * 待ち受けていても、作業の場所 (cwd) がこの作業フォルダの外のものは止めずに知らせる
+ * (同じ PC の別の複製・ほかの worktree の backend を巻き込まない)。本体の作業ツリーの下に置いた
+ * worktree (`.claude/worktrees/…`・`.tmp/worktrees/…`) の中も「外」として扱う (ほかの回の E2E を止めない)。
  */
 
 import { execSync } from "node:child_process";
 import { readlinkSync } from "node:fs";
-import path from "node:path";
+import { belongsToTree, devPorts, nestedWorkTrees } from "./lib/dev-ports.mjs";
 
-const DEFAULT_PORTS = [5173, 5179];
+const DEV = devPorts();
 
 function parsePorts() {
   const argv = process.argv.slice(2);
+  const only = argv.indexOf("--only");
+  if (only !== -1) {
+    const which = argv[only + 1];
+    if (which === "backend") return [DEV.backend];
+    if (which === "frontend") return [DEV.frontend];
+    console.error(`\x1b[31m[kill-ports]\x1b[0m 無効な --only 値: ${which} (backend か frontend)`);
+    process.exit(1);
+  }
   const idx = argv.findIndex((a) => a === "--port");
-  if (idx === -1) return DEFAULT_PORTS;
+  if (idx === -1) return [DEV.frontend, DEV.backend];
   const value = argv[idx + 1];
   const port = Number(value);
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
@@ -36,20 +49,10 @@ function parsePorts() {
 }
 
 const PORTS = parsePorts();
-const selfPids = new Set([process.pid, process.ppid].filter(Boolean));
-const repoRoot = process.cwd();
+// この作業フォルダの根 (本体の作業ツリー、または linked worktree)。見つからなければ cwd
+const treeRoot = DEV.root ?? process.cwd();
 
-// worktree (.tmp/worktrees/<name>) から流しても、本体の作業ツリーの backend を止められるよう、
-// 待ち受けの判定は「共通の .git を持つ作業ツリー」を境にする
-function mainRepoRoot() {
-  try {
-    const common = execSync("git rev-parse --path-format=absolute --git-common-dir", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-    return common ? path.dirname(common) : repoRoot;
-  } catch {
-    return repoRoot;
-  }
-}
-const listenerRoot = mainRepoRoot();
+const otherTrees = nestedWorkTrees(treeRoot);
 
 function execText(command) {
   try {
@@ -74,15 +77,26 @@ function readProcessTable() {
     .filter(Boolean);
 }
 
-function cwdIsUnderRepo(pid, root = repoRoot) {
+/** プロセスの作業の場所が、この作業フォルダの中か (下に置いたほかの worktree の中は除く) */
+function cwdIsUnderRepo(pid) {
   try {
-    const cwd = readlinkSync(`/proc/${pid}/cwd`);
-    const relative = path.relative(root, cwd);
-    return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+    return belongsToTree(treeRoot, readlinkSync(`/proc/${pid}/cwd`), otherTrees);
   } catch {
     return false;
   }
 }
+
+// 自分と、自分を呼んだ親たち (npm・シェル)。シェルのコマンド文に "tsx watch src/index.ts" が入っていても、呼び出し元を止めない
+const selfPids = (() => {
+  const parents = new Map(readProcessTable().map((p) => [p.pid, p.ppid]));
+  const pids = new Set([process.pid]);
+  let pid = process.ppid;
+  while (pid && pid > 1 && !pids.has(pid)) {
+    pids.add(pid);
+    pid = parents.get(pid);
+  }
+  return pids;
+})();
 
 function descendantsOf(seedPids, processes) {
   const all = new Set(seedPids);
@@ -124,12 +138,12 @@ function collectPortPids(port) {
     .filter(Boolean)
     .map((pid) => Number(pid))
     .filter((pid) => Number.isInteger(pid) && !selfPids.has(pid));
-  const outside = listening.filter((pid) => !cwdIsUnderRepo(pid, listenerRoot));
+  const outside = listening.filter((pid) => !cwdIsUnderRepo(pid));
   if (outside.length > 0) {
     skippedOutside = true;
     const commands = new Map(readProcessTable().map((p) => [p.pid, p.command]));
     for (const pid of outside) {
-      console.log(`\x1b[33m[kill-ports]\x1b[0m Port ${port} は、このリポジトリの外のプロセスが使っているので止めません (PID ${pid}: ${commands.get(pid) ?? "?"})`);
+      console.log(`\x1b[33m[kill-ports]\x1b[0m Port ${port} は、この作業フォルダの外のプロセスが使っているので止めません (PID ${pid}: ${commands.get(pid) ?? "?"})`);
     }
   }
   return listening.filter((pid) => !outside.includes(pid));
@@ -177,10 +191,10 @@ for (const port of PORTS) {
   }
 }
 
-// backend が TypeScript error 等で listen 前に壊れている場合、5179 は空でも
+// backend が TypeScript error 等で listen 前に壊れている場合、backend の口は空でも
 // tsx watch / codex app-server だけが残ることがある。restart:backend が確実に
-// 復旧できるよう、backend kill 時は関連プロセスも掃除する。
-if (PORTS.includes(5179)) {
+// 復旧できるよう、backend kill 時は関連プロセスも掃除する (この作業フォルダの中のものだけ)。
+if (PORTS.includes(DEV.backend)) {
   const backendPids = collectBackendProcessPids();
   if (killPids(backendPids, "backend 関連プロセス")) {
     killed = true;

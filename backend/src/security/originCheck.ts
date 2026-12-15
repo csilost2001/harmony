@@ -27,7 +27,16 @@ const ALLOWED_ORIGINS = new Set([
   // localhost に閉じた dev/test 用 port のため allowlist に追加する。
   "http://localhost:5183",
   "http://127.0.0.1:5183",
+  // #1703: 作業フォルダごとの口 (linked worktree の E2E・npm run backend) では、frontend の口を VITE_PORT で渡す
+  // (scripts/lib/dev-ports.mjs)。localhost に閉じた開発・試験用の口
+  ...frontendPortOrigins(process.env.VITE_PORT),
 ]);
+
+function frontendPortOrigins(value: string | undefined): string[] {
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return [];
+  return [`http://localhost:${port}`, `http://127.0.0.1:${port}`];
+}
 
 // ホスト名のみで DNS rebinding を防ぐ (ポートは問わない)。
 // 外部 DNS が localhost や 127.0.0.1 を名前解決することは通常できないため、
