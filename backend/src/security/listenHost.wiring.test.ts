@@ -8,7 +8,9 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 const PORT = vi.hoisted(() => {
-  const port = 6400 + Math.floor(Math.random() * 300);
+  // fetch (undici) が断る番号 (6566・6665〜6669・6679・6697 など。fetch の仕様の bad port) を避ける。
+  // 前の 6400〜6699 は、2% ほどの確率で当たって「fetch failed: bad port」で落ちていた
+  const port = 6700 + Math.floor(Math.random() * 300);
   process.env.DESIGNER_MCP_PORT = String(port);
   return port;
 });
