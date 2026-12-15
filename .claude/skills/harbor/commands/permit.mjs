@@ -4,9 +4,10 @@
 import { cutText, Stop, mask, parse, refuse } from "./_base.mjs";
 import { needToken, needConv, callOnce } from "./_net.mjs";
 import { readSets, NOT_WINDOW_NOR_GLOBAL } from "./settings.mjs";
+import { EXPLAIN_NAMES, readExplain } from "./_explain.mjs";
 
 // 人に押してもらう「許可の依頼」(カード HB-546・docs/handwritten/c546-permit.md)。出しただけでは効かない。人が許可すると harbor が実行し、結果が受け箱に届く
-const PERMIT_USAGE = '使い方: harbor.mjs permit ask --project <略号> --set 名前=値 [--set …] [--set-file 名前=ファイル] --reason "<理由>" [--effect "<すぐ起きること>"] [--card <番号|HB-番号>] [--expires <分>] [--atomic] / permit ask --kind limit-open --until <HH:MM|ISO> --reason … / permit ask --kind boost --max <数> --until <HH:MM|ISO> --reason … / permit ask --kind window-key|global-key --reason … (鍵を失った窓口・全体も出せる) / permit ask (--global | --project <略号>) --action "<何をするか>" --scope "<範囲>" --change "<何が変わるか>" --benefit "<よくなること>" --risk "<危なさ>" --undo "<戻し方>" [--guarded] (設定以外の操作の承認) / permit show <番号> --scope "<これから実行する範囲>" [--use] / permit result <番号> --done|--failed --summary "<結果>" / permit list / permit withdraw <番号>';
+const PERMIT_USAGE = '使い方: harbor.mjs permit ask --project <略号> --set 名前=値 [--set …] [--set-file 名前=ファイル] --change "<何が変わるか>" --benefit "<よくなること>" --risk "<危なさ>" --undo "<戻し方>" [--reason "<理由>"] [--effect "<すぐ起きること>"] [--card <番号|HB-番号>] [--expires <分>] [--atomic] / permit ask --kind limit-open --until <HH:MM|ISO> --reason … / permit ask --kind boost --max <数> --until <HH:MM|ISO> --reason … / permit ask --kind window-key|global-key --reason … (鍵を失った窓口・全体も出せる) / permit ask (--global | --project <略号>) --action "<何をするか>" --scope "<範囲>" --change "<何が変わるか>" --benefit "<よくなること>" --risk "<危なさ>" --undo "<戻し方>" [--guarded] (設定以外の操作の承認) / permit show <番号> --scope "<これから実行する範囲>" [--use] / permit result <番号> --done|--failed --summary "<結果>" / permit list / permit withdraw <番号>';
 const PERMIT_STATES = { Pending: "待ち", Applying: "実行中", Allowed: "許可済み", Partial: "一部を許可", Denied: "やめた", Expired: "期限切れ", Withdrawn: "取り下げ", Failed: "実行に失敗", Undone: "元に戻した" };
 const permitRow = (row) => `  ${row.no}. ${row.needsReauth ? "[本人確認] " : ""}${row.label}: ${JSON.stringify(row.from)} → ${JSON.stringify(row.to)}`;
 function refusePermit(r, what) {
@@ -80,16 +81,17 @@ export async function cmdPermit(args) {
     console.log(`harbor: 許可の依頼 #${kr.data.id} を出しました (${ko.kind === "window-key" ? "窓口の鍵" : "全体の鍵"})。admin が許可すると、受け取りの窓が 10 分開きます。許可の知らせが届いたら、次の操作で鍵を受け取ります`);
     return;
   }
-  const { pos, opt } = parse(others, ["project", "reason", "effect", "card", "expires", "kind", "until", "max", "action", "scope", "change", "benefit", "risk", "undo"], ["atomic", "global", "guarded"]);
+  const { pos, opt } = parse(others, ["project", "reason", "effect", "card", "expires", "kind", "until", "max", "action", "scope", ...EXPLAIN_NAMES], ["atomic", "global", "guarded"]);
   // 設定以外の操作の承認 (HB-608)。harbor は実行しない。許可されたら、頼んだ会話が実行して permit result で書き戻す
   if (opt.action !== undefined) {
     if (pos.length || count || opt.kind || opt.until !== undefined || opt.max !== undefined || (!opt.project && !opt.global) || (opt.project && opt.global)) throw new Stop(2, PERMIT_USAGE);
-    for (const [k, label] of [["scope", "範囲 (ブランチと先頭の commit・コンテナの名前など)"], ["change", "何が変わるか"], ["benefit", "よくなること"], ["risk", "危なさ"], ["undo", "戻し方"]]) if (!String(opt[k] ?? "").trim()) throw new Stop(2, `--${k} (${label}) が要ります。人に見え、許可の頁に出ます`);
+    if (!String(opt.scope ?? "").trim()) throw new Stop(2, "--scope (範囲 (ブランチと先頭の commit・コンテナの名前など)) が要ります。人に見え、許可の頁に出ます");
+    const explain = readExplain(opt);
     if (opt.expires !== undefined && !/^\d{1,6}$/.test(String(opt.expires))) throw new Stop(2, "--expires は分の数です");
     const part = (k, max) => cutText(mask(String(opt[k]).trim()), max);
     const ar = await callOnce("POST", "/api/agent/permits", {
       conversationId: needConv(), kind: "action", ...(opt.project ? { project: opt.project } : {}),
-      action: part("action", 200), scope: part("scope", 400), change: part("change", 300), benefit: part("benefit", 300), risk: part("risk", 300), undo: part("undo", 300),
+      action: part("action", 200), scope: part("scope", 400), ...explain,
       ...(opt.reason ? { reason: cutText(mask(String(opt.reason)), 500) } : {}), ...(opt.guarded ? { guarded: true } : {}),
       ...(opt.card ? { card: String(opt.card) } : {}), ...(opt.expires !== undefined ? { expiresInMin: Number(opt.expires) } : {}),
     }, needToken());
@@ -103,10 +105,12 @@ export async function cmdPermit(args) {
   if (pos.length || (timed ? count || !opt.until || (opt.kind === "boost") !== (opt.max !== undefined) : !opt.project || !count || opt.until !== undefined || opt.max !== undefined)) throw new Stop(2, PERMIT_USAGE);
   if (opt.max !== undefined && !/^\d{1,2}$/.test(String(opt.max))) throw new Stop(2, "--max は数です");
   const reason = String(opt.reason ?? "").trim();
-  if (!reason) throw new Stop(2, "--reason (そうしてほしい理由) が要ります。人に見え、経過に残ります");
+  // 設定の依頼は説明の 4 つが要る (HB-604。理由は省ける)。期限つきの 2 つは理由だけ
+  const explain = timed ? {} : readExplain(opt);
+  if (timed && !reason) throw new Stop(2, "--reason (そうしてほしい理由) が要ります。人に見え、経過に残ります");
   if (opt.expires !== undefined && !/^\d{1,6}$/.test(String(opt.expires))) throw new Stop(2, "--expires は分の数です");
   const body = {
-    conversationId: needConv(), kind: opt.kind ?? "setting", ...(timed ? { until: String(opt.until), ...(opt.max !== undefined ? { max: Number(opt.max) } : {}) } : { project: opt.project, changes }), reason: cutText(mask(reason), 500),
+    conversationId: needConv(), kind: opt.kind ?? "setting", ...(timed ? { until: String(opt.until), ...(opt.max !== undefined ? { max: Number(opt.max) } : {}) } : { project: opt.project, changes }), ...explain, ...(reason ? { reason: cutText(mask(reason), 500) } : {}),
     ...(opt.effect ? { effect: cutText(mask(String(opt.effect)), 200) } : {}),
     ...(opt.card ? { card: String(opt.card) } : {}),
     ...(opt.expires !== undefined ? { expiresInMin: Number(opt.expires) } : {}),
@@ -119,4 +123,4 @@ export async function cmdPermit(args) {
   if ((r.data.rows ?? []).some((x) => x.needsReauth)) console.log("harbor: [本人確認] の項目は、今はこの口では許可できません (外して許可されます)。急ぐなら harbor settings propose で出してください");
 }
 
-export const usage = 'permit ask (--global | --project <略号>) --action … --scope … --change … --benefit … --risk … --undo … / permit show <番号> --scope … [--use] / permit result <番号> --done|--failed --summary … / permit ask --project <略号> --set 名前=値 … --reason … / permit ask --kind limit-open|boost --until <時刻> [--max <数>] --reason … / permit list / permit withdraw <番号>';
+export const usage = 'permit ask (--global | --project <略号>) --action … --scope … --change … --benefit … --risk … --undo … / permit show <番号> --scope … [--use] / permit result <番号> --done|--failed --summary … / permit ask --project <略号> --set 名前=値 … --change … --benefit … --risk … --undo … / permit ask --kind limit-open|boost --until <時刻> [--max <数>] --reason … / permit list / permit withdraw <番号>';
