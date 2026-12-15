@@ -43,13 +43,19 @@ RUN npm install -g npm@latest
 # Claude Code の PreToolUse (Bash) のフック `rtk hook claude` が呼ぶので、無いとフックが毎回失敗する
 # (フックと ~/.claude の設定はホストに残る。本体はコンテナを作り直すと消えるので、ここで入れる)。
 # 公式のリリースの musl 版を落とし、sha256 を固定の値で確かめてから置く (checksums.txt の値と同じ。
-# 版を上げるときは、RTK_VERSION と RTK_SHA256 を一緒に変える)
+# 版を上げるときは、RTK_VERSION と 2 つの RTK_SHA256_* を一緒に変える)
 ARG RTK_VERSION=1.3.0
-ARG RTK_SHA256=cdef84131115926a1a9c42aa4ec24cdadfac430d757f90424d3c07876aa83163
+ARG RTK_SHA256_X86_64=cdef84131115926a1a9c42aa4ec24cdadfac430d757f90424d3c07876aa83163
+ARG RTK_SHA256_AARCH64=82c3f2e3e60dc11f7e2c55656ca262fd52108ebe521f5cd3cae90c6a17691dc9
 RUN set -eu \
+  && case "$(dpkg --print-architecture)" in \
+       amd64) target=x86_64; sha="${RTK_SHA256_X86_64}" ;; \
+       arm64) target=aarch64; sha="${RTK_SHA256_AARCH64}" ;; \
+       *) echo "rtk: 対応していない機械の種類: $(dpkg --print-architecture)" >&2; exit 1 ;; \
+     esac \
   && tmp="$(mktemp -d)" \
-  && curl -fsSL -o "$tmp/rtk.tar.gz" "https://github.com/rtk-ai/rtk/releases/download/v${RTK_VERSION}/rtk-x86_64-unknown-linux-musl.tar.gz" \
-  && echo "${RTK_SHA256}  $tmp/rtk.tar.gz" | sha256sum -c - \
+  && curl -fsSL -o "$tmp/rtk.tar.gz" "https://github.com/rtk-ai/rtk/releases/download/v${RTK_VERSION}/rtk-${target}-unknown-linux-musl.tar.gz" \
+  && echo "${sha}  $tmp/rtk.tar.gz" | sha256sum -c - \
   && tar -xzf "$tmp/rtk.tar.gz" -C "$tmp" rtk \
   && install -m 0755 "$tmp/rtk" /usr/local/bin/rtk \
   && rm -rf "$tmp" \
