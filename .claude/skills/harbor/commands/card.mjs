@@ -2,12 +2,12 @@
 //   node harbor.mjs card hold <番号> [--until <時刻> | --release] --reason "<理由>"   窓口だけ。既定の流れの上書き (期限つき・カード HB-501)
 //   node harbor.mjs card move --force <番号> <状態> --reason "<理由>"        窓口だけ。表の外の 5 つの先 (対応待ち・レビュー待ち・止まった・起票・完了) へ (HB-502)
 //   全体のオーケストレーター (全体の鍵・docs/orchestrator-override.md の 5 章): card move・edit・note・hold・queue・question answer・question reroute に --as-proxy を付けると、窓口の代理で動かす (窓口がいないときと、窓口宛ての問いが 15 分答えられていないカードだけ)。相手のプロジェクトは呼び名 (HB-12) で指す
-//   node harbor.mjs card move <番号> <状態> --reason "<理由>"                まとめ役だけ。人の代わりにカードを動かす (止まった → 対応待ち・確認待ち → 完了など。カード 364)
+//   node harbor.mjs card move <番号> <状態> --reason "<理由>"                窓口だけ。人の代わりにカードを動かす (止まった → 対応待ち・確認待ち → 完了など。カード 364)
 //       状態は Ready・Done・Withdrawn・Draft などか、日本語の名前 (対応待ち・完了・取り下げ・起票…)。経過に「人の代わり」の印が残る
 //
-//   node harbor.mjs card new --title T --body B --acceptance A [--kind K] [--priority 1-3] [--touches a,b] [--depends HB-n,HB-m] [--requirements REQ-3,REQ-5] [--model M --effort E --reason "<理由>"] [--project <略号>]   まとめ役だけ。対応待ちのカードを起票する (カード 371)。--project は起票先。ほかのプロジェクトを指せるのは全体のオーケストレーターの会話だけ (起票だけ。カード 413)
-//   node harbor.mjs card edit <番号> [--touches a,b] [--append-body 文] [--priority 1-3] [--depends HB-n,HB-m] [--undepend HB-n] [--model M] [--effort E] [--reason "<理由>"] [--signoff required]   まとめ役だけ。作業中でないカード (起票・対応待ち・判断待ち・止まった) を直す。--touches "" は触る所を消す。--depends は依存に足し、--undepend は外す。--model "" / --effort "" は役の既定に戻す。モデル・深さを指定するときは --reason が要る (カード 444)
-//   node harbor.mjs card note <番号|HB-番号> "<文>"                          まとめ役だけ。カードに補足を足す (2000 文字まで)。作業中のカードにも書け、担当のセッションに届く (カード 434)
+//   node harbor.mjs card new --title T --body B --acceptance A [--kind K] [--priority 1-3] [--touches a,b] [--depends HB-n,HB-m] [--requirements REQ-3,REQ-5] [--model M --effort E --reason "<理由>"] [--project <略号>]   窓口だけ。対応待ちのカードを起票する (カード 371)。--project は起票先。ほかのプロジェクトを指せるのは全体のオーケストレーターの会話だけ (起票だけ。カード 413)
+//   node harbor.mjs card edit <番号> [--touches a,b] [--append-body 文] [--priority 1-3] [--depends HB-n,HB-m] [--undepend HB-n] [--model M] [--effort E] [--reason "<理由>"] [--signoff required]   窓口だけ。作業中でないカード (起票・対応待ち・判断待ち・止まった) を直す。--touches "" は触る所を消す。--depends は依存に足し、--undepend は外す。--model "" / --effort "" は役の既定に戻す。モデル・深さを指定するときは --reason が要る (カード 444)
+//   node harbor.mjs card note <番号|HB-番号> "<文>"                          窓口だけ。カードに補足を足す (2000 文字まで)。作業中のカードにも書け、担当のセッションに届く (カード 434)
 import { cutText, Stop, mask, parse, refuse, list, cardArg, refOf, refField, noCard, STATES, stateName, MAX_REASON } from "./_base.mjs";
 import { needToken, needConv, callOnce } from "./_net.mjs";
 import { gitTry } from "./_git.mjs";
@@ -47,7 +47,7 @@ function modelArgs(opt, allowEmpty) {
   return f;
 }
 
-// まとめ役が人の代わりに、対応待ちのカードを起票する (カード 371)
+// 窓口が人の代わりに、対応待ちのカードを起票する (カード 371)
 export async function cmdCardNew(args) {
   const { pos, opt } = parse(args, ["title", "body", "acceptance", "kind", "priority", "touches", "depends", "project", "model", "effort", "reason", "requirements"]);
   if (pos.length) throw new Stop(2, CARD_USAGE);
@@ -73,7 +73,7 @@ export async function cmdCardNew(args) {
   throw refuse(r.status, "起票できません", r.data);
 }
 
-// まとめ役が人の代わりに、作業中でないカードの触る所・本文 (追記)・優先度を直す (カード 371)
+// 窓口が人の代わりに、作業中でないカードの触る所・本文 (追記)・優先度を直す (カード 371)
 export async function cmdCardEdit(args) {
   const { pos, opt } = parse(args, ["touches", "append-body", "priority", "model", "effort", "reason", "signoff", "depends", "undepend"], ["as-proxy"]);
   if (pos.length !== 1) throw new Stop(2, CARD_USAGE);
@@ -107,7 +107,7 @@ export async function cmdCardEdit(args) {
   throw noCard("カードを直せません", target, r) ?? refuse(r.status, "カードを直せません", r.data);
 }
 
-// まとめ役が人の代わりに、カードに補足を足す (カード 434)。作業中なら担当のセッションに届く
+// 窓口が人の代わりに、カードに補足を足す (カード 434)。作業中なら担当のセッションに届く
 const MAX_NOTE = 2000;
 export async function cmdCardNote(args) {
   const { pos, opt } = parse(args, [], ["as-proxy"]);

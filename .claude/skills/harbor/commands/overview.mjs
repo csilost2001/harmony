@@ -1,5 +1,5 @@
 // harbor.mjs のコマンド
-//   node harbor.mjs overview   全体のオーケストレーターの会話だけ。使用量・同時の数・プロジェクトごとの状態ごとの枚数・届かない窓口を読む (読むだけ。カード 405)
+//   node harbor.mjs overview   全体のオーケストレーターの会話だけ。使用量・同時実行数・プロジェクトごとの状態ごとの枚数・届かない窓口を読む (読むだけ。カード 405)
 import { Stop, parse, refuse, stateName } from "./_base.mjs";
 import { needToken, needConv, callOnce } from "./_net.mjs";
 
@@ -19,7 +19,7 @@ export async function cmdOverview(args) {
   const lines = ["## 使用量"];
   for (const a of accounts) lines.push(`- 契約 ${a.name}: ${use(a)} (${at(a.readAt)})`);
   for (const n of runners) lines.push(`- PC ${n.name}: ${use(n)} (${at(n.usageReadAt)})・回 ${n.active}/${n.maxSessions}・見え方 ${n.visibility}${n.enabled ? "" : "・切"}`);
-  lines.push("", "## 同時の数", `- 全体: ${concurrency.active}/${concurrency.global}`, "", "## プロジェクト");
+  lines.push("", "## 同時実行数", `- 全体: ${concurrency.active}/${concurrency.global}`, "", "## プロジェクト");
   for (const p of projects) {
     const states = Object.entries(p.states).map(([k, n]) => `${stateName(k)} ${n}`).join("・") || "カードなし";
     lines.push(`- ${p.cardKey} ${p.name}${p.enabled ? "" : " (切)"}: 回 ${p.active}/${p.maxSessions}・${states}`);

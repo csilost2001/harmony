@@ -1,8 +1,8 @@
-// まとめ役 (窓口・全体) の口で共通に使うもの: 断りの文・代理・期限・上書きと回の道具の口
+// 窓口 (窓口・全体) の口で共通に使うもの: 断りの文・代理・期限・上書きと回の道具の口
 import { cutText, Stop, refuse, cardArg, MAX_REASON } from "./_base.mjs";
 import { needToken, needConv, callOnce } from "./_net.mjs";
 
-export const NOT_COORDINATOR = "この会話は、プロジェクトのまとめ役として登録されていません (登録と鍵の発行は、プロジェクトの設定の画面で admin がする)。まとめ役の鍵が無いか古いときは、設定の画面で admin が「まとめ役の PC に置く」を押すと、10 分のうちの次の card 操作で置き場に受け取ります。トークンのプロジェクトも確かめてください";
+export const NOT_COORDINATOR = "この会話は、プロジェクトの窓口として登録されていません (登録と鍵を渡すのは、プロジェクトの設定の画面で admin がする)。窓口の鍵が無いか古いときは、設定の画面で admin が「窓口の PC に置く」を押すと、10 分のうちの次の card 操作で置き場に受け取ります。トークンのプロジェクトも確かめてください";
 
 // 断られたときは null (undo が、この道具の記録でないと分かる 404)
 export async function runTool(op, opt, fields, what, orNull = false) {

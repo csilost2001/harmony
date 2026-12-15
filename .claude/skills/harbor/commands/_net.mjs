@@ -74,10 +74,10 @@ async function pickupCoordinatorKey(token, conv) {
   const r = await send("POST", "/api/agent/coordinator-key", { conversationId: conv }, token, null, { netFail: true });
   if (r.status !== 200 || typeof r.data?.key !== "string" || !r.data.key || !Number.isInteger(r.data?.projectId)) return null;
   const f = writeCoordinatorKey(r.data.projectId, conv, r.data.key);
-  process.stderr.write(`harbor: まとめ役の鍵を受け取り、${f} に置きました\n`);
+  process.stderr.write(`harbor: 窓口の鍵を受け取り、${f} に置きました\n`);
   return r.data.key;
 }
-const isCoordinatorRoute = (method, route) => method === "POST" && /^\/api\/agent\/(inbox|settings-proposals|trace|overrides|run-tools|verify|assumptions\/\d+\/(verdict|answered)|cards(\/\d+\/(move|edit|answer|note))?|explain|permits(\/mine|\/\d+\/withdraw)?)$/.test(route);
+const isCoordinatorRoute = (method, route) => method === "POST" && /^\/api\/agent\/(inbox|settings-proposals|trace|overrides|run-tools|verify|assumptions\/\d+\/(verdict|answered)|cards(\/\d+\/(move|edit|answer|note))?|explain|usage-stats|permits(\/mine|\/\d+\/(withdraw|show|result))?)$/.test(route);
 
 // ボードを読む口 (cards・cards --show・--recent・--requests)。作業の回の会話はこれまでどおりで、窓口の会話は自分の鍵を添えると読める (カード 443)
 const isBoardRead = (method, route) => method === "GET" && /^\/api\/agent\/(cards(\/(recent|\d+))?|requests)\?/.test(route);
@@ -122,7 +122,7 @@ export async function callOnce(method, route, body, token, opts = {}) {
 }
 
 // server が求める最小の版より、この写しが古ければ、1 回だけ stderr に知らせる (止めない)。
-// 応答を読むたびに見るので、まとめ役の口の 404 でも、断りの文より先に出る
+// 応答を読むたびに見るので、窓口の口の 404 でも、断りの文より先に出る
 let skewTold = false;
 function warnIfStale(res) {
   const min = Number(res.headers.get("x-harbor-min-cli"));
@@ -142,7 +142,7 @@ async function send(method, route, body, token, coordKey, { netFail = false } = 
         ...(token ? { authorization: `Bearer ${token}` } : {}),
         // harbor がセッションを開くときに渡した、この回だけの鍵。同じ PC の別の回の会話の ID を使っても、鍵が無ければ通らない
         ...(process.env.HARBOR_RUN_KEY ? { "x-harbor-run-key": process.env.HARBOR_RUN_KEY } : {}),
-        // まとめ役の専用の鍵 (カード 376)。まとめ役の口 (card move・new・edit・note・question answer・settings propose・inbox) と、ボードを読む口 (カード 443) だけに付ける
+        // 窓口の専用の鍵 (カード 376)。窓口の口 (card move・new・edit・note・question answer・settings propose・inbox) と、ボードを読む口 (カード 443) だけに付ける
         ...(coordKey ? { "x-harbor-coordinator-key": coordKey } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
