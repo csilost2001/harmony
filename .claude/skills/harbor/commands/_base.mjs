@@ -32,6 +32,8 @@ export function refuse(status, what, data) {
   if (status === 403 && data?.code === "403-chat") return new Stop(4, `${what}: 起票の係の相談では使えません (使えるのは propose と cards だけです)`);
   if (status === 403 && data?.code === "403-chat-role") return new Stop(4, `${what}: この相談を始めた人が、今は writer 以上ではありません (役が変わったばかりなら、harbor の画面を開き直してください)`);
   if (status === 404 && data?.code === "404-no-card") return new Stop(4, `${what}: その番号のカードがこのプロジェクトにありません`);
+  // 契約の終わった顧客のプロジェクトにカードを作ろうとした (カード HB-675)
+  if (status === 422 && data?.code === "422-contract-ended") return new Stop(4, `${what}: ${data.message}`);
   // 400 は、どの項目が直す所かを出す (値は窓口が返さない)
   const fields = status === 400 && data?.fieldErrors ? Object.entries(data.fieldErrors).map(([k, v]) => `  ${k}: ${v}`) : [];
   if (fields.length) return new Stop(4, [`${what}: 入力が正しくありません`, ...fields].join("\n"));

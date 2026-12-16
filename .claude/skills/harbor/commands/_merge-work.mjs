@@ -154,6 +154,20 @@ export const sentWord = (p) => (p.hasOrigin ? "送りました" : "進めまし�
 // 入ったカードの報告の文。「<統合のブランチ> (<7 文字>)」は、上げ直し (処理フロー merge-redeploy) が確かめ済みの版を照らす合図。
 // 伏せるのは行ごとなので、ブランチの名前だけを先に伏せる (名前に token などがあっても、版が消えない)
 export const mergedSummary = (branch, integration, sha, sent) => `${mask(branch)} を ${integration} (${sha.slice(0, 7)}) に入れて、${sent}`;
+// 途中で殺された取り込み (run stop・会話の停止など) は、下の finally を通らず一時の作業場所が残る (HB-673)。
+// 鍵を取った直後に、持ち主のプロセスが居ないものを消す。名前の終わりは pid。係の会話の作業場所 (harbor-merge-c番号) は当たらない
+const LEFTOVER = /^harbor-(?:merge|main|verify)-(?:\d+-)?(\d+)$/;
+export function sweepLeftovers(root) {
+  const parent = `${path.basename(root)}-wt`;
+  for (const line of (gitTry(root, "worktree", "list", "--porcelain") || "").split("\n")) {
+    if (!line.startsWith("worktree ")) continue;
+    const dir = line.slice("worktree ".length);
+    const m = LEFTOVER.exec(path.basename(dir));
+    if (!m || path.basename(path.dirname(dir)) !== parent || pidAlive(Number(m[1]))) continue;
+    // --force を 2 回: 作りかけで止まった作業場所 (locked) も消す
+    if (gitTry(root, "worktree", "remove", "--force", "--force", dir) !== null) console.log(`harbor: 途中で止まった取り込みの作業場所を消しました (${path.basename(dir)})`);
+  }
+}
 export const worktreeOf = (root, m) => path.join(path.dirname(root), `${path.basename(root)}-wt`, `harbor-merge-${m.number}-${process.pid}`);
 
 // 調べのカードは、成果がコミットに無いことがある (カード 433)。ブランチが無いか、統合のブランチに無いコミットが無ければ、
