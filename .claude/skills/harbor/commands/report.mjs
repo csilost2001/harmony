@@ -6,9 +6,10 @@
 //   node harbor.mjs report ask --to coordinator --question …   窓口に聞く (窓口が 15 分答えなければ、harbor が人に回す)
 //   node harbor.mjs report ask --to global --question …   全体のオーケストレーターに聞く (答えが 15 分無ければ、harbor が人に回す)
 //   node harbor.mjs report ask --approve --scope "<何を・どのブランチ・先頭のコミット>" --question "<なぜ要るか>"   承認を harbor に聞く (選択肢は harbor が決める)
+//   node harbor.mjs report withdraw <問いの番号> --reason "<理由>"   自分のカードの開いている問い (判断・承認) を取り下げる (カード 671)
 //   (門番が止めた命令なら --command "<命令の全文>" を付ける。承認されると harbor がその命令を 1 回だけ通す許しを書く)
 import fs from "node:fs";
-import { MAX_SUMMARY, MAX_SCOPE, cutText, Stop, mask, parse, refuse, number } from "./_base.mjs";
+import { MAX_SUMMARY, MAX_SCOPE, MAX_REASON, cutText, Stop, mask, parse, refuse, number } from "./_base.mjs";
 import { needToken, needConv, call } from "./_net.mjs";
 
 const REPORT_KINDS = ["done", "blocked", "resumed", "progress", "assumption", "reuse_yes", "reuse_no"];
@@ -86,8 +87,23 @@ export async function cmdAskApprove(opt, choices) {
   console.log(`harbor: 承認の問い ${r.data?.questionId ?? ""} を出しました (範囲: ${scope})。カードは判断待ちになります。人の答えは harbor からこの会話へ届くので、それまで何もせずに待ってください。「進めてよい」が届いたら、操作の直前に approval use --scope で同じ範囲を渡してください${body.command ? "。門番が止めた命令は、そのあと同じ場所で文字どおり同じ命令を 1 回だけ (2 時間まで) 通せます" : ""}`);
 }
 
+// 自分の出した問い (判断・承認) を理由つきで取り下げる (カード 671)。許可の画面では「取り下げ」になり、押せない
+const WITHDRAW_USAGE = '使い方: harbor.mjs report withdraw <問いの番号> --reason "<理由>"';
+export async function cmdReportWithdraw(args) {
+  const { pos, opt } = parse(args, ["reason"]);
+  if (pos.length !== 1) throw new Stop(2, WITHDRAW_USAGE);
+  const questionId = number(pos[0], "問いの番号");
+  const reason = String(opt.reason ?? "").trim();
+  if (!reason) throw new Stop(2, "--reason (取り下げるわけ) が要ります。経過に残ります");
+  const body = { conversationId: needConv(), questionId, reason: cutText(mask(reason), MAX_REASON) };
+  const r = await call("POST", "/api/agent/ask/withdraw", body, needToken());
+  if (r.status !== 200) throw refuse(r.status, "取り下げられません", r.data);
+  console.log(`harbor: 問い ${questionId} を取り下げました (許可の画面では押せなくなります)。出し直すなら report ask を使ってください`);
+}
+
 export async function cmdReport(args) {
   if (args[0] === "ask") return cmdAsk(args.slice(1));
+  if (args[0] === "withdraw") return cmdReportWithdraw(args.slice(1));
   const { pos, opt } = parse(args, ["summary", "topic", "design"]);
   const kind = pos[0];
   if (!REPORT_KINDS.includes(kind)) throw new Stop(2, `報告の種類は ${REPORT_KINDS.join(" / ")} / ask のどれかです`);
@@ -107,4 +123,4 @@ export async function cmdReport(args) {
   console.log(`harbor: 報告を受け取りました (${kind})。次の指示があるまで、何もせずに待ってください`);
 }
 
-export const usage = 'report <done|blocked|resumed|progress|assumption|reuse_yes|reuse_no> --summary … | report ask --question … [--choice …]… [--recommend 番号] [--to coordinator|global|human] | report ask --approve --scope … [--command …] --question …';
+export const usage = 'report <done|blocked|resumed|progress|assumption|reuse_yes|reuse_no> --summary … | report ask --question … [--choice …]… [--recommend 番号] [--to coordinator|global|human] | report ask --approve --scope … [--command …] --question … | report withdraw <問いの番号> --reason …';

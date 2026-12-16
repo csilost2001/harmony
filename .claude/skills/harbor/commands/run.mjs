@@ -11,10 +11,13 @@ export async function cmdRun(args) {
   if ((sub !== "stop" && sub !== "reopen") || pos.length !== 1 || (sub === "stop" ? opt.fresh || opt.until !== undefined : opt["keep-state"])) throw new Stop(2, RUN_USAGE);
   if (sub === "stop") {
     const d = await runTool("stop", opt, { ...cardFields(pos[0]), keepState: Boolean(opt["keep-state"]) }, "run stop できません");
-    return console.log(`harbor: 上書き #${d.id}: ${d.cardRef} の会話を閉じました (${opt["keep-state"] ? "判断待ちのまま。答えが付けば同じ会話で開き直します" : "対応待ちへ戻しました"}。開き直すのは run reopen)`);
+    console.log(`harbor: 上書き #${d.id}: ${d.cardRef} の会話を閉じました (${opt["keep-state"] ? "判断待ちのまま。答えが付けば同じ会話で開き直します" : "対応待ちへ戻しました"}。開き直すのは run reopen)`);
+    if (d.note) console.log(`harbor: ${d.note}`);
+    return;
   }
   const d = await runTool("reopen", opt, { ...cardFields(pos[0]), fresh: Boolean(opt.fresh) }, "run reopen できません");
   console.log(`harbor: 上書き #${d.id}: ${d.cardRef} を${opt.fresh ? "新しい" : "同じ"}会話で開き直します (空きが無ければ順の頭で待ちます)`);
+  if (d.note) console.log(`harbor: ${d.note}`);
 }
 
 export const usage = 'run stop <番号> [--keep-state] --reason … / run reopen <番号> [--fresh] --reason …';

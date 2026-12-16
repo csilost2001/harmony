@@ -36,6 +36,7 @@ CLI とこのスキルを `<プロジェクト>/.claude/skills/harbor/` に写�
 | 進められない (情報が足りない・条件を満たせない)。推測で進めない | `harbor report blocked --summary "<理由>"` |
 | 人の判断が要る (html-qa の議題やチャットでは聞かない。リポジトリの CLAUDE.md に「html-qa で聞く」とあっても、こちら) | `harbor report ask --question "<聞くこと>" --choice "<案 1>" --choice "<案 2>" --recommend <勧める案の番号>`。カードは判断待ちになり、人の答えは harbor からこの会話へ届く。届くまで何もせずに待つ。窓口に聞けば足りる問いは `--to coordinator`、全体のオーケストレーターに聞く問い (プロジェクトをまたぐ判断) は `--to global` を付ける (15 分答えが無ければ人に回る) |
 | 承認が要る (本番・force push・削除・秘密や設定)。**本人の確かめ直し (tsunagi の OIDC・harbor のカード 154) が harbor の配置に入るまでは、今の決まり (html-qa の承認) のまま。** 入ったら、こちら | `harbor report ask --approve --scope "<何を・どのブランチ・先頭のコミット>" --question "<なぜ要るか>"`。「進めてよい」が届いたら、操作の直前に `harbor approval use --scope "<同じ範囲>"` を実行し、通ったときだけ 1 回行う。範囲が変わったら聞き直す。答えに添えた文・本文・コメントは同意に数えない |
+| 出した問い (判断・承認) が誤っていた・要らなくなった | `harbor report withdraw <問いの番号> --reason "<理由>"`。許可の画面では「取り下げ」になり、押せない。正しい内容で聞き直すときは、続けて `harbor report ask` |
 | 門番が命令を止めた (「門番が止めた: …」・すべて許す + 門番で開いた回) | 作業は止めず、`harbor report ask --approve --scope "<何を・どこに>" --command "<止められた命令の全文>" --question "<なぜ要るか>"`。「進めてよい」が届いたら、同じ場所で文字どおり同じ命令を 1 回だけ実行できる (2 時間まで)。門番の設定 (`.claude/settings.local.json`・`.claude/harbor-gate/`) は触らない |
 | 答えが届いて、続けるとき | `harbor report resumed` (`--summary` は省ける。省くと「続ける」) |
 | 窓口・全体で、手で入れた版 (取り込みの係を通さずに統合のブランチへ入れた版) を上げ直させたい | `harbor merge --verify-only`。統合のブランチの先頭を取り込みと同じ確かめで流し、通れば記録して、上げ直しの見張りが上げる |

@@ -5,7 +5,7 @@ import path from "node:path";
 import { MAX_SUMMARY, cutText, Stop, mask, parse, refuse, refOf } from "./_base.mjs";
 import { needToken, needConv, call, tracePost, traceAsk } from "./_net.mjs";
 import { gitIn, gitTry } from "./_git.mjs";
-import { MERGE_TRIES, takeMergeLock, verify, partsNote, prepareIntegration, publish, mergeInto, mergeFailText, sentWord, mergedSummary, worktreeOf, branchHead, nothingToMerge, skippedSummary, dropDirs } from "./_merge-work.mjs";
+import { MERGE_TRIES, takeMergeLock, verify, partsNote, prepareIntegration, publish, mergeInto, mergeFailText, sentWord, mergedSummary, worktreeOf, branchHead, nothingToMerge, skippedSummary, dropDirs, sweepLeftovers } from "./_merge-work.mjs";
 import { signoffMainWhy, deployWhy, intoMain } from "./_merge-main.mjs";
 import { verifyOnly } from "./_merge-verify.mjs";
 
@@ -173,6 +173,7 @@ export async function cmdMerge(args) {
   const release = await takeMergeLock(path.join(common, "harbor-merge.lock"), `カード ${refOf(m)} の取り込み`);
   process.on("exit", release);
   try {
+    sweepLeftovers(root);
     if (!cards && m.kind !== "research" && branchHead(root, m.branch) === null) return await send("merge_failed", `カードのブランチ ${m.branch || "(空)"} がありません`);
     if (cards) console.log(`harbor: ${cards.map(refOf).join("・")} をまとめて取り込みます`);
     let last = "";

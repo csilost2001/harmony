@@ -3,7 +3,7 @@ import path from "node:path";
 import { Stop, mask, refuse } from "./_base.mjs";
 import { needToken, needConv, callOnce } from "./_net.mjs";
 import { gitIn, gitTry } from "./_git.mjs";
-import { takeMergeLock, verify, prepareIntegration, dropDirs } from "./_merge-work.mjs";
+import { takeMergeLock, verify, prepareIntegration, dropDirs, sweepLeftovers } from "./_merge-work.mjs";
 
 // ---- 手で入れた版の確かめ (カード HB-497・docs/flow-dead-ends.md A6)。取り込みの係の代わりに窓口・全体が、統合のブランチの先頭を
 // 取り込みと同じ確かめで流し、通ったら「確かめが通った」記録を残す (見張りはそれで上げ直す)。何も commit・送らない
@@ -26,6 +26,7 @@ export async function verifyOnly(pos) {
   process.on("exit", release);
   let tmp = null, traceDir = null;
   try {
+    sweepLeftovers(root);
     const p = prepareIntegration(root, { integration: m.integration, base: m.integration });
     if (p.blocked) throw new Stop(4, p.blocked);
     const sha = p.remote || p.before;
