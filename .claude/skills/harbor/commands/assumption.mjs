@@ -42,7 +42,7 @@ export async function cmdAssumption(args) {
 }
 
 function conditionReach({ done, delivered }) {
-  if (done) return "担当はもう done しています (条件が作業に入っていないかもしれません)";
+  if (done) return "担当はもう done しています (レビューが始まる前なら harbor が作業に戻します。始まっていれば、条件が入ったかを差分で確かめてください)";
   return delivered ? "条件は作業中の担当に届けました" : "条件はまだ担当に届いていません (見直しが試し直し、次に開くセッションの頼みにも入ります)";
 }
 
