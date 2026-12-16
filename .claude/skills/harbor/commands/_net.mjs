@@ -131,7 +131,22 @@ function warnIfStale(res) {
   process.stderr.write(`harbor: CLI の写しが古いです (この写しの版 ${CLI_VERSION}・harbor が求める版 ${min})。harbor のリポジトリで \`node cli/install.mjs <このプロジェクトのフォルダ>\` を実行して入れ直してください (harbor 自身なら \`node cli/install.mjs .\`)\n`);
 }
 
-async function send(method, route, body, token, coordKey, { netFail = false } = {}) {
+// harbor は起動の突き合わせの間、書き込みを 503 で断る (HB-686。処理していないので、送り直してよい)。
+// 突き合わせ (約 2 分) より長く、10 秒おきに 5 分まで送り直す (HARBOR_BUSY_MS・HARBOR_BUSY_MAX_MS で試験向けに短くできる)
+async function send(method, route, body, token, coordKey, opts = {}) {
+  const interval = Number(process.env.HARBOR_BUSY_MS || 10_000);
+  const until = Date.now() + Number(process.env.HARBOR_BUSY_MAX_MS || 300_000);
+  let told = false;
+  for (;;) {
+    const r = await sendOnce(method, route, body, token, coordKey, opts);
+    if (r.status !== 503 || Date.now() + interval > until) return r;
+    if (!told) process.stderr.write("harbor: サーバが起動中で受けられません (503)。受けるまで送り直します (最長 5 分。止まったら、同じ命令をもう一度)\n");
+    told = true;
+    await new Promise((ok) => setTimeout(ok, interval));
+  }
+}
+
+async function sendOnce(method, route, body, token, coordKey, { netFail = false } = {}) {
   let res;
   try {
     res = await fetch(api() + route, {
