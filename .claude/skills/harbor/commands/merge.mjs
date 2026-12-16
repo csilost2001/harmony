@@ -3,7 +3,7 @@
 //   node harbor.mjs merge                                                  取り込みの担当だけ。レビューを通ったブランチを統合のブランチに入れ、確かめて送り (設定が入なら基のブランチへも)、harbor に報告する
 import path from "node:path";
 import { MAX_SUMMARY, cutText, Stop, mask, parse, refuse, refOf } from "./_base.mjs";
-import { needToken, needConv, call, tracePost } from "./_net.mjs";
+import { needToken, needConv, call, tracePost, traceAsk } from "./_net.mjs";
 import { gitIn, gitTry } from "./_git.mjs";
 import { MERGE_TRIES, takeMergeLock, verify, partsNote, prepareIntegration, publish, mergeInto, mergeFailText, sentWord, mergedSummary, worktreeOf, branchHead, nothingToMerge, skippedSummary, dropDirs } from "./_merge-work.mjs";
 import { signoffMainWhy, deployWhy, intoMain } from "./_merge-main.mjs";
@@ -155,7 +155,7 @@ export async function cmdMerge(args) {
     try {
       const { sendMerge } = await import("../trace.mjs");
       const late = new Promise((_, ng) => { timer = setTimeout(() => ng(new Error("時間切れ")), Number(process.env.HARBOR_TRACE_TIMEOUT_MS || 60_000)); });
-      await Promise.race([sendMerge({ ...info, post: tracePost(conv, token), branch: m.integration, merged: merged.map((c) => ({ number: c.number, ref: refOf(c) })) }), late]);
+      await Promise.race([sendMerge({ ...info, post: tracePost(conv, token), ask: traceAsk(token), branch: m.integration, merged: merged.map((c) => ({ number: c.number, ref: refOf(c) })) }), late]);
     } catch (e) {
       console.log(`harbor: 成果物と試験の結果を送れませんでした (${mask(String(e.message))})。取り込みはそのまま進めます (trace backfill で取り直せます)`);
     } finally {

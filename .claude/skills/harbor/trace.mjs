@@ -10,7 +10,13 @@ const gitTry = (dir, ...a) => { try { return git(dir, ...a); } catch { return nu
 // ---- 成果物と設計
 
 const CHANGE = { A: "add", D: "delete" };
-const designDir = () => (process.env.HARBOR_TRACE_DESIGN_DIR || "harmony").replace(/\/+$/, "");
+// 設計の置き場。プロジェクトの設定 trace.designDir が先 (カード 647)、無ければ環境の値、その次が harmony。
+// ask は harbor の窓口の応答を返す。404 はまだ口の無い harbor。ほかの失敗は投げる (違う置き場で集めない)
+export async function designDirOf(ask) {
+  const r = ask ? await ask() : null;
+  if (r && r.status !== 200 && r.status !== 404) throw new Error(`設定を読めません (窓口が ${r.status} を返しました)`);
+  return (r?.data?.designDir || process.env.HARBOR_TRACE_DESIGN_DIR || "harmony").replace(/\/+$/, "");
+}
 const str = (v) => (typeof v === "string" && v ? v : null);
 
 // 設計の定義の JSON から uuid・id・名前・種類を読む。定義でなければ null。uuid の無い定義は「name:名前」で同じものと見る
@@ -28,7 +34,7 @@ function designOf(file, json) {
 }
 
 // 取り込みの commit 1 つ分。commits はブランチの commit、files は取り込みで変わったファイル
-export function cardArtifacts(root, number, mergeSha) {
+export function cardArtifacts(root, number, mergeSha, designDir = "harmony") {
   const commits = (gitTry(root, "rev-list", "--max-count=500", `${mergeSha}^1..${mergeSha}^2`) || "").split("\n").filter(Boolean);
   const parts = git(root, "diff", "--name-status", "--no-renames", "-z", `${mergeSha}^1`, mergeSha).split("\0");
   // 足し + 消しの行の数 (署名の重要の判定・docs/human-signoff.md 2 章)。バイナリは 0
@@ -40,7 +46,7 @@ export function cardArtifacts(root, number, mergeSha) {
   for (let i = 0; i + 1 < parts.length; i += 2) {
     const change = CHANGE[parts[i]] || "modify", file = parts[i + 1];
     files.push({ path: file, change, lines: counts.get(file) ?? 0 });
-    if (!file.startsWith(`${designDir()}/`) || !file.endsWith(".json")) continue;
+    if (!file.startsWith(`${designDir}/`) || !file.endsWith(".json")) continue;
     const json = gitTry(root, "show", `${change === "delete" ? `${mergeSha}^1` : mergeSha}:${file}`);
     const d = json === null ? null : designOf(file, json);
     if (d) designs.push({ ...d, change });
@@ -155,11 +161,12 @@ export async function sendTrace(post, data) {
 
 // harbor merge が、送ったあとに呼ぶ。merged は送ったカード [{ number, ref }]。before..sha の取り込みの commit を読み、
 // junitDir (送った commit を確かめた回の結果だけ) を付けて送る
-export async function sendMerge({ post, root, merged, before, sha, branch, junitDir, junitBase }) {
+export async function sendMerge({ post, ask, root, merged, before, sha, branch, junitDir, junitBase }) {
+  const designDir = await designDirOf(ask);
   const log = git(root, "log", "--first-parent", "--format=%H%x1f%s", `${before}..${sha}`).split("\n").filter(Boolean).map((l) => l.split("\x1f"));
   const cards = merged.flatMap((c) => {
     const hit = log.find(([, subject]) => subject.startsWith(`統合: カード ${c.ref} `));
-    return hit ? [cardArtifacts(root, c.number, hit[0])] : [];
+    return hit ? [cardArtifacts(root, c.number, hit[0], designDir)] : [];
   });
   await sendTrace(post, { cards, tests: { sha, branch, source: "merge", cases: readJunit(junitDir, junitBase) } });
 }
@@ -169,11 +176,12 @@ export async function sendMerge({ post, root, merged, before, sha, branch, junit
 const SUBJECT = /^統合: カード (?:[A-Za-z][A-Za-z0-9]*-)?(\d+) /;
 
 // 前の取り込みの commit から、古い順に送る。返す値: 送ったカードの数
-export async function backfill({ post, root, ref }) {
+export async function backfill({ post, ask, root, ref }) {
+  const designDir = await designDirOf(ask);
   const merges = git(root, "log", "--merges", "--reverse", "--format=%H%x1f%s", ref, "--").split("\n").filter(Boolean)
     .flatMap((l) => { const [sha, subject] = l.split("\x1f"); const m = SUBJECT.exec(subject || ""); return m ? [[Number(m[1]), sha]] : []; });
   for (let i = 0; i < merges.length; i += 20) {
-    await sendTrace(post, { cards: merges.slice(i, i + 20).map(([number, sha]) => cardArtifacts(root, number, sha)) });
+    await sendTrace(post, { cards: merges.slice(i, i + 20).map(([number, sha]) => cardArtifacts(root, number, sha, designDir)) });
   }
   return merges.length;
 }

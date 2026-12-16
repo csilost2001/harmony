@@ -2,7 +2,7 @@
 //   node harbor.mjs trace backfill [--ref ブランチ] / trace tests <フォルダ> --sha <commit> [--source full]   前の取り込みの成果物・流した試験の JUnit を harbor に送る (取り込みの回か窓口の会話。カード 454)
 import fs from "node:fs";
 import { Stop, mask, parse } from "./_base.mjs";
-import { needToken, needConv, tracePost } from "./_net.mjs";
+import { needToken, needConv, tracePost, traceAsk } from "./_net.mjs";
 import { gitTry } from "./_git.mjs";
 
 const TRACE_USAGE = "使い方: harbor.mjs trace backfill [--ref ブランチ] | trace tests <JUnit のフォルダ> --sha <commit> [--source full|main|merge] [--branch ブランチ]";
@@ -19,7 +19,7 @@ export async function cmdTrace(args) {
   const trace = await import("../trace.mjs");
   try {
     if (sub === "backfill") {
-      const n = await trace.backfill({ post, root, ref: opt.ref || "HEAD" });
+      const n = await trace.backfill({ post, ask: traceAsk(needToken()), root, ref: opt.ref || "HEAD" });
       console.log(`harbor: ${n} 件の取り込みの成果物を送りました`);
       return;
     }

@@ -71,7 +71,12 @@ export async function cmdCards(args) {
   const r = await call("GET", `${route}?${query}`, undefined, token);
   if (r.status === 404 && r.data?.code === "404-no-run") throw new Stop(4, `ボードを読めません: 動いている作業の回が見つかりません。窓口 の会話なら、プロジェクトの設定の画面の宛名 (会話の ID) と、窓口の鍵を確かめてください (鍵が無いか古いときは、admin が「窓口の PC に置く」を押すと、次の実行で受け取ります)`);
   if (r.status !== 200) throw refuse(r.status, "ボードを読めません", r.data);
-  if (shown) { sameRef(shown, r.data); return console.log(showText(r.data)); }
+  if (shown) {
+    // 200 でも中身がカードでないとき (窓口の先が違うなど) は、黙って終わらず理由を出す
+    if (!r.data?.title) throw new Stop(4, `ボードを読めません: ${shown.ref ?? `番号 ${shown.n}`} のカードの中身が返りませんでした (窓口の先が harbor かを確かめてください)`);
+    sameRef(shown, r.data);
+    return console.log(showText(r.data));
+  }
   if (opt.recent) return console.log(recentText(r.data));
   if (opt.requests) return console.log(requestsText(r.data));
   const { cards, total } = r.data;

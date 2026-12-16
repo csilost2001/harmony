@@ -6,7 +6,7 @@
 //       状態は Ready・Done・Withdrawn・Draft などか、日本語の名前 (対応待ち・完了・取り下げ・起票…)。経過に「人の代わり」の印が残る
 //
 //   node harbor.mjs card new --title T --body B --acceptance A [--kind K] [--priority 1-3] [--touches a,b] [--depends HB-n,HB-m] [--requirements REQ-3,REQ-5] [--model M --effort E --reason "<理由>"] [--project <略号>]   窓口だけ。対応待ちのカードを起票する (カード 371)。--project は起票先。ほかのプロジェクトを指せるのは全体のオーケストレーターの会話だけ (起票だけ。カード 413)
-//   node harbor.mjs card edit <番号> [--touches a,b] [--append-body 文] [--priority 1-3] [--depends HB-n,HB-m] [--undepend HB-n] [--model M] [--effort E] [--reason "<理由>"] [--signoff required]   窓口だけ。作業中でないカード (起票・対応待ち・判断待ち・止まった) を直す。--touches "" は触る所を消す。--depends は依存に足し、--undepend は外す。--model "" / --effort "" は役の既定に戻す。モデル・深さを指定するときは --reason が要る (カード 444)
+//   node harbor.mjs card edit <番号> [--touches a,b | --add-touches a,b --remove-touches c] [--acceptance 文 | --append-acceptance 文] [--append-body 文] [--priority 1-3] [--depends HB-n,HB-m] [--undepend HB-n] [--model M] [--effort E] [--reason "<理由>"] [--signoff required]   窓口だけ。作業中でないカード (起票・対応待ち・判断待ち・止まった) を直す。--touches は一覧の全部の置き換え ("" は消す)。足す・外すは --add-touches・--remove-touches。消えた道は出力に出る。--acceptance (置き換え) は起票・対応待ちだけで、ほかは --append-acceptance (カード HB-639)。--depends は依存に足し、--undepend は外す。--model "" / --effort "" は役の既定に戻す。モデル・深さを指定するときは --reason が要る (カード 444)
 //   node harbor.mjs card retry <番号|HB-番号> [--model M] [--split] [--reason "<理由>"]   窓口だけ。レビューの往復の上限で止まったカードを 1 回で戻す。直っていない must を補足に並べ、往復をあと 1 回だけ許して対応待ちへ。--split は must を続きのカードに起票する (HB-635)。自動では使わない
 //   node harbor.mjs card note <番号|HB-番号> "<文>"                          窓口だけ。カードに補足を足す (2000 文字まで)。作業中のカードにも書け、担当のセッションに届く (カード 434)
 import { cutText, Stop, mask, parse, refuse, list, cardArg, refOf, refField, noCard, STATES, stateName, MAX_REASON } from "./_base.mjs";
@@ -20,7 +20,7 @@ function stateKey(v) {
   if (hit) return hit[0];
   throw new Stop(2, `知らない状態です: ${v} (${Object.entries(STATES).map(([k, n]) => `${k}=${n}`).join("・")})`);
 }
-const CARD_USAGE = "使い方: harbor.mjs card move <番号> <状態> --reason \"<理由>\" / card new --title … --body … --acceptance … [--kind …] [--priority 1-3] [--touches …] [--depends …] [--requirements …] [--model …] [--effort …] [--reason …] [--project <略号>] / card edit <番号> [--touches …] [--append-body …] [--priority 1-3] [--depends …] [--undepend …] [--model …] [--effort …] [--reason …] [--signoff required] / card note <番号> \"<文>\"";
+const CARD_USAGE = "使い方: harbor.mjs card move <番号> <状態> --reason \"<理由>\" / card new --title … --body … --acceptance … [--kind …] [--priority 1-3] [--touches …] [--depends …] [--requirements …] [--model …] [--effort …] [--reason …] [--project <略号>] / card edit <番号> [--touches … | --add-touches … --remove-touches …] [--acceptance … | --append-acceptance …] [--append-body …] [--priority 1-3] [--depends …] [--undepend …] [--model …] [--effort …] [--reason …] [--signoff required] / card note <番号> \"<文>\"";
 
 function priorityArg(v) {
   if (!/^[1-3]$/.test(v)) throw new Stop(2, "--priority は 1 (高)・2 (中)・3 (低) です");
@@ -74,16 +74,32 @@ export async function cmdCardNew(args) {
   throw refuse(r.status, "起票できません", r.data);
 }
 
-// 窓口が人の代わりに、作業中でないカードの触る所・本文 (追記)・優先度を直す (カード 371)
+// 触る所を直したときに、消えた道と、外すと指したのに無かった道を出す。古い harbor は removedTouches を返さない
+function printTouches(f, removed) {
+  if (!Array.isArray(removed)) return;
+  if (removed.length) console.log(`  触る所から消えた道: ${removed.join(", ")}`);
+  const absent = (f.removeTouches ?? "").split("\n").filter((p) => p && !removed.includes(p));
+  if (absent.length) console.log(`  外すと指したが、触る所に無かった道: ${absent.join(", ")}`);
+}
+
+// 窓口が人の代わりに、作業中でないカードの触る所・終わりの条件・本文 (追記)・優先度を直す (カード 371・HB-639)
 export async function cmdCardEdit(args) {
-  const { pos, opt } = parse(args, ["touches", "append-body", "priority", "model", "effort", "reason", "signoff", "depends", "undepend"], ["as-proxy"]);
+  const { pos, opt } = parse(args, ["touches", "add-touches", "remove-touches", "acceptance", "append-acceptance", "append-body", "priority", "model", "effort", "reason", "signoff", "depends", "undepend"], ["as-proxy"]);
   if (pos.length !== 1) throw new Stop(2, CARD_USAGE);
   const target = cardArg(pos[0], "カードの番号");
   const f = {};
   if (opt.touches !== undefined) f.touches = list(opt.touches).join("\n");
-  if (opt["append-body"] !== undefined) {
-    if (!opt["append-body"].trim()) throw new Stop(2, "--append-body が空です");
-    f.appendBody = mask(opt["append-body"]);
+  for (const [k, field] of [["add-touches", "addTouches"], ["remove-touches", "removeTouches"]]) {
+    if (opt[k] === undefined) continue;
+    if (opt.touches !== undefined) throw new Stop(2, `--touches (全部の置き換え) と --${k} は一緒に使えません`);
+    f[field] = list(opt[k]).join("\n");
+    if (!f[field]) throw new Stop(2, `--${k} が空です`);
+  }
+  if (opt.acceptance !== undefined && opt["append-acceptance"] !== undefined) throw new Stop(2, "--acceptance (置き換え) と --append-acceptance は一緒に使えません");
+  for (const [k, field] of [["append-body", "appendBody"], ["acceptance", "acceptance"], ["append-acceptance", "appendAcceptance"]]) {
+    if (opt[k] === undefined) continue;
+    if (!opt[k].trim()) throw new Stop(2, `--${k} が空です`);
+    f[field] = mask(opt[k]);
   }
   if (opt.priority !== undefined) f.priority = priorityArg(opt.priority);
   Object.assign(f, modelArgs(opt, true));
@@ -96,14 +112,21 @@ export async function cmdCardEdit(args) {
     f[k] = list(opt[k]).map((d) => cardArg(d, `--${k}`)).map((c) => c.ref ?? String(c.n));
     if (!f[k].length) throw new Stop(2, `--${k} が空です`);
   }
-  if (!Object.keys(f).length) throw new Stop(2, "直す項目 (--touches・--append-body・--priority・--model・--effort・--depends・--undepend・--signoff) が要ります");
+  if (!Object.keys(f).length) throw new Stop(2, "直す項目 (--touches・--add-touches・--remove-touches・--acceptance・--append-acceptance・--append-body・--priority・--model・--effort・--depends・--undepend・--signoff) が要ります");
   const conv = needConv(), token = needToken();
   const r = await callOnce("POST", `/api/agent/cards/${target.n}/edit`, { conversationId: conv, ...f, ...refField(target), ...proxyField(opt) }, token);
-  if (r.status === 200) return console.log(`harbor: カード ${r.data?.cardRef ?? target.n} を直しました (人の代わり・経過に残しました)`);
+  if (r.status === 200) {
+    console.log(`harbor: カード ${r.data?.cardRef ?? target.n} を直しました (人の代わり・経過に残しました)`);
+    printTouches(f, r.data?.removedTouches);
+    return;
+  }
   refusedByScope(r, "カードを直せません");
   if (r.status === 400 && r.data?.code === "400-body-too-long") throw new Stop(4, "カードを直せません: 追記すると本文が 20000 文字を越えます");
   if (r.status === 400 && r.data?.code === "400-no-depends") throw new Stop(4, "カードを直せません: --depends・--undepend に指したカードがこのプロジェクトにありません");
   if (r.status === 400 && r.data?.code === "DEPENDS_CYCLE") throw new Stop(4, "カードを直せません: 依存が輪になります (自分自身か、このカードに依存しているカードは指せません)");
+  if (r.status === 400 && r.data?.code === "400-acceptance-too-long") throw new Stop(4, "カードを直せません: 追記すると終わりの条件が 20000 文字を越えます");
+  if (r.status === 400 && r.data?.code === "400-touches-too-long") throw new Stop(4, "カードを直せません: 足すと触る所が 2000 文字を越えます");
+  if (r.status === 409 && r.data?.code === "409-started") throw new Stop(4, "カードを直せません: --acceptance (置き換え) は起票・対応待ちのカードだけです。--append-acceptance で足してください");
   if (r.status === 409) throw new Stop(4, `カードを直せません: ${r.data?.code === "409-mirror" ? "手動版の写しのカードです (読むだけ)" : r.data?.code === "409-busy" ? "作業中・レビュー中などのカードは直せません (直せるのは起票・対応待ち・判断待ち・止まった)" : "ほかの操作が先に動かしました。cards --show で読み直してください"}`);
   throw noCard("カードを直せません", target, r) ?? refuse(r.status, "カードを直せません", r.data);
 }
@@ -233,4 +256,4 @@ async function forceMove(target, to, reason, conv, token, proxy = {}) {
   console.log(`harbor: 上書き #${r.data.overrideId}: カード ${r.data.cardRef} を ${stateName(r.data.from)} → ${stateName(to)} に動かしました (--force・動いていた回は閉じました)${r.data.note ? `。${r.data.note}` : ""}`);
 }
 
-export const usage = 'card move [--force] <番号|HB-番号> <状態> --reason … | card new --title … --body … --acceptance … | card edit <番号|HB-番号> [--touches …] [--append-body …] [--priority 1-3] [--depends …] [--undepend …] [--signoff required] | card note <番号|HB-番号> "<文>" | card retry <番号|HB-番号> [--model …] [--split] | card hold <番号|HB-番号> [--until 時刻 | --release] --reason …';
+export const usage = 'card move [--force] <番号|HB-番号> <状態> --reason … | card new --title … --body … --acceptance … | card edit <番号|HB-番号> [--touches … | --add-touches … --remove-touches …] [--acceptance … | --append-acceptance …] [--append-body …] [--priority 1-3] [--depends …] [--undepend …] [--signoff required] | card note <番号|HB-番号> "<文>" | card retry <番号|HB-番号> [--model …] [--split] | card hold <番号|HB-番号> [--until 時刻 | --release] --reason …';
