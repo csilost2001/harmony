@@ -77,7 +77,7 @@ async function pickupCoordinatorKey(token, conv) {
   process.stderr.write(`harbor: 窓口の鍵を受け取り、${f} に置きました\n`);
   return r.data.key;
 }
-const isCoordinatorRoute = (method, route) => method === "POST" && /^\/api\/agent\/(inbox|settings-proposals|trace|overrides|run-tools|verify|assumptions\/\d+\/(verdict|answered)|cards(\/\d+\/(move|edit|answer|note))?|explain|usage-stats|permits(\/mine|\/\d+\/(withdraw|show|result))?)$/.test(route);
+const isCoordinatorRoute = (method, route) => method === "POST" && /^\/api\/agent\/(inbox|settings-proposals|trace|overrides|run-tools|verify|assumptions\/\d+\/(verdict|answered)|cards(\/\d+\/(move|edit|answer|note|retry))?|explain|usage-stats|permits(\/mine|\/\d+\/(withdraw|show|result))?)$/.test(route);
 
 // ボードを読む口 (cards・cards --show・--recent・--requests)。作業の回の会話はこれまでどおりで、窓口の会話は自分の鍵を添えると読める (カード 443)
 const isBoardRead = (method, route) => method === "GET" && /^\/api\/agent\/(cards(\/(recent|\d+))?|requests)\?/.test(route);
@@ -160,3 +160,5 @@ async function send(method, route, body, token, coordKey, { netFail = false } = 
 
 // ---- 追跡の回収 (カード 454・docs/traceability.md 3.3・3.4)
 export const tracePost = (conversationId, token) => (data) => call("POST", "/api/agent/trace", { conversationId, data }, token);
+// 回収の設定 (設計の置き場・カード 647)
+export const traceAsk = (token) => () => call("POST", "/api/agent/trace/setting", {}, token);
