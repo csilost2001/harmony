@@ -112,3 +112,7 @@ frontend/blob-report/
 # Marp presentation build artifacts
 docs/presentation/out/
 .claude/skills/harbor/node_modules/
+
+# harbor で添えた画像の置き場 (runner 0.26.0 から作業場所の直下)。runner が .git/info/exclude に
+# 足せない形のときにも、画像が commit に入らないための守り
+.harbor-attach/
