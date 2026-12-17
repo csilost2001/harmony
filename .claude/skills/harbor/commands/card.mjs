@@ -8,6 +8,7 @@
 //   node harbor.mjs card new --title T --body B --acceptance A [--kind K] [--priority 1-3] [--touches a,b] [--depends HB-n,HB-m] [--requirements REQ-3,REQ-5] [--model M --effort E --reason "<理由>"] [--project <略号>]   窓口だけ。対応待ちのカードを起票する (カード 371)。--project は起票先。ほかのプロジェクトを指せるのは全体のオーケストレーターの会話だけ (起票だけ。カード 413)
 //   node harbor.mjs card edit <番号> [--touches a,b | --add-touches a,b --remove-touches c] [--acceptance 文 | --append-acceptance 文] [--append-body 文] [--priority 1-3] [--depends HB-n,HB-m] [--undepend HB-n] [--model M] [--effort E] [--reason "<理由>"] [--signoff required]   窓口だけ。作業中でないカード (起票・対応待ち・判断待ち・止まった) を直す。--touches は一覧の全部の置き換え ("" は消す)。足す・外すは --add-touches・--remove-touches。消えた道は出力に出る。--acceptance (置き換え) は起票・対応待ちだけで、ほかは --append-acceptance (カード HB-639)。--depends は依存に足し、--undepend は外す。ほかのプロジェクトのカードは 略号-番号 (例 TG-49) で指せて、相手が完了になるまで回を起こさない (カード HB-718)。--model "" / --effort "" は役の既定に戻す。モデル・深さを指定するときは --reason が要る (カード 444)
 //   node harbor.mjs card retry <番号|HB-番号> [--model M] [--split] [--reason "<理由>"]   窓口だけ。レビューの往復の上限で止まったカードを 1 回で戻す。直っていない must を補足に並べ、往復をあと 1 回だけ許して対応待ちへ。--split は must を続きのカードに起票する (HB-635)。自動では使わない
+//   node harbor.mjs card link-pr <番号|HB-番号> --pr <PR の番号> --branch <ブランチ> [--url URL] [--as-proxy]   窓口・全体。回の無いカード (まとめ役が手で進めた) に PR と枝を結ぶ (HB-749)。結んだあと card move --force <番号> Done が、PR のマージの確かめで通る
 //   node harbor.mjs card note <番号|HB-番号> "<文>"                          窓口だけ。カードに補足を足す (2000 文字まで)。作業中のカードにも書け、担当のセッションに届く (カード 434)
 import { execFileSync } from "node:child_process";
 import { cutText, Stop, mask, parse, refuse, list, cardArg, refOf, refField, noCard, STATES, stateName, MAX_REASON } from "./_base.mjs";
@@ -190,6 +191,29 @@ export async function cmdCardHold(args) {
   console.log(`harbor: 上書き #${d.id}: ${d.cards} を ${overrideAt(d.expiresAt)} まで止めました (動いている会話は止めません。外すのは card hold --release)`);
 }
 
+// 回の無いカード (まとめ役が手で進めた) に、PR と枝を結ぶ (HB-749)。窓口は自分のプロジェクトのカード、全体は呼び名 (HM-314) で指したプロジェクトのカード
+export async function cmdCardLinkPr(args) {
+  const { pos, opt } = parse(args, ["pr", "branch", "url"], ["as-proxy"]);
+  if (pos.length !== 1) throw new Stop(2, "使い方: harbor.mjs card link-pr <番号|HB-番号> --pr <PR の番号> --branch <ブランチ> [--url URL]");
+  const target = cardArg(pos[0], "カードの番号");
+  const pr = String(opt.pr ?? "").replace(/^#/, "");
+  if (!/^[0-9]{1,10}$/.test(pr) || Number(pr) < 1) throw new Stop(2, "--pr は PR の番号です (例 1719)");
+  const branch = String(opt.branch ?? "").trim();
+  if (!branch) throw new Stop(2, "--branch (PR のブランチの名前) が要ります");
+  const conv = needConv(), token = needToken();
+  const body = { conversationId: conv, pr: Number(pr), branch, ...refField(target), ...proxyField(opt) };
+  if (opt.url) body.url = String(opt.url);
+  const r = await callOnce("POST", `/api/agent/cards/${target.n}/pr`, body, token);
+  if (r.status === 200) {
+    const state = r.data?.prState ? `PR の状態は ${r.data.prState}` : "PR の状態はまだ読めていません (harbor が見直しで読みます)";
+    return console.log(`harbor: カード ${r.data?.cardRef ?? target.n} に PR #${r.data?.pr ?? pr} とブランチ ${r.data?.branch ?? branch} を${r.data?.linked === false ? "結んであります" : "結びました"} (${state})。マージ済みなら card move --force ${r.data?.cardRef ?? target.n} Done --reason "…" で完了にできます`);
+  }
+  if (r.status === 404 && r.data?.code === "404-not-coordinator") throw new Stop(4, `PR を結べません: ${NOT_COORDINATOR}`);
+  refusedByScope(r, "PR を結べません");
+  if (r.data?.message && [400, 409].includes(r.status)) throw new Stop(4, `PR を結べません: ${r.data.message}`);
+  throw noCard("PR を結べません", target, r) ?? refuse(r.status, "PR を結べません", r.data);
+}
+
 export async function cmdCard(args) {
   const [sub, ...rest] = args;
   if (sub === "new") return cmdCardNew(rest);
@@ -197,6 +221,7 @@ export async function cmdCard(args) {
   if (sub === "note") return cmdCardNote(rest);
   if (sub === "retry") return cmdCardRetry(rest);
   if (sub === "hold") return cmdCardHold(rest);
+  if (sub === "link-pr") return cmdCardLinkPr(rest);
   if (sub !== "move") throw new Stop(2, CARD_USAGE);
   const { pos, opt } = parse(rest, ["reason"], ["force", "as-proxy"]);
   if (pos.length !== 2) throw new Stop(2, "使い方: harbor.mjs card move [--force] <番号> <状態> --reason \"<理由>\"");
