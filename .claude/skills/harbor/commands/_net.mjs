@@ -4,7 +4,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { CLI_VERSION } from "./_version.mjs";
 import { Stop } from "./_base.mjs";
-import { coordinatorKeyFromEnv, safeConv, coordinatorKey, writeCoordinatorKey } from "./_key.mjs";
+import { coordinatorKeyFromEnv, safeConv, coordinatorKey, writeCoordinatorKey, coordinatorKeyFile } from "./_key.mjs";
 
 export const DEFAULT_API = "http://127.0.0.1:18310";
 
@@ -68,14 +68,22 @@ export async function call(method, route, body, token) {
   }
 }
 
-// 受け取りの口 (POST /api/agent/coordinator-key)。S8 で窓が開いている間だけ、新しい鍵が返る。受け取れなければ null
-async function pickupCoordinatorKey(token, conv) {
-  if (!safeConv(conv)) return null;
+// 受け取りの口 (POST /api/agent/coordinator-key)。S8 か許可の依頼で窓が開いている間だけ、新しい鍵が返る (前の鍵は無効になる)。
+// 窓が無ければ 404 で、何も変わらない。受け取れなければ key は null (status は応答の番号。届かなければ 0)
+export async function pickupKey(token, conv) {
+  if (!safeConv(conv)) return { key: null, status: null };
   const r = await send("POST", "/api/agent/coordinator-key", { conversationId: conv }, token, null, { netFail: true });
-  if (r.status !== 200 || typeof r.data?.key !== "string" || !r.data.key || !Number.isInteger(r.data?.projectId)) return null;
+  if (r.status !== 200 || typeof r.data?.key !== "string" || !r.data.key || !Number.isInteger(r.data?.projectId)) return { key: null, status: r.status };
+  const replaced = fs.existsSync(coordinatorKeyFile(r.data.projectId, conv));
   const f = writeCoordinatorKey(r.data.projectId, conv, r.data.key);
-  process.stderr.write(`harbor: 窓口の鍵を受け取り、${f} に置きました\n`);
-  return r.data.key;
+  process.stderr.write(`harbor: 窓口の鍵を受け取り、${f} ${replaced ? "を置き換えました (前の鍵は無効)" : "に置きました"}\n`);
+  return { key: r.data.key, status: r.status };
+}
+const pickupCoordinatorKey = async (token, conv) => (await pickupKey(token, conv)).key;
+// permit list と inbox の前に呼ぶ (HB-732): 古い鍵がまだ通ると「断られたら受け取る」では受け取れないので、先に 1 回試す。
+// 鍵を環境で渡した形では受け取らない (置き場の鍵は使われず、渡した鍵が無効になる)
+export async function takeWaitingKey(token, conv) {
+  if (!coordinatorKeyFromEnv()) await pickupCoordinatorKey(token, conv);
 }
 const isCoordinatorRoute = (method, route) => method === "POST" && /^\/api\/agent\/(inbox|settings-proposals|trace|overrides|run-tools|verify|assumptions\/\d+\/(verdict|answered)|cards(\/\d+\/(move|edit|answer|note|retry))?|explain|usage-stats|permits(\/mine|\/\d+\/(withdraw|show|result))?)$/.test(route);
 

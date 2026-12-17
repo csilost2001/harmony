@@ -3,7 +3,7 @@
 //   node harbor.mjs inbox [--global] --wait   1 件届くまで待つ (SSE の合図・カード HB-606)。出して読んだ印を付ける。切れたらつなぎ直す
 //   node harbor.mjs inbox [--all]   窓口 だけ。自分のプロジェクトの「窓口への指示」の未読を読み、読んだ印を付ける。--all は読んだ分も含めた直近 50 件 (カード 404)
 import { Stop, parse, refuse } from "./_base.mjs";
-import { needToken, needConv, callOnce, api } from "./_net.mjs";
+import { needToken, needConv, callOnce, api, takeWaitingKey } from "./_net.mjs";
 import { coordinatorKey } from "./_key.mjs";
 import { NOT_COORDINATOR } from "./_scope.mjs";
 
@@ -15,6 +15,7 @@ export async function cmdInbox(args) {
   if (opt.wait && opt.all) throw new Stop(2, "--wait と --all は一緒に使えません");
   const conv = needConv(), token = needToken();
   const drain = async () => {
+    await takeWaitingKey(token, conv);
     const r = await callOnce("POST", "/api/agent/inbox", { conversationId: conv, ...(opt.all ? { all: true } : {}), ...(opt.global ? { global: true } : {}) }, token);
     if (r.status === 404 && r.data?.code === "404-not-coordinator") throw Object.assign(new Stop(4, `受け箱を読めません: ${NOT_COORDINATOR}`), { fatal: true });
     if (r.status !== 200) throw refuse(r.status, "受け箱を読めません", r.data);
