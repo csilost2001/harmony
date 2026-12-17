@@ -121,3 +121,6 @@ harbor の起動中 (503) は、命令が自分で送り直す (最長 5 分)。
 - 頼む: `harbor permit ask (--global | --project <略号>) --action "<何をするか>" --scope "<範囲 (ブランチと先頭の commit・コンテナの名前など)>" --change "<何が変わるか>" --benefit "<よくなること>" --risk "<危なさ>" --undo "<戻し方>"`。守りのもの (本番への反映・force push・ほかの人のブランチの削除・秘密や鍵・権限・公開の範囲の変更) は人がパスキーで確かめる
 - 許可・やめるの知らせは、受け箱に届く。許可されても、実行する前に `harbor permit show <番号> --scope "<これから実行する範囲>" --use` で、1 回だけ使えること (範囲が一致・本人確認つき・未使用) を確かめて閉じる。範囲が変わったら聞き直す
 - 実行したら `harbor permit result <番号> --done|--failed --summary "…"` で結果を書き戻す
+- **門番に止められた操作 (各アプリのまとめ役・HB-731)**: `permit ask` に `--guarded` を付け、`--scope` を**これから打つ命令の全文** (400 文字まで) にする。許可されたら、同じ命令を打ち直す。harbor の門番が自分で harbor に聞いて 1 回だけ通す (本人確認つき・未使用・許可から 2 時間まで。`--use` は打たない)。ほかのフックは `harbor permit use --scope "<命令の全文>" --use-key <tool_use_id>` (終了コード 0 = 通す・1 = 使える許可なし)
+- **まとめ役でない会話** (各アプリの作業の会話・人の開いた会話) は、許可の依頼を出せない。やりたい命令の全文と訳をまとめ役に送り (SendMessage)、まとめ役が依頼を出して実行する。harbor が開いた作業の回は、今まで通り `report ask --approve --command`
+- 手順の全文は harbor のリポジトリの `docs/requests/permit-for-apps.md`

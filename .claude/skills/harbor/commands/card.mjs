@@ -210,8 +210,18 @@ export async function cmdCard(args) {
   if (r.status === 200) return console.log(`harbor: カード ${r.data?.cardRef ?? n} を ${stateName(r.data?.from)} → ${stateName(to)} に動かしました (人の代わり・経過に残しました)`);
   refusedByScope(r, "カードを動かせません");
   if (r.status === 403 && r.data?.code === "403-not-human") throw new Stop(4, `カードを動かせません: ${stateName(to)} への動きは、人の契機の動きではありません (割り当て・報告・レビューの動きは harbor が起こす)`);
-  if (r.status === 409) throw new Stop(4, `カードを動かせません: ${r.data?.code === "409-mirror" ? "手動版の写しのカードです (読むだけ)" : "今の状態からは動かせないか、ほかの操作が先に動かしました。cards --show で読み直してください"}`);
+  if (r.status === 409) throw new Stop(4, `カードを動かせません: ${moveRefusal(r.data, to)}`);
   throw noCard("カードを動かせません", target, r) ?? refuse(r.status, "カードを動かせません", r.data);
+}
+
+// card move の 409 のわけ。表に無い動き・条件を満たさないときは server の文と --force の案内を出す (HB-712)
+const FORCE_TARGETS = ["Ready", "ReviewReady", "Stopped", "Draft", "Done"];
+function moveRefusal(data, to) {
+  if (data?.code === "409-mirror") return "手動版の写しのカードです (読むだけ)";
+  if ((data?.code === "INVALID_STATE_TRANSITION" || data?.code === "TRANSITION_GUARD_FAILED") && data.message) {
+    return `${data.message}${FORCE_TARGETS.includes(to) ? "。それでも動かすなら --force を使う (card move --force <番号> <状態> --reason \"<理由>\")" : ""}`;
+  }
+  return "今の状態からは動かせないか、ほかの操作が先に動かしました。cards --show で読み直してください";
 }
 
 /**

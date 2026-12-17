@@ -1,13 +1,15 @@
 // harbor.mjs のコマンド
 //   node harbor.mjs permit ask|list|withdraw|show|result …                  人に押してもらう許可の依頼 (窓口と全体。HB-546)
+//   permit use --scope …   門番 (フック) が、命令の全文と同じ範囲の許可を 1 回だけ使う (HB-731)
 //   permit ask --action …  設定以外の操作の承認 (HB-608)。permit show <番号> --scope … [--use] で同意として使えるかを確かめ、permit result <番号> --done|--failed --summary … で結果を書き戻す
+import { randomUUID } from "node:crypto";
 import { cutText, Stop, mask, parse, refuse } from "./_base.mjs";
 import { needToken, needConv, callOnce } from "./_net.mjs";
 import { readSets, NOT_WINDOW_NOR_GLOBAL } from "./settings.mjs";
 import { EXPLAIN_NAMES, readExplain } from "./_explain.mjs";
 
 // 人に押してもらう「許可の依頼」(カード HB-546・docs/handwritten/c546-permit.md)。出しただけでは効かない。人が許可すると harbor が実行し、結果が受け箱に届く
-const PERMIT_USAGE = '使い方: harbor.mjs permit ask --project <略号> --set 名前=値 [--set …] [--set-file 名前=ファイル] --change "<何が変わるか>" --benefit "<よくなること>" --risk "<危なさ>" --undo "<戻し方>" [--reason "<理由>"] [--effect "<すぐ起きること>"] [--card <番号|HB-番号>] [--expires <分>] [--atomic] / permit ask --kind limit-open --until <HH:MM|ISO> --reason … / permit ask --kind boost --max <数> --until <HH:MM|ISO> --reason … / permit ask --kind window-key|global-key --reason … (鍵を失った窓口・全体も出せる) / permit ask (--global | --project <略号>) --action "<何をするか>" --scope "<範囲>" --change "<何が変わるか>" --benefit "<よくなること>" --risk "<危なさ>" --undo "<戻し方>" [--guarded] (設定以外の操作の承認) / permit show <番号> --scope "<これから実行する範囲>" [--use] / permit result <番号> --done|--failed --summary "<結果>" / permit list / permit withdraw <番号>';
+const PERMIT_USAGE = '使い方: harbor.mjs permit ask --project <略号> --set 名前=値 [--set …] [--set-file 名前=ファイル] --change "<何が変わるか>" --benefit "<よくなること>" --risk "<危なさ>" --undo "<戻し方>" [--reason "<理由>"] [--effect "<すぐ起きること>"] [--card <番号|HB-番号>] [--expires <分>] [--atomic] / permit ask --kind limit-open --until <HH:MM|ISO> --reason … / permit ask --kind boost --max <数> --until <HH:MM|ISO> --reason … / permit ask --kind window-key|global-key --reason … (鍵を失った窓口・全体も出せる) / permit ask (--global | --project <略号>) --action "<何をするか>" --scope "<範囲>" --change "<何が変わるか>" --benefit "<よくなること>" --risk "<危なさ>" --undo "<戻し方>" [--guarded] (設定以外の操作の承認) / permit show <番号> --scope "<これから実行する範囲>" [--use] / permit result <番号> --done|--failed --summary "<結果>" / permit use --scope "<命令の全文>" [--use-key <id>] / permit list / permit withdraw <番号>';
 const PERMIT_STATES = { Pending: "待ち", Applying: "実行中", Allowed: "許可済み", Partial: "一部を許可", Denied: "やめた", Expired: "期限切れ", Withdrawn: "取り下げ", Failed: "実行に失敗", Undone: "元に戻した" };
 const permitRow = (row) => `  ${row.no}. ${row.needsReauth ? "[本人確認] " : ""}${row.label}: ${JSON.stringify(row.from)} → ${JSON.stringify(row.to)}`;
 function refusePermit(r, what) {
@@ -49,6 +51,24 @@ export async function cmdPermit(args) {
     if (opt.use) console.log("harbor: 許可を使いました (1 回限り。実行したら permit result で結果を書き戻してください)");
     if (!c.usable && !opt.use) throw new Stop(1, "同意として使えません");
     return;
+  }
+  // 門番 (フック) 向け: これから打つ命令と範囲が同じ許可を 1 回だけ使う (HB-731)。使えれば終了コード 0、無ければ 1
+  if (sub === "use") {
+    const { pos, opt } = parse(rest, ["scope", "use-key"]);
+    const scope = String(opt.scope ?? "").trim();
+    if (pos.length || !scope) throw new Stop(2, "使い方: harbor.mjs permit use --scope \"<これから打つ命令の全文>\" [--use-key <フックの tool_use_id>]");
+    const list = await callOnce("POST", "/api/agent/permits/mine", { conversationId: needConv() }, needToken());
+    if (list.status !== 200) throw refusePermit(list, "依頼を読めません");
+    const found = list.data.permits.filter((p) => p.action?.scope === scope && ["Allowed", "Partial"].includes(p.state));
+    const gateKey = String(opt["use-key"] ?? randomUUID());
+    const why = [];
+    for (const p of found.slice(0, 5)) {
+      const r = await callOnce("POST", `/api/agent/permits/${p.id}/show`, { conversationId: needConv(), scope, use: true, gateKey }, needToken());
+      if (r.status === 200) return console.log(`harbor: 許可 #${p.id} を使いました (実行したら permit result ${p.id} --done|--failed --summary "…")`);
+      if (r.status !== 409) throw refusePermit(r, "許可を使えません");
+      why.push(`#${p.id}: ${(r.data?.consent ?? r.data?.details?.consent)?.reasons?.join("・") ?? r.data?.message ?? "使えません"}`);
+    }
+    throw new Stop(1, `使える許可がありません${why.length ? ` (${why.join(" / ")})` : " (範囲が命令の全文と同じ、許可された依頼が無い)"}`);
   }
   if (sub === "result") {
     const { pos, opt } = parse(rest, ["summary"], ["done", "failed"]);
@@ -123,4 +143,4 @@ export async function cmdPermit(args) {
   if ((r.data.rows ?? []).some((x) => x.needsReauth)) console.log("harbor: [本人確認] の項目は、今はこの口では許可できません (外して許可されます)。急ぐなら harbor settings propose で出してください");
 }
 
-export const usage = 'permit ask (--global | --project <略号>) --action … --scope … --change … --benefit … --risk … --undo … / permit show <番号> --scope … [--use] / permit result <番号> --done|--failed --summary … / permit ask --project <略号> --set 名前=値 … --change … --benefit … --risk … --undo … / permit ask --kind limit-open|boost --until <時刻> [--max <数>] --reason … / permit list / permit withdraw <番号>';
+export const usage = 'permit ask (--global | --project <略号>) --action … --scope … --change … --benefit … --risk … --undo … / permit show <番号> --scope … [--use] / permit use --scope <命令> / permit result <番号> --done|--failed --summary … / permit ask --project <略号> --set 名前=値 … --change … --benefit … --risk … --undo … / permit ask --kind limit-open|boost --until <時刻> [--max <数>] --reason … / permit list / permit withdraw <番号>';
