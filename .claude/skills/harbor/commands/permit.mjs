@@ -4,7 +4,7 @@
 //   permit ask --action …  設定以外の操作の承認 (HB-608)。permit show <番号> --scope … [--use] で同意として使えるかを確かめ、permit result <番号> --done|--failed --summary … で結果を書き戻す
 import { randomUUID } from "node:crypto";
 import { cutText, Stop, mask, parse, refuse } from "./_base.mjs";
-import { needToken, needConv, callOnce } from "./_net.mjs";
+import { needToken, needConv, callOnce, takeWaitingKey } from "./_net.mjs";
 import { readSets, NOT_WINDOW_NOR_GLOBAL } from "./settings.mjs";
 import { EXPLAIN_NAMES, readExplain } from "./_explain.mjs";
 
@@ -23,6 +23,7 @@ export async function cmdPermit(args) {
   const [sub, ...rest] = args;
   if (sub === "list") {
     if (rest.length) throw new Stop(2, PERMIT_USAGE);
+    await takeWaitingKey(needToken(), needConv());
     const r = await callOnce("POST", "/api/agent/permits/mine", { conversationId: needConv() }, needToken());
     if (r.status !== 200) throw refusePermit(r, "依頼を読めません");
     if (!r.data.permits.length) return console.log("harbor: 許可の依頼はありません");
@@ -98,7 +99,7 @@ export async function cmdPermit(args) {
     if (ko.expires !== undefined && !/^\d{1,6}$/.test(String(ko.expires))) throw new Stop(2, "--expires は分の数です");
     const kr = await callOnce("POST", "/api/agent/permits/key", { conversationId: needConv(), kind: ko.kind, reason: cutText(mask(why), 500), ...(ko.expires !== undefined ? { expiresInMin: Number(ko.expires) } : {}) }, needToken());
     if (kr.status !== 201) throw refusePermit(kr, "鍵の依頼を出せません");
-    console.log(`harbor: 許可の依頼 #${kr.data.id} を出しました (${ko.kind === "window-key" ? "窓口の鍵" : "全体の鍵"})。admin が許可すると、受け取りの窓が 10 分開きます。許可の知らせが届いたら、次の操作で鍵を受け取ります`);
+    console.log(`harbor: 許可の依頼 #${kr.data.id} を出しました (${ko.kind === "window-key" ? "窓口の鍵" : "全体の鍵"})。admin が許可すると、受け取りの窓が 10 分開きます。許可の知らせが届いたら、10 分のうちに harbor.mjs key pickup で鍵を受け取ります`);
     return;
   }
   const { pos, opt } = parse(others, ["project", "reason", "effect", "card", "expires", "kind", "until", "max", "action", "scope", ...EXPLAIN_NAMES], ["atomic", "global", "guarded"]);

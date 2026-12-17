@@ -30,6 +30,7 @@ import * as settingsCmd from "./commands/settings.mjs";
 import * as permitCmd from "./commands/permit.mjs";
 import * as explainCmd from "./commands/explain.mjs";
 import * as inboxCmd from "./commands/inbox.mjs";
+import * as keyCmd from "./commands/key.mjs";
 import * as assumptionCmd from "./commands/assumption.mjs";
 import * as slotCmd from "./commands/slot.mjs";
 import * as runCmd from "./commands/run.mjs";
@@ -66,6 +67,7 @@ const COMMANDS = {
   permit: permitCmd.cmdPermit,
   explain: explainCmd.cmdExplain,
   inbox: inboxCmd.cmdInbox,
+  key: keyCmd.cmdKey,
   assumption: assumptionCmd.cmdAssumption,
   overview: overviewCmd.cmdOverview,
   where: whereCmd.cmdWhere,
@@ -99,6 +101,7 @@ const USAGE = `使い方: harbor.mjs ${[
   settingsCmd.usage,
   permitCmd.usage,
   inboxCmd.usage,
+  keyCmd.usage,
   explainCmd.usage,
   assumptionCmd.usage,
   slotCmd.usage,
