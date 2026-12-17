@@ -6,9 +6,10 @@
 //       状態は Ready・Done・Withdrawn・Draft などか、日本語の名前 (対応待ち・完了・取り下げ・起票…)。経過に「人の代わり」の印が残る
 //
 //   node harbor.mjs card new --title T --body B --acceptance A [--kind K] [--priority 1-3] [--touches a,b] [--depends HB-n,HB-m] [--requirements REQ-3,REQ-5] [--model M --effort E --reason "<理由>"] [--project <略号>]   窓口だけ。対応待ちのカードを起票する (カード 371)。--project は起票先。ほかのプロジェクトを指せるのは全体のオーケストレーターの会話だけ (起票だけ。カード 413)
-//   node harbor.mjs card edit <番号> [--touches a,b | --add-touches a,b --remove-touches c] [--acceptance 文 | --append-acceptance 文] [--append-body 文] [--priority 1-3] [--depends HB-n,HB-m] [--undepend HB-n] [--model M] [--effort E] [--reason "<理由>"] [--signoff required]   窓口だけ。作業中でないカード (起票・対応待ち・判断待ち・止まった) を直す。--touches は一覧の全部の置き換え ("" は消す)。足す・外すは --add-touches・--remove-touches。消えた道は出力に出る。--acceptance (置き換え) は起票・対応待ちだけで、ほかは --append-acceptance (カード HB-639)。--depends は依存に足し、--undepend は外す。--model "" / --effort "" は役の既定に戻す。モデル・深さを指定するときは --reason が要る (カード 444)
+//   node harbor.mjs card edit <番号> [--touches a,b | --add-touches a,b --remove-touches c] [--acceptance 文 | --append-acceptance 文] [--append-body 文] [--priority 1-3] [--depends HB-n,HB-m] [--undepend HB-n] [--model M] [--effort E] [--reason "<理由>"] [--signoff required]   窓口だけ。作業中でないカード (起票・対応待ち・判断待ち・止まった) を直す。--touches は一覧の全部の置き換え ("" は消す)。足す・外すは --add-touches・--remove-touches。消えた道は出力に出る。--acceptance (置き換え) は起票・対応待ちだけで、ほかは --append-acceptance (カード HB-639)。--depends は依存に足し、--undepend は外す。ほかのプロジェクトのカードは 略号-番号 (例 TG-49) で指せて、相手が完了になるまで回を起こさない (カード HB-718)。--model "" / --effort "" は役の既定に戻す。モデル・深さを指定するときは --reason が要る (カード 444)
 //   node harbor.mjs card retry <番号|HB-番号> [--model M] [--split] [--reason "<理由>"]   窓口だけ。レビューの往復の上限で止まったカードを 1 回で戻す。直っていない must を補足に並べ、往復をあと 1 回だけ許して対応待ちへ。--split は must を続きのカードに起票する (HB-635)。自動では使わない
 //   node harbor.mjs card note <番号|HB-番号> "<文>"                          窓口だけ。カードに補足を足す (2000 文字まで)。作業中のカードにも書け、担当のセッションに届く (カード 434)
+import { execFileSync } from "node:child_process";
 import { cutText, Stop, mask, parse, refuse, list, cardArg, refOf, refField, noCard, STATES, stateName, MAX_REASON } from "./_base.mjs";
 import { needToken, needConv, callOnce } from "./_net.mjs";
 import { gitTry } from "./_git.mjs";
@@ -69,7 +70,7 @@ export async function cmdCardNew(args) {
   const r = await callOnce("POST", "/api/agent/cards", { conversationId: conv, ...f }, token);
   if (r.status === 201) return console.log(`harbor: カード ${refOf(r.data)} を対応待ちで起票しました (人の代わり・経過に残しました)`);
   if (r.status === 404 && r.data?.code === "404-not-coordinator") throw new Stop(4, `起票できません: ${NOT_COORDINATOR}${f.project ? "。ほかのプロジェクトに起票できるのは、設定 orchestrator.global に登録した全体の会話だけです" : ""}`);
-  if (r.status === 400 && r.data?.code === "400-no-depends") throw new Stop(4, "起票できません: --depends に指したカードが起票先のプロジェクトにありません");
+  if (r.status === 400 && r.data?.code === "400-no-depends") throw new Stop(4, "起票できません: --depends に指したカードが見つかりません (ほかのプロジェクトのカードは 略号-番号 で指す。見えないプロジェクトのカードは指せません)");
   if (r.status === 400 && r.data?.code === "400-no-project") throw new Stop(4, `起票できません: 略号 ${f.project} のプロジェクトがありません (harbor overview で確かめてください)`);
   throw refuse(r.status, "起票できません", r.data);
 }
@@ -122,7 +123,7 @@ export async function cmdCardEdit(args) {
   }
   refusedByScope(r, "カードを直せません");
   if (r.status === 400 && r.data?.code === "400-body-too-long") throw new Stop(4, "カードを直せません: 追記すると本文が 20000 文字を越えます");
-  if (r.status === 400 && r.data?.code === "400-no-depends") throw new Stop(4, "カードを直せません: --depends・--undepend に指したカードがこのプロジェクトにありません");
+  if (r.status === 400 && r.data?.code === "400-no-depends") throw new Stop(4, "カードを直せません: --depends・--undepend に指したカードが見つかりません (ほかのプロジェクトのカードは 略号-番号 で指す。見えないプロジェクトのカードは指せません)");
   if (r.status === 400 && r.data?.code === "DEPENDS_CYCLE") throw new Stop(4, "カードを直せません: 依存が輪になります (自分自身か、このカードに依存しているカードは指せません)");
   if (r.status === 400 && r.data?.code === "400-acceptance-too-long") throw new Stop(4, "カードを直せません: 追記すると終わりの条件が 20000 文字を越えます");
   if (r.status === 400 && r.data?.code === "400-touches-too-long") throw new Stop(4, "カードを直せません: 足すと触る所が 2000 文字を越えます");
@@ -225,27 +226,140 @@ function moveRefusal(data, to) {
 }
 
 /**
+ * 比べる先の統合のブランチ (HB-742)。origin があれば取ってきて、integration が origin にあればそれ。
+ * origin に無いときは、手元の同じ名前の枝を使わない (古い手元の枝と比べて、取り込み済みを「入っていない」と数えない。QA-388・QA-392)。
+ * 代わりに、プロジェクトの base_branch (無ければ PR の baseRefName) の origin を比べる先にする。どちらも無ければ null と訳
+ * origin が無い (手元だけの) リポジトリは、前と同じに手元の枝を使う。{ name, ref, fallback } か { why }
+ */
+export function forceBase(dir, integration, baseBranch = null, prBase = null) {
+  const has = (r) => gitTry(dir, "rev-parse", "--verify", "--quiet", `${r}^{commit}`) !== null;
+  const origin = gitTry(dir, "remote", "get-url", "origin") !== null;
+  if (origin) {
+    for (const b of [integration, baseBranch, prBase]) if (b) gitTry(dir, "fetch", "--quiet", "origin", `+refs/heads/${b}:refs/remotes/origin/${b}`);
+    if (has(`refs/remotes/origin/${integration}`)) return { name: integration, ref: `refs/remotes/origin/${integration}`, fallback: false };
+    for (const b of [baseBranch, prBase]) if (b && has(`refs/remotes/origin/${b}`)) return { name: b, ref: `refs/remotes/origin/${b}`, fallback: true };
+    return { why: `統合のブランチ ${integration} が origin に無く、比べる先 (base_branch${prBase ? "・PR の base" : ""}) の origin も無い` };
+  }
+  if (has(`refs/heads/${integration}`)) return { name: integration, ref: `refs/heads/${integration}`, fallback: false };
+  return { why: `統合のブランチ ${integration} が無い` };
+}
+
+/**
  * card move --force の差分の判定 (docs/orchestrator-override.md の 4.2.2・カード HB-502)。server は git を持たないので、呼ぶ側のリポジトリで数える。
  * origin があれば取ってきて、手元と origin の両方を数え、大きい方を送る (push していないブランチを 0 件と数えない)。数えられなければ ahead: null と訳
+ * 比べる先は forceBase (統合のブランチが origin に無ければ base_branch の origin。送る base はその名前・HB-742)
  */
-export function forceDiff(dir, branch, integration) {
+export function forceDiff(dir, branch, integration, baseBranch = null, prBase = null) {
   const no = (why) => ({ branch, integration, head: null, ahead: null, source: null, why });
   if (!branch) return no("カードにブランチが無い");
   if (!integration) return no("統合のブランチが分からない");
   if (gitTry(dir, "rev-parse", "--git-dir") === null) return no("リポジトリの外で呼んだ");
-  if (gitTry(dir, "remote", "get-url", "origin") !== null) {
-    for (const b of [integration, branch]) gitTry(dir, "fetch", "--quiet", "origin", `+refs/heads/${b}:refs/remotes/origin/${b}`);
-  }
+  const base = forceBase(dir, integration, baseBranch, prBase);
+  if (base.why) return no(base.why);
+  if (gitTry(dir, "remote", "get-url", "origin") !== null) gitTry(dir, "fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`);
   const refs = (b) => [["origin", `refs/remotes/origin/${b}`], ["local", `refs/heads/${b}`]].filter(([, r]) => gitTry(dir, "rev-parse", "--verify", "--quiet", `${r}^{commit}`) !== null);
-  // 統合のブランチは、origin にあれば origin (取り込まれた先)。無ければ手元
-  const base = refs(integration)[0];
-  if (!base) return no(`統合のブランチ ${integration} が無い`);
   let best = null;
   for (const [source, ref] of refs(branch)) {
-    const ahead = Number(gitTry(dir, "rev-list", "--count", `${base[1]}..${ref}`) ?? NaN);
-    if (Number.isInteger(ahead) && (!best || ahead > best.ahead)) best = { branch, integration, head: gitTry(dir, "rev-parse", ref), ahead, source };
+    const ahead = Number(gitTry(dir, "rev-list", "--count", `${base.ref}..${ref}`) ?? NaN);
+    if (Number.isInteger(ahead) && (!best || ahead > best.ahead)) best = { branch, integration, head: gitTry(dir, "rev-parse", ref), ahead, source, base: base.name };
   }
   return best ?? no(`ブランチ ${branch} が無いか、git が失敗した`);
+}
+
+/** カードに結んだ PR を gh で読む (state・mergeCommit・baseRefName)。読めなければ null */
+export function prInfo(dir, number) {
+  if (!Number.isInteger(number)) return null;
+  try {
+    return JSON.parse(execFileSync("gh", ["pr", "view", String(number), "--json", "state,mergeCommit,baseRefName"], { cwd: dir, encoding: "utf8", timeout: 30000, stdio: ["ignore", "pipe", "ignore"] }));
+  } catch { return null; }
+}
+
+/**
+ * カードに結んだ PR がマージ済みかを、gh と git で確かめる (HB-720)。マージ済みで、merge commit が比べる先 (forceBase) に入っていれば { number, merged, inBase, mergeCommit, base }。
+ * 確かめられなければ null (承認の道へ)。外で手でマージされたカードを完了にする根拠。server は自分の PR の記録 (pr-watch) と合わせて通すので、これは申告に過ぎない
+ * 統合のブランチが origin に無いときは、PR の baseRefName (base_branch と一致) の origin に入っていれば通す (HB-742)。info は読み済みの PR
+ */
+export function forcePr(dir, number, integration, baseBranch = null, info = undefined) {
+  if (!Number.isInteger(number) || !integration) return null;
+  info = info === undefined ? prInfo(dir, number) : info;
+  const mergeCommit = info?.mergeCommit?.oid;
+  if (info?.state !== "MERGED" || !mergeCommit) return null;
+  const prBase = info.baseRefName || null;
+  const base = forceBase(dir, integration, baseBranch, prBase);
+  if (base.why) return { number, merged: true, inBase: false, mergeCommit, base: null };
+  // 統合のブランチが無い回は、PR が入った先 (baseRefName) の origin を見る。base_branch と違う先なら、一致しないので通さない
+  if (base.fallback && baseBranch && prBase && baseBranch !== prBase) return { number, merged: true, inBase: false, mergeCommit, base: base.name };
+  const inBase = gitTry(dir, "merge-base", "--is-ancestor", mergeCommit, base.ref) !== null;
+  return { number, merged: true, inBase, mergeCommit, base: base.name };
+}
+
+/**
+ * 枝の変更が、比べる先の歴史のどこかに入っているか (HB-745)。木の一致 (forceNoDiff の 1 つ目) は、そのあと先が同じファイルを進めると通らないので、歴史で見る。
+ *   (1) git cherry: 枝のコミットと同じ変更 (patch-id) が、先にある。枝のコミットが全部そうなら通す
+ *   (2) (1) で当たらない (別の PR で同じ中身を入れた・写しの入れ直し): merge-base から枝が変えた各ファイルについて、枝の中身 (blob。削除なら「無い」)
+ *       が、merge-base より後の先の歴史のどこかに一度現れていれば、一度は入ったとみなす。1 つでも現れないファイルがあれば通さない (枝にだけある変更)
+ * 当たった先の commit (最も新しいもの) を返す。当たらない・確かめられないときは null
+ */
+function matchedInBase(dir, baseRef, head) {
+  const mb = gitTry(dir, "merge-base", baseRef, head);
+  if (!mb) return null;
+  const own = String(gitTry(dir, "rev-list", "--no-merges", `${mb}..${head}`) ?? "").split("\n").filter(Boolean);
+  if (!own.length) return null;
+  const log = (...a) => String(gitTry(dir, ...a) ?? "").split("\n").filter(Boolean);
+  // (1) patch-id が同じ変更
+  const cherry = log("cherry", baseRef, head, mb);
+  if (cherry.length && cherry.every((l) => l.startsWith("-"))) {
+    const upstream = new Map();
+    const pid = (rev) => {
+      const out = gitTry(dir, "show", "--no-ext-diff", "--format=", "-p", "--no-renames", rev);
+      if (out === null) return null;
+      try {
+        const r = execFileSync("git", ["-C", dir, "patch-id", "--stable"], { input: out + "\n", encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();
+        return r.split(" ")[0] || null;
+      } catch { return null; }
+    };
+    for (const c of log("rev-list", "--no-merges", `${mb}..${baseRef}`)) { const id = pid(c); if (id && !upstream.has(id)) upstream.set(id, c); }
+    const hit = own.map((c) => upstream.get(pid(c)));
+    if (hit.every(Boolean)) return hit[0];
+  }
+  // (2) 枝の blob が、merge-base より後の先の歴史に一度現れている
+  const changed = String(gitTry(dir, "diff", "--no-renames", "--name-only", "-z", mb, head) ?? "").split("\0").filter(Boolean);
+  if (!changed.length) return null;
+  const found = [];
+  for (const file of changed) {
+    const want = gitTry(dir, "rev-parse", "--verify", "--quiet", `${head}:${file}`);
+    const seen = log("log", "--format=%H", `${mb}..${baseRef}`, "--", file).find((c) => {
+      const got = gitTry(dir, "rev-parse", "--verify", "--quiet", `${c}:${file}`);
+      return want === null ? got === null : got !== null && got === want;
+    });
+    if (!seen) return null;
+    found.push(seen);
+  }
+  const order = log("rev-list", `${mb}..${baseRef}`);
+  return found.sort((x, y) => order.indexOf(x) - order.indexOf(y))[0];
+}
+
+/**
+ * カードの枝の中身が、もう統合のブランチに入っているか (HB-720・QA-392・HB-745)。
+ * (a) git merge-tree で枝を比べる先 (forceBase) に入れた結果の木が、その先の木と同じなら入っている。
+ * (b) (a) の後に先が同じファイルをさらに進めると木は合わないので、枝の変更が先の歴史に入っているかを見る (matchedInBase)。
+ * 入っていれば { number, same: true, base (a: 先の先頭 commit・b: 当たった先の commit), baseName, via: "tree" | "history" }。違う・確かめられないときは null
+ */
+export function forceNoDiff(dir, branch, number, integration, baseBranch = null, prBase = null) {
+  if (!branch || !Number.isInteger(number) || !integration) return null;
+  const b = forceBase(dir, integration, baseBranch, prBase);
+  if (b.why) return null;
+  if (gitTry(dir, "remote", "get-url", "origin") !== null) gitTry(dir, "fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`);
+  const head = [`refs/remotes/origin/${branch}`, `refs/heads/${branch}`].find((r) => gitTry(dir, "rev-parse", "--verify", "--quiet", `${r}^{commit}`) !== null);
+  if (!head) return null;
+  const merged = gitTry(dir, "merge-tree", "--write-tree", b.ref, head);
+  const tree = merged === null ? null : String(merged).split("\n")[0].trim();
+  const baseTree = gitTry(dir, "rev-parse", `${b.ref}^{tree}`);
+  const baseCommit = gitTry(dir, "rev-parse", b.ref);
+  if (!baseCommit) return null;
+  if (tree && baseTree && tree === String(baseTree).trim()) return { number, same: true, base: String(baseCommit).trim(), baseName: b.name, via: "tree" };
+  const matched = matchedInBase(dir, b.ref, head);
+  return matched ? { number, same: true, base: String(matched).trim(), baseName: b.name, via: "history" } : null;
 }
 
 async function forceMove(target, to, reason, conv, token, proxy = {}) {
@@ -260,7 +374,14 @@ async function forceMove(target, to, reason, conv, token, proxy = {}) {
   };
   const probe = await callOnce("POST", path, { ...body, probe: true }, token);
   if (probe.status !== 200) refused(probe);
-  const diff = forceDiff(process.cwd(), probe.data.branch, probe.data.integration);
+  const info = to === "Done" && probe.data.prNumber != null ? prInfo(process.cwd(), Number(probe.data.prNumber)) : null;
+  const baseBranch = probe.data.baseBranch ?? null;
+  const prBase = info?.baseRefName ?? null;
+  const diff = forceDiff(process.cwd(), probe.data.branch, probe.data.integration, baseBranch, prBase);
+  if (to === "Done" && probe.data.prNumber != null) {
+    diff.pr = forcePr(process.cwd(), Number(probe.data.prNumber), probe.data.integration, baseBranch, info);
+    if (!diff.pr) diff.noDiff = forceNoDiff(process.cwd(), probe.data.branch, Number(probe.data.prNumber), probe.data.integration, baseBranch, prBase);
+  }
   const r = await callOnce("POST", path, { ...body, diff }, token);
   if (r.status !== 200) refused(r);
   console.log(`harbor: 上書き #${r.data.overrideId}: カード ${r.data.cardRef} を ${stateName(r.data.from)} → ${stateName(to)} に動かしました (--force・動いていた回は閉じました)${r.data.note ? `。${r.data.note}` : ""}`);

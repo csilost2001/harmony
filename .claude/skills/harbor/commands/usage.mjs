@@ -35,11 +35,13 @@ const ROLE = { work: "作業", review: "レビュー" };
 export function residentLines(d) {
   const t = d.tokens;
   const uncollected = t.total.uncollected ? [`(トークンの数が未回収の回が ${t.total.uncollected} 本。合計に入っていません)`] : [];
-  const period = (role, label, p) => `${role}\t${label}\t${p.runs}\t${p.conversations}\t${p.cards}\t${p.runsPerCard}\t${count(p.tokens.cacheWrite)}\t${count(p.runs - p.tokens.uncollected ? Math.round(p.tokens.cacheWrite / (p.runs - p.tokens.uncollected)) : 0)}`;
+  // 1 枚 = 同じ会話で同じカードの回が続く 1 かたまり (差し戻しは別の 1 枚・HB-743)。会話の記録から数えた値と合う。未回収の回は 1 枚あたりの割り算から外す
+  // HB-743 より前の server は枚数を返さない (その場合は 1 枚あたりを出さない)
+  const period = (role, label, p) => `${role}\t${label}\t${p.runs}\t${p.conversations}\t${p.cards}\t${p.runsPerCard}\t${count(p.tokens.cacheWrite)}\t${count(p.runs - p.tokens.uncollected ? Math.round(p.tokens.cacheWrite / (p.runs - p.tokens.uncollected)) : 0)}\t${p.sheets === undefined ? "-" : p.sheets}\t${p.sheets === undefined ? "-" : count(p.cwPerSheet)}\t${p.tokens.uncollected}`;
   const compare = [["work", "作業", "1.96"], ["review", "レビュー", "1.96"], ["merge", "取り込み", "1.33"]].flatMap(([key, label, base]) => [
     period(label, "前", d.compare.before[key]),
     period(label, "後", d.compare.after[key]),
-    `${label}\t基準\t-\t-\t-\t${base}\t-\t-`,
+    `${label}\t基準\t-\t-\t-\t${base}\t-\t-\t-\t-\t-`,
   ]);
   return [
     "## 1. 常駐の会話",
@@ -63,8 +65,9 @@ export function residentLines(d) {
     ...(d.exec ? [`AI なしの取り込み ${d.exec.runs} 回`] : []),
     "",
     "## 5. スイッチ前との比べ (前 = 開始の直前の同じ長さ・役ごと)",
-    "役\t期間\t回\t会話\tカード\t1 枚あたりの回\tcache_write\t1 回あたり",
+    "役\t期間\t回\t会話\tカード\t1 カードあたりの回\tcache_write\t1 回あたり\t枚\t1 枚あたり cache_write\t未回収の回",
     ...compare,
+    "枚 = 同じ会話で同じカードの回が続く 1 かたまり (差し戻しで戻った分は別の 1 枚)。「1 枚あたり cache_write」は会話の記録から数えた値 (docs/research/resident-growth.md) と合う数え方。未回収の回は、枚数にも cache_write にも入れない",
     "基準は docs/research/run-reuse.md §10 (2026-12-15 の 24 時間)。取り込みの基準は AI なしの回も含み、前・後は会話を開いた回だけ (AI なしの取り込みは入らない)",
   ];
 }

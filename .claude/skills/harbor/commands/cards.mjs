@@ -5,7 +5,8 @@ import { Stop, parse, refuse, number, cardArg, refOf, sameRef, PRIORITIES, state
 import { needToken, needConv, call } from "./_net.mjs";
 
 const verdictName = (v) => (v === "ok" ? " (よい)" : v === "fix" ? " (直す)" : "");
-const dependsText = (depends) => depends.map((d) => `${d.ref} (${stateName(d.state)})`).join(", ");
+// ほかのプロジェクトのカードは、見えるときだけ呼び名と題が来る。見えないときは題の欄の文だけ (カード HB-718)
+const dependsText = (depends) => depends.map((d) => (d.ref ? `${d.ref} (${stateName(d.state)})${d.title ? `「${d.title}」` : ""}` : d.title)).join(", ");
 
 function cardLines(c) {
   const lines = [`${refOf(c)} [${stateName(c.state)}] ${c.title} (${c.kind}・優先度 ${PRIORITIES[c.priority] || c.priority}・最後に動いた ${jst(c.lastAt)})`];

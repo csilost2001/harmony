@@ -49,7 +49,7 @@ export { mask } from "./commands/_base.mjs";
 export { discoverApis, probeApi } from "./commands/_discover.mjs";
 export { coordinatorKeyDir, coordinatorKeyFile } from "./commands/_key.mjs";
 export { untilArg } from "./commands/_scope.mjs";
-export { forceDiff } from "./commands/card.mjs";
+export { forceDiff, forceNoDiff, forcePr, forceBase } from "./commands/card.mjs";
 
 const COMMANDS = {
   evidence: evidenceCmd.cmdEvidence,
