@@ -36,12 +36,15 @@ import * as slotCmd from "./commands/slot.mjs";
 import * as runCmd from "./commands/run.mjs";
 import * as windowCmd from "./commands/window.mjs";
 import * as usageCmd from "./commands/usage.mjs";
+import * as rowsCmd from "./commands/rows.mjs";
+import * as flakeCmd from "./commands/flake.mjs";
 import * as overviewCmd from "./commands/overview.mjs";
 import * as whereCmd from "./commands/where.mjs";
 import * as mergeControlCmd from "./commands/merge-control.mjs";
 import * as mergeCmd from "./commands/merge.mjs";
 import * as traceCmd from "./commands/trace.mjs";
 import * as evidenceCmd from "./commands/evidence.mjs";
+import * as humanCheckCmd from "./commands/human-check.mjs";
 
 // install.mjs と試験が読み込んで使う関数
 export { CLI_VERSION } from "./commands/_version.mjs";
@@ -67,6 +70,7 @@ const COMMANDS = {
   permit: permitCmd.cmdPermit,
   explain: explainCmd.cmdExplain,
   inbox: inboxCmd.cmdInbox,
+  "human-check": humanCheckCmd.cmdHumanCheck,
   key: keyCmd.cmdKey,
   assumption: assumptionCmd.cmdAssumption,
   overview: overviewCmd.cmdOverview,
@@ -77,6 +81,8 @@ const COMMANDS = {
   run: runCmd.cmdRun,
   window: windowCmd.cmdWindow,
   usage: usageCmd.cmdUsage,
+  "coordinator-rows": rowsCmd.cmdCoordinatorRows,
+  "flake-result": flakeCmd.cmdFlakeResult,
   link: linkCmd.cmdLink,
   // merge kick・hold・release は別のファイル
   merge: (args) => {
@@ -101,6 +107,7 @@ const USAGE = `使い方: harbor.mjs ${[
   settingsCmd.usage,
   permitCmd.usage,
   inboxCmd.usage,
+  humanCheckCmd.usage,
   keyCmd.usage,
   explainCmd.usage,
   assumptionCmd.usage,
@@ -108,6 +115,8 @@ const USAGE = `使い方: harbor.mjs ${[
   questionCmd.questionRerouteUsage,
   runCmd.usage,
   windowCmd.usage,
+  rowsCmd.usage,
+  flakeCmd.usage,
   usageCmd.usage,
   mergeControlCmd.mergeKickUsage,
   mergeControlCmd.mergeHoldUsage,

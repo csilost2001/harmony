@@ -85,7 +85,7 @@ const pickupCoordinatorKey = async (token, conv) => (await pickupKey(token, conv
 export async function takeWaitingKey(token, conv) {
   if (!coordinatorKeyFromEnv()) await pickupCoordinatorKey(token, conv);
 }
-const isCoordinatorRoute = (method, route) => method === "POST" && /^\/api\/agent\/(inbox(\/reply)?|settings-proposals|trace|overrides|run-tools|verify|assumptions\/\d+\/(verdict|answered)|cards(\/\d+\/(move|edit|answer|note|retry))?|explain|usage-stats|permits(\/mine|\/\d+\/(withdraw|show|result))?)$/.test(route);
+const isCoordinatorRoute = (method, route) => method === "POST" && /^\/api\/agent\/(inbox(\/reply)?|settings-proposals|human-checks|trace|overrides|run-tools|verify|assumptions\/\d+\/(verdict|answered)|cards(\/\d+\/(move|edit|answer|note|retry|pr))?|explain|usage-stats|coordinator-rows|flake-result|permits(\/mine|\/\d+\/(withdraw|show|result))?)$/.test(route);
 
 // ボードを読む口 (cards・cards --show・--recent・--requests)。作業の回の会話はこれまでどおりで、窓口の会話は自分の鍵を添えると読める (カード 443)
 const isBoardRead = (method, route) => method === "GET" && /^\/api\/agent\/(cards(\/(recent|\d+))?|requests)\?/.test(route);

@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import { MAX_SUMMARY, MAX_SCOPE, MAX_REASON, cutText, Stop, mask, parse, refuse, number } from "./_base.mjs";
 import { needToken, needConv, call } from "./_net.mjs";
+import { waitWindowAnswer, markAssumption, clearAssumptionMark } from "./_assumption-wait.mjs";
 
 const REPORT_KINDS = ["done", "blocked", "resumed", "progress", "assumption", "reuse_yes", "reuse_no"];
 
@@ -115,10 +116,14 @@ export async function cmdReport(args) {
     try { design = JSON.parse(fs.readFileSync(String(opt.design), "utf8")); } catch (e) { throw new Stop(2, `--design のファイルが JSON として読めません (${e.message})`); }
   }
   const conv = needConv(), token = needToken();
+  // 窓口がまだ見ていない仮の決めがあれば、答えを待つ。条件が付いたら done は出さずに担当へ返す (カード HB-775)
+  if (kind === "done" && design === undefined && (await waitWindowAnswer(conv, token)).stop) return;
+  if (kind === "assumption") markAssumption(conv); // 同時に打たれた done が、待つべき決めを見落とさないための印 (HB-782)
   const body = { conversationId: conv, kind, summary: cutText(mask(opt.summary || "続ける"), MAX_SUMMARY) };
   if (opt.topic) body.topic = opt.topic;
   if (design !== undefined) body.design = design;
   const r = await call("POST", "/api/agent/report", body, token);
+  if (kind === "assumption") clearAssumptionMark(conv);
   if (r.status !== 200) throw refuse(r.status, "報告できません", r.data);
   console.log(`harbor: 報告を受け取りました (${kind})。次の指示があるまで、何もせずに待ってください`);
 }
