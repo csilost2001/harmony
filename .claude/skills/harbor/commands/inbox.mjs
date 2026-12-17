@@ -1,6 +1,7 @@
 // harbor.mjs のコマンド
 //   node harbor.mjs inbox --global [--all]   全体だけ。全体の受け箱を読む
 //   node harbor.mjs inbox [--global] --wait   1 件届くまで待つ (SSE の合図・カード HB-606)。出して読んだ印を付ける。切れたらつなぎ直す
+//   node harbor.mjs inbox reply [--global] --text "返事"   画面から話しかけられた (kind talk) への返事を、受け箱に書く。やりとりの図に出る (カード HB-750)
 //   node harbor.mjs inbox [--all]   窓口 だけ。自分のプロジェクトの「窓口への指示」の未読を読み、読んだ印を付ける。--all は読んだ分も含めた直近 50 件 (カード 404)
 import { Stop, parse, refuse } from "./_base.mjs";
 import { needToken, needConv, callOnce, api, takeWaitingKey } from "./_net.mjs";
@@ -8,8 +9,22 @@ import { coordinatorKey } from "./_key.mjs";
 import { NOT_COORDINATOR } from "./_scope.mjs";
 
 // 窓口が受け箱を読む (カード 404)。未読を古い順に読み、読んだ印が付く。自分のプロジェクトの分だけ (server が会話の ID と鍵で決める)
-const INBOX_KINDS = { notice: "知らせ", instruction: "指示", proxy: "全体の代理", stuck: "止まり" };
+const INBOX_KINDS = { notice: "知らせ", instruction: "指示", proxy: "全体の代理", stuck: "止まり", talk: "画面から話しかけ", reply: "返事" };
+
+// 返事を書く (カード HB-750)。窓口は自分のプロジェクトの宛名・--global は全体の宛名で、受け箱に kind reply で積む
+async function cmdInboxReply(args) {
+  const { pos, opt } = parse(args, ["text"], ["global"]);
+  if (pos.length || typeof opt.text !== "string" || !opt.text.trim()) throw new Stop(2, '使い方: harbor.mjs inbox reply [--global] --text "返事"');
+  const conv = needConv(), token = needToken();
+  await takeWaitingKey(token, conv);
+  const r = await callOnce("POST", "/api/agent/inbox/reply", { conversationId: conv, body: opt.text, ...(opt.global ? { global: true } : {}) }, token);
+  if (r.status === 404 && r.data?.code === "404-not-coordinator") throw Object.assign(new Stop(4, `返事を書けません: ${NOT_COORDINATOR}`), { fatal: true });
+  if (r.status !== 201) throw refuse(r.status, "返事を書けません", r.data);
+  console.log(`harbor: 返事 #${r.data.id} を受け箱に書きました (やりとりの図に出ます)`);
+}
+
 export async function cmdInbox(args) {
+  if (args[0] === "reply") return cmdInboxReply(args.slice(1));
   const { pos, opt } = parse(args, [], ["all", "global", "wait"]);
   if (pos.length) throw new Stop(2, "使い方: harbor.mjs inbox [--all] [--global] [--wait]");
   if (opt.wait && opt.all) throw new Stop(2, "--wait と --all は一緒に使えません");
@@ -50,4 +65,4 @@ export async function cmdInbox(args) {
   console.log(`harbor: ${messages.length} 件に読んだ印を付けました${remaining ? `。未読があと ${remaining} 件あります (もう一度 inbox)` : ""}`);
 }
 
-export const usage = 'inbox [--all] [--global] [--wait]';
+export const usage = 'inbox [--all] [--global] [--wait] | inbox reply [--global] --text "返事"';
