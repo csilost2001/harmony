@@ -1,6 +1,7 @@
 // 秘密らしい文字の伏せ字。当たった所だけを [伏せた] にする (行ごとには伏せない・docs/design.md 5.5)。
-// 規則は server/src/common/secret-check.ts と server/src/common/fn/mask.ts の写し (CLI は server を読み込めない)。
+// 規則は server/src/common/secret-check.ts と server/src/common/fn/mask.ts・fn/mask-wrap.ts の写し (CLI は server を読み込めない)。
 // server の規則を直したら、ここも直す (cli/test/mask.test.mjs が、server と結果がそろうことを確かめる)
+import { maskWrappedLines } from "./_mask-wrap.mjs";
 
 const MASK = "[伏せた]";
 // 短い値と harbor の鍵を先に伏せるあいだの仮の印 (穴の形なので、値と数えられない)
@@ -76,7 +77,18 @@ const ESCAPES = /\x1b[\]P^_X][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-?]*[ -\/]*[@-
 export function mask(s) {
   const text = String(s ?? "");
   const plain = text.replace(ESCAPES, "");
-  const held = plain.split("\n").map((l) => NAMED.reduce((t, re) => t.replace(re, hold), l.replace(APP_KEY, HELD))).join("\n");
-  const masked = maskSecrets(held).split(HELD).join(MASK);
-  return masked === plain ? text : masked;
+  const lines = plain.split("\n");
+  const masked = maskText(plain).split("\n");
+  // 幅いっぱいで折り返された行は、次の行とつないでも判定する (HB-762)
+  maskWrappedLines(lines, maskText, MASK).forEach((w, i) => {
+    if (masked[i] === lines[i] && w !== lines[i]) masked[i] = maskText(w);
+  });
+  const out = masked.join("\n");
+  return out === plain ? text : out;
+}
+
+// 当たった所だけを [伏せた] にする。行の数は変えない
+function maskText(text) {
+  const held = text.split("\n").map((l) => NAMED.reduce((t, re) => t.replace(re, hold), l.replace(APP_KEY, HELD))).join("\n");
+  return maskSecrets(held).split(HELD).join(MASK);
 }

@@ -208,9 +208,10 @@ export async function cmdCardLinkPr(args) {
     const state = r.data?.prState ? `PR の状態は ${r.data.prState}` : "PR の状態はまだ読めていません (harbor が見直しで読みます)";
     return console.log(`harbor: カード ${r.data?.cardRef ?? target.n} に PR #${r.data?.pr ?? pr} とブランチ ${r.data?.branch ?? branch} を${r.data?.linked === false ? "結んであります" : "結びました"} (${state})。マージ済みなら card move --force ${r.data?.cardRef ?? target.n} Done --reason "…" で完了にできます`);
   }
-  if (r.status === 404 && r.data?.code === "404-not-coordinator") throw new Stop(4, `PR を結べません: ${NOT_COORDINATOR}`);
+  if (r.status === 404 && r.data?.code === "404-not-coordinator") throw new Stop(4, r.data?.reason ? `PR を結べません: ${r.data.message}。${NOT_COORDINATOR}` : `PR を結べません: ${NOT_COORDINATOR}`);
   refusedByScope(r, "PR を結べません");
   if (r.data?.message && [400, 409].includes(r.status)) throw new Stop(4, `PR を結べません: ${r.data.message}`);
+  if (r.status === 404 && r.data?.code === "404-no-card" && r.data?.reason) throw new Stop(4, `PR を結べません: ${r.data.message}`);
   throw noCard("PR を結べません", target, r) ?? refuse(r.status, "PR を結べません", r.data);
 }
 
