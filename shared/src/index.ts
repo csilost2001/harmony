@@ -106,6 +106,7 @@ export {
   anchorPathLayoutNode,
   anchorPathRegion,
   anchorLabel,
+  anchorLabelNamed,
   anchorIs,
   buildAiPrompt,
 } from "./markers.js";

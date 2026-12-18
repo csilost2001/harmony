@@ -6,7 +6,7 @@
  * - applyMarkerChanges: 画面での追加・更新・削除を、いまの内容へ重ねて保存する。AI が並行して足したマーカーを消さないよう、
  *   一覧ごと上書きはしない。保存はすぐ (設計の保存を待たない)
  */
-import { MARKER_ENTITY_TYPES, applyMarkerChanges, listMarkers, summarizeMarkers, type MarkerChanges } from "@harmony/shared";
+import { MARKER_ENTITY_TYPES, anchorLabelNamed, applyMarkerChanges, listMarkers, summarizeMarkers, type MarkerChanges } from "@harmony/shared";
 import { assertEntityId } from "../security/idValidator.js";
 import { isMarkerEntityType, listMarkerDocs, readMarkerDoc, writeMarkerDoc } from "../markerStore.js";
 import type { RpcHandlerMap } from "./types.js";
@@ -40,7 +40,8 @@ export const markerHandlers: RpcHandlerMap = {
       unresolved += s.unresolved;
       for (const m of all) {
         if (p.unresolvedOnly && m.resolvedAt) continue;
-        items.push({ entityType: t.entityType, entityId: t.entityId, entityName: t.entityName, marker: m });
+        // anchorText: 位置を設計の中の名前で出した言葉 (一覧の表示用。名前が引けなければ ID のまま。AI に渡す文には使わない)
+        items.push({ entityType: t.entityType, entityId: t.entityId, entityName: t.entityName, marker: m, anchorText: anchorLabelNamed(m.anchor, t.doc) });
       }
     }
     respond({ items, total, unresolved });

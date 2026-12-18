@@ -78,6 +78,17 @@ describe("マーカーの RPC", () => {
     expect(r.result?.unresolved).toBeLessThan(r.result?.total as number);
   });
 
+  it("listAllMarkers: 位置は設計の中の名前で返す (anchorText)。引けないときは ID のまま", async () => {
+    await writeTable("named", { id: "named", name: "名前つき", physicalName: "named", columns: [{ id: "col-1", name: "金額", physicalName: "amount" }], authoring: { markers: [
+      mk("44444444-4444-4444-8444-444444444444", "金額", { anchor: { fieldPath: "$.columns[col-1]" } }),
+      mk("55555555-5555-4555-8555-555555555555", "消えた列", { anchor: { fieldPath: "$.columns[col-gone]" } }),
+    ] } }, ROOT);
+    const r = await call("listAllMarkers", {});
+    const items = (r.result?.items as Array<{ entityId: string; marker: { id: string }; anchorText: string }>).filter((i) => i.entityId === "named");
+    expect(items.find((i) => i.marker.id.startsWith("4444"))?.anchorText).toBe("カラム「金額」");
+    expect(items.find((i) => i.marker.id.startsWith("5555"))?.anchorText).toBe("カラム col-gone");
+  });
+
   it("入力の誤りは、例外 (応答は、wsBridge が、エラーとして返す)", async () => {
     await expect(call("listMarkers", { entityType: "nope", entityId: "x" })).rejects.toThrow("entityType");
     await expect(call("applyMarkerChanges", { entityType: "table", entityId: "../x", changes: {} })).rejects.toThrow();
