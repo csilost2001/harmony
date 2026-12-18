@@ -40,3 +40,16 @@ export const PROBE_STREAM: Array<[string, ResponseRedaction]> = [
   ['{"a":1}', { patterns: ["x"], fields: ["constructor"] }],
 ];
 
+// preset "secretAssign" (#1710 の 2 つ目の頼み): 伏せる行 (秘密の代入・鍵の形) と、伏せない行 (語があるだけの説明・条件・パイプ・使用量)。shared の試験と golden の redact の試験が使う
+export const PROBE_ASSIGN_MASK = [
+  "password=hunter2", "PASSWORD: hunter2", "this.apiToken = \"abc123\"", "{\"api_token\":\"abc123\"}", "export SLACKTOKEN=xoxp", "TOKEN_BASE=abc",
+  "$password = 'x'", "--token=abc", "--password \"hunter2\"", "--password 'p@ss word'", "--api-token \"abc\"", "const secret: string = \"abc\"", "config.token ||= fetchToken()", "'password' => 'p'", "client_secret：abc", "api_token: 12345678", "tokens_secret: abc",
+  "Authorization: Bearer abcdefghijklmnop", "Cookie: sid=abc123; theme=dark", "Set-Cookie: sid=abc123; Path=/", "key=hunter2", "ssh_key = abc", "pass: s3cr3tValue",
+  "max_tokens: abc.def", "docker login -p x # password: x",
+  "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789", "sk-abcdefghijkl", "--password hunter2", "--api-token abc123", "--token=abc", "run --client-secret s3cr3t now", "postgres://user:pw123@db:5432/x", "Bearer abcdefghijklmnop", "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdo",
+];
+export const PROBE_ASSIGN_KEEP = [
+  "if (!token || expired) return", "ps aux | grep token", "max_tokens: 12,345", "{\"input_tokens\":12345}", "token の数を数える", "the token is required", "password:", "password: \"\"", "if (token == x) y", "if (token === x) y", "token != null",
+  "token_count: 42", "tokenCount = 1,024", "Secretary of State", "Tokenizer loaded", "sort_key is the order", "cookie policy updated", "Authorization required", "uuid 123e4567-e89b-12d3-a456-426614174000",
+  "commit 3f786850e387550fdab836ed7e6dc881de23001b", "hotkey F5", "monkey business", "--token-count 5", "--max-tokens 1,024", "--token-count 5)", "--max-tokens 1,024;", "--password", "--token --verbose", "--sort-key name", "ps aux | grep --color token", "keyboard key", "reset your password at the settings page",
+];

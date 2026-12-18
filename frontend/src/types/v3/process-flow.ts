@@ -685,8 +685,8 @@ export interface ExternalSystemStep extends StepBaseProps {
  * 意味の正本は @harmony/shared の applyResponseRedaction。仕様: docs/spec/process-flow-external-system.md
  */
 export interface ResponseRedaction {
-  /** 決まった型の組。secretLike = 秘密らしい語・鍵の形 */
-  preset?: "secretLike";
+  /** 決まった型の組。secretLike = 秘密らしい語・鍵の形 (語がある行を丸ごと伏せる) / secretAssign = 秘密らしい名前に値の代入がある行・鍵の形の行だけ伏せる (説明の文・条件文・使用量は残す) */
+  preset?: "secretLike" | "secretAssign";
   /** 伏せる型 (正規表現。フラグは書かない) */
   patterns?: string[];
   /** patterns で大文字と小文字を区別しない (省くと true) */

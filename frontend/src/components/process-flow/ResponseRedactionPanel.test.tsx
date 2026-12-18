@@ -20,6 +20,21 @@ describe("ResponseRedactionPanel (#1653 応答の伏せ字)", () => {
     expect(spy).toHaveBeenLastCalledWith(undefined);
   });
 
+  it("決まった型の組 (絞る) を選べる。上の組とはどちらか 1 つ。外すと、型が無ければ宣言ごと取り除く (#1710)", () => {
+    const spy = vi.fn();
+    render(<Host initial={{ preset: "secretLike" }} spy={spy} />);
+    const assign = screen.getByTestId("response-redaction-preset-assign") as HTMLInputElement;
+    expect(assign.checked).toBe(false);
+    fireEvent.click(assign);
+    expect(spy).toHaveBeenLastCalledWith({ preset: "secretAssign" });
+    expect((screen.getByTestId("response-redaction-preset") as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByTestId("response-redaction-preset"));
+    expect(spy).toHaveBeenLastCalledWith({ preset: "secretLike" });
+    fireEvent.click(screen.getByTestId("response-redaction-preset-assign"));
+    fireEvent.click(screen.getByTestId("response-redaction-preset-assign"));
+    expect(spy).toHaveBeenLastCalledWith(undefined);
+  });
+
   it("自分の型は 1 行に 1 つ。改行を打っている途中でも消えない。範囲・置き換え・見る欄を書ける", () => {
     const spy = vi.fn();
     render(<Host initial={{ preset: "secretLike" }} spy={spy} />);

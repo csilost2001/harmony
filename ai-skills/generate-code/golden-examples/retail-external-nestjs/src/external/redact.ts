@@ -4,7 +4,7 @@
 // 試験 (test/redact.test.ts) が、同じ入力で正本と同じ結果になることを確かめる。
 
 export interface ResponseRedaction {
-  preset?: 'secretLike';
+  preset?: 'secretLike' | 'secretAssign';
   patterns?: string[];
   ignoreCase?: boolean;
   scope?: 'line' | 'match';
@@ -28,6 +28,51 @@ export const SECRET_LIKE_PATTERNS: ReadonlyArray<{ source: string; ignoreCase: b
   { source: '(?<![A-Za-z0-9])(?!(?:[0-9a-f]{40}|[0-9a-f]{64})(?![A-Za-z0-9]))[A-Za-z0-9]{40,}', ignoreCase: false },
   { source: '(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{40,}', ignoreCase: false },
 ];
+
+/**
+ * preset secretAssign (行ごとのまま、値の代入がある行と鍵の形の行だけを伏せる。#1710 の 2 つ目の頼み)。
+ * 意味の正本は Harmony の shared/src/responseRedaction.ts の SECRET_ASSIGN_SHAPE_PATTERNS・isSecretAssignLine (試験が同じ結果であることを確かめる)
+ */
+export const SECRET_ASSIGN_SHAPE_PATTERNS: ReadonlyArray<{ source: string; ignoreCase: boolean }> = [
+  ...SECRET_LIKE_PATTERNS.slice(2),
+  { source: '\\bbearer\\s+[A-Za-z0-9._~+/=-]{8,}', ignoreCase: true },
+];
+const SECRET_ASSIGN_WORDS = 'token|secret|password|passwd|passphrase|passcode|credential|authorization|cookie|api[_-]?key|access[_-]?key|private[_-]?key|(?:ssh|master|hmac|shared|account|signing|encryption|webhook|client|auth|session)[_-]?key|(?<![A-Za-z0-9_])key|(?<![A-Za-z])pass';
+const ASSIGN_TAIL = /^[\s"'`\\\]]*(?::[ \t]*[A-Za-z_][\w.<>\[\]|?]*[ \t]*(?=\|\|=|\?\?=|\+=|\?=|:=|=(?!=)))?(?:\|\|=|\?\?=|\+=|\?=|:=|=>|=(?!=)|:|：)[ \t]*["'`]?[ \t]*(?=[^\s"'`,;)\]}])(\S*)/;
+const TOKEN_COUNT_NAME = /tokens$|token[_-]?(?:count|limit|usage|used|total|num|number|budget|size|len|length)$|(?:count|num|number|total|max|min|limit)[_-]?token$/i;
+const PLAIN_NUMBER = /^\d[\d,._]*$/;
+/** コマンドの引数 (二つのハイフンで始まる名前のうしろに、= か空白と、空でない値。値は引用符で始まってよい) */
+const CLI_ARG = /(?<![A-Za-z0-9_-])--([A-Za-z0-9][A-Za-z0-9_-]*)(?:=|[ \t]+)["'`]?(?=[^\s"'`,;)\]}])(\S*)/;
+/** コマンドの引数名が秘密らしいか (ちょうど key だけは別に見る。sort-key のような名前は除く) */
+const CLI_SECRET_NAME = new RegExp(`(?:${SECRET_ASSIGN_WORDS.replace('|(?<![A-Za-z0-9_])key', '')})`, 'i');
+
+/** preset secretAssign の行の判定 (SGR などを除いた文字の 1 行): 秘密らしい語を含む名前のすぐうしろに区切りと空でない値がある行か。トークンの数の名前で値が数だけなら false */
+export function isSecretAssignLine(text: string): boolean {
+  const re = new RegExp(`(?:${SECRET_ASSIGN_WORDS})[A-Za-z0-9_-]*`, 'gi');
+  for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+    if (m[0] === '') { re.lastIndex += 1; continue; }
+    const end = m.index + m[0].length;
+    const tail = ASSIGN_TAIL.exec(text.slice(end, end + 600));
+    if (!tail) continue;
+    // 名前の前の部分 (英数字・_ $ が続く限り。長い並びで遅くならないよう 64 文字まで)
+    let start = m.index;
+    while (start > 0 && m.index - start < 64 && /[A-Za-z0-9_$]/.test(text[start - 1])) start -= 1;
+    const name = text.slice(start, end);
+    const value = tail[1].replace(/[\s"'`,;)\]}]+$/, '');
+    if (PLAIN_NUMBER.test(value) && TOKEN_COUNT_NAME.test(name)) continue;
+    return true;
+  }
+  // コマンドの引数 (--password 値・--api-token 値): 二つのハイフンで始まる引数名が秘密らしい語を含み、空白か = のうしろに空でない値がある行 (次の引数 -- で始まる語は値ではない)
+  const cli = new RegExp(CLI_ARG.source, 'g');
+  for (let m = cli.exec(text); m !== null; m = cli.exec(text)) {
+    const name = m[1];
+    const value = m[2].replace(/[\s"'`,;)\]}]+$/, '');
+    if (value.startsWith('--') || !(CLI_SECRET_NAME.test(name) || name.toLowerCase() === 'key')) continue;
+    if (PLAIN_NUMBER.test(value) && TOKEN_COUNT_NAME.test(name)) continue;
+    return true;
+  }
+  return false;
+}
 
 /** 欄の名前の最後の語がこれなら、値を伏せる (preset のとき) */
 export const SECRET_KEY_LAST_WORDS: readonly string[] = ['password', 'passwords', 'passwd', 'passphrase', 'passcode', 'otp', 'secret', 'secrets', 'token', 'credential', 'credentials', 'authorization', 'cookie', 'cookies', 'apikey'];
@@ -66,7 +111,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 /** 1 行の道具: 伏せる関数・行を丸ごと伏せる関数 (terminal なら色の指定を残す)・見分けに使う文字 */
 function lineTools(r: ResponseRedaction): { fn: (line: string) => string; mask: (line: string) => string; text: (line: string) => string } {
   const own = (r.patterns ?? []).filter((p) => p !== '').map((p) => new RegExp(p, r.ignoreCase === false ? '' : 'i'));
-  const preset = r.preset === 'secretLike' ? SECRET_LIKE_PATTERNS.map((p) => new RegExp(p.source, p.ignoreCase ? 'i' : '')) : [];
+  const presetSource = r.preset === 'secretLike' ? SECRET_LIKE_PATTERNS : r.preset === 'secretAssign' ? SECRET_ASSIGN_SHAPE_PATTERNS : [];
+  const preset = presetSource.map((p) => new RegExp(p.source, p.ignoreCase ? 'i' : ''));
+  const assign = r.preset === 'secretAssign';
   const rep = r.replacement ?? DEFAULT_REDACTION_REPLACEMENT;
   const global = r.scope === 'match' ? own.map((x) => new RegExp(x.source, `${x.flags}g`)) : [];
   const mask = (line: string): string => rep + (r.terminal === true ? (line.match(ESCAPES) ?? []).filter((e) => SGR.test(e)).join('') : '');
@@ -76,7 +123,7 @@ function lineTools(r: ResponseRedaction): { fn: (line: string) => string; mask: 
     const text = r.terminal === true ? kept.replace(ESCAPES, '') : line;
     const masked = () => rep + (r.terminal === true ? (kept.match(ESCAPES) ?? []).join('') : '');
     // preset はいつも行で伏せる (scope: match で語だけを置き換えると、値が残る)
-    if (preset.some((re) => re.test(text))) return masked();
+    if (preset.some((re) => re.test(text)) || (assign && isSecretAssignLine(text))) return masked();
     if (r.scope === 'match') return global.reduce((acc, re) => acc.replace(re, (m) => (m === '' ? m : rep)), kept);
     return own.some((re) => re.test(text)) ? masked() : kept;
   };
@@ -137,7 +184,7 @@ function at(v: unknown, path: string[], c: Ctx, secret: SecretKind): unknown {
 /** 宣言から、応答の本体 (JSON を読んだ値か文字) を伏せる関数を作る。型は作るときに読む (誤りは起動のときに投げる) */
 export function makeRedactor(r: ResponseRedaction): (body: unknown) => unknown {
   const lt = lineTools(r);
-  const c: Ctx = { fn: lt.fn, mask: lt.mask, text: lt.text, secretKey: r.preset === 'secretLike' ? secretKeyKind : () => false, rep: r.replacement ?? DEFAULT_REDACTION_REPLACEMENT, pem: r.preset === 'secretLike' };
+  const c: Ctx = { fn: lt.fn, mask: lt.mask, text: lt.text, secretKey: r.preset === 'secretLike' || r.preset === 'secretAssign' ? secretKeyKind : () => false, rep: r.replacement ?? DEFAULT_REDACTION_REPLACEMENT, pem: r.preset === 'secretLike' || r.preset === 'secretAssign' };
   // 欄を書いたら、その欄の下だけを見る (道の形でない欄は使わない。すべて使えなくても本体全体は見ない: 正本と同じ)
   const declared = Array.isArray(r.fields) && r.fields.length > 0;
   const fields = (r.fields ?? []).filter((f) => FIELD.test(f));
