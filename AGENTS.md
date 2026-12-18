@@ -98,7 +98,7 @@ npm run kill           # 5173 / 5179 を握るプロセスを停止
 | AI の中間ファイル・レビュー出力 | `.tmp/` (レビューは `.tmp/review-cache/`) |
 | ログ | `logs/` |
 | ドッグフード用ワークスペース | `workspaces/dogfood-<目的-YYYYMMDD>/` (`data/` は本体専用、使わない) |
-| worktree (並行作業が必要な場合のみ) | `.tmp/worktrees/<name>/` |
+| worktree (並行作業が必要な場合のみ) | `.tmp/worktrees/<name>/` (harbor のランナーがカードを開くときの作業フォルダは `.claude/worktrees/<name>/`) |
 
 プロジェクトルート直下に一時ファイルを置かない。
 
