@@ -21,7 +21,7 @@ import { collectExtraIssues } from "../schemaIssues.js";
 import { listEntityVersions, restoreEntityVersionToFile } from "../fileVersions.js";
 import { persistDerivedUuids, repairRegistry } from "../workspaceHealth.js";
 import { migrateWorkspace } from "../schemaMigration.js";
-import { assertEntityIdMcp } from "../mcpHelpers.js";
+import { assertEntityIdMcp, stringList } from "../mcpHelpers.js";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import type { RenameEntityType } from "../renameEntity.js";
 import { runEntityRename, runEntityRenamePreview, runEntityUndo, runReplace, runReplacePreview, runReplaceUndo } from "../wsHandlers/refactor.js";
@@ -208,7 +208,7 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
       if (!RENAMEABLE.includes(et)) throw new McpError(ErrorCode.InvalidParams, `entityType は ${RENAMEABLE.join(" / ")} のどれかです`);
       assertEntityIdMcp(a.fromId, "fromId");
       assertEntityIdMcp(a.toId, "toId");
-      const only = Array.isArray(a.referrers) ? (a.referrers as unknown[]).filter((x): x is string => typeof x === "string") : undefined;
+      const only = stringList(a.referrers);
       if (only && only.some((p) => p.includes("..") || p.startsWith("/"))) throw new McpError(ErrorCode.InvalidParams, "referrers は、dataRoot からの相対パスで指定してください");
       const wsId = workspaceContextManager.getActivePath(sessionId);
       const preview = await runReplacePreview(wsBridge, wsId, et, a.fromId as string, a.toId as string, root, sessionId, only);
