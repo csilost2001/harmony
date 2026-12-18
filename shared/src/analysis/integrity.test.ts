@@ -402,6 +402,30 @@ describe("checkIntegrity: 試験シナリオの dbRow.match のキー (#1695)", 
   });
 });
 
+describe("checkIntegrity: 試験シナリオの errorMessage.msgKey (#1695)", () => {
+  const withMsg = (msgKey: string, messages?: Record<string, unknown>) => {
+    const i = base();
+    if (messages) (i as unknown as Record<string, unknown>).messages = messages;
+    (i.flows[0] as unknown as Record<string, unknown>).authoring = { testScenarios: [{ id: "sc-1", name: "在庫不足", then: [{ kind: "errorMessage", msgKey }] }] };
+    return checkIntegrity(i).map((x) => `${x.section}: ${x.message}`).join("\n");
+  };
+  it("規約のメッセージにあるキーは指摘しない", () => {
+    expect(withMsg("ok")).not.toContain("errorMessage");
+  });
+  it("無いキーは、処理フロー・シナリオ・キーが分かる形で指摘する", () => {
+    const m = withMsg("okk");
+    expect(m).toContain("処理フロー 処理1");
+    expect(m).toContain("試験シナリオ sc-1「在庫不足」");
+    expect(m).toContain("msgKey「okk」が、規約のメッセージにありません");
+  });
+  it("「@conv.msg.」を付けたキーは、キーだけを書くよう案内する", () => {
+    expect(withMsg("@conv.msg.ok")).toContain("キーだけを書きます");
+  });
+  it("規約のメッセージが 1 つも無いワークスペースでは見ない", () => {
+    expect(withMsg("anything", {})).not.toContain("errorMessage");
+  });
+});
+
 describe("応答の伏せ字の見る欄 (PR #1676 の再レビューの細かい 1)", () => {
   it("道の形でない見る欄は error。ほかの伏せ字の指摘は warning のまま", () => {
     expect(isFatalRedactionProblem("見る欄「a-b」は、応答の本体からの道 (例: screen・data.text) にしてください")).toBe(true);
