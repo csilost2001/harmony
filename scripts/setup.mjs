@@ -4,16 +4,19 @@
  *   npm run setup                 診断して、足りないものをそろえる (npm install・共有パッケージのビルド・workspaces/ の作成)
  *   npm run setup -- --check      診断だけ (何も変えない。足りなければ終了コード 1)。Node と npm の版も見る
  *                                 (engines・.nvmrc との食い違い。ネットワークは使わない。最新の版との比較は npm run check:deps -- runtime)
+ *                                 依存のそろい (node_modules・shared/dist が古くないか・Playwright のブラウザ) は問題 (終了コード 1・直し方つき)、
+ *                                 この作業フォルダの口の使用とディスクの空き (2 GB 未満) は知らせ (終了コード 0 のまま)。どれも読むだけ
  *   npm run setup -- --sample retail   サンプルを workspaces/retail に複製する (そのまま開いて試せる)
  *   npm run setup -- --skip-install    npm install を飛ばす
  * 終わると、起動のしかたを案内する。Dev Containers を使う場合は、docs/setup/dev-containers.md の手順 (このコマンドは中でも使える)。
  */
 import fs from "node:fs";
-import net from "node:net";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { fileExists, planSetup, runtimeFindings } from "./lib/setup.mjs";
+import { collectDependencyFacts, dependencyFindings, diskNotice, fileExists, freeBytesOf, planSetup, portNotices, runtimeFindings } from "./lib/setup.mjs";
+import { devPorts } from "./lib/dev-ports.mjs";
+import { isPortInUse } from "./lib/port-guard.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -31,7 +34,6 @@ const run = (cmd, a, cwd = root) => {
   console.log(`  $ ${cmd} ${a.join(" ")}`);
   return spawnSync(cmd, a, { cwd, stdio: "inherit", shell: process.platform === "win32" }).status === 0;
 };
-const portBusy = (port) => new Promise((resolve) => { const s = net.connect({ port, host: "127.0.0.1" }); s.once("connect", () => { s.destroy(); resolve(true); }); s.once("error", () => resolve(false)); s.setTimeout(500, () => { s.destroy(); resolve(false); }); });
 
 console.log("Harnize Harmony のセットアップ\n");
 const git = spawnSync("git", ["--version"], { encoding: "utf8" });
@@ -45,9 +47,23 @@ const rt = runtimeFindings({ nodeVersion: process.version, npmVersion, nvmrc, pk
 plan.problems.push(...rt.problems);
 for (const p of plan.problems) console.error(`\n✗ ${p}`);
 for (const n of rt.notices) console.log(`\n・${n}`);
-const busy = [];
-for (const [port, name] of [[5179, "backend"], [5173, "frontend"]]) if (await portBusy(port)) busy.push(`${port} (${name})`);
-if (busy.length) console.log(`\n・ポート ${busy.join("・")} は、すでに使われています (起動済みなら、そのまま使えます。止めるには npm run kill)`);
+// 依存のそろい。--check では問題にして直し方を出す。そろえる実行では、足りないものは下の手順で入れるので、
+// 古い shared/dist のビルドだけ手順に足し、Playwright のブラウザは (大きいので自動では入れず) 直し方を知らせる
+const deps = dependencyFindings(collectDependencyFacts(root));
+if (checkOnly) {
+  for (const d of deps) console.error(`\n✗ ${d.text}`);
+  plan.problems.push(...deps.map((d) => d.text));
+  const covered = new Set(deps.map((d) => d.id));
+  plan.steps = plan.steps.filter((st) => !(st.id === "install" && covered.has("node-modules")) && !(st.id === "build-shared" && (covered.has("shared-dist") || covered.has("node-modules"))));
+} else {
+  if (deps.some((d) => d.id === "shared-stale") && !plan.steps.some((st) => st.id === "build-shared")) plan.steps.push({ id: "build-shared", label: "共有パッケージをビルドし直す (@harmony/shared が、ソースより古い)" });
+  for (const d of deps.filter((d) => d.id === "playwright-browser")) console.log(`\n・${d.text}`);
+}
+
+// この作業フォルダの口 (scripts/lib/dev-ports.mjs。linked worktree は本体と別の口) の使用と、ディスクの空きは知らせ
+const ports = devPorts();
+const portState = await Promise.all([[ports.backend, "backend"], [ports.frontend, "frontend"]].map(async ([port, name]) => ({ port, name, busy: await isPortInUse(port) })));
+for (const n of [...portNotices(portState), diskNotice(await freeBytesOf(root))].filter(Boolean)) console.log(`\n・${n}`);
 
 if (plan.steps.length === 0 && plan.problems.length === 0) console.log("\n✓ すべてそろっています。");
 else if (plan.steps.length) console.log(`\n${checkOnly ? "足りないもの" : "これから行うこと"}:\n${plan.steps.map((s) => `  ・${s.label}`).join("\n")}`);

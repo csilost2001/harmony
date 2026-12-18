@@ -123,7 +123,7 @@ sudo apt install -y git gh
 **版の確かめ方** (リポジトリの中で):
 
 ```bash
-npm run setup -- --check          # Node・npm が package.json の engines と .nvmrc に合うか (ネットワーク不要)
+npm run setup -- --check          # Node・npm の版、依存のそろい (node_modules・shared/dist が古くないか・Playwright のブラウザ)、この作業フォルダの口の使用、ディスクの空き (ネットワーク不要・読むだけ。足りないものは直し方つきで、終了コード 1)
 npm run check:deps -- runtime     # 最新の LTS・最新の npm より古くないか (ネットワークを使う)
 ```
 
