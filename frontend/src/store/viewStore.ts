@@ -49,20 +49,23 @@ export async function loadView(viewId: string): Promise<View | null> {
   return raw;
 }
 
-export async function loadViewValidationMap(): Promise<Map<ViewId, ValidationError[]>> {
+/** 全ビューを 1 回の問い合わせでまとめて読む (1 件ずつ尋ねない。loadAllTables と同じ形。一覧に載っているものだけ) */
+export async function loadAllViews(): Promise<View[]> {
   const backend = requireBackend();
-
-  let views: View[];
   // 一覧の要約 (harmony.json) と全件は互いに依らないので、同時に問い合わせる (順に待つと往復が直列に重なる。#1698)
   if (backend.listAllViews) {
     const [entries, all] = await Promise.all([listViews(), backend.listAllViews() as Promise<View[]>]);
     const entryIds = new Set(entries.map((entry) => entry.id));
-    views = all.filter((view) => entryIds.has(view.id));
-  } else {
-    const entries = await listViews();
-    views = (await Promise.all(entries.map((entry) => loadView(entry.id))))
-      .filter((v): v is View => v !== null);
+    return all.filter((view) => entryIds.has(view.id));
   }
+
+  const entries = await listViews();
+  return (await Promise.all(entries.map((entry) => loadView(entry.id))))
+    .filter((v): v is View => v !== null);
+}
+
+export async function loadViewValidationMap(): Promise<Map<ViewId, ValidationError[]>> {
+  const views = await loadAllViews();
 
   const validationMap = new Map<ViewId, ValidationError[]>();
 
