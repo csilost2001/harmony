@@ -794,6 +794,18 @@
           },
           {
             "kind": "dbState",
+            "tableId": "customer-master",
+            "rows": [
+              {
+                "id": 100,
+                "email": "customer100@example.com",
+                "full_name": "サンプル顧客",
+                "is_active": true
+              }
+            ]
+          },
+          {
+            "kind": "dbState",
             "tableId": "cart",
             "rows": [
               {
@@ -927,6 +939,18 @@
           },
           {
             "kind": "dbState",
+            "tableId": "customer-master",
+            "rows": [
+              {
+                "id": 100,
+                "email": "customer100@example.com",
+                "full_name": "サンプル顧客",
+                "is_active": true
+              }
+            ]
+          },
+          {
+            "kind": "dbState",
             "tableId": "cart",
             "rows": [
               {
@@ -1012,6 +1036,18 @@
             "context": {
               "sessionCustomerId": 100
             }
+          },
+          {
+            "kind": "dbState",
+            "tableId": "customer-master",
+            "rows": [
+              {
+                "id": 100,
+                "email": "customer100@example.com",
+                "full_name": "サンプル顧客",
+                "is_active": true
+              }
+            ]
           },
           {
             "kind": "dbState",
