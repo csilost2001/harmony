@@ -381,6 +381,27 @@ describe("checkIntegrity: 定期的に読む源 (#1673)", () => {
   });
 });
 
+describe("checkIntegrity: 試験シナリオの dbRow.match のキー (#1695)", () => {
+  const withRows = (...rows: unknown[]) => {
+    const i = base();
+    (i.flows[0] as unknown as Record<string, unknown>).authoring = { testScenarios: [{ id: "sc-1", name: "正常系", then: rows }] };
+    return checkIntegrity(i).map((x) => `${x.section}: ${x.message}`).join("\n");
+  };
+  it("表の列 (物理名・id) のキーは指摘しない", () => {
+    expect(withRows({ kind: "dbRow", tableId: "t1", match: { col_1: 1, c1: 2 }, count: 1 })).not.toContain("dbRow");
+  });
+  it("表に無い列のキーは、処理フロー・シナリオ・キーが分かる形で指摘する", () => {
+    const m = withRows({ kind: "dbRow", tableId: "t1", match: { col_1: 1, col_1x: 2 } });
+    expect(m).toContain("処理フロー 処理1");
+    expect(m).toContain("試験シナリオ sc-1「正常系」");
+    expect(m).toContain("キー「col_1x」が、表「表1」(tableId: t1) の列にありません");
+    expect(m).not.toContain("キー「col_1」");
+  });
+  it("表そのものが無いときは、ここでは指摘しない (参照の一般の検査に任せる)", () => {
+    expect(withRows({ kind: "dbRow", tableId: "ghost", match: { x: 1 } })).not.toContain("dbRow");
+  });
+});
+
 describe("応答の伏せ字の見る欄 (PR #1676 の再レビューの細かい 1)", () => {
   it("道の形でない見る欄は error。ほかの伏せ字の指摘は warning のまま", () => {
     expect(isFatalRedactionProblem("見る欄「a-b」は、応答の本体からの道 (例: screen・data.text) にしてください")).toBe(true);

@@ -63,6 +63,24 @@ export function checkIntegrity(input: DesignDocInput): DocIssue[] {
     const ref = { kind: "processFlow" as const, id: f.meta.id };
     seen(f.meta, "screenId");
     if (f.meta.screenId && !screenIds.has(f.meta.screenId)) warn(sec, `呼び出す画面「${f.meta.screenId}」がありません (meta.screenId)`, ref);
+    // 試験シナリオの期待する行 (dbRow): match のキーは、tableId の表の列 (id か物理名) でなければならない。
+    // 表が無いときは、参照の一般の検査 (x-ref-kind) が指摘するので、ここでは見ない (二重にしない)
+    const authoring = (f as unknown as Record<string, unknown>).authoring;
+    const scenarios = isRecord(authoring) && Array.isArray(authoring.testScenarios) ? authoring.testScenarios.filter(isRecord) : [];
+    for (const sc of scenarios) {
+      const scName = typeof sc.name === "string" && sc.name ? `「${sc.name}」` : "";
+      const scId = typeof sc.id === "string" ? sc.id : "?";
+      for (const group of ["then", "given"]) {
+        const items = Array.isArray(sc[group]) ? (sc[group] as unknown[]) : [];
+        items.forEach((it, i) => {
+          if (!isRecord(it) || it.kind !== "dbRow" || !isRecord(it.match) || typeof it.tableId !== "string") return;
+          const t = tableById.get(it.tableId);
+          if (!t) return;
+          const has = (c: string) => (t.columns ?? []).some((col) => col.id === c || col.physicalName === c);
+          for (const k of Object.keys(it.match)) if (!has(k)) warn(sec, `試験シナリオ ${scId}${scName} の ${group}[${i}] (dbRow): match のキー「${k}」が、表「${t.name ?? t.id}」(tableId: ${it.tableId}) の列にありません`, ref);
+        });
+      }
+    }
     const across = new Map<string, number>(); // 工程 id → それを持つアクションの数
     for (const a of f.actions ?? []) {
       // 流しの応答 (#1635 の 2 段目)
