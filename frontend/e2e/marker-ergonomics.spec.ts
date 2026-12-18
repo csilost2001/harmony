@@ -131,7 +131,7 @@ test.describe("marker-ergonomics (#261)", { tag: ["@regression"] }, () => {
       await page.waitForTimeout(300);
       await page.locator(".marker-panel .catalog-panel-toggle").click();
       await expect(page.locator(".marker-panel .marker-row")).toHaveCount(3);
-      const stepRef = page.locator(".marker-panel .marker-step-ref").filter({ hasText: "s1" });
+      const stepRef = page.locator(".marker-panel .marker-step-ref").filter({ hasText: "工程「チェック」" });
       await expect(stepRef).toBeVisible();
     });
   });
