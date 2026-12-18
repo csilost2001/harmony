@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   addMarker, listMarkers, resolveMarker, unresolveMarker, removeMarker, migrateLegacyMarkers, summarizeMarkers,
-  stableMarkerId, anchorLabel, anchorPathColumn, anchorPathItem, anchorPathLayoutNode, buildAiPrompt, isUuid, newMarkerId, type MarkerHost,
+  stableMarkerId, anchorLabel, anchorLabelNamed, anchorPathColumn, anchorPathItem, anchorPathLayoutNode, buildAiPrompt, isUuid, newMarkerId, type MarkerHost,
 } from "@harmony/shared";
 
 describe("markers (共通)", () => {
@@ -92,6 +92,26 @@ describe("markers (共通)", () => {
     addMarker(doc, { kind: "todo", body: "c", author: "human" });
     resolveMarker(doc, a.id);
     expect(summarizeMarkers(doc.authoring!.markers!)).toEqual({ total: 3, unresolved: 2, byKind: { chat: 0, attention: 0, todo: 1, question: 1, validator: 0 } });
+  });
+
+  it("anchorLabelNamed: 設計の中の名前で出す。引けないときは anchorLabel と同じ (ID のまま)", () => {
+    const flow = { actions: [{ id: "a1", steps: [{ id: "s1", kind: "validation", description: "必須項目を確かめる" }, { id: "s2", kind: "branch", branches: [{ id: "b1", steps: [{ id: "s3", name: "在庫を引き当てる" }] }] }] }] };
+    expect(anchorLabelNamed({ stepId: "s1" }, flow)).toBe("工程「必須項目を確かめる」");
+    expect(anchorLabelNamed({ stepId: "s3", fieldPath: "$.sql" }, flow)).toBe("工程「在庫を引き当てる」 ($.sql)");
+    expect(anchorLabelNamed({ stepId: "gone" }, flow)).toBe("工程 gone");
+    const table = { columns: [{ id: "c1", name: "金額", physicalName: "amount" }, { id: "c2", physicalName: "memo" }] };
+    expect(anchorLabelNamed({ fieldPath: anchorPathColumn("c1") }, table)).toBe("カラム「金額」");
+    expect(anchorLabelNamed({ fieldPath: anchorPathColumn("c2") }, table)).toBe("カラム「memo」");
+    expect(anchorLabelNamed({ fieldPath: anchorPathColumn("c9") }, table)).toBe("カラム c9");
+    const screen = { items: [{ id: "email", label: "メール" }], layout: { nodes: [{ id: "n1", type: "form", props: { title: "登録" }, children: [{ id: "n2", type: "field", itemRef: "email" }] }] } };
+    expect(anchorLabelNamed({ fieldPath: anchorPathItem("email") }, screen)).toBe("項目「メール」");
+    expect(anchorLabelNamed({ fieldPath: anchorPathLayoutNode("n1") }, screen)).toBe("部品「登録」");
+    expect(anchorLabelNamed({ fieldPath: anchorPathLayoutNode("n2") }, screen)).toBe("部品「メール」");
+    expect(anchorLabelNamed({ fieldPath: anchorPathLayoutNode("zz") }, screen)).toBe("部品 zz");
+    expect(anchorLabelNamed({ fieldPath: anchorPathItem("email") }, undefined)).toBe("項目 email");
+    expect(anchorLabelNamed(undefined, table)).toBe("全体");
+    // AI に渡す文は、名前でなく ID のまま
+    expect(buildAiPrompt([{ entityType: "table", entityId: "t", marker: { id: "m", kind: "todo", body: "x", author: "human", createdAt: "2026-01-01T00:00:00.000Z", anchor: { fieldPath: anchorPathColumn("c1") } } }])).toContain("カラム c1");
   });
 
   it("anchorLabel", () => {

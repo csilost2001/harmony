@@ -1036,6 +1036,7 @@ export function ScreenItemsView() {
             name={selectedScreenName ?? undefined}
             anchorChoices={file.items.filter((it) => it.id).map((it) => ({ value: anchorPathItem(it.id), label: `${it.label || it.id} (${it.id})` }))}
             readOnly={false}
+            anchorDoc={file}
             onMarkersChange={setItemMarkers}
             presetAnchor={markerAnchor}
             focusToken={markerFocus}

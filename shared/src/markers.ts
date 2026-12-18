@@ -306,6 +306,61 @@ export function anchorLabel(anchor: MarkerAnchorLike | undefined): string {
   return p;
 }
 
+const NAME_MAX = 24;
+const nameText = (v: unknown): string | undefined => {
+  if (typeof v !== "string") return undefined;
+  const t = v.replace(/\s+/g, " ").trim();
+  if (!t) return undefined;
+  return t.length > NAME_MAX ? `${t.slice(0, NAME_MAX)}…` : t;
+};
+
+/** 入れ子の中から、id が合う最初の要素を探す (配列・オブジェクトのどちらも辿る。深さは打ち切る) */
+function findById(root: unknown, id: string, depth = 0): Record<string, unknown> | undefined {
+  if (depth > 40 || root === null || typeof root !== "object") return undefined;
+  if (Array.isArray(root)) {
+    for (const v of root) { const r = findById(v, id, depth + 1); if (r) return r; }
+    return undefined;
+  }
+  const o = root as Record<string, unknown>;
+  if (o.id === id) return o;
+  for (const v of Object.values(o)) { const r = findById(v, id, depth + 1); if (r) return r; }
+  return undefined;
+}
+
+/**
+ * anchor を、その設計の中の名前で、人に見せる言葉にする (例: 「工程「在庫を確認する」」「カラム「金額」」「項目「商品コード」」)。
+ * 名前が引けないとき (設計が無い・消された工程など) は、anchorLabel と同じ (ID のまま)。
+ * AI に渡す文 (buildAiPrompt) は ID が要るので、こちらは使わない。
+ */
+export function anchorLabelNamed(anchor: MarkerAnchorLike | undefined, doc: unknown): string {
+  const plain = anchorLabel(anchor);
+  if (!anchor || !doc || typeof doc !== "object") return plain;
+  const d = doc as Record<string, unknown>;
+  if (anchor.stepId) {
+    const step = findById(d.actions, anchor.stepId);
+    const name = step ? nameText(step.name) ?? nameText(step.description) : undefined;
+    return name ? `工程「${name}」${anchor.fieldPath ? ` (${anchor.fieldPath})` : ""}` : plain;
+  }
+  const p = anchor.fieldPath;
+  const m = p?.match(/^\$\.(columns|items)\[([^\]]+)\]$/);
+  if (m) {
+    const el = findById(d[m[1]], m[2]);
+    const name = el ? (m[1] === "columns" ? nameText(el.name) ?? nameText(el.physicalName) : nameText(el.label) ?? nameText(el.name)) : undefined;
+    return name ? `${m[1] === "columns" ? "カラム" : "項目"}「${name}」` : plain;
+  }
+  const n = p?.match(/^\$\.layout\.nodes\[([^\]]+)\]$/);
+  if (n) {
+    const layout = d.layout as { nodes?: unknown } | undefined;
+    const node = findById(layout?.nodes, n[1]);
+    if (!node) return plain;
+    const props = (node.props ?? {}) as Record<string, unknown>;
+    const ref = typeof node.itemRef === "string" ? findById(d.items, node.itemRef) : undefined;
+    const name = nameText(props.title) ?? nameText(props.text) ?? nameText(props.label) ?? (ref ? nameText(ref.label) : undefined);
+    return name ? `部品「${name}」` : plain;
+  }
+  return plain;
+}
+
 /** anchor が、指定のカラム / 項目 / 部品を指しているか */
 export function anchorIs(anchor: MarkerAnchorLike | undefined, path: string): boolean {
   return anchor?.fieldPath === path;

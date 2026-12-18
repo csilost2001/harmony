@@ -144,7 +144,7 @@ export function MarkersView() {
               rows={shown.map((i) => [
                 <input key="c" type="checkbox" checked={picked.has(keyOf(i))} onChange={() => toggle(keyOf(i))} aria-label={`${i.entityName || i.entityId}のマーカーを選ぶ`} />,
                 <span key="e"><button type="button" className="an-link" onClick={() => navigate(wsPath(markerEntityRoute(i.entityType, i.entityId)))} title="この設計を開く">{i.entityName || i.entityId}</button><small className="an-hint"> {MARKER_ENTITY_LABELS[i.entityType]}</small></span>,
-                <span key="a">{anchorLabel(i.marker.anchor)}</span>,
+                <span key="a">{i.anchorText ?? anchorLabel(i.marker.anchor)}</span>,
                 <span key="k"><i className={`bi ${MARKER_KIND_ICONS[i.marker.kind]}`} /> {MARKER_KIND_LABELS[i.marker.kind]}</span>,
                 <span key="u">{i.marker.author === "human" ? "人間" : "AI"}</span>,
                 <span key="d" style={{ whiteSpace: "nowrap" }}>{i.marker.resolvedAt ? "解決済み" : `${ageDays(i.marker.createdAt)} 日`}</span>,

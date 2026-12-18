@@ -540,7 +540,7 @@ export function PageLayoutEditor() {
       )}
 
       <div className="table-editor-content page-layout-editor-content">
-        <EntityMarkerSection type="pageLayout" entity={{ id: String(pl.id), name: pl.name }} markers={pl.authoring?.markers} readOnly={isReadonly} sectionClassName="tbl-editor-section plm-compact-section"
+        <EntityMarkerSection anchorDoc={pl} type="pageLayout" entity={{ id: String(pl.id), name: pl.name }} markers={pl.authoring?.markers} readOnly={isReadonly} sectionClassName="tbl-editor-section plm-compact-section"
           onChange={(next) => updateWithDraft((d) => { d.authoring = authoringWithMarkers(d.authoring, next); })} />
         {/* ─── 基本情報 ─────────────────────────────────────────────── */}
         <section className="tbl-editor-section plm-compact-section">

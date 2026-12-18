@@ -10,7 +10,7 @@
  * 保存の場所は、設計の `authoring.markers` (AI は MCP の designer__list_markers で同じ場所を読む)。
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { anchorLabel, buildAiPrompt, newMarkerId, type MarkerEntityType } from "@harmony/shared";
+import { anchorLabel, anchorLabelNamed, buildAiPrompt, newMarkerId, type MarkerEntityType } from "@harmony/shared";
 import type { Marker, MarkerKind } from "../../types/v3";
 import { isImeComposing } from "../../utils/imeKeys";
 import { showToast } from "../../utils/toast";
@@ -41,8 +41,10 @@ export interface MarkerListPanelProps {
   onExpandedChange?: (next: boolean) => void;
   /** トグルと本体を別の位置に描く場合 */
   render?: "full" | "toggleOnly" | "bodyOnly";
-  /** 位置の表示 (既定: anchorLabel) */
+  /** 位置の表示 (既定: anchorDoc があればその中の名前、無ければ anchorLabel) */
   anchorText?: (m: Marker) => string | null;
+  /** 位置の名前を引く設計 (工程・カラム・項目・部品の名前を出す。引けなければ ID のまま) */
+  anchorDoc?: unknown;
   /** 位置が既に無い (削除された) マーカーの印 */
   isOrphan?: (m: Marker) => boolean;
   orphanTitle?: string;
@@ -57,7 +59,7 @@ export interface MarkerListPanelProps {
 
 export function MarkerListPanel({
   markers, onChange, entity, anchorChoices, presetAnchor, readOnly = false, expanded: expandedProp, onExpandedChange, render = "full",
-  anchorText, isOrphan, orphanTitle, onJump, focusToken, help, addPlaceholder,
+  anchorText, anchorDoc, isOrphan, orphanTitle, onJump, focusToken, help, addPlaceholder,
 }: MarkerListPanelProps) {
   // 既定で折りたたみ (#261): マーカー追加/解決時の縦方向レイアウト揺れを抑える
   const [expandedState, setExpandedState] = useState(false);
@@ -147,7 +149,7 @@ export function MarkerListPanel({
   const showToggle = render !== "bodyOnly";
   const showBody = render === "bodyOnly" || (render !== "toggleOnly" && expanded);
   const hasChoices = !!anchorChoices && anchorChoices.length > 0;
-  const textOf = (m: Marker) => (anchorText ? anchorText(m) : (m.anchor ? anchorLabel(m.anchor) : null));
+  const textOf = (m: Marker) => (anchorText ? anchorText(m) : (m.anchor ? (anchorDoc ? anchorLabelNamed(m.anchor, anchorDoc) : anchorLabel(m.anchor)) : null));
 
   return (
     <div className="catalog-panel marker-panel" data-region="マーカー" data-testid="marker-panel">

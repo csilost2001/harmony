@@ -9,6 +9,8 @@ export interface MarkerItem {
   entityId: string;
   entityName: string;
   marker: Marker;
+  /** 位置を、設計の中の名前で出した言葉 (backend が付ける。無ければ anchorLabel で ID のまま出す) */
+  anchorText?: string;
 }
 
 /** マーカーのある画面 (編集画面) の経路。画面のマーカーは、画面項目の画面にある */

@@ -412,7 +412,7 @@ export function ViewEditor() {
       <div className="seq-editor-body">
         {/* 左カラム（基本設定・SELECT・依存テーブル・出力列） */}
         <div className="seq-editor-left-col">
-          <EntityMarkerSection type="view" entity={{ id: String(view.id), name: view.name }} markers={view.authoring?.markers} readOnly={isReadonly} sectionClassName="seq-editor-section"
+          <EntityMarkerSection anchorDoc={view} type="view" entity={{ id: String(view.id), name: view.name }} markers={view.authoring?.markers} readOnly={isReadonly} sectionClassName="seq-editor-section"
           onChange={(next) => updateWithDraft((d) => { d.authoring = authoringWithMarkers(d.authoring, next); })} />
 
           {/* 基本設定 */}

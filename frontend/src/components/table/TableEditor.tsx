@@ -497,6 +497,7 @@ export function TableEditor() {
               onChange={(next) => updateWithDraft((t) => { t.authoring = authoringWithMarkers(t.authoring, next); })}
               entity={{ type: "table", id: table.id, name: table.name }}
               anchorChoices={table.columns.map((c) => ({ value: anchorPathColumn(c.id), label: `${c.name || c.physicalName} (${c.physicalName})` }))}
+              anchorDoc={table}
               presetAnchor={markerAnchor}
               focusToken={markerFocus}
               readOnly={isReadonly}

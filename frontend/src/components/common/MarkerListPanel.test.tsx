@@ -24,6 +24,16 @@ const stored = (): Marker[] => JSON.parse(screen.getByTestId("json").textContent
 describe("MarkerListPanel", () => {
   beforeEach(() => { Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } }); });
 
+  it("anchorDoc があれば、位置を設計の中の名前で出す。引けない位置は ID のまま。AI に渡す文は ID のまま", () => {
+    const doc = { columns: [{ id: "col-02", name: "金額", physicalName: "amount" }] };
+    render(<Harness anchorDoc={doc} initial={[
+      mk({ anchor: { fieldPath: "$.columns[col-02]" } }),
+      mk({ id: "22222222-2222-4222-8222-222222222222" as Marker["id"], anchor: { fieldPath: "$.columns[col-gone]" } }),
+    ]} />);
+    expect(screen.getByText("カラム「金額」")).toBeInTheDocument();
+    expect(screen.getByText("カラム col-gone")).toBeInTheDocument();
+  });
+
   it("Enter で追加 (UUID の id・人間・種類)。Shift+Enter は改行で追加しない。日本語の変換中の Enter は追加しない", () => {
     render(<Harness />);
     const box = screen.getByTestId("marker-add-input");

@@ -8,6 +8,7 @@
  * 対応後 resolvedAt を埋めて resolution コメントを付ける。
  */
 import { useMemo } from "react";
+import { anchorLabelNamed } from "@harmony/shared";
 import type { ProcessFlow, Marker, Step } from "../../types/v3";
 import { MarkerListPanel } from "../common/MarkerListPanel";
 import type { StepWithSubSteps } from "../../utils/actionUtils";
@@ -85,7 +86,7 @@ export function MarkerPanel({ group, onChange, expanded, onExpandedChange, rende
       focusToken={focusToken}
       isOrphan={isOrphanAnchor}
       orphanTitle="紐付く step が削除されたため、描画マーカーは画面に表示されません"
-      anchorText={(m) => (m.anchor?.stepId ? `step: ${m.anchor.stepId}${m.anchor.fieldPath ? `.${m.anchor.fieldPath}` : ""}` : m.anchor?.fieldPath ?? null)}
+      anchorText={(m) => (m.anchor?.stepId ? anchorLabelNamed(m.anchor, group) : m.anchor?.fieldPath ?? null)}
       help={(
         <>
           <br />
