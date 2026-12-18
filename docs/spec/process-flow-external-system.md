@@ -184,7 +184,7 @@ SendGrid mail send (v3 形式):
 - `terminal: true` は `secretLike` と同じ: 色の指定を除いた文字で見分け、伏せた行には色の指定を残す
 - 伏せない: 語があるだけの行 (`if (!token || expired) return`・`… | grep token`・`token の数を数える`・`Secretary of State`・`Tokenizer loaded`)
 
-**限り**: 伏せ漏れより誤検知を減らす選び方なので、**harbor の伏せる行を 1 行も伏せ漏らさない (harbor ⊆ preset) は守らない**。harbor と同じ強さが要るなら `secretLike` を使う。代入の形でない書き方 (`password は hunter2 です`・語と値が別の行に分かれた `password:` の次の行) は伏せない。名前に語を含む説明の欄 (`token_endpoint: https://…`) の行は、値があるので伏せる (誤検知の側)。`scope: match` と一緒に書けないのは `secretLike` と同じ。
+**限り**: 伏せ漏れより誤検知を減らす選び方なので、**harbor の伏せる行を 1 行も伏せ漏らさない (harbor ⊆ preset) は守らない**。harbor と同じ強さが要るなら `secretLike` を使う。代入の形でない書き方 (`password は hunter2 です`・語と値が別の行に分かれた `password:` の次の行) は伏せない。**区切りが空白だけの書き方も伏せない** (区切りの一覧に空白が無いため): 端末の画面でよく出るコマンドの引数の形 `--password hunter2`・`passwd<TAB>hunter2`・`TOKEN abcdef123` と、全角の空白をはさんだ `token　：　abc` (全角の空白は区切りの前後の空白として扱わない)。こうした画面を見せるときは `secretLike` を選ぶ (語がある行を丸ごと伏せるので、これらも伏せる)。名前に語を含む説明の欄 (`token_endpoint: https://…`) の行は、値があるので伏せる (誤検知の側)。`scope: match` と一緒に書けないのは `secretLike` と同じ。
 
 `secretLike` の結果と、`preset` を省いたときの結果は変わらない。試験: `shared/src/responseRedaction.test.ts`・生成の土台の試験 `redact.test.ts` (同じ入力で正本と同じ結果)。
 
