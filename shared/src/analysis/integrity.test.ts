@@ -137,7 +137,7 @@ describe("外部システムの応答の伏せ字 (#1653)", () => {
     expect(out.find((m) => m.includes("工程 bad"))).toContain("正規表現として読めません");
     expect(out.find((m) => m.includes("工程 none"))).toContain("1 つ以上");
     expect(out.find((m) => m.includes("工程 ff"))).toContain("fireAndForget");
-    expect(out.find((m) => m.includes("工程 pm"))).toMatch(/^warning\|.*scope: match は自分の型/); // M1: 情報でなく警告
+    expect(out.filter((m) => m.includes("工程 pm"))).toEqual([]); // preset に scope: match を書いてもよい (HM-321)
     expect(out.find((m) => m.includes("工程 badpath"))).toMatch(/^error\|.*見る欄「a-b」/); // 再レビューの細かい 1: 何も伏せないので error
   });
 });
@@ -281,7 +281,6 @@ describe("issueHint: 主な指摘に、直し方が付く (実際の文言で)",
     ["アクション a の工程 s: 伏せる型「(a」が正規表現として読めません (Invalid regular expression)", /responseRedaction/],
     ["アクション a の工程 s: 伏せる型 (patterns) か、決まった型の組 (preset) を 1 つ以上書いてください (何も伏せません)", /secretLike/],
     ["アクション a の工程 s: 応答を待たない (fireAndForget) ので、応答の伏せ字 (responseRedaction) は当たりません", /fireAndForget/],
-    ["アクション a の工程 s: 決まった型の組 (preset) に合う行は、伏せる範囲 (scope) に依らず丸ごと伏せます。scope: match は自分の型 (patterns) にだけ効きます (preset の語だけを置き換えると値が残るため)", /scope: \"match\" は書かない/],
     ["アクション a の工程 s: 遷移先の画面「x」がありません (targetScreenId)", /targetScreenId/],
     ["項目「i」の結びつき先のテーブル「x」がありません (binding.ref.tableId)", /editSession__create/],
     ["項目「i」の結びつき先のカラム「x」が、テーブル「t」にありません (binding.ref.columnId)", /editSession__update/],

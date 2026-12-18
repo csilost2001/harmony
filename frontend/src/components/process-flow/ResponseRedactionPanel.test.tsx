@@ -85,8 +85,8 @@ describe("ResponseRedactionPanel (#1653 応答の伏せ字)", () => {
     expect(spy).toHaveBeenLastCalledWith({ preset: "secretLike", patterns: [" key ", "x"] });
   });
 
-  it("preset と scope: match を一緒に書くと、その場で知らせる (M1)", () => {
+  it("preset と scope: match を一緒に書いても、知らせない (HM-321)", () => {
     render(<Host initial={{ preset: "secretLike", scope: "match", patterns: ["ata_"] }} spy={vi.fn()} />);
-    expect(screen.getByTestId("response-redaction-problems").textContent).toContain("自分の型 (patterns) にだけ効きます");
+    expect(screen.queryByTestId("response-redaction-problems")).toBeNull();
   });
 });

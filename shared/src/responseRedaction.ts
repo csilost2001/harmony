@@ -3,7 +3,7 @@
  *
  * 処理フローの `externalSystem` 工程の `responseRedaction` と、応答の流しの `relay.redaction` に書く。
  * 応答の中の文字列を行 (\n) ごとに見て、決まった型の組 (preset) か自分の型 (patterns) に合う行を伏せる。
- * preset に合う行は scope に依らずいつも丸ごと伏せる (値を残さない)。scope: "match" は自分の型にだけ効き、合った所だけを置き換える。
+ * scope が line (既定) なら、preset に合う行は丸ごと伏せる (値を残さない)。scope: "match" なら、自分の型の合った所と、preset の値 (名前は残す)・鍵の形の並びだけを置き換える (語だけを置き換えて値を残さない)。
  * preset のとき、JSON の欄の名前の最後の語が秘密を表す (password・access_token・apiKey・Cookie など) なら、その値 (文字・数。入れ子の中も) を伏せる。文字の値の中の PEM の秘密鍵は BEGIN から END までまとめて伏せる。
  *
  * ここの applyResponseRedaction が意味の正本。生成するアプリは同じ動きを写す (ai-skills/generate-code の Step 3-F)。
@@ -22,7 +22,7 @@ export interface ResponseRedaction {
   patterns?: string[];
   /** 大文字と小文字を区別しない (省くと true) */
   ignoreCase?: boolean;
-  /** 自分の型 (patterns) の伏せ方。line = 合った行を丸ごと伏せる (既定) / match = 合った所だけを置き換える。preset はいつも行で伏せる */
+  /** 伏せ方。line = 合った行を丸ごと伏せる (既定) / match = 合った所だけを置き換える (preset では値と鍵の形の並びだけ) */
   scope?: "line" | "match";
   /** 置き換える文字 (省くと「[伏せた]」) */
   replacement?: string;
@@ -115,6 +115,105 @@ export function isSecretAssignLine(text: string): boolean {
   return false;
 }
 
+/** 行の中の位置の範囲 [始まり, 終わり) */
+export type Span = [number, number];
+
+/**
+ * 値の終わり (scope: match の置き換えの範囲)。引用符で始まる値は、円記号で逃がしていない閉じる引用符まで (無ければ行の終わりまで)。
+ * 引用符で囲まない値 (toEol: 名前 + 区切りの値) は、行の終わりまで (空白を含む値の残りを残さない)。ただし、同じ行の次の「秘密らしい名前 + 区切り + 値」の手前で切る (2 つ目の値は別に置き換える)。
+ * コマンドの引数の値 (toEol: false) は、次の空白まで。Cookie・Authorization は行の終わりまで
+ */
+function valueEndAt(text: string, vs: number, name: string, toEol: boolean): number {
+  const quote = vs > 0 && "\"'`".includes(text[vs - 1]) ? text[vs - 1] : "";
+  let end: number;
+  if (quote) {
+    end = text.length;
+    for (let i = vs; i < text.length; i += 1) {
+      if (text[i] === "\\") { i += 1; continue; }
+      if (text[i] === quote) { end = i; break; }
+    }
+  } else if (toEol) {
+    end = text.replace(/\s+$/, "").length;
+    const next = new RegExp(`(?:${SECRET_ASSIGN_WORDS})[A-Za-z0-9_-]*`, "gi");
+    next.lastIndex = vs;
+    for (let m = next.exec(text); m !== null; m = next.exec(text)) {
+      if (m[0] === "") { next.lastIndex += 1; continue; }
+      if (!ASSIGN_TAIL.test(text.slice(m.index + m[0].length, m.index + m[0].length + 600))) continue;
+      let start = m.index;
+      while (start > vs && m.index - start < 64 && /[A-Za-z0-9_$]/.test(text[start - 1])) start -= 1;
+      if (start > vs) { end = start; break; }
+    }
+    end = vs + text.slice(vs, end).replace(/[\s,;]+$/, "").length;
+  } else {
+    const raw = /^\S*/.exec(text.slice(vs))![0].replace(/[\s"'`,;)\]}]+$/, "");
+    end = vs + raw.length;
+  }
+  if (/cookie|authorization/i.test(name)) end = Math.max(end, text.replace(/\s+$/, "").length);
+  return Math.max(end, vs);
+}
+
+/**
+ * preset の scope: match の道具 (isSecretAssignLine と同じ見分けで、行ごとでなく値の範囲を集める)。
+ * values = 置き換える値の範囲 (すべて) / names = 値の名前の範囲 (語が名前として使われている所)
+ */
+export function secretAssignSpans(text: string): { values: Span[]; names: Span[] } {
+  const values: Span[] = [];
+  const names: Span[] = [];
+  const re = new RegExp(`(?:${SECRET_ASSIGN_WORDS})[A-Za-z0-9_-]*`, "gi");
+  for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+    if (m[0] === "") { re.lastIndex += 1; continue; }
+    const end = m.index + m[0].length;
+    const tail = ASSIGN_TAIL.exec(text.slice(end, end + 600));
+    if (!tail) continue;
+    let start = m.index;
+    while (start > 0 && m.index - start < 64 && /[A-Za-z0-9_$]/.test(text[start - 1])) start -= 1;
+    const name = text.slice(start, end);
+    const value = tail[1].replace(/[\s"'`,;)\]}]+$/, "");
+    if (PLAIN_NUMBER.test(value) && TOKEN_COUNT_NAME.test(name)) continue;
+    let vs = end + tail[0].length - tail[1].length;
+    // Cookie・Authorization は、「Cookie: sid=1」の sid を型の注記と読まず、区切りのすぐうしろから値とする
+    if (/cookie|authorization/i.test(m[0])) { const d = /^[\s"'`\\\]]*[:=：][ \t]*["'`]?[ \t]*/.exec(text.slice(end)); if (d) vs = end + d[0].length; }
+    const ve = valueEndAt(text, vs, m[0], true);
+    names.push([m.index, end]);
+    if (ve > vs) { values.push([vs, ve]); re.lastIndex = Math.max(re.lastIndex, ve); }
+  }
+  const cli = new RegExp(CLI_ARG.source, "g");
+  for (let m = cli.exec(text); m !== null; m = cli.exec(text)) {
+    const name = m[1];
+    const value = m[2].replace(/[\s"'`,;)\]}]+$/, "");
+    if (value.startsWith("--") || !(CLI_SECRET_NAME.test(name) || name.toLowerCase() === "key")) continue;
+    if (PLAIN_NUMBER.test(value) && TOKEN_COUNT_NAME.test(name)) continue;
+    const vs = m.index + m[0].length - m[2].length;
+    const ve = valueEndAt(text, vs, name, false);
+    names.push([m.index, vs]);
+    if (ve > vs) { values.push([vs, ve]); cli.lastIndex = Math.max(cli.lastIndex, ve); }
+  }
+  return { values, names };
+}
+
+/** 範囲を重ねてまとめ、kept (terminal なら色の指定 SGR だけが残った行) の text 上の範囲を rep に置き換える。範囲の中の色の指定は残す */
+function replaceSpans(kept: string, spans: Span[], rep: string, sgr: boolean): string {
+  const sorted = spans.filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const merged: Span[] = [];
+  for (const sp of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && sp[0] <= last[1]) last[1] = Math.max(last[1], sp[1]);
+    else merged.push([sp[0], sp[1]]);
+  }
+  let out = "";
+  let pos = 0;
+  let mi = 0;
+  for (const piece of sgr ? kept.split(/(\x1b\[[0-9;:]*m)/) : [kept]) {
+    if (sgr && SGR.test(piece)) { out += piece; continue; }
+    for (let i = 0; i < piece.length; i += 1, pos += 1) {
+      while (mi < merged.length && merged[mi][1] <= pos) mi += 1;
+      if (mi < merged.length && pos >= merged[mi][0]) { if (pos === merged[mi][0]) out += rep; continue; }
+      out += piece[i];
+    }
+  }
+  return out;
+}
+
 /** 欄の名前の最後の語がこれなら、値を伏せる (preset のとき) */
 export const SECRET_KEY_LAST_WORDS: readonly string[] = ["password", "passwords", "passwd", "passphrase", "passcode", "otp", "secret", "secrets", "token", "credential", "credentials", "authorization", "cookie", "cookies", "apikey"];
 /**
@@ -181,7 +280,6 @@ export function responseRedactionProblems(r: unknown): string[] {
   if (r.ignoreCase !== undefined && typeof r.ignoreCase !== "boolean") out.push("ignoreCase は真偽にしてください");
   if (r.terminal !== undefined && typeof r.terminal !== "boolean") out.push("terminal は真偽にしてください");
   if (r.scope !== undefined && r.scope !== "line" && r.scope !== "match") out.push(`伏せる範囲「${String(r.scope)}」はありません (line か match)`);
-  if (r.preset !== undefined && r.scope === "match") out.push("決まった型の組 (preset) に合う行は、伏せる範囲 (scope) に依らず丸ごと伏せます。scope: match は自分の型 (patterns) にだけ効きます (preset の語だけを置き換えると値が残るため)");
   if (r.replacement !== undefined && typeof r.replacement !== "string") out.push("置き換える文字 (replacement) は文字にしてください");
   if (r.fields !== undefined) {
     if (!Array.isArray(r.fields) || r.fields.length === 0) out.push("見る欄 (fields) は 1 つ以上にしてください (省くと応答の中の文字列をすべて見ます)");
@@ -202,6 +300,11 @@ function lineTools(r: ResponseRedaction): { fn: (line: string) => string; mask: 
   const presetSource = r.preset === "secretLike" ? SECRET_LIKE_PATTERNS : r.preset === "secretAssign" ? SECRET_ASSIGN_SHAPE_PATTERNS : [];
   const preset = presetSource.map((p) => compile(p.source, p.ignoreCase ? "i" : "")).filter((x): x is RegExp => x !== null);
   const assign = r.preset === "secretAssign";
+  // scope: match のときの、値でなく並びを置き換える型 (鍵の形。secretLike は値の付いた Bearer も足す) と、secretLike の語の型 (語が名前として使われていない所に残ると行ごと伏せる)
+  const shapeSource = r.preset === "secretLike" ? [...SECRET_LIKE_PATTERNS.slice(2), SECRET_ASSIGN_SHAPE_PATTERNS[SECRET_ASSIGN_SHAPE_PATTERNS.length - 1]] : r.preset === "secretAssign" ? SECRET_ASSIGN_SHAPE_PATTERNS : [];
+  const shapeG = shapeSource.map((p) => compile(p.source, p.ignoreCase ? "ig" : "g")).filter((x): x is RegExp => x !== null);
+  const wordsG = r.preset === "secretLike" ? SECRET_LIKE_PATTERNS.slice(0, 2).map((p) => compile(p.source, "ig")).filter((x): x is RegExp => x !== null) : [];
+  const hasPreset = r.preset === "secretLike" || assign;
   const rep = typeof r.replacement === "string" ? r.replacement : DEFAULT_REDACTION_REPLACEMENT;
   // 自分の型を合った所だけ置き換える (空に合う型は置き換えない: 行の文字の間すべてに入ってしまう)
   const global = r.scope === "match" ? own.map((x) => new RegExp(x.source, `${x.flags}g`)) : [];
@@ -212,7 +315,43 @@ function lineTools(r: ResponseRedaction): { fn: (line: string) => string; mask: 
     const kept = r.terminal === true ? line.replace(ESCAPES, (e) => (SGR.test(e) ? e : "")) : line;
     const text = r.terminal === true ? kept.replace(ESCAPES, "") : line;
     const masked = () => rep + (r.terminal === true ? (kept.match(ESCAPES) ?? []).join("") : "");
-    // preset はいつも行で伏せる (scope: match で語だけを置き換えると、値が残る)
+    // preset に scope: match を選んだら、値と鍵の形に当たった所だけを置き換える (語だけを置き換えると値が残るので、名前は残して値を置き換える)
+    if (r.scope === "match" && hasPreset) {
+      const spans: Span[] = [];
+      const covered: Span[] = [];
+      const found = secretAssignSpans(text);
+      spans.push(...found.values);
+      covered.push(...found.names, ...found.values);
+      for (const re of shapeG) {
+        re.lastIndex = 0;
+        for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+          if (m[0] === "") { re.lastIndex += 1; continue; }
+          spans.push([m.index, m.index + m[0].length]);
+        }
+      }
+      covered.push(...spans);
+      // secretLike: 語が名前として使われていない所 (値を見分けられない) に残るなら、行ごと伏せる (行ごとで伏せる行は、match でも漏らさない)
+      for (const re of wordsG) {
+        re.lastIndex = 0;
+        for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+          if (m[0] === "") { re.lastIndex += 1; continue; }
+          const a = m.index;
+          const b = a + m[0].length;
+          if (!covered.some(([s, e]) => a < e && b > s)) return masked();
+        }
+      }
+      // secretAssign: 値の代入と見分けた行なのに範囲が取れないときは、行ごと伏せる
+      if (assign && spans.length === 0 && isSecretAssignLine(text)) return masked();
+      for (const re of global) {
+        re.lastIndex = 0;
+        for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+          if (m[0] === "") { re.lastIndex += 1; continue; }
+          spans.push([m.index, m.index + m[0].length]);
+        }
+      }
+      return spans.length === 0 ? kept : replaceSpans(kept, spans, rep, r.terminal === true);
+    }
+    // preset (scope が line か省いたとき) は行ごと伏せる
     if (preset.some((re) => re.test(text)) || (assign && isSecretAssignLine(text))) return masked();
     if (r.scope === "match") return global.reduce((acc, re) => acc.replace(re, (m) => (m === "" ? m : rep)), kept);
     return own.some((re) => re.test(text)) ? masked() : kept;
