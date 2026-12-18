@@ -5,7 +5,9 @@
  * AI は理由の分からない失敗に会う。ここでは、引数の検査を通さずに handler を直に呼んで、次の 2 つを照らす:
  *  1. 宣言で必須の引数を 1 つずつ抜く → handler が成功するなら、その引数は必須でなくてよい (宣言が厳しい)
  *  2. 宣言が配列の引数に、文字 1 つ (id 1 つ) を渡す → handler が受けるなら、型の宣言が厳しい
- * 書き込む tool は、examples/retail の複製の中だけで呼ぶ (呼ぶたびに作り直す)。
+ *  3. 宣言が数・整数の引数に、数の形の文字 ("5") を渡す → 引数の検査が断るなら、宣言が厳しい (引数の検査は "5" を通す決まり。
+ *     handler 側は、数でなければ既定の値で動くので、検査が通れば足りる。ここでは「通す決まり」が崩れないことを見張る)
+ * 照らさない道具は SKIP_WHY に訳を書く。書き込む tool は、examples/retail の複製の中だけで呼ぶ (呼ぶたびに作り直す)。
  * わざと厳しくしているものは、下の ALLOW 表に理由を書く (黙って許さない)。
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -61,7 +63,14 @@ function validArgs(t: { name: string; inputSchema?: unknown }): Record<string, u
   return out;
 }
 
-const SKIP = new Set(["designer__check_harmony_update", "designer__workspace_open", "designer__workspace_close", "designer__workspace_remove"]);
+/** 照らさない道具と、その訳 (「全部の道具を照らす」の例外。訳なしには足さない) */
+const SKIP_WHY: Record<string, string> = {
+  "designer__check_harmony_update": "GitHub へネットワークで問い合わせる (試験を外の状態に依存させない)",
+  "designer__workspace_open": "作業先のワークスペースを切り替える (この試験の複製の前提を壊す)",
+  "designer__workspace_close": "作業先のワークスペースを閉じる (この試験の複製の前提を壊す)",
+  "designer__workspace_remove": "ワークスペースを一覧から外す (この試験の複製の前提を壊す)",
+};
+const SKIP = new Set(Object.keys(SKIP_WHY));
 
 let n = 0;
 async function freshRetail(): Promise<void> {
@@ -118,6 +127,7 @@ describe("宣言が handler より厳しい tool", () => {
       }
       for (const [k, p] of Object.entries(s.properties ?? {})) {
         const type = Array.isArray(p.type) ? p.type[0] : p.type;
+        if ((type === "number" || type === "integer") && realValidate.fn!(t as never, { ...base, [k]: "5" }) !== null) found.push(`${t.name}:数:${k}`);
         if (type === "array" && (p.items?.type === "string" || p.items?.type === undefined) && await handlerAccepts(t.name, { ...base, [k]: "x" })) found.push(`${t.name}:配列:${k}`);
       }
     }
