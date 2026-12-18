@@ -6,7 +6,7 @@
 // Usage: node scripts/verify/test.mjs
 // Exit code: 0 = pass, 1 = fail
 
-import { readFileSync, mkdtempSync, writeFileSync, mkdirSync, existsSync, cpSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, writeFileSync, mkdirSync, existsSync, cpSync, rmSync, utimesSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -864,7 +864,7 @@ group("export-design-doc (体裁・改訂履歴)", () => {
 // ─────────────────────────────────────────────────────────────
 const { brokenLinks, unknownNpmScripts, appRoutes, docRoutes, routeTableDrift, uiReferenceIssues, skillIssues, specIndexGaps, playwrightDrift, specFrontmatterIssues, aiIndexToolIssues, generatedIssues, jsonExampleIssues, codemapPathIssues, normRoute, runChecks } = await import("./docs-freshness.mjs");
 const { pickTargets, DOC_SHOT_NAMES } = await import("../dev/docs-shots.mjs");
-const { planSetup, versionAtLeast, requiredNode, requiredEngine, nvmrcMajor, runtimeFindings, enginesCheck } = await import("../lib/setup.mjs");
+const { planSetup, versionAtLeast, requiredNode, requiredEngine, nvmrcMajor, runtimeFindings, enginesCheck, dependencyFindings, collectDependencyFacts, playwrightBrowsersDir, diskNotice, portNotices, MIN_FREE_BYTES } = await import("../lib/setup.mjs");
 const { toNoteLine, renderNotes } = await import("../release/notes.mjs");
 
 function docsFixture() {
@@ -996,6 +996,41 @@ group("setup (初回セットアップの計画)", () => {
     const b = planSetup({ root: "/r", nodeVersion: "v26.1.0", pkg: {}, has: has(base), sample: "retail" });
     const c = planSetup({ root: "/r", nodeVersion: "v26.1.0", pkg: {}, has: has([...base, "examples/retail/harmony.json", "workspaces/retail"]), sample: "retail" });
     return a.steps.some((s) => s.id === "copy-sample") && b.problems.length === 1 && c.steps.length === 0;
+  })());
+});
+
+group("setup (依存のそろい・口・ディスクの診断 #1557 の 96)", () => {
+  const ok = { hasNodeModules: true, sharedDistMs: 2000, sharedSrcMs: 1000, playwright: { version: "1.60.0", revision: "1223", installed: ["chromium-1223", "ffmpeg-1011"] } };
+  const ids = (o) => dependencyFindings({ ...ok, ...o }).map((d) => d.id).join();
+  assert("そろっていれば、問題なし", dependencyFindings(ok).length === 0);
+  assert("node_modules が無ければ問題 (npm ci の直し方つき)。ほかは見ない", (() => { const r = dependencyFindings({ ...ok, hasNodeModules: false, sharedDistMs: 0 }); return r.length === 1 && r[0].id === "node-modules" && r[0].text.includes("npm ci"); })());
+  assert("shared の dist が無ければ問題 (ビルドの直し方つき)", (() => { const r = dependencyFindings({ ...ok, sharedDistMs: 0 }); return r.length === 1 && r[0].id === "shared-dist" && r[0].text.includes("npm run build --workspace=@harmony/shared"); })());
+  assert("shared の dist が src より古ければ問題 (同じ時刻・新しければ問題なし)", ids({ sharedSrcMs: 3000 }) === "shared-stale" && ids({ sharedSrcMs: 2000 }) === "" && dependencyFindings({ ...ok, sharedSrcMs: 3000 })[0].text.includes("古い型"));
+  assert("Playwright のブラウザが、入っている版の revision と合わなければ問題 (install の直し方つき)。headless shell だけでも合えばよい", (() => {
+    const bad = dependencyFindings({ ...ok, playwright: { ...ok.playwright, installed: ["chromium-1181"] } });
+    const none = dependencyFindings({ ...ok, playwright: { ...ok.playwright, installed: [] } });
+    const shell = dependencyFindings({ ...ok, playwright: { ...ok.playwright, installed: ["chromium_headless_shell-1223"] } });
+    return bad.length === 1 && bad[0].id === "playwright-browser" && bad[0].text.includes("1223") && bad[0].text.includes("npx playwright install chromium") && none.length === 1 && shell.length === 0;
+  })());
+  assert("Playwright の版が読めない (null) ときは、見ない", ids({ playwright: null }) === "");
+  assert("ブラウザの置き場: 環境の値 → OS ごとの既定", playwrightBrowsersDir({ env: { PLAYWRIGHT_BROWSERS_PATH: "/pw" }, platform: "linux", home: "/h" }) === "/pw" && playwrightBrowsersDir({ env: {}, platform: "linux", home: "/h" }).replace(/\\/g, "/") === "/h/.cache/ms-playwright" && playwrightBrowsersDir({ env: {}, platform: "darwin", home: "/h" }).replace(/\\/g, "/") === "/h/Library/Caches/ms-playwright" && playwrightBrowsersDir({ env: { LOCALAPPDATA: "C:/L" }, platform: "win32", home: "/h" }).replace(/\\/g, "/") === "C:/L/ms-playwright");
+  assert("ディスクの空きが 2GB 未満なら知らせる (GB と直し方つき)。足りる・取れないなら知らせない", (() => { const n = diskNotice(1.5 * 1024 ** 3); return MIN_FREE_BYTES === 2 * 1024 ** 3 && n.includes("1.5 GB") && n.includes("clean:tmp") && diskNotice(2 * 1024 ** 3) === null && diskNotice(undefined) === null && diskNotice(Number.NaN) === null; })());
+  assert("口の使用は、使われている口をその番号で知らせる (空きなら知らせない)", (() => {
+    const n = portNotices([{ port: 25627, name: "backend", busy: true }, { port: 25626, name: "frontend", busy: false }]);
+    return n.length === 1 && n[0].includes("25627 (backend)") && !n[0].includes("25626") && n[0].includes("npm run kill") && portNotices([{ port: 1, name: "backend", busy: false }]).length === 0;
+  })());
+  assert("ファイルからの読み出し: node_modules・shared の dist と src の時刻・Playwright の revision と入っているブラウザ", (() => {
+    const dir = mkdtempSync(join(tmpdir(), "setup-deps-"));
+    try {
+      const w = (rel, text, mtimeSec) => { const f = join(dir, rel); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); if (mtimeSec) utimesSync(f, mtimeSec, mtimeSec); };
+      w("shared/dist/index.js", "", 2000); w("shared/src/a.ts", "", 1000); w("shared/src/sub/b.ts", "", 3000); w("shared/src/sub/b.test.ts", "", 9000);
+      w("node_modules/playwright-core/browsers.json", JSON.stringify({ browsers: [{ name: "chromium", revision: "1223" }] })); w("node_modules/playwright-core/package.json", JSON.stringify({ version: "1.60.0" }));
+      mkdirSync(join(dir, "pw", "chromium-1223"), { recursive: true });
+      const f = collectDependencyFacts(dir, { env: { PLAYWRIGHT_BROWSERS_PATH: join(dir, "pw") } });
+      const empty = collectDependencyFacts(join(dir, "none"));
+      return f.hasNodeModules && f.sharedDistMs === 2000000 && f.sharedSrcMs === 3000000 && f.playwright.revision === "1223" && f.playwright.version === "1.60.0" && f.playwright.installed.join() === "chromium-1223"
+        && dependencyFindings(f).map((d) => d.id).join() === "shared-stale" && !empty.hasNodeModules && empty.playwright === null && empty.sharedDistMs === 0;
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   })());
 });
 

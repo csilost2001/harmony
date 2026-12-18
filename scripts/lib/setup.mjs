@@ -1,5 +1,6 @@
 /** npm run setup の、判断の部分 (副作用なし)。scripts/setup.mjs が使う。試験: scripts/verify/test.mjs */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 /** "v22.3.1" → [22, 3, 1] */
@@ -113,4 +114,108 @@ export function enginesCheck({ nodeVersion, npmVersion, pkg }) {
   const nodeOk = !!needNode && versionAtLeast(nodeVersion, needNode);
   const npmOk = !needNpm || (!!npmVersion && versionAtLeast(npmVersion, needNpm));
   return { ok: nodeOk && npmOk, lines };
+}
+
+// ─── 診断の拡張 (#1557 の 96): 依存のそろい・作業フォルダごとの口・ディスクの空き ───────────────
+// どれも読むだけ (ネットワークは使わない)。判断の部分は副作用なし、読み出しは collectDependencyFacts / freeBytesOf。
+
+/** ディスクの空きの目安 (これ未満なら知らせる) */
+export const MIN_FREE_BYTES = 2 * 1024 ** 3;
+
+/** shared/src の中でいちばん新しい更新時刻 (試験用の *.test.ts は dist に出ないので数えない)。無ければ 0 */
+function newestSourceMs(dir) {
+  let newest = 0;
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return 0; }
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) newest = Math.max(newest, newestSourceMs(full));
+    else if (e.name.endsWith(".ts") && !e.name.endsWith(".test.ts")) {
+      try { newest = Math.max(newest, fs.statSync(full).mtimeMs); } catch { /* 読めなければ飛ばす */ }
+    }
+  }
+  return newest;
+}
+
+/** Playwright の、ブラウザの置き場 (PLAYWRIGHT_BROWSERS_PATH があればそこ。無ければ OS ごとの既定) */
+export function playwrightBrowsersDir({ env = process.env, platform = process.platform, home = os.homedir() } = {}) {
+  const custom = env.PLAYWRIGHT_BROWSERS_PATH;
+  if (custom && custom !== "0") return custom;
+  if (platform === "win32") return path.join(env.LOCALAPPDATA || path.join(home, "AppData", "Local"), "ms-playwright");
+  if (platform === "darwin") return path.join(home, "Library", "Caches", "ms-playwright");
+  return path.join(env.XDG_CACHE_HOME || path.join(home, ".cache"), "ms-playwright");
+}
+
+/**
+ * 依存の事実を、ファイルから読む (読めないものは null / 0)。
+ * playwright: 入っている playwright-core が要る chromium の revision (browsers.json) と、置き場にあるフォルダの名前
+ */
+export function collectDependencyFacts(root, { env, platform, home } = {}) {
+  const exists = (rel) => fs.existsSync(path.join(root, rel));
+  const mtime = (rel) => { try { return fs.statSync(path.join(root, rel)).mtimeMs; } catch { return 0; } };
+  let playwright = null;
+  for (const dir of [path.join(root, "node_modules", "playwright-core"), path.join(root, "frontend", "node_modules", "playwright-core")]) {
+    try {
+      const list = JSON.parse(fs.readFileSync(path.join(dir, "browsers.json"), "utf8")).browsers ?? [];
+      const revision = list.find((b) => b.name === "chromium")?.revision;
+      const version = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).version;
+      let installed = [];
+      try { installed = fs.readdirSync(playwrightBrowsersDir({ env, platform, home })); } catch { /* 置き場が無い = 何も入っていない */ }
+      if (revision) { playwright = { version, revision: String(revision), installed }; break; }
+    } catch { /* 次の場所へ */ }
+  }
+  return {
+    hasNodeModules: exists("node_modules"),
+    sharedDistMs: mtime("shared/dist/index.js"),
+    sharedSrcMs: newestSourceMs(path.join(root, "shared", "src")),
+    playwright,
+  };
+}
+
+/**
+ * 依存のそろいの判定 (副作用なし)。戻り値の problems は、それぞれ「何が・どう直すか」を 1 文にしたもの。
+ *   { id, text } id: node-modules / shared-dist / shared-stale / playwright-browser
+ */
+export function dependencyFindings({ hasNodeModules, sharedDistMs, sharedSrcMs, playwright }) {
+  const problems = [];
+  if (!hasNodeModules) {
+    problems.push({ id: "node-modules", text: "node_modules がありません。直し方: npm ci (または npm install)" });
+    return problems; // 入っていなければ、ほかは見られない
+  }
+  if (!sharedDistMs) {
+    problems.push({ id: "shared-dist", text: "shared/dist (@harmony/shared のビルド) がありません。直し方: npm run build --workspace=@harmony/shared" });
+  } else if (sharedSrcMs > sharedDistMs) {
+    problems.push({ id: "shared-stale", text: "shared/dist が shared/src より古いです (型検査が古い型を見て失敗します)。直し方: npm run build --workspace=@harmony/shared" });
+  }
+  if (playwright) {
+    const names = [`chromium-${playwright.revision}`, `chromium_headless_shell-${playwright.revision}`];
+    if (!playwright.installed.some((n) => names.includes(n))) {
+      problems.push({ id: "playwright-browser", text: `Playwright ${playwright.version} に合うブラウザ (chromium ${playwright.revision}) が入っていません (E2E・画面の確認が起動しません)。直し方: npx playwright install chromium` });
+    }
+  }
+  return problems;
+}
+
+/** ディスクの空き (バイト。取れなければ undefined) が少ないときの知らせ。足りていれば・取れなければ null */
+export function diskNotice(freeBytes, minBytes = MIN_FREE_BYTES) {
+  if (typeof freeBytes !== "number" || !Number.isFinite(freeBytes) || freeBytes >= minBytes) return null;
+  const gb = (n) => (n / 1024 ** 3).toFixed(1);
+  return `作業フォルダのある所の空きが少ないです (${gb(freeBytes)} GB。目安は ${gb(minBytes)} GB 以上)。node_modules・ビルド・E2E の一時ファイルで足りなくなることがあります。直し方: 不要なファイルを消す (npm run clean:tmp で .tmp/ を掃除できます)`;
+}
+
+/** 作業フォルダのある所の空きバイト数 (fs.statfs。取れない環境では undefined) */
+export async function freeBytesOf(dir) {
+  try {
+    const st = await fs.promises.statfs(dir);
+    return Number(st.bavail) * Number(st.bsize);
+  } catch {
+    return undefined;
+  }
+}
+
+/** 口の使用の知らせ。ports: [{ port, name, busy }]。使われている口を、その番号で知らせる */
+export function portNotices(ports) {
+  const busy = ports.filter((p) => p.busy);
+  if (busy.length === 0) return [];
+  return [`この作業フォルダの口 ${busy.map((p) => `${p.port} (${p.name})`).join("・")} は、すでに使われています (起動済みなら、そのまま使えます。止めるには npm run kill。口を変えるには DESIGNER_MCP_PORT・VITE_PORT)`];
 }
