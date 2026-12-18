@@ -680,7 +680,7 @@
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "errorMessage" },
-            "msgKey": { "type": "string", "description": "@conv.msg.<key>" }
+            "msgKey": { "type": "string", "description": "規約のメッセージ (conventions の msg) のキーだけを書く (例: stockShortage)。「@conv.msg.」は付けない" }
           }
         },
         {

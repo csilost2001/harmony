@@ -73,6 +73,12 @@ export function checkIntegrity(input: DesignDocInput): DocIssue[] {
       for (const group of ["then", "given"]) {
         const items = Array.isArray(sc[group]) ? (sc[group] as unknown[]) : [];
         items.forEach((it, i) => {
+          // errorMessage の msgKey は、規約のメッセージ (messages) のキーだけを書く。規約が 1 つも無いワークスペースでは見ない
+          if (isRecord(it) && it.kind === "errorMessage" && typeof it.msgKey === "string" && Object.keys(input.messages ?? {}).length > 0 && !Object.hasOwn(input.messages ?? {}, it.msgKey)) {
+            const prefixed = it.msgKey.startsWith("@conv.msg.") ? " (キーだけを書きます。「@conv.msg.」は付けません)" : "";
+            warn(sec, `試験シナリオ ${scId}${scName} の ${group}[${i}] (errorMessage): msgKey「${it.msgKey}」が、規約のメッセージにありません${prefixed}`, ref);
+            return;
+          }
           if (!isRecord(it) || it.kind !== "dbRow" || !isRecord(it.match) || typeof it.tableId !== "string") return;
           const t = tableById.get(it.tableId);
           if (!t) return;
