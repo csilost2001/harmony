@@ -13,7 +13,7 @@ import { loadExtensionsFromBundle, type LoadedExtensions } from "../../schemas/l
 import type { ProcessFlowMeta } from "../../types/flow";
 import { listProcessFlows } from "../../store/processFlowStore";
 import { loadAllTables } from "../../store/tableStore";
-import { listViews, loadView } from "../../store/viewStore";
+import { loadAllViews } from "../../store/viewStore";
 import { listGenericDefinitions } from "../../store/genericDefinitionStore";
 import type { Table, View } from "../../types/v3";
 import { reportFailure } from "../../utils/failureToast";
@@ -79,10 +79,8 @@ export function useScreenItemsReferenceData(wsPath: (suffix: string) => string) 
       setTables(await loadAllTables());
     })().catch((err) => reportFailure(err, "画面項目の読み込み"));
     (async () => {
-      const viewMetas = await listViews();
-      const viewsFull = (await Promise.all(viewMetas.map((m) => loadView(m.id))))
-        .filter((v): v is View => v !== null);
-      setViews(viewsFull);
+      // 全ビューを 1 回の問い合わせでまとめて読む (1 件ずつ尋ねない)
+      setViews(await loadAllViews());
     })().catch((err) => reportFailure(err, "画面項目の読み込み"));
   }, []);
 

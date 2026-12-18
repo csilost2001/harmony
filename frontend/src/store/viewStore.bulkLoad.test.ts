@@ -3,7 +3,7 @@ import type { Harmony, ProjectId, Timestamp, Uuid, View, ViewId } from "../types
 import { setFlowStorageBackend } from "./flowStore";
 import { setScreenFlowPositionsStorageBackend } from "./screenFlowPositionsStore";
 import type { ViewStorageBackend } from "./viewStore";
-import { loadViewValidationMap, setViewStorageBackend } from "./viewStore";
+import { loadAllViews, loadViewValidationMap, setViewStorageBackend } from "./viewStore";
 
 const TS = "2026-04-29T00:00:00.000Z" as Timestamp;
 const VIEW_ID_1 = "view-summary" as ViewId;
@@ -122,5 +122,34 @@ describe("loadViewValidationMap bulk load (#587)", () => {
     expect(validationMap.has(VIEW_ID_1)).toBe(true);
     expect(validationMap.has(ORPHAN_VIEW_ID)).toBe(false);
     expect(validationMap.size).toBe(1);
+  });
+});
+
+describe("loadAllViews (画面項目などが、ビューを 1 件ずつ尋ねないための、まとめ読み)", () => {
+  beforeEach(() => {
+    setFlowStorageBackend(null);
+    setViewStorageBackend(null);
+  });
+
+  it("listAllViews を提供する backend では、ビューの数に依らず 1 回で読み、一覧に載っていないものは除く", async () => {
+    setProject([VIEW_ID_1, VIEW_ID_2]);
+    const listAllViews = vi.fn().mockResolvedValue([view(VIEW_ID_1, "view_1"), view(VIEW_ID_2, "view_2"), view(ORPHAN_VIEW_ID, "orphan")]);
+    const loadView = vi.fn();
+    setViewStorageBackend({ loadView, listAllViews, saveView: vi.fn(), deleteView: vi.fn() });
+
+    const views = await loadAllViews();
+
+    expect(views.map((v) => v.id)).toEqual([VIEW_ID_1, VIEW_ID_2]);
+    expect(listAllViews).toHaveBeenCalledTimes(1);
+    expect(loadView).not.toHaveBeenCalled();
+  });
+
+  it("提供しない backend では、id ごとの loadView にフォールバックする (読めなかったものは除く)", async () => {
+    setProject([VIEW_ID_1, VIEW_ID_2]);
+    const loadView = vi.fn(async (id: ViewId) => (id === VIEW_ID_1 ? view(id, "view_1") : null));
+    setViewStorageBackend({ loadView: loadView as ViewStorageBackend["loadView"], saveView: vi.fn(), deleteView: vi.fn() });
+
+    expect((await loadAllViews()).map((v) => v.id)).toEqual([VIEW_ID_1]);
+    expect(loadView).toHaveBeenCalledTimes(2);
   });
 });
