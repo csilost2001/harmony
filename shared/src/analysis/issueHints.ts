@@ -41,7 +41,7 @@ const RULES: Array<[RegExp, (m: RegExpExecArray) => string, RegExp?]> = [
   [/の入力「[^」]+」は、どの工程からも読まれていません/, () => "designer__get_process_flow でアクションの inputs を確かめ、要らない入力を消した完全な定義を update_process_flow に渡す。使うつもりの入力なら、工程の式・SQL で @inputs.<名前> として読む"],
   [/取引の中でだけ呼べる処理フロー「([^」]+)」\(transaction: "mandatory"\) を、取引の外から呼んでいます/, (m) => `designer__get_step で呼ぶ工程を確かめ、取引に入れたい工程なら transactionScope の steps の中へ移す (designer__edit_steps)。呼び元のアクション自体が呼び先「${m[1]}」と同じ取引の中でだけ呼ばれるなら、update_action の patch で transaction: "mandatory" を付ける。「${m[1]}」が単独でも呼べる処理なら、呼び先の transaction を外す`],
   [/取引の中で呼ぶ処理フロー「([^」]+)」が、外部システムを呼んでいます/, (m) => `designer__get_process_flow で「${m[1]}」の外部システムの工程を確かめ、取引の外 (transactionScope の onCommit の中) に出すか、応答を待たない外部呼び出し (fireAndForget: true) にする。取引の中で外部を呼ぶ意図があるなら、設計に補償 (onRollback) を書き、check_design の抑制 (理由つき) で人が確かめる`],
-  [/応答の伏せ字|伏せる型|見る欄「|決まった型の組|伏せる範囲「/, () => "designer__get_step で外部システムの工程の responseRedaction (流しなら get_process_flow で応答の stream.relay.redaction) を確かめて直す (preset: \"secretLike\" か patterns に 1 つ以上の正規表現。preset と一緒に scope: \"match\" は書かない (preset はいつも行で伏せる)。fireAndForget の工程なら responseRedaction を消す)。形と意味は docs/spec/process-flow-external-system.md「応答の伏せ字」"],
+  [/応答の伏せ字|伏せる型|見る欄「|決まった型の組|伏せる範囲「/, () => "designer__get_step で外部システムの工程の responseRedaction (流しなら get_process_flow で応答の stream.relay.redaction) を確かめて直す (preset: \"secretLike\" か patterns に 1 つ以上の正規表現。scope は省くと行ごと、\"match\" なら値と鍵の形に当たった所だけを置き換える。fireAndForget の工程なら responseRedaction を消す)。形と意味は docs/spec/process-flow-external-system.md「応答の伏せ字」"],
   [/画面レイアウト \(業務部品\) が未作成です/, () => "designer__set_screen_layout で部品の木を作る (近い画面は designer__get_screen_layout で読む)"],
 ];
 

@@ -9,7 +9,7 @@ import { callExternal } from '../src/external/external-call';
 // 意味の正本 (Harmony の shared)。土台が正本とずれていないかを、同じ入力で比べる
 import { applyResponseRedaction, isSecretAssignLine as sharedIsSecretAssignLine, isSecretKeyName as sharedIsSecretKeyName, redactStreamLine, SECRET_ASSIGN_SHAPE_PATTERNS as SHARED_ASSIGN_PATTERNS, SECRET_LIKE_PATTERNS as SHARED_PATTERNS } from '../../../../../shared/src/responseRedaction';
 // PR #1676 のレビューの再現の台本の例 (shared の試験と同じ)
-import { PROBE_ASSIGN_KEEP, PROBE_ASSIGN_MASK, PROBE_FP, PROBE_FP_HARBOR_MASKS, PROBE_KNOWN_MISS, PROBE_SECRET, PROBE_STREAM } from '../../../../../shared/src/__fixtures__/redactionProbe';
+import { PROBE_ASSIGN_KEEP, PROBE_ASSIGN_MASK, PROBE_FP, PROBE_FP_HARBOR_MASKS, PROBE_KNOWN_MISS, PROBE_MATCH, PROBE_SECRET, PROBE_STREAM } from '../../../../../shared/src/__fixtures__/redactionProbe';
 
 const screen = { screen: ['$ ls', 'export API_TOKEN=abc', 'id ata_123 end\r', 'Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdo', 'commit 3f786850e387550fdab836ed7e6dc881de23001b', '\x1b[31mto\x1b[0mken=1', '\x1b]8;;https://x/\x1b\\link\x1b]8;;\x1b\\', 'ok'].join('\n'), cols: 80, items: [{ text: 'password: x' }, { text: 'fine' }] };
 const tokenBody = { access_token: 'abc', refresh_token: 'def', password: 'hunter2', expires_in: 3600, nested: { clientSecret: 'x', apiKey: 42 }, note: 'password=hunter2hunter2', id: 12345678901234567890 };
@@ -140,5 +140,25 @@ describe('呼び出しの土台に redact を渡す', () => {
     assert.deepEqual(seen, { screen: 'hello\n[伏せた]', status: 'ok' });
     const bad = await callExternal({ method: 'POST', url: `${base}/bad`, timeoutMs: 500, redact });
     assert.deepEqual(bad.kind === 'failure' && bad.body, { screen: 'hello\n[伏せた]', status: 'ok' });
+  });
+});
+
+describe('preset の scope: match (HM-321) を、土台でも正本と同じに扱う', () => {
+  it('値と鍵の形だけを置き換え、名前は残す。元の値は残らない', () => {
+    for (const [line, preset, want, secrets] of PROBE_MATCH) {
+      const out = makeRedactor({ preset, scope: 'match' })(line) as string;
+      assert.equal(out, want, line);
+      for (const v of secrets) assert.ok(!out.includes(v), `${line}: ${v}`);
+    }
+  });
+  it('正本と同じ結果 (行・色の指定つき・置き換える文字・PEM)', () => {
+    const pem = 'a\n-----BEGIN PRIVATE KEY-----\nMIIEv\n-----END PRIVATE KEY-----\nb';
+    const cases = [...PROBE_ASSIGN_MASK, ...PROBE_ASSIGN_KEEP, ...PROBE_FP, ...PROBE_FP_HARBOR_MASKS, ...PROBE_KNOWN_MISS, '\x1b[31mpass\x1b[0mword=\x1b[32mhun\x1b[0mter2 ok', pem];
+    for (const preset of ['secretLike', 'secretAssign'] as const) {
+      for (const extra of [{}, { terminal: true }, { replacement: '***' }]) {
+        const d: ResponseRedaction = { preset, scope: 'match', ...extra };
+        for (const line of cases) assert.deepEqual(makeRedactor(d)(line), applyResponseRedaction(line, d), `${preset} ${JSON.stringify(extra)} ${line}`);
+      }
+    }
   });
 });

@@ -95,11 +95,11 @@ export function ResponseRedactionPanel({ value, readOnly, onChange, onCommit, te
             onBlur={onCommit} />
           <div className="row g-2 mt-1 align-items-end">
             <div className="col-auto">
-              <label htmlFor={id("scope")} className="form-label small mb-0">自分の型の伏せる範囲</label>
+              <label htmlFor={id("scope")} className="form-label small mb-0">伏せる範囲</label>
               <select id={id("scope")} className="form-select form-select-sm" data-testid={t("scope")} value={r.scope ?? "line"} disabled={readOnly}
                 onChange={(e) => { onChange(set(r, "scope", e.target.value === "match" ? "match" : undefined)); onCommit?.(); }}>
                 <option value="line">合った行を丸ごと</option>
-                <option value="match">合った所だけ (自分の型だけ)</option>
+                <option value="match">合った所だけ (組は値・鍵の形だけ。名前は残る)</option>
               </select>
             </div>
             <div className="col-auto">

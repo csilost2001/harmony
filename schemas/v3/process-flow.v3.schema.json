@@ -945,7 +945,7 @@
           "description": "伏せる型 (正規表現。JavaScript の書き方で、フラグは書かない。前後の空白も型のうち)。例: [\"ata_\", \"atd_\"]。入れ子の繰り返し ((a+)+ など) は長い行で遅くなるので書かない。"
         },
         "ignoreCase": { "type": "boolean", "description": "patterns で大文字と小文字を区別しない。省くと true。" },
-        "scope": { "type": "string", "enum": ["line", "match"], "description": "自分の型 (patterns) の伏せ方。line = 合った行を丸ごと伏せる (既定。行の数は変えない) / match = 合った所だけを replacement に置き換える。preset に合う行は scope に依らず丸ごと伏せる (preset と match を一緒に書くと点検が知らせる)。" },
+        "scope": { "type": "string", "enum": ["line", "match"], "description": "伏せ方。line = 合った行を丸ごと伏せる (既定。行の数は変えない) / match = 合った所だけを replacement に置き換える。preset にも効き、line (省いたときも) は preset に合う行を丸ごと伏せ、match は値 (名前は残る)・コマンドの引数の値・鍵の形の並びだけを置き換える (語だけを置き換えて値を残すことはしない)。" },
         "replacement": { "type": "string", "description": "置き換える文字。省くと「[伏せた]」。" },
         "terminal": { "type": "boolean", "description": "端末の画面の文字として扱う: 色の指定 (SGR) だけを残してほかの制御の並び (リンクの URL・題など) を落とし、色の指定を除いた文字で見分け、伏せた行にも色の指定を残す。省くと false。" },
         "fields": {

@@ -691,7 +691,7 @@ export interface ResponseRedaction {
   patterns?: string[];
   /** patterns で大文字と小文字を区別しない (省くと true) */
   ignoreCase?: boolean;
-  /** line = 合った行を丸ごと伏せる (既定) / match = 合った所だけを置き換える */
+  /** line = 合った行を丸ごと伏せる (既定) / match = 合った所だけを置き換える (preset では、値と鍵の形の並びだけ。名前は残る) */
   scope?: "line" | "match";
   /** 置き換える文字 (省くと「[伏せた]」) */
   replacement?: string;

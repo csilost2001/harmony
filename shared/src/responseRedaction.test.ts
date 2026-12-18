@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { applyResponseRedaction, isSecretAssignLine, isSecretKeyName, redactStreamLine, responseRedactionProblems, SECRET_ASSIGN_SHAPE_PATTERNS, SECRET_LIKE_PATTERNS, type ResponseRedaction } from "./responseRedaction.js";
 import { harborMaskSecretLines } from "./__fixtures__/harborMaskSecretLines.js";
-import { PROBE_ASSIGN_KEEP, PROBE_ASSIGN_MASK, PROBE_FP, PROBE_FP_HARBOR_MASKS, PROBE_KNOWN_MISS, PROBE_SECRET, PROBE_STREAM } from "./__fixtures__/redactionProbe.js";
+import { PROBE_ASSIGN_KEEP, PROBE_ASSIGN_MASK, PROBE_FP, PROBE_FP_HARBOR_MASKS, PROBE_KNOWN_MISS, PROBE_MATCH, PROBE_SECRET, PROBE_STREAM } from "./__fixtures__/redactionProbe.js";
 
 describe("外部システムの応答の伏せ字 (#1653)", () => {
   // harbor の画面の読み取り (session-peek の sessions.read) の応答の見本
@@ -122,13 +122,12 @@ describe("harbor の伏せ字 (fn.maskSecretLines) と照らす (#1653)", () => 
 });
 
 describe("レビューの指摘 (PR #1676): 秘密が漏れる組み合わせ", () => {
-  it("M1: preset と scope: match を合わせても、preset に合う行は丸ごと伏せる (値を残さない)", () => {
+  it("M1: preset と scope: match を合わせると、値と鍵の形だけを置き換える (語だけを置き換えて値を残さない。HM-321)", () => {
     const r: ResponseRedaction = { preset: "secretLike", scope: "match", patterns: ["ata_\\w+"], replacement: "***" };
-    expect(applyResponseRedaction("password=hunter2hunter2", r)).toBe("***");
-    expect(applyResponseRedaction("Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345", r)).toBe("***");
-    // scope は自分の型 (patterns) にだけ効く
+    expect(applyResponseRedaction("password=hunter2hunter2", r)).toBe("password=***");
+    expect(applyResponseRedaction("Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345", r)).toBe("Authorization: ***");
     expect(applyResponseRedaction("id ata_123 end", r)).toBe("id *** end");
-    expect(responseRedactionProblems(r).join("\n")).toContain("決まった型の組");
+    expect(responseRedactionProblems(r)).toEqual([]);
   });
   it("M2: JSON の欄の名前が秘密を表すなら、値 (文字・数) を伏せる (入れ子の中も。3 回目のレビューの細かい 2 で数も伏せる)", () => {
     const body = { access_token: "abc", refresh_token: "def", password: "hunter2", expires_in: 3600, token_type: "bearer", nested: { clientSecret: "x", pin: 1234, apiKey: 42 }, list: [{ secret: "s" }] };
@@ -180,8 +179,8 @@ describe("再レビュー (55e9f11c) の指摘", () => {
   it("細かい 3: Cookie・Set-Cookie は値の全体を伏せる (名前も値も残さない)。改行の無い Authorization Basic も伏せる", () => {
     const P: ResponseRedaction = { preset: "secretLike" };
     for (const l of ["Cookie: sid=abc123; theme=dark", "Set-Cookie: sid=abc123; Path=/; HttpOnly", "set-cookie:sid=1", "> cookie: a=b", "Authorization Basic dXNlcjpwYXNzd29yZA=="]) expect(applyResponseRedaction(l, P), l).toBe("[伏せた]");
-    // scope: match でも、preset に合う行は丸ごと
-    expect(applyResponseRedaction("Set-Cookie: sid=abc123", { preset: "secretLike", scope: "match" })).toBe("[伏せた]");
+    // scope: match では、Cookie の値の全体を置き換える
+    expect(applyResponseRedaction("Set-Cookie: sid=abc123; Path=/", { preset: "secretLike", scope: "match" })).toBe("Set-Cookie: [伏せた]");
     // JSON の欄の名前が Cookie・Set-Cookie なら値の全体
     expect(applyResponseRedaction({ headers: { Cookie: "sid=abc; theme=dark", "Set-Cookie": ["sid=abc; Path=/", "x=y"] } }, P)).toEqual({ headers: { Cookie: "[伏せた]", "Set-Cookie": ["[伏せた]", "[伏せた]"] } });
     // Cookie の語を含むだけの行は伏せない
@@ -337,10 +336,10 @@ describe("preset secretAssign: 行ごとのまま、値の代入がある行と�
     expect(applyResponseRedaction("max_tokens: 12,345", { patterns: ["zzz"] })).toBe("max_tokens: 12,345");
     expect(SECRET_ASSIGN_SHAPE_PATTERNS.slice(0, 5)).toEqual([...SECRET_LIKE_PATTERNS.slice(2)]);
   });
-  it("宣言の点検: secretAssign は正しい。知らない名前は誤り。scope: match とは合わせられない", () => {
+  it("宣言の点検: secretAssign は正しい (scope: match も書ける)。知らない名前は誤り", () => {
     expect(responseRedactionProblems(A)).toEqual([]);
     expect(responseRedactionProblems({ preset: "secretNone" }).join("\n")).toContain("secretLike か secretAssign");
-    expect(responseRedactionProblems({ ...A, scope: "match" }).join("\n")).toContain("決まった型の組");
+    expect(responseRedactionProblems({ ...A, scope: "match" })).toEqual([]);
   });
   it("長い 1 行でも遅くならない", () => {
     const t0 = Date.now();
@@ -349,3 +348,36 @@ describe("preset secretAssign: 行ごとのまま、値の代入がある行と�
   });
 });
 const L0 = (): ResponseRedaction => ({ preset: "secretLike" });
+
+describe("preset の scope: match (HM-321)", () => {
+  for (const [line, preset, want, secrets] of PROBE_MATCH) {
+    it(`${preset}: ${line}`, () => {
+      const out = applyResponseRedaction(line, { preset, scope: "match" }) as string;
+      expect(out).toBe(want);
+      for (const v of secrets) expect(out).not.toContain(v);
+    });
+  }
+  it("terminal: true では色の指定を除いた文字で当て、色の指定は残す", () => {
+    expect(applyResponseRedaction("\x1b[31mpass\x1b[0mword=\x1b[32mhun\x1b[0mter2 ok", { preset: "secretAssign", scope: "match", terminal: true })).toBe("\x1b[31mpass\x1b[0mword=\x1b[32m[伏せた]\x1b[0m ok");
+  });
+  it("置き換える文字・PEM の秘密鍵 (行の数を変えずに伏せる)・JSON の秘密の欄は、行ごとのときと同じ", () => {
+    expect(applyResponseRedaction("password=x1", { preset: "secretAssign", scope: "match", replacement: "***" })).toBe("password=***");
+    const pem = "a\n-----BEGIN PRIVATE KEY-----\nMIIEv\n-----END PRIVATE KEY-----\nb";
+    for (const preset of ["secretLike", "secretAssign"] as const) {
+      expect(applyResponseRedaction(pem, { preset, scope: "match" })).toBe(applyResponseRedaction(pem, { preset }));
+      expect(applyResponseRedaction({ password: "x", n: 1 }, { preset, scope: "match" })).toEqual({ password: "[伏せた]", n: 1 });
+    }
+  });
+  it("行ごとで伏せる行は、match でも値が消える (どの行も、元の行のままでは返らない)。scope を省いた結果は変わらない", () => {
+    for (const preset of ["secretLike", "secretAssign"] as const) {
+      for (const line of [...PROBE_ASSIGN_MASK, ...PROBE_SECRET.filter(([, i]) => typeof i === "string").map(([, i]) => i as string)]) {
+        if (applyResponseRedaction(line, { preset }) !== "[伏せた]") continue;
+        expect(applyResponseRedaction(line, { preset, scope: "match" }), `${preset}: ${line}`).not.toBe(line);
+        expect(applyResponseRedaction(line, { preset, scope: "line" })).toBe("[伏せた]");
+      }
+    }
+  });
+  it("secretLike の match: 語が名前として使われていない行は、値を見分けられないので行ごと伏せる (漏らさない)", () => {
+    for (const line of ["max_tokens: 1024", "Tokenizer loaded", "monkey=banana", "the secret is hunter2"]) expect(applyResponseRedaction(line, { preset: "secretLike", scope: "match" }), line).toBe("[伏せた]");
+  });
+});
