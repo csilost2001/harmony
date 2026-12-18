@@ -24,6 +24,12 @@ import type { ProcessFlowDoc } from "./processFlowEdits.js";
  * I-7 (#1299) で `assertEntityIdOrUuidMcp` → `assertEntityIdMcp` にリネーム
  * (compat shim 撤廃により EntityId のみ accept)。
  */
+/** id の一覧の引数: 配列でも、id 1 つの文字でも受ける (文字 1 つは [その文字] として扱う)。どちらでもなければ undefined (= 指定なし) */
+export function stringList(v: unknown): string[] | undefined {
+  if (Array.isArray(v)) return v.filter((x): x is string => typeof x === "string");
+  return typeof v === "string" ? [v] : undefined;
+}
+
 export function assertEntityIdMcp(value: unknown, label: string): asserts value is string {
   try {
     assertEntityId(value, label);

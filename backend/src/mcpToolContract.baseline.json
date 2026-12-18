@@ -1118,7 +1118,7 @@
         "type": "boolean"
       },
       "ids": {
-        "type": "array",
+        "type": "array|string",
         "nested": "{\"items\":{\"type\":\"string\"}}"
       },
       "overwrite": {
@@ -1138,7 +1138,7 @@
         "type": "boolean"
       },
       "ids": {
-        "type": "array",
+        "type": "array|string",
         "nested": "{\"items\":{\"type\":\"string\"}}"
       },
       "overwrite": {
@@ -1686,7 +1686,7 @@
         "type": "string"
       },
       "referrers": {
-        "type": "array",
+        "type": "array|string",
         "nested": "{\"items\":{\"type\":\"string\"}}"
       },
       "toId": {

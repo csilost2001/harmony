@@ -27,7 +27,7 @@ import { describeAjvError } from "../ajvMessages.js";
 import { readProcessFlow, validateEntitySchema } from "../projectStorage.js";
 import { resolveDataRoot } from "../storageCore.js";
 import { findById, findByPath } from "../recentStore.js";
-import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
+import { assertEntityIdMcp, stringList, type ToolHandler } from "../mcpHelpers.js";
 import { pageOf } from "./designKinds.js";
 import { tools as allTools } from "../tools.js";
 import { toolAnnotations } from "../mcpToolMeta.js";
@@ -295,7 +295,7 @@ export const handleDesignInsightTool: ToolHandler = async (name, args, root) => 
     }
 
     case "designer__check_test_coverage": {
-      const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined);
+      const ids = stringList;
       return json(await checkTestCoverage(root, { screenIds: ids(a.screenIds), flowIds: ids(a.flowIds) }));
     }
 

@@ -22,7 +22,7 @@ import { LIMITS, confusionStore, type ConfusionEntry } from "../ops/feedback.js"
 import { GENERIC_DEFINITION_KINDS } from "../designSearch.js";
 import { listExistingEntityIds, writeProcessFlow, writeTable } from "../projectStorage.js";
 import { isValidEntityId } from "../security/idValidator.js";
-import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
+import { assertEntityIdMcp, stringList, type ToolHandler } from "../mcpHelpers.js";
 import { assertSafeName } from "../security/idValidator.js";
 import { wsBridge } from "../wsBridge.js";
 import { conventionsFile, ensureDataDirFromRoot, withFileLock, withProjectLock } from "../storageCore.js";
@@ -225,7 +225,8 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
       if (typeof a.sql !== "string" || !a.sql.trim()) throw bad("sql は必須です (CREATE TABLE を含む DDL。pg_dump -s / mysqldump --no-data の出力でもよい)");
       if (a.sql.length > MAX_IMPORT_SQL_CHARS) throw bad(`sql が大きすぎます (${MAX_IMPORT_SQL_CHARS} 文字まで。テーブルごとに分けて渡してください)`);
       const result = parseDdl(a.sql);
-      const only = Array.isArray(a.ids) ? new Set(a.ids.filter((x): x is string => typeof x === "string")) : null;
+      const list = stringList(a.ids);
+      const only = list ? new Set(list) : null;
       const picked = only ? result.tables.filter((t) => only.has(t.id)) : result.tables;
       const existing = new Set(await listExistingEntityIds("table", root));
       const bads = invalidIds(picked.map((t) => t.id));
@@ -251,7 +252,8 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
     case "designer__import_openapi": {
       if (!isRecord(a.spec)) throw bad("spec は OpenAPI 文書 (JSON のオブジェクト) で指定してください");
       const result = importOpenApi(a.spec);
-      const only = Array.isArray(a.ids) ? new Set(a.ids.filter((x): x is string => typeof x === "string")) : null;
+      const list = stringList(a.ids);
+      const only = list ? new Set(list) : null;
       const picked = only ? result.flows.filter((f) => only.has(f.id)) : result.flows;
       const existing = new Set(await listExistingEntityIds("processFlow", root));
       const bads = invalidIds(picked.map((f) => f.id));
