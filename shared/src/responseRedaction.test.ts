@@ -358,7 +358,7 @@ describe("preset の scope: match (HM-321)", () => {
     });
   }
   it("terminal: true では色の指定を除いた文字で当て、色の指定は残す", () => {
-    expect(applyResponseRedaction("\x1b[31mpass\x1b[0mword=\x1b[32mhun\x1b[0mter2 ok", { preset: "secretAssign", scope: "match", terminal: true })).toBe("\x1b[31mpass\x1b[0mword=\x1b[32m[伏せた]\x1b[0m ok");
+    expect(applyResponseRedaction("\x1b[31mpass\x1b[0mword=\x1b[32mhun\x1b[0mter2 ok", { preset: "secretAssign", scope: "match", terminal: true })).toBe("\x1b[31mpass\x1b[0mword=\x1b[32m[伏せた]\x1b[0m");
   });
   it("置き換える文字・PEM の秘密鍵 (行の数を変えずに伏せる)・JSON の秘密の欄は、行ごとのときと同じ", () => {
     expect(applyResponseRedaction("password=x1", { preset: "secretAssign", scope: "match", replacement: "***" })).toBe("password=***");

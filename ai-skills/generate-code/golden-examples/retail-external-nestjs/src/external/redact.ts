@@ -77,20 +77,35 @@ export function isSecretAssignLine(text: string): boolean {
 /** 行の中の位置の範囲 [始まり, 終わり) */
 export type Span = [number, number];
 
-/** 値の終わり (scope: match の置き換えの範囲)。引用符で始まる値は閉じる引用符まで (無ければ行の終わりまで)。Bearer・Basic など方式の語だけなら、次の語までを値に含める。Cookie・Authorization は行の終わりまで */
-function valueEndAt(text: string, vs: number, name: string): number {
-  const quote = vs > 0 && '"\'`'.includes(text[vs - 1]) ? text[vs - 1] : "";
+/**
+ * 値の終わり (scope: match の置き換えの範囲)。引用符で始まる値は、円記号で逃がしていない閉じる引用符まで (無ければ行の終わりまで)。
+ * 引用符で囲まない値 (toEol: 名前 + 区切りの値) は、行の終わりまで (空白を含む値の残りを残さない)。ただし、同じ行の次の「秘密らしい名前 + 区切り + 値」の手前で切る (2 つ目の値は別に置き換える)。
+ * コマンドの引数の値 (toEol: false) は、次の空白まで。Cookie・Authorization は行の終わりまで
+ */
+function valueEndAt(text: string, vs: number, name: string, toEol: boolean): number {
+  const quote = vs > 0 && "\"'`".includes(text[vs - 1]) ? text[vs - 1] : '';
   let end: number;
   if (quote) {
-    const close = text.indexOf(quote, vs);
-    end = close >= 0 ? close : text.length;
+    end = text.length;
+    for (let i = vs; i < text.length; i += 1) {
+      if (text[i] === '\\') { i += 1; continue; }
+      if (text[i] === quote) { end = i; break; }
+    }
+  } else if (toEol) {
+    end = text.replace(/\s+$/, '').length;
+    const next = new RegExp(`(?:${SECRET_ASSIGN_WORDS})[A-Za-z0-9_-]*`, 'gi');
+    next.lastIndex = vs;
+    for (let m = next.exec(text); m !== null; m = next.exec(text)) {
+      if (m[0] === '') { next.lastIndex += 1; continue; }
+      if (!ASSIGN_TAIL.test(text.slice(m.index + m[0].length, m.index + m[0].length + 600))) continue;
+      let start = m.index;
+      while (start > vs && m.index - start < 64 && /[A-Za-z0-9_$]/.test(text[start - 1])) start -= 1;
+      if (start > vs) { end = start; break; }
+    }
+    end = vs + text.slice(vs, end).replace(/[\s,;]+$/, '').length;
   } else {
     const raw = /^\S*/.exec(text.slice(vs))![0].replace(/[\s"'`,;)\]}]+$/, "");
     end = vs + raw.length;
-    if (/^(?:bearer|basic|digest|negotiate|token)$/i.test(raw)) {
-      const next = /^[ \t]+\S+/.exec(text.slice(end));
-      if (next) end += next[0].replace(/[\s"'`,;)\]}]+$/, "").length;
-    }
   }
   if (/cookie|authorization/i.test(name)) end = Math.max(end, text.replace(/\s+$/, '').length);
   return Math.max(end, vs);
@@ -117,7 +132,7 @@ export function secretAssignSpans(text: string): { values: Span[]; names: Span[]
     let vs = end + tail[0].length - tail[1].length;
     // Cookie・Authorization は、「Cookie: sid=1」の sid を型の注記と読まず、区切りのすぐうしろから値とする
     if (/cookie|authorization/i.test(m[0])) { const d = /^[\s"'`\\\]]*[:=：][ \t]*["'`]?[ \t]*/.exec(text.slice(end)); if (d) vs = end + d[0].length; }
-    const ve = valueEndAt(text, vs, m[0]);
+    const ve = valueEndAt(text, vs, m[0], true);
     names.push([m.index, end]);
     if (ve > vs) { values.push([vs, ve]); re.lastIndex = Math.max(re.lastIndex, ve); }
   }
@@ -128,7 +143,7 @@ export function secretAssignSpans(text: string): { values: Span[]; names: Span[]
     if (value.startsWith('--') || !(CLI_SECRET_NAME.test(name) || name.toLowerCase() === 'key')) continue;
     if (PLAIN_NUMBER.test(value) && TOKEN_COUNT_NAME.test(name)) continue;
     const vs = m.index + m[0].length - m[2].length;
-    const ve = valueEndAt(text, vs, name);
+    const ve = valueEndAt(text, vs, name, false);
     names.push([m.index, vs]);
     if (ve > vs) { values.push([vs, ve]); cli.lastIndex = Math.max(cli.lastIndex, ve); }
   }
