@@ -10,15 +10,15 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 
-// projectRoot/.tmp/dogfood-1038 を file-URL ベースで解決 (machine 非依存、Dev Container / WSL / native すべてで動作)
-// 旧: hardcoded '/home/hidekatsu/projects/harmony/.tmp/dogfood-1038' は当 PC でのみ pass する
+// 生成した test fixture は git に載る __fixtures__/dogfood-1038/ に置く (拡張子 .txt を足して、型検査・vitest の対象から外す)。
+// 以前は git に入らない .tmp/dogfood-1038 を読んでいたため、本体の作業ツリー以外 (worktree・新しい clone) では失敗していた
 const __filename = fileURLToPath(import.meta.url);
-const DOGFOOD_ROOT = path.resolve(path.dirname(__filename), '../../../../.tmp/dogfood-1038');
+const DOGFOOD_ROOT = path.resolve(path.dirname(__filename), '__fixtures__/dogfood-1038');
 
 describe('Dogfood #1038: 生成 test fixture structure 検証', () => {
 
   describe('Step 3 (ProcessFlow cc173367 → jest+supertest)', () => {
-    const specFile = path.join(DOGFOOD_ROOT, 'step3/cc173367/session-start.e2e-spec.ts');
+    const specFile = path.join(DOGFOOD_ROOT, 'step3/cc173367/session-start.e2e-spec.ts.txt');
 
     it('ファイルが存在する', () => {
       expect(fs.existsSync(specFile)).toBe(true);
@@ -52,7 +52,7 @@ describe('Dogfood #1038: 生成 test fixture structure 検証', () => {
   });
 
   describe('Step P3 (Screen 496e43f8 → vitest)', () => {
-    const specFile = path.join(DOGFOOD_ROOT, 'p3/496e43f8/dashboard.component.test.tsx');
+    const specFile = path.join(DOGFOOD_ROOT, 'p3/496e43f8/dashboard.component.test.tsx.txt');
 
     it('ファイルが存在する', () => {
       expect(fs.existsSync(specFile)).toBe(true);
@@ -87,7 +87,7 @@ describe('Dogfood #1038: 生成 test fixture structure 検証', () => {
   });
 
   describe('Step P4 (E2E シナリオ → Playwright)', () => {
-    const specFile = path.join(DOGFOOD_ROOT, 'p4/scenario-496e43f8-18bcc879/play-session.e2e.spec.ts');
+    const specFile = path.join(DOGFOOD_ROOT, 'p4/scenario-496e43f8-18bcc879/play-session.e2e.spec.ts.txt');
 
     it('ファイルが存在する', () => {
       expect(fs.existsSync(specFile)).toBe(true);
@@ -116,7 +116,7 @@ describe('Dogfood #1038: 生成 test fixture structure 検証', () => {
   });
 
   describe('Step P5 (AI flow 96118ae1 → mock + 実 API)', () => {
-    const specFile = path.join(DOGFOOD_ROOT, 'p5/96118ae1/conversation-turn.e2e-spec.ts');
+    const specFile = path.join(DOGFOOD_ROOT, 'p5/96118ae1/conversation-turn.e2e-spec.ts.txt');
 
     it('ファイルが存在する', () => {
       expect(fs.existsSync(specFile)).toBe(true);
