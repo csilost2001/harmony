@@ -8,6 +8,7 @@
 //   node harbor.mjs report ask --approve --scope "<何を・どのブランチ・先頭のコミット>" --question "<なぜ要るか>"   承認を harbor に聞く (選択肢は harbor が決める)
 //   node harbor.mjs report withdraw <問いの番号> --reason "<理由>"   自分のカードの開いている問い (判断・承認) を取り下げる (カード 671)
 //   (門番が止めた命令なら --command "<命令の全文>" を付ける。承認されると harbor がその命令を 1 回だけ通す許しを書く)
+import { gitTry } from "./_git.mjs";
 import fs from "node:fs";
 import { MAX_SUMMARY, MAX_SCOPE, MAX_REASON, cutText, Stop, mask, parse, refuse, number } from "./_base.mjs";
 import { needToken, needConv, call } from "./_net.mjs";
@@ -122,9 +123,15 @@ export async function cmdReport(args) {
   const body = { conversationId: conv, kind, summary: cutText(mask(opt.summary || "続ける"), MAX_SUMMARY) };
   if (opt.topic) body.topic = opt.topic;
   if (design !== undefined) body.design = design;
+  // PR が要るプロジェクトの done の確かめに使う (HB-811): 今のブランチと、どのリモートにも無い commit の数
+  if (kind === "done" && design === undefined) {
+    const branch = gitTry(process.cwd(), "rev-parse", "--abbrev-ref", "HEAD"), n = gitTry(process.cwd(), "rev-list", "--count", "HEAD", "--not", "--remotes");
+    if (branch && /^\d+$/.test(n ?? "")) body.git = { branch, unpushed: Number(n) };
+  }
   const r = await call("POST", "/api/agent/report", body, token);
   if (kind === "assumption") clearAssumptionMark(conv);
   if (r.status !== 200) throw refuse(r.status, "報告できません", r.data);
+  if (r.data?.stopped) { console.log(`harbor: ${r.data.stopped}。次の指示があるまで、何もせずに待ってください`); return; }
   console.log(`harbor: 報告を受け取りました (${kind})。次の指示があるまで、何もせずに待ってください`);
 }
 
