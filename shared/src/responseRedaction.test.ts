@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { applyResponseRedaction, isSecretKeyName, redactStreamLine, responseRedactionProblems, type ResponseRedaction } from "./responseRedaction.js";
+import { applyResponseRedaction, isSecretAssignLine, isSecretKeyName, redactStreamLine, responseRedactionProblems, SECRET_ASSIGN_SHAPE_PATTERNS, SECRET_LIKE_PATTERNS, type ResponseRedaction } from "./responseRedaction.js";
 import { harborMaskSecretLines } from "./__fixtures__/harborMaskSecretLines.js";
-import { PROBE_FP, PROBE_FP_HARBOR_MASKS, PROBE_KNOWN_MISS, PROBE_SECRET, PROBE_STREAM } from "./__fixtures__/redactionProbe.js";
+import { PROBE_ASSIGN_KEEP, PROBE_ASSIGN_MASK, PROBE_FP, PROBE_FP_HARBOR_MASKS, PROBE_KNOWN_MISS, PROBE_SECRET, PROBE_STREAM } from "./__fixtures__/redactionProbe.js";
 
 describe("外部システムの応答の伏せ字 (#1653)", () => {
   // harbor の画面の読み取り (session-peek の sessions.read) の応答の見本
@@ -273,3 +273,74 @@ describe("5 回目のレビュー (c97abc88) の Nit", () => {
     expect(applyResponseRedaction({ data: { tokens: ["shortsecret1"] } }, { preset: "secretLike", fields: ["data.tokens"] })).toEqual({ data: { tokens: ["[伏せた]"] } });
   });
 });
+
+describe("preset secretAssign: 行ごとのまま、値の代入がある行と鍵の形の行だけを伏せる (#1710 の 2 つ目の頼み)", () => {
+  const A: ResponseRedaction = { preset: "secretAssign" };
+  it("秘密の代入・鍵の形の行は伏せる (伏せ漏れが無い)", () => {
+    for (const line of PROBE_ASSIGN_MASK) expect(applyResponseRedaction(line, A), line).toBe("[伏せた]");
+  });
+  it("語があるだけの説明・条件文・パイプ・使用量の行は、そのまま残す", () => {
+    for (const line of PROBE_ASSIGN_KEEP) expect(applyResponseRedaction(line, A), line).toBe(line);
+  });
+  it("受け入れの条件: 伏せる 3 つ・伏せない 5 つ", () => {
+    for (const l of ["password=値", "this.apiToken = \"値\"", "{\"api_token\":\"値\"}"]) expect(applyResponseRedaction(l, A), l).toBe("[伏せた]");
+    for (const l of ["if (!token || expired) return", "cat log | grep token", "max_tokens: 12,345", "{\"input_tokens\":12345}", "token の数を数える"]) expect(applyResponseRedaction(l, A), l).toBe(l);
+  });
+  it("トークンの数の名前でも、値が数でなければ伏せる。数の秘密 (api_token: 12345678) は伏せる", () => {
+    expect(isSecretAssignLine("input_tokens: sk")).toBe(true);
+    expect(isSecretAssignLine("api_token: 12345678")).toBe(true);
+    expect(isSecretAssignLine("max_tokens: 1,024.5")).toBe(false);
+    // 数の行の次に、秘密の代入がある行は伏せる
+    expect(isSecretAssignLine("max_tokens: 12, password: hunter2")).toBe(true);
+  });
+  it("複数行は行ごとに見る。行の数は変えない", () => {
+    const text = ["使い方の説明: token を渡す", "export API_TOKEN=abc", "max_tokens: 4,096", "ok"].join("\n");
+    expect(applyResponseRedaction(text, A)).toBe(["使い方の説明: token を渡す", "[伏せた]", "max_tokens: 4,096", "ok"].join("\n"));
+  });
+  it("PEM・PGP の秘密鍵は BEGIN から END まで伏せる。公開鍵は伏せない", () => {
+    const pem = ["x", "-----BEGIN RSA PRIVATE KEY-----", "MIIBabc", "-----END RSA PRIVATE KEY-----", "y"].join("\n");
+    expect(applyResponseRedaction(pem, A)).toBe(["x", "[伏せた]", "[伏せた]", "[伏せた]", "y"].join("\n"));
+    const pgp = ["-----BEGIN PGP PRIVATE KEY BLOCK-----", "abc", "-----END PGP PRIVATE KEY BLOCK-----"].join("\n");
+    expect(applyResponseRedaction(pgp, A)).toBe(["[伏せた]", "[伏せた]", "[伏せた]"].join("\n"));
+    expect(applyResponseRedaction("-----BEGIN PUBLIC KEY-----", A)).toBe("-----BEGIN PUBLIC KEY-----");
+  });
+  it("terminal: 色の指定を除いた文字で見分け、伏せた行には色の指定を残す。色の切れ目で語が分かれても当たる", () => {
+    const t: ResponseRedaction = { ...A, terminal: true };
+    expect(applyResponseRedaction("\x1b[31mpass\x1b[0mword=abc", t)).toBe("[伏せた]\x1b[31m\x1b[0m");
+    expect(applyResponseRedaction("\x1b[32mmax_tokens: 12,345\x1b[0m", t)).toBe("\x1b[32mmax_tokens: 12,345\x1b[0m");
+    expect(applyResponseRedaction("\x1b]0;sk-abcdefghijklmnopqrstu\x07 hello", t)).toBe(" hello");
+  });
+  it("JSON の欄の名前で伏せる値は secretLike と同じ (件数の欄の数は残す)", () => {
+    const body = { access_token: "abc", password: "hunter2", input_tokens: 123, token_type: "bearer", note: "token を数える" };
+    expect(applyResponseRedaction(body, A)).toEqual({ access_token: "[伏せた]", password: "[伏せた]", input_tokens: 123, token_type: "bearer", note: "token を数える" });
+    expect(applyResponseRedaction(body, { ...A, fields: ["access_token"] })).toEqual({ ...body, access_token: "[伏せた]" });
+  });
+  it("流しの data: の行 (JSON) でも伏せる・残す", () => {
+    expect(redactStreamLine("password=abc", A)).toBe("[伏せた]");
+    expect(redactStreamLine("max_tokens: 12,345", A)).toBe("max_tokens: 12,345");
+  });
+  it("secretAssign が伏せる語の行は、secretLike も伏せる (key の名前を除く。secretLike の方が多く伏せる)", () => {
+    const L: ResponseRedaction = { preset: "secretLike" };
+    for (const line of [...PROBE_ASSIGN_MASK, ...PROBE_ASSIGN_KEEP, ...PROBE_FP, ...PROBE_FP_HARBOR_MASKS]) {
+      // key の名前 (ssh_key = abc など。secretLike は key= の続きしか見ない) は、secretAssign の方が多く伏せる
+      if (!/key/i.test(line) && applyResponseRedaction(line, A) === "[伏せた]") expect(applyResponseRedaction(line, L), line).toBe("[伏せた]");
+    }
+  });
+  it("secretLike と、preset を省いたときの結果は変わらない (secretLike の型は増えない)", () => {
+    expect(SECRET_LIKE_PATTERNS).toHaveLength(7);
+    expect(applyResponseRedaction("max_tokens: 12,345", L0())).toBe("[伏せた]");
+    expect(applyResponseRedaction("max_tokens: 12,345", { patterns: ["zzz"] })).toBe("max_tokens: 12,345");
+    expect(SECRET_ASSIGN_SHAPE_PATTERNS.slice(0, 5)).toEqual([...SECRET_LIKE_PATTERNS.slice(2)]);
+  });
+  it("宣言の点検: secretAssign は正しい。知らない名前は誤り。scope: match とは合わせられない", () => {
+    expect(responseRedactionProblems(A)).toEqual([]);
+    expect(responseRedactionProblems({ preset: "secretNone" }).join("\n")).toContain("secretLike か secretAssign");
+    expect(responseRedactionProblems({ ...A, scope: "match" }).join("\n")).toContain("決まった型の組");
+  });
+  it("長い 1 行でも遅くならない", () => {
+    const t0 = Date.now();
+    applyResponseRedaction(["token".repeat(40000), "a".repeat(200000), "key ".repeat(20000)].join("\n"), A);
+    expect(Date.now() - t0).toBeLessThan(1500);
+  });
+});
+const L0 = (): ResponseRedaction => ({ preset: "secretLike" });

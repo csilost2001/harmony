@@ -4,12 +4,12 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { isSecretKeyName, makeRedactor, makeStreamLineRedactor, SECRET_LIKE_PATTERNS, type ResponseRedaction } from '../src/external/redact';
+import { isSecretAssignLine, isSecretKeyName, makeRedactor, makeStreamLineRedactor, SECRET_ASSIGN_SHAPE_PATTERNS, SECRET_LIKE_PATTERNS, type ResponseRedaction } from '../src/external/redact';
 import { callExternal } from '../src/external/external-call';
 // 意味の正本 (Harmony の shared)。土台が正本とずれていないかを、同じ入力で比べる
-import { applyResponseRedaction, isSecretKeyName as sharedIsSecretKeyName, redactStreamLine, SECRET_LIKE_PATTERNS as SHARED_PATTERNS } from '../../../../../shared/src/responseRedaction';
+import { applyResponseRedaction, isSecretAssignLine as sharedIsSecretAssignLine, isSecretKeyName as sharedIsSecretKeyName, redactStreamLine, SECRET_ASSIGN_SHAPE_PATTERNS as SHARED_ASSIGN_PATTERNS, SECRET_LIKE_PATTERNS as SHARED_PATTERNS } from '../../../../../shared/src/responseRedaction';
 // PR #1676 のレビューの再現の台本の例 (shared の試験と同じ)
-import { PROBE_FP, PROBE_FP_HARBOR_MASKS, PROBE_KNOWN_MISS, PROBE_SECRET, PROBE_STREAM } from '../../../../../shared/src/__fixtures__/redactionProbe';
+import { PROBE_ASSIGN_KEEP, PROBE_ASSIGN_MASK, PROBE_FP, PROBE_FP_HARBOR_MASKS, PROBE_KNOWN_MISS, PROBE_SECRET, PROBE_STREAM } from '../../../../../shared/src/__fixtures__/redactionProbe';
 
 const screen = { screen: ['$ ls', 'export API_TOKEN=abc', 'id ata_123 end\r', 'Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdo', 'commit 3f786850e387550fdab836ed7e6dc881de23001b', '\x1b[31mto\x1b[0mken=1', '\x1b]8;;https://x/\x1b\\link\x1b]8;;\x1b\\', 'ok'].join('\n'), cols: 80, items: [{ text: 'password: x' }, { text: 'fine' }] };
 const tokenBody = { access_token: 'abc', refresh_token: 'def', password: 'hunter2', expires_in: 3600, nested: { clientSecret: 'x', apiKey: 42 }, note: 'password=hunter2hunter2', id: 12345678901234567890 };
@@ -23,10 +23,14 @@ const decls: ResponseRedaction[] = [
   { preset: 'secretLike', scope: 'match', terminal: true },
   { preset: 'secretLike', scope: 'match', patterns: ['ata_\\w+'], replacement: '***' },
   { preset: 'secretLike', fields: ['nested.apiKey', 'access_token'] },
+  { preset: 'secretAssign' },
+  { preset: 'secretAssign', fields: ['screen'] },
+  { preset: 'secretAssign', patterns: ['ata_', 'atd_'], fields: ['screen'], terminal: true },
+  { preset: 'secretAssign', fields: ['nested.apiKey', 'access_token'] },
 ];
 
 describe('redact.ts は正本 (shared の applyResponseRedaction) と同じ結果', () => {
-  it('決まった型の組が同じ', () => assert.deepEqual([...SECRET_LIKE_PATTERNS], [...SHARED_PATTERNS]));
+  it('決まった型の組が同じ', () => { assert.deepEqual([...SECRET_LIKE_PATTERNS], [...SHARED_PATTERNS]); assert.deepEqual([...SECRET_ASSIGN_SHAPE_PATTERNS], [...SHARED_ASSIGN_PATTERNS]); });
   for (const d of decls) {
     it(JSON.stringify(d), () => {
       assert.deepEqual(makeRedactor(d)(screen), applyResponseRedaction(screen, d));
@@ -38,6 +42,17 @@ describe('redact.ts は正本 (shared の applyResponseRedaction) と同じ結�
       assert.equal(makeStreamLineRedactor(d)(raw), redactStreamLine(raw, d));
     });
   }
+});
+
+describe('preset secretAssign (#1710 の 2 つ目の頼み) を、土台でも正本と同じに扱う', () => {
+  const A: ResponseRedaction = { preset: 'secretAssign' };
+  it('秘密の代入・鍵の形は伏せる', () => { for (const line of PROBE_ASSIGN_MASK) assert.equal(makeRedactor(A)(line), '[伏せた]', line); });
+  it('語があるだけの説明・条件文・パイプ・使用量は残す', () => { for (const line of PROBE_ASSIGN_KEEP) assert.equal(makeRedactor(A)(line), line, line); });
+  it('行の判定が正本と同じ', () => { for (const line of [...PROBE_ASSIGN_MASK, ...PROBE_ASSIGN_KEEP, ...PROBE_FP, ...PROBE_FP_HARBOR_MASKS, ...PROBE_KNOWN_MISS]) assert.equal(isSecretAssignLine(line), sharedIsSecretAssignLine(line), line); });
+  it('受け入れの条件の 8 行', () => {
+    for (const l of ['password=値', 'this.apiToken = "値"', '{"api_token":"値"}']) assert.equal(makeRedactor(A)(l), '[伏せた]', l);
+    for (const l of ['if (!token || expired) return', 'cat log | grep token', 'max_tokens: 12,345', '{"input_tokens":12345}', 'token の数を数える']) assert.equal(makeRedactor(A)(l), l, l);
+  });
 });
 
 describe('再現の台本 (PR #1676 のレビュー) の例を、土台でも同じに扱う', () => {

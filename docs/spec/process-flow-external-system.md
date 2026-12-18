@@ -159,13 +159,35 @@ SendGrid mail send (v3 形式):
 
 | 欄 | 意味 | 省くと |
 |---|---|---|
-| `preset` | 決まった型の組。`secretLike` は **harbor の `fn.maskSecretLines` が伏せる行を 1 行も伏せ漏らさない** (harbor ⊆ preset。PR #1676 の再レビュー M1・harbor の決め) ように、harbor の型をそのまま含み、その上に足す: (1) harbor の語 `token` `secret` `password` `key=` (大文字と小文字を区別せず、語の中の一部にも合う。`PGPASSWORD=` `AUTHTOKEN=` `GITHUB_TOKENS=` `PassWord:` も伏せる) (2) 足した語 `passwd` `passphrase` `credential` `api key` `access key` `private key` `client secret` (`_` `-` 区切りも)・`bearer `・`pass:` `pass=`・`authorization:` `authorization=` `Authorization Basic/Bearer`・`Cookie:` `Set-Cookie:` (3) 鍵の形 (`sk-` (12 文字以上) `sk_live_` `rk_test_` `AIza` `ghp_` `github_pat_` `xoxb-` `xapp-` `npm_` `AKIA` `ASIA` JWT・`Basic` の base64 らしい値などの頭・PEM の秘密鍵・URL の中のパスワード・長い乱数らしい並び = 切れ目の無い英数字 40 文字以上 (小文字の 16 進 40 桁・64 桁 = git の commit の番号・sha256 は除く) か、`_` `-` を含む 40 文字以上で大文字・小文字・数字がそろうもの (UUID・長い名前は通す))。**合う行は `scope` に依らず丸ごと伏せる**。JSON の**欄の名前**の最後の語が秘密を表すなら、その値 (文字・数。入れ子の中も) を伏せる。文字の値の中の PEM の秘密鍵は BEGIN から END までまとめて伏せる (下の「欄の名前で伏せる」)。型の正本は `shared/src/responseRedaction.ts` の `SECRET_LIKE_PATTERNS` | 使わない |
+| `preset` | 決まった型の組。`secretLike` は **harbor の `fn.maskSecretLines` が伏せる行を 1 行も伏せ漏らさない** (harbor ⊆ preset。PR #1676 の再レビュー M1・harbor の決め) ように、harbor の型をそのまま含み、その上に足す: (1) harbor の語 `token` `secret` `password` `key=` (大文字と小文字を区別せず、語の中の一部にも合う。`PGPASSWORD=` `AUTHTOKEN=` `GITHUB_TOKENS=` `PassWord:` も伏せる) (2) 足した語 `passwd` `passphrase` `credential` `api key` `access key` `private key` `client secret` (`_` `-` 区切りも)・`bearer `・`pass:` `pass=`・`authorization:` `authorization=` `Authorization Basic/Bearer`・`Cookie:` `Set-Cookie:` (3) 鍵の形 (`sk-` (12 文字以上) `sk_live_` `rk_test_` `AIza` `ghp_` `github_pat_` `xoxb-` `xapp-` `npm_` `AKIA` `ASIA` JWT・`Basic` の base64 らしい値などの頭・PEM の秘密鍵・URL の中のパスワード・長い乱数らしい並び = 切れ目の無い英数字 40 文字以上 (小文字の 16 進 40 桁・64 桁 = git の commit の番号・sha256 は除く) か、`_` `-` を含む 40 文字以上で大文字・小文字・数字がそろうもの (UUID・長い名前は通す))。**合う行は `scope` に依らず丸ごと伏せる**。JSON の**欄の名前**の最後の語が秘密を表すなら、その値 (文字・数。入れ子の中も) を伏せる。文字の値の中の PEM の秘密鍵は BEGIN から END までまとめて伏せる (下の「欄の名前で伏せる」)。型の正本は `shared/src/responseRedaction.ts` の `SECRET_LIKE_PATTERNS`。`secretAssign` は、行ごとのまま伏せる行の条件だけを絞った組 (下の「`secretAssign`: 値の代入がある行だけを伏せる」)。どちらか 1 つ | 使わない |
 | `patterns` | 自分の型 (正規表現。JavaScript の書き方で、フラグは書かない。前後の空白も型のうち)。1 つ以上 | 使わない (`preset` か `patterns` のどちらかは要る) |
 | `ignoreCase` | `patterns` で大文字と小文字を区別しない | `true` |
 | `scope` | **自分の型 (`patterns`) の**伏せ方。`line` = 合った行を丸ごと伏せる / `match` = 合った所だけを置き換える (例: `replacement: "***"` のとき `id ata_123 end` → `id *** end`。既定の置き換えなら `id [伏せた] end`)。`preset` に合う行には効かない (いつも丸ごと伏せる。一緒に書くと点検が警告) | `line` |
 | `replacement` | 置き換える文字 | `[伏せた]` |
 | `fields` | 見る欄 (本体からの道。`screen`・`data.text`。途中の配列は要素ごとにたどる。無い欄は何もしない) | 本体の中の文字列をすべて (入れ子・配列の中も) |
 | `terminal` | 端末の画面の文字として扱う: 色の指定 (SGR) だけを残してほかの制御の並び (リンクの URL・題など) を落とし、色の指定を除いた文字で見分け (色の切れ目で語が分かれても当たる)、伏せた行にも色の指定を残す (次の行へ続く色を変えない) | `false` |
+
+### `secretAssign`: 値の代入がある行だけを伏せる (#1710 の 2 つ目の頼み)
+
+`secretLike` は、`token`・`secret`・`password` などの語がある行を、値の有る無しによらず丸ごと伏せる。端末の画面を見せる用途では、説明の文・条件文 (`if (!token || expired) return`)・パイプ (`… | grep token`)・使用量 (`max_tokens: 12,345`) まで読めなくなる。`preset: "secretAssign"` は、**伏せ方は同じ (行ごとに丸ごと)** で、伏せる行の条件だけを絞る。設計者は、画面の「決まった型の組 (絞る)」で選ぶ。
+
+伏せる行 (意味の正本は `shared/src/responseRedaction.ts` の `isSecretAssignLine`・`SECRET_ASSIGN_SHAPE_PATTERNS`):
+
+- **値の代入がある行**: 秘密らしい語 (`token` `secret` `password` `passwd` `passphrase` `passcode` `credential` `authorization` `cookie` `api key` `access key` `private key` (`_` `-` 区切りも)・`ssh` `master` `hmac` `shared` `account` `signing` `encryption` `webhook` `client` `auth` `session` の `key`・ちょうど `key`・`pass`) を含む名前のすぐうしろに、区切りと空でない値がある行
+  - 名前の前はドット・ドル・ハイフン・引用符・円記号があってもよく (`this.apiToken`・`$password`・`--token=`)、語のうしろに `_BASE` や複数形の `s` などが続いてもよい (`TOKEN_BASE=`・`GITHUB_TOKENS=`)
+  - 名前と区切りの間には、空白・引用符・円記号・閉じ角かっこ・型の注記 (`secret: string = "…"`) を挟めてよい
+  - 区切りは `=` `:` `：` `?=` `+=` `||=` `??=` `:=` `=>`。`==` `===` `!=` は比べる式なので区切りではない
+  - 値は、空白・引用符・`, ; ) ] }` を除いた最初の文字が 1 つ以上あること (`password:` や `password: ""` は空なので伏せない)
+- **トークンの数は伏せない**: 名前が `tokens` で終わる・`token_count` `token_limit` `max_token` など数を表す名前で、値が数だけ (桁区切りの `,` を含む。`12,345`) の行 (`max_tokens: 12,345`・`{"input_tokens":12345}`)。値が数でなければ伏せる (`max_tokens: abc.def`)。`api_token: 12345678` のような数の秘密は、名前が数を表さないので伏せる
+- **鍵の形の行**: `secretLike` の鍵の形と同じ (よく知られた鍵の頭・URL の中のパスワード・40 文字以上の乱数らしい並び) と、値の付いた `Bearer` (`bearer` + 空白 + 8 文字以上)
+- **PEM・PGP の秘密鍵**は、`secretLike` と同じく BEGIN から END まで 1 行ずつ伏せる。JSON の欄の名前で伏せる値 (`access_token`・`password` など。`tokens` の欄は数を残す) も同じ
+- `terminal: true` は `secretLike` と同じ: 色の指定を除いた文字で見分け、伏せた行には色の指定を残す
+- 伏せない: 語があるだけの行 (`if (!token || expired) return`・`… | grep token`・`token の数を数える`・`Secretary of State`・`Tokenizer loaded`)
+
+**限り**: 伏せ漏れより誤検知を減らす選び方なので、**harbor の伏せる行を 1 行も伏せ漏らさない (harbor ⊆ preset) は守らない**。harbor と同じ強さが要るなら `secretLike` を使う。代入の形でない書き方 (`password は hunter2 です`・語と値が別の行に分かれた `password:` の次の行) は伏せない。名前に語を含む説明の欄 (`token_endpoint: https://…`) の行は、値があるので伏せる (誤検知の側)。`scope: match` と一緒に書けないのは `secretLike` と同じ。
+
+`secretLike` の結果と、`preset` を省いたときの結果は変わらない。試験: `shared/src/responseRedaction.test.ts`・生成の土台の試験 `redact.test.ts` (同じ入力で正本と同じ結果)。
+
 
 ### 当て方 (意味の正本は `shared/src/responseRedaction.ts` の `applyResponseRedaction`・`redactStreamLine`)
 

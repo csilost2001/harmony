@@ -76,6 +76,14 @@ export function ResponseRedactionPanel({ value, readOnly, onChange, onCommit, te
               }} />
             <label htmlFor={id("preset")} className="form-check-label small">決まった型の組: 秘密らしい語 (password・secret・token・api key・key= など) と鍵の形 (合う行はいつも丸ごと伏せる。秘密を表す名前の欄の値も伏せる)</label>
           </div>
+          <div className="form-check">
+            <input id={id("preset-assign")} type="checkbox" className="form-check-input" data-testid={t("preset-assign")} checked={r.preset === "secretAssign"} disabled={readOnly}
+              onChange={(e) => {
+                onChange(e.target.checked ? set(r, "preset", "secretAssign") : patterns.length ? set(r, "preset", undefined) : undefined);
+                onCommit?.();
+              }} />
+            <label htmlFor={id("preset-assign")} className="form-check-label small">決まった型の組 (絞る): 秘密らしい名前に値の代入がある行と鍵の形の行だけを行ごと伏せる (説明の文・条件文・「max_tokens: 12,345」のような使用量は読めるまま。上の組とはどちらか 1 つ)</label>
+          </div>
           <label htmlFor={id("patterns")} className="form-label small mb-0 mt-1">自分の型 (正規表現。1 行に 1 つ)</label>
           <textarea id={id("patterns")} className="form-control form-control-sm" rows={2} data-testid={t("patterns")} value={patDraft} readOnly={readOnly}
             placeholder={"例: ata_\natd_"} style={{ fontFamily: "monospace" }}

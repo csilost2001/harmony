@@ -267,7 +267,7 @@ function infoGrid(pairs: Array<[string, string]>): string {
 function redactionNote(r: unknown): string {
   if (!isPlainObject(r)) return "";
   const rr = r as { preset?: unknown; patterns?: unknown; fields?: unknown; scope?: unknown; terminal?: unknown };
-  const what = [rr.preset === "secretLike" ? "秘密らしい語・鍵の形" : "", ...(Array.isArray(rr.patterns) ? rr.patterns.map((p) => `<code>${esc(String(p))}</code>`) : [])].filter(Boolean).join("・");
+  const what = [rr.preset === "secretLike" ? "秘密らしい語・鍵の形" : rr.preset === "secretAssign" ? "秘密らしい名前への値の代入・鍵の形" : "", ...(Array.isArray(rr.patterns) ? rr.patterns.map((p) => `<code>${esc(String(p))}</code>`) : [])].filter(Boolean).join("・");
   const where = Array.isArray(rr.fields) && rr.fields.length ? ` (欄 ${rr.fields.map((f) => `<code>${esc(String(f))}</code>`).join("・")})` : "";
   return `<br><span class="hd-tag">応答の伏せ字</span> ${what || "なし"}${where}${rr.scope === "match" ? " の合った所" : " の行"}を伏せる${rr.terminal === true ? " (端末の文字として)" : ""}`;
 }

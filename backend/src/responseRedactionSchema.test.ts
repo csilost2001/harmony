@@ -35,6 +35,8 @@ describe("externalSystem 工程の応答の伏せ字 (responseRedaction) のス�
     expect(flowValid(withStep({ preset: "secretLike", patterns: ["ata_", "atd_"], fields: ["screen"] }))).toBe(true);
     expect(flowValid(withStep({ patterns: ["ata_\\w+"], scope: "match", replacement: "***", ignoreCase: false }))).toBe(true);
     expect(flowValid(withStep({ preset: "secretLike", terminal: true }))).toBe(true);
+    expect(flowValid(withStep({ preset: "secretAssign", fields: ["screen"], terminal: true }))).toBe(true);
+    expect(flowValid(withStep({ preset: "secretNone" }))).toBe(false);
   });
   it("誤った形を拒否する", () => {
     for (const bad of [
