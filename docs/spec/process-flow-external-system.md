@@ -177,6 +177,7 @@ SendGrid mail send (v3 形式):
   - 名前の前はドット・ドル・ハイフン・引用符・円記号があってもよく (`this.apiToken`・`$password`・`--token=`)、語のうしろに `_BASE` や複数形の `s` などが続いてもよい (`TOKEN_BASE=`・`GITHUB_TOKENS=`)
   - 名前と区切りの間には、空白・引用符・円記号・閉じ角かっこ・型の注記 (`secret: string = "…"`) を挟めてよい
   - 区切りは `=` `:` `：` `?=` `+=` `||=` `??=` `:=` `=>`。`==` `===` `!=` は比べる式なので区切りではない
+  - **コマンドの引数**: 二つのハイフンで始まる引数名が秘密らしい語を含み、`=` か空白のうしろに空でない値がある行 (`--password hunter2`・`--api-token abc123`・`--token=abc`)。次の引数 (`--` で始まる語) は値ではない。数の名前 (`--token-count 5`・`--max-tokens 12,345`) の数は伏せない。`sort-key` のようにちょうど `key` でない名前は、`key` だけでは秘密らしい語にしない
   - 値は、空白・引用符・`, ; ) ] }` を除いた最初の文字が 1 つ以上あること (`password:` や `password: ""` は空なので伏せない)
 - **トークンの数は伏せない**: 名前が `tokens` で終わる・`token_count` `token_limit` `max_token` など数を表す名前で、値が数だけ (桁区切りの `,` を含む。`12,345`) の行 (`max_tokens: 12,345`・`{"input_tokens":12345}`)。値が数でなければ伏せる (`max_tokens: abc.def`)。`api_token: 12345678` のような数の秘密は、名前が数を表さないので伏せる
 - **鍵の形の行**: `secretLike` の鍵の形と同じ (よく知られた鍵の頭・URL の中のパスワード・40 文字以上の乱数らしい並び) と、値の付いた `Bearer` (`bearer` + 空白 + 8 文字以上)
@@ -184,7 +185,7 @@ SendGrid mail send (v3 形式):
 - `terminal: true` は `secretLike` と同じ: 色の指定を除いた文字で見分け、伏せた行には色の指定を残す
 - 伏せない: 語があるだけの行 (`if (!token || expired) return`・`… | grep token`・`token の数を数える`・`Secretary of State`・`Tokenizer loaded`)
 
-**限り**: 伏せ漏れより誤検知を減らす選び方なので、**harbor の伏せる行を 1 行も伏せ漏らさない (harbor ⊆ preset) は守らない**。harbor と同じ強さが要るなら `secretLike` を使う。代入の形でない書き方 (`password は hunter2 です`・語と値が別の行に分かれた `password:` の次の行) は伏せない。**区切りが空白だけの書き方も伏せない** (区切りの一覧に空白が無いため): 端末の画面でよく出るコマンドの引数の形 `--password hunter2`・`passwd<TAB>hunter2`・`TOKEN abcdef123` と、全角の空白をはさんだ `token　：　abc` (全角の空白は区切りの前後の空白として扱わない)。こうした画面を見せるときは `secretLike` を選ぶ (語がある行を丸ごと伏せるので、これらも伏せる)。名前に語を含む説明の欄 (`token_endpoint: https://…`) の行は、値があるので伏せる (誤検知の側)。`scope: match` と一緒に書けないのは `secretLike` と同じ。
+**限り**: 伏せ漏れより誤検知を減らす選び方なので、**harbor の伏せる行を 1 行も伏せ漏らさない (harbor ⊆ preset) は守らない**。harbor と同じ強さが要るなら `secretLike` を使う。代入の形でない書き方 (`password は hunter2 です`・語と値が別の行に分かれた `password:` の次の行) は伏せない。**二つのハイフンで始まるコマンドの引数以外の、区切りが空白だけの書き方は伏せない** (区切りの一覧に空白が無いため): `passwd<TAB>hunter2`・`TOKEN abcdef123` と、全角の空白をはさんだ `token　：　abc` (全角の空白は区切りの前後の空白として扱わない)。こうした画面を見せるときは `secretLike` を選ぶ (語がある行を丸ごと伏せるので、これらも伏せる)。名前に語を含む説明の欄 (`token_endpoint: https://…`) の行は、値があるので伏せる (誤検知の側)。`scope: match` と一緒に書けないのは `secretLike` と同じ。
 
 `secretLike` の結果と、`preset` を省いたときの結果は変わらない。試験: `shared/src/responseRedaction.test.ts`・生成の土台の試験 `redact.test.ts` (同じ入力で正本と同じ結果)。
 

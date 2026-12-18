@@ -79,6 +79,10 @@ const ASSIGN_TAIL = /^[\s"'`\\\]]*(?::[ \t]*[A-Za-z_][\w.<>\[\]|?]*[ \t]*(?=\|\|
 /** トークンの数の名前: 値が数だけなら伏せない (max_tokens・input_tokens・token_count・maxToken) */
 const TOKEN_COUNT_NAME = /tokens$|token[_-]?(?:count|limit|usage|used|total|num|number|budget|size|len|length)$|(?:count|num|number|total|max|min|limit)[_-]?token$/i;
 const PLAIN_NUMBER = /^\d[\d,._]*$/;
+/** コマンドの引数 (二つのハイフンで始まる名前のうしろに、= か空白と、空でない値) */
+const CLI_ARG = /(?<![A-Za-z0-9_-])--([A-Za-z0-9][A-Za-z0-9_-]*)(?:=|[ \t]+)(?=[^\s"'`,;)\]}])(\S*)/;
+/** コマンドの引数名が秘密らしいか (ちょうど key だけは別に見る。sort-key のような名前は除く) */
+const CLI_SECRET_NAME = new RegExp(`(?:${SECRET_ASSIGN_WORDS.replace('|(?<![A-Za-z0-9_])key', '')})`, 'i');
 
 /**
  * preset "secretAssign" の行の判定 (SGR などを除いた文字の 1 行): 秘密らしい語を含む名前のすぐうしろに区切りと空でない値がある行か。
@@ -96,6 +100,15 @@ export function isSecretAssignLine(text: string): boolean {
     while (start > 0 && m.index - start < 64 && /[A-Za-z0-9_$]/.test(text[start - 1])) start -= 1;
     const name = text.slice(start, end);
     const value = tail[1].replace(/[\s"'`,;)\]}]+$/, "");
+    if (PLAIN_NUMBER.test(value) && TOKEN_COUNT_NAME.test(name)) continue;
+    return true;
+  }
+  // コマンドの引数 (--password 値・--api-token 値): 二つのハイフンで始まる引数名が秘密らしい語を含み、空白か = のうしろに空でない値がある行 (次の引数 -- で始まる語は値ではない)
+  const cli = new RegExp(CLI_ARG.source, "g");
+  for (let m = cli.exec(text); m !== null; m = cli.exec(text)) {
+    const name = m[1];
+    const value = m[2].replace(/[\\s"'`,;)\\]}]+$/, '');
+    if (value.startsWith("--") || !(CLI_SECRET_NAME.test(name) || name.toLowerCase() === "key")) continue;
     if (PLAIN_NUMBER.test(value) && TOKEN_COUNT_NAME.test(name)) continue;
     return true;
   }

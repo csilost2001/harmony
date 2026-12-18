@@ -286,6 +286,11 @@ describe("preset secretAssign: 行ごとのまま、値の代入がある行と�
     for (const l of ["password=値", "this.apiToken = \"値\"", "{\"api_token\":\"値\"}"]) expect(applyResponseRedaction(l, A), l).toBe("[伏せた]");
     for (const l of ["if (!token || expired) return", "cat log | grep token", "max_tokens: 12,345", "{\"input_tokens\":12345}", "token の数を数える"]) expect(applyResponseRedaction(l, A), l).toBe(l);
   });
+  it("コマンドの引数 (二つのハイフンで始まる秘密らしい名前 + 空白か = + 空でない値) は伏せる。数の名前・値の無い引数・grep は伏せない", () => {
+    for (const l of ["--password hunter2", "--api-token abc123", "--token=abc", "curl --user x --client-secret s3 https://x", "--key abc"]) expect(applyResponseRedaction(l, A), l).toBe("[伏せた]");
+    for (const l of ["ps aux | grep token", "--token-count 5", "--max-tokens 12,345", "--password", "--token --verbose", "--sort-key name"]) expect(applyResponseRedaction(l, A), l).toBe(l);
+    expect(applyResponseRedaction("--token-count abc", A)).toBe("[伏せた]");
+  });
   it("トークンの数の名前でも、値が数でなければ伏せる。数の秘密 (api_token: 12345678) は伏せる", () => {
     expect(isSecretAssignLine("input_tokens: sk")).toBe(true);
     expect(isSecretAssignLine("api_token: 12345678")).toBe(true);
