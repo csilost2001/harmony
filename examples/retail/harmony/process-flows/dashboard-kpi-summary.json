@@ -263,6 +263,10 @@
             }
           },
           {
+            "kind": "clock",
+            "now": "2026-05-02T12:00:00Z"
+          },
+          {
             "kind": "dbState",
             "tableId": "order",
             "rows": [
@@ -360,6 +364,10 @@
             "context": {
               "sessionUserId": "u-001"
             }
+          },
+          {
+            "kind": "clock",
+            "now": "2026-05-02T12:00:00Z"
           },
           {
             "kind": "dbState",
