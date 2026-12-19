@@ -55,7 +55,7 @@ describe("雛形の版", () => {
 });
 
 describe("実際の 4 組合せの雛形", () => {
-  const COMMON = [".devcontainer/compose.yml", ".devcontainer/devcontainer.json", ".env.example", ".mcp.json", ".tmp/.gitignore", "Dockerfile", "README.snippet.md", "docker-compose.yml"];
+  const COMMON = [".devcontainer/compose.yml", ".devcontainer/devcontainer.json", ".devcontainer/scripts/shared-claude-settings.sh", ".env.example", ".mcp.json", ".tmp/.gitignore", "Dockerfile", "README.snippet.md", "docker-compose.yml"];
   // NestJS 系は、image の build に持ち込まない物 (host の node_modules・sqlite の DB ファイル) を .dockerignore で外す (#1560)
   const expectedOf = (combo: string) => (combo.startsWith("nestjs-") ? [".dockerignore", ...COMMON] : COMMON).sort();
   it.each(SCAFFOLD_COMBOS)("%s: 版が計算でき、列挙したファイルが行き先の表と合う", async (combo) => {
@@ -71,7 +71,7 @@ describe("実際の 4 組合せの雛形", () => {
     if (combo.startsWith("nestjs-")) expect(dest[".dockerignore"]).toEqual([".dockerignore", "file"]); // Dockerfile と同じ出力先 (build の文脈の根)
     expect(dest["README.snippet.md"]).toEqual(["README.md", "section"]);
     const t2 = await loadTemplate(combo, "backend", DEFAULT_TEMPLATES_ROOT);
-    expect(Object.fromEntries(t2!.files.map((f) => [f.template, f.path]))).toMatchObject({ ".mcp.json": ".mcp.json", Dockerfile: "backend/Dockerfile", "docker-compose.yml": "backend/docker-compose.yml", "README.snippet.md": "backend/README.md" });
+    expect(Object.fromEntries(t2!.files.map((f) => [f.template, f.path]))).toMatchObject({ ".mcp.json": ".mcp.json", ".devcontainer/scripts/shared-claude-settings.sh": ".devcontainer/scripts/shared-claude-settings.sh", Dockerfile: "backend/Dockerfile", "docker-compose.yml": "backend/docker-compose.yml", "README.snippet.md": "backend/README.md" });
   });
   it("組合せの版は互いに違う", async () => {
     const versions = await Promise.all(SCAFFOLD_COMBOS.map(async (c) => (await loadTemplate(c, ".", DEFAULT_TEMPLATES_ROOT))!.version));
