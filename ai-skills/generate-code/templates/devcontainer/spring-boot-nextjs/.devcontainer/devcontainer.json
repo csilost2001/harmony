@@ -22,6 +22,10 @@
     "5432": { "label": "Postgres", "onAutoForward": "silent" }
   },
 
+  // initializeCommand: コンテナを起こす前にホストで動く (host shell = bash 前提)。共通の Claude Code の許可の正本を用意し、中身を確かめる (#1597)。
+  // 確かめに通らなければ (permissions.allow のほかのキーがある・JSON が壊れている)、コンテナを起こさない。差し込みは compose.yml の dev サービスにある
+  "initializeCommand": "bash \"${localWorkspaceFolder}/.devcontainer/scripts/shared-claude-settings.sh\"",
+
   "mounts": [
     "source=${localEnv:HOME}/.agent-containers/${localWorkspaceFolderBasename}/.claude,target=/home/vscode/.claude,type=bind,consistency=cached",
     "source=${localEnv:HOME}/.agent-containers/${localWorkspaceFolderBasename}/.codex,target=/home/vscode/.codex,type=bind,consistency=cached",

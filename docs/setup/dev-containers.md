@@ -368,6 +368,21 @@ docker run --rm -v harmony-state:/src:ro  -v ~/.agent-containers/harmony/.harmon
 - rebuild しても host 側のデータは container 破棄に影響されない
 - WSL2 host の `~/.claude/` とは独立 (memory / sessions は WSL2 native claude と container claude で別々に育つ。公式が明確に「machine-local、cross-machine 共有非対応」と宣言: [Memory docs](https://code.claude.com/docs/en/memory))
 
+#### 全部の開発コンテナで共通の許可 (#1597)
+
+「今後も許可」で足される許可 (`permissions.allow`) は、上のとおりコンテナごとに別々に育つ。同じ PC の全部の開発コンテナ (Harmony 本体と、`/generate-code` が置く雛形) で共通に使う許可だけを、1 か所から配れる。
+
+- 正本: ホストの `~/.agent-containers/.shared/claude/managed-settings.json` (git には入れない。同じ PC の中だけ)
+- 配り先: 各コンテナの `/etc/claude-code/managed-settings.json` (読み取り専用。Claude Code の組織の管理設定の置き場で、利用者・プロジェクトの許可と合わさる)
+- 書けるのは `{"permissions":{"allow":["Bash(git fetch origin)", ...]}}` の形だけ。最初は空 (`allow: []`) で、通る操作は何も増えない
+- コンテナを起こす前に、initializeCommand の `.devcontainer/scripts/shared-claude-settings.sh` が中身を確かめる
+  - ファイルが無ければ、空の許可を置く (差し込みの元が無いとコンテナが起動しないため)
+  - `permissions.allow` (空でない文字の配列) のほかのキーがある・JSON が壊れている、ならコンテナを起こさず、直し方を出して止める。この場所の設定はプロジェクト側から上書きできないので、`deny` やほかの設定が混ざると全部のコンテナで解除できなくなる。また Claude Code は、この場所の JSON が壊れていると起動しない
+  - 確かめは、ホストの node か python3 で行う。どちらも無いホストでは、空の許可のときだけ通す
+- 許可は形を絞って書く。例えば `Bash(git fetch *)` は `git fetch --upload-pack=<コマンド>` にも効くので、`Bash(git fetch origin)` のように書く
+- 共有の PC など、配らないとき: `devcontainer.json` の initializeCommand から `shared-claude-settings.sh` の呼び出しを外し、差し込みの 1 行 (Harmony 本体は `devcontainer.json` の `mounts`、雛形は `compose.yml` の `volumes`) を消す
+- 今あるコンテナに効かせるには、コンテナの作り直し (Rebuild Container) が要る
+
 ### Codex CLI
 
 公式 Dev Container Feature が存在しないため、**overlay Dockerfile (`.devcontainer/Dockerfile`) で `npm install -g @openai/codex@<version>` を実施**。version bump はこのファイルを編集 + Rebuild Container で反映する (overlay は base 比で軽量・頻繁更新に最適)。auth は `~/.codex/auth.json` (= host bind mount target `~/.agent-containers/<project>/.codex/auth.json`) に格納されるため、container 内で 1 度 `codex login` するだけで rebuild 跨ぎで保持される。codex は `~/.codex.json` のような `$HOME` 直下のファイルを持たないので claude のような `.config.json` workaround は不要。

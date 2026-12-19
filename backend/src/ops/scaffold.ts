@@ -84,7 +84,7 @@ export interface TemplateFile { template: string; path: string; kind: ScaffoldKi
 export interface TemplateSet { combo: ScaffoldCombo; version: string; files: TemplateFile[] }
 
 /** 雛形のファイルの行き先 (ワークスペースのルートからの相対パス)。ルートに置くもの / 出力先に置くもの / README の節 */
-const ROOT_FILES = new Set([".devcontainer/devcontainer.json", ".devcontainer/compose.yml", ".mcp.json", ".tmp/.gitignore"]);
+const ROOT_FILES = new Set([".devcontainer/devcontainer.json", ".devcontainer/compose.yml", ".devcontainer/scripts/shared-claude-settings.sh", ".mcp.json", ".tmp/.gitignore"]);
 const README_SNIPPET = "README.snippet.md";
 
 /** 雛形のファイル (組合せのフォルダの中) の、行き先とその種類。表にないファイルは、出力先に同じ相対パスで置く扱い */

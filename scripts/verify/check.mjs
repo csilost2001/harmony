@@ -42,6 +42,7 @@ const steps = [
   ...(skipTests ? [] : [
     ["検査スクリプトの試験", "node", ["scripts/verify/test.mjs"], root],
     ["作業フォルダごとの口の試験", "node", ["--test", "scripts/lib/dev-ports.test.mjs", "scripts/lib/port-guard.test.mjs"], root], // #1703・#1557 の 95
+    ["共通の Claude Code の許可の確かめの試験", "node", ["--test", "scripts/dev/shared-claude-settings.test.mjs"], root], // #1597
     ["html-qa の試験", "node", ["--test", "scripts/dev/html-qa-markers.test.mjs"], root], // 本体の試験は csilost2001/html-qa (#1608)
     // shared の試験は、ビルド (dist) に入れないので、ふだんの型検査の対象から外れる。試験も含めて、書き出しなしで型を確かめる
     ["shared 試験の型検査", "npx", ["tsc", "--noEmit", "-p", "tsconfig.test.json"], path.join(root, "shared")],

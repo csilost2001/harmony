@@ -154,3 +154,33 @@ describe.each(COMBOS)("雛形 %s に html-qa の鍵の mount が無い (#1608)",
     expect(read(combo, ".devcontainer/devcontainer.json")).not.toContain("html-qa");
   });
 });
+
+describe("共通の Claude Code の許可 (#1597)", () => {
+  const SCRIPT_REL = ".devcontainer/scripts/shared-claude-settings.sh";
+  const harmonyScript = fs.readFileSync(path.join(REPO, SCRIPT_REL), "utf8");
+  const stripComments = (text: string) => text.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+
+  it("Harmony 本体の開発コンテナ: managed-settings.json を /etc/claude-code に読み取り専用で差し込み、起こす前に確かめる", () => {
+    const d = JSON.parse(stripComments(fs.readFileSync(path.join(REPO, ".devcontainer/devcontainer.json"), "utf8"))) as { initializeCommand: string; mounts: string[] };
+    expect(d.mounts).toContain("source=${localEnv:HOME}/.agent-containers/.shared/claude/managed-settings.json,target=/etc/claude-code/managed-settings.json,type=bind,readonly");
+    expect(d.initializeCommand).toContain(`bash "\${localWorkspaceFolder}/${SCRIPT_REL}"`);
+    // ほかの管理設定の置き場 (managed-settings.d・managed-mcp.json) は差し込まない (確かめの外になるため)。差し込むのはファイル 1 つだけ
+    expect(d.mounts.filter((m) => m.includes("/etc/claude-code"))).toHaveLength(1);
+    expect(fs.statSync(path.join(REPO, SCRIPT_REL)).mode & 0o111).not.toBe(0);
+  });
+
+  describe.each(COMBOS)("雛形 %s", (combo) => {
+    it("compose.yml の dev サービスが :ro で差し込み、initializeCommand が確かめのスクリプトを呼ぶ。スクリプトは Harmony 本体と同じ中身", () => {
+      const compose = read(combo, ".devcontainer/compose.yml");
+      const dev = compose.slice(compose.indexOf("  dev:"), compose.indexOf("  harmony:"));
+      expect(dev).toContain("      - ${HOME}/.agent-containers/.shared/claude/managed-settings.json:/etc/claude-code/managed-settings.json:ro");
+      expect(compose.slice(compose.indexOf("  harmony:"))).not.toContain("managed-settings");
+      const d = JSON.parse(stripComments(read(combo, ".devcontainer/devcontainer.json"))) as { initializeCommand: string; mounts: string[] };
+      expect(d.initializeCommand).toBe(`bash "\${localWorkspaceFolder}/${SCRIPT_REL}"`);
+      // compose 方式では devcontainer.json の mounts の readonly が落ちるので、そちらには置かない
+      expect(d.mounts.some((m) => m.includes("managed-settings"))).toBe(false);
+      expect(read(combo, SCRIPT_REL)).toBe(harmonyScript);
+      expect(fs.statSync(path.join(TEMPLATES, combo, SCRIPT_REL)).mode & 0o111).not.toBe(0);
+    });
+  });
+});
