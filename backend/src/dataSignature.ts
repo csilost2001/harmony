@@ -6,6 +6,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveDataRoot } from "./projectStorage.js";
+import { runSignatureScan } from "./security/heavyReads.js";
 
 async function sigOfDir(dir: string, out: string[]): Promise<void> {
   let entries: import("node:fs").Dirent[];
@@ -33,7 +34,7 @@ export function memoizeBySignature<T>(compute: (root: string) => Promise<T>, ext
   const last = new Map<string, { sig: string; value: Promise<T> }>();
   return async (root: string) => {
     // extraSignature: データフォルダの外にある、結果に効くファイルの署名 (例: ルートの .devcontainer/compose.yml)
-    const sig = extraSignature ? `${await dataSignature(root)}#${await extraSignature(root).catch(() => "?")}` : await dataSignature(root);
+    const sig = await runSignatureScan(async () => (extraSignature ? `${await dataSignature(root)}#${await extraSignature(root).catch(() => "?")}` : await dataSignature(root)));
     const hit = last.get(root);
     if (hit && hit.sig === sig) return hit.value;
     const value = compute(root);
