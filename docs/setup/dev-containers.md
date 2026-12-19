@@ -375,10 +375,13 @@ docker run --rm -v harmony-state:/src:ro  -v ~/.agent-containers/harmony/.harmon
 - 正本: ホストの `~/.agent-containers/.shared/claude/managed-settings.json` (git には入れない。同じ PC の中だけ)
 - 配り先: 各コンテナの `/etc/claude-code/managed-settings.json` (読み取り専用。Claude Code の組織の管理設定の置き場で、利用者・プロジェクトの許可と合わさる)
 - 書けるのは `{"permissions":{"allow":["Bash(git fetch origin)", ...]}}` の形だけ。最初は空 (`allow: []`) で、通る操作は何も増えない
+- 中身が空でも、ファイルがあるだけで、Claude Code は「管理設定のある PC」とみなし、組み込みの守りのプラグイン (cc-plugin-sec-default) を一番外側で動かす (2026-12-19 に claude 2.1.314 の記録で確かめた。組織のフックや設定を個人のプラグインから守るもので、独自の決まりは足さないと説明されている)
 - コンテナを起こす前に、initializeCommand の `.devcontainer/scripts/shared-claude-settings.sh` が中身を確かめる
   - ファイルが無ければ、空の許可を置く (差し込みの元が無いとコンテナが起動しないため)
   - `permissions.allow` (空でない文字の配列) のほかのキーがある・JSON が壊れている、ならコンテナを起こさず、直し方を出して止める。この場所の設定はプロジェクト側から上書きできないので、`deny` やほかの設定が混ざると全部のコンテナで解除できなくなる。また Claude Code は、この場所の JSON が壊れていると起動しない
+  - 同じキーが 2 回ある・正本がふつうのファイルでない (フォルダ・シンボリックリンク) ときも止める
   - 確かめは、ホストの node か python3 で行う。どちらも無いホストでは、空の許可のときだけ通す
+- 正本を書き換えたら、まず手で確かめる (`bash .devcontainer/scripts/shared-claude-settings.sh`)。確かめるのはコンテナを起こす前だけなので、その場で書き換わる編集は、起動中の全部のコンテナにもすぐ届く (書き損じると、全部のコンテナで Claude Code が起動しなくなる)。逆に、別のファイルに書いて名前を替える編集 (vim の既定など) は、作り直すまで古い中身のまま
 - 許可は形を絞って書く。例えば `Bash(git fetch *)` は `git fetch --upload-pack=<コマンド>` にも効くので、`Bash(git fetch origin)` のように書く
 - 共有の PC など、配らないとき: `devcontainer.json` の initializeCommand から `shared-claude-settings.sh` の呼び出しを外し、差し込みの 1 行 (Harmony 本体は `devcontainer.json` の `mounts`、雛形は `compose.yml` の `volumes`) を消す
 - 今あるコンテナに効かせるには、コンテナの作り直し (Rebuild Container) が要る

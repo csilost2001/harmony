@@ -1,5 +1,5 @@
 // 共通の Claude Code の許可 (#1597) の、起動前の確かめ (.devcontainer/scripts/shared-claude-settings.sh) の試験。
-// 正本の置き場は HARMONY_SHARED_CLAUDE_DIR で一時フォルダに向ける (ホストの ~/.agent-containers には触らない)。
+// HOME を一時フォルダに向けて流す (ホストの ~/.agent-containers には触らない)。正本の場所は HOME だけで決まる。
 // node で確かめる道・python3 で確かめる道・どちらも無いときの道の 3 つを、PATH を絞って通す。
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -24,19 +24,29 @@ const PYTHON = which("python3");
 /** 確かめの道ごとに、PATH に入れる道具だけを置いた bin を作る (bash と coreutils の tr・mkdir は要る) */
 function binWith(tools) {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "scs-bin-"));
-  for (const t of ["bash", "tr", "mkdir", "cat", "printf"]) { const p = which(t); if (p) fs.symlinkSync(p, path.join(bin, t)); }
+  for (const t of ["bash", "tr", "mkdir"]) { const p = which(t); if (p) fs.symlinkSync(p, path.join(bin, t)); }
   if (tools.includes("node")) fs.symlinkSync(NODE, path.join(bin, "node"));
   if (tools.includes("python3") && PYTHON) fs.symlinkSync(PYTHON, path.join(bin, "python3"));
   return bin;
 }
 
-function run(tools, content) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "scs-"));
-  if (content !== undefined) fs.writeFileSync(path.join(dir, "managed-settings.json"), content);
-  const r = spawnSync(BASH, [SCRIPT], { encoding: "utf8", env: { HOME: dir, PATH: binWith(tools), HARMONY_SHARED_CLAUDE_DIR: dir } });
+const TMP = [];
+process.on("exit", () => { for (const d of TMP) fs.rmSync(d, { recursive: true, force: true }); });
+
+/** HOME を一時フォルダにして流す。prepare(file) で正本を用意する (書く・リンクにする・フォルダにする) */
+function runWith(tools, prepare, extraEnv = {}, bin = binWith(tools)) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "scs-"));
+  TMP.push(home, bin);
+  const dir = path.join(home, ".agent-containers/.shared/claude");
+  fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "managed-settings.json");
-  return { code: r.status, out: r.stdout + r.stderr, file: fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null };
+  prepare?.(file, home);
+  const r = spawnSync(BASH, [SCRIPT], { encoding: "utf8", env: { HOME: home, PATH: bin, ...extraEnv } });
+  let after = null;
+  try { after = fs.lstatSync(file).isFile() ? fs.readFileSync(file, "utf8") : null; } catch { /* 無い */ }
+  return { code: r.status, out: r.stdout + r.stderr, file: after };
 }
+const run = (tools, content) => runWith(tools, content === undefined ? undefined : (f) => fs.writeFileSync(f, content));
 
 const ROUTES = [["node", ["node"]], ...(PYTHON ? [["python3", ["python3"]]] : [])];
 
@@ -69,6 +79,15 @@ for (const [name, tools] of ROUTES) {
       assert.equal(r.file, text);
     });
   }
+  test(`${name}: 同じキーが 2 回ある → 止める (後の値だけが効くとは限らない)`, () => {
+    for (const text of ['{"permissions":{"deny":["Bash(rm *)"]},"permissions":{"allow":[]}}', '{"permissions":{"allow":["Bash(x)"],"allow":[]}}']) {
+      const r = run(tools, text);
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, /同じキーが 2 回/);
+    }
+    // 文字の中の \"allow\": は重複に数えない
+    assert.equal(run(tools, JSON.stringify({ permissions: { allow: ['Bash(echo "allow": x)'] } })).code, 0);
+  });
   test(`${name}: JSON が壊れている → 止める (Claude Code は壊れた管理設定では起動しないため、配らない)`, () => {
     const r = run(tools, '{"permissions":{"allow":[');
     assert.equal(r.code, 1, r.out);
@@ -82,4 +101,29 @@ test("確かめる道具が無い: 空の許可そのもの (空白は問わな�
   const r = run([], JSON.stringify({ permissions: { allow: ["Bash(git fetch origin)"] } }));
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /node か python3/);
+});
+
+test("正本がシンボリックリンク・フォルダ → 止める (リンクの先を作らない・root 持ちのフォルダの案内を出す)", () => {
+  const link = runWith(["node"], (f, home) => fs.symlinkSync(path.join(home, "elsewhere.json"), f));
+  assert.equal(link.code, 1, link.out);
+  assert.match(link.out, /シンボリックリンク/);
+  const dirCase = runWith(["node"], (f) => fs.mkdirSync(f));
+  assert.equal(dirCase.code, 1, dirCase.out);
+  assert.match(dirCase.out, /ふつうのファイルではありません/);
+});
+
+test("HARMONY_SHARED_CLAUDE_DIR などの環境の値では、確かめる場所を変えられない (差し込む方を確かめ損ねない)", () => {
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), "scs-other-"));
+  TMP.push(other);
+  fs.writeFileSync(path.join(other, "managed-settings.json"), EMPTY);
+  const r = runWith(["node"], (f) => fs.writeFileSync(f, JSON.stringify({ permissions: { allow: [], deny: ["x"] } })), { HARMONY_SHARED_CLAUDE_DIR: other });
+  assert.equal(r.code, 1, r.out);
+});
+
+test("確かめ役が何も出さずに 0 で終わっても、通さない (OK と答えたときだけ通す)", () => {
+  const bin = binWith([]);
+  fs.writeFileSync(path.join(bin, "node"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const r = runWith([], (f) => fs.writeFileSync(f, JSON.stringify({ permissions: { allow: [], deny: ["x"] } })), {}, bin);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /何も答えませんでした/);
 });

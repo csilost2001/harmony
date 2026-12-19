@@ -173,7 +173,8 @@ describe("共通の Claude Code の許可 (#1597)", () => {
     it("compose.yml の dev サービスが :ro で差し込み、initializeCommand が確かめのスクリプトを呼ぶ。スクリプトは Harmony 本体と同じ中身", () => {
       const compose = read(combo, ".devcontainer/compose.yml");
       const dev = compose.slice(compose.indexOf("  dev:"), compose.indexOf("  harmony:"));
-      expect(dev).toContain("      - ${HOME}/.agent-containers/.shared/claude/managed-settings.json:/etc/claude-code/managed-settings.json:ro");
+      // 長い書き方で、読み取り専用・元が無いときにフォルダを作らない
+      expect(dev).toContain('      - { type: bind, source: "${HOME}/.agent-containers/.shared/claude/managed-settings.json", target: /etc/claude-code/managed-settings.json, read_only: true, bind: { create_host_path: false } }');
       expect(compose.slice(compose.indexOf("  harmony:"))).not.toContain("managed-settings");
       const d = JSON.parse(stripComments(read(combo, ".devcontainer/devcontainer.json"))) as { initializeCommand: string; mounts: string[] };
       expect(d.initializeCommand).toBe(`bash "\${localWorkspaceFolder}/${SCRIPT_REL}"`);
