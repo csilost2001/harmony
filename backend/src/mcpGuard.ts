@@ -54,6 +54,8 @@ export const hasCodeTag = (text: string): boolean => /\[code: [A-Z_]+, tool: [^\
  */
 export function classifyError(message: string, jsonRpcCode?: number): ErrorCodeName {
   if (jsonRpcCode === -32601) return "UNKNOWN_TOOL";
+  // 重い読み取りの順番待ちが長すぎた (HeavyReadBusyError): 処理は始まっていない
+  if (/重い読み取り.*混み合って/.test(message)) return "TIMEOUT";
   if (/編集中の?セッション|編集中のため|競合|衝突|ロックされて|ほかの保存/.test(message)) return "CONFLICT";
   if (/見つかりません|存在しません|not found/i.test(message)) return "NOT_FOUND";
   if (jsonRpcCode === -32602) return "INVALID_ARGS";

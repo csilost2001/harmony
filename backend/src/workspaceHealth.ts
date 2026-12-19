@@ -18,6 +18,7 @@ import {
 import { mergeUnregisteredEntities } from "./registryMerge.js";
 import { memoizeBySignature } from "./dataSignature.js";
 import { createFileMemo } from "./fileMemo.js";
+import { runHeavyRead } from "./security/heavyReads.js";
 
 /** これを超える JSON は、読み込みを避けて「大きすぎる」として知らせる */
 export const MAX_JSON_BYTES = 20 * 1024 * 1024;
@@ -260,7 +261,7 @@ async function computeScan(root: string): Promise<HealthIssue[]> {
 }
 
 /** データが変わらないあいだは、検査し直さず前の結果を使う */
-export const scanWorkspaceHealth: (root: string) => Promise<HealthIssue[]> = memoizeBySignature(computeScan);
+export const scanWorkspaceHealth: (root: string) => Promise<HealthIssue[]> = memoizeBySignature((root) => runHeavyRead(() => computeScan(root)));
 
 export interface RegistryRepairPlan {
   /** 一覧に足す (ファイルはあるが一覧に載っていない) */

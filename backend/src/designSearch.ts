@@ -5,6 +5,7 @@
 import { MULTILINE_TEXT_KEYS, textOf } from "@harmony/shared";
 import { loadDesignInputFromRoot } from "./designInput.js";
 import { memoizeBySignature } from "./dataSignature.js";
+import { runHeavyRead } from "./security/heavyReads.js";
 import { listEntitiesReadOnly, listGenericDefinitionsReadOnly } from "./projectStorage.js";
 
 export type SearchKind = "screen" | "table" | "process-flow" | "business-flow" | "report" | "sequence" | "view" | "view-definition" | "page-layout" | "generic-definition";
@@ -52,7 +53,8 @@ export const GENERIC_DEFINITION_KINDS = [
 interface SecondaryTarget { kind: SearchKind; id: string; name: string; entity: unknown }
 
 /** 設計書の入力に含まれない種類 (シーケンス・ビュー・ビュー定義・ページレイアウト・汎用定義)。データが変わるまで使い回す */
-const loadSecondaryTargets = memoizeBySignature(async (root: string): Promise<SecondaryTarget[]> => {
+const loadSecondaryTargets = memoizeBySignature((root: string) => runHeavyRead(() => computeSecondaryTargets(root)));
+async function computeSecondaryTargets(root: string): Promise<SecondaryTarget[]> {
   const out: SecondaryTarget[] = [];
   const nameOf = (e: Record<string, unknown>, fallback: string) => (typeof e.name === "string" && e.name ? e.name : fallback);
   const addAll = async (kind: SearchKind, list: Promise<unknown[]>) => {
@@ -72,7 +74,7 @@ const loadSecondaryTargets = memoizeBySignature(async (root: string): Promise<Se
     }
   }
   return out;
-});
+}
 
 function snippet(text: string, normText: string, firstToken: string): string {
   const flat = text.replace(/\s+/g, " ");
@@ -125,6 +127,12 @@ function scan(entity: unknown, tokens: string[]): SearchMatch[] {
 export async function searchDesign(root: string, query: string, limit = 30, warm = false): Promise<SearchHit[]> {
   // 検索パネルを開いた時点の先読み: 結果は返さず、検索に使う読み込み (データが変わるまで使い回す) だけ済ませておく
   if (warm) { await Promise.all([loadDesignInputFromRoot(root), loadSecondaryTargets(root)]); return []; }
+  // 読み込み (使い回す。それぞれ重い読み取りの上限の中) を先に済ませ、語を探す走査 (使い回せない。全件を舐める) も、上限の中で走らせる
+  const [loaded, secondary] = await Promise.all([loadDesignInputFromRoot(root), loadSecondaryTargets(root)]);
+  return runHeavyRead(async () => scanDesign(loaded, secondary, query, limit));
+}
+
+function scanDesign(loaded: Awaited<ReturnType<typeof loadDesignInputFromRoot>>, secondary: SecondaryTarget[], query: string, limit: number): SearchHit[] {
   const tokens = normalizeForSearch(query).split(/\s+/).filter(Boolean);
   if (tokens.length === 0 || tokens.join("").length < 2) return [];
   const hits: SearchHit[] = [];
@@ -135,7 +143,7 @@ export async function searchDesign(root: string, query: string, limit = 30, warm
   };
 
   // 設計書・検査と同じ入力 (データが変わらないあいだは使い回す) から探す。ファイルを読み直さない
-  const { input } = await loadDesignInputFromRoot(root);
+  const { input } = loaded;
   for (const e of input.screens as unknown as unknown[]) {
     if (isRecord(e) && typeof e.id === "string") push("screen", e.id, typeof e.name === "string" ? e.name : e.id, e);
   }
@@ -152,6 +160,6 @@ export async function searchDesign(root: string, query: string, limit = 30, warm
   for (const r of (input.reports ?? []) as unknown as unknown[]) {
     if (isRecord(r) && typeof r.id === "string") push("report", r.id, typeof r.name === "string" ? r.name : r.id, r);
   }
-  for (const t of await loadSecondaryTargets(root)) push(t.kind, t.id, t.name, t.entity);
+  for (const t of secondary) push(t.kind, t.id, t.name, t.entity);
   return hits;
 }

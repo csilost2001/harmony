@@ -9,6 +9,7 @@ import {
   readLayoutComponents, listBusinessFlowsDetailed, listReportsDetailed,
 } from "./projectStorage.js";
 import { memoizeBySignature } from "./dataSignature.js";
+import { runHeavyRead } from "./security/heavyReads.js";
 import { readProjectWithUnregistered } from "./registryMerge.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -103,7 +104,7 @@ async function computeDesignInput(root: string): Promise<LoadedDesignInput> {
 }
 
 /** データが変わらないあいだは、読み直さず前の結果を使う (設計書・検査・ダッシュボードが同時に求めても 1 回で済む)。結果は書き換えないこと */
-export const loadDesignInputFromRoot: (root: string) => Promise<LoadedDesignInput> = memoizeBySignature(computeDesignInput);
+export const loadDesignInputFromRoot: (root: string) => Promise<LoadedDesignInput> = memoizeBySignature((root) => runHeavyRead(() => computeDesignInput(root)));
 
 /** 汎用定義 (全種類) を、種類と名前つきで読む。読めないものは含めない */
 async function readGenericDefinitions(root: string): Promise<NonNullable<DesignDocInput["genericDefinitions"]>> {

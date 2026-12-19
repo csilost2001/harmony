@@ -5,6 +5,7 @@
  */
 import { memoizeBySignature } from "./dataSignature.js";
 import { scanWorkspaceHealth } from "./workspaceHealth.js";
+import { runHeavyRead } from "./security/heavyReads.js";
 import { readProjectWithUnregistered } from "./registryMerge.js";
 import { describeAjvError } from "./ajvMessages.js";
 import path from "node:path";
@@ -115,7 +116,7 @@ async function computeOtherSchemaIssues(dataRoot: string): Promise<SchemaIssue[]
 }
 
 /** データが変わらないあいだは、検査し直さず前の結果を使う (大きなプロジェクトでは、検査に数秒かかる) */
-export const collectSchemaIssues: (root: string) => Promise<SchemaIssue[]> = memoizeBySignature(computeSchemaIssues);
+export const collectSchemaIssues: (root: string) => Promise<SchemaIssue[]> = memoizeBySignature((root) => runHeavyRead(() => computeSchemaIssues(root)));
 
 /**
  * 帳票・業務フローの、形の崩れ (一覧であるはずの項目が一覧でない・項目でないものが入っている)。
