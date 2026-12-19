@@ -17,7 +17,8 @@ services:
       # 全部の開発コンテナで共通の Claude Code の許可 (permissions.allow だけ)。読み取り専用 (#1597)。正本はホストの ~/.agent-containers/.shared/claude/managed-settings.json
       # devcontainer.json の initializeCommand (.devcontainer/scripts/shared-claude-settings.sh) が、無ければ空の許可を置き、permissions.allow のほかのキーがあれば起動を止める。
       # 共有の PC など、配らないときは: このコメント 4 行と下の 1 行と、devcontainer.json の initializeCommand を外す。compose 方式では devcontainer.json の mounts の readonly が効かないので、ここに書く
-      # 長い書き方 (1 行の { } の形) で create_host_path: false にする (元のファイルが無いまま docker compose up で起こしたとき、docker が root 持ちのフォルダを作らないように)
+      # 長い書き方 (1 行の { } の形) で create_host_path: false にする。ただし Docker Desktop (WSL) など、これが効かず、元のファイルが無いまま compose を直に起こすと root 持ちのフォルダが managed-settings.json の名前でできる環境がある
+      # (そうなるとコンテナの中の Claude Code は動かない)。compose を直に起こす前に .devcontainer/scripts/shared-claude-settings.sh を 1 回流す。フォルダができていたら sudo rm -r で消す
       - { type: bind, source: "${HOME}/.agent-containers/.shared/claude/managed-settings.json", target: /etc/claude-code/managed-settings.json, read_only: true, bind: { create_host_path: false } }
       # 下の WSLg の 4 行 (volumes の /tmp/.X11-unix と /mnt/wslg の 2 行、その下の environment: と DISPLAY の 2 行) は、ブラウザの自動操作 (Playwright MCP の playwright-headed) の窓を Windows のデスクトップに出すため。
       # Windows + WSL2 + Docker Desktop 前提 (WSLg の X11。Harmony 本体の開発コンテナと同じ)。

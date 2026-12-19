@@ -37,7 +37,7 @@ fail() {
 mkdir -p "$dir"
 if [ -L "$file" ]; then fail "シンボリックリンクです (正本は 1 か所に置きます。リンクを消して、ふつうのファイルにしてください)"; fi
 if [ -e "$file" ] && [ ! -f "$file" ]; then
-  fail "ふつうのファイルではありません (フォルダなど。差し込みの元が無いまま docker が起こすと、root 持ちのフォルダができることがあります。sudo rm -r で消してください)"
+  fail "ふつうのファイルではありません (フォルダなど。差し込みの元が無いまま compose を直に起こすと、docker が root 持ちのフォルダを作ることがあります。sudo rm -r \"$file\" で消してから、もう一度起こしてください)"
 fi
 if [ ! -e "$file" ]; then
   printf '%s\n' "$empty" > "$file"
