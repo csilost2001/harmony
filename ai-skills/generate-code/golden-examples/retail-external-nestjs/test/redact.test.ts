@@ -222,3 +222,29 @@ describe('preset の scope: match (HM-321) を、土台でも正本と同じに�
     }
   });
 });
+
+describe('形をそろえる段の遅さと、前の版からの後退 (正本と同じ)', () => {
+  it('長い空白の並びで、行の長さの 2 乗にならない', () => {
+    for (const line of ['パスワード' + '　'.repeat(200_000) + 'x', '「a' + ' '.repeat(200_000) + 'b']) {
+      const t = performance.now();
+      makeRedactor({ preset: 'secretLike' })(line);
+      assert.ok(performance.now() - t < 1000);
+    }
+  });
+  it('括弧の補足のあとの値・日本語が混じり数字か記号のある値を残さない', () => {
+    const red = makeRedactor({ preset: 'secretLike' });
+    assert.ok(!String(red('パスワード：（本番環境）Zq7xK2pW9m')).includes('Zq7xK2pW9m'));
+    assert.ok(!String(red('パスワード「本番Zq7-9x」')).includes('Zq7-9x'));
+  });
+});
+
+describe('独立レビューの指摘 (正本と同じ)', () => {
+  it('末尾を詰める所で 2 乗にならない・括弧のあとの空白の値を残さない・案内の文は伏せない', () => {
+    const red = makeRedactor({ preset: 'secretLike', scope: 'match' });
+    const t = performance.now();
+    red('--password=a' + ','.repeat(200_000) + 'b');
+    assert.ok(performance.now() - t < 1000);
+    assert.ok(!String(red('パスワード：（本番） Ab12cd')).includes('Ab12cd'));
+    assert.equal(red('パスワード「8文字以上」を入力'), 'パスワード「8文字以上」を入力');
+  });
+});
