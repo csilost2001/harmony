@@ -201,6 +201,8 @@ describe("3 回目のレビュー (48395384) の指摘", () => {
   it("S2: Basic の型は base64 らしい値 (数字か + / = を含む) か Authorization の後だけ。言葉の Basic は伏せない", () => {
     for (const ok of ["Basic configuration settings", "Basic authentication is disabled", "Basic usage of the API is free"]) expect(applyResponseRedaction(ok, P), ok).toBe(ok);
     for (const ng of ["Basic dXNlcjpwYXNzd29yZA==", "Basic dXNlcjE6cGFzczEyMw", "Authorization Basic abcdefghijklmnop", "authorization: Basic abc"]) expect(applyResponseRedaction(ng, P), ng).toBe("[伏せた]");
+    // 性質の試験 (responseRedaction.property.test.ts) で見つかった: 区切りが全角のコロン (：) でも、Authorization・Cookie・pass の行を伏せる (secretAssign は元から全角を見ていた)
+    for (const ng of ["Authorization：ZQsecretvalue1", "Cookie：sid=ZQsecretvalue2", "Set-Cookie：sid=ZQsecretvalue3", "pass：ZQsecretvalue4", "authorization＝x".replace("＝", "=")]) expect(applyResponseRedaction(ng, P), ng).toBe("[伏せた]");
     // 限り (誤検知): cookie の後に : が続く言葉は伏せる
     expect(applyResponseRedaction("Fortune cookie: yum", P)).toBe("[伏せた]");
   });

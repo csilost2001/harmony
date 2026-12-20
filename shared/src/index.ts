@@ -137,3 +137,6 @@ export {
   autoIncrementType,
 } from "./ddl.js";
 export { type MultilineText, type MultilineForm, MULTILINE_TEXT_KEYS, isMultilineText, textOf, textOrEmpty, formOf, toEditorText, fromEditorText, fromEditorTextAs } from "./multilineText.js";
+
+// 性質の試験 (ランダムな入力の試験) の小さな道具。試験だけが使う (#1557 の 35)
+export { mulberry32, Gen, forAll, seedOf, cloneJson, deepEqualJson, type ForAllOptions } from "./propertyTest.js";
