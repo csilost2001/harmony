@@ -31,6 +31,12 @@ const decls: ResponseRedaction[] = [
 
 describe('redact.ts は正本 (shared の applyResponseRedaction) と同じ結果', () => {
   it('決まった型の組が同じ', () => { assert.deepEqual([...SECRET_LIKE_PATTERNS], [...SHARED_PATTERNS]); assert.deepEqual([...SECRET_ASSIGN_SHAPE_PATTERNS], [...SHARED_ASSIGN_PATTERNS]); });
+  it('区切りが全角のコロン (：) の Authorization・Cookie・Set-Cookie・pass の行を伏せる (正本と同じ。性質の試験で見つかった #1745)', () => {
+    for (const l of ['Authorization：ZQsecretvalue1', 'Cookie：sid=ZQsecretvalue2', 'Set-Cookie：sid=ZQsecretvalue3', 'pass：ZQsecretvalue4']) {
+      assert.equal(makeRedactor({ preset: 'secretLike' })(l), '[伏せた]', l);
+      assert.equal(makeRedactor({ preset: 'secretLike' })(l), applyResponseRedaction(l, { preset: 'secretLike' }), l);
+    }
+  });
   for (const d of decls) {
     it(JSON.stringify(d), () => {
       assert.deepEqual(makeRedactor(d)(screen), applyResponseRedaction(screen, d));
