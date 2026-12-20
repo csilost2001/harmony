@@ -47,6 +47,33 @@ describe('redact.ts は正本 (shared の applyResponseRedaction) と同じ結�
       }
     }
   });
+  it('括弧・太字で囲んだ名前・『』（）の値・全角の空白を、どの preset・scope でも残さない (正本と同じ結果。HM-338)', () => {
+    const V = 'ZQabc1234';
+    const leaks = [`Authorization『${V}』`, `Cookie（${V}）`, `パスワード『${V}』`, `パスワードは（${V}）`, `pass『${V}』`, `**Cookie**: ${V}`, `**Authorization**: ${V}`, `**pass**: ${V}`, `「パスワード」：${V}`, `「Cookie」=${V}`, `パスワード　：　${V}`, `**パスワード：** ${V}`, `パスワード：『 ${V} 』`, `暗証番号：（ ${V} ）`, `『Set-Cookie』　=　${V}`];
+    const keeps = ['compass: north 1234', 'bypass=ZQabc1234', '「パスワード」を忘れた方は、こちら', '**パスワード**の決まり', 'トークンの数: 345', 'これは **大事な** 文です。`code` も __強調__ します', 'パスワード（英数字8文字以上）を入力', 'Cookie（クッキー）とは', 'パスワード「入力」ボタン'];
+    for (const preset of ['secretLike', 'secretAssign'] as const) {
+      for (const scope of [undefined, 'line', 'match'] as const) {
+        const d: ResponseRedaction = { preset, ...(scope ? { scope } : {}) };
+        for (const l of leaks) {
+          const out = makeRedactor(d)(l) as string;
+          assert.ok(!out.includes('abc1234'), `${preset}/${scope}: ${l} → ${out}`);
+          assert.equal(out, applyResponseRedaction(l, d), `${preset}/${scope}: ${l}`);
+        }
+        for (const l of keeps) assert.equal(makeRedactor(d)(l), l, `${preset}/${scope}: ${l}`);
+      }
+    }
+  });
+  it('長い行 (括弧・** ・全角の空白の繰り返し) で遅くならない (HM-338)', () => {
+    for (const preset of ['secretLike', 'secretAssign'] as const) {
+      for (const scope of [undefined, 'match'] as const) {
+        for (const u of ['**', '「', '『 ', ' 』', '\u3000', '「Cookie」', '**Cookie**: ', 'パスワード：『 ', 'Cookie（', 'pass『']) {
+          const t0 = Date.now();
+          makeRedactor({ preset, ...(scope ? { scope } : {}) })(u.repeat(Math.ceil(1_000_000 / u.length)));
+          assert.ok(Date.now() - t0 < 4000, `${preset}/${scope} ${JSON.stringify(u)}: ${Date.now() - t0} ms`);
+        }
+      }
+    }
+  });
   it('長い行 (1MB の 1 行・同じ語の繰り返し) で遅くならない (HM-336)', () => {
     for (const preset of ['secretLike', 'secretAssign'] as const) {
       for (const scope of [undefined, 'match'] as const) {
