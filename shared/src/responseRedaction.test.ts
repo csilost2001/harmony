@@ -573,3 +573,11 @@ describe("独立レビュー (PR #1753) の指摘: ほかの 2 乗の遅さ・�
     }
   });
 });
+
+describe("独立レビューの再確認 (S1\'): 「」の中の、半角の並びが短い値", () => {
+  it("数字か記号を含み、案内の語が無ければ値とみなす (さくら12桜・本番Zq7・本番-Zq)", () => {
+    for (const preset of ["secretLike", "secretAssign"] as const) for (const scope of [undefined, "match"] as const) for (const line of ["パスワード「さくら12桜」", "パスワード「本番Zq7」", "パスワード「本番-Zq」"]) {
+      expect(applyResponseRedaction(line, { preset, ...(scope ? { scope } : {}) }), `${preset}/${scope} ${line}`).not.toBe(line);
+    }
+  });
+});

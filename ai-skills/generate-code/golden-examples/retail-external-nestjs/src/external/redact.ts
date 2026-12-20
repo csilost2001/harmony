@@ -185,8 +185,12 @@ const plausibleValue = (v: string): boolean => v.length >= 4 && DIGIT_OR_SYMBOL.
 const plausibleMixed = (v: string): boolean => {
   const a = v.replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
   if (/^[\x20-\x7e]+$/.test(a)) return plausibleValue(a.trim());
-  return (a.match(/[\x21-\x7e]{4,}/g) ?? []).some((run) => DIGIT_OR_SYMBOL.test(run));
+  if ((a.match(/[\x21-\x7e]{4,}/g) ?? []).some((run) => DIGIT_OR_SYMBOL.test(run))) return true;
+  // 半角の並びが短くても、数字か記号を含み、案内の文の語 (文字・桁・以上・入力・半角 など) が無ければ値とみなす (さくら12桜・本番Zq7)
+  return a.length >= 4 && DIGIT_OR_SYMBOL.test(a) && !GUIDE_WORDS.test(a);
 };
+/** 案内の文によく出る語 (「半角英数字8文字以上」「2回入力」「（必須）」など。値の中には、まず出ない) */
+const GUIDE_WORDS = /文字|桁|以上|以下|以内|未満|回|入力|設定|変更|半角|全角|英数|英字|数字|記号|大文字|小文字|必須|任意|例|参照|詳細/;
 /** 「…」の中の値らしさ: 4 文字以上で、名前そのもの (「パスワード」を忘れた方は…) でなく、空白なしの ASCII か数字・記号を含む */
 function plausibleBracketValue(inner: string, namesOnly: RegExp, open = '「'): boolean {
   const b = inner.trim();
