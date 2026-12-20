@@ -470,3 +470,56 @@ describe("HM-336: 伏せ漏れの直し (Cookie の =・全角・引用符・JSO
   }, 120_000);
 });
 
+// ── HM-338: 括弧・太字で囲んだ名前・『』（）の値・全角の空白 (型を足さず、見る前に形をそろえる) ──
+const V2 = "ZQabc1234";
+const LEAKS2: Array<[string, string]> = [
+  ["Authorization『』", `Authorization『${V2}』`], ["Cookie（）", `Cookie（${V2}）`], ["パスワード『』", `パスワード『${V2}』`], ["パスワードは（）", `パスワードは（${V2}）`], ["pass『』", `pass『${V2}』`],
+  ["**Cookie**", `**Cookie**: ${V2}`], ["**Authorization**", `**Authorization**: ${V2}`], ["**pass**", `**pass**: ${V2}`], ["「パスワード」：", `「パスワード」：${V2}`], ["「Cookie」=", `「Cookie」=${V2}`],
+  ["全角の空白", `パスワード　：　${V2}`], ["**パスワード：**", `**パスワード：** ${V2}`], ["『 』の内側の空白", `パスワード：『 ${V2} 』`], ["（ ）の内側の空白", `暗証番号：（ ${V2} ）`],
+  ["__ で囲む", `__Cookie__: ${V2}`], ["` で囲む", `\`pass\`: ${V2}`], ["『』で囲む名前", `『パスワード』：${V2}`], ["全角の空白と **", `**Authorization**　：　${V2}`],
+];
+const KEEPS2 = ["compass: north 1234", "bypass=ZQabc1234", "「パスワード」を忘れた方は、こちら", "**パスワード**の決まり", "トークンの数: 345", "これは **大事な** 文です。`code` も __強調__ します", "パスワード（英数字8文字以上）を入力", "Cookie（クッキー）とは", "Cookie（HTTP only）", "パスワード「入力」ボタン", "**注意**: 値の無い見出し", "『パスワード』を忘れた場合", "**Cookie** の説明"];
+
+describe("HM-338: 見る前に形をそろえる段 (強調・名前を囲む括弧・全角の空白・括弧の内側の空白)", () => {
+  for (const r of COMBOS) {
+    it(`${r.preset} / scope ${r.scope ?? "省略"}: 14 の形ほかの値が、元の値の一部も残らない`, () => {
+      for (const [label, line] of LEAKS2) {
+        const out = applyResponseRedaction(`前の行\n${line}\n後ろの行`, r) as string;
+        expect(out, `${label}: ${line}`).not.toContain(V2);
+        expect(out, `${label}: ${line}`).not.toContain("abc1234");
+        expect(out, label).toContain("前の行");
+        expect(out, label).toContain("後ろの行");
+      }
+    });
+    it(`${r.preset} / scope ${r.scope ?? "省略"}: 普通の文 (見出し・太字の文・括弧の説明) は伏せない`, () => {
+      for (const line of KEEPS2) expect(applyResponseRedaction(line, r), line).toBe(line);
+    });
+  }
+  it("scope: match は、元の行の値の範囲だけを置き換える (強調・括弧・空白は残る)", () => {
+    for (const preset of ["secretLike", "secretAssign"] as const) {
+      const r: ResponseRedaction = { preset, scope: "match" };
+      expect(applyResponseRedaction(`**Cookie**: ${V2}`, r)).toBe("**Cookie**: [伏せた]");
+      expect(applyResponseRedaction(`パスワード　：　${V2}`, r)).toBe("パスワード　：　[伏せた]");
+      expect(applyResponseRedaction(`パスワード：『 ${V2} 』です`, r)).toBe("パスワード：『 [伏せた] 』です");
+      expect(applyResponseRedaction(`「パスワード」：${V2} を使う`, r)).toBe("「パスワード」：[伏せた] を使う");
+      expect(applyResponseRedaction(`pass『${V2}』と Cookie（${V2}2）`, r)).toBe("pass『[伏せた]』と Cookie（[伏せた]）");
+    }
+  });
+  it("今まで伏せていた行・HM-336 の形は、今も伏せる", () => {
+    for (const line of ["pass: 12/12", "Authorization: Bearer abcdefgh", "Cookie=ZQabc1234", "パスワード「ZQabc1234」", "**token**: ZQabc1234"]) {
+      expect(applyResponseRedaction(line, { preset: "secretLike" }), line).toBe("[伏せた]");
+    }
+  });
+  it("長い行 (1MB の 1 行・括弧・** ・全角の空白の繰り返し) でも遅くならない", () => {
+    const unit = ["**", "__", "「", "『 ", " 』", "\u3000", "「Cookie」", "**Cookie**: ", "パスワード：『 ", "Cookie（", "**パスワード：** 1"];
+    for (const r of COMBOS.filter((c) => c.scope !== "line")) { // scope 省略 (行ごと) と line は同じ道
+      for (const u of unit) {
+        const big = u.repeat(Math.ceil(1_000_000 / u.length));
+        const t0 = performance.now();
+        applyResponseRedaction(big, r);
+        expect(performance.now() - t0, `${r.preset}/${r.scope ?? "省略"} ${JSON.stringify(u)} × ${big.length}`).toBeLessThan(4000);
+      }
+    }
+  }, 180_000);
+});
+

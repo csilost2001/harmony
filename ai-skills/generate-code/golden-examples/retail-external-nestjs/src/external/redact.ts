@@ -161,9 +161,9 @@ export function secretAssignSpans(text: string): { values: Span[]; names: Span[]
 const JA_SECRET_NAMES = /パスワード|パスコード|パスフレーズ|暗証番号|暗証コード|合言葉|秘密鍵/;
 const JA_NAME_ONLY = /^(?:パスワード|パスコード|パスフレーズ|暗証番号|暗証コード|合言葉|秘密鍵)$/;
 /** 名前のあとの「…」の値 (間に は・空白・区切りがあってよい。中は 200 字まで) */
-const BRACKET_TAIL = /^[\s:：=＝は]*「([^」\n]{1,200})」/;
+const BRACKET_TAIL = /^[\s:：=＝は]*[「『（]([^」』）\n]{1,200})[」』）]/;
 /** 日本語の名前のあとの 区切り (: ： = ＝。名前を引用符で囲んでもよい) と値 */
-const JA_SEP_TAIL = /^["'`]?[ \t]*[:：=＝][ \t]*["'`]?[ \t]*(?=[^\s"'`])(\S*)/;
+const JA_SEP_TAIL = /^["'`]?[ \t]*[:：=＝][ \t]*["'`「『（]?[ \t]*(?=[^\s"'`])(\S*)/;
 /** 数字か記号 (全角を含む) */
 const DIGIT_OR_SYMBOL = /[0-9０-９!-\/:-@\[-`{-~！-／：-＠［-｀｛-～]/;
 
@@ -172,7 +172,11 @@ const plausibleValue = (v: string): boolean => v.length >= 4 && DIGIT_OR_SYMBOL.
 /** 「…」の中の値らしさ: 4 文字以上で、名前そのもの (「パスワード」を忘れた方は…) でなく、空白なしの ASCII か数字・記号を含む */
 function plausibleBracketValue(inner: string, namesOnly: RegExp): boolean {
   const b = inner.trim();
-  return b.length >= 4 && !JA_NAME_ONLY.test(b) && !namesOnly.test(b) && (/^[\x21-\x7e]+$/.test(b) || DIGIT_OR_SYMBOL.test(b));
+  if (b.length < 4 || JA_NAME_ONLY.test(b) || namesOnly.test(b)) return false;
+  // 全角の英数字・記号は半角にして見る。日本語の文字が混じる (画面の案内の文) なら伏せない。空白があるなら、数字か記号を含むものだけ
+  const a = b.replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  if (!/^[\x20-\x7e]+$/.test(a)) return false;
+  return /\s/.test(a) ? DIGIT_OR_SYMBOL.test(a) : true;
 }
 
 /**
@@ -187,7 +191,7 @@ export function extraSecretSpans(text: string): { values: Span[]; names: Span[] 
   const bracket = (nameStart: number, end: number): void => {
     const t = BRACKET_TAIL.exec(text.slice(end, end + 260));
     if (!t || !plausibleBracketValue(t[1], namesOnly)) return;
-    const vs = end + t[0].indexOf('「') + 1;
+    const vs = end + t[0].search(/[「『（]/) + 1;
     names.push([nameStart, end]);
     values.push([vs, vs + t[1].length]);
   };
@@ -196,7 +200,9 @@ export function extraSecretSpans(text: string): { values: Span[]; names: Span[] 
     const end = m.index + m[0].length;
     const sep = JA_SEP_TAIL.exec(text.slice(end, end + 300));
     if (sep) {
-      const value = sep[1].replace(/[\s"'`,;)\]}。、」]+$/, '');
+      // 値の前に「『（ があったなら、閉じる括弧までが値 (そのあとの文を巻き込まない)
+      const opened = /[「『（]/.test(sep[0].slice(0, sep[0].length - sep[1].length));
+      const value = (opened ? sep[1].split(/[」』）]/)[0] : sep[1]).replace(/[\s"'`,;)\]}。、」』）]+$/, '');
       if (plausibleValue(value)) {
         const vs = end + sep[0].length - sep[1].length;
         names.push([m.index, end]);
@@ -217,6 +223,47 @@ export function extraSecretSpans(text: string): { values: Span[]; names: Span[] 
 
 /** 配列の後ろに足す (push(...配列) は、要素が数十万あると呼び出しの引数の上限で落ちる。1MB の 1 行など) */
 function pushAll<T>(dst: T[], src: readonly T[]): void { for (const x of src) dst.push(x); }
+
+/**
+ * 見る前に、行の形をそろえた写しを作る (HM-338。形ごとに型を足さず、そろえる段を 1 か所に置く)。元の行は変えない。
+ * 1. Markdown の強調 (** __ `) を外す  2. 名前を囲む 「」『』"" を外す (名前 = 秘密らしい英語・日本語の名前)
+ * 3. 全角の空白を半角にする  4. 括弧「『（ の内側の空白を詰める
+ * 当たったときは、写しの範囲を元の行の範囲に戻して置き換える (toOriginal)。そろえる所が無い行は null
+ */
+function normalizeForRedaction(text: string): { norm: string; toOriginal: (sp: Span) => Span } | null {
+  if (!/[*_`\u3000「『」』"“”（）]/.test(text)) return null;
+  let s = text.replace(/\u3000/g, " ");
+  let idx: number[] = [];
+  for (let i = 0; i < s.length; i += 1) idx.push(i);
+  const drop = (ranges: Span[]): void => {
+    if (ranges.length === 0) return;
+    let out = "";
+    const oi: number[] = [];
+    let pos = 0;
+    for (const [a, b] of ranges) {
+      out += s.slice(pos, a);
+      for (let i = pos; i < a; i += 1) oi.push(idx[i]);
+      pos = b;
+    }
+    out += s.slice(pos);
+    for (let i = pos; i < s.length; i += 1) oi.push(idx[i]);
+    s = out;
+    idx = oi;
+  };
+  const collect = (re: RegExp, pick: (m: RegExpExecArray) => Span[]): Span[] => {
+    const out: Span[] = [];
+    for (let m = re.exec(s); m !== null; m = re.exec(s)) {
+      if (m[0] === "") { re.lastIndex += 1; continue; }
+      for (const sp of pick(m)) out.push(sp);
+    }
+    return out;
+  };
+  drop(collect(/\*\*|`|(?<![A-Za-z0-9])__|__(?![A-Za-z0-9])/g, (m) => [[m.index, m.index + m[0].length]]));
+  drop(collect(new RegExp(`([「『"“])([A-Za-z0-9_.$-]{0,32}?(?:${JA_SECRET_NAMES.source}|${SECRET_ASSIGN_WORDS})[A-Za-z0-9_-]{0,32})([」』"”])`, "gi"), (m) => [[m.index, m.index + 1], [m.index + m[0].length - 1, m.index + m[0].length]]));
+  drop(collect(/([「『（])[ \t]+|[ \t]+(?=[」』）])/g, (m) => (m[1] ? [[m.index + 1, m.index + m[0].length]] : [[m.index, m.index + m[0].length]])));
+  if (s === text) return null;
+  return { norm: s, toOriginal: ([a, b]) => [idx[a], idx[b - 1] + 1] };
+}
 
 /** 範囲を重ねてまとめ、始まりの順にする (空の範囲は除く) */
 function mergeSpans(spans: Span[]): Span[] {
@@ -316,19 +363,23 @@ function lineTools(r: ResponseRedaction): { fn: (line: string) => string; mask: 
     const masked = () => rep + (r.terminal === true ? (kept.match(ESCAPES) ?? []).join('') : '');
     // preset に scope: match を選んだら、値と鍵の形に当たった所だけを置き換える (語だけを置き換えると値が残るので、名前は残して値を置き換える)
     if (r.scope === 'match' && hasPreset) {
+      // 見る前に形をそろえた写し (HM-338)。当たりは写しの位置で集め、置き換えは元の行の位置に戻す
+      const nz = normalizeForRedaction(text);
+      const view = nz ? nz.norm : text;
       const spans: Span[] = [];
+      const ownSpans: Span[] = [];
       const covered: Span[] = [];
-      const found = secretAssignSpans(text);
+      const found = secretAssignSpans(view);
       pushAll(spans, found.values);
       pushAll(covered, found.names);
       pushAll(covered, found.values);
-      const extra = extraSecretSpans(text);
+      const extra = extraSecretSpans(view);
       pushAll(spans, extra.values);
       pushAll(covered, extra.names);
       pushAll(covered, extra.values);
       for (const re of shapeG) {
         re.lastIndex = 0;
-        for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+        for (let m = re.exec(view); m !== null; m = re.exec(view)) {
           if (m[0] === '') { re.lastIndex += 1; continue; }
           spans.push([m.index, m.index + m[0].length]);
         }
@@ -338,7 +389,7 @@ function lineTools(r: ResponseRedaction): { fn: (line: string) => string; mask: 
       // secretLike: 語が名前として使われていない所 (値を見分けられない) に残るなら、行ごと伏せる (行ごとで伏せる行は、match でも漏らさない)
       for (const re of wordsG) {
         re.lastIndex = 0;
-        for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+        for (let m = re.exec(view); m !== null; m = re.exec(view)) {
           if (m[0] === '') { re.lastIndex += 1; continue; }
           const a = m.index;
           const b = a + m[0].length;
@@ -346,18 +397,23 @@ function lineTools(r: ResponseRedaction): { fn: (line: string) => string; mask: 
         }
       }
       // secretAssign: 値の代入と見分けた行なのに範囲が取れないときは、行ごと伏せる
-      if (assign && spans.length === 0 && isSecretAssignLine(text)) return masked();
+      if (assign && spans.length === 0 && isSecretAssignLine(view)) return masked();
       for (const re of global) {
         re.lastIndex = 0;
         for (let m = re.exec(text); m !== null; m = re.exec(text)) {
           if (m[0] === '') { re.lastIndex += 1; continue; }
-          spans.push([m.index, m.index + m[0].length]);
+          ownSpans.push([m.index, m.index + m[0].length]);
         }
       }
-      return spans.length === 0 ? kept : replaceSpans(kept, spans, rep, r.terminal === true);
+      const all: Span[] = nz ? spans.map(nz.toOriginal) : spans;
+      pushAll(all, ownSpans);
+      return all.length === 0 ? kept : replaceSpans(kept, all, rep, r.terminal === true);
     }
     // preset (scope が line か省いたとき) は行ごと伏せる
-    if (preset.some((re) => re.test(text)) || (assign && isSecretAssignLine(text)) || (hasPreset && extraSecretSpans(text).values.length > 0)) return masked();
+    const hit = (v: string): boolean => preset.some((re) => re.test(v)) || (assign && isSecretAssignLine(v)) || (hasPreset && extraSecretSpans(v).values.length > 0);
+    if (hit(text)) return masked();
+    // 形をそろえた写し (Markdown の強調・名前を囲む括弧・全角の空白・括弧の内側の空白。HM-338) でも見る
+    if (hasPreset) { const nz = normalizeForRedaction(text); if (nz && hit(nz.norm)) return masked(); }
     if (r.scope === 'match') return global.reduce((acc, re) => acc.replace(re, (m) => (m === '' ? m : rep)), kept);
     return own.some((re) => re.test(text)) ? masked() : kept;
   };

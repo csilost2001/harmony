@@ -18,7 +18,11 @@ const secretValue = (g: Gen): string => `ZQ${g.word(6, 24).replace(/[-.]/g, "x")
 const sentence = (g: Gen): string => Array.from({ length: g.int(0, 5) }, () => g.pick(["これは", "説明の文", "です。", "status", "ok", "result", "(1)", "[a]", "—", "😀", "line", "count 3", ""])).join(" ");
 
 /** 名前の書き方: そのまま・引用符で囲む (JSON のキー・全角の区切りが引用符のあとに来る形) */
-const quoteName = (g: Gen, name: string): string => g.pick([name, name, `"${name}"`, `'${name}'`]);
+const quoteName = (g: Gen, name: string): string => g.pick([name, name, `"${name}"`, `'${name}'`, `「${name}」`, `『${name}』`, `**${name}**`, `__${name}__`, `\`${name}\``]);
+/** 区切りの前後に、全角の空白を挟む (パスワード　：　値) */
+const pad = (g: Gen, sep: string): string => (g.bool(0.25) ? `\u3000${sep}\u3000` : sep);
+/** 値を括弧で囲む (内側に空白があってもよい): 名前『値』・名前（値）・名前「値」 */
+const wrap = (g: Gen, v: string): string => { const [o, c] = g.pick([["「", "」"], ["『", "』"], ["（", "）"]]); const sp = g.bool(0.3) ? " " : ""; return `${o}${sp}${v}${sp}${c}`; };
 
 interface Case { before: string[]; name: string; sep: string; value: string; after: string; lines: string[]; at: number; text: string }
 function makeCase(g: Gen): Case {
@@ -30,10 +34,10 @@ function makeCase(g: Gen): Case {
   let core: string;
   let name: string;
   let sep: string;
-  if (form <= 1) { name = g.pick(NAMES); sep = g.pick(SEPARATORS); core = `${quoteName(g, name)}${sep}${value}`; }
-  else if (form === 2) { name = g.pick(JA_NAMES); sep = g.pick(["：", ": ", "＝", "=", " ： "]); core = `${quoteName(g, name)}${sep}${value}`; }
+  if (form <= 1) { name = g.pick(NAMES); sep = g.pick(SEPARATORS); core = `${quoteName(g, name)}${pad(g, sep)}${value}`; }
+  else if (form === 2) { name = g.pick(JA_NAMES); sep = g.pick(["：", ": ", "＝", "=", " ： "]); core = g.bool(0.3) ? `${quoteName(g, name)}${sep}${wrap(g, value)}` : `${quoteName(g, name)}${pad(g, sep)}${value}`; }
   else if (form === 3) { name = g.pick(["Cookie", "Set-Cookie", "Authorization", "password", ...JA_NAMES]); sep = g.pick([": ", "：", " : "]); core = `"${name}"${sep}"${value}"`; }
-  else { name = g.pick([...JA_NAMES, "password", "token", "secret", "Cookie"]); sep = g.pick(["", "は", " ", "：", ": ", "＝"]); core = `${name}${sep}「${value}」`; }
+  else { name = g.pick([...JA_NAMES, "password", "token", "secret", "Cookie", "Authorization", "pass"]); sep = g.pick(["", "は", " ", "：", ": ", "＝"]); core = `${name}${sep}${wrap(g, value)}`; }
   const secretLine = `${prefix}${core}${g.pick(["", "\"", " ;", ",", "です"])}${g.bool(0.5) ? ` ${sentence(g)}` : ""}`;
   const after = sentence(g);
   const lines = [...before, secretLine, after];
