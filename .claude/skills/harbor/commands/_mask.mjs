@@ -2,10 +2,13 @@
 // 規則は server/src/common/secret-check.ts と server/src/common/fn/mask.ts・fn/mask-wrap.ts の写し (CLI は server を読み込めない)。
 // server の規則を直したら、ここも直す (cli/test/mask.test.mjs が、server と結果がそろうことを確かめる)
 import { maskWrappedLines } from "./_mask-wrap.mjs";
+import { maskNamed } from "./_mask-named.mjs";
 
 const MASK = "[伏せた]";
-// 短い値と harbor の鍵を先に伏せるあいだの仮の印 (穴の形なので、値と数えられない)
-const HELD = "<伏せ済み>";
+// 型を当てる間の [伏せた] の代わり。全角で始めて、ASCII の値の型が途中で切らないようにする (切ると「伏せた]」が残る。HB-823)
+const DONE = "〈伏〉";
+// 短い値と harbor の鍵を先に伏せるあいだの仮の印 (全角のかっこで始まるので、ASCII の値の型は食べない)
+const HELD = "〈伏せ済み〉";
 
 // 値が変数・穴・参照・伏せ字・コードのときは通す
 const NOT_A_PLACEHOLDER = "(?![$<{@\\[*]|[A-Za-z_][A-Za-z0-9_.]*\\(|process\\.env\\.)";
@@ -22,10 +25,10 @@ const PATTERNS = [
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{5,}/,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/i,
   /:\/\/[^/\s:@]*:[^/\s@$<{]+@/,
-  new RegExp(`(?:password|passwd|secret|api[_-]?key|access[_-]?key)["']?\\s*[=:]\\s*["']?${NOT_A_PLACEHOLDER}[!-~]{8,}`, "i"),
-  new RegExp(`tokens?["']?\\s*[=:]\\s*["']?${NOT_A_PLACEHOLDER}${NOT_A_NUMBER}[!-~]{8,}`, "i"),
-  new RegExp(`--(?:password|secret|api-key)[= ]+["']?${NOT_A_PLACEHOLDER}(?=[^\\s"']*[0-9])[^\\s"']{8,}`, "i"),
-  new RegExp(`--tokens?[= ]+["']?${NOT_A_PLACEHOLDER}${NOT_A_NUMBER}(?=[^\\s"']*[0-9])[^\\s"']{8,}`, "i"),
+  new RegExp(`(?:password|passwd|secret|api[_-]?key|access[_-]?key)["']?\\s*[=:＝：]\\s*["']?${NOT_A_PLACEHOLDER}[!-~]{8,}`, "i"),
+  new RegExp(`tokens?["']?\\s*[=:＝：]\\s*["']?${NOT_A_PLACEHOLDER}${NOT_A_NUMBER}[!-~]{8,}`, "i"),
+  new RegExp(`--(?:password|secret|api-key)[=＝ \\u3000]+["']?${NOT_A_PLACEHOLDER}(?=[^\\s"']*[0-9])[^\\s"']{8,}`, "i"),
+  new RegExp(`--tokens?[=＝ \\u3000]+["']?${NOT_A_PLACEHOLDER}${NOT_A_NUMBER}(?=[^\\s"']*[0-9])[^\\s"']{8,}`, "i"),
 ];
 
 // git の commit の番号・sha256 は通す
@@ -39,7 +42,8 @@ const looksSecret = (line) => PATTERNS.some((re) => re.test(line)) || longRandom
 const APP_KEY = /(?<![A-Za-z0-9])(?:ata|atd|hrk|hck)_[A-Za-z0-9_-]{6,}/gi;
 // 「名前 = 値」の値だけ。引用符で囲んだ値は閉じまで
 const VALUE = `(?![$<{@\\[*=>]|["'][$<{@\\[*]|["']?-----|[A-Za-z_][A-Za-z0-9_.]*\\(|process\\.env\\.)`;
-const BODY = `(?:"[^"]*"|'[^']*'|(?:(?:Bearer|Basic)\\s+)?["']?[!#-&(-_a-~]+)`;
+// 先に当てた鍵の仮の印 (HELD) は途中で切らずに読む。印は全角のかっこで始め、ASCII の値の型が印の一部だけを食べないようにする (切ると、server の返りに鍵の末尾が残る。HB-823)
+const BODY = `(?:"[^"]*"|'[^']*'|(?:(?:Bearer|Basic)\\s+)?["']?(?:〈伏せ済み〉|[!#-&(-_a-~])+)`;
 const NAMED = [
   `((?:password|passwd|secret|api[_-]?key|access[_-]?key|(?<![a-z])key)["']?\\s*=\\s*)${VALUE}(${BODY})`,
   `((?:password|passwd|secret|api[_-]?key|access[_-]?key)["']?\\s*:\\s*)${VALUE}(?=["']?[!-~]{3})(${BODY})`,
@@ -48,6 +52,8 @@ const NAMED = [
 ].map((source) => new RegExp(source, "gi"));
 
 const hold = (_, name, value) => {
+  // 空の引用符は値でない (印を足すと、server の返りの文字の対応がずれる)
+  if (value === '""' || value === "''") return `${name}${value}`;
   const q = /^["']/.test(value) && value.length > 1 && value.endsWith(value[0]) ? value[0] : "";
   return `${name}${q}${HELD}${q}`;
 };
@@ -63,10 +69,11 @@ function maskSecrets(text) {
       if (/-----END [A-Z ]*PRIVATE KEY-----/.test(part)) inKey = false;
       return MASK;
     }
-    let line = part;
-    for (const re of PATTERNS) line = line.replace(new RegExp(re.source, `${re.flags}g`), MASK);
-    if (!PATTERNS.some((re) => re.test(line))) line = line.replace(/[A-Za-z0-9_-]{40,}/g, (s) => (longRandom(s) ? MASK : s));
-    return looksSecret(line.split(MASK).join(" ")) ? MASK : line;
+    // 全角の区切り・Authorization・Cookie・pass などの値 (HB-823)
+    let line = maskNamed(part).split(MASK).join(DONE);
+    for (const re of PATTERNS) line = line.replace(new RegExp(re.source, `${re.flags}g`), DONE);
+    if (!PATTERNS.some((re) => re.test(line))) line = line.replace(/[A-Za-z0-9_-]{40,}/g, (s) => (longRandom(s) ? DONE : s));
+    return looksSecret(line.split(DONE).join(" ")) ? MASK : line.replace(/(?:〈伏〉)+/g, MASK);
   }).join("");
 }
 
@@ -90,5 +97,6 @@ export function mask(s) {
 // 当たった所だけを [伏せた] にする。行の数は変えない
 function maskText(text) {
   const held = text.split("\n").map((l) => NAMED.reduce((t, re) => t.replace(re, hold), l.replace(APP_KEY, HELD))).join("\n");
-  return maskSecrets(held).split(HELD).join(MASK);
+  // 仮の印と、となり合う [伏せた] は 1 つにまとめる (server と同じ)
+  return maskSecrets(held).replace(/(?:\[伏せた\]|〈伏せ済み〉)+/g, (run) => (run.includes(HELD) ? MASK : run));
 }
