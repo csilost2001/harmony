@@ -7,6 +7,7 @@ import { needToken, needConv, call, tracePost, traceAsk } from "./_net.mjs";
 import { gitIn, gitTry } from "./_git.mjs";
 import { MERGE_TRIES, takeMergeLock, verify, partsNote, prepareIntegration, publish, mergeInto, mergeFailText, sentWord, mergedSummary, worktreeOf, branchHead, nothingToMerge, skippedSummary, dropDirs, sweepLeftovers } from "./_merge-work.mjs";
 import { signoffMainWhy, deployWhy, intoMain } from "./_merge-main.mjs";
+import { noChangeSummary } from "./_merge-nochange.mjs";
 import { verifyOnly } from "./_merge-verify.mjs";
 
 // 1 回分。返す値: { kind: "merged" | "merge_failed" | "blocked", summary } か { retry: 理由 }
@@ -38,7 +39,7 @@ async function mergeOnce(root, m, trace) {
     if (out.blocked) return { kind: "blocked", summary: out.blocked };
     // 送れた commit の成果物と試験の結果を送る (merged を報告すると回が閉じるので、その前に)
     await trace({ root, merged: [m], before: p.before, sha, junitDir: v.traceDir, junitBase: tmp });
-    return { kind: "merged", sha, summary: mergedSummary(m.branch, m.integration, sha, sentWord(p)), note: partsNote(v.parts) };
+    return { kind: "merged", sha, summary: noChangeSummary(root, m, p.before, m.base, mergedSummary(m.branch, m.integration, sha, sentWord(p))), note: partsNote(v.parts) };
   } finally {
     gitTry(root, "worktree", "remove", "--force", tmp);
     dropDirs(dirs);
@@ -105,7 +106,7 @@ async function mergeBatchOnce(root, m, cards, trace) {
     // 送った形を確かめた回の結果だけを送る (分け直しの途中の結果は捨てる)
     await trace({ root, merged: accepted, before: p.before, sha: okSha, junitDir: okDir, junitBase: tmp });
     for (const c of accepted) {
-      results.set(c.number, { kind: "merged", summary: cutText(`${mergedSummary(c.branch, m.integration, okSha, sentWord(p))} (${accepted.length} 枚まとめて)`, MAX_SUMMARY) });
+      results.set(c.number, { kind: "merged", summary: cutText(noChangeSummary(root, c, p.before, m.base, `${mergedSummary(c.branch, m.integration, okSha, sentWord(p))} (${accepted.length} 枚まとめて)`), MAX_SUMMARY) });
     }
     return { results, sha: okSha, note: partsNote(okParts) };
   } finally {

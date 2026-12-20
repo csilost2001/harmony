@@ -164,6 +164,89 @@ const bracketed = BRACKET_NAMES.flatMap(({ name, seps, before = '', keep }) => s
     return notValue(inner) || (sep === 'wa' && wordy(inner)) || keep(inner, sep);
   })));
 
+// 名前の囲みと、値の囲み (HB-827)。太字・* や _ の囲み・かぎかっこで囲んだ名前 (**名前**: 値・**名前:** 値・「名前」: 値)、
+// 太字の値、「は」の後ろの引用符・バッククォート・囲みの無い値。上の規則が当てない形だけを足す。名前ごとの通し方は BRACKET_NAMES と同じ。
+// 名前の後ろの囲みはこの 1 か所で読む (比べる用にそろえた写しは作らない。理由は docs/handwritten/c823-mask-named.md)
+const WRAP = '[*_~」』】]';
+const CLOSERS = `[*_~"'\\x60」』】]{0,6}\\s*`;
+const SEPARATOR = { eq: '[=＝]', colon: '[:：]', wa: 'は\\s*[、,]?' };
+// 区切りの後ろ: 名前の囲みの閉じ (**名前:** 値) と、値の太字の開き
+const OPENING = '(?:[*_~]{1,3}\\s+)?';
+const BOLD = '[*_~]{0,6}';
+// 「__名前:__ 値」は、前の規則が区切りの後ろの __ を値と読んで伏せる。その印の後ろに残る値も読む (名前の前が __ のときだけ)
+const HELD_WRAP = '(?:(?:〈伏せ済み〉|\\[伏せた\\])\\s*(?=[^\\s〈\\[]))?';
+const ascii = (chars) => `(?:〈伏せ済み〉|\\[伏せた\\]|[${chars}\\t\\u3000])+`;
+const ENCLOSED = `${BRACKETED.slice(1, -1)}|"${ascii(' !#-~')}"|'${ascii(' -&(-~')}'|${TICKED}`;
+const AUTH_LINE = '(?:Digest|AWS4-HMAC-SHA256)[ \\t]+(?![ \\t])(?:〈伏せ済み〉|\\[伏せた\\]|[ -~])*(?:〈伏せ済み〉|\\[伏せた\\]|[!-~])';
+const isEnclosed = (v) => /^["'\x60「『（]/.test(v);
+// 囲みの無い「は」の値は、どこまでが値かが弱いので、8 文字以上で英字と数字の両方を含むものだけ (HB-823 のような番号や版は通す)
+const strong = (v) => v.length >= 8 && /[A-Za-z]/.test(v) && /[0-9]/.test(v);
+const english = (v, after) => /^[A-Za-z]?[a-z]+$/.test(v) && /^ +[A-Za-z]/.test(after);
+
+// pass は試験の結果の話で普通に出るので、コミットの番号・道・カードの番号・日時は通す (この章で足した形だけ。窓口の条件)
+// 日時 (年は無くてもよい・時刻だけ・範囲・区切りの無い形・ログの名前の形)
+const DAY = '(?:(?:\\d{4}[-/])?\\d{1,2}[-/]\\d{1,2}|20\\d{2}[01]\\d[0-3]\\d)';
+const ZONE = '(?: ?(?:Z|JST|UTC|[+-]\\d{2}:?\\d{2}))?';
+const CLOCK = `(?:\\d{1,2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?|[0-2]\\d-[0-5]\\d(?:-[0-5]\\d)?)${ZONE}`;
+const COMPACT_DAY = '20\\d{2}-?[01]\\d-?[0-3]\\d';
+const MOMENT = `(?:${COMPACT_DAY}[T_ -]?[0-2]\\d[0-5]\\d(?:[0-5]\\d)?${ZONE}|${DAY}(?:[T_ -]?${CLOCK})?|${CLOCK})`;
+// 道の段の部分 (. _ - @ * で分けたもの) は、語の形だけ。大文字・小文字・数字がばらばらに混じる部分が 1 つでもあれば、乱数とみて道と読まない
+const STEP_WORD = /^(?:(?:[a-z]+|[A-Z]+s?|[A-Z]*[a-z]*(?:[A-Z][a-z]+)+(?:[A-Z]{2,3})?)?\d{0,12}[a-z]?|[A-Z]\d(?:[A-Z][a-z]{2,})+|[a-z]{0,2}\d{1,3}[a-z]{1,2}\d{0,2})$/;
+const HEX = /^[0-9a-f]{7,40}$/;
+// [id]・[[...slug]]・(group)・{id}・<名前> も段に読む
+const HOLE_STEP = /^(?:\[{1,2}[A-Za-z.]+\]{1,2}|\([a-z-]+\)|\{[A-Za-z]+\}|<[A-Za-z]+>)$/;
+const stepName = (s) => HOLE_STEP.test(s) || s.split(/[._@*-]+/).every((p) => STEP_WORD.test(p) || HEX.test(p));
+const steps = (v) => v.replace(/(?::\d+)+$/, '').split('/').every(stepName);
+const notePath = (v) => v.includes('/') && !/\/\//.test(v) && steps(v.replace(/^~\//, ''));
+// 問い合わせ (?) と利用者の名前 (@) の付かない URL。道の部分は、上の段と同じに見る
+const noteUrl = (v) => {
+  const m = /^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?(\/[^?@]*)?$/.exec(v);
+  return m !== null && steps((m[1] ?? '').replace('#', '/'));
+};
+// 番号 (#12・HB-827・c827・PR #12 と、その並び) と、リポジトリの名前の付いた番号 (harbor#12・harbor #12)
+const TICKET = '(?:#|(?:HB|HM|QA|TG|GH|PR|hb|hm|qa|tg)[-#]?|(?:PRs?|[Ii]ssues?) ?#?|c)';
+const REPO_TICKET = /^([A-Za-z][A-Za-z0-9._/-]*) ?#\d{1,6}$/;
+const PASS_NOTE = [
+  /^[0-9a-f]{7,40}(?:\.{2,3}[0-9a-f]{7,40})?$/,
+  /^\.[a-z][a-z._-]*$/,
+  // 版 (v1.2.3・node@26.1.0)
+  /^(?:[a-z]+@)?v?\d{1,4}(?:\.\d{1,4}){1,3}$/,
+  new RegExp(`^${TICKET}\\d+(?:(?: ?[/~+] ?| |\\.\\.)(?:${TICKET})?\\d+)*$`),
+  new RegExp(`^${MOMENT}(?:(?: ?[-~] ?|\\.\\.)${MOMENT})?(?:\\.(?:log|txt|json|jsonl|csv|md|png))?$`),
+];
+const noteItem = (v) => PASS_NOTE.some((re) => re.test(v)) || notePath(v) || (/\.log$/.test(v) && stepName(v)) || noteUrl(v) || steps(REPO_TICKET.exec(v)?.[1] ?? '?');
+// 読点や , で並べたものは、どれも番号・道・日時のときだけ通す (数だけの続き #12,13 は番号の続き)
+const noteList = (v) => v.replace(/ \(([^()]+)\)$/, ', $1').split(/ ?[,、] ?/).every((p, i) => noteItem(p) || (i > 0 && /^\d{1,5}$/.test(p)));
+const passNote = (inner) => [inner, inner.replace(/[.,;:)\]]+$/, '')].some(noteList);
+
+function wrappedRule({ name, before = '', keep }, sep) {
+  const plain = name.includes('cookie') ? `${PIECE}(?:;[ \\t\\u3000]*${PIECE})*` : `${name === 'authorization' ? `${AUTH_LINE}|` : ''}${UNIT}+`;
+  // Digest は行の終わりまでを値と読むので、方式の名前として先に読まない
+  const scheme = name === 'authorization' ? `(?:(?!Digest[ \\t])${SCHEMES}\\s+)?` : before;
+  const re = new RegExp(`(${name})(${CLOSERS}${SEPARATOR[sep]}\\s*${OPENING}${HELD_WRAP}${BOLD}${scheme}${BOLD})(${ENCLOSED}|${plain})`, 'gi');
+  return (text) => text.replace(re, (all, head, mid, value, at, whole) => {
+    const enclosed = isEnclosed(value);
+    const held = /〈伏せ済み〉|\[伏せた\]/.test(mid);
+    if (held && whole.slice(at - 2, at) !== '__') return all;
+    // 囲みの無い形は、名前か値に太字などの囲みがあるものと、「は」の形だけ (ほかは上の規則が決める)
+    if (!held && !new RegExp(WRAP).test(mid) && sep !== 'wa') return all;
+    // 値の太字の閉じは残す
+    const open = /[*_~]{1,3}$/.exec(mid)?.[0] ?? '';
+    const close = !enclosed && open ? /[*_~]{0,3}$/.exec(value)?.[0] ?? '' : '';
+    const body = value.slice(0, value.length - close.length);
+    const inner = enclosed ? inside(body) : bare(body);
+    if (notValue(inner) || keep(inner, sep) || (name.endsWith('pass') && passNote(inner))) return all;
+    if (sep === 'wa' && (enclosed ? wordy(inner) : !strong(inner) || PROPERTY.test(inner))) return all;
+    if (sep === 'colon' && name.endsWith('pass') && english(body, whole.slice(at + all.length))) return all;
+    // 囲まない「PR #12」「harbor #12」は、語だけが値と読まれるので通す
+    if (name.endsWith('pass') && /^[A-Za-z]+$/.test(body) && /^ #\d/.test(whole.slice(at + all.length))) return all;
+    const q = enclosed ? body[0] : '';
+    return `${head}${mid}${q}${MASK}${enclosed ? body.slice(-1) : ''}${close}`;
+  });
+}
+
+const WRAPPED_RULES = BRACKET_NAMES.flatMap((named) => named.seps.map((sep) => wrappedRule(named, sep)));
+
 const RULES= [...fullWidth, ...ticked, ...authorization, ...cookie, ...pass, ...japanese, ...bracketed];
 
 // バッククォートで囲んだ道・方式・型の名前だけのもの (「Cookie：`docs/…` を見る」) は、値でないので通す
@@ -174,11 +257,12 @@ const codeName = (v) => {
 
 /** 1 行の中の、名前の後ろの値だけを [伏せた] にする。引用符は残す。当たらなければ同じ文 */
 export function maskNamed(line) {
-  return RULES.reduce((text, { re, keep }) => text.replace(re, (all, name, value, at, whole) => {
+  const masked = RULES.reduce((text, { re, keep }) => text.replace(re, (all, name, value, at, whole) => {
     if (bare(value) === '' || codeName(value) || keep(value, whole.slice(at + all.length))) return all;
     // かぎかっことかっこは残して、中だけを伏せる
     if (/^[「『（]/.test(value)) return `${name}${value[0]}${MASK}${value.slice(-1)}`;
     const q = /^["'\x60]/.test(value) && value.length > 1 && value.endsWith(value[0]) ? value[0] : '';
     return `${name}${q}${MASK}${q}`;
   }), line);
+  return WRAPPED_RULES.reduce((text, apply) => apply(text), masked);
 }

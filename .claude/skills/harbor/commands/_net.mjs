@@ -85,7 +85,9 @@ const pickupCoordinatorKey = async (token, conv) => (await pickupKey(token, conv
 export async function takeWaitingKey(token, conv) {
   if (!coordinatorKeyFromEnv()) await pickupCoordinatorKey(token, conv);
 }
-const isCoordinatorRoute = (method, route) => method === "POST" && /^\/api\/agent\/(inbox(\/reply)?|settings-proposals|human-checks|trace|overrides|run-tools|verify|assumptions\/\d+\/(verdict|answered)|cards(\/\d+\/(move|edit|answer|note|retry|pr))?|explain|usage-stats|coordinator-rows|flake-result|permits(\/mine|\/\d+\/(withdraw|show|result))?)$/.test(route);
+// 要件の下書きの口 (読む GET・直す PUT も) は、窓口なら窓口の鍵が要る (作業の回は回の鍵のまま・HB-850)
+const isDraftRoute = (route) => /^\/api\/agent\/requirements(\/\d+)?(\?|$)/.test(route);
+const isCoordinatorRoute = (method, route) => isDraftRoute(route) || method === "POST" && /^\/api\/agent\/(inbox(\/reply)?|settings-proposals|human-checks|trace|overrides|run-tools|verify|assumptions\/\d+\/(verdict|answered)|requirements(\/\d+)?|cards(\/\d+\/(move|edit|answer|note|retry|pr))?|explain|usage-stats|coordinator-rows|flake-result|permits(\/mine|\/\d+\/(withdraw|show|result))?)$/.test(route);
 
 // ボードを読む口 (cards・cards --show・--recent・--requests)。作業の回の会話はこれまでどおりで、窓口の会話は自分の鍵を添えると読める (カード 443)
 const isBoardRead = (method, route) => method === "GET" && /^\/api\/agent\/(cards(\/(recent|\d+))?|requests)\?/.test(route);
@@ -108,7 +110,7 @@ async function readBoard(method, route, token, opts) {
 export async function callOnce(method, route, body, token, opts = {}) {
   if (isBoardRead(method, route)) return readBoard(method, route, token, opts);
   if (!isCoordinatorRoute(method, route)) return send(method, route, body, token, null, opts);
-  const conv = body?.conversationId;
+  const conv = body?.conversationId ?? new URLSearchParams(route.split("?")[1]).get("conversationId");
   let r = await send(method, route, body, token, coordinatorKey(conv), opts);
   // harbor が開いた窓口 (環境の鍵・カード 478): 新しい会話の ID は、開き終わるまで harbor に分からない。
   // その間の 404-not-coordinator は、5 秒おきに 30 秒まで送り直す (docs/coordinator-managed.md 3.2)

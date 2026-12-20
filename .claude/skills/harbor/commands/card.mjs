@@ -2,7 +2,7 @@
 //   node harbor.mjs card hold <番号> [--until <時刻> | --release] --reason "<理由>"   窓口だけ。既定の流れの上書き (期限つき・カード HB-501)
 //   node harbor.mjs card move --force <番号> <状態> --reason "<理由>"        窓口だけ。表の外の 5 つの先 (対応待ち・レビュー待ち・止まった・起票・完了) へ (HB-502)
 //   全体のオーケストレーター (全体の鍵・docs/orchestrator-override.md の 5 章): card move・edit・note・hold・queue・question answer・question reroute に --as-proxy を付けると、窓口の代理で動かす (窓口がいないときと、窓口宛ての問いが 15 分答えられていないカードだけ)。相手のプロジェクトは呼び名 (HB-12) で指す
-//   node harbor.mjs card move <番号> <状態> --reason "<理由>"                窓口だけ。人の代わりにカードを動かす (止まった → 対応待ち・確認待ち → 完了など。カード 364)
+//   node harbor.mjs card move <番号> <状態> --reason "<理由>" [--without-merge]   窓口だけ。--without-merge は取り込みの記録が無いカードを取り込まずに完了にする (HB-836)。人の代わりにカードを動かす (止まった → 対応待ち・確認待ち → 完了など。カード 364)
 //       状態は Ready・Done・Withdrawn・Draft などか、日本語の名前 (対応待ち・完了・取り下げ・起票…)。経過に「人の代わり」の印が残る
 //
 //   node harbor.mjs card new --title T --body B --acceptance A [--kind K] [--priority 1-3] [--touches a,b] [--depends HB-n,HB-m] [--requirements REQ-3,REQ-5] [--model M --effort E --reason "<理由>"] [--project <略号>]   窓口だけ。対応待ちのカードを起票する (カード 371)。--project は起票先。ほかのプロジェクトを指せるのは全体のオーケストレーターの会話だけ (起票だけ。カード 413)
@@ -224,7 +224,7 @@ export async function cmdCard(args) {
   if (sub === "hold") return cmdCardHold(rest);
   if (sub === "link-pr") return cmdCardLinkPr(rest);
   if (sub !== "move") throw new Stop(2, CARD_USAGE);
-  const { pos, opt } = parse(rest, ["reason"], ["force", "as-proxy"]);
+  const { pos, opt } = parse(rest, ["reason"], ["force", "as-proxy", "without-merge"]);
   if (pos.length !== 2) throw new Stop(2, "使い方: harbor.mjs card move [--force] <番号> <状態> --reason \"<理由>\"");
   const target = cardArg(pos[0], "カードの番号");
   const n = target.n;
@@ -233,7 +233,7 @@ export async function cmdCard(args) {
   if (!reason) throw new Stop(2, "--reason (動かす理由) が要ります。経過に残ります");
   const conv = needConv(), token = needToken();
   if (opt.force) return forceMove(target, to, cutText(reason, MAX_REASON), conv, token, proxyField(opt));
-  const r = await callOnce("POST", `/api/agent/cards/${n}/move`, { conversationId: conv, to, reason: cutText(reason, MAX_REASON), ...refField(target), ...proxyField(opt) }, token);
+  const r = await callOnce("POST", `/api/agent/cards/${n}/move`, { conversationId: conv, to, reason: cutText(reason, MAX_REASON), ...refField(target), ...proxyField(opt), ...(opt["without-merge"] ? { withoutMerge: true } : {}) }, token);
   if (r.status === 200) return console.log(`harbor: カード ${r.data?.cardRef ?? n} を ${stateName(r.data?.from)} → ${stateName(to)} に動かしました (人の代わり・経過に残しました)`);
   refusedByScope(r, "カードを動かせません");
   if (r.status === 403 && r.data?.code === "403-not-human") throw new Stop(4, `カードを動かせません: ${stateName(to)} への動きは、人の契機の動きではありません (割り当て・報告・レビューの動きは harbor が起こす)`);
@@ -245,6 +245,7 @@ export async function cmdCard(args) {
 const FORCE_TARGETS = ["Ready", "ReviewReady", "Stopped", "Draft", "Done"];
 function moveRefusal(data, to) {
   if (data?.code === "409-mirror") return "手動版の写しのカードです (読むだけ)";
+  if (data?.notMerged && data.message) return data.message;
   if ((data?.code === "INVALID_STATE_TRANSITION" || data?.code === "TRANSITION_GUARD_FAILED") && data.message) {
     return `${data.message}${FORCE_TARGETS.includes(to) ? "。それでも動かすなら --force を使う (card move --force <番号> <状態> --reason \"<理由>\")" : ""}`;
   }
