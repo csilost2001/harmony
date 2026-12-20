@@ -201,6 +201,8 @@ describe("3 回目のレビュー (48395384) の指摘", () => {
   it("S2: Basic の型は base64 らしい値 (数字か + / = を含む) か Authorization の後だけ。言葉の Basic は伏せない", () => {
     for (const ok of ["Basic configuration settings", "Basic authentication is disabled", "Basic usage of the API is free"]) expect(applyResponseRedaction(ok, P), ok).toBe(ok);
     for (const ng of ["Basic dXNlcjpwYXNzd29yZA==", "Basic dXNlcjE6cGFzczEyMw", "Authorization Basic abcdefghijklmnop", "authorization: Basic abc"]) expect(applyResponseRedaction(ng, P), ng).toBe("[伏せた]");
+    // 性質の試験 (responseRedaction.property.test.ts) で見つかった: 区切りが全角のコロン (：) でも、Authorization・Cookie・pass の行を伏せる (secretAssign は元から全角を見ていた)
+    for (const ng of ["Authorization：ZQabcvalue1", "Cookie：sid=ZQabcvalue2", "Set-Cookie：sid=ZQabcvalue3", "pass：ZQabcvalue4"]) expect(applyResponseRedaction(ng, P), ng).toBe("[伏せた]");
     // 限り (誤検知): cookie の後に : が続く言葉は伏せる
     expect(applyResponseRedaction("Fortune cookie: yum", P)).toBe("[伏せた]");
   });
@@ -381,3 +383,26 @@ describe("preset の scope: match (HM-321)", () => {
     for (const line of ["max_tokens: 1024", "Tokenizer loaded", "monkey=banana", "the secret is hunter2"]) expect(applyResponseRedaction(line, { preset: "secretLike", scope: "match" }), line).toBe("[伏せた]");
   });
 });
+
+// 生成するアプリの伏せ字の土台 (golden の redact.ts) は、正本 (この ts) の写し。型を片方だけ直すと、生成するアプリが正本より漏らす・伏せすぎる形になる。
+// golden 自身の試験 (test/redact.test.ts) も同じことを確かめるが、npm run check では流れないので、ここでも確かめる (性質の試験で全角のコロンが見つかった #1745)
+/** 生成するアプリの土台 (shared の rootDir の外)。型検査 (rootDir) に入れないよう、変数の道で読む */
+const GOLDEN_REDACT = new URL("../../ai-skills/generate-code/golden-examples/retail-external-nestjs/src/external/redact.ts", import.meta.url).pathname;
+const loadGolden = async (): Promise<{ SECRET_LIKE_PATTERNS: ReadonlyArray<unknown>; SECRET_ASSIGN_SHAPE_PATTERNS: ReadonlyArray<unknown>; makeRedactor: (r: ResponseRedaction) => (body: unknown) => unknown }> => await import(/* @vite-ignore */ GOLDEN_REDACT);
+
+describe("golden の redact.ts と、型の組が一致する (片方だけ直したら落ちる)", () => {
+  it("SECRET_LIKE_PATTERNS・SECRET_ASSIGN_SHAPE_PATTERNS が同じ", async () => {
+    const golden = await loadGolden();
+    expect([...golden.SECRET_LIKE_PATTERNS]).toEqual([...SECRET_LIKE_PATTERNS]);
+    expect([...golden.SECRET_ASSIGN_SHAPE_PATTERNS]).toEqual([...SECRET_ASSIGN_SHAPE_PATTERNS]);
+  });
+  it("全角のコロンの Authorization・Cookie・pass の行を、正本も golden も同じに伏せる", async () => {
+    const golden = await loadGolden();
+    const lines = ["Authorization：ZQabcvalue1", "Cookie：sid=ZQabcvalue2", "Set-Cookie：sid=ZQabcvalue3", "pass：ZQabcvalue4"];
+    for (const l of lines) {
+      expect(applyResponseRedaction(l, { preset: "secretLike" }), l).toBe("[伏せた]");
+      expect(golden.makeRedactor({ preset: "secretLike" })(l), l).toBe("[伏せた]");
+    }
+  });
+});
+

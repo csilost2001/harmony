@@ -17,7 +17,9 @@ export function shareStructure<T>(prev: unknown, next: T): T {
     let same = prev.length === next.length;
     const out = next.map((n, i) => {
       const id = idOf(n);
-      const s = shareStructure(id !== undefined && byId.has(id) ? byId.get(id) : prev[i], n);
+      // id が同じ要素を探す。同じ位置の前の要素が同じ id ならそれを先に使う (id が重なる配列 = 下書き中の複製でも、変わっていない配列が prev そのものに戻る)
+      const match = id !== undefined && idOf(prev[i]) === id ? prev[i] : id !== undefined && byId.has(id) ? byId.get(id) : prev[i];
+      const s = shareStructure(match, n);
       if (!Object.is(s, prev[i])) same = false;
       return s;
     });

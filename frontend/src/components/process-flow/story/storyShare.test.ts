@@ -69,4 +69,15 @@ describe("shareStructure: 作り直された JSON の、同じ内容の部分を
     expect(again.d).not.toBe(d);
     expect(shareStructure(again, { ...next, d: again.d })).toBe(again);
   });
+
+  it("id が重なる配列 (下書き中の複製) でも、同じ内容なら前と同じ参照 (性質の試験 storyShare.property.test.ts で見つかった)", () => {
+    const prev = { steps: [{ id: "b", n: 1 }, { id: "b", n: 2 }, { id: "c" }] };
+    const next = { steps: [{ id: "b", n: 1 }, { id: "b", n: 2 }, { id: "c" }] };
+    expect(shareStructure(prev, next)).toBe(prev);
+    // 2 つ目だけ変えても、1 つ目と 3 つ目は前の参照のまま
+    const r = shareStructure(prev, { steps: [{ id: "b", n: 1 }, { id: "b", n: 9 }, { id: "c" }] });
+    expect(r.steps[0]).toBe(prev.steps[0]);
+    expect(r.steps[1]).toEqual({ id: "b", n: 9 });
+    expect(r.steps[2]).toBe(prev.steps[2]);
+  });
 });
