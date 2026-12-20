@@ -37,6 +37,13 @@
           "defaultMessage": "既に同名のタグが存在します。",
           "description": "tags.slug の UNIQUE 制約違反。事前 SELECT で同名タグが見つからなかったが、同時実行時に競合した場合。"
         }
+      },
+      "functions": {
+        "now": {
+          "signature": "now(): string",
+          "returnType": "string",
+          "description": "いまの日時 (ISO 8601・UTC)。"
+        }
       }
     },
     "ambientVariables": [
@@ -265,7 +272,7 @@
           "id": "step-02",
           "kind": "compute",
           "description": "published_at の計算: status='published' の場合は NOW()、それ以外は null。",
-          "expression": "@inputs.status == 'published' ? new Date().toISOString() : null",
+          "expression": "@inputs.status == 'published' ? @fn.now() : null",
           "outputBinding": {
             "name": "publishedAt"
           }

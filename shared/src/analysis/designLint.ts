@@ -11,6 +11,7 @@
  * - 同じ画面の中の、画面項目の ID の重複
  * 処理フロー
  * - 式の欄に、式の言語にない関数を書いている (SQL の `COALESCE(...)` など。#1598)
+ * - 式の欄に、式の仕様 §5「許容されない構文」の書き方 (スプレッド・===・代入・++/--・function・var/let/const・new/this・許されないグローバル・正規表現・テンプレート文字列・async/await) がある (HM-335・#1619)
  * - DB アクセスの SQL の中に、JavaScript の式 (`.map(` などの一覧の関数) を書いている (#1598)
  * - アクションの入力のうち、どの工程からも読まれていないもの (info)
  * - 設定の目録 (設定のテーブルの seed-data) のキーから作れない `@setting.<名前>` (#1648)
@@ -56,6 +57,52 @@ export function unknownExpressionFunctions(expr: string): string[] {
     if (EXPRESSION_FUNCTIONS.has(name) || NOT_FUNCTIONS.has(name.toLowerCase())) continue;
     out.add(name);
   }
+  return [...out];
+}
+
+/** 式の言語で使えるグローバルは Math と duration だけ (§4)。ここは、書けないグローバルの名前 (よく書くもの) */
+const FORBIDDEN_GLOBALS = ["Date", "JSON", "Object", "Array", "Promise", "String", "Number", "Boolean", "Symbol", "Map", "Set", "WeakMap", "WeakSet", "RegExp", "Error", "BigInt", "Intl", "Reflect", "Proxy", "parseInt", "parseFloat", "isNaN", "isFinite", "encodeURIComponent", "decodeURIComponent", "console", "window", "document", "globalThis", "process", "require", "setTimeout", "setInterval", "fetch"];
+
+/** 式の仕様 §5 の、書けない書き方の種類と、直し方 (案内の文に使う) */
+export const FORBIDDEN_SYNTAX_FIXES = {
+  "===": "=== / !== は書けません。== / != を使ってください (型強制なしの比べ方です)",
+  "!==": "=== / !== は書けません。== / != を使ってください (型強制なしの比べ方です)",
+  "代入": "代入 (=・+=・-= など) は書けません。値を変えるのは、工程の outputBinding で受けて行います",
+  "++/--": "++ / -- は書けません。+ 1 / - 1 の式にして、outputBinding で受けてください",
+  "function": "function は書けません。アロー関数 (x => …) を使ってください",
+  "var/let/const": "var / let / const は書けません (局所変数は作りません)。値は式の中で直接使うか、計算の工程 (compute) の outputBinding で名前を付けてください",
+  "new/this": "new / this は書けません。式の言語にオブジェクトの生成はありません",
+  "グローバル": "Math と duration 以外のグローバル (Date・JSON・Object・Array・Promise など) は書けません。日時は @now・duration(…)、変換は DB アクセスの SQL か @fn.<名前> (関数のカタログ) で行ってください",
+  "正規表現": "正規表現リテラル /…/ は書けません。正規表現は、入力の検証の rules の pattern (文字列) で渡してください",
+  "テンプレート文字列": "テンプレート文字列 (バッククォート) は書けません。文字の結合は + で、 'a' + @b + 'c' と書いてください",
+  "スプレッド": "スプレッド (...) は書けません。項目を名前で並べたオブジェクト { a: @r.a, b: @r.b } に書き直してください (SQL の AS の別名で項目の名前をそろえ、そのまま使う方法もあります)",
+  "async/await": "async / await は書けません。非同期の呼び出しは、工程 (外部システムの呼び出しなど) で表します",
+} as const;
+export type ForbiddenSyntax = keyof typeof FORBIDDEN_SYNTAX_FIXES;
+
+/**
+ * 式の仕様 (docs/spec/process-flow-expression-language.md) §5「許容されない構文」に当たる書き方の種類 (見つけた順・重複なし)。
+ * 文字の値 ('…' "…") の中は見ない。式でない欄 (SQL・人向けの文) には使わない。純粋関数
+ */
+export function forbiddenExpressionSyntax(expr: string): ForbiddenSyntax[] {
+  const out = new Set<ForbiddenSyntax>();
+  // 規約のメッセージの引数 `@conv.msg.<key>(name=式)` の `name=` は、代入ではない (§3 の表。その参照の中だけで書ける)。引数の中の式は、そのまま見る
+  const text = stripStrings(expr).replace(/(@conv\.msg\.[A-Za-z_][\w.]*)\(((?:[^()]|\([^()]*\))*)\)/g, (_m, head: string, args: string) => `${head}(${args.replace(/(^|,)\s*[A-Za-z_]\w*\s*=(?!=)/g, "$1 ")})`);
+  const add = (k: ForbiddenSyntax, re: RegExp): void => { if (re.test(text)) out.add(k); };
+  add("===", /===/);
+  add("!==", /!==/);
+  // 代入: = の前後が比べる・矢印の記号 (== != <= >= =>) でないもの、と、複合の代入 (+= -= *= /= %=)
+  add("代入", /(?<![=!<>+\-*\/%&|^?])=(?![=>])|[+\-*\/%]=(?!=)|&&=|\|\|=|\?\?=/);
+  add("++/--", /\+\+|--/);
+  add("function", /(?<![.@\w$])function\b/);
+  add("var/let/const", /(?<![.@\w$])(?:var|let|const)\b(?!\s*:)/);
+  add("new/this", /(?<![.@\w$])(?:new|this)\b(?!\s*:)/);
+  add("グローバル", new RegExp(`(?<![.@\\w$])(?:${FORBIDDEN_GLOBALS.join("|")})\\b(?!\\s*:)`));
+  // 正規表現リテラル: 割り算の / (前が名前・数・閉じ括弧) とは違い、前が (・,・=・:・?・!・&・|・{・[ か式の頭
+  add("正規表現", /(?:^|[(,=:?!&|{\[])\s*\/(?![\/*])(?:[^\/\n\\]|\\.)+\/[gimsuy]*/);
+  add("テンプレート文字列", /`/);
+  add("スプレッド", /\.\.\./);
+  add("async/await", /(?<![.@\w$])(?:async|await)\b(?!\s*:)/);
   return [...out];
 }
 
@@ -303,6 +350,14 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
             for (const fn of unknownExpressionFunctions(node)) {
               const sqlFn = SQL_FUNCTIONS.has(fn.toUpperCase());
               out.push({ severity: "warning", section: sec, message: `${at}: 式に、式の言語にない関数「${fn}(」があります (${path})。${sqlFn ? `SQL の関数は、DB アクセスの SQL の中だけで使えます。${DEFAULT_VALUE_FUNCTIONS.has(fn.toUpperCase()) ? "式では、値が無いときの既定値は (@a != null ? @a : 既定値) と、括弧で囲んで書きます" : "SQL の側で計算してください"}` : "使えるのは Math.floor などの Math の一部・duration・一覧の関数 (.map など)・@fn.<名前> (関数のカタログ) です"}`, ref });
+            }
+            // 式の仕様 §5 の、書けない書き方 (同じ欄で同じ種類は 1 件。=== と !== は同じ案内なので、まとめる)
+            const seen = new Set<string>();
+            for (const kind of forbiddenExpressionSyntax(node)) {
+              const fix = FORBIDDEN_SYNTAX_FIXES[kind];
+              if (seen.has(fix)) continue;
+              seen.add(fix);
+              out.push({ severity: "warning", section: sec, message: `${at}: 式に、式の言語で書けない書き方「${kind === "!==" ? "===" : kind}」があります (${path})。${fix}。仕様: docs/spec/process-flow-expression-language.md §5`, ref });
             }
             return;
           }

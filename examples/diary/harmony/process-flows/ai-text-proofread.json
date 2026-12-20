@@ -149,7 +149,7 @@
           "id": "step-02",
           "kind": "compute",
           "description": "スタイルに対応する日本語説明を計算する。",
-          "expression": "@inputs.style === 'casual-diary' ? 'カジュアルな日記調' : (@inputs.style === 'polite-blog' ? '丁寧なブログ調' : 'ビジネス向けの正式な文章')",
+          "expression": "@inputs.style == 'casual-diary' ? 'カジュアルな日記調' : (@inputs.style == 'polite-blog' ? '丁寧なブログ調' : 'ビジネス向けの正式な文章')",
           "outputBinding": {
             "name": "styleDescription"
           }

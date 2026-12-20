@@ -27,6 +27,13 @@
         "transaction.deleted": {
           "description": "取引が削除されたことを通知する domain event (snapshot を含む)。subscriber: 監査ログ / 残高再計算 / undo 機能。詳細: generic-definitions/domain-event/TransactionDeleted."
         }
+      },
+      "functions": {
+        "now": {
+          "signature": "now(): string",
+          "returnType": "string",
+          "description": "いまの日時 (ISO 8601・UTC)。"
+        }
       }
     },
     "ambientVariables": [
@@ -101,7 +108,7 @@
           "kind": "eventPublish",
           "description": "transaction.deleted domain event を発行。snapshot を payload に含めることで subscriber 側で undo / 復元可能。詳細: generic-definitions/domain-event/TransactionDeleted。",
           "topic": "transaction.deleted",
-          "payload": "${ { transactionId: @transactionId, userId: @sessionUserId, snapshot: @snapshot, deletedAt: new Date().toISOString() } }"
+          "payload": "${ { transactionId: @transactionId, userId: @sessionUserId, snapshot: @snapshot, deletedAt: @fn.now() } }"
         },
         {
           "id": "step-04-return",

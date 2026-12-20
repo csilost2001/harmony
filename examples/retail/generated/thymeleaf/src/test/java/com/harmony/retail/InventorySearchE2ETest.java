@@ -170,7 +170,7 @@ class InventorySearchE2ETest {
 
     /**
      * Spec: ProcessFlow efa7ac6e-e295-416e-b68d-17c4739b5097 act-001 step-02
-     *   runIf="@inputs.productCode != null && @inputs.productCode !== ''"
+     *   runIf="@inputs.productCode != null && @inputs.productCode != ''"
      *   runIf=false: productCode 未指定 → products テーブルを検索しない → 200 (空配列ではなく全在庫)
      */
     @Test
@@ -190,7 +190,7 @@ class InventorySearchE2ETest {
 
     /**
      * Spec: ProcessFlow efa7ac6e-e295-416e-b68d-17c4739b5097 act-001 step-06
-     *   kind=compute: @inventoryRows.map(r => ({ ...r, isLowStock: r.quantityAvailable <= @conv.limit.lowStockThreshold }))
+     *   kind=compute: @inventoryRows.map(r => ({ id: r.id, productId: r.productId, productCode: r.productCode, productName: r.productName, unitPrice: r.unitPrice, storeId: r.storeId, storeCode: r.storeCode, storeName: r.storeName, quantityAvailable: r.quantityAvailable, quantityReserved: r.quantityReserved, isLowStock: r.quantityAvailable <= @conv.limit.lowStockThreshold }))
      *   testScenario: low-stock-flag-set (quantity_available=8, threshold=10 → isLowStock=true)
      */
     @Test
@@ -226,7 +226,7 @@ class InventorySearchE2ETest {
 
     /**
      * Spec: ProcessFlow efa7ac6e-e295-416e-b68d-17c4739b5097 act-001 step-05
-     *   branch: 在庫なし (inventoryRows.length === 0)
+     *   branch: 在庫なし (inventoryRows.length == 0)
      *   → step-05-a-01 eventPublish: retail.inventory.not_found
      *   → step-05-a-02 compute: rows = []
      *   → step-05-a-03 return: 200-ok { items: [], totalCount: 0 }

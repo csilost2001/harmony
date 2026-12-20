@@ -261,6 +261,8 @@ dogfood サンプル (#523〜#537) では shorthand (`+ 14 days` / `- 24h`) を�
 - spread `...arr`
 - 非同期関数 `async` / `await`
 
+設計の点検 (`npm run check:design`) は、式の欄にこれらの書き方があると警告する ([design-check.md](design-check.md))。直し方: `===` は `==`、スプレッドは項目を名前で並べたオブジェクト、`new Date().toISOString()` は `@fn.now()` (§4.6。関数のカタログに `now` を宣言する)、テンプレート文字列は `+` での結合。
+
 ## 6. 式が現れるフィールド一覧 (v3)
 
 スキーマ (`schemas/v3/process-flow.v3.schema.json`) 上では `TemplateString` (= `string`、旧 `ExpressionString` は deprecated alias) だが、評価時は本 §3〜§5 のルールに従う。
