@@ -43,6 +43,7 @@ import * as whereCmd from "./commands/where.mjs";
 import * as mergeControlCmd from "./commands/merge-control.mjs";
 import * as mergeCmd from "./commands/merge.mjs";
 import * as traceCmd from "./commands/trace.mjs";
+import * as requirementCmd from "./commands/requirement.mjs";
 import * as evidenceCmd from "./commands/evidence.mjs";
 import * as humanCheckCmd from "./commands/human-check.mjs";
 
@@ -57,6 +58,7 @@ export { forceDiff, forceNoDiff, forcePr, forceBase } from "./commands/card.mjs"
 const COMMANDS = {
   evidence: evidenceCmd.cmdEvidence,
   trace: traceCmd.cmdTrace,
+  requirement: requirementCmd.cmdRequirement,
   pair: pairCmd.cmdPair,
   show: showCmd.cmdShow,
   report: reportCmd.cmdReport,
@@ -125,6 +127,7 @@ const USAGE = `使い方: harbor.mjs ${[
   whereCmd.usage,
   mergeCmd.usage,
   traceCmd.usage,
+  requirementCmd.usage,
   evidenceCmd.usage,
 ].join(" | ")}`;
 

@@ -75,7 +75,7 @@ CLI とこのスキルを `<プロジェクト>/.claude/skills/harbor/` に写�
 
 ## 窓口 のとき
 
-- 人の代わりにカードを動かせます: `harbor card move <番号|HB-番号> <状態> --reason "<理由>"`。例 止まった → 対応待ち (`Ready`)・確認待ち → 完了 (`Done`)・取り下げ (`Withdrawn`)。状態は日本語の名前 (`対応待ち`・`完了`…) でもよい
+- 人の代わりにカードを動かせます: `harbor card move <番号|HB-番号> <状態> --reason "<理由>"`。例 止まった → 対応待ち (`Ready`)・確認待ち → 完了 (`Done`)・取り下げ (`Withdrawn`)。状態は日本語の名前 (`対応待ち`・`完了`…) でもよい。harbor が取り込むカードで取り込みの記録が無いときの完了は断られます。手で取り込んだ・コードの変更が無い調査のカードは `--without-merge` を付け、理由を `--reason` に書きます
 - **鍵が要ります**: `card move`・`new`・`edit`・`note`・`question answer`・`settings propose`・`inbox`・`assumption` と、作業の回の無い窓口の会話の `cards` は、窓口の専用の鍵が要ります。ふだんは何も付けずに実行します。鍵が無い・古いときは、`permit ask --kind window-key` を admin が許可するか、設定の画面で admin が「窓口の PC に置く」を押すと、受け取りの窓が 10 分開きます。そのうちに `key pickup` を打つと、CLI が鍵を受け取り、`~/.config/harbor/coordinator-p<プロジェクト>-<会話の ID>.key` (0600) に置きます (前の鍵は無効になる)。`permit list` と `inbox` も、窓が開いていれば先に受け取ります。ほかの窓口の命令は、鍵が断られたときに受け取って送り直します (自分の会話の ID のファイルだけを読む)。手で置いた鍵を使うときは `HARBOR_COORDINATOR_KEY_FILE` に道を指します。鍵はチャットや報告に書かない・ファイルを開いて読まない
 - 通るのは、プロジェクトの設定の画面で「窓口」の宛名に会話の ID が載っている会話だけ (作業の回・起票の係は断られます)。動かせるのは人の契機の動きだけ (割り当て・報告・レビューの動きは harbor が起こす)
 - 対応待ちのカードを起票できます: `harbor card new --title "<題>" --body "<本文>" --acceptance "<終わりの条件>" [--kind work|research|bug|question] [--priority 1-3] [--touches a,b] [--depends HB-12,HB-13] [--requirements REQ-3,REQ-5] [--model <モデル>] [--effort low|medium|high|xhigh|max] [--reason "<理由>"]`。`--model`・`--effort` はこのカードだけの指定 (省くと役の既定) で、指定するときは `--reason` が要ります (経過に残る)
