@@ -4,8 +4,9 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 
-const PORT = vi.hoisted(() => {
-  const port = 5600 + Math.floor(Math.random() * 300);
+const PORT = await vi.hoisted(async () => {
+  const { freePort } = await import("../test-helpers/ports.js");
+  const port = await freePort(); // OS に空きを選ばせる (並べて流した別の試験・開発の backend と重ならない)
   process.env.DESIGNER_MCP_PORT = String(port);
   process.env.HARMONY_AUTH_TOKEN = "t0k3n-for-test";
   process.env.HARMONY_MAX_HTTP_BODY_BYTES = "100";

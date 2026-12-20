@@ -21,6 +21,7 @@
 import { describe, it, expect } from "vitest";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { handleEditSessionTool } from "./editSession.js";
+import { unusedTmpPath } from "../test-helpers/tmp.js";
 import {
   DRAFT_RESOURCE_TYPES,
   VALID_RESOURCE_TYPES,
@@ -28,7 +29,8 @@ import {
 
 // handler は sessionId を引数に取るが、本テストでは validation 層のみを検証するため固定の dummy 値を渡す。
 const SESSION_ID = "test-session-1374";
-const ROOT = "/tmp/__editSession_handler_test_1374"; // 実際には wsBridge 経路を通らないので未使用
+// 実際には wsBridge 経路を通らないので使われない。決まった名前にせず、毎回違う名前のパス (作らない)
+const ROOT = unusedTmpPath("editsession-handler");
 
 describe("editSession__create — #1374 resourceType allowlist 検証", () => {
   it("未知 resourceType (allowlist 外) は McpError(InvalidParams) で reject される", async () => {

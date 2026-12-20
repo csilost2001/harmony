@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "./mcpServer.js";
+import { unusedTmpPath } from "./test-helpers/tmp.js";
 import { tools } from "./tools.js";
 import { isReadOnlyTool } from "./security/mcpAccess.js";
 import { isInProfile } from "./security/mcpProfiles.js";
@@ -166,7 +167,7 @@ describe("読み取り専用の入口 (/mcp-readonly)", () => {
       await expect(call("designer__get_tool_guide", { name: "save_design" }, o.client)).rejects.toThrow(/ありません/);
       await expect(call("designer__save_design", { kind: "sequence", id: "ro-x", design: {} }, o.client)).rejects.toThrow(/読み取り専用/);
       await expect(call("designer__edit_steps", { processFlowId: "cart-add", edits: [{ op: "remove", stepId: "step-01" }], apply: true }, o.client)).rejects.toThrow(/読み取り専用/);
-      await expect(call("designer__workspace_open", { path: path.join(os.tmpdir(), "never-created-ro"), init: true }, o.client)).rejects.toThrow();
+      await expect(call("designer__workspace_open", { path: unusedTmpPath("never-created-ro"), init: true }, o.client)).rejects.toThrow();
       // 読む tool と Resource は使える
       expect(await call("designer__get_flow_story", { processFlowId: "cart-add" }, o.client)).toContain("cart-add");
       const ctx = await o.client.readResource({ uri: "harmony://project/context" });

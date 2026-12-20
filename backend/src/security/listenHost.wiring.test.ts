@@ -7,10 +7,11 @@
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 
-const PORT = vi.hoisted(() => {
-  // fetch (undici) が断る番号 (6566・6665〜6669・6679・6697 など。fetch の仕様の bad port) を避ける。
-  // 前の 6400〜6699 は、2% ほどの確率で当たって「fetch failed: bad port」で落ちていた
-  const port = 6700 + Math.floor(Math.random() * 300);
+const PORT = await vi.hoisted(async () => {
+  // OS に空きを選ばせる。fetch (undici) が断る番号 (bad port。前は乱数で 2% ほど当たって「fetch failed: bad port」で落ちた) は freePort が避ける。
+  // 127.0.0.1 と ::1 の両方で待つ試験があるので、::1 でも空いている口を返す
+  const { freePort } = await import("../test-helpers/ports.js");
+  const port = await freePort();
   process.env.DESIGNER_MCP_PORT = String(port);
   return port;
 });

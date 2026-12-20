@@ -7,7 +7,7 @@
  * - /mcp tools/list で登録済ツール一覧取得 (29 件)
  * - WebSocket も同一 port で待機している (ws:// で接続できる)
  *
- * テストは 5200 番台の port を使用 (本番 5179 と衝突しないため)。
+ * テストは OS に選ばせた空きの口を使用 (本番 5179・並べて流した別の試験と衝突しないため。test-helpers/ports.ts)。
  *
  * #758: draft__* / lock__* ツールは active workspace を要求するため、
  * spawn 時に DESIGNER_DATA_DIR=<tmpDir> を渡して lockdown モード固定で起動する。
@@ -20,8 +20,9 @@ import os from "node:os";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { freePort } from "./test-helpers/ports.js";
 
-const TEST_PORT = 5201;
+const TEST_PORT = await freePort(); // OS に空きを選ばせる (並べて流した別の試験・開発の backend と重ならない)
 const MCP_URL = `http://localhost:${TEST_PORT}/mcp`;
 const HEALTH_URL = `http://localhost:${TEST_PORT}/`;
 const WS_URL = `ws://localhost:${TEST_PORT}/`;
