@@ -117,6 +117,22 @@ category: ops
 | `designer__workspace_status` / `designer__get_project_context` | 返り値の `harmony` (`version`・`commit`・`branch`・`dirty`・`builtAt`・`source`: `git` / `image`)。どのブランチ・commit から作られた Harmony かが分かる。ネットワークは使わない |
 | `designer__check_harmony_update` | この Harmony が GitHub の最新の main より古くないかを確かめる (`status`: `current` / `behind` / `unknown`、`behindBy` / `aheadBy`)。呼んだときだけ GitHub に読み取りで問い合わせる。配布 image の結果は 60 秒覚える (GitHub の回数制限のため。git の作業コピーは毎回問い合わせる)。ワークスペースが開いていなくても使える。仕様: [integration-ops.md](integration-ops.md) §14 |
 
+### 設計書の章 (Resource)
+
+いま開いているワークスペースの設計書 (画面の `/document`・`npm run export:doc` と同じ紙面。`buildDesignDocument`) は、大きなプロジェクトでは tool を何度も呼ぶか、全体を読んで応答の上限に当たる。章ごとに読むための Resource (読み取り専用)。
+
+| Resource | 内容 |
+|---|---|
+| `harmony://project/document/sections` | 章の一覧 (JSON: `{ chapters: [{ n, id, title, chars, uri, sections?: [{ m, id, title, chars, uri }] }] }`)。`n` は目次の level 1 の順 (1 から)、`sections` はその下の level 2 の節 |
+| `harmony://project/document/<n>` | 第 n 章 (節をまとめて) |
+| `harmony://project/document/<n>.<m>` | 第 n 章の第 m 節だけ (大きな章を節ごとに読む) |
+
+- 形は、HTML のタグを落とした文章 (`text/plain`。見出しは `#`、表は ` | ` 区切り)。`designer__get_design_document` の `format: text` と同じ変換。Markdown にしなかったのは、設計書の中身が表と入れ子の一覧で、HTML から Markdown への変換は表が崩れやすいため (tool と同じ文をそろえて読める)
+- 入力は `loadDesignInputFromRoot` (データが変わらないあいだ使い回す・重い読み取りの上限の中)。章への分割も、同じ入力が使い回されるあいだは作り直さない
+- ワークスペースが選ばれていない・無い番号・形の違う URI は、案内つきの失敗 (`InvalidParams`)
+- 1 章が応答の上限 (`HARMONY_MCP_MAX_RESPONSE_CHARS`) を超えるとき: 章の頭の文と、節ごとの読み方 (`<n>.<m>` の URI・大きさ) の案内を返す。節 1 つも超えるとき (節の無い章も) は、上限で切って、切ったことを末尾に書く (切った本文を、切ったと分からず渡さない)
+- 権限・プロファイルは `designer__get_design_document` と同じ (拒否リストに入れれば Resource でも読めない)
+
 ### 生成のスキルの付属ファイル (Resource)
 
 `generate-code` などの手順 (Prompts) の本文は、`ai-skills/<名前>/templates/**` や `golden-examples/**` を参照する。外の業務プロジェクトはリポジトリを持たないので、これらは MCP の Resource で読む (読み取り専用)。

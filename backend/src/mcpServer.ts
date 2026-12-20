@@ -103,7 +103,12 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
       assertToolAllowed("designer__get_project_context", mcpEnv);
       if (!isInProfile("designer__get_project_context", profiles)) throw new McpError(ErrorCode.InvalidRequest, "この接続のプロファイルでは、設計全体の要約は読めません");
     }
-    return readResource(request.params.uri, root);
+    // 設計書の章も、tool (designer__get_design_document) と同じ権限・プロファイルで守る
+    if (request.params.uri.startsWith("harmony://project/document/")) {
+      assertToolAllowed("designer__get_design_document", mcpEnv);
+      if (!isInProfile("designer__get_design_document", profiles)) throw new McpError(ErrorCode.InvalidRequest, "この接続のプロファイルでは、設計書の章は読めません");
+    }
+    return readResource(request.params.uri, root, undefined, maxResponseChars(mcpEnv));
   });
   server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: listPrompts() }));
   server.setRequestHandler(GetPromptRequestSchema, async (request) => getPrompt(request.params.name, request.params.arguments));

@@ -62,6 +62,7 @@ MCP につながっていれば、この文書は Resource `harmony://docs/ai-in
 - **例**: [examples/PATTERNS.md](../examples/PATTERNS.md) — 工程の種類・書き方ごとに、近いサンプルの場所
 - **なぜそうなっているか**: [decisions/](decisions/README.md) — 設計判断の記録 (分岐は上から順・SQL は工程に書く・スキーマは設計者の専権 ほか)
 - **実装を読む・直すとき**: [codemap.md](codemap.md) — 用語・機能 → ファイル
+- **設計書 (このプロジェクトの紙面)**: `harmony://project/document/sections` で章の一覧、`harmony://project/document/<n>` で 1 章 (大きな章は `<n>.<m>` で 1 節。[mcp-design-access.md](spec/mcp-design-access.md))
 - **大きな仕様書**: 全体を読まず、`harmony://spec/<名前>/sections` で章の一覧を見て、`harmony://spec/<名前>/<n>` で 1 章ずつ読む
 
 - 仕様書は `docs/spec/` に 90 本余り。各ファイルの先頭の `description` (要約)・`status` (current / deprecated / record)・`category` を、`docs/spec/index.json` にまとめてある。**まず索引で選ぶ**

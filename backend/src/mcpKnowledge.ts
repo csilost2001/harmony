@@ -14,6 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { buildProjectContext } from "./projectContext.js";
+import { readDesignDocumentResource } from "./designDocumentResource.js";
 import { findDocsRoot } from "./docsRoot.js";
 
 /** 接続したときに、AI へ最初に渡す案内 (initialize の instructions) */
@@ -120,6 +121,7 @@ export interface ResourceInfo { uri: string; name: string; description?: string;
 export function listResources(rootDir: string | null = findDocsRoot()): ResourceInfo[] {
   const out: ResourceInfo[] = [
     { uri: "harmony://project/context", name: "設計全体の要約", description: "いま開いているワークスペースの設計の件数・名前・規約・未解決のマーカー (designer__get_project_context と同じ)", mimeType: "application/json" },
+    { uri: "harmony://project/document/sections", name: "設計書の章の一覧", description: "いま開いているワークスペースの設計書 (画面の /document と同じ紙面) の章・節の番号・見出し・大きさ。大きなプロジェクトは、この一覧で選んで harmony://project/document/<番号> で 1 章ずつ読む", mimeType: "application/json" },
   ];
   if (!rootDir) return out;
   for (const [key, d] of Object.entries(DOC_FILES)) if (fs.existsSync(path.join(rootDir, d.file))) out.push({ uri: `harmony://docs/${key}`, name: d.name, description: d.description, mimeType: d.mimeType });
@@ -144,6 +146,7 @@ export function listResourceTemplates(): Array<{ uriTemplate: string; name: stri
     { uriTemplate: "harmony://spec/{name}", name: "仕様書", description: "docs/spec/<name>.md。name は harmony://spec/index の file から .md を除いたもの", mimeType: "text/markdown" },
     { uriTemplate: "harmony://spec/{name}/sections", name: "仕様書の章の一覧", description: "仕様書の章 (## の見出し) の番号・題・大きさ。大きな仕様書は、この一覧で選んで 1 章ずつ読む", mimeType: "application/json" },
     { uriTemplate: "harmony://spec/{name}/{n}", name: "仕様書の 1 章", description: "n は章の番号 (0 = 前書き、1 以降 = ## の見出し順)", mimeType: "text/markdown" },
+    { uriTemplate: "harmony://project/document/{n}", name: "設計書の 1 章", description: "いま開いているワークスペースの設計書の第 n 章 (節をまとめて。文章版)。n は harmony://project/document/sections の番号。大きな章は {n}.{m} で 1 節ずつ", mimeType: "text/plain" },
     { uriTemplate: "harmony://skill/{name}/files", name: "スキルの付属ファイルの一覧", description: "手順 (Prompts) のスキルのフォルダにあるファイルの一覧 (path・大きさ・uri)。name は Prompts の名前 (generate-code など)", mimeType: "application/json" },
     { uriTemplate: "harmony://skill/{name}/{+path}", name: "スキルの付属ファイル 1 つ", description: "SKILL.md が参照する ai-skills/<name>/<path> (templates・golden-examples など)。path は harmony://skill/{name}/files の一覧にあるもの。読み取り専用", mimeType: "text/plain" },
     { uriTemplate: "harmony://schema/{kind}", name: "JSON Schema", description: "schemas/v3/<kind>.v3.schema.json。kind は harmony://schema/index にある", mimeType: "application/json" },
@@ -154,7 +157,7 @@ export function listResourceTemplates(): Array<{ uriTemplate: string; name: stri
 export interface ResourceContents { [x: string]: unknown; contents: Array<{ uri: string; mimeType: string; text: string }> }
 
 /** URI の中身を返す。root は、いま開いているワークスペース (project/context だけが使う。未選択なら null) */
-export async function readResource(uri: string, root: string | null, rootDir: string | null = findDocsRoot()): Promise<ResourceContents> {
+export async function readResource(uri: string, root: string | null, rootDir: string | null = findDocsRoot(), maxChars = 0): Promise<ResourceContents> {
   const ok = (mimeType: string, text: string): ResourceContents => ({ contents: [{ uri, mimeType, text }] });
   // スキルの付属ファイルは、パスが複数の階層になるので、下の 3 階層までの形より先に判定する
   const sk = uri.match(/^harmony:\/\/skill\/([^/]+)\/(.+)$/s);
@@ -162,11 +165,15 @@ export async function readResource(uri: string, root: string | null, rootDir: st
   const m = uri.match(/^harmony:\/\/([a-z-]+)\/([A-Za-z0-9._-]+)(?:\/([A-Za-z0-9._-]+))?$/);
   if (!m) throw new McpError(ErrorCode.InvalidParams, `未知の資料です: ${uri} (harmony://docs/… spec/… schema/… decisions/… skill/<名前>/files・skill/<名前>/<パス> project/context)`);
   const [, area, name, sub] = m;
-  if (sub !== undefined && area !== "spec" && area !== "schema") throw new McpError(ErrorCode.InvalidParams, `見つかりません: ${uri}`);
+  if (sub !== undefined && area !== "spec" && area !== "schema" && !(area === "project" && name === "document")) throw new McpError(ErrorCode.InvalidParams, `見つかりません: ${uri}`);
 
   if (area === "project" && name === "context") {
     if (!root) throw new McpError(ErrorCode.InvalidParams, "ワークスペースが選ばれていません (designer__workspace_open で開いてください)");
     return ok("application/json", JSON.stringify(await buildProjectContext(root), null, 2));
+  }
+  if (area === "project" && name === "document") {
+    const r = await readDesignDocumentResource(root, sub, maxChars);
+    return ok(r.mimeType, r.text);
   }
   if (!rootDir) throw new McpError(ErrorCode.InvalidParams, "この環境には資料が同梱されていません");
 

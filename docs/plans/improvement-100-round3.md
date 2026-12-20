@@ -78,7 +78,7 @@ category: plan
 | 47 | ログのサイズの上限 | 済 |
 | 48 | `get_project_context` に要確認の件数と直近の変更 | 済 |
 | 49 | Prompt `fix-check-issues` (指摘を直す手順) | 済 |
-| 50 | Resource: 設計書の章 | 未 |
+| 50 | Resource: 設計書の章 | 済 |
 | 51 | 読み取りの同時実行の上限 | 済 |
 | 52 | 不正な引数の共通のメッセージ (tool 名つき) | 済 |
 | 53 | `tools.ts` (2000 行超) をカテゴリ別に分割 | 済 |

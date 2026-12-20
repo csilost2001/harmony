@@ -21,6 +21,7 @@ AI は、まずこれらを読む。
 ## 補助
 
 - [設計判断の記録](docs/decisions/README.md) / [コードの地図](docs/codemap.md) / [サンプルのパターン](examples/PATTERNS.md) / [スキーマの索引](docs/spec/schema-index.json)
+- このプロジェクトの設計書は MCP の Resource `harmony://project/document/sections` で章の一覧、`harmony://project/document/<n>` で 1 章ずつ
 - 大きな仕様書は MCP の Resource `harmony://spec/<名前>/sections` で章の一覧、`harmony://spec/<名前>/<n>` で 1 章ずつ
 
 ## 正本
