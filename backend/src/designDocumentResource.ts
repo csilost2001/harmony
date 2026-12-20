@@ -73,6 +73,16 @@ export async function readDesignDocumentResource(root: string | null, sub: strin
   if (!(limit > 0) || whole.length <= limit) return { mimeType: "text/plain", text: whole };
   // 大きすぎる章: 章の頭の文 + 節ごとの読み方の案内 (節が無ければ、上限で切る)
   if (chapter.sections.length === 0) return { mimeType: "text/plain", text: clip(chapter.text, limit, "この章に節はありません。") };
-  const guide = `\n\n(この章は ${whole.length.toLocaleString("en-US")} 文字で、上限 ${limit.toLocaleString("en-US")} 文字を超えるため、節に分けて読んでください:\n${chapter.sections.map((s, i) => `- harmony://project/document/${chapter.n}.${i + 1} ${s.title} (${s.text.length.toLocaleString("en-US")} 文字)`).join("\n")}\n上限は HARMONY_MCP_MAX_RESPONSE_CHARS で変えられます)`;
-  return { mimeType: "text/plain", text: `${clip(chapter.text, Math.max(0, limit - guide.length), "")}${guide}` };
+  const total = whole.length.toLocaleString("en-US"), lim = limit.toLocaleString("en-US");
+  const intro = `\n\n(この章は ${total} 文字で、上限 ${lim} 文字を超えるため、節に分けて読んでください:\n`;
+  const outro = (shown: number) => `${shown < chapter.sections.length ? `- ほか ${chapter.sections.length - shown} 節は、harmony://project/document/sections の一覧から\n` : ""}上限は HARMONY_MCP_MAX_RESPONSE_CHARS で変えられます)`;
+  // 案内は、上限の中に収める (節が多くて案内だけで上限を超えるときは、載せる節を減らし、残りは一覧へ誘う)
+  const lines = chapter.sections.map((sec, i) => `- harmony://project/document/${chapter.n}.${i + 1} ${sec.title} (${sec.text.length.toLocaleString("en-US")} 文字)\n`);
+  let shown = 0, used = intro.length + outro(0).length;
+  while (shown < lines.length && used + lines[shown].length + outro(shown + 1).length - outro(shown).length <= limit) { used += lines[shown].length + outro(shown + 1).length - outro(shown).length; shown++; }
+  const guide = `${intro}${lines.slice(0, shown).join("")}${outro(shown)}`;
+  const room = limit - guide.length;
+  const head = room <= 0 ? "" : chapter.text.length <= room ? chapter.text : `${chapter.text.slice(0, room - 1)}…`; // room が 0 以下のとき、章の頭の文は載せない (clip の「0 = 切らない」を使わない)
+  const out = `${head}${guide}`;
+  return { mimeType: "text/plain", text: out.length > limit ? out.slice(0, limit) : out }; // 上限が案内より小さいほど小さいときだけ、最後の砦として切る
 }

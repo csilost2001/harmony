@@ -82,6 +82,14 @@ describe("設計書の章の Resource", () => {
     expect(body.length).toBeLessThanOrEqual(limit + 200);
     expect(body).toContain("節に分けて読んでください");
     expect(body).toContain(`harmony://project/document/${design.n}.1 `);
+    // 案内だけで上限を超える小さな上限でも、応答は上限の中に収まる (載せる節を減らし、残りは一覧へ誘う)
+    for (const small of [600, 300, 200]) {
+      const t = text(await readResource(`${U}/${design.n}`, RETAIL, null, small));
+      expect(t.length, `上限 ${small}`).toBeLessThanOrEqual(small);
+      expect(t).toContain("節に分けて読んでください");
+    }
+    const mid = text(await readResource(`${U}/${design.n}`, RETAIL, null, 300));
+    expect(mid).toContain("harmony://project/document/sections の一覧から");
     // 案内の URI で、節は上限の中で読める
     const sec = await readResource(`${U}/${design.n}.1`, RETAIL, null, limit);
     expect(text(sec)).not.toContain("切りました");
