@@ -16,6 +16,7 @@ import { countOutlineNone } from "./no-new-outline-none.mjs";
 import { scanText } from "./no-secrets.mjs";
 import { measure as measureHygiene } from "./hygiene.mjs";
 import { licenseOk, latestLts } from "../dev/deps-report.mjs";
+import { parseSlowArgs, summarizeReport, topSlowest, formatTables, buildSummary } from "./test-slow.mjs";
 import {
   parseArgs,
   describeCommit,
@@ -1101,6 +1102,36 @@ group("hygiene (コードの衛生の検査)", () => {
 
 group("deps-report (ライセンスの判定)", () => {
   assert("許可リストの SPDX・OR・AND を判定する", licenseOk("MIT") && licenseOk("(MIT OR GPL-3.0)") && licenseOk("(MPL-2.0 OR Apache-2.0)") && licenseOk("MIT AND BSD-3-Clause") && !licenseOk("GPL-3.0") && !licenseOk("(GPL-3.0 AND MIT)") && !licenseOk(undefined) && !licenseOk("UNLICENSED"));
+});
+
+group("test-slow (遅い単体試験の上位の一覧。#1557 の 34)", () => {
+  const rep = (files) => ({ testResults: files.map(([name, start, end, ts]) => ({ name, startTime: start, endTime: end, assertionResults: ts.map(([t, ms, st]) => ({ ancestorTitles: ["外"], title: t, fullName: `外 ${t}`, status: st ?? "passed", duration: ms })) })) });
+  const a = summarizeReport("backend", rep([["/r/backend/src/a.test.ts", 1000, 4000, [["遅い", 2500], ["速い", 10]]], ["/r/backend/src/b.test.ts", 0, 500, [["中", 400]]]]), "/r/backend/");
+  const b = summarizeReport("frontend", rep([["/r/frontend/src/c.test.tsx", 0, 9000, [["とても遅い", 8000], ["時間なし", undefined], ["負", -5], ["skip", null, "skipped"]]]]), "/r/frontend/");
+  const all = { tests: [...a.tests, ...b.tests], files: [...a.files, ...b.files] };
+  assert("試験とファイルを、workspace からの相対のパスで読む。時間の無い・負・null は 0 として扱う", a.tests[0].file === "src/a.test.ts" && a.files[0].wallMs === 3000 && a.files[0].testMs === 2510 && b.tests.every((t) => t.ms >= 0) && b.tests[1].ms === 0 && b.tests[2].ms === 0 && b.files[0].testMs === 8000 && b.tests[0].name === "外 とても遅い", JSON.stringify([a, b]).slice(0, 400));
+  assert("試験ごとの上位は時間の長い順 (同じ時間は workspace・ファイル・名前の順で決まった並び)・件数で切る", topSlowest(all.tests, "ms", 3).map((t) => t.name).join("|") === "外 とても遅い|外 遅い|外 中" && topSlowest(all.tests, "ms", 99).length === 7);
+  const same = topSlowest([{ workspace: "frontend", file: "z", name: "n", ms: 5 }, { workspace: "backend", file: "z", name: "n", ms: 5 }, { workspace: "backend", file: "a", name: "n", ms: 5 }], "ms", 3);
+  assert("同じ時間の並びは、入れ替えても同じ (backend の a → backend の z → frontend)", same.map((t) => `${t.workspace}:${t.file}`).join() === "backend:a,backend:z,frontend:z");
+  assert("ファイルごとの上位は、全体の時間 (wallMs) の長い順", topSlowest(all.files, "wallMs", 3).map((f) => f.file).join() === "src/c.test.tsx,src/a.test.ts,src/b.test.ts");
+  const text = formatTables(all, 2);
+  assert("表は、試験・ファイルの両方で、workspace・ファイル・名前・秒数を出す", text.includes("遅い試験 上位 2") && text.includes("8.00 秒  frontend src/c.test.tsx  › 外 とても遅い") && text.includes("遅いファイル 上位 2") && text.includes("全体    9.00") && !text.includes("外 中"), text);
+  const s = buildSummary(all, 2, "2026-12-20T00:00:00.000Z");
+  assert("JSON の要約は、合計・workspace ごと・上位を持つ", s.totals.tests === 7 && s.totals.files === 3 && s.byWorkspace.backend.files === 2 && s.byWorkspace.frontend.testMs === 8000 && !("shared" in s.byWorkspace) && s.slowestTests.length === 2 && s.slowestFiles[0].file === "src/c.test.tsx" && s.at === "2026-12-20T00:00:00.000Z", JSON.stringify(s).slice(0, 300));
+  assert("空の結果でも落ちない", formatTables(summarizeReport("shared", {}), 5).includes("上位 0") && summarizeReport("shared", undefined).tests.length === 0);
+  assert("引数: 既定は上位 20・3 つ全部・流す。--top / --only / --no-run を読み、不正な値は error", (() => {
+    const d = parseSlowArgs([]), t = parseSlowArgs(["--top", "5", "--only", "backend,shared", "--no-run"]);
+    return d.top === 20 && d.only.join() === "shared,frontend,backend" && d.run === true && t.top === 5 && t.only.join() === "backend,shared" && t.run === false && parseSlowArgs(["--top", "0"]).error && parseSlowArgs(["--top", "x"]).error && parseSlowArgs(["--only", "e2e"]).error && parseSlowArgs(["--only"]).error && parseSlowArgs(["--what"]).error;
+  })());
+  // 実際の vitest の JSON の形 (jest 互換) を 1 つ通す: 道具が読む欄名が、vitest の出力と合っているか
+  const dir = mkdtempSync(join(tmpdir(), "test-slow-"));
+  try {
+    writeFileSync(join(dir, "a.test.mjs"), "import { test } from 'vitest'; test('眠る', async () => { await new Promise((r) => setTimeout(r, 120)); }); test('すぐ', () => {});\n");
+    const out = join(dir, "out.json");
+    const r = spawnSync("npx", ["vitest", "run", "--reporter=json", `--outputFile=${out}`, "--root", dir], { cwd: resolve(__dirname, "../../shared"), encoding: "utf8" });
+    const real = r.status === 0 && existsSync(out) ? summarizeReport("shared", JSON.parse(readFileSync(out, "utf8")), dir + "/") : null;
+    assert("vitest の本物の JSON を読める (試験 2 件・遅いほうが先頭・ファイル名・時間)", real && real.tests.length === 2 && topSlowest(real.tests, "ms", 1)[0].name === "眠る" && topSlowest(real.tests, "ms", 1)[0].ms >= 100 && real.files[0].file === "a.test.mjs" && real.files[0].wallMs >= 100, r.stderr?.slice(0, 300));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 // ─────────────────────────────────────────────────────────────

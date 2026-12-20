@@ -57,7 +57,7 @@ category: plan
 | 31 | 壊れた JSON を読み取り tool に渡しても落ちないことの試験 | 済 |
 | 32 | 日本語・絵文字・長い文字の往復試験 | 済 |
 | 33 | 設計検査の回帰試験を、業務フロー・帳票・画面にも広げる | 済 (既存の試験で足りる。2026-12-18 に確かめた: 業務フロー・帳票の点検 (shared/src/businessFlow.ts・report.ts) の指摘 26 種はすべて frontend/src/components/business-flow/businessFlow.test.ts・report/report.test.ts に試験がある。画面の点検は shared/src/analysis/integrity.test.ts が見ている) |
-| 34 | 遅い単体試験の上位の一覧 | 未 |
+| 34 | 遅い単体試験の上位の一覧 | 済 |
 | 35 | 純粋関数のランダム入力の試験 (shareStructure など) | 済 |
 | 36 | 資料の鮮度の「知らせ」29 件を 0 にする | 未 |
 | 37 | E2E の flake の台帳の更新 | 未 |
