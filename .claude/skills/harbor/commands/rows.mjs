@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { Stop, refuse, parse, cutText, mask } from "./_base.mjs";
 import { needToken, needConv, callOnce } from "./_net.mjs";
 
@@ -31,12 +32,17 @@ export function seedRows(list) {
   return rows;
 }
 
-export function seedExplain(rows) {
+/** source は、--list で渡した一覧のときだけ { name, same }。same は今の番人の一覧と比べた結果 (比べられなければ null) */
+export function seedExplain(rows, source) {
   const names = rows.map((r) => `${r.key} (会話 ${short(r.conversation)})`).join("・");
+  const compared = !source ? "" : source.same === true ? "今の番人の一覧と比べて同じ中身です" : source.same === false ? "今の番人の一覧とは中身が違います" : "今の番人の一覧は読めず、比べていません";
+  const from = source ? `渡した一覧 (${source.name}。${compared}) ` : "今の番人の一覧";
   return {
-    change: cutText(`画面の [まとめ役の会話] の行を、今の番人の一覧の ${rows.length} 行 (${names}) で埋めます。持ち方は keep です。会話の ID は詳しくに全部出ます`, 300),
+    change: cutText(`画面の [まとめ役の会話] の行を、${from}の ${rows.length} 行 (${names}) で埋めます。持ち方は keep です。会話の ID は詳しくに全部出ます`, 300),
     benefit: "利用者が会話の ID を打たなくても、画面の行が埋まります。番人は次の周から、画面の一覧を取って、落ちた会話を同じ会話で開き直します",
-    risk: "低い。行の中身は今の番人の一覧と同じで、新しい会話は開きません。画面の 4 行に無い行 (taxapp など) は、番人が今の一覧から残します",
+    risk: !source || source.same === true
+      ? "低い。行の中身は今の番人の一覧と同じで、新しい会話は開きません。画面の 4 行に無い行 (taxapp など) は、番人が今の一覧から残します"
+      : "渡した一覧の中身が画面の行になり、番人は次の周からその行で開き直します。変わる行と項目を、この頁で確かめてください。画面の 4 行に無い行 (taxapp など) は、番人が今の一覧から残します",
     undo: "設定の詳細の [まとめ役の会話] で行を直して保存します。keep を外せば、番人はその行を見ません",
   };
 }
@@ -44,24 +50,31 @@ export function seedExplain(rows) {
 export async function cmdCoordinatorRows(args) {
   const { pos, opt } = parse(args, ["list"], ["seed"]);
   if (pos.length || (opt.list && !opt.seed)) throw new Stop(2, `使い方: harbor.mjs ${usage}`);
-  if (opt.seed) return seed(opt.list || defaultList());
+  if (opt.seed) return seed(opt.list);
   const r = await callOnce("POST", "/api/agent/coordinator-rows", { conversationId: needConv() }, needToken());
   if (r.status === 404 && r.data?.code === "404-not-coordinator") throw new Stop(4, "番人の一覧を読めません: この会話は、全体の会話ではありません");
   if (r.status !== 200) throw refuse(r.status, "番人の一覧を読めません", r.data);
   console.log(JSON.stringify({ rows: r.data.rows }));
 }
 
-async function seed(file) {
-  let list;
-  try { list = JSON.parse(fs.readFileSync(file, "utf8")); } catch { throw new Stop(4, `番人の一覧を読めません: ${file}`); }
-  const rows = seedRows(list);
-  const explain = seedExplain(rows);
+const readList = (file) => {
+  try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { throw new Stop(4, `番人の一覧を読めません: ${file}`); }
+};
+
+/** 渡した一覧の行が、今の番人の一覧から作る行と同じか。今の一覧が読めなければ null */
+function sameAsCurrent(rows) {
+  try { return isDeepStrictEqual(rows, seedRows(readList(defaultList()))); } catch { return null; }
+}
+
+async function seed(given) {
+  const rows = seedRows(readList(given || defaultList()));
+  const explain = seedExplain(rows, given ? { name: path.basename(given), same: sameAsCurrent(rows) } : undefined);
   const r = await callOnce("POST", "/api/agent/settings-proposals", { conversationId: needConv(), scope: "global", changes: { "coordinator.rows": JSON.stringify(rows) }, ...Object.fromEntries(Object.entries(explain).map(([k, v]) => [k, mask(v)])) }, needToken());
   if (r.status === 201) {
     console.log(`harbor: まとめ役の会話の行 (${rows.length} 行) を、許可の依頼 #${r.data.id} として出しました (人が許可の頁 /permits/${r.data.id} で [適用する] を押すと、画面の行が埋まります)`);
     return;
   }
-  if (r.data?.code === "400-no-change") { console.log("harbor: 画面の行は、もう今の番人の一覧と同じです (案は出していません)"); return; }
+  if (r.data?.code === "400-no-change") { console.log(`harbor: 画面の行は、もう${given ? "渡した一覧" : "今の番人の一覧"}と同じです (案は出していません)`); return; }
   if (r.status === 404 && r.data?.code === "404-not-coordinator") throw new Stop(4, "案を出せません: この会話は、全体の会話ではありません");
   if (r.data?.message && [400, 403, 404, 409].includes(r.status)) throw new Stop(4, `案を出せません: ${r.data.message}`);
   throw refuse(r.status, "案を出せません", r.data);
