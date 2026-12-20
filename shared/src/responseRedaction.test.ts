@@ -406,3 +406,67 @@ describe("golden の redact.ts と、型の組が一致する (片方だけ直�
   });
 });
 
+// ── HM-336: Cookie の =・全角の ＝・引用符の後ろの全角の ：・JSON の Cookie・日本語の名前・「」の中の値 ──
+// 値は、秘密らしい語 (secret・token・password) を含まない作り物 (行ごとに伏せる型が語で伏せて、直しを確かめない形にならないように)
+const V = "ZQabc1234";
+const LEAKS: Array<[string, string]> = [
+  ["Cookie の =", `Cookie=${V}`], ["Set-Cookie の ＝", `Set-Cookie＝${V}`], ["Cookie の ＝", `Cookie＝${V}`],
+  ["pass の ＝", `pass＝${V}`], ["Authorization の ＝", `Authorization＝${V}`],
+  ["引用符の後ろの全角の ：", `"pass"：${V}`], ["引用符の後ろの全角の ： (Authorization)", `"Authorization"：${V}`],
+  ["JSON の Cookie", `{"Cookie": "${V}"}`], ["JSON の Cookie (行)", `"Cookie": "${V}",`], ["JSON の Set-Cookie", `"Set-Cookie": "${V}"`],
+  ["日本語の名前 : ", `パスワード: ${V}`], ["日本語の名前 ：", `暗証番号：1234abcd`], ["日本語の名前 ＝", `パスワード＝${V}`], ["日本語の名前 =", `パスコード=${V}`],
+  ["日本語の名前を引用符で囲む", `"パスワード": "${V}"`],
+  ["「」の中 (日本語の名前)", `パスワード「${V}」`], ["「」の中 (は)", `パスワードは「${V}」です`], ["「」の中 (英語の名前)", `password「${V}」`], ["「」の中 (token)", `token「${V}」`], ["「」の中 (区切り)", `パスワード：「${V}」`],
+];
+const KEEPS = ["compass: north 1234", "bypass=ZQabc1234", "パスワードを忘れた場合は、再設定してください", "「パスワード」を忘れた方は、こちら", "パスワード「パスワード」を入力してください", "パスワード: 忘れた場合は", "パスワード: 未設定", "パスワード「入力」ボタン", "トークン: ZQabc1234", "鍵：ZQabc1234", "暗証番号は、4 桁の数字です", "合言葉を決める"];
+const COMBOS: ResponseRedaction[] = (["secretLike", "secretAssign"] as const).flatMap((preset) => ([undefined, "line", "match"] as const).map((scope) => ({ preset, ...(scope ? { scope } : {}) })));
+
+describe("HM-336: 伏せ漏れの直し (Cookie の =・全角・引用符・JSON の Cookie・日本語の名前・「」)", () => {
+  for (const r of COMBOS) {
+    it(`${r.preset} / scope ${r.scope ?? "省略"}: 1〜5 と「」の行の値が、出力に残らない`, () => {
+      for (const [label, line] of LEAKS) {
+        const out = applyResponseRedaction(`前の行\n${line}\n後ろの行`, r) as string;
+        expect(out, `${label}: ${line}`).not.toContain(V);
+        expect(out, label).not.toContain("1234abcd");
+        expect(out, label).toContain("前の行");
+        expect(out, label).toContain("後ろの行");
+      }
+    });
+    it(`${r.preset} / scope ${r.scope ?? "省略"}: 普通の文 (compass・bypass・日本語の文・「名前そのもの」・トークン・鍵) は伏せない`, () => {
+      for (const line of KEEPS) expect(applyResponseRedaction(line, r), line).toBe(line);
+    });
+  }
+  it("scope: match は、値だけを置き換え、名前と区切りは残す (どちらの preset も)", () => {
+    for (const preset of ["secretLike", "secretAssign"] as const) {
+      const r: ResponseRedaction = { preset, scope: "match" };
+      expect(applyResponseRedaction(`Cookie=${V}`, r)).toBe("Cookie=[伏せた]");
+      expect(applyResponseRedaction(`pass＝${V}`, r)).toBe("pass＝[伏せた]");
+      expect(applyResponseRedaction(`"pass"：${V}`, r)).toBe('"pass"：[伏せた]');
+      expect(applyResponseRedaction(`パスワード: ${V} を入力`, r)).toBe("パスワード: [伏せた] を入力");
+      expect(applyResponseRedaction(`パスワードは「${V}」です`, r)).toBe("パスワードは「[伏せた]」です");
+      expect(applyResponseRedaction(`password「${V}」と token「${V}2」`, r)).toBe("password「[伏せた]」と token「[伏せた]」");
+    }
+  });
+  it("今まで伏せていた行は、今も伏せる (pass: 12/12・Authorization: ・Cookie: ・パスワードの英語)", () => {
+    for (const line of ["pass: 12/12", "Authorization: Bearer abcdefgh", "Cookie: sid=1", "Set-Cookie: a=b", "password=hunter2", "authorization：x"]) {
+      expect(applyResponseRedaction(line, { preset: "secretLike" }), line).toBe("[伏せた]");
+    }
+  });
+  it("長い行 (1MB の 1 行・同じ語の繰り返し) でも遅くならない (正規表現が爆発しない)", () => {
+    const unit = ["パスワード", "パスワード「", "password「", "tokentoken", "Cookie=", "pass＝", "「「「", "暗証番号：1", "\"pass\"", "合言葉は", "Authorization", "ZQabc1234 "];
+    for (const r of COMBOS) {
+      for (const u of unit) {
+        const big = u.repeat(Math.ceil(1_000_000 / u.length));
+        const t0 = performance.now();
+        applyResponseRedaction(big, r);
+        expect(performance.now() - t0, `${r.preset}/${r.scope ?? "省略"} ${JSON.stringify(u)} × ${big.length}`).toBeLessThan(4000);
+      }
+    }
+    // 名前のすぐあとに、閉じない「 が長く続く行
+    const open = `パスワード「${"a".repeat(1_000_000)}`;
+    const t1 = performance.now();
+    expect(applyResponseRedaction(open, { preset: "secretLike", scope: "match" })).toBeTypeOf("string");
+    expect(performance.now() - t1).toBeLessThan(4000);
+  }, 120_000);
+});
+

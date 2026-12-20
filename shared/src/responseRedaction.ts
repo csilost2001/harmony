@@ -47,12 +47,14 @@ export const DEFAULT_REDACTION_REPLACEMENT = "[伏せた]";
  *    authorization: authorization= Authorization Basic/Bearer・Cookie: Set-Cookie: (大文字と小文字を区別しない)
  * 3. PEM の秘密鍵 / 4. よく知られた鍵の頭 (gh*_ github_pat_ sk- (12 文字以上) pk- rk- sk_live_ rk_test_ AIza xox*- xapp- npm_ AKIA ASIA JWT Basic の値)
  * 5. URL の中のパスワード / 6. harbor の値の書き方 (password: <8 文字以上> など) は 1・2 が含む
+ * 2'. (HM-336) pass・authorization・Cookie・Set-Cookie のあとの区切りは : = と全角の ： ＝。名前を引用符で囲んでもよい ("Cookie": "…"・"pass"：…)。
+ *    日本語の名前・「…」の中の値は、型ではなく extraSecretSpans (どちらの preset も) が伏せる
  * 7. 長い乱数らしい並び: 切れ目の無い英数字 40 文字以上 (小文字の 16 進 40 桁・64 桁 = git の commit の番号・sha256 は除く) /
  *    _ - を含む 40 文字以上で、大文字・小文字・数字がそろうもの (UUID・長い名前は通す)
  */
 export const SECRET_LIKE_PATTERNS: ReadonlyArray<{ source: string; ignoreCase: boolean }> = [
   { source: "token|secret|password|key=", ignoreCase: true },
-  { source: "passwd|passphrase|credential|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|bearer\\s|(?<![A-Za-z])pass\\s*[:=：]|authorization\\s*[:=：]|authorization\\s+(?:basic|bearer)\\b|(?<![A-Za-z-])(?:set-)?cookie\\s*[:：]", ignoreCase: true },
+  { source: "passwd|passphrase|credential|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|bearer\\s|(?<![A-Za-z])pass[\"'`]?\\s*[:=：＝]|authorization[\"'`]?\\s*[:=：＝]|authorization\\s+(?:basic|bearer)\\b|(?<![A-Za-z-])(?:set-)?cookie[\"'`]?\\s*[:：=＝]", ignoreCase: true },
   { source: "-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----", ignoreCase: false },
   { source: "\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})|\\bsk-[A-Za-z0-9_-]{12,}|\\b(?:pk|rk)-[A-Za-z0-9_-]{16,}|\\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|\\bAIza[0-9A-Za-z_-]{35}|\\bxox[abeoprs]-[A-Za-z0-9-]{10,}|\\bxapp-\\d-[A-Za-z0-9-]{10,}|\\bnpm_[A-Za-z0-9]{36}\\b|\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b|\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{5,}|\\bBasic\\s+(?:(?=[A-Za-z0-9+/]*[0-9+/])[A-Za-z0-9+/]{12,}={0,2}|[A-Za-z0-9+/]{12,}={1,2})", ignoreCase: false },
   { source: ":\\/\\/[^/\\s:@]*:[^/\\s@$<{]+@", ignoreCase: false },
@@ -75,7 +77,7 @@ export const SECRET_ASSIGN_SHAPE_PATTERNS: ReadonlyArray<{ source: string; ignor
  */
 const SECRET_ASSIGN_WORDS = "token|secret|password|passwd|passphrase|passcode|credential|authorization|cookie|api[_-]?key|access[_-]?key|private[_-]?key|(?:ssh|master|hmac|shared|account|signing|encryption|webhook|client|auth|session)[_-]?key|(?<![A-Za-z0-9_])key|(?<![A-Za-z])pass";
 /** 名前と値の間 (空白・引用符・円記号・閉じ角かっこ・型の注記を挟める) と、区切り (= : ： ?= += ||= ??= => :=。== は比べる式なので除く)、空でない値 */
-const ASSIGN_TAIL = /^[\s"'`\\\]]*(?::[ \t]*[A-Za-z_][\w.<>\[\]|?]*[ \t]*(?=\|\|=|\?\?=|\+=|\?=|:=|=(?!=)))?(?:\|\|=|\?\?=|\+=|\?=|:=|=>|=(?!=)|:|：)[ \t]*["'`]?[ \t]*(?=[^\s"'`,;)\]}])(\S*)/;
+const ASSIGN_TAIL = /^[\s"'`\\\]]*(?::[ \t]*[A-Za-z_][\w.<>\[\]|?]*[ \t]*(?=\|\|=|\?\?=|\+=|\?=|:=|=(?!=)))?(?:\|\|=|\?\?=|\+=|\?=|:=|=>|=(?!=)|:|：|＝)[ \t]*["'`]?[ \t]*(?=[^\s"'`,;)\]}])(\S*)/;
 /** トークンの数の名前: 値が数だけなら伏せない (max_tokens・input_tokens・token_count・maxToken) */
 const TOKEN_COUNT_NAME = /tokens$|token[_-]?(?:count|limit|usage|used|total|num|number|budget|size|len|length)$|(?:count|num|number|total|max|min|limit)[_-]?token$/i;
 const PLAIN_NUMBER = /^\d[\d,._]*$/;
@@ -118,6 +120,13 @@ export function isSecretAssignLine(text: string): boolean {
 /** 行の中の位置の範囲 [始まり, 終わり) */
 export type Span = [number, number];
 
+/** 末尾の空白を除いた長さ (正規表現で毎回 1 行ぶん走査すると、長い行の中の値ごとに全体を舐めて 2 乗に遅くなる) */
+function trimEndLen(text: string): number {
+  let n = text.length;
+  while (n > 0 && /\s/.test(text[n - 1])) n -= 1;
+  return n;
+}
+
 /**
  * 値の終わり (scope: match の置き換えの範囲)。引用符で始まる値は、円記号で逃がしていない閉じる引用符まで (無ければ行の終わりまで)。
  * 引用符で囲まない値 (toEol: 名前 + 区切りの値) は、行の終わりまで (空白を含む値の残りを残さない)。ただし、同じ行の次の「秘密らしい名前 + 区切り + 値」の手前で切る (2 つ目の値は別に置き換える)。
@@ -133,7 +142,7 @@ function valueEndAt(text: string, vs: number, name: string, toEol: boolean): num
       if (text[i] === quote) { end = i; break; }
     }
   } else if (toEol) {
-    end = text.replace(/\s+$/, "").length;
+    end = trimEndLen(text);
     const next = new RegExp(`(?:${SECRET_ASSIGN_WORDS})[A-Za-z0-9_-]*`, "gi");
     next.lastIndex = vs;
     for (let m = next.exec(text); m !== null; m = next.exec(text)) {
@@ -148,7 +157,7 @@ function valueEndAt(text: string, vs: number, name: string, toEol: boolean): num
     const raw = /^\S*/.exec(text.slice(vs))![0].replace(/[\s"'`,;)\]}]+$/, "");
     end = vs + raw.length;
   }
-  if (/cookie|authorization/i.test(name)) end = Math.max(end, text.replace(/\s+$/, "").length);
+  if (/cookie|authorization/i.test(name)) end = Math.max(end, trimEndLen(text));
   return Math.max(end, vs);
 }
 
@@ -172,7 +181,7 @@ export function secretAssignSpans(text: string): { values: Span[]; names: Span[]
     if (PLAIN_NUMBER.test(value) && TOKEN_COUNT_NAME.test(name)) continue;
     let vs = end + tail[0].length - tail[1].length;
     // Cookie・Authorization は、「Cookie: sid=1」の sid を型の注記と読まず、区切りのすぐうしろから値とする
-    if (/cookie|authorization/i.test(m[0])) { const d = /^[\s"'`\\\]]*[:=：][ \t]*["'`]?[ \t]*/.exec(text.slice(end)); if (d) vs = end + d[0].length; }
+    if (/cookie|authorization/i.test(m[0])) { const d = /^[\s"'`\\\]]*[:=：＝][ \t]*["'`]?[ \t]*/.exec(text.slice(end)); if (d) vs = end + d[0].length; }
     const ve = valueEndAt(text, vs, m[0], true);
     names.push([m.index, end]);
     if (ve > vs) { values.push([vs, ve]); re.lastIndex = Math.max(re.lastIndex, ve); }
@@ -189,6 +198,87 @@ export function secretAssignSpans(text: string): { values: Span[]; names: Span[]
     if (ve > vs) { values.push([vs, ve]); cli.lastIndex = Math.max(cli.lastIndex, ve); }
   }
   return { values, names };
+}
+
+/** 日本語の秘密らしい名前 (パスワード・暗証番号と、同じ意味の語)。「トークン」「鍵」は普通の文によく出るので入れない */
+const JA_SECRET_NAMES = /パスワード|パスコード|パスフレーズ|暗証番号|暗証コード|合言葉|秘密鍵/;
+const JA_NAME_ONLY = /^(?:パスワード|パスコード|パスフレーズ|暗証番号|暗証コード|合言葉|秘密鍵)$/;
+/** 名前のあとの「…」の値 (間に は・空白・区切りがあってよい。中は 200 字まで) */
+const BRACKET_TAIL = /^[\s:：=＝は]*「([^」\n]{1,200})」/;
+/** 日本語の名前のあとの 区切り (: ： = ＝。名前を引用符で囲んでもよい) と値 */
+const JA_SEP_TAIL = /^["'`]?[ \t]*[:：=＝][ \t]*["'`]?[ \t]*(?=[^\s"'`])(\S*)/;
+/** 数字か記号 (全角を含む) */
+const DIGIT_OR_SYMBOL = /[0-9０-９!-\/:-@\[-`{-~！-／：-＠［-｀｛-～]/;
+
+/** 区切りのあとの値らしさ: 4 文字以上で、数字か記号を含む (普通の文を伏せすぎない) */
+const plausibleValue = (v: string): boolean => v.length >= 4 && DIGIT_OR_SYMBOL.test(v);
+/** 「…」の中の値らしさ: 4 文字以上で、名前そのもの (「パスワード」を忘れた方は…) でなく、空白なしの ASCII か数字・記号を含む */
+function plausibleBracketValue(inner: string, namesOnly: RegExp): boolean {
+  const b = inner.trim();
+  return b.length >= 4 && !JA_NAME_ONLY.test(b) && !namesOnly.test(b) && (/^[\x21-\x7e]+$/.test(b) || DIGIT_OR_SYMBOL.test(b));
+}
+
+/**
+ * preset の補い (HM-336): 日本語の名前 (パスワード・暗証番号など) + 区切り (: ： = ＝) + 値 (数字か記号を含む 4 文字以上)、
+ * 秘密らしい名前 (英語・日本語) のすぐあと (は・空白・区切りがあってよい) の「…」の中の値 (名前そのものの文は除く)。
+ * values = 値の範囲 / names = 名前の範囲。どちらの preset も、行ごと (scope 省略) は values があれば伏せ、scope: match は values を置き換える
+ */
+export function extraSecretSpans(text: string): { values: Span[]; names: Span[] } {
+  const values: Span[] = [];
+  const names: Span[] = [];
+  const namesOnly = new RegExp(`^(?:${SECRET_ASSIGN_WORDS})[A-Za-z0-9_-]*$`, 'i');
+  const bracket = (nameStart: number, end: number): void => {
+    const t = BRACKET_TAIL.exec(text.slice(end, end + 260));
+    if (!t || !plausibleBracketValue(t[1], namesOnly)) return;
+    const vs = end + t[0].indexOf('「') + 1;
+    names.push([nameStart, end]);
+    values.push([vs, vs + t[1].length]);
+  };
+  const ja = new RegExp(JA_SECRET_NAMES.source, 'g');
+  for (let m = ja.exec(text); m !== null; m = ja.exec(text)) {
+    const end = m.index + m[0].length;
+    const sep = JA_SEP_TAIL.exec(text.slice(end, end + 300));
+    if (sep) {
+      const value = sep[1].replace(/[\s"'`,;)\]}。、」]+$/, '');
+      if (plausibleValue(value)) {
+        const vs = end + sep[0].length - sep[1].length;
+        names.push([m.index, end]);
+        values.push([vs, vs + value.length]);
+        ja.lastIndex = Math.max(ja.lastIndex, vs + value.length);
+        continue;
+      }
+    }
+    bracket(m.index, end);
+  }
+  const en = new RegExp(`(?:${SECRET_ASSIGN_WORDS})[A-Za-z0-9_-]*`, 'gi');
+  for (let m = en.exec(text); m !== null; m = en.exec(text)) {
+    if (m[0] === '') { en.lastIndex += 1; continue; }
+    bracket(m.index, m.index + m[0].length);
+  }
+  return { values, names };
+}
+
+/** 配列の後ろに足す (push(...配列) は、要素が数十万あると呼び出しの引数の上限で落ちる。1MB の 1 行など) */
+function pushAll<T>(dst: T[], src: readonly T[]): void { for (const x of src) dst.push(x); }
+
+/** 範囲を重ねてまとめ、始まりの順にする (空の範囲は除く) */
+function mergeSpans(spans: Span[]): Span[] {
+  const sorted = spans.filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const merged: Span[] = [];
+  for (const sp of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && sp[0] <= last[1]) last[1] = Math.max(last[1], sp[1]);
+    else merged.push([sp[0], sp[1]]);
+  }
+  return merged;
+}
+
+/** まとめた範囲 (始まりの順・重ならない) の中に、[a, b) と重なるものがあるか (二分探索。語ごとに全部を見ると 2 乗に遅くなる) */
+function overlapsAny(merged: readonly Span[], a: number, b: number): boolean {
+  let lo = 0;
+  let hi = merged.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (merged[mid][1] <= a) lo = mid + 1; else hi = mid; }
+  return lo < merged.length && merged[lo][0] < b;
 }
 
 /** 範囲を重ねてまとめ、kept (terminal なら色の指定 SGR だけが残った行) の text 上の範囲を rep に置き換える。範囲の中の色の指定は残す */
@@ -320,8 +410,13 @@ function lineTools(r: ResponseRedaction): { fn: (line: string) => string; mask: 
       const spans: Span[] = [];
       const covered: Span[] = [];
       const found = secretAssignSpans(text);
-      spans.push(...found.values);
-      covered.push(...found.names, ...found.values);
+      pushAll(spans, found.values);
+      pushAll(covered, found.names);
+      pushAll(covered, found.values);
+      const extra = extraSecretSpans(text);
+      pushAll(spans, extra.values);
+      pushAll(covered, extra.names);
+      pushAll(covered, extra.values);
       for (const re of shapeG) {
         re.lastIndex = 0;
         for (let m = re.exec(text); m !== null; m = re.exec(text)) {
@@ -329,7 +424,8 @@ function lineTools(r: ResponseRedaction): { fn: (line: string) => string; mask: 
           spans.push([m.index, m.index + m[0].length]);
         }
       }
-      covered.push(...spans);
+      pushAll(covered, spans);
+      const coveredSorted = mergeSpans(covered);
       // secretLike: 語が名前として使われていない所 (値を見分けられない) に残るなら、行ごと伏せる (行ごとで伏せる行は、match でも漏らさない)
       for (const re of wordsG) {
         re.lastIndex = 0;
@@ -337,7 +433,7 @@ function lineTools(r: ResponseRedaction): { fn: (line: string) => string; mask: 
           if (m[0] === "") { re.lastIndex += 1; continue; }
           const a = m.index;
           const b = a + m[0].length;
-          if (!covered.some(([s, e]) => a < e && b > s)) return masked();
+          if (!overlapsAny(coveredSorted, a, b)) return masked();
         }
       }
       // secretAssign: 値の代入と見分けた行なのに範囲が取れないときは、行ごと伏せる
@@ -352,7 +448,7 @@ function lineTools(r: ResponseRedaction): { fn: (line: string) => string; mask: 
       return spans.length === 0 ? kept : replaceSpans(kept, spans, rep, r.terminal === true);
     }
     // preset (scope が line か省いたとき) は行ごと伏せる
-    if (preset.some((re) => re.test(text)) || (assign && isSecretAssignLine(text))) return masked();
+    if (preset.some((re) => re.test(text)) || (assign && isSecretAssignLine(text)) || (hasPreset && extraSecretSpans(text).values.length > 0)) return masked();
     if (r.scope === "match") return global.reduce((acc, re) => acc.replace(re, (m) => (m === "" ? m : rep)), kept);
     return own.some((re) => re.test(text)) ? masked() : kept;
   };

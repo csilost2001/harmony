@@ -31,6 +31,33 @@ const decls: ResponseRedaction[] = [
 
 describe('redact.ts は正本 (shared の applyResponseRedaction) と同じ結果', () => {
   it('決まった型の組が同じ', () => { assert.deepEqual([...SECRET_LIKE_PATTERNS], [...SHARED_PATTERNS]); assert.deepEqual([...SECRET_ASSIGN_SHAPE_PATTERNS], [...SHARED_ASSIGN_PATTERNS]); });
+  it('Cookie の =・全角の ＝・引用符の後ろの全角の ：・JSON の Cookie・日本語の名前・「」の中の値を、どの preset・scope でも残さない (正本と同じ結果。HM-336)', () => {
+    const V = 'ZQabc1234';
+    const leaks = [`Cookie=${V}`, `Set-Cookie＝${V}`, `pass＝${V}`, `Authorization＝${V}`, `"pass"：${V}`, `{"Cookie": "${V}"}`, `パスワード: ${V}`, '暗証番号：1234abcd', `パスワード＝${V}`, `パスワード「${V}」`, `パスワードは「${V}」です`, `password「${V}」`, `token「${V}」`];
+    const keeps = ['compass: north 1234', 'bypass=ZQabc1234', 'パスワードを忘れた場合は、再設定してください', '「パスワード」を忘れた方は、こちら', 'パスワード「パスワード」を入力してください', 'トークン: ZQabc1234', '鍵：ZQabc1234'];
+    for (const preset of ['secretLike', 'secretAssign'] as const) {
+      for (const scope of [undefined, 'line', 'match'] as const) {
+        const d: ResponseRedaction = { preset, ...(scope ? { scope } : {}) };
+        for (const l of leaks) {
+          const out = makeRedactor(d)(l) as string;
+          assert.ok(!out.includes(V) && !out.includes('1234abcd'), `${preset}/${scope}: ${l} → ${out}`);
+          assert.equal(out, applyResponseRedaction(l, d), `${preset}/${scope}: ${l}`);
+        }
+        for (const l of keeps) assert.equal(makeRedactor(d)(l), l, `${preset}/${scope}: ${l}`);
+      }
+    }
+  });
+  it('長い行 (1MB の 1 行・同じ語の繰り返し) で遅くならない (HM-336)', () => {
+    for (const preset of ['secretLike', 'secretAssign'] as const) {
+      for (const scope of [undefined, 'match'] as const) {
+        for (const u of ['パスワード「', 'password「', 'Cookie=', 'pass＝', '暗証番号：1', 'パスワード']) {
+          const t0 = Date.now();
+          makeRedactor({ preset, ...(scope ? { scope } : {}) })(u.repeat(Math.ceil(1_000_000 / u.length)));
+          assert.ok(Date.now() - t0 < 4000, `${preset}/${scope} ${u}: ${Date.now() - t0} ms`);
+        }
+      }
+    }
+  });
   it('区切りが全角のコロン (：) の Authorization・Cookie・Set-Cookie・pass の行を伏せる (正本と同じ。性質の試験で見つかった #1745)', () => {
     for (const l of ['Authorization：ZQabcvalue1', 'Cookie：sid=ZQabcvalue2', 'Set-Cookie：sid=ZQabcvalue3', 'pass：ZQabcvalue4']) {
       assert.equal(makeRedactor({ preset: 'secretLike' })(l), '[伏せた]', l);
