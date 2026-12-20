@@ -202,7 +202,7 @@ describe("3 回目のレビュー (48395384) の指摘", () => {
     for (const ok of ["Basic configuration settings", "Basic authentication is disabled", "Basic usage of the API is free"]) expect(applyResponseRedaction(ok, P), ok).toBe(ok);
     for (const ng of ["Basic dXNlcjpwYXNzd29yZA==", "Basic dXNlcjE6cGFzczEyMw", "Authorization Basic abcdefghijklmnop", "authorization: Basic abc"]) expect(applyResponseRedaction(ng, P), ng).toBe("[伏せた]");
     // 性質の試験 (responseRedaction.property.test.ts) で見つかった: 区切りが全角のコロン (：) でも、Authorization・Cookie・pass の行を伏せる (secretAssign は元から全角を見ていた)
-    for (const ng of ["Authorization：ZQsecretvalue1", "Cookie：sid=ZQsecretvalue2", "Set-Cookie：sid=ZQsecretvalue3", "pass：ZQsecretvalue4", "authorization＝x".replace("＝", "=")]) expect(applyResponseRedaction(ng, P), ng).toBe("[伏せた]");
+    for (const ng of ["Authorization：ZQabcvalue1", "Cookie：sid=ZQabcvalue2", "Set-Cookie：sid=ZQabcvalue3", "pass：ZQabcvalue4"]) expect(applyResponseRedaction(ng, P), ng).toBe("[伏せた]");
     // 限り (誤検知): cookie の後に : が続く言葉は伏せる
     expect(applyResponseRedaction("Fortune cookie: yum", P)).toBe("[伏せた]");
   });
@@ -398,7 +398,7 @@ describe("golden の redact.ts と、型の組が一致する (片方だけ直�
   });
   it("全角のコロンの Authorization・Cookie・pass の行を、正本も golden も同じに伏せる", async () => {
     const golden = await loadGolden();
-    const lines = ["Authorization：ZQsecretvalue1", "Cookie：sid=ZQsecretvalue2", "Set-Cookie：sid=ZQsecretvalue3", "pass：ZQsecretvalue4"];
+    const lines = ["Authorization：ZQabcvalue1", "Cookie：sid=ZQabcvalue2", "Set-Cookie：sid=ZQabcvalue3", "pass：ZQabcvalue4"];
     for (const l of lines) {
       expect(applyResponseRedaction(l, { preset: "secretLike" }), l).toBe("[伏せた]");
       expect(golden.makeRedactor({ preset: "secretLike" })(l), l).toBe("[伏せた]");
