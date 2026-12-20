@@ -26,6 +26,7 @@
 |---|---|
 | 差分の行のカバレッジ (PR 本文に載せる) | `npm run coverage:changed` (全体の割合も見るときは `npm run coverage`) |
 | E2E の遅い試験・flake の一覧と履歴 | `(cd frontend && HARMONY_E2E_RETRIES=1 npx playwright test) && npm run e2e:report` |
+| 遅い単体試験 (vitest。shared・frontend・backend) の上位の一覧 (試験 1 件ごと・ファイルごと) | `npm run test:slow [-- --top 40] [-- --only backend,shared] [-- --no-run]` (`scripts/verify/test-slow.mjs`。3 つの vitest を `--reporter=json` で流す (約 1 分)。結果は `.tmp/test-slow/` の JSON (`summary.json` と `<workspace>.json`)。`--no-run` は前回の結果から出し直す。`check` には含めない。時間は並べて流した中の経過なので、傾向を見る目安) |
 | 依存の健全性 (脆弱性・ライセンス・ロックの整合・未使用・古さ・Node の版) | `npm run check:deps` (`scripts/dev/deps-report.mjs`。ネットワークを使うので `check` には含めない。high 以上の脆弱性は 0 件が予算。`-- audit license` のように絞れる) |
 | 単体試験を複数のタイムゾーンで (時刻・日付に依存する試験とコードを見つける) | `npm run test:tz [-- --only backend\|frontend] [-- --tz UTC,Asia/Tokyo]` (`scripts/verify/tz-check.mjs`。UTC・日本・夏時間のある地域・日付が最も先の地域の 4 つ。単体試験を 4 回動かすので約 4 分。`check` には含めない。日付・時刻を扱う変更のあとと、リリースの前に) |
 | MCP tool の契約 (名前・必須の引数・引数の型) の記録の更新 | `cd backend && UPDATE_TOOL_CONTRACT=1 npx vitest run src/mcpRobustness.test.ts` (下の「MCP tool の頑丈さ」) |
