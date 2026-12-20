@@ -550,3 +550,26 @@ describe("形をそろえる段の遅さと、前の版 (818445f9) からの後�
     for (const line of ["パスワード（大文字と小文字を区別します）", "パスワード：（本番環境）", "パスワード：（本番環境）を入れてください"]) expect(applyResponseRedaction(line, { preset: "secretLike" }), line).toBe(line);
   });
 });
+
+describe("独立レビュー (PR #1753) の指摘: ほかの 2 乗の遅さ・括弧のあとの空白・案内の文", () => {
+  it("末尾を詰める所・値ごとの行の末尾の数え直しで、2 乗にならない (20 万字)", () => {
+    const n = 200_000;
+    const lines = ["password=a" + " ".repeat(n) + "b", "password=a" + ";".repeat(n) + "b", "--password=a" + ",".repeat(n) + "b", "--password=a" + ")".repeat(n) + "b", "--password a" + ",".repeat(n) + "b", "password=a ".repeat(9000) + " ".repeat(n)];
+    for (const preset of ["secretLike", "secretAssign"] as const) for (const scope of [undefined, "match"] as const) for (const line of lines) {
+      const t = performance.now();
+      applyResponseRedaction(line, { preset, ...(scope ? { scope } : {}) });
+      expect(performance.now() - t, `${preset}/${scope ?? "line"} ${line.slice(0, 14)}…`).toBeLessThan(1000);
+    }
+  });
+  it("括弧の補足のあとに空白をはさんで値が来る形も、値を残さない (前の版で伏せていた)", () => {
+    for (const preset of ["secretLike", "secretAssign"] as const) for (const scope of [undefined, "match"] as const) {
+      expect(applyResponseRedaction("パスワード：（本番） Ab12cd", { preset, ...(scope ? { scope } : {}) }), `${preset}/${scope}`).not.toContain("Ab12cd");
+    }
+  });
+  it("「」の中や括弧のあとの、案内の文は伏せない (半角の並びが短い)", () => {
+    const keeps = ["パスワードは「半角英数字8文字以上」で設定してください", "パスワード「8文字以上」を入力", "新しいパスワード「2回入力」してください", "パスワード：（必須）8文字以上で入力", "パスワード：（任意）半角英数字12文字"];
+    for (const preset of ["secretLike", "secretAssign"] as const) for (const scope of [undefined, "match"] as const) for (const line of keeps) {
+      expect(applyResponseRedaction(line, { preset, ...(scope ? { scope } : {}) }), `${preset}/${scope} ${line}`).toBe(line);
+    }
+  });
+});

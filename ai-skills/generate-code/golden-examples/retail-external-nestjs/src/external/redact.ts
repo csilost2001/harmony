@@ -58,7 +58,7 @@ export function isSecretAssignLine(text: string): boolean {
     let start = m.index;
     while (start > 0 && m.index - start < 64 && /[A-Za-z0-9_$]/.test(text[start - 1])) start -= 1;
     const name = text.slice(start, end);
-    const value = tail[1].replace(/[\s"'`,;)\]}]+$/, '');
+    const value = stripTail(tail[1], /[\s"'`,;)\]}]/);
     if (PLAIN_NUMBER.test(value) && TOKEN_COUNT_NAME.test(name)) continue;
     return true;
   }
@@ -66,7 +66,7 @@ export function isSecretAssignLine(text: string): boolean {
   const cli = new RegExp(CLI_ARG.source, 'g');
   for (let m = cli.exec(text); m !== null; m = cli.exec(text)) {
     const name = m[1];
-    const value = m[2].replace(/[\s"'`,;)\]}]+$/, '');
+    const value = stripTail(m[2], /[\s"'`,;)\]}]/);
     if (value.startsWith('--') || !(CLI_SECRET_NAME.test(name) || name.toLowerCase() === 'key')) continue;
     if (PLAIN_NUMBER.test(value) && TOKEN_COUNT_NAME.test(name)) continue;
     return true;
@@ -78,10 +78,21 @@ export function isSecretAssignLine(text: string): boolean {
 export type Span = [number, number];
 
 /** 末尾の空白を除いた長さ (正規表現で毎回 1 行ぶん走査すると、長い行の中の値ごとに全体を舐めて 2 乗に遅くなる) */
+/** 行の末尾の空白を除いた長さ。同じ行で何度も呼ばれるので、直前の行の結果を使い回す (値ごとに数え直すと、長い空白の行で 2 乗になる) */
+let trimEndCache: { text: string; n: number } | null = null;
 function trimEndLen(text: string): number {
+  if (trimEndCache && trimEndCache.text === text) return trimEndCache.n;
   let n = text.length;
   while (n > 0 && /\s/.test(text[n - 1])) n -= 1;
+  trimEndCache = { text, n };
   return n;
+}
+
+/** 末尾から、set に当たる文字を除く (s.replace(/[…]+$/, '') と同じ結果。正規表現の +$ は、当たらない文字で止まる長い並びで 2 乗に遅くなるため、後ろからのループにする) */
+function stripTail(s: string, set: RegExp): string {
+  let n = s.length;
+  while (n > 0 && set.test(s[n - 1])) n -= 1;
+  return n === s.length ? s : s.slice(0, n);
 }
 
 /**
@@ -109,9 +120,9 @@ function valueEndAt(text: string, vs: number, name: string, toEol: boolean): num
       while (start > vs && m.index - start < 64 && /[A-Za-z0-9_$]/.test(text[start - 1])) start -= 1;
       if (start > vs) { end = start; break; }
     }
-    end = vs + text.slice(vs, end).replace(/[\s,;]+$/, '').length;
+    end = vs + stripTail(text.slice(vs, end), /[\s,;]/).length;
   } else {
-    const raw = /^\S*/.exec(text.slice(vs))![0].replace(/[\s"'`,;)\]}]+$/, "");
+    const raw = stripTail(/^\S*/.exec(text.slice(vs))![0], /[\s"'`,;)\]}]/);
     end = vs + raw.length;
   }
   if (/cookie|authorization/i.test(name)) end = Math.max(end, trimEndLen(text));
@@ -134,7 +145,7 @@ export function secretAssignSpans(text: string): { values: Span[]; names: Span[]
     let start = m.index;
     while (start > 0 && m.index - start < 64 && /[A-Za-z0-9_$]/.test(text[start - 1])) start -= 1;
     const name = text.slice(start, end);
-    const value = tail[1].replace(/[\s"'`,;)\]}]+$/, "");
+    const value = stripTail(tail[1], /[\s"'`,;)\]}]/);
     if (PLAIN_NUMBER.test(value) && TOKEN_COUNT_NAME.test(name)) continue;
     let vs = end + tail[0].length - tail[1].length;
     // Cookie・Authorization は、「Cookie: sid=1」の sid を型の注記と読まず、区切りのすぐうしろから値とする
@@ -146,7 +157,7 @@ export function secretAssignSpans(text: string): { values: Span[]; names: Span[]
   const cli = new RegExp(CLI_ARG.source, 'g');
   for (let m = cli.exec(text); m !== null; m = cli.exec(text)) {
     const name = m[1];
-    const value = m[2].replace(/[\s"'`,;)\]}]+$/, "");
+    const value = stripTail(m[2], /[\s"'`,;)\]}]/);
     if (value.startsWith('--') || !(CLI_SECRET_NAME.test(name) || name.toLowerCase() === 'key')) continue;
     if (PLAIN_NUMBER.test(value) && TOKEN_COUNT_NAME.test(name)) continue;
     const vs = m.index + m[0].length - m[2].length;
@@ -169,15 +180,22 @@ const DIGIT_OR_SYMBOL = /[0-9０-９!-\/:-@\[-`{-~！-／：-＠［-｀｛-～]/
 
 /** 区切りのあとの値らしさ: 4 文字以上で、数字か記号を含む (普通の文を伏せすぎない) */
 const plausibleValue = (v: string): boolean => v.length >= 4 && DIGIT_OR_SYMBOL.test(v);
+/** 日本語の混じる値らしさ: 半角の文字 (全角の英数字・記号は半角にして見る) が 4 つ以上続き、その中に数字か記号がある並びを含む
+ * (本番Zq7-9x の Zq7-9x・あ1234 の 1234)。半角英数字8文字以上 のような案内の文は、半角の並びが短いので値とみなさない */
+const plausibleMixed = (v: string): boolean => {
+  const a = v.replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  if (/^[\x20-\x7e]+$/.test(a)) return plausibleValue(a.trim());
+  return (a.match(/[\x21-\x7e]{4,}/g) ?? []).some((run) => DIGIT_OR_SYMBOL.test(run));
+};
 /** 「…」の中の値らしさ: 4 文字以上で、名前そのもの (「パスワード」を忘れた方は…) でなく、空白なしの ASCII か数字・記号を含む */
 function plausibleBracketValue(inner: string, namesOnly: RegExp, open = '「'): boolean {
   const b = inner.trim();
   if (b.length < 4 || JA_NAME_ONLY.test(b) || namesOnly.test(b)) return false;
   // 全角の英数字・記号は半角にして見る。日本語の文字が混じる (画面の案内の文) なら伏せない。空白があるなら、数字か記号を含むものだけ
   const a = b.replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
-  // 日本語の文字が混じる値: 「…」の中は、数字か記号を含むときだけ伏せる (前の版 818445f9 と同じ。「本番Zq7-9x」のような値を残さない)。
+  // 日本語の文字が混じる値: 「…」の中は、数字か記号のある半角の並び (4 文字以上) を含むときだけ伏せる (前の版 818445f9 で伏せていた「本番Zq7-9x」を残さない。案内の文は伏せない)。
   // 『…』（…）の中は伏せない (パスワード（英数字8文字以上）を入力 のような括弧の説明の文が多いため)
-  if (!/^[\x20-\x7e]+$/.test(a)) return open === '「' && DIGIT_OR_SYMBOL.test(a);
+  if (!/^[\x20-\x7e]+$/.test(a)) return open === '「' && plausibleMixed(a);
   return /\s/.test(a) ? DIGIT_OR_SYMBOL.test(a) : true;
 }
 
@@ -206,7 +224,7 @@ export function extraSecretSpans(text: string): { values: Span[]; names: Span[] 
     if (sep) {
       // 値の前に「『（ があったなら、閉じる括弧までが値 (そのあとの文を巻き込まない)
       const opened = /[「『（]/.test(sep[0].slice(0, sep[0].length - sep[1].length));
-      const value = (opened ? sep[1].split(/[」』）]/)[0] : sep[1]).replace(/[\s"'`,;)\]}。、」』）]+$/, '');
+      const value = stripTail(opened ? sep[1].split(/[」』）]/)[0] : sep[1], /[\s"'`,;)\]}。、」』）]/);
       if (plausibleValue(value)) {
         const vs = end + sep[0].length - sep[1].length;
         names.push([m.index, end]);
@@ -216,13 +234,21 @@ export function extraSecretSpans(text: string): { values: Span[]; names: Span[] 
       }
       // 括弧の中が補足 (例: パスワード：（本番環境）<値>) で値に見えないときは、括弧のあとに続く値も見る (前の版と同じく、残さない)
       if (opened) {
-        const whole = sep[1].replace(/[\s"'`,;)\]}。、」』）]+$/, '');
-        const after = whole.replace(/^[^」』）]*[」』）]/, '');
-        if (after !== whole && plausibleValue(after)) {
-          const vs = end + sep[0].length - sep[1].length;
+        const whole = stripTail(sep[1], /[\s"'`,;)\]}。、」』）]/);
+        const vs = end + sep[0].length - sep[1].length;
+        const rest = sep[1].replace(/^[^」』）]*[」』）]/, '');
+        const closed = rest !== sep[1];
+        let after = stripTail(rest, /[\s"'`,;)\]}。、」』）]/);
+        let to = vs + whole.length;
+        // 閉じる括弧のあとに空白をはさんで値が来る形 (パスワード：（本番） <値>)
+        if (closed && after === '') {
+          const next = /^[ \t\u3000]+(\S+)/.exec(text.slice(vs + sep[1].length, vs + sep[1].length + 300));
+          if (next) { after = stripTail(next[1], /[\s"'`,;)\]}。、」』）]/); to = vs + sep[1].length + next[0].length - next[1].length + after.length; }
+        }
+        if (closed && after !== '' && plausibleMixed(after)) {
           names.push([m.index, end]);
-          values.push([vs, vs + whole.length]);
-          ja.lastIndex = Math.max(ja.lastIndex, vs + whole.length);
+          values.push([vs, to]);
+          ja.lastIndex = Math.max(ja.lastIndex, to);
           continue;
         }
       }

@@ -237,3 +237,14 @@ describe('形をそろえる段の遅さと、前の版からの後退 (正本�
     assert.ok(!String(red('パスワード「本番Zq7-9x」')).includes('Zq7-9x'));
   });
 });
+
+describe('独立レビューの指摘 (正本と同じ)', () => {
+  it('末尾を詰める所で 2 乗にならない・括弧のあとの空白の値を残さない・案内の文は伏せない', () => {
+    const red = makeRedactor({ preset: 'secretLike', scope: 'match' });
+    const t = performance.now();
+    red('--password=a' + ','.repeat(200_000) + 'b');
+    assert.ok(performance.now() - t < 1000);
+    assert.ok(!String(red('パスワード：（本番） Ab12cd')).includes('Ab12cd'));
+    assert.equal(red('パスワード「8文字以上」を入力'), 'パスワード「8文字以上」を入力');
+  });
+});
