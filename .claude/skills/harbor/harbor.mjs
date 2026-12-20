@@ -44,6 +44,9 @@ import * as mergeControlCmd from "./commands/merge-control.mjs";
 import * as mergeCmd from "./commands/merge.mjs";
 import * as traceCmd from "./commands/trace.mjs";
 import * as requirementCmd from "./commands/requirement.mjs";
+import * as changeCmd from "./commands/change.mjs";
+import * as deliveryDraftCmd from "./commands/delivery-draft.mjs";
+import * as supportDraftCmd from "./commands/support-draft.mjs";
 import * as evidenceCmd from "./commands/evidence.mjs";
 import * as humanCheckCmd from "./commands/human-check.mjs";
 
@@ -59,6 +62,10 @@ const COMMANDS = {
   evidence: evidenceCmd.cmdEvidence,
   trace: traceCmd.cmdTrace,
   requirement: requirementCmd.cmdRequirement,
+  change: changeCmd.cmdChange,
+  waiver: deliveryDraftCmd.cmdWaiver,
+  "phase-draft": deliveryDraftCmd.cmdPhaseDraft,
+  "support-draft": supportDraftCmd.cmdSupportDraft,
   pair: pairCmd.cmdPair,
   show: showCmd.cmdShow,
   report: reportCmd.cmdReport,
@@ -128,6 +135,9 @@ const USAGE = `使い方: harbor.mjs ${[
   mergeCmd.usage,
   traceCmd.usage,
   requirementCmd.usage,
+  changeCmd.usage,
+  deliveryDraftCmd.usage,
+  supportDraftCmd.usage,
   evidenceCmd.usage,
 ].join(" | ")}`;
 
