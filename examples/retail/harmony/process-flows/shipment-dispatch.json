@@ -254,7 +254,7 @@
               "label": "注文なし / 対象外ステータス",
               "condition": {
                 "kind": "expression",
-                "expression": "@order == null || @order === undefined"
+                "expression": "@order == null"
               },
               "steps": [
                 {

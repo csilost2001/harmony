@@ -2,7 +2,7 @@
  * 設計の書き間違いの検査 (shared/src/analysis/designLint.ts)。以前は shared に試験の実行がなく、frontend/src/utils に置いていた (#1611 で shared へ移した)。
  */
 import { describe, expect, it } from "vitest";
-import { checkDesignLint, issueHint, jsInSql, settingExpressionName, unknownExpressionFunctions, type DesignDocInput } from "../index.js";
+import { checkDesignLint, forbiddenExpressionSyntax, issueHint, jsInSql, settingExpressionName, unknownExpressionFunctions, type DesignDocInput } from "../index.js";
 
 const base = (): DesignDocInput => ({
   project: { name: "t" },
@@ -365,3 +365,87 @@ describe("入力の検証の書き方 (#1647)", () => {
     expect(r).toContain("rules の range (欄「b」)");
   });
 });
+
+describe("式の仕様 §5 (書けない書き方) の点検 (HM-335・#1619)", () => {
+  const kinds = (e: string) => forbiddenExpressionSyntax(e);
+  it("§5 の書き方を、種類ごとに見つける", () => {
+    expect(kinds("@a === 1")).toEqual(["==="]);
+    expect(kinds("@a !== 1")).toEqual(["!=="]);
+    expect(kinds("@a = 1")).toEqual(["代入"]);
+    expect(kinds("@a += 1")).toEqual(["代入"]);
+    expect(kinds("@a -= 1")).toEqual(["代入"]);
+    expect(kinds("@a ||= 1")).toEqual(["代入"]);
+    expect(kinds("@a++")).toEqual(["++/--"]);
+    expect(kinds("--@a")).toEqual(["++/--"]);
+    expect(kinds("function (x) { return x }")).toContain("function");
+    expect(kinds("const x = 1")).toContain("var/let/const");
+    expect(kinds("let x")).toEqual(["var/let/const"]);
+    expect(kinds("new Date()")).toEqual(["new/this", "グローバル"]);
+    expect(kinds("this.x")).toEqual(["new/this"]);
+    expect(kinds("JSON.stringify(@a)")).toEqual(["グローバル"]);
+    expect(kinds("Object.keys(@a)")).toEqual(["グローバル"]);
+    expect(kinds("@a.match(/^a+$/i)")).toEqual(["正規表現"]);
+    expect(kinds("`a${@b}`")).toEqual(["テンプレート文字列"]);
+    expect(kinds("{ ...@a, b: 1 }")).toEqual(["スプレッド"]);
+    expect(kinds("@xs.map(x => ({ ...x, n: 1 }))")).toEqual(["スプレッド"]);
+    expect(kinds("await @a")).toEqual(["async/await"]);
+    expect(kinds("async () => 1")).toEqual(["async/await"]);
+    expect(kinds("@a === 1 && { ...@b }")).toEqual(["===", "スプレッド"]);
+  });
+  it("書ける書き方は、見つけない: 比べる・矢印・三項・割り算・文字の値・参照の名前・Math・duration・メッセージの引数", () => {
+    for (const ok of [
+      "@a == 1 && @b != 2 && @c <= 3 && @d >= 4 && @e < 5 && @f > 6",
+      "@items.filter(i => i.q >= 1).map(i => i.id)",
+      "@a != null ? @a : 0",
+      "(@a + @b) / 2 / @c",
+      "@a / @b / 2",
+      "Math.floor(@x * 0.1) + Math.max(1, 2) + duration('P1D')",
+      "@var.action.txResult.committed == true",
+      "@inputs.new == 1 && @order.this != null && @row.const == 1 && @x.function == 2",
+      "{ Date: @a, JSON: 1, new: 2, let: 3 }",
+      "'a === b' + \"x = 1\" + 'new Date()' + '...' + '`'",
+      "@conv.msg.stockShortage(productName=@item.name, available=@stock)",
+      "@a ? @conv.msg.x(code=@b.c) : @conv.msg.y",
+      "order-@registeredOrder.id",
+      "@a - -1 == @b",
+      "@fn.now()",
+    ]) expect(kinds(ok), ok).toEqual([]);
+  });
+  it("メッセージの引数の外の = は、代入として見つける。引数の中の式の書けない書き方も見つける", () => {
+    expect(kinds("@x = @conv.msg.a(p=@b)")).toEqual(["代入"]);
+    expect(kinds("@conv.msg.a(p=@b === 1)")).toEqual(["==="]);
+    expect(kinds("@conv.msg.a(p={ ...@b })")).toEqual(["スプレッド"]);
+  });
+  it("設計の点検が、式の欄ごとに警告する (種類・欄・直し方つき)。SQL・人向けの文・文字の値の中は見ない。同じ欄の === と !== は 1 件", () => {
+    const i = base();
+    const steps = flowOf(i).actions[0].steps;
+    steps[0].description = "SQL で a === b としない。... を使わない";
+    steps[1].expression = "@rows.map(r => ({ ...r, ok: r.a === 1 && r.b !== 2 }))";
+    steps[2].branches[0].condition.expression = "@amount === 0";
+    steps[2].branches[0].steps[0].bodyExpression = "{ at: new Date().toISOString(), note: 'a === b' }";
+    steps[2].branches[0].steps[0].runIf = "@x = 1";
+    const out = msgs(i);
+    expect(out).toContain("アクション a1 の工程 s-2: 式に、式の言語で書けない書き方「スプレッド」があります (expression)。スプレッド (...) は書けません。項目を名前で並べたオブジェクト");
+    expect(out).toContain("アクション a1 の工程 s-2: 式に、式の言語で書けない書き方「===」があります (expression)。=== / !== は書けません。== / != を使ってください");
+    expect(out.match(/工程 s-2: 式に、式の言語で書けない書き方「===」/g)).toHaveLength(1); // === と !== は、同じ欄で 1 件
+    expect(out).toContain("工程 s-3: 式に、式の言語で書けない書き方「===」があります (branches[0].condition.expression)");
+    expect(out).toContain("工程 s-4: 式に、式の言語で書けない書き方「new/this」があります (bodyExpression)");
+    expect(out).toContain("工程 s-4: 式に、式の言語で書けない書き方「グローバル」があります (bodyExpression)。Math と duration 以外のグローバル");
+    expect(out).toContain("工程 s-4: 式に、式の言語で書けない書き方「代入」があります (runIf)。代入 (=・+=・-= など) は書けません");
+    expect(out).toContain("仕様: docs/spec/process-flow-expression-language.md §5");
+    // 説明の文・SQL・文字の値は、式ではない
+    expect(out).not.toContain("工程 s-1: 式に、式の言語で書けない書き方");
+    expect(out.match(/書けない書き方「===」/g)).toHaveLength(2); // s-2 と s-3 (s-4 の文字の値の === は数えない)
+    for (const x of checkDesignLint(i).filter((x) => x.message.includes("書けない書き方"))) expect(x.severity).toBe("warning");
+  });
+  it("書ける式だけの設計には、警告を出さない (基本の設計)", () => {
+    expect(msgs(base())).not.toContain("書けない書き方");
+  });
+  it("直し方の案内 (issueHint) が付く", () => {
+    const i = base();
+    flowOf(i).actions[0].steps[1].expression = "@a === 1";
+    const issue = checkDesignLint(i).find((x) => x.message.includes("書けない書き方"))!;
+    expect(issueHint(issue)).toContain("§5");
+  });
+});
+

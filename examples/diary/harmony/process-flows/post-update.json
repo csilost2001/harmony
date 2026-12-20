@@ -44,6 +44,13 @@
           "responseId": "422-update-failed",
           "description": "TX ロールバックが発生した場合の catch-all エラー。posts / photos / post_tags のいずれかの更新が失敗した場合に TX 全体がロールバックされ 422 を返す。"
         }
+      },
+      "functions": {
+        "now": {
+          "signature": "now(): string",
+          "returnType": "string",
+          "description": "いまの日時 (ISO 8601・UTC)。"
+        }
       }
     },
     "ambientVariables": [
@@ -362,7 +369,7 @@
           "id": "step-05",
           "kind": "compute",
           "description": "published_at の計算: status が 'published' に変わる場合は NOW、既に 'published' の場合は既存値を保持、それ以外は null。",
-          "expression": "@inputs.status == 'published' && @existingPost.status != 'published' ? new Date().toISOString() : (@existingPost.publishedAt)",
+          "expression": "@inputs.status == 'published' && @existingPost.status != 'published' ? @fn.now() : (@existingPost.publishedAt)",
           "outputBinding": {
             "name": "newPublishedAt"
           }
@@ -456,7 +463,7 @@
           "runIf": "@var.action.txResult.committed == true",
           "description": "200 更新成功を返す。TX コミット後にのみ実行する。",
           "responseId": "200-ok",
-          "bodyExpression": "{ postId: @inputs.postId, updatedAt: new Date().toISOString() }"
+          "bodyExpression": "{ postId: @inputs.postId, updatedAt: @fn.now() }"
         },
         {
           "id": "step-12",

@@ -218,7 +218,7 @@
             {
               "field": "productCode",
               "type": "regex",
-              "condition": "@inputs.productCode != null && @inputs.productCode !== ''",
+              "condition": "@inputs.productCode != null && @inputs.productCode != ''",
               "patternRef": "@conv.regex.productCode",
               "severity": "error",
               "message": "商品コードの形式が不正です。'P-' + 4〜6 桁数字の形式で入力してください。"
@@ -248,7 +248,7 @@
           "outputBinding": {
             "name": "product"
           },
-          "runIf": "@inputs.productCode != null && @inputs.productCode !== ''"
+          "runIf": "@inputs.productCode != null && @inputs.productCode != ''"
         },
         {
           "id": "step-03",
@@ -261,7 +261,7 @@
               "label": "商品なし",
               "condition": {
                 "kind": "expression",
-                "expression": "@inputs.productCode != null && @inputs.productCode !== '' && (@product == null || @product === undefined)"
+                "expression": "@inputs.productCode != null && @inputs.productCode != '' && @product == null"
               },
               "steps": [
                 {
@@ -303,7 +303,7 @@
               "label": "在庫なし",
               "condition": {
                 "kind": "expression",
-                "expression": "@inventoryRows == null || @inventoryRows.length === 0"
+                "expression": "@inventoryRows == null || @inventoryRows.length == 0"
               },
               "steps": [
                 {
@@ -343,7 +343,7 @@
           "id": "step-06",
           "kind": "compute",
           "description": "各在庫行に isLowStock フラグを付与する。SQL で AS alias 済のため camelCase キーを直接参照する。quantityAvailable が lowStockThreshold 以下の場合に true とすることでオフバイワンを回避する。",
-          "expression": "@inventoryRows.map(r => ({ ...r, isLowStock: r.quantityAvailable <= @conv.limit.lowStockThreshold }))",
+          "expression": "@inventoryRows.map(r => ({ id: r.id, productId: r.productId, productCode: r.productCode, productName: r.productName, unitPrice: r.unitPrice, storeId: r.storeId, storeCode: r.storeCode, storeName: r.storeName, quantityAvailable: r.quantityAvailable, quantityReserved: r.quantityReserved, isLowStock: r.quantityAvailable <= @conv.limit.lowStockThreshold }))",
           "outputBinding": {
             "name": "inventoryItems"
           }

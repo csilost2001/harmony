@@ -38,6 +38,13 @@
             }
           }
         }
+      },
+      "functions": {
+        "now": {
+          "signature": "now(): string",
+          "returnType": "string",
+          "description": "いまの日時 (ISO 8601・UTC)。"
+        }
       }
     }
   },
@@ -80,7 +87,7 @@
           "id": "step-02b",
           "kind": "compute",
           "description": "イベント payload 用の実行タイムスタンプを JS 式で生成する。SQL 予約語 CURRENT_TIMESTAMP は JS expression context では undefined になるため、new Date().toISOString() を使用する。",
-          "expression": "new Date().toISOString()",
+          "expression": "@fn.now()",
           "outputBinding": {
             "name": "executedAt"
           }

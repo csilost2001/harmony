@@ -329,7 +329,7 @@ v3 では以下の旧 TX 表現は **schema から削除済**。読み込み時�
       "label": "在庫不足エラー",
       "condition": {
         "kind": "expression",
-        "expression": "@var.action.txResult.error.code === 'STOCK_SHORTAGE'"
+        "expression": "@var.action.txResult.error.code == 'STOCK_SHORTAGE'"
       },
       "steps": [
         { "id": "step-return-422", "kind": "return", "responseId": "422-stock-shortage" }
@@ -341,7 +341,7 @@ v3 では以下の旧 TX 表現は **schema から削除済**。読み込み時�
       "label": "番号競合エラー",
       "condition": {
         "kind": "expression",
-        "expression": "@var.action.txResult.error.code === 'ORDER_NUMBER_CONFLICT'"
+        "expression": "@var.action.txResult.error.code == 'ORDER_NUMBER_CONFLICT'"
       },
       "steps": [
         { "id": "step-return-422b", "kind": "return", "responseId": "422-conflict" }
@@ -353,7 +353,7 @@ v3 では以下の旧 TX 表現は **schema から削除済**。読み込み時�
       "label": "予期しない TX エラー (catch-all)",
       "condition": {
         "kind": "expression",
-        "expression": "@var.action.txResult.error.code === 'UNHANDLED'"
+        "expression": "@var.action.txResult.error.code == 'UNHANDLED'"
       },
       "steps": [
         { "id": "step-return-500", "kind": "return", "responseId": "500-internal" }

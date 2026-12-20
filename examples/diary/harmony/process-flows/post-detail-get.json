@@ -341,7 +341,7 @@
           "kind": "return",
           "description": "200 投稿詳細を返す。",
           "responseId": "200-ok",
-          "bodyExpression": "{ post: { ...@postRow, photos: @photos, tags: @tags } }"
+          "bodyExpression": "{ post: { postId: @postRow.postId, userId: @postRow.userId, title: @postRow.title, body: @postRow.body, summary: @postRow.summary, status: @postRow.status, mood: @postRow.mood, weather: @postRow.weather, location: @postRow.location, publishedAt: @postRow.publishedAt, createdAt: @postRow.createdAt, updatedAt: @postRow.updatedAt, authorDisplayName: @postRow.authorDisplayName, authorAvatarUrl: @postRow.authorAvatarUrl, photos: @photos, tags: @tags } }"
         }
       ]
     }
