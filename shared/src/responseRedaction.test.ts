@@ -523,3 +523,30 @@ describe("HM-338: 見る前に形をそろえる段 (強調・名前を囲む括
   }, 180_000);
 });
 
+
+describe("形をそろえる段の遅さと、前の版 (818445f9) からの後退 (b1bcdb78 のあとの直し)", () => {
+  it("長い空白の並び (全角・半角・タブ) と括弧の繰り返しで、行の長さの 2 乗にならない (20 万字でも速い)", () => {
+    const n = 200_000;
+    const lines = ["パスワード" + "　".repeat(n) + "x", "「a" + " ".repeat(n) + "b", "Cookie" + "\t".repeat(n), "（ ".repeat(n / 2), "「 ".repeat(n / 2)];
+    for (const preset of ["secretLike", "secretAssign"] as const) for (const scope of [undefined, "match"] as const) for (const line of lines) {
+      const t = performance.now();
+      applyResponseRedaction(line, { preset, ...(scope ? { scope } : {}) });
+      expect(performance.now() - t, `${preset}/${scope ?? "line"} ${line.slice(0, 12)}…`).toBeLessThan(1000);
+    }
+  });
+  it("前の版で伏せていた形は、今も値を残さない (括弧の補足のあとの値・日本語が混じり数字か記号のある値)", () => {
+    const v = "Zq7xK2pW9m";
+    for (const preset of ["secretLike", "secretAssign"] as const) for (const scope of [undefined, "match"] as const) {
+      const r: ResponseRedaction = { preset, ...(scope ? { scope } : {}) };
+      expect(applyResponseRedaction(`パスワード：（本番環境）${v}`, r), `${preset}/${scope}`).not.toContain(v);
+      for (const line of ["パスワード「本番Zq7-9x」", "パスワード：「本番用 Zq7-9x」", "パスワード「あ1234」"]) {
+        const out = applyResponseRedaction(line, r) as string;
+        expect(out, `${preset}/${scope} ${line}`).not.toContain("Zq7-9x");
+        expect(out, `${preset}/${scope} ${line}`).not.toContain("あ1234");
+      }
+    }
+  });
+  it("括弧の中が補足で、あとに値の無い文は伏せない", () => {
+    for (const line of ["パスワード（大文字と小文字を区別します）", "パスワード：（本番環境）", "パスワード：（本番環境）を入れてください"]) expect(applyResponseRedaction(line, { preset: "secretLike" }), line).toBe(line);
+  });
+});

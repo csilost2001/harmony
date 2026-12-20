@@ -213,12 +213,14 @@ const DIGIT_OR_SYMBOL = /[0-9０-９!-\/:-@\[-`{-~！-／：-＠［-｀｛-～]/
 /** 区切りのあとの値らしさ: 4 文字以上で、数字か記号を含む (普通の文を伏せすぎない) */
 const plausibleValue = (v: string): boolean => v.length >= 4 && DIGIT_OR_SYMBOL.test(v);
 /** 「…」の中の値らしさ: 4 文字以上で、名前そのもの (「パスワード」を忘れた方は…) でなく、空白なしの ASCII か数字・記号を含む */
-function plausibleBracketValue(inner: string, namesOnly: RegExp): boolean {
+function plausibleBracketValue(inner: string, namesOnly: RegExp, open = '「'): boolean {
   const b = inner.trim();
   if (b.length < 4 || JA_NAME_ONLY.test(b) || namesOnly.test(b)) return false;
   // 全角の英数字・記号は半角にして見る。日本語の文字が混じる (画面の案内の文) なら伏せない。空白があるなら、数字か記号を含むものだけ
   const a = b.replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
-  if (!/^[\x20-\x7e]+$/.test(a)) return false;
+  // 日本語の文字が混じる値: 「…」の中は、数字か記号を含むときだけ伏せる (前の版 818445f9 と同じ。「本番Zq7-9x」のような値を残さない)。
+  // 『…』（…）の中は伏せない (パスワード（英数字8文字以上）を入力 のような括弧の説明の文が多いため)
+  if (!/^[\x20-\x7e]+$/.test(a)) return open === '「' && DIGIT_OR_SYMBOL.test(a);
   return /\s/.test(a) ? DIGIT_OR_SYMBOL.test(a) : true;
 }
 
@@ -233,8 +235,10 @@ export function extraSecretSpans(text: string): { values: Span[]; names: Span[] 
   const namesOnly = new RegExp(`^(?:${SECRET_ASSIGN_WORDS})[A-Za-z0-9_-]*$`, 'i');
   const bracket = (nameStart: number, end: number): void => {
     const t = BRACKET_TAIL.exec(text.slice(end, end + 260));
-    if (!t || !plausibleBracketValue(t[1], namesOnly)) return;
-    const vs = end + t[0].search(/[「『（]/) + 1;
+    if (!t) return;
+    const open = t[0].search(/[「『（]/);
+    if (!plausibleBracketValue(t[1], namesOnly, t[0][open])) return;
+    const vs = end + open + 1;
     names.push([nameStart, end]);
     values.push([vs, vs + t[1].length]);
   };
@@ -252,6 +256,18 @@ export function extraSecretSpans(text: string): { values: Span[]; names: Span[] 
         values.push([vs, vs + value.length]);
         ja.lastIndex = Math.max(ja.lastIndex, vs + value.length);
         continue;
+      }
+      // 括弧の中が補足 (例: パスワード：（本番環境）<値>) で値に見えないときは、括弧のあとに続く値も見る (前の版と同じく、残さない)
+      if (opened) {
+        const whole = sep[1].replace(/[\s"'`,;)\]}。、」』）]+$/, '');
+        const after = whole.replace(/^[^」』）]*[」』）]/, '');
+        if (after !== whole && plausibleValue(after)) {
+          const vs = end + sep[0].length - sep[1].length;
+          names.push([m.index, end]);
+          values.push([vs, vs + whole.length]);
+          ja.lastIndex = Math.max(ja.lastIndex, vs + whole.length);
+          continue;
+        }
       }
     }
     bracket(m.index, end);
@@ -303,7 +319,7 @@ function normalizeForRedaction(text: string): { norm: string; toOriginal: (sp: S
   };
   drop(collect(/\*\*|`|(?<![A-Za-z0-9])__|__(?![A-Za-z0-9])/g, (m) => [[m.index, m.index + m[0].length]]));
   drop(collect(new RegExp(`([「『"“])([A-Za-z0-9_.$-]{0,32}?(?:${JA_SECRET_NAMES.source}|${SECRET_ASSIGN_WORDS})[A-Za-z0-9_-]{0,32})([」』"”])`, "gi"), (m) => [[m.index, m.index + 1], [m.index + m[0].length - 1, m.index + m[0].length]]));
-  drop(collect(/([「『（])[ \t]+|[ \t]+(?=[」』）])/g, (m) => (m[1] ? [[m.index + 1, m.index + m[0].length]] : [[m.index, m.index + m[0].length]])));
+  drop(collect(/([「『（])[ \t]+|(?<![ \t])[ \t]+(?=[」』）])/g, (m) => (m[1] ? [[m.index + 1, m.index + m[0].length]] : [[m.index, m.index + m[0].length]])));
   if (s === text) return null;
   return { norm: s, toOriginal: ([a, b]) => [idx[a], idx[b - 1] + 1] };
 }
