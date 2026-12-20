@@ -4,8 +4,9 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 
-const ctx = vi.hoisted(() => {
-  const port = 5900 + Math.floor(Math.random() * 90);
+const ctx = await vi.hoisted(async () => {
+  const { freePort } = await import("./test-helpers/ports.js");
+  const port = await freePort(); // OS に空きを選ばせる (並べて流した別の試験・開発の backend と重ならない)
   process.env.DESIGNER_MCP_PORT = String(port);
   return { port };
 });

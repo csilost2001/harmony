@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "./mcpServer.js";
+import { unusedTmpPath } from "./test-helpers/tmp.js";
 import { tools } from "./tools.js";
 import { isReadOnlyTool } from "./security/mcpAccess.js";
 import { PROFILE_NAMES, PROFILES, isInProfile, parseProfiles, profileRefusal, profilesFromRequest } from "./security/mcpProfiles.js";
@@ -85,7 +86,7 @@ describe("プロファイル (tool の絞り込み)", () => {
   it("read の接続で workspace_open の init: true を呼ぶと、プロトコル上も断られる", async () => {
     const { client, close } = await open(["read"]);
     try {
-      await expect(client.callTool({ name: "designer__workspace_open", arguments: { path: path.join(os.tmpdir(), "never-created"), init: true } })).rejects.toThrow(/新規作成/);
+      await expect(client.callTool({ name: "designer__workspace_open", arguments: { path: unusedTmpPath("never-created"), init: true } })).rejects.toThrow(/新規作成/);
     } finally { await close(); }
   });
 
