@@ -1,15 +1,18 @@
 // harbor.mjs のコマンド
+//   node harbor.mjs trace nochange <番号|HB-番号> [--branch ブランチ]   前に取り込んだ変更の無いカードを、git で確かめ直して印を残す (窓口の会話。HB-854)
 //   node harbor.mjs trace backfill [--ref ブランチ] / trace tests <フォルダ> --sha <commit> [--source full]   前の取り込みの成果物・流した試験の JUnit を harbor に送る (取り込みの回か窓口の会話。カード 454)
 import fs from "node:fs";
 import { Stop, mask, parse } from "./_base.mjs";
 import { needToken, needConv, tracePost, traceAsk } from "./_net.mjs";
 import { gitTry } from "./_git.mjs";
+import { recheckNoChange } from "./_nochange-recheck.mjs";
 
-const TRACE_USAGE = "使い方: harbor.mjs trace backfill [--ref ブランチ] | trace tests <JUnit のフォルダ> --sha <commit> [--source full|main|merge] [--branch ブランチ]";
+const TRACE_USAGE = "使い方: harbor.mjs trace nochange <番号|HB-番号> [--branch ブランチ] | trace backfill [--ref ブランチ] | trace tests <JUnit のフォルダ> --sha <commit> [--source full|main|merge] [--branch ブランチ]";
 
 export async function cmdTrace(args) {
   const { pos, opt } = parse(args, ["ref", "sha", "source", "branch"]);
   const [sub, dir] = pos;
+  if (sub === "nochange") return recheckNoChange(pos.slice(1), opt);
   if (!((sub === "backfill" && pos.length === 1) || (sub === "tests" && pos.length === 2 && opt.sha))) throw new Stop(2, TRACE_USAGE);
   const source = opt.source || "full";
   if (!["merge", "main", "full"].includes(source)) throw new Stop(2, TRACE_USAGE);
@@ -35,4 +38,4 @@ export async function cmdTrace(args) {
   }
 }
 
-export const usage = 'trace backfill / trace tests <フォルダ> --sha <commit>';
+export const usage = 'trace nochange <番号> / trace backfill / trace tests <フォルダ> --sha <commit>';
