@@ -59,6 +59,8 @@ CLI とこのスキルを `<プロジェクト>/.claude/skills/harbor/` に写�
 
 **速い点検の流し方** (HB-801。手順は docs/prompts/quick-check.md): 作業は `report done` の前、レビューは `review ok` の前に、リポジトリの根で `tools/orch/quick-check.sh` を流す (目次・validate・画面の言葉・Harmony の点検。数秒。取り込みの確かめと同じ中身で、落ちたら直す)。
 
+**長い試験を裏で流すとき** (HB-860): Bash の `run_in_background` で、命令をそのまま流す (中で `nohup` や `&` を使わない。裏の作業が画面に出ず、止まったと読まれて「報告が無い」で止められる)。出力は `.tmp/logs/<名前>.log` に書く。
+
 **DB が要る試験 (e2e) の流し方** (HB-799。手順の全文は docs/prompts/worktree-db-e2e.md): worktree には node_modules も DB も無いが、それを理由に e2e を単体の試験で代えない。(1) 試験の置き場で `npm ci --no-audit --no-fund` (2) リポジトリの根で `scripts/harbor-test-db.sh up hb<カード番号>-e2e auto` (名前にカードの番号。`auto` は空きポートを選ぶ) が出す `E2E_ADMIN_URL=…` を使い、`npx nest build && E2E_ADMIN_URL=… node --test test/<試験>.e2e.mjs > .tmp/logs/e2e.log 2>&1` (3) 通っても落ちても `scripts/harbor-test-db.sh down hb<カード番号>-e2e` で片付ける。docker が使えないなどで e2e を代えるときは、黙って代えず `report assumption` で仮の決めとして出す。
 
 ## 報告の決まり
