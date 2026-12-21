@@ -8,6 +8,7 @@ import { gitIn, gitTry } from "./_git.mjs";
 import { MERGE_TRIES, takeMergeLock, verify, partsNote, prepareIntegration, publish, mergeInto, mergeFailText, sentWord, mergedSummary, worktreeOf, branchHead, nothingToMerge, skippedSummary, dropDirs, sweepLeftovers } from "./_merge-work.mjs";
 import { signoffMainWhy, deployWhy, intoMain } from "./_merge-main.mjs";
 import { noChangeSummary } from "./_merge-nochange.mjs";
+import { failureNote } from "./_merge-ngdetail.mjs";
 import { verifyOnly } from "./_merge-verify.mjs";
 
 // 1 回分。返す値: { kind: "merged" | "merge_failed" | "blocked", summary } か { retry: 理由 }
@@ -31,7 +32,7 @@ async function mergeOnce(root, m, trace) {
     dirs.push(v.traceDir);
     if (!v.ok) {
       console.log(v.tail.map(mask).join("\n"));
-      return { kind: "merge_failed", summary: `${m.integration} (${sha.slice(0, 7)}) の確かめが NG です (${v.line})${partsNote(v.parts)}` };
+      return { kind: "merge_failed", summary: `${m.integration} (${sha.slice(0, 7)}) の確かめが NG です (${v.line})${failureNote(root, `c${m.number}`, log)}${partsNote(v.parts)}` };
     }
     console.log(`harbor: 確かめが通りました (${v.line})`);
     const out = publish(root, m, p, sha);
@@ -80,7 +81,7 @@ async function mergeBatchOnce(root, m, cards, trace) {
       const v = await verify(m.verify, tmp, { HARBOR_VERIFY_REF: sha, HARBOR_INTEGRATION: m.integration }, log);
       dirs.push(v.traceDir);
       if (!v.ok) console.log(v.tail.map(mask).join("\n"));
-      return { ok: v.ok, line: v.line, sha, traceDir: v.traceDir, parts: v.parts };
+      return { ok: v.ok, line: v.line, sha, traceDir: v.traceDir, parts: v.parts, log };
     };
     // known: 同じ組み合わせ (accepted + set) が NG と分かっている (前半が全部通ったときの後半)。流し直さずに分ける
     const run = async (set, known = null) => {
@@ -88,7 +89,9 @@ async function mergeBatchOnce(root, m, cards, trace) {
       const v = known || await tryList([...accepted, ...set]);
       if (v.ok) { accepted = [...accepted, ...set]; okSha = v.sha; okDir = v.traceDir; okParts = v.parts; return; }
       if (set.length === 1) {
-        failed(set[0], `まとめた取り込みの確かめで、このカードを足すと NG です (${v.line})。${m.integration} の上で直して、もう一度 done を報告してください${partsNote(v.parts)}`);
+        // 記録は、落ちたカードが 1 枚に決まったここで、そのカードの名前で残す (流し直さない回 (known) も、その確かめの出力から取る)
+        const note = v.log ? failureNote(root, `c${set[0].number}`, v.log) : "";
+        failed(set[0], `まとめた取り込みの確かめで、このカードを足すと NG です (${v.line})。${m.integration} の上で直して、もう一度 done を報告してください${note}${partsNote(v.parts)}`);
         console.log(`harbor: ${refOf(set[0])} が落ちました (${v.line})`);
         return;
       }
