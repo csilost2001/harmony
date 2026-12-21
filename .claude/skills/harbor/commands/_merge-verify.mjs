@@ -3,6 +3,7 @@ import path from "node:path";
 import { Stop, mask, refuse } from "./_base.mjs";
 import { needToken, needConv, callOnce } from "./_net.mjs";
 import { gitIn, gitTry } from "./_git.mjs";
+import { failureNote } from "./_merge-ngdetail.mjs";
 import { takeMergeLock, verify, prepareIntegration, dropDirs, sweepLeftovers } from "./_merge-work.mjs";
 
 // ---- 手で入れた版の確かめ (カード HB-497・docs/flow-dead-ends.md A6)。取り込みの係の代わりに窓口・全体が、統合のブランチの先頭を
@@ -43,7 +44,7 @@ export async function verifyOnly(pos) {
     traceDir = v.traceDir;
     if (!v.ok) {
       console.log(v.tail.map(mask).join("\n"));
-      console.log(`harbor: ${m.integration} (${sha.slice(0, 7)}) の確かめが NG です (${v.line})`);
+      console.log(`harbor: ${m.integration} (${sha.slice(0, 7)}) の確かめが NG です (${v.line})${failureNote(root, "verify-only", log)}`);
       process.exitCode = 5;
       return;
     }
