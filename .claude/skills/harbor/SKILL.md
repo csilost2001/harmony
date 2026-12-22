@@ -80,6 +80,8 @@ CLI とこのスキルを `<プロジェクト>/.claude/skills/harbor/` に写�
 
 - 使えるのは `harbor propose` と `harbor cards` (読むだけ) だけ。`show`・`report`・`review`・`link` は断られます
 - `propose` は **下書き** を作ります (`D1`・`D2`…)。カードにするのは人です
+- 「頼む」から始まった会話では、行き先を `harbor propose --dest work|answer|here` で記録します (会話に書いただけでは決まりません)
+- 頼みの元の GitHub の課題を読み直すときは `harbor propose --issue` を使います (外の人の文に `> ` を付けて返ります。その頼みからできたカードの作業でも使えます)。`gh` などで直に読みません
 - 直すときは `harbor propose --update D1 [項目…]`、読み返すときは `harbor propose --list`。人が直した項目は上書きできません
 - ボードとの兼ね合いは `--overlap "触る所 #12 …"` (何度でも・無ければ「無し」)、元のカードは `--source 82`、急ぐべきなら `--urgent "<理由>"`。ほかの下書きへの依存は `--depends D1`
 
