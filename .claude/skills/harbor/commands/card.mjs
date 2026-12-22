@@ -5,8 +5,8 @@
 //   node harbor.mjs card move <番号> <状態> --reason "<理由>" [--without-merge]   窓口だけ。--without-merge は取り込みの記録が無いカードを取り込まずに完了にする (HB-836)。人の代わりにカードを動かす (止まった → 対応待ち・確認待ち → 完了など。カード 364)
 //       状態は Ready・Done・Withdrawn・Draft などか、日本語の名前 (対応待ち・完了・取り下げ・起票…)。経過に「人の代わり」の印が残る
 //
-//   node harbor.mjs card new --title T --body B --acceptance A [--kind K] [--priority 1-3] [--touches a,b] [--depends HB-n,HB-m] [--requirements REQ-3,REQ-5] [--model M --effort E --reason "<理由>"] [--project <略号>]   窓口だけ。対応待ちのカードを起票する (カード 371)。--project は起票先。ほかのプロジェクトを指せるのは全体のオーケストレーターの会話だけ (起票だけ。カード 413)
-//   node harbor.mjs card edit <番号> [--touches a,b | --add-touches a,b --remove-touches c] [--acceptance 文 | --append-acceptance 文] [--append-body 文] [--priority 1-3] [--depends HB-n,HB-m] [--undepend HB-n] [--model M] [--effort E] [--reason "<理由>"] [--signoff required]   窓口だけ。作業中でないカード (起票・対応待ち・判断待ち・止まった) を直す。--touches は一覧の全部の置き換え ("" は消す)。足す・外すは --add-touches・--remove-touches。消えた道は出力に出る。--acceptance (置き換え) は起票・対応待ちだけで、ほかは --append-acceptance (カード HB-639)。--depends は依存に足し、--undepend は外す。ほかのプロジェクトのカードは 略号-番号 (例 TG-49) で指せて、相手が完了になるまで回を起こさない (カード HB-718)。--model "" / --effort "" は役の既定に戻す。モデル・深さを指定するときは --reason が要る (カード 444)
+//   node harbor.mjs card new --title T --body B --acceptance A [--kind K] [--priority 1-3] [--touches a,b] [--depends HB-n,HB-m] [--requirements REQ-3,REQ-5] [--model M --effort E --review-model M --reason "<理由>"] [--project <略号>]   窓口だけ。対応待ちのカードを起票する (カード 371)。--project は起票先。ほかのプロジェクトを指せるのは全体のオーケストレーターの会話だけ (起票だけ。カード 413)
+//   node harbor.mjs card edit <番号> [--touches a,b | --add-touches a,b --remove-touches c] [--acceptance 文 | --append-acceptance 文] [--append-body 文] [--priority 1-3] [--depends HB-n,HB-m] [--undepend HB-n] [--model M] [--effort E] [--review-model M] [--reason "<理由>"] [--signoff required]   窓口だけ。作業中でないカード (起票・対応待ち・判断待ち・止まった) を直す。--touches は一覧の全部の置き換え ("" は消す)。足す・外すは --add-touches・--remove-touches。消えた道は出力に出る。--acceptance (置き換え) は起票・対応待ちだけで、ほかは --append-acceptance (カード HB-639)。--depends は依存に足し、--undepend は外す。ほかのプロジェクトのカードは 略号-番号 (例 TG-49) で指せて、相手が完了になるまで回を起こさない (カード HB-718)。--model "" / --effort "" は役の既定に戻す。モデル・深さを指定するときは --reason が要る (カード 444)。--review-model はこのカードのレビューのモデル ("" は役の既定に戻す)。これだけの直しは、作業中・レビュー待ちでも、レビューの回が開く前なら効く (HB-932)
 //   node harbor.mjs card retry <番号|HB-番号> [--model M] [--split] [--reason "<理由>"]   窓口だけ。レビューの往復の上限で止まったカードを 1 回で戻す。直っていない must を補足に並べ、往復をあと 1 回だけ許して対応待ちへ。--split は must を続きのカードに起票する (HB-635)。自動では使わない
 //   node harbor.mjs card link-pr <番号|HB-番号> --pr <PR の番号> --branch <ブランチ> [--url URL] [--as-proxy]   窓口・全体。回の無いカード (まとめ役が手で進めた) に PR と枝を結ぶ (HB-749)。結んだあと card move --force <番号> Done が、PR のマージの確かめで通る
 //   node harbor.mjs card note <番号|HB-番号> "<文>"                          窓口だけ。カードに補足を足す (2000 文字まで)。作業中のカードにも書け、担当のセッションに届く (カード 434)
@@ -22,7 +22,7 @@ function stateKey(v) {
   if (hit) return hit[0];
   throw new Stop(2, `知らない状態です: ${v} (${Object.entries(STATES).map(([k, n]) => `${k}=${n}`).join("・")})`);
 }
-const CARD_USAGE = "使い方: harbor.mjs card move <番号> <状態> --reason \"<理由>\" / card new --title … --body … --acceptance … [--kind …] [--priority 1-3] [--touches …] [--depends …] [--requirements …] [--model …] [--effort …] [--reason …] [--project <略号>] / card edit <番号> [--touches … | --add-touches … --remove-touches …] [--acceptance … | --append-acceptance …] [--append-body …] [--priority 1-3] [--depends …] [--undepend …] [--model …] [--effort …] [--reason …] [--signoff required] / card note <番号> \"<文>\"";
+const CARD_USAGE = "使い方: harbor.mjs card move <番号> <状態> --reason \"<理由>\" / card new --title … --body … --acceptance … [--kind …] [--priority 1-3] [--touches …] [--depends …] [--requirements …] [--model …] [--effort …] [--review-model …] [--reason …] [--project <略号>] / card edit <番号> [--touches … | --add-touches … --remove-touches …] [--acceptance … | --append-acceptance …] [--append-body …] [--priority 1-3] [--depends …] [--undepend …] [--model …] [--effort …] [--review-model …] [--reason …] [--signoff required] / card note <番号> \"<文>\"";
 
 function priorityArg(v) {
   if (!/^[1-3]$/.test(v)) throw new Stop(2, "--priority は 1 (高)・2 (中)・3 (低) です");
@@ -33,26 +33,26 @@ function priorityArg(v) {
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 function modelArgs(opt, allowEmpty) {
   const f = {};
-  for (const k of ["model", "effort"]) {
+  for (const [k, field] of [["model", "model"], ["effort", "effort"], ["review-model", "reviewModel"]]) {
     if (opt[k] === undefined) continue;
     const v = opt[k].trim();
     if (!v && !allowEmpty) throw new Stop(2, `--${k} が空です`);
-    f[k] = v;
+    f[field] = v;
   }
   if (f.effort && !EFFORTS.includes(f.effort)) throw new Stop(2, `--effort は ${EFFORTS.join("・")} のどれかです`);
   const reason = String(opt.reason ?? "").trim();
   if (!Object.keys(f).length) {
-    if (opt.reason !== undefined) throw new Stop(2, "--reason は --model・--effort と一緒に使います");
+    if (opt.reason !== undefined) throw new Stop(2, "--reason は --model・--effort・--review-model と一緒に使います");
     return f;
   }
-  if (!reason) throw new Stop(2, "--model・--effort を指定するときは --reason (理由) が要ります。経過に残ります");
+  if (!reason) throw new Stop(2, "--model・--effort・--review-model を指定するときは --reason (理由) が要ります。経過に残ります");
   f.reason = cutText(mask(reason), MAX_REASON);
   return f;
 }
 
 // 窓口が人の代わりに、対応待ちのカードを起票する (カード 371)
 export async function cmdCardNew(args) {
-  const { pos, opt } = parse(args, ["title", "body", "acceptance", "kind", "priority", "touches", "depends", "project", "model", "effort", "reason", "requirements"]);
+  const { pos, opt } = parse(args, ["title", "body", "acceptance", "kind", "priority", "touches", "depends", "project", "model", "effort", "review-model", "reason", "requirements"]);
   if (pos.length) throw new Stop(2, CARD_USAGE);
   const missing = ["title", "body", "acceptance"].filter((k) => !String(opt[k] ?? "").trim());
   if (missing.length) throw new Stop(2, `${missing.map((k) => `--${k}`).join("・")} が要ります`);
@@ -72,6 +72,7 @@ export async function cmdCardNew(args) {
   if (r.status === 201) return console.log(`harbor: カード ${refOf(r.data)} を対応待ちで起票しました (人の代わり・経過に残しました)`);
   if (r.status === 404 && r.data?.code === "404-not-coordinator") throw new Stop(4, `起票できません: ${NOT_COORDINATOR}${f.project ? "。ほかのプロジェクトに起票できるのは、設定 orchestrator.global に登録した全体の会話だけです" : ""}`);
   if (r.status === 400 && r.data?.code === "400-no-depends") throw new Stop(4, "起票できません: --depends に指したカードが見つかりません (ほかのプロジェクトのカードは 略号-番号 で指す。見えないプロジェクトのカードは指せません)");
+  if (r.data?.code === "400-model") throw new Stop(4, `起票できません: ${r.data.message}`);
   if (r.status === 400 && r.data?.code === "400-no-project") throw new Stop(4, `起票できません: 略号 ${f.project} のプロジェクトがありません (harbor overview で確かめてください)`);
   throw refuse(r.status, "起票できません", r.data);
 }
@@ -86,7 +87,7 @@ function printTouches(f, removed) {
 
 // 窓口が人の代わりに、作業中でないカードの触る所・終わりの条件・本文 (追記)・優先度を直す (カード 371・HB-639)
 export async function cmdCardEdit(args) {
-  const { pos, opt } = parse(args, ["touches", "add-touches", "remove-touches", "acceptance", "append-acceptance", "append-body", "priority", "model", "effort", "reason", "signoff", "depends", "undepend"], ["as-proxy"]);
+  const { pos, opt } = parse(args, ["touches", "add-touches", "remove-touches", "acceptance", "append-acceptance", "append-body", "priority", "model", "effort", "review-model", "reason", "signoff", "depends", "undepend"], ["as-proxy"]);
   if (pos.length !== 1) throw new Stop(2, CARD_USAGE);
   const target = cardArg(pos[0], "カードの番号");
   const f = {};
@@ -114,7 +115,7 @@ export async function cmdCardEdit(args) {
     f[k] = list(opt[k]).map((d) => cardArg(d, `--${k}`)).map((c) => c.ref ?? String(c.n));
     if (!f[k].length) throw new Stop(2, `--${k} が空です`);
   }
-  if (!Object.keys(f).length) throw new Stop(2, "直す項目 (--touches・--add-touches・--remove-touches・--acceptance・--append-acceptance・--append-body・--priority・--model・--effort・--depends・--undepend・--signoff) が要ります");
+  if (!Object.keys(f).length) throw new Stop(2, "直す項目 (--touches・--add-touches・--remove-touches・--acceptance・--append-acceptance・--append-body・--priority・--model・--effort・--review-model・--depends・--undepend・--signoff) が要ります");
   const conv = needConv(), token = needToken();
   const r = await callOnce("POST", `/api/agent/cards/${target.n}/edit`, { conversationId: conv, ...f, ...refField(target), ...proxyField(opt) }, token);
   if (r.status === 200) {
@@ -123,13 +124,14 @@ export async function cmdCardEdit(args) {
     return;
   }
   refusedByScope(r, "カードを直せません");
+  if (r.data?.code === "400-model") throw new Stop(4, `カードを直せません: ${r.data.message}`);
   if (r.status === 400 && r.data?.code === "400-body-too-long") throw new Stop(4, "カードを直せません: 追記すると本文が 20000 文字を越えます");
   if (r.status === 400 && r.data?.code === "400-no-depends") throw new Stop(4, "カードを直せません: --depends・--undepend に指したカードが見つかりません (ほかのプロジェクトのカードは 略号-番号 で指す。見えないプロジェクトのカードは指せません)");
   if (r.status === 400 && r.data?.code === "DEPENDS_CYCLE") throw new Stop(4, "カードを直せません: 依存が輪になります (自分自身か、このカードに依存しているカードは指せません)");
   if (r.status === 400 && r.data?.code === "400-acceptance-too-long") throw new Stop(4, "カードを直せません: 追記すると終わりの条件が 20000 文字を越えます");
   if (r.status === 400 && r.data?.code === "400-touches-too-long") throw new Stop(4, "カードを直せません: 足すと触る所が 2000 文字を越えます");
   if (r.status === 409 && r.data?.code === "409-started") throw new Stop(4, "カードを直せません: --acceptance (置き換え) は起票・対応待ちのカードだけです。--append-acceptance で足してください");
-  if (r.status === 409) throw new Stop(4, `カードを直せません: ${r.data?.code === "409-mirror" ? "手動版の写しのカードです (読むだけ)" : r.data?.code === "409-busy" ? "作業中・レビュー中などのカードは直せません (直せるのは起票・対応待ち・判断待ち・止まった)" : "ほかの操作が先に動かしました。cards --show で読み直してください"}`);
+  if (r.status === 409) throw new Stop(4, `カードを直せません: ${r.data?.code === "409-mirror" ? "手動版の写しのカードです (読むだけ)" : r.data?.code === "409-busy" ? "作業中・レビュー中などのカードは直せません (直せるのは起票・対応待ち・判断待ち・止まった。--review-model だけなら、レビューの回が開く前まで直せます)" : "ほかの操作が先に動かしました。cards --show で読み直してください"}`);
   throw noCard("カードを直せません", target, r) ?? refuse(r.status, "カードを直せません", r.data);
 }
 
