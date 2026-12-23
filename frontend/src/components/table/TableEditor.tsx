@@ -55,7 +55,9 @@ import { renumber } from "../../utils/listOrder";
 import { EditModeToolbar } from "../editing/EditModeToolbar";
 import { DiscardConfirmDialog, ForceReleaseConfirmDialog, ForcedOutChoiceDialog, AfterForceUnlockChoiceDialog } from "../editing/ConfirmDialogs";
 import { SaveConflictDialog } from "../editing/SaveConflictDialog";
-import { ResumeOrDiscardDialog } from "../editing/ResumeOrDiscardDialog";
+import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
+import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
+import { endEditingOrConfirm } from "../../utils/endEditing";
 import { EditSessionDropdown } from "../editing/EditSessionDropdown";
 import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
 import "../../styles/table.css";
@@ -80,7 +82,6 @@ import { HelpHint } from "../help/HelpHint";
 import { isInsideModal } from "../../utils/modalScope";
 import { asciiFieldProps } from "../../utils/fieldNormalize";
 import { LoadingBlock } from "../common/LoadingBlock";
-import { ownEditSessions } from "../../utils/editSessionHints";
 
 type TabId = "columns" | "constraints" | "indexes" | "triggers" | "comment" | "markers";
 
@@ -103,7 +104,6 @@ export function TableEditor() {
   const [allTables, setAllTables] = useState<Table[]>([]);
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
   const [showForceReleaseDialog, setShowForceReleaseDialog] = useState(false);
-  const [showResumeDialog, setShowResumeDialog] = useState(false);
   // #1298 I-6 (RFC #1284): id rename refactor 用 state
   const [showRenameDialog, setShowRenameDialog] = useState(false);
   // Phase M Codex SF-1 (#1298 round 8): wsId scoped key
@@ -132,7 +132,7 @@ export function TableEditor() {
     state: table, baseline,
     isDirty, isSaving, serverChanged,
     update, undo, redo, canUndo, canRedo, history, jumpTo,
-    postSave, handleReset, dismissServerBanner,
+    beginSave, postSave, hasUnsavedChanges, handleReset, dismissServerBanner,
     reload,
   } = useResourceEditor<Table>({
     tabType: "table",
@@ -198,6 +198,8 @@ export function TableEditor() {
       clearTimeout(draftUpdateTimer.current);
       draftUpdateTimer.current = null;
     }
+    // 保存する中身を覚える (応答までの間に打った変更を、保存済みと扱わない #1764)
+    beginSave();
     if (tableRef.current && editSession?.id) {
       await sendDraftUpdate(editSession.id, tableRef.current);
     }
@@ -205,7 +207,7 @@ export function TableEditor() {
     const { conflicted, failed } = await actions.save();
     if (conflicted || failed) return;
     await postSave();
-  }, [isReadonly, isSaving, actions, postSave, editSession]);
+  }, [isReadonly, isSaving, actions, postSave, editSession, beginSave]);
 
   const handleDiscard = useCallback(async () => {
     setShowDiscardDialog(false);
@@ -218,17 +220,6 @@ export function TableEditor() {
     await actions.forceReleaseOther();
   }, [actions]);
 
-  const handleResumeContinue = useCallback(async () => {
-    setShowResumeDialog(false);
-    await actions.startEditing();
-  }, [actions]);
-
-  const handleResumeDiscard = useCallback(async () => {
-    setShowResumeDialog(false);
-    await actions.discard();
-    await reload();
-  }, [actions, reload]);
-
   useSaveShortcut(() => {
     if (isDirty && !isSaving && !isReadonly) handleSave();
   });
@@ -239,36 +230,17 @@ export function TableEditor() {
     setTabDirty(tabId, isDirty);
   }, [tableId, isDirty]);
 
-  useEffect(() => {
-    if (!tableId || sessionLoading) return;
-    if (mode.kind !== "readonly") return;
-    let cancelled = false;
-    (async () => {
-      // workspace context が未確立の場合 WorkspaceUnsetError が返ることがあるため最大 25 回 retry する (200ms × 25 = 5s)
-      for (let attempt = 0; attempt < 25 && !cancelled; attempt++) {
-        try {
-          const res = await mcpBridge.request("editSession.list", { resourceType: "table", resourceId: tableId }) as { sessions: Array<{ state?: string; participants?: Record<string, unknown> }> } | null;
-          if (cancelled) return;
-          // #980-A: 自分が participant として参加していた Active session のみ対象。
-          // 他人の Active session で自分が unparticipated の場合は ResumeOrDiscardDialog を出さない。
-          const mySessionId = mcpBridge.getSessionId();
-          // 「前回の編集の続き」になる自分のセッション (見ているだけのものは除く。破棄と同じ判断 #1762)
-          const hasMyActiveSession = ownEditSessions(res?.sessions ?? [], mySessionId).length > 0;
-          if (hasMyActiveSession) setShowResumeDialog(true);
-          return;
-        } catch (err) {
-          if (cancelled) return;
-          const msg = String((err as Error)?.message ?? err);
-          if (!msg.includes("WorkspaceUnset") && !msg.includes("workspace not")) {
-            reportFailure(err, "編集中の続きの確認");
-            return;
-          }
-          await new Promise(r => setTimeout(r, 200));
-        }
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [tableId, sessionLoading, mode.kind]);
+  // 前回の編集の続き: 中身が原本と同じなら何も出さず、違えば帯で出す (#1764)
+  const resume = useLeftoverDraft({
+    resourceType: "table",
+    resourceId: tableId,
+    enabled: !!table && !sessionLoading && mode.kind === "readonly",
+    draftKind: "table",
+    getOriginal: () => baseline,
+    startEditing: actions.startEditing,
+    attach,
+    reset: handleReset,
+  });
 
   const markerCounts = useMemo(() => unresolvedCountByPath(table?.authoring?.markers), [table?.authoring?.markers]);
 
@@ -298,7 +270,7 @@ export function TableEditor() {
         mode={mode}
         onStartEditing={actions.startEditing}
         onSave={handleSave}
-        onDiscardClick={() => setShowDiscardDialog(true)}
+        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
         onForceReleaseClick={() => setShowForceReleaseDialog(true)}
         saving={isSaving}
         dirty={isDirty}
@@ -319,12 +291,8 @@ export function TableEditor() {
         />
       )}
 
-      {showResumeDialog && (
-        <ResumeOrDiscardDialog
-          onResume={handleResumeContinue}
-          onDiscard={handleResumeDiscard}
-          onCancel={() => setShowResumeDialog(false)}
-        />
+      {resume.leftover && (
+        <ResumeDraftBanner leftover={resume.leftover} onContinue={resume.onContinue} onDiscard={resume.onDiscard} />
       )}
 
       {showDiscardDialog && (

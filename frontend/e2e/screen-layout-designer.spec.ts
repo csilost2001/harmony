@@ -157,8 +157,7 @@ test.describe("業務部品デザイナ", () => {
       ns.flatMap((n) => [n, ...flat((n.children as Array<Record<string, unknown>> | undefined) ?? [])]);
     const hit = (ns: Array<Record<string, unknown>>) => flat(ns).find((n) => n.itemRef === "trackingNumber");
     expect(hit(s.layout!.nodes)).toMatchObject({ type: "field", itemRef: "trackingNumber" });
-    await page.getByTestId("edit-mode-discard").click();
-    await page.getByTestId("discard-confirm").click();
+    await page.getByTestId("edit-mode-discard").click(); // 保存済み (変更なし) の「編集を終える」は確認なしに閲覧へ戻る (#1764)
   });
 
   test("旧デザインから自動変換して保存する @regression", async ({ page }) => {
@@ -182,8 +181,7 @@ test.describe("業務部品デザイナ", () => {
     await expect(page.getByTestId("layout-item-editor")).toBeVisible();
     await page.getByTestId("layout-item-non-visual").check();
     await save(page, "shipment-dispatch", (s) => s.items.some((i) => i.id === "timeSlot" && i.nonVisual === true));
-    await page.getByTestId("edit-mode-discard").click();
-    await page.getByTestId("discard-confirm").click();
+    await page.getByTestId("edit-mode-discard").click(); // 保存済み (変更なし) の「編集を終える」は確認なしに閲覧へ戻る (#1764)
   });
 
   test("テーブル列から入力項目を作る (型・桁・必須を引き継ぐ) @regression", async ({ page }) => {

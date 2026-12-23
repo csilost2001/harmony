@@ -128,9 +128,8 @@ test.describe("業務フロー", () => {
     await openBrowserSessionWorkspace(ws.workspacePath);
     await openEditor(page, "order-to-shipment", true);
     await expect(sendBrowserRequest("renameEntityId", { entityType: "screen", oldId: "product-search", newId: "product-search-x" })).rejects.toThrow(/order-to-shipment/);
-    // 編集を破棄すれば、改名できる
+    // 編集を終えれば、改名できる (保存済み (変更なし) の「編集を終える」は確認なしに閲覧へ戻る (#1764))
     await page.getByTestId("edit-mode-discard").click();
-    await page.getByTestId("discard-confirm").click();
     await expect(page.getByTestId("edit-mode-state")).toContainText("閲覧中");
     await sendBrowserRequest("renameEntityId", { entityType: "screen", oldId: "product-search", newId: "product-search-x" });
     await expect.poll(async () => (await readFlow("order-to-shipment")).steps.find((s: { id: string }) => s.id === "search").screenRef).toBe("product-search-x");

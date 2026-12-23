@@ -481,10 +481,33 @@ export class EditSessionService {
       const savedAfterMyBase = (other: EditSession): boolean => lastSavedMs(other) >= myLooseBaseMs && lastSavedMs(other) > myRebasedMs;
       const sameBrowserScreenPair = (other: EditSession): boolean =>
         targetSession?.resourceType === "screen-item" && other.participants.has(sessionId);
-      const conflicting = allSessions.find(
-        (s) => s.id !== editSessionId && s.state === "Active" && s.saveHistory.length > 0
-          && (sameBrowserScreenPair(s) ? savedAfterMyBase(s) : true),
-      );
+      // 自分 (同じタブ) の前の回 (#1764): 保存して、編集を終えずにタブを閉じた・読み込み直した、などで Active のまま残った、
+      // 自分が編集者のセッション。その後に保存していない変更が無く、しかも今の原本が、この回が読んだ版 (元の版) と同じなら、
+      // その保存はもう読み込んである (取り込み済み) ので、衝突ではない。「同じ人」は名前でなく、参加者 (タブごとの ID) で見分ける。
+      // 処理フロー・汎用定義・ER 図などは、今の確認を残す (ownPreviousRoundTypes の外)
+      let currentVersionCache: Promise<string | null | undefined> | null = null;
+      const currentVersion = (): Promise<string | null | undefined> => {
+        if (!currentVersionCache) currentVersionCache = this._currentVersion(sessionId, targetSession);
+        return currentVersionCache;
+      };
+      const ownPreviousRoundIncluded = async (other: EditSession): Promise<boolean> => {
+        if (!targetSession || !OWN_PREVIOUS_ROUND_TYPES.has(targetSession.resourceType)) return false;
+        if (other.participants.get(sessionId)?.role !== "Edit") return false;
+        if (hasUnsavedChangesInSession(other)) return false;
+        await this.baseCaptures.get(targetSession.id);
+        const base = targetSession.baseFileVersion;
+        if (base === undefined) return false;
+        const cur = await currentVersion();
+        return cur !== undefined && cur === base;
+      };
+      let conflicting: EditSession | undefined;
+      for (const s of allSessions) {
+        if (s.id === editSessionId || s.state !== "Active" || s.saveHistory.length === 0) continue;
+        if (sameBrowserScreenPair(s) && !savedAfterMyBase(s)) continue;
+        if (await ownPreviousRoundIncluded(s)) continue;
+        conflicting = s;
+        break;
+      }
       if (conflicting) {
         const lastSave = conflicting.saveHistory[conflicting.saveHistory.length - 1];
         const otherParticipants = Array.from(conflicting.participants.values());
@@ -597,6 +620,22 @@ export class EditSessionService {
     return warnings.length > 0 ? { ok: true, saveEvent, warnings: [REGISTRY_WARNING, ...warnings] } : { ok: true, saveEvent };
   }
 
+  /** 今の原本の版 (画面フローは書き戻す部分の写しの版)。読めなければ undefined */
+  private async _currentVersion(sessionId: string, session: EditSession | null | undefined): Promise<string | null | undefined> {
+    if (!session || !isVersionedResourceType(session.resourceType)) return undefined;
+    let root: string;
+    try { root = resolveRoot(sessionId); } catch { return undefined; }
+    try {
+      if (session.resourceType === "flow") {
+        const p = await readFlowProjection(root);
+        return p ? flowProjectionVersion(p) : undefined;
+      }
+      return await readResourceFileVersion(root, session.resourceType, session.resourceId);
+    } catch {
+      return undefined;
+    }
+  }
+
   /**
    * 編集セッションを通らない書き込みがあったか (#1775)。あれば衝突の相手 (kind: "external") を返す。
    * 版が分からない (古いセッション・調べない種類) ときは調べない (null)
@@ -665,7 +704,16 @@ export class EditSessionService {
     const sessions = filter?.resourceType && filter?.resourceId
       ? store.listByResource(filter.resourceType, filter.resourceId)
       : store.listAll();
-    return { sessions: sessions.map(serializeEditSession) };
+    // 参加者が今つながっているか (#1764)。画面は、同じブラウザの別のタブがその設計を編集中かを見分けるのに使う
+    // (ブラウザの下書きの欄はタブで共有なので、その間は下書きを自分の続きとして出さず、捨てない)
+    const connected = new Set(workspaceContextManager.listClientIds());
+    return {
+      sessions: sessions.map((s) => {
+        const out = serializeEditSession(s) as { participants: Record<string, object> };
+        for (const [id, p] of Object.entries(out.participants)) out.participants[id] = { ...p, connected: connected.has(id) };
+        return out;
+      }),
+    };
   }
 
   /** spec §13.3: 現在の payload + sequence を取得 (broadcast 待ちなし) */
@@ -811,6 +859,16 @@ function serializeEditSession(session: EditSession): unknown {
 
 /** 一覧の要約が書けなかったときの、保存の結果に添える知らせ (#1775) */
 export const REGISTRY_WARNING = "一覧の要約を更新できませんでした (設計の内容は保存しました。次の保存で直します)";
+
+/**
+ * 自分 (同じタブ) の前の回の保存を、取り込み済みとみなしてよい種類 (#1764, spec edit-session-protocol §9.3)。
+ * 画面が変更のたびにサーバの下書きへ送り、保存していない変更の有無をサーバの番号で正しく見られるもの。
+ * 処理フロー (右の欄の変更が保存の直前まで届かない)・汎用定義 (同じ)・ER 図 (変更の通知を購読しない)・
+ * 拡張 (画面が変更の有無を持たない) は、今の確認を残す
+ */
+export const OWN_PREVIOUS_ROUND_TYPES: ReadonlySet<EditSessionResourceType> = new Set<EditSessionResourceType>([
+  "table", "view", "view-definition", "sequence", "page-layout", "screen-item", "business-flow", "report", "convention", "flow",
+]);
 
 function versionKey(wsId: string, resourceType: string, resourceId: string): string {
   return `${wsId}\0${resourceType}\0${resourceId}`;

@@ -211,3 +211,8 @@
 
 /* 閲覧中の案内 (ISSUE #1528 b): 入力・追加などが押せない理由を、見える形で出す */
 .edit-mode-hint { font-size: 0.8rem; color: var(--hm-fg-muted); margin-left: 4px; }
+
+/* 前回の編集の続きの帯 (#1764)。窓でなく、編集の帯の上に 1 行で出す */
+.edit-resume-banner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 14px; background: var(--hm-surface-2); border-bottom: 1px solid var(--hm-border); color: var(--hm-fg); font-size: calc(13px * var(--hm-font-scale)); }
+.edit-resume-banner__text { flex: 1 1 auto; min-width: 0; }
+.edit-resume-banner__note { margin-left: 6px; color: var(--hm-fg-muted); }

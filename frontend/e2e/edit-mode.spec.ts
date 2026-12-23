@@ -170,6 +170,9 @@ test.describe("編集モード UI — TableEditor", { tag: ["@regression"] }, ()
     await ws.gotoActive(page, `/table/edit/${TABLE_NORM}`);
     if (!await startEditOrSkip(page)) return;
     await expect(page.getByTestId("edit-mode-discard")).toBeVisible({ timeout: 5000 });
+    // 破棄の確認は、保存していない変更があるときに出る (#1764)。変更を 1 つ作ってから破棄する
+    await page.getByRole("button", { name: /カラム追加/ }).click();
+    await expect(page.getByTestId("edit-mode-save")).toBeEnabled({ timeout: 5000 });
     await page.getByTestId("edit-mode-discard").click();
     await expect(page.getByTestId("discard-confirm")).toBeVisible({ timeout: 3000 });
     await page.getByTestId("discard-confirm").click();

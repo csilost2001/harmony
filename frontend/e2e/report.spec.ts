@@ -170,8 +170,7 @@ test.describe("帳票", () => {
     await openBrowserSessionWorkspace(ws.workspacePath);
     await openEditor(page, "delivery-note", true);
     await expect(sendBrowserRequest("renameEntityId", { entityType: "screen", oldId: "order-complete", newId: "order-complete-y" })).rejects.toThrow(/delivery-note/);
-    await page.getByTestId("edit-mode-discard").click();
-    await page.getByTestId("discard-confirm").click();
+    await page.getByTestId("edit-mode-discard").click(); // 保存済み (変更なし) の「編集を終える」は確認なしに閲覧へ戻る (#1764)
     await expect(page.getByTestId("edit-mode-state")).toContainText("閲覧中");
     await sendBrowserRequest("renameEntityId", { entityType: "screen", oldId: "order-complete", newId: "order-complete-y" });
     await expect.poll(async () => (await read("delivery-note")).trigger.screenRef).toBe("order-complete-y");

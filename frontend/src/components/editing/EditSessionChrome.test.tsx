@@ -7,9 +7,9 @@ import { EditSessionChrome, type EditSessionChromeProps } from "./EditSessionChr
 
 const base = (): EditSessionChromeProps => ({
   mode: { kind: "editing" }, saving: false, dirty: true, serverChanged: false, saveError: null,
-  onDismissSaveError: vi.fn(), saveConflict: null, showDiscard: false, showForceRelease: false, showResume: false, lockedByOther: null,
+  onDismissSaveError: vi.fn(), saveConflict: null, showDiscard: false, showForceRelease: false, resumeLeftover: null, lockedByOther: null,
   onStartEditing: vi.fn(), onSave: vi.fn(), onDiscardClick: vi.fn(), onForceReleaseClick: vi.fn(), onReloadServer: vi.fn(), onDismissServerBanner: vi.fn(),
-  onForcedOutChoice: vi.fn(), onAfterForceUnlockChoice: vi.fn(), onResume: vi.fn(), onResumeDiscard: vi.fn(), onResumeCancel: vi.fn(),
+  onForcedOutChoice: vi.fn(), onAfterForceUnlockChoice: vi.fn(), onResume: vi.fn(), onResumeDiscard: vi.fn(),
   onDiscardConfirm: vi.fn(), onDiscardCancel: vi.fn(), onForceReleaseConfirm: vi.fn(), onForceReleaseCancel: vi.fn(),
   onSaveConflictOverwrite: vi.fn(), onSaveConflictCancel: vi.fn(),
 });

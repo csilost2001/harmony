@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useUndoableState, type UndoHistoryView } from "./useUndoableState";
 import { useUndoKeyboard } from "./useUndoKeyboard";
-import { saveDraft, loadDraft, clearDraft, hasDraft } from "../utils/draftStorage";
+import { saveTabDraft, loadTabDraft, clearTabDraft, hasTabDraft } from "../utils/draftStorage";
 import { onApplyVersion } from "../utils/applyVersionBus";
 import { acknowledgeServerMtime, hasServerBeenUpdated, type MtimeKind } from "../utils/serverMtime";
 import { setDirty as setTabDirty, makeTabId, type TabType } from "../store/tabStore";
@@ -10,6 +10,13 @@ import type { DraftResourceType } from "../types/draft";
 import { isRenameInProgressByTabType } from "../utils/renameInProgress";
 import { registerChangeSource } from "../utils/changeSource";
 import { reportFailure } from "../utils/failureToast";
+
+// 下書きは、このタブのもの (共有の欄が別のタブで編集中のものなら、書き換えず消さない #1764。utils/draftStorage.ts)
+const tab = (): string => (mcpBridge as { getSessionId?: () => string }).getSessionId?.() ?? "";
+const saveDraft = <V,>(k: string, i: string, v: V) => saveTabDraft(k, i, tab(), v);
+const loadDraft = <V,>(k: string, i: string): V | null => loadTabDraft<V>(k, i, tab());
+const clearDraft = (k: string, i: string) => clearTabDraft(k, i, tab());
+const hasDraft = (k: string, i: string) => hasTabDraft(k, i, tab());
 
 export interface UseResourceEditorOptions<T> {
   /** tabStore で使うタブ種別 */
@@ -87,12 +94,24 @@ export interface UseResourceEditorResult<T> {
   /** 保存実行（clean 化 + mtime ack）*/
   handleSave: () => Promise<void>;
   /**
+   * 保存を始める直前 (下書きをサーバへ送る直前) に呼び、そのときの中身を「保存する中身」として覚えて返す (#1764)。
+   * postSave は、この中身と今の中身が同じときだけ「保存済み」にする (保存を押してから応答までの間に打った変更を、
+   * 保存済みと扱って下書きごと消さない)
+   */
+  beginSave: () => T | null;
+  /**
    * P1-B fix (#908): conflict check 後の後処理のみ実行（ファイル書き込みなし）。
    * editSession.save がファイル書き込みを担う場合に使う。
-   * markClean() + acknowledgeServerMtime() + setServerChanged(false) + setIsSaving 管理を行う。
-   * 呼び出し側は事前に editSession.update (debounce flush) と actions.save() (conflict check) を完了させること。
+   * 保存した中身 (省略時は beginSave で覚えた中身。どちらも無ければ今の中身) を元にし、今の中身が同じなら clean 化 (下書きを消す)、違えば変更ありのまま残す (#1764)。
+   * acknowledgeServerMtime() + setServerChanged(false) + setIsSaving 管理も行う。
+   * 呼び出し側は事前に beginSave()・editSession.update (debounce flush)・actions.save() (conflict check) を完了させること。
    */
-  postSave: () => Promise<void>;
+  postSave: (saved?: T | null) => Promise<void>;
+  /**
+   * いま保存していない変更があるか (押した瞬間の判断用。state の描き直しを待たない #1764)。
+   * 変更ありの印か、このブラウザの下書きがあれば true
+   */
+  hasUnsavedChanges: () => boolean;
   /** リセット実行（draft 破棄 + backend 再ロード + undo クリア）*/
   handleReset: () => Promise<void>;
   /** バナーのみ閉じる（state は変えない）*/
@@ -197,15 +216,47 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
     };
   });
 
-  const markClean = useCallback(() => {
+  /**
+   * 保存できたあと (#1764): 保存した中身を元にする。今の中身が保存した中身と同じときだけ「保存済み」にして下書きを消す。
+   * 違う (保存を押してから応答までの間に打った) ときは、保存済みと扱わず、今の中身を下書きに残して変更ありのままにする。
+   * 下書きを消すのは、下書きが保存した中身と同じとき (または無いとき) だけ (同じブラウザの別のタブが、同じ下書きの欄に
+   * 書いた別の変更を消さない)。saved が分からない (null) ときは、保存済みと扱わない
+   */
+  const markSaved = useCallback((saved: T | null) => {
     if (!id) return;
-    baselineRef.current = stateRef.current == null ? null : structuredClone(stateRef.current);
+    const current = stateRef.current;
+    if (saved == null) {
+      if (current != null) saveDraft(draftKind, id, current);
+      markDirty();
+      return;
+    }
+    baselineRef.current = structuredClone(saved);
     setBaseline(baselineRef.current);
-    clearDraft(draftKind, id);
+    const savedJson = JSON.stringify(saved);
+    if (current != null && JSON.stringify(current) !== savedJson) {
+      saveDraft(draftKind, id, current);
+      markDirty();
+      return;
+    }
+    const draft = loadDraft<T>(draftKind, id);
+    if (draft == null || JSON.stringify(draft) === savedJson) clearDraft(draftKind, id);
     setIsDirty(false);
     isDirtyRef.current = false;
     setTabDirty(makeTabId(tabType, id), false);
-  }, [id, draftKind, tabType]);
+  }, [id, draftKind, tabType, markDirty]);
+
+  // beginSave で覚えた「保存する中身」
+  const pendingSaveRef = useRef<{ value: T | null } | null>(null);
+  const beginSave = useCallback((): T | null => {
+    const snap = stateRef.current == null ? null : structuredClone(stateRef.current);
+    pendingSaveRef.current = { value: snap };
+    return snap;
+  }, []);
+
+  const hasUnsavedChanges = useCallback((): boolean => {
+    if (!id) return false;
+    return isDirtyRef.current || hasDraft(draftKind, id);
+  }, [id, draftKind]);
 
   const update = useCallback((fn: (draft: T) => void) => {
     if (!id) return;
@@ -278,14 +329,15 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
     if (!state || !id) return;
     setIsSaving(true);
     try {
+      const saved = structuredClone(state);
       await save(state);
-      markClean();
+      markSaved(saved);
       await acknowledgeServerMtime(mtimeKind, id);
       setServerChanged(false);
     } finally {
       setIsSaving(false);
     }
-  }, [state, id, save, markClean, mtimeKind]);
+  }, [state, id, save, markSaved, mtimeKind]);
 
   /**
    * P1-B fix (#908): ファイル書き込みなしで後処理のみ実行。
@@ -295,17 +347,23 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
    * - setServerChanged(false): サーバ変更バナーを閉じる
    * - isSaving の管理: setIsSaving(true/false) でラップ
    */
-  const postSave = useCallback(async () => {
+  const postSave = useCallback(async (saved?: T | null) => {
     if (!id) return;
     setIsSaving(true);
     try {
-      markClean();
+      // 保存した中身: 渡されたもの → beginSave で覚えたもの → (どちらも無い呼び出し元は、従来どおり) 今の中身。
+      // 保存の最中に打てる編集画面は、すべて beginSave を呼ぶ (#1764)
+      const value = saved !== undefined ? saved
+        : pendingSaveRef.current ? pendingSaveRef.current.value
+        : stateRef.current;
+      pendingSaveRef.current = null;
+      markSaved(value);
       await acknowledgeServerMtime(mtimeKind, id);
       setServerChanged(false);
     } finally {
       setIsSaving(false);
     }
-  }, [id, markClean, mtimeKind]);
+  }, [id, markSaved, mtimeKind]);
 
   const handleReset = useCallback(async () => {
     if (!id) return;
@@ -488,7 +546,9 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
     history,
     jumpTo,
     handleSave,
+    beginSave,
     postSave,
+    hasUnsavedChanges,
     handleReset,
     dismissServerBanner,
     reload,

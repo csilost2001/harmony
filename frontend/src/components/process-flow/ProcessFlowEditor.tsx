@@ -74,7 +74,7 @@ import { useRenameEntityUndoToast } from "../common/useRenameEntityUndoToast";
 import { handleRenameSuccess } from "../../utils/handleRenameSuccess";
 import { listProcessFlows } from "../../store/processFlowStore";
 import { EditModeToolbar } from "../editing/EditModeToolbar";
-import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
+import { setDirty as setTabDirty, makeTabId, getTabs } from "../../store/tabStore";
 import "../../styles/editMode.css";
 import "../../styles/processFlow.css";
 // Phase-3 (#1145) で抽出した internal 部品群
@@ -109,7 +109,10 @@ import { showToast } from "../../utils/toast";
 import { cloneStepsWithNewIds } from "../../utils/stepClone";
 import { StepOutlinePanel } from "./internal/StepOutlinePanel";
 import { FlowDiagramDialog } from "./internal/FlowDiagramDialog";
-import { ownEditSessions } from "../../utils/editSessionHints";
+import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
+import { migrateProcessFlow } from "../../utils/actionMigration";
+import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
+import { markLiveEditing, releaseLiveEditing } from "../../utils/editSessionHints";
 
 export function ProcessFlowEditor() {
   const { processFlowId } = useParams<{ processFlowId: string }>();
@@ -165,7 +168,6 @@ export function ProcessFlowEditor() {
 
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
   const [showForceReleaseDialog, setShowForceReleaseDialog] = useState(false);
-  const [showResumeDialog, setShowResumeDialog] = useState(false);
   const [showAiGenerateDialog, setShowAiGenerateDialog] = useState(false);
   const [showAiReviewDialog, setShowAiReviewDialog] = useState(false);
   // #1298 I-6 (RFC #1284): id rename refactor 用 state
@@ -226,7 +228,7 @@ export function ProcessFlowEditor() {
     updateSilent: updateGroupSilent,
     commit: commitGroup,
     undo, redo, canUndo, canRedo, history, jumpTo,
-    postSave: hookPostSave,
+    postSave: hookPostSave, beginSave, baseline,
     handleReset, dismissServerBanner,
   } = useResourceEditor<ProcessFlow>({
     tabType: "process-flow",
@@ -320,17 +322,6 @@ export function ProcessFlowEditor() {
     await editActions.forceReleaseOther();
   }, [editActions]);
 
-  const handleResumeContinue = useCallback(async () => {
-    setShowResumeDialog(false);
-    await editActions.startEditing();
-  }, [editActions]);
-
-  const handleResumeDiscard = useCallback(async () => {
-    setShowResumeDialog(false);
-    await editActions.discard();
-    await handleReset();
-  }, [editActions, handleReset]);
-
   // #1076 AI 依頼送信ハンドラ
   const handleAiSubmit = useCallback(async (prompt: string) => {
     if (!group || isReadonly) return;
@@ -370,6 +361,8 @@ export function ProcessFlowEditor() {
       clearTimeout(draftUpdateTimer.current);
       draftUpdateTimer.current = null;
     }
+    // 保存する中身を覚える (応答までの間に打った変更を、保存済みと扱わない #1764)
+    beginSave();
     if (groupRef.current && editSession?.id) {
       await sendDraftUpdate(editSession.id, groupRef.current);
     }
@@ -377,7 +370,7 @@ export function ProcessFlowEditor() {
     const { conflicted, failed } = await editActions.save();
     if (conflicted || failed) return;
     await hookPostSave();
-  }, [group, isReadonly, hookPostSave, tableDefs, conventions, extensions, genericDefNames, projectCatalogs, editActions, editSession]);
+  }, [group, isReadonly, hookPostSave, tableDefs, conventions, extensions, genericDefNames, projectCatalogs, editActions, editSession, beginSave]);
 
   // D&D: PointerSensor に移動距離閾値を設定（クリックとドラッグを区別）
   const sensors = useSensors(
@@ -407,37 +400,36 @@ export function ProcessFlowEditor() {
     setTabDirty(tabId, isDirty);
   }, [processFlowId, isDirty]);
 
+  // 編集中のまま、アプリのタブを閉じずにほかのタブへ移ったときは、このセッションを「このページで編集中」として覚える (#1764 の条件)。
+  // 右の欄などの、まだサーバにもブラウザの下書きにも届いていない変更が残りうるので、戻ったときの続きは中身で決めず、窓で聞く。
+  // 編集を終えた (破棄・終える)・タブを閉じた・読み込み直した (メモリが消える) あとは、中身で比べてよい
+  const unmountingRef = useRef(false);
+  useEffect(() => { unmountingRef.current = false; return () => { unmountingRef.current = true; }; }, []);
   useEffect(() => {
-    if (!processFlowId || sessionLoading) return;
-    if (mode.kind !== "readonly") return;
-    let cancelled = false;
-    (async () => {
-      // workspace context が未確立の場合 WorkspaceUnsetError が返ることがあるため最大 25 回 retry する (200ms × 25 = 5s)
-      for (let attempt = 0; attempt < 25 && !cancelled; attempt++) {
-        try {
-          const res = await mcpBridge.request("editSession.list", { resourceType: "process-flow", resourceId: processFlowId }) as { sessions: Array<{ state?: string; participants?: Record<string, unknown> }> } | null;
-          if (cancelled) return;
-          // #980-A: 自分が participant として参加していた Active session のみ対象。
-          // 他人の Active session で自分が unparticipated の場合は ResumeOrDiscardDialog を出さない
-          // (= 「未保存の自分の draft があります」というメッセージ意図と矛盾するため)。
-          const mySessionId = mcpBridge.getSessionId();
-          // 「前回の編集の続き」になる自分のセッション (見ているだけのものは除く。破棄と同じ判断 #1762)
-          const hasMyActiveSession = ownEditSessions(res?.sessions ?? [], mySessionId).length > 0;
-          if (hasMyActiveSession) setShowResumeDialog(true);
-          return;
-        } catch (err) {
-          if (cancelled) return;
-          const msg = String((err as Error)?.message ?? err);
-          if (!msg.includes("WorkspaceUnset") && !msg.includes("workspace not")) {
-            reportFailure(err, "編集中の続きの確認");
-            return;
-          }
-          await new Promise(r => setTimeout(r, 200));
-        }
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [processFlowId, sessionLoading, mode.kind]);
+    const sid = editSession?.id;
+    if (mode.kind !== "editing" || !sid || !processFlowId) return;
+    markLiveEditing(sid);
+    return () => {
+      const tabOpen = getTabs().some((t) => t.id === makeTabId("process-flow", processFlowId));
+      if (!unmountingRef.current || !tabOpen) releaseLiveEditing(sid);
+    };
+  }, [mode.kind, editSession?.id, processFlowId]);
+
+  // 前回の編集の続き (#1764): 中身 (サーバの下書き・このブラウザの下書き) が原本と同じなら、窓を出さずに片づける。
+  // 違うときは、今までどおり窓で聞く (処理フローは今の確認を残す。サーバの番号でなく中身で比べるので、右の欄の変更が
+  // サーバへ届いていなくても、このブラウザの下書きで違いが分かる)
+  const resume = useLeftoverDraft({
+    resourceType: "process-flow",
+    resourceId: processFlowId,
+    // 読み込みのときに足す既定値 (成熟度など) をそろえてから比べる (保存した中身と、読み込んだ原本の形が違うため)
+    normalize: (d) => migrateProcessFlow(d),
+    enabled: !!group && !sessionLoading && mode.kind === "readonly",
+    draftKind: "process-flow",
+    getOriginal: () => baseline,
+    startEditing: editActions.startEditing,
+    attach: editAttach,
+    reset: handleReset,
+  });
 
   const validationErrors = useMemo(
     () => group ? aggregateValidation(group, {
@@ -1009,11 +1001,12 @@ export function ProcessFlowEditor() {
         ownerLabel={lockedByOther?.ownerSessionId}
       />
 
+      {resume.leftover?.heldOnly && <ResumeDraftBanner leftover={resume.leftover} onContinue={resume.onContinue} onDiscard={resume.onDiscard} />}
       <ProcessFlowDialogs
         group={group}
         mode={mode}
         lockedByOther={lockedByOther}
-        showResumeDialog={showResumeDialog}
+        showResumeDialog={!!resume.leftover && !resume.leftover.heldOnly}
         showDiscardDialog={showDiscardDialog}
         showForceReleaseDialog={showForceReleaseDialog}
         showAiGenerateDialog={showAiGenerateDialog}
@@ -1021,9 +1014,9 @@ export function ProcessFlowEditor() {
         serverChanged={serverChanged}
         onForcedOutChoice={(choice) => editActions.handleForcedOut(choice as "continue" | "discard" | "adopt")}
         onAfterForceUnlockChoice={(choice) => editActions.handleAfterForceUnlock(choice as "continue" | "discard" | "adopt")}
-        onResumeContinue={handleResumeContinue}
-        onResumeDiscard={handleResumeDiscard}
-        onCancelResume={() => setShowResumeDialog(false)}
+        onResumeContinue={() => { void resume.onContinue(); }}
+        onResumeDiscard={() => { void resume.onDiscard(); }}
+        onCancelResume={resume.dismiss}
         onDiscardConfirm={handleDiscard}
         onDiscardCancel={() => setShowDiscardDialog(false)}
         onForceReleaseConfirm={handleForceRelease}

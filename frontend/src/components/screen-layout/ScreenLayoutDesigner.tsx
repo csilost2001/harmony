@@ -42,7 +42,9 @@ import { EditModeToolbar } from "../editing/EditModeToolbar";
 import { EditSessionDropdown } from "../editing/EditSessionDropdown";
 import { DiscardConfirmDialog, ForceReleaseConfirmDialog, ForcedOutChoiceDialog, AfterForceUnlockChoiceDialog } from "../editing/ConfirmDialogs";
 import { SaveConflictDialog } from "../editing/SaveConflictDialog";
-import { ResumeOrDiscardDialog } from "../editing/ResumeOrDiscardDialog";
+import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
+import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
+import { endEditingOrConfirm } from "../../utils/endEditing";
 import { htmlToSimple } from "../../screen-layout/domToSimple";
 import { LayoutCanvas } from "./LayoutCanvas";
 import { LayoutPalette } from "./LayoutPalette";
@@ -68,8 +70,6 @@ import { firstChildId, neighborId, parentId } from "./layoutKeyboard";
 import { showToast } from "../../utils/toast";
 import { HelpHint } from "../help/HelpHint";
 import { LoadingBlock } from "../common/LoadingBlock";
-import { resumeChoice } from "../../utils/editSessionHints";
-import { hasDraft } from "../../utils/draftStorage";
 
 const VIEWPORTS: Array<{ key: string; label: string; icon: string; width: number }> = [
   { key: "pc", label: "PC", icon: "bi-display", width: 1200 },
@@ -124,9 +124,9 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
   });
 
   const {
-    state: doc, isDirty, isSaving, serverChanged,
+    state: doc, baseline, isDirty, isSaving, serverChanged,
     update, updateSilent, commit, undo, redo, canUndo, canRedo, history, jumpTo,
-    postSave, handleReset, dismissServerBanner, reload,
+    beginSave, postSave, hasUnsavedChanges, handleReset, dismissServerBanner, reload,
   } = useResourceEditor<ScreenItemsDocument>({
     tabType: "design",
     mtimeKind: "screenEntity",
@@ -319,20 +319,26 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
   // ── 保存 / 破棄 ───────────────────────────────────────────────────────
   const [showDiscard, setShowDiscard] = useState(false);
   const [showForceRelease, setShowForceRelease] = useState(false);
-  const [showResume, setShowResume] = useState(false);
-  /** 窓の「破棄」を出してよいか (どのページで作ったか分からない下書きだけのときは「続ける」だけ #1762) */
-  const [resumeCanDiscard, setResumeCanDiscard] = useState(true);
+
+  /** 編集を終える (破棄): このページのセッションを閉じ、原本を読み直す */
+  const endEditing = useCallback(async () => {
+    setShowDiscard(false);
+    await actions.discard();
+    await reload();
+  }, [actions, reload]);
 
   const handleSave = useCallback(async () => {
     if (!editable || isSaving) return;
     if (draftTimer.current) { clearTimeout(draftTimer.current); draftTimer.current = null; }
+    // 保存する中身を覚える (応答までの間に打った変更を、保存済みと扱わない #1764)
+    beginSave();
     if (editSession?.id && docRef.current) {
       await sendDraftUpdate(editSession.id, docRef.current);
     }
     const { conflicted, failed } = await actions.save();
     if (conflicted || failed) return;
     await postSave();
-  }, [editable, isSaving, editSession, actions, postSave]);
+  }, [editable, isSaving, editSession, actions, postSave, beginSave]);
   useSaveShortcut(() => { runReporting(handleSave, "画面デザイナの保存"); }, isActive && editable);
 
   useEffect(() => {
@@ -351,22 +357,20 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
     actions.startEditing().catch((err) => reportFailure(err, "画面デザイナの編集開始"));
   }, [sessionLoading, mode.kind, screenId, actions]);
 
-  useEffect(() => {
-    if (sessionLoading || mode.kind !== "readonly") return;
-    // 作った直後 (上の合図で編集を始めたところ) は、続きの確認を出さない
-    if (autoEditRef.current === screenId) return;
-    let cancelled = false;
-    (async () => {
-      const res = await mcpBridge.request("editSession.list", { resourceType: "screen-item", resourceId: screenId }) as { sessions: Array<{ state?: string; participants?: Record<string, unknown> }> } | null;
-      if (cancelled) return;
-      const mine = mcpBridge.getSessionId();
-      // 続きの確認は、自分のセッションに保存していない変更が残っているとき (サーバへ届いていない編集は、このブラウザの下書きで見る)。保存したまま残っている別のページ (項目定義) のセッションは、続きではない (ISSUE #1528)
-      const draft = hasDraft("screen-layout", screenId);
-      const choice = resumeChoice(res?.sessions ?? [], mine, "screen-layout");
-      if (choice.show || draft) { setResumeCanDiscard(choice.canDiscard || draft); setShowResume(true); }
-    })().catch((err) => reportFailure(err, "編集セッションの確認"));
-    return () => { cancelled = true; };
-  }, [sessionLoading, mode.kind, screenId]);
+  // 前回の編集の続き: 中身が原本と同じなら何も出さず、違えば帯で出す (#1764)。このページで作ったセッションだけを見る (#1762)。
+  // 作った直後 (上の合図で編集を始めたところ) は、判断しない
+  const resume = useLeftoverDraft({
+    resourceType: "screen-item",
+    resourceId: screenId,
+    origin: "screen-layout",
+    enabled: !!doc && !sessionLoading && mode.kind === "readonly",
+    skip: () => autoEditRef.current === screenId,
+    draftKind: "screen-layout",
+    getOriginal: () => baseline,
+    startEditing: actions.startEditing,
+    attach,
+    reset: handleReset,
+  });
 
   // ── キーボード ─────────────────────────────────────────────────────────
   useEffect(() => {
@@ -547,7 +551,7 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
         mode={mode}
         onStartEditing={actions.startEditing}
         onSave={() => { runReporting(handleSave, "画面デザイナの保存"); }}
-        onDiscardClick={() => setShowDiscard(true)}
+        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: endEditing, confirm: () => setShowDiscard(true) }); }}
         onForceReleaseClick={() => setShowForceRelease(true)}
         saving={isSaving}
         dirty={isDirty}
@@ -555,8 +559,8 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
       />
       {mode.kind === "force-released-pending" && <ForcedOutChoiceDialog previousDraftExists={mode.previousDraftExists} onChoice={(c) => actions.handleForcedOut(c)} />}
       {mode.kind === "after-force-unlock" && <AfterForceUnlockChoiceDialog previousOwner={mode.previousOwner} onChoice={(c) => actions.handleAfterForceUnlock(c)} />}
-      {showResume && <ResumeOrDiscardDialog onResume={async () => { setShowResume(false); await actions.startEditing(); }} onDiscard={async () => { setShowResume(false); await actions.discard(); await reload(); }} onCancel={() => setShowResume(false)} canDiscard={resumeCanDiscard} />}
-      {showDiscard && <DiscardConfirmDialog onConfirm={async () => { setShowDiscard(false); await actions.discard(); await reload(); }} onCancel={() => setShowDiscard(false)} />}
+      {resume.leftover && <ResumeDraftBanner leftover={resume.leftover} onContinue={resume.onContinue} onDiscard={resume.onDiscard} />}
+      {showDiscard && <DiscardConfirmDialog onConfirm={() => { void endEditing(); }} onCancel={() => setShowDiscard(false)} />}
       {showForceRelease && lockedByOther && <ForceReleaseConfirmDialog ownerSessionId={lockedByOther.ownerSessionId} onConfirm={async () => { setShowForceRelease(false); await actions.forceReleaseOther(); }} onCancel={() => setShowForceRelease(false)} />}
       {saveConflict && (
         <SaveConflictDialog

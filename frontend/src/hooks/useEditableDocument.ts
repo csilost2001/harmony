@@ -19,6 +19,8 @@ import type { DraftResourceType } from "../types/draft";
 import type { EditSessionChromeProps } from "../components/editing/EditSessionChrome";
 import { reportFailure, runReporting } from "../utils/failureToast";
 import { useResyncDraftOnReconnect } from "./useResyncDraftOnReconnect";
+import { useLeftoverDraft } from "./useLeftoverDraft";
+import { endEditingOrConfirm } from "../utils/endEditing";
 
 export interface UseEditableDocumentOptions<T> {
   resourceType: DraftResourceType;
@@ -110,6 +112,8 @@ export function useEditableDocument<T extends object>(opts: UseEditableDocumentO
   const save = useCallback(async () => {
     if (!editable || isSaving) return;
     if (draftTimer.current) { clearTimeout(draftTimer.current); draftTimer.current = null; }
+    // 保存する中身を覚える (応答までの間に打った変更を、保存済みと扱わない #1764)
+    editor.beginSave();
     if (editSession?.id && docRef.current) {
       await sendDraftUpdate(editSession.id, docRef.current);
     }
@@ -120,37 +124,30 @@ export function useEditableDocument<T extends object>(opts: UseEditableDocumentO
     if (failed) { setSaveError(`${saveFailureText(error ?? "")} もう一度保存してください`); return; }
     if (conflicted) return;
     await postSave();
-  }, [editable, isSaving, editSession, actions, postSave]);
+  }, [editable, isSaving, editSession, actions, postSave, editor]);
   useSaveShortcut(() => { save().catch((err) => reportFailure(err, "保存")); }, editable);
 
   // ── 破棄・再開・強制解除のダイアログ ──
   const [showDiscard, setShowDiscard] = useState(false);
   const [showForceRelease, setShowForceRelease] = useState(false);
-  const [showResume, setShowResume] = useState(false);
+  /** 編集を終える (破棄): セッションを閉じ、下書きを捨てて原本を読み直す */
+  const endEditing = useCallback(async () => {
+    setShowDiscard(false);
+    await actions.discard();
+    await handleReset();
+  }, [actions, handleReset]);
 
-  // 他のセッションの自分が参加している下書きが残っていれば、再開か破棄かを尋ねる
-  useEffect(() => {
-    if (!id || sessionLoading || mode.kind !== "readonly") return;
-    let cancelled = false;
-    (async () => {
-      // ワークスペースの準備前は失敗することがあるため、少し待って数回試す
-      for (let attempt = 0; attempt < 25 && !cancelled; attempt++) {
-        try {
-          const res = await mcpBridge.request("editSession.list", { resourceType, resourceId: id }) as { sessions: Array<{ state?: string; participants?: Record<string, unknown> }> } | null;
-          if (cancelled) return;
-          const mine = mcpBridge.getSessionId();
-          if ((res?.sessions ?? []).some((s) => s.state === "Active" && !!s.participants?.[mine])) setShowResume(true);
-          return;
-        } catch (err) {
-          if (cancelled) return;
-          const msg = String((err as Error)?.message ?? err);
-          if (!msg.includes("WorkspaceUnset") && !msg.includes("workspace not")) { console.error(err); return; }
-          await new Promise((r) => setTimeout(r, 200));
-        }
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [id, resourceType, sessionLoading, mode.kind]);
+  // 前回の編集の続き: 中身が原本と同じなら何も出さず、違えば帯で出す (#1764)。見ているだけのセッションは見ない (#1762)
+  const resume = useLeftoverDraft({
+    resourceType,
+    resourceId: id,
+    enabled: !!doc && !sessionLoading && mode.kind === "readonly",
+    draftKind: opts.draftKind,
+    getOriginal: () => editor.baseline,
+    startEditing: actions.startEditing,
+    attach,
+    reset: handleReset,
+  });
 
   // 一覧の「作成して編集」「複製して編集」から来たときは、自動で編集を始める
   const autoEditFired = useRef(false);
@@ -180,27 +177,27 @@ export function useEditableDocument<T extends object>(opts: UseEditableDocumentO
     saveError,
     onDismissSaveError: () => setSaveError(null),
     saveConflict,
-    showDiscard, showForceRelease, showResume,
+    showDiscard, showForceRelease,
+    resumeLeftover: resume.leftover,
     lockedByOther: lockedByOther ? { ownerSessionId: lockedByOther.ownerSessionId } : null,
     onStartEditing: actions.startEditing,
     onSave: () => { runReporting(save, "編集中の設計の保存"); },
-    onDiscardClick: () => setShowDiscard(true),
+    onDiscardClick: () => { void endEditingOrConfirm({ hasUnsavedChanges: editor.hasUnsavedChanges, isSaving: () => isSaving, end: endEditing, confirm: () => setShowDiscard(true) }); },
     onForceReleaseClick: () => setShowForceRelease(true),
     onReloadServer: handleReset,
     onDismissServerBanner: dismissServerBanner,
     onForcedOutChoice: (c) => actions.handleForcedOut(c),
     onAfterForceUnlockChoice: (c) => actions.handleAfterForceUnlock(c),
-    onResume: async () => { setShowResume(false); await actions.startEditing(); },
-    onResumeDiscard: async () => { setShowResume(false); await actions.discard(); await handleReset(); },
-    onResumeCancel: () => setShowResume(false),
-    onDiscardConfirm: async () => { setShowDiscard(false); await actions.discard(); await handleReset(); },
+    onResume: resume.onContinue,
+    onResumeDiscard: resume.onDiscard,
+    onDiscardConfirm: endEditing,
     onDiscardCancel: () => setShowDiscard(false),
     onForceReleaseConfirm: async () => { setShowForceRelease(false); await actions.forceReleaseOther(); },
     onForceReleaseCancel: () => setShowForceRelease(false),
     // 上書きの保存に失敗したら、下書きと変更ありの印を消さず (postSave しない)、理由を帯に出す (#1775)
     onSaveConflictOverwrite: async () => { try { await onSaveConflictOverwrite(); await postSave(); } catch (e) { console.error("[useEditableDocument] 上書き保存に失敗:", e); setSaveError(`${saveFailureText(e)} もう一度保存してください`); } },
     onSaveConflictCancel,
-  }), [mode, isSaving, isDirty, serverChanged, saveError, saveConflict, showDiscard, showForceRelease, showResume, lockedByOther, actions, save, handleReset, dismissServerBanner, postSave, onSaveConflictOverwrite, onSaveConflictCancel, setSaveError, setShowDiscard, setShowForceRelease, setShowResume]);
+  }), [mode, isSaving, isDirty, serverChanged, saveError, saveConflict, showDiscard, showForceRelease, resume.leftover, resume.onContinue, resume.onDiscard, lockedByOther, actions, save, handleReset, dismissServerBanner, postSave, onSaveConflictOverwrite, onSaveConflictCancel, setSaveError, setShowDiscard, setShowForceRelease, endEditing, editor.hasUnsavedChanges]);
 
   return {
     doc, editable, mode, sessionLoading, dirty: isDirty, isSaving,

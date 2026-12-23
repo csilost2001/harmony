@@ -106,6 +106,8 @@ import { EmptyState } from "../common/EmptyState";
 import { AddTransitionDialog } from "./AddTransitionDialog";
 import { useKeyboardNodeMove } from "../../hooks/useKeyboardNodeMove";
 import { ownEditSessions } from "../../utils/editSessionHints";
+import { endEditingOrConfirm } from "../../utils/endEditing";
+import { useLatestRef } from "../../hooks/useLatestRef";
 
 const FLOW_EDGE_KINDS = (Object.keys(TRIGGER_LABELS) as Array<keyof typeof TRIGGER_LABELS>).map((k) => ({ id: k, label: `遷移: ${TRIGGER_LABELS[k]}` }));
 const FLOW_LEGEND: LegendItem[] = [
@@ -196,16 +198,15 @@ function FlowEditorInner() {
   // `storeAddEdge` 等、in-place mutation API のまま) に draft を渡して mutation させ、最後に
   // `setProject(draft)` で commit する pattern を採用する。これにより state を直接 mutation しない
   // React-canonical な実装になる。
-  //
   // - syncAndSave は optional `target` 引数を受け取り、caller が draft を passing できる
   //   (省略時は closure-captured project state)
   // - setProject(draft) と setNodes/setEdges を組み合わせて、ReactFlow visualization と project state を
   //   同 callback で同期更新する
   // - handleUndo / handleRedo / reloadProject / handleImportJSON / handleRenameProject も
   //   それぞれ新 reference で setProject() する正規 React state 更新
-  //
   // 全 callback の deps に `project` を加える (= callback 再生成許容、cost 不問前提)。
   const [project, setProject] = useState<FlowProject | null>(null);
+  const latestProjectRef = useLatestRef(project); // 保存の応答のあとに、保存した中身と比べる (#1764)
   const { fitView, zoomTo, screenToFlowPosition, setViewport } = useReactFlow();
   const rfStore = useStoreApi();
   const { showError } = useErrorDialog();
@@ -1164,8 +1165,7 @@ function FlowEditorInner() {
       await persistProject(project);
       const commitResult = await saveCommit();
       if (commitResult.failed) return;
-      setIsDirty(false);
-      isDirtyRef.current = false;
+      if (JSON.stringify(latestProjectRef.current) === JSON.stringify(project)) { setIsDirty(false); isDirtyRef.current = false; } // 応答までの間に変えたら、変更ありのまま (#1764)
       dismissServerBanner();
       await acknowledgeServerMtime("project");
     } catch (e) {
@@ -1177,7 +1177,7 @@ function FlowEditorInner() {
     } finally {
       setIsSaving(false);
     }
-  }, [project, isSaving, isReadonly, saveCheckConflict, saveCommit, showError, dismissServerBanner, editSession]);
+  }, [project, isSaving, isReadonly, saveCheckConflict, saveCommit, showError, dismissServerBanner, editSession, latestProjectRef]);
 
   const handleDiscard = useCallback(async () => {
     setShowDiscardDialog(false);
@@ -1287,7 +1287,7 @@ function FlowEditorInner() {
         mode={mode}
         onStartEditing={() => { void actions.startEditing().then(reloadProject).catch((err) => reportFailure(err, "画面フローの読み込み")); /* 元の版 = 読んだ中身 #1775 */ }}
         onSave={() => { void handleSave(); }}
-        onDiscardClick={() => setShowDiscardDialog(true)}
+        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges: () => isDirtyRef.current, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
         onForceReleaseClick={() => setShowForceReleaseDialog(true)}
         saving={isSaving}
         dirty={isDirty}

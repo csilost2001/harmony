@@ -132,10 +132,11 @@ vi.mock("../editing/SaveConflictDialog", () => ({
   SaveConflictDialog: ({ conflict }: { conflict: unknown }) =>
     conflict ? <div data-testid="save-conflict-dialog" /> : null,
 }));
-vi.mock("../editing/ResumeOrDiscardDialog", () => ({
-  ResumeOrDiscardDialog: ({ onResume }: { onResume?: () => void }) => (
+// #1764: 続きは窓 (ResumeOrDiscardDialog) でなく帯 (ResumeDraftBanner) で出す。同じ marker を出す mock に付け替えた (セレクタの追従)
+vi.mock("../editing/ResumeDraftBanner", () => ({
+  ResumeDraftBanner: ({ onContinue }: { onContinue?: () => void }) => (
     <div data-testid="resume-or-discard-dialog">
-      <button data-testid="resume-or-discard-resume" onClick={onResume}>resume</button>
+      <button data-testid="resume-or-discard-resume" onClick={onContinue}>resume</button>
     </div>
   ),
 }));
