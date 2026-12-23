@@ -37,6 +37,8 @@ test.describe("一覧・探索・見通し", () => {
     // パンくずの「テーブル一覧」を押すと、一覧のタブへ移る
     await page.getByTestId("breadcrumb-link").click();
     await expect(page).toHaveURL(/\/table\/list/);
+    // 編集画面のパンくずは頁の見出しの中にある (#1765 で追従)。一覧の画面が出るまでは、前の画面が残ることがあるので、一覧が出てから見る
+    await expect(page.locator(".table-editor-page")).toHaveCount(0, { timeout: 20000 });
     await expect(page.getByTestId("page-breadcrumb")).not.toContainText("注文");
     // 画面の切り替え直後は、アプリが URL と作業状態を整える間 (約 1 秒) がある。続けて切り替えるときは、その間をおく
     const settle = () => page.waitForTimeout(1500);

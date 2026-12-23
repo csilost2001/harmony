@@ -270,8 +270,9 @@ test.describe("図の道具", { tag: ["@regression"] }, () => {
     await expect(page.getByTestId("fdd-sequence-text")).toContainText("@startuml");
     await page.getByTestId("fdd-copy-sequence").click();
     await expect(page.getByText("シーケンス図の文をコピーしました")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(dlg).toHaveCount(0);
+    // 窓でなく本文の表示なので、カードへ戻すと隠れる (#1765 で追従。もとは Esc で窓を閉じた)
+    await switchFlowView(page, "cards");
+    await expect(page.locator('[data-testid="flow-check-panel"]:visible')).toHaveCount(0);
   });
 
   test("業務フロー: 図を SVG で保存し、Mermaid をコピーできる", async ({ page }) => {

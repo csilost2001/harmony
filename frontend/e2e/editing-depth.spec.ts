@@ -124,6 +124,8 @@ test.describe("編集体験の深掘り", () => {
   });
 
   test("スクロール位置: 動かした位置を覚える (画面を開き直すと戻る)", async ({ page }) => {
+    // 上の段を減らして本文が広くなり (#1765)、既定の高さでは工程の一覧がほとんど流れない。流れる高さにして確かめる
+    await page.setViewportSize({ width: 1280, height: 560 });
     await ws.gotoActive(page, "/process-flow/edit/order-confirm");
     await expect(page.locator(".step-card").first()).toBeVisible({ timeout: 20000 });
     await page.locator(".step-card").first().hover();

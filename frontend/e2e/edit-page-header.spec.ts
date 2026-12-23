@@ -31,6 +31,14 @@ async function bodyTop(page: Page): Promise<{ top: number; rows: string[] }> {
   });
 }
 
+/** 編集を終える (処理フローは、保存済みでも終える前に確かめる。前の弾で決めたとおり) */
+async function endEditing(page: Page): Promise<void> {
+  await page.locator('[data-testid="edit-mode-discard"]:visible').click();
+  const confirm = page.getByTestId("discard-confirm");
+  if (await confirm.isVisible({ timeout: 3000 }).catch(() => false)) await confirm.click();
+  await expect(page.locator('[data-testid="edit-mode-start"]:visible')).toBeVisible({ timeout: 15000 });
+}
+
 test.describe("編集画面の頁の見出し", () => {
   test.beforeAll(async () => {
     test.skip(!(await isMcpRunning()), "backend 未起動");
@@ -58,14 +66,15 @@ test.describe("編集画面の頁の見出し", () => {
     ];
     for (const [route, max] of cases) {
       await ws.gotoActive(page, route);
-      const start = page.getByTestId("edit-mode-start");
+      // 画面デザインのタブは、開いていないあいだも隠れて残る (前から)。見えているものだけを数える
+      const start = page.locator('[data-testid="edit-mode-start"]:visible');
       await expect(start, route).toBeVisible({ timeout: 20000 });
       // パンくずは頁の見出しの 1 本だけ (タブバーの下の行・見出しの中の「← 一覧」が無い)
-      await expect(page.getByTestId("page-breadcrumb"), route).toHaveCount(1);
-      await expect(page.getByTestId("editor-header-back"), route).toHaveCount(0);
+      await expect(page.locator('[data-testid="page-breadcrumb"]:visible'), route).toHaveCount(1);
+      await expect(page.locator('[data-testid="editor-header-back"]:visible'), route).toHaveCount(0);
       // 閲覧中 / 編集開始は、頁の見出しの中 (独立の帯でない)
-      await expect(page.locator(".edit-mode-toolbar:not(.edit-mode-toolbar--inline)"), route).toHaveCount(0);
-      const header = page.locator("[data-testid=editor-header], .bfe-bar").filter({ has: start });
+      await expect(page.locator(".edit-mode-toolbar:not(.edit-mode-toolbar--inline):visible"), route).toHaveCount(0);
+      const header = page.locator("[data-testid=editor-header]:visible, .bfe-bar:visible").filter({ has: start });
       await expect(header, route).toHaveCount(1);
       // 頁の見出しは、タブのすぐ下
       const tabBottom = await page.locator("nav.tabbar").evaluate((el) => el.getBoundingClientRect().bottom);
@@ -79,8 +88,8 @@ test.describe("編集画面の頁の見出し", () => {
   test("処理フローのアクション: 0・1・多いときに、見出しから選ぶ・追加・名前の変更・並べ替え・削除が届く", async ({ page }) => {
     test.setTimeout(120000);
     await ws.gotoActive(page, "/process-flow/edit/order-confirm");
-    await page.getByTestId("edit-mode-start").click();
-    await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 15000 });
+    await page.locator('[data-testid="edit-mode-start"]:visible').click();
+    await expect(page.locator('[data-testid="edit-mode-save"]:visible')).toBeVisible({ timeout: 15000 });
     // 1 つ: 見出しに契機と名前
     await expect(page.getByTestId("pf-action-menu")).toContainText("注文確定実行");
     await openActionMenu(page);
@@ -118,7 +127,7 @@ test.describe("編集画面の頁の見出し", () => {
   test("表示: 閲覧中のまま全部の表示に切り替わり、並べ方と深さは引き継がれ、一時の道具は覚えない。戻っても途中が残る", async ({ page }) => {
     test.setTimeout(180000);
     await ws.gotoActive(page, "/process-flow/edit/order-confirm");
-    await expect(page.getByTestId("edit-mode-start")).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('[data-testid="edit-mode-start"]:visible')).toBeVisible({ timeout: 20000 });
     // 閲覧中のまま (編集開始を押さない) 全部の表示が使える
     const shown: Array<[string, string]> = [
       ["outline", "pf-outline"], ["story", "process-flow-story"], ["diagram", "process-flow-diagram"], ["table", "process-flow-table"],
@@ -136,24 +145,27 @@ test.describe("編集画面の頁の見出し", () => {
     const progressed = await page.getByTestId("fdd-walk-text").textContent();
     expect(progressed).not.toBe(before);
     await switchFlowView(page, "cards");
-    // カード: 工程を選んで開く
-    const header = page.locator(".step-card-header").first();
-    await header.click();
-    await expect(page.locator(".step-card.selected")).toHaveCount(1);
-    const body = page.locator(".step-card").first().locator(".step-card-body");
-    await expect(body).toBeVisible();
     await switchFlowView(page, "walk");
     await expect(page.getByTestId("fdd-walk-text")).toHaveText(progressed ?? "");
-    await switchFlowView(page, "story");
+    // 編集中: 工程を選んで開く → ほかの表示へ切り替えて戻っても、選んだ工程と開いたカードが残る
+    await page.locator('[data-testid="edit-mode-start"]:visible').click();
+    await expect(page.locator('[data-testid="edit-mode-save"]:visible')).toBeVisible({ timeout: 15000 });
     await switchFlowView(page, "cards");
-    await expect(page.locator(".step-card.selected")).toHaveCount(1);
+    const card = page.locator(".step-card:visible").first();
+    // 押すと開き、Ctrl を押しながら押すと選ぶ (前から)
+    await card.locator(".step-card-header").click();
+    const body = card.locator(".step-card-body");
     await expect(body).toBeVisible();
-    // 深さを変える (右の詳細の頭。閲覧中は押せないので、編集を始めてから)
-    await page.getByTestId("edit-mode-start").click();
-    await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 15000 });
+    await card.locator(".step-card-header").click({ modifiers: ["Control"] });
+    await expect(page.locator(".step-card.selected:visible")).toHaveCount(1);
+    await switchFlowView(page, "story");
+    await expect(page.getByTestId("process-flow-story")).toBeVisible();
+    await switchFlowView(page, "cards");
+    await expect(page.locator(".step-card.selected:visible")).toHaveCount(1);
+    await expect(body).toBeVisible();
+    // 深さを変える (右の詳細の頭。閲覧中は押せない)
     await page.getByRole("group", { name: "編集レベル" }).getByRole("button", { name: "詳細" }).click();
-    await page.getByTestId("edit-mode-discard").click();
-    await expect(page.getByTestId("edit-mode-start")).toBeVisible({ timeout: 15000 });
+    await endEditing(page);
     // 並べ方は覚える: 表にして開き直すと表
     await switchFlowView(page, "table");
     await page.reload();
@@ -177,9 +189,11 @@ test.describe("編集画面の頁の見出し", () => {
     await more.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menu")).toBeVisible();
-    await expect(page.getByTestId("rename-entity-open-btn-table")).toBeFocused();
-    await page.keyboard.press("ArrowDown");
+    // 閲覧中は「ID を変更」は押せない (理由つき) ので、フォーカスは次の項目から
+    await expect(page.getByTestId("rename-entity-open-btn-table")).toBeDisabled();
     await expect(page.getByTestId("list-context-menu-item-copy-markdown")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByTestId("copy-columns-tsv")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(more).toBeFocused();
@@ -187,11 +201,10 @@ test.describe("編集画面の頁の見出し", () => {
     for (const width of [1024, 768]) {
       await page.setViewportSize({ width, height: 768 });
       await ws.gotoActive(page, "/process-flow/edit/order-confirm");
-      await page.getByTestId("edit-mode-start").click();
-      const save = page.getByTestId("edit-mode-save");
+      await page.locator('[data-testid="edit-mode-start"]:visible').click();
+      const save = page.locator('[data-testid="edit-mode-save"]:visible');
       await expect(save, `${width}px`).toBeInViewport({ timeout: 15000 });
-      await page.getByTestId("edit-mode-discard").click();
-      await expect(page.getByTestId("edit-mode-start")).toBeVisible({ timeout: 15000 });
+      await endEditing(page);
     }
   });
 });
