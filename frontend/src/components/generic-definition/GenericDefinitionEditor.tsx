@@ -273,7 +273,9 @@ function GenericDefinitionEditorBody() {
   useEffect(() => { defRef.current = def; }, [def]);
 
   // 初回 + 強制 reload 用 loader
-  const reload = useCallback((opts?: { silent?: boolean }) => {
+  // keepUnsaved: 自動の読み直し (保存のあと・外の変更の知らせ・編集の開始)。保存していない変更があれば、読んだ中身で置き換えない。
+  // 利用者が破棄を選んだ読み直し (破棄・帯の「再読み込み」・読み込みの失敗のやり直し) は、渡さない (置き換える)
+  const reload = useCallback((opts?: { silent?: boolean; keepUnsaved?: boolean }) => {
     if (!kind || !decodedName) return;
     if (!opts?.silent) setLoading(true);
     // 編集中に読み直すときは、読む**前に**編集セッションの元の版を覚え直してもらい、応答を待ってから読む (#1775)。
@@ -288,9 +290,11 @@ function GenericDefinitionEditorBody() {
       .then(async (loaded) => {
         if (!loaded) {
           setError(`${decodedName} が見つかりません`);
-        } else if (atStart !== null && defRef.current && JSON.stringify(defRef.current) !== atStart) {
-          // 読んでいる間に打った: 打った中身を残す (読んだ中身で消さない)。読んだ中身が、打ち始めた元 (最後に読んだ・保存した中身) と
-          // 違えば、打った中身は前の版から作ったものなので、元を忘れてもらい、次の保存を上書き確認にする (#1775)
+        } else if (atStart !== null && defRef.current && (JSON.stringify(defRef.current) !== atStart
+          || (opts?.keepUnsaved && initialSnapshotRef.current !== null && atStart !== initialSnapshotRef.current))) {
+          // 読んでいる間に打った、または (自動の読み直しで) 読み始めに保存していない変更があった (保存のすぐあとに打ち続けた など):
+          // 打った中身を残す (読んだ中身で消さない)。読んだ中身が、打ち始めた元 (最後に読んだ・保存した中身) と違えば、
+          // 打った中身は前の版から作ったものなので、元を忘れてもらい、次の保存を上書き確認にする (#1775)
           if (JSON.stringify(loaded) !== initialSnapshotRef.current) await rebase(true);
         } else if (defRef.current && JSON.stringify(defRef.current) === JSON.stringify(loaded)) {
           // 中身が同じ: 置き換えない (元に戻すの履歴を消さない)
@@ -343,7 +347,7 @@ function GenericDefinitionEditorBody() {
       if (dirty) {
         setReloadBanner(true);
       } else {
-        reload({ silent: true });
+        reload({ silent: true, keepUnsaved: true });
       }
     });
     return unsub;
@@ -418,7 +422,7 @@ function GenericDefinitionEditorBody() {
     // しないよう、作り直したあとに、元を覚えてから読み直す (中身が同じなら置き換えない・読んでいる間に打ったら打った中身を残す #1775)
     discardEditSession(targetAtSave)
       .then(() => ensureEditSession())
-      .then((sid) => (sid ? reload({ silent: true }) : undefined))
+      .then((sid) => (sid ? reload({ silent: true, keepUnsaved: true }) : undefined))
       .catch(() => { /* logged inside */ });
     setTimeout(() => setSaveSuccess(false), 3000);
   }, [discardEditSession, ensureEditSession, reload]);
@@ -432,7 +436,7 @@ function GenericDefinitionEditorBody() {
       if (id) {
         // 変更が無ければ、元の版を覚えてから読み直す (元の版 = この画面が実際に読んだ中身の版 #1775)
         const clean = initialSnapshotRef.current === null || JSON.stringify(def) === initialSnapshotRef.current;
-        if (clean) await reload({ silent: true });
+        if (clean) await reload({ silent: true, keepUnsaved: true });
         setEditing(true);
       }
       else setSaveError("編集を開始できませんでした。通信を確認して、もう一度「編集開始」を押してください");
