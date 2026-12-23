@@ -38,8 +38,8 @@ category: ui
 - キーボード: 選んでいるタブだけが Tab キーで止まり、← → で隣、Home / End で端のタブへ移って開く (WAI-ARIA の tablist)。開いた画面が入力欄にカーソルを取っても、タブへ戻す
 - タブを押すと、今までの URL (`/table/er` など) へ移るだけ。**URL・アプリのタブ (ページごとに 1 つ)・お気に入り・最近使ったもの・Ctrl+K の候補・戻る / 進む は変えない**。一覧・編集の画面の中身も変えない。高さ (34px) は `--tabbar-h` に足し、入力専用モード・並べて表示の右ペインでは出さない
 - 「ビュー一覧」は「DB のビュー一覧」と呼ぶ (メニュー・タブ・見出し・パンくず)。パンくずの区分も、メニューの名前 (データ / プロジェクトの決まり / 画面の部品) にそろえた
-- AI 設定 (`/ai-settings`) はワークスペースの外の画面。前は押すと `/w/<id>/ai-settings` へ移し替えられて「ページを読み込み中」のまま止まっていたのを直した。`/w/<id>/ai-settings` を覚えていても、`/ai-settings` へ移って開く。戻る・メニュー・アプリのタブで、元のワークスペースへそのまま戻れる
-- 実装: `components/menuItems.ts` (`PAGE_ITEMS` 22 件 / `MENU_SECTIONS` / `MENU_ITEMS` 14 件 / `sectionForPath`) / `HeaderMenu.tsx` / `shell/SectionTabs.tsx` / `AppShell.tsx` / `utils/breadcrumb.ts`。試験: `menuItems.test.ts` / `HeaderMenu.test.tsx` / `shell/SectionTabs.test.tsx` (ブラウザなし) / `e2e/menu-sections.spec.ts` (ブラウザ 1 本)
+- AI 設定 (`/ai-settings`) はワークスペースの外の画面。前は押すと `/w/<id>/ai-settings` へ移し替えられて「ページを読み込み中」のまま止まっていたのを直した。`/w/<id>/ai-settings` を覚えていても、`/ai-settings` へ移って開く (その `<id>` のワークスペースを覚えておき、タブを押したときはそこへ戻す。読み込み直しても残る)。AI 設定の画面にもアプリのタブの帯を出す (AI 設定はタブではないので、どのタブも選ばない)。タブを押すと、開いているワークスペースのそのタブの画面 (`/w/<id>/…`) へ移る。戻る・メニューでも、元のワークスペースへそのまま戻れる
+- 実装: `components/menuItems.ts` (`PAGE_ITEMS` 22 件 / `MENU_SECTIONS` / `MENU_ITEMS` 14 件 / `sectionForPath`) / `HeaderMenu.tsx` / `shell/SectionTabs.tsx` / `shell/OutsideWorkspaceTabBar.tsx` (`outsideTabTarget.ts`) / `AppShell.tsx` / `utils/breadcrumb.ts`。試験: `menuItems.test.ts` / `HeaderMenu.test.tsx` / `shell/SectionTabs.test.tsx` / `shell/OutsideWorkspaceTabBar.test.tsx` (ブラウザなし) / `e2e/menu-sections.spec.ts` (ブラウザ 1 本)
 
 ## 2. 一覧 (#101〜#105・#110〜#112・#118〜#120)
 

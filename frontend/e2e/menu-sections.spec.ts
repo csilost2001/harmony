@@ -93,7 +93,7 @@ test.describe("メニューを 14 項目に (#1771)", () => {
     await expect(page.getByRole("heading", { name: /ワークスペース一覧/ })).toBeVisible();
   });
 
-  test("AI 設定: 開いたあと、戻る・メニューで元のワークスペースとアプリのタブへそのまま戻れる。/w/<id>/ai-settings から開いても止まらない @regression", async ({ page }) => {
+  test("AI 設定: 開いたあと、戻る・メニュー・アプリのタブで元のワークスペースへそのまま戻れる。/w/<id>/ai-settings から開いても止まらない @regression", async ({ page }) => {
     test.setTimeout(90_000);
     await ws.gotoActive(page, "/screen/list");
     const prefix = (await page.evaluate(() => location.pathname)).match(/^\/w\/[^/]+/)![0];
@@ -122,9 +122,17 @@ test.describe("メニューを 14 項目に (#1771)", () => {
     await expect(page).toHaveURL(new RegExp(`${prefix}/screen/list$`));
     await expect(page.locator(".tabbar-tab.active")).toContainText("画面一覧");
     await expect(page.locator(".tabbar-tab").filter({ hasText: "テーブル一覧" })).toHaveCount(1);
-    // アプリのタブで、前に開いていたページへ
+
+    // AI 設定の画面にもアプリのタブの帯が出て (どのタブも選ばれていない)、ほかのタブを押すと元のワークスペースのその画面へ戻る
+    await page.locator(".header-menu-btn").click();
+    await page.locator(".header-menu-item").filter({ hasText: "AI 設定" }).click();
+    await expect(page.locator(".codex-settings")).toBeVisible();
+    await expect(page.locator(".tabbar-tab").filter({ hasText: "テーブル一覧" })).toHaveCount(1);
+    await expect(page.locator(".tabbar-tab.active")).toHaveCount(0);
     await page.locator(".tabbar-tab").filter({ hasText: "テーブル一覧" }).click();
     await expect(page).toHaveURL(new RegExp(`${prefix}/table/list$`));
+    await expect(page.locator(".tabbar-tab.active")).toContainText("テーブル一覧");
+    await expect(page.getByTestId("section-tabs").getByRole("tab", { selected: true })).toHaveText("テーブル");
 
     // 覚えていた /w/<id>/ai-settings から開いても、AI 設定が出る (SPA の中・読み込み直し の両方)
     await spaGo(page, `${prefix}/ai-settings`);
@@ -133,6 +141,10 @@ test.describe("メニューを 14 項目に (#1771)", () => {
     await page.goto(`${prefix}/ai-settings`);
     await expect(page).toHaveURL(/\/\/[^/]+\/ai-settings$/, { timeout: 15000 });
     await expect(page.locator(".codex-settings")).toBeVisible({ timeout: 15000 });
+    // 読み込み直したあとも、アプリのタブから元のワークスペースへ戻れる
+    await page.locator(".tabbar-tab").filter({ hasText: "画面一覧" }).click();
+    await expect(page).toHaveURL(new RegExp(`${prefix}/screen/list$`), { timeout: 15000 });
+    await expect(page.locator(".screen-list-page")).toBeVisible({ timeout: 15000 });
   });
 
   test("区分のタブ: キーボードで切り替え、戻る / 進む・Ctrl+K は今までどおり。1 件の編集の画面には出ない @regression", async ({ page }) => {

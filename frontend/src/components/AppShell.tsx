@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Routes, Route, useLocation, useNavigate, matchPath, useParams, Outlet, Navigate } from "react-router-dom";
+import { Routes, Route, useLocation, useNavigate, matchPath, useParams, Outlet } from "react-router-dom";
 import { TabBar } from "./TabBar";
 import { CommonHeader } from "./CommonHeader";
 import { mcpBridge } from "../mcp/mcpBridge";
@@ -101,6 +101,7 @@ import { ScrollMemory } from "./shell/ScrollMemory";
 import { SkipLinks } from "./shell/SkipLinks";
 import { PageHeading } from "./shell/PageHeading";
 import { SectionTabs, SECTION_TABS_HEIGHT } from "./shell/SectionTabs";
+import { AiSettingsWorkspaceRedirect, OutsideWorkspaceTabBar } from "./shell/OutsideWorkspaceTabBar";
 import { pathWithoutWorkspace, sectionForPath } from "./menuItems";
 import { useFieldNormalizer } from "../hooks/useFieldNormalizer";
 import { setSplit, useSplit } from "../store/splitStore";
@@ -343,9 +344,10 @@ export function AppShell() {
       </Route>
       <Route path="/workspace/list" element={<WorkspaceListView />} />
       <Route path="/workspace/select" element={<WorkspaceSelectView />} />
-      <Route path="/ai-settings" element={<><CommonHeader /><CodexSettingsView /></>} />
+      {/* AI 設定にもアプリのタブの帯を出し、押すと元のワークスペースのそのタブの画面へ戻る (#1771) */}
+      <Route path="/ai-settings" element={<><CommonHeader /><OutsideWorkspaceTabBar /><CodexSettingsView /></>} />
       {/* AI 設定はワークスペースの外。前に移し替えられて覚えた /w/<id>/ai-settings (ブックマーク・最近使ったもの) からも、止まらずに開く (#1771) */}
-      <Route path="/w/:wsId/ai-settings" element={<Navigate to="/ai-settings" replace />} />
+      <Route path="/w/:wsId/ai-settings" element={<AiSettingsWorkspaceRedirect />} />
       {/* 旧 URL (/, /screen/flow 等) にもスプラッシュで対応
           useEffect の redirect が動くまでの僅かな間のレンダー用 */}
       <Route path="*" element={
