@@ -99,7 +99,7 @@ test.describe("クイックオープン", () => {
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/table\/list/);
     await expect(page.locator(".tbl-modal")).toBeVisible({ timeout: 10000 });
-    await expect(page.locator(".tbl-modal")).toContainText("テーブル追加");
+    await expect(page.locator(".tbl-modal")).toContainText("新しいテーブル"); // 作成の窓の題をそろえた (#1763 で追従)
     await page.keyboard.press("Escape").catch(() => undefined);
     // 旗は 1 回で消える: 一覧を開き直しても、ダイアログは出ない
     await ws.gotoActive(page, "/table/list");

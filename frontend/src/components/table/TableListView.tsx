@@ -6,6 +6,9 @@ import { type SqlDialect, SQL_DIALECT_LABELS } from "../../utils/ddlGenerator";
 import { createTable, loadTable, saveTable, loadTableValidationMap, commitTables, addColumn } from "../../store/tableStore";
 import { TABLE_STARTERS, starterColumns } from "./tableStarters";
 import { isValidPhysicalName, suggestPhysicalName } from "../../utils/columnSuggestion";
+import { isTemporaryPhysicalName, nextTemporaryId, temporaryPhysicalNameOf } from "@harmony/shared";
+import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithTemporaryId";
+import { loadProject } from "../../store/flowStore";
 import { tableListLoader } from "../../store/listLoaders";
 import { generateAllDdl, generateAllTableMarkdown } from "../../utils/ddlGenerator";
 import { mcpBridge } from "../../mcp/mcpBridge";
@@ -50,6 +53,7 @@ import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
 import { asciiFieldProps } from "../../utils/fieldNormalize";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
+import { LIST_TITLES } from "../common/listTitles";
 
 const STORAGE_KEY = "list-view-mode:table-list";
 const TAB_ID = makeTabId("table-list", "main");
@@ -80,6 +84,10 @@ export function TableListView() {
   const [addName, setAddName] = useState("");
   const [addLogical, setAddLogical] = useState("");
   const [addCategory, setAddCategory] = useState("");
+  const [addDescription, setAddDescription] = useState("");
+  // 作れなかった理由 (打った ID がほかの人に先に使われた など)。窓の中に出し、打った内容は残す (#1763)
+  // どの ID で作れなかったか (ID を変えた・開き直して別の ID になったら、出さない)
+  const [addError, setAddError] = useState<{ id: string; message: string } | null>(null);
   // スターター (最初から入れておくカラムの組)。物理名は、利用者が自分で触るまで、表示名から自動で入れる
   const [addStarter, setAddStarter] = usePersistentState<string>("harmony.table.addStarter", "empty");
   const physTouched = useRef(false);
@@ -349,13 +357,25 @@ export function TableListView() {
   // RFC #1284 / #1297 I-5 N-1: EntityIdInput に渡す既存 id 配列を memoize
   const existingIds = useMemo(() => editor.items.map((t) => t.id), [editor.items]);
 
+  // 表示名から物理名を自動で入れる (利用者が物理名を触るまで)。辞書で英語にできなければ、仮の物理名 (table_001。ID も table-001) を入れる (#1763)
+  const existingPhysicalNames = useMemo(() => editor.items.map((t) => String(t.physicalName ?? "")), [editor.items]);
+  const autoPhysicalName = (logical: string): string => {
+    if (!logical.trim()) return "";
+    const sug = suggestPhysicalName(logical)?.name ?? "";
+    return isValidPhysicalName(sug) ? sug : temporaryPhysicalNameOf(nextTemporaryId("table", existingIds, existingPhysicalNames));
+  };
+
   const handleAdd = async () => {
     const physical = addName.trim();
     const display = addLogical.trim();
     const id = addId.trim();
     if (!physical || !display || addIdValidation.isInvalid) return;
-    // RFC #1284 / #1297 I-5: kebab-case id を UI から受け取って store に渡す
-    const table = await createTable(physical as PhysicalName, display as DisplayName, "", addCategory || undefined, { id });
+    // 作るときだけの保存で作る。同じ仮の ID が先に作られていたら、次の番号で作り直す (仮の物理名も同じ番号にそろえる。#1763)
+    const { result: table } = await createWithTemporaryId({
+      id, kind: "table", renumber: addIdValidation.isSystemTemporary === true,
+      existingIds: async () => ((await loadProject()).tables ?? []).map((t) => t.id as string),
+      create: (tid) => createTable((isTemporaryPhysicalName(physical) && tid !== id ? temporaryPhysicalNameOf(tid) : physical) as PhysicalName, display as DisplayName, addDescription.trim(), addCategory || undefined, { id: tid, createOnly: true }),
+    });
     const starter = starterColumns(addStarter);
     if (starter.length > 0) {
       for (const c of starter) addColumn(table, c);
@@ -365,11 +385,16 @@ export function TableListView() {
     setAddName("");
     setAddLogical("");
     setAddCategory("");
+    setAddDescription("");
     setAddId("");
     physTouched.current = false;
-    // #960: 「作成して編集」は auto-edit モードで Editor を開く (sessionStorage 経由)。
+    // #960: 作ったら編集中で開く (sessionStorage 経由)。
     sessionStorage.setItem(`harmony-auto-edit:table:${table.id}`, "1");
     navigate(wsPath(`/table/edit/${table.id}`));
+  };
+  const submitAdd = () => {
+    setAddError(null);
+    handleAdd().catch((err) => { if (err instanceof EntityIdTakenError) setAddError({ id: err.id, message: err.message }); else reportFailure(err, "テーブル一覧の作成"); });
   };
 
   // docs/spec/list-common.md §3.11: 右クリックメニュー項目を構築
@@ -670,7 +695,7 @@ export function TableListView() {
       <div className="table-list-content">
         <div className="table-list-header">
           <h2 className="table-list-title">
-            <i className="bi bi-table" /> テーブル設計書
+            <i className="bi bi-table" /> {LIST_TITLES.table}
             <span className="table-list-count">{allTables.length - deletedCount} テーブル{deletedCount > 0 ? ` (削除予定 ${deletedCount})` : ""}</span>
           </h2>
           <div className="table-list-actions">
@@ -778,48 +803,29 @@ export function TableListView() {
           }
         />
 
-        {/* テーブル追加モーダル */}
+        {/* 作成の窓 (画面・処理フローと、題・欄の順・決めるボタンをそろえる #1763) */}
         {showAdd && (
           <div className="tbl-modal-overlay" onClick={() => setShowAdd(false)}>
             <div ref={addDialogRef} className="tbl-modal" role="dialog" aria-modal="true" aria-labelledby="table-add-dialog-title" onClick={(e) => e.stopPropagation()}>
-              <div className="tbl-modal-title" id="table-add-dialog-title">テーブル追加</div>
+              <div className="tbl-modal-title" id="table-add-dialog-title">新しいテーブル</div>
               <label className="tbl-field">
-                <span>物理名 <small>(snake_case)</small></span>
-                <input
-                  type="text"
-                  value={addName}
-                  onChange={(e) => { physTouched.current = e.target.value !== ""; setAddName(e.target.value); }}
-                  placeholder="例: customers"
-                  {...asciiFieldProps}
-                  autoFocus
-                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) handleAdd(); }}
-                />
-              </label>
-              <label className="tbl-field">
-                <span>表示名</span>
+                <span>名前 * <small>(表示名)</small></span>
                 <input
                   type="text"
                   value={addLogical}
                   onChange={(e) => {
                     setAddLogical(e.target.value);
-                    // 物理名をまだ決めていなければ、表示名から (辞書で全部を英語にできたときだけ) 入れる
-                    if (!physTouched.current) {
-                      const sug = suggestPhysicalName(e.target.value)?.name ?? "";
-                      setAddName(isValidPhysicalName(sug) ? sug : "");
-                    }
+                    // 物理名をまだ決めていなければ、表示名から入れる (辞書で英語にできなければ仮の物理名)
+                    if (!physTouched.current) setAddName(autoPhysicalName(e.target.value));
                   }}
                   placeholder="例: 顧客マスタ"
-                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) handleAdd(); }}
+                  autoFocus
+                  data-testid="table-add-name"
+                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) submitAdd(); }}
                 />
               </label>
               <label className="tbl-field">
-                <span>最初のカラム</span>
-                <select value={addStarter} onChange={(e) => setAddStarter(e.target.value)} data-testid="table-add-starter">
-                  {TABLE_STARTERS.map((st) => <option key={st.id} value={st.id} title={st.description}>{st.label}</option>)}
-                </select>
-              </label>
-              <label className="tbl-field">
-                <span>カテゴリ</span>
+                <span>種別 <small>(カテゴリ)</small></span>
                 <select value={addCategory} onChange={(e) => setAddCategory(e.target.value)}>
                   <option value="">（なし）</option>
                   <option value="マスタ">マスタ</option>
@@ -831,6 +837,34 @@ export function TableListView() {
                 </select>
               </label>
               <label className="tbl-field">
+                <span>最初のカラム</span>
+                <select value={addStarter} onChange={(e) => setAddStarter(e.target.value)} data-testid="table-add-starter">
+                  {TABLE_STARTERS.map((st) => <option key={st.id} value={st.id} title={st.description}>{st.label}</option>)}
+                </select>
+              </label>
+              <label className="tbl-field">
+                <span>説明</span>
+                <textarea value={addDescription} onChange={(e) => setAddDescription(e.target.value)} placeholder="テーブルの用途や備考" rows={2} data-testid="table-add-description" />
+              </label>
+              <label className="tbl-field">
+                <span>物理名 <small>(snake_case。DB のテーブル名)</small></span>
+                <input
+                  type="text"
+                  value={addName}
+                  onChange={(e) => { physTouched.current = e.target.value !== ""; setAddName(e.target.value); }}
+                  placeholder="例: customers"
+                  {...asciiFieldProps}
+                  data-testid="table-add-physical"
+                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) submitAdd(); }}
+                />
+                {isTemporaryPhysicalName(addName.trim()) && (
+                  <small className="tbl-field-temporary" role="note" data-testid="table-add-physical-temporary">
+                    <span className="entity-id-input__temporary-badge">仮の物理名</span>
+                    名前から英語の物理名を作れなかったため、仮の物理名を入れました。DB のテーブル名になるので、英語の名前に直してください (作ったあとでも、テーブル編集で直せます)。
+                  </small>
+                )}
+              </label>
+              <label className="tbl-field">
                 <span>ID <small>(kebab-case)</small></span>
                 <EntityIdInput
                   value={addId}
@@ -840,20 +874,22 @@ export function TableListView() {
                   existingIds={existingIds}
                   entityLabel="テーブル"
                   inputId="tbl-id-input"
-                  onEnter={handleAdd}
+                  onEnter={submitAdd}
                   onValidationChange={setAddIdValidation}
+                  temporaryKind="table"
                 />
               </label>
+              {addError && addError.id === addId.trim() && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addError.message}</div>}
               <div className="tbl-modal-btns">
                 <button className="tbl-btn tbl-btn-ghost" onClick={() => { setShowAdd(false); setAddId(""); }}>
                   キャンセル
                 </button>
                 <button
                   className="tbl-btn tbl-btn-primary"
-                  onClick={handleAdd}
+                  onClick={submitAdd}
                   disabled={!addName.trim() || !addLogical.trim() || addIdValidation.isInvalid}
                 >
-                  作成して編集
+                  作成して開く
                 </button>
               </div>
             </div>

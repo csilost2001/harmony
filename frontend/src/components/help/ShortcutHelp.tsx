@@ -4,12 +4,14 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
+import { onHeaderPanelRequest } from "../../utils/headerPanels";
 import { SHORTCUT_GROUPS, relevantGroupTitles, shouldOpenShortcutHelp } from "../../utils/shortcuts";
 import { relevantTopics, searchHelp } from "../../utils/helpSearch";
 import { BINDABLE_SHORTCUTS, comboKeys, comboOfEvent, defaultCombo, effectiveCombo, resetBinding, setBinding, useBindingsVersion } from "../../utils/shortcutBindings";
 import "../../styles/shortcutHelp.css";
 
-export function ShortcutHelp() {
+/** showButton=false: 帯にボタンを出さない (帯の「その他」から開く #1763)。「?」キーと「その他」の合図では、これまでどおり開く */
+export function ShortcutHelp({ showButton = true }: { showButton?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   // キーの割り当てを変える (続編 第 10 弾 #188)。変える行を選ぶと、次に押したキーの組み合わせが割り当てになる (Esc でやめる)
@@ -29,6 +31,7 @@ export function ShortcutHelp() {
   const show = useCallback(() => {
     setOpen(true);
   }, []);
+  useEffect(() => onHeaderPanelRequest("shortcuts", show), [show]);
   const hide = useCallback(() => {
     setOpen(false);
     setQuery("");
@@ -56,10 +59,12 @@ export function ShortcutHelp() {
 
   return (
     <>
-      <button type="button" className="common-header-icon-btn" data-testid="shortcut-help-open"
-        title="キーボードショートカット一覧 (?)" aria-label="キーボードショートカット一覧" onClick={show}>
-        <i className="bi bi-keyboard" />
-      </button>
+      {showButton && (
+        <button type="button" className="common-header-icon-btn" data-testid="shortcut-help-open"
+          title="キーボードショートカット一覧 (?)" aria-label="キーボードショートカット一覧" onClick={show}>
+          <i className="bi bi-keyboard" />
+        </button>
+      )}
       {open && (
         <div className="shortcut-help-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) hide(); }}>
           <div ref={trapRef} className="shortcut-help-modal" role="dialog" aria-modal="true" aria-label="キーボードショートカット" data-testid="shortcut-help">

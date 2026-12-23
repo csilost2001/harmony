@@ -46,6 +46,7 @@ import { useUndoKeyboard } from "../../hooks/useUndoKeyboard";
 import { useSaveShortcut } from "../../hooks/useSaveShortcut";
 import { useEditSession } from "../../hooks/useEditSession";
 import { EntityIdInput, type EntityIdValidationState } from "../common/EntityIdInput";
+import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithTemporaryId";
 import { EditSessionDropdown } from "../editing/EditSessionDropdown";
 import { SaveConflictDialog } from "../editing/SaveConflictDialog";
 import "../../styles/er.css";
@@ -402,9 +403,14 @@ function ErDiagramInner() {
 
   // Add table from ER diagram
   // RFC #1284 / #1329: kebab-case id を modal で受け取って createTable に渡す (UUID 形式禁止)。
-  const handleAddTable = useCallback(async (physicalName: string, displayName: string, id: string, category?: string) => {
+  const handleAddTable = useCallback(async (physicalName: string, displayName: string, id: string, category: string | undefined, renumber: boolean) => {
     if (isReadonly) return;
-    const table = await createTable(physicalName as PhysicalName, displayName as DisplayName, "", category, { id });
+    // 作るときだけの保存で作る。「仮の ID を付ける」の ID が先に使われていたら、次の番号で作り直す (打った ID は変えない #1763)
+    const { result: table } = await createWithTemporaryId({
+      id, kind: "table", renumber,
+      existingIds: async () => ((await loadProject()).tables ?? []).map((t) => String(t.id)),
+      create: (tid) => createTable(physicalName as PhysicalName, displayName as DisplayName, "", category, { id: tid, createOnly: true }),
+    });
     const newTable = await loadTable(table.id);
     if (newTable) {
       setTables((prev) => [...prev, newTable]);
@@ -821,7 +827,8 @@ function AddTableFromErModal({
   existingIds, onAdd, onClose,
 }: {
   existingIds: readonly string[];
-  onAdd: (physicalName: string, displayName: string, id: string, category?: string) => void;
+  /** 作る。作れなかったら失敗を返す (打った ID がほかの人に先に使われた: 窓の中に理由を出す #1763) */
+  onAdd: (physicalName: string, displayName: string, id: string, category: string | undefined, renumber: boolean) => Promise<void>;
   onClose: () => void;
 }) {
   const titleId = useId();
@@ -838,17 +845,20 @@ function AddTableFromErModal({
     isUnique: true,
     isInvalid: true,
   });
+  const [createError, setCreateError] = useState<string | null>(null);
   const canSubmit = !!physicalName.trim() && !!displayName.trim() && !idValidation.isInvalid;
   const submit = () => {
     if (!canSubmit) return;
-    onAdd(physicalName.trim(), displayName.trim(), id.trim(), category || undefined);
+    setCreateError(null);
+    onAdd(physicalName.trim(), displayName.trim(), id.trim(), category || undefined, idValidation.isSystemTemporary === true)
+      .catch((err) => { if (err instanceof EntityIdTakenError) setCreateError(err.message); else reportFailure(err, "ER 図のテーブルの作成"); });
   };
 
   return (
     <div className="tbl-modal-overlay" onClick={onClose}>
       <div ref={dialogRef} className="tbl-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()}>
         <div className="tbl-modal-title" id={titleId}>
-          <i className="bi bi-plus-lg" /> エンティティ（テーブル）追加
+          <i className="bi bi-plus-lg" /> 新しいテーブル
         </div>
         <label className="tbl-field">
           <span>物理名 <small>(snake_case)</small></span>
@@ -896,6 +906,7 @@ function AddTableFromErModal({
             <option value="その他">その他</option>
           </select>
         </label>
+        {createError && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{createError}</div>}
         <div className="tbl-modal-btns">
           <button className="tbl-btn tbl-btn-ghost" onClick={onClose}>キャンセル</button>
           <button
@@ -903,7 +914,7 @@ function AddTableFromErModal({
             onClick={submit}
             disabled={!canSubmit}
           >
-            追加
+            作成して図に置く
           </button>
         </div>
       </div>

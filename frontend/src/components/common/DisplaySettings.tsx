@@ -27,7 +27,8 @@ function Choice<T extends string>({ name, label, value, labels, onChange }: { na
   );
 }
 
-export function DisplaySettings() {
+/** showButton=false: 帯にボタンを出さない (帯の「その他」・コマンドパレットから開く #1763) */
+export function DisplaySettings({ showButton = true }: { showButton?: boolean } = {}) {
   const prefs = useDisplayPrefs();
   const motion = useMotionPref();
   const [open, setOpen] = useState(false);
@@ -48,19 +49,21 @@ export function DisplaySettings() {
 
   return (
     <span className="disp-wrap" ref={rootRef} onKeyDown={(e) => { if (open && e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
-      <button type="button" className="common-header-icon-btn" data-testid="display-settings-open"
-        title="表示の設定 (文字サイズ・密度・コントラスト)" aria-label="表示の設定" aria-haspopup="dialog" aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}>
-        <i className="bi bi-type" />
-        {changed && <span className="disp-dot" aria-hidden="true" />}
-      </button>
+      {showButton && (
+        <button type="button" className="common-header-icon-btn" data-testid="display-settings-open"
+          title="表示の設定 (文字サイズ・密度・コントラスト)" aria-label="表示の設定" aria-haspopup="dialog" aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}>
+          <i className="bi bi-type" />
+          {changed && <span className="disp-dot" aria-hidden="true" />}
+        </button>
+      )}
       {open && (
         <div className="disp-pop" role="dialog" aria-label="表示の設定" data-testid="display-settings">
           <Choice<FontScale> name="fontScale" label="文字サイズ" value={prefs.fontScale} labels={FONT_SCALE_LABELS} onChange={(v) => setDisplayPrefs({ fontScale: v })} />
           <Choice<Density> name="density" label="密度 (表の行の余白)" value={prefs.density} labels={DENSITY_LABELS} onChange={(v) => setDisplayPrefs({ density: v })} />
           <Choice<Contrast> name="contrast" label="コントラスト (淡い文字と罫線)" value={prefs.contrast} labels={CONTRAST_LABELS} onChange={(v) => setDisplayPrefs({ contrast: v })} />
           <Choice<MotionPref> name="motion" label="動き (図のズーム・パネルの開閉・通知のアニメーション)" value={motion} labels={MOTION_LABELS} onChange={setMotionPref} />
-          <small>このブラウザにだけ保存されます。配色 (ライト / ダーク) は、隣の月と太陽の印で切り替えます。設計の見本 (画面デザインの紙面・帳票) と印刷は、この設定を受けません。</small>
+          <small>このブラウザにだけ保存されます。配色 (ライト / ダーク) は、帯の「その他」の「配色」で切り替えます。設計の見本 (画面デザインの紙面・帳票) と印刷は、この設定を受けません。</small>
           <div className="disp-actions">
             <button type="button" className="btn btn-sm btn-secondary" onClick={() => { setOpen(false); setBackup(true); }} title="表示・通知・お気に入り・スニペット・一覧の設定を、ファイルで持ち出す・読み込む" data-testid="settings-backup-open">設定の書き出し・読み込み…</button>
             <button type="button" className="btn btn-sm btn-secondary" disabled={!changed} data-testid="display-settings-reset"

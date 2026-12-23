@@ -204,11 +204,79 @@ describe("EntityIdInput", () => {
     expect(screen.getByTestId("entity-id-empty-hint").textContent).toContain("ID を入力すると保存できます");
     expect(screen.queryByTestId("entity-id-use-candidate")).toBeNull();
     fireEvent.click(screen.getByTestId("entity-id-use-temporary"));
-    expect((screen.getByTestId("entity-id-input") as HTMLInputElement).value).toMatch(/^screen-[0-9a-f]{8}$/);
+    // #1763: 仮の ID は 1 か所の決まり (shared の temporaryId) の形。点検も「仮」と分かる
+    expect((screen.getByTestId("entity-id-input") as HTMLInputElement).value).toBe("screen-001");
+    expect(screen.getByTestId("entity-id-temporary-note").textContent).toContain("ID 変更");
+  });
+
+  it("「仮の ID を付ける」は、いまある仮の ID のいちばん大きい番号の次 (ほかの種類も同じ決まり)", () => {
+    function Other() {
+      const [id, setId] = useState("");
+      return <EntityIdInput value={id} onChange={setId} name="犬種台帳" existingIds={["report-001", "report-004"]} entityLabel="帳票" />;
+    }
+    render(<Other />);
+    fireEvent.click(screen.getByTestId("entity-id-use-temporary"));
+    expect((screen.getByTestId("entity-id-input") as HTMLInputElement).value).toBe("report-005");
   });
 
   it("名前が空のあいだは未入力の案内を出さない", () => {
     render(<Wrapper name="" />);
     expect(screen.queryByTestId("entity-id-empty-hint")).toBeNull();
+  });
+});
+
+describe("EntityIdInput — 仮の ID を最初から入れる窓 (temporaryKind。#1763)", () => {
+  function Auto({ name: initial = "", existingIds = [] as string[] }) {
+    const [name, setName] = useState(initial);
+    const [id, setId] = useState("");
+    return (
+      <>
+        <input data-testid="name" value={name} onChange={(e) => setName(e.target.value)} />
+        <EntityIdInput value={id} onChange={setId} name={name} existingIds={existingIds} entityLabel="画面" temporaryKind="screen" />
+      </>
+    );
+  }
+
+  it("英語にできない日本語の名前なら、仮の ID を自動で入れ、仮であることと直し方を出す (ボタンを押さなくてよい)", () => {
+    render(<Auto name="犬種台帳" existingIds={["screen-001", "screen-002"]} />);
+    expect((screen.getByTestId("entity-id-input") as HTMLInputElement).value).toBe("screen-003");
+    const note = screen.getByTestId("entity-id-temporary-note").textContent ?? "";
+    expect(note).toContain("仮の ID");
+    expect(note).toContain("ID 変更");
+    expect(screen.queryByTestId("entity-id-empty-hint")).toBeNull();
+  });
+
+  it("名前が空のあいだは入れない。英語にできる名前なら、その ID を入れる (仮の印は出ない)", () => {
+    render(<Auto />);
+    const idInput = screen.getByTestId("entity-id-input") as HTMLInputElement;
+    expect(idInput.value).toBe("");
+    fireEvent.change(screen.getByTestId("name"), { target: { value: "犬種台帳" } });
+    expect(idInput.value).toBe("screen-001");
+    fireEvent.change(screen.getByTestId("name"), { target: { value: "Customer List" } });
+    expect(idInput.value).toBe("customer-list");
+    expect(screen.queryByTestId("entity-id-temporary-note")).toBeNull();
+  });
+
+  it("利用者が ID を打ったあとは、仮の ID で上書きしない", () => {
+    render(<Auto name="犬種台帳" />);
+    const idInput = screen.getByTestId("entity-id-input") as HTMLInputElement;
+    fireEvent.change(idInput, { target: { value: "dog-breeds" } });
+    fireEvent.change(screen.getByTestId("name"), { target: { value: "犬種台帳 2" } });
+    expect(idInput.value).toBe("dog-breeds");
+  });
+
+  it("窓が入れた仮の ID のままかを親に伝える (重なったときに作り直してよいのは、このときだけ)。利用者が打ったら false", () => {
+    const states: Array<boolean | undefined> = [];
+    function Probe() {
+      const [id, setId] = useState("");
+      return <EntityIdInput value={id} onChange={setId} name="犬種台帳" existingIds={[]} entityLabel="画面" temporaryKind="screen" onValidationChange={(v) => states.push(v.isSystemTemporary)} />;
+    }
+    render(<Probe />);
+    const idInput = screen.getByTestId("entity-id-input") as HTMLInputElement;
+    expect(idInput.value).toBe("screen-001");
+    expect(states.at(-1)).toBe(true);
+    // 仮の ID の形でも、利用者が打ったものは窓の仮の ID ではない
+    fireEvent.change(idInput, { target: { value: "screen-005" } });
+    expect(states.at(-1)).toBe(false);
   });
 });

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { listAllDrafts, clearDraft, type DraftMeta } from "../../../utils/draftStorage";
 import { useWorkspacePath } from "../../../hooks/useWorkspacePath";
+import { useReportPanelEmpty } from "../panelEmpty";
 
 interface DraftView extends DraftMeta {
   kindLabel: string;
@@ -74,6 +75,7 @@ export function UnsavedDraftsPanel() {
     reload();
   };
 
+  useReportPanelEmpty(drafts.length === 0);
   if (drafts.length === 0) {
     return (
       <div className="drafts-empty">

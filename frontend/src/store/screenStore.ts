@@ -17,7 +17,8 @@ import {
 
 export interface ScreenStorageBackend {
   loadScreenEntity(screenId: string): Promise<unknown>;
-  saveScreenEntity(screenId: string, data: unknown): Promise<void>;
+  /** createOnly: 新しく作るときだけ書く (同じ ID がサーバにあれば `[entity-exists]` で断られる。作成の窓が使う #1763) */
+  saveScreenEntity(screenId: string, data: unknown, opts?: { createOnly?: boolean }): Promise<void>;
 }
 
 let _backend: ScreenStorageBackend | null = null;
@@ -138,7 +139,8 @@ export async function loadScreenValidationMap(options?: {
   return validationMap;
 }
 
-export async function saveScreenEntity(screen: Screen): Promise<void> {
+/** createOnly: 新しく作るときだけ書く (同じ ID がサーバにあれば `[entity-exists]` で断られる。作成の窓が使う #1763) */
+export async function saveScreenEntity(screen: Screen, opts?: { createOnly?: boolean }): Promise<void> {
   const toSave: Screen = { ...screen, $schema: SCREEN_SCHEMA_REF, updatedAt: nowTs() };
-  await requireBackend().saveScreenEntity(toSave.id, toSave);
+  await requireBackend().saveScreenEntity(toSave.id, toSave, opts);
 }

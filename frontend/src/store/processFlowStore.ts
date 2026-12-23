@@ -19,7 +19,8 @@ import { loadProject, saveProject } from "./flowStore";
 
 export interface ProcessFlowStorageBackend {
   loadProcessFlow(id: string): Promise<unknown>;
-  saveProcessFlow(id: string, data: unknown): Promise<void>;
+  /** createOnly: 新しく作るときだけ書く (同じ ID がサーバにあれば `[entity-exists]` で断られる。作成の窓が使う #1763) */
+  saveProcessFlow(id: string, data: unknown, opts?: { createOnly?: boolean }): Promise<void>;
   deleteProcessFlow(id: string): Promise<void>;
   listProcessFlows(): Promise<unknown>;
 }
@@ -67,12 +68,12 @@ export async function loadAllProcessFlows(): Promise<Map<string, ProcessFlow>> {
   return out;
 }
 
-export async function saveProcessFlow(group: ProcessFlow): Promise<void> {
+export async function saveProcessFlow(group: ProcessFlow, opts?: { createOnly?: boolean }): Promise<void> {
   const v3 = migrateProcessFlow(group);
   v3.$schema = PROCESS_FLOW_V3_SCHEMA_REF;
   v3.meta.updatedAt = now();
 
-  await requireBackend().saveProcessFlow(v3.meta.id, v3);
+  await requireBackend().saveProcessFlow(v3.meta.id, v3, opts);
 
   await syncProcessFlowMeta(v3);
 }
@@ -82,7 +83,7 @@ export async function createProcessFlow(
   type: ProcessFlowType,
   screenId?: string,
   description?: string,
-  opts?: { id?: string },
+  opts?: { id?: string; createOnly?: boolean },
 ): Promise<ProcessFlow> {
   // RFC #1284 / #1297 I-5: UI 創成ダイアログから kebab-case id が渡される。
   // 渡されない programmatic path (mcpBridge legacy / test 等) は fallback。
@@ -107,7 +108,7 @@ export async function createProcessFlow(
     },
     actions: [],
   };
-  await saveProcessFlow(group);
+  await saveProcessFlow(group, opts?.createOnly ? { createOnly: true } : undefined);
   return group;
 }
 

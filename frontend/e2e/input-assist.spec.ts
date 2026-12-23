@@ -50,7 +50,7 @@ test.describe("入力補助", { tag: ["@regression"] }, () => {
     await modal.getByPlaceholder("例: 顧客マスタ").fill("顧客名マスタ");
     await expect(modal.getByPlaceholder("例: customers")).toHaveValue("cust");
     await modal.getByTestId("table-add-starter").selectOption("standard");
-    await modal.getByRole("button", { name: "作成して編集" }).click();
+    await modal.getByRole("button", { name: "作成して開く" }).click(); // テーブルの作成の窓の決めるボタン (#1763 で追従)
     await expect(page).toHaveURL(/\/table\/edit\//, { timeout: 15000 });
     await dismissResume(page);
     for (const name of ["id", "created_at", "updated_at"]) {
@@ -64,7 +64,7 @@ test.describe("入力補助", { tag: ["@regression"] }, () => {
     await modal.getByPlaceholder("例: customers").fill(uniq("totals"));
     await modal.getByPlaceholder("例: 顧客マスタ").fill("集計");
     await modal.getByTestId("table-add-starter").selectOption("empty");
-    await modal.getByRole("button", { name: "作成して編集" }).click();
+    await modal.getByRole("button", { name: "作成して開く" }).click(); // テーブルの作成の窓の決めるボタン (#1763 で追従)
     await expect(page).toHaveURL(/\/table\/edit\//, { timeout: 15000 });
     await dismissResume(page);
     await page.getByTestId("columns-grid-toggle").click();
@@ -85,7 +85,7 @@ test.describe("入力補助", { tag: ["@regression"] }, () => {
     await modal.getByPlaceholder("例: customers").fill(uniq("codes"));
     await modal.getByPlaceholder("例: 顧客マスタ").fill("コード表");
     await modal.getByTestId("table-add-starter").selectOption("empty");
-    await modal.getByRole("button", { name: "作成して編集" }).click();
+    await modal.getByRole("button", { name: "作成して開く" }).click(); // テーブルの作成の窓の決めるボタン (#1763 で追従)
     await expect(page).toHaveURL(/\/table\/edit\//, { timeout: 15000 });
     await dismissResume(page);
     await page.getByTestId("empty-state-create").click();
@@ -103,7 +103,7 @@ test.describe("入力補助", { tag: ["@regression"] }, () => {
     await modal.getByPlaceholder("例: customers").fill(uniq("touch_only"));
     await modal.getByPlaceholder("例: 顧客マスタ").fill("触るだけ");
     await modal.getByTestId("table-add-starter").selectOption("standard");
-    await modal.getByRole("button", { name: "作成して編集" }).click();
+    await modal.getByRole("button", { name: "作成して開く" }).click(); // テーブルの作成の窓の決めるボタン (#1763 で追従)
     await expect(page).toHaveURL(/\/table\/edit\//, { timeout: 15000 });
     await dismissResume(page);
     await expect(page.getByText("created_at", { exact: true }).first()).toBeVisible({ timeout: 10000 });
@@ -149,7 +149,9 @@ test.describe("入力補助", { tag: ["@regression"] }, () => {
     await ws.gotoActive(page, "/screen/items/cart");
     await page.getByTestId("edit-mode-start").click();
     // 画面項目の「エラーメッセージ」欄は @conv 補完つき
-    await page.getByRole("button", { name: /エラーメッセージ|chat-text/ }).first().click().catch(() => undefined);
+    // 行の操作は「…」の中 (#1763 でセレクタを追従): 1 行目の「…」→「エラーメッセージの欄を開く」
+    await page.locator("[data-testid=item-row-more]:visible").first().click();
+    await page.getByTestId("list-context-menu-item-messages").click();
     const box = page.locator(".screen-items-error-field input").first();
     await expect(box).toBeVisible({ timeout: 10000 });
     await box.fill("@conv.");

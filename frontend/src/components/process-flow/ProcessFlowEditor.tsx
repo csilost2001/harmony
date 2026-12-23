@@ -67,6 +67,7 @@ import { useCodexStatus } from "../../codex/useCodexStatus";
 import { requestProcessFlowPartial, AiUnavailableError } from "../../codex/processFlowPartialRequest";
 import { EditorHeader } from "../common/EditorHeader";
 import { RenameEntityDialog } from "../common/RenameEntityDialog";
+import { TemporaryIdNotice } from "../common/TemporaryIdNotice";
 import { ReferencesButton } from "../common/ReferencesButton";
 import { RenameEntityUndoToast } from "../common/RenameEntityUndoToast";
 import { useRenameEntityUndoToast } from "../common/useRenameEntityUndoToast";
@@ -1137,12 +1138,16 @@ export function ProcessFlowEditor() {
               }
               data-testid="rename-entity-open-btn-process-flow"
             >
-              <i className="bi bi-tag" /> id 変更
+              <i className="bi bi-tag" /> ID 変更
             </button>
           </>
         }
         saveReset={isReadonly ? undefined : { isDirty, isSaving, onSave: handleSave, onReset: handleReset }}
       />
+
+      {/* 仮の ID のままなら、直し方を出す (#1763) */}
+      <TemporaryIdNotice id={processFlowId} onRename={() => setShowRenameDialog(true)}
+        renameDisabledReason={isReadonly ? "編集モードに切り替えてから ID を変更できます" : isDirty ? "未保存の変更があります。保存または破棄してから ID を変更してください" : null} />
 
       {/* 警告詳細パネル (#261 UI 統合、Phase-3 で internal/WarningsPanel に抽出) */}
       {showWarningsPanel && (

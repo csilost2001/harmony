@@ -11,6 +11,7 @@
 import {
   readTable,
   writeTable,
+  createEntityExclusive,
   deleteTable as deleteTableFile,
   listAllTables,
   readErLayout,
@@ -30,9 +31,11 @@ export const tableHandlers: RpcHandlerMap = {
   },
 
   saveTable: async ({ params, root, wsId, clientId, respond, bridge }) => {
-    const { tableId, data } = (params ?? {}) as { tableId: string; data: unknown };
+    // createOnly: 新しく作るときだけ書く (同じ ID のテーブルがすでにあれば断る。作成の窓が使う #1763)
+    const { tableId, data, createOnly } = (params ?? {}) as { tableId: string; data: unknown; createOnly?: boolean };
     assertEntityId(tableId, "tableId");
-    await writeTable(tableId, data, root());
+    if (createOnly === true) await createEntityExclusive("table", tableId, root(), () => writeTable(tableId, data, root()));
+    else await writeTable(tableId, data, root());
     respond({ success: true });
     bridge.broadcast({ wsId: wsId(), event: "tableChanged", data: { tableId }, excludeClientId: clientId });
   },

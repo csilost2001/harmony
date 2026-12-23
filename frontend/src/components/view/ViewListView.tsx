@@ -35,8 +35,11 @@ import { confirmDeletionImpact } from "../../utils/confirmDeletion";
 import { useQuickCreate } from "../../hooks/useQuickCreate";
 import { useReferencesDialog } from "../common/useReferencesDialog";
 import { reportFailure } from "../../utils/failureToast";
+import { loadProject } from "../../store/flowStore";
+import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithTemporaryId";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
+import { LIST_TITLES } from "../common/listTitles";
 
 const STORAGE_KEY = "list-view-mode:view-list";
 const TAB_ID = makeTabId("view-list", "main");
@@ -286,6 +289,13 @@ export function ViewListView() {
   // RFC #1284 / #1297 I-5 N-1: EntityIdInput に渡す既存 id 配列を memoize
   const existingIds = useMemo(() => editor.items.map((v) => v.id), [editor.items]);
 
+  // 作れなかった理由 (打った ID がほかの人に先に使われた など)。窓の中に出し、打った内容は残す (#1763)
+  // どの ID で作れなかったか (ID を変えた・開き直して別の ID になったら、出さない)
+  const [addCreateError, setAddCreateError] = useState<{ id: string; message: string } | null>(null);
+  const submitAdd = () => {
+    setAddCreateError(null);
+    handleAdd().catch((err) => { if (err instanceof EntityIdTakenError) setAddCreateError({ id: err.id, message: err.message }); else reportFailure(err, "ビュー一覧の作成"); });
+  };
   const handleAdd = async () => {
     const physical = addPhysicalName.trim();
     const name = addName.trim();
@@ -296,7 +306,8 @@ export function ViewListView() {
       return;
     }
     // RFC #1284 / #1297 I-5: kebab-case id を UI から受け取って store に渡す
-    const v = await createView(physical as PhysicalName, name as DisplayName, undefined, { id });
+    // 作るときだけの保存で作る。「仮の ID を付ける」の ID が先に使われていたら、次の番号で作り直す (打った ID は変えない #1763)
+    const { result: v } = await createWithTemporaryId({ id, kind: "view", renumber: addIdValidation.isSystemTemporary === true, existingIds: async () => ((await loadProject()).views ?? []).map((x) => String(x.id)), create: (vid) => createView(physical as PhysicalName, name as DisplayName, undefined, { id: vid, createOnly: true }) });
     setShowAdd(false);
     setAddPhysicalName("");
     setAddName("");
@@ -535,7 +546,7 @@ export function ViewListView() {
       <div className="table-list-content">
         <div className="table-list-header">
           <h2 className="table-list-title">
-            <i className="bi bi-eye" /> ビュー定義
+            <i className="bi bi-eye" /> {LIST_TITLES.view}
             <span className="table-list-count">
               {allViews.length - deletedCount} 件{deletedCount > 0 ? ` (削除予定 ${deletedCount})` : ""}
             </span>
@@ -647,7 +658,7 @@ export function ViewListView() {
                   placeholder="例: v_customer_with_last_order"
                   autoFocus
                   className={addPhysicalNameError ? "input-error" : undefined}
-                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) handleAdd(); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) submitAdd(); }}
                 />
                 {addPhysicalNameError && <span className="tbl-field-error">{addPhysicalNameError}</span>}
               </label>
@@ -658,7 +669,7 @@ export function ViewListView() {
                   value={addName}
                   onChange={(e) => setAddName(e.target.value)}
                   placeholder="例: 顧客最終購入日ビュー"
-                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) handleAdd(); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) submitAdd(); }}
                 />
               </label>
               <label className="tbl-field">
@@ -671,17 +682,18 @@ export function ViewListView() {
                   existingIds={existingIds}
                   entityLabel="DB ビュー"
                   inputId="view-id-input"
-                  onEnter={handleAdd}
+                  onEnter={submitAdd}
                   onValidationChange={setAddIdValidation}
                 />
               </label>
+              {addCreateError && addCreateError.id === addId.trim() && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addCreateError.message}</div>}
               <div className="tbl-modal-btns">
                 <button className="tbl-btn tbl-btn-ghost" onClick={() => { setShowAdd(false); setAddPhysicalNameError(""); setAddId(""); }}>
                   キャンセル
                 </button>
                 <button
                   className="tbl-btn tbl-btn-primary"
-                  onClick={handleAdd}
+                  onClick={submitAdd}
                   disabled={!addPhysicalName.trim() || !addName.trim() || addIdValidation.isInvalid}
                 >
                   作成して編集

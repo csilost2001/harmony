@@ -61,9 +61,11 @@ import { confirmDeletionImpact } from "../../utils/confirmDeletion";
 import { useQuickCreate } from "../../hooks/useQuickCreate";
 import { useReferencesDialog } from "../common/useReferencesDialog";
 import { reportFailure } from "../../utils/failureToast";
+import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithTemporaryId";
 import { EmptyState } from "../common/EmptyState";
 import { presetEditLevel } from "../../hooks/useEditLevel";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
+import { LIST_TITLES } from "../common/listTitles";
 
 const ALL_TYPES: ProcessFlowType[] = ["screen", "batch", "scheduled", "system", "common", "other"];
 const STORAGE_KEY = "list-view-mode:process-flow-list";
@@ -476,14 +478,18 @@ export function ProcessFlowListView() {
     const name = addName.trim();
     const id = addId.trim();
     if (!name || addIdValidation.isInvalid) return;
-    // RFC #1284 / #1297 I-5: kebab-case id を UI から受け取って store に渡す
-    const group = await createProcessFlow(
-      name,
-      addType,
-      addType === "screen" && addScreenId ? addScreenId : undefined,
-      addDescription.trim() || undefined,
-      { id },
-    );
+    // 作るときだけの保存で作る。同じ仮の ID が先に作られていたら、次の番号で作り直す (#1763)
+    const { result: group } = await createWithTemporaryId({
+      id, kind: "processFlow", renumber: addIdValidation.isSystemTemporary === true,
+      existingIds: async () => ((await loadProject()).processFlows ?? []).map((f) => f.id as string),
+      create: (fid) => createProcessFlow(
+        name,
+        addType,
+        addType === "screen" && addScreenId ? addScreenId : undefined,
+        addDescription.trim() || undefined,
+        { id: fid, createOnly: true },
+      ),
+    });
     setShowAdd(false);
     setAddName("");
     setAddType("screen");
@@ -495,6 +501,13 @@ export function ProcessFlowListView() {
     // 作成した処理フローは、編集を始めた状態で開く
     try { sessionStorage.setItem(`harmony-auto-edit:process-flow:${group.meta.id}`, "1"); } catch { /* 使えなくても開くだけ */ }
     navigate(wsPath(`/process-flow/edit/${group.meta.id}`));
+  };
+  // 作れなかった理由 (打った ID がほかの人に先に使われた など)。窓の中に出し、打った内容は残す (#1763)
+  // どの ID で作れなかったか (ID を変えた・開き直して別の ID になったら、出さない)
+  const [addError, setAddError] = useState<{ id: string; message: string } | null>(null);
+  const submitAdd = () => {
+    setAddError(null);
+    handleAdd().catch((err) => { if (err instanceof EntityIdTakenError) setAddError({ id: err.id, message: err.message }); else reportFailure(err, "処理フロー一覧の作成"); });
   };
 
   // docs/spec/list-common.md §3.11: 右クリックメニュー項目を構築
@@ -825,7 +838,7 @@ export function ProcessFlowListView() {
       <div className="process-flow-content">
         <div className="process-flow-list-header">
           <h5 aria-level={2}>
-            <i className="bi bi-diagram-3 me-2" />処理フロー定義
+            <i className="bi bi-diagram-3 me-2" />{LIST_TITLES.processFlow}
             {deletedCount > 0 && <span className="process-flow-list-deleted-count"> (削除予定 {deletedCount})</span>}
           </h5>
           {(() => {
@@ -1027,7 +1040,7 @@ export function ProcessFlowListView() {
       {showAdd && (
         <div className="process-flow-modal-overlay" onClick={() => setShowAdd(false)}>
           <div ref={addDialogRef} className="process-flow-modal" role="dialog" aria-modal="true" aria-labelledby="process-flow-add-dialog-title" onClick={(e) => e.stopPropagation()}>
-            <h6 id="process-flow-add-dialog-title">処理フロー定義の新規作成</h6>
+            <h6 id="process-flow-add-dialog-title">新しい処理フロー</h6>
             <div className="form-group">
               <label className="form-label">名前 *</label>
               <input
@@ -1089,16 +1102,18 @@ export function ProcessFlowListView() {
                 existingIds={existingIds}
                 entityLabel="処理フロー"
                 inputId="process-flow-id-input"
-                onEnter={handleAdd}
+                onEnter={submitAdd}
                 onValidationChange={setAddIdValidation}
+                temporaryKind="processFlow"
               />
             </div>
+            {addError && addError.id === addId.trim() && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addError.message}</div>}
             <div className="process-flow-modal-footer">
               <button className="btn btn-outline-secondary btn-sm" onClick={() => { setShowAdd(false); setAddId(""); }}>
                 キャンセル
               </button>
-              <button className="btn btn-primary btn-sm" onClick={handleAdd} disabled={!addName.trim() || addIdValidation.isInvalid}>
-                作成
+              <button className="btn btn-primary btn-sm" onClick={submitAdd} disabled={!addName.trim() || addIdValidation.isInvalid}>
+                作成して開く
               </button>
             </div>
           </div>

@@ -9,6 +9,7 @@ import { QUICK_OPEN_KIND_ICONS, QUICK_OPEN_KIND_LABELS, buildQuickOpenEntries, r
 import { loadQuickOpenSources, openQuickOpenEntry } from "../../quick-open/loadSources";
 import { reportFailure } from "../../../utils/failureToast";
 import { EmptyState } from "../../common/EmptyState";
+import { useReportPanelEmpty } from "../panelEmpty";
 import "../../../styles/favorites.css";
 
 export function FavoritesPanel() {
@@ -23,6 +24,7 @@ export function FavoritesPanel() {
     return () => { alive = false; };
   }, []);
 
+  useReportPanelEmpty(favorites.length === 0);
   if (favorites.length === 0) {
     return <EmptyState compact noun="お気に入り" icon="bi-star" testId="favorites-panel-empty" hint="よく使う設計を、ヘッダーの ★ やクイックオープン (Ctrl+K) の ★ で固定すると、ここから開けます。" />;
   }

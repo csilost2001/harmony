@@ -124,7 +124,9 @@ test.describe("連携と運用", () => {
   test("レビュー: 各設計のヘッダーからコメントを書くと、未解決の数が印に出て、「連携と運用」にも出る。解決済みにするとファイルにも残る", async ({ page }) => {
     await asUser(page, "花子");
     await ws.gotoActive(page, "/table/edit/cart");
-    await page.getByTestId("review-open").click();
+    // 帯の「その他」から開く (#1763 でセレクタを追従)
+    await page.getByTestId("header-more-open").click();
+    await page.getByTestId("list-context-menu-item-review").click();
     const panel = page.getByTestId("review-panel");
     await expect(panel).toContainText("この設計へのコメントは、まだありません");
     await expect(page.getByTestId("op-thread-send")).toBeDisabled();

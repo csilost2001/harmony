@@ -9,6 +9,7 @@
  * 名前
  * - 画面・処理フロー・テーブルの表示名の重複 (同じ種類の中で)、テーブルの物理名の重複
  * - 同じ画面の中の、画面項目の ID の重複
+ * - 仮の ID (作成の窓が入れた `screen-001` の形) が残っている画面・テーブル・処理フロー・業務フロー・帳票・ビュー定義、仮の物理名 (`table_001`) のテーブル (info。#1763)
  * 処理フロー
  * - 式の欄に、式の言語にない関数を書いている (SQL の `COALESCE(...)` など。#1598)
  * - 式の欄に、式の仕様 §5「許容されない構文」の書き方 (スプレッド・===・代入・++/--・function・var/let/const・new/this・許されないグローバル・正規表現・テンプレート文字列・async/await) がある (HM-335・#1619)
@@ -25,6 +26,7 @@ import { analyzeGuardExpression } from "../stateMachineGen.js";
 import type { DesignDocInput, DocIssue, DocTable } from "../designDocument.js";
 import type { FlowStep } from "../flowStructure.js";
 import { stepChildLists } from "../flowWords.js";
+import { isTemporaryId, isTemporaryPhysicalName, temporaryIdMessage } from "./temporaryId.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -320,6 +322,20 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
   for (const [name, same] of duplicates(input.tables, (t) => t.physicalName?.toLowerCase())) {
     out.push({ severity: "warning", section: `テーブル ${same[0].name ?? same[0].id}`, message: `テーブルの物理名「${name}」が ${same.length} 件にあります (${same.map((t) => t.id).join("、")})。${sameCase(same.map((t) => t.physicalName)) ? "CREATE TABLE が失敗します" : "大文字・小文字だけが違います。DB によっては同じ名前として扱われ、CREATE TABLE が失敗します"}`, ref: { kind: "table", id: same[0].id } });
   }
+
+  // ── 仮の ID (作成の窓が入れたもの) が残っている (info)。ファイル名・URL・参照に使われるので、意味のある ID へ変えるよう案内する (#1763) ──
+  for (const s of input.screens) if (isTemporaryId(s.id)) out.push({ severity: "info", section: `画面 ${s.name ?? s.id}`, message: temporaryIdMessage(s.id), ref: { kind: "screen", id: s.id } });
+  for (const t of input.tables) {
+    const tempId = isTemporaryId(t.id), tempPhysical = isTemporaryPhysicalName(t.physicalName);
+    if (!tempId && !tempPhysical) continue;
+    const what = [tempId ? `仮の ID「${t.id}」` : "", tempPhysical ? `仮の物理名「${t.physicalName}」` : ""].filter(Boolean).join("と");
+    const fix = [tempPhysical ? "物理名 (DB のテーブル名になります) はテーブル編集の物理名の欄で" : "", tempId ? "ID は「ID 変更」で" : ""].filter(Boolean).join("、");
+    out.push({ severity: "info", section: `テーブル ${t.name ?? t.id}`, message: `${what}が残っています。${fix}、意味のある英語の名前に変えてください`, ref: { kind: "table", id: t.id } });
+  }
+  for (const f of input.flows) if (isTemporaryId(f.meta.id)) out.push({ severity: "info", section: `処理フロー ${f.meta.name ?? f.meta.id}`, message: temporaryIdMessage(f.meta.id), ref: { kind: "processFlow", id: f.meta.id } });
+  for (const b of input.businessFlows ?? []) if (isTemporaryId(b.id)) out.push({ severity: "info", section: `業務フロー ${b.name ?? b.id}`, message: temporaryIdMessage(b.id), ref: { kind: "businessFlow", id: b.id } });
+  for (const r of input.reports ?? []) if (isTemporaryId(r.id)) out.push({ severity: "info", section: `帳票 ${r.name ?? r.id}`, message: temporaryIdMessage(r.id), ref: { kind: "report", id: r.id } });
+  for (const v of input.viewDefinitions ?? []) if (isTemporaryId(v.id)) out.push({ severity: "info", section: `ビュー定義 ${v.name ?? v.id}`, message: temporaryIdMessage(v.id) });
 
   // ── 画面項目の ID の重複 ──
   for (const s of input.screens) {

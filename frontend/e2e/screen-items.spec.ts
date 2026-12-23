@@ -7,7 +7,7 @@
  * realWorkspace 経由では backend ファイル (`harmony/screen-items/<id>.json`) に書く。
  * localStorage 確認テストは follow-up skip。
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Locator } from "@playwright/test";
 import {
   setupTestWorkspace,
   cleanupRealWorkspaces,
@@ -20,6 +20,13 @@ import { saveAndWait } from "./helpers/saveAndWait";
 import path from "node:path";
 import { buildProject } from "./__fixtures__/builders";
 import type { HarmonyEntities, Timestamp } from "../src/types/v3";
+
+// 行の操作 (詳細・エラーメッセージ・イベントの欄・ID のリセット) は、行の「…」の中 (#1763 でセレクタを追従)
+async function rowMenu(page: Page, row: Locator, key: "detail" | "messages" | "events" | "reset-id") {
+  await row.getByTestId("item-row-more").click();
+  await page.getByTestId(`list-context-menu-item-${key}`).click();
+}
+
 
 const screenId1 = "scr-1";
 const screenId2 = "scr-2";
@@ -208,7 +215,7 @@ test.describe("画面項目定義プロトタイプ (#318)", { tag: ["@regressio
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
     await page.locator('.screen-items-table input[placeholder="例: email"]').first().fill("willDelete");
     await expect(page.locator(".screen-items-table tbody tr")).toHaveCount(1);
-    await page.locator('.screen-items-table button[aria-label="削除"]').first().click();
+    await page.locator('.screen-items-table').getByTestId("item-row-delete").first().click(); // 文字つきの「削除」(#1763 でセレクタを追従)
     await expect(page.locator(".screen-items-empty-row")).toBeVisible();
   });
 
@@ -334,7 +341,7 @@ test.describe("@conv.* lint + 補完 + errorMessages 永続化 (#351 #352)", { t
     const row = page.locator(".screen-items-table tbody tr:last-child");
     await row.locator('input[placeholder="例: email"]').fill("email");
     // 💬 ボタンで errorMessages 展開
-    await row.locator('button[aria-label="エラーメッセージ展開"]').click();
+    await rowMenu(page, row, "messages");
     const errorRow = page.locator(".screen-items-error-row").last();
     await expect(errorRow).toBeVisible({ timeout: 3000 });
     // required フィールドに入力
@@ -363,7 +370,7 @@ test.describe("@conv.* lint + 補完 + errorMessages 永続化 (#351 #352)", { t
     });
     // 展開して値を確認
     const row = page.locator(".screen-items-table tbody tr:last-child");
-    await row.locator('button[aria-label="エラーメッセージ展開"]').click();
+    await rowMenu(page, row, "messages");
     const errorRow = page.locator(".screen-items-error-row").last();
     await expect(errorRow.locator('input[placeholder="例: @conv.msg.required"]')).toHaveValue("@conv.msg.required", { timeout: 3000 });
   });
@@ -373,7 +380,7 @@ test.describe("@conv.* lint + 補完 + errorMessages 永続化 (#351 #352)", { t
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
     const row = page.locator(".screen-items-table tbody tr:last-child");
     // 💬 ボタンで展開
-    await row.locator('button[aria-label="エラーメッセージ展開"]').click();
+    await rowMenu(page, row, "messages");
     await expect(page.locator(".screen-items-error-row")).toBeVisible({ timeout: 3000 });
     // 保存して別画面に遷移
     await saveAndWait(page);
@@ -390,7 +397,7 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
     // データ行は .screen-items-detail-row 以外の行 (tr:first-child)
     const dataRow = page.locator(".screen-items-table tbody tr:not(.screen-items-detail-row):first-child");
-    const detailBtn = dataRow.locator('button[aria-label="詳細展開"]');
+    const detailBtn = { click: () => rowMenu(page, dataRow, "detail") };
     // 初期状態: 非表示
     await expect(page.locator(".screen-items-detail-row")).toHaveCount(0);
     // ⚙ ボタンで展開
@@ -407,7 +414,7 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     const row = page.locator(".screen-items-table tbody tr:not(.screen-items-detail-row):first-child");
     await row.locator('input[placeholder="例: email"]').fill("field1");
     // 展開して readonly ON
-    await row.locator('button[aria-label="詳細展開"]').click();
+    await rowMenu(page, row, "detail");
     const detailRow = page.locator(".screen-items-detail-row").last();
     await expect(detailRow).toBeVisible({ timeout: 3000 });
     await detailRow.locator('input[aria-label="readonly"]').check();
@@ -424,7 +431,7 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
     const row = page.locator(".screen-items-table tbody tr:not(.screen-items-detail-row):first-child");
     await row.locator('input[placeholder="例: email"]').fill("field1");
-    await row.locator('button[aria-label="詳細展開"]').click();
+    await rowMenu(page, row, "detail");
     const detailRow = page.locator(".screen-items-detail-row").last();
     await expect(detailRow).toBeVisible({ timeout: 3000 });
     const placeholderInput = detailRow.locator('input[aria-label="placeholder"]');
@@ -440,7 +447,7 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
     const row = page.locator(".screen-items-table tbody tr:not(.screen-items-detail-row):first-child");
     await row.locator('input[placeholder="例: email"]').fill("field1");
-    await row.locator('button[aria-label="詳細展開"]').click();
+    await rowMenu(page, row, "detail");
     const detailRow = page.locator(".screen-items-detail-row").last();
     await expect(detailRow).toBeVisible({ timeout: 3000 });
     const helperTextInput = detailRow.locator('input[aria-label="helperText"]');
@@ -456,7 +463,7 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
     const row = page.locator(".screen-items-table tbody tr:not(.screen-items-detail-row):first-child");
     await row.locator('input[placeholder="例: email"]').fill("field1");
-    await row.locator('button[aria-label="詳細展開"]').click();
+    await rowMenu(page, row, "detail");
     const detailRow = page.locator(".screen-items-detail-row").last();
     await expect(detailRow).toBeVisible({ timeout: 3000 });
     const visibleWhenInput = detailRow.locator('input[aria-label="visibleWhen"]');
@@ -476,7 +483,7 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     };
     await setup(page, { screenItems: { [`screen-items-${screenId1}`]: preSeeded } });
     const row = page.locator(".screen-items-table tbody tr:last-child");
-    await row.locator('button[aria-label="詳細展開"]').click();
+    await rowMenu(page, row, "detail");
     const detailRow = page.locator(".screen-items-detail-row").last();
     await expect(detailRow).toBeVisible({ timeout: 3000 });
     // readonly チェック ON
@@ -491,7 +498,7 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     await setup(page);
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
     const row = page.locator(".screen-items-table tbody tr:last-child");
-    await row.locator('button[aria-label="詳細展開"]').click();
+    await rowMenu(page, row, "detail");
     await expect(page.locator(".screen-items-detail-row")).toBeVisible({ timeout: 3000 });
     // 保存して別画面に遷移
     await saveAndWait(page);

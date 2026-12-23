@@ -1103,7 +1103,7 @@ export function ScreenItemsView() {
                   <th>最大長</th>
                   <th>入力の形式 (正規表現)<HelpHint topic="screenItem.pattern" /></th>
                   <th>説明</th>
-                  <th></th>
+                  <th className="text-center">操作</th>
                 </tr>
               </thead>
               <tbody>

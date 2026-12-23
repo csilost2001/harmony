@@ -62,3 +62,43 @@
 .entity-id-input__apply-btn:hover:not(:disabled) {
   text-decoration: underline;
 }
+
+/* 仮の ID の印と直し方 (#1763) */
+.entity-id-input__temporary {
+  font-size: 0.78rem;
+  color: var(--hm-fg);
+  background: color-mix(in srgb, var(--hm-warning) 12%, var(--hm-surface));
+  border: 1px solid var(--hm-border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.entity-id-input__temporary code {
+  background: var(--hm-surface-2);
+  padding: 0 4px;
+  border-radius: 3px;
+}
+
+.entity-id-input__temporary-badge {
+  display: inline-block;
+  font-weight: 600;
+  font-size: 0.72rem;
+  color: var(--hm-fg);
+  border: 1px solid var(--hm-warning);
+  border-radius: 999px;
+  padding: 0 6px;
+  margin-right: 6px;
+}
+
+/* 作成の窓の中の、作れなかった理由 (#1763) */
+.create-dialog-error {
+  margin: 4px 0 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--hm-danger);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--hm-danger) 10%, var(--hm-surface));
+  color: var(--hm-fg);
+  font-size: 0.82rem;
+}

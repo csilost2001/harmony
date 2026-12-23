@@ -10,11 +10,11 @@ import { readProjectWithUnregistered } from "./registryMerge.js";
 import { describeAjvError } from "./ajvMessages.js";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { entityDirOf, harmonyFile, listAllTables, listProcessFlows, readScreenEntity, resolveDataRoot, validateDocSchema, validateEntitySchema, validateGenericDefinitionSchema, type DocSchemaKind } from "./projectStorage.js";
+import { entityDirOf, harmonyFile, listAllTables, listEntitiesReadOnly, listProcessFlows, readScreenEntity, resolveDataRoot, validateDocSchema, validateEntitySchema, validateGenericDefinitionSchema, type DocSchemaKind } from "./projectStorage.js";
 import { readJSON } from "./storageCore.js";
 import { createFileMemo } from "./fileMemo.js";
 import { readCheckSettings } from "./designCheckSettings.js";
-import { sanitizeBusinessFlow, sanitizeReport, shapeProblems } from "@harmony/shared";
+import { isTemporaryId, sanitizeBusinessFlow, sanitizeReport, shapeProblems, temporaryIdMessage } from "@harmony/shared";
 import { listBusinessFlowsDetailed, listReportsDetailed } from "./docStore.js";
 import { collectOpsIssues } from "./ops/opsIssues.js";
 import { collectScaffoldIssues } from "./ops/scaffold.js";
@@ -147,5 +147,21 @@ export async function collectExtraIssues(root: string): Promise<SchemaIssue[]> {
   // 点検の設定 (design-check.json) の読めない項目・JSON の誤り。読めないまま黙っていると、抑制・独自ルールが効かないことに気づけない
   const settingsProblems = (await readCheckSettings(root).catch(() => ({ problems: [] as string[] }))).problems
     .map((message): SchemaIssue => ({ severity: "warning", section: "読み込み", message }));
-  return [...await collectSchemaIssues(root), ...await collectDocShapeIssues(root), ...health, ...settingsProblems, ...await collectOpsIssues(root), ...await collectScaffoldIssues(root)];
+  return [...await collectSchemaIssues(root), ...await collectDocShapeIssues(root), ...health, ...settingsProblems, ...await collectOpsIssues(root), ...await collectScaffoldIssues(root), ...await collectTemporaryIdIssues(root)];
+}
+
+/**
+ * 仮の ID (作成の窓の「仮の ID を付ける」の `sequence-001` など) が残っている、設計書の入力に入らない種類 (シーケンス・DB ビュー・ページレイアウト) の情報 (#1763)。
+ * 画面・テーブル・処理フロー・業務フロー・帳票・ビュー定義は、点検 (shared の designLint) が見る。見分けは shared の isTemporaryId (1 か所の決まり)
+ */
+export async function collectTemporaryIdIssues(root: string): Promise<SchemaIssue[]> {
+  const out: SchemaIssue[] = [];
+  const kinds = [["sequence", "シーケンス"], ["view", "DB ビュー"], ["pageLayout", "ページレイアウト"]] as const;
+  for (const [kind, label] of kinds) {
+    for (const e of await listEntitiesReadOnly(kind, root).catch((): unknown[] => [])) {
+      const r = e as { id?: unknown; name?: unknown };
+      if (typeof r?.id === "string" && isTemporaryId(r.id)) out.push({ severity: "info", section: `${label} ${typeof r.name === "string" && r.name ? r.name : r.id}`, message: temporaryIdMessage(r.id) });
+    }
+  }
+  return out;
 }

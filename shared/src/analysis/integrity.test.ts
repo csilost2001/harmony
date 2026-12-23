@@ -301,6 +301,8 @@ describe("issueHint: 主な指摘に、直し方が付く (実際の文言で)",
     ["スキーマ: 「/actions/0」に、定義にない項目「x」があります", /schema/i],
     ["一覧 (harmony.json) にありますが、ファイル (tables/x.json) が見つかりません。一覧から外すには…", /repair_registry/],
     ["画面レイアウト (業務部品) が未作成です", /set_screen_layout/],
+    ["仮の ID「screen-001」が残っています。ファイル名・URL・参照に使われます。…", /rename_entity.*screen-001/],
+    ["仮の ID「table-001」と仮の物理名「table_001」が残っています。…", /rename_entity.*update_table/],
   ];
   for (const [msg, re] of CASES) it(`${msg.slice(0, 50)}…`, () => { expect(issueHint({ message: msg })).toMatch(re); });
 

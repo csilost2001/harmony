@@ -9,7 +9,7 @@
  *   従来の localStorage キー (screen-items-<id>) を使っていたが、backend 経由では
  *   screen-items が dataDir 配下に出る形式 (loadScreenItems の経路) となる。
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Locator } from "@playwright/test";
 import {
   setupTestWorkspace,
   cleanupRealWorkspaces,
@@ -21,6 +21,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { buildProject } from "./__fixtures__/builders";
 import type { HarmonyEntities, Timestamp } from "../src/types/v3";
+
+// 行の操作 (詳細・エラーメッセージ・イベントの欄・ID のリセット) は、行の「…」の中 (#1763 でセレクタを追従)
+async function rowMenu(page: Page, row: Locator, key: "detail" | "messages" | "events" | "reset-id") {
+  await row.getByTestId("item-row-more").click();
+  await page.getByTestId(`list-context-menu-item-${key}`).click();
+}
+
 
 const screenId = "scr-reset-1";
 const FIXED_TS = "2026-05-08T00:00:00.000Z" as unknown as Timestamp;
@@ -88,20 +95,21 @@ test.describe("画面項目 ID リセット (#334)", { tag: ["@regression"] }, (
 
   test("空 ID の行に「IDをリセット」ボタンが存在する", async ({ page }) => {
     await setup(page, [{ id: "", label: "名前", type: "string" }]);
-    const resetBtn = page.locator('button[aria-label="IDをリセット"]').first();
-    await expect(resetBtn).toBeVisible();
+    await page.locator(".screen-items-table tbody tr").first().getByTestId("item-row-more").click();
+    await expect(page.getByTestId("list-context-menu-item-reset-id")).toBeVisible();
+    await expect(page.getByTestId("list-context-menu-item-reset-id")).toContainText("ID をリセット");
   });
 
   test("空 ID の行をリセットすると textInput1 が入力される", async ({ page }) => {
     await setup(page, [{ id: "", label: "名前", type: "string" }]);
-    await page.locator('button[aria-label="IDをリセット"]').first().click();
+    await rowMenu(page, page.locator(".screen-items-table tbody tr").first(), "reset-id");
     const idInput = page.locator('.screen-items-table input[placeholder="例: email"]').first();
     await expect(idInput).toHaveValue("textInput1", { timeout: 3000 });
   });
 
   test("number 型の空 ID をリセットすると numberInput1 になる", async ({ page }) => {
     await setup(page, [{ id: "", label: "年齢", type: "number" }]);
-    await page.locator('button[aria-label="IDをリセット"]').first().click();
+    await rowMenu(page, page.locator(".screen-items-table tbody tr").first(), "reset-id");
     const idInput = page.locator('.screen-items-table input[placeholder="例: email"]').first();
     await expect(idInput).toHaveValue("numberInput1", { timeout: 3000 });
   });
@@ -111,8 +119,7 @@ test.describe("画面項目 ID リセット (#334)", { tag: ["@regression"] }, (
       { id: "textInput1", label: "項目1", type: "string" },
       { id: "", label: "項目2", type: "string" },
     ]);
-    const resetBtns = page.locator('button[aria-label="IDをリセット"]');
-    await resetBtns.nth(1).click();
+    await rowMenu(page, page.locator(".screen-items-table tbody tr").nth(1), "reset-id");
     const idInputs = page.locator('.screen-items-table input[placeholder="例: email"]');
     await expect(idInputs.nth(1)).toHaveValue("textInput2", { timeout: 3000 });
   });
@@ -171,7 +178,7 @@ test.describe("画面項目 ID リセット (#334)", { tag: ["@regression"] }, (
         await dialog.accept();
       }
     });
-    await page.locator('button[aria-label="IDをリセット"]').first().click();
+    await rowMenu(page, page.locator(".screen-items-table tbody tr").first(), "reset-id");
     await expect.poll(() => alertFired, { timeout: 3000 }).toBe(true);
   });
 });

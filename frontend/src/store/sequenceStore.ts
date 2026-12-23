@@ -8,7 +8,8 @@ import { renumber, nextNo } from "../utils/listOrder";
 
 export interface SequenceStorageBackend {
   loadSequence(sequenceId: string): Promise<unknown>;
-  saveSequence(sequenceId: string, data: unknown): Promise<void>;
+  /** createOnly: 新しく作るときだけ書く (同じ ID がサーバにあれば `[entity-exists]` で断られる。作成の窓が使う #1763) */
+  saveSequence(sequenceId: string, data: unknown, opts?: { createOnly?: boolean }): Promise<void>;
   deleteSequence(sequenceId: string): Promise<void>;
 }
 
@@ -47,11 +48,11 @@ export async function loadSequence(sequenceId: string): Promise<Sequence | null>
 }
 
 /** シーケンス定義を保存（harmony.json のメタも同期） */
-export async function saveSequence(sequence: Sequence): Promise<void> {
+export async function saveSequence(sequence: Sequence, opts?: { createOnly?: boolean }): Promise<void> {
   // $schema は spread 後に明示的に上書きして、旧 v1/v2 由来の $schema を必ず v3 ref に書き換える。
   const toSave: Sequence = { ...sequence, $schema: SEQUENCE_SCHEMA_REF, updatedAt: nowTs() };
 
-  await requireBackend().saveSequence(toSave.id, toSave);
+  await requireBackend().saveSequence(toSave.id, toSave, opts);
 
   await syncSequenceMeta(toSave);
 }
@@ -61,7 +62,7 @@ export async function createSequence(
   physicalName: PhysicalName,
   name: DisplayName,
   description?: string,
-  opts?: { id?: string },
+  opts?: { id?: string; createOnly?: boolean },
 ): Promise<Sequence> {
   // RFC #1284 / #1297 I-5: UI 創成ダイアログから kebab-case id が渡される。
   // 空文字 / whitespace-only も fallback に流す (S-1 defense-in-depth)。
@@ -82,7 +83,7 @@ export async function createSequence(
     createdAt: ts,
     updatedAt: ts,
   };
-  await saveSequence(sequence);
+  await saveSequence(sequence, opts?.createOnly ? { createOnly: true } : undefined);
   return sequence;
 }
 

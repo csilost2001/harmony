@@ -402,3 +402,25 @@
 .panel-hide-btn { margin-left: auto; border: 0; background: transparent; color: var(--hm-fg-muted); cursor: pointer; border-radius: 4px; padding: 0 4px; opacity: 0; }
 .panel-header:hover .panel-hide-btn, .panel-hide-btn:focus-visible { opacity: 1; }
 .panel-hide-btn:hover { background: var(--hm-hover); color: var(--hm-fg); }
+
+/* 空のパネルを 1 行にたたむ (既定の並びのダッシュボード。押すと広がる #1763) */
+.dashboard-panel.is-collapsed .panel-header { border-bottom: 0; padding-top: 6px; padding-bottom: 4px; }
+.panel-body[hidden] { display: none; }
+.panel-collapsed-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 14px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--hm-fg-muted);
+  font-size: calc(12.5px * var(--hm-font-scale));
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.panel-collapsed-line:hover { color: var(--hm-fg); }
+.panel-collapsed-hint { color: var(--hm-fg-faint); font-size: calc(11.5px * var(--hm-font-scale)); }

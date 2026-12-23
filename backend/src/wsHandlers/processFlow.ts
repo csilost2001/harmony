@@ -16,6 +16,7 @@
 import {
   readProcessFlow,
   writeProcessFlow,
+  createEntityExclusive,
   deleteProcessFlow as deleteProcessFlowFile,
   listProcessFlows as listProcessFlowFiles,
   readSequence,
@@ -51,10 +52,12 @@ export const processFlowHandlers: RpcHandlerMap = {
   },
 
   saveProcessFlow: async ({ params, root, wsId, clientId, respond, bridge }) => {
-    const { processFlowId, id, data: agData } = (params ?? {}) as { processFlowId?: string; id?: string; data: unknown };
+    // createOnly: 新しく作るときだけ書く (同じ ID の処理フローがすでにあれば断る。作成の窓が使う #1763)
+    const { processFlowId, id, data: agData, createOnly } = (params ?? {}) as { processFlowId?: string; id?: string; data: unknown; createOnly?: boolean };
     const agId = assertEntityId(processFlowId ?? id, "processFlowId");
     // S-002: ID validation
-    await writeProcessFlow(agId, agData, root());
+    if (createOnly === true) await createEntityExclusive("processFlow", agId, root(), () => writeProcessFlow(agId, agData, root()));
+    else await writeProcessFlow(agId, agData, root());
     respond({ success: true });
     bridge.broadcast({ wsId: wsId(), event: "processFlowChanged", data: { processFlowId: agId }, excludeClientId: clientId });
   },
@@ -112,10 +115,12 @@ export const processFlowHandlers: RpcHandlerMap = {
   },
 
   saveSequence: async ({ params, root, wsId, clientId, respond, bridge }) => {
-    const { sequenceId, data } = (params ?? {}) as { sequenceId: string; data: unknown };
+    // createOnly: 新しく作るときだけ書く (同じ ID のシーケンスがすでにあれば断る。作成の窓が使う #1763)
+    const { sequenceId, data, createOnly } = (params ?? {}) as { sequenceId: string; data: unknown; createOnly?: boolean };
     // S-002: ID validation
     assertEntityId(sequenceId, "sequenceId");
-    await writeSequence(sequenceId, data, root());
+    if (createOnly === true) await createEntityExclusive("sequence", sequenceId, root(), () => writeSequence(sequenceId, data, root()));
+    else await writeSequence(sequenceId, data, root());
     respond({ success: true });
     bridge.broadcast({ wsId: wsId(), event: "sequenceChanged", data: { sequenceId }, excludeClientId: clientId });
   },
@@ -138,10 +143,12 @@ export const processFlowHandlers: RpcHandlerMap = {
   },
 
   saveView: async ({ params, root, wsId, clientId, respond, bridge }) => {
-    const { viewId, data } = (params ?? {}) as { viewId: string; data: unknown };
+    // createOnly: 新しく作るときだけ書く (同じ ID のDB ビューがすでにあれば断る。作成の窓が使う #1763)
+    const { viewId, data, createOnly } = (params ?? {}) as { viewId: string; data: unknown; createOnly?: boolean };
     // S-002: ID validation
     assertEntityId(viewId, "viewId");
-    await writeView(viewId, data, root());
+    if (createOnly === true) await createEntityExclusive("view", viewId, root(), () => writeView(viewId, data, root()));
+    else await writeView(viewId, data, root());
     respond({ success: true });
     bridge.broadcast({ wsId: wsId(), event: "viewChanged", data: { viewId }, excludeClientId: clientId });
   },
@@ -164,10 +171,12 @@ export const processFlowHandlers: RpcHandlerMap = {
   },
 
   saveViewDefinition: async ({ params, root, wsId, clientId, respond, bridge }) => {
-    const { viewDefinitionId, data } = (params ?? {}) as { viewDefinitionId: string; data: unknown };
+    // createOnly: 新しく作るときだけ書く (同じ ID のビュー定義がすでにあれば断る。作成の窓が使う #1763)
+    const { viewDefinitionId, data, createOnly } = (params ?? {}) as { viewDefinitionId: string; data: unknown; createOnly?: boolean };
     // S-002: ID validation
     assertEntityId(viewDefinitionId, "viewDefinitionId");
-    await writeViewDefinition(viewDefinitionId, data, root());
+    if (createOnly === true) await createEntityExclusive("viewDefinition", viewDefinitionId, root(), () => writeViewDefinition(viewDefinitionId, data, root()));
+    else await writeViewDefinition(viewDefinitionId, data, root());
     respond({ success: true });
     bridge.broadcast({ wsId: wsId(), event: "viewDefinitionChanged", data: { viewDefinitionId }, excludeClientId: clientId });
   },
@@ -227,10 +236,12 @@ export const processFlowHandlers: RpcHandlerMap = {
   },
 
   savePageLayout: async ({ params, root, wsId, clientId, respond, bridge }) => {
-    const { pageLayoutId, data } = (params ?? {}) as { pageLayoutId: string; data: unknown };
+    // createOnly: 新しく作るときだけ書く (同じ ID のページレイアウトがすでにあれば断る。作成の窓が使う #1763)
+    const { pageLayoutId, data, createOnly } = (params ?? {}) as { pageLayoutId: string; data: unknown; createOnly?: boolean };
     // S-002: ID validation
     assertEntityId(pageLayoutId, "pageLayoutId");
-    await writePageLayout(pageLayoutId, data, root());
+    if (createOnly === true) await createEntityExclusive("pageLayout", pageLayoutId, root(), () => writePageLayout(pageLayoutId, data, root()));
+    else await writePageLayout(pageLayoutId, data, root());
     respond({ success: true });
     bridge.broadcast({ wsId: wsId(), event: "pageLayoutChanged", data: { pageLayoutId }, excludeClientId: clientId });
   },

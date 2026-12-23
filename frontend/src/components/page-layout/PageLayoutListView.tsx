@@ -50,8 +50,10 @@ import { confirmDeletionImpact } from "../../utils/confirmDeletion";
 import { useQuickCreate } from "../../hooks/useQuickCreate";
 import { useReferencesDialog } from "../common/useReferencesDialog";
 import { reportFailure } from "../../utils/failureToast";
+import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithTemporaryId";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
+import { LIST_TITLES } from "../common/listTitles";
 
 const STORAGE_KEY = "list-view-mode:page-layout-list";
 const TAB_ID = makeTabId("page-layout-list", "main");
@@ -267,6 +269,13 @@ export function PageLayoutListView() {
     setAddId("");
   };
 
+  // 作れなかった理由 (打った ID がほかの人に先に使われた など)。窓の中に出し、打った内容は残す (#1763)
+  // どの ID で作れなかったか (ID を変えた・開き直して別の ID になったら、出さない)
+  const [addCreateError, setAddCreateError] = useState<{ id: string; message: string } | null>(null);
+  const submitAdd = () => {
+    setAddCreateError(null);
+    handleAdd().catch((err) => { if (err instanceof EntityIdTakenError) setAddCreateError({ id: err.id, message: err.message }); else reportFailure(err, "ページレイアウト一覧の作成"); });
+  };
   const handleAdd = async () => {
     const name = addName.trim();
     const id = addId.trim();
@@ -277,11 +286,12 @@ export function PageLayoutListView() {
     if (addIdValidation.isInvalid) return;
 
     // RFC #1284 / #1297 I-5: kebab-case id を UI から受け取って store に渡す
-    const pl = await createPageLayout(
-      name as DisplayName,
-      addDescription.trim() || undefined,
-      { id },
-    );
+    // 作るときだけの保存で作る。「仮の ID を付ける」の ID が先に使われていたら、次の番号で作り直す (打った ID は変えない #1763)
+    const { result: pl } = await createWithTemporaryId({
+      id, kind: "pageLayout", renumber: addIdValidation.isSystemTemporary === true,
+      existingIds: async () => editor.items.map((x) => String(x.id)),
+      create: (pid) => createPageLayout(name as DisplayName, addDescription.trim() || undefined, { id: pid, createOnly: true }),
+    });
     setShowAdd(false);
     resetAddForm();
     openTab({
@@ -532,7 +542,7 @@ export function PageLayoutListView() {
       <div className="table-list-content">
         <div className="table-list-header">
           <h2 className="table-list-title">
-            <i className="bi bi-layout-wtf" /> ページレイアウト一覧
+            <i className="bi bi-layout-wtf" /> {LIST_TITLES.pageLayout}
             <span className="table-list-count">
               {allPageLayouts.length - deletedCount} 件{deletedCount > 0 ? ` (削除予定 ${deletedCount})` : ""}
             </span>
@@ -647,7 +657,7 @@ export function PageLayoutListView() {
                   placeholder="例: Main Layout"
                   autoFocus
                   className={addNameError ? "input-error" : undefined}
-                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) handleAdd(); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) submitAdd(); }}
                 />
                 {addNameError && <span className="tbl-field-error">{addNameError}</span>}
               </label>
@@ -669,10 +679,11 @@ export function PageLayoutListView() {
                   existingIds={existingIds}
                   entityLabel="ページレイアウト"
                   inputId="page-layout-id-input"
-                  onEnter={handleAdd}
+                  onEnter={submitAdd}
                   onValidationChange={setAddIdValidation}
                 />
               </label>
+              {addCreateError && addCreateError.id === addId.trim() && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addCreateError.message}</div>}
               <div className="tbl-modal-btns">
                 <button
                   className="tbl-btn tbl-btn-ghost"
@@ -682,7 +693,7 @@ export function PageLayoutListView() {
                 </button>
                 <button
                   className="tbl-btn tbl-btn-primary"
-                  onClick={handleAdd}
+                  onClick={submitAdd}
                   disabled={!addName.trim() || addIdValidation.isInvalid}
                 >
                   作成して編集

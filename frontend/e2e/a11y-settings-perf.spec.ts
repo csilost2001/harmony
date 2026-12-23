@@ -12,8 +12,13 @@ test.describe.configure({ mode: "serial" });
 const KEY = `a11y-settings-${Date.now()}`;
 let ws: OpenedWorkspace;
 
+// 帯の「その他」から開く (ショートカット一覧・表示の設定は「その他」の中。#1763 でセレクタを追従)
+const openFromMore = async (page: Page, key: string) => {
+  await page.getByTestId("header-more-open").click();
+  await page.getByTestId(`list-context-menu-item-${key}`).click();
+};
 const openHelp = async (page: Page) => {
-  await page.getByTestId("shortcut-help-open").click();
+  await openFromMore(page, "shortcuts");
   await expect(page.getByTestId("shortcut-help")).toBeVisible();
 };
 
@@ -54,7 +59,7 @@ test.describe("アクセシビリティ・設定・学習・性能", () => {
 
   test("動きを減らす: 設定で選ぶと、html に反映され、アニメーション・遷移が止まる @regression", async ({ page }) => {
     await ws.gotoActive(page, "/");
-    await page.getByTestId("display-settings-open").click();
+    await openFromMore(page, "display");
     await page.getByTestId("disp-motion-reduced").locator("xpath=..").click();
     await expect(page.locator("html")).toHaveAttribute("data-motion", "reduced");
     const d = await page.evaluate(() => {
@@ -74,11 +79,12 @@ test.describe("アクセシビリティ・設定・学習・性能", () => {
 
   test("キーボードのフォーカスで、ボタンの説明 (title) と、キーが出る。Esc で消える @regression", async ({ page }) => {
     await ws.gotoActive(page, "/");
-    await page.getByTestId("notif-open").focus();
-    await page.keyboard.press("Tab"); // 次のボタン (キーボードショートカット一覧) へ。キーボードの操作でフォーカスが移る
+    // 帯の右の並びが変わった (#1763): お気に入りから Shift+Tab で、前のボタン (クイックオープン) へ。キーボードの操作でフォーカスが移る
+    await page.getByTestId("favorites-open").focus();
+    await page.keyboard.press("Shift+Tab");
     await expect(page.getByTestId("focus-tooltip")).toBeVisible({ timeout: 3000 });
-    await expect(page.getByTestId("focus-tooltip")).toContainText("キーボードショートカット一覧");
-    await expect(page.getByTestId("focus-tooltip").locator("kbd")).toHaveText("?");
+    await expect(page.getByTestId("focus-tooltip")).toContainText("探して開く");
+    await expect(page.getByTestId("focus-tooltip").locator("kbd").first()).toHaveText("Ctrl");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("focus-tooltip")).toHaveCount(0);
   });
@@ -117,7 +123,7 @@ test.describe("アクセシビリティ・設定・学習・性能", () => {
 
   test("設定の書き出し・読み込み: 書き出したファイルを、設定を消したあとに読み込むと、元に戻る @regression", async ({ page }) => {
     await ws.gotoActive(page, "/");
-    await page.getByTestId("display-settings-open").click();
+    await openFromMore(page, "display");
     await page.getByTestId("disp-fontScale-large").locator("xpath=..").click();
     await page.getByTestId("settings-backup-open").click();
     await expect(page.getByTestId("settings-backup")).toBeVisible();
@@ -137,7 +143,7 @@ test.describe("アクセシビリティ・設定・学習・性能", () => {
     await expect.poll(() => page.evaluate(() => localStorage.getItem("harmony.display") ?? "")).toContain("large");
     await expect(page.locator("html")).toHaveAttribute("data-font-scale", "large");
     // 壊れたファイルは断る
-    await page.getByTestId("display-settings-open").click();
+    await openFromMore(page, "display");
     await page.getByTestId("settings-backup-open").click();
     await page.getByTestId("settings-file").setInputFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from('{"format":"other"}') });
     await expect(page.getByTestId("settings-error")).toContainText("Harmony の設定のファイルではありません");

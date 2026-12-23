@@ -222,34 +222,3 @@
   margin: 12px 0 0;
 }
 
-/* ── Header indicator ────────────────────────────────────────────── */
-
-.codex-indicator {
-  position: relative;
-  background: transparent;
-  border: 0;
-  padding: 4px 8px;
-  cursor: pointer;
-  font-size: calc(18px * var(--hm-font-scale));
-  display: inline-flex;
-  align-items: center;
-  border-radius: 4px;
-}
-.codex-indicator:hover {
-  background: var(--hm-hover);
-}
-
-.codex-indicator-dot {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  border: 1.5px solid var(--header-bg, #fff);
-}
-
-.codex-indicator-green .codex-indicator-dot { background: #5cb85c; }
-.codex-indicator-yellow .codex-indicator-dot { background: #f4a623; }
-.codex-indicator-red .codex-indicator-dot { background: #d9534f; }
-.codex-indicator-gray .codex-indicator-dot { background: var(--hm-surface-4); }

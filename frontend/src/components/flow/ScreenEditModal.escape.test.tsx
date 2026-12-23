@@ -27,7 +27,7 @@ describe("画面の作成の窓の Esc (#1762)", () => {
 
   it("日本語の変換中の Esc では閉じず、打った文字が残る", () => {
     const onClose = open();
-    const input = screen.getByLabelText("画面名 *") as HTMLInputElement;
+    const input = screen.getByLabelText("名前 *") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "顧客とうろく" } });
     fireEvent.keyDown(input, { key: "Escape", isComposing: true });
     fireEvent.keyDown(input, { key: "Escape", keyCode: 229 }); // Safari の変換中
@@ -37,7 +37,7 @@ describe("画面の作成の窓の Esc (#1762)", () => {
 
   it("変換していないときの Esc は、「キャンセル」と同じに閉じる", () => {
     const onClose = open();
-    fireEvent.keyDown(screen.getByLabelText("画面名 *"), { key: "Escape" });
+    fireEvent.keyDown(screen.getByLabelText("名前 *"), { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

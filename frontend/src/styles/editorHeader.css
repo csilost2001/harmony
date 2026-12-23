@@ -100,6 +100,15 @@
   cursor: not-allowed;
 }
 
+/* 文字つきの見出しのボタン (アイコンだけでは何か分からないもの。#1763) */
+.editor-header-undo-btn.editor-header-text-btn {
+  width: auto;
+  padding: 0 8px;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: calc(12.5px * var(--hm-font-scale));
+}
+
 /* ── Divider (縦棒セパレータ) ────────────────────────────────── */
 .editor-header .divider {
   width: 1px;

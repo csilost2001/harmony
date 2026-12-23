@@ -471,6 +471,17 @@
   border-color: #7c6bff;
 }
 
+/* 作成の窓の仮の物理名の印 (#1763) */
+.tbl-field .tbl-field-temporary {
+  font-size: calc(12px * var(--hm-font-scale));
+  color: var(--hm-fg);
+  background: color-mix(in srgb, var(--hm-warning) 12%, var(--hm-surface));
+  border: 1px solid var(--hm-border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  line-height: 1.5;
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    テーブルエディタ
    ═══════════════════════════════════════════════════════════════════════════ */

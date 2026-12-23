@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { requestHeaderPanel } from "../../utils/headerPanels";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { relevantGroupTitles } from "../../utils/shortcuts";
 
@@ -99,5 +100,16 @@ describe("キーの割り当ての変更 (続編 第 10 弾 #188)", () => {
     expect(screen.queryByTestId("shortcut-capture")).toBeNull();
     expect(screen.getByTestId("shortcut-help")).toBeTruthy();
     localStorage.clear(); _resetBindings();
+  });
+
+  it("帯にボタンを出さないとき (帯の「その他」にしまった #1763) も、「?」キーと「その他」の合図で開く", () => {
+    render(<ShortcutHelp showButton={false} />);
+    expect(screen.queryByTestId("shortcut-help-open")).toBeNull();
+    fireEvent.keyDown(document.body, { key: "?" });
+    expect(screen.getByTestId("shortcut-help")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("shortcut-help")).toBeNull();
+    act(() => requestHeaderPanel("shortcuts"));
+    expect(screen.getByTestId("shortcut-help")).toBeTruthy();
   });
 });
