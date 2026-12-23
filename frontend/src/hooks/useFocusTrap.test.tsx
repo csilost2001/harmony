@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useFocusTrap } from "./useFocusTrap";
 
 function Dialog() {
@@ -32,6 +32,42 @@ describe("useFocusTrap", () => {
     rerender(<><button data-testid="opener">開く</button><Dialog /></>);
     expect(document.activeElement).toBe(screen.getByTestId("a"));
     rerender(<button data-testid="opener">開く</button>);
+    expect(document.activeElement).toBe(screen.getByTestId("opener"));
+  });
+
+  it("窓の中の欄が autoFocus で先にフォーカスを取っても、閉じたら窓を開いたボタンへ戻す (作成の窓。#1763)", () => {
+    function AutoFocusDialog({ onClose }: { onClose: () => void }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, true, onClose);
+      return (
+        <div ref={ref} role="dialog" aria-modal="true">
+          <input data-testid="name" autoFocus />
+          <button data-testid="cancel" onClick={onClose}>キャンセル</button>
+        </div>
+      );
+    }
+    function Page() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button data-testid="other">ほか</button>
+          <button data-testid="opener" onClick={() => setOpen(true)}>画面を追加</button>
+          {open && <AutoFocusDialog onClose={() => setOpen(false)} />}
+        </>
+      );
+    }
+    render(<Page />);
+    // キャンセルで閉じる
+    screen.getByTestId("opener").focus();
+    fireEvent.click(screen.getByTestId("opener"));
+    expect(document.activeElement).toBe(screen.getByTestId("name"));
+    fireEvent.click(screen.getByTestId("cancel"));
+    expect(document.activeElement).toBe(screen.getByTestId("opener"));
+    // Esc で閉じる
+    fireEvent.click(screen.getByTestId("opener"));
+    expect(document.activeElement).toBe(screen.getByTestId("name"));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(screen.getByTestId("opener"));
   });
 });

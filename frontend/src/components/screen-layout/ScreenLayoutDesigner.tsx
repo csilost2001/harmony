@@ -15,6 +15,11 @@ import {
   type LayoutComponentDef,
 } from "@harmony/shared";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
+import { TemporaryIdNotice } from "../common/TemporaryIdNotice";
+import { RenameEntityDialog } from "../common/RenameEntityDialog";
+import { RenameEntityUndoToast } from "../common/RenameEntityUndoToast";
+import { useRenameEntityUndoToast } from "../common/useRenameEntityUndoToast";
+import { handleRenameSuccess } from "../../utils/handleRenameSuccess";
 import { useResourceEditor } from "../../hooks/useResourceEditor";
 import { useEditSession } from "../../hooks/useEditSession";
 import { useSessionUrlSync } from "../../hooks/useSessionUrlSync";
@@ -102,7 +107,10 @@ function useLegacyDesign(screenId: string, enabled: boolean): { hasLegacyDesign:
 
 export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: ScreenLayoutDesignerProps) {
   const navigate = useNavigate();
-  const { wsPath } = useWorkspacePath();
+  const { wsPath, wsId } = useWorkspacePath();
+  // 仮の ID の案内から開く ID 変更 (#1763)
+  const [showRename, setShowRename] = useState(false);
+  const [renameUndoToast, setRenameUndoToast] = useRenameEntityUndoToast("screen", screenId ?? "", wsId);
   const sessionId = mcpBridge.getSessionId();
 
   const { syncSessionToUrl, initialEditSessionId } = useSessionUrlSync({ resourceType: "screen-item", resourceId: screenId });
@@ -331,8 +339,22 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
     setTabDirty(makeTabId("design", screenId), isDirty);
   }, [screenId, isDirty]);
 
+  // 一覧の作成の窓 (「作成して開く」) から来たときは、編集を始めた状態で開く (#1763。合図は sessionStorage、ほかの編集画面と同じ形)
+  const autoEditRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (sessionLoading || mode.kind !== "readonly" || autoEditRef.current === screenId) return;
+    const key = `harmony-auto-edit:screen-layout:${screenId}`;
+    let flagged = false;
+    try { flagged = sessionStorage.getItem(key) === "1"; if (flagged) sessionStorage.removeItem(key); } catch { /* 使えなければ合図なし */ }
+    if (!flagged) return;
+    autoEditRef.current = screenId;
+    actions.startEditing().catch((err) => reportFailure(err, "画面デザイナの編集開始"));
+  }, [sessionLoading, mode.kind, screenId, actions]);
+
   useEffect(() => {
     if (sessionLoading || mode.kind !== "readonly") return;
+    // 作った直後 (上の合図で編集を始めたところ) は、続きの確認を出さない
+    if (autoEditRef.current === screenId) return;
     let cancelled = false;
     (async () => {
       const res = await mcpBridge.request("editSession.list", { resourceType: "screen-item", resourceId: screenId }) as { sessions: Array<{ state?: string; participants?: Record<string, unknown> }> } | null;
@@ -594,6 +616,10 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
         }
       />
 
+      {/* 作成の窓が入れた仮の ID のままなら、直し方を出す (#1763) */}
+      <TemporaryIdNotice id={screenId} onRename={() => setShowRename(true)}
+        renameDisabledReason={!editable ? "編集モードに切り替えてから ID を変更できます" : isDirty ? "未保存の変更があります。保存または破棄してから ID を変更してください" : null} />
+
       {convertMessage && (
         <div className="sld-notice" role="status">
           <i className="bi bi-info-circle" />
@@ -744,6 +770,36 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
       )}
       {managing && (
         <ComponentManager initialEditId={managing.editId} screens={screens} onClose={() => setManaging(null)} />
+      )}
+      {/* 仮の ID の案内から開く ID 変更 (項目定義の「ID 変更」と同じ窓。参照もまとめて書き換える #1763) */}
+      {showRename && (
+        <RenameEntityDialog
+          entityType="screen"
+          currentId={screenId}
+          currentName={title}
+          existingIds={screens.map((s) => s.id)}
+          fetchExistingIds={async () => ((await loadProject()).screens ?? []).map((s) => s.id)}
+          onClose={() => setShowRename(false)}
+          onSuccess={(newId, operationId, extra) => {
+            setShowRename(false);
+            handleRenameSuccess({ entityType: "screen", oldId: screenId, newId, label: title, navigate, wsPath, wsId, originTabType: "design", originRoute: (id) => `/screen/design/${id}` });
+            setRenameUndoToast({ operationId, oldId: screenId, newId, ttlMs: extra?.ttlMs });
+          }}
+        />
+      )}
+      {renameUndoToast && (
+        <RenameEntityUndoToast
+          operationId={renameUndoToast.operationId}
+          oldId={renameUndoToast.oldId}
+          newId={renameUndoToast.newId}
+          ttlMs={renameUndoToast.ttlMs}
+          entityLabel="画面"
+          onUndo={() => {
+            handleRenameSuccess({ entityType: "screen", oldId: renameUndoToast.newId, newId: renameUndoToast.oldId, label: title, navigate, wsPath, wsId, originTabType: "design", originRoute: (id) => `/screen/design/${id}` });
+            setRenameUndoToast(null);
+          }}
+          onDismiss={() => setRenameUndoToast(null)}
+        />
       )}
     </div>
   );

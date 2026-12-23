@@ -11,7 +11,8 @@ import { onHeaderPanelRequest } from "../../utils/headerPanels";
 
 const DesignHistoryDialog = lazy(() => import("./DesignHistoryDialog"));
 
-export function DesignHistoryPanel() {
+/** showButton=false: 帯にボタンを出さない (帯の「その他」・コマンドパレットから開く #1763) */
+export function DesignHistoryPanel({ showButton = true }: { showButton?: boolean } = {}) {
   const tab = useActiveTab();
   const design = designOfTab(tab?.type, tab?.resourceId);
   // どの設計で開いたかを覚える (別のタブへ移ったら、閉じた扱いになり、別の設計のタブで勝手に開かない)
@@ -24,9 +25,9 @@ export function DesignHistoryPanel() {
   if (!design) return null;
   return (
     <>
-      <button type="button" className="common-header-icon-btn" data-testid="history-open" title={`この設計のあゆみ (変更の記録・版の比較・完了の確認・メモ・書き出し)${last ? ` — 最後に編集: ${last.actor}${last.via === "ai" ? " (AI)" : ""} ${formatTime(last.at)}` : ""}`} aria-label={`この設計のあゆみ${last ? `。最後に編集: ${last.actor}` : ""}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+      {showButton && <button type="button" className="common-header-icon-btn" data-testid="history-open" title={`この設計のあゆみ (変更の記録・版の比較・完了の確認・メモ・書き出し)${last ? ` — 最後に編集: ${last.actor}${last.via === "ai" ? " (AI)" : ""} ${formatTime(last.at)}` : ""}`} aria-label={`この設計のあゆみ${last ? `。最後に編集: ${last.actor}` : ""}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
         <i className="bi bi-clock-history" />
-      </button>
+      </button>}
       {open && design && (
         <Suspense fallback={null}>
           <DesignHistoryDialog design={design} label={tab?.label ?? design.id} onClose={() => setOpen(false)} />

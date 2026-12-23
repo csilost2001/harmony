@@ -128,8 +128,9 @@
     max-width: 42vw;
   }
 
-  .codex-indicator {
-    padding-inline: 6px;
+  /* 狭い画面では「その他」の文字を隠し、印 (…) だけにする (名前は aria-label にある) */
+  .common-header-more-label {
+    display: none;
   }
 }
 
@@ -169,3 +170,32 @@ button.common-header-user:hover { color: #c9cbe0; border-color: #5a5e7a; }
 .common-header-user-pop input:focus { outline: 2px solid var(--hm-focus); outline-offset: -1px; }
 .common-header-user-pop small { font-size: calc(11px * var(--hm-font-scale)); color: var(--hm-fg-muted); line-height: 1.5; }
 .common-header-user-pop-actions { display: flex; gap: 6px; justify-content: flex-end; }
+
+/* 帯の右の「その他」(#1763)。アイコンだけでなく文字つき。AI の接続が切れていれば印を付ける */
+.common-header-more-wrap { position: relative; display: inline-flex; align-items: center; }
+.common-header-more-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--hm-chrome-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--hm-chrome-fg-dim);
+  font-size: calc(12.5px * var(--hm-font-scale));
+  cursor: pointer;
+  white-space: nowrap;
+}
+.common-header-more-btn:hover,
+.common-header-more-btn[aria-expanded="true"] { color: var(--hm-chrome-fg); background: var(--hm-chrome-bg-2); }
+.common-header-more-btn.is-alert { color: var(--hm-chrome-fg); }
+.common-header-more-dot {
+  position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--hm-danger); box-shadow: 0 0 0 2px var(--hm-chrome-bg);
+}
+.common-header-more-count {
+  min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; background: var(--hm-danger); color: var(--hm-on-solid);
+  font-size: calc(9px * var(--hm-font-scale)); line-height: 14px; text-align: center; font-weight: 700;
+}

@@ -71,4 +71,13 @@ describe("ヘッダーのレビューパネル", () => {
     fireEvent.click(screen.getByTestId("op-thread-send"));
     await waitFor(() => expect(request).toHaveBeenCalledWith("reviewComments.add", { target: { kind: "table", id: "orders" }, text: "確認してください" }));
   });
+
+  it("帯にボタンを出さないとき (帯の「その他」にしまった #1763): 未解決の数を知らせ、合図で開く", async () => {
+    const counts: number[] = [];
+    render(<MemoryRouter><ReviewPanel showButton={false} onOpenCountChange={(n) => counts.push(n)} /></MemoryRouter>);
+    await waitFor(() => expect(counts.at(-1)).toBe(1));
+    expect(screen.queryByTestId("review-open")).toBeNull();
+    act(() => requestHeaderPanel("review"));
+    expect(await screen.findByTestId("review-panel")).toBeTruthy();
+  });
 });

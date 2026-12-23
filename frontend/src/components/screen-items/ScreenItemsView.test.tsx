@@ -262,13 +262,18 @@ async function startEditingMode(container: HTMLElement): Promise<void> {
 // helper: イベント展開パネルを開く (expandedEventRows.has(i) が true になるまで待機)
 // ---------------------------------------------------------------------------
 async function expandEventPanel(container: HTMLElement): Promise<void> {
+  // 行の操作は「…」の中 (#1763 でセレクタを追従): 「…」を開いて「イベントの欄を開く」
   await waitFor(() => {
-    const btn = container.querySelector('[aria-label="イベント展開"]');
+    const btn = container.querySelector('[data-testid="item-row-more"]');
     expect(btn).not.toBeNull();
   }, { timeout: 3000 });
-  const btn = container.querySelector('[aria-label="イベント展開"]') as HTMLButtonElement;
+  const btn = container.querySelector('[data-testid="item-row-more"]') as HTMLButtonElement;
   await act(async () => {
     fireEvent.click(btn);
+  });
+  const item = container.querySelector('[data-testid="list-context-menu-item-events"]') as HTMLButtonElement;
+  await act(async () => {
+    fireEvent.click(item);
   });
   // イベントパネルが展開されるまで待つ (screen-items-event-card が出現)
   await waitFor(() => {
@@ -325,10 +330,12 @@ describe("ScreenItemsView (統合 scaffold)", () => {
     const { container } = renderWithRouter();
     // 非同期ロード完了後に items 行が描画される
     await waitFor(() => {
-      // イベント展開ボタンは aria-label="イベント展開" で識別可能
-      const eventToggleBtn = container.querySelector('[aria-label="イベント展開"]');
-      expect(eventToggleBtn).not.toBeNull();
+      // イベントの欄の開閉は、行の「…」の中にある (#1763 でセレクタを追従)
+      const moreBtn = container.querySelector('[data-testid="item-row-more"]');
+      expect(moreBtn).not.toBeNull();
     }, { timeout: 3000 });
+    fireEvent.click(container.querySelector('[data-testid="item-row-more"]') as HTMLButtonElement);
+    expect(container.querySelector('[data-testid="list-context-menu-item-events"]')?.textContent).toContain("イベントの欄を開く");
   });
 
   it("5. screen-items-toolbar と「項目追加」ボタンが render される", async () => {
@@ -741,8 +748,8 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
         expect(rowCheckboxes.length).toBe(2);
       }, { timeout: 3000 });
 
-      // 最初の削除ボタン (aria-label="削除", title="削除")
-      const delBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('[aria-label="削除"]'))[0];
+      // 最初の行の「削除」(文字つき。#1763 でセレクタを追従)
+      const delBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="item-row-delete"]'))[0];
       expect(delBtn).not.toBeUndefined();
       await act(async () => {
         fireEvent.click(delBtn);

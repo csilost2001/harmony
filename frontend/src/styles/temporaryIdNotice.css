@@ -1,0 +1,33 @@
+/* 仮の ID の案内 (#1763)。編集画面の上の 1 行 */
+.temp-id-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 16px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--hm-border);
+  border-left: 3px solid var(--hm-warning);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--hm-warning) 10%, var(--hm-surface));
+  color: var(--hm-fg);
+  font-size: calc(12.5px * var(--hm-font-scale));
+}
+
+.temp-id-notice-badge {
+  font-weight: 700;
+  font-size: calc(11px * var(--hm-font-scale));
+  border: 1px solid var(--hm-warning);
+  border-radius: 999px;
+  padding: 0 7px;
+}
+
+.temp-id-notice-text { flex: 1 1 320px; min-width: 0; }
+
+.temp-id-notice code {
+  background: var(--hm-surface-2);
+  padding: 0 4px;
+  border-radius: 3px;
+}
+
+.temp-id-notice-btn { white-space: nowrap; }

@@ -12,6 +12,7 @@ import { listAllDrafts } from "../../../utils/draftStorage";
 import type { MarkerItem } from "../../../utils/markerOverview";
 import { buildTodayTasks, TODAY_KIND_LABELS, type TodayKind } from "../../../utils/todayTasks";
 import { loadNotes } from "../../../utils/personalNotes";
+import { useReportPanelEmpty } from "../panelEmpty";
 
 const RELOAD_EVENTS = ["projectChanged", "screenChanged", "screenItemsChanged", "processFlowChanged", "tableChanged", "businessFlowChanged", "reportChanged", "designCheckChanged", "viewChanged", "viewDefinitionChanged", "sequenceChanged", "pageLayoutChanged"] as const;
 const KIND_ICON: Record<TodayKind, string> = { draft: "bi-hourglass-split", note: "bi-journal-text", error: "bi-x-octagon-fill", marker: "bi-megaphone", warning: "bi-exclamation-triangle-fill" };
@@ -60,11 +61,17 @@ export function TodayPanel() {
     return () => { cancelled = true; clearTimeout(timer); unsubs.forEach((u) => u()); unsubStatus(); window.removeEventListener("storage", onStorage); window.removeEventListener("harmony:notes-changed", onStorage); window.clearInterval(tid); };
   }, [wsId]);
 
-  const tasks = useMemo(() => buildTodayTasks({ drafts, issues, markers, notes }), [drafts, issues, markers, notes]);
+  // 件数 (種類ごと) を正しく出すため、上限を付けずに並べる (画面に出すのは先頭の数件だけ)
+  const tasks = useMemo(() => buildTodayTasks({ drafts, issues, markers, notes }, Number.MAX_SAFE_INTEGER), [drafts, issues, markers, notes]);
   // 「次へ」で先頭を後ろへ回す (一周したら最初に戻る)
   const rotated = tasks.length > 0 ? [...tasks.slice(skipped % tasks.length), ...tasks.slice(0, skipped % tasks.length)] : [];
   const current = rotated[0];
   const open = (route: string | null) => { if (route) navigate(wsPath(route)); };
+
+  // やることが無いときは、1 行にたたんでよい (既定の並びのダッシュボード。#1763)
+  useReportPanelEmpty(error || !loaded ? null : tasks.length === 0);
+  // 種類ごとの件数 (警告の件数も、ここで見える。警告があるのに「やることはありません」と出さない #1763)
+  const byKind = tasks.reduce<Partial<Record<TodayKind, number>>>((acc, t) => { acc[t.kind] = (acc[t.kind] ?? 0) + 1; return acc; }, {});
 
   if (error) return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> 読み込めませんでした: {error}</div>;
   if (!loaded) return <div style={{ padding: 8, color: "var(--hm-fg-muted)" }}>調べています…</div>;
@@ -89,6 +96,11 @@ export function TodayPanel() {
             次へ <i className="bi bi-chevron-right" />
           </button>
         </span>
+      </div>
+      <div style={{ color: "var(--hm-fg-muted)", fontSize: "0.8rem", display: "flex", gap: 10, flexWrap: "wrap" }} data-testid="today-breakdown">
+        {(Object.keys(TODAY_KIND_LABELS) as TodayKind[]).filter((k) => byKind[k]).map((k) => (
+          <span key={k}><i className={`bi ${KIND_ICON[k]}`} style={{ color: KIND_COLOR[k] }} aria-hidden="true" /> {TODAY_KIND_LABELS[k]} {byKind[k]} 件</span>
+        ))}
       </div>
       <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 4 }}>
         {rotated.slice(0, SHOWN).map((t, i) => (

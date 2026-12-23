@@ -389,7 +389,7 @@ class McpBridgeImpl {
     const tableBackend: TableStorageBackend = {
       loadTable: (tableId) => this.request("loadTable", { tableId }),
       listAllTables: () => this.request("listAllTables", {}) as Promise<unknown[]>,
-      saveTable: (tableId, data) => this.request("saveTable", { tableId, data }).then(() => undefined),
+      saveTable: (tableId, data, opts) => this.request("saveTable", { tableId, data, ...(opts?.createOnly ? { createOnly: true } : {}) }).then(() => undefined),
       deleteTable: (tableId) => this.request("deleteTable", { tableId }).then(() => undefined),
     };
     setTableStorageBackend(tableBackend);
@@ -408,7 +408,7 @@ class McpBridgeImpl {
 
     const actionBackend: ProcessFlowStorageBackend = {
       loadProcessFlow: (processFlowId) => this.request("loadProcessFlow", { processFlowId }),
-      saveProcessFlow: (processFlowId, data) => this.request("saveProcessFlow", { processFlowId, data }).then(() => undefined),
+      saveProcessFlow: (processFlowId, data, opts) => this.request("saveProcessFlow", { processFlowId, data, ...(opts?.createOnly ? { createOnly: true } : {}) }).then(() => undefined),
       deleteProcessFlow: (processFlowId) => this.request("deleteProcessFlow", { processFlowId }).then(() => undefined),
       listProcessFlows: () => this.request("listProcessFlows"),
     };
@@ -422,7 +422,7 @@ class McpBridgeImpl {
 
     const screenBackend: ScreenStorageBackend = {
       loadScreenEntity: (screenId) => this.request("loadScreenEntity", { screenId }),
-      saveScreenEntity: (screenId, data) => this.request("saveScreenEntity", { screenId, data }).then(() => undefined),
+      saveScreenEntity: (screenId, data, opts) => this.request("saveScreenEntity", { screenId, data, ...(opts?.createOnly ? { createOnly: true } : {}) }).then(() => undefined),
     };
     setScreenStorageBackend(screenBackend);
 

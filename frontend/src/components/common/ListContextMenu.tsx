@@ -110,7 +110,8 @@ export function ListContextMenu({ items, x, y, onClose }: Props): ReactElement {
   // 初期フォーカス
   useEffect(() => {
     if (focusedIdx < 0) return;
-    const el = menuRef.current?.querySelectorAll<HTMLElement>("[data-menu-item]")[focusedIdx];
+    // 区切り (separator) は data-menu-item を持たないため、何番目かでなく、項目の番号 (data-menu-idx) で探す (区切りのあとでフォーカスがずれないように #1763)
+    const el = menuRef.current?.querySelector<HTMLElement>(`[data-menu-idx="${focusedIdx}"]`);
     el?.focus();
   }, [focusedIdx]);
 
@@ -131,6 +132,7 @@ export function ListContextMenu({ items, x, y, onClose }: Props): ReactElement {
             key={item.key}
             type="button"
             data-menu-item
+            data-menu-idx={idx}
             data-testid={`list-context-menu-item-${item.key}`}
             role="menuitem"
             className={`list-context-menu-item${item.disabled ? " disabled" : ""}${item.danger ? " danger" : ""}`}

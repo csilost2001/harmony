@@ -17,6 +17,7 @@ import {
   readScreen,
   readScreenEntity,
   writeScreenEntity,
+  createEntityExclusive,
   deleteScreen as deleteScreenFile,
   readLayoutComponents,
   upsertLayoutComponent,
@@ -105,9 +106,11 @@ export const projectHandlers: RpcHandlerMap = {
   },
 
   saveScreenEntity: async ({ params, root, wsId, clientId, respond, bridge }) => {
-    const { screenId, data } = (params ?? {}) as { screenId: string; data: unknown };
+    // createOnly: 新しく作るときだけ書く (同じ ID の画面がすでにあれば断る。作成の窓が使う #1763)
+    const { screenId, data, createOnly } = (params ?? {}) as { screenId: string; data: unknown; createOnly?: boolean };
     assertEntityId(screenId, "screenId");
-    await writeScreenEntity(screenId, data, root());
+    if (createOnly === true) await createEntityExclusive("screen", screenId, root(), () => writeScreenEntity(screenId, data, root()));
+    else await writeScreenEntity(screenId, data, root());
     respond({ success: true });
     bridge.broadcast({ wsId: wsId(), event: "screenEntityChanged", data: { screenId }, excludeClientId: clientId });
     bridge.broadcast({ wsId: wsId(), event: "screenItemsChanged", data: { screenId }, excludeClientId: clientId });

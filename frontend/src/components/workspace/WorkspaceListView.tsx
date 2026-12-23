@@ -35,6 +35,7 @@ import { BackendFolderPicker } from "./BackendFolderPicker";
 import "../../styles/table.css";
 import { reportFailure } from "../../utils/failureToast";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
+import { LIST_TITLES } from "../common/listTitles";
 
 const STORAGE_KEY = "list-view-mode:workspace-list";
 
@@ -1000,7 +1001,7 @@ export function WorkspaceListView() {
 
         <div className="table-list-header">
           <h2 className="table-list-title">
-            <i className="bi bi-folder2-open" /> ワークスペース
+            <i className="bi bi-folder2-open" /> {LIST_TITLES.workspace}
             <span className="table-list-count">{workspaces.length} 件</span>
           </h2>
           <div className="table-list-actions">

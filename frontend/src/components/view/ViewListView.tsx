@@ -37,6 +37,7 @@ import { useReferencesDialog } from "../common/useReferencesDialog";
 import { reportFailure } from "../../utils/failureToast";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
+import { LIST_TITLES } from "../common/listTitles";
 
 const STORAGE_KEY = "list-view-mode:view-list";
 const TAB_ID = makeTabId("view-list", "main");
@@ -535,7 +536,7 @@ export function ViewListView() {
       <div className="table-list-content">
         <div className="table-list-header">
           <h2 className="table-list-title">
-            <i className="bi bi-eye" /> ビュー定義
+            <i className="bi bi-eye" /> {LIST_TITLES.view}
             <span className="table-list-count">
               {allViews.length - deletedCount} 件{deletedCount > 0 ? ` (削除予定 ${deletedCount})` : ""}
             </span>

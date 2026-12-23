@@ -28,4 +28,13 @@ describe("DisplaySettings (表示の設定)", () => {
     fireEvent.keyDown(screen.getByTestId("display-settings-open"), { key: "Escape" });
     expect(screen.queryByTestId("display-settings")).toBeNull();
   });
+
+  it("帯にボタンを出さないとき (帯の「その他」にしまった #1763) も、合図 (「その他」・コマンドパレット) で開き、Esc で閉じる", () => {
+    render(<DisplaySettings showButton={false} />);
+    expect(screen.queryByTestId("display-settings-open")).toBeNull();
+    act(() => requestHeaderPanel("display"));
+    expect(screen.getByTestId("display-settings")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByTestId("display-settings"), { key: "Escape" });
+    expect(screen.queryByTestId("display-settings")).toBeNull();
+  });
 });

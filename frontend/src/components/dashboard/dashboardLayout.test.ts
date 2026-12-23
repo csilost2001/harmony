@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { movePanel, panelKeyAction, resizePanel, type PanelItem } from "./dashboardLayout";
+import { buildDefaultLayouts, isPreviousDefaultLayout } from "./dashboardLayout";
 
 const layout: PanelItem[] = [
   { i: "a", x: 0, y: 0, w: 6, h: 3, minW: 4, minH: 3, maxW: 8 },
@@ -46,5 +47,30 @@ describe("panelKeyAction", () => {
     expect(panelKeyAction(k("ArrowLeft"))).toBeNull();
     expect(panelKeyAction(k("ArrowLeft", { altKey: true, ctrlKey: true }))).toBeNull();
     expect(panelKeyAction(k("a", { altKey: true }))).toBeNull();
+  });
+});
+
+describe("既定の並び (#1763)", () => {
+  const panels = [
+    { id: "a", defaultLayout: { w: 6, h: 5, minW: 4, minH: 4 } },
+    { id: "b", defaultLayout: { w: 6, h: 4, minW: 4, minH: 3 } },
+    { id: "c", defaultLayout: { w: 6, h: 4, minW: 4, minH: 3 } },
+  ];
+  it("広い幅は 2 列 (登録の順に左上から)、狭い幅は 1 列。たたむパネルは高さ 1", () => {
+    const l = buildDefaultLayouts(panels, new Set(["c"]));
+    expect(l.lg.map((p) => [p.i, p.x, p.y, p.w, p.h])).toEqual([["a", 0, 0, 6, 5], ["b", 6, 0, 6, 4], ["c", 0, 5, 6, 1]]);
+    expect(l.md.map((p) => [p.x, p.w])).toEqual([[0, 5], [5, 5], [0, 5]]);
+    expect(l.sm.map((p) => [p.x, p.y, p.w])).toEqual([[0, 0, 6], [0, 5, 6], [0, 9, 6]]);
+    expect(l.lg[2].minH).toBe(1);
+  });
+  it("以前の既定の並びのままか: 順と大きさが同じなら true。動かした・大きさを変えたら false", () => {
+    const prev = [{ id: "a", w: 6, h: 4 }, { id: "b", w: 6, h: 5 }, { id: "c", w: 6, h: 3 }];
+    const stored = { lg: [{ i: "a", x: 0, y: 0, w: 6, h: 4 }, { i: "b", x: 6, y: 0, w: 6, h: 5 }, { i: "c", x: 0, y: 4, w: 6, h: 3 }] };
+    expect(isPreviousDefaultLayout(stored, prev)).toBe(true);
+    expect(isPreviousDefaultLayout({ lg: [{ ...stored.lg[0], y: 9 }, stored.lg[1], stored.lg[2]] }, prev)).toBe(false);
+    expect(isPreviousDefaultLayout({ lg: [{ ...stored.lg[0], w: 12 }, stored.lg[1], stored.lg[2]] }, prev)).toBe(false);
+    // 狭い幅のレイアウトも見る (幅は列数までに切り詰めた値)
+    expect(isPreviousDefaultLayout({ ...stored, xs: [{ i: "a", x: 0, y: 0, w: 4, h: 4 }, { i: "b", x: 0, y: 4, w: 4, h: 5 }, { i: "c", x: 0, y: 9, w: 4, h: 3 }] }, prev)).toBe(true);
+    expect(isPreviousDefaultLayout({ ...stored, xs: [{ i: "b", x: 0, y: 0, w: 4, h: 5 }, { i: "a", x: 0, y: 5, w: 4, h: 4 }] }, prev)).toBe(false);
   });
 });

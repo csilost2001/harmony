@@ -91,6 +91,16 @@
   border-radius: 5px;
 }
 
+/* 行の「削除」は文字つき (#1763) */
+.screen-items-actions-cell .btn.screen-items-row-delete {
+  width: auto;
+  padding: 0 6px;
+  gap: 2px;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  text-decoration: none;
+}
+
 .screen-items-empty-row {
   color: var(--hm-fg-faint);
   padding: 12px;

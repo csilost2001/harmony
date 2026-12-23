@@ -7,10 +7,11 @@
  * パネルの定義は `panelRegistry.ts` に集約。新規パネル追加時は
  * 本ファイルの変更は不要。
  */
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Responsive, WidthProvider, type Layout, type LayoutItem } from "react-grid-layout/legacy";
-import { dashboardPanels } from "./panelRegistry";
-import { movePanel, panelKeyAction, resizePanel } from "./dashboardLayout";
+import { dashboardPanels, PREVIOUS_DEFAULT_ORDER } from "./panelRegistry";
+import { buildDefaultLayouts, DASHBOARD_COLS, isPreviousDefaultLayout, movePanel, panelKeyAction, resizePanel } from "./dashboardLayout";
+import { PanelEmptyContext } from "./panelEmpty";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import "../../styles/dashboard.css";
@@ -18,10 +19,12 @@ import "../../styles/dashboard.css";
 const ResponsiveGridLayout = WidthProvider(Responsive);
 
 const LAYOUT_STORAGE_KEY = "dashboard-layout-v1";
+/** 利用者が自分で並べ替えた (動かした・大きさを変えた) 印。あれば、保存したレイアウトをそのまま使う (#1763) */
+const CUSTOM_STORAGE_KEY = "dashboard-layout-custom-v1";
 const HIDDEN_STORAGE_KEY = "dashboard-hidden-v1";
 const ROW_HEIGHT = 80;
 const BREAKPOINTS = { lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 };
-const COLS = { lg: 12, md: 10, sm: 6, xs: 4, xxs: 2 };
+const COLS = DASHBOARD_COLS;
 
 // react-grid-layout v2: Layout = LayoutItem[]（breakpoint 毎の layout を保持する map）
 type StoredLayouts = Partial<Record<string, Layout>>;
@@ -80,10 +83,21 @@ function storeHidden(ids: string[]): void {
   try { if (ids.length === 0) localStorage.removeItem(HIDDEN_STORAGE_KEY); else localStorage.setItem(HIDDEN_STORAGE_KEY, JSON.stringify(ids)); } catch { /* ignore */ }
 }
 
+/** 利用者が並べ替えたレイアウトを保存する (並べ替えた印も付ける)。開いただけでは保存しない (#1763) */
 function storeLayouts(layouts: StoredLayouts): void {
   try {
     localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(layouts));
+    localStorage.setItem(CUSTOM_STORAGE_KEY, "1");
   } catch { /* ignore */ }
+}
+
+/**
+ * 自分で並べ替えた人か。並べ替えた印があるか、保存したレイアウトが以前の既定の並びと違えば、並べ替えた人 (並びを変えない)。
+ * 以前は開いただけでも保存していたので、以前の既定の並びのままの保存は、並べ替えていないとみなす。
+ */
+function isCustomized(stored: StoredLayouts | null): boolean {
+  try { if (localStorage.getItem(CUSTOM_STORAGE_KEY) === "1") return true; } catch { /* ignore */ }
+  return !!stored && !isPreviousDefaultLayout(stored as Parameters<typeof isPreviousDefaultLayout>[0], PREVIOUS_DEFAULT_ORDER);
 }
 
 /** 登録済みパネルから初期レイアウトを生成 */
@@ -109,14 +123,35 @@ function buildDefaultLayout(): LayoutItem[] {
 
 export function DashboardView() {
   const defaultLayout = useMemo(() => buildDefaultLayout(), []);
-  const [layouts, setLayouts] = useState<StoredLayouts>(() => {
-    const stored = loadStoredLayouts();
-    if (stored) return reconcileLayouts(stored, defaultLayout);
-    return { lg: defaultLayout };
-  });
-
   // 非表示にしたパネル (このブラウザにだけ覚える)
   const [hidden, setHidden] = useState<string[]>(loadHidden);
+  // 自分で並べ替えた人は、保存した並びのまま (#117)。それ以外は既定の並びで、空のパネルを 1 行にたたむ (#1763)
+  const [custom, setCustom] = useState<boolean>(() => isCustomized(loadStoredLayouts()));
+  const [customLayouts, setCustomLayouts] = useState<StoredLayouts>(() => {
+    const stored = loadStoredLayouts();
+    if (stored && isCustomized(stored)) return reconcileLayouts(stored, defaultLayout);
+    return { lg: defaultLayout };
+  });
+  // 空と知らせてきたパネル (たたむ) と、たたんだあとに押して広げたパネル
+  const [emptyPanels, setEmptyPanels] = useState<ReadonlySet<string>>(new Set());
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const reporters = useMemo(() => new Map(dashboardPanels.map((p) => [p.id, (empty: boolean) => setEmptyPanels((cur) => {
+    if (cur.has(p.id) === empty) return cur;
+    const next = new Set(cur);
+    if (empty) next.add(p.id); else next.delete(p.id);
+    return next;
+  })] as const)), []);
+  const collapsed = useMemo(() => {
+    if (custom) return new Set<string>();
+    return new Set(dashboardPanels.filter((p) => p.emptyLine && emptyPanels.has(p.id) && !expanded.has(p.id)).map((p) => p.id));
+  }, [custom, emptyPanels, expanded]);
+  // 既定の並びは、隠したパネルを除いて詰める (隠したパネルの場所を空けない)
+  const defaultLayouts = useMemo(() => buildDefaultLayouts(dashboardPanels.filter((p) => !hidden.includes(p.id)), collapsed) as StoredLayouts, [hidden, collapsed]);
+  const layouts = custom ? customLayouts : defaultLayouts;
+  /** いま画面に出ているレイアウト (ドラッグ・大きさの変更の後に、並べ替えたものとして保存する) */
+  const latestRef = useRef<StoredLayouts>(layouts);
+
+
   const [menuOpen, setMenuOpen] = useState(false);
   const setPanelHidden = (id: string, hide: boolean) => setHidden((cur) => {
     const next = hide ? [...new Set([...cur, id])] : cur.filter((x) => x !== id);
@@ -124,10 +159,12 @@ export function DashboardView() {
     return next;
   });
   const resetDashboard = () => {
-    try { localStorage.removeItem(LAYOUT_STORAGE_KEY); } catch { /* ignore */ }
+    try { localStorage.removeItem(LAYOUT_STORAGE_KEY); localStorage.removeItem(CUSTOM_STORAGE_KEY); } catch { /* ignore */ }
     storeHidden([]);
     setHidden([]);
-    setLayouts({ lg: defaultLayout });
+    setCustomLayouts({ lg: defaultLayout });
+    setCustom(false);
+    setExpanded(new Set());
     setMenuOpen(false);
   };
   const visiblePanels = dashboardPanels.filter((p) => !hidden.includes(p.id));
@@ -141,25 +178,41 @@ export function DashboardView() {
     if (!act) return;
     e.preventDefault();
     const cols = COLS[breakpoint];
-    setLayouts((cur) => {
-      const base = (cur[breakpoint] ?? cur.lg ?? []) as LayoutItem[];
-      const next = act.kind === "move" ? movePanel(base, id, act.dx, act.dy, cols) : resizePanel(base, id, act.dx, act.dy, cols);
-      if (next.every((p, i) => p === base[i])) return cur;
-      const all = { ...cur, [breakpoint]: next };
-      storeLayouts(all);
-      const p = next.find((x) => x.i === id);
-      if (p) setAnnounce(`${title}: ${act.kind === "move" ? "位置" : "大きさ"}を変えました (列 ${p.x + 1}、行 ${p.y + 1}、幅 ${p.w}、高さ ${p.h})`);
-      return all;
-    });
-  }, [breakpoint]);
+    // キーボードで動かした = 並べ替えた。いま出ている並び (既定の並びなら、それ) から始める
+    const cur = custom ? layouts : latestRef.current;
+    const base = (cur[breakpoint] ?? cur.lg ?? []) as LayoutItem[];
+    const next = act.kind === "move" ? movePanel(base, id, act.dx, act.dy, cols) : resizePanel(base, id, act.dx, act.dy, cols);
+    if (next.every((p, i) => p === base[i])) return;
+    const all = { ...cur, [breakpoint]: next };
+    setCustom(true);
+    setCustomLayouts(all);
+    storeLayouts(all);
+    const p = next.find((x) => x.i === id);
+    if (p) setAnnounce(`${title}: ${act.kind === "move" ? "位置" : "大きさ"}を変えました (列 ${p.x + 1}、行 ${p.y + 1}、幅 ${p.w}、高さ ${p.h})`);
+  }, [breakpoint, custom, layouts]);
 
+  // 開いただけ・パネルをたたんだだけでは保存しない (並べ替えていない人を、並べ替えた人と見分けるため #1763)。並べ替えた人は、変わった並びを覚える
   const handleLayoutChange = useCallback(
     (_current: Layout, allLayouts: StoredLayouts) => {
-      setLayouts(allLayouts);
+      latestRef.current = allLayouts;
+      if (!custom) return;
+      setCustomLayouts(allLayouts);
       storeLayouts(allLayouts);
     },
-    [],
+    [custom],
   );
+  /** ドラッグ・大きさの変更を終えた = 並べ替えた。いまの並びを保存して、以後は、たたまない */
+  const handleUserArrange = useCallback((_layout: Layout, oldItem: LayoutItem | null, newItem: LayoutItem | null) => {
+    // 見出しを押しただけ (動いていない) なら、並べ替えたとはしない
+    if (oldItem && newItem && oldItem.x === newItem.x && oldItem.y === newItem.y && oldItem.w === newItem.w && oldItem.h === newItem.h) return;
+    // onLayoutChange は onDragStop の後に呼ばれることがあるので、次の描画で保存する
+    setTimeout(() => {
+      const all = latestRef.current;
+      setCustom(true);
+      setCustomLayouts(all);
+      storeLayouts(all);
+    }, 0);
+  }, []);
 
   if (dashboardPanels.length === 0) {
     return (
@@ -209,13 +262,16 @@ export function DashboardView() {
         cols={COLS}
         rowHeight={ROW_HEIGHT}
         onLayoutChange={handleLayoutChange}
+        onDragStop={handleUserArrange}
+        onResizeStop={handleUserArrange}
         onBreakpointChange={(bp: string) => setBreakpoint(bp as keyof typeof COLS)}
         draggableHandle=".panel-drag-handle"
       >
         {visiblePanels.map((p) => {
           const PanelComponent = p.component;
+          const folded = collapsed.has(p.id);
           return (
-            <div key={p.id} className="dashboard-panel">
+            <div key={p.id} className={`dashboard-panel${folded ? " is-collapsed" : ""}`} data-testid={`dashboard-panel-${p.id}`}>
               <div className="panel-header panel-drag-handle" tabIndex={0} role="group"
                 aria-label={`パネル「${p.title}」 (Alt+矢印で移動、Alt+Shift+矢印で大きさを変える)`}
                 title="ドラッグで移動。キーボードでは、ここにフォーカスして Alt+矢印で移動、Alt+Shift+矢印で大きさ"
@@ -225,8 +281,17 @@ export function DashboardView() {
                 <button type="button" className="panel-hide-btn" onClick={() => setPanelHidden(p.id, true)} onMouseDown={(e) => e.stopPropagation()}
                   title="このパネルを隠す (「表示するパネル」から戻せます)" aria-label={`パネル「${p.title}」を隠す`} data-testid={`panel-hide-${p.id}`}><i className="bi bi-eye-slash" /></button>
               </div>
-              <div className="panel-body">
-                <PanelComponent />
+              {folded && (
+                <button type="button" className="panel-collapsed-line" onClick={() => setExpanded((cur) => new Set([...cur, p.id]))}
+                  aria-label={`${p.title}: ${p.emptyLine}。押すと広げます`} data-testid={`panel-collapsed-${p.id}`}>
+                  {p.emptyLine}<span className="panel-collapsed-hint">押すと広げる</span>
+                </button>
+              )}
+              {/* たたんでもパネルは置いたまま (中身が増えたら、空でなくなったと知らせて、広がる) */}
+              <div className="panel-body" hidden={folded}>
+                <PanelEmptyContext.Provider value={reporters.get(p.id) ?? null}>
+                  <PanelComponent />
+                </PanelEmptyContext.Provider>
               </div>
             </div>
           );

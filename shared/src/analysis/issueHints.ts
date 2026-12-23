@@ -35,6 +35,13 @@ const RULES: Array<[RegExp, (m: RegExpExecArray) => string, RegExp?]> = [
   [/索引「([^」]+)」は、索引「[^」]+」と同じです/, (m) => `designer__get_table で定義を読み、indexes から「${m[1]}」を消した完全な定義を update_table に渡す`],
   [/の名前「([^」]+)」が \d+ 件にあります/, () => "かっこの中の id の設計を読み、役目の違いが分かる名前に変える (画面は update_screen、処理フローは update_process_flow の meta.name、テーブルは update_table の name)。同じものが 2 つあるなら、designer__find_references で使われ方を確かめて片方を消す"],
   [/(?:テーブル|カラム)の物理名「([^」]+)」が \d+ (?:件にあります|回使われています)/, () => "designer__get_table で定義を読み、physicalName を重ならない名前に変えた完全な定義を update_table に渡す (SQL でその名前を使っている処理フローは designer__search_design で探して合わせる)"],
+  [/仮の (?:ID|物理名)「/, (m) => {
+    const id = /仮の ID「([^」]+)」/.exec(m.input)?.[1];
+    return [
+      id ? `designer__rename_entity (既定は予行。確かめてから apply: true) で、仮の ID「${id}」を、名前の意味が分かる英語の ID に変える (参照も一緒に付け替わる)` : "",
+      /仮の物理名「/.test(m.input) ? "designer__get_table で定義を読み、physicalName を英語の snake_case に変えた完全な定義を update_table に渡す" : "",
+    ].filter(Boolean).join("。");
+  }],
   [/画面項目の ID「([^」]+)」が \d+ 回使われています/, (m) => `画面項目は編集セッションで直す (editSession__create { resourceType: "screen-item", resourceId: "<画面の id>" } → editSession__update で、片方の「${m[1]}」を別の ID にする → editSession__save)。その ID を指す処理フロー・レイアウトは designer__find_references で確かめる`],
   [/式に、式の言語にない関数「([^」(]+)\(」があります/, (m) => `designer__get_step で式を確かめ、update_step の patch で直す。SQL の関数なら DB アクセスの SQL の側で計算する (COALESCE(a, b) は SQL に書くか、式の側では、括弧で囲んで (@a != null ? @a : b) と書く)。業務の関数 (「${m[1]}」) を呼びたいなら、処理フローの context.catalogs.functions に宣言して @fn.${m[1]}(…) と書く。使える書き方は docs/spec/process-flow-expression-language.md`],
   [/式に、式の言語で書けない書き方「([^」]+)」があります/, (m) => `designer__get_step で式を確かめ、update_step の patch で、式の仕様 §5 (docs/spec/process-flow-expression-language.md) の中の書き方に直す。「${m[1]}」の直し方は、警告の文に書いてある (例: === は ==、スプレッドは項目を名前で並べたオブジェクト、new Date() は @fn.now() で、関数のカタログ context.catalogs.functions に now を宣言する)`],

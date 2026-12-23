@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mcpBridge } from "../../../mcp/mcpBridge";
 import { loadFailureText } from "../../../utils/errorText";
+import { useReportPanelEmpty } from "../panelEmpty";
 
 const MAX_ITEMS = 10;
 
@@ -92,6 +93,7 @@ export function RecentEditsPanel() {
     };
   }, [reload]);
 
+  useReportPanelEmpty(error || loading ? null : items.length === 0);
   if (error) {
     return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> {error}</div>;
   }

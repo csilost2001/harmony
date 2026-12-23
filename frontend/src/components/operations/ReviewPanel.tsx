@@ -21,7 +21,11 @@ const TAB_KIND: Record<string, OpsEntityKind> = {
   sequence: "sequence", view: "view", "view-definition": "viewDefinition",
 };
 
-export function ReviewPanel() {
+/**
+ * showButton=false: 帯にボタンを出さない (帯の「その他」・コマンドパレットから開く #1763)。
+ * onOpenCountChange: 未解決のコメントの数を知らせる (「その他」に数を出すため)
+ */
+export function ReviewPanel({ showButton = true, onOpenCountChange }: { showButton?: boolean; onOpenCountChange?: (n: number) => void } = {}) {
   const tab = useActiveTab();
   const kind = tab ? TAB_KIND[tab.type] : undefined;
   const id = tab?.resourceId;
@@ -39,6 +43,8 @@ export function ReviewPanel() {
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
+  const openCount = kind && id ? (comments.data?.threads ?? []).filter((t) => t.target.kind === kind && t.target.id === id && t.status === "open").length : 0;
+  useEffect(() => { onOpenCountChange?.(openCount); }, [openCount, onOpenCountChange]);
   if (!kind || !id) return null;
 
   const threads = (comments.data?.threads ?? []).filter((t) => t.target.kind === kind && t.target.id === id);
@@ -50,10 +56,10 @@ export function ReviewPanel() {
 
   return (
     <span className="rv-wrap" ref={rootRef} onKeyDown={(e) => { if (open && e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
-      <button type="button" className="common-header-icon-btn" data-testid="review-open" title={`レビュー (承認とコメント)${openThreads.length ? ` — 未解決 ${openThreads.length} 件` : ""}`} aria-label={`レビュー${openThreads.length ? ` (未解決のコメント ${openThreads.length} 件)` : ""}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      {showButton && <button type="button" className="common-header-icon-btn" data-testid="review-open" title={`レビュー (承認とコメント)${openThreads.length ? ` — 未解決 ${openThreads.length} 件` : ""}`} aria-label={`レビュー${openThreads.length ? ` (未解決のコメント ${openThreads.length} 件)` : ""}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <i className="bi bi-chat-square-text" />
         {openThreads.length > 0 && <span className="rv-badge" aria-hidden="true" data-testid="review-badge">{openThreads.length}</span>}
-      </button>
+      </button>}
       {open && (
         <div className="rv-pop" role="dialog" aria-label="レビュー" data-testid="review-panel">
           <h2>{OPS_ENTITY_LABELS[kind]} <code>{id}</code> <StatusBadge status={row?.status ?? "none"} /></h2>

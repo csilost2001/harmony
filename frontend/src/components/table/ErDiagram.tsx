@@ -848,7 +848,7 @@ function AddTableFromErModal({
     <div className="tbl-modal-overlay" onClick={onClose}>
       <div ref={dialogRef} className="tbl-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()}>
         <div className="tbl-modal-title" id={titleId}>
-          <i className="bi bi-plus-lg" /> エンティティ（テーブル）追加
+          <i className="bi bi-plus-lg" /> 新しいテーブル
         </div>
         <label className="tbl-field">
           <span>物理名 <small>(snake_case)</small></span>
@@ -903,7 +903,7 @@ function AddTableFromErModal({
             onClick={submit}
             disabled={!canSubmit}
           >
-            追加
+            作成して図に置く
           </button>
         </div>
       </div>

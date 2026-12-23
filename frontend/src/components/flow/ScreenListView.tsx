@@ -48,7 +48,9 @@ import { confirmDeletionImpact } from "../../utils/confirmDeletion";
 import { useQuickCreate } from "../../hooks/useQuickCreate";
 import { useReferencesDialog } from "../common/useReferencesDialog";
 import { reportFailure } from "../../utils/failureToast";
+import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithTemporaryId";
 import { EmptyState } from "../common/EmptyState";
+import { LIST_TITLES } from "../common/listTitles";
 
 const STORAGE_KEY = "list-view-mode:screen-list";
 const TAB_ID = makeTabId("screen-list", "main");
@@ -74,6 +76,8 @@ export function ScreenListView() {
   const { wsPath, wsId } = useWorkspacePath();
   const [query, setQuery] = useState("");
   const [viewMode, setViewMode] = usePersistentState<ViewMode>(STORAGE_KEY, "card");
+  // 作れなかった理由 (打った ID がほかの人に先に使われた など)。作成の窓の中に出す (#1763)
+  const [createError, setCreateError] = useState<string | null>(null);
   const [screenModal, setScreenModal] = useState<{ open: boolean; editId?: string; initial?: Partial<ScreenFormData> }>({ open: false });
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
   const references = useReferencesDialog();
@@ -490,12 +494,35 @@ export function ScreenListView() {
         await saveProject(project);
       }
     } else {
-      // RFC #1284 / #1297 I-5: kebab-case id を modal から受け取って addScreen に渡す
-      const screen = await addScreen(project, data.name, data.type as ScreenKind, { path: data.path, id: data.id });
-      screen.description = data.description;
-      await saveProject(project);
+      // 先に画面の実体を「作るときだけの保存」で作る (同じ ID がサーバにあれば断られる)。同じ仮の ID が先に作られていたら、次の番号で作り直す (#1763)
       // 新しい画面は空の業務部品レイアウト (見出しだけ) を持つ
-      await saveScreenEntity(await buildDefaultScreen(screen.id));
+      const { id } = await createWithTemporaryId({
+        id: data.id ?? "", kind: "screen", renumber: data.idSystemTemporary === true,
+        existingIds: async () => (await loadProject()).screens.map((sc) => sc.id as string),
+        create: async (sid) => {
+          const base = await buildDefaultScreen(sid);
+          await saveScreenEntity({
+            ...base, name: data.name, kind: data.type as ScreenKind, path: data.path,
+            layout: { version: 1, nodes: [{ id: "pageTitle", type: "heading", props: { text: data.name, level: 1 } }] } as typeof base.layout,
+          }, { createOnly: true });
+        },
+      });
+      // 一覧 (harmony.json) に載せる。サーバが、一覧に無い実体をすでに読み足していれば、それを直す (2 つ載せない)
+      const latest = await loadProject();
+      const listed = latest.screens.find((sc) => sc.id === id);
+      if (listed) {
+        Object.assign(listed, { name: data.name, kind: data.type as ScreenKind, path: data.path, description: data.description });
+        await saveProject(latest);
+      } else {
+        const screen = await addScreen(latest, data.name, data.type as ScreenKind, { path: data.path, id });
+        screen.description = data.description;
+        await saveProject(latest);
+      }
+      setScreenModal({ open: false });
+      // 作ったら、画面デザインを編集中で開く (#1763。画面デザイナが合図を読んで編集を始める)
+      try { sessionStorage.setItem(`harmony-auto-edit:screen-layout:${id}`, "1"); } catch { /* 使えなくても開くだけ */ }
+      navigate(wsPath(`/screen/design/${id}`));
+      return;
     }
     setScreenModal({ open: false });
     await editor.reload();
@@ -655,7 +682,7 @@ export function ScreenListView() {
     <div className="screen-list-page">
       <div className="screen-list-header">
         <h2 className="screen-list-title">
-          <i className="bi bi-list-ul" /> 画面一覧
+          <i className="bi bi-list-ul" /> {LIST_TITLES.screen}
           <span className="screen-list-count">
             {screens.length - deletedCount} 画面{deletedCount > 0 ? ` (削除予定 ${deletedCount})` : ""}
           </span>
@@ -758,12 +785,18 @@ export function ScreenListView() {
       <ScreenEditModal
         open={screenModal.open}
         initial={screenModal.initial}
-        title={screenModal.editId ? "画面の編集" : "画面の追加"}
+        title={screenModal.editId ? "画面の編集" : "新しい画面"}
         isCreate={!screenModal.editId}
+        submitLabel={screenModal.editId ? "保存" : "作成して開く"}
+        autoTemporaryId
         pageLayouts={screenModal.editId ? pageLayouts : undefined}
         existingScreenIds={existingScreenIds}
-        onSave={(data) => { handleScreenSave(data).catch((err) => reportFailure(err, "画面一覧の保存")); }}
-        onClose={() => setScreenModal({ open: false })}
+        error={createError}
+        onSave={(data) => {
+          setCreateError(null);
+          handleScreenSave(data).catch((err) => { if (err instanceof EntityIdTakenError) setCreateError(err.message); else reportFailure(err, "画面一覧の保存"); });
+        }}
+        onClose={() => { setScreenModal({ open: false }); setCreateError(null); }}
       />
 
       {references.dialog}

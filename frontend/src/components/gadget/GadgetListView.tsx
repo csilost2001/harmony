@@ -45,6 +45,7 @@ import { useQuickCreate } from "../../hooks/useQuickCreate";
 import { reportFailure, runReporting } from "../../utils/failureToast";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
+import { LIST_TITLES } from "../common/listTitles";
 
 const STORAGE_KEY = "list-view-mode:gadget-list";
 const TAB_ID = makeTabId("gadget-list", "main");
@@ -471,7 +472,7 @@ export function GadgetListView() {
     <div className="screen-list-page">
       <div className="screen-list-header">
         <h2 className="screen-list-title">
-          <i className="bi bi-puzzle" /> ガジェット一覧
+          <i className="bi bi-puzzle" /> {LIST_TITLES.gadget}
           <span className="screen-list-count">
             {gadgets.length - deletedCount} 件{deletedCount > 0 ? ` (削除予定 ${deletedCount})` : ""}
           </span>

@@ -34,3 +34,64 @@ export function panelKeyAction(e: Pick<KeyboardEvent, "key" | "altKey" | "shiftK
   if (!d) return null;
   return { kind: e.shiftKey ? "resize" : "move", dx: d[0], dy: d[1] };
 }
+
+// ── 既定の並び (#1763) ────────────────────────────────────────────────────
+
+/** 幅ごとの列数 (react-grid-layout の breakpoints と同じ名前) */
+export const DASHBOARD_COLS = { lg: 12, md: 10, sm: 6, xs: 4, xxs: 2 } as const;
+export type DashboardBreakpoint = keyof typeof DASHBOARD_COLS;
+
+export interface PanelDefault { id: string; defaultLayout: { w: number; h: number; minW?: number; minH?: number; maxW?: number; maxH?: number } }
+
+/**
+ * 既定の並び: 登録の順に、広い幅 (lg・md) は 2 列、狭い幅は 1 列で、左上から詰める。
+ * たたむパネル (collapsed) は高さ 1 (1 行)。上へ詰めるのは react-grid-layout (縦に詰める)。
+ */
+export function buildDefaultLayouts(panels: readonly PanelDefault[], collapsed: ReadonlySet<string> = new Set()): Record<DashboardBreakpoint, PanelItem[]> {
+  const out = {} as Record<DashboardBreakpoint, PanelItem[]>;
+  for (const bp of Object.keys(DASHBOARD_COLS) as DashboardBreakpoint[]) {
+    const cols = DASHBOARD_COLS[bp];
+    const perRow = cols >= 10 ? 2 : 1;
+    const w = Math.floor(cols / perRow);
+    let y = 0;
+    let rowH = 0;
+    out[bp] = panels.map((p, i) => {
+      const folded = collapsed.has(p.id);
+      const h = folded ? 1 : p.defaultLayout.h;
+      const col = i % perRow;
+      if (col === 0 && i > 0) { y += rowH; rowH = 0; }
+      rowH = Math.max(rowH, h);
+      return {
+        i: p.id, x: col * w, y, w, h,
+        minW: Math.min(p.defaultLayout.minW ?? 1, w), minH: folded ? 1 : p.defaultLayout.minH,
+        maxW: p.defaultLayout.maxW, maxH: p.defaultLayout.maxH,
+      };
+    });
+  }
+  return out;
+}
+
+/**
+ * 保存されたレイアウトが、以前の既定の並びのまま (自分で並べ替えていない) か。
+ * 以前は、開いただけでもレイアウトを保存していたため、保存があっても並べ替えたとは限らない。
+ * どの幅のレイアウトも、以前の既定の順 (上から・左から) と大きさのままなら true。少しでも違えば false (並べ替えた人の並びは変えない側に倒す)。
+ */
+export function isPreviousDefaultLayout(
+  stored: Partial<Record<string, ReadonlyArray<Pick<PanelItem, "i" | "x" | "y" | "w" | "h">> | undefined>>,
+  previous: ReadonlyArray<{ id: string; w: number; h: number }>,
+): boolean {
+  const byId = new Map(previous.map((p, idx) => [p.id, { ...p, idx }] as const));
+  const entries = Object.entries(stored).filter(([, l]) => Array.isArray(l) && l.length > 0);
+  if (entries.length === 0) return true;
+  for (const [bp, layout] of entries) {
+    const cols = (DASHBOARD_COLS as Record<string, number>)[bp] ?? 12;
+    const known = (layout ?? []).filter((it) => byId.has(it.i));
+    for (const it of known) {
+      const p = byId.get(it.i)!;
+      if (it.w !== Math.min(p.w, cols) || it.h !== p.h) return false;
+    }
+    const order = [...known].sort((a, b) => a.y - b.y || a.x - b.x).map((it) => byId.get(it.i)!.idx);
+    for (let k = 1; k < order.length; k++) if (order[k] < order[k - 1]) return false;
+  }
+  return true;
+}

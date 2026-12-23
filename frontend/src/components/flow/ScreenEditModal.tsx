@@ -17,6 +17,8 @@ export interface ScreenFormData {
    * isCreate=true のときのみ意味を持つ (新規作成時に store/addScreen に渡す)。
    */
   id?: string;
+  /** ID が、窓が入れた仮の ID のままか (作るときに重なったら、これが true のときだけ次の番号で作り直す #1763) */
+  idSystemTemporary?: boolean;
 }
 
 interface Props {
@@ -35,6 +37,12 @@ interface Props {
    * isCreate=false のときは無視される。
    */
   existingScreenIds?: readonly string[];
+  /** 決めるボタンの文字 (既定: 作るときは「作成」、直すときは「保存」)。一覧の窓は「作成して開く」(#1763) */
+  submitLabel?: string;
+  /** 英語の ID を作れない名前のとき、仮の ID (screen-001 など) を最初から入れる (一覧の作成の窓。#1763) */
+  autoTemporaryId?: boolean;
+  /** 作れなかった理由 (打った ID がほかの人に先に使われた など)。窓の中に出す。打った内容は残る (#1763) */
+  error?: string | null;
   onSave: (data: ScreenFormData) => void;
   onClose: () => void;
 }
@@ -53,6 +61,9 @@ export function ScreenEditModal({
   isCreate = false,
   pageLayouts,
   existingScreenIds = [],
+  submitLabel,
+  autoTemporaryId = false,
+  error,
   onSave,
   onClose,
 }: Props) {
@@ -98,7 +109,7 @@ export function ScreenEditModal({
     if (!form.name.trim()) return;
     // 創成モードのみ id validation を強制
     if (isCreate && idValidation.isInvalid) return;
-    onSave({ ...form, name: form.name.trim(), id: form.id?.trim() });
+    onSave({ ...form, name: form.name.trim(), id: form.id?.trim(), idSystemTemporary: idValidation.isSystemTemporary === true });
   };
 
   return (
@@ -112,7 +123,7 @@ export function ScreenEditModal({
         </div>
         <form onSubmit={handleSubmit}>
           <div className="flow-modal-body">
-            <label htmlFor="screen-name">画面名 *</label>
+            <label htmlFor="screen-name">名前 *</label>
             <input
               id="screen-name"
               type="text"
@@ -122,7 +133,7 @@ export function ScreenEditModal({
               autoFocus
             />
 
-            <label htmlFor="screen-type">画面種別</label>
+            <label htmlFor="screen-type">種別</label>
             <select
               id="screen-type"
               value={form.type}
@@ -132,15 +143,6 @@ export function ScreenEditModal({
                 <option key={key} value={key}>{label}</option>
               ))}
             </select>
-
-            <label htmlFor="screen-path">想定URL</label>
-            <input
-              id="screen-path"
-              type="text"
-              value={form.path}
-              onChange={(e) => setForm((f) => ({ ...f, path: e.target.value }))}
-              placeholder="例: /customers"
-            />
 
             {/* pageLayoutId 選択 — purpose='page' の画面かつ pageLayouts prop が渡された時のみ表示 (pl-4, #1025) */}
             {!isCreate && pageLayouts !== undefined && (
@@ -159,21 +161,6 @@ export function ScreenEditModal({
               </>
             )}
 
-            {isCreate && (
-              <>
-                <label htmlFor="screen-id">画面 ID <small>(kebab-case)</small></label>
-                <EntityIdInput
-                  value={form.id ?? ""}
-                  onChange={(id) => setForm((f) => ({ ...f, id }))}
-                  name={form.name}
-                  existingIds={existingScreenIds}
-                  entityLabel="画面"
-                  inputId="screen-id"
-                  onValidationChange={setIdValidation}
-                />
-              </>
-            )}
-
             <label htmlFor="screen-desc">説明</label>
             <textarea
               id="screen-desc"
@@ -182,6 +169,33 @@ export function ScreenEditModal({
               placeholder="画面の用途や備考"
               rows={3}
             />
+
+            <label htmlFor="screen-path">想定URL</label>
+            <input
+              id="screen-path"
+              type="text"
+              value={form.path}
+              onChange={(e) => setForm((f) => ({ ...f, path: e.target.value }))}
+              placeholder="例: /customers"
+            />
+
+            {isCreate && (
+              <>
+                <label htmlFor="screen-id">ID <small>(kebab-case)</small></label>
+                <EntityIdInput
+                  value={form.id ?? ""}
+                  onChange={(id) => setForm((f) => ({ ...f, id }))}
+                  name={form.name}
+                  existingIds={existingScreenIds}
+                  entityLabel="画面"
+                  inputId="screen-id"
+                  onValidationChange={setIdValidation}
+                  temporaryKind={autoTemporaryId ? "screen" : undefined}
+                />
+              </>
+            )}
+
+            {error && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{error}</div>}
           </div>
           <div className="flow-modal-footer">
             <button type="button" className="flow-btn flow-btn-secondary" onClick={onClose}>
@@ -192,7 +206,7 @@ export function ScreenEditModal({
               className="flow-btn flow-btn-primary"
               disabled={!form.name.trim() || (isCreate && idValidation.isInvalid)}
             >
-              <i className="bi bi-check-lg" /> 保存
+              <i className="bi bi-check-lg" /> {submitLabel ?? (isCreate ? "作成" : "保存")}
             </button>
           </div>
         </form>

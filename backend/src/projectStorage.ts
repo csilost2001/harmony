@@ -64,7 +64,7 @@ import {
   ensureUniqueEntityId, ensureUniqueOnCreate, entityDirOf, entityFilePathFor, deriveStableUuid, listExistingEntityIds, preserveOrAssignUuid, projectSaltFor,
   readEntityAndEnsureUuid, type TopLevelEntityKind,
 } from "./projectStorageEntityId.js";
-export { deriveStableUuid, ensureUniqueEntityId, entityDirOf, listExistingEntityIds, projectSaltFor, type TopLevelEntityKind } from "./projectStorageEntityId.js";
+export { createEntityExclusive, ENTITY_EXISTS_MARK, entityFileExists, deriveStableUuid, ensureUniqueEntityId, entityDirOf, listExistingEntityIds, projectSaltFor, type TopLevelEntityKind } from "./projectStorageEntityId.js";
 export { deleteLayoutComponent, findLayoutComponentUsages, readLayoutComponents, upsertLayoutComponent } from "./projectStorageLayoutComponents.js";
 
 // path 解決・データフォルダの配置・JSON の読み書きは storageCore.ts に分けた (下で import / 再 export する)

@@ -6,7 +6,7 @@
 import fs from "fs/promises";
 import path from "path";
 import crypto from "node:crypto";
-import { migrateLegacyMarkers } from "@harmony/shared";
+import { ENTITY_EXISTS_MARK, migrateLegacyMarkers } from "@harmony/shared";
 import {
   actionsDir, fileExists, pageLayoutsDir, processFlowsDir, readJSON, resolveDataRoot, screensDir, sequencesDir, tablesDir, viewDefsDir, viewsDir,
 } from "./storageCore.js";
@@ -278,4 +278,42 @@ export async function preserveOrAssignUuid(
     data.uuid = finalUuid;
   }
   return finalUuid;
+}
+
+// ── 作るときだけの書き込み (#1763) ────────────────────────────────────────────
+
+/** 作るときに、同じ ID の設計がすでにあった印 (応答の文の頭。画面は、これを見て次の仮の ID で作り直す)。決まりは shared の temporaryId */
+export { ENTITY_EXISTS_MARK };
+
+/** 作っている途中の ID (ワークスペース・種類・ID)。存在の確かめと書き込みの間に、別の要求が同じ ID で割り込まないように */
+const creating = new Set<string>();
+
+const KIND_WORD: Partial<Record<TopLevelEntityKind, string>> = { screen: "画面", table: "テーブル", processFlow: "処理フロー" };
+
+/** その種類の、その ID の設計のファイルがあるか (処理フローは、旧い置き場所 actions/ も見る) */
+export async function entityFileExists(kind: "screen" | "table" | "processFlow", id: string, root: string): Promise<boolean> {
+  const dataRoot = await resolveDataRoot(root);
+  const files = kind === "screen" ? [path.join(screensDir(dataRoot), `${id}.json`)]
+    : kind === "table" ? [path.join(tablesDir(dataRoot), `${id}.json`)]
+      : [path.join(processFlowsDir(dataRoot), `${id}.json`), path.join(actionsDir(dataRoot), `${id}.json`)];
+  for (const f of files) if (await fileExists(f)) return true;
+  return false;
+}
+
+/**
+ * 新しく作るときだけ書く。同じ ID の設計がすでにある (ほかの人が先に作った) なら、書かずに断る (`[entity-exists]` で始まる失敗)。
+ * 2 人が同じ仮の ID (`screen-001`) で同時に作っても、後の人が先の人の設計を上書きしない。
+ * 確かめと書き込みの間は、同じ ID の別の作成の要求も断る (Node は 1 本の流れなので、印を付けるまでに割り込みは無い)。
+ */
+export async function createEntityExclusive(kind: "screen" | "table" | "processFlow", id: string, root: string, write: () => Promise<void>): Promise<void> {
+  const key = `${path.resolve(root)}\u0000${kind}\u0000${id}`;
+  const refuse = () => new Error(`${ENTITY_EXISTS_MARK} ID「${id}」の${KIND_WORD[kind] ?? "設計"}は、すでにあります (ほかの人が先に作った可能性があります)。別の ID で作ってください`);
+  if (creating.has(key)) throw refuse();
+  creating.add(key);
+  try {
+    if (await entityFileExists(kind, id, root)) throw refuse();
+    await write();
+  } finally {
+    creating.delete(key);
+  }
 }

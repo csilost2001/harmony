@@ -1509,8 +1509,9 @@ function FlowEditorInner() {
       <ScreenEditModal
         open={screenModal.open}
         initial={screenModal.initial}
-        title={screenModal.editId ? "画面の編集" : "画面の追加"}
+        title={screenModal.editId ? "画面の編集" : "新しい画面"}
         isCreate={!screenModal.editId}
+        submitLabel={screenModal.editId ? "保存" : "作成して図に置く"}
         pageLayouts={screenModal.editId ? pageLayouts : undefined}
         existingScreenIds={project?.screens.map((s) => s.id) ?? []}
         onSave={(data) => { handleScreenSave(data).catch((err) => reportFailure(err, "画面の保存")); }}

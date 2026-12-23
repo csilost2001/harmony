@@ -12,10 +12,15 @@ test.describe.configure({ mode: "serial" });
 const KEY = `history-share-${Date.now()}`;
 let ws: OpenedWorkspace;
 
+// 帯の「その他」から開く (レビュー・あゆみ・表示の設定は「その他」の中。#1763 でセレクタを追従)
+async function openFromMore(page: Page, key: string) {
+  await page.getByTestId("header-more-open").click();
+  await page.getByTestId(`list-context-menu-item-${key}`).click();
+}
 async function openHistory(page: Page, route: string) {
   await ws.gotoActive(page, route);
-  await expect(page.getByTestId("history-open")).toBeVisible({ timeout: 20000 });
-  await page.getByTestId("history-open").click();
+  await expect(page.getByTestId("header-more-open")).toBeVisible({ timeout: 20000 });
+  await openFromMore(page, "history");
   await expect(page.getByTestId("design-history-dialog")).toBeVisible();
 }
 
@@ -49,7 +54,7 @@ test.describe("履歴・比較・共有・書き出し", () => {
       if (memo === "memo_x" && await start.isVisible().catch(() => false)) { await start.click(); await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 15000 }); }
     }
 
-    await page.getByTestId("history-open").click();
+    await openFromMore(page, "history");
     const dlg = page.getByTestId("design-history-dialog");
     await expect(dlg).toBeVisible();
     // 変更の記録: 保存の記録と最終編集者
@@ -136,7 +141,7 @@ test.describe("履歴・比較・共有・書き出し", () => {
 
   test("レビュー: 進み具合の件数・止まっているレビュー・宛先 (@名前)・解決済みを畳む @regression", async ({ page }) => {
     await ws.gotoActive(page, "/table/edit/order");
-    await page.getByTestId("review-open").click();
+    await openFromMore(page, "review");
     await page.getByTestId("op-thread-text").fill("@花子 桁数を確認してください");
     await page.getByTestId("op-thread-send").click();
     await expect(page.getByTestId("op-mention").first()).toContainText("@花子");

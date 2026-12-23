@@ -1,6 +1,7 @@
 export { toCsv, csvCell, normalizeTerm, normalizeIdentifier, oneLine, localDate, forEachStep } from "./common.js";
 export * from "./integrity.js";
 export * from "./designLint.js";
+export * from "./temporaryId.js";
 export * from "./genericChecks.js";
 export * from "./refKinds.generated.js";
 export * from "./issueHints.js";

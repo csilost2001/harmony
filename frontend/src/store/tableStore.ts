@@ -34,7 +34,8 @@ import { renumber, nextNo } from "../utils/listOrder";
 export interface TableStorageBackend {
   loadTable(tableId: string): Promise<unknown>;
   listAllTables?(): Promise<unknown[]>;
-  saveTable(tableId: string, data: unknown): Promise<void>;
+  /** createOnly: 新しく作るときだけ書く (同じ ID がサーバにあれば `[entity-exists]` で断られる。作成の窓が使う #1763) */
+  saveTable(tableId: string, data: unknown, opts?: { createOnly?: boolean }): Promise<void>;
   deleteTable(tableId: string): Promise<void>;
 }
 
@@ -144,11 +145,11 @@ export async function loadTableValidationMap(): Promise<Map<TableId, ValidationE
 }
 
 /** テーブル定義を保存 (harmony.json の TableEntry も同期) */
-export async function saveTable(table: Table): Promise<void> {
+export async function saveTable(table: Table, opts?: { createOnly?: boolean }): Promise<void> {
   // $schema は spread 後に明示的に上書きして、旧 v1/v2 由来の $schema を必ず v3 ref に書き換える。
   const toSave: Table = { ...table, $schema: TABLE_SCHEMA_REF, updatedAt: nowTs() };
 
-  await requireBackend().saveTable(toSave.id, toSave);
+  await requireBackend().saveTable(toSave.id, toSave, opts);
 
   await syncTableMeta(toSave);
 
@@ -161,7 +162,7 @@ export async function createTable(
   name: DisplayName,
   description?: string,
   category?: string,
-  opts?: { id?: string },
+  opts?: { id?: string; createOnly?: boolean },
 ): Promise<Table> {
   // RFC #1284 / #1297 I-5: UI 創成ダイアログから kebab-case id が渡される。
   // 渡されない programmatic path (ErDiagram inline create / 旧 test 等) は fallback。
@@ -181,7 +182,7 @@ export async function createTable(
     createdAt: ts,
     updatedAt: ts,
   };
-  await saveTable(table);
+  await saveTable(table, opts?.createOnly ? { createOnly: true } : undefined);
   return table;
 }
 

@@ -16,6 +16,7 @@
 import {
   readProcessFlow,
   writeProcessFlow,
+  createEntityExclusive,
   deleteProcessFlow as deleteProcessFlowFile,
   listProcessFlows as listProcessFlowFiles,
   readSequence,
@@ -51,10 +52,12 @@ export const processFlowHandlers: RpcHandlerMap = {
   },
 
   saveProcessFlow: async ({ params, root, wsId, clientId, respond, bridge }) => {
-    const { processFlowId, id, data: agData } = (params ?? {}) as { processFlowId?: string; id?: string; data: unknown };
+    // createOnly: 新しく作るときだけ書く (同じ ID の処理フローがすでにあれば断る。作成の窓が使う #1763)
+    const { processFlowId, id, data: agData, createOnly } = (params ?? {}) as { processFlowId?: string; id?: string; data: unknown; createOnly?: boolean };
     const agId = assertEntityId(processFlowId ?? id, "processFlowId");
     // S-002: ID validation
-    await writeProcessFlow(agId, agData, root());
+    if (createOnly === true) await createEntityExclusive("processFlow", agId, root(), () => writeProcessFlow(agId, agData, root()));
+    else await writeProcessFlow(agId, agData, root());
     respond({ success: true });
     bridge.broadcast({ wsId: wsId(), event: "processFlowChanged", data: { processFlowId: agId }, excludeClientId: clientId });
   },

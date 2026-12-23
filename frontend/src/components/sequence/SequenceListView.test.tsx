@@ -151,7 +151,7 @@ describe("SequenceListView", () => {
 
   it("renders header title", () => {
     const { container } = renderList();
-    expect(container.textContent).toContain("シーケンス定義");
+    expect(container.textContent).toContain("シーケンス一覧"); // 見出しを「○○一覧」にそろえた (#1763 で追従)
   });
 
   it("shows 0 件 when empty", () => {

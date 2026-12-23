@@ -57,6 +57,7 @@ import { useReferencesDialog } from "../common/useReferencesDialog";
 import { reportFailure } from "../../utils/failureToast";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
+import { LIST_TITLES } from "../common/listTitles";
 
 const STORAGE_KEY = "list-view-mode:view-definition-list";
 const TAB_ID = makeTabId("view-definition-list", "main");
@@ -678,7 +679,7 @@ export function ViewDefinitionListView() {
       <div className="table-list-content">
         <div className="table-list-header">
           <h2 className="table-list-title">
-            <i className="bi bi-layout-text-window" /> ビュー定義一覧
+            <i className="bi bi-layout-text-window" /> {LIST_TITLES.viewDefinition}
             <span className="table-list-count">
               {allViewDefs.length - deletedCount} 件{deletedCount > 0 ? ` (削除予定 ${deletedCount})` : ""}
             </span>

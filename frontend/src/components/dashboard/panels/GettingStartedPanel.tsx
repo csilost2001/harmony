@@ -10,6 +10,7 @@ import { loadProject } from "../../../store/flowStore";
 import { listBusinessFlows } from "../../../store/businessFlowStore";
 import { listReports } from "../../../store/reportStore";
 import { requestHeaderPanel } from "../../../utils/headerPanels";
+import { useReportPanelEmpty } from "../panelEmpty";
 
 interface Counts { screens: number; tables: number; flows: number; businessFlows: number; reports: number }
 
@@ -50,6 +51,8 @@ export function GettingStartedPanel() {
     return () => { cancelled = true; clearTimeout(timer); unsubs.forEach((u) => u()); unsubStatus(); };
   }, []);
 
+  // 主な設計 (画面・テーブル・処理フロー) をすべて始めたら、はじめかたは 1 行にたたんでよい (設計が少ないうちだけ広げて見せる #1763)
+  useReportPanelEmpty(counts ? counts.screens > 0 && counts.tables > 0 && counts.flows > 0 : null);
   if (!counts) return <div style={{ padding: 8, color: "var(--hm-fg-muted)" }}>読み込み中…</div>;
   const doneCount = STEPS.filter((s) => counts[s.key] > 0).length;
   const empty = doneCount === 0;

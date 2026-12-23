@@ -9,13 +9,16 @@
  *   - 「AI 提案」ボタン: name から Codex で id 生成
  *
  * 親 (modal) は本 component の `isInvalid` prop で submit ボタンの enable/disable を判定する。
+ *
+ * `temporaryKind` を渡した窓 (画面・テーブル・処理フロー。#1763) は、名前から英語の ID を作れないとき、
+ * 仮の ID (`screen-001` など、既存と重ならない番号) を最初から入れる。仮であることと直し方 (あとで「ID 変更」) を、欄の下に出す。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isTemporaryId, nextTemporaryId, temporaryKindOfLabel, type TemporaryIdKind } from "@harmony/shared";
 import { isValidEntityId } from "../../utils/entityIdValidation";
 import {
   entityIdCandidates,
-  generateFallbackEntityId,
   requestAiSuggestedEntityId,
   suggestUniqueIdSuffix,
 } from "../../utils/entityIdSuggestion";
@@ -50,21 +53,11 @@ export interface EntityIdInputProps {
   idSource?: string;
   /** validation 状態変化通知 — 親 modal の submit ボタン制御に使う */
   onValidationChange?: (state: EntityIdValidationState) => void;
-}
-
-/** 仮の ID に付ける接頭辞 (entityLabel から決める。分からないものは item) */
-function fallbackPrefixFor(entityLabel: string): string {
-  if (entityLabel.includes("画面")) return "screen";
-  if (entityLabel.includes("テーブル")) return "table";
-  if (entityLabel.includes("処理フロー")) return "flow";
-  if (entityLabel.includes("業務フロー")) return "business-flow";
-  if (entityLabel.includes("帳票")) return "report";
-  if (entityLabel.includes("シーケンス")) return "sequence";
-  if (entityLabel.includes("ビュー定義") || entityLabel.includes("ViewDefinition")) return "view-definition";
-  if (entityLabel.includes("ビュー")) return "view";
-  if (entityLabel.includes("レイアウト")) return "layout";
-  if (entityLabel.includes("ガジェット")) return "gadget";
-  return "item";
+  /**
+   * 仮の ID を自動で入れる種類 (#1763)。渡すと、名前から英語の ID を作れないとき (日本語の名前など)、
+   * 利用者が ID を触るまでは、仮の ID (`screen-001` など) を入れる。渡さない窓は、これまでどおり「仮の ID を付ける」を押す
+   */
+  temporaryKind?: TemporaryIdKind;
 }
 
 export interface EntityIdValidationState {
@@ -72,6 +65,11 @@ export interface EntityIdValidationState {
   isUnique: boolean;
   /** 空文字も invalid 扱い (空は submit 不可) */
   isInvalid: boolean;
+  /**
+   * 窓が入れた仮の ID (自動の仮の ID・「仮の ID を付ける」) のままか (#1763)。利用者が打った・直した ID は false。
+   * 作るときに同じ ID がサーバにすでにあれば、true のときだけ次の番号で作り直してよい (打った ID は勝手に変えない)
+   */
+  isSystemTemporary?: boolean;
 }
 
 export function EntityIdInput({
@@ -86,6 +84,7 @@ export function EntityIdInput({
   onEnter,
   idSource,
   onValidationChange,
+  temporaryKind,
 }: EntityIdInputProps) {
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -98,8 +97,11 @@ export function EntityIdInput({
   const [touched, setTouched] = useState(() => value.trim().length > 0);
   const markTouched = useCallback(() => { touchedRef.current = true; setTouched(true); }, []);
   const lastAutoRef = useRef<string | null>(null);
+  // 「仮の ID を付ける」で窓が入れた仮の ID。利用者が打ち直したら、もう窓の仮の ID ではない (自動で入れた仮の ID は、下の autoId で見分ける)
+  const [buttonTemp, setButtonTemp] = useState<string | null>(null);
   const changeByUser = useCallback((id: string) => {
     markTouched();
+    setButtonTemp(null);
     onChange(id);
   }, [onChange, markTouched]);
 
@@ -109,10 +111,6 @@ export function EntityIdInput({
   const isUnique = trimmed.length === 0 || !existingSet.has(trimmed);
   const isInvalid = trimmed.length === 0 || !isFormatValid || !isUnique;
 
-  // 親に validation 状態を伝える
-  useEffect(() => {
-    onValidationChange?.({ isFormatValid, isUnique, isInvalid });
-  }, [isFormatValid, isUnique, isInvalid, onValidationChange]);
 
   const handleAiSuggest = useCallback(async () => {
     if (!name.trim() || aiBusy) return;
@@ -145,7 +143,20 @@ export function EntityIdInput({
   const candidateSource = (idSource ?? "").trim() ? (idSource as string) : name;
   const idCandidates = useMemo(() => entityIdCandidates(candidateSource, existingIds), [candidateSource, existingIds]);
   const asciiCandidate = idCandidates[0] ?? null;
-  const autoId = touched ? null : asciiCandidate;
+  // 英語の ID を作れない名前でも作れるように、仮の ID を入れる (名前を入れたあと。temporaryKind を渡した窓だけ)
+  const hasSource = name.trim().length > 0 || (idSource ?? "").trim().length > 0;
+  const temporaryId = useMemo(
+    () => (temporaryKind && hasSource && !asciiCandidate ? nextTemporaryId(temporaryKind, existingIds) : null),
+    [temporaryKind, hasSource, asciiCandidate, existingIds],
+  );
+  const autoId = touched ? null : (asciiCandidate ?? temporaryId);
+  // 窓が入れた仮の ID のままか (自動で入れたまま触っていない・「仮の ID を付ける」のまま)
+  const isSystemTemporary = trimmed.length > 0 && isTemporaryId(trimmed) && ((!touched && trimmed === autoId) || buttonTemp === trimmed);
+
+  // 親に validation 状態を伝える
+  useEffect(() => {
+    onValidationChange?.({ isFormatValid, isUnique, isInvalid, isSystemTemporary });
+  }, [isFormatValid, isUnique, isInvalid, isSystemTemporary, onValidationChange]);
 
   useEffect(() => {
     if (touchedRef.current) return;
@@ -162,9 +173,12 @@ export function EntityIdInput({
       }
     }
   }, [autoId, value, name, idSource, onChange]);
+  // 「仮の ID を付ける」も、自動の仮の ID・点検の見分けと同じ決まり (shared の temporaryId) で付ける
   const handleUseTemporaryId = useCallback(() => {
-    changeByUser(generateFallbackEntityId(fallbackPrefixFor(entityLabel)));
-  }, [entityLabel, changeByUser]);
+    const temp = nextTemporaryId(temporaryKind ?? temporaryKindOfLabel(entityLabel), existingIds);
+    changeByUser(temp);
+    setButtonTemp(temp);
+  }, [temporaryKind, entityLabel, existingIds, changeByUser]);
 
   const showFormatError = trimmed.length > 0 && !isFormatValid;
   const showUniqueError = trimmed.length > 0 && isFormatValid && !isUnique;
@@ -209,6 +223,14 @@ export function EntityIdInput({
       <div className="entity-id-input__hint form-text">
         kebab-case 英単語 (例: <code>today-sales</code>)。ファイル名 / URL / 参照値に使われます。
       </div>
+
+      {isFormatValid && isUnique && isTemporaryId(trimmed) && (
+        <div className="entity-id-input__temporary form-text" role="note" data-testid="entity-id-temporary-note">
+          <span className="entity-id-input__temporary-badge">仮の ID</span>
+          名前から英語の ID を作れなかったため、仮の ID <code>{trimmed}</code> を入れました。このまま作れます。
+          ファイル名・URL・参照に使われるので、英語の ID をここに入れるか、作ったあとに編集画面の「ID 変更」で直してください (設計の点検も「仮の ID が残っています」で知らせます)。
+        </div>
+      )}
 
       {emptyAndNamed && (
         <div className="entity-id-input__empty-hint form-text" data-testid="entity-id-empty-hint">

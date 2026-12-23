@@ -51,7 +51,7 @@ test.describe("ヘッダーの道具", () => {
     const html = page.locator("html");
     const size = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
     const base = await size();
-    await page.getByTestId("display-settings-open").click();
+    await page.getByTestId("header-more-open").click(); await page.getByTestId("list-context-menu-item-display").click(); // 帯の「その他」から (#1763)
     await page.getByTestId("disp-fontScale-large").locator("xpath=..").click();
     await expect(html).toHaveAttribute("data-font-scale", "large");
     expect(await size()).toBeGreaterThan(base);
@@ -61,7 +61,7 @@ test.describe("ヘッダーの道具", () => {
     await expect(html).toHaveAttribute("data-contrast", "high");
     await page.reload();
     await expect(html).toHaveAttribute("data-font-scale", "large");
-    await page.getByTestId("display-settings-open").click();
+    await page.getByTestId("header-more-open").click(); await page.getByTestId("list-context-menu-item-display").click(); // 帯の「その他」から (#1763)
     await page.getByTestId("display-settings-reset").click();
     await expect(html).not.toHaveAttribute("data-font-scale", /.+/);
     await expect(html).not.toHaveAttribute("data-density", /.+/);

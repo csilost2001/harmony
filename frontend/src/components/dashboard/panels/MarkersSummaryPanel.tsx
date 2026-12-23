@@ -12,6 +12,7 @@ import type { MarkerKind } from "../../../types/v3";
 import { mcpBridge } from "../../../mcp/mcpBridge";
 import { markerEntityRoute, summarizeMarkerItems, ageDays, type MarkerItem } from "../../../utils/markerOverview";
 import { loadFailureText } from "../../../utils/errorText";
+import { useReportPanelEmpty } from "../panelEmpty";
 
 const KIND_LABEL: Record<MarkerKind, string> = {
   chat: "チャット",
@@ -58,6 +59,7 @@ export function MarkersSummaryPanel() {
     return () => { cancelled = true; clearTimeout(timer); unsubs.forEach((u) => u()); unsubStatus(); };
   }, []);
 
+  useReportPanelEmpty(error || loading ? null : items.length === 0);
   if (error) return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> {error}</div>;
 
   const summary = summarizeMarkerItems(items);

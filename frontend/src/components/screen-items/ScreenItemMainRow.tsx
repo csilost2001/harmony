@@ -14,6 +14,7 @@ import type { useRowDragReorder } from "../../hooks/useRowDragReorder";
 import type { LoadedExtensions } from "../../schemas/loadExtensions";
 import type { ConventionsCatalog, ConventionIssue } from "../../schemas/conventionsValidator";
 import type { ScreenItem, FieldType, Identifier } from "../../types/v3";
+import { RowMoreMenu } from "../common/RowMoreMenu";
 
 interface ScreenItemMainRowProps {
   item: ScreenItem;
@@ -196,52 +197,28 @@ export function ScreenItemMainRow({
         />
       </td>
       <td className="text-center screen-items-actions-cell">
+        {/* 行の操作は「削除」と「…」(#1763)。「…」の中は文字つき (詳細・エラーメッセージ・イベントの欄・ID のリセット)。キーボードだけで開いて選べる */}
+        <RowMoreMenu
+          rowLabel={`行${i + 1}`}
+          items={[
+            { key: "detail", label: expandedDetailRows.has(i) ? "詳細の欄を閉じる" : "詳細の欄を開く", icon: expandedDetailRows.has(i) ? "bi-sliders2-vertical" : "bi-sliders", onClick: () => handleToggleDetailRow(i) },
+            { key: "messages", label: expandedErrorRows.has(i) ? "エラーメッセージの欄を閉じる" : "エラーメッセージの欄を開く", icon: expandedErrorRows.has(i) ? "bi-chat-text-fill" : "bi-chat-text", onClick: () => handleToggleErrorRow(i) },
+            { key: "events", label: expandedEventRows.has(i) ? "イベントの欄を閉じる" : "イベントの欄を開く", icon: expandedEventRows.has(i) ? "bi-lightning-fill" : "bi-lightning", onClick: () => handleToggleEventRow(i) },
+            { key: "sep", separator: true },
+            { key: "reset-id", label: "ID をリセット (自動採番の形に戻す)", icon: "bi-arrow-counterclockwise", disabled: isReadonly, disabledReason: "編集モードに切り替えてから使えます", onClick: () => handleResetItems([i]) },
+          ]}
+          open={expandedDetailRows.has(i) || expandedErrorRows.has(i) || expandedEventRows.has(i)}
+        />
         <button
           type="button"
-          className={`btn btn-sm btn-link p-0 ${expandedDetailRows.has(i) ? "text-primary" : "text-secondary"}`}
-          onClick={() => handleToggleDetailRow(i)}
-          title="詳細フィールドを展開"
-          aria-label="詳細展開"
-        >
-          <i className={`bi bi-${expandedDetailRows.has(i) ? "sliders2-vertical" : "sliders"}`} />
-        </button>
-        <button
-          type="button"
-          className={`btn btn-sm btn-link p-0 ${expandedErrorRows.has(i) ? "text-primary" : "text-secondary"}`}
-          onClick={() => handleToggleErrorRow(i)}
-          title="エラーメッセージ欄を展開"
-          aria-label="エラーメッセージ展開"
-        >
-          <i className={`bi bi-${expandedErrorRows.has(i) ? "chat-text-fill" : "chat-text"}`} />
-        </button>
-        <button
-          type="button"
-          className={`btn btn-sm btn-link p-0 ${expandedEventRows.has(i) ? "text-primary" : "text-secondary"}`}
-          onClick={() => handleToggleEventRow(i)}
-          title="イベントを展開"
-          aria-label="イベント展開"
-        >
-          <i className={`bi bi-${expandedEventRows.has(i) ? "lightning-fill" : "lightning"}`} />
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-link text-secondary p-0"
-          onClick={() => handleResetItems([i])}
-          title="IDをリセット (自動採番形式に戻す)"
-          aria-label="IDをリセット"
-          disabled={isReadonly}
-        >
-          <i className="bi bi-arrow-counterclockwise" />
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-link text-danger p-0"
+          className="btn btn-sm btn-link text-danger p-0 screen-items-row-delete"
           onClick={() => handleRemoveItem(i)}
-          title="削除"
-          aria-label="削除"
+          title="この行を削除"
+          aria-label={`行${i + 1}を削除`}
           disabled={isReadonly}
+          data-testid="item-row-delete"
         >
-          <i className="bi bi-x" />
+          <i className="bi bi-x" /> 削除
         </button>
       </td>
     </tr>

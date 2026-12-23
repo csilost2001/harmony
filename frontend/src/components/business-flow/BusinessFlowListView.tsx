@@ -26,6 +26,7 @@ import "../../styles/businessFlow.css";
 import { useQuickCreate } from "../../hooks/useQuickCreate";
 import { reportFailure } from "../../utils/failureToast";
 import { EmptyState } from "../common/EmptyState";
+import { LIST_TITLES } from "../common/listTitles";
 
 const MATURITY: Record<string, string> = { draft: "作成中", provisional: "レビュー中", committed: "確定" };
 
@@ -124,7 +125,7 @@ export function BusinessFlowListView() {
   return (
     <div className="bfl" data-testid="business-flow-list">
       <div className="bfl-head">
-        <h2><i className="bi bi-diagram-2" /> 業務フロー</h2>
+        <h2><i className="bi bi-diagram-2" /> {LIST_TITLES.businessFlow}</h2>
         <input className="bfl-search" type="search" placeholder="名前・ID で絞り込み" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="絞り込み" />
         <div className="bfl-actions">
           <button type="button" className="bfe-btn bfe-btn-primary" onClick={() => setShowAdd(true)} data-testid="bf-add"><i className="bi bi-plus-lg" /> 業務フローを追加</button>

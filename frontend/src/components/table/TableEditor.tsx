@@ -34,6 +34,7 @@ import { useDetailPanelKeyboard } from "../../hooks/useDetailPanelKeyboard";
 import { useListSort } from "../../hooks/useListSort";
 import { EditorHeader } from "../common/EditorHeader";
 import { RenameEntityDialog } from "../common/RenameEntityDialog";
+import { TemporaryIdNotice } from "../common/TemporaryIdNotice";
 import { PasteColumnsDialog } from "./PasteColumnsDialog";
 import { showToast } from "../../utils/toast";
 import { isPasteIntoField, looksLikeSpreadsheet } from "../../utils/pasteDetect";
@@ -395,10 +396,10 @@ export function TableEditor() {
               onAttachAsView={attach}
               onTakeOver={takeOver}
             />
-            {tableId && <ReferencesButton compact entityType="table" id={tableId} name={table.physicalName || table.name || ""} />}
+            {tableId && <ReferencesButton className="editor-header-undo-btn editor-header-text-btn" entityType="table" id={tableId} name={table.physicalName || table.name || ""} />}
             {/* #1298 I-6 (RFC #1284): id rename refactor */}
             <button
-              className="editor-header-undo-btn"
+              className="editor-header-undo-btn editor-header-text-btn"
               onClick={() => setShowRenameDialog(true)}
               disabled={isReadonly || isDirty}
               title={
@@ -410,10 +411,10 @@ export function TableEditor() {
               }
               data-testid="rename-entity-open-btn-table"
             >
-              <i className="bi bi-tag" />
+              <i className="bi bi-tag" /> ID 変更
             </button>
             <button
-              className="editor-header-undo-btn"
+              className="editor-header-undo-btn editor-header-text-btn"
               onClick={() => {
                 const md = generateTableMarkdown(table);
                 navigator.clipboard.writeText(md)
@@ -423,10 +424,10 @@ export function TableEditor() {
               title="Markdown をコピー"
               aria-label="Markdown をコピー"
             >
-              <i className="bi bi-clipboard" />
+              <i className="bi bi-clipboard" /> Markdown
             </button>
             <button
-              className="editor-header-undo-btn"
+              className="editor-header-undo-btn editor-header-text-btn"
               onClick={() => {
                 navigator.clipboard.writeText(columnsToTsv(table.columns))
                   .then(() => showToast("Excel 用の表 (タブ区切り) をコピーしました"))
@@ -436,12 +437,14 @@ export function TableEditor() {
               aria-label="カラムを Excel 用の表としてコピー"
               data-testid="copy-columns-tsv"
             >
-              <i className="bi bi-file-earmark-spreadsheet" />
+              <i className="bi bi-file-earmark-spreadsheet" /> Excel 用の表
             </button>
           </>
         }
         saveReset={isReadonly ? undefined : { isDirty, isSaving, onSave: handleSave, onReset: () => setShowDiscardDialog(true) }}
       />
+
+      <TemporaryIdNotice id={tableId} physicalName={table.physicalName} onRename={() => setShowRenameDialog(true)} renameDisabledReason={isReadonly ? "編集モードに切り替えてから ID を変更できます" : isDirty ? "未保存の変更があります。保存または破棄してから ID を変更してください" : null} />
 
       <div className="table-editor-tabs">
         <button className={tab === "columns" ? "active" : ""} onClick={() => setTab("columns")}>
