@@ -111,6 +111,13 @@ test.describe("編集画面の頁の見出し", () => {
     await expect(dlg.getByRole("listitem").nth(1)).toContainText("e2e-名前を変えた");
     await dlg.getByRole("listitem").nth(1).getByTestId("pf-action-up").click();
     await expect(dlg.getByRole("listitem").nth(0)).toContainText("e2e-名前を変えた");
+    // 名前を打って Enter を押さずに一覧の外を押しても、打った名前は失われない
+    await dlg.getByRole("listitem").nth(0).getByTestId("pf-action-rename").click();
+    await dlg.getByTestId("pf-action-rename-input").fill("e2e-外を押して決めた");
+    await page.getByTestId("editor-header").locator(".page-breadcrumb").click({ position: { x: 2, y: 2 } });
+    await expect(dlg).toHaveCount(0);
+    await openActionMenu(page);
+    await expect(dlg.getByRole("listitem").nth(0)).toContainText("e2e-外を押して決めた");
     // 選ぶ
     await dlg.locator(".process-flow-tab", { hasText: "注文確定実行" }).click();
     await expect(page.getByTestId("pf-action-menu")).toContainText("注文確定実行");

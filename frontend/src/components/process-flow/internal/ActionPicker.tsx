@@ -99,7 +99,7 @@ export function ActionPicker(p: ActionPickerProps) {
 }
 
 /**
- * 開いたアクションの一覧 (検索・行・追加)。開くたびに作り直すので、検索の文字・名前の変更の途中は、閉じると消える
+ * 開いたアクションの一覧 (検索・行・追加)。開くたびに作り直すので、検索の文字は閉じると消える。名前の変更の途中は、外を押して閉じると決まり、Esc でやめる
  */
 function ActionMenuPanel(p: ActionPickerProps & { actions: ActionDefinition[]; onSelect: (id: string) => void; onClose: () => void }) {
   const { actions, activeActionId, isReadonly } = p;

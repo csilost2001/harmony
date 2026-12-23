@@ -14,7 +14,13 @@ export function usePopover<T extends HTMLElement = HTMLDivElement>() {
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+      const root = rootRef.current;
+      if (!root || root.contains(e.target as Node)) return;
+      // 打ちかけの欄 (名前の変更など) は、フォーカスが外れたときに決める。先に閉じると欄ごと消えて、打った文字が失われるので、
+      // 閉じる前にフォーカスを外す (ブラウザがフォーカスを移すのは、この mousedown のあと)
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && root.contains(focused)) focused.blur();
+      setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       // 中の欄 (名前の変更など) が自分で Esc を使うときは、閉じない
