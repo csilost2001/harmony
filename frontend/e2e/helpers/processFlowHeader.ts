@@ -25,6 +25,12 @@ export async function selectAction(page: Page, name: string): Promise<void> {
   await page.locator(".process-flow-tab", { hasText: name }).first().click();
 }
 
+/** 描画 (赤線マーカー) を始める。「… その他」の中にある */
+export async function startDrawing(page: Page): Promise<void> {
+  await page.getByTestId("page-more-open").click();
+  await page.getByRole("menuitem").filter({ hasText: "描画 (赤線マーカー" }).click();
+}
+
 /** 表示を切り替える (key は pf-view-<key> の key) */
 export async function switchFlowView(page: Page, key: string): Promise<void> {
   await page.getByTestId("pf-view-menu").click();

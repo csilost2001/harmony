@@ -3,6 +3,7 @@
  * 画面項目をまとめて追加する。読み取りの規則は utils/itemPaste.ts。
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTransientState } from "../../hooks/useTransientState";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { itemUpdates, itemsToTsv, parseItemTable, splitDuplicateItems, type ParsedItem } from "../../utils/itemPaste";
 import type { ScreenItem } from "../../types/v3/screen-item";
@@ -24,10 +25,10 @@ export function PasteItemsDialog({ existing, onApply, onClose, initialText = "" 
   const trapRef = useRef<HTMLDivElement>(null);
   useFocusTrap(trapRef);
   const [text, setText] = useState(initialText);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useTransientState<boolean>(false, 2000);
   const [updateExisting, setUpdateExisting] = useState(false);
   const copyCurrent = () => {
-    navigator.clipboard.writeText(itemsToTsv(existing)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => undefined);
+    navigator.clipboard.writeText(itemsToTsv(existing)).then(() => setCopied(true)).catch(() => undefined);
   };
   const parsed = useMemo(() => parseItemTable(text), [text]);
   const { add, duplicates } = useMemo(() => splitDuplicateItems(parsed.items, existing), [parsed.items, existing]);

@@ -3,6 +3,7 @@
  * カラムをまとめて追加する。読み取りの規則は utils/columnPaste.ts。
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTransientState } from "../../hooks/useTransientState";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { FIELD_LABELS, columnUpdates, columnsToTsv, parseColumnTable, splitDuplicates, type ColumnMapping, type Field, type ParsedColumn } from "../../utils/columnPaste";
 import type { Column } from "../../types/v3/table";
@@ -24,10 +25,10 @@ export function PasteColumnsDialog({ existing, onApply, onClose, initialText = "
   const trapRef = useRef<HTMLDivElement>(null);
   useFocusTrap(trapRef);
   const [text, setTextRaw] = useState(initialText);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useTransientState<boolean>(false, 2000);
   const [updateExisting, setUpdateExisting] = useState(false);
   const copyCurrent = () => {
-    navigator.clipboard.writeText(columnsToTsv(existing)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => undefined);
+    navigator.clipboard.writeText(columnsToTsv(existing)).then(() => setCopied(true)).catch(() => undefined);
   };
   // 列の対応を利用者が選んだとき (null = 見出しから自動で決める)
   const [mapping, setMapping] = useState<ColumnMapping | null>(null);

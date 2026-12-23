@@ -80,7 +80,7 @@ export function EditorHeader({
 }: Props) {
   const crumbs = crumbOf ? breadcrumbFor({ type: crumbOf, label: "" }) : null;
   // 設計 1 件の画面は「区分 › 一覧 › (名前)」で、名前 (title) をパンくずの最後に置く。
-  // 一覧・図の画面 (画面フロー・規約カタログなど) は「区分 › 画面名」のあとに、title を見出しとして続ける
+  // 一覧・図の画面 (画面フロー・規約カタログなど) は「区分 › 画面名」が見出しになり、そのあとに title を補足として続ける
   const titleInCrumb = !!crumbs && crumbs[crumbs.length - 1].label === "";
   return (
     <header className={`editor-header editor-header-${variant}${crumbs ? " editor-header--page" : ""}`} data-testid="editor-header">
@@ -90,7 +90,7 @@ export function EditorHeader({
             current={titleInCrumb && title !== undefined ? <span className="editor-header-title" role="heading" aria-level={1}>{title}</span> : undefined} />
         )}
         {crumbs && !titleInCrumb && title !== undefined && (
-          <div className="editor-header-title" role="heading" aria-level={1}>{title}</div>
+          <div className="editor-header-title">{title}</div>
         )}
         {backLink && (
           <button

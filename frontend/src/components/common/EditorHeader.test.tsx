@@ -118,7 +118,9 @@ describe("EditorHeader", () => {
       const nav = screen.getByTestId("page-breadcrumb");
       expect(nav).toHaveTextContent("画面");
       expect(nav).toHaveTextContent("画面フロー");
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("リテール総合");
+      // 頁の見出し (h1) は画面名。title は、その補足
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("画面フロー");
+      expect(screen.getByText("リテール総合")).toBeInTheDocument();
     });
 
     it("一覧の所を差し替えられる (汎用定義は種類ごとの一覧へ戻る)", () => {

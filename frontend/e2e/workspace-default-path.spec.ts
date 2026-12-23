@@ -45,7 +45,7 @@ test.describe("AddWorkspaceDialog — デフォルトパスのヒント (#755)",
 
     // ヒントテキストで repo 外の project を推奨していること
     const hintText = page.locator(".tbl-modal p").first();
-    await expect(hintText).toContainText("Harmony 本体 repo の外");
+    await expect(hintText).toContainText("Harmony 本体のリポジトリの外");
   });
 
   test("AddWorkspaceDialog をキャンセルで閉じられる (regression なし)", async ({ page }) => {
@@ -105,6 +105,6 @@ test.describe("WorkspaceSelectView — 新規作成ボタン (#755)", { tag: ["@
 
     // repo 外の project を推奨するヒントが表示されること
     const hintText = page.locator(".tbl-modal p").first();
-    await expect(hintText).toContainText("Harmony 本体 repo の外");
+    await expect(hintText).toContainText("Harmony 本体のリポジトリの外");
   });
 });
