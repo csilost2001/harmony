@@ -332,15 +332,46 @@ describe("余計な確認を出さない (#1775 の 8)", () => {
     expect(await service.save(HUMAN, id)).toMatchObject({ ok: true });
   });
 
-  it("AI が別の編集セッションで保存したときは、これまでどおりセッションどうしの確認 1 つだけ (編集セッションの外とはみなさない)", async () => {
+  it("AI が別の編集セッションで保存したとき、そのセッションが Active のうちはセッションどうしの確認 1 つだけ (編集セッションの外とはみなさない)", async () => {
     const k = KINDS[0];
     const mine = startEditing(k);
     const ai = startEditing(k, AI, "AI の変更");
     expect(await service.save(AI, ai)).toMatchObject({ ok: true });
     expect(await service.save(HUMAN, mine)).toMatchObject({ ok: false, conflict: { other: { editSessionId: ai, kind: "session" } } });
-    // AI のセッションが終わったあとは、AI の保存は編集セッションの書き込みなので、外の書き込みとしては確認を出さない (これまでどおり)
+  });
+
+  it("別のセッションが保存して終わったあと (AI の create → update → save → discard) の保存は、確認を出す (どちらの判定にもかからず黙って消えていた)", async () => {
+    const k = KINDS.find((x) => x.type === "screen-item")!;
+    await k.externalWrite(tmpDir, "元の内容");
+    const mine = startEditing(k);
+    await service.rebase(HUMAN, mine);
+    const ai = startEditing(k, AI, "AI の変更");
+    expect(await service.save(AI, ai)).toMatchObject({ ok: true });
     await service.discard(AI, ai);
-    expect(await service.save(HUMAN, mine)).toMatchObject({ ok: true });
+    const res = await service.save(HUMAN, mine);
+    expect(res).toMatchObject({ ok: false, conflict: { other: { kind: "external" } } });
+    expect((res as { conflict: { other: { displayLabel: string } } }).conflict.other.displayLabel).toMatch(/終わった編集セッション/);
+    expect(await fs.readFile(dataFile(k), "utf-8")).toContain("AI の変更");
+    // 上書きすれば自分の内容で書ける
+    expect(await service.save(HUMAN, mine, { force: true })).toMatchObject({ ok: true });
+    expect(await fs.readFile(dataFile(k), "utf-8")).toContain("人の変更");
+  });
+
+  it("汎用定義の画面の形 (保存のたびにセッションを破棄して作り直す): B の保存のあとの A の保存は確認になる", async () => {
+    const k = KINDS.find((x) => x.type === "generic-definition")!;
+    await k.externalWrite(tmpDir, "元の内容");
+    const a = startEditing(k, HUMAN, "A の変更");
+    await service.rebase(HUMAN, a);
+    const b = startEditing(k, OTHER, "B の変更");
+    await service.rebase(OTHER, b);
+    expect(await service.save(OTHER, b)).toMatchObject({ ok: true });
+    await service.discard(OTHER, b);
+    const b2 = idOf(service.create(OTHER, k.type, k.id, OTHER)); // 作り直し
+    await service.rebase(OTHER, b2);
+    expect(await service.save(HUMAN, a)).toMatchObject({ ok: false, conflict: { other: { kind: "external" } } });
+    // 作り直した B は、自分の保存の中身から続けるので、続けての保存で確認は出ない
+    service.update(OTHER, b2, k.payload("B の 2 回目"));
+    expect(await service.save(OTHER, b2)).toMatchObject({ ok: true });
   });
 
   it("同じ画面のデザインと項目定義を同じブラウザで行き来しても、片方の保存で、もう片方に外の書き込みの確認を出さない", async () => {

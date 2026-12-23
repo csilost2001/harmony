@@ -93,11 +93,13 @@ export class EditSessionService {
   /** spec §12.4 / §18.3: 1h 周期の EditSession cleanupExpired タイマー */
   private cleanupTimer: NodeJS.Timeout | null = null;
   /**
-   * 編集セッションの保存が最後に書いた原本の版 (#1775)。key = `${wsId}\0${種類}\0${id}`。
-   * 編集セッションの保存による書き込みは、セッションどうしの衝突の判定 (saveHistory) が受け持つので、
-   * 「編集セッションを通らない書き込み」とはみなさない
+   * 編集セッションの保存が最後に書いた原本の版と、書いたセッション (#1775)。key = `${wsId}\0${種類}\0${id}`。
+   * 書いたセッションが**まだ Active** なら、その保存はセッションどうしの衝突の判定 (saveHistory) が受け持つので、
+   * 「編集セッションを通らない書き込み」とはみなさない。書いたセッションが終わっている (破棄・期限切れ・AI が
+   * create → save → discard した・汎用定義の画面が保存のたびに作り直した) ときは、セッションどうしの判定にかからないので、
+   * 外の書き込みと同じく上書き確認にする (黙って上書きしない)
    */
-  private sessionWrittenVersions = new Map<string, string | null>();
+  private sessionWrittenVersions = new Map<string, { version: string | null; editSessionId: string }>();
   /** 作ったセッションの、原本の版を覚える処理 (保存の前に終わりを待つ)。key = editSessionId */
   private baseCaptures = new Map<string, Promise<void>>();
   /**
@@ -560,7 +562,7 @@ export class EditSessionService {
     // 画面の側が本体を書く種類 (画面フロー・規約・拡張) は、画面が書いたあとの保存の記録 (commit) のときの版
     if (root && type && (resourceChange || isFrontendWrittenResourceType(type))) {
       const version = await this._rememberVersion(store, root, editSessionId, type, resId);
-      if (version !== undefined) this.sessionWrittenVersions.set(versionKey(wsId, type, resId), version);
+      if (version !== undefined) this.sessionWrittenVersions.set(versionKey(wsId, type, resId), { version, editSessionId });
     }
     if (resourceChange && root && type) {
       // 一覧 (harmony.json の entities.<種類>) の要約 (名前・列数・更新日時など) を、保存した内容に合わせる。
@@ -619,7 +621,14 @@ export class EditSessionService {
     if (current === base) return null;
     if (current === undefined) return external("編集セッションの外 (AI など。今の原本を読めないため、確かめてください)");
     const key = versionKey(wsId, session.resourceType, session.resourceId);
-    if (this.sessionWrittenVersions.has(key) && this.sessionWrittenVersions.get(key) === current) return null;
+    const written = this.sessionWrittenVersions.get(key);
+    if (written && written.version === current && written.editSessionId !== session.id) {
+      // 今の原本は、別の編集セッションの保存が書いたもの。そのセッションがまだ Active なら、セッションどうしの判定に任せる
+      // (そこで衝突でないとされたのは、同じブラウザの画面デザインと項目定義の組で、取り込み済みのとき)。
+      // 終わっていれば、どちらの判定にもかからないので、下へ進んで確認を出す
+      if (this.getOrCreateEditSessionStore(wsId).getById(written.editSessionId)?.state === "Active") return null;
+      return external("終わった編集セッション (AI など。もう閉じられたセッションの保存)");
+    }
     if (session.resourceType === "flow" && session.baseFlowProjection) {
       // 画面フロー: 元から変わった所のうち、これから書く中身で元に戻してしまう所があるときだけ確認にする
       const cur = await readFlowProjection(root);

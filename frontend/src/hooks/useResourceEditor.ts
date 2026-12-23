@@ -135,13 +135,15 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
    * 読んだことにならず、保存の前の上書き確認になる (読んだあとに知らせると、その間の変更を読んだことにしてしまう)。
    * 失敗しても読み直しは続ける (元が古いままなので、保存の前の確認が 1 回多く出うるだけ。通知にはしない)
    */
-  const rebaseBeforeRead = useCallback(async (opts?: { forget?: boolean }): Promise<void> => {
+  const rebaseBeforeRead = useCallback(async (opts?: { forget?: boolean }): Promise<boolean> => {
     const { mode, editSessionId } = rebaseTargetRef.current;
-    if (mode !== "editing" || !editSessionId) return;
+    if (mode !== "editing" || !editSessionId) return false;
     try {
       await mcpBridge.request("editSession.rebase", { editSessionId, ...(opts?.forget ? { forget: true } : {}) });
+      return true;
     } catch (e) {
       console.warn("[useResourceEditor] 読み直しの知らせに失敗", e);
+      return false;
     }
   }, []);
 
@@ -232,8 +234,10 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
   const reload = useCallback(async (): Promise<void> => {
     if (!id) return;
     // 読んだ原本をそのまま編集する (下書きが無い) ときだけ、読む前に元を覚え直す (下書きは前の原本から作ったものなので、覚え直さない)
-    if (!hasDraft(draftKind, id)) await rebaseBeforeRead();
+    const rebased = !hasDraft(draftKind, id) && await rebaseBeforeRead();
     const loaded = await load(id);
+    // 打った中身の元 (読み終わったときに画面が持っていた、最後に読んだ・保存した中身)
+    const previous = baselineRef.current == null ? null : JSON.stringify(baselineRef.current);
     if (!loaded) {
       // I-7 Round 2 F-3 (#1299 Codex review M-4 / Opus review M-2):
       // rename / undo 完了直後の短窓 (3000ms) は、broadcast 受信→reload→load=null の
@@ -251,6 +255,10 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
     baselineRef.current = structuredClone(loaded);
     setBaseline(baselineRef.current);
     const draft = loadDraft<T>(draftKind, id);
+    // 読み始めたときは下書きが無く、読んでいる間に打った (編集を始めた直後など): 打った中身は前の原本から作ったもの。
+    // 読んだ原本が前と違えば、サーバの元の版 (読む前に覚えた新しい方) では外の変更を見逃すので、元を忘れてもらい、
+    // 次の保存を上書き確認にする (#1775)。同じなら何もしない (余計な確認を出さない)
+    if (draft && rebased && previous !== JSON.stringify(loaded)) await rebaseBeforeRead({ forget: true });
     if (draft) {
       resetState(draft);
       setIsDirty(true);

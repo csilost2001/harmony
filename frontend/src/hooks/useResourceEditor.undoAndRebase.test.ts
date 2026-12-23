@@ -12,6 +12,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 
 const h = vi.hoisted(() => ({
   calls: [] as string[],
+  params: [] as unknown[],
   rebaseGate: null as null | Promise<void>,
   handlers: new Map<string, Set<(d: unknown) => void>>(),
 }));
@@ -24,8 +25,9 @@ vi.mock("../mcp/mcpBridge", () => ({
       return () => h.handlers.get(event)?.delete(handler);
     },
     onStatusChange(cb: (s: string) => void) { cb("disconnected"); return () => undefined; },
-    request: async (method: string) => {
+    request: async (method: string, params?: unknown) => {
       h.calls.push(method);
+      h.params.push(params);
       if (method === "editSession.rebase") { if (h.rebaseGate) await h.rebaseGate; h.calls.push("rebase:done"); return { ok: true }; }
       return { mtime: null };
     },
@@ -55,6 +57,7 @@ beforeEach(() => {
   resetTabs();
   localStorage.clear();
   h.calls.length = 0;
+  h.params.length = 0;
   h.rebaseGate = null;
   h.handlers.clear();
   openTab({ id: makeTabId("table", "t1"), type: "table", resourceId: "t1", label: "テスト" });
@@ -165,5 +168,38 @@ describe("編集中の読み直しは、読む前に元の版を覚え直して�
     await waitFor(() => expect(hook.result.current.state).not.toBeNull());
     await act(async () => { await hook.result.current.handleReset(); });
     expect(h.calls).not.toContain("editSession.rebase");
+  });
+});
+
+describe("読み直しの間に打ったとき (編集を始めた直後など)", () => {
+  const forgets = () => h.params.filter((p) => (p as { forget?: boolean } | undefined)?.forget === true).length;
+
+  async function typeDuringLoad(serverName: string) {
+    let finish: (d: Doc) => void = () => undefined;
+    let first = true;
+    const load = vi.fn((id: string) => {
+      if (first) { first = false; return Promise.resolve({ id, name: "保存した内容" }); }
+      return new Promise<Doc>((r) => { finish = r; });
+    });
+    const { hook } = mount({ mode: "editing", sessionId: "es-1", load });
+    await waitFor(() => expect(hook.result.current.state?.name).toBe("保存した内容"));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2)); // 編集を始めたときの読み直し (まだ届かない)
+    h.params.length = 0;
+    act(() => hook.result.current.update((d) => { d.name = "打った内容"; })); // 読んでいる間に打つ
+    await act(async () => { finish({ id: "t1", name: serverName }); await new Promise((r) => setTimeout(r, 30)); });
+    return hook;
+  }
+
+  it("読んだ原本が前と違う (AI が書いた): 打った中身を残し、元を忘れてもらう (次の保存を上書き確認にする)", async () => {
+    const hook = await typeDuringLoad("AI の変更");
+    expect(hook.result.current.state?.name).toBe("打った内容");
+    expect(hook.result.current.isDirty).toBe(true);
+    expect(forgets()).toBe(1);
+  });
+
+  it("読んだ原本が前と同じ: 打った中身を残し、余計な確認のもとになる知らせは送らない", async () => {
+    const hook = await typeDuringLoad("保存した内容");
+    expect(hook.result.current.state?.name).toBe("打った内容");
+    expect(forgets()).toBe(0);
   });
 });

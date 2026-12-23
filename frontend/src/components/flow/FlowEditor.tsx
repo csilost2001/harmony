@@ -248,7 +248,7 @@ function FlowEditorInner() {
     editSessionId: initialFlowSessionId,
   });
 
-  const isReadonly = mode.kind !== "editing", { rebaseBeforeRead } = useEditSessionRebase(editSession?.id, !isReadonly); // 編集中は、読む前に元の版を覚え直してもらう (#1775)
+  const isReadonly = mode.kind !== "editing", { readRebased } = useEditSessionRebase(editSession?.id, !isReadonly); // 編集中は、読む前に元の版を覚え直してもらう (#1775)
 
   // Undo/Redo スタック
   const undoStackRef = useRef<FlowProject[]>([]);
@@ -299,7 +299,7 @@ function FlowEditorInner() {
   // プロジェクトを読み込んで UI に反映
   // #1388 case A: local var 名 `project` は state 名と衝突するため `loaded` に rename。
   const reloadProject = useCallback(async () => {
-    const loaded = await rebaseBeforeRead().then(loadProject);
+    const loaded = await readRebased(loadProject, isDirtyRef); if (!loaded) return; // 読んでいる間に打ったら、打った中身を残す (#1775)
     setProject(loaded);
     // purpose='gadget' は画面遷移図に表示しない (pl-4, #1025)
     const pageScreens = loaded.screens.filter((s) => s.purpose !== "gadget");
@@ -310,7 +310,7 @@ function FlowEditorInner() {
     setIsLoading(false);
     setIsDirty(false);
     isDirtyRef.current = false;
-  }, [setNodes, setEdges, rebaseBeforeRead]);
+  }, [setNodes, setEdges, readRebased]);
 
   // ロード完了 or ノード変更後に全体フィット
   useEffect(() => {

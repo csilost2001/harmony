@@ -269,6 +269,9 @@ function GenericDefinitionEditorBody() {
     });
   }, [kind, decodedName]);
 
+  const defRef = useRef<GenericDefinition | null>(null);
+  useEffect(() => { defRef.current = def; }, [def]);
+
   // 初回 + 強制 reload 用 loader
   const reload = useCallback((opts?: { silent?: boolean }) => {
     if (!kind || !decodedName) return;
@@ -276,13 +279,24 @@ function GenericDefinitionEditorBody() {
     // 編集中に読み直すときは、読む**前に**編集セッションの元の版を覚え直してもらい、応答を待ってから読む (#1775)。
     // 知らせてから読むまでの間に書かれた変更は読んだことにならず、保存の前の上書き確認になる
     const sid = editSessionIdRef.current;
-    const beforeRead = sid
-      ? mcpBridge.request("editSession.rebase", { editSessionId: sid }).catch((e) => console.warn("[GenericDefinitionEditor] 読み直しの知らせに失敗", e))
+    const rebase = (forget?: boolean) => sid
+      ? mcpBridge.request("editSession.rebase", { editSessionId: sid, ...(forget ? { forget: true } : {}) }).catch((e) => console.warn("[GenericDefinitionEditor] 読み直しの知らせに失敗", e))
       : Promise.resolve();
-    return beforeRead.then(() => loadGenericDefinition(kind, decodedName))
-      .then((loaded) => {
+    // 読み始めたときの中身 (読んでいる間に打ったかを見分ける)
+    const atStart = defRef.current ? JSON.stringify(defRef.current) : null;
+    return rebase().then(() => loadGenericDefinition(kind, decodedName))
+      .then(async (loaded) => {
         if (!loaded) {
           setError(`${decodedName} が見つかりません`);
+        } else if (atStart !== null && defRef.current && JSON.stringify(defRef.current) !== atStart) {
+          // 読んでいる間に打った: 打った中身を残す (読んだ中身で消さない)。読んだ中身が、打ち始めた元 (最後に読んだ・保存した中身) と
+          // 違えば、打った中身は前の版から作ったものなので、元を忘れてもらい、次の保存を上書き確認にする (#1775)
+          if (JSON.stringify(loaded) !== initialSnapshotRef.current) await rebase(true);
+        } else if (defRef.current && JSON.stringify(defRef.current) === JSON.stringify(loaded)) {
+          // 中身が同じ: 置き換えない (元に戻すの履歴を消さない)
+          initialSnapshotRef.current = JSON.stringify(loaded);
+          setBaseline(initialSnapshotRef.current);
+          setReloadBanner(false);
         } else {
           resetDef(loaded);
           initialSnapshotRef.current = JSON.stringify(loaded);
@@ -351,8 +365,6 @@ function GenericDefinitionEditorBody() {
     return () => setTabDirty(tabId, false);
   }, [tabResourceId, dirty]);
   // 「変更点」の表示用 (読み込んだ内容といまの内容)
-  const defRef = useRef<GenericDefinition | null>(null);
-  useEffect(() => { defRef.current = def; }, [def]);
   useEffect(() => {
     if (!tabResourceId) return;
     return registerChangeSource(makeTabId("generic-definition", tabResourceId), {
@@ -402,11 +414,14 @@ function GenericDefinitionEditorBody() {
     // resource 切替で誤って新 session を消さないようにする (Codex Round 4 Must-fix)。
     const targetAtSave = currentResourceIdRef.current;
     // 編集中のままなので、保存で閉じたセッションを作り直す (帯の「編集中」と、サーバ側のセッションが食い違わないように)
+    // 作り直したセッションの元の版は、作ったときの版。保存から作り直すまでの間に AI などが書いていても、それを読んだことに
+    // しないよう、作り直したあとに、元を覚えてから読み直す (中身が同じなら置き換えない・読んでいる間に打ったら打った中身を残す #1775)
     discardEditSession(targetAtSave)
       .then(() => ensureEditSession())
+      .then((sid) => (sid ? reload({ silent: true }) : undefined))
       .catch(() => { /* logged inside */ });
     setTimeout(() => setSaveSuccess(false), 3000);
-  }, [discardEditSession, ensureEditSession]);
+  }, [discardEditSession, ensureEditSession, reload]);
 
   /** 編集開始: 編集セッションを作ってから、入力欄を使えるようにする (作れなければ閲覧のまま。ほかの人が編集中でも始められ、保存のときに衝突を検出する) */
   const startEditing = useCallback(async () => {
