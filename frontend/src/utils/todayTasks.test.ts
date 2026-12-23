@@ -43,9 +43,11 @@ describe("buildTodayTasks (続編 第 6 弾 #116)", () => {
     expect(t[1]).toMatchObject({ title: "桁数を確認する", detail: "テーブル「orders」のメモ", route: "/table/edit/orders" });
   });
 
-  it("同じ印 (key) の指摘が 2 つ来ても、1 つだけ出す (一覧の key が重ならない)", () => {
+  it("同じ印 (key) の指摘が 2 つ来ても、どちらも出す (件数を設計の分析と合わせる)。一覧の key は重ならない", () => {
     const dup = { ...issue("warning", "W1", { kind: "table", id: "orders" }), key: "i-same" };
     const t = buildTodayTasks({ drafts: [], issues: [dup, { ...dup }], markers: [] });
-    expect(t.filter((x) => x.key === "issue:i-same")).toHaveLength(1);
+    // 同じ印の指摘も 1 件ずつ数える (設計の分析の件数と合わせる。#1785)。一覧の key は重ならない
+    expect(t.filter((x) => x.key.startsWith("issue:i-same"))).toHaveLength(2);
+    expect(new Set(t.map((x) => x.key)).size).toBe(t.length);
   });
 });

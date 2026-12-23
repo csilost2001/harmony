@@ -115,3 +115,22 @@ test("--json の指摘は message (人向け)・detail (機械向け)・location
     for (const i of r.issues) { assert.equal(typeof i.detail, "string"); assert.equal(typeof i.location, "object"); }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("同梱のサンプルの全部の指摘 (情報も) で、人向けの文に欄の道・設計の中の位置が残っていない。どれも機械向けの文と位置を持つ", async () => {
+  const { FIELD_PATH_RE, FIELD_PAREN_RE, POINTER_RE } = await import("@harmony/shared");
+  const samples = ["retail", "realestate", "diary", "household-budget", "english-learning", "english-learning-tailwind"].map((d) => path.join(root, "examples", d));
+  const r = spawnSync(process.execPath, [script, ...samples, "--json", "--info", "--no-schema"], { cwd: root, encoding: "utf8" });
+  const results = JSON.parse(r.stdout);
+  let n = 0;
+  for (const res of results) {
+    for (const i of res.issues) {
+      n++;
+      // 「」の中は設計に書いた値 (名前・キー) なので見ない
+      const plain = i.message.replace(/「[^」]*」/g, "「」");
+      for (const re of [FIELD_PATH_RE, FIELD_PAREN_RE, POINTER_RE]) assert.doesNotMatch(plain, re, `${res.name}: ${i.message}`);
+      assert.equal(typeof i.detail, "string");
+      assert.equal(typeof i.location, "object");
+    }
+  }
+  assert.ok(n > 20, `指摘の数 ${n}`);
+});

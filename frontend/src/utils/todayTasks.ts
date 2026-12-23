@@ -2,6 +2,7 @@
  * ダッシュボードの「今日やること」(UI 改善提案 続編 第 6 弾 #116)。未保存の下書き・要確認のエラー・未解決のマーカー・要確認の警告を、
  * 先にやったほうがよい順に 1 本の列にする (画面に依存しない純関数)。
  * 順: 未保存の下書き (失うと戻せない) → 自分のメモ (今日の印) → 要確認のエラー → 未解決のマーカー (古いものから) → 要確認の警告。
+ * 要確認のエラー・警告の件数は、設計の分析の要確認の件数と同じ (読めなかったファイルも入れて渡す。同じ印の指摘も 1 件ずつ数える。#1785)。
  */
 import type { DocIssue } from "@harmony/shared";
 import type { DraftMeta } from "./draftStorage";
@@ -67,7 +68,7 @@ export function buildTodayTasks(src: { drafts: readonly DraftMeta[]; issues: rea
   const markers = [...src.markers].filter((m) => !m.marker.resolvedAt).sort((a, b) => String(a.marker.createdAt).localeCompare(String(b.marker.createdAt)));
   for (const m of markers) out.push({ key: `marker:${m.entityType}:${m.entityId}:${m.marker.id}`, kind: "marker", title: clip(m.marker.body, 40), detail: `${m.entityName || m.entityId} のマーカー`, route: markerEntityRoute(m.entityType, m.entityId) });
   for (const i of src.issues) if (i.severity === "warning") out.push(issueTask(i, "warning"));
-  // 同じ印 (key) の指摘が 2 つ来ても、1 つだけ出す (一覧の key が重なるのを防ぐ)
-  const seen = new Set<string>();
-  return out.filter((t) => (seen.has(t.key) ? false : (seen.add(t.key), true))).slice(0, limit);
+  // 同じ印 (key) の指摘が 2 つ来ても、どちらも出す (要確認の件数を、設計の分析の件数と合わせるため。#1785)。一覧の key は、2 つ目から番号を付けて重ならないようにする
+  const seen = new Map<string, number>();
+  return out.map((t) => { const n = seen.get(t.key) ?? 0; seen.set(t.key, n + 1); return n === 0 ? t : { ...t, key: `${t.key}#${n + 1}` }; }).slice(0, limit);
 }

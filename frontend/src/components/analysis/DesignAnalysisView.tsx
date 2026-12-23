@@ -3,8 +3,8 @@
  * 運用 (SLA・ジョブ・外部システム)・進捗・ルール (命名規約・独自の検査)・書き出し (テスト雛形・テストデータ・OpenAPI)。
  * 計算は @harmony/shared の関数で、設計書・check:design・MCP と同じ結果になる。この画面は、設計を書き換えない (点検の設定 design-check.json だけ書く)。
  */
-import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useState } from "react";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { ISSUE_SEVERITY_FILTERS, type IssueSeverityFilter } from "@harmony/shared";
 import { useAnalysisData } from "./useAnalysisData";
 import { IssuesTab } from "./tabs/IssuesTab";
@@ -45,11 +45,14 @@ export function DesignAnalysisView() {
   const urlTab = params.get("tab"), urlSev = params.get("sev");
   const [tab, setTab] = useState<TabId>(() => (isTab(urlTab) ? urlTab : initialTab()));
   const [sevFromUrl, setSevFromUrl] = useState<{ sev: IssueSeverityFilter; n: number } | null>(() => (isSeverity(urlSev) ? { sev: urlSev, n: 0 } : null));
-  // 開いたままのタブへ「見る」で来たときも、URL のタブと絞り込みに合わせる
-  useEffect(() => {
+  // 開いたままのタブへ「見る」で来たときも、URL のタブと絞り込みに合わせる (移動ごとに 1 回。描画の中で、前の移動と比べる)
+  const location = useLocation();
+  const [seenKey, setSeenKey] = useState(location.key);
+  if (seenKey !== location.key) {
+    setSeenKey(location.key);
     if (isTab(urlTab)) setTab(urlTab);
     if (isSeverity(urlSev)) setSevFromUrl((p) => ({ sev: urlSev, n: (p?.n ?? 0) + 1 }));
-  }, [urlTab, urlSev, params]);
+  }
   const choose = (t: TabId) => { setTab(t); try { localStorage.setItem(KEY, t); } catch { /* 保存できなくても、画面は動く */ } };
   const { input, settings } = data;
 

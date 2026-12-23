@@ -37,6 +37,9 @@ test.describe("設計の要確認パネル", () => {
     await page.reload();
     await expect(page.getByTestId("design-issues-error")).toContainText("エラー 1", { timeout: 15000 });
     await expect(page.getByTestId("design-issues-warning")).toContainText("警告 1");
+    // 「今日やること」の要確認の件数も同じ (読めなかったファイルはエラー)
+    await expect(page.getByTestId("today-breakdown")).toContainText("要確認 (エラー) 1 件");
+    await expect(page.getByTestId("today-breakdown")).toContainText("要確認 (警告) 1 件");
     // 指摘の文はダッシュボードに並べない (一覧は設計の分析の 1 か所。#1785)
     await expect(panel).not.toContainText("broken.json");
     await expect(panel).not.toContainText("出どころ");
