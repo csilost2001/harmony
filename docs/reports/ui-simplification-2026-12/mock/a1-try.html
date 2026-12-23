@@ -109,6 +109,7 @@ table.items input[type=text], table.items input[type=number] { width:100%; backg
 .itabs .cnt { margin-left:4px; color:var(--warn); }
 .what { font-weight:700; margin-bottom:10px; }
 .what .tag { margin-left:6px; }
+.why { margin:-4px 0 12px; border-left:3px solid var(--border-strong); padding-left:8px; }
 .kv { margin-bottom:12px; }
 .kv > label, .kv > .k { display:block; font-size:12px; color:var(--muted); margin-bottom:3px; }
 .kv input[type=text], .kv input[type=number], .kv select { width:100%; background:var(--surface2); border:1px solid var(--border); border-radius:6px; padding:5px 8px; }
@@ -328,7 +329,8 @@ function inspectorHtml() {
   if ((tab === "data" && isBtn) || (tab === "click" && !isBtn)) tab = "look";
   const head = `<div class="itabs" role="tablist" aria-label="詳細の区分">${tabs.map(([k, l, dis]) =>
     `<button type="button" role="tab" data-tab="${k}" data-testid="tab-${k}" aria-selected="${tab === k}" ${dis ? `disabled title="${isBtn ? "ボタンには値がありません" : "入力の項目は、押したときの処理を持ちません"}"` : ""}>${l}${k === "check" && issues.length ? `<span class="cnt">${issues.length}</span>` : ""}</button>`).join("")}</div>
-    <div class="what" data-testid="inspector-title">${isBtn ? "ボタン" : "項目"}「${esc(it.label)}」<span class="tag">ID ${esc(it.id)}</span></div>`;
+    <div class="what" data-testid="inspector-title">${isBtn ? "ボタン" : "項目"}「${esc(it.label)}」<span class="tag">ID ${esc(it.id)}</span></div>
+    ${isBtn ? "" : `<p class="note why" data-testid="no-click-reason">入力の項目もイベントを持てますが、出し方が未定のため押せません (確かめてほしいこと 3)</p>`}`;
   let body = "";
   if (tab === "look") {
     body = `<div class="kv"><label for="f-label">項目名 (画面に出る名前)</label><input type="text" id="f-label" data-field="label" data-edit="label" data-item="${it.id}" value="${esc(it.label)}"></div>` +
