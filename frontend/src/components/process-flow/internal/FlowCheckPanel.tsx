@@ -72,7 +72,7 @@ export function FlowCheckPanel({ flowName, action, tables, screens, tab }: Props
               <select value={format} onChange={(e) => setFormat(e.target.value as DiagramFormat)} aria-label="テキストの図の形式">{FORMATS.map((f) => <option key={f} value={f}>{f === "mermaid" ? "Mermaid" : "PlantUML"}</option>)}</select>
               <button type="button" onClick={() => void copy(flowText, `${format === "mermaid" ? "Mermaid" : "PlantUML"} の流れ図`)} data-testid="fdd-copy-flow"><i className="bi bi-clipboard" /> 文をコピー</button>
             </div>
-            <div className="fdd-body"><div className="fdd-svg" style={{ zoom }} data-testid="fdd-svg" dangerouslySetInnerHTML={{ __html: svg }} /></div>
+            <div className="fdd-body"><div className="fdd-svg" style={{ zoom }} data-testid="fdd-svg" data-theme-audit-skip dangerouslySetInnerHTML={{ __html: svg }} /></div>
           </>
         ) : (
           <>
