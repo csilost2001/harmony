@@ -153,6 +153,27 @@ describe("ボタンの「終わったら」(2.3.3)", () => {
     expect(severities(withDest([tr("customer-list", { runIf: "@x" }), tr("done")]))).toEqual(["warning: 使われません"]);
   });
 
+  it("物理名の無い列に結んだ項目は、書く列と比べない (書きかけの設計。例外にもならない)", () => {
+    const noPhys = { ...customer, columns: customer.columns!.map((c) => (c.id === "c-name" ? { id: "c-name", name: "氏名" } as never : c)) };
+    const i = { ...input([screen()], [flow("customer-save", "顧客を登録する", [insertName("name_kana")])]), tables: [noPhys, history] };
+    expect(() => checkScreenBehavior(i)).not.toThrow();
+    expect(messages(i)).toEqual([]);
+    expect(() => buildDesignDocument(i)).not.toThrow();
+  });
+
+  it("最上位の取引の囲み (transactionScope) の本体の中の画面遷移は、最上位と同じに読む (分岐ではない)", () => {
+    const scope = (steps: unknown[], extra: Record<string, unknown> = {}) => ({ id: "tx", kind: "transactionScope", description: "", steps, ...extra });
+    expect(severities(withDest([scope([insertName(), tr("done")])]))).toEqual(["warning: 使われません"]);
+    // 入れ子の取引の囲みも同じ。条件つきの囲み・中に条件つきの return があるときは、通らない道があるかもしれない
+    expect(severities(withDest([scope([scope([tr("done")])])]))).toEqual(["warning: 使われません"]);
+    expect(severities(withDest([scope([tr("done")], { runIf: "@x" })]))).toEqual(["info: 道によって"]);
+    expect(severities(withDest([scope([{ id: "r", kind: "return", description: "", responseId: "ok", runIf: "@x" }, tr("done")])]))).toEqual(["info: 道によって"]);
+    // 確定のあと (onCommit) の中は、通らない道があるかもしれない側
+    expect(severities(withDest([scope([insertName()], { onCommit: [tr("done")] })]))).toEqual(["info: 道によって"]);
+    // 囲みの中で条件の無い return があれば、そのあとの画面遷移は通らない
+    expect(severities(withDest([scope([{ id: "r", kind: "return", description: "", responseId: "ok" }]), tr("done")]))).toEqual([]);
+  });
+
   it("通らない道があるかもしれない画面遷移が、どれもボタンの行き先と同じなら、重なり (情報)", () => {
     expect(severities(withDest([tr("customer-list", { runIf: "@x" })]))).toEqual(["info: 重なっています"]);
   });
@@ -268,11 +289,10 @@ describe("書きかけの設計でも落ちない (まとめ役の確認の指�
     b.tables = [null, ...(b.tables as unknown[])];
     b.flows = [null, { meta: null }, ...(b.flows as unknown[])];
     const issues = checkScreenBehavior(b as unknown as DesignDocInput);
-    // 読める所は、ふつうに点検する: 結んだ列 (物理名なし) と違う列 d に書く・条件つきの画面遷移
-    expect(issues.map((x) => x.message)).toEqual(expect.arrayContaining([
-      expect.stringContaining("項目「A」の結び (T.c) と、処理「F」が書く列 (T.d) が違います"),
-      expect.stringContaining("道によって、移る画面が違います"),
-    ]));
+    // 読める所は、ふつうに点検する: 条件つきの画面遷移。結んだ列 c は物理名が無いので、書く列とは比べない
+    const msgs = issues.map((x) => x.message);
+    expect(msgs).toEqual(expect.arrayContaining([expect.stringContaining("道によって、移る画面が違います")]));
+    expect(msgs.some((m) => m.includes("が書く列"))).toBe(false);
   });
 
   it("実際の入口と同じ形 (読み込みで崩れをそろえてから設計書の要確認を作る) で、ほかの点検と一緒に最後まで動く", () => {
@@ -287,7 +307,8 @@ describe("書きかけの設計でも落ちない (まとめ役の確認の指�
       layoutComponents: [],
     } as unknown as DesignDocInput;
     const { issues } = buildDesignDocument(input);
-    expect(issues.some((x) => x.message.includes("項目「A」の結び (T.c) と、処理「F」が書く列 (T.d) が違います"))).toBe(true);
+    expect(issues.some((x) => x.message.includes("道によって、移る画面が違います"))).toBe(true);
+    expect(issues.some((x) => x.message.includes("が書く列"))).toBe(false);
   });
 
   it("画面のそろえ (sanitizeScreen) は、部品の木の null・物でない欄も取り除く (原本は変えない)", () => {

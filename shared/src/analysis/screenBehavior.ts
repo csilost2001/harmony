@@ -224,7 +224,8 @@ function checkInputBindings(s: DocScreen, input: DesignDocInput, flows: Map<stri
     // (2) 項目の値を、結びと違う列に書く (読み取れるときだけ)
     for (const it of bound) {
       const col = colOf(it);
-      if (!col) continue;
+      // 物理名の無い列 (書きかけの設計) は、SQL の列と比べられないので比べない
+      if (!col?.physicalName) continue;
       const written = new Map<string, { flow: DocFlow; cols: Set<string> }>();
       for (const c of calls) {
         if (!c.flow) continue;
@@ -246,7 +247,7 @@ function checkInputBindings(s: DocScreen, input: DesignDocInput, flows: Map<stri
         });
       }
       for (const { flow, cols } of written.values()) {
-        if (col.physicalName && cols.has(col.physicalName.toLowerCase())) continue; // 結んだ列にも書く (ほかの列にも書くのは食い違いではない)
+        if (cols.has(col.physicalName.toLowerCase())) continue; // 結んだ列にも書く (ほかの列にも書くのは食い違いではない)
         const other = [...cols].map((c) => (t.columns ?? []).find((x) => (x.physicalName ?? "").toLowerCase() === c)?.name ?? c);
         out.push({
           severity: "info", section: sec, ref,
@@ -268,34 +269,49 @@ function mayLeave(st: Record<string, unknown>): boolean {
 
 /**
  * アクションの画面遷移の工程。
- * - sure: 必ず通る画面遷移 (最上位で、条件 (runIf) が無く、その手前に途中で終わる・飛ぶかもしれない工程が無いもの)。最初の 1 つだけ
+ * - sure: 必ず通る画面遷移 (最上位 = 分岐の外で、条件 (runIf) が無く、その手前に途中で終わる・飛ぶかもしれない工程が無いもの)。最初の 1 つだけ
  * - maybe: 通らない道があるかもしれない画面遷移 (分岐などの中・条件つき・手前に条件つきの return / 中に return・jump を含む工程があるもの)
- * 手前に条件の無い最上位の return があれば、そのあとの工程は通らないので見ない。
+ * 取引の囲み (`transactionScope`) の本体 (`steps`) は分岐ではないので、条件の無い囲みの中は最上位と同じに読む (確定のあと・取り消しのとき
+ * (`onCommit` / `onRollback`) は、通らない道があるかもしれない側)。手前に条件の無い最上位の return があれば、そのあとの工程は通らないので見ない。
  */
 function transitionsOf(a: DocAction): { sure: string[]; maybe: string[] } {
   const sure: string[] = [];
   const maybe: string[] = [];
   let leftEarly = false; // 手前で終わる・飛ぶかもしれない
-  for (const st of arr(a.steps)) {
-    if (!isRecord(st)) continue;
-    const cond = hasRunIf(st);
-    if (st.kind === "screenTransition") {
-      const t = str(st.targetScreenId);
-      if (t) {
-        if (cond || leftEarly) maybe.push(t);
-        else { sure.push(t); break; }
+  /** 最上位と同じに読む工程の並びをたどる。ここで必ず終わる (sure を見つけた・条件の無い return) なら true */
+  const walk = (steps: unknown, depth: number): boolean => {
+    for (const st of arr(steps)) {
+      if (!isRecord(st)) continue;
+      const cond = hasRunIf(st);
+      if (st.kind === "screenTransition") {
+        const t = str(st.targetScreenId);
+        if (t) {
+          if (cond || leftEarly) maybe.push(t);
+          else { sure.push(t); return true; }
+        }
+        continue;
       }
-      continue;
+      if (st.kind === "return" && !cond) return true; // ここで必ず終わる
+      if (st.kind === "transactionScope" && !cond && depth < 50) {
+        // 本体は最上位と同じ。確定のあと・取り消しのときの中の画面遷移は、通らない道があるかもしれない
+        if (walk(st.steps, depth + 1)) return true;
+        for (const k of ["onCommit", "onRollback"]) forEachStep(arr<FlowStep>(st[k]), (x) => {
+          if (isRecord(x) && x.kind === "screenTransition") { const t = str(x.targetScreenId); if (t) maybe.push(t); }
+          if (isRecord(x) && (x.kind === "return" || x.kind === "jump")) leftEarly = true;
+        });
+        continue;
+      }
+      // 入れ子の中の画面遷移は、通らない道があるかもしれない
+      forEachStep([st as FlowStep], (x) => {
+        if (x === st || !isRecord(x) || x.kind !== "screenTransition") return;
+        const t = str(x.targetScreenId);
+        if (t) maybe.push(t);
+      });
+      if (st.kind === "return" || st.kind === "jump" || mayLeave(st)) leftEarly = true;
     }
-    if (st.kind === "return" && !cond) break; // ここで必ず終わる
-    // 入れ子の中の画面遷移は、通らない道があるかもしれない
-    forEachStep([st as FlowStep], (x) => {
-      if (x === st || !isRecord(x) || x.kind !== "screenTransition") return;
-      const t = str(x.targetScreenId);
-      if (t) maybe.push(t);
-    });
-    if (st.kind === "return" || st.kind === "jump" || mayLeave(st)) leftEarly = true;
-  }
+    return false;
+  };
+  walk(a.steps, 0);
   return { sure, maybe };
 }
 
