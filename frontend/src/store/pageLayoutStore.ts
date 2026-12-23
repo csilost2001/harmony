@@ -23,7 +23,8 @@ export type { PageLayout, PageLayoutDesign };
 export interface PageLayoutStorageBackend {
   loadPageLayout(pageLayoutId: string): Promise<unknown>;
   listAllPageLayouts?(): Promise<unknown[]>;
-  savePageLayout(pageLayoutId: string, data: unknown): Promise<void>;
+  /** createOnly: 新しく作るときだけ書く (同じ ID がサーバにあれば `[entity-exists]` で断られる。作成の窓が使う #1763) */
+  savePageLayout(pageLayoutId: string, data: unknown, opts?: { createOnly?: boolean }): Promise<void>;
   deletePageLayout(pageLayoutId: string): Promise<void>;
 }
 
@@ -60,14 +61,14 @@ export async function loadPageLayout(pageLayoutId: string): Promise<PageLayout |
   return raw;
 }
 
-export async function savePageLayout(pl: PageLayout): Promise<void> {
+export async function savePageLayout(pl: PageLayout, opts?: { createOnly?: boolean }): Promise<void> {
   const toSave: PageLayout = {
     ...pl,
     $schema: PAGE_LAYOUT_SCHEMA_REF,
     updatedAt: nowTs(),
   };
 
-  await requireBackend().savePageLayout(toSave.id, toSave);
+  await requireBackend().savePageLayout(toSave.id, toSave, opts);
 
   await syncPageLayoutMeta(toSave);
 }
@@ -75,7 +76,7 @@ export async function savePageLayout(pl: PageLayout): Promise<void> {
 export async function createPageLayout(
   name: DisplayName,
   description?: string,
-  opts?: { id?: string },
+  opts?: { id?: string; createOnly?: boolean },
 ): Promise<PageLayout> {
   // RFC #1284 / #1297 I-5: UI 創成ダイアログから kebab-case id が渡される。
   // 空文字 / whitespace-only も fallback に流す (S-1 defense-in-depth)。
@@ -97,7 +98,7 @@ export async function createPageLayout(
     createdAt: ts,
     updatedAt: ts,
   };
-  await savePageLayout(pl);
+  await savePageLayout(pl, opts?.createOnly ? { createOnly: true } : undefined);
   return pl;
 }
 

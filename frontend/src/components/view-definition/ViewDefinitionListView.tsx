@@ -55,6 +55,8 @@ import { confirmDeletionImpact } from "../../utils/confirmDeletion";
 import { useQuickCreate } from "../../hooks/useQuickCreate";
 import { useReferencesDialog } from "../common/useReferencesDialog";
 import { reportFailure } from "../../utils/failureToast";
+import { loadProject } from "../../store/flowStore";
+import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithTemporaryId";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
 import { LIST_TITLES } from "../common/listTitles";
@@ -342,6 +344,12 @@ export function ViewDefinitionListView() {
     setAddId("");
   };
 
+  // 作れなかった理由 (打った ID がほかの人に先に使われた など)。窓の中に出し、打った内容は残す (#1763)
+  const [addCreateError, setAddCreateError] = useState<string | null>(null);
+  const submitAdd = () => {
+    setAddCreateError(null);
+    handleAdd().catch((err) => { if (err instanceof EntityIdTakenError) setAddCreateError(err.message); else reportFailure(err, "ビュー定義一覧の作成"); });
+  };
   const handleAdd = async () => {
     const name = addName.trim();
     const sourceTableId = addSourceTableId.trim();
@@ -359,13 +367,12 @@ export function ViewDefinitionListView() {
     if (hasError) return;
 
     // RFC #1284 / #1297 I-5: kebab-case id を UI から受け取って store に渡す
-    const vd = await createViewDefinition(
-      name as DisplayName,
-      addKind as ViewDefinitionKind,
-      sourceTableId as TableId,
-      addDescription.trim() || undefined,
-      { id },
-    );
+    // 作るときだけの保存で作る。「仮の ID を付ける」の ID が先に使われていたら、次の番号で作り直す (打った ID は変えない #1763)
+    const { result: vd } = await createWithTemporaryId({
+      id, kind: "viewDefinition", renumber: addIdValidation.isSystemTemporary === true,
+      existingIds: async () => ((await loadProject()).viewDefinitions ?? []).map((x) => String(x.id)),
+      create: (vid) => createViewDefinition(name as DisplayName, addKind as ViewDefinitionKind, sourceTableId as TableId, addDescription.trim() || undefined, { id: vid, createOnly: true }),
+    });
     setShowAdd(false);
     resetAddForm();
     openTab({
@@ -795,7 +802,7 @@ export function ViewDefinitionListView() {
                   placeholder="例: 顧客一覧"
                   autoFocus
                   className={addNameError ? "input-error" : undefined}
-                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) handleAdd(); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) submitAdd(); }}
                 />
                 {addNameError && <span className="tbl-field-error">{addNameError}</span>}
               </label>
@@ -843,10 +850,11 @@ export function ViewDefinitionListView() {
                   existingIds={existingIds}
                   entityLabel="ViewDefinition"
                   inputId="view-definition-id-input"
-                  onEnter={handleAdd}
+                  onEnter={submitAdd}
                   onValidationChange={setAddIdValidation}
                 />
               </label>
+              {addCreateError && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addCreateError}</div>}
               <div className="tbl-modal-btns">
                 <button
                   className="tbl-btn tbl-btn-ghost"
@@ -856,7 +864,7 @@ export function ViewDefinitionListView() {
                 </button>
                 <button
                   className="tbl-btn tbl-btn-primary"
-                  onClick={handleAdd}
+                  onClick={submitAdd}
                   disabled={!addName.trim() || !addSourceTableId.trim() || addIdValidation.isInvalid}
                 >
                   作成して編集

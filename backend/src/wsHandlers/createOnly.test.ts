@@ -50,6 +50,17 @@ const KINDS = [
     data: (id: string, by: string) => ({ id, name: `作った人 ${by}`, physicalName: id.replace(/-/g, "_"), columns: [], createdAt: ts, updatedAt: ts }),
     file: (id: string) => path.join(ROOT, "design", "tables", `${id}.json`), nameOf: (j: Record<string, unknown>) => j.name,
   },
+  // ほかの種類の作成の窓 (「仮の ID を付ける」の番号も、同じ決まりで重なりうる)
+  ...([
+    ["sequence", "saveSequence", "sequenceId", "sequences"],
+    ["view", "saveView", "viewId", "views"],
+    ["viewDefinition", "saveViewDefinition", "viewDefinitionId", "view-definitions"],
+    ["pageLayout", "savePageLayout", "pageLayoutId", "page-layouts"],
+  ] as const).map(([kind, method, idKey, dir]) => ({
+    kind, entity: kind, handlers: () => processFlowHandlers, method, idKey,
+    data: (id: string, by: string) => ({ id, name: `作った人 ${by}`, createdAt: ts, updatedAt: ts }),
+    file: (id: string) => path.join(ROOT, "design", dir, `${id}.json`), nameOf: (j: Record<string, unknown>) => j.name,
+  })),
   {
     kind: "processFlow" as const, entity: "processFlow" as const, handlers: () => processFlowHandlers, method: "saveProcessFlow", idKey: "processFlowId",
     data: (id: string, by: string) => ({ meta: { id, name: `作った人 ${by}`, flowType: "screen", createdAt: ts, updatedAt: ts }, actions: [] }),

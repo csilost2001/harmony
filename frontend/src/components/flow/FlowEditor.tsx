@@ -67,6 +67,7 @@ import {
   generateFlowMarkdown,
 } from "../../store/flowStore";
 import { buildDefaultScreen, loadScreenEntity, saveScreenEntity } from "../../store/screenStore";
+import { createWithTemporaryId } from "../common/createWithTemporaryId";
 import { listPageLayouts } from "../../store/pageLayoutStore";
 import { clearScreenFlowPositionsPreview, saveScreenFlowPositionsPreview } from "../../store/screenFlowPositionsStore";
 import { duplicateScreenContent } from "../../store/duplicateScreen";
@@ -664,8 +665,9 @@ function FlowEditorInner() {
         return { ...n, data: { ...screen } };
       }));
     } else {
-      // RFC #1284 / #1297 I-5: kebab-case id を modal から受け取って addScreen に渡す
-      const screen = await addScreen(draft, data.name, data.type as ScreenKind, { path: data.path, id: data.id });
+      const { id: newId } = await createWithTemporaryId({ id: data.id ?? "", kind: "screen", renumber: data.idSystemTemporary === true, existingIds: async () => (await loadProject()).screens.map((sc) => String(sc.id)), // 先に実体を作るときだけの保存で作る (先にあれば断られ、仮の ID なら次の番号で作り直す #1763)
+        create: async (sid) => { const base = await buildDefaultScreen(sid); await saveScreenEntity({ ...base, name: data.name, kind: data.type as ScreenKind, path: data.path, layout: { version: 1, nodes: [{ id: "pageTitle", type: "heading", props: { text: data.name, level: 1 } }] } as typeof base.layout }, { createOnly: true }); } });
+      const screen = draft.screens.find((sc) => sc.id === newId) ?? await addScreen(draft, data.name, data.type as ScreenKind, { path: data.path, id: newId });
       screen.description = data.description;
       // 線を何もない所へ落として作るときは、その位置に置き、元の画面からの遷移もつなぐ
       let newEdge: Awaited<ReturnType<typeof storeAddEdge>> | null = null;
@@ -674,8 +676,6 @@ function FlowEditorInner() {
         newEdge = await storeAddEdge(draft, pendingFrom.nodeId, screen.id, "", "click", pendingFrom.handle, "top");
       }
       await saveProject(draft);
-      // 新しい画面は空の業務部品レイアウト (見出しだけ) を持つ
-      await saveScreenEntity(await buildDefaultScreen(screen.id));
       setNodes((nds) => [...nds, {
         id: screen.id,
         type: "screenNode" as const,

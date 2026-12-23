@@ -33,6 +33,8 @@ import { confirmDeletionImpact } from "../../utils/confirmDeletion";
 import { useQuickCreate } from "../../hooks/useQuickCreate";
 import { useReferencesDialog } from "../common/useReferencesDialog";
 import { reportFailure } from "../../utils/failureToast";
+import { loadProject } from "../../store/flowStore";
+import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithTemporaryId";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
 import { LIST_TITLES } from "../common/listTitles";
@@ -253,6 +255,12 @@ export function SequenceListView() {
   // RFC #1284 / #1297 I-5 N-1: EntityIdInput に渡す既存 id 配列を memoize (Set 再構築を抑制)
   const existingIds = useMemo(() => editor.items.map((s) => s.id), [editor.items]);
 
+  // 作れなかった理由 (打った ID がほかの人に先に使われた など)。窓の中に出し、打った内容は残す (#1763)
+  const [addCreateError, setAddCreateError] = useState<string | null>(null);
+  const submitAdd = () => {
+    setAddCreateError(null);
+    handleAdd().catch((err) => { if (err instanceof EntityIdTakenError) setAddCreateError(err.message); else reportFailure(err, "シーケンス一覧の作成"); });
+  };
   const handleAdd = async () => {
     const physical = addPhysicalName.trim();
     const name = addName.trim();
@@ -263,7 +271,8 @@ export function SequenceListView() {
       return;
     }
     // RFC #1284 / #1297 I-5: kebab-case id を UI から受け取って store に渡す
-    const seq = await createSequence(physical as PhysicalName, name as DisplayName, undefined, { id });
+    // 作るときだけの保存で作る。「仮の ID を付ける」の ID が先に使われていたら、次の番号で作り直す (打った ID は変えない #1763)
+    const { result: seq } = await createWithTemporaryId({ id, kind: "sequence", renumber: addIdValidation.isSystemTemporary === true, existingIds: async () => ((await loadProject()).sequences ?? []).map((x) => String(x.id)), create: (sid) => createSequence(physical as PhysicalName, name as DisplayName, undefined, { id: sid, createOnly: true }) });
     setShowAdd(false);
     setAddPhysicalName("");
     setAddName("");
@@ -587,7 +596,7 @@ export function SequenceListView() {
                   placeholder="例: po_number_seq"
                   autoFocus
                   className={addPhysicalNameError ? "input-error" : undefined}
-                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) handleAdd(); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) submitAdd(); }}
                 />
                 {addPhysicalNameError && <span className="tbl-field-error">{addPhysicalNameError}</span>}
               </label>
@@ -598,7 +607,7 @@ export function SequenceListView() {
                   value={addName}
                   onChange={(e) => setAddName(e.target.value)}
                   placeholder="例: 発注番号採番"
-                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) handleAdd(); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) submitAdd(); }}
                 />
               </label>
               <label className="tbl-field">
@@ -611,17 +620,18 @@ export function SequenceListView() {
                   existingIds={existingIds}
                   entityLabel="シーケンス"
                   inputId="seq-id-input"
-                  onEnter={handleAdd}
+                  onEnter={submitAdd}
                   onValidationChange={setAddIdValidation}
                 />
               </label>
+              {addCreateError && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addCreateError}</div>}
               <div className="tbl-modal-btns">
                 <button className="tbl-btn tbl-btn-ghost" onClick={() => { setShowAdd(false); setAddPhysicalNameError(""); setAddId(""); }}>
                   キャンセル
                 </button>
                 <button
                   className="tbl-btn tbl-btn-primary"
-                  onClick={handleAdd}
+                  onClick={submitAdd}
                   disabled={!addPhysicalName.trim() || !addName.trim() || addIdValidation.isInvalid}
                 >
                   作成して編集

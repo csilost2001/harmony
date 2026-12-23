@@ -11,7 +11,8 @@ import { renumber, nextNo } from "../utils/listOrder";
 export interface ViewStorageBackend {
   loadView(viewId: string): Promise<unknown>;
   listAllViews?(): Promise<unknown[]>;
-  saveView(viewId: string, data: unknown): Promise<void>;
+  /** createOnly: 新しく作るときだけ書く (同じ ID がサーバにあれば `[entity-exists]` で断られる。作成の窓が使う #1763) */
+  saveView(viewId: string, data: unknown, opts?: { createOnly?: boolean }): Promise<void>;
   deleteView(viewId: string): Promise<void>;
 }
 
@@ -77,11 +78,11 @@ export async function loadViewValidationMap(): Promise<Map<ViewId, ValidationErr
 }
 
 /** ビュー定義を保存 (per-entity ファイル + harmony.json メタ同期) */
-export async function saveView(view: View): Promise<void> {
+export async function saveView(view: View, opts?: { createOnly?: boolean }): Promise<void> {
   // $schema は spread 後に明示的に上書きして、旧 v1/v2 由来の $schema を必ず v3 ref に書き換える。
   const toSave: View = { ...view, $schema: VIEW_SCHEMA_REF, updatedAt: nowTs() };
 
-  await requireBackend().saveView(toSave.id, toSave);
+  await requireBackend().saveView(toSave.id, toSave, opts);
 
   await syncViewMeta(toSave);
 }
@@ -91,7 +92,7 @@ export async function createView(
   physicalName: PhysicalName,
   name: DisplayName,
   description?: string,
-  opts?: { id?: string },
+  opts?: { id?: string; createOnly?: boolean },
 ): Promise<View> {
   // RFC #1284 / #1297 I-5: UI 創成ダイアログから kebab-case id が渡される。
   // 空文字 / whitespace-only も fallback に流す (S-1 defense-in-depth)。
@@ -110,7 +111,7 @@ export async function createView(
     createdAt: ts,
     updatedAt: ts,
   };
-  await saveView(view);
+  await saveView(view, opts?.createOnly ? { createOnly: true } : undefined);
   return view;
 }
 

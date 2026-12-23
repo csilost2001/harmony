@@ -31,6 +31,7 @@ import { SortBar } from "../common/SortBar";
 import { ListContextMenu, type ContextMenuItem } from "../common/ListContextMenu";
 import { ViewModeToggle, type ViewMode } from "../common/ViewModeToggle";
 import { EntityIdInput, type EntityIdValidationState } from "../common/EntityIdInput";
+import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithTemporaryId";
 import { useListSelection } from "../../hooks/useListSelection";
 import { useListClipboard } from "../../hooks/useListClipboard";
 import { useListKeyboard } from "../../hooks/useListKeyboard";
@@ -261,6 +262,12 @@ export function GadgetListView() {
   // クイックオープン (Ctrl+K) の「新しく作る」から来たときは、追加ダイアログを開く
   useQuickCreate("gadget", handleAddNew);
 
+  // 作れなかった理由 (打った ID がほかの人に先に使われた など)。窓の中に出し、打った内容は残す (#1763)
+  const [addCreateError, setAddCreateError] = useState<string | null>(null);
+  const submitAdd = () => {
+    setAddCreateError(null);
+    handleAddSave().catch((err) => { if (err instanceof EntityIdTakenError) setAddCreateError(err.message); else reportFailure(err, "ガジェット一覧の保存"); });
+  };
   const handleAddSave = async () => {
     const name = addName.trim();
     const id = addId.trim();
@@ -269,15 +276,21 @@ export function GadgetListView() {
       return;
     }
     if (addIdValidation.isInvalid) return;
-    const project = await loadProject();
-    // RFC #1284 / #1297 I-5: kebab-case id を UI から受け取って addScreen に渡す
-    const screen = await addScreen(project, name, addKind, {
-      purpose: "gadget",
-      id,
-    });
-    await saveProject(project);
+    // 先に実体を「作るときだけの保存」で作る (同じ ID がサーバにあれば断られる)。「仮の ID を付ける」の ID が先に使われていたら、次の番号で作り直す (#1763)
     // 新しいガジェットは空の業務部品レイアウト (見出しだけ) を持つ
-    await saveScreenEntity(await buildDefaultScreen(screen.id));
+    const { id: gid } = await createWithTemporaryId({
+      id, kind: "gadget", renumber: addIdValidation.isSystemTemporary === true,
+      existingIds: async () => (await loadProject()).screens.map((sc) => String(sc.id)),
+      create: async (sid) => {
+        const base = await buildDefaultScreen(sid);
+        await saveScreenEntity({ ...base, name, kind: addKind, purpose: "gadget", layout: { version: 1, nodes: [{ id: "pageTitle", type: "heading", props: { text: name, level: 1 } }] } as typeof base.layout }, { createOnly: true });
+      },
+    });
+    const project = await loadProject();
+    const listed = project.screens.find((sc) => sc.id === gid);
+    const screen = listed ?? await addScreen(project, name, addKind, { purpose: "gadget", id: gid });
+    if (listed) Object.assign(listed, { name, kind: addKind, purpose: "gadget" });
+    await saveProject(project);
     setShowAdd(false);
     setAddId("");
     setAddName("");
@@ -618,11 +631,12 @@ export function GadgetListView() {
                     existingIds={existingIds}
                     entityLabel="ガジェット"
                     inputId="gadget-id-input"
-                    onEnter={() => runReporting(handleAddSave, "ガジェット一覧の保存")}
+                    onEnter={submitAdd}
                     onValidationChange={setAddIdValidation}
                   />
                 </div>
               </div>
+              {addCreateError && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addCreateError}</div>}
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" onClick={() => { setShowAdd(false); setAddId(""); }}>
                   キャンセル
@@ -630,7 +644,7 @@ export function GadgetListView() {
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => runReporting(handleAddSave, "ガジェット一覧の保存")}
+                  onClick={submitAdd}
                   disabled={!addName.trim() || addIdValidation.isInvalid}
                 >
                   <i className="bi bi-plus-lg me-1" />作成

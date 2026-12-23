@@ -21,7 +21,8 @@ import { renumber, nextNo } from "../utils/listOrder";
 export interface ViewDefinitionStorageBackend {
   loadViewDefinition(viewDefinitionId: string): Promise<unknown>;
   listAllViewDefinitions?(): Promise<unknown[]>;
-  saveViewDefinition(viewDefinitionId: string, data: unknown): Promise<void>;
+  /** createOnly: 新しく作るときだけ書く (同じ ID がサーバにあれば `[entity-exists]` で断られる。作成の窓が使う #1763) */
+  saveViewDefinition(viewDefinitionId: string, data: unknown, opts?: { createOnly?: boolean }): Promise<void>;
   deleteViewDefinition(viewDefinitionId: string): Promise<void>;
 }
 
@@ -97,14 +98,14 @@ export async function loadViewDefinitionValidationMap(): Promise<
   return validationMap;
 }
 
-export async function saveViewDefinition(vd: ViewDefinition): Promise<void> {
+export async function saveViewDefinition(vd: ViewDefinition, opts?: { createOnly?: boolean }): Promise<void> {
   const toSave: ViewDefinition = {
     ...vd,
     $schema: VIEW_DEFINITION_SCHEMA_REF,
     updatedAt: nowTs(),
   };
 
-  await requireBackend().saveViewDefinition(toSave.id, toSave);
+  await requireBackend().saveViewDefinition(toSave.id, toSave, opts);
 
   await syncViewDefinitionMeta(toSave);
 }
@@ -114,7 +115,7 @@ export async function createViewDefinition(
   kind: ViewDefinitionKind,
   sourceTableId: TableId,
   description?: string,
-  opts?: { id?: string },
+  opts?: { id?: string; createOnly?: boolean },
 ): Promise<ViewDefinition> {
   // RFC #1284 / #1297 I-5: UI 創成ダイアログから kebab-case id が渡される。
   // 空文字 / whitespace-only も fallback に流す (S-1 defense-in-depth)。
@@ -132,7 +133,7 @@ export async function createViewDefinition(
     createdAt: ts,
     updatedAt: ts,
   };
-  await saveViewDefinition(viewDefinition);
+  await saveViewDefinition(viewDefinition, opts?.createOnly ? { createOnly: true } : undefined);
   return viewDefinition;
 }
 

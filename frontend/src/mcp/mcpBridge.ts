@@ -428,7 +428,7 @@ class McpBridgeImpl {
 
     const sequenceBackend: SequenceStorageBackend = {
       loadSequence: (sequenceId) => this.request("loadSequence", { sequenceId }),
-      saveSequence: (sequenceId, data) => this.request("saveSequence", { sequenceId, data }).then(() => undefined),
+      saveSequence: (sequenceId, data, opts) => this.request("saveSequence", { sequenceId, data, ...(opts?.createOnly ? { createOnly: true } : {}) }).then(() => undefined),
       deleteSequence: (sequenceId) => this.request("deleteSequence", { sequenceId }).then(() => undefined),
     };
     setSequenceStorageBackend(sequenceBackend);
@@ -436,7 +436,7 @@ class McpBridgeImpl {
     const viewBackend: ViewStorageBackend = {
       loadView: (viewId) => this.request("loadView", { viewId }),
       listAllViews: () => this.request("listAllViews", {}) as Promise<unknown[]>,
-      saveView: (viewId, data) => this.request("saveView", { viewId, data }).then(() => undefined),
+      saveView: (viewId, data, opts) => this.request("saveView", { viewId, data, ...(opts?.createOnly ? { createOnly: true } : {}) }).then(() => undefined),
       deleteView: (viewId) => this.request("deleteView", { viewId }).then(() => undefined),
     };
     setViewStorageBackend(viewBackend);
@@ -444,7 +444,7 @@ class McpBridgeImpl {
     const viewDefinitionBackend: ViewDefinitionStorageBackend = {
       loadViewDefinition: (viewDefinitionId) => this.request("loadViewDefinition", { viewDefinitionId }),
       listAllViewDefinitions: () => this.request("listAllViewDefinitions", {}) as Promise<unknown[]>,
-      saveViewDefinition: (viewDefinitionId, data) => this.request("saveViewDefinition", { viewDefinitionId, data }).then(() => undefined),
+      saveViewDefinition: (viewDefinitionId, data, opts) => this.request("saveViewDefinition", { viewDefinitionId, data, ...(opts?.createOnly ? { createOnly: true } : {}) }).then(() => undefined),
       deleteViewDefinition: (viewDefinitionId) => this.request("deleteViewDefinition", { viewDefinitionId }).then(() => undefined),
     };
     setViewDefinitionStorageBackend(viewDefinitionBackend);
@@ -452,7 +452,7 @@ class McpBridgeImpl {
     const pageLayoutBackend: PageLayoutStorageBackend = {
       loadPageLayout: (pageLayoutId) => this.request("loadPageLayout", { pageLayoutId }),
       listAllPageLayouts: () => this.request("listAllPageLayouts", {}) as Promise<unknown[]>,
-      savePageLayout: (pageLayoutId, data) => this.request("savePageLayout", { pageLayoutId, data }).then(() => undefined),
+      savePageLayout: (pageLayoutId, data, opts) => this.request("savePageLayout", { pageLayoutId, data, ...(opts?.createOnly ? { createOnly: true } : {}) }).then(() => undefined),
       deletePageLayout: (pageLayoutId) => this.request("deletePageLayout", { pageLayoutId }).then(() => undefined),
     };
     setPageLayoutStorageBackend(pageLayoutBackend);
