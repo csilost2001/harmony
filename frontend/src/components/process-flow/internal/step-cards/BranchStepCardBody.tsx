@@ -122,7 +122,7 @@ export function BranchStepCardBody({
                   <input
                     className="form-control form-control-sm"
                     value={br.condition.errorCode}
-                    placeholder="errorCode (例: STOCK_SHORTAGE)"
+                    placeholder="エラーコード (例: STOCK_SHORTAGE)"
                     onChange={(e) => setBranchAt(bi, {
                       ...br,
                       condition: { kind: "tryCatch", errorCode: e.target.value as ErrorCode, errorVar: br.condition && br.condition.kind === "tryCatch" ? br.condition.errorVar : undefined },
@@ -134,7 +134,7 @@ export function BranchStepCardBody({
                   <input
                     className="form-control form-control-sm"
                     value={br.condition.errorVar ?? ""}
-                    placeholder="errorVar (例: caughtError)"
+                    placeholder="例外を入れる変数 (例: caughtError)"
                     title="catch block 内で @var.<errorVar>.code / .message 参照に使う変数名 (任意 / camelCase)"
                     pattern="^[a-z][a-zA-Z0-9]*$"
                     onChange={(e) => {

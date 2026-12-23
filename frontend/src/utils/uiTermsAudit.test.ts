@@ -136,6 +136,7 @@ const FORBIDDEN: Array<{ re: RegExp; why: string }> = [
   { re: /^(Blocks|Flow|Inspector|BLOCKS|FLOW|INSPECTOR)$/, why: "区画の見出しは ブロック / 工程 / 詳細" },
   { re: /(?<![@.\w])(steps|inputs|outputs)\b/, why: "工程 / 入力 / 出力" },
   { re: /レビュー中|仮確定/, why: "成熟度は 下書き / 暫定 / 確定" },
+  { re: /^[a-z][A-Za-z]*\s*[（(][^)）]*[぀-ヿ㐀-鿿]/, why: "選択肢の頭に設計データの名前を出さない (「assign (代入)」→「代入」)" },
 ];
 
 /** 欄の「?」の説明の書き出し (components/common/KeyName.tsx と同じ)。これで始まる title は見ない */
@@ -265,10 +266,10 @@ describe("画面の言葉 (#1785・#1766)", () => {
   });
 
   it("取り出し: 欄の「?」(<KeyName>) の中は見ない。括弧で添えた設計データの名前・そのままの名前は当たる (#1766)", () => {
-    const src = `export function X() { return <><label>条件実行<KeyName>runIf</KeyName></label><label>条件実行 (runIf)</label><span>httpStatus</span><i>例: @inputs.id</i><code>committed</code></>; }`;
+    const src = `export function X() { return <><label>条件実行<KeyName>runIf</KeyName></label><label>条件実行 (runIf)</label><span>httpStatus</span><i>例: @inputs.id</i><code>committed</code><option>assign (代入)</option></>; }`;
     const texts = visibleTexts(src).map((t) => t.text);
-    expect(texts).toEqual(["条件実行", "条件実行 (runIf)", "httpStatus", "例: @inputs.id"]);
+    expect(texts).toEqual(["条件実行", "条件実行 (runIf)", "httpStatus", "例: @inputs.id", "assign (代入)"]);
     const hit = (t: string) => FORBIDDEN.some((f) => f.re.test(t));
-    expect(texts.map(hit)).toEqual([false, true, true, false]);
+    expect(texts.map(hit)).toEqual([false, true, true, false, true]);
   });
 });

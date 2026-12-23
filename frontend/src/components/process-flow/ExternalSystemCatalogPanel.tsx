@@ -197,7 +197,7 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
                         />
                       </label>
                       <label>
-                        scope (空白で区切る)<KeyName>auth.scope</KeyName>
+                        範囲 (空白で区切る)<KeyName>auth.scope</KeyName>
                         <input
                           className="form-control form-control-sm"
                           aria-label="scope"

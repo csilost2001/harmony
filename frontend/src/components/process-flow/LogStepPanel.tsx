@@ -14,11 +14,11 @@ interface Props {
 }
 
 const LOG_LEVELS: Array<{ value: LogStep["level"]; label: string }> = [
-  { value: "trace", label: "trace (詳細追跡)" },
-  { value: "debug", label: "debug (デバッグ)" },
-  { value: "info", label: "info (情報)" },
-  { value: "warn", label: "warn (警告)" },
-  { value: "error", label: "error (エラー)" },
+  { value: "trace", label: "詳細追跡" },
+  { value: "debug", label: "デバッグ" },
+  { value: "info", label: "情報" },
+  { value: "warn", label: "警告" },
+  { value: "error", label: "エラー" },
 ];
 
 type RawEntry = { id: string; key: string; value: string };

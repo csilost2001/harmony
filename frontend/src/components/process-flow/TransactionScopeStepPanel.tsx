@@ -416,7 +416,7 @@ export function TransactionScopeStepPanel({
         >
           <i className={`bi bi-chevron-${onCommitOpen ? "down" : "right"}`} />
           <i className="bi bi-check2-circle" style={{ color: "color-mix(in srgb, var(--hm-hue-green) 80%, var(--hm-fg))" }} />
-          onCommit (commit 成功後の追加処理、任意)
+          確定のあとの処理 (任意)<KeyName>onCommit</KeyName>
           {(step.onCommit ?? []).length > 0 && (
             <span className="badge bg-success ms-1" style={{ fontSize: "0.7rem" }}>
               {(step.onCommit ?? []).length}
@@ -455,7 +455,7 @@ export function TransactionScopeStepPanel({
         >
           <i className={`bi bi-chevron-${onRollbackOpen ? "down" : "right"}`} />
           <i className="bi bi-arrow-counterclockwise" style={{ color: "color-mix(in srgb, var(--hm-hue-red) 80%, var(--hm-fg))" }} />
-          onRollback (rollback 後の補償処理、任意)
+          取り消しのあとの補償処理 (任意)<KeyName>onRollback</KeyName>
           {(step.onRollback ?? []).length > 0 && (
             <span className="badge bg-danger ms-1" style={{ fontSize: "0.7rem" }}>
               {(step.onRollback ?? []).length}

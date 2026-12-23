@@ -130,7 +130,7 @@ export function ResponseStreamEditor({ response, index, externalSystems = [], on
                 }} />
             </div>
             <div className="col-3">
-              <label className="form-label small mb-0" htmlFor={tid("heartbeat")}>ping (秒)</label>
+              <label className="form-label small mb-0" htmlFor={tid("heartbeat")}>生存確認の間隔 (秒)</label>
               <input key={String(st.heartbeatSeconds ?? "")} id={tid("heartbeat")} className="form-control form-control-sm" inputMode="numeric" defaultValue={st.heartbeatSeconds ?? ""} data-testid={tid("heartbeat")}
                 placeholder="例: 15" onBlur={(e) => numBlur("heartbeatSeconds", e.target.value, e.target)} />
             </div>

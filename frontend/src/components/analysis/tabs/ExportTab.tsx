@@ -93,7 +93,7 @@ function TestData({ input }: { input: DesignDocInput }) {
       <div className="an-form-row">
         <label>テーブル (選ばなければ全部)<select multiple size={6} className="an-input" value={pick} onChange={(e) => setPick(Array.from(e.target.selectedOptions, (o) => o.value))} aria-label="対象のテーブル">{input.tables.map((t) => <option key={t.id} value={t.id}>{t.name ?? t.id}</option>)}</select></label>
         <label>1 テーブルの行数 (1〜1000)<input className="an-input" type="number" min={1} max={1000} value={rows} onChange={(e) => setRows(Math.max(1, Math.min(1000, Number(e.target.value) || 1)))} data-testid="an-testdata-rows" /></label>
-        <label>seed (同じ値なら同じデータ)<input className="an-input" type="number" value={seed} onChange={(e) => setSeed(Number(e.target.value) || 0)} /></label>
+        <label>種 (同じ値なら同じデータ)<input className="an-input" type="number" value={seed} onChange={(e) => setSeed(Number(e.target.value) || 0)} /></label>
         <label className="an-check"><input type="checkbox" checked={nulls} onChange={(e) => setNulls(e.target.checked)} /> NULL を許す列に NULL も入れる</label>
         <label>形式<select className="an-input" value={format} onChange={(e) => setFormat(e.target.value as typeof format)} data-testid="an-testdata-format"><option value="sql">INSERT 文</option><option value="csv">CSV (テーブル 1 つだけ)</option><option value="json">JSON</option></select></label>
         {format === "sql" && <label>引用の形式<select className="an-input" value={quote} onChange={(e) => setQuote(e.target.value as SqlQuote)}><option value="standard">標準 (&quot;列&quot;)</option><option value="mysql">MySQL (`列`)</option><option value="sqlserver">SQL Server ([列])</option></select></label>}

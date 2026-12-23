@@ -316,7 +316,7 @@ export function EnvVarsCatalogPanel({
                   </label>
                   <div className="catalog-wide">
                     <div className="form-label small fw-semibold mb-1">
-                      values (環境別)
+                      環境別の値<KeyName>values</KeyName>
                     </div>
                     <ValuesEditor
                       type={e.type}

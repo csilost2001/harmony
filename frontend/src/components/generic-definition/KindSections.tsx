@@ -242,8 +242,8 @@ function JobSection({ def, updateDef, renderIssues }: Props) {
           <label>種類
             <select aria-label="実行の種類" value={s.kind ?? ""} onChange={(e) => { const kind = e.target.value as GenericSchedule["kind"]; setS({ kind, expression: undefined, ...(kind === "startup" || kind === "stream" ? { timezone: undefined } : {}), ...(kind !== "stream" ? { systemRef: undefined, path: undefined, events: undefined } : {}) }); }} style={input}>
               {!s.kind && <option value="">（選ぶ）</option>}
-              <option value="cron">cron (時刻の式)</option><option value="interval">interval (一定の間隔)</option><option value="event">event (出来事を契機に)</option><option value="manual">manual (手で起動)</option>
-              <option value="startup">startup (起動のときに 1 度)</option><option value="stream">stream (外の流れを受け続ける)</option>
+              <option value="cron">時刻の式</option><option value="interval">一定の間隔</option><option value="event">出来事を契機に</option><option value="manual">手で起動</option>
+              <option value="startup">起動のときに 1 度</option><option value="stream">外の流れを受け続ける</option>
             </select>
           </label>
           {s.kind !== "startup" && s.kind !== "stream" && <label>式・間隔・出来事<input aria-label="実行の式" value={s.expression ?? ""} onChange={(e) => setS({ expression: e.target.value || undefined })} style={input} placeholder="例: 0 2 * * *" /></label>}
@@ -338,9 +338,9 @@ function DbFunctionSection({ def, updateDef, renderIssues }: Props) {
           <label>返りの型<input aria-label="返りの型" list="gd-sql-types" value={def.returns ?? ""} onChange={(e) => setOpt("returns", e.target.value)} style={input} placeholder="例: boolean" /></label>
           <label>印 (volatility)
             <select aria-label="関数の印 (volatility)" value={def.volatility ?? "volatile"} onChange={(e) => updateDef((p) => ({ ...p, volatility: e.target.value as NonNullable<GenericDefinition["volatility"]> }))} style={input}>
-              <option value="immutable">immutable (同じ引数なら必ず同じ結果)</option>
-              <option value="stable">stable (1 つの文の中では同じ結果)</option>
-              <option value="volatile">volatile (呼ぶたびに変わりうる)</option>
+              <option value="immutable">同じ引数なら必ず同じ結果</option>
+              <option value="stable">1 つの文の中では同じ結果</option>
+              <option value="volatile">呼ぶたびに変わりうる</option>
             </select>
           </label>
           <label>言語

@@ -7,10 +7,10 @@ interface Props {
 }
 
 const ON_TIMEOUT_OPTIONS: Array<{ value: OnTimeout; label: string }> = [
-  { value: "throw", label: "throw (エラーにする)" },
-  { value: "continue", label: "continue (継続する)" },
-  { value: "compensate", label: "compensate (補償処理へ)" },
-  { value: "log", label: "log (記録のみ)" },
+  { value: "throw", label: "エラーにする" },
+  { value: "continue", label: "続ける" },
+  { value: "compensate", label: "補償処理へ" },
+  { value: "log", label: "記録だけ" },
 ];
 
 const compact = (next: Sla): Sla | undefined => {

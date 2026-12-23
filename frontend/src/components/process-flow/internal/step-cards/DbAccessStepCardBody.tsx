@@ -178,7 +178,7 @@ export function DbAccessStepCardBody({
                     },
                   })}
                   onBlur={onCommit}
-                  placeholder="errorCode (例: STOCK_SHORTAGE)"
+                  placeholder="エラーコード (例: STOCK_SHORTAGE)"
                   style={{ width: 200 }}
                 />
               </>

@@ -137,7 +137,7 @@ export function ActionHttpContractPanel({ action, externalSystems, onChange }: P
                   className="form-control form-control-sm"
                   value={r.id ?? ""}
                   onChange={(e) => updateResponse(i, { id: (e.target.value || "") as LocalId })}
-                  placeholder="id (例: 409-stock-shortage)"
+                  placeholder="ID (例: 409-stock-shortage)"
                   style={{ fontSize: "0.8rem" }}
                 />
               </div>

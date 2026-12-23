@@ -522,9 +522,9 @@ export function StepCard({
               <div className="col-12">
                 <label className="form-label small">
                   <i className="bi bi-funnel me-1" />
-                  条件実行<KeyName>runIf</KeyName><HelpHint topic="processFlow.runIf" />
+                  条件実行<HelpHint topic="processFlow.runIf" keyName="runIf" />
                   <span className="text-muted ms-1" style={{ fontSize: "0.75rem" }}>
-                    — 真偽式、偽なら本ステップを skip
+                    — 真偽式。偽なら、この工程を飛ばす
                   </span>
                 </label>
                 <ConvCompletionInput
@@ -589,9 +589,9 @@ export function StepCard({
                     }
                   }}
                 >
-                  <option value="assign">assign (代入)</option>
-                  <option value="accumulate">accumulate (累積)</option>
-                  <option value="push">push (追加)</option>
+                  <option value="assign">代入</option>
+                  <option value="accumulate">足し込む (累積)</option>
+                  <option value="push">一覧に追加</option>
                 </select>
               </div>
             </div>

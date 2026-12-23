@@ -106,8 +106,8 @@ export function ColumnsSection({
               <th>書式</th>
               <th>幅</th>
               <th title="align">寄せ</th>
-              <th title="sort (並べ替えできる)">並べ替え</th>
-              <th title="filter (絞り込みできる)">絞り込み</th>
+              <th title="並べ替えできる">並べ替え</th>
+              <th title="絞り込みできる">絞り込み</th>
               <th title="設計データの名前: linkTo">リンク先</th>
               <th>操作</th>
             </tr>

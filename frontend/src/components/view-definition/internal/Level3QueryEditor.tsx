@@ -93,7 +93,7 @@ export function Level3QueryEditor({
                 d.query = { ...cur, parameterRefs: params };
               })}
               onBlur={() => { if (!isReadonly) commit(); }}
-              placeholder="description (任意)"
+              placeholder="説明 (任意)"
               className="vd-query-fragment-input vd-query-fragment-input--full"
               disabled={isReadonly}
             />

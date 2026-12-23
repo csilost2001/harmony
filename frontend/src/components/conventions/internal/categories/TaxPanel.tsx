@@ -54,8 +54,8 @@ export function TaxPanel({
                   value={entry.kind}
                   onChange={(e) => { onUpdate(key, { kind: e.target.value as TaxEntry["kind"] }); onCommit(); }}
                 >
-                  <option value="exclusive">exclusive (外税)</option>
-                  <option value="inclusive">inclusive (内税)</option>
+                  <option value="exclusive">外税</option>
+                  <option value="inclusive">内税</option>
                 </select>
               </td>
               <td>

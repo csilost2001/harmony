@@ -82,7 +82,7 @@ export function StepAdvancedMetadataPanel({ step, onChange, onCommit }: Props) {
               else setExtChain({ chainId: e.target.value as LocalId });
             }}
             onBlur={onCommit}
-            placeholder="chainId (例: stripe-pi-order)"
+            placeholder="連鎖の ID (例: stripe-pi-order)"
             style={{ fontSize: "0.8rem" }}
           />
           <select

@@ -205,9 +205,9 @@ export function SecretsCatalogPanel({ group, onChange, expanded: expandedProp, o
                       data-field-path={`context.catalogs.secrets.${k}.source`}
                       onChange={(ev) => updateEntry(k, { source: ev.target.value as SecretRef["source"] })}
                     >
-                      <option value="env">env (環境変数)</option>
-                      <option value="vault">vault (secret store)</option>
-                      <option value="file">file (ファイル、開発用)</option>
+                      <option value="env">環境変数</option>
+                      <option value="vault">secret store</option>
+                      <option value="file">ファイル、開発用</option>
                     </select>
                   </label>
                   <label>
@@ -252,7 +252,7 @@ export function SecretsCatalogPanel({ group, onChange, expanded: expandedProp, o
                   </label>
                   <div className="catalog-wide">
                     <div className="form-label small fw-semibold mb-1">
-                      values (環境別参照式)
+                      環境別の参照式<KeyName>values</KeyName>
                     </div>
                     <ValuesEditor
                       values={e.values}

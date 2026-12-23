@@ -40,7 +40,7 @@ describe("ValidationRulesPanel — severity + exceptionTypeRef (#1260 B)", () =>
     expect(severitySelect).not.toBeNull();
     expect(severitySelect.value).toBe("error");
     const refInput = container.querySelector(
-      'input[placeholder^="exceptionTypeRef"]',
+      'input[placeholder^="例外の型"]',
     ) as HTMLInputElement;
     expect(refInput).not.toBeNull();
     expect(refInput.value).toBe("generic-definitions/exception-type/StockShortage");
@@ -80,7 +80,7 @@ describe("ValidationRulesPanel — severity + exceptionTypeRef (#1260 B)", () =>
       <ValidationRulesPanel rules={[]} onChange={() => {}} />,
     );
     expect(container.querySelector('select[aria-label="severity"]')).toBeNull();
-    expect(container.querySelector('input[placeholder^="exceptionTypeRef"]')).toBeNull();
+    expect(container.querySelector('input[placeholder^="例外の型"]')).toBeNull();
   });
 
   it("exceptionTypeRef 変更で onChange が呼ばれる (raw storage 形式)", () => {
@@ -90,7 +90,7 @@ describe("ValidationRulesPanel — severity + exceptionTypeRef (#1260 B)", () =>
       <ValidationRulesPanel rules={rules} onChange={onChange} />,
     );
     const input = container.querySelector(
-      'input[placeholder^="exceptionTypeRef"]',
+      'input[placeholder^="例外の型"]',
     ) as HTMLInputElement;
     fireEvent.change(input, {
       target: { value: "generic-definitions/exception-type/Foo" },
