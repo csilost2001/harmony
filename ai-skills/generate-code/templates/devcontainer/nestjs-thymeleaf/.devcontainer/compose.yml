@@ -102,6 +102,9 @@ services:
       NODE_ENV: production
       # 画面でフォルダを選ぶときの、最初に見せる場所 (ワークスペースを自動で開く設定ではない)
       HARMONY_WORKSPACES_DIR: /workspaces/app
+      # 最初の画面の「新しいワークスペースを作る」「サンプルを開いて見る」が作る場所。業務アプリの git (/workspaces/app) の中に作らないよう、
+      # 下の harmony-state (コンテナの中・業務アプリの外) に分ける。/workspaces/app そのものは「場所を選んで開く」で開く
+      HARMONY_NEW_WORKSPACES_DIR: /home/node/.harmony/workspaces
       # 画面で選べるフォルダの範囲
       HARMONY_ALLOWED_BROWSE_ROOTS: /workspaces
       # ワークスペースは最初の 1 回だけ、画面 (ワークスペースの選択) か MCP の designer__workspace_open で /workspaces/app を開く。

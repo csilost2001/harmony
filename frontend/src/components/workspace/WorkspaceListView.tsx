@@ -36,6 +36,8 @@ import "../../styles/table.css";
 import { reportFailure } from "../../utils/failureToast";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { LIST_TITLES } from "../common/listTitles";
+import { CommonHeader } from "../CommonHeader";
+import { OutsideWorkspaceTabBar } from "../shell/OutsideWorkspaceTabBar";
 
 const STORAGE_KEY = "list-view-mode:workspace-list";
 
@@ -275,7 +277,7 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
   return (
     <div className="tbl-modal-overlay" onClick={onClose}>
       <div ref={dialogRef} className="tbl-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()} style={{ maxWidth: "520px" }}>
-        <div className="tbl-modal-title" id={titleId}>プロジェクトを開く / 作成</div>
+        <div className="tbl-modal-title" id={titleId}>場所を選んで開く</div>
 
         <label className="tbl-field">
           <span>フォルダの絶対パス</span>
@@ -382,6 +384,7 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
 
         <p style={{ fontSize: "0.78rem", color: "var(--muted-text, #888)", margin: "0 0 8px" }}>
           ※「参照」で見えるのは、Harmony のサーバのフォルダです。いま使っているパソコンのフォルダではありません。
+          入力が止まると、自動で確かめます (確かめ直すなら Enter)。
         </p>
 
         {showFolderPicker && (
@@ -459,21 +462,10 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
           </div>
         )}
 
-        {/* アクションボタン:
-            - debounced auto-inspect が走るため通常は「確認」を押す必要はないが、
-              即時再検証したい場合のために secondary 「確認」ボタンを常設する (#858 + #755 e2e regression 防止)
-            - status に応じて primary アクション (開く / 初期化 / 作成) を出す */}
+        {/* アクションボタン: 確かめは入力が落ち着くと自動で走る (確かめ直すなら、道の欄で Enter)。
+            「確認」と「開く」を並べない (#1782)。status に応じて主の操作 (開く / 作成して開く / フォルダを作成して初期化) だけを出す */}
         <div className="tbl-modal-btns">
           <button className="tbl-btn tbl-btn-ghost" onClick={onClose}>キャンセル</button>
-
-          <button
-            className="tbl-btn tbl-btn-ghost"
-            onClick={() => runInspect(path)}
-            disabled={!path.trim() || status === "inspecting"}
-            title="入力したパスの状態を即時確認します (通常は自動で実行)"
-          >
-            <i className="bi bi-search" /> 確認
-          </button>
 
           {status === "ready" && (
             <button className="tbl-btn tbl-btn-primary" onClick={handleOpen} disabled={processing}>
@@ -670,7 +662,7 @@ function WorkspaceRootPanel({ lockdown, onOpenProject }: WorkspaceRootPanelProps
 
       {roots.length === 0 ? (
         <div style={{ fontSize: "0.85rem", color: "var(--muted-text, #888)" }}>
-          探索ルートは未登録です。root 外の project も「プロジェクトを開く」から直接開けます。
+          探索ルートは未登録です。探索ルートの外のワークスペースも「追加」から直接開けます。
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -848,7 +840,7 @@ export function WorkspaceListView() {
           {active?.path === w.path && (
             <span style={{
               fontSize: "0.7rem",
-              background: "var(--accent, #4dabf7)",
+              background: "var(--hm-accent-solid)", // 白い字で読める濃さ (暗い配色で --accent は薄く、コントラストが 2.7 だった #1782)
               color: "var(--hm-on-solid)",
               borderRadius: "3px",
               padding: "1px 5px",
@@ -902,7 +894,7 @@ export function WorkspaceListView() {
         {active?.path === w.path && (
           <span style={{
             fontSize: "0.7rem",
-            background: "var(--accent, #4dabf7)",
+            background: "var(--hm-accent-solid)", // 白い字で読める濃さ (暗い配色で --accent は薄く、コントラストが 2.7 だった #1782)
             color: "var(--hm-on-solid)",
             borderRadius: "3px",
             padding: "1px 5px",
@@ -979,9 +971,39 @@ export function WorkspaceListView() {
     enabled: !lockdown,
   });
 
+  // 元の画面へ戻る (#1782): ワークスペースを開いているなら、アプリの帯とタブを出し (AI 設定と同じ)、「戻る」でそのワークスペースへ。
+  // 開いていなければ「戻る」で最初の画面へ。ブラウザの履歴があれば、来た画面へ戻る
+  const activeId = storeState.active?.id ?? null;
+  const showChrome = !!activeId && !storeState.lockdown;
+  useEffect(() => {
+    if (showChrome) document.documentElement.style.setProperty("--common-header-h", "40px");
+    else {
+      document.documentElement.style.setProperty("--common-header-h", "0px");
+      document.documentElement.style.setProperty("--tabbar-h", "0px");
+    }
+  }, [showChrome]);
+  const handleBack = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (idx > 0) navigate(-1);
+    else navigate(activeId ? `/w/${activeId}/` : "/workspace/select");
+  };
+
   return (
+    <>
+    {showChrome && <CommonHeader />}
+    {showChrome && <OutsideWorkspaceTabBar />}
     <div className="table-list-page">
       <div className="table-list-content">
+        <button
+          type="button"
+          className="tbl-btn tbl-btn-ghost"
+          onClick={handleBack}
+          style={{ alignSelf: "flex-start", marginBottom: "8px" }}
+          data-testid="workspace-list-back"
+          title={activeId ? "開いているワークスペースの画面へ戻ります" : "最初の画面へ戻ります"}
+        >
+          <i className="bi bi-arrow-left" /> 戻る
+        </button>
         {/* Lockdown banner */}
         {lockdown && (
           <div style={{
@@ -1136,5 +1158,6 @@ export function WorkspaceListView() {
         )}
       </div>
     </div>
+    </>
   );
 }

@@ -49,6 +49,17 @@ docs/*
 !docs/decisions
 !docs/release-notes.md
 
+# 同梱のサンプル (examples/) は image に入れる (#1782)。ただし、手元で開いたときにできる下書き・控え・作った物は入れない
+examples/**/.drafts
+examples/**/.mtime
+examples/**/.harmony-*
+examples/**/.edit-sessions*
+examples/**/*.bak.*
+examples/**/target
+examples/**/.next
+examples/**/*.jar
+examples/**/*.log
+
 # 開発時 workspaces / data (利用者が volume mount する)
 workspaces
 # data/ は built-in 拡張定義 (data/extensions) だけを同梱する。L2 の Dockerfile が COPY data/extensions するため、そこだけ戻す

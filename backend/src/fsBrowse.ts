@@ -25,7 +25,7 @@ import os from "node:os";
  * ブラウズ可能なルートディレクトリの一覧を返す。
  *
  * 環境変数 HARMONY_ALLOWED_BROWSE_ROOTS にコロン (Linux/macOS) またはセミコロン (Windows)
- * 区切りで許可パスを設定することで制限できる。未設定の場合は os.homedir() のみを許可。
+ * 区切りで許可パスを設定することで制限できる。未設定の場合は os.homedir() と HARMONY_WORKSPACES_DIR (設定があれば) を許可。
  *
  * デプロイ担当者が設定する運用値であり、ユーザー操作では変更不可。
  */
@@ -38,7 +38,10 @@ function getAllowedRoots(): string[] {
       .map((p) => path.resolve(p.trim()))
       .filter((p) => p.length > 0);
   }
-  return [os.homedir()];
+  // 既定: ホームと、新しく作る・サンプルを複製する既定のフォルダ (HARMONY_WORKSPACES_DIR。配布の image は /data/workspaces)。
+  // 既定のフォルダに作ったワークスペースを「場所を選んで開く」でも選べるように (#1782)
+  const wsDir = process.env.HARMONY_WORKSPACES_DIR?.trim();
+  return wsDir ? [os.homedir(), path.resolve(wsDir)] : [os.homedir()];
 }
 
 /**

@@ -7,7 +7,7 @@
  *  - host info (workspace.hostInfo) で OS-aware placeholder が出る
  *  - WSL2 環境の placeholder は Linux 形式の絶対パス (#1056 で旧 WSL 専用ヒント文は削除済)
  *  - debounced auto-inspect: パス入力 400ms 後に status badge が描画される
- *  - 「確認」ボタン (secondary) で即時検証も可能 (auto-inspect 待ち回避)
+ *  - 道の欄の Enter で即時検証も可能 (auto-inspect 待ち回避。#1782 で「確認」ボタンから変更)
  *  - recent dropdown: input フォーカス / 入力時に最近のワークスペースが表示される
  *
  * 前提: backend (port 5179) と frontend (port 5173) が稼働中
@@ -79,16 +79,17 @@ test.describe("AddWorkspaceDialog — WSL2 / OS-aware UX (#858)", { tag: ["@regr
     await expect(badge).toHaveAttribute("data-status", /notFound|needsInit|invalid|error/);
   });
 
-  test("「確認」ボタンで debounce 待ちせず即時検証できる (secondary action)", async ({ page }) => {
+  test("道の欄の Enter で debounce 待ちせず即時検証できる (#1782 で「確認」ボタンから Enter に)", async ({ page }) => {
     await setupClean(page);
     await openAddDialog(page);
 
     const input = page.getByTestId("workspace-path-input");
     await input.fill("/tmp/__manual_inspect_target__");
 
-    // debounce 待たずに「確認」ボタン押下
-    const confirmBtn = page.locator(".tbl-modal button", { hasText: "確認" }).first();
-    await confirmBtn.click();
+    // debounce 待たずに Enter (「確認」と「開く」を並べない。確かめ直しは Enter)
+    await input.press("Enter");
+    // 「確認」のボタンはもう無い
+    await expect(page.locator(".tbl-modal button", { hasText: /^\s*確認\s*$/ })).toHaveCount(0);
 
     const badge = page.getByTestId("workspace-status");
     await expect(badge).toBeVisible({ timeout: 5000 });

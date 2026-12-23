@@ -56,6 +56,8 @@ ENV NODE_ENV=production
 ENV HARMONY_HOME=/home/node/.harmony
 ENV HARMONY_STATIC_DIR=/app/frontend/dist
 ENV DESIGNER_LOG_DIR=/app
+# 新しく作る・サンプルを複製する既定のフォルダ (#1782)。利用者が volume で持つ場所。画面で選べるフォルダの範囲にも入る
+ENV HARMONY_WORKSPACES_DIR=/data/workspaces
 
 COPY --from=build /app/package.json /app/package-lock.json ./
 COPY --from=build /app/node_modules ./node_modules
@@ -72,7 +74,9 @@ COPY docs/AI-INDEX.md docs/codemap.md docs/glossary.json ./docs/
 COPY docs/decisions ./docs/decisions
 # 画面「連携と運用 → 版と更新」のリリースノート (上の releasenotes の段。build script が履歴から作り直したものに差し替わる)
 COPY --from=releasenotes /release-notes.md ./docs/release-notes.md
-COPY examples/PATTERNS.md ./examples/PATTERNS.md
+# 同梱のサンプル (#1782): 最初の画面の「サンプルを開いて見る」が、ここから既定のフォルダ (/data/workspaces) へ複製する (原本は読むだけ)。
+# PATTERNS.md (AI が読む) も含む。下書き・作った物は .dockerignore で除く
+COPY examples ./examples
 COPY ai-skills ./ai-skills
 
 # 版の記録 (#1577): どの commit から作った image かを、OCI の label と /app/build-info.json に残す。

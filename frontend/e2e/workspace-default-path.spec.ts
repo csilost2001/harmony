@@ -80,9 +80,8 @@ test.describe("AddWorkspaceDialog — デフォルトパスのヒント (#755)",
     await input.fill("/tmp/test-workspace-regression");
     await expect(input).toHaveValue("/tmp/test-workspace-regression");
 
-    // 確認ボタンが押せること (MCP 未接続なのでエラーになるが UI 動作として regression なし)
-    const confirmBtn = page.locator(".tbl-modal button", { hasText: "確認" }).first();
-    await confirmBtn.click();
+    // すぐに確かめられること (#1782 で「確認」のボタンを除き、道の欄の Enter に。MCP 未接続なのでエラーになるが UI 動作として regression なし)
+    await input.press("Enter");
     // エラーか inspecting か needsInit か ready のいずれかの状態になること
     await page.waitForTimeout(500);
     // ダイアログはまだ表示されていること (エラー表示のため)
@@ -91,12 +90,12 @@ test.describe("AddWorkspaceDialog — デフォルトパスのヒント (#755)",
 });
 
 test.describe("WorkspaceSelectView — 新規作成ボタン (#755)", { tag: ["@regression"] }, () => {
-  test("「プロジェクトを開く / 作成」ボタンで AddWorkspaceDialog が開く", async ({ page }) => {
+  test("「場所を選んで開く」ボタンで AddWorkspaceDialog が開く", async ({ page }) => {
     await setupWithNoWorkspace(page);
     await page.goto("/workspace/select");
     await expect(page).toHaveURL("/workspace/select");
 
-    // 「プロジェクトを開く / 作成」ボタンが表示されること (lockdown でない場合、#1474 で文言変更)
+    // 「場所を選んで開く」ボタンが表示されること (lockdown でない場合。#1474・#1782 で文言変更)
     const addBtn = page.getByTestId("workspace-open-or-create");
     await expect(addBtn).toBeVisible();
     await addBtn.click();
