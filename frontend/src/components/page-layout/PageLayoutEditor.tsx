@@ -38,7 +38,10 @@ import {
   AfterForceUnlockChoiceDialog,
 } from "../editing/ConfirmDialogs";
 import { SaveConflictDialog } from "../editing/SaveConflictDialog";
-import { ResumeOrDiscardDialog } from "../editing/ResumeOrDiscardDialog";
+import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
+import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
+import { endEditingOrConfirm } from "../../utils/endEditing";
+import { loadDraft } from "../../utils/draftStorage";
 import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
 import { MaturityBadge } from "../process-flow/MaturityBadge";
 import { loadProject } from "../../store/flowStore";
@@ -63,7 +66,6 @@ import { EntityMarkerSection } from "../common/EntityMarkerSection";
 import { authoringWithMarkers } from "../../utils/markerDoc";
 import { LoadingBlock } from "../common/LoadingBlock";
 import { KeyName } from "../common/KeyName";
-import { ownEditSessions } from "../../utils/editSessionHints";
 
 const MATURITY_OPTIONS: Maturity[] = ["draft", "provisional", "committed"];
 const MATURITY_LABELS: Record<Maturity, string> = {
@@ -97,7 +99,6 @@ export function PageLayoutEditor() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
   const [showForceReleaseDialog, setShowForceReleaseDialog] = useState(false);
-  const [showResumeDialog, setShowResumeDialog] = useState(false);
   // #1298 I-6 (RFC #1284): id rename refactor 用 state
   const [showRenameDialog, setShowRenameDialog] = useState(false);
   // Phase M Codex SF-1 (#1298 round 8): wsId scoped key
@@ -140,9 +141,9 @@ export function PageLayoutEditor() {
   });
 
   const {
-    state: pl,
+    state: pl, baseline,
     isDirty, isSaving, serverChanged,
-    update, postSave, dismissServerBanner,
+    update, beginSave, postSave, hasUnsavedChanges, handleReset, dismissServerBanner,
     reload,
   } = useResourceEditor<PageLayout>({
     tabType: "page-layout",
@@ -200,13 +201,15 @@ export function PageLayoutEditor() {
       clearTimeout(draftUpdateTimer.current);
       draftUpdateTimer.current = null;
     }
+    // 保存する中身を覚える (応答までの間に打った変更を、保存済みと扱わない #1764)
+    beginSave();
     if (plRef.current && editSession?.id) {
       await sendDraftUpdate(editSession.id, plRef.current);
     }
     const { conflicted, failed } = await actions.save();
     if (conflicted || failed) return;
     await postSave();
-  }, [isReadonly, isSaving, actions, postSave, editSession]);
+  }, [isReadonly, isSaving, actions, postSave, editSession, beginSave]);
 
   const handleDiscard = useCallback(async () => {
     setShowDiscardDialog(false);
@@ -219,17 +222,6 @@ export function PageLayoutEditor() {
     await actions.forceReleaseOther();
   }, [actions]);
 
-  const handleResumeContinue = useCallback(async () => {
-    setShowResumeDialog(false);
-    await actions.startEditing();
-  }, [actions]);
-
-  const handleResumeDiscard = useCallback(async () => {
-    setShowResumeDialog(false);
-    await actions.discard();
-    await reload();
-  }, [actions, reload]);
-
   useSaveShortcut(() => {
     if (isDirty && !isSaving && !isReadonly) void handleSave();
   });
@@ -240,23 +232,18 @@ export function PageLayoutEditor() {
     setTabDirty(tabId, isDirty);
   }, [pageLayoutId, isDirty]);
 
-  useEffect(() => {
-    if (!pageLayoutId || sessionLoading) return;
-    if (mode.kind !== "readonly") return;
-    let cancelled = false;
-    (async () => {
-      const res = await mcpBridge.request("editSession.list", {
-        resourceType: "page-layout",
-        resourceId: pageLayoutId,
-      }) as { sessions: Array<{ state?: string; participants?: Record<string, unknown> }> } | null;
-      if (cancelled) return;
-      const mySessionId = mcpBridge.getSessionId();
-      // 「前回の編集の続き」になる自分のセッション (見ているだけのものは除く。破棄と同じ判断 #1762)
-      const hasMyActiveSession = ownEditSessions(res?.sessions ?? [], mySessionId).length > 0;
-      if (hasMyActiveSession) setShowResumeDialog(true);
-    })().catch((err) => reportFailure(err, "編集セッションの確認"));
-    return () => { cancelled = true; };
-  }, [pageLayoutId, sessionLoading, mode.kind]);
+  // 前回の編集の続き: 中身が原本と同じなら何も出さず、違えば帯で出す (#1764)
+  const resume = useLeftoverDraft({
+    resourceType: "page-layout",
+    resourceId: pageLayoutId,
+    enabled: !!pl && !sessionLoading && mode.kind === "readonly",
+    draftKind: "page-layout",
+    getOriginal: () => baseline,
+    getLocalDraft: () => (pageLayoutId ? loadDraft("page-layout", pageLayoutId) : null),
+    startEditing: actions.startEditing,
+    attach,
+    reset: handleReset,
+  });
 
   // gadget Screen 一覧をロード
   useEffect(() => {
@@ -447,12 +434,8 @@ export function PageLayoutEditor() {
         />
       )}
 
-      {showResumeDialog && (
-        <ResumeOrDiscardDialog
-          onResume={handleResumeContinue}
-          onDiscard={handleResumeDiscard}
-          onCancel={() => setShowResumeDialog(false)}
-        />
+      {resume.leftover && (
+        <ResumeDraftBanner leftover={resume.leftover} onContinue={resume.onContinue} onDiscard={resume.onDiscard} />
       )}
 
       {showDiscardDialog && (
@@ -489,7 +472,7 @@ export function PageLayoutEditor() {
         mode={mode}
         onStartEditing={actions.startEditing}
         onSave={handleSave}
-        onDiscardClick={() => setShowDiscardDialog(true)}
+        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
         onForceReleaseClick={() => setShowForceReleaseDialog(true)}
         saving={isSaving}
         dirty={isDirty}

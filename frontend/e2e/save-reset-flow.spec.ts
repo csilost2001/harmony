@@ -122,11 +122,10 @@ test.describe("フロー画面：保存/リセットボタン", { tag: ["@regres
     // reset 後も editing 継続: EditModeToolbar (save/discard ボタン) は表示されたまま
     await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 5000 });
     await expect(page.getByTestId("edit-mode-discard")).toBeVisible();
-    // 明示的に discard で readonly 復帰
+    // 明示的に「編集を終える」で readonly 復帰。リセットで変更が無くなったので、保存済み (変更なし) の「編集を終える」は確認なしに閲覧へ戻る (#1764)
     await page.getByTestId("edit-mode-discard").click();
-    await expect(page.getByTestId("discard-confirm")).toBeVisible({ timeout: 3000 });
-    await page.getByTestId("discard-confirm").click();
     await expect(page.getByTestId("edit-mode-start")).toBeVisible({ timeout: 8000 });
+    await expect(page.getByTestId("discard-confirm")).toHaveCount(0);
     // readonly 復帰後: 「保存」は出ない (編集開始の帯になる)。リセットは DOM に残るが isDirty=false で disabled
     await expect(page.locator(toolbarSave)).toHaveCount(0);
     await expect(page.locator(toolbarReset)).toBeDisabled();

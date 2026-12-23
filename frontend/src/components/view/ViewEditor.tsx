@@ -26,7 +26,10 @@ import {
   AfterForceUnlockChoiceDialog,
 } from "../editing/ConfirmDialogs";
 import { SaveConflictDialog } from "../editing/SaveConflictDialog";
-import { ResumeOrDiscardDialog } from "../editing/ResumeOrDiscardDialog";
+import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
+import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
+import { endEditingOrConfirm } from "../../utils/endEditing";
+import { loadDraft } from "../../utils/draftStorage";
 import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
 import { generateViewDdl } from "./generateViewDdl";
 import "../../styles/table.css";
@@ -37,7 +40,6 @@ import { EntityMarkerSection } from "../common/EntityMarkerSection";
 import { authoringWithMarkers } from "../../utils/markerDoc";
 import { asciiFieldProps } from "../../utils/fieldNormalize";
 import { LoadingBlock } from "../common/LoadingBlock";
-import { ownEditSessions } from "../../utils/editSessionHints";
 
 interface TableOption {
   id: string;
@@ -60,7 +62,6 @@ export function ViewEditor() {
   const [addingCol, setAddingCol] = useState(false);
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
   const [showForceReleaseDialog, setShowForceReleaseDialog] = useState(false);
-  const [showResumeDialog, setShowResumeDialog] = useState(false);
   // #1298 I-6 (RFC #1284): id rename refactor 用 state
   const [showRenameDialog, setShowRenameDialog] = useState(false);
   // Phase M Codex SF-1 (#1298 round 8): wsId scoped key
@@ -95,9 +96,9 @@ export function ViewEditor() {
   });
 
   const {
-    state: view,
+    state: view, baseline,
     isDirty, isSaving, serverChanged,
-    update, updateSilent, commit, postSave, handleReset, dismissServerBanner,
+    update, updateSilent, commit, beginSave, postSave, hasUnsavedChanges, handleReset, dismissServerBanner,
     reload,
   } = useResourceEditor<View>({
     tabType: "view",
@@ -163,6 +164,8 @@ export function ViewEditor() {
       clearTimeout(draftUpdateTimer.current);
       draftUpdateTimer.current = null;
     }
+    // 保存する中身を覚える (応答までの間に打った変更を、保存済みと扱わない #1764)
+    beginSave();
     if (viewRef.current && editSession?.id) {
       await sendDraftUpdate(editSession.id, viewRef.current);
     }
@@ -170,7 +173,7 @@ export function ViewEditor() {
     const { conflicted, failed } = await actions.save();
     if (conflicted || failed) return;
     await postSave();
-  }, [isReadonly, isSaving, actions, postSave, editSession]);
+  }, [isReadonly, isSaving, actions, postSave, editSession, beginSave]);
 
   const handleDiscard = useCallback(async () => {
     setShowDiscardDialog(false);
@@ -183,17 +186,6 @@ export function ViewEditor() {
     await actions.forceReleaseOther();
   }, [actions]);
 
-  const handleResumeContinue = useCallback(async () => {
-    setShowResumeDialog(false);
-    await actions.startEditing();
-  }, [actions]);
-
-  const handleResumeDiscard = useCallback(async () => {
-    setShowResumeDialog(false);
-    await actions.discard();
-    await reload();
-  }, [actions, reload]);
-
   useSaveShortcut(() => {
     if (isDirty && !isSaving && !isReadonly) handleSave();
   });
@@ -204,21 +196,18 @@ export function ViewEditor() {
     setTabDirty(tabId, isDirty);
   }, [viewId, isDirty]);
 
-  useEffect(() => {
-    if (!viewId || sessionLoading) return;
-    if (mode.kind !== "readonly") return;
-    let cancelled = false;
-    (async () => {
-      const res = await mcpBridge.request("editSession.list", { resourceType: "view", resourceId: viewId }) as { sessions: Array<{ state?: string; participants?: Record<string, unknown> }> } | null;
-      if (cancelled) return;
-      // #980-A: 自分が participant として参加していた Active session のみ対象。
-      const mySessionId = mcpBridge.getSessionId();
-      // 「前回の編集の続き」になる自分のセッション (見ているだけのものは除く。破棄と同じ判断 #1762)
-      const hasMyActiveSession = ownEditSessions(res?.sessions ?? [], mySessionId).length > 0;
-      if (hasMyActiveSession) setShowResumeDialog(true);
-    })().catch((err) => reportFailure(err, "編集セッションの確認"));
-    return () => { cancelled = true; };
-  }, [viewId, sessionLoading, mode.kind]);
+  // 前回の編集の続き: 中身が原本と同じなら何も出さず、違えば帯で出す (#1764)
+  const resume = useLeftoverDraft({
+    resourceType: "view",
+    resourceId: viewId,
+    enabled: !!view && !sessionLoading && mode.kind === "readonly",
+    draftKind: "view",
+    getOriginal: () => baseline,
+    getLocalDraft: () => (viewId ? loadDraft("view", viewId) : null),
+    startEditing: actions.startEditing,
+    attach,
+    reset: handleReset,
+  });
 
   useEffect(() => {
     mcpBridge.startWithoutEditor();
@@ -300,7 +289,7 @@ export function ViewEditor() {
         mode={mode}
         onStartEditing={actions.startEditing}
         onSave={handleSave}
-        onDiscardClick={() => setShowDiscardDialog(true)}
+        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
         onForceReleaseClick={() => setShowForceReleaseDialog(true)}
         saving={isSaving}
         dirty={isDirty}
@@ -335,12 +324,8 @@ export function ViewEditor() {
         />
       )}
 
-      {showResumeDialog && (
-        <ResumeOrDiscardDialog
-          onResume={handleResumeContinue}
-          onDiscard={handleResumeDiscard}
-          onCancel={() => setShowResumeDialog(false)}
-        />
+      {resume.leftover && (
+        <ResumeDraftBanner leftover={resume.leftover} onContinue={resume.onContinue} onDiscard={resume.onDiscard} />
       )}
 
       {showDiscardDialog && (

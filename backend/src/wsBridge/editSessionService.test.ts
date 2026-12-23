@@ -484,13 +484,25 @@ describe("EditSessionService.save の衝突判定 (ISSUE #1528: 同じ画面の�
     expect((await service.save("client-editor", mine)).ok).toBe(false);
   });
 
-  it("screen-item 以外 (table など) は、同じブラウザでも、緩和を使わない: 保存済みの別のセッションがあれば衝突する (従来どおり)", async () => {
+  // #1764 で仕様を変えた: 以前は「screen-item 以外は、同じブラウザでも、保存済みの別のセッションがあれば衝突」。
+  // いまは、同じタブの前の回 (保存していない変更が無く、その保存を新しい回が読み込んである) とは衝突しない。
+  // 処理フロー・汎用定義などは今の確認を残す (詳しくは editSessionOwnRound.test.ts)
+  it("table: 同じタブの前の回 (保存済み・変更なし) の保存は、新しい回が読み込んであれば衝突しない。処理フローは従来どおり衝突する (#1764)", async () => {
     const first = create("client-editor", "table", "orders", "受注");
     service.update("client-editor", first, edit("orders"));
     expect((await service.save("client-editor", first)).ok).toBe(true);
     await wait(5);
     const second = create("client-editor", "table", "orders", "受注");
     service.update("client-editor", second, edit("orders", { note: "後から" }));
-    expect((await service.save("client-editor", second)).ok).toBe(false);
+    expect((await service.save("client-editor", second)).ok).toBe(true);
+
+    const pf = (n: string) => ({ meta: { id: "pf1", name: n }, actions: [] });
+    const pf1 = (service.create("client-editor", "process-flow", "pf1", "処理").editSession as { id: string }).id;
+    service.update("client-editor", pf1, pf("1 回目"));
+    expect((await service.save("client-editor", pf1)).ok).toBe(true);
+    await wait(5);
+    const pf2 = (service.create("client-editor", "process-flow", "pf1", "処理").editSession as { id: string }).id;
+    service.update("client-editor", pf2, pf("2 回目"));
+    expect((await service.save("client-editor", pf2)).ok).toBe(false);
   });
 });

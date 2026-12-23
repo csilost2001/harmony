@@ -51,6 +51,7 @@ test.describe("初めての人が迷いやすいところ (#1528)", { tag: ["@re
     const noPrompt = async (label: string) => {
       await page.waitForTimeout(1200);
       await expect(page.getByTestId("resume-or-discard-dialog"), `${label}: 続きの確認`).toHaveCount(0);
+      await expect(page.getByTestId("resume-banner"), `${label}: 続きの帯 (#1764)`).toHaveCount(0);
       await expect(page.getByText("上書き確認"), `${label}: 上書き確認`).toHaveCount(0);
     };
 

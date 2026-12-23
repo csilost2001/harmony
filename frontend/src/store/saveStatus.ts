@@ -37,8 +37,17 @@ export function clockLabel(ms: number): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-/** 保存ボタンのそばに出す、状態の文 */
-export function describeSaveStatus(dirty: boolean | undefined, s: SaveStatus): { text: string; tone: "ok" | "warn" | "muted" } {
+/**
+ * 保存ボタンのそばに出す、状態の文。
+ * 接続が切れているあいだ (connected が false) は、「保存済み」「原本と同じ」と出さない (#1764。打った変更は、このブラウザの下書きに残り、
+ * つなぎ直すとサーバへ送り直す。保存は、つなぎ直してから)
+ */
+export function describeSaveStatus(dirty: boolean | undefined, s: SaveStatus, connected = true): { text: string; tone: "ok" | "warn" | "muted" } {
+  if (!connected) {
+    return dirty === false
+      ? { text: "サーバとの接続が切れています (つなぎ直しています…)", tone: "warn" }
+      : { text: "サーバとの接続が切れています / 変更はこのブラウザに残っています (つなぎ直すと送ります)", tone: "warn" };
+  }
   if (dirty === false) return { text: s.savedAt ? `原本と同じ (${clockLabel(s.savedAt)} に保存)` : "原本と同じ", tone: "muted" };
   if (s.draftFailed) return { text: "原本に未反映 / 下書きをサーバへ送れていません", tone: "warn" };
   if (s.draftAt) return { text: `原本に未反映 / 下書きは ${clockLabel(s.draftAt)} にサーバへ保存済み`, tone: "ok" };

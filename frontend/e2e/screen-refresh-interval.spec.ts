@@ -59,8 +59,7 @@ test.describe("画面の読み直しの間隔 (#1635)", () => {
     await page.getByTestId("edit-mode-save").click();
     await expect.poll(async () => "refreshIntervalSeconds" in (await readScreen("product-search")), { timeout: 10000 }).toBe(false);
 
-    await page.getByTestId("edit-mode-discard").click();
-    await page.getByTestId("discard-confirm").click();
+    await page.getByTestId("edit-mode-discard").click(); // 保存済み (変更なし) の「編集を終える」は確認なしに閲覧へ戻る (#1764)
     await expect(page.getByTestId("edit-mode-start")).toBeVisible({ timeout: 10000 });
   });
 });

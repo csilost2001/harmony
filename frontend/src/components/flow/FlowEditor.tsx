@@ -106,6 +106,7 @@ import { EmptyState } from "../common/EmptyState";
 import { AddTransitionDialog } from "./AddTransitionDialog";
 import { useKeyboardNodeMove } from "../../hooks/useKeyboardNodeMove";
 import { ownEditSessions } from "../../utils/editSessionHints";
+import { endEditingOrConfirm } from "../../utils/endEditing";
 
 const FLOW_EDGE_KINDS = (Object.keys(TRIGGER_LABELS) as Array<keyof typeof TRIGGER_LABELS>).map((k) => ({ id: k, label: `遷移: ${TRIGGER_LABELS[k]}` }));
 const FLOW_LEGEND: LegendItem[] = [
@@ -206,6 +207,9 @@ function FlowEditorInner() {
   //
   // 全 callback の deps に `project` を加える (= callback 再生成許容、cost 不問前提)。
   const [project, setProject] = useState<FlowProject | null>(null);
+  // いまの中身 (保存の応答のあとに、保存した中身と比べる #1764)
+  const latestProjectRef = useRef<FlowProject | null>(null);
+  useEffect(() => { latestProjectRef.current = project; }, [project]);
   const { fitView, zoomTo, screenToFlowPosition, setViewport } = useReactFlow();
   const rfStore = useStoreApi();
   const { showError } = useErrorDialog();
@@ -1164,6 +1168,12 @@ function FlowEditorInner() {
       await persistProject(project);
       const commitResult = await saveCommit();
       if (commitResult.failed) return;
+      // 保存を押してから応答までの間に変えたなら、保存済みと扱わない (変更ありのまま残す #1764)
+      if (JSON.stringify(latestProjectRef.current) !== JSON.stringify(project)) {
+        dismissServerBanner();
+        await acknowledgeServerMtime("project");
+        return;
+      }
       setIsDirty(false);
       isDirtyRef.current = false;
       dismissServerBanner();
@@ -1287,7 +1297,7 @@ function FlowEditorInner() {
         mode={mode}
         onStartEditing={() => { void actions.startEditing().then(reloadProject).catch((err) => reportFailure(err, "画面フローの読み込み")); /* 元の版 = 読んだ中身 #1775 */ }}
         onSave={() => { void handleSave(); }}
-        onDiscardClick={() => setShowDiscardDialog(true)}
+        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges: () => isDirtyRef.current, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
         onForceReleaseClick={() => setShowForceReleaseDialog(true)}
         saving={isSaving}
         dirty={isDirty}

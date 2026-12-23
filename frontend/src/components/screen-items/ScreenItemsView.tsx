@@ -30,7 +30,9 @@ import {
   AfterForceUnlockChoiceDialog,
 } from "../editing/ConfirmDialogs";
 import { SaveConflictDialog } from "../editing/SaveConflictDialog";
-import { ResumeOrDiscardDialog } from "../editing/ResumeOrDiscardDialog";
+import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
+import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
+import { endEditingOrConfirm } from "../../utils/endEditing";
 import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
 import { RenameEntityDialog } from "../common/RenameEntityDialog";
 import { ReferencesButton } from "../common/ReferencesButton";
@@ -97,10 +99,9 @@ import { HelpHint } from "../help/HelpHint";
 import { GridFillHandle } from "../common/GridFillHandle";
 import { useRowDragReorder } from "../../hooks/useRowDragReorder";
 import { moveItem, remapIndexSet } from "../../utils/rowReorder";
-import { resumeChoice } from "../../utils/editSessionHints";
 import { renameItemInDocument } from "./renameItemInDocument";
 import { useLayoutComponents } from "../../store/layoutComponentStore";
-import { hasDraft } from "../../utils/draftStorage";
+import { loadDraft } from "../../utils/draftStorage";
 
 type ScreenMeta = { id: string; name: string };
 
@@ -127,8 +128,6 @@ export function ScreenItemsView() {
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
   const [showForceReleaseDialog, setShowForceReleaseDialog] = useState(false);
   const afterUpdate = useAfterUpdate();
-  const [showResumeDialog, setShowResumeDialog] = useState(false);
-  const [resumeCanDiscard, setResumeCanDiscard] = useState(true);
 
   // #1330: ScreenItemsView 起点の Screen rename refactor。完了後は Items 画面に留まる。
   const [showRenameDialog, setShowRenameDialog] = useState(false);
@@ -215,7 +214,7 @@ export function ScreenItemsView() {
     isDirty, isSaving, serverChanged,
     update, updateSilent, commit,
     undo, redo, canUndo, canRedo,
-    postSave, handleReset, dismissServerBanner,
+    beginSave, postSave, hasUnsavedChanges, handleReset, dismissServerBanner,
     reload, baseline,
   } = useResourceEditor<ScreenItemsDocument>({
     tabType: "screen-items",
@@ -298,6 +297,8 @@ export function ScreenItemsView() {
       clearTimeout(draftUpdateTimer.current);
       draftUpdateTimer.current = null;
     }
+    // 保存する中身を覚える (応答までの間に打った変更を、保存済みと扱わない #1764)
+    beginSave();
     if (screenId && fileRef.current && editSession?.id) {
       await sendDraftUpdate(editSession.id, fileRef.current);
     }
@@ -305,7 +306,7 @@ export function ScreenItemsView() {
     const { conflicted, failed } = await actions.save();
     if (conflicted || failed) return;
     await postSave();
-  }, [isReadonly, isSaving, actions, postSave, screenId, editSession]);
+  }, [isReadonly, isSaving, actions, postSave, screenId, editSession, beginSave]);
 
   // Ctrl+S で保存 (保存ボタンの title にも書いてある)
   useSaveShortcut(() => {
@@ -323,17 +324,6 @@ export function ScreenItemsView() {
     await actions.forceReleaseOther();
   }, [actions]);
 
-  const handleResumeContinue = useCallback(async () => {
-    setShowResumeDialog(false);
-    await actions.startEditing();
-  }, [actions]);
-
-  const handleResumeDiscard = useCallback(async () => {
-    setShowResumeDialog(false);
-    await actions.discard();
-    await reload();
-  }, [actions, reload]);
-
   // タブ dirty マーク
   useEffect(() => {
     if (!screenId) return;
@@ -341,25 +331,19 @@ export function ScreenItemsView() {
     setTabDirty(tabId, isDirty);
   }, [screenId, isDirty]);
 
-  // 復元ダイアログ (readonly + draft 存在時)
-  useEffect(() => {
-    if (sessionLoading) return;
-    if (mode.kind !== "readonly") return;
-    if (!screenId) return;
-    let cancelled = false;
-    (async () => {
-      const res = await mcpBridge.request("editSession.list", { resourceType: "screen-item", resourceId: screenId }) as { sessions: Array<{ state?: string; participants?: Record<string, unknown> }> } | null;
-      if (cancelled) return;
-      // #980-A: 自分が participant として参加していた Active session のみ対象。
-      const mySessionId = mcpBridge.getSessionId();
-      // 保存していない変更が残っているとき (サーバへ届いていない編集は、このブラウザの下書きで見る)。保存したまま残っている別のページ (画面デザイン) のセッションは、続きではない (ISSUE #1528)
-      const draft = hasDraft("screen-items", screenId);
-      const choice = resumeChoice(res?.sessions ?? [], mySessionId, "screen-items");
-      // どのページで作ったか分からない下書きだけのときは「続ける」だけ (ここでは捨てない #1762)
-      if (choice.show || draft) { setResumeCanDiscard(choice.canDiscard || draft); setShowResumeDialog(true); }
-    })().catch((err) => reportFailure(err, "編集セッションの確認"));
-    return () => { cancelled = true; };
-  }, [sessionLoading, mode.kind, screenId]);
+  // 前回の編集の続き: 中身が原本と同じなら何も出さず、違えば帯で出す (#1764)。このページで作ったセッションだけを見る (#1762)
+  const resume = useLeftoverDraft({
+    resourceType: "screen-item",
+    resourceId: screenId,
+    origin: "screen-items",
+    enabled: !!file && !sessionLoading && mode.kind === "readonly",
+    draftKind: "screen-items",
+    getOriginal: () => baseline,
+    getLocalDraft: () => (screenId ? loadDraft("screen-items", screenId) : null),
+    startEditing: actions.startEditing,
+    attach,
+    reset: handleReset,
+  });
 
   const handleAddItem = useCallback(() => {
     updateWithDraft((f) => {
@@ -816,7 +800,7 @@ export function ScreenItemsView() {
         showToast(`保存できなかったので、項目 ID は変えていません (${oldId} のまま)。保存してから、もう一度 ID を変えてください`, "error");
         return;
       }
-      await postSave();
+      await postSave(reverted);
     }
     try {
       await mcpBridge.request("renameScreenItem", {
@@ -979,7 +963,7 @@ export function ScreenItemsView() {
         mode={mode}
         onStartEditing={actions.startEditing}
         onSave={() => { runReporting(handleSave, "画面項目の保存"); }}
-        onDiscardClick={() => setShowDiscardDialog(true)}
+        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
         onForceReleaseClick={() => setShowForceReleaseDialog(true)}
         saving={isSaving}
         dirty={isDirty}
@@ -1000,13 +984,8 @@ export function ScreenItemsView() {
         />
       )}
 
-      {showResumeDialog && (
-        <ResumeOrDiscardDialog
-          onResume={handleResumeContinue}
-          onDiscard={handleResumeDiscard}
-          onCancel={() => setShowResumeDialog(false)}
-          canDiscard={resumeCanDiscard}
-        />
+      {resume.leftover && (
+        <ResumeDraftBanner leftover={resume.leftover} onContinue={resume.onContinue} onDiscard={resume.onDiscard} />
       )}
 
       {showDiscardDialog && (

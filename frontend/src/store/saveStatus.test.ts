@@ -27,4 +27,13 @@ describe("saveStatus", () => {
     saveStatus.draftSynced();
     expect(saveStatus.get().draftFailed).toBe(false);
   });
+  it("接続が切れているあいだは「保存済み」「原本と同じ」と出さない (#1764 の 6)", () => {
+    const at = new Date(2026, 0, 1, 12, 3).getTime();
+    const dirty = describeSaveStatus(true, { draftAt: at, savedAt: null, draftFailed: false }, false);
+    expect(dirty.text).not.toMatch(/保存済み|原本と同じ/);
+    expect(dirty.text).toContain("変更はこのブラウザに残っています");
+    expect(dirty.tone).toBe("warn");
+    const clean = describeSaveStatus(false, { draftAt: null, savedAt: at, draftFailed: false }, false);
+    expect(clean.text).not.toMatch(/保存済み|原本と同じ/);
+  });
 });

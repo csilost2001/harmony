@@ -28,7 +28,10 @@ import {
   ForcedOutChoiceDialog,
   AfterForceUnlockChoiceDialog,
 } from "../editing/ConfirmDialogs";
-import { ResumeOrDiscardDialog } from "../editing/ResumeOrDiscardDialog";
+import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
+import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
+import { endEditingOrConfirm } from "../../utils/endEditing";
+import { loadDraft } from "../../utils/draftStorage";
 import { SaveConflictDialog } from "../editing/SaveConflictDialog";
 import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
 import {
@@ -63,7 +66,6 @@ import { ExternalOutcomeDefaultsPanel } from "./internal/categories/ExternalOutc
 import { ExtensionCategoriesPanel } from "./internal/categories/ExtensionCategoriesPanel";
 import { reportFailure, runReporting } from "../../utils/failureToast";
 import { GridFillHandle } from "../common/GridFillHandle";
-import { ownEditSessions } from "../../utils/editSessionHints";
 
 type Category =
   | "msg" | "regex" | "limit"
@@ -131,7 +133,6 @@ export function ConventionsCatalogView() {
   const [activeCategory, setActiveCategory] = useState<Category>("msg");
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
   const [showForceReleaseDialog, setShowForceReleaseDialog] = useState(false);
-  const [showResumeDialog, setShowResumeDialog] = useState(false);
 
   const sessionId = mcpBridge.getSessionId();
 
@@ -143,12 +144,12 @@ export function ConventionsCatalogView() {
   });
 
   const {
-    state: catalog,
+    state: catalog, baseline,
     isDirty, isSaving, serverChanged,
     update, updateSilent, commit,
     undo, redo, canUndo, canRedo, history, jumpTo,
     handleReset, dismissServerBanner,
-    postSave,
+    beginSave, postSave, hasUnsavedChanges,
     reload,
   } = useResourceEditor<ConventionsCatalog>({
     tabType: "conventions-catalog",
@@ -203,6 +204,8 @@ export function ConventionsCatalogView() {
       clearTimeout(draftUpdateTimer.current);
       draftUpdateTimer.current = null;
     }
+    // 保存する中身を覚える (応答までの間に打った変更を、保存済みと扱わない #1764)
+    beginSave();
     if (catalogRef.current && editSession?.id) {
       await sendDraftUpdate(editSession.id, catalogRef.current);
     }
@@ -221,7 +224,7 @@ export function ConventionsCatalogView() {
     if (commit.failed) return;
     showToast("保存しました");
     await postSave();
-  }, [isReadonly, isSaving, postSave, saveCheckConflict, saveCommit, editSession]);
+  }, [isReadonly, isSaving, postSave, saveCheckConflict, saveCommit, editSession, beginSave]);
 
   // Ctrl+S で保存 (保存ボタンの title にも書いてある)
   useSaveShortcut(() => {
@@ -239,17 +242,6 @@ export function ConventionsCatalogView() {
     await actions.forceReleaseOther();
   }, [actions]);
 
-  const handleResumeContinue = useCallback(async () => {
-    setShowResumeDialog(false);
-    await actions.startEditing();
-  }, [actions]);
-
-  const handleResumeDiscard = useCallback(async () => {
-    setShowResumeDialog(false);
-    await actions.discard();
-    await reload();
-  }, [actions, reload]);
-
   // タブ dirty マーク
   useEffect(() => {
     const tabId = makeTabId("conventions-catalog", "singleton");
@@ -257,21 +249,19 @@ export function ConventionsCatalogView() {
   }, [isDirty]);
 
   // 復元ダイアログ (readonly + draft 存在時)
-  useEffect(() => {
-    if (sessionLoading) return;
-    if (mode.kind !== "readonly") return;
-    let cancelled = false;
-    (async () => {
-      const res = await mcpBridge.request("editSession.list", { resourceType: "convention", resourceId: "singleton" }) as { sessions: Array<{ state?: string; participants?: Record<string, unknown> }> } | null;
-      if (cancelled) return;
-      // #980-A: 自分が participant として参加していた Active session のみ対象。
-      const mySessionId = mcpBridge.getSessionId();
-      // 「前回の編集の続き」になる自分のセッション (見ているだけのものは除く。破棄と同じ判断 #1762)
-      const hasMyActiveSession = ownEditSessions(res?.sessions ?? [], mySessionId).length > 0;
-      if (hasMyActiveSession) setShowResumeDialog(true);
-    })().catch((err) => reportFailure(err, "編集セッションの確認"));
-    return () => { cancelled = true; };
-  }, [sessionLoading, mode.kind]);
+  // 前回の編集の続き: 中身が原本と同じなら何も出さず、違えば帯で出す (#1764)
+  const resume = useLeftoverDraft({
+    resourceType: "convention",
+    resourceId: "singleton",
+    draftId: RESOURCE_ID,
+    enabled: !!catalog && !sessionLoading && mode.kind === "readonly",
+    draftKind: "conventions-catalog",
+    getOriginal: () => baseline,
+    getLocalDraft: () => loadDraft("conventions-catalog", RESOURCE_ID),
+    startEditing: actions.startEditing,
+    attach,
+    reset: handleReset,
+  });
 
   const addMsg = useCallback((key: string) => {
     updateWithDraft((c) => { if (!c.msg) c.msg = {}; if (!c.msg[key]) c.msg[key] = { template: "" }; });
@@ -377,7 +367,7 @@ export function ConventionsCatalogView() {
         mode={mode}
         onStartEditing={actions.startEditing}
         onSave={() => { runReporting(handleSave, "規約カタログの保存"); }}
-        onDiscardClick={() => setShowDiscardDialog(true)}
+        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
         onForceReleaseClick={() => setShowForceReleaseDialog(true)}
         saving={isSaving}
         dirty={isDirty}
@@ -411,12 +401,8 @@ export function ConventionsCatalogView() {
         />
       )}
 
-      {showResumeDialog && (
-        <ResumeOrDiscardDialog
-          onResume={handleResumeContinue}
-          onDiscard={handleResumeDiscard}
-          onCancel={() => setShowResumeDialog(false)}
-        />
+      {resume.leftover && (
+        <ResumeDraftBanner leftover={resume.leftover} onContinue={resume.onContinue} onDiscard={resume.onDiscard} />
       )}
 
       {showDiscardDialog && (

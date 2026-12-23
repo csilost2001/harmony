@@ -31,6 +31,8 @@ async function dismissLeftovers(page: Page) {
   await page.waitForTimeout(800);
   for (let i = 0; i < 3 && await page.getByTestId("resume-discard").isVisible().catch(() => false); i++) {
     await page.getByTestId("resume-discard").click();
+    // 帯の「捨てる」は確認のあとで捨てる (#1764)
+    await page.getByTestId("discard-confirm").click({ timeout: 3000 }).catch(() => undefined);
     await page.locator(".edit-mode-modal-backdrop").waitFor({ state: "hidden", timeout: 5000 }).catch(() => undefined);
   }
 }
@@ -78,14 +80,16 @@ test.describe("前回の続きの破棄と、ほかの人の編集 (#1762)", { t
         await br.request("editSession.attachAsView", { editSessionId: id, displayLabel: "B" });
         const { editSession } = await br.request("editSession.create", { resourceType: "table", resourceId: "cart-item", displayLabel: "B" }) as { editSession: { id: string } };
         const { payload } = await br.request("editSession.fetchPayload", { editSessionId: editSession.id }) as { payload: unknown };
-        await br.request("editSession.update", { editSessionId: editSession.id, payload: payload ?? {} });
+        // 原本と違う中身にする (原本と同じ下書きは、続きとして出さずに片づける #1764)
+        await br.request("editSession.update", { editSessionId: editSession.id, payload: { ...((payload as Record<string, unknown> | null) ?? {}), description: "B の下書き" } });
         return editSession.id;
       }, { id: aSession });
 
-      // 3) B が読み込み直すと、B 自身の下書きで窓が出る → 破棄
+      // 3) B が読み込み直すと、B 自身の下書きで続きの帯が出る (#1764 で窓から帯へ) → 捨てる → 確認
       await b.reload();
       await expect(b.getByTestId("resume-discard")).toBeVisible({ timeout: 15_000 });
       await b.getByTestId("resume-discard").click();
+      await b.getByTestId("discard-confirm").click();
       await expect(b.locator(".edit-mode-modal-backdrop")).toHaveCount(0);
 
       // 4) B の下書きだけが終わり、A のセッションと A の打った変更は残る

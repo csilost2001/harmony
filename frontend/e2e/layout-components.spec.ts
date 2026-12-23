@@ -44,7 +44,10 @@ async function save(page: Page) { await page.getByTestId("edit-mode-save").click
  */
 async function endEditing(page: Page) {
   await page.getByTestId("edit-mode-discard").click();
-  await page.getByTestId("discard-confirm").click();
+  // 保存していない変更があるときだけ確認が出る (保存済み (変更なし) の「編集を終える」は確認なしに閲覧へ戻る (#1764))
+  const confirm = page.getByTestId("discard-confirm");
+  await Promise.race([confirm.waitFor({ state: "visible", timeout: 10000 }), page.getByTestId("edit-mode-start").waitFor({ state: "visible", timeout: 10000 })]).catch(() => undefined);
+  if (await confirm.isVisible().catch(() => false)) await confirm.click();
   await expect(page.getByTestId("edit-mode-start")).toBeVisible({ timeout: 10000 });
 }
 

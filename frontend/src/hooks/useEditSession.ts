@@ -232,7 +232,7 @@ const ALREADY_DISCARDED = /current: Discarded/;
  * セッションを 1 つ破棄する。すでに破棄済み (ほかの画面・期限切れ・前の操作) なら、破棄できたものとして進む。
  * 破棄を送る前に「終わった」と覚える (少し間をおいて送る下書きが、破棄のあとに届いて断られるのを防ぐ #1701)
  */
-async function discardOne(editSessionId: string): Promise<void> {
+export async function discardOne(editSessionId: string): Promise<void> {
   markEditSessionEnded(editSessionId);
   try {
     await mcpBridge.request("editSession.discard", { editSessionId });

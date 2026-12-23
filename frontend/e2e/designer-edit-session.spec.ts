@@ -94,11 +94,10 @@ test.describe("画面デザイナー edit-session — シナリオ 1: 編集開�
     await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 8000 });
     await expect(page.getByTestId("edit-mode-discard")).toBeVisible();
 
-    // 明示的に discard で editing 終了 → readonly 復帰
+    // 明示的に「編集を終える」で editing 終了 → readonly 復帰。保存済み (変更なし) の「編集を終える」は確認なしに閲覧へ戻る (#1764)
     await page.getByTestId("edit-mode-discard").click();
-    await expect(page.getByTestId("discard-confirm")).toBeVisible({ timeout: 3000 });
-    await page.getByTestId("discard-confirm").click();
     await expect(page.getByTestId("edit-mode-start")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("discard-confirm")).toHaveCount(0);
   });
 });
 
@@ -129,6 +128,9 @@ test.describe("画面デザイナー edit-session — シナリオ 2: 編集中 
     await expect(editStartBtn).toBeVisible({ timeout: 10000 });
     await editStartBtn.click();
     await expect(page.getByTestId("edit-mode-discard")).toBeVisible({ timeout: 5000 });
+    // 破棄の確認は、保存していない変更があるときに出る (#1764)。変更を 1 つ作ってから破棄する
+    await page.getByRole("button", { name: /空の画面から作る/ }).click();
+    await expect(page.getByTestId("edit-mode-save")).toBeEnabled({ timeout: 5000 });
     await page.getByTestId("edit-mode-discard").click();
     await expect(page.getByTestId("discard-confirm")).toBeVisible({ timeout: 3000 });
     await page.getByTestId("discard-confirm").click();

@@ -4,6 +4,7 @@ import { friendlyLabel } from "../../utils/participantLabel";
 import { getActiveTabId } from "../../store/tabStore";
 import { getChangeSource, requestShowChanges } from "../../utils/changeSource";
 import { describeSaveStatus, useSaveStatus } from "../../store/saveStatus";
+import { useBridgeConnected } from "../../hooks/useBridgeConnected";
 
 interface Props {
   mode: EditMode;
@@ -28,6 +29,7 @@ export function EditModeToolbar({
   ownerLabel,
 }: Props) {
   const status = useSaveStatus();
+  const connected = useBridgeConnected();
   if (mode.kind === "readonly") {
     return (
       <div className="edit-mode-toolbar edit-mode-toolbar--readonly">
@@ -102,7 +104,7 @@ export function EditModeToolbar({
           {dirty === false ? "編集を終える" : "破棄"}
         </button>
         {dirty !== undefined && (() => {
-          const st = describeSaveStatus(dirty, status);
+          const st = describeSaveStatus(dirty, status, connected);
           return <span className={`edit-mode-save-status is-${st.tone}`} role="status" data-testid="edit-mode-save-status">{st.text}</span>;
         })()}
       </div>

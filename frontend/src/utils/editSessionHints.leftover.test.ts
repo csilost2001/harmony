@@ -1,0 +1,81 @@
+/**
+ * 「前回の編集の続き」を中身で決める (#1764 の 2)。同じ・違う・比べられない (違うとみなす)。
+ */
+import { describe, it, expect, beforeEach } from "vitest";
+import { judgeLeftover, rememberEditSessionOrigin, resumeBannerText, type LeftoverSession } from "./editSessionHints";
+
+const ME = "me";
+const original = { id: "t1", name: "受注", columns: [{ id: "c1", name: "ID" }], updatedAt: "2026-01-01T00:00:00Z" };
+const mine = (over: Partial<LeftoverSession> = {}): LeftoverSession => ({ id: "es-1", state: "Active", participants: { [ME]: { role: "Edit" } }, sequence: 2, saveHistory: [{ sequence: 2 }], payload: original, ...over });
+
+beforeEach(() => { sessionStorage.clear(); });
+
+describe("judgeLeftover", () => {
+  it("続きが無い", () => {
+    expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null })).toEqual({ kind: "none" });
+  });
+
+  it("同じ: 保存したまま残ったセッション (更新日時だけ違う) は同じ。閉じてよい", () => {
+    const r = judgeLeftover({ sessions: [mine({ payload: { ...original, updatedAt: "2026-12-24T00:00:00Z" } })], mySessionId: ME, original, localDraft: null });
+    expect(r).toEqual({ kind: "same", discardIds: ["es-1"], localDraftSame: false });
+  });
+
+  it("同じ: 下書きを 1 度も送っていないセッション・原本と同じブラウザの下書き", () => {
+    const r = judgeLeftover({ sessions: [mine({ payload: null, sequence: 0, saveHistory: [] })], mySessionId: ME, original, localDraft: structuredClone(original) });
+    expect(r).toEqual({ kind: "same", discardIds: ["es-1"], localDraftSame: true });
+  });
+
+  it("違う: このブラウザの下書きが違えば、その変更の件数。続けるのは、このブラウザの下書き", () => {
+    const draft = { ...original, name: "受注 (改)", columns: [...original.columns, { id: "c2", name: "日付" }] };
+    const r = judgeLeftover({ sessions: [mine()], mySessionId: ME, original, localDraft: draft });
+    expect(r).toMatchObject({ kind: "different", count: 2, canDiscard: true, sessionIds: ["es-1"] });
+    expect((r as { resumeSessionId?: string }).resumeSessionId).toBeUndefined();
+  });
+
+  it("違う: サーバの下書きだけが違えば、そのセッションに入り直して続ける", () => {
+    const r = judgeLeftover({ sessions: [mine({ payload: { ...original, name: "受注 (改)" }, sequence: 3 })], mySessionId: ME, original, localDraft: null });
+    expect(r).toMatchObject({ kind: "different", count: 1, canDiscard: true, resumeSessionId: "es-1" });
+  });
+
+  it("比べられない: 原本を読めていない・中身が届いていない変更がある → 違うとみなす (件数は分からない)", () => {
+    expect(judgeLeftover({ sessions: [mine()], mySessionId: ME, original: null, localDraft: null })).toMatchObject({ kind: "different", count: null });
+    expect(judgeLeftover({ sessions: [mine({ payload: null, sequence: 4, saveHistory: [{ sequence: 1 }] })], mySessionId: ME, original, localDraft: null })).toMatchObject({ kind: "different", count: null });
+  });
+
+  it("見ているだけ (View) で入っているセッションは、続きではない (ほかの人の編集)", () => {
+    const viewer = mine({ participants: { [ME]: { role: "View" }, other: { role: "Edit" } }, payload: { ...original, name: "ほかの人" } });
+    expect(judgeLeftover({ sessions: [viewer], mySessionId: ME, original, localDraft: null })).toEqual({ kind: "none" });
+  });
+
+  it("origin を渡すページ: もう片方のページのセッションは見ない。どのページか分からず違う中身があれば「続ける」だけ", () => {
+    rememberEditSessionOrigin("es-design", "screen-layout");
+    const other = mine({ id: "es-design", payload: { ...original, name: "デザイン" }, sequence: 3 });
+    expect(judgeLeftover({ sessions: [other], mySessionId: ME, origin: "screen-items", original, localDraft: null })).toEqual({ kind: "none" });
+    const unknown = mine({ id: "es-unknown", payload: { ...original, name: "どこか" }, sequence: 3 });
+    expect(judgeLeftover({ sessions: [unknown], mySessionId: ME, origin: "screen-items", original, localDraft: null })).toMatchObject({ kind: "different", canDiscard: false, sessionIds: [] });
+    // どのページか分からないセッションは、同じ中身でも閉じない
+    const unknownSame = mine({ id: "es-unknown", sequence: 3, saveHistory: [] });
+    expect(judgeLeftover({ sessions: [unknownSame], mySessionId: ME, origin: "screen-items", original, localDraft: null })).toEqual({ kind: "same", discardIds: [], localDraftSame: false });
+  });
+
+  it("このページで編集中のまま開いているセッション (タブを閉じずに移った) は、中身が同じでも比べられないとみなす (#1764 の条件)", () => {
+    const r = judgeLeftover({ sessions: [mine()], mySessionId: ME, original, localDraft: null, liveSessionIds: new Set(["es-1"]) });
+    expect(r).toMatchObject({ kind: "different", count: null, canDiscard: true });
+    // タブを閉じた・読み込み直した (編集中の印が無い) なら、中身で比べて同じ
+    expect(judgeLeftover({ sessions: [mine()], mySessionId: ME, original, localDraft: null, liveSessionIds: new Set() }).kind).toBe("same");
+  });
+
+  it("このブラウザの下書きとサーバの下書きの両方があり、中身が違えば、その印 (otherDraftSessionId) を付ける (#1764 の条件)", () => {
+    const local = { ...original, name: "このブラウザ" };
+    const server = mine({ payload: { ...original, name: "サーバ" }, sequence: 3 });
+    expect(judgeLeftover({ sessions: [server], mySessionId: ME, original, localDraft: local })).toMatchObject({ kind: "different", otherDraftSessionId: "es-1" });
+    // 同じ中身なら付けない
+    const same = mine({ payload: local, sequence: 3 });
+    expect((judgeLeftover({ sessions: [same], mySessionId: ME, original, localDraft: local }) as { otherDraftSessionId?: string }).otherDraftSessionId).toBeUndefined();
+  });
+
+  it("帯の文", () => {
+    expect(resumeBannerText(3)).toBe("保存していない変更が 3 件あります");
+    expect(resumeBannerText(null)).toBe("保存していない変更があります");
+  });
+});
