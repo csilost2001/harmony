@@ -29,7 +29,16 @@ export function SectionTabs() {
       if (keepFocus.current === at && document.activeElement !== refs.current[at]) refs.current[at]?.focus();
     }, ms));
     const done = window.setTimeout(() => { keepFocus.current = null; }, 450);
-    return () => { timers.forEach(clearTimeout); clearTimeout(done); };
+    // 人が次の操作 (Ctrl+K で探す・ほかの所を押す) を始めたら、戻すのをやめる (打っている欄からカーソルを奪わない)。
+    // 続けて矢印で移ったときは、このあとの open が決め直す
+    const stop = () => { keepFocus.current = null; };
+    window.addEventListener("keydown", stop, { capture: true });
+    window.addEventListener("pointerdown", stop, { capture: true });
+    return () => {
+      timers.forEach(clearTimeout); clearTimeout(done);
+      window.removeEventListener("keydown", stop, { capture: true });
+      window.removeEventListener("pointerdown", stop, { capture: true });
+    };
   }, [found?.tabIndex, location.pathname]);
 
   if (!found) return null;

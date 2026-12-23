@@ -11,6 +11,7 @@
  */
 
 import { useState, useEffect, useCallback } from "react";
+import { useTransientState } from "../../hooks/useTransientState";
 import { loadRawProject, saveTechStack } from "../../store/flowStore";
 import { validateTechStackConstraints } from "../../utils/techStackConstraints";
 import { TECH_STACK_PRESETS, applyPreset } from "../../utils/techStackPresets";
@@ -457,7 +458,7 @@ export function TechStackView() {
   const [techStack, setTechStack] = useState<HarmonyTechStack>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useTransientState<boolean>(false, 2000);
 
   const violations = validateTechStackConstraints(techStack);
   const hasViolations = violations.length > 0;
@@ -482,13 +483,12 @@ export function TechStackView() {
     try {
       await saveTechStack(techStack);
       setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 2000);
     } catch (e) {
       console.error("[TechStackView] save failed", e);
     } finally {
       setSaving(false);
     }
-  }, [techStack, hasViolations, saving]);
+  }, [techStack, hasViolations, saving, setSaveSuccess]);
 
   const updateDesigner   = useCallback((d: TechStackDesigner)   => setTechStack((ts) => ({ ...ts, designer:   d })), []);
   const updateBackend    = useCallback((b: TechStackBackend)    => setTechStack((ts) => ({ ...ts, backend:    b })), []);

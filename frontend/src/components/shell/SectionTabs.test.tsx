@@ -92,6 +92,21 @@ describe("区分のタブ (#1771)", () => {
     input.remove();
   });
 
+  it("キーボードで移ったあと、人が次の操作 (Ctrl+K など) を始めたら、カーソルをタブへ戻さない", async () => {
+    renderAt("/w/ws1/table/list");
+    const first = screen.getAllByRole("tab")[0];
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowRight" });
+    // すぐに検索の窓を開いて打ち始める
+    fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    expect(document.activeElement).toBe(input);
+    input.remove();
+  });
+
   it("まとめた画面でない所・編集の画面では出ない", () => {
     for (const p of ["/w/ws1/", "/w/ws1/screen/list", "/w/ws1/table/edit/orders", "/w/ws1/generic-definition/message/E001"]) {
       renderAt(p);

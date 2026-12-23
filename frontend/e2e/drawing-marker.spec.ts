@@ -4,6 +4,7 @@
  * マルチストローク対応 + 消しゴムツールの動作検証。
  */
 import { test, expect, type Page } from "@playwright/test";
+import { startDrawing } from "./helpers/processFlowHeader";
 import {
   setupTestWorkspace,
   cleanupRealWorkspaces,
@@ -120,9 +121,8 @@ test.describe("描画マーカー (#261)", { tag: ["@regression"] }, () => {
     // ツールバーは描画モード OFF では非表示
     await expect(page.locator(".drawing-toolbar")).toHaveCount(0);
 
-    await page.locator("button:has-text('描画')").click();
+    await startDrawing(page);
     await expect(overlay).toHaveCSS("pointer-events", "auto");
-    await expect(page.locator("button:has-text('描画中')")).toBeVisible();
     // ツールバー表示
     await expect(page.locator(".drawing-toolbar")).toBeVisible();
     // ペンが既定でアクティブ (色スウォッチも active を持つのでツール group に限定)
@@ -134,7 +134,7 @@ test.describe("描画マーカー (#261)", { tag: ["@regression"] }, () => {
     page.on("dialog", async (d) => {
       if (d.type() === "prompt") await d.accept("まとめて修正して");
     });
-    await page.locator("button:has-text('描画')").click();
+    await startDrawing(page);
 
     const overlay = page.locator(".drawing-overlay");
     const box = await overlay.boundingBox();
@@ -152,7 +152,7 @@ test.describe("描画マーカー (#261)", { tag: ["@regression"] }, () => {
 
     // ツールバーは閉じて描画モード OFF
     await expect(page.locator(".drawing-toolbar")).toHaveCount(0);
-    await expect(page.locator("button:has-text('描画')")).toBeVisible();
+    await expect(overlay).toHaveCSS("pointer-events", "none");
 
     // 新 marker が 1 件追加された (既存 1 + 新 1 = 2)
     await expect(overlay.locator("path")).toHaveCount(2);
@@ -170,7 +170,7 @@ test.describe("描画マーカー (#261)", { tag: ["@regression"] }, () => {
 
   test("undo ボタンで 1 ストローク戻せる", async ({ page }) => {
     await setup(page);
-    await page.locator("button:has-text('描画')").click();
+    await startDrawing(page);
 
     const overlay = page.locator(".drawing-overlay");
     const box = await overlay.boundingBox();
@@ -188,7 +188,7 @@ test.describe("描画マーカー (#261)", { tag: ["@regression"] }, () => {
 
   test("キャンセルで描画破棄・marker は増えない", async ({ page }) => {
     await setup(page);
-    await page.locator("button:has-text('描画')").click();
+    await startDrawing(page);
 
     const overlay = page.locator(".drawing-overlay");
     const box = await overlay.boundingBox();
@@ -209,7 +209,7 @@ test.describe("描画マーカー (#261)", { tag: ["@regression"] }, () => {
     page.on("dialog", async (d) => {
       if (d.type() === "prompt") await d.accept("色変更テスト");
     });
-    await page.locator("button:has-text('描画')").click();
+    await startDrawing(page);
 
     // 色・太さ プリセットが表示される (ペン時のみ)
     await expect(page.locator(".drawing-color-swatch")).toHaveCount(4);
@@ -257,7 +257,7 @@ test.describe("描画マーカー (#261)", { tag: ["@regression"] }, () => {
 
   test("消しゴムツール時は色選択UIが非表示になる", async ({ page }) => {
     await setup(page);
-    await page.locator("button:has-text('描画')").click();
+    await startDrawing(page);
     // ペン時は色スウォッチあり
     await expect(page.locator(".drawing-color-swatch")).toHaveCount(4);
     // 消しゴムに切替 → 色スウォッチ消える
@@ -267,7 +267,7 @@ test.describe("描画マーカー (#261)", { tag: ["@regression"] }, () => {
 
   test("消しゴムツールで既存 shape marker を削除できる", async ({ page }) => {
     await setup(page);
-    await page.locator("button:has-text('描画')").click();
+    await startDrawing(page);
 
     // 消しゴムに切替
     await page.locator(".drawing-toolbar-btn[title*='消しゴム']").click();

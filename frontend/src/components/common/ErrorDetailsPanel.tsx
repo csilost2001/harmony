@@ -5,6 +5,7 @@
  * 目的: ユーザーが「どう伝えれば治るか」困ったときに、最小限の操作でログを共有できるようにする。
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTransientState } from "../../hooks/useTransientState";
 import { clearErrorLog, getErrorLog, type ErrorLogEntry } from "../../utils/errorLog";
 import { listAllDrafts } from "../../utils/draftStorage";
 import { mcpBridge } from "../../mcp/mcpBridge";
@@ -81,7 +82,7 @@ function buildReport(
 export function ErrorDetailsPanel({ message, stack, context, hideHistory, includeServerLog }: Props) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [stackOpen, setStackOpen] = useState(false);
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const [copyState, setCopyState] = useTransientState<"idle" | "copied" | "failed">("idle", 2000);
 
   const history = useMemo(() => (hideHistory ? [] : getErrorLog()), [hideHistory]);
 
@@ -106,11 +107,10 @@ export function ErrorDetailsPanel({ message, stack, context, hideHistory, includ
   const handleCopy = useCallback(async () => {
     const ok = await copyText(report);
     setCopyState(ok ? "copied" : "failed");
-    setTimeout(() => setCopyState("idle"), 2000);
-  }, [report]);
+  }, [report, setCopyState]);
 
   // 報告用の文 (版・コミット・URL・画面・直前の操作 5 件・エラーを、貼れる形に。続編 第 10 弾 #200)。版は、つながっているときだけ (2 秒で諦める)
-  const [textCopyState, setTextCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const [textCopyState, setTextCopyState] = useTransientState<"idle" | "copied" | "failed">("idle", 2000);
   const handleCopyText = useCallback(async () => {
     const version = await Promise.race([opsApi.version().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 2000))]) as VersionInfo | null;
     const tab = getTabs().find((t) => t.id === getActiveTabId());
@@ -121,8 +121,7 @@ export function ErrorDetailsPanel({ message, stack, context, hideHistory, includ
     });
     const ok = await copyText(text);
     setTextCopyState(ok ? "copied" : "failed");
-    setTimeout(() => setTextCopyState("idle"), 2000);
-  }, [message, stack, drafts]);
+  }, [message, stack, drafts, setTextCopyState]);
 
   const handleDownload = useCallback(() => {
     const blob = new Blob([report], { type: "application/json" });
