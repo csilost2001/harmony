@@ -25,3 +25,4 @@ export * from "./testData.js";
 export * from "./testScaffold.js";
 export * from "./progress.js";
 export * from "./sqlCatalog.js";
+export * from "./screenBehavior.js";

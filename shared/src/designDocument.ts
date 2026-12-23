@@ -30,6 +30,7 @@ import { deriveSqlCatalog, findDuplicateSql } from "./analysis/sqlCatalog.js";
 import { stateMachineToMermaid } from "./diagrams.js";
 import { checkIntegrity } from "./analysis/integrity.js";
 import { checkDesignLint } from "./analysis/designLint.js";
+import { checkScreenBehavior } from "./analysis/screenBehavior.js";
 import { checkGenericDefinitions } from "./analysis/genericChecks.js";
 import { textOrEmpty } from "./multilineText.js";
 import { checkKanbans } from "./kanbanGen.js";
@@ -926,7 +927,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
 
   // 要確認事項 (設計の外で検出したものも含める)。命名規約・独自ルールの違反も加え、理由つきで抑制されたものを除く
   for (const x of input.extraIssues ?? []) issues.push(x);
-  issues.push(...checkIntegrity(input), ...checkDesignLint(input), ...checkGenericDefinitions(input), ...checkKanbans(input), ...namingIssues(input), ...customRuleIssues(input));
+  issues.push(...checkIntegrity(input), ...checkDesignLint(input), ...checkScreenBehavior(input), ...checkGenericDefinitions(input), ...checkKanbans(input), ...namingIssues(input), ...customRuleIssues(input));
   for (const x of issues) x.key = issueKey(x);
   const { active, status: suppression } = applySuppressions(issues, input.checkSettings?.suppressions ?? [], input.generatedAt ? date : localDate()); // 期限の判定は、利用者の (この環境の) 日付で
   issues.length = 0;

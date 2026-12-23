@@ -1364,6 +1364,16 @@ generated code に `@this/@self` の文字列を **残さない**。展開ルー
   親の `hideOn` は子にも効く (子のクラスは親の隠れ方に重ねない)。必須の入力を含む部品を隠す設計は点検 (`hidden-required-input`) が知らせるので、そのまま生成せず最終レポートに挙げる。`block` は部品の表示の形 (`flex` / `grid` / `table` など) に合わせる。隠すのは見た目だけで、権限の代わりにしない (隠した操作も、サーバの権限の確かめはそのまま)
 - 生成しない所は、仮の値で埋めずに最終レポートに挙げる: 渡せないリンクの引数・行を選べない一覧の `selectedRow` (点検の `selected-row-not-selectable`)・`@self.row` (`self-row`)・読むアクションの入力に無い絞り込みの名前 (点検の `filter-unknown-input`)
 
+### ボタンの押したときと終わったら・入力の項目の列の結び (#1768)
+
+仕様: [docs/spec/screen-unified-editor.md](../../docs/spec/screen-unified-editor.md) 2.3.3・2.3.4・5 章。
+
+- **ボタンの押したとき**: ボタンの部品 (`type: "button"`) が表す項目 (`itemRef`) のイベントは、種類 (`click`・`submit`・名前の無い `click-create` など) に関わらず、すべて押したときのもの。イベントがあれば送信し、**成功して終わったあとに** 部品の `props.screenRef` (と `props.params`) の画面へ移る。失敗した (誤りの応答) ときは移らず、今の画面で誤りを出す。イベントが無いボタンは `screenRef` へのリンク。イベントが 2 つ以上あるボタン (例: 新規と更新で別のアクション) も、行き先は 1 つ (どのイベントのあとも同じ画面)。以前の手順は両方あるときの順を決めていなかった (押すと移るリンクとも読めた) が、いまは「送信して、成功したら移る」
+- **処理フローの画面遷移の工程 (`screenTransition`) が先**: 呼んだアクションの最上位 (分岐の外) に画面遷移の工程があれば、そちらへ移り、ボタンの `screenRef` は使わない (点検が警告で知らせる)。分岐の中だけにあれば、その工程を通った道では工程の画面、通らなかった道ではボタンの `screenRef`。ボタン以外のイベント (値が変わったとき など) の行き先は、処理フローの画面遷移の工程だけで決まる (イベントの欄に行き先は無い)
+- **終わったあとにすること (`events[].effects[]`)**: 呼んだアクションが終わったあとに、並んだ順に行う (メッセージを出す・一覧を読み直す・応答を受け取る など)。処理の前の確認の窓は、効果ではなく処理フロー (または画面横断の振る舞い) に書いてあるものを使う
+- **入力の項目の列の結び** (`direction: "in"` で `binding.kind: "tableColumn"`): 結びは宣言で、処理を作らない。送信の型 (DTO) の欄は、今までどおり渡す値 (`argumentMapping`) から作る。結びは「その欄がどの列に入る値か」の手がかりとして、生成した追加・更新 (SQL・ORM) の値の対応を確かめるのに使う。**書く列は処理フローの工程 (`dbAccess`) に従う (工程が正)**。工程の書く列と結びが違えば、生成は工程のとおりにして、最終レポートに挙げる。結びから処理 (保存の SQL など) を作り足さない。表示 (`out`)・入力と表示 (`both`) の項目の結びの読み方は、上の「画面を開いたときに読むアクション」などのまま変わらない
+- 点検 (`designer__check_design`) の「結んだ表に書いていない」「結びと違う列に書く」「ボタンの終わったらは使われません」は、生成を止めずに最終レポートに挙げる
+
 ### layout (業務部品の木) → 画面構造 (layout がある画面ではこちらが一次情報)
 
 Screen JSON に `layout` がある場合、画面の構造はこれに従う。仕様: [docs/spec/screen-layout.md](../../docs/spec/screen-layout.md)。
@@ -1393,7 +1403,7 @@ Screen JSON に `layout` がある場合、画面の構造はこれに従う。�
 | `button-bar` | `d-flex gap-2 justify-content-{align}` | `flex gap-2 justify-{align}` |
 | `field` | items マッピング (下表) で入力 / 表示要素 | 同左 |
 | `table` | `<table th:each>`。列は `presentation.columns` または `viewDefinitionId` のビュー定義 | テーブルコンポーネント |
-| `button` | `itemRef` の項目の `events[]` から送信先 (処理フロー action の httpRoute) を決める。`screenRef` は画面遷移リンク | 同左 |
+| `button` | `itemRef` の項目に `events[]` があれば、それを送信先 (処理フロー action の httpRoute) にして送信し、**成功して終わったら** `screenRef` の画面へ移る (`screenRef` が無ければ移らない)。`events[]` が無ければ `screenRef` へのリンク (押したら移る画面)。下の「ボタンの押したときと終わったら」 | 同左 |
 | `link` | `<a th:href="@{<遷移先画面の path>}">` | `<Link href>` |
 | `message-area` | 処理結果・エラー表示領域 (flash / BindingResult) | エラー / 通知表示領域 |
 | `html` | `props.html` をそのまま出力 (旧形式から変換できなかった部分) | JSX に変換して出力 |

@@ -51,6 +51,13 @@ const RULES: Array<[RegExp, (m: RegExpExecArray) => string, RegExp?]> = [
   [/取引の中で呼ぶ処理フロー「([^」]+)」が、外部システムを呼んでいます/, (m) => `designer__get_process_flow で「${m[1]}」の外部システムの工程を確かめ、取引の外 (transactionScope の onCommit の中) に出すか、応答を待たない外部呼び出し (fireAndForget: true) にする。取引の中で外部を呼ぶ意図があるなら、設計に補償 (onRollback) を書き、check_design の抑制 (理由つき) で人が確かめる`],
   [/応答の伏せ字|伏せる型|見る欄「|決まった型の組|伏せる範囲「/, () => "designer__get_step で外部システムの工程の responseRedaction (流しなら get_process_flow で応答の stream.relay.redaction) を確かめて直す (preset: \"secretLike\" か patterns に 1 つ以上の正規表現。scope は省くと行ごと、\"match\" なら値と鍵の形に当たった所だけを置き換える。fireAndForget の工程なら responseRedaction を消す)。形と意味は docs/spec/process-flow-external-system.md「応答の伏せ字」"],
   [/画面レイアウト \(業務部品\) が未作成です/, () => "designer__set_screen_layout で部品の木を作る (近い画面は designer__get_screen_layout で読む)"],
+  // 画面の動きと結び (#1768。shared/src/analysis/screenBehavior.ts)
+  [/に結ばれていますが、この画面から呼ぶ処理は、テーブル「([^」]+)」に書いていません/, (m) => `結びは宣言で、保存するのは押したときの処理 (docs/spec/screen-unified-editor.md 5.1)。designer__get_screen_layout で画面のイベントを確かめ、テーブル「${m[1]}」に追加・更新する処理フローのアクションを、保存のボタンのイベント (handlerFlowId・handlerActionId・argumentMapping) で呼ぶ。保存しない項目なら、結びを外すか、入出力 (direction) を表示にする`],
+  [/の結び \([^)]*\) と、処理「([^」]+)」が書く列 \([^)]*\) が違います/, (m) => `処理フローの工程が正 (実際に書くのは工程)。designer__get_process_flow で「${m[1]}」の DB アクセスの SQL を確かめ、書く列が正しければ画面項目の binding.ref.columnId を直す (designer__set_screen_layout)。結びが正しければ、SQL の列を直す (update_step)`],
+  [/は入力の項目ですが、(?:ビューの列|計算式|カタログ)に結ばれています/, () => "入力の値の出所と保存先にならない結び。保存する列があれば binding を tableColumn (テーブルの列) に、処理フローに渡すだけなら flowVariable か結びなしにする。表示だけの項目なら direction を out にする (designer__set_screen_layout)"],
+  [/ボタン「[^」]+」の終わったら \([^)]*\) は使われません/, () => "処理フローの画面遷移が先に効く。designer__get_process_flow で最上位の画面遷移の工程を確かめ、行き先をボタンで決めるなら工程を消す (update_process_flow / edit_steps)。処理フローで決めるなら、ボタンの props.screenRef を外す (designer__set_screen_layout)"],
+  [/ボタン「[^」]+」(?:の終わったら \([^)]*\) と、.*が重なっています|: .*の道によって、移る画面が違います)/, () => "動きは壊れていない (処理フローの遷移を通った道ではそちら、通らなかった道ではボタンの終わったら)。意図どおりなら、design-check.json で理由つきで抑制する。行き先を 1 か所にしたいなら、ボタンの props.screenRef か処理フローの画面遷移の工程のどちらかを外す"],
+  [/ボタン「[^」]+」は、押したときの処理 .*の両方を持ちます/, () => "いまは「処理が成功して終わったあとに移る」と読む (docs/spec/screen-unified-editor.md 2.3.3)。そのままでよければ design-check.json で理由つきで抑制する。押す前に移したいなら、ボタンの項目のイベントを外す (designer__set_screen_layout)"],
 ];
 
 /** 指摘の直し方 (なければ null) */
