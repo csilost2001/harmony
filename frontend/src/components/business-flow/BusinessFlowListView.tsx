@@ -11,7 +11,7 @@ import { useNavigate } from "react-router-dom";
 import { validateBusinessFlow, type BusinessFlow } from "@harmony/shared";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import { mcpBridge } from "../../mcp/mcpBridge";
-import { buildDefaultBusinessFlow, deleteBusinessFlow, errorText, saveBusinessFlow, useBusinessFlows } from "../../store/businessFlowStore";
+import { buildDefaultBusinessFlow, deleteBusinessFlow, errorText, listBusinessFlows, saveBusinessFlow, useBusinessFlows } from "../../store/businessFlowStore";
 import { DataList, type DataListColumn } from "../common/DataList";
 import { useOpenedSortAccessor } from "../../hooks/useOpenedSortAccessor";
 import { LastEditor } from "../common/LastEditor";
@@ -27,6 +27,7 @@ import { useQuickCreate } from "../../hooks/useQuickCreate";
 import { reportFailure } from "../../utils/failureToast";
 import { EmptyState } from "../common/EmptyState";
 import { LIST_TITLES } from "../common/listTitles";
+import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithTemporaryId";
 
 const MATURITY: Record<string, string> = { draft: "作成中", provisional: "レビュー中", committed: "確定" };
 
@@ -71,15 +72,27 @@ export function BusinessFlowListView() {
 
   const open = useCallback((f: BusinessFlow) => navigate(wsPath(`/business-flow/edit/${encodeURIComponent(f.id)}`)), [navigate, wsPath]);
 
+  // 作れなかった理由 (打った ID がほかの人に先に使われた など)。どの ID で作れなかったかと一緒に持ち、窓の中に出す (打った内容は残す #1763)
+  const [addError, setAddError] = useState<{ id: string; message: string } | null>(null);
   const create = async () => {
     if (addValidation.isInvalid || !addName.trim()) return;
+    setAddError(null);
+    let createdId: string;
     try {
-      await saveBusinessFlow(buildDefaultBusinessFlow(addId, addName.trim()), { createOnly: true });
-    } catch (e) { setMessage(`作成できませんでした: ${errorText(e)}`); setShowAdd(false); reload().catch((err) => reportFailure(err, "業務フロー一覧の読み込み")); return; }
+      // 作るときだけの保存で作る。「仮の ID を付ける」の ID が先に使われていたら、次の番号で作り直す (打った ID は変えない #1763)
+      createdId = (await createWithTemporaryId({
+        id: addId, kind: "businessFlow", renumber: addValidation.isSystemTemporary === true,
+        existingIds: async () => (await listBusinessFlows()).map((x) => x.id),
+        create: (cid) => saveBusinessFlow(buildDefaultBusinessFlow(cid, addName.trim()), { createOnly: true }),
+      })).id;
+    } catch (e) {
+      if (e instanceof EntityIdTakenError) { setAddError({ id: e.id, message: e.message }); return; }
+      setMessage(`作成できませんでした: ${errorText(e)}`); setShowAdd(false); reload().catch((err) => reportFailure(err, "業務フロー一覧の読み込み")); return;
+    }
     setShowAdd(false); setAddId(""); setAddName("");
     // 作成した直後は、自動で編集を始める (編集画面が受け取る)
-    try { sessionStorage.setItem(`harmony-auto-edit:business-flow:${addId}`, "1"); } catch { /* 使えなくても開くだけ */ }
-    navigate(wsPath(`/business-flow/edit/${encodeURIComponent(addId)}`));
+    try { sessionStorage.setItem(`harmony-auto-edit:business-flow:${createdId}`, "1"); } catch { /* 使えなくても開くだけ */ }
+    navigate(wsPath(`/business-flow/edit/${encodeURIComponent(createdId)}`));
   };
 
   const duplicate = async (items: BusinessFlow[]) => {
@@ -172,6 +185,7 @@ export function BusinessFlowListView() {
               <span>ID (kebab-case)</span>
               <EntityIdInput value={addId} onChange={setAddId} name={addName} existingIds={flows.map((f) => f.id)} entityLabel="業務フロー" onValidationChange={setAddValidation} onEnter={create} inputId="bf-add-id" />
             </div>
+            {addError && addError.id === addId.trim() && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addError.message}</div>}
             <div className="bfe-modal-actions">
               <button type="button" className="bfe-btn" onClick={() => setShowAdd(false)}>キャンセル</button>
               <button type="button" className="bfe-btn bfe-btn-primary" disabled={addValidation.isInvalid || !addName.trim()} onClick={create} data-testid="bf-add-submit">作成</button>

@@ -3,7 +3,7 @@
  * 窓が入れた仮の ID のままなら、サーバにある ID から次の番号を決めて作り直す (#1763)。利用者が打った ID なら、勝手に変えず、
  * EntityIdTakenError を投げる (窓は開いたまま、窓の中に理由を出し、打った内容を残す)。先の人の設計は上書きしない (サーバが断る)。
  */
-import { ENTITY_EXISTS_MARK, isTemporaryId, nextTemporaryId, type TemporaryIdKind } from "@harmony/shared";
+import { DOC_EXISTS_MARK, ENTITY_EXISTS_MARK, isTemporaryId, nextTemporaryId, type TemporaryIdKind } from "@harmony/shared";
 
 /** 利用者が打った ID が、作るときにはもう使われていた (窓の中に出す理由) */
 export class EntityIdTakenError extends Error {
@@ -15,8 +15,10 @@ export class EntityIdTakenError extends Error {
   }
 }
 
+/** 作るときだけの保存が、同じ ID がすでにあるので断った失敗か (画面・テーブル・処理フローなどは [entity-exists]、業務フロー・帳票は [DOC_EXISTS]) */
 export function isEntityExistsError(e: unknown): boolean {
-  return String(e instanceof Error ? e.message : e).includes(ENTITY_EXISTS_MARK);
+  const text = String(e instanceof Error ? e.message : e);
+  return text.includes(ENTITY_EXISTS_MARK) || text.includes(DOC_EXISTS_MARK);
 }
 
 export interface CreateWithTemporaryIdOptions<T> {
