@@ -30,6 +30,7 @@ category: ui           # ui / process-flow / schema / design / ops / sample / gu
 |---|---|---|
 | [design-document.md](design-document.md) | 設計書ビュー (/document) と HTML 出力、CRUD 図の導出規則 | 再設計 2026-10 |
 | [screen-layout.md](screen-layout.md) | 画面レイアウト (業務部品の木)・業務部品デザイナ・旧デザインからの自動変換 | 再設計 2026-10 |
+| [screen-unified-editor.md](screen-unified-editor.md) | 画面の設計を 1 つの画面にまとめる (画面デザイナと項目定義の統合): 右の詳細の 4 つのタブ・「動き」・「表で見る」・操作の対応の表・編集セッション・入力の項目の結び・実装の順番 | #1768 (実装の前) |
 | [layout-components.md](layout-components.md) | プロジェクト独自部品 (登録・差し込み口・展開・管理 UI) | 再設計 2026-10 |
 | [test-viewpoints.md](test-viewpoints.md) | テスト観点表 (画面入力の正常・異常・境界値を項目の制約から導出、処理の観点に ID を付与。CSV / JSON / Markdown に書き出し) | 再設計 2026-10 |
 | [references.md](references.md) | 参照元 (その設計を参照している設計の一覧。改名・削除の前の影響確認。UI の「参照元」/ MCP `designer__find_references`) | 再設計 2026-10 |
