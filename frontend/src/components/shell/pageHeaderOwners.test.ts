@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ownsPageHeader, PAGE_HEADER_OWNERS } from "./PageBreadcrumb";
+import { ownsPageHeader, PAGE_HEADER_OWNERS } from "./pageHeaderOwners";
 import { breadcrumbFor } from "../../utils/breadcrumb";
 
 describe("タブバーの下のパンくずの行を出さない編集画面 (#1765)", () => {

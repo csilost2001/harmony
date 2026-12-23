@@ -13,6 +13,8 @@ import { ActionHelpPopover } from "./ActionHelpPopover";
 import { getActionTriggerIcon, getActionTriggerLabel } from "./actionTriggerConstants";
 import type { ActionHelpState } from "./useActionHelpPopover";
 import { usePopover } from "./usePopover";
+import { filterActions } from "./actionFilter";
+import { isImeComposing } from "../../../utils/imeKeys";
 
 export interface ActionPickerProps {
   group: ProcessFlow | null;
@@ -34,30 +36,10 @@ export interface ActionPickerProps {
   clearActionHelpCloseTimer: () => void;
 }
 
-/** 検索の文字に合うアクション (名前・契機の名前・契機の値) */
-export function filterActions(actions: readonly ActionDefinition[], query: string): ActionDefinition[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [...actions];
-  return actions.filter((a) => a.name.toLowerCase().includes(q)
-    || getActionTriggerLabel(a.trigger).toLowerCase().includes(q)
-    || String(a.trigger).toLowerCase().includes(q));
-}
-
 export function ActionPicker(p: ActionPickerProps) {
-  const { group, activeAction, activeActionId, isReadonly } = p;
+  const { group, activeAction, isReadonly } = p;
   const actions = useMemo(() => group?.actions ?? [], [group]);
   const { open, setOpen, close, rootRef, triggerRef } = usePopover<HTMLDivElement>();
-  const [query, setQuery] = useState("");
-  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
-  const renameDoneRef = useRef<{ id: string; name: string } | null>(null);
-  const visible = useMemo(() => filterActions(actions, query), [actions, query]);
-
-  useEffect(() => {
-    if (!open) { setQuery(""); setRenaming(null); return; }
-    setTimeout(() => searchRef.current?.focus(), 0);
-  }, [open]);
 
   const help = p.actionHelpTarget && p.actionHelp ? (
     <ActionHelpPopover
@@ -86,25 +68,7 @@ export function ActionPicker(p: ActionPickerProps) {
     );
   }
 
-  const rows = () => Array.from(listRef.current?.querySelectorAll<HTMLElement>(".process-flow-tab") ?? []);
-  const onListKey = (e: KeyboardEvent) => {
-    if ((e.target as HTMLElement).tagName === "INPUT") return;
-    const list = rows();
-    const i = list.indexOf(document.activeElement as HTMLElement);
-    if (e.key === "ArrowDown") { e.preventDefault(); list[Math.min(list.length - 1, i + 1)]?.focus(); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); if (i <= 0) searchRef.current?.focus(); else list[i - 1]?.focus(); }
-  };
   const select = (id: string) => { p.onSelectAction(id); close(true); };
-  const commitRename = () => {
-    // Enter のあとの blur (欄が消えるとき) で、もう一度決めない
-    if (!renaming || renameDoneRef.current === renaming) return;
-    renameDoneRef.current = renaming;
-    const name = renaming.name.trim();
-    const before = actions.find((a) => a.id === renaming.id)?.name;
-    if (name && name !== before) p.onRenameAction(renaming.id, name);
-    setRenaming(null);
-  };
-
   const label = activeAction ? `${getActionTriggerLabel(activeAction.trigger)}: ${activeAction.name}` : "アクションを選ぶ";
   return (
     <div className="pf-picker pf-action-picker" ref={rootRef} data-testid="pf-action-picker">
@@ -129,75 +93,110 @@ export function ActionPicker(p: ActionPickerProps) {
         </span>
       )}
       {!open && help}
-      {open && (
-        <div className="pf-picker-menu pf-action-menu" role="dialog" aria-label="アクション" onKeyDown={onListKey}>
-          <div className="process-flow-command-search">
-            <i className="bi bi-search" aria-hidden="true" />
-            <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="アクションを検索" aria-label="アクションを検索"
-              onKeyDown={(e) => {
-                if (e.key === "ArrowDown") { e.preventDefault(); rows()[0]?.focus(); }
-                else if (e.key === "Enter" && visible.length > 0) { e.preventDefault(); select(visible[0].id); }
-              }} />
-          </div>
-          <ul ref={listRef} className="pf-action-list" aria-label="アクションの一覧">
-            {visible.map((act) => {
-              const idx = actions.findIndex((a) => a.id === act.id);
-              const on = activeActionId === act.id;
-              const isRenaming = renaming?.id === act.id;
-              return (
-                <li key={act.id} className={`process-flow-tab-wrap${on ? " active" : ""}`}>
-                  <span className="process-flow-tab-badge">
-                    <MaturityBadge maturity={act.maturity} onChange={(next) => p.onChangeActionMaturity(act.id, next)} />
-                  </span>
-                  {isRenaming ? (
-                    <input className="pf-action-rename-input" value={renaming.name} autoFocus data-keep-esc aria-label={`「${act.name}」の新しい名前`}
-                      data-testid="pf-action-rename-input"
-                      onChange={(e) => setRenaming({ id: act.id, name: e.target.value })}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") { e.preventDefault(); commitRename(); }
-                        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setRenaming(null); }
-                      }}
-                      onBlur={commitRename} />
-                  ) : (
-                    <button type="button" className={`process-flow-tab${on ? " active" : ""}`} aria-current={on ? "true" : undefined}
-                      onClick={() => select(act.id)}>
-                      <span className="process-flow-tab-trigger-icon" aria-hidden="true"><i className={`bi ${getActionTriggerIcon(act.trigger)}`} /></span>
-                      {act.name}
-                      <span className="process-flow-tab-trigger-label">{getActionTriggerLabel(act.trigger)}</span>
-                    </button>
-                  )}
-                  {!isReadonly && !isRenaming && (
-                    <span className="pf-action-row-ops">
-                      <button type="button" className="pf-action-op" onClick={() => p.onMoveAction(act.id, -1)} disabled={idx <= 0 || !!query}
-                        title={query ? "検索を消すと、並べ替えられます" : "1 つ上へ"} aria-label={`「${act.name}」を 1 つ上へ`} data-testid="pf-action-up">
-                        <i className="bi bi-arrow-up" />
-                      </button>
-                      <button type="button" className="pf-action-op" onClick={() => p.onMoveAction(act.id, 1)} disabled={idx >= actions.length - 1 || !!query}
-                        title={query ? "検索を消すと、並べ替えられます" : "1 つ下へ"} aria-label={`「${act.name}」を 1 つ下へ`} data-testid="pf-action-down">
-                        <i className="bi bi-arrow-down" />
-                      </button>
-                      <button type="button" className="pf-action-op" onClick={() => setRenaming({ id: act.id, name: act.name })}
-                        title="名前を変更" aria-label={`「${act.name}」の名前を変更`} data-testid="pf-action-rename">
-                        <i className="bi bi-pencil" />
-                      </button>
-                      <button type="button" className="pf-action-op process-flow-tab-remove" onClick={() => p.onDeleteAction(act.id)}
-                        title="アクション削除 (Ctrl+Z で戻せます)" aria-label={`「${act.name}」を削除`}>
-                        <i className="bi bi-x" />
-                      </button>
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-            {visible.length === 0 && <li className="process-flow-tab-empty">一致するアクションがありません</li>}
-          </ul>
-          {!isReadonly && (
-            <button type="button" className="pf-action-add-row process-flow-tab-add" onClick={() => { close(); p.onAddActionClick(); }}
-              title="アクション追加" data-testid="pf-action-add">
-              <i className="bi bi-plus-lg" /> アクションを追加
-            </button>
-          )}
-        </div>
+      {open && <ActionMenuPanel {...p} actions={actions} onSelect={select} onClose={() => close()} />}
+    </div>
+  );
+}
+
+/**
+ * 開いたアクションの一覧 (検索・行・追加)。開くたびに作り直すので、検索の文字・名前の変更の途中は、閉じると消える
+ */
+function ActionMenuPanel(p: ActionPickerProps & { actions: ActionDefinition[]; onSelect: (id: string) => void; onClose: () => void }) {
+  const { actions, activeActionId, isReadonly } = p;
+  const [query, setQuery] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const renameDoneRef = useRef<{ id: string; name: string } | null>(null);
+  const visible = useMemo(() => filterActions(actions, query), [actions, query]);
+  useEffect(() => { searchRef.current?.focus(); }, []);
+
+  const rows = () => Array.from(listRef.current?.querySelectorAll<HTMLElement>(".process-flow-tab") ?? []);
+  const onListKey = (e: KeyboardEvent) => {
+    if ((e.target as HTMLElement).tagName === "INPUT") return;
+    const list = rows();
+    const i = list.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); list[Math.min(list.length - 1, i + 1)]?.focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); if (i <= 0) searchRef.current?.focus(); else list[i - 1]?.focus(); }
+  };
+  const commitRename = () => {
+    // Enter のあとの blur (欄が消えるとき) で、もう一度決めない
+    if (!renaming || renameDoneRef.current === renaming) return;
+    renameDoneRef.current = renaming;
+    const name = renaming.name.trim();
+    const before = actions.find((a) => a.id === renaming.id)?.name;
+    if (name && name !== before) p.onRenameAction(renaming.id, name);
+    setRenaming(null);
+  };
+  const select = p.onSelect;
+
+  return (
+    <div className="pf-picker-menu pf-action-menu" role="dialog" aria-label="アクション" onKeyDown={onListKey}>
+      <div className="process-flow-command-search">
+        <i className="bi bi-search" aria-hidden="true" />
+        <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="アクションを検索" aria-label="アクションを検索"
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") { e.preventDefault(); rows()[0]?.focus(); }
+            else if (e.key === "Enter" && !isImeComposing(e) && visible.length > 0) { e.preventDefault(); select(visible[0].id); }
+          }} />
+      </div>
+      <ul ref={listRef} className="pf-action-list" aria-label="アクションの一覧">
+        {visible.map((act) => {
+          const idx = actions.findIndex((a) => a.id === act.id);
+          const on = activeActionId === act.id;
+          const isRenaming = renaming?.id === act.id;
+          return (
+            <li key={act.id} className={`process-flow-tab-wrap${on ? " active" : ""}`}>
+              <span className="process-flow-tab-badge">
+                <MaturityBadge maturity={act.maturity} onChange={(next) => p.onChangeActionMaturity(act.id, next)} />
+              </span>
+              {isRenaming ? (
+                <input className="pf-action-rename-input" value={renaming.name} autoFocus data-keep-esc aria-label={`「${act.name}」の新しい名前`}
+                  data-testid="pf-action-rename-input"
+                  onChange={(e) => setRenaming({ id: act.id, name: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !isImeComposing(e)) { e.preventDefault(); commitRename(); }
+                    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setRenaming(null); }
+                  }}
+                  onBlur={commitRename} />
+              ) : (
+                <button type="button" className={`process-flow-tab${on ? " active" : ""}`} aria-current={on ? "true" : undefined}
+                  onClick={() => select(act.id)}>
+                  <span className="process-flow-tab-trigger-icon" aria-hidden="true"><i className={`bi ${getActionTriggerIcon(act.trigger)}`} /></span>
+                  {act.name}
+                  <span className="process-flow-tab-trigger-label">{getActionTriggerLabel(act.trigger)}</span>
+                </button>
+              )}
+              {!isReadonly && !isRenaming && (
+                <span className="pf-action-row-ops">
+                  <button type="button" className="pf-action-op" onClick={() => p.onMoveAction(act.id, -1)} disabled={idx <= 0 || !!query}
+                    title={query ? "検索を消すと、並べ替えられます" : "1 つ上へ"} aria-label={`「${act.name}」を 1 つ上へ`} data-testid="pf-action-up">
+                    <i className="bi bi-arrow-up" />
+                  </button>
+                  <button type="button" className="pf-action-op" onClick={() => p.onMoveAction(act.id, 1)} disabled={idx >= actions.length - 1 || !!query}
+                    title={query ? "検索を消すと、並べ替えられます" : "1 つ下へ"} aria-label={`「${act.name}」を 1 つ下へ`} data-testid="pf-action-down">
+                    <i className="bi bi-arrow-down" />
+                  </button>
+                  <button type="button" className="pf-action-op" onClick={() => setRenaming({ id: act.id, name: act.name })}
+                    title="名前を変更" aria-label={`「${act.name}」の名前を変更`} data-testid="pf-action-rename">
+                    <i className="bi bi-pencil" />
+                  </button>
+                  <button type="button" className="pf-action-op process-flow-tab-remove" onClick={() => p.onDeleteAction(act.id)}
+                    title="アクション削除 (Ctrl+Z で戻せます)" aria-label={`「${act.name}」を削除`}>
+                    <i className="bi bi-x" />
+                  </button>
+                </span>
+              )}
+            </li>
+          );
+        })}
+        {visible.length === 0 && <li className="process-flow-tab-empty">一致するアクションがありません</li>}
+      </ul>
+      {!isReadonly && (
+        <button type="button" className="pf-action-add-row process-flow-tab-add" onClick={() => { p.onClose(); p.onAddActionClick(); }}
+          title="アクション追加" data-testid="pf-action-add">
+          <i className="bi bi-plus-lg" /> アクションを追加
+        </button>
       )}
     </div>
   );

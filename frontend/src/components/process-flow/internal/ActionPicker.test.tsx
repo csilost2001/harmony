@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { ActionPicker, filterActions, type ActionPickerProps } from "./ActionPicker";
+import { ActionPicker, type ActionPickerProps } from "./ActionPicker";
+import { filterActions } from "./actionFilter";
 import type { ActionDefinition, ProcessFlow } from "../../../types/v3";
 
 const act = (id: string, name: string, trigger = "click"): ActionDefinition => ({ id, name, trigger, steps: [] } as unknown as ActionDefinition);

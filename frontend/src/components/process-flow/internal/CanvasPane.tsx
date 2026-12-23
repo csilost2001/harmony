@@ -186,11 +186,12 @@ export function CanvasPane({
   // 一度開いた表示 (いまのアクションで)。アクションを替えたら、選び直しになる (前と同じ)
   const actionKey = activeAction?.id ?? "";
   const [visited, setVisited] = useState<{ action: string; views: ReadonlySet<FlowView> }>(() => ({ action: actionKey, views: new Set([view]) }));
-  const current = visited.action === actionKey ? visited.views : new Set<FlowView>();
-  const opened = current.has(view) ? current : new Set<FlowView>([...current, view]);
-  useEffect(() => {
-    if (visited.action !== actionKey || !visited.views.has(view)) setVisited({ action: actionKey, views: opened });
-  }, [visited, actionKey, view, opened]);
+  let opened: ReadonlySet<FlowView> = visited.action === actionKey ? visited.views : new Set<FlowView>();
+  if (!opened.has(view)) {
+    // 描画の中で、開いた表示を足す (React の「props が変わったときに state を合わせる」形。effect で後から足すと、1 度目の描画で出ない)
+    opened = new Set<FlowView>([...opened, view]);
+    setVisited({ action: actionKey, views: opened });
+  }
   /** 表示 1 つ分の入れ物。開いたことのある表示だけを描き、いまの表示でなければ隠す */
   const pane = (v: FlowView, render: () => ReactNode) => (opened.has(v) ? (
     <div key={`${actionKey}:${v}`} className={`pf-view-pane pf-view-pane--${v}`} hidden={v !== view} data-view-pane={v}>{render()}</div>

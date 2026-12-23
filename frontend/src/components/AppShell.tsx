@@ -33,7 +33,8 @@ import {
   subscribeWorkspaceChanges,
 } from "../store/workspaceStore";
 import { useTabKeyboard } from "../hooks/useTabKeyboard";
-import { PageBreadcrumb, ownsPageHeader } from "./shell/PageBreadcrumb";
+import { PageBreadcrumb } from "./shell/PageBreadcrumb";
+import { ownsPageHeader } from "./shell/pageHeaderOwners";
 import { BREADCRUMB_HEIGHT, breadcrumbFor } from "../utils/breadcrumb";
 import { ErrorBoundary } from "./common/ErrorBoundary";
 import { TabErrorFallback } from "./common/ErrorFallback";

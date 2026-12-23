@@ -17,7 +17,7 @@ category: ui
 |---|---|---|
 | 閉じたタブを開き直す (#106) | 閉じたタブを新しい順に 10 件覚え (ピン留めも)、**Ctrl+Alt+T** で直前のものを開き直す。Ctrl+Shift+T も同じだが、多くのブラウザが先に使うのでページへ届かないことがある。タブバー右端のボタンで一覧から選べる。コマンドパレットにも「閉じたタブを開き直す」。他を閉じる・右側を閉じるで消えたタブも覚える | `store/tabStore.ts` (`getClosedTabs` / `reopenClosedTab`) / `TabBar.tsx` / `useTabKeyboard.ts` |
 | 画面の履歴 (#107) | 切り替えたタブの順を覚え、**Ctrl+Alt+← / →** かタブバー左端のボタンで、前に見ていたタブへ戻る / 進む。閉じたタブは飛ばす。戻ったあとに別のタブへ移ると、進む先は消える。Alt+← は画面デザイナで部品を動かすのに使うので、Ctrl も押す | `tabStore.ts` (`goBackTab` / `goForwardTab`) |
-| パンくず (#108・#1765) | 「区分 › 一覧 › 開いている設計」。区分はメニューの名前 (§1.1)。一覧の部分を押すと、一覧のタブへ移る。ダッシュボード・ワークスペースは出さない。**一覧・設定の画面**ではタブバーの下に 1 行 (高さ 22px は `--tabbar-h` に足し、入力専用モード (Ctrl+Alt+F) では隠す)。**編集画面** (`PAGE_HEADER_OWNERS`: 画面デザイン・画面項目・テーブル・処理フロー・シーケンス・DB のビュー・ビュー定義・ページレイアウト・業務フロー・帳票・汎用定義・画面フロー・規約カタログ・拡張管理) では、タブバーの下の行を出さず、頁の見出しの左に出す (§1.2) | `utils/breadcrumb.ts` / `shell/PageBreadcrumb.tsx` (`PageCrumbNav`・`ownsPageHeader`) / `AppShell.tsx` |
+| パンくず (#108・#1765) | 「区分 › 一覧 › 開いている設計」。区分はメニューの名前 (§1.1)。一覧の部分を押すと、一覧のタブへ移る。ダッシュボード・ワークスペースは出さない。**一覧・設定の画面**ではタブバーの下に 1 行 (高さ 22px は `--tabbar-h` に足し、入力専用モード (Ctrl+Alt+F) では隠す)。**編集画面** (`PAGE_HEADER_OWNERS`: 画面デザイン・画面項目・テーブル・処理フロー・シーケンス・DB のビュー・ビュー定義・ページレイアウト・業務フロー・帳票・汎用定義・画面フロー・規約カタログ・拡張管理) では、タブバーの下の行を出さず、頁の見出しの左に出す (§1.2) | `utils/breadcrumb.ts` / `shell/PageBreadcrumb.tsx` (`PageCrumbNav`) / `shell/pageHeaderOwners.ts` / `AppShell.tsx` |
 | 同じ設計は既存のタブへ (#109) | **新しいタブを作らず既存のタブへ移ることは、もとから `openTab` の仕組みだった** (タブの id が `種類:ID`)。今回は、そのとき既存のタブが一瞬光って知らせるようにした | `tabStore.getTabFlash` / `TabBar.tsx` |
 
 ### 1.2 編集画面の頁の見出し (#1765)
@@ -41,7 +41,7 @@ category: ui
 
 ほかに、処理フローの「図で見る」は「表示: ○○」へ ([process-flow-story-view.md](process-flow-story-view.md) の 「表示の切り替え」)、キーの案内の行 (Ctrl+C コピー・Ctrl+V 貼付・右クリック 操作) は、工程の右クリックのメニューの、キーの名前 (コピー Ctrl+C・カット Ctrl+X・後に貼り付け Ctrl+V・削除 Delete) とショートカット一覧 (`?`) にした。続きの帯 (`ResumeDraftBanner`) は、出たときも本文が大きく下がらないよう 1 行 (32px) に詰めた。
 
-検査: `frontend/e2e/edit-page-header.spec.ts` (1366×768 で本文の始まりを測り、段が戻ったら落ちる・処理フローは 150px 以下)。単体: `EditorHeader.test.tsx`・`PageMoreMenu.test.tsx`・`shell/PageBreadcrumb.test.tsx`
+検査: `frontend/e2e/edit-page-header.spec.ts` (1366×768 で本文の始まりを測り、段が戻ったら落ちる・処理フローは 150px 以下)。単体: `EditorHeader.test.tsx`・`PageMoreMenu.test.tsx`・`shell/pageHeaderOwners.test.ts`
 
 ### 1.1 メニューと区分のタブ (#1771)
 
