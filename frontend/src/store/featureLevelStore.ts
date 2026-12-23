@@ -91,6 +91,16 @@ export function noteWorkspaceCreated(): void {
   if (fresh) setFeatureLevel("basic");
 }
 
+/**
+ * 「すべて表示」「すべてのブロック」を押したか (このタブを開いているあいだだけ覚える。表示の設定は書き換えない)。
+ * key: "menu" (メニュー)・"blocks" (処理フローのブロック)
+ */
+const showAllThisSession = new Set<string>();
+export function isShownAllThisSession(key: "menu" | "blocks"): boolean { return showAllThisSession.has(key); }
+export function markShownAllThisSession(key: "menu" | "blocks"): void { showAllThisSession.add(key); }
+/** 試験用: 「すべて表示」を押す前に戻す */
+export function __resetShownAllForTest(): void { showAllThisSession.clear(); }
+
 /** 試験用: 保存値から読み直す (モジュールの初期化と同じ) */
 export function __reinitFeatureLevelForTest(): void { init(); emit(); }
 

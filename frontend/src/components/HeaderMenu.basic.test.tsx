@@ -13,11 +13,11 @@ vi.mock("../store/menuDesignCounts", () => ({
   loadMenuDesignCounts: () => Promise.resolve(counts.value),
 }));
 
-import { HeaderMenu, __resetHeaderMenuShowAllForTest } from "./HeaderMenu";
+import { HeaderMenu } from "./HeaderMenu";
 import { BASIC_MENU_ITEM_IDS, MENU_ITEMS } from "./menuItems";
-import { setFeatureLevel } from "../store/featureLevelStore";
+import { __resetShownAllForTest, setFeatureLevel } from "../store/featureLevelStore";
 
-beforeEach(() => { localStorage.clear(); counts.value = {}; __resetHeaderMenuShowAllForTest(); });
+beforeEach(() => { localStorage.clear(); counts.value = {}; __resetShownAllForTest(); });
 afterEach(() => { cleanup(); setFeatureLevel("all"); });
 
 function openMenuAt(route: string) {
