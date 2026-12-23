@@ -18,12 +18,12 @@ test.describe("ヘッダーメニュー", () => {
     await ws.gotoActive(page, "/screen/list");
     await page.locator(".header-menu-btn").click();
     const labels = page.locator(".header-menu-section-label");
-    await expect(labels).toHaveText(["画面", "処理", "データ", "規約・定義", "出力", "設定"]);
+    await expect(labels).toHaveText(["画面", "処理", "データと決まり", "出力", "設定"]); // メニューを 14 項目に短くした (#1771)
     // 開いたとき、いまの画面 (画面一覧) の項目にカーソルがある
     await expect(page.locator(".header-menu-item.active")).toBeFocused();
     await expect(page.locator(".header-menu-item.active")).toContainText("画面一覧");
     await page.keyboard.press("ArrowDown");
-    await expect(page.locator(".header-menu-item:focus")).toContainText("ページレイアウト一覧");
+    await expect(page.locator(".header-menu-item:focus")).toContainText("画面の部品"); // ページレイアウト・ガジェットは「画面の部品」にまとめた (#1771)
     await page.keyboard.press("End");
     await expect(page.locator(".header-menu-item:focus")).toContainText("AI 設定");
     await page.keyboard.press("Home");

@@ -5,7 +5,7 @@ import { loadProject } from "../../store/flowStore";
 import { listBusinessFlows } from "../../store/businessFlowStore";
 import { listReports } from "../../store/reportStore";
 import { listPageLayouts } from "../../store/pageLayoutStore";
-import { DASHBOARD_ITEM, MENU_ITEMS } from "../menuItems";
+import { DASHBOARD_ITEM, PAGE_ITEMS } from "../menuItems";
 import { clearActiveTab, getActiveTabId, getTabs } from "../../store/tabStore";
 import { requestQuickCreate } from "../../hooks/useQuickCreate";
 import { rememberQuickOpen, type QuickOpenEntry, type QuickOpenSources } from "../../utils/quickOpen";
@@ -27,7 +27,7 @@ export async function loadQuickOpenSources(): Promise<QuickOpenSources> {
     pageLayouts: pageLayouts.status === "fulfilled" ? pageLayouts.value.map((l) => ({ id: String(l.id), name: String(l.name ?? l.id) })) : [],
     gadgets: (p?.screens ?? []).filter((s) => s.purpose === "gadget").map((s) => ({ id: s.id, name: s.name })),
     reports: reports.status === "fulfilled" ? reports.value.map((r) => ({ id: r.id, name: r.name })) : [],
-    pages: [DASHBOARD_ITEM, ...MENU_ITEMS].map((m) => ({ id: m.id, label: m.label, route: m.route })),
+    pages: [DASHBOARD_ITEM, ...PAGE_ITEMS].map((m) => ({ id: m.id, label: m.label, route: m.route })),
   };
 }
 

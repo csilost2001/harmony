@@ -108,9 +108,15 @@ export function HeaderMenu() {
                 className={`header-menu-item${isActive(item) ? " active" : ""}`}
                 onClick={() => handleSelect(item.route)}
                 role="menuitem"
+                title={item.description ? `${item.label}: ${item.description}` : undefined}
+                data-testid={`header-menu-item-${item.id}`}
               >
                 <i className={`bi ${item.icon}`} />
                 <span>{item.label}</span>
+                {/* まとめた画面は、中に何があるかを並べる (今までの一覧の名前で探しても見つかるように。#1771) */}
+                {item.id.startsWith("section-") && item.description && (
+                  <span className="header-menu-item-desc">{item.description}</span>
+                )}
               </button>
             </Fragment>
           ))}

@@ -39,6 +39,9 @@
   border-radius: 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   padding: 6px 0;
+  /* 文字を大きくしても、画面の下で切れずに中で巻ける (#1771) */
+  max-height: calc(100vh - var(--common-header-h, 40px) - 12px);
+  overflow-y: auto;
   animation: header-menu-open 0.12s ease;
 }
 
@@ -102,6 +105,15 @@
   text-align: center;
   color: #9a9db5;
   flex-shrink: 0;
+}
+
+/* まとめた画面の中身 (テーブル・ER 図・…)。名前の右に薄く出す (#1771) */
+.header-menu-item > span:first-of-type { flex-shrink: 0; white-space: nowrap; }
+.header-menu-item-desc {
+  margin-left: 4px;
+  font-size: calc(11px * var(--hm-font-scale));
+  color: var(--hm-chrome-fg-dim);
+  white-space: nowrap;
 }
 
 .header-menu-badge {

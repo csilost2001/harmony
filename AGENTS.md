@@ -130,18 +130,18 @@ AI Agent ──(http://localhost:5179/mcp)──┐
 | `/operations` | 連携と運用 (レビューと承認・変更の記録・Git・通知・生成の管理・取り込み・利用者と権限・版と更新) |
 | `/screen/flow` `/screen/list` | 画面フロー / 画面一覧 |
 | `/screen/design/:screenId` `/screen/items/:screenId` | 画面デザイナ / 画面項目 |
-| `/table/list` `/table/edit/:tableId` `/table/er` | テーブル一覧 / 編集 / ER 図 |
+| `/table/list` `/table/edit/:tableId` `/table/er` | テーブル一覧 / 編集 / ER 図 (メニューの「データ」のタブ) |
 | `/process-flow/list` `/process-flow/edit/:processFlowId` | 処理フロー一覧 / 編集 |
-| `/sequence/*` `/view/*` `/view-definition/*` | シーケンス / DB ビュー / ビュー定義 |
+| `/sequence/*` `/view/*` `/view-definition/*` | シーケンス / DB のビュー / ビュー定義 (一覧は「データ」のタブ) |
 | `/business-flow/list` `/business-flow/edit/:id` | 業務フロー (スイムレーン) 一覧 / 編集 |
 | `/report/list` `/report/edit/:id` | 帳票 一覧 / 編集 |
-| `/page-layout/list` `/page-layout/edit/:id` `/gadget/list` | ページレイアウト / ガジェット |
-| `/generic-definition[/:kind[/:name]]` | 汎用定義 (メッセージ・ドメイン型・状態遷移・初期データ・DB の関数 等 22 種) |
-| `/conventions/catalog` `/extensions` `/project/tech-stack` | 規約 / 拡張 / 技術スタック |
+| `/page-layout/list` `/page-layout/edit/:id` `/gadget/list` | ページレイアウト / ガジェット (一覧は「画面の部品」のタブ) |
+| `/generic-definition[/:kind[/:name]]` | 汎用定義 (メッセージ・ドメイン型・状態遷移・初期データ・DB の関数 等 22 種。一覧は「プロジェクトの決まり」のタブ) |
+| `/conventions/catalog` `/extensions` `/project/tech-stack` | 規約 / 拡張 / 技術スタック (「プロジェクトの決まり」のタブ) |
 | `/workspace/*` | ワークスペースの一覧・選択 (top-level) |
 | `/ai-settings` | AI 設定 (top-level) |
 
-URL は `/category/feature[/:id]`。HeaderMenu から到達する画面と個別リソース編集画面はすべてタブで開く (一覧は singleton、編集はリソースごと)。実装: `frontend/src/components/AppShell.tsx` の `<Routes>`。
+URL は `/category/feature[/:id]`。HeaderMenu から到達する画面と個別リソース編集画面はすべてタブで開く (一覧は singleton、編集はリソースごと)。メニューは 14 項目で、似た一覧は「データ」「プロジェクトの決まり」「画面の部品」の 1 項目にまとめ、一覧の画面の上の区分のタブで切り替える (URL・アプリのタブ・Ctrl+K はページごとのまま。定義は `frontend/src/components/menuItems.ts`。[ui-lists-navigation.md](docs/spec/ui-lists-navigation.md))。実装: `frontend/src/components/AppShell.tsx` の `<Routes>`。
 
 ### Key Directories
 

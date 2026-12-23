@@ -99,9 +99,12 @@ async function addWorkspaceFromSelect(page: Page, workspacePath: string): Promis
  * workspace-navigation-smoke.spec.ts lines 137-148 と同一順序。
  */
 async function visitAllSingletons(page: Page): Promise<void> {
+  // label は「メニューの項目」か「メニューの項目 › 区分のタブ」(まとめた画面の中のページ。#1771)
   const navigate = async (label: string, urlPattern: RegExp, contentSelector: string) => {
+    const [menu, tab] = label.split(" › ");
     await page.locator(".header-menu-btn").click();
-    await page.locator(".header-menu-item").filter({ hasText: label }).click();
+    await page.locator(".header-menu-item").filter({ hasText: menu }).click();
+    if (tab) await page.getByTestId("section-tabs").getByRole("tab", { name: tab }).click();
     await expect(page).toHaveURL(urlPattern);
     await expect(page.locator(contentSelector)).toBeVisible({ timeout: 15000 });
   };
@@ -109,10 +112,10 @@ async function visitAllSingletons(page: Page): Promise<void> {
   const wsPrefix = /\/w\/[^/]+/;
   await navigate("画面フロー",    new RegExp(`${wsPrefix.source}/screen/flow$`),        ".flow-root");
   await navigate("画面一覧",      new RegExp(`${wsPrefix.source}/screen/list$`),        ".screen-list-page");
-  await navigate("テーブル一覧",  new RegExp(`${wsPrefix.source}/table/list$`),         ".table-list-page");
-  await navigate("ER図",          new RegExp(`${wsPrefix.source}/table/er$`),           ".er-diagram, .er-diagram-page, .er-page");
+  await navigate("データ › テーブル",new RegExp(`${wsPrefix.source}/table/list$`),         ".table-list-page");
+  await navigate("データ › ER 図", new RegExp(`${wsPrefix.source}/table/er$`),           ".er-diagram, .er-diagram-page, .er-page");
   await navigate("処理フロー一覧",new RegExp(`${wsPrefix.source}/process-flow/list$`),  ".process-flow-page");
-  await navigate("拡張管理",      new RegExp(`${wsPrefix.source}/extensions$`),         ".extensions-panel, .extensions-page");
+  await navigate("プロジェクトの決まり › 拡張",new RegExp(`${wsPrefix.source}/extensions$`),         ".extensions-panel, .extensions-page");
   await navigate("ダッシュボード",new RegExp(`${wsPrefix.source}/$`),                   ".dashboard-view");
 }
 

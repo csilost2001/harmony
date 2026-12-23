@@ -10,7 +10,8 @@ ViewDefinition (viewer) — **画面表示用の projection 定義** を一覧�
 
 ## 到達経路
 
-- HeaderMenu → 「ViewDefinition」 → 「一覧」
+- ヘッダー左の ☰ メニュー → 「データ」 → 区分のタブ「ビュー定義」 (一覧の画面の表示の定義。データベースに作る「DB のビュー」とは別)
+- Ctrl+K で、この画面の名前を入れて開く (到達経路は 2026-12-23 に画面で確かめた)
 - 直接 URL: `/w/<wsId>/view-definition/list`
 
 ## 画面構成

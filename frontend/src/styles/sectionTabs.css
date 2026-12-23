@@ -1,0 +1,58 @@
+/* 区分のタブ (#1771)。メニューで 1 項目にまとめた画面 (データ・プロジェクトの決まり・画面の部品) の中を切り替える 1 行。
+   アプリのタブ (上の帯。四角・下線) と見分けがつくよう、丸い切り替えの形にする */
+.section-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  background: var(--hm-surface);
+  border-bottom: 1px solid var(--hm-border);
+  color: var(--hm-fg-muted);
+  font-size: calc(13px * var(--hm-font-scale));
+  overflow: hidden;
+  white-space: nowrap;
+  min-width: 0;
+}
+.section-tabs-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--hm-fg);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.section-tabs-list {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 2px;
+  border: 1px solid var(--hm-border);
+  border-radius: 999px;
+  background: var(--hm-bg);
+}
+.section-tabs-tab {
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--hm-fg-muted);
+  font: inherit;
+  line-height: 1;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+.section-tabs-tab:hover { color: var(--hm-fg); background: var(--hm-hover); }
+.section-tabs-tab.active { color: var(--hm-accent); background: var(--hm-accent-soft); font-weight: 600; }
+.section-tabs-tab:focus-visible { outline: 2px solid var(--hm-focus-ring, var(--hm-accent)); outline-offset: 1px; }
+.section-tabs-hint {
+  align-self: center;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--hm-fg-muted);
+  font-size: calc(12px * var(--hm-font-scale));
+}
+html.hm-focus-mode .section-tabs { display: none; }
