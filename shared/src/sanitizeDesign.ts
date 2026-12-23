@@ -88,7 +88,16 @@ export function sanitizeTable<T>(table: T): T {
   return t as T;
 }
 
-/** 画面: 画面項目 (そのイベント・選択肢・一覧の列)・必要な権限 */
+function fixNodes(list: Rec[], depth = 0): void {
+  if (depth > 200) return;
+  for (const n of list) {
+    if ("children" in n && n.children !== undefined) { const c = fixList(n, "children"); if (c) fixNodes(c, depth + 1); }
+    if ("props" in n && n.props !== undefined && !isRec(n.props)) delete n.props;
+    if ("args" in n && n.args !== undefined && !isRec(n.args)) delete n.args;
+  }
+}
+
+/** 画面: 画面項目 (そのイベント・選択肢・一覧の列)・必要な権限・部品の木 */
 export function sanitizeScreen<T>(screen: T): T {
   if (!isRec(screen)) return screen;
   const s = clone(screen) as Rec;
@@ -100,6 +109,8 @@ export function sanitizeScreen<T>(screen: T): T {
   }
   fixStrings(s, "permissions");
   if ("layout" in s && s.layout !== undefined && !isRec(s.layout)) delete s.layout;
+  // 部品の木: 部品でないもの (null など) を捨てる。子の一覧が一覧でなければ消す (展開・たどりが落ちないように。#1768)
+  if (isRec(s.layout)) { const nodes = fixList(s.layout, "nodes") ?? (s.layout.nodes = []); fixNodes(nodes as Rec[]); }
   return s as T;
 }
 

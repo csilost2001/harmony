@@ -56,8 +56,8 @@ const RULES: Array<[RegExp, (m: RegExpExecArray) => string, RegExp?]> = [
   [/の結び \([^)]*\) と、処理「([^」]+)」が書く列 \([^)]*\) が違います/, (m) => `処理フローの工程が正 (実際に書くのは工程)。designer__get_process_flow で「${m[1]}」の DB アクセスの SQL を確かめ、書く列が正しければ画面項目の binding.ref.columnId を直す (designer__set_screen_layout)。結びが正しければ、SQL の列を直す (update_step)`],
   [/は入力の項目ですが、(?:ビューの列|計算式|カタログ)に結ばれています/, () => "入力の値の出所と保存先にならない結び。保存する列があれば binding を tableColumn (テーブルの列) に、処理フローに渡すだけなら flowVariable か結びなしにする。表示だけの項目なら direction を out にする (designer__set_screen_layout)"],
   [/ボタン「[^」]+」の終わったら \([^)]*\) は使われません/, () => "処理フローの画面遷移が先に効く。designer__get_process_flow で最上位の画面遷移の工程を確かめ、行き先をボタンで決めるなら工程を消す (update_process_flow / edit_steps)。処理フローで決めるなら、ボタンの props.screenRef を外す (designer__set_screen_layout)"],
-  [/ボタン「[^」]+」(?:の終わったら \([^)]*\) と、.*が重なっています|: .*の道によって、移る画面が違います)/, () => "動きは壊れていない (処理フローの遷移を通った道ではそちら、通らなかった道ではボタンの終わったら)。意図どおりなら、design-check.json で理由つきで抑制する。行き先を 1 か所にしたいなら、ボタンの props.screenRef か処理フローの画面遷移の工程のどちらかを外す"],
-  [/ボタン「[^」]+」は、押したときの処理 .*の両方を持ちます/, () => "いまは「処理が成功して終わったあとに移る」と読む (docs/spec/screen-unified-editor.md 2.3.3)。そのままでよければ design-check.json で理由つきで抑制する。押す前に移したいなら、ボタンの項目のイベントを外す (designer__set_screen_layout)"],
+  [/の画面遷移が重なっています \(どちらも画面「|の道によって、移る画面が違います \(画面「/, () => "動きは壊れていない (処理フローの遷移を通った道ではそちら、通らなかった道ではボタンの終わったら)。意図どおりなら、design-check.json で理由つきで抑制する。行き先を 1 か所にしたいなら、ボタンの props.screenRef か処理フローの画面遷移の工程のどちらかを外す"],
+  [/は、押したときの処理 \(処理フロー「[^」]*」\) と行き先の画面「[^」]*」の両方を持ちます/, () => "いまは「処理が成功して終わったあとに移る」と読む (docs/spec/screen-unified-editor.md 2.3.3)。そのままでよければ design-check.json で理由つきで抑制する。押す前に移したいなら、ボタンの項目のイベントを外す (designer__set_screen_layout)"],
 ];
 
 /** 指摘の直し方 (なければ null) */

@@ -9,6 +9,8 @@ import { checkScreenBehavior, sqlColumnAssignments } from "./screenBehavior.js";
 import { issueHint } from "./issueHints.js";
 import { issueFieldKey, screenItemFieldTarget } from "../screenEditorTerms.js";
 import { bundledSamples, type SampleFs } from "../__fixtures__/bundledSamples.js";
+import { dropBrokenFlowParts } from "../flowWords.js";
+import { sanitizeProcessFlow, sanitizeScreen, sanitizeTable } from "../sanitizeDesign.js";
 
 const fs = (await import("node:fs" as string)) as SampleFs;
 
@@ -128,6 +130,33 @@ describe("ボタンの「終わったら」(2.3.3)", () => {
     );
   });
 
+  // まとめ役の確認の指摘 1: 条件つき・手前で終わるかもしれない画面遷移を「必ず移る」と言わない
+  const tr = (target: string, extra: Record<string, unknown> = {}) => ({ id: `t-${target}`, kind: "screenTransition", description: "", targetScreenId: target, ...extra });
+  const severities = (i: DesignDocInput) => checkScreenBehavior(i).filter((x) => !x.message.includes("両方を持ちます")).map((x) => `${x.severity}: ${/使われません|重なっています|道によって/.exec(x.message)?.[0] ?? x.message}`);
+
+  it("最上位でも条件 (runIf) の付いた画面遷移は、通らない道があるので情報 (道によって)", () => {
+    expect(severities(withDest([tr("done", { runIf: "@ok == true" })]))).toEqual(["info: 道によって"]);
+  });
+
+  it("手前に条件つきの return・中に return を含む分岐・jump があれば、最上位の画面遷移も情報", () => {
+    const condReturn = { id: "r", kind: "return", description: "", responseId: "ok", runIf: "@x" };
+    const branchReturn = { id: "b", kind: "branch", description: "", branches: [{ id: "b1", steps: [{ id: "r2", kind: "return", description: "", responseId: "ok" }] }] };
+    const jump = { id: "j", kind: "jump", description: "", jumpTo: "x" };
+    for (const pre of [condReturn, branchReturn, jump]) expect(severities(withDest([pre, tr("done")])), String(pre.kind)).toEqual(["info: 道によって"]);
+  });
+
+  it("手前に条件の無い return があれば、そのあとの画面遷移は通らないので見ない", () => {
+    expect(severities(withDest([{ id: "r", kind: "return", description: "", responseId: "ok" }, tr("done")]))).toEqual([]);
+  });
+
+  it("条件の無い最上位の画面遷移は、条件つきの画面遷移のあとでも警告 (どの道も、そこで別の画面へ移る)", () => {
+    expect(severities(withDest([tr("customer-list", { runIf: "@x" }), tr("done")]))).toEqual(["warning: 使われません"]);
+  });
+
+  it("通らない道があるかもしれない画面遷移が、どれもボタンの行き先と同じなら、重なり (情報)", () => {
+    expect(severities(withDest([tr("customer-list", { runIf: "@x" })]))).toEqual(["info: 重なっています"]);
+  });
+
   it("イベントの無いボタン (押したら移る画面)・行き先の無いボタン・リンクには出さない", () => {
     const s = screen();
     s.items![1] = { id: "saveButton", label: "戻る" } as never;
@@ -208,5 +237,93 @@ describe("U-9 同梱のサンプル: 新しい点検の error / warning は 0 �
     const i = input([screen()], []);
     const { issues } = buildDesignDocument(i);
     expect(issues.some((x) => x.message.includes("テーブル「顧客」に書いていません"))).toBe(true);
+  });
+});
+
+describe("書きかけの設計でも落ちない (まとめ役の確認の指摘 2)", () => {
+  /** 物理名の無い列・一覧の中の null・物でない欄を、いろいろな所に入れた設計 */
+  const broken = () => ({
+    project: { name: "書きかけ" },
+    screens: [
+      {
+        id: "s", name: "画面",
+        items: [null, "x", { label: "ID なし" }, { id: "a", label: "A", direction: "in", binding: { kind: "tableColumn", ref: { tableId: "t", columnId: "c" } }, events: [null, { id: "click", handlerFlowId: "f", argumentMapping: { v: "@this.item.a" } }, { id: "change", handlerFlowId: 3, argumentMapping: null }] },
+          { id: "b", direction: "in", binding: { kind: "tableColumn", ref: null } }, { id: "c2", direction: "in", binding: "x" }],
+        layout: { version: 1, nodes: [null, { id: "btn", type: "button", itemRef: "a", props: { screenRef: "s" } }, { id: "box", type: "section", children: [null, { id: "b2", type: "button", itemRef: "a", props: "x" }] }, { id: "no-type" }] },
+      },
+      { id: "s2", items: null, layout: { nodes: null } },
+      { id: "s3", items: "x", layout: "x" },
+    ],
+    tables: [{ id: "t", name: "T", columns: [null, { id: "c" }, { id: "d", physicalName: "d" }, { name: "ID も物理名も無い" }] }, { id: "t2", columns: null }],
+    flows: [
+      { meta: { id: "f", name: "F" }, actions: [null, { id: "act", steps: [null, "x", { id: "s1", kind: "dbAccess", tableId: "t", operation: "INSERT", sql: "INSERT INTO t (d) VALUES (@v)" }, { id: "s2", kind: "screenTransition", targetScreenId: "s2", runIf: "@x" }, { id: "s3", kind: "branch", branches: [null, { id: "b", steps: null }] }] }] },
+      { meta: { id: "g" }, actions: null },
+    ],
+    layoutComponents: [null, { id: "c", label: "C", params: null, nodes: [null] }],
+  });
+
+  it("点検そのものは、どんな崩れ方でも例外にならない (トップの一覧の中の null も)", () => {
+    const b = broken() as Record<string, unknown>;
+    b.screens = [null, ...(b.screens as unknown[])];
+    b.tables = [null, ...(b.tables as unknown[])];
+    b.flows = [null, { meta: null }, ...(b.flows as unknown[])];
+    const issues = checkScreenBehavior(b as unknown as DesignDocInput);
+    // 読める所は、ふつうに点検する: 結んだ列 (物理名なし) と違う列 d に書く・条件つきの画面遷移
+    expect(issues.map((x) => x.message)).toEqual(expect.arrayContaining([
+      expect.stringContaining("項目「A」の結び (T.c) と、処理「F」が書く列 (T.d) が違います"),
+      expect.stringContaining("道によって、移る画面が違います"),
+    ]));
+  });
+
+  it("実際の入口と同じ形 (読み込みで崩れをそろえてから設計書の要確認を作る) で、ほかの点検と一緒に最後まで動く", () => {
+    // npm run check:design (scripts/lib/load-workspace.mjs) と designer__check_design・設計書 (backend/src/designInput.ts) は、
+    // 画面・テーブル・処理フローを sanitize* でそろえてから buildDesignDocument に渡す
+    const b = broken();
+    const input = {
+      ...b,
+      screens: b.screens.map((x) => sanitizeScreen(x)),
+      tables: b.tables.map((x) => sanitizeTable(x)),
+      flows: b.flows.map((x) => { const c = structuredClone(x); dropBrokenFlowParts(c); return sanitizeProcessFlow(c); }),
+      layoutComponents: [],
+    } as unknown as DesignDocInput;
+    const { issues } = buildDesignDocument(input);
+    expect(issues.some((x) => x.message.includes("項目「A」の結び (T.c) と、処理「F」が書く列 (T.d) が違います"))).toBe(true);
+  });
+
+  it("画面のそろえ (sanitizeScreen) は、部品の木の null・物でない欄も取り除く (原本は変えない)", () => {
+    const raw = broken().screens[0];
+    const s = sanitizeScreen(raw) as { layout: { nodes: Array<{ id: string; children?: Array<{ id: string; props?: unknown }> }> } };
+    expect(s.layout.nodes.map((n) => n.id)).toEqual(["btn", "box", "no-type"]);
+    expect(s.layout.nodes[1].children!.map((n) => n.id)).toEqual(["b2"]);
+    expect(s.layout.nodes[1].children![0].props).toBeUndefined();
+    expect(((raw.layout as { nodes: unknown[] }).nodes)[0]).toBeNull();
+  });
+});
+
+describe("長い SQL でも遅くならない (まとめ役の確認の指摘 3)", () => {
+  it("空白や WHERE が 6 万文字続く SQL 4 つと、20 万文字の SQL を、長さに比例する時間で読む", () => {
+    const n = 60000;
+    const sqls = [
+      `UPDATE t SET a = @x${" ".repeat(n)}`,
+      `UPDATE t SET a = @x ${"WHERE ".repeat(n / 6)}`,
+      `INSERT INTO t${" ".repeat(n)}(a) VALUES (@x)`,
+      `UPDATE t${" ".repeat(n)}SET`,
+    ];
+    const t0 = performance.now();
+    for (const q of sqls) sqlColumnAssignments(q);
+    const big = `UPDATE t SET ${Array.from({ length: 20000 }, (_, i) => `c${i} = @v${i}`).join(", ")} WHERE ${" ".repeat(10000)}id = 1`;
+    expect(big.length).toBeGreaterThan(200000);
+    const pairs = sqlColumnAssignments(big);
+    const ms = performance.now() - t0;
+    expect(pairs).toHaveLength(20000);
+    expect(ms).toBeLessThan(200);
+  });
+
+  it("点検の全体でも、長い SQL を持つ処理を呼ぶ画面で遅くならない", () => {
+    const longSql = `UPDATE customers SET name = @customerName ${"WHERE ".repeat(10000)}`;
+    const i = input([screen()], [flow("customer-save", "顧客を登録する", Array.from({ length: 4 }, (_, k) => ({ ...insertName(), id: `s${k}`, operation: "UPDATE", sql: longSql })))]);
+    const t0 = performance.now();
+    checkScreenBehavior(i);
+    expect(performance.now() - t0).toBeLessThan(200);
   });
 });

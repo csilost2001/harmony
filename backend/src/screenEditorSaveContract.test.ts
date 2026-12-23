@@ -90,3 +90,28 @@ describe("shared の保存の重ね方は、今の保存 (writeScreenItems) と�
     });
   }
 });
+
+describe("崩れをそろえた写し (sanitize*) は読み取りだけに使い、原本へ書き戻さない (#1768)", () => {
+  it("保存の道は崩れたままの中身を書き (黙って捨てない)、点検は崩れを要確認に出す", async () => {
+    const { collectSchemaIssues } = await import("./schemaIssues.js");
+    const broken = {
+      id: "syn", uuid: "22222222-2222-4222-8222-222222222222", name: "合成", kind: "form", path: "/syn",
+      createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+      items: [{ id: "a", label: "A", type: "string", events: [null] }, null],
+      layout: { version: 1, nodes: [{ id: "a", type: "field", itemRef: "a" }, null] },
+    };
+    await writeScreenEntity("syn", broken, ROOT);
+    // 開いて何も変えずに保存 (shared の読み込み → 今の保存): null は残る
+    await writeScreenItems("syn", screenEditorDocumentFromScreen(broken) as unknown as Record<string, unknown>, ROOT);
+    const saved = (await readScreenEntity("syn", ROOT)) as typeof broken;
+    expect(saved.items).toEqual(broken.items);
+    expect(saved.layout).toEqual(broken.layout);
+    // 点検 (スキーマの検査) は、原本の崩れを、ほかの崩れと同じ形で知らせる
+    const msgs = (await collectSchemaIssues(ROOT)).filter((x) => String(x.section).includes("合成")).map((x) => x.message);
+    expect(msgs).toEqual(expect.arrayContaining([
+      expect.stringContaining("/items/0/events/0"),
+      expect.stringContaining("/items/1"),
+      expect.stringContaining("/layout/nodes/1"),
+    ]));
+  });
+});
