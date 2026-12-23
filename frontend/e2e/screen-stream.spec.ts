@@ -33,9 +33,11 @@ async function startEditing(page: Page) {
   await page.getByTestId("edit-mode-start").click();
   await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 10000 });
 }
-async function endEditing(page: Page) {
+/** 編集を終える。confirms: 処理フローは、保存済みでも確認の窓が出る。画面デザイナは、保存済みなら確認なしに閲覧へ戻る (#1764) */
+async function endEditing(page: Page, { confirms }: { confirms: boolean }) {
   await page.getByTestId("edit-mode-discard").click();
-  await page.getByTestId("discard-confirm").click();
+  if (confirms) await page.getByTestId("discard-confirm").click();
+  else await expect(page.getByTestId("discard-confirm")).toHaveCount(0);
   await expect(page.getByTestId("edit-mode-start")).toBeVisible({ timeout: 10000 });
 }
 
@@ -82,7 +84,7 @@ test.describe("流し (SSE) で画面を描き直す (#1635 の 2 段目)", () =
       stream: { relay: { systemRef: "runner", path: "/rpc/sessions.read", query: { lines: "300" } }, lineFilter: { module: "server/src/stream/redact.ts", export: "redactSecrets" }, events: ["screen", "run", "bye"],
         sources: [{ event: "run", tableId: "orders", watchColumns: ["status"], intervalSeconds: 1 }] },
     });
-    await endEditing(page);
+    await endEditing(page, { confirms: true });
   });
 
   test("画面デザイナの「画面の設定」で流しを書いて保存でき、外すと消える @regression", async ({ page }) => {
@@ -128,6 +130,6 @@ test.describe("流し (SSE) で画面を描き直す (#1635 の 2 段目)", () =
     await page.getByTestId("screen-stream-toggle").uncheck();
     await page.getByTestId("edit-mode-save").click();
     await expect.poll(async () => "stream" in (await readJson<Screen>("screens", "product-search")), { timeout: 10000 }).toBe(false);
-    await endEditing(page);
+    await endEditing(page, { confirms: false });
   });
 });
