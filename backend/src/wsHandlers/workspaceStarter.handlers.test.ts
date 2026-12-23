@@ -60,7 +60,17 @@ describe("workspace.starters", () => {
     expect(r.samples[0]).toMatchObject({ id: "retail", recommended: true });
     expect(r.samplesUnavailable).toBeNull();
     expect(r.location).toBe(base);
+    expect((result as { createUnavailable: string | null }).createUnavailable).toBeNull();
     await expect(fs.access(base)).rejects.toThrow();
+  });
+
+  it("作る場所が git のリポジトリの根なら、作れない理由を返し、作成・複製も断る (続きから開くは別)", async () => {
+    await fs.mkdir(path.join(base, ".git"), { recursive: true });
+    const r = (await call("workspace.starters", {})).result as { createUnavailable: string | null };
+    expect(r.createUnavailable).toMatch(/git のリポジトリの根/);
+    expect((await call("workspace.create", { name: "x" })).error).toMatch(/git のリポジトリの根/);
+    expect((await call("workspace.openSample", { sampleId: "diary", mode: "new" })).error).toMatch(/git のリポジトリの根/);
+    expect(await fs.readdir(base)).toEqual([".git"]);
   });
 });
 

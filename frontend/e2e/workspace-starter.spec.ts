@@ -12,6 +12,7 @@
  */
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { isMcpRunning, repoPath, sendBrowserRequest } from "./helpers/realWorkspace";
@@ -46,7 +47,10 @@ test.describe("最初の画面から、サンプルを開く・名前だけで�
   test.beforeAll(async () => {
     test.skip(!(await isMcpRunning()), "backend が起動していない");
     const info = (await sendBrowserRequest("workspace.starters")) as { location: string };
-    test.skip(path.resolve(info.location) !== BASE, `作る先が E2E 用でない (${info.location})。npm run kill のあとに流してください`);
+    // location は画面に出す書き方 (ホームの中は「~」)。backend は同じ機械なので、「~」をホームに戻してから比べる
+    // (リポジトリがホームの中にある環境で、表示の文字列のまま比べると必ず食い違い、全部が skip されて黙って通るため)
+    const loc = info.location === "~" || info.location.startsWith("~/") || info.location.startsWith("~\\") ? path.join(os.homedir(), info.location.slice(1)) : info.location;
+    test.skip(path.resolve(loc) !== BASE, `作る先が E2E 用でない (${info.location})。npm run kill のあとに流してください`);
     // 何も無い状態から始める (前の回の複製と、その記録を消す)
     await fs.rm(BASE, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
     await fs.rm(COPIES_FILE, { force: true });
@@ -72,6 +76,8 @@ test.describe("最初の画面から、サンプルを開く・名前だけで�
     await expect(fs.access(BASE)).rejects.toThrow();
     const open = page.getByTestId("starter-sample-open");
     await expect(open).toContainText("リテール");
+    // 作る前に、どこに作られるかを出す
+    await expect(open).toContainText("starter-base");
     await open.click();
     await expect(page).toHaveURL(/\/w\/[^/]+\/?$/, { timeout: 30_000 });
     await expect(page.locator(".dashboard-view")).toBeVisible({ timeout: 15_000 });

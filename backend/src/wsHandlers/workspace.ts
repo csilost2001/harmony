@@ -43,6 +43,7 @@ import { readProject } from "../projectStorage.js";
 import type { RpcContext, RpcHandlerMap } from "./types.js";
 import { PermissionError, requireRole } from "../ops/policy.js";
 import {
+  baseDirProblem,
   copySample,
   createNamedWorkspace,
   displayLocation,
@@ -246,6 +247,8 @@ export const workspaceHandlers: RpcHandlerMap = {
       lockdown,
       samples: withPrevious,
       samplesUnavailable: lockdown ? "固定モード中のため使えません" : samples.length === 0 ? NO_SAMPLES_REASON : null,
+      // 既定のフォルダに作れない理由 (ワークスペースか git のリポジトリの根)。null なら作れる。「続きから開く」は、これに関わらず使える
+      createUnavailable: lockdown ? "固定モード中のため使えません" : await baseDirProblem(baseDir),
       // どこに作られるか (作りはしない)。ホームの中は ~ で出す
       location: displayLocation(baseDir),
     });

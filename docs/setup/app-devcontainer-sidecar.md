@@ -79,9 +79,10 @@ designer__workspace_open { "path": "/workspaces/app", "init": true, "dataDir": "
 
 ### 環境変数と、ワークスペースが開く時機
 
-`compose.yml` の `harmony` サービスには、次の 2 つの環境変数がある。どちらもワークスペースを自動で開く設定ではない。
+`compose.yml` の `harmony` サービスには、次の 3 つの環境変数がある。どれもワークスペースを自動で開く設定ではない。
 
-- `HARMONY_WORKSPACES_DIR` (`/workspaces/app`): 画面でフォルダを選ぶときに、最初に見せる場所。最初の画面の「新しいワークスペースを作る」「サンプルを開いて見る」も、この直下に作る
+- `HARMONY_WORKSPACES_DIR` (`/workspaces/app`): 画面でフォルダを選ぶときに、最初に見せる場所
+- `HARMONY_NEW_WORKSPACES_DIR` (`/home/node/.harmony/workspaces`): 最初の画面の「新しいワークスペースを作る」「サンプルを開いて見る」が作る場所 (#1782)。業務アプリの git (`/workspaces/app`) の中にサンプル一式やワークスペースを作らないよう、`harmony-state` の volume (コンテナの中・業務アプリの外) に分ける。`/workspaces/app` そのものを開く・作るのは、最初の画面の「場所を選んで開く」。この設定の無い前の雛形でも、作る場所がワークスペース (`harmony.json` がある) か git のリポジトリの根 (`.git` がある) なら、Harmony は作らずに理由を出す
 - `HARMONY_ALLOWED_BROWSE_ROOTS` (`/workspaces`): 画面で選べるフォルダの範囲
 
 ワークスペースは最初の 1 回だけ、画面 (ワークスペースの選択) か MCP の `designer__workspace_open` で `/workspaces/app` を開く。ワークスペースが選ばれていなくても、`designer__workspace_*` の tool は使える。開いた直後から、MCP の続く要求にも効く (MCP は要求ごとに接続を作るが、新しい接続の作業先は「最後に開いたワークスペース」になる。画面で開いたワークスペースにも、MCP が付いていく)。開いたワークスペースは `harmony-state` の volume に記録され、次からは起動時に自動で開く (前回開いたワークスペースの `harmony.json` が残っているとき)。

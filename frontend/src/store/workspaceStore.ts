@@ -351,6 +351,8 @@ export interface StartersInfo {
   samples: StarterSample[];
   /** サンプルを開けない理由 (同梱のサンプルが無い・固定モード)。開けるなら null */
   samplesUnavailable: string | null;
+  /** 既定のフォルダに作れない理由 (作る場所がワークスペースか git のリポジトリの根)。作れるなら null。前の複製を開くのには関わらない */
+  createUnavailable: string | null;
   /** 新しく作る・複製する既定のフォルダ (ホームの中は ~ で書く) */
   location: string;
 }

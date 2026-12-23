@@ -53,6 +53,7 @@ beforeEach(() => {
       { id: "diary", name: "日記アプリ", recommended: false },
     ],
     samplesUnavailable: null,
+    createUnavailable: null,
     location: "~/harmony-workspaces",
   };
   state = {
@@ -109,6 +110,8 @@ describe("WorkspaceSelectView", () => {
     const open = await screen.findByTestId("starter-sample-open");
     expect(open).toHaveTextContent("リテール総合");
     expect(open).toHaveTextContent("同梱の原本は変わりません");
+    // 作る前に、どこに作られるかを出す
+    expect(open).toHaveTextContent("~/harmony-workspaces に複製して開きます");
     fireEvent.click(open);
     await waitFor(() => expect(openSampleMock).toHaveBeenCalledWith("retail", "new"));
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/", { replace: true }));
@@ -128,6 +131,8 @@ describe("WorkspaceSelectView", () => {
     expect(cont).toHaveTextContent("前のサンプルを続きから開く");
     expect(cont).toHaveTextContent("retail-2");
     expect(screen.queryByTestId("starter-sample-open")).toBeNull();
+    // 「新しく複製する」にも、複製先を (マウスを乗せなくても) 出す
+    expect(screen.getByTestId("starter-sample-new")).toHaveTextContent("複製先: ~/harmony-workspaces");
     fireEvent.click(cont);
     await waitFor(() => expect(openSampleMock).toHaveBeenCalledWith("retail", "continue"));
     // 開いている最中は、二度押しできない
@@ -139,6 +144,18 @@ describe("WorkspaceSelectView", () => {
     render(<WorkspaceSelectView />);
     fireEvent.click(await screen.findByTestId("starter-sample-new"));
     await waitFor(() => expect(openSampleMock).toHaveBeenCalledWith("retail", "new"));
+  });
+
+  it("既定のフォルダに作れない (git のリポジトリの根など) ときは、複製・作成を押せず理由を出す。前の複製を続きから開くのは使える", async () => {
+    starters = { ...starters, createUnavailable: "作る場所 (/workspaces/app) は、git のリポジトリの根です" };
+    starters.samples[0].previous = { folder: "retail", location: "/x/retail", createdAt: "2026-12-24T00:00:00.000Z" };
+    render(<WorkspaceSelectView />);
+    expect(await screen.findByTestId("starter-create-unavailable")).toHaveTextContent("git のリポジトリの根");
+    expect(screen.getByTestId("starter-sample-new")).toBeDisabled();
+    expect(screen.getByTestId("starter-create")).toBeDisabled();
+    expect(screen.getByTestId("starter-sample-continue")).toBeEnabled();
+    fireEvent.change(screen.getByTestId("starter-sample-select"), { target: { value: "diary" } });
+    expect(screen.getByTestId("starter-sample-open")).toBeDisabled();
   });
 
   it("同梱のサンプルが無い環境では、押せない理由を出す", async () => {

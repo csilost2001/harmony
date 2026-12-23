@@ -16,11 +16,28 @@ import { inspectWorkspacePath, initializeWorkspace } from "./workspaceInit.js";
 
 // ── 既定のフォルダ ──────────────────────────────────────────────────────────
 
-/** 新しく作る・サンプルを複製する先の、既定のフォルダ (絶対パス)。作りはしない */
+/**
+ * 新しく作る・サンプルを複製する先の、既定のフォルダ (絶対パス)。作りはしない。
+ * 優先: HARMONY_NEW_WORKSPACES_DIR (作る場所だけ) → HARMONY_WORKSPACES_DIR (画面でフォルダを選ぶときに最初に見せる場所も兼ねる) → ホームの harmony-workspaces。
+ * 業務アプリと同居する構成 (サイドカー) では、最初に見せる場所が業務アプリのリポジトリの根なので、作る場所を HARMONY_NEW_WORKSPACES_DIR で分ける
+ */
 export function resolveWorkspacesBaseDir(env: NodeJS.ProcessEnv = process.env): string {
-  const v = env.HARMONY_WORKSPACES_DIR?.trim();
+  const v = env.HARMONY_NEW_WORKSPACES_DIR?.trim() || env.HARMONY_WORKSPACES_DIR?.trim();
   if (v) return path.resolve(v);
   return path.join(os.homedir(), "harmony-workspaces");
+}
+
+/**
+ * 既定のフォルダに作ってよいか。作る場所そのものが、ワークスペース (harmony.json がある) か git のリポジトリの根 (.git がある) なら作らない
+ * (業務アプリのリポジトリの中に、サンプル一式やワークスペースを作って、業務アプリの git に載せないため)。何も作らない
+ */
+export async function baseDirProblem(baseDir: string): Promise<string | null> {
+  const has = (name: string) => fs.lstat(path.join(baseDir, name)).then(() => true, () => false);
+  const where = displayLocation(path.resolve(baseDir));
+  const fix = "作る場所を別にするには、サーバの設定 HARMONY_NEW_WORKSPACES_DIR を使ってください。いまは「場所を選んで開く」から、別の場所に作れます";
+  if (await has("harmony.json")) return `作る場所 (${where}) は、それ自体がワークスペースです (中にワークスペースを作らないため、使えません)。${fix}`;
+  if (await has(".git")) return `作る場所 (${where}) は、git のリポジトリの根です (ほかのリポジトリにワークスペースやサンプルを作らないため、使えません)。${fix}`;
+  return null;
 }
 
 /** 画面に出す場所の書き方。ホームの中は ~ に置き換える (道をそのまま見せすぎない) */
@@ -38,7 +55,7 @@ export const DEFAULT_EXAMPLES_DIR = path.resolve(import.meta.dirname, "../../exa
 export const MAX_NAME_CHARS = 64;
 export const MAX_FOLDER_BYTES = 200;
 const FORBIDDEN_CHARS = /[/\\:*?"<>|]/;
-// eslint-disable-next-line no-control-regex
+// eslint-disable-next-line no-control-regex -- 名前に入った制御文字 (改行・タブなど) を見つけて断るための正規表現
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
 
@@ -89,7 +106,7 @@ async function nameTaken(baseDir: string, folder: string): Promise<boolean> {
 // ── 失敗の文 ────────────────────────────────────────────────────────────────
 
 export class StarterError extends Error {
-  constructor(message: string, public readonly code: "invalid" | "exists" | "unwritable" | "noSamples" | "tooLarge" | "io") {
+  constructor(message: string, public readonly code: "invalid" | "exists" | "unwritable" | "badBase" | "noSamples" | "tooLarge" | "io") {
     super(message);
     this.name = "StarterError";
   }
@@ -117,7 +134,8 @@ function explainCreateError(err: unknown, where: string): StarterError {
 
 // ── 既定のフォルダの用意と、作りかけの片付け ──────────────────────────────
 
-type Created = { baseDir: string; target: string; createdAncestors: string[] };
+/** 作ったフォルダ。dev / ino は作った直後に覚えた実体の印 (片付けの前に、今も自分が作ったものかを見比べる) */
+type Created = { baseDir: string; target: string; createdAncestors: string[]; dev: number; ino: number };
 
 /** 同じサーバの中で、同じ名前 (大文字と小文字を区別しない) を同時に作らない */
 const pendingNames = new Set<string>();
@@ -173,21 +191,34 @@ async function makeTargetDir(baseDirInput: string, folder: string): Promise<Crea
     throw explainCreateError(e, baseAbs);
   }
   // 作った直後に、実体がそこにあることを確かめる (途中の段の差し替えで、別の場所へ書かない)
+  let st: import("node:fs").Stats;
   try {
-    const st = await fs.lstat(target);
+    st = await fs.lstat(target);
     if (!st.isDirectory() || st.isSymbolicLink() || (await fs.realpath(target)) !== target) {
       throw new StarterError("作ったフォルダの場所が変わっています。作成をやめました", "io");
     }
   } catch (e) {
-    await fs.rm(target, { recursive: true, force: true }).catch(() => undefined);
+    // 合わないのは、途中の段がすり替わったとき。その道は、自分が作ったものではない (中身のある) フォルダを指しうるので、
+    // 再帰では消さない。空のフォルダだけを消す rmdir にする (自分が作った直後のものなら空)。消せなければ残し、理由に書く
+    const removed = await fs.rmdir(target).then(() => true, () => false);
     await cleanupAncestors();
-    throw explainCreateError(e, baseAbs);
+    const err = explainCreateError(e, baseAbs);
+    if (!removed) err.message += ` (${displayLocation(target)} は、空でないか自分のものでないため、消さずに残しました)`;
+    throw err;
   }
-  return { baseDir: baseReal, target, createdAncestors };
+  return { baseDir: baseReal, target, createdAncestors, dev: st.dev, ino: st.ino };
 }
 
-/** 途中で失敗したとき: いま作ったフォルダと、いま作った (空の) 既定のフォルダの段だけを消す */
+/**
+ * 途中で失敗したとき: いま作ったフォルダと、いま作った (空の) 既定のフォルダの段だけを消す。
+ * 消す前に、その道が今も自分の作ったフォルダか (作った直後に覚えた dev と ino が同じ・リンクでない・実体の道が同じ) を確かめ、違えば消さない
+ */
 async function discardCreated(c: Created): Promise<void> {
+  const st = await fs.lstat(c.target).catch(() => null);
+  if (!st) return; // もう無い
+  const mine = st.isDirectory() && !st.isSymbolicLink() && st.dev === c.dev && st.ino === c.ino
+    && (await fs.realpath(c.target).catch(() => null)) === c.target;
+  if (!mine) return; // すり替わっている: ほかのフォルダの中身を消さない
   await fs.rm(c.target, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }).catch(() => undefined);
   for (const d of c.createdAncestors) {
     try { await fs.rmdir(d); } catch { break; }
@@ -203,6 +234,8 @@ export type CreatePreview =
 /** 作る前の確かめ (何も作らない)。どこに作られるかと、作れない理由 */
 export async function previewCreate(name: unknown, opts: { baseDir?: string } = {}): Promise<CreatePreview> {
   const baseDir = path.resolve(opts.baseDir ?? resolveWorkspacesBaseDir());
+  const bad = await baseDirProblem(baseDir);
+  if (bad) return { ok: false, reason: bad, location: displayLocation(baseDir) };
   const r = workspaceFolderName(name);
   if (!r.ok) return { ok: false, reason: r.reason, location: displayLocation(baseDir) };
   const location = displayLocation(path.join(baseDir, r.folder));
@@ -219,6 +252,8 @@ export async function createNamedWorkspace(name: unknown, opts: { baseDir?: stri
   const r = workspaceFolderName(name);
   if (!r.ok) throw new StarterError(r.reason, "invalid");
   const baseDir = opts.baseDir ?? resolveWorkspacesBaseDir();
+  const bad = await baseDirProblem(baseDir);
+  if (bad) throw new StarterError(bad, "badBase");
   const key = foldKey(path.resolve(baseDir) + path.sep + r.folder);
   if (pendingNames.has(key)) throw new StarterError(`同じ名前のフォルダ「${r.folder}」を、いま作っています。別の名前にしてください`, "exists");
   pendingNames.add(key);
@@ -366,6 +401,8 @@ export async function copySample(sampleId: unknown, opts: { baseDir?: string; ex
     throw new StarterError("そのサンプルは開けません", "invalid");
   }
   const baseDir = path.resolve(opts.baseDir ?? resolveWorkspacesBaseDir());
+  const bad = await baseDirProblem(baseDir);
+  if (bad) throw new StarterError(bad, "badBase");
   let created: Created | null = null;
   for (let n = 1; n <= 99 && !created; n++) {
     const folder = n === 1 ? sample.id : `${sample.id}-${n}`;

@@ -68,7 +68,7 @@ export function WorkspaceSelectView() {
         .then((info) => { if (!cancelled) setStarters(info); })
         .catch((err) => {
           if (cancelled) return;
-          setStarters({ lockdown: false, samples: [], samplesUnavailable: `サンプルの一覧を読めませんでした: ${err instanceof Error ? err.message : String(err)}`, location: "" });
+          setStarters({ lockdown: false, samples: [], samplesUnavailable: `サンプルの一覧を読めませんでした: ${err instanceof Error ? err.message : String(err)}`, createUnavailable: null, location: "" });
         });
     });
     return () => { cancelled = true; unsub(); };
@@ -80,6 +80,8 @@ export function WorkspaceSelectView() {
   const visibleError = actionError ?? (state.error === "e2e bypass" ? null : state.error);
   const samples = starters?.samples ?? [];
   const sample = samples.find((x) => x.id === sampleId) ?? samples[0] ?? null;
+  /** 既定のフォルダに作れない理由 (null なら作れる) */
+  const createUnavailable = starters?.createUnavailable ?? null;
 
   const handleOpenById = async (id: string) => {
     setActionError(null);
@@ -226,17 +228,22 @@ export function WorkspaceSelectView() {
                     <span style={subText(true)}>{sample.name} — 前の複製「{sample.previous.folder}」</span>
                   </span>
                 </button>
-                <button type="button" onClick={() => void handleSample("new")} disabled={!!busy} style={{ ...bigButton(false), flex: 1, justifyContent: "center" }} data-testid="starter-sample-new" title={`同梱の原本から、新しい複製を ${starters.location} に作ります`}>
+                <button type="button" onClick={() => void handleSample("new")} disabled={!!busy || !!createUnavailable} style={{ ...bigButton(false), flex: 1, ...(createUnavailable ? { opacity: 0.5, cursor: "not-allowed" } : {}) }} data-testid="starter-sample-new" aria-describedby={createUnavailable ? "starter-create-unavailable" : undefined}>
                   <i className="bi bi-files" />
-                  <span style={{ fontWeight: 500 }}>{busy === "new" ? "複製しています..." : "新しく複製する"}</span>
+                  <span>
+                    <span style={{ fontWeight: 500 }}>{busy === "new" ? "複製しています..." : "新しく複製する"}</span>
+                    {/* 作る前に、どこに作られるかを出す */}
+                    <span style={{ ...subText(false), wordBreak: "break-all" }}>複製先: {starters.location}</span>
+                  </span>
                 </button>
               </div>
             ) : (
-              <button type="button" onClick={() => void handleSample("new")} disabled={!!busy} style={bigButton(true)} data-testid="starter-sample-open">
+              <button type="button" onClick={() => void handleSample("new")} disabled={!!busy || !!createUnavailable} style={{ ...bigButton(true), ...(createUnavailable ? { opacity: 0.5, cursor: "not-allowed" } : {}) }} data-testid="starter-sample-open" aria-describedby={createUnavailable ? "starter-create-unavailable" : undefined}>
                 <i className="bi bi-collection" style={{ fontSize: "1.2rem" }} />
                 <span>
                   <span style={{ fontWeight: 600 }}>{busy === "new" ? "複製しています..." : "サンプルを開いて見る"}</span>
-                  <span style={subText(true)}>{sample.name} を複製して開きます (同梱の原本は変わりません)</span>
+                  {/* 作る前に、どこに作られるかを出す */}
+                  <span style={{ ...subText(true), wordBreak: "break-all" }}>{sample.name} を {starters.location} に複製して開きます (同梱の原本は変わりません)</span>
                 </span>
               </button>
             )}
@@ -248,16 +255,23 @@ export function WorkspaceSelectView() {
           <button
             type="button"
             onClick={() => { setActionError(null); setShowCreate(true); }}
-            disabled={!!busy || starters === null}
-            style={{ ...bigButton(false), marginBottom: "14px" }}
+            disabled={!!busy || starters === null || !!createUnavailable}
+            style={{ ...bigButton(false), marginBottom: createUnavailable ? "6px" : "14px", ...(createUnavailable ? { opacity: 0.5, cursor: "not-allowed" } : {}) }}
             data-testid="starter-create"
+            aria-describedby={createUnavailable ? "starter-create-unavailable" : undefined}
           >
             <i className="bi bi-plus-square" style={{ fontSize: "1.2rem", color: "color-mix(in srgb, var(--hm-hue-blue) 70%, var(--hm-fg))" }} />
             <span>
               <span style={{ fontWeight: 600 }}>新しいワークスペースを作る</span>
-              <span style={subText(false)}>名前を入れるだけ。場所: {starters?.location ?? "…"}</span>
+              <span style={{ ...subText(false), wordBreak: "break-all" }}>名前を入れるだけ。場所: {starters?.location ?? "…"}</span>
             </span>
           </button>
+        )}
+        {/* 既定のフォルダに作れない (ワークスペースか git のリポジトリの根) ときの理由。「続きから開く」「場所を選んで開く」は使える */}
+        {!lockdown && createUnavailable && (
+          <div id="starter-create-unavailable" data-testid="starter-create-unavailable" style={{ fontSize: "0.8rem", color: "var(--hm-fg-muted)", marginBottom: "14px" }}>
+            <i className="bi bi-info-circle" /> {createUnavailable}
+          </div>
         )}
 
         {/* 場所を選んで開く (フォルダの道を選ぶ) / ワークスペースの一覧 */}

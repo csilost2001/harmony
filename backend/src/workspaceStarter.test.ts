@@ -15,6 +15,7 @@ import {
   copySample,
   findPreviousCopy,
   resolveWorkspacesBaseDir,
+  baseDirProblem,
   displayLocation,
   DEFAULT_EXAMPLES_DIR,
   StarterError,
@@ -125,6 +126,8 @@ describe("既定のフォルダ", () => {
   it("HARMONY_WORKSPACES_DIR があればそれ、無ければホームの harmony-workspaces", () => {
     expect(resolveWorkspacesBaseDir({ HARMONY_WORKSPACES_DIR: "/data/workspaces" })).toBe(path.resolve("/data/workspaces"));
     expect(resolveWorkspacesBaseDir({})).toBe(path.join(os.homedir(), "harmony-workspaces"));
+    // 作る場所だけを分ける設定が先 (サイドカーでは、最初に見せる場所が業務アプリのリポジトリの根のため)
+    expect(resolveWorkspacesBaseDir({ HARMONY_WORKSPACES_DIR: "/workspaces/app", HARMONY_NEW_WORKSPACES_DIR: "/home/node/.harmony/workspaces" })).toBe(path.resolve("/home/node/.harmony/workspaces"));
   });
 
   it("画面に出す場所は、ホームの中を ~ に置き換える", () => {
@@ -137,6 +140,83 @@ describe("既定のフォルダ", () => {
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.location).toContain("受注管理");
     await expect(fs.access(base)).rejects.toThrow(); // 既定のフォルダさえ作らない
+  });
+});
+
+describe("作る場所がワークスペースか git のリポジトリの根なら、作らない", () => {
+  it("harmony.json のあるフォルダ (業務アプリと同居する構成の根) には作らず、理由を返す", async () => {
+    await initializeWorkspace(base);
+    const before = (await fs.readdir(base)).sort();
+    expect(await baseDirProblem(base)).toMatch(/それ自体がワークスペース/);
+    const p = await previewCreate("x", { baseDir: base });
+    expect(p.ok).toBe(false);
+    if (!p.ok) expect(p.reason).toMatch(/HARMONY_NEW_WORKSPACES_DIR/);
+    await expect(createNamedWorkspace("x", { baseDir: base })).rejects.toThrow(/それ自体がワークスペース/);
+    await makeSample("diary", "日記");
+    await expect(copySample("diary", { baseDir: base, examplesDir: examples })).rejects.toThrow(/それ自体がワークスペース/);
+    expect((await fs.readdir(base)).sort()).toEqual(before);
+  });
+
+  it(".git のあるフォルダ (リポジトリの根) には作らない", async () => {
+    await fs.mkdir(path.join(base, ".git"), { recursive: true });
+    expect(await baseDirProblem(base)).toMatch(/git のリポジトリの根/);
+    await expect(createNamedWorkspace("x", { baseDir: base })).rejects.toThrow(/git のリポジトリの根/);
+    expect(await fs.readdir(base)).toEqual([".git"]);
+  });
+
+  it("ふつうのフォルダ・まだ無いフォルダは作れる", async () => {
+    expect(await baseDirProblem(base)).toBeNull();
+    await fs.mkdir(base);
+    expect(await baseDirProblem(base)).toBeNull();
+  });
+});
+
+describe("途中の段がすり替わったとき、ほかのフォルダの中身を消さない", () => {
+  it("作った直後の確かめが合わないとき、再帰で消さない (空のフォルダだけを消す)", async () => {
+    await fs.mkdir(base);
+    const outside = path.join(tmp, "outside");
+    await fs.mkdir(path.join(outside, "swap"), { recursive: true });
+    await fs.writeFile(path.join(outside, "swap", "keep.txt"), "大事");
+    const orig = fs.mkdir;
+    (fs as unknown as { mkdir: typeof fs.mkdir }).mkdir = (async (...args: Parameters<typeof fs.mkdir>) => {
+      const r = await orig(...args);
+      if (String(args[0]).endsWith(`${path.sep}swap`) && !args[1]) {
+        // 作った直後に、既定のフォルダを、中身のある別のフォルダへのリンクにすり替える
+        await fs.rename(base, `${base}-moved`);
+        await fs.symlink(outside, base);
+      }
+      return r;
+    }) as typeof fs.mkdir;
+    try {
+      await expect(createNamedWorkspace("swap", { baseDir: base })).rejects.toThrow(/場所が変わっています[\s\S]*消さずに残しました/);
+    } finally {
+      (fs as unknown as { mkdir: typeof fs.mkdir }).mkdir = orig;
+    }
+    expect(await fs.readFile(path.join(outside, "swap", "keep.txt"), "utf-8")).toBe("大事");
+  });
+
+  it("複製の途中で失敗して片付けるとき、道が自分の作ったフォルダでなくなっていれば消さない", async () => {
+    await makeSample("diary", "日記");
+    const orig = fs.copyFile;
+    let swapped = false;
+    (fs as unknown as { copyFile: typeof fs.copyFile }).copyFile = (async (...args: Parameters<typeof fs.copyFile>) => {
+      if (!swapped) {
+        swapped = true;
+        // 作ったフォルダを退け、同じ道に、中身のある別のフォルダを置いてから失敗する
+        const target = path.join(await fs.realpath(base), "diary");
+        await fs.rename(target, path.join(tmp, "moved-away"));
+        await fs.mkdir(target);
+        await fs.writeFile(path.join(target, "keep.txt"), "大事");
+        throw Object.assign(new Error("disk"), { code: "ENOSPC" });
+      }
+      return orig(...args);
+    }) as typeof fs.copyFile;
+    try {
+      await expect(copySample("diary", { baseDir: base, examplesDir: examples })).rejects.toThrow(/空き容量/);
+    } finally {
+      (fs as unknown as { copyFile: typeof fs.copyFile }).copyFile = orig;
+    }
+    expect(await fs.readFile(path.join(base, "diary", "keep.txt"), "utf-8")).toBe("大事");
   });
 });
 

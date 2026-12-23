@@ -21,7 +21,7 @@ PR #676 で導入した「複数ワークスペース管理機能」の正規仕
 | recent | 最近開いたワークスペースの履歴リスト (`~/.harmony/recent-workspaces.json`)。表示順は `lastOpenedAt` 降順。 |
 | workspace root | Harmony project 候補を探すためにユーザーが明示登録する探索基点。root 配下の project は候補表示のみ行い、自動 import / active 化しない。 |
 | lockdown モード | env `DESIGNER_DATA_DIR` が設定されている場合に起動する動作モード。active は env 値に固定され、切替操作は全て `LockdownError` となる。 |
-| 既定のフォルダ | 最初の画面の「新しいワークスペースを作る」「サンプルを開いて見る」が、ワークスペースを作る場所 (#1782)。env `HARMONY_WORKSPACES_DIR` (配布の image は `/data/workspaces`)、未設定ならホームの `harmony-workspaces`。作るのはこの**直下だけ**で、押したときにだけ作る。§3.10 |
+| 既定のフォルダ | 最初の画面の「新しいワークスペースを作る」「サンプルを開いて見る」が、ワークスペースを作る場所 (#1782)。env `HARMONY_NEW_WORKSPACES_DIR`、無ければ `HARMONY_WORKSPACES_DIR` (配布の image は `/data/workspaces`)、無ければホームの `harmony-workspaces`。作るのはこの**直下だけ**で、押したときにだけ作る。そこがワークスペースか git のリポジトリの根なら作らない。§3.10 |
 
 `data/` ディレクトリはデザイナー本体の組み込み拡張定義 (`data/extensions/`) 専用。ユーザープロジェクトは Harmony 本体 repo の外にある任意フォルダへ置くことを推奨する。`harmony/workspaces/` は dogfood / sample / temporary 用の互換領域であり、通常実プロジェクトの標準保存先にはしない (#1473)。
 
@@ -246,7 +246,7 @@ backend が動作しているホスト OS 情報を返す。`AddWorkspaceDialog`
 画面から渡すのは、**同梱のサンプルの名前とワークスペースの名前だけ**。フォルダの道は受け取らない (`path` などの引数があれば断る)。守りの詳細は [server-security.md](server-security.md) の「ワークスペースを作る・サンプルを複製する」。
 
 ```
-workspace.starters() → { lockdown, samples: [{ id, name, recommended, previous? }], samplesUnavailable, location }
+workspace.starters() → { lockdown, samples: [{ id, name, recommended, previous? }], samplesUnavailable, createUnavailable, location }
 workspace.createPreview({ name }) → { ok, folder, displayName, location } | { ok: false, reason, location, exists? }
 workspace.create({ name }) → { active }                      // 作って開く
 workspace.openSample({ sampleId, mode: "new" | "continue" }) → { active }   // 複製して開く / 前の複製を開く
@@ -254,7 +254,7 @@ workspace.openSample({ sampleId, mode: "new" | "continue" }) → { active }   //
 
 | RPC | 内容 |
 |---|---|
-| `workspace.starters` | 同梱のサンプル (`examples/` の直下の、`harmony.json` が読めるフォルダ。リンクは載せない。`retail` を先頭に勧める) と、各サンプルの前に作った複製 (`previous`: フォルダ名・場所・作った日時)、作られる場所 (`location`。ホームの中は `~`)。**何も作らない**。サンプルが無いとき (`samplesUnavailable`) は、画面がその理由を出してボタンを押せなくする。固定モードではサンプルを返さない |
+| `workspace.starters` | 同梱のサンプル (`examples/` の直下の、`harmony.json` が読めるフォルダ。リンクは載せない。`retail` を先頭に勧める) と、各サンプルの前に作った複製 (`previous`: フォルダ名・場所・作った日時)、作られる場所 (`location`。ホームの中は `~`)。**何も作らない**。サンプルが無いとき (`samplesUnavailable`) は、画面がその理由を出してボタンを押せなくする。既定のフォルダがワークスペースか git のリポジトリの根のとき (`createUnavailable`) は、複製・作成を押せなくし理由を出す (「続きから開く」は使える)。固定モードではサンプルを返さない |
 | `workspace.createPreview` | 名前からのフォルダ名と、作れない理由 (使えない文字・同じ名前など)。**何も作らない** |
 | `workspace.create` | 既定のフォルダの直下に、名前のフォルダを作り、`harmony.json` (表示名 = 入れた名前) と設計のフォルダを置いて、開く。同じ名前 (大文字と小文字だけが違うものも) があれば断る |
 | `workspace.openSample` | `new`: サンプルを `<id>` (あれば `<id>-2` …) に複製して開く。`continue`: 前に作った複製 (いちばん新しく、いまも開けるもの) を開く (中身は変えない。道は記録から引く) |
@@ -407,7 +407,7 @@ backend offline 時 (port 5179 未接続) は `connectionFailed` が立ち、App
 | `workspace.open` | `{ path?: string, id?: string, init?: boolean }` | `{ active: { id, path, name } }` または error |
 | `workspace.close` | (なし) | `{ success: true }` または error |
 | `workspace.remove` | `{ id: string }` | `{ removed: boolean }` または error |
-| `workspace.starters` | (なし) | `{ lockdown, samples: [{ id, name, recommended, previous? }], samplesUnavailable, location }` (§3.10) |
+| `workspace.starters` | (なし) | `{ lockdown, samples: [{ id, name, recommended, previous? }], samplesUnavailable, createUnavailable, location }` (§3.10) |
 | `workspace.createPreview` | `{ name: string }` | `{ ok, folder, displayName, location }` / `{ ok: false, reason, location, exists? }` (何も作らない) |
 | `workspace.create` | `{ name: string }` (ほかの引数は断る) | `{ active: { id, path, name } }` または error |
 | `workspace.openSample` | `{ sampleId: string, mode: "new" \| "continue" }` (ほかの引数は断る) | `{ active: { id, path, name } }` または error |
