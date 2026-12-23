@@ -16,6 +16,20 @@ import { reportFailure } from "../../utils/failureToast";
 
 interface Props { tableId: string; baseline: readonly Column[] | undefined; columns: readonly Column[] }
 
+/** 名前を 3 つまで並べる (それより多ければ「ほか」) */
+const names = (list: readonly ColumnChange[]): string => `${list.slice(0, 3).map((c) => c.name).join("、")}${list.length > 3 ? " ほか" : ""}`;
+
+/** 帯の文。消した列と、型・桁・制約を変えた列を分けて書く (両方あれば両方。#1762) */
+function headline(changes: readonly ColumnChange[]): string {
+  const deleted = changes.filter((c) => c.deleted);
+  const modified = changes.filter((c) => !c.deleted);
+  const del = `${deleted.length} 個のカラムを消し`;
+  const mod = `${modified.length} 個のカラムの型・桁・制約を変え`;
+  if (deleted.length && modified.length) return `${del} (${names(deleted)})、${mod}ています (${names(modified)})`;
+  if (deleted.length) return `${del}ています (${names(deleted)})`;
+  return `${mod}ています (${names(modified)})`;
+}
+
 export function ColumnImpactNotice({ tableId, baseline, columns }: Props) {
   const navigate = useNavigate();
   const { wsPath } = useWorkspacePath();
@@ -43,7 +57,7 @@ export function ColumnImpactNotice({ tableId, baseline, columns }: Props) {
     <div className="col-impact" role="status" data-testid="column-impact-notice">
       <div className="col-impact-head">
         <i className="bi bi-exclamation-triangle" />
-        <span>保存した内容から、{changes.length} 個のカラムの型・桁・制約を変えています ({changes.slice(0, 3).map((c) => c.name).join("、")}{changes.length > 3 ? " ほか" : ""})。ほかの設計に影響することがあります。</span>
+        <span>保存した内容から、{headline(changes)}。ほかの設計に影響することがあります。</span>
         <button type="button" className="tbl-btn tbl-btn-ghost tbl-btn-sm" onClick={() => void run()} disabled={shown?.busy} data-testid="column-impact-run">
           {shown?.busy ? "調べています…" : shown ? "調べ直す" : "影響を調べる"}
         </button>

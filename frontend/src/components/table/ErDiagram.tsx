@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import { useSessionUrlSync } from "../../hooks/useSessionUrlSync";
@@ -57,6 +57,7 @@ import { SearchableSelect } from "../common/SearchableSelect";
 import { asciiFieldProps } from "../../utils/fieldNormalize";
 import { showToast } from "../../utils/toast";
 import { LoadingBlock } from "../common/LoadingBlock";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 
 const nodeTypes = { erTableNode: ErTableNodeComponent };
 
@@ -676,7 +677,8 @@ export function ErDiagram() {
 
 // ── 論理リレーション追加モーダル ──────────────────────────────────────────
 
-function AddRelationModal({
+/** テスト (Esc の扱い #1762) からも使う */
+export function AddRelationModal({
   tables, initialSourceTableId, initialTargetTableId, initialSourceColumnId, initialTargetColumnId, onAdd, onClose,
 }: {
   tables: Table[];
@@ -687,6 +689,9 @@ function AddRelationModal({
   onAdd: (rel: Omit<LogicalRelation, "id">) => void;
   onClose: () => void;
 }) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true, onClose);
   const [srcTableId, setSrcTableId] = useState(initialSourceTableId ?? "");
   const [srcColId, setSrcColId] = useState(initialSourceColumnId ?? "");
   const [tgtTableId, setTgtTableId] = useState(initialTargetTableId ?? "");
@@ -724,8 +729,8 @@ function AddRelationModal({
 
   return (
     <div className="tbl-modal-overlay" onClick={onClose}>
-      <div className="er-relation-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="tbl-modal-title">
+      <div ref={dialogRef} className="er-relation-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()}>
+        <div className="tbl-modal-title" id={titleId}>
           <i className="bi bi-link-45deg" /> リレーション追加
         </div>
         <p style={{ fontSize: 12, color: "var(--hm-fg-muted)", marginBottom: 16 }}>
@@ -819,6 +824,9 @@ function AddTableFromErModal({
   onAdd: (physicalName: string, displayName: string, id: string, category?: string) => void;
   onClose: () => void;
 }) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true, onClose);
   const [physicalName, setPhysicalName] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [category, setCategory] = useState("");
@@ -838,8 +846,8 @@ function AddTableFromErModal({
 
   return (
     <div className="tbl-modal-overlay" onClick={onClose}>
-      <div className="tbl-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="tbl-modal-title">
+      <div ref={dialogRef} className="tbl-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()}>
+        <div className="tbl-modal-title" id={titleId}>
           <i className="bi bi-plus-lg" /> エンティティ（テーブル）追加
         </div>
         <label className="tbl-field">

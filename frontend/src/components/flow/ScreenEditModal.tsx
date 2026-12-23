@@ -1,8 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import type { ScreenType } from "../../types/flow";
 import { SCREEN_TYPE_LABELS } from "../../types/flow";
 import type { PageLayoutEntry } from "../../types/v3/harmony";
 import { EntityIdInput, type EntityIdValidationState } from "../common/EntityIdInput";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 
 export interface ScreenFormData {
   name: string;
@@ -63,6 +64,11 @@ export function ScreenEditModal({
   // S-3: edit モード (isCreate=false) では EntityIdInput を render しない → onValidationChange が
   // 呼ばれない → 初期値が永続的に stale になる懸念があるため、isCreate に応じて初期値を分岐させる。
   // edit 時は valid 扱い (= submit guard 通過) として固定し、create 時のみ厳格 validation を要求する。
+  // 窓の題と結びつける (読み上げで「○○、ダイアログ」と分かるように #1762)
+  const titleId = useId();
+  // ほかの窓と同じく、フォーカスを窓の中に閉じ込め、Esc で閉じ、閉じたら元の場所へ戻す
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, open, onClose);
   const [idValidation, setIdValidation] = useState<EntityIdValidationState>(
     isCreate
       ? { isFormatValid: false, isUnique: true, isInvalid: true }
@@ -97,9 +103,9 @@ export function ScreenEditModal({
 
   return (
     <div className="flow-modal-overlay" onClick={onClose}>
-      <div className="flow-modal" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} className="flow-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()}>
         <div className="flow-modal-header">
-          <h3>{title}</h3>
+          <h3 id={titleId}>{title}</h3>
           <button className="flow-modal-close" onClick={onClose}>
             <i className="bi bi-x-lg" />
           </button>

@@ -49,6 +49,7 @@ import { reportFailure } from "../../utils/failureToast";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
 import { asciiFieldProps } from "../../utils/fieldNormalize";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 
 const STORAGE_KEY = "list-view-mode:table-list";
 const TAB_ID = makeTabId("table-list", "main");
@@ -85,6 +86,9 @@ export function TableListView() {
   // RFC #1284 / #1297 I-5: kebab-case Table id + AI 提案ボタン + uniqueness 警告
   const [addId, setAddId] = useState("");
   const [addIdValidation, setAddIdValidation] = useState<EntityIdValidationState>({ isFormatValid: false, isUnique: true, isInvalid: true });
+  // 追加の窓: フォーカスを中に閉じ込め、Esc で閉じる (「キャンセル」と同じ。#1762)
+  const addDialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(addDialogRef, showAdd, () => { setShowAdd(false); setAddId(""); });
   const [exportDialect, setExportDialect] = useState<SqlDialect>("postgresql");
   const [showExport, setShowExport] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
@@ -777,8 +781,8 @@ export function TableListView() {
         {/* テーブル追加モーダル */}
         {showAdd && (
           <div className="tbl-modal-overlay" onClick={() => setShowAdd(false)}>
-            <div className="tbl-modal" onClick={(e) => e.stopPropagation()}>
-              <div className="tbl-modal-title">テーブル追加</div>
+            <div ref={addDialogRef} className="tbl-modal" role="dialog" aria-modal="true" aria-labelledby="table-add-dialog-title" onClick={(e) => e.stopPropagation()}>
+              <div className="tbl-modal-title" id="table-add-dialog-title">テーブル追加</div>
               <label className="tbl-field">
                 <span>物理名 <small>(snake_case)</small></span>
                 <input

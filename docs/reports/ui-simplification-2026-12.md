@@ -14,6 +14,7 @@ category: report
 - 画面の大きさ: 操作の記録は 1366×768 (暗い配色)。主な画面は暗い・明るい × 1920×1080・1366×768 で撮った (末尾の「主な画面の写真」)
 - 写真の中のフォルダの道は、撮る前に `/home/user/harmony-ws/…` に置き換えた (実際の道は写していない)
 - 写真と見本: [ui-simplification-2026-12/](ui-simplification-2026-12/) (JPEG に縮めて合計 2.5 MB ほど)
+- 番号の読み方: #200 以下は GitHub の課題ではなく、改善提案 200 件の通し番号 (#1528-e のような枝番は、課題 #1528 の中の項目)
 
 ## 0. まとめ
 
@@ -361,6 +362,8 @@ Harmony との違いで大きいのは、**部品を選んだ所で「見た目�
 | 列を消しても、帯の文が「カラムの型・桁・制約を変えています」 | テーブル編集で列を消して保存する前 | テーブル編集の変更の帯 (`TableEditor.tsx`) |
 | 「作成して開く」を、ワークスペースの一覧から押すと開かない (アクティブになるだけ) | ワークスペースの一覧の「追加」 | `frontend/src/components/workspace/WorkspaceListView.tsx:1102` |
 | 画面・テーブル・処理フローの作成の窓のどれにも `role="dialog"` が無い (読み上げで窓と分からない。フォルダの選択の窓にはある) | 3 つの作成の窓 | `frontend/src/components/flow/ScreenEditModal.tsx:100` / `frontend/src/components/table/TableListView.tsx:780` / `frontend/src/components/process-flow/ProcessFlowListView.tsx:1024` |
+
+この 5 件は課題 #1762 で直した (空の処理フローの案内の直したあと: [暗い配色](ui-simplification-2026-12/fix-1762-flow-empty-dark.jpg)・[明るい配色](ui-simplification-2026-12/fix-1762-flow-empty-light.jpg))。
 
 ## 8. 調べ方と限り
 

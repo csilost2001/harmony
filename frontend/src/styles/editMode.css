@@ -177,6 +177,13 @@
   margin-bottom: 0;
 }
 
+/* 「前回の編集の続き」で、ここでは破棄できない理由 (#1762) */
+.edit-mode-modal-body .edit-mode-modal-note {
+  margin-top: 8px;
+  color: var(--hm-fg-muted);
+  font-size: 0.85rem;
+}
+
 .edit-mode-modal-footer {
   display: flex;
   justify-content: flex-end;

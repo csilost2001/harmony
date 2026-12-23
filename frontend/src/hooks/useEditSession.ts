@@ -22,6 +22,7 @@ import { markEditSessionEnded, unmarkEditSessionEnded } from "../utils/draftUpda
 import type { DraftResourceType } from "../types/draft";
 import { reportFailure } from "../utils/failureToast";
 import { requestApplyVersionWhenReady } from "../utils/applyVersionBus";
+import { ownEditSessions, rememberEditSessionOrigin } from "../utils/editSessionHints";
 
 // ── 新 API 型定義 (spec §15.2) ─────────────────────────────────────────────────
 
@@ -40,6 +41,12 @@ export interface UseEditSessionOptions {
    * @deprecated Phase 6 以降不要。将来削除予定。
    */
   sessionId?: string;
+  /**
+   * 同じ資源を 2 つのページで別々に編集するとき (画面デザインと画面項目) の、このページの名前 (#1762)。
+   * 渡すと、このページで作ったセッションだけを「前回の編集の続き」とし、窓の「破棄して本体を読み込む」でも
+   * それだけを捨てる (もう片方のページの、保存していない変更を、知らせなしに消さない)。
+   */
+  origin?: string;
 }
 
 /**
@@ -197,8 +204,27 @@ export interface SaveConflictInfo {
   displayLabel: string;
 }
 
+/** 破棄済みで断られたときの文 (backend: 「… は Active 状態ではありません (current: Discarded)」) */
+const ALREADY_DISCARDED = /current: Discarded/;
+
+/**
+ * セッションを 1 つ破棄する。すでに破棄済み (ほかの画面・期限切れ・前の操作) なら、破棄できたものとして進む。
+ * 破棄を送る前に「終わった」と覚える (少し間をおいて送る下書きが、破棄のあとに届いて断られるのを防ぐ #1701)
+ */
+async function discardOne(editSessionId: string): Promise<void> {
+  markEditSessionEnded(editSessionId);
+  try {
+    await mcpBridge.request("editSession.discard", { editSessionId });
+  } catch (e) {
+    if (ALREADY_DISCARDED.test(e instanceof Error ? e.message : String(e))) return;
+    // 破棄できなかった: 編集は続くので、下書きの送信も続ける
+    unmarkEditSessionEnded(editSessionId);
+    throw e;
+  }
+}
+
 export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResult {
-  const { resourceType, resourceId, editSessionId: initialEditSessionId } = opts;
+  const { resourceType, resourceId, editSessionId: initialEditSessionId, origin } = opts;
 
   const [editSession, setEditSession] = useState<EditSessionData | null>(null);
   const [myRole, setMyRole] = useState<"Edit" | "View" | null>(null);
@@ -217,6 +243,11 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
   useEffect(() => {
     editSessionRef.current = editSession;
   }, [editSession]);
+  /** 自分の役割 (破棄で、見ているだけのセッションを捨てないために見る #1762) */
+  const myRoleRef = useRef<"Edit" | "View" | null>(null);
+  useEffect(() => {
+    myRoleRef.current = myRole;
+  }, [myRole]);
 
   // ── パーティシパント一覧を editSession から導出 ────────────────────────────
   const participants: ParticipantInfo[] = editSession
@@ -360,6 +391,7 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
         displayLabel: getUserName() || undefined,
       }) as { editSession: EditSessionData };
       const es = result.editSession;
+      if (origin !== undefined) rememberEditSessionOrigin(es.id, origin);
       setEditSession(es);
       setMyRole("Edit");
       // 新規作成時は payload は null (まだ編集していない)
@@ -370,7 +402,7 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
     } finally {
       setLoading(false);
     }
-  }, [resourceType, resourceId]);
+  }, [resourceType, resourceId, origin]);
 
   // ── attach ──────────────────────────────────────────────────────────────────
 
@@ -609,30 +641,39 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
   const discard = useCallback(async () => {
     setError(null);
     const es = editSessionRef.current;
-    if (!es) {
-      setError(new Error("EditSession がアクティブでありません"));
-      return;
-    }
     setLoading(true);
-    // 破棄を送る前に「終わった」と覚える。少し間をおいて送る下書き (各編集画面の debounce) が、
-    // 破棄のあとに届いて「Active 状態ではありません (current: Discarded)」になるのを防ぐ (#1701)
-    markEditSessionEnded(es.id);
     try {
-      await mcpBridge.request("editSession.discard", {
-        editSessionId: es.id,
-      });
-      setEditSession((prev) => prev ? { ...prev, state: "Discarded" } : null);
-      setMyRole(null);
+      // 1) この画面が覚えている、自分が編集者のセッションを破棄する。見ているだけ (View) で入っているセッションは
+      //    ほかの人の編集なので、捨てない (2 へ進み、自分のセッションだけを探す)
+      if (es && es.state === "Active" && myRoleRef.current === "Edit") {
+        await discardOne(es.id);
+        setEditSession((prev) => prev ? { ...prev, state: "Discarded" } : null);
+        setMyRole(null);
+        return;
+      }
+      // 2) 覚えていない (読み込み直した・前のセッションはもう終わった) ときは、「前回の編集の続き」の窓と同じ判断
+      //    (ownEditSessions) で、サーバの一覧から自分のセッションを探して破棄する (#1762)。
+      //    見ているだけ (View) で入っているセッション (ほかの人の編集) と、もう片方のページで作ったセッションは捨てない。
+      //    以前は、覚えているセッションが無いと何も送らず (窓は閉じるが、下書きは残り、開き直すとまた出た)、
+      //    終わったセッションを覚えていると、それを破棄しようとして「Active 状態ではありません」で断られていた
+      const res = await mcpBridge.request("editSession.list", { resourceType, resourceId }) as { sessions?: EditSessionData[] } | null;
+      const me = mcpBridge.getSessionId();
+      const mine = ownEditSessions(res?.sessions ?? [], me, origin);
+      for (const s of mine) await discardOne(s.id);
+      // 見ているだけのセッションは、そのまま見続ける (役割も覚えたまま)
+      if (es && myRoleRef.current !== "View") {
+        setEditSession((prev) => prev ? { ...prev, state: "Discarded" } : null);
+        setMyRole(null);
+      }
     } catch (e) {
-      // 破棄できなかった: 編集は続くので、下書きの送信も続ける。ただし「すでに Discarded」で断られたときは
-      // セッションは終わっているので、取り消さない (取り消すと、終わったセッションへまた下書きを送る)
-      const alreadyDiscarded = /current: Discarded/.test(e instanceof Error ? e.message : String(e));
-      if (!alreadyDiscarded) unmarkEditSessionEnded(es.id);
-      setError(e instanceof Error ? e : new Error(String(e)));
+      const err = e instanceof Error ? e : new Error(String(e));
+      setError(err);
+      // 窓は閉じているので、理由を画面に出す (以前は、失敗しても何も出なかった #1762)
+      reportFailure(err, "編集の破棄");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [resourceType, resourceId, origin]);
 
   // ── detach ────────────────────────────────────────────────────────────────────
 

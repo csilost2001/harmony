@@ -1,5 +1,7 @@
 // Phase-3 (#1145): ProcessFlowEditor.tsx からアクション追加モーダルを抽出。
 
+import { useId, useRef } from "react";
+import { useFocusTrap } from "../../../hooks/useFocusTrap";
 import type { ActionTrigger } from "../../../types/v3";
 import { ALL_TRIGGERS, getActionTriggerLabel } from "./actionTriggerConstants";
 
@@ -20,10 +22,13 @@ export function AddActionModal({
   onSubmit,
   onCancel,
 }: AddActionModalProps) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true, onCancel);
   return (
     <div className="process-flow-modal-overlay" onClick={onCancel}>
-      <div className="process-flow-modal" onClick={(e) => e.stopPropagation()}>
-        <h6>アクション追加</h6>
+      <div ref={dialogRef} className="process-flow-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()}>
+        <h6 id={titleId}>アクション追加</h6>
         <div className="form-group">
           <label className="form-label">アクション名 *</label>
           <input

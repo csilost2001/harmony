@@ -43,11 +43,34 @@ const firstKanbanId = () => {
   }
   return null;
 };
+/**
+ * アクションが 1 つも無い処理フロー (作った直後の「アクションがありません」の案内を見る。#1762)。
+ * 検査用の複製 (.tmp/ の中) には、無ければ置く。利用者のワークスペースには書かず、あるものだけを使う
+ */
+const emptyFlowId = (() => {
+  const dir = path.join(dataDir, "process-flows");
+  if (fs.existsSync(dir)) {
+    for (const n of fs.readdirSync(dir).filter((x) => x.endsWith(".json")).sort()) {
+      try { const f = JSON.parse(fs.readFileSync(path.join(dir, n), "utf8")); if (Array.isArray(f.actions) && f.actions.length === 0) return n.replace(/\.json$/, ""); } catch { /* 読めないものは飛ばす */ }
+    }
+  }
+  const tmpRoot = path.resolve(".tmp") + path.sep;
+  if (!path.resolve(wsPath).startsWith(tmpRoot)) return null;
+  const id = "theme-audit-empty";
+  const now = "2026-12-23T00:00:00.000Z";
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({
+    meta: { id, uuid: "5f1d7c2e-3b4a-4c6d-9e8f-0a1b2c3d4e5f", name: "空の処理フロー (配色の検査)", flowType: "common", maturity: "draft", createdAt: now, updatedAt: now },
+    actions: [],
+  }, null, 2));
+  return id;
+})();
 const routes = [
   ["dashboard", "/"], ["screen-flow", "/screen/flow"], ["screen-list", "/screen/list"],
   ["screen-design", "/screen/design/cart"], ["screen-items", "/screen/items/cart"],
   ["table-list", "/table/list"], ["table-edit", "/table/edit/cart"], ["er", "/table/er"],
   ["process-flow-list", "/process-flow/list"], ["process-flow-edit", "/process-flow/edit/order-confirm"],
+  ...(emptyFlowId ? [["process-flow-empty", `/process-flow/edit/${emptyFlowId}`]] : []),
   ["sequence-list", "/sequence/list"], ["sequence-edit", `/sequence/edit/${firstId("sequences")}`],
   ["view-list", "/view/list"], ["view-edit", `/view/edit/${firstId("views")}`],
   ["view-definition-list", "/view-definition/list"], ["view-definition-edit", `/view-definition/edit/${firstId("view-definitions")}`],

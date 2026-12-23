@@ -34,6 +34,7 @@ import { usePersistentState } from "../../hooks/usePersistentState";
 import { BackendFolderPicker } from "./BackendFolderPicker";
 import "../../styles/table.css";
 import { reportFailure } from "../../utils/failureToast";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 
 const STORAGE_KEY = "list-view-mode:workspace-list";
 
@@ -114,6 +115,10 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
   const inputRef = useRef<HTMLInputElement | null>(null);
   // 同一画面に複数 dialog が同時表示される将来拡張に備え、global ID 衝突を避けて useId で一意化
   const dropdownId = useId();
+  const titleId = useId();
+  // フォーカスを窓の中に閉じ込め、Esc で閉じる (候補の一覧が開いているときの Esc は、一覧だけを閉じる)
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true, onClose);
 
   // path 空時は status を強制 idle にする render-derive (effect 内同期 setState 回避)
   const trimmedPath = path.trim();
@@ -268,8 +273,8 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
 
   return (
     <div className="tbl-modal-overlay" onClick={onClose}>
-      <div className="tbl-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: "520px" }}>
-        <div className="tbl-modal-title">プロジェクトを開く / 作成</div>
+      <div ref={dialogRef} className="tbl-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()} style={{ maxWidth: "520px" }}>
+        <div className="tbl-modal-title" id={titleId}>プロジェクトを開く / 作成</div>
 
         <label className="tbl-field">
           <span>フォルダの絶対パス</span>
@@ -284,7 +289,9 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
                 // Escape: dropdown を閉じる (input は focus に残す)
                 // Tab: dropdown を閉じてから次要素へ移動 (default 動作)
                 if (e.key === "Escape") {
-                  if (showRecent) {
+                  // 候補の一覧が見えているときの Esc は、一覧だけを閉じる (窓は閉じない。打った文字を失わない #1762)
+                  if (showRecent && filteredRecents.length > 0) {
+                    e.preventDefault();
                     e.stopPropagation();
                     setShowRecent(false);
                   }
@@ -1099,7 +1106,9 @@ export function WorkspaceListView() {
         {showAdd && (
           <AddWorkspaceDialog
             onClose={() => setShowAdd(false)}
-            onAdded={() => { loadWorkspaces().catch((err) => reportFailure(err, "ワークスペース一覧の読み込み")); }}
+            // 「作成して開く」「開く」は、そのワークスペースをアクティブにしたうえで、ダッシュボードへ入る
+            // (最初の選択画面 WorkspaceSelectView と同じ。以前はアクティブになるだけで一覧に残っていた #1762)
+            onAdded={() => navigate("/", { replace: true })}
           />
         )}
 
