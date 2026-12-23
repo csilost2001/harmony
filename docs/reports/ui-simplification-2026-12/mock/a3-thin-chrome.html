@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><title>見本 案 3: 画面の上の段を 7 段から 4 段に</title><link rel="stylesheet" href="mock.css">
+<style>.ruler { position:absolute; right:6px; font-size:11px; color:var(--warn); }</style></head>
+<body style="position:relative">
+<!-- 見本 (変更後の姿)。動かない静的な絵。案 3 の説明は ../../ui-simplification-2026-12.md -->
+<div class="top"><span class="brand">Harnize Harmony</span><span class="ws">リテール総合 ▾</span><span class="sp"></span><span class="ico">⌕</span><span class="ico">★</span><span class="ico">🔔</span><span class="btn ghost">その他 ▾</span></div>
+<div class="tabs"><span class="tab">ダッシュボード</span><span class="tab">画面一覧</span><span class="tab">カート</span><span class="tab">テーブル一覧</span><span class="tab">処理フロー一覧</span><span class="tab on">注文確定</span></div>
+<div class="head">
+  <span class="crumb">処理 › 処理フロー一覧 › <b>注文確定</b></span>
+  <span class="seg" style="margin-left:10px"><span>送信: 注文確定実行 ▾</span></span>
+  <span class="sp" style="flex:1"></span>
+  <span class="state">✓ 閲覧中</span><span class="btn pri">編集開始</span><span class="btn">表示: カード ▾</span><span class="btn">参照元</span><span class="btn ghost">… その他</span>
+</div>
+<div class="grid" style="grid-template-columns: 220px 1fr 340px;">
+  <div class="pane"><h4>ブロック (よく使う 8 種)</h4>
+    <div class="part">入力チェック</div><div class="part">DBアクセス</div><div class="part">分岐</div><div class="part">ループ</div><div class="part">計算/代入</div><div class="part">共通処理</div><div class="part">画面遷移</div><div class="part">レスポンス返却</div>
+    <p class="note">ほかの 25 種は「すべてのブロック」</p></div>
+  <div class="pane" style="padding:12px 24px;">
+    <div class="card">1 <b>入力チェック</b> shippingPostalCode は必須かつハイフンなし 7 桁数字。</div>
+    <div class="card">2 <b>コンポーネント呼出</b> OrderValidator.validate を呼ぶ。</div>
+    <div class="card">3 <b>DBアクセス</b> cart SELECT（検索） — 顧客のアクティブカートと cart_items…</div>
+    <div class="card">4 <b>分岐</b> カートが空 (明細 0 件) の場合は 422 を返す。</div>
+    <div class="card">5 <b>計算/代入</b> cart_items から注文合計金額 (税抜) を計算する。</div>
+    <div class="card">6 <b>DBアクセス</b> order SELECT（検索） — 注文番号を採番…</div>
+    <div class="card">7 <b>計算/代入</b> newOrderNumberRows[0].order_number を展開…</div>
+    <div class="card">8 <b>トランザクション</b> TX (READ_COMMITTED, 5 ステップ) — 注文確定 TX…</div>
+    <div class="card">9 <b>分岐</b> TX 失敗時にエラーコード別レスポンスを返す…</div>
+    <div class="card">10 <b>DBアクセス</b> order SELECT（検索） — TX コミット後に orders を再取得…</div>
+    <div class="card">11 <b>分岐</b> TX コミット後の orders 再取得で null の場合は 422…</div>
+  </div>
+  <div class="pane" style="border-right:0"><h4>詳細</h4><p class="note">工程を選ぶと、ここで編集する。欄の深さ (ラフ / 詳細 / 実装) はこの欄の頭で切り替える。</p>
+    <div class="kv"><div class="k">AI に頼む</div><div class="v">テンプレートを選択… ▾</div></div></div>
+</div>
+<div class="ruler" style="top:122px">↑ ここから本文 (120px、いまは 335px)</div>
+</body></html>
