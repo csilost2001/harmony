@@ -114,6 +114,8 @@ workspace directory を変える例:
 HARMONY_WORKSPACES=/home/me/harmony-workspaces
 ```
 
+最初の画面の「新しいワークスペースを作る」「サンプルを開いて見る」は、コンテナの中の `/data/workspaces` (= host 側の `HARMONY_WORKSPACES`) の直下に作る (image の `HARMONY_WORKSPACES_DIR=/data/workspaces`)。サンプルは image に同梱した `examples/` から複製する (原本は変わらない)。host 側のフォルダがコンテナの利用者 (node) から書けないと、「… に作れませんでした: 書き込む権限がありません (EACCES)」と出る (#1782)
+
 ## セキュリティ境界
 
 `compose.yml` は port を `127.0.0.1:${HARMONY_PORT}:5179` に bind する。LAN へ公開しないこと。

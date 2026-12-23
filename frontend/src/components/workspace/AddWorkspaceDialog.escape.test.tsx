@@ -81,7 +81,7 @@ describe("ワークスペースの追加の窓の Esc (#1762)", () => {
   function open() {
     const onClose = vi.fn();
     render(<AddWorkspaceDialog onClose={onClose} onAdded={() => {}} />);
-    return { onClose, dialog: screen.getByRole("dialog", { name: "プロジェクトを開く / 作成" }), input: screen.getByTestId("workspace-path-input") as HTMLInputElement };
+    return { onClose, dialog: screen.getByRole("dialog", { name: "場所を選んで開く" }), input: screen.getByTestId("workspace-path-input") as HTMLInputElement };
   }
 
   it("候補の一覧が開いているときの Esc は、一覧だけを閉じ、打った文字は残る。次の Esc で窓を閉じる", () => {

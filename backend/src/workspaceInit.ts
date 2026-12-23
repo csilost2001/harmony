@@ -236,6 +236,8 @@ export type InitializeResult = {
 export type InitializeOptions = {
   /** データディレクトリ名 (デフォルト: "harmony") */
   dataDir?: string;
+  /** 新しく作るときの表示名 (meta.name)。省略するとフォルダ名 (#1782: 名前で作るとき、入れた名前をそのまま使う) */
+  name?: string;
 };
 
 /**
@@ -289,7 +291,7 @@ export async function initializeWorkspace(
   // I-5 で UI 創成ダイアログから人間入力 + AI 提案に置き換える (本暫定形式は I-5 まで)
   const projectUuid = randomUUID();
   const projectEntityId = `project-${projectUuid.slice(0, 8)}`;
-  const name = path.basename(abs) || "新規ワークスペース";
+  const name = opts?.name?.trim() || path.basename(abs) || "新規ワークスペース";
   const project = {
     $schema: HARMONY_SCHEMA_REF,
     schemaVersion: "v3" as const,

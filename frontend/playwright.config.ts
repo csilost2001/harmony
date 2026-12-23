@@ -25,6 +25,8 @@ const REPO_ROOT = path.resolve(PLAYWRIGHT_CONFIG_DIR, "..");
 const ALLOWED_BROWSE_ROOTS = `${REPO_ROOT}${path.delimiter}/tmp`;
 // E2E 用 backend の「最近使ったワークスペース」記録先 (利用者の ~/.harmony/recent-workspaces.json と分ける)
 const E2E_RECENT_FILE = path.join(REPO_ROOT, ".tmp", "e2e-state", "recent-workspaces.json");
+// E2E 用 backend の、新しく作る・サンプルを複製する既定のフォルダ (#1782。利用者のホームの harmony-workspaces に作らない)
+const E2E_WORKSPACES_DIR = path.join(REPO_ROOT, ".tmp", "e2e-workspaces", "starter-base");
 
 export default defineConfig({
   testDir: "./e2e",
@@ -99,8 +101,9 @@ export default defineConfig({
       // path の全環境で機能させる。
       // HARMONY_SHOW_E2E_WORKSPACES=1: ワークスペース一覧に E2E 用ワークスペースを表示する (通常は隠す)
       // DESIGNER_RECENT_FILE: 最近使ったワークスペースの記録を E2E 専用にし、利用者の ~/.harmony を汚さない
+      // HARMONY_WORKSPACES_DIR: 最初の画面の「新しく作る」「サンプルを開く」の作り先を E2E 専用にする (#1782)
       // DESIGNER_MCP_PORT: backend の口。VITE_PORT: backend が Origin を許す frontend の口 (backend/src/security/originCheck.ts)
-      command: `cd ../backend && DESIGNER_MCP_PORT=${BACKEND_PORT} VITE_PORT=${VITE_PORT} HARMONY_E2E_NO_AUTO_ACTIVATE=1 HARMONY_SHOW_E2E_WORKSPACES=1 DESIGNER_RECENT_FILE=${E2E_RECENT_FILE} HARMONY_ALLOWED_BROWSE_ROOTS=${ALLOWED_BROWSE_ROOTS} npm run dev`,
+      command: `cd ../backend && DESIGNER_MCP_PORT=${BACKEND_PORT} VITE_PORT=${VITE_PORT} HARMONY_E2E_NO_AUTO_ACTIVATE=1 HARMONY_SHOW_E2E_WORKSPACES=1 DESIGNER_RECENT_FILE=${E2E_RECENT_FILE} HARMONY_WORKSPACES_DIR=${E2E_WORKSPACES_DIR} HARMONY_ALLOWED_BROWSE_ROOTS=${ALLOWED_BROWSE_ROOTS} npm run dev`,
       url: `http://localhost:${BACKEND_PORT}`,
       reuseExistingServer: true, // 既存 backend があれば再利用 (常駐 backend に接続)
       timeout: 30000,
@@ -114,6 +117,7 @@ export default defineConfig({
         VITE_PORT: String(VITE_PORT),
         HARMONY_E2E_NO_AUTO_ACTIVATE: "1",
         DESIGNER_RECENT_FILE: E2E_RECENT_FILE,
+        HARMONY_WORKSPACES_DIR: E2E_WORKSPACES_DIR,
         HARMONY_ALLOWED_BROWSE_ROOTS: ALLOWED_BROWSE_ROOTS,
       },
     },

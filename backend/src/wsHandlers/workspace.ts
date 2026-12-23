@@ -40,7 +40,18 @@ import {
 import { getHostInfo } from "../hostInfo.js";
 import { browseFs, BrowseFsError } from "../fsBrowse.js";
 import { readProject } from "../projectStorage.js";
-import type { RpcHandlerMap } from "./types.js";
+import type { RpcContext, RpcHandlerMap } from "./types.js";
+import { PermissionError, requireRole } from "../ops/policy.js";
+import {
+  copySample,
+  createNamedWorkspace,
+  displayLocation,
+  findPreviousCopy,
+  listSamples,
+  NO_SAMPLES_REASON,
+  previewCreate,
+  resolveWorkspacesBaseDir,
+} from "../workspaceStarter.js";
 
 export const workspaceHandlers: RpcHandlerMap = {
   "workspace.list": async ({ clientId, respond }) => {
@@ -217,34 +228,71 @@ export const workspaceHandlers: RpcHandlerMap = {
         return;
       }
     }
+    await activateWorkspace({ clientId, respond, respondError, bridge }, resolved, initName, restoreOnly);
+  },
+
+  // ── 最初の画面の「サンプルを開く」「名前で新しく作る」(#1782) ─────────────────────
+  // 画面から受け取るのは、サンプルの名前とワークスペースの名前だけ (フォルダの道は受け取らない)。守りは workspaceStarter.ts
+
+  "workspace.starters": async ({ respond }) => {
+    const lockdown = isWorkspaceLockdown();
+    const baseDir = resolveWorkspacesBaseDir();
+    const samples = lockdown ? [] : await listSamples();
+    const withPrevious = await Promise.all(samples.map(async (s) => {
+      const prev = await findPreviousCopy(s.id).catch(() => null);
+      return prev ? { ...s, previous: { folder: prev.folder, location: displayLocation(prev.path), createdAt: prev.createdAt } } : s;
+    }));
+    respond({
+      lockdown,
+      samples: withPrevious,
+      samplesUnavailable: lockdown ? "固定モード中のため使えません" : samples.length === 0 ? NO_SAMPLES_REASON : null,
+      // どこに作られるか (作りはしない)。ホームの中は ~ で出す
+      location: displayLocation(baseDir),
+    });
+  },
+
+  "workspace.createPreview": async ({ params, respond, respondError }) => {
+    const p = starterParams(params, ["name"], respondError);
+    if (!p) return;
+    respond(await previewCreate(p.name));
+  },
+
+  "workspace.create": async (ctx) => {
+    const p = await starterGuard(ctx, ["name"], "ワークスペースを新しく作ること");
+    if (!p) return;
+    let created;
     try {
-      workspaceContextManager.setActivePath(clientId, resolved);
+      created = await createNamedWorkspace(p.name);
     } catch (e) {
-      if (e instanceof WorkspaceLockdownError) { respondError(e.message); return; }
-      throw e;
+      ctx.respondError(e instanceof Error ? e.message : String(e));
+      return;
     }
-    let name = initName ?? resolved.split(/[\\/]/).pop() ?? "";
+    await activateWorkspace(ctx, created.path, created.name, false);
+  },
+
+  "workspace.openSample": async (ctx) => {
+    const p = await starterGuard(ctx, ["sampleId", "mode"], "サンプルを複製すること");
+    if (!p) return;
+    const mode = p.mode === "continue" ? "continue" : p.mode === "new" ? "new" : null;
+    if (!mode) { ctx.respondError("mode は continue か new です"); return; }
+    if (typeof p.sampleId !== "string") { ctx.respondError("sampleId は必須です"); return; }
+    if (mode === "continue") {
+      // 前に作った複製を開く (中身は変えない)。道は記録から引く (画面からは受け取らない)
+      const samples = await listSamples();
+      if (!samples.some((s) => s.id === p.sampleId)) { ctx.respondError("そのサンプルはありません。一覧から選んでください"); return; }
+      const prev = await findPreviousCopy(p.sampleId);
+      if (!prev) { ctx.respondError("前に作ったこのサンプルの複製が見つかりません。「新しく複製する」を使ってください"); return; }
+      await activateWorkspace(ctx, prev.path, null, false);
+      return;
+    }
+    let created;
     try {
-      const proj = await readProject(resolved);
-      if (proj && typeof proj === "object" && proj !== null) {
-        const meta = (proj as Record<string, unknown>).meta;
-        if (meta && typeof meta === "object" && meta !== null) {
-          const n = (meta as Record<string, unknown>).name;
-          if (typeof n === "string" && n.trim().length > 0) name = n;
-        }
-      }
-    } catch { /* fallback */ }
-    const entry = await upsertWorkspaceEntry(resolved, name);
-    // 復元の open は既定を動かさない。ただし既定がまだ空のときは、取り違える相手がいないので埋める
-    // (画面で見ているワークスペースがあるのに、AI の作業先が無い状態を避ける)
-    if (!restoreOnly || getGlobalDefaultPath() === null) await markLastActive(entry);
-    respond({ active: { id: entry.id, path: entry.path, name: entry.name } });
-    bridge.broadcast({ wsId: entry.path, event: "workspace.changed", data: {
-      activeId: entry.id,
-      path: entry.path,
-      name: entry.name,
-      lockdown: isWorkspaceLockdown(),
-    }, excludeClientId: clientId });
+      created = await copySample(p.sampleId);
+    } catch (e) {
+      ctx.respondError(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    await activateWorkspace(ctx, created.path, created.name, false);
   },
 
   "workspace.close": async ({ clientId, respond, respondError, bridge }) => {
@@ -274,3 +322,74 @@ export const workspaceHandlers: RpcHandlerMap = {
     respond({ removed });
   },
 };
+
+/** 受け取る引数を決めた名前だけに絞る。フォルダの道 (path など) を渡されたら断る */
+function starterParams(params: unknown, allowed: string[], respondError: (m: string) => void): Record<string, unknown> | null {
+  const p = (params ?? {}) as Record<string, unknown>;
+  if (typeof p !== "object" || Array.isArray(p)) { respondError("引数の形が正しくありません"); return null; }
+  const extra = Object.keys(p).filter((k) => !allowed.includes(k));
+  if (extra.length > 0) {
+    respondError(`受け取れない引数があります: ${extra.join(", ")} (フォルダの道は受け取りません。場所を選ぶなら「場所を選んで開く」を使ってください)`);
+    return null;
+  }
+  return p;
+}
+
+/** 作る・複製する操作の共通の守り: 固定モード・引数・権限 */
+async function starterGuard(ctx: RpcContext, allowed: string[], what: string): Promise<Record<string, unknown> | null> {
+  if (isWorkspaceLockdown()) {
+    ctx.respondError("DESIGNER_DATA_DIR で固定モード中のため、ワークスペースを作れません");
+    return null;
+  }
+  const p = starterParams(ctx.params, allowed, ctx.respondError);
+  if (!p) return null;
+  // いま開いているワークスペースに利用者と権限の設定があれば、「編集」以上を求める (設定が無ければ、今までどおり制限しない)
+  const activePath = workspaceContextManager.getActivePath(ctx.clientId);
+  if (activePath) {
+    try {
+      await requireRole(activePath, ctx.actor?.() ?? "", "editor", what);
+    } catch (e) {
+      if (e instanceof PermissionError) { ctx.respondError(e.message); return null; }
+      throw e;
+    }
+  }
+  return p;
+}
+
+/** 開いたワークスペースを、この接続の作業先にし、最近使った一覧に載せて、ほかの画面へ知らせる */
+async function activateWorkspace(
+  ctx: Pick<RpcContext, "clientId" | "respond" | "respondError" | "bridge">,
+  resolved: string,
+  initName: string | null,
+  restoreOnly: boolean,
+): Promise<void> {
+  const { clientId, respond, respondError, bridge } = ctx;
+  try {
+    workspaceContextManager.setActivePath(clientId, resolved);
+  } catch (e) {
+    if (e instanceof WorkspaceLockdownError) { respondError(e.message); return; }
+    throw e;
+  }
+  let name = initName ?? resolved.split(/[\\/]/).pop() ?? "";
+  try {
+    const proj = await readProject(resolved);
+    if (proj && typeof proj === "object" && proj !== null) {
+      const meta = (proj as Record<string, unknown>).meta;
+      if (meta && typeof meta === "object" && meta !== null) {
+        const n = (meta as Record<string, unknown>).name;
+        if (typeof n === "string" && n.trim().length > 0) name = n;
+      }
+    }
+  } catch { /* fallback */ }
+  const entry = await upsertWorkspaceEntry(resolved, name);
+  // 復元の open は既定を動かさない。ただし既定がまだ空のときは、取り違える相手がいないので埋める
+  // (画面で見ているワークスペースがあるのに、AI の作業先が無い状態を避ける)
+  if (!restoreOnly || getGlobalDefaultPath() === null) await markLastActive(entry);
+  respond({ active: { id: entry.id, path: entry.path, name: entry.name } });
+  bridge.broadcast({ wsId: entry.path, event: "workspace.changed", data: {
+    activeId: entry.id,
+    path: entry.path,
+    name: entry.name,
+    lockdown: isWorkspaceLockdown(),
+  }, excludeClientId: clientId });
+}

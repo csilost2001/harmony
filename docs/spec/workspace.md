@@ -21,6 +21,7 @@ PR #676 で導入した「複数ワークスペース管理機能」の正規仕
 | recent | 最近開いたワークスペースの履歴リスト (`~/.harmony/recent-workspaces.json`)。表示順は `lastOpenedAt` 降順。 |
 | workspace root | Harmony project 候補を探すためにユーザーが明示登録する探索基点。root 配下の project は候補表示のみ行い、自動 import / active 化しない。 |
 | lockdown モード | env `DESIGNER_DATA_DIR` が設定されている場合に起動する動作モード。active は env 値に固定され、切替操作は全て `LockdownError` となる。 |
+| 既定のフォルダ | 最初の画面の「新しいワークスペースを作る」「サンプルを開いて見る」が、ワークスペースを作る場所 (#1782)。env `HARMONY_WORKSPACES_DIR` (配布の image は `/data/workspaces`)、未設定ならホームの `harmony-workspaces`。作るのはこの**直下だけ**で、押したときにだけ作る。§3.10 |
 
 `data/` ディレクトリはデザイナー本体の組み込み拡張定義 (`data/extensions/`) 専用。ユーザープロジェクトは Harmony 本体 repo の外にある任意フォルダへ置くことを推奨する。`harmony/workspaces/` は dogfood / sample / temporary 用の互換領域であり、通常実プロジェクトの標準保存先にはしない (#1473)。
 
@@ -236,9 +237,35 @@ backend が動作しているホスト OS 情報を返す。`AddWorkspaceDialog`
 1. フォルダを `mkdir -p` で作成 (既存なら無視)
 2. `<dataDir>/screens/` `<dataDir>/tables/` ... の 8 サブディレクトリを `<dataDir>/` 配下に作成
 3. `harmony.json` を生成 — `schemas/v3/harmony.v3.schema.json` を Ajv2020 で検証してから書き込む。検証失敗時は throw (schema を勝手に変更して通過させることは禁止)
-4. 初期 `harmony.json` の構造: `schemaVersion: "v3"` / `dataDir: "harmony"` / `meta.mode: "upstream"` / `meta.maturity: "draft"` / `extensionsApplied: []` / `entities` に空配列
+4. 初期 `harmony.json` の構造: `schemaVersion: "v3"` / `dataDir: "harmony"` / `meta.name` (既定はフォルダ名。名前で作る §3.10 では入れた名前) / `meta.mode: "upstream"` / `meta.maturity: "draft"` / `extensionsApplied: []` / `entities` に空配列
 
 **実装**: `backend/src/workspaceInit.ts:119-175`
+
+### 3.10 最初の画面の「サンプルを開く」「名前で新しく作る」(#1782)
+
+画面から渡すのは、**同梱のサンプルの名前とワークスペースの名前だけ**。フォルダの道は受け取らない (`path` などの引数があれば断る)。守りの詳細は [server-security.md](server-security.md) の「ワークスペースを作る・サンプルを複製する」。
+
+```
+workspace.starters() → { lockdown, samples: [{ id, name, recommended, previous? }], samplesUnavailable, location }
+workspace.createPreview({ name }) → { ok, folder, displayName, location } | { ok: false, reason, location, exists? }
+workspace.create({ name }) → { active }                      // 作って開く
+workspace.openSample({ sampleId, mode: "new" | "continue" }) → { active }   // 複製して開く / 前の複製を開く
+```
+
+| RPC | 内容 |
+|---|---|
+| `workspace.starters` | 同梱のサンプル (`examples/` の直下の、`harmony.json` が読めるフォルダ。リンクは載せない。`retail` を先頭に勧める) と、各サンプルの前に作った複製 (`previous`: フォルダ名・場所・作った日時)、作られる場所 (`location`。ホームの中は `~`)。**何も作らない**。サンプルが無いとき (`samplesUnavailable`) は、画面がその理由を出してボタンを押せなくする。固定モードではサンプルを返さない |
+| `workspace.createPreview` | 名前からのフォルダ名と、作れない理由 (使えない文字・同じ名前など)。**何も作らない** |
+| `workspace.create` | 既定のフォルダの直下に、名前のフォルダを作り、`harmony.json` (表示名 = 入れた名前) と設計のフォルダを置いて、開く。同じ名前 (大文字と小文字だけが違うものも) があれば断る |
+| `workspace.openSample` | `new`: サンプルを `<id>` (あれば `<id>-2` …) に複製して開く。`continue`: 前に作った複製 (いちばん新しく、いまも開けるもの) を開く (中身は変えない。道は記録から引く) |
+
+- 開いたあとは `workspace.open` と同じ (この接続の作業先・最近使った一覧・新しい接続の既定・`workspace.changed` の知らせ)
+- **フォルダ名の決め方 (仮の決め)**: 名前を NFC にそろえ、前後の空白を除き、空白の並び (全角を含む) を「-」1 つにする。日本語はそのまま使う。`/ \ : * ? " < > |`・制御文字・先頭と末尾の「.」・Windows の予約名 (`CON` `NUL` `COM1` など) は、置き換えずに断る。64 文字・フォルダ名で 200 バイトまで。表示名 (`meta.name`) は入れたまま
+- 前に作った複製の記録: サーバの状態のフォルダ (最近使った一覧と同じ場所。`DESIGNER_RECENT_FILE` のフォルダ・`HARMONY_HOME`・`~/.harmony`) の `sample-copies.json` (`{ version: 1, copies: [{ sampleId, path, createdAt }] }`、新しい 200 件まで)。記録に失敗しても、複製は使える (次に「続きから」が出ないだけ)
+- 固定モードでは `create` / `openSample` を断る
+- いま開いているワークスペースに利用者と権限の設定 (`access.json`) があれば、`create` / `openSample` に「編集」以上の役割が要る
+
+**実装**: `backend/src/workspaceStarter.ts` / `backend/src/wsHandlers/workspace.ts` / `frontend/src/components/workspace/WorkspaceSelectView.tsx` / `frontend/src/components/workspace/CreateWorkspaceDialog.tsx`
 
 ---
 
@@ -281,6 +308,7 @@ backend が動作しているホスト OS 情報を返す。`AddWorkspaceDialog`
 | `workspace.open` | `LockdownError` を返す (新規 init も含む) |
 | `workspace.close` | `LockdownError` を返す |
 | `workspace.remove` | error を返す |
+| `workspace.create` / `workspace.openSample` | error を返す (§3.10。`workspace.starters` はサンプルを返さない) |
 | `setActivePath()` | `LockdownError` を throw |
 | `clearActive()` | `LockdownError` を throw |
 | recent read/write | 完全 skip (ファイルを読まず書かない) |
@@ -291,9 +319,9 @@ backend が動作しているホスト OS 情報を返す。`AddWorkspaceDialog`
 
 - `WorkspaceIndicator`: ボタンに鍵アイコン (`bi-lock-fill`, 色 `#fbbf24`) を表示し、tooltip に `DESIGNER_DATA_DIR` の値を表示
 - `WorkspaceListView`: lockdown バナー (黄色) を表示し、追加・開く・リストから外すボタンを disabled 化。workspace root panel は表示しない
-- `WorkspaceSelectView`: lockdown バナーを表示し、project open/create 導線を非表示化
+- `WorkspaceSelectView`: lockdown バナーを表示し、サンプル・新しく作る・場所を選んで開く・一覧の導線を非表示化
 
-**実装**: `frontend/src/components/workspace/WorkspaceIndicator.tsx:96-101` / `frontend/src/components/workspace/WorkspaceListView.tsx:436-452` / `frontend/src/components/workspace/WorkspaceSelectView.tsx:191-206`
+**実装**: `frontend/src/components/workspace/WorkspaceIndicator.tsx` / `frontend/src/components/workspace/WorkspaceListView.tsx` / `frontend/src/components/workspace/WorkspaceSelectView.tsx`
 
 ### 4.4 主な用途
 
@@ -309,11 +337,11 @@ backend が動作しているホスト OS 情報を返す。`AddWorkspaceDialog`
 
 | Path | コンポーネント | 性質 |
 |------|---------------|------|
-| `/workspace/list` | `WorkspaceListView` | singleton タブ — ヘッダー・タブバーあり |
-| `/workspace/select` | `WorkspaceSelectView` | フルスクリーン welcome — ヘッダー・タブバーなし |
+| `/workspace/list` | `WorkspaceListView` | ワークスペースの外の画面 — ワークスペースを開いているときは、ヘッダーとアプリのタブバーを出し (AI 設定と同じ `OutsideWorkspaceTabBar`)、タブで元の画面へ戻れる。「戻る」で来た画面 (履歴が無ければ開いているワークスペースのダッシュボード、開いていなければ `/workspace/select`) へ (#1782) |
+| `/workspace/select` | `WorkspaceSelectView` | フルスクリーンの最初の画面 — ヘッダー・タブバーなし。サンプルを開く・名前で新しく作る・場所を選んで開く・最近使ったもの (§3.10) |
 
 `/workspace/select` はタブ対象外 (`AppShell.tsx` の singleton ルートリストに含まれない)。
-`/workspace/list` は singleton タブとして管理される (type: `"workspace-list"`)。
+`/workspace/list` のタブ種別 (type: `"workspace-list"`) は残るが、この画面はワークスペースの外 (`/w/:wsId` の外) にあるため、開いてもタブは増えない。
 
 **実装**: `frontend/src/components/AppShell.tsx:330-357`
 
@@ -379,8 +407,14 @@ backend offline 時 (port 5179 未接続) は `connectionFailed` が立ち、App
 | `workspace.open` | `{ path?: string, id?: string, init?: boolean }` | `{ active: { id, path, name } }` または error |
 | `workspace.close` | (なし) | `{ success: true }` または error |
 | `workspace.remove` | `{ id: string }` | `{ removed: boolean }` または error |
+| `workspace.starters` | (なし) | `{ lockdown, samples: [{ id, name, recommended, previous? }], samplesUnavailable, location }` (§3.10) |
+| `workspace.createPreview` | `{ name: string }` | `{ ok, folder, displayName, location }` / `{ ok: false, reason, location, exists? }` (何も作らない) |
+| `workspace.create` | `{ name: string }` (ほかの引数は断る) | `{ active: { id, path, name } }` または error |
+| `workspace.openSample` | `{ sampleId: string, mode: "new" \| "continue" }` (ほかの引数は断る) | `{ active: { id, path, name } }` または error |
 
-**実装**: `backend/src/wsHandlers/workspace.ts`
+**実装**: `backend/src/wsHandlers/workspace.ts` (サンプル・新しく作るの守りは `backend/src/workspaceStarter.ts`)
+
+`workspace.create` / `workspace.openSample` の成功時も、`workspace.open` と同じ `workspace.changed` を知らせる。
 
 ### 6.2 broadcast イベント (backend → 全ブラウザ)
 
@@ -460,7 +494,7 @@ v1 では「1 サーバ = 1 active」が原則だったが、v2 (#679 シリー�
 以下の機能は v1 では未対応。必要に応じて別 ISSUE で設計・実装する:
 
 - **workspace export/import**: ワークスペースを zip 化してポータブルにする機能
-- **テンプレート機能**: 業界別サンプルから新規ワークスペースを初期化する機能
+- **テンプレート機能**: 業界別サンプルから新規ワークスペースを初期化する機能 (同梱のサンプルを複製して開くのは §3.10 で実装済み。サンプルを土台にして名前を付けて作る形は未対応)
 - **共有 workspace**: URL からリモートワークスペースを開く機能
 - **dirty タブの確認ダイアログ**: 切替時に未保存タブを `console.warn` で記録するのみ (ユーザー確認は未実装)
 
@@ -479,10 +513,12 @@ v1 では「1 サーバ = 1 active」が原則だったが、v2 (#679 シリー�
 | フロントエンドストア | `frontend/src/store/workspaceStore.ts:1-190` |
 | WorkspaceIndicator | `frontend/src/components/workspace/WorkspaceIndicator.tsx:1-204` |
 | WorkspaceListView | `frontend/src/components/workspace/WorkspaceListView.tsx:1-586` |
-| WorkspaceSelectView | `frontend/src/components/workspace/WorkspaceSelectView.tsx:1-217` |
+| WorkspaceSelectView | `frontend/src/components/workspace/WorkspaceSelectView.tsx` |
+| サンプルを開く・名前で作る (§3.10) | `backend/src/workspaceStarter.ts` / `frontend/src/components/workspace/CreateWorkspaceDialog.tsx` |
 | redirect / cleanup / splash | `frontend/src/components/AppShell.tsx:76-423` |
 | CommonHeader への配置 | `frontend/src/components/CommonHeader.tsx:1-30` |
 
 ## 改訂履歴
 
+- 2026-12-24: 最初の画面に「サンプルを開いて見る」(複製して開く・前の複製を続きから開く) と「新しいワークスペースを作る」(名前だけ。既定のフォルダ `HARMONY_WORKSPACES_DIR` の直下) を足した。開く窓から「確認」のボタンを外した。ワークスペース一覧に、ワークスペースを開いているときのヘッダーとタブ、「戻る」を足した (#1782)
 - 2026-05-06: workspace folder 構造を root + dataDir に分離。`project.json` → `harmony.json` rename。`harmony.v3.schema.json` スキーマ新設。シリーズ #849-#854 (PR #856) で統合実施。

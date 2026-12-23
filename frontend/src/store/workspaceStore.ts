@@ -335,6 +335,64 @@ export async function initAndOpen(path: string): Promise<void> {
   });
 }
 
+// ─── 最初の画面の「サンプルを開く」「名前で新しく作る」(#1782) ───────────────────
+// 画面から渡すのは、サンプルの名前とワークスペースの名前だけ (フォルダの道は渡さない。サーバが既定のフォルダの直下に作る)
+
+export interface StarterSample {
+  id: string;
+  name: string;
+  recommended: boolean;
+  /** 前に作った、このサンプルの複製 (あれば「続きから開く」を主にする) */
+  previous?: { folder: string; location: string; createdAt: string };
+}
+
+export interface StartersInfo {
+  lockdown: boolean;
+  samples: StarterSample[];
+  /** サンプルを開けない理由 (同梱のサンプルが無い・固定モード)。開けるなら null */
+  samplesUnavailable: string | null;
+  /** 新しく作る・複製する既定のフォルダ (ホームの中は ~ で書く) */
+  location: string;
+}
+
+export type CreatePreview =
+  | { ok: true; folder: string; displayName: string; location: string }
+  | { ok: false; reason: string; location: string; exists?: true };
+
+export async function getStarters(): Promise<StartersInfo> {
+  return (await mcpBridge.request("workspace.starters")) as StartersInfo;
+}
+
+/** 名前で作るとき、どこに作られるか・作れない理由 (何も作らない) */
+export async function previewCreateWorkspace(name: string): Promise<CreatePreview> {
+  return (await mcpBridge.request("workspace.createPreview", { name })) as CreatePreview;
+}
+
+/**
+ * 作る・複製するで開いたあと、一覧を読み直して、開いたワークスペースの ID を返す。
+ * 失敗したときは、画面の状態 (loading / error) を変えずに投げる (入れた名前を消さず、その場で理由を出すため)
+ */
+async function _openByStarter(method: "workspace.create" | "workspace.openSample", params: Record<string, unknown>): Promise<string> {
+  return _tracked(async () => {
+    const res = (await mcpBridge.request(method, params)) as { active?: { id?: string } };
+    _setState({ closedByBroadcast: false });
+    await loadWorkspaces();
+    const wsId = _state.active?.id ?? res.active?.id;
+    if (!wsId) throw new Error("active workspace id is missing after open");
+    return wsId;
+  });
+}
+
+/** 名前で新しいワークスペースを作り、開く */
+export async function createNamedWorkspace(name: string): Promise<string> {
+  return _openByStarter("workspace.create", { name });
+}
+
+/** サンプルを開く。continue = 前の複製を続きから (中身は変えない)・new = 新しく複製する */
+export async function openSample(sampleId: string, mode: "continue" | "new"): Promise<string> {
+  return _openByStarter("workspace.openSample", { sampleId, mode });
+}
+
 export async function closeWorkspace(): Promise<void> {
   return _tracked(async () => {
     _setState({ loading: true, error: null });

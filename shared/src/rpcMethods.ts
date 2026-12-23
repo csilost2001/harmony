@@ -150,11 +150,14 @@ export const RPC_METHODS = [
   "undoReplaceReferences",
   "workspace.browseFs",
   "workspace.close",
+  "workspace.create",
+  "workspace.createPreview",
   "workspace.getHealth",
   "workspace.hostInfo",
   "workspace.inspect",
   "workspace.list",
   "workspace.open",
+  "workspace.openSample",
   "workspace.persistUuids",
   "workspace.remove",
   "workspace.repairRegistry",
@@ -162,6 +165,7 @@ export const RPC_METHODS = [
   "workspace.root.discover",
   "workspace.root.remove",
   "workspace.roots",
+  "workspace.starters",
   "workspace.status",
 ] as const;
 
