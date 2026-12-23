@@ -93,6 +93,14 @@ export interface EditSession {
    * その保存の内容を取り込んだ (画面側が、変更の通知で読み直す) ものとして、元を進める。無ければ、createdAt と最後の保存の遅いほう
    */
   baseAt?: string;
+  /**
+   * 編集を始めたとき (または最後に読み直したとき・この編集で保存したとき) の、原本のファイルの版 (中身の SHA-256)。
+   * 編集セッションを通らない書き込み (AI の MCP など) が、そのあとにあったかを、保存の前に調べるのに使う (#1775)。
+   * undefined = 分からない (調べない)。null = その時点ではファイルが無かった
+   */
+  baseFileVersion?: string | null;
+  /** 画面フロー (`flow`) だけ: 元の版のときの、画面フローが書き戻す `harmony.json` の部分の写し (3 方向で比べるため #1775) */
+  baseFlowProjection?: Record<string, string>;
 }
 
 /** 保存していない変更が残っているか (変更のたびに増える sequence が、最後の保存の sequence より進んでいるか) */
@@ -219,6 +227,8 @@ async function writeEditSessionToFs(workspaceRoot: string, session: EditSession)
     discardedAt: session.discardedAt,
     saveHistory: session.saveHistory,
     lastActivityAt: session.lastActivityAt,
+    ...(session.baseFileVersion !== undefined ? { baseFileVersion: session.baseFileVersion } : {}),
+    ...(session.baseFlowProjection !== undefined ? { baseFlowProjection: session.baseFlowProjection } : {}),
     payload: session.payload,
     participants: Object.fromEntries(session.participants.entries()),
   };
@@ -516,7 +526,18 @@ export class EditSessionStore {
    * 本体ファイル (committed state) への書き込みは Phase 2 で wsBridge から行う想定。
    * store では saveHistory 追加 + history FS write のみ実施。
    */
-  async save(editSessionId: string, bySessionId: string): Promise<SaveEvent> {
+  async save(
+    editSessionId: string,
+    bySessionId: string,
+    opts?: {
+      /**
+       * 原本への書き込み (#1775)。権限を確かめたあと、保存の記録を付ける前に、保存する中身を渡して呼ぶ。
+       * 例外を投げたら、保存の記録・保存のときの控え・最後の操作の時刻を何も残さずに、その例外を投げ直す
+       * (書けなかった保存を「保存した」とみなさない。保存していない変更があるままにする)
+       */
+      commit?: (payload: unknown) => Promise<void>;
+    },
+  ): Promise<SaveEvent> {
     const session = this._requireActive(editSessionId);
     const participant = session.participants.get(bySessionId);
     if (!participant) {
@@ -533,8 +554,13 @@ export class EditSessionStore {
       );
     }
 
+    // 書き込みの間に届いた変更 (update) で中身と番号がずれないよう、保存する中身と番号を先に決める
+    const payload = session.payload;
+    const sequence = session.sequence;
+    if (opts?.commit) await opts.commit(payload);
+
     // draft history snapshot を保存 (#893: save 時点のスナップショット記録)
-    if (this.draftHistoryStore && session.payload !== null && session.payload !== undefined) {
+    if (this.draftHistoryStore && payload !== null && payload !== undefined) {
       const editor = Array.from(session.participants.values()).find((p) => p.role === "Edit");
       const ownerLabel = editor?.displayLabel ?? bySessionId;
       this.draftHistoryStore.saveSnapshot({
@@ -544,7 +570,7 @@ export class EditSessionStore {
         ownerSessionId: bySessionId,
         ownerLabel,
         reason: "save",
-        snapshot: session.payload,
+        snapshot: payload,
       }).catch((e: unknown) => {
         console.error("[editSessionStore.save] draftHistoryStore.saveSnapshot error:", e);
       });
@@ -554,7 +580,7 @@ export class EditSessionStore {
     const event: SaveEvent = {
       savedBy: bySessionId,
       savedAt: now,
-      sequence: session.sequence,
+      sequence,
     };
 
     session.saveHistory.push(event);
@@ -808,6 +834,10 @@ export class EditSessionStore {
       ) {
         session.resourceType = newResourceType;
         session.resourceId = newResourceId;
+        // 原本のファイルが別の名前になったので、覚えていた版は使えない。次の読み直し・保存で覚え直す
+        // (それまでの保存は、分からないので上書き確認にする #1775)
+        delete session.baseFileVersion;
+        delete session.baseFlowProjection;
         sessionsToWrite.push(session);
         migrated.push({
           editSessionId: session.id,
@@ -835,6 +865,23 @@ export class EditSessionStore {
    */
   _resetForTest(): void {
     this.store.clear();
+  }
+
+  /**
+   * 原本のファイルの版 (#1775) を覚え直して、セッションのファイルにも残す (サーバを起動し直しても調べられるように)。
+   * セッションが無い・Active でないときは何もしない
+   */
+  async setBaseFileVersion(editSessionId: string, version: string | null | undefined, flowProjection?: Record<string, string>): Promise<void> {
+    const session = this.store.get(editSessionId);
+    if (!session || session.state !== "Active") return;
+    if (session.baseFileVersion === version && flowProjection === undefined) return;
+    if (version === undefined) delete session.baseFileVersion;
+    else session.baseFileVersion = version;
+    if (flowProjection !== undefined) session.baseFlowProjection = flowProjection;
+    else delete session.baseFlowProjection;
+    await this.enqueuePersist(session).catch((e: unknown) => {
+      logWarn("edit-session", "原本の版をセッションのファイルに残せませんでした", { editSessionId, error: e instanceof Error ? e.message : String(e) });
+    });
   }
 
   // ── private helpers ──────────────────────────────────────────────────────────

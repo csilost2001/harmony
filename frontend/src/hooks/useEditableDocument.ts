@@ -7,7 +7,7 @@
  * 画面側は `<EditSessionChrome {...session.chrome} />` を置き、`apply` で文書を変更するだけでよい。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useEditSession } from "./useEditSession";
+import { saveFailureText, useEditSession } from "./useEditSession";
 import { useResourceEditor } from "./useResourceEditor";
 import { useSaveShortcut } from "./useSaveShortcut";
 import { useSessionUrlSync } from "./useSessionUrlSync";
@@ -43,6 +43,8 @@ export function useEditableDocument<T extends object>(opts: UseEditableDocumentO
   const { syncSessionToUrl, initialEditSessionId } = useSessionUrlSync({ resourceType, resourceId: id ?? "" });
   const { editSession, mode, loading: sessionLoading, actions, attach, takeOver, saveConflict, onSaveConflictOverwrite, onSaveConflictCancel } = useEditSession({
     resourceType, resourceId: id ?? "", sessionId, editSessionId: initialEditSessionId,
+    // 保存できなかった理由は、この画面の帯 (saveError) に出す (通知と 2 度出さない)
+    notifySaveFailure: false,
   });
 
   const editor = useResourceEditor<T>({
@@ -113,8 +115,9 @@ export function useEditableDocument<T extends object>(opts: UseEditableDocumentO
     }
     // 競合 (他のセッションが先に保存した) のときは、後処理せずダイアログに任せる
     setSaveError(null);
-    const { conflicted, failed } = await actions.save();
-    if (failed) { setSaveError("保存できませんでした。内容を確認して、もう一度保存してください (編集中の内容は残っています)"); return; }
+    const { conflicted, failed, error } = await actions.save();
+    // 保存できなかった (ファイルに書けない など) ときは、理由を帯に出し、打った内容・下書き・変更ありの印を残す (#1775)
+    if (failed) { setSaveError(`${saveFailureText(error ?? "")} もう一度保存してください`); return; }
     if (conflicted) return;
     await postSave();
   }, [editable, isSaving, editSession, actions, postSave]);
@@ -194,7 +197,8 @@ export function useEditableDocument<T extends object>(opts: UseEditableDocumentO
     onDiscardCancel: () => setShowDiscard(false),
     onForceReleaseConfirm: async () => { setShowForceRelease(false); await actions.forceReleaseOther(); },
     onForceReleaseCancel: () => setShowForceRelease(false),
-    onSaveConflictOverwrite: async () => { try { await onSaveConflictOverwrite(); await postSave(); } catch (e) { console.error("[useEditableDocument] 上書き保存に失敗:", e); } },
+    // 上書きの保存に失敗したら、下書きと変更ありの印を消さず (postSave しない)、理由を帯に出す (#1775)
+    onSaveConflictOverwrite: async () => { try { await onSaveConflictOverwrite(); await postSave(); } catch (e) { console.error("[useEditableDocument] 上書き保存に失敗:", e); setSaveError(`${saveFailureText(e)} もう一度保存してください`); } },
     onSaveConflictCancel,
   }), [mode, isSaving, isDirty, serverChanged, saveError, saveConflict, showDiscard, showForceRelease, showResume, lockedByOther, actions, save, handleReset, dismissServerBanner, postSave, onSaveConflictOverwrite, onSaveConflictCancel, setSaveError, setShowDiscard, setShowForceRelease, setShowResume]);
 

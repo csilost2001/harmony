@@ -98,6 +98,8 @@ import { GridFillHandle } from "../common/GridFillHandle";
 import { useRowDragReorder } from "../../hooks/useRowDragReorder";
 import { moveItem, remapIndexSet } from "../../utils/rowReorder";
 import { resumeChoice } from "../../utils/editSessionHints";
+import { renameItemInDocument } from "./renameItemInDocument";
+import { useLayoutComponents } from "../../store/layoutComponentStore";
 import { hasDraft } from "../../utils/draftStorage";
 
 type ScreenMeta = { id: string; name: string };
@@ -214,7 +216,7 @@ export function ScreenItemsView() {
     update, updateSilent, commit,
     undo, redo, canUndo, canRedo,
     postSave, handleReset, dismissServerBanner,
-    reload,
+    reload, baseline,
   } = useResourceEditor<ScreenItemsDocument>({
     tabType: "screen-items",
     mtimeKind: "screenEntity",
@@ -235,6 +237,10 @@ export function ScreenItemsView() {
   const isReadonly = mode.kind !== "editing";
   const fileRef = useRef<ScreenItemsDocument | null>(null);
   useEffect(() => { fileRef.current = file ?? null; }, [file]);
+  // 独自部品の定義 (項目の ID を変えたとき、独自部品の差し込み口の値も付け替えるため #1775)
+  const { components: layoutDefs } = useLayoutComponents();
+  const layoutDefsRef = useRef(layoutDefs);
+  useEffect(() => { layoutDefsRef.current = layoutDefs; }, [layoutDefs]);
 
   const draftUpdateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -261,6 +267,23 @@ export function ScreenItemsView() {
       }
     }, 300);
   }, [isReadonly, updateSilent, screenId, editSession]);
+
+  /**
+   * 項目の ID を oldId → newId にしたとき、同じ画面の中の参照 (デザインの部品・リンクの引数・流し・自分のイベント) を
+   * 一緒に付け替える (#1775 の 5)。ふつうの編集として、元に戻すの履歴に 1 つで積む (呼び出し側が commit する)。
+   * 付け替えた参照の数を返す
+   */
+  const applyLocalRename = useCallback((oldId: string, newId: string): number => {
+    let refs = 0;
+    updateSilentWithDraft((f) => {
+      const r = renameItemInDocument(f, oldId, newId, layoutDefsRef.current);
+      refs = r.refs;
+      f.items = r.doc.items;
+      if (r.doc.layout !== undefined) f.layout = r.doc.layout;
+      if (r.doc.stream !== undefined) f.stream = r.doc.stream;
+    });
+    return refs;
+  }, [updateSilentWithDraft]);
 
   // 接続が切れて戻ったとき、編集中の内容を下書きへ送り直す
   useResyncDraftOnReconnect(!isReadonly && !!editSession?.id, isDirty, () => {
@@ -625,8 +648,9 @@ export function ScreenItemsView() {
     if (toRename.length === 0) return;
 
     // 参照チェック (全対象を並列チェック)
+    let results: Array<{ affectedProcessFlows: Array<{ id: string; name: string; refCount: number }>; totalRefs: number }>;
     try {
-      const results = await Promise.all(
+      results = await Promise.all(
         toRename.map((r) =>
           mcpBridge.request("checkScreenItemRefs", {
             screenId: screenId,
@@ -634,49 +658,33 @@ export function ScreenItemsView() {
           }) as Promise<{ affectedProcessFlows: Array<{ id: string; name: string; refCount: number }>; totalRefs: number }>,
         ),
       );
-
-      const totalRefs = results.reduce((s, r) => s + r.totalRefs, 0);
-
-      // 処理フロー名でまとめる (同一グループが複数 reset で重複する可能性あり)
-      const groupMap = new Map<string, { id: string; name: string; refCount: number }>();
-      for (const r of results) {
-        for (const ag of r.affectedProcessFlows) {
-          const existing = groupMap.get(ag.id);
-          if (existing) existing.refCount += ag.refCount;
-          else groupMap.set(ag.id, { ...ag });
-        }
-      }
-      const affectedGroups = [...groupMap.values()];
-
-      if (totalRefs === 0) {
-        // 参照なし → 即実行
-        for (const { oldId, newId } of toRename) {
-          await mcpBridge.request("renameScreenItem", {
-            screenId: screenId,
-            oldId,
-            newId,
-          });
-        }
-        // ローカル state も同期 (保存操作で古い ID が上書きされるのを防ぐ)
-        updateSilentWithDraft((f) => {
-          for (const { idx, newId } of toRename) {
-            f.items[idx].id = newId as Identifier;
-          }
-        });
-        commit();
-      } else {
-        setPendingReset({ resets: toRename, affectedGroups, totalRefs });
-      }
     } catch {
-      // MCP 未接続等: ローカルのみ更新
-      updateSilentWithDraft((f) => {
-        for (const { idx, newId } of toRename) {
-          f.items[idx].id = newId as Identifier;
-        }
-      });
-      commit();
+      // MCP 未接続等: ほかの設計の参照は調べられないので、同じ画面の中だけを付け替える
+      results = toRename.map(() => ({ affectedProcessFlows: [], totalRefs: 0 }));
     }
-  }, [file, screenId, isDirty, buildResets, updateSilentWithDraft, commit]);
+
+    const totalRefs = results.reduce((s, r) => s + r.totalRefs, 0);
+
+    // 処理フロー名でまとめる (同一グループが複数 reset で重複する可能性あり)
+    const groupMap = new Map<string, { id: string; name: string; refCount: number }>();
+    for (const r of results) {
+      for (const ag of r.affectedProcessFlows) {
+        const existing = groupMap.get(ag.id);
+        if (existing) existing.refCount += ag.refCount;
+        else groupMap.set(ag.id, { ...ag });
+      }
+    }
+    const affectedGroups = [...groupMap.values()];
+
+    if (totalRefs === 0) {
+      // ほかの設計からの参照なし → 同じ画面の中の参照と一緒に、ふつうの編集として変える (元に戻すで戻せる #1775 の 5)。
+      // 以前はサーバで変えてから ID だけを画面に写していたので、画面が持つデザインの部品は古い ID を指したまま、保存で書き戻していた
+      for (const { oldId, newId } of toRename) applyLocalRename(oldId, newId);
+      commit();
+    } else {
+      setPendingReset({ resets: toRename, affectedGroups, totalRefs });
+    }
+  }, [file, screenId, isDirty, buildResets, updateSilentWithDraft, commit, applyLocalRename]);
 
   /** リセット確認: renameScreenItem を順次実行 */
   const handleConfirmReset = useCallback(async () => {
@@ -691,17 +699,13 @@ export function ScreenItemsView() {
           newId,
         });
       }
-      // ローカル state も同期 (保存操作で古い ID が上書きされるのを防ぐ)
-      updateSilentWithDraft((f) => {
-        for (const { idx, newId } of resets) {
-          f.items[idx].id = newId as Identifier;
-        }
-      });
-      commit();
     } catch (e) {
       reportFailure(e, "項目 ID のリセット");
     }
-  }, [pendingReset, screenId, updateSilentWithDraft, commit]);
+    // サーバが書き換えた画面 (項目・デザインの部品・イベントの参照) を読み直す (#1775 の 6)。以前は ID だけを画面に写したので、
+    // 画面が持つ古いデザインの部品を、次の保存でサーバの書き換えの上に書き戻していた (始める前に保存済みなので、失う変更は無い)
+    await handleReset();
+  }, [pendingReset, screenId, handleReset]);
 
   const handleCancelReset = useCallback(() => {
     setPendingReset(null);
@@ -716,6 +720,13 @@ export function ScreenItemsView() {
       return next;
     });
   }, []);
+
+  /** 項目の ID を、同じ画面の中の参照と一緒に変える (ふつうの編集。元に戻すで全部戻る #1775 の 5) */
+  const renameLocally = useCallback((oldId: string, newId: string) => {
+    const refs = applyLocalRename(oldId, newId);
+    commit();
+    if (refs > 0) showToast(`同じ画面の参照 ${refs} 件も ${newId} に付け替えました (元に戻すで戻せます)`, "info");
+  }, [applyLocalRename, commit]);
 
   /** ID フィールドの blur 時: 変更あり + 参照あり → 確認ダイアログを表示 */
   const handleIdBlur = useCallback(async (idx: number, e: React.FocusEvent<HTMLInputElement>) => {
@@ -758,43 +769,70 @@ export function ScreenItemsView() {
       }) as { affectedProcessFlows: Array<{ id: string; name: string; refCount: number }>; totalRefs: number };
 
       if (result.totalRefs === 0) {
-        commit();
+        renameLocally(originalId, newId);
         return;
       }
 
+      // ID のほかに保存していない変更があるか (あれば、先に保存してから変える #1775 の 6)
+      const cur = fileRef.current;
+      let saveFirst = isDirty;
+      if (cur && baseline) {
+        const reverted = structuredClone(cur);
+        if (reverted.items[idx]) reverted.items[idx].id = originalId as Identifier;
+        saveFirst = JSON.stringify(reverted) !== JSON.stringify(baseline);
+      }
       setPendingRename({
         idx,
         oldId: originalId,
         newId,
         affectedGroups: result.affectedProcessFlows,
         totalRefs: result.totalRefs,
+        saveFirst,
       });
     } catch {
-      commit();
+      // MCP 未接続等: ほかの設計の参照は調べられないので、同じ画面の中だけを付け替える
+      renameLocally(originalId, newId);
     }
-  }, [screenId, file, updateSilentWithDraft, commit]);
+  }, [screenId, file, updateSilentWithDraft, commit, isDirty, baseline, renameLocally]);
 
   /** リネーム確認: バックエンドに実行を委譲 */
   const handleConfirmRename = useCallback(async () => {
     if (!pendingRename || !screenId) return;
-    const { idx, oldId, newId } = pendingRename;
+    const { idx, oldId, newId, saveFirst } = pendingRename;
     setPendingRename(null);
+    // ID の欄は元に戻す (ID はサーバの改名で変え、そのあと読み直す)。以前は、ID だけを画面の中で変えたまま確定したので、
+    // 画面が持つ古いデザインの部品 (古い ID を指す) を、次の保存で、サーバが付け替えた原本の上に書き戻していた (#1775 の 6)
+    const cur = fileRef.current;
+    const reverted = cur ? structuredClone(cur) : null;
+    if (reverted?.items[idx]) reverted.items[idx].id = oldId as Identifier;
+    updateSilentWithDraft((f) => { if (f.items[idx]) f.items[idx].id = oldId as Identifier; });
+    commit();
+    // 保存していない変更があれば、先に保存する (保存できなければ、ID は変えない。打った内容は残る)
+    if (saveFirst && reverted && editSession?.id) {
+      if (draftUpdateTimer.current) { clearTimeout(draftUpdateTimer.current); draftUpdateTimer.current = null; }
+      await sendDraftUpdate(editSession.id, reverted);
+      const { conflicted, failed } = await actions.save();
+      if (conflicted || failed) {
+        showToast(`保存できなかったので、項目 ID は変えていません (${oldId} のまま)。保存してから、もう一度 ID を変えてください`, "error");
+        return;
+      }
+      await postSave();
+    }
     try {
       await mcpBridge.request("renameScreenItem", {
         screenId: screenId,
         oldId,
         newId,
       });
-      // ローカル state は onChange で既に newId に更新済み。draft を確定させるだけ。
-      // (wsBridge は送信元を除外して broadcast するため、このタブへの自動リロードはない)
-      commit();
     } catch (e) {
       reportFailure(e, "項目 ID の変更");
-      // 失敗時はローカル状態を元に戻す
-      updateSilentWithDraft((f) => { f.items[idx].id = oldId as Identifier; });
-      commit();
+      return;
     }
-  }, [pendingRename, screenId, updateSilentWithDraft, commit]);
+    // サーバが付け替えた画面 (項目・デザインの部品・イベントの参照) を読み直す。編集は続けられる
+    // (wsBridge は送信元を除外して broadcast するため、このタブへの自動リロードはない)
+    await handleReset();
+    showToast(`項目 ID を ${oldId} → ${newId} に変え、処理フローの参照も付け替えました`);
+  }, [pendingRename, screenId, updateSilentWithDraft, commit, editSession, actions, postSave, handleReset]);
 
   /** リネームキャンセル: ローカル状態を元に戻す */
   const handleCancelRename = useCallback(() => {

@@ -273,7 +273,13 @@ function GenericDefinitionEditorBody() {
   const reload = useCallback((opts?: { silent?: boolean }) => {
     if (!kind || !decodedName) return;
     if (!opts?.silent) setLoading(true);
-    loadGenericDefinition(kind, decodedName)
+    // 編集中に読み直すときは、読む**前に**編集セッションの元の版を覚え直してもらい、応答を待ってから読む (#1775)。
+    // 知らせてから読むまでの間に書かれた変更は読んだことにならず、保存の前の上書き確認になる
+    const sid = editSessionIdRef.current;
+    const beforeRead = sid
+      ? mcpBridge.request("editSession.rebase", { editSessionId: sid }).catch((e) => console.warn("[GenericDefinitionEditor] 読み直しの知らせに失敗", e))
+      : Promise.resolve();
+    return beforeRead.then(() => loadGenericDefinition(kind, decodedName))
       .then((loaded) => {
         if (!loaded) {
           setError(`${decodedName} が見つかりません`);
@@ -408,12 +414,17 @@ function GenericDefinitionEditorBody() {
     setStarting(true);
     try {
       const id = await ensureEditSession();
-      if (id) setEditing(true);
+      if (id) {
+        // 変更が無ければ、元の版を覚えてから読み直す (元の版 = この画面が実際に読んだ中身の版 #1775)
+        const clean = initialSnapshotRef.current === null || JSON.stringify(def) === initialSnapshotRef.current;
+        if (clean) await reload({ silent: true });
+        setEditing(true);
+      }
       else setSaveError("編集を開始できませんでした。通信を確認して、もう一度「編集開始」を押してください");
     } finally {
       setStarting(false);
     }
-  }, [editing, starting, ensureEditSession]);
+  }, [editing, starting, ensureEditSession, def, reload]);
 
   /** 破棄: 編集中の内容を捨てて、最後に保存した内容に戻し、閲覧に戻る */
   const discardEditing = useCallback(async () => {

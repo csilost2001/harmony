@@ -47,6 +47,11 @@ export interface UseEditSessionOptions {
    * それだけを捨てる (もう片方のページの、保存していない変更を、知らせなしに消さない)。
    */
   origin?: string;
+  /**
+   * 保存できなかったとき (ファイルに書けない など)、理由を通知に出すか (既定: 出す #1775)。
+   * 画面の中に理由を出すページ (useEditableDocument の帯) は false にして、同じ知らせを 2 度出さない
+   */
+  notifySaveFailure?: boolean;
 }
 
 /**
@@ -114,7 +119,7 @@ export interface UseEditSessionResult {
    * P1 fix (#908): conflict 時は { conflicted: true } を返す。
    * 呼び出し元は conflicted === true なら postSave / cleanup をスキップすること。
    */
-  save(): Promise<{ conflicted: boolean; failed?: boolean }>;
+  save(): Promise<{ conflicted: boolean; failed?: boolean; error?: Error }>;
   /**
    * P2 fix (#912): 2 段階保存の前段。conflict check のみを実行し、saveHistory 記録 / broadcast はしない。
    * frontend が本体ファイル書き込みを担う resource (FlowEditor 等) が、persistProject 失敗時に
@@ -174,7 +179,7 @@ export interface EditSessionActions {
    * P1 fix (#908): conflict 時は { conflicted: true } を返す。
    * 呼び出し元は conflicted === true なら postSave / cleanup をスキップすること。
    */
-  save(): Promise<{ conflicted: boolean; failed?: boolean }>;
+  save(): Promise<{ conflicted: boolean; failed?: boolean; error?: Error }>;
   discard(): Promise<void>;
   /** 旧 lock model の強制解除。新 API では editSession.detach に相当 (forced=true 相当) */
   forceReleaseOther(): Promise<void>;
@@ -202,6 +207,22 @@ export interface SaveConflictInfo {
   savedBy: string;
   savedAt: string;
   displayLabel: string;
+  /** "external" = 編集セッションを通らない書き込み (AI の MCP など) が、編集を始めた (読み直した) あとにあった (#1775) */
+  kind?: "session" | "external";
+}
+
+/** 保存の結果に添えられた知らせ (一覧の要約だけが書けなかった など #1775) を通知に出す */
+function notifySaveWarnings(warnings: unknown): boolean {
+  if (!Array.isArray(warnings) || warnings.length === 0) return false;
+  showToast(`保存しました。ただし、${String(warnings[0])}`, "info");
+  return true;
+}
+
+/** 保存できなかった理由の文。サーバの文 (「保存できませんでした (ファイルに書けません: …)。変更は残っています」) はそのまま使う */
+export function saveFailureText(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (/保存できませんでした/.test(msg)) return msg;
+  return `保存できませんでした (${msg})。変更は残っています`;
 }
 
 /** 破棄済みで断られたときの文 (backend: 「… は Active 状態ではありません (current: Discarded)」) */
@@ -223,8 +244,11 @@ async function discardOne(editSessionId: string): Promise<void> {
   }
 }
 
+export { useEditSessionRebase } from "./useEditSessionRebase";
+
 export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResult {
   const { resourceType, resourceId, editSessionId: initialEditSessionId, origin } = opts;
+  const notifySaveFailure = opts.notifySaveFailure !== false;
 
   const [editSession, setEditSession] = useState<EditSessionData | null>(null);
   const [myRole, setMyRole] = useState<"Edit" | "View" | null>(null);
@@ -528,24 +552,32 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
     setError(null);
     const es = editSessionRef.current;
     if (!es) {
-      setError(new Error("EditSession がアクティブでありません"));
-      return;
+      const err = new Error("EditSession がアクティブでありません");
+      setError(err);
+      throw err;
     }
     setLoading(true);
     try {
-      await mcpBridge.request("editSession.save", {
+      const res = await mcpBridge.request("editSession.save", {
         editSessionId: es.id,
         force: true,
-      });
+      }) as { warnings?: unknown } | undefined;
       setSaveConflict(null);
+      if (!notifySaveWarnings(res?.warnings)) showToast("保存しました");
     } catch (e) {
-      setError(e instanceof Error ? e : new Error(String(e)));
+      // 上書きの保存でも、書けなかったときは失敗として投げる (#1775)。呼び出し元は、投げられたら postSave (下書きと
+      // 変更ありの印を消す) をしない。以前はここで握りつぶしていたので、上書きに失敗しても下書きが消えた
+      const err = e instanceof Error ? e : new Error(String(e));
+      setError(err);
+      setSaveConflict(null);
+      if (notifySaveFailure) showToast(saveFailureText(err), "error");
+      throw err;
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [notifySaveFailure]);
 
-  const save = useCallback(async (): Promise<{ conflicted: boolean; failed?: boolean }> => {
+  const save = useCallback(async (): Promise<{ conflicted: boolean; failed?: boolean; error?: Error }> => {
     setError(null);
     const es = editSessionRef.current;
     if (!es) {
@@ -556,7 +588,7 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
     try {
       const res = await mcpBridge.request("editSession.save", {
         editSessionId: es.id,
-      }) as { ok?: boolean; conflict?: { other: SaveConflictInfo }; saveEvent?: unknown } | undefined;
+      }) as { ok?: boolean; conflict?: { other: SaveConflictInfo }; saveEvent?: unknown; warnings?: unknown } | undefined;
       // spec §9.3: 衝突検出 — backend が { ok: false, conflict: { other: ... } } を返した場合
       // P1 fix (#908): conflict 時は { conflicted: true } を返し、呼び出し元が postSave をスキップできるようにする
       if (res && res.ok === false && res.conflict) {
@@ -564,18 +596,22 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
         return { conflicted: true };
       }
       // saveHistory は broadcast editSession.saved で refreshEditSessionState が呼ばれる
-      showToast("保存しました");
+      // 一覧の要約だけが書けなかったときは、保存は成功のまま、そのことを知らせる (#1775)
+      if (!notifySaveWarnings(res?.warnings)) showToast("保存しました");
       return { conflicted: false };
     } catch (e) {
       // P2 fix (#908 round-6): backend reject (transient failure) を caller に signal で伝播。
       // throw だと React onClick の async handler で unhandled rejection になるため、
       // 戻り値の failed フラグで明示。caller は (conflicted || failed) なら postSave skip。
-      setError(e instanceof Error ? e : new Error(String(e)));
-      return { conflicted: false, failed: true };
+      // ファイルに書けなかったときも、サーバは失敗を返す (#1775)。理由を知らせ、打った内容・下書き・変更ありの印は残す
+      const err = e instanceof Error ? e : new Error(String(e));
+      setError(err);
+      if (notifySaveFailure) showToast(saveFailureText(err), "error");
+      return { conflicted: false, failed: true, error: err };
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [notifySaveFailure]);
 
   /**
    * P2 fix (#912): 2 段階保存の前段 — conflict check のみ。
@@ -736,6 +772,7 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
 
   // ── spec §9.3 last-save-wins 衝突ハンドラ ────────────────────────────────────
 
+  /** 上書きして保存する。書けなかったときは投げる (呼び出し元は postSave をしない #1775) */
   const onSaveConflictOverwrite = useCallback(async () => {
     await _saveForce();
   }, [_saveForce]);

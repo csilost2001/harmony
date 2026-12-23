@@ -83,7 +83,17 @@ test.describe("業務フロー", () => {
     await external("外部で変更 3");
     await expect(page.locator(".server-change-banner")).toBeVisible();
     await page.locator(".scb-btn-dismiss").click();
+    // 帯を閉じたまま保存しても、外の変更を黙って上書きしない: 上書き確認が出る (#1775。以前はそのまま上書きした)
     await saveEdit(page);
+    await expect(page.getByTestId("save-conflict-external")).toBeVisible();
+    // キャンセル: 保存せず、自分の変更は残る
+    await page.getByTestId("save-conflict-cancel").click();
+    await expect(page.getByTestId("bf-name")).toHaveValue("自分の変更");
+    await expect(page.getByTestId("bf-dirty")).toBeVisible();
+    expect((await readFlow("order-to-shipment")).name).toBe("外部で変更 3");
+    // 上書きする: 自分の内容で保存される
+    await saveEdit(page);
+    await page.getByTestId("overwrite-confirm-btn").click();
     await expect.poll(async () => (await readFlow("order-to-shipment")).name, { timeout: 10000 }).toBe("自分の変更");
     await expect(page.getByTestId("bf-dirty")).toHaveCount(0);
   });

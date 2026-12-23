@@ -17,6 +17,7 @@ import { TableSubToolbar } from "../table/TableSubToolbar";
 import { EditorHeader } from "../common/EditorHeader";
 import { ServerChangeBanner } from "../common/ServerChangeBanner";
 import { useResourceEditor } from "../../hooks/useResourceEditor";
+import { showToast } from "../../utils/toast";
 import { useEditSession } from "../../hooks/useEditSession";
 import { useSaveShortcut } from "../../hooks/useSaveShortcut";
 import { EditModeToolbar } from "../editing/EditModeToolbar";
@@ -135,7 +136,7 @@ export function ConventionsCatalogView() {
   const sessionId = mcpBridge.getSessionId();
 
   // #891 fix: useResourceEditor より前に呼び出し、viewerMode / viewerEditSessionId を渡せるようにする
-  const { editSession, mode, loading: sessionLoading, actions, attach, takeOver, saveConflict, onSaveConflictOverwrite, onSaveConflictCancel } = useEditSession({
+  const { editSession, mode, loading: sessionLoading, actions, attach, takeOver, saveConflict, saveCheckConflict, saveCommit, onSaveConflictCancel } = useEditSession({
     resourceType: "convention",
     resourceId: "singleton",
     sessionId,
@@ -205,17 +206,22 @@ export function ConventionsCatalogView() {
     if (catalogRef.current && editSession?.id) {
       await sendDraftUpdate(editSession.id, catalogRef.current);
     }
-    // P1-B fix (#908): conflict check (actions.save) を本体書き込みより先に実行する。
+    // P1-B fix (#908): conflict check を本体書き込みより先に実行する。
     // P1 fix (#908): conflict 時は postSave をスキップして clean 化を防ぐ。
-    const { conflicted, failed } = await actions.save();
-    if (conflicted || failed) return;
+    // 2 段の保存 (確かめ → 本体を書く → 保存の記録): 本体に書けなかったら、保存の記録も「保存しました」も残さない (#1775 の 4。
+    // 以前は、記録と「保存しました」を先に出してから本体を書いていた。画面フロー・ER 図と同じ形)
+    const check = await saveCheckConflict();
+    if (check.conflicted || check.failed) return;
     // P1 fix (#908 round-5): convention は backend editSession.save で write skip されるため、
     // ここで catalog 本体ファイル書き込みを実行する (Extensions と同パターン)。
     if (catalogRef.current) {
       await saveCatalog(catalogRef.current);
     }
+    const commit = await saveCommit();
+    if (commit.failed) return;
+    showToast("保存しました");
     await postSave();
-  }, [isReadonly, isSaving, postSave, actions, editSession]);
+  }, [isReadonly, isSaving, postSave, saveCheckConflict, saveCommit, editSession]);
 
   // Ctrl+S で保存 (保存ボタンの title にも書いてある)
   useSaveShortcut(() => {
@@ -434,14 +440,17 @@ export function ConventionsCatalogView() {
           onOverwrite={async () => {
             // P1 派生 fix (#911): backend force save 後に本体ファイル書き込み + cleanup を実行する。
             // convention は backend editSession.save で write skip されるため、ここで saveCatalog を呼ぶ。
+            // 上書き: 本体を書いてから保存の記録を付ける (書けなければ記録しない・下書きを消さない #1775 の 4)
             try {
-              await onSaveConflictOverwrite();
               if (catalogRef.current) {
                 await saveCatalog(catalogRef.current);
               }
+              const commit = await saveCommit();
+              if (commit.failed) return;
+              showToast("保存しました");
               await postSave();
             } catch (e) {
-              console.error("[ConventionsCatalogView] save overwrite failed:", e);
+              reportFailure(e, "規約カタログの保存");
             }
           }}
           onCancel={onSaveConflictCancel}

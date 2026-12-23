@@ -57,6 +57,7 @@ export const RPC_METHODS = [
   "editSession.discard",
   "editSession.fetchPayload",
   "editSession.list",
+  "editSession.rebase",
   "editSession.listHistory",
   "editSession.restoreFromHistory",
   "editSession.save",

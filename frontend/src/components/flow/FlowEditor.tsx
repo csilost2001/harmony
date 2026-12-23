@@ -79,7 +79,7 @@ import { handleRenameSuccess } from "../../utils/handleRenameSuccess";
 import { useUndoKeyboard } from "../../hooks/useUndoKeyboard";
 import { useSaveShortcut } from "../../hooks/useSaveShortcut";
 import { useFlowProjectSync } from "../../hooks/useFlowProjectSync";
-import { useEditSession } from "../../hooks/useEditSession";
+import { useEditSession, useEditSessionRebase } from "../../hooks/useEditSession";
 import { useSessionUrlSync } from "../../hooks/useSessionUrlSync";
 import { EditModeToolbar } from "../editing/EditModeToolbar";
 import { EditSessionDropdown } from "../editing/EditSessionDropdown";
@@ -248,7 +248,7 @@ function FlowEditorInner() {
     editSessionId: initialFlowSessionId,
   });
 
-  const isReadonly = mode.kind !== "editing";
+  const isReadonly = mode.kind !== "editing", { rebaseBeforeRead } = useEditSessionRebase(editSession?.id, !isReadonly); // 編集中は、読む前に元の版を覚え直してもらう (#1775)
 
   // Undo/Redo スタック
   const undoStackRef = useRef<FlowProject[]>([]);
@@ -299,7 +299,7 @@ function FlowEditorInner() {
   // プロジェクトを読み込んで UI に反映
   // #1388 case A: local var 名 `project` は state 名と衝突するため `loaded` に rename。
   const reloadProject = useCallback(async () => {
-    const loaded = await loadProject();
+    const loaded = await rebaseBeforeRead().then(loadProject);
     setProject(loaded);
     // purpose='gadget' は画面遷移図に表示しない (pl-4, #1025)
     const pageScreens = loaded.screens.filter((s) => s.purpose !== "gadget");
@@ -310,7 +310,7 @@ function FlowEditorInner() {
     setIsLoading(false);
     setIsDirty(false);
     isDirtyRef.current = false;
-  }, [setNodes, setEdges]);
+  }, [setNodes, setEdges, rebaseBeforeRead]);
 
   // ロード完了 or ノード変更後に全体フィット
   useEffect(() => {
@@ -1285,7 +1285,7 @@ function FlowEditorInner() {
       )}
       <EditModeToolbar
         mode={mode}
-        onStartEditing={() => { void actions.startEditing(); }}
+        onStartEditing={() => { void actions.startEditing().then(reloadProject).catch((err) => reportFailure(err, "画面フローの読み込み")); /* 元の版 = 読んだ中身 #1775 */ }}
         onSave={() => { void handleSave(); }}
         onDiscardClick={() => setShowDiscardDialog(true)}
         onForceReleaseClick={() => setShowForceReleaseDialog(true)}
@@ -1300,7 +1300,7 @@ function FlowEditorInner() {
           resourceId="singleton"
           currentMode={mode}
           currentSessionId={sessionId}
-          onStartEditing={() => { void actions.startEditing(); }}
+          onStartEditing={() => { void actions.startEditing().then(reloadProject).catch((err) => reportFailure(err, "画面フローの読み込み")); /* 元の版 = 読んだ中身 #1775 */ }}
           onViewerAttached={syncSessionToUrl}
           onAttachAsView={attach}
           onTakeOver={takeOver}

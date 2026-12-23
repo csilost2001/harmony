@@ -386,3 +386,57 @@ export function renameNavItemRefs<T extends { items?: unknown; layout?: unknown 
   }
   return { screen: next, count };
 }
+
+/** 画面項目を名指す効果 (target が画面項目の ID のもの) */
+const ITEM_TARGET_EFFECTS = new Set(["clear", "setReadonly", "setEnabled", "setVisible", "setOptions"]);
+
+/**
+ * 画面項目の改名に、同じ画面のイベントの参照を追従させる (#1775)。画面の原本を新しく返す。
+ * - 渡す値 (argumentMapping) と効果の値の式の `@this.item.<旧>` / `@screen.<この画面>.item.<旧>` (後ろは終わりか `.` など)
+ * - 効果 (clear / setReadonly / setEnabled / setVisible / setOptions) の target (画面項目の ID)
+ * ほかの画面を名指す `@screen.<別の画面>.item.<旧>` は変えない
+ */
+export function renameEventItemRefs<T extends { items?: unknown }>(screen: T, screenIds: readonly string[], oldId: string, newId: string): { screen: T; count: number } {
+  let count = 0;
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const owners = ["this", ...screenIds.filter((x) => !!x).map((x) => `screen\\.${esc(x)}`)].join("|");
+  const re = new RegExp(`(@(?:${owners})\\.item\\.)${esc(oldId)}(?![A-Za-z0-9_$])`, "g");
+  const fixExpr = (v: unknown): unknown => {
+    if (typeof v !== "string") return v;
+    let n = 0;
+    const out = v.replace(re, (_m, head: string) => { n++; return `${head}${newId}`; });
+    count += n;
+    return n ? out : v;
+  };
+  if (!Array.isArray(screen.items)) return { screen, count: 0 };
+  const items = screen.items.map((it: unknown) => {
+    if (!isRecord(it) || !Array.isArray(it.events)) return it;
+    let changed = false;
+    const events = it.events.map((e: unknown) => {
+      if (!isRecord(e)) return e;
+      let m: Record<string, unknown> = e;
+      if (isRecord(e.argumentMapping)) {
+        const am = e.argumentMapping;
+        const next = Object.fromEntries(Object.entries(am).map(([k, v]) => [k, fixExpr(v)]));
+        if (Object.keys(next).some((k) => next[k] !== am[k])) m = { ...m, argumentMapping: next };
+      }
+      if (Array.isArray(e.effects)) {
+        let eff = false;
+        const effects = e.effects.map((x: unknown) => {
+          if (!isRecord(x)) return x;
+          let y: Record<string, unknown> = x;
+          if (typeof x.kind === "string" && ITEM_TARGET_EFFECTS.has(x.kind) && x.target === oldId) { y = { ...y, target: newId }; count++; }
+          const v = fixExpr(x.value);
+          if (v !== x.value) y = { ...y, value: v };
+          if (y !== x) eff = true;
+          return y;
+        });
+        if (eff) m = { ...m, effects };
+      }
+      if (m !== e) changed = true;
+      return m;
+    });
+    return changed ? { ...it, events } : it;
+  });
+  return { screen: (count ? { ...screen, items } : screen) as T, count };
+}
