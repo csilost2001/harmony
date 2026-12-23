@@ -356,6 +356,19 @@ describe("前回の編集の続き (#1764 の 2)", () => {
     await waitFor(() => expect(localStorage.getItem(tabKey)).toBeNull());
   });
 
+  it("閉じたタブの下書きが 2 つ (1 つは原本と同じ): 違う方を続きに出し、原本と同じ方は片づける (指摘 6)", async () => {
+    setBridge({ "editSession.list": () => ({ sessions: [] }) });
+    const sameKey = "harmony.tabDraft:closed-a:screen-items:test-screen-id";
+    const diffKey = "harmony.tabDraft:closed-b:screen-items:test-screen-id";
+    localStorage.setItem(sameKey, JSON.stringify(original()));
+    localStorage.setItem(diffKey, JSON.stringify(original("閉じたタブ B の変更")));
+    const { container } = renderView();
+    await waitFor(() => expect(q(container, "resume-banner")).not.toBeNull(), { timeout: 3000 });
+    expect(q(container, "resume-banner-count")?.textContent).toBe("保存していない変更が 1 件あります");
+    await waitFor(() => expect(localStorage.getItem(sameKey)).toBeNull());
+    expect(localStorage.getItem(diffKey)).toContain("閉じたタブ B の変更");
+  });
+
   it("比べられない (中身が届いていない変更がある): 違うとみなして帯を出す (件数は出さない)", async () => {
     setBridge({ "editSession.list": () => ({ sessions: [ownSession({ sequence: 5, saveHistory: [{ sequence: 2 }], payload: null })] }) });
     const { container } = renderView();

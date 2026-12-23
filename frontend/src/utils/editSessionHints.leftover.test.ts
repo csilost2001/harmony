@@ -116,6 +116,12 @@ describe("judgeLeftover", () => {
         .toMatchObject({ kind: "different", adoptShared: true, adoptIndex: 0 });
     });
 
+    it("閉じたタブの下書きのうち、原本と違う中身の欄を先に続きに選ぶ。原本と同じ欄は片づける (指摘 6)", () => {
+      const r = judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, otherDrafts: [{ content: structuredClone(original), owner: "closed" }, { content: { ...original, name: "閉じたタブ B" }, owner: "closed" }] });
+      expect(r).toMatchObject({ kind: "different", adoptIndex: 1, sameOtherIndexes: [0] });
+      expect((r as { moreLeftovers?: number }).moreLeftovers).toBeUndefined();
+    });
+
     it("見分けられない: 使うが消さない側に倒し、別のタブのものかもしれないと印を付ける", () => {
       expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, otherDrafts: [shared("unknown")] }))
         .toMatchObject({ kind: "different", adoptShared: true, keepLocalDraft: true, localDraftMaybeOthers: true });

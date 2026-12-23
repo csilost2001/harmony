@@ -97,6 +97,13 @@ export function useLeftoverDraft(opts: UseLeftoverDraftOptions): UseLeftoverDraf
             otherDrafts: others.map((x) => ({ content: norm(x.content), owner: x.owner })),
             liveSessionIds: liveEditingSessionIds(),
           });
+          // 閉じたタブの下書きのうち、中身が原本と同じものは片づける (中身が無いので、知らせない)
+          if (draftId && judgement.kind !== "none") {
+            for (const i of judgement.sameOtherIndexes ?? []) {
+              const src = othersRef.current[i];
+              if (src) clearOtherTabDraft(draftKind, draftId, src);
+            }
+          }
           if (judgement.kind === "different") { setLeftover(judgement); return; }
           setLeftover(null);
           if (judgement.kind === "same") {

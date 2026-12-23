@@ -45,4 +45,16 @@ describe("タブごとの下書き", () => {
     expect(hasDraft("table", "t1")).toBe(false);
     expect(listAllDrafts()).toEqual([]);
   });
+  it("共有の欄がこのタブのものに変わって書いたら、このタブが前に書いた欄 (古い中身) は消す。閉じたあと古い中身が続きに出ない (指摘 5)", () => {
+    saveTabDraft("table", "t1", "A", { name: "A1" });
+    saveTabDraft("table", "t1", "B", { name: "B-old" }); // A が持ち主なので、B は自分の欄へ
+    clearTabDraft("table", "t1", "A"); // A が保存して、共有の欄と持ち主を消した
+    // 共有の欄が空いても、B は自分の欄の中身を読む (読み込み直したとき)
+    expect(loadTabDraft<{ name: string }>("table", "t1", "B")?.name).toBe("B-old");
+    saveTabDraft("table", "t1", "B", { name: "B-new" }); // B が打つ: 共有の欄に書く
+    expect(draftOwner("table", "t1")).toBe("B");
+    expect(loadTabDraft<{ name: string }>("table", "t1", "B")?.name).toBe("B-new");
+    // B が閉じたあと、C から見える閉じたタブの下書きは、新しい中身の 1 つだけ
+    expect(listOtherTabDrafts("table", "t1", "C")).toEqual([{ source: { type: "shared", tab: "B" }, content: { name: "B-new" } }]);
+  });
 });

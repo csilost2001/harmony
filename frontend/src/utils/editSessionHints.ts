@@ -102,7 +102,7 @@ export type LeftoverJudgement =
    * 中身が原本と同じ (保存して、編集を終えずに閉じた など)。窓も帯も出さない。
    * discardIds の自分のセッションは閉じてよく、このブラウザの下書き (localDraftSame) は捨ててよい
    */
-  | { kind: "same"; discardIds: string[]; localDraftSame: boolean; adoptShared?: boolean; adoptIndex?: number }
+  | { kind: "same"; discardIds: string[]; localDraftSame: boolean; adoptShared?: boolean; adoptIndex?: number; sameOtherIndexes?: number[] }
   /**
    * 原本と違う、または比べられない (違うとみなす)。帯で「保存していない変更が N 件」と [続ける] [捨てる] を出す。
    * count は分からなければ null。canDiscard が false のとき (どのページで作ったか分からないセッションだけ) は「続ける」だけ
@@ -128,8 +128,10 @@ export type LeftoverJudgement =
     adoptShared?: boolean;
     /** そのとき、入力の otherDrafts の何番目か */
     adoptIndex?: number;
-    /** ほかにも残っている、閉じたタブの下書きの数 (この続きを決めると、次に開いたときに出る) */
+    /** ほかにも残っている、閉じたタブの (原本と違う) 下書きの数 (この続きを決めると、次に開いたときに出る) */
     moreLeftovers?: number;
+    /** 閉じたタブの下書きのうち、中身が原本と同じもの (片づけてよい。otherDrafts の番号) */
+    sameOtherIndexes?: number[];
     /** 別のタブ (かほかの人) が編集中のため、このブラウザの共有の下書きを出していない (帯に書く。#1764 の条件) */
     localDraftHeld?: boolean;
     /** 続けられるものは無く、出していない下書きの知らせだけ (帯に [続ける] [捨てる] を出さない) */
@@ -213,14 +215,21 @@ export function judgeLeftover(input: {
   const others = input.otherDrafts ?? [];
   // このタブの下書きが無いか、原本と同じ (中身の無い) なら、閉じたタブの下書きを続きとして使う
   const mineUsable = input.localDraft != null && compareWithOriginal(input.localDraft, original).kind !== "same";
-  const adoptIndex = !mineUsable ? others.findIndex((o) => o.owner !== "editing") : -1;
+  // 原本と違う中身の欄を先に選ぶ (原本と同じ欄は、中身が無いので片づける: sameOtherIndexes)
+  const otherCompares = others.map((o) => compareWithOriginal(o.content, original));
+  const candidateIndexes = others.map((_o, i) => i).filter((i) => others[i].owner !== "editing");
+  const differing = candidateIndexes.filter((i) => otherCompares[i].kind !== "same");
+  const sameOtherIndexes = candidateIndexes.filter((i) => otherCompares[i].kind === "same" && others[i].owner === "closed");
+  const adoptIndex = !mineUsable ? (differing[0] ?? candidateIndexes[0] ?? -1) : -1;
   const useShared = adoptIndex >= 0;
   const localDraft = useShared ? others[adoptIndex].content : input.localDraft;
   const keepLocalDraft = useShared && others[adoptIndex].owner === "unknown";
   const heldCompare = others.filter((o) => o.owner === "editing").map((o) => compareWithOriginal(o.content, original)).find((c) => c.kind !== "same") ?? null;
   const held = heldCompare != null;
   // 続きに使わない、閉じたタブの下書き (このタブの下書きで続けるときも数える。どのタブの分も見つかるように)
-  const moreLeftovers = others.filter((o, i) => i !== adoptIndex && o.owner !== "editing").length;
+  const moreLeftovers = differing.filter((i) => i !== adoptIndex).length;
+  const sameRest = sameOtherIndexes.filter((i) => i !== adoptIndex);
+  const sameExtra = sameRest.length > 0 ? { sameOtherIndexes: sameRest } : {};
   const heldOnly = () => ({
     kind: "different" as const, count: heldCompare && heldCompare.kind === "different" ? heldCompare.count : null, canDiscard: false, sessionIds: [],
     continueWith: "new" as const, keepLocalDraft: true, localDraftMaybeOthers: false, localDraftHeld: true, heldOnly: true,
@@ -235,7 +244,7 @@ export function judgeLeftover(input: {
   const unknownResults = unknownOrigin.map((s) => ({ s, r: compareSession(s, original) }));
   const differs = (r: Compare | null) => r != null && r.kind !== "same";
   const countOf = (r: Compare): number | null => (r.kind === "different" ? r.count : null);
-  const flags = { keepLocalDraft, localDraftMaybeOthers: keepLocalDraft, ...(useShared ? { adoptShared: true, adoptIndex } : {}), ...(held ? { localDraftHeld: true } : {}), ...(moreLeftovers > 0 ? { moreLeftovers } : {}) };
+  const flags = { keepLocalDraft, localDraftMaybeOthers: keepLocalDraft, ...(useShared ? { adoptShared: true, adoptIndex } : {}), ...(held ? { localDraftHeld: true } : {}), ...(moreLeftovers > 0 ? { moreLeftovers } : {}), ...sameExtra };
 
   const ownDiffer = ownResults.filter(({ r }) => differs(r));
   if (!differs(local) && ownDiffer.length === 0) {
@@ -243,7 +252,7 @@ export function judgeLeftover(input: {
     if (unknownDiffer.length === 0) {
       // 出していない別のタブの下書きがあれば、自分のセッションは片づけず、その知らせを出す
       if (held) return heldOnly();
-      return { kind: "same", discardIds: own.map((s) => s.id).filter((id): id is string => typeof id === "string"), localDraftSame: local != null && !keepLocalDraft, ...(useShared ? { adoptShared: true, adoptIndex } : {}) };
+      return { kind: "same", discardIds: own.map((s) => s.id).filter((id): id is string => typeof id === "string"), localDraftSame: local != null && !keepLocalDraft, ...(useShared ? { adoptShared: true, adoptIndex } : {}), ...sameExtra };
     }
     return { kind: "different", count: countOf(unknownDiffer[0].r), canDiscard: false, sessionIds: [], continueWith: localDraft != null ? "local" : "new", ...flags };
   }

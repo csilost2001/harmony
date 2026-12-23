@@ -107,19 +107,27 @@ export function sharedDraftIsMine(kind: string, id: string, tab: string): boolea
 export function saveTabDraft<T>(kind: string, id: string, tab: string, data: T): void {
   if (sharedDraftIsMine(kind, id, tab)) {
     saveDraft(kind, id, data);
-    try { if (tab) localStorage.setItem(ownerKey(kind, id), tab); } catch { /* ignore */ }
+    try {
+      if (tab) localStorage.setItem(ownerKey(kind, id), tab);
+      // 共有の欄に書いたら、このタブが前に書いたタブの欄 (古い中身) は消す。残すと、閉じたあとに古い中身が続きとして出る
+      if (tab) localStorage.removeItem(tabKey(kind, id, tab));
+    } catch { /* ignore */ }
     return;
   }
   try { localStorage.setItem(tabKey(kind, id, tab), JSON.stringify(data)); } catch { /* ignore */ }
 }
 
-/** このタブの下書き (共有の欄が別のタブのものなら、このタブの欄)。無ければ null */
+/**
+ * このタブの下書き。無ければ null。
+ * このタブの欄があればそれ (このタブが最後に書いた中身。共有の欄に書くときは、この欄を消すので、残っていれば新しい方)。
+ * 無ければ、共有の欄がこのタブのもの (持ち主がこのタブか、持ち主が無い) ならその欄
+ */
 export function loadTabDraft<T>(kind: string, id: string, tab: string): T | null {
-  if (sharedDraftIsMine(kind, id, tab)) return loadDraft<T>(kind, id);
   try {
-    const raw = localStorage.getItem(tabKey(kind, id, tab));
-    return raw ? (JSON.parse(raw) as T) : null;
-  } catch { return null; }
+    const raw = tab ? localStorage.getItem(tabKey(kind, id, tab)) : null;
+    if (raw) return JSON.parse(raw) as T;
+  } catch { /* 読めなければ共有の欄を見る */ }
+  return sharedDraftIsMine(kind, id, tab) ? loadDraft<T>(kind, id) : null;
 }
 
 export function hasTabDraft(kind: string, id: string, tab: string): boolean {
