@@ -33,9 +33,9 @@ export function ScopePanel({
         <thead>
           <tr>
             <th>key (@conv.scope.xxx)</th>
-            <th title="value">値</th>
-            <th title="description">説明</th>
-            <th title="default: プロジェクト全体の既定値にする">既定</th>
+            <th title="設計データの名前: value">値</th>
+            <th title="設計データの名前: description">説明</th>
+            <th title="設計データの名前: default。ワークスペース全体の既定値にする">既定</th>
             <th></th>
           </tr>
         </thead>

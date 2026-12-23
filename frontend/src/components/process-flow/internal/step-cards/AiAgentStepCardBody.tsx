@@ -5,6 +5,7 @@
 // #1016 follow-up (2026-05-20): generic StepCardBodyBaseProps<AiAgentStep> で type narrow、@ts-nocheck 除去。
 // #1258 follow-up: modelRef を ReferenceCompletionInput に置換して補完対応。
 
+import { KeyName } from "../../../common/KeyName";
 import type { AiAgentStep, Identifier } from "../../../../types/v3";
 import type { WorkspaceRefs } from "../../../../utils/reference-completer/types";
 import { modelRefResolver } from "../../../../utils/reference-completer/workspaceResolver";
@@ -29,7 +30,7 @@ export function AiAgentStepCardBody({
         <div className="col-8">
           <label className="form-label">
             <i className="bi bi-robot me-1" />
-            modelRef
+            使うモデル<KeyName>modelRef</KeyName>
           </label>
           <ReferenceCompletionInput
             value={step.modelRef ?? ""}
@@ -45,7 +46,7 @@ export function AiAgentStepCardBody({
         <div className="col-4">
           <label className="form-label">
             <i className="bi bi-arrow-repeat me-1" />
-            maxIterations
+            繰り返しの上限<KeyName>maxIterations</KeyName>
           </label>
           <input
             type="number"

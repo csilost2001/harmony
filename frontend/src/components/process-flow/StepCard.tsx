@@ -1,4 +1,5 @@
 import { shouldBeOpen, useStepExpandCommand } from "../../store/stepExpand";
+import { KeyName } from "../common/KeyName";
 import { matchesBinding } from "../../utils/shortcutBindings";
 import { useVisibleStepKinds } from "./internal/stepKindVisibility";
 import { ConvCompletionInput } from "../common/ConvCompletionInput";
@@ -521,7 +522,7 @@ export function StepCard({
               <div className="col-12">
                 <label className="form-label small">
                   <i className="bi bi-funnel me-1" />
-                  条件実行 (runIf)<HelpHint topic="processFlow.runIf" />
+                  条件実行<KeyName>runIf</KeyName><HelpHint topic="processFlow.runIf" />
                   <span className="text-muted ms-1" style={{ fontSize: "0.75rem" }}>
                     — 真偽式、偽なら本ステップを skip
                   </span>
@@ -543,7 +544,7 @@ export function StepCard({
               <div className="col-8">
                 <label className="form-label small">
                   <i className="bi bi-box-arrow-right me-1" />
-                  結果変数名 (outputBinding)
+                  結果変数名<KeyName>outputBinding</KeyName>
                 </label>
                 <input
                   type="text"

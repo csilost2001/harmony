@@ -1,6 +1,7 @@
 // Phase-2 (#1145): StepCard.tsx の `step.kind === "commonProcess"` body を抽出。
 // #1016 follow-up (2026-05-20): generic StepCardBodyBaseProps<CommonProcessStep> で type narrow、@ts-nocheck 除去。
 
+import { KeyName } from "../../../common/KeyName";
 import type { CommonProcessStep, ProcessFlowId } from "../../../../types/v3";
 import { SearchableSelect } from "../../../common/SearchableSelect";
 import type {
@@ -40,7 +41,7 @@ export function CommonProcessStepCardBody({
       <div className="form-group">
         <label className="form-label small">
           <i className="bi bi-arrow-left-right me-1" />
-          引数マッピング (argumentMapping、key=value、改行区切り)
+          引数の受け渡し (key=value、改行区切り)<KeyName>argumentMapping</KeyName>
         </label>
         <textarea
           className="form-control form-control-sm"

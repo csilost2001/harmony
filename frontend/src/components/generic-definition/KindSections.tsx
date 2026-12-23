@@ -204,7 +204,7 @@ function StreamFields({ s, setS }: { s: Partial<GenericSchedule>; setS: (patch: 
         </label>
         <label>流れの道<input aria-label="流れの道" value={s.path ?? ""} onChange={(e) => setS({ path: e.target.value || undefined })} style={input} placeholder="例: /v1/events/stream" /></label>
       </div>
-      <p style={{ margin: "6px 0", color: "var(--hm-fg-muted)" }}>外部システムはプロジェクト共通の目録 (catalogs/external.json) から選びます。切れたら、間隔を延ばしながらつなぎ直します。下の表に無い出来事は、上の「実行する処理フロー」が受けます。</p>
+      <p style={{ margin: "6px 0", color: "var(--hm-fg-muted)" }}>外部システムはワークスペース共通の目録 (catalogs/external.json) から選びます。切れたら、間隔を延ばしながらつなぎ直します。下の表に無い出来事は、上の「実行する処理フロー」が受けます。</p>
       <table aria-label="出来事ごとの処理フロー" style={{ width: "100%", maxWidth: "820px", borderCollapse: "collapse" }} data-testid="gd-stream-events">
         <thead><tr><th style={{ textAlign: "left" }}>出来事の名前</th><th style={{ textAlign: "left" }}>動かす処理フロー</th><th /></tr></thead>
         <tbody>

@@ -10,7 +10,7 @@ const starts = (...prefixes: string[]) => (k: string) => prefixes.some((p) => k.
 const exact = (...names: string[]) => (k: string) => names.includes(k);
 
 export const SETTINGS_CATEGORIES: SettingsCategory[] = [
-  { id: "display", label: "表示の設定 (文字サイズ・密度・コントラスト・動き・配色)", match: exact("harmony.display", "harmony.motion", "harmony.appTheme") },
+  { id: "display", label: "表示の設定 (見せる機能・文字サイズ・密度・コントラスト・動き・配色)", match: exact("harmony.display", "harmony.motion", "harmony.appTheme", "harmony.featureLevel") },
   { id: "notify", label: "通知の受け取り方", match: exact("harmony.notify") },
   { id: "user", label: "利用者名 (自己申告)", match: exact("harmony.userName") },
   { id: "shortcuts", label: "ショートカットの割り当て", match: exact("harmony.shortcuts") },

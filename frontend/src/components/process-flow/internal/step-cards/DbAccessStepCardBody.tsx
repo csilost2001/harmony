@@ -3,6 +3,7 @@
 // Phase-3 (#1255): SQL body textarea に @conv / @stepResult / @inputs / @fieldErrors 補完を追加。
 // #1308 Phase B: SQL body textarea に @this / @self 補完を追加 (currentDocumentKind="processFlow" + currentSelfRef step)。
 
+import { KeyName } from "../../../common/KeyName";
 import { fromEditorTextAs, toEditorText } from "@harmony/shared";
 import { useMultilineForm } from "../../../../hooks/useMultilineForm";
 import type { DbAccessStep, DbOperation, TableId, ErrorCode } from "../../../../types/v3";
@@ -105,7 +106,7 @@ export function DbAccessStepCardBody({
         <div className="form-group">
           <label className="form-label">
             <i className="bi bi-shield-check me-1" />
-            影響行数チェック (affectedRowsCheck)
+            影響行数チェック<KeyName>affectedRowsCheck</KeyName>
           </label>
           <div className="d-flex align-items-center gap-1" style={{ fontSize: "0.8rem" }}>
             <select

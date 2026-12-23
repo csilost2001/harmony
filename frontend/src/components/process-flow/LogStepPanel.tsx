@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { KeyName } from "../common/KeyName";
 // #1186 Phase 2-C: types/action → types/v3 移行
 import type { LogStep } from "../../types/v3";
 import type { ConventionsCatalog } from "../../schemas/conventionsValidator";
@@ -142,7 +143,7 @@ export function LogStepPanel({ step, onChange, onCommit, conventions }: Props) {
           <div className="d-flex align-items-center gap-2 mb-1">
             <label className="form-label small mb-0">
               <i className="bi bi-list-columns me-1" />
-              構造化データ (structuredData、key=式、任意)
+              構造化データ (key=式、任意)<KeyName>structuredData</KeyName>
             </label>
             <button
               type="button"

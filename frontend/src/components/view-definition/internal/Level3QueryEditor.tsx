@@ -9,9 +9,10 @@ import type {
   ViewQueryRawSql,
   ViewQueryParameterRef,
 } from "../../../types/v3/view-definition";
+import { KeyName } from "../../common/KeyName";
 import type { Identifier } from "../../../types/v3/common";
 import type { FieldType } from "../../../types/v3";
-import { FIELD_TYPE_OPTIONS } from "./viewDefinitionConstants";
+import { FIELD_TYPE_OPTIONS, FIELD_TYPE_LABELS } from "./viewDefinitionConstants";
 
 interface Props {
   viewDefinition: ViewDefinition;
@@ -46,12 +47,12 @@ export function Level3QueryEditor({
           disabled={isReadonly}
         />
         <small className="vd-editor-level-hint">
-          式補間は ProcessFlow と同じく <code>@&lt;var&gt;</code> / <code>@conv.*</code> / <code>@env.*</code> / <code>@param.&lt;name&gt;</code>。
+          式補間は処理フローと同じく <code>@&lt;var&gt;</code> / <code>@conv.*</code> / <code>@env.*</code> / <code>@param.&lt;name&gt;</code>。
         </small>
       </div>
 
       <div className="vd-query-block">
-        <div className="vd-query-block-title">parameterRefs</div>
+        <div className="vd-query-block-title">受け取る値<KeyName>parameterRefs</KeyName></div>
         {(rq.parameterRefs ?? []).map((p, pi) => (
           <div key={pi} className="vd-query-fragment-row">
             <input
@@ -79,7 +80,7 @@ export function Level3QueryEditor({
               disabled={isReadonly}
             >
               {FIELD_TYPE_OPTIONS.map((ft) => (
-                <option key={ft} value={ft}>{ft}</option>
+                <option key={ft} value={ft}>{FIELD_TYPE_LABELS[ft] ?? ft}</option>
               ))}
             </select>
             <input

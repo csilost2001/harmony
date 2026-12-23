@@ -3,7 +3,7 @@
  */
 import { useState } from "react";
 import { DefaultCell, DeleteBtn, EntriesWrapper, NewKeyRow } from "../SharedRowParts";
-import { ROUNDING_OPTIONS } from "../sharedOptions";
+import { ROUNDING_OPTIONS, ROUNDING_LABELS, optionLabel } from "../sharedOptions";
 import type { CurrencyEntry } from "../../../../types/v3";
 
 export interface CurrencyPanelProps {
@@ -36,11 +36,11 @@ export function CurrencyPanel({
         <thead>
           <tr>
             <th>key (@conv.currency.xxx)</th>
-            <th title="code">通貨コード (ISO 4217)</th>
-            <th title="subunit">小数点以下の桁数</th>
-            <th title="roundingMode">丸め方</th>
-            <th title="description">説明</th>
-            <th title="default: プロジェクト全体の既定値にする">既定</th>
+            <th title="設計データの名前: code">通貨コード (ISO 4217)</th>
+            <th title="設計データの名前: subunit">小数点以下の桁数</th>
+            <th title="設計データの名前: roundingMode">丸め方</th>
+            <th title="設計データの名前: description">説明</th>
+            <th title="設計データの名前: default。ワークスペース全体の既定値にする">既定</th>
             <th></th>
           </tr>
         </thead>
@@ -77,7 +77,7 @@ export function CurrencyPanel({
                     onCommit();
                   }}
                 >
-                  {ROUNDING_OPTIONS.map((o) => <option key={o} value={o}>{o || "(未指定)"}</option>)}
+                  {ROUNDING_OPTIONS.map((o) => <option key={o} value={o}>{optionLabel(ROUNDING_LABELS, o)}</option>)}
                 </select>
               </td>
               <td>

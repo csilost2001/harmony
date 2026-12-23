@@ -9,6 +9,7 @@
  *  - processFlowId (optional)
  */
 
+import { maturityLabel } from "@harmony/shared";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
@@ -67,10 +68,11 @@ import { LoadingBlock } from "../common/LoadingBlock";
 import { KeyName } from "../common/KeyName";
 
 const MATURITY_OPTIONS: Maturity[] = ["draft", "provisional", "committed"];
+// 成熟度の名前は、どの画面でも 下書き / 暫定 / 確定 (docs/spec/ui-terms.md 1.1)
 const MATURITY_LABELS: Record<Maturity, string> = {
-  draft: "draft — 作業中",
-  provisional: "provisional — 仮確定",
-  committed: "committed — 確定",
+  draft: maturityLabel("draft"),
+  provisional: maturityLabel("provisional"),
+  committed: maturityLabel("committed"),
 };
 
 const RESERVED_REGION_NAMES = ["header", "sidebar", "footer", "main"];
@@ -557,13 +559,13 @@ export function PageLayoutEditor() {
                 />
               </label>
               <label className="tbl-field plm-details-wide">
-                <span>processFlowId <small className="tbl-field-hint">(任意)</small></span>
+                <span>処理フロー<KeyName>processFlowId</KeyName> <small className="tbl-field-hint">(任意)</small></span>
                 <input
                   type="text"
                   value={pl.processFlowId ?? ""}
                   onChange={(e) => updateWithDraft((s) => { s.processFlowId = (e.target.value || undefined) as typeof s.processFlowId; })}
                   disabled={isReadonly}
-                  placeholder="ProcessFlow EntityId (kebab-case、例: order-entry-flow、任意)"
+                  placeholder="例: order-entry-flow (処理フローの ID)"
                   className="tbl-input"
                 />
               </label>

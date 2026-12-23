@@ -255,8 +255,8 @@ test.describe("Branch.condition tryCatch variant (#224)", { tag: ["@regression"]
     // 盾アイコン (tryCatch 切替ボタン) を探して押す
     const toggleBtn = card.locator('button:has(.bi-shield-exclamation)').first();
     await toggleBtn.click();
-    // tryCatch バッジ表示
-    await expect(card.getByText("tryCatch", { exact: true })).toBeVisible();
+    // tryCatch バッジ表示 (画面の名前は「例外を受ける」。#1766)
+    await expect(card.getByText("例外を受ける", { exact: true })).toBeVisible();
     // errorCode 入力
     const codeInput = card.locator('input[placeholder*="STOCK_SHORTAGE"]').first();
     await codeInput.fill("TEST_CODE");
@@ -265,6 +265,6 @@ test.describe("Branch.condition tryCatch variant (#224)", { tag: ["@regression"]
     const revertBtn = card.locator('button[title*="自由記述"]').first();
     await revertBtn.click();
     // tryCatch バッジが消える
-    await expect(card.getByText("tryCatch", { exact: true })).toHaveCount(0);
+    await expect(card.getByText("例外を受ける", { exact: true })).toHaveCount(0);
   });
 });

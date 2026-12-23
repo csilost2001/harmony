@@ -16,7 +16,7 @@ import type { Identifier } from "../../../types/v3/common";
 import type { FieldType } from "../../../types/v3";
 import type { ViewDefinitionIssue } from "../../../schemas/viewDefinitionValidator";
 import { IssueHints } from "./IssueHints";
-import { FIELD_TYPE_OPTIONS } from "./viewDefinitionConstants";
+import { FIELD_TYPE_OPTIONS, FIELD_TYPE_LABELS } from "./viewDefinitionConstants";
 import type { TableOption } from "./useViewDefinitionTables";
 import type { ViewLevel } from "../viewDefinitionLevels";
 import { GridFillHandle } from "../../common/GridFillHandle";
@@ -108,7 +108,7 @@ export function ColumnsSection({
               <th title="align">寄せ</th>
               <th title="sort (並べ替えできる)">並べ替え</th>
               <th title="filter (絞り込みできる)">絞り込み</th>
-              <th title="linkTo">リンク先</th>
+              <th title="設計データの名前: linkTo">リンク先</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -207,7 +207,7 @@ export function ColumnsSection({
                       disabled={isReadonly}
                     >
                       {FIELD_TYPE_OPTIONS.map((ft) => (
-                        <option key={ft} value={ft}>{ft}</option>
+                        <option key={ft} value={ft}>{FIELD_TYPE_LABELS[ft] ?? ft}</option>
                       ))}
                     </select>
                   </td>

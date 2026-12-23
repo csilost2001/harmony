@@ -547,7 +547,7 @@ describe("TransactionScopeStepCardBody", () => {
         onNavigateCommon={noop}
       />,
     );
-    expect(container.textContent).toContain("TX 外参照可な変数");
+    expect(container.textContent).toContain("トランザクションの外から読める変数");
     const exposeInput = container.querySelector('[data-field-path="outputBinding.expose"] input') as HTMLInputElement | null;
     expect(exposeInput).not.toBeNull();
     expect(exposeInput?.value).toBe("newOrder, paymentReceipt");

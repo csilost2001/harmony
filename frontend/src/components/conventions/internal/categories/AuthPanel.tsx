@@ -35,11 +35,11 @@ export function AuthPanel({
         <thead>
           <tr>
             <th>key (@conv.auth.xxx)</th>
-            <th title="scheme">認証の方式</th>
-            <th title="sessionStorage">セッションの保存先</th>
-            <th title="passwordHash">パスワードのハッシュ方式</th>
-            <th title="description">説明</th>
-            <th title="default: プロジェクト全体の既定値にする">既定</th>
+            <th title="設計データの名前: scheme">認証の方式</th>
+            <th title="設計データの名前: sessionStorage">セッションの保存先</th>
+            <th title="設計データの名前: passwordHash">パスワードのハッシュ方式</th>
+            <th title="設計データの名前: description">説明</th>
+            <th title="設計データの名前: default。ワークスペース全体の既定値にする">既定</th>
             <th></th>
           </tr>
         </thead>

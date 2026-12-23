@@ -9,6 +9,8 @@ interface Props {
 }
 
 const CHAIN_PHASES: ExternalChainPhase[] = ["authorize", "capture", "cancel", "other"];
+/** 外部呼び出しの連鎖の段階の画面の名前 (#1766) */
+const CHAIN_PHASE_LABELS: Record<string, string> = { authorize: "与信", capture: "売上の確定", cancel: "取り消し", other: "その他" };
 
 /**
  * step に付与される追加メタ情報 (Saga 補償 / 外部 chain / SLA) の編集パネル (#208)。
@@ -93,7 +95,7 @@ export function StepAdvancedMetadataPanel({ step, onChange, onCommit }: Props) {
             style={{ width: "auto", fontSize: "0.8rem" }}
           >
             <option value="">—</option>
-            {CHAIN_PHASES.map((p) => <option key={p} value={p}>{p}</option>)}
+            {CHAIN_PHASES.map((p) => <option key={p} value={p}>{CHAIN_PHASE_LABELS[p] ?? p}</option>)}
           </select>
           {extCh && (
             <button type="button" className="btn btn-sm btn-link text-danger p-0" onClick={clearExtChain}>

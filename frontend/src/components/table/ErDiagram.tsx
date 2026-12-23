@@ -78,7 +78,7 @@ function ErDiagramInner() {
   const rfStore = useStoreApi();
   const [nodes, setNodes, onNodesChange] = useNodesState<RFNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<RFEdge>([]);
-  const [projectName, setProjectName] = useState("プロジェクト");
+  const [projectName, setProjectName] = useState("ワークスペース");
   const [tables, setTables] = useState<Table[]>([]);
   const [layout, setLayout] = useState<ErLayout | null>(null);
   const [isLoading, setIsLoading] = useState(true);

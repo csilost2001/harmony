@@ -1,10 +1,12 @@
 /**
- * 画面の言葉の検査 (#1785)。一覧・絞り込み・設定・設計の分析・連携と運用・マーカー・汎用定義の一覧・設計書・ワークスペースの画面で、
+ * 画面の言葉の検査 (#1785・#1766)。一覧・絞り込み・設定・設計の分析・連携と運用・マーカー・汎用定義の一覧・設計書・ワークスペースの画面と、
+ * 編集画面 (処理フロー・画面フロー・テーブル・DB のビュー・ビュー定義・シーケンス・ページレイアウト・帳票・業務フロー・汎用定義・規約・拡張。#1766) で、
  * 見出し・選択肢・列名・ボタン名に、設計データの英語の名前 (`draft` / `provisional` / `committed` など) と、
  * ワークスペースの意味の「プロジェクト」「探索ルート」が戻っていないことを見る。
  *
  * 画面に出る文字だけを見る (ソースを TypeScript の構文木で読む): JSX の文字・見出しや説明の属性 (title・label・placeholder・aria-label など)・
  * 見出しの欄 (header・label・hint など)・日本語を含む文字列。原本の値 (`value="draft"`・`m === "draft"`) は見ない。
+ * 欄の「?」(`<KeyName>欄の名前</KeyName>`。ポインタを合わせたときだけ出る) の中は見ない (要る人には「?」で設計データの名前を見せる)。
  *
  * まだ直していない所 (編集画面。あとの弾で直す) は、下の PENDING に名前と理由で書く。PENDING の所は、言葉が残っていてよいが、
  * 残りが 0 になったら、PENDING から外すこと (外し忘れも落ちる)。
@@ -67,11 +69,27 @@ const SCOPE = [
   "frontend/src/utils/tours.ts",
   "frontend/src/components/history",
   "shared/src/designDocument.ts",
+  // 編集画面 (#1766)。画面の設計 (項目定義・画面デザイナ) は #1768 で直す (下の EDITORS_NOT_YET)
+  "frontend/src/components/process-flow",
+  "frontend/src/components/flow",
+  "frontend/src/components/table",
+  "frontend/src/components/view",
+  "frontend/src/components/view-definition",
+  "frontend/src/components/sequence",
+  "frontend/src/components/page-layout",
+  "frontend/src/components/report",
+  "frontend/src/components/business-flow",
+  "frontend/src/components/gadget",
+  "frontend/src/components/generic-definition",
+  "frontend/src/components/conventions",
+  "frontend/src/components/extensions",
+  "frontend/src/components/common/KeyName.tsx",
+  "frontend/src/components/common/AdvancedFold.tsx",
 ];
 
 /**
  * まだ直していない所 (道 → 理由)。言葉が残っていてよい。直したら外す。
- * 編集画面は、#1766 (編集画面の見出しと欄の名前) と #1768 (画面の設計を 1 つにまとめる) で直す。
+ * 編集画面は #1766 で直した。画面の設計は #1768 (下の EDITORS_NOT_YET)。
  */
 const PENDING: Record<string, string> = {
 };
@@ -80,33 +98,20 @@ const PENDING: Record<string, string> = {
 const ALLOWED: Array<{ file: string; text: string; reason: string }> = [
   { file: "frontend/src/components/analysis/tabs/RulesTab.tsx", text: "例: draft,committed", reason: "独自の検査ルールの「候補」。design-check.json に原本の値を書く欄" },
   { file: "frontend/src/components/analysis/tabs/RulesTab.tsx", text: "例: committed (空 = 値がある場合)", reason: "独自の検査ルールの「等しい値」。原本の値を書く欄" },
+  { file: "frontend/src/components/process-flow/internal/step-cards/ComponentCallStepCardBody.tsx", text: "例: generic-definitions/component-definition/OrderValidator", reason: "参照の道 (原本の値) を打つ欄の入力例" },
+  { file: "frontend/src/components/generic-definition/GenericDefinitionEditor.tsx", text: "例: generic-definitions/data-contract/OrderForm", reason: "参照の道 (原本の値) を打つ欄の入力例" },
+  { file: "frontend/src/components/table/TriggersDefaultsTab.tsx", text: "本体 (SQL / PL/pgSQL)", reason: "言語の名前 (PL/pgSQL)。ページレイアウトの略ではない" },
+  { file: "frontend/src/components/history/HistoryShareTab.tsx", text: "Harmony の設計ファイルを読んで、次の依頼に答えてください。 - 設計: … 「 … 」 (id: … ) - ファイル: … (ワークスペースからの相対パス) 依頼:", reason: "AI に渡す頼みの文 (AI には設計データの名前で書く)" },
+  { file: "frontend/src/components/process-flow/AiRequestPanel.tsx", text: "このステップに実行条件 (runIf) を追加してください。", reason: "AI に送る頼みの文 (AI には設計データの名前で頼む。ボタンの名前は日本語)" },
 ];
 
 /**
- * 編集画面 (まだ検査の外。あとの弾で SCOPE に足して、ここから消していく)。#1766 (編集画面の見出しと欄の名前)・#1768 (画面の設計を 1 つにまとめる)。
+ * 編集画面のうち、まだ検査の外のもの。画面の設計 (項目定義・画面デザイナ) は #1768 で 1 つの画面にまとめるときに直す。
  * 道・理由・残っている言葉の例。
  */
 const EDITORS_NOT_YET: Array<{ path: string; reason: string }> = [
-  { path: "frontend/src/components/screen-items", reason: "項目定義。結びの種類 Form / DTO / Route Param / Session、readonly・placeholder などの見出し (#1768)" },
-  { path: "frontend/src/components/screen-layout", reason: "画面デザイナ。プロジェクト独自部品 (#1768)" },
-  { path: "frontend/src/components/process-flow/ProcessFlowEditor.tsx", reason: "処理フローの編集。区画の見出し BLOCKS / FLOW / INSPECTOR・13 steps (#1766)" },
-  { path: "frontend/src/components/process-flow/ActionMetaTabBar.tsx", reason: "処理フローの編集。draft / provisional の数 (#1766)" },
-  { path: "frontend/src/components/process-flow/AmbientVariablesPanel.tsx", reason: "Ambient 変数 (ambientVariables: 0 件) (#1766)" },
-  { path: "frontend/src/components/process-flow/SecretsCatalogPanel.tsx", reason: "Secrets (secrets: 0 件) (#1766)" },
-  { path: "frontend/src/components/process-flow/ErrorCatalogPanel.tsx", reason: "エラーカタログ (errors: 0 件) (#1766)" },
-  { path: "frontend/src/components/table/TableEditor.tsx", reason: "テーブル編集 (#1766)" },
-  { path: "frontend/src/components/view/ViewEditor.tsx", reason: "DB のビューの編集 (#1766)" },
-  { path: "frontend/src/components/view-definition/internal/viewDefinitionConstants.ts", reason: "ビュー定義の編集。list — 一覧・Level 1 — Simple (#1766)" },
-  { path: "frontend/src/components/sequence/SequenceEditor.tsx", reason: "シーケンスの編集 (#1766)" },
-  { path: "frontend/src/components/page-layout/PageLayoutEditor.tsx", reason: "ページレイアウトの編集。provisional — 仮確定・Regions (#1766)" },
-  { path: "frontend/src/components/report/ReportEditor.tsx", reason: "帳票の編集。成熟度の選択肢が 作成中 / レビュー中 (#1766)" },
-  { path: "frontend/src/components/business-flow/BusinessFlowEditor.tsx", reason: "業務フローの編集。成熟度の選択肢が 作成中 / レビュー中 (#1766)" },
-  { path: "frontend/src/components/conventions", reason: "規約カタログの編集。default: プロジェクト全体の既定値 (#1766)" },
-  { path: "frontend/src/components/extensions", reason: "拡張の管理 (#1766)" },
-  { path: "frontend/src/components/generic-definition/GenericDefinitionEditor.tsx", reason: "汎用定義の編集 (#1766)" },
-  { path: "frontend/src/components/generic-definition/KindSections.tsx", reason: "汎用定義の編集。状態 (states)・遷移 (transitions)・外部システムはプロジェクト共通の目録 (#1766)" },
-  { path: "frontend/src/components/flow/FlowEditor.tsx", reason: "画面フローの編集。プロジェクトを読み込み中・プロジェクト名 (#1766)" },
-  { path: "frontend/src/components/flow/FlowSubToolbar.tsx", reason: "画面フローの編集。プロジェクト名を編集 (#1766)" },
+  { path: "frontend/src/components/screen-items", reason: "項目定義。結びの種類 Form / DTO / Route Param / Session、readonly・placeholder・helperText・visibleWhen・handlerFlowId・argumentMapping などの見出し (#1768 で画面の設計を 1 つにまとめるときに直す)" },
+  { path: "frontend/src/components/screen-layout", reason: "画面デザイナ。プロジェクト独自部品・Binding 設定 (queryParam)・lowerCamelCase の文 (#1768)" },
 ];
 
 /** 画面に出してはいけない言葉 (設計データの英語の名前と、ワークスペースの意味の言い方) */
@@ -125,7 +130,16 @@ const FORBIDDEN: Array<{ re: RegExp; why: string }> = [
   { re: /\b(root|roots|recent)\b/, why: "ワークスペースを探す場所 / 最近使ったワークスペース" },
   { re: /探索ルート|ルート追加/, why: "ワークスペースを探す場所" },
   { re: /プロジェクト(?!の決まり)/, why: "ワークスペース (メニューの「プロジェクトの決まり」はそのまま)" },
+  // 編集画面 (#1766)
+  { re: /[（(]\s*(?:[a-z]+[A-Z][A-Za-z]*(?:\.[A-Za-z]+)*\s*[)）、,:]|[a-z][A-Za-z]*\s*:\s)/, why: "欄の名前の後ろに設計データの名前を括弧で添えない (要る人には <KeyName> の「?」で見せる)" },
+  { re: /^[a-z]+[A-Z][A-Za-z]*(?:\.[A-Za-z]+)*$/, why: "設計データの名前をそのまま見出し・選択肢にしない (日本語の名前 + <KeyName>)" },
+  { re: /^(Blocks|Flow|Inspector|BLOCKS|FLOW|INSPECTOR)$/, why: "区画の見出しは ブロック / 工程 / 詳細" },
+  { re: /(?<![@.\w])(steps|inputs|outputs)\b/, why: "工程 / 入力 / 出力" },
+  { re: /レビュー中|仮確定/, why: "成熟度は 下書き / 暫定 / 確定" },
 ];
+
+/** 欄の「?」の説明の書き出し (components/common/KeyName.tsx と同じ)。これで始まる title は見ない */
+const KEY_NAME_HINT = "設計データの名前: ";
 
 /** 見出し・説明として画面に出る属性と欄の名前 */
 const VISIBLE_NAMES = new Set(["title", "label", "placeholder", "aria-label", "header", "heading", "hint", "empty", "emptyText", "description", "tooltip", "caption", "text", "confirmLabel", "cancelLabel"]);
@@ -170,6 +184,8 @@ function visibleTexts(source: string, fileName = "x.tsx"): Array<{ line: number;
     return false;
   };
   const visit = (node: ts.Node) => {
+    // 欄の「?」(<KeyName>) の中は、設計データの名前を見せる所なので見ない。<code>・<kbd> の中は、打つ文字 (式・予約語・キー) を見せる所なので見ない
+    if (ts.isJsxElement(node) && ["KeyName", "code", "kbd"].includes(node.openingElement.tagName.getText(sf))) return;
     if (ts.isJsxText(node)) push(node, node.text);
     else if (ts.isJsxAttribute(node) && node.initializer && VISIBLE_NAMES.has(node.name.getText(sf))) {
       const init = node.initializer;
@@ -200,6 +216,8 @@ function hitsOf(rel: string): string[] {
   const hits: string[] = [];
   for (const { line, text } of visibleTexts(src, rel)) {
     if (ALLOWED.some((a) => a.file === rel && a.text === text)) continue;
+    // 「?」の説明 (ポインタを合わせたときだけ出る。KeyName と同じ書き方) は、設計データの名前を見せる所
+    if (text.startsWith(KEY_NAME_HINT)) continue;
     for (const f of FORBIDDEN) {
       const m = text.match(f.re);
       if (!m) continue;
@@ -212,14 +230,14 @@ function hitsOf(rel: string): string[] {
   return hits;
 }
 
-describe("画面の言葉 (#1785)", () => {
+describe("画面の言葉 (#1785・#1766)", () => {
   const files = [...new Set(SCOPE.flatMap(listFiles))];
 
   it("検査する画面のファイルがある (道の書き間違いが無い)", () => {
     for (const rel of SCOPE) expect(fs.existsSync(path.join(ROOT, rel)), rel).toBe(true);
     for (const rel of Object.keys(PENDING)) expect(files, `PENDING の ${rel} は SCOPE の中に置く`).toContain(rel);
     for (const a of ALLOWED) expect(visibleTexts(fs.readFileSync(path.join(ROOT, a.file), "utf8"), a.file).map((t) => t.text), `ALLOWED の「${a.text}」が ${a.file} に無い (要らなくなったら外す)`).toContain(a.text);
-    expect(files.length).toBeGreaterThan(40);
+    expect(files.length).toBeGreaterThan(150);
   });
 
   it("見出し・選択肢・列名・ボタン名に、設計データの英語の名前と、ワークスペースの意味の「プロジェクト」が出ない", () => {
@@ -244,5 +262,13 @@ describe("画面の言葉 (#1785)", () => {
       export function X() { return <div title="project を開く" className="draft"><option value="committed">committed</option>{"provisional"}</div>; }`;
     const texts = visibleTexts(src).map((t) => t.text);
     expect(texts).toEqual(["下書き (draft)", "project を開く", "committed", "provisional"]);
+  });
+
+  it("取り出し: 欄の「?」(<KeyName>) の中は見ない。括弧で添えた設計データの名前・そのままの名前は当たる (#1766)", () => {
+    const src = `export function X() { return <><label>条件実行<KeyName>runIf</KeyName></label><label>条件実行 (runIf)</label><span>httpStatus</span><i>例: @inputs.id</i><code>committed</code></>; }`;
+    const texts = visibleTexts(src).map((t) => t.text);
+    expect(texts).toEqual(["条件実行", "条件実行 (runIf)", "httpStatus", "例: @inputs.id"]);
+    const hit = (t: string) => FORBIDDEN.some((f) => f.re.test(t));
+    expect(texts.map(hit)).toEqual([false, true, true, false]);
   });
 });

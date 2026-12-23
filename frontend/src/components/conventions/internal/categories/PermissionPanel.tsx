@@ -3,7 +3,7 @@
  */
 import { useState } from "react";
 import { DeleteBtn, EntriesWrapper, NewKeyRow } from "../SharedRowParts";
-import { SCOPE_OPTIONS } from "../sharedOptions";
+import { SCOPE_OPTIONS, SCOPE_LABELS, optionLabel } from "../sharedOptions";
 import type { PermissionEntry } from "../../../../types/v3";
 
 export interface PermissionPanelProps {
@@ -35,10 +35,10 @@ export function PermissionPanel({
         <thead>
           <tr>
             <th>key (@conv.permission.xxx)</th>
-            <th title="resource">対象</th>
-            <th title="action">動作</th>
-            <th title="scope">範囲</th>
-            <th title="description">説明</th>
+            <th title="設計データの名前: resource">対象</th>
+            <th title="設計データの名前: action">動作</th>
+            <th title="設計データの名前: scope">範囲</th>
+            <th title="設計データの名前: description">説明</th>
             <th></th>
           </tr>
         </thead>
@@ -73,7 +73,7 @@ export function PermissionPanel({
                     onCommit();
                   }}
                 >
-                  {SCOPE_OPTIONS.map((o) => <option key={o} value={o}>{o || "(未指定)"}</option>)}
+                  {SCOPE_OPTIONS.map((o) => <option key={o} value={o}>{optionLabel(SCOPE_LABELS, o)}</option>)}
                 </select>
               </td>
               <td>

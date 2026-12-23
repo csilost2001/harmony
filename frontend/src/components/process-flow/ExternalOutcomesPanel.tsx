@@ -13,6 +13,7 @@ import {
 } from "../../utils/processFlowMetadata";
 // #1332 Codex 10 巡目 M1: side-effect step.id は schema 規範 (LocalId) で採番
 import { nextLocalId, collectAllProcessFlowLocalIds } from "../../utils/localIdGenerator";
+import { STEP_TYPE_LABELS } from "../../utils/processFlowMetadata";
 
 interface Props {
   step: ExternalSystemStep;
@@ -212,10 +213,7 @@ export function ExternalOutcomesPanel({ step, group, onChange, onCommit }: Props
                       onChange={(e) => updateSideEffect(key, i, { kind: e.target.value } as Partial<NonReturnStep>)}
                       style={{ width: 110, fontSize: "0.75rem" }}
                     >
-                      <option value="log">log</option>
-                      <option value="dbAccess">dbAccess</option>
-                      <option value="externalSystem">externalSystem</option>
-                      <option value="compute">compute</option>
+                      {(["log", "dbAccess", "externalSystem", "compute"] as const).map((k) => <option key={k} value={k}>{STEP_TYPE_LABELS[k] ?? k}</option>)}
                     </select>
                     <input
                       type="text"

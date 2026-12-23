@@ -170,7 +170,7 @@ export function SecretsCatalogPanel({ group, onChange, expanded: expandedProp, o
         >
           <i className={`bi bi-chevron-${expanded ? "down" : "right"}`} />
           <i className="bi bi-key" />
-          {" "}Secrets (secrets: {keys.length} 件)
+          {" "}秘密の値 ({keys.length} 件)<KeyName>secrets</KeyName>
         </button>
       )}
       {showBody && (

@@ -11,6 +11,8 @@ interface Props {
 
 const METHODS: HttpMethod[] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const AUTHS: HttpAuthRequirement[] = ["required", "optional", "none"];
+/** 認証の要否の画面の名前 (#1766) */
+const HTTP_AUTH_LABELS: Record<string, string> = { required: "認証が要る", optional: "認証は任意", none: "認証不要" };
 
 /**
  * Action の HTTP 契約 (httpRoute / responses[]) 編集パネル (#206)。
@@ -89,7 +91,7 @@ export function ActionHttpContractPanel({ action, externalSystems, onChange }: P
                 onChange={(e) => setRoute({ auth: e.target.value as HttpAuthRequirement })}
                 style={{ width: "auto" }}
               >
-                {AUTHS.map((a) => <option key={a} value={a}>{a}</option>)}
+                {AUTHS.map((a) => <option key={a} value={a}>{HTTP_AUTH_LABELS[a] ?? a}</option>)}
               </select>
             </div>
             {route && (

@@ -3,7 +3,7 @@
  */
 import { useState } from "react";
 import { DeleteBtn, EntriesWrapper, NewKeyRow } from "../SharedRowParts";
-import { ACTION_OPTIONS, OUTCOME_OPTIONS, RETRY_OPTIONS } from "../sharedOptions";
+import { ACTION_OPTIONS, OUTCOME_OPTIONS, RETRY_OPTIONS, RETRY_LABELS, OUTCOME_LABELS, ACTION_LABELS, optionLabel } from "../sharedOptions";
 import type { ExternalOutcomeEntry } from "../../../../types/v3";
 
 export interface ExternalOutcomeDefaultsPanelProps {
@@ -35,10 +35,10 @@ export function ExternalOutcomeDefaultsPanel({
         <thead>
           <tr>
             <th>key (@conv.externalOutcomeDefaults.xxx)</th>
-            <th title="outcome">結果</th>
-            <th title="action">動作</th>
-            <th title="retry">再試行の方式</th>
-            <th title="description">説明</th>
+            <th title="設計データの名前: outcome">結果</th>
+            <th title="設計データの名前: action">動作</th>
+            <th title="設計データの名前: retry">再試行の方式</th>
+            <th title="設計データの名前: description">説明</th>
             <th></th>
           </tr>
         </thead>
@@ -52,7 +52,7 @@ export function ExternalOutcomeDefaultsPanel({
                   value={entry.outcome}
                   onChange={(e) => { onUpdate(key, { outcome: e.target.value as ExternalOutcomeEntry["outcome"] }); onCommit(); }}
                 >
-                  {OUTCOME_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+                  {OUTCOME_OPTIONS.map((o) => <option key={o} value={o}>{optionLabel(OUTCOME_LABELS, o)}</option>)}
                 </select>
               </td>
               <td>
@@ -61,7 +61,7 @@ export function ExternalOutcomeDefaultsPanel({
                   value={entry.action}
                   onChange={(e) => { onUpdate(key, { action: e.target.value as ExternalOutcomeEntry["action"] }); onCommit(); }}
                 >
-                  {ACTION_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+                  {ACTION_OPTIONS.map((o) => <option key={o} value={o}>{optionLabel(ACTION_LABELS, o)}</option>)}
                 </select>
               </td>
               <td>
@@ -73,7 +73,7 @@ export function ExternalOutcomeDefaultsPanel({
                     onCommit();
                   }}
                 >
-                  {RETRY_OPTIONS.map((o) => <option key={o} value={o}>{o || "(未指定)"}</option>)}
+                  {RETRY_OPTIONS.map((o) => <option key={o} value={o}>{optionLabel(RETRY_LABELS, o)}</option>)}
                 </select>
               </td>
               <td>

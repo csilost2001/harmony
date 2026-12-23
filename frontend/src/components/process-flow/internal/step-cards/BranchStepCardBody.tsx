@@ -118,7 +118,7 @@ export function BranchStepCardBody({
               <span className="branch-code-badge">{br.code}</span>
               {br.condition?.kind === "tryCatch" ? (
                 <div className="d-flex align-items-center gap-1 flex-grow-1" onClick={(e) => e.stopPropagation()} data-field-path={`branches[${bi}].condition`}>
-                  <span className="badge bg-info text-dark" style={{ fontSize: "0.7rem" }}>tryCatch</span>
+                  <span className="badge bg-info text-dark" style={{ fontSize: "0.7rem" }} title="設計データの名前: tryCatch">例外を受ける</span>
                   <input
                     className="form-control form-control-sm"
                     value={br.condition.errorCode}
@@ -178,7 +178,7 @@ export function BranchStepCardBody({
                   <button
                     type="button"
                     className="btn btn-sm btn-link text-muted p-0"
-                    title="tryCatch variant に切替"
+                    title="例外を受ける形に切り替える"
                     onClick={(e) => {
                       e.stopPropagation();
                       setBranchAt(bi, {
