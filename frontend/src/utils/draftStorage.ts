@@ -11,7 +11,20 @@ export function loadDraft<T>(kind: string, id: string): T | null {
   } catch { return null; }
 }
 
+/**
+ * この設計の下書きを、すべて捨てる (共有の欄と、どのタブの欄も)。利用者が「この下書きを破棄」を選んだとき
+ * (ダッシュボードの保存していない下書き)。編集画面の中からは使わない (別のタブの編集中の下書きまで消すため。
+ * clearSharedDraft / clearTabDraft を使う)
+ */
 export function clearDraft(kind: string, id: string): void {
+  try {
+    clearSharedDraft(kind, id);
+    for (const k of listTabDraftKeys(kind, id)) localStorage.removeItem(k);
+  } catch { /* ignore */ }
+}
+
+/** 共有の欄 (と持ち主) だけを捨てる。タブごとの欄は残す */
+export function clearSharedDraft(kind: string, id: string): void {
   try {
     localStorage.removeItem(`draft-${kind}-${id}`);
     localStorage.removeItem(ownerKey(kind, id));
@@ -42,14 +55,25 @@ export function listAllDrafts(): DraftMeta[] {
       const value = localStorage.getItem(key) ?? "";
       out.push({ kind, id, key, size: value.length });
     }
+    // タブごとの欄の下書き (持ち主でないタブが書いたもの #1764) も数える。同じ設計の共有の欄があれば、1 件にまとめる
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      const parsed = key ? parseTabKey(key) : null;
+      if (!key || !parsed) continue;
+      const size = (localStorage.getItem(key) ?? "").length;
+      const same = out.find((d) => d.key === `draft-${parsed.kind}-${parsed.id}` || (d.kind === parsed.kind && d.id === parsed.id));
+      if (same) same.size += size;
+      else out.push({ kind: parsed.kind, id: parsed.id, key, size });
+    }
   } catch { /* ignore */ }
   return out;
 }
 
-/** 指定 kind/id にドラフトが存在するか */
+/** 指定 kind/id にドラフトが存在するか (共有の欄か、どれかのタブの欄 #1764。一覧の「●」など) */
 export function hasDraft(kind: string, id: string): boolean {
   try {
-    return localStorage.getItem(`draft-${kind}-${id}`) !== null;
+    if (localStorage.getItem(`draft-${kind}-${id}`) !== null) return true;
+    return listTabDraftKeys(kind, id).length > 0;
   } catch {
     return false;
   }
@@ -105,10 +129,68 @@ export function hasTabDraft(kind: string, id: string, tab: string): boolean {
 /** このタブの下書きを消す。共有の欄が別のタブのものなら、その欄は消さない (このタブの欄だけ) */
 export function clearTabDraft(kind: string, id: string, tab: string): void {
   try { localStorage.removeItem(tabKey(kind, id, tab)); } catch { /* ignore */ }
-  if (sharedDraftIsMine(kind, id, tab)) clearDraft(kind, id);
+  if (sharedDraftIsMine(kind, id, tab)) clearSharedDraft(kind, id);
 }
 
 /** 共有の欄を、このタブが引き継ぐ (持ち主のタブが閉じたあとの続きを「続ける」とき) */
 export function adoptSharedDraft(kind: string, id: string, tab: string): void {
   try { if (tab) localStorage.setItem(ownerKey(kind, id), tab); localStorage.removeItem(tabKey(kind, id, tab)); } catch { /* ignore */ }
+}
+
+function parseTabKey(key: string): { tab: string; kind: string; id: string } | null {
+  if (!key.startsWith(TAB_PREFIX)) return null;
+  const rest = key.slice(TAB_PREFIX.length);
+  const a = rest.indexOf(":");
+  const b = a < 0 ? -1 : rest.indexOf(":", a + 1);
+  if (a <= 0 || b < 0) return null;
+  return { tab: rest.slice(0, a), kind: rest.slice(a + 1, b), id: rest.slice(b + 1) };
+}
+
+function listTabDraftKeys(kind: string, id: string): string[] {
+  const out: string[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      const p = key ? parseTabKey(key) : null;
+      if (key && p && p.kind === kind && p.id === id) out.push(key);
+    }
+  } catch { /* ignore */ }
+  return out;
+}
+
+/** 別のタブが書いた下書き (共有の欄は持ち主が別のタブのとき・タブごとの欄は別のタブのもの)。書いたタブの ID つき */
+export type OtherTabDraftSource = { type: "shared"; tab: string } | { type: "tab"; tab: string };
+export function listOtherTabDrafts(kind: string, id: string, me: string): Array<{ source: OtherTabDraftSource; content: unknown }> {
+  const out: Array<{ source: OtherTabDraftSource; content: unknown }> = [];
+  const owner = draftOwner(kind, id);
+  if (owner && owner !== me) {
+    const shared = loadDraft<unknown>(kind, id);
+    if (shared != null) out.push({ source: { type: "shared", tab: owner }, content: shared });
+  }
+  for (const key of listTabDraftKeys(kind, id)) {
+    const p = parseTabKey(key)!;
+    if (p.tab === me) continue;
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) out.push({ source: { type: "tab", tab: p.tab }, content: JSON.parse(raw) });
+    } catch { /* 読めない欄は飛ばす */ }
+  }
+  return out;
+}
+
+/** 別のタブの下書きを、このタブが引き継ぐ (閉じたタブの続きを「続ける」とき) */
+export function adoptOtherTabDraft(kind: string, id: string, me: string, source: OtherTabDraftSource): void {
+  if (source.type === "shared") { adoptSharedDraft(kind, id, me); return; }
+  try {
+    const raw = localStorage.getItem(tabKey(kind, id, source.tab));
+    if (raw == null) return;
+    saveTabDraft(kind, id, me, JSON.parse(raw));
+    localStorage.removeItem(tabKey(kind, id, source.tab));
+  } catch { /* ignore */ }
+}
+
+/** 別のタブの下書きを捨てる (閉じたタブの続きを、利用者が「捨てる」と選んだとき) */
+export function clearOtherTabDraft(kind: string, id: string, source: OtherTabDraftSource): void {
+  if (source.type === "shared") { clearSharedDraft(kind, id); return; }
+  try { localStorage.removeItem(tabKey(kind, id, source.tab)); } catch { /* ignore */ }
 }

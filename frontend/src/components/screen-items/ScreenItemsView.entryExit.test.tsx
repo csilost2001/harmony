@@ -331,6 +331,31 @@ describe("前回の編集の続き (#1764 の 2)", () => {
     expect(localStorage.getItem(DRAFT_KEY)).toContain("別のタブの変更");
   });
 
+  it("持ち主でないタブが自分の欄に書いて閉じた下書きも、新しいタブで前回の続きとして出る。続けると引き継ぎ、残り続けない (指摘 4)", async () => {
+    setBridge({ "editSession.list": () => ({ sessions: [] }) });
+    const tabKey = "harmony.tabDraft:closed-tab-b:screen-items:test-screen-id";
+    localStorage.setItem(tabKey, JSON.stringify(original("閉じたタブ B の変更")));
+    const { container } = renderView();
+    await waitFor(() => expect(q(container, "resume-banner")).not.toBeNull(), { timeout: 3000 });
+    expect(q(container, "resume-banner-count")?.textContent).toBe("保存していない変更が 1 件あります");
+    await act(async () => { fireEvent.click(q(container, "resume-continue")!); });
+    await waitFor(() => expect(q(container, "edit-mode-save")).not.toBeNull(), { timeout: 3000 });
+    await waitFor(() => expect(labelInput(container, 1).value).toBe("閉じたタブ B の変更"));
+    expect(localStorage.getItem(tabKey)).toBeNull();
+    expect(localStorage.getItem(DRAFT_KEY)).toContain("閉じたタブ B の変更");
+  });
+
+  it("閉じたタブの欄の続きを「捨てる」と、その欄が消える (残り続けない)", async () => {
+    setBridge({ "editSession.list": () => ({ sessions: [] }) });
+    const tabKey = "harmony.tabDraft:closed-tab-b:screen-items:test-screen-id";
+    localStorage.setItem(tabKey, JSON.stringify(original("閉じたタブ B の変更")));
+    const { container } = renderView();
+    await waitFor(() => expect(q(container, "resume-banner")).not.toBeNull(), { timeout: 3000 });
+    await act(async () => { fireEvent.click(q(container, "resume-discard")!); });
+    await act(async () => { fireEvent.click(document.querySelector('[data-testid="discard-confirm"]')!); });
+    await waitFor(() => expect(localStorage.getItem(tabKey)).toBeNull());
+  });
+
   it("比べられない (中身が届いていない変更がある): 違うとみなして帯を出す (件数は出さない)", async () => {
     setBridge({ "editSession.list": () => ({ sessions: [ownSession({ sequence: 5, saveHistory: [{ sequence: 2 }], payload: null })] }) });
     const { container } = renderView();

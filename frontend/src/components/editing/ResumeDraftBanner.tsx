@@ -37,6 +37,11 @@ export function ResumeDraftBanner({ leftover, onContinue, onDiscard }: ResumeDra
           {leftover.localDraftHeld && (
             <span className="edit-resume-banner__note" data-testid="resume-held">{HELD_TEXT}</span>
           )}
+          {(leftover.moreLeftovers ?? 0) > 0 && (
+            <span className="edit-resume-banner__note" data-testid="resume-more-leftovers">
+              (ほかにも、閉じたタブの保存していない下書きが {leftover.moreLeftovers} 件あります。この続きを決めると、次に開いたときに出ます)
+            </span>
+          )}
           {leftover.localDraftMaybeOthers && (
             <span className="edit-resume-banner__note" data-testid="resume-maybe-other-tab">
               (このブラウザの別のタブで編集中の下書きかもしれません。「捨てる」でも、その下書きは消しません)

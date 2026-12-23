@@ -91,26 +91,38 @@ describe("judgeLeftover", () => {
     const shared = (owner: "editing" | "closed" | "unknown") => ({ content: draftOfOtherTab, owner });
 
     it("書いたタブがつながっている (編集中): 自分の続きとして使わず、消さない。黙って隠さず、知らせだけを出す", () => {
-      const r = judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, sharedDraft: shared("editing") });
+      const r = judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, otherDrafts: [shared("editing")] });
       expect(r).toMatchObject({ kind: "different", heldOnly: true, localDraftHeld: true, keepLocalDraft: true, canDiscard: false, count: 1 });
-      expect(judgeLeftover({ sessions: [mine()], mySessionId: ME, original, localDraft: null, sharedDraft: shared("editing") })).toMatchObject({ heldOnly: true });
-      expect(judgeLeftover({ sessions: [mine({ payload: { ...original, name: "自分" }, sequence: 3 })], mySessionId: ME, original, localDraft: null, sharedDraft: shared("editing") }))
+      expect(judgeLeftover({ sessions: [mine()], mySessionId: ME, original, localDraft: null, otherDrafts: [shared("editing")] })).toMatchObject({ heldOnly: true });
+      expect(judgeLeftover({ sessions: [mine({ payload: { ...original, name: "自分" }, sequence: 3 })], mySessionId: ME, original, localDraft: null, otherDrafts: [shared("editing")] }))
         .toMatchObject({ kind: "different", continueWith: "server", localDraftHeld: true, keepLocalDraft: false });
-      expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, sharedDraft: { content: original, owner: "editing" } })).toEqual({ kind: "none" });
+      expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, otherDrafts: [{ content: original, owner: "editing" }] })).toEqual({ kind: "none" });
     });
 
     it("書いたタブが閉じた: 前回の続きとして使う (続けると引き継ぎ、捨てるとその欄を消す)", () => {
-      expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, sharedDraft: shared("closed") }))
-        .toMatchObject({ kind: "different", continueWith: "local", adoptShared: true, keepLocalDraft: false, localDraftMaybeOthers: false });
+      expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, otherDrafts: [shared("closed")] }))
+        .toMatchObject({ kind: "different", continueWith: "local", adoptShared: true, adoptIndex: 0, keepLocalDraft: false, localDraftMaybeOthers: false });
+      // 編集中のタブの下書きと、閉じたタブの下書きの両方: 閉じたタブの方を続きとして使い、編集中の方は知らせる
+      expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, otherDrafts: [shared("editing"), { content: { ...original, name: "閉じたタブ" }, owner: "closed" }] }))
+        .toMatchObject({ kind: "different", adoptShared: true, adoptIndex: 1, localDraftHeld: true });
+      // 閉じたタブの下書きが 2 つ: 1 つ目を続きにし、ほかにも残っていることを数える (どのタブの分も見つかる)
+      expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, otherDrafts: [shared("closed"), { content: { ...original, name: "閉じたタブ 2" }, owner: "closed" }] }))
+        .toMatchObject({ kind: "different", adoptIndex: 0, moreLeftovers: 1 });
+      // このタブの下書きで続けるときも、閉じたタブの下書きが残っていることを数える
+      expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: { ...original, name: "このタブ" }, otherDrafts: [shared("closed")] }))
+        .toMatchObject({ kind: "different", continueWith: "local", moreLeftovers: 1 });
+      // このタブの下書きが原本と同じ (中身が無い) なら、閉じたタブの下書きを続きとして使う
+      expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: structuredClone(original), otherDrafts: [shared("closed")] }))
+        .toMatchObject({ kind: "different", adoptShared: true, adoptIndex: 0 });
     });
 
     it("見分けられない: 使うが消さない側に倒し、別のタブのものかもしれないと印を付ける", () => {
-      expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, sharedDraft: shared("unknown") }))
+      expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, otherDrafts: [shared("unknown")] }))
         .toMatchObject({ kind: "different", adoptShared: true, keepLocalDraft: true, localDraftMaybeOthers: true });
     });
 
     it("このタブの下書きがあれば、そちらを使い、別のタブの欄には触らない", () => {
-      const r = judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: { ...original, name: "このタブ" }, sharedDraft: shared("closed") });
+      const r = judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: { ...original, name: "このタブ" }, otherDrafts: [shared("closed")] });
       expect(r).toMatchObject({ kind: "different", continueWith: "local" });
       expect((r as { adoptShared?: boolean }).adoptShared).toBeUndefined();
     });

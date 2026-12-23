@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mcpBridge } from "../mcp/mcpBridge";
-import { adoptSharedDraft, clearDraft, clearTabDraft, draftOwner, loadDraft, loadTabDraft, sharedDraftIsMine } from "../utils/draftStorage";
+import { adoptOtherTabDraft, clearOtherTabDraft, clearTabDraft, listOtherTabDrafts, loadTabDraft, type OtherTabDraftSource } from "../utils/draftStorage";
 import { judgeLeftover, liveEditingSessionIds, type LeftoverJudgement, type LeftoverSession } from "../utils/editSessionHints";
 import { showToast } from "../utils/toast";
 import { reportFailure } from "../utils/failureToast";
@@ -62,6 +62,8 @@ export function useLeftoverDraft(opts: UseLeftoverDraftOptions): UseLeftoverDraf
   const draftId = opts.draftId ?? resourceId;
   const [leftover, setLeftover] = useState<LeftoverDifferent | null>(null);
   const optsRef = useRef(opts);
+  /** 最後の判断で見た、別のタブの下書きの場所 (judgement.adoptIndex で引く) */
+  const othersRef = useRef<OtherTabDraftSource[]>([]);
   useEffect(() => { optsRef.current = opts; });
 
   useEffect(() => {
@@ -84,14 +86,15 @@ export function useLeftoverDraft(opts: UseLeftoverDraftOptions): UseLeftoverDraf
             if (d == null || !o.normalize) return d;
             try { return o.normalize(structuredClone(d)); } catch { return d; }
           };
-          const shared = draftId ? sharedDraftOfOtherTab(draftKind, draftId, me, sessions) : null;
+          const others = draftId ? otherTabDraftsWithState(draftKind, draftId, me, sessions) : [];
+          othersRef.current = others.map((x) => x.source);
           const judgement = judgeLeftover({
             sessions: sessions.map((x) => (x.payload == null ? x : { ...x, payload: norm(x.payload) })),
             mySessionId: me,
             origin,
             original: o.getOriginal(),
             localDraft: draftId ? norm(loadTabDraft(draftKind, draftId, me)) : null,
-            sharedDraft: shared ? { ...shared, content: norm(shared.content) } : null,
+            otherDrafts: others.map((x) => ({ content: norm(x.content), owner: x.owner })),
             liveSessionIds: liveEditingSessionIds(),
           });
           if (judgement.kind === "different") { setLeftover(judgement); return; }
@@ -104,7 +107,8 @@ export function useLeftoverDraft(opts: UseLeftoverDraftOptions): UseLeftoverDraf
             }
             if (judgement.localDraftSame && !cancelled && draftId) {
               // 中身が原本と同じ下書きを捨てる (閉じた別のタブが書いた共有の欄なら、その欄。ほかはこのタブの下書きだけ)
-              if (judgement.adoptShared) clearDraft(draftKind, draftId);
+              const src = judgement.adoptShared && judgement.adoptIndex !== undefined ? othersRef.current[judgement.adoptIndex] : undefined;
+              if (src) clearOtherTabDraft(draftKind, draftId, src);
               else clearTabDraft(draftKind, draftId, me);
               await o.reset();
             }
@@ -138,7 +142,8 @@ export function useLeftoverDraft(opts: UseLeftoverDraftOptions): UseLeftoverDraf
       return;
     }
     // 閉じた別のタブが書いた共有の下書きで続ける: その欄を、このタブが引き継ぐ (編集を始めると読み込む)
-    if (cur?.adoptShared && draftId) adoptSharedDraft(draftKind, draftId, mcpBridge.getSessionId());
+    const src = cur?.adoptShared && cur.adoptIndex !== undefined ? othersRef.current[cur.adoptIndex] : undefined;
+    if (src && draftId) adoptOtherTabDraft(draftKind, draftId, mcpBridge.getSessionId(), src);
     await o.startEditing();
     // このブラウザの下書きとサーバの下書きの中身が違う: 黙って片方を選ばない。使った方と、残した方を知らせる
     // (サーバの下書きのセッションは閉じない。#1764 の条件)
@@ -159,7 +164,8 @@ export function useLeftoverDraft(opts: UseLeftoverDraftOptions): UseLeftoverDraf
     }
     // 別のタブで編集中の下書きかもしれないときは、このブラウザの下書きを消さない (自分のセッションだけを閉じる #1764 の指摘)
     if (cur?.keepLocalDraft || !draftId) return;
-    if (cur?.adoptShared) clearDraft(draftKind, draftId); // 閉じた別のタブの続き (利用者が捨てると選んだ)
+    const src = cur?.adoptShared && cur.adoptIndex !== undefined ? othersRef.current[cur.adoptIndex] : undefined;
+    if (src) clearOtherTabDraft(draftKind, draftId, src); // 閉じた別のタブの続き (利用者が捨てると選んだ)
     else clearTabDraft(draftKind, draftId, mcpBridge.getSessionId()); // このタブの下書きだけ (別のタブの編集中の欄は消さない)
     await o.reset();
   }, [leftover, draftKind, draftId]);
@@ -171,22 +177,22 @@ export function useLeftoverDraft(opts: UseLeftoverDraftOptions): UseLeftoverDraf
 }
 
 /**
- * 別のタブが書いた共有の下書き (無ければ null) と、書いたタブが今どうしているか (#1764)。
+ * 別のタブが書いた下書き (共有の欄・タブごとの欄) と、書いたタブが今どうしているか (#1764)。
  * 書いたタブ (参加者) が、この設計の Active なセッションに入っていて、つながっていれば editing (編集中かもしれない)。
  * つながっているかが一覧に無ければ unknown。入っていない・切れていれば closed (前回の続きとして扱ってよい)
  */
-export function sharedDraftOfOtherTab(kind: string, id: string, me: string, sessions: ReadonlyArray<LeftoverSession>): { content: unknown; owner: "editing" | "closed" | "unknown" } | null {
-  if (sharedDraftIsMine(kind, id, me)) return null;
-  const content = loadDraft<unknown>(kind, id);
-  if (content == null) return null;
-  const owner = draftOwner(kind, id);
+export function otherTabDraftsWithState(kind: string, id: string, me: string, sessions: ReadonlyArray<LeftoverSession>): Array<{ source: OtherTabDraftSource; content: unknown; owner: "editing" | "closed" | "unknown" }> {
+  return listOtherTabDrafts(kind, id, me).map((d) => ({ ...d, owner: tabState(d.source.tab, sessions) }));
+}
+
+function tabState(tab: string, sessions: ReadonlyArray<LeftoverSession>): "editing" | "closed" | "unknown" {
   let state: "editing" | "closed" | "unknown" = "closed";
   for (const s of sessions) {
-    if (s.state !== "Active" || !owner) continue;
-    const p = s.participants?.[owner] as { connected?: boolean } | undefined;
+    if (s.state !== "Active") continue;
+    const p = s.participants?.[tab] as { connected?: boolean } | undefined;
     if (!p) continue;
-    if (p.connected === true) return { content, owner: "editing" };
+    if (p.connected === true) return "editing";
     if (p.connected === undefined) state = "unknown";
   }
-  return { content, owner: state };
+  return state;
 }
