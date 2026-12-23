@@ -361,29 +361,7 @@ export function ConventionsCatalogView() {
         <ServerChangeBanner onReload={handleReset} onDismiss={dismissServerBanner} />
       )}
 
-      <EditModeToolbar
-        mode={mode}
-        onStartEditing={actions.startEditing}
-        onSave={() => { runReporting(handleSave, "規約カタログの保存"); }}
-        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
-        onForceReleaseClick={() => setShowForceReleaseDialog(true)}
-        saving={isSaving}
-        dirty={isDirty}
-        ownerLabel={lockedByOther?.ownerSessionId}
-      />
 
-      {/* #994: collab UX 整合 — Viewer attach / take-over / 新規 draft / 履歴 */}
-      <div className="d-flex justify-content-end" style={{ padding: "4px 8px" }}>
-        <EditSessionDropdown
-          resourceType="convention"
-          resourceId="singleton"
-          currentMode={mode}
-          currentSessionId={sessionId}
-          onStartEditing={() => { void actions.startEditing(); }}
-          onAttachAsView={attach}
-          onTakeOver={takeOver}
-        />
-      </div>
 
       {mode.kind === "force-released-pending" && (
         <ForcedOutChoiceDialog
@@ -442,14 +420,33 @@ export function ConventionsCatalogView() {
       )}
 
       <EditorHeader
-        title={
-          <span className="fw-semibold">
-            規約カタログ
-            {isDirty && (
-              <span className="list-item-draft-mark" title="未保存の下書きがあります">●</span>
-            )}
-          </span>
+        crumbOf="conventions-catalog"
+        editMode={
+          <>
+            <EditSessionDropdown
+              resourceType="convention"
+              resourceId="singleton"
+              currentMode={mode}
+              currentSessionId={sessionId}
+              onStartEditing={() => { void actions.startEditing(); }}
+              onAttachAsView={attach}
+              onTakeOver={takeOver}
+            />
+            <EditModeToolbar
+              inline
+              mode={mode}
+              onStartEditing={actions.startEditing}
+              onSave={() => { runReporting(handleSave, "規約カタログの保存"); }}
+              onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
+              onForceReleaseClick={() => setShowForceReleaseDialog(true)}
+              saving={isSaving}
+              dirty={isDirty}
+              ownerLabel={lockedByOther?.ownerSessionId}
+            />
+          </>
         }
+        // 画面の名前 (規約カタログ) はパンくずに出るので、ここは下書きの印だけ (#1765)
+        title={isDirty ? <span className="list-item-draft-mark" title="未保存の下書きがあります">●</span> : undefined}
         undoRedo={{ onUndo: undo, onRedo: redo, canUndo, canRedo, history, present: catalog, onJump: jumpTo }}
         saveReset={isReadonly ? undefined : { isDirty, isSaving, onSave: handleSave, onReset: () => setShowDiscardDialog(true) }}
       />

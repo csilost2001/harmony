@@ -1,7 +1,7 @@
 // Phase-3 (#1145): ProcessFlowEditor.tsx 中央キャンバス (ステップリスト) を抽出。
 // SortableContext + 各 SortableStepCard + StepInsertZone の組合せ。
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import type { ActionDefinition, Marker, ProcessFlow, Step, StepType } from "../../../types/v3";
 import type { ConventionsCatalog } from "../../../schemas/conventionsValidator";
@@ -24,24 +24,12 @@ import type { FlowContext } from "../diagram/flowStructure";
 import { OutlineEditor } from "./OutlineEditor";
 import { ALL_STEP_TYPES } from "./stepCardConstants";
 import type { OutlineLine } from "../../../utils/processFlowOutline";
+import type { FlowView } from "./flowViews";
+import { FlowCheckPanel, type FlowCheckTab } from "./FlowCheckPanel";
 
-type FlowView = "cards" | "story" | "outline" | "diagram" | "table";
-const VIEW_KEY = "harmony.processFlow.view";
-const VIEWS: Array<{ key: FlowView; label: string; icon: string; title: string }> = [
-  { key: "cards", label: "カード", icon: "bi-card-list", title: "ステップをカードで編集" },
-  { key: "story", label: "流れ", icon: "bi-signpost-split", title: "入れ子・条件・出口・変数を、言葉で読む (AI が作った処理を確かめる)" },
-  { key: "outline", label: "アウトライン", icon: "bi-text-left", title: "1 行 1 工程のテキストで書く (試作)" },
-  { key: "diagram", label: "図", icon: "bi-diagram-3", title: "分岐・繰り返し・トランザクションを図で見る" },
-  { key: "table", label: "表", icon: "bi-table", title: "処理記述表 (No / 処理 / 対象 / 条件) で見る" },
-];
-
-function readView(): FlowView {
-  try {
-    const v = localStorage.getItem(VIEW_KEY);
-    if (v === "cards" || v === "story" || v === "outline" || v === "diagram" || v === "table") return v;
-  } catch { /* storage 不可 */ }
-  return "cards";
-}
+/** 「表示: ○○」のうち、もとは「図で見る」の窓にあったもの (本文に FlowCheckPanel で出す) */
+const CHECK_TAB: Partial<Record<FlowView, FlowCheckTab>> = { flowchart: "flow", sequence: "sequence", decision: "decision", walk: "walk", eval: "eval" };
+const CHECK_VIEWS: readonly FlowView[] = ["flowchart", "sequence", "decision", "walk", "eval"];
 
 /** 入れ子のステップ ID から、それを含む最上位ステップの ID を返す */
 function topLevelStepId(steps: readonly Step[], id: string): string | null {
@@ -55,6 +43,9 @@ function topLevelStepId(steps: readonly Step[], id: string): string | null {
 }
 
 export interface CanvasPaneProps {
+  /** 「表示: ○○」で選んだ表示 (見出しの切り替え。ProcessFlowEditor が覚える #1765) */
+  view: FlowView;
+  onChangeView: (v: FlowView) => void;
   group: ProcessFlow | null;
   activeAction: ActionDefinition | null;
   tables: { id: string; physicalName: string; name: string; uniqueKeys?: string[][] }[];
@@ -139,17 +130,16 @@ export function CanvasPane({
   workspace,
   onAiRequest,
   onUndo,
+  view,
+  onChangeView,
 }: CanvasPaneProps) {
   const { wsId } = useWorkspacePath();
-  const [view, setView] = useState<FlowView>(readView);
+
   const [focusId, setFocusId] = useState<string | null>(null);
   // カード表示へ切り替えたあとにスクロールする先。先は ref に、合図 (何回目の依頼か) だけを状態に持つ (スクロールのあとで状態を戻す必要が無い)
   const scrollToRef = useRef<string | null>(null);
   const [scrollTick, setScrollTick] = useState(0);
-  const changeView = useCallback((v: FlowView) => {
-    setView(v);
-    try { localStorage.setItem(VIEW_KEY, v); } catch { /* storage 不可 */ }
-  }, []);
+  const changeView = onChangeView;
   const ctx: FlowContext = useMemo(() => ({
     tableName: (id: string) => tables.find((t) => t.id === id)?.name,
     screenName: (id: string) => screens.find((s) => s.id === id)?.name,
@@ -193,20 +183,25 @@ export function CanvasPane({
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [view, scrollTick, stepListRef]);
 
+  // 一度開いた表示 (いまのアクションで)。アクションを替えたら、選び直しになる (前と同じ)
+  const actionKey = activeAction?.id ?? "";
+  const [visited, setVisited] = useState<{ action: string; views: ReadonlySet<FlowView> }>(() => ({ action: actionKey, views: new Set([view]) }));
+  const current = visited.action === actionKey ? visited.views : new Set<FlowView>();
+  const opened = current.has(view) ? current : new Set<FlowView>([...current, view]);
+  useEffect(() => {
+    if (visited.action !== actionKey || !visited.views.has(view)) setVisited({ action: actionKey, views: opened });
+  }, [visited, actionKey, view, opened]);
+  /** 表示 1 つ分の入れ物。開いたことのある表示だけを描き、いまの表示でなければ隠す */
+  const pane = (v: FlowView, render: () => ReactNode) => (opened.has(v) ? (
+    <div key={`${actionKey}:${v}`} className={`pf-view-pane pf-view-pane--${v}`} hidden={v !== view} data-view-pane={v}>{render()}</div>
+  ) : null);
+
   return (
     <section className="process-flow-canvas-pane" aria-label="処理フローの工程" data-region="工程の一覧">
       <div className="process-flow-canvas-header">
         <div>
           <span className="process-flow-pane-kicker">Flow</span>
           <h2>{activeAction ? `${activeAction.name} の処理` : "処理フロー"}</h2>
-        </div>
-        <div className="pf-view-switch" role="tablist" aria-label="表示形式">
-          {VIEWS.map((v) => (
-            <button key={v.key} type="button" role="tab" aria-selected={view === v.key} className={view === v.key ? "active" : ""}
-              title={v.title} onClick={() => changeView(v.key)} data-testid={`pf-view-${v.key}`}>
-              <i className={`bi ${v.icon}`} /> {v.label}
-            </button>
-          ))}
         </div>
         {activeAction && (
           <div className="process-flow-canvas-metrics">
@@ -217,189 +212,199 @@ export function CanvasPane({
         )}
       </div>
       <div className="process-flow-content">
-        {activeAction && view === "outline" ? (
-          <OutlineEditor key={activeAction.id} steps={activeAction.steps} kinds={ALL_STEP_TYPES} readonly={isReadonly} onApply={onApplyOutline} refCandidates={refCandidates} />
-        ) : activeAction && view === "story" ? (
-          <Suspense fallback={<ViewLoading />}>
-          <ProcessFlowStory
-            key={activeAction.id}
-            action={activeAction}
-            reviewKey={`${wsId}:${group?.meta.id ?? "flow"}:${activeAction.id}`}
-            ctx={ctx}
-            selectedStepIds={highlighted}
-            onSelectStep={selectFromView}
-            onOpenStep={openInCards}
-            editable={!isReadonly}
-            onMutate={mutateActiveAction}
-            flowIds={flowIds}
-            tables={tables}
-            ambient={ambient}
-            externalSystems={Object.keys(group?.context?.catalogs?.externalSystems ?? {})}
-            onAskAi={onAiRequest}
-            onUndo={onUndo}
-            problems={validationErrors}
-          />
-          </Suspense>
-        ) : activeAction && view === "diagram" ? (
-          <ProcessFlowDiagram action={activeAction} ctx={ctx} selectedStepIds={highlighted} onSelectStep={selectFromView} onOpenStep={openInCards} />
-        ) : activeAction && view === "table" ? (
-          <ProcessFlowTable action={activeAction} ctx={ctx} selectedStepIds={highlighted} onSelectStep={selectFromView} onOpenStep={openInCards} />
-        ) : activeAction ? (
-          <div className="step-editor">
-            {activeAction.steps.length === 0 ? (
-              <EmptyFlowDropZone disabled={isReadonly}>
-                <i className="bi bi-plus-circle" />
-                <strong>ステップがありません</strong>
-                <span>
-                  {isReadonly
-                    ? "編集開始後にステップを追加できます。"
-                    : "左のブロックをドラッグするか、ブロックをクリックして追加してください。"}
-                </span>
-                <StepInsertZone
-                  index={0}
-                  onClick={() => handleAddStep("other")}
-                  onPaste={clipboard && !isReadonly ? () => handlePaste(0) : undefined}
-                  dragVisible={isDraggingToolbarStep}
-                  disabled={isReadonly}
-                />
-              </EmptyFlowDropZone>
-            ) : (
-              <SortableContext
-                items={activeAction.steps.map((s) => s.id)}
-                strategy={verticalListSortingStrategy}
-              >
-                <div
-                  className={`step-list${isDraggingToolbarStep ? " drag-inserting" : ""}`}
-                  ref={stepListRef}
-                >
-                  {activeAction.steps.map((step, index) => {
-                    const stepMarkers = (group?.authoring?.markers ?? []).filter(
-                      (m) => !m.resolvedAt && m.anchor?.stepId === step.id,
-                    );
-                    const markerCount = stepMarkers.length;
-                    const markerTooltip =
-                      markerCount > 0
-                        ? `AI 依頼マーカー ${markerCount} 件:\n${stepMarkers
-                            .map((m) => `- [${m.kind}] ${m.body.slice(0, 60)}`)
-                            .join("\n")}`
-                        : undefined;
-                    const markerKinds =
-                      markerCount > 0
-                        ? {
-                            todo: stepMarkers.filter((m) => m.kind === "todo").length,
-                            question: stepMarkers.filter((m) => m.kind === "question").length,
-                            attention: stepMarkers.filter((m) => m.kind === "attention").length,
-                            chat: stepMarkers.filter((m) => m.kind === "chat").length,
-                            // 検査の警告マーカーは新しく書かれない。古い原本に残るものの移行用の件数 (消すのは次の整理)
-                            validator: stepMarkers.filter((m) => m.kind === "validator").length,
-                          }
-                        : undefined;
-                    return (
-                      <div key={step.id}>
-                        <StepInsertZone
-                          index={index}
-                          onClick={() => handleAddStep("other", index)}
-                          onPaste={
-                            clipboard && !isReadonly ? () => handlePaste(index) : undefined
-                          }
-                          dragVisible={isDraggingToolbarStep}
-                          disabled={isReadonly}
-                        />
-                        <SortableStepCard
-                          step={step}
-                          index={index}
-                          label={getStepLabel(index)}
-                          allSteps={activeAction.steps}
-                          tables={tables}
-                          screens={screens}
-                          commonGroups={commonGroups}
-                          workspace={workspace}
-                          onChange={(changes) => handleStepChange(step.id, changes)}
-                          onCommit={commitGroup}
-                          onMoveUp={
-                            index > 0 ? () => handleMoveStep(index, index - 1) : undefined
-                          }
-                          onMoveDown={
-                            index < activeAction.steps.length - 1
-                              ? () => handleMoveStep(index, index + 1)
-                              : undefined
-                          }
-                          onDelete={() => handleDeleteStep(step.id)}
-                          onDuplicate={() => handleDuplicateStep(step.id)}
-                          onAddSubStep={(kind) => handleAddSubStep(step.id, kind)}
-                          onContextMenu={(e) => {
-                            e.preventDefault();
-                            if (isReadonly) return;
-                            setSelectedIds(new Set([step.id]));
-                            lastSelectedIdRef.current = step.id;
-                            onContextMenu(step.id, e.clientX, e.clientY);
-                          }}
-                          onNavigateCommon={onNavigateCommon}
-                          defaultExpanded={newStepIds.has(step.id)}
-                          selected={selectedIds.has(step.id)}
-                          onHeaderClick={(e) => handleStepClick(step.id, e)}
-                          onIndent={index > 0 ? () => handleIndentStep(step.id) : undefined}
-                          onOutdentSubStep={(subId) =>
-                            handleOutdentSubStep(step.id, subId)
-                          }
-                          validationErrors={validationErrors}
-                          onAddMarker={(body, kind = "todo") => {
-                            updateGroupWithDraft((g) => {
-                              const m: Marker = {
-                                id: generateUUID() as Marker["id"],
-                                kind,
-                                body,
-                                anchor: { stepId: step.id },
-                                author: "human",
-                                createdAt: new Date().toISOString() as Marker["createdAt"],
-                              };
-                              g.authoring = {
-                                ...(g.authoring ?? {}),
-                                markers: [...(g.authoring?.markers ?? []), m],
-                              };
-                            });
-                          }}
-                          markerCount={markerCount}
-                          markerTooltip={markerTooltip}
-                          markerKinds={markerKinds}
-                          conventions={conventions}
-                          group={group}
-                          editLevel={editLevel}
-                          readOnly={isReadonly}
-                          onAskAi={() => {
-                            const label = `S${index + 1}: ${step.description ?? step.kind ?? step.id}`;
-                            aiChips.addStepChip(String(step.id), label, step);
-                            aiPanelRef.current?.scrollIntoView({
-                              behavior: "smooth",
-                              block: "nearest",
-                            });
-                          }}
-                        />
-                      </div>
-                    );
-                  })}
-                  <StepInsertZone
-                    index={activeAction.steps.length}
-                    onClick={() => handleAddStep("other")}
-                    onPaste={
-                      clipboard && !isReadonly
-                        ? () => handlePaste(activeAction.steps.length)
-                        : undefined
-                    }
-                    dragVisible={isDraggingToolbarStep}
-                    disabled={isReadonly}
-                  />
-                </div>
-              </SortableContext>
-            )}
-          </div>
-        ) : (
+        {!activeAction ? (
           <div className="step-empty process-flow-empty-drop">
             <i className="bi bi-lightning" />
             <strong>アクションがありません</strong>
-            <span>{isReadonly ? "「編集開始」を押すと、上部の + ボタンからアクションを追加できます。" : "上部の + ボタンからアクションを追加してください。"}</span>
+            <span>{isReadonly ? "「編集開始」を押すと、上の「アクションを追加」から追加できます。" : "上の「アクションを追加」から追加してください。"}</span>
           </div>
-        )}
+        ) : (<>
+          {/* 一度開いた表示は、隠して残す (表示を切り替えて戻ったとき、選んでいた工程・畳み・机上演習や式の入れかけ・打ちかけの欄が失われない #1765) */}
+          {pane("cards", () => (
+            <div className="step-editor">
+              {activeAction.steps.length === 0 ? (
+                <EmptyFlowDropZone disabled={isReadonly}>
+                  <i className="bi bi-plus-circle" />
+                  <strong>ステップがありません</strong>
+                  <span>
+                    {isReadonly
+                      ? "編集開始後にステップを追加できます。"
+                      : "左のブロックをドラッグするか、ブロックをクリックして追加してください。"}
+                  </span>
+                  <StepInsertZone
+                    index={0}
+                    onClick={() => handleAddStep("other")}
+                    onPaste={clipboard && !isReadonly ? () => handlePaste(0) : undefined}
+                    dragVisible={isDraggingToolbarStep}
+                    disabled={isReadonly}
+                  />
+                </EmptyFlowDropZone>
+              ) : (
+                <SortableContext
+                  items={activeAction.steps.map((s) => s.id)}
+                  strategy={verticalListSortingStrategy}
+                >
+                  <div
+                    className={`step-list${isDraggingToolbarStep ? " drag-inserting" : ""}`}
+                    ref={stepListRef}
+                  >
+                    {activeAction.steps.map((step, index) => {
+                      const stepMarkers = (group?.authoring?.markers ?? []).filter(
+                        (m) => !m.resolvedAt && m.anchor?.stepId === step.id,
+                      );
+                      const markerCount = stepMarkers.length;
+                      const markerTooltip =
+                        markerCount > 0
+                          ? `AI 依頼マーカー ${markerCount} 件:\n${stepMarkers
+                              .map((m) => `- [${m.kind}] ${m.body.slice(0, 60)}`)
+                              .join("\n")}`
+                          : undefined;
+                      const markerKinds =
+                        markerCount > 0
+                          ? {
+                              todo: stepMarkers.filter((m) => m.kind === "todo").length,
+                              question: stepMarkers.filter((m) => m.kind === "question").length,
+                              attention: stepMarkers.filter((m) => m.kind === "attention").length,
+                              chat: stepMarkers.filter((m) => m.kind === "chat").length,
+                              // 検査の警告マーカーは新しく書かれない。古い原本に残るものの移行用の件数 (消すのは次の整理)
+                              validator: stepMarkers.filter((m) => m.kind === "validator").length,
+                            }
+                          : undefined;
+                      return (
+                        <div key={step.id}>
+                          <StepInsertZone
+                            index={index}
+                            onClick={() => handleAddStep("other", index)}
+                            onPaste={
+                              clipboard && !isReadonly ? () => handlePaste(index) : undefined
+                            }
+                            dragVisible={isDraggingToolbarStep}
+                            disabled={isReadonly}
+                          />
+                          <SortableStepCard
+                            step={step}
+                            index={index}
+                            label={getStepLabel(index)}
+                            allSteps={activeAction.steps}
+                            tables={tables}
+                            screens={screens}
+                            commonGroups={commonGroups}
+                            workspace={workspace}
+                            onChange={(changes) => handleStepChange(step.id, changes)}
+                            onCommit={commitGroup}
+                            onMoveUp={
+                              index > 0 ? () => handleMoveStep(index, index - 1) : undefined
+                            }
+                            onMoveDown={
+                              index < activeAction.steps.length - 1
+                                ? () => handleMoveStep(index, index + 1)
+                                : undefined
+                            }
+                            onDelete={() => handleDeleteStep(step.id)}
+                            onDuplicate={() => handleDuplicateStep(step.id)}
+                            onAddSubStep={(kind) => handleAddSubStep(step.id, kind)}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              if (isReadonly) return;
+                              setSelectedIds(new Set([step.id]));
+                              lastSelectedIdRef.current = step.id;
+                              onContextMenu(step.id, e.clientX, e.clientY);
+                            }}
+                            onNavigateCommon={onNavigateCommon}
+                            defaultExpanded={newStepIds.has(step.id)}
+                            selected={selectedIds.has(step.id)}
+                            onHeaderClick={(e) => handleStepClick(step.id, e)}
+                            onIndent={index > 0 ? () => handleIndentStep(step.id) : undefined}
+                            onOutdentSubStep={(subId) =>
+                              handleOutdentSubStep(step.id, subId)
+                            }
+                            validationErrors={validationErrors}
+                            onAddMarker={(body, kind = "todo") => {
+                              updateGroupWithDraft((g) => {
+                                const m: Marker = {
+                                  id: generateUUID() as Marker["id"],
+                                  kind,
+                                  body,
+                                  anchor: { stepId: step.id },
+                                  author: "human",
+                                  createdAt: new Date().toISOString() as Marker["createdAt"],
+                                };
+                                g.authoring = {
+                                  ...(g.authoring ?? {}),
+                                  markers: [...(g.authoring?.markers ?? []), m],
+                                };
+                              });
+                            }}
+                            markerCount={markerCount}
+                            markerTooltip={markerTooltip}
+                            markerKinds={markerKinds}
+                            conventions={conventions}
+                            group={group}
+                            editLevel={editLevel}
+                            readOnly={isReadonly}
+                            onAskAi={() => {
+                              const label = `S${index + 1}: ${step.description ?? step.kind ?? step.id}`;
+                              aiChips.addStepChip(String(step.id), label, step);
+                              aiPanelRef.current?.scrollIntoView({
+                                behavior: "smooth",
+                                block: "nearest",
+                              });
+                            }}
+                          />
+                        </div>
+                      );
+                    })}
+                    <StepInsertZone
+                      index={activeAction.steps.length}
+                      onClick={() => handleAddStep("other")}
+                      onPaste={
+                        clipboard && !isReadonly
+                          ? () => handlePaste(activeAction.steps.length)
+                          : undefined
+                      }
+                      dragVisible={isDraggingToolbarStep}
+                      disabled={isReadonly}
+                    />
+                  </div>
+                </SortableContext>
+              )}
+            </div>
+          ))}
+          {pane("outline", () => (
+            <OutlineEditor steps={activeAction.steps} kinds={ALL_STEP_TYPES} readonly={isReadonly} onApply={onApplyOutline} refCandidates={refCandidates} />
+          ))}
+          {pane("story", () => (
+            <Suspense fallback={<ViewLoading />}>
+            <ProcessFlowStory
+              action={activeAction}
+              reviewKey={`${wsId}:${group?.meta.id ?? "flow"}:${activeAction.id}`}
+              ctx={ctx}
+              selectedStepIds={highlighted}
+              onSelectStep={selectFromView}
+              onOpenStep={openInCards}
+              editable={!isReadonly}
+              onMutate={mutateActiveAction}
+              flowIds={flowIds}
+              tables={tables}
+              ambient={ambient}
+              externalSystems={Object.keys(group?.context?.catalogs?.externalSystems ?? {})}
+              onAskAi={onAiRequest}
+              onUndo={onUndo}
+              problems={validationErrors}
+            />
+            </Suspense>
+          ))}
+          {pane("diagram", () => (
+            <ProcessFlowDiagram action={activeAction} ctx={ctx} selectedStepIds={highlighted} onSelectStep={selectFromView} onOpenStep={openInCards} />
+          ))}
+          {pane("table", () => (
+            <ProcessFlowTable action={activeAction} ctx={ctx} selectedStepIds={highlighted} onSelectStep={selectFromView} onOpenStep={openInCards} />
+          ))}
+          {CHECK_VIEWS.map((v) => pane(v, () => (
+            <FlowCheckPanel flowName={group?.meta?.name ?? ""} tab={CHECK_TAB[v]!}
+              action={activeAction as unknown as Parameters<typeof FlowCheckPanel>[0]["action"]} tables={tables} screens={screens} />
+          )))}
+        </>)}
       </div>
     </section>
   );

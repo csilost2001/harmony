@@ -16,6 +16,7 @@ import {
 import { buildProject, buildProcessFlow } from "./__fixtures__/builders";
 import type { HarmonyEntities, Timestamp } from "../src/types/v3";
 import { saveAndWait } from "./helpers/saveAndWait";
+import { clickAddAction } from "./helpers/processFlowHeader";
 
 const PROCESS_FLOW_ID = "test-ag-0001-4000-8000-000000000001";
 const FIXED_TS = "2026-05-08T00:00:00.000Z" as unknown as Timestamp;
@@ -82,7 +83,7 @@ async function setupProcessFlowEditor(page: Page) {
 }
 
 async function addAction(page: Page, name: string) {
-  await page.locator(".process-flow-tab-add").click();
+  await clickAddAction(page); // 見出しのアクションの一覧から (#1765 で追従)
   await page.locator(".process-flow-modal input.form-control").first().fill(name);
   await page.locator(".process-flow-modal button.btn-primary").click();
   await expect(page.locator(".process-flow-modal")).not.toBeVisible();

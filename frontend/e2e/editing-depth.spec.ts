@@ -4,6 +4,7 @@
  */
 import { test, expect } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
+import { switchFlowView } from "./helpers/processFlowHeader";
 
 test.describe.configure({ mode: "serial" });
 
@@ -48,13 +49,12 @@ test.describe("編集体験の深掘り", () => {
     await page.getByTestId("steps-expand-all").click();
     await page.getByTestId("steps-expand-attention").click();
 
-    await page.getByTestId("flow-diagram-open").click();
-    await expect(page.getByTestId("flow-diagram-dialog")).toBeVisible({ timeout: 20000 });
-    await page.getByTestId("fdd-tab-decision").click();
-    await expect(page.getByTestId("fdd-decision")).toBeVisible();
-    await page.getByTestId("fdd-tab-walk").click();
+    // もとの「図で見る」の窓の判定表・机上演習・式を試すは、見出しの「表示: ○○」から本文に出す (#1765 で追従)
+    await switchFlowView(page, "decision");
+    await expect(page.getByTestId("fdd-decision")).toBeVisible({ timeout: 20000 });
+    await switchFlowView(page, "walk");
     await expect(page.getByTestId("fdd-walk")).toBeVisible();
-    await page.getByTestId("fdd-tab-eval").click();
+    await switchFlowView(page, "eval");
     await expect(page.getByTestId("fdd-eval")).toBeVisible();
   });
 

@@ -9,6 +9,7 @@ import { DbOperationsTab } from "./DbOperationsTab";
 import { ResponseTypesTab } from "./ResponseTypesTab";
 import { useEditSession } from "../../hooks/useEditSession";
 import { EditModeToolbar } from "../editing/EditModeToolbar";
+import { EditorHeader } from "../common/EditorHeader";
 import { EditSessionDropdown } from "../editing/EditSessionDropdown";
 import {
   DiscardConfirmDialog,
@@ -294,44 +295,41 @@ export function ExtensionsPanel() {
         />
       )}
 
-      <EditModeToolbar
-        mode={mode}
-        onStartEditing={() => { void actions.startEditing(); }}
-        onSave={() => {/* extensions save is per-tab */}}
-        onDiscardClick={() => setShowDiscardDialog(true)}
-        onForceReleaseClick={() => setShowForceReleaseDialog(true)}
-        saving={saving}
-        ownerLabel={lockedByOther?.ownerSessionId}
+      {/* 頁の見出し: パンくず・説明・再読み込みと、編集の状態 (1 行 #1765) */}
+      <EditorHeader
+        crumbOf="extensions"
+        title={<span className="extensions-description">data/extensions のステップ型・フィールド型・トリガー・DB 操作・レスポンス型を管理します。</span>}
+        extraRight={
+          <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => void load(true, { rebase: true })} disabled={loading || saving}>
+            <i className="bi bi-arrow-clockwise me-1" />
+            再読み込み
+          </button>
+        }
+        editMode={
+          <>
+            {/* #994: collab UX 整合 — Viewer attach / take-over / 新規 draft / 履歴 */}
+            <EditSessionDropdown
+              resourceType="extension"
+              resourceId={active}
+              currentMode={mode}
+              currentSessionId={sessionId}
+              onStartEditing={() => { void actions.startEditing(); }}
+              onAttachAsView={attach}
+              onTakeOver={takeOver}
+            />
+            <EditModeToolbar
+              inline
+              mode={mode}
+              onStartEditing={() => { void actions.startEditing(); }}
+              onSave={() => {/* extensions save is per-tab */}}
+              onDiscardClick={() => setShowDiscardDialog(true)}
+              onForceReleaseClick={() => setShowForceReleaseDialog(true)}
+              saving={saving}
+              ownerLabel={lockedByOther?.ownerSessionId}
+            />
+          </>
+        }
       />
-
-      {/* #994: collab UX 整合 — Viewer attach / take-over / 新規 draft / 履歴 */}
-      <div className="extensions-session-row">
-        <EditSessionDropdown
-          resourceType="extension"
-          resourceId={active}
-          currentMode={mode}
-          currentSessionId={sessionId}
-          onStartEditing={() => { void actions.startEditing(); }}
-          onAttachAsView={attach}
-          onTakeOver={takeOver}
-        />
-      </div>
-
-      <div className="extensions-header">
-        <div>
-          <h1 className="extensions-title">
-            <i className="bi bi-puzzle" aria-hidden="true" />
-            拡張管理
-          </h1>
-          <div className="extensions-description">
-            data/extensions のステップ型・フィールド型・トリガー・DB 操作・レスポンス型を管理します。
-          </div>
-        </div>
-        <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => void load(true, { rebase: true })} disabled={loading || saving}>
-          <i className="bi bi-arrow-clockwise me-1" />
-          再読み込み
-        </button>
-      </div>
 
       {message ? <div className="alert alert-info py-2">{message}</div> : null}
       {summary.errors.length > 0 ? (

@@ -16,6 +16,11 @@ interface Props {
   /** 未保存の変更があるか。false のあいだは「保存」を押せない (省略時は常に押せる) */
   dirty?: boolean;
   ownerLabel?: string;
+  /**
+   * 頁の見出しの右に、ほかのボタンと 1 行で並べる (独立の帯にしない #1765)。帯の背景・下線を付けず、
+   * 「← 押すと…」の案内は、幅に余裕があるときだけ出す (編集開始のボタンの名前の補足 (title) には、いつも出る)
+   */
+  inline?: boolean;
 }
 
 export function EditModeToolbar({
@@ -27,12 +32,14 @@ export function EditModeToolbar({
   saving = false,
   dirty,
   ownerLabel,
+  inline = false,
 }: Props) {
+  const cls = (state: string) => `edit-mode-toolbar edit-mode-toolbar--${state}${inline ? " edit-mode-toolbar--inline" : ""}`;
   const status = useSaveStatus();
   const connected = useBridgeConnected();
   if (mode.kind === "readonly") {
     return (
-      <div className="edit-mode-toolbar edit-mode-toolbar--readonly">
+      <div className={cls("readonly")} data-testid="edit-mode-toolbar">
         <span className="edit-mode-state" data-testid="edit-mode-state">
           <i className="bi bi-eye" />
           閲覧中
@@ -41,6 +48,7 @@ export function EditModeToolbar({
           type="button"
           className="edit-mode-btn edit-mode-btn-primary"
           onClick={onStartEditing}
+          title="編集を始める (押すと、入力や追加ができるようになります)"
           data-testid="edit-mode-start"
         >
           <i className="bi bi-pencil me-1" />
@@ -53,7 +61,7 @@ export function EditModeToolbar({
 
   if (mode.kind === "editing") {
     return (
-      <div className="edit-mode-toolbar edit-mode-toolbar--editing">
+      <div className={cls("editing")} data-testid="edit-mode-toolbar">
         <span className="edit-mode-state edit-mode-state--editing" data-testid="edit-mode-state">
           <i className="bi bi-pencil-square" />
           編集中
@@ -114,7 +122,7 @@ export function EditModeToolbar({
   if (mode.kind === "locked-by-other") {
     const label = friendlyLabel(ownerLabel ?? mode.ownerSessionId);
     return (
-      <div className="edit-mode-toolbar edit-mode-toolbar--locked">
+      <div className={cls("locked")} data-testid="edit-mode-toolbar">
         <span className="edit-mode-lock-info" data-testid="edit-mode-lock-info">
           <i className="bi bi-lock-fill me-1" />
           {label} が編集中
@@ -134,7 +142,7 @@ export function EditModeToolbar({
 
   if (mode.kind === "force-released-pending") {
     return (
-      <div className="edit-mode-toolbar edit-mode-toolbar--force-released">
+      <div className={cls("force-released")} data-testid="edit-mode-toolbar">
         <span className="edit-mode-alert" data-testid="edit-mode-forced-out-notice">
           <i className="bi bi-exclamation-triangle-fill me-1" />
           編集権限が解除されました
@@ -145,7 +153,7 @@ export function EditModeToolbar({
 
   if (mode.kind === "after-force-unlock") {
     return (
-      <div className="edit-mode-toolbar edit-mode-toolbar--after-force-unlock">
+      <div className={cls("after-force-unlock")} data-testid="edit-mode-toolbar">
         <span className="edit-mode-alert" data-testid="edit-mode-after-force-unlock-notice">
           <i className="bi bi-unlock-fill me-1" />
           強制解除完了 — 引継ぎを選択してください

@@ -8,6 +8,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
+import { switchFlowView } from "./helpers/processFlowHeader";
 
 const KEY = `perf-pf-story-${Date.now()}`;
 let ws: OpenedWorkspace;
@@ -48,14 +49,14 @@ test.describe("流れ: 大きな処理の速さ (回帰に含めない)", () => 
   test("流れを開く・編集する・判定表を開くまでの時間", async ({ page }) => {
     test.setTimeout(120000);
     await ws.gotoActive(page, "/process-flow/edit/order-confirm");
-    await page.locator('[data-testid="pf-view-story"]:visible').waitFor({ timeout: 30000 });
+    await page.getByTestId("pf-view-menu").waitFor({ timeout: 30000 });
     // 画面の固まり (50ms 以上の処理) を記録する
     await page.evaluate(() => {
       (window as unknown as { __long: number[] }).__long = [];
       new PerformanceObserver((l) => { for (const e of l.getEntries()) (window as unknown as { __long: number[] }).__long.push(e.duration); }).observe({ entryTypes: ["longtask"] });
     });
     const t0 = Date.now();
-    await page.locator('[data-testid="pf-view-story"]:visible').click();
+    await switchFlowView(page, "story"); // 表示は見出しの「表示: ○○」から (#1765 で追従)
     await expect(page.getByTestId("process-flow-story")).toBeVisible({ timeout: 30000 });
     await expect(page.getByTestId("pfs-section").first()).toBeVisible();
     const openMs = Date.now() - t0;

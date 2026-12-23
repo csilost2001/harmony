@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import type { ReactNode } from "react";
 import { EditorHeader } from "../common/EditorHeader";
 import { isImeComposing } from "../../utils/imeKeys";
 
@@ -30,6 +31,8 @@ interface Props {
   onToggleMarkerPanel?: () => void;
   /** マーカーパネルが開いているか */
   markerPanelOpen?: boolean;
+  /** 閲覧中 / 編集開始・保存などと、編集の切り替え (頁の見出しの右の端に置く #1765) */
+  editMode?: ReactNode;
 }
 
 export function FlowSubToolbar({
@@ -39,7 +42,7 @@ export function FlowSubToolbar({
   onZoomChange, onFitView,
   onUndo, onRedo, canUndo, canRedo,
   isDirty, isSaving, onSave, onReset,
-  onToggleMarkerPanel, markerPanelOpen,
+  onToggleMarkerPanel, markerPanelOpen, editMode,
 }: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(projectName);
@@ -87,6 +90,8 @@ export function FlowSubToolbar({
   return (
     <EditorHeader
       variant="light"
+      crumbOf="screen-flow"
+      editMode={editMode}
       title={
         editing ? (
           <input

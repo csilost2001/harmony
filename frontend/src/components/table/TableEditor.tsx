@@ -266,17 +266,6 @@ export function TableEditor() {
         <ServerChangeBanner onReload={handleReset} onDismiss={dismissServerBanner} />
       )}
 
-      <EditModeToolbar
-        mode={mode}
-        onStartEditing={actions.startEditing}
-        onSave={handleSave}
-        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
-        onForceReleaseClick={() => setShowForceReleaseDialog(true)}
-        saving={isSaving}
-        dirty={isDirty}
-        ownerLabel={lockedByOther?.ownerSessionId}
-      />
-
       {mode.kind === "force-released-pending" && (
         <ForcedOutChoiceDialog
           previousDraftExists={mode.previousDraftExists}
@@ -327,7 +316,7 @@ export function TableEditor() {
 
       <EditorHeader
         variant="dark"
-        backLink={{ label: "テーブル一覧", onClick: () => navigate(wsPath("/table/list")) }}
+        crumbOf="table"
         title={
           editingMeta && !isReadonly ? (
             <TableMetaEditor
@@ -353,6 +342,36 @@ export function TableEditor() {
         }
         undoRedo={{ onUndo: undo, onRedo: redo, canUndo, canRedo, history, present: table, onJump: jumpTo }}
         extraRight={
+          tableId ? <ReferencesButton className="editor-header-undo-btn editor-header-text-btn" entityType="table" id={tableId} name={table.physicalName || table.name || ""} /> : undefined
+        }
+        more={[
+          {
+            // #1298 I-6 (RFC #1284): id rename refactor
+            key: "rename-id", testId: "rename-entity-open-btn-table", label: "ID を変更 (参照している設計もまとめて書き換え)…", icon: "bi-tag",
+            disabled: isReadonly || isDirty,
+            disabledReason: isReadonly ? "編集モードに切り替えてから ID を変更できます" : "未保存の変更があります。保存または破棄してから ID を変更してください",
+            onClick: () => setShowRenameDialog(true),
+          },
+          { key: "sep-copy", separator: true },
+          {
+            key: "copy-markdown", label: "Markdown をコピー", icon: "bi-clipboard",
+            onClick: () => {
+              const md = generateTableMarkdown(table);
+              navigator.clipboard.writeText(md)
+                .then(() => showToast("Markdown をコピーしました"))
+                .catch(() => showToast("コピーできませんでした (ブラウザが許可していません)", "error"));
+            },
+          },
+          {
+            key: "copy-columns-tsv", testId: "copy-columns-tsv", label: "カラムを Excel 用の表 (タブ区切り) としてコピー", icon: "bi-file-earmark-spreadsheet",
+            onClick: () => {
+              navigator.clipboard.writeText(columnsToTsv(table.columns))
+                .then(() => showToast("Excel 用の表 (タブ区切り) をコピーしました"))
+                .catch(() => showToast("コピーできませんでした (ブラウザが許可していません)", "error"));
+            },
+          },
+        ]}
+        editMode={
           <>
             <EditSessionDropdown
               resourceType="table"
@@ -364,49 +383,17 @@ export function TableEditor() {
               onAttachAsView={attach}
               onTakeOver={takeOver}
             />
-            {tableId && <ReferencesButton className="editor-header-undo-btn editor-header-text-btn" entityType="table" id={tableId} name={table.physicalName || table.name || ""} />}
-            {/* #1298 I-6 (RFC #1284): id rename refactor */}
-            <button
-              className="editor-header-undo-btn editor-header-text-btn"
-              onClick={() => setShowRenameDialog(true)}
-              disabled={isReadonly || isDirty}
-              title={
-                isReadonly
-                  ? "編集モードに切り替えてから ID を変更できます"
-                  : isDirty
-                  ? "未保存の変更があります。保存または破棄してから ID を変更してください"
-                  : "ID を変更 (参照している設計もまとめて書き換えます)"
-              }
-              data-testid="rename-entity-open-btn-table"
-            >
-              <i className="bi bi-tag" /> ID 変更
-            </button>
-            <button
-              className="editor-header-undo-btn editor-header-text-btn"
-              onClick={() => {
-                const md = generateTableMarkdown(table);
-                navigator.clipboard.writeText(md)
-                  .then(() => showToast("Markdown をコピーしました"))
-                  .catch(() => showToast("コピーできませんでした (ブラウザが許可していません)", "error"));
-              }}
-              title="Markdown をコピー"
-              aria-label="Markdown をコピー"
-            >
-              <i className="bi bi-clipboard" /> Markdown
-            </button>
-            <button
-              className="editor-header-undo-btn editor-header-text-btn"
-              onClick={() => {
-                navigator.clipboard.writeText(columnsToTsv(table.columns))
-                  .then(() => showToast("Excel 用の表 (タブ区切り) をコピーしました"))
-                  .catch(() => showToast("コピーできませんでした (ブラウザが許可していません)", "error"));
-              }}
-              title="カラムを Excel 用の表 (タブ区切り) としてコピー"
-              aria-label="カラムを Excel 用の表としてコピー"
-              data-testid="copy-columns-tsv"
-            >
-              <i className="bi bi-file-earmark-spreadsheet" /> Excel 用の表
-            </button>
+            <EditModeToolbar
+              inline
+              mode={mode}
+              onStartEditing={actions.startEditing}
+              onSave={handleSave}
+              onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
+              onForceReleaseClick={() => setShowForceReleaseDialog(true)}
+              saving={isSaving}
+              dirty={isDirty}
+              ownerLabel={lockedByOther?.ownerSessionId}
+            />
           </>
         }
         saveReset={isReadonly ? undefined : { isDirty, isSaving, onSave: handleSave, onReset: () => setShowDiscardDialog(true) }}

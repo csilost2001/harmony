@@ -22,6 +22,8 @@ export interface ContextMenuItem {
   onClick?: () => void;
   /** 破壊的操作 (削除系) の視覚強調。true で danger スタイル */
   danger?: boolean;
+  /** data-testid (省略時は list-context-menu-item-<key>)。見出しのボタンを「… その他」へ移したとき、前の名前を残すため (#1765) */
+  testId?: string;
 }
 
 interface Props {
@@ -133,7 +135,7 @@ export function ListContextMenu({ items, x, y, onClose }: Props): ReactElement {
             type="button"
             data-menu-item
             data-menu-idx={idx}
-            data-testid={`list-context-menu-item-${item.key}`}
+            data-testid={item.testId ?? `list-context-menu-item-${item.key}`}
             role="menuitem"
             className={`list-context-menu-item${item.disabled ? " disabled" : ""}${item.danger ? " danger" : ""}`}
             disabled={item.disabled}

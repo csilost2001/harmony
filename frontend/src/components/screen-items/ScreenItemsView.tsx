@@ -957,16 +957,6 @@ export function ScreenItemsView() {
         <ServerChangeBanner onReload={handleReset} onDismiss={dismissServerBanner} />
       )}
 
-      <EditModeToolbar
-        mode={mode}
-        onStartEditing={actions.startEditing}
-        onSave={() => { runReporting(handleSave, "画面項目の保存"); }}
-        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
-        onForceReleaseClick={() => setShowForceReleaseDialog(true)}
-        saving={isSaving}
-        dirty={isDirty}
-        ownerLabel={lockedByOther?.ownerSessionId}
-      />
 
       {mode.kind === "force-released-pending" && (
         <ForcedOutChoiceDialog
@@ -1002,36 +992,9 @@ export function ScreenItemsView() {
       )}
 
       <EditorHeader
-        title={
-          <span className="fw-semibold">
-            <i className="bi bi-ui-checks-grid me-1" />
-            {selectedScreenName ? `${selectedScreenName} — 項目定義` : "画面項目定義"}
-          </span>
-        }
-        undoRedo={{ onUndo: undo, onRedo: redo, canUndo, canRedo }}
-        extraRight={
+        crumbOf="screen-items"
+        editMode={
           <>
-            {screenId && <ReferencesButton entityType="screen" id={screenId} name={selectedScreenName ?? ""} className="btn btn-sm btn-outline-secondary me-2" />}
-            {/* #1330: Screen rename refactor を ScreenItemsView 起点でも起動可能にする */}
-            {screenId && (
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-secondary me-2"
-                onClick={() => setShowRenameDialog(true)}
-                disabled={isReadonly || isDirty}
-                title={
-                  isReadonly
-                    ? "編集モードに切り替えてから ID を変更できます"
-                    : isDirty
-                    ? "未保存の変更があります。保存または破棄してから ID を変更してください"
-                    : "この画面の ID を変更します (参照を一括更新)"
-                }
-                data-testid="screen-items-rename-open-btn"
-              >
-                <i className="bi bi-pencil-square me-1" />
-                ID 変更
-              </button>
-            )}
             <EditSessionDropdown
               resourceType="screen-item"
               resourceId={screenId ?? ""}
@@ -1042,8 +1005,37 @@ export function ScreenItemsView() {
               onAttachAsView={attach}
               onTakeOver={takeOver}
             />
+            <EditModeToolbar
+              inline
+              mode={mode}
+              onStartEditing={actions.startEditing}
+              onSave={() => { runReporting(handleSave, "画面項目の保存"); }}
+              onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
+              onForceReleaseClick={() => setShowForceReleaseDialog(true)}
+              saving={isSaving}
+              dirty={isDirty}
+              ownerLabel={lockedByOther?.ownerSessionId}
+            />
           </>
         }
+        title={
+          <span className="fw-semibold">
+            {selectedScreenName ? `${selectedScreenName} — 項目定義` : "画面項目定義"}
+          </span>
+        }
+        undoRedo={{ onUndo: undo, onRedo: redo, canUndo, canRedo }}
+        extraRight={
+          <>
+            {screenId && <ReferencesButton entityType="screen" id={screenId} name={selectedScreenName ?? ""} className="btn btn-sm btn-outline-secondary" />}
+          </>
+        }
+        more={screenId ? [{
+          // #1330: Screen rename refactor を ScreenItemsView 起点でも起動可能にする
+          key: "rename-id", testId: "screen-items-rename-open-btn", label: "この画面の ID を変更 (参照を一括更新)…", icon: "bi-pencil-square",
+          disabled: isReadonly || isDirty,
+          disabledReason: isReadonly ? "編集モードに切り替えてから ID を変更できます" : "未保存の変更があります。保存または破棄してから ID を変更してください",
+          onClick: () => setShowRenameDialog(true),
+        }] : undefined}
         saveReset={isReadonly ? undefined : { isDirty, isSaving, onSave: handleSave, onReset: () => setShowDiscardDialog(true) }}
       />
 

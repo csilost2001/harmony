@@ -134,3 +134,9 @@
 .bfe-sort-disabled .bfe-grip { visibility: hidden; }
 .bfe-readonly .bfe-title:disabled { background: transparent; color: var(--hm-fg); }
 .bfe-hint-inline { color: var(--hm-fg-faint); font-weight: 400; font-size: calc(11px * var(--hm-font-scale)); }
+
+/* 頁の見出し (#1765): パンくず・名前の欄・操作・編集の状態を 1 行に。狭い幅では折り返す */
+.bfe-bar.bfe-bar--page { min-height: 40px; padding: 2px 12px; flex-wrap: wrap; row-gap: 4px; }
+.bfe-bar--page .page-breadcrumb--inline .page-breadcrumb-current { gap: 8px; }
+.bfe-bar--page .bfe-title { min-width: 160px; }
+.bfe-bar--page .edit-mode-toolbar--inline { padding-left: 8px; border-left: 1px solid var(--hm-border); }

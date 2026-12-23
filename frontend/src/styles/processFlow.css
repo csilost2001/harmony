@@ -3065,3 +3065,84 @@
 .step-outline-var-note { padding: 2px 8px 6px; color: var(--hm-fg-muted); }
 .step-card-wrapper[data-var-hit="use"] > .step-card { box-shadow: 0 0 0 3px var(--hm-find-bg); }
 .step-card-wrapper[data-var-hit="define"] > .step-card { box-shadow: 0 0 0 3px color-mix(in srgb, var(--hm-success) 55%, transparent); }
+
+/* ── 見出しのドロップダウン (アクション・表示 #1765) ─────────────────────────────── */
+.editor-header-left-tools { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pf-picker { position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.pf-picker-btn { max-width: 100%; min-width: 0; }
+.pf-action-btn { max-width: 320px; }
+.pf-action-btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-action-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--hm-surface-3); color: var(--hm-fg-muted); font-size: 0.68rem; font-weight: 700; }
+.pf-picker-caret { font-size: 0.7rem; opacity: 0.7; }
+.pf-picker .process-flow-tab-badge { padding-left: 0; }
+.pf-action-empty { color: var(--hm-fg-muted); font-size: 0.8rem; white-space: nowrap; }
+.pf-picker-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 1300;
+  min-width: 240px;
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--hm-border-strong);
+  border-radius: 8px;
+  background: var(--hm-surface);
+  color: var(--hm-fg);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+}
+.pf-view-menu { left: auto; right: 0; min-width: 220px; }
+.pf-action-menu { width: min(460px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 6px; }
+.pf-picker-group + .pf-picker-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--hm-border); }
+.pf-picker-group-label { padding: 2px 8px; color: var(--hm-fg-muted); font-size: 0.7rem; font-weight: 700; }
+.pf-picker-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--hm-fg); font: inherit; font-size: 0.82rem; text-align: left; cursor: pointer; }
+.pf-picker-item:hover, .pf-picker-item:focus-visible { background: var(--hm-surface-3); outline: none; }
+.pf-picker-item:focus-visible { box-shadow: inset 0 0 0 2px var(--hm-focus-ring); }
+.pf-picker-item.is-on { font-weight: 700; }
+.pf-picker-item-label { flex: 1; }
+.pf-picker-check { color: var(--hm-accent); }
+.pf-action-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.pf-action-list .process-flow-tab-wrap { display: flex; width: 100%; }
+.pf-action-list .process-flow-tab-wrap.active { background: var(--hm-surface-2); box-shadow: none; }
+.pf-action-list .process-flow-tab { flex: 1; min-width: 0; color: var(--hm-fg); overflow: hidden; text-overflow: ellipsis; }
+.pf-action-list .process-flow-tab:hover, .pf-action-list .process-flow-tab:focus-visible { background: var(--hm-surface-3); outline: none; }
+.pf-action-list .process-flow-tab:focus-visible { box-shadow: inset 0 0 0 2px var(--hm-focus-ring); }
+.pf-action-row-ops { display: inline-flex; align-items: center; gap: 1px; }
+.pf-action-op { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 5px; background: transparent; color: var(--hm-fg-muted); cursor: pointer; font-size: 0.8rem; }
+.pf-action-op:hover:not(:disabled) { background: var(--hm-surface-3); color: var(--hm-fg); }
+.pf-action-op:disabled { opacity: 0.35; cursor: not-allowed; }
+.pf-action-list .process-flow-tab-remove { margin-right: 0; }
+.pf-action-rename-input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--hm-accent); border-radius: 6px; background: var(--hm-surface); color: var(--hm-fg); font: inherit; font-size: 0.82rem; }
+.pf-action-add-row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; border-top: 1px solid var(--hm-border) !important; border-radius: 0 0 6px 6px; text-align: left; color: var(--hm-accent); font-weight: 600; }
+
+/* 区画の見出し (BLOCKS・FLOW・INSPECTOR) は 1 行に (#1765)。本文の始まりを上げる */
+.process-flow-pane-header,
+.process-flow-canvas-header {
+  min-height: 32px;
+  padding: 3px 10px;
+}
+.process-flow-pane-header > div:first-child,
+.process-flow-canvas-header > div:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.process-flow-pane-header h2,
+.process-flow-canvas-header h2 { margin: 0; font-size: 0.82rem; overflow: hidden; text-overflow: ellipsis; }
+.process-flow-pane-header .process-flow-edit-level-toggle { flex: 0 0 auto; }
+.process-flow-canvas-metrics span { height: 20px; }
+
+/* 流れ図・シーケンス図・判定表・机上演習・式を試す (もとの「図で見る」の窓の中身) を、本文に出す */
+.fdd-panel { display: flex; flex-direction: column; min-height: 100%; background: var(--hm-surface); border: 1px solid var(--hm-border); border-radius: 8px; overflow: hidden; }
+
+/* 右クリックのメニューの、キーの名前 (#1765) */
+.step-context-menu-key { margin-left: auto; padding: 0 5px; border: 1px solid var(--hm-border); border-radius: 4px; background: var(--hm-surface-2); color: var(--hm-fg-muted); font-family: inherit; font-size: 0.7rem; line-height: 1.5; }
+.step-context-menu-item:disabled { opacity: 0.5; cursor: not-allowed; }
+.step-context-menu-item:disabled:hover { background: none; }
+
+/* 表示 1 つ分の入れ物 (一度開いた表示は隠して残す #1765) */
+.pf-view-pane[hidden] { display: none !important; }
+.pf-view-pane--diagram, .pf-view-pane--flowchart, .pf-view-pane--sequence { height: 100%; }

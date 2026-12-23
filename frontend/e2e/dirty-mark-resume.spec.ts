@@ -17,6 +17,7 @@ import {
 } from "./helpers/realWorkspace";
 import { buildProject, buildProcessFlow, buildTable } from "./__fixtures__/builders";
 import type { Column, LocalId, PhysicalName, HarmonyEntities, Timestamp } from "../src/types/v3";
+import { clickAddAction } from "./helpers/processFlowHeader";
 
 const TABLE_ID = `tbl-e2e-dirty-mark-${Date.now()}`;
 const PF_ID = `pf-e2e-dirty-mark-${Date.now()}`;
@@ -161,7 +162,7 @@ test.describe("dirty マーク + 再オープン — ProcessFlowEditor", { tag: 
     await editBtn.click();
     await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 5000 });
     // 編集して draft を作る (アクション追加)
-    await page.locator(".process-flow-tab-add").click();
+    await clickAddAction(page); // 見出しのアクションの一覧から (#1765 で追従)
     await page.locator(".process-flow-modal input.form-control").first().fill("ドラフトアクション");
     await page.locator(".process-flow-modal button.btn-primary").click();
     await expect(page.locator(".process-flow-modal")).not.toBeVisible();

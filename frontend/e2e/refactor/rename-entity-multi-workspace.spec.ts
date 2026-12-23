@@ -71,6 +71,7 @@ test.describe("Rename entity multi-workspace — wsId scoped undo capability (#1
       await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 5000 });
     }
 
+    await page.getByTestId("page-more-open").click(); // ID の変更は見出しの「… その他」の中 (#1765 で追従)
     await page.getByTestId("rename-entity-open-btn-table").click();
     await expect(page.getByTestId("rename-entity-dialog")).toBeVisible({ timeout: 5000 });
 

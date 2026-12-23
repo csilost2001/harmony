@@ -8,6 +8,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
+import { switchFlowView } from "./helpers/processFlowHeader";
 
 test.describe.configure({ mode: "serial" });
 
@@ -46,7 +47,7 @@ test.describe("処理フローの「流れ」表示: 判定表 (#1530 第 3 弾)
 
   test("判定表で組み合わせを決めて保存すると、各道の条件の式として原本に入る", async ({ page }) => {
     await ws.gotoActive(page, "/process-flow/edit/order-confirm");
-    await page.getByTestId("pf-view-story").click();
+    await switchFlowView(page, "story"); // 表示は見出しの「表示: ○○」から (#1765 で追従)
     await START(page).click();
     await expect(SAVE(page)).toBeVisible({ timeout: 10000 });
     const before = (await readFlow()).actions[0].steps.length;
@@ -79,7 +80,7 @@ test.describe("処理フローの「流れ」表示: 判定表 (#1530 第 3 弾)
 
   test("入力チェックのルールをその場で足して保存すると原本に入る。消したあとは「元に戻す」で戻せる", async ({ page }) => {
     await ws2.gotoActive(page, "/process-flow/edit/order-confirm");
-    await page.getByTestId("pf-view-story").click();
+    await switchFlowView(page, "story"); // 表示は見出しの「表示: ○○」から (#1765 で追従)
     await START(page).click();
     await expect(SAVE(page)).toBeVisible({ timeout: 10000 });
     const before = (await readFlow(ws2)).actions[0].steps.length;
@@ -115,7 +116,7 @@ test.describe("処理フローの「流れ」表示: 判定表 (#1530 第 3 弾)
 
   test("閲覧中: 判定表で条件を見られ、直す窓口は出ない", async ({ page }) => {
     await ws.gotoActive(page, "/process-flow/edit/order-confirm");
-    await page.getByTestId("pf-view-story").click();
+    await switchFlowView(page, "story"); // 表示は見出しの「表示: ○○」から (#1765 で追従)
     await expect(page.getByTestId("process-flow-story")).toBeVisible({ timeout: 15000 });
     await page.getByTestId("pfs-dt-toggle").last().click();
     const dt = page.getByTestId("pfs-dt").last();

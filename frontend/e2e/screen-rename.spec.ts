@@ -148,6 +148,8 @@ test.describe("Screen rename smoke — 3 起動点 (#1370)", { tag: ["@regressio
 
     // ID 変更 button を click → dialog 表示 (polling-retry で flake 回避)
     // Note: `editor-header-extra` 親 div intercept (`.esd-root` パターン) を direct DOM click で bypass
+    // ID の変更は見出しの「… その他」の中 (#1765 で追従)。開いてから押す
+    await page.getByTestId("page-more-open").click();
     await page.waitForFunction(
       () => !!document.querySelector('[data-testid="screen-items-rename-open-btn"]'),
       { timeout: 10000 },
@@ -155,8 +157,9 @@ test.describe("Screen rename smoke — 3 起動点 (#1370)", { tag: ["@regressio
     // showRenameDialog state 反映を待つため polling で再 click を許容
     await page.waitForFunction(
       () => {
+        if (document.querySelector('[data-testid="rename-entity-dialog"]')) return true;
         const btn = document.querySelector('[data-testid="screen-items-rename-open-btn"]') as HTMLButtonElement | null;
-        if (!btn) return false;
+        if (!btn) { (document.querySelector('[data-testid="page-more-open"]') as HTMLButtonElement | null)?.click(); return false; }
         btn.click();
         return !!document.querySelector('[data-testid="rename-entity-dialog"]');
       },

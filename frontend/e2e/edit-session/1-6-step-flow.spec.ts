@@ -30,6 +30,7 @@ import {
 import { buildProject, buildProcessFlow } from "../__fixtures__/builders";
 import type { HarmonyEntities, Timestamp } from "../../src/types/v3";
 import { saveAndWait } from "../helpers/saveAndWait";
+import { clickAddAction } from "../helpers/processFlowHeader";
 
 const FIXED_TS = "2026-05-08T00:00:00.000Z" as unknown as Timestamp;
 const PF_ID = `pf-edit-session-flow-${Date.now()}`;
@@ -122,7 +123,7 @@ test.describe("spec §5 1-6 step 完全フロー (EditSession ライフサイク
 
       // step 6: alice が save → spec §5.1 / §8.3 で Active 継続 (Edit role 維持)
       // (変更がないあいだは保存できないので、アクションをひとつ足してから保存する)
-      await pageA.locator(".process-flow-tab-add").click();
+      await clickAddAction(pageA); // 見出しのアクションの一覧から (#1765 で追従)
       await pageA.getByPlaceholder("例: 登録ボタン、検索ボタン").fill("検証アクション");
       await pageA.getByRole("button", { name: "追加", exact: true }).click();
       await expect(pageA.getByTestId("edit-mode-save")).toBeEnabled({ timeout: 10000 });

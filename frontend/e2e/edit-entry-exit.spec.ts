@@ -18,6 +18,7 @@ import { test, expect, type Page, type Browser } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
 import { saveAndWait } from "./helpers/saveAndWait";
 import { attachAsViewer } from "./helpers/editSessionDropdown";
+import { clickAddAction, openActionMenu, selectAction } from "./helpers/processFlowHeader";
 
 test.describe.configure({ mode: "serial" });
 
@@ -54,12 +55,12 @@ const KINDS: Record<"table" | "screen" | "processFlow" | "generic", Kind> = {
     label: "処理フロー",
     route: "/process-flow/edit/cart-add",
     change: async (page, n) => {
-      await page.locator(".process-flow-tab-add").click();
+      await clickAddAction(page); // アクションの追加は、見出しのアクションの一覧から (#1765 で追従)
       await page.locator(".process-flow-modal input.form-control").first().fill(`e2e-action-${n}`);
       await page.locator(".process-flow-modal button.btn-primary").click();
       await expect(page.locator(".process-flow-modal")).toHaveCount(0);
     },
-    hasChange: async (page, n) => { await expect(page.locator(".process-flow-tab", { hasText: `e2e-action-${n}` })).toHaveCount(1); },
+    hasChange: async (page, n) => { await openActionMenu(page); await expect(page.locator(".process-flow-tab", { hasText: `e2e-action-${n}` })).toHaveCount(1); await page.keyboard.press("Escape"); },
   },
   generic: {
     label: "汎用定義",
@@ -302,11 +303,11 @@ test.describe("編集の出入り (#1764)", { tag: ["@regression"] }, () => {
     await startEditing(page);
     // 状態をこの試験の中で作る: 入力が 0 件のアクションを足して開く (右の欄の「入力データ」の欄は、入力が 0 件のときに出る)
     const actionName = `e2e-右の欄-${Date.now()}`;
-    await page.locator(".process-flow-tab-add").click();
+    await clickAddAction(page);
     await page.locator(".process-flow-modal input.form-control").first().fill(actionName);
     await page.locator(".process-flow-modal button.btn-primary").click();
     await expect(page.locator(".process-flow-modal")).toHaveCount(0);
-    await page.locator(".process-flow-tab", { hasText: actionName }).click();
+    await selectAction(page, actionName);
     // 右の欄の「入力データ」を自由記述の形にして使う (新しいアクションは表の形で開く)
     const inputsText = async () => {
       const io = page.locator(".process-flow-io-field").first();
@@ -329,7 +330,7 @@ test.describe("編集の出入り (#1764)", { tag: ["@regression"] }, () => {
       await spa(flowPath);
       await expect(page.getByTestId("edit-mode-start")).toBeVisible({ timeout: 15000 });
     };
-    const openAction = async () => { await page.locator(".process-flow-tab", { hasText: actionName }).click(); };
+    const openAction = async () => { await selectAction(page, actionName); };
 
     // 1) 右の欄で打つ (サーバの下書きには届かず、このブラウザの下書きにだけ入る) → 移って戻る: 窓で聞き、「続ける」で戻る
     await (await inputsText()).fill("rightPanelItem");

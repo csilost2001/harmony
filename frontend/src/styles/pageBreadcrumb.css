@@ -20,3 +20,18 @@
 .page-breadcrumb-current { color: var(--hm-fg); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .page-breadcrumb-sep { font-size: 0.6rem; opacity: 0.6; }
 html.hm-focus-mode .page-breadcrumb { display: none; }
+
+/* 編集画面の頁の見出しの中のパンくず (#1765)。名前 (や名前の欄) が最後に入る */
+.page-breadcrumb.page-breadcrumb--inline {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  font-size: calc(12px * var(--hm-font-scale));
+  min-width: 0;
+}
+.page-breadcrumb--inline .page-breadcrumb-current { display: inline-flex; align-items: center; min-width: 0; font-size: calc(13.5px * var(--hm-font-scale)); }
+.page-breadcrumb--inline .page-breadcrumb-current .editor-header-title { gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.editor-header-dark .page-breadcrumb--inline { color: var(--dz-text-muted, var(--hm-fg-muted)); }
+.editor-header-dark .page-breadcrumb--inline .page-breadcrumb-current { color: var(--dz-text, var(--hm-fg)); }
+
+html.hm-focus-mode .page-breadcrumb.page-breadcrumb--inline { display: flex; }

@@ -77,4 +77,19 @@ describe("EditModeToolbar", () => {
     setup({ kind: "force-released-pending", previousDraftExists: true });
     expect(screen.getByTestId("edit-mode-forced-out-notice").textContent).toContain("編集権限が解除");
   });
+
+  it("頁の見出しの中 (inline): 帯の形でなく見出しに並ぶ形になり、案内は編集開始の名前の補足 (title) にも出る (#1765)", () => {
+    setup({ kind: "readonly" }, { inline: true });
+    const bar = screen.getByTestId("edit-mode-toolbar");
+    expect(bar.className).toContain("edit-mode-toolbar--inline");
+    expect(screen.getByTestId("edit-mode-start")).toHaveAttribute("title", expect.stringContaining("入力や追加ができるようになります"));
+    // 案内の文は、幅に余裕があるときに出す (要素は残す)
+    expect(screen.getByTestId("edit-mode-readonly-hint")).toBeInTheDocument();
+  });
+
+  it("ほかの人が編集中の知らせ (と強制解除) は、見出しの中でも出る (#1765)", () => {
+    setup({ kind: "locked-by-other", ownerSessionId: "abcd1234-0000" } as unknown as EditMode, { inline: true });
+    expect(screen.getByTestId("edit-mode-lock-info").textContent).toContain("が編集中");
+    expect(screen.getByTestId("edit-mode-force-release")).toBeInTheDocument();
+  });
 });

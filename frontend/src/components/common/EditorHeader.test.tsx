@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { EditorHeader } from "./EditorHeader";
+import * as tabStore from "../../store/tabStore";
 
 describe("EditorHeader", () => {
   it("最小構成で header がレンダリングされる", () => {
@@ -97,5 +98,41 @@ describe("EditorHeader", () => {
   it("saveReset を渡さないと SaveResetButtons は描画されない", () => {
     render(<EditorHeader />);
     expect(screen.queryByTitle("保存 (Ctrl+S)")).toBeNull();
+  });
+
+  describe("頁の見出し (crumbOf を渡したとき #1765)", () => {
+    it("左に「区分 › 一覧 › 名前」のパンくずが出て、名前は見出し。一覧の名前を押すと、一覧のタブへ 1 回で戻る", () => {
+      const spy = vi.spyOn(tabStore, "openTab").mockImplementation(() => undefined);
+      render(<EditorHeader crumbOf="table" title={<span>carts</span>} />);
+      const nav = screen.getByTestId("page-breadcrumb");
+      expect(nav).toHaveTextContent("データ");
+      expect(nav).toHaveTextContent("テーブル一覧");
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("carts");
+      fireEvent.click(screen.getByTestId("breadcrumb-link"));
+      expect(spy).toHaveBeenCalledWith(expect.objectContaining({ type: "table-list", resourceId: "main" }));
+      spy.mockRestore();
+    });
+
+    it("一覧・図の画面 (画面フローなど) は「区分 › 画面名」のあとに見出しを続ける", () => {
+      render(<EditorHeader crumbOf="screen-flow" title={<span>リテール総合</span>} />);
+      const nav = screen.getByTestId("page-breadcrumb");
+      expect(nav).toHaveTextContent("画面");
+      expect(nav).toHaveTextContent("画面フロー");
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("リテール総合");
+    });
+
+    it("一覧の所を差し替えられる (汎用定義は種類ごとの一覧へ戻る)", () => {
+      render(<EditorHeader crumbOf="generic-definition" crumbList={{ label: "メッセージ一覧", open: { type: "generic-definition-list", resourceId: "message", label: "メッセージ一覧" } }} title="E001" />);
+      expect(screen.getByTestId("breadcrumb-link")).toHaveTextContent("メッセージ一覧");
+    });
+
+    it("閲覧中 / 編集開始などは、右の端 (ほかの操作・「… その他」より後ろ) に置く", () => {
+      render(<EditorHeader crumbOf="table" title="t" extraRight={<button>参照元</button>} more={[{ key: "a", label: "ID を変更", onClick: vi.fn() }]} editMode={<button>編集開始</button>} />);
+      const right = screen.getByTestId("editor-header").querySelector(".editor-header-right")!;
+      const last = right.lastElementChild!;
+      expect(last).toHaveAttribute("data-testid", "editor-header-edit");
+      expect(last).toHaveTextContent("編集開始");
+      expect(screen.getByTestId("page-more-open")).toBeInTheDocument();
+    });
   });
 });

@@ -4,6 +4,7 @@
 import { test, expect } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
 import { saveAndWait } from "./helpers/saveAndWait";
+import { switchFlowView } from "./helpers/processFlowHeader";
 
 test.describe.configure({ mode: "serial" });
 
@@ -80,7 +81,7 @@ test.describe("処理フローのキーボード操作", () => {
     await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 15000 });
     const cardsBefore = await page.locator(".step-card-wrapper:not(.sub-steps .step-card-wrapper)").count();
 
-    await page.getByTestId("pf-view-outline").click();
+    await switchFlowView(page, "outline");
     const area = page.getByTestId("pf-outline-text");
     await expect(area).toBeVisible();
     const lines = (await area.inputValue()).split("\n");
@@ -119,7 +120,7 @@ test.describe("処理フローのキーボード操作", () => {
     await page.getByTestId("pf-outline-discard").click();
 
     // カードの表示に戻ると、追加した工程がある
-    await page.getByTestId("pf-view-cards").click();
+    await switchFlowView(page, "cards");
     await expect(page.locator(".step-card-wrapper:not(.sub-steps .step-card-wrapper)")).toHaveCount(cardsBefore + 1);
   });
 
@@ -127,7 +128,7 @@ test.describe("処理フローのキーボード操作", () => {
     await ws.gotoActive(page, "/process-flow/edit/order-confirm");
     await page.getByTestId("edit-mode-start").click();
     await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 15000 });
-    await page.getByTestId("pf-view-outline").click();
+    await switchFlowView(page, "outline");
     const area = page.getByTestId("pf-outline-text");
     await area.focus();
     await page.keyboard.press("Control+Home");
@@ -136,7 +137,7 @@ test.describe("処理フローのキーボード操作", () => {
     await page.keyboard.press("Tab");
     expect((await area.inputValue()).split("\n")[1].startsWith("  [")).toBe(true);
     await page.getByTestId("pf-outline-apply").click();
-    await page.getByTestId("pf-view-cards").click();
+    await switchFlowView(page, "cards");
     await expect(page.locator(".sub-steps .step-card")).toHaveCount(1);
     await saveAndWait(page);
     // 保存した原本はスキーマに合う: 設計書 (要確認) にスキーマ違反が出ない
@@ -150,7 +151,7 @@ test.describe("処理フローのキーボード操作", () => {
     await ws.gotoActive(page, "/process-flow/edit/order-confirm");
     await page.getByTestId("edit-mode-start").click();
     await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 15000 });
-    await page.getByTestId("pf-view-outline").click();
+    await switchFlowView(page, "outline");
     const area = page.getByTestId("pf-outline-text");
     expect(await area.inputValue()).toMatch(/\[DBアクセス:[a-z-]+\]/); // 既存の DB アクセスの行に、テーブルの id が出る
 

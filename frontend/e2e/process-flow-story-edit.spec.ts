@@ -9,6 +9,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
+import { switchFlowView } from "./helpers/processFlowHeader";
 
 test.describe.configure({ mode: "serial" });
 
@@ -36,7 +37,7 @@ test.describe("処理フローの「流れ」表示で、その場で直す (#15
 
   test("閲覧中は、足す・消す・動かすの窓口が出ない", async ({ page }) => {
     await ws.gotoActive(page, "/process-flow/edit/order-confirm");
-    await page.getByTestId("pf-view-story").click();
+    await switchFlowView(page, "story"); // 表示は見出しの「表示: ○○」から (#1765 で追従)
     await expect(page.getByTestId("process-flow-story")).toBeVisible({ timeout: 15000 });
     await expect(page.getByTestId("pfs-gap-add")).toHaveCount(0);
     await expect(page.getByTestId("pfs-delete")).toHaveCount(0);
@@ -44,7 +45,7 @@ test.describe("処理フローの「流れ」表示で、その場で直す (#15
 
   test("ガードを足して、条件を選びで決め、保存すると原本に入る。動かす・消す・見出しも", async ({ page }) => {
     await ws.gotoActive(page, "/process-flow/edit/order-confirm");
-    await page.getByTestId("pf-view-story").click();
+    await switchFlowView(page, "story"); // 表示は見出しの「表示: ○○」から (#1765 で追従)
     await START(page).click();
     await expect(SAVE(page)).toBeVisible({ timeout: 10000 });
     const before = (await readFlow()).actions[0].steps.length;

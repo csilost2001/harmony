@@ -33,7 +33,7 @@ import {
   subscribeWorkspaceChanges,
 } from "../store/workspaceStore";
 import { useTabKeyboard } from "../hooks/useTabKeyboard";
-import { PageBreadcrumb } from "./shell/PageBreadcrumb";
+import { PageBreadcrumb, ownsPageHeader } from "./shell/PageBreadcrumb";
 import { BREADCRUMB_HEIGHT, breadcrumbFor } from "../utils/breadcrumb";
 import { ErrorBoundary } from "./common/ErrorBoundary";
 import { TabErrorFallback } from "./common/ErrorFallback";
@@ -573,7 +573,9 @@ function AppShellInner({ wsId }: { wsId: string | undefined }) {
   }, [pane]);
 
   // パンくずの 1 行 (開いているタブによって出る / 出ない) も、タブバーの高さに足す
-  const hasCrumb = !pane && breadcrumbFor(tabs.find((t) => t.id === activeTabId)) !== null;
+  // 編集画面は、パンくずを自分の頁の見出しに出すので、この行を出さない (#1765)
+  const crumbTab = tabs.find((t) => t.id === activeTabId);
+  const hasCrumb = !pane && !ownsPageHeader(crumbTab?.type) && breadcrumbFor(crumbTab) !== null;
   // まとめた画面 (データ・プロジェクトの決まり・画面の部品) の区分のタブの 1 行 (#1771) も足す
   const activeIsDesignTab = tabs.some((t) => t.id === activeTabId && t.type === "design");
   const hasSectionTabs = !pane && !activeIsDesignTab && sectionForPath(pathWithoutWorkspace(location.pathname)) !== null;

@@ -104,6 +104,12 @@ const routes = [
   ["op-snippet", "/table/edit/cart", null, async (page) => { await page.getByTestId("snippet-open").click(); }],
   ["op-help-hint", "/screen/items/cart", null, async (page) => { await page.getByTestId("help-screenItem.id").click(); }],
   ["op-split", "/", null, async (page) => { await page.evaluate(() => { const id = location.pathname.split("/")[2]; sessionStorage.setItem(`harmony.split:${id}`, JSON.stringify({ path: "/table/list", label: "テーブル一覧", tabId: null })); }); await page.reload(); await page.waitForTimeout(2500); }],
+  // 頁の見出しのドロップダウン (#1765): 処理フローのアクション・表示、編集画面の「… その他」。表示の切り替えで本文に出す流れ図・机上演習
+  ["op-pf-action-menu", "/process-flow/edit/order-confirm", null, async (page) => { await page.getByTestId("pf-action-menu").click(); await page.getByRole("dialog", { name: "アクション" }).waitFor(); }],
+  ["op-pf-view-menu", "/process-flow/edit/order-confirm", null, async (page) => { await page.getByTestId("pf-view-menu").click(); await page.getByRole("menuitemradio").first().waitFor(); }],
+  ["process-flow-flowchart", "/process-flow/edit/order-confirm", null, async (page) => { await page.getByTestId("pf-view-menu").click(); await page.getByTestId("pf-view-flowchart").click(); await page.getByTestId("fdd-svg").waitFor(); }],
+  ["process-flow-walk", "/process-flow/edit/order-confirm", null, async (page) => { await page.getByTestId("pf-view-menu").click(); await page.getByTestId("pf-view-walk").click(); await page.getByTestId("flow-check-panel").waitFor(); }],
+  ["op-page-more", "/table/edit/cart", null, async (page) => { await page.getByTestId("page-more-open").click(); await page.getByRole("menuitem").first().waitFor(); }],
   ["report-list", "/report/list"], ["report-edit", `/report/edit/${firstId("reports") ?? "delivery-note"}`],
   ["business-flow-list", "/business-flow/list"], ["business-flow-edit", `/business-flow/edit/${firstId("business-flows") ?? "order-to-shipment"}`],
 ].filter(([n]) => !only || only.has(n));

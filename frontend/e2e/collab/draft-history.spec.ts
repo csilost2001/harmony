@@ -29,6 +29,7 @@ import {
 } from "../helpers/editSessionDropdown";
 import { buildProject, buildProcessFlow } from "../__fixtures__/builders";
 import type { HarmonyEntities, Timestamp } from "../../src/types/v3";
+import { clickAddAction } from "../helpers/processFlowHeader";
 
 const FIXED_TS = "2026-05-08T00:00:00.000Z" as unknown as Timestamp;
 const PF_ID = `pf-collab-history-${Date.now()}`;
@@ -175,7 +176,7 @@ test.describe("draft history 7 日保持 UI (#893)", { tag: ["@regression"] }, (
       await pageA.getByTestId("edit-mode-start").click();
       await expect(pageA.getByTestId("edit-mode-save")).toBeVisible({ timeout: 10000 });
       // alice がアクション追加 → editSession.update で payload セット (snapshot 対象になる)
-      await pageA.locator(".process-flow-tab-add").click();
+      await clickAddAction(pageA); // 見出しのアクションの一覧から (#1765 で追従)
       await pageA.locator(".process-flow-modal input.form-control").first().fill("引継ぎ前アクション");
       await pageA.locator(".process-flow-modal button.btn-primary").click();
       await expect(pageA.locator(".process-flow-modal")).not.toBeVisible({ timeout: 5000 });

@@ -1,13 +1,14 @@
 /**
- * 処理フローの「図で見る・確かめる」(UI 改善提案 続編 第 7 弾 #133 #134、第 8 弾 #149 #150 #151)。いま開いている処理 (アクション) の工程を、読み取り専用で見る。
+ * 処理フローの流れ図・シーケンス図・判定表・机上演習・式を試す (UI 改善提案 続編 第 7 弾 #133 #134、第 8 弾 #149 #150 #151)。
+ * いま開いている処理 (アクション) の工程を、読み取り専用で見る。編集中の内容がそのまま映る。
+ * もとは「図で見る」の窓だったが、見出しの「表示: ○○」の 1 つの切り替えにまとめ、本文 (真ん中) に出す (#1765)。
  * - 判定表: 分岐の枝 (条件・行われる処理) を表にし、「上記以外」の抜け・同じ条件・空の枝を指摘する
  * - 机上演習: 開始から順に辿り、分岐・繰り返しでは進む先を選ぶ (実行はしない)。通った工程・選んだ枝・定義された変数を残す
  * - 式を試す: 設計に書かれた式を、サンプルの値で評価する (範囲の外の書き方は、試せないと返す)
- * - 流れ図: 順次・分岐・繰り返し・トランザクションを、設計書と同じ描画 (layoutFlow / diagramToSvg) で。編集中の内容がそのまま映る
+ * - 流れ図: 順次・分岐・繰り返し・トランザクションを、設計書と同じ描画 (layoutFlow / diagramToSvg) で。SVG で保存・Mermaid / PlantUML の文をコピー
  * - シーケンス図: 呼び出し元・処理・DB・外部システムのやりとりを、Mermaid / PlantUML の文で (コピーして Wiki・設計書へ)
- * SVG ファイルとしても保存できる。
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { buildDecisionTables } from "../../../utils/decisionTable";
 import { choose, next, promptOf, startWalk, whereAmI, type WalkState } from "../../../utils/walkthrough";
 import { collectExpressions, evaluateExpression, formatValue, referencedRoots } from "../../../utils/expressionEval";
@@ -16,7 +17,6 @@ import {
   buildDiagramText, diagramToSvg, layoutFlow, processFlowSequenceText, standaloneSvg,
   type DiagramFormat, type FlowStep,
 } from "@harmony/shared";
-import { useFocusTrap } from "../../../hooks/useFocusTrap";
 import { saveTextFile } from "../../analysis/fileIo";
 import { writeClipboardText } from "../../../utils/tableExport";
 import { showToast } from "../../../utils/toast";
@@ -28,24 +28,16 @@ interface Props {
   action: ActionLike;
   tables: ReadonlyArray<{ id: string; name: string; physicalName: string }>;
   screens: ReadonlyArray<{ id: string; name: string }>;
-  onClose: () => void;
+  /** どれを出すか (見出しの「表示: ○○」で選んだもの) */
+  tab: FlowCheckTab;
 }
 
-type Tab = "flow" | "sequence" | "decision" | "walk" | "eval";
+export type FlowCheckTab = "flow" | "sequence" | "decision" | "walk" | "eval";
 const FORMATS: DiagramFormat[] = ["mermaid", "plantuml"];
 
-export function FlowDiagramDialog({ flowName, action, tables, screens, onClose }: Props) {
-  const trapRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(trapRef);
-  const [tab, setTab] = useState<Tab>("flow");
+export function FlowCheckPanel({ flowName, action, tables, screens, tab }: Props) {
   const [format, setFormat] = useState<DiagramFormat>("mermaid");
   const [zoom, setZoom] = useState(1);
-  // Esc で閉じる (フォーカスが、ダイアログの外・ボタンの外にあっても)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); onClose(); } };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
   const ctx = useMemo(() => {
     const tn = new Map(tables.map((t) => [t.id, t.name || t.physicalName || t.id]));
     const sn = new Map(screens.map((s) => [s.id, s.name || s.id]));
@@ -64,19 +56,7 @@ export function FlowDiagramDialog({ flowName, action, tables, screens, onClose }
   };
 
   return (
-    <div className="fdd-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={trapRef} className="fdd-modal" role="dialog" aria-modal="true" aria-label="図で見る・確かめる" data-testid="flow-diagram-dialog">
-        <header className="fdd-head">
-          <h2><i className="bi bi-diagram-3" /> 図で見る・確かめる <small>{title}</small></h2>
-          <button type="button" className="fdd-close" onClick={onClose} aria-label="閉じる"><i className="bi bi-x-lg" /></button>
-        </header>
-        <div className="fdd-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === "flow"} className={tab === "flow" ? "is-on" : ""} onClick={() => setTab("flow")} data-testid="fdd-tab-flow">流れ図</button>
-          <button type="button" role="tab" aria-selected={tab === "sequence"} className={tab === "sequence" ? "is-on" : ""} onClick={() => setTab("sequence")} data-testid="fdd-tab-sequence">シーケンス図</button>
-          <button type="button" role="tab" aria-selected={tab === "decision"} className={tab === "decision" ? "is-on" : ""} onClick={() => setTab("decision")} data-testid="fdd-tab-decision">判定表</button>
-          <button type="button" role="tab" aria-selected={tab === "walk"} className={tab === "walk" ? "is-on" : ""} onClick={() => setTab("walk")} data-testid="fdd-tab-walk">机上演習</button>
-          <button type="button" role="tab" aria-selected={tab === "eval"} className={tab === "eval" ? "is-on" : ""} onClick={() => setTab("eval")} data-testid="fdd-tab-eval">式を試す</button>
-        </div>
+    <div className="fdd-panel" data-testid="flow-check-panel" data-tab={tab}>
         {tab === "decision" ? <DecisionTab steps={action.steps} />
           : tab === "walk" ? <WalkTab steps={action.steps} />
             : tab === "eval" ? <EvalTab action={action} />
@@ -104,7 +84,6 @@ export function FlowDiagramDialog({ flowName, action, tables, screens, onClose }
             <div className="fdd-body"><pre className="fdd-pre" data-testid="fdd-sequence-text">{sequence}</pre></div>
           </>
         )}
-      </div>
     </div>
   );
 }

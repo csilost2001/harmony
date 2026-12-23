@@ -8,6 +8,7 @@
  */
 import { test, expect } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
+import { switchFlowView } from "./helpers/processFlowHeader";
 
 test.describe.configure({ mode: "serial" });
 
@@ -25,7 +26,7 @@ test.describe("処理フローの「流れ」表示 (#1530)", { tag: ["@regressi
 
   test("流れ: 見出し・ガード・言葉の条件・出口・変数・確認済み・カードで開く", async ({ page }) => {
     await ws.gotoActive(page, "/process-flow/edit/order-confirm");
-    await page.getByTestId("pf-view-story").click();
+    await switchFlowView(page, "story"); // 表示は見出しの「表示: ○○」から (#1765 で追従)
     const story = page.getByTestId("process-flow-story");
     await expect(story).toBeVisible({ timeout: 15000 });
 
@@ -69,7 +70,7 @@ test.describe("処理フローの「流れ」表示 (#1530)", { tag: ["@regressi
 
     // カードで開く: カード表示へ移る
     await page.getByTestId("pfs-row").first().dblclick();
-    await expect(page.getByTestId("pf-view-cards")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("pf-view-menu")).toContainText("カード");
     await expect(page.locator(".step-card").first()).toBeVisible();
   });
 });

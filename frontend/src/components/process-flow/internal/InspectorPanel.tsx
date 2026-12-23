@@ -4,6 +4,8 @@
 import type { RefObject } from "react";
 import type { ActionDefinition, ProcessFlow } from "../../../types/v3";
 import { AiRequestPanel } from "../AiRequestPanel";
+import { EditLevelToggle } from "../EditLevelToggle";
+import type { EditLevel } from "../../../hooks/useEditLevel";
 import { ActionMetaTabBar } from "../ActionMetaTabBar";
 import { ActionHttpContractPanel } from "../ActionHttpContractPanel";
 import { ActionTransactionField } from "../ActionTransactionField";
@@ -13,6 +15,9 @@ import type { UseAiContextChipsResult } from "../../../hooks/useAiContextChips";
 import { textToStructuredFields } from "../../../utils/actionFields";
 
 export interface InspectorPanelProps {
+  /** 欄の深さ (ラフ・詳細・実装)。右の詳細の頭で切り替える (並べ方は見出しの「表示」、欄の数はここ #1765) */
+  editLevel: EditLevel;
+  onChangeEditLevel: (lv: EditLevel) => void;
   group: ProcessFlow | null;
   activeAction: ActionDefinition | null;
   activeActionId: string | null;
@@ -50,6 +55,8 @@ export function InspectorPanel({
   updateGroupSilent,
   commitGroup,
   handlePickScreenItem,
+  editLevel,
+  onChangeEditLevel,
 }: InspectorPanelProps) {
   return (
     <aside className="process-flow-inspector-pane" data-region="メタ情報・入出力">
@@ -58,6 +65,7 @@ export function InspectorPanel({
           <span className="process-flow-pane-kicker">Inspector</span>
           <h2>詳細</h2>
         </div>
+        <EditLevelToggle value={editLevel} onChange={onChangeEditLevel} disabled={isReadonly} />
       </div>
       <div className="process-flow-inspector-scroll">
         {/* #1076 AI 依頼パネル */}
