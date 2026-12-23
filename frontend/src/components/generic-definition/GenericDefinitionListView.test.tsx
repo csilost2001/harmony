@@ -109,7 +109,7 @@ describe("GenericDefinitionListView", () => {
 
   it("shows error message for invalid kind", () => {
     const { container } = renderForKind("not-a-real-kind");
-    expect(container.textContent).toContain("不正な kind");
+    expect(container.textContent).toContain("汎用定義の種類が正しくありません");
   });
 
   it("renders header with label and kind for valid kind", async () => {

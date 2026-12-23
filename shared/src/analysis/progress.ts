@@ -6,7 +6,7 @@ import type { DesignDocInput, DocIssueRef } from "../designDocument.js";
 
 export type Maturity = "draft" | "provisional" | "committed";
 export const MATURITY_ORDER: Maturity[] = ["draft", "provisional", "committed"];
-export const MATURITY_LABELS: Record<Maturity, string> = { draft: "下書き", provisional: "暫定 (レビュー中)", committed: "確定" };
+export const MATURITY_LABELS: Record<Maturity, string> = { draft: "下書き", provisional: "暫定", committed: "確定" };
 
 export type ProgressKind = "screen" | "processFlow" | "table" | "businessFlow" | "report";
 export const PROGRESS_KIND_LABELS: Record<ProgressKind, string> = { screen: "画面", processFlow: "処理フロー", table: "テーブル", businessFlow: "業務フロー", report: "帳票" };

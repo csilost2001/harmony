@@ -228,8 +228,8 @@ test.describe("連携と運用", () => {
     await fs.writeFile(dataFile("access.json"), JSON.stringify({ version: FILE_VERSION, users: [{ name: "管理者", role: "admin" }], policy: { requireApprovalForCommitted: true } }));
     await asUser(page, "管理者");
     await ws.gotoActive(page, "/analysis");
-    // retail の確定 (committed) の設計は、承認がないので、警告が出る
-    await expect(page.getByTestId("an-issues-table")).toContainText("確定 (committed) ですが、承認されていません", { timeout: 30000 });
+    // retail の確定 (committed) の設計は、承認がないので、警告が出る (画面の文は成熟度の画面の名前で書く。#1785)
+    await expect(page.getByTestId("an-issues-table")).toContainText("成熟度が「確定」ですが、承認されていません", { timeout: 30000 });
   });
 
   test("変更の記録・通知: 通知先は URL を画面に出さず、.harmony-ops/ (git に載らない) にだけ保存する。http や社内のアドレスは登録できない", async ({ page }) => {

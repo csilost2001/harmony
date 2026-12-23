@@ -24,7 +24,7 @@ async function copyRetail(dest: string): Promise<void> {
 async function issuesOf(root: string): Promise<string[]> {
   const { input, skipped } = await loadDesignInputFromRoot(root);
   const r = buildDesignDocument({ ...input, extraIssues: await collectExtraIssues(root) });
-  return [...skipped.map((s) => `error|読み込み|${s}`), ...r.issues.filter((i) => i.severity !== "info").map((i) => `${i.severity}|${i.section}|${i.message}`)];
+  return [...skipped.map((s) => `error|読み込み|${s}`), ...r.issues.filter((i) => i.severity !== "info").map((i) => `${i.severity}|${i.section}|${i.detail ?? i.message}`)];
 }
 const rw = async (f: string, fn: (j: any) => void) => { const j = JSON.parse(await fs.readFile(f, "utf8")); fn(j); await fs.writeFile(f, JSON.stringify(j, null, 2)); };
 const flow = (ws: string, id = "cart-add") => path.join(ws, "harmony/process-flows", `${id}.json`);

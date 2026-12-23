@@ -74,7 +74,7 @@ function formatDate(iso: string): string {
 export function TableListView() {
   const navigate = useNavigate();
   const { wsPath } = useWorkspacePath();
-  const [projectName, setProjectName] = useState("プロジェクト");
+  const [projectName, setProjectName] = useState("ワークスペース");
   const [query, setQuery] = useState("");
   const { hasDraft } = useDraftRegistry();
   const [viewMode, setViewMode] = usePersistentState<ViewMode>(STORAGE_KEY, "card");

@@ -254,8 +254,8 @@ export function PageLayoutListView() {
 
   const columnLabels = useMemo<Record<string, string>>(() => ({
     name: "名前",
-    regionCount: "region 数",
-    assignmentCount: "assignment 数",
+    regionCount: "領域の数",
+    assignmentCount: "割り当ての数",
     updatedAt: "更新日",
   }), []);
 
@@ -463,7 +463,7 @@ export function PageLayoutListView() {
     },
     {
       key: "regionCount",
-      header: "region 数",
+      header: "領域の数",
       width: "100px",
       align: "center",
       sortable: true,
@@ -472,7 +472,7 @@ export function PageLayoutListView() {
     },
     {
       key: "assignmentCount",
-      header: "assignment 数",
+      header: "割り当ての数",
       width: "120px",
       align: "center",
       sortable: true,
@@ -485,7 +485,7 @@ export function PageLayoutListView() {
       width: "90px",
       align: "center",
       render: (v) => v.hasProcessFlow
-        ? <i className="bi bi-lightning-charge-fill" title="ProcessFlow あり" style={{ color: "color-mix(in srgb, var(--hm-hue-orange) 80%, var(--hm-fg))" }} />
+        ? <i className="bi bi-lightning-charge-fill" title="処理フローあり" style={{ color: "color-mix(in srgb, var(--hm-hue-orange) 80%, var(--hm-fg))" }} />
         : null,
     },
     {
@@ -520,13 +520,13 @@ export function PageLayoutListView() {
         )}
         <EditSessionBadge resourceType="page-layout" resourceId={String(v.id)} />
         {v.hasProcessFlow && (
-          <i className="bi bi-lightning-charge-fill" title="ProcessFlow あり" style={{ color: "color-mix(in srgb, var(--hm-hue-orange) 80%, var(--hm-fg))", fontSize: "0.75rem" }} />
+          <i className="bi bi-lightning-charge-fill" title="処理フローあり" style={{ color: "color-mix(in srgb, var(--hm-hue-orange) 80%, var(--hm-fg))", fontSize: "0.75rem" }} />
         )}
       </div>
       <div className="seq-card-description">
         <i className="bi bi-layout-wtf" />
-        {" "}{v.regionCount ?? 0} region
-        {v.assignmentCount ? ` / ${v.assignmentCount} assignment` : ""}
+        {" "}領域 {v.regionCount ?? 0}
+        {v.assignmentCount ? ` / 割り当て ${v.assignmentCount}` : ""}
       </div>
       <div className="seq-card-meta">
         <span className="seq-card-date">{formatDate(v.updatedAt)}</span>

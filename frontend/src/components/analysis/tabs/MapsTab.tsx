@@ -85,7 +85,7 @@ function Operations({ input }: { input: DesignDocInput }) {
   const roleName = (id: string) => input.roles?.[id]?.name ?? id;
   return (
     <>
-      {!model && <p className="an-hint" data-testid="an-ops-nomodel">このプロジェクトは、役割・権限を使っていません (規約カタログの役割・権限、画面の「必要な権限」、アクションの「必要な権限」が無い)。権限の指摘は出しません。</p>}
+      {!model && <p className="an-hint" data-testid="an-ops-nomodel">このワークスペースは、役割・権限を使っていません (規約カタログの役割・権限、画面の「必要な権限」、アクションの「必要な権限」が無い)。権限の指摘は出しません。</p>}
       <Section title={`権限が決まっていない更新操作 (${m.issues.length} 件)`} hint="更新を伴うのに、画面の権限にも操作の権限にも守られていない操作です。" testId="an-ops-issues">
         {!model ? <Empty>対象外です (権限を使っていないため)。</Empty> : m.issues.length === 0 ? <Empty>該当する操作はありません。</Empty> : <ul className="an-list">{m.issues.map((i, k) => <li key={k}>{i.ref ? <EntityLink kind={i.ref.kind} id={i.ref.id}>{i.message}</EntityLink> : i.message}</li>)}</ul>}
       </Section>

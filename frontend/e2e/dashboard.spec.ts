@@ -144,7 +144,10 @@ test.describe("ダッシュボード", { tag: ["@smoke"] }, () => {
       });
       page.on("dialog", (d) => d.accept());
       await page.locator(".draft-btn-discard").first().click();
-      await expect(page.locator(".drafts-empty")).toBeVisible();
+      // 下書きが消え、空になったパネルはたたまれて「ありません」の 1 行になる (#1763 の決まり)。
+      // 以前は、たたむ前の一瞬の「未保存のドラフトはありません」を拾って通っていた (たたまれたあとは隠れる。#1785 で描画の順が変わって表に出た)
+      await expect(page.locator(".draft-btn-discard")).toHaveCount(0);
+      await expect(page.getByTestId("panel-collapsed-unsaved-drafts")).toContainText("未保存の下書きは、ありません");
     });
   });
 

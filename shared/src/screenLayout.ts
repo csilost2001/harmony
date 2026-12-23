@@ -240,9 +240,30 @@ export interface LayoutIssue {
     | "unknown-component" | "component-cycle" | "component-depth" | "missing-arg" | "missing-screen"
     /** 一覧の行のリンク・選択・リンクの引数・幅ごとの出し分け (#1650。screenNav.ts) */
     | "screen-nav";
+  /** 機械向けの文 (部品・項目の ID を含む。抑制の印はこの文から) */
   message: string;
+  /** 人向けの文 (部品・項目を名前で書き、内部の ID を出さない。#1785)。無ければ message から作る */
+  human?: string;
   nodeId?: string;
   itemId?: string;
+}
+
+/**
+ * 部品の人向けの呼び名 (内部の ID を出さない。#1785): 見出し (label・title) → 結んだ画面項目の名前 → 種類と何番目か。
+ * 部品のオブジェクトごとに引く (同じ ID の部品が 2 つあっても、それぞれの名前になる)
+ */
+export function layoutNodeNames(nodes: readonly LayoutNode[], items: readonly LayoutItemLike[]): (n: LayoutNode) => string {
+  const itemLabel = new Map(items.map((it) => [it.id, it.label ?? ""] as const));
+  const names = new Map<LayoutNode, string>();
+  const count = new Map<string, number>();
+  walkLayout(nodes, (n) => {
+    const k = (count.get(n.type) ?? 0) + 1;
+    count.set(n.type, k);
+    const props = (n.props ?? {}) as Record<string, unknown>;
+    const label = (typeof props.label === "string" && props.label.trim()) || (typeof props.title === "string" && props.title.trim()) || (n.itemRef ? itemLabel.get(n.itemRef) ?? "" : "");
+    names.set(n, label ? `${LAYOUT_NODE_LABELS[n.type] ?? "部品"}「${label}」` : `${LAYOUT_NODE_LABELS[n.type] ?? "部品"} (${k} 番目)`);
+  });
+  return (n) => names.get(n) ?? `${LAYOUT_NODE_LABELS[n.type] ?? "部品"}`;
 }
 
 export interface LayoutItemLike {
@@ -261,28 +282,32 @@ export function validateLayout(layout: ScreenLayout | undefined, items: readonly
   const issues: LayoutIssue[] = [];
   const itemIds = new Set(items.map((i) => i.id));
   const seen = new Set<string>();
+  // 人向けの文の呼び名 (機械向けの文 message は前の版のまま。#1785)
+  const nameOf = layoutNodeNames(layout.nodes, items);
+  const sameId = new Map<string, LayoutNode[]>();
+  walkLayout(layout.nodes, (n) => { (sameId.get(n.id) ?? sameId.set(n.id, []).get(n.id)!).push(n); });
   walkLayout(layout.nodes, (n, p) => {
-    if (seen.has(n.id)) issues.push({ severity: "error", code: "duplicate-id", nodeId: n.id, message: `部品 ID「${n.id}」が重複しています` });
+    if (seen.has(n.id)) issues.push({ severity: "error", code: "duplicate-id", nodeId: n.id, message: `部品 ID「${n.id}」が重複しています`, human: `同じ ID の部品が 2 つ以上あります (${(sameId.get(n.id) ?? []).map(nameOf).join("・")})。部品の ID は画面の中で 1 つずつ違うものにしてください` });
     seen.add(n.id);
     if (!canContain(p?.type ?? null, n.type)) {
       issues.push({ severity: "error", code: "invalid-child", nodeId: n.id, message: `${LAYOUT_NODE_LABELS[n.type]}は${p ? LAYOUT_NODE_LABELS[p.type] : "画面の最上位"}の中に置けません` });
     }
     if (ITEM_REQUIRED_TYPES.has(n.type) && !n.itemRef) {
-      issues.push({ severity: "warning", code: "item-required", nodeId: n.id, message: `${LAYOUT_NODE_LABELS[n.type]}「${n.id}」に画面項目が割り当てられていません` });
+      issues.push({ severity: "warning", code: "item-required", nodeId: n.id, message: `${LAYOUT_NODE_LABELS[n.type]}「${n.id}」に画面項目が割り当てられていません`, human: `${nameOf(n)}に画面項目が割り当てられていません` });
     }
     if (n.itemRef && !itemIds.has(n.itemRef)) {
-      issues.push({ severity: "error", code: "missing-item", nodeId: n.id, itemId: n.itemRef, message: `画面項目「${n.itemRef}」が存在しません (部品「${n.id}」)` });
+      issues.push({ severity: "error", code: "missing-item", nodeId: n.id, itemId: n.itemRef, message: `画面項目「${n.itemRef}」が存在しません (部品「${n.id}」)`, human: `${nameOf(n)}に結んだ画面項目がありません (消されたか、ID が変わった項目)` });
     }
     if (CONTAINER_TYPES.has(n.type) && !n.children?.length && n.type !== "column" && n.type !== "tab") {
-      issues.push({ severity: "info", code: "empty-container", nodeId: n.id, message: `${LAYOUT_NODE_LABELS[n.type]}「${n.id}」が空です` });
+      issues.push({ severity: "info", code: "empty-container", nodeId: n.id, message: `${LAYOUT_NODE_LABELS[n.type]}「${n.id}」が空です`, human: `${nameOf(n)}が空です` });
     }
     if (n.type === "html") {
-      issues.push({ severity: "info", code: "html-node", nodeId: n.id, message: `自由 HTML「${n.id}」は業務部品への置き換え候補です` });
+      issues.push({ severity: "info", code: "html-node", nodeId: n.id, message: `自由 HTML「${n.id}」は業務部品への置き換え候補です`, human: `${nameOf(n)}は業務部品への置き換え候補です` });
     }
   });
   const placed = collectItemRefs(layout.nodes);
   for (const it of items) {
-    if (!placed.has(it.id) && !it.nonVisual) issues.push({ severity: "info", code: "unplaced-item", itemId: it.id, message: `画面項目「${it.label || it.id}」が画面に配置されていません` });
+    if (!placed.has(it.id) && !it.nonVisual) issues.push({ severity: "info", code: "unplaced-item", itemId: it.id, message: `画面項目「${it.label || it.id}」が画面に配置されていません`, human: it.label ? `画面項目「${it.label}」が画面に配置されていません` : `名前の無い画面項目 (${items.indexOf(it) + 1} 番目) が画面に配置されていません` });
   }
   return issues;
 }

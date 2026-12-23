@@ -183,7 +183,7 @@ describe("カンバンの生成の材料 (#1636)", () => {
     const d = design();
     view(d).kind = "list";
     expect(buildKanbanPlans(d)).toEqual([]);
-    expect(checkKanbans(d).some((i) => i.severity === "warning" && i.message.includes("kind"))).toBe(true);
+    expect(checkKanbans(d).some((i) => i.severity === "warning" && (i.detail ?? i.message).includes("kind"))).toBe(true);
   });
 
   it("generateKanbanConfig は、部品 (kanban-model.ts) の KanbanConfig の形の TypeScript を書く", () => {

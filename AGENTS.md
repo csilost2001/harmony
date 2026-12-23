@@ -23,6 +23,7 @@ Claude Code 固有の補足は `CLAUDE.md`、Codex 固有の設定は `.codex/co
 | 履歴・比較・共有・書き出し (設計のあゆみ・版を比べる・コミット文 / レビュー依頼文・個人メモ・この設計だけの書き出し・印刷用スタイル) | [ui-history-sharing.md](docs/spec/ui-history-sharing.md) |
 | アクセシビリティ・設定・学習・性能 (フォーカスリング・高コントラスト・動きを減らす・ショートカット・ヘルプの検索・長い一覧の窓表示) | [ui-a11y-settings-perf.md](docs/spec/ui-a11y-settings-perf.md) |
 | 初めての人が迷いやすいところの改善 (一覧の開き方の案内・「編集を終える」・追加ボタンの名前・衝突の判定と「前回の編集の続き」) | [ui-first-run-ux.md](docs/spec/ui-first-run-ux.md) |
+| 画面の言葉の対応表 (設計データの英語の名前を見出しに出さない・成熟度は 下書き / 暫定 / 確定・「プロジェクト」でなく「ワークスペース」。英語の名前が戻ったら落ちる検査) | [ui-terms.md](docs/spec/ui-terms.md) |
 | 処理フローの「流れ」表示 (AI が作った複雑な処理を人が読み、細かい仕様を人が書く画面: 入れ子・言葉の条件・確認済み ✓・その場で直す・判定表) | [process-flow-story-view.md](docs/spec/process-flow-story-view.md) |
 | 入力補助 (参照の補完・SQL の表名とカラム名・定義へ移動・検索できる選択・ID の候補・工程のおすすめ) | [ui-input-assist.md](docs/spec/ui-input-assist.md) |
 | AI 向けの入口 (やりたいこと → 読む資料・使う MCP tool・手順。接続して最初に `designer__get_project_context`。資料は MCP の Resources `harmony://docs/…`・`harmony://spec/…`) | [docs/AI-INDEX.md](docs/AI-INDEX.md) / [llms.txt](llms.txt) / [mcp-design-access.md](docs/spec/mcp-design-access.md) / [ai-recipes.md](docs/spec/ai-recipes.md) / [設計判断の記録](docs/decisions/README.md) / [コードの地図](docs/codemap.md) |

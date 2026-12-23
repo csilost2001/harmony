@@ -51,21 +51,22 @@ function satisfies(v: unknown, c: RuleCheck): boolean {
   }
 }
 
-interface Subject { target: RuleTarget; value: unknown; label: string; section: string; ref: DocIssueRef }
+/** label は機械向けの文の呼び名 (前の版のまま。ID を含むことがある)、human は人向けの文の呼び名 (内部の ID を出さない。#1785) */
+interface Subject { target: RuleTarget; value: unknown; label: string; human?: string; section: string; ref: DocIssueRef; ids?: Record<string, string> }
 
 function subjects(input: DesignDocInput): Subject[] {
   const out: Subject[] = [];
   for (const s of input.screens) {
     out.push({ target: "screen", value: s, label: s.name ?? s.id, section: `画面 ${s.name ?? s.id}`, ref: { kind: "screen", id: s.id } });
-    for (const it of s.items ?? []) out.push({ target: "screenItem", value: it, label: `${s.name ?? s.id} / ${it.label ?? it.id}`, section: `画面 ${s.name ?? s.id}`, ref: { kind: "screen", id: s.id } });
+    (s.items ?? []).forEach((it, i) => out.push({ target: "screenItem", value: it, label: `${s.name ?? s.id} / ${it.label ?? it.id}`, human: `${s.name ?? s.id} / ${it.label || `名前の無い項目 (${i + 1} 番目)`}`, section: `画面 ${s.name ?? s.id}`, ref: { kind: "screen", id: s.id }, ids: { itemId: String(it.id) } }));
   }
   for (const f of input.flows) {
     out.push({ target: "processFlow", value: f, label: f.meta.name ?? f.meta.id, section: `処理フロー ${f.meta.name ?? f.meta.id}`, ref: { kind: "processFlow", id: f.meta.id } });
-    for (const a of f.actions) out.push({ target: "action", value: a, label: `${f.meta.name ?? f.meta.id} / ${a.name ?? a.id ?? ""}`, section: `処理フロー ${f.meta.name ?? f.meta.id}`, ref: { kind: "processFlow", id: f.meta.id } });
+    f.actions.forEach((a, i) => out.push({ target: "action", value: a, label: `${f.meta.name ?? f.meta.id} / ${a.name ?? a.id ?? ""}`, human: `${f.meta.name ?? f.meta.id} / ${a.name || `名前の無い処理 (${i + 1} 番目)`}`, section: `処理フロー ${f.meta.name ?? f.meta.id}`, ref: { kind: "processFlow", id: f.meta.id }, ...(a.id ? { ids: { actionId: a.id } } : {}) }));
   }
   for (const t of input.tables) {
     out.push({ target: "table", value: t, label: t.name ?? t.id, section: `テーブル ${t.name ?? t.id}`, ref: { kind: "table", id: t.id } });
-    for (const c of t.columns ?? []) out.push({ target: "column", value: c, label: `${t.name ?? t.id} / ${c.name ?? c.physicalName}`, section: `テーブル ${t.name ?? t.id}`, ref: { kind: "table", id: t.id } });
+    (t.columns ?? []).forEach((c, i) => out.push({ target: "column", value: c, label: `${t.name ?? t.id} / ${c.name ?? c.physicalName}`, human: `${t.name ?? t.id} / ${c.name || c.physicalName || `名前の無い列 (${i + 1} 番目)`}`, section: `テーブル ${t.name ?? t.id}`, ref: { kind: "table", id: t.id }, ...(c.id ? { ids: { columnId: c.id } } : {}) }));
   }
   for (const b of input.businessFlows ?? []) out.push({ target: "businessFlow", value: b, label: b.name, section: `業務フロー ${b.name}`, ref: { kind: "businessFlow", id: b.id } });
   for (const r of input.reports ?? []) out.push({ target: "report", value: r, label: r.name, section: `帳票 ${r.name}`, ref: { kind: "report", id: r.id } });
@@ -92,9 +93,12 @@ function evaluateRule(rule: CustomRule, all: readonly Subject[], issues: DocIssu
     let ok: boolean;
     try { ok = satisfies(getPath(sub.value, rule.path), rule.check); } catch { ok = true; }
     if (ok) continue;
+    // 機械向けの文 (抑制の印) は前の版のまま。人向けの文は、呼び名に内部の ID を出さず、ルールに書いた道は「」で囲んで値として見せる (#1785)
+    const machine = rule.message ? `${rule.message} (${sub.label})` : `ルール「${rule.name}」: ${RULE_TARGET_LABELS[rule.target]}「${sub.label}」の ${rule.path} ${describeCheck(rule.check)}`;
+    const human = rule.message ? `${rule.message} (${sub.human ?? sub.label})` : `ルール「${rule.name}」: ${RULE_TARGET_LABELS[rule.target]}「${sub.human ?? sub.label}」の「${rule.path}」${describeCheck(rule.check)}`;
     issues.push({
       severity: rule.severity, section: sub.section, ref: sub.ref,
-      message: rule.message ? `${rule.message} (${sub.label})` : `ルール「${rule.name}」: ${RULE_TARGET_LABELS[rule.target]}「${sub.label}」の ${rule.path} ${describeCheck(rule.check)}`,
+      message: human, detail: machine, location: { field: rule.path, ...(sub.ids ? { ids: sub.ids } : {}) },
     });
   }
 }

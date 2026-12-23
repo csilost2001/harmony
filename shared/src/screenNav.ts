@@ -13,6 +13,7 @@
  * 仕様: docs/spec/screen-layout.md §6.4
  */
 import { walkLayout, type LayoutNode } from "./screenLayout.js";
+import { SCREEN_ITEM_BINDING_KIND_LABELS } from "./screenEditorTerms.js";
 
 export type WidthClass = "narrow" | "medium" | "wide";
 export const WIDTH_CLASSES: readonly WidthClass[] = ["narrow", "medium", "wide"];
@@ -38,9 +39,15 @@ export interface NavProblem {
   severity: "warning" | "info";
   code: "link-param-missing" | "nav-bad-value" | "nav-unknown-screen" | "params-without-screen" | "hidden-everywhere" | "hidden-required-input"
     | "row-link-bad-column" | "row-not-list" | "self-row" | "selected-row-not-selectable" | "filter-unknown-input" | "load-input-missing";
+  /** 機械向けの文 (ID と欄の道を含む。抑制の印・直し方の案内はこの文から) */
   message: string;
+  /** 人向けの文 (処理・項目を名前で書き、内部の ID と欄の道を出さない。無ければ点検の側が message から作る。#1785) */
+  human?: string;
   nodeId?: string;
   itemId?: string;
+  /** 当たる処理フロー・アクションの ID (位置の ids に入れる) */
+  flowId?: string;
+  actionId?: string;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -288,7 +295,7 @@ export function screenNavProblems(screen: NavScreenLike, screens: ReadonlyArray<
 
 export interface NavFlowLike {
   meta: { id: string; name?: string; screenId?: string };
-  actions?: ReadonlyArray<{ id?: string; trigger?: unknown; inputs?: ReadonlyArray<{ name: string; required?: boolean; defaultValue?: unknown }> }>;
+  actions?: ReadonlyArray<{ id?: string; name?: string; trigger?: unknown; inputs?: ReadonlyArray<{ name: string; label?: string; required?: boolean; defaultValue?: unknown }> }>;
 }
 
 /**
@@ -322,10 +329,23 @@ export function screenFilterProblems(screen: NavScreenLike, flows: readonly NavF
   const filters = (screen.items ?? []).filter((i) => i.binding?.kind === "queryParam");
   const filterName = (i: (typeof filters)[number]): string => i.binding?.path || i.id;
   const inputNames = new Set(loads.flatMap((l) => (l.action.inputs ?? []).map((x) => x.name)));
+  // 人向けの文の、処理と項目の呼び名 (内部の ID を出さない。#1785)
+  const loadName = (l: (typeof loads)[number]): string => {
+    const acts = l.flow.actions ?? [];
+    const flowName = `処理フロー「${l.flow.meta.name || l.flow.meta.id}」`;
+    if (l.action.name) return `${flowName}の処理「${l.action.name}」`;
+    return acts.length > 1 ? `${flowName}の名前の無い処理 (${acts.indexOf(l.action) + 1} 番目)` : flowName;
+  };
+  const itemName = (i: (typeof filters)[number]): string => {
+    const label = typeof i.label === "string" ? i.label.trim() : "";
+    return label ? `「${label}」` : ` (名前の無い項目 ${(screen.items ?? []).indexOf(i) + 1} 番目)`;
+  };
+  const kindName = (k: string): string => `結びの種類「${SCREEN_ITEM_BINDING_KIND_LABELS[k] ?? k}」`;
   for (const f of filters) {
     const n = filterName(f);
-    if (!inputNames.has(n)) out.push({ severity: "warning", code: "filter-unknown-input", itemId: f.id,
-      message: `絞り込みの入力「${f.id}」(問い合わせの名前「${n}」) を受け取る入力が、画面を開いたときに読むアクション (${loads.map((l) => `${l.flow.meta.id}/${l.action.id ?? "?"}`).join("・")}) にありません` });
+    if (!inputNames.has(n)) out.push({ severity: "warning", code: "filter-unknown-input", itemId: f.id, flowId: loads[0].flow.meta.id, actionId: loads[0].action.id,
+      message: `絞り込みの入力「${f.id}」(問い合わせの名前「${n}」) を受け取る入力が、画面を開いたときに読むアクション (${loads.map((l) => `${l.flow.meta.id}/${l.action.id ?? "?"}`).join("・")}) にありません`,
+      human: `絞り込みの入力${itemName(f)} (問い合わせの名前「${n}」) を受け取る入力が、画面を開いたときに読む処理 (${loads.map(loadName).join("・")}) にありません` });
   }
   // 経路の名前・絞り込みの名前・経路に結んだ画面項目 (binding.kind = routeParam) の ID
   // 経路・セッションに結んだ画面項目 (routeParam / session) も、ID が同じ名前の入力に渡せる
@@ -339,8 +359,9 @@ export function screenFilterProblems(screen: NavScreenLike, flows: readonly NavF
     for (const inp of l.action.inputs ?? []) {
       // 既定値のある入力は、渡さなくても読める
       if (!inp.required || inp.defaultValue !== undefined || supplied.has(inp.name) || byEvent.has(inp.name)) continue;
-      out.push({ severity: "warning", code: "load-input-missing",
-        message: `画面を開いたときに読むアクション ${l.flow.meta.id}/${l.action.id ?? "?"} の必須の入力「${inp.name}」を、この画面が渡せません (画面の経路の :${inp.name}・問い合わせの名前「${inp.name}」の絞り込みの入力 (binding.kind = queryParam)・経路に結んだ画面項目「${inp.name}」(binding.kind = routeParam) のどれかを置いてください)` });
+      out.push({ severity: "warning", code: "load-input-missing", flowId: l.flow.meta.id, actionId: l.action.id,
+        message: `画面を開いたときに読むアクション ${l.flow.meta.id}/${l.action.id ?? "?"} の必須の入力「${inp.name}」を、この画面が渡せません (画面の経路の :${inp.name}・問い合わせの名前「${inp.name}」の絞り込みの入力 (binding.kind = queryParam)・経路に結んだ画面項目「${inp.name}」(binding.kind = routeParam) のどれかを置いてください)`,
+        human: `画面を開いたときに読む${loadName(l)}の必須の入力「${inp.label || inp.name}」を、この画面が渡せません (画面の経路の :${inp.name}・問い合わせの名前「${inp.name}」の絞り込みの入力 (${kindName("queryParam")})・経路に結んだ画面項目「${inp.name}」(${kindName("routeParam")}) のどれかを置いてください)` });
     }
   }
   return out;

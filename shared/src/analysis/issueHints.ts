@@ -1,9 +1,9 @@
 /**
  * 要確認の指摘に添える「どう直すか」(機械的な案内)。designer__check_design の応答の `hint`。
- * 指摘の文言の型から決める (指摘の元の検査は、文言を変えるとここが外れる — 試験 shared/src/analysis/integrity.test.ts が、規則ごとに実際の文言を通して、hint が付くことを見張る)。
+ * 指摘の機械向けの文 (`detail`) の型から決める (指摘の元の検査は、機械向けの文を変えるとここが外れる — 試験 shared/src/analysis/integrity.test.ts が、規則ごとに実際の文言を通して、hint が付くことを見張る)。
  * 案内だけで、設計は書き換えない。AI は案内に従って直し、もう一度 check_design で確かめる。
  */
-export interface HintableIssue { severity?: string; section?: string; message: string }
+export interface HintableIssue { severity?: string; section?: string; message: string; detail?: string }
 
 /** [指摘の文言, 直し方, (あれば) 指摘の対象 (section) が合うこと] */
 const RULES: Array<[RegExp, (m: RegExpExecArray) => string, RegExp?]> = [
@@ -63,7 +63,8 @@ const RULES: Array<[RegExp, (m: RegExpExecArray) => string, RegExp?]> = [
 /** 指摘の直し方 (なければ null) */
 export function issueHint(issue: HintableIssue): string | null {
   for (const [re, f, sectionRe] of RULES) {
-    const m = re.exec(issue.message);
+    // 機械向けの文 (detail) から引く。人向けの文を直しても、案内は外れない (#1785)
+    const m = re.exec(issue.detail ?? issue.message);
     if (m && (!sectionRe || sectionRe.test(issue.section ?? ""))) return f(m);
   }
   return null;

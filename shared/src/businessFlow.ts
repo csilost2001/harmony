@@ -48,7 +48,10 @@ export interface BusinessFlowIssue {
   severity: "error" | "warning" | "info";
   code: "duplicate-id" | "unknown-lane" | "dangling-next" | "no-start" | "no-end" | "unreachable" | "dead-end"
     | "end-with-next" | "decision-branches" | "decision-unlabeled" | "unknown-screen" | "unknown-flow" | "unknown-role";
+  /** 機械向けの文 (ID を含む。抑制の印はこの文から) */
   message: string;
+  /** 人向けの文 (工程・レーンを名前で書き、内部の ID を出さない。#1785)。無ければ message と同じ */
+  human?: string;
   stepId?: string;
   laneId?: string;
 }
@@ -86,40 +89,45 @@ export function reachableSteps(flow: Pick<BusinessFlow, "steps">): Set<string> {
 export function validateBusinessFlow(flow: BusinessFlow, refs: BusinessFlowRefs = {}): BusinessFlowIssue[] {
   const issues: BusinessFlowIssue[] = [];
   const laneIds = new Set<string>();
+  // 人向けの呼び名 (名前の無いものは何番目か。内部の ID は出さない)
+  const laneHuman = (l: { name?: string }) => (l.name ? `レーン「${l.name}」` : `名前の無いレーン (${flow.lanes.indexOf(l as never) + 1} 番目)`);
+  const stepHuman = (st: { name?: string }) => (st.name ? `工程「${st.name}」` : `名前の無い工程 (${flow.steps.indexOf(st as never) + 1} 番目)`);
+  const sameNames = (list: ReadonlyArray<{ id: string }>, id: string, name: (x: never) => string) => list.filter((x) => x.id === id).map((x) => name(x as never)).join("・");
   for (const l of flow.lanes) {
-    if (laneIds.has(l.id)) issues.push({ severity: "error", code: "duplicate-id", laneId: l.id, message: `レーン ID「${l.id}」が重複しています` });
+    if (laneIds.has(l.id)) issues.push({ severity: "error", code: "duplicate-id", laneId: l.id, message: `レーン ID「${l.id}」が重複しています`, human: `同じ ID のレーンが 2 つ以上あります (${sameNames(flow.lanes, l.id, laneHuman)})。レーンの ID は 1 つずつ違うものにしてください` });
     laneIds.add(l.id);
     if (l.roleRef && refs.roles && !refs.roles.has(l.roleRef)) {
-      issues.push({ severity: "warning", code: "unknown-role", laneId: l.id, message: `レーン「${l.name}」の役割「${l.roleRef}」が規約に定義されていません` });
+      issues.push({ severity: "warning", code: "unknown-role", laneId: l.id, message: `レーン「${l.name}」の役割「${l.roleRef}」が規約に定義されていません`, human: `${laneHuman(l)}の役割「${l.roleRef}」が規約に定義されていません` });
     }
   }
   const stepIds = new Set<string>();
   for (const s of flow.steps) {
-    if (stepIds.has(s.id)) issues.push({ severity: "error", code: "duplicate-id", stepId: s.id, message: `工程 ID「${s.id}」が重複しています` });
+    if (stepIds.has(s.id)) issues.push({ severity: "error", code: "duplicate-id", stepId: s.id, message: `工程 ID「${s.id}」が重複しています`, human: `同じ ID の工程が 2 つ以上あります (${sameNames(flow.steps, s.id, stepHuman)})。工程の ID は 1 つずつ違うものにしてください` });
     stepIds.add(s.id);
   }
   for (const s of flow.steps) {
     const at = `工程「${s.name || s.id}」`;
-    if (!laneIds.has(s.lane)) issues.push({ severity: "error", code: "unknown-lane", stepId: s.id, message: `${at}のレーン「${s.lane}」が存在しません` });
+    const atH = stepHuman(s);
+    if (!laneIds.has(s.lane)) issues.push({ severity: "error", code: "unknown-lane", stepId: s.id, laneId: s.lane, message: `${at}のレーン「${s.lane}」が存在しません`, human: `${atH}を置いたレーンがありません (消されたか、ID が変わったレーン)` });
     for (const n of s.next ?? []) {
-      if (!stepIds.has(n.to)) issues.push({ severity: "error", code: "dangling-next", stepId: s.id, message: `${at}の次の工程「${n.to}」が存在しません` });
+      if (!stepIds.has(n.to)) issues.push({ severity: "error", code: "dangling-next", stepId: s.id, message: `${at}の次の工程「${n.to}」が存在しません`, human: `${atH}からつながる先の工程がありません (消されたか、ID が変わった工程)` });
     }
-    if (s.kind === "end" && (s.next ?? []).length) issues.push({ severity: "warning", code: "end-with-next", stepId: s.id, message: `${at}は終了ですが、次の工程があります` });
-    if (s.kind !== "end" && !(s.next ?? []).length) issues.push({ severity: "warning", code: "dead-end", stepId: s.id, message: `${at}に次の工程がありません (終了にするか、次の工程をつないでください)` });
+    if (s.kind === "end" && (s.next ?? []).length) issues.push({ severity: "warning", code: "end-with-next", stepId: s.id, message: `${at}は終了ですが、次の工程があります`, human: `${atH}は終了ですが、次の工程があります` });
+    if (s.kind !== "end" && !(s.next ?? []).length) issues.push({ severity: "warning", code: "dead-end", stepId: s.id, message: `${at}に次の工程がありません (終了にするか、次の工程をつないでください)`, human: `${atH}に次の工程がありません (終了にするか、次の工程をつないでください)` });
     if (s.kind === "decision") {
       const outs = s.next ?? [];
-      if (outs.length < 2) issues.push({ severity: "warning", code: "decision-branches", stepId: s.id, message: `${at}は判断ですが、分岐が ${outs.length} つしかありません` });
-      else if (outs.some((n) => !n.label)) issues.push({ severity: "info", code: "decision-unlabeled", stepId: s.id, message: `${at}の分岐に条件が書かれていないものがあります` });
+      if (outs.length < 2) issues.push({ severity: "warning", code: "decision-branches", stepId: s.id, message: `${at}は判断ですが、分岐が ${outs.length} つしかありません`, human: `${atH}は判断ですが、分岐が ${outs.length} つしかありません` });
+      else if (outs.some((n) => !n.label)) issues.push({ severity: "info", code: "decision-unlabeled", stepId: s.id, message: `${at}の分岐に条件が書かれていないものがあります`, human: `${atH}の分岐に条件が書かれていないものがあります` });
     }
-    if (s.screenRef && refs.screens && !refs.screens.has(s.screenRef)) issues.push({ severity: "warning", code: "unknown-screen", stepId: s.id, message: `${at}の画面「${s.screenRef}」が存在しません` });
-    if (s.processFlowRef && refs.flows && !refs.flows.has(s.processFlowRef)) issues.push({ severity: "warning", code: "unknown-flow", stepId: s.id, message: `${at}の処理フロー「${s.processFlowRef}」が存在しません` });
+    if (s.screenRef && refs.screens && !refs.screens.has(s.screenRef)) issues.push({ severity: "warning", code: "unknown-screen", stepId: s.id, message: `${at}の画面「${s.screenRef}」が存在しません`, human: `${atH}の画面「${s.screenRef}」が存在しません` });
+    if (s.processFlowRef && refs.flows && !refs.flows.has(s.processFlowRef)) issues.push({ severity: "warning", code: "unknown-flow", stepId: s.id, message: `${at}の処理フロー「${s.processFlowRef}」が存在しません`, human: `${atH}の処理フロー「${s.processFlowRef}」が存在しません` });
   }
   if (flow.steps.length) {
     if (!flow.steps.some((s) => s.kind === "start")) issues.push({ severity: "warning", code: "no-start", message: "開始の工程がありません" });
     if (!flow.steps.some((s) => s.kind === "end")) issues.push({ severity: "warning", code: "no-end", message: "終了の工程がありません" });
     const reach = reachableSteps(flow);
     for (const s of flow.steps) {
-      if (!reach.has(s.id)) issues.push({ severity: "warning", code: "unreachable", stepId: s.id, message: `工程「${s.name || s.id}」は開始からたどり着けません` });
+      if (!reach.has(s.id)) issues.push({ severity: "warning", code: "unreachable", stepId: s.id, message: `工程「${s.name || s.id}」は開始からたどり着けません`, human: `${stepHuman(s)}は開始からたどり着けません` });
     }
   }
   return issues;

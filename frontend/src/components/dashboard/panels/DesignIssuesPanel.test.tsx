@@ -3,7 +3,8 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { buildDesignDocument, issueCounts, skippedIssues } from "@harmony/shared";
 
 const request = vi.fn();
 vi.mock("../../../mcp/mcpBridge", () => ({
@@ -85,5 +86,26 @@ describe("DesignIssuesPanel", () => {
     request.mockImplementation(async (m: string) => { if (m === "workspace.getHealth") throw new Error("x"); return {}; });
     renderPanel();
     expect((await screen.findByTestId("design-issues-warning")).textContent).toMatch(/警告 \d+/);
+  });
+
+  it("指摘の文は並べず、件数と「見る」だけ。「見る」は設計の分析の要確認を、エラーと警告の絞り込みで開く (#1785)", async () => {
+    let at = "";
+    const Where = () => { at = `${useLocation().pathname}${useLocation().search}`; return null; };
+    render(<MemoryRouter initialEntries={["/"]}><DesignIssuesPanel /><Routes><Route path="*" element={<Where />} /></Routes></MemoryRouter>);
+    await screen.findByTestId("design-issues-warning");
+    // 指摘の文 (外から足したスキーマ違反の文) は出さない。一覧は設計の分析の 1 か所
+    expect(screen.getByTestId("design-issues-panel").textContent).not.toContain("スキーマ: 件数が少なすぎます");
+    expect(screen.queryByTestId("design-issue-link")).toBeNull();
+    fireEvent.click(screen.getByTestId("design-issues-open"));
+    await waitFor(() => expect(at).toBe("/w/x/analysis?tab=issues&sev=problems"));
+  });
+
+  it("件数は、設計の分析・設計書と同じ数え方 (読めなかったファイルはエラーに数える)", async () => {
+    loadDesignInput.mockResolvedValue({ input, skipped: ["tables/broken.json"] });
+    renderPanel();
+    const expected = issueCounts([...skippedIssues(["tables/broken.json"]), ...buildDesignDocument(input as never).issues]);
+    expect((await screen.findByTestId("design-issues-error")).textContent).toContain(`エラー ${expected.error}`);
+    expect(expected.error).toBeGreaterThanOrEqual(1);
+    expect(screen.getByTestId("design-issues-warning").textContent).toContain(`警告 ${expected.warning}`);
   });
 });

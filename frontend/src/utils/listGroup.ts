@@ -1,3 +1,5 @@
+import { maturityLabel } from "@harmony/shared";
+
 /**
  * 一覧のグループ表示 (UI 改善提案 続編 第 6 弾 #102)。画面に依存しない純関数。
  * 並び (ソート) は、グループの中でそのまま保つ。グループの並びは、最初に出てきた順。
@@ -38,7 +40,7 @@ export function groupSegments<T>(items: readonly T[], keyOf: (item: T) => string
   return out;
 }
 
-/** 成熟度 (draft / provisional / committed。未設定は draft) のグループ名 */
+/** 成熟度のグループ名 (画面の言葉の表の名前。未設定は下書き。#1785) */
 export function maturityGroupName(m: string | undefined | null): string {
-  return m === "committed" ? "確定 (committed)" : m === "provisional" ? "暫定 (provisional)" : "下書き (draft)";
+  return maturityLabel(m === "committed" || m === "provisional" ? m : "draft");
 }

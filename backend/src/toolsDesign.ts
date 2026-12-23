@@ -290,7 +290,8 @@ export const designTools = [
     name: "designer__check_design",
     description:
       "設計全体の「要確認事項」(画面の部品・項目、処理フロー、業務フロー、帳票、権限、CRUD などの抜け・矛盾) を検査して返します。設計書ビュー・`npm run check:design` と同じ検査です。" +
-      "設計を直したあと、完了を報告する前に呼び、error / warning が 0 件 (ok: true) になるまで直してください。仕様: docs/spec/design-document.md",
+      "設計を直したあと、完了を報告する前に呼び、error / warning が 0 件 (ok: true) になるまで直してください。" +
+      "指摘ごとに message (人向けの文。ID と欄の道を外し、表示名で書く)・detail (機械向けの文。ID と欄の道を含む)・location (field: 直す欄の道・path: 設計の中の位置・ids: 出てくる ID) と、あれば hint (直し方) が付きます。直す場所は detail と location で決めてください。仕様: docs/spec/design-document.md・docs/spec/design-check.md「指摘の文と位置」",
     inputSchema: {
       type: "object" as const,
       properties: { includeInfo: { type: "boolean", description: "情報 (info) の項目も含める (既定は含めない)" } },

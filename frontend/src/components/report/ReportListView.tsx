@@ -8,7 +8,7 @@
 import { ModalShell } from "../common/ModalShell";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { REPORT_FORMAT_LABELS, validateReport, type Report } from "@harmony/shared";
+import { maturityLabel, REPORT_FORMAT_LABELS, validateReport, type Report } from "@harmony/shared";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { buildDefaultReport, deleteReport, errorText, listReports, saveReport, useReports } from "../../store/reportStore";
@@ -32,7 +32,6 @@ import { EmptyState } from "../common/EmptyState";
 import { LIST_TITLES } from "../common/listTitles";
 import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithTemporaryId";
 
-const MATURITY: Record<string, string> = { draft: "作成中", provisional: "レビュー中", committed: "確定" };
 
 export function ReportListView() {
   const navigate = useNavigate();
@@ -139,7 +138,7 @@ export function ReportListView() {
         return n ? <span className="bfl-issues">{n}</span> : <span className="bfl-ok">なし</span>;
       },
     },
-    { key: "maturity", header: "成熟度", width: "100px", render: (f) => MATURITY[f.maturity ?? ""] ?? "" },
+    { key: "maturity", header: "成熟度", width: "100px", render: (f) => maturityLabel(f.maturity) },
     { key: "updatedAt", header: "更新", width: "110px", sortable: true, sortAccessor: (f) => f.updatedAt ?? "", render: (f) => <>{f.updatedAt ? new Date(f.updatedAt).toLocaleDateString("ja-JP") : ""}<LastEditor edit={lastEditors.get(`report:${f.id}`)} /></> },
   ], [lastEditors]);
 

@@ -71,7 +71,7 @@ const maturityOf = (data: unknown): unknown => {
 export function violatesApprovalPolicy(access: AccessFile, approvals: ApprovalsFile, kind: OpsEntityKind, id: string, data: unknown): string | null {
   if (!access.policy.requireApprovalForCommitted || maturityOf(data) !== "committed") return null;
   const a = approvals.items.find((x) => x.kind === kind && x.id === id);
-  if (!a || a.state !== "approved" || !a.hash) return "確定 (committed) にするには、承認が必要です。「連携と運用」の「レビューと承認」で、承認を受けてください";
+  if (!a || a.state !== "approved" || !a.hash) return "成熟度を「確定」にするには、承認が必要です。「連携と運用」の「レビューと承認」で、承認を受けてください";
   if (a.hash !== sha256(canonicalForHash(data))) return "承認のあとに内容が変わっています。確定のままにするには、もう一度承認を受けてください (または、成熟度を下書き / 暫定に戻してください)";
   return null;
 }

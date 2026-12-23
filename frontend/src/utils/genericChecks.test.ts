@@ -24,7 +24,7 @@ const base = (): DesignDocInput => ({
   flows: [{ meta: { id: "f1", name: "処理1" }, actions: [{ id: "a1" }] }],
   genericDefinitions: [],
 } as unknown as DesignDocInput);
-const msgs = (i: DesignDocInput) => [...checkGenericDefinitions(i), ...checkIntegrity(i)].map((x) => `${x.severity}|${x.section}|${x.message}`);
+const msgs = (i: DesignDocInput) => [...checkGenericDefinitions(i), ...checkIntegrity(i)].map((x) => `${x.severity}|${x.section}|${x.detail ?? x.message}`);
 const withDef = (g: Record<string, unknown>) => { const i = base(); i.genericDefinitions = [g as never]; return i; };
 
 const goodSm = () => ({

@@ -36,7 +36,7 @@ const screen = (over: Partial<DocScreen> = {}, nameItem: Record<string, unknown>
 const input = (screens: DocScreen[], flows: DocFlow[], extra: Partial<DesignDocInput> = {}): DesignDocInput => ({
   project: { name: "試験" }, screens: [...screens, { id: "customer-list", name: "顧客一覧" }, { id: "done", name: "登録完了" }], flows, tables: [customer, history], ...extra,
 });
-const messages = (i: DesignDocInput) => checkScreenBehavior(i).map((x) => `${x.severity}: ${x.message}`);
+const messages = (i: DesignDocInput) => checkScreenBehavior(i).map((x) => `${x.severity}: ${(x.detail ?? x.message)}`);
 
 describe("入力の項目の結び (5.3。どれも情報)", () => {
   it("押したときの処理が、結んだ列に書けば、何も出さない", () => {
@@ -132,7 +132,7 @@ describe("ボタンの「終わったら」(2.3.3)", () => {
 
   // まとめ役の確認の指摘 1: 条件つき・手前で終わるかもしれない画面遷移を「必ず移る」と言わない
   const tr = (target: string, extra: Record<string, unknown> = {}) => ({ id: `t-${target}`, kind: "screenTransition", description: "", targetScreenId: target, ...extra });
-  const severities = (i: DesignDocInput) => checkScreenBehavior(i).filter((x) => !x.message.includes("両方を持ちます")).map((x) => `${x.severity}: ${/使われません|重なっています|道によって/.exec(x.message)?.[0] ?? x.message}`);
+  const severities = (i: DesignDocInput) => checkScreenBehavior(i).filter((x) => !(x.detail ?? x.message).includes("両方を持ちます")).map((x) => `${x.severity}: ${/使われません|重なっています|道によって/.exec((x.detail ?? x.message))?.[0] ?? (x.detail ?? x.message)}`);
 
   it("最上位でも条件 (runIf) の付いた画面遷移は、通らない道があるので情報 (道によって)", () => {
     expect(severities(withDest([tr("done", { runIf: "@ok == true" })]))).toEqual(["info: 道によって"]);
@@ -209,13 +209,13 @@ describe("文の終わりの欄のキーで、右の詳細の飛び先が引け�
     cases.push(input([s1], [flow("customer-save", "顧客を登録する", [insertName(), branch])]));
     cases.push(input([screen({}, { binding: { kind: "viewColumn" } })], []));
     const issues = cases.flatMap((c) => checkScreenBehavior(c));
-    const kinds = new Set(issues.map((x) => x.message.replace(/「[^」]*」/g, "").slice(0, 12)));
+    const kinds = new Set(issues.map((x) => (x.detail ?? x.message).replace(/「[^」]*」/g, "").slice(0, 12)));
     expect(kinds.size).toBeGreaterThanOrEqual(6);
     for (const x of issues) {
-      expect(issueHint(x), x.message).toBeTruthy();
-      const key = issueFieldKey(x.message);
-      expect(key, x.message).toBeDefined();
-      expect(screenItemFieldTarget(key).tab, x.message).toBe(key === "binding" ? "data" : "behavior");
+      expect(issueHint(x), (x.detail ?? x.message)).toBeTruthy();
+      const key = issueFieldKey(x);
+      expect(key, (x.detail ?? x.message)).toBeDefined();
+      expect(screenItemFieldTarget(key).tab, (x.detail ?? x.message)).toBe(key === "binding" ? "data" : "behavior");
     }
   });
 });
@@ -245,7 +245,7 @@ describe("U-9 同梱のサンプル: 新しい点検の error / warning は 0 �
       };
       const issues = checkScreenBehavior(i);
       expect(issues.filter((x) => x.severity !== "info"), s.name).toEqual([]);
-      for (const x of issues) infos.push(`${s.name} / ${x.section}: ${x.message}`);
+      for (const x of issues) infos.push(`${s.name} / ${x.section}: ${(x.detail ?? x.message)}`);
     }
     // 列に結んだ入力の項目は 6 件 (english-learning と -tailwind の「プロフィール/設定」の 3 件ずつ)。この画面には保存のイベントが無い
     expect(infos).toEqual([
@@ -257,7 +257,7 @@ describe("U-9 同梱のサンプル: 新しい点検の error / warning は 0 �
   it("設計書の要確認 (designer__check_design・check:design と同じ) に入る", () => {
     const i = input([screen()], []);
     const { issues } = buildDesignDocument(i);
-    expect(issues.some((x) => x.message.includes("テーブル「顧客」に書いていません"))).toBe(true);
+    expect(issues.some((x) => (x.detail ?? x.message).includes("テーブル「顧客」に書いていません"))).toBe(true);
   });
 });
 
@@ -290,7 +290,7 @@ describe("書きかけの設計でも落ちない (まとめ役の確認の指�
     b.flows = [null, { meta: null }, ...(b.flows as unknown[])];
     const issues = checkScreenBehavior(b as unknown as DesignDocInput);
     // 読める所は、ふつうに点検する: 条件つきの画面遷移。結んだ列 c は物理名が無いので、書く列とは比べない
-    const msgs = issues.map((x) => x.message);
+    const msgs = issues.map((x) => (x.detail ?? x.message));
     expect(msgs).toEqual(expect.arrayContaining([expect.stringContaining("道によって、移る画面が違います")]));
     expect(msgs.some((m) => m.includes("が書く列"))).toBe(false);
   });
@@ -307,8 +307,8 @@ describe("書きかけの設計でも落ちない (まとめ役の確認の指�
       layoutComponents: [],
     } as unknown as DesignDocInput;
     const { issues } = buildDesignDocument(input);
-    expect(issues.some((x) => x.message.includes("道によって、移る画面が違います"))).toBe(true);
-    expect(issues.some((x) => x.message.includes("が書く列"))).toBe(false);
+    expect(issues.some((x) => (x.detail ?? x.message).includes("道によって、移る画面が違います"))).toBe(true);
+    expect(issues.some((x) => (x.detail ?? x.message).includes("が書く列"))).toBe(false);
   });
 
   it("画面のそろえ (sanitizeScreen) は、部品の木の null・物でない欄も取り除く (原本は変えない)", () => {

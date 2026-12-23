@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { buildDesignDocument, type DocIssue } from "@harmony/shared";
+import { buildDesignDocument, skippedIssues, type DocIssue } from "@harmony/shared";
 import { useWorkspacePath } from "../../../hooks/useWorkspacePath";
 import { mcpBridge } from "../../../mcp/mcpBridge";
 import { loadDesignInput } from "../../document/loadDesignInput";
@@ -36,12 +36,13 @@ export function TodayPanel() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const reload = async () => {
       try {
-        const [{ input }, m] = await Promise.all([
+        const [{ input, skipped: sk }, m] = await Promise.all([
           loadDesignInput(),
           mcpBridge.request("listAllMarkers", { unresolvedOnly: true }) as Promise<{ items?: MarkerItem[] } | null>,
         ]);
         if (cancelled) return;
-        setIssues(buildDesignDocument(input).issues);
+        // 読めなかったファイルもエラーに入れる (設計の分析・ダッシュボードの要確認と同じ数え方。#1785)
+        setIssues([...skippedIssues(sk ?? []), ...buildDesignDocument(input).issues]);
         setMarkers(m?.items ?? []);
         setError(null);
       } catch (e) {

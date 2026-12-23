@@ -7,14 +7,14 @@ import { memoizeBySignature } from "./dataSignature.js";
 import { scanWorkspaceHealth } from "./workspaceHealth.js";
 import { runHeavyRead } from "./security/heavyReads.js";
 import { readProjectWithUnregistered } from "./registryMerge.js";
-import { describeAjvError } from "./ajvMessages.js";
+import { ajvWhereHuman, describeAjvError } from "./ajvMessages.js";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { entityDirOf, harmonyFile, listAllTables, listEntitiesReadOnly, listProcessFlows, readScreenEntity, resolveDataRoot, validateDocSchema, validateEntitySchema, validateGenericDefinitionSchema, type DocSchemaKind } from "./projectStorage.js";
 import { readJSON } from "./storageCore.js";
 import { createFileMemo } from "./fileMemo.js";
 import { readCheckSettings } from "./designCheckSettings.js";
-import { isTemporaryId, sanitizeBusinessFlow, sanitizeReport, shapeProblems, temporaryIdMessage } from "@harmony/shared";
+import { describePointer, isTemporaryId, sanitizeBusinessFlow, sanitizeReport, shapeProblems, temporaryIdMessage, type IssueLocation } from "@harmony/shared";
 import { listBusinessFlowsDetailed, listReportsDetailed } from "./docStore.js";
 import { collectOpsIssues } from "./ops/opsIssues.js";
 import { collectScaffoldIssues } from "./ops/scaffold.js";
@@ -23,8 +23,27 @@ export interface SchemaIssue {
   severity: "error" | "warning" | "info";
   /** 「テーブル 顧客」のような、設計書の要確認と同じ形の対象名 */
   section: string;
+  /** 人向けの文 (場所は表示名の言葉)。設計書の要確認と同じ */
   message: string;
+  /** 機械向けの文 (場所は JSON Pointer)。抑制の印と直し方の案内はこちらから引く (#1785)。無いものは、設計書が message をそのまま使う */
+  detail?: string;
+  /** 機械向けの位置 */
+  location?: IssueLocation;
   ref?: { kind: "screen" | "table" | "processFlow" | "businessFlow" | "report"; id: string };
+}
+
+type AjvErr = Parameters<typeof describeAjvError>[0];
+/** スキーマ違反 1 件の、人向けの文・機械向けの文・位置 (同じ違反から作る) */
+function schemaText(err: AjvErr, data: unknown): Pick<SchemaIssue, "message" | "detail" | "location"> {
+  const p = (err.params ?? {}) as Record<string, unknown>;
+  const prop = p.missingProperty ?? p.additionalProperty ?? p.unevaluatedProperty;
+  const path = err.instancePath || "/";
+  const field = typeof prop === "string" ? prop : path.split("/").filter((x) => x && !/^\d+$/.test(x)).pop();
+  return {
+    message: `スキーマ: ${describeAjvError(err, ajvWhereHuman(err, describePointer(data, err.instancePath || "")))}`,
+    detail: `スキーマ: ${describeAjvError(err)}`,
+    location: { path: typeof prop === "string" ? `${path === "/" ? "" : path}/${prop}` : path, ...(field ? { field } : {}) },
+  };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -36,7 +55,7 @@ async function computeSchemaIssues(root: string): Promise<SchemaIssue[]> {
   const out: SchemaIssue[] = [];
   const dataRoot = await resolveDataRoot(root);
   const issuesOf = async (kind: "screen" | "table" | "processFlow", label: string, id: string, name: string | undefined, data: unknown): Promise<SchemaIssue[]> =>
-    (await validateEntitySchema(kind, data)).map((err) => ({ severity: "warning" as const, section: `${label} ${name || id}`, message: `スキーマ: ${describeAjvError(err)}`, ref: { kind, id } }));
+    (await validateEntitySchema(kind, data)).map((err) => ({ severity: "warning" as const, section: `${label} ${name || id}`, ...schemaText(err, data), ref: { kind, id } }));
   const fileOf = (kind: "screen" | "table" | "processFlow", id: string) => path.join(entityDirOf(kind, dataRoot), `${id}.json`);
 
   const project = (await readProjectWithUnregistered(root)).project;
@@ -91,7 +110,7 @@ async function computeOtherSchemaIssues(dataRoot: string): Promise<SchemaIssue[]
         if (!isRecord(d)) return [];
         const id = typeof d.id === "string" ? d.id : path.basename(file, ".json");
         return (await validateDocSchema(o.kind, d)).map((err) => ({
-          severity: "warning" as const, section: `${o.label} ${nameOf(d, id)}`, message: `スキーマ: ${describeAjvError(err)}`,
+          severity: "warning" as const, section: `${o.label} ${nameOf(d, id)}`, ...schemaText(err, d),
           ...(o.ref ? { ref: { kind: o.ref, id } } : {}),
         }));
       }));
@@ -108,7 +127,7 @@ async function computeOtherSchemaIssues(dataRoot: string): Promise<SchemaIssue[]
         const section = `汎用定義 ${kind}/${nameOf(d, path.basename(file, ".json"))}`;
         const errs = await validateGenericDefinitionSchema(kind, d);
         if (errs === null) return [{ severity: "warning" as const, section, message: `スキーマ: 汎用定義の種類「${kind}」(フォルダの名前) のスキーマがありません。種類の綴りを確かめてください` }];
-        return errs.map((err) => ({ severity: "warning" as const, section, message: `スキーマ: ${describeAjvError(err)}` }));
+        return errs.map((err) => ({ severity: "warning" as const, section, ...schemaText(err, d) }));
       }));
     }
   }

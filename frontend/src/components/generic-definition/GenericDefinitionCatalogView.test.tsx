@@ -38,7 +38,7 @@ describe("GenericDefinitionCatalogView", () => {
   it("renders header and description", () => {
     const { container } = renderCatalog();
     expect(container.textContent).toContain("汎用定義カタログ");
-    expect(container.textContent).toContain("Generic Definition Catalog");
+    expect(container.textContent).toContain("22 種類の汎用設計定義を管理します");
   });
 
   it("renders one card per registered kind", () => {

@@ -111,7 +111,7 @@ export function CodexSettingsView() {
           <i className="bi bi-robot" /> AI 設定
         </h2>
         <p className="codex-settings-subtitle">
-          ProcessFlow 生成・画面デザイン生成などのアプリ内 AI 機能には、ChatGPT サブスクリプションへのログインが必要です。
+          処理フローの生成・画面デザインの生成などのアプリ内 AI 機能には、ChatGPT サブスクリプションへのログインが必要です。
         </p>
       </div>
 

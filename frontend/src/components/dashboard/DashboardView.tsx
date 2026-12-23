@@ -221,7 +221,7 @@ export function DashboardView() {
           <h1 className="dashboard-title">
             <i className="bi bi-speedometer2" /> ダッシュボード
           </h1>
-          <p className="dashboard-subtitle">プロジェクト全体の状況を俯瞰</p>
+          <p className="dashboard-subtitle">ワークスペース全体の状況を俯瞰</p>
         </div>
         <div className="dashboard-placeholder">
           <i className="bi bi-grid-3x3-gap" />
@@ -238,7 +238,7 @@ export function DashboardView() {
           <i className="bi bi-speedometer2" /> ダッシュボード
         </h1>
         <p className="dashboard-subtitle">
-          プロジェクト全体の状況を俯瞰 <span className="dashboard-hint">（パネルはドラッグ/リサイズ可能。キーボードでは、パネルの見出しで Alt+矢印 = 移動、Alt+Shift+矢印 = 大きさ）</span>
+          ワークスペース全体の状況を俯瞰 <span className="dashboard-hint">（パネルはドラッグ/リサイズ可能。キーボードでは、パネルの見出しで Alt+矢印 = 移動、Alt+Shift+矢印 = 大きさ）</span>
         </p>
         <div className="dashboard-panel-menu">
           <button type="button" className="btn btn-sm btn-outline-secondary" aria-haspopup="true" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)} data-testid="dashboard-panels-btn">

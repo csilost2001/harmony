@@ -143,11 +143,19 @@ test.describe("安全性・データの堅牢性", () => {
     await expect(panel).toBeVisible({ timeout: 20000 });
     await expect(page.getByTestId("design-issues-breakdown")).toContainText("テーブル");
     await expect(page.getByTestId("design-issues-kind-画面")).toBeVisible();
-    await expect(panel).toContainText("幽霊テーブル");
+    // パネルは件数だけ (指摘の文は設計の分析の 1 か所。#1785)。ファイルの無い項目は、エラー・警告の件数に入る
+    // エラー・警告が無くなると、件数の欄は「エラー・警告はありません」に変わる (欄が消える) ので、パネル全体の文字から読む
+    const problems = async () => {
+      const text = (await panel.textContent()) ?? "";
+      return Number(/エラー (\d+)/.exec(text)?.[1] ?? 0) + Number(/警告 (\d+)/.exec(text)?.[1] ?? 0);
+    };
+    await expect(page.getByTestId("design-issues-repair-registry")).toBeVisible({ timeout: 20000 });
+    await expect.poll(problems, { timeout: 15000 }).toBeGreaterThan(0);
+    const before = await problems();
 
     page.once("dialog", (d) => { expect(d.message()).toContain("一覧から外す"); d.accept(); });
     await page.getByTestId("design-issues-repair-registry").click();
-    await expect(panel).not.toContainText("幽霊テーブル", { timeout: 15000 });
+    await expect.poll(problems, { timeout: 15000 }).toBeLessThan(before);
     const after = JSON.parse(await fs.readFile(manifestFile, "utf-8"));
     expect((after.entities.tables as Array<{ id: string }>).some((x) => x.id === "ghost-table")).toBe(false);
   });

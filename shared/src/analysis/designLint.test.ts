@@ -24,7 +24,7 @@ const base = (): DesignDocInput => ({
   }],
 } as unknown as DesignDocInput);
 
-const msgs = (i: DesignDocInput) => checkDesignLint(i).map((x) => `${x.severity}|${x.section}|${x.message}`).join("\n");
+const msgs = (i: DesignDocInput) => checkDesignLint(i).map((x) => `${x.severity}|${x.section}|${(x.detail ?? x.message)}`).join("\n");
 type AnyFlow = { actions: Array<{ inputs: Array<{ name: string }>; steps: Array<Record<string, any>> }> };
 const flowOf = (i: DesignDocInput) => i.flows[0] as unknown as AnyFlow;
 type AnyTable = { columns: Array<Record<string, unknown>>; indexes?: Array<Record<string, unknown>>; constraints?: Array<Record<string, unknown>> };
@@ -96,7 +96,7 @@ describe("checkDesignLint (設計の書き間違い)", () => {
       const i = base();
       tableOf(i, 1).indexes = indexes;
       tableOf(i, 1).constraints!.push(...constraints);
-      return checkDesignLint(i).map((x) => `${x.severity}|${x.message}`);
+      return checkDesignLint(i).map((x) => `${x.severity}|${(x.detail ?? x.message)}`);
     };
     const c = (id: string, order?: string) => ({ columnId: id, ...(order ? { order } : {}) });
     // 部分一意索引と、ふつうの索引
@@ -162,7 +162,7 @@ describe("checkDesignLint (設計の書き間違い)", () => {
       { id: "v", kind: "validation", inlineBranch: { ok: [{ id: "ok1", kind: "compute", expression: "foo(@orderId)" }], ng: [{ id: "ng1", kind: "compute", expression: "bar(@orderId)" }] } },
       { id: "e", kind: "externalSystem", errorHandling: { outcomes: { failure: { action: "abort", sideEffects: [{ id: "se1", kind: "compute", expression: "baz(@orderId)" }] } } } },
     );
-    const out = checkDesignLint(i).map((x) => x.message);
+    const out = checkDesignLint(i).map((x) => (x.detail ?? x.message));
     for (const fn of ["foo", "bar", "baz"]) expect(out.filter((m) => m.includes(`関数「${fn}(」`)), fn).toHaveLength(1);
     expect(out.join("\n")).toContain("工程 ok1: 式に");
     expect(out.join("\n")).toContain("工程 se1: 式に"); // 失敗時の副作用は errorHandling.outcomes の下 (スキーマの場所)
@@ -247,7 +247,7 @@ describe("checkDesignLint (設計の書き間違い)", () => {
     flowOf(i).actions[0].inputs.push({ name: "memo" });
     const issues = checkDesignLint(i);
     expect(issues.length).toBeGreaterThanOrEqual(10);
-    for (const x of issues) expect(issueHint(x), x.message).toBeTruthy();
+    for (const x of issues) expect(issueHint(x), (x.detail ?? x.message)).toBeTruthy();
   });
 });
 
@@ -306,7 +306,7 @@ describe("関数の目録の食い違い (#1648。実装は 1 つ)", () => {
     (i as unknown as { flows: unknown[] }).flows = flowSigs.map((sig, n) => ({ meta: { id: `f${n}`, name: `処理${n}` }, context: { catalogs: fns(sig) }, actions: [] }));
     return i;
   };
-  const fnIssues = (i: DesignDocInput) => checkDesignLint(i).filter((x) => x.message.startsWith("関数の目録の")).map((x) => `${x.severity}|${x.section}`);
+  const fnIssues = (i: DesignDocInput) => checkDesignLint(i).filter((x) => (x.detail ?? x.message).startsWith("関数の目録の")).map((x) => `${x.severity}|${x.section}`);
 
   it("プロジェクト共通の目録と処理フローの目録で signature が違えばエラー (引数の名前の違いは問わない)", () => {
     expect(fnIssues(withCatalogs("isAgent(identity: object): boolean", "isAgent(who: object): boolean", "isAgent(identity: Identity): boolean"))).toEqual(["error|処理フロー 処理1"]);
@@ -319,7 +319,7 @@ describe("関数の目録の食い違い (#1648。実装は 1 つ)", () => {
   it("処理フローどうしの警告に、生成が使う signature (id の順で先の処理フロー) を出す (差し戻し 3 の 2)", () => {
     const i = withCatalogs(null, "isAgent(identity: object): boolean", "isAgent(identity: Identity): boolean");
     (i.flows as unknown as Array<{ meta: { id: string } }>)[0].meta.id = "z-late";
-    const w = checkDesignLint(i).find((x) => x.message.startsWith("関数の目録の"));
+    const w = checkDesignLint(i).find((x) => (x.detail ?? x.message).startsWith("関数の目録の"));
     expect(w?.section).toBe("処理フロー 処理0");
     expect(w?.message).toContain("id の順で先の処理フロー「処理1」の signature (isAgent(identity: Identity): boolean) を使います");
     expect(w?.message).toContain("エラーに上げる予定");
@@ -436,7 +436,7 @@ describe("式の仕様 §5 (書けない書き方) の点検 (HM-335・#1619)", 
     // 説明の文・SQL・文字の値は、式ではない
     expect(out).not.toContain("工程 s-1: 式に、式の言語で書けない書き方");
     expect(out.match(/書けない書き方「===」/g)).toHaveLength(2); // s-2 と s-3 (s-4 の文字の値の === は数えない)
-    for (const x of checkDesignLint(i).filter((x) => x.message.includes("書けない書き方"))) expect(x.severity).toBe("warning");
+    for (const x of checkDesignLint(i).filter((x) => (x.detail ?? x.message).includes("書けない書き方"))) expect(x.severity).toBe("warning");
   });
   it("書ける式だけの設計には、警告を出さない (基本の設計)", () => {
     expect(msgs(base())).not.toContain("書けない書き方");
@@ -444,7 +444,7 @@ describe("式の仕様 §5 (書けない書き方) の点検 (HM-335・#1619)", 
   it("直し方の案内 (issueHint) が付く", () => {
     const i = base();
     flowOf(i).actions[0].steps[1].expression = "@a === 1";
-    const issue = checkDesignLint(i).find((x) => x.message.includes("書けない書き方"))!;
+    const issue = checkDesignLint(i).find((x) => (x.detail ?? x.message).includes("書けない書き方"))!;
     expect(issueHint(issue)).toContain("§5");
   });
 });

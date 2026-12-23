@@ -67,7 +67,10 @@ export interface ReportIssue {
   severity: "error" | "warning" | "info";
   code: "duplicate-id" | "no-detail" | "group-without-key" | "field-without-source" | "aggregate-without-func" | "aggregate-in-detail"
     | "unknown-param" | "unknown-table" | "unknown-column" | "unknown-screen" | "unknown-flow" | "width-over" | "no-trigger";
+  /** 機械向けの文 (ID を含む。抑制の印はこの文から) */
   message: string;
+  /** 人向けの文 (部・項目を名前で書き、内部の ID を出さない。#1785)。無ければ message と同じ */
+  human?: string;
   sectionId?: string;
   fieldId?: string;
 }
@@ -92,19 +95,22 @@ export function validateReport(report: Report, refs: ReportRefs = {}): ReportIss
   const params = new Set((report.params ?? []).map((p) => p.id));
   const sectionIds = new Set<string>();
   const fieldIds = new Set<string>();
-  const checkSource = (src: string | undefined, where: { sectionId?: string; fieldId?: string }, at: string) => {
+  const checkSource = (src: string | undefined, where: { sectionId?: string; fieldId?: string }, at: string, atH: string = at) => {
     if (!src) return;
     const p = parseSource(src);
     if (p.kind === "param") {
-      if (!params.has(p.id)) issues.push({ severity: "warning", code: "unknown-param", ...where, message: `${at}の出どころ「${src}」の出力条件が定義されていません` });
+      if (!params.has(p.id)) issues.push({ severity: "warning", code: "unknown-param", ...where, message: `${at}の出どころ「${src}」の出力条件が定義されていません`, human: `${atH}の出どころ「${src}」の出力条件が定義されていません` });
     } else if (p.kind === "column" && refs.tables) {
       const cols = refs.tables.get(p.table);
-      if (!cols) issues.push({ severity: "warning", code: "unknown-table", ...where, message: `${at}の出どころ「${src}」のテーブル「${p.table}」が存在しません` });
-      else if (!cols.has(p.column)) issues.push({ severity: "warning", code: "unknown-column", ...where, message: `${at}の出どころ「${src}」の列「${p.column}」がテーブル「${p.table}」にありません` });
+      if (!cols) issues.push({ severity: "warning", code: "unknown-table", ...where, message: `${at}の出どころ「${src}」のテーブル「${p.table}」が存在しません`, human: `${atH}の出どころ「${src}」のテーブル「${p.table}」が存在しません` });
+      else if (!cols.has(p.column)) issues.push({ severity: "warning", code: "unknown-column", ...where, message: `${at}の出どころ「${src}」の列「${p.column}」がテーブル「${p.table}」にありません`, human: `${atH}の出どころ「${src}」の列「${p.column}」がテーブル「${p.table}」にありません` });
     }
   };
+  // 人向けの呼び名 (名前の無い項目は、部の中の何番目か。内部の ID は出さない)
+  const sectionHuman = (sec: (typeof report.sections)[number]) => REPORT_SECTION_LABELS[sec.kind] + (sec.name ? `「${sec.name}」` : "");
+  const fieldHuman = (sec: (typeof report.sections)[number], f: (typeof report.sections)[number]["fields"][number]) => `${sectionHuman(sec)}の${f.label ? `項目「${f.label}」` : `名前の無い項目 (${sec.fields.indexOf(f) + 1} 番目)`}`;
   for (const s of report.sections) {
-    if (sectionIds.has(s.id)) issues.push({ severity: "error", code: "duplicate-id", sectionId: s.id, message: `部 ID「${s.id}」が重複しています` });
+    if (sectionIds.has(s.id)) issues.push({ severity: "error", code: "duplicate-id", sectionId: s.id, message: `部 ID「${s.id}」が重複しています`, human: `同じ ID の部が 2 つ以上あります (${report.sections.filter((x) => x.id === s.id).map(sectionHuman).join("・")})。部の ID は 1 つずつ違うものにしてください` });
     sectionIds.add(s.id);
     const sname = REPORT_SECTION_LABELS[s.kind] + (s.name ? `「${s.name}」` : "");
     if ((s.kind === "groupHeader" || s.kind === "groupFooter") && !s.groupBy) {
@@ -113,16 +119,17 @@ export function validateReport(report: Report, refs: ReportRefs = {}): ReportIss
     checkSource(s.groupBy, { sectionId: s.id }, sname);
     let total = 0;
     for (const f of s.fields) {
-      if (fieldIds.has(f.id)) issues.push({ severity: "error", code: "duplicate-id", sectionId: s.id, fieldId: f.id, message: `項目 ID「${f.id}」が重複しています` });
+      if (fieldIds.has(f.id)) issues.push({ severity: "error", code: "duplicate-id", sectionId: s.id, fieldId: f.id, message: `項目 ID「${f.id}」が重複しています`, human: `同じ ID の項目が 2 つ以上あります (${report.sections.flatMap((x) => x.fields.filter((y) => y.id === f.id).map((y) => fieldHuman(x, y))).join("・")})。項目の ID は帳票の中で 1 つずつ違うものにしてください` });
       fieldIds.add(f.id);
       const at = `${sname}の項目「${f.label || f.id}」`;
+      const atH = fieldHuman(s, f);
       const where = { sectionId: s.id, fieldId: f.id };
-      if ((f.kind === "field" || f.kind === "aggregate") && !f.source) issues.push({ severity: "warning", code: "field-without-source", ...where, message: `${at}にデータの出どころがありません` });
+      if ((f.kind === "field" || f.kind === "aggregate") && !f.source) issues.push({ severity: "warning", code: "field-without-source", ...where, message: `${at}にデータの出どころがありません`, human: `${atH}にデータの出どころがありません` });
       if (f.kind === "aggregate") {
-        if (!f.aggregate) issues.push({ severity: "warning", code: "aggregate-without-func", ...where, message: `${at}に集計の種類がありません` });
-        if (s.kind === "detail") issues.push({ severity: "info", code: "aggregate-in-detail", ...where, message: `${at}は明細部の集計です (小計・合計は通常グループフッタ・合計部に置きます)` });
+        if (!f.aggregate) issues.push({ severity: "warning", code: "aggregate-without-func", ...where, message: `${at}に集計の種類がありません`, human: `${atH}に集計の種類がありません` });
+        if (s.kind === "detail") issues.push({ severity: "info", code: "aggregate-in-detail", ...where, message: `${at}は明細部の集計です (小計・合計は通常グループフッタ・合計部に置きます)`, human: `${atH}は明細部の集計です (小計・合計は通常グループフッタ・合計部に置きます)` });
       }
-      checkSource(f.source, where, at);
+      checkSource(f.source, where, at, atH);
       total += f.width ?? 0;
     }
     if (total > 100.0001) issues.push({ severity: "warning", code: "width-over", sectionId: s.id, message: `${sname}の項目の幅の合計が ${Math.round(total * 10) / 10}% で、100% を超えています` });

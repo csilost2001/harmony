@@ -110,7 +110,7 @@ export function ProcessFlowMaturityPanel() {
       {unfinished > 0 && (
         <div style={{ marginTop: 8, fontSize: "0.8rem", color: "color-mix(in srgb, var(--hm-hue-orange) 80%, var(--hm-fg))" }}>
           <i className="bi bi-exclamation-triangle me-1" />
-          未確定: {unfinished} フロー (AI 実装前に committed へ昇格推奨)
+          未確定: {unfinished} フロー (AI が実装する前に「確定」へ上げるのがおすすめ)
         </div>
       )}
     </div>

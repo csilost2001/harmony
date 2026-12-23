@@ -172,7 +172,7 @@ describe("WorkspaceListView navigation", () => {
 
     render(<WorkspaceListView />);
 
-    expect(screen.queryByText("プロジェクト探索ルート")).toBeNull();
+    expect(screen.queryByText("ワークスペースを探す場所")).toBeNull();
     expect(listWorkspaceRootsMock).not.toHaveBeenCalled();
   });
 });

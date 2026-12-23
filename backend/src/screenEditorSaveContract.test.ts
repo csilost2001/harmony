@@ -107,7 +107,7 @@ describe("崩れをそろえた写し (sanitize*) は読み取りだけに使い
     expect(saved.items).toEqual(broken.items);
     expect(saved.layout).toEqual(broken.layout);
     // 点検 (スキーマの検査) は、原本の崩れを、ほかの崩れと同じ形で知らせる
-    const msgs = (await collectSchemaIssues(ROOT)).filter((x) => String(x.section).includes("合成")).map((x) => x.message);
+    const msgs = (await collectSchemaIssues(ROOT)).filter((x) => String(x.section).includes("合成")).map((x) => x.detail ?? x.message);
     expect(msgs).toEqual(expect.arrayContaining([
       expect.stringContaining("/items/0/events/0"),
       expect.stringContaining("/items/1"),

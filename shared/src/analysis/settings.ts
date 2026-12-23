@@ -24,7 +24,10 @@ export interface IssueSuppression {
   /** 抑制した時点の指摘 (一覧の表示用。指摘が変わっても、何を止めたか分かる) */
   severity: IssueSeverity;
   section: string;
+  /** 抑制した時点の機械向けの文 (印 `key` を作った文。前の版から同じ形) */
   message: string;
+  /** 抑制した時点の人向けの文 (画面に出す。機械向けの文と同じときは省く。#1785 より前の抑制には無い) */
+  text?: string;
 }
 
 export const RULE_TARGETS = ["screen", "screenItem", "processFlow", "action", "table", "column", "businessFlow", "report"] as const;
@@ -232,14 +235,14 @@ export function parseCheckSettings(raw: unknown): { settings: CheckSettings; pro
     if (settings.suppressions.length >= MAX_SUPPRESSIONS) return;
     if (!isRecord(s)) { problems.push(`抑制 ${i + 1} 件目: 形が正しくありません`); return; }
     const key = str(s.key, 100), reason = str(s.reason), at = str(s.at, 40);
-    const section = str(s.section) ?? "", message = str(s.message) ?? "";
+    const section = str(s.section) ?? "", message = str(s.message) ?? "", text = str(s.text);
     const severity = s.severity === "error" || s.severity === "warning" || s.severity === "info" ? s.severity : undefined;
     if (!key || !reason?.trim() || !at || !severity) { problems.push(`抑制 ${i + 1} 件目: key・理由・日時・重大度が要ります`); return; }
     if (seenKeys.has(key)) return;
     const expiresOn = s.expiresOn === undefined ? undefined : str(s.expiresOn, 10);
     if (expiresOn !== undefined && !isValidDate(expiresOn)) { problems.push(`抑制 ${i + 1} 件目: 期限は YYYY-MM-DD の日付で書いてください`); return; }
     seenKeys.add(key);
-    settings.suppressions.push({ key, reason, ...(expiresOn ? { expiresOn } : {}), ...(str(s.by, 100) ? { by: str(s.by, 100) } : {}), at, severity, section, message });
+    settings.suppressions.push({ key, reason, ...(expiresOn ? { expiresOn } : {}), ...(str(s.by, 100) ? { by: str(s.by, 100) } : {}), at, severity, section, message, ...(text && text !== message ? { text } : {}) });
   });
 
   const seenRules = new Set<string>();

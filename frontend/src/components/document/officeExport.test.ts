@@ -235,7 +235,7 @@ describe("officeExport (画面から使う入口)", () => {
   it("officeParts: 表紙は、体裁から作る (HTML の表紙は本文に含めない)。ヘッダー・フッターは、体裁があればそれを使う", async () => {
     const { officeParts } = await import("./officeExport");
     const p = officeParts(input);
-    expect(p.cover).toEqual([["プロジェクト", harmony.meta.name], ["文書", "要件定義書"], ["版", "v1"], ["作成日", "2026-10-08"], ["文書番号", "D-9"], ["組織", "開発部"], ["区分", "社外秘"]]);
+    expect(p.cover).toEqual([["ワークスペース", harmony.meta.name], ["文書", "要件定義書"], ["版", "v1"], ["作成日", "2026-10-08"], ["文書番号", "D-9"], ["組織", "開発部"], ["区分", "社外秘"]]);
     expect(p.title).toBe(`${harmony.meta.name}\u3000要件定義書`);
     expect(p.header).toBe("H");
     expect(p.footer).toBe("F");

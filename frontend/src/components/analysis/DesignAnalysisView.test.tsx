@@ -72,6 +72,28 @@ describe("設計の分析: 全体", () => {
   });
 });
 
+describe("要確認: 1 か所の一覧と、URL の絞り込み (#1785)", () => {
+  it("?tab=issues&sev=problems で開くと、要確認のタブを、エラーと警告の絞り込みで開く (前に開いたタブより URL が先)", async () => {
+    localStorage.setItem("harmony.analysis.tab", "maps");
+    render(<MemoryRouter initialEntries={["/analysis?tab=issues&sev=problems"]}><DesignAnalysisView /></MemoryRouter>);
+    await screen.findByTestId("an-issues");
+    expect((screen.getByTestId("an-issues-severity") as HTMLSelectElement).value).toBe("problems");
+    const rows = within(screen.getByTestId("an-issues-table")).getAllByRole("row").slice(1);
+    expect(rows.some((r) => r.textContent?.includes("情報"))).toBe(false);
+  });
+
+  it("読めなかったファイルも、エラーの行として一覧と件数に入る (ダッシュボード・設計書と同じ数え方)。抑制はできない", async () => {
+    loadDesignInput.mockResolvedValue({ input: { ...input, checkSettings: settings }, skipped: ["tables/broken.json"] });
+    render(<MemoryRouter><DesignAnalysisView /></MemoryRouter>);
+    await screen.findByTestId("an-issues");
+    const doc = buildDesignDocument({ ...input, checkSettings: settings });
+    const errors = doc.issues.filter((i) => i.severity === "error").length + 1;
+    expect(screen.getByRole("option", { name: `エラー (${errors})` })).toBeTruthy();
+    const row = within(screen.getByTestId("an-issues-table")).getAllByRole("row").find((r) => r.textContent?.includes("tables/broken.json"))!;
+    expect(within(row).queryByTestId("an-suppress-open")).toBeNull();
+  });
+});
+
 describe("要確認: 抑制", () => {
   it("理由が空のあいだは抑制できず、理由と期限を付けて backend へ送る", async () => {
     rpc["designCheck.suppress"] = () => ({ settings, problems: [] });
@@ -89,6 +111,8 @@ describe("要確認: 抑制", () => {
     fireEvent.click(submit);
     await waitFor(() => expect(request).toHaveBeenCalledWith("designCheck.suppress", expect.objectContaining({
       key: issueKey(target), reason: "  仕様どおり  ", expiresOn: "2099-12-31", severity: target.severity, section: target.section, message: target.message,
+      // 印を作った機械向けの文も送る (保存する抑制は前の版と同じ形。#1785)
+      detail: target.detail,
     })));
     await waitFor(() => expect(toast).toHaveBeenCalledWith("抑制しました"));
     expect(loadDesignInput.mock.calls.length).toBeGreaterThanOrEqual(2); // 送ったあと、読み直す

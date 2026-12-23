@@ -313,11 +313,14 @@ export function screenItemFieldTarget(fieldKey: string | undefined): ScreenItemF
 }
 
 /**
- * 指摘の文の終わりの「(欄の道)」を取り出す (今の点検は `… がありません (binding.ref.columnId)` の形で欄を書く)。
+ * 指摘の直す欄の道。指摘の位置の欄 (`location.field`) があればそれ。無ければ、機械向けの文 (`detail`。無ければ `message`) の
+ * 終わりの「(欄の道)」(`… がありません (binding.ref.columnId)`) を取り出す。人向けの文には欄の道が無いので、人向けの文は読まない (#1785)。
  * 欄の道らしくない括弧 (日本語の補足など) は undefined。
  */
-export function issueFieldKey(message: string): string | undefined {
-  const m = /\(([A-Za-z_$][\w$]*(?:(?:\.[A-Za-z_$][\w$-]*)|\[\d+\])*)\)\s*$/.exec(message);
+export function issueFieldKey(issue: string | { message: string; detail?: string; location?: { field?: string } }): string | undefined {
+  if (typeof issue !== "string" && issue.location?.field) return issue.location.field;
+  const text = typeof issue === "string" ? issue : issue.detail ?? issue.message;
+  const m = /\(([A-Za-z_$][\w$]*(?:(?:\.[A-Za-z_$][\w$-]*)|\[\d+\])*)\)\s*$/.exec(text);
   return m ? m[1] : undefined;
 }
 

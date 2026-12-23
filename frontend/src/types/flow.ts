@@ -73,21 +73,9 @@ export interface ScreenEdge {
   trigger: ScreenTransitionEntry["trigger"];
 }
 
-/** Screen 種別の表示ラベル (12 種、v3 BuiltinScreenKind に対応)。 */
-export const SCREEN_KIND_LABELS: Record<string, string> = {
-  login: "ログイン",
-  dashboard: "ダッシュボード",
-  list: "一覧",
-  detail: "詳細",
-  form: "入力フォーム",
-  search: "検索",
-  confirm: "確認",
-  complete: "完了",
-  error: "エラー",
-  modal: "モーダル",
-  wizard: "ウィザード",
-  other: "その他",
-};
+/** Screen 種別の表示ラベル (12 種、v3 BuiltinScreenKind に対応)。表は設計書と同じもの (shared/src/uiTerms.ts。#1785) */
+import { SCREEN_KIND_LABELS } from "@harmony/shared";
+export { SCREEN_KIND_LABELS };
 
 /** Screen 種別アイコン (Bootstrap Icons)。 */
 export const SCREEN_KIND_ICONS: Record<string, string> = {

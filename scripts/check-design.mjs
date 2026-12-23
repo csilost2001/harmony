@@ -13,9 +13,15 @@
  *     --no-schema  スキーマの検査を外す (設計の中身だけを見る)
  * 抑制・独自ルールは、データフォルダの design-check.json から読む (docs/spec/design-check.md)
  *
+ * 出力の形 (この行を文字で読む道具があるため、試験 scripts/check-design.test.mjs で見張る):
+ *   - 指摘の行は「    [対象] 人向けの文」(空白 4 つのあとに「[」)。人向けの文は、列・項目・工程を表示名で書き、内部の ID と欄の道を出さない
+ *   - そのすぐ次の行に「      位置: 機械向けの文 ｜ 欄 … ｜ ID …」(空白 6 つ)。直す所を、ID と欄の道で 1 つに決められる。機械向けの文と位置に人向けの文以上のものが無い指摘は、出さない
+ *   - まとめの行は「  要確認: エラー N / 警告 N / 情報 N …」(言葉・空白・区切りを変えない)
+ *   --json の指摘は message (人向け)・detail (機械向け)・location (位置) を必ず持つ (#1785)
+ *
  * 終了コード: 0 = 問題なし (--strict なら警告もなし) / 1 = error (または --strict の warning) あり / 2 = 使い方・読み込みの失敗
  */
-import { buildDesignDocument } from "@harmony/shared";
+import { buildDesignDocument, finalizeIssue } from "@harmony/shared";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tsImport } from "tsx/esm/api";
@@ -44,11 +50,24 @@ async function check(dir) {
   const root = path.resolve(dir);
   const extraIssues = schemaChecks ? [...await schemaChecks.collectSchemaIssues(root), ...await schemaChecks.collectDocShapeIssues(root)] : [];
   const { issues, suppression } = buildDesignDocument({ ...loaded.input, extraIssues });
-  const all = [...loaded.problems, ...issues];
+  // 読み込みの問題も、設計書の指摘と同じ形 (人向けの文・機械向けの文・位置) にそろえる
+  const all = [...loaded.problems.map((p) => finalizeIssue({ ...p })), ...issues];
   const count = (sev) => all.filter((i) => i.severity === sev).length;
   const summary = { error: count("error"), warning: count("warning"), info: count("info") };
   const failed = summary.error > 0 || (flag("--strict") && summary.warning > 0);
   return { dir, name: loaded.input.project.name, counts: loaded.counts, summary, suppressed: suppression?.suppressed.length ?? 0, expiredSuppressions: suppression?.expired.length ?? 0, issues: all, failed };
+}
+
+/** 指摘の機械向けの位置の行 (機械向けの文・欄の道・ID)。人向けの文に足すものが無ければ空 */
+function locationLine(i) {
+  const loc = i.location ?? {};
+  const ids = Object.entries(loc.ids ?? {}).map(([k, v]) => `${k}=${v}`);
+  const parts = [];
+  if (i.detail && i.detail !== i.message) parts.push(i.detail);
+  if (loc.field) parts.push(`欄 ${loc.field}`);
+  if (loc.path) parts.push(`場所 ${loc.path}`);
+  if (ids.length) parts.push(`ID ${ids.join(", ")}`);
+  return parts.length ? parts.join(" ｜ ") : "";
 }
 
 const results = [];
@@ -71,7 +90,11 @@ for (const r of results) {
     const list = r.issues.filter((i) => i.severity === sev);
     if (!list.length) continue;
     console.log(`  ${MARK[sev]} ${LABEL[sev]} (${list.length} 件)`);
-    for (const i of list) console.log(`    [${i.section}] ${i.message}`);
+    for (const i of list) {
+      console.log(`    [${i.section}] ${i.message}`);
+      const where = locationLine(i);
+      if (where) console.log(`      位置: ${where}`);
+    }
   }
   console.log(`  要確認: エラー ${r.summary.error} / 警告 ${r.summary.warning} / 情報 ${r.summary.info}${flag("--info") ? "" : " (情報は --info で表示)"} → ${r.failed ? "要対応" : r.summary.warning > 0 ? "警告あり (--strict で失敗にできます)" : "問題なし"}${r.suppressed ? ` (理由つきで抑制中 ${r.suppressed} 件)` : ""}\n`);
 }

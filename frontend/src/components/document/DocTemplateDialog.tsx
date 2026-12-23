@@ -88,7 +88,7 @@ export function DocTemplateDialog({ input, onClose, onSaved }: Props) {
               {text("organization", "組織名", "例: 開発部")}
               {text("author", "作成者", "例: 山田 太郎")}
               {text("classification", "秘区分", "例: 社外秘")}
-              {text("headerText", "ヘッダー (Word)", "既定: プロジェクト名と文書名")}
+              {text("headerText", "ヘッダー (Word)", "既定: ワークスペースの名前と文書名")}
               {text("footerText", "フッター (Word)", "既定: 秘区分と組織名")}
               <label className="dt-field">強調の色 (表紙の線・章の見出しの下線)
                 <span className="dt-color"><input type="color" value={t.accentColor ?? "#1d2433"} onChange={(e) => set("accentColor", e.target.value)} aria-label="強調の色" data-testid="dt-accentColor" />

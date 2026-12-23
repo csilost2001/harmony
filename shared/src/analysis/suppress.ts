@@ -5,9 +5,12 @@
 import type { DocIssue } from "../designDocument.js";
 import type { IssueSuppression } from "./settings.js";
 
-/** 指摘を見分ける印。重大度・対象・内容が同じなら、同じ印になる (64 bit の FNV-1a を 2 本) */
-export function issueKey(issue: Pick<DocIssue, "severity" | "section" | "message">): string {
-  const text = `${issue.severity}\u0000${issue.section}\u0000${issue.message}`;
+/**
+ * 指摘を見分ける印。重大度・対象・機械向けの文が同じなら、同じ印になる (64 bit の FNV-1a を 2 本)。
+ * 機械向けの文 (`detail`。無ければ `message`) から作る。人向けの文 (`message`) を直しても、前から保存されている抑制は外れない (#1785)
+ */
+export function issueKey(issue: Pick<DocIssue, "severity" | "section" | "message"> & { detail?: string }): string {
+  const text = `${issue.severity}\u0000${issue.section}\u0000${issue.detail ?? issue.message}`;
   let h1 = 0x811c9dc5, h2 = 0x01000193;
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);

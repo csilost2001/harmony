@@ -11,6 +11,7 @@
 import type { DesignDocInput, DocFlow, DocIssue } from "../designDocument.js";
 import type { FlowStep } from "../flowStructure.js";
 import { stepChildLists } from "../flowWords.js";
+import { FlowPlace, both, issueText, withText } from "./issueText.js";
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
@@ -61,24 +62,36 @@ export function checkTransactionRules(input: DesignDocInput): DocIssue[] {
   for (const f of input.flows) {
     const sec = `処理フロー ${f.meta.name ?? f.meta.id}`;
     const ref = { kind: "processFlow" as const, id: f.meta.id };
+    const place = new FlowPlace((f.actions ?? []).filter(isRecord));
     for (const a of (f.actions ?? []).filter(isRecord)) {
       const mandatory = a.transaction === "mandatory";
       walk(a.steps as FlowStep[] | undefined, mandatory, mandatory, (s, inTx) => {
         if (s.kind !== "commonProcess" || typeof s.refId !== "string") return;
         const callee = byId.get(s.refId);
         if (!callee) return; // 呼び先がなければ、参照の検査 (refId) が指摘する
-        const at = `アクション ${String(a.id ?? "?")} の工程 ${String(s.id ?? "?")}`;
+        const at = place.step(a, s as Record<string, unknown>);
         const calleeName = callee.meta.name ?? callee.meta.id;
         if (!inTx && isMandatoryFlow(callee)) {
-          out.push({ severity: "error", section: sec, message: `${at}: 取引の中でだけ呼べる処理フロー「${calleeName}」(transaction: "mandatory") を、取引の外から呼んでいます。呼ぶ工程を transactionScope の steps の中に入れるか、呼び元のアクションも transaction: "mandatory" にしてください`, ref });
+          out.push(withText({ severity: "error" as const, section: sec, ref }, issueText`${at}: 取引の中でだけ呼べる処理フロー「${calleeName}」${both(`(transaction: "mandatory") `, "")}を、取引の外から呼んでいます。${both(`呼ぶ工程を transactionScope の steps の中に入れるか、呼び元のアクションも transaction: "mandatory" にしてください`, "呼ぶ工程を取引の囲みの中に入れるか、呼び元の処理も「取引の中でだけ呼べる」にしてください", { field: "transaction" })}`));
         }
         if (inTx) {
           for (const h of externalsIn(callee, byId, new Set([f.meta.id]))) {
-            out.push({ severity: "warning", section: sec, message: `${at}: 取引の中で呼ぶ処理フロー「${calleeName}」が、外部システムを呼んでいます (処理フロー「${h.flow.meta.name ?? h.flow.meta.id}」の工程 ${h.stepId})。外部の呼び出しは DB の取引に巻き込めません。取引の外 (onCommit の中・応答を待たない fireAndForget) に出してください`, ref });
+            const hs = (h.flow.actions ?? []).flatMap((ha) => { const st = findStep(ha.steps as FlowStep[] | undefined, h.stepId); return st ? [new FlowPlace(h.flow.actions ?? []).step(ha, st).human] : []; })[0];
+            out.push(withText({ severity: "warning" as const, section: sec, ref }, issueText`${at}: 取引の中で呼ぶ処理フロー「${calleeName}」が、外部システムを呼んでいます (処理フロー「${h.flow.meta.name ?? h.flow.meta.id}」の${both(`工程 ${h.stepId}`, hs ?? "工程", { ids: { calleeStepId: h.stepId } })})。外部の呼び出しは DB の取引に巻き込めません。取引の外 ${both("(onCommit の中・応答を待たない fireAndForget)", "(確定のあと・応答を待たない呼び出し)")} に出してください`));
           }
         }
       });
     }
   }
   return out;
+}
+
+/** 入れ子ごと、ID で工程を探す (人向けの文で、呼び先の工程を番号と説明で書くため) */
+function findStep(steps: readonly FlowStep[] | undefined, id: string): Record<string, unknown> | undefined {
+  for (const st of steps ?? []) {
+    if (!isRecord(st)) continue;
+    if (st.id === id) return st;
+    for (const g of stepChildLists(st)) { const hit = findStep(g.steps, id); if (hit) return hit; }
+  }
+  return undefined;
 }

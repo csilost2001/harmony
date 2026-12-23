@@ -126,7 +126,7 @@ export const workspaceHandlers: RpcHandlerMap = {
   },
 
   "workspace.root.add": async ({ params, respond, respondError }) => {
-    if (isWorkspaceLockdown()) { respondError("lockdown モード中は workspace root を追加できません"); return; }
+    if (isWorkspaceLockdown()) { respondError("ワークスペースが固定されている (lockdown) ため、ワークスペースを探す場所を足せません"); return; }
     const { path: rootPath, label } = (params ?? {}) as { path?: string; label?: string };
     if (typeof rootPath !== "string" || rootPath.trim().length === 0) {
       respondError("path は必須です");
@@ -142,7 +142,7 @@ export const workspaceHandlers: RpcHandlerMap = {
   },
 
   "workspace.root.remove": async ({ params, respond, respondError }) => {
-    if (isWorkspaceLockdown()) { respondError("lockdown モード中は workspace root を除外できません"); return; }
+    if (isWorkspaceLockdown()) { respondError("ワークスペースが固定されている (lockdown) ため、ワークスペースを探す場所を外せません"); return; }
     const { id } = (params ?? {}) as { id?: string };
     if (typeof id !== "string") { respondError("id は必須です"); return; }
     respond({ removed: await removeWorkspaceRoot(id) });
@@ -150,7 +150,7 @@ export const workspaceHandlers: RpcHandlerMap = {
 
   "workspace.root.discover": async ({ params, respond, respondError }) => {
     if (isWorkspaceLockdown()) {
-      respondError("lockdown モード中は workspace root を探索できません");
+      respondError("ワークスペースが固定されている (lockdown) ため、ワークスペースを探す場所から探せません");
       return;
     }
     const { path: rootPath, rootId, maxDepth, limit } = (params ?? {}) as {
@@ -160,7 +160,7 @@ export const workspaceHandlers: RpcHandlerMap = {
     if (!resolved && typeof rootId === "string") {
       const roots = await listWorkspaceRoots();
       const root = roots.find((r) => r.id === rootId);
-      if (!root) { respondError(`id ${rootId} の workspace root が見つかりません`); return; }
+      if (!root) { respondError(`ワークスペースを探す場所 (id ${rootId}) が見つかりません`); return; }
       resolved = root.path;
     }
     if (!resolved) { respondError("path または rootId のいずれかが必要です"); return; }

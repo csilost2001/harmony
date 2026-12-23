@@ -58,6 +58,7 @@ import { reportFailure } from "../../utils/failureToast";
 import { loadProject } from "../../store/flowStore";
 import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithTemporaryId";
 import { EmptyState } from "../common/EmptyState";
+import { VIEW_DEFINITION_KIND_LABELS } from "@harmony/shared";
 import { isImeComposing } from "../../utils/imeKeys";
 import { LIST_TITLES } from "../common/listTitles";
 
@@ -69,12 +70,8 @@ interface ValidationSummary {
   warnings: number;
 }
 
-const KIND_LABELS: Record<string, string> = {
-  list: "一覧",
-  detail: "詳細",
-  kanban: "カンバン",
-  calendar: "カレンダー",
-};
+/** 表示の種類の名前 (表は shared の 1 か所。カンバンの点検の指摘の文と同じ) */
+const KIND_LABELS = VIEW_DEFINITION_KIND_LABELS;
 
 function formatDate(iso: string): string {
   try {
@@ -808,15 +805,12 @@ export function ViewDefinitionListView() {
                 {addNameError && <span className="tbl-field-error">{addNameError}</span>}
               </label>
               <label className="tbl-field">
-                <span>viewer 種別</span>
+                <span>表示の種類</span>
                 <select
                   value={addKind}
                   onChange={(e) => setAddKind(e.target.value as ViewDefinitionKind)}
                 >
-                  <option value="list">list — 一覧</option>
-                  <option value="detail">detail — 詳細</option>
-                  <option value="kanban">kanban — カンバン</option>
-                  <option value="calendar">calendar — カレンダー</option>
+                  {(["list", "detail", "kanban", "calendar"] as const).map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
                 </select>
               </label>
               <label className="tbl-field">

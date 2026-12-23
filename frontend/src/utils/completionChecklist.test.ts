@@ -23,7 +23,7 @@ describe("completionChecklist", () => {
     expect(checklistSummary(items)).toMatchObject({ ok: 2, total: 5, done: false });
   });
   it("成熟度があれば項目を足す (確定だけが ok)", () => {
-    expect(completionChecklist({ ...base, maturity: "draft" }).at(-1)).toMatchObject({ id: "maturity", status: "ng", detail: "成熟度: 作成中" });
+    expect(completionChecklist({ ...base, maturity: "draft" }).at(-1)).toMatchObject({ id: "maturity", status: "ng", detail: "成熟度: 下書き" });
     expect(completionChecklist({ ...base, maturity: "committed" }).at(-1)?.status).toBe("ok");
   });
   it("判定できない項目 (null) は、数に入れず、完了の判定にも使わない", () => {

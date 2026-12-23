@@ -3,7 +3,7 @@
  * 判定するのは、機械で分かる項目だけ (要確認・命名規約・マーカー・レビューコメント・承認)。設計の中身の正しさは、判定しない。
  * 設計者のプロジェクトごとの項目 (独自のチェック) は持たない。
  */
-import type { ApprovalStatus, DocIssue } from "@harmony/shared";
+import { maturityLabel, type ApprovalStatus, type DocIssue } from "@harmony/shared";
 
 export type CheckStatus = "ok" | "ng" | "unknown";
 export interface ChecklistItem { id: string; label: string; status: CheckStatus; detail: string }
@@ -20,7 +20,6 @@ export interface ChecklistInput {
   maturity?: string;
 }
 
-const MATURITY_LABELS: Record<string, string> = { draft: "作成中", provisional: "レビュー中", committed: "確定" };
 const NAMING_SECTION = "命名規約";
 const isNaming = (i: DocIssue): boolean => i.section === NAMING_SECTION || /命名規約/.test(i.message);
 
@@ -52,7 +51,7 @@ export function completionChecklist(i: ChecklistInput): ChecklistItem[] {
       detail: ({ none: "未申請です", draft: "下書きです", review: "承認待ちです", approved: "承認済みです", rejected: "差し戻されています", stale: "承認のあとに内容が変わっています (承認し直しが必要です)" } as Record<ApprovalStatus, string>)[i.approval],
     },
   ];
-  if (i.maturity) items.push({ id: "maturity", label: "成熟度が「確定」", status: i.maturity === "committed" ? "ok" : "ng", detail: `成熟度: ${MATURITY_LABELS[i.maturity] ?? i.maturity}` });
+  if (i.maturity) items.push({ id: "maturity", label: "成熟度が「確定」", status: i.maturity === "committed" ? "ok" : "ng", detail: `成熟度: ${maturityLabel(i.maturity)}` });
   return items;
 }
 
