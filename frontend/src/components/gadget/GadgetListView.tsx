@@ -263,10 +263,11 @@ export function GadgetListView() {
   useQuickCreate("gadget", handleAddNew);
 
   // 作れなかった理由 (打った ID がほかの人に先に使われた など)。窓の中に出し、打った内容は残す (#1763)
-  const [addCreateError, setAddCreateError] = useState<string | null>(null);
+  // どの ID で作れなかったか (ID を変えた・開き直して別の ID になったら、出さない)
+  const [addCreateError, setAddCreateError] = useState<{ id: string; message: string } | null>(null);
   const submitAdd = () => {
     setAddCreateError(null);
-    handleAddSave().catch((err) => { if (err instanceof EntityIdTakenError) setAddCreateError(err.message); else reportFailure(err, "ガジェット一覧の保存"); });
+    handleAddSave().catch((err) => { if (err instanceof EntityIdTakenError) setAddCreateError({ id: err.id, message: err.message }); else reportFailure(err, "ガジェット一覧の保存"); });
   };
   const handleAddSave = async () => {
     const name = addName.trim();
@@ -636,7 +637,7 @@ export function GadgetListView() {
                   />
                 </div>
               </div>
-              {addCreateError && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addCreateError}</div>}
+              {addCreateError && addCreateError.id === addId.trim() && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addCreateError.message}</div>}
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" onClick={() => { setShowAdd(false); setAddId(""); }}>
                   キャンセル

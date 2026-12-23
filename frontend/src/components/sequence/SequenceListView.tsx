@@ -256,10 +256,11 @@ export function SequenceListView() {
   const existingIds = useMemo(() => editor.items.map((s) => s.id), [editor.items]);
 
   // 作れなかった理由 (打った ID がほかの人に先に使われた など)。窓の中に出し、打った内容は残す (#1763)
-  const [addCreateError, setAddCreateError] = useState<string | null>(null);
+  // どの ID で作れなかったか (ID を変えた・開き直して別の ID になったら、出さない)
+  const [addCreateError, setAddCreateError] = useState<{ id: string; message: string } | null>(null);
   const submitAdd = () => {
     setAddCreateError(null);
-    handleAdd().catch((err) => { if (err instanceof EntityIdTakenError) setAddCreateError(err.message); else reportFailure(err, "シーケンス一覧の作成"); });
+    handleAdd().catch((err) => { if (err instanceof EntityIdTakenError) setAddCreateError({ id: err.id, message: err.message }); else reportFailure(err, "シーケンス一覧の作成"); });
   };
   const handleAdd = async () => {
     const physical = addPhysicalName.trim();
@@ -624,7 +625,7 @@ export function SequenceListView() {
                   onValidationChange={setAddIdValidation}
                 />
               </label>
-              {addCreateError && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addCreateError}</div>}
+              {addCreateError && addCreateError.id === addId.trim() && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addCreateError.message}</div>}
               <div className="tbl-modal-btns">
                 <button className="tbl-btn tbl-btn-ghost" onClick={() => { setShowAdd(false); setAddPhysicalNameError(""); setAddId(""); }}>
                   キャンセル

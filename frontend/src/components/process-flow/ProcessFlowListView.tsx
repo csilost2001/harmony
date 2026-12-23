@@ -503,10 +503,11 @@ export function ProcessFlowListView() {
     navigate(wsPath(`/process-flow/edit/${group.meta.id}`));
   };
   // 作れなかった理由 (打った ID がほかの人に先に使われた など)。窓の中に出し、打った内容は残す (#1763)
-  const [addError, setAddError] = useState<string | null>(null);
+  // どの ID で作れなかったか (ID を変えた・開き直して別の ID になったら、出さない)
+  const [addError, setAddError] = useState<{ id: string; message: string } | null>(null);
   const submitAdd = () => {
     setAddError(null);
-    handleAdd().catch((err) => { if (err instanceof EntityIdTakenError) setAddError(err.message); else reportFailure(err, "処理フロー一覧の作成"); });
+    handleAdd().catch((err) => { if (err instanceof EntityIdTakenError) setAddError({ id: err.id, message: err.message }); else reportFailure(err, "処理フロー一覧の作成"); });
   };
 
   // docs/spec/list-common.md §3.11: 右クリックメニュー項目を構築
@@ -1106,7 +1107,7 @@ export function ProcessFlowListView() {
                 temporaryKind="processFlow"
               />
             </div>
-            {addError && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addError}</div>}
+            {addError && addError.id === addId.trim() && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addError.message}</div>}
             <div className="process-flow-modal-footer">
               <button className="btn btn-outline-secondary btn-sm" onClick={() => { setShowAdd(false); setAddId(""); }}>
                 キャンセル

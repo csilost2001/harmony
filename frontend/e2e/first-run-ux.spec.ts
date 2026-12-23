@@ -97,7 +97,7 @@ test.describe("初めての人が迷いやすいところ (#1528)", { tag: ["@re
     await page.getByRole("button", { name: "処理フローを追加" }).first().click();
     await page.getByPlaceholder("例: ログイン画面、月次集計バッチ").fill("深さの試験");
     await page.getByPlaceholder("例: today-sales").fill("depth-check");
-    await page.getByRole("button", { name: /^作成$/ }).click();
+    await page.getByRole("button", { name: /^作成して開く$/ }).click(); // 決めるボタンの名前をそろえた (#1763 で追従)
     await expect(page).toHaveURL(/\/process-flow\/edit\/depth-check/, { timeout: 15000 });
     const detail = page.getByRole("button", { name: /詳細/ }).first();
     await expect(detail).toHaveAttribute("aria-pressed", "true", { timeout: 10000 });

@@ -86,7 +86,8 @@ export function TableListView() {
   const [addCategory, setAddCategory] = useState("");
   const [addDescription, setAddDescription] = useState("");
   // 作れなかった理由 (打った ID がほかの人に先に使われた など)。窓の中に出し、打った内容は残す (#1763)
-  const [addError, setAddError] = useState<string | null>(null);
+  // どの ID で作れなかったか (ID を変えた・開き直して別の ID になったら、出さない)
+  const [addError, setAddError] = useState<{ id: string; message: string } | null>(null);
   // スターター (最初から入れておくカラムの組)。物理名は、利用者が自分で触るまで、表示名から自動で入れる
   const [addStarter, setAddStarter] = usePersistentState<string>("harmony.table.addStarter", "empty");
   const physTouched = useRef(false);
@@ -393,7 +394,7 @@ export function TableListView() {
   };
   const submitAdd = () => {
     setAddError(null);
-    handleAdd().catch((err) => { if (err instanceof EntityIdTakenError) setAddError(err.message); else reportFailure(err, "テーブル一覧の作成"); });
+    handleAdd().catch((err) => { if (err instanceof EntityIdTakenError) setAddError({ id: err.id, message: err.message }); else reportFailure(err, "テーブル一覧の作成"); });
   };
 
   // docs/spec/list-common.md §3.11: 右クリックメニュー項目を構築
@@ -878,7 +879,7 @@ export function TableListView() {
                   temporaryKind="table"
                 />
               </label>
-              {addError && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addError}</div>}
+              {addError && addError.id === addId.trim() && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addError.message}</div>}
               <div className="tbl-modal-btns">
                 <button className="tbl-btn tbl-btn-ghost" onClick={() => { setShowAdd(false); setAddId(""); }}>
                   キャンセル
