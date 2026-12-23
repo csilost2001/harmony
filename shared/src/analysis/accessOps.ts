@@ -73,7 +73,10 @@ export function deriveOperationMatrix(input: DesignDocInput): OperationMatrix {
           issues.push({
             severity: "warning",
             section: `処理フロー ${f.meta.name ?? f.meta.id}`,
-            message: `更新を伴う操作「${a.name ?? a.id ?? `アクション ${ai + 1}`}」${sub ? `(画面「${sub.name}」)` : http ? `(${http.method} ${http.path})` : ""}に、必要な権限が決まっていません (誰でも実行できます)`,
+            // 人向けの文は処理の名前で (名前の無い処理は何番目か)。機械向けの文 (抑制の印) は前の版のまま (#1785)
+            message: `更新を伴う操作「${a.name || `名前の無い処理 ${ai + 1} 番目`}」${sub ? `(画面「${sub.name}」)` : http ? `(${http.method} ${http.path})` : ""}に、必要な権限が決まっていません (誰でも実行できます)`,
+            detail: `更新を伴う操作「${a.name ?? a.id ?? `アクション ${ai + 1}`}」${sub ? `(画面「${sub.name}」)` : http ? `(${http.method} ${http.path})` : ""}に、必要な権限が決まっていません (誰でも実行できます)`,
+            location: { field: "requiredPermissions", ...(a.id ? { ids: { actionId: a.id } } : {}) },
             ref: { kind: "processFlow", id: f.meta.id },
           });
         }

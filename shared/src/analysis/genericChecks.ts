@@ -54,7 +54,8 @@ export function checkGenericDefinitions(input: DesignDocInput): DocIssue[] {
 
   for (const g of defs) {
     const sec = `${KIND_LABEL[g.kind]} ${g.name}`;
-    const warn = (message: string): void => { out.push({ severity: "warning", section: sec, message }); };
+    // human: 人向けの文 (内部の ID を出さない。無ければ message から作る)。message は機械向けの文 (抑制の印) で前の版のまま (#1785)
+    const warn = (message: string, human?: string): void => { out.push({ severity: "warning", section: sec, ...(human ? { message: human, detail: message } : { message }) }); };
     const info = (message: string): void => { out.push({ severity: "info", section: sec, message }); };
     if (g.kind === "state-machine") checkStateMachine(g, warn, info, tableById, flowById, input, (message) => { out.push({ severity: "error", section: sec, message }); });
     else if (g.kind === "seed-data") checkSeedData(g, warn, tableById);
@@ -86,7 +87,7 @@ export function checkGenericDefinitions(input: DesignDocInput): DocIssue[] {
   return out;
 }
 
-type Warn = (message: string) => void;
+type Warn = (message: string, human?: string) => void;
 type G = DesignDocInput["genericDefinitions"] extends Array<infer T> | undefined ? T : never;
 
 function columnMatches(t: DocTable, key: string): boolean {
@@ -109,10 +110,10 @@ function checkStateMachine(g: G, warn: Warn, info: Warn, tableById: Map<string, 
     if (to && !known.has(to)) warn(`遷移「${str(t.trigger)}」の先の状態「${to}」が、状態の一覧にありません`);
     const pid = str(t.processFlowId);
     const aid = str(t.actionId);
-    if (aid && !pid) warn(`遷移「${str(t.trigger)}」にアクション「${aid}」がありますが、処理フロー (processFlowId) がありません`);
+    if (aid && !pid) warn(`遷移「${str(t.trigger)}」にアクション「${aid}」がありますが、処理フロー (processFlowId) がありません`, `遷移「${str(t.trigger)}」に呼ぶ処理がありますが、処理フローがありません`);
     if (pid && aid) {
       const f = flowById.get(pid);
-      if (f && !(f.actions ?? []).some((a) => a.id === aid)) warn(`遷移「${str(t.trigger)}」のアクション「${aid}」が、処理フロー「${f.meta.name ?? pid}」にありません`);
+      if (f && !(f.actions ?? []).some((a) => a.id === aid)) warn(`遷移「${str(t.trigger)}」のアクション「${aid}」が、処理フロー「${f.meta.name ?? pid}」にありません`, `遷移「${str(t.trigger)}」の呼ぶ処理が、処理フロー「${f.meta.name ?? pid}」にありません (消されたか、ID が変わった処理)`);
     }
   }
   // 条件の式 (#1646): 読めるか・表のカラムと処理フローの入力にあるか。言葉だけの条件で、確かめる所が無いもの
@@ -157,7 +158,7 @@ function checkStateMachine(g: G, warn: Warn, info: Warn, tableById: Map<string, 
   const sc = isRecord(g.stateColumn) ? g.stateColumn : undefined;
   if (sc) {
     const t = tableById.get(str(sc.tableId));
-    if (t && str(sc.columnId) && !columnMatches(t, str(sc.columnId))) warn(`状態を入れるカラム「${str(sc.columnId)}」が、テーブル「${t.name ?? t.id}」にありません`);
+    if (t && str(sc.columnId) && !columnMatches(t, str(sc.columnId))) warn(`状態を入れるカラム「${str(sc.columnId)}」が、テーブル「${t.name ?? t.id}」にありません`, `状態を入れる列が、テーブル「${t.name ?? t.id}」にありません (消されたか、ID が変わった列)`);
   }
 }
 

@@ -15,6 +15,8 @@ import { FIELD_PAREN_RE, FIELD_PATH_RE, FlowPlace, POINTER_RE, both, field, fina
 const INTERNAL_IDS = [
   "zzItemPhone", "zzItemMail", "zzItemNoName", "zzColName", "zzColGone", "zzAct1", "zzAct2", "zzStep1", "zzStep2", "zzStep3", "zzStep4", "zzStep5", "zzStep6", "zzStep7", "zzStep8", "zzStep9", "zzStepDup",
   "zzResp200", "zzRespGone", "zzRespNgGone", "zzFk1", "zzScenario1", "zzEv1", "zzNodeSec", "zzNodeLink", "zzActCommon", "zzActExt", "zzStepExt",
+  // 画面を開いたときに読む処理・業務フロー・帳票・状態遷移・カンバン・権限の表
+  "zzItemList", "zzItemFilter", "zzActLoad", "zzBfStep1", "zzBfGone", "zzLane1", "zzLaneGone", "zzSec1", "zzFld1", "zzActX", "zzActGone2", "zzColGone3", "zzLaneK", "zzActUpd",
 ];
 
 /** いろいろな種類の指摘が出る設計 (名前はどれも付けてある。名前の無い項目が 1 つ) */
@@ -28,6 +30,9 @@ function fixture(): DesignDocInput {
         { id: "zzItemMail", label: "メール", type: "string", direction: "in", binding: { kind: "tableColumn", ref: { tableId: "no-such-table" } }, events: [{ id: "change", handlerFlowId: "no-such-flow" }] },
         { id: "zzItemNoName", type: "string", direction: "out", binding: { kind: "tableColumn", ref: { tableId: "customers", columnId: "zzColGone2" } } },
         { id: "zzItemPhone", label: "電話番号 (控え)", type: "string", direction: "out" },
+        // 画面を開いたときに読む処理 (trigger: load) に結んだ一覧と、その処理が受け取らない絞り込み
+        { id: "zzItemList", label: "月の一覧", type: "string", direction: "out", binding: { kind: "flowVariable", processFlowId: "monthly-list", path: "rows" } },
+        { id: "zzItemFilter", label: "絞り込み", type: "string", direction: "in", binding: { kind: "queryParam", path: "keyword" } },
       ],
       layout: { nodes: [{ id: "zzNodeSec", type: "section", children: [
         { id: "zzNodeLink", type: "link", props: { label: "一覧へ", screenRef: "customer-list" } },
@@ -65,6 +70,12 @@ function fixture(): DesignDocInput {
         id: "zzAct2", name: "消す", responses: [], steps: [{ id: "zzStep1", kind: "compute", description: "同じ ID", expression: "1" }],
       }],
     }, {
+      meta: { id: "monthly-list", name: "月の一覧" },
+      actions: [{ id: "zzActLoad", name: "月の一覧を読む", trigger: "load", inputs: [{ name: "yearMonth", label: "年月", required: true }], steps: [] }],
+    }, {
+      meta: { id: "price-update", name: "価格を直す" },
+      actions: [{ id: "zzActUpd", httpRoute: { method: "POST", path: "/prices" }, steps: [] }],
+    }, {
       meta: { id: "common-audit", name: "監査を残す" },
       actions: [{ id: "zzActCommon", name: "残す", inputs: [{ name: "who", label: "操作した人", required: true }], steps: [] }],
     }, {
@@ -75,6 +86,35 @@ function fixture(): DesignDocInput {
       actions: [{ id: "zzActExt", name: "呼ぶ", steps: [{ id: "zzStepExt", kind: "externalSystem", description: "外部の API" }] }],
     }],
     limits: {}, regex: {}, messages: { ok: { template: "OK" } },
+    roles: { admin: { name: "管理者", permissions: ["price.view"] } },
+    permissions: { "price.view": { resource: "価格", action: "見る" } },
+    businessFlows: [{
+      id: "order-flow", name: "注文の業務",
+      lanes: [{ id: "zzLane1", name: "窓口" }],
+      steps: [
+        { id: "zzBfStep1", lane: "zzLaneGone", kind: "start", next: [{ to: "zzBfGone" }] },
+        { id: "zzBfStep1", lane: "zzLane1", kind: "end", name: "終わる" },
+      ],
+    }],
+    reports: [{
+      id: "delivery", name: "納品書",
+      sections: [
+        { id: "zzSec1", kind: "detail", fields: [{ id: "zzFld1", kind: "field" }, { id: "zzFld1", kind: "field", label: "数量", source: "@param.qty" }] },
+        { id: "zzSec1", kind: "reportHeader", fields: [] },
+      ],
+      params: [{ id: "qty", label: "数量" }],
+    }],
+    genericDefinitions: [{
+      kind: "state-machine", name: "OrderStatus",
+      states: [{ name: "a", initial: true }, { name: "b", final: true }],
+      transitions: [{ trigger: "進める", from: "a", to: "b", actionId: "zzActX" }, { trigger: "戻す", from: "a", to: "b", processFlowId: "customer-save", actionId: "zzActGone2" }],
+      stateColumn: { tableId: "customers", columnId: "zzColGone3" },
+    }],
+    viewDefinitions: [{
+      id: "board", name: "ボード", kind: "kanban", groupBy: "status", columns: [{ name: "status" }],
+      kanban: { stateMachine: "OrderStatus", lanes: [{ id: "zzLaneK", label: "未着手", states: ["a"] }, { id: "zzLaneK", states: ["b"] }] },
+    }],
+    checkSettings: { version: 1, suppressions: [], rules: [{ id: "r1", name: "入力例が要る", target: "screenItem", path: "placeholder", check: { type: "required" }, severity: "warning" }] },
   } as unknown as DesignDocInput;
 }
 
@@ -109,6 +149,27 @@ const EXPECTED_DETAILS = [
   "アクション zzAct1 の工程 zzStep3: 式に、式の言語で書けない書き方「===」があります (expression)",
   "アクション zzAct1 の工程 zzStep6: 入力の検証が文章だけです",
   "アクション zzAct1 の入力「unusedInput」は、どの工程からも読まれていません",
+  // 画面を開いたときに読む処理
+  "画面を開いたときに読むアクション monthly-list/zzActLoad の必須の入力「yearMonth」を、この画面が渡せません (画面の経路の :yearMonth・問い合わせの名前「yearMonth」の絞り込みの入力 (binding.kind = queryParam)",
+  "絞り込みの入力「zzItemFilter」(問い合わせの名前「keyword」) を受け取る入力が、画面を開いたときに読むアクション (monthly-list/zzActLoad) にありません",
+  // 業務フロー
+  "工程 ID「zzBfStep1」が重複しています",
+  "工程「zzBfStep1」の次の工程「zzBfGone」が存在しません",
+  "工程「zzBfStep1」のレーン「zzLaneGone」が存在しません",
+  // 帳票
+  "部 ID「zzSec1」が重複しています",
+  "項目 ID「zzFld1」が重複しています",
+  "明細部の項目「zzFld1」にデータの出どころがありません",
+  // 状態遷移
+  "遷移「進める」にアクション「zzActX」がありますが、処理フロー (processFlowId) がありません",
+  "遷移「戻す」のアクション「zzActGone2」が、処理フロー「顧客を登録する」にありません",
+  "状態を入れるカラム「zzColGone3」が、テーブル「顧客」にありません",
+  // カンバン
+  "カンバン: 列の id「zzLaneK」が重なっています",
+  // 独自ルール
+  "ルール「入力例が要る」: 画面項目「顧客の編集 / zzItemNoName」の placeholder",
+  // 権限の表
+  "更新を伴う操作「zzActUpd」",
 ];
 
 const doc = () => buildDesignDocument(fixture());
@@ -131,7 +192,7 @@ describe("人向けの文と機械向けの文・位置 (#1785)", () => {
     for (const d of EXPECTED_DETAILS) expect(details.some((x) => x.includes(d)), `${d}\n${details.filter((x) => x.includes(d.slice(0, 22))).join("\n")}`).toBe(true);
   });
 
-  it("全部の指摘で、人向けの文に内部の ID・欄の道・設計の中の位置 (JSON Pointer) が残っていない", () => {
+  it("この設計の全部の指摘 (処理フロー・画面・テーブル・業務フロー・帳票・汎用定義の状態遷移・カンバン・権限の表・独自ルール) で、人向けの文に内部の ID・欄の道・設計の中の位置 (JSON Pointer) が残っていない", () => {
     const bad = doc().issues.flatMap((i) => leftovers(i.message).map((x) => `${x}: ${i.message}`));
     expect(bad).toEqual([]);
   });
@@ -157,6 +218,18 @@ describe("人向けの文と機械向けの文・位置 (#1785)", () => {
     expect(msgs.some((m) => m.includes("同じ ID の工程が 2 つあります (処理「登録する」の工程 8「一つ目」・処理「登録する」の工程 9「二つ目」)"))).toBe(true);
     expect(msgs.some((m) => m.includes("必須の入力「操作した人」に、引数が渡されていません"))).toBe(true);
     expect(msgs.some((m) => m.startsWith("同じ ID の項目が 2 つあります (項目「電話番号」・項目「電話番号 (控え)」)"))).toBe(true);
+    // 画面を開いたときに読む処理は、処理の名前と結びの種類の名前で
+    expect(msgs.some((m) => m.startsWith("画面を開いたときに読む処理フロー「月の一覧」の処理「月の一覧を読む」の必須の入力「年月」を、この画面が渡せません") && m.includes("結びの種類「一覧の絞り込み (URL の問い合わせ)」") && m.includes("結びの種類「画面の経路の値」"))).toBe(true);
+    expect(msgs).toContain("絞り込みの入力「絞り込み」 (問い合わせの名前「keyword」) を受け取る入力が、画面を開いたときに読む処理 (処理フロー「月の一覧」の処理「月の一覧を読む」) にありません");
+    // 業務フロー・帳票・状態遷移・カンバン・独自ルール・権限の表も、名前で書く
+    expect(msgs.some((m) => m.startsWith("同じ ID の工程が 2 つ以上あります (名前の無い工程 (1 番目)・工程「終わる」)"))).toBe(true);
+    expect(msgs).toContain("名前の無い工程 (1 番目)からつながる先の工程がありません (消されたか、ID が変わった工程)");
+    expect(msgs.some((m) => m.startsWith("同じ ID の項目が 2 つ以上あります (明細部の名前の無い項目 (1 番目)・明細部の項目「数量」)"))).toBe(true);
+    expect(msgs).toContain("明細部の名前の無い項目 (1 番目)にデータの出どころがありません");
+    expect(msgs).toContain("状態を入れる列が、テーブル「顧客」にありません (消されたか、ID が変わった列)");
+    expect(msgs.some((m) => m.startsWith("カンバン: 同じ ID の列が 2 つ以上あります (列「未着手」・名前の無い列 (2 番目))"))).toBe(true);
+    expect(msgs.filter((m) => m.startsWith("ルール")), msgs.filter((m) => m.startsWith("ルール")).join("\n")).toContain("ルール「入力例が要る」: 画面項目「顧客の編集 / 名前の無い項目 (3 番目)」の「placeholder」が必要です");
+    expect(msgs.some((m) => m.startsWith("更新を伴う操作「名前の無い処理 1 番目」"))).toBe(true);
   });
 
   it("前から保存されている抑制 (機械向けの文から作った印) が、そのまま効く。人向けの文を変えても外れない", () => {

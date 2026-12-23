@@ -97,14 +97,15 @@ const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
 /** 画面項目「…」(機械: ID、人: 表示名。無ければ「名前の無い項目 (n 番目)」) */
 export function itemPart(it: { id?: unknown; label?: unknown; name?: unknown }, index?: number, quoteOpen = "「", quoteClose = "」"): IssuePart {
-  const id = typeof it.id === "string" ? it.id : String(it.id ?? "?");
+  // 機械向けの文は前の版のまま (前の版は `項目「${it.id}」` で、ID の無い項目は「undefined」と書いていた)
+  const id = String(it.id);
   const label = str(it.label) || str(it.name);
   return new IssuePart(`項目${quoteOpen}${id}${quoteClose}`, label ? `項目${quoteOpen}${label}${quoteClose}` : `名前の無い項目${nth(index)}`, { ids: { itemId: id } });
 }
 
 /** 画面の部品「…」(機械: 部品の ID、人: 部品の表示名か種類) */
 export function nodePart(n: { id?: unknown; label?: unknown; type?: unknown }, typeLabel: string | undefined, index?: number): IssuePart {
-  const id = String(n.id ?? "?");
+  const id = String(n.id);
   const label = str(n.label);
   return new IssuePart(`部品「${id}」`, label ? `部品「${label}」` : `${typeLabel ? `${typeLabel}の部品` : "名前の無い部品"}${nth(index)}`, { ids: { nodeId: id } });
 }
@@ -257,8 +258,9 @@ export function screenNames(screen: { items?: readonly ScreenItemLike[]; layout?
  * 別の部品 (画面の流し・行き先・部品の配置の点検) が作った問題の文を、雛形の部品にする。機械向けは文そのまま。
  * 人向けは、その画面の項目・部品の ID の `「ID」` を `「名前」` にし (同じ値から作る。ID は問題が欄に持つものと、画面の項目・部品の ID だけ)、欄の道の括弧を外す
  */
-export function screenProblemPart(message: string, names: { item: Map<string, string>; node: Map<string, string> }, ids: Record<string, string | undefined> = {}, typeLabels: Record<string, string> = {}): IssuePart {
-  let human = message;
+export function screenProblemPart(message: string, names: { item: Map<string, string>; node: Map<string, string> }, ids: Record<string, string | undefined> = {}, typeLabels: Record<string, string> = {}, humanText?: string): IssuePart {
+  // 問題の側が人向けの文を持つとき (処理の名前で書いたものなど) は、それを使う。どちらも同じ問題の値から作る
+  let human = humanText ?? message;
   // 項目・部品を指す言葉のあとの「ID」だけを置き換える (同じ文字の別のもの、例えば問い合わせの名前は置き換えない)
   const nouns = ["画面項目", "項目", "一覧", "入力", "部品", "ボタン", ...Object.values(typeLabels)].sort((a, b) => b.length - a.length).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const swap = (id: string, name: string): void => {

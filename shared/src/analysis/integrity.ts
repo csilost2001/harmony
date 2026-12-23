@@ -259,8 +259,7 @@ export function checkIntegrity(input: DesignDocInput): DocIssue[] {
   for (const s of input.screens) {
     const names = screenNames(s, LAYOUT_NODE_LABELS);
     for (const p of [...screenNavProblems(s, navScreens), ...screenFilterProblems(s, input.flows)]) {
-      const pid = p as { nodeId?: string; itemId?: string };
-      out.push(withText({ severity: p.severity, section: `画面 ${s.name ?? s.id}`, ref: { kind: "screen" as const, id: s.id } }, issueText`${screenProblemPart(p.message, names, { nodeId: pid.nodeId, itemId: pid.itemId }, LAYOUT_NODE_LABELS)}`));
+      out.push(withText({ severity: p.severity, section: `画面 ${s.name ?? s.id}`, ref: { kind: "screen" as const, id: s.id } }, issueText`${screenProblemPart(p.message, names, { nodeId: p.nodeId, itemId: p.itemId, processFlowId: p.flowId, actionId: p.actionId }, LAYOUT_NODE_LABELS, p.human)}`));
     }
   }
 

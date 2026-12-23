@@ -63,7 +63,8 @@ export interface KanbanReadOnlyPlan {
   values?: Array<string | number | boolean>;
 }
 
-export interface KanbanProblem { severity: "error" | "warning" | "info"; message: string }
+/** message は機械向けの文 (ID を含む)。human は人向けの文 (列を表示名で書く。無ければ message と同じ。#1785) */
+export interface KanbanProblem { severity: "error" | "warning" | "info"; message: string; human?: string }
 
 export interface KanbanPlan {
   viewDefinitionId: string;
@@ -105,8 +106,8 @@ export function buildKanbanPlan(input: DesignDocInput, view: View): KanbanPlan |
   if (view.kind !== "kanban" || !isRecord(view.kanban)) return null;
   const k = view.kanban;
   const problems: KanbanProblem[] = [];
-  const err = (message: string) => problems.push({ severity: "error", message });
-  const warn = (message: string) => problems.push({ severity: "warning", message });
+  const err = (message: string, human?: string) => problems.push({ severity: "error", message, ...(human ? { human } : {}) });
+  const warn = (message: string, human?: string) => problems.push({ severity: "warning", message, ...(human ? { human } : {}) });
   const info = (message: string) => problems.push({ severity: "info", message });
   const columns = recs(view.columns);
   const colNames = new Set(columns.map((c) => str(c.name)));
@@ -143,7 +144,7 @@ export function buildKanbanPlan(input: DesignDocInput, view: View): KanbanPlan |
   const ref = gcol && isRecord(gcol.tableColumnRef) ? gcol.tableColumnRef : undefined;
   if (st && ref) {
     const refCol = (st.table.columns ?? []).find((c) => c.id === str(ref.columnId) || c.physicalName === str(ref.columnId));
-    if (str(ref.tableId) !== st.table.id || refCol?.physicalName !== st.stateColumn) warn(`groupBy の列「${groupBy}」が、状態遷移「${smName}」の状態のカラム (${st.table.id}.${st.stateColumn}) を指していません`);
+    if (str(ref.tableId) !== st.table.id || refCol?.physicalName !== st.stateColumn) warn(`groupBy の列「${groupBy}」が、状態遷移「${smName}」の状態のカラム (${st.table.id}.${st.stateColumn}) を指していません`, `状態で分ける列「${groupBy}」が、状態遷移「${smName}」の状態の列 (テーブル「${st.table.name ?? st.table.id}」の「${st.stateColumn}」) を指していません`);
   }
 
   // 列
@@ -151,19 +152,21 @@ export function buildKanbanPlan(input: DesignDocInput, view: View): KanbanPlan |
   if (lanesIn.length) {
     const ids = new Set<string>();
     const placed = new Map<string, string>();
+    // 人向けの列の呼び名 (見出しが無ければ何番目か。列の ID は出さない)
+    const laneHuman = (l: Record<string, unknown>) => (str(l.label) ? `列「${str(l.label)}」` : `名前の無い列 (${lanesIn.indexOf(l) + 1} 番目)`);
     for (const l of lanesIn) {
       const id = str(l.id);
-      if (ids.has(id)) err(`列の id「${id}」が重なっています`);
+      if (ids.has(id)) err(`列の id「${id}」が重なっています`, `同じ ID の列が 2 つ以上あります (${lanesIn.filter((x) => str(x.id) === id).map(laneHuman).join("・")})`);
       ids.add(id);
       const ls: Array<{ name: string; label: string }> = [];
       for (const n of Array.isArray(l.states) ? l.states.map(str) : []) {
         const s = stateByName.get(n);
-        if (!s) { err(`列「${str(l.label) || id}」の状態「${n}」が、状態遷移「${smName}」にありません`); continue; }
+        if (!s) { err(`列「${str(l.label) || id}」の状態「${n}」が、状態遷移「${smName}」にありません`, `${laneHuman(l)}の状態「${n}」が、状態遷移「${smName}」にありません`); continue; }
         if (placed.has(n)) { err(`状態「${n}」が 2 つの列 (${placed.get(n)}・${str(l.label) || id}) にあります。1 つの状態は 1 つの列にだけ置きます`); continue; }
         placed.set(n, str(l.label) || id);
         ls.push(s);
       }
-      if (!(Array.isArray(l.states) && l.states.length)) err(`列「${str(l.label) || id}」に状態がありません (1 つ以上の状態を選びます)`);
+      if (!(Array.isArray(l.states) && l.states.length)) err(`列「${str(l.label) || id}」に状態がありません (1 つ以上の状態を選びます)`, `${laneHuman(l)}に状態がありません (1 つ以上の状態を選びます)`);
       plan.lanes.push({ id, label: str(l.label) || id, states: ls });
     }
     plan.unplacedStates = states.filter((s) => !placed.has(s.name)).map((s) => s.name);
@@ -338,7 +341,8 @@ export function checkKanbans(input: DesignDocInput): DocIssue[] {
     const section = `ビュー定義 ${v.id}`;
     if (isRecord(v.kanban) && v.kind !== "kanban") { out.push({ severity: "warning", section, message: `kanban の設定は、kind = kanban のときだけ使います (いまは ${str(v.kind) || "未設定"})` }); continue; }
     const p = buildKanbanPlan(input, v);
-    if (p) for (const x of p.problems) out.push({ severity: x.severity, section, message: `カンバン: ${x.message}` });
+    // 人向けの文は列を表示名で書く。機械向けの文 (抑制の印) は前の版のまま (#1785)
+    if (p) for (const x of p.problems) out.push({ severity: x.severity, section, message: `カンバン: ${x.human ?? x.message}`, ...(x.human ? { detail: `カンバン: ${x.message}` } : {}) });
   }
   return out;
 }

@@ -26,7 +26,7 @@ import type { CheckSettings } from "./analysis/settings.js";
 import type { ExternalSpecSummary } from "./analysis/externalContract.js";
 import { localDate, opLetters, type CrudLetter } from "./analysis/common.js";
 import { applySuppressions, issueKey, type SuppressionStatus } from "./analysis/suppress.js";
-import { finalizeIssue, issueText, screenNames, screenProblemPart, withText, type IssueLocation } from "./analysis/issueText.js";
+import { finalizeIssue, issueText, screenNames, screenProblemPart, stripFieldPaths, withText, type IssueLocation } from "./analysis/issueText.js";
 import { deriveSqlCatalog, findDuplicateSql } from "./analysis/sqlCatalog.js";
 import { stateMachineToMermaid } from "./diagrams.js";
 import { MATURITY_LABELS } from "./analysis/progress.js";
@@ -757,7 +757,8 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
     };
     for (const bf of bflows) {
       const found = validateBusinessFlow(bf, refs);
-      for (const x of found.filter((y) => y.severity !== "info")) issues.push({ severity: x.severity, section: `業務フロー ${bf.name}`, message: x.message, ref: { kind: "businessFlow", id: bf.id } });
+      // 人向けの文は工程・レーンの名前で、機械向けの文 (抑制の印) は前の版のまま。工程・レーンの ID は位置に (#1785)
+      for (const x of found.filter((y) => y.severity !== "info")) issues.push({ severity: x.severity, section: `業務フロー ${bf.name}`, message: stripFieldPaths(x.human ?? x.message), detail: x.message, location: { ids: { ...(x.stepId ? { stepId: x.stepId } : {}), ...(x.laneId ? { laneId: x.laneId } : {}) } }, ref: { kind: "businessFlow", id: bf.id } });
       const laneName = new Map(bf.lanes.map((l) => [l.id, l.name]));
       const stepName = new Map(bf.steps.map((st) => [st.id, st.name]));
       const flowLabel = (id: string) => `<a href="#${anchor("flow", id)}">${esc(input.flows.find((f) => f.meta.id === id)?.meta.name ?? id)}</a>`;
@@ -796,7 +797,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
       return `<code>${esc(src)}</code>`;
     };
     for (const rp of reports) {
-      for (const x of validateReport(rp, refs).filter((y) => y.severity !== "info")) issues.push({ severity: x.severity, section: `帳票 ${rp.name}`, message: x.message, ref: { kind: "report", id: rp.id } });
+      for (const x of validateReport(rp, refs).filter((y) => y.severity !== "info")) issues.push({ severity: x.severity, section: `帳票 ${rp.name}`, message: stripFieldPaths(x.human ?? x.message), detail: x.message, location: { ids: { ...(x.sectionId ? { sectionId: x.sectionId } : {}), ...(x.fieldId ? { fieldId: x.fieldId } : {}) }, ...(x.code === "group-without-key" ? { field: "groupBy" } : {}) }, ref: { kind: "report", id: rp.id } });
       const t = rp.trigger;
       const kindLabel = { screen: "画面の操作", batch: "バッチ・定期", api: "外部からの要求" } as const;
       const flowLink = (id: string) => `<a href="#${anchor("flow", id)}">${esc(input.flows.find((f) => f.meta.id === id)?.meta.name ?? id)}</a>`;
