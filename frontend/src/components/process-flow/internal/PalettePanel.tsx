@@ -6,6 +6,7 @@ import type { StepKind as StepType } from "../../../types/v3";
 import { STEP_TEMPLATES } from "../../../utils/processFlowMetadata";
 import { ToolbarStepButton, CustomStepButton } from "./PaletteButtons";
 import { HelpHint } from "../../help/HelpHint";
+import { useVisibleStepKinds } from "./stepKindVisibility";
 
 export interface PalettePanelProps {
   stepFilter: string;
@@ -37,11 +38,14 @@ export function PalettePanel({
   outlineSlot,
 }: PalettePanelProps) {
   const [tab, setTab] = useState<"blocks" | "outline">("blocks");
+  // 「基本だけ」: 探す前は基本の 8 種と使っている種類だけ。探したときは、隠した種類も出す (#1766)
+  const visible = useVisibleStepKinds(filteredStepTypes);
+  const searching = stepFilter.trim() !== "";
+  const stepTypes = searching ? filteredStepTypes : visible.kinds;
   return (
     <aside className="process-flow-palette-pane">
       <div className="process-flow-pane-header">
         <div>
-          <span className="process-flow-pane-kicker">Blocks</span>
           <h2>ブロック<HelpHint topic="processFlow.overview" /></h2>
         </div>
         {!isReadonly && tab === "blocks" && <span className="process-flow-pane-badge">D&D</span>}
@@ -64,7 +68,7 @@ export function PalettePanel({
       </div>
       <div className="step-toolbar">
         <div className="process-flow-palette-section">基本ステップ</div>
-        {filteredStepTypes.map((type) => (
+        {stepTypes.map((type) => (
           <ToolbarStepButton
             key={type}
             type={type}
@@ -72,8 +76,15 @@ export function PalettePanel({
             disabled={isReadonly}
           />
         ))}
-        {filteredStepTypes.length === 0 && (
+        {stepTypes.length === 0 && (
           <div className="process-flow-palette-empty">該当するブロックがありません</div>
+        )}
+        {!searching && visible.hidden > 0 && (
+          <button type="button" className="step-template-btn" onClick={visible.onShowAll} data-testid="palette-show-all-blocks"
+            title="「基本だけ」で隠しているブロックも出す (表示の設定は変えない。探す欄に打てば、隠したブロックも探せる)">
+            <i className="bi bi-three-dots" />
+            すべてのブロック (ほかに {visible.hidden} 種)
+          </button>
         )}
         {customStepCards.length > 0 && (
           <>

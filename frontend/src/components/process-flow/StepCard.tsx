@@ -1,5 +1,6 @@
 import { shouldBeOpen, useStepExpandCommand } from "../../store/stepExpand";
 import { matchesBinding } from "../../utils/shortcutBindings";
+import { useVisibleStepKinds } from "./internal/stepKindVisibility";
 import { ConvCompletionInput } from "../common/ConvCompletionInput";
 import { StepMarkerDialog } from "./internal/StepMarkerDialog";
 import { useState } from "react";
@@ -141,6 +142,8 @@ export function StepCard({
   readOnly = false,
   workspace,
 }: StepCardProps) {
+  // 「基本だけ」: 基本の 8 種と、この処理フローで使っている種類だけ。「すべてのブロック」で全部 (#1766)
+  const subKinds = useVisibleStepKinds(ALL_SUB_STEP_TYPES);
   const [expanded, setExpanded] = useState(defaultExpanded ?? false);
   // 「すべて畳む / 開く / 要確認だけ開く」の合図に従う (続編 第 8 弾 #145)。合図の世代が変わったときだけ、自分の開閉を決め直す
   const expandCmd = useStepExpandCommand();
@@ -473,7 +476,7 @@ export function StepCard({
                         <i className="bi bi-arrow-left" /> 戻る
                       </button>
                       <div className="step-context-menu-sep" />
-                      {ALL_SUB_STEP_TYPES.map((t) => (
+                      {subKinds.kinds.map((t) => (
                         <button
                           key={t}
                           className="step-context-menu-item"
@@ -483,6 +486,7 @@ export function StepCard({
                           {" "}{STEP_TYPE_LABELS[t]}
                         </button>
                       ))}
+{subKinds.hidden > 0 && (<button type="button" className="step-context-menu-item" onClick={subKinds.onShowAll} data-testid="sub-step-show-all" title="「基本だけ」で隠しているブロックも出す (表示の設定は変えない)"><i className="bi bi-three-dots" /> すべてのブロック (ほかに {subKinds.hidden} 種)</button>)}
                     </>
                   )}
                 </div>

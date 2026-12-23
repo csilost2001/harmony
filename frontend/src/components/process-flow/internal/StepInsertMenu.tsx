@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { StepKind } from "../../../types/v3";
 import { STEP_TYPE_ICONS, STEP_TYPE_LABELS } from "../../../utils/processFlowMetadata";
 import { filterStepKinds } from "./stepKindFilter";
+import { useVisibleStepKinds } from "./stepKindVisibility";
 import { useFocusTrap } from "../../../hooks/useFocusTrap";
 import "../../../styles/stepInsertMenu.css";
 import { isImeComposing } from "../../../utils/imeKeys";
@@ -31,15 +32,18 @@ export function StepInsertMenu({ kinds, where, onPick, onClose, suggest = false,
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   useFocusTrap(rootRef);
+  // 「基本だけ」: 打ち込む前は基本の種類と使っている種類だけ。打ち込んだら、隠した種類も探す (#1766)
+  const visible = useVisibleStepKinds(kinds);
+  const typed = query.trim() !== "";
   const suggestions = useMemo(() => (suggest ? suggestNextKinds(kinds, previousKind, stats) : []), [suggest, kinds, previousKind, stats]);
   const suggestedBy = useMemo(() => new Map(suggestions.map((x) => [x.kind, x])), [suggestions]);
   // 入力が空のときは、この後によく置かれる種類を先頭に並べる (入力があるときは、元の順で絞り込むだけ)
   const hits = useMemo(() => {
-    const filtered = filterStepKinds(kinds, query);
+    const filtered = filterStepKinds(query.trim() !== "" ? kinds : visible.kinds, query);
     if (query.trim() !== "" || suggestions.length === 0) return filtered;
     const first = suggestions.map((x) => x.kind as StepKind).filter((k) => filtered.includes(k));
     return [...first, ...filtered.filter((k) => !first.includes(k))];
-  }, [kinds, query, suggestions]);
+  }, [kinds, visible.kinds, query, suggestions]);
 
   useEffect(() => { listRef.current?.querySelector<HTMLElement>(`[data-index="${cursor}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [cursor]);
 
@@ -84,10 +88,10 @@ export function StepInsertMenu({ kinds, where, onPick, onClose, suggest = false,
               onMouseMove={() => setCursor(i)}
               onClick={() => onPick(k)}
               data-testid="step-insert-item"
+              title={`設計データの名前: ${k}`}
             >
               <i className={STEP_TYPE_ICONS[k] ?? "bi bi-circle"} />
               <span className="step-insert-label">{STEP_TYPE_LABELS[k] ?? k}</span>
-              <span className="step-insert-kind">{k}</span>
               {query.trim() === "" && suggestedBy.has(k) && (
                 <span className="step-insert-suggest" data-testid="step-insert-suggest"
                   title={suggestedBy.get(k)!.count ? `このワークスペースで、直前の工程の後に ${suggestedBy.get(k)!.count} 回置かれています` : "よくある処理の流れから"}>
@@ -96,6 +100,15 @@ export function StepInsertMenu({ kinds, where, onPick, onClose, suggest = false,
               )}
             </li>
           ))}
+          {!typed && visible.hidden > 0 && (
+            // 「基本だけ」: 1 回押せば全部出る (表示の設定は変えない。#1766)
+            <li className="step-insert-item" role="option" aria-selected="false" onClick={() => { visible.onShowAll(); setCursor(0); }}
+              data-testid="step-insert-show-all" title="「基本だけ」で隠している種類も出す (表示の設定は変えない。種類を打ち込めば、隠した種類も探せる)">
+              <i className="bi bi-three-dots" />
+              <span className="step-insert-label">すべてのブロック</span>
+              <span className="step-insert-kind">ほかに {visible.hidden} 種</span>
+            </li>
+          )}
         </ul>
         <div className="step-insert-foot"><kbd>↑</kbd><kbd>↓</kbd> 選ぶ <kbd>Enter</kbd> 挿入 <kbd>Esc</kbd> やめる</div>
       </div>

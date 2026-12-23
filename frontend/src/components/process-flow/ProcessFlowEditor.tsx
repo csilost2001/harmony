@@ -82,6 +82,8 @@ import { AddActionModal } from "./internal/AddActionModal";
 import { StepContextMenu } from "./internal/StepContextMenu";
 import { WarningsPanel } from "./internal/WarningsPanel";
 import { ALL_STEP_TYPES } from "./internal/stepCardConstants";
+import { StepKindVisibilityContext, collectUsedStepKinds, type StepKindVisibility } from "./internal/stepKindVisibility";
+import { useBasicOnly } from "../../store/featureLevelStore";
 import { StepInsertMenu } from "./internal/StepInsertMenu";
 import { usePageCommands } from "../../hooks/usePageCommands";
 import { issueStepExpand } from "../../store/stepExpand";
@@ -116,6 +118,9 @@ import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
 import { markLiveEditing, releaseLiveEditing } from "../../utils/editSessionHints";
 import { useJumpSelect } from "../../hooks/useJumpSelect";
 import { selectFlowStepForJump } from "../../utils/issueJump";
+
+/** 「基本だけ」で「すべてのブロック」を押したか (このタブを開いているあいだ覚える。表示の設定は書き換えない。#1766) */
+let showAllBlocksThisSession = false;
 
 export function ProcessFlowEditor() {
   const { processFlowId } = useParams<{ processFlowId: string }>();
@@ -451,6 +456,14 @@ export function ProcessFlowEditor() {
   // mcpBridge.onExtensionsChanged の watch は useProcessFlowCatalogs 内で管理 (Phase-3)。
 
   const customStepCards = Object.entries(extensions?.steps ?? {});
+  // 「基本だけ」: ブロックを選ぶ所は、基本の 8 種と、この処理フローで使っている種類だけを出す (#1766)
+  const basicOnly = useBasicOnly();
+  const [showAllBlocks, setShowAllBlocks] = useState(showAllBlocksThisSession);
+  const usedStepKinds = useMemo(() => collectUsedStepKinds(group?.actions ?? []), [group?.actions]);
+  const stepKindVisibility = useMemo<StepKindVisibility>(() => ({
+    basicOnly, showAll: showAllBlocks, used: usedStepKinds,
+    onShowAll: () => { showAllBlocksThisSession = true; setShowAllBlocks(true); },
+  }), [basicOnly, showAllBlocks, usedStepKinds]);
   const normalizedStepFilter = stepFilter.trim().toLowerCase();
   const filteredStepTypes = normalizedStepFilter
     ? ALL_STEP_TYPES.filter((type) => {
@@ -1005,6 +1018,7 @@ export function ProcessFlowEditor() {
   };
 
   return (
+    <StepKindVisibilityContext.Provider value={stepKindVisibility}>
     <div className={`process-flow-page${isReadonly ? " readonly-mode" : ""}`} onClick={() => closeContextMenu()} style={{ position: "relative" }}>
       <TableSubToolbar />
 
@@ -1399,6 +1413,7 @@ export function ProcessFlowEditor() {
         />
       )}
     </div>
+    </StepKindVisibilityContext.Provider>
   );
 }
 

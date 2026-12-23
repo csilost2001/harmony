@@ -201,14 +201,13 @@ export function CanvasPane({
     <section className="process-flow-canvas-pane" aria-label="処理フローの工程" data-region="工程の一覧">
       <div className="process-flow-canvas-header">
         <div>
-          <span className="process-flow-pane-kicker">Flow</span>
           <h2>{activeAction ? `${activeAction.name} の処理` : "処理フロー"}</h2>
         </div>
         {activeAction && (
           <div className="process-flow-canvas-metrics">
-            <span>{activeAction.steps.length} steps</span>
-            <span>{activeAction.inputs?.length ?? 0} inputs</span>
-            <span>{activeAction.outputs?.length ?? 0} outputs</span>
+            <span>工程 {activeAction.steps.length}</span>
+            <span>入力 {activeAction.inputs?.length ?? 0}</span>
+            <span>出力 {activeAction.outputs?.length ?? 0}</span>
           </div>
         )}
       </div>

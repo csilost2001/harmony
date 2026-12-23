@@ -2,7 +2,9 @@ import { Fragment, useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { clearActiveTab, getTabs, getActiveTabId } from "../store/tabStore";
 import { useWorkspacePath } from "../hooks/useWorkspacePath";
-import { MENU_ITEMS, DASHBOARD_ITEM, type MenuItem } from "./menuItems";
+import { MENU_ITEMS, DASHBOARD_ITEM, basicMenuItems, type MenuItem } from "./menuItems";
+import { useBasicOnly } from "../store/featureLevelStore";
+import { cachedMenuDesignCounts, itemsWithDesigns, loadMenuDesignCounts } from "../store/menuDesignCounts";
 import "../styles/headerMenu.css";
 
 function isDesignTabActive(): boolean {
@@ -10,12 +12,29 @@ function isDesignTabActive(): boolean {
   return getTabs().some((t) => t.id === activeId && t.type === "design");
 }
 
+/** 「基本だけ」で「すべて表示」を押したか (このタブを開いているあいだ覚える。設定は書き換えない) */
+let showAllThisSession = false;
+/** 試験用: 「すべて表示」を押す前に戻す */
+export function __resetHeaderMenuShowAllForTest(): void { showAllThisSession = false; }
+
 export function HeaderMenu() {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
-  const { wsPath } = useWorkspacePath();
+  const { wsId, wsPath } = useWorkspacePath();
   const menuRef = useRef<HTMLDivElement>(null);
+  const basicOnly = useBasicOnly();
+  const [showAll, setShowAll] = useState(showAllThisSession);
+  const [withDesigns, setWithDesigns] = useState<Set<string>>(() => itemsWithDesigns(cachedMenuDesignCounts(wsId)));
+
+  // 「基本だけ」: 開くたびに、隠す区分に設計があるかを読み直す (AI や取り込みで増えた設計を見落とさない)
+  useEffect(() => {
+    if (!open || !basicOnly || showAll || !wsId) return;
+    let alive = true;
+    setWithDesigns(itemsWithDesigns(cachedMenuDesignCounts(wsId)));
+    loadMenuDesignCounts(wsId).then((c) => { if (alive) setWithDesigns(itemsWithDesigns(c)); }, () => { /* 読めなければ前の値のまま */ });
+    return () => { alive = false; };
+  }, [open, basicOnly, showAll, wsId]);
 
   useEffect(() => {
     if (!open) return;
@@ -73,6 +92,10 @@ export function HeaderMenu() {
     return item.activePrefixes?.some((p) => normalizedPath.startsWith(p)) ?? false;
   };
 
+  const { shown: items, hidden } = basicOnly && !showAll
+    ? basicMenuItems({ isActive, withDesigns })
+    : { shown: MENU_ITEMS, hidden: 0 };
+
   return (
     <div className="header-menu" ref={menuRef}>
       <button
@@ -99,9 +122,9 @@ export function HeaderMenu() {
 
           <div className="header-menu-separator" />
 
-          {MENU_ITEMS.map((item, i) => (
+          {items.map((item, i) => (
             <Fragment key={item.id}>
-              {item.group && item.group !== MENU_ITEMS[i - 1]?.group && (
+              {item.group && item.group !== items[i - 1]?.group && (
                 <div className="header-menu-section-label" role="presentation">{item.group}</div>
               )}
               <button
@@ -120,6 +143,31 @@ export function HeaderMenu() {
               </button>
             </Fragment>
           ))}
+
+          {hidden > 0 && (
+            <>
+              <div className="header-menu-separator" />
+              {/* 「基本だけ」: 1 回押せば全部出る (設定の窓を探させない。#1766) */}
+              <button
+                type="button"
+                className="header-menu-item"
+                role="menuitem"
+                onClick={(e) => {
+                  showAllThisSession = true;
+                  setShowAll(true);
+                  // 押した所に、出てきた項目の先頭を置く (メニューは閉じない)
+                  const menu = (e.currentTarget as HTMLElement).closest(".header-menu-dropdown");
+                  requestAnimationFrame(() => menu?.querySelector<HTMLElement>(".header-menu-item.active, .header-menu-item")?.focus());
+                }}
+                title="「基本だけ」で隠している項目も出す (表示の設定は変えない。Ctrl+K からはいつも全部を探せる)"
+                data-testid="header-menu-show-all"
+              >
+                <i className="bi bi-three-dots" />
+                <span>すべて表示</span>
+                <span className="header-menu-item-desc">ほかに {hidden} 項目</span>
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

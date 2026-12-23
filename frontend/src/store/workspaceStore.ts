@@ -1,4 +1,5 @@
 import { mcpBridge } from "../mcp/mcpBridge";
+import { noteWorkspaceCreated } from "./featureLevelStore";
 
 const LOCKDOWN_WORKSPACE_ID = "lockdown";
 
@@ -324,6 +325,8 @@ export async function initAndOpen(path: string): Promise<void> {
     _setState({ loading: true, error: null, closedByBroadcast: false });
     try {
       await mcpBridge.request("workspace.open", { path, init: true });
+      // 新しいワークスペースを作った: 初めて使うブラウザなら「基本だけ」から始める (#1766)
+      noteWorkspaceCreated();
       await loadWorkspaces();
     } catch (e) {
       _setState({
@@ -387,7 +390,10 @@ async function _openByStarter(method: "workspace.create" | "workspace.openSample
 
 /** 名前で新しいワークスペースを作り、開く */
 export async function createNamedWorkspace(name: string): Promise<string> {
-  return _openByStarter("workspace.create", { name });
+  const wsId = await _openByStarter("workspace.create", { name });
+  // 新しいワークスペースを作った: 初めて使うブラウザなら「基本だけ」から始める (#1766)。サンプルを開くときは変えない
+  noteWorkspaceCreated();
+  return wsId;
 }
 
 /** サンプルを開く。continue = 前の複製を続きから (中身は変えない)・new = 新しく複製する */

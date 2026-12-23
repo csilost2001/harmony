@@ -2,6 +2,7 @@
 // 通常モード ⇔ サブステップ追加 (subType picker) モードの切替を内部 prop 経由で受ける。
 
 import type { StepKind as StepType } from "../../../types/v3";
+import { useVisibleStepKinds } from "./stepKindVisibility";
 import { STEP_TYPE_ICONS, STEP_TYPE_LABELS, STEP_TYPE_COLORS } from "../../../utils/processFlowMetadata";
 import { ALL_SUB_STEP_TYPES } from "./stepCardConstants";
 
@@ -55,6 +56,8 @@ export function StepContextMenu({
   onWrap,
   wrapCount = 1,
 }: StepContextMenuProps) {
+  // 「基本だけ」: 基本の 8 種と、この処理フローで使っている種類だけ。「すべてのブロック」で全部 (#1766)
+  const subKinds = useVisibleStepKinds(ALL_SUB_STEP_TYPES);
   return (
     <div
       className="step-context-menu"
@@ -122,7 +125,7 @@ export function StepContextMenu({
             <i className="bi bi-arrow-left" /> 戻る
           </button>
           <div className="step-context-menu-sep" />
-          {ALL_SUB_STEP_TYPES.map((t: StepType) => (
+          {subKinds.kinds.map((t: StepType) => (
             <button
               key={t}
               className="step-context-menu-item"
@@ -133,6 +136,7 @@ export function StepContextMenu({
               {STEP_TYPE_LABELS[t]}
             </button>
           ))}
+{subKinds.hidden > 0 && (<button type="button" className="step-context-menu-item" onClick={subKinds.onShowAll} data-testid="sub-step-show-all" title="「基本だけ」で隠しているブロックも出す (表示の設定は変えない)"><i className="bi bi-three-dots" /> すべてのブロック (ほかに {subKinds.hidden} 種)</button>)}
         </>
       )}
     </div>

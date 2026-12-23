@@ -8,6 +8,7 @@ import {
 } from "../../theme/displayPrefs";
 import { MOTION_LABELS, setMotionPref, useMotionPref, type MotionPref } from "../../theme/motionPrefs";
 import { onHeaderPanelRequest } from "../../utils/headerPanels";
+import { FEATURE_LEVEL_LABELS, setFeatureLevel, useFeatureLevel, type FeatureLevel } from "../../store/featureLevelStore";
 import { SettingsBackupDialog } from "./SettingsBackupDialog";
 import "../../styles/displaySettings.css";
 
@@ -31,6 +32,7 @@ function Choice<T extends string>({ name, label, value, labels, onChange }: { na
 export function DisplaySettings({ showButton = true }: { showButton?: boolean } = {}) {
   const prefs = useDisplayPrefs();
   const motion = useMotionPref();
+  const featureLevel = useFeatureLevel();
   const [open, setOpen] = useState(false);
   const [backup, setBackup] = useState(false);
   const rootRef = useRef<HTMLSpanElement>(null);
@@ -51,7 +53,7 @@ export function DisplaySettings({ showButton = true }: { showButton?: boolean } 
     <span className="disp-wrap" ref={rootRef} onKeyDown={(e) => { if (open && e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
       {showButton && (
         <button type="button" className="common-header-icon-btn" data-testid="display-settings-open"
-          title="表示の設定 (文字サイズ・密度・コントラスト)" aria-label="表示の設定" aria-haspopup="dialog" aria-expanded={open}
+          title="表示の設定 (見せる機能・文字サイズ・密度・コントラスト)" aria-label="表示の設定" aria-haspopup="dialog" aria-expanded={open}
           onClick={() => setOpen((v) => !v)}>
           <i className="bi bi-type" />
           {changed && <span className="disp-dot" aria-hidden="true" />}
@@ -59,6 +61,12 @@ export function DisplaySettings({ showButton = true }: { showButton?: boolean } 
       )}
       {open && (
         <div className="disp-pop" role="dialog" aria-label="表示の設定" data-testid="display-settings">
+          <Choice<FeatureLevel> name="featureLevel" label="見せる機能" value={featureLevel} labels={FEATURE_LEVEL_LABELS} onChange={setFeatureLevel} />
+          <small data-testid="disp-feature-level-note">
+            {featureLevel === "basic"
+              ? "基本だけ: メニューはよく使う 8 項目 (一番下の「すべて表示」で全部)、処理フローのブロックは 8 種 (「すべてのブロック」で全部)、画面デザイナのめったに使わない設定は「詳しい設定」に畳みます。設計で使っている種類と、値の入っている設定はいつも出します。Ctrl+K はいつも全部を探せます。"
+              : "すべて: メニュー・ブロック・設定を全部出します。"}
+          </small>
           <Choice<FontScale> name="fontScale" label="文字サイズ" value={prefs.fontScale} labels={FONT_SCALE_LABELS} onChange={(v) => setDisplayPrefs({ fontScale: v })} />
           <Choice<Density> name="density" label="密度 (表の行の余白)" value={prefs.density} labels={DENSITY_LABELS} onChange={(v) => setDisplayPrefs({ density: v })} />
           <Choice<Contrast> name="contrast" label="コントラスト (淡い文字と罫線)" value={prefs.contrast} labels={CONTRAST_LABELS} onChange={(v) => setDisplayPrefs({ contrast: v })} />
