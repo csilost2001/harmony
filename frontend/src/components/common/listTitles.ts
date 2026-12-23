@@ -11,7 +11,7 @@ export const LIST_TITLES = {
   businessFlow: "業務フロー一覧",
   report: "帳票一覧",
   sequence: "シーケンス一覧",
-  view: "ビュー一覧",
+  view: "DB のビュー一覧",
   viewDefinition: "ビュー定義一覧",
   workspace: "ワークスペース一覧",
 } as const;

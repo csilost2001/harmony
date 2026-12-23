@@ -11,7 +11,7 @@ AI 連携 (Codex CLI / Claude Code) の設定画面。Codex の availability 確
 ## 到達経路
 
 - 帯の右の「その他」→「AI の接続: <状態> — AI 設定を開く」(#1763。接続が切れていれば、「その他」のボタンに赤い印が付く)
-- HeaderMenu → 「AI 設定」
+- ヘッダー左の ☰ メニュー → 「設定」 → 「AI 設定」 (ワークスペースの外の画面。戻る・メニューで元のワークスペースへ戻れる)
 - 直接 URL: `/ai-settings` (workspace 不要、top-level route)
 
 ## 画面構成

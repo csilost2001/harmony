@@ -50,7 +50,7 @@ Harmony の各 UI 画面の操作マニュアル。**エンドユーザー (業�
 - [`table-list`](./table-list.md) — テーブル一覧 (`/table/list`)
 - [`process-flow-list`](./process-flow-list.md) — 処理フロー一覧 (`/process-flow/list`)
 - [`sequence-list`](./sequence-list.md) — シーケンス一覧 (`/sequence/list`)
-- [`view-list`](./view-list.md) — DB ビュー一覧 (`/view/list`)
+- [`view-list`](./view-list.md) — DB のビュー一覧 (`/view/list`)
 - [`view-definition-list`](./view-definition-list.md) — ViewDefinition 一覧 (`/view-definition/list`)
 - [`page-layout-list`](./page-layout-list.md) — ページレイアウト一覧 (`/page-layout/list`)
 - [`gadget-list`](./gadget-list.md) — ガジェット一覧 (`/gadget/list`)

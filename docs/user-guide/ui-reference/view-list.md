@@ -1,4 +1,4 @@
-# DB ビュー一覧
+# DB のビュー一覧
 
 > **対象画面**: `ViewListView` (`frontend/src/components/view/ViewListView.tsx`)
 > **ルート**: `/w/:wsId/view/list`
@@ -10,16 +10,17 @@ DB ビュー (`CREATE VIEW`) 定義を一覧する。複数テーブルを join 
 
 ## 到達経路
 
-- HeaderMenu → 「DB ビュー」 → 「一覧」
+- ヘッダー左の ☰ メニュー → 「データ」 → 区分のタブ「DB のビュー」
+- Ctrl+K で、この画面の名前を入れて開く (到達経路は 2026-12-23 に画面で確かめた)
 - 直接 URL: `/w/<wsId>/view/list`
 
 ## 画面構成
 
-![DB ビュー一覧](../../ui-screenshots/ui-reference/view-list/01-default.png)
+![DB のビュー一覧](../../ui-screenshots/ui-reference/view-list/01-default.png)
 
 ### 主要エリア
 
-1. **ヘッダー** — タイトル「DB ビュー一覧」 + 件数 + 「ビューを追加」
+1. **ヘッダー** — タイトル「DB のビュー一覧」 + 件数 + 「ビューを追加」
 2. **一覧** — ビュー名 / source table 数 / カラム数 / 成熟度 / 説明
 
 ## 主要操作

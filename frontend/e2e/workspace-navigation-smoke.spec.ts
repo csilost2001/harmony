@@ -76,9 +76,12 @@ async function openWorkspaceFromListByEnter(page: Page, workspacePath: string): 
   await expect(page.locator(".dashboard-view")).toBeVisible();
 }
 
+/** label は「メニューの項目」か「メニューの項目 › 区分のタブ」(まとめた画面の中のページ。#1771) */
 async function navigateFromHeader(page: Page, label: string, expectedUrl: RegExp, contentSelector: string): Promise<void> {
+  const [menu, tab] = label.split(" › ");
   await page.locator(".header-menu-btn").click();
-  await page.locator(".header-menu-item").filter({ hasText: label }).click();
+  await page.locator(".header-menu-item").filter({ hasText: menu }).click();
+  if (tab) await page.getByTestId("section-tabs").getByRole("tab", { name: tab }).click();
   await expect(page).toHaveURL(expectedUrl);
   await expect(page.locator(contentSelector)).toBeVisible();
 }
@@ -146,10 +149,10 @@ test.describe("workspace navigation smoke with backend backend", { tag: ["@smoke
 
     await navigateFromHeader(page, "画面フロー", new RegExp(`${wsPrefix.source}/screen/flow$`), ".flow-root");
     await navigateFromHeader(page, "画面一覧", new RegExp(`${wsPrefix.source}/screen/list$`), ".screen-list-page");
-    await navigateFromHeader(page, "テーブル一覧", new RegExp(`${wsPrefix.source}/table/list$`), ".table-list-page");
-    await navigateFromHeader(page, "ER図", new RegExp(`${wsPrefix.source}/table/er$`), ".er-diagram, .er-diagram-page, .er-page");
+    await navigateFromHeader(page, "データ › テーブル", new RegExp(`${wsPrefix.source}/table/list$`), ".table-list-page");
+    await navigateFromHeader(page, "データ › ER 図", new RegExp(`${wsPrefix.source}/table/er$`), ".er-diagram, .er-diagram-page, .er-page");
     await navigateFromHeader(page, "処理フロー一覧", new RegExp(`${wsPrefix.source}/process-flow/list$`), ".process-flow-page");
-    await navigateFromHeader(page, "拡張管理", new RegExp(`${wsPrefix.source}/extensions$`), ".extensions-panel, .extensions-page");
+    await navigateFromHeader(page, "プロジェクトの決まり › 拡張", new RegExp(`${wsPrefix.source}/extensions$`), ".extensions-panel, .extensions-page");
     await navigateFromHeader(page, "ダッシュボード", new RegExp(`${wsPrefix.source}/$`), ".dashboard-view");
   });
 

@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Routes, Route, useLocation, useNavigate, matchPath, useParams, Outlet } from "react-router-dom";
+import { Routes, Route, useLocation, useNavigate, matchPath, useParams, Outlet, Navigate } from "react-router-dom";
 import { TabBar } from "./TabBar";
 import { CommonHeader } from "./CommonHeader";
 import { mcpBridge } from "../mcp/mcpBridge";
@@ -100,6 +100,8 @@ import { DeepLinkControl } from "./shell/DeepLinkControl";
 import { ScrollMemory } from "./shell/ScrollMemory";
 import { SkipLinks } from "./shell/SkipLinks";
 import { PageHeading } from "./shell/PageHeading";
+import { SectionTabs, SECTION_TABS_HEIGHT } from "./shell/SectionTabs";
+import { pathWithoutWorkspace, sectionForPath } from "./menuItems";
 import { useFieldNormalizer } from "../hooks/useFieldNormalizer";
 import { setSplit, useSplit } from "../store/splitStore";
 
@@ -248,6 +250,8 @@ export function AppShell() {
     if (workspaceState.loading) return;
     // /workspace/select や /workspace/list は常に許可
     if (location.pathname.startsWith("/workspace/")) return;
+    // AI 設定もワークスペースの外の画面 (/w/<id>/ai-settings には画面が無く、読み込み中のまま止まっていた。#1771 で見つけた)
+    if (location.pathname === "/ai-settings") return;
     // /w/:wsId/* 配下は WorkspaceScopedShell が処理
     if (location.pathname.startsWith("/w/")) return;
     // それ以外 (/, /screen/flow 等の旧 URL) は active があれば /w/<id>/<元パス> に、なければ /workspace/select に
@@ -340,6 +344,8 @@ export function AppShell() {
       <Route path="/workspace/list" element={<WorkspaceListView />} />
       <Route path="/workspace/select" element={<WorkspaceSelectView />} />
       <Route path="/ai-settings" element={<><CommonHeader /><CodexSettingsView /></>} />
+      {/* AI 設定はワークスペースの外。前に移し替えられて覚えた /w/<id>/ai-settings (ブックマーク・最近使ったもの) からも、止まらずに開く (#1771) */}
+      <Route path="/w/:wsId/ai-settings" element={<Navigate to="/ai-settings" replace />} />
       {/* 旧 URL (/, /screen/flow 等) にもスプラッシュで対応
           useEffect の redirect が動くまでの僅かな間のレンダー用 */}
       <Route path="*" element={
@@ -566,10 +572,14 @@ function AppShellInner({ wsId }: { wsId: string | undefined }) {
 
   // パンくずの 1 行 (開いているタブによって出る / 出ない) も、タブバーの高さに足す
   const hasCrumb = !pane && breadcrumbFor(tabs.find((t) => t.id === activeTabId)) !== null;
+  // まとめた画面 (データ・プロジェクトの決まり・画面の部品) の区分のタブの 1 行 (#1771) も足す
+  const activeIsDesignTab = tabs.some((t) => t.id === activeTabId && t.type === "design");
+  const hasSectionTabs = !pane && !activeIsDesignTab && sectionForPath(pathWithoutWorkspace(location.pathname)) !== null;
   useEffect(() => {
-    const h = tabs.length > 0 && !pane ? `${32 + (hasCrumb ? BREADCRUMB_HEIGHT : 0)}px` : "0px";
-    document.documentElement.style.setProperty("--tabbar-h", h);
-  }, [tabs.length, pane, hasCrumb]);
+    const bar = tabs.length > 0 && !pane ? 32 + (hasCrumb ? BREADCRUMB_HEIGHT : 0) : 0;
+    const h = bar + (hasSectionTabs ? SECTION_TABS_HEIGHT : 0);
+    document.documentElement.style.setProperty("--tabbar-h", `${h}px`);
+  }, [tabs.length, pane, hasCrumb, hasSectionTabs]);
 
   // 右ペインの中: いま開いている画面のパスを、左のアプリへ知らせる (左で開く・入れ替えが、いまの画面を使えるように)
   useEffect(() => {
@@ -957,7 +967,7 @@ function AppShellInner({ wsId }: { wsId: string | undefined }) {
       { path: `${wsPrefix}/sequence/list`,      type: "sequence-list",      label: "シーケンス一覧" },
       { path: `${wsPrefix}/business-flow/list`, type: "business-flow-list", label: "業務フロー" },
       { path: `${wsPrefix}/report/list`,        type: "report-list",        label: "帳票" },
-      { path: `${wsPrefix}/view/list`,          type: "view-list",           label: "ビュー一覧" },
+      { path: `${wsPrefix}/view/list`,          type: "view-list",           label: "DB のビュー一覧" },
       { path: `${wsPrefix}/view-definition/list`, type: "view-definition-list", label: "ビュー定義一覧" },
       { path: `${wsPrefix}/page-layout/list`,    type: "page-layout-list",    label: "ページレイアウト一覧" },
       { path: `${wsPrefix}/gadget/list`,          type: "gadget-list",          label: "ガジェット一覧" },
@@ -1071,6 +1081,7 @@ function AppShellInner({ wsId }: { wsId: string | undefined }) {
       {!pane && <CommonHeader />}
       {!pane && <TabBar />}
       {!pane && tabs.length > 0 && <PageBreadcrumb />}
+      {hasSectionTabs && <SectionTabs />}
       {!pane && <FileDropImport />}
       {!pane && <FocusModeControl />}
       {!pane && <PageIssueNav />}
