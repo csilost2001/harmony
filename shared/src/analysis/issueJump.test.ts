@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { DocIssue } from "../designDocument.js";
-import { issueJump, itemFieldFromPointer } from "./issueJump.js";
+import { issueFixPlace, issueJump, itemFieldFromPointer } from "./issueJump.js";
 
 const issue = (x: Partial<DocIssue>): DocIssue => ({ severity: "warning", section: "s", message: "人向けの文", detail: "機械向けの文", location: {}, ...x });
 
@@ -22,10 +22,21 @@ describe("画面", () => {
       expect(j.select?.field, field).toBe(field);
     }
   });
-  it("値の出所と保存先 (binding) は、項目定義の画面に欄が無いので、項目を選ぶまで (理由つき)", () => {
-    const j = issueJump(issue({ ref: { kind: "screen", id: "a" }, location: { field: "binding.ref.columnId", ids: { itemId: "phone", columnId: "c1" } } }))!;
-    expect(j).toMatchObject({ path: "/screen/items/a", select: { kind: "item", id: "phone" }, reach: "element", fieldLabel: "値の出所と保存先" });
-    expect(j.note).toContain("値の出所と保存先");
+  it("値の出所と保存先 (binding)・表示書式: 表示・入力と表示の項目は、詳細の行の「Binding 設定」まで。入力の項目は、項目を選ぶまで (理由つき)", () => {
+    const at = (direction: string | undefined, field = "binding.ref.columnId") => issueJump(
+      issue({ ref: { kind: "screen", id: "a" }, location: { field, ids: { itemId: "phone", columnId: "c1" } } }),
+      { screens: [{ id: "a", items: [{ id: "phone", ...(direction ? { direction } : {}) }] }] },
+    )!;
+    expect(at("out")).toMatchObject({ path: "/screen/items/a", select: { kind: "item", id: "phone" }, reach: "field", fieldLabel: "値の出所と保存先" });
+    expect(at("both").reach).toBe("field");
+    expect(at("out", "displayFormat")).toMatchObject({ reach: "field", fieldLabel: "表示書式" });
+    for (const d of ["in", undefined]) {
+      const j = at(d);
+      expect(j.reach, String(d)).toBe("element");
+      expect(j.note, String(d)).toContain("入力の項目");
+    }
+    // 設計が分からないとき (AI など) は決めつけず、開いた画面で欄を探す
+    expect(issueJump(issue({ ref: { kind: "screen", id: "a" }, location: { field: "binding", ids: { itemId: "x" } } }))?.reach).toBe("field");
   });
   it("今の画面では直せない欄 (refKey など) は、項目を選ぶまで", () => {
     const j = issueJump(issue({ ref: { kind: "screen", id: "a" }, location: { field: "refKey", ids: { itemId: "x" } } }))!;
@@ -91,7 +102,20 @@ describe("業務フロー・帳票・ビュー定義・汎用定義・開く画�
     expect(issueJump(issue({ location: { ids: { viewDefinitionId: "board" } } }))).toMatchObject({ path: "/view-definition/edit/board", reach: "design" });
     expect(issueJump(issue({ location: { ids: { definitionKind: "state-machine", definitionName: "OrderStatus" } } }))).toMatchObject({ path: "/generic-definition/state-machine/OrderStatus", reach: "design" });
   });
-  it("開く画面の無い指摘 (権限の表・カタログのイベントなど) は null", () => {
+  it("開く画面の無い指摘 (権限の表・カタログのイベントなど) は null。代わりに、どこで直すか (ファイル・設定の名前) を短く出す", () => {
     expect(issueJump(issue({ section: "権限 price.view" }))).toBeNull();
+    expect(issueFixPlace(issue({ section: "権限 price.view" }))).toContain("規約カタログ");
+    expect(issueFixPlace(issue({ section: "イベント order.created" }))).toContain("規約カタログ");
+    expect(issueFixPlace(issue({ section: "独自部品 検索バー" }))).toContain("layout-components.json");
+    expect(issueFixPlace(issue({ section: "読み込み", location: { path: "tables/broken.json" } }))).toBe("ファイル tables/broken.json を直す");
+    expect(issueFixPlace(issue({ section: "なにか 新しい区分" }))).toBe("「なにか 新しい区分」の設定・ファイル");
+    // 「直す」が出る指摘には出さない
+    expect(issueFixPlace(issue({ ref: { kind: "table", id: "t" } }))).toBeUndefined();
+  });
+  it("対象の無い運用の指摘 (承認) も、位置の ID で開く", () => {
+    expect(issueJump(issue({ location: { field: "maturity", ids: { reportId: "r1" } } }))?.path).toBe("/report/edit/r1");
+    expect(issueJump(issue({ location: { ids: { sequenceId: "q" } } }))?.path).toBe("/sequence/edit/q");
+    expect(issueJump(issue({ location: { ids: { viewId: "v" } } }))?.path).toBe("/view/edit/v");
+    expect(issueJump(issue({ location: { ids: { businessFlowId: "b" } } }))?.path).toBe("/business-flow/edit/b");
   });
 });

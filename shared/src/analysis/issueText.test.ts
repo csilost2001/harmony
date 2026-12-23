@@ -339,7 +339,7 @@ describe("要確認の「直す」の飛び先 (#1767)", () => {
     const json = JSON.stringify(fixture());
     const none: string[] = [];
     for (const i of all) {
-      const j = issueJump(i);
+      const j = issueJump(i, fixture());
       if (!j) { none.push(i.section); continue; }
       expect(j.path.startsWith("/"), i.detail).toBe(true);
       if (j.select) expect(json.includes(`"${j.select.id}"`), `${j.select.kind}=${j.select.id}: ${i.detail}`).toBe(true);

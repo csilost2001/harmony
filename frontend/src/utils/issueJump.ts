@@ -112,6 +112,8 @@ const ITEMS_MAIN_COLUMNS: Readonly<Record<string, readonly string[]>> = {
 };
 /** 展開した詳細の行の欄 (見出しは原本の欄の名前) */
 const ITEMS_DETAIL_FIELDS = new Set(["readonly", "disabled", "placeholder", "helperText", "visibleWhen", "enabledWhen", "min", "max", "step"]);
+/** 展開した詳細の行の「Binding 設定」(表示・入力と表示の項目だけ) の欄 → 探す所 */
+const ITEMS_OUTPUT_FIELDS: Readonly<Record<string, string>> = { binding: ".screen-items-output-section", displayFormat: "表示フォーマット" };
 /** 入力の誤りのときの文のキー → 今の画面の見出し */
 const ITEMS_ERROR_KEYS: Readonly<Record<string, string>> = { pattern: "invalidFormat", range: "outOfRange" };
 const EVENT_FIELDS = new Set(["handlerFlowId", "handlerActionId", "argumentMapping", "effects"]);
@@ -120,7 +122,7 @@ const EVENT_FIELDS = new Set(["handlerFlowId", "handlerActionId", "argumentMappi
 export function screenItemsJumpRow(field: string | undefined): "detail" | "error" | "events" | null {
   const t = screenItemFieldTarget(field);
   if (!t.field) return null;
-  if (ITEMS_DETAIL_FIELDS.has(t.field)) return "detail";
+  if (ITEMS_DETAIL_FIELDS.has(t.field) || ITEMS_OUTPUT_FIELDS[t.field]) return "detail";
   if (t.field === "errorMessages") return "error";
   if (t.field === "events" || t.field === "eventKind" || t.field === "eventLabel" || EVENT_FIELDS.has(t.field)) return "events";
   return null;
@@ -133,7 +135,12 @@ function locateScreenItemField(row: Element, field: string): HTMLElement | null 
   if (main) return cellByHeader(row, main);
   const rest = followingRows(row);
   const where = screenItemsJumpRow(field);
-  if (where === "detail") return labelIn(rest.find((r) => r.querySelector(".screen-items-detail-label")), ".screen-items-detail-label", [t.field]);
+  if (where === "detail") {
+    const detail = rest.find((r) => r.querySelector(".screen-items-detail-label"));
+    if (t.field === "binding") return detail?.querySelector<HTMLElement>(ITEMS_OUTPUT_FIELDS.binding) ?? null;
+    if (t.field === "displayFormat") return labelIn(detail?.querySelector(ITEMS_OUTPUT_FIELDS.binding), ".screen-items-detail-label", [ITEMS_OUTPUT_FIELDS.displayFormat]);
+    return labelIn(detail, ".screen-items-detail-label", [t.field]);
+  }
   if (where === "error") {
     const er = rest.find((r) => r.classList.contains("screen-items-error-row"));
     if (!er) return null;

@@ -118,12 +118,14 @@ describe("要確認: 「直す」(#1767)", () => {
     expect(request.mock.calls.slice(before).filter(([m]) => !String(m).startsWith("designCheck.load") && m !== "design.progress")).toEqual([]);
   });
 
-  it("開く画面の無い指摘 (読めなかったファイルなど) には「直す」を出さない", async () => {
+  it("開く画面の無い指摘 (読めなかったファイルなど) には「直す」を出さず、直す所を出す", async () => {
     loadDesignInput.mockResolvedValue({ input: { ...input, checkSettings: settings }, skipped: ["tables/broken.json"] });
     render(<MemoryRouter><DesignAnalysisView /></MemoryRouter>);
     await screen.findByTestId("an-issues");
     const row = within(screen.getByTestId("an-issues-table")).getAllByRole("row").find((r) => r.textContent?.includes("tables/broken.json"))!;
     expect(within(row).queryByTestId("an-issue-fix")).toBeNull();
+    // 代わりに、どこで直すか (ファイルの名前) を短く出す
+    expect(within(row).getByTestId("an-issue-fix-place").textContent).toBe("直す所: ファイル tables/broken.json を直す");
   });
 });
 

@@ -36,7 +36,13 @@ test.describe("要確認の「直す」", { tag: ["@regression"] }, () => {
     test.skip(!(await isMcpRunning()), "backend 未起動");
     ws = await setupTestWorkspace({ key: KEY, fromExample: "retail" });
     // 同梱のサンプルの複製に、種類の違う指摘を 1 つずつ作る (原本は変えない)
-    await edit(file("screens", "cart.json"), (s) => { s.items.find((i: { id: string }) => i.id === "addQuantity").events = [{ id: "change", handlerFlowId: "no-such-flow" }]; });
+    await edit(file("screens", "cart.json"), (s) => {
+      const item = (id: string) => s.items.find((i: { id: string }) => i.id === id);
+      item("addQuantity").events = [{ id: "change", handlerFlowId: "no-such-flow" }];
+      // 結びつき先の列が無い: 表示の項目 (詳細の「Binding 設定」まで届く) と、入力の項目 (項目を選ぶまで)
+      item("cartItemCount").binding = { kind: "tableColumn", ref: { tableId: "cart", columnId: "noSuchCountCol" } };
+      item("addProductCode").binding = { kind: "tableColumn", ref: { tableId: "cart", columnId: "noSuchCodeCol" } };
+    });
     await edit(file("tables", "product-master.json"), (t) => { delete t.columns.find((c: { id: string }) => c.id === "col-unit-price").scale; });
     await edit(file("process-flows", "cart-add.json"), (f) => { f.actions[0].steps.find((s: { id: string }) => s.id === "step-09").sql = "SELECT COUNT(*) AS \"itemCount\" FROM cart_items WHERE cart_id IN (@ids.map(x => x))"; });
   });
@@ -57,6 +63,17 @@ test.describe("要確認の「直す」", { tag: ["@regression"] }, () => {
     await expect(page.locator("tr.screen-items-event-row [data-issue-jump]")).toHaveCount(1);
     await expect(page.getByTestId("edit-mode-start")).toBeVisible();
 
+    // 値の出所と保存先: 表示の項目は、詳細の行が開いて「Binding 設定」に印。入力の項目は、行を選ぶまでで、理由を知らせる
+    await fix(page, "項目「カート点数」の結びつき先");
+    await expect(page.locator('tr[data-deeplink="item:cartItemCount"]')).toHaveClass(/screen-items-row-selected/, { timeout: 15000 });
+    const bindMark = page.locator(".screen-items-output-section[data-issue-jump]");
+    await expect(bindMark).toHaveCount(1, { timeout: 10000 });
+    await expect(bindMark).toContainText("Binding 設定");
+    await fix(page, "項目「商品コード」の結びつき先");
+    await expect(page.locator('tr[data-deeplink="item:addProductCode"]')).toHaveClass(/screen-items-row-selected/, { timeout: 15000 });
+    await expect(page.getByText(/入力の項目には、項目定義の画面に「値の出所と保存先」の欄が無いため/)).toBeVisible({ timeout: 10000 });
+    await expect(page.locator("[data-issue-jump]")).toHaveCount(0);
+
     // テーブルの列: 列が選ばれ、列の詳細が開いて「スケール」に印
     await fix(page, "カラム「unit_price」の DECIMAL に小数の桁数がありません");
     await expect(page).toHaveURL(/\/table\/edit\/product-master#column=col-unit-price\/scale$/);
@@ -67,12 +84,18 @@ test.describe("要確認の「直す」", { tag: ["@regression"] }, () => {
     await expect(colMark).toContainText("スケール");
     await expect(page.getByTestId("edit-mode-start")).toBeVisible();
 
-    // 処理フローの工程: 今の表示のまま工程が選ばれ、工程の SQL の欄に印
+    // 処理フローの工程: 今の表示のまま工程が選ばれ (閉じたカードは開く)、工程の SQL の欄に印。開いたことは、どこにも覚えない
+    const remembered = () => page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => /expand|collapse|fold|level|step|flowView|outline/i.test(k))));
+    // 基準は、処理フローを普通に開いたあと (開くと、編集の詳しさの既定を覚える。飛び先とは関係ない)
+    await ws.gotoActive(page, "/process-flow/edit/cart-add");
+    await expect(page.locator('[data-deeplink="step:step-09"]')).toBeVisible({ timeout: 15000 });
+    const rememberedBefore = await remembered();
     await fix(page, "SQL の中に JavaScript の式");
     await expect(page).toHaveURL(/\/process-flow\/edit\/cart-add#step=step-09\/sql&in=act-001$/);
     const stepMark = page.locator('[data-deeplink="step:step-09"] [data-field-path="sql"][data-issue-jump]');
     await expect(stepMark).toHaveCount(1, { timeout: 15000 });
     await expect(page.locator('.step-card.selected[data-step-id="step-09"]')).toBeVisible();
+    expect(await remembered()).toEqual(rememberedBefore);
     await expect(page.getByTestId("edit-mode-start")).toBeVisible();
 
     // ほかの所を押すと、印が外れる

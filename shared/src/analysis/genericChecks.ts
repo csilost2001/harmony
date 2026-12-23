@@ -46,6 +46,9 @@ function cronOk(expr: string): boolean {
   return f.length === 5 && cronFieldOk(f[0], 0, 59) && cronFieldOk(f[1], 0, 23) && cronFieldOk(f[2], 1, 31) && cronFieldOk(f[3], 1, 12, MONTHS) && cronFieldOk(f[4], 0, 7, WEEKDAYS);
 }
 
+/** 汎用定義の指摘の位置 (定義の種類と名前。要確認の「直す」で定義を開く。#1767) */
+const defLoc = (kind: string, name: string): NonNullable<DocIssue["location"]> => ({ ids: { definitionKind: kind, definitionName: name } });
+
 export function checkGenericDefinitions(input: DesignDocInput): DocIssue[] {
   const out: DocIssue[] = [];
   const tableById = new Map(input.tables.map((t) => [t.id, t] as const));
@@ -56,7 +59,7 @@ export function checkGenericDefinitions(input: DesignDocInput): DocIssue[] {
     const sec = `${KIND_LABEL[g.kind]} ${g.name}`;
     // human: 人向けの文 (内部の ID を出さない。無ければ message から作る)。message は機械向けの文 (抑制の印) で前の版のまま (#1785)
     // 位置に定義の種類と名前 (要確認の「直す」で定義を開く。#1767)
-    const location = { ids: { definitionKind: g.kind, definitionName: g.name } };
+    const location = defLoc(g.kind, g.name);
     const warn = (message: string, human?: string): void => { out.push({ severity: "warning", section: sec, ...(human ? { message: human, detail: message } : { message }), location }); };
     const info = (message: string): void => { out.push({ severity: "info", section: sec, message, location }); };
     if (g.kind === "state-machine") checkStateMachine(g, warn, info, tableById, flowById, input, (message) => { out.push({ severity: "error", section: sec, message, location }); });
@@ -73,18 +76,18 @@ export function checkGenericDefinitions(input: DesignDocInput): DocIssue[] {
   for (const g of input.genericDefinitions ?? []) {
     const grp = typeof g.exclusionGroup === "string" ? g.exclusionGroup : "";
     if (!grp) continue;
-    if (g.kind !== "job-definition") { out.push({ severity: "info", section: `${KIND_LABEL[g.kind] ?? g.kind} ${g.name}`, message: `同時に動かさない組 (exclusionGroup「${grp}」) は、ジョブでだけ使います` }); continue; }
+    if (g.kind !== "job-definition") { out.push({ severity: "info", section: `${KIND_LABEL[g.kind] ?? g.kind} ${g.name}`, message: `同時に動かさない組 (exclusionGroup「${grp}」) は、ジョブでだけ使います`, location: defLoc(g.kind, g.name) }); continue; }
     byGroup.set(grp, [...(byGroup.get(grp) ?? []), g.name]);
   }
   for (const [grp, names] of byGroup) {
-    if (names.length === 1) out.push({ severity: "info", section: `ジョブ ${names[0]}`, message: `同時に動かさない組「${grp}」のジョブが、ほかにありません (組は 2 つ以上のジョブに同じ名前を付けて使います。名前の書き間違いかもしれません)` });
+    if (names.length === 1) out.push({ severity: "info", section: `ジョブ ${names[0]}`, location: defLoc("job-definition", names[0]), message: `同時に動かさない組「${grp}」のジョブが、ほかにありません (組は 2 つ以上のジョブに同じ名前を付けて使います。名前の書き間違いかもしれません)` });
   }
 
   // 同じテーブルへの初期データが複数あると、どちらが正か分からない
   const byTable = new Map<string, string[]>();
   for (const g of defs) if (g.kind === "seed-data" && typeof g.tableId === "string") byTable.set(g.tableId, [...(byTable.get(g.tableId) ?? []), g.name]);
   for (const [tableId, names] of byTable) {
-    if (names.length > 1) out.push({ severity: "warning", section: `初期データ ${names[0]}`, message: `テーブル「${tableId}」への初期データが ${names.length} つあります (${names.join("・")})。1 つにまとめてください` });
+    if (names.length > 1) out.push({ severity: "warning", section: `初期データ ${names[0]}`, location: defLoc("seed-data", names[0]), message: `テーブル「${tableId}」への初期データが ${names.length} つあります (${names.join("・")})。1 つにまとめてください` });
   }
   return out;
 }
@@ -279,20 +282,21 @@ function checkDbFunctionCalls(input: DesignDocInput, out: DocIssue[]): void {
   for (const [k, names] of byName) {
     if (names.length < 2) continue;
     dup.add(k);
-    out.push({ severity: "error", section: `DB の関数 ${names[0]}`, message: `同じ名前の DB の関数が ${names.length} つあります (${names.join("・")})。PostgreSQL は引数の違う同名の関数 (オーバーロード) を許しますが、いまは許していません。名前を分けてください` });
+    out.push({ severity: "error", section: `DB の関数 ${names[0]}`, location: defLoc("db-function", names[0]), message: `同じ名前の DB の関数が ${names.length} つあります (${names.join("・")})。PostgreSQL は引数の違う同名の関数 (オーバーロード) を許しますが、いまは許していません。名前を分けてください` });
   }
   const seen = new Set<string>();
-  const place = (caller: DbFunctionCaller): { where: string; section: string; ref?: DocIssue["ref"] } => caller.kind === "flow"
-    ? { where: `工程「${caller.stepId}」の SQL `, section: `処理フロー ${caller.flowName}`, ref: { kind: "processFlow", id: caller.flowId } }
+  // location: 要確認の「直す」の飛び先 (工程の SQL・ビュー定義・DB の関数の定義。#1767)
+  const place = (caller: DbFunctionCaller): { where: string; section: string; ref?: DocIssue["ref"]; location?: DocIssue["location"] } => caller.kind === "flow"
+    ? { where: `工程「${caller.stepId}」の SQL `, section: `処理フロー ${caller.flowName}`, ref: { kind: "processFlow", id: caller.flowId }, location: { field: "sql", ids: { stepId: caller.stepId } } }
     : caller.kind === "table" ? { where: `${caller.place}の SQL `, section: `テーブル ${caller.tableName}`, ref: { kind: "table", id: caller.tableId } }
-    : caller.kind === "viewDefinition" ? { where: "ビュー定義の SQL ", section: `ビュー定義 ${caller.name}` }
-    : { where: "本体の SQL ", section: `DB の関数 ${caller.name}` };
+    : caller.kind === "viewDefinition" ? { where: "ビュー定義の SQL ", section: `ビュー定義 ${caller.name}`, location: { ids: { viewDefinitionId: caller.id } } }
+    : { where: "本体の SQL ", section: `DB の関数 ${caller.name}`, location: defLoc("db-function", caller.name) };
   const push = (caller: DbFunctionCaller, message: string): void => {
-    const { section, ref } = place(caller);
+    const { section, ref, location } = place(caller);
     const key = `${section}|${message}`;
     if (seen.has(key)) return; // 同じ工程が同じ呼び出しを複数回書いていても、1 件
     seen.add(key);
-    out.push({ severity: "error", section, message, ...(ref ? { ref } : {}) });
+    out.push({ severity: "error", section, message, ...(ref ? { ref } : {}), ...(location ? { location } : {}) });
   };
   for (const { caller, call } of collectDbFunctionCalls(input)) {
     const hits = matchDbFunctions(defs, call);

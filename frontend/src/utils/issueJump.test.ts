@@ -57,7 +57,7 @@ describe("欄を探す", () => {
   it("項目定義の画面: 本体の行の欄は見出しで、詳細・入力の誤りの文・イベントは続きの行で探す", () => {
     document.body.innerHTML = `<table><thead><tr><th></th><th>#</th><th>ID</th><th>ラベル</th><th>型</th><th>方向</th><th>必須</th><th>最小長</th><th>最大長</th><th>入力の形式 (正規表現)</th><th>説明</th><th>操作</th></tr></thead><tbody>
       <tr data-grid-row="0" data-deeplink="item:phone" id="row">${"<td></td>".repeat(12)}</tr>
-      <tr class="screen-items-detail-row"><td><label id="ph"><span class="screen-items-detail-label">placeholder</span><input></label></td></tr>
+      <tr class="screen-items-detail-row"><td><label id="ph"><span class="screen-items-detail-label">placeholder</span><input></label><div class="screen-items-output-section" id="bind"><div class="screen-items-output-title">Binding 設定</div><label id="fmt2"><span class="screen-items-detail-label">表示フォーマット</span><input></label></div></td></tr>
       <tr class="screen-items-error-row"><td><label id="req"><span class="screen-items-error-label">required</span><input></label><label id="fmt"><span class="screen-items-error-label">invalidFormat</span><input></label></td></tr>
       <tr class="screen-items-event-row"><td><div class="screen-items-event-card"><label id="evid"><span class="screen-items-event-label">id</span><input value="change"></label><label id="flow"><span class="screen-items-event-label">呼ぶ処理フロー<code class="hm-key-name">handlerFlowId</code></span><input></label></div></td></tr>
       <tr data-grid-row="1" data-deeplink="item:mail">${"<td></td>".repeat(12)}</tr></tbody></table>`;
@@ -73,12 +73,16 @@ describe("欄を探す", () => {
     expect(at("errorMessages.pattern")?.id).toBe("fmt");
     expect(at("events.change.handlerFlowId")?.id).toBe("flow");
     expect(at("events[0].id")?.id).toBe("evid");
-    // 項目定義の画面に無い欄 (値の出所と保存先) は探さない
-    expect(at("binding.ref.columnId")).toBeNull();
+    // 値の出所と保存先・表示書式は、詳細の行の「Binding 設定」(表示・入力と表示の項目だけに出る)
+    expect(at("binding.ref.columnId")?.id).toBe("bind");
+    expect(at("displayFormat")?.id).toBe("fmt2");
+    // 項目定義の画面に無い欄は探さない
+    expect(at("options")).toBeNull();
   });
 
   it("項目定義の画面で開く続きの行", () => {
     expect(screenItemsJumpRow("helperText")).toBe("detail");
+    expect(screenItemsJumpRow("binding.ref.tableId")).toBe("detail");
     expect(screenItemsJumpRow("errorMessages.maxLength")).toBe("error");
     expect(screenItemsJumpRow("events[1].argumentMapping")).toBe("events");
     expect(screenItemsJumpRow("maxLength")).toBeNull();

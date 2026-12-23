@@ -4,7 +4,7 @@
  */
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { buildDesignDocument, issueCounts, issueJump, issueKey, localDate, matchesSeverityFilter, skippedIssues, stripFieldPaths, type DocIssue, type DesignDocInput, type IssueSeverityFilter, type IssueSuppression } from "@harmony/shared";
+import { buildDesignDocument, issueCounts, issueFixPlace, issueJump, issueKey, localDate, matchesSeverityFilter, skippedIssues, stripFieldPaths, type DocIssue, type DesignDocInput, type IssueJumpContext, type IssueSeverityFilter, type IssueSuppression } from "@harmony/shared";
 import { mcpBridge } from "../../../mcp/mcpBridge";
 import { useWorkspacePath } from "../../../hooks/useWorkspacePath";
 import { deepLinkHash, type DeepLink } from "../../../utils/deepLink";
@@ -24,13 +24,13 @@ function IssueCell({ issue }: { issue: Pick<DocIssue, "section" | "ref"> }) {
 
 /**
  * 「直す」: 指摘の位置から引いた飛び先 (shared の issueJump) を開き、直す項目・列・工程を選び、欄に印を付ける (#1767)。
- * 開くだけで、編集は始めない。開く画面の無い指摘 (ワークスペース全体の指摘) には出さない
+ * 開くだけで、編集は始めない。開く画面の無い指摘 (ワークスペース全体の指摘) には、ボタンの代わりに、どこで直すか (ファイル・設定の名前) を短く出す
  */
-function FixButton({ issue }: { issue: DocIssue }) {
+function FixButton({ issue, ctx }: { issue: DocIssue; ctx: IssueJumpContext }) {
   const navigate = useNavigate();
   const { wsPath } = useWorkspacePath();
-  const j = useMemo(() => issueJump(issue), [issue]);
-  if (!j) return null;
+  const j = useMemo(() => issueJump(issue, ctx), [issue, ctx]);
+  if (!j) return <span className="an-hint" data-testid="an-issue-fix-place">直す所: {issueFixPlace(issue, ctx)}</span>;
   const title = j.reach === "field"
     ? `${j.designLabel}を開いて、直す欄に印を付けます${j.fieldLabel ? ` (${j.fieldLabel})` : ""}`
     : `${j.designLabel}を開きます。${j.note ?? ""}`;
@@ -58,6 +58,8 @@ export function IssuesTab({ input, skipped, reload, initialSeverity }: { input: 
   const [expiresOn, setExpiresOn] = useState("");
   const [busy, setBusy] = useState(false);
   const status = doc.suppression;
+  // 「直す」の飛び先を決めるときに見る設計 (画面項目の入出力)
+  const jumpCtx = useMemo<IssueJumpContext>(() => ({ screens: input.screens }), [input.screens]);
 
   const shown = useMemo(() => all.filter((i) => matchesSeverityFilter(i, sev) && (!q || `${i.section} ${i.message}`.includes(q))), [all, sev, q]);
   const counts = issueCounts(all);
@@ -113,7 +115,7 @@ export function IssuesTab({ input, skipped, reload, initialSeverity }: { input: 
               )}
             </div>,
             <span key="b" className="an-row">
-              <FixButton issue={i} />
+              <FixButton issue={i} ctx={jumpCtx} />
               {/* 読めなかったファイル (印の無い行) は、設計の指摘ではないので抑制しない */}
               {editing === key || !i.key ? null : <button type="button" className="an-btn" onClick={() => { setEditing(key); setReason(""); setExpiresOn(""); }} data-testid="an-suppress-open">抑制…</button>}
             </span>,

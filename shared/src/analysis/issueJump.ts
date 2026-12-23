@@ -46,10 +46,20 @@ const enc = encodeURIComponent;
  * 画面の設計を 1 つにしたら、右の詳細の欄の印で引くので、この表は消す (screen-unified-editor.md 2.7.3)。
  */
 export const SCREEN_ITEMS_VIEW_FIELDS: ReadonlySet<string> = new Set([
+  // 値の出所と保存先・表示書式は、表示・入力と表示の項目だけ (詳細の行の「Binding 設定」)。入力の項目は SCREEN_ITEMS_VIEW_OUTPUT_FIELDS で外す
+  "binding", "displayFormat",
   "itemId", "label", "type", "direction", "required", "minLength", "maxLength", "pattern", "description",
   "readonly", "disabled", "placeholder", "helperText", "visibleWhen", "enabledWhen", "min", "max", "step",
   "errorMessages", "events", "eventKind", "eventLabel", "handlerFlowId", "handlerActionId", "argumentMapping",
 ]);
+
+/** 今の項目定義の画面で、表示・入力と表示の項目だけに出る欄 (詳細の行の「Binding 設定」。入力の項目には無い) */
+export const SCREEN_ITEMS_VIEW_OUTPUT_FIELDS: ReadonlySet<string> = new Set(["binding", "displayFormat"]);
+
+/** 飛び先を決めるときに見る設計 (画面項目の入出力。無ければ、欄が出るかどうかを決めつけない) */
+export interface IssueJumpContext {
+  screens?: ReadonlyArray<{ id: string; items?: ReadonlyArray<{ id?: string; direction?: string }> }>;
+}
 
 /** テーブルの列の欄 (列の詳細・表で編集の見出し) */
 export const TABLE_COLUMN_FIELDS: Readonly<Record<string, string>> = {
@@ -77,7 +87,7 @@ export function itemFieldFromPointer(path: string | undefined): string | undefin
   return segs.map((x, k) => (/^\d+$/.test(x) ? `[${x}]` : `${k ? "." : ""}${x}`)).join("");
 }
 
-function screenJump(id: string, issue: Pick<DocIssue, "location" | "detail" | "message">): IssueJump {
+function screenJump(id: string, issue: Pick<DocIssue, "location" | "detail" | "message">, ctx?: IssueJumpContext): IssueJump {
   const i = ids(issue);
   // 欄の道は、設計の中の位置 (どのイベントかまで分かる) → 位置の欄 → 機械向けの文の終わりの (欄の道) の順
   const fieldKey = itemFieldFromPointer(issue.location?.path) ?? issueFieldKey(issue as DocIssue);
@@ -91,6 +101,13 @@ function screenJump(id: string, issue: Pick<DocIssue, "location" | "detail" | "m
     const mark = t.field;
     const select: IssueJumpSelect = { kind: "item", id: i.itemId, ...(fieldKey ? { field: fieldKey } : {}) };
     const base = { path: `/screen/items/${enc(id)}`, designLabel: "項目定義", select, screenField: t };
+    if (mark && SCREEN_ITEMS_VIEW_OUTPUT_FIELDS.has(mark)) {
+      // 入力の項目 (入出力の既定も入力) には、項目定義の画面に結びの欄が無い。設計が分からないときは、開いた画面で欄を探す (無ければ項目まで)
+      const item = ctx?.screens?.find((s) => s.id === id)?.items?.find((it) => it.id === i.itemId);
+      const isInput = ctx?.screens ? (item?.direction ?? "in") === "in" : false;
+      if (isInput) return { ...base, reach: "element", fieldLabel: t.fieldLabel, note: `入力の項目には、項目定義の画面に「${t.fieldLabel}」の欄が無いため、項目を選ぶまで (画面デザインの部品の詳細で直します)` };
+      return { ...base, reach: "field", fieldLabel: t.fieldLabel, note: `「${t.fieldLabel}」の欄は、表示・入力と表示の項目の詳細にあります (出ていなければ、項目を選ぶまで)` };
+    }
     if (mark && SCREEN_ITEMS_VIEW_FIELDS.has(mark) && !t.readOnly) return { ...base, reach: "field", fieldLabel: t.fieldLabel };
     if (mark) return { ...base, reach: "element", fieldLabel: t.fieldLabel, note: t.readOnly ? `「${t.fieldLabel}」は、今の画面では直せない欄です (項目を選ぶまで)` : `「${t.fieldLabel}」の欄は、項目定義の画面に無いため、項目を選ぶまで (画面デザインの部品の詳細で直します)` };
     return { ...base, reach: "element", note: "直す欄が決まらない指摘のため、項目を選ぶまで" };
@@ -154,11 +171,11 @@ function reportJump(id: string, issue: Pick<DocIssue, "location">): IssueJump {
 /**
  * 指摘の「直す」の飛び先。開く画面が無い指摘 (権限の表・イベントのカタログ・独自部品・SQL の関数の定義の外など、ワークスペース全体の指摘) は null。
  */
-export function issueJump(issue: Pick<DocIssue, "ref" | "location" | "detail" | "message">): IssueJump | null {
+export function issueJump(issue: Pick<DocIssue, "ref" | "location" | "detail" | "message">, ctx?: IssueJumpContext): IssueJump | null {
   const r = issue.ref;
   if (r) {
     switch (r.kind) {
-      case "screen": return screenJump(r.id, issue);
+      case "screen": return screenJump(r.id, issue, ctx);
       case "table": return tableJump(r.id, issue);
       case "processFlow": return processFlowJump(r.id, issue);
       case "businessFlow": return businessFlowJump(r.id, issue);
@@ -167,6 +184,32 @@ export function issueJump(issue: Pick<DocIssue, "ref" | "location" | "detail" | 
   }
   const i = ids(issue);
   if (i.viewDefinitionId) return { path: `/view-definition/edit/${enc(i.viewDefinitionId)}`, designLabel: "ビュー定義", reach: "design", note: "ビュー定義を開くまで (欄の印は付けません)" };
+  // 対象 (ref) の無い運用の指摘 (承認など) も、位置の ID で開く
+  if (i.businessFlowId) return businessFlowJump(i.businessFlowId, issue);
+  if (i.reportId) return reportJump(i.reportId, issue);
+  if (i.sequenceId) return { path: `/sequence/edit/${enc(i.sequenceId)}`, designLabel: "シーケンス", reach: "design", note: "シーケンスを開くまで" };
+  if (i.viewId) return { path: `/view/edit/${enc(i.viewId)}`, designLabel: "DB ビュー", reach: "design", note: "DB ビューを開くまで" };
   if (i.definitionKind && i.definitionName) return { path: `/generic-definition/${enc(i.definitionKind)}/${enc(i.definitionName)}`, designLabel: "汎用定義", reach: "design", note: "定義を開くまで (欄の印は付けません)" };
   return null;
 }
+
+/** 区分 (指摘の `section` の頭の言葉。点検が決めた分類で、人向けの文ではない) → 直す所 */
+const FIX_PLACES: ReadonlyArray<[string, string]> = [
+  ["権限", "規約カタログの「権限」(conventions)"],
+  ["イベント", "規約カタログの「イベント」(conventions)"],
+  ["独自部品", "独自部品の一覧 (layout-components.json)"],
+  ["SQL の重複", "設計の分析の「整理」>「SQL」"],
+];
+
+/**
+ * 「直す」が出ない指摘 (開く画面の無いもの) の、直す所の短い説明 (ファイル・設定の名前)。「直す」が出る指摘は undefined。
+ * 読めなかったファイルは、そのファイルの名前 (位置の path)。分からないものは、対象の名前の設定・ファイル
+ */
+export function issueFixPlace(issue: Pick<DocIssue, "ref" | "location" | "detail" | "message" | "section">, ctx?: IssueJumpContext): string | undefined {
+  if (issueJump(issue, ctx)) return undefined;
+  if (issue.section === "読み込み") return issue.location?.path ? `ファイル ${issue.location.path} を直す` : "読めないファイルを直す (JSON の形)";
+  const hit = FIX_PLACES.find(([head]) => issue.section === head || issue.section.startsWith(`${head} `));
+  if (hit) return hit[1];
+  return `「${issue.section}」の設定・ファイル`;
+}
+
