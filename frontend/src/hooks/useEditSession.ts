@@ -197,6 +197,25 @@ export interface SaveConflictInfo {
   displayLabel: string;
 }
 
+/** 破棄済みで断られたときの文 (backend: 「… は Active 状態ではありません (current: Discarded)」) */
+const ALREADY_DISCARDED = /current: Discarded/;
+
+/**
+ * セッションを 1 つ破棄する。すでに破棄済み (ほかの画面・期限切れ・前の操作) なら、破棄できたものとして進む。
+ * 破棄を送る前に「終わった」と覚える (少し間をおいて送る下書きが、破棄のあとに届いて断られるのを防ぐ #1701)
+ */
+async function discardOne(editSessionId: string): Promise<void> {
+  markEditSessionEnded(editSessionId);
+  try {
+    await mcpBridge.request("editSession.discard", { editSessionId });
+  } catch (e) {
+    if (ALREADY_DISCARDED.test(e instanceof Error ? e.message : String(e))) return;
+    // 破棄できなかった: 編集は続くので、下書きの送信も続ける
+    unmarkEditSessionEnded(editSessionId);
+    throw e;
+  }
+}
+
 export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResult {
   const { resourceType, resourceId, editSessionId: initialEditSessionId } = opts;
 
@@ -609,30 +628,34 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
   const discard = useCallback(async () => {
     setError(null);
     const es = editSessionRef.current;
-    if (!es) {
-      setError(new Error("EditSession がアクティブでありません"));
-      return;
-    }
     setLoading(true);
-    // 破棄を送る前に「終わった」と覚える。少し間をおいて送る下書き (各編集画面の debounce) が、
-    // 破棄のあとに届いて「Active 状態ではありません (current: Discarded)」になるのを防ぐ (#1701)
-    markEditSessionEnded(es.id);
     try {
-      await mcpBridge.request("editSession.discard", {
-        editSessionId: es.id,
-      });
-      setEditSession((prev) => prev ? { ...prev, state: "Discarded" } : null);
+      // 1) この画面が覚えている、編集中のセッションを破棄する
+      if (es && es.state === "Active") {
+        await discardOne(es.id);
+        setEditSession((prev) => prev ? { ...prev, state: "Discarded" } : null);
+        setMyRole(null);
+        return;
+      }
+      // 2) 覚えていない (読み込み直した・前のセッションはもう終わった) ときは、「前回の編集の続き」の窓と同じく、
+      //    サーバの一覧から、自分が参加している Active なセッションを探して破棄する (#1762)。
+      //    以前は、覚えているセッションが無いと何も送らず (窓は閉じるが、下書きは残り、開き直すとまた出た)、
+      //    終わったセッションを覚えていると、それを破棄しようとして「Active 状態ではありません」で断られていた
+      const res = await mcpBridge.request("editSession.list", { resourceType, resourceId }) as { sessions?: EditSessionData[] } | null;
+      const me = mcpBridge.getSessionId();
+      const mine = (res?.sessions ?? []).filter((s) => s.state === "Active" && !!s.participants?.[me]);
+      for (const s of mine) await discardOne(s.id);
+      if (es) setEditSession((prev) => prev ? { ...prev, state: "Discarded" } : null);
       setMyRole(null);
     } catch (e) {
-      // 破棄できなかった: 編集は続くので、下書きの送信も続ける。ただし「すでに Discarded」で断られたときは
-      // セッションは終わっているので、取り消さない (取り消すと、終わったセッションへまた下書きを送る)
-      const alreadyDiscarded = /current: Discarded/.test(e instanceof Error ? e.message : String(e));
-      if (!alreadyDiscarded) unmarkEditSessionEnded(es.id);
-      setError(e instanceof Error ? e : new Error(String(e)));
+      const err = e instanceof Error ? e : new Error(String(e));
+      setError(err);
+      // 窓は閉じているので、理由を画面に出す (以前は、失敗しても何も出なかった #1762)
+      reportFailure(err, "編集の破棄");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [resourceType, resourceId]);
 
   // ── detach ────────────────────────────────────────────────────────────────────
 

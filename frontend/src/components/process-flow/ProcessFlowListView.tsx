@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 // #1186 Phase 2-D: types/action → types/v3 + processFlowMetadata 移行
@@ -63,6 +63,7 @@ import { useReferencesDialog } from "../common/useReferencesDialog";
 import { reportFailure } from "../../utils/failureToast";
 import { EmptyState } from "../common/EmptyState";
 import { presetEditLevel } from "../../hooks/useEditLevel";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 
 const ALL_TYPES: ProcessFlowType[] = ["screen", "batch", "scheduled", "system", "common", "other"];
 const STORAGE_KEY = "list-view-mode:process-flow-list";
@@ -108,6 +109,9 @@ export function ProcessFlowListView() {
   // RFC #1284 / #1297 I-5: kebab-case ProcessFlow id + AI 提案ボタン + uniqueness 警告
   const [addId, setAddId] = useState("");
   const [addIdValidation, setAddIdValidation] = useState<EntityIdValidationState>({ isFormatValid: false, isUnique: true, isInvalid: true });
+  // 新規作成の窓: フォーカスを中に閉じ込め、Esc で閉じる (「キャンセル」と同じ。#1762)
+  const addDialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(addDialogRef, showAdd, () => { setShowAdd(false); setAddId(""); });
   const [screens, setScreens] = useState<{ id: string; name: string }[]>([]);
   const [tableDefs, setTableDefs] = useState<ValidatorTableDef[]>([]);
   const [conventions, setConventions] = useState<ConventionsCatalog | null>(null);
@@ -1022,8 +1026,8 @@ export function ProcessFlowListView() {
       {/* 新規作成モーダル */}
       {showAdd && (
         <div className="process-flow-modal-overlay" onClick={() => setShowAdd(false)}>
-          <div className="process-flow-modal" onClick={(e) => e.stopPropagation()}>
-            <h6>処理フロー定義の新規作成</h6>
+          <div ref={addDialogRef} className="process-flow-modal" role="dialog" aria-modal="true" aria-labelledby="process-flow-add-dialog-title" onClick={(e) => e.stopPropagation()}>
+            <h6 id="process-flow-add-dialog-title">処理フロー定義の新規作成</h6>
             <div className="form-group">
               <label className="form-label">名前 *</label>
               <input
