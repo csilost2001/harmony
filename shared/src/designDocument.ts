@@ -551,8 +551,9 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
     const layoutIssues = validateLayoutWithComponents(s.layout, items, defs, screenIdSet);
     const layoutNames = screenNames(s, LAYOUT_NODE_LABELS);
     for (const li of layoutIssues.filter((x) => x.severity !== "info")) {
-      const lid = li as { nodeId?: string; itemId?: string; componentId?: string };
-      issues.push(withText({ severity: li.severity, section: `画面 ${s.name ?? s.id}`, ref: { kind: "screen" as const, id: s.id } }, issueText`${screenProblemPart(li.message, layoutNames, { nodeId: lid.nodeId, itemId: lid.itemId, componentId: lid.componentId }, LAYOUT_NODE_LABELS)}`));
+      const lid = li as { nodeId?: string; itemId?: string; componentId?: string; human?: string };
+      // 人向けの文は、点検が部品・項目の名前で作ったもの (同じ問題の値から。#1785)
+      issues.push(withText({ severity: li.severity, section: `画面 ${s.name ?? s.id}`, ref: { kind: "screen" as const, id: s.id } }, issueText`${screenProblemPart(li.message, layoutNames, { nodeId: lid.nodeId, itemId: lid.itemId, componentId: lid.componentId }, LAYOUT_NODE_LABELS, lid.human)}`));
     }
     const unplaced = layoutIssues.filter((x) => x.code === "unplaced-item").length;
     if (s.layout && unplaced) issues.push({ severity: "info", section: `画面 ${s.name ?? s.id}`, message: `画面に配置されていない項目が ${unplaced} 件あります`, ref: { kind: "screen", id: s.id } });

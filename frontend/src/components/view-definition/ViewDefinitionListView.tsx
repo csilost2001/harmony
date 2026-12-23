@@ -58,6 +58,7 @@ import { reportFailure } from "../../utils/failureToast";
 import { loadProject } from "../../store/flowStore";
 import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithTemporaryId";
 import { EmptyState } from "../common/EmptyState";
+import { VIEW_DEFINITION_KIND_LABELS } from "@harmony/shared";
 import { isImeComposing } from "../../utils/imeKeys";
 import { LIST_TITLES } from "../common/listTitles";
 
@@ -69,12 +70,8 @@ interface ValidationSummary {
   warnings: number;
 }
 
-const KIND_LABELS: Record<string, string> = {
-  list: "一覧",
-  detail: "詳細",
-  kanban: "カンバン",
-  calendar: "カレンダー",
-};
+/** 表示の種類の名前 (表は shared の 1 か所。カンバンの点検の指摘の文と同じ) */
+const KIND_LABELS = VIEW_DEFINITION_KIND_LABELS;
 
 function formatDate(iso: string): string {
   try {

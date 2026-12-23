@@ -18,6 +18,7 @@
 import type { DesignDocInput, DocFlow, DocIssue } from "./designDocument.js";
 import { primaryKeyInputCandidates, stateTableOf, stateValueOfAction } from "./stateMachineGen.js";
 import { screenPathParamSpecs } from "./screenNav.js";
+import { VIEW_DEFINITION_KIND_LABELS } from "./uiTerms.js";
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
@@ -339,7 +340,12 @@ export function checkKanbans(input: DesignDocInput): DocIssue[] {
   const out: DocIssue[] = [];
   for (const v of input.viewDefinitions ?? []) {
     const section = `ビュー定義 ${v.id}`;
-    if (isRecord(v.kanban) && v.kind !== "kanban") { out.push({ severity: "warning", section, message: `kanban の設定は、kind = kanban のときだけ使います (いまは ${str(v.kind) || "未設定"})` }); continue; }
+    if (isRecord(v.kanban) && v.kind !== "kanban") {
+      // 人向けの文は表示の種類を画面の名前で (機械向けの文は前の版のまま。#1785)
+      const kind = str(v.kind);
+      out.push({ severity: "warning", section, message: `カンバンの設定は、表示の種類が「カンバン」のときだけ使います (いまは${kind ? `「${VIEW_DEFINITION_KIND_LABELS[kind] ?? kind}」` : "未設定"})`, detail: `kanban の設定は、kind = kanban のときだけ使います (いまは ${kind || "未設定"})`, location: { field: "kind" } });
+      continue;
+    }
     const p = buildKanbanPlan(input, v);
     // 人向けの文は列を表示名で書く。機械向けの文 (抑制の印) は前の版のまま (#1785)
     if (p) for (const x of p.problems) out.push({ severity: x.severity, section, message: `カンバン: ${x.human ?? x.message}`, ...(x.human ? { detail: `カンバン: ${x.message}` } : {}) });

@@ -86,3 +86,11 @@ export const ACTION_TRIGGER_LABELS: Record<string, string> = {
 export function actionTriggerLabel(t: string | undefined | null): string {
   return labelOf(ACTION_TRIGGER_LABELS, t);
 }
+
+/** ビュー定義の表示の種類 (`ViewDefinition.kind`)。ビュー定義の一覧と、カンバンの点検の指摘の文が使う (#1785) */
+export const VIEW_DEFINITION_KIND_LABELS: Record<string, string> = {
+  list: "一覧",
+  detail: "詳細",
+  kanban: "カンバン",
+  calendar: "カレンダー",
+};

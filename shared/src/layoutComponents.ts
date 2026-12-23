@@ -8,7 +8,7 @@
  * 仕様: docs/spec/layout-components.md
  */
 import {
-  canContain, nextNodeId, validateLayout, walkLayout, LAYOUT_NODE_LABELS,
+  canContain, layoutNodeNames, nextNodeId, validateLayout, walkLayout, LAYOUT_NODE_LABELS,
   type LayoutItemLike, type LayoutIssue, type LayoutNode, type LayoutNodeProps, type ScreenLayout,
 } from "./screenLayout.js";
 
@@ -441,32 +441,42 @@ export function validateLayoutWithComponents(
       issues.push({ severity: "error", code: "invalid-child", nodeId: n.id, message: `${LAYOUT_NODE_LABELS.component}は${p ? LAYOUT_NODE_LABELS[p.type] : "画面の最上位"}の中に置けません` });
     }
   });
+  // 人向けの文の部品の呼び名 (展開前の画面の部品で引く。独自部品の中の部品は、置いた独自部品の名前。#1785)
+  const outerName = layoutNodeNames(layout.nodes, items);
+  const outerById = new Map<string, LayoutNode>();
+  walkLayout(layout.nodes, (n) => { if (!outerById.has(n.id)) outerById.set(n.id, n); });
+  const nameById = (id: string): string => { const n = outerById.get(id); return n ? outerName(n) : "部品"; };
   const { nodes, issues: expandIssues } = expandLayout(layout.nodes, defs);
   for (const i of expandIssues) {
     issues.push({ severity: i.code === "missing-arg" ? "warning" : "error", code: i.code, nodeId: i.nodeId, message: i.message });
   }
+  // 人向けの文: 展開の問題の「(部品「<ID>」)」を、部品の呼び名にする (同じ問題の値の ID から引く。#1785)
+  for (const x of issues) if (x.nodeId && !x.human && x.message.includes(`部品「${x.nodeId}」`)) x.human = x.message.split(`部品「${x.nodeId}」`).join(nameById(x.nodeId));
   const via = new Map<string, string>();
   walkLayout(nodes as LayoutNode[], (n) => { const v = (n as ExpandedNode).via; if (v) via.set(n.id, v); });
+
   // 手書きの部品は部品の木を持たない (空でよい) ため、差し込み口に渡した値 (args) を直接確かめる (#1659)
   const itemIds = new Set(items.map((it) => it.id));
   const placedByHandwritten = new Set<string>();
   for (const { nodeId, param, value } of handwrittenArgs(layout.nodes, defs)) {
     if (param.kind === "item") {
       if (itemIds.has(value)) placedByHandwritten.add(value);
-      else issues.push({ severity: "error", code: "missing-item", nodeId, itemId: value, message: `画面項目「${value}」が存在しません (手書きの部品「${nodeId}」の差し込み口「${param.label || param.id}」)` });
+      else issues.push({ severity: "error", code: "missing-item", nodeId, itemId: value, message: `画面項目「${value}」が存在しません (手書きの部品「${nodeId}」の差し込み口「${param.label || param.id}」)`, human: `手書きの部品 (${nameById(nodeId)}) の差し込み口「${param.label || param.id}」に渡した画面項目がありません (消されたか、ID が変わった項目)` });
     } else if (param.kind === "screen" && screenIds && !screenIds.has(value)) {
-      issues.push({ severity: "warning", code: "missing-screen", nodeId, message: `遷移先の画面「${value}」が存在しません (手書きの部品「${nodeId}」の差し込み口「${param.label || param.id}」)` });
+      issues.push({ severity: "warning", code: "missing-screen", nodeId, message: `遷移先の画面「${value}」が存在しません (手書きの部品「${nodeId}」の差し込み口「${param.label || param.id}」)`, human: `遷移先の画面「${value}」が存在しません (手書きの部品 (${nameById(nodeId)}) の差し込み口「${param.label || param.id}」)` });
     }
   }
   for (const i of validateLayout({ version: 1, nodes: nodes as LayoutNode[] }, items)) {
     if (i.code === "unplaced-item" && i.itemId && placedByHandwritten.has(i.itemId)) continue;
-    issues.push(i.nodeId && via.has(i.nodeId) ? { ...i, nodeId: via.get(i.nodeId) } : i);
+    // 独自部品の中の部品の問題は、置いた独自部品の問題として返す。人向けの文には、どの独自部品の中かを添える (中の部品の ID は出さない)
+    issues.push(i.nodeId && via.has(i.nodeId) ? { ...i, nodeId: via.get(i.nodeId), ...(i.human ? { human: `${nameById(via.get(i.nodeId)!)}の中: ${i.human}` } : {}) } : i);
   }
   if (screenIds) {
     walkLayout(nodes as LayoutNode[], (n) => {
       const ref = n.props?.screenRef;
       if (ref && !screenIds.has(ref)) {
-        issues.push({ severity: "warning", code: "missing-screen", nodeId: via.get(n.id) ?? n.id, message: `遷移先の画面「${ref}」が存在しません (部品「${via.get(n.id) ?? n.id}」)` });
+        const at = via.get(n.id);
+        issues.push({ severity: "warning", code: "missing-screen", nodeId: at ?? n.id, message: `遷移先の画面「${ref}」が存在しません (部品「${at ?? n.id}」)`, human: `遷移先の画面「${ref}」が存在しません (${at ? nameById(at) : outerById.get(n.id) ? outerName(outerById.get(n.id)!) : "部品"})` });
       }
     });
   }

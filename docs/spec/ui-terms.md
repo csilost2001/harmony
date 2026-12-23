@@ -39,7 +39,7 @@ category: ui
 
 | 画面 | 設計データの名前 → 画面の名前 | 表 |
 |---|---|---|
-| ビュー定義の一覧 (追加の窓) | `viewer` 種別 → 表示の種類。`list` 一覧・`detail` 詳細・`kanban` カンバン・`calendar` カレンダー | `ViewDefinitionListView.tsx` の `KIND_LABELS` |
+| ビュー定義の一覧 (追加の窓)・カンバンの点検の指摘 | `viewer` 種別 → 表示の種類。`list` 一覧・`detail` 詳細・`kanban` カンバン・`calendar` カレンダー | `VIEW_DEFINITION_KIND_LABELS` (`shared/src/uiTerms.ts`) |
 | ページレイアウトの一覧 | `regions` → 領域 (列「領域の数」)・`assignments` → 割り当て (列「割り当ての数」)・`ProcessFlow あり` → 処理フローあり | 一覧の列の名前 |
 | ガジェットの一覧 | 使用先 PL → 使用先 (ページレイアウト) | 一覧の列の名前 |
 | 汎用定義の種類 (`kind`) | `component-definition` コンポーネント定義・`exception-type` 例外型・`global` グローバル設定 ほか 22 種 | `GENERIC_DEFINITION_KIND_LABELS` (`frontend/src/types/v3/generic-definition.ts`) |

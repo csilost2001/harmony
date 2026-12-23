@@ -16,6 +16,8 @@ const INTERNAL_IDS = [
   "zzItemPhone", "zzItemMail", "zzItemNoName", "zzColName", "zzColGone", "zzAct1", "zzAct2", "zzStep1", "zzStep2", "zzStep3", "zzStep4", "zzStep5", "zzStep6", "zzStep7", "zzStep8", "zzStep9", "zzStepDup",
   "zzResp200", "zzRespGone", "zzRespNgGone", "zzFk1", "zzScenario1", "zzEv1", "zzNodeSec", "zzNodeLink", "zzActCommon", "zzActExt", "zzStepExt",
   // 画面を開いたときに読む処理・業務フロー・帳票・状態遷移・カンバン・権限の表
+  // 画面の部品の配置 (ない項目に結んだ部品・同じ ID の部品・独自部品の中の部品)
+  "zzItemGone", "zzNodeGoneField", "zzNodeDup", "zzNodeComp", "zzInnerBtn",
   "zzItemList", "zzItemFilter", "zzActLoad", "zzBfStep1", "zzBfGone", "zzLane1", "zzLaneGone", "zzSec1", "zzFld1", "zzActX", "zzActGone2", "zzColGone3", "zzLaneK", "zzActUpd",
 ];
 
@@ -37,7 +39,14 @@ function fixture(): DesignDocInput {
       layout: { nodes: [{ id: "zzNodeSec", type: "section", children: [
         { id: "zzNodeLink", type: "link", props: { label: "一覧へ", screenRef: "customer-list" } },
         { id: "f1", type: "field", itemRef: "zzItemPhone" }, { id: "f2", type: "field", itemRef: "zzItemMail" }, { id: "f3", type: "field", itemRef: "zzItemNoName" },
-      ] }] },
+        // 項目の ID を変えたあとによく起きる、ない項目に結んだ部品
+        { id: "zzNodeGoneField", type: "field", itemRef: "zzItemGone" },
+      ] }, {
+        id: "bar", type: "button-bar", children: [
+          { id: "zzNodeDup", type: "button", props: { label: "保存" } },
+          { id: "zzNodeDup", type: "button", props: { label: "戻る" } },
+        ],
+      }, { id: "zzNodeComp", type: "component", componentRef: "search-panel" }] },
     }, {
       id: "customer-list", name: "顧客の一覧", kind: "list", path: "/customers/[storeId]",
       items: [], layout: { nodes: [] },
@@ -86,6 +95,7 @@ function fixture(): DesignDocInput {
       actions: [{ id: "zzActExt", name: "呼ぶ", steps: [{ id: "zzStepExt", kind: "externalSystem", description: "外部の API" }] }],
     }],
     limits: {}, regex: {}, messages: { ok: { template: "OK" } },
+    layoutComponents: [{ id: "search-panel", label: "検索パネル", params: [], nodes: [{ id: "zzInnerBtn", type: "button", props: { label: "クリア", screenRef: "no-such-screen-x" } }] }],
     roles: { admin: { name: "管理者", permissions: ["price.view"] } },
     permissions: { "price.view": { resource: "価格", action: "見る" } },
     businessFlows: [{
@@ -113,6 +123,9 @@ function fixture(): DesignDocInput {
     viewDefinitions: [{
       id: "board", name: "ボード", kind: "kanban", groupBy: "status", columns: [{ name: "status" }],
       kanban: { stateMachine: "OrderStatus", lanes: [{ id: "zzLaneK", label: "未着手", states: ["a"] }, { id: "zzLaneK", states: ["b"] }] },
+    }, {
+      // カンバンの設定を、表示の種類が一覧のビュー定義に置いた
+      id: "board-list", name: "一覧", kind: "list", kanban: { stateMachine: "OrderStatus" },
     }],
     checkSettings: { version: 1, suppressions: [], rules: [{ id: "r1", name: "入力例が要る", target: "screenItem", path: "placeholder", check: { type: "required" }, severity: "warning" }] },
   } as unknown as DesignDocInput;
@@ -149,6 +162,12 @@ const EXPECTED_DETAILS = [
   "アクション zzAct1 の工程 zzStep3: 式に、式の言語で書けない書き方「===」があります (expression)",
   "アクション zzAct1 の工程 zzStep6: 入力の検証が文章だけです",
   "アクション zzAct1 の入力「unusedInput」は、どの工程からも読まれていません",
+  // 画面の部品の配置
+  "画面項目「zzItemGone」が存在しません (部品「zzNodeGoneField」)",
+  "部品 ID「zzNodeDup」が重複しています",
+  "遷移先の画面「no-such-screen-x」が存在しません (部品「zzNodeComp」)",
+  // カンバンの設定の置き場所
+  "kanban の設定は、kind = kanban のときだけ使います (いまは list)",
   // 画面を開いたときに読む処理
   "画面を開いたときに読むアクション monthly-list/zzActLoad の必須の入力「yearMonth」を、この画面が渡せません (画面の経路の :yearMonth・問い合わせの名前「yearMonth」の絞り込みの入力 (binding.kind = queryParam)",
   "絞り込みの入力「zzItemFilter」(問い合わせの名前「keyword」) を受け取る入力が、画面を開いたときに読むアクション (monthly-list/zzActLoad) にありません",
@@ -192,7 +211,7 @@ describe("人向けの文と機械向けの文・位置 (#1785)", () => {
     for (const d of EXPECTED_DETAILS) expect(details.some((x) => x.includes(d)), `${d}\n${details.filter((x) => x.includes(d.slice(0, 22))).join("\n")}`).toBe(true);
   });
 
-  it("この設計の全部の指摘 (処理フロー・画面・テーブル・業務フロー・帳票・汎用定義の状態遷移・カンバン・権限の表・独自ルール) で、人向けの文に内部の ID・欄の道・設計の中の位置 (JSON Pointer) が残っていない", () => {
+  it("この設計の全部の指摘 (処理フロー・画面と画面の部品の配置・テーブル・業務フロー・帳票・汎用定義の状態遷移・カンバン・権限の表・独自ルール) で、人向けの文に内部の ID・欄の道・設計の中の位置 (JSON Pointer) が残っていない", () => {
     const bad = doc().issues.flatMap((i) => leftovers(i.message).map((x) => `${x}: ${i.message}`));
     expect(bad).toEqual([]);
   });
@@ -221,6 +240,11 @@ describe("人向けの文と機械向けの文・位置 (#1785)", () => {
     // 画面を開いたときに読む処理は、処理の名前と結びの種類の名前で
     expect(msgs.some((m) => m.startsWith("画面を開いたときに読む処理フロー「月の一覧」の処理「月の一覧を読む」の必須の入力「年月」を、この画面が渡せません") && m.includes("結びの種類「一覧の絞り込み (URL の問い合わせ)」") && m.includes("結びの種類「画面の経路の値」"))).toBe(true);
     expect(msgs).toContain("絞り込みの入力「絞り込み」 (問い合わせの名前「keyword」) を受け取る入力が、画面を開いたときに読む処理 (処理フロー「月の一覧」の処理「月の一覧を読む」) にありません");
+    // 画面の部品の配置も、部品の名前で (ない項目・同じ ID の部品・独自部品の中の部品)
+    expect(msgs).toContain("項目 (4 番目)に結んだ画面項目がありません (消されたか、ID が変わった項目)");
+    expect(msgs.some((m) => m.startsWith("同じ ID の部品が 2 つ以上あります (ボタン「保存」・ボタン「戻る」)"))).toBe(true);
+    expect(msgs).toContain("遷移先の画面「no-such-screen-x」が存在しません (独自部品 (1 番目))");
+    expect(msgs).toContain("カンバンの設定は、表示の種類が「カンバン」のときだけ使います (いまは「一覧」)");
     // 業務フロー・帳票・状態遷移・カンバン・独自ルール・権限の表も、名前で書く
     expect(msgs.some((m) => m.startsWith("同じ ID の工程が 2 つ以上あります (名前の無い工程 (1 番目)・工程「終わる」)"))).toBe(true);
     expect(msgs).toContain("名前の無い工程 (1 番目)からつながる先の工程がありません (消されたか、ID が変わった工程)");
