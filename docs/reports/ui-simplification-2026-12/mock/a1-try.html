@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>見本 案 1 (押すと動く): 画面の設計を 1 つの画面に</title>
+<!--
+  押すと動く見本 (案 1)。アプリではない。外の部品・通信を使わず、このファイルを開くだけで動く。
+  データは架空 (顧客登録の画面・顧客テーブル・顧客を登録する処理フロー)。案の説明は ../../ui-simplification-2026-12.md の案 1。
+  元の静止した見本: a1-screen-one-place.html
+-->
+<style>
+:root, [data-theme="dark"] {
+  --bg:#161a23; --chrome:#141724; --surface:#1e2330; --surface2:#262c3b; --border:#343b4d; --border-strong:#4a5268;
+  --fg:#e5e8ef; --muted:#a3aabb; --accent:#a5b4fc; --accent-solid:#4f46e5; --ok:#4ade80; --warn:#fbbf24;
+  --canvas:#1b2030; --flash:rgba(251,191,36,.45); --mock:#f59e0b;
+}
+[data-theme="light"] {
+  --bg:#f3f5f8; --chrome:#ffffff; --surface:#ffffff; --surface2:#f1f4f9; --border:#d5dbe5; --border-strong:#b4bccb;
+  --fg:#1c2331; --muted:#5b6475; --accent:#4f46e5; --accent-solid:#4f46e5; --ok:#15803d; --warn:#a16207;
+  --canvas:#e6eaf1; --flash:rgba(234,179,8,.45); --mock:#b45309;
+}
+/* 紙面 (設計する画面の見本) は、アプリの配色に関係なく明るい */
+.paper { --p-bg:#f8fafc; --p-fg:#1c2331; --p-muted:#5b6475; --p-border:#c3cad6; --p-in:#ffffff; --p-pri:#2563eb; --p-sel:#2563eb; }
+* { box-sizing:border-box; }
+html, body { margin:0; }
+body { background:var(--bg); color:var(--fg); font:13px/1.55 "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif; min-height:100vh; }
+button, input, select { font:inherit; color:inherit; }
+button { cursor:pointer; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+/* 見本の印と、試す手順 */
+.mockbar { background:color-mix(in srgb, var(--mock) 14%, var(--surface)); border-bottom:2px solid var(--mock); padding:8px 16px; display:flex; flex-wrap:wrap; gap:6px 16px; align-items:flex-start; }
+.mockbadge { background:var(--mock); color:#111; font-weight:700; border-radius:4px; padding:1px 8px; white-space:nowrap; }
+.steps { margin:2px 0 0; padding:0 0 0 1.4em; display:flex; flex-wrap:wrap; gap:2px 26px; }
+.steps li.done { color:var(--ok); }
+.steps li.done::after { content:" ✓"; }
+.narrow-note { display:none; color:var(--warn); margin-top:4px; }
+.mockbar > div:not(.tools) { flex:1; min-width:0; }
+.mockbar .tools { margin-left:auto; display:flex; gap:6px; }
+
+/* アプリの帯・タブ・頁の見出し (案 3 の形: 見出し 1 本) */
+.top { height:40px; background:var(--chrome); display:flex; align-items:center; gap:12px; padding:0 16px; border-bottom:1px solid var(--border); }
+.brand { font-weight:700; white-space:nowrap; } .ws { border:1px solid var(--border); border-radius:6px; padding:1px 10px; color:var(--muted); white-space:nowrap; }
+.ico { color:var(--muted); }
+.sp { flex:1; }
+.tabs { display:flex; background:var(--chrome); border-bottom:1px solid var(--border); overflow-x:auto; }
+.tab { padding:6px 16px; color:var(--muted); border-right:1px solid var(--border); white-space:nowrap; } .tab.on { color:var(--fg); box-shadow:inset 0 -2px 0 var(--accent); }
+.head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; padding:8px 16px; border-bottom:1px solid var(--border); background:var(--surface); }
+.crumb { color:var(--muted); white-space:nowrap; } .crumb b { color:var(--fg); font-size:15px; }
+.seg { display:inline-flex; border:1px solid var(--border); border-radius:6px; overflow:hidden; }
+.seg button { border:0; background:transparent; padding:3px 12px; color:var(--muted); }
+.seg button[aria-pressed="true"] { background:var(--accent-solid); color:#fff; }
+.btn { border:1px solid var(--border); border-radius:6px; padding:3px 12px; background:transparent; white-space:nowrap; }
+.btn:hover:not(:disabled) { background:var(--surface2); }
+.btn:disabled { opacity:.45; cursor:default; }
+.btn.pri { background:var(--accent-solid); border-color:var(--accent-solid); color:#fff; }
+.btn.sm { padding:1px 8px; font-size:12px; }
+.state { color:var(--ok); white-space:nowrap; } .state.dirty { color:var(--warn); }
+.chk { border:1px solid var(--border); border-radius:12px; padding:1px 10px; background:transparent; white-space:nowrap; }
+.chk.has { border-color:var(--warn); color:var(--warn); }
+
+/* 本文: 左の部品・中の紙面 (または表)・右の詳細 */
+.body { display:grid; grid-template-columns:200px minmax(0,1fr) 380px; min-height:calc(100vh - 220px); }
+/* 表で見るときは、置く部品の欄を隠して、表を広く使う */
+.body.table-view { grid-template-columns:minmax(0,1fr) 380px; }
+.body.table-view .parts { display:none; }
+.pane { border-right:1px solid var(--border); padding:12px; min-width:0; }
+.pane:last-child { border-right:0; }
+.pane h4 { margin:0 0 8px; font-size:12px; color:var(--muted); font-weight:600; }
+.part { border:1px solid var(--border); border-radius:6px; padding:5px 8px; margin-bottom:6px; }
+.note { color:var(--muted); font-size:12px; }
+.center { background:var(--canvas); padding:20px 28px; }
+.table-view .center { padding:16px; }
+.paper { background:var(--p-bg); color:var(--p-fg); border-radius:8px; padding:20px 24px; max-width:760px; margin:0 auto; }
+.paper h2 { margin:0 0 14px; border-bottom:2px solid var(--p-fg); padding-bottom:6px; font-size:20px; }
+.pgrid { display:grid; grid-template-columns:1fr 1fr; gap:4px 16px; }
+.node { border:1px dashed transparent; border-radius:5px; padding:4px 6px; cursor:pointer; background:transparent; text-align:left; width:100%; color:inherit; }
+.node:hover { border-color:var(--p-border); }
+.node.sel { border:2px solid var(--p-sel); padding:3px 5px; }
+.node .lbl { display:block; font-weight:600; font-size:12px; }
+.node .req { color:#b91c1c; font-size:11px; margin-left:4px; }
+.node .in { display:block; height:28px; border:1px solid var(--p-border); border-radius:4px; background:var(--p-in); color:var(--p-muted); padding:3px 8px; font-size:12px; font-style:italic; }
+.node .bind { display:block; font-size:11px; color:var(--p-muted); }
+.node .bind.none { color:#b45309; }
+.btnrow { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+.btnrow .node { width:auto; }
+.pbtn { display:inline-block; padding:6px 16px; border-radius:4px; border:1px solid var(--p-border); background:#fff; font-weight:600; }
+.pbtn.pri { background:var(--p-pri); border-color:var(--p-pri); color:#fff; }
+.pbtn small { font-weight:400; opacity:.9; margin-left:6px; }
+
+/* 表で見る */
+.tablewrap { overflow-x:auto; background:var(--surface); border:1px solid var(--border); border-radius:8px; }
+table.items { border-collapse:collapse; width:100%; min-width:720px; }
+table.items th, table.items td { border-bottom:1px solid var(--border); padding:5px 8px; text-align:left; white-space:nowrap; }
+table.items th { color:var(--muted); font-weight:600; font-size:12px; background:var(--surface2); }
+table.items tr.sel td { background:color-mix(in srgb, var(--accent-solid) 18%, transparent); }
+table.items tbody tr { cursor:pointer; }
+table.items input[type=text] { min-width:150px; }
+table.items input[type=text], table.items input[type=number] { width:100%; background:var(--surface2); border:1px solid var(--border); border-radius:4px; padding:2px 6px; }
+.tag { display:inline-block; border-radius:10px; padding:0 8px; font-size:11px; background:var(--surface2); color:var(--muted); }
+.tag.warn { color:var(--warn); }
+
+/* 右の詳細 */
+.itabs { display:flex; border-bottom:1px solid var(--border); margin:-12px -12px 12px; }
+.itabs button { border:0; background:transparent; padding:9px 14px; color:var(--muted); }
+.itabs button[aria-selected="true"] { color:var(--fg); box-shadow:inset 0 -2px 0 var(--accent); }
+.itabs button:disabled { opacity:.4; cursor:default; }
+.itabs .cnt { margin-left:4px; color:var(--warn); }
+.what { font-weight:700; margin-bottom:10px; }
+.what .tag { margin-left:6px; }
+.kv { margin-bottom:12px; }
+.kv > label, .kv > .k { display:block; font-size:12px; color:var(--muted); margin-bottom:3px; }
+.kv input[type=text], .kv input[type=number], .kv select { width:100%; background:var(--surface2); border:1px solid var(--border); border-radius:6px; padding:5px 8px; }
+.from-col { font-size:12px; color:var(--ok); margin-top:4px; }
+.maps { width:100%; border-collapse:collapse; }
+.maps td { padding:3px 4px; border-bottom:1px solid var(--border); vertical-align:middle; }
+.maps td:first-child { white-space:nowrap; color:var(--muted); }
+.maps select { width:100%; background:var(--surface2); border:1px solid var(--border); border-radius:4px; padding:2px 4px; }
+.link { border:0; background:transparent; color:var(--accent); padding:0; text-decoration:underline; }
+.issue { border:1px solid var(--border); border-left:3px solid var(--warn); border-radius:6px; padding:8px 10px; margin-bottom:8px; display:flex; gap:8px; align-items:flex-start; }
+.issue p { margin:0; flex:1; }
+.ok-msg { color:var(--ok); }
+.flash { animation:flash 1.8s ease-out; }
+@keyframes flash { 0%,45% { box-shadow:0 0 0 4px var(--flash); } 100% { box-shadow:0 0 0 0 transparent; } }
+.toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--surface2); border:1px solid var(--border-strong); border-radius:8px; padding:8px 16px; display:none; z-index:5; }
+.toast.on { display:block; }
+
+/* スマホの幅: 上から順に並べて、読めるようにする (操作は PC の幅が前提) */
+@media (max-width: 760px) {
+  .narrow-note { display:block; }
+  .steps { display:block; }
+  .top .ws, .top .ico { display:none; }
+  .body { display:block; }
+  .pane { border-right:0; border-bottom:1px solid var(--border); }
+  .center { padding:12px; }
+  .paper { padding:14px; }
+  .pgrid { grid-template-columns:1fr; }
+}
+</style>
+</head>
+<body>
+<div class="mockbar" role="note" aria-label="見本の説明">
+  <span class="mockbadge">見本</span>
+  <div>
+    <b>試す手順</b> (アプリではなく、触って確かめるための見本です。データは架空)
+    <ol class="steps" id="steps">
+      <li data-step="1">紙面のボタン「登録する」を選ぶ</li>
+      <li data-step="2">右の「押したとき」で処理フローとアクションを選ぶ</li>
+      <li data-step="3">「渡す値」を見て、電話番号の「列を選ぶ」を押す</li>
+      <li data-step="4">「データ」で列「電話番号」を選ぶ (型・桁・必須が入る)</li>
+      <li data-step="5">「表で見る」に切り替えて名前を変え、「元に戻す」を押す</li>
+    </ol>
+    <div class="narrow-note">この幅では読むだけにしてください。操作は PC の幅 (1366px ほど) が前提です。</div>
+  </div>
+  <div class="tools">
+    <button class="btn sm" id="themeBtn" type="button">明るい配色</button>
+    <button class="btn sm" id="resetBtn" type="button">最初から</button>
+  </div>
+</div>
+
+<div class="top"><span class="brand">Harnize Harmony</span><span class="ws">my-first ▾</span><span class="sp"></span><span class="ico" aria-hidden="true">⌕</span><span class="ico" aria-hidden="true">★</span><span class="ico" aria-hidden="true">🔔</span></div>
+<div class="tabs"><span class="tab">ダッシュボード</span><span class="tab">画面一覧</span><span class="tab on">顧客登録</span><span class="tab">顧客 (テーブル)</span></div>
+
+<div class="head">
+  <span class="crumb">画面 › 画面一覧 › <b>顧客登録</b></span>
+  <span class="seg" role="group" aria-label="表示の切り替え">
+    <button type="button" id="viewDesign" aria-pressed="true">デザイン</button>
+    <button type="button" id="viewTable" aria-pressed="false">表で見る</button>
+  </span>
+  <button type="button" class="chk" id="chkAll" title="押すたびに、次の指摘の直す欄へ飛ぶ">チェック 0 件</button>
+  <span class="sp"></span>
+  <span class="state" id="state">✓ 原本と同じ</span>
+  <button type="button" class="btn" id="undoBtn" title="元に戻す (Ctrl+Z)">↶ 元に戻す</button>
+  <button type="button" class="btn" id="redoBtn" title="やり直す (Ctrl+Shift+Z)">↷ やり直す</button>
+  <button type="button" class="btn pri" id="saveBtn">保存</button>
+  <button type="button" class="btn" id="discardBtn">変更を捨てる</button>
+</div>
+
+<div class="body" id="body">
+  <div class="pane parts" aria-label="部品">
+    <h4>部品</h4>
+    <div class="part">入力フォーム</div><div class="part">項目</div><div class="part">ボタン</div><div class="part">一覧表</div><div class="part">見出し</div>
+    <h4 style="margin-top:14px">テーブルの列から置く</h4>
+    <div class="part">顧客 › 氏名</div><div class="part">顧客 › 生年月日</div>
+    <p class="note">この見本では、置く操作は動きません。紙面の部品を選んでください。</p>
+  </div>
+  <div class="pane center" id="center" aria-label="紙面"></div>
+  <div class="pane" id="inspector" aria-label="選んだ部品の詳細"></div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+// ── 架空の設計データ ─────────────────────────────────────────────
+const TABLE = { name: "顧客", columns: [
+  { id: "name", label: "氏名", type: "VARCHAR", len: 100, notNull: true },
+  { id: "email", label: "メールアドレス", type: "VARCHAR", len: 254, notNull: true },
+  { id: "phone", label: "電話番号", type: "VARCHAR", len: 20, notNull: false },
+  { id: "birth", label: "生年月日", type: "DATE", len: null, notNull: false },
+] };
+const FLOWS = [
+  { id: "register-customer", name: "顧客を登録する", actions: [
+    { id: "register", name: "登録する", inputs: ["name", "email", "phone"] },
+    { id: "check-dup", name: "重複を確かめる", inputs: ["email"] },
+  ] },
+  { id: "search-customer", name: "顧客を検索する", actions: [{ id: "search", name: "検索する", inputs: ["keyword"] }] },
+];
+const SCREENS = [{ id: "", name: "(この画面のまま)" }, { id: "customer-list", name: "顧客一覧" }, { id: "customer-detail", name: "顧客詳細" }];
+const typeOf = (col) => (col.type === "DATE" ? "日付" : col.type === "INTEGER" ? "整数" : "文字");
+
+function initialDoc() {
+  return { items: [
+    { id: "name", kind: "input", label: "氏名", type: "文字", required: true, maxLen: 100, column: "name", placeholder: "例: 山田 太郎" },
+    { id: "email", kind: "input", label: "メールアドレス", type: "文字", required: true, maxLen: 254, column: "email", placeholder: "例: taro@example.com" },
+    { id: "phone", kind: "input", label: "電話番号", type: "文字", required: false, maxLen: null, column: null, placeholder: "例: 03-1234-5678" },
+    { id: "register", kind: "button", label: "登録する", emphasis: "主ボタン", flow: "", action: "", mapping: {}, auto: {}, after: "" },
+    { id: "back", kind: "button", label: "一覧へ戻る", emphasis: "通常", flow: "", action: "", mapping: {}, auto: {}, after: "customer-list" },
+  ] };
+}
+
+// ── 状態 (表示の切り替え・選んだ部品・元に戻す) ─────────────────────
+let doc = initialDoc();
+let saved = JSON.stringify(doc);
+let history = [saved], hIdx = 0, lastKey = "", lastAt = 0;
+let view = "design", selected = "register", tab = "look", pendingFocus = null;
+const done = new Set();
+const $ = (id) => document.getElementById(id);
+const item = (id) => doc.items.find((x) => x.id === id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const colOf = (id) => TABLE.columns.find((c) => c.id === id);
+const flowOf = (it) => FLOWS.find((x) => x.id === it.flow);
+const actionOf = (it) => flowOf(it)?.actions.find((a) => a.id === it.action);
+const screenName = (id) => SCREENS.find((s) => s.id === id)?.name ?? "";
+
+/** 変更を 1 つ記録する。同じ欄を続けて打っているあいだは 1 つにまとめる (1 文字ずつ戻らないように) */
+function commit(key, fn, keep) {
+  fn();
+  const now = Date.now();
+  const snap = JSON.stringify(doc);
+  if (key && key === lastKey && now - lastAt < 1500 && hIdx === history.length - 1) history[hIdx] = snap;
+  else { history = history.slice(0, hIdx + 1); history.push(snap); hIdx++; }
+  lastKey = key; lastAt = now;
+  render(keep);
+}
+function restore(i) { hIdx = i; doc = JSON.parse(history[i]); lastKey = ""; if (!item(selected)) selected = doc.items[0].id; render(); }
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 2200); }
+function step(n) { if (!done.has(n)) { done.add(n); document.querySelector(`[data-step="${n}"]`)?.classList.add("done"); } }
+
+// ── チェック (指摘と、直す欄) ───────────────────────────────────
+function issuesOf(it) {
+  const out = [];
+  if (it.kind === "input") {
+    if (!it.column) out.push({ msg: `「${it.label}」は、テーブルの列に結ばれていません (値の出所と保存先が決まりません)`, tab: "data", field: "column" });
+    if (it.required && !it.maxLen) out.push({ msg: `必須の「${it.label}」に最大桁がありません`, tab: "data", field: "maxLen" });
+  } else {
+    if (it.id === "register" && !it.flow) out.push({ msg: `ボタン「${it.label}」を押したときの処理がありません`, tab: "click", field: "flow" });
+    if (it.flow && !it.action) out.push({ msg: `ボタン「${it.label}」の処理フローで、呼ぶアクションを選んでください`, tab: "click", field: "action" });
+    for (const p of actionOf(it)?.inputs ?? []) if (!it.mapping[p]) out.push({ msg: `処理の入力「${p}」に渡す項目がありません`, tab: "click", field: `map-${p}` });
+  }
+  return out;
+}
+const allIssues = () => doc.items.flatMap((it) => issuesOf(it).map((x) => ({ ...x, item: it.id })));
+function goFix(itemId, t, field) { selected = itemId; tab = t; pendingFocus = field; render(); }
+
+// ── 描画 ────────────────────────────────────────────────────────
+function render(keep) {
+  const dirty = JSON.stringify(doc) !== saved;
+  const st = $("state"); st.textContent = dirty ? "● 編集中 — 保存していない変更あり" : "✓ 原本と同じ"; st.className = "state" + (dirty ? " dirty" : "");
+  $("undoBtn").disabled = hIdx === 0; $("redoBtn").disabled = hIdx === history.length - 1;
+  $("saveBtn").disabled = !dirty; $("discardBtn").disabled = !dirty;
+  const n = allIssues().length;
+  const c = $("chkAll"); c.textContent = `チェック ${n} 件`; c.className = "chk" + (n ? " has" : "");
+  $("body").classList.toggle("table-view", view === "table");
+  $("viewDesign").setAttribute("aria-pressed", String(view === "design")); $("viewTable").setAttribute("aria-pressed", String(view === "table"));
+  if (keep !== "center") $("center").innerHTML = view === "design" ? designHtml() : tableHtml();
+  if (keep !== "inspector") $("inspector").innerHTML = inspectorHtml();
+  if (pendingFocus) {
+    const el = document.querySelector(`#inspector [data-field="${pendingFocus}"]`);
+    pendingFocus = null;
+    if (el) { el.focus(); el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); el.scrollIntoView({ block: "nearest" }); }
+  }
+}
+
+function designHtml() {
+  const inputs = doc.items.filter((x) => x.kind === "input");
+  const buttons = doc.items.filter((x) => x.kind === "button");
+  return `<div class="paper" data-testid="paper"><h2>顧客登録</h2><div class="pgrid">${inputs.map((it) => `
+    <button type="button" class="node${it.id === selected ? " sel" : ""}" data-select="${it.id}" data-testid="node-${it.id}" aria-pressed="${it.id === selected}">
+      <span class="lbl">${esc(it.label)}${it.required ? '<span class="req">必須</span>' : ""}</span>
+      <span class="in">${esc(it.placeholder)}</span>
+      <span class="bind${it.column ? "" : " none"}">${it.column ? `列: ${TABLE.name} › ${esc(colOf(it.column)?.label)}` : "列: まだ結んでいない"}</span>
+    </button>`).join("")}</div>
+    <div class="btnrow">${buttons.map((it) => {
+      const f = flowOf(it), a = actionOf(it), s = it.after ? screenName(it.after) : "";
+      const hint = f ? `→ ${f.name}${a ? " › " + a.name : ""}${s ? " → " + s : ""}` : s ? `→ ${s}` : "";
+      return `<button type="button" class="node${it.id === selected ? " sel" : ""}" data-select="${it.id}" data-testid="node-${it.id}" aria-pressed="${it.id === selected}">
+        <span class="pbtn${it.emphasis === "主ボタン" ? " pri" : ""}">${esc(it.label)}${hint ? `<small>${esc(hint)}</small>` : ""}</span></button>`;
+    }).join("")}</div></div>
+    <p class="note" style="max-width:760px;margin:10px auto 0">紙面の部品を押すと選べます。右の詳細で変えると、すぐに紙面と「表で見る」に出ます。</p>`;
+}
+
+function tableHtml() {
+  const rows = doc.items.map((it) => {
+    const f = flowOf(it), a = actionOf(it);
+    const issues = issuesOf(it).length;
+    const inp = it.kind === "input";
+    return `<tr class="${it.id === selected ? "sel" : ""}" data-select="${it.id}" data-testid="row-${it.id}">
+      <td><input type="text" value="${esc(it.label)}" data-edit="label" data-item="${it.id}" aria-label="項目名 (${esc(it.id)})"></td>
+      <td><code>${esc(it.id)}</code></td>
+      <td>${inp ? "入力" : "ボタン"}</td>
+      <td>${inp ? esc(it.type) : "—"}</td>
+      <td>${inp ? `<input type="checkbox" ${it.required ? "checked" : ""} data-edit="required" data-item="${it.id}" aria-label="必須 (${esc(it.label)})">` : "—"}</td>
+      <td>${inp ? `<input type="number" value="${it.maxLen ?? ""}" data-edit="maxLen" data-item="${it.id}" aria-label="最大桁 (${esc(it.label)})" style="width:80px">` : "—"}</td>
+      <td data-testid="row-column-${it.id}">${inp ? (it.column ? `${TABLE.name} › ${esc(colOf(it.column)?.label)}` : '<span class="tag warn">まだ</span>') : "—"}</td>
+      <td data-testid="row-click-${it.id}">${inp ? "—" : f ? `${esc(f.name)}${a ? " › " + esc(a.name) : ""}${it.after ? " → " + esc(screenName(it.after)) : ""}` : it.after ? `画面「${esc(screenName(it.after))}」へ` : '<span class="tag warn">まだ</span>'}</td>
+      <td>${issues ? `<span class="tag warn">${issues} 件</span>` : '<span class="tag">なし</span>'}</td></tr>`;
+  }).join("");
+  return `<div class="tablewrap" data-testid="items-table"><table class="items"><thead><tr><th>項目名</th><th>ID</th><th>種類</th><th>型</th><th>必須</th><th>最大桁</th><th>テーブルの列</th><th>押したとき</th><th>チェック</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="note">同じ編集を表で見ています。ここで変えるとデザインにも出ます。行を押すと、右の詳細がその項目になります (欄の名前はデザインと同じ)。</p>`;
+}
+
+function inspectorHtml() {
+  const it = item(selected);
+  const isBtn = it.kind === "button";
+  const issues = issuesOf(it);
+  const tabs = [["look", "見た目", false], ["data", "データ", isBtn], ["click", "押したとき", !isBtn], ["check", "チェック", false]];
+  if ((tab === "data" && isBtn) || (tab === "click" && !isBtn)) tab = "look";
+  const head = `<div class="itabs" role="tablist" aria-label="詳細の区分">${tabs.map(([k, l, dis]) =>
+    `<button type="button" role="tab" data-tab="${k}" data-testid="tab-${k}" aria-selected="${tab === k}" ${dis ? `disabled title="${isBtn ? "ボタンには値がありません" : "入力の項目は、押したときの処理を持ちません"}"` : ""}>${l}${k === "check" && issues.length ? `<span class="cnt">${issues.length}</span>` : ""}</button>`).join("")}</div>
+    <div class="what" data-testid="inspector-title">${isBtn ? "ボタン" : "項目"}「${esc(it.label)}」<span class="tag">ID ${esc(it.id)}</span></div>`;
+  let body = "";
+  if (tab === "look") {
+    body = `<div class="kv"><label for="f-label">項目名 (画面に出る名前)</label><input type="text" id="f-label" data-field="label" data-edit="label" data-item="${it.id}" value="${esc(it.label)}"></div>` +
+      (isBtn
+        ? `<div class="kv"><label for="f-emph">強調</label><select id="f-emph" data-field="emphasis" data-edit="emphasis" data-item="${it.id}">${["主ボタン", "通常", "危険 (削除など)"].map((v) => `<option ${it.emphasis === v ? "selected" : ""}>${v}</option>`).join("")}</select></div>`
+        : `<div class="kv"><label for="f-ph">入力例</label><input type="text" id="f-ph" data-field="placeholder" data-edit="placeholder" data-item="${it.id}" value="${esc(it.placeholder)}"></div>`) +
+      `<p class="note">${isBtn ? "押したときの処理は「押したとき」で決めます。" : "型・必須・最大桁・列との結びは「データ」で決めます。"}</p>`;
+  } else if (tab === "data") {
+    const col = colOf(it.column);
+    body = `<div class="kv"><label for="f-col">値の出所・保存先 (テーブルの列)</label>
+        <select id="f-col" data-field="column" data-edit="column" data-item="${it.id}" data-testid="column-select"><option value="">(結ばない)</option>${TABLE.columns.map((c) => `<option value="${c.id}" ${it.column === c.id ? "selected" : ""}>${TABLE.name} › ${c.label} (${c.type}${c.len ? "(" + c.len + ")" : ""}${c.notNull ? "・NOT NULL" : ""})</option>`).join("")}</select>
+        ${col ? `<div class="from-col" data-testid="from-column">列から入りました: 型 ${typeOf(col)}・最大桁 ${col.len ?? "なし"}・必須 ${col.notNull ? "あり" : "なし"} (あとで変えられます)</div>` : `<div class="note">入力の項目でも、あとから列を選べます。選ぶと、型・桁・必須が入ります。</div>`}</div>
+      <div class="kv"><label for="f-type">型</label><select id="f-type" data-field="type" data-edit="type" data-item="${it.id}" data-testid="type-select">${["文字", "整数", "数値", "日付"].map((v) => `<option ${it.type === v ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+      <div class="kv"><label><input type="checkbox" data-field="required" data-edit="required" data-item="${it.id}" data-testid="required-check" ${it.required ? "checked" : ""}> 必須</label></div>
+      <div class="kv"><label for="f-max">最大桁</label><input type="number" id="f-max" data-field="maxLen" data-edit="maxLen" data-item="${it.id}" data-testid="maxlen-input" value="${it.maxLen ?? ""}" min="1"></div>`;
+  } else if (tab === "click") {
+    const f = flowOf(it), act = actionOf(it);
+    const inputs = doc.items.filter((x) => x.kind === "input");
+    body = `<div class="kv"><label for="f-flow">押したら呼ぶ処理フロー</label>
+        <select id="f-flow" data-field="flow" data-edit="flow" data-item="${it.id}" data-testid="flow-select"><option value="">(呼ばない)</option>${FLOWS.map((x) => `<option value="${x.id}" ${it.flow === x.id ? "selected" : ""}>${x.name}</option>`).join("")}</select></div>
+      ${f ? `<div class="kv"><label for="f-action">アクション</label><select id="f-action" data-field="action" data-edit="action" data-item="${it.id}" data-testid="action-select"><option value="">(選ぶ)</option>${f.actions.map((a) => `<option value="${a.id}" ${it.action === a.id ? "selected" : ""}>${a.name}</option>`).join("")}</select></div>` : ""}
+      ${act ? `<div class="kv" data-testid="mapping"><div class="k">渡す値 (処理の入力 ← 画面の項目)</div><table class="maps">${act.inputs.map((p) => {
+        const src = item(it.mapping[p]);
+        return `<tr data-testid="map-row-${p}"><td>${p}</td><td><select data-field="map-${p}" data-edit="map" data-param="${p}" data-item="${it.id}" aria-label="${p} に渡す項目"><option value="">(渡さない)</option>${inputs.map((x) => `<option value="${x.id}" ${it.mapping[p] === x.id ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</select></td>
+          <td style="white-space:nowrap">${src ? (it.auto[p] ? '<span class="tag">自動</span> ' : "") + (src.column ? "" : `<button type="button" class="link" data-goto-column="${src.id}" data-testid="goto-column-${src.id}">列を選ぶ</button>`) : ""}</td></tr>`;
+      }).join("")}</table><p class="note">処理の入力と同じ ID の項目は、自動で渡します。「列を選ぶ」は、その項目の「データ」へ移ります。</p></div>` : ""}
+      <div class="kv"><label for="f-after">${f ? "終わったら" : "押したら移る画面"}</label><select id="f-after" data-field="after" data-edit="after" data-item="${it.id}" data-testid="after-select">${SCREENS.map((s) => `<option value="${s.id}" ${it.after === s.id ? "selected" : ""}>${s.id ? "画面「" + s.name + "」へ移る" : s.name}</option>`).join("")}</select></div>
+      <p class="note">いまは: ボタンを画面項目にし、項目定義の画面で行の「イベント」を開いて、処理フローの ID を選ぶ (デザイナからは見えない)。</p>`;
+  } else {
+    body = issues.length ? issues.map((x, i) => `<div class="issue"><p>${esc(x.msg)}</p><button type="button" class="btn sm" data-fix="${i}" data-testid="fix-${i}">直す</button></div>`).join("")
+      : `<p class="ok-msg">この部品の指摘はありません。</p>`;
+    const others = allIssues().filter((x) => x.item !== it.id);
+    if (others.length) body += `<p class="note">ほかの部品の指摘 ${others.length} 件: ${others.map((x, i) => `<button type="button" class="link" data-fix-other="${i}">${esc(item(x.item).label)}</button>`).join("・")}</p>`;
+  }
+  return head + `<div role="tabpanel">${body}</div>`;
+}
+
+// ── 操作 ────────────────────────────────────────────────────────
+function applyEdit(el) {
+  const it = item(el.dataset.item); if (!it) return;
+  const k = el.dataset.edit;
+  const v = el.type === "checkbox" ? el.checked : el.value;
+  const typing = el.type === "text" || el.type === "number";
+  // 打っている欄は描き直さない (フォーカスと打ちかけの文字を保つ)
+  const keep = typing ? (el.closest("#inspector") ? "inspector" : "center") : undefined;
+  commit(`${it.id}.${k}.${el.dataset.param ?? ""}`, () => {
+    if (k === "maxLen") it.maxLen = v === "" ? null : Number(v);
+    else if (k === "column") {
+      it.column = v || null;
+      const col = colOf(v);
+      if (col) { it.type = typeOf(col); it.maxLen = col.len; it.required = col.notNull; }
+    } else if (k === "flow") { it.flow = v; it.action = ""; it.mapping = {}; it.auto = {}; }
+    else if (k === "action") {
+      it.action = v; it.mapping = {}; it.auto = {};
+      for (const p of actionOf(it)?.inputs ?? []) if (item(p)?.kind === "input") { it.mapping[p] = p; it.auto[p] = true; }
+    } else if (k === "map") { it.mapping[el.dataset.param] = v; delete it.auto[el.dataset.param]; }
+    else it[k] = v;
+  }, keep);
+  if (k === "action" && v && it.id === "register") step(2);
+  if (k === "column" && v === "phone" && it.id === "phone") step(4);
+  if (k === "label" && view === "table") step(5);
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-select],[data-tab],[data-fix],[data-fix-other],[data-goto-column]");
+  if (!t) return;
+  if (t.dataset.tab) { tab = t.dataset.tab; render("center"); return; }
+  if (t.dataset.fix !== undefined) { const x = issuesOf(item(selected))[Number(t.dataset.fix)]; goFix(selected, x.tab, x.field); return; }
+  if (t.dataset.fixOther !== undefined) { const x = allIssues().filter((y) => y.item !== selected)[Number(t.dataset.fixOther)]; goFix(x.item, x.tab, x.field); return; }
+  if (t.dataset.gotoColumn) { step(3); goFix(t.dataset.gotoColumn, "data", "column"); return; }
+  if (t.dataset.select) {
+    // 表の欄を押したときは、行を選ぶだけ (打っている欄は描き直さない)
+    if (e.target.closest("input")) { if (selected !== t.dataset.select) { selected = t.dataset.select; render("center"); markRows(); } return; }
+    selected = t.dataset.select;
+    if (selected === "register") step(1);
+    render();
+  }
+});
+function markRows() { document.querySelectorAll("#center [data-select]").forEach((r) => r.classList.toggle("sel", r.dataset.select === selected)); }
+document.addEventListener("input", (e) => { const el = e.target; if (el.dataset?.edit && (el.type === "text" || el.type === "number")) applyEdit(el); });
+document.addEventListener("change", (e) => { const el = e.target; if (el.dataset?.edit && !(el.type === "text" || el.type === "number")) applyEdit(el); });
+
+$("viewDesign").onclick = () => { view = "design"; render(); };
+$("viewTable").onclick = () => { view = "table"; render(); };
+$("undoBtn").onclick = () => { if (hIdx > 0) { restore(hIdx - 1); toast("元に戻しました"); } };
+$("redoBtn").onclick = () => { if (hIdx < history.length - 1) { restore(hIdx + 1); toast("やり直しました"); } };
+$("saveBtn").onclick = () => { saved = JSON.stringify(doc); render(); toast("保存しました (見本なので、どこにも書きません)"); };
+$("discardBtn").onclick = () => { history = history.slice(0, hIdx + 1); history.push(saved); doc = JSON.parse(saved); hIdx = history.length - 1; lastKey = ""; render(); toast("保存した内容に戻しました (元に戻すで取り消せます)"); };
+let chkIdx = 0;
+// 押すたびに、次の指摘の直す欄へ飛ぶ
+$("chkAll").onclick = () => { const all = allIssues(); if (!all.length) { toast("チェックの指摘はありません"); return; } const x = all[chkIdx++ % all.length]; goFix(x.item, x.tab, x.field); toast(`指摘 ${((chkIdx - 1) % all.length) + 1} / ${all.length}: ${x.msg}`); };
+$("resetBtn").onclick = () => { chkIdx = 0; doc = initialDoc(); saved = JSON.stringify(doc); history = [saved]; hIdx = 0; lastKey = ""; view = "design"; selected = "register"; tab = "look"; done.clear(); document.querySelectorAll("#steps li").forEach((l) => l.classList.remove("done")); render(); };
+$("themeBtn").onclick = () => { const r = document.documentElement; const light = r.dataset.theme !== "light"; r.dataset.theme = light ? "light" : "dark"; $("themeBtn").textContent = light ? "暗い配色" : "明るい配色"; };
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "z") return;
+  e.preventDefault();
+  (e.shiftKey ? $("redoBtn") : $("undoBtn")).click();
+});
+render();
+</script>
+</body>
+</html>
