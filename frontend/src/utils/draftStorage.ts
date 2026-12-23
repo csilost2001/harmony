@@ -69,7 +69,7 @@ export function listAllDrafts(): DraftMeta[] {
   return out;
 }
 
-/** 指定 kind/id にドラフトが存在するか (共有の欄か、どれかのタブの欄 #1764。一覧の「●」など) */
+/** 指定 kind/id にドラフトが存在するか (共有の欄か、どれかのタブの欄 #1764。エラーの画面が使う。一覧の「●」は、これでなくサーバの編集セッション useDraftRegistry を見る) */
 export function hasDraft(kind: string, id: string): boolean {
   try {
     if (localStorage.getItem(`draft-${kind}-${id}`) !== null) return true;
@@ -83,7 +83,7 @@ export function hasDraft(kind: string, id: string): boolean {
 // 下書きの欄 (`draft-<kind>-<id>`) は、同じブラウザのタブで共有される。以前は、タブ B の保存・リセット・編集を終える・
 // 打つ が、タブ A の編集中の下書きを消したり上書きしたりしていた。そこで、共有の欄に書いたタブ (参加者の ID) を覚え、
 // - 共有の欄は、書いたタブ (持ち主) だけが書き換え・消す。持ち主が無い (この決まりの前の下書き) 欄は、だれのものでもあるとみなす
-// - 持ち主でないタブは、自分の欄 (`harmony.tabDraft:<タブ>:<kind>:<id>`) に書く (一覧の「●」は共有の欄だけを見る)
+// - 持ち主でないタブは、自分の欄 (`harmony.tabDraft:<タブ>:<kind>:<id>`) に書く (ダッシュボードの「保存していない下書き」は、どちらの欄も数える)
 // 持ち主のタブが閉じたあとの共有の欄は「前回の編集の続き」で扱い、「続ける」で持ち主を引き継ぐ (adoptSharedDraft)。
 // 「捨てる」(確認つき) と、ダッシュボードの下書きの片づけ (clearDraft) は、持ち主に関係なく消す (利用者が選んだもの)
 
