@@ -47,21 +47,22 @@ export function namingIssues(input: DesignDocInput): DocIssue[] {
   }
   if (rules.size === 0) return issues;
 
-  const check = (key: NamingKey, value: unknown, section: string, what: string, ref: NonNullable<DocIssue["ref"]>) => {
+  // loc: 位置 (要確認の「直す」で列・項目を選ぶ。#1767)
+  const check = (key: NamingKey, value: unknown, section: string, what: string, ref: NonNullable<DocIssue["ref"]>, loc?: DocIssue["location"]) => {
     const rule = rules.get(key);
     if (!rule || typeof value !== "string" || value === "" || value.length > 200) return;
     if (!rule.pattern.test(value)) {
-      issues.push({ severity: "warning", section, message: `${what}「${value}」が命名規約に合っていません (${rule.source}: ${rule.description}${rule.example ? `。例: ${rule.example}` : ""})`, ref });
+      issues.push({ severity: "warning", section, message: `${what}「${value}」が命名規約に合っていません (${rule.source}: ${rule.description}${rule.example ? `。例: ${rule.example}` : ""})`, ref, ...(loc ? { location: loc } : {}) });
     }
   };
   for (const t of input.tables) {
     const sec = `テーブル ${t.name ?? t.id}`;
     check("namingTable", t.physicalName, sec, "物理名", { kind: "table", id: t.id });
-    for (const c of t.columns ?? []) check("namingColumn", c.physicalName, sec, "カラムの物理名", { kind: "table", id: t.id });
+    for (const c of t.columns ?? []) check("namingColumn", c.physicalName, sec, "カラムの物理名", { kind: "table", id: t.id }, { field: "physicalName", ...(c.id ? { ids: { columnId: c.id } } : {}) });
   }
   for (const s of input.screens) {
     check("namingScreen", s.id, `画面 ${s.name ?? s.id}`, "画面 ID", { kind: "screen", id: s.id });
-    for (const it of s.items ?? []) check("namingScreenItem", it.id, `画面 ${s.name ?? s.id}`, "画面項目の ID", { kind: "screen", id: s.id });
+    for (const it of s.items ?? []) check("namingScreenItem", it.id, `画面 ${s.name ?? s.id}`, "画面項目の ID", { kind: "screen", id: s.id }, { field: "id", ...(it.id ? { ids: { itemId: it.id } } : {}) });
   }
   for (const f of input.flows) check("namingProcessFlow", f.meta.id, `処理フロー ${f.meta.name ?? f.meta.id}`, "処理フローの ID", { kind: "processFlow", id: f.meta.id });
   return issues;

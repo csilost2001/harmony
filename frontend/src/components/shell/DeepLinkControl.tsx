@@ -1,6 +1,8 @@
 /**
  * 工程・項目・カラム・部品・マーカーへ直接飛べる URL (UI 改善提案 第 5 弾 #95)。
  * - 開いた URL の `#step=s3` などの要素を、画面が読み込まれたら探して、スクロール・フォーカス・強調する (最大 8 秒、要素が出るのを待つ)
+ * - 要確認の「直す」(#1767): 開いた編集画面に、その項目・列・工程を選んでもらい (`useJumpSelect`)、欄 (`#item=phone/maxLength` の `/` の後) に印を付ける。
+ *   欄が出ていなければ要素を選ぶまでにして、「直す」から渡された理由を知らせる。選ぶだけで、編集は始めない
  * - Ctrl+Alt+L: フォーカス / 選択のある要素へのリンクをコピーする (レビューや AI への指示に貼れる)
  */
 import { matchesBinding } from "../../utils/shortcutBindings";
@@ -12,9 +14,14 @@ import { showToast } from "../../utils/toast";
 import { writeClipboardText } from "../../utils/tableExport";
 import { getActiveTabId, setActiveTab } from "../../store/tabStore";
 import { nextEditSpot, recordEdit } from "../../store/lastEdit";
+import { clearPendingJump, getPendingJump, locateJumpField, markJumpField, revealJumpField, runJumpSelectors, setPendingJump } from "../../utils/issueJump";
 
 /** 起動時の URL の末尾 (画面の切り替えで URL が書き換わっても残す) */
-let pending: DeepLink | null = typeof window !== "undefined" ? parseDeepLink(window.location.hash) : null;
+const initial: DeepLink | null = typeof window !== "undefined" ? parseDeepLink(window.location.hash) : null;
+if (initial) setPendingJump(initial);
+
+/** 欄が出るのを待つ回数 (要素が出たあと。続きの行を開く・右の詳細が出るのを待つ) */
+const FIELD_WAITS = 6;
 
 /** コピーするリンクの元になる要素: フォーカスのある要素 → 選択中の要素 */
 function currentTarget(): HTMLElement | null {
@@ -42,7 +49,7 @@ export function DeepLinkControl() {
       const link = spot ? linkFromKey(spot.key) : null;
       if (!spot || !link) { showToast("まだ、編集した場所がありません (入力すると、その場所を覚えます)", "info"); return; }
       if (spot.tabId !== getActiveTabId()) {
-        pending = link; // 切り替え後の画面で探す
+        setPendingJump(link); // 切り替え後の画面で探す
         setActiveTab(spot.tabId);
         return;
       }
@@ -57,23 +64,41 @@ export function DeepLinkControl() {
     return () => { document.removeEventListener("input", onEdit, true); document.removeEventListener("change", onEdit, true); window.removeEventListener("keydown", onKey); };
   }, []);
 
-  // 開いたときと、画面の中でリンクの末尾が変わったとき
+  // 開いたときと、画面の中でリンクの末尾が変わったとき (「直す」は、理由つきで先に置いてから URL を変える)
   useEffect(() => {
     const fromHash = parseDeepLink(location.hash);
-    if (fromHash) pending = fromHash;
+    const cur = getPendingJump()?.link;
+    if (fromHash && !(cur && cur.kind === fromHash.kind && cur.id === fromHash.id && cur.field === fromHash.field && cur.within === fromHash.within)) setPendingJump(fromHash);
   }, [location.hash]);
 
   useEffect(() => {
-    if (!pending) return;
+    if (!getPendingJump()) return;
     let tries = 0;
     const timer = setInterval(() => {
       tries++;
-      const link = pending;
-      if (!link) { clearInterval(timer); return; }
+      const p = getPendingJump();
+      if (!p) { clearInterval(timer); return; }
+      const link = p.link;
+      // 開いている編集画面に選んでもらう (表示の状態だけを変える)。選び終えるまで要素を探さない
+      const selected = runJumpSelectors(p, window.location.pathname);
       const root = document.getElementById("app-main");
-      const el = root ? findDeepLinkElement(root, link) : null;
-      if (el) { focusIssue(el); pending = null; clearInterval(timer); }
-      else if (tries >= 32) { pending = null; clearInterval(timer); } // 8 秒待っても出なければ、あきらめる
+      const el = selected && root ? findDeepLinkElement(root, link) : null;
+      if (el) {
+        const fieldEl = link.field && root ? locateJumpField(root, el, link) : null;
+        if (link.field && !fieldEl && p.fieldWaits < FIELD_WAITS) {
+          // 閉じている工程のカードは、最初の 1 回だけ開く (表示だけ)。見出しを押すと選択が外れるので、次の回で選び直してもらう
+          if (p.fieldWaits === 0 && revealJumpField(el, link)) p.done.clear();
+          p.fieldWaits++;
+          return;
+        }
+        clearPendingJump(); clearInterval(timer);
+        if (fieldEl) { el.classList.add("page-issue-flash"); setTimeout(() => el.classList.remove("page-issue-flash"), 1200); markJumpField(fieldEl); }
+        else focusIssue(el);
+        if (p.note && !fieldEl) showToast(p.note, "info");
+      } else if (tries >= 32) { // 8 秒待っても出なければ、あきらめる
+        clearPendingJump(); clearInterval(timer);
+        if (p.note) showToast(`${DEEP_LINK_LABELS[link.kind]}が見つかりませんでした (削除された・畳まれている・今の表示に出ていない可能性があります)`, "info");
+      }
     }, 250);
     return () => clearInterval(timer);
   }, [location.pathname, location.hash]);

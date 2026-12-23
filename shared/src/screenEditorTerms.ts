@@ -148,6 +148,7 @@ export const SCREEN_ITEM_FIELD_LABELS: Readonly<Record<string, string>> = {
   description: "説明 (設計書用)",
   note: "設計メモ",
   nodeId: "部品 ID",
+  itemId: "項目 ID",
   look: "見た目の欄",
   itemRef: "画面項目",
   type: "型",
@@ -281,6 +282,8 @@ export function screenItemFieldTarget(fieldKey: string | undefined): ScreenItemF
   if (head === "itemRef") return target("data", "itemRef", "node");
   if (head === "note") return target("look", "note", "node");
   if (nodePrefixed && head === "id") return target("look", "nodeId", "node");
+  // 項目の ID (同じ ID が 2 つ・命名規約など)。右の詳細の頭の ID の欄 (2.6)。タブは見た目のまま
+  if (head === "id") return target("look", "itemId", "item");
 
   // 項目の欄
   if (LOOK_ITEM_FIELDS.has(head)) return target("look", head, "item");

@@ -198,7 +198,7 @@ function ConstraintRow({
   const summary = constraintSummary(constraint, table, allTables);
 
   return (
-    <div className="constraint-row">
+    <div className="constraint-row" data-deeplink={`constraint:${constraint.id}`}>
       <div className="constraint-row-main">
         <span className={`constraint-kind-badge constraint-kind-badge--${constraint.kind}`}>{badge}</span>
         <code className="constraint-id">{constraint.physicalName ?? constraint.id}</code>

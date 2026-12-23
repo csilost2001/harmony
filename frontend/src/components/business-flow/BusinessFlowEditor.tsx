@@ -30,6 +30,7 @@ import { LoadingBlock } from "../common/LoadingBlock";
 import { saveTextFile } from "../analysis/fileIo";
 import { writeClipboardText } from "../../utils/tableExport";
 import { showToast } from "../../utils/toast";
+import { useJumpSelect } from "../../hooks/useJumpSelect";
 
 type Selection = { kind: "step" | "lane"; id: string } | null;
 const STEP_ICON: Record<StepKind, string> = { start: "bi-play-circle", task: "bi-square", decision: "bi-diamond", end: "bi-stop-circle" };
@@ -65,6 +66,8 @@ export function BusinessFlowEditor() {
   });
   // 変更の関数は、複製した文書を書き換えて返す (同じ結果なら何もしない)
   const apply = useCallback((fn: (f: BusinessFlow) => BusinessFlow) => applyDoc(fn), [applyDoc]);
+  // 要確認の「直す」: 工程・レーンを選ぶ (表示だけ。#1767)
+  useJumpSelect(["step", "lane"], businessFlowId ? `/business-flow/edit/${businessFlowId}` : undefined, (l) => { if (!flow) return false; setSelection({ kind: l.kind === "lane" ? "lane" : "step", id: l.id }); });
 
   useEffect(() => {
     if (!businessFlowId) return;

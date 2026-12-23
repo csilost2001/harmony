@@ -343,12 +343,13 @@ export function checkKanbans(input: DesignDocInput): DocIssue[] {
     if (isRecord(v.kanban) && v.kind !== "kanban") {
       // 人向けの文は表示の種類を画面の名前で (機械向けの文は前の版のまま。#1785)
       const kind = str(v.kind);
-      out.push({ severity: "warning", section, message: `カンバンの設定は、表示の種類が「カンバン」のときだけ使います (いまは${kind ? `「${VIEW_DEFINITION_KIND_LABELS[kind] ?? kind}」` : "未設定"})`, detail: `kanban の設定は、kind = kanban のときだけ使います (いまは ${kind || "未設定"})`, location: { field: "kind" } });
+      out.push({ severity: "warning", section, message: `カンバンの設定は、表示の種類が「カンバン」のときだけ使います (いまは${kind ? `「${VIEW_DEFINITION_KIND_LABELS[kind] ?? kind}」` : "未設定"})`, detail: `kanban の設定は、kind = kanban のときだけ使います (いまは ${kind || "未設定"})`, location: { field: "kind", ids: { viewDefinitionId: v.id } } });
       continue;
     }
     const p = buildKanbanPlan(input, v);
     // 人向けの文は列を表示名で書く。機械向けの文 (抑制の印) は前の版のまま (#1785)
-    if (p) for (const x of p.problems) out.push({ severity: x.severity, section, message: `カンバン: ${x.human ?? x.message}`, ...(x.human ? { detail: `カンバン: ${x.message}` } : {}) });
+    // 位置にビュー定義の ID (要確認の「直す」で開く。#1767)
+    if (p) for (const x of p.problems) out.push({ severity: x.severity, section, message: `カンバン: ${x.human ?? x.message}`, ...(x.human ? { detail: `カンバン: ${x.message}` } : {}), location: { ids: { viewDefinitionId: v.id } } });
   }
   return out;
 }

@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { buildDesignDocument, type DesignDocInput, type DocIssue } from "../designDocument.js";
 import { screenItemFieldTarget, issueFieldKey } from "../screenEditorTerms.js";
 import { issueHint } from "./issueHints.js";
+import { issueJump } from "./issueJump.js";
 import { issueKey } from "./suppress.js";
 import { FIELD_PAREN_RE, FIELD_PATH_RE, FlowPlace, POINTER_RE, both, field, finalizeIssue, issueText, itemPart, missingRef, stepNumbers, stripFieldPaths } from "./issueText.js";
 
@@ -331,3 +332,31 @@ describe("雛形 (issueText) の部品", () => {
     expect(stripFieldPaths("引数 (params) に書くか、画面 (screenRef) がありません (tableId)")).toBe("引数に書くか、画面がありません");
   });
 });
+
+describe("要確認の「直す」の飛び先 (#1767)", () => {
+  it("この設計の全部の指摘で、飛び先は位置から引け、選ぶものの ID は設計の中にある。開く画面の無い指摘は、ワークスペース全体の指摘 (権限の表) だけ", () => {
+    const all = doc().issues;
+    const json = JSON.stringify(fixture());
+    const none: string[] = [];
+    for (const i of all) {
+      const j = issueJump(i);
+      if (!j) { none.push(i.section); continue; }
+      expect(j.path.startsWith("/"), i.detail).toBe(true);
+      if (j.select) expect(json.includes(`"${j.select.id}"`), `${j.select.kind}=${j.select.id}: ${i.detail}`).toBe(true);
+      if (j.reach !== "field") expect(j.note, i.detail).toBeTruthy();
+    }
+    expect(none.every((s) => s.startsWith("権限 ")), none.join("、")).toBe(true);
+  });
+
+  it("種類ごとに、決めたところまで届く (画面項目の欄・テーブルの制約・処理フローの工程・業務フローの工程・帳票の項目・状態遷移・カンバン)", () => {
+    const by = (pred: (i: DocIssue) => boolean) => doc().issues.filter(pred).map((i) => issueJump(i)!);
+    expect(by((i) => i.location?.field === "placeholder")[0]).toMatchObject({ select: { kind: "item" }, reach: "field" });
+    expect(by((i) => i.location?.field === "referencedTableId")[0]).toMatchObject({ select: { kind: "constraint", id: "zzFk1" }, reach: "field" });
+    expect(by((i) => i.location?.field === "tableId" && i.ref?.kind === "processFlow")[0]).toMatchObject({ select: { kind: "step", id: "zzStep1", within: "zzAct1" }, reach: "field" });
+    expect(by((i) => i.ref?.kind === "businessFlow" && i.location?.ids?.laneId === "zzLaneGone")[0]).toMatchObject({ select: { kind: "step", id: "zzBfStep1", field: "lane" }, reach: "field" });
+    expect(by((i) => i.ref?.kind === "report" && !!i.location?.ids?.fieldId)[0]).toMatchObject({ select: { kind: "item", id: "zzFld1", within: "zzSec1" } });
+    expect(by((i) => i.section.startsWith("状態遷移 "))[0]).toMatchObject({ path: "/generic-definition/state-machine/OrderStatus" });
+    expect(by((i) => i.section.startsWith("ビュー定義 "))[0].path).toMatch(/^\/view-definition\/edit\//);
+  });
+});
+

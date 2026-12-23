@@ -29,6 +29,8 @@ import "../../styles/report.css";
 import { UndoHistoryPanel } from "../common/UndoHistoryPanel";
 import { SearchableSelect } from "../common/SearchableSelect";
 import { LoadingBlock } from "../common/LoadingBlock";
+import { useJumpSelect } from "../../hooks/useJumpSelect";
+import { selectReportPartForJump } from "../../utils/issueJump";
 
 type Selection = { sectionId: string; fieldId?: string } | null;
 const SECTION_KINDS = Object.keys(REPORT_SECTION_LABELS) as ReportSectionKind[];
@@ -65,6 +67,8 @@ export function ReportEditor() {
   });
   // 変更の関数は、複製した文書を書き換えて返す (同じ結果なら何もしない)
   const apply = useCallback((fn: (r: Report) => Report) => applyDoc(fn), [applyDoc]);
+  // 要確認の「直す」: 見本の項目・部を選ぶ (表示だけ。#1767)
+  useJumpSelect(["item", "section"], reportId ? `/report/edit/${reportId}` : undefined, (l) => selectReportPartForJump(l, report, setSelection));
 
   useEffect(() => {
     if (!reportId) return;

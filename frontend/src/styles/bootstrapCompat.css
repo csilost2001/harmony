@@ -210,6 +210,9 @@ html.hm-focus-mode .common-header, html.hm-focus-mode .tabbar { display: none !i
 .page-issue-nav kbd { margin-left: 4px; padding: 0 4px; border: 1px solid var(--hm-border-strong); border-radius: 3px; background: var(--hm-surface-2); color: var(--hm-fg-2); font-size: 0.85em; }
 @keyframes page-issue-flash { from { box-shadow: 0 0 0 3px var(--hm-warning); } to { box-shadow: 0 0 0 3px transparent; } }
 .page-issue-flash { animation: page-issue-flash 1.2s ease-out; }
+/* 要確認の「直す」で飛んだ欄の印 (#1767)。ほかの所を押すか、次の飛び先で外れる */
+.issue-jump-mark { outline: 2px solid var(--hm-warning); outline-offset: 2px; border-radius: 3px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--hm-warning) 25%, transparent); }
+.issue-jump-mark:focus { outline: 2px solid var(--hm-warning); }
 
 /* ── 欄の直下の指摘 (UI 改善提案 第 5 弾 #81・#100) ───────────────────────── */
 .field-hint { margin-top: 2px; font-size: calc(11.5px * var(--hm-font-scale)); line-height: 1.4; color: var(--hm-danger); }

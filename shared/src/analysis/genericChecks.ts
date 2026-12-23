@@ -55,12 +55,14 @@ export function checkGenericDefinitions(input: DesignDocInput): DocIssue[] {
   for (const g of defs) {
     const sec = `${KIND_LABEL[g.kind]} ${g.name}`;
     // human: 人向けの文 (内部の ID を出さない。無ければ message から作る)。message は機械向けの文 (抑制の印) で前の版のまま (#1785)
-    const warn = (message: string, human?: string): void => { out.push({ severity: "warning", section: sec, ...(human ? { message: human, detail: message } : { message }) }); };
-    const info = (message: string): void => { out.push({ severity: "info", section: sec, message }); };
-    if (g.kind === "state-machine") checkStateMachine(g, warn, info, tableById, flowById, input, (message) => { out.push({ severity: "error", section: sec, message }); });
+    // 位置に定義の種類と名前 (要確認の「直す」で定義を開く。#1767)
+    const location = { ids: { definitionKind: g.kind, definitionName: g.name } };
+    const warn = (message: string, human?: string): void => { out.push({ severity: "warning", section: sec, ...(human ? { message: human, detail: message } : { message }), location }); };
+    const info = (message: string): void => { out.push({ severity: "info", section: sec, message, location }); };
+    if (g.kind === "state-machine") checkStateMachine(g, warn, info, tableById, flowById, input, (message) => { out.push({ severity: "error", section: sec, message, location }); });
     else if (g.kind === "seed-data") checkSeedData(g, warn, tableById);
     else if (g.kind === "requirement") checkRequirement(g, warn, info, flowById);
-    else if (g.kind === "db-function") checkDbFunction(g, warn, (message) => { out.push({ severity: "error", section: sec, message }); });
+    else if (g.kind === "db-function") checkDbFunction(g, warn, (message) => { out.push({ severity: "error", section: sec, message, location }); });
     else checkJob(g, warn, info);
   }
   checkDbFunctionCalls(input, out);

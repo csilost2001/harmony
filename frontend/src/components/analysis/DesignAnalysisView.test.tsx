@@ -4,8 +4,10 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { buildDesignDocument, issueKey, type CheckSettings, type DesignDocInput } from "@harmony/shared";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { buildDesignDocument, issueJump, issueKey, type CheckSettings, type DesignDocInput } from "@harmony/shared";
+import { deepLinkHash } from "../../utils/deepLink";
+import { clearPendingJump, getPendingJump } from "../../utils/issueJump";
 import { tiny } from "./logic/fixtures";
 
 const request = vi.fn();
@@ -91,6 +93,37 @@ describe("要確認: 1 か所の一覧と、URL の絞り込み (#1785)", () => 
     expect(screen.getByRole("option", { name: `エラー (${errors})` })).toBeTruthy();
     const row = within(screen.getByTestId("an-issues-table")).getAllByRole("row").find((r) => r.textContent?.includes("tables/broken.json"))!;
     expect(within(row).queryByTestId("an-suppress-open")).toBeNull();
+  });
+});
+
+describe("要確認: 「直す」(#1767)", () => {
+  /** 開いた先の URL を見る */
+  function Where() { const l = useLocation(); return <output data-testid="where">{`${l.pathname}${l.hash}`}</output>; }
+
+  it("行の「直す」で、指摘の位置から引いた画面を開き、選ぶもの・欄を URL の末尾と待ちの飛び先に置く。設計を変える要求は送らない", async () => {
+    clearPendingJump();
+    render(<MemoryRouter><DesignAnalysisView /><Where /></MemoryRouter>);
+    await screen.findByTestId("an-issues");
+    const doc = buildDesignDocument(input);
+    const target = doc.issues.find((i) => issueJump(i)?.select)!;
+    const j = issueJump(target)!;
+    const row = issueRows(target)[0];
+    const btn = within(row).getByTestId("an-issue-fix");
+    expect(btn.getAttribute("data-reach")).toBe(j.reach);
+    const before = request.mock.calls.length;
+    fireEvent.click(btn);
+    const link = { kind: j.select!.kind, id: j.select!.id, ...(j.select!.field ? { field: j.select!.field } : {}), ...(j.select!.within ? { within: j.select!.within } : {}) };
+    expect(screen.getByTestId("where").textContent).toBe(`/w/x${j.path}${deepLinkHash(link)}`);
+    expect(getPendingJump()?.link).toEqual(link);
+    expect(request.mock.calls.slice(before).filter(([m]) => !String(m).startsWith("designCheck.load") && m !== "design.progress")).toEqual([]);
+  });
+
+  it("開く画面の無い指摘 (読めなかったファイルなど) には「直す」を出さない", async () => {
+    loadDesignInput.mockResolvedValue({ input: { ...input, checkSettings: settings }, skipped: ["tables/broken.json"] });
+    render(<MemoryRouter><DesignAnalysisView /></MemoryRouter>);
+    await screen.findByTestId("an-issues");
+    const row = within(screen.getByTestId("an-issues-table")).getAllByRole("row").find((r) => r.textContent?.includes("tables/broken.json"))!;
+    expect(within(row).queryByTestId("an-issue-fix")).toBeNull();
   });
 });
 

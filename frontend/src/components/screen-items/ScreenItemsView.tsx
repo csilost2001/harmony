@@ -101,6 +101,8 @@ import { useRowDragReorder } from "../../hooks/useRowDragReorder";
 import { moveItem, remapIndexSet } from "../../utils/rowReorder";
 import { renameItemInDocument } from "./renameItemInDocument";
 import { useLayoutComponents } from "../../store/layoutComponentStore";
+import { useJumpSelect } from "../../hooks/useJumpSelect";
+import { selectScreenItemForJump } from "../../utils/issueJump";
 
 type ScreenMeta = { id: string; name: string };
 
@@ -233,6 +235,8 @@ export function ScreenItemsView() {
   });
 
   const isReadonly = mode.kind !== "editing";
+  // 要確認の「直す」: 項目の行を選び、欄のある続きの行を開く (表示だけ。#1767)
+  useJumpSelect("item", screenId ? `/screen/items/${screenId}` : undefined, (l) => selectScreenItemForJump(l, file?.items, { select: setSelectedIndices, detail: setExpandedDetailRows, error: setExpandedErrorRows, events: setExpandedEventRows }));
   const fileRef = useRef<ScreenItemsDocument | null>(null);
   useEffect(() => { fileRef.current = file ?? null; }, [file]);
   // 独自部品の定義 (項目の ID を変えたとき、独自部品の差し込み口の値も付け替えるため #1775)
