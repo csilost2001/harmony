@@ -1,0 +1,29 @@
+/* 見本だけの配色 (アプリの tokens.css の暗い配色に近づけたもの。アプリでは使わない) */
+:root { --bg:#161a23; --chrome:#141724; --surface:#1e2330; --surface2:#262c3b; --border:#343b4d; --fg:#e5e8ef; --muted:#949bad; --accent:#818cf8; --accent-solid:#4f46e5; --ok:#4ade80; --warn:#fbbf24; --paper:#f6f8fb; --paper-fg:#1c2331; }
+* { box-sizing: border-box; }
+body { margin:0; width:1366px; height:768px; overflow:hidden; background:var(--bg); color:var(--fg); font:13px/1.5 "Noto Sans JP", system-ui, sans-serif; }
+.top { height:40px; background:var(--chrome); display:flex; align-items:center; gap:12px; padding:0 16px; border-bottom:1px solid var(--border); }
+.top .brand { font-weight:700; } .top .ws { border:1px solid var(--border); border-radius:6px; padding:2px 10px; color:var(--muted); }
+.top .sp { flex:1; } .ico { width:28px; height:28px; border-radius:6px; display:inline-grid; place-items:center; color:var(--muted); border:1px solid transparent; }
+.tabs { height:32px; display:flex; align-items:stretch; background:var(--chrome); border-bottom:1px solid var(--border); }
+.tab { padding:6px 16px; color:var(--muted); border-right:1px solid var(--border); white-space:nowrap; } .tab.on { color:var(--fg); box-shadow: inset 0 -2px 0 var(--accent); }
+.head { height:48px; display:flex; align-items:center; gap:10px; padding:0 16px; border-bottom:1px solid var(--border); background:var(--surface); }
+.crumb { color:var(--muted); } .crumb b { color:var(--fg); font-size:15px; }
+.btn { border:1px solid var(--border); border-radius:6px; padding:4px 12px; color:var(--fg); background:transparent; white-space:nowrap; }
+.btn.pri { background:var(--accent-solid); border-color:var(--accent-solid); color:#fff; }
+.btn.ghost { border-color:transparent; color:var(--muted); }
+.state { display:inline-flex; align-items:center; gap:6px; color:var(--ok); } .state.edit { color:var(--warn); }
+.seg { display:inline-flex; border:1px solid var(--border); border-radius:6px; overflow:hidden; } .seg span { padding:3px 10px; color:var(--muted); } .seg span.on { background:var(--accent-solid); color:#fff; }
+.grid { display:grid; height:calc(768px - 40px - 32px - 48px); }
+.pane { border-right:1px solid var(--border); padding:12px; overflow:hidden; } .pane h4 { margin:0 0 8px; font-size:12px; color:var(--muted); font-weight:600; }
+.part { border:1px solid var(--border); border-radius:6px; padding:6px 8px; margin-bottom:6px; color:var(--fg); }
+.paper { background:var(--paper); color:var(--paper-fg); border-radius:8px; padding:20px 24px; }
+.paper h2 { margin:0 0 12px; border-bottom:2px solid var(--paper-fg); padding-bottom:6px; }
+.field { margin-bottom:10px; } .field label { display:block; font-weight:600; font-size:12px; } .field .in { height:28px; border:1px solid #c8cfdb; border-radius:4px; background:#fff; }
+.sel { outline:2px solid #2563eb; outline-offset:2px; border-radius:4px; }
+.itabs { display:flex; gap:0; border-bottom:1px solid var(--border); margin:-12px -12px 12px; } .itabs span { padding:8px 14px; color:var(--muted); } .itabs span.on { color:var(--fg); box-shadow: inset 0 -2px 0 var(--accent); }
+.kv { margin-bottom:10px; } .kv .k { font-size:12px; color:var(--muted); } .kv .v { border:1px solid var(--border); border-radius:6px; padding:5px 8px; background:var(--surface2); }
+.note { color:var(--muted); font-size:12px; }
+.badge { display:inline-block; border-radius:10px; padding:0 8px; font-size:11px; background:var(--surface2); color:var(--muted); }
+.card { border:1px solid var(--border); border-left:3px solid var(--accent); border-radius:6px; padding:8px 10px; margin-bottom:6px; background:var(--surface); }
+.toast { position:absolute; bottom:24px; left:50%; transform:translateX(-50%); background:var(--surface2); border:1px solid var(--border); border-radius:8px; padding:8px 16px; }

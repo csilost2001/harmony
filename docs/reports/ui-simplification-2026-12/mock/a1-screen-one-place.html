@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><title>見本 案 1: 画面の設計を 1 つの画面に</title><link rel="stylesheet" href="mock.css"></head>
+<body>
+<!-- 見本 (変更後の姿)。動かない静的な絵。案 1 の説明は ../../ui-simplification-2026-12.md -->
+<div class="top"><span class="brand">Harnize Harmony</span><span class="ws">my-first ▾</span><span class="sp"></span><span class="ico">⌕</span><span class="ico">★</span><span class="ico">🔔</span><span class="btn ghost">その他 ▾</span></div>
+<div class="tabs"><span class="tab">ダッシュボード</span><span class="tab">画面一覧</span><span class="tab on">顧客登録</span><span class="tab">顧客 (テーブル)</span></div>
+<div class="head">
+  <span class="crumb">画面 › 画面一覧 › <b>顧客登録</b></span>
+  <span class="seg" style="margin-left:12px"><span class="on">デザイン</span><span>表で見る (項目の一覧)</span></span>
+  <span class="sp" style="flex:1"></span>
+  <span class="state edit">● 編集中 — 保存していない変更 1 件</span><span class="btn pri">保存</span><span class="btn">変更を捨てる</span>
+</div>
+<div class="grid" style="grid-template-columns: 200px 1fr 380px;">
+  <div class="pane"><h4>部品</h4>
+    <div class="part">入力フォーム</div><div class="part">項目</div><div class="part">ボタン</div><div class="part">一覧表</div><div class="part">見出し</div>
+    <h4 style="margin-top:14px">テーブルの列から置く</h4>
+    <div class="part">顧客 › 氏名</div><div class="part">顧客 › メールアドレス</div><div class="part">顧客 › 電話番号</div>
+    <p class="note">ほかの部品は「すべての部品」</p>
+  </div>
+  <div class="pane" style="background:#1b2030; padding:24px 40px;">
+    <div class="paper">
+      <h2>顧客登録</h2>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:0 16px;">
+        <div class="field"><label>氏名 <span style="color:#b91c1c">必須</span></label><div class="in"></div></div>
+        <div class="field"><label>メールアドレス</label><div class="in"></div></div>
+        <div class="field"><label>電話番号</label><div class="in"></div></div>
+      </div>
+      <div style="margin-top:8px"><span class="sel" style="display:inline-block; padding:6px 14px; border:1px solid #c8cfdb; border-radius:4px; background:#fff;">登録する</span></div>
+    </div>
+  </div>
+  <div class="pane" style="border-right:0;">
+    <div class="itabs"><span>見た目</span><span>データ</span><span class="on">押したとき</span><span>チェック</span></div>
+    <div class="kv"><div class="k">ボタン「登録する」を押したら</div><div class="v">処理フロー「顧客を登録する」 › 「登録する」 ▾</div></div>
+    <div class="kv"><div class="k">渡す値</div><div class="v">氏名 → name、メールアドレス → email、電話番号 → phone <span class="badge">自動</span></div></div>
+    <div class="kv"><div class="k">終わったら</div><div class="v">画面「顧客一覧」へ移る ▾</div></div>
+    <p class="note">いまは: ボタンを画面項目にし、項目定義の画面で行ごとの「イベント」を開き、処理フローの ID を打って選ぶ (デザイナからは見えない)。</p>
+    <hr style="border-color:var(--border)">
+    <h4>「データ」タブ (項目「電話番号」を選んだとき)</h4>
+    <div class="kv"><div class="k">値の出所・保存先</div><div class="v">テーブル「顧客」の列「電話番号」 ▾</div></div>
+    <p class="note">入力の項目でも列を選べる。項目名・型・必須・最大桁は、デザインと「表で見る」で同じ欄名。</p>
+  </div>
+</div>
+</body></html>
