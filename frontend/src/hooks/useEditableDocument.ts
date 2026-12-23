@@ -21,7 +21,6 @@ import { reportFailure, runReporting } from "../utils/failureToast";
 import { useResyncDraftOnReconnect } from "./useResyncDraftOnReconnect";
 import { useLeftoverDraft } from "./useLeftoverDraft";
 import { endEditingOrConfirm } from "../utils/endEditing";
-import { loadDraft } from "../utils/draftStorage";
 
 export interface UseEditableDocumentOptions<T> {
   resourceType: DraftResourceType;
@@ -145,7 +144,6 @@ export function useEditableDocument<T extends object>(opts: UseEditableDocumentO
     enabled: !!doc && !sessionLoading && mode.kind === "readonly",
     draftKind: opts.draftKind,
     getOriginal: () => editor.baseline,
-    getLocalDraft: () => (id ? loadDraft(opts.draftKind, id) : null),
     startEditing: actions.startEditing,
     attach,
     reset: handleReset,

@@ -2,7 +2,7 @@
  * 「前回の編集の続き」を中身で決める (#1764 の 2)。同じ・違う・比べられない (違うとみなす)。
  */
 import { describe, it, expect, beforeEach } from "vitest";
-import { judgeLeftover, rememberEditSessionOrigin, resumeBannerText, type LeftoverSession } from "./editSessionHints";
+import { judgeLeftover, othersEditingState, rememberEditSessionOrigin, resumeBannerText, type LeftoverSession } from "./editSessionHints";
 
 const ME = "me";
 const original = { id: "t1", name: "受注", columns: [{ id: "c1", name: "ID" }], updatedAt: "2026-01-01T00:00:00Z" };
@@ -72,6 +72,55 @@ describe("judgeLeftover", () => {
     // 同じ中身なら付けない
     const same = mine({ payload: local, sequence: 3 });
     expect((judgeLeftover({ sessions: [same], mySessionId: ME, original, localDraft: local }) as { otherDraftSessionId?: string }).otherDraftSessionId).toBeUndefined();
+  });
+
+  it("このブラウザの下書きが原本と同じで、サーバの下書きだけが違う: 2 つの下書きどうしは違うので、黙って片方を選ばない (サーバの下書きで続け、このブラウザの下書きもあると印を付ける。指摘 1)", () => {
+    const r = judgeLeftover({ sessions: [mine({ payload: { ...original, name: "サーバ" }, sequence: 3 })], mySessionId: ME, original, localDraft: structuredClone(original) });
+    expect(r).toMatchObject({ kind: "different", count: 1, continueWith: "server", resumeSessionId: "es-1", otherDraft: "local" });
+  });
+
+  it("両方の下書きが同じ中身なら、印を付けない", () => {
+    const local = { ...original, name: "同じ変更" };
+    const r = judgeLeftover({ sessions: [mine({ payload: local, sequence: 3 })], mySessionId: ME, original, localDraft: structuredClone(local) });
+    expect(r).toMatchObject({ kind: "different", continueWith: "local" });
+    expect((r as { otherDraft?: string }).otherDraft).toBeUndefined();
+  });
+
+  describe("同じブラウザの別のタブが書いた共有の下書き (下書きの欄はタブで共有。指摘 3・条件)", () => {
+    const draftOfOtherTab = { ...original, name: "別のタブの変更" };
+    const shared = (owner: "editing" | "closed" | "unknown") => ({ content: draftOfOtherTab, owner });
+
+    it("書いたタブがつながっている (編集中): 自分の続きとして使わず、消さない。黙って隠さず、知らせだけを出す", () => {
+      const r = judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, sharedDraft: shared("editing") });
+      expect(r).toMatchObject({ kind: "different", heldOnly: true, localDraftHeld: true, keepLocalDraft: true, canDiscard: false, count: 1 });
+      expect(judgeLeftover({ sessions: [mine()], mySessionId: ME, original, localDraft: null, sharedDraft: shared("editing") })).toMatchObject({ heldOnly: true });
+      expect(judgeLeftover({ sessions: [mine({ payload: { ...original, name: "自分" }, sequence: 3 })], mySessionId: ME, original, localDraft: null, sharedDraft: shared("editing") }))
+        .toMatchObject({ kind: "different", continueWith: "server", localDraftHeld: true, keepLocalDraft: false });
+      expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, sharedDraft: { content: original, owner: "editing" } })).toEqual({ kind: "none" });
+    });
+
+    it("書いたタブが閉じた: 前回の続きとして使う (続けると引き継ぎ、捨てるとその欄を消す)", () => {
+      expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, sharedDraft: shared("closed") }))
+        .toMatchObject({ kind: "different", continueWith: "local", adoptShared: true, keepLocalDraft: false, localDraftMaybeOthers: false });
+    });
+
+    it("見分けられない: 使うが消さない側に倒し、別のタブのものかもしれないと印を付ける", () => {
+      expect(judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: null, sharedDraft: shared("unknown") }))
+        .toMatchObject({ kind: "different", adoptShared: true, keepLocalDraft: true, localDraftMaybeOthers: true });
+    });
+
+    it("このタブの下書きがあれば、そちらを使い、別のタブの欄には触らない", () => {
+      const r = judgeLeftover({ sessions: [], mySessionId: ME, original, localDraft: { ...original, name: "このタブ" }, sharedDraft: shared("closed") });
+      expect(r).toMatchObject({ kind: "different", continueWith: "local" });
+      expect((r as { adoptShared?: boolean }).adoptShared).toBeUndefined();
+    });
+
+    it("つながっている編集者の見分け (一覧の参加者の connected)", () => {
+      const s = (connected?: boolean): LeftoverSession => ({ id: "x", state: "Active", participants: { other: { role: "Edit", ...(connected === undefined ? {} : { connected }) } } });
+      expect(othersEditingState([s(true)], ME)).toBe("yes");
+      expect(othersEditingState([s(false)], ME)).toBe("no");
+      expect(othersEditingState([s()], ME)).toBe("unknown");
+    });
   });
 
   it("帯の文", () => {

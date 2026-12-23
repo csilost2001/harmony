@@ -53,6 +53,7 @@ import { rememberEditSessionOrigin } from "../../utils/editSessionHints";
 
 type Doc = Awaited<ReturnType<typeof loadScreenItems>>;
 const DRAFT_KEY = "draft-screen-items-test-screen-id";
+const OWNER_KEY = "harmony.draftOwner:screen-items:test-screen-id";
 const ME = "test-session-id";
 
 function original(label = "検索"): Doc {
@@ -286,6 +287,48 @@ describe("前回の編集の続き (#1764 の 2)", () => {
     expect(labelInput(container, 1).value).toBe("このブラウザの下書き");
     expect(vi.mocked(showToast).mock.calls.some(([t]) => /このブラウザの下書きで続けます。.*サーバの下書き.*残しています/.test(String(t)))).toBe(true);
     expect(called("editSession.discard").length).toBe(0);
+  });
+
+  it("このブラウザの下書きが原本と同じで、サーバの下書きだけが違う: サーバの下書きで続け、そのことを知らせる (指摘 1)", async () => {
+    setBridge({
+      "editSession.list": () => ({ sessions: [ownSession({ sequence: 3, payload: original("サーバの下書き") })] }),
+      "editSession.attachAsView": () => ({ participant: { role: "Edit" }, payload: original("サーバの下書き"), sequence: 3 }),
+    });
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(original()));
+    const { container } = renderView();
+    await waitFor(() => expect(q(container, "resume-banner")).not.toBeNull(), { timeout: 3000 });
+    await act(async () => { fireEvent.click(q(container, "resume-continue")!); });
+    await waitFor(() => expect(called("editSession.attachAsView").length).toBe(1));
+    expect(called("editSession.create").length).toBe(0);
+    expect(vi.mocked(showToast).mock.calls.some(([t]) => /サーバの下書き \(前の編集\) で続けます。このブラウザの下書きは原本と同じ中身/.test(String(t)))).toBe(true);
+  });
+
+  it("別のタブで編集中かもしれない下書き (見分けられない): 帯に書き、「捨てる」でもその下書きは消さない (指摘 3)", async () => {
+    setBridge({ "editSession.list": () => ({ sessions: [{ id: "es-other", resourceType: "screen-item", resourceId: "test-screen-id", state: "Active", participants: { "other-tab": { role: "Edit" } }, sequence: 3, saveHistory: [], payload: null }] }) });
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(original("別のタブの変更")));
+    localStorage.setItem(OWNER_KEY, "other-tab");
+    const { container } = renderView();
+    await waitFor(() => expect(q(container, "resume-banner")).not.toBeNull(), { timeout: 3000 });
+    expect(q(container, "resume-maybe-other-tab")).not.toBeNull();
+    await act(async () => { fireEvent.click(q(container, "resume-discard")!); });
+    await act(async () => { fireEvent.click(document.querySelector('[data-testid="discard-confirm"]')!); });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(localStorage.getItem(DRAFT_KEY)).toContain("別のタブの変更");
+    expect(called("editSession.discard").length).toBe(0); // 別のタブのセッションは閉じない
+  });
+
+  it("別のタブで編集中 (書いたタブがつながっている): その下書きを続きとして出さず、消さず、黙って隠さずに知らせる (指摘 3・条件)", async () => {
+    setBridge({ "editSession.list": () => ({ sessions: [{ id: "es-other", resourceType: "screen-item", resourceId: "test-screen-id", state: "Active", participants: { "other-tab": { role: "Edit", connected: true } }, sequence: 3, saveHistory: [], payload: null }] }) });
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(original("別のタブの変更")));
+    localStorage.setItem(OWNER_KEY, "other-tab");
+    const { container } = renderView();
+    await waitFor(() => expect(q(container, "resume-banner")).not.toBeNull(), { timeout: 3000 });
+    expect(q(container, "resume-banner")?.textContent).toContain("このブラウザに保存していない変更が残っています (別のタブか、ほかの人が編集中のため、いまは続けられません)");
+    expect(q(container, "resume-continue")).toBeNull();
+    expect(q(container, "resume-discard")).toBeNull();
+    // 閲覧中の画面にも、その下書きを読み込まない (このタブの下書きではない)
+    expect(labelInput(container, 1).value).toBe("検索");
+    expect(localStorage.getItem(DRAFT_KEY)).toContain("別のタブの変更");
   });
 
   it("比べられない (中身が届いていない変更がある): 違うとみなして帯を出す (件数は出さない)", async () => {

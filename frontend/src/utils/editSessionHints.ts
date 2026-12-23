@@ -102,20 +102,55 @@ export type LeftoverJudgement =
    * 中身が原本と同じ (保存して、編集を終えずに閉じた など)。窓も帯も出さない。
    * discardIds の自分のセッションは閉じてよく、このブラウザの下書き (localDraftSame) は捨ててよい
    */
-  | { kind: "same"; discardIds: string[]; localDraftSame: boolean }
+  | { kind: "same"; discardIds: string[]; localDraftSame: boolean; adoptShared?: boolean }
   /**
    * 原本と違う、または比べられない (違うとみなす)。帯で「保存していない変更が N 件」と [続ける] [捨てる] を出す。
-   * count は分からなければ null。canDiscard が false のとき (どのページで作ったか分からないセッションだけ) は「続ける」だけ。
-   * resumeSessionId は、このブラウザの下書きが無く、サーバの下書きだけが違うときの、そのセッション (続けるときに、その中身を読む)
+   * count は分からなければ null。canDiscard が false のとき (どのページで作ったか分からないセッションだけ) は「続ける」だけ
    */
   | {
-    kind: "different"; count: number | null; canDiscard: boolean; resumeSessionId?: string; sessionIds: string[];
+    kind: "different"; count: number | null; canDiscard: boolean; sessionIds: string[];
+    /** 「続ける」で使う下書き: このブラウザの下書き / サーバの下書き (resumeSessionId のセッションに入り直す) / どちらも無い (新しく始める) */
+    continueWith: "local" | "server" | "new";
+    /** continueWith が "server" のときの、そのセッション */
+    resumeSessionId?: string;
     /**
-     * このブラウザの下書きとサーバの下書き (このセッション) の両方があり、中身が違う (#1764 の条件)。
-     * 「続ける」は、このブラウザの下書きを使い、そのことと、サーバの下書きを消さずに残していることを知らせる
+     * このブラウザの下書きとサーバの下書きの両方があり、**2 つの中身が違う** (#1764 の条件)。使わない方 ("server" / "local")。
+     * 「続ける」は黙って片方を選ばず、使った方と、使わない方を消さずに残していることを知らせる
      */
+    otherDraft?: "server" | "local";
+    /** otherDraft が "server" のときの、そのセッション (閉じない) */
     otherDraftSessionId?: string;
+    /** このブラウザの下書きを消さない (別のタブで編集中の下書きかもしれない)。「捨てる」でも、自分のセッションだけを閉じる */
+    keepLocalDraft: boolean;
+    /** このブラウザの下書きが、別のタブで編集中の下書きかもしれない (見分けられない)。帯に書く */
+    localDraftMaybeOthers: boolean;
+    /** 続きに使うこのブラウザの下書きは、閉じた別のタブが書いた共有の欄 (「続ける」で引き継ぐ・「捨てる」でその欄を消す) */
+    adoptShared?: boolean;
+    /** 別のタブ (かほかの人) が編集中のため、このブラウザの共有の下書きを出していない (帯に書く。#1764 の条件) */
+    localDraftHeld?: boolean;
+    /** 続けられるものは無く、出していない下書きの知らせだけ (帯に [続ける] [捨てる] を出さない) */
+    heldOnly?: boolean;
   };
+
+/**
+ * 自分のほかに、いまこの設計を編集している人 (つながっている編集者) がいるか (#1764 の指摘)。
+ * ブラウザの下書きの欄は同じブラウザのタブで共有なので、いれば、このブラウザの下書きは、別のタブの編集中のものかもしれない。
+ * "unknown" は、参加者がつながっているかが一覧に無い (古いサーバ) とき
+ */
+export function othersEditingState(sessions: ReadonlyArray<LeftoverSession>, mySessionId: string): "yes" | "no" | "unknown" {
+  let unknown = false;
+  for (const s of sessions) {
+    if (s.state !== "Active") continue;
+    for (const [id, p] of Object.entries(s.participants ?? {})) {
+      if (id === mySessionId) continue;
+      const pp = p as { role?: string; connected?: boolean };
+      if (pp.role !== "Edit") continue;
+      if (pp.connected === true) return "yes";
+      if (pp.connected === undefined) unknown = true;
+    }
+  }
+  return unknown ? "unknown" : "no";
+}
 
 type Compare = { kind: "same" } | { kind: "different"; count: number } | { kind: "unknown" };
 
@@ -154,51 +189,77 @@ export function judgeLeftover(input: {
   origin?: string;
   /** 読み込んだ原本 (読めていなければ null) */
   original: unknown | null;
-  /** このブラウザの下書き (無ければ null) */
+  /** このブラウザの、このタブの下書き (無ければ null) */
   localDraft: unknown | null;
+  /**
+   * 別のタブが書いた共有の下書き (下書きの欄はタブで共有)。owner は、書いたタブが今どうしているか:
+   * editing = つながっている (編集中かもしれない。使わず・消さず・知らせる) / closed = 閉じた (前回の続きとして扱う) / unknown = 見分けられない (使うが消さない)
+   */
+  sharedDraft?: { content: unknown; owner: "editing" | "closed" | "unknown" } | null;
   /**
    * このページで、まだ編集中のまま開いているセッション (アプリのタブを閉じずに、ほかのタブへ移った など)。
    * まだサーバにもブラウザの下書きにも届いていない変更 (処理フローの右の欄など) が残りうるので、比べられないとみなす (#1764 の条件)
    */
   liveSessionIds?: ReadonlySet<string>;
 }): LeftoverJudgement {
-  const { sessions, mySessionId, origin, original, localDraft } = input;
+  const { sessions, mySessionId, origin, original } = input;
   const live = input.liveSessionIds;
+  // 別のタブが書いた共有の下書き: 書いたタブがつながっている間は、自分の続きとして使わず、消さない (知らせだけ)。
+  // 閉じたなら、前回の続きとして使う (続けると引き継ぐ)。見分けられないときは、使うが消さず、帯に書く
+  const shared = input.sharedDraft ?? null;
+  const useShared = input.localDraft == null && shared != null && shared.owner !== "editing";
+  const localDraft = input.localDraft ?? (useShared ? shared.content : null);
+  const keepLocalDraft = useShared && shared.owner === "unknown";
+  const heldCompare = shared && shared.owner === "editing" ? compareWithOriginal(shared.content, original) : null;
+  const held = heldCompare != null && heldCompare.kind !== "same";
+  const heldOnly = () => ({
+    kind: "different" as const, count: heldCompare && heldCompare.kind === "different" ? heldCompare.count : null, canDiscard: false, sessionIds: [],
+    continueWith: "new" as const, keepLocalDraft: true, localDraftMaybeOthers: false, localDraftHeld: true, heldOnly: true,
+  });
   const own = ownEditSessions(sessions, mySessionId, origin);
   const unknownOrigin = origin === undefined ? [] : ownEditSessions(sessions, mySessionId)
     .filter((s) => (typeof s.id !== "string" || editSessionOrigin(s.id) === undefined) && hasUnsavedChanges(s));
-  if (own.length === 0 && localDraft == null && unknownOrigin.length === 0) return { kind: "none" };
+  if (own.length === 0 && localDraft == null && unknownOrigin.length === 0) return held ? heldOnly() : { kind: "none" };
 
   const local = localDraft == null ? null : compareWithOriginal(localDraft, original);
   const ownResults = own.map((s) => ({ s, r: typeof s.id === "string" && live?.has(s.id) ? ({ kind: "unknown" } as Compare) : compareSession(s, original) }));
   const unknownResults = unknownOrigin.map((s) => ({ s, r: compareSession(s, original) }));
   const differs = (r: Compare | null) => r != null && r.kind !== "same";
   const countOf = (r: Compare): number | null => (r.kind === "different" ? r.count : null);
+  const flags = { keepLocalDraft, localDraftMaybeOthers: keepLocalDraft, ...(useShared ? { adoptShared: true } : {}), ...(held ? { localDraftHeld: true } : {}) };
 
   const ownDiffer = ownResults.filter(({ r }) => differs(r));
   if (!differs(local) && ownDiffer.length === 0) {
     const unknownDiffer = unknownResults.filter(({ r }) => differs(r));
     if (unknownDiffer.length === 0) {
-      return { kind: "same", discardIds: own.map((s) => s.id).filter((id): id is string => typeof id === "string"), localDraftSame: local != null };
+      // 出していない別のタブの下書きがあれば、自分のセッションは片づけず、その知らせを出す
+      if (held) return heldOnly();
+      return { kind: "same", discardIds: own.map((s) => s.id).filter((id): id is string => typeof id === "string"), localDraftSame: local != null && !keepLocalDraft, ...(useShared ? { adoptShared: true } : {}) };
     }
-    return { kind: "different", count: countOf(unknownDiffer[0].r), canDiscard: false, sessionIds: [] };
+    return { kind: "different", count: countOf(unknownDiffer[0].r), canDiscard: false, sessionIds: [], continueWith: localDraft != null ? "local" : "new", ...flags };
   }
   const sessionIds = own.map((s) => s.id).filter((id): id is string => typeof id === "string");
   if (local && differs(local)) {
-    // サーバの下書きも別の中身で残っていれば、その印を付ける (続けるときに、黙って片方を選ばない)
-    const other = ownResults.find(({ s, r }) => r.kind === "different" && s.payload != null && !safeEqual(s.payload, localDraft));
+    // サーバの下書きが、このブラウザの下書きと違う中身で残っていれば (2 つの下書きどうしで比べる)、その印を付ける
+    const other = ownResults.find(({ s }) => s.payload != null && !safeEqual(s.payload, localDraft));
     return {
-      kind: "different", count: countOf(local), canDiscard: true, sessionIds,
-      ...(other && typeof other.s.id === "string" ? { otherDraftSessionId: other.s.id } : {}),
+      kind: "different", count: countOf(local), canDiscard: true, sessionIds, continueWith: "local", ...flags,
+      ...(other && typeof other.s.id === "string" ? { otherDraft: "server" as const, otherDraftSessionId: other.s.id } : {}),
     };
   }
+  // このブラウザの下書きは無いか、原本と同じ。サーバの下書きが違う
   const first = ownDiffer[0];
+  const serverId = typeof first.s.id === "string" && first.s.payload != null ? first.s.id : undefined;
   return {
     kind: "different",
     count: countOf(first.r),
     canDiscard: true,
     sessionIds,
-    ...(typeof first.s.id === "string" && first.s.payload != null ? { resumeSessionId: first.s.id } : {}),
+    ...flags,
+    continueWith: serverId ? "server" : localDraft != null ? "local" : "new",
+    ...(serverId ? { resumeSessionId: serverId } : {}),
+    // このブラウザの下書き (原本と同じ中身) もあれば、2 つの中身は違う: 黙って片方を選ばない
+    ...(serverId && localDraft != null && !safeEqual(first.s.payload, localDraft) ? { otherDraft: "local" as const } : {}),
   };
 }
 

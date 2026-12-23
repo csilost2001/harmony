@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useUndoableState, type UndoHistoryView } from "./useUndoableState";
 import { useUndoKeyboard } from "./useUndoKeyboard";
-import { saveDraft, loadDraft, clearDraft, hasDraft } from "../utils/draftStorage";
+import { saveTabDraft, loadTabDraft, clearTabDraft, hasTabDraft } from "../utils/draftStorage";
 import { onApplyVersion } from "../utils/applyVersionBus";
 import { acknowledgeServerMtime, hasServerBeenUpdated, type MtimeKind } from "../utils/serverMtime";
 import { setDirty as setTabDirty, makeTabId, type TabType } from "../store/tabStore";
@@ -10,6 +10,13 @@ import type { DraftResourceType } from "../types/draft";
 import { isRenameInProgressByTabType } from "../utils/renameInProgress";
 import { registerChangeSource } from "../utils/changeSource";
 import { reportFailure } from "../utils/failureToast";
+
+// 下書きは、このタブのもの (共有の欄が別のタブで編集中のものなら、書き換えず消さない #1764。utils/draftStorage.ts)
+const tab = (): string => (mcpBridge as { getSessionId?: () => string }).getSessionId?.() ?? "";
+const saveDraft = <V,>(k: string, i: string, v: V) => saveTabDraft(k, i, tab(), v);
+const loadDraft = <V,>(k: string, i: string): V | null => loadTabDraft<V>(k, i, tab());
+const clearDraft = (k: string, i: string) => clearTabDraft(k, i, tab());
+const hasDraft = (k: string, i: string) => hasTabDraft(k, i, tab());
 
 export interface UseResourceEditorOptions<T> {
   /** tabStore で使うタブ種別 */

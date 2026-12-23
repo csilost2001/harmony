@@ -70,7 +70,6 @@ import { firstChildId, neighborId, parentId } from "./layoutKeyboard";
 import { showToast } from "../../utils/toast";
 import { HelpHint } from "../help/HelpHint";
 import { LoadingBlock } from "../common/LoadingBlock";
-import { loadDraft } from "../../utils/draftStorage";
 
 const VIEWPORTS: Array<{ key: string; label: string; icon: string; width: number }> = [
   { key: "pc", label: "PC", icon: "bi-display", width: 1200 },
@@ -368,7 +367,6 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
     skip: () => autoEditRef.current === screenId,
     draftKind: "screen-layout",
     getOriginal: () => baseline,
-    getLocalDraft: () => loadDraft("screen-layout", screenId),
     startEditing: actions.startEditing,
     attach,
     reset: handleReset,

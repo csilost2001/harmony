@@ -60,7 +60,6 @@ import { SaveConflictDialog } from "../editing/SaveConflictDialog";
 import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
 import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
 import { endEditingOrConfirm } from "../../utils/endEditing";
-import { loadDraft } from "../../utils/draftStorage";
 import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
 import { ValidationBadge } from "../common/ValidationBadge";
 import { checkViewDefinition, type ViewDefinitionIssue } from "../../schemas/viewDefinitionValidator";
@@ -277,7 +276,6 @@ export function ViewDefinitionEditor() {
     enabled: !!viewDefinition && !sessionLoading && mode.kind === "readonly",
     draftKind: "view-definition",
     getOriginal: () => baseline,
-    getLocalDraft: () => (viewDefinitionId ? loadDraft("view-definition", viewDefinitionId) : null),
     startEditing: actions.startEditing,
     attach,
     reset: handleReset,

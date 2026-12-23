@@ -31,7 +31,6 @@ import {
 import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
 import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
 import { endEditingOrConfirm } from "../../utils/endEditing";
-import { loadDraft } from "../../utils/draftStorage";
 import { SaveConflictDialog } from "../editing/SaveConflictDialog";
 import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
 import {
@@ -257,7 +256,6 @@ export function ConventionsCatalogView() {
     enabled: !!catalog && !sessionLoading && mode.kind === "readonly",
     draftKind: "conventions-catalog",
     getOriginal: () => baseline,
-    getLocalDraft: () => loadDraft("conventions-catalog", RESOURCE_ID),
     startEditing: actions.startEditing,
     attach,
     reset: handleReset,

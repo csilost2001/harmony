@@ -31,7 +31,6 @@ import { SaveConflictDialog } from "../editing/SaveConflictDialog";
 import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
 import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
 import { endEditingOrConfirm } from "../../utils/endEditing";
-import { loadDraft } from "../../utils/draftStorage";
 import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
 import { generateSequenceDdl } from "./generateSequenceDdl";
 import type { NumberingEntry } from "../../types/v3";
@@ -201,7 +200,6 @@ export function SequenceEditor() {
     enabled: !!seq && !sessionLoading && mode.kind === "readonly",
     draftKind: "sequence",
     getOriginal: () => baseline,
-    getLocalDraft: () => (sequenceId ? loadDraft("sequence", sequenceId) : null),
     startEditing: actions.startEditing,
     attach,
     reset: handleReset,

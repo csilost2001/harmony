@@ -110,8 +110,9 @@ import { cloneStepsWithNewIds } from "../../utils/stepClone";
 import { StepOutlinePanel } from "./internal/StepOutlinePanel";
 import { FlowDiagramDialog } from "./internal/FlowDiagramDialog";
 import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
+import { migrateProcessFlow } from "../../utils/actionMigration";
+import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
 import { markLiveEditing, releaseLiveEditing } from "../../utils/editSessionHints";
-import { loadDraft } from "../../utils/draftStorage";
 
 export function ProcessFlowEditor() {
   const { processFlowId } = useParams<{ processFlowId: string }>();
@@ -420,10 +421,11 @@ export function ProcessFlowEditor() {
   const resume = useLeftoverDraft({
     resourceType: "process-flow",
     resourceId: processFlowId,
+    // 読み込みのときに足す既定値 (成熟度など) をそろえてから比べる (保存した中身と、読み込んだ原本の形が違うため)
+    normalize: (d) => migrateProcessFlow(d),
     enabled: !!group && !sessionLoading && mode.kind === "readonly",
     draftKind: "process-flow",
     getOriginal: () => baseline,
-    getLocalDraft: () => (processFlowId ? loadDraft("process-flow", processFlowId) : null),
     startEditing: editActions.startEditing,
     attach: editAttach,
     reset: handleReset,
@@ -999,11 +1001,12 @@ export function ProcessFlowEditor() {
         ownerLabel={lockedByOther?.ownerSessionId}
       />
 
+      {resume.leftover?.heldOnly && <ResumeDraftBanner leftover={resume.leftover} onContinue={resume.onContinue} onDiscard={resume.onDiscard} />}
       <ProcessFlowDialogs
         group={group}
         mode={mode}
         lockedByOther={lockedByOther}
-        showResumeDialog={!!resume.leftover}
+        showResumeDialog={!!resume.leftover && !resume.leftover.heldOnly}
         showDiscardDialog={showDiscardDialog}
         showForceReleaseDialog={showForceReleaseDialog}
         showAiGenerateDialog={showAiGenerateDialog}

@@ -12,6 +12,7 @@
  *    見ているだけの人が開き直しても、編集中の人の変更は残る
  * 5. 画面デザインと項目定義: 片方の「編集を終える」で、もう片方の保存していない変更が消えない
  * 6. 処理フロー: 編集中のまま、タブを閉じずにほかのタブへ移って戻っても、右の欄で打った変更が黙って消えない
+ * 7. 同じブラウザの別のタブで編集中の下書きは、もう 1 つのタブの続きに出さず、消さない
  */
 import { test, expect, type Page, type Browser } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
@@ -294,32 +295,104 @@ test.describe("編集の出入り (#1764)", { tag: ["@regression"] }, () => {
     }
   });
 
-  test("処理フロー: 編集中のまま、タブを閉じずにほかのタブへ移って戻っても、右の欄で打った変更は黙って消えない (続きは窓で聞く。#1764 の条件)", async ({ page }) => {
-    test.setTimeout(90_000);
+  test("処理フロー: 編集中のまま、タブを閉じずにほかのタブへ移って戻っても、右の欄で打った変更は黙って消えない (続きは窓で聞く。#1764 の条件)", async ({ page: firstPage, browser }) => {
+    test.setTimeout(120_000);
+    let page = firstPage;
     await open(page, KINDS.processFlow);
     await startEditing(page);
-    // 右の欄 (入出力) の変更は、保存の直前までサーバの下書きへ送られない
-    const inputs = page.getByPlaceholder(/ユーザID、パスワード/).first();
-    await expect(inputs).toBeVisible({ timeout: 10000 });
-    await inputs.fill("右の欄で打った項目");
-    await page.waitForTimeout(300);
+    // 状態をこの試験の中で作る: 入力が 0 件のアクションを足して開く (右の欄の「入力データ」の欄は、入力が 0 件のときに出る)
+    const actionName = `e2e-右の欄-${Date.now()}`;
+    await page.locator(".process-flow-tab-add").click();
+    await page.locator(".process-flow-modal input.form-control").first().fill(actionName);
+    await page.locator(".process-flow-modal button.btn-primary").click();
+    await expect(page.locator(".process-flow-modal")).toHaveCount(0);
+    await page.locator(".process-flow-tab", { hasText: actionName }).click();
+    // 右の欄の「入力データ」を自由記述の形にして使う (新しいアクションは表の形で開く)
+    const inputsText = async () => {
+      const io = page.locator(".process-flow-io-field").first();
+      await expect(io).toBeVisible({ timeout: 10000 });
+      const ta = io.locator("textarea");
+      if (!(await ta.isVisible().catch(() => false))) await io.getByTitle("自由記述モード (改行区切り)").click();
+      await expect(ta).toBeVisible({ timeout: 5000 });
+      return ta;
+    };
+    await inputsText();
+    await saveWithoutConflict(page, KINDS.processFlow); // アクションは保存しておく (このあとの変更は右の欄だけ)
+
     const flowPath = await page.evaluate(() => location.pathname);
     const root = flowPath.replace(/\/process-flow\/edit\/.*$/, "");
-    // アプリの中で、ほかのタブ (ダッシュボード) へ移り、戻る (タブは閉じない・読み込み直さない)
-    await page.evaluate((p) => { window.history.pushState({}, "", p); window.dispatchEvent(new PopStateEvent("popstate")); }, `${root}/`);
-    await page.waitForTimeout(800);
-    await page.evaluate((p) => { window.history.pushState({}, "", p); window.dispatchEvent(new PopStateEvent("popstate")); }, flowPath);
-    await expect(page.locator(".process-flow-page")).toBeVisible({ timeout: 15000 });
-    // 編集画面が開き直された (閲覧中) なら、続きを黙って片づけず、窓で聞く
-    if (await page.getByTestId("edit-mode-start").isVisible({ timeout: 3000 }).catch(() => false)) {
+    const spa = async (p: string) => { await page.evaluate((to) => { window.history.pushState({}, "", to); window.dispatchEvent(new PopStateEvent("popstate")); }, p); };
+    /** アプリの中で、ほかのタブ (ダッシュボード) へ移り、戻る (タブは閉じない・読み込み直さない)。戻ると処理フローの編集画面は開き直され、閲覧中になる */
+    const awayAndBack = async () => {
+      await spa(`${root}/`);
+      await expect(page.locator(".process-flow-page")).toHaveCount(0, { timeout: 10000 });
+      await spa(flowPath);
+      await expect(page.getByTestId("edit-mode-start")).toBeVisible({ timeout: 15000 });
+    };
+    const openAction = async () => { await page.locator(".process-flow-tab", { hasText: actionName }).click(); };
+
+    // 1) 右の欄で打つ (サーバの下書きには届かず、このブラウザの下書きにだけ入る) → 移って戻る: 窓で聞き、「続ける」で戻る
+    await (await inputsText()).fill("rightPanelItem");
+    await page.waitForTimeout(300);
+    await awayAndBack();
+    await expect(page.getByTestId("resume-continue")).toBeVisible({ timeout: 10000 });
+    await page.getByTestId("resume-continue").click();
+    await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 10000 });
+    await openAction();
+    await expect(await inputsText()).toHaveValue(/rightPanelItem/);
+    // 処理フローは、自分の前の回 (移る前のセッション) との上書き確認を残す (確認が残る画面)。上書きして保存する
+    await page.getByTestId("edit-mode-save").click();
+    await expect(page.getByTestId("overwrite-confirm-btn")).toBeVisible({ timeout: 10000 });
+    await page.getByTestId("overwrite-confirm-btn").click();
+    await expect(page.getByTestId("edit-mode-save-status")).toContainText(/原本と同じ \(\d{2}:\d{2} に保存\)/, { timeout: 15000 });
+
+    // 2) 編集中のままの印の見張り: 別のブラウザ (自分の前の回のセッションが無い) で開き、編集を始めるだけ。
+    //    サーバの下書きにもこのブラウザの下書きにも何も無い (中身は原本と同じ) が、このページで編集中のまま移ったので、
+    //    届いていない変更が残りうる → 黙って片づけず、窓で聞く (編集中の印を外すと、窓が出ずにこの試験が落ちる)
+    const ctx2 = await browser.newContext();
+    try {
+      page = await ctx2.newPage();
+      await open(page, KINDS.processFlow);
+      await startEditing(page);
+      await openAction();
+      await page.waitForTimeout(500);
+      expect(await page.evaluate(() => localStorage.getItem("draft-process-flow-cart-add"))).toBeNull();
+      await awayAndBack();
       await expect(page.getByTestId("resume-continue")).toBeVisible({ timeout: 10000 });
-      await page.getByTestId("resume-continue").click();
-      await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 10000 });
+      await expect(page.locator(".edit-mode-modal-backdrop")).toHaveCount(1);
+      await page.getByTestId("resume-cancel").click();
+    } finally {
+      await ctx2.close();
     }
-    await expect(page.getByPlaceholder(/ユーザID、パスワード/).first()).toHaveValue(/右の欄で打った項目/);
-    // 片づけ
-    await page.getByTestId("edit-mode-discard").click();
-    await page.getByTestId("discard-confirm").click();
+  });
+
+  test("同じブラウザの別のタブで編集中の下書きは、もう 1 つのタブの続きに出さず (残っていることは知らせる)、消さない (指摘 3・条件)", async ({ page }) => {
+    test.setTimeout(90_000);
+    const kind = KINDS.table;
+    await open(page, kind);
+    await startEditing(page);
+    await kind.change(page, 81);
+    await page.waitForTimeout(800); // 下書きがこのブラウザとサーバに届くのを待つ
+    const draftKey = "draft-table-cart-item";
+    expect(await page.evaluate((k) => localStorage.getItem(k), draftKey)).not.toBeNull();
+    const tabB = await page.context().newPage();
+    try {
+      await open(tabB, kind);
+      // 続きとしては出さない (続ける・捨てるが無い) が、黙って隠さず、残っていることを知らせる
+      await expect(tabB.getByTestId("resume-held")).toContainText("別のタブか、ほかの人が編集中のため、いまは続けられません", { timeout: 10000 });
+      await expect(tabB.getByTestId("resume-continue")).toHaveCount(0);
+      await expect(tabB.getByTestId("resume-discard")).toHaveCount(0);
+      await expect(tabB.locator(".edit-mode-modal-backdrop")).toHaveCount(0);
+      // B で編集を始めて終えても (保存していない変更なし)、A の下書きは消えない
+      await startEditing(tabB);
+      await endWithoutConfirm(tabB);
+      expect(await tabB.evaluate((k) => localStorage.getItem(k), draftKey)).not.toBeNull();
+      // タブ A の変更はそのまま保存できる
+      await kind.hasChange(page, 81);
+      await saveWithoutConflict(page, kind);
+    } finally {
+      await tabB.close();
+    }
   });
 
   test("画面デザインと項目定義: 片方の「編集を終える」で、もう片方の保存していない変更が消えない (コメント: デザインと項目定義)", async ({ page }) => {

@@ -704,7 +704,16 @@ export class EditSessionService {
     const sessions = filter?.resourceType && filter?.resourceId
       ? store.listByResource(filter.resourceType, filter.resourceId)
       : store.listAll();
-    return { sessions: sessions.map(serializeEditSession) };
+    // 参加者が今つながっているか (#1764)。画面は、同じブラウザの別のタブがその設計を編集中かを見分けるのに使う
+    // (ブラウザの下書きの欄はタブで共有なので、その間は下書きを自分の続きとして出さず、捨てない)
+    const connected = new Set(workspaceContextManager.listClientIds());
+    return {
+      sessions: sessions.map((s) => {
+        const out = serializeEditSession(s) as { participants: Record<string, object> };
+        for (const [id, p] of Object.entries(out.participants)) out.participants[id] = { ...p, connected: connected.has(id) };
+        return out;
+      }),
+    };
   }
 
   /** spec §13.3: 現在の payload + sequence を取得 (broadcast 待ちなし) */

@@ -15,14 +15,33 @@ export interface ResumeDraftBannerProps {
   onDiscard: () => void | Promise<void>;
 }
 
+/** 別のタブ (かほかの人) が編集中のため、出していない下書きの知らせ (#1764 の条件: 黙って隠さない) */
+const HELD_TEXT = "このブラウザに保存していない変更が残っています (別のタブか、ほかの人が編集中のため、いまは続けられません)";
+
 export function ResumeDraftBanner({ leftover, onContinue, onDiscard }: ResumeDraftBannerProps) {
   const [confirming, setConfirming] = useState(false);
+  if (leftover.heldOnly) {
+    return (
+      <div className="edit-resume-banner" role="status" data-testid="resume-banner">
+        <i className="bi bi-info-circle" aria-hidden="true" />
+        <span className="edit-resume-banner__text" data-testid="resume-held">{HELD_TEXT}</span>
+      </div>
+    );
+  }
   return (
     <>
       <div className="edit-resume-banner" role="status" data-testid="resume-banner">
         <i className="bi bi-clock-history" aria-hidden="true" />
         <span className="edit-resume-banner__text">
           <strong>前回の編集の続き:</strong> <span data-testid="resume-banner-count">{resumeBannerText(leftover.count)}</span>
+          {leftover.localDraftHeld && (
+            <span className="edit-resume-banner__note" data-testid="resume-held">{HELD_TEXT}</span>
+          )}
+          {leftover.localDraftMaybeOthers && (
+            <span className="edit-resume-banner__note" data-testid="resume-maybe-other-tab">
+              (このブラウザの別のタブで編集中の下書きかもしれません。「捨てる」でも、その下書きは消しません)
+            </span>
+          )}
           {!leftover.canDiscard && (
             <span className="edit-resume-banner__note" data-testid="resume-discard-unavailable">
               (どのページ (画面デザイン / 画面項目) で作ったか分からないため、ここでは捨てられません)

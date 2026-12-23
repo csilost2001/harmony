@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mcpBridge } from "../mcp/mcpBridge";
-import { clearDraft } from "../utils/draftStorage";
+import { adoptSharedDraft, clearDraft, clearTabDraft, draftOwner, loadDraft, loadTabDraft, sharedDraftIsMine } from "../utils/draftStorage";
 import { judgeLeftover, liveEditingSessionIds, type LeftoverJudgement, type LeftoverSession } from "../utils/editSessionHints";
 import { showToast } from "../utils/toast";
 import { reportFailure } from "../utils/failureToast";
@@ -31,10 +31,13 @@ export interface UseLeftoverDraftOptions {
   draftKind: string;
   /** ブラウザの下書きの ID (省略時は resourceId。規約は編集セッションの ID と違う) */
   draftId?: string;
+  /**
+   * 下書き (サーバ・このブラウザ) を、原本と同じ形にそろえてから比べる (読み込みのときに足す既定値など)。
+   * 渡さなければ、そのまま比べる。処理フローは、読み込みのときの移行 (`migrateProcessFlow`) を渡す
+   */
+  normalize?: (draft: unknown) => unknown;
   /** 読み込んだ原本 (読めていなければ null)。判断のときに読む */
   getOriginal: () => unknown | null;
-  /** このブラウザの下書き (無ければ null)。判断のときに読む */
-  getLocalDraft: () => unknown | null;
   /** 編集を始める (新しいセッション) */
   startEditing: () => Promise<void>;
   /** 既存のセッションに入り直す (サーバの下書きの中身を読む) */
@@ -74,12 +77,21 @@ export function useLeftoverDraft(opts: UseLeftoverDraftOptions): UseLeftoverDraf
           const res = await mcpBridge.request("editSession.list", { resourceType, resourceId }) as { sessions?: LeftoverSession[] } | null;
           if (cancelled) return;
           const o = optsRef.current;
+          const me = mcpBridge.getSessionId();
+          const sessions = res?.sessions ?? [];
+          // 原本と同じ形にそろえる (そろえられなければ、そのまま比べる: 違うとみなされる側)
+          const norm = (d: unknown): unknown => {
+            if (d == null || !o.normalize) return d;
+            try { return o.normalize(structuredClone(d)); } catch { return d; }
+          };
+          const shared = draftId ? sharedDraftOfOtherTab(draftKind, draftId, me, sessions) : null;
           const judgement = judgeLeftover({
-            sessions: res?.sessions ?? [],
-            mySessionId: mcpBridge.getSessionId(),
+            sessions: sessions.map((x) => (x.payload == null ? x : { ...x, payload: norm(x.payload) })),
+            mySessionId: me,
             origin,
             original: o.getOriginal(),
-            localDraft: o.getLocalDraft(),
+            localDraft: draftId ? norm(loadTabDraft(draftKind, draftId, me)) : null,
+            sharedDraft: shared ? { ...shared, content: norm(shared.content) } : null,
             liveSessionIds: liveEditingSessionIds(),
           });
           if (judgement.kind === "different") { setLeftover(judgement); return; }
@@ -90,8 +102,10 @@ export function useLeftoverDraft(opts: UseLeftoverDraftOptions): UseLeftoverDraf
               if (cancelled) return;
               await discardOne(id).catch((e) => console.warn("[useLeftoverDraft] 中身が同じセッションを閉じられませんでした", e));
             }
-            if (judgement.localDraftSame && !cancelled) {
-              if (draftId) clearDraft(draftKind, draftId);
+            if (judgement.localDraftSame && !cancelled && draftId) {
+              // 中身が原本と同じ下書きを捨てる (閉じた別のタブが書いた共有の欄なら、その欄。ほかはこのタブの下書きだけ)
+              if (judgement.adoptShared) clearDraft(draftKind, draftId);
+              else clearTabDraft(draftKind, draftId, me);
               await o.reset();
             }
           }
@@ -114,14 +128,24 @@ export function useLeftoverDraft(opts: UseLeftoverDraftOptions): UseLeftoverDraf
     const cur = leftover;
     setLeftover(null);
     const o = optsRef.current;
-    if (cur?.resumeSessionId && o.getLocalDraft() == null) { await o.attach(cur.resumeSessionId); return; }
+    if (cur?.continueWith === "server" && cur.resumeSessionId) {
+      // サーバの下書きのセッションに入り直して、その中身で続ける
+      await o.attach(cur.resumeSessionId);
+      // このブラウザの下書き (原本と同じ中身) もあった: 黙って片方を選ばず、知らせる (#1764 の条件)
+      if (cur.otherDraft === "local") {
+        showToast("サーバの下書き (前の編集) で続けます。このブラウザの下書きは原本と同じ中身でした (原本はそのまま残っています)", "info");
+      }
+      return;
+    }
+    // 閉じた別のタブが書いた共有の下書きで続ける: その欄を、このタブが引き継ぐ (編集を始めると読み込む)
+    if (cur?.adoptShared && draftId) adoptSharedDraft(draftKind, draftId, mcpBridge.getSessionId());
     await o.startEditing();
-    // このブラウザの下書きとサーバの下書きが両方あり、中身が違う: 黙って片方を選ばない。使った方と、残した方を知らせる
+    // このブラウザの下書きとサーバの下書きの中身が違う: 黙って片方を選ばない。使った方と、残した方を知らせる
     // (サーバの下書きのセッションは閉じない。#1764 の条件)
-    if (cur?.otherDraftSessionId) {
+    if (cur?.otherDraft === "server") {
       showToast("このブラウザの下書きで続けます。中身の違うサーバの下書き (前の編集) は、消さずに残しています (編集セッションの一覧にあります)", "info");
     }
-  }, [leftover]);
+  }, [leftover, draftKind, draftId]);
 
   const onDiscard = useCallback(async () => {
     const cur = leftover;
@@ -133,7 +157,10 @@ export function useLeftoverDraft(opts: UseLeftoverDraftOptions): UseLeftoverDraf
       reportFailure(e, "編集の破棄");
       return;
     }
-    if (draftId) clearDraft(draftKind, draftId);
+    // 別のタブで編集中の下書きかもしれないときは、このブラウザの下書きを消さない (自分のセッションだけを閉じる #1764 の指摘)
+    if (cur?.keepLocalDraft || !draftId) return;
+    if (cur?.adoptShared) clearDraft(draftKind, draftId); // 閉じた別のタブの続き (利用者が捨てると選んだ)
+    else clearTabDraft(draftKind, draftId, mcpBridge.getSessionId()); // このタブの下書きだけ (別のタブの編集中の欄は消さない)
     await o.reset();
   }, [leftover, draftKind, draftId]);
 
@@ -141,4 +168,25 @@ export function useLeftoverDraft(opts: UseLeftoverDraftOptions): UseLeftoverDraf
 
   // 閲覧中でないとき (編集を始めた など) は帯を出さない
   return { leftover: enabled ? leftover : null, onContinue, onDiscard, dismiss };
+}
+
+/**
+ * 別のタブが書いた共有の下書き (無ければ null) と、書いたタブが今どうしているか (#1764)。
+ * 書いたタブ (参加者) が、この設計の Active なセッションに入っていて、つながっていれば editing (編集中かもしれない)。
+ * つながっているかが一覧に無ければ unknown。入っていない・切れていれば closed (前回の続きとして扱ってよい)
+ */
+export function sharedDraftOfOtherTab(kind: string, id: string, me: string, sessions: ReadonlyArray<LeftoverSession>): { content: unknown; owner: "editing" | "closed" | "unknown" } | null {
+  if (sharedDraftIsMine(kind, id, me)) return null;
+  const content = loadDraft<unknown>(kind, id);
+  if (content == null) return null;
+  const owner = draftOwner(kind, id);
+  let state: "editing" | "closed" | "unknown" = "closed";
+  for (const s of sessions) {
+    if (s.state !== "Active" || !owner) continue;
+    const p = s.participants?.[owner] as { connected?: boolean } | undefined;
+    if (!p) continue;
+    if (p.connected === true) return { content, owner: "editing" };
+    if (p.connected === undefined) state = "unknown";
+  }
+  return { content, owner: state };
 }

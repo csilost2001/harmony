@@ -29,7 +29,6 @@ import { SaveConflictDialog } from "../editing/SaveConflictDialog";
 import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
 import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
 import { endEditingOrConfirm } from "../../utils/endEditing";
-import { loadDraft } from "../../utils/draftStorage";
 import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
 import { generateViewDdl } from "./generateViewDdl";
 import "../../styles/table.css";
@@ -203,7 +202,6 @@ export function ViewEditor() {
     enabled: !!view && !sessionLoading && mode.kind === "readonly",
     draftKind: "view",
     getOriginal: () => baseline,
-    getLocalDraft: () => (viewId ? loadDraft("view", viewId) : null),
     startEditing: actions.startEditing,
     attach,
     reset: handleReset,

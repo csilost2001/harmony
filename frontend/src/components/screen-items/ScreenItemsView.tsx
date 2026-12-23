@@ -101,7 +101,6 @@ import { useRowDragReorder } from "../../hooks/useRowDragReorder";
 import { moveItem, remapIndexSet } from "../../utils/rowReorder";
 import { renameItemInDocument } from "./renameItemInDocument";
 import { useLayoutComponents } from "../../store/layoutComponentStore";
-import { loadDraft } from "../../utils/draftStorage";
 
 type ScreenMeta = { id: string; name: string };
 
@@ -339,7 +338,6 @@ export function ScreenItemsView() {
     enabled: !!file && !sessionLoading && mode.kind === "readonly",
     draftKind: "screen-items",
     getOriginal: () => baseline,
-    getLocalDraft: () => (screenId ? loadDraft("screen-items", screenId) : null),
     startEditing: actions.startEditing,
     attach,
     reset: handleReset,

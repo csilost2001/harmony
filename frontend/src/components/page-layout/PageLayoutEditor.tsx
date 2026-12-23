@@ -41,7 +41,6 @@ import { SaveConflictDialog } from "../editing/SaveConflictDialog";
 import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
 import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
 import { endEditingOrConfirm } from "../../utils/endEditing";
-import { loadDraft } from "../../utils/draftStorage";
 import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
 import { MaturityBadge } from "../process-flow/MaturityBadge";
 import { loadProject } from "../../store/flowStore";
@@ -239,7 +238,6 @@ export function PageLayoutEditor() {
     enabled: !!pl && !sessionLoading && mode.kind === "readonly",
     draftKind: "page-layout",
     getOriginal: () => baseline,
-    getLocalDraft: () => (pageLayoutId ? loadDraft("page-layout", pageLayoutId) : null),
     startEditing: actions.startEditing,
     attach,
     reset: handleReset,

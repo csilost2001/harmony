@@ -235,3 +235,16 @@ describe("保存の応答が届かなかったとき (#1764 の 6)", () => {
     expect(await fs.readFile(dataFile(k), "utf-8")).toContain("自分の変更");
   });
 });
+
+describe("一覧の参加者に、今つながっているかを添える (#1764 の指摘: 別のタブの編集中の下書き)", () => {
+  it("つながっている参加者は connected: true、切れた参加者は false", async () => {
+    const k = KINDS[0];
+    await k.write(tmpDir, "元の内容");
+    await startEditing(k, TAB_A, "タブ A");
+    await startEditing(k, TAB_B, "タブ B");
+    workspaceContextManager.disconnect(TAB_B);
+    const { sessions } = service.list(TAB_A, { resourceType: k.type, resourceId: k.id }) as { sessions: Array<{ participants: Record<string, { connected?: boolean }> }> };
+    const flags = sessions.flatMap((s) => Object.entries(s.participants).map(([id, p]) => [id, p.connected]));
+    expect(flags).toEqual(expect.arrayContaining([[TAB_A, true], [TAB_B, false]]));
+  });
+});

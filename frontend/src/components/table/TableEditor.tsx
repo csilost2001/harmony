@@ -58,7 +58,6 @@ import { SaveConflictDialog } from "../editing/SaveConflictDialog";
 import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
 import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
 import { endEditingOrConfirm } from "../../utils/endEditing";
-import { loadDraft } from "../../utils/draftStorage";
 import { EditSessionDropdown } from "../editing/EditSessionDropdown";
 import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
 import "../../styles/table.css";
@@ -238,7 +237,6 @@ export function TableEditor() {
     enabled: !!table && !sessionLoading && mode.kind === "readonly",
     draftKind: "table",
     getOriginal: () => baseline,
-    getLocalDraft: () => (tableId ? loadDraft("table", tableId) : null),
     startEditing: actions.startEditing,
     attach,
     reset: handleReset,
