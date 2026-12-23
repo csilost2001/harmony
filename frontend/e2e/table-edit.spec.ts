@@ -602,11 +602,9 @@ test.describe("テーブル編集 — column CRUD / 型変更 / PK / FK / index"
         break;
       }
     }
-    const persistedNames = await page
-      .locator(".columns-data-list .data-list-row code.col-name-code")
-      .allTextContents();
     // 列追加伝搬の前提として、saveAndWait 後に orders に新列が永続化されていること
-    expect(persistedNames).toContain("audit_marker");
+    // (画面の枠が出た直後は、まだ列の行が描かれていないことがあるので、出るまで待つ)
+    await expect(page.locator(".columns-data-list .data-list-row code.col-name-code").filter({ hasText: /^audit_marker$/ })).toHaveCount(1, { timeout: 10000 });
 
     // ── 3) view-definition 「注文一覧」編集画面へ遷移 ───────────────────────
     await ws.gotoActive(page, `/view-definition/edit/${VIEW_DEFINITION_ID}`);
