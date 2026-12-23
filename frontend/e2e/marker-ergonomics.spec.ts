@@ -76,14 +76,15 @@ async function setupEditor(page: Page) {
   await page.getByTestId("edit-mode-start").click();
   await expect(page.getByTestId("edit-mode-save")).toBeVisible();
 }
-async function setupDashboard(page: Page, fixture: OpenedWorkspace) {
+/** folded: マーカーが 0 件なら、パネルは 1 行にたたまれる (#1763)。たたまれた 1 行が出るのを待つ */
+async function setupDashboard(page: Page, fixture: OpenedWorkspace, folded = false) {
   await page.addInitScript(() => {
     const tabs = [{ id: "dashboard", type: "dashboard", pinned: true }];
     localStorage.setItem("harmony-open-tabs", JSON.stringify(tabs));
     localStorage.setItem("harmony-active-tab", "dashboard");
   });
   await fixture.gotoActive(page, "/");
-  await expect(page.locator(".markers-summary-panel").first()).toBeVisible({ timeout: 10000 });
+  await expect(folded ? page.getByTestId("panel-collapsed-markers-summary") : page.locator(".markers-summary-panel").first()).toBeVisible({ timeout: 10000 });
 }
 
 test.describe("marker-ergonomics (#261)", { tag: ["@regression"] }, () => {
@@ -164,7 +165,12 @@ test.describe("marker-ergonomics (#261)", { tag: ["@regression"] }, () => {
     });
 
     test("marker 0 件の AG は表示なし、未解決 0 件メッセージ表示", async ({ page }) => {
-      await setupDashboard(page, wsResolved);
+      await setupDashboard(page, wsResolved, true);
+      const line = page.getByTestId("panel-collapsed-markers-summary");
+      await expect(line).toContainText("未解決のマーカーは、ありません");
+      // 押すと広がり、中の文も 0 件と出る
+      await line.click();
+      await expect(page.locator(".markers-summary-panel")).toBeVisible();
       await expect(page.locator(".markers-summary-panel")).toContainText("未解決のマーカーはありません");
     });
   });
