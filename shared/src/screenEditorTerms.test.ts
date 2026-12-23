@@ -102,7 +102,7 @@ describe("欄のキーから飛び先を引く (2.7.3)", () => {
     ["events.click.effects", "behavior", "effects"],
     ["props.screenRef", "behavior", "screenRef", { owner: "node" }], ["props.params.id", "behavior", "screenRef", { owner: "node" }],
     ["props.hideOn", "look", "look", { owner: "node" }], ["node.props.title", "look", "look", { owner: "node" }], ["props.label", "look", "buttonText", { owner: "node" }],
-    ["itemRef", "data", "itemRef", { owner: "node" }], ["node.id", "look", "nodeId", { owner: "node" }],
+    ["itemRef", "data", "itemRef", { owner: "node" }], ["node.id", "look", "nodeId", { owner: "node" }], ["id", "look", "itemId"], ["items[2].id", "look", "itemId"],
     ["refKey", "data", "otherFields", { readOnly: true }], ["defaultValue", "data", "otherFields", { readOnly: true }], ["formula", "data", "otherFields", { readOnly: true }],
     ["items[3].maxLength", "data", "maxLength"],
     ["handlerFlowId", "check", undefined], ["", "check", undefined], ["somethingElse", "check", undefined],

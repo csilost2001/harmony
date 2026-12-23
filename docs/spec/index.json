@@ -68,7 +68,7 @@
     {
       "file": "docs/spec/design-check.md",
       "title": "点検の設定 (`design-check.json`)",
-      "description": "点検の設定 design-check.json (要確認の抑制・独自の検査ルール)",
+      "description": "点検の設定 design-check.json (要確認の抑制・独自の検査ルール・指摘の文と位置・要確認の飛び先)",
       "status": "current",
       "category": "design"
     },

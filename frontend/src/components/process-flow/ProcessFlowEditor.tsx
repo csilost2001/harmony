@@ -114,6 +114,8 @@ import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
 import { migrateProcessFlow } from "../../utils/actionMigration";
 import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
 import { markLiveEditing, releaseLiveEditing } from "../../utils/editSessionHints";
+import { useJumpSelect } from "../../hooks/useJumpSelect";
+import { selectFlowStepForJump } from "../../utils/issueJump";
 
 export function ProcessFlowEditor() {
   const { processFlowId } = useParams<{ processFlowId: string }>();
@@ -270,6 +272,8 @@ export function ProcessFlowEditor() {
 
   // #1258 workspace 参照情報 (componentRef / modelRef 補完用)
   const workspace = useWorkspaceReferences();
+  // 要確認の「直す」: アクションを切り替え、工程を選ぶ (今の表示のまま。#1767)
+  useJumpSelect(["step", "action"], processFlowId ? `/process-flow/edit/${processFlowId}` : undefined, (l) => selectFlowStepForJump(l, group, { action: setActiveActionId, steps: setSelectedIds }));
 
   // ProcessFlowEditor の live 状態を mcpBridge に公開 (#361 browser-first)
   const groupRef = useRef<ProcessFlow | null>(null);

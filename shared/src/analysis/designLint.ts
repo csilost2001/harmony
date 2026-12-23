@@ -145,7 +145,9 @@ function duplicates<T>(items: readonly T[], keyOf: (x: T) => string | undefined)
 function tableIssues(t: DocTable, tableById: Map<string, DocTable>, out: DocIssue[]): void {
   const sec = `テーブル ${t.name ?? t.id}`;
   const ref = { kind: "table" as const, id: t.id };
-  const push = (severity: DocIssue["severity"], message: string): void => { out.push({ severity, section: sec, message, ref }); };
+  // 位置: 列の指摘は列の ID と欄 (要確認の「直す」で列を選ぶ。#1767)
+  const push = (severity: DocIssue["severity"], message: string, location?: DocIssue["location"]): void => { out.push({ severity, section: sec, message, ref, ...(location ? { location } : {}) }); };
+  const colLoc = (c: { id?: string }, field: string): DocIssue["location"] => (c.id ? { field, ids: { columnId: c.id } } : { field });
   const cols = t.columns ?? [];
   const colOf = (tbl: DocTable, id: string) => (tbl.columns ?? []).find((c) => c.id === id || c.physicalName === id);
   const label = (tbl: DocTable, id: string): string => colOf(tbl, id)?.physicalName ?? id;
@@ -154,10 +156,10 @@ function tableIssues(t: DocTable, tableById: Map<string, DocTable>, out: DocIssu
     if (!decimalLike(String(c.dataType ?? ""))) continue;
     const dt = String(c.dataType).toUpperCase();
     // null も「書いていない」として扱う (DDL は ?? で既定にする)
-    if (c.length == null) push("warning", `カラム「${c.physicalName}」の ${dt} に桁数がありません。DDL では DECIMAL(10, 2) になり、小数 3 桁以上の値 (率など) は丸まります。length (全体の桁数) と scale (小数の桁数) を書いてください`);
-    else if (c.scale == null) push("warning", `カラム「${c.physicalName}」の ${dt} に小数の桁数 (scale) がありません。DDL では DECIMAL(${c.length}, 2) になり、小数 3 桁以上の値 (率など) は丸まります。scale を書いてください (整数なら 0)`);
+    if (c.length == null) push("warning", `カラム「${c.physicalName}」の ${dt} に桁数がありません。DDL では DECIMAL(10, 2) になり、小数 3 桁以上の値 (率など) は丸まります。length (全体の桁数) と scale (小数の桁数) を書いてください`, colLoc(c, "length"));
+    else if (c.scale == null) push("warning", `カラム「${c.physicalName}」の ${dt} に小数の桁数 (scale) がありません。DDL では DECIMAL(${c.length}, 2) になり、小数 3 桁以上の値 (率など) は丸まります。scale を書いてください (整数なら 0)`, colLoc(c, "scale"));
   }
-  for (const [name, same] of duplicates(cols, (c) => c.physicalName?.toLowerCase())) push("warning", `カラムの物理名「${name}」が ${same.length} 回使われています (${sameCase(same.map((c) => c.physicalName)) ? "CREATE TABLE が失敗します" : "大文字・小文字だけが違います。DB によっては同じ名前として扱われ、CREATE TABLE が失敗します"})`);
+  for (const [name, same] of duplicates(cols, (c) => c.physicalName?.toLowerCase())) push("warning", `カラムの物理名「${name}」が ${same.length} 回使われています (${sameCase(same.map((c) => c.physicalName)) ? "CREATE TABLE が失敗します" : "大文字・小文字だけが違います。DB によっては同じ名前として扱われ、CREATE TABLE が失敗します"})`, colLoc(same[same.length - 1], "physicalName"));
 
   // 外部キーの型
   for (const c of t.constraints ?? []) {

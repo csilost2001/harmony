@@ -184,6 +184,12 @@ export interface DocIssue {
   key?: string;
 }
 
+/** 業務フローの指摘の種類 → 直す欄 (要確認の「直す」で右の設定の欄に印を付ける。#1767) */
+const BUSINESS_FLOW_ISSUE_FIELD: Partial<Record<string, string>> = {
+  "duplicate-id": "id", "unknown-lane": "lane", "dangling-next": "next", "dead-end": "next", "end-with-next": "next",
+  "decision-branches": "next", "decision-unlabeled": "next", "unknown-screen": "screenRef", "unknown-flow": "processFlowRef", "unknown-role": "roleRef",
+};
+
 const isPlainObject = (v: unknown): boolean => !!v && typeof v === "object" && !Array.isArray(v);
 
 // ── 小道具 ───────────────────────────────────────────────────────────────
@@ -759,7 +765,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
     for (const bf of bflows) {
       const found = validateBusinessFlow(bf, refs);
       // 人向けの文は工程・レーンの名前で、機械向けの文 (抑制の印) は前の版のまま。工程・レーンの ID は位置に (#1785)
-      for (const x of found.filter((y) => y.severity !== "info")) issues.push({ severity: x.severity, section: `業務フロー ${bf.name}`, message: stripFieldPaths(x.human ?? x.message), detail: x.message, location: { ids: { ...(x.stepId ? { stepId: x.stepId } : {}), ...(x.laneId ? { laneId: x.laneId } : {}) } }, ref: { kind: "businessFlow", id: bf.id } });
+      for (const x of found.filter((y) => y.severity !== "info")) issues.push({ severity: x.severity, section: `業務フロー ${bf.name}`, message: stripFieldPaths(x.human ?? x.message), detail: x.message, location: { ...(BUSINESS_FLOW_ISSUE_FIELD[x.code] ? { field: BUSINESS_FLOW_ISSUE_FIELD[x.code] } : {}), ids: { ...(x.stepId ? { stepId: x.stepId } : {}), ...(x.laneId ? { laneId: x.laneId } : {}) } }, ref: { kind: "businessFlow", id: bf.id } });
       const laneName = new Map(bf.lanes.map((l) => [l.id, l.name]));
       const stepName = new Map(bf.steps.map((st) => [st.id, st.name]));
       const flowLabel = (id: string) => `<a href="#${anchor("flow", id)}">${esc(input.flows.find((f) => f.meta.id === id)?.meta.name ?? id)}</a>`;

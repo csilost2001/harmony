@@ -70,6 +70,7 @@ import { firstChildId, neighborId, parentId } from "./layoutKeyboard";
 import { showToast } from "../../utils/toast";
 import { HelpHint } from "../help/HelpHint";
 import { LoadingBlock } from "../common/LoadingBlock";
+import { useJumpSelect } from "../../hooks/useJumpSelect";
 
 const VIEWPORTS: Array<{ key: string; label: string; icon: string; width: number }> = [
   { key: "pc", label: "PC", icon: "bi-display", width: 1200 },
@@ -211,6 +212,8 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
   const nodes = useMemo(() => layout?.nodes ?? [], [layout]);
   const docItems = doc?.items;
   const items = useMemo(() => docItems ?? [], [docItems]);
+  // 要確認の「直す」: 部品を選ぶ (表示だけ。常に置いておくタブのうち、見えているものだけ。#1767)
+  useJumpSelect("node", isActive && screenId ? `/screen/design/${screenId}` : undefined, (l) => { if (!findNode(nodes, l.id)) return false; setSelectedId(l.id); });
   // 削除・取り消しで消えた部品の選択は自動的に外れる
   const liveSelection = useMemo(() => selection.filter((id) => !!findNode(nodes, id)), [selection, nodes]);
   const selectedId = liveSelection.length ? liveSelection[liveSelection.length - 1] : null;

@@ -3,8 +3,12 @@
  * 抑制は design-check.json に残り、抑制中・期限切れ・該当がなくなったものを、ここで見直せる。
  */
 import { useMemo, useState } from "react";
-import { buildDesignDocument, issueCounts, issueKey, localDate, matchesSeverityFilter, skippedIssues, stripFieldPaths, type DocIssue, type DesignDocInput, type IssueSeverityFilter, type IssueSuppression } from "@harmony/shared";
+import { useNavigate } from "react-router-dom";
+import { buildDesignDocument, issueCounts, issueFixPlace, issueJump, issueKey, localDate, matchesSeverityFilter, skippedIssues, stripFieldPaths, type DocIssue, type DesignDocInput, type IssueJumpContext, type IssueSeverityFilter, type IssueSuppression } from "@harmony/shared";
 import { mcpBridge } from "../../../mcp/mcpBridge";
+import { useWorkspacePath } from "../../../hooks/useWorkspacePath";
+import { deepLinkHash } from "../../../utils/deepLink";
+import { jumpLink, setPendingJump } from "../../../utils/issueJump";
 import { reportFailure } from "../../../utils/failureToast";
 import { showToast } from "../../../utils/toast";
 import { getUserName } from "../../../utils/userIdentity";
@@ -16,6 +20,28 @@ const today = () => localDate();
 
 function IssueCell({ issue }: { issue: Pick<DocIssue, "section" | "ref"> }) {
   return issue.ref ? <EntityLink kind={issue.ref.kind} id={issue.ref.id}>{issue.section}</EntityLink> : <>{issue.section}</>;
+}
+
+/**
+ * 「直す」: 指摘の位置から引いた飛び先 (shared の issueJump) を開き、直す項目・列・工程を選び、欄に印を付ける (#1767)。
+ * 開くだけで、編集は始めない。開く画面の無い指摘 (ワークスペース全体の指摘) には、ボタンの代わりに、どこで直すか (ファイル・設定の名前) を短く出す
+ */
+function FixButton({ issue, ctx }: { issue: DocIssue; ctx: IssueJumpContext }) {
+  const navigate = useNavigate();
+  const { wsPath } = useWorkspacePath();
+  const j = useMemo(() => issueJump(issue, ctx), [issue, ctx]);
+  if (!j) return <span className="an-hint" data-testid="an-issue-fix-place">直す所: {issueFixPlace(issue, ctx)}</span>;
+  const title = j.reach === "field"
+    ? `${j.designLabel}を開いて、直す欄に印を付けます${j.fieldLabel ? ` (${j.fieldLabel})` : ""}`
+    : `${j.designLabel}を開きます。${j.note ?? ""}`;
+  const go = () => {
+    const link = jumpLink(j);
+    if (!link) { navigate(wsPath(j.path)); return; }
+    // 理由 (欄まで届かないとき) を添えて先に置き、それから開く。欄まで届かない飛び先には欄を付けない。欄に印を付けられたときは知らせない
+    setPendingJump(link, j.note);
+    navigate(`${wsPath(j.path)}${deepLinkHash(link)}`);
+  };
+  return <button type="button" className="an-btn" onClick={go} title={title} data-testid="an-issue-fix" data-reach={j.reach}><i className="bi bi-crosshair" /> 直す</button>;
 }
 
 /**
@@ -32,6 +58,8 @@ export function IssuesTab({ input, skipped, reload, initialSeverity }: { input: 
   const [expiresOn, setExpiresOn] = useState("");
   const [busy, setBusy] = useState(false);
   const status = doc.suppression;
+  // 「直す」の飛び先を決めるときに見る設計 (画面項目の入出力)
+  const jumpCtx = useMemo<IssueJumpContext>(() => ({ screens: input.screens }), [input.screens]);
 
   const shown = useMemo(() => all.filter((i) => matchesSeverityFilter(i, sev) && (!q || `${i.section} ${i.message}`.includes(q))), [all, sev, q]);
   const counts = issueCounts(all);
@@ -86,8 +114,11 @@ export function IssuesTab({ input, skipped, reload, initialSeverity }: { input: 
                 </form>
               )}
             </div>,
-            // 読めなかったファイル (印の無い行) は、設計の指摘ではないので抑制しない
-            editing === key || !i.key ? "" : <button key="b" type="button" className="an-btn" onClick={() => { setEditing(key); setReason(""); setExpiresOn(""); }} data-testid="an-suppress-open">抑制…</button>,
+            <span key="b" className="an-row">
+              <FixButton issue={i} ctx={jumpCtx} />
+              {/* 読めなかったファイル (印の無い行) は、設計の指摘ではないので抑制しない */}
+              {editing === key || !i.key ? null : <button type="button" className="an-btn" onClick={() => { setEditing(key); setReason(""); setExpiresOn(""); }} data-testid="an-suppress-open">抑制…</button>}
+            </span>,
           ];
         })} />
       </Section>

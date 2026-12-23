@@ -82,6 +82,7 @@ import { HelpHint } from "../help/HelpHint";
 import { isInsideModal } from "../../utils/modalScope";
 import { asciiFieldProps } from "../../utils/fieldNormalize";
 import { LoadingBlock } from "../common/LoadingBlock";
+import { useJumpSelect } from "../../hooks/useJumpSelect";
 
 type TabId = "columns" | "constraints" | "indexes" | "triggers" | "comment" | "markers";
 
@@ -110,6 +111,8 @@ export function TableEditor() {
   const [renameUndoToast, setRenameUndoToast] = useRenameEntityUndoToast("table", tableId, wsId);
 
   const handleNotFound = useCallback(() => navigate(wsPath("/table/list"), { replace: true }), [navigate, wsPath]);
+  // 要確認の「直す」: 列・制約のタブを開く (選ぶのは各タブ。#1767)
+  useJumpSelect(["column", "constraint"], tableId ? `/table/edit/${tableId}` : undefined, (l) => setTab(l.kind === "constraint" ? "constraints" : "columns"));
 
   const sessionId = mcpBridge.getSessionId();
 
@@ -657,6 +660,8 @@ export function ColumnsTab({
 
   const sort = useListSort(table.columns, sortAccessor);
   const selection = useListSelection(sort.sorted, (c) => c.id);
+  // 要確認の「直す」: 列を選び、詳細を開く (表示だけ。#1767)
+  useJumpSelect("column", `/table/edit/${table.id}`, (l) => { if (!table.columns.some((c) => c.id === l.id)) return false; selection.setSelectedIds(new Set([l.id])); setActiveColId(l.id); });
   // 別のテーブルへも運べる共有のクリップボード (カラムの種類ごと)
   const [showBulk, setShowBulk] = useState(false);
   // 「表で編集」(セルを選んでその場で編集) と「一覧で編集」(行を選んで、パネルで編集。コピー・並べ替え・一括変更ができる) の切り替え

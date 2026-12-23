@@ -7,6 +7,7 @@ export * from "./refKinds.generated.js";
 export * from "./issueHints.js";
 export * from "./issueText.js";
 export * from "./issueSummary.js";
+export * from "./issueJump.js";
 export * from "./settings.js";
 export * from "./suppress.js";
 export * from "./graph.js";
