@@ -6,9 +6,14 @@ export interface ResumeOrDiscardDialogProps {
   onResume: () => void;
   onDiscard: () => void;
   onCancel: () => void;
+  /**
+   * false のとき「破棄して本体を読み込む」を出さない (#1762)。どのページで作ったか分からない下書きは、
+   * もう片方のページ (画面デザイン / 画面項目) の編集かもしれないので、ここでは捨てず、「続ける」だけを出す
+   */
+  canDiscard?: boolean;
 }
 
-export function ResumeOrDiscardDialog({ onResume, onDiscard, onCancel }: ResumeOrDiscardDialogProps) {
+export function ResumeOrDiscardDialog({ onResume, onDiscard, onCancel, canDiscard = true }: ResumeOrDiscardDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   // 開いたら、ダイアログ自身にフォーカスする (フォーカスの閉じ込めより先に宣言する: すでに中にあれば、動かさない)
@@ -45,6 +50,11 @@ export function ResumeOrDiscardDialog({ onResume, onDiscard, onCancel }: ResumeO
         </div>
         <div className="edit-mode-modal-body">
           <p>保存していない編集の下書きが残っています。続きを編集しますか？</p>
+          {!canDiscard && (
+            <p className="edit-mode-modal-note" data-testid="resume-discard-unavailable">
+              この下書きは、どのページ (画面デザイン / 画面項目) で作ったものか分からないため、ここでは破棄できません。
+            </p>
+          )}
           <div className="edit-mode-modal-footer">
             <button
               type="button"
@@ -54,14 +64,16 @@ export function ResumeOrDiscardDialog({ onResume, onDiscard, onCancel }: ResumeO
             >
               キャンセル
             </button>
-            <button
-              type="button"
-              className="btn btn-outline-danger btn-sm"
-              onClick={onDiscard}
-              data-testid="resume-discard"
-            >
-              破棄して本体を読み込む
-            </button>
+            {canDiscard && (
+              <button
+                type="button"
+                className="btn btn-outline-danger btn-sm"
+                onClick={onDiscard}
+                data-testid="resume-discard"
+              >
+                破棄して本体を読み込む
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-primary btn-sm"

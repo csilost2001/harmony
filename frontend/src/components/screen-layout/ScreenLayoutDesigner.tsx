@@ -63,7 +63,7 @@ import { firstChildId, neighborId, parentId } from "./layoutKeyboard";
 import { showToast } from "../../utils/toast";
 import { HelpHint } from "../help/HelpHint";
 import { LoadingBlock } from "../common/LoadingBlock";
-import { hasUnsavedOwnSession } from "../../utils/editSessionHints";
+import { resumeChoice } from "../../utils/editSessionHints";
 import { hasDraft } from "../../utils/draftStorage";
 
 const VIEWPORTS: Array<{ key: string; label: string; icon: string; width: number }> = [
@@ -111,6 +111,8 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
     resourceId: screenId,
     sessionId,
     editSessionId: initialEditSessionId,
+    // 画面項目と同じ資源の、別の編集。続きの判断と破棄は、このページで作ったセッションだけ (#1762)
+    origin: "screen-layout",
   });
 
   const {
@@ -310,6 +312,8 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
   const [showDiscard, setShowDiscard] = useState(false);
   const [showForceRelease, setShowForceRelease] = useState(false);
   const [showResume, setShowResume] = useState(false);
+  /** 窓の「破棄」を出してよいか (どのページで作ったか分からない下書きだけのときは「続ける」だけ #1762) */
+  const [resumeCanDiscard, setResumeCanDiscard] = useState(true);
 
   const handleSave = useCallback(async () => {
     if (!editable || isSaving) return;
@@ -335,7 +339,9 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
       if (cancelled) return;
       const mine = mcpBridge.getSessionId();
       // 続きの確認は、自分のセッションに保存していない変更が残っているとき (サーバへ届いていない編集は、このブラウザの下書きで見る)。保存したまま残っている別のページ (項目定義) のセッションは、続きではない (ISSUE #1528)
-      if (hasUnsavedOwnSession(res?.sessions ?? [], mine) || hasDraft("screen-layout", screenId)) setShowResume(true);
+      const draft = hasDraft("screen-layout", screenId);
+      const choice = resumeChoice(res?.sessions ?? [], mine, "screen-layout");
+      if (choice.show || draft) { setResumeCanDiscard(choice.canDiscard || draft); setShowResume(true); }
     })().catch((err) => reportFailure(err, "編集セッションの確認"));
     return () => { cancelled = true; };
   }, [sessionLoading, mode.kind, screenId]);
@@ -527,7 +533,7 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
       />
       {mode.kind === "force-released-pending" && <ForcedOutChoiceDialog previousDraftExists={mode.previousDraftExists} onChoice={(c) => actions.handleForcedOut(c)} />}
       {mode.kind === "after-force-unlock" && <AfterForceUnlockChoiceDialog previousOwner={mode.previousOwner} onChoice={(c) => actions.handleAfterForceUnlock(c)} />}
-      {showResume && <ResumeOrDiscardDialog onResume={async () => { setShowResume(false); await actions.startEditing(); }} onDiscard={async () => { setShowResume(false); await actions.discard(); await reload(); }} onCancel={() => setShowResume(false)} />}
+      {showResume && <ResumeOrDiscardDialog onResume={async () => { setShowResume(false); await actions.startEditing(); }} onDiscard={async () => { setShowResume(false); await actions.discard(); await reload(); }} onCancel={() => setShowResume(false)} canDiscard={resumeCanDiscard} />}
       {showDiscard && <DiscardConfirmDialog onConfirm={async () => { setShowDiscard(false); await actions.discard(); await reload(); }} onCancel={() => setShowDiscard(false)} />}
       {showForceRelease && lockedByOther && <ForceReleaseConfirmDialog ownerSessionId={lockedByOther.ownerSessionId} onConfirm={async () => { setShowForceRelease(false); await actions.forceReleaseOther(); }} onCancel={() => setShowForceRelease(false)} />}
       {saveConflict && <SaveConflictDialog conflict={saveConflict} onOverwrite={onSaveConflictOverwrite} onCancel={onSaveConflictCancel} />}

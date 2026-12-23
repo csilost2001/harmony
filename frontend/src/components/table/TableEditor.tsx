@@ -79,6 +79,7 @@ import { HelpHint } from "../help/HelpHint";
 import { isInsideModal } from "../../utils/modalScope";
 import { asciiFieldProps } from "../../utils/fieldNormalize";
 import { LoadingBlock } from "../common/LoadingBlock";
+import { ownEditSessions } from "../../utils/editSessionHints";
 
 type TabId = "columns" | "constraints" | "indexes" | "triggers" | "comment" | "markers";
 
@@ -250,9 +251,8 @@ export function TableEditor() {
           // #980-A: 自分が participant として参加していた Active session のみ対象。
           // 他人の Active session で自分が unparticipated の場合は ResumeOrDiscardDialog を出さない。
           const mySessionId = mcpBridge.getSessionId();
-          const hasMyActiveSession = (res?.sessions ?? []).some((s) =>
-            s.state === "Active" && !!s.participants?.[mySessionId],
-          );
+          // 「前回の編集の続き」になる自分のセッション (見ているだけのものは除く。破棄と同じ判断 #1762)
+          const hasMyActiveSession = ownEditSessions(res?.sessions ?? [], mySessionId).length > 0;
           if (hasMyActiveSession) setShowResumeDialog(true);
           return;
         } catch (err) {

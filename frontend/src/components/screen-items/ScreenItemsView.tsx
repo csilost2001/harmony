@@ -97,7 +97,7 @@ import { HelpHint } from "../help/HelpHint";
 import { GridFillHandle } from "../common/GridFillHandle";
 import { useRowDragReorder } from "../../hooks/useRowDragReorder";
 import { moveItem, remapIndexSet } from "../../utils/rowReorder";
-import { hasUnsavedOwnSession } from "../../utils/editSessionHints";
+import { resumeChoice } from "../../utils/editSessionHints";
 import { hasDraft } from "../../utils/draftStorage";
 
 type ScreenMeta = { id: string; name: string };
@@ -126,6 +126,7 @@ export function ScreenItemsView() {
   const [showForceReleaseDialog, setShowForceReleaseDialog] = useState(false);
   const afterUpdate = useAfterUpdate();
   const [showResumeDialog, setShowResumeDialog] = useState(false);
+  const [resumeCanDiscard, setResumeCanDiscard] = useState(true);
 
   // #1330: ScreenItemsView 起点の Screen rename refactor。完了後は Items 画面に留まる。
   const [showRenameDialog, setShowRenameDialog] = useState(false);
@@ -203,6 +204,8 @@ export function ScreenItemsView() {
     resourceId: screenId ?? "",
     sessionId,
     editSessionId: initialScreenItemsSessionId,
+    // 画面デザインと同じ資源の、別の編集。続きの判断と破棄は、このページで作ったセッションだけ (#1762)
+    origin: "screen-items",
   });
 
   const {
@@ -327,8 +330,10 @@ export function ScreenItemsView() {
       // #980-A: 自分が participant として参加していた Active session のみ対象。
       const mySessionId = mcpBridge.getSessionId();
       // 保存していない変更が残っているとき (サーバへ届いていない編集は、このブラウザの下書きで見る)。保存したまま残っている別のページ (画面デザイン) のセッションは、続きではない (ISSUE #1528)
-      const hasMyActiveSession = hasUnsavedOwnSession(res?.sessions ?? [], mySessionId) || hasDraft("screen-items", screenId);
-      if (hasMyActiveSession) setShowResumeDialog(true);
+      const draft = hasDraft("screen-items", screenId);
+      const choice = resumeChoice(res?.sessions ?? [], mySessionId, "screen-items");
+      // どのページで作ったか分からない下書きだけのときは「続ける」だけ (ここでは捨てない #1762)
+      if (choice.show || draft) { setResumeCanDiscard(choice.canDiscard || draft); setShowResumeDialog(true); }
     })().catch((err) => reportFailure(err, "編集セッションの確認"));
     return () => { cancelled = true; };
   }, [sessionLoading, mode.kind, screenId]);
@@ -962,6 +967,7 @@ export function ScreenItemsView() {
           onResume={handleResumeContinue}
           onDiscard={handleResumeDiscard}
           onCancel={() => setShowResumeDialog(false)}
+          canDiscard={resumeCanDiscard}
         />
       )}
 

@@ -22,6 +22,7 @@ import { markEditSessionEnded, unmarkEditSessionEnded } from "../utils/draftUpda
 import type { DraftResourceType } from "../types/draft";
 import { reportFailure } from "../utils/failureToast";
 import { requestApplyVersionWhenReady } from "../utils/applyVersionBus";
+import { ownEditSessions, rememberEditSessionOrigin } from "../utils/editSessionHints";
 
 // ── 新 API 型定義 (spec §15.2) ─────────────────────────────────────────────────
 
@@ -40,6 +41,12 @@ export interface UseEditSessionOptions {
    * @deprecated Phase 6 以降不要。将来削除予定。
    */
   sessionId?: string;
+  /**
+   * 同じ資源を 2 つのページで別々に編集するとき (画面デザインと画面項目) の、このページの名前 (#1762)。
+   * 渡すと、このページで作ったセッションだけを「前回の編集の続き」とし、窓の「破棄して本体を読み込む」でも
+   * それだけを捨てる (もう片方のページの、保存していない変更を、知らせなしに消さない)。
+   */
+  origin?: string;
 }
 
 /**
@@ -217,7 +224,7 @@ async function discardOne(editSessionId: string): Promise<void> {
 }
 
 export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResult {
-  const { resourceType, resourceId, editSessionId: initialEditSessionId } = opts;
+  const { resourceType, resourceId, editSessionId: initialEditSessionId, origin } = opts;
 
   const [editSession, setEditSession] = useState<EditSessionData | null>(null);
   const [myRole, setMyRole] = useState<"Edit" | "View" | null>(null);
@@ -236,6 +243,11 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
   useEffect(() => {
     editSessionRef.current = editSession;
   }, [editSession]);
+  /** 自分の役割 (破棄で、見ているだけのセッションを捨てないために見る #1762) */
+  const myRoleRef = useRef<"Edit" | "View" | null>(null);
+  useEffect(() => {
+    myRoleRef.current = myRole;
+  }, [myRole]);
 
   // ── パーティシパント一覧を editSession から導出 ────────────────────────────
   const participants: ParticipantInfo[] = editSession
@@ -379,6 +391,7 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
         displayLabel: getUserName() || undefined,
       }) as { editSession: EditSessionData };
       const es = result.editSession;
+      if (origin !== undefined) rememberEditSessionOrigin(es.id, origin);
       setEditSession(es);
       setMyRole("Edit");
       // 新規作成時は payload は null (まだ編集していない)
@@ -389,7 +402,7 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
     } finally {
       setLoading(false);
     }
-  }, [resourceType, resourceId]);
+  }, [resourceType, resourceId, origin]);
 
   // ── attach ──────────────────────────────────────────────────────────────────
 
@@ -630,23 +643,28 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
     const es = editSessionRef.current;
     setLoading(true);
     try {
-      // 1) この画面が覚えている、編集中のセッションを破棄する
-      if (es && es.state === "Active") {
+      // 1) この画面が覚えている、自分が編集者のセッションを破棄する。見ているだけ (View) で入っているセッションは
+      //    ほかの人の編集なので、捨てない (2 へ進み、自分のセッションだけを探す)
+      if (es && es.state === "Active" && myRoleRef.current === "Edit") {
         await discardOne(es.id);
         setEditSession((prev) => prev ? { ...prev, state: "Discarded" } : null);
         setMyRole(null);
         return;
       }
-      // 2) 覚えていない (読み込み直した・前のセッションはもう終わった) ときは、「前回の編集の続き」の窓と同じく、
-      //    サーバの一覧から、自分が参加している Active なセッションを探して破棄する (#1762)。
+      // 2) 覚えていない (読み込み直した・前のセッションはもう終わった) ときは、「前回の編集の続き」の窓と同じ判断
+      //    (ownEditSessions) で、サーバの一覧から自分のセッションを探して破棄する (#1762)。
+      //    見ているだけ (View) で入っているセッション (ほかの人の編集) と、もう片方のページで作ったセッションは捨てない。
       //    以前は、覚えているセッションが無いと何も送らず (窓は閉じるが、下書きは残り、開き直すとまた出た)、
       //    終わったセッションを覚えていると、それを破棄しようとして「Active 状態ではありません」で断られていた
       const res = await mcpBridge.request("editSession.list", { resourceType, resourceId }) as { sessions?: EditSessionData[] } | null;
       const me = mcpBridge.getSessionId();
-      const mine = (res?.sessions ?? []).filter((s) => s.state === "Active" && !!s.participants?.[me]);
+      const mine = ownEditSessions(res?.sessions ?? [], me, origin);
       for (const s of mine) await discardOne(s.id);
-      if (es) setEditSession((prev) => prev ? { ...prev, state: "Discarded" } : null);
-      setMyRole(null);
+      // 見ているだけのセッションは、そのまま見続ける (役割も覚えたまま)
+      if (es && myRoleRef.current !== "View") {
+        setEditSession((prev) => prev ? { ...prev, state: "Discarded" } : null);
+        setMyRole(null);
+      }
     } catch (e) {
       const err = e instanceof Error ? e : new Error(String(e));
       setError(err);
@@ -655,7 +673,7 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
     } finally {
       setLoading(false);
     }
-  }, [resourceType, resourceId]);
+  }, [resourceType, resourceId, origin]);
 
   // ── detach ────────────────────────────────────────────────────────────────────
 

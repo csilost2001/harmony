@@ -108,6 +108,7 @@ import { showToast } from "../../utils/toast";
 import { cloneStepsWithNewIds } from "../../utils/stepClone";
 import { StepOutlinePanel } from "./internal/StepOutlinePanel";
 import { FlowDiagramDialog } from "./internal/FlowDiagramDialog";
+import { ownEditSessions } from "../../utils/editSessionHints";
 
 export function ProcessFlowEditor() {
   const { processFlowId } = useParams<{ processFlowId: string }>();
@@ -419,9 +420,8 @@ export function ProcessFlowEditor() {
           // 他人の Active session で自分が unparticipated の場合は ResumeOrDiscardDialog を出さない
           // (= 「未保存の自分の draft があります」というメッセージ意図と矛盾するため)。
           const mySessionId = mcpBridge.getSessionId();
-          const hasMyActiveSession = (res?.sessions ?? []).some((s) =>
-            s.state === "Active" && !!s.participants?.[mySessionId],
-          );
+          // 「前回の編集の続き」になる自分のセッション (見ているだけのものは除く。破棄と同じ判断 #1762)
+          const hasMyActiveSession = ownEditSessions(res?.sessions ?? [], mySessionId).length > 0;
           if (hasMyActiveSession) setShowResumeDialog(true);
           return;
         } catch (err) {

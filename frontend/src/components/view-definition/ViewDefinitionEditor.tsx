@@ -84,6 +84,7 @@ import { EntityMarkerSection } from "../common/EntityMarkerSection";
 import { authoringWithMarkers } from "../../utils/markerDoc";
 import { moveItem, remapIndex } from "../../utils/rowReorder";
 import { LoadingBlock } from "../common/LoadingBlock";
+import { ownEditSessions } from "../../utils/editSessionHints";
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
@@ -286,9 +287,8 @@ export function ViewDefinitionEditor() {
       if (cancelled) return;
       // #980-A: 自分が participant として参加していた Active session のみ対象。
       const mySessionId = mcpBridge.getSessionId();
-      const hasMyActiveSession = (res?.sessions ?? []).some((s) =>
-        s.state === "Active" && !!s.participants?.[mySessionId],
-      );
+      // 「前回の編集の続き」になる自分のセッション (見ているだけのものは除く。破棄と同じ判断 #1762)
+      const hasMyActiveSession = ownEditSessions(res?.sessions ?? [], mySessionId).length > 0;
       if (hasMyActiveSession) setShowResumeDialog(true);
     })().catch((err) => reportFailure(err, "編集セッションの確認"));
     return () => { cancelled = true; };

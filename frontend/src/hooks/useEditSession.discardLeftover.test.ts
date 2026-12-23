@@ -26,13 +26,15 @@ import { useEditSession } from "./useEditSession";
 import { mcpBridge } from "../mcp/mcpBridge";
 import { reportFailure } from "../utils/failureToast";
 import { __resetEndedEditSessionsForTest, isEditSessionEnded } from "../utils/draftUpdate";
+import { rememberEditSessionOrigin } from "../utils/editSessionHints";
 
 const request = mcpBridge.request as ReturnType<typeof vi.fn>;
 const OPTS = { resourceType: "table" as const, resourceId: "cart-item" };
 
-const session = (id: string, state: "Active" | "Discarded", who: string) => ({
+const participant = (who: string, role: "Edit" | "View") => ({ sessionId: who, role, joinedAt: "", lastActivityAt: "", displayLabel: who });
+const session = (id: string, state: "Active" | "Discarded", who: string, extra: Record<string, ReturnType<typeof participant>> = {}) => ({
   id, resourceType: "table", resourceId: "cart-item", state,
-  participants: { [who]: { sessionId: who, role: "Edit", joinedAt: "", lastActivityAt: "", displayLabel: who } },
+  participants: { [who]: participant(who, "Edit"), ...extra },
   payload: null, sequence: 3, createdAt: "", expiresAt: "", saveHistory: [], lastActivityAt: "",
 });
 
@@ -42,6 +44,7 @@ const LIST = { sessions: [session("es-mine", "Active", "me"), session("es-other"
 const discardCalls = () => request.mock.calls.filter((c) => c[0] === "editSession.discard").map((c) => (c[1] as { editSessionId: string }).editSessionId);
 
 beforeEach(() => {
+  sessionStorage.clear();
   request.mockReset();
   (reportFailure as ReturnType<typeof vi.fn>).mockClear();
   __resetEndedEditSessionsForTest();
@@ -102,5 +105,70 @@ describe("useEditSession の破棄: 読み込み直した画面の「前回の�
     await act(async () => { await result.current.discard(); }); // 窓の「破棄して本体を読み込む」
     expect(discardCalls()).toEqual(["es-old", "es-mine"]);
     expect(result.current.error).toBeNull();
+  });
+
+  it("見ているだけ (View) で入っている、ほかの人の編集セッションには、破棄を送らない", async () => {
+    request.mockImplementation(async (method: string) => (method === "editSession.list"
+      ? { sessions: [session("es-theirs", "Active", "someone", { me: participant("me", "View") })] }
+      : { discarded: true }));
+    const { result } = renderHook(() => useEditSession(OPTS));
+    await act(async () => { await result.current.discard(); });
+    expect(discardCalls()).toEqual([]);
+    expect(result.current.error).toBeNull();
+    expect(reportFailure).not.toHaveBeenCalled();
+  });
+
+  it("自分の編集と、ほかの人の編集 (自分は見ているだけ) が両方あるとき、自分の分だけを捨てる", async () => {
+    request.mockImplementation(async (method: string) => (method === "editSession.list"
+      ? { sessions: [session("es-theirs", "Active", "someone", { me: participant("me", "View") }), session("es-mine", "Active", "me", { someone: participant("someone", "View") })] }
+      : { discarded: true }));
+    const { result } = renderHook(() => useEditSession(OPTS));
+    await act(async () => { await result.current.discard(); });
+    expect(discardCalls()).toEqual(["es-mine"]);
+    expect(isEditSessionEnded("es-theirs")).toBe(false);
+  });
+
+  it("画面項目の窓の「破棄」は、同じ画面のデザインのページで編集中のセッションを捨てない", async () => {
+    rememberEditSessionOrigin("es-design", "screen-layout");
+    rememberEditSessionOrigin("es-items", "screen-items");
+    request.mockImplementation(async (method: string) => (method === "editSession.list"
+      ? { sessions: [session("es-design", "Active", "me"), session("es-items", "Active", "me")] }
+      : { discarded: true }));
+    const { result } = renderHook(() => useEditSession({ resourceType: "screen-item", resourceId: "cart", origin: "screen-items" }));
+    await act(async () => { await result.current.discard(); });
+    expect(discardCalls()).toEqual(["es-items"]);
+    expect(isEditSessionEnded("es-design")).toBe(false);
+  });
+
+  it("作ったページを覚える: このページで作ったセッションだけが、あとで破棄の対象になる", async () => {
+    request.mockImplementation(async (method: string) => {
+      if (method === "editSession.create") return { editSession: session("es-new", "Active", "me") };
+      if (method === "editSession.list") return { sessions: [session("es-new", "Active", "me"), session("es-design", "Active", "me")] };
+      return { discarded: true };
+    });
+    const items = renderHook(() => useEditSession({ resourceType: "screen-item", resourceId: "cart", origin: "screen-items" }));
+    await act(async () => { await items.result.current.startEditing(); });
+    items.unmount();
+    // 読み込み直した画面項目のページ (セッションを覚えていない)
+    const again = renderHook(() => useEditSession({ resourceType: "screen-item", resourceId: "cart", origin: "screen-items" }));
+    await act(async () => { await again.result.current.discard(); });
+    expect(discardCalls()).toEqual(["es-new"]);
+  });
+
+  it("見ているだけで入っている (URL から入り直した) セッションを覚えていても、それは捨てず、自分のセッションだけを捨てる", async () => {
+    const theirs = session("es-theirs", "Active", "someone", { me: participant("me", "View") });
+    request.mockImplementation(async (method: string) => {
+      if (method === "editSession.attachAsView") return { participant: participant("me", "View"), payload: { data: "相手の変更" }, sequence: 5 };
+      if (method === "editSession.list") return { sessions: [theirs, session("es-mine", "Active", "me")] };
+      return { discarded: true };
+    });
+    const { result } = renderHook(() => useEditSession(OPTS));
+    await act(async () => { await result.current.attach("es-theirs"); });
+    expect(result.current.mode.kind).toBe("viewer");
+    await act(async () => { await result.current.discard(); });
+    expect(discardCalls()).toEqual(["es-mine"]);
+    // 見ているだけのまま、相手の内容を見続ける
+    expect(result.current.mode.kind).toBe("viewer");
+    expect(result.current.editSession?.state).toBe("Active");
   });
 });
