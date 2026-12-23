@@ -621,7 +621,7 @@ export class EditSessionService {
   }
 
   /** 今の原本の版 (画面フローは書き戻す部分の写しの版)。読めなければ undefined */
-  private async _currentVersion(sessionId: string, session: EditSession | undefined): Promise<string | null | undefined> {
+  private async _currentVersion(sessionId: string, session: EditSession | null | undefined): Promise<string | null | undefined> {
     if (!session || !isVersionedResourceType(session.resourceType)) return undefined;
     let root: string;
     try { root = resolveRoot(sessionId); } catch { return undefined; }
