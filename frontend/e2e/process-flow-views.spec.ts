@@ -3,6 +3,7 @@
  */
 import { test, expect } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
+import { switchFlowView } from "./helpers/processFlowHeader";
 
 const KEY = `process-flow-views-${Date.now()}`;
 let ws: OpenedWorkspace;
@@ -16,15 +17,15 @@ test.describe("処理フローの表示切替", () => {
 
   test("図と処理記述表で表示し、表からカードの該当ステップへ移動できる @regression", async ({ page }) => {
     await ws.gotoActive(page, "/process-flow/edit/order-confirm");
-    await expect(page.getByTestId("pf-view-diagram")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId("pf-view-menu")).toBeVisible({ timeout: 15000 });
 
-    await page.getByTestId("pf-view-diagram").click();
+    await switchFlowView(page, "diagram"); // 表示は見出しの「表示: ○○」から (#1765 で追従)
     await expect(page.getByTestId("process-flow-diagram")).toBeVisible();
     // 入れ子のステップ (TX 内のループ内の DB アクセス) も図に描かれる
     await expect(page.locator('[data-testid="process-flow-diagram"] [data-step-id="step-06-01-a"]').first()).toBeVisible();
     await page.getByTestId("pfd-node-step-01").click();
 
-    await page.getByTestId("pf-view-table").click();
+    await switchFlowView(page, "table");
     await expect(page.getByTestId("process-flow-table")).toBeVisible();
     await expect(page.getByTestId("pft-row-step-01")).toHaveClass(/is-selected/);
     await expect(page.locator(".pft-row.is-error").first()).toBeVisible();

@@ -64,6 +64,7 @@ test.describe("Rename entity undo restore — page reload 後の TTL 内復元 (
     }
 
     // 2. id 変更 dialog 経由で rename 実行
+    await page.getByTestId("page-more-open").click(); // ID の変更は見出しの「… その他」の中 (#1765 で追従)
     await page.getByTestId("rename-entity-open-btn-table").click();
     await expect(page.getByTestId("rename-entity-dialog")).toBeVisible({ timeout: 5000 });
 

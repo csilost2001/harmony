@@ -8,7 +8,7 @@
 //   - internal/stepCardConstants.ts に ALL_STEP_TYPES を追加
 // 残置: ProcessFlowEditor 本体 (state 統合 / D&D / edit-session 連携 / 主 JSX)。
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 // #1186 Phase 2-B: types/action → types/v3 + processFlowMetadata 移行
 // ProcessFlow / Step は v3 strict 型、StepType は StepKind alias、ActionTrigger は v3 ActionTrigger
@@ -91,11 +91,13 @@ import { loadStepTransitionStats } from "../../store/stepStatsStore";
 import { focusStepHeader, useStepKeyboard } from "./internal/useStepKeyboard";
 import { applyOutline, type OutlineLine } from "../../utils/processFlowOutline";
 import { canIndentStep, canOutdentStep, indentStep, locateStep, outdentStep, wrapSteps } from "../../utils/stepTree";
-import { getActionTriggerLabel } from "./internal/actionTriggerConstants";
 import { ProcessFlowDialogs } from "./internal/ProcessFlowDialogs";
 import { useProcessFlowCatalogs } from "./internal/useProcessFlowCatalogs";
 import { useActionHelpPopover } from "./internal/useActionHelpPopover";
-import { ActionTabBar } from "./internal/ActionTabBar";
+import { ActionPicker } from "./internal/ActionPicker";
+import { FlowViewPicker } from "./internal/FlowViewPicker";
+import { readFlowView, writeFlowView, type FlowView } from "./internal/flowViews";
+import { EditSessionDropdown } from "../editing/EditSessionDropdown";
 import { PalettePanel } from "./internal/PalettePanel";
 import { InspectorPanel } from "./internal/InspectorPanel";
 import { CanvasPane } from "./internal/CanvasPane";
@@ -108,7 +110,6 @@ import { SnippetMenu } from "../common/SnippetMenu";
 import { showToast } from "../../utils/toast";
 import { cloneStepsWithNewIds } from "../../utils/stepClone";
 import { StepOutlinePanel } from "./internal/StepOutlinePanel";
-import { FlowDiagramDialog } from "./internal/FlowDiagramDialog";
 import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
 import { migrateProcessFlow } from "../../utils/actionMigration";
 import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
@@ -141,13 +142,14 @@ export function ProcessFlowEditor() {
   } = useProcessFlowCatalogs();
   const [showTemplates, setShowTemplates] = useState(false);
   const [showWarningsPanel, setShowWarningsPanel] = useState(false);
-  const [showFlowDiagram, setShowFlowDiagram] = useState(false);
   const [drawingMode, setDrawingMode] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; stepId: string } | null>(null);
   const [contextMenuSubTypePicker, setContextMenuSubTypePicker] = useState(false);
   const [isDraggingToolbarStep, setIsDraggingToolbarStep] = useState(false);
   const [stepFilter, setStepFilter] = useState("");
-  const [commandQuery, setCommandQuery] = useState("");
+  // 「表示: ○○」(並べ方・流れ図・シーケンス図など #1765)。前と同じ所に覚える
+  const [flowView, setFlowView] = useState<FlowView>(readFlowView);
+  const changeFlowView = useCallback((v: FlowView) => { setFlowView(v); writeFlowView(v); }, []);
   // ActionHelpPopover の位置 / open-close debounce は useActionHelpPopover に集約 (#1145 Phase-3)。
   const {
     actionHelp,
@@ -458,13 +460,6 @@ export function ProcessFlowEditor() {
     () => (activeAction ? collectVariables(activeAction as unknown as Parameters<typeof collectVariables>[0], (group?.context?.ambientVariables ?? []).map((v) => String(v.name))) : []),
     [activeAction, group?.context?.ambientVariables],
   );
-  const normalizedCommandQuery = commandQuery.trim().toLowerCase();
-  const visibleActions = group?.actions.filter((act) => {
-    if (!normalizedCommandQuery) return true;
-    return act.name.toLowerCase().includes(normalizedCommandQuery)
-      || getActionTriggerLabel(act.trigger).toLowerCase().includes(normalizedCommandQuery)
-      || act.trigger.toLowerCase().includes(normalizedCommandQuery);
-  }) ?? [];
   const actionHelpTarget = actionHelp && group
     ? group.actions.find((act) => act.id === actionHelp.actionId) ?? null
     : null;
@@ -493,6 +488,25 @@ export function ProcessFlowEditor() {
       }
     });
     showToast("アクションを削除しました (Ctrl+Z で戻せます)", "info");
+  };
+
+  /** アクションの名前を変える (見出しのアクションの一覧から #1765)。取り消せる */
+  const handleRenameAction = (actionId: string, name: string) => {
+    updateGroupWithDraft((g) => {
+      const act = g.actions.find((a) => a.id === actionId);
+      if (act) act.name = name;
+    });
+  };
+
+  /** アクションの並びを 1 つ動かす (見出しのアクションの一覧から #1765)。取り消せる */
+  const handleMoveAction = (actionId: string, delta: -1 | 1) => {
+    updateGroupWithDraft((g) => {
+      const i = g.actions.findIndex((a) => a.id === actionId);
+      const j = i + delta;
+      if (i < 0 || j < 0 || j >= g.actions.length) return;
+      const [act] = g.actions.splice(i, 1);
+      g.actions.splice(j, 0, act);
+    });
   };
 
   // ActionHelpPopover の位置 / open-close debounce は useActionHelpPopover に集約済 (Phase-3)。
@@ -990,17 +1004,6 @@ export function ProcessFlowEditor() {
     <div className={`process-flow-page${isReadonly ? " readonly-mode" : ""}`} onClick={() => closeContextMenu()} style={{ position: "relative" }}>
       <TableSubToolbar />
 
-      <EditModeToolbar
-        mode={mode}
-        onStartEditing={editActions.startEditing}
-        onSave={handleSave}
-        onDiscardClick={() => setShowDiscardDialog(true)}
-        onForceReleaseClick={() => setShowForceReleaseDialog(true)}
-        saving={isSaving}
-        dirty={isDirty}
-        ownerLabel={lockedByOther?.ownerSessionId}
-      />
-
       {resume.leftover?.heldOnly && <ResumeDraftBanner leftover={resume.leftover} onContinue={resume.onContinue} onDiscard={resume.onDiscard} />}
       <ProcessFlowDialogs
         group={group}
@@ -1074,65 +1077,82 @@ export function ProcessFlowEditor() {
       />
 
 
-      {showFlowDiagram && activeAction && (
-        <FlowDiagramDialog
-          flowName={group?.meta?.name ?? processFlowId ?? ""}
-          action={activeAction as unknown as { id: string; name?: string; trigger?: string; steps: import("@harmony/shared").FlowStep[] }}
-          tables={tables}
-          screens={screens}
-          onClose={() => setShowFlowDiagram(false)}
-        />
-      )}
       <EditorHeader
-        title={
-          <div className="process-flow-editor-breadcrumb">
-            <Link to={wsPath("/process-flow/list")}>処理フロー一覧</Link>
-            <span className="mx-2">/</span>
-            <span className="fw-semibold text-dark">{group.meta?.name ?? ""}</span>
-          </div>
+        crumbOf="process-flow"
+        title={group.meta?.name ?? ""}
+        leftTools={
+          <ActionPicker
+            group={group}
+            activeAction={activeAction}
+            activeActionId={activeActionId}
+            isReadonly={isReadonly}
+            onSelectAction={setActiveActionId}
+            onAddActionClick={() => setShowAddAction(true)}
+            onDeleteAction={handleDeleteAction}
+            onRenameAction={handleRenameAction}
+            onMoveAction={handleMoveAction}
+            onChangeActionMaturity={(actId, next) => {
+              updateGroupSilent((g) => {
+                const a = g.actions.find((a2) => a2.id === actId);
+                if (a) a.maturity = next;
+              });
+            }}
+            actionHelp={actionHelp}
+            actionHelpTarget={actionHelpTarget}
+            actionHelpTargetIndex={actionHelpTargetIndex}
+            openActionHelp={openActionHelp}
+            scheduleCloseActionHelp={scheduleCloseActionHelp}
+            clearActionHelpCloseTimer={clearActionHelpCloseTimer}
+          />
         }
         undoRedo={{ onUndo: undo, onRedo: redo, canUndo, canRedo, history, present: group, onJump: jumpTo }}
         extraRight={
           <>
             <EditorHeaderExtras
-              isReadonly={isReadonly}
-              drawingMode={drawingMode}
               showWarningsPanel={showWarningsPanel}
               validationErrors={validationErrors}
-              processFlowId={processFlowId ?? ""}
-              mode={mode}
-              sessionId={sessionId}
-              onOpenAiGenerate={() => setShowAiGenerateDialog(true)}
-              onOpenAiReview={() => setShowAiReviewDialog(true)}
-              onToggleDrawing={() => setDrawingMode((v) => !v)}
               onToggleWarnings={() => setShowWarningsPanel((v) => !v)}
+            />
+            <FlowViewPicker value={flowView} onChange={changeFlowView} disabled={!activeAction} />
+            {processFlowId && <ReferencesButton entityType="processFlow" id={processFlowId} name={group.meta?.name ?? ""} />}
+          </>
+        }
+        more={[
+          ...(!isReadonly ? [{ key: "ai-generate", label: "AI 生成 (要件の文から処理フローを作る)…", icon: "bi-stars", onClick: () => setShowAiGenerateDialog(true) }] : []),
+          { key: "ai-review", label: "AI レビュー (いまの処理フローを AI に見てもらう)…", icon: "bi-clipboard-check", onClick: () => setShowAiReviewDialog(true) },
+          { key: "drawing", label: drawingMode ? "描画をやめる (赤線マーカー)" : "描画 (赤線マーカー: ドラッグで描き、離すとマーカーを起票)", icon: "bi-pencil", onClick: () => setDrawingMode((v) => !v) },
+          { key: "sep-id", separator: true },
+          {
+            // #1298 I-6 (RFC #1284): id rename refactor
+            key: "rename-id", testId: "rename-entity-open-btn-process-flow", label: "ID を変更 (参照している設計もまとめて書き換え)…", icon: "bi-tag",
+            disabled: isReadonly || isDirty,
+            disabledReason: isReadonly ? "編集モードに切り替えてから ID を変更できます" : "未保存の変更があります。保存または破棄してから ID を変更してください",
+            onClick: () => setShowRenameDialog(true),
+          },
+        ]}
+        editMode={
+          <>
+            <EditSessionDropdown
+              resourceType="process-flow"
+              resourceId={processFlowId ?? ""}
+              currentMode={mode}
+              currentSessionId={sessionId}
               onStartEditing={() => { void editActions.startEditing(); }}
               onViewerAttached={syncSessionToUrl}
               onAttachAsView={editAttach}
               onTakeOver={editTakeOver}
             />
-            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setShowFlowDiagram(true)} disabled={!activeAction}
-              title="いまの処理を、流れ図とシーケンス図で見る (読み取り専用。編集中の内容がそのまま映ります)" data-testid="flow-diagram-open">
-              <i className="bi bi-diagram-3" /> 図で見る
-            </button>
-            {processFlowId && <ReferencesButton entityType="processFlow" id={processFlowId} name={group.meta?.name ?? ""} />}
-            {/* #1298 I-6 (RFC #1284): id rename refactor */}
-            <button
-              type="button"
-              className="btn btn-sm btn-outline-secondary"
-              onClick={() => setShowRenameDialog(true)}
-              disabled={isReadonly || isDirty}
-              title={
-                isReadonly
-                  ? "編集モードに切り替えてから ID を変更できます"
-                  : isDirty
-                  ? "未保存の変更があります。保存または破棄してから ID を変更してください"
-                  : "ID を変更 (参照している設計もまとめて書き換えます)"
-              }
-              data-testid="rename-entity-open-btn-process-flow"
-            >
-              <i className="bi bi-tag" /> ID 変更
-            </button>
+            <EditModeToolbar
+              inline
+              mode={mode}
+              onStartEditing={editActions.startEditing}
+              onSave={handleSave}
+              onDiscardClick={() => setShowDiscardDialog(true)}
+              onForceReleaseClick={() => setShowForceReleaseDialog(true)}
+              saving={isSaving}
+              dirty={isDirty}
+              ownerLabel={lockedByOther?.ownerSessionId}
+            />
           </>
         }
         saveReset={isReadonly ? undefined : { isDirty, isSaving, onSave: handleSave, onReset: handleReset }}
@@ -1153,33 +1173,6 @@ export function ProcessFlowEditor() {
       )}
 
       <div className="process-flow-workbench">
-        <ActionTabBar
-          group={group}
-          activeAction={activeAction}
-          activeActionId={activeActionId}
-          visibleActions={visibleActions}
-          commandQuery={commandQuery}
-          onChangeCommandQuery={setCommandQuery}
-          onSelectAction={setActiveActionId}
-          onDeleteAction={handleDeleteAction}
-          onAddActionClick={() => setShowAddAction(true)}
-          isReadonly={isReadonly}
-          editLevel={editLevel}
-          onChangeEditLevel={setEditLevel}
-          onChangeActionMaturity={(actId, next) => {
-            updateGroupSilent((g) => {
-              const a = g.actions.find((a2) => a2.id === actId);
-              if (a) a.maturity = next;
-            });
-          }}
-          actionHelp={actionHelp}
-          actionHelpTarget={actionHelpTarget}
-          actionHelpTargetIndex={actionHelpTargetIndex}
-          openActionHelp={openActionHelp}
-          scheduleCloseActionHelp={scheduleCloseActionHelp}
-          clearActionHelpCloseTimer={clearActionHelpCloseTimer}
-        />
-
         <DndContext
           sensors={sensors}
           onDragStart={handleDragStart}
@@ -1208,6 +1201,8 @@ export function ProcessFlowEditor() {
             />
 
             <CanvasPane
+              view={flowView}
+              onChangeView={changeFlowView}
               group={group}
               activeAction={activeAction}
               tables={tables}
@@ -1248,6 +1243,8 @@ export function ProcessFlowEditor() {
             {/* CanvasPane (#1145 Phase-3 で抽出): ステップリスト + D&D 挿入ゾーン */}
 
             <InspectorPanel
+              editLevel={editLevel}
+              onChangeEditLevel={setEditLevel}
               group={group}
               activeAction={activeAction}
               activeActionId={activeActionId}

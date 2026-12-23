@@ -78,6 +78,12 @@ const routes = [
   ["table-list", "/table/list"], ["table-edit", "/table/edit/cart"], ["er", "/table/er"],
   ["process-flow-list", "/process-flow/list"], ["process-flow-edit", "/process-flow/edit/order-confirm"],
   ...(emptyFlowId ? [["process-flow-empty", `/process-flow/edit/${emptyFlowId}`]] : []),
+  // 頁の見出しのドロップダウン (#1765): 処理フローのアクション・表示、編集画面の「… その他」。表示の切り替えで本文に出す流れ図・机上演習
+  ["op-pf-action-menu", "/process-flow/edit/order-confirm", null, async (page) => { await page.getByTestId("pf-action-menu").click(); await page.getByRole("dialog", { name: "アクション" }).waitFor(); }],
+  ["op-pf-view-menu", "/process-flow/edit/order-confirm", null, async (page) => { await page.getByTestId("pf-view-menu").click(); await page.getByRole("menuitemradio").first().waitFor(); }],
+  ["process-flow-flowchart", "/process-flow/edit/order-confirm", null, async (page) => { await page.getByTestId("pf-view-menu").click(); await page.getByTestId("pf-view-flowchart").click(); await page.getByTestId("fdd-svg").waitFor(); }],
+  ["process-flow-walk", "/process-flow/edit/order-confirm", null, async (page) => { await page.getByTestId("pf-view-menu").click(); await page.getByTestId("pf-view-walk").click(); await page.getByTestId("fdd-walk").waitFor(); }],
+  ["op-page-more", "/table/edit/cart", null, async (page) => { await page.getByTestId("page-more-open").click(); await page.getByRole("menuitem").first().waitFor(); }],
   ["sequence-list", "/sequence/list"], ["sequence-edit", `/sequence/edit/${firstId("sequences")}`],
   ["view-list", "/view/list"], ["view-edit", `/view/edit/${firstId("views")}`],
   ["view-definition-list", "/view-definition/list"], ["view-definition-edit", `/view-definition/edit/${firstId("view-definitions")}`],

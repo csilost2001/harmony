@@ -4,6 +4,7 @@
  */
 import { test, expect, type Page } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
+import { switchFlowView } from "./helpers/processFlowHeader";
 
 test.describe.configure({ mode: "serial" });
 
@@ -251,25 +252,27 @@ test.describe("図の道具", { tag: ["@regression"] }, () => {
     await expect(page.locator(".an-graph .react-flow__node.dgm-hit").first()).toBeVisible();
   });
 
-  test("処理フロー: 「図で見る」で、流れ図とシーケンス図を見られる (SVG の保存・文のコピー)", async ({ page }) => {
+  test("処理フロー: 「表示」の流れ図とシーケンス図を見られる (SVG の保存・文のコピー)", async ({ page }) => {
     await ws.gotoActive(page, "/process-flow/edit/order-confirm");
-    await page.getByTestId("flow-diagram-open").click();
-    const dlg = page.getByTestId("flow-diagram-dialog");
+    // もとの「図で見る」の窓は、見出しの「表示: ○○」にまとめた (#1765 で追従)
+    await switchFlowView(page, "flowchart");
+    const dlg = page.getByTestId("flow-check-panel");
     await expect(dlg).toBeVisible({ timeout: 20000 });
     await expect(page.getByTestId("fdd-svg").locator("svg")).toBeVisible();
     const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("fdd-save-svg").click()]);
     expect(dl.suggestedFilename()).toMatch(/\.svg$/);
     const svg = (await import("node:fs")).readFileSync((await dl.path())!, "utf8");
     expect(svg).toContain("<svg");
-    await page.getByTestId("fdd-tab-sequence").click();
+    await switchFlowView(page, "sequence");
     await expect(page.getByTestId("fdd-sequence-text")).toContainText("sequenceDiagram");
     await expect(page.getByTestId("fdd-sequence-text")).toContainText("participant");
     await page.getByTestId("fdd-format").selectOption("plantuml");
     await expect(page.getByTestId("fdd-sequence-text")).toContainText("@startuml");
     await page.getByTestId("fdd-copy-sequence").click();
     await expect(page.getByText("シーケンス図の文をコピーしました")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(dlg).toHaveCount(0);
+    // 窓でなく本文の表示なので、カードへ戻すと隠れる (#1765 で追従。もとは Esc で窓を閉じた)
+    await switchFlowView(page, "cards");
+    await expect(page.locator('[data-testid="flow-check-panel"]:visible')).toHaveCount(0);
   });
 
   test("業務フロー: 図を SVG で保存し、Mermaid をコピーできる", async ({ page }) => {

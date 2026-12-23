@@ -19,7 +19,8 @@ import { listProcessFlows } from "../../store/processFlowStore";
 import { loadConventions } from "../../store/conventionsStore";
 import { loadBusinessFlow } from "../../store/businessFlowStore";
 import { useEditableDocument } from "../../hooks/useEditableDocument";
-import { EditSessionChrome } from "../editing/EditSessionChrome";
+import { EditSessionChrome, EditSessionToolbar } from "../editing/EditSessionChrome";
+import { PageCrumbNav } from "../shell/PageBreadcrumb";
 import { EditSessionDropdown } from "../editing/EditSessionDropdown";
 import { SortableList, SortableRow } from "../common/SortableList";
 import { moveById } from "../../utils/reorder";
@@ -227,11 +228,13 @@ export function BusinessFlowEditor() {
 
   return (
     <div className={`bfe${editable ? "" : " bfe-readonly"}`} data-testid="business-flow-editor" tabIndex={-1} onKeyDown={onKeyDown}>
-      <EditSessionChrome {...chrome} />
-      <div className="bfe-bar">
-        <input className="bfe-title" value={flow.name} disabled={!editable} onChange={(e) => apply((f) => { f.name = e.target.value; return f; })} aria-label="業務フロー名" data-testid="bf-name" />
-        <code className="bfe-id">{flow.id}</code>
-        {dirty && <span className="bfe-dirty" data-testid="bf-dirty">未保存</span>}
+      <EditSessionChrome {...chrome} toolbarInHeader />
+      <div className="bfe-bar bfe-bar--page">
+        <PageCrumbNav tabType="business-flow" current={<>
+          <input className="bfe-title" value={flow.name} disabled={!editable} onChange={(e) => apply((f) => { f.name = e.target.value; return f; })} aria-label="業務フロー名" data-testid="bf-name" />
+          <code className="bfe-id">{flow.id}</code>
+          {dirty && <span className="bfe-dirty" data-testid="bf-dirty">未保存</span>}
+        </>} />
         <span className="bfe-spacer" />
         <button type="button" className="bfe-btn" onClick={undo} disabled={!editable || !canUndo} title="元に戻す (Ctrl+Z)" aria-label="元に戻す"><i className="bi bi-arrow-counterclockwise" /></button>
         <button type="button" className="bfe-btn" onClick={redo} disabled={!editable || !canRedo} title="やり直す (Ctrl+Y)" aria-label="やり直す"><i className="bi bi-arrow-clockwise" /></button>
@@ -246,6 +249,7 @@ export function BusinessFlowEditor() {
           onAttachAsView={attach}
           onTakeOver={takeOver}
         />
+        <EditSessionToolbar {...chrome} />
       </div>
       {notice && <p className="bfe-notice" role="status" data-testid="bf-notice">{notice} <button type="button" className="bfe-link" onClick={() => setNotice(null)}>閉じる</button></p>}
 

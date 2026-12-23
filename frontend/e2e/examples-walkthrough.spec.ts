@@ -30,6 +30,7 @@ import {
   type RealWorkspaceFixture,
 } from "./helpers/realWorkspace";
 import { saveAndWait } from "./helpers/saveAndWait";
+import { clickAddAction, openActionMenu } from "./helpers/processFlowHeader";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -268,12 +269,15 @@ async function roundTripProcessFlowEditor(page: Page): Promise<void> {
   await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 5000 });
 
   // 5. アクション(タブ)数を計測
+  // アクションの一覧は、見出しのドロップダウンの中 (#1765 で追従)
   const tabSelector = ".process-flow-tab";
+  await openActionMenu(page);
   const beforeCount = await page.locator(tabSelector).count();
+  await page.keyboard.press("Escape");
 
   // 6. アクション追加ボタンをクリック → モーダルに名前入力 → 確定
   const actionName = `e2e-walk-${Date.now()}`;
-  await page.locator(".process-flow-tab-add").click();
+  await clickAddAction(page);
   await page.locator(".process-flow-modal input.form-control").first().fill(actionName);
   await page.locator(".process-flow-modal button.btn-primary").click();
   await expect(page.locator(".process-flow-modal")).not.toBeVisible({ timeout: 5000 });
@@ -307,7 +311,9 @@ async function roundTripProcessFlowEditor(page: Page): Promise<void> {
   await editStartBtn2.click();
   await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 5000 });
 
+  await openActionMenu(page);
   const afterCount = await page.locator(tabSelector).count();
+  await page.keyboard.press("Escape");
   expect(afterCount).toBe(beforeCount + 1);
 
   // 11. edit mode から抜ける (次テストの干渉防止) — discard

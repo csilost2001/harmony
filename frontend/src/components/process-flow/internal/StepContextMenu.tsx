@@ -69,22 +69,22 @@ export function StepContextMenu({
           <button className="step-context-menu-item" onClick={onInsertAfter}>
             <i className="bi bi-plus-square" /> 後に挿入
           </button>
-          {hasClipboard && (
-            <>
-              <button className="step-context-menu-item" onClick={onPasteBefore}>
-                <i className="bi bi-clipboard-plus" /> 前に貼り付け
-              </button>
-              <button className="step-context-menu-item" onClick={onPasteAfter}>
-                <i className="bi bi-clipboard-plus" /> 後に貼り付け
-              </button>
-            </>
-          )}
+          {/* 貼り付け・コピー・カット・削除は、キーの名前を横に出す (もとの処理フローの見出しの下の「Ctrl+C コピー・Ctrl+V 貼付」の案内の代わり #1765)。
+              写したものが無いときも、貼り付けは見せたまま押せなくする (どのキーで何ができるかが分かるように) */}
+          <button className="step-context-menu-item" onClick={onPasteBefore} disabled={!hasClipboard}
+            title={hasClipboard ? undefined : "先に工程をコピーかカットすると、貼り付けられます"}>
+            <i className="bi bi-clipboard-plus" /> 前に貼り付け
+          </button>
+          <button className="step-context-menu-item" onClick={onPasteAfter} disabled={!hasClipboard}
+            title={hasClipboard ? "選んだ工程の後ろに貼り付け (Ctrl+V)" : "先に工程をコピーかカットすると、貼り付けられます"}>
+            <i className="bi bi-clipboard-plus" /> 後に貼り付け<kbd className="step-context-menu-key">Ctrl+V</kbd>
+          </button>
           <div className="step-context-menu-sep" />
           <button className="step-context-menu-item" onClick={onCopy}>
-            <i className="bi bi-files" /> コピー
+            <i className="bi bi-files" /> コピー<kbd className="step-context-menu-key">Ctrl+C</kbd>
           </button>
           <button className="step-context-menu-item" onClick={onCut}>
-            <i className="bi bi-scissors" /> カット
+            <i className="bi bi-scissors" /> カット<kbd className="step-context-menu-key">Ctrl+X</kbd>
           </button>
           <button className="step-context-menu-item" onClick={onDuplicate}>
             <i className="bi bi-copy" /> 複製
@@ -110,7 +110,7 @@ export function StepContextMenu({
             <i className="bi bi-robot" /> このステップを AI に依頼
           </button>
           <button className="step-context-menu-item danger" onClick={onDelete}>
-            <i className="bi bi-trash" /> 削除
+            <i className="bi bi-trash" /> 削除<kbd className="step-context-menu-key">Delete</kbd>
           </button>
         </>
       ) : (

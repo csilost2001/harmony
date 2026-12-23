@@ -46,7 +46,7 @@ import { useResourceEditor } from "../../hooks/useResourceEditor";
 import { useEditSession } from "../../hooks/useEditSession";
 import { useSaveShortcut } from "../../hooks/useSaveShortcut";
 import { useSessionUrlSync } from "../../hooks/useSessionUrlSync";
-import { EditorHeader, type EditorHeaderSaveReset, type EditorHeaderBackLink, type EditorHeaderUndoRedo } from "../common/EditorHeader";
+import { EditorHeader, type EditorHeaderSaveReset, type EditorHeaderUndoRedo } from "../common/EditorHeader";
 import { ServerChangeBanner } from "../common/ServerChangeBanner";
 import { EditModeToolbar } from "../editing/EditModeToolbar";
 import { EditSessionDropdown } from "../editing/EditSessionDropdown";
@@ -532,16 +532,6 @@ export function ViewDefinitionEditor() {
         <ServerChangeBanner onReload={handleReset} onDismiss={dismissServerBanner} />
       )}
 
-      <EditModeToolbar
-        mode={mode}
-        onStartEditing={actions.startEditing}
-        onSave={handleSave}
-        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
-        onForceReleaseClick={() => setShowForceReleaseDialog(true)}
-        saving={isSaving}
-        dirty={isDirty}
-        ownerLabel={lockedByOther?.ownerSessionId}
-      />
 
       {mode.kind === "force-released-pending" && (
         <ForcedOutChoiceDialog
@@ -592,23 +582,8 @@ export function ViewDefinitionEditor() {
       )}
 
       <EditorHeader
-        title={
-          <>
-            <i className="bi bi-layout-text-window" /> ビュー定義編集:{" "}
-            <code>{viewDefinition.name || viewDefinition.id}</code>
-          </>
-        }
-        backLink={{
-          label: "ビュー定義一覧",
-          onClick: () => navigate(wsPath("/view-definition/list")),
-        } satisfies EditorHeaderBackLink}
-        undoRedo={{
-          onUndo: undo,
-          onRedo: redo,
-          canUndo,
-          canRedo,
-        } satisfies EditorHeaderUndoRedo}
-        extraRight={
+        crumbOf="view-definition"
+        editMode={
           <>
             <EditSessionDropdown
               resourceType="view-definition"
@@ -620,24 +595,41 @@ export function ViewDefinitionEditor() {
               onAttachAsView={attach}
               onTakeOver={takeOver}
             />
+            <EditModeToolbar
+              inline
+              mode={mode}
+              onStartEditing={actions.startEditing}
+              onSave={handleSave}
+              onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
+              onForceReleaseClick={() => setShowForceReleaseDialog(true)}
+              saving={isSaving}
+              dirty={isDirty}
+              ownerLabel={lockedByOther?.ownerSessionId}
+            />
+          </>
+        }
+        title={
+          <>
+            <i className="bi bi-layout-text-window" /> ビュー定義編集:{" "}
+            <code>{viewDefinition.name || viewDefinition.id}</code>
+          </>
+        }
+        undoRedo={{
+          onUndo: undo,
+          onRedo: redo,
+          canUndo,
+          canRedo,
+        } satisfies EditorHeaderUndoRedo}
+        more={[{
+          // #1298 I-6 (RFC #1284): id rename refactor
+          key: "rename-id", testId: "rename-entity-open-btn-view-definition", label: "ID を変更 (参照している設計もまとめて書き換え)…", icon: "bi-tag",
+          disabled: isReadonly || isDirty,
+          disabledReason: isReadonly ? "編集モードに切り替えてから ID を変更できます" : "未保存の変更があります。保存または破棄してから ID を変更してください",
+          onClick: () => setShowRenameDialog(true),
+        }]}
+        extraRight={
+          <>
             {viewDefinitionId && <ReferencesButton entityType="viewDefinition" id={viewDefinitionId} name={viewDefinition.name || ""} />}
-            {/* #1298 I-6 (RFC #1284): id rename refactor */}
-            <button
-              type="button"
-              className="btn btn-sm btn-outline-secondary"
-              onClick={() => setShowRenameDialog(true)}
-              disabled={isReadonly || isDirty}
-              title={
-                isReadonly
-                  ? "編集モードに切り替えてから ID を変更できます"
-                  : isDirty
-                  ? "未保存の変更があります。保存または破棄してから ID を変更してください"
-                  : "ID を変更 (参照している設計もまとめて書き換えます)"
-              }
-              data-testid="rename-entity-open-btn-view-definition"
-            >
-              <i className="bi bi-tag" /> id 変更
-            </button>
           </>
         }
         saveReset={isReadonly ? undefined : {

@@ -100,13 +100,13 @@ test.describe("初めての人が迷いやすいところ (#1528)", { tag: ["@re
     await page.getByPlaceholder("例: today-sales").fill("depth-check");
     await page.getByRole("button", { name: /^作成して開く$/ }).click(); // 決めるボタンの名前をそろえた (#1763 で追従)
     await expect(page).toHaveURL(/\/process-flow\/edit\/depth-check/, { timeout: 15000 });
-    const detail = page.getByRole("button", { name: /詳細/ }).first();
+    const detail = page.getByRole("group", { name: "編集レベル" }).getByRole("button", { name: /詳細/ }); // 深さは右の詳細の頭 (#1765 で追従)
     await expect(detail).toHaveAttribute("aria-pressed", "true", { timeout: 10000 });
     // すでにあるフロー (サンプル) は、これまでどおり「実装」から
     await ws.gotoActive(page, "/process-flow/list");
     const firstRow = page.locator(".data-list-row, .data-list-card").first();
     await firstRow.dblclick();
     await expect(page).toHaveURL(/\/process-flow\/edit\//, { timeout: 15000 });
-    await expect(page.getByRole("button", { name: /実装/ }).first()).toHaveAttribute("aria-pressed", "true", { timeout: 10000 });
+    await expect(page.getByRole("group", { name: "編集レベル" }).getByRole("button", { name: /実装/ })).toHaveAttribute("aria-pressed", "true", { timeout: 10000 });
   });
 });

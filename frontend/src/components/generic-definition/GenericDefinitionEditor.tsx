@@ -28,6 +28,7 @@ import { useSaveShortcut } from "../../hooks/useSaveShortcut";
 import { registerChangeSource } from "../../utils/changeSource";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { SaveConflictDialog, type ConflictInfo } from "../editing/SaveConflictDialog";
+import { EditorHeader } from "../common/EditorHeader";
 import { EditModeToolbar } from "../editing/EditModeToolbar";
 import { DiscardConfirmDialog } from "../editing/ConfirmDialogs";
 import { runReporting } from "../../utils/failureToast";
@@ -667,51 +668,49 @@ function GenericDefinitionEditorBody() {
           </button>
         </div>
       )}
-      <EditModeToolbar
-        mode={editing ? { kind: "editing" } : { kind: "readonly" }}
-        onStartEditing={() => { void startEditing(); }}
-        onSave={() => { void handleSave(); }}
-        onDiscardClick={() => setShowDiscard(true)}
-        onForceReleaseClick={() => undefined}
-        saving={saving}
-        // 外部の更新を受けたあと (上の帯の「再読み込み」まで) は、保存を止める
-        dirty={dirty && !reloadBanner}
+      <EditorHeader
+        crumbOf="generic-definition"
+        crumbList={{ label: `${GENERIC_DEFINITION_KIND_LABELS[kind]}一覧`, open: { type: "generic-definition-list", resourceId: kind, label: `${GENERIC_DEFINITION_KIND_LABELS[kind]}一覧` } }}
+        title={<span className="gd-editor-title"><span className="gd-editor-kind">{GENERIC_DEFINITION_KIND_LABELS[kind]}編集</span> <code>{def.name}</code></span>}
+        extraRight={
+          <>
+            {editing && (
+              <>
+                <button type="button" className="btn btn-outline-secondary btn-sm" onClick={undoEdit} disabled={!undoable.canUndo && !dirty} title="元に戻す (Ctrl+Z)" aria-label="元に戻す" data-testid="gd-undo"><i className="bi bi-arrow-counterclockwise" /></button>
+                <button type="button" className="btn btn-outline-secondary btn-sm" onClick={redoEdit} disabled={!undoable.canRedo} title="やり直し (Ctrl+Y)" aria-label="やり直し" data-testid="gd-redo"><i className="bi bi-arrow-clockwise" /></button>
+                <UndoHistoryPanel history={undoable.history} present={def} onJump={(d) => { flushHistory(); undoable.jumpTo(d); }} buttonClassName="btn btn-outline-secondary btn-sm" />
+              </>
+            )}
+            {issues.length > 0 && (
+              <span style={{ display: "inline-flex", gap: "4px", marginRight: "4px" }}>
+                <ValidationBadge severity="error" count={issues.filter((i) => i.severity === "error").length} />
+                <ValidationBadge severity="warning" count={issues.filter((i) => i.severity === "warning").length} />
+              </span>
+            )}
+            <button
+              className="btn btn-outline-danger btn-sm"
+              onClick={() => setShowDeleteConfirm(true)}
+              disabled={!editing}
+              title={editing ? undefined : "削除は、「編集開始」を押してからできます"}
+            >
+              削除
+            </button>
+          </>
+        }
+        editMode={
+          <EditModeToolbar
+            inline
+            mode={editing ? { kind: "editing" } : { kind: "readonly" }}
+            onStartEditing={() => { void startEditing(); }}
+            onSave={() => { void handleSave(); }}
+            onDiscardClick={() => setShowDiscard(true)}
+            onForceReleaseClick={() => undefined}
+            saving={saving}
+            // 外部の更新を受けたあと (上の帯の「再読み込み」まで) は、保存を止める
+            dirty={dirty && !reloadBanner}
+          />
+        }
       />
-      <div style={{ padding: "12px 24px", borderBottom: "1px solid var(--hm-border)", display: "flex", alignItems: "center", gap: "12px" }}>
-        <h2 style={{ margin: 0, fontSize: "1.1rem" }}>
-          {GENERIC_DEFINITION_KIND_LABELS[kind]}編集
-        </h2>
-        <span style={{ fontFamily: "monospace", fontWeight: 600, color: "color-mix(in srgb, var(--hm-hue-blue) 80%, var(--hm-fg))" }}>{def.name}</span>
-        <div style={{ marginLeft: "auto", display: "flex", gap: "8px", alignItems: "center" }}>
-          {editing && (
-            <>
-              <button type="button" className="btn btn-outline-secondary btn-sm" onClick={undoEdit} disabled={!undoable.canUndo && !dirty} title="元に戻す (Ctrl+Z)" aria-label="元に戻す" data-testid="gd-undo"><i className="bi bi-arrow-counterclockwise" /></button>
-              <button type="button" className="btn btn-outline-secondary btn-sm" onClick={redoEdit} disabled={!undoable.canRedo} title="やり直し (Ctrl+Y)" aria-label="やり直し" data-testid="gd-redo"><i className="bi bi-arrow-clockwise" /></button>
-              <UndoHistoryPanel history={undoable.history} present={def} onJump={(d) => { flushHistory(); undoable.jumpTo(d); }} buttonClassName="btn btn-outline-secondary btn-sm" />
-            </>
-          )}
-          {issues.length > 0 && (
-            <span style={{ display: "inline-flex", gap: "4px", marginRight: "4px" }}>
-              <ValidationBadge severity="error" count={issues.filter((i) => i.severity === "error").length} />
-              <ValidationBadge severity="warning" count={issues.filter((i) => i.severity === "warning").length} />
-            </span>
-          )}
-          <button
-            className="btn btn-outline-danger btn-sm"
-            onClick={() => setShowDeleteConfirm(true)}
-            disabled={!editing}
-            title={editing ? undefined : "削除は、「編集開始」を押してからできます"}
-          >
-            削除
-          </button>
-          <button
-            className="btn btn-outline-secondary btn-sm"
-            onClick={() => navigate(wsPath(`/generic-definition/${kind}`))}
-          >
-            一覧に戻る
-          </button>
-        </div>
-      </div>
 
       {saveError && (
         <div style={{ padding: "8px 24px", background: "var(--hm-surface-2)", color: "color-mix(in srgb, var(--hm-hue-red) 80%, var(--hm-fg))", fontSize: "0.88rem" }}>

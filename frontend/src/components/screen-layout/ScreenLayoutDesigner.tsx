@@ -547,16 +547,6 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
   return (
     <div className={`sld-root${editable ? "" : " readonly-mode"}`} data-testid="screen-layout-designer">
       {serverChanged && <ServerChangeBanner onReload={handleReset} onDismiss={dismissServerBanner} />}
-      <EditModeToolbar
-        mode={mode}
-        onStartEditing={actions.startEditing}
-        onSave={() => { runReporting(handleSave, "画面デザイナの保存"); }}
-        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: endEditing, confirm: () => setShowDiscard(true) }); }}
-        onForceReleaseClick={() => setShowForceRelease(true)}
-        saving={isSaving}
-        dirty={isDirty}
-        ownerLabel={lockedByOther?.ownerSessionId}
-      />
       {mode.kind === "force-released-pending" && <ForcedOutChoiceDialog previousDraftExists={mode.previousDraftExists} onChoice={(c) => actions.handleForcedOut(c)} />}
       {mode.kind === "after-force-unlock" && <AfterForceUnlockChoiceDialog previousOwner={mode.previousOwner} onChoice={(c) => actions.handleAfterForceUnlock(c)} />}
       {resume.leftover && <ResumeDraftBanner leftover={resume.leftover} onContinue={resume.onContinue} onDiscard={resume.onDiscard} />}
@@ -579,7 +569,33 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
       )}
 
       <EditorHeader
-        title={<span className="fw-semibold"><i className="bi bi-window-sidebar me-1" />{title} — 画面デザイン<HelpHint topic="layout.overview" /></span>}
+        crumbOf="design"
+        editMode={
+          <>
+            <EditSessionDropdown
+              resourceType="screen-item"
+              resourceId={screenId}
+              currentMode={mode}
+              currentSessionId={sessionId}
+              onStartEditing={() => { void actions.startEditing(); }}
+              onViewerAttached={syncSessionToUrl}
+              onAttachAsView={attach}
+              onTakeOver={takeOver}
+            />
+            <EditModeToolbar
+              inline
+              mode={mode}
+              onStartEditing={actions.startEditing}
+              onSave={() => { runReporting(handleSave, "画面デザイナの保存"); }}
+              onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: endEditing, confirm: () => setShowDiscard(true) }); }}
+              onForceReleaseClick={() => setShowForceRelease(true)}
+              saving={isSaving}
+              dirty={isDirty}
+              ownerLabel={lockedByOther?.ownerSessionId}
+            />
+          </>
+        }
+        title={<span className="fw-semibold">{title} — 画面デザイン<HelpHint topic="layout.overview" /></span>}
         undoRedo={{ onUndo: undo, onRedo: redo, canUndo, canRedo, history, present: doc, onJump: jumpTo }}
         centerTools={hasLayout ? (
           <div className="sld-toolbar">
@@ -616,20 +632,10 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
         ) : undefined}
         extraRight={
           <>
-            <button type="button" className="btn btn-sm btn-outline-secondary me-2" onClick={() => navigate(wsPath(`/screen/items/${encodeURIComponent(screenId)}`))} title="画面項目を表形式で一覧・編集">
+            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => navigate(wsPath(`/screen/items/${encodeURIComponent(screenId)}`))} title="画面項目を表形式で一覧・編集">
               <i className="bi bi-list-columns me-1" />項目一覧
             </button>
-            <ReferencesButton entityType="screen" id={screenId} name={title} className="btn btn-sm btn-outline-secondary me-2" />
-            <EditSessionDropdown
-              resourceType="screen-item"
-              resourceId={screenId}
-              currentMode={mode}
-              currentSessionId={sessionId}
-              onStartEditing={() => { void actions.startEditing(); }}
-              onViewerAttached={syncSessionToUrl}
-              onAttachAsView={attach}
-              onTakeOver={takeOver}
-            />
+            <ReferencesButton entityType="screen" id={screenId} name={title} className="btn btn-sm btn-outline-secondary" />
           </>
         }
       />

@@ -212,3 +212,33 @@
   .editor-header { flex-wrap: wrap; row-gap: 4px; padding-top: 4px; padding-bottom: 4px; }
   .editor-header-left, .editor-header-right, .editor-header-extra { flex-wrap: wrap; }
 }
+
+/* ── 頁の見出し (#1765): パンくず・名前を左に、操作と編集の状態を右に、1 行で ───────────────
+   アプリの帯・タブ・頁の見出しの 3 段の下から本文が始まるよう、高さは 40px に抑える。狭い幅では折り返す (重ねない) */
+.editor-header--page {
+  min-height: 40px;
+  padding: 2px 12px;
+  gap: 12px;
+}
+.editor-header--page .editor-header-left { flex: 0 1 auto; min-width: min(100%, 220px); }
+/* 名前 (パンくずの最後) は削らない。入りきらないときは、道具・操作のほうを次の行へ折り返す */
+.editor-header--page .page-breadcrumb--inline .page-breadcrumb-current { flex-shrink: 0; max-width: 40vw; }
+.editor-header--page .editor-header-center { flex: 0 1 auto; justify-content: flex-start; }
+.editor-header--page .editor-header-right { flex: 1 1 auto; flex-wrap: wrap; row-gap: 4px; }
+/* 閲覧中 / 編集開始・保存などは、右の端 (どの画面でも同じ所) */
+.editor-header-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-left: 8px;
+  border-left: 1px solid var(--hm-border);
+  flex-wrap: wrap;
+}
+.editor-header-dark .editor-header-edit { border-left-color: var(--dz-border, var(--hm-border)); }
+
+.page-more-btn { display: inline-flex; align-items: center; gap: 4px; }
+/* パンくずの区分・一覧は縮めない。名前 (見出し) は 1 行で、入りきらなければ「…」 */
+.editor-header--page .page-breadcrumb--inline { flex-shrink: 0; }
+.editor-header--page .editor-header-left > .editor-header-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.editor-header--page .editor-header-left > .editor-header-title > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -43,6 +43,25 @@ export interface EditSessionChromeProps {
   onForceReleaseCancel: () => void;
   onSaveConflictOverwrite: () => void | Promise<void>;
   onSaveConflictCancel: () => void;
+  /** true: 閲覧中 / 編集開始・保存の並びを、ここに帯で出さない (頁の見出しに EditSessionToolbar で置く #1765) */
+  toolbarInHeader?: boolean;
+}
+
+/** 頁の見出しの右に置く、閲覧中 / 編集開始・保存・編集を終える・保存の状態 (#1765) */
+export function EditSessionToolbar(p: EditSessionChromeProps) {
+  return (
+    <EditModeToolbar
+      inline
+      mode={p.mode}
+      onStartEditing={p.onStartEditing}
+      onSave={p.onSave}
+      onDiscardClick={p.onDiscardClick}
+      onForceReleaseClick={p.onForceReleaseClick}
+      saving={p.saving}
+      dirty={p.dirty}
+      ownerLabel={p.lockedByOther?.ownerSessionId}
+    />
+  );
 }
 
 export function EditSessionChrome(p: EditSessionChromeProps) {
@@ -56,7 +75,7 @@ export function EditSessionChrome(p: EditSessionChromeProps) {
           <button type="button" className="edit-save-error__close" onClick={p.onDismissSaveError} aria-label="閉じる"><i className="bi bi-x-lg" /></button>
         </p>
       )}
-      <EditModeToolbar
+      {!p.toolbarInHeader && <EditModeToolbar
         mode={mode}
         onStartEditing={p.onStartEditing}
         onSave={p.onSave}
@@ -65,7 +84,7 @@ export function EditSessionChrome(p: EditSessionChromeProps) {
         saving={p.saving}
         dirty={p.dirty}
         ownerLabel={p.lockedByOther?.ownerSessionId}
-      />
+      />}
       {mode.kind === "force-released-pending" && <ForcedOutChoiceDialog previousDraftExists={mode.previousDraftExists} onChoice={p.onForcedOutChoice} />}
       {mode.kind === "after-force-unlock" && <AfterForceUnlockChoiceDialog previousOwner={mode.previousOwner} onChoice={p.onAfterForceUnlockChoice} />}
       {p.resumeLeftover && <ResumeDraftBanner leftover={p.resumeLeftover} onContinue={p.onResume} onDiscard={p.onResumeDiscard} />}

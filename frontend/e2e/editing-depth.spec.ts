@@ -4,6 +4,7 @@
  */
 import { test, expect } from "@playwright/test";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, type OpenedWorkspace } from "./helpers/realWorkspace";
+import { switchFlowView } from "./helpers/processFlowHeader";
 
 test.describe.configure({ mode: "serial" });
 
@@ -48,13 +49,12 @@ test.describe("編集体験の深掘り", () => {
     await page.getByTestId("steps-expand-all").click();
     await page.getByTestId("steps-expand-attention").click();
 
-    await page.getByTestId("flow-diagram-open").click();
-    await expect(page.getByTestId("flow-diagram-dialog")).toBeVisible({ timeout: 20000 });
-    await page.getByTestId("fdd-tab-decision").click();
-    await expect(page.getByTestId("fdd-decision")).toBeVisible();
-    await page.getByTestId("fdd-tab-walk").click();
+    // もとの「図で見る」の窓の判定表・机上演習・式を試すは、見出しの「表示: ○○」から本文に出す (#1765 で追従)
+    await switchFlowView(page, "decision");
+    await expect(page.getByTestId("fdd-decision")).toBeVisible({ timeout: 20000 });
+    await switchFlowView(page, "walk");
     await expect(page.getByTestId("fdd-walk")).toBeVisible();
-    await page.getByTestId("fdd-tab-eval").click();
+    await switchFlowView(page, "eval");
     await expect(page.getByTestId("fdd-eval")).toBeVisible();
   });
 
@@ -124,6 +124,8 @@ test.describe("編集体験の深掘り", () => {
   });
 
   test("スクロール位置: 動かした位置を覚える (画面を開き直すと戻る)", async ({ page }) => {
+    // 上の段を減らして本文が広くなり (#1765)、既定の高さでは工程の一覧がほとんど流れない。流れる高さにして確かめる
+    await page.setViewportSize({ width: 1280, height: 560 });
     await ws.gotoActive(page, "/process-flow/edit/order-confirm");
     await expect(page.locator(".step-card").first()).toBeVisible({ timeout: 20000 });
     await page.locator(".step-card").first().hover();

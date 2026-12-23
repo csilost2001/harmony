@@ -1248,6 +1248,8 @@ function FlowEditorInner() {
   );
   const lockedByOther = mode.kind === "locked-by-other" ? mode : null;
 
+  // 編集を始め、読んだ中身を元の版にする (#1775)
+  const startEditingAndReload = () => { void actions.startEditing().then(reloadProject).catch((err) => reportFailure(err, "画面フローの読み込み")); /* 元の版 = 読んだ中身 #1775 */ };
   return (
     <div className={`flow-root${isReadonly ? " readonly-mode" : ""}`}>
       {showDiscardDialog && (
@@ -1283,29 +1285,6 @@ function FlowEditorInner() {
           onCancel={() => setShowResumeDialog(false)}
         />
       )}
-      <EditModeToolbar
-        mode={mode}
-        onStartEditing={() => { void actions.startEditing().then(reloadProject).catch((err) => reportFailure(err, "画面フローの読み込み")); /* 元の版 = 読んだ中身 #1775 */ }}
-        onSave={() => { void handleSave(); }}
-        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges: () => isDirtyRef.current, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
-        onForceReleaseClick={() => setShowForceReleaseDialog(true)}
-        saving={isSaving}
-        dirty={isDirty}
-        ownerLabel={lockedByOther?.ownerSessionId}
-      />
-      {/* #994: collab UX 整合 — Viewer attach / take-over / 新規 draft / 履歴 */}
-      <div className="d-flex justify-content-end" style={{ padding: "4px 8px" }}>
-        <EditSessionDropdown
-          resourceType="flow"
-          resourceId="singleton"
-          currentMode={mode}
-          currentSessionId={sessionId}
-          onStartEditing={() => { void actions.startEditing().then(reloadProject).catch((err) => reportFailure(err, "画面フローの読み込み")); /* 元の版 = 読んだ中身 #1775 */ }}
-          onViewerAttached={syncSessionToUrl}
-          onAttachAsView={attach}
-          onTakeOver={takeOver}
-        />
-      </div>
       {serverChanged && (
         <ServerChangeBanner
           onReload={handleReset}
@@ -1313,6 +1292,13 @@ function FlowEditorInner() {
         />
       )}
       <FlowSubToolbar
+        editMode={<>
+          <EditSessionDropdown resourceType="flow" resourceId="singleton" currentMode={mode} currentSessionId={sessionId} onStartEditing={startEditingAndReload}
+            onViewerAttached={syncSessionToUrl} onAttachAsView={attach} onTakeOver={takeOver} />
+          <EditModeToolbar inline mode={mode} onStartEditing={startEditingAndReload} onSave={() => { void handleSave(); }}
+            onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges: () => isDirtyRef.current, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
+            onForceReleaseClick={() => setShowForceReleaseDialog(true)} saving={isSaving} dirty={isDirty} ownerLabel={lockedByOther?.ownerSessionId} />
+        </>}
         projectName={projectName}
         screenCount={screenCount}
         zoomLevel={zoomLevel}

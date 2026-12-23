@@ -11,7 +11,7 @@ import { useResourceEditor } from "../../hooks/useResourceEditor";
 import { useEditSession } from "../../hooks/useEditSession";
 import { useSaveShortcut } from "../../hooks/useSaveShortcut";
 import { useSessionUrlSync } from "../../hooks/useSessionUrlSync";
-import { EditorHeader, type EditorHeaderSaveReset, type EditorHeaderBackLink } from "../common/EditorHeader";
+import { EditorHeader, type EditorHeaderSaveReset } from "../common/EditorHeader";
 import { RenameEntityDialog } from "../common/RenameEntityDialog";
 import { ReferencesButton } from "../common/ReferencesButton";
 import { RenameEntityUndoToast } from "../common/RenameEntityUndoToast";
@@ -271,16 +271,6 @@ export function SequenceEditor() {
         <ServerChangeBanner onReload={handleReset} onDismiss={dismissServerBanner} />
       )}
 
-      <EditModeToolbar
-        mode={mode}
-        onStartEditing={actions.startEditing}
-        onSave={handleSave}
-        onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
-        onForceReleaseClick={() => setShowForceReleaseDialog(true)}
-        saving={isSaving}
-        dirty={isDirty}
-        ownerLabel={lockedByOther?.ownerSessionId}
-      />
 
       {mode.kind === "force-released-pending" && (
         <ForcedOutChoiceDialog
@@ -331,12 +321,8 @@ export function SequenceEditor() {
       )}
 
       <EditorHeader
-        title={<><i className="bi bi-arrow-repeat" /> シーケンス編集: <code>{seq.physicalName}</code></>}
-        backLink={{
-          label: "シーケンス一覧",
-          onClick: () => navigate(wsPath("/sequence/list")),
-        } satisfies EditorHeaderBackLink}
-        extraRight={
+        crumbOf="sequence"
+        editMode={
           <>
             <EditSessionDropdown
               resourceType="sequence"
@@ -348,24 +334,30 @@ export function SequenceEditor() {
               onAttachAsView={attach}
               onTakeOver={takeOver}
             />
+            <EditModeToolbar
+              inline
+              mode={mode}
+              onStartEditing={actions.startEditing}
+              onSave={handleSave}
+              onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
+              onForceReleaseClick={() => setShowForceReleaseDialog(true)}
+              saving={isSaving}
+              dirty={isDirty}
+              ownerLabel={lockedByOther?.ownerSessionId}
+            />
+          </>
+        }
+        title={<><i className="bi bi-arrow-repeat" /> シーケンス編集: <code>{seq.physicalName}</code></>}
+        more={[{
+          // #1298 I-6 (RFC #1284): id rename refactor
+          key: "rename-id", testId: "rename-entity-open-btn-sequence", label: "ID を変更 (参照している設計もまとめて書き換え)…", icon: "bi-tag",
+          disabled: isReadonly || isDirty,
+          disabledReason: isReadonly ? "編集モードに切り替えてから ID を変更できます" : "未保存の変更があります。保存または破棄してから ID を変更してください",
+          onClick: () => setShowRenameDialog(true),
+        }]}
+        extraRight={
+          <>
             {sequenceId && <ReferencesButton entityType="sequence" id={sequenceId} name={seq.physicalName || seq.name || ""} />}
-            {/* #1298 I-6 (RFC #1284): id rename refactor */}
-            <button
-              type="button"
-              className="btn btn-sm btn-outline-secondary"
-              onClick={() => setShowRenameDialog(true)}
-              disabled={isReadonly || isDirty}
-              title={
-                isReadonly
-                  ? "編集モードに切り替えてから ID を変更できます"
-                  : isDirty
-                  ? "未保存の変更があります。保存または破棄してから ID を変更してください"
-                  : "ID を変更 (参照している設計もまとめて書き換えます)"
-              }
-              data-testid="rename-entity-open-btn-sequence"
-            >
-              <i className="bi bi-tag" /> id 変更
-            </button>
           </>
         }
         saveReset={isReadonly ? undefined : {

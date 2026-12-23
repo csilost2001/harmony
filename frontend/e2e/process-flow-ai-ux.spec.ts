@@ -147,9 +147,9 @@ test.describe("ProcessFlow AI 依頼 UX (#1081)", { tag: ["@smoke"] }, () => {
     await expect(page.locator(".process-flow-ai-panel .process-flow-ai-chip").filter({ hasText: "S1: 親ステップ" })).toBeVisible();
 
     await expect(page.locator(".step-card:visible")).toHaveCount(3);
-    await page.getByRole("button", { name: "ラフ" }).click();
+    await page.getByRole("group", { name: "編集レベル" }).getByRole("button", { name: "ラフ" }).click(); // 深さは右の詳細の頭 (#1765 で追従)
     await expect(page.locator(".step-card:visible")).toHaveCount(2);
-    await page.getByRole("button", { name: "詳細" }).click();
+    await page.getByRole("group", { name: "編集レベル" }).getByRole("button", { name: "詳細" }).click();
     await expect(page.locator(".step-card:visible")).toHaveCount(3);
   });
 });

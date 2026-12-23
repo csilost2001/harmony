@@ -127,7 +127,8 @@ test.describe("ビュー定義 E2E", { tag: ["@regression"] }, () => {
     // 保存の書き込みが終わってから一覧へ戻る (押した直後の「保存中」でも押せなくなるので、toBeDisabled では保存の完了を待てない。#1627)
     await saveAndWait(page);
 
-    await page.getByTestId("editor-header-back").click();
+    // 一覧へは、頁の見出しのパンくずの「ビュー定義一覧」から 1 回で戻る (「← ビュー定義一覧」はやめた #1765 で追従)
+    await page.getByTestId("breadcrumb-link").filter({ hasText: "ビュー定義一覧" }).click();
     await expect(page).toHaveURL(/\/w\/[^/]+\/view-definition\/list$/);
     await expect(page.getByText(UPDATED_NAME).first()).toBeVisible();
   });

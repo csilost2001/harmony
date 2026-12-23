@@ -130,7 +130,8 @@
 
 /* 本文の操作ボタンを止める。ヘッダー右の操作 (編集セッション一覧・参照元・AI レビュー等) は閲覧中も使う。
    編集が必要なもの (id 変更など) は、ボタン自身の disabled で止めている */
-.readonly-mode .btn:not(.edit-mode-toolbar .btn):not(.edit-mode-modal .btn):not(.editor-header-extra .btn):not(.esd-root .btn) {
+/* 見出しのドロップダウン (処理フローのアクション・表示) と「… その他」も閲覧中に使う (#1765) */
+.readonly-mode .btn:not(.edit-mode-toolbar .btn):not(.edit-mode-modal .btn):not(.editor-header-extra .btn):not(.esd-root .btn):not(.page-more-btn):not(.pf-picker-btn) {
   pointer-events: none;
   opacity: 0.6;
 }
@@ -216,3 +217,28 @@
 .edit-resume-banner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 14px; background: var(--hm-surface-2); border-bottom: 1px solid var(--hm-border); color: var(--hm-fg); font-size: calc(13px * var(--hm-font-scale)); }
 .edit-resume-banner__text { flex: 1 1 auto; min-width: 0; }
 .edit-resume-banner__note { margin-left: 6px; color: var(--hm-fg-muted); }
+
+/* 頁の見出しの中に並べる形 (#1765)。帯の背景・下線を付けない */
+.edit-mode-toolbar.edit-mode-toolbar--inline {
+  padding: 0;
+  background: transparent;
+  border-bottom: 0;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.edit-mode-toolbar--inline .edit-mode-lock-info { flex: 0 1 auto; white-space: nowrap; }
+.edit-mode-toolbar--inline .edit-mode-state { padding: 2px 8px; border-radius: 999px; background: var(--hm-surface-2); white-space: nowrap; }
+.edit-mode-toolbar--inline .edit-mode-state--editing { background: var(--hm-accent-soft); }
+.edit-mode-toolbar--inline.edit-mode-toolbar--locked .edit-mode-lock-info,
+.edit-mode-toolbar--inline.edit-mode-toolbar--force-released .edit-mode-alert,
+.edit-mode-toolbar--inline.edit-mode-toolbar--after-force-unlock .edit-mode-alert { padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--hm-hue-amber) 14%, var(--hm-surface)); }
+.edit-mode-toolbar--inline .edit-mode-save-status { margin-left: 0; max-width: 220px; white-space: nowrap; }
+/* 案内 (← 押すと…) は、幅に余裕があるときだけ。名前の補足 (title) には、いつも出る */
+.edit-mode-toolbar--inline .edit-mode-hint { white-space: nowrap; }
+@media (max-width: 1599px) {
+  .edit-mode-toolbar--inline .edit-mode-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+
+/* 続きの帯は 1 行に詰める (帯が出たときも、本文の始まりが大きく下がらないように #1765)。文が長いときだけ折り返す */
+.edit-resume-banner { padding: 3px 12px; min-height: 32px; box-sizing: border-box; row-gap: 2px; font-size: calc(12.5px * var(--hm-font-scale)); }
+.edit-resume-banner .edit-mode-btn { min-height: 24px; padding: 2px 10px; }
