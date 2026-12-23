@@ -73,6 +73,9 @@ test.describe("要確認の「直す」", { tag: ["@regression"] }, () => {
     await expect(page.locator('tr[data-deeplink="item:addProductCode"]')).toHaveClass(/screen-items-row-selected/, { timeout: 15000 });
     await expect(page.getByText(/入力の項目には、項目定義の画面に「値の出所と保存先」の欄が無いため/)).toBeVisible({ timeout: 10000 });
     await expect(page.locator("[data-issue-jump]")).toHaveCount(0);
+    // 入力の項目では、結びの欄の無い詳細の行を開かない (URL にも欄を付けない)
+    await expect(page).toHaveURL(/#item=addProductCode$/);
+    await expect(page.locator('tr[data-deeplink="item:addProductCode"] + tr.screen-items-detail-row')).toHaveCount(0);
 
     // テーブルの列: 列が選ばれ、列の詳細が開いて「スケール」に印
     await fix(page, "カラム「unit_price」の DECIMAL に小数の桁数がありません");

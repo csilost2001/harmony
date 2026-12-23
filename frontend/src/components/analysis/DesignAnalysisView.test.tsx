@@ -7,7 +7,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { buildDesignDocument, issueJump, issueKey, type CheckSettings, type DesignDocInput } from "@harmony/shared";
 import { deepLinkHash } from "../../utils/deepLink";
-import { clearPendingJump, getPendingJump } from "../../utils/issueJump";
+import { clearPendingJump, getPendingJump, jumpLink } from "../../utils/issueJump";
 import { tiny } from "./logic/fixtures";
 
 const request = vi.fn();
@@ -112,7 +112,7 @@ describe("要確認: 「直す」(#1767)", () => {
     expect(btn.getAttribute("data-reach")).toBe(j.reach);
     const before = request.mock.calls.length;
     fireEvent.click(btn);
-    const link = { kind: j.select!.kind, id: j.select!.id, ...(j.select!.field ? { field: j.select!.field } : {}), ...(j.select!.within ? { within: j.select!.within } : {}) };
+    const link = jumpLink(j)!;
     expect(screen.getByTestId("where").textContent).toBe(`/w/x${j.path}${deepLinkHash(link)}`);
     expect(getPendingJump()?.link).toEqual(link);
     expect(request.mock.calls.slice(before).filter(([m]) => !String(m).startsWith("designCheck.load") && m !== "design.progress")).toEqual([]);

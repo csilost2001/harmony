@@ -7,8 +7,8 @@ import { useNavigate } from "react-router-dom";
 import { buildDesignDocument, issueCounts, issueFixPlace, issueJump, issueKey, localDate, matchesSeverityFilter, skippedIssues, stripFieldPaths, type DocIssue, type DesignDocInput, type IssueJumpContext, type IssueSeverityFilter, type IssueSuppression } from "@harmony/shared";
 import { mcpBridge } from "../../../mcp/mcpBridge";
 import { useWorkspacePath } from "../../../hooks/useWorkspacePath";
-import { deepLinkHash, type DeepLink } from "../../../utils/deepLink";
-import { setPendingJump } from "../../../utils/issueJump";
+import { deepLinkHash } from "../../../utils/deepLink";
+import { jumpLink, setPendingJump } from "../../../utils/issueJump";
 import { reportFailure } from "../../../utils/failureToast";
 import { showToast } from "../../../utils/toast";
 import { getUserName } from "../../../utils/userIdentity";
@@ -35,9 +35,9 @@ function FixButton({ issue, ctx }: { issue: DocIssue; ctx: IssueJumpContext }) {
     ? `${j.designLabel}を開いて、直す欄に印を付けます${j.fieldLabel ? ` (${j.fieldLabel})` : ""}`
     : `${j.designLabel}を開きます。${j.note ?? ""}`;
   const go = () => {
-    if (!j.select) { navigate(wsPath(j.path)); return; }
-    const link: DeepLink = { kind: j.select.kind, id: j.select.id, ...(j.select.field ? { field: j.select.field } : {}), ...(j.select.within ? { within: j.select.within } : {}) };
-    // 理由 (欄まで届かないとき) を添えて先に置き、それから開く。欄に印を付けられたときは知らせない
+    const link = jumpLink(j);
+    if (!link) { navigate(wsPath(j.path)); return; }
+    // 理由 (欄まで届かないとき) を添えて先に置き、それから開く。欄まで届かない飛び先には欄を付けない。欄に印を付けられたときは知らせない
     setPendingJump(link, j.note);
     navigate(`${wsPath(j.path)}${deepLinkHash(link)}`);
   };

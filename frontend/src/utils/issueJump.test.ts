@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
-  clearPendingJump, getPendingJump, locateJumpField, markJumpField, registerJumpSelector, revealJumpField, runJumpSelectors, screenItemsJumpRow,
+  clearPendingJump, getPendingJump, jumpLink, locateJumpField, markJumpField, registerJumpSelector, revealJumpField, runJumpSelectors, screenItemsJumpRow,
   selectFlowStepForJump, selectReportPartForJump, selectScreenItemForJump, setPendingJump,
 } from "./issueJump";
 
@@ -114,9 +114,39 @@ describe("欄を探す", () => {
   });
 });
 
+describe("「直す」の飛び先 → リンク", () => {
+  it("欄まで届く飛び先だけ欄を付ける (入力の項目の結びの欄など、欄まで届かないものは選ぶまで)", () => {
+    expect(jumpLink({ reach: "field", select: { kind: "item", id: "a", field: "maxLength" } })).toEqual({ kind: "item", id: "a", field: "maxLength" });
+    expect(jumpLink({ reach: "element", select: { kind: "item", id: "a", field: "binding.ref.columnId" } })).toEqual({ kind: "item", id: "a" });
+    expect(jumpLink({ reach: "field", select: { kind: "step", id: "s", field: "sql", within: "a1" } })).toEqual({ kind: "step", id: "s", field: "sql", within: "a1" });
+    expect(jumpLink({ reach: "design" })).toBeNull();
+  });
+});
+
+describe("工程のカードの中だけを見る (入れ子の工程は除く)", () => {
+  const nested = `<div class="step-card-wrapper" data-deeplink="step:p" id="p"><div class="step-card"><div class="step-card-header" data-expanded="true" id="ph"></div>
+      <div data-field-path="sql" id="psql"></div>
+      <div class="step-card-wrapper" data-deeplink="step:c" id="c"><div class="step-card"><div class="step-card-header" data-expanded="false" id="ch"></div><div data-field-path="runIf" id="crun"></div><div data-field-path="sql" id="csql"></div></div></div>
+    </div></div>`;
+  it("開いている工程では、入れ子の閉じた工程のカードを開かない", () => {
+    document.body.innerHTML = nested;
+    const clicked = vi.fn();
+    document.getElementById("ch")!.addEventListener("click", clicked);
+    expect(revealJumpField(document.getElementById("p")!, { kind: "step", id: "p", field: "id" })).toBe(false);
+    expect(clicked).not.toHaveBeenCalled();
+  });
+  it("欄は、その工程のカードのものだけ (入れ子の工程の同じ欄には付けない)", () => {
+    document.body.innerHTML = nested;
+    const p = document.getElementById("p")!;
+    expect(locateJumpField(document, p, { kind: "step", id: "p", field: "sql" })?.id).toBe("psql");
+    expect(locateJumpField(document, p, { kind: "step", id: "p", field: "runIf" })).toBeNull();
+    expect(locateJumpField(document, document.getElementById("c")!, { kind: "step", id: "c", field: "runIf" })?.id).toBe("crun");
+  });
+});
+
 describe("欄を出す", () => {
   it("閉じている工程のカードは、見出しを押して開く (開いていれば何もしない)。業務フローの工程は開かない", () => {
-    document.body.innerHTML = `<div data-deeplink="step:s1" id="st"><div class="step-card-header" data-expanded="false" id="h"></div></div>`;
+    document.body.innerHTML = `<div class="step-card-wrapper" data-deeplink="step:s1" id="st"><div class="step-card"><div class="step-card-header" data-expanded="false" id="h"></div></div></div>`;
     const clicked = vi.fn();
     document.getElementById("h")!.addEventListener("click", clicked);
     expect(revealJumpField(document.getElementById("st")!, { kind: "step", id: "s1", field: "sql" })).toBe(true);
@@ -152,6 +182,15 @@ describe("編集画面ごとの選び方 (表示の状態だけを変える)", (
     expect([...grow(new Set([0]))]).toEqual([0, 1]);
     expect(detail).not.toHaveBeenCalled();
     expect(selectScreenItemForJump({ kind: "item", id: "nope" }, items, { select, detail, error, events })).toBe(false);
+    // 結びの欄: 表示の項目は詳細の行を開き、入力の項目 (既定も入力) は開かない (直接の URL で欄つきで開いても)
+    const rows = [{ id: "out", direction: "out" }, { id: "both", direction: "both" }, { id: "in", direction: "in" }, { id: "dflt" }];
+    detail.mockClear();
+    for (const id of ["out", "both"]) selectScreenItemForJump({ kind: "item", id, field: "binding.ref.columnId" }, rows, { select, detail, error, events });
+    expect(detail).toHaveBeenCalledTimes(2);
+    detail.mockClear();
+    for (const id of ["in", "dflt"]) expect(selectScreenItemForJump({ kind: "item", id, field: "binding.ref.columnId" }, rows, { select, detail, error, events })).toBe(true);
+    expect(detail).not.toHaveBeenCalled();
+    expect(select).toHaveBeenLastCalledWith(new Set([3]));
     expect(selectScreenItemForJump({ kind: "item", id: "a" }, undefined, { select, detail, error, events })).toBe(false);
   });
 

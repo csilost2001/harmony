@@ -8,8 +8,20 @@
  *
  * 仕様: docs/spec/design-check.md「要確認の飛び先」
  */
-import { screenItemFieldTarget, TABLE_COLUMN_FIELDS } from "@harmony/shared";
+import { screenItemFieldTarget, SCREEN_ITEMS_VIEW_OUTPUT_FIELDS, TABLE_COLUMN_FIELDS, type IssueJump } from "@harmony/shared";
 import type { DeepLink, DeepLinkKind } from "./deepLink";
+
+// ── 「直す」の飛び先 → リンク ─────────────────────────────────────
+
+/**
+ * 「直す」の飛び先を、画面の中のリンクにする。欄まで届かない飛び先 (入力の項目の結びの欄など) は、欄を付けない
+ * (付けると、欄の無い続きの行を開いてしまう。選ぶまでにして、理由を知らせる)。選ぶものが無ければ null (画面を開くだけ)
+ */
+export function jumpLink(j: Pick<IssueJump, "select" | "reach">): DeepLink | null {
+  if (!j.select) return null;
+  const { kind, id, field, within } = j.select;
+  return { kind, id, ...(field && j.reach === "field" ? { field } : {}), ...(within ? { within } : {}) };
+}
 
 // ── 待っている飛び先 ─────────────────────────────────────────────
 
@@ -198,7 +210,9 @@ function locateBusinessField(root: ParentNode, inspector: string, field: string)
 function locateStepField(el: Element, field: string): HTMLElement | null {
   const esc = (v: string) => (typeof CSS !== "undefined" && CSS.escape ? CSS.escape(v) : v.replace(/["\\]/g, "\\$&"));
   const head = field.split(/[.[]/)[0];
-  return el.querySelector<HTMLElement>(`[data-field-path="${esc(field)}"]`) ?? (head !== field ? el.querySelector<HTMLElement>(`[data-field-path="${esc(head)}"]`) : null);
+  // その工程のカードの欄だけ (入れ子の工程 (分岐・繰り返しの中) のカードの欄には付けない)
+  const own = (sel: string): HTMLElement | null => Array.from(el.querySelectorAll<HTMLElement>(sel)).find((f) => f.closest('.step-card-wrapper, [data-deeplink^="step:"]') === el) ?? null;
+  return own(`[data-field-path="${esc(field)}"]`) ?? (head !== field ? own(`[data-field-path="${esc(head)}"]`) : null);
 }
 
 /**
@@ -226,7 +240,8 @@ export function locateJumpField(root: ParentNode, el: Element, link: DeepLink): 
  */
 export function revealJumpField(el: Element, link: DeepLink): boolean {
   if (link.kind !== "step" || el.closest('[data-testid="business-flow-editor"]')) return false;
-  const header = el.querySelector<HTMLElement>('.step-card-header[data-expanded="false"]');
+  // その工程のカードの見出しだけ (入れ子の工程の閉じたカードは開かない)
+  const header = el.querySelector<HTMLElement>(':scope > .step-card > .step-card-header[data-expanded="false"]');
   if (!header) return false;
   header.click();
   return true;
@@ -272,14 +287,16 @@ type SetIndexSet = (fn: (s: Set<number>) => Set<number>) => void;
 
 /** 項目定義の画面: その項目の行を選び、欄のある続きの行 (詳細・入力の誤りの文・イベント) を開く */
 export function selectScreenItemForJump(
-  link: DeepLink, items: ReadonlyArray<{ id?: string }> | undefined,
+  link: DeepLink, items: ReadonlyArray<{ id?: string; direction?: string }> | undefined,
   set: { select: (s: Set<number>) => void; detail: SetIndexSet; error: SetIndexSet; events: SetIndexSet },
 ): boolean {
   const i = items?.findIndex((it) => it.id === link.id) ?? -1;
   if (i < 0) return false;
   set.select(new Set([i]));
   const row = screenItemsJumpRow(link.field);
-  if (row) set[row]((s) => (s.has(i) ? s : new Set(s).add(i)));
+  // 結びの欄 (Binding 設定) は表示・入力と表示の項目にだけある。入力の項目 (既定も入力) では、詳細の行を開かない (直接の URL で開いたときも)
+  const outputOnly = SCREEN_ITEMS_VIEW_OUTPUT_FIELDS.has(screenItemFieldTarget(link.field).field ?? "");
+  if (row && !(outputOnly && (items![i].direction ?? "in") === "in")) set[row]((s) => (s.has(i) ? s : new Set(s).add(i)));
   return true;
 }
 
