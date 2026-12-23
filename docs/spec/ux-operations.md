@@ -30,6 +30,7 @@ category: ui
 
 | 設定 | 値 | 仕組み |
 |---|---|---|
+| 見せる機能 (#1766) | 基本だけ / すべて | メニュー・処理フローのブロック・画面デザイナのめったに使わない設定を、「基本だけ」では畳む。覚えた値が無ければ「すべて」。初めて使うブラウザで新しいワークスペースを作ったときだけ「基本だけ」で始まる。localStorage `harmony.featureLevel` (`store/featureLevelStore.ts`)。詳細: [ui-terms.md](ui-terms.md) 4 章。「標準に戻す」はこの設定を変えない |
 | 文字サイズ | 小 0.9 / 標準 / 大 1.15 / 特大 1.3 | `<html data-font-scale>` → `--hm-font-scale`。CSS の `font-size` は `calc(Npx * var(--hm-font-scale))` で書く (`npm run check` の「文字サイズの検査」が、px の直書きを止める。`node scripts/dev/scale-font-sizes.mjs --write` で直せる)。rem / em は、html の文字サイズ (rem の基準) と親から引き継ぐ |
 | 密度 | 標準 / コンパクト | `<html data-density>` → `--hm-row-py` (表の行の縦の余白。一覧・画面項目・分析・工程表・「表で編集」) |
 | コントラスト | 標準 / 高 | `<html data-contrast>` → 淡い文字と罫線の色トークンを濃くする |

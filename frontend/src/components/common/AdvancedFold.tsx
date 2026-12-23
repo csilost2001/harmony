@@ -1,5 +1,6 @@
 /**
- * 「詳しい設定」の畳み (#1766)。「基本だけ」のときだけ、めったに使わない設定を畳む。「すべて」のときは、畳まずに今までどおり出す。
+ * 「詳しい設定」の畳み (#1766)。「基本だけ」のときだけ、めったに使わない設定を畳む。「すべて」のときは、畳まずに今までどおり出す
+ * (要素の形は同じにして、枠と見出しだけを消す。切り替えても中の欄を作り直さない)。
  *
  * - 中の設定に値が入っていれば、はじめから開いて出し、見出しに「値あり N 件」を添える (使っている設定を隠さない)。
  *   利用者が閉じても、件数は見出しに残る
@@ -22,10 +23,12 @@ export function AdvancedFold({ filled, children, testId = "advanced-fold", label
   // あとから値が入った (読み込み・取り込み・別の人の保存) ときも開く
   const hasValue = filled > 0;
   useEffect(() => { if (hasValue) setOpen(true); }, [hasValue]);
-  if (!basicOnly) return <>{children}</>;
+  // 「すべて」と「基本だけ」で要素の形を変えない (表示の設定を切り替えても、中の欄を作り直さず、打ちかけの値を消さない)。
+  // 「すべて」では、いつも開き、見出しを出さない (今までと同じ見え方)
   return (
-    <details className="adv-fold" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid={testId}>
-      <summary className="adv-fold-summary">
+    <details className={`adv-fold${basicOnly ? "" : " adv-fold-flat"}`} open={basicOnly ? open : true}
+      onToggle={(e) => { if (basicOnly) setOpen((e.currentTarget as HTMLDetailsElement).open); }} data-testid={basicOnly ? testId : undefined}>
+      <summary className="adv-fold-summary" hidden={!basicOnly} onClick={(e) => { if (!basicOnly) e.preventDefault(); }}>
         {label}
         {filled > 0
           ? <span className="adv-fold-count" data-testid={`${testId}-count`}>値あり {filled} 件</span>
