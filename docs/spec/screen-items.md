@@ -185,6 +185,8 @@ Phase 4-β migration (#712) で **embed 形式に統一**。`data/screen-items/{
 - `FieldType` の `kind: "custom"` は v3 で廃止、`extension` (namespace:identifier) で代替
 - `direction` は **データ方向のみ**を表す (`in` / `out` / `both`)。一覧・表などの UI 形態は `presentation`、Form / DTO / JSON / flow 等のデータソースは `binding` で表す (#1445)
 
+**結びの意味 (値の出所と保存先。#1768 で入力の項目の分を決めた)**: `binding` は、項目の値がどこから来て、どこへ行くかの宣言で、`direction` と組にして読む。表示 (`out`)・入力と表示 (`both`) の項目の結びの意味は変えない。入力 (`in`) の項目を `tableColumn` に結ぶと「出所は利用者の入力、保存先はその列」(保存するのは押したときの処理フローの工程。結びは処理を作らない)。`viewColumn`・`expression`・`catalog` は入力の保存先にならない。処理フローの工程が書く列と結びが違えば、工程が正。スキーマは変えない (同じ `tableColumn` の意味が入出力で決まる)。表・点検・コード生成での使い方は [screen-unified-editor.md](screen-unified-editor.md) 5 章、点検は [design-check.md](design-check.md) の「画面の動きと結び」、画面に出す名前 (「値の出所と保存先」・種類の名前) は `shared/src/screenEditorTerms.ts` の `SCREEN_ITEM_BINDING_KIND_LABELS`
+
 ---
 
 ### (B) 処理フローとの関係 — **#321 で実装着手**
@@ -365,6 +367,14 @@ MVP は 1-2-3 まで。4-5-6 は段階的に。
 - `ProcessFlow.actions[].inputs[].screenItemRef`
 - `ProcessFlow.actions[].outputs[].screenItemRef`
 - 上記のネスト (サブステップ / loop / branch 内) も再帰走査
+
+### 同じ画面の中の参照 (#1775・#1768)
+
+ID を変えると、同じ 1 つの編集で、同じ画面の中の参照も付け替える (元に戻すで全部戻る)。処理フローからの参照があるときは、保存してからサーバで改名する (#1775)。
+
+- 部品の `itemRef`・独自部品の差し込み口 (画面項目) の値・画面の流しの置き換え先・リンクの引数と一覧の行のリンクの `@item.<ID>`・同じ画面のイベントの渡す値と効果の `@this.item.<ID>` / `@screen.<この画面>.item.<ID>` と効果の対象 (今の項目定義が付け替える。#1775)
+- 部品の ID が古い項目の ID と同じ部品 (多くても 1 つ。今もこの項目を表すもの) の部品の ID と、マーカーの位置 (`$.items[<ID>]`・その部品の `$.layout.nodes[<ID>]`)。新しい ID の部品がすでにあるとき・番号を付けた 2 つ目からの部品 (`saveButton2`) は変えない ([screen-unified-editor.md](screen-unified-editor.md) 2.6)
+- 関数は `@harmony/shared` の `renameItemInScreen` (上の全部)。今の項目定義は、部品の ID とマーカーの位置を付け替えない関数 (`renameItemInDocument`) を使っている。1 つにまとめた画面 ([screen-unified-editor.md](screen-unified-editor.md) 6.1 の PR 2) で `renameItemInScreen` に替える。試験 `shared/src/screenEditorDocument.test.ts` が、同梱のサンプルの全画面・全項目で、古い ID を指す所が残らないこと・点検の指摘が増えないこと・戻すと原本と同じことを見る
 
 ### 対象外
 

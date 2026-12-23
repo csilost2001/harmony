@@ -4,7 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { parseCheckSettings, parseDocTemplate, summarizeOpenApi } from "@harmony/shared";
+import { dropBrokenFlowParts, parseCheckSettings, parseDocTemplate, sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, summarizeOpenApi } from "@harmony/shared";
 
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; } };
 /** ファイルが無ければ null、あるのに読めない (JSON が壊れている) ときは例外 */
@@ -124,16 +124,19 @@ export function loadWorkspaceInput(dir, warn = console.warn) {
     }
   }
 
+  // 一覧であるはずの項目が null や文字になっている書きかけの設計で、検査・設計書が落ちないよう、読める形にそろえる
+  // (backend の designInput.ts と同じ。写しを直す。崩れはスキーマの検査が原本から知らせる。#1768)
+  const cleanFlow = (f) => { const c = structuredClone(f); dropBrokenFlowParts(c); return sanitizeProcessFlow(c); };
   const input = {
     project: { name: harmony.meta?.name ?? path.basename(dir), description: harmony.meta?.description },
-    screens,
-    flows,
-    tables,
+    screens: screens.map(sanitizeScreen),
+    flows: flows.map(cleanFlow),
+    tables: tables.map(sanitizeTable),
     transitions: harmony.entities?.screenTransitions ?? [],
     messages: conventions?.msg ?? {},
     layoutComponents,
-    businessFlows,
-    reports,
+    businessFlows: businessFlows.map(sanitizeBusinessFlow),
+    reports: reports.map(sanitizeReport),
     roles: conventions?.role ?? {},
     permissions: conventions?.permission ?? {},
     limits: conventions?.limit ?? {},

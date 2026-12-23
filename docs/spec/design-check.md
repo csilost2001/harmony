@@ -39,6 +39,10 @@ category: design
   - 処理フローの入力: アクションの入力のうち、どの工程からも読まれていないもの (**情報**。入力ごとに 1 件)。読み方は `@名前`・`@inputs.名前`・`@inputs['名前']`・検証の `rules[].field` (`@` なしの名前)。`@inputs` をまるごと渡す工程があるとき・工程が 1 つもないときは見ない
   - 入力の検証 (#1647): 検証の工程に `rules` が無く文章 (`conditions`・説明) だけ、`rules` に確かめる値が無い (`regex` に `pattern` / `patternRef` が無いなど)、`custom` に `condition` が無い (いずれも警告)。`custom` の式が 1 つの欄の長さ・範囲の比較だけなら、`rules` の `maxLength` / `minLength` / `range` で書ける (info)。`rules` から DTO と画面の確かめを作るのは `npm run export:validation` ([code-generation.md](code-generation.md))
 - **共通処理と取引 (#1686。`shared/src/analysis/transactionChecks.ts`)**: アクションが `transaction: "mandatory"` (取引の中でだけ呼ばれる処理) の共通処理を、`commonProcess` で取引の外から呼んでいる (**エラー**。取引の中 = `transactionScope` の `steps[]` の中、または呼び元のアクション自身も `mandatory`)。取引の中で呼ぶ共通処理 (さらに呼ぶ先もたどる) が `externalSystem` を含む (**警告**。呼ぶ先の `onCommit`・`onRollback` の中と `fireAndForget: true` は除く)。仕様: [process-flow-transaction.md](process-flow-transaction.md) §2.2
+- **画面の動きと結び (#1768。`shared/src/analysis/screenBehavior.ts`。試験は `screenBehavior.test.ts`)**: 仕様は [screen-unified-editor.md](screen-unified-editor.md) 2.3.3・5 章。文の終わりの `(binding)` / `(props.screenRef)` は欄のキーで、画面の右の詳細の飛び先を引く (`shared/src/screenEditorTerms.ts` の `issueFieldKey` → `screenItemFieldTarget`)
+  - 入力の項目の結び (どれも**情報**。入力 `in` の項目だけを見る。表示・入力と表示の項目には出さない): (1) 列に結んだ入力の項目の表ごとに、その画面のどのイベントの処理 (呼ぶ共通処理 `commonProcess` もたどる) も、その表を追加・更新していない (`SELECT` / `DELETE` / `LOCK` のほかの操作は、書くとみなす)。イベントの無い画面も出す (2) 呼ぶアクションが、項目の値 (渡す値 `argumentMapping` が `@this.item.<ID>` / `@screen.<この画面>.item.<ID>` だけの入力。その項目自身のイベントでは `@self` / `@self.value` も同じ項目の値とみなす) を、結びと同じ表の別の列に書く。`INSERT … (列) VALUES (…)` と `UPDATE … SET 列 = …` の SQL から読み取れるときだけ比べ (自然文だけ・`INSERT … SELECT` などは比べない)、結んだ列にも書くなら出さない。物理名の無い列 (書きかけ) に結んだ項目は比べない (3) ビューの列・計算式・カタログを、入力の項目に結んでいる。結びは宣言で、実際に書くのは処理フローの工程なので、知らせは情報だけ
+  - ボタンの終わったら (項目にイベントがあり、部品に行き先の画面 `props.screenRef` もあるボタン): 呼ぶアクションで**必ず通る**画面遷移の工程があり、行き先が違う (**警告**。処理フローの遷移が先に効き、ボタンの行き先は使われない)。必ず通るのは、最上位 (分岐の外。条件の無い取引の囲み `transactionScope` の本体の中も最上位と同じ。確定のあと・取り消しのとき `onCommit` / `onRollback` の中は除く) にあり、条件 (`runIf`) が無く、その手前に途中で終わる・飛ぶかもしれない工程 (条件つきの `return`・`return` や `jump` を中に含む分岐などの工程・`jump`) が無いものだけ。手前に条件の無い最上位の `return` があれば、そのあとの画面遷移は通らないので見ない。行き先が同じ・通らない道があるかもしれない画面遷移だけがある (**情報**。それがどれもボタンの行き先と同じなら「重なっています」)。イベントと行き先の両方を持つボタンそのもの (**情報**。前の版では、この行き先の意味 (押す前に移るか・処理が成功したあとに移るか) が決まっていなかった。いまは成功したあとに移ると読む)。独自部品の中のボタンも見る
+  - 書きかけの設計 (一覧の中の null・ID や物理名の無い項目・物でない欄) でも例外にならず、読める所だけを点検する。SQL は正規表現の後戻りを使わず、長さに比例する時間で読む
 - **共通処理の呼び出しの契約**: `commonProcess` の `argumentMapping` が、呼び先の入力に無い名前を渡していないか、呼び先のアクションが 1 つのとき必須の入力 (既定値なし) に渡しているか
 - **状態遷移・初期データ・非機能要件・ジョブ** (`shared/src/analysis/genericChecks.ts`): 最初の状態が 1 つ・たどり着けない状態・行き止まり・初期データのカラム / 必須 / 型 / 長さ / 主キーの重複・cron の形 など。項目の一覧は [generic-definition-layer.md](generic-definition-layer.md) §4.2.1
 - **DB の関数 (#1687。`shared/src/analysis/genericChecks.ts`)**: 処理フローの dbAccess の SQL・別の (または自分自身の) 関数の本体・テーブルのトリガー / CHECK 式 / 列の既定値・ビュー定義の query の中の `名前(…)` のうち、名前が db-function と一致するものの引数の数が定義と違う (**エラー**)、同じ名前の db-function が 2 つ・引数の名前の重複 (**エラー**。オーバーロードは、いまは許さない)、本体が空 (警告)。トリガーの関数 (返りが trigger) は引数の数を照らさず (トリガーの引数は TG_ARGV の文字列)、トリガーの外から呼んでいたら error。定義に無い名前 (組み込みの関数) は知らせない。どこからも呼ばれない関数 (返りが trigger のものを除く) は、設計の分析の「未使用」に出る。詳細: [generic-definition-layer.md](generic-definition-layer.md) §4.2.2
@@ -94,3 +98,10 @@ category: design
 - 規約カタログに `namingTable` などの正規表現があるとき、それに合わない物理名・ID (警告)
 
 意図どおりのものは、理由つきで抑制する (retail の `design-check.json` を参照)。
+
+## 既存プロジェクトへの影響 (画面の設計を 1 つにまとめる 1 段目、#1768)
+
+上の「画面の動きと結び」の検査が、設計書の要確認・`npm run check:design`・`designer__check_design` に加わった。警告は 1 つ (ボタンの終わったらが、処理フローの最上位の画面遷移で使われない) だけで、ほかは情報。
+
+- 同梱のサンプルでは、誤り・警告の件数は変わらない (画面遷移の工程も、イベントと行き先の両方を持つボタンも 0 件。2026-12-24)。情報が `english-learning` と `english-learning-tailwind` に 1 件ずつ増える (「プロフィール/設定」の入力の項目 3 つがテーブル「ユーザー」の列に結ばれているが、この画面に保存のイベントが無い)
+- `--strict` で警告を失敗にしているプロジェクトでは、イベントと行き先の両方を持つボタンが、最上位で別の画面へ移る処理を呼んでいると、新しく失敗する。行き先を 1 か所にするか、意図どおりなら理由つきで抑制する
