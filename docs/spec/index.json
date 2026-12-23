@@ -542,6 +542,13 @@
       "category": "ui"
     },
     {
+      "file": "docs/spec/screen-unified-editor.md",
+      "title": "画面の設計を 1 つの画面にまとめる — 仕様書",
+      "description": "画面の設計を 1 つの画面にまとめる (画面デザイナと項目定義の統合): 右の詳細の 4 つのタブ・「動き」のイベント・「表で見る」・URL・要確認の飛び先・ID の見せ方・操作の対応の表・編集セッションの設計・入力の項目の結び・実装の順番",
+      "status": "current",
+      "category": "ui"
+    },
+    {
       "file": "docs/spec/server-security.md",
       "title": "サーバのセキュリティ設定",
       "description": "サーバの守り (Origin・パス・ログのマスク、接続トークン、要求の上限、MCP の権限)",
