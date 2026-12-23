@@ -558,7 +558,21 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
       {showResume && <ResumeOrDiscardDialog onResume={async () => { setShowResume(false); await actions.startEditing(); }} onDiscard={async () => { setShowResume(false); await actions.discard(); await reload(); }} onCancel={() => setShowResume(false)} canDiscard={resumeCanDiscard} />}
       {showDiscard && <DiscardConfirmDialog onConfirm={async () => { setShowDiscard(false); await actions.discard(); await reload(); }} onCancel={() => setShowDiscard(false)} />}
       {showForceRelease && lockedByOther && <ForceReleaseConfirmDialog ownerSessionId={lockedByOther.ownerSessionId} onConfirm={async () => { setShowForceRelease(false); await actions.forceReleaseOther(); }} onCancel={() => setShowForceRelease(false)} />}
-      {saveConflict && <SaveConflictDialog conflict={saveConflict} onOverwrite={onSaveConflictOverwrite} onCancel={onSaveConflictCancel} />}
+      {saveConflict && (
+        <SaveConflictDialog
+          conflict={saveConflict}
+          onOverwrite={async () => {
+            // 上書きできたときだけ、下書きと変更ありの印を消す。書けなかったら残す (理由は通知に出る #1775)
+            try {
+              await onSaveConflictOverwrite();
+              await postSave();
+            } catch (e) {
+              console.error("[ScreenLayoutDesigner] 上書きの保存に失敗:", e);
+            }
+          }}
+          onCancel={onSaveConflictCancel}
+        />
+      )}
 
       <EditorHeader
         title={<span className="fw-semibold"><i className="bi bi-window-sidebar me-1" />{title} — 画面デザイン<HelpHint topic="layout.overview" /></span>}

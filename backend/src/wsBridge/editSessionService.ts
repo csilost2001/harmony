@@ -31,7 +31,8 @@ import {
   type SaveEvent as EditSessionSaveEvent,
 } from "../editSessionStore.js";
 import { DraftHistoryStore } from "../draftHistoryStore.js";
-import { syncRegistryEntry } from "../fileVersions.js";
+import fs from "node:fs/promises";
+import { locateEntityFile, syncRegistryEntry } from "../fileVersions.js";
 import { logWarn } from "../serverLog.js";
 import {
   writeTable,
@@ -50,6 +51,10 @@ import {
 } from "../projectStorage.js";
 import { assertKind, assertSafeName } from "../security/idValidator.js";
 import {
+  flowProjectionVersion, isFrontendWrittenResourceType, isVersionedResourceType, readFlowProjection, readResourceFileVersion,
+} from "./resourceFileVersion.js";
+import { projectionFromFlowPayload, undoneExternalChanges } from "./flowProjection.js";
+import {
   EDIT_SESSION_TTL_DAYS,
   EDIT_SESSION_DISCARDED_RETENTION_DAYS,
   DRAFT_HISTORY_RETENTION_DAYS,
@@ -60,6 +65,19 @@ import {
  * wsId: null は cross-workspace、null 以外は同 path active session のみ。
  */
 type BroadcastFn = (opts: { wsId: string | null; event: string; data: unknown; excludeClientId?: string }) => void;
+
+/** 保存の衝突の相手。kind が "external" のときは、編集セッションを通らない書き込み (AI の MCP など。#1775) */
+export interface SaveConflictOther {
+  editSessionId: string;
+  savedBy: string;
+  savedAt: string;
+  displayLabel: string;
+  kind?: "session" | "external";
+}
+
+export type EditSessionSaveResult =
+  | { ok: true; saveEvent?: EditSessionSaveEvent; warnings?: string[] }
+  | { ok: false; conflict: { other: SaveConflictOther } };
 
 export class EditSessionService {
   /**
@@ -74,6 +92,29 @@ export class EditSessionService {
   private draftHistoryStores = new Map<string, DraftHistoryStore>();
   /** spec §12.4 / §18.3: 1h 周期の EditSession cleanupExpired タイマー */
   private cleanupTimer: NodeJS.Timeout | null = null;
+  /**
+   * 編集セッションの保存が最後に書いた原本の版と、書いたセッション (#1775)。key = `${wsId}\0${種類}\0${id}`。
+   * 書いたセッションが**まだ Active** なら、その保存はセッションどうしの衝突の判定 (saveHistory) が受け持つので、
+   * 「編集セッションを通らない書き込み」とはみなさない。書いたセッションが終わっている (破棄・期限切れ・AI が
+   * create → save → discard した・汎用定義の画面が保存のたびに作り直した) ときは、セッションどうしの判定にかからないので、
+   * 外の書き込みと同じく上書き確認にする (黙って上書きしない)
+   */
+  private sessionWrittenVersions = new Map<string, { version: string | null; editSessionId: string }>();
+  /** 作ったセッションの、原本の版を覚える処理 (保存の前に終わりを待つ)。key = editSessionId */
+  private baseCaptures = new Map<string, Promise<void>>();
+  /**
+   * 同じセッションの保存と破棄を、届いた順に 1 つずつ行う (#1775)。保存は記録の前に原本の版を読む (待ちがある) ので、
+   * 続けて届いた破棄が先に終わって、保存が「Active ではありません」で断られないようにする。key = editSessionId
+   */
+  private sessionOps = new Map<string, Promise<unknown>>();
+
+  private _serial<T>(editSessionId: string, run: () => Promise<T>): Promise<T> {
+    const prev = this.sessionOps.get(editSessionId) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(run);
+    this.sessionOps.set(editSessionId, next);
+    next.finally(() => { if (this.sessionOps.get(editSessionId) === next) this.sessionOps.delete(editSessionId); }).catch(() => undefined);
+    return next;
+  }
 
   constructor(private readonly broadcast: BroadcastFn) {}
 
@@ -184,9 +225,65 @@ export class EditSessionService {
       displayLabel ?? sessionId,
       parentHumanSessionId !== undefined ? { parentHumanSessionId } : undefined,
     );
+    this._captureBase(wsId, sessionId, session.id);
     const serialized = serializeEditSession(session);
     this.broadcast({ wsId, event: "editSession.created", data: { editSession: serialized } });
     return { editSession: serialized };
+  }
+
+  /** 原本の版を覚える (#1775)。作った直後・読み直した後に呼ぶ。終わりは保存の前に待つ */
+  private _captureBase(wsId: string, sessionId: string, editSessionId: string): Promise<void> {
+    const store = this.getOrCreateEditSessionStore(wsId);
+    const session = store.getById(editSessionId);
+    if (!session) return Promise.resolve();
+    const prev = this.baseCaptures.get(editSessionId) ?? Promise.resolve();
+    const p = prev.then(async () => {
+      let root: string;
+      try { root = resolveRoot(sessionId); } catch { return; }
+      await this._rememberVersion(store, root, editSessionId, session.resourceType, session.resourceId);
+    }).catch((e: unknown) => {
+      logWarn("edit-session", "原本の版を覚えられませんでした", { editSessionId, error: e instanceof Error ? e.message : String(e) });
+    });
+    this.baseCaptures.set(editSessionId, p);
+    p.finally(() => { if (this.baseCaptures.get(editSessionId) === p) this.baseCaptures.delete(editSessionId); }).catch(() => undefined);
+    return p;
+  }
+
+  /** 今の原本の版 (画面フローは書き戻す部分の写しも) を、このセッションの元として覚える。覚えた版を返す */
+  private async _rememberVersion(store: EditSessionStore, root: string, editSessionId: string, type: string, id: string): Promise<string | null | undefined> {
+    if (type === "flow") {
+      const p = await readFlowProjection(root);
+      const v = p ? flowProjectionVersion(p) : undefined;
+      await store.setBaseFileVersion(editSessionId, v, p);
+      return v;
+    }
+    const v = await readResourceFileVersion(root, type, id);
+    await store.setBaseFileVersion(editSessionId, v);
+    return v;
+  }
+
+  /**
+   * 画面が原本を読み直すことを知らせる (#1775)。そのときの原本の版を、このセッションの元として覚え直す。
+   * 画面は、この応答を待ってから原本を読む (読む前の版を元にするので、知らせてから読むまでの間に書かれた変更は、
+   * 読んだことにならず、保存の前の上書き確認になる)。以後の保存では、元より後の、編集セッションを通らない書き込みを確かめる
+   */
+  async rebase(sessionId: string, editSessionId: string, opts?: { forget?: boolean }): Promise<{ ok: true }> {
+    const wsId = this._resolveActiveWsId(sessionId);
+    const store = this.getOrCreateEditSessionStore(wsId);
+    const session = store.getById(editSessionId);
+    if (!session) throw new EditSessionNotFoundError(editSessionId);
+    if (!session.participants.has(sessionId)) {
+      throw new EditSessionStateError(`EditSession ${editSessionId} に参加していないため、読み直しを知らせられません`);
+    }
+    if (opts?.forget) {
+      // 画面の中身が、どの版から作ったか分からない (ブラウザの下書きを、原本が変わったあとに続けた など):
+      // 元の版を忘れ、次の保存を上書き確認にする (確認を出す側に倒す)
+      await this.baseCaptures.get(editSessionId);
+      await store.setBaseFileVersion(editSessionId, undefined);
+      return { ok: true };
+    }
+    await this._captureBase(wsId, sessionId, editSessionId);
+    return { ok: true };
   }
 
   /** spec §5 step 2: View role で attach + initial payload fetch + broadcast */
@@ -316,18 +413,48 @@ export class EditSessionService {
     } catch { return undefined; }
   }
 
-  async save(
+  save(
     sessionId: string,
     editSessionId: string,
     opts?: { force?: boolean; stage?: "checkOnly" | "commit" },
-  ): Promise<
-    | { ok: true; saveEvent?: EditSessionSaveEvent }
-    | { ok: false; conflict: { other: { editSessionId: string; savedBy: string; savedAt: string; displayLabel: string } } }
-  > {
+  ): Promise<EditSessionSaveResult> {
+    // 届いた時点で、ワークスペースが解決できるかを確かめる (同期のまま投げる)
+    this._resolveActiveWsId(sessionId);
+    return this._serial(editSessionId, () => this._save(sessionId, editSessionId, opts));
+  }
+
+  private async _save(
+    sessionId: string,
+    editSessionId: string,
+    opts?: { force?: boolean; stage?: "checkOnly" | "commit" },
+  ): Promise<EditSessionSaveResult> {
     const wsId = this._resolveActiveWsId(sessionId);
     const store = this.getOrCreateEditSessionStore(wsId);
     const force = opts?.force === true;
     const stage = opts?.stage;
+
+    // (#1775: 衝突の判定 (原本の版を読む) より前に確かめる)
+    // #1368 Codex Round 1 Must-fix: commit 前に resource-specific resourceId 整合性を
+    // 検証する。`store.save()` を呼ぶと saveHistory に記録され冪等に戻せないため、
+    // 「保存成功扱いだが本体 file 未書込」になるケースを最終 reject 点として防ぐ。
+    //
+    // Round 3 以降 WS handler (`wsHandlers/editSession.ts:assertResourceId`) と MCP
+    // handler (`handlers/editSession.ts:assertResourceIdForType`) が generic-definition の
+    // composite `${kind}__${name}` を decode して個別検証するようになったため、通常経路で
+    // ここに無効な値は届かない。本 service 直呼びテスト / 将来の経路追加に対する
+    // defense-in-depth として `assertKind` / `assertSafeName` を二重適用する。
+    const sessionPreValidate = store.getById(editSessionId);
+    if (sessionPreValidate && sessionPreValidate.resourceType === "generic-definition") {
+      const resId = sessionPreValidate.resourceId;
+      const sep = resId.indexOf("__");
+      if (sep < 0) {
+        throw new Error(
+          `Invalid generic-definition resourceId: '__' separator not found (got: ${JSON.stringify(resId)})`,
+        );
+      }
+      assertKind(resId.slice(0, sep), "decoded generic-definition kind");
+      assertSafeName(resId.slice(sep + 2), "decoded generic-definition name");
+    }
 
     // spec §9.3 last-save-wins 衝突検出
     if (!force && stage !== "commit") {
@@ -370,9 +497,18 @@ export class EditSessionService {
               savedBy: lastSave.savedBy,
               savedAt: lastSave.savedAt,
               displayLabel: editor?.displayLabel ?? lastSave.savedBy,
+              kind: "session",
             },
           },
         };
+      }
+
+      // 編集セッションを通らない書き込み (AI の MCP など) の検出 (#1775, spec §9.3.1)。
+      // 編集を始めたとき (または最後に読み直したとき・この編集で保存したとき) の原本の版と、今の版を比べる。
+      // 違っていて、編集セッションの保存が最後に書いた版でもなければ、上書き確認にする (黙って上書きしない)
+      if (targetSession) {
+        const external = await this._detectExternalWrite(wsId, sessionId, targetSession);
+        if (external) return { ok: false, conflict: { other: external } };
       }
     }
 
@@ -381,27 +517,6 @@ export class EditSessionService {
       return { ok: true };
     }
 
-    // #1368 Codex Round 1 Must-fix: commit 前に resource-specific resourceId 整合性を
-    // 検証する。`store.save()` を呼ぶと saveHistory に記録され冪等に戻せないため、
-    // 「保存成功扱いだが本体 file 未書込」になるケースを最終 reject 点として防ぐ。
-    //
-    // Round 3 以降 WS handler (`wsHandlers/editSession.ts:assertResourceId`) と MCP
-    // handler (`handlers/editSession.ts:assertResourceIdForType`) が generic-definition の
-    // composite `${kind}__${name}` を decode して個別検証するようになったため、通常経路で
-    // ここに無効な値は届かない。本 service 直呼びテスト / 将来の経路追加に対する
-    // defense-in-depth として `assertKind` / `assertSafeName` を二重適用する。
-    const sessionPreValidate = store.getById(editSessionId);
-    if (sessionPreValidate && sessionPreValidate.resourceType === "generic-definition") {
-      const resId = sessionPreValidate.resourceId;
-      const sep = resId.indexOf("__");
-      if (sep < 0) {
-        throw new Error(
-          `Invalid generic-definition resourceId: '__' separator not found (got: ${JSON.stringify(resId)})`,
-        );
-      }
-      assertKind(resId.slice(0, sep), "decoded generic-definition kind");
-      assertSafeName(resId.slice(sep + 2), "decoded generic-definition name");
-    }
 
     // 業務フロー・帳票は、保存が失敗したのに成功扱いになると、利用者が気づかないまま下書きを失う。
     // 履歴を記録する前に、書ける形かを確認して失敗を知らせる (形が違う payload は保存しない)
@@ -409,11 +524,30 @@ export class EditSessionService {
     if (preSession?.resourceType === "business-flow" && preSession.payload != null) assertBusinessFlowShape(preSession.payload);
     if (preSession?.resourceType === "report" && preSession.payload != null) assertReportShape(preSession.payload);
 
-    const saveEvent = await store.save(editSessionId, sessionId);
+    // 原本への書き込みは、保存の記録を付ける前に行う (#1775)。書けなかったら、どの種類でも保存の失敗として返し、
+    // 保存の記録・保存のときの控え・ほかの人への「保存された」の知らせを残さない (画面は下書きと変更ありの印を残す)
+    const session0 = store.getById(editSessionId);
+    const type = session0?.resourceType;
+    const resId = session0?.resourceId ?? "";
+    // 書き込みの結果 (書き込みは store.save の中から呼ぶので、関数の外へ返す入れ物に入れる)
+    const written: { change: { event: string; data: Record<string, string> } | null; root: string | null } = { change: null, root: null };
+    const warnings: string[] = [];
+    const saveEvent = await store.save(editSessionId, sessionId, {
+      commit: async (payload) => {
+        if (!type || payload === null || payload === undefined) return;
+        const root = resolveRoot(sessionId);
+        written.root = root;
+        try {
+          written.change = await writeResourcePayload(type, resId, payload, root, warnings);
+        } catch (writeErr) {
+          console.error(`[editSession.save] resource file 書き込み失敗 (type=${type}, id=${resId}):`, writeErr);
+          const reason = writeErr instanceof Error ? writeErr.message : String(writeErr);
+          throw new Error(`保存できませんでした (ファイルに書けません: ${reason})。変更は残っています`, { cause: writeErr });
+        }
+      },
+    });
 
-    // 本体 resource file へ atomic write (P1-1, #907 regression 解消)
     const session = store.getById(editSessionId);
-    let resourceChange: { event: string; data: Record<string, string> } | null = null;
     // 同じ画面 (`screen-item`) の、同じブラウザの、保存していない変更が無い別の Active セッション (画面デザインと項目定義の片方) は、
     // この保存の内容を取り込んだものとして、元を進める (画面側は、変更の通知で、変更が無いときは読み直す)。
     // 保存していない変更があるセッションは、そのまま (あとで保存すれば衝突になる)。他の資源・別のブラウザには使わない (ISSUE #1528)
@@ -422,89 +556,25 @@ export class EditSessionService {
         if (other.id !== editSessionId && other.state === "Active" && other.participants.has(sessionId) && !hasUnsavedChangesInSession(other)) other.baseAt = saveEvent.savedAt;
       }
     }
-    if (session && session.payload !== null && session.payload !== undefined) {
-      const root = resolveRoot(sessionId);
-      const type = session.resourceType;
-      const resId = session.resourceId;
-      const payload = session.payload;
+    const resourceChange = written.change;
+    const root = written.root ?? (type && isFrontendWrittenResourceType(type) ? safeRoot(sessionId) : null);
+    // この保存が書いた版を、このセッションの元として覚え、編集セッションの書き込みとして控える (#1775)。
+    // 画面の側が本体を書く種類 (画面フロー・規約・拡張) は、画面が書いたあとの保存の記録 (commit) のときの版
+    if (root && type && (resourceChange || isFrontendWrittenResourceType(type))) {
+      const version = await this._rememberVersion(store, root, editSessionId, type, resId);
+      if (version !== undefined) this.sessionWrittenVersions.set(versionKey(wsId, type, resId), { version, editSessionId });
+    }
+    if (resourceChange && root && type) {
+      // 一覧 (harmony.json の entities.<種類>) の要約 (名前・列数・更新日時など) を、保存した内容に合わせる。
+      // 一覧画面は harmony.json の要約を表示するので、合わせないと、編集画面で変えた名前が一覧に出ない (#1627)。
+      // 変更の通知 (下の resourceChange) より前に書き、通知を受けて読み直す一覧が、新しい要約を読むようにする。
+      // 書けなかったときは、設計の内容は保存できているので、保存は成功のまま、理由を返して知らせる (次の保存で直る #1775)
       try {
-        switch (type) {
-          case "table":
-            await writeTable(resId, payload, root);
-            resourceChange = { event: "tableChanged", data: { tableId: resId } };
-            break;
-          case "process-flow":
-            await writeProcessFlow(resId, payload, root);
-            resourceChange = { event: "processFlowChanged", data: { processFlowId: resId } };
-            break;
-          case "view":
-            await writeView(resId, payload, root);
-            resourceChange = { event: "viewChanged", data: { viewId: resId } };
-            break;
-          case "view-definition":
-            await writeViewDefinition(resId, payload, root);
-            resourceChange = { event: "viewDefinitionChanged", data: { viewDefinitionId: resId } };
-            break;
-          case "page-layout":
-            await writePageLayout(resId, payload, root);
-            resourceChange = { event: "pageLayoutChanged", data: { pageLayoutId: resId } };
-            break;
-          case "screen-item": {
-            const siPayload = payload as { screenId?: string } | null;
-            const siScreenId = siPayload && typeof siPayload.screenId === "string" && siPayload.screenId
-              ? siPayload.screenId
-              : resId;
-            await writeScreenItems(siScreenId, payload, root);
-            resourceChange = { event: "screenItemsChanged", data: { screenId: siScreenId } };
-            break;
-          }
-          case "business-flow":
-            await writeBusinessFlow(resId, payload, root);
-            resourceChange = { event: "businessFlowChanged", data: { flowId: resId } };
-            break;
-          case "report":
-            await writeReport(resId, payload, root);
-            resourceChange = { event: "reportChanged", data: { reportId: resId } };
-            break;
-          case "sequence":
-            await writeSequence(resId, payload, root);
-            resourceChange = { event: "sequenceChanged", data: { sequenceId: resId } };
-            break;
-          case "generic-definition": {
-            // #1368: GenericDefinition の resourceId は frontend で `${kind}/${name}` の `/` を
-            // `__` に置換して `${kind}__${name}` 形式で渡される。pre-validation (save method
-            // 冒頭) で sep>=0 / kind format / name format は確認済のため、ここでは re-parse
-            // のみで安全に decode できる。
-            const sep = resId.indexOf("__");
-            const gdKind = resId.slice(0, sep);
-            const gdName = resId.slice(sep + 2);
-            await writeGenericDefinition(gdName, gdKind, payload, root);
-            resourceChange = { event: "genericDefinitionChanged", data: { kind: gdKind, name: gdName } };
-            break;
-          }
-          case "flow":
-          case "er-layout":
-          case "extension":
-          case "convention":
-            // flow / er-layout は frontend 側が canonical 書き込みを担う。
-            // extension/convention は専用 MCP tool 経由のため skip。
-            break;
-          default:
-            break;
-        }
-        // 一覧 (harmony.json の entities.<種類>) の要約 (名前・列数・更新日時など) を、保存した内容に合わせる。
-        // 一覧画面は harmony.json の要約を表示するので、合わせないと、編集画面で変えた名前が一覧に出ない (#1627)。
-        // 変更の通知 (下の resourceChange) より前に書き、通知を受けて読み直す一覧が、新しい要約を読むようにする
-        if (resourceChange) {
-          await syncRegistryEntry(root, type, resId).catch((e) => logWarn("edit-session", "一覧の要約の更新に失敗", { type, id: resId, error: e instanceof Error ? e.message : String(e) }));
-        }
-      } catch (writeErr) {
-        console.error(`[editSession.save] resource file 書き込み失敗 (type=${type}, id=${resId}):`, writeErr);
-        // 業務フロー・帳票は、書き込みの失敗を保存の失敗として呼び出し元へ返す (成功扱いにしない)。
-        // 他の種別は従来どおり、書き込み失敗でも saveHistory / broadcast は続行 (可用性優先)
-        // (store.save は先に実行済みのため、saveHistory と履歴のスナップショットは、書き込みに失敗した保存でも残る。
-        //  書けない形は上の事前検査で防いでいるので、残るのは fs エラーなどのまれな場合だけ)
-        if (type === "business-flow" || type === "report") throw writeErr;
+        await syncRegistryEntry(root, type, resId);
+      } catch (e) {
+        const reason = e instanceof Error ? e.message : String(e);
+        logWarn("edit-session", "一覧の要約の更新に失敗", { type, id: resId, error: reason });
+        warnings.push(reason);
       }
     }
 
@@ -524,11 +594,56 @@ export class EditSessionService {
         sequence: saveEvent.sequence,
       },
     });
-    return { ok: true, saveEvent };
+    return warnings.length > 0 ? { ok: true, saveEvent, warnings: [REGISTRY_WARNING, ...warnings] } : { ok: true, saveEvent };
+  }
+
+  /**
+   * 編集セッションを通らない書き込みがあったか (#1775)。あれば衝突の相手 (kind: "external") を返す。
+   * 版が分からない (古いセッション・調べない種類) ときは調べない (null)
+   */
+  private async _detectExternalWrite(wsId: string, sessionId: string, session: EditSession): Promise<SaveConflictOther | null> {
+    if (!isVersionedResourceType(session.resourceType)) return null;
+    await this.baseCaptures.get(session.id);
+    let root: string;
+    try { root = resolveRoot(sessionId); } catch { return null; }
+    const external = async (displayLabel: string): Promise<SaveConflictOther> => ({
+      editSessionId: "",
+      savedBy: "",
+      savedAt: await fileMtimeIso(root, session.resourceType, session.resourceId),
+      displayLabel,
+      kind: "external",
+    });
+    const base = session.baseFileVersion;
+    // 元の版を覚えていない (この決まりの前に作ったセッション・改名で付け替えた・覚えられなかった) ときは、
+    // 外の書き込みがあったかを確かめられないので、確認を出す側に倒す
+    if (base === undefined) return external("編集セッションの外 (AI など。編集を始めたときの版が分からないため、確かめてください)");
+    const current = await readResourceFileVersion(root, session.resourceType, session.resourceId);
+    if (current === base) return null;
+    if (current === undefined) return external("編集セッションの外 (AI など。今の原本を読めないため、確かめてください)");
+    const key = versionKey(wsId, session.resourceType, session.resourceId);
+    const written = this.sessionWrittenVersions.get(key);
+    if (written && written.version === current && written.editSessionId !== session.id) {
+      // 今の原本は、別の編集セッションの保存が書いたもの。そのセッションがまだ Active なら、セッションどうしの判定に任せる
+      // (そこで衝突でないとされたのは、同じブラウザの画面デザインと項目定義の組で、取り込み済みのとき)。
+      // 終わっていれば、どちらの判定にもかからないので、下へ進んで確認を出す
+      if (this.getOrCreateEditSessionStore(wsId).getById(written.editSessionId)?.state === "Active") return null;
+      return external("終わった編集セッション (AI など。もう閉じられたセッションの保存)");
+    }
+    if (session.resourceType === "flow" && session.baseFlowProjection) {
+      // 画面フロー: 元から変わった所のうち、これから書く中身で元に戻してしまう所があるときだけ確認にする
+      const cur = await readFlowProjection(root);
+      if (cur && undoneExternalChanges(session.baseFlowProjection, cur, projectionFromFlowPayload(session.payload)).length === 0) return null;
+    }
+    return external("編集セッションの外 (AI など)");
   }
 
   /** spec §5 step 6a: Active → Discarded + broadcast */
   async discard(sessionId: string, editSessionId: string): Promise<{ discarded: true }> {
+    this._resolveActiveWsId(sessionId);
+    return this._serial(editSessionId, () => this._discard(sessionId, editSessionId));
+  }
+
+  private async _discard(sessionId: string, editSessionId: string): Promise<{ discarded: true }> {
     const wsId = this._resolveActiveWsId(sessionId);
     const store = this.getOrCreateEditSessionStore(wsId);
     await store.discard(editSessionId, "manual");
@@ -610,6 +725,7 @@ export class EditSessionService {
       store.update(session.id, entry.snapshot, sessionId);
     }
 
+    this._captureBase(wsId, sessionId, session.id);
     const serialized = serializeEditSession(store.get(session.id)!);
     this.broadcast({
       wsId,
@@ -691,4 +807,94 @@ function serializeEditSession(session: EditSession): unknown {
     ...session,
     participants: Object.fromEntries(session.participants.entries()),
   };
+}
+
+/** 一覧の要約が書けなかったときの、保存の結果に添える知らせ (#1775) */
+export const REGISTRY_WARNING = "一覧の要約を更新できませんでした (設計の内容は保存しました。次の保存で直します)";
+
+function versionKey(wsId: string, resourceType: string, resourceId: string): string {
+  return `${wsId}\0${resourceType}\0${resourceId}`;
+}
+
+/** 原本のファイルの更新日時 (ISO)。分からなければ今の時刻 */
+async function fileMtimeIso(root: string, resourceType: string, resourceId: string): Promise<string> {
+  try {
+    const { absPath } = await locateEntityFile(root, resourceType, resourceId);
+    const st = await fs.stat(absPath);
+    return new Date(st.mtimeMs).toISOString();
+  } catch {
+    return new Date().toISOString();
+  }
+}
+
+/**
+ * 編集セッションの中身を、種類ごとの原本へ書く。書いたら、ほかの画面へ知らせる変更の通知を返す
+ * (書かない種類は null)。書けなければ例外を投げる。一覧の印だけが書けなかったときは warnings に足す
+ */
+async function writeResourcePayload(
+  type: EditSessionResourceType,
+  resId: string,
+  payload: unknown,
+  root: string,
+  warnings: string[],
+): Promise<{ event: string; data: Record<string, string> } | null> {
+  switch (type) {
+    case "table":
+      await writeTable(resId, payload, root);
+      return { event: "tableChanged", data: { tableId: resId } };
+    case "process-flow":
+      await writeProcessFlow(resId, payload, root);
+      return { event: "processFlowChanged", data: { processFlowId: resId } };
+    case "view":
+      await writeView(resId, payload, root);
+      return { event: "viewChanged", data: { viewId: resId } };
+    case "view-definition":
+      await writeViewDefinition(resId, payload, root);
+      return { event: "viewDefinitionChanged", data: { viewDefinitionId: resId } };
+    case "page-layout":
+      await writePageLayout(resId, payload, root);
+      return { event: "pageLayoutChanged", data: { pageLayoutId: resId } };
+    case "screen-item": {
+      const siPayload = payload as { screenId?: string } | null;
+      const siScreenId = siPayload && typeof siPayload.screenId === "string" && siPayload.screenId
+        ? siPayload.screenId
+        : resId;
+      const r = await writeScreenItems(siScreenId, payload, root);
+      warnings.push(...r.warnings);
+      return { event: "screenItemsChanged", data: { screenId: siScreenId } };
+    }
+    case "business-flow":
+      await writeBusinessFlow(resId, payload, root);
+      return { event: "businessFlowChanged", data: { flowId: resId } };
+    case "report":
+      await writeReport(resId, payload, root);
+      return { event: "reportChanged", data: { reportId: resId } };
+    case "sequence":
+      await writeSequence(resId, payload, root);
+      return { event: "sequenceChanged", data: { sequenceId: resId } };
+    case "generic-definition": {
+      // #1368: GenericDefinition の resourceId は frontend で `${kind}/${name}` の `/` を
+      // `__` に置換して `${kind}__${name}` 形式で渡される。pre-validation (save method
+      // 冒頭) で sep>=0 / kind format / name format は確認済のため、ここでは re-parse
+      // のみで安全に decode できる。
+      const sep = resId.indexOf("__");
+      const gdKind = resId.slice(0, sep);
+      const gdName = resId.slice(sep + 2);
+      await writeGenericDefinition(gdName, gdKind, payload, root);
+      return { event: "genericDefinitionChanged", data: { kind: gdKind, name: gdName } };
+    }
+    case "flow":
+    case "er-layout":
+    case "extension":
+    case "convention":
+      // flow / er-layout は frontend 側が canonical 書き込みを担う。
+      // extension/convention は専用 MCP tool 経由のため skip。
+      return null;
+    default:
+      return null;
+  }
+}
+
+function safeRoot(sessionId: string): string | null {
+  try { return resolveRoot(sessionId); } catch { return null; }
 }

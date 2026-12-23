@@ -4,9 +4,10 @@
  * - screen-items JSON の `id` フィールドを更新
  * - 画面 HTML (GrapesJS JSON 内の name/id 属性) を更新
  * - 業務部品の木 (layout) の itemRef と、独自部品の差し込み値 (画面項目) を更新
+ * - 同じ画面のイベントの参照 (渡す値・効果の `@this.item.<旧>` / `@screen.<この画面>.item.<旧>`・効果の対象) を更新 (#1775)
  * - 全処理フローの `screenItemRef.itemId` を更新
  */
-import { renameLayoutItemRefs, renameNavItemRefs, renameStreamTargets, type LayoutComponentDef, type LayoutNode } from "@harmony/shared";
+import { renameEventItemRefs, renameLayoutItemRefs, renameNavItemRefs, renameStreamTargets, type LayoutComponentDef, type LayoutNode } from "@harmony/shared";
 import {
   readScreenItems,
   writeScreenItems,
@@ -277,6 +278,10 @@ export async function renameScreenItemId(
     // リンクの引数・一覧の行のリンクの @item.<旧> (#1650)
     const nav = renameNavItemRefs(next as { items?: unknown; layout?: unknown }, oldId, newId);
     if (nav.count > 0) { next = nav.screen as Record<string, unknown>; layoutUpdated = true; }
+    // 同じ画面のイベントの参照 (#1775)。画面の ID と uuid のどちらで名指していても付け替える
+    const ownIds = [screenId, typeof entity.uuid === "string" ? entity.uuid : ""].filter(Boolean);
+    const ev = renameEventItemRefs(next as { items?: unknown }, ownIds, oldId, newId);
+    if (ev.count > 0) { next = ev.screen as Record<string, unknown>; layoutUpdated = true; }
     if (next !== entity) await writeScreenEntity(screenId, { ...next, updatedAt: new Date().toISOString() }, root);
   }
 

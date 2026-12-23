@@ -285,8 +285,12 @@ async function expandEventPanel(container: HTMLElement): Promise<void> {
 // ---------------------------------------------------------------------------
 // afterEach cleanup (act() 警告 24 件解消 — #1313 scaffold から継承の pre-existing)
 // ---------------------------------------------------------------------------
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // 試験ごとの画面項目 (mockResolvedValue) を、既定 (項目 0 件) に戻す。
+  // 編集を始めると原本を読み直すので (#1775: 元の版 = 画面が実際に読んだ中身)、1 回目だけの差し替え (Once) では足りない
+  const { loadScreenItems } = await import("../../store/screenItemsStore");
+  vi.mocked(loadScreenItems).mockResolvedValue({ screenId: "test-screen-id", updatedAt: "2026-01-01T00:00:00Z", items: [] } as never);
 });
 
 // ---------------------------------------------------------------------------
@@ -325,7 +329,7 @@ describe("ScreenItemsView (統合 scaffold)", () => {
     // S-3: events panel の toggle button は items 行が存在する場合のみ render される
     // loadScreenItems を items 1 件返す fixture に差し替える
     const { loadScreenItems } = await import("../../store/screenItemsStore");
-    vi.mocked(loadScreenItems).mockResolvedValueOnce(FIXTURE_SCREEN_ITEMS_ONE_ITEM);
+    vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_SCREEN_ITEMS_ONE_ITEM);
 
     const { container } = renderWithRouter();
     // 非同期ロード完了後に items 行が描画される
@@ -384,7 +388,7 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
   describe("argumentMapping CRUD (#1288 連動)", () => {
     it("7. 「+追加」ボタンで argumentMapping 行が +1 (1件 → 2件)", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
-      vi.mocked(loadScreenItems).mockResolvedValueOnce(FIXTURE_WITH_EVENT_ARGMAP);
+      vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_WITH_EVENT_ARGMAP);
 
       const { container } = renderWithRouter();
       await startEditingMode(container);
@@ -418,7 +422,7 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
 
     it("8. key 入力欄の変更が DOM に反映される", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
-      vi.mocked(loadScreenItems).mockResolvedValueOnce(FIXTURE_WITH_EVENT_ARGMAP);
+      vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_WITH_EVENT_ARGMAP);
 
       const { container } = renderWithRouter();
       await startEditingMode(container);
@@ -452,7 +456,7 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
 
     it("9. 削除ボタンで argumentMapping 行が -1 (1件 → 0件)", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
-      vi.mocked(loadScreenItems).mockResolvedValueOnce(FIXTURE_WITH_EVENT_ARGMAP);
+      vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_WITH_EVENT_ARGMAP);
 
       const { container } = renderWithRouter();
       await startEditingMode(container);
@@ -490,7 +494,7 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
     it("10. 「効果追加」ボタンで effect が +1 (0件 → 1件)", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
       // argumentMapping のみのfixture (effects なし)
-      vi.mocked(loadScreenItems).mockResolvedValueOnce(({
+      vi.mocked(loadScreenItems).mockResolvedValue(({
         ...FIXTURE_WITH_EVENT_ARGMAP,
         items: [
           { ...FIXTURE_WITH_EVENT_ARGMAP.items[0], events: [{ id: "ev-1", handlerFlowId: "flow-1" }] },
@@ -524,7 +528,7 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
 
     it("11. kind selector を setReadonly → setOptions に変更すると ReferenceCompletionInput が出現する", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
-      vi.mocked(loadScreenItems).mockResolvedValueOnce(FIXTURE_WITH_EVENT_EFFECT_BOOL);
+      vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_WITH_EVENT_EFFECT_BOOL);
 
       const { container } = renderWithRouter();
       await startEditingMode(container);
@@ -561,7 +565,7 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
 
     it("12. value (boolean) checkbox の変更が DOM に反映される (true → false)", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
-      vi.mocked(loadScreenItems).mockResolvedValueOnce(FIXTURE_WITH_EVENT_EFFECT_BOOL);
+      vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_WITH_EVENT_EFFECT_BOOL);
 
       const { container } = renderWithRouter();
       await startEditingMode(container);
@@ -594,7 +598,7 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
 
     it("13. 削除ボタンで effect が -1 (1件 → 0件)", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
-      vi.mocked(loadScreenItems).mockResolvedValueOnce(FIXTURE_WITH_EVENT_EFFECT_BOOL);
+      vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_WITH_EVENT_EFFECT_BOOL);
 
       const { container } = renderWithRouter();
       await startEditingMode(container);
@@ -626,7 +630,7 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
   describe("setReadonly UI mode 切替 (#1303 課題 1)", () => {
     it("14. boolean → 式モード切替: 「式に切替」click で checkbox 消えて text input 出現", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
-      vi.mocked(loadScreenItems).mockResolvedValueOnce(FIXTURE_WITH_EVENT_EFFECT_BOOL);
+      vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_WITH_EVENT_EFFECT_BOOL);
 
       const { container } = renderWithRouter();
       await startEditingMode(container);
@@ -665,7 +669,7 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
 
     it("15. 式 → boolean モード切替: 「boolean に戻す」click で text input 消えて checkbox 出現", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
-      vi.mocked(loadScreenItems).mockResolvedValueOnce(FIXTURE_WITH_EVENT_EFFECT_EXPR);
+      vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_WITH_EVENT_EFFECT_EXPR);
 
       const { container } = renderWithRouter();
       await startEditingMode(container);
@@ -737,7 +741,7 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
 
     it("17. 既存 item の削除ボタンで tbody tr が -1 (2件 → 1件)", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
-      vi.mocked(loadScreenItems).mockResolvedValueOnce(FIXTURE_WITH_TWO_ITEMS);
+      vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_WITH_TWO_ITEMS);
 
       const { container } = renderWithRouter();
       await startEditingMode(container);
@@ -875,7 +879,7 @@ describe("ScreenItemsView (Step 3: autosave / draft / lock)", () => {
   describe("autosave debounce (#19-#21)", () => {
     it("19. 編集 1 回 → 300ms 後に editSession.update が 1 回呼ばれる", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
-      vi.mocked(loadScreenItems).mockResolvedValueOnce(FIXTURE_SCREEN_ITEMS_ONE_ITEM);
+      vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_SCREEN_ITEMS_ONE_ITEM);
 
       const { container } = renderWithRouter();
       await startEditingMode(container);
@@ -911,7 +915,7 @@ describe("ScreenItemsView (Step 3: autosave / draft / lock)", () => {
 
     it("20. 連続 2 編集 (各 100ms 間隔) → debounce で 1 回に圧縮される", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
-      vi.mocked(loadScreenItems).mockResolvedValueOnce(FIXTURE_SCREEN_ITEMS_ONE_ITEM);
+      vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_SCREEN_ITEMS_ONE_ITEM);
 
       const { container } = renderWithRouter();
       await startEditingMode(container);
@@ -952,7 +956,7 @@ describe("ScreenItemsView (Step 3: autosave / draft / lock)", () => {
 
     it("21. 「保存」click → editSession.save 呼ばれる + editSession.update flush + 保存後 timer 残存しない", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
-      vi.mocked(loadScreenItems).mockResolvedValueOnce(FIXTURE_SCREEN_ITEMS_ONE_ITEM);
+      vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_SCREEN_ITEMS_ONE_ITEM);
 
       const { container } = renderWithRouter();
       await startEditingMode(container);
@@ -1134,7 +1138,7 @@ describe("ScreenItemsView (Step 3: autosave / draft / lock)", () => {
       );
 
       const { loadScreenItems } = await import("../../store/screenItemsStore");
-      vi.mocked(loadScreenItems).mockResolvedValueOnce(FIXTURE_SCREEN_ITEMS_ONE_ITEM);
+      vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_SCREEN_ITEMS_ONE_ITEM);
 
       const { container } = renderWithRouter();
       await startEditingMode(container);

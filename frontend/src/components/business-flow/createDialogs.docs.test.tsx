@@ -71,5 +71,23 @@ for (const c of CASES) {
       fireEvent.change(screen.getByTestId("entity-id-input"), { target: { value: "dog-breeds-2" } });
       expect(screen.queryByTestId("create-dialog-error")).toBeNull();
     });
+
+    for (const how of ["キャンセル", "Esc", "枠の外"] as const) {
+      it(`断られたあと、${how}で閉じて開き直すと、前の理由は残っていない (同じ ID のままでも)`, async () => {
+        await openDialog("犬種台帳");
+        fireEvent.change(screen.getByTestId("entity-id-input"), { target: { value: "dog-breeds" } });
+        h.server.add("dog-breeds");
+        await act(async () => { fireEvent.click(screen.getByTestId(c.submit)); });
+        expect(await screen.findByTestId("create-dialog-error")).toBeInTheDocument();
+        if (how === "キャンセル") fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+        else if (how === "Esc") fireEvent.keyDown(screen.getByTestId(c.name), { key: "Escape" });
+        else fireEvent.click(document.querySelector(".bfe-modal-overlay")!);
+        await waitFor(() => expect(screen.queryByTestId(c.name)).toBeNull());
+        fireEvent.click(screen.getByTestId(c.open));
+        // 打った ID は残っている (窓を閉じても打ち直さなくてよい) が、前に断られた理由は出さない
+        expect((screen.getByTestId("entity-id-input") as HTMLInputElement).value).toBe("dog-breeds");
+        expect(screen.queryByTestId("create-dialog-error")).toBeNull();
+      });
+    }
   });
 }

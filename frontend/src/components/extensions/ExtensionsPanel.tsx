@@ -67,13 +67,16 @@ export function ExtensionsPanel() {
 
   const sessionId = mcpBridge.getSessionId();
 
-  const { mode, loading: sessionLoading, isDirtyForTab, actions, attach, takeOver, saveConflict, onSaveConflictOverwrite, onSaveConflictCancel } = useEditSession({
+  const { editSession, mode, loading: sessionLoading, isDirtyForTab, actions, attach, takeOver, saveConflict, saveCheckConflict, saveCommit, onSaveConflictCancel } = useEditSession({
     resourceType: "extension",
     resourceId: active,
     sessionId,
   });
 
   const isReadonly = mode.kind !== "editing";
+  // 編集中のセッション (読む前に元の版を覚え直してもらう相手 #1775)。依存を増やさないよう ref で持つ
+  const editingSessionRef = useRef<string | null>(null);
+  useEffect(() => { editingSessionRef.current = !isReadonly && editSession?.id ? editSession.id : null; }, [isReadonly, editSession?.id]);
 
   /**
    * P1 派生 fix (#911): handleSave は kind / content を引数で受けるため、
@@ -82,7 +85,10 @@ export function ExtensionsPanel() {
    */
   const lastSaveArgsRef = useRef<{ kind: ExtensionKind; content: unknown } | null>(null);
 
-  const load = useCallback(async (forceReload = false) => {
+  const load = useCallback(async (forceReload = false, opts?: { rebase?: boolean }) => {
+    // 編集中に読み直すときは、読む**前に**編集セッションの元の版を覚え直してもらい、応答を待ってから読む (#1775)
+    const sid = editingSessionRef.current;
+    if (opts?.rebase && sid) await mcpBridge.request("editSession.rebase", { editSessionId: sid }).catch((e) => console.warn("[ExtensionsPanel] 読み直しの知らせに失敗", e));
     setLoading(true);
     const next = await mcpBridge.getExtensions(forceReload);
     setBundle(next);
@@ -98,6 +104,12 @@ export function ExtensionsPanel() {
       if (cancelled) return;
     })();
     const unsub = mcpBridge.onExtensionsChanged(() => {
+      // 編集中は読み直さない (読み直すと各タブが作り直され、打っている内容が黙って消えていた #1775)。
+      // 知らせだけ出し、保存のときは上書き確認になる
+      if (editingSessionRef.current) {
+        setMessage("拡張が、ほかの所 (AI など) で更新されました。このまま保存すると上書き確認が出ます。読み直すには「再読み込み」を押してください (編集中の内容は消えます)");
+        return;
+      }
       void load(true);
     });
     return () => { cancelled = true; unsub(); };
@@ -139,6 +151,18 @@ export function ExtensionsPanel() {
     setSearchParams({ tab: key });
   };
 
+  // 編集を始めたとき、元の版を覚えてから読み直す (元の版 = この画面が実際に読んだ中身の版 #1775)。
+  // 各タブは開いたときの中身を持ち続けるので、編集の前に最新を読む
+  const editStartRef = useRef<string | null>(null);
+  useEffect(() => {
+    const sid = !isReadonly && editSession?.id ? editSession.id : null;
+    if (!sid) { editStartRef.current = null; return; }
+    if (editStartRef.current === sid) return;
+    editStartRef.current = sid;
+    editingSessionRef.current = sid;
+    void load(true, { rebase: true });
+  }, [isReadonly, editSession?.id, load]);
+
   const summary = useMemo(() => loadExtensionsFromBundle(bundle), [bundle]);
 
   const handleSave = useCallback(async (kind: ExtensionKind, content: unknown) => {
@@ -150,9 +174,12 @@ export function ExtensionsPanel() {
     try {
       // P1 fix (#908 Opus round-3): conflict check を本体書き込み前に実行
       // actions.save() は conflict 時 { conflicted: true } を返す (postSave / 本体書き込みをスキップして dialog 経由で対処)
-      const { conflicted, failed } = await actions.save();
-      if (conflicted || failed) return;
+      // 2 段の保存 (確かめ → 本体を書く → 保存の記録): 本体に書けなかったら、保存の記録も「保存しました」も残さない (#1775 の 4)
+      const check = await saveCheckConflict();
+      if (check.conflicted || check.failed) return;
       await mcpBridge.request("saveExtensionPackage", { type: kind, content });
+      const commit = await saveCommit();
+      if (commit.failed) { setMessage("本体は書きましたが、保存の記録を付けられませんでした。もう一度保存してください"); return; }
       setMessage("保存しました。");
       await load(true);
     } catch (e) {
@@ -160,7 +187,7 @@ export function ExtensionsPanel() {
     } finally {
       setSaving(false);
     }
-  }, [isReadonly, actions, load]);
+  }, [isReadonly, saveCheckConflict, saveCommit, load]);
 
   const handleDiscard = useCallback(async () => {
     if (pendingTab) {
@@ -248,9 +275,11 @@ export function ExtensionsPanel() {
             const args = lastSaveArgsRef.current;
             setSaving(true);
             try {
-              await onSaveConflictOverwrite();
+              // 上書き: 本体を書いてから保存の記録を付ける (書けなければ記録しない #1775 の 4)
               if (args) {
                 await mcpBridge.request("saveExtensionPackage", { type: args.kind, content: args.content });
+                const commit = await saveCommit();
+                if (commit.failed) { setMessage("本体は書きましたが、保存の記録を付けられませんでした。もう一度保存してください"); return; }
                 setMessage("保存しました。");
                 await load(true);
               }
@@ -298,7 +327,7 @@ export function ExtensionsPanel() {
             data/extensions のステップ型・フィールド型・トリガー・DB 操作・レスポンス型を管理します。
           </div>
         </div>
-        <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => void load(true)} disabled={loading || saving}>
+        <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => void load(true, { rebase: true })} disabled={loading || saving}>
           <i className="bi bi-arrow-clockwise me-1" />
           再読み込み
         </button>

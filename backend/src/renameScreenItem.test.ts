@@ -399,4 +399,21 @@ describe("renameScreenItemId — layout / 独自部品", () => {
     expect(res.layoutUpdated).toBe(false);
     expect(JSON.stringify(store.entities[SCREEN_ID])).toBe(before);
   });
+  it("同じ画面のイベントの参照 (渡す値・効果の対象と値) も新しい ID に付け替える。ほかの画面を名指すものは変えない (#1775)", async () => {
+    store.entities[SCREEN_ID] = {
+      id: SCREEN_ID,
+      uuid: "u-1",
+      items: [
+        { id: "userName", label: "名前" },
+        { id: "go", label: "送る", events: [{ id: "click", handlerFlowId: "f",
+          argumentMapping: { a: `@screen.${SCREEN_ID}.item.userName`, b: "@this.item.userName.value", c: "@screen.u-1.item.userName", d: "@screen.other.item.userName", e: "@this.item.userNameX" },
+          effects: [{ kind: "clear", target: "userName" }, { kind: "setVisible", target: "go", value: "@this.item.userName == ''" }] }] },
+      ],
+    };
+    const res = await renameScreenItemId(SCREEN_ID, "userName", "loginId", TEST_ROOT);
+    expect(res.layoutUpdated).toBe(true);
+    const ev = (store.entities[SCREEN_ID] as { items: Array<{ events?: Array<{ argumentMapping: Record<string, string>; effects: Array<{ target: string; value?: string }> }> }> }).items[1].events![0];
+    expect(ev.argumentMapping).toEqual({ a: `@screen.${SCREEN_ID}.item.loginId`, b: "@this.item.loginId.value", c: "@screen.u-1.item.loginId", d: "@screen.other.item.userName", e: "@this.item.userNameX" });
+    expect(ev.effects).toEqual([{ kind: "clear", target: "loginId" }, { kind: "setVisible", target: "go", value: "@this.item.loginId == ''" }]);
+  });
 });

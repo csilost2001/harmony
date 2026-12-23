@@ -781,8 +781,12 @@ export async function readScreenItems(screenId: string, root: string): Promise<u
   };
 }
 
-/** screen-items/{screenId}.json を書き込み (#318) */
-export async function writeScreenItems(screenId: string, data: unknown, root: string): Promise<void> {
+/**
+ * screen-items/{screenId}.json を書き込み (#318)。
+ * 画面のファイルに書けなければ例外を投げる。書けたあとの一覧の印 (harmony.json の hasDesign) だけが書けなかったときは、
+ * 例外にせず warnings に理由を返す (設計の内容は保存できている。次の保存で直る #1775)
+ */
+export async function writeScreenItems(screenId: string, data: unknown, root: string): Promise<{ warnings: string[] }> {
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(screenItemsDir(dataRoot), `${screenId}.json`), dataRoot); // defense-in-depth
@@ -804,7 +808,12 @@ export async function writeScreenItems(screenId: string, data: unknown, root: st
   applyScreenStream(next, data);
   await writeScreenEntity(screenId, next, r);
   try { await fs.unlink(path.join(screenItemsDir(dataRoot), `${screenId}.json`)); } catch { /* ignore */ }
-  if (layout && typeof layout === "object") await syncScreenHasDesign(screenId, layoutHasContent(layout), r);
+  const warnings: string[] = [];
+  if (layout && typeof layout === "object") {
+    const w = await syncScreenHasDesign(screenId, layoutHasContent(layout), r);
+    if (w) warnings.push(w);
+  }
+  return { warnings };
 }
 
 /** 画面項目の保存の payload にある読み直しの間隔 (#1635) を原本に写す。1 以上の整数は設定、null は削除、欄が無いときは触らない */
@@ -829,8 +838,8 @@ function layoutHasContent(layout: unknown): boolean {
   return nodes.length > 1 || nodes.some((n) => isRecord(n) && n.type !== "heading");
 }
 
-/** harmony.json の画面エントリの hasDesign (一覧の「デザイン済」) を、レイアウトの中身に合わせる */
-async function syncScreenHasDesign(screenId: string, hasDesign: boolean, root: string): Promise<void> {
+/** harmony.json の画面エントリの hasDesign (一覧の「デザイン済」) を、レイアウトの中身に合わせる。書けなければ理由を返す */
+async function syncScreenHasDesign(screenId: string, hasDesign: boolean, root: string): Promise<string | null> {
   try {
     await withProjectLock(root, async () => { // 読んで書く間に、他の更新が入って消えないように
       const project = await readProject(root); const entry = getScreenEntry(project, screenId);
@@ -838,8 +847,10 @@ async function syncScreenHasDesign(screenId: string, hasDesign: boolean, root: s
       entry.hasDesign = hasDesign; entry.updatedAt = new Date().toISOString();
       await writeProject(project, root);
     });
+    return null;
   } catch (e) {
     console.error("[projectStorage] hasDesign の更新に失敗:", e);
+    return e instanceof Error ? e.message : String(e);
   }
 }
 

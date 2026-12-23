@@ -124,7 +124,8 @@ interface EditSession {
   sequence: number;                     // monotonic counter (broadcast の reorder 検出用)
   createdAt: string;                    // ISO 8601
   expiresAt: string;                    // 自動削除予定日時 (createdAt + TTL)
-  saveHistory: SaveEvent[];             // 各 save 操作の audit log
+  saveHistory: SaveEvent[];             // 各 save 操作の audit log (本体に書けた保存だけ。§ 8.3.1)
+  baseFileVersion?: string | null;      // 編集を始めた / 読み直した / 保存したときの本体ファイルの版 (§ 9.3.1)
 }
 
 interface ParticipantInfo {
@@ -313,6 +314,25 @@ AI も人間と同じプロトコル (Q4 合意)。alice が AI に編集を任�
 3. broadcast `editSession.saved` event で全 participant に通知
 4. 関連 ListView / dashboard の表示更新
 
+#### 8.3.1 本体ファイルに書けなかったとき (#1775)
+
+- 書く順番: 権限の確認 → **本体ファイルへの書き込み** → 保存の記録 (`saveHistory` の `SaveEvent`・保存のときの控え `reason: "save"`・最後の操作の時刻) → `<種類>Changed` と `editSession.saved` の知らせ。書き込みは `EditSessionStore.save` の `commit` から呼ぶ (`backend/src/wsBridge/editSessionService.ts`)
+- 書けなかったとき (容量不足・書けないフォルダ・ファイルの錠など) は、**どの種類でも** 保存の失敗として返す (`保存できませんでした (ファイルに書けません: <理由>)。変更は残っています`)。保存の記録・控え・知らせは何も残さない。EditSession の中身は残り、保存していない変更があるまま (`hasUnsavedChangesInSession` が真)。続き・上書きの判定を「変更なし」と誤らない。ほかの人の直後の保存も、この失敗を「保存した」とはみなさない (衝突にならない)
+  - 以前は業務フロー・帳票だけが失敗を返し、ほかの種類は書き込みの失敗を握りつぶして成功を返していた (画面は下書きと変更ありの印を消し、打った内容が失われた)
+- 画面の側 (`hooks/useEditSession.ts`): 失敗を受けたら、理由を通知に出し (`useEditableDocument` の画面は帯に出す)、`postSave` をしない (ブラウザの下書き・変更ありの印・打った内容を残す)。上書きの保存 (`force`) に失敗したときも同じ (`onSaveConflictOverwrite` は投げ、呼び出し元は `postSave` をしない)
+- **一覧の要約 (`harmony.json`) だけが書けなかったとき**: 設計の内容は保存できているので、保存は成功のまま、結果に `warnings` (先頭は「一覧の要約を更新できませんでした (設計の内容は保存しました。次の保存で直します)」) を返し、画面は「保存しました。ただし、…」と知らせる。画面の「デザインあり」の印 (`hasDesign`) と、一覧の要約 (`syncRegistryEntry`) の両方が対象。次の保存で直る
+
+#### 8.3.2 編集セッションを通らない保存の道 (#1775 の 4)
+
+| 画面 | 本体を書く道 | 書けなかったとき |
+|---|---|---|
+| 画面フロー (`flow`) | 確かめ (`stage: "checkOnly"`) → 画面が `harmony.json` などを書く → 記録 (`stage: "commit"`) | 書けなければ記録しない。失敗の窓を出し、変更ありのまま |
+| ER 図 (`er-layout`) | 同じ 2 段 | 書けなければ記録しない。失敗の通知 (`ER 図の保存`) |
+| 規約 (`convention`) | 同じ 2 段 (#1775 で、記録を先に付けていた形から直した) | 書けなければ記録も「保存しました」も出さず、失敗の通知。下書きと変更ありの印は残る |
+| 拡張 (`extension`) | 同じ 2 段 (#1775 で直した) | 書けなければ記録しない。理由を画面の知らせの欄に出す |
+
+画面フロー・規約・拡張は、AI の MCP も本体を書けるので、確かめ (`checkOnly`) で §9.3.1 の外の書き込みの検出をする。ER 図は調べない (§9.3.1 の「調べないもの」)。汎用定義は編集セッションを通る保存なので、この表には入れない (書けなかったときは 8.3.1 のとおり失敗を帯に出し、保存済みにしない)。
+
 ### 8.4 save と delete の独立性 (Q2 合意)
 
 save は session lifecycle と独立。session 削除は **TTL 経過 / 明示 delete のみ**。
@@ -368,6 +388,30 @@ Phase 1 では `last-save-wins + 警告 UI`、Phase 2 で `merge` を別 ISSUE �
 - 他の資源・別のブラウザ (別の利用者) には、この緩和を使わない。「保存していない変更が無い」を、サーバの `sequence` だけで判断するため、変更がサーバへ届かない編集画面 (汎用定義・処理フローの右の欄など) や、変更の通知を購読していない画面 (ER 図) には、安全に使えない
 
 以前の実装は、この組にも「保存の記録がある別の Active な EditSession が 1 つでもあれば衝突」を使っていたため、同じ人が行き来すると、保存のたびに「別の編集セッションで更新されています」(相手は自分) が出て、上書きしても、次の保存でまた出た
+
+#### 9.3.1 編集セッションを通らない書き込みの検出 (#1775)
+
+AI の MCP の tool (`designer__set_screen_layout`・`designer__rename_screen_item`・`designer__add_table`・`designer__save_conventions`・`designer__add_step_extension` など)・取り込み・画面の ID の改名などは、編集セッションを通らずに本体ファイルを書く。セッションどうしの判定 (上) はこれを見ないので、編集中の利用者が「サーバの変更」の帯を閉じたまま保存すると、AI の変更を黙って上書きしえた。そこで、保存の前に本体ファイルの版を比べる。
+
+- **版**: 本体ファイルの中身の SHA-256 (`backend/src/wsBridge/resourceFileVersion.ts`)。更新日時でなく中身で比べるのは、同じ中身の書き直しで余計な確認を出さないため。ファイルが無ければ「無い」という版
+- **元の版** (`EditSession.baseFileVersion`。セッションのファイルにも残し、backend を起動し直しても使う) は、**画面が実際に読んだ中身の版**にする。次のときに覚える
+  - 画面が原本を読む**前**に `editSession.rebase` を送り、**応答を待ってから読む**。サーバは応答の前に今の版を覚えるので、知らせてから読むまでの間に書かれた変更は、読んだことにならず、保存の前の確認になる (確認を出す側。読んだあとに知らせると、その間の変更を読んだことにしてしまう)。送るのは: 編集中に下書きなしで読み直すとき・「読み直す」を押したとき・**編集を始めたとき** (保存していない変更が無ければ、読む前に知らせてから読み直す。`useResourceEditor`・汎用定義・画面フロー・拡張の画面)
+  - 編集を始めたときにブラウザの下書きを続けていて、そのあと原本が変わっていた (`getFileMtime` が、最後に読んだ時刻より新しい) ときは、どの版から作った中身か分からないので `editSession.rebase { forget: true }` で元を忘れてもらう
+  - **読んでいる間に打ったとき** (読み始めは変更なし・読み終わりは変更あり。編集を始めた直後の読み直しの間など): 打った中身は前に読んだ中身から作ったものなので、読んだ中身で置き換えずに残す。読んだ中身が前の中身 (読み終わったときに画面が持っていた、最後に読んだ・保存した中身) と違えば、サーバの元の版 (読む前に覚えた新しい方) では外の変更を見逃すので、`forget` で元を忘れてもらい、次の保存を上書き確認にする。同じなら何もしない (余計な確認を出さない)。`useResourceEditor`・汎用定義・画面フロー (`useEditSessionRebase` の `readRebased`) が同じ形。拡張の画面は、読んでいる間はタブを出さない (打てない) ので、この場面は起きない
+  - 汎用定義の画面は、保存のたびに自分のセッションを破棄して作り直す (#1331)。作り直したあとに、元を覚えてから読み直す (保存から作り直すまでの間に書かれた変更を、読まずに読んだことにしない。中身が同じなら置き換えない)。この自動の読み直し (と、外の変更の知らせ・編集の開始のときの読み直し) は、読み始めに保存していない変更があれば (保存のすぐあとに打ち続けた など)、読んだ中身で置き換えず、打った中身を残す (読んだ中身が最後に保存した中身と違えば `forget`)。利用者が破棄を選んだ読み直し (破棄・帯の「再読み込み」) は置き換える
+  - この EditSession で保存したとき (書いたあとの版。画面が本体を書く種類は、保存の記録 `stage: "commit"` のときの版)
+  - セッションを作ったとき (画面が上の読み直しをするまでの仮の元)
+  - 資源の ID の改名でセッションを付け替えたときは、元の版を忘れる
+- **判定** (確かめ `checkOnly` と、ふつうの保存。`force` と `commit` は調べない): 今の版が元の版と違い、しかも**編集セッションの保存が最後に書いた版でもなければ**、衝突 (`conflict.other.kind = "external"`、`displayLabel` は「編集セッションの外 (AI など)」、`savedAt` はファイルの更新日時)。画面は上書き確認の窓を出し (文は「編集を始めたあと (または最後に読み直したあと) に、編集セッションを通らない書き込み…」)、キャンセルなら保存せず自分の変更を残す
+- **元の版が分からないとき** (この決まりの前に作ったセッション・改名で付け替えた・`forget`・覚えられなかった・今の原本を読めない) は、**確認を出す側に倒す** (「…版が分からないため、確かめてください」)。上書きして保存すれば、その版を覚えるので、次からは出ない。backend を起動し直すと「編集セッションの保存が最後に書いた版」(メモリだけ) は忘れるが、これも確認が増える側
+- **まだ Active な別の編集セッションの保存は、外の書き込みとみなさない**: セッションどうしの判定 (上) が受け持つ。AI が同じ EditSession に入って保存したあとの人の保存、同じブラウザでの画面デザインと項目定義の行き来、自分の続けての保存では、この確認は出ない
+- **書いた編集セッションがもう終わっている** (破棄・期限切れ・AI の MCP が create → update → save → discard をした・汎用定義の画面が保存のたびに作り直した) ときは、セッションどうしの判定にかからないので、外の書き込みと同じく確認を出す (「終わった編集セッション (AI など。もう閉じられたセッションの保存)」)
+- **調べる種類**:
+  - サーバが本体を書く種類 (テーブル・処理フロー・ビュー・ビュー定義・シーケンス・業務フロー・帳票・ページレイアウト・画面 `screen-item`・汎用定義): その 1 ファイル
+  - 規約 (`convention`): `conventions/catalog.json`。拡張 (`extension`): 編集中の種類のファイル (`extensions/<種類>.json`。ほかの種類のファイルの変更では確認を出さない)
+  - 画面フロー (`flow`): 保存で `harmony.json` の画面の一覧・まとまり・遷移と、テーブル・処理フロー・シーケンス・ビューの一覧を書き戻すので、その部分の写し (`backend/src/wsBridge/flowProjection.ts`) で比べる。`harmony.json` はほかの設計の保存のたびに一覧の要約が変わるため、**3 方向**で比べる: 元から今までに変わった所のうち、これから書く中身 (セッションの中身) が今と違う所 (= 保存で元に戻してしまう所) があるときだけ確認にする。画面フロー自身が作った画面 (書く中身にもある)・一覧の要約 (更新日時・列の数など。設計のファイルから作り直せる) だけの変更では出ない
+- **調べないもの (残した道)**: ER 図 (`er-layout`) と、画面フローの図の位置 (`screen-flow-positions.json`)。図の位置だけで、AI の MCP に書く tool が無く、失っても置き直せるため
+- 拡張の画面は、各タブが開いたときの中身を持ち続けるので、編集中に外で変わっても読み直さない (読み直すとタブが作り直され、打っている内容が消えていた)。知らせを出し、保存のときに上書き確認になる
 
 #### 「前回の編集の続き」の確認 (resume)
 
@@ -704,7 +748,8 @@ snapshot 取得契機は EditSession の `discard` / `transferEdit` / `save` 時
 "editSession.setRole" — params: { editSessionId, role: "Edit" | "View" } → ParticipantInfo
 "editSession.transferEdit" — params: { editSessionId, toSessionId } → { from, to }
 "editSession.update" — params: { editSessionId, payload } → { sequence }
-"editSession.save" — params: { editSessionId } → SaveEvent
+"editSession.save" — params: { editSessionId, force?, stage? } → { ok: true, saveEvent?, warnings? } | { ok: false, conflict: { other: { …, kind?: "session" | "external" } } }。本体に書けなければ失敗 (§8.3.1)
+"editSession.rebase" — params: { editSessionId, forget? } → { ok: true }。画面が原本を読む前に送り、応答を待ってから読む。サーバは今の版を元として覚える (forget なら元を忘れる) (§9.3.1)
 "editSession.discard" — params: { editSessionId } → void
 "editSession.list" — params: { resourceType, resourceId } → EditSession[]
 "editSession.fetchPayload" — params: { editSessionId } → { payload, sequence }
@@ -913,3 +958,4 @@ PR #888 マージ済の現実装は **過渡的扱い**。本 spec 実装シリ�
 | 2026-05-07 | 新設 (#876 / #855 派生 Direction B 実装の根本欠陥を解消する正規プロトコル) |
 | 2026-05-07 | Phase 6 (#903): 旧 API 完全削除 (lock.* / draft.* MCP tools / handlers / lockManager.ts / draftStore.ts / onBehalfOfSession.ts 削除)、useEditSessionLegacy 削除、SessionBadge.tsx 削除、TransferNotificationBanner の lock.changed listen 削除、useDraftRegistry を editSession.list ベースに移行。§15.2 UI components 欄・§15.1 互換性表を更新。|
 | 2026-10-11 | 参加者の表示名の決め方 (ゲスト表記) と、閉じたバッジの「他 N 件が編集中」を §15.2 に追記。 |
+| 2026-12-23 | #1775: 本体ファイルに書けなかった保存を、どの種類でも失敗にする (§8.3.1)。編集セッションを通らない保存の道の一覧 (§8.3.2)。編集セッションを通らない書き込みの検出と `editSession.rebase` (§9.3.1)。 |

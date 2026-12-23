@@ -11,12 +11,11 @@ import {
 import { createServer, type IncomingMessage, type ServerResponse, type Server as HttpServer } from "node:http";
 import { workspaceContextManager } from "./workspaceState.js";
 import { killStaleProcessOnPort } from "./wsBridge/killStalePort.js";
-import { EditSessionService } from "./wsBridge/editSessionService.js";
+import { EditSessionService, type EditSessionSaveResult } from "./wsBridge/editSessionService.js";
 import {
   type DraftResourceType as EditSessionResourceType,
   type EditSessionMigrationResult,
   type ParticipantInfo as EditSessionParticipantInfo,
-  type SaveEvent as EditSessionSaveEvent,
 } from "./editSessionStore.js";
 import { resolveRoot } from "./projectStorage.js";
 import { rpcHandlerMap, type RpcContext } from "./wsHandlers/index.js";
@@ -256,11 +255,13 @@ export class WsBridge extends EventEmitter {
     sessionId: string,
     editSessionId: string,
     opts?: { force?: boolean; stage?: "checkOnly" | "commit" },
-  ): Promise<
-    | { ok: true; saveEvent?: EditSessionSaveEvent }
-    | { ok: false; conflict: { other: { editSessionId: string; savedBy: string; savedAt: string; displayLabel: string } } }
-  > {
+  ): Promise<EditSessionSaveResult> {
     return this.editSessionService.save(sessionId, editSessionId, opts);
+  }
+
+  /** 画面が原本を読み直したことを知らせ、セッションの元の版を覚え直す (#1775) */
+  async editSessionRebase(sessionId: string, editSessionId: string, opts?: { forget?: boolean }): Promise<{ ok: true }> {
+    return this.editSessionService.rebase(sessionId, editSessionId, opts);
   }
 
   /** spec §5 step 6a: Active → Discarded + broadcast */

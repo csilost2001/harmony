@@ -11,6 +11,11 @@ export interface PendingRename {
   newId: string;
   affectedGroups: AffectedGroup[];
   totalRefs: number;
+  /**
+   * ID のほかに保存していない変更があるか (#1775 の 6)。あれば、先に保存してから、サーバで ID を変える
+   * (サーバが処理フローと画面のファイルを書き換えるので、保存していない変更を、そのあとの読み直しで失わないため)
+   */
+  saveFirst?: boolean;
 }
 
 export interface PendingReset {
@@ -45,13 +50,24 @@ export function PendingRenameDialog({ pendingRename, handleCancelRename, handleC
                 <li key={ag.id}>{ag.name}（{ag.refCount} 箇所）</li>
               ))}
             </ul>
+            <p className="mt-2 mb-1" data-testid="pending-rename-no-undo">
+              <strong>この変更は「元に戻す」では戻せません。</strong>処理フローのファイルも書き換えるためです。戻すときは、もう一度 ID を変えてください。
+            </p>
+            {pendingRename.saveFirst ? (
+              <p className="mb-0" data-testid="pending-rename-note">
+                保存していない変更があります。「保存して変える」を押すと、先にこの画面を保存してから ID を変え、変えたあとの画面を読み直します。
+                保存できなかったとき (衝突を含む) は、ID は変えません。保存したくなければ「やめる」を押してください (ID は元に戻り、ほかの変更はそのまま残ります)。
+              </p>
+            ) : (
+              <p className="mb-0" data-testid="pending-rename-note">ID を変えたあと、サーバが書き換えた画面を読み直します。</p>
+            )}
           </div>
           <div className="modal-footer">
-            <button type="button" className="btn btn-secondary" onClick={handleCancelRename}>
-              キャンセル
+            <button type="button" className="btn btn-secondary" onClick={handleCancelRename} data-testid="pending-rename-cancel">
+              {pendingRename.saveFirst ? "やめる" : "キャンセル"}
             </button>
-            <button type="button" className="btn btn-primary" onClick={handleConfirmRename}>
-              リネーム実行
+            <button type="button" className="btn btn-primary" onClick={handleConfirmRename} data-testid="pending-rename-confirm">
+              {pendingRename.saveFirst ? "保存して変える" : "リネーム実行"}
             </button>
           </div>
         </div>
@@ -91,6 +107,9 @@ export function PendingResetDialog({ pendingReset, handleCancelReset, handleConf
                 <li key={ag.id}>{ag.name}（{ag.refCount} 箇所）</li>
               ))}
             </ul>
+            <p className="mt-2 mb-0">
+              <strong>この変更は「元に戻す」では戻せません。</strong>処理フローのファイルも書き換えるためです。リセットのあと、サーバが書き換えた画面を読み直します。
+            </p>
           </div>
           <div className="modal-footer">
             <button type="button" className="btn btn-secondary" onClick={handleCancelReset}>

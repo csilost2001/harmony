@@ -367,3 +367,93 @@ describe("GenericDefinitionEditor — 未保存の変更の扱い", () => {
   });
 });
 
+
+describe("GenericDefinitionEditor — 元の版 = 画面が実際に読んだ中身 (#1775)", () => {
+  const base = { kind: "data-contract", name: "Order", purpose: "initial purpose", responsibilities: ["responsibility"], targets: ["backend"], fields: [], operations: [], relations: [], constraints: [] };
+  const methods = () => mcpRequest.mock.calls.map(([m, p]) => (m === "editSession.rebase" && (p as { forget?: boolean })?.forget ? "rebase(forget)" : m));
+  beforeEach(async () => {
+    // ほかの試験が差し替えた応答 (保存の衝突など) を、既定に戻す
+    mcpRequest.mockImplementation(async (method: string) => {
+      switch (method) {
+        case "editSession.create": return { editSession: { id: "test-es-1" } };
+        case "editSession.update": return { sequence: 1 };
+        case "editSession.save": return { ok: true };
+        case "editSession.discard": return { discarded: true };
+        default: return {};
+      }
+    });
+    const { loadGenericDefinition } = await import("../../store/genericDefinitionStore");
+    vi.mocked(loadGenericDefinition).mockResolvedValue(base as never);
+  });
+
+  it("保存のあとにセッションを作り直したら、元を覚えてから読み直す (保存から作り直すまでの間に AI が書いた変更を、読まずに読んだことにしない)", async () => {
+    const { loadGenericDefinition } = await import("../../store/genericDefinitionStore");
+    await renderEditor();
+    fireEvent.change(screen.getByDisplayValue("initial purpose"), { target: { value: "saved purpose" } });
+    // 保存のあと、作り直すまでの間に AI が書いた
+    vi.mocked(loadGenericDefinition).mockResolvedValue({ ...base, purpose: "AI の purpose" } as never);
+    mcpRequest.mockClear();
+    fireEvent.click(screen.getByTestId("edit-mode-save"));
+    await screen.findByDisplayValue("AI の purpose", undefined, { timeout: 3000 });
+    const seq = methods().filter((m) => ["editSession.save", "editSession.discard", "editSession.create", "editSession.rebase"].includes(m));
+    expect(seq).toEqual(["editSession.save", "editSession.discard", "editSession.create", "editSession.rebase"]);
+    vi.mocked(loadGenericDefinition).mockResolvedValue(base as never);
+  });
+
+  it("読み直しの間に打ったら、打った中身を残し、読んだ中身が違えば元を忘れてもらう", async () => {
+    const { loadGenericDefinition } = await import("../../store/genericDefinitionStore");
+    await renderEditor();
+    let finish: (v: unknown) => void = () => undefined;
+    vi.mocked(loadGenericDefinition).mockImplementationOnce(() => new Promise((r) => { finish = r; }) as never);
+    const before = vi.mocked(loadGenericDefinition).mock.calls.length;
+    act(() => broadcastHandler?.({ reload: true })); // 変更が無いので、黙って読み直す
+    await waitFor(() => expect(loadGenericDefinition).toHaveBeenCalledTimes(before + 1));
+    fireEvent.change(screen.getByDisplayValue("initial purpose"), { target: { value: "typed purpose" } });
+    mcpRequest.mockClear();
+    await act(async () => { finish({ ...base, purpose: "AI の purpose" }); await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.getByDisplayValue("typed purpose")).toBeTruthy();
+    expect(methods()).toContain("rebase(forget)");
+  });
+
+  it("読み直しの間に打っても、読んだ中身が同じなら、元を忘れる知らせは送らない", async () => {
+    const { loadGenericDefinition } = await import("../../store/genericDefinitionStore");
+    await renderEditor();
+    let finish: (v: unknown) => void = () => undefined;
+    vi.mocked(loadGenericDefinition).mockImplementationOnce(() => new Promise((r) => { finish = r; }) as never);
+    const before = vi.mocked(loadGenericDefinition).mock.calls.length;
+    act(() => broadcastHandler?.({ reload: true }));
+    await waitFor(() => expect(loadGenericDefinition).toHaveBeenCalledTimes(before + 1));
+    fireEvent.change(screen.getByDisplayValue("initial purpose"), { target: { value: "typed purpose" } });
+    mcpRequest.mockClear();
+    await act(async () => { finish(base); await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.getByDisplayValue("typed purpose")).toBeTruthy();
+    expect(methods()).not.toContain("rebase(forget)");
+  });
+  for (const changed of [true, false]) {
+    it(`保存のあとの作り直しの間に打ったら、打った中身を残す${changed ? "。原本が変わっていれば元を忘れてもらう" : "。原本が同じなら知らせは送らない"}`, async () => {
+      const { loadGenericDefinition } = await import("../../store/genericDefinitionStore");
+      await renderEditor();
+      fireEvent.change(screen.getByDisplayValue("initial purpose"), { target: { value: "saved purpose" } });
+      // 2 回目の create (保存のあとの作り直し) を止める
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((r) => { release = r; });
+      const defaultImpl = mcpRequest.getMockImplementation()!;
+      mcpRequest.mockImplementation(async (method: string, params?: unknown) => {
+        if (method === "editSession.create") { await gate; return { editSession: { id: "test-es-2" } }; }
+        return defaultImpl(method, params);
+      });
+      vi.mocked(loadGenericDefinition).mockResolvedValue((changed ? { ...base, purpose: "AI の purpose" } : { ...base, purpose: "saved purpose" }) as never);
+      mcpRequest.mockClear();
+      fireEvent.click(screen.getByTestId("edit-mode-save"));
+      await waitFor(() => expect(methods()).toEqual(expect.arrayContaining(["editSession.save", "editSession.discard", "editSession.create"])));
+      // 保存のすぐあとに打ち続ける
+      fireEvent.change(screen.getByDisplayValue("saved purpose"), { target: { value: "typed after save" } });
+      mcpRequest.mockClear();
+      await act(async () => { release(); await new Promise((r) => setTimeout(r, 50)); });
+      await waitFor(() => expect(methods()).toContain("editSession.rebase"));
+      expect(screen.getByDisplayValue("typed after save")).toBeTruthy();
+      if (changed) expect(methods()).toContain("rebase(forget)");
+      else expect(methods()).not.toContain("rebase(forget)");
+    });
+  }
+});

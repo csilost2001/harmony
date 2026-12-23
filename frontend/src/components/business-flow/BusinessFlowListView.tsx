@@ -74,6 +74,8 @@ export function BusinessFlowListView() {
 
   // 作れなかった理由 (打った ID がほかの人に先に使われた など)。どの ID で作れなかったかと一緒に持ち、窓の中に出す (打った内容は残す #1763)
   const [addError, setAddError] = useState<{ id: string; message: string } | null>(null);
+  // 窓を閉じる (キャンセル・枠の外・Esc)。前に断られた理由を残さない (開き直すと、同じ ID でも理由が出たままだった #1775 の 9)
+  const closeAdd = () => { setShowAdd(false); setAddError(null); };
   const create = async () => {
     if (addValidation.isInvalid || !addName.trim()) return;
     setAddError(null);
@@ -174,8 +176,8 @@ export function BusinessFlowListView() {
           : <p>読み込み中…</p>}
       />
       {showAdd && (
-        <div className="bfe-modal-overlay" onClick={() => setShowAdd(false)}>
-          <ModalShell className="bfe-modal" ariaLabel="業務フロー追加" onEscape={() => setShowAdd(false)} onClick={(e) => e.stopPropagation()}>
+        <div className="bfe-modal-overlay" onClick={closeAdd}>
+          <ModalShell className="bfe-modal" ariaLabel="業務フロー追加" onEscape={closeAdd} onClick={(e) => e.stopPropagation()}>
             <h3>業務フロー追加</h3>
             <label className="bfe-field">
               <span>名前</span>
@@ -187,7 +189,7 @@ export function BusinessFlowListView() {
             </div>
             {addError && addError.id === addId.trim() && <div className="create-dialog-error" role="alert" data-testid="create-dialog-error">{addError.message}</div>}
             <div className="bfe-modal-actions">
-              <button type="button" className="bfe-btn" onClick={() => setShowAdd(false)}>キャンセル</button>
+              <button type="button" className="bfe-btn" onClick={closeAdd}>キャンセル</button>
               <button type="button" className="bfe-btn bfe-btn-primary" disabled={addValidation.isInvalid || !addName.trim()} onClick={create} data-testid="bf-add-submit">作成</button>
             </div>
           </ModalShell>

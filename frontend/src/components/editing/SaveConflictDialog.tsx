@@ -17,6 +17,8 @@ export interface ConflictInfo {
   savedBy: string;
   savedAt: string;
   displayLabel: string;
+  /** "external" = 編集セッションを通らない書き込み (AI の MCP・別の操作など) が、編集を始めた (読み直した) あとにあった (#1775) */
+  kind?: "session" | "external";
 }
 
 export interface SaveConflictDialogProps {
@@ -64,13 +66,20 @@ export function SaveConflictDialog({ conflict, onOverwrite, onCancel }: SaveConf
           />
         </div>
         <div className="edit-mode-modal-body">
-          <p>
-            別の編集セッション (<strong>{friendlyLabel(conflict.displayLabel)}</strong>、{savedAtFormatted} 保存)
-            で本体ファイルが更新されています。
-          </p>
+          {conflict.kind === "external" ? (
+            <p data-testid="save-conflict-external">
+              編集を始めたあと (または最後に読み直したあと) に、編集セッションを通らない書き込み (AI・別の操作など、{savedAtFormatted})
+              で本体ファイルが更新されています。
+            </p>
+          ) : (
+            <p>
+              別の編集セッション (<strong>{friendlyLabel(conflict.displayLabel)}</strong>、{savedAtFormatted} 保存)
+              で本体ファイルが更新されています。
+            </p>
+          )}
           <p>今回の保存で上書きしますか？</p>
           <p className="text-muted" style={{ fontSize: "0.85em" }}>
-            ※ 上書きすると相手の保存済み内容は失われます (last-save-wins)。
+            ※ 上書きすると相手の保存済み内容は失われます (last-save-wins)。キャンセルすると、あなたの変更は残ります (保存はしません)。
           </p>
         </div>
         <div className="edit-mode-modal-footer">

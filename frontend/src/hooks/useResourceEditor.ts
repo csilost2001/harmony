@@ -126,6 +126,27 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
   const [serverChanged, setServerChanged] = useState(false);
   const isDirtyRef = useRef(false);
 
+  // 編集中に原本を読み直したら、編集セッションの元の版を覚え直してもらう (#1775)。読み直したあとの、
+  // 編集セッションを通らない書き込み (AI など) だけを、保存の前の上書き確認にするため。依存を増やさないよう ref で持つ
+  const rebaseTargetRef = useRef<{ mode?: string; editSessionId?: string }>({});
+  useEffect(() => { rebaseTargetRef.current = { mode: viewerMode, editSessionId: viewerEditSessionId }; }, [viewerMode, viewerEditSessionId]);
+  /**
+   * 原本を読む**前に**呼び、応答を待つ。サーバは今の版を元として覚えるので、知らせてから読むまでの間に書かれた変更は
+   * 読んだことにならず、保存の前の上書き確認になる (読んだあとに知らせると、その間の変更を読んだことにしてしまう)。
+   * 失敗しても読み直しは続ける (元が古いままなので、保存の前の確認が 1 回多く出うるだけ。通知にはしない)
+   */
+  const rebaseBeforeRead = useCallback(async (opts?: { forget?: boolean }): Promise<boolean> => {
+    const { mode, editSessionId } = rebaseTargetRef.current;
+    if (mode !== "editing" || !editSessionId) return false;
+    try {
+      await mcpBridge.request("editSession.rebase", { editSessionId, ...(opts?.forget ? { forget: true } : {}) });
+      return true;
+    } catch (e) {
+      console.warn("[useResourceEditor] 読み直しの知らせに失敗", e);
+      return false;
+    }
+  }, []);
+
   const onNotFoundRef = useRef(onNotFound);
   const onLoadedRef = useRef(onLoaded);
   useEffect(() => {
@@ -136,7 +157,7 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
   const {
     state, update: updateRaw, updateAndCommit, commit,
     undo, redo, canUndo, canRedo, history, jumpTo, reset: resetState,
-  } = useUndoableState<T | null>(null);
+  } = useUndoableState<T | null>(null, { onSave: (present) => afterUndoMoveRef.current(present) });
 
   useUndoKeyboard(undo, redo, enableUndoKeyboard);
 
@@ -157,6 +178,24 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
     isDirtyRef.current = true;
     setTabDirty(makeTabId(tabType, id), true);
   }, [id, tabType]);
+
+  // 元に戻す・やり直すのあと (#1775): 保存した内容と違えば、下書きに残して変更ありにする。以前は印を変えなかったので、
+  // 保存したあとに元に戻すと「変更なし」のまま (保存できず、閉じると戻した内容を失った)。保存した内容と同じに戻ったら印を外す
+  const afterUndoMoveRef = useRef<(present: T | null) => void>(() => undefined);
+  useEffect(() => {
+    afterUndoMoveRef.current = (present) => {
+      if (!id || present == null) return;
+      if (baselineRef.current != null && JSON.stringify(present) === JSON.stringify(baselineRef.current)) {
+        clearDraft(draftKind, id);
+        setIsDirty(false);
+        isDirtyRef.current = false;
+        setTabDirty(makeTabId(tabType, id), false);
+        return;
+      }
+      saveDraft(draftKind, id, present);
+      markDirty();
+    };
+  });
 
   const markClean = useCallback(() => {
     if (!id) return;
@@ -194,7 +233,11 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
 
   const reload = useCallback(async (): Promise<void> => {
     if (!id) return;
+    // 読んだ原本をそのまま編集する (下書きが無い) ときだけ、読む前に元を覚え直す (下書きは前の原本から作ったものなので、覚え直さない)
+    const rebased = !hasDraft(draftKind, id) && await rebaseBeforeRead();
     const loaded = await load(id);
+    // 打った中身の元 (読み終わったときに画面が持っていた、最後に読んだ・保存した中身)
+    const previous = baselineRef.current == null ? null : JSON.stringify(baselineRef.current);
     if (!loaded) {
       // I-7 Round 2 F-3 (#1299 Codex review M-4 / Opus review M-2):
       // rename / undo 完了直後の短窓 (3000ms) は、broadcast 受信→reload→load=null の
@@ -212,6 +255,10 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
     baselineRef.current = structuredClone(loaded);
     setBaseline(baselineRef.current);
     const draft = loadDraft<T>(draftKind, id);
+    // 読み始めたときは下書きが無く、読んでいる間に打った (編集を始めた直後など): 打った中身は前の原本から作ったもの。
+    // 読んだ原本が前と違えば、サーバの元の版 (読む前に覚えた新しい方) では外の変更を見逃すので、元を忘れてもらい、
+    // 次の保存を上書き確認にする (#1775)。同じなら何もしない (余計な確認を出さない)
+    if (draft && rebased && previous !== JSON.stringify(loaded)) await rebaseBeforeRead({ forget: true });
     if (draft) {
       resetState(draft);
       setIsDirty(true);
@@ -225,7 +272,7 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
       clearDraft(draftKind, id);
     }
     onLoadedRef.current?.(loaded);
-  }, [id, load, draftKind, tabType, wsId, resetState]);
+  }, [id, load, draftKind, tabType, wsId, resetState, rebaseBeforeRead]);
 
   const handleSave = useCallback(async () => {
     if (!state || !id) return;
@@ -263,6 +310,7 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
   const handleReset = useCallback(async () => {
     if (!id) return;
     clearDraft(draftKind, id);
+    await rebaseBeforeRead();
     const loaded = await load(id);
     if (!loaded) {
       // I-7 Round 2 F-3 (#1299 Codex review M-4 / Opus review M-2): rename in-flight 中は
@@ -282,7 +330,26 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
     setServerChanged(false);
     await acknowledgeServerMtime(mtimeKind, id);
     onLoadedRef.current?.(loaded);
-  }, [id, draftKind, load, tabType, wsId, mtimeKind, resetState]);
+  }, [id, draftKind, load, tabType, wsId, mtimeKind, resetState, rebaseBeforeRead]);
+
+  // 編集を始めた (編集セッションに編集者として入った) とき (#1775):
+  // - 保存していない変更が無ければ、読む前に元を覚えてから読み直す (元の版 = この画面が実際に読んだ中身の版)
+  // - 変更がある (ブラウザの下書きを続ける) とき、原本がそのあと変わっていれば、どの版から作ったか分からないので
+  //   元を忘れてもらい、保存の前に上書き確認を出す (確認を出す側に倒す)
+  const editStartRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!id || viewerMode !== "editing" || !viewerEditSessionId) { editStartRef.current = null; return; }
+    const key = `${id}\0${viewerEditSessionId}`;
+    if (editStartRef.current === key) return;
+    editStartRef.current = key;
+    if (!isDirtyRef.current) {
+      reload().catch((err) => reportFailure(err, "編集中の設計の読み込み"));
+    } else {
+      (async () => {
+        if (await hasServerBeenUpdated(mtimeKind, id)) await rebaseBeforeRead({ forget: true });
+      })().catch((e) => console.warn("[useResourceEditor] 編集の開始の知らせに失敗", e));
+    }
+  }, [id, viewerMode, viewerEditSessionId, reload, rebaseBeforeRead, mtimeKind]);
 
   const dismissServerBanner = useCallback(() => {
     setServerChanged(false);

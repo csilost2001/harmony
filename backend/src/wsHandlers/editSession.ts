@@ -5,6 +5,7 @@
  * - editSession.create / attachAsView / detach / setRole / transferEdit
  * - editSession.update / save / discard / list / fetchPayload
  * - editSession.listHistory / restoreFromHistory
+ * - editSession.rebase (画面が原本を読み直したことを知らせる #1775)
  *
  * spec docs/spec/edit-session-protocol.md §14 / §15.1 に準拠。
  * 各 handler は wsBridge の公開 API (editSession*) を adapter として呼び出す。
@@ -177,6 +178,17 @@ export const editSessionHandlers: RpcHandlerMap = {
       assertSafeName(esSvId, "editSessionId");
       const result = await bridge.editSessionSave(clientId, esSvId, { force, stage });
       respond(result);
+    } catch (e) {
+      respondError(e instanceof Error ? e.message : String(e));
+    }
+  },
+
+  "editSession.rebase": async ({ params, clientId, respond, respondError, bridge }) => {
+    // 画面が原本を読み直したことを知らせる (#1775)。以後の保存では、読み直したあとの、編集セッションを通らない書き込みだけを上書き確認にする
+    const { editSessionId: esRbId, forget } = (params ?? {}) as { editSessionId: string; forget?: boolean };
+    try {
+      assertSafeName(esRbId, "editSessionId");
+      respond(await bridge.editSessionRebase(clientId, esRbId, { forget: forget === true }));
     } catch (e) {
       respondError(e instanceof Error ? e.message : String(e));
     }
