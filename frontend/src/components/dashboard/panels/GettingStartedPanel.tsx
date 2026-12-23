@@ -61,7 +61,7 @@ export function GettingStartedPanel() {
     <div className="gsp" data-testid="getting-started-panel">
       <p className="gsp-lead">
         {empty
-          ? "このプロジェクトには、まだ設計がありません。次の順に作ると、設計書 (HTML) が自動で組み上がります。"
+          ? "このワークスペースには、まだ設計がありません。次の順に作ると、設計書 (HTML) が自動で組み上がります。"
           : `設計を始めた項目: ${doneCount} / ${STEPS.length}`}
       </p>
       <ol className="gsp-steps">

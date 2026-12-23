@@ -1,20 +1,20 @@
 /**
- * 設計の要確認パネル。設計書の「要確認事項」(画面の部品・業務フロー・帳票・権限・CRUD 等の自動検査)
- * の件数と、エラー・警告の上位を出す。クリックで設計書へ移動。`npm run check:design` と同じ検査。
+ * 設計の要確認パネル。設計書の「要確認事項」(画面の部品・業務フロー・帳票・権限・CRUD 等の自動検査) の件数と、
+ * 種類ごとの内訳だけを出す。指摘の一覧は「設計の分析」の要確認の 1 か所で、「見る」で同じ絞り込み (エラーと警告) のまま開く (#1785)。
+ * 件数の数え方 (読めなかったファイルはエラー) は設計の分析・設計書と同じ (`issueCounts`)。`npm run check:design` と同じ検査。
  */
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { buildDesignDocument, type DocIssue } from "@harmony/shared";
+import { buildDesignDocument, defaultSeverityFilter, issueCounts, skippedIssues, type DocIssue } from "@harmony/shared";
 import { useWorkspacePath } from "../../../hooks/useWorkspacePath";
 import { mcpBridge } from "../../../mcp/mcpBridge";
 import { loadDesignInput } from "../../document/loadDesignInput";
-import { referrerRoute } from "../../../utils/references";
+import { designIssuesRoute } from "../../../utils/designIssuesRoute";
 import { showToast } from "../../../utils/toast";
 import { reportFailure } from "../../../utils/failureToast";
 import { issueBreakdown } from "../../../utils/issueBreakdown";
 import { loadFailureText } from "../../../utils/errorText";
 
-const SHOWN = 6;
 const RELOAD_EVENTS = [
   "projectChanged", "screenChanged", "screenItemsChanged", "processFlowChanged", "tableChanged", "businessFlowChanged", "reportChanged", "layoutComponentsChanged", "designCheckChanged",
 ] as const;
@@ -60,13 +60,11 @@ export function DesignIssuesPanel() {
     return () => { cancelled = true; clearTimeout(timer); unsubs.forEach((u) => u()); unsubStatus(); };
   }, [reloadTick]);
 
-  const counts = useMemo(() => ({
-    error: (issues ?? []).filter((i) => i.severity === "error").length + skipped.length,
-    warning: (issues ?? []).filter((i) => i.severity === "warning").length,
-    info: (issues ?? []).filter((i) => i.severity === "info").length,
-  }), [issues, skipped]);
+  // 設計の分析・設計書と同じ数え方 (読めなかったファイルはエラー)
+  const all = useMemo(() => [...skippedIssues(skipped), ...(issues ?? [])], [issues, skipped]);
+  const counts = useMemo(() => issueCounts(all), [all]);
 
-  const breakdown = useMemo(() => issueBreakdown(issues ?? []), [issues]);
+  const breakdown = useMemo(() => issueBreakdown(all), [all]);
   const registryMismatch = maintenance.registry;
   const uuidUnsaved = maintenance.uuid;
 
@@ -94,24 +92,19 @@ export function DesignIssuesPanel() {
     const show = (xs: string[]) => (xs.length > 8 ? `${xs.slice(0, 8).join("、")} ほか ${xs.length - 8} 件` : xs.join("、"));
     const refresh = ((r.refresh as Array<{ kind: string; id: string; fields: string[] }> | undefined) ?? []).map((x) => `${x.kind}:${x.id} (${x.fields.join("・")})`);
     return add.length + remove.length + removeKeys.length + refresh.length === 0 ? null
-      : `プロジェクトの一覧 (harmony.json) を、ファイルに合わせて直します。\n\n一覧に足す (ファイルはあるが一覧に無い): ${add.length} 件${add.length ? `\n  ${show(add)}` : ""}\n一覧から外す (ファイルが無い): ${remove.length} 件${remove.length ? `\n  ${show(remove)}` : ""}${removeKeys.length ? `\n最上位から取り除く旧形式の項目 (v3 のスキーマに無い): ${removeKeys.join("、")}` : ""}${refresh.length ? `\n一覧の要約をテーブルのファイルに合わせて直す: ${refresh.length} 件\n  ${show(refresh)}` : ""}`;
+      : `ワークスペースの一覧 (harmony.json) を、ファイルに合わせて直します。\n\n一覧に足す (ファイルはあるが一覧に無い): ${add.length} 件${add.length ? `\n  ${show(add)}` : ""}\n一覧から外す (ファイルが無い): ${remove.length} 件${remove.length ? `\n  ${show(remove)}` : ""}${removeKeys.length ? `\n最上位から取り除く旧形式の項目 (v3 のスキーマに無い): ${removeKeys.join("、")}` : ""}${refresh.length ? `\n一覧の要約をテーブルのファイルに合わせて直す: ${refresh.length} 件\n  ${show(refresh)}` : ""}`;
   }, "一覧を直しました");
   const persistUuids = () => runMaintenance("workspace.persistUuids", (r) => {
     const n = (r.files as unknown[] | undefined)?.length ?? 0;
     return n === 0 ? null : `uuid がファイルに保存されていない設計 ${n} 件に、いま使っている値を書いて固定します (値は変わりません)。`;
   }, "uuid を固定しました");
 
-  const top = useMemo(() => {
-    const order = { error: 0, warning: 1, info: 2 } as const;
-    return (issues ?? []).filter((i) => i.severity !== "info").sort((a, b) => order[a.severity] - order[b.severity]).slice(0, SHOWN);
-  }, [issues]);
-
   if (error) return <div className="panel-error"><i className="bi bi-exclamation-triangle" /> {error}</div>;
   if (!issues) return <div style={{ padding: 8, color: "var(--hm-fg-muted)" }}>検査中…</div>;
 
   if (empty && skipped.length === 0) return <div className="design-issues-panel" data-testid="design-issues-panel" style={{ padding: 8, color: "var(--hm-fg-muted)" }}>設計がまだないため、検査するものがありません。</div>;
 
-  const go = () => navigate(wsPath("/document"));
+  const go = () => navigate(wsPath(designIssuesRoute(defaultSeverityFilter(counts))));
   const clean = counts.error === 0 && counts.warning === 0;
 
   return (
@@ -135,7 +128,7 @@ export function DesignIssuesPanel() {
       {(registryMismatch || uuidUnsaved) && (
         <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
           {registryMismatch && (
-            <button type="button" className="btn btn-sm btn-outline-secondary" disabled={busy} onClick={() => void repairRegistry()} data-testid="design-issues-repair-registry" title="プロジェクトの一覧 (harmony.json) とファイルの食い違いを直します">
+            <button type="button" className="btn btn-sm btn-outline-secondary" disabled={busy} onClick={() => void repairRegistry()} data-testid="design-issues-repair-registry" title="ワークスペースの一覧 (harmony.json) とファイルの食い違いを直します">
               <i className="bi bi-wrench me-1" />一覧の食い違いを直す
             </button>
           )}
@@ -146,33 +139,13 @@ export function DesignIssuesPanel() {
           )}
         </div>
       )}
-      {skipped.length > 0 && (
-        <div style={{ marginTop: 6, fontSize: "0.8rem", color: SEV_COLOR.error }}>
-          <i className="bi bi-file-earmark-x me-1" />読めないもの: {skipped.join(", ")}
-        </div>
-      )}
-      {top.length > 0 && (
-        <ul style={{ listStyle: "none", margin: "8px 0 0", padding: 0, fontSize: "0.82rem" }}>
-          {top.map((i, k) => (
-            <li key={k} style={{ display: "flex", gap: 6, padding: "2px 0" }}>
-              <i className={`bi ${SEV_ICON[i.severity]}`} style={{ color: SEV_COLOR[i.severity], marginTop: 2 }} />
-              <span>
-                {i.ref && referrerRoute(i.ref)
-                  ? <button type="button" className="dip-issue-link" onClick={() => navigate(wsPath(referrerRoute(i.ref!)!))} title="この設計を開く" data-testid="design-issue-link"><b>{i.section}</b></button>
-                  : <b>{i.section}</b>}
-                : {i.message}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
       {suppressed > 0 && (
         <div style={{ marginTop: 6, fontSize: "0.8rem", color: "var(--hm-fg-muted)" }} data-testid="design-issues-suppressed">
           <i className="bi bi-eye-slash me-1" />理由つきで抑制中 {suppressed} 件 (<button type="button" className="dip-issue-link" onClick={() => navigate(wsPath("/analysis"))}>設計の分析で見直す</button>)
         </div>
       )}
-      <button type="button" className="dip-open" onClick={go} data-testid="design-issues-open">
-        設計書で全件を見る{counts.error + counts.warning > SHOWN ? ` (ほか ${counts.error + counts.warning - SHOWN} 件)` : ""}
+      <button type="button" className="dip-open" onClick={go} data-testid="design-issues-open" title="設計の分析の要確認で、指摘の一覧を開きます">
+        見る
       </button>
     </div>
   );

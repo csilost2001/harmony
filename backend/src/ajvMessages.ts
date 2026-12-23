@@ -6,9 +6,13 @@ import type { ErrorObject } from "ajv";
 
 const last = (path: string) => path.split("/").filter(Boolean).pop() ?? "";
 
-export function describeAjvError(err: Pick<ErrorObject, "keyword" | "message" | "params" | "instancePath">): string {
+/**
+ * `where` を渡すと、場所の言葉を差し替える (人向けの文。例「処理「注文確定」の工程 3「在庫を減らす」の欄「tableId」」)。
+ * 渡さないときは、機械向けの文 (場所は「/actions/0/steps/2」の JSON Pointer)。2 つの文は、同じ違反から作る (#1785)
+ */
+export function describeAjvError(err: Pick<ErrorObject, "keyword" | "message" | "params" | "instancePath">, whereHuman?: string): string {
   const path = err.instancePath && err.instancePath.length > 0 ? err.instancePath : "/";
-  const where = path === "/" ? "全体" : `「${path}」`;
+  const where = whereHuman ?? (path === "/" ? "全体" : `「${path}」`);
   const p = (err.params ?? {}) as Record<string, unknown>;
   switch (err.keyword) {
     case "required": return `${where}に、必須の項目「${String(p.missingProperty ?? "")}」がありません`;
@@ -28,7 +32,7 @@ export function describeAjvError(err: Pick<ErrorObject, "keyword" | "message" | 
     case "uniqueItems": return `${where}に、同じ値が重複しています`;
     case "oneOf":
     case "anyOf": return `${where}が、どの形式にも当てはまりません`;
-    default: return `${err.message ?? "スキーマに合っていません"} (${last(path) || "全体"})`;
+    default: return whereHuman !== undefined ? `${where}: ${err.message ?? "スキーマに合っていません"}` : `${err.message ?? "スキーマに合っていません"} (${last(path) || "全体"})`;
   }
 }
 
@@ -40,4 +44,16 @@ export function describeAjvError(err: Pick<ErrorObject, "keyword" | "message" | 
 export function selectAjvErrors<T extends Pick<ErrorObject, "keyword">>(errors: readonly T[]): T[] {
   const primary = errors.filter((e) => e.keyword !== "if");
   return primary.length > 0 ? primary : [...errors];
+}
+
+/** 違反の場所の、人向けの言葉。`place` は設計の中の位置の言葉 (shared の describePointer。言葉にできなければ空) */
+export function ajvWhereHuman(err: Pick<ErrorObject, "keyword" | "instancePath">, place: string): string {
+  const path = err.instancePath && err.instancePath.length > 0 ? err.instancePath : "/";
+  if (path === "/") return "全体";
+  const key = last(path);
+  const isIndex = /^\d+$/.test(key);
+  // 必須の項目・定義にない項目は、場所 = 項目を持つもの。ほかは、場所 = 違反した欄
+  if (err.keyword === "required" || err.keyword === "additionalProperties" || err.keyword === "unevaluatedProperties") return place || (isIndex ? `${Number(key) + 1} 番目の要素` : `欄「${key}」の中`);
+  const fieldWord = isIndex ? `${Number(key) + 1} 番目の要素` : `欄「${key}」`;
+  return place ? `${place}の${fieldWord}` : fieldWord;
 }

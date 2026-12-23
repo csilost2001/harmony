@@ -16,7 +16,7 @@ export function officeParts(input: DesignDocInput): OfficeParts {
   const t = input.template;
   const docTitle = t?.documentTitle || DEFAULT_DOCUMENT_TITLE;
   const date = (input.generatedAt ?? new Date().toISOString()).slice(0, 10);
-  const cover: Array<[string, string]> = [["プロジェクト", input.project.name], ["文書", docTitle], ["版", input.version ?? "-"], ["作成日", date]];
+  const cover: Array<[string, string]> = [["ワークスペース", input.project.name], ["文書", docTitle], ["版", input.version ?? "-"], ["作成日", date]];
   if (t?.docNumber) cover.push(["文書番号", t.docNumber]);
   if (t?.organization) cover.push(["組織", t.organization]);
   if (t?.author) cover.push(["作成者", t.author]);

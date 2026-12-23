@@ -27,6 +27,7 @@ import type { DesignDocInput, DocIssue, DocTable } from "../designDocument.js";
 import type { FlowStep } from "../flowStructure.js";
 import { stepChildLists } from "../flowWords.js";
 import { isTemporaryId, isTemporaryPhysicalName, temporaryIdMessage } from "./temporaryId.js";
+import { FlowPlace, both, issueText, machineOnly, itemPart, stripFieldPaths, withText, type IssuePart } from "./issueText.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -278,10 +279,11 @@ export function ruleForCustomCondition(condition: string): { field: string; type
 }
 
 /** 検証の工程が、DTO と画面の確かめに生成できる形で書かれているか (#1647) */
-function validationIssues(x: Record<string, unknown>, at: string): Array<{ severity: DocIssue["severity"]; message: string }> {
+/** 返す文は工程の位置 (`アクション a の工程 s: `) を付けない残りの部分。付けるのは呼び出し側 (人向けと機械向けで書き分けるため) */
+function validationIssues(x: Record<string, unknown>): Array<{ severity: DocIssue["severity"]; message: string }> {
   const rules = (Array.isArray(x.rules) ? x.rules : []).filter(isRecord);
   if (!rules.length) {
-    return [{ severity: "warning", message: `${at}: 入力の検証が文章だけです (rules がありません)。DTO と画面の確かめを生成できません。rules の required / regex / minLength / maxLength / range / enum で書き、それで表せないものは custom の condition に式 (真なら違反) を書いてください` }];
+    return [{ severity: "warning", message: `入力の検証が文章だけです (rules がありません)。DTO と画面の確かめを生成できません。rules の required / regex / minLength / maxLength / range / enum で書き、それで表せないものは custom の condition に式 (真なら違反) を書いてください` }];
   }
   const out: Array<{ severity: DocIssue["severity"]; message: string }> = [];
   const has = (...keys: string[]) => (r: Record<string, unknown>): boolean => keys.some((k) => r[k] !== undefined && r[k] !== "");
@@ -295,10 +297,10 @@ function validationIssues(x: Record<string, unknown>, at: string): Array<{ sever
   };
   for (const r of rules) {
     const need = needs[String(r.type)];
-    if (need && !need[0](r)) out.push({ severity: "warning", message: `${at}: 欄「${String(r.field)}」の ${String(r.type)} の rules に ${need[1]} がありません。確かめを生成できません` });
+    if (need && !need[0](r)) out.push({ severity: "warning", message: `欄「${String(r.field)}」の ${String(r.type)} の rules に ${need[1]} がありません。確かめを生成できません` });
     else if (r.type === "custom") {
       const alt = ruleForCustomCondition(String(r.condition));
-      if (alt) out.push({ severity: "info", message: `${at}: 欄「${String(r.field)}」の custom の式は、rules の ${alt.type} (欄「${alt.field}」) で書けます。rules で書くと、DTO と画面の確かめに生成されます` });
+      if (alt) out.push({ severity: "info", message: `欄「${String(r.field)}」の custom の式は、rules の ${alt.type} (欄「${alt.field}」) で書けます。rules で書くと、DTO と画面の確かめに生成されます` });
     }
   }
   return out;
@@ -340,7 +342,8 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
   // ── 画面項目の ID の重複 ──
   for (const s of input.screens) {
     for (const [id, same] of duplicates(s.items ?? [], (it) => it.id)) {
-      out.push({ severity: "warning", section: `画面 ${s.name ?? s.id}`, message: `画面項目の ID「${id}」が ${same.length} 回使われています (ID は画面の中で一意にしてください。処理フロー・レイアウトからの参照が、どの項目か決められません)`, ref: { kind: "screen", id: s.id } });
+      const names = same.map((it) => itemPart(it, (s.items ?? []).indexOf(it)).human).join("・");
+      out.push(withText({ severity: "warning" as const, section: `画面 ${s.name ?? s.id}`, ref: { kind: "screen" as const, id: s.id } }, issueText`${both(`画面項目の ID「${id}」が ${same.length} 回使われています (ID は画面の中で一意にしてください。処理フロー・レイアウトからの参照が、どの項目か決められません)`, `同じ ID の項目が ${same.length} つあります (${names})。項目の ID は画面の中で 1 つずつ違うものにしてください (処理フロー・レイアウトから、どの項目か決められません)`, { ids: { itemId: id }, field: "id" })}`));
     }
   }
 
@@ -348,15 +351,20 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
   for (const f of input.flows) {
     const sec = `処理フロー ${f.meta.name ?? f.meta.id}`;
     const ref = { kind: "processFlow" as const, id: f.meta.id };
+    const place = new FlowPlace(f.actions ?? []);
+    // 工程の指摘: 機械向けは `アクション a の工程 s: …`、人向けは `処理「名前」の工程 3「説明」: …` (残りの文の欄の道の括弧は外す)
+    const stepIssue = (severity: DocIssue["severity"], at: IssuePart, rest: string, field?: string): void => {
+      out.push(withText({ severity, section: sec, ref }, issueText`${at}: ${both(rest, stripFieldPaths(rest))}`, field ? { field } : undefined));
+    };
     for (const a of f.actions ?? []) {
       for (const s of stepsOf(a.steps as FlowStep[] | undefined)) {
         const x = s as Record<string, unknown>;
-        const at = `アクション ${a.id ?? "?"} の工程 ${String(x.id ?? "?")}`;
-        if (x.kind === "validation") for (const i of validationIssues(x, at)) out.push({ ...i, section: sec, ref });
+        const at = place.step(a, x);
+        if (x.kind === "validation") for (const i of validationIssues(x)) stepIssue(i.severity, at, i.message, "rules");
         const sqlText = textOf(x.sql);
         if (sqlText !== undefined) {
           const hit = jsInSql(sqlText);
-          if (hit) out.push({ severity: "warning", section: sec, message: `${at}: SQL の中に JavaScript の式 (${hit.trim()}) があります。SQL には埋め込めません。計算の工程 (compute) で値を作り、その変数を SQL に渡してください (sql)`, ref });
+          if (hit) stepIssue("warning", at, `SQL の中に JavaScript の式 (${hit.trim()}) があります。SQL には埋め込めません。計算の工程 (compute) で値を作り、その変数を SQL に渡してください (sql)`, "sql");
         }
         // 入れ子の工程 (道の中・検証の ok / ng・失敗時の副作用 など) は、stepsOf が別に歩く。ここでは工程自身の欄だけを歩く
         const children = new Set<unknown>(stepChildLists(s).flatMap((g) => g.steps as unknown[]));
@@ -365,7 +373,7 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
             if (!isExpr) return;
             for (const fn of unknownExpressionFunctions(node)) {
               const sqlFn = SQL_FUNCTIONS.has(fn.toUpperCase());
-              out.push({ severity: "warning", section: sec, message: `${at}: 式に、式の言語にない関数「${fn}(」があります (${path})。${sqlFn ? `SQL の関数は、DB アクセスの SQL の中だけで使えます。${DEFAULT_VALUE_FUNCTIONS.has(fn.toUpperCase()) ? "式では、値が無いときの既定値は (@a != null ? @a : 既定値) と、括弧で囲んで書きます" : "SQL の側で計算してください"}` : "使えるのは Math.floor などの Math の一部・duration・一覧の関数 (.map など)・@fn.<名前> (関数のカタログ) です"}`, ref });
+              stepIssue("warning", at, `式に、式の言語にない関数「${fn}(」があります (${path})。${sqlFn ? `SQL の関数は、DB アクセスの SQL の中だけで使えます。${DEFAULT_VALUE_FUNCTIONS.has(fn.toUpperCase()) ? "式では、値が無いときの既定値は (@a != null ? @a : 既定値) と、括弧で囲んで書きます" : "SQL の側で計算してください"}` : "使えるのは Math.floor などの Math の一部・duration・一覧の関数 (.map など)・@fn.<名前> (関数のカタログ) です"}`, path);
             }
             // 式の仕様 §5 の、書けない書き方 (同じ欄で同じ種類は 1 件。=== と !== は同じ案内なので、まとめる)
             const seen = new Set<string>();
@@ -373,7 +381,7 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
               const fix = FORBIDDEN_SYNTAX_FIXES[kind];
               if (seen.has(fix)) continue;
               seen.add(fix);
-              out.push({ severity: "warning", section: sec, message: `${at}: 式に、式の言語で書けない書き方「${kind === "!==" ? "===" : kind}」があります (${path})。${fix}。仕様: docs/spec/process-flow-expression-language.md §5`, ref });
+              stepIssue("warning", at, `式に、式の言語で書けない書き方「${kind === "!==" ? "===" : kind}」があります (${path})。${fix}。仕様: docs/spec/process-flow-expression-language.md §5`, path);
             }
             return;
           }
@@ -404,7 +412,7 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
             const n = i.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
             // 読み方: @名前 / @inputs.名前 / @inputs['名前'] / 検証の rules[].field (`@` なしで入力の名前を書く。`inputs.名前`・`名前.子`・`名前[0]` も)
             const read = new RegExp(`@(?:inputs?\\.)?${n}(?![\\w])|@inputs?\\[\\\\?['"]${n}\\\\?['"]\\]|"field":"(?:inputs?\\.)?${n}(?:[.\\[][^"]*)?"`).test(text);
-            if (!read) out.push({ severity: "info", section: sec, message: `アクション ${a.id ?? "?"} の入力「${i.name}」は、どの工程からも読まれていません。要らなければ消し、使うなら工程で @inputs.${i.name} として読んでください`, ref });
+            if (!read) out.push(withText({ severity: "info" as const, section: sec, ref }, issueText`${place.action(a)}${machineOnly(" ")}の入力「${i.name}」は、どの工程からも読まれていません。要らなければ消し、使うなら工程で @inputs.${i.name} として読んでください`, { field: "inputs" }));
           }
         }
       }
@@ -474,7 +482,7 @@ function functionCatalogIssues(input: DesignDocInput, out: DocIssue[]): void {
     for (const [name, e] of own) {
       const c = common.get(name);
       if (c && c.norm !== e.norm) {
-        out.push({ severity: "error", section: `処理フロー ${flowName}`, message: `関数の目録の「${name}」の signature (${e.signature}) が、プロジェクト共通の目録 (${c.signature}) と違います。同じ名前の関数の実装は 1 つなので、どちらかにそろえてください (違う関数なら名前を変える)`, ref: { kind: "processFlow", id: f.meta.id } });
+        { const machine = `関数の目録の「${name}」の signature (${e.signature}) が、プロジェクト共通の目録 (${c.signature}) と違います。同じ名前の関数の実装は 1 つなので、どちらかにそろえてください (違う関数なら名前を変える)`; out.push({ severity: "error", section: `処理フロー ${flowName}`, message: machine.replace("プロジェクト共通の目録", "ワークスペース共通の目録"), detail: machine, ref: { kind: "processFlow", id: f.meta.id } }); }
         continue;
       }
       if (c) continue;

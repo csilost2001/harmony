@@ -11,7 +11,8 @@
  * - 同じ行き先 (情報「重なっています」)・画面遷移の工程が分岐の中だけ (情報「道によって移る画面が違います」)
  * - イベントと行き先の両方を持つボタン (情報。前の版では、この行き先の意味が決まっていなかった)
  *
- * 文の終わりの `(binding)` / `(props.screenRef)` は欄のキー (screenEditorTerms.ts の `issueFieldKey` → `screenItemFieldTarget` で飛び先を引く)。
+ * 文の終わりの `(binding)` / `(props.screenRef)` は欄のキー。機械向けの文 (`detail`) にだけ残り、位置の `location.field` になる
+ * (screenEditorTerms.ts の `issueFieldKey` → `screenItemFieldTarget` で飛び先を引く。#1785)。
  */
 import type { DesignDocInput, DocFlow, DocIssue, DocScreen, DocScreenItem, DocTable } from "../designDocument.js";
 import type { FlowStep } from "../flowStructure.js";
@@ -20,6 +21,7 @@ import { textOrEmpty } from "../multilineText.js";
 import { walkLayout, type LayoutNode } from "../screenLayout.js";
 import { SCREEN_ITEM_BINDING_KIND_LABELS } from "../screenEditorTerms.js";
 import { forEachStep } from "./common.js";
+import { stripFieldPaths, withText } from "./issueText.js";
 
 type DocAction = DocFlow["actions"][number];
 
@@ -183,6 +185,8 @@ function checkInputBindings(s: DocScreen, input: DesignDocInput, flows: Map<stri
   const items = s.items ?? [];
   const tables = new Map(input.tables.map((t) => [t.id, t]));
   const name = (it: DocScreenItem) => it.label || it.id;
+  /** 人向けの文の項目の名前 (名前の無い項目は ID でなく、何番目か) */
+  const humanName = (it: DocScreenItem) => it.label || `名前の無い項目 (${items.indexOf(it) + 1} 番目)`;
   // この画面のイベントと、呼ぶアクション
   const calls = items.flatMap((owner) => (owner.events ?? []).map((ev) => ({ owner, ev, flow: ev.handlerFlowId ? flows.get(ev.handlerFlowId) : undefined })))
     .map((c) => ({ ...c, actions: eventActions(c.flow, c.ev.handlerActionId) }));
@@ -194,7 +198,7 @@ function checkInputBindings(s: DocScreen, input: DesignDocInput, flows: Map<stri
     const kind = it.binding.kind;
     if (NOT_INPUT_BINDINGS.has(kind)) {
       out.push({
-        severity: "info", section: sec, ref,
+        severity: "info", section: sec, ref, location: { field: "binding", ids: { itemId: it.id } },
         message: kind === "viewColumn"
           ? `項目${quote(name(it))}は入力の項目ですが、ビューの列に結ばれています。ビューの列は読むだけなので、入力の保存先になりません (binding)`
           : `項目${quote(name(it))}は入力の項目ですが、${SCREEN_ITEM_BINDING_KIND_LABELS[kind] ?? kind}に結ばれています。入力の項目には使いません (値の出所と保存先が決まりません) (binding)`,
@@ -213,12 +217,14 @@ function checkInputBindings(s: DocScreen, input: DesignDocInput, flows: Map<stri
     // (1) 呼ぶ処理のどれも、この表に書かない
     if (!writesTable(allActions, tableId, flows)) {
       const one = bound.length === 1 ? colOf(bound[0]) : undefined;
-      out.push({
-        severity: "info", section: sec, ref,
-        message: bound.length === 1
-          ? `項目${quote(name(bound[0]))}はテーブル${quote(tName)}の列${quote(one?.name ?? one?.physicalName ?? bound[0].binding?.ref?.columnId ?? "")}に結ばれていますが、この画面から呼ぶ処理は、テーブル${quote(tName)}に書いていません (binding)`
-          : `項目${listNames(bound.map(name))}はテーブル${quote(tName)}の列に結ばれていますが、この画面から呼ぶ処理は、テーブル${quote(tName)}に書いていません (binding)`,
-      });
+      // 機械向けの文は、これまでの文 (無い列は列の ID)。人向けの文は、無い列の ID を出さない (#1785)
+      const colText = (human: boolean) => (one?.name ?? one?.physicalName ?? (human ? undefined : bound[0].binding?.ref?.columnId ?? ""));
+      const oneText = (human: boolean) => { const c = colText(human); return `項目${quote(human ? humanName(bound[0]) : name(bound[0]))}はテーブル${quote(tName)}の列${c === undefined ? "" : quote(c)}に結ばれていますが、この画面から呼ぶ処理は、テーブル${quote(tName)}に書いていません (binding)`; };
+      const machine = bound.length === 1 ? oneText(false)
+        : `項目${listNames(bound.map(name))}はテーブル${quote(tName)}の列に結ばれていますが、この画面から呼ぶ処理は、テーブル${quote(tName)}に書いていません (binding)`;
+      const human = bound.length === 1 ? oneText(true)
+        : `項目${listNames(bound.map(humanName))}はテーブル${quote(tName)}の列に結ばれていますが、この画面から呼ぶ処理は、テーブル${quote(tName)}に書いていません (binding)`;
+      out.push(withText({ severity: "info" as const, section: sec, ref }, { message: stripFieldPaths(human), detail: machine, location: { field: "binding", ids: { itemId: bound[0].id, tableId } } }));
       continue;
     }
     // (2) 項目の値を、結びと違う列に書く (読み取れるときだけ)
@@ -250,7 +256,7 @@ function checkInputBindings(s: DocScreen, input: DesignDocInput, flows: Map<stri
         if (cols.has(col.physicalName.toLowerCase())) continue; // 結んだ列にも書く (ほかの列にも書くのは食い違いではない)
         const other = [...cols].map((c) => (t.columns ?? []).find((x) => (x.physicalName ?? "").toLowerCase() === c)?.name ?? c);
         out.push({
-          severity: "info", section: sec, ref,
+          severity: "info", section: sec, ref, location: { field: "binding", ids: { itemId: it.id, processFlowId: flow.meta.id } },
           message: `項目${quote(name(it))}の結び (${tName}.${col.name ?? col.physicalName ?? col.id ?? ""}) と、処理${quote(flow.meta.name ?? flow.meta.id)}が書く列 (${other.map((c) => `${tName}.${c}`).join("・")}) が違います (binding)`,
         });
       }
@@ -330,8 +336,9 @@ function checkButtonDestinations(s: DocScreen, input: DesignDocInput, flows: Map
     if (!dest || !it || !events.length) return;
     const btn = str(n.props?.label) || str(it.label) || it.id;
     const firstFlow = flows.get(events[0].handlerFlowId!);
+    const loc = { field: "props.screenRef", ids: { nodeId: n.id, itemId: it.id } };
     out.push({
-      severity: "info", section: sec, ref,
+      severity: "info", section: sec, ref, location: loc,
       message: `ボタン${quote(btn)}は、押したときの処理 (処理フロー${quote(firstFlow?.meta.name ?? events[0].handlerFlowId!)}) と行き先の画面${quote(screenName(dest))}の両方を持ちます。前の版では、この行き先の意味が決まっていませんでした。いまは処理が成功して終わったあとに移ると読みます (押す前に移すなら、イベントを外して「押したら移る画面」にします) (props.screenRef)`,
     });
     for (const ev of events) {
@@ -344,10 +351,10 @@ function checkButtonDestinations(s: DocScreen, input: DesignDocInput, flows: Map
         if (top.length || overlapOnly) {
           const target = top[0] ?? dest;
           out.push(target === dest
-            ? { severity: "info", section: sec, ref, message: `ボタン${quote(btn)}の終わったら (画面${quote(screenName(dest))}) と、${where}の画面遷移が重なっています (どちらも画面${quote(screenName(dest))}へ移ります) (props.screenRef)` }
-            : { severity: "warning", section: sec, ref, message: `ボタン${quote(btn)}の終わったら (画面${quote(screenName(dest))}) は使われません。${where}が、必ず画面${quote(screenName(target))}へ移ります (props.screenRef)` });
+            ? { severity: "info", section: sec, ref, location: loc, message: `ボタン${quote(btn)}の終わったら (画面${quote(screenName(dest))}) と、${where}の画面遷移が重なっています (どちらも画面${quote(screenName(dest))}へ移ります) (props.screenRef)` }
+            : { severity: "warning", section: sec, ref, location: loc, message: `ボタン${quote(btn)}の終わったら (画面${quote(screenName(dest))}) は使われません。${where}が、必ず画面${quote(screenName(target))}へ移ります (props.screenRef)` });
         } else if (nested.length) {
-          out.push({ severity: "info", section: sec, ref, message: `ボタン${quote(btn)}: ${where}の道によって、移る画面が違います (画面${[...new Set(nested)].map((x) => quote(screenName(x))).join("・")} / ボタンの終わったら 画面${quote(screenName(dest))}) (props.screenRef)` });
+          out.push({ severity: "info", section: sec, ref, location: loc, message: `ボタン${quote(btn)}: ${where}の道によって、移る画面が違います (画面${[...new Set(nested)].map((x) => quote(screenName(x))).join("・")} / ボタンの終わったら 画面${quote(screenName(dest))}) (props.screenRef)` });
         }
       }
     }

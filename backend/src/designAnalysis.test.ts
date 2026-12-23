@@ -129,6 +129,48 @@ describe("点検の設定: 抑制", () => {
   });
 });
 
+describe("指摘の人向けの文と機械向けの文 (#1785)", () => {
+  it("画面からの抑制は、機械向けの文 (detail) から作った印で保存する。保存の形は前の版と同じ (message = 機械向けの文)、人向けの文は text の控え", async () => {
+    const machine = "項目「phone」の結びつき先のカラム「col-06」が、テーブル「顧客」にありません (binding.ref.columnId)";
+    const human = "項目「電話番号」の結びつき先の列が、テーブル「顧客」にありません";
+    const key = issueKey({ severity: "warning", section: "画面 顧客", message: machine });
+    const r = await suppressIssue(ROOT, { key, reason: "わざと", severity: "warning", section: "画面 顧客", message: human, detail: machine });
+    const saved = r.settings.suppressions.find((s) => s.key === key)!;
+    expect(saved).toMatchObject({ key, message: machine, text: human });
+    // 人向けの文から作った印は受け付けない (前から保存されている印と形がそろわないため)
+    await expect(suppressIssue(ROOT, { key: issueKey({ severity: "warning", section: "画面 顧客", message: human }), reason: "x", severity: "warning", section: "画面 顧客", message: human, detail: machine })).rejects.toThrow("合いません");
+    // 前の版の画面 (detail なし) の頼みは、message を機械向けの文として扱う
+    const old = await suppressIssue(ROOT, { key, reason: "前の版", severity: "warning", section: "画面 顧客", message: machine });
+    expect(old.settings.suppressions.find((s) => s.key === key)).toMatchObject({ message: machine });
+    expect(old.settings.suppressions.find((s) => s.key === key)?.text).toBeUndefined();
+    await unsuppressIssue(ROOT, key);
+  });
+
+  it("designer__check_design の指摘は、どれも message・detail・location を持つ。位置の欄と ID が届く。抑制がそのまま効く", async () => {
+    const screen = JSON.parse(await fs.readFile(path.join(ROOT, "harmony", "screens", "entry.json"), "utf-8"));
+    const before = JSON.stringify(screen);
+    screen.items[0].binding.ref.columnId = "c-gone";
+    await fs.writeFile(path.join(ROOT, "harmony", "screens", "entry.json"), JSON.stringify(screen));
+    try {
+      const r = await J("designer__check_design", { includeInfo: true });
+      for (const i of r.issues) { expect(typeof i.detail, i.message).toBe("string"); expect(typeof i.location, i.message).toBe("object"); }
+      const col = r.issues.find((i: { detail: string }) => i.detail.includes("「c-gone」"));
+      expect(col.message).toBe("項目「名前」の結びつき先の列が、テーブル「顧客」にありません");
+      expect(col.detail).toBe("項目「name」の結びつき先のカラム「c-gone」が、テーブル「顧客」にありません (binding.ref.columnId)");
+      expect(col.location).toMatchObject({ field: "binding.ref.columnId", ids: { itemId: "name", columnId: "c-gone", screenId: "entry" } });
+      expect(col.hint).toMatch(/binding\.ref\.columnId/);
+      // 前から保存されている抑制 (これまでの文 = 機械向けの文から作った印) が、そのまま効く
+      await suppressIssue(ROOT, { key: issueKey({ severity: col.severity, section: col.section, message: col.detail }), reason: "わざと", severity: col.severity, section: col.section, message: col.detail });
+      const after = await J("designer__check_design", { includeInfo: true });
+      expect(after.issues.some((i: { detail: string }) => i.detail === col.detail)).toBe(false);
+      expect(after.suppressed).toBeGreaterThanOrEqual(1);
+    } finally {
+      await fs.writeFile(path.join(ROOT, "harmony", "screens", "entry.json"), before);
+      await removeSuppressions(ROOT, [issueKey({ severity: "warning", section: "画面 入力", message: "項目「name」の結びつき先のカラム「c-gone」が、テーブル「顧客」にありません (binding.ref.columnId)" })]);
+    }
+  });
+});
+
 describe("点検の設定: 独自ルール", () => {
   const rule = { id: "r1", name: "テーブルの説明", target: "table", path: "description", check: { type: "required" }, severity: "warning" };
 

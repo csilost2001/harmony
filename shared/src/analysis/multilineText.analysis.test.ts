@@ -20,14 +20,14 @@ const flowInput = (steps: Rec[], actionExtra: Rec = {}): DesignDocInput => ({
 
 describe("配列の sql (#1686)", () => {
   it("SQL の中の JavaScript の式を、配列でも見つける (文字列と同じ指摘)", () => {
-    const msg = (sql: unknown) => checkDesignLint(flowInput([{ id: "s1", kind: "dbAccess", tableId: "orders", sql }])).map((i) => i.message).filter((m) => m.includes("JavaScript"));
+    const msg = (sql: unknown) => checkDesignLint(flowInput([{ id: "s1", kind: "dbAccess", tableId: "orders", sql }])).map((i) => (i.detail ?? i.message)).filter((m) => m.includes("JavaScript"));
     expect(msg(SQL_LINES.join("\n")).length).toBe(1);
     expect(msg(SQL_LINES)).toEqual(msg(SQL_LINES.join("\n")));
   });
 
   it("コメントの行も、行をまたいで除く (行ごとではなく、つないだ 1 つの文として見る)", () => {
     const sql = ["SELECT id", "  FROM orders /* ids.map(", "  x) */"];
-    const issues = checkDesignLint(flowInput([{ id: "s1", kind: "dbAccess", tableId: "orders", sql }])).filter((i) => i.message.includes("JavaScript"));
+    const issues = checkDesignLint(flowInput([{ id: "s1", kind: "dbAccess", tableId: "orders", sql }])).filter((i) => (i.detail ?? i.message).includes("JavaScript"));
     expect(issues).toEqual([]);
   });
 
@@ -53,7 +53,7 @@ describe("配列の sql (#1686)", () => {
       { id: "s1", kind: "dbAccess", tableId: "orders", operation: "SELECT", sql: "SELECT 1", outputBinding: { name: "rows", shape: "list" } },
       { id: "s2", kind: "compute", expression },
     ];
-    const msgs = (expr: unknown) => checkIntegrity(flowInput(steps(expr))).map((i) => i.message).filter((m) => m.includes("項目名で読んでいます"));
+    const msgs = (expr: unknown) => checkIntegrity(flowInput(steps(expr))).map((i) => (i.detail ?? i.message)).filter((m) => m.includes("項目名で読んでいます"));
     expect(msgs("@rows.name").length).toBe(1);
     expect(msgs(["@rows", "  .name"]).length).toBe(msgs("@rows\n  .name").length);
     expect(msgs(["@rows.name"]).length).toBe(1);
@@ -85,7 +85,7 @@ const withFlows = (caller: Rec[], callerAction: Rec, ...others: unknown[]): Desi
   project: { name: "t" }, screens: [], tables: [],
   flows: [{ meta: { id: "main", name: "呼び元" }, actions: [{ id: "a1", name: "a", trigger: "click", steps: caller, ...callerAction }] }, ...others],
 } as unknown as DesignDocInput);
-const issues = (i: DesignDocInput, includes: string) => checkIntegrity(i).filter((x) => x.message.includes(includes));
+const issues = (i: DesignDocInput, includes: string) => checkIntegrity(i).filter((x) => (x.detail ?? x.message).includes(includes));
 
 describe("transaction: mandatory の処理を、取引の外から呼ぶと error (#1686)", () => {
   const mandatory = callee("audit-log", [{ id: "w", kind: "dbAccess", description: "d", tableId: "t", operation: "INSERT" }], { transaction: "mandatory" });
@@ -94,7 +94,7 @@ describe("transaction: mandatory の処理を、取引の外から呼ぶと erro
     const r = issues(withFlows([call("audit-log")], {}, mandatory), "取引の中でだけ");
     expect(r).toHaveLength(1);
     expect(r[0].severity).toBe("error");
-    expect(r[0].message).toContain("共通 audit-log");
+    expect((r[0].detail ?? r[0].message)).toContain("共通 audit-log");
     expect(r[0].ref).toEqual({ kind: "processFlow", id: "main" });
   });
 
@@ -132,8 +132,8 @@ describe("取引の中で呼ぶ処理が外部システムを含むと warning (
     const r = run([ext("charge")]);
     expect(r).toHaveLength(1);
     expect(r[0].severity).toBe("warning");
-    expect(r[0].message).toContain("共通 pay");
-    expect(r[0].message).toContain("charge");
+    expect((r[0].detail ?? r[0].message)).toContain("共通 pay");
+    expect((r[0].detail ?? r[0].message)).toContain("charge");
     expect(r[0].ref).toEqual({ kind: "processFlow", id: "main" });
   });
 
@@ -143,7 +143,7 @@ describe("取引の中で呼ぶ処理が外部システムを含むと warning (
     const inner = callee("inner", [ext("deep")]);
     const r = issues(withFlows([txScope([call("outer")])], {}, callee("outer", [call("inner", "c2")]), inner), WORD);
     expect(r).toHaveLength(1);
-    expect(r[0].message).toContain("deep");
+    expect((r[0].detail ?? r[0].message)).toContain("deep");
   });
 
   it("呼ぶ先の onCommit の中・fireAndForget の外部呼び出しは除く", () => {
@@ -180,7 +180,7 @@ describe("取引の点検の指摘には、直し方の案内 (hint) が付く (
 
 describe("配列の式・SQL を読む所の後戻り防止 (#1686)", () => {
   it("designLint: 配列の compute.expression の、式にない関数も指摘する (文字列と同じ)", () => {
-    const msgs = (expression: unknown) => checkDesignLint(flowInput([{ id: "s1", kind: "compute", expression }])).map((i) => i.message).filter((m) => m.includes("parseInt"));
+    const msgs = (expression: unknown) => checkDesignLint(flowInput([{ id: "s1", kind: "compute", expression }])).map((i) => (i.detail ?? i.message)).filter((m) => m.includes("parseInt"));
     expect(msgs("parseInt(@a) + 1").length).toBe(1);
     expect(msgs(["parseInt(@a)", "  + 1"])).toEqual(msgs("parseInt(@a)\n  + 1"));
     expect(msgs(["parseInt(@a)", "  + 1"]).length).toBe(1);
@@ -209,13 +209,13 @@ describe("共通処理と取引の点検の補足 (#1686 の差し戻し)", () =
     const inner = txScope([ext("charge")]);
     const r = issues(withFlows([txScope([call("pay")])], {}, callee("pay", [txScope([], { onCommit: [inner] })])), "外部システム");
     expect(r).toHaveLength(1);
-    expect(r[0].message).toContain("charge");
+    expect((r[0].detail ?? r[0].message)).toContain("charge");
   });
 
   it("対象は externalSystem だけ (aiCall・eventPublish は指摘しない)。mandatory を HTTP の入口のアクションに付けても指摘しない", () => {
     const others = callee("pay", [{ id: "ai", kind: "aiCall", description: "AI" }, { id: "ev", kind: "eventPublish", description: "発行", topic: "t" }]);
     expect(issues(withFlows([txScope([call("pay")])], {}, others), "外部システム")).toEqual([]);
     const http = withFlows([{ id: "w", kind: "dbAccess", description: "d" }], { transaction: "mandatory", httpRoute: { method: "POST", path: "/x" } });
-    expect(checkIntegrity(http).filter((i) => i.message.includes("取引"))).toEqual([]);
+    expect(checkIntegrity(http).filter((i) => (i.detail ?? i.message).includes("取引"))).toEqual([]);
   });
 });

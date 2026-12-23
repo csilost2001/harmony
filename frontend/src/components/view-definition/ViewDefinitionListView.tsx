@@ -808,15 +808,12 @@ export function ViewDefinitionListView() {
                 {addNameError && <span className="tbl-field-error">{addNameError}</span>}
               </label>
               <label className="tbl-field">
-                <span>viewer 種別</span>
+                <span>表示の種類</span>
                 <select
                   value={addKind}
                   onChange={(e) => setAddKind(e.target.value as ViewDefinitionKind)}
                 >
-                  <option value="list">list — 一覧</option>
-                  <option value="detail">detail — 詳細</option>
-                  <option value="kanban">kanban — カンバン</option>
-                  <option value="calendar">calendar — カレンダー</option>
+                  {(["list", "detail", "kanban", "calendar"] as const).map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
                 </select>
               </label>
               <label className="tbl-field">

@@ -4,7 +4,10 @@
  * 生成は @harmony/shared の buildDesignDocument (CLI の scripts/export-design-doc.mjs と共通)。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { buildDesignDocument, renderStandaloneDesignDoc, type DesignDocInput, type ExportFormat } from "@harmony/shared";
+import { buildDesignDocument, defaultSeverityFilter, issueCounts, renderStandaloneDesignDoc, skippedIssues, type DesignDocInput, type ExportFormat } from "@harmony/shared";
+import { useNavigate } from "react-router-dom";
+import { useWorkspacePath } from "../../hooks/useWorkspacePath";
+import { designIssuesRoute } from "../../utils/designIssuesRoute";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { loadDesignInput } from "./loadDesignInput";
 import { DocTemplateDialog } from "./DocTemplateDialog";
@@ -44,11 +47,12 @@ export function DesignDocumentView() {
   }, [reload, fetchInput]);
 
   const doc = useMemo(() => (input ? buildDesignDocument(input) : null), [input]);
-  const counts = useMemo(() => ({
-    error: doc?.issues.filter((i) => i.severity === "error").length ?? 0,
-    warning: doc?.issues.filter((i) => i.severity === "warning").length ?? 0,
-    info: doc?.issues.filter((i) => i.severity === "info").length ?? 0,
-  }), [doc]);
+  // 件数は、設計の分析・ダッシュボードと同じ数え方 (読めなかったファイルはエラー。#1785)
+  const counts = useMemo(() => issueCounts([...skippedIssues(skipped), ...(doc?.issues ?? [])]), [doc, skipped]);
+  const navigate = useNavigate();
+  const { wsPath } = useWorkspacePath();
+  /** 要確認の一覧は設計の分析の 1 か所。「見る」で、エラーと警告の絞り込みのまま開く */
+  const openIssues = () => navigate(wsPath(designIssuesRoute(defaultSeverityFilter(counts))));
 
   const scrollTo = useCallback((id: string) => {
     const el = bodyRef.current?.querySelector(`#${CSS.escape(id)}`);
@@ -122,8 +126,8 @@ export function DesignDocumentView() {
         <span className="ddv-sub">画面・処理フロー・テーブル・規約の設計データから生成した基本設計書 / 処理設計書です。</span>
         <span className="ddv-spacer" />
         {doc && (
-          <button type="button" className={`ddv-issues${counts.error ? " has-error" : counts.warning ? " has-warning" : ""}`} onClick={() => scrollTo("issues")} data-testid="ddv-issues">
-            <i className="bi bi-clipboard-check" /> 要確認 {counts.error + counts.warning} 件{counts.info > 0 && <small className="ddv-issues-info"> (情報 {counts.info})</small>}
+          <button type="button" className={`ddv-issues${counts.error ? " has-error" : counts.warning ? " has-warning" : ""}`} onClick={openIssues} data-testid="ddv-issues" title="設計の分析の要確認で、指摘の一覧を開きます">
+            <i className="bi bi-clipboard-check" /> 要確認 {counts.error + counts.warning} 件{counts.info > 0 && <small className="ddv-issues-info"> (情報 {counts.info})</small>} <span className="ddv-issues-open">見る</span>
           </button>
         )}
         <button type="button" className="ddv-btn" onClick={reload} disabled={loading} title="最新の設計データで作り直す"><i className="bi bi-arrow-clockwise" /> 再生成</button>

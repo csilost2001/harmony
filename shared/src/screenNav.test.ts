@@ -291,7 +291,7 @@ describe("checkIntegrity に出る", () => {
       flows: [{ meta: { id: "log-get" }, actions: [{ id: "act-001", trigger: "load", inputs: [{ name: "cardId" }], steps: [] }] }],
       tables: [],
     } as unknown as DesignDocInput;
-    const text = checkIntegrity(input).map((x) => x.message).join("\n");
+    const text = checkIntegrity(input).map((x) => x.detail ?? x.message).join("\n");
     expect(text).toContain("「projectId」に渡す値がありません");
     expect(text).toContain("絞り込みの入力「cardNo」");
   });

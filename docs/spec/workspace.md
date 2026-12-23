@@ -18,8 +18,8 @@ PR #676 で導入した「複数ワークスペース管理機能」の正規仕
 | `harmony.json` | ワークスペースフォルダの root に配置する marker ファイル。`schemas/v3/harmony.v3.schema.json` 準拠。`dataDir` フィールドで設計データ格納先のサブディレクトリを指定する。 |
 | `dataDir` | 設計データ (`screens/` / `tables/` / `process-flows/` 等) を格納するサブディレクトリのパス (ワークスペースルートからの相対パス)。推奨慣習は `"harmony"`。 |
 | active ワークスペース | `backend` が現在 read/write 対象とする 1 つのワークスペース。1 サーバ = 1 active が原則。env `DESIGNER_DATA_DIR` 指定時は lockdown 固定。 |
-| recent | 最近開いたワークスペースの履歴リスト (`~/.harmony/recent-workspaces.json`)。表示順は `lastOpenedAt` 降順。 |
-| workspace root | Harmony project 候補を探すためにユーザーが明示登録する探索基点。root 配下の project は候補表示のみ行い、自動 import / active 化しない。 |
+| recent | 最近開いたワークスペースの履歴リスト (`~/.harmony/recent-workspaces.json`)。表示順は `lastOpenedAt` 降順。UI 表記は「最近使ったワークスペース」。 |
+| workspace root | ワークスペースの候補を探すためにユーザーが明示登録する場所。UI 表記は「ワークスペースを探す場所」(「探索ルート」「プロジェクト」とは書かない。[ui-terms.md](ui-terms.md))。この場所の下のワークスペースは候補表示のみ行い、自動 import / active 化しない。 |
 | lockdown モード | env `DESIGNER_DATA_DIR` が設定されている場合に起動する動作モード。active は env 値に固定され、切替操作は全て `LockdownError` となる。 |
 | 既定のフォルダ | 最初の画面の「新しいワークスペースを作る」「サンプルを開いて見る」が、ワークスペースを作る場所 (#1782)。env `HARMONY_NEW_WORKSPACES_DIR`、無ければ `HARMONY_WORKSPACES_DIR` (配布の image は `/data/workspaces`)、無ければホームの `harmony-workspaces`。作るのはこの**直下だけ**で、押したときにだけ作る。そこがワークスペースか git のリポジトリの根なら作らない。§3.10 |
 

@@ -7,7 +7,7 @@
  * 仕様: docs/spec/design-document.md / docs/spec/test-viewpoints.md
  */
 import {
-  issueHint, analyzeImpact, analyzeMessages, deriveSqlCatalog, findDuplicateSql, sqlCatalogToCsv, applySuppressions, buildDesignDocument, buildDesignGraph, buildOpenApi, localDate, checkExternalContracts, columnMapToCsv, deriveColumnMap, deriveJobs,
+  issueHint, skippedIssues, analyzeImpact, analyzeMessages, deriveSqlCatalog, findDuplicateSql, sqlCatalogToCsv, applySuppressions, buildDesignDocument, buildDesignGraph, buildOpenApi, localDate, checkExternalContracts, columnMapToCsv, deriveColumnMap, deriveJobs,
   deriveOperationMatrix, deriveSla, deriveTestViewpointSheet, deriveTraceability, findTermInconsistencies, findUnused, generateTestData, operationMatrixToCsv, overallTrend,
   scaffoldTests, slaToCsv, summarizeProgress, testDataTableToCsv, testDataToInsertSql, testViewpointSheetToCsv, traceabilityToCsv, usesPermissionModel,
   type NodeKind, type SqlQuote, type TestFramework,
@@ -45,7 +45,7 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
       const { input, skipped, counts } = await loadDesignInputFromRoot(root);
       const { issues, suppression } = buildDesignDocument({ ...input, extraIssues: await collectExtraIssues(root) });
       const all = [
-        ...skipped.map((s) => ({ severity: "error" as const, section: "読み込み", message: `${s} を読めない (または見つからない) ため、検査に含まれていません` })),
+        ...skippedIssues(skipped), // 画面 (設計の分析・ダッシュボード・設計書) と同じ数え方・同じ文 (#1785)
         ...issues,
       ];
       const sum = { error: 0, warning: 0, info: 0 };
@@ -58,8 +58,9 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
         ok: sum.error === 0 && sum.warning === 0,
         // 理由つきで抑制している要確認の数 (抑制は設計の分析の画面か design-check.json で行う。AI が黙らせるための tool は無い)
         suppressed: suppression?.suppressed.length ?? 0,
-        // hint: 直し方の案内 (機械的。付かない指摘もある)。直したら、もう一度 check_design で確かめる
-        issues: all.filter((i) => includeInfo || i.severity !== "info").map((i) => { const hint = issueHint(i); return hint ? { ...i, hint } : i; }),
+        // 指摘ごとに message (人向けの文)・detail (機械向けの文。ID と欄の道を含む)・location (位置) を必ず入れる (#1785)。
+        // hint: 直し方の案内 (機械的。機械向けの文から引く。付かない指摘もある)。直したら、もう一度 check_design で確かめる
+        issues: all.filter((i) => includeInfo || i.severity !== "info").map((i) => { const x = { ...i, detail: i.detail ?? i.message, location: i.location ?? {} }; const hint = issueHint(x); return hint ? { ...x, hint } : x; }),
       });
     }
 

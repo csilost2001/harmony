@@ -11,7 +11,7 @@
 import { buildVarLabels, conditionText, noteWithWords, segsToText, walkAllSteps } from "./flowWords.js";
 import { buildDecisionModel, decisionColumnName, isGuardLike } from "./flowDecision.js";
 import { buildOutline, layoutFlow, deriveTestViewpoints, stepText, truncate, type FlowStep, type FlowActionLike, type DiagramLayout, type FlowContext } from "./flowStructure.js";
-import { walkLayout, type LayoutNode, type ScreenLayout } from "./screenLayout.js";
+import { LAYOUT_NODE_LABELS, walkLayout, type LayoutNode, type ScreenLayout } from "./screenLayout.js";
 import { businessFlowToSvg, validateBusinessFlow, BUSINESS_STEP_KIND_LABELS, BUSINESS_LANE_KIND_LABELS, type BusinessFlow } from "./businessFlow.js";
 import {
   reportToHtml, validateReport, parseSource, fieldWidths, REPORT_SECTION_LABELS, REPORT_FIELD_KIND_LABELS, REPORT_AGGREGATE_LABELS, REPORT_FORMAT_LABELS,
@@ -26,8 +26,11 @@ import type { CheckSettings } from "./analysis/settings.js";
 import type { ExternalSpecSummary } from "./analysis/externalContract.js";
 import { localDate, opLetters, type CrudLetter } from "./analysis/common.js";
 import { applySuppressions, issueKey, type SuppressionStatus } from "./analysis/suppress.js";
+import { finalizeIssue, issueText, screenNames, screenProblemPart, withText, type IssueLocation } from "./analysis/issueText.js";
 import { deriveSqlCatalog, findDuplicateSql } from "./analysis/sqlCatalog.js";
 import { stateMachineToMermaid } from "./diagrams.js";
+import { MATURITY_LABELS } from "./analysis/progress.js";
+import { actionTriggerLabel, processFlowTypeLabel, screenAuthLabel, screenKindLabel } from "./uiTerms.js";
 import { checkIntegrity } from "./analysis/integrity.js";
 import { checkDesignLint } from "./analysis/designLint.js";
 import { checkScreenBehavior } from "./analysis/screenBehavior.js";
@@ -169,8 +172,15 @@ export interface DesignDocResult {
 /** 要確認事項の対象となる設計 (分かるものだけ)。画面から開く・設計書の該当節へ飛ぶために使う */
 export interface DocIssueRef { kind: "screen" | "table" | "processFlow" | "businessFlow" | "report"; id: string }
 export interface DocIssue {
-  severity: "error" | "warning" | "info"; section: string; message: string; ref?: DocIssueRef;
-  /** 同じ指摘を同じと見分ける印 (重大度・対象・内容から決まる)。抑制の対象を決める */
+  severity: "error" | "warning" | "info"; section: string;
+  /** 人向けの文 (画面・設計書・端末の 1 行目)。列・項目・工程は表示名で書き、内部の ID と欄の道を出さない (#1785) */
+  message: string;
+  ref?: DocIssueRef;
+  /** 機械向けの文 (ID と欄の道を含む、これまでの文)。AI (MCP)・端末の 2 行目。抑制の印と直し方の案内はこちらから引く。`buildDesignDocument` の結果では必ずある */
+  detail?: string;
+  /** 機械向けの位置 (欄の道・設計の中の位置・出てくる ID)。`buildDesignDocument` の結果では必ずある (分からなければ空) */
+  location?: IssueLocation;
+  /** 同じ指摘を同じと見分ける印 (重大度・対象・機械向けの文から決まる)。抑制の対象を決める */
   key?: string;
 }
 
@@ -253,7 +263,8 @@ function typeText(t: unknown): string {
 }
 
 const DIRECTION: Record<string, string> = { in: "入力", out: "表示", both: "入出力" };
-const MATURITY: Record<string, string> = { draft: "作成中", provisional: "レビュー中", committed: "確定" };
+/** 成熟度の名前 (画面の言葉の表 uiTerms.ts と同じ。下書き / 暫定 / 確定。#1785) */
+const MATURITY: Record<string, string> = MATURITY_LABELS;
 
 function table(headers: string[], rows: string[][], cls = ""): string {
   if (rows.length === 0) return `<p class="hd-empty">（なし）</p>`;
@@ -517,7 +528,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
   // 1. 画面一覧
   sec("screens", "画面一覧", 1, table(
     ["No", "画面 ID", "画面名", "種別", "URL", "成熟度"],
-    pages.map((s, i) => [String(i + 1), `<a href="#${anchor("screen", s.id)}"><code>${esc(s.id)}</code></a>`, esc(s.name), esc(s.kind), `<code>${esc(s.path)}</code>`, esc(MATURITY[s.maturity ?? ""] ?? s.maturity ?? "")]),
+    pages.map((s, i) => [String(i + 1), `<a href="#${anchor("screen", s.id)}"><code>${esc(s.id)}</code></a>`, esc(s.name), esc(screenKindLabel(s.kind)), `<code>${esc(s.path)}</code>`, esc(MATURITY[s.maturity ?? ""] ?? s.maturity ?? "")]),
   ), "1");
 
   // 2. 画面遷移
@@ -538,7 +549,11 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
     const flowIdSet = new Set(input.flows.map((x) => x.meta.id));
     const expandedNodes = s.layout ? (expandLayout(s.layout.nodes, defs).nodes as LayoutNode[]) : [];
     const layoutIssues = validateLayoutWithComponents(s.layout, items, defs, screenIdSet);
-    for (const li of layoutIssues.filter((x) => x.severity !== "info")) issues.push({ severity: li.severity, section: `画面 ${s.name ?? s.id}`, message: li.message, ref: { kind: "screen", id: s.id } });
+    const layoutNames = screenNames(s, LAYOUT_NODE_LABELS);
+    for (const li of layoutIssues.filter((x) => x.severity !== "info")) {
+      const lid = li as { nodeId?: string; itemId?: string; componentId?: string };
+      issues.push(withText({ severity: li.severity, section: `画面 ${s.name ?? s.id}`, ref: { kind: "screen" as const, id: s.id } }, issueText`${screenProblemPart(li.message, layoutNames, { nodeId: lid.nodeId, itemId: lid.itemId, componentId: lid.componentId }, LAYOUT_NODE_LABELS)}`));
+    }
     const unplaced = layoutIssues.filter((x) => x.code === "unplaced-item").length;
     if (s.layout && unplaced) issues.push({ severity: "info", section: `画面 ${s.name ?? s.id}`, message: `画面に配置されていない項目が ${unplaced} 件あります`, ref: { kind: "screen", id: s.id } });
     if (!s.layout) issues.push({ severity: "warning", section: `画面 ${s.name ?? s.id}`, message: "画面レイアウト (業務部品) が未作成です", ref: { kind: "screen", id: s.id } });
@@ -548,7 +563,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
     let partsCount = 0;
     if (s.layout) walkLayout(expandedNodes, () => { partsCount++; });
     sec(anchor("screen", s.id), `${s.name ?? s.id}`, 2, `
-      ${infoGrid([["画面 ID", `<code>${esc(s.id)}</code>`], ["種別", esc(s.purpose === "gadget" ? "部品画面" : s.kind ?? "")], ["URL", `<code>${esc(s.path ?? "")}</code>`], ["認証", esc(s.auth ?? "")], ...(typeof s.refreshIntervalSeconds === "number" && Number.isInteger(s.refreshIntervalSeconds) && s.refreshIntervalSeconds >= 1 ? [["読み直し", esc(`${s.refreshIntervalSeconds} 秒ごと (画面が見えている間)`)] as [string, string]] : []), ["成熟度", esc(MATURITY[s.maturity ?? ""] ?? s.maturity ?? "")], ["関連処理", relFlows.map((f) => `<a href="#${anchor("flow", f.meta.id)}">${esc(f.meta.name ?? f.meta.id)}</a>`).join("、")]])}
+      ${infoGrid([["画面 ID", `<code>${esc(s.id)}</code>`], ["種別", esc(s.purpose === "gadget" ? "部品画面" : screenKindLabel(s.kind))], ["URL", `<code>${esc(s.path ?? "")}</code>`], ["認証", esc(screenAuthLabel(s.auth))], ...(typeof s.refreshIntervalSeconds === "number" && Number.isInteger(s.refreshIntervalSeconds) && s.refreshIntervalSeconds >= 1 ? [["読み直し", esc(`${s.refreshIntervalSeconds} 秒ごと (画面が見えている間)`)] as [string, string]] : []), ["成熟度", esc(MATURITY[s.maturity ?? ""] ?? s.maturity ?? "")], ["関連処理", relFlows.map((f) => `<a href="#${anchor("flow", f.meta.id)}">${esc(f.meta.name ?? f.meta.id)}</a>`).join("、")]])}
       ${s.description ? `<p class="hd-desc">${prose(s.description)}</p>` : ""}
       ${screenStreamHtml(s.stream, flowIdSet)}
       <h4 class="hd-sub">画面レイアウト${s.layout ? `<small>部品 ${partsCount}</small>` : ""}</h4>
@@ -572,7 +587,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
   // 4. 処理設計
   sec("flows", "処理一覧", 1, table(
     ["No", "処理 ID", "処理名", "種別", "画面", "アクション数"],
-    input.flows.map((f, i) => [String(i + 1), `<a href="#${anchor("flow", f.meta.id)}"><code>${esc(f.meta.id)}</code></a>`, esc(f.meta.name), esc(f.meta.flowType), esc(f.meta.screenId ? screenName.get(f.meta.screenId) ?? f.meta.screenId : ""), String(f.actions.length)]),
+    input.flows.map((f, i) => [String(i + 1), `<a href="#${anchor("flow", f.meta.id)}"><code>${esc(f.meta.id)}</code></a>`, esc(f.meta.name), esc(processFlowTypeLabel(f.meta.flowType)), esc(f.meta.screenId ? screenName.get(f.meta.screenId) ?? f.meta.screenId : ""), String(f.actions.length)]),
   ), "4");
   input.flows.forEach((f, i) => {
     const actionsHtml = f.actions.map((a) => {
@@ -602,7 +617,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
       </div>`;
     }).join("");
     sec(anchor("flow", f.meta.id), f.meta.name ?? f.meta.id, 2, `
-      ${infoGrid([["処理 ID", `<code>${esc(f.meta.id)}</code>`], ["種別", esc(f.meta.flowType ?? "")], ["画面", f.meta.screenId ? `<a href="#${anchor("screen", f.meta.screenId)}">${esc(screenName.get(f.meta.screenId) ?? f.meta.screenId)}</a>` : ""], ["成熟度", esc(MATURITY[f.meta.maturity ?? ""] ?? f.meta.maturity ?? "")]])}
+      ${infoGrid([["処理 ID", `<code>${esc(f.meta.id)}</code>`], ["種別", esc(processFlowTypeLabel(f.meta.flowType))], ["画面", f.meta.screenId ? `<a href="#${anchor("screen", f.meta.screenId)}">${esc(screenName.get(f.meta.screenId) ?? f.meta.screenId)}</a>` : ""], ["成熟度", esc(MATURITY[f.meta.maturity ?? ""] ?? f.meta.maturity ?? "")]])}
       ${f.meta.description ? `<p class="hd-desc">${prose(f.meta.description)}</p>` : ""}
       ${actionsHtml}
     `, `4-${i + 1}`);
@@ -658,7 +673,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
     ["No", "処理", "種別", "起動", "説明"],
     batches.flatMap((f) => f.actions.map((a) => [f, a] as const)).map(([f, a], i) => [
       String(i + 1), `<a href="#${anchor("flow", f.meta.id)}">${esc(f.meta.name ?? f.meta.id)}</a> / ${esc(a.name ?? "")}`,
-      f.meta.flowType === "scheduled" ? "定期" : "バッチ", esc(a.trigger ?? ""), esc((a.description ?? f.meta.description ?? "").slice(0, 160)),
+      f.meta.flowType === "scheduled" ? "定期" : "バッチ", esc(actionTriggerLabel(a.trigger)), esc((a.description ?? f.meta.description ?? "").slice(0, 160)),
     ]),
   ), "7");
 
@@ -703,7 +718,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
   if (compDefs.length) {
     toc.push({ id: "components", title: "独自部品", level: 1 });
     out.push(`<section class="hd-section hd-level-1" id="components"><h2 class="hd-title"><span class="hd-chapter">${chap}</span>独自部品</h2>
-      <p class="hd-desc">このプロジェクト専用の再利用部品です。画面では参照部品として置き、差し込み口に値を入れて使います。</p></section>`);
+      <p class="hd-desc">このワークスペース専用の再利用部品です。画面では参照部品として置き、差し込み口に値を入れて使います。</p></section>`);
     const usedBy = (id: string) => input.screens.filter((sc) => {
       let hit = false;
       walkLayout(sc.layout?.nodes ?? [], (n) => { if (n.type === "component" && n.componentRef === id) hit = true; });
@@ -928,7 +943,8 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
   // 要確認事項 (設計の外で検出したものも含める)。命名規約・独自ルールの違反も加え、理由つきで抑制されたものを除く
   for (const x of input.extraIssues ?? []) issues.push(x);
   issues.push(...checkIntegrity(input), ...checkDesignLint(input), ...checkScreenBehavior(input), ...checkGenericDefinitions(input), ...checkKanbans(input), ...namingIssues(input), ...customRuleIssues(input));
-  for (const x of issues) x.key = issueKey(x);
+  // どの点検の指摘も、人向けの文・機械向けの文・位置の 3 つを持つ形にそろえる (#1785)。印は機械向けの文から
+  for (const x of issues) { finalizeIssue(x); x.key = issueKey(x); }
   const { active, status: suppression } = applySuppressions(issues, input.checkSettings?.suppressions ?? [], input.generatedAt ? date : localDate()); // 期限の判定は、利用者の (この環境の) 日付で
   issues.length = 0;
   issues.push(...active);

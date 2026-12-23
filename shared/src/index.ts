@@ -49,6 +49,7 @@ export * from "./layoutComponents.js";
 export * from "./screenStream.js";
 export * from "./screenNav.js";
 export * from "./screenEditorTerms.js";
+export * from "./uiTerms.js";
 export * from "./screenEditorDocument.js";
 export * from "./responseRedaction.js";
 export * from "./layoutAutoPlace.js";

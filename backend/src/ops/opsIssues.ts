@@ -31,7 +31,10 @@ async function computePolicyIssues(root: string): Promise<SchemaIssue[]> {
       const name = typeof meta.name === "string" ? meta.name : id;
       out.push({
         severity: "warning", section: `${OPS_ENTITY_LABELS[kind]} ${name}`,
-        message: status === "stale" ? "確定 (committed) ですが、承認のあとに内容が変わっています。もう一度承認を受けてください" : "確定 (committed) ですが、承認されていません。承認を受けてください",
+        // 人向けの文は成熟度を画面の名前で書く。機械向けの文 (抑制の印を作る文) は前の版のまま (#1785)
+        message: status === "stale" ? "成熟度が「確定」ですが、承認のあとに内容が変わっています。もう一度承認を受けてください" : "成熟度が「確定」ですが、承認されていません。承認を受けてください",
+        detail: status === "stale" ? "確定 (committed) ですが、承認のあとに内容が変わっています。もう一度承認を受けてください" : "確定 (committed) ですが、承認されていません。承認を受けてください",
+        location: { field: "maturity", ids: { [`${kind}Id`]: id } },
         ...(kind === "screen" || kind === "table" || kind === "processFlow" ? { ref: { kind, id } } : {}),
       });
     }

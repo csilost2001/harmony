@@ -3,7 +3,7 @@
  * 抑制は design-check.json に残り、抑制中・期限切れ・該当がなくなったものを、ここで見直せる。
  */
 import { useMemo, useState } from "react";
-import { buildDesignDocument, issueKey, localDate, type DocIssue, type DesignDocInput, type IssueSuppression } from "@harmony/shared";
+import { buildDesignDocument, issueCounts, issueKey, localDate, matchesSeverityFilter, skippedIssues, stripFieldPaths, type DocIssue, type DesignDocInput, type IssueSeverityFilter, type IssueSuppression } from "@harmony/shared";
 import { mcpBridge } from "../../../mcp/mcpBridge";
 import { reportFailure } from "../../../utils/failureToast";
 import { showToast } from "../../../utils/toast";
@@ -18,9 +18,14 @@ function IssueCell({ issue }: { issue: Pick<DocIssue, "section" | "ref"> }) {
   return issue.ref ? <EntityLink kind={issue.ref.kind} id={issue.ref.id}>{issue.section}</EntityLink> : <>{issue.section}</>;
 }
 
-export function IssuesTab({ input, skipped, reload }: { input: DesignDocInput; skipped: string[]; reload: () => void }) {
+/**
+ * 要確認の一覧 (ここが 1 か所。ダッシュボード・設計書は件数と「見る」だけ。#1785)。読めなかったファイルもエラーの行に出し、件数はどこでも同じ数え方 (issueCounts)。
+ * initialSeverity: 「見る」で開いたときの絞り込み (URL の `?sev=`)
+ */
+export function IssuesTab({ input, skipped, reload, initialSeverity }: { input: DesignDocInput; skipped: string[]; reload: () => void; initialSeverity?: IssueSeverityFilter }) {
   const doc = useMemo(() => buildDesignDocument(input), [input]);
-  const [sev, setSev] = useState<"all" | "error" | "warning" | "info">("all");
+  const all = useMemo(() => [...skippedIssues(skipped), ...doc.issues], [skipped, doc.issues]);
+  const [sev, setSev] = useState<IssueSeverityFilter>(initialSeverity ?? "all");
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -28,8 +33,8 @@ export function IssuesTab({ input, skipped, reload }: { input: DesignDocInput; s
   const [busy, setBusy] = useState(false);
   const status = doc.suppression;
 
-  const shown = useMemo(() => doc.issues.filter((i) => (sev === "all" || i.severity === sev) && (!q || `${i.section} ${i.message}`.includes(q))), [doc.issues, sev, q]);
-  const counts = { error: doc.issues.filter((i) => i.severity === "error").length, warning: doc.issues.filter((i) => i.severity === "warning").length, info: doc.issues.filter((i) => i.severity === "info").length };
+  const shown = useMemo(() => all.filter((i) => matchesSeverityFilter(i, sev) && (!q || `${i.section} ${i.message}`.includes(q))), [all, sev, q]);
+  const counts = issueCounts(all);
 
   const run = async (what: string, fn: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -37,7 +42,8 @@ export function IssuesTab({ input, skipped, reload }: { input: DesignDocInput; s
   };
 
   const suppress = (i: DocIssue) => run("要確認の抑制", async () => {
-    await mcpBridge.request("designCheck.suppress", { key: i.key ?? issueKey(i), reason, ...(expiresOn ? { expiresOn } : {}), by: getUserName() || undefined, severity: i.severity, section: i.section, message: i.message });
+    // 印は機械向けの文 (detail) から作る。保存する抑制は前の版と同じ形 (message = 機械向けの文)。人向けの文は表示用の控え (#1785)
+    await mcpBridge.request("designCheck.suppress", { key: i.key ?? issueKey(i), reason, ...(expiresOn ? { expiresOn } : {}), by: getUserName() || undefined, severity: i.severity, section: i.section, message: i.message, detail: i.detail ?? i.message });
     setEditing(null); setReason(""); setExpiresOn("");
   }, "抑制しました");
 
@@ -49,8 +55,9 @@ export function IssuesTab({ input, skipped, reload }: { input: DesignDocInput; s
       {skipped.length > 0 && <p className="an-alert" role="alert"><i className="bi bi-exclamation-triangle" /> 読めないものがあるため、点検に含まれていません: {skipped.map((f) => <code key={f}>{f}</code>)}</p>}
       <Section title="要確認事項" hint={<>設計の抜け・矛盾の自動検査です。意図どおりのものは、理由を残して抑制できます。<HelpHint topic="analysis.suppress" /></>} testId="an-issues-list"
         actions={<>
-          <select value={sev} onChange={(e) => setSev(e.target.value as typeof sev)} aria-label="重大度で絞る" className="an-input">
-            <option value="all">すべて ({doc.issues.length})</option>
+          <select value={sev} onChange={(e) => setSev(e.target.value as typeof sev)} aria-label="重大度で絞る" className="an-input" data-testid="an-issues-severity">
+            <option value="all">すべて ({all.length})</option>
+            <option value="problems">エラーと警告 ({counts.error + counts.warning})</option>
             <option value="error">エラー ({counts.error})</option>
             <option value="warning">警告 ({counts.warning})</option>
             <option value="info">情報 ({counts.info})</option>
@@ -79,7 +86,8 @@ export function IssuesTab({ input, skipped, reload }: { input: DesignDocInput; s
                 </form>
               )}
             </div>,
-            editing === key ? "" : <button key="b" type="button" className="an-btn" onClick={() => { setEditing(key); setReason(""); setExpiresOn(""); }} data-testid="an-suppress-open">抑制…</button>,
+            // 読めなかったファイル (印の無い行) は、設計の指摘ではないので抑制しない
+            editing === key || !i.key ? "" : <button key="b" type="button" className="an-btn" onClick={() => { setEditing(key); setReason(""); setExpiresOn(""); }} data-testid="an-suppress-open">抑制…</button>,
           ];
         })} />
       </Section>
@@ -103,7 +111,7 @@ export function IssuesTab({ input, skipped, reload }: { input: DesignDocInput; s
       {(status?.orphaned.length ?? 0) > 0 && (
         <Section title={`該当がなくなった抑制 (${status!.orphaned.length} 件)`} hint="直したか、内容が変わったため、止める対象が無くなっています。" testId="an-orphaned"
           actions={<button type="button" className="an-btn" disabled={busy} onClick={() => void cleanup()}>まとめて整理</button>}>
-          <AnTable headers={["対象", "内容 (抑制した時点)", "理由", "期限"]} rows={status!.orphaned.map((s) => [s.section, s.message, s.reason, s.expiresOn ?? "なし"])} />
+          <AnTable headers={["対象", "内容 (抑制した時点)", "理由", "期限"]} rows={status!.orphaned.map((s) => [s.section, s.text ?? stripFieldPaths(s.message), s.reason, s.expiresOn ?? "なし"])} />
         </Section>
       )}
     </div>

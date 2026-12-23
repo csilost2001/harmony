@@ -6,6 +6,7 @@ import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import type { ProcessFlowEntry, ProcessFlowType, ProcessFlow, LocalId } from "../../types/v3";
 type ProcessFlowMeta = ProcessFlowEntry; // ファイル内 alias、差分最小化 (#1233 Batch 5b)
 import { PROCESS_FLOW_TYPE_LABELS, PROCESS_FLOW_TYPE_ICONS } from "../../utils/processFlowMetadata";
+import { maturityLabel } from "@harmony/shared";
 import {
   loadProcessFlow,
   loadAllProcessFlows,
@@ -981,9 +982,9 @@ export function ProcessFlowListView() {
               style={{ width: "auto", fontSize: "0.85rem" }}
             >
               <option value="all">すべて</option>
-              <option value="draft">🟡 draft</option>
-              <option value="provisional">🟠 provisional</option>
-              <option value="committed">🟢 committed</option>
+              <option value="draft">🟡 {maturityLabel("draft")}</option>
+              <option value="provisional">🟠 {maturityLabel("provisional")}</option>
+              <option value="committed">🟢 {maturityLabel("committed")}</option>
             </select>
           </label>
         </div>
@@ -997,7 +998,7 @@ export function ProcessFlowListView() {
             if (filterType !== "all") parts.push(`種別: ${PROCESS_FLOW_TYPE_LABELS[filterType]}`);
             if (filterErrorsOnly) parts.push("エラーあり");
             if (filterMarkersOnly) parts.push("マーカーあり");
-            if (filterMaturity !== "all") parts.push(`成熟度: ${filterMaturity}`);
+            if (filterMaturity !== "all") parts.push(`成熟度: ${maturityLabel(filterMaturity)}`);
             return parts.length > 0 ? parts.join(" + ") : undefined;
           })()}
           onClear={() => { setFilterType("all"); setFilterErrorsOnly(false); setFilterMarkersOnly(false); setFilterMaturity("all"); }}

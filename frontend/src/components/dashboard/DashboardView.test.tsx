@@ -66,7 +66,7 @@ describe("DashboardView", () => {
     const { container } = render(<DashboardView />);
 
     expect(container.querySelector(".dashboard-title")?.textContent).toContain("ダッシュボード");
-    expect(container.querySelector(".dashboard-subtitle")?.textContent).toContain("プロジェクト全体の状況を俯瞰");
+    expect(container.querySelector(".dashboard-subtitle")?.textContent).toContain("ワークスペース全体の状況を俯瞰");
   });
 
   it("renders one panel per registry entry", () => {

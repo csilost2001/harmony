@@ -67,7 +67,7 @@ export function RulesTab({ input, settings, problems, reload }: { input: DesignD
         <AnTable headers={["対象", "規約カタログのキー", "状況"]} rows={naming.map((n) => [n.what, <code key="k">@conv.regex.{n.key}</code>, n.status])} />
       </Section>
 
-      <Section title={`独自の検査ルール (${rules.length} 件)`} hint="対象の種類・項目の場所・条件を宣言して、プロジェクト独自の検査を足します。" testId="an-custom-rules"
+      <Section title={`独自の検査ルール (${rules.length} 件)`} hint="対象の種類・項目の場所・条件を宣言して、このワークスペース独自の検査を足します。" testId="an-custom-rules"
         actions={<><button type="button" className="an-btn" onClick={() => setRules((rs) => [...rs, blank(rs.length + 1)])} data-testid="an-rule-add"><i className="bi bi-plus-lg" /> ルールを足す</button>
           <button type="button" className="an-btn primary" disabled={busy || (!dirty && problems.length === 0) || preview.problems.length > 0} onClick={() => void save()} data-testid="an-rules-save">保存</button></>}>
         {error && <p className="an-alert" role="alert">{error}</p>}

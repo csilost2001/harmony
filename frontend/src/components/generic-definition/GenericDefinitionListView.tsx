@@ -394,7 +394,7 @@ export function GenericDefinitionListView() {
   }, [validationMap]);
 
   if (!kind) {
-    return <div style={{ padding: "24px", color: "color-mix(in srgb, var(--hm-hue-red) 80%, var(--hm-fg))" }}>不正な kind です</div>;
+    return <div style={{ padding: "24px", color: "color-mix(in srgb, var(--hm-hue-red) 80%, var(--hm-fg))" }}>汎用定義の種類が正しくありません (URL の種類の名前を確かめてください)</div>;
   }
 
   const columnLabels: Record<string, string> = { name: "名前", fieldCount: "フィールド数" };

@@ -11,7 +11,7 @@ export const TOURS: Record<string, Tour> = {
     id: "dashboard",
     title: "ダッシュボード",
     steps: [
-      { title: "ダッシュボードへようこそ", body: "プロジェクト全体の状況が、パネルで並んでいます。パネルの見出しをつかんで動かせます (キーボードでは、見出しで Alt+矢印)。" },
+      { title: "ダッシュボードへようこそ", body: "ワークスペース全体の状況が、パネルで並んでいます。パネルの見出しをつかんで動かせます (キーボードでは、見出しで Alt+矢印)。" },
       { target: '[data-testid="panel-handle-getting-started"]', title: "はじめかた", body: "何から作ればよいかが、できた項目に印が付いて出ます。" },
       { target: '[data-testid="quick-open-trigger"]', title: "探して開く (Ctrl+K)", body: "画面・テーブル・処理フローを、名前や ID で探して開きます。「>」で始めると、保存・配色の切り替えなどの操作を探せます。" },
       { target: '[data-testid="favorites-open"]', title: "お気に入り", body: "よく使う設計を ★ で固定しておくと、ここから 1 クリックで開けます。" },

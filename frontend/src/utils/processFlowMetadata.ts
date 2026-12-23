@@ -42,27 +42,9 @@ export const STEP_NOTE_TYPE_VALUES: readonly StepNoteType[] = [
   "question",
 ] as const;
 
-// ── ActionTrigger (Action.trigger) ─────────────────────────────────────────
-export const ACTION_TRIGGER_LABELS: Record<string, string> = {
-  click: "クリック",
-  submit: "送信",
-  select: "選択",
-  change: "変更",
-  load: "読込",
-  unload: "終了",
-  timer: "タイマー",
-  manual: "手動",
-};
-
-// ── ProcessFlow.meta.flowType (旧 meta.kind, #1263 Phase X1) ────────────────
-export const PROCESS_FLOW_TYPE_LABELS: Record<string, string> = {
-  screen: "画面",
-  batch: "バッチ",
-  scheduled: "定期実行",
-  system: "システム",
-  common: "共通",
-  other: "その他",
-};
+// ── ActionTrigger (Action.trigger) / ProcessFlow.meta.flowType の名前 ─────────
+// 名前の表は設計書 (shared) と同じものを使う (画面の言葉の表 shared/src/uiTerms.ts。#1785)
+export { ACTION_TRIGGER_LABELS, PROCESS_FLOW_TYPE_LABELS } from "@harmony/shared";
 
 export const PROCESS_FLOW_TYPE_ICONS: Record<string, string> = {
   screen: "monitor",

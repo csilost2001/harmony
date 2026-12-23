@@ -20,7 +20,7 @@ const base = (): DesignDocInput => ({
   limits: { max: { value: 1 } }, regex: {}, messages: { ok: {} },
 } as unknown as DesignDocInput);
 
-const msgs = (i: DesignDocInput) => checkIntegrity(i).map((x) => `${x.severity}|${x.message}`);
+const msgs = (i: DesignDocInput) => checkIntegrity(i).map((x) => `${x.severity}|${(x.detail ?? x.message)}`);
 
 describe("checkIntegrity (設計どうしの参照)", () => {
   it("整った設計は 0 件", () => { expect(checkIntegrity(base())).toEqual([]); });
@@ -105,8 +105,8 @@ describe("checkIntegrity (設計どうしの参照)", () => {
     const out = checkIntegrity(i);
     expect(out).toHaveLength(1);
     expect(out[0].severity).toBe("warning");
-    expect(out[0].message).toContain("アクションをまたいで");
-    expect(out[0].message).toContain("renumber_step_ids");
+    expect((out[0].detail ?? out[0].message)).toContain("アクションをまたいで");
+    expect((out[0].detail ?? out[0].message)).toContain("renumber_step_ids");
   });
 
   it("入れ子 (検証の OK/NG・承認の後・失敗系の副作用) の中の工程も見る", () => {
@@ -326,7 +326,7 @@ describe("メッセージに渡す引数 @conv.msg.<キー>(…)[ラベル] (#16
       bare: { template: "{field} は必須です" },
     };
     (i.flows[0] as unknown as { actions: Array<{ steps: Array<Record<string, unknown>> }> }).actions[0].steps.push({ id: "s-9", kind: "compute", expression });
-    return checkIntegrity(i).map((x) => x.message);
+    return checkIntegrity(i).map((x) => (x.detail ?? x.message));
   };
 
   it("名前と数が合っていれば 0 件。ラベル・式・文字列の中の , は分けない", () => {
@@ -359,10 +359,10 @@ describe("checkIntegrity: 流し (SSE。#1635 の 2 段目)", () => {
     (i.flows[0].actions[0].responses as unknown[]).push({ id: "r-stream", status: 200, contentType: "application/json", stream: { relay: { systemRef: "", path: "/p" }, events: ["run"] } });
     (i.screens[0] as { stream?: unknown }).stream = { processFlowId: "nope", actionId: "a1", on: [{ event: "run", reload: true }] };
     const all = checkIntegrity(i);
-    expect(all.some((x) => x.ref?.kind === "processFlow" && x.message.includes("応答 r-stream") && x.message.includes("relay.systemRef"))).toBe(true);
-    expect(all.some((x) => x.ref?.kind === "processFlow" && x.message.includes("text/event-stream"))).toBe(true);
-    expect(all.some((x) => x.severity === "info" && x.message.includes("流す出来事「run」の中身の型が、出来事のカタログ"))).toBe(true);
-    const screenIssues = all.filter((x) => x.ref?.kind === "screen" && x.message.includes("nope"));
+    expect(all.some((x) => x.ref?.kind === "processFlow" && (x.detail ?? x.message).includes("応答 r-stream") && (x.detail ?? x.message).includes("relay.systemRef"))).toBe(true);
+    expect(all.some((x) => x.ref?.kind === "processFlow" && (x.detail ?? x.message).includes("text/event-stream"))).toBe(true);
+    expect(all.some((x) => x.severity === "info" && (x.detail ?? x.message).includes("流す出来事「run」の中身の型が、出来事のカタログ"))).toBe(true);
+    const screenIssues = all.filter((x) => x.ref?.kind === "screen" && (x.detail ?? x.message).includes("nope"));
     expect(screenIssues).toHaveLength(1);
   });
 });
@@ -374,11 +374,11 @@ describe("checkIntegrity: 定期的に読む源 (#1673)", () => {
       { event: "a", tableId: "t1", watchColumns: ["c1", "nope"], intervalSeconds: 1, payload: { x: "col_1", y: "nope2" }, closeOnChange: { column: "nope3", reason: "r" } },
       { event: "b", tableId: "ghost", watchColumns: ["c1"], intervalSeconds: 1 },
     ] } });
-    const all = checkIntegrity(i).map((x) => x.message).join("\n");
+    const all = checkIntegrity(i).map((x) => (x.detail ?? x.message)).join("\n");
     for (const c of ["nope", "nope2", "nope3"]) expect(all).toContain(`列「${c}」が、表「表1」にありません`);
     expect(all).not.toContain("列「c1」");
     expect(all).not.toContain("列「col_1」");
-    expect(checkIntegrity(i).filter((x) => x.message.includes("ghost"))).toHaveLength(1);
+    expect(checkIntegrity(i).filter((x) => (x.detail ?? x.message).includes("ghost"))).toHaveLength(1);
   });
 });
 
@@ -386,7 +386,7 @@ describe("checkIntegrity: 試験シナリオの dbRow.match のキー (#1695)", 
   const withRows = (...rows: unknown[]) => {
     const i = base();
     (i.flows[0] as unknown as Record<string, unknown>).authoring = { testScenarios: [{ id: "sc-1", name: "正常系", then: rows }] };
-    return checkIntegrity(i).map((x) => `${x.section}: ${x.message}`).join("\n");
+    return checkIntegrity(i).map((x) => `${x.section}: ${(x.detail ?? x.message)}`).join("\n");
   };
   it("表の列 (物理名・id) のキーは指摘しない", () => {
     expect(withRows({ kind: "dbRow", tableId: "t1", match: { col_1: 1, c1: 2 }, count: 1 })).not.toContain("dbRow");
@@ -408,7 +408,7 @@ describe("checkIntegrity: 試験シナリオの errorMessage.msgKey (#1695)", ()
     const i = base();
     if (messages) (i as unknown as Record<string, unknown>).messages = messages;
     (i.flows[0] as unknown as Record<string, unknown>).authoring = { testScenarios: [{ id: "sc-1", name: "在庫不足", then: [{ kind: "errorMessage", msgKey }] }] };
-    return checkIntegrity(i).map((x) => `${x.section}: ${x.message}`).join("\n");
+    return checkIntegrity(i).map((x) => `${x.section}: ${(x.detail ?? x.message)}`).join("\n");
   };
   it("規約のメッセージにあるキーは指摘しない", () => {
     expect(withMsg("ok")).not.toContain("errorMessage");

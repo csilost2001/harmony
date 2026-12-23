@@ -399,8 +399,8 @@ export function GadgetListView() {
     },
     {
       key: "pageLayoutUsage",
-      header: "使用先 PL",
-      width: "100px",
+      header: "使用先 (ページレイアウト)",
+      width: "150px",
       align: "center",
       render: (s) => {
         const count = pageLayoutUsageMap.get(s.id) ?? 0;
@@ -460,7 +460,7 @@ export function GadgetListView() {
           {s.hasDesign ? "デザイン済" : "未デザイン"}
         </span>
         <span className="screen-card-date">
-          使用先 {pageLayoutUsageMap.get(s.id) ?? 0} PL
+          ページレイアウト {pageLayoutUsageMap.get(s.id) ?? 0} 件で使用
         </span>
       </div>
       <div className="screen-card-meta">

@@ -377,7 +377,7 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
         </label>
 
         <p style={{ fontSize: "0.78rem", color: "var(--muted-text, #888)", margin: "0 0 6px" }}>
-          推奨: Harmony 本体 repo の外にある project フォルダを絶対パスで指定
+          推奨: Harmony 本体のリポジトリの外にある、ワークスペースのフォルダを絶対パスで指定
           (例: <code style={{ fontFamily: "monospace" }}>{exampleAbs}</code>)。
           相対パスは、Harmony のサーバを起動したフォルダからの相対になります (分かりにくいので、絶対パスを使ってください)。
         </p>
@@ -600,11 +600,11 @@ function WorkspaceRootPanel({ lockdown, onOpenProject }: WorkspaceRootPanelProps
         marginBottom: "14px",
         background: "var(--panel-bg, rgba(255,255,255,0.02))",
       }}
-      aria-label="workspace roots"
+      aria-label="ワークスペースを探す場所"
     >
       <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", alignItems: "center", marginBottom: "10px" }}>
         <div>
-          <div style={{ fontWeight: 700 }}>プロジェクト探索ルート</div>
+          <div style={{ fontWeight: 700 }}>ワークスペースを探す場所</div>
           <div style={{ fontSize: "0.82rem", color: "var(--muted-text, #888)" }}>
             候補表示の基点です。候補は自動では取り込みません。開いたものだけが「最近使ったワークスペース」に入ります。
           </div>
@@ -634,7 +634,7 @@ function WorkspaceRootPanel({ lockdown, onOpenProject }: WorkspaceRootPanelProps
             type="button"
             className="tbl-btn tbl-btn-ghost"
             onClick={() => setShowRootPicker(true)}
-            title="サーバのフォルダから探索ルートを選ぶ"
+            title="サーバのフォルダから、ワークスペースを探す場所を選ぶ"
           >
             <i className="bi bi-folder2-open" /> 参照
           </button>
@@ -644,7 +644,7 @@ function WorkspaceRootPanel({ lockdown, onOpenProject }: WorkspaceRootPanelProps
             onClick={handleAddRoot}
             disabled={!rootPath.trim()}
           >
-            <i className="bi bi-plus-lg" /> ルート追加
+            <i className="bi bi-plus-lg" /> 場所を追加
           </button>
         </div>
       )}
@@ -662,7 +662,7 @@ function WorkspaceRootPanel({ lockdown, onOpenProject }: WorkspaceRootPanelProps
 
       {roots.length === 0 ? (
         <div style={{ fontSize: "0.85rem", color: "var(--muted-text, #888)" }}>
-          探索ルートは未登録です。探索ルートの外のワークスペースも「追加」から直接開けます。
+          ワークスペースを探す場所は、まだありません。ここに無い場所のワークスペースも「追加」から直接開けます。
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -691,7 +691,7 @@ function WorkspaceRootPanel({ lockdown, onOpenProject }: WorkspaceRootPanelProps
                       type="button"
                       className="tbl-btn tbl-btn-ghost danger"
                       onClick={() => handleRemoveRoot(root.id)}
-                      title="探索ルート登録だけを外します。project は削除しません。"
+                      title="ワークスペースを探す場所から外します (フォルダとワークスペースは消しません)。"
                     >
                       <i className="bi bi-x-lg" />
                     </button>
@@ -716,10 +716,10 @@ function WorkspaceRootPanel({ lockdown, onOpenProject }: WorkspaceRootPanelProps
                         <i className={candidate.status === "ready" ? "bi bi-folder-check" : "bi bi-exclamation-triangle"} />
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>
-                            {candidate.name ?? "不正な Harmony project"}
+                            {candidate.name ?? "読めないワークスペース"}
                             {candidate.alreadyRecent && (
                               <span style={{ marginLeft: "6px", fontSize: "0.72rem", color: "var(--muted-text, #888)" }}>
-                                recent 登録済み
+                                最近使ったワークスペースに登録済み
                               </span>
                             )}
                           </div>
