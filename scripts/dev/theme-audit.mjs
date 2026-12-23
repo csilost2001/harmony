@@ -65,6 +65,13 @@ const emptyFlowId = (() => {
   }, null, 2));
   return id;
 })();
+/** 操作に失敗して、開くはずの部品を検査できなかった項目 */
+const opFailures = [];
+/** ヘッダーの「その他」を開いて、名前で始まる項目を押す (表示の設定・レビューなどは「その他」の中にある #1763) */
+const openHeaderMore = async (page, name) => {
+  await page.getByTestId("header-more-open").click();
+  await page.getByRole("menuitem", { name }).click();
+};
 const routes = [
   ["dashboard", "/"], ["screen-flow", "/screen/flow"], ["screen-list", "/screen/list"],
   ["screen-design", "/screen/design/cart"], ["screen-items", "/screen/items/cart"],
@@ -85,10 +92,11 @@ const routes = [
   ...["audit", "git", "notify", "generation", "import", "access", "version"].map((t) => [`operations-${t}`, "/operations", ["harmony.operations.tab", t]]),
   // 操作で開く部品 (ダイアログ・ポップオーバー・ツアー)。第 4 要素 = 画面を開いたあとに行う操作 (終わったら Esc で閉じる)
   ["op-command-palette", "/", null, async (page) => { await page.keyboard.press("Control+k"); await page.getByTestId("quick-open-input").fill(">"); }],
-  ["op-display-settings", "/", null, async (page) => { await page.getByTestId("display-settings-open").click(); }],
+  ["op-display-settings", "/", null, async (page) => { await openHeaderMore(page, "表示の設定"); }],
+  ["op-header-more", "/", null, async (page) => { await page.getByTestId("header-more-open").click(); await page.getByRole("menuitem").first().waitFor(); }],
   ["op-notifications", "/", null, async (page) => { await page.getByTestId("notif-open").click(); }],
   ["op-favorites", "/", null, async (page) => { await page.getByTestId("favorites-open").click(); }],
-  ["op-review-panel", "/table/edit/cart", null, async (page) => { await page.getByTestId("review-open").click(); }],
+  ["op-review-panel", "/table/edit/cart", null, async (page) => { await openHeaderMore(page, "この設計のレビュー"); }],
   ["op-doc-template", "/document", null, async (page) => { await page.getByTestId("ddv-template").click(); await page.getByTestId("dt-tab-revisions").click(); await page.getByTestId("dt-rev-add").click(); }],
   ["op-replace", "/", null, async (page) => { await page.keyboard.press("Control+Shift+H"); await page.getByTestId("replace-query").fill("カート"); await page.getByTestId("replace-search").click(); await page.waitForTimeout(1500); }],
   ["op-tour", "/table/edit/cart", null, async (page) => { await page.keyboard.press("Control+k"); await page.getByTestId("quick-open-input").fill(">ツアー"); await page.keyboard.press("Enter"); }],
@@ -188,7 +196,7 @@ for (const theme of themes) {
     await page.evaluate((p) => { window.history.pushState({}, "", p); window.dispatchEvent(new PopStateEvent("popstate")); }, `${wsPrefix}${route}`);
     await page.waitForTimeout(1200);
     await page.evaluate(() => (document.querySelector('[data-testid="resume-discard"]'))?.click());
-    if (act) { try { await act(page); await page.waitForTimeout(400); } catch (e) { console.log(`  (${name}: 操作に失敗: ${String(e.message).split("\n")[0]})`); } }
+    if (act) { try { await act(page); await page.waitForTimeout(400); } catch (e) { opFailures.push(`${theme} ${name}`); console.log(`  (${name}: 操作に失敗: ${String(e.message).split("\n")[0]})`); } }
     const r = await page.evaluate(auditFn, theme);
     if (act) { await page.keyboard.press("Escape").catch(() => undefined); await page.evaluate(() => sessionStorage.clear()); }
     report[`${theme}:${name}`] = r;
@@ -203,4 +211,6 @@ if (args.json) fs.writeFileSync(args.json, JSON.stringify(report, null, 2));
 // 指摘があれば失敗として終わる (コミット前・報告前の確認で終了コードを使えるように)
 const total = Object.values(report).reduce((n, r) => n + r.contrast.length + r.surfaces.length, 0);
 console.log(total ? `\n指摘 ${total} 件` : "\n指摘 0 件");
-process.exit(total ? 1 : 0);
+// 操作できなかった項目は、開くはずの部品を見ていない。指摘 0 件でも、検査が漏れているので失敗にする
+if (opFailures.length) console.log(`操作に失敗して検査できなかった項目 ${opFailures.length} 件: ${opFailures.join("、")}\n画面のボタンの変更に、この道具の routes の操作を合わせてください`);
+process.exit(total || opFailures.length ? 1 : 0);
