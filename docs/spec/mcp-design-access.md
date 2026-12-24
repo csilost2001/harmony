@@ -118,7 +118,10 @@ category: ops
   - 消す前に、いまの内容を保存前の版に残す。**残せなかったら消さない** (空き容量・`.harmony-backups/` に書けるか)
 - 消したあとの返り: `deleted: true`・`target`・`versionKept` (残した版)・`restore` (戻す道具の名前 `tool` と、そのまま渡せる引数 `args` = `resourceType`・`id`・`versionId`。拡張は `entry` も)。`force` で消したときは、消えずに残って参照切れになった参照元と場所 (`referencesBroken`)。画面は一緒に消えたもの (`deletedTogether`) も
 - 消す対象が無いときは、断らずに、**返りの最初の欄を「何も消していません。その ID の設計がありません (…)。似た ID: …」の文だけにする** (ID の打ち間違いを、消せたと取り違えないため)。2 つ目の欄が JSON (`message`・`deleted: false`・`exists: false`・`similarIds`)。似た ID は、大文字小文字・区切りの違い・数文字の違い・含む ID (汎用定義は、ほかの種類の同じ名前も) を近い順に 5 つまで
-- 画面から消す道 (一覧の削除・画面フローの削除) も、改名・取り込みの巻き戻しで古いファイルを消す道も、ファイルを消す共通の関数 (`unlinkLocked`) を通るので、同じく消す直前の版が残る (画面の道で版を残せないときは、消さずに失敗を知らせる)
+- 画面から消す道も、同じく消す直前の版が残り、版を残せないときは消さずに失敗を知らせる。道は 2 つの形がある:
+  - ファイルを消す設計 (画面・テーブル・処理フロー・帳票・業務フロー・ページレイアウト・シーケンス・ビュー・ビュー定義・汎用定義): ファイルを消す共通の関数 (`unlinkLocked`) が、消す前に版を残す。改名・取り込みの巻き戻しで古いファイルを消す道も同じ
+  - ファイルの一部を書き直して消す設計 (独自部品・拡張): 書き直す関数が、1 件でも外すときに、書く前に版を残す (独自部品は `deleteLayoutComponent`。画面の RPC `deleteLayoutComponent` もここを通る。拡張は `writeExtensionsFile`。画面の拡張の保存 RPC `saveExtensionPackage`・MCP の `remove_extension` もここを通る)。足す・直すだけの書き込みは、上書きの前の版 (失敗しても保存は止めない) のまま
+- 汎用定義の参照元は、パス `generic-definitions/<種類>/<名前>` の参照 (名前の文字は保存の検査と同じ `[A-Za-z0-9_-]`) と、DB の関数の SQL の呼び出しで探す。名前で参照されることがある種類 (`component-definition`・`exception-type`・`global`・`db-function` のほか。message・domain-type など) は、参照元を確かめきれないので、予行に `referencesNote` (`designer__search_design` で名前を探す案内) が出る
 
 ### 戻すときの決まり (`designer__list_versions` / `designer__restore_version`)
 
