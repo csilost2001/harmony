@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "tsx src/index.ts",
-    "build": "npm run build --workspace=@harmony/shared && tsc",
+    "build": "npm run build --workspace=@harmony/shared && tsc -p tsconfig.build.json",
     "dev": "tsx watch src/index.ts",
     "test": "vitest run"
   },

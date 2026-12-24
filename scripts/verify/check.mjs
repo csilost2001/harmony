@@ -35,6 +35,7 @@ const steps = [
   ["コードの衛生の検査", "node", ["scripts/verify/hygiene.mjs"], root],
   ["フォーカス輪郭の検査", "node", ["scripts/verify/no-new-outline-none.mjs"], root],
   ["Dockerfile の検査", "node", ["scripts/verify/dockerfile-check.mjs"], root],
+  ["配布 image の組み立ての検査", "node", ["scripts/verify/image-build.mjs", "--static"], root], // 通しの組み立ては npm run verify:image-build
   ["CSS 未定義クラス検査", "node", ["scripts/verify/no-undefined-bootstrap-classes.mjs"], root],
   ["サンプル設計の要確認", "node", ["scripts/check-design.mjs", ...sampleDirs, "--strict"], root],
   ["ビルドサイズの予算", "node", ["scripts/verify/bundle-budget.mjs"], root],
