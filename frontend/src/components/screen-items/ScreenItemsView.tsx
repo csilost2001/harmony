@@ -1031,19 +1031,20 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
             <GridFillHandle />
             <table className={`screen-items-table${showDescription ? "" : " is-detail-open"}`} onKeyDown={onTableKeyDown}>
               <colgroup>
-                {/* 右の詳細と並べても 1366px で操作の列まで見える幅 (#1768 仕様 2.4) */}
+                {/* 右の詳細と並べても 1366px で横に送らずに、操作の列まで見える幅 (#1768 仕様 2.4)。どの列にも幅を持たせ、欄を重ねない。
+                    右の詳細が開いている間は「説明」の列をたたみ、その幅はほかの列に配られる */}
                 <col style={{ width: 24 }} />
                 <col style={{ width: 64 }} />
-                <col style={{ width: "9em" }} />
-                <col style={{ width: "9em" }} />
-                <col style={{ width: "6em" }} />
+                <col style={{ width: "8em" }} />
+                <col style={{ width: "7.5em" }} />
                 <col style={{ width: "5.5em" }} />
+                <col style={{ width: "5em" }} />
                 <col style={{ width: "3.5em" }} />
-                <col style={{ width: "5em" }} />
-                <col style={{ width: "5em" }} />
-                <col style={{ width: "8.5em" }} />
-                {showDescription && <col />}
-                <col style={{ width: 112 }} />
+                <col style={{ width: "4.5em" }} />
+                <col style={{ width: "4.5em" }} />
+                <col style={{ width: "7.5em" }} />
+                {showDescription && <col style={{ width: "7em" }} />}
+                <col style={{ width: 150 }} />
               </colgroup>
               <thead>
                 <tr>

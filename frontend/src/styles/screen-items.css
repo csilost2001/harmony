@@ -33,7 +33,8 @@
 
 .screen-items-table {
   width: 100%;
-  min-width: 900px; /* 右の詳細 (340px) と並べても 1366px で操作の列まで見える (#1768 仕様 2.4) */
+  /* 「説明」の列にも幅が残るように (足りなければ表を横に送る。欄を重ねない)。右の詳細が開いている間は説明の列をたたむので狭くてよい (#1768 仕様 2.4) */
+  min-width: 960px;
   table-layout: fixed;
   border-collapse: collapse;
 }
@@ -475,6 +476,7 @@
   .screen-items-detail { position: static; max-height: none; }
 }
 .screen-items-table tbody tr[aria-selected="true"] > td { background: var(--hm-accent-soft); }
+.screen-items-table.is-detail-open { min-width: 860px; }
 /* 画面に置いていない / 画面に表示しない の札 (番号の横) */
 .screen-items-place-badge {
   /* 番号の下に、列の幅の中で折り返して出す (となりの ID の欄に重ねない) */
@@ -493,6 +495,14 @@
   line-height: 1.3;
 }
 .screen-items-place-badge.is-nonvisual { border-color: var(--hm-border-strong); background: var(--hm-surface-3); }
-/* 「自動の ID」と「削除」は離して置く (押し間違いで消さないため) */
-.screen-items-row-reset { white-space: nowrap; margin-right: 14px; }
-.screen-items-actions-cell { white-space: nowrap; }
+/* 「自動の ID」と「削除」は文字つきで、離して置く (押し間違いで消さないため)。ボタンは中身の幅にし、列の外へはみ出さない
+   (幅を固定すると文字がボタンの外へはみ出し、となりの「説明」の欄に重なって押せなくなる) */
+.screen-items-actions-cell { justify-content: flex-start; }
+.screen-items-actions-cell .btn.screen-items-row-reset {
+  width: auto;
+  padding: 0 6px;
+  gap: 2px;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  margin-right: 12px;
+}
