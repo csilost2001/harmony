@@ -5,7 +5,7 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { harmonyFile, withProjectLock, writtenAfter } from "./storageCore.js";
+import { hasPendingSummary, withProjectLock } from "./storageCore.js";
 import {
   actionsDir, readEntityReadOnly, readProject, resolveDataRoot, writeProject, writeBusinessFlow, writePageLayout, writeProcessFlow, writeReport, writeSequence, writeTable, writeView, writeViewDefinition,
 } from "./projectStorage.js";
@@ -180,10 +180,10 @@ export function registrySummaryOf(listKey: string, data: Record<string, unknown>
 export async function syncRegistryEntry(root: string, resourceType: string, id: string): Promise<void> {
   const r = REGISTRY[resourceType];
   if (!r) return;
-  // 中身が変わらず設計のファイルを書かなかった保存では、一覧も触らない (前の一覧の要約がファイルと食い違っていても、
+  // 中身が変わらず設計のファイルを書かなかった保存 (書いた設計で、一覧にまだ載せていないものが無い) では、一覧も触らない (前の一覧の要約がファイルと食い違っていても、
   // 変えない保存で harmony.json に差分を出さない。食い違いは、次に中身を直したときと designer__repair_registry で直る。#1803)
   const located = await locateEntityFile(root, resourceType, id).catch(() => null);
-  if (located && !writtenAfter(located.absPath, harmonyFile(root))) return;
+  if (located && !hasPendingSummary(located.absPath)) return;
   await withProjectLock(root, async () => { // 読んで書く間に、他の更新が入って消えないように (#1591)
     const project = await readProject(root);
     if (!isRecord(project) || !isRecord(project.entities) || !Array.isArray(project.entities[r.key])) return;

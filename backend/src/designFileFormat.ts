@@ -55,6 +55,9 @@ function withoutTimestamps(v: unknown): unknown {
 /** 欄の並びを問わずに、値が同じか (JSON として) */
 export function sameJsonValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
+  // JSON に書くと形が変わる値 (Date などの toJSON・配列の中の undefined は null) は、書いた形で比べる
+  if (a !== null && typeof a === "object" && typeof (a as { toJSON?: unknown }).toJSON === "function") return sameJsonValue(JSON.parse(JSON.stringify(a)), b);
+  if (a === undefined && b === null) return true;
   if (Array.isArray(a)) {
     if (!Array.isArray(b) || a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (!sameJsonValue(a[i], b[i])) return false;
@@ -72,9 +75,17 @@ export function sameJsonValue(a: unknown, b: unknown): boolean {
   return typeof a === "number" && typeof b === "number" ? JSON.stringify(a) === JSON.stringify(b) : false;
 }
 
+/** 意味の同じ中身か (2 つの JSON の文字列。欄の並び・字下げ・改行の違いは同じとみなす)。大きいファイルは文字列の一致だけで見る (読み直しの時間をかけない) */
+export const SAME_TEXT_PARSE_MAX = 512 * 1024;
+export function sameDesignText(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length > SAME_TEXT_PARSE_MAX || b.length > SAME_TEXT_PARSE_MAX) return false;
+  try { return sameJsonValue(JSON.parse(a), JSON.parse(b)); } catch { return false; }
+}
+
 /** 設計の更新日時のほかは、前の中身と同じか */
 export function sameIgnoringTimestamps(next: unknown, prev: unknown): boolean {
-  return sameJsonValue(withoutTimestamps(JSON.parse(JSON.stringify(next ?? null))), withoutTimestamps(prev));
+  return sameJsonValue(withoutTimestamps(next ?? null), withoutTimestamps(prev));
 }
 
 /**
@@ -188,16 +199,36 @@ function mergeInfo(refs: SchemaRef[]): ObjectInfo {
 }
 
 function setOwn(obj: Record<string, unknown>, key: string, value: unknown): void {
-  // JSON.parse は "__proto__" も自分の欄として作る。代入だと prototype が変わるので、欄として定義する
-  Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true });
+  // JSON.parse は "__proto__" も自分の欄として作る。代入だと prototype が変わるので、その名前だけ欄として定義する (ほかは速い代入)
+  if (key === "__proto__") Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true });
+  else obj[key] = value;
 }
 
-/** 配列の要素に対応する、前の中身の要素 (id があれば id で、無ければ同じ位置) */
+/** 欄の名前 → スキーマの並びの位置 (ObjectInfo ごとに 1 回だけ作る) */
+const rankCache = new WeakMap<ObjectInfo, Map<string, number>>();
+function rankOf(info: ObjectInfo): Map<string, number> {
+  let r = rankCache.get(info);
+  if (!r) { r = new Map([...info.props.keys()].map((k, i) => [k, i])); rankCache.set(info, r); }
+  return r;
+}
+
+/** 前の配列の、id → 要素 (配列ごとに 1 回だけ作る。要素の数の 2 乗で探さない) */
+const prevIndexCache = new WeakMap<unknown[], Map<string, unknown>>();
 function prevItemOf(item: unknown, index: number, prev: unknown): unknown {
   if (!Array.isArray(prev)) return undefined;
-  if (isRecord(item) && typeof item.id === "string") return prev.find((p) => isRecord(p) && p.id === item.id);
+  if (isRecord(item) && typeof item.id === "string") {
+    let byId = prevIndexCache.get(prev);
+    if (!byId) {
+      byId = new Map();
+      for (const p of prev) if (isRecord(p) && typeof p.id === "string" && !byId.has(p.id)) byId.set(p.id, p);
+      prevIndexCache.set(prev, byId);
+    }
+    return byId.get(item.id);
+  }
   return prev[index];
 }
+
+const EMPTY_INFO: ObjectInfo = { props: new Map(), extra: [], items: [] };
 
 /**
  * 値の欄を、スキーマの並びにそろえた写し。スキーマが名前を決めていない欄 (名前が自由な表・スキーマに無い欄) は、
@@ -211,21 +242,21 @@ export function orderBySchema(value: unknown, refs: SchemaRef[], prev?: unknown)
   }
   if (!isRecord(value)) return value;
   if (refs.length === 0 && !isRecord(prev)) return value;
-  const info = refs.length ? mergeInfo(refs) : { props: new Map<string, SchemaRef[]>(), extra: [], items: [] };
+  const info = refs.length ? mergeInfo(refs) : EMPTY_INFO;
+  const rank = rankOf(info);
   const before = isRecord(prev) ? prev : undefined;
+  const own = Object.prototype.hasOwnProperty;
+  const keys = Object.keys(value);
+  // スキーマが決めた欄 (スキーマの並び) → 前の中身にあった、ほかの欄 (前の並び) → 新しい、ほかの欄 (渡された並び)
+  const known = keys.filter((k) => k !== "$schema" && rank.has(k)).sort((a, b) => rank.get(a)! - rank.get(b)!);
+  const freeSet = new Set(keys.filter((k) => k !== "$schema" && !rank.has(k)));
+  const free: string[] = [];
+  if (before && freeSet.size) for (const k of Object.keys(before)) if (freeSet.has(k)) { free.push(k); freeSet.delete(k); }
+  for (const k of keys) if (freeSet.has(k)) free.push(k);
   const out: Record<string, unknown> = {};
-  const has = (k: string) => Object.prototype.hasOwnProperty.call(value, k);
-  const put = (k: string, sub: SchemaRef[]) => setOwn(out, k, orderBySchema(value[k], sub, before && Object.prototype.hasOwnProperty.call(before, k) ? before[k] : undefined));
-  if (has("$schema")) setOwn(out, "$schema", value.$schema);
-  for (const [name, sub] of info.props) {
-    if (name === "$schema" || !has(name)) continue;
-    put(name, sub);
-  }
-  const rest = [...(before ? Object.keys(before).filter(has) : []), ...Object.keys(value)];
-  for (const k of rest) {
-    if (Object.prototype.hasOwnProperty.call(out, k)) continue;
-    put(k, info.props.get(k) ?? info.extra);
-  }
+  if (own.call(value, "$schema")) setOwn(out, "$schema", value.$schema);
+  for (const k of known) setOwn(out, k, orderBySchema(value[k], info.props.get(k)!, before && own.call(before, k) ? before[k] : undefined));
+  for (const k of free) setOwn(out, k, orderBySchema(value[k], info.extra, before && own.call(before, k) ? before[k] : undefined));
   return out;
 }
 

@@ -176,6 +176,11 @@ export interface WriteJsonOptions {
    * 既定では、設計のファイルを書いていない項目の、ファイルから作る要約 (更新日時・数など) は前の値のまま (alignRegistrySummaries)
    */
   summariesFromFiles?: boolean;
+  /**
+   * harmony.json の一覧の、ファイルから作る要約 (更新日時・数など) を、渡された値にかかわらず前の値のままにする (画面が一覧を丸ごと保存するとき)。
+   * 画面が送る要約は、読み出しの値 (ファイルの値で補った写し) の戻りで、画面が直したものではない。直すのは設計の保存のあとの要約の更新
+   */
+  keepDerivedSummaries?: boolean;
 }
 
 /**
@@ -198,10 +203,12 @@ export async function writeJSON(filePath: string, data: unknown, opts: WriteJson
     let prev: unknown = undefined;
     if (prevText !== null) { try { prev = JSON.parse(prevText); } catch { prev = undefined; } }
     let next = prev !== undefined ? keepSchemaRef(data, prev) : data;
-    if (prev !== undefined && path.basename(filePath) === "harmony.json" && !opts.summariesFromFiles) next = await alignRegistrySummaries(filePath, next, prev);
+    let reflected: string[] = [];
+    if (prev !== undefined && path.basename(filePath) === "harmony.json" && !opts.summariesFromFiles) ({ next, reflected } = await alignRegistrySummaries(filePath, next, prev, opts.keepDerivedSummaries === true));
     if (prev !== undefined && prevText !== null && sameIgnoringTimestamps(next, prev)) {
       adoptTimestamps(original, prev);
       if (data !== original) adoptTimestamps(data, prev);
+      for (const f of reflected) pendingSummary.delete(f);
       return prevText;
     }
     const json = formatDesignJson(filePath, next, prev);
@@ -219,22 +226,29 @@ export async function writeJSON(filePath: string, data: unknown, opts: WriteJson
     }
     written = true;
     noteFileWritten(filePath);
+    for (const f of reflected) pendingSummary.delete(f);
     return json;
   });
   return written;
 }
 
 /**
- * 実際に書いたファイルの順番 (#1803)。中身が変わらず書かなかった保存と、書いた保存を、あとの処理 (一覧の要約の更新) が見分けるのに使う。
- * サーバの中だけの数 (起動し直すと空)。同じファイルは、最後に書いた番号だけを覚える
+ * 書いたが、一覧 (harmony.json) の要約にまだ載せていない設計のファイル (#1803)。
+ * 中身が変わらず書かなかった保存と、中身が変わって書いた保存を、あとの一覧の要約の更新が見分けるのに使う。
+ * 設計のファイルを書いたら入れ、harmony.json の書き込みがその項目の要約を変えたら (= 一覧に載せたら) 外す。
+ * 書いた順番では決めない (間にほかの道が harmony.json を書いても、載せていない設計は残る)。サーバの中だけ (起動し直すと空。そのときの古い要約は、一覧の読み出しがファイルの値で補う)
  */
-let writeSeq = 0;
-const lastWritten = new Map<string, number>();
-export function noteFileWritten(file: string): void { lastWritten.set(path.resolve(file), ++writeSeq); }
-/** a を、b を最後に書いたあとに書いたか (b をまだ書いていなければ、a を書いたことがあるか) */
-export function writtenAfter(a: string, b: string): boolean {
-  return (lastWritten.get(path.resolve(a)) ?? 0) > (lastWritten.get(path.resolve(b)) ?? 0);
+const pendingSummary = new Set<string>();
+const writeListeners: Array<(file: string) => void> = [];
+/** 設計のファイルを実際に書いたときに呼ばれる (一覧の要約の写しを読み直す印など) */
+export function onFileWritten(cb: (file: string) => void): void { writeListeners.push(cb); }
+export function noteFileWritten(file: string): void {
+  const abs = path.resolve(file);
+  pendingSummary.add(abs);
+  for (const cb of writeListeners) { try { cb(abs); } catch { /* 印だけ。保存は止めない */ } }
 }
+/** このファイルを書いたあと、一覧の要約にまだ載せていないか */
+export function hasPendingSummary(file: string): boolean { return pendingSummary.has(path.resolve(file)); }
 
 /** harmony.json の一覧の種類 → 設計のファイルのフォルダ (一覧の更新日時を、設計のファイルの更新日時に合わせるのに使う) */
 export const REGISTRY_DIRS: Record<string, string[]> = {
@@ -270,10 +284,11 @@ export const DERIVED_SUMMARY_FIELDS: Record<string, string[]> = {
  *   (変えない保存で、一覧の更新日時だけが進む・前から食い違っていた要約が直る、という差分を出さない。直すのは designer__repair_registry と、次に中身を直したとき)
  * 新しく足した項目は、設計のファイルの更新日時 (読めなければ渡された値)
  */
-async function alignRegistrySummaries(filePath: string, next: unknown, prev: unknown): Promise<unknown> {
-  if (!isObj(next) || !isObj(next.entities)) return next;
+async function alignRegistrySummaries(filePath: string, next: unknown, prev: unknown, keepAll: boolean): Promise<{ next: unknown; reflected: string[] }> {
+  const reflected: string[] = [];
+  if (!isObj(next) || !isObj(next.entities)) return { next, reflected };
   const dataDir = typeof next.dataDir === "string" ? next.dataDir : (isObj(prev) && typeof prev.dataDir === "string" ? prev.dataDir : null);
-  if (!dataDir) return next;
+  if (!dataDir) return { next, reflected };
   const dataRoot = path.join(path.dirname(filePath), dataDir);
   const prevEntities = isObj(prev) && isObj(prev.entities) ? prev.entities : {};
   let out: Record<string, unknown> | null = null;
@@ -290,13 +305,21 @@ async function alignRegistrySummaries(filePath: string, next: unknown, prev: unk
       const p = prevById.get(e.id);
       const fields = DERIVED_SUMMARY_FIELDS[key] ?? ["updatedAt"];
       if (p && fields.every((f) => sameJsonValue(p[f], e[f]))) continue;
-      const file = await entityFile(dataRoot, dirs, e.id);
       const copy: Record<string, unknown> = { ...e };
-      if (p && !(file && writtenAfter(file, filePath))) {
-        for (const f of fields) { if (p[f] === undefined) delete copy[f]; else copy[f] = p[f]; }
-      } else if (file) {
-        const at = await entityFileUpdatedAt(file);
-        if (at !== null) copy.updatedAt = at;
+      const restore = () => { for (const f of fields) { if (p![f] === undefined) delete copy[f]; else copy[f] = p![f]; } };
+      if (p && keepAll) {
+        restore();
+      } else {
+        const file = await entityFile(dataRoot, dirs, e.id);
+        const at = file ? await entityFileUpdatedAt(file) : null;
+        // 載せてよいのは、書いたが一覧にまだ載せていない設計で、渡された要約がそのファイルから来たもの (更新日時がファイルと同じ・数などが変わった) だけ
+        const fromFile = at === null || e.updatedAt === at || fields.some((f) => f !== "updatedAt" && !sameJsonValue(p?.[f], e[f]));
+        if (p && !(file && hasPendingSummary(file) && fromFile)) {
+          restore();
+        } else if (file) {
+          if (at !== null) copy.updatedAt = at;
+          reflected.push(path.resolve(file));
+        }
       }
       if (sameJsonValue(copy, e)) continue;
       nextList ??= [...list];
@@ -307,7 +330,7 @@ async function alignRegistrySummaries(filePath: string, next: unknown, prev: unk
       (out.entities as Record<string, unknown>)[key] = nextList;
     }
   }
-  return out ?? next;
+  return { next: out ?? next, reflected };
 }
 
 /** 一覧の項目に当たる設計のファイル (無ければ null) */

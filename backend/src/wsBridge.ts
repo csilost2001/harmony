@@ -17,7 +17,9 @@ import {
   type EditSessionMigrationResult,
   type ParticipantInfo as EditSessionParticipantInfo,
 } from "./editSessionStore.js";
-import { resolveRoot } from "./projectStorage.js";
+import { resolveDataRoot, resolveRoot } from "./projectStorage.js";
+import { markDesignFilesChanged } from "./registryMerge.js";
+import nodePath from "node:path";
 import { rpcHandlerMap, type RpcContext } from "./wsHandlers/index.js";
 import { cleanActor } from "@harmony/shared";
 import { recordAudit } from "./ops/audit.js";
@@ -90,6 +92,8 @@ export class WsBridge extends EventEmitter {
   private readonly rateLimiter = new RateLimiter(maxWsRequestsPer10s(), 10_000);
   /** 設計ファイルが backend の外で書き換えられたことを検知して、画面へ知らせる (docs/spec/external-change-detection.md) */
   private readonly externalWatcher = new ExternalChangeWatcher((root, evs, paths) => {
+    // 一覧の読み出しが覚えている設計の要約を、外で変わったファイルだけ読み直す (#1803)
+    void resolveDataRoot(root).then((dr) => markDesignFilesChanged(paths.filter((p) => !p.includes("#")).map((p) => nodePath.join(dr, ...p.split("/"))))).catch(() => undefined);
     for (const ev of evs) this.broadcast({ wsId: root, event: ev.event, data: { ...ev.data, external: true } });
     this.broadcast({ wsId: root, event: "externalFilesChanged", data: { paths } });
   });

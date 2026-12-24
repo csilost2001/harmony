@@ -615,3 +615,66 @@ describe("同梱のサンプルの全部: 読み書きで落ちるもの (重な
     }
   });
 });
+
+describe("書いた順番でなく、書いたが一覧にまだ載せていない設計で決める (並行の保存で、一覧の要約の更新を落とさない)", () => {
+  it("テーブル A を書いたあと、A の一覧の更新より前にほかの道が harmony.json を書いても、A の一覧の要約 (列の数・更新日時) はあとで正しく載る", async () => {
+    const { syncRegistryEntry } = await import("./fileVersions.js");
+    const { readProject, writeProject, readTable } = await import("./projectStorage.js");
+    const a = (await readTable("cart-item", WS)) as Obj;
+    const cols = [...(a.columns as unknown[]), { id: "interleave-col", physicalName: "interleave_col", name: "割り込み", dataType: "VARCHAR", length: 5 }];
+    await writeTable("cart-item", { ...a, columns: cols, updatedAt: NOW() }, WS);
+    const fileAt = (await readJson("harmony/tables/cart-item.json")).updatedAt;
+    // ほかの道 (B の名前を変える) が、A の一覧の更新より前に harmony.json を書く
+    const p = (await readProject(WS)) as { entities: { tables: Obj[] } };
+    const b = p.entities.tables.find((e) => e.id === "customer-master")!;
+    b.name = `顧客 ${Date.now()}`;
+    await writeProject(p, WS);
+    await syncRegistryEntry(WS, "table", "cart-item");
+    const entry = ((await readJson("harmony.json")).entities as { tables: Obj[] }).tables.find((e) => e.id === "cart-item")!;
+    expect(entry).toMatchObject({ columnCount: cols.length, updatedAt: fileAt });
+    expect(((await readJson("harmony.json")).entities as { tables: Obj[] }).tables.find((e) => e.id === "customer-master")!.name).toBe(b.name);
+  });
+});
+
+describe("保存前の版: 変えない保存では版が増えない。版から戻したファイルが共通の書き方になっても、版と同じ中身と分かる", () => {
+  const versionsOf = async (rel: string) => (await fs.readdir(path.join(WS, ".harmony-backups", rel)).catch(() => [] as string[])).filter((f) => f.endsWith(".json")).length;
+  it("変えない保存 (画面・MCP) で、版の数が変わらない", async () => {
+    const rel = "harmony/tables/order.json";
+    const before = await versionsOf(rel);
+    await uiSession("table", "order", touched(await ui(tableHandlers, "loadTable", { tableId: "order" })));
+    const j = await mcp("designer__get_table", { tableId: "order" });
+    await mcp("designer__update_table", { tableId: "order", definition: touched(stripMeta(j)), baseVersion: j._version });
+    expect(await versionsOf(rel)).toBe(before);
+  });
+  it("欄の並びが違う版から戻すと共通の書き方で書く。同じ版からもう一度戻しても、ファイルも版の数も変わらない", async () => {
+    const rel = "harmony/tables/product-master.json";
+    // 欄の並びが逆・字下げ 4 の古い書き方のファイルを、中身を直して版に残す
+    await fs.writeFile(path.join(WS, rel), JSON.stringify(reversed({ ...(await readJson(rel)), description: "古い書き方の版" }), null, 4));
+    const t = (await ui(tableHandlers, "loadTable", { tableId: "product-master" })) as Obj;
+    await uiSession("table", "product-master", touched({ ...t, description: "新しい中身" }));
+    const v = await mcp("designer__list_versions", { resourceType: "table", id: "product-master" }) as { versions: Array<{ id: string }> };
+    await mcp("designer__restore_version", { resourceType: "table", id: "product-master", versionId: v.versions[0].id });
+    const text = await read(rel);
+    expect((JSON.parse(text) as Obj).description).toBe("古い書き方の版");
+    expect(text).toBe(formatDesignJson(path.join(WS, rel), JSON.parse(text)));
+    const count = await versionsOf(rel);
+    await mcp("designer__restore_version", { resourceType: "table", id: "product-master", versionId: v.versions[0].id });
+    expect(await read(rel)).toBe(text);
+    expect(await versionsOf(rel)).toBe(count);
+  });
+});
+
+describe("並びをそろえる命令は MCP の道具でも使える (配布の image だけの使い方。既定は予行)", () => {
+  it("designer__format_design_files: 予行は書かずに数を返し、apply: true でそろえる", async () => {
+    const rel = "harmony/sequences/customer-id-sequence.json";
+    const odd = JSON.stringify(reversed(await readJson(rel)), null, 4);
+    await fs.writeFile(path.join(WS, rel), odd);
+    const dry = await mcp("designer__format_design_files", {}) as { applied: boolean; changed: string[] };
+    expect(dry.applied).toBe(false);
+    expect(dry.changed).toContain(rel);
+    expect(await read(rel)).toBe(odd);
+    const done = await mcp("designer__format_design_files", { apply: true }) as { applied: boolean; changed: string[] };
+    expect(done.changed).toContain(rel);
+    expect(await read(rel)).toBe(formatDesignJson(path.join(WS, rel), JSON.parse(odd)));
+  });
+});
