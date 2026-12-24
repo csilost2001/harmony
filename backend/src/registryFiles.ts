@@ -203,8 +203,41 @@ export async function prepareHarmonyWrite(
     const dataRoot = path.join(root, out.dataDir);
     const report = await writeEntityListsThrough(root, dataRoot, out, base, split ? "split" : "single", writeJSON, makeScreen);
     lastReports.set(path.resolve(filePath), report);
+    // 前の形: 一覧の行も 3 方向で決める。読んだときから変えていない欄は、いまの一覧 (ディスク) の値を残す (古い一覧で、ほかの人の直しを戻さない)
+    if (!split && base && isRecord(prev)) out = keepUnchangedListFields(out, prev, base);
   }
   return split ? withoutEntityLists(out) : out;
+}
+
+/** 前の形の一覧の保存: 行の一覧で直せる欄のうち、読んだときの値と同じもの (この保存で変えていない欄) は、いまの一覧の値にする */
+function keepUnchangedListFields(next: Rec, prev: Rec, base: EntityListsBase): Rec {
+  if (!isRecord(next.entities) || !isRecord(prev.entities)) return next;
+  let entities: Rec | null = null;
+  for (const def of ENTITY_LIST_DEFS) {
+    const list = next.entities[def.listKey];
+    const prevList = prev.entities[def.listKey];
+    const baseList = base[def.listKey];
+    if (!Array.isArray(list) || !Array.isArray(prevList) || !Array.isArray(baseList)) continue;
+    const prevById = new Map(prevList.filter(isRecord).map((r) => [r.id, r]));
+    const baseById = new Map(baseList.filter(isRecord).map((r) => [r.id, r]));
+    let changed = false;
+    const out = list.map((row) => {
+      if (!isRecord(row)) return row;
+      const p = prevById.get(row.id), b = baseById.get(row.id);
+      if (!p || !b) return row;
+      let copy: Rec | null = null;
+      for (const k of def.editable) {
+        if (JSON.stringify(row[k]) !== JSON.stringify(b[k])) continue; // この保存で変えた欄は、渡された値
+        if (JSON.stringify(row[k]) === JSON.stringify(p[k])) continue;
+        copy ??= { ...row };
+        if (p[k] === undefined) delete copy[k]; else copy[k] = p[k];
+      }
+      if (copy) { changed = true; return copy; }
+      return row;
+    });
+    if (changed) { entities ??= { ...next.entities }; entities[def.listKey] = out; }
+  }
+  return entities ? { ...next, entities } : next;
 }
 
 // ── 書く: 設計のファイル ───────────────────────────────────────────────────────
