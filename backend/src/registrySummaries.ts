@@ -7,8 +7,9 @@
  * 全部の設計のファイルを毎回読まないよう、ファイルごとに (更新時刻・大きさ・inode) と要約を覚え、変わったものだけを読み直す。
  * - Harmony が書いたファイル (markDesignFilesChanged。storageCore の writeJSON が呼ぶ)・ファイルの監視が知らせたファイルは、次に使うときに読み直す
  * - 設計が少ないワークスペース (STAT_EVERY_TIME_MAX 件まで) は、毎回全部の状態を確かめる (数 ms)
- * - 多いワークスペースは、一覧の読み出しのときに、ファイルの監視が動いていなければ全部の状態を確かめる (外の道具・git の書き込みを、答える前に拾う)。
- *   監視が動いていれば、知らせのあったファイルだけを読み直し、全部の確かめは REVALIDATE_MS ごとに裏で行う
+ * - 多いワークスペースの一覧の読み出しは、ファイルの監視が動いていれば、知らせのあったファイルだけを読み直し、全部の確かめは REVALIDATE_MS ごとに裏で行う。
+ *   監視が動いていなければ、設計のフォルダの更新時刻を見て、外でフォルダが変わった (git の取り込みなど、ファイルの置き換え) か、前の全部の確かめから
+ *   REVALIDATE_MS たっていれば、答える前に全部の状態を確かめる (その場で書き換えるエディタの変更は、最長で REVALIDATE_MS 遅れて拾う)
  * - harmony.json を書くときは、全部の状態は確かめない (知らせのあったファイルと、覚えていないファイルだけを読む)
  * - 覚えていないファイルが多いとき (起動の直後) は、裏で読み、読み終えるまでは、その項目は渡された値のまま
  *
@@ -127,6 +128,26 @@ export function setWatchProbe(p: (root: string) => boolean): void { watchProbe =
 /** 変わった (かもしれない) 設計のファイル。次に使うときに読み直す (Harmony の書き込み・ファイルの監視の知らせ) */
 export function markDesignFilesChanged(absPaths: string[]): void { for (const p of absPaths) dirty.add(path.resolve(p)); }
 
+/**
+ * 設計のフォルダの更新時刻 (ファイルを足す・消す・置き換えると変わる。git の取り込みは、ファイルを置き換えるので変わる)。
+ * Harmony が書いたあとの値を覚え、監視が動いていないときに「外でフォルダが変わったか」を、全部のファイルを調べずに見分ける
+ */
+const knownDirMtime = new Map<string, number>();
+async function dirMtime(dir: string): Promise<number | null> {
+  try { return (await fs.stat(dir)).mtimeMs; } catch { return null; }
+}
+/** Harmony が設計のファイルを書いた (書き込みの共通の所が、置き換えのあとに呼ぶ)。フォルダの更新時刻は、自分の書き込みのものとして覚える */
+export async function noteOwnWrite(file: string): Promise<void> {
+  const abs = path.resolve(file);
+  dirty.add(abs);
+  const dir = path.dirname(abs);
+  const prevKnown = knownDirMtime.get(dir);
+  // 前に覚えていないフォルダは、全部の確かめのときに覚える (ここで覚えると、その前の外の変化を見逃す)
+  if (prevKnown === undefined) return;
+  const m = await dirMtime(dir);
+  if (m !== null) knownDirMtime.set(dir, m);
+}
+
 async function pool<T>(items: T[], run: (x: T) => Promise<void>): Promise<void> {
   let i = 0;
   await Promise.all(Array.from({ length: Math.min(IO_CONCURRENCY, items.length) }, async () => { while (i < items.length) await run(items[i++]); }));
@@ -165,7 +186,7 @@ function inBackground(key: string, run: () => Promise<void>): void {
 /** 試験用: 裏の読み込み・確かめが終わるまで待つ */
 export async function settleFileSummariesForTest(): Promise<void> { await Promise.all([...backgroundRuns.values()]); }
 /** 試験用: サーバを起動し直したとき (覚えた要約が消える) の代わり */
-export function clearFileSummariesForTest(): void { cache.clear(); dirty.clear(); lastFullCheck.clear(); }
+export function clearFileSummariesForTest(): void { cache.clear(); dirty.clear(); lastFullCheck.clear(); knownDirMtime.clear(); }
 
 /**
  * 一覧の項目ごとの、設計のファイルから作る欄 (一覧の種類 → id → 欄)。まだ読めていない項目は入らない。
@@ -190,7 +211,15 @@ export async function fileSummaries(root: string, dataRoot: string, entities: Re
   }
   const now = Date.now();
   const bgKey = path.resolve(dataRoot);
-  if (targets.length <= STAT_EVERY_TIME_MAX || (purpose === "read" && !watchProbe(root))) {
+  // 監視が動いていない一覧の読み出し: 設計のフォルダが外で変わった (ファイルの置き換え・足す・消す) か、前の全部の確かめから REVALIDATE_MS たったら、全部を確かめる
+  let unwatchedRead = false;
+  let dirs: Array<[string, number | null]> = [];
+  if (purpose === "read" && targets.length > STAT_EVERY_TIME_MAX && !watchProbe(root)) {
+    dirs = await Promise.all([...new Set(Object.values(REGISTRY_DIRS).flat())].map(async (d) => { const abs = path.resolve(dataRoot, d); return [abs, await dirMtime(abs)] as [string, number | null]; }));
+    const dirsChanged = dirs.some(([abs, m]) => knownDirMtime.get(abs) !== m);
+    unwatchedRead = dirsChanged || now - (lastFullCheck.get(bgKey) ?? 0) >= REVALIDATE_MS;
+  }
+  if (targets.length <= STAT_EVERY_TIME_MAX || unwatchedRead) {
     const missing = targets.filter((t) => !cache.has(t.file));
     if (missing.length > SYNC_LOAD_MAX && targets.length > STAT_EVERY_TIME_MAX) {
       // 起動の直後: 覚えている分だけ確かめ、残りは裏で読む
@@ -200,6 +229,7 @@ export async function fileSummaries(root: string, dataRoot: string, entities: Re
       await revalidate(targets);
     }
     lastFullCheck.set(bgKey, now);
+    for (const [abs, m] of dirs) if (m !== null) knownDirMtime.set(abs, m);
   } else {
     await pool(targets.filter((t) => dirty.has(t.file)), loadOne);
     const missing = targets.filter((t) => !cache.has(t.file));

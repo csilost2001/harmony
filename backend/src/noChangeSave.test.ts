@@ -795,3 +795,33 @@ describe("$schema は、置き場所の深さ・Harmony を入れた場所 (作�
     expect((await readJson(`harmony/screens/${id}.json`)).$schema).toBe(before);
   });
 });
+
+describe("設計の多いワークスペース (300 件を越える) の一覧の読み出しは、ファイルの監視が動いていなくても、git の取り込み (ファイルの置き換え) をその場で拾う", () => {
+  it("外でテーブルのファイルを置き換えると、すぐあとの一覧の読み出しが新しい列の数を出す", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { readProjectWithUnregistered } = await import("./registryMerge.js");
+    const { settleFileSummariesForTest, STAT_EVERY_TIME_MAX } = await import("./registrySummaries.js");
+    const big = path.join(WS, "..", `${path.basename(WS)}-big`);
+    execFileSync(process.execPath, [path.join(REPO, "scripts/dev/make-large-workspace.mjs"), path.join(REPO, "examples/retail"), big, "12"], { stdio: "ignore" });
+    try {
+      const count = (p: unknown) => Object.values(((p as Obj).entities as Obj)).filter(Array.isArray).reduce((n, l) => n + (l as unknown[]).length, 0);
+      expect(count(JSON.parse(await fs.readFile(path.join(big, "harmony.json"), "utf-8")))).toBeGreaterThan(STAT_EVERY_TIME_MAX);
+      await readProjectWithUnregistered(big);
+      await settleFileSummariesForTest();
+      await readProjectWithUnregistered(big);
+      const tablesDir = path.join(big, "harmony", "tables");
+      const id = (await fs.readdir(tablesDir)).filter((f) => f.endsWith(".json")).sort()[3].replace(/\.json$/, "");
+      const file = path.join(tablesDir, `${id}.json`);
+      const t = JSON.parse(await fs.readFile(file, "utf-8")) as Obj;
+      const cols = [...(t.columns as unknown[]), { id: "git-col", physicalName: "git_col", name: "取り込み", dataType: "VARCHAR", length: 3 }];
+      // git の取り込みのように、ファイルを置き換える (別のファイルに書いて rename)
+      await fs.writeFile(`${file}.new`, JSON.stringify({ ...t, columns: cols }, null, 2));
+      await fs.rename(`${file}.new`, file);
+      const p = (await readProjectWithUnregistered(big)).project as Obj;
+      expect(((p.entities as { tables: Obj[] }).tables.find((e) => e.id === id))!.columnCount).toBe(cols.length);
+    } finally {
+      await settleFileSummariesForTest();
+      await fs.rm(big, { recursive: true, force: true });
+    }
+  }, 60_000);
+});

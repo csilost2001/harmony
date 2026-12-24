@@ -7,7 +7,7 @@ import { backupBeforeOverwrite } from "./fileBackup.js";
 import { explainWriteError } from "./writeErrors.js";
 import { guardedFileWriteWith, omitReadMeta } from "./writeExpectations.js";
 import { adoptTimestamps, formatDesignJson, keepSchemaRef, sameIgnoringTimestamps } from "./designFileFormat.js";
-import { applyFileSummaries, fileSummaries, markDesignFilesChanged } from "./registrySummaries.js";
+import { applyFileSummaries, fileSummaries, noteOwnWrite } from "./registrySummaries.js";
 import fs from "fs/promises";
 import path from "path";
 import crypto from "node:crypto";
@@ -211,7 +211,7 @@ export async function writeJSON(filePath: string, data: unknown): Promise<boolea
       throw explainWriteError(e, filePath);
     }
     written = true;
-    markDesignFilesChanged([filePath]); // 一覧の要約の写しを、次に使うときに読み直す
+    await noteOwnWrite(filePath); // 一覧の要約の写しを、次に使うときに読み直す (フォルダの更新時刻は自分の書き込みとして覚える)
     return json;
   });
   return written;
