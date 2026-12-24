@@ -108,7 +108,7 @@ export const flowDiagramTools = [
   {
     name: "designer__add_edge",
     description:
-      "2つの画面間に遷移エッジを追加します。ブラウザが無くても動きます。",
+      "2つの画面間に遷移エッジを追加します。ブラウザが無くても動きます。遷移の id は <遷移元>--<遷移先> (同じ組の 2 つ目から --2 …)。",
     inputSchema: {
       type: "object" as const,
       properties: {

@@ -84,21 +84,21 @@ describe("同時に来た呼び出しは、1 本ずつ処理される (黙って
   it("add_screen と add_edge / remove_screen / update_screen / remove_edge の同時: どれも結果に反映される", async () => {
     await add("基準A", "base-a");
     await add("基準B", "base-b");
-    await addEdgeToFiles(ROOT, { source: "base-a", target: "base-b", label: "", trigger: "click" }); // tr-01
+    const { edgeId: first } = await addEdgeToFiles(ROOT, { source: "base-a", target: "base-b", label: "", trigger: "click" }); // base-a--base-b (#1827)
     const ops = await Promise.all([
       add("新1", "new-1"),
       add("新2", "new-2"),
       addEdgeToFiles(ROOT, { source: "base-b", target: "base-a", label: "戻る" }),
       updateScreenInFiles(ROOT, "base-a", { name: "基準A改" }),
       add("新3", "new-3"),
-      removeEdgeFromFiles(ROOT, "tr-01"),
+      removeEdgeFromFiles(ROOT, first),
     ]);
     expect(ops).toHaveLength(6);
     const e = await screensOf();
     expect(e.screens!.map((s) => s.id).sort()).toEqual(["base-a", "base-b", "new-1", "new-2", "new-3"]);
     expect(e.screens!.map((s) => s.no).sort()).toEqual([1, 2, 3, 4, 5]);
-    expect(e.screenTransitions!).toHaveLength(1); // tr-01 を消し、戻る を足した
-    expect(e.screenTransitions![0].id).not.toBe("tr-01");
+    expect(e.screenTransitions!).toHaveLength(1); // 最初の遷移を消し、戻る を足した
+    expect(e.screenTransitions![0].id).not.toBe(first);
     expect((e.screens as unknown as Array<{ id: string; name: string }>).find((s) => s.id === "base-a")!.name).toBe("基準A改");
     expect(Object.keys(await posOf()).sort()).toEqual(["base-a", "base-b", "new-1", "new-2", "new-3"]);
 

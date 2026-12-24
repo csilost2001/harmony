@@ -7,6 +7,7 @@ import {
   persistProject,
   saveProject,
   addScreen,
+  addEdge,
   setFlowDraftMode,
   setFlowStorageBackend,
 } from "./flowStore";
@@ -395,5 +396,40 @@ describe("loadProject の問い合わせの順 (#1698)", () => {
     // 合成の結果は今までと同じ (位置も反映される)
     expect(result).toEqual(mkNonEmptyProject());
     expect(loadPositions).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("画面フローの保存は、2 つの更新日時を進めない・新しい遷移の id は遷移元と遷移先から (#1827)", () => {
+  const LATER = "2026-12-25T00:00:00.000Z" as Timestamp;
+
+  it("組み立て直すとき、ワークスペースの更新日時は前の値のまま (画面・遷移・配置だけの直し)。名前を変えたときだけ進む", () => {
+    const raw = mkPersistedProject();
+    const fp = composeFlowProject(raw, mkLayout());
+    fp.updatedAt = LATER; // saveProject が保存の前に今にする
+    fp.screens[0].position.x += 40;
+    fp.edges.push({ id: "screen-two--screen-one" as LocalId, source: SCREEN_ID_2, target: SCREEN_ID, label: "", trigger: "click" });
+    const { project, layout } = decomposeFlowProject(fp, mkLayout(), raw);
+    expect(project.meta.updatedAt).toBe(TS);
+    expect(layout.updatedAt, "配置のファイルの更新日時も、作った時刻のまま").toBe(TS);
+    expect(layout.positions[SCREEN_ID].x).toBe(50);
+    fp.name = "名前を変えた";
+    expect(decomposeFlowProject(fp, mkLayout(), raw).project.meta.updatedAt).toBe(LATER);
+  });
+
+  it("addEdge: 新しい遷移の id は <遷移元>--<遷移先>。同じ組の 2 つ目からは --2。今ある id は変えない", async () => {
+    let saved: Harmony | null = null;
+    setFlowStorageBackend({
+      loadProject: vi.fn().mockImplementation(async () => saved ?? mkPersistedProject()),
+      saveProject: vi.fn().mockImplementation(async (p: Harmony) => { saved = p; }),
+      deleteScreenData: vi.fn().mockResolvedValue(undefined),
+    });
+    setScreenFlowPositionsStorageBackend({ loadScreenFlowPositions: vi.fn().mockResolvedValue(mkLayout()), saveScreenFlowPositions: vi.fn().mockResolvedValue(undefined) });
+    setFlowDraftMode(false);
+    const project = mkNonEmptyProject();
+    const e1 = await addEdge(project, SCREEN_ID_2, SCREEN_ID, "戻る");
+    const e2 = await addEdge(project, SCREEN_ID_2, SCREEN_ID, "もう 1 本");
+    expect([e1.id, e2.id]).toEqual(["screen-two--screen-one", "screen-two--screen-one--2"]);
+    expect(saved!.entities!.screenTransitions!.map((t) => t.id)).toEqual([EDGE_ID, "screen-two--screen-one", "screen-two--screen-one--2"]);
+    expect(saved!.meta.updatedAt, "遷移を足しても、ワークスペースの更新日時は進まない").toBe(TS);
   });
 });

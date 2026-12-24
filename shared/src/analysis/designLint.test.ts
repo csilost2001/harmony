@@ -449,3 +449,25 @@ describe("式の仕様 §5 (書けない書き方) の点検 (HM-335・#1619)", 
   });
 });
 
+
+describe("画面の遷移の ID の重複 (#1827)", () => {
+  const screens = [{ id: "cart", name: "カート" }, { id: "dashboard", name: "ダッシュボード" }] as DesignDocInput["screens"];
+  it("同じ ID の遷移が 2 本あれば警告。画面の名前でどの遷移かを並べる", () => {
+    const issues = checkDesignLint({ ...base(), screens, transitions: [
+      { id: "cart--dashboard", sourceScreenId: "cart", targetScreenId: "dashboard", label: "枝 1" },
+      { id: "cart--dashboard", sourceScreenId: "cart", targetScreenId: "dashboard", label: "枝 2" },
+      { id: "dashboard--cart", sourceScreenId: "dashboard", targetScreenId: "cart" },
+    ] });
+    const dup = issues.filter((i) => i.message.includes("画面の遷移の ID"));
+    expect(dup).toHaveLength(1);
+    expect(dup[0]).toMatchObject({ severity: "warning", section: "画面フロー", ref: { kind: "screen", id: "cart" } });
+    expect(dup[0].message).toContain("「cart--dashboard」が 2 本にあります (カート → ダッシュボード、カート → ダッシュボード)");
+  });
+  it("ID が違えば (同じ組の 2 本目は --2)、知らせない", () => {
+    const issues = checkDesignLint({ ...base(), screens, transitions: [
+      { id: "cart--dashboard", sourceScreenId: "cart", targetScreenId: "dashboard" },
+      { id: "cart--dashboard--2", sourceScreenId: "cart", targetScreenId: "dashboard" },
+    ] });
+    expect(issues.filter((i) => i.message.includes("画面の遷移の ID"))).toEqual([]);
+  });
+});

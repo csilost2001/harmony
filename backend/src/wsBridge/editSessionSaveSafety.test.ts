@@ -541,6 +541,60 @@ describe("画面の側が本体を書く種類 (規約・拡張・画面フロ�
     expect(await service.save(HUMAN, id, { stage: "checkOnly" })).toEqual({ ok: true });
   });
 
+  describe("別々の遷移を同時に足して保存する (#1827: 遷移を足してもワークスペースの更新日時は進まない。判定はその値に頼らない)", () => {
+    const screens = [
+      { id: "s1", no: 1, name: "画面1", kind: "list", path: "/s1", hasDesign: false },
+      { id: "s2", no: 2, name: "画面2", kind: "form", path: "/s2", hasDesign: false },
+    ];
+    const node = (s: typeof screens[number]) => ({ ...s, position: { x: 0, y: 0 }, size: { width: 1, height: 1 } });
+    const edge = (source: string, target: string) => ({ id: `${source}--${target}`, source, target, label: "", trigger: "click" });
+    const withEdges = (edges: unknown[]) => flowPayload({ screens: screens.map(node), edges });
+    const meta = { id: "t", uuid: "b8894d2c-d0b5-4a14-8068-64b66011c29e", name: "テスト", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
+    /** 画面フローの保存が書く harmony.json (persistFlowProject と同じく、遷移の一覧を、画面の持つ一覧で書き戻す。更新日時は今にして送る) */
+    const persistFlow = async (edges: Array<{ id: string; source: string; target: string }>) => {
+      const { readProject, writeProject } = await import("../projectStorage.js");
+      const cur = await readProject(tmpDir) as Record<string, unknown> & { entities: Record<string, unknown> };
+      await writeProject({ ...cur, meta: { ...(cur.meta as object), updatedAt: new Date().toISOString() }, entities: { ...cur.entities, screenTransitions: edges.map((e) => ({ id: e.id, sourceScreenId: e.source, targetScreenId: e.target, trigger: "click" })) } }, tmpDir);
+    };
+    const harmonyAt = async () => JSON.parse(await fs.readFile(path.join(tmpDir, "harmony.json"), "utf-8")).meta.updatedAt;
+    beforeEach(async () => {
+      await writeHarmony((h) => { (h as Record<string, unknown>).meta = meta; h.entities.screens = screens; h.entities.screenTransitions = []; });
+    });
+
+    it("人と AI: 人の編集中に AI が別の遷移を足す → 人の保存は、確かめ (checkOnly) で上書きの確認になる (黙って AI の遷移を消さない)", async () => {
+      const id = idOf(service.create(HUMAN, "flow", "singleton", HUMAN));
+      await service.rebase(HUMAN, id);
+      service.update(HUMAN, id, withEdges([edge("s1", "s2")]));
+      const { addEdgeToFiles } = await import("../screenFlowFiles.js");
+      const r = await addEdgeToFiles(tmpDir, { source: "s2", target: "s1", label: "AI" }); // designer__add_edge (ブラウザ無し)
+      expect(r.edgeId).toBe("s2--s1");
+      expect(await harmonyAt(), "AI が遷移を足しても、ワークスペースの更新日時は進まない").toBe(meta.updatedAt);
+      expect(await service.save(HUMAN, id, { stage: "checkOnly" })).toMatchObject({ ok: false, conflict: { other: { kind: "external" } } });
+      // AI の遷移を取り込んで (読み直して) 足せば、確認にならない
+      await service.rebase(HUMAN, id);
+      service.update(HUMAN, id, withEdges([edge("s2", "s1"), edge("s1", "s2")]));
+      expect(await service.save(HUMAN, id, { stage: "checkOnly" })).toEqual({ ok: true });
+    });
+
+    it("人と人: 2 人が同時に別々の遷移を足す → 先に保存した人の遷移があるので、あとの人の保存は確認になる (黙って上書きしない)", async () => {
+      const a = idOf(service.create(HUMAN, "flow", "singleton", HUMAN));
+      await service.rebase(HUMAN, a);
+      const b = idOf(service.create(OTHER, "flow", "singleton", OTHER));
+      await service.rebase(OTHER, b);
+      service.update(HUMAN, a, withEdges([edge("s1", "s2")]));
+      service.update(OTHER, b, withEdges([edge("s2", "s1")]));
+      // 先の人: 確かめ → 画面が本体を書く → 記録
+      expect(await service.save(HUMAN, a, { stage: "checkOnly" })).toEqual({ ok: true });
+      await persistFlow([edge("s1", "s2")]);
+      expect(await service.save(HUMAN, a, { stage: "commit" })).toMatchObject({ ok: true });
+      expect(await harmonyAt(), "遷移を足しても、ワークスペースの更新日時は進まない").toBe(meta.updatedAt);
+      // あとの人: 先の人の遷移を消してしまうので、確認になる
+      const res = await service.save(OTHER, b, { stage: "checkOnly" });
+      expect(res).toMatchObject({ ok: false });
+      expect(JSON.parse(await fs.readFile(path.join(tmpDir, "harmony.json"), "utf-8")).entities.screenTransitions.map((t: { id: string }) => t.id)).toEqual(["s1--s2"]);
+    });
+  });
+
   it("ER 図は調べない (図の位置だけで、AI が書く道が無く、失っても置き直せる)", async () => {
     const id = idOf(service.create(HUMAN, "er-layout", "singleton", HUMAN));
     expect(await service.save(HUMAN, id, { stage: "checkOnly" })).toEqual({ ok: true });
