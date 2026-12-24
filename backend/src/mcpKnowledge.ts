@@ -323,6 +323,7 @@ export const BUILTIN_PROMPTS: Record<string, { description: string; argumentHint
       "   - 無ければ、`ref` の設計を読む (`designer__get_process_flow` / `designer__get_table` / `designer__get_screen_layout` など) → 原因を確かめる → 直す (工程は `designer__update_step` / `designer__edit_steps`、テーブルは `designer__update_table`、画面項目は編集セッション `editSession__create` → `editSession__update` → `editSession__save`)",
       "   - 保存の前に形を確かめたいときは `designer__validate_design` (保存しない検証)",
       "   - 名前や id を変えるときは、先に `designer__find_references` で使われている場所を確かめる。id の変更は `designer__rename_entity` (既定は予行)",
+      "   - 設計を消すときは、消す道具 (`designer__remove_table` / `designer__delete_design` など) を、まず引数のまま呼ぶ (既定は予行。参照元・編集中の人が返る)。参照元を直してから `apply: true` で消す。消したあとの返りの `restore` を `designer__restore_version` に渡すと戻る (版の一覧は `designer__list_versions`)",
       "5. 設計を 1 つ直すたびに、もう一度 `designer__check_design` を呼び、その指摘が消えたこと・新しい指摘が増えていないことを確かめる。増えていたら、いまの直しを見直す",
       "6. error と warning が 0 件になったら終わり (`ok: true`)。直した設計の一覧と、残したもの (下の「直さないもの」) を利用者に報告する",
       "",
