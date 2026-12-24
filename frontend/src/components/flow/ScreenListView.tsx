@@ -51,6 +51,7 @@ import { reportFailure } from "../../utils/failureToast";
 import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithTemporaryId";
 import { EmptyState } from "../common/EmptyState";
 import { LIST_TITLES } from "../common/listTitles";
+import { UnreadableMark } from "../common/UnreadableMark";
 
 const STORAGE_KEY = "list-view-mode:screen-list";
 const TAB_ID = makeTabId("screen-list", "main");
@@ -555,6 +556,7 @@ export function ScreenListView() {
         <span className="screen-table-name">
           <i className={`bi ${SCREEN_KIND_ICONS[s.kind] ?? "bi-circle"} screen-table-icon`} />
           {s.name}
+          <UnreadableMark item={s} />
         </span>
       ),
     },

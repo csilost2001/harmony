@@ -22,6 +22,8 @@ import type {
 /** UI 用 ScreenNode: v3 Screen 業務情報 + UI 座標 (ScreenFlowPositions.positions[id])。 */
 export interface ScreenNode {
   id: ScreenId;
+  /** 読むときに付く印: 設計のファイルが読めない (一覧を持たない形。#1829)。一覧に「読めないファイル」と出す */
+  unreadable?: boolean;
   /** 物理順 (1..N 連番)。詳細は docs/spec/list-common.md §3.10 */
   no: number;
   name: string;

@@ -40,6 +40,7 @@ import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithT
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
 import { LIST_TITLES } from "../common/listTitles";
+import { UnreadableMark } from "../common/UnreadableMark";
 
 const STORAGE_KEY = "list-view-mode:view-list";
 const TAB_ID = makeTabId("view-list", "main");
@@ -457,7 +458,7 @@ export function ViewListView() {
       header: "表示名",
       sortable: true,
       sortAccessor: (v) => v.name,
-      render: (v) => <span>{v.name}</span>,
+      render: (v) => <span>{v.name}<UnreadableMark item={v} /></span>,
     },
     {
       key: "physicalName",

@@ -61,6 +61,7 @@ import { EmptyState } from "../common/EmptyState";
 import { VIEW_DEFINITION_KIND_LABELS } from "@harmony/shared";
 import { isImeComposing } from "../../utils/imeKeys";
 import { LIST_TITLES } from "../common/listTitles";
+import { UnreadableMark } from "../common/UnreadableMark";
 
 const STORAGE_KEY = "list-view-mode:view-definition-list";
 const TAB_ID = makeTabId("view-definition-list", "main");
@@ -555,7 +556,7 @@ export function ViewDefinitionListView() {
       header: "表示名",
       sortable: true,
       sortAccessor: (v) => v.name,
-      render: (v) => <span>{v.name}</span>,
+      render: (v) => <span>{v.name}<UnreadableMark item={v} /></span>,
     },
     {
       key: "kind",

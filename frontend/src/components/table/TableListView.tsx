@@ -54,6 +54,7 @@ import { isImeComposing } from "../../utils/imeKeys";
 import { asciiFieldProps } from "../../utils/fieldNormalize";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { LIST_TITLES } from "../common/listTitles";
+import { UnreadableMark } from "../common/UnreadableMark";
 
 const STORAGE_KEY = "list-view-mode:table-list";
 const TAB_ID = makeTabId("table-list", "main");
@@ -599,7 +600,7 @@ export function TableListView() {
       header: "表示名",
       sortable: true,
       sortAccessor: (t) => t.name,
-      render: (t) => t.name,
+      render: (t) => <>{t.name}<UnreadableMark item={t} /></>,
     },
     {
       key: "category",

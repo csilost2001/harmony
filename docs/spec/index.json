@@ -185,6 +185,13 @@
       "category": "ops"
     },
     {
+      "file": "docs/spec/entity-lists-from-files.md",
+      "title": "設計の一覧を、各設計のファイルから作る (#1829)",
+      "description": "harmony.json に設計の一覧 (7 種類) を持たず、各設計のファイルから作る保存の形。読み方・書き方・並び (order)・番号・両方の形・移す命令と戻す命令",
+      "status": "current",
+      "category": "ops"
+    },
+    {
       "file": "docs/spec/examples-english-learning.md",
       "title": "examples/english-learning/ — 英会話学習アプリ サンプル仕様書",
       "description": "examples/english-learning/ (英会話学習アプリ) の業務スコープ・データモデル・画面構成",

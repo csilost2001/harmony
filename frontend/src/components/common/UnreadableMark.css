@@ -1,0 +1,12 @@
+.unreadable-file-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 0.8em;
+  color: var(--danger-text);
+  background: var(--danger-bg);
+  white-space: nowrap;
+}

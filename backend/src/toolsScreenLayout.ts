@@ -72,7 +72,7 @@ export const screenLayoutTools = [
       "独自部品の保存の形を移します。to: \"split\" で 1 件 1 ファイル (layout-components/<id>.json。並び順は各ファイルの order。枝を分けて別々の部品を直しても git の取り込みがぶつからない)、" +
       "to: \"single\" で 1 つのファイル (layout-components.json。前の形) に戻します。既定は予行 (書かずに、書くファイル・消すファイルを返す)。実行するには apply: true を付けます。" +
       "部品の中身と並びは変わりません。消すファイルの直前の内容は保存前の版に残ります。両方の形がある (移しかけ) ときも、これで片付けます (同じ id は新しい形の中身を残す)。" +
-      "仕様: docs/spec/layout-components.md「保存の形」",
+      "種類をまとめて移す designer__migrate_storage の only: [\"layout-components\"] と同じです。仕様: docs/spec/layout-components.md「保存の形」",
     inputSchema: {
       type: "object" as const,
       properties: {

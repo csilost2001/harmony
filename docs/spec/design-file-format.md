@@ -49,6 +49,8 @@ category: ops
 
 ## 4. 一覧 (`harmony.json`) の要約
 
+この章は前の形 (一覧を `harmony.json` に持つ形) の決まり。一覧を持たない形 (#1829) では、一覧は読むときに各設計のファイルから作り、`harmony.json` には書かない ([entity-lists-from-files.md](entity-lists-from-files.md))。要約の作り方 (どの欄をファイルから作るか) は同じ (shared の `summaryOfData`)。
+
 `harmony.json` の一覧の項目 (`entities.<種類>[]`) の要約のうち、設計のファイルから作る欄 (更新日時・列の数・アクションの数・メモの数・画面の結び付き・領域の数など。`backend/src/registrySummaries.ts` の `DERIVED_SUMMARY_FIELDS`) は、決まりを 1 つにする:
 
 **harmony.json を書くとき、ファイルから作る欄は、いつも設計のファイルのいまの値にする (渡された値は使わない)。それで前の harmony.json と同じなら書かない。**

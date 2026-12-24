@@ -201,6 +201,8 @@ export function composeFlowProject(
       },
       hasDesign: s.hasDesign ?? false,
       groupId: s.groupId,
+      // 読めない設計のファイル (一覧を持たない形。#1829): 一覧に印を出す。保存では使わない
+      ...(s.unreadable ? { unreadable: true } : {}),
       thumbnail: pos.thumbnail,
       createdAt: s.updatedAt,
       updatedAt: s.updatedAt,
