@@ -1,7 +1,7 @@
 /**
  * 固定モード (DESIGNER_DATA_DIR) の backend での、接続の URL の作業先 (#1799)。
  * サーバの守りを弱めない: 固定の作業先と違う作業先は、URL に書いても選べない (別の作業先へも落とさない)。
- * 固定の作業先と同じ道・id「lockdown」・harmony.json の id は通る。
+ * 固定の作業先と同じ道・固定の id「lockdown」は通る。harmony.json の id は断る (道で書く)。
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
@@ -41,9 +41,9 @@ afterAll(() => {
 });
 
 describe("固定モードでの ?workspace=", () => {
-  it("固定の作業先と同じ道・lockdown・harmony.json の id は通る。違う作業先は断る (固定の作業先へも落とさない)", async () => {
+  it("固定の作業先と同じ道・固定の id (lockdown) は通る。harmony.json の id・違う作業先は断る (固定の作業先へも落とさない)", async () => {
     expect(isLockdown()).toBe(true);
-    for (const v of [dirs.locked, `${dirs.locked}/`, "lockdown", "project-locked"]) {
+    for (const v of [dirs.locked, `${dirs.locked}/`, "lockdown"]) {
       const r = await resolveWorkspacePin(`/mcp?workspace=${encodeURIComponent(v)}`);
       expect(r?.pin.error, v).toBeUndefined();
       expect(r?.path, v).toBe(path.resolve(dirs.locked));
@@ -52,6 +52,10 @@ describe("固定モードでの ?workspace=", () => {
     expect(other?.pin.error).toContain("DESIGNER_DATA_DIR");
     expect(other?.path).toBeNull();
     expect((await resolveWorkspacePin("/mcp?workspace=some-id"))?.pin.error).toContain("固定の作業先");
+    const meta = await resolveWorkspacePin("/mcp?workspace=project-locked");
+    expect(meta?.path).toBeNull();
+    expect(meta?.pin.error).toContain("harmony.json の id");
+    expect(meta?.pin.error).toContain(path.resolve(dirs.locked));
   });
 
   it("断った接続は、固定の作業先にも書かない", async () => {

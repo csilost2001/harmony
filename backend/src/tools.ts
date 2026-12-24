@@ -15,7 +15,7 @@ import { flowEditTools } from "./toolsFlowEdit.js";
 import { editSessionTools } from "./toolsEditSession.js";
 import { withExpectWorkspaceArg } from "./mcpWorkspace.js";
 
-// 書く道具には、任意の引数 expectWorkspace (書く先の id か道。違えば書かずに断る) を、道具の定義から機械的に足す (#1799。mcpWorkspace.ts)
+// 書く道具には、任意の引数 expectWorkspace (書く先の絶対の道。違えば書かずに断る) を、道具の定義から機械的に足す (#1799。mcpWorkspace.ts)
 export const tools = withExpectWorkspaceArg([
   ...flowDiagramTools,
   ...screenLayoutTools,

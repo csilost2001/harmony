@@ -31,7 +31,7 @@ export class WorkspaceUnsetError extends Error {
 }
 
 /**
- * 接続の URL (`/mcp?workspace=<id か道>`) で決めた作業先を、開けなかった (#1799)。
+ * 接続の URL (`/mcp?workspace=<絶対の道>`) で決めた作業先を、開けなかった (#1799)。
  * 別の作業先 (最後に開いたもの) へは落とさない: この接続の読み書きは、すべてこの文で断る。
  */
 export class WorkspacePinError extends Error {

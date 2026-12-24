@@ -101,7 +101,7 @@ designer__workspace_open { "path": "/workspaces/app", "init": true, "dataDir": "
 ```
 
 - 道は **`harmony` コンテナの中から見える道** で書く (この構成は 2 つのコンテナで同じ道なので、dev で見える道と同じ)。worktree は、`/workspaces/app` の中 (同じマウントの中) に作る。外に作ると `harmony` コンテナから見えない
-- worktree では 2 つの `harmony.json` の id が同じになるので、id でなく道で書く (id で書くと、片方を選ばずに断る)
+- 必ず道で書く。`harmony.json` の id では書けない (worktree では 2 つの `harmony.json` の id が同じになるので、id で書くと繋がずに断り、道で書くよう案内する)
 - 開けない道 (無い・`harmony.json` が無い) を書くと、別のワークスペースへ落とさずに、道具の呼び出しを直し方つきの文で断る。URL で決めた接続では `designer__workspace_open` で別のワークスペースへ切り替えられない (url を直す)
 - 書く tool の返りには作業先 (名前と道) が出る。確かめ方と決め: [workspace-multi.md](../spec/workspace-multi.md) 5.5
 

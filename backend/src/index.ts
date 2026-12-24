@@ -127,7 +127,7 @@ wsBridge.registerBrowserHandler("client.log.flush", async (params) => {
 // なので per-request コストは無視できる。
 async function main() {
   // /mcp (通常) と /mcp-readonly (書き込みが絶対にできない入口。環境変数が full でも、プロファイルでも緩められない)。
-  // どちらも接続の URL の ?workspace=<id か道> で作業先を決められる (#1799。mcpHttp.ts)
+  // どちらも接続の URL の ?workspace=<絶対の道> で作業先を決められる (#1799。mcpHttp.ts)
   wsBridge.registerHttpHandler("/mcp", createMcpHttpHandler(false));
   wsBridge.registerHttpHandler("/mcp-readonly", createMcpHttpHandler(true));
 

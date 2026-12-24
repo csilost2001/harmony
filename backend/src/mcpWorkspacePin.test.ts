@@ -29,7 +29,7 @@ const TMP = vi.hoisted(() => {
 import { createMcpHttpHandler } from "./mcpHttp.js";
 import { createMcpServer } from "./mcpServer.js";
 import { wsBridge } from "./wsBridge.js";
-import { upsertWorkspace, readRecent } from "./recentStore.js";
+import { upsertWorkspace, readRecent, removeWorkspace } from "./recentStore.js";
 import { markLastActive } from "./workspaceInit.js";
 import { connect as wsConnect, disconnect as wsDisconnect, getGlobalDefaultPath } from "./workspaceState.js";
 import { resolveWorkspacePin, stripWorkspaceMarker, withWorkspaceInResult } from "./mcpWorkspace.js";
@@ -322,19 +322,48 @@ describe("接続の URL で作業先を決める (?workspace=)", () => {
     await x.close(); await other.close();
   });
 
-  it("id でも決められる。同じ id (harmony.json の id) が 2 つあるときは、片方を選ばずに断り、道で書くよう案内する", async () => {
+  it("最近開いた一覧の id でも決められる。harmony.json の id は、1 つしか見つからなくても断り、見つかった道を挙げて道で書くよう案内する", async () => {
     const byId = await connectHttp(q(idA));
     expect(workspaceOf(await call(byId, "designer__add_table", { physicalName: "by_recent_id", name: "id" })).path).toBe(path.resolve(wsA));
     expect(tablesIn(wsA)).toContain("by_recent_id");
-    const shared = await connectHttp(q(SHARED_ID));
     await call(await connectHttp(), "designer__workspace_open", { path: wsB });
+    const shared = await connectHttp(q(SHARED_ID));
     const why = await failure(call(shared, "designer__add_table", { physicalName: "by_shared_id", name: "x" }));
     expect(why).toContain("[code: WORKSPACE_UNAVAILABLE");
-    expect(why).toContain("2 つあります");
+    expect(why).toContain("harmony.json の id では作業先を決めません");
+    expect(why).toContain(path.resolve(wsA));
+    expect(why).toContain(path.resolve(wsB));
     expect(why).toContain("絶対の道で書いてください");
     expect(tablesIn(wsA)).not.toContain("by_shared_id");
     expect(tablesIn(wsB)).not.toContain("by_shared_id");
     await byId.close(); await shared.close();
+  });
+
+  it("いちばん多い形: 最近開いた一覧に本体 (A) だけがあり、worktree (B) は URL の道で使っているとき、harmony.json の id で書いた接続は A へ繋がらずに断られる", async () => {
+    await removeWorkspace(idB);
+    try {
+      expect((await readRecent()).workspaces.map((w) => path.resolve(w.path))).toEqual([path.resolve(wsA)]);
+      const b = await connectHttp(q(wsB)); // B は道で使う (一覧に足さない)
+      expect(workspaceOf(await call(b, "designer__add_table", { physicalName: "b_by_path", name: "B" })).path).toBe(path.resolve(wsB));
+      expect((await readRecent()).workspaces).toHaveLength(1);
+      const byMeta = await connectHttp(q(SHARED_ID));
+      const why = await failure(call(byMeta, "designer__add_table", { physicalName: "by_meta_only_a", name: "x" }));
+      expect(why).toContain("[code: WORKSPACE_UNAVAILABLE");
+      expect(why).toContain("絶対の道で書いてください");
+      expect(why).toContain(path.resolve(wsA));
+      expect(tablesIn(wsA)).not.toContain("by_meta_only_a");
+      expect(tablesIn(wsB)).not.toContain("by_meta_only_a");
+      expect((await resolveWorkspacePin(`/mcp${q(SHARED_ID)}`))!.path).toBeNull();
+      // expectWorkspace も harmony.json の id を受けない (1 つしか見つからなくても)
+      const a = await connectHttp(q(wsA));
+      const exp = await failure(call(a, "designer__add_table", { physicalName: "exp_meta", name: "x", expectWorkspace: SHARED_ID }));
+      expect(exp).toContain("[code: WORKSPACE_MISMATCH");
+      expect(exp).toContain("harmony.json の id");
+      expect(tablesIn(wsA)).not.toContain("exp_meta");
+      await b.close(); await byMeta.close(); await a.close();
+    } finally {
+      idB = (await upsertWorkspace(wsB, "販売 (worktree)")).id;
+    }
   });
 
   it("無い・ワークスペースでない・相対の道・知らない id の作業先は、別の作業先 (最後に開いたもの) へ落とさずに断る。資料も断る", async () => {
@@ -343,7 +372,7 @@ describe("接続の URL で作業先を決める (?workspace=)", () => {
       [path.join(root, "no-such"), "フォルダが見つかりません"],
       [notWorkspace, "harmony.json が無い"],
       ["design/relative", "絶対の道"],
-      ["no-such-id", "最近開いた一覧にありません"],
+      ["no-such-id", "最近開いた一覧の id"],
     ] as const) {
       const c = await connectHttp(q(value));
       const why = await failure(call(c, "designer__add_table", { physicalName: "must_not_write", name: "x" }));
@@ -392,7 +421,7 @@ describe("URL で決めない今の使い方と expectWorkspace", () => {
     await c.close();
   });
 
-  it("expectWorkspace が今の作業先と違えば、書かずに断る。合えば書く (id・道・同じ id が 2 つ)。handler には渡さない", async () => {
+  it("expectWorkspace が今の作業先と違えば、書かずに断る。合えば書く (道・最近開いた一覧の id。harmony.json の id は断る)。handler には渡さない", async () => {
     const c = await connectHttp();
     await call(c, "designer__workspace_open", { path: wsB });
     const why = await failure(call(c, "designer__add_table", { physicalName: "expect_wrong", name: "x", expectWorkspace: wsA }));
@@ -401,9 +430,10 @@ describe("URL で決めない今の使い方と expectWorkspace", () => {
     expect(tablesIn(wsA)).not.toContain("expect_wrong");
     expect(tablesIn(wsB)).not.toContain("expect_wrong");
     expect(await failure(call(c, "designer__add_table", { physicalName: "expect_wrong", name: "x", expectWorkspace: idA }))).toContain("WORKSPACE_MISMATCH");
-    // 同じ id が 2 つ: 一致とみなさず、道で書くよう案内する
+    // harmony.json の id: 一致とみなさず、道で書くよう案内する
     const amb = await failure(call(c, "designer__add_table", { physicalName: "expect_wrong", name: "x", expectWorkspace: SHARED_ID }));
     expect(amb).toContain("WORKSPACE_MISMATCH");
+    expect(amb).toContain("harmony.json の id");
     expect(amb).toContain("絶対の道で書いてください");
     expect(await failure(call(c, "designer__add_table", { physicalName: "expect_wrong", name: "x", expectWorkspace: "relative/path" }))).toContain("絶対の道");
     expect(tablesIn(wsB)).not.toContain("expect_wrong");
@@ -438,8 +468,18 @@ describe("返りの作業先の形 (content の数を変えない) と、_worksp
     const arr = withWorkspaceInResult({ content: [{ type: "text", text: "[1,2]" }] }, ws, false);
     expect(arr.content[0].text).toBe("[1,2]");
     expect((arr as { _meta?: { workspace?: unknown } })._meta?.workspace).toEqual({ name: "販売", path: "/x/design", id: "id-1" });
-    const failed = { content: [{ type: "text", text: "エラー" }], isError: true };
-    expect(withWorkspaceInResult(failed, ws, false)).toBe(failed);
+    // 断りの返り: 文だけなら末尾 ([code: …]) を崩さない。JSON のオブジェクトの content (reason・currentVersion など) があれば、その中に入れる
+    const failed = withWorkspaceInResult({ content: [{ type: "text", text: "エラー [code: CONFLICT, tool: x]" }], isError: true }, ws, false);
+    expect(failed.content).toEqual([{ type: "text", text: "エラー [code: CONFLICT, tool: x]" }]);
+    expect((failed as { _meta?: { workspace?: unknown } })._meta?.workspace).toMatchObject({ path: "/x/design" });
+    const refused = withWorkspaceInResult({ content: [{ type: "text", text: "ほかの変更があります [code: CONFLICT, tool: x]" }, { type: "text", text: JSON.stringify({ refused: true, reason: "version", currentVersion: "v2" }) }], isError: true }, ws, false);
+    expect(refused.content[0].text).toBe("ほかの変更があります [code: CONFLICT, tool: x]");
+    expect(JSON.parse(refused.content[1].text)).toEqual({ _workspace: { name: "販売", path: "/x/design", id: "id-1" }, refused: true, reason: "version", currentVersion: "v2" });
+    // 1 つ目 = 文・2 つ目 = JSON (version など) の返り: 2 つ目の JSON に入れ、1 つ目の文は変えない (どちらも読めるまま)
+    const two = withWorkspaceInResult({ content: [{ type: "text", text: "テーブル t を更新しました。" }, { type: "text", text: JSON.stringify({ version: "v3", replaced: true }) }] }, ws, true);
+    expect(two.content[0].text).toBe("テーブル t を更新しました。");
+    expect(JSON.parse(two.content[1].text)).toEqual({ _workspace: { name: "販売", path: "/x/design", id: "id-1", fromUrl: true }, version: "v3", replaced: true });
+    expect(two.content[1].text).not.toContain("\n"); // 1 行の JSON は 1 行のまま
     // 2 つの content をつなぐと JSON になる返りは、どちらも変えない (つないで読む使い方を壊さない)
     const split = withWorkspaceInResult({ content: [{ type: "text", text: "{\"a\":" }, { type: "text", text: "1}" }] }, ws, false);
     expect(split.content.map((c) => c.text).join("")).toBe("{\"a\":1}");

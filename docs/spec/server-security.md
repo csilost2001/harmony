@@ -108,12 +108,12 @@ Origin / Host の検査に加えて、**待ち受ける口そのもの**を絞�
 
 ## 接続の URL で作業先を決める (`?workspace=`、#1799)
 
-`/mcp?workspace=<id か絶対の道>` (`/mcp-readonly` も同じ) で、接続ごとに作業先のワークスペースを決められる。決め方・使い方は [workspace-multi.md](workspace-multi.md) 5.5。守りの点:
+`/mcp?workspace=<絶対の道>` (`/mcp-readonly` も同じ) で、接続ごとに作業先のワークスペースを決められる。決め方・使い方は [workspace-multi.md](workspace-multi.md) 5.5。守りの点:
 
 - **守りは弱めない**: 接続トークン (`HARMONY_AUTH_TOKEN`)・Host・Origin の検査は、今までどおり、この URL を読む前 (HTTP の受け口) で効く。トークンを `?token=` で渡すときも同じ URL に重ねられる (ログでは隠す)
 - **開けるフォルダは `workspace_open` と同じ**: `harmony.json` のある、準備のできたフォルダだけ (旧形式の項目だけが原因で直せるものは通す)。相対の道は断る。最近開いた一覧に足さず、最後に開いた作業先も変えない (共有の状態を変えない)。そのため、作業先の切り替えを使わせない `/mcp-readonly` でも使える
 - **固定モード (`DESIGNER_DATA_DIR`) では、固定の作業先と同じものだけ**: 違う作業先は URL に書いても選べない
-- **開けないときは、別の作業先へ落とさずに断る**: 接続は受け、道具と設計の資料 (`harmony://project/…`) の呼び出しを、理由と直し方の文で断る (code `WORKSPACE_UNAVAILABLE`)。同じ id (`harmony.json` の `meta.id`) の作業先が 2 つ以上あるときも、片方を選ばずに断る (道で書く)
+- **開けないときは、別の作業先へ落とさずに断る**: 接続は受け、道具と設計の資料 (`harmony://project/…`) の呼び出しを、理由と直し方の文で断る (code `WORKSPACE_UNAVAILABLE`)。`harmony.json` の `meta.id` で書かれたときも、繋がずに断る (worktree では同じになるため。見つかった道を挙げて、道で書くよう案内する)
 - URL で決めた接続の `workspace_open` (違う作業先・`init: true`) / `workspace_close` は断る (code `WORKSPACE_PINNED`)。ほかの接続の作業先は変えない
 - 書く道具は、任意の引数 `expectWorkspace` を受け、今の作業先と違えば書かずに断る (code `WORKSPACE_MISMATCH`)。書く道具の返りには作業先 (名前と道) が必ず出る
 - 試験: `backend/src/mcpWorkspacePin.test.ts`・`mcpWorkspacePin.lockdown.test.ts`
