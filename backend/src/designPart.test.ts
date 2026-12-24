@@ -12,11 +12,12 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "./mcpServer.js";
 import { connect as wsConnect, disconnect as wsDisconnect, setActivePath } from "./workspaceState.js";
-import { clearVersionSnapshots } from "./writeExpectations.js";
+import { clearVersionSnapshots, versionSnapshotStats } from "./writeExpectations.js";
 import { writeTable } from "./projectStorage.js";
 import { isReadOnlyTool } from "./security/mcpAccess.js";
 import { WRITE_TOOL_CLASSES } from "./mcpReplaceTools.js";
 import { PART_KINDS } from "./handlers/designPart.js";
+import { applyOp } from "./designPointer.js";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const WS = path.join(os.tmpdir(), `design-part-ws-${process.pid}-${Date.now()}`);
@@ -113,7 +114,7 @@ describe("一部だけ直す: 予行・保存・全部か何もしないか", ()
     expect(r.applied).toBe(false);
     expect(r.changed).toEqual([expect.objectContaining({ op: "insert", at: "/columns/3" })]);
     expect(r.addedSchemaErrors).toEqual([]);
-    expect(String(r.note)).toContain("baseVersion");
+    expect(r.applyWith).toMatchObject({ kind: "table", id: "cart", apply: true, baseVersion: r.version, ops: [expect.objectContaining({ op: "insert", path: "/columns/[id=col-status]" })] });
     expect(await fs.readFile(path.join(DATA, tableFile), "utf-8")).toBe(before);
     expect(JSON.stringify(r)).not.toContain("col-customer-id"); // 全体を返さない
   });
@@ -168,7 +169,7 @@ describe("版の確かめ: ほかの変更と両方を残す・直す場所が�
     const { version } = ok(await part(clientA, { kind: "table", id: "cart", path: "/columns", outline: true }));
     ok(await patch(clientB, { kind: "table", id: "cart", apply: true, baseVersion: version, ops: [{ op: "replace", path: "/columns/[id=col-id]/name", value: "カート ID (B)" }] }));
     const r = ok(await patch(clientA, { kind: "table", id: "cart", apply: true, baseVersion: version, ops: [{ op: "replace", path: "/columns/[id=col-status]/name", value: "状態 (A)" }] }));
-    expect(r.mergedWithOtherChanges).toBe(true);
+    expect(r.merged).toBe(true);
     const saved = await readJson(tableFile);
     expect(saved.columns.find((c: { id: string }) => c.id === "col-id").name).toBe("カート ID (B)");
     expect(saved.columns.find((c: { id: string }) => c.id === "col-status").name).toBe("状態 (A)");
@@ -190,7 +191,7 @@ describe("版の確かめ: ほかの変更と両方を残す・直す場所が�
     human.description = "人が直した説明";
     await writeTable("cart", human, WS);
     const r = ok(await patch(clientA, { kind: "table", id: "cart", apply: true, baseVersion: version, ops: [{ op: "replace", path: "/columns/[id=col-created-at]/name", value: "作成日時 (A)" }] }));
-    expect(r.mergedWithOtherChanges).toBe(true);
+    expect(r.merged).toBe(true);
     const saved = await readJson(tableFile);
     expect(saved.description).toBe("人が直した説明");
     expect(saved.columns.find((c: { id: string }) => c.id === "col-created-at").name).toBe("作成日時 (A)");
@@ -202,6 +203,60 @@ describe("版の確かめ: ほかの変更と両方を残す・直す場所が�
     clearVersionSnapshots();
     const r = await patch(clientA, { kind: "table", id: "cart", apply: true, baseVersion: version, ops: [{ op: "replace", path: "/columns/[id=col-id]/name", value: "x" }] });
     expect(JSON.parse(r.content[1].text)).toMatchObject({ refused: true, reason: "version-unknown" });
+  });
+});
+
+describe("予行の返りを、そのまま保存に渡す (#2212 の条件)", () => {
+  it("予行の applyWith をそのまま渡すと保存できる。予行のあとに別の所が変わっても、両方が残る", async () => {
+    const pre = ok(await patch(clientA, { kind: "table", id: "cart", ops: [{ op: "replace", path: "/columns/[id=col-updated-at]/name", value: "更新日時 (A)" }] }));
+    const applyWith = pre.applyWith as Record<string, unknown>;
+    expect(applyWith.baseVersion).toBe(pre.version);
+    ok(await patch(clientB, { kind: "table", id: "cart", apply: true, baseVersion: pre.version, ops: [{ op: "replace", path: "/comment", value: "B が予行のあとに直した" }] }));
+    const r = ok(await patch(clientA, applyWith));
+    expect(r).toMatchObject({ applied: true, merged: true });
+    expect(r.changedSinceRead).toEqual(expect.arrayContaining([{ at: "/comment", change: "changed" }]));
+    const saved = await readJson(tableFile);
+    expect(saved.comment).toBe("B が予行のあとに直した");
+    expect(saved.columns.find((c: { id: string }) => c.id === "col-updated-at").name).toBe("更新日時 (A)");
+  });
+  it("予行のあとに、直す場所が変わったら、applyWith でも断る", async () => {
+    const pre = ok(await patch(clientA, { kind: "table", id: "cart", ops: [{ op: "replace", path: "/columns/[id=col-updated-at]/name", value: "更新日時 (A2)" }] }));
+    ok(await patch(clientB, { kind: "table", id: "cart", apply: true, baseVersion: pre.version, ops: [{ op: "replace", path: "/columns/[id=col-updated-at]/name", value: "更新日時 (B2)" }] }));
+    const r = await patch(clientA, pre.applyWith as Record<string, unknown>);
+    expect(JSON.parse(r.content[1].text)).toMatchObject({ refused: true, reason: "conflict", written: false });
+    expect((await readJson(tableFile)).columns.find((c: { id: string }) => c.id === "col-updated-at").name).toBe("更新日時 (B2)");
+  });
+});
+
+describe("両方を残した結果で増えた問題を返す (#2213 の条件)", () => {
+  it("ほかの人が消した列を、こちらの変更 (インデックス) が指すと、参照切れを返す", async () => {
+    const { version } = ok(await part(clientA, { kind: "table", id: "cart", path: "/indexes", outline: true }));
+    ok(await patch(clientB, { kind: "table", id: "cart", apply: true, baseVersion: version, ops: [{ op: "remove", path: "/columns/[id=col-note]" }] }));
+    const r = ok(await patch(clientA, { kind: "table", id: "cart", apply: true, baseVersion: version, ops: [
+      { op: "insert", path: "/indexes/-", value: { id: "idx-note", physicalName: "idx_carts_note", columns: [{ columnId: "col-note", order: "asc" }], unique: false, method: "btree" } },
+    ] }));
+    expect(r.merged).toBe(true);
+    expect(r.changedSinceRead).toEqual(expect.arrayContaining([{ at: "/columns/[id=col-note]", change: "removed" }]));
+    expect(JSON.stringify(r.addedCheckIssues), JSON.stringify(r)).toContain("col-note");
+  });
+});
+
+describe("覚える版 (#2213 の条件)", () => {
+  it("設計ごとに分けて覚え、版の数と大きさに上限がある。覚えていなくても、版が同じなら書ける", async () => {
+    clearVersionSnapshots();
+    const t1 = ok(await part(clientA, { kind: "table", id: "cart", path: "/id" }));
+    ok(await part(clientA, { kind: "layoutComponent", id: "master-search-panel", path: "/id" }));
+    ok(await part(clientA, { kind: "techStack", path: "/database" }));
+    const st = versionSnapshotStats();
+    expect(st.designs).toBe(3);
+    expect(st.bytes).toBeGreaterThan(0);
+    clearVersionSnapshots();
+    const r = ok(await patch(clientA, { kind: "table", id: "cart", apply: true, baseVersion: t1.version, ops: [{ op: "replace", path: "/comment", value: "覚えていない版でも、同じ版なら書ける" }] }));
+    expect(r.applied).toBe(true);
+    // 1 件あたりの版の数の上限 (古い版から忘れる)
+    let v = r.version as string;
+    for (let i = 0; i < 10; i++) v = ok(await patch(clientA, { kind: "table", id: "cart", apply: true, baseVersion: v, ops: [{ op: "replace", path: "/comment", value: `書き直し ${i}` }] })).version as string;
+    expect(versionSnapshotStats().versions).toBeLessThanOrEqual(8);
   });
 });
 
@@ -280,6 +335,40 @@ describe("手引き (mcp-design-access.md「種類ごとの例」) の例は、�
       const r = ok(await patch(clientA, ex));
       expect(r.applied).toBe(false);
       expect(r.addedSchemaErrors).toEqual([]);
+    });
+  }
+});
+
+describe("触っていない欄の並び・知らない欄・配列の並びが変わらない (#2214 の条件。同梱サンプルの全種類)", () => {
+  /** 書くたびに変わる欄 (作成日時は変わらない) */
+  const VOLATILE = (d: unknown): unknown => {
+    const c = structuredClone(d) as Record<string, unknown>;
+    delete c.updatedAt;
+    if (c.meta && typeof c.meta === "object") delete (c.meta as Record<string, unknown>).updatedAt;
+    return c;
+  };
+  /** 設計 1 件の中身 (原本のファイル・その一部) を取り出す */
+  const docOf = (kind: string, file: unknown): Record<string, unknown> => {
+    const f = file as Record<string, unknown>;
+    if (kind === "techStack") return f.techStack as Record<string, unknown>;
+    if (kind === "layoutComponent") return (f.components as Array<Record<string, unknown>>).find((c) => c.id === "master-search-panel")!;
+    return f;
+  };
+  for (const c of PER_KIND) {
+    it(`${c.kind}`, async () => {
+      // 知らない欄を、設計の中に足しておく (中の並びも、わざと並べ替えていない順)
+      const file = await readJson(c.file);
+      const doc = docOf(c.kind, file);
+      doc["x-unknown-field"] = { keep: [3, 1, 2], z: 1, a: 2 };
+      await fs.writeFile(path.join(DATA, c.file), JSON.stringify(file, null, 2));
+      const expected = structuredClone(docOf(c.kind, await readJson(c.file)));
+      const op = { ...c.op, value: `並び確認 ${c.kind}` } as Record<string, unknown>;
+      if (typeof c.expected === "number") op.value = 99;
+      applyOp(expected, op as never);
+      const read = ok(await part(clientA, { kind: c.kind, ...c.args, path: "", outline: true }));
+      ok(await patch(clientA, { kind: c.kind, ...c.args, ops: [op], apply: true, baseVersion: read.version }));
+      const after = docOf(c.kind, await readJson(c.file));
+      expect(JSON.stringify(VOLATILE(after))).toBe(JSON.stringify(VOLATILE(expected)));
     });
   }
 });

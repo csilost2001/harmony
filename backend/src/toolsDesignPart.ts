@@ -33,8 +33,8 @@ export const designPartTools = [
     name: "designer__patch_design",
     description:
       "設計の一部だけを直す (全体を送り直さない)。ops は操作の並び: insert (入れる)・replace (替える)・remove (消す)・move (動かす。from から path へ)。1 回の ops は、全部できるか全部しないか。" +
-      "既定は予行 (apply: true で保存)。返りは、変わった所 (changed) と、この変更で増えたスキーマ違反 (addedSchemaErrors)・id の重なりだけで、全体は返さない。" +
-      "保存には baseVersion (designer__get_design_part などの返りの version) が要る。いまの版と違っても、直す場所がその間に変わっていなければ、いまの中身に当てる (ほかの変更と両方が残る)。直す場所が変わっていれば、書かずに断る。" +
+      "既定は予行 (apply: true で保存)。予行の返りの applyWith は、そのまま保存に渡せる引数。返りは、変わった所 (changed) と、この変更で増えたスキーマ違反 (addedSchemaErrors)・要確認 (addedCheckIssues。参照切れなど)・id の重なりだけで、全体は返さない。" +
+      "保存には baseVersion (designer__get_design_part などの返りの version) が要る。いまの版と違っても、直す場所と、場所を指す手がかり (指した ID の要素・その並び・親) がその間に変わっていなければ、いまの中身に当てる (ほかの変更と両方が残る。返りに merged: true と、読んだあとに変わっていた場所 changedSinceRead)。変わっていれば、書かずに断る。配列の中を番号だけで指した操作は、版が違えば必ず断る。" +
       "ID (設計の id・画面項目や列の id・uuid) を変える操作は断る (改名は designer__rename_entity・designer__rename_screen_item。参照もまとめて直る)。" +
       "対象: 画面 (items・layout・refreshIntervalSeconds・stream)・テーブル・処理フロー・業務フロー・帳票・ビュー・ビュー定義・シーケンス・ページレイアウト・汎用定義・技術スタック・独自部品。" +
       `${PATH_HELP}。insert / move の先を番号か [id=…] で指したときは、その前に入る (後ろは where: "after")。` +

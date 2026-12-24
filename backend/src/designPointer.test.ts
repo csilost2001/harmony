@@ -1,6 +1,6 @@
 /** 設計の一部を指す場所と操作 (#1800)。ファイルを使わない純粋な関数の試験 */
 import { describe, expect, it } from "vitest";
-import { applyOp, conflictOf, DesignPathError, outlineOf, parsePath, pointerOf, readOps, resolvePath, valueAt, type PatchOp } from "./designPointer.js";
+import { applyOp, changedPlaces, conflictOf, DesignPathError, outlineOf, parsePath, pointerOf, readOps, resolvePath, valueAt, type PatchOp } from "./designPointer.js";
 
 const table = () => ({
   id: "cart", name: "カート",
@@ -114,11 +114,58 @@ describe("読んだ版といまの中身が違うときの確かめ (直す場�
     removed.columns.splice(1, 1);
     expect(conflictOf(base, removed, [{ op: "remove", path: "/columns/[id=col-status]" }])).toMatch(/いまの中身では/);
   });
-  it("番号で指して入れる先は、配列が変わっていたら断る (番号の意味が変わるため)。最後 (-) は断らない", () => {
+  it("配列の中を番号だけで指した操作は、版が違えば必ず断る (中身が同じでも)。最後 (-) は断らない", () => {
     const current = table();
-    current.columns.unshift({ id: "col-first", physicalName: "f", name: "先頭" });
-    expect(conflictOf(base, current, [{ op: "insert", path: "/columns/1", value: { id: "z" } }])).toMatch(/ops\[0\]/);
+    current.name = "カート (別の所の変更)";
+    expect(conflictOf(base, current, [{ op: "insert", path: "/columns/1", value: { id: "z" } }])).toMatch(/番号で指して/);
+    expect(conflictOf(base, current, [{ op: "replace", path: "/columns/1/name", value: "z" }])).toMatch(/番号で指して/);
+    expect(conflictOf(base, current, [{ op: "move", from: "/columns/[id=col-id]", path: "/columns/0" }])).toMatch(/番号で指して/);
     expect(conflictOf(base, current, [{ op: "insert", path: "/columns/-", value: { id: "z" } }])).toBeNull();
-    expect(conflictOf(base, current, [{ op: "replace", path: "/columns/1/name", value: "z" }])).toMatch(/変えられています/);
+    expect(conflictOf(base, current, [{ op: "insert", path: "/columns/[id=col-total]", where: "after", value: { id: "z" } }])).toBeNull();
+  });
+  it("指した ID の要素がある並び・親が、消えた・動いた・2 つになったときは断る", () => {
+    const b = tree();
+    // 別の親へ動いた (入れ子のどこでも探す書き方でも、親が変われば断る)
+    const moved = tree();
+    moved.layout.nodes[1].children.push(moved.layout.nodes[0].children.splice(1, 1)[0]);
+    expect(conflictOf(b, moved, [{ op: "replace", path: "/layout/nodes/**[id=save]/type", value: "link" }])).toMatch(/並び・親が、読んだあとに動いています/);
+    // 入れる先の手がかり (ID で指した 1 つ) が消えた
+    const gone = tree();
+    gone.layout.nodes[0].children.splice(1, 1);
+    expect(conflictOf(b, gone, [{ op: "insert", path: "/layout/nodes/**[id=save]", value: { id: "x" } }])).toMatch(/解けません/);
+    // 2 つになった
+    const twice = tree();
+    twice.layout.nodes[1].children.push({ id: "save", type: "button" });
+    expect(conflictOf(b, twice, [{ op: "insert", path: "/layout/nodes/**[id=save]", where: "after", value: { id: "x" } }])).toMatch(/2 個あります/);
+    // 同じ親の中で、ほかの部品が足されて番号がずれただけなら、当ててよい
+    const shifted = tree();
+    shifted.layout.nodes[0].children.unshift({ id: "title", type: "heading" });
+    expect(conflictOf(b, shifted, [{ op: "replace", path: "/layout/nodes/**[id=save]/type", value: "link" }])).toBeNull();
+    // 入れる先の手がかりの中身が変わっただけなら、当ててよい
+    const edited = tree();
+    (edited.layout.nodes[0].children[1] as Record<string, unknown>).label = "保存する";
+    expect(conflictOf(b, edited, [{ op: "insert", path: "/layout/nodes/**[id=save]", where: "after", value: { id: "x" } }])).toBeNull();
+  });
+});
+
+describe("読んだあとに変わっていた場所", () => {
+  it("id を持つ物の配列は、id で突き合わせて [id=…] で書く", () => {
+    const b = table();
+    const c = table();
+    c.columns[1].name = "ステータス";
+    c.columns.splice(0, 1);
+    c.columns.push({ id: "col-new", physicalName: "n", name: "新" });
+    (c as Record<string, unknown>).comment = "備考";
+    const { places, more } = changedPlaces(b, c);
+    expect(places).toEqual(expect.arrayContaining([
+      { at: "/columns/[id=col-status]/name", change: "changed" },
+      { at: "/columns/[id=col-id]", change: "removed" },
+      { at: "/columns/[id=col-new]", change: "added" },
+      { at: "/comment", change: "added" },
+    ]));
+    expect(more).toBe(0);
+    const r = table();
+    r.columns.reverse();
+    expect(changedPlaces(b, r).places).toEqual([{ at: "/columns", change: "reordered" }]);
   });
 });

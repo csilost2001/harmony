@@ -25,8 +25,10 @@ import { validateDocSchema, validateEntitySchema, validateGenericDefinitionSchem
 import { writeIssues } from "../mcpReplaceGuard.js";
 import { codeTag } from "../mcpGuard.js";
 import { GENERIC_DEFINITION_KINDS } from "../designSearch.js";
+import { loadDesignInputFromRoot, withEntityReplaced } from "../designInput.js";
+import { buildDesignDocument } from "@harmony/shared";
 import {
-  applyOp, compactValue, conflictOf, DesignPathError, deepEqual, outlineOf, pointerOf, readOps, resolvePath, valueAt,
+  addedLocalRefBreaks, applyOp, changedPlaces, compactValue, conflictOf, DesignPathError, deepEqual, outlineOf, pointerOf, readOps, resolvePath, valueAt,
   type OpResult, type PatchOp, type Token,
 } from "../designPointer.js";
 import { handleLayoutTool, componentPick, layoutNodeIdGroups } from "./layout.js";
@@ -290,6 +292,37 @@ const firstText = (res: ToolResult): string => {
   return typeof t === "string" ? t : "";
 };
 
+/** 中の道具の長い文を、そのまま返さない */
+const clip = (text: string, max = 1500): string => (text.length > max ? `${text.slice(0, max)}… (ほか ${text.length - max} 文字を省きました)` : text);
+
+/**
+ * この変更で増えた要確認 (参照切れ・同じ名前の重なりなど。設計の点検 designer__check_design と同じ点検)。
+ * 直す前 (いまの中身) と後の中身で、その設計 1 件だけを差し替えて点検し、後にだけある指摘を返す。点検の入力に載らない種類は空
+ */
+async function addedCheckIssues(root: string, t: Target, before: unknown, after: unknown, base: unknown, limit = 20): Promise<Array<{ severity: string; message: string; detail?: string }>> {
+  // 設計の中の参照切れ (インデックスが指す列・部品が指す項目など。ほかの人が消したものを、こちらの変更が指すとき)
+  const local = addedLocalRefBreaks(base ?? before, before, after, limit).map((r) => ({
+    severity: "warning", message: `${r.at} の ${r.key}「${r.value}」が指すものが、この設計の中にありません (読んだあとに消された・この変更で消した)`,
+  }));
+  if (t.id === undefined) return local;
+  try {
+    const { input } = await loadDesignInputFromRoot(root);
+    const bi = withEntityReplaced(input, t.kind, t.id, before, t.definitionKind);
+    const ai = withEntityReplaced(input, t.kind, t.id, after, t.definitionKind);
+    if (!bi || !ai) return local;
+    const key = (i: { severity: string; message: string; detail?: string }) => `${i.severity}|${i.message}|${i.detail ?? ""}`;
+    const known = new Set(buildDesignDocument(bi).issues.map(key));
+    const out: Array<{ severity: string; message: string; detail?: string }> = [...local];
+    for (const i of buildDesignDocument(ai).issues) {
+      if (i.severity === "info" || known.has(key(i))) continue;
+      known.add(key(i));
+      out.push({ severity: i.severity, message: i.message, ...(i.detail && i.detail !== i.message ? { detail: i.detail } : {}) });
+      if (out.length >= limit) break;
+    }
+    return out.slice(0, limit);
+  } catch { return local; } // 点検が落ちても、直す道具は止めない (点検は designer__check_design で)
+}
+
 // ── 道具 ─────────────────────────────────────────
 
 const PART_TOOLS = new Set([READ_TOOL, PATCH_TOOL]);
@@ -328,13 +361,19 @@ export const handleDesignPartTool: ToolHandler = async (name, args, root, sessio
 
   for (let attempt = 0; ; attempt++) {
     const cur = await readTarget(t);
-    let merged = false;
+    let mergedInfo: Record<string, unknown> = {};
+    let baseDoc: unknown = null;
     if (!overwrite && baseVersion !== undefined && baseVersion !== cur.version) {
-      const base = snapshotOfVersion(t.file, baseVersion);
+      const base = snapshotOfVersion(t.file, baseVersion, t.pick);
       if (base === undefined) return refusal("version-unknown", t, cur.version, baseVersion);
       const why = conflictOf(base, cur.doc, ops);
       if (why) return refusal("conflict", t, cur.version, baseVersion, why);
-      merged = true;
+      baseDoc = base;
+      const diff = changedPlaces(base, cur.doc);
+      mergedInfo = {
+        merged: true, baseVersion, changedSinceRead: diff.places, ...(diff.more ? { changedSinceReadMore: diff.more } : {}),
+        mergedNote: "読んだあとに、ほかの人・AI が別の場所を変えていました (changedSinceRead)。直す場所と、場所を指す手がかりは変わっていなかったので、いまの中身に当てました (両方の変更が残ります)。両方を合わせた結果で増えた問題は addedSchemaErrors・addedCheckIssues・addedDuplicateIds に出ます",
+      };
     }
     if (apply && !overwrite && baseVersion === undefined) return refusal("version-required", t, cur.version);
 
@@ -343,18 +382,19 @@ export const handleDesignPartTool: ToolHandler = async (name, args, root, sessio
     try { ({ next, changes } = applyAll(spec, t, cur.doc, ops)); }
     catch (e) { if (e instanceof DesignPathError) throw bad(e.message); throw e; }
     const summary = changes.map((c) => ({ ...c, ...(c.before !== undefined ? { before: compactValue(c.before) } : {}), ...(c.after !== undefined ? { after: compactValue(c.after) } : {}) }));
-    const mergedNote = merged ? { mergedWithOtherChanges: true, mergedNote: "読んだあとに、ほかの人・AI が別の場所を変えていました。直す場所は変わっていなかったので、いまの中身に当てました (両方の変更が残ります)" } : {};
+    const mergedNote = mergedInfo;
 
     if (deepEqual(next, cur.doc)) {
       return json({ applied: false, ...ident, version: cur.version, changed: summary, ...mergedNote, note: "当てても中身は変わりません (何も書いていません)" });
     }
     if (!apply) {
       const issues = await writeIssues(cur.doc, next, spec.validate, spec.extraIds);
+      const checks = await addedCheckIssues(root, t, cur.doc, next, baseDoc);
+      // 保存するときに、そのまま渡せる形: 同じ操作と、この予行で確かめた版 (このあとにほかの変更が入っても、保存のときに同じ決まりで確かめる)
+      const applyWith = { ...ident, ops, baseVersion: cur.version, apply: true };
       return json({
-        applied: false, ...ident, version: cur.version, changed: summary, ...issues, ...mergedNote,
-        note: baseVersion === undefined && !overwrite
-          ? `予行です (何も書いていません)。保存するには apply: true と baseVersion: "${cur.version}" (この返りの version) を付けて呼びます`
-          : "予行です (何も書いていません)。保存するには apply: true を付けて、同じ引数で呼びます",
+        applied: false, ...ident, version: cur.version, changed: summary, ...issues, addedCheckIssues: checks, ...mergedNote, applyWith,
+        note: "予行です (何も書いていません)。保存するには applyWith をそのまま designer__patch_design に渡します (予行のあとにほかの変更が入ったときは、直す場所が変わっていなければ両方を残し、変わっていれば断ります)",
       });
     }
     if (!isRecord(next)) throw bad(`${t.label} の全体が物 (オブジェクト) ではなくなるので、書けません。何も書いていません`);
@@ -362,7 +402,7 @@ export const handleDesignPartTool: ToolHandler = async (name, args, root, sessio
     let res: ToolResult;
     try { res = await writeThrough(t, spec, cur.doc, next, cur.version, root, sessionId); }
     catch (e) {
-      if (e instanceof McpError) throw bad(`${e.message.replace(/^MCP error -?\d+: /, "")} (一部だけ直した全体を、中で ${spec.writeTool} で保存しようとして断られました。何も書いていません)`);
+      if (e instanceof McpError) throw bad(`${clip(e.message.replace(/^MCP error -?\d+: /, ""))} (一部だけ直した全体を、中で ${spec.writeTool} で保存しようとして断られました。何も書いていません)`);
       throw e;
     }
     const f = fieldsOf(res);
@@ -372,14 +412,15 @@ export const handleDesignPartTool: ToolHandler = async (name, args, root, sessio
         if (attempt + 1 < RETRIES) continue;
         return refusal("changed-while-writing", t, typeof f.currentVersion === "string" ? f.currentVersion : cur.version, baseVersion);
       }
-      return { isError: true, content: [{ type: "text" as const, text: `${firstText(res)} (一部だけ直した全体を、中で ${spec.writeTool} で保存しようとして断られました。何も書いていません)` }] };
+      return { isError: true, content: [{ type: "text" as const, text: `${clip(firstText(res))} (一部だけ直した全体を、中で ${spec.writeTool} で保存しようとして断られました。何も書いていません)` }] };
     }
+    // 中の置き換えの道具の返りの中身 (点検の指摘の一覧など) は、そのまま返さない。版・増えた問題・件数だけを取り出す
     return json({
       applied: true, ...ident, version: f.version ?? null, changed: summary,
-      addedSchemaErrors: f.addedSchemaErrors ?? [], addedDuplicateIds: f.addedDuplicateIds ?? [],
+      addedSchemaErrors: f.addedSchemaErrors ?? [], addedDuplicateIds: f.addedDuplicateIds ?? [], addedCheckIssues: await addedCheckIssues(root, t, cur.doc, next, baseDoc),
       ...(isRecord(f.counts) ? { counts: f.counts } : {}),
       ...(typeof f.editing === "string" ? { editing: f.editing } : {}),
-      ...(Array.isArray(f.warnings) && f.warnings.length ? { warnings: f.warnings } : {}),
+      ...(Array.isArray(f.warnings) && f.warnings.length ? { warnings: f.warnings.slice(0, 10).map((w) => (typeof w === "string" ? clip(w, 300) : compactValue(w, 300))) } : {}),
       ...mergedNote,
       note: "保存しました。続けて直すときは、この version を baseVersion に渡します。設計の確認は designer__check_design で",
     });

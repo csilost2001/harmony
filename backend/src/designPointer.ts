@@ -109,6 +109,10 @@ function deepFind(node: unknown, key: string, value: string, base: Token[], out:
 export interface Resolved {
   /** 欄の名前と番号の並び */
   tokens: Token[];
+  /** tokens の 1 つずつを、どう指したか (欄の名前・[欄=値]・番号 #n)。読んだ版といまの中身で、指した手がかりの並び・親が同じかを比べる */
+  labels: string[];
+  /** 配列の中を番号だけで指した (版が違うと、番号の意味が変わりうる) */
+  numIndexed: boolean;
   /** その場所に、いま値があるか (入れる先の「新しい欄」「配列の最後」は false) */
   exists: boolean;
   /** 最後の区切りの書き方 (入れる先を、番号・ID・最後のどれで指したか) */
@@ -120,9 +124,11 @@ export interface Resolved {
  */
 export function resolvePath(doc: unknown, path: unknown, mode: "existing" | "insert" = "existing"): Resolved {
   const segs = parsePath(path);
-  if (segs.length === 0) return { tokens: [], exists: true, lastKind: "root" };
+  if (segs.length === 0) return { tokens: [], labels: [], numIndexed: false, exists: true, lastKind: "root" };
   let cur: unknown = doc;
   const tokens: Token[] = [];
+  const labels: string[] = [];
+  let numIndexed = false;
   const here = () => (tokens.length ? pointerOf(tokens) : "全体");
   for (let k = 0; k < segs.length; k++) {
     const seg = segs[k];
@@ -133,6 +139,14 @@ export function resolvePath(doc: unknown, path: unknown, mode: "existing" | "ins
         deepFind(cur, seg.key, seg.value, [], found);
         if (found.length === 0) throw new DesignPathError(`${here()} の下に、${seg.key} が「${seg.value}」のものがありません。何も変えていません`, "NOT_FOUND");
         if (found.length > 1) throw new DesignPathError(`${here()} の下に、${seg.key} が「${seg.value}」のものが ${found.length >= 50 ? "50 以上" : found.length} 個あります (${listSome(found.map((f) => pointerOf([...tokens, ...f])), 5)})。1 つに決まる場所で指してください。何も変えていません`, "AMBIGUOUS");
+        // 入れ子の途中は、id があれば id、無ければ番号で表す (読んだあとに、別の親へ動いたかを比べる)
+        let at: unknown = cur;
+        found[0].forEach((tk, j) => {
+          const isEnd = j === found[0].length - 1;
+          const el = Array.isArray(at) ? at[tk as number] : isRecord(at) ? at[tk as string] : undefined;
+          labels.push(isEnd ? `[${seg.key}=${seg.value}]` : Array.isArray(at) ? (isRecord(el) && typeof el.id === "string" ? `[id=${el.id}]` : `#${String(tk)}`) : String(tk));
+          at = el;
+        });
         tokens.push(...found[0]);
         cur = valueAt(doc, tokens);
         continue;
@@ -143,28 +157,29 @@ export function resolvePath(doc: unknown, path: unknown, mode: "existing" | "ins
       if (hit.length === 0) throw new DesignPathError(`${here()} に、${seg.key} が「${seg.value}」のものがありません (いまあるもの: ${listSome(cur.map(identOf).filter((x): x is string => !!x))})。何も変えていません`, "NOT_FOUND");
       if (hit.length > 1) throw new DesignPathError(`${here()} に、${seg.key} が「${seg.value}」のものが ${hit.length} 個あります (番号: ${hit.join(", ")})。ほかの欄で指すか、番号で指してください。何も変えていません`, "AMBIGUOUS");
       tokens.push(hit[0]);
+      labels.push(`[${seg.key}=${seg.value}]`);
       cur = cur[hit[0]];
       continue;
     }
     if (Array.isArray(cur)) {
       if (seg.t === "end") {
-        if (isLast && mode === "insert") return { tokens: [...tokens, cur.length], exists: false, lastKind: "end" };
+        if (isLast && mode === "insert") return { tokens: [...tokens, cur.length], labels: [...labels, "-"], numIndexed, exists: false, lastKind: "end" };
         throw new DesignPathError(`「-」(配列の最後) は、入れる先 (insert・move の path) の最後にだけ書けます (${here()})。何も変えていません`);
       }
       if (seg.t !== "num") throw new DesignPathError(`${here()} は配列です。番号 (0 から) か [id=<id>] で指してください (「${seg.raw}」は欄の名前に見えます)。何も変えていません`);
-      if (seg.i < cur.length) { tokens.push(seg.i); cur = cur[seg.i]; continue; }
-      if (isLast && mode === "insert" && seg.i === cur.length) return { tokens: [...tokens, seg.i], exists: false, lastKind: "num" };
+      if (seg.i < cur.length) { tokens.push(seg.i); labels.push(`#${seg.i}`); numIndexed = true; cur = cur[seg.i]; continue; }
+      if (isLast && mode === "insert" && seg.i === cur.length) return { tokens: [...tokens, seg.i], labels: [...labels, `#${seg.i}`], numIndexed: true, exists: false, lastKind: "num" };
       throw new DesignPathError(`${here()} には ${cur.length} 個しかありません (番号 ${seg.i} はありません)。何も変えていません`, "NOT_FOUND");
     }
     if (isRecord(cur)) {
       const key = seg.t === "key" ? seg.key : seg.raw; // 物の欄の名前が数字・「-」のとき
-      if (Object.hasOwn(cur, key)) { tokens.push(key); cur = cur[key]; continue; }
-      if (isLast && mode === "insert") return { tokens: [...tokens, key], exists: false, lastKind: "key" };
+      if (Object.hasOwn(cur, key)) { tokens.push(key); labels.push(key); cur = cur[key]; continue; }
+      if (isLast && mode === "insert") return { tokens: [...tokens, key], labels: [...labels, key], numIndexed, exists: false, lastKind: "key" };
       throw new DesignPathError(`${here()} に欄「${key}」がありません (ある欄: ${listSome(Object.keys(cur), 30)})。何も変えていません`, "NOT_FOUND");
     }
     throw new DesignPathError(`${here()} は値 (${cur === null ? "null" : typeof cur}) なので、その下の「${seg.raw}」はありません。何も変えていません`, "NOT_FOUND");
   }
-  return { tokens, exists: true, lastKind: segs[segs.length - 1].t };
+  return { tokens, labels, numIndexed, exists: true, lastKind: segs[segs.length - 1].t };
 }
 
 function parentOf(doc: unknown, tokens: readonly Token[]): { parent: unknown; last: Token } {
@@ -313,36 +328,36 @@ export function readOps(raw: unknown, max = 100): PatchOp[] {
 }
 
 /**
- * 読んだ版 (base) といまの中身 (current) が違うとき、操作が触る場所が、その間に変わっていないかを確かめる。
+ * 読んだ版 (base) といまの中身 (current) が違うとき、操作が触る場所と、場所を指す手がかりが、その間に変わっていないかを確かめる。
  * 変わっていなければ null (いまの中身に当てて、ほかの変更と両方を残してよい)。変わっていれば、その理由。
- * 触る場所: 替える・消す・動かす元はその値、番号で指して入れる先は、入れる配列全体 (番号の意味が変わりうるため)、
- * ID で指して入れる先は、その 1 つ。最後 (-) と新しい欄は、入れる配列・物があればよい
+ * - 配列の中を番号だけで指した操作は、必ず断る (並べ替え・足し引きで、番号の指すものが変わりうるため。[id=…] で指す)
+ * - 指した手がかり (指した ID の要素がある並び・その親) が、消えた・動いた (別の親へ)・2 つになったときは断る
+ * - 替える・消す・動かす元は、その値が変わっていれば断る。入れる先の手がかり (ID で指した 1 つ) は、あればよい (中身は比べない)
  */
 export function conflictOf(base: unknown, current: unknown, ops: readonly PatchOp[]): string | null {
   const b = structuredClone(base);
   const c = structuredClone(current);
-  const sameAt = (path: string, mode: "existing" | "insert"): string | null => {
+  const check = (p: string, mode: "existing" | "insert", compareValue: boolean): string | null => {
     let rb: Resolved;
     let rc: Resolved;
-    try { rb = resolvePath(b, path, mode); } catch (e) { return `読んだ版 (baseVersion) の中身では、${path} が解けません (${(e as Error).message})`; }
-    try { rc = resolvePath(c, path, mode); } catch (e) { return `いまの中身では、${path} が解けません (${(e as Error).message})`; }
-    if (rb.exists !== rc.exists) return `${path} が、読んだあとに${rc.exists ? "足されて" : "消されて"}います`;
-    if (rc.exists && !deepEqual(valueAt(b, rb.tokens), valueAt(c, rc.tokens))) return `${path} の中身が、読んだあとに変えられています`;
+    try { rb = resolvePath(b, p, mode); } catch (e) { return `読んだ版 (baseVersion) の中身では、${p} が解けません (${(e as Error).message})`; }
+    try { rc = resolvePath(c, p, mode); } catch (e) { return `いまの中身では、${p} が解けません (読んだあとに、指した手がかりが消えた・2 つになった。${(e as Error).message})`; }
+    if (rc.numIndexed || rb.numIndexed) return `${p} は配列の中を番号で指しています。読んだあとに設計が変わっているので、番号の指すものが変わっているかもしれません ([id=…] のように ID で指してください)`;
+    const pb = rb.labels.slice(0, -1).join("/");
+    const pc = rc.labels.slice(0, -1).join("/");
+    if (pb !== pc) return `${p} の並び・親が、読んだあとに動いています (読んだとき: /${pb}、いま: /${pc})`;
+    if (rb.exists !== rc.exists) return `${p} が、読んだあとに${rc.exists ? "足されて" : "消されて"}います`;
+    if (compareValue && rc.exists && !deepEqual(valueAt(b, rb.tokens), valueAt(c, rc.tokens))) return `${p} の中身が、読んだあとに変えられています`;
     return null;
   };
-  const parentPath = (path: string): string => path.slice(0, path.lastIndexOf("/"));
   for (let i = 0; i < ops.length; i++) {
     const op = ops[i];
-    const checks: Array<[string, "existing" | "insert"]> = [];
-    if (op.op === "replace" || op.op === "remove") checks.push([op.path, "existing"]);
-    if (op.op === "move") checks.push([op.from!, "existing"]);
-    if (op.op === "insert" || op.op === "move") {
-      const last = op.path.slice(op.path.lastIndexOf("/") + 1);
-      if (/^\d+$/.test(last)) checks.push([parentPath(op.path), "existing"]);
-      else if (/^(\*\*)?\[/.test(last)) checks.push([op.path, "existing"]);
-    }
-    for (const [p, mode] of checks) {
-      const why = sameAt(p, mode);
+    const checks: Array<[string, "existing" | "insert", boolean]> = [];
+    if (op.op === "replace" || op.op === "remove") checks.push([op.path, "existing", true]);
+    if (op.op === "move") checks.push([op.from!, "existing", true]);
+    if (op.op === "insert" || op.op === "move") checks.push([op.path, "insert", false]);
+    for (const [p, mode, cmp] of checks) {
+      const why = check(p, mode, cmp);
       if (why) return `ops[${i}] (${op.op}): ${why}`;
     }
     // 次の操作は、前の操作を当てたあとの中身で確かめる (読んだ版といまの中身の両方に当てる)
@@ -350,4 +365,95 @@ export function conflictOf(base: unknown, current: unknown, ops: readonly PatchO
     try { applyOp(c, op); } catch (e) { return `ops[${i}] (${op.op}): ${(e as Error).message}`; }
   }
   return null;
+}
+
+export interface ChangedPlace { at: string; change: "changed" | "added" | "removed" | "reordered" }
+
+/**
+ * 読んだ版といまの中身の違う場所 (ほかの人・AI が変えた所)。id を持つ物の配列は id で突き合わせ、場所を [id=…] で書く。多いときは limit 個まで
+ */
+export function changedPlaces(base: unknown, current: unknown, limit = 30): { places: ChangedPlace[]; more: number } {
+  const out: ChangedPlace[] = [];
+  let total = 0;
+  const push = (at: string, change: ChangedPlace["change"]) => { total++; if (out.length < limit) out.push({ at: at || "/", change }); };
+  const idKeyed = (xs: unknown[]): Map<string, unknown> | null => {
+    const m = new Map<string, unknown>();
+    for (const x of xs) { if (!isRecord(x) || typeof x.id !== "string" || m.has(x.id)) return null; m.set(x.id, x); }
+    return m;
+  };
+  const walk = (x: unknown, y: unknown, at: string) => {
+    if (deepEqual(x, y)) return;
+    if (Array.isArray(x) && Array.isArray(y)) {
+      const mx = idKeyed(x);
+      const my = idKeyed(y);
+      if (mx && my) {
+        for (const [id, v] of mx) { const sel = `${at}/[id=${escapeToken(id)}]`; if (!my.has(id)) push(sel, "removed"); else walk(v, my.get(id), sel); }
+        for (const id of my.keys()) if (!mx.has(id)) push(`${at}/[id=${escapeToken(id)}]`, "added");
+        const common = (xs: string[], keep: Map<string, unknown>) => xs.filter((id) => keep.has(id));
+        if (common([...mx.keys()], my).join("\u0000") !== common([...my.keys()], mx).join("\u0000")) push(at, "reordered");
+        return;
+      }
+      const n = Math.max(x.length, y.length);
+      for (let i = 0; i < n; i++) {
+        if (i >= y.length) push(`${at}/${i}`, "removed");
+        else if (i >= x.length) push(`${at}/${i}`, "added");
+        else walk(x[i], y[i], `${at}/${i}`);
+      }
+      return;
+    }
+    if (isRecord(x) && isRecord(y)) {
+      for (const k of Object.keys(x)) { const p = `${at}/${escapeToken(k)}`; if (!Object.hasOwn(y, k)) push(p, "removed"); else walk(x[k], y[k], p); }
+      for (const k of Object.keys(y)) if (!Object.hasOwn(x, k)) push(`${at}/${escapeToken(k)}`, "added");
+      return;
+    }
+    push(at, "changed");
+  };
+  walk(base, current, "");
+  return { places: out, more: total - out.length };
+}
+
+// ── 設計の中の参照切れ (#1800) ─────────────────────────────────────
+
+/** 設計の中の参照とみなす欄 (…Id / …Ids。id そのもの・ほかの設計を指す referenced… は除く) */
+const LOCAL_REF_KEY = /^(?!referenced)[A-Za-z]*(Id|Ids)$/;
+
+function collectIds(doc: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(doc)) for (const x of doc) collectIds(x, out);
+  else if (isRecord(doc)) {
+    if (typeof doc.id === "string") out.add(doc.id);
+    for (const v of Object.values(doc)) if (v && typeof v === "object") collectIds(v, out);
+  }
+  return out;
+}
+
+function collectRefs(doc: unknown, at: Token[] = [], out: Array<{ at: Token[]; key: string; value: string }> = []): typeof out {
+  if (Array.isArray(doc)) doc.forEach((x, i) => collectRefs(x, [...at, i], out));
+  else if (isRecord(doc)) {
+    for (const [k, v] of Object.entries(doc)) {
+      if (k !== "id" && LOCAL_REF_KEY.test(k)) {
+        if (typeof v === "string") out.push({ at: [...at, k], key: k, value: v });
+        else if (Array.isArray(v)) v.forEach((x, i) => { if (typeof x === "string") out.push({ at: [...at, k, i], key: k, value: x }); });
+      }
+      if (v && typeof v === "object") collectRefs(v, [...at, k], out);
+    }
+  }
+  return out;
+}
+
+/**
+ * この変更 (と、読んだあとのほかの変更を合わせた結果) で増えた、設計の中の参照切れ。
+ * 読んだ版・いまの中身・直したあとのどれかで、この設計の中の id だった値を指す参照 (…Id / …Ids の欄) が、直したあとに指す先を失ったもの。
+ * いまの中身で既に切れていたものは出さない (ほかの設計の id を指す参照は、この設計の id と重ならない限り見ない)
+ */
+export function addedLocalRefBreaks(base: unknown, current: unknown, after: unknown, limit = 20): Array<{ at: string; key: string; value: string }> {
+  const afterIds = collectIds(after);
+  const local = new Set([...collectIds(base), ...collectIds(current), ...afterIds]);
+  const brokenNow = new Set(collectRefs(current).filter((r) => local.has(r.value) && !collectIds(current).has(r.value)).map((r) => `${r.key}|${r.value}`));
+  const out: Array<{ at: string; key: string; value: string }> = [];
+  for (const r of collectRefs(after)) {
+    if (!local.has(r.value) || afterIds.has(r.value) || brokenNow.has(`${r.key}|${r.value}`)) continue;
+    out.push({ at: pointerOf(r.at), key: r.key, value: r.value });
+    if (out.length >= limit) break;
+  }
+  return out;
 }
