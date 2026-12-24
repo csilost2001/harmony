@@ -874,6 +874,17 @@
       }
     }
   },
+  "designer__format_design_files": {
+    "required": [],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "expectWorkspace": {
+        "type": "string"
+      }
+    }
+  },
   "designer__generate_ddl": {
     "required": [],
     "properties": {

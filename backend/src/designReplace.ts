@@ -18,6 +18,7 @@ import { openJournal, planFromAbsolute } from "./operationJournal.js";
 import { backupBeforeOverwrite } from "./fileBackup.js";
 import { guardedFileWrite } from "./writeExpectations.js";
 import { GENERIC_DEFINITION_KINDS } from "./designSearch.js";
+import { formatDesignJson } from "./designFileFormat.js";
 
 export type ReplaceKind =
   | "screen" | "table" | "process-flow" | "business-flow" | "report" | "sequence" | "view" | "view-definition" | "page-layout" | "generic-definition";
@@ -381,7 +382,7 @@ export async function applyReplace(
       const nameNow = getAt(p.next, ptr);
       if (typeof nameNow === "string" && nameNow !== getAt(JSON.parse(p.s.text), ptr)) regUpdates.push({ key, id: p.s.target.id, name: nameNow });
     }
-    const files: UndoFile[] = live.map((p) => ({ rel: p.s.target.rel, abs: p.s.target.abs, original: p.s.text, replaced: JSON.stringify(p.next, null, 2) }));
+    const files: UndoFile[] = live.map((p) => ({ rel: p.s.target.rel, abs: p.s.target.abs, original: p.s.text, replaced: formatDesignJson(p.s.target.abs, p.next, JSON.parse(p.s.text)) }));
     const nextOf = new Map<string, unknown>(live.map((p) => [p.s.target.abs, p.next]));
     if (regUpdates.length > 0) {
       const regAbs = harmonyFile(root);
@@ -396,7 +397,7 @@ export async function applyReplace(
           if (isRecord(entry) && typeof entry.name === "string" && entry.name !== u.name) { changes.push({ key: u.key, id: u.id, before: entry.name, after: u.name }); entry.name = u.name; }
         }
         if (changes.length > 0) {
-          files.push({ rel: "harmony.json", abs: regAbs, original: regText, replaced: JSON.stringify(reg, null, 2), registry: changes });
+          files.push({ rel: "harmony.json", abs: regAbs, original: regText, replaced: formatDesignJson(regAbs, reg, JSON.parse(regText)), registry: changes });
           nextOf.set(regAbs, reg);
         }
       }
@@ -408,6 +409,8 @@ export async function applyReplace(
     try {
       for (const f of files) {
         await writeJSON(f.abs, nextOf.get(f.abs)); // 一時ファイル → 置き換え + 保存前の版の世代
+        // 取り消しで「置換したときのままか」を比べる文字列は、書いたあとのファイルそのもの (書き方・欄の並びは writeJSON がそろえる。#1803)
+        f.replaced = (await fs.readFile(f.abs, "utf-8").catch(() => null)) ?? f.replaced;
         written.push(f);
       }
     } catch (e) {
@@ -465,7 +468,7 @@ export async function undoReplace(root: string, operationId: string): Promise<Un
         continue;
       }
       // 置換した内容のままのものだけ戻す。そのあとで変えられたものを、古い内容で上書きしない
-      // (writeJSON は JSON.stringify(…, 2) で書くので、置換したときの文字列と一致する)
+      // (置換のときに、書いたあとのファイルの文字列を控えてある)
       if (current !== f.replaced) { conflicts.push(f.rel); continue; }
       await writeTextAtomic(f.abs, f.original); // 元の文字列そのものを書き戻す (整形の違いも含めて、置換の前と同じに戻る)
       restored++;

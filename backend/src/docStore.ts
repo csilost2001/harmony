@@ -10,6 +10,7 @@ import { logWarn } from "./serverLog.js";
 import { assertPathContained } from "./security/idValidator.js";
 import { expectationFor, guardedFileRemove, unlinkLocked } from "./writeExpectations.js";
 import { SCHEMAS_DIR, businessFlowsDir, ensureDataDirFromRoot, reportsDir, resolveDataRoot, withFileLock, writeJSON } from "./storageCore.js";
+import { stableSchemaRef } from "./designFileFormat.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -125,10 +126,10 @@ async function writeDoc(store: DocStore, id: string, data: unknown, root: string
   if (opts.createOnly && (prev !== null || broken)) throw new DocExistsError(store.label, id);
   if (opts.expectedUpdatedAt !== undefined && isRecord(prev) && prev.updatedAt !== opts.expectedUpdatedAt) throw new DocConflictError(store.label, id);
   const now = new Date().toISOString();
-  const { $schema: _ignored, ...rest } = data;
-  void _ignored;
+  const { $schema: incomingSchema, ...rest } = data;
   const doc = {
-    $schema: path.relative(dir, path.join(SCHEMAS_DIR, "v3", store.schemaFile)).replace(/\\/g, "/"),
+    // 置き場所の深さ・Harmony を入れた場所で変わらない値 (渡された中身が同じスキーマを指していればそのまま、無ければ $id。#1803)
+    $schema: stableSchemaRef(store.schemaFile, incomingSchema, filePath),
     version: 1,
     ...rest,
     id,

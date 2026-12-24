@@ -7,6 +7,7 @@ import fs from "fs/promises";
 import path from "path";
 import { backupBeforeRemove } from "./fileBackup.js";
 import { SCHEMAS_DIR, ensureDataDirFromRoot, layoutComponentsFile, readJSON, resolveDataRoot, screensDir, withFileLock, writeJSON } from "./storageCore.js";
+import { stableSchemaRef } from "./designFileFormat.js";
 
 
 // ── プロジェクト独自部品 (layout-components.json、docs/spec/layout-components.md) ──────
@@ -15,8 +16,9 @@ interface LayoutComponentRecord { id: string; [key: string]: unknown }
 interface LayoutComponentsDoc { $schema?: string; version: 1; components: LayoutComponentRecord[] }
 
 /** layout-components.json (dataDir 直下) から schemas/v3/layout-components.v3.schema.json への相対 path */
-function layoutComponentsSchemaRef(dataRoot: string): string {
-  return path.relative(dataRoot, path.join(SCHEMAS_DIR, "v3", "layout-components.v3.schema.json")).replace(/\\/g, "/");
+/** 置き場所の深さ・Harmony を入れた場所で変わらない $schema (いまのファイルが同じスキーマを指していればそのまま、無ければ $id。#1803) */
+function layoutComponentsSchemaRef(dataRoot: string, incoming?: unknown): string {
+  return stableSchemaRef("layout-components.v3.schema.json", incoming, layoutComponentsFile(dataRoot));
 }
 
 

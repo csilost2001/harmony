@@ -397,7 +397,9 @@ describe("画面: 消して戻すと、項目・部品の木・一覧の登録�
     // 一覧の登録と並び
     const regAfter = await registry("screens");
     expect(regAfter.map((e) => e.id)).toEqual(orderBefore);
-    expect(regAfter.find((e) => e.id === target)).toEqual(entryBefore);
+    // 一覧の要約のうちファイルから作る欄 (更新日時) は、いつも設計のファイルの値 (#1803)。戻した画面のファイルの更新日時になる
+    expect(withoutUpdatedAt(regAfter.find((e) => e.id === target)!)).toEqual(withoutUpdatedAt(entryBefore));
+    expect(regAfter.find((e) => e.id === target)!.updatedAt).toBe(back.updatedAt);
     // 遷移とフロー図の位置
     const projAfter = (await readProject(WS)) as J;
     expect((projAfter.entities.screenTransitions as J[]).filter((e) => e.sourceScreenId === target || e.targetScreenId === target)).toEqual(expect.arrayContaining(edgesBefore));

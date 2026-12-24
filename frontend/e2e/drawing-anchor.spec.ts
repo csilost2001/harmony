@@ -151,18 +151,13 @@ test.describe("描画マーカー DOM anchor (#261)", { tag: ["@regression"] }, 
     const anchored = page.locator('.drawing-anchored-shape[data-marker-id="mk-anchored"]');
     await expect(anchored).toBeVisible();
 
-    const rects = await page.evaluate(() => {
-      const a = document.querySelector('.drawing-anchored-shape[data-marker-id="mk-anchored"]');
-      const s = document.querySelector('[data-step-id="step-sql-anchor"] [data-field-path="sql"]');
-      const ar = a?.getBoundingClientRect();
-      const sr = s?.getBoundingClientRect();
-      return { a: ar, s: sr };
-    });
-    // 1px 以内の誤差で一致 (fixed positioning + getBoundingClientRect)
-    expect(Math.abs(rects.a!.left - rects.s!.left)).toBeLessThan(1);
-    expect(Math.abs(rects.a!.top - rects.s!.top)).toBeLessThan(1);
-    expect(Math.abs(rects.a!.width - rects.s!.width)).toBeLessThan(1);
-    expect(Math.abs(rects.a!.height - rects.s!.height)).toBeLessThan(1);
+    // 1px 未満の誤差で一致 (fixed positioning + getBoundingClientRect)。線の位置は、欄が動いた次の描画 (requestAnimationFrame) で合うので、そろうまで待つ
+    await expect.poll(() => page.evaluate(() => {
+      const a = document.querySelector('.drawing-anchored-shape[data-marker-id="mk-anchored"]')?.getBoundingClientRect();
+      const s = document.querySelector('[data-step-id="step-sql-anchor"] [data-field-path="sql"]')?.getBoundingClientRect();
+      if (!a || !s) return "見つからない";
+      return (["left", "top", "width", "height"] as const).filter((k) => Math.abs(a[k] - s[k]) >= 1).join();
+    }), { timeout: 5000 }).toBe("");
   });
 
   test("MarkerPanel 展開・スクロールで step が動いても anchor 付き marker は追従する", async ({ page }) => {

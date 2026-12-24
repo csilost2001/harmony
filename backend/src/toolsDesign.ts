@@ -437,6 +437,18 @@ export const designTools = [
     },
   },
   {
+    name: "designer__format_design_files",
+    description:
+      "いまの設計のファイル (harmony.json とデータフォルダの JSON) を、共通の書き方 (欄はスキーマの並び・字下げ 2・最後に改行) に 1 回でそろえます。既定は予行 (書かずに、そろえるファイルの数と名前を返す)。書くには apply: true を付けます。" +
+      "そろえるのは欄の並びと書き方だけで、配列の並び・名前が自由な表の並び・文字列と数の値は変えません。読んで書き直すと意味が変わるファイル (重なった欄・1.0 のように書き方が変わる数) は書かずに理由を返します。" +
+      "ふだんの保存は中身を直したファイルだけをそろえるので、並びの差分を中身の差分と分けてコミットしたいときに使います。書き換える前の内容は世代として残ります。編集中のセッションがあるときは apply できません。",
+    inputSchema: {
+      type: "object" as const,
+      properties: { apply: { type: "boolean", description: "true で実際に書く (既定は予行)" } },
+      required: [],
+    },
+  },
+  {
     name: "designer__find_references",
     description:
       "ある設計 (画面・テーブル・処理フロー・シーケンス・ビュー・ビュー定義・ページレイアウト) を参照している設計の一覧 (参照元) を返します。" +

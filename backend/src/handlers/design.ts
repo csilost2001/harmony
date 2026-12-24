@@ -21,6 +21,7 @@ import { collectExtraIssues } from "../schemaIssues.js";
 import { listEntityVersions, readCurrentVersioned, restoreEntityVersionToFile, RestoreTargetExistsError, splitGenericDefinitionId, type RestoreResult } from "../fileVersions.js";
 import { persistDerivedUuids, repairRegistry } from "../workspaceHealth.js";
 import { migrateWorkspace } from "../schemaMigration.js";
+import { normalizeDesignFiles } from "../designFileNormalize.js";
 import { assertEntityIdMcp, stringList } from "../mcpHelpers.js";
 import { codeTag } from "../mcpGuard.js";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
@@ -303,6 +304,18 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
       const report = await migrateWorkspace(root, { apply });
       if (report.applied) wsBridge.broadcast({ wsId: workspaceContextManager.getActivePath(sessionId), event: "projectChanged", data: { reload: true } });
       return json({ ...report, note: report.migrations.length === 0 ? "移行は不要です (スキーマの版は最新です)" : report.applied ? "移行しました" : "予行です。実行するには apply: true を付けて、もう一度呼んでください" });
+    }
+
+    case "designer__format_design_files": {
+      const apply = a.apply === true;
+      if (apply) {
+        // 編集中の画面が、あとで古い並びのまま保存しても中身は変わらないが、そろえた差分と編集の差分が混ざらないよう、編集中は書かない
+        const active = (wsBridge.editSessionList(sessionId).sessions as Array<{ state?: string }>).filter((s) => s.state === "Active");
+        if (active.length) throw new McpError(ErrorCode.InvalidRequest, `編集中のセッションが ${active.length} 件あるため、そろえる書き込みはできません。編集を保存または破棄してから apply: true で呼んでください (予行は今でもできます)`);
+      }
+      const report = await normalizeDesignFiles(root, { apply });
+      if (report.applied && report.changed.length) wsBridge.broadcast({ wsId: workspaceContextManager.getActivePath(sessionId), event: "projectChanged", data: { reload: true } });
+      return json({ ...report, note: report.applied ? `${report.changed.length} ファイルをそろえました` : report.changed.length ? `予行です。${report.changed.length} ファイルがそろいます。書くには apply: true を付けて、もう一度呼んでください` : "そろえるファイルはありません" });
     }
 
     case "designer__persist_uuids": {
