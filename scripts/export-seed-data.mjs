@@ -10,7 +10,7 @@
  */
 import fs from "node:fs";
 import { normalizeSeedRows, seedDataToSql } from "@harmony/shared";
-import { loadWorkspaceInput } from "./lib/load-workspace.mjs";
+import { loadWorkspaceInputOrExit } from "./lib/load-workspace.mjs";
 
 const args = process.argv.slice(2);
 const VALUE_OPTS = new Set(["--format", "--out", "--name"]);
@@ -20,7 +20,7 @@ const all = (name) => args.flatMap((a, i) => (a === name ? [args[i + 1]] : []));
 if (!dir) { console.error("usage: export-seed-data.mjs <workspace-dir> [--format sql|json] [--out file] [--name id]"); process.exit(2); }
 const format = opt("--format") ?? "sql";
 if (!["sql", "json"].includes(format)) { console.error(`--format は sql / json のどちらかです: ${format}`); process.exit(2); }
-const loaded = loadWorkspaceInput(dir, (m) => console.error(m));
+const loaded = loadWorkspaceInputOrExit(dir, (m) => console.error(m));
 if (!loaded) { console.error(`harmony.json が読めません: ${dir}`); process.exit(2); }
 
 const only = all("--name");

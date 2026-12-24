@@ -123,7 +123,7 @@ describe("画面項目の ID の改名 (rename_screen_item ほか)", () => {
     expect((before.items as Array<{ id: string }>).some((i) => i.id === "addQuantity")).toBe(true);
     const out = await text(handleScreenItemTool, "designer__rename_screen_item", { screenId: "cart", oldId: "addQuantity", newId: "addQty" });
     expect(out).toContain('"addQuantity" → "addQty" のリネームが完了しました');
-    expect(out).toContain("screen-items: 更新済み");
+    expect(out).toContain("画面項目: 更新済み"); // 返りの文の言葉を今の名前にした (#1805。廃止した「画面 HTML」の行を外した)
     const after = await readJson("screens/cart.json");
     const ids = (after.items as Array<{ id: string }>).map((i) => i.id);
     expect(ids).toContain("addQty");
@@ -172,5 +172,26 @@ describe("タブ (open_tab / close_tab / list_tabs): 画面が開いていない
     await expect(handleTabTool("designer__open_tab", {}, WS, "s")).rejects.toThrow(/screenId または tableId が必要/);
     await expect(handleTabTool("designer__close_tab", {}, WS, "s")).rejects.toThrow(/tabId は必須/);
     expect(await handleTabTool("designer__other", {}, WS, "s")).toBeNull();
+  });
+});
+
+describe("利用者の誤りは INTERNAL でなく INVALID_ARGS / NOT_FOUND で返す (#1805)", () => {
+  it("rename_screen_item: 同じ画面にすでにある ID への改名・無い項目は、引数の誤り (McpError InvalidParams) で断る", async () => {
+    const { McpError, ErrorCode } = await import("@modelcontextprotocol/sdk/types.js");
+    const items = (await readJson("screens/cart.json")).items as Array<{ id: string }>;
+    expect(items.length).toBeGreaterThan(1);
+    const dup = handleScreenItemTool("designer__rename_screen_item", { screenId: "cart", oldId: items[0].id, newId: items[1].id }, WS, "s");
+    await expect(dup).rejects.toBeInstanceOf(McpError);
+    await expect(handleScreenItemTool("designer__rename_screen_item", { screenId: "cart", oldId: items[0].id, newId: items[1].id }, WS, "s")).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+    await expect(handleScreenItemTool("designer__rename_screen_item", { screenId: "cart", oldId: "no-such-item", newId: "x2" }, WS, "s")).rejects.toThrow(/見つかりません.*get_design_part/);
+  });
+
+  it("list_versions: 版に対応していない種類は、引数の誤り (McpError InvalidParams) で、対応する種類つきで断る", async () => {
+    const { McpError, ErrorCode } = await import("@modelcontextprotocol/sdk/types.js");
+    const { handleDesignTool } = await import("./design.js");
+    const p = handleDesignTool("designer__list_versions", { resourceType: "nope", id: "x" }, WS, "s");
+    await expect(p).rejects.toBeInstanceOf(McpError);
+    await expect(handleDesignTool("designer__list_versions", { resourceType: "nope", id: "x" }, WS, "s")).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+    await expect(handleDesignTool("designer__list_versions", { resourceType: "nope", id: "x" }, WS, "s")).rejects.toThrow(/対応していません \(対応: /);
   });
 });

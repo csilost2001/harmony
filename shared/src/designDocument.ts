@@ -26,6 +26,7 @@ import type { CheckSettings } from "./analysis/settings.js";
 import type { ExternalSpecSummary } from "./analysis/externalContract.js";
 import { localDate, opLetters, type CrudLetter } from "./analysis/common.js";
 import { applySuppressions, issueKey, type SuppressionStatus } from "./analysis/suppress.js";
+import { attachIssueKind, dedupeIssues } from "./analysis/issueKinds.js";
 import { finalizeIssue, issueText, screenNames, screenProblemPart, stripFieldPaths, withText, type IssueLocation } from "./analysis/issueText.js";
 import { deriveSqlCatalog, findDuplicateSql } from "./analysis/sqlCatalog.js";
 import { stateMachineToMermaid } from "./diagrams.js";
@@ -182,6 +183,10 @@ export interface DocIssue {
   location?: IssueLocation;
   /** 同じ指摘を同じと見分ける印 (重大度・対象・機械向けの文から決まる)。抑制の対象を決める */
   key?: string;
+  /** 検査の種類 (shared/src/analysis/issueKinds.ts の id。`buildDesignDocument` の結果では必ずある。#1805) */
+  kind?: string;
+  /** 同じ印の指摘が重なっていた数 (2 以上のときだけ。1 件にまとめてある。#1805) */
+  repeat?: number;
 }
 
 /** 業務フローの指摘の種類 → 直す欄 (要確認の「直す」で右の設定の欄に印を付ける。#1767) */
@@ -949,10 +954,15 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
   ), String(chap));
 
   // 要確認事項 (設計の外で検出したものも含める)。命名規約・独自ルールの違反も加え、理由つきで抑制されたものを除く
-  for (const x of input.extraIssues ?? []) issues.push(x);
+  // 外から渡された指摘 (backend の点検は種類を付けて渡す)。種類の無いものは、試験の中でも止めずに「そのほか」にする
+  for (const x of input.extraIssues ?? []) issues.push(attachIssueKind(x, false));
   issues.push(...checkIntegrity(input), ...checkDesignLint(input), ...checkScreenBehavior(input), ...checkGenericDefinitions(input), ...checkKanbans(input), ...namingIssues(input), ...customRuleIssues(input));
   // どの点検の指摘も、人向けの文・機械向けの文・位置の 3 つを持つ形にそろえる (#1785)。印は機械向けの文から
-  for (const x of issues) { finalizeIssue(x); x.key = issueKey(x); }
+  // 種類 (#1805) も付け、同じ印の指摘は 1 件にまとめる (重なった数は repeat。抑制は印で決まるので、前の抑制はそのまま効く)
+  for (const x of issues) { finalizeIssue(x); x.key = issueKey(x); attachIssueKind(x); }
+  const unique = dedupeIssues(issues);
+  issues.length = 0;
+  issues.push(...unique);
   const { active, status: suppression } = applySuppressions(issues, input.checkSettings?.suppressions ?? [], input.generatedAt ? date : localDate()); // 期限の判定は、利用者の (この環境の) 日付で
   issues.length = 0;
   issues.push(...active);

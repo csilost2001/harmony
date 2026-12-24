@@ -17,7 +17,7 @@ category: ops
 | `designer__update_convention_entries` | 規約を 1 件ずつ追加・変更・削除する (まとめて渡せる。既定は予行)。下の「規約を 1 件ずつ扱う」 |
 | `designer__get_tech_stack` / `save_tech_stack` | 技術スタック (`harmony.json` の `techStack`。コード生成の指針)。保存は全体の置き換え (読んだ `_version` を `baseVersion` に渡す) |
 
-- 保存は、画面へ変更を通知する (開いている画面が更新される)
+- 保存は、画面へ変更を通知する。人が編集していない画面は読み直す。人が編集中の画面は自動では読み直さず、「別のクライアントでデータが変更されました」の帯を出し、人が保存するときに上書きの確認を出す ([external-change-detection.md](external-change-detection.md))。書いた設計に編集中の人がいれば、書く道具の返りの `editing` に出る
 - `save_design` は、引数の `id` と `design` の中の `id` が違えば、書かずに断る (#1797。以前は引数の `id` で黙って保存していた)。中の `id` は省いてよい (引数の `id` が入る)
 - 既にある設計を置き換えるときは、読んだときの版を `baseVersion` に渡す。下の「丸ごと置き換える道具の版の確かめ」
 - id・名前に、パスをたどる文字は使えない (tool の入口の検査 `assertEntityIdMcp` / `assertSafeName` と、保存層の検査の二重で断る)
@@ -337,7 +337,7 @@ MCP の道具だけで設計を進めるときに足りなかった道具 ([調�
 - 拡張の区分は、規約にすでにあるものだけを受ける (打ち間違いで新しい区分ができないように。新しい拡張の区分は、拡張の定義と `save_conventions` で作る)
 - **既定は予行** (何も書かない)。結果は 1 件ごとに `added` / `updated` / `unchanged` / `removed` / `notFound` / `invalid` と、前後の値 (`before` / `after`)。`apply: true` で書く
 - 1 件でも `invalid` (形の違反) か `notFound` (消すものが無い) があれば、**何も書かない** (全部か、何もしないか)
-- ほかの区分・キーは変えない。同じファイルへの更新 (`save_conventions` を含む) は 1 本ずつ当てる。書いたら画面に知らせる (開いている規約の画面が更新される)。上書きされる前のファイルは、ほかの保存と同じく世代で残る
+- ほかの区分・キーは変えない。同じファイルへの更新 (`save_conventions` を含む) は 1 本ずつ当てる。書いたら画面に知らせる (人が編集していない規約の画面は読み直す。編集中なら帯を出す。上の「読み書き」の通知と同じ)。上書きされる前のファイルは、ほかの保存と同じく世代で残る
 - 規約が無いワークスペースでは、`version: "1.0.0"` だけの規約を作ってから当てる
 
 ## 工程のまとめての編集
@@ -451,7 +451,9 @@ MCP の道具だけで設計を進めるときに足りなかった道具 ([調�
 |---|---|
 | `designer__walk_flow` | 処理フローを開始から順に**机上で辿る** (条件は評価しない)。分岐・繰り返しで選ぶ道を `choices` に並べて渡すと、通る工程・選んだ道・そこまでに定義された変数を返す。`choices` が足りなければ、そこで止まり (`status: awaiting`)、選べる道を返す。選び方は番号 (1 始まり。**最優先**)・選択肢の id (`b0` `else` `enter` `skip` `again` `exit`)・ラベルの先頭 (`A`。1 つに決まるときだけ。複数に当たれば断る)。応答の `log` は、長いときは先頭と末尾の 150 件ずつだけ (間は件数で知らせる)。画面の「机上演習」と同じ計算 (`shared/src/flowWalkthrough.ts`)。辿るのは分岐の道・繰り返し・トランザクションの中・配下の工程 (検証の OK / NG 側・承認後・失敗系の副作用の中は辿らない)。5000 工程で止める |
 
-`designer__check_design` の指摘には、機械的な**直し方** (`hint`) が付く (`shared/src/analysis/issueHints.ts`。参照の切れ・工程 id の重複・空の条件・レスポンスの不足・スキーマの必須の項目 / 値 / 型 / 余計な項目・設計ファイルの JSON の破損・一覧の食い違い ほか。規則ごとに実際の文言を通す試験がある)。付かない指摘もある。直したら、もう一度 `check_design`。
+`designer__check_design` は、合計 (`summary`・`ok`)・1 件ずつ見る呼び方 (`howToOpen`)・検査の種類ごとのまとめ (`kinds`) を返し、1 件ずつの `issues` は `kind` / `designId` で絞ったとき・`all: true`・20 件以下のときだけ返す (エラーは `errors` に先頭 5 件を必ず)。`since` (YYYY-MM-DD) で、その日より後に入った検査を「増えた検査」として先に分ける。詳しくは [design-check.md](design-check.md)「検査の種類ごとのまとめ」。机上の実行は、MCP の外 (CI・コマンド) から `npm run walk:flow -- <ワークスペース> <処理フローの id> [--action <id>] [--choose <道>]... [--json]` でも行える (返りは `walk_flow` と同じ。終わりまで辿れたら終了コード 0、選ぶ道が足りなければ 1、誤りは 2)。
+
+`designer__check_design` の指摘の 1 件は、`message` (人向けの文。ID と欄の道を外し、表示名で書く)・`detail` (機械向けの文。ID と欄の道を含む)・`location` (`field`: 直す欄の道・`path`: 設計の中の位置・`ids`: 出てくる ID) を持つ。直す場所は `detail` と `location` で決める。指摘には、機械的な**直し方** (`hint`) が付く (`shared/src/analysis/issueHints.ts`。参照の切れ・工程 id の重複・空の条件・レスポンスの不足・スキーマの必須の項目 / 値 / 型 / 余計な項目・設計ファイルの JSON の破損・一覧の食い違い ほか。規則ごとに実際の文言を通す試験がある)。付かない指摘もある。直したら、もう一度 `check_design`。
 
 ## 詰まった点の記録
 
@@ -483,6 +485,7 @@ MCP の道具だけで設計を進めるときに足りなかった道具 ([調�
   | `WORKSPACE_UNAVAILABLE` | 接続の URL (`?workspace=`) で決めた作業先を開けない (無い・ワークスペースでない・`harmony.json` の id で書いた・固定モードの作業先と違う)。別の作業先へは落とさない | 繰り返さず、文にある直し方 (URL を絶対の道に直す・外す) を利用者に伝える |
   | `WORKSPACE_PINNED` | 接続の URL で作業先を決めた接続で、`workspace_open` (別の作業先) / `workspace_close` を呼んだ。ほかの接続の作業先は変えていない | 別の作業先で作業するなら、接続の URL の `?workspace=` を変える (別の接続を足す) |
   | `WORKSPACE_MISMATCH` | 書く道具の `expectWorkspace` が今の作業先と違う。書いていない | `designer__workspace_status` で作業先を確かめ、開き直すか、接続の URL に `?workspace=` を付ける |
+  | `WORKSPACE_FORMAT_UNSUPPORTED` | 作業先が、この版の Harmony の知らない保存の形 (`harmony.json` の `storageFormat`) かスキーマの版。読みも書きもしていない | 利用者に知らせる。Harmony を新しくするか、新しい版の Harmony の「前の形へ戻す」命令で前の形へ戻す ([schema-migration.md](schema-migration.md)「保存の形の印」) |
   | `CONFLICT` | いまの状態ではできない (編集中のセッションがある・ほかの保存と競合した) | 文にある相手 (編集セッション・保存) を確かめる。編集セッションは `editSession__list`。利用者の編集中なら、利用者に確かめる |
   | `NOT_FOUND` | 指定した設計・工程などが見つからない | `list_*` で id を確かめる |
   | `TIMEOUT` | 時間切れ | 上の「時間切れ」 |

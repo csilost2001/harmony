@@ -15,6 +15,8 @@
  */
 import path from "path";
 import fs from "node:fs";
+import { workspaceFormatProblemAtSync } from "./workspaceFormatGuard.js";
+import { logError } from "./serverLog.js";
 
 export class LockdownError extends Error {
   constructor(message: string) {
@@ -78,6 +80,12 @@ export function initWorkspaceState(): void {
         );
         process.exit(1);
       }
+    }
+    // この版が知らない保存の形のワークスペースは、固定の作業先にしない (読み違えないよう、起動しない。#1828)
+    const formatProblem = workspaceFormatProblemAtSync(resolved);
+    if (formatProblem) {
+      logError("workspace", `DESIGNER_DATA_DIR "${resolved}": ${formatProblem.message}`, { code: formatProblem.code });
+      process.exit(1);
     }
     _lockdown = true;
     _lockdownPath = resolved;

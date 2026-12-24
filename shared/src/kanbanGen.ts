@@ -15,6 +15,7 @@
  * 純粋関数で、書き込まない。書き出しは scripts/export-kanban.mjs (npm run export:kanban)。
  * 仕様: docs/spec/view-definition.md「カンバン」/ ai-skills/generate-code/templates/frontend/react-tailwind-next/KANBAN.md
  */
+import { attachIssueKind } from "./analysis/issueKinds.js";
 import type { DesignDocInput, DocFlow, DocIssue } from "./designDocument.js";
 import { primaryKeyInputCandidates, stateTableOf, stateValueOfAction } from "./stateMachineGen.js";
 import { screenPathParamSpecs } from "./screenNav.js";
@@ -336,7 +337,7 @@ export function buildKanbanPlans(input: DesignDocInput, ids?: readonly string[])
 }
 
 /** 点検 (check_design)。節は「ビュー定義 <id>」 */
-export function checkKanbans(input: DesignDocInput): DocIssue[] {
+function checkKanbansRaw(input: DesignDocInput): DocIssue[] {
   const out: DocIssue[] = [];
   for (const v of input.viewDefinitions ?? []) {
     const section = `ビュー定義 ${v.id}`;
@@ -387,4 +388,9 @@ export function generateKanbanConfig(plan: KanbanPlan): string {
     `export const ${name}: KanbanConfig = ${JSON.stringify(config, null, 2)};`,
     "",
   ].join("\n");
+}
+
+/** 指摘に検査の種類を付けて返す (#1805。種類の決まらない指摘は、試験の中で止まる) */
+export function checkKanbans(input: DesignDocInput): DocIssue[] {
+  return checkKanbansRaw(input).map((x) => attachIssueKind(x));
 }

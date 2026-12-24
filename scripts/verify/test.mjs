@@ -881,7 +881,7 @@ group("export-design-doc (体裁・改訂履歴)", () => {
 // ─────────────────────────────────────────────────────────────
 // docs-freshness.mjs (資料の鮮度検査)
 // ─────────────────────────────────────────────────────────────
-const { brokenLinks, unknownNpmScripts, appRoutes, docRoutes, routeTableDrift, uiReferenceIssues, skillIssues, specIndexGaps, playwrightDrift, specFrontmatterIssues, aiIndexToolIssues, generatedIssues, jsonExampleIssues, codemapPathIssues, normRoute, runChecks } = await import("./docs-freshness.mjs");
+const { brokenLinks, unknownNpmScripts, appRoutes, docRoutes, routeTableDrift, uiReferenceIssues, skillIssues, specIndexGaps, playwrightDrift, specFrontmatterIssues, aiIndexToolIssues, unlistedToolIssues, mcpToolNames, removedToolNames, generatedIssues, jsonExampleIssues, codemapPathIssues, normRoute, runChecks } = await import("./docs-freshness.mjs");
 const { pickTargets, DOC_SHOT_NAMES } = await import("../dev/docs-shots.mjs");
 const { planSetup, versionAtLeast, requiredNode, requiredEngine, nvmrcMajor, runtimeFindings, enginesCheck, dependencyFindings, collectDependencyFacts, playwrightBrowsersDir, diskNotice, portNotices, MIN_FREE_BYTES } = await import("../lib/setup.mjs");
 const { toNoteLine, renderNotes } = await import("../release/notes.mjs");
@@ -949,6 +949,25 @@ group("docs-freshness (資料の鮮度検査)", () => {
     writeFileSync(join(tmp, "docs/AI-INDEX.md"), "`check_design` と `designer__check_design` と `designer__ghost_tool` と `other_ghost` と `apply: true` と `HARMONY_MCP_MODE`");
     const ai = aiIndexToolIssues(tmp);
     assert("AI 向けの入口にある tool の名前が MCP になければ検出する (ほかの `…` は見ない)", ai.length === 2 && ai.some((a) => a.message.includes(": ghost_tool")) && ai.some((a) => a.message.includes("other_ghost")), JSON.stringify(ai));
+    // 12. 手引きに名前の出ない道具 (両方向: 名前を消すと落ち、書けば通る)
+    writeFileSync(join(tmp, "backend/src/toolsExtra.ts"), 'export const extraTools = [{ name: "designer__lonely_tool" }, { name: "editSession__list" }, { name: "designer__workspace_open" }];');
+    writeFileSync(join(tmp, "backend/src/mcpRemovedTools.ts"), 'export const REMOVED_TOOLS = Object.fromEntries(["create", "save"].map((n) => [\n    `editSession__${n}`, { since: "x" }]));');
+    assert("道具の一覧: tools.ts と分けた tools*.ts の定義を全部読む", JSON.stringify(mcpToolNames(tmp).sort()) === JSON.stringify(["designer__check_design", "designer__lonely_tool", "designer__workspace_open", "editSession__list"]), JSON.stringify(mcpToolNames(tmp)));
+    assert("外した道具の名前: map で作る形も読む", JSON.stringify(removedToolNames(tmp).sort()) === JSON.stringify(["editSession__create", "editSession__save"]), JSON.stringify(removedToolNames(tmp)));
+    writeFileSync(join(tmp, "docs/AI-INDEX.md"), "`check_design` と `list` (1 語は道具と数えない)");
+    const unl = unlistedToolIssues(tmp);
+    assert("手引きのどれにも名前の出ない道具を検出する (editSession__ は接頭辞つきでだけ数える)。直し方を日本語で書く", unl.length === 3 && ["designer__lonely_tool", "editSession__list", "designer__workspace_open"].every((n) => unl.some((u) => u.message.includes(`: ${n}。`))) && unl.every((u) => /手引きの行に/.test(u.message)), JSON.stringify(unl));
+    mkdirSync(join(tmp, "docs/spec"), { recursive: true });
+    writeFileSync(join(tmp, "docs/spec/ai-recipes.md"), "`lonely_tool` と editSession__list (引用符の外の接頭辞つきも数える) と `designer__workspace_*` (まとめての書き方は 1 つずつの名前に数えない)。外した editSession__create は書いてよい");
+    const unl2 = unlistedToolIssues(tmp);
+    assert("手引きに書けば消える。まとめての書き方 (designer__workspace_*) は 1 つずつの名前に数えない", unl2.length === 1 && unl2[0].message.includes(": designer__workspace_open。"), JSON.stringify(unl2));
+    const ai2 = aiIndexToolIssues(tmp);
+    assert("外した道具の名前と、道具のあるまとめての書き方は、無い名前にしない", ai2.length === 0, JSON.stringify(ai2));
+    writeFileSync(join(tmp, "docs/spec/ai-recipes.md"), "designer__ghost_tool (引用符の外) と `designer__nothing_*`");
+    const ai3 = aiIndexToolIssues(tmp);
+    assert("引用符の外の designer__ の名前と、どの道具の頭でもないまとめての書き方も、無い名前として検出する", ai3.length === 2 && ai3.some((a) => a.message.includes(": ghost_tool")) && ai3.some((a) => a.message.includes("nothing_*")), JSON.stringify(ai3));
+    const allowed = unlistedToolIssues(tmp, { designer__lonely_tool: "試しの理由", designer__gone_tool: "消えた道具", designer__workspace_open: " " });
+    assert("載せない道具の許しは、理由が要り、消えた道具が残っていれば検出する", allowed.some((u) => u.message.includes("もうありません: designer__gone_tool")) && allowed.some((u) => u.message.includes("designer__workspace_open に、手引きに載せない理由がありません")) && !allowed.some((u) => u.message.includes(": designer__lonely_tool。")), JSON.stringify(allowed));
     const all = runChecks(tmp);
     assert("runChecks: 全体を通して、error と知らせを返す", all.errors.length > 0 && all.infos.length > 0 && all.docCount >= 4);
   } finally { rmSync(tmp, { recursive: true, force: true }); }

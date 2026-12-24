@@ -8,8 +8,10 @@ let starters: StartersInfo;
 const getStartersMock = vi.fn(() => Promise.resolve(starters));
 const openSampleMock = vi.fn((..._args: unknown[]) => Promise.resolve("ws-new"));
 
+let locationState: unknown = null;
 vi.mock("react-router-dom", () => ({
   useNavigate: () => navigateMock,
+  useLocation: () => ({ pathname: "/workspace/select", search: "", hash: "", state: locationState, key: "t" }),
 }));
 
 vi.mock("../../mcp/mcpBridge", () => ({
@@ -76,6 +78,16 @@ describe("WorkspaceSelectView", () => {
     render(<WorkspaceSelectView />);
 
     expect(screen.getByText(/harmony\.json が不正/)).toBeVisible();
+  });
+
+  it("URL で開いたワークスペースを断られて戻ってきたときは、その理由を出す (#1828)", () => {
+    locationState = { openError: "このワークスペースは新しい保存の形 (保存の形 2) です。読み違えないよう断ります。" };
+    try {
+      render(<WorkspaceSelectView />);
+      expect(screen.getByText(/新しい保存の形 \(保存の形 2\)/)).toBeVisible();
+    } finally {
+      locationState = null;
+    }
   });
 
   it("does not show the e2e bypass sentinel as a user-facing error", () => {

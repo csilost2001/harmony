@@ -106,6 +106,8 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
   const [inspectNameState, setInspectName] = useState<string | null>(null);
   /** 確認したフォルダが空か (harmony.json の無いフォルダのとき)。分からなければ null */
   const [inspectEmpty, setInspectEmpty] = useState<boolean | null>(null);
+  // 調べたフォルダが、この版の知らない保存の形か (「harmony.json が不正」ではなく、新しい形だと出す。#1828)
+  const [inspectUnsupported, setInspectUnsupported] = useState(false);
   /** 確かめ終わったパス (判定の結果が、どのパスのものか)。入力を変えた直後は、前のパスの判定が残っているので、Enter で開く前に見比べる */
   const [inspectedPath, setInspectedPath] = useState<string | null>(null);
   const [errorMsgState, setErrorMsg] = useState<string | null>(null);
@@ -153,6 +155,7 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
     }
     const seq = ++inflightSeqRef.current;
     setStatus("inspecting");
+    setInspectUnsupported(false);
     setErrorMsg(null);
     setInspectName(null);
     try {
@@ -162,6 +165,7 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
       setInspectedPath(trimmed);
       setInspectName(result.name ?? null);
       setInspectEmpty(typeof result.empty === "boolean" ? result.empty : null);
+      setInspectUnsupported(result.status === "invalid" && !!result.unsupportedFormat);
       if (result.status === "invalid" && result.reason) {
         setErrorMsg(result.reason);
       }
@@ -447,7 +451,9 @@ export function AddWorkspaceDialog({ onClose, onAdded, initialPath = "" }: AddWo
             data-status="invalid"
             style={{ padding: "8px 12px", background: "var(--danger-bg, #f8d7da)", borderRadius: "4px", marginBottom: "12px", color: "var(--danger-text, #721c24)" }}
           >
-            <i className="bi bi-exclamation-circle" /> harmony.json が不正です。ファイルを修正するか、初期化し直してください。
+            <i className="bi bi-exclamation-circle" /> {inspectUnsupported
+              ? "このワークスペースは新しい形で書かれていて、この版の Harmony では開けません (何も書き換えていません)。"
+              : "harmony.json が不正です。ファイルを修正するか、初期化し直してください。"}
             {errorMsg && <div style={{ fontSize: "0.8rem", marginTop: "4px", opacity: 0.8 }}>{errorMsg}</div>}
           </div>
         )}

@@ -3,6 +3,7 @@
  * 設計どうしの参照 (テーブル・処理フローの有無) は integrity.ts の x-ref-kind の検査が見る。ここは、定義の中の整合と、他の設計との突き合わせ。
  * 純粋関数で、書き込まない。仕様: docs/spec/generic-definition-layer.md §4.2.1 / docs/spec/design-check.md
  */
+import { attachIssueKind } from "./issueKinds.js";
 import type { DesignDocInput, DocIssue, DocTable } from "../designDocument.js";
 import { buildStateMachinePlans } from "../stateMachineGen.js";
 import { dbFunctionParams, isTriggerReturns } from "../dbFunction.js";
@@ -49,7 +50,7 @@ function cronOk(expr: string): boolean {
 /** 汎用定義の指摘の位置 (定義の種類と名前。要確認の「直す」で定義を開く。#1767) */
 const defLoc = (kind: string, name: string): NonNullable<DocIssue["location"]> => ({ ids: { definitionKind: kind, definitionName: name } });
 
-export function checkGenericDefinitions(input: DesignDocInput): DocIssue[] {
+function checkGenericDefinitionsRaw(input: DesignDocInput): DocIssue[] {
   const out: DocIssue[] = [];
   const tableById = new Map(input.tables.map((t) => [t.id, t] as const));
   const flowById = new Map(input.flows.map((f) => [f.meta.id, f] as const));
@@ -312,4 +313,9 @@ function checkDbFunctionCalls(input: DesignDocInput, out: DocIssue[]): void {
     if (call.argCount === params.length) continue;
     push(caller, `${where}が、DB の関数「${def.name}」を引数 ${call.argCount} つで呼んでいますが、定義は引数 ${params.length} つです (${def.name}(${params.map((p) => p.name).join(", ")}))`);
   }
+}
+
+/** 指摘に検査の種類を付けて返す (#1805。種類の決まらない指摘は、試験の中で止まる) */
+export function checkGenericDefinitions(input: DesignDocInput): DocIssue[] {
+  return checkGenericDefinitionsRaw(input).map((x) => attachIssueKind(x));
 }

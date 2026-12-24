@@ -6,6 +6,8 @@ category: record
 
 # e2e-vite-stability.md
 
+> **記録**: 過去の時点の記録 (索引の status は record)。今の仕様ではない。今の仕様は [仕様書の索引](index.json) の status が current のものを読む。
+
 Vite dev server (port 5173) が e2e batch 実行中に間欠 crash する問題の調査記録 + 既知回避策 (#992)。
 
 ## 観測症状

@@ -2,6 +2,7 @@
  * 命名規約の検査。規約カタログの正規表現 (`@conv.regex.namingTable` など決まったキー) に、物理名・ID が合っているかを見る。
  * 接頭辞の規約も、正規表現 (例: `^m_`) で書く。キーが無いときは、DB 規約の `namingConvention` (snake_case など) を、テーブル・カラムの物理名の既定の規約にする。
  */
+import { attachIssueKind } from "./issueKinds.js";
 import type { DesignDocInput, DocIssue } from "../designDocument.js";
 import { checkRegexSafety } from "./settings.js";
 
@@ -28,7 +29,7 @@ export function conventionPattern(name: string | undefined): { label: string; pa
 
 interface Rule { source: string; pattern: RegExp; description: string; example?: string }
 
-export function namingIssues(input: DesignDocInput): DocIssue[] {
+function namingIssuesRaw(input: DesignDocInput): DocIssue[] {
   const issues: DocIssue[] = [];
   const rules = new Map<NamingKey, Rule>();
   for (const key of Object.keys(NAMING_KEYS) as NamingKey[]) {
@@ -66,4 +67,9 @@ export function namingIssues(input: DesignDocInput): DocIssue[] {
   }
   for (const f of input.flows) check("namingProcessFlow", f.meta.id, `処理フロー ${f.meta.name ?? f.meta.id}`, "処理フローの ID", { kind: "processFlow", id: f.meta.id });
   return issues;
+}
+
+/** 指摘に検査の種類を付けて返す (#1805。種類の決まらない指摘は、試験の中で止まる) */
+export function namingIssues(input: DesignDocInput): DocIssue[] {
+  return namingIssuesRaw(input).map((x) => attachIssueKind(x));
 }

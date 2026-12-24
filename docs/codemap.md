@@ -13,7 +13,7 @@ description: "コードの地図: 用語・機能 → 実装のファイル。�
 | `shared/src/` | frontend と backend が共有する、**画面なしで動く計算**: 設計書の組み立て・分析・判定表・「流れ」の言葉・取り込み・検証。試験は frontend 側に置く (shared には試験の実行がない) |
 | `backend/src/` | MCP + WebSocket の常駐サーバ (port 5179)。設計ファイルの読み書き・編集セッション・運用の記録 |
 | `frontend/src/` | React の画面。設計を編集・閲覧する |
-| `schemas/v3/` | 設計の JSON Schema (一次成果物。設計者の専権) |
+| `schemas/v3/` | 設計の JSON Schema (一次成果物。変え方は [schema-governance.md](spec/schema-governance.md)) |
 | `ai-skills/` | AI の手順 (スキル)。MCP の Prompts としても出る |
 | `examples/` | サンプルのプロジェクト。近い業務の例を読む (`examples/PATTERNS.md`) |
 
@@ -37,6 +37,9 @@ description: "コードの地図: 用語・機能 → 実装のファイル。�
 | 設計全体の要約 (`get_project_context`) | `backend/src/projectContext.ts` |
 | 読み取り専用・拒否・プロファイル | `backend/src/security/mcpAccess.ts` `backend/src/security/mcpProfiles.ts` |
 | tool の注釈・短い説明・エラーの直し方 | `backend/src/mcpToolMeta.ts` |
+| 丸ごと置き換える道具の版の確かめ・設計を消す道具の予行と戻し方 | `backend/src/mcpReplaceGuard.ts` `backend/src/mcpDeleteGuard.ts` (道具に足す引数は `backend/src/mcpReplaceTools.ts` `backend/src/mcpDeleteTools.ts`) |
+| 接続ごとの作業先 (`?workspace=`・`expectWorkspace`)・一覧から外した道具の断り | `backend/src/mcpWorkspace.ts` `backend/src/mcpRemovedTools.ts` |
+| 道具と手引きの食い違いの検査 (手引きに無い道具・無い道具の名前) | `scripts/verify/docs-freshness.mjs` |
 | AI の書き込みの監査ログ | `backend/src/ops/auditMap.ts` `shared/src/ops/auditTools.ts` |
 
 ## 設計の保存
@@ -69,6 +72,8 @@ description: "コードの地図: 用語・機能 → 実装のファイル。�
 | 機能 | ファイル |
 |---|---|
 | 設計書 (HTML / 要確認) | `shared/src/designDocument.ts` |
+| 指摘の人向けの文・機械向けの文・位置 (`message` / `detail` / `location`) | `shared/src/analysis/issueText.ts` |
+| 仮の ID (作るときに ID を渡さなかった設計) の見分けと指摘 | `shared/src/analysis/temporaryId.ts` |
 | 影響分析・未使用・用語・命名・進捗・SQL の一覧 | `shared/src/analysis/` |
 | テスト観点表 | `shared/src/testViewpoints.ts` |
 | DDL / OpenAPI / Excel の取り込み | `shared/src/importers/` |
@@ -80,6 +85,10 @@ description: "コードの地図: 用語・機能 → 実装のファイル。�
 | 機能 | ファイル |
 |---|---|
 | 画面の経路・タブ | `frontend/src/components/AppShell.tsx` |
+| メニューと、一覧の画面の上の区分のタブ (「データ」「プロジェクトの決まり」「画面の部品」) | `frontend/src/components/menuItems.ts` `frontend/src/components/HeaderMenu.tsx` |
+| 画面の言葉の対応表 (設計データの英語の名前を見出しに出さない) と、その検査 | `docs/spec/ui-terms.md` `shared/src/screenEditorTerms.ts` `frontend/src/utils/uiTermsAudit.test.ts` |
+| 最初の画面 (サンプルを開く・名前で新しく作る) | `frontend/src/components/workspace/WorkspaceSelectView.tsx` `backend/src/workspaceStarter.ts` |
+| 外の書き込みの検出と、編集中の画面の帯・上書きの確認 | `backend/src/externalChanges.ts` `frontend/src/utils/externalChangeNotice.ts` `frontend/src/hooks/useResourceEditor.ts` |
 | 画面の設計 (1 つのタブ・1 つの編集。「デザイン \| 表で見る」の切り替え。#1768) | `frontend/src/components/screen-editor/ScreenEditor.tsx` (編集は `frontend/src/components/screen-editor/useScreenEditorHost.ts`)。仕様: `docs/spec/screen-unified-editor.md` |
 | 業務部品デザイナ (画面の設計の「デザイン」) | `frontend/src/components/screen-layout/` `shared/src/screenLayout.ts`。右の詳細 (見た目 / データ / 動き / チェック) は `frontend/src/components/screen-layout/LayoutInspector.tsx` と `frontend/src/components/screen-layout/inspector/` |
 | 画面の設計の「表で見る」(前の項目定義) | `frontend/src/components/screen-items/ScreenItemsView.tsx`。行を選ぶと右の詳細 (デザインと同じ部品) を `frontend/src/components/screen-items/ItemsDetailPanel.tsx` が出す。行のキー (行を項目に結ぶ) は `frontend/src/utils/itemRowKeys.ts` |

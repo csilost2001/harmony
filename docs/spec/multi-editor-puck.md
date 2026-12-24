@@ -1,6 +1,6 @@
 ---
-description: "GrapesJS ベースの既存デザイナに加え、React 向けコンポーネントエディタ「Puck (by Measured)」を併設し、画面ごとに editorKind / cssFramework を選択可能にする framework 中規模拡張の仕様書。"
-status: current
+description: "記録 (廃止。旧エディタは 2026-10 に廃止した)。GrapesJS ベースの既存デザイナに加え、React 向けコンポーネントエディタ「Puck (by Measured)」を併設し、画面ごとに editorKind / cssFramework を選択可能にする framework 中規模拡張の仕様書。"
+status: deprecated
 category: ui
 ---
 

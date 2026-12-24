@@ -47,7 +47,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 export const LEGACY_PROJECT_KEYS = ["tables", "screens", "processFlows", "edges", "updatedAt"] as const;
 
 /** v3 の harmony.json の最上位に使える項目 (スキーマの properties と同じ) */
-const V3_PROJECT_KEYS = new Set(["$schema", "schemaVersion", "dataDir", "meta", "extensionsApplied", "entities", "authoring", "techStack"]);
+const V3_PROJECT_KEYS = new Set(["$schema", "schemaVersion", "storageFormat", "dataDir", "meta", "extensionsApplied", "entities", "authoring", "techStack"]);
 
 /** harmony.json の最上位にある、旧形式の項目の名前 (v3 で使える項目は含めない) */
 export function findLegacyProjectKeys(project: unknown): string[] {

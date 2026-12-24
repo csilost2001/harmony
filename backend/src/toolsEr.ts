@@ -15,7 +15,7 @@ export const erTools = [
   {
     name: "designer__export_spec",
     description:
-      "プロジェクトの統合仕様書をJSON形式で出力します。テーブル定義・リレーション（物理/論理/概念）・画面情報・画面遷移を含む、PG工程のAIエージェントが正確に解釈可能なフォーマットです。",
+      "ワークスペースの統合仕様書をJSON形式で出力します。テーブル定義・リレーション（物理/論理/概念）・画面情報・画面遷移を含む、PG工程のAIエージェントが正確に解釈可能なフォーマットです。",
     inputSchema: {
       type: "object" as const,
       properties: {},

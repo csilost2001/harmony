@@ -35,10 +35,16 @@ export function isWriteTool(name: string): boolean {
   return !isReadOnlyTool(name) && !name.startsWith("designer__workspace_");
 }
 
+/**
+ * expectWorkspace の詳しい説明。書く道具の全部 (100 個あまり) に同じ長い文を載せると、道具の一覧が大きくなる (#1805)。
+ * 道具ごとの引数の説明は 1 行にし、詳しい説明は、接続したときの案内 (SERVER_INSTRUCTIONS) と designer__get_tool_guide に 1 回だけ書く
+ */
+export const EXPECT_WORKSPACE_GUIDE =
+  "書く道具の任意の引数 expectWorkspace: 書く先のワークスペースの絶対の道 (designer__workspace_status の active.path) か、最近開いた一覧の id (designer__workspace_list の id。harmony.json の id は受けない)。今の作業先と違えば、書かずに断る (code: WORKSPACE_MISMATCH。断りの文に、今の作業先と、書く先の変え方が出る)。2 つの AI・作業フォルダが同じ backend を使うときの取り違えを防ぐ";
+
 const EXPECT_WORKSPACE_SCHEMA = {
   type: "string",
-  description:
-    "任意。書く先のワークスペースの絶対の道 (designer__workspace_status の active.path) か、最近開いた一覧の id (designer__workspace_list の id。harmony.json の id は受けない)。今の作業先と違えば、書かずに断る (code: WORKSPACE_MISMATCH)。2 つの AI・作業フォルダが同じ backend を使うときの取り違えを防ぐ",
+  description: "任意。書く先のワークスペースの絶対の道か一覧の id。違えば書かずに断る",
 } as const;
 
 /** 書く道具の inputSchema に `expectWorkspace` を足した一覧を返す (元の定義は変えない) */
@@ -159,6 +165,7 @@ export async function resolveWorkspacePin(url: string | undefined): Promise<{ pi
   const inspect = await inspectWorkspacePath(target);
   if (inspect.status === "notFound") return fail(value, `フォルダが見つかりません (${inspect.path})`);
   if (inspect.status === "needsInit") return fail(value, `ワークスペースではありません (harmony.json が無い: ${inspect.path})`);
+  if (inspect.status === "invalid" && inspect.unsupportedFormat) return fail(value, inspect.reason);
   if (inspect.status === "invalid" && !inspect.repairable) return fail(value, `ワークスペースの harmony.json が不正です (${inspect.reason})`);
   if (inspect.status !== "ready" && inspect.status !== "invalid") return fail(value, "ワークスペースを開けません");
   return { pin: { value }, path: inspect.path };

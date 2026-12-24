@@ -101,6 +101,9 @@ export class WsBridge extends EventEmitter {
     void resolveDataRoot(root).then((dr) => markDesignFilesChanged(paths.filter((p) => !p.includes("#")).map((p) => nodePath.join(dr, ...p.split("/"))))).catch(() => undefined);
     for (const ev of evs) this.broadcast({ wsId: root, event: ev.event, data: { ...ev.data, external: true } });
     this.broadcast({ wsId: root, event: "externalFilesChanged", data: { paths } });
+  }, (root, problem) => {
+    // 開いているあいだに、外 (git の取り込みなど) で保存の形の印が、この版の知らないものに変わった。次の保存は断る (storageCore の書く前の検査)。画面へ知らせる (#1828)
+    this.broadcast({ wsId: root, event: "workspaceFormatUnsupported", data: { message: problem.message, code: problem.code } });
   });
   // 一覧の要約の写しは、監視が動いているワークスペースでは知らせのあったファイルだけを読み直す。動いていなければ、読み出しの前に全部を確かめる (#1803)
   private readonly watchProbeRegistered = (setWatchProbe((r) => this.externalWatcher.isWatching(r) || this.externalWatcher.isWatching(nodePath.resolve(r))), true);

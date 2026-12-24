@@ -8,7 +8,7 @@ AI は、まずこれらを読む。
 - [仕様書の索引](docs/spec/index.json): docs/spec の全仕様書の要約・状態 (current / deprecated / record)・種別
 - [用語集](docs/glossary.json): 日本語の用語 ↔ スキーマ ↔ MCP tool ↔ 仕様書
 - [作業別のレシピ](docs/spec/ai-recipes.md): tool の呼び順と、よくある失敗の逆引き
-- [リポジトリの共通ルール](AGENTS.md): 守ること (schema は設計者の専権、main へ直接コミットしない 等)
+- [リポジトリの共通ルール](AGENTS.md): 守ること (schema などの仕様は AI が決め理由を残す、main へ直接コミットしない 等)
 
 ## MCP
 

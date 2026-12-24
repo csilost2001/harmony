@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const skipTests = process.argv.includes("--skip-tests");
+// 点検の指摘に、検査の種類 (shared/src/analysis/issueKinds.ts) が決まらなければ止める (サンプルの点検・試験とも。#1805)
+process.env.HARMONY_STRICT_ISSUE_KINDS ??= "1";
 // examples/ の各サンプルが、設計書の「要確認事項」を警告以上で持っていないこと (サンプルは見本なので常にきれいに保つ)
 const sampleDirs = fs.readdirSync(path.join(root, "examples"), { withFileTypes: true })
   .filter((d) => d.isDirectory() && fs.existsSync(path.join(root, "examples", d.name, "harmony.json")))
@@ -46,6 +48,7 @@ const steps = [
     ["共通の Claude Code の許可の確かめの試験", "node", ["--test", "scripts/dev/shared-claude-settings.test.mjs"], root], // #1597
     ["html-qa の試験", "node", ["--test", "scripts/dev/html-qa-markers.test.mjs"], root], // 本体の試験は csilost2001/html-qa (#1608)
     ["設計の点検の端末の出力の形の試験", "node", ["--test", "scripts/check-design.test.mjs"], root], // 端末の行を文字で読む道具のため (#1785)
+    ["机上演習のコマンドの試験", "node", ["--test", "scripts/dev/walk-flow.test.mjs"], root], // #1805
     // shared の試験は、ビルド (dist) に入れないので、ふだんの型検査の対象から外れる。試験も含めて、書き出しなしで型を確かめる
     ["shared 試験の型検査", "npx", ["tsc", "--noEmit", "-p", "tsconfig.test.json"], path.join(root, "shared")],
     ["shared 単体テスト", "npx", ["vitest", "run", "--reporter=dot"], path.join(root, "shared")],

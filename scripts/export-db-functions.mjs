@@ -12,14 +12,14 @@
  */
 import fs from "node:fs";
 import { dbFunctionSetProblems, dbFunctionsToSql } from "@harmony/shared";
-import { loadWorkspaceInput } from "./lib/load-workspace.mjs";
+import { loadWorkspaceInputOrExit } from "./lib/load-workspace.mjs";
 
 const args = process.argv.slice(2);
 const VALUE_OPTS = new Set(["--out", "--name"]);
 const dir = args.find((a, i) => !a.startsWith("--") && !VALUE_OPTS.has(args[i - 1]));
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 if (!dir) { console.error("usage: export-db-functions.mjs <workspace-dir> [--out file] [--name 関数の名前]"); process.exit(2); }
-const loaded = loadWorkspaceInput(dir, (m) => console.error(m));
+const loaded = loadWorkspaceInputOrExit(dir, (m) => console.error(m));
 if (!loaded) { console.error(`harmony.json が読めません: ${dir}`); process.exit(2); }
 
 // --name は 1 つ以上の関数の名前を取る。値が無い・無い名前を渡したときは、空の出力を作らず、終了コード 1 で止める

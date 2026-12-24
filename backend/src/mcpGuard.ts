@@ -29,6 +29,7 @@ export const ERROR_CODES = {
   WORKSPACE_UNAVAILABLE: "接続の URL (?workspace=) で決めた作業先を開けない (別の作業先へは落とさない。URL を直す)",
   WORKSPACE_PINNED: "接続の URL (?workspace=) で作業先を決めた接続では、作業先を切り替えられない (workspace_open / workspace_close)",
   WORKSPACE_MISMATCH: "書く道具の expectWorkspace が、今の作業先と違う (書いていない)",
+  WORKSPACE_FORMAT_UNSUPPORTED: "作業先が、この版の Harmony の知らない保存の形 (harmony.json の storageFormat) かスキーマの版。読みも書きもしない (Harmony を新しくするか、新しい版で前の形へ戻す)",
   NOT_FOUND: "指定した設計・工程などが見つからない",
   TIMEOUT: "時間切れ (処理は裏で続いていることがある)",
   RESPONSE_TOO_LARGE: "応答が大きすぎる (絞り込んで呼び直す)",
