@@ -231,7 +231,8 @@ function hitsOf(rel: string): string[] {
   return hits;
 }
 
-describe("画面の言葉 (#1785・#1766)", () => {
+// 編集画面まで広げて (#1766) 読むファイルが 200 を超えたので、混んだ機械でも時間切れにならないよう上限を延ばす
+describe("画面の言葉 (#1785・#1766)", { timeout: 60_000 }, () => {
   const files = [...new Set(SCOPE.flatMap(listFiles))];
 
   it("検査する画面のファイルがある (道の書き間違いが無い)", () => {
