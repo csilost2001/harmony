@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTransientState } from "../../hooks/useTransientState";
 import { type SqlDialect, SQL_DIALECT_LABELS } from "../../utils/ddlGenerator";
 import { alterToText, generateAlterDdl } from "../../utils/ddlAlter";
 import { mcpBridge } from "../../mcp/mcpBridge";
@@ -25,7 +26,7 @@ interface Loaded<T> { key: string; value: T; error?: string }
 
 export function DdlPreviewDrawer({ ddl, dialect, onDialectChange, defaultOpen = false, diff }: Props) {
   const [open, setOpen] = useState(defaultOpen);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useTransientState<boolean>(false, 2000);
   const [mode, setMode] = useState<"create" | "alter" | "sample">("create");
   const [sampleRows, setSampleRows] = useState(3);
   const [picked, setPicked] = useState("");
@@ -73,7 +74,6 @@ export function DdlPreviewDrawer({ ddl, dialect, onDialectChange, defaultOpen = 
   const handleCopy = () => {
     navigator.clipboard.writeText(shown);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
   };
 
   return (

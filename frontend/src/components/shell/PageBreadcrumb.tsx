@@ -51,7 +51,7 @@ export function CrumbTrail({ crumbs, current }: { crumbs: Crumb[]; current?: Rea
 
 /**
  * 編集画面の頁の見出しの左に置くパンくず (#1765)。「区分 › 一覧 › 」のあとに current (名前・名前の欄など) を置く。
- * 一覧の所を押すと一覧のタブへ移る (1 回で戻れる)。
+ * 一覧の所を押すと一覧のタブへ移る (1 回で戻れる)。設計 1 件でない画面 (画面フロー・規約カタログなど) は、最後の画面名が頁の見出し (h1) になる。
  */
 export function PageCrumbNav({ tabType, current, list }: { tabType: TabType; current?: ReactNode; list?: Crumb }) {
   const base = breadcrumbFor({ type: tabType, label: "" });
@@ -60,7 +60,7 @@ export function PageCrumbNav({ tabType, current, list }: { tabType: TabType; cur
   const inCrumb = crumbs[crumbs.length - 1].label === "";
   return (
     <nav className="page-breadcrumb page-breadcrumb--inline" aria-label="パンくず" data-testid="page-breadcrumb">
-      <CrumbTrail crumbs={crumbs} current={inCrumb ? current : undefined} />
+      <CrumbTrail crumbs={crumbs} current={inCrumb ? current : <span role="heading" aria-level={1}>{crumbs[crumbs.length - 1].label}</span>} />
     </nav>
   );
 }

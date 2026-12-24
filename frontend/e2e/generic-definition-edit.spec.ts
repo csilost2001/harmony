@@ -81,7 +81,7 @@ test.describe("汎用定義の編集", () => {
     await expect(page.getByText(/やり直しました: /)).toBeVisible();
 
     // Ctrl+Z (入力欄の外で)
-    await page.locator("h2").first().click();
+    await page.locator(".gd-editor-title").click();
     await page.keyboard.press("Control+z");
     await expect(purpose).toHaveValue(original);
   });

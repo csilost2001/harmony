@@ -1,5 +1,6 @@
 import { KeyName } from "../common/KeyName";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useTransientState } from "../../hooks/useTransientState";
 import { KindSections } from "./KindSections";
 import { useNavigate, useParams } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
@@ -87,7 +88,7 @@ function GenericDefinitionEditorBody() {
   const [error, setError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useTransientState<boolean>(false, 3000);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   // 他の画面と同じ「閲覧中 → 編集開始 → 編集中」。編集開始まで、入力欄は触れない (開いただけで原本を書き換えない)
   const [editing, setEditing] = useState(false);
@@ -426,8 +427,7 @@ function GenericDefinitionEditorBody() {
       .then(() => ensureEditSession())
       .then((sid) => (sid ? reload({ silent: true, keepUnsaved: true }) : undefined))
       .catch(() => { /* logged inside */ });
-    setTimeout(() => setSaveSuccess(false), 3000);
-  }, [discardEditSession, ensureEditSession, reload]);
+  }, [discardEditSession, ensureEditSession, reload, setSaveSuccess]);
 
   /** 編集開始: 編集セッションを作ってから、入力欄を使えるようにする (作れなければ閲覧のまま。ほかの人が編集中でも始められ、保存のときに衝突を検出する) */
   const startEditing = useCallback(async () => {

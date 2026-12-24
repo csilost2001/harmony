@@ -56,7 +56,7 @@ let ws: OpenedWorkspace;
 
 async function setup(page: Page) {
   await ws.gotoActive(page, `/process-flow/edit/${normalizeId(groupId)}`);
-  await expect(page.locator(".process-flow-editor, [class*='process-flow-editor']")).toBeVisible({ timeout: 10000 });
+  await expect(page.getByTestId("pf-action-picker")).toBeVisible({ timeout: 10000 });
   // ResumeOrDiscardDialog 遅延表示への retry-loop (#683 edit-session-draft 残骸対応)
   await page.waitForTimeout(500);
   for (let _i = 0; _i < 3; _i++) {
