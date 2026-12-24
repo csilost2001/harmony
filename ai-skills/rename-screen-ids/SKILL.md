@@ -12,7 +12,7 @@ disable-model-invocation: true
 
   処理フロー:
     1. get_rename_context で未命名項目を取得
-    2. Claude が label / placeholder / htmlFragment / headingContext から業務名を推論
+    2. AI が label / placeholder (古い形の画面は htmlFragment / headingContext も) から業務名を推論
     3. マッピング表をユーザーに提示
     4. ユーザー確認後に apply_rename_mapping を実行
     5. 結果を報告
@@ -54,8 +54,10 @@ disable-model-invocation: true
 **参照優先順位 (高→低):**
 1. `label` — 画面項目の日本語ラベル (最も信頼性が高い)
 2. `placeholder` — 入力欄のプレースホルダー
-3. `headingContext` — 直前の見出し / legend テキスト
-4. `htmlFragment` — 周辺 HTML 断片 (label タグ等を読み取る)
+3. `headingContext` — 直前の見出し / legend テキスト (古い形で保存した画面だけ。今の画面 (業務部品の木) では空)
+4. `htmlFragment` — 周辺 HTML 断片 (同上。今の画面では空)
+
+手がかりは保存したファイルから組み立てる (画面で未保存の編集は含まない)。今の画面では `label` と `placeholder` が手がかりの中心になる。足りないときは `designer__get_screen_layout` で部品の木 (どの区画・見出しの下にあるか) を読む。
 
 **命名規則:**
 - **camelCase** で書く (例: `userName`, `postalCode`, `loginId`)

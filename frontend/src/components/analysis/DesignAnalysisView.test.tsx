@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { buildDesignDocument, issueJump, issueKey, type CheckSettings, type DesignDocInput } from "@harmony/shared";
+import { buildDesignDocument, issueJump, issueKey, summarizeIssueKinds, type CheckSettings, type DesignDocInput } from "@harmony/shared";
 import { deepLinkHash } from "../../utils/deepLink";
 import { clearPendingJump, getPendingJump, jumpLink } from "../../utils/issueJump";
 import { tiny } from "./logic/fixtures";
@@ -460,5 +460,52 @@ describe("書き出し", () => {
     fireEvent.click(screen.getByRole("button", { name: "読み直す" }));
     await waitFor(() => expect(screen.getByTestId("an-openapi-count").textContent).toContain("1 操作"));
     expect(screen.getByTestId("an-preview").textContent).toContain('"openapi": "3.0.3"');
+  });
+});
+
+describe("要確認: 種類ごと (#1805)", () => {
+  it("種類ごとの表に、名前・入った版・件数・代表・直し方を出し、「この種類を見る」で下の一覧をその種類に絞る", async () => {
+    await open();
+    const doc = buildDesignDocument(input);
+    const kinds = summarizeIssueKinds(doc.issues);
+    expect(kinds.kinds.length).toBeGreaterThan(0);
+    const table = screen.getByTestId("an-issue-kinds-table");
+    const first = kinds.kinds[0];
+    const cell = within(table).getAllByTestId("an-issue-kind").find((c) => c.getAttribute("data-kind") === first.kind)!;
+    expect(cell.textContent).toContain(first.name);
+    expect(cell.textContent).toContain(`入った版 ${first.since}`);
+    const row = cell.closest("tr")!;
+    expect(row.textContent).toContain(`${first.count} 件`);
+    expect(row.textContent).toContain(first.howTo);
+    fireEvent.click(within(row).getByTestId("an-issue-kind-open"));
+    const listed = within(screen.getByTestId("an-issues-table")).getAllByRole("row").slice(1);
+    expect(listed).toHaveLength(first.count);
+    fireEvent.click(screen.getByTestId("an-issues-kind-clear"));
+    expect(within(screen.getByTestId("an-issues-table")).getAllByRole("row").slice(1).length).toBe(doc.issues.length);
+  });
+
+  it("同じ種類が 2 件以上なら、理由を 1 つ書いてまとめて抑制できる (1 件ずつの抑制と同じ形で送る)", async () => {
+    rpc["designCheck.suppress"] = () => ({ settings, problems: [] });
+    await open();
+    const doc = buildDesignDocument(input);
+    const many = summarizeIssueKinds(doc.issues).kinds.find((k) => k.count > 1)!;
+    expect(many, "見本 (tiny) に、2 件以上の種類がある").toBeDefined();
+    // 1 件だけの種類には、まとめて抑制のボタンを出さない
+    const single = summarizeIssueKinds(doc.issues).kinds.find((k) => k.count === 1)!;
+    const singleRow = within(screen.getByTestId("an-issue-kinds-table")).getAllByTestId("an-issue-kind").find((c) => c.getAttribute("data-kind") === single.kind)!.closest("tr")!;
+    expect(within(singleRow).queryByTestId("an-kind-suppress-open")).toBeNull();
+    const cell = within(screen.getByTestId("an-issue-kinds-table")).getAllByTestId("an-issue-kind").find((c) => c.getAttribute("data-kind") === many.kind)!;
+    const row = cell.closest("tr")!;
+    fireEvent.click(within(row).getByTestId("an-kind-suppress-open"));
+    expect((within(row).getByTestId("an-kind-suppress-submit") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(row).getByTestId("an-kind-suppress-reason"), { target: { value: "まとめて意図どおり" } });
+    fireEvent.click(within(row).getByTestId("an-kind-suppress-submit"));
+    await waitFor(() => expect(request.mock.calls.some(([m]) => m === "designCheck.suppress")).toBe(true));
+    const [, params] = request.mock.calls.find(([m]) => m === "designCheck.suppress")! as [string, { items: Array<{ key: string; reason: string; detail: string; severity: string; section: string }> }];
+    expect(params.items).toHaveLength(many.count);
+    for (const it of params.items) {
+      expect(it.reason).toBe("まとめて意図どおり");
+      expect(it.key).toBe(issueKey({ severity: it.severity as "warning", section: it.section, message: it.detail }));
+    }
   });
 });

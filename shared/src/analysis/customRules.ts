@@ -3,6 +3,7 @@
  * 例: 「テーブルには説明が必須」「処理フローの成熟度が確定なら、各アクションに SLA が要る」。
  * 実行できるのは、宣言された比較だけ (任意のコードは実行しない)。
  */
+import { attachIssueKind } from "./issueKinds.js";
 import type { DesignDocInput, DocIssue, DocIssueRef } from "../designDocument.js";
 import { RULE_TARGET_LABELS, type CustomRule, type RuleCheck, type RuleTarget } from "./settings.js";
 
@@ -73,7 +74,7 @@ function subjects(input: DesignDocInput): Subject[] {
   return out;
 }
 
-export function customRuleIssues(input: DesignDocInput): DocIssue[] {
+function customRuleIssuesRaw(input: DesignDocInput): DocIssue[] {
   const rules = (input.checkSettings?.rules ?? []).filter((r) => r.enabled !== false);
   if (!rules.length) return [];
   const all = subjects(input);
@@ -101,4 +102,9 @@ function evaluateRule(rule: CustomRule, all: readonly Subject[], issues: DocIssu
       message: human, detail: machine, location: { field: rule.path, ...(sub.ids ? { ids: sub.ids } : {}) },
     });
   }
+}
+
+/** 指摘に検査の種類を付けて返す (#1805。種類の決まらない指摘は、試験の中で止まる) */
+export function customRuleIssues(input: DesignDocInput): DocIssue[] {
+  return customRuleIssuesRaw(input).map((x) => attachIssueKind(x));
 }

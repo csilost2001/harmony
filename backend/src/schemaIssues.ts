@@ -10,11 +10,11 @@ import { readProjectWithUnregistered } from "./registryMerge.js";
 import { ajvWhereHuman, describeAjvError } from "./ajvMessages.js";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { entityDirOf, harmonyFile, listAllTables, listEntitiesReadOnly, listProcessFlows, readLayoutComponentsStore, readScreenEntity, resolveDataRoot, validateDocSchema, validateEntitySchema, validateGenericDefinitionSchema, type DocSchemaKind } from "./projectStorage.js";
+import { entityDirOf, harmonyFile, listEntitiesReadOnly, readLayoutComponentsStore, readScreenEntity, resolveDataRoot, validateDocSchema, validateEntitySchema, validateGenericDefinitionSchema, type DocSchemaKind } from "./projectStorage.js";
 import { readJSON } from "./storageCore.js";
 import { createFileMemo } from "./fileMemo.js";
 import { readCheckSettings } from "./designCheckSettings.js";
-import { describePointer, isTemporaryId, layoutComponentStorageDocIssues, sanitizeBusinessFlow, sanitizeReport, shapeProblems, temporaryIdMessage, type IssueLocation } from "@harmony/shared";
+import { attachIssueKind, describePointer, isTemporaryId, layoutComponentStorageDocIssues, sanitizeBusinessFlow, sanitizeReport, shapeProblems, temporaryIdMessage, type IssueLocation } from "@harmony/shared";
 import { listBusinessFlowsDetailed, listReportsDetailed } from "./docStore.js";
 import { collectOpsIssues } from "./ops/opsIssues.js";
 import { collectScaffoldIssues } from "./ops/scaffold.js";
@@ -34,19 +34,45 @@ export interface SchemaIssue {
 
 type AjvErr = Parameters<typeof describeAjvError>[0];
 /** スキーマ違反 1 件の、人向けの文・機械向けの文・位置 (同じ違反から作る) */
-function schemaText(err: AjvErr, data: unknown): Pick<SchemaIssue, "message" | "detail" | "location"> {
+function schemaText(err: AjvErr, data: unknown, branches: readonly string[] = []): Pick<SchemaIssue, "message" | "detail" | "location"> {
   const p = (err.params ?? {}) as Record<string, unknown>;
   const prop = p.missingProperty ?? p.additionalProperty ?? p.unevaluatedProperty;
   const path = err.instancePath || "/";
   const field = typeof prop === "string" ? prop : path.split("/").filter((x) => x && !/^\d+$/.test(x)).pop();
   return {
-    message: `スキーマ: ${describeAjvError(err, ajvWhereHuman(err, describePointer(data, err.instancePath || "")))}`,
+    message: `スキーマ: ${describeAjvError(err, ajvWhereHuman(err, describePointer(data, err.instancePath || "")))}${branches.length ? ` (候補ごと: ${branches.join(" / ")})` : ""}`,
     detail: `スキーマ: ${describeAjvError(err)}`,
     location: { path: typeof prop === "string" ? `${path === "/" ? "" : path}/${prop}` : path, ...(field ? { field } : {}) },
   };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * oneOf / anyOf (形の候補) の違反は、候補ごとの「型が違います」などと、候補のどれにも当てはまらない 1 件が、同じ場所に並ぶ (#1805)。
+ * 候補ごとの違反 (schemaPath が oneOf / anyOf の下) を外し、「どの形式にも当てはまりません」の 1 件にまとめる。
+ * 外した候補ごとの理由は、その 1 件の人向けの文に短く添える (機械向けの文は前のまま。抑制の印が変わらない)
+ */
+export function collapseBranchErrors<E extends AjvErr & { schemaPath?: string }>(errors: readonly E[]): Array<{ err: E; branches: string[] }> {
+  const parents = errors.filter((e) => e.keyword === "oneOf" || e.keyword === "anyOf");
+  const branchOf = (e: E): E | undefined => parents.find((p) => p !== e && typeof p.schemaPath === "string" && typeof e.schemaPath === "string"
+    && e.schemaPath.startsWith(`${p.schemaPath}/`) && ((e.instancePath ?? "") === (p.instancePath ?? "") || (e.instancePath ?? "").startsWith(`${p.instancePath ?? ""}/`)));
+  const out = new Map<E, string[]>();
+  const kept: E[] = [];
+  for (const e of errors) {
+    const p = branchOf(e);
+    if (p) {
+      const list = out.get(p) ?? [];
+      const sub = (e.instancePath ?? "").slice((p.instancePath ?? "").length).split("/").filter(Boolean).pop();
+      const t = describeAjvError(e, sub ? `「${sub}」` : "この欄");
+      if (!list.includes(t) && list.length < 3) list.push(t);
+      out.set(p, list);
+      continue;
+    }
+    kept.push(e);
+  }
+  return kept.map((err) => ({ err, branches: out.get(err) ?? [] }));
+}
 
 /** ファイルごとの検査結果 (ファイルの状態が変わらないあいだ使い回す。1 件の保存で、全件を検査し直さない) */
 const issueMemo = createFileMemo<SchemaIssue[]>();
@@ -55,7 +81,7 @@ async function computeSchemaIssues(root: string): Promise<SchemaIssue[]> {
   const out: SchemaIssue[] = [];
   const dataRoot = await resolveDataRoot(root);
   const issuesOf = async (kind: "screen" | "table" | "processFlow", label: string, id: string, name: string | undefined, data: unknown): Promise<SchemaIssue[]> =>
-    (await validateEntitySchema(kind, data)).map((err) => ({ severity: "warning" as const, section: `${label} ${name || id}`, ...schemaText(err, data), ref: { kind, id } }));
+    collapseBranchErrors(await validateEntitySchema(kind, data)).map(({ err, branches }) => ({ severity: "warning" as const, section: `${label} ${name || id}`, ...schemaText(err, data, branches), ref: { kind, id } }));
   const fileOf = (kind: "screen" | "table" | "processFlow", id: string) => path.join(entityDirOf(kind, dataRoot), `${id}.json`);
 
   const project = (await readProjectWithUnregistered(root)).project;
@@ -69,10 +95,11 @@ async function computeSchemaIssues(root: string): Promise<SchemaIssue[]> {
       return isRecord(e) ? issuesOf("screen", "画面", s.id, e.name as string | undefined, e) : [];
     }, extras));
   }
-  for (const t of await listAllTables(root)) {
+  // 点検は読み取り: フォルダを作らず、uuid の補完も書かない読み方で一覧にする (#1805。前は、データのフォルダが無いワークスペースに空のフォルダを作っていた)
+  for (const t of await listEntitiesReadOnly("table", root)) {
     if (isRecord(t) && typeof t.id === "string") out.push(...await issueMemo.get(fileOf("table", t.id), () => issuesOf("table", "テーブル", t.id as string, t.name as string | undefined, t)));
   }
-  for (const f of await listProcessFlows(root)) {
+  for (const f of await listEntitiesReadOnly("processFlow", root)) {
     if (isRecord(f) && isRecord(f.meta) && typeof f.meta.id === "string") {
       const id = f.meta.id;
       out.push(...await issueMemo.get(fileOf("processFlow", id), () => issuesOf("processFlow", "処理フロー", id, f.meta && isRecord(f.meta) ? f.meta.name as string | undefined : undefined, f)));
@@ -109,8 +136,8 @@ async function computeOtherSchemaIssues(dataRoot: string): Promise<SchemaIssue[]
         const d = await readJSON<unknown>(file).catch(() => null);
         if (!isRecord(d)) return [];
         const id = typeof d.id === "string" ? d.id : path.basename(file, ".json");
-        return (await validateDocSchema(o.kind, d)).map((err) => ({
-          severity: "warning" as const, section: `${o.label} ${nameOf(d, id)}`, ...schemaText(err, d),
+        return collapseBranchErrors(await validateDocSchema(o.kind, d)).map(({ err, branches }) => ({
+          severity: "warning" as const, section: `${o.label} ${nameOf(d, id)}`, ...schemaText(err, d, branches),
           ...(o.ref ? { ref: { kind: o.ref, id } } : {}),
         }));
       }));
@@ -127,7 +154,7 @@ async function computeOtherSchemaIssues(dataRoot: string): Promise<SchemaIssue[]
         const section = `汎用定義 ${kind}/${nameOf(d, path.basename(file, ".json"))}`;
         const errs = await validateGenericDefinitionSchema(kind, d);
         if (errs === null) return [{ severity: "warning" as const, section, message: `スキーマ: 汎用定義の種類「${kind}」(フォルダの名前) のスキーマがありません。種類の綴りを確かめてください` }];
-        return errs.map((err) => ({ severity: "warning" as const, section, ...schemaText(err, d) }));
+        return collapseBranchErrors(errs).map(({ err, branches }) => ({ severity: "warning" as const, section, ...schemaText(err, d, branches) }));
       }));
     }
   }
@@ -166,7 +193,8 @@ export async function collectExtraIssues(root: string): Promise<SchemaIssue[]> {
   // 点検の設定 (design-check.json) の読めない項目・JSON の誤り。読めないまま黙っていると、抑制・独自ルールが効かないことに気づけない
   const settingsProblems = (await readCheckSettings(root).catch(() => ({ problems: [] as string[] }))).problems
     .map((message): SchemaIssue => ({ severity: "warning", section: "読み込み", message }));
-  return [...await collectSchemaIssues(root), ...await collectDocShapeIssues(root), ...health, ...settingsProblems, ...await collectOpsIssues(root), ...await collectScaffoldIssues(root), ...await collectTemporaryIdIssues(root), ...await collectLayoutComponentStorageIssues(root)];
+  // 検査の種類 (#1805) も付ける (設計書・点検の入口でも付くが、ここで付けると、種類の決まらない指摘に試験の中で気づける)
+  return [...await collectSchemaIssues(root), ...await collectDocShapeIssues(root), ...health, ...settingsProblems, ...await collectOpsIssues(root), ...await collectScaffoldIssues(root), ...await collectTemporaryIdIssues(root), ...await collectLayoutComponentStorageIssues(root)].map((x) => attachIssueKind(x));
 }
 
 /**

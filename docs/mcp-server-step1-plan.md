@@ -1,4 +1,6 @@
-# MCPサーバー Step 1 — 実装計画
+# MCPサーバー Step 1 — 実装計画 (記録・廃止)
+
+> **記録 (廃止)**: MCP サーバーを作り始めたときの計画の記録。ここに書いた旧エディタ (GrapesJS) の道具 (`get_html`・`set_components`・`screenshot`・`list_blocks` ほか) は、旧エディタの廃止 (2026-10) とともに無くなった。今の道具は [AI-INDEX.md](AI-INDEX.md) と [mcp-design-access.md](spec/mcp-design-access.md) を読む。
 
 > **対象実装者**: Claude Sonnet
 > **想定工数**: 1〜1.5日

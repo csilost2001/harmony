@@ -278,7 +278,7 @@ export const designTools = [
   {
     name: "designer__get_project_context",
     description:
-      "いま開いているワークスペースの設計全体の要約を返します。接続して最初に 1 回呼ぶと、種類ごとの一覧 tool を何度も呼ばずに全体をつかめます: プロジェクト名・技術スタック・各設計 (画面 / 処理フロー / テーブル / 業務フロー / 帳票) の id と名前と件数・規約の数・未解決のマーカー (人から AI への指示・質問)・設計の点検の件数 (check。error / warning が 0 でなければ check_design で直す)・直近 24 時間に変わった設計 (recentChanges)・次に使う tool と資料。" +
+      "いま開いているワークスペースの設計全体の要約を返します。接続して最初に 1 回呼ぶと、種類ごとの一覧 tool を何度も呼ばずに全体をつかめます: ワークスペースの名前・技術スタック・各設計 (画面 / 処理フロー / テーブル / 業務フロー / 帳票) の id と名前と件数・規約の数・未解決のマーカー (人から AI への指示・質問)・設計の点検の件数 (check。error / warning が 0 でなければ check_design で直す)・直近 24 時間に変わった設計 (recentChanges)・次に使う tool と資料。" +
       "中身 (工程・カラム) は載せません。読むには get_process_flow / get_table などを使ってください。資料は Resources (harmony://docs/ai-index) にあります。",
     inputSchema: {
       type: "object" as const,
@@ -289,12 +289,18 @@ export const designTools = [
   {
     name: "designer__check_design",
     description:
-      "設計全体の「要確認事項」(画面の部品・項目、処理フロー、業務フロー、帳票、権限、CRUD などの抜け・矛盾) を検査して返します。設計書ビュー・`npm run check:design` と同じ検査です。" +
-      "設計を直したあと、完了を報告する前に呼び、error / warning が 0 件 (ok: true) になるまで直してください。" +
-      "指摘ごとに message (人向けの文。ID と欄の道を外し、表示名で書く)・detail (機械向けの文。ID と欄の道を含む)・location (field: 直す欄の道・path: 設計の中の位置・ids: 出てくる ID) と、あれば hint (直し方) が付きます。直す場所は detail と location で決めてください。仕様: docs/spec/design-document.md・docs/spec/design-check.md「指摘の文と位置」",
+      "設計全体の要確認事項 (抜け・矛盾・スキーマ違反) を検査します (画面の「設計の分析」・`npm run check:design` と同じ)。設計を直したら、報告の前に呼び、ok: true (error / warning 0 件) まで直してください。" +
+      "返り: summary・ok (合計)、howToOpen (1 件ずつ見る引数)、kinds (検査の種類ごと: 件数・深刻さ・入った版 since・代表・直し方 howTo・まとめて直す bulk。増えた検査を先に、多い順)。" +
+      "1 件ずつの issues は kind / designId で絞ったとき・all: true・20 件以下のときだけ (エラーは errors に先頭 5 件を必ず)。指摘は message (人向け)・detail (機械向け)・location (欄の道・位置・ID)・kind・hint・repeat (重なった数) を持つ。仕様: docs/spec/design-check.md",
     inputSchema: {
       type: "object" as const,
-      properties: { includeInfo: { type: "boolean", description: "情報 (info) の項目も含める (既定は含めない)" } },
+      properties: {
+        includeInfo: { type: "boolean", description: "情報 (info) の項目も含める (既定は含めない)" },
+        kind: { type: ["array", "string"], items: { type: "string" }, description: "種類で絞って 1 件ずつ返す (kinds[].kind。1 つなら文字列でもよい)" },
+        designId: { type: ["array", "string"], items: { type: "string" }, description: "設計の id (指摘の ref.id) で絞って 1 件ずつ返す" },
+        since: { type: "string", description: "YYYY-MM-DD。この日より後に入った種類を「増えた検査」として先に分ける (版を上げる前の日を渡す。省くと、いちばん新しい版の種類)" },
+        all: { type: "boolean", description: "1 件ずつを全部返す (大きくなる)" },
+      },
       required: [],
     },
   },
@@ -387,7 +393,7 @@ export const designTools = [
   {
     name: "designer__restore_version",
     description:
-      "designer__list_versions の版を、設計に書き戻します。消した設計は、消す直前の内容に戻り、一覧の登録と並び (画面は遷移とフロー図の位置も) が元に戻ります。" +
+      "designer__list_versions の版を、設計に書き戻します。消した設計は、消す直前の内容に戻り、一覧の登録と並び (画面は遷移と画面フローの位置も) が元に戻ります。" +
       "戻し先がいまもあるときは、いまの内容を置き換えるので、確かめてから overwrite: true を付けます (無いと書かずに、違う所を挙げて断る)。いまの内容も版として残るので、取り消せます (もう一度この tool で戻す)。" +
       "拡張は entry で、消した 1 件だけを、いまのファイルへ戻せます (消したあとのほかの変更を残す)。" +
       "ほかの人・AI が編集中の設計には書き戻せません。戻したあとは designer__check_design で参照の食い違いを確かめます。",
@@ -406,7 +412,7 @@ export const designTools = [
   {
     name: "designer__repair_registry",
     description:
-      "プロジェクトの一覧 (harmony.json) とファイルの食い違いを直します: ファイルはあるが一覧に載っていない設計を一覧に足し、一覧にあるがファイルが無い項目を外し、harmony.json の最上位にある旧形式の項目 (tables / updatedAt など。v3 のスキーマに無く、画面がワークスペースを開けなくなる) を取り除きます。一覧にあるテーブルの要約 (名前・物理名・カテゴリ・カラム数) が、テーブルのファイルと食い違っていれば、ファイルに合わせて直します。" +
+      "ワークスペースの目次 (harmony.json) とファイルの食い違いを直します: ファイルはあるが一覧に載っていない設計を一覧に足し、一覧にあるがファイルが無い項目を外し、harmony.json の最上位にある旧形式の項目 (tables / updatedAt など。v3 のスキーマに無く、画面がワークスペースを開けなくなる) を取り除きます。一覧にあるテーブルの要約 (名前・物理名・カテゴリ・カラム数) が、テーブルのファイルと食い違っていれば、ファイルに合わせて直します。" +
       "既定は予行 (書かずに、足す・外す・直す設計だけを返す)。実行するには apply: true を付けます。",
     inputSchema: {
       type: "object" as const,

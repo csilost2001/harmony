@@ -11,7 +11,7 @@ description: "設計判断の記録 (ADR): 決めたこととその理由。1 �
 | [0001-branch-first-match](0001-branch-first-match.md) | 分岐は上から順に調べ、最初に成り立った道だけを実行する |
 | [0002-sql-inline](0002-sql-inline.md) | SQL は DB アクセスの工程に直接書く (別管理にしない) |
 | [0003-story-view-not-default](0003-story-view-not-default.md) | 「流れ」は既定の表示にしない (カードが既定) |
-| [0004-schema-designer-only](0004-schema-designer-only.md) | スキーマの変更は設計者の専権。AI は拡張・既存の項目で表す |
+| [0004-schema-designer-only](0004-schema-designer-only.md) | スキーマの変更は設計者の専権。AI は拡張・既存の項目で表す (2026-12-10 に改め: 変えるかは開発の側が決める。MCP で業務を設計する AI は変えない) |
 | [0005-draft-state-save-anyway](0005-draft-state-save-anyway.md) | 設計は途中でも保存でき、違反は要確認として示す |
 | [0006-mcp-profile-is-not-security](0006-mcp-profile-is-not-security.md) | tool のプロファイルは権限ではなく、見える数を減らす設定 |
 | [0007-mcp-stateless](0007-mcp-stateless.md) | MCP の接続は要求ごとに作り直す。通知は押し出さず、聞かれて答える |

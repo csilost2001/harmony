@@ -14,6 +14,7 @@
  * 文の終わりの `(binding)` / `(props.screenRef)` は欄のキー。機械向けの文 (`detail`) にだけ残り、位置の `location.field` になる
  * (screenEditorTerms.ts の `issueFieldKey` → `screenItemFieldTarget` で飛び先を引く。#1785)。
  */
+import { attachIssueKind } from "./issueKinds.js";
 import type { DesignDocInput, DocFlow, DocIssue, DocScreen, DocScreenItem, DocTable } from "../designDocument.js";
 import type { FlowStep } from "../flowStructure.js";
 import { expandLayout } from "../layoutComponents.js";
@@ -407,7 +408,7 @@ function cleanInput(input: DesignDocInput): DesignDocInput {
 }
 
 /** 画面の動きと結びの点検 (要確認に加える) */
-export function checkScreenBehavior(raw: DesignDocInput): DocIssue[] {
+function checkScreenBehaviorRaw(raw: DesignDocInput): DocIssue[] {
   const out: DocIssue[] = [];
   const input = cleanInput(raw);
   const flows = new Map(input.flows.map((f) => [f.meta.id, f]));
@@ -416,4 +417,9 @@ export function checkScreenBehavior(raw: DesignDocInput): DocIssue[] {
     checkButtonDestinations(s, input, flows, out);
   }
   return out;
+}
+
+/** 指摘に検査の種類を付けて返す (#1805。種類の決まらない指摘は、試験の中で止まる) */
+export function checkScreenBehavior(raw: DesignDocInput): DocIssue[] {
+  return checkScreenBehaviorRaw(raw).map((x) => attachIssueKind(x));
 }

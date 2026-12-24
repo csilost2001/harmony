@@ -5,6 +5,7 @@ export * from "./temporaryId.js";
 export * from "./genericChecks.js";
 export * from "./refKinds.generated.js";
 export * from "./issueHints.js";
+export * from "./issueKinds.js";
 export * from "./issueText.js";
 export * from "./issueSummary.js";
 export * from "./issueJump.js";

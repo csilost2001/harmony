@@ -30,7 +30,7 @@ export const processFlowTools = [
   {
     name: "designer__add_process_flow",
     description:
-      "新しい処理フロー定義（処理フロー）を作成します。id を渡すと、その ID で作ります (kebab-case の EntityId。例: user-login-flow / monthly-batch。省略すると仮の ID)。返りの 2 つ目の欄に id・version。不変識別子は別フィールド meta.uuid (UUID v4) に保持されます (RFC #1284 / #1332)。v3 schema (#1141) に従って meta/context/actions/authoring の 4 並列構造で保存されます。#1263 Phase X1: kind 引数は flowType に rename。",
+      "新しい処理フローを作ります。id を渡すと、その ID で作ります (kebab-case。例: user-login-flow。省くと仮の ID flow-<16 進 8 桁>)。返りの 2 つ目の欄に id・version。変わらない識別子は meta.uuid に持ちます。",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -42,11 +42,11 @@ export const processFlowTools = [
         flowType: {
           type: "string",
           enum: ["screen", "batch", "scheduled", "system", "common", "other"],
-          description: "ProcessFlowKind 種別。v3 discriminator (#8 / #1141 / #1263 Phase X1: meta.kind → meta.flowType): screen=画面、batch=バッチ、scheduled=スケジュール起動、system=システム間、common=共通処理、other=その他。",
+          description: "処理フローの種類 (meta.flowType に入る): screen=画面、batch=バッチ、scheduled=スケジュール起動、system=システム間、common=共通処理、other=その他。",
         },
         screenId: {
           type: "string",
-          description: "紐付く Screen の EntityId (kebab-case、例: 'order-entry-screen')。flowType='screen' の場合に推奨。省略可。RFC #1284 / #1332 で UUID から EntityId 形式に変更。",
+          description: "紐付く画面の ID (kebab-case、例: 'order-entry-screen')。flowType='screen' のときに渡すとよい。省略可。",
         },
         description: {
           type: "string",
@@ -69,7 +69,7 @@ export const processFlowTools = [
         },
         definition: {
           type: "object",
-          description: "処理フロー定義の完全なJSON（ProcessFlow型）",
+          description: "処理フロー定義の完全なJSON (形は harmony://schema/process-flow)",
         },
       },
       required: ["processFlowId", "definition"],
@@ -93,13 +93,13 @@ export const processFlowTools = [
   {
     name: "designer__add_action",
     description:
-      "処理フローにアクション（ボタンクリック等のイベント）を追加します。生成される action ID は LocalId (kebab-case、例: 'act-001' / 'act-002')。#1332 Codex 9 巡目 M3 で UUID v4 採番から LocalId 採番に修正 (schema Action.id は LocalId 規範)。",
+      "処理フローにアクション（ボタンクリック等のイベント）を追加します。アクションの id は、処理フローの中の短い id (kebab-case、例: 'act-001' / 'act-002') で振られます。",
     inputSchema: {
       type: "object" as const,
       properties: {
         processFlowId: {
           type: "string",
-          description: "対象の処理フローの EntityId (kebab-case、例: 'user-login-flow')。",
+          description: "対象の処理フローの ID (kebab-case、例: 'user-login-flow')。",
         },
         name: {
           type: "string",
@@ -117,26 +117,26 @@ export const processFlowTools = [
   {
     name: "designer__add_step",
     description:
-      "アクションにステップ（処理手順）を追加します。生成される step ID は LocalId (kebab-case の短い識別子、例: 'step-01' / 'step-13b-a-01')。v3 schema (#1141) では discriminator は `kind` (旧 `type`) に統一されました。",
+      "アクションにステップ（処理手順）を追加します。ステップの id は、処理フローの中の短い id (kebab-case、例: 'step-01' / 'step-13b-a-01') で振られます。ステップの種類は `kind` で渡します。",
     inputSchema: {
       type: "object" as const,
       properties: {
         processFlowId: {
           type: "string",
-          description: "対象の処理フローの EntityId (kebab-case、例: 'user-login-flow')。RFC #1284 / #1332 で UUID から EntityId 形式に変更。",
+          description: "対象の処理フローの ID (kebab-case、例: 'user-login-flow')。",
         },
         actionId: {
           type: "string",
-          description: "対象のアクションの LocalId (kebab-case の短い識別子、例: 'act-001')",
+          description: "対象のアクションの id (kebab-case の短い id、例: 'act-001')",
         },
         kind: {
           type: "string",
           enum: ["validation", "dbAccess", "externalSystem", "commonProcess", "componentCall", "screenTransition", "displayUpdate", "branch", "loop", "loopBreak", "loopContinue", "jump", "compute", "return", "aiCall", "aiAgent", "transactionScope", "workflow", "eventPublish", "eventSubscribe", "log", "audit", "closing", "cdc"],
-          description: "v3 ステップ discriminator (#8 / #1141 / #1187)。組み込み 24 variant に完全一致。拡張参照は `namespace:StepName` パターン (例: retail:OrderConfirm) を直接渡す (本 enum は組み込みのみ列挙、拡張は MCP 上は free string で受容)。",
+          description: "ステップの種類。組み込みの 24 種のどれか。拡張のステップは `namespace:StepName` の形 (例: retail:OrderConfirm) でそのまま渡す (列挙は組み込みだけ。拡張は任意の文字列で受ける)。",
         },
         description: {
           type: "string",
-          description: "ステップの処理概要 (v3 schema 上多くの variant で必須)",
+          description: "ステップの処理概要 (多くの種類で必須)",
         },
         detail: {
           type: "object",
@@ -163,7 +163,7 @@ export const processFlowTools = [
       properties: {
         processFlowId: { type: "string" },
         stepId: { type: "string", description: "更新対象の step id (全アクションのネストも走査)" }, actionId: { type: "string", description: "工程のアクション。工程の id が複数のアクションで重複しているときは必須 (無いと断る)" },
-        patch: { type: "object", description: "マージするオブジェクト。空オブジェクトは no-op。" },
+        patch: { type: "object", description: "マージするオブジェクト。空のオブジェクトなら何も変えない。" },
       },
       required: ["processFlowId", "stepId", "patch"],
     },
@@ -187,8 +187,8 @@ export const processFlowTools = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        processFlowId: { type: "string", description: "対象の処理フローの EntityId (kebab-case)" },
-        stepId: { type: "string", description: "動かすステップの LocalId (入れ子の中のステップも指定できる)" }, actionId: { type: "string", description: "工程のアクション。工程の id が複数のアクションで重複しているときは必須 (無いと断る)" },
+        processFlowId: { type: "string", description: "対象の処理フローの ID (kebab-case)" },
+        stepId: { type: "string", description: "動かすステップの id (入れ子の中のステップも指定できる)" }, actionId: { type: "string", description: "工程のアクション。工程の id が複数のアクションで重複しているときは必須 (無いと断る)" },
         direction: { type: "string", enum: ["indent", "outdent"], description: "indent = 直前のステップの配下へ / outdent = 親の次の位置へ" },
       },
       required: ["processFlowId", "stepId", "direction"],
@@ -209,7 +209,7 @@ export const processFlowTools = [
   },
   {
     name: "designer__set_maturity",
-    description: "ステップ / アクション / 処理フローの maturity を更新します。",
+    description: "ステップ / アクション / 処理フローの成熟度を更新します。画面の言葉は draft = 下書き / provisional = 暫定 / committed = 確定 (人への報告はこの言葉で)。",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -223,13 +223,13 @@ export const processFlowTools = [
   },
   {
     name: "designer__add_step_note",
-    description: "ステップに付箋 (StepNote) を追加します。",
+    description: "ステップに付箋を追加します。",
     inputSchema: {
       type: "object" as const,
       properties: {
         processFlowId: { type: "string" },
         stepId: { type: "string" },
-        kind: { type: "string", enum: ["assumption", "prerequisite", "todo", "deferred", "question"], description: "Note 種別 (common.v3 Note.kind と同名・同値)" },
+        kind: { type: "string", enum: ["assumption", "prerequisite", "todo", "deferred", "question"], description: "付箋の種類 (assumption 前提 / prerequisite 先に要ること / todo / deferred 後回し / question 質問)" },
         body: { type: "string" },
       },
       required: ["processFlowId", "stepId", "kind", "body"],
@@ -287,7 +287,7 @@ export const processFlowTools = [
   },
   {
     name: "designer__list_extension_packages",
-    description: "data/extensions/*.json の拡張パッケージ一覧を取得します。",
+    description: "ワークスペースの extensions/*.json の拡張パッケージ一覧を取得します。",
     inputSchema: { type: "object" as const, properties: {}, required: [] },
   },
   {
@@ -306,15 +306,15 @@ export const processFlowTools = [
   },
   {
     name: "designer__add_catalog_entry",
-    description: "カタログに 1 件を追加・更新します (値は全体置換)。processFlowId を指定すると処理フローの context.catalogs.<catalog> に、省くとプロジェクト共通のカタログ (catalogs/external.json。処理フローに同じキーがあればそちらが優先) に書きます。値はスキーマ ($defs/Catalogs) で検査し、違反なら書きません。処理フローを丸ごと送り直さずに関数・エラー・秘密情報などを 1 件ずつ足すときに使います。",
+    description: "カタログに 1 件を追加・更新します (値は全体置換)。processFlowId を指定すると処理フローの context.catalogs.<catalog> に、省くとワークスペース共通のカタログ (catalogs/external.json。処理フローに同じキーがあればそちらが優先) に書きます。値はスキーマ ($defs/Catalogs) で検査し、違反なら書きません。処理フローを丸ごと送り直さずに関数・エラー・秘密情報などを 1 件ずつ足すときに使います。",
     inputSchema: {
       type: "object" as const,
       properties: {
-        processFlowId: { type: "string", description: "処理フローの id。省くとプロジェクト共通のカタログ" },
+        processFlowId: { type: "string", description: "処理フローの id。省くとワークスペース共通のカタログ" },
         catalog: {
           type: "string",
           enum: ["errors", "externalSystems", "secrets", "envVars", "domains", "functions", "events", "modelEndpoints"],
-          description: "カタログの種類。プロジェクト共通に置けるのは modelEndpoints / secrets / envVars / events / functions / externalSystems。古い名前 errorCatalog / secretsCatalog / externalSystemCatalog も受けます",
+          description: "カタログの種類。ワークスペース共通に置けるのは modelEndpoints / secrets / envVars / events / functions / externalSystems。古い名前 errorCatalog / secretsCatalog / externalSystemCatalog も受けます",
         },
         key: { type: "string", description: "エントリのキー (例: STOCK_SHORTAGE / stripeApiKey / formatCurrency / STRIPE_API_BASE)" },
         value: { type: "object", description: "エントリの値。全体置換。形は schemas/v3/process-flow.v3.schema.json の $defs (FunctionEntry: signature・returnType・description・examples など)" },
@@ -324,11 +324,11 @@ export const processFlowTools = [
   },
   {
     name: "designer__remove_catalog_entry",
-    description: "カタログから 1 件を削除します。processFlowId を指定すると処理フローの context.catalogs から、省くとプロジェクト共通のカタログ (catalogs/external.json) から消します。",
+    description: "カタログから 1 件を削除します。processFlowId を指定すると処理フローの context.catalogs から、省くとワークスペース共通のカタログ (catalogs/external.json) から消します。",
     inputSchema: {
       type: "object" as const,
       properties: {
-        processFlowId: { type: "string", description: "処理フローの id。省くとプロジェクト共通のカタログ" },
+        processFlowId: { type: "string", description: "処理フローの id。省くとワークスペース共通のカタログ" },
         catalog: { type: "string", enum: ["errors", "externalSystems", "secrets", "envVars", "domains", "functions", "events", "modelEndpoints"] },
         key: { type: "string" },
       },
@@ -337,7 +337,7 @@ export const processFlowTools = [
   },
   {
     name: "designer__list_markers",
-    description: "設計 (処理フロー・画面・テーブル・ビュー・ビュー定義・シーケンス・ページレイアウト) の人間→AI マーカー (指示・質問・TODO・チャット) を取得します。マーカーは authoring.markers (位置は anchor)。/designer-work の最初に呼ぶ想定。処理フロー以外では、anchor.fieldPath に設計の中の位置 ($.columns[<カラム id>] / $.items[<項目 id>] / $.layout.nodes[<部品 id>] など) が入る。",
+    description: "設計 (処理フロー・画面・テーブル・ビュー・ビュー定義・シーケンス・ページレイアウト) の人間→AI マーカー (指示・質問・TODO・チャット) を取得します。マーカーは authoring.markers (位置は anchor)。人のマーカー (指示・質問) に応える作業の最初に呼びます。処理フロー以外では、anchor.fieldPath に設計の中の位置 ($.columns[<カラム id>] / $.items[<項目 id>] / $.layout.nodes[<部品 id>] など) が入る。",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -352,7 +352,7 @@ export const processFlowTools = [
   },
   {
     name: "designer__find_all_markers",
-    description: "全設計を横断して未解決マーカーを取得します。/designer-work で「今対応すべき人間指示をまず一望する」ために使用。各マーカーに entityType / entityId / entityName が付く (処理フローには processFlowId / processFlowName も付く)。",
+    description: "全設計を横断して未解決マーカーを取得します。人のマーカーに応える作業で、まず対応すべき指示を一望するために使います。各マーカーに entityType / entityId / entityName が付く (処理フローには processFlowId / processFlowName も付く)。",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -375,7 +375,7 @@ export const processFlowTools = [
         entityType: { type: "string", enum: ["processFlow", "screen", "table", "view", "viewDefinition", "sequence", "pageLayout"], description: "対象の設計の種類 (省略時は processFlow)" },
         entityId: { type: "string", description: "対象の設計の ID (processFlow のときは processFlowId でもよい)" },
         processFlowId: { type: "string", description: "処理フローの ID (entityType=processFlow の別名)" },
-        kind: { type: "string", enum: ["chat", "attention", "todo", "question"], description: "Marker 種別 (schema の \"validator\" は意図的に除外 — validator marker は validator runtime のみが追加可能、AI 手動付与は想定外)" },
+        kind: { type: "string", enum: ["chat", "attention", "todo", "question"], description: "マーカーの種類: chat = やりとり / attention = 注意 / todo = やること / question = 質問 (点検が付ける \"validator\" は AI からは付けない)" },
         body: { type: "string" },
         stepId: { type: "string", description: "紐付ける step id (処理フロー。省略時は設計全体宛)" },
         fieldPath: { type: "string", description: "設計の中の位置 (例: $.columns[col-02] / $.items[email] / $.layout.nodes[form-1])" },
