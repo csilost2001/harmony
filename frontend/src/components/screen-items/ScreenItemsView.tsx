@@ -22,7 +22,8 @@ import { PasteItemsDialog } from "./PasteItemsDialog";
 import { ScreenItemMainRow } from "./ScreenItemMainRow";
 import { ScreenItemDetailRow } from "./ScreenItemDetailRow";
 import { ScreenItemEventsRow } from "./ScreenItemEventsRow";
-import { PendingRenameDialog, PendingResetDialog, type PendingRename, type PendingReset } from "./ScreenItemsConfirmDialogs";
+import { PendingItemDeleteDialog, PendingRenameDialog, PendingResetDialog, type PendingItemDelete, type PendingRename, type PendingReset } from "./ScreenItemsConfirmDialogs";
+import { removeNode as removeLayoutNode, walkLayout as walkLayoutNodes } from "@harmony/shared";
 import { useScreenItemsReferenceData } from "./useScreenItemsReferenceData";
 import { ItemsFromTableDialog } from "./ItemsFromTableDialog";
 import { ItemColumnMismatchPanel } from "./ItemColumnMismatchPanel";
@@ -256,11 +257,42 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     updateWithDraft((doc) => { doc.items.splice(idx + 1, 0, ...plan.items); });
     focusItemRow(idx + 1);
   }, [updateWithDraft, focusItemRow]);
+  // 画面に置いた項目の行を消すとき: 置いた部品をどうするかを聞く (部品も消す / 項目だけ消して部品を残す / やめる。#1768 X-12)
+  const [pendingItemDelete, setPendingItemDelete] = useState<PendingItemDelete | null>(null);
+  const pendingItemDeleteRun = useRef<((removeNodes: boolean) => void) | null>(null);
+  const removeNodesOf = useCallback((f: ScreenItemsDocument, itemId: string) => {
+    if (!f.layout) return;
+    const ids: string[] = [];
+    walkLayoutNodes(f.layout.nodes, (n) => { if (n.itemRef === itemId) ids.push(n.id); });
+    f.layout = { ...f.layout, nodes: ids.reduce((ns, id) => removeLayoutNode(ns, id).nodes, f.layout.nodes) };
+  }, []);
+  /** 消す前に、置いた部品があるかを見る。無ければ、すぐに run (部品は消さない) */
+  const confirmItemDelete = useCallback((idx: number, run: (removeNodes: boolean) => void, after?: () => void) => {
+    const f = fileRef.current;
+    const item = f?.items[idx];
+    const nodeIds: string[] = [];
+    if (item?.id && f?.layout) walkLayoutNodes(f.layout.nodes, (n) => { if (n.itemRef === item.id) nodeIds.push(n.id); });
+    if (!item || nodeIds.length === 0) { run(false); after?.(); return; }
+    setPendingItemDelete({ idx, itemId: item.id as string, label: String(item.label || item.id), nodeIds, after });
+    pendingItemDeleteRun.current = run;
+  }, []);
+  /** 聞いた答え (null = やめる) */
+  const answerItemDelete = useCallback((removeNodes: boolean | null) => {
+    const p = pendingItemDelete;
+    const run = pendingItemDeleteRun.current;
+    pendingItemDeleteRun.current = null;
+    setPendingItemDelete(null);
+    if (removeNodes === null || !p || !run) return;
+    run(removeNodes);
+    p.after?.();
+  }, [pendingItemDelete]);
   const handleDeleteItemAt = useCallback((idx: number) => {
-    updateWithDraft((f) => { f.items.splice(idx, 1); });
-    setSelectedIndices(new Set());
-    focusItemRow(Math.max(0, idx - 1));
-  }, [updateWithDraft, focusItemRow]);
+    confirmItemDelete(idx, (removeNodes) => {
+      const itemId = fileRef.current?.items[idx]?.id as string | undefined;
+      updateWithDraft((f) => { f.items.splice(idx, 1); if (removeNodes && itemId) removeNodesOf(f, itemId); });
+      setSelectedIndices(new Set());
+    }, () => focusItemRow(Math.max(0, idx - 1)));
+  }, [updateWithDraft, focusItemRow, confirmItemDelete, removeNodesOf]);
 
   // 行を動かす (つまみのドラッグ / Alt+↑↓)。展開・選択の印と、打ち替えている途中の ID は、行といっしょに動かす
   const handleMoveItem = useCallback((from: number, to: number) => {
@@ -432,9 +464,11 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     { id: "item-messages", label: "エラーメッセージの下書きを入れる", keywords: ["めっせーじ", "message", "えらー", "検証", "下書き"], icon: "bi-chat-text", run: () => handleDraftMessages(fileRef.current?.items.map((_, k) => k) ?? []) },
   ]);
 
-  const handleRemoveItem = useCallback((idx: number) => {
+  const removeItemNow = useCallback((idx: number, removeNodes: boolean) => {
+    const itemId = fileRef.current?.items[idx]?.id as string | undefined;
     updateWithDraft((f) => {
       f.items.splice(idx, 1);
+      if (removeNodes && itemId) removeNodesOf(f, itemId);
     });
     setSelectedIndices((prev) => {
       const next = new Set<number>();
@@ -468,7 +502,8 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
       }
       return next;
     });
-  }, [updateWithDraft]);
+  }, [updateWithDraft, removeNodesOf]);
+  const handleRemoveItem = useCallback((idx: number) => confirmItemDelete(idx, (removeNodes) => removeItemNow(idx, removeNodes)), [confirmItemDelete, removeItemNow]);
 
   /** 複数インデックスのリセット用新 ID を計算 (バッチ内で重複しないよう pool を積み上げ) */
   const buildResets = useCallback((indices: number[]): Array<{ idx: number; oldId: string; newId: string }> => {
@@ -1170,6 +1205,10 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
 
       {pendingRename && (
         <PendingRenameDialog pendingRename={pendingRename} handleCancelRename={handleCancelRename} handleConfirmRename={handleConfirmRename} />
+      )}
+      {pendingItemDelete && (
+        <PendingItemDeleteDialog pending={pendingItemDelete}
+          onCancel={() => answerItemDelete(null)} onRemoveBoth={() => answerItemDelete(true)} onRemoveItemOnly={() => answerItemDelete(false)} />
       )}
 
       {pendingReset && (

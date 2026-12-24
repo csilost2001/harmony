@@ -36,8 +36,13 @@ async function openDesignerEditing(page: Page, screenId: string) {
 
 async function selectNode(page: Page, id: string) {
   await page.getByTestId(`layout-node-${id}`).click({ position: { x: 5, y: 5 } });
-  await expect(page.getByTestId("layout-inspector")).toBeVisible();
-  await expect(page.locator("#sld-node-id")).toHaveValue(id);
+  // 右の詳細は、選んだ部品のもの (部品の ID は「見た目」の「その他」に移したので、詳細の印で見る。#1768)
+  await expect(page.getByTestId("layout-inspector")).toHaveAttribute("data-node-id", id);
+}
+
+/** 右の詳細のタブを開く (#1768: 見た目 / データ / 動き / チェック) */
+async function openTab(page: Page, tab: "look" | "data" | "behavior" | "check") {
+  await page.getByTestId(`detail-tab-${tab}`).click();
 }
 
 async function discard(page: Page) {
@@ -62,6 +67,7 @@ test.describe("一覧とリンク (#1650)", () => {
 
     // 一覧: 行を選べる + 行のリンク (受注の出荷 /orders/:id/dispatch)
     await selectNode(page, "orderListRows");
+    await openTab(page, "behavior");
     await page.getByTestId("layout-row-selection").check();
     await page.getByTestId("layout-row-link").selectOption("shipment-dispatch");
     const idParam = page.getByTestId("layout-row-link-param-id");
@@ -77,12 +83,14 @@ test.describe("一覧とリンク (#1650)", () => {
 
     // 入力の項目: 一覧の絞り込み (問い合わせの名前)
     await selectNode(page, "orderNumberFilter");
+    await openTab(page, "data");
     const query = page.locator("#sld-item-query");
     await query.fill("orderNumber");
     await query.blur();
 
     // 見出し: 狭い幅では出さない
     await selectNode(page, "heading");
+    await openTab(page, "look");
     await page.getByTestId("layout-hide-on-narrow").check();
     // 紙面にも印が出る (隠れる幅・行を選べる・行のリンク)
     await expect(page.getByTestId("layout-node-marks-heading").locator('[data-mark="hide"]')).toHaveAttribute("title", /狭い/);
@@ -104,6 +112,7 @@ test.describe("一覧とリンク (#1650)", () => {
   test("リンクの行き先を選ぶと引数の欄が出て、渡せない引数を知らせ、入れると保存される @regression", async ({ page }) => {
     await openDesignerEditing(page, "dashboard");
     await selectNode(page, "orderListButton");
+    await openTab(page, "behavior");
     await page.locator("#sld-screen").selectOption("shipment-dispatch");
     const idParam = page.getByTestId("layout-link-param-id");
     await expect(idParam).toBeVisible();
@@ -139,6 +148,7 @@ test.describe("一覧とリンク (#1650)", () => {
     try {
       await openDesignerEditing(page, "order-list");
       await selectNode(page, "customerNameFilter");
+      await openTab(page, "data");
       await expect(page.getByTestId("sld-item-query-hint")).toBeVisible();
       await page.getByTestId("sld-item-query-apply").click();
       await expect(page.locator("#sld-item-query")).toHaveValue("customerNameFilter");

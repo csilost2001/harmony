@@ -107,9 +107,12 @@ test.describe("業務部品デザイナ", () => {
     // フォームを選択した状態で「項目」をクリック → フォームの中に新しい項目
     await page.getByTestId("layout-node-form").click({ position: { x: 10, y: 10 } });
     await page.getByTestId("layout-part-field").click();
-    await expect(page.getByTestId("layout-item-editor")).toBeVisible();
+    // 右の詳細の「見た目」で項目名、「データ」で最大桁・必須 (#1768 で右の詳細を 4 つのタブにした)
+    await expect(page.getByTestId("layout-inspector")).toBeVisible();
     await page.locator("#sld-item-label").fill("顧客名");
     await page.locator("#sld-item-label").blur();
+    await page.getByTestId("detail-tab-data").click();
+    await expect(page.getByTestId("layout-item-editor")).toBeVisible();
     await page.locator("#sld-item-maxl").fill("40");
     await page.getByLabel("必須").check();
 
@@ -178,6 +181,7 @@ test.describe("業務部品デザイナ", () => {
     await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 10000 });
     // 配置済みの「時間帯」の部品を選び、右パネルで「画面に表示しない」にする
     await page.getByTestId("layout-node-timeSlot").click();
+    await page.getByTestId("detail-tab-data").click();
     await expect(page.getByTestId("layout-item-editor")).toBeVisible();
     await page.getByTestId("layout-item-non-visual").check();
     await save(page, "shipment-dispatch", (s) => s.items.some((i) => i.id === "timeSlot" && i.nonVisual === true));
@@ -191,7 +195,7 @@ test.describe("業務部品デザイナ", () => {
     await page.getByTestId("layout-palette-tab-tables").click();
     await page.locator("#sld-table-select").selectOption("store-master");
     await page.getByTestId("layout-column-name").click();
-    await expect(page.getByTestId("layout-item-editor")).toBeVisible();
+    await expect(page.getByTestId("layout-inspector")).toBeVisible();
     await save(page, "store-master", (s) => s.items.some((i) => i.id === "name"));
     const s = await readScreen("store-master");
     const item = s.items.find((i) => i.id === "name");
