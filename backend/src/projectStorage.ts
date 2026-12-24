@@ -61,6 +61,7 @@ import {
 } from "./designPayloadStorage.js";
 import { EXTENSION_FILE_NAMES, stripValidatorMarkers, validateExtensionFile, type ExtensionFileKind } from "./projectStorageSchema.js";
 export { validateEntitySchema, validateDocSchema, validateGenericDefinitionSchema, DOC_SCHEMA_FILES, type DocSchemaKind, type EntityKind, type ExtensionFileKind } from "./projectStorageSchema.js";
+import { stableSchemaRef } from "./designFileFormat.js";
 import {
   ensureUniqueEntityId, ensureUniqueOnCreate, entityDirOf, entityFilePathFor, deriveStableUuid, listExistingEntityIds, preserveOrAssignUuid, projectSaltFor,
   readEntityAndEnsureUuid, type TopLevelEntityKind,
@@ -77,12 +78,12 @@ export {
 
 /** スキーマルートディレクトリ: backend/src/ から 2 段上がって schemas/ */
 
-/** screens/<id>.json から schemas/v3/screen.v3.schema.json への相対 path を計算する */
-function screenSchemaRef(dataRoot: string): string {
-  // workspace は repo 内 (examples/<id>/ or workspaces/<id>/) 配置前提; repo 外 (別ドライブ等) では path.relative が absolute path を返しうる
-  const entityDir = screensDir(dataRoot);
-  const schemaPath = path.join(SCHEMAS_DIR, "v3", "screen.v3.schema.json");
-  return path.relative(entityDir, schemaPath).replace(/\\/g, "/");
+/**
+ * 画面のファイルに書く $schema。以前は schemas/ への相対の道を計算していたので、作業フォルダ・配布の image (/app/schemas) など、
+ * 置き場所で深さが変わり、中身でない差分が出ていた (#1803)。渡された中身が画面のスキーマを指していればそのまま、無ければスキーマの $id
+ */
+function screenSchemaRef(dataRoot: string, incoming?: unknown): string {
+  return stableSchemaRef("screen.v3.schema.json", incoming, path.join(screensDir(dataRoot), "_.json"));
 }
 
 /**
@@ -494,7 +495,7 @@ export async function writeScreen(screenId: string, data: unknown, root: string)
   }
   entity = {
     ...entity,
-    $schema: screenSchemaRef(dataRoot),
+    $schema: screenSchemaRef(dataRoot, entity.$schema),
     updatedAt: new Date().toISOString(),
     design: {
       ...(isRecord(entity.design) ? entity.design : {}),
@@ -585,7 +586,7 @@ export async function writeScreenEntity(screenId: string, data: unknown, root: s
   const toSave: Record<string, unknown> = {
     ...buildDefaultScreenEntity(screenId, entry, [], dataRoot),
     ...current,
-    $schema: screenSchemaRef(dataRoot),
+    $schema: screenSchemaRef(dataRoot, current.$schema),
     id: typeof current.id === "string" ? current.id : screenId,
     kind: typeof current.kind === "string" ? current.kind : (typeof entry?.kind === "string" ? entry.kind : "other"),
     path: typeof current.path === "string" ? current.path : (typeof entry?.path === "string" ? entry.path : ""),

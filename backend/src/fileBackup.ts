@@ -13,6 +13,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { logWarn } from "./serverLog.js";
 import { writeOwnGitignore } from "./workDirs.js";
+import { sameDesignText } from "./designFileFormat.js";
 
 export const BACKUP_DIR = ".harmony-backups";
 /** 1 ファイルあたりに残す世代数 */
@@ -106,7 +107,8 @@ export async function backupBeforeOverwrite(filePath: string, nextText: string):
     const existing = await listVersionFiles(dir);
     if (existing.length) {
       const latest = await fs.readFile(path.join(dir, `${existing[existing.length - 1]}.json`), "utf-8").catch(() => null);
-      if (latest === prev) return;
+      // 直前の版と同じ中身なら残さない。書き方だけが違う (版から戻したファイルが共通の書き方にそろった) ときも同じとみる (#1803)
+      if (latest !== null && sameDesignText(latest, prev)) return;
     }
     await fs.mkdir(dir, { recursive: true });
     await writeOwnGitignore(path.join(wsRoot, BACKUP_DIR));
@@ -158,7 +160,7 @@ export async function backupBeforeRemove(filePath: string): Promise<RemovedVersi
     if (existing.length) {
       const last = existing[existing.length - 1];
       const latest = await fs.readFile(path.join(dir, `${last}.json`), "utf-8").catch(() => null);
-      if (latest === prev) id = last;
+      if (latest !== null && sameDesignText(latest, prev)) id = last; // 並び・字下げだけが違う版も同じ中身とみる (#1803)
     }
     await fs.mkdir(dir, { recursive: true });
     await writeOwnGitignore(path.join(wsRoot, BACKUP_DIR));

@@ -67,7 +67,7 @@ export const PROFILES: Readonly<Record<string, McpProfile>> = {
   },
   maint: {
     label: "保守: 一括保存・版の復旧・登録簿の修復・スキーマ移行・パック・ワークスペースの削除",
-    patterns: [/^(save_all|restore_version|repair_registry|persist_uuids|migrate_schema|apply_rename_mapping|solution_pack|solution_unpack|workspace_remove)$/, /^(check_generation_drift|get_regeneration_diff|record_generation|record_scaffold)$/],
+    patterns: [/^(save_all|restore_version|repair_registry|persist_uuids|migrate_schema|format_design_files|apply_rename_mapping|solution_pack|solution_unpack|workspace_remove)$/, /^(check_generation_drift|get_regeneration_diff|record_generation|record_scaffold)$/],
   },
 };
 

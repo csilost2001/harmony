@@ -251,13 +251,21 @@ export async function unlinkIfExists(file: string, opts: { backup?: RemoveBackup
  * write が失敗しても鍵は外れる (次の書き込みは待たされない)
  */
 export function guardedFileWrite(file: string, text: string, write: () => Promise<void>): Promise<void> {
+  return guardedFileWriteWith(file, async () => { await write(); return text; });
+}
+
+/**
+ * guardedFileWrite と同じ (鍵の中で、期待の版を確かめてから書く)。write は、書いたあとにファイルが持つ文字列を返す
+ * (中身が変わらず書かなかったときは、いまのファイルの文字列。#1803)。期待の版は、その文字列の版に進む
+ */
+export function guardedFileWriteWith(file: string, write: () => Promise<string>): Promise<void> {
   return withWriteLock(file, async () => {
     const exp = expectationFor(file);
     if (exp) {
       const current = await readFileVersion(file, exp.pick);
       if (current !== exp.version) throw new WriteVersionConflictError(file, exp.version, current);
     }
-    await write();
+    const text = await write();
     if (exp) exp.version = versionOfWritten(file, text, exp.pick);
   });
 }

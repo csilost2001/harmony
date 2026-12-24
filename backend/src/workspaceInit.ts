@@ -27,6 +27,7 @@ import {
   setGlobalDefaultPath,
   getGlobalDefaultPath,
 } from "./workspaceState.js";
+import { formatDesignJson } from "./designFileFormat.js";
 import {
   readRecent,
   findById,
@@ -325,7 +326,8 @@ export async function initializeWorkspace(
     );
   }
   const harmonyFilePath = path.join(abs, "harmony.json");
-  await fs.writeFile(harmonyFilePath, JSON.stringify(project, null, 2), "utf-8");
+  // 書き方と欄の並びは、ほかの書き込みとそろえる (#1803)
+  await fs.writeFile(harmonyFilePath, formatDesignJson(harmonyFilePath, project), "utf-8");
 
   // dataDir 配下にサブディレクトリ群を作成
   await ensureSubdirs(abs, dataDirVal);

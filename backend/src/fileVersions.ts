@@ -12,6 +12,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { genericDefinitionsDir, withProjectLock } from "./storageCore.js";
+import { summaryOfData } from "./registrySummaries.js";
+import { sameJsonValue } from "./designFileFormat.js";
 import {
   actionsDir, conventionsFile, extensionsDir, harmonyFile, layoutComponentFile, layoutComponentsFile, layoutComponentsStorageModeOf, readEntityReadOnly, readProject, resolveDataRoot, screenFlowPositionsFile,
   upsertLayoutComponent, writeBusinessFlow, writeConventions, writeExtensionsFile, writeGenericDefinition, writePageLayout, writeProcessFlow, writeProject,
@@ -170,15 +172,15 @@ async function listPlaceVersions(root: string, target: { relPath: string; pick?:
   if (!target.pick) return all;
   // ファイルの一部の設計: その部分がある版だけ。中身が同じ版が続くときは、いちばん古いもの (その中身になった直後の上書きの版) だけ残す
   const out: BackupVersion[] = [];
-  let prevText: string | null = null;
+  let prevPart: unknown = undefined;
   for (const v of [...all].reverse()) {
     const doc = await readVersionJson(root, target.relPath, v.id).catch(() => null);
     const part = target.pick(doc);
-    if (part === undefined || part === null) { prevText = null; continue; }
-    const text = JSON.stringify(part);
-    if (text === prevText) continue;
-    prevText = text;
-    out.push({ ...v, size: text.length });
+    if (part === undefined || part === null) { prevPart = undefined; continue; }
+    // 欄の並びだけが違う版 (版から戻して共通の書き方にそろったもの) も、同じ中身とみる (#1803)
+    if (prevPart !== undefined && sameJsonValue(part, prevPart)) continue;
+    prevPart = part;
+    out.push({ ...v, size: JSON.stringify(part).length });
   }
   return out.reverse();
 }
@@ -299,7 +301,7 @@ async function restoreExtensionEntry(root: string, typeId: string, versionId: st
   const base: Rec = isRec(current) ? structuredClone(current) : { ...(isRec(whole) && typeof whole.namespace === "string" ? { namespace: whole.namespace } : {}) };
   const now = extensionEntryOf(type, base, entry);
   const result: RestoreResult = { restoredFrom: versionIdToIso(versionId), replaced: now !== undefined, entry };
-  if (now !== undefined && JSON.stringify(now) === JSON.stringify(fromVersion)) return { ...result, replaced: false, unchanged: true };
+  if (now !== undefined && sameJsonValue(now, fromVersion)) return { ...result, replaced: false, unchanged: true }; // 欄の並びは問わない (#1803)
   if (now !== undefined && !overwrite) throw new RestoreTargetExistsError(`拡張 ${type} の ${entry}`, changedKeys(fromVersion, now));
   if (type === "steps" || type === "responseTypes") {
     base[type] = { ...(isRec(base[type]) ? base[type] as Rec : {}), [entry]: structuredClone(fromVersion) };
@@ -442,59 +444,19 @@ async function restoreRegistry(root: string, resourceType: string, resourceId: s
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** 指定の項目を取り出す。原本に無い項目も undefined のまま残す (一覧の要約から消すため。syncRegistryEntry) */
-const take = (src: Record<string, unknown>, keys: string[]): Record<string, unknown> =>
-  Object.fromEntries(keys.map((k) => [k, src[k]]));
-const lengthOf = (v: unknown): number => (Array.isArray(v) ? v.length : 0);
-const keyCount = (v: unknown): number => (isRecord(v) ? Object.keys(v).length : 0);
-
-/** 処理フローの注記の数 (フロー全体 + 工程。入れ子の工程も数える)。画面の processFlowStore の countGroupNotes と同じ数え方 */
-function countProcessFlowNotes(d: Record<string, unknown>): number {
-  let count = isRecord(d.authoring) ? lengthOf(d.authoring.notes) : 0;
-  const visit = (steps: unknown): void => {
-    if (!Array.isArray(steps)) return;
-    for (const s of steps) {
-      if (!isRecord(s)) continue;
-      count += lengthOf(s.notes);
-      visit(s.subSteps);
-      if (s.kind === "branch") {
-        if (Array.isArray(s.branches)) for (const b of s.branches) if (isRecord(b)) visit(b.steps);
-        if (isRecord(s.elseBranch)) visit(s.elseBranch.steps);
-      }
-      if (s.kind === "loop") visit(s.steps);
-      if (s.kind === "transactionScope") { visit(s.steps); visit(s.onCommit); visit(s.onRollback); }
-    }
-  };
-  if (Array.isArray(d.actions)) for (const a of d.actions) if (isRecord(a)) visit(a.steps);
-  return count;
-}
-
 /**
  * 一覧 (harmony.json の entities.<種類>) に載せる要約。画面・MCP の保存 (tableStore の syncTableMeta・processFlowStore の
  * syncProcessFlowMeta・pageLayoutStore の syncPageLayoutMeta など) と同じ項目。項目を変えるときは、そちらと合わせる
  */
-const REGISTRY: Record<string, { key: string; kind: "table" | "processFlow" | "view" | "viewDefinition" | "sequence" | "pageLayout"; summary: (d: Record<string, unknown>) => Record<string, unknown> }> = {
-  "table": { key: "tables", kind: "table", summary: (d) => ({ ...take(d, ["name", "physicalName", "category", "maturity", "updatedAt"]), columnCount: lengthOf(d.columns) }) },
-  "process-flow": {
-    key: "processFlows", kind: "processFlow",
-    summary: (d) => {
-      const m = isRecord(d.meta) ? d.meta : {};
-      return { ...take(m, ["name", "flowType", "screenId", "maturity", "updatedAt"]), actionCount: lengthOf(d.actions), notesCount: countProcessFlowNotes(d) };
-    },
-  },
-  "view": { key: "views", kind: "view", summary: (d) => take(d, ["name", "physicalName", "maturity", "updatedAt"]) },
-  "view-definition": { key: "viewDefinitions", kind: "viewDefinition", summary: (d) => ({ ...take(d, ["name", "kind", "sourceTableId", "maturity", "updatedAt"]), columnCount: lengthOf(d.columns) }) },
-  "sequence": { key: "sequences", kind: "sequence", summary: (d) => take(d, ["name", "physicalName", "conventionRef", "maturity", "updatedAt"]) },
-  "page-layout": {
-    key: "pageLayouts", kind: "pageLayout",
-    // hasDesign は region に gadget を 1 つでも割り当てたか (pageLayoutStore・handlers/pageLayout と同じ判定)
-    summary: (d) => ({
-      ...take(d, ["name", "maturity", "updatedAt"]),
-      regionCount: lengthOf(d.regions),
-      assignmentCount: keyCount(d.assignments),
-      hasProcessFlow: !!d.processFlowId,
-      hasDesign: keyCount(d.assignments) > 0,
-    }),
-  },
+const REGISTRY: Record<string, { key: string; kind: "screen" | "table" | "processFlow" | "view" | "viewDefinition" | "sequence" | "pageLayout" }> = {
+  // 画面の設計 (項目と部品の木) の保存のあとも、一覧の要約 (名前・更新日時・デザインあり) をそろえる (#1803)
+  "screen-item": { key: "screens", kind: "screen" },
+  "table": { key: "tables", kind: "table" },
+  "process-flow": { key: "processFlows", kind: "processFlow" },
+  "view": { key: "views", kind: "view" },
+  "view-definition": { key: "viewDefinitions", kind: "viewDefinition" },
+  "sequence": { key: "sequences", kind: "sequence" },
+  "page-layout": { key: "pageLayouts", kind: "pageLayout" },
 };
 
 /**
@@ -514,8 +476,9 @@ export async function syncRegistryEntry(root: string, resourceType: string, id: 
     const saved = await readEntityReadOnly(r.kind, id, root);
     if (!isRecord(saved)) return;
     const cur = list[idx] as Record<string, unknown>;
-    const summary = r.summary(saved);
+    const summary = summaryOfData(r.key, saved) ?? {};
     if (Object.entries(summary).every(([k, v]) => JSON.stringify(cur[k]) === JSON.stringify(v))) return; // 変わらない: 書かない
+    // ファイルから作る欄 (更新日時・数など) は、書き込みの共通の所 (writeJSON) が、いつもファイルの値にする (#1803)
     // 要約の項目は原本に合わせる: 原本から消えた項目 (例: 処理フローの screenId を外した) は、一覧からも消す。要約に無い項目 (no など) は残す
     const entry: Record<string, unknown> = { ...cur };
     for (const [k, v] of Object.entries(summary)) {

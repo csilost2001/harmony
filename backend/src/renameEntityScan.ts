@@ -11,6 +11,9 @@ import * as path from "node:path";
 import { SCALAR_REF_FIELDS, COMPOSITE_REF_FIELDS, ARRAY_REF_FIELDS, MAP_VALUE_REF_FIELDS } from "./renameEntityConsts.js";
 import { _undoStore } from "./renameEntityUndo.js";
 import { walkAndReplace, fileExists, toRel } from "./renameEntityHelpers.js";
+import { formatDesignJson } from "./designFileFormat.js";
+
+const parseOrUndefined = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };
 
 // ── ref scan (preview 計算 + 実際の update に共通利用) ─────────────────────────
 
@@ -514,7 +517,7 @@ export async function scanAllRefs(
       if (originalContent !== null) {
         perFileUpdate.set(src.absPath, {
           original: originalContent,
-          updated: JSON.stringify(updated, null, 2),
+          updated: formatDesignJson(src.absPath, updated, parseOrUndefined(originalContent)),
           updatedData: updated,
         });
       }

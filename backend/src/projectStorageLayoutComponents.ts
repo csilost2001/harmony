@@ -19,7 +19,8 @@ import {
   type LayoutComponentStorageIssue, type LayoutComponentsSources, type LayoutComponentsStorageMode, type MergedLayoutComponents,
 } from "@harmony/shared";
 import { BACKUP_DIR, backupBeforeRemove } from "./fileBackup.js";
-import { SCHEMAS_DIR, ensureDataDirFromRoot, layoutComponentsDir, layoutComponentsFile, readJSON, resolveDataRoot, screensDir, withFileLock, writeJSON } from "./storageCore.js";
+import { ensureDataDirFromRoot, layoutComponentsDir, layoutComponentsFile, readJSON, resolveDataRoot, screensDir, withFileLock, writeJSON } from "./storageCore.js";
+import { stableSchemaRef } from "./designFileFormat.js";
 import { unlinkLocked } from "./writeExpectations.js";
 import { isValidSafeName } from "./security/idValidator.js";
 
@@ -30,15 +31,14 @@ interface LayoutComponentRecord { id: string; [key: string]: unknown }
 interface LayoutComponentsDoc { $schema?: string; version: 1; components: LayoutComponentRecord[] }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const toPosix = (p: string) => p.replace(/\\/g, "/");
 
-/** layout-components.json (dataDir 直下) から schemas/v3/layout-components.v3.schema.json への相対 path */
-function layoutComponentsSchemaRef(dataRoot: string): string {
-  return toPosix(path.relative(dataRoot, path.join(SCHEMAS_DIR, "v3", "layout-components.v3.schema.json")));
+/** 置き場所の深さ・Harmony を入れた場所で変わらない $schema (いまのファイルが同じスキーマを指していればそのまま、無ければ $id。#1803) */
+function layoutComponentsSchemaRef(dataRoot: string, incoming?: unknown): string {
+  return stableSchemaRef("layout-components.v3.schema.json", incoming, layoutComponentsFile(dataRoot));
 }
-/** layout-components/<id>.json から schemas/v3/layout-component.v3.schema.json への相対 path */
-function layoutComponentFileSchemaRef(dataRoot: string): string {
-  return toPosix(path.relative(layoutComponentsDir(dataRoot), path.join(SCHEMAS_DIR, "v3", "layout-component.v3.schema.json")));
+/** 1 件 1 ファイルの形 (layout-components/<id>.json) の $schema。決め方は前の形と同じ共通の関数 (#1803・#1801) */
+function layoutComponentFileSchemaRef(dataRoot: string, id: string, incoming?: unknown): string {
+  return stableSchemaRef("layout-component.v3.schema.json", incoming, layoutComponentFile(dataRoot, id));
 }
 
 /** 新しい形の 1 件のファイル (id は安全な名前であること) */
@@ -148,7 +148,7 @@ export async function upsertLayoutComponent(component: LayoutComponentRecord, ro
       // 置き換えは並び (order) を保つ。新しい部品は最後に足す
       const prev = await readJSON<unknown>(file);
       const order = isRecord(prev) && typeof prev.order === "number" && Number.isFinite(prev.order) ? prev.order : nextLayoutComponentOrder(Object.values(store.orderOf));
-      await writeJSON(file, makeLayoutComponentFile(component, order, layoutComponentFileSchemaRef(dataRoot)));
+      await writeJSON(file, makeLayoutComponentFile(component, order, layoutComponentFileSchemaRef(dataRoot, component.id, isRecord(prev) ? prev.$schema : undefined)));
       await ensureGitkeep(dataRoot);
       return readLayoutComponents(root);
     }
@@ -296,7 +296,7 @@ export async function migrateLayoutComponentsStorage(root: string, to: LayoutCom
         const rel = `${LAYOUT_COMPONENTS_DIR}/${layoutComponentFileName(c.id)}`;
         const inFolder = merged.sourceOf[c.id] !== LAYOUT_COMPONENTS_FILE;
         const same = inFolder && merged.orderOf[c.id] === orders[c.id];
-        return { id: c.id, rel, body: same ? null : makeLayoutComponentFile(c, orders[c.id], layoutComponentFileSchemaRef(dataRoot)) };
+        return { id: c.id, rel, body: same ? null : makeLayoutComponentFile(c, orders[c.id], layoutComponentFileSchemaRef(dataRoot, c.id)) };
       });
       for (const p of plan) if (p.body !== null) report.write.push(p.rel);
       if (sources.single !== null) report.remove.push(LAYOUT_COMPONENTS_FILE);

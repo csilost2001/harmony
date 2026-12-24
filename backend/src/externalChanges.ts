@@ -285,6 +285,9 @@ export class ExternalChangeWatcher {
     }, DEBOUNCE_MS);
   }
 
+  /** このワークスペースのファイルを監視しているか */
+  isWatching(root: string): boolean { const w = this.watching.get(root); return !!w && w.dirs.size > 0; }
+
   close(root: string): void {
     const w = this.watching.get(root);
     if (!w) return;

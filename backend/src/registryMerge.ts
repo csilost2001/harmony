@@ -5,7 +5,8 @@
  * などで一覧に載っていない設計が、設計書・検査・一覧画面から黙って落ちないように、読み出すときに足す。
  * 足した分は、利用者が次に保存したとき (project の保存) に一覧へ書かれる。読み込みでは原本を書き換えない。
  */
-import { listExistingEntityIds, readEntityReadOnly, readProject, readScreenEntity } from "./projectStorage.js";
+import { listExistingEntityIds, readEntityReadOnly, readProject, readScreenEntity, resolveDataRoot } from "./projectStorage.js";
+import { applyFileSummaries, fileSummaries } from "./registrySummaries.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
@@ -77,7 +78,23 @@ export async function mergeUnregisteredEntities(project: unknown, root: string):
   return { project: { ...project, entities: { ...entities, screens, tables, processFlows: flows } }, unregistered };
 }
 
-/** readProject + 一覧に載っていない設計を足したもの (書き込まない) */
+/** readProject + 一覧に載っていない設計を足し、一覧の要約のうちファイルから作る欄をファイルの値にしたもの (書き込まない) */
 export async function readProjectWithUnregistered(root: string): Promise<{ project: unknown; unregistered: UnregisteredEntity[] }> {
-  return mergeUnregisteredEntities(await readProject(root), root);
+  const merged = await mergeUnregisteredEntities(await readProject(root), root);
+  return { ...merged, project: await overlayFileSummaries(merged.project, root) };
+}
+
+/**
+ * 一覧の項目の、設計のファイルから作る欄 (更新日時・数など) を、ファイルの値にした写し (書き込まない。#1803)。
+ * 外の道具がファイルを直した・git で取り込んだ、などで harmony.json の要約が古いままでも、一覧の画面と AI には古い値を出さない。
+ * ファイルの監視が動いていないときは、答える前に全部のファイルの状態を確かめる (registrySummaries.ts)。harmony.json は、このためだけには書き換えない
+ */
+export async function overlayFileSummaries(project: unknown, root: string): Promise<unknown> {
+  if (!isRecord(project) || !isRecord(project.entities)) return project;
+  const dataRoot = await resolveDataRoot(root).catch(() => null);
+  if (!dataRoot) return project;
+  const summaries = await fileSummaries(root, dataRoot, project.entities, "read").catch(() => null);
+  if (!summaries) return project;
+  const entities = applyFileSummaries(project.entities, summaries);
+  return entities === project.entities ? project : { ...project, entities };
 }
