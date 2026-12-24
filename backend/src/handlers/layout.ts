@@ -217,11 +217,16 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       }
       if (apply && !report.noop) wsBridge.broadcast({ wsId: wsId(), event: "layoutComponentsChanged", data: {} });
       const label = to === "split" ? "1 件 1 ファイル (layout-components/<id>.json)" : "1 つのファイル (layout-components.json)";
+      // 両方の形で中身の違う部品 (新しい形の中身を使い、前の形の中身は版に残す)
+      const diff = report.differences.length
+        ? ` 両方の形で中身の違う部品が ${report.differences.length} 件あります (${report.differences.map((d) => `${d.id}: ${d.fields.join(", ")}`).join(" / ")})。新しい形の中身を使い、前の形 (layout-components.json) の中身は${apply ? `保存前の版に残しました (${report.backups.map((b) => b.place).join(", ")}。designer__restore_version で戻せます)` : "、実行のときに保存前の版に残します"}。`
+        : "";
       return json({
         ...report,
         message: report.noop ? `もう ${label} の形です。することはありません`
           : apply ? `${label} の形に移しました (書いた ${report.write.length} ファイル・消した ${report.remove.length} ファイル。消したファイルの直前の内容は保存前の版に残っています)`
             : `予行です (書いていません)。${label} の形に移すと、${report.write.length} ファイルを書き、${report.remove.length} ファイルを消します。移すには apply: true を付けて、もう一度呼んでください`,
+        ...(diff ? { differencesNote: diff.trim() } : {}),
       });
     }
 

@@ -241,7 +241,7 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
       const t = await layoutComponentTarget(root, id);
       return {
         tool, resourceType: "layout-component", id, label: labelOf("layout-component", id, typeof c.label === "string" ? c.label : undefined),
-        files: [t.file], partial: t.mode === "single" || t.mode === "none", refs: { by: "layoutComponent", id },
+        files: [t.file], partial: t.mode === "single", refs: { by: "layoutComponent", id },
       };
     }
   }

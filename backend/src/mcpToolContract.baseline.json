@@ -1473,6 +1473,26 @@
       }
     }
   },
+  "designer__migrate_layout_components": {
+    "required": [
+      "to"
+    ],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "expectWorkspace": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string",
+        "enum": [
+          "split",
+          "single"
+        ]
+      }
+    }
+  },
   "designer__migrate_schema": {
     "required": [],
     "properties": {

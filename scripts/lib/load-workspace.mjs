@@ -4,7 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { dropBrokenFlowParts, parseCheckSettings, parseDocTemplate, sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, summarizeOpenApi } from "@harmony/shared";
+import { LAYOUT_COMPONENTS_DIR, LAYOUT_COMPONENTS_FILE, dropBrokenFlowParts, layoutComponentStorageDocIssues, mergeLayoutComponentSources, parseCheckSettings, parseDocTemplate, sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, summarizeOpenApi } from "@harmony/shared";
 
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; } };
 /** ファイルが無ければ null、あるのに読めない (JSON が壊れている) ときは例外 */
@@ -12,6 +12,25 @@ const readJsonStrict = (p) => {
   if (!fs.existsSync(p)) return null;
   return JSON.parse(fs.readFileSync(p, "utf8"));
 };
+
+/** 独自部品を 2 つの形から読んでまとめる。読めないファイル・両方の形・食い違いは problems に入れる (読めないファイルは error、ほかは警告) */
+function loadLayoutComponents(dataDir, problems, warn) {
+  const readOne = (p) => { try { return { doc: JSON.parse(fs.readFileSync(p, "utf8")) }; } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; } };
+  const singleFile = path.join(dataDir, LAYOUT_COMPONENTS_FILE);
+  const dir = path.join(dataDir, LAYOUT_COMPONENTS_DIR);
+  const single = fs.existsSync(singleFile) ? readOne(singleFile) : null;
+  const files = fs.existsSync(dir) && fs.statSync(dir).isDirectory()
+    ? fs.readdirSync(dir).filter((n) => n.endsWith(".json") && !n.startsWith(".")).sort().map((name) => ({ name, ...readOne(path.join(dir, name)) }))
+    : null;
+  const merged = mergeLayoutComponentSources({ single, files });
+  for (const i of layoutComponentStorageDocIssues(merged.issues)) {
+    // 読めないファイルは、これまでどおりの文 (「… を読めない」) で読み込みの問題にする
+    const unreadable = merged.issues.find((x) => x.message === i.message && (x.code === "single-unreadable" || x.code === "file-unreadable"));
+    if (unreadable) { problems.push({ severity: "error", section: "読み込み", message: `${unreadable.file} を読めない (JSON が壊れている) ため設計書に含めません` }); warn(`警告: ${unreadable.file} を読めない (JSON が壊れている) ため設計書に含めません`); continue; }
+    problems.push(i);
+  }
+  return merged.components;
+}
 
 /**
  * @param {string} dir ワークスペースのルート (harmony.json のあるディレクトリ)
@@ -60,7 +79,9 @@ export function loadWorkspaceInput(dir, warn = console.warn) {
   const flows = pickRegistered(listJson(path.join(dataDir, "process-flows")), harmony.entities?.processFlows, "処理フロー", (f) => f.meta?.id);
   const tables = pickRegistered(listJson(path.join(dataDir, "tables")), harmony.entities?.tables, "テーブル", (t) => t.id);
   const conventions = readOptional(path.join(dataDir, "conventions", "catalog.json"), "conventions/catalog.json");
-  const layoutComponents = readOptional(path.join(dataDir, "layout-components.json"), "layout-components.json")?.components ?? [];
+  // 独自部品は 2 つの形 (1 つのファイル layout-components.json / 1 件 1 ファイル layout-components/<id>.json。#1801)。
+  // まとめ方 (両方あるとき・食い違い・並び) は backend と同じ決まり (shared の mergeLayoutComponentSources)
+  const layoutComponents = loadLayoutComponents(dataDir, problems, warn);
   // プロジェクト共通の目録 (関数・秘密など。処理フローの目録の土台)。式の名前空間の生成が関数の目録を読む (#1648)
   const projectCatalogs = readOptional(path.join(dataDir, "catalogs", "external.json"), "catalogs/external.json");
   const businessFlows = listJson(path.join(dataDir, "business-flows"));

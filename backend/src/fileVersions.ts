@@ -119,7 +119,7 @@ async function versionTarget(root: string, resourceType: string, resourceId: str
       const single = { relPath: toRel(root, layoutComponentsFile(dataRoot)), pick: inSingle };
       const split = { relPath: toRel(root, layoutComponentFile(dataRoot, resourceId)), pick: (d: unknown) => componentOfFile(d) };
       const mode = await layoutComponentsStorageModeOf(dataRoot);
-      return mode === "split" || mode === "both" ? { ...split, also: [single] } : { ...single, also: [split] };
+      return mode === "single" ? { ...single, also: [split] } : { ...split, also: [single] };
     }
     default: throw new Error(`この種類 (${resourceType}) は、保存前の版に対応していません`);
   }

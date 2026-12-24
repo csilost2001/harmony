@@ -6,18 +6,19 @@
  * 保存の形は 2 つ (#1801。決まりの本体は shared の layoutComponentStorage.ts):
  * - 前の形: `<データフォルダ>/layout-components.json` に全部
  * - 新しい形: `<データフォルダ>/layout-components/<部品の id>.json` に 1 件ずつ (並びは order)
- * どちらで書くかは、ワークスペースにある形で決まる (フォルダがあれば新しい形。どちらも無ければ前の形)。
+ * どちらで書くかは、ワークスペースにある形で決まる (前の形のファイルだけがあれば前の形。それ以外 = フォルダがある・どちらも無い は新しい形)。
+ * 前の形のワークスペースを勝手に移さない (移すのは移す命令だけ)。
  * 両方あるとき (移しかけ) は、読めるが、保存・削除は断る。
  * 仕様: docs/spec/layout-components.md「保存の形」
  */
 import fs from "fs/promises";
 import path from "path";
 import {
-  LAYOUT_COMPONENTS_DIR, LAYOUT_COMPONENTS_FILE, componentOfFile, layoutComponentFileName, layoutComponentsStorageMode, makeLayoutComponentFile,
+  LAYOUT_COMPONENTS_DIR, LAYOUT_COMPONENTS_FILE, assignLayoutComponentOrders, caseCollisions, componentOfFile, layoutComponentFileName, layoutComponentsStorageMode, makeLayoutComponentFile,
   mergeLayoutComponentSources, nextLayoutComponentOrder, stableJson,
   type LayoutComponentStorageIssue, type LayoutComponentsSources, type LayoutComponentsStorageMode, type MergedLayoutComponents,
 } from "@harmony/shared";
-import { backupBeforeRemove } from "./fileBackup.js";
+import { BACKUP_DIR, backupBeforeRemove } from "./fileBackup.js";
 import { SCHEMAS_DIR, ensureDataDirFromRoot, layoutComponentsDir, layoutComponentsFile, readJSON, resolveDataRoot, screensDir, withFileLock, writeJSON } from "./storageCore.js";
 import { unlinkLocked } from "./writeExpectations.js";
 import { isValidSafeName } from "./security/idValidator.js";
@@ -50,6 +51,9 @@ export function layoutComponentFile(dataRoot: string, id: string): string {
 function withComponentsLock<T>(dataRoot: string, run: () => Promise<T>): Promise<T> {
   return withFileLock(layoutComponentsFile(dataRoot), run);
 }
+
+/** 版の控えの場所 (ワークスペースからの相対) */
+const backupPlace = (v: { relPath: string; versionId: string }): string => `${BACKUP_DIR}/${v.relPath}/${v.versionId}.json`;
 
 async function exists(p: string): Promise<boolean> { return fs.access(p).then(() => true, () => false); }
 
@@ -115,12 +119,12 @@ export class LayoutComponentsBothFormsError extends Error {
 
 /**
  * 独自部品 1 件の、版の確かめ・一部だけ直す道具が見るファイルと取り出し方 (#1797・#1800)。
- * 新しい形ならその部品のファイルの component、前の形 (どちらも無いときも) なら layout-components.json の中の 1 件。
+ * 新しい形 (どちらも無いときも) ならその部品のファイルの component、前の形なら layout-components.json の中の 1 件。
  */
 export async function layoutComponentTarget(root: string, id: string): Promise<{ mode: LayoutComponentsStorageMode; file: string; pick: (doc: unknown) => unknown }> {
   const dataRoot = await resolveDataRoot(root);
   const mode = await layoutComponentsStorageModeOf(dataRoot);
-  if (mode === "split" || mode === "both") {
+  if (mode !== "single") {
     return { mode, file: layoutComponentFile(dataRoot, id), pick: (d) => componentOfFile(d) };
   }
   return {
@@ -135,9 +139,12 @@ export async function upsertLayoutComponent(component: LayoutComponentRecord, ro
   return withComponentsLock(dataRoot, async () => {
     const mode = await layoutComponentsStorageModeOf(dataRoot);
     if (mode === "both") throw new LayoutComponentsBothFormsError();
-    if (mode === "split") {
+    if (mode !== "single") {
       const file = layoutComponentFile(dataRoot, component.id);
       const store = mergeLayoutComponentSources(await readLayoutComponentSources(dataRoot));
+      // 大文字と小文字だけが違う id は、Windows・Mac で同じファイルになり、ほかの部品を上書きする。断る
+      const clash = store.components.find((c) => c.id !== component.id && c.id.toLowerCase() === component.id.toLowerCase());
+      if (clash) throw new Error(`独自部品の id「${component.id}」は、いまある「${clash.id}」と大文字と小文字だけが違います。Windows・Mac では同じファイルになるので保存していません。別の id にしてください`);
       // 置き換えは並び (order) を保つ。新しい部品は最後に足す
       const prev = await readJSON<unknown>(file);
       const order = isRecord(prev) && typeof prev.order === "number" && Number.isFinite(prev.order) ? prev.order : nextLayoutComponentOrder(Object.values(store.orderOf));
@@ -181,7 +188,7 @@ export async function deleteLayoutComponent(componentId: string, root: string, f
   await withComponentsLock(dataRoot, async () => {
     const mode = await layoutComponentsStorageModeOf(dataRoot);
     if (mode === "both") throw new LayoutComponentsBothFormsError();
-    if (mode === "split") {
+    if (mode !== "single") {
       const file = layoutComponentFile(dataRoot, componentId);
       if (!await exists(file)) return;
       // 消す前に、いまの内容を版に残す (残せなかったら投げる = 消さない。#1798)
@@ -219,6 +226,10 @@ export interface LayoutComponentsMigrationReport {
   remove: string[];
   /** 両方の形があって中身が違い、新しい形の中身を残す (残した) 部品 */
   keptNewer: string[];
+  /** 両方の形にあって中身が違う部品と、違う欄 (いちばん外の欄)。使う側 = 新しい形、使わない側 = 前の形 (layout-components.json) */
+  differences: Array<{ id: string; fields: string[]; used: string; unused: string }>;
+  /** 実行したとき、使わなかった側 (前の形のファイル) の中身を残した保存前の版 (.harmony-backups。designer__list_versions / restore_version で戻せる) */
+  backups: Array<{ relPath: string; versionId: string; place: string }>;
   /** 部品の数 (移したあと) */
   components: number;
   /** 移せない理由 (あれば、何も書かない) */
@@ -242,8 +253,20 @@ export async function migrateLayoutComponentsStorage(root: string, to: LayoutCom
     const sources = await readLayoutComponentSources(dataRoot);
     const merged = mergeLayoutComponentSources(sources);
     const report: LayoutComponentsMigrationReport = {
-      dryRun: !apply, from: merged.mode, to, noop: false, write: [], remove: [], keptNewer: [], components: merged.components.length, blockers: [], issues: merged.issues,
+      dryRun: !apply, from: merged.mode, to, noop: false, write: [], remove: [], keptNewer: [], differences: [], backups: [], components: merged.components.length, blockers: [], issues: merged.issues,
     };
+    // 両方の形にあって中身が違う部品: 黙って片方を捨てない。違う欄を挙げ、実行のときは使わない側 (前の形) の中身を版に残す
+    if (merged.mode === "both" && sources.single && isRecord(sources.single.doc) && Array.isArray(sources.single.doc.components)) {
+      for (const old of sources.single.doc.components as unknown[]) {
+        if (!isRecord(old) || typeof old.id !== "string") continue;
+        const used = merged.components.find((c) => c.id === old.id) as unknown as Record<string, unknown> | undefined;
+        const usedFile = merged.sourceOf[old.id];
+        if (!used || usedFile === LAYOUT_COMPONENTS_FILE || stableJson(used) === stableJson(old)) continue;
+        if (report.differences.some((d) => d.id === old.id)) continue;
+        const keys = [...new Set([...Object.keys(old), ...Object.keys(used)])].filter((k) => stableJson(old[k]) !== stableJson(used[k])).sort();
+        report.differences.push({ id: old.id, fields: keys, used: usedFile, unused: LAYOUT_COMPONENTS_FILE });
+      }
+    }
     // 読めないファイル・形の違うファイルがあると、その中の部品を移せずに失う。先に直してもらう
     for (const i of merged.issues) {
       if (i.code === "single-unreadable" || i.code === "single-shape" || i.code === "file-unreadable" || i.code === "file-shape" || i.code === "duplicate-in-folder") report.blockers.push(i.message);
@@ -257,28 +280,27 @@ export async function migrateLayoutComponentsStorage(root: string, to: LayoutCom
     }
     if (to === "split") {
       const bad = ids.filter((id) => !isValidSafeName(id));
-      if (bad.length) report.blockers.push(`ファイル名にできない id の独自部品があります (${bad.join(", ")})。id を英数字・-・_ にしてから移してください`);
+      if (bad.length) report.blockers.push(`ファイル名にできない id の独自部品があります (${bad.join(", ")})。id を英数字・-・_ (64 文字まで) にしてから移してください`);
+      const clash = caseCollisions(ids);
+      if (clash.length) report.blockers.push(`大文字と小文字だけが違う id の独自部品があります (${clash.map(([x, y]) => `${x} と ${y}`).join(", ")})。Windows・Mac では同じファイルになるので、どちらかの id を変えてから移してください`);
+      for (const i of merged.issues) if (i.code === "file-name-mismatch") report.blockers.push(`${i.message}。ファイル名を直してから移してください`);
     }
     for (const i of merged.issues) if (i.code === "both-forms-differ" && i.componentId) report.keptNewer.push(i.componentId);
 
     if (to === "split") {
       if (merged.mode === "split") { report.noop = true; return report; }
-      // 並び: いまの並びのまま 0 からの番号。新しい形にもうあるものは、その中身と order を残す (両方あるときの読み出しと同じ結果になる)
-      const plan: Array<{ id: string; rel: string; body: unknown | null }> = [];
-      merged.components.forEach((c, i) => {
+      // 並び: いまの並び (両方あるときの読み出しの並び) を保つ order。新しい形にもうある部品は、できるだけその order のまま残し、
+      // 書くファイルを、前の形にだけある部品と、並びを保つために order を変える部品だけにする (間を空けて振る)
+      const orders = assignLayoutComponentOrders(ids, merged.orderOf);
+      const plan: Array<{ id: string; rel: string; body: unknown | null }> = merged.components.map((c) => {
         const rel = `${LAYOUT_COMPONENTS_DIR}/${layoutComponentFileName(c.id)}`;
-        const already = merged.sourceOf[c.id] !== LAYOUT_COMPONENTS_FILE;
-        plan.push({ id: c.id, rel, body: already ? null : makeLayoutComponentFile(c, i, layoutComponentFileSchemaRef(dataRoot)) });
+        const inFolder = merged.sourceOf[c.id] !== LAYOUT_COMPONENTS_FILE;
+        const same = inFolder && merged.orderOf[c.id] === orders[c.id];
+        return { id: c.id, rel, body: same ? null : makeLayoutComponentFile(c, orders[c.id], layoutComponentFileSchemaRef(dataRoot)) };
       });
-      // 両方あるとき: 前の形のファイルがある間は前の形の並びが土台、消したあとは order で並ぶ。並びが変わらないよう、全部を 1 つの番号に振り直す
-      if (merged.mode === "both") {
-        plan.forEach((p, i) => {
-          const c = merged.components[i];
-          if (p.body === null && merged.orderOf[c.id] !== i) p.body = makeLayoutComponentFile(c, i, layoutComponentFileSchemaRef(dataRoot));
-        });
-      }
       for (const p of plan) if (p.body !== null) report.write.push(p.rel);
       if (sources.single !== null) report.remove.push(LAYOUT_COMPONENTS_FILE);
+      if (merged.mode === "none") report.noop = true; // 部品が無い。新しい形のフォルダ (目印つき) だけを作る
       if (report.blockers.length || !apply) return report;
       await ensureGitkeep(dataRoot);
       for (const p of plan) if (p.body !== null) await writeJSON(layoutComponentFile(dataRoot, p.id), p.body);
@@ -286,15 +308,23 @@ export async function migrateLayoutComponentsStorage(root: string, to: LayoutCom
       const after = mergeLayoutComponentSources(await readLayoutComponentSources(dataRoot));
       const lost = merged.components.filter((c) => !after.components.some((x) => x.id === c.id && stableJson(x) === stableJson(c)));
       if (lost.length) throw new Error(`新しい形に書いた独自部品を読み直せませんでした (${lost.map((c) => c.id).join(", ")})。${LAYOUT_COMPONENTS_FILE} は消していません`);
-      if (sources.single !== null) await unlinkLocked(layoutComponentsFile(dataRoot));
+      if (sources.single !== null) {
+        const kept = await unlinkLocked(layoutComponentsFile(dataRoot)); // 消す直前の内容を版に残す (残せなければ投げる = 消さない)
+        if (kept && report.differences.length) report.backups.push({ ...kept, place: backupPlace(kept) });
+      }
       return report;
     }
 
     // to === "single"
-    if (merged.mode === "single" || merged.mode === "none") { report.noop = true; return report; }
+    if (merged.mode === "single") { report.noop = true; return report; }
     report.write.push(LAYOUT_COMPONENTS_FILE);
     for (const f of sources.files ?? []) report.remove.push(`${LAYOUT_COMPONENTS_DIR}/${f.name}`);
     if (report.blockers.length || !apply) return report;
+    // 中身の違う部品があれば、使わない側 (いまの前の形のファイル) を、書き換える前に版に残し、その場所を返す
+    if (report.differences.length) {
+      const kept = await backupBeforeRemove(layoutComponentsFile(dataRoot));
+      if (kept) report.backups.push({ ...kept, place: backupPlace(kept) });
+    }
     await writeJSON(layoutComponentsFile(dataRoot), { $schema: layoutComponentsSchemaRef(dataRoot), version: 1, components: merged.components });
     const back = await readJSON<{ components?: unknown[] }>(layoutComponentsFile(dataRoot));
     if (!back || !Array.isArray(back.components) || stableJson(back.components) !== stableJson(merged.components)) {
