@@ -55,6 +55,8 @@ SemVer 形式を推奨する。例: `0.1.0`, `1.0.0`, `1.1.0-rc.1`
 
 ### Step 2: build
 
+先に `npm run verify:image-build` (Docker は要らない) で、組み立てと起動が通ることを確かめる。
+
 ```bash
 bash scripts/build-harmony-image.sh <version>
 ```
