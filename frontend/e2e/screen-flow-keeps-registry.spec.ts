@@ -34,7 +34,9 @@ test("画面一覧で画面を消して保存しても、ページレイアウ�
 
   const after = await read();
   for (const k of ["pageLayouts", "viewDefinitions", "tables", "processFlows", "views", "sequences"]) {
-    expect(after.entities[k]?.map((x) => x.id), k).toEqual(before.entities[k]?.map((x) => x.id));
+    // 前からあったものが、並びもそのまま残る (一覧に載っていなかったファイルは、読み出しで拾われて後ろに足されることがある)
+    const ids = before.entities[k]?.map((x) => x.id) ?? [];
+    expect(after.entities[k]?.map((x) => x.id).slice(0, ids.length), k).toEqual(ids);
   }
   expect(after.techStack).toEqual(before.techStack);
   expect(after.extensionsApplied).toEqual(before.extensionsApplied);
