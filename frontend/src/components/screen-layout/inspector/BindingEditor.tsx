@@ -9,6 +9,7 @@
 import { SCREEN_ITEM_BINDING_KIND_LABELS } from "@harmony/shared";
 import type { ScreenItem, ScreenItemBinding, ScreenItemBindingKind, Table, View, TableColumnRef, ViewColumnRef, TableId, LocalId, ViewId, PhysicalName, ProcessFlowId } from "../../../types/v3";
 import { fillFromColumn } from "../../../utils/itemColumnMismatch";
+import { withBindingRef } from "../../../utils/bindingRef";
 import { showToast } from "../../../utils/toast";
 import { Row, TextInput } from "./inspectorFields";
 
@@ -38,7 +39,11 @@ export function BindingEditor({ item, editable, tables, views, processFlows, onI
   const hasExtra = !!extra && (extra.formatHint !== undefined || extra.sourceNote !== undefined);
   const setBinding = (next: ScreenItemBinding | undefined, commit = true) =>
     onItemChange((i) => { const n = { ...i }; if (next) n.binding = next; else delete n.binding; return n; }, commit);
-  const patch = (p: Partial<ScreenItemBinding>, commit = true) => { if (b) setBinding({ ...b, ...p } as ScreenItemBinding, commit); };
+  const patch = (p: Partial<ScreenItemBinding>, commit = true) =>
+    onItemChange((i) => (i.binding ? { ...i, binding: { ...i.binding, ...p } as ScreenItemBinding } : i), commit);
+  /** 同じ種類の中で、テーブル・列・ビュー・ビューの列を選び直す (結びのほかの欄・ref のほかの欄は残す) */
+  const setRef = (k: "tableColumn" | "viewColumn", refPatch: Record<string, string>, fill: Partial<ScreenItem> = {}) =>
+    onItemChange((i) => ({ ...i, ...fill, binding: withBindingRef(i.binding, k, refPatch) }), true);
 
   const changeKind = (k: string) => {
     if (hasExtra && !window.confirm("種類を替えると、今の結びの「書式の手がかり」「出所のメモ」は消えます (元に戻すで戻せます)。替えますか?")) return;
@@ -49,7 +54,7 @@ export function BindingEditor({ item, editable, tables, views, processFlows, onI
     const table = tables.find((t) => t.id === tableId);
     const col = table?.columns.find((c) => c.id === columnId);
     const { patch: fill, filled } = col ? fillFromColumn(item, col) : { patch: {}, filled: [] as string[] };
-    onItemChange((i) => ({ ...i, ...fill, binding: { kind: "tableColumn", ref: { tableId: tableId as TableId, columnId: columnId as LocalId } } as ScreenItemBinding }), true);
+    setRef("tableColumn", { tableId, columnId }, fill);
     if (col && filled.length) showToast(`列から入りました: ${filled.join("・")} (あとで変えられます)`, "info");
   };
 
@@ -70,7 +75,7 @@ export function BindingEditor({ item, editable, tables, views, processFlows, onI
         <div className="sld-row-2">
           <Row label="テーブル" htmlFor="sld-binding-table">
             <select id="sld-binding-table" className="sld-input" value={ref.tableId ?? ""} disabled={!editable} data-testid="detail-binding-table"
-              onChange={(e) => setBinding({ kind: "tableColumn", ref: { tableId: e.target.value as TableId, columnId: "" as LocalId } } as ScreenItemBinding)}>
+              onChange={(e) => setRef("tableColumn", { tableId: e.target.value, columnId: "" })}>
               <option value="">（選ぶ）</option>
               {tables.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
@@ -88,14 +93,14 @@ export function BindingEditor({ item, editable, tables, views, processFlows, onI
         <div className="sld-row-2">
           <Row label="ビュー" htmlFor="sld-binding-view">
             <select id="sld-binding-view" className="sld-input" value={ref.viewId ?? ""} disabled={!editable}
-              onChange={(e) => setBinding({ kind: "viewColumn", ref: { viewId: e.target.value as ViewId, columnPhysicalName: "" as PhysicalName } } as ScreenItemBinding)}>
+              onChange={(e) => setRef("viewColumn", { viewId: e.target.value, columnPhysicalName: "" })}>
               <option value="">（選ぶ）</option>
               {views.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
             </select>
           </Row>
           <Row label="ビューの列" htmlFor="sld-binding-view-column">
             <select id="sld-binding-view-column" className="sld-input" value={ref.columnPhysicalName ?? ""} disabled={!editable || !view}
-              onChange={(e) => patch({ ref: { viewId: ref.viewId ?? ("" as ViewId), columnPhysicalName: e.target.value as PhysicalName } as ViewColumnRef })}>
+              onChange={(e) => setRef("viewColumn", { columnPhysicalName: e.target.value })}>
               <option value="">（選ぶ）</option>
               {view?.outputColumns.map((c) => <option key={c.physicalName} value={c.physicalName}>{c.name ?? c.physicalName}</option>)}
             </select>

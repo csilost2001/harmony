@@ -63,6 +63,21 @@ describe("右の詳細の 4 つのタブ", () => {
     expect(screen.getByTestId("detail-effects-1").textContent).toContain("終わったあとにすること (0)");
   });
 
+  it("「ほかの名前…」で、この項目にすでにある種類は足さず、理由を出す。無い名前なら足す行が出る", () => {
+    render(<Harness initial="storeFilter" />);
+    fireEvent.click(screen.getByTestId("detail-tab-behavior"));
+    fireEvent.change(screen.getByTestId("detail-add-event-kind"), { target: { value: "__other" } });
+    const other = screen.getByTestId("detail-add-event-other");
+    fireEvent.change(other, { target: { value: "click-create" } });
+    expect(screen.getByTestId("detail-add-event-other-error").textContent).toContain("click-create");
+    fireEvent.keyDown(other, { key: "Enter" });
+    expect(screen.queryByTestId("detail-event-new")).toBeNull();
+    fireEvent.change(other, { target: { value: "click-delete" } });
+    expect(screen.queryByTestId("detail-add-event-other-error")).toBeNull();
+    fireEvent.keyDown(other, { key: "Enter" });
+    expect(screen.getByTestId("detail-event-new").textContent).toContain("click-delete");
+  });
+
   it("ボタン: イベントが無ければ「押したら移る画面」と「処理を呼ぶ…」。項目の無いボタンも同じ", () => {
     render(<Harness initial="save" />);
     fireEvent.click(screen.getByTestId("detail-tab-behavior"));

@@ -61,7 +61,7 @@ import { checkScreenItemConventionReferences } from "../../schemas/conventionsVa
 import { useScreenDesignIssues } from "./inspector/useScreenDesignIssues";
 import { fieldKeyTarget, type DetailTab, type DetailTarget } from "./inspector/inspectorModel";
 import type { ScreenRefs } from "./inspector/behaviorModel";
-import { removalMessage } from "./useLayoutOps";
+import { notifyRemoved } from "./useLayoutOps";
 import type { ScreenEditorView } from "../../store/tabStore";
 
 const VIEWPORTS: Array<{ key: string; label: string; icon: string; width: number }> = [
@@ -277,7 +277,7 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
     deleteSelected, duplicateSelected, moveSelected, outdentSelected, indentSelected, renameNode, addChild,
   } = useLayoutOps({ apply, nodes, items, tables, components, selectedId, setSelectedId, selectedIds: liveSelection, setSelection,
     // 消した部品だけが使っていた項目も消える。黙って消さず、数と「元に戻す」を知らせる (#1768 X-11)
-    onRemoved: (r) => { const m = removalMessage(r); if (m) showToast(m, "info", { undo: host.undo }); } });
+    onRemoved: (r) => notifyRemoved(r, host.undo) });
   void insertionPoint;
 
   /** 紙面のクリック: Ctrl / Cmd = 選択に入れる・外す、Shift = 範囲 */

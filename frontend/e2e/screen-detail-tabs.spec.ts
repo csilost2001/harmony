@@ -19,7 +19,7 @@ test.describe.configure({ mode: "serial" });
 const KEY = `screen-detail-tabs-${Date.now()}`;
 let ws: OpenedWorkspace;
 
-type Item = { id: string; label?: string; type?: unknown; required?: boolean; maxLength?: number; binding?: { kind: string; ref?: Record<string, string> }; events?: Array<{ id: string; handlerFlowId?: string; handlerActionId?: string; argumentMapping?: Record<string, string> }>; options?: unknown };
+type Item = { id: string; label?: string; description?: string; type?: unknown; required?: boolean; maxLength?: number; binding?: { kind: string; path?: string; ref?: Record<string, string> } & Record<string, unknown>; events?: Array<{ id: string; handlerFlowId?: string; handlerActionId?: string; argumentMapping?: Record<string, string> }>; options?: unknown };
 type Node = { id: string; type: string; itemRef?: string; children?: Node[]; props?: Record<string, unknown> };
 const screenFile = (id: string) => path.join(ws.workspacePath, "harmony", "screens", `${id}.json`);
 const readScreen = async (id: string) => JSON.parse(await fs.readFile(screenFile(id), "utf-8")) as { items: Item[]; layout: { nodes: Node[] } };
@@ -69,6 +69,10 @@ test.describe("右の詳細の 4 つのタブ (#1768)", { tag: ["@regression"] }
     const it = s.items.find((i) => i.id === "productCodeFilter")!;
     it.events = [{ id: "click-create", handlerFlowId: "inventory-by-store-lookup" }];
     await fs.writeFile(screenFile("inventory-list"), JSON.stringify(s, null, 2));
+    // 結びに、書式の手がかり・出所のメモ・この画面の知らない欄 (ref の中にも) を持つ項目 (カートの「店舗」)
+    const c = await readScreen("cart");
+    c.items.find((i) => i.id === "addStoreCode")!.binding = { kind: "tableColumn", ref: { tableId: "cart-item", columnId: "col-store-id", xRef: "残す" }, formatHint: "店舗コード 6 桁", sourceNote: "店舗マスタから", xNote: "知らない欄" };
+    await fs.writeFile(screenFile("cart"), JSON.stringify(c, null, 2));
   });
   test.afterAll(async () => { await cleanupRealWorkspaces([KEY]); });
   test.afterEach(async () => { await ws?.resetRuntimeState(); });
@@ -180,6 +184,28 @@ test.describe("右の詳細の 4 つのタブ (#1768)", { tag: ["@regression"] }
     await endEditing(page);
   });
 
+  test("値の出所と保存先: 同じ種類のままテーブル → 列を選び直しても、書式の手がかり・出所のメモ・知らない欄は保存した JSON に残る", async ({ page }) => {
+    test.setTimeout(120_000);
+    await openDesign(page, "cart");
+    await startEditing(page);
+    await selectNode(page, "addStoreCode");
+    await openTab(page, "data");
+    await page.getByTestId("detail-binding-table").selectOption("order-item");
+    await page.getByTestId("detail-binding-column").selectOption("col-product-code-snapshot");
+    await saveOk(page);
+    const b = (await readScreen("cart")).items.find((i) => i.id === "addStoreCode")!.binding!;
+    expect(b).toEqual({ kind: "tableColumn", ref: { tableId: "order-item", columnId: "col-product-code-snapshot", xRef: "残す" }, formatHint: "店舗コード 6 桁", sourceNote: "店舗マスタから", xNote: "知らない欄" });
+    // 部品を消すと、その部品だけが使っていた項目も消えたことを、元に戻すつきで知らせる (X-11)
+    await selectNode(page, "addStoreCode");
+    await page.getByTestId("layout-delete-node").click();
+    await expect(page.getByTestId("layout-node-addStoreCode")).toHaveCount(0);
+    const toast = page.getByTestId("toast").filter({ hasText: "その部品だけが使っていた画面項目 1 件も消しました (結びあり 1 件)" });
+    await expect(toast.first()).toBeVisible({ timeout: 5000 });
+    await toast.first().getByTestId("toast-undo").click();
+    await expect(page.getByTestId("layout-node-addStoreCode")).toBeVisible();
+    await endEditing(page);
+  });
+
   test("条件 10: 「直す」の飛び先 (#item=<ID>/<欄>) が、右の詳細のその欄まで届く。画面に置いていない項目は表で見るで開く", async ({ page }) => {
     test.setTimeout(120_000);
     await openDesign(page, "inventory-list", "#item=storeFilter/events%5B0%5D.handlerFlowId");
@@ -238,14 +264,16 @@ test.describe("右の詳細の 4 つのタブ (#1768)", { tag: ["@regression"] }
       const insp = page.locator('[data-testid="layout-inspector"]:visible');
       if (!(await insp.count()) || (await insp.getAttribute("data-node-id")) !== NODE) await selectNode(page, NODE);
     };
-    type Kind = { name: string; tab: "look" | "data" | "behavior"; field: () => ReturnType<Page["locator"]>; type: (n: number) => Promise<string> };
+    /** saved: 保存した JSON の、その欄の値 (欄の表示と同じ形の文字にする) */
+    type Kind = { name: string; tab: "look" | "data" | "behavior"; field: () => ReturnType<Page["locator"]>; type: (n: number) => Promise<string>; saved: (it: Item & Record<string, unknown>) => string };
+    const optionsText = (it: Item) => ((it.options ?? []) as Array<{ value: string; label: string }>).map((o) => (o.value === o.label ? o.value : `${o.value}:${o.label}`)).join("\n");
     const typeEnd = async (f: ReturnType<Page["locator"]>, text: string) => { await f.click(); await f.press("End"); await f.pressSequentially(text); await expect(f).toBeFocused(); return f.inputValue(); };
     const kinds: Kind[] = [
-      { name: "文字 (項目名)", tab: "look", field: () => page.locator("#sld-item-label"), type: (n) => typeEnd(page.locator("#sld-item-label"), String(n)) },
-      { name: "長い文字 (説明)", tab: "look", field: () => page.locator("#sld-item-desc"), type: (n) => typeEnd(page.locator("#sld-item-desc"), ` ${n}`) },
-      { name: "数 (最大桁)", tab: "data", field: () => page.locator("#sld-item-maxl"), type: async (n) => { const f = page.locator("#sld-item-maxl"); await f.click(); await f.fill(String(30 + n)); await expect(f).toBeFocused(); return String(30 + n); } },
-      { name: "1 行 1 件 (選択肢)", tab: "data", field: () => page.getByTestId("detail-options"), type: async (n) => { const f = page.getByTestId("detail-options"); return typeEnd(f, `${(await f.inputValue()) ? "\n" : ""}X${n}:選択${n}`); } },
-      { name: "結びの道 (計算式)", tab: "data", field: () => page.getByTestId("detail-binding-path"), type: (n) => typeEnd(page.getByTestId("detail-binding-path"), String(n)) },
+      { name: "文字 (項目名)", tab: "look", field: () => page.locator("#sld-item-label"), type: (n) => typeEnd(page.locator("#sld-item-label"), String(n)), saved: (it) => String(it.label ?? "") },
+      { name: "長い文字 (説明)", tab: "look", field: () => page.locator("#sld-item-desc"), type: (n) => typeEnd(page.locator("#sld-item-desc"), ` ${n}`), saved: (it) => String(it.description ?? "") },
+      { name: "数 (最大桁)", tab: "data", field: () => page.locator("#sld-item-maxl"), type: async (n) => { const f = page.locator("#sld-item-maxl"); await f.click(); await f.fill(String(30 + n)); await expect(f).toBeFocused(); return String(30 + n); }, saved: (it) => String(it.maxLength ?? "") },
+      { name: "1 行 1 件 (選択肢)", tab: "data", field: () => page.getByTestId("detail-options"), type: async (n) => { const f = page.getByTestId("detail-options"); return typeEnd(f, `${(await f.inputValue()) ? "\n" : ""}X${n}:選択${n}`); }, saved: (it) => optionsText(it) },
+      { name: "結びの道 (計算式)", tab: "data", field: () => page.getByTestId("detail-binding-path"), type: (n) => typeEnd(page.getByTestId("detail-binding-path"), String(n)), saved: (it) => String(it.binding?.path ?? "") },
     ];
     const actions: Array<{ name: string; run: () => Promise<void> }> = [
       { name: "切り替え", run: async () => { await page.getByTestId("screen-view-items").click(); await expect(page.locator(".screen-items-table")).toBeVisible({ timeout: 10000 }); await page.waitForTimeout(400); } },
@@ -260,6 +288,8 @@ test.describe("右の詳細の 4 つのタブ (#1768)", { tag: ["@regression"] }
     await openTab(page, "data");
     await page.getByTestId("detail-binding-kind").selectOption("expression");
     let n = 0;
+    const last = new Map<string, string>();
+    const savedItem = async () => (await readScreen("product-search")).items.find((i) => i.id === NODE)! as Item & Record<string, unknown>;
     for (const k of kinds) {
       for (const a of actions) {
         n++;
@@ -271,13 +301,17 @@ test.describe("右の詳細の 4 つのタブ (#1768)", { tag: ["@regression"] }
         await openTab(page, k.tab);
         await expect(k.field(), `${k.name} × ${a.name}`).toHaveValue(want, { timeout: 10000 });
         await expect(page.getByTestId("edit-mode-save"), `${k.name} × ${a.name}: 編集中のまま`).toBeVisible();
+        last.set(k.name, want);
+        // Ctrl+S の回は、その回の保存の中身に、打った値が入っている (欄の表示が残るだけでなく、保存する前に確定している)
+        if (a.name === "Ctrl+S") expect(k.saved(await savedItem()), `${k.name} × Ctrl+S: 保存した JSON`).toBe(want);
       }
     }
     await saveOk(page);
     const s = await readScreen("product-search");
     const it = s.items.find((i) => i.id === NODE)!;
     expect(it.binding?.kind).toBe("expression");
-    expect(String(it.maxLength)).toBe(String(30 + (kinds.findIndex((k) => k.name.startsWith("数")) + 1) * actions.length));
+    // 最後に保存した JSON に、5 つの欄すべての最後に打った値が入っている
+    for (const k of kinds) expect(k.saved(it as Item & Record<string, unknown>), `${k.name}: 最後に保存した JSON`).toBe(last.get(k.name));
     await endEditing(page);
   });
 });

@@ -141,6 +141,7 @@ function EventList(props: BehaviorTabProps & { item: ScreenItem; events: ScreenI
   const { node, item, events, editable, openEvent, setOpenEvent, press } = props;
   const [adding, setAdding] = useState<string | null>(null);
   const [otherKind, setOtherKind] = useState("");
+  const otherTaken = !!otherKind.trim() && events.some((e) => e.id === otherKind.trim());
   const candidates = useMemo(() => screenEventKindsToAdd({
     nodeType: node.type, direction: item.direction, hasOptions: (item.options ?? []).length > 0, existing: events.map((e) => e.id),
   }), [node.type, item.direction, item.options, events]);
@@ -167,8 +168,16 @@ function EventList(props: BehaviorTabProps & { item: ScreenItem; events: ScreenI
       )}
       {adding === "" && (
         <Row label="種類の名前 (原本の値)" htmlFor="sld-event-other">
-          <input id="sld-event-other" className="sld-input sld-mono" value={otherKind} placeholder="例: click-create" onChange={(e) => setOtherKind(e.target.value)}
-            onKeyDown={(e) => { if (isPlainEnter(e) && otherKind.trim()) { setAdding(otherKind.trim()); setOtherKind(""); } }} />
+          <input id="sld-event-other" className="sld-input sld-mono" value={otherKind} placeholder="例: click-create" data-testid="detail-add-event-other"
+            aria-invalid={otherTaken || undefined} aria-describedby={otherTaken ? "sld-event-other-error" : undefined}
+            onChange={(e) => setOtherKind(e.target.value)}
+            onKeyDown={(e) => {
+              if (!isPlainEnter(e) || !otherKind.trim()) return;
+              // 同じ項目に同じ種類は足さない (名前を付けた種類と同じ決まり。種類で探す飛び先も、最初の 1 つにしか届かないため)
+              if (otherTaken) return;
+              setAdding(otherKind.trim()); setOtherKind("");
+            }} />
+          {otherTaken && <p className="sld-hint sld-hint-error" id="sld-event-other-error" role="alert" data-testid="detail-add-event-other-error">この項目には、種類「{otherKind.trim()}」のイベントがもうあります。開いて直すか、別の名前にしてください</p>}
           <p className="sld-hint">打って Enter で決めます。同じ項目に同じ種類は足せません。</p>
         </Row>
       )}

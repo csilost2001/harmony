@@ -52,6 +52,12 @@ export function removalMessage(r: RemovedSummary): string | null {
   return `部品を消し、その部品だけが使っていた画面項目 ${r.items} 件も消しました${extra ? ` (${extra})` : ""}。項目を残すときは、元に戻してから右クリックの「部品だけ外す」を使います`;
 }
 
+/** 消した部品の知らせを出す (文が無ければ出さない)。「元に戻す」つき (#1768 X-11) */
+export function notifyRemoved(r: RemovedSummary, undo: () => void): void {
+  const m = removalMessage(r);
+  if (m) showToast(m, "info", { undo });
+}
+
 export function removalSummary(items: readonly ScreenItem[], removedItemIds: readonly string[], nodes: number, keptItems: boolean): RemovedSummary {
   const gone = items.filter((i) => removedItemIds.includes(i.id as string));
   return { nodes, items: gone.length, withEvents: gone.filter((i) => (i.events ?? []).length > 0).length, withBinding: gone.filter((i) => !!i.binding).length, keptItems };
