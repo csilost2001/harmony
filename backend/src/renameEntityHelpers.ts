@@ -7,6 +7,7 @@ import type { RenameEntityType } from "./renameTypes.js";
 import { escapeJsonPointerToken } from "./renameCommon.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { guardedFileWrite } from "./writeExpectations.js";
 import { SCALAR_REF_FIELDS, COMPOSITE_REF_FIELDS, ARRAY_REF_FIELDS, MAP_VALUE_REF_FIELDS } from "./renameEntityConsts.js";
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -162,7 +163,8 @@ function jsonDeepEqual(a: unknown, b: unknown): boolean {
 
 export async function writeFileContent(absPath: string, content: string): Promise<void> {
   await fs.mkdir(path.dirname(absPath), { recursive: true });
-  await fs.writeFile(absPath, content, "utf-8");
+  // 同じファイルへのほかの書き込み (MCP の置き換えの版の確かめを含む) と重ならないように、同じ鍵で書く (#1797)
+  await guardedFileWrite(absPath, content, () => fs.writeFile(absPath, content, "utf-8"));
 }
 
 async function tryUnlink(absPath: string): Promise<void> {

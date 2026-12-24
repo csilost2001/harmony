@@ -23,6 +23,12 @@ import {
 } from "../projectStorage.js";
 import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
 import { withProjectLock } from "../storageCore.js";
+import { validateDocSchema } from "../projectStorageSchema.js";
+import { locateEntityFile } from "../fileVersions.js";
+import { readFileVersion } from "../writeExpectations.js";
+import { assertSameId, guardReplace, inheritIdentity, isRefusal, textDone, versionContent, writeIssues } from "../mcpReplaceGuard.js";
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** harmony.json の更新時刻は meta.updatedAt (v3 は最上位に updatedAt を持てない。#1568) */
 function touchProjectMeta(project: Record<string, unknown>, at: string): void {
@@ -109,8 +115,20 @@ export const handlePageLayoutTool: ToolHandler = async (name, args, root) => {
         throw new McpError(ErrorCode.InvalidParams, `PageLayout ${a.pageLayoutId} が見つかりません`);
       }
       const def = a.definition as Record<string, unknown>;
-      def.updatedAt = new Date().toISOString();
-      await writePageLayout(a.pageLayoutId, def, root);
+      if (!isRecord(def)) throw new McpError(ErrorCode.InvalidParams, "definition は JSON のオブジェクトで指定してください");
+      assertSameId("pageLayoutId", a.pageLayoutId, "definition.id", def.id);
+      const plId: string = a.pageLayoutId;
+      const out = await guardReplace("designer__update_page_layout", root, {
+        file: (await locateEntityFile(root, "page-layout", plId)).absPath, label: `ページレイアウト ${plId}`,
+        session: { resourceType: "page-layout", resourceId: plId }, readArgs: { pageLayoutId: plId },
+      }, a, async (prev) => {
+        // 作成日時と uuid は、渡されなくても元のものを引き継ぐ (#1797)
+        inheritIdentity(prev, def);
+        def.updatedAt = new Date().toISOString();
+        await writePageLayout(plId, def, root);
+        return writeIssues(prev, def, (d) => validateDocSchema("pageLayout", d));
+      });
+      if (isRefusal(out)) return out;
       // harmony.json メタ更新
       await withProjectLock(root, async () => {
         const project = (await readProject(root) ?? {}) as Record<string, unknown>;
@@ -138,7 +156,7 @@ export const handlePageLayoutTool: ToolHandler = async (name, args, root) => {
         touchProjectMeta(project, def.updatedAt as string);
         await writeProject(project, root);
       });
-      return { content: [{ type: "text", text: `PageLayout ${a.pageLayoutId} を更新しました。` }] };
+      return textDone(`PageLayout ${a.pageLayoutId} を更新しました。`, out.fields, out.result);
     }
 
     case "designer__remove_page_layout": {
@@ -171,7 +189,7 @@ export const handlePageLayoutTool: ToolHandler = async (name, args, root) => {
       if (!data) {
         return { content: [{ type: "text", text: `PageLayout ${a.pageLayoutId} が見つかりません。` }] };
       }
-      return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+      return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }, versionContent(await readFileVersion((await locateEntityFile(root, "page-layout", a.pageLayoutId)).absPath))] };
     }
 
     case "designer__save_page_layout": {
@@ -180,8 +198,20 @@ export const handlePageLayoutTool: ToolHandler = async (name, args, root) => {
       }
       // #1294 I-2: ID validation (RFC #1284 移行期間 compat = EntityId | UUID v4)
       assertEntityIdMcp(a.pageLayoutId, "pageLayoutId");
-      await writePageLayout(a.pageLayoutId, a.data, root);
-      return { content: [{ type: "text", text: `PageLayout ${a.pageLayoutId} を保存しました。` }] };
+      if (!isRecord(a.data)) throw new McpError(ErrorCode.InvalidParams, "data は JSON のオブジェクトで指定してください");
+      assertSameId("pageLayoutId", a.pageLayoutId, "data.id", a.data.id);
+      const plId: string = a.pageLayoutId;
+      const data = a.data;
+      const out = await guardReplace("designer__save_page_layout", root, {
+        file: (await locateEntityFile(root, "page-layout", plId)).absPath, label: `ページレイアウト ${plId}`,
+        session: { resourceType: "page-layout", resourceId: plId }, readArgs: { pageLayoutId: plId },
+      }, a, async (prev) => {
+        inheritIdentity(prev, data);
+        await writePageLayout(plId, data, root);
+        return writeIssues(prev, data, (d) => validateDocSchema("pageLayout", d));
+      });
+      if (isRefusal(out)) return out;
+      return textDone(`PageLayout ${plId} を${out.replaced ? "置き換えました" : "保存しました"}。`, out.fields, out.result);
     }
 
     default:

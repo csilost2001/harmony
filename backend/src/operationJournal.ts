@@ -14,6 +14,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import { logWarn } from "./serverLog.js";
 import { ensureWorkDir } from "./workDirs.js";
+import { guardedFileWrite } from "./writeExpectations.js";
 
 export const JOURNAL_DIR = ".harmony-journal";
 
@@ -103,7 +104,7 @@ export async function recoverJournals(root: string): Promise<{ journals: number;
       for (const r of plan.restore) {
         const abs = contained(root, r.rel);
         await fs.mkdir(path.dirname(abs), { recursive: true });
-        await fs.writeFile(abs, r.content, "utf-8");
+        await guardedFileWrite(abs, r.content, () => fs.writeFile(abs, r.content, "utf-8"));
         restored++;
       }
       // 元の内容へ戻したファイルは、消さない (同じパスが「戻す」と「消す」の両方に入っていても、戻したまま)

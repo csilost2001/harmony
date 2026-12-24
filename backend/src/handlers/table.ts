@@ -24,6 +24,10 @@ import { readProjectWithUnregistered } from "../registryMerge.js";
 import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
 import { getHarmonyValidator } from "../workspaceInit.js";
 import { withProjectLock } from "../storageCore.js";
+import { validateEntitySchema } from "../projectStorageSchema.js";
+import { locateEntityFile } from "../fileVersions.js";
+import { readFileVersion } from "../writeExpectations.js";
+import { assertSameId, guardReplace, inheritIdentity, isRefusal, textDone, versionContent, writeIssues } from "../mcpReplaceGuard.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -133,7 +137,7 @@ export const handleTableTool: ToolHandler = async (name, args, root) => {
       if (!tableData) {
         throw new McpError(ErrorCode.InvalidParams, `テーブル ${a.tableId} が見つかりません`);
       }
-      return { content: [{ type: "text", text: JSON.stringify(tableData, null, 2) }] };
+      return { content: [{ type: "text", text: JSON.stringify(tableData, null, 2) }, versionContent(await readFileVersion((await locateEntityFile(root, "table", a.tableId)).absPath))] };
     }
 
     case "designer__add_table": {
@@ -185,36 +189,48 @@ export const handleTableTool: ToolHandler = async (name, args, root) => {
     }
 
     case "designer__update_table": {
-      if (typeof a.tableId !== "string" || !a.definition) {
+      if (typeof a.tableId !== "string" || !isRecord(a.definition)) {
         throw new McpError(ErrorCode.InvalidParams, "tableId, definition は必須です");
       }
       // S-002: ID validation
       assertEntityIdMcp(a.tableId, "tableId");
       const tableId: string = a.tableId;
+      const def = a.definition as Record<string, unknown>;
+      assertSameId("tableId", tableId, "definition.id", def.id);
+      const file = (await locateEntityFile(root, "table", tableId)).absPath;
+      // 鍵の順: harmony.json の鍵 → (書き込みの中で) テーブルのファイルの鍵。版は書く直前にも確かめる (#1797)
       return withProjectLock(root, async () => {
         const project = await readProjectForWrite(root);
-        const def = a.definition as Record<string, unknown>;
         // physicalName を別のテーブルと同じ値に変えるのは、add_table と同じく断る (自分自身と同じ値は可)
         if (typeof def.physicalName === "string" && def.physicalName) {
           await assertPhysicalNameFree(root, def.physicalName, tableId);
         }
-        const now = new Date().toISOString();
-        def.updatedAt = now;
-        // harmony.json の entities.tables[] (v3) を更新 (並び順 no は維持)。スキーマに合うと確かめてから書く
-        const next = structuredClone(project);
-        const tables = [...tableEntries(next)];
-        const idx = tables.findIndex((t) => t.id === tableId);
-        if (idx >= 0) {
-          tables[idx] = buildTableEntry(tableId, def, tables[idx], typeof tables[idx].no === "number" ? tables[idx].no as number : idx + 1, now);
-        } else {
-          const no = tables.reduce((m, e) => Math.max(m, typeof e.no === "number" ? e.no : 0), 0) + 1;
-          tables.push(buildTableEntry(tableId, def, undefined, no, now));
-        }
-        setTableEntries(next, tables, now);
-        await assertHarmonyStillValid(project, next);
-        await writeTable(tableId, def, root);
-        await writeProject(next, root);
-        return { content: [{ type: "text", text: `テーブル ${tableId} を更新しました。` }] };
+        const out = await guardReplace("designer__update_table", root, {
+          file, label: `テーブル ${tableId}`, session: { resourceType: "table", resourceId: tableId }, readArgs: { tableId },
+        }, a, async (existing) => {
+          // 作成日時と uuid は、渡されなくても元のものを引き継ぐ (#1797)
+          inheritIdentity(existing, def);
+          const now = new Date().toISOString();
+          if (typeof def.createdAt !== "string") def.createdAt = now;
+          def.updatedAt = now;
+          // harmony.json の entities.tables[] (v3) を更新 (並び順 no は維持)。スキーマに合うと確かめてから書く
+          const next = structuredClone(project);
+          const tables = [...tableEntries(next)];
+          const idx = tables.findIndex((t) => t.id === tableId);
+          if (idx >= 0) {
+            tables[idx] = buildTableEntry(tableId, def, tables[idx], typeof tables[idx].no === "number" ? tables[idx].no as number : idx + 1, now);
+          } else {
+            const no = tables.reduce((m, e) => Math.max(m, typeof e.no === "number" ? e.no : 0), 0) + 1;
+            tables.push(buildTableEntry(tableId, def, undefined, no, now));
+          }
+          setTableEntries(next, tables, now);
+          await assertHarmonyStillValid(project, next);
+          await writeTable(tableId, def, root);
+          await writeProject(next, root);
+          return writeIssues(existing, def, (d) => validateEntitySchema("table", d));
+        });
+        if (isRefusal(out)) return out;
+        return textDone(`テーブル ${tableId} を${out.replaced ? "更新" : "作成"}しました。`, out.fields, out.result);
       });
     }
 

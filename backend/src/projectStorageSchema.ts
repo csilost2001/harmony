@@ -170,7 +170,7 @@ async function ensureAllSchemasRegistered(): Promise<void> {
   _allSchemasRegistered = true;
 }
 
-async function validateBySchemaFile(file: string, data: unknown): Promise<ErrorObject[] | null> {
+export async function validateBySchemaFile(file: string, data: unknown): Promise<ErrorObject[] | null> {
   await ensureAllSchemasRegistered();
   const id = _schemaIdByFile.get(file);
   const validate = id ? _ajv.getSchema(id) : undefined;
