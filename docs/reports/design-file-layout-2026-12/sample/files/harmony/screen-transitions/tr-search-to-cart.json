@@ -1,0 +1,8 @@
+{
+  "id": "tr-search-to-cart",
+  "sourceScreenId": "product-search",
+  "targetScreenId": "cart",
+  "label": "カートに追加",
+  "trigger": "click",
+  "kind": "navigation"
+}

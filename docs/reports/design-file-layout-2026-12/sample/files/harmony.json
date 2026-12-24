@@ -1,0 +1,62 @@
+{
+  "$schema": "../../../../../schemas/v3/harmony.v3.schema.json",
+  "schemaVersion": "v3",
+  "dataDir": "harmony",
+  "meta": {
+    "id": "retail",
+    "uuid": "b8894d2c-d0b5-4a14-8068-64b66011c29e",
+    "name": "リテール総合 (EC + 店舗 POS + 在庫管理)",
+    "description": "EC・店舗 POS・在庫管理のミックス業態の業務システムサンプル。商品検索、カート、注文確定、配送指示の 4 シナリオを軸に画面・処理フロー・テーブル・規約・拡張を完結させた **リリース時 examples 候補** (#680 / #706)。",
+    "mode": "upstream",
+    "maturity": "draft",
+    "createdAt": "2026-05-02T00:00:00.000Z"
+  },
+  "extensionsApplied": [
+    {
+      "namespace": "retail",
+      "version": ">=1.0.0"
+    }
+  ],
+  "techStack": {
+    "designer": {
+      "editorKind": "grapesjs",
+      "cssFramework": "bootstrap"
+    },
+    "backend": {
+      "language": "java",
+      "framework": "spring-boot"
+    },
+    "database": {
+      "type": "postgresql",
+      "version": "17"
+    },
+    "frontend": {
+      "library": "thymeleaf"
+    },
+    "auth": {
+      "method": "session"
+    },
+    "deployment": {
+      "target": "docker"
+    }
+  },
+  "entities": {
+    "screenGroups": [
+      {
+        "id": "customer-facing",
+        "name": "顧客向け",
+        "color": "#0d6efd"
+      },
+      {
+        "id": "back-office",
+        "name": "バックオフィス",
+        "color": "#198754"
+      },
+      {
+        "id": "master-management",
+        "name": "マスター管理",
+        "color": "#6c757d"
+      }
+    ]
+  }
+}

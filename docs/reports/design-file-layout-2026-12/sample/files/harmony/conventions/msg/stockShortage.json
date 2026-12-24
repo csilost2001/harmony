@@ -1,0 +1,9 @@
+{
+  "template": "{productName} の在庫が不足しています (在庫: {available} 個、注文: {requested} 個)。数量を減らすか、別の商品をお選びください。",
+  "params": [
+    "productName",
+    "available",
+    "requested"
+  ],
+  "description": "在庫不足エラーメッセージ。注文確定フロー (S-3) で在庫引き当て失敗時に表示する。"
+}
