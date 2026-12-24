@@ -14,6 +14,7 @@
  * 仕様: docs/spec/mcp-design-access.md
  */
 import { sanitizeProcessFlow } from "@harmony/shared";
+import { removedToolRefusal } from "../mcpRemovedTools.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
@@ -156,7 +157,11 @@ export function toolGuide(a: Record<string, unknown>, env: NodeJS.ProcessEnv) {
   }
   const wanted = a.name.startsWith("designer__") || a.name.startsWith("editSession__") ? a.name : `designer__${a.name}`;
   const t = usable.find((x) => x.name === wanted);
-  if (!t) throw bad(`tool「${a.name}」がありません (name を省略すると一覧)`);
+  if (!t) {
+    // 一覧から外した道具は、外した理由と次の 1 手を返す (#1804)
+    const removed = removedToolRefusal(wanted);
+    throw bad(removed ?? `tool「${a.name}」がありません (name を省略すると一覧)`);
+  }
   return json({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: toolAnnotations(t.name), profiles: Object.keys(PROFILES).filter((p) => isInProfile(t.name, [p])) });
 }
 

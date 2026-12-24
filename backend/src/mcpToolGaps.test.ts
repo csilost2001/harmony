@@ -427,3 +427,11 @@ describe("人が画面で編集中に、AI が designer__patch_design で書い�
     }
   });
 });
+
+describe("道具の手引き (designer__get_tool_guide) も、外した道具の代わりを案内する", () => {
+  it("editSession__save の詳細を求めると、外した理由と次の 1 手", async () => {
+    const r = await raw("designer__get_tool_guide", { name: "editSession__save" });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain("designer__patch_design");
+  });
+});
