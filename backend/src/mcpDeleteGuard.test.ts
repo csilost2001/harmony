@@ -458,12 +458,13 @@ describe("画面の道・改名の道で消しても、消す直前の版と一�
     await writeProject(proj, WS);
     const order = (await registry("tables")).map((e) => e.id);
     // 画面は、ファイルを消してから一覧を書き直す (tableStore.commitTables)
-    const kept = await deleteTable(id, WS);
-    expect(kept).toHaveLength(1);
+    await deleteTable(id, WS);
+    const kept = await listEntityVersions(WS, "table", id);
+    expect(kept[0]).toMatchObject({ deleted: true });
     const p2 = (await readProject(WS)) as J;
     p2.entities.tables = (p2.entities.tables as J[]).filter((e) => e.id !== id);
     await writeProject(p2, WS);
-    const restored = await ok("designer__restore_version", { resourceType: "table", id, versionId: kept[0].versionId });
+    const restored = await ok("designer__restore_version", { resourceType: "table", id, versionId: kept[0].id });
     expect(restored.registry).toBe("restored");
     expect((await registry("tables")).map((e) => e.id)).toEqual(order);
   });
