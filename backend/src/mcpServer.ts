@@ -258,7 +258,7 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
       const deleteGuard = await guardDelete(name, argRecord, root);
       if (deleteGuard?.kind === "return") {
         const res = withWorkspaceInResult(tagResult(deleteGuard.result), workspace, !!pin) as typeof deleteGuard.result;
-        if (!deleteGuard.result.isError) recordWrite(deleteGuard.result);
+        // 予行・断り・消すものが無い、のどれか (書いていない)。監査ログには残さない
         logInfo("mcp", "tool", { tool: name.slice(0, 80), ok: !deleteGuard.result.isError, ms: Date.now() - startedAt, ...(deleteGuard.result.isError ? { error: errorSummary(deleteGuard.result.content[0]?.text) } : {}) });
         return res;
       }
