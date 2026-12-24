@@ -78,7 +78,9 @@ describe("ExtensionsPanel", () => {
       await screen.findByRole("button", { name: "追加" });
     }
 
-    fireEvent.click(await screen.findByRole("button", { name: "追加" }));
+    // 編集を始めたあとの読み直しが済むまでは押せない (人の操作と同じく、押せるようになってから押す)
+    await waitFor(() => expect(screen.getByRole("button", { name: "追加" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "追加" }));
     await waitFor(() => expect(screen.getAllByPlaceholderText("例: ApiError").length).toBeGreaterThan(1));
     fireEvent.change(screen.getAllByPlaceholderText("例: ApiError")[1], { target: { value: "Created" } });
     // EditModeToolbar の「保存」と tab の「保存」があるため getAllByRole で後者を選ぶ
@@ -91,5 +93,38 @@ describe("ExtensionsPanel", () => {
         expect.objectContaining({ type: "responseTypes" }),
       );
     });
+  });
+
+  it("編集を始めたあとの読み直しが済むまで、欄を使えない (足した行・打った内容が、読み直しで黙って消えない)", async () => {
+    // 1 回目 (開いたとき) はすぐ・2 回目 (編集を始めたあとの読み直し) は、こちらが解くまで返さない
+    const bundle = await bridgeMock.getExtensions();
+    let release: () => void = () => undefined;
+    bridgeMock.getExtensions.mockReset();
+    bridgeMock.getExtensions.mockResolvedValueOnce(bundle);
+    bridgeMock.getExtensions.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve(bundle); }));
+    bridgeMock.getExtensions.mockResolvedValue(bundle);
+    let answerRebase: () => void = () => undefined;
+    const base = (bridgeMock.request as ReturnType<typeof vi.fn>).getMockImplementation() as (...a: unknown[]) => Promise<unknown>;
+    (bridgeMock.request as ReturnType<typeof vi.fn>).mockImplementation(async (method: string, ...rest: unknown[]) => {
+      if (method === "editSession.rebase") return new Promise((resolve) => { answerRebase = () => resolve({ ok: true }); });
+      return base(method, ...rest);
+    });
+    render(<MemoryRouter initialEntries={["/extensions?tab=responseTypes"]}><ExtensionsPanel /></MemoryRouter>);
+    expect(await screen.findByDisplayValue("ApiError")).toBeInTheDocument();
+    const startButton = await screen.findByRole("button", { name: "編集開始" }).catch(() => null);
+    if (startButton) fireEvent.click(startButton);
+    await waitFor(() => expect(bridgeMock.request).toHaveBeenCalledWith("editSession.rebase", expect.anything()));
+    // 元の版を覚えている間: 前の中身は見えているが、足せない・打てない
+    expect(screen.getByRole("button", { name: "追加" })).toBeDisabled();
+    expect(screen.getByDisplayValue("ApiError")).toBeDisabled();
+    answerRebase();
+    await waitFor(() => expect(bridgeMock.getExtensions).toHaveBeenCalledTimes(2));
+    release();
+    // 読み直しが済んだら使えて、足した行は残る
+    await waitFor(() => expect(screen.getByRole("button", { name: "追加" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "追加" }));
+    fireEvent.change(screen.getAllByPlaceholderText("例: ApiError")[1], { target: { value: "Created" } });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.getByDisplayValue("Created")).toBeInTheDocument();
   });
 });
