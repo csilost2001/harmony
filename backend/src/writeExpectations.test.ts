@@ -79,7 +79,7 @@ describe("鍵: ほかの道の書き込みも同じ鍵で 1 本ずつ。鍵を�
   it("改名・削除の消しも同じ鍵: 鍵を持った書き込みの途中では待ち、書き終えてから消す (消したはずのファイルが書き戻されない)", async () => {
     const f = path.join(dir, "data", "tables", "t2.json");
     await writeTable("t2", { id: "t2", name: "元" }, dir);
-    for (const remove of [() => strictUnlink(f), () => deleteTable("t2", dir)]) {
+    for (const remove of [() => strictUnlink(f), async () => { await deleteTable("t2", dir); }]) {
       await writeTable("t2", { id: "t2", name: "元" }, dir);
       const gate = deferred();
       // 置き換えの道具の書き込み (版を確かめたあと、書き終えるまで鍵を持つ)

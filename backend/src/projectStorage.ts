@@ -24,7 +24,8 @@ import { logWarn } from "./serverLog.js";
 import { DOC_CONFLICT_MARK, DOC_EXISTS_MARK, applyScreenEditorSave } from "@harmony/shared";
 import { workspaceContextManager } from "./workspaceState.js";
 import { assertPathContained } from "./security/idValidator.js";
-import { expectationFor, guardedFileRemove, unlinkLocked } from "./writeExpectations.js";
+import { expectationFor, guardedFileRemove, unlinkIfExists, unlinkLocked } from "./writeExpectations.js";
+import type { RemovedVersion } from "./fileBackup.js";
 export {
   DocConflictError,
   DocExistsError,
@@ -566,22 +567,18 @@ export async function writeScreenEntity(screenId: string, data: unknown, root: s
 }
 
 /** screens/{screenId}.json を削除（存在しない場合は無視） */
-export async function deleteScreen(screenId: string, root: string): Promise<void> {
+export async function deleteScreen(screenId: string, root: string): Promise<RemovedVersion[]> {
+  const kept: Array<RemovedVersion | null> = [];
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(screensDir(dataRoot), `${screenId}.json`), dataRoot); // defense-in-depth
   const sDir = screensDir(dataRoot);
   const siDir = screenItemsDir(dataRoot);
-  try {
-    await unlinkLocked(path.join(sDir, `${screenId}.json`));
-  } catch { /* file not found is OK */ }
-  try {
-    await unlinkLocked(path.join(sDir, `${screenId}.design.json`));
-  } catch { /* file not found is OK */ }
+  kept.push(await unlinkIfExists(path.join(sDir, `${screenId}.json`)));
+  kept.push(await unlinkIfExists(path.join(sDir, `${screenId}.design.json`)));
   await deleteDesignComponentCompanions(sDir, screenId);
-  try {
-    await unlinkLocked(path.join(siDir, `${screenId}.json`));
-  } catch { /* file not found is OK */ }
+  kept.push(await unlinkIfExists(path.join(siDir, `${screenId}.json`)));
+  return kept.filter((k): k is RemovedVersion => k !== null);
 }
 
 
@@ -656,13 +653,13 @@ export async function writeTable(tableId: string, data: unknown, root: string): 
 }
 
 /** tables/{tableId}.json を削除（存在しない場合は無視） */
-export async function deleteTable(tableId: string, root: string): Promise<void> {
+export async function deleteTable(tableId: string, root: string): Promise<RemovedVersion[]> {
+  const kept: Array<RemovedVersion | null> = [];
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(tablesDir(dataRoot), `${tableId}.json`), dataRoot); // defense-in-depth
-  try {
-    await unlinkLocked(path.join(tablesDir(dataRoot), `${tableId}.json`));
-  } catch { /* file not found is OK */ }
+  kept.push(await unlinkIfExists(path.join(tablesDir(dataRoot), `${tableId}.json`)));
+  return kept.filter((k): k is RemovedVersion => k !== null);
 }
 
 /** tables/ ディレクトリ内の全テーブル定義を読み込み (#587) */
@@ -743,15 +740,15 @@ export async function writeProcessFlow(processFlowId: string, data: unknown, roo
 }
 
 /** actions/process-flows 両配置の処理フローを削除（存在しない場合は無視） */
-export async function deleteProcessFlow(processFlowId: string, root: string): Promise<void> {
+export async function deleteProcessFlow(processFlowId: string, root: string): Promise<RemovedVersion[]> {
+  const kept: Array<RemovedVersion | null> = [];
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   for (const filePath of processFlowFileCandidates(dataRoot, processFlowId)) {
     assertPathContained(filePath, dataRoot); // defense-in-depth
-    try {
-      await unlinkLocked(filePath);
-    } catch { /* file not found is OK */ }
+    kept.push(await unlinkIfExists(filePath));
   }
+  return kept.filter((k): k is RemovedVersion => k !== null);
 }
 
 /** conventions/catalog.json を読み込み (#317) */
@@ -837,7 +834,8 @@ async function syncScreenHasDesign(screenId: string, hasDesign: boolean, root: s
 }
 
 /** screen-items/{screenId}.json を削除 (#318) */
-export async function deleteScreenItems(screenId: string, root: string): Promise<void> {
+export async function deleteScreenItems(screenId: string, root: string): Promise<RemovedVersion[]> {
+  const kept: Array<RemovedVersion | null> = [];
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(screenItemsDir(dataRoot), `${screenId}.json`), dataRoot); // defense-in-depth
@@ -845,9 +843,8 @@ export async function deleteScreenItems(screenId: string, root: string): Promise
   if (current) {
     await writeScreenEntity(screenId, { ...current, items: [] }, r);
   }
-  try {
-    await unlinkLocked(path.join(screenItemsDir(dataRoot), `${screenId}.json`));
-  } catch { /* file not found is OK */ }
+  kept.push(await unlinkIfExists(path.join(screenItemsDir(dataRoot), `${screenId}.json`)));
+  return kept.filter((k): k is RemovedVersion => k !== null);
 }
 
 /** sequences/{sequenceId}.json を読み込み (#374) */
@@ -875,13 +872,13 @@ export async function writeSequence(sequenceId: string, data: unknown, root: str
 }
 
 /** sequences/{sequenceId}.json を削除（存在しない場合は無視） (#374) */
-export async function deleteSequence(sequenceId: string, root: string): Promise<void> {
+export async function deleteSequence(sequenceId: string, root: string): Promise<RemovedVersion[]> {
+  const kept: Array<RemovedVersion | null> = [];
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(sequencesDir(dataRoot), `${sequenceId}.json`), dataRoot); // defense-in-depth
-  try {
-    await unlinkLocked(path.join(sequencesDir(dataRoot), `${sequenceId}.json`));
-  } catch { /* file not found is OK */ }
+  kept.push(await unlinkIfExists(path.join(sequencesDir(dataRoot), `${sequenceId}.json`)));
+  return kept.filter((k): k is RemovedVersion => k !== null);
 }
 
 /** sequences/ ディレクトリ内の全シーケンス定義を読み込み (#1298 Phase L) */
@@ -946,13 +943,13 @@ export async function writeView(viewId: string, data: unknown, root: string): Pr
 }
 
 /** views/{viewId}.json を削除（存在しない場合は無視） (v3 per-entity #549) */
-export async function deleteView(viewId: string, root: string): Promise<void> {
+export async function deleteView(viewId: string, root: string): Promise<RemovedVersion[]> {
+  const kept: Array<RemovedVersion | null> = [];
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(viewsDir(dataRoot), `${viewId}.json`), dataRoot); // defense-in-depth
-  try {
-    await unlinkLocked(path.join(viewsDir(dataRoot), `${viewId}.json`));
-  } catch { /* file not found is OK */ }
+  kept.push(await unlinkIfExists(path.join(viewsDir(dataRoot), `${viewId}.json`)));
+  return kept.filter((k): k is RemovedVersion => k !== null);
 }
 
 export async function listAllViewDefinitions(root: string): Promise<unknown[]> {
@@ -995,13 +992,13 @@ export async function writeViewDefinition(viewDefinitionId: string, data: unknow
   await writeJSON(filePath, data);
 }
 
-export async function deleteViewDefinition(viewDefinitionId: string, root: string): Promise<void> {
+export async function deleteViewDefinition(viewDefinitionId: string, root: string): Promise<RemovedVersion[]> {
+  const kept: Array<RemovedVersion | null> = [];
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(viewDefsDir(dataRoot), `${viewDefinitionId}.json`), dataRoot); // defense-in-depth
-  try {
-    await unlinkLocked(path.join(viewDefsDir(dataRoot), `${viewDefinitionId}.json`));
-  } catch { /* file not found is OK */ }
+  kept.push(await unlinkIfExists(path.join(viewDefsDir(dataRoot), `${viewDefinitionId}.json`)));
+  return kept.filter((k): k is RemovedVersion => k !== null);
 }
 
 // ── GenericDefinition CRUD ───────────────────────────────────────────────────
@@ -1042,14 +1039,14 @@ export async function writeGenericDefinition(name: string, kind: string, data: u
   await writeJSON(filePath, data);
 }
 
-export async function deleteGenericDefinition(name: string, kind: string, root: string): Promise<void> {
+export async function deleteGenericDefinition(name: string, kind: string, root: string): Promise<RemovedVersion[]> {
+  const kept: Array<RemovedVersion | null> = [];
   const dataRoot = await resolveDataRoot(root);
   const filePath = path.join(genericDefinitionsDir(dataRoot, kind), `${name}.json`);
   // S-002: path containment check (defense-in-depth)
   assertPathContained(filePath, dataRoot);
-  try {
-    await unlinkLocked(filePath);
-  } catch { /* file not found is OK */ }
+  kept.push(await unlinkIfExists(filePath));
+  return kept.filter((k): k is RemovedVersion => k !== null);
 }
 
 // ── PageLayout CRUD ──────────────────────────────────────────────────────────
@@ -1098,19 +1095,17 @@ export async function writePageLayout(pageLayoutId: string, data: unknown, root:
   await writeJSON(filePath, data);
 }
 
-export async function deletePageLayoutFile(pageLayoutId: string, root: string): Promise<void> {
+export async function deletePageLayoutFile(pageLayoutId: string, root: string): Promise<RemovedVersion[]> {
+  const kept: Array<RemovedVersion | null> = [];
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.json`), dataRoot); // defense-in-depth
-  try {
-    await unlinkLocked(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.json`));
-  } catch { /* file not found is OK */ }
+  kept.push(await unlinkIfExists(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.json`)));
   // RFC #1021 pl-6 (Codex 2nd review Should-fix): A-2 で分離した design.json も同時に削除
   // (orphan design ファイル防止)
-  try {
-    await unlinkLocked(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.design.json`));
-  } catch { /* not found is OK */ }
+  kept.push(await unlinkIfExists(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.design.json`)));
   await deleteDesignComponentCompanions(pageLayoutsDir(dataRoot), pageLayoutId);
+  return kept.filter((k): k is RemovedVersion => k !== null);
 }
 
 /** actions/ と process-flows/ ディレクトリ内の全処理フローを読み込み

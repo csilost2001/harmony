@@ -14,6 +14,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { backupBeforeRemove, type RemovedVersion } from "./fileBackup.js";
+// 消す直前の控え (一覧の登録・画面の遷移) を、版と一緒に残す仕組みを登録する (#1798。消す所 unlinkLocked はこのファイル)
+import "./removalContext.js";
 
 /**
  * MCP の読む道具が、原本の JSON のいちばん外に足す、設計の中身でない欄。原本のファイルには 1 度も書かない
@@ -111,9 +114,32 @@ export function guardedFileRemove<T>(file: string, remove: () => Promise<T>): Pr
   return withWriteLock(file, remove);
 }
 
-/** 鍵の中で消す (無いときの扱いは fs.unlink と同じ: 例外を投げる) */
-export function unlinkLocked(file: string): Promise<void> {
-  return guardedFileRemove(file, () => fs.unlink(file));
+/**
+ * 消す前の版の残し方 (#1798)。
+ * - required (既定): いまの内容を保存前の版に残してから消す。残せなかったら消さない (BackupBeforeRemoveError)
+ * - best-effort: 残せなくても消す (操作の巻き戻しで、その操作が作ったばかりのファイルを消すとき。消せないと巻き戻しが止まる)
+ */
+export type RemoveBackupMode = "required" | "best-effort";
+
+/**
+ * 鍵の中で消す (無いときの扱いは fs.unlink と同じ: 例外を投げる)。消す前に、いまの内容を保存前の版に残す (#1798。画面・MCP・改名・取り込みの、どの道で消しても同じ)。
+ * 返りは残した版 (版の対象外のファイルは null)
+ */
+export function unlinkLocked(file: string, opts: { backup?: RemoveBackupMode } = {}): Promise<RemovedVersion | null> {
+  return guardedFileRemove(file, async () => {
+    let kept: RemovedVersion | null = null;
+    try { kept = await backupBeforeRemove(file); } catch (e) { if (opts.backup !== "best-effort") throw e; }
+    await fs.unlink(file);
+    return kept;
+  });
+}
+
+/** 鍵の中で消す。無ければ何もしない (null)。ほかの失敗 (版を残せない・権限など) は投げる */
+export async function unlinkIfExists(file: string, opts: { backup?: RemoveBackupMode } = {}): Promise<RemovedVersion | null> {
+  try { return await unlinkLocked(file, opts); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
 }
 
 /**

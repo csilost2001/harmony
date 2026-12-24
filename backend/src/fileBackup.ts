@@ -26,7 +26,33 @@ export interface BackupVersion {
   /** 上書きされた時刻 (ISO) */
   savedAt: string;
   size: number;
+  /** 消す直前に残した版 (消したときの一覧の登録・画面の遷移などの控えつき。#1798) */
+  deleted?: true;
 }
+
+/** 消す直前に残した版 (backupBeforeRemove の返り) */
+export interface RemovedVersion {
+  /** 版の ID (designer__restore_version の versionId) */
+  versionId: string;
+  /** ワークスペースからの相対パス */
+  relPath: string;
+}
+
+/** 消す前の版を残せなかった (消さない)。#1798 */
+export class BackupBeforeRemoveError extends Error {
+  constructor(file: string, cause: unknown) {
+    super(`消す前に、いまの内容を保存前の版に残せなかったため、消していません (${path.basename(file)}: ${cause instanceof Error ? cause.message : String(cause)})。空き容量と、ワークスペースの .harmony-backups/ に書けるかを確かめてください`, { cause });
+    this.name = "BackupBeforeRemoveError";
+  }
+}
+
+/**
+ * 消す直前の控え (一覧の登録の位置・画面の遷移と位置など) を作る関数。ファイルを消す前に呼ぶ (消したあとでは、一覧から外れていることがある)。
+ * 循環 import を避けるため、上の層 (removalContext.ts) が登録する
+ */
+export type RemoveContextProvider = (wsRoot: string, relPath: string) => Promise<Record<string, unknown> | null>;
+let removeContextProvider: RemoveContextProvider | null = null;
+export function setRemoveContextProvider(p: RemoveContextProvider | null): void { removeContextProvider = p; }
 
 const toPosix = (p: string): string => p.split(path.sep).join("/");
 
@@ -85,12 +111,82 @@ export async function backupBeforeOverwrite(filePath: string, nextText: string):
     await fs.mkdir(dir, { recursive: true });
     await writeOwnGitignore(path.join(wsRoot, BACKUP_DIR));
     await fs.writeFile(path.join(dir, `${newVersionId()}.json`), prev, "utf-8");
-    const all = await listVersionFiles(dir);
-    for (const id of all.slice(0, Math.max(0, all.length - BACKUP_KEEP))) {
-      await fs.rm(path.join(dir, `${id}.json`), { force: true }).catch(() => undefined);
-    }
+    await pruneVersions(dir);
   } catch (e) {
     logWarn("backup", "backup.failed", { file: path.basename(filePath), error: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/** 消す直前の版の控えのファイル (`<版の ID>.removed`。`.json` でないので版の一覧には出ない) */
+const contextFile = (dir: string, id: string): string => path.join(dir, `${id}.removed`);
+
+/** 消す直前の版の控え (消したときの一覧の登録・画面の遷移など)。無ければ null */
+export async function readRemovedContext(wsRoot: string, relPath: string, versionId: string): Promise<Record<string, unknown> | null> {
+  const rel = assertRelPath(relPath);
+  if (!/^[0-9TZ.\-]+$/.test(versionId)) return null;
+  try {
+    const v = JSON.parse(await fs.readFile(contextFile(versionsDir(wsRoot, rel), versionId), "utf-8")) as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null;
+  } catch { return null; }
+}
+
+/**
+ * 消す直前に呼ぶ (#1798)。いまの内容を版に残し、消したときの控え (一覧の登録の位置など) を添える。
+ * ファイルが無い・版の対象外 (ワークスペースの外・隠しフォルダ・.json 以外) なら null。
+ * 残せなかったら BackupBeforeRemoveError を投げる (呼ぶ側は消さない)。上書きの版と違い、大きさの上限は無い (消すと戻せないため)。
+ * 直前の版と同じ内容なら、版を増やさずにその版を返す (控えは、まだ無いときだけ書く。先に呼んだ控えのほうが、一覧から外す前で詳しい)
+ */
+export async function backupBeforeRemove(filePath: string): Promise<RemovedVersion | null> {
+  const wsRoot = await findWorkspaceRoot(filePath);
+  if (!wsRoot) return null;
+  const rel = backupRelPath(wsRoot, filePath);
+  if (!rel) return null;
+  let prev: string;
+  try {
+    const st = await fs.stat(filePath);
+    if (!st.isFile()) return null;
+    prev = await fs.readFile(filePath, "utf-8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new BackupBeforeRemoveError(filePath, e);
+  }
+  try {
+    const dir = versionsDir(wsRoot, rel);
+    const existing = await listVersionFiles(dir);
+    let id: string | null = null;
+    if (existing.length) {
+      const last = existing[existing.length - 1];
+      const latest = await fs.readFile(path.join(dir, `${last}.json`), "utf-8").catch(() => null);
+      if (latest === prev) id = last;
+    }
+    await fs.mkdir(dir, { recursive: true });
+    await writeOwnGitignore(path.join(wsRoot, BACKUP_DIR));
+    if (!id) {
+      id = newVersionId();
+      await fs.writeFile(path.join(dir, `${id}.json`), prev, "utf-8");
+    }
+    const ctxPath = contextFile(dir, id);
+    const hasCtx = await fs.access(ctxPath).then(() => true, () => false);
+    if (!hasCtx) {
+      let extra: Record<string, unknown> | null = null;
+      try { extra = removeContextProvider ? await removeContextProvider(wsRoot, rel) : null; } catch (e) {
+        logWarn("backup", "backup.removeContextFailed", { file: path.basename(filePath), error: e instanceof Error ? e.message : String(e) });
+      }
+      await fs.writeFile(ctxPath, JSON.stringify({ removedAt: new Date().toISOString(), ...(extra ?? {}) }, null, 2), "utf-8");
+    }
+    await pruneVersions(dir);
+    return { versionId: id, relPath: rel };
+  } catch (e) {
+    throw new BackupBeforeRemoveError(filePath, e);
+  }
+}
+
+/** 古い版を消す (控えも一緒に) */
+async function pruneVersions(dir: string): Promise<void> {
+  const all = await listVersionFiles(dir);
+  for (const id of all.slice(0, Math.max(0, all.length - BACKUP_KEEP))) {
+    await fs.rm(path.join(dir, `${id}.json`), { force: true }).catch(() => undefined);
+    await fs.rm(contextFile(dir, id), { force: true }).catch(() => undefined);
   }
 }
 
@@ -108,7 +204,9 @@ export async function listBackupVersions(wsRoot: string, relPath: string): Promi
   const out: BackupVersion[] = [];
   for (const id of ids.reverse()) {
     const st = await fs.stat(path.join(dir, `${id}.json`)).catch(() => null);
-    if (st) out.push({ id, savedAt: versionIdToIso(id), size: st.size });
+    if (!st) continue;
+    const deleted = await fs.access(contextFile(dir, id)).then(() => true, () => false);
+    out.push({ id, savedAt: versionIdToIso(id), size: st.size, ...(deleted ? { deleted: true as const } : {}) });
   }
   return out;
 }
