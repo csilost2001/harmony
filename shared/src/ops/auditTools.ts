@@ -36,7 +36,7 @@ export function aiToolDesignKind(tool: string, detail?: string): AuditDesignKind
 /** 書き込みの tool のうち、1 件の設計の変更として数えないもの → 数えない理由 (名前は designer__ を除く) */
 export const AI_TOOLS_NOT_ATTRIBUTED: Readonly<Record<string, string>> = {
   add_edge: "画面フローの遷移 (設計 1 件の変更ではない)", remove_edge: "画面フローの遷移 (設計 1 件の変更ではない)",
-  save_layout_component: "独自部品 (部品の一覧)", delete_layout_component: "独自部品 (部品の一覧)",
+  save_layout_component: "独自部品 (部品の一覧)", delete_layout_component: "独自部品 (部品の一覧)", migrate_layout_components: "独自部品の保存の形の移し替え (中身は変わらない)",
   add_marker: "マーカー (AI への指示・質問。設計の内容の変更ではない)", resolve_marker: "マーカー (設計の内容の変更ではない)", remove_marker: "マーカー (設計の内容の変更ではない)",
   add_review_findings: "レビューコメント (設計の内容の変更ではない)",
   replace_references: "複数の設計にまたがる付け替え (変更の記録には、画面からの一括置換と同じく、1 件のまとめとして残る)", undo_replace_references: "複数の設計にまたがる付け替えの取り消し",

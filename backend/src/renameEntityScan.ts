@@ -153,7 +153,10 @@ async function assertReferenceSourcesReadable(
     path.join(dataRoot, "er-layout.json"),
   );
   // 独自部品の定義は、画面の改名でだけ書き換える。壊れていても、他の種類の改名は止めない
-  if (options.includeLayoutComponents) paths.push(path.join(dataRoot, "layout-components.json"));
+  if (options.includeLayoutComponents) {
+    paths.push(path.join(dataRoot, "layout-components.json"));
+    paths.push(...await collectJsonDirectoryPaths(path.join(dataRoot, "layout-components"))); // 1 件 1 ファイルの形 (#1801)
+  }
   const genericDir = path.join(dataRoot, "generic-definitions");
   let kinds: import("node:fs").Dirent[];
   try {
@@ -356,6 +359,11 @@ export async function scanAllRefs(
     const lcRaw = await readFileContentOrNull(lcAbs);
     if (lcRaw !== null) {
       sources.push({ entityKind: "layoutComponents", entityId: "layout-components.json", absPath: lcAbs, data: JSON.parse(lcRaw) });
+    }
+    // 1 件 1 ファイルの形 (layout-components/<id>.json。#1801)
+    for (const abs of await collectJsonDirectoryPaths(path.join(dataRoot, "layout-components"))) {
+      const raw = await readFileContentOrNull(abs);
+      if (raw !== null) sources.push({ entityKind: "layoutComponents", entityId: `layout-components/${path.basename(abs)}`, absPath: abs, data: JSON.parse(raw) });
     }
   }
 

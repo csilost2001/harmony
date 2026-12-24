@@ -6,6 +6,7 @@
  * - designer__list_layout_components 独自部品の定義一覧 (使用箇所つき)
  * - designer__save_layout_component  独自部品を 1 件追加 / 置換
  * - designer__delete_layout_component 独自部品を削除 (使用中は force が必要)
+ * - designer__migrate_layout_components 独自部品の保存の形を移す (1 つのファイル ⇄ 1 件 1 ファイル。既定は予行。#1801)
  *
  * 検証は draft-state 方針に従い、問題があっても保存は妨げず結果として返す
  * (独自部品の定義だけは、壊れた定義が他の画面を壊すため error がある間は保存しない)。
@@ -19,14 +20,16 @@ import {
 import {
   readScreenEntity, writeScreenItems, listExistingEntityIds, readProcessFlow,
   readLayoutComponents, upsertLayoutComponent, deleteLayoutComponent, findLayoutComponentUsages,
+  readLayoutComponentsStore, layoutComponentTarget, migrateLayoutComponentsStorage, LayoutComponentsBothFormsError,
 } from "../projectStorage.js";
+import { layoutComponentStorageDocIssues } from "@harmony/shared";
 import { wsBridge } from "../wsBridge.js";
 import { workspaceContextManager } from "../workspaceState.js";
 import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
 import { validateEntitySchema } from "../projectStorageSchema.js";
 import { locateEntityFile } from "../fileVersions.js";
 import { namedPick, readFileVersion, versionOfValue } from "../writeExpectations.js";
-import { ensureDataDirFromRoot, layoutComponentsFile, readJSON, resolveDataRoot } from "../storageCore.js";
+import { readJSON } from "../storageCore.js";
 import { guardReplace, inheritIdentity, isRefusal, jsonDone, writeIssues, stripReadMeta } from "../mcpReplaceGuard.js";
 
 const json = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }] });
@@ -60,9 +63,17 @@ async function navIssues(screenId: string, entity: Record<string, unknown>, item
     .map((p) => ({ severity: p.severity, code: "screen-nav", detail: p.code, message: p.message, ...(p.nodeId ? { nodeId: p.nodeId } : {}), ...(p.itemId ? { itemId: p.itemId } : {}) }));
 }
 
-/** 独自部品の 1 件 (layout-components.json の中) */
-export const componentPick = (id: string) => namedPick(`layoutComponent:${id}`, (doc: unknown): unknown =>
-  isRecord(doc) && Array.isArray(doc.components) ? doc.components.find((x) => isRecord(x) && x.id === id) : undefined);
+/**
+ * 独自部品の 1 件の、版を見るファイルと取り出し方 (#1797・#1801)。前の形なら layout-components.json の中の 1 件、
+ * 新しい形なら layout-components/<id>.json の component。どちらの形でも、版は部品の中身から決まる (形を移しても版は同じ)
+ */
+export async function componentTarget(root: string, id: string): Promise<{ file: string; pick: ReturnType<typeof namedPick> }> {
+  const t = await layoutComponentTarget(root, id);
+  return { file: t.file, pick: namedPick(`layoutComponent:${id}`, t.pick) };
+}
+
+/** 両方の形があって、保存・削除を断ったときの返り (断りの文だけ読めば直せるように) */
+const bothFormsRefusal = (e: LayoutComponentsBothFormsError) => ({ content: [{ type: "text" as const, text: `エラー: ${e.message}` }], isError: true as const });
 
 /** 部品の木の、入れ子をまたぐ部品の id (重なりの検出用) */
 export function layoutNodeIdGroups(doc: unknown): Record<string, string[]> {
@@ -145,13 +156,17 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
 
     case "designer__list_layout_components": {
       // 部品ごとの版 (#1797): save_layout_component で置き換えるときは、その部品の版を baseVersion に渡す。版は中身より先に読む (1 回の読み出しから両方を作る)
-      const file = layoutComponentsFile(await resolveDataRoot(root));
-      const rawDoc = await readJSON<{ components?: unknown[] }>(file);
+      // 保存の形は 2 つ (#1801)。どちらでも、まとめた一覧と、部品の中身から決まる版を返す
+      const store = await readLayoutComponentsStore(root);
       const versions: Record<string, string | null> = {};
-      const defs = (Array.isArray(rawDoc?.components) ? rawDoc!.components : []) as unknown as LayoutComponentDef[];
+      const defs = store.components;
       for (const d of defs) versions[d.id] = versionOfValue(d);
       const withUsage = await Promise.all(defs.map(async (d) => ({ ...d, usages: await findLayoutComponentUsages(d.id, root) })));
-      return json({ components: withUsage, versions, issues: validateComponentDefs(defs), note: "versions は部品ごとの版。designer__save_layout_component で置き換えるときは、その部品の版を baseVersion に渡す (usages は渡さない)" });
+      return json({
+        components: withUsage, versions, issues: validateComponentDefs(defs),
+        storage: { mode: store.mode, files: store.sourceOf, ...(store.issues.length ? { issues: layoutComponentStorageDocIssues(store.issues) } : {}) },
+        note: "versions は部品ごとの版。designer__save_layout_component で置き換えるときは、その部品の版を baseVersion に渡す (usages は渡さない)。storage.mode は保存の形 (single = layout-components.json / split = layout-components/<id>.json / both = 移しかけ。both の間は保存・削除できない。designer__migrate_layout_components で片付ける)",
+      });
     }
 
     case "designer__save_layout_component": {
@@ -167,15 +182,15 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       if (errors.length) {
         return { content: [{ type: "text", text: `エラーがあるため保存しませんでした:\n${errors.map((e) => `- ${e.message}`).join("\n")}` }], isError: true };
       }
-      const file = layoutComponentsFile(await ensureDataDirFromRoot(root));
+      const { file, pick } = await componentTarget(root, def.id);
       const out = await guardReplace("designer__save_layout_component", root, {
-        file, pick: componentPick(def.id), label: `独自部品 ${def.id}`, versionField: `versions["${def.id}"]`,
+        file, pick, label: `独自部品 ${def.id}`, versionField: `versions["${def.id}"]`,
       }, a, async (prev) => {
         const comp = stripReadMeta(c as Record<string, unknown> & { id: string });
         inheritIdentity(prev, comp);
         await upsertLayoutComponent(comp, root);
         return writeIssues(prev, comp, null, layoutNodeIdGroups);
-      });
+      }).catch((e: unknown) => { if (e instanceof LayoutComponentsBothFormsError) return bothFormsRefusal(e); throw e; });
       if (isRefusal(out)) return out;
       wsBridge.broadcast({ wsId: wsId(), event: "layoutComponentsChanged", data: { componentId: def.id } });
       return jsonDone({ saved: true, componentId: def.id, warnings: issues }, out.fields, out.result);
@@ -183,9 +198,31 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
 
     case "designer__delete_layout_component": {
       assertEntityIdMcp(a.componentId, "componentId");
-      const res = await deleteLayoutComponent(a.componentId, root, a.force === true);
+      let res: Awaited<ReturnType<typeof deleteLayoutComponent>>;
+      try { res = await deleteLayoutComponent(a.componentId, root, a.force === true); }
+      catch (e) { if (e instanceof LayoutComponentsBothFormsError) return bothFormsRefusal(e); throw e; }
       if (res.deleted) wsBridge.broadcast({ wsId: wsId(), event: "layoutComponentsChanged", data: { componentId: a.componentId, deleted: true } });
       return json(res.deleted ? { deleted: true, usages: res.usages } : { deleted: false, reason: "使用中のため削除しませんでした。force: true で削除できます", usages: res.usages });
+    }
+
+    case "designer__migrate_layout_components": {
+      const to = a.to;
+      if (to !== "split" && to !== "single") {
+        throw new McpError(ErrorCode.InvalidParams, `to は "split" (1 件 1 ファイル: layout-components/<id>.json) か "single" (1 つのファイル: layout-components.json) で指定してください (got ${JSON.stringify(to)})`);
+      }
+      const apply = a.apply === true;
+      const report = await migrateLayoutComponentsStorage(root, to, { apply });
+      if (report.blockers.length) {
+        return { content: [{ type: "text", text: `エラー: 独自部品の保存の形を移せません (何も書いていません)。${report.blockers.map((b) => `- ${b}`).join("\n")}\n${JSON.stringify(report)}` }], isError: true };
+      }
+      if (apply && !report.noop) wsBridge.broadcast({ wsId: wsId(), event: "layoutComponentsChanged", data: {} });
+      const label = to === "split" ? "1 件 1 ファイル (layout-components/<id>.json)" : "1 つのファイル (layout-components.json)";
+      return json({
+        ...report,
+        message: report.noop ? `もう ${label} の形です。することはありません`
+          : apply ? `${label} の形に移しました (書いた ${report.write.length} ファイル・消した ${report.remove.length} ファイル。消したファイルの直前の内容は保存前の版に残っています)`
+            : `予行です (書いていません)。${label} の形に移すと、${report.write.length} ファイルを書き、${report.remove.length} ファイルを消します。移すには apply: true を付けて、もう一度呼んでください`,
+      });
     }
 
     default:
