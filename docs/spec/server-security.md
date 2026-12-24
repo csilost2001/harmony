@@ -43,7 +43,7 @@ Origin / Host の検査に加えて、**待ち受ける口そのもの**を絞�
 - **食い違いの警告**: `HARMONY_TRUST_LOCALHOST_PUBLISHED_PORT=1` (Docker の公開ポートの経路) と loopback だけの待ち受けが同時に設定されたら、起動時に警告する。コンテナの中で loopback に絞ると、Docker の公開ポート (コンテナの外の口から入る) からは届かないため。配布 image (compose) では `HARMONY_LISTEN_HOST` を設定せず、公開の側 (`127.0.0.1:${HARMONY_PORT}:5179`) で絞る ([compose-runtime.md](../setup/compose-runtime.md))
 - 待ち受けを絞っても、Origin / Host の検査は外さない (二重の守り。逆プロキシの後ろでも Host は書き換えられうる)
 - 動く組み合わせ: E2E (ブラウザ・dev server・backend が同じ名前空間の `lo` の上) は `loopback` で確かめた。WSL2 native (Windows の `localhost` 転送は WSL の loopback の待ち受けにも届く)・開発コンテナ (VS Code の `forwardPorts` はコンテナの中の `localhost` へつなぐ)・サイドカー (`network_mode: service:dev`) は、仕組みのうえでは `loopback` に絞っても動くはずだが、**実機では未確認** (既定を変える 2 段目の前に確かめる)。`.mcp.json` の `http://localhost:5179/mcp` は loopback を通るので、MCP は切れない
-- 古いプロセスの停止 (`wsBridge/killStalePort.ts`) は、どの宛先の待ち受けも番号で見つける (変更なし)
+- 古いプロセスの停止 (`wsBridge/killStalePort.ts`) は、開発のときだけ行う。同じ口で待ち受けていて、起動の命令が Harmony の backend だと確かめられた相手だけを止める。配布 image・本番 (`NODE_ENV=production`) では何も止めない (ネットワークを共有する構成で、となりのコンテナのプロセスを止めないため)。口が使われていれば、起動の失敗として知らせる
 - 試験: `backend/src/security/listenHost.test.ts` (値の読み方・正規化・警告)・`listenHost.wiring.test.ts` (`127.0.0.1` で待つと外向きの口と `::1` から断られる・`loopback` の 2 つめの口 (`::1`) でも Host / Origin / 接続トークン / 1 メッセージの上限が効く・書き方の違う同じ宛先は 1 つの口・不正な値で待たない)
 
 ## ワークスペースを作る・サンプルを複製する (最初の画面。#1782)
