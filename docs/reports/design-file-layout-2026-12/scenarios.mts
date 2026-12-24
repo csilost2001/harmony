@@ -16,6 +16,7 @@ import { issueKey } from "@harmony/shared";
 import { createMcpServer } from "../../../backend/src/mcpServer.js";
 import { connect as wsConnect, setActivePath } from "../../../backend/src/workspaceState.js";
 import { readProject, writeProject, readScreenFlowPositions, writeScreenFlowPositions } from "../../../backend/src/projectStorage.js";
+import { composeFlowProject, decomposeFlowProject } from "../../../frontend/src/store/flowStore";
 import { repairRegistry } from "../../../backend/src/workspaceHealth.js";
 import { suppressIssue } from "../../../backend/src/designCheckSettings.js";
 import { LAYOUTS, applyLayout } from "./layouts.mjs";
@@ -86,11 +87,11 @@ const ops = {
   editFlow: (processFlowId: string) => () => mcp("update_flow_meta", { processFlowId, patch: { description: `説明を直した (${processFlowId})` }, apply: true }),
   editAction: (processFlowId: string, actionId: string) => () => mcp("update_action", { processFlowId, actionId, patch: { description: `処理の説明を直した (${actionId})` }, apply: true }),
   addEdge: (source: string, target: string) => () => mcp("add_edge", { source, target, label: `${source} から ${target}` }),
-  moveScreen: (screenId: string, dx: number) => async () => {
-    const d = structuredClone(await readScreenFlowPositions(WS)) as { positions: Record<string, { x: number }> };
-    d.positions[screenId].x += dx;
-    await writeScreenFlowPositions(d, WS);
-  },
+  /** 画面フローで箱を動かして保存する (画面の保存の道: 読む → 組み立て直す (更新日時は今) → 一覧と配置を書く) */
+  moveScreen: (screenId: string, dx: number) => () => uiSave((fp) => {
+    const node = (fp.screens as Array<{ id: string; position: { x: number } }>).find((n) => n.id === screenId)!;
+    node.position.x += dx;
+  }),
   addComponent: (id: string) => () => mcp("save_layout_component", { component: { id, label: `部品 ${id}`, category: "試し", params: [], nodes: [] }, create: true }),
   addConvention: (key: string) => () => mcp("update_convention_entries", { entries: [{ category: "msg", key, value: { template: `{name} の確かめ (${key})`, params: ["name"] } }], apply: true }),
   addMarker: (entityType: string, entityId: string) => () => mcp("add_marker", { entityType, entityId, kind: "todo", body: `確かめる (${entityId})` }),
@@ -116,7 +117,20 @@ const ops = {
   addFieldType: (kind: string) => () => mcp("add_field_type_extension", { namespace: "retail", kind, label: `型 ${kind}` }),
 };
 
-interface Scenario { name: string; a: () => Promise<unknown>; b: () => Promise<unknown> }
+/** 画面の保存と同じ手順 (frontend/src/store/flowStore.ts の saveProject → persistFlowProject)。mutate で画面の上の変更をまねる */
+async function uiSave(mutate?: (fp: Obj) => void): Promise<void> {
+  const raw = await readProject(WS) as Obj;
+  const pos = await readScreenFlowPositions(WS) as Obj;
+  const fp = (composeFlowProject as (a: unknown, b: unknown) => Obj)(raw, pos);
+  mutate?.(fp);
+  fp.updatedAt = new Date().toISOString(); // saveProject が保存の前に今にする
+  const { project, layout } = (decomposeFlowProject as (a: unknown, b: unknown, c: unknown) => { project: unknown; layout: unknown })(fp, pos, raw);
+  await writeProject(project, WS);
+  await writeScreenFlowPositions(layout, WS);
+}
+
+/** prepare: 2 人が分かれる前に、元で 1 回だけ行う操作 (場面ごとの元を作る) */
+interface Scenario { name: string; a: () => Promise<unknown>; b: () => Promise<unknown>; prepare?: () => Promise<unknown> }
 const SCENARIOS: Scenario[] = [
   { name: "画面を足す ‖ 別の画面を足す", a: ops.addScreen("member-list"), b: ops.addScreen("coupon-list") },
   { name: "テーブルを足す ‖ 別のテーブルを足す", a: ops.addTable("members"), b: ops.addTable("coupons") },
@@ -129,7 +143,8 @@ const SCENARIOS: Scenario[] = [
   { name: "画面を消す ‖ 別の画面を足す", a: ops.removeScreen("product-search"), b: ops.addScreen("coupon-list") },
   { name: "テーブルを並べ替える ‖ テーブルを足す", a: ops.reorderTables(), b: ops.addTable("coupons") },
   { name: "画面の遷移を足す ‖ 別の遷移を足す", a: ops.addEdge("dashboard", "cart"), b: ops.addEdge("inventory-list", "dashboard") },
-  { name: "画面 X の配置を動かす ‖ 画面 Y の配置を動かす", a: ops.moveScreen("cart", 40), b: ops.moveScreen("dashboard", -40) },
+  // 元は「画面フローを一度画面から保存したあと」(1 回目の保存で組み立て直しの変化が出るので、それを元に含める)
+  { name: "画面 X の配置を動かす ‖ 画面 Y の配置を動かす", a: ops.moveScreen("cart", 40), b: ops.moveScreen("dashboard", -40), prepare: () => uiSave() },
   { name: "独自部品を足す ‖ 別の独自部品を足す", a: ops.addComponent("member-card"), b: ops.addComponent("coupon-card") },
   { name: "規約 (メッセージ) を足す ‖ 別のメッセージを足す", a: ops.addConvention("memberNotFound"), b: ops.addConvention("couponExpired") },
   { name: "処理フロー X にマーカー ‖ 処理フロー X を直す", a: ops.addMarker("processFlow", "cart-add"), b: ops.editFlow("cart-add") },
@@ -167,16 +182,19 @@ async function main(): Promise<void> {
   const only = arg("--only");
   const dump = arg("--dump");
   for (const s of SCENARIOS.filter((x) => !only || x.name.includes(only))) {
-    await restore(base);
+    let sbase = base;
+    if (s.prepare) { await restore(base); await s.prepare(); sbase = await snapshot(); }
+    await restore(sbase);
+    await new Promise((r) => setTimeout(r, 5));
     await s.a();
     const ours = await snapshot();
-    await restore(base);
+    await restore(sbase);
     await new Promise((r) => setTimeout(r, 5)); // 2 人の保存の時刻が違うように
     await s.b();
     const theirs = await snapshot();
-    const row: Obj = { name: s.name, changedA: changedFiles(base, ours), changedB: changedFiles(base, theirs), layouts: {} };
+    const row: Obj = { name: s.name, changedA: changedFiles(sbase, ours), changedB: changedFiles(sbase, theirs), layouts: {} };
     for (const layout of Object.keys(LAYOUTS)) {
-      const [lb, lo, lt] = [base, ours, theirs].map((f) => applyLayout(layout, f));
+      const [lb, lo, lt] = [sbase, ours, theirs].map((f) => applyLayout(layout, f));
       const cb = repo.commit(lb);
       const r = repo.merge(cb, repo.commit(lo, [cb]), repo.commit(lt, [cb]));
       const from = new Map([...lb, ...lo, ...lt].map(([p, v]) => [p, v.from]));
@@ -191,7 +209,7 @@ async function main(): Promise<void> {
     // --dump <フォルダ>: 元と片方の直しのあとを、いまの形と勧める形で書き出す (見本の差分の前後を作るため)
     if (dump) {
       for (const [tag, layout] of [["now", "いま"], ["new", "勧める組 (B+C+D+E+F+G+K+L)"]] as const) {
-        for (const [side, files] of [["before", base], ["after", ours]] as const) {
+        for (const [side, files] of [["before", sbase], ["after", ours]] as const) {
           const dir = path.join(dump, `${SCENARIOS.indexOf(s)}`, tag, side);
           for (const [p, v] of applyLayout(layout, files)) { await fs.mkdir(path.dirname(path.join(dir, p)), { recursive: true }); await fs.writeFile(path.join(dir, p), v.text); }
         }
