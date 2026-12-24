@@ -73,7 +73,11 @@ describe("鍵: ほかの道の書き込みも同じ鍵で 1 本ずつ。鍵を�
     expect(await within(rename, 50)).toBe(false); // 先の書き込みが終わるまで待つ
     gate.open();
     await Promise.all([slow, rename, screen]);
-    expect(order).toEqual(["first", "rename", "screen"]);
+    // 決まっているのは「先の書き込みのあと」だけ。あとの 2 つの順は、鍵を取る前の準備 (フォルダを作るなど) の終わる順で入れ替わりうる
+    expect(order[0]).toBe("first");
+    expect([...order].sort()).toEqual(["first", "rename", "screen"]);
+    // 中身は、最後に書いた方のもの (混ざらない)
+    expect(JSON.parse(await fs.readFile(f, "utf-8"))).toEqual({ n: order[2] });
   });
 
   it("改名・削除の消しも同じ鍵: 鍵を持った書き込みの途中では待ち、書き終えてから消す (消したはずのファイルが書き戻されない)", async () => {

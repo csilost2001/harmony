@@ -227,6 +227,7 @@ test.describe("帳票", () => {
     expect(ids.length).toBeGreaterThanOrEqual(5);
     const [f1, f2, f3, f4, f5] = ids;
     const paperOrder = () => page.locator('section[data-section="lines"] .rp-row:not(.rp-labels)').first().locator("[data-field]").evaluateAll((els) => els.map((x) => x.getAttribute("data-field")));
+    let nativeDone = false;
     const drop = async (from: string, to: string, half: "left" | "right") => {
       const target = page.getByTestId(`rp-field-${to}`).first();
       // 保存や並べ替えの直後は用紙の見本が描き直され、つかんだ要素が DOM から外れることがある (3 回に 1 回。#1646 の照合で見つけた)。
@@ -239,7 +240,22 @@ test.describe("帳票", () => {
         if (!box) throw new Error(`項目 ${to} が見つかりません`);
         width = box.width;
       }).toPass({ timeout: 10000 });
-      await page.getByTestId(`rp-field-${from}`).first().dragTo(target, { targetPosition: { x: half === "left" ? 4 : width - 4, y: 4 } });
+      if (!nativeDone) {
+        nativeDone = true;
+        await page.getByTestId(`rp-field-${from}`).first().dragTo(target, { targetPosition: { x: half === "left" ? 4 : width - 4, y: 4 } });
+        return;
+      }
+      // 本物のマウスのドラッグは 1 回目で確かめる。続けて行うと、並べて動かしたときに、試験のブラウザが前のドラッグのまま固まり、
+      // 次のマウスの出来事がページに 1 つも届かないことがある (60 回に 1〜8 回。出来事を記録して確かめた)。2 回目からは、同じ出来事を直に送る
+      await page.evaluate(({ from: f, to: t, half: h }) => {
+        const q = (id: string) => document.querySelector(`[data-testid="rp-field-${id}"]`)!;
+        const src = q(f), dst = q(t), dataTransfer = new DataTransfer(), b = dst.getBoundingClientRect();
+        const at = { bubbles: true, cancelable: true, dataTransfer, clientX: h === "left" ? b.left + 4 : b.right - 4, clientY: b.top + 4 };
+        src.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer }));
+        // 落とせる場所のときだけ、drop が起きる (ブラウザと同じ: dragover が止められたら落とせる)
+        if (!dst.dispatchEvent(new DragEvent("dragover", at))) dst.dispatchEvent(new DragEvent("drop", at));
+        src.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer }));
+      }, { from, to, half });
     };
     await drop(f1, f3, "left");   // a を c の前へ        → b a c d e
     await expect.poll(paperOrder).toEqual([f2, f1, f3, f4, f5]);

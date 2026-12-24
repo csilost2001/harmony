@@ -13,7 +13,7 @@
 | E2E の無条件 skip | `scripts/verify/no-unconditional-e2e-skip.mjs` | 題名だけの常時 skip (`test.skip("題名", …)` / `test.describe.skip` / `test.fixme`) を失敗にする。条件つきの skip は可 |
 | 型検査の抑止 | `scripts/verify/no-type-suppression.mjs` | テスト以外の `@ts-nocheck` / `@ts-ignore` / `@ts-expect-error` を失敗にする |
 | 秘密の混入の検査 | `scripts/verify/no-secrets.mjs` | git が管理するファイルに、API キー (AWS・GitHub・Anthropic・OpenAI・Slack・Google)・秘密鍵・JWT の形の文字列がないか。試験・検査自身は除く。見つけても全文は出さない |
-| コードの衛生の検査 | `scripts/verify/hygiene.mjs` | 予算で守る: 理由 (`-- 理由`) のない `eslint-disable` (39 件まで)・backend の `console.*` 直書き (48 件まで。ログは `serverLog` 経由)・1500 行を超える既存ファイル (いまの行数より増やさない)。`.only(` と、`TODO(#番号)` でない TODO / FIXME は 0 件。数を下げたら、予算も下げる (`--print` でいまの数) |
+| コードの衛生の検査 | `scripts/verify/hygiene.mjs` | git に入れてはいけないもの (node_modules・絶対の道のリンク) を見つける。予算で守る: 理由 (`-- 理由`) のない `eslint-disable` (39 件まで)・backend の `console.*` 直書き (48 件まで。ログは `serverLog` 経由)・1500 行を超える既存ファイル (いまの行数より増やさない)。`.only(` と、`TODO(#番号)` でない TODO / FIXME は 0 件。数を下げたら、予算も下げる (`--print` でいまの数) |
 | frontend lint | `scripts/verify/check.mjs` | ESLint の警告は 0 件 (`--max-warnings 0`。#1611 で 18 件を直した)。増えたら、その場で直す |
 | Dockerfile の検査 | `scripts/verify/dockerfile-check.mjs` | 配布 image を作らずに分かる誤り: 実行の段が root のまま・HEALTHCHECK が無い・土台の Node の版が engines と違う / `latest`・COPY の元が無い / `.dockerignore` で除かれている・URL からの ADD・秘密らしい ENV。実際に image を作って動かす確認は `scripts/smoke-harmony-image.sh` (host で) |
 | 配布 image の組み立ての検査 | `scripts/verify/image-build.mjs --static` | 組み立ての段で COPY していないファイルを読む import (リポジトリの中では動くのに、image が組み立てられなくなる)。通しの確かめは `npm run verify:image-build` (Docker なしで、COPY の対象だけを並べて組み立て、起動して `/health`・画面・MCP が返るかまで見る。1〜3 分)。回帰の全部の照合と一緒に流す |
