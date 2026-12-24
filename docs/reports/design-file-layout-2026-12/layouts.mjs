@@ -290,14 +290,19 @@ export function splitDesignCheck(files) {
 
 /** L. 運用の記録 (承認・レビューのスレッド・生成の記録) を、1 件 1 ファイル (<データ>/<approvals|review-comments|generation>/<鍵>.json) にする */
 export function splitOpsRecords(files) {
-  const KEYS = { "approvals.json": "items", "review-comments.json": "threads", "generation.json": "outputs" };
+  // 1 件の鍵 (ファイル名): 承認は設計の種類と id (同じ id の画面とテーブルを分ける)・スレッドは自分の id・生成の記録は基準と生成物の道
+  const KEYS = {
+    "approvals.json": ["items", (e) => `${e.kind}-${e.id}`],
+    "review-comments.json": ["threads", (e) => e.id],
+    "generation.json": ["outputs", (e) => `${e.base ?? "workspace"}-${e.path}`],
+  };
   for (const w of workspaces(files)) {
-    for (const [name, listKey] of Object.entries(KEYS)) {
+    for (const [name, [listKey, keyOf]] of Object.entries(KEYS)) {
       splitFile(files, `${w.data}${name}`, (d) => {
         if (!isRec(d) || !Array.isArray(d[listKey])) return null;
         const dir = `${w.data}${name.replace(/\.json$/, "")}`;
         const { [listKey]: list, ...rest } = d;
-        const out = list.map((e, i) => [`${dir}/${safe(e?.id ?? (e?.kind && e?.id ? `${e.kind}-${e.id}` : null) ?? e?.path ?? i)}.json`, e]);
+        const out = list.map((e, i) => [`${dir}/${safe(isRec(e) ? keyOf(e) : `item-${i}`)}.json`, e]);
         out.push([`${w.data}${name}`, rest]);
         return out;
       });

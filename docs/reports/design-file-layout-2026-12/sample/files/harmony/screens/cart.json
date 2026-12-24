@@ -1,5 +1,5 @@
 {
-  "$schema": "../../../../schemas/v3/screen.v3.schema.json",
+  "$schema": "../../../../../../../schemas/v3/screen.v3.schema.json",
   "id": "cart",
   "uuid": "c73fa05c-4a71-4593-800d-b9814e97be83",
   "name": "カート",

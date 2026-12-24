@@ -40,7 +40,9 @@ for (const [list, dir] of Object.entries(DIRS)) {
 }
 
 const moved = RECOMMENDED(wrap(files));
-fs.rmSync(OUT, { recursive: true, force: true });
+// 作り直すのは木と代表のファイルだけ (差分の前後 diffs.md は make-diffs.mjs が作る)
+fs.rmSync(path.join(OUT, "files"), { recursive: true, force: true });
+fs.rmSync(path.join(OUT, "tree.txt"), { force: true });
 fs.mkdirSync(OUT, { recursive: true });
 
 // 木の形 (フォルダごとのファイルの数と、最初の 3 件)
@@ -69,6 +71,14 @@ for (const p of PICK) {
   // 画面の設計は長いので、頭だけ (見本として欄の置き場が分かれば足りる)
   if (p.endsWith("screens/cart.json")) { const d = JSON.parse(text); text = JSON.stringify(Object.fromEntries(Object.entries(d).filter(([k]) => !["items", "layout", "events", "authoring"].includes(k))), null, 2) + "\n"; }
   const out = path.join(OUT, "files", p);
+  // $schema の相対の道を、見本の置き場所から同じスキーマに届く道に書き直す (もとの道のままだと、編集器でスキーマを解決できない)
+  const d = JSON.parse(text);
+  if (typeof d.$schema === "string" && d.$schema.startsWith(".")) {
+    const from = files.has(v.from) ? v.from : p;
+    const target = path.resolve(SRC, path.dirname(from), d.$schema);
+    d.$schema = path.relative(path.dirname(out), target).split(path.sep).join("/");
+    text = JSON.stringify(d, null, 2) + "\n";
+  }
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, text);
 }
