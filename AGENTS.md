@@ -68,6 +68,7 @@ npm run kill           # 5173 / 5179 を握るプロセスを停止
 | shared 単体テスト (frontend / backend 共通の関数) | `npm run test:shared` |
 | E2E (Playwright がサーバも起動) | `cd frontend && npx playwright test <spec>` |
 | 回帰 E2E の trace 照合 (1 日 1 回か、変更が 2〜3 たまったときに、まとめて 1 回。落ちたらまとめて直し、もう 1 回流す。PR ごとには流さず、触った所に直に当たる E2E だけを流す。編集した内容を失わないことの試験は、今までどおり PR ごとに全部流す。項目 6 と completion-gate.md の「回帰の照合」は、このまとめた回で行う) | `node scripts/verify/regression-trace-check.mjs --auto-run` |
+| 配布 image が組み立てられるかの確かめ (Docker なし。回帰の全部の照合と一緒に、まとめて流す。Dockerfile・`frontend/vite.config.ts`・`scripts/lib/`・依存を変えた PR でも流す) | `npm run verify:image-build` |
 | サンプル JSON の runtime 契約検証 | `cd frontend && npm run validate:samples -- ../examples/<project-id>` |
 | 全画面スクリーンショット (dev server が未起動なら自動で起動・終了時に停止) | `npm run ui:shots -- --out .tmp/screenshots/<名前> [--theme dark]` |
 | 配色監査 (コントラスト / テーマ不一致。同上。指摘があれば終了コード 1) | `npm run ui:audit` |

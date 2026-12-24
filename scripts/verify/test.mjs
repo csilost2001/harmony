@@ -1134,6 +1134,28 @@ group("test-slow (遅い単体試験の上位の一覧。#1557 の 34)", () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+await group("image-build (配布 image の組み立ての段を、Docker なしで確かめる)", async () => {
+  const { buildStage, contextFiles, outsideImports, relativeSpecifiers, runtimeCopies } = await import("./image-build.mjs");
+  const df = [
+    "FROM scratch AS releasenotes", "COPY docs/release-notes.md /release-notes.md",
+    "FROM node:26 AS build", "COPY package.json package-lock.json ./", "COPY frontend ./frontend", "RUN npm run build --workspace=a \\", "    && npm run build --workspace=frontend",
+    "FROM node:26 AS runtime", "COPY --from=build /app/frontend/dist ./frontend/dist", "COPY docs/AI-INDEX.md docs/x.md ./docs/", "COPY --from=releasenotes /release-notes.md ./docs/release-notes.md",
+  ].join("\n");
+  const st = buildStage(df);
+  assert("build の段だけの COPY の元と、npm run build の並びを読む", st.sources.join() === "package.json,package-lock.json,frontend" && st.builds.join() === "a,frontend", JSON.stringify(st));
+  assert("動かす段の COPY を読む (build の段から・リポジトリから・フォルダへ・リリースノート)", JSON.stringify(runtimeCopies(df)) === JSON.stringify([
+    { from: "build", src: "frontend/dist", dest: "./frontend/dist" }, { from: null, src: "docs/AI-INDEX.md", dest: "docs/AI-INDEX.md" }, { from: null, src: "docs/x.md", dest: "docs/x.md" }, { from: null, src: "docs/release-notes.md", dest: "./docs/release-notes.md" },
+  ]), JSON.stringify(runtimeCopies(df)));
+  assert("import・export from・動的 import・new URL の相対の行き先を読む", relativeSpecifiers('import a from "../a"; import "./b.css"; export { c } from \'../c.mjs\'; await import("./d"); new URL("../e/", import.meta.url); import x from "react";').sort().join() === "../a,../c.mjs,../e/,./b.css,./d");
+  const text = { "frontend/vite.config.ts": 'import x from "../scripts/lib/p.mjs";', "frontend/src/a.ts": 'import y from "../../ai-skills/s.json"; const t = `import z from "../../../nai"`;', "frontend/src/a.test.ts": 'import y from "../../ai-skills/s.json";' };
+  const all = [...Object.keys(text), "scripts/lib/p.mjs", "ai-skills/s.json"];
+  const out = (sources) => outsideImports(contextFiles(all, sources, ""), sources, (f) => text[f] ?? "", all).join(" / ");
+  assert("COPY していないファイルを読む import を見つける (試験のファイルと、リポジトリに無い行き先は数えない)", out(["frontend"]) === "frontend/vite.config.ts → scripts/lib/p.mjs / frontend/src/a.ts → ai-skills/s.json", out(["frontend"]));
+  assert("COPY を足すと 0 件", out(["frontend", "scripts/lib", "ai-skills"]) === "");
+  const real = spawnSync(process.execPath, [join(__dirname, "image-build.mjs"), "--static"], { encoding: "utf8" });
+  assert("本物の Dockerfile で通る", real.status === 0, real.stderr);
+});
+
 // ─────────────────────────────────────────────────────────────
 // Result summary
 // ─────────────────────────────────────────────────────────────
