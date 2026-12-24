@@ -34,6 +34,8 @@ interface ScreenItemMainRowProps {
   placement: "placed" | "unplaced" | "nonVisual" | "noLayout";
   /** 項目 ID の欄の下の知らせ (使えない ID・重なる ID。7 章 H-08) */
   idNotice?: string;
+  /** 「説明 (設計書用)」の列を出すか (右の詳細が開いている間はたたむ) */
+  showDescription?: boolean;
   handleToggleRow: (idx: number) => void;
   /** 行を選ぶ (右の詳細で開く) */
   handleSelectRow: (idx: number) => void;
@@ -46,7 +48,7 @@ interface ScreenItemMainRowProps {
 
 export function ScreenItemMainRow({
   item, i, isReadonly, commit, hiddenBySection, selectedIndices, rowDrag, lintByRow, itemMarkerCounts, openMarkers,
-  handleTypeId, extensions, conventions, placement, idNotice, handleToggleRow, handleSelectRow,
+  handleTypeId, extensions, conventions, placement, idNotice, showDescription = true, handleToggleRow, handleSelectRow,
   handleUpdateItem, handleIdBlur, handleLabelBlur, handleResetItems, handleRemoveItem,
 }: ScreenItemMainRowProps) {
   return (
@@ -191,6 +193,7 @@ export function ScreenItemMainRow({
           disabled={isReadonly}
         />
       </td>
+      {showDescription && (
       <td>
         <input
           className="form-control form-control-sm"
@@ -201,11 +204,12 @@ export function ScreenItemMainRow({
           disabled={isReadonly}
         />
       </td>
+      )}
       <td className="text-center screen-items-actions-cell">
         {/* 行の操作は「自動の ID に戻す」と「削除」の 2 つ (#1768 仕様 2.4。行を開く欄はやめ、行を選ぶと右の詳細) */}
         <button
           type="button"
-          className="btn btn-sm btn-link p-0 me-2 screen-items-row-reset"
+          className="btn btn-sm btn-link p-0 screen-items-row-reset"
           onClick={() => handleResetItems([i])}
           title={isReadonly ? "編集を始めてから使えます" : "ID を自動の ID (自動採番の形) に戻す"}
           aria-label={`行${i + 1}の ID を自動の ID に戻す`}

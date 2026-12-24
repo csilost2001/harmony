@@ -122,7 +122,8 @@ function locateScreenItemField(root: ParentNode, row: Element, field: string): H
   const t = screenItemFieldTarget(field);
   if (!t.field) return null;
   const main = ITEMS_MAIN_COLUMNS[t.field];
-  if (main) return cellByHeader(row, main);
+  // 行の欄がたたんである (右の詳細が開いている間の「説明」) ときは、右の詳細の同じ欄
+  if (main) return cellByHeader(row, main) ?? locateDetailField(root, field);
   return locateDetailField(root, field);
 }
 

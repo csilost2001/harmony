@@ -1270,6 +1270,19 @@ describe("表で見る (#1768 仕様 2.4: 行を選ぶと右の詳細)", () => {
     expect(container.querySelector('[data-testid="layout-inspector"]')).toBeNull();
   });
 
+  it("右の詳細が開いている間は「説明 (設計書用)」の列をたたみ (右の詳細の見た目で読める)、閉じると戻す", async () => {
+    const { container } = await open();
+    const heads = () => Array.from(container.querySelectorAll(".screen-items-table thead th")).map((th) => th.textContent?.replace(/\?/g, "").trim());
+    expect(heads()).toContain("説明 (設計書用)");
+    await select(container, 0);
+    await waitFor(() => expect(container.querySelector('[data-testid="layout-inspector"]')).not.toBeNull());
+    expect(heads()).not.toContain("説明 (設計書用)");
+    expect(rowEl(container, 0).querySelectorAll("td").length).toBe(11);
+    expect(container.querySelector("#sld-item-desc")).not.toBeNull();
+    await act(async () => { fireEvent.keyDown(rowEl(container, 0).querySelector("td.screen-items-no")!, { key: "Escape" }); });
+    await waitFor(() => expect(heads()).toContain("説明 (設計書用)"));
+  });
+
   it("画面に置いていない項目に札「画面に置いていない」、画面に表示しない項目に「画面に表示しない」。置いた項目には出さない", async () => {
     const { container } = await open();
     expect(container.querySelector('[data-testid="item-placement-0"]')).toBeNull();
@@ -1303,6 +1316,30 @@ describe("表で見る (#1768 仕様 2.4: 行を選ぶと右の詳細)", () => {
     await act(async () => { fireEvent.click(container.querySelector('[data-testid="items-multi-required-on"]')!); });
     await waitFor(() => expect(rowEl(container, 1).querySelector<HTMLInputElement>("input[aria-label='行2の必須']")!.checked).toBe(true));
     expect(container.querySelector('[data-testid="items-multi-bulk"]')).not.toBeNull();
+  });
+
+  it("ID の欄で 1 文字ずつ打ち、途中で後ろの行の ID と同じになっても (q → qt → qty → qty2)、フォーカス・打ちかけの値・選びは動かず、欄を出ると改名として扱う", async () => {
+    const { container } = await open(true);
+    await select(container, 0);
+    const id = rowEl(container, 0).querySelector<HTMLInputElement>('input[data-testid="item-id-input"]')!;
+    await act(async () => { id.focus(); fireEvent.focus(id); });
+    for (const v of ["q", "qt", "qty", "qty2"]) {
+      await act(async () => { fireEvent.change(id, { target: { value: v } }); });
+      // 同じ欄のまま (行を作り直していない)・打ちかけの値・後ろの行・選び
+      expect(rowEl(container, 0).querySelector('input[data-testid="item-id-input"]'), v).toBe(id);
+      expect(document.activeElement, v).toBe(id);
+      expect(id.value).toBe(v);
+      expect(rowEl(container, 1).querySelector<HTMLInputElement>('input[data-testid="item-id-input"]')!.value).toBe("qty");
+      expect(rowEl(container, 0).getAttribute("aria-selected"), v).toBe("true");
+      expect(rowEl(container, 1).getAttribute("aria-selected"), v).toBe("false");
+    }
+    // 途中で重なった所 (qty) で欄を出ると、打つ前の ID を覚えているので、重なる ID を元に戻せる。知らせは打った行の下
+    await act(async () => { fireEvent.change(id, { target: { value: "qty" } }); });
+    await act(async () => { fireEvent.blur(id); });
+    await waitFor(() => expect(id.value).toBe("customerId"));
+    expect(container.querySelector('[data-testid="item-id-notice-0"]')?.textContent).toContain("ほかの項目が使っています");
+    expect(container.querySelector('[data-testid="item-id-notice-1"]')).toBeNull();
+    expect(rowEl(container, 1).querySelector<HTMLInputElement>('input[data-testid="item-id-input"]')!.value).toBe("qty");
   });
 
   it("使えない ID は、窓でなく欄の下に知らせて元に戻す (H-08)", async () => {

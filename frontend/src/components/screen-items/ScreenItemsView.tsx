@@ -880,6 +880,8 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
   // ── 右の詳細 (デザインと同じ部品。仕様 2.4) ──
   const selectedItems = useMemo(() => [...selectedIndices].sort((a, b) => a - b).map((i) => file?.items[i]).filter((it): it is ScreenItem => !!it), [selectedIndices, file?.items]);
   const detailItem = selectedItems.length === 1 ? selectedItems[0] : null;
+  // 右の詳細が開いている間は「説明 (設計書用)」の列をたたむ (1366px で、ほかの列と行の操作が見えるように。右の詳細の「見た目」のメモで読める・直せる)
+  const showDescription = selectedItems.length !== 1 || !detailItem?.id;
   const layoutIssues = useScreenLayoutIssues(file, file?.items ?? [], layoutDefs, screens, screenId);
   const designCheck = useScreenDesignIssues(screenId, file, isActive && !!file);
   const detailRefs = useMemo<ScreenRefs>(() => ({ workspace, conventions, genericDefinitionsByKind, screens }), [workspace, conventions, genericDefinitionsByKind, screens]);
@@ -1003,7 +1005,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
           <div className="screen-items-body">
           <div className="screen-items-table-wrap" data-region="項目の表">
             <GridFillHandle />
-            <table className="screen-items-table" onKeyDown={onTableKeyDown}>
+            <table className={`screen-items-table${showDescription ? "" : " is-detail-open"}`} onKeyDown={onTableKeyDown}>
               <colgroup>
                 {/* 右の詳細と並べても 1366px で操作の列まで見える幅 (#1768 仕様 2.4) */}
                 <col style={{ width: 24 }} />
@@ -1016,7 +1018,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
                 <col style={{ width: "5em" }} />
                 <col style={{ width: "5em" }} />
                 <col style={{ width: "8.5em" }} />
-                <col />
+                {showDescription && <col />}
                 <col style={{ width: 112 }} />
               </colgroup>
               <thead>
@@ -1040,14 +1042,14 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
                   <th>最小桁</th>
                   <th>最大桁</th>
                   <th>入力書式<HelpHint topic="screenItem.pattern" /></th>
-                  <th>説明 (設計書用)</th>
+                  {showDescription && <th>説明 (設計書用)</th>}
                   <th className="text-center">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {file.items.length === 0 && (
                   <tr>
-                    <td colSpan={12} className="screen-items-empty-row">
+                    <td colSpan={showDescription ? 12 : 11} className="screen-items-empty-row">
                       <EmptyState compact noun="画面項目" icon="bi-ui-checks" hint="画面に置く入力欄・表示欄・ボタンを 1 行ずつ定義します。Excel の項目定義表を貼り付けても作れます。"
                         onCreate={isReadonly ? undefined : handleAddItem} createLabel="項目を追加" />
                     </td>
@@ -1071,6 +1073,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
                     conventions={conventions}
                     placement={placementOf(item)}
                     idNotice={idNotices[rowKeys[i] ?? ""]}
+                    showDescription={showDescription}
                     handleToggleRow={handleToggleRow}
                     handleSelectRow={handleSelectRow}
                     handleUpdateItem={handleUpdateItem}

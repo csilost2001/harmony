@@ -493,4 +493,6 @@
   line-height: 1.3;
 }
 .screen-items-place-badge.is-nonvisual { border-color: var(--hm-border-strong); background: var(--hm-surface-3); }
-.screen-items-row-reset { white-space: nowrap; }
+/* 「自動の ID」と「削除」は離して置く (押し間違いで消さないため) */
+.screen-items-row-reset { white-space: nowrap; margin-right: 14px; }
+.screen-items-actions-cell { white-space: nowrap; }

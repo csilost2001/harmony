@@ -27,4 +27,16 @@ describe("reconcileRowKeys (表で見るの行を項目に結ぶ #1768)", () => 
     const keys = reconcileRowKeys(["a", "b", "c"], ["1", "2", "3"], ["c", "x", "a"], gen());
     expect(keys).toEqual(["3", "2", "1"]);
   });
+  it("打っている途中の ID が後ろの行の ID と同じになっても、キーは入れ替わらない (打っている行を作り直さない)", () => {
+    const step1 = reconcileRowKeys(["nam", "name"], ["r0", "r1"], ["name", "name"], gen());
+    expect(step1).toEqual(["r0", "r1"]);
+    const step2 = reconcileRowKeys(["name", "name"], step1, ["name2", "name"], gen());
+    expect(step2).toEqual(["r0", "r1"]);
+    // 前の行の ID と同じになるときも同じ
+    expect(reconcileRowKeys(["name", "nam"], ["r0", "r1"], ["name", "name"], gen())).toEqual(["r0", "r1"]);
+  });
+  it("同じ ID が 2 つある並びで 1 つを動かしても、キーは項目といっしょに動く", () => {
+    expect(reconcileRowKeys(["x", "y", "x"], ["1", "2", "3"], ["x", "x", "y"], gen())).toEqual(["1", "3", "2"]);
+  });
 });
+
