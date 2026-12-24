@@ -46,7 +46,9 @@ afterAll(async () => { await fs.rm(ROOT, { recursive: true, force: true, maxRetr
 describe("業務フローの MCP tool", () => {
   it("無いときは空の一覧、保存すると id がファイル名に固定され、$schema と日時が付く", async () => {
     expect((await call("designer__list_business_flows", {})).flows).toEqual([]);
-    const res = await call("designer__save_business_flow", { flowId: "order-flow", flow: flow({ id: "別の id" }) });
+    // 仕様の変更 (#1797): 引数の id と中身の id が違えば、黙って引数の id で保存せず、断る
+    await expect(call("designer__save_business_flow", { flowId: "order-flow", flow: flow({ id: "別の id" }) })).rejects.toThrow(/flow\.id「別の id」が違います/);
+    const res = await call("designer__save_business_flow", { flowId: "order-flow", flow: flow() });
     expect(res.saved).toBe(true);
     expect(res.counts).toEqual({ error: 0, warning: 0, info: 0 });
     const raw = JSON.parse(await fs.readFile(path.join(ROOT, "harmony", "business-flows", "order-flow.json"), "utf-8"));
@@ -58,7 +60,8 @@ describe("業務フローの MCP tool", () => {
   it("上書きしても作成日時は変わらない", async () => {
     const before = await readBusinessFlow("order-flow", ROOT);
     await new Promise((r) => setTimeout(r, 5));
-    await call("designer__save_business_flow", { flowId: "order-flow", flow: flow({ name: "注文 (改)" }) });
+    const baseVersion = (await call("designer__get_business_flow", { flowId: "order-flow" })).version; // #1797: 置き換えは読んだ版を渡す
+    await call("designer__save_business_flow", { flowId: "order-flow", flow: flow({ name: "注文 (改)" }), baseVersion });
     const after = await readBusinessFlow("order-flow", ROOT);
     expect(after!.createdAt).toBe(before!.createdAt);
     expect(after!.name).toBe("注文 (改)");

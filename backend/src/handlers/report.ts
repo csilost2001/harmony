@@ -14,6 +14,10 @@ import { readReport, listReportsDetailed, writeReport, deleteReport, listExistin
 import { wsBridge } from "../wsBridge.js";
 import { workspaceContextManager } from "../workspaceState.js";
 import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
+import { validateDocSchema } from "../projectStorageSchema.js";
+import { locateEntityFile } from "../fileVersions.js";
+import { readFileVersion } from "../writeExpectations.js";
+import { assertSameId, guardReplace, inheritIdentity, isRefusal, jsonDone, writeIssues, stripReadMeta } from "../mcpReplaceGuard.js";
 
 const json = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }] });
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -49,9 +53,11 @@ export const handleReportTool: ToolHandler = async (name, args, root, sessionId)
 
     case "designer__get_report": {
       assertEntityIdMcp(a.reportId, "reportId");
+      // 版は中身より先に読む (間にほかの書き込みが入っても、版が古い側になり、書くときに安全に断られる。#1797)
+      const version = await readFileVersion((await locateEntityFile(root, "report", a.reportId)).absPath);
       const report = await readReport(a.reportId, root);
       if (!report) throw new McpError(ErrorCode.InvalidParams, `帳票「${a.reportId}」が見つかりません`);
-      return json({ report, issues: validateReport(report as unknown as Report, await reportRefs(root)) });
+      return json({ version, report, issues: validateReport(report as unknown as Report, await reportRefs(root)) });
     }
 
     case "designer__save_report": {
@@ -59,12 +65,25 @@ export const handleReportTool: ToolHandler = async (name, args, root, sessionId)
       if (!isRecord(a.report) || !Array.isArray(a.report.sections) || typeof a.report.name !== "string") {
         throw new McpError(ErrorCode.InvalidParams, "report は { name, sections: [] } の形で指定してください");
       }
-      const saved = await writeReport(a.reportId, { ...a.report, id: a.reportId }, root);
+      assertSameId("reportId", a.reportId, "report.id", a.report.id);
+      const docId: string = a.reportId;
+      const incoming: Record<string, unknown> = stripReadMeta({ ...a.report, id: docId });
+      const out = await guardReplace("designer__save_report", root, {
+        file: (await locateEntityFile(root, "report", docId)).absPath, label: `帳票「${docId}」`,
+        session: { resourceType: "report", resourceId: docId }, readArgs: { reportId: docId },
+      }, a, async (prev) => {
+        // 作成日時と uuid は、渡されなくても元のものを引き継ぐ (#1797)
+        inheritIdentity(prev, incoming);
+        const written = await writeReport(docId, incoming, root);
+        return { written, issues: await writeIssues(prev, written, (d) => validateDocSchema("report", d)) };
+      });
+      if (isRefusal(out)) return out;
+      const saved = out.result.written;
       wsBridge.broadcast({ wsId: wsId(), event: "reportChanged", data: { reportId: a.reportId } });
       const issues = validateReport(saved as unknown as Report, await reportRefs(root));
       const counts = { error: 0, warning: 0, info: 0 };
       for (const i of issues) counts[i.severity]++;
-      return json({ saved: true, reportId: a.reportId, counts, issues: issues.filter((i) => i.severity !== "info") });
+      return jsonDone({ saved: true, reportId: a.reportId, counts, issues: issues.filter((i) => i.severity !== "info") }, out.fields, out.result.issues);
     }
 
     case "designer__delete_report": {

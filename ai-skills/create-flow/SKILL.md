@@ -382,7 +382,7 @@ UI 起点フロー (`type: "screen"` / `mode: "upstream"`) を作成するとき
   - `LEGACY_SCREEN_ITEMS_DIR` error が出ている場合: screen-items/ ディレクトリに残存ファイルがある → 削除 or embed が必要
 - **画面の見た目は `screens/<id>.json#layout` (業務部品の木) に書く**: 旧エディタ (GrapesJS / Puck) は廃止済みで、`design` (デザインファイル参照) は新規に作らない
   - field / table / button 部品は `itemRef` で `items[]` の画面項目を参照する (項目の定義は items にだけ書く)
-  - `designer__set_screen_layout` で保存し、返る `issues` (存在しない項目・置けない位置・未設定の差し込み口) を解消する
+  - `designer__set_screen_layout` で保存し、返る `issues` (存在しない項目・置けない位置・未設定の差し込み口) と `addedDuplicateIds`・`addedSchemaErrors` を解消する。既にある画面の置き換えは、`designer__get_screen_layout` の `version` を `baseVersion` に渡す (無いと「ほかの変更があります。読み直してください」で断る。中身を読み直してから呼び直す)
   - プロジェクト内で繰り返す部品の組は独自部品 (`designer__save_layout_component`) にまとめる。仕様: docs/spec/screen-layout.md / docs/spec/layout-components.md
 
 **Step 5.2 で `validate:samples` の `runtimeContractValidator` により機械的に検出される**

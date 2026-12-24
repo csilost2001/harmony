@@ -9,6 +9,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as crypto from "node:crypto";
 import { backupBeforeOverwrite } from "./fileBackup.js";
+import { guardedFileWrite } from "./writeExpectations.js";
 import { openJournal, planFromAbsolute } from "./operationJournal.js";
 import { acquireWorkspaceLock } from "./renameLock.js";
 import { readFileContentOrNull } from "./renameCommon.js";
@@ -159,7 +160,7 @@ export async function undoReplaceReferences(operationId: string, root: string): 
       const now = await readFileContentOrNull(f.abs);
       if (now !== f.after) throw new Error(`${toRel(f.abs, dataRoot)} が、付け替えのあとに変更されているため、取り消せません`);
     }
-    for (const f of op.files) { await backupBeforeOverwrite(f.abs, f.before); await fs.writeFile(f.abs, f.before, "utf-8"); }
+    for (const f of op.files) await guardedFileWrite(f.abs, f.before, async () => { await backupBeforeOverwrite(f.abs, f.before); await fs.writeFile(f.abs, f.before, "utf-8"); });
     undoStore.delete(operationId);
     return { restored: op.files.map((f) => toRel(f.abs, dataRoot)) };
   } finally {

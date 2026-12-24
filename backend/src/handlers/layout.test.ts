@@ -19,6 +19,12 @@ const call = async (name: string, args: Record<string, unknown>) => {
   return { data: data as any, isError: res.isError === true, text };
 };
 
+/** set_screen_layout を、読んだ版を渡して呼ぶ (#1797: 既にある画面の置き換えは baseVersion が要る) */
+const setLayout = async (args: Record<string, unknown>) => {
+  const baseVersion = (await call("designer__get_screen_layout", { screenId: args.screenId })).data.version;
+  return call("designer__set_screen_layout", { ...args, baseVersion });
+};
+
 const panel = { id: "keyword-panel", label: "キーワード検索", params: [{ id: "kw", label: "項目", kind: "item" }, { id: "caption", label: "表題", kind: "text", default: "検索" }],
   nodes: [{ id: "p", type: "search-panel", props: { title: "{{caption}}" }, children: [{ id: "f", type: "field", itemRef: "{{kw}}" }] }] };
 
@@ -46,7 +52,7 @@ describe("designer__get/set_screen_layout", () => {
 
   it("layout を保存すると items を保持したまま原本に入り、検証結果が返る (問題があっても保存する)", async () => {
     const layout = { version: 1, nodes: [{ id: "f", type: "field", itemRef: "qty" }, { id: "g", type: "field", itemRef: "ghost" }] };
-    const { data } = await call("designer__set_screen_layout", { screenId: "cart", layout });
+    const { data } = await setLayout({ screenId: "cart", layout });
     expect(data.saved).toBe(true);
     expect(data.counts.error).toBe(1);
     expect(data.issues.some((i: any) => i.code === "missing-item" && i.itemId === "ghost")).toBe(true);
@@ -60,7 +66,7 @@ describe("designer__get/set_screen_layout", () => {
       { id: "b1", type: "button", props: { label: "戻る", screenRef: "cart" } },
       { id: "b2", type: "button", props: { label: "行き先なし", screenRef: "ghost-screen" } },
     ] };
-    const { data } = await call("designer__set_screen_layout", { screenId: "cart", layout });
+    const { data } = await setLayout({ screenId: "cart", layout });
     const missing = data.issues.filter((i: any) => i.code === "missing-screen");
     expect(missing.map((i: any) => i.nodeId)).toEqual(["b2"]);
   });
@@ -78,7 +84,7 @@ describe("designer__*_layout_component", () => {
     expect(bad.text).toContain("undeclared");
 
     expect((await call("designer__save_layout_component", { component: panel })).data.saved).toBe(true);
-    await call("designer__set_screen_layout", { screenId: "cart", layout: { version: 1, nodes: [{ id: "box", type: "component", componentRef: "keyword-panel", args: { kw: "qty" } }] } });
+    await setLayout({ screenId: "cart", layout: { version: 1, nodes: [{ id: "box", type: "component", componentRef: "keyword-panel", args: { kw: "qty" } }] } });
 
     const list = (await call("designer__list_layout_components", {})).data;
     expect(list.components.map((c: any) => c.id)).toEqual(["keyword-panel"]);

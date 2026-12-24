@@ -23,6 +23,11 @@ import {
 import { wsBridge } from "../wsBridge.js";
 import { workspaceContextManager } from "../workspaceState.js";
 import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
+import { validateEntitySchema } from "../projectStorageSchema.js";
+import { locateEntityFile } from "../fileVersions.js";
+import { readFileVersion, versionOfValue } from "../writeExpectations.js";
+import { ensureDataDirFromRoot, layoutComponentsFile, readJSON, resolveDataRoot } from "../storageCore.js";
+import { guardReplace, inheritIdentity, isRefusal, jsonDone, writeIssues, stripReadMeta } from "../mcpReplaceGuard.js";
 
 const json = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }] });
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -55,6 +60,19 @@ async function navIssues(screenId: string, entity: Record<string, unknown>, item
     .map((p) => ({ severity: p.severity, code: "screen-nav", detail: p.code, message: p.message, ...(p.nodeId ? { nodeId: p.nodeId } : {}), ...(p.itemId ? { itemId: p.itemId } : {}) }));
 }
 
+/** 独自部品の 1 件 (layout-components.json の中) */
+const componentPick = (id: string) => (doc: unknown): unknown =>
+  isRecord(doc) && Array.isArray(doc.components) ? doc.components.find((x) => isRecord(x) && x.id === id) : undefined;
+
+/** 部品の木の、入れ子をまたぐ部品の id (重なりの検出用) */
+function layoutNodeIdGroups(doc: unknown): Record<string, string[]> {
+  const nodes = isRecord(doc) ? (isRecord(doc.layout) ? doc.layout.nodes : doc.nodes) : undefined;
+  if (!Array.isArray(nodes)) return {};
+  const ids: string[] = [];
+  walkLayout(nodes as LayoutNode[], (n) => { if (typeof n.id === "string") ids.push(n.id); });
+  return { "部品の木 (入れ子をまたぐ)": ids };
+}
+
 export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId) => {
   const a = args ?? {};
   const wsId = () => workspaceContextManager.getActivePath(sessionId);
@@ -62,6 +80,8 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
   switch (name) {
     case "designer__get_screen_layout": {
       assertEntityIdMcp(a.screenId, "screenId");
+      // 版 (#1797): 書くとき (set_screen_layout) は、これを baseVersion に渡す。版は中身より先に読む (間にほかの書き込みが入っても、版が古い側になり、書くときに安全に断られる。#1797)
+      const version = await readFileVersion((await locateEntityFile(root, "screen", a.screenId)).absPath);
       const entity = await readScreenEntity(a.screenId, root);
       if (!isRecord(entity)) throw new McpError(ErrorCode.InvalidParams, `画面「${a.screenId}」が見つかりません`);
       const items = Array.isArray(entity.items) ? entity.items : [];
@@ -69,7 +89,7 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       const defs = (await readLayoutComponents(root)).components as unknown as LayoutComponentDef[];
       const issues: Array<{ severity: "error" | "warning" | "info"; code?: string; message: string; nodeId?: string }> = layout ? validateLayoutWithComponents(layout, items as Array<{ id: string }>, defs, await screenIdsOf(root)) : [];
       issues.push(...await navIssues(a.screenId, entity, items, layout, root));
-      return json({ screenId: a.screenId, layout, items, issues, ...(entity.refreshIntervalSeconds !== undefined ? { refreshIntervalSeconds: entity.refreshIntervalSeconds } : {}), ...(entity.stream !== undefined ? { stream: entity.stream } : {}) });
+      return json({ screenId: a.screenId, version, layout, items, issues, ...(entity.refreshIntervalSeconds !== undefined ? { refreshIntervalSeconds: entity.refreshIntervalSeconds } : {}), ...(entity.stream !== undefined ? { stream: entity.stream } : {}) });
     }
 
     case "designer__set_screen_layout": {
@@ -91,7 +111,17 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       if (stream !== undefined && stream !== null && !isRecord(stream)) {
         throw new McpError(ErrorCode.InvalidParams, "stream は { processFlowId, actionId, on: [...] } の形か null (取り除く) で指定してください");
       }
-      await writeScreenItems(a.screenId, { screenId: a.screenId, items, layout, ...(refresh !== undefined ? { refreshIntervalSeconds: refresh } : {}), ...(stream !== undefined ? { stream } : {}) }, root);
+      const screenId: string = a.screenId;
+      const out = await guardReplace("designer__set_screen_layout", root, {
+        file: (await locateEntityFile(root, "screen", screenId)).absPath, label: `画面 ${screenId}`,
+        session: { resourceType: "screen-item", resourceId: screenId }, readArgs: { screenId },
+      }, a, async (prev) => {
+        await writeScreenItems(screenId, { screenId, items, layout, ...(refresh !== undefined ? { refreshIntervalSeconds: refresh } : {}), ...(stream !== undefined ? { stream } : {}) }, root);
+        const after = await readJSON<unknown>((await locateEntityFile(root, "screen", screenId)).absPath);
+        // この書き込みで増えたスキーマ違反・id の重なり (画面項目の id・部品の id。#1797 C1)
+        return writeIssues(prev, after, (d) => validateEntitySchema("screen", d), layoutNodeIdGroups);
+      });
+      if (isRefusal(out)) return out;
       wsBridge.broadcast({ wsId: wsId(), event: "screenItemsChanged", data: { screenId: a.screenId } });
       wsBridge.broadcast({ wsId: wsId(), event: "screenChanged", data: { screenId: a.screenId } });
       const defs = (await readLayoutComponents(root)).components as unknown as LayoutComponentDef[];
@@ -110,13 +140,18 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       if (isRecord(saved)) issues.push(...await navIssues(a.screenId, saved, items, layout as unknown as ScreenLayout, root));
       const counts = { error: 0, warning: 0, info: 0 };
       for (const i of issues) counts[i.severity]++;
-      return json({ saved: true, screenId: a.screenId, counts, issues: issues.filter((i) => i.severity !== "info") });
+      return jsonDone({ saved: true, screenId: a.screenId, counts, issues: issues.filter((i) => i.severity !== "info") }, out.fields, out.result);
     }
 
     case "designer__list_layout_components": {
-      const defs = (await readLayoutComponents(root)).components as unknown as LayoutComponentDef[];
+      // 部品ごとの版 (#1797): save_layout_component で置き換えるときは、その部品の版を baseVersion に渡す。版は中身より先に読む (1 回の読み出しから両方を作る)
+      const file = layoutComponentsFile(await resolveDataRoot(root));
+      const rawDoc = await readJSON<{ components?: unknown[] }>(file);
+      const versions: Record<string, string | null> = {};
+      const defs = (Array.isArray(rawDoc?.components) ? rawDoc!.components : []) as unknown as LayoutComponentDef[];
+      for (const d of defs) versions[d.id] = versionOfValue(d);
       const withUsage = await Promise.all(defs.map(async (d) => ({ ...d, usages: await findLayoutComponentUsages(d.id, root) })));
-      return json({ components: withUsage, issues: validateComponentDefs(defs) });
+      return json({ components: withUsage, versions, issues: validateComponentDefs(defs), note: "versions は部品ごとの版。designer__save_layout_component で置き換えるときは、その部品の版を baseVersion に渡す (usages は渡さない)" });
     }
 
     case "designer__save_layout_component": {
@@ -132,9 +167,18 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       if (errors.length) {
         return { content: [{ type: "text", text: `エラーがあるため保存しませんでした:\n${errors.map((e) => `- ${e.message}`).join("\n")}` }], isError: true };
       }
-      await upsertLayoutComponent(c as { id: string }, root);
+      const file = layoutComponentsFile(await ensureDataDirFromRoot(root));
+      const out = await guardReplace("designer__save_layout_component", root, {
+        file, pick: componentPick(def.id), label: `独自部品 ${def.id}`, versionField: `versions["${def.id}"]`,
+      }, a, async (prev) => {
+        const comp = stripReadMeta(c as Record<string, unknown> & { id: string });
+        inheritIdentity(prev, comp);
+        await upsertLayoutComponent(comp, root);
+        return writeIssues(prev, comp, null, layoutNodeIdGroups);
+      });
+      if (isRefusal(out)) return out;
       wsBridge.broadcast({ wsId: wsId(), event: "layoutComponentsChanged", data: { componentId: def.id } });
-      return json({ saved: true, componentId: def.id, warnings: issues });
+      return jsonDone({ saved: true, componentId: def.id, warnings: issues }, out.fields, out.result);
     }
 
     case "designer__delete_layout_component": {

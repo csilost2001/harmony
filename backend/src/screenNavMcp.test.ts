@@ -48,7 +48,8 @@ describe("一覧とリンク (#1650) の MCP", () => {
     const s = await readScreen("order-list");
     const items = s.items.map((i: Item) => i.id === "orderListRows" ? { ...i, presentation: { ...i.presentation, selection: "single", rowLink: { screenRef: "shipment-dispatch" } } } : i);
     const layout = { ...s.layout, nodes: [...s.layout.nodes, { id: "toDispatch", type: "link", props: { label: "出荷", params: { id: "1" } } }] };
-    const r = await J("designer__set_screen_layout", { screenId: "order-list", layout, items });
+    const baseVersion = (await J("designer__get_screen_layout", { screenId: "order-list" })).version; // #1797: 置き換えは読んだ版を渡す
+    const r = await J("designer__set_screen_layout", { screenId: "order-list", layout, items, baseVersion });
     const nav = r.issues.filter((i: { code?: string }) => i.code === "screen-nav");
     expect(nav.map((i: { message: string }) => i.message).join("\n")).toContain("一覧「orderListRows」の行のリンクの行き先「配送指示」(/orders/:id/dispatch) の「id」に渡す値がありません");
     expect(nav.find((i: { itemId?: string }) => i.itemId === "orderListRows")?.detail).toBe("link-param-missing"); // 元の印を残す
