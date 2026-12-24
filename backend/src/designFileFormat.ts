@@ -103,6 +103,32 @@ export function adoptTimestamps(target: unknown, prev: unknown): void {
 }
 
 /**
+ * ワークスペースのファイル (harmony.json) の `meta.updatedAt` は、「ワークスペースそのものを最後に直した時刻」(#1827)。
+ * ワークスペースそのもの = 設計の一覧 (`entities`) の外の欄 (名前・説明・設定・技術スタック・拡張の適用など)。
+ * 一覧だけが変わった書き込み (設計を足す・直す・消す・並べ替える・遷移を足す) では、前の値に戻す。
+ * 設計の直しのたびにこの 1 行が進むと、別々の設計を直した 2 つの枝が、harmony.json のこの行でぶつかるため。
+ * 前のファイルが無い・前の値が無いときは、渡された値のまま。戻したときは true を返す
+ */
+export function keepWorkspaceUpdatedAt(next: unknown, prev: unknown): { value: unknown; kept: boolean } {
+  if (!isRecord(next) || !isRecord(prev) || !isRecord(next.meta) || !isRecord(prev.meta)) return { value: next, kept: false };
+  const prevAt = prev.meta.updatedAt;
+  if (typeof prevAt !== "string" || next.meta.updatedAt === prevAt) return { value: next, kept: false };
+  const outside = (v: Record<string, unknown>) => { const { entities: _e, ...rest } = v; void _e; return withoutTimestamps(rest); };
+  if (!sameJsonValue(outside(next), outside(prev))) return { value: next, kept: false };
+  return { value: { ...next, meta: { ...next.meta, updatedAt: prevAt } }, kept: true };
+}
+
+/**
+ * 画面フローの配置のファイル (screen-flow-positions.json) のいちばん外の `updatedAt` は、ファイルを作った時刻のまま進めない (#1827)。
+ * 箱を動かすたびにこの 1 行が進むと、別々の箱を動かした 2 つの枝が、この行だけでぶつかるため。
+ * この値を読む所は無い (画面フローの外の書き換えの検出は、ファイルの更新時刻で見る)。スキーマの必須の欄なので、欄は残す
+ */
+export function keepFileCreatedUpdatedAt(next: unknown, prev: unknown): unknown {
+  if (!isRecord(next) || !isRecord(prev) || typeof prev.updatedAt !== "string" || next.updatedAt === prev.updatedAt) return next;
+  return { ...next, updatedAt: prev.updatedAt };
+}
+
+/**
  * `$schema` (エディタがスキーマを見つけるための道。読む側は使わない) は、置き場所や Harmony の入れ場所で相対の道が変わる。
  * 前のファイルが同じ名前のスキーマを指していれば、前の書き方のまま残す (PC ごとの道の違いで差分を出さない)
  */

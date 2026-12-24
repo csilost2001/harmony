@@ -94,7 +94,8 @@ export async function saveScreenFlowPositionsCanonical(layout: ScreenFlowPositio
   const toSave: ScreenFlowPositions = {
     ...layout,
     $schema: SCREEN_FLOW_POSITIONS_SCHEMA_REF,
-    updatedAt: nowTs(),
+    // 更新日時は、ファイルを作ったときの値のまま (箱を動かすたびに進めない。#1827。backend の書き込みも同じ決まり)
+    updatedAt: layout.updatedAt || nowTs(),
   };
   await requireBackend().saveScreenFlowPositions(toSave);
   clearScreenFlowPositionsPreview();

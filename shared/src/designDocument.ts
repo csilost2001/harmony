@@ -119,7 +119,7 @@ export interface DesignDocInput {
   screens: DocScreen[];
   flows: DocFlow[];
   tables: DocTable[];
-  transitions?: Array<{ sourceScreenId: string; targetScreenId: string; label?: string; trigger?: string }>;
+  transitions?: Array<{ id?: string; sourceScreenId: string; targetScreenId: string; label?: string; trigger?: string }>;
   messages?: Record<string, { template?: string; description?: string; params?: string[] }>;
   /** 帳票。あれば「帳票」の章を出す */
   reports?: Report[];
