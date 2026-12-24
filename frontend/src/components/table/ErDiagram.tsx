@@ -21,6 +21,7 @@ import {
   BackgroundVariant,
 } from "@xyflow/react";
 import { DiagramControls } from "../common/DiagramControls";
+import { ServerChangeBanner } from "../common/ServerChangeBanner";
 import { DiagramTools, type LegendItem } from "../common/DiagramTools";
 import { DiagramGuides } from "../common/DiagramGuides";
 import { useDiagramView, useViewportMemory } from "../../hooks/useDiagramView";
@@ -259,6 +260,24 @@ function ErDiagramInner() {
       sendDraftUpdate(editSession.id, layoutRef.current).catch((err) => reportFailure(err, "下書きの保存"));
     }
   }, [mode.kind, editSession?.id]);
+
+  // AI (MCP) などが ER 図の配置を書いたとき (#1804): 閲覧中なら読み直す。編集中なら帯で知らせる (保存のときは上書き確認が出る。黙って消さない)
+  const [serverChanged, setServerChanged] = useState(false);
+  const modeKindRef = useRef(mode.kind);
+  useEffect(() => { modeKindRef.current = mode.kind; }, [mode.kind]);
+  useEffect(() => mcpBridge.onBroadcast("erLayoutChanged", () => {
+    if (modeKindRef.current === "editing") { setServerChanged(true); return; }
+    loadErLayoutCanonical().then((ly) => { layoutRef.current = ly; setLayout(ly); }).catch((err) => reportFailure(err, "ER 図の読み直し"));
+  }), []);
+  const handleServerReload = useCallback(async () => {
+    // 帯の「再読み込み」: 人の編集中の配置を捨てて、いまの配置を読む (人が選んだときだけ)
+    clearErLayoutPreview();
+    const ly = await loadErLayoutCanonical();
+    layoutRef.current = ly;
+    setLayout(ly);
+    if (editSession?.id) await sendDraftUpdate(editSession.id, ly);
+    setServerChanged(false);
+  }, [editSession?.id]);
 
   useEffect(() => {
     if (mode.kind !== "viewer" || !editSession?.payload) return;
@@ -500,6 +519,9 @@ function ErDiagramInner() {
     <div className="er-diagram-page">
       <h1 className="visually-hidden">ER 図</h1>
       <TableSubToolbar />
+      {serverChanged && mode.kind === "editing" && (
+        <ServerChangeBanner onReload={() => { handleServerReload().catch((err) => reportFailure(err, "ER 図の読み直し")); }} onDismiss={() => setServerChanged(false)} />
+      )}
       <div className="edit-mode-toolbar edit-mode-toolbar--readonly" style={{ justifyContent: "flex-end" }}>
         {mode.kind === "editing" && (
           <>

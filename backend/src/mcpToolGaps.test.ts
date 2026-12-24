@@ -435,3 +435,43 @@ describe("道具の手引き (designer__get_tool_guide) も、外した道具の
     expect(text(r)).toContain("designer__patch_design");
   });
 });
+
+describe("人が ER 図を編集中に、AI が配置を書いても、どちらも黙って消えない", () => {
+  for (const via of ["save_er_layout", "patch_design"] as const) {
+    it(`AI が ${via} で書く → 人の保存は上書き確認。キャンセルなら AI の配置と人の作業コピーの両方が残り、上書きなら人の配置で書ける`, async () => {
+      const HUMAN = `mcp-tool-gaps-er-${via}-${process.pid}`;
+      wsConnect(HUMAN);
+      setActivePath(HUMAN, WS);
+      const { wsBridge } = await import("./wsBridge.js");
+      // 元の配置
+      const base = ok(await raw("designer__get_er_layout"));
+      ok(await raw("designer__save_er_layout", { ...(base._version ? { baseVersion: base._version } : { create: true }), layout: { positions: { cart: { x: 1, y: 1 } }, logicalRelations: [] } }));
+      const es = wsBridge.editSessionCreate(HUMAN, "er-layout", "singleton", "人") as { editSession: { id: string } };
+      const id = es.editSession.id;
+      try {
+        await wsBridge.editSessionRebase(HUMAN, id); // 編集を始めたときの版を覚え終わるのを待つ
+        const humanLayout = { positions: { cart: { x: 500, y: 500 } }, logicalRelations: [], updatedAt: "2026-12-25T00:00:00.000Z" };
+        wsBridge.editSessionUpdate(HUMAN, id, humanLayout);
+        // AI が配置を書く
+        const cur = ok(await raw("designer__get_er_layout"));
+        const r = via === "save_er_layout"
+          ? ok(await raw("designer__save_er_layout", { baseVersion: cur._version, layout: { positions: { cart: { x: 1, y: 1 }, order: { x: 300, y: 0 } }, logicalRelations: [] } }))
+          : ok(await raw("designer__patch_design", { kind: "erLayout", baseVersion: cur._version, apply: true, ops: [{ op: "insert", path: "/positions/order", value: { x: 300, y: 0 } }] }));
+        expect(r.editing).toBe("編集中の人がいます (保存のときに確認が出ます)");
+        // 人の保存の確かめは、外の書き込みとして確認になる
+        expect(await wsBridge.editSessionSave(HUMAN, id, { stage: "checkOnly" })).toMatchObject({ ok: false, conflict: { other: { kind: "external" } } });
+        // キャンセル: AI の配置は原本に、人の配置は作業コピーに残る
+        expect((await readJson("er-layout.json")).positions.order).toEqual({ x: 300, y: 0 });
+        expect(((await wsBridge.editSessionFetchPayload(HUMAN, id)) as { payload: { positions: Record<string, unknown> } }).payload.positions.cart).toEqual({ x: 500, y: 500 });
+        // 上書きを選ぶ: 画面は、原本を書いてから保存の記録 (commit) をする (ER 図の画面と同じ順)
+        const { writeErLayout } = await import("./projectStorage.js");
+        await writeErLayout(humanLayout, WS);
+        expect(await wsBridge.editSessionSave(HUMAN, id, { stage: "commit" })).toMatchObject({ ok: true });
+        expect((await readJson("er-layout.json")).positions).toEqual({ cart: { x: 500, y: 500 } });
+      } finally {
+        await wsBridge.editSessionDiscard(HUMAN, id).catch(() => undefined);
+        wsDisconnect(HUMAN);
+      }
+    });
+  }
+});
