@@ -32,7 +32,7 @@ import { wsBridge } from "./wsBridge.js";
 import { upsertWorkspace, readRecent } from "./recentStore.js";
 import { markLastActive } from "./workspaceInit.js";
 import { connect as wsConnect, disconnect as wsDisconnect, getGlobalDefaultPath } from "./workspaceState.js";
-import { resolveWorkspacePin } from "./mcpWorkspace.js";
+import { resolveWorkspacePin, stripWorkspaceMarker, withWorkspaceInResult } from "./mcpWorkspace.js";
 import { ExternalChangeWatcher, installSelfWriteTracking } from "./externalChanges.js";
 
 const SHARED_ID = "project-shared-worktree";
@@ -421,6 +421,46 @@ describe("URL で決めない今の使い方と expectWorkspace", () => {
     const has = (n: string) => !!(tools.find((t) => t.name === n)?.inputSchema as { properties?: Record<string, unknown> }).properties?.expectWorkspace;
     for (const n of ["designer__add_table", "designer__update_table", "designer__save_design", "editSession__create", "editSession__save"]) expect(has(n), n).toBe(true);
     for (const n of ["designer__list_tables", "designer__get_table", "designer__check_design", "designer__workspace_open", "designer__workspace_status", "editSession__list"]) expect(has(n), n).toBe(false);
+    await c.close();
+  });
+});
+
+describe("返りの作業先の形 (content の数を変えない) と、_workspace の取り除き", () => {
+  const ws = { name: "販売", path: "/x/design", id: "id-1" };
+  it("JSON のオブジェクトは先頭に _workspace、文は最後の行、配列は文を変えず _meta だけ。失敗の結果は変えない", () => {
+    const obj = withWorkspaceInResult({ content: [{ type: "text", text: JSON.stringify({ ok: true, _workspace: "古い" }) }] }, ws, true);
+    expect(obj.content).toHaveLength(1);
+    const parsed = JSON.parse(obj.content[0].text) as Record<string, unknown>;
+    expect(Object.keys(parsed)[0]).toBe("_workspace");
+    expect(parsed).toEqual({ _workspace: { name: "販売", path: "/x/design", id: "id-1", fromUrl: true }, ok: true });
+    const text = withWorkspaceInResult({ content: [{ type: "text", text: "追加しました" }] }, ws, false);
+    expect(text.content).toEqual([{ type: "text", text: "追加しました\n作業先: 「販売」 (/x/design、id: id-1)" }]);
+    const arr = withWorkspaceInResult({ content: [{ type: "text", text: "[1,2]" }] }, ws, false);
+    expect(arr.content[0].text).toBe("[1,2]");
+    expect((arr as { _meta?: { workspace?: unknown } })._meta?.workspace).toEqual({ name: "販売", path: "/x/design", id: "id-1" });
+    const failed = { content: [{ type: "text", text: "エラー" }], isError: true };
+    expect(withWorkspaceInResult(failed, ws, false)).toBe(failed);
+    // 2 つの content をつなぐと JSON になる返りは、どちらも変えない (つないで読む使い方を壊さない)
+    const split = withWorkspaceInResult({ content: [{ type: "text", text: "{\"a\":" }, { type: "text", text: "1}" }] }, ws, false);
+    expect(split.content.map((c) => c.text).join("")).toBe("{\"a\":1}");
+  });
+
+  it("引数の最上位と、オブジェクトの引数の最上位の _workspace を取り除く (無ければ同じもの)", () => {
+    const args = { tableId: "t", definition: { id: "t", _workspace: { path: "/x" }, columns: [{ _workspace: "列の中は設計のまま" }] }, _workspace: { path: "/x" } };
+    expect(stripWorkspaceMarker(args)).toEqual({ tableId: "t", definition: { id: "t", columns: [{ _workspace: "列の中は設計のまま" }] } });
+    const plain = { tableId: "t" };
+    expect(stripWorkspaceMarker(plain)).toBe(plain);
+  });
+
+  it("返りの JSON (_workspace つき) をそのまま書く道具に渡し直しても、設計に _workspace が混ざらない", async () => {
+    const c = await connectHttp(q(wsA));
+    const t = (await listTables(c)).find((x) => x.physicalName === "a_1")!;
+    const def = JSON.parse(texts(await call(c, "designer__get_table", { tableId: t.id }))[0]) as Record<string, unknown>;
+    const r = await call(c, "designer__update_table", { tableId: t.id, definition: { ...def, _workspace: { name: "販売 (本体)", path: wsA }, description: "渡し直した" }, _workspace: { path: wsA } });
+    expect((r as Res).isError).toBeFalsy();
+    const saved = fs.readFileSync(path.join(wsA, "harmony", "tables", `${t.id}.json`), "utf-8");
+    expect(saved).toContain("渡し直した");
+    expect(saved).not.toContain("_workspace");
     await c.close();
   });
 });
