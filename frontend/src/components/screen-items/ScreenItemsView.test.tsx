@@ -1283,6 +1283,18 @@ describe("表で見る (#1768 仕様 2.4: 行を選ぶと右の詳細)", () => {
     await waitFor(() => expect(heads()).toContain("説明 (設計書用)"));
   });
 
+  it("選んでいない行の「自動の ID」「削除」に入っても (押し下げ)、行は選ばない (右の詳細が開いて列がずれ、押せなくなるのを防ぐ)", async () => {
+    const { container } = await open(true);
+    const reset = rowEl(container, 1).querySelector<HTMLButtonElement>('[data-testid="item-row-reset-id"]')!;
+    await act(async () => { reset.focus(); fireEvent.focus(reset); });
+    expect(container.querySelector('[data-testid="layout-inspector"]')).toBeNull();
+    expect(rowEl(container, 1).getAttribute("aria-selected")).toBe("false");
+    // 入力欄に入れば選ぶ
+    const label = rowEl(container, 1).querySelector<HTMLInputElement>("input[aria-label='行2の項目名']")!;
+    await act(async () => { label.focus(); fireEvent.focus(label); });
+    await waitFor(() => expect(rowEl(container, 1).getAttribute("aria-selected")).toBe("true"));
+  });
+
   it("画面に置いていない項目に札「画面に置いていない」、画面に表示しない項目に「画面に表示しない」。置いた項目には出さない", async () => {
     const { container } = await open();
     expect(container.querySelector('[data-testid="item-placement-0"]')).toBeNull();

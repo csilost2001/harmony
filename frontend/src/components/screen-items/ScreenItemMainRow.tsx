@@ -54,7 +54,12 @@ export function ScreenItemMainRow({
   return (
     <tr style={hiddenBySection(item) ? { display: "none" } : undefined} className={`${selectedIndices.has(i) ? "screen-items-row-selected" : ""} ${rowDrag.rowClass(i)}`.trim()} data-grid-row={i} data-deeplink={item.id ? `item:${item.id}` : undefined} data-issue={lintByRow.has(i) ? "" : undefined} data-placement={placement}
       aria-selected={selectedIndices.has(i)}
-      onFocus={(e) => { if ((e.target as Element).getAttribute("type") !== "checkbox") handleSelectRow(i); }}
+      onFocus={(e) => {
+        // 行の中の入力欄に入ったら、その行を選ぶ。ボタン (自動の ID・削除・マーカー) と選ぶの列は除く: ボタンを押し下げた時に選ぶと、
+        // 右の詳細が開いて「説明」の列がたたまれ、指を離す前にボタンがずれて押せない
+        const t = e.target as Element;
+        if (t.getAttribute("type") !== "checkbox" && !t.closest("button, [role=button]")) handleSelectRow(i);
+      }}
       onClick={(e) => { const t = e.target as HTMLElement; if (!t.closest("input, select, textarea, button, a, [role=button]")) handleSelectRow(i); }}
       {...rowDrag.rowProps(i)}>
       <td className="text-center">
