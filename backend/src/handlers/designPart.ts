@@ -19,7 +19,7 @@ import type { ToolHandler, ToolResult } from "../mcpHelpers.js";
 import { assertEntityIdMcp } from "../mcpHelpers.js";
 import { assertSafeName } from "../security/idValidator.js";
 import { locateEntityFile } from "../fileVersions.js";
-import { genericDefinitionsDir, harmonyFile, resolveDataRoot } from "../storageCore.js";
+import { erLayoutFile, genericDefinitionsDir, harmonyFile, resolveDataRoot } from "../storageCore.js";
 import { readVersioned, snapshotOfVersion, type VersionPick } from "../writeExpectations.js";
 import { validateDocSchema, validateEntitySchema, validateGenericDefinitionSchema } from "../projectStorageSchema.js";
 import { writeIssues } from "../mcpReplaceGuard.js";
@@ -39,6 +39,7 @@ import { handleReportTool } from "./report.js";
 import { handlePageLayoutTool } from "./pageLayout.js";
 import { handleDesignKindsTool, techStackPick } from "./designKinds.js";
 import { allStepIdsOf } from "./flowBatch.js";
+import { handleDesignOpsTool, validateErLayout } from "./designOps.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const bad = (m: string) => new McpError(ErrorCode.InvalidParams, m);
@@ -47,6 +48,8 @@ const truthy = (v: unknown): boolean => v === true || v === "true";
 
 export const PART_KINDS = [
   "screen", "table", "processFlow", "businessFlow", "report", "view", "viewDefinition", "sequence", "pageLayout", "genericDefinition", "techStack", "layoutComponent",
+  // ER 図の配置 (テーブルの位置・論理リレーション。1 つしかないので id は要らない。#1804)
+  "erLayout",
 ] as const;
 export type PartKind = (typeof PART_KINDS)[number];
 
@@ -104,6 +107,7 @@ export function specOf(kind: PartKind, definitionKind?: string): KindSpec {
     case "pageLayout": return { label: "ページレイアウト", entityIdPath: ["id"], renameEntityType: "pageLayout", validate: (d) => validateDocSchema("pageLayout", d), writeTool: "designer__update_page_layout" };
     case "genericDefinition": return { label: "汎用定義", entityIdPath: ["name"], validate: genericValidate(definitionKind ?? ""), writeTool: "designer__save_design" };
     case "techStack": return { label: "技術スタック", entityIdPath: null, validate: null, writeTool: "designer__save_tech_stack" };
+    case "erLayout": return { label: "ER 図の配置", entityIdPath: null, validate: validateErLayout, writeTool: "designer__save_er_layout" };
     case "layoutComponent": return { label: "独自部品", entityIdPath: ["id"], validate: null, extraIds: layoutNodeIdGroups, writeTool: "designer__save_layout_component" };
   }
 }
@@ -113,6 +117,7 @@ export async function targetOf(root: string, a: Record<string, unknown>): Promis
   const kind = a.kind as PartKind;
   if (!(PART_KINDS as readonly string[]).includes(kind)) throw bad(`kind は ${PART_KINDS.join(" / ")} のどれかです`);
   if (kind === "techStack") return { kind, file: harmonyFile(root), pick: techStackPick, label: "技術スタック (harmony.json の techStack)", readArgs: { kind } };
+  if (kind === "erLayout") return { kind, file: erLayoutFile(await resolveDataRoot(root)), label: "ER 図の配置 (er-layout.json)", readArgs: { kind } };
   if (kind === "genericDefinition") {
     const dk = a.definitionKind;
     if (typeof dk !== "string" || !(GENERIC_DEFINITION_KINDS as readonly string[]).includes(dk)) throw bad(`genericDefinition には definitionKind が必要です (${GENERIC_DEFINITION_KINDS.join(" / ")})`);
@@ -324,6 +329,7 @@ async function writeThrough(t: Target, spec: KindSpec, before: unknown, next: Re
     case "genericDefinition":
       return handleDesignKindsTool(spec.writeTool, { kind: "genericDefinition", definitionKind: t.definitionKind, name: t.id, design: next, ...base }, root, sessionId);
     case "techStack": return handleDesignKindsTool(spec.writeTool, { techStack: next, ...base }, root, sessionId);
+    case "erLayout": return handleDesignOpsTool(spec.writeTool, { layout: next, ...base }, root, sessionId);
     case "layoutComponent": return handleLayoutTool(spec.writeTool, { component: next, ...base }, root, sessionId);
   }
 }

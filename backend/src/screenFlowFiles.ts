@@ -345,6 +345,37 @@ export async function addEdgeToFiles(root: string, input: { source: string; targ
   });
 }
 
+/**
+ * 画面の遷移 1 本の、遷移元・遷移先・ラベル・きっかけを直す (#1804。消して足し直さなくてよい。遷移の id・フロー図の線の形はそのまま)。
+ * ブラウザの有無によらず、ファイルへ書く (画面フローの画面は、書いたあとの知らせ projectChanged で読み直す)。label: null か "" で消す
+ */
+export async function updateEdgeInFiles(
+  root: string, edgeId: string, patch: { source?: string; target?: string; label?: string | null; trigger?: string },
+): Promise<{ before: Rec; after: Rec; changed: string[]; issues: { addedSchemaErrors: Array<{ path: string; message: string }> } }> {
+  return locked(root, async () => {
+    const project = await readProjectForWrite(root);
+    const next = structuredClone(project);
+    const entities = entitiesOf(next);
+    const transitions = arrayOf(entities, "screenTransitions");
+    const edge = transitions.find((e) => e.id === edgeId);
+    if (!edge) throw new McpError(ErrorCode.InvalidParams, `遷移が見つかりません: ${edgeId} (designer__get_flow で遷移の id を確かめてください)`);
+    const screenIds = new Set(arrayOf(entities, "screens").map((x) => String(x.id)));
+    for (const [label, id] of [["source", patch.source], ["target", patch.target]] as const) {
+      if (id !== undefined && !screenIds.has(id)) throw new McpError(ErrorCode.InvalidParams, `${label} の画面が見つかりません: ${id} (designer__list_screens で確かめてください)。何も変えていません`);
+    }
+    const before = { ...edge };
+    const changed: string[] = [];
+    const set = (key: string, v: unknown) => { if (edge[key] !== v) { changed.push(key); if (v === undefined) delete edge[key]; else edge[key] = v; } };
+    if (patch.source !== undefined) set("sourceScreenId", patch.source);
+    if (patch.target !== undefined) set("targetScreenId", patch.target);
+    if (patch.label !== undefined) set("label", patch.label ? patch.label : undefined);
+    if (patch.trigger !== undefined) set("trigger", patch.trigger);
+    entities.screenTransitions = transitions;
+    if (changed.length) await commitProject(project, next, root, new Date().toISOString());
+    return { before, after: { ...edge }, changed, issues: { addedSchemaErrors: [] } };
+  });
+}
+
 /** ブラウザ無しで画面の遷移を消す */
 export async function removeEdgeFromFiles(root: string, edgeId: string): Promise<void> {
   return locked(root, async () => {

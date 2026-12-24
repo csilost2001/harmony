@@ -9,14 +9,14 @@ export type AuditDesignKind = "screen" | "table" | "processFlow" | "businessFlow
 const RULES: ReadonlyArray<[RegExp, AuditDesignKind]> = [
   [/^(add|update|remove)_table$/, "table"],
   [/^(add|update|remove)_screen$|^set_screen_layout$|^save_screen$|^rename_screen_item$|^apply_rename_mapping$/, "screen"],
-  [/^(add|update|delete)_process_flow$|^(add|update|remove|nest|move)_step$|^edit_steps$|^(add|update|remove)_action$|^update_flow_meta$|^renumber_step_ids$|^set_maturity$|^add_step_note$|^(add|remove)_catalog_entry$/, "processFlow"],
+  [/^(add|update|delete)_process_flow$|^(add|update|remove|nest|move)_step$|^edit_steps$|^(add|update|remove|move)_action$|^update_flow_meta$|^renumber_step_ids$|^set_maturity$|^add_step_note$|^(add|remove)_catalog_entry$/, "processFlow"],
   [/^(save|delete)_business_flow$/, "businessFlow"],
   [/^(save|delete)_report$/, "report"],
   [/^(add|update|remove|save)_page_layout$/, "pageLayout"],
 ];
 
-/** 設計の種類が、tool 名でなく、記録の備考 (引数の resourceType / entityType) で決まる tool。編集セッションの保存・保存前の版の書き戻し・改名・スキーマ移行・シーケンスなどの保存 / 削除・一部だけ直す (引数の kind) */
-const BY_DETAIL = /^(editSession__save|restore_version|rename_entity|migrate_schema|save_design|delete_design|patch_design)$/;
+/** 設計の種類が、tool 名でなく、記録の備考 (引数の resourceType / entityType) で決まる tool。編集セッションの保存 (前の記録を読むため)・保存前の版の書き戻し・改名・スキーマ移行・シーケンスなどの保存 / 削除・一部だけ直す・写す (引数の kind) */
+const BY_DETAIL = /^(editSession__save|restore_version|rename_entity|migrate_schema|save_design|delete_design|patch_design|copy_design)$/;
 
 /** 備考の値 (編集セッションの resourceType・設計の entityType) → 設計の種類 */
 const DETAIL_KIND: Record<string, AuditDesignKind> = {
@@ -53,6 +53,8 @@ export const AI_TOOLS_NOT_ATTRIBUTED: Readonly<Record<string, string>> = {
   workspace_remove: "ワークスペースの登録 (設計ではない)",
   save_conventions: "規約 (設計 1 件ではなく、プロジェクト全体の取り決め)", update_convention_entries: "規約 (設計 1 件ではなく、プロジェクト全体の取り決め)", save_tech_stack: "技術スタック (設計 1 件ではなく、プロジェクトの設定)",
   import_ddl: "取り込み (複数のテーブルをまとめて作る。予行は記録しない)", import_openapi: "取り込み (複数の処理フローをまとめて作る。予行は記録しない)",
-  editSession__create: "編集セッションの操作 (保存するまで、設計の原本は変わらない)", editSession__attach_as_view: "編集セッションの操作", editSession__detach: "編集セッションの操作",
-  editSession__set_role: "編集セッションの操作", editSession__transfer_edit: "編集セッションの操作", editSession__update: "編集セッションの下書きの更新 (保存 editSession__save で、はじめて原本が変わる)", editSession__discard: "編集セッションの破棄 (原本は変わらない)",
+  update_edge: "画面フローの遷移 (設計 1 件の変更ではない)",
+  save_er_layout: "ER 図の配置 (テーブルの位置・論理リレーション。設計 1 件の変更ではない)",
+  resolve_review_comments: "レビューコメント (設計の内容の変更ではない)",
+  export_design_document: "設計書の書き出し (設計は変えない)",
 };

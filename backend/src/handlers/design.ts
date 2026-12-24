@@ -410,7 +410,7 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
 
 /** 版の id の引数: 種類ごとの形を確かめる (汎用定義は「種類/名前」・1 つしかない設計は省ける・拡張は拡張の種別) */
 function versionIdArg(resourceType: string, id: unknown): string {
-  if (["convention", "tech-stack", "screen-flow"].includes(resourceType)) return typeof id === "string" && id ? id : resourceType;
+  if (["convention", "tech-stack", "screen-flow", "er-layout"].includes(resourceType)) return typeof id === "string" && id ? id : resourceType;
   if (resourceType === "generic-definition") {
     if (typeof id !== "string") throw new McpError(ErrorCode.InvalidParams, "id は「種類/名前」(例: message/stock-shortage) で指定してください");
     try { const { kind, name } = splitGenericDefinitionId(id); return `${kind}/${name}`; } catch (e) { throw new McpError(ErrorCode.InvalidParams, (e as Error).message); }
@@ -430,6 +430,7 @@ function restoreSessionOf(resourceType: string, id: string): { resourceType: Dra
     case "generic-definition": return { resourceType: "generic-definition", resourceId: id.replace("/", "__") };
     case "convention": return { resourceType: "convention", resourceId: "singleton" };
     case "screen-flow": return { resourceType: "flow", resourceId: "singleton" };
+    case "er-layout": return { resourceType: "er-layout", resourceId: "singleton" };
     case "tech-stack": case "layout-component": return null;
     default: return { resourceType: resourceType as DraftResourceType, resourceId: id };
   }
@@ -443,6 +444,7 @@ function broadcastRestored(bridge: typeof wsBridge, wsId: string | null, resourc
   if (resourceType === "generic-definition") { const [kind, name] = id.split("/"); bridge.broadcast({ wsId, event: "genericDefinitionChanged", data: { kind, name } }); }
   if (resourceType === "extension") bridge.broadcast({ wsId, event: "extensionsChanged", data: { type: id } });
   if (resourceType === "convention") bridge.broadcast({ wsId, event: "conventionsChanged", data: {} });
+  if (resourceType === "er-layout") bridge.broadcast({ wsId, event: "erLayoutChanged", data: {} });
   if (resourceType === "tech-stack" || resourceType === "screen-flow" || res.registry === "restored" || res.transitionsRestored?.length) bridge.broadcast({ wsId, event: "projectChanged", data: { reload: true } });
 }
 
