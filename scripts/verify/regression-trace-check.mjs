@@ -384,11 +384,25 @@ export function extractFailedTests(report) {
  */
 
 /**
+ * 課題が、この試験の「落ちること」を書いているか。試験の名前が出ているだけの課題 (これから直す作業の、通す試験の一覧など) は数えない
+ * (数えると、別の話の課題があるだけで、新しい失敗が「記録あり」になって通ってしまう)。
+ *   - `<spec>:<行>` がある、または
+ *   - 題に試験の名前がある、または
+ *   - 試験の名前と同じ行に、落ちる・失敗・揺れなどの言葉がある (題に言葉があれば、本文のどこに名前があってもよい)
+ */
+export function tracesFailure(text, name, line) {
+  const FAIL = /落ち|失敗|揺れ|不安定|再現|flak|fail|repro|timeout|timed ?out/i;
+  const [title = "", ...body] = text.split("\n");
+  if (line && new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:${line}(?!\\d)`).test(text)) return true;
+  return title.includes(name) || (FAIL.test(title) && text.includes(name)) || body.some((l) => l.includes(name) && FAIL.test(l));
+}
+
+/**
  * gh issue list を spec basename で検索し、title / body に
- * file path or basename を含む OPEN ISSUE を返す。
+ * この試験の落ちることを書いた OPEN ISSUE を返す (判定は tracesFailure。名前が出ているだけでは数えない)。
  *
  * GitHub search はトークン化 (`/` で分割等) されるため、search で取得後
- * client side で `text.includes(name)` の precise filter を必ずかける。
+ * client side で本文を見て必ず絞る。
  * comment 内まで照合したい場合は別途 `gh issue view --comments` を呼ぶ必要があるが、
  * 現状の規約 (docs/conventions/completion-gate.md §2) では title/body のみを trace 対象とする。
  *
@@ -418,8 +432,7 @@ export function findTracingIssues(specFile, line, runGh) {
   const matches = [];
   for (const issue of issues) {
     const text = `${issue.title || ""}\n${issue.body || ""}`;
-    // file or basename を必ず含む (title/body precise filter)
-    if (text.includes(specFile) || text.includes(name)) {
+    if (tracesFailure(text, name, line)) {
       matches.push({ number: issue.number, title: issue.title || "", url: issue.url });
     }
   }

@@ -391,7 +391,22 @@ export function useEditSession(opts: UseEditSessionOptions): UseEditSessionResul
       setPayload(null);
     });
 
+    // 見ている人: つないだとき (attachAsView) に受け取った内容から、ここで聞き始めるまでの間に届いた変更は、誰も受けていない。
+    // 聞き始めたあとにもう一度いまの内容を取り、新しければ入れる (しないと、相手が次に何か打つまで古い内容が出たままになる)
+    let alive = true;
+    if (myRoleRef.current === "View") {
+      void (async () => {
+        try {
+          const now = await mcpBridge.request("editSession.fetchPayload", { editSessionId: targetEditSessionId }) as { payload: unknown; sequence: number } | null;
+          if (!alive || typeof now?.sequence !== "number" || now.sequence <= lastSeqRef.current) return;
+          lastSeqRef.current = now.sequence;
+          setPayload(now.payload);
+        } catch { /* 終わったセッションなど。次の知らせで追いつく */ }
+      })();
+    }
+
     return () => {
+      alive = false;
       unsubUpdate();
       unsubRoleChanged();
       unsubAttached();
