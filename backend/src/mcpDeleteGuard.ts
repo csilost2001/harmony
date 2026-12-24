@@ -252,10 +252,12 @@ async function registryHas(root: string, key: string, id: string): Promise<boole
 }
 
 /** 文字の値として、その値を持つ所を探す (拡張の参照。拡張のファイル自身・隠しフォルダは見ない) */
-async function scanTextReferences(root: string, values: string[]): Promise<DeleteReferrer[]> {
+async function scanTextReferences(root: string, values: string[], opts: { contains?: boolean; skipFile?: string } = {}): Promise<DeleteReferrer[]> {
   const dataRoot = await resolveDataRoot(root);
   const extDir = extensionsDir(dataRoot);
   const wanted = new Set(values);
+  // contains: 値の中に名前が含まれる所も (文の中・式の中の名前)。既定は値がちょうど同じ所だけ
+  const hit = (v: string): boolean => wanted.has(v) || (!!opts.contains && values.some((w) => v.includes(w)));
   const out: DeleteReferrer[] = [];
   let files = 0;
   const walk = async (dir: string): Promise<void> => {
@@ -264,7 +266,8 @@ async function scanTextReferences(root: string, values: string[]): Promise<Delet
     for (const e of ents) {
       if (e.name.startsWith(".") || files > 5000) continue;
       const p = path.join(dir, e.name);
-      if (e.isDirectory()) { if (p !== extDir) await walk(p); continue; }
+      if (e.isDirectory()) { if (p !== extDir || opts.contains) await walk(p); continue; }
+      if (opts.skipFile && path.resolve(p) === path.resolve(opts.skipFile)) continue;
       if (!e.name.endsWith(".json")) continue;
       files++;
       let doc: unknown;
@@ -272,7 +275,7 @@ async function scanTextReferences(root: string, values: string[]): Promise<Delet
       const where: string[] = [];
       let count = 0;
       const visit = (v: unknown, ptr: string): void => {
-        if (typeof v === "string") { if (wanted.has(v)) { count++; if (where.length < 5) where.push(ptr || "/"); } return; }
+        if (typeof v === "string") { if (hit(v)) { count++; if (where.length < 5) where.push(ptr || "/"); } return; }
         if (Array.isArray(v)) { v.forEach((x, i) => visit(x, `${ptr}/${i}`)); return; }
         if (isRec(v)) for (const [k, x] of Object.entries(v)) visit(x, `${ptr}/${k.replace(/~/g, "~0").replace(/\//g, "~1")}`);
       };
@@ -325,6 +328,18 @@ export async function findDeleteReferences(target: DeleteTarget, root: string): 
     }
     case "text": return scanTextReferences(root, r.values);
   }
+}
+
+/**
+ * 参照元を確かめきれない種類 (referencesNote) で、名前をそのまま文字で探した結果 (当たったファイルと場所を 5 件まで)。
+ * AI が、もう 1 つの道具 (search_design) を呼ばずに気づけるように。参照とは限らない (同じ文字の別の物も当たる)
+ */
+async function nameMatchesOf(target: DeleteTarget, root: string): Promise<{ hits: Array<{ file: string; where: string }>; total: number; note: string }> {
+  const name = target.id.includes("/") ? target.id.slice(target.id.indexOf("/") + 1) : target.id;
+  const found = await scanTextReferences(root, [name], { contains: true, skipFile: target.files[0] });
+  const all = found.flatMap((r) => r.where.map((w) => { const [file, ptr] = w.split("#"); return { file, where: ptr ?? "/" }; }));
+  const total = found.reduce((n, r) => n + r.count, 0);
+  return { hits: all.slice(0, 5), total, note: total ? "名前をそのまま文字で探した結果 (参照とは限らない)。消す前に、当たった所を確かめる" : "名前をそのまま文字で探して、当たる所はありませんでした" };
 }
 
 /** 画面を消すと一緒に消えるもの (removeScreenFromFiles・画面フローの削除と同じ範囲) */
@@ -397,7 +412,7 @@ export async function guardDelete(name: string, a: Rec, root: string): Promise<D
   const summary = {
     target: { label: target.label, resourceType: target.resourceType, id: target.id },
     references, referenceCount: references.length,
-    ...(target.referencesNote ? { referencesNote: target.referencesNote } : {}),
+    ...(target.referencesNote ? { referencesNote: target.referencesNote, nameMatches: await nameMatchesOf(target, root) } : {}),
     remainingReferences,
     ...(together ? { deletedTogether: together } : {}),
     editing,

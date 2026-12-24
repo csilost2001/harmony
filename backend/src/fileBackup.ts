@@ -134,7 +134,8 @@ export async function readRemovedContext(wsRoot: string, relPath: string, versio
  * 消す直前に呼ぶ (#1798)。いまの内容を版に残し、消したときの控え (一覧の登録の位置など) を添える。
  * ファイルが無い・版の対象外 (ワークスペースの外・隠しフォルダ・.json 以外) なら null。
  * 残せなかったら BackupBeforeRemoveError を投げる (呼ぶ側は消さない)。上書きの版と違い、大きさの上限は無い (消すと戻せないため)。
- * 直前の版と同じ内容なら、版を増やさずにその版を返す (控えは、まだ無いときだけ書く。先に呼んだ控えのほうが、一覧から外す前で詳しい)
+ * 直前の版と同じ内容なら、版を増やさずにその版を返す。控えは、まだ無いとき・いま一覧に登録があるときに書き直す
+ * (一覧からもう外れているときは、先に呼んだ控えのほうが、一覧から外す前で詳しいので、そのまま使う)
  */
 export async function backupBeforeRemove(filePath: string): Promise<RemovedVersion | null> {
   const wsRoot = await findWorkspaceRoot(filePath);
@@ -167,11 +168,14 @@ export async function backupBeforeRemove(filePath: string): Promise<RemovedVersi
     }
     const ctxPath = contextFile(dir, id);
     const hasCtx = await fs.access(ctxPath).then(() => true, () => false);
-    if (!hasCtx) {
-      let extra: Record<string, unknown> | null = null;
-      try { extra = removeContextProvider ? await removeContextProvider(wsRoot, rel) : null; } catch (e) {
-        logWarn("backup", "backup.removeContextFailed", { file: path.basename(filePath), error: e instanceof Error ? e.message : String(e) });
-      }
+    let extra: Record<string, unknown> | null = null;
+    try { extra = removeContextProvider ? await removeContextProvider(wsRoot, rel) : null; } catch (e) {
+      logWarn("backup", "backup.removeContextFailed", { file: path.basename(filePath), error: e instanceof Error ? e.message : String(e) });
+    }
+    // 控えを書く: まだ無いとき、または、いま一覧に登録がある (いまの登録・並び・遷移のほうが新しい) とき。
+    // 一覧からもう外れている (消す道具が先に一覧を書き直した・同じ消しの 2 度目の呼び出し) ときだけ、前の控えをそのまま使う。
+    // 同じ中身のファイルを、消す → 戻す → 遷移や並びだけ変える → もう一度消す、でも、あとの遷移・並びが残る (#1798)
+    if (!hasCtx || (extra && "registry" in extra)) {
       await fs.writeFile(ctxPath, JSON.stringify({ removedAt: new Date().toISOString(), ...(extra ?? {}) }, null, 2), "utf-8");
     }
     await pruneVersions(dir);

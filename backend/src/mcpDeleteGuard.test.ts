@@ -719,3 +719,63 @@ describe("force で消すとき: 一緒に消えるものと、消えずに残�
     expect(broken.where.some((w: string) => w.includes("referencedTableId"))).toBe(true);
   });
 });
+
+describe("参照元を確かめきれない汎用定義の種類", () => {
+  it("予行に referencesNote と、名前をそのまま文字で探した結果 (ファイルと場所、5 件まで) が付く", async () => {
+    const name = uniq("dg-msg");
+    await ok("designer__save_design", { kind: "genericDefinition", definitionKind: "message", name, design: { description: "名前で使う文" } });
+    for (let i = 0; i < 6; i++) await processFlowWithStep({ kind: "other", description: `失敗のときは ${name} を出す (${i})` });
+    const preview = await ok("designer__delete_design", { kind: "genericDefinition", definitionKind: "message", name });
+    expect(preview.referencesNote).toMatch(/確かめきれません/);
+    expect(preview.nameMatches.total).toBe(6);
+    expect(preview.nameMatches.hits).toHaveLength(5);
+    for (const h of preview.nameMatches.hits) {
+      expect(h.file).toMatch(/^process-flows\//);
+      expect(h.where).toMatch(/\/description$/);
+    }
+    expect(preview.nameMatches.hits.some((h: J) => h.file.includes("generic-definitions"))).toBe(false); // 定義そのものは数えない
+    // 参照がたどれる種類には付かない
+    const traced = uniq("dg-traced");
+    await ok("designer__save_design", { kind: "genericDefinition", definitionKind: "component-definition", name: traced, design: { description: "x" } });
+    const p2 = await ok("designer__delete_design", { kind: "genericDefinition", definitionKind: "component-definition", name: traced });
+    expect(p2.referencesNote).toBeUndefined();
+    expect(p2.nameMatches).toBeUndefined();
+  });
+});
+
+describe("中身が同じファイルを 2 度消す (消す → 戻す → 遷移や並びだけ変える → もう一度消す)", () => {
+  it("2 度目に消したときの遷移と並びが戻る (前の控えを使い回さない)", async () => {
+    const ids: string[] = [];
+    for (const name of ["2 度消す画面", "先 1", "先 2"]) {
+      const before = new Set((await registry("screens")).map((e) => e.id));
+      await ok("designer__add_screen", { name });
+      ids.push((await registry("screens")).map((e) => e.id as string).find((x) => !before.has(x))!);
+    }
+    const [target, a, b] = ids;
+    await ok("designer__add_edge", { source: target, target: a, label: "1 本目" });
+    const content = await fs.readFile(path.join(DATA, "screens", `${target}.json`), "utf-8");
+    const first = await ok("designer__remove_screen", { screenId: target, apply: true, force: true });
+    await ok("designer__restore_version", first.restore.args);
+    // 戻したファイルを、消す前と同じ中身にする (戻すと更新日時が変わるので、同じ中身の道を作る)
+    await fs.writeFile(path.join(DATA, "screens", `${target}.json`), content);
+    // 遷移と並びだけを変える
+    await ok("designer__add_edge", { source: target, target: b, label: "2 本目" });
+    const proj = (await readProject(WS)) as J;
+    const list = proj.entities.screens as J[];
+    const at = list.findIndex((e) => e.id === target);
+    const [entry] = list.splice(at, 1);
+    list.unshift(entry);
+    list.forEach((e, i) => { e.no = i + 1; });
+    await writeProject(proj, WS);
+    const orderBefore = (await registry("screens")).map((e) => e.id);
+    const edgesBefore = ((await readProject(WS)) as J).entities.screenTransitions.filter((t: J) => t.sourceScreenId === target).map((t: J) => t.targetScreenId).sort();
+    expect(edgesBefore).toEqual([a, b].sort());
+
+    const second = await ok("designer__remove_screen", { screenId: target, apply: true, force: true });
+    expect(second.restore.args.versionId).toBe(first.restore.args.versionId); // 中身が同じなので、同じ版を使う
+    const back = await ok("designer__restore_version", second.restore.args);
+    expect(back.transitionsRestored).toHaveLength(2);
+    expect(((await readProject(WS)) as J).entities.screenTransitions.filter((t: J) => t.sourceScreenId === target).map((t: J) => t.targetScreenId).sort()).toEqual([a, b].sort());
+    expect((await registry("screens")).map((e) => e.id)).toEqual(orderBefore); // 2 度目のときの並び (先頭)
+  });
+});
