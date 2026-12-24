@@ -32,6 +32,9 @@ export const SCREEN_EDITOR_ORIGIN = "screen";
 export const LEGACY_LAYOUT_DRAFT_KIND = "screen-layout";
 export const LEGACY_ITEMS_DRAFT_KIND = "screen-items";
 
+/** 新しい画面の保存していない変更があるときに、前の版の続きを続けられない理由 */
+export const NEW_DRAFT_EXISTS_REASON = "この画面には、新しい画面で打った保存していない変更 (前回の編集の続き) があります。そちらを続けて保存するか、捨ててから、前の版の続きを続けられます (どちらも消さずに残しています)";
+
 const kindOfPage = (page: "layout" | "items"): string => (page === "layout" ? LEGACY_LAYOUT_DRAFT_KIND : LEGACY_ITEMS_DRAFT_KIND);
 
 type SessionRow = LeftoverSession & { id: string; lastActivityAt?: string };
@@ -120,6 +123,11 @@ export interface UseLegacyScreenDraftsResult {
   discard: (c: LegacyCandidate) => Promise<void>;
   /** 新しい画面で保存が済んだ (引き継ぎ済みの古い下書きを片づける) */
   onSaved: () => Promise<void>;
+  /**
+   * 引き継いだ編集を、保存せずに捨てた (編集を終える・新しい形の続きを捨てる)。引き継ぎ済みの印を外し、前の版の下書きを
+   * 候補に戻す (前の版の下書きは消していないので、もう一度続けるか捨てるかを選べる)
+   */
+  onDiscarded: () => void;
   /** 数え直す */
   refresh: () => void;
 }
@@ -192,6 +200,13 @@ export function useLegacyScreenDrafts(opts: UseLegacyScreenDraftsOptions): UseLe
     setBaseWarning(null);
     if (c.payload == null) {
       showToast("この続きは中身を読めないため、続けられません (捨てずに残しています)", "error");
+      return;
+    }
+    // 新しい画面の保存していない変更 (新しい形の下書き) があれば、上書きしない (黙って消さない。仕様 4.4)。
+    // ふつうは [続ける] を押せない (ScreenEditor の continueDisabledReason) が、押せた道があっても、ここで止める
+    const newDraft = loadTabDraft<unknown>(SCREEN_EDITOR_DRAFT_KIND, screenId, me);
+    if (newDraft != null && legacyContentHash(newDraft) !== legacyContentHash(c.payload)) {
+      showToast(NEW_DRAFT_EXISTS_REASON, "error");
       return;
     }
     // 1) 中身を新しい 1 つの編集の下書きに写す (編集を始めると読み込む。保存するまで原本は変わらない)。古い下書きは消さない
@@ -267,6 +282,12 @@ export function useLegacyScreenDrafts(opts: UseLegacyScreenDraftsOptions): UseLe
     clearAdopted(screenId);
   }, [screenId]);
 
+  const onDiscarded = useCallback(() => {
+    if (adoptedLegacyHashes(screenId).size === 0) return;
+    clearAdopted(screenId);
+    setTick((n) => n + 1);
+  }, [screenId]);
+
   return {
     candidates,
     choosing,
@@ -281,6 +302,7 @@ export function useLegacyScreenDrafts(opts: UseLegacyScreenDraftsOptions): UseLe
     continueWith,
     discard,
     onSaved,
+    onDiscarded,
     refresh,
   };
 }

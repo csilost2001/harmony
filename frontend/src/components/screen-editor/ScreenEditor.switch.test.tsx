@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, waitFor, fireEvent, act, cleanup } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 vi.mock("../../mcp/mcpBridge", () => ({
   mcpBridge: {
@@ -74,6 +74,8 @@ function original(): Doc {
 }
 
 let calls: Array<{ method: string; params: unknown }>;
+/** 項目 ID の参照の確かめの答え (遅らせる時間と、参照の数) */
+let refsReply: { delayMs: number; totalRefs: number } = { delayMs: 0, totalRefs: 0 };
 function setBridge() {
   const handlers: Record<string, (p: unknown) => unknown> = {
     "editSession.list": () => ({ sessions: [] }),
@@ -81,7 +83,9 @@ function setBridge() {
     "editSession.save": () => ({ ok: true }),
     "editSession.update": () => ({ sequence: 1 }),
     "editSession.rebase": () => ({ ok: true }),
-    checkScreenItemRefs: () => ({ affectedProcessFlows: [], totalRefs: 0 }),
+    checkScreenItemRefs: () => new Promise((r) => setTimeout(() => r(refsReply.totalRefs
+      ? { affectedProcessFlows: [{ id: "flow-1", name: "検索の処理", refCount: refsReply.totalRefs }], totalRefs: refsReply.totalRefs }
+      : { affectedProcessFlows: [], totalRefs: 0 }), refsReply.delayMs)),
   };
   vi.mocked(mcpBridge.request).mockImplementation((async (method: string, params?: unknown) => {
     calls.push({ method, params });
@@ -90,11 +94,14 @@ function setBridge() {
   }) as never);
 }
 
-/** タブの表示 (デザイン / 表で見る) に合わせて描く (AppShell と同じ) */
+/** タブの表示 (デザイン / 表で見る) に合わせて描く (AppShell と同じ)。active は、アプリのタブが見えているか */
+let setActiveForTest: (v: boolean) => void = () => undefined;
 function Harness() {
   const tabs = useSyncExternalStore(subscribe, getTabs);
   const view = tabs.find((t) => t.id === "design:test-screen-id")?.view ?? "design";
-  return <ScreenEditor screenId="test-screen-id" view={view} />;
+  const [active, setActive] = useState(true);
+  useEffect(() => { setActiveForTest = setActive; }, []);
+  return <ScreenEditor screenId="test-screen-id" view={view} isActive={active} />;
 }
 
 function renderEditor() {
@@ -126,6 +133,7 @@ async function switchTo(c: HTMLElement, view: "design" | "items") {
 
 beforeEach(() => {
   calls = [];
+  refsReply = { delayMs: 0, totalRefs: 0 };
   localStorage.clear();
   sessionStorage.clear();
   _resetForTests();
@@ -170,6 +178,64 @@ describe("表示の切り替えで、打ちかけの欄を確定させる (X-13�
     expect((q(container, "stub-undo") as HTMLButtonElement).disabled).toBe(true);
     await switchTo(container, "items");
     expect(container.querySelector('[data-testid="edit-mode-save"]')?.hasAttribute("disabled") ?? true).toBe(true);
+  });
+});
+
+describe("項目 ID の参照の確かめの答えが遅いとき (切り替え・アプリのタブが見えなくなる)", () => {
+  it("参照あり: 答えの前に「デザイン」を押しても切り替えず、表で見るに留まって改名の確認を出す (部品と処理フローの参照を置き去りにしない)", async () => {
+    refsReply = { delayMs: 300, totalRefs: 2 };
+    const { container } = renderEditor();
+    await startEditing(container);
+    await typeWithoutLeaving(idInput(container, 0), "custId");
+    await act(async () => { fireEvent.click(q(container, "screen-view-design")!); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    expect(q(container, "designer-stub")).toBeNull();
+    expect(container.querySelector(".screen-items-table")).not.toBeNull();
+    expect(q(container, "pending-rename-cancel")).not.toBeNull();
+    expect(getTabs()[0].view).toBe("items");
+    // やめる: ID は元に戻る。そのあとなら切り替えられ、部品の参照も元のまま
+    await act(async () => { fireEvent.click(q(container, "pending-rename-cancel")!); });
+    await switchTo(container, "design");
+    await waitFor(() => expect(q(container, "designer-stub")).not.toBeNull());
+    expect(q(container, "stub-ids")!.textContent).toBe("customerId,search");
+    expect(q(container, "stub-ref")!.textContent).toBe("customerId");
+  });
+
+  it("参照なし: 答えの前に「デザイン」を押しても、答えを待ち、付け替えが済んでから切り替える", async () => {
+    refsReply = { delayMs: 300, totalRefs: 0 };
+    const { container } = renderEditor();
+    await startEditing(container);
+    await typeWithoutLeaving(idInput(container, 0), "custId");
+    await act(async () => { fireEvent.click(q(container, "screen-view-design")!); });
+    await waitFor(() => expect(q(container, "designer-stub")).not.toBeNull(), { timeout: 3000 });
+    expect(q(container, "stub-ids")!.textContent).toBe("custId,search");
+    expect(q(container, "stub-ref")!.textContent).toBe("custId");
+  });
+
+  it("参照あり: 答えの前にアプリのタブが見えなくなっても、表で見るを外さずに残し、確認の窓を出したままにする", async () => {
+    refsReply = { delayMs: 300, totalRefs: 2 };
+    const { container } = renderEditor();
+    await startEditing(container);
+    await typeWithoutLeaving(idInput(container, 0), "custId");
+    await act(async () => { setActiveForTest(false); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    expect(container.querySelector(".screen-items-table")).not.toBeNull();
+    expect(q(container, "pending-rename-cancel")).not.toBeNull();
+    await act(async () => { setActiveForTest(true); });
+    expect(q(container, "pending-rename-cancel")).not.toBeNull();
+  });
+
+  it("参照なし: 答えの前にアプリのタブが見えなくなっても、付け替えが済んでから表で見るを外す", async () => {
+    refsReply = { delayMs: 300, totalRefs: 0 };
+    const { container } = renderEditor();
+    await startEditing(container);
+    await typeWithoutLeaving(idInput(container, 0), "custId");
+    await act(async () => { setActiveForTest(false); });
+    await waitFor(() => expect(container.querySelector(".screen-items-table")).toBeNull(), { timeout: 3000 });
+    await act(async () => { setActiveForTest(true); });
+    await switchTo(container, "design");
+    await waitFor(() => expect(q(container, "designer-stub")).not.toBeNull());
+    expect(q(container, "stub-ref")!.textContent).toBe("custId");
   });
 });
 

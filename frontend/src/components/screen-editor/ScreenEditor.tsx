@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useScreenEditorHost, type ScreenEditorHost } from "./useScreenEditorHost";
+import { urlIsForScreen, useScreenEditorHost, type ScreenEditorHost } from "./useScreenEditorHost";
 import { ScreenLayoutDesigner } from "../screen-layout/ScreenLayoutDesigner";
 import { ScreenItemsView } from "../screen-items/ScreenItemsView";
 import { ServerChangeBanner } from "../common/ServerChangeBanner";
@@ -16,12 +16,14 @@ import { DiscardConfirmDialog, ForceReleaseConfirmDialog, ForcedOutChoiceDialog,
 import { SaveConflictDialog } from "../editing/SaveConflictDialog";
 import { EditSessionDropdown } from "../editing/EditSessionDropdown";
 import { EditModeToolbar } from "../editing/EditModeToolbar";
+import { NEW_DRAFT_EXISTS_REASON } from "./useLegacyScreenDrafts";
 import { LegacyBaseChangedDialog, LegacyChooserDialog, LegacyContentDialog, LegacyDraftsBanner } from "./LegacyDrafts";
-import { runReporting } from "../../utils/failureToast";
+import { reportFailure, runReporting } from "../../utils/failureToast";
 import { useSaveShortcut } from "../../hooks/useSaveShortcut";
 import { setTabView, type ScreenEditorView } from "../../store/tabStore";
 import type { ScreenItem } from "../../types/v3";
-import { commitActiveField, swapViewPath } from "./screenEditorView";
+import { swapViewPath } from "./screenEditorView";
+import { showToast } from "../../utils/toast";
 import "../../styles/screenEditor.css";
 
 export type { ScreenEditorView };
@@ -40,27 +42,30 @@ export function ScreenEditor({ screenId, screenName, isActive = true, view = "de
   // 表で見るで選んだ項目 ⇔ デザインで選んだ部品の項目 (切り替えても選びを保つ。仕様 2.1)
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
 
+  // 描いている表示。開いている表示 (view。URL とタブで決まる) から 1 つ遅らせて持つ: 切り替え (ボタン・戻る / 進む・Ctrl+K で同じ画面の
+  // ほかの表示を開く) のときは、打ちかけの欄を確定させ、欄を離れたときの処理 (項目 ID の改名の参照の確かめ) が済んで描き終わってから
+  // 描き替える。先に外すと、改名の確認の窓が外れた表示に向かい、部品と処理フローの参照を古い ID のまま置き去りにする (X-10)
+  const [renderedView, setRenderedView] = useState<ScreenEditorView>(view);
   const switchView = useCallback((to: ScreenEditorView) => {
     if (to === view) return;
-    commitActiveField();
-    // 欄を離れたときの確定 (React の状態の更新) が済んでから描き替える
-    setTimeout(() => {
-      setTabView(screenId, to);
-      const { pathname, search, hash } = window.location;
-      if (/\/screen\/(?:design|items)\//.test(pathname)) navigate(swapViewPath(pathname, search, hash, to), { replace: true });
-    }, 0);
+    setTabView(screenId, to);
+    const { pathname, search, hash } = window.location;
+    if (/\/screen\/(?:design|items)\//.test(pathname)) navigate(swapViewPath(pathname, search, hash, to), { replace: true });
   }, [view, screenId, navigate]);
 
   useSaveShortcut(() => { runReporting(host.save, "画面の保存"); }, isActive && host.editable);
 
-  const viewSwitch = <ScreenViewSwitch view={view} onSwitch={switchView} />;
+  const viewSwitch = <ScreenViewSwitch view={renderedView} onSwitch={switchView} />;
   const editMode = <ScreenEditorEditMode host={host} />;
 
   const itemLabel = useMemo(() => {
     const items = (host.baseline?.items ?? []) as ScreenItem[];
     return (id: string) => items.find((i) => i.id === id)?.label || id;
   }, [host.baseline]);
-  const continueDisabledReason = host.mode.kind === "readonly" ? null : "今の編集を保存して「編集を終える」を押してから続けられます";
+  // 前の版の続きの [続ける] を押せない理由: 編集中 / 新しい画面の「前回の編集の続き」(保存していない変更) がある (上書きして消さない。仕様 4.4)
+  const continueDisabledReason = host.mode.kind !== "readonly"
+    ? "今の編集を保存して「編集を終える」を押してから続けられます"
+    : host.resume.leftover && !host.resume.leftover.heldOnly ? NEW_DRAFT_EXISTS_REASON : null;
   const legacy = host.legacy;
   const viewing = legacy.viewing;
   const copyItem = useCallback((itemId: string) => {
@@ -75,21 +80,39 @@ export function ScreenEditor({ screenId, screenName, isActive = true, view = "de
   }, [viewing, host]);
 
   // 表で見るは、見えているタブでだけ描く (いつも開いておく画面のタブの中で、表が 2 つ以上にならないように。前の版の項目定義と同じ)。
-  // 見えなくなる (別のアプリのタブへ移る・戻るボタン) ときは、外す前に、この画面の中の打ちかけの欄を確定させる。
+  // 見えなくなる (別のアプリのタブへ移る・戻るボタン) ときも、切り替えと同じく、欄を離れたときの処理が済んでから外す。
+  // 改名の確認に答えていない (止める理由がある) あいだは外さずに残し、戻ったときに窓が見える。
   // 文書・元に戻すの履歴・セッションは host が持つので、外しても残る
   const rootRef = useRef<HTMLDivElement>(null);
   const [itemsMounted, setItemsMounted] = useState(isActive);
   if (isActive && !itemsMounted) setItemsMounted(true);
+  const { settleCommits } = host;
   useEffect(() => {
-    if (isActive || !itemsMounted) return;
-    const el = document.activeElement as HTMLElement | null;
-    if (el && rootRef.current?.contains(el)) commitActiveField();
-    const t = setTimeout(() => setItemsMounted(false), 0);
-    return () => clearTimeout(t);
-  }, [isActive, itemsMounted]);
+    const needSwap = view !== renderedView;
+    const needHide = !isActive && itemsMounted && renderedView === "items";
+    if (!needSwap && !needHide) return;
+    let alive = true;
+    (async () => {
+      const blocked = await settleCommits(rootRef.current);
+      if (!alive) return;
+      if (blocked) {
+        if (needSwap) {
+          // 切り替えずに、今の表示に留める (タブの表示と URL も戻す) 。見えているときは理由を知らせる
+          setTabView(screenId, renderedView);
+          const { pathname, search, hash } = window.location;
+          if (urlIsForScreen(pathname, screenId)) navigate(swapViewPath(pathname, search, hash, renderedView), { replace: true });
+          if (isActive) showToast(blocked, "info");
+        }
+        return;
+      }
+      if (needSwap) setRenderedView(view);
+      if (!isActive) setItemsMounted(false);
+    })().catch((err) => reportFailure(err, "画面の表示の切り替え"));
+    return () => { alive = false; };
+  }, [view, renderedView, isActive, itemsMounted, settleCommits, screenId, navigate]);
 
   return (
-    <div className="screen-editor" data-testid="screen-editor" data-view={view} ref={rootRef}>
+    <div className="screen-editor" data-testid="screen-editor" data-view={renderedView} ref={rootRef}>
       {/* 窓と帯は、見えているタブでだけ出す (見えないタブの知らせを重ねない。中身は host が覚えていて、戻ると出る) */}
       {isActive && (
         <>
@@ -105,7 +128,7 @@ export function ScreenEditor({ screenId, screenName, isActive = true, view = "de
         )}
         </>
       )}
-      {view === "items" ? (itemsMounted &&
+      {renderedView === "items" ? (itemsMounted &&
         <ScreenItemsView host={host} screenId={screenId} isActive={isActive} viewSwitch={viewSwitch} editMode={editMode}
           selectedItemId={selectedItemId} onSelectItem={setSelectedItemId} />
       ) : (

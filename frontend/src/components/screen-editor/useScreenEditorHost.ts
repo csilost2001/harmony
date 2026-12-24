@@ -9,7 +9,7 @@
  * 前回の編集の続き (新しい形)・前の版の続きの引き継ぎ (4.4)・`?session=` の行き先 (2.7.1)・作成の窓から来たときの編集の開始・
  * 接続が戻ったときの下書きの送り直し・タブの変更ありの印。
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import { useResourceEditor } from "../../hooks/useResourceEditor";
@@ -175,6 +175,28 @@ export function useScreenEditorHost({ screenId, isActive }: UseScreenEditorHostO
   const saveBlockRef = useRef<string | null>(null);
   const blockSave = useCallback((reason: string | null) => { saveBlockRef.current = reason; }, []);
 
+  /**
+   * 欄から出たときの処理を、すべて済ませる (保存・表示の切り替え・表示を外す前に呼ぶ): 打ちかけの欄を確定させ (within の中に
+   * フォーカスがあるときだけ。省略時はどこでも)、待つ処理 (項目 ID の改名の参照の確かめ) が済み、その更新が描き終わるまで待つ。
+   * 済んだあと、止める理由 (改名の確認に答えていない など) があれば、その理由を返す (無ければ null)
+   */
+  const settleCommits = useCallback(async (within?: HTMLElement | null): Promise<string | null> => {
+    const el = document.activeElement as HTMLElement | null;
+    const blurred = !within || (el != null && within.contains(el)) ? commitActiveField() : false;
+    if (blurred) await waitForCommit();
+    if (pendingCommits.current.size > 0) {
+      while (pendingCommits.current.size > 0) await Promise.allSettled([...pendingCommits.current]);
+      await waitForCommit();
+    }
+    return saveBlockRef.current;
+  }, [waitForCommit]);
+  /** 止める理由 (改名の確認に答えていない など)。無ければ null */
+  const blockReason = useCallback((): string | null => saveBlockRef.current, []);
+  /** 待つ処理が残っているか */
+  const hasPendingCommits = useCallback((): boolean => pendingCommits.current.size > 0, []);
+
+  /** 引き継いだ編集を保存せずに捨てたときの後始末 (前の版の下書きを候補に戻す。下の legacy が入れる) */
+  const onDiscardedRef = useRef<() => void>(() => undefined);
   /** 新しい画面で保存が済んだときの後始末 (引き継ぎ済みの前の版の下書きを片づける。下の legacy が入れる) */
   const onSavedRef = useRef<() => Promise<void>>(async () => undefined);
   /** 保存。応答までの間に打った変更は、保存済みと扱わない (#1764)。書けなかったら下書きと変更ありの印を残す (#1775) */
@@ -182,12 +204,8 @@ export function useScreenEditorHost({ screenId, isActive }: UseScreenEditorHostO
     if (!editable || isSaving) return;
     // 打ちかけの欄を確定させる (欄を離れたのと同じ。仕様 4.3)。確定の更新が描き終わるのを待ってから、保存する中身を覚える
     // (欄から出したとき・待つ処理があるときだけ待つ。打ちかけの欄が無ければ、すぐに保存する)
-    if (commitActiveField()) await waitForCommit();
-    if (pendingCommits.current.size > 0) {
-      while (pendingCommits.current.size > 0) await Promise.allSettled([...pendingCommits.current]);
-      await waitForCommit();
-    }
-    if (saveBlockRef.current) { showToast(saveBlockRef.current, "info"); return; }
+    const blocked = await settleCommits();
+    if (blocked) { showToast(blocked, "info"); return; }
     if (draftTimer.current) { clearTimeout(draftTimer.current); draftTimer.current = null; }
     beginSave();
     if (editSession?.id && docRef.current) await sendDraftUpdate(editSession.id, docRef.current);
@@ -195,7 +213,7 @@ export function useScreenEditorHost({ screenId, isActive }: UseScreenEditorHostO
     if (conflicted || failed) return;
     await postSave();
     await onSavedRef.current().catch((e) => console.warn("[useScreenEditorHost] 前の版の下書きの片づけに失敗 (中身は保存済み)", e));
-  }, [editable, isSaving, editSession, actions, postSave, beginSave, waitForCommit]);
+  }, [editable, isSaving, editSession, actions, postSave, beginSave, settleCommits]);
 
   const [showDiscard, setShowDiscard] = useState(false);
   const [showForceRelease, setShowForceRelease] = useState(false);
@@ -205,6 +223,8 @@ export function useScreenEditorHost({ screenId, isActive }: UseScreenEditorHostO
     // 遅らせている下書きの送りは止めない (破棄の後に走れば、破棄したセッションへは送らずに終える。utils/draftUpdate.ts #1701)
     await actions.discard();
     await reload();
+    // 前の版の続きを引き継いだ編集を、保存せずに捨てたなら、引き継ぎ済みの印を外し、前の版の下書きを候補に戻す (仕様 4.4)
+    onDiscardedRef.current();
   }, [actions, reload]);
   const requestEndEditing = useCallback(() => {
     void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: endEditing, confirm: () => setShowDiscard(true) });
@@ -253,6 +273,13 @@ export function useScreenEditorHost({ screenId, isActive }: UseScreenEditorHostO
   });
 
   useEffect(() => { onSavedRef.current = legacy.onSaved; }, [legacy.onSaved]);
+  useEffect(() => { onDiscardedRef.current = legacy.onDiscarded; }, [legacy.onDiscarded]);
+  // 新しい形の「前回の編集の続き」を捨てたときも、前の版の下書きを候補に戻す
+  const legacyOnDiscarded = legacy.onDiscarded;
+  const resumeWithLegacy = useMemo(() => ({
+    ...resume,
+    onDiscard: async () => { await resume.onDiscard(); legacyOnDiscarded(); },
+  }), [resume, legacyOnDiscarded]);
 
   return {
     screenId,
@@ -264,13 +291,13 @@ export function useScreenEditorHost({ screenId, isActive }: UseScreenEditorHostO
     doc, baseline, docRef, editable,
     isDirty, isSaving, serverChanged: editor.serverChanged,
     update, updateSilent, commit: editor.commit,
-    updateWithDraft, updateSilentWithDraft, syncDraft, cancelDraftSync, trackCommit, blockSave,
+    updateWithDraft, updateSilentWithDraft, syncDraft, cancelDraftSync, trackCommit, blockSave, settleCommits, blockReason, hasPendingCommits,
     undo: editor.undo, redo: editor.redo, canUndo: editor.canUndo, canRedo: editor.canRedo, history: editor.history, jumpTo: editor.jumpTo,
     beginSave, postSave, hasUnsavedChanges, handleReset, dismissServerBanner: editor.dismissServerBanner, reload,
     // 保存・編集を終える
     save, endEditing, requestEndEditing,
     showDiscard, setShowDiscard, showForceRelease, setShowForceRelease,
     // 続き
-    resume, legacy,
+    resume: resumeWithLegacy, legacy,
   };
 }

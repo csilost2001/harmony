@@ -168,4 +168,36 @@ describe("useLegacyScreenDrafts", () => {
     expect(loadDraft("screen-items", "s1")).toEqual(withLabel("残す"));
     expect(reset).toHaveBeenCalled();
   });
+
+  it("新しい画面の保存していない変更 (新しい形の下書き) があるときは、前の版の続きで上書きせず、知らせて止める", async () => {
+    setList([]);
+    saveDraft("screen-items", "s1", withLabel("前の版の変更"));
+    saveDraft(SCREEN_EDITOR_DRAFT_KIND, "s1", withLabel("新しい画面で打った変更"));
+    const { result, startEditing, attach } = render();
+    await waitFor(() => expect(result.current.candidates).toHaveLength(1));
+    await act(async () => { await result.current.continueWith(result.current.candidates[0]); });
+    expect(loadDraft(SCREEN_EDITOR_DRAFT_KIND, "s1")).toEqual(withLabel("新しい画面で打った変更"));
+    expect(loadDraft("screen-items", "s1")).toEqual(withLabel("前の版の変更"));
+    expect(startEditing).not.toHaveBeenCalled();
+    expect(attach).not.toHaveBeenCalled();
+    expect(adoptedLegacyHashes("s1").size).toBe(0);
+    expect(result.current.candidates).toHaveLength(1);
+  });
+
+  it("引き継いだ編集を保存せずに捨てたら、引き継ぎ済みの印を外し、前の版の下書きを候補に戻す (消えない・捨てられる)", async () => {
+    setList([]);
+    const d = withLabel("引き継いで捨てる");
+    saveDraft("screen-items", "s1", d);
+    const { result } = render();
+    await waitFor(() => expect(result.current.candidates).toHaveLength(1));
+    await act(async () => { await result.current.continueWith(result.current.candidates[0]); });
+    expect(result.current.candidates).toEqual([]);
+    expect(adoptedLegacyHashes("s1").size).toBe(1);
+    // 編集を終える (破棄): 新しい形の下書きは捨てられ、印を外す → 前の版の下書きが候補に戻る
+    localStorage.removeItem(`draft-${SCREEN_EDITOR_DRAFT_KIND}-s1`);
+    await act(async () => { result.current.onDiscarded(); });
+    await waitFor(() => expect(result.current.candidates).toHaveLength(1));
+    expect(adoptedLegacyHashes("s1").size).toBe(0);
+    expect(loadDraft("screen-items", "s1")).toEqual(d);
+  });
 });
