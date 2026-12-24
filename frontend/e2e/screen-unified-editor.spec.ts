@@ -54,6 +54,11 @@ async function toItems(p: Page) {
   await expect(p.locator(".screen-items-table")).toBeVisible({ timeout: 10000 });
   await expect(p).toHaveURL(new RegExp(`/screen/items/${SCREEN}`));
 }
+/** 表で見るを開く (デザインなら切り替える。別のタブならこの画面のタブへ) */
+async function goToItems(p: Page) {
+  if (!(await p.locator(".tabbar-tab.active .tabbar-tab-label", { hasText: "商品検索" }).count())) await p.locator(".tabbar-tab-label", { hasText: "商品検索" }).first().click();
+  if (!(await p.locator(".screen-items-table").isVisible())) await toItems(p);
+}
 /** 続き・上書きの窓や帯が出ていない */
 async function expectNoPrompt(p: Page, where: string) {
   await p.waitForTimeout(1200);
@@ -207,6 +212,128 @@ test.describe("画面の設計を 1 つの編集にまとめる (#1768)", { tag:
     if (await page.getByTestId("discard-confirm").isVisible({ timeout: 1500 }).catch(() => false)) await page.getByTestId("discard-confirm").click();
     await expect(START(page)).toBeVisible({ timeout: 10000 });
   });
+
+  // ── 打ちかけの欄の種類 × 4 つの操作 (切り替え・Ctrl+S・別のアプリのタブ・戻るボタン) ─────────────────────
+  // 欄の種類: 項目 ID・項目名・数値 (最大長)・選択 (方向)・右の詳細 (デザインの、読み直しの間隔)。どれも Enter を押さず、欄から出ずに操作する
+  test("E2E-6: 打ちかけの欄は、欄の種類 (ID・名前・数値・選択・右の詳細) ごとに、切り替え・Ctrl+S・別のアプリのタブ・戻るボタンのどれでも消えない", async ({ page }) => {
+    test.setTimeout(300_000);
+    await ws.gotoActive(page, "/table/list");
+    await expect(page.locator(".tabbar-tab-label", { hasText: "テーブル一覧" })).toBeVisible({ timeout: 15000 });
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("quick-open-input").fill("商品検索");
+    await page.getByTestId("quick-open-item").filter({ hasText: /表で見る/ }).first().click();
+    await expect(page.locator(".screen-items-table")).toBeVisible({ timeout: 15000 });
+    await startEditing(page);
+
+    type Kind = { name: string; view: "items" | "design"; field: () => ReturnType<Page["locator"]>; type: (n: number) => Promise<string> };
+    const atEnd = async (f: ReturnType<Page["locator"]>, text: string) => { await f.click(); await f.press("End"); await f.pressSequentially(text); await expect(f).toBeFocused(); return (await f.inputValue()); };
+    const kinds: Kind[] = [
+      // 参照の無い項目 (照会日時)。ID は数字を足していく
+      { name: "項目 ID", view: "items", field: () => idField(page, 3), type: (n) => atEnd(idField(page, 3), String(n)) },
+      { name: "項目名", view: "items", field: () => label(page, 1), type: (n) => atEnd(label(page, 1), String(n)) },
+      { name: "数値 (最大長)", view: "items", field: () => page.locator('input[aria-label="行2の最大長"]'), type: async (n) => { const f = page.locator('input[aria-label="行2の最大長"]'); await f.click(); await f.fill(String(10 + n)); await expect(f).toBeFocused(); return String(10 + n); } },
+      { name: "選択 (方向)", view: "items", field: () => page.locator('select[aria-label="行4の方向"]'), type: async () => { const f = page.locator('select[aria-label="行4の方向"]'); await f.focus(); await f.press("ArrowDown"); await expect(f).toBeFocused(); return f.inputValue(); } },
+      { name: "右の詳細 (読み直しの間隔)", view: "design", field: () => page.getByTestId("screen-refresh-interval"), type: async (n) => { const f = page.getByTestId("screen-refresh-interval"); await f.click(); await f.fill(String(20 + n)); await expect(f).toBeFocused(); return String(20 + n); } },
+    ];
+    const goView = async (v: "items" | "design") => {
+      if (v === "items") { if (!(await page.locator(".screen-items-table").isVisible())) await toItems(page); }
+      else { if (!(await page.getByTestId("screen-layout-designer").isVisible())) await toDesign(page); await page.keyboard.press("Escape"); }
+    };
+    const actions: Array<{ name: string; run: (k: Kind) => Promise<void> }> = [
+      { name: "切り替え", run: async (k) => { await page.getByTestId(k.view === "items" ? "screen-view-design" : "screen-view-items").click(); await page.waitForTimeout(600); await goView(k.view); } },
+      { name: "Ctrl+S", run: async () => { await page.keyboard.press("Control+s"); await expect(page.getByTestId("edit-mode-save-status").first()).toContainText("原本と同じ", { timeout: 10000 }); } },
+      { name: "別のアプリのタブ", run: async (k) => { await page.locator(".tabbar-tab-label", { hasText: "テーブル一覧" }).first().click(); await page.waitForTimeout(600); await page.locator(".tabbar-tab-label", { hasText: "商品検索" }).first().click(); await goView(k.view); } },
+      { name: "戻るボタン", run: async (k) => { await page.goBack(); await expect(page).toHaveURL(/\/table\/list/, { timeout: 10000 }); await page.waitForTimeout(600); await page.goForward(); await expect(page).toHaveURL(new RegExp(`/screen/${k.view}/${SCREEN}`), { timeout: 10000 }); await goView(k.view); } },
+    ];
+    let n = 0;
+    for (const k of kinds) {
+      for (const a of actions) {
+        n++;
+        await goView(k.view);
+        const want = await k.type(n);
+        await a.run(k);
+        await expect(k.field(), `${k.name} × ${a.name}`).toHaveValue(want, { timeout: 10000 });
+        await expect(SAVE(page), `${k.name} × ${a.name}: 編集中のまま`).toBeVisible();
+        if (a.name === "Ctrl+S") {
+          const saved = await readScreen() as unknown as { items: Array<Record<string, unknown>>; refreshIntervalSeconds?: number };
+          const json = JSON.stringify(saved);
+          expect(json, `${k.name} × Ctrl+S: 保存した中身に入っている`).toContain(k.name === "数値 (最大長)" || k.name.startsWith("右の詳細") ? `${want}` : `"${want}"`);
+        }
+      }
+    }
+    // 最後に保存し、項目 ID の改名で部品の参照も付け替わっていること (部品が無い項目を指さない)
+    await saveOk(page);
+    const saved = await readScreen() as unknown as { items: Array<{ id: string }>; layout: unknown };
+    const ids = new Set(saved.items.map((i) => i.id));
+    const refs = [...JSON.stringify(saved.layout).matchAll(/"itemRef":"([^"]+)"/g)].map((m) => m[1]);
+    for (const r of refs) expect(ids.has(r), `部品の itemRef ${r} が項目にある`).toBe(true);
+  });
+
+  // ── 項目 ID の参照の確かめの答えが遅いとき (#1768 の X-10): 答えの前に表で見るが外れる道 4 つ × 参照あり / なし ─────
+  for (const refs of [2, 0]) {
+    test(`項目 ID を打って欄から出ずに、参照の確かめの答え (遅い・参照 ${refs} 件) の前に、切り替え・別のアプリのタブ・戻る / 進む・Ctrl+K で同じ画面のデザインを開いても、参照を置き去りにしない`, async ({ page }) => {
+      test.setTimeout(240_000);
+      // 参照の確かめの答えを 900ms 遅らせ、参照の数を決める (サーバへは送らない)
+      await page.routeWebSocket(/.*/, (route) => {
+        const server = route.connectToServer();
+        route.onMessage((m) => {
+          try {
+            const msg = JSON.parse(String(m)) as { type?: string; id?: string; method?: string };
+            if (msg.type === "request" && msg.method === "checkScreenItemRefs") {
+              setTimeout(() => route.send(JSON.stringify({ type: "response", id: msg.id, result: refs
+                ? { affectedProcessFlows: [{ id: "inventory-by-store-lookup", name: "店舗在庫照会", refCount: refs }], totalRefs: refs }
+                : { affectedProcessFlows: [], totalRefs: 0 } })), 900);
+              return;
+            }
+          } catch { /* JSON でない */ }
+          server.send(m);
+        });
+        server.onMessage((m) => route.send(m));
+      });
+      await ws.gotoActive(page, "/table/list");
+      await expect(page.locator(".tabbar-tab-label", { hasText: "テーブル一覧" })).toBeVisible({ timeout: 15000 });
+      await page.keyboard.press("Control+k");
+      await page.getByTestId("quick-open-input").fill("商品検索");
+      await page.getByTestId("quick-open-item").filter({ hasText: /表で見る/ }).first().click();
+      await expect(page.locator(".screen-items-table")).toBeVisible({ timeout: 15000 });
+      await startEditing(page);
+      const paths: Array<{ name: string; leave: () => Promise<void>; back: () => Promise<void> }> = [
+        { name: "切り替え", leave: async () => { await page.getByTestId("screen-view-design").click(); }, back: async () => undefined },
+        { name: "別のアプリのタブ", leave: async () => { await page.locator(".tabbar-tab-label", { hasText: "テーブル一覧" }).first().click(); }, back: async () => { await page.waitForTimeout(1500); await page.locator(".tabbar-tab-label", { hasText: "商品検索" }).first().click(); } },
+        { name: "戻る / 進む", leave: async () => { await page.goBack(); }, back: async () => { await page.waitForTimeout(1500); await page.goForward(); } },
+        { name: "Ctrl+K で同じ画面のデザイン", leave: async () => { await page.keyboard.press("Control+k"); await page.getByTestId("quick-open-input").fill("商品検索"); await page.getByTestId("quick-open-item").filter({ hasNotText: /表で見る/ }).filter({ hasText: "商品検索" }).first().click(); }, back: async () => undefined },
+      ];
+      let n = 0;
+      for (const p of paths) {
+        n++;
+        await goToItems(page);
+        const before = await idField(page, 2).inputValue();
+        const typed = `${before}${n}`;
+        await idField(page, 2).click();
+        await idField(page, 2).press("End");
+        await idField(page, 2).pressSequentially(String(n));
+        await p.leave();
+        await p.back();
+        if (refs) {
+          // 表で見るに留まり (戻ったときに) 改名の確認が出る。やめると ID は元に戻る
+          await expect(page.getByTestId("pending-rename-cancel"), `${p.name}: 改名の確認`).toBeVisible({ timeout: 10000 });
+          await expect(page.locator(".screen-items-table")).toBeVisible();
+          await page.getByTestId("pending-rename-cancel").click();
+          await expect(idField(page, 2)).toHaveValue(before);
+        } else {
+          // 付け替えが済んでから外れる: 保存すると、項目も部品の参照も新しい ID
+          await goToItems(page);
+          await expect(idField(page, 2), `${p.name}: 打った ID`).toHaveValue(typed, { timeout: 10000 });
+          await saveOk(page);
+          const saved = await readScreen() as unknown as { items: Array<{ id: string }>; layout: unknown };
+          expect(saved.items.map((i) => i.id), p.name).toContain(typed);
+          const layoutJson = JSON.stringify(saved.layout);
+          expect(layoutJson, `${p.name}: 部品の参照も新しい ID`).toContain(`"itemRef":"${typed}"`);
+          expect(layoutJson, `${p.name}: 古い ID を指す部品が残らない`).not.toContain(`"itemRef":"${before}"`);
+        }
+      }
+    });
+  }
 
   test("E2E-7a: 保存の応答の前に打った変更は、保存済みと扱わず残る", async ({ page }) => {
     test.setTimeout(90_000);
