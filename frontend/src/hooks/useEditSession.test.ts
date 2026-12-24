@@ -510,6 +510,41 @@ describe("useEditSession (新 API, spec §15.2)", () => {
     expect(result.current.payload).toBeNull();
   });
 
+  // ── つないでいる間に届いた変更を取りこぼさない ──
+
+  it("attach の返事から、知らせを聞き始めるまでの間に届いた変更も、見ている人に出る", async () => {
+    let server = { payload: { data: "前の内容" } as unknown, sequence: 1 };
+    (mcpBridge.request as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
+      if (method === "editSession.attachAsView") return { participant: { role: "View" }, ...server };
+      if (method === "editSession.list") {
+        // 参加者の一覧を聞いている間に、編集中の人が打った (まだ聞き始めていないので、この知らせは誰も受けない)
+        server = { payload: { data: "打ったばかりの内容" }, sequence: 2 };
+        fireBroadcast("editSession.update", { editSessionId: "es-test-001", ...server, senderSessionId: "session-editor" });
+        return { sessions: [MOCK_EDIT_SESSION_WITH_VIEW] };
+      }
+      if (method === "editSession.fetchPayload") return server;
+      return {};
+    });
+    const { result } = renderHook(() => useEditSession(NEW_OPTS));
+    await act(async () => { await result.current.attach("es-test-001"); });
+    expect(result.current.payload).toEqual({ data: "打ったばかりの内容" });
+  });
+
+  it("聞き始めたあとに取った内容が、先に届いた知らせより古ければ、入れない", async () => {
+    let answer: (v: unknown) => void = () => {};
+    (mcpBridge.request as ReturnType<typeof vi.fn>).mockImplementation(async (method: string) => {
+      if (method === "editSession.attachAsView") return { participant: { role: "View" }, payload: { data: "1" }, sequence: 1 };
+      if (method === "editSession.list") return { sessions: [MOCK_EDIT_SESSION_WITH_VIEW] };
+      if (method === "editSession.fetchPayload") return new Promise((r) => { answer = r; });
+      return {};
+    });
+    const { result } = renderHook(() => useEditSession(NEW_OPTS));
+    await act(async () => { await result.current.attach("es-test-001"); });
+    act(() => { fireBroadcast("editSession.update", { editSessionId: "es-test-001", payload: { data: "3" }, sequence: 3, senderSessionId: "session-editor" }); });
+    await act(async () => { answer({ payload: { data: "2" }, sequence: 2 }); });
+    expect(result.current.payload).toEqual({ data: "3" });
+  });
+
   // ── ケース: initialEditSessionId が指定された場合は自動 attach ──
 
   it("initialEditSessionId が指定された場合、自動 attach が実行される", async () => {
@@ -1019,6 +1054,9 @@ describe("useEditSession #909 fix: cross-session takeOver(targetId) で payload 
 
     const { result } = renderHook(() => useEditSession(NEW_OPTS));
     await act(async () => { await result.current.attach("es-test-001"); });
+
+    // つないだあとに 1 回だけ取る内容 (取りこぼしの確かめ) は、ここで見る take-over の分ではない
+    (mcpBridge.request as ReturnType<typeof vi.fn>).mockClear();
 
     // takeOver(targetId) で同じ session を指定
     (mcpBridge.request as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
