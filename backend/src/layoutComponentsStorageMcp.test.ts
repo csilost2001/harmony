@@ -29,7 +29,7 @@ const call = async (name: string, args: Record<string, unknown> = {}): Promise<R
   try { return await client.callTool({ name, arguments: args }) as R; } catch (e) { return { isError: true, content: [{ type: "text", text: (e as Error).message }] }; }
 };
 const text = (r: R) => r.content.map((x) => x.text).join("\n");
-async function ok(name: string, args: Record<string, unknown> = {}): Promise<Record<string, any>> { // eslint-disable-line @typescript-eslint/no-explicit-any
+async function ok(name: string, args: Record<string, unknown> = {}): Promise<Record<string, any>> { // eslint-disable-line @typescript-eslint/no-explicit-any -- 試験で返りの JSON を自由に辿るため
   const r = await call(name, args);
   expect(r.isError, text(r)).toBeFalsy();
   return JSON.parse(r.content[0].text);

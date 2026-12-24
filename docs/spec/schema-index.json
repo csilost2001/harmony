@@ -790,6 +790,20 @@
       ]
     },
     {
+      "file": "schemas/v3/layout-component.v3.schema.json",
+      "kind": "layout-component",
+      "uri": "harmony://schema/layout-component",
+      "title": "LayoutComponentFile (v3 プロジェクト独自部品 1 件のファイル)",
+      "description": "プロジェクト独自部品を 1 件 1 ファイルで保存する形 (#1801)。",
+      "rootRequired": [
+        "version",
+        "order",
+        "component"
+      ],
+      "defCount": 0,
+      "defs": []
+    },
+    {
       "file": "schemas/v3/layout-components.v3.schema.json",
       "kind": "layout-components",
       "uri": "harmony://schema/layout-components",
