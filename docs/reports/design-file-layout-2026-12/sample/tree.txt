@@ -1,0 +1,53 @@
+# examples/retail を勧める形に移した木 (設計のファイル 161 件。いまは 70 件)
+
+./  (1)  harmony.json
+harmony/business-flows/  (1)  order-to-shipment.json
+harmony/conventions/auth/  (1)  sessionCookie.json
+harmony/conventions/  (1)  catalog.json
+harmony/conventions/currency/  (1)  jpy.json
+harmony/conventions/db/  (1)  primary.json
+harmony/conventions/i18n/  (6)  currencyDisplay.json  dateFormat.json  defaultLocale.json  …
+harmony/conventions/limit/  (4)  cartItemMaxQuantity.json  cartMaxItems.json  lowStockThreshold.json  …
+harmony/conventions/msg/  (9)  cartItemAdded.json  creditLimitExceeded.json  orderCancelWindowExpired.json  …
+harmony/conventions/numbering/  (1)  orderNumber.json
+harmony/conventions/permission/  (8)  customer_edit.json  inventory_view.json  order_create.json  …
+harmony/conventions/regex/  (4)  janCode.json  postalCode.json  productCode.json  …
+harmony/conventions/role/  (3)  admin.json  manager.json  staff.json
+harmony/conventions/tax/  (2)  reduced.json  standard.json
+harmony/conventions/tx/  (1)  orderConfirm.json
+harmony/  (2)  design-check.json  screen-flow-positions.json
+harmony/design-check/suppressions/  (1)  i-f307b62378933667.json
+harmony/extensions/  (1)  retail.v3.json
+harmony/extensions/retail/actionTriggers/  (4)  cartAbandoned.json  lowStockDetected.json  orderConfirmed.json  …
+harmony/extensions/retail/dbOperations/  (4)  BULK_INSERT.json  CLEAR_CART.json  DECREMENT_STOCK.json  …
+harmony/extensions/retail/fieldTypes/  (5)  button.json  janCode.json  orderNumber.json  …
+harmony/extensions/retail/responseTypes/  (7)  ApiError.json  CartAddResponse.json  DashboardKpiResponse.json  …
+harmony/extensions/retail/screenKinds/  (1)  cart.json
+harmony/extensions/retail/stepKinds/  (2)  DispatchShipment.json  SendOrderConfirmEmail.json
+harmony/generic-definitions/application-rule/  (1)  SecurityPolicy.json
+harmony/generic-definitions/component-definition/  (1)  OrderValidator.json
+harmony/generic-definitions/constants/  (1)  OrderConstants.json
+harmony/generic-definitions/data-contract/  (1)  OrderForm.json
+harmony/generic-definitions/domain-event/  (1)  OrderConfirmed.json
+harmony/generic-definitions/domain-type/  (1)  Order.json
+harmony/generic-definitions/exception-type/  (1)  StockInsufficientError.json
+harmony/generic-definitions/job-definition/  (1)  DashboardKpiNightly.json
+harmony/generic-definitions/log-config/  (1)  OrderingDomainLogConfig.json
+harmony/generic-definitions/log-event/  (1)  OrderAuditLogVocabulary.json
+harmony/generic-definitions/requirement/  (1)  OrderConfirmResponseTime.json
+harmony/generic-definitions/runtime-policy/  (1)  ExternalRetryPolicy.json
+harmony/generic-definitions/seed-data/  (1)  StoreMasterSeed.json
+harmony/generic-definitions/state-machine/  (1)  OrderStatus.json
+harmony/generic-definitions/ui-behavior/  (1)  dirtyCheck.json
+harmony/generic-definitions/validation-rule/  (1)  IsPositiveQuantity.json
+harmony/layout-components/  (1)  master-search-panel.json
+harmony/page-layouts/  (1)  main-layout.json
+harmony/process-flows/  (7)  cart-add.json  cart-summary.json  dashboard-kpi-summary.json  …
+harmony/reports/  (2)  delivery-note.json  inventory-list-report.json
+harmony/screen-flow-positions/  (14)  back-office.json  cart-confirm.json  cart.json  …
+harmony/screen-transitions/  (12)  tr-cart-to-confirm.json  tr-complete-to-dashboard.json  tr-complete-to-orderlist.json  …
+harmony/screens/  (14)  cart-confirm.json  cart.json  customer-master.json  …
+harmony/sequences/  (3)  customer-id-sequence.json  order-number-sequence.json  shipment-id-sequence.json
+harmony/tables/  (8)  cart-item.json  cart.json  customer-master.json  …
+harmony/view-definitions/  (8)  cart-item-viewer.json  customer-master-list-viewer.json  inventory-list-search-result-viewer.json  …
+harmony/views/  (4)  cart-summary-view.json  inventory-with-product-view.json  order-item-detail-view.json  …
