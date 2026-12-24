@@ -336,17 +336,55 @@ describe("ID を変える操作は断り、参照もまとめて直す道具を�
     expect(r4.isError, text(r4)).toBe(true);
     expect(text(r4)).toContain("col-status");
     expect(text(r4)).toContain("op: \"remove\"");
-    // uuid を変えた・消した並びも断る
-    const tableUuid = ok(await part(clientA, { kind: "table", id: "cart", path: "" })).value as Record<string, unknown>;
-    const r5 = await patch(clientA, { kind: "table", id: "cart", ops: [{ op: "replace", path: "/columns", value: cols }, { op: "replace", path: "/constraints", value: [] }] });
+    // 制約の並びを丸ごと空にすると、制約の id が消えるので断る (1 つずつ消すときは remove)
+    const r5 = await patch(clientA, { kind: "table", id: "cart", ops: [{ op: "replace", path: "/constraints", value: [] }] });
     expect(r5.isError, "制約を丸ごと空にすると、制約の id が消える").toBe(true);
-    expect(tableUuid.uuid).toBeTruthy();
+    expect(text(r5)).toContain("uq-customer");
     // id を変えずに、中身だけを丸ごと替えるのは通る (並べ替え・文言の直し)
     const ok1 = ok(await patch(clientA, { kind: "table", id: "cart", ops: [{ op: "replace", path: "/columns", value: [...cols].reverse().map((x) => ({ ...x, comment: "直した" })) }] }));
     expect(ok1.applied).toBe(false);
     expect(ok1.addedSchemaErrors).toEqual([]);
     // 何も書いていない
     expect(await fs.readFile(path.join(DATA, "screens/cart.json"), "utf-8")).toBe(before);
+  });
+  it("丸ごと替える値の中の uuid を変える・消す操作も断る (並びの中の物・処理フローの meta)", async () => {
+    // uuid を持つ列を足しておき、列の並びを丸ごと替えて、その uuid を変える・消す
+    const { version } = ok(await part(clientA, { kind: "table", id: "cart-item", path: "/columns", outline: true }));
+    ok(await patch(clientA, { kind: "table", id: "cart-item", apply: true, baseVersion: version, ops: [{ op: "insert", path: "/columns/-", value: { id: "col-with-uuid", uuid: "11111111-2222-4333-8444-555555555555", physicalName: "with_uuid", name: "uuid つき", dataType: "TEXT" } }] }));
+    const cols = ok(await part(clientA, { kind: "table", id: "cart-item", path: "/columns" })).value as Array<Record<string, unknown>>;
+    const changed = await patch(clientA, { kind: "table", id: "cart-item", ops: [{ op: "replace", path: "/columns", value: cols.map((c) => (c.id === "col-with-uuid" ? { ...c, uuid: "99999999-2222-4333-8444-555555555555" } : c)) }] });
+    expect(changed.isError, text(changed)).toBe(true);
+    expect(text(changed)).toContain("uuid は変えられません");
+    const dropped = await patch(clientA, { kind: "table", id: "cart-item", ops: [{ op: "replace", path: "/columns", value: cols.map((c) => { if (c.id !== "col-with-uuid") return c; const { uuid: _u, ...rest } = c; return rest; }) }] });
+    expect(dropped.isError, text(dropped)).toBe(true);
+    expect(text(dropped)).toContain("uuid は変えられません");
+    // 処理フローの meta を丸ごと替えて、uuid を変えるのは断る。uuid を省いたときは元の値を引き継ぐ (断らない)
+    const meta = ok(await part(clientA, { kind: "processFlow", id: "cart-add", path: "/meta" })).value as Record<string, unknown>;
+    const r1 = await patch(clientA, { kind: "processFlow", id: "cart-add", ops: [{ op: "replace", path: "/meta", value: { ...meta, uuid: "99999999-2222-4333-8444-555555555555" } }] });
+    expect(text(r1)).toContain("uuid は変えられません");
+    const { uuid: _u, ...noUuid } = meta;
+    const r2 = ok(await patch(clientA, { kind: "processFlow", id: "cart-add", ops: [{ op: "replace", path: "/meta", value: { ...noUuid, description: "uuid を省いた" } }] }));
+    expect(r2.applied).toBe(false);
+    expect((r2.applyWith as { ops: Array<{ value: Record<string, unknown> }> }).ops[0].value.uuid === undefined).toBe(true); // 渡す操作はそのまま。引き継ぎは当てるときに行う
+    expect(JSON.stringify(r2.changed)).toContain(String(meta.uuid));
+  });
+  it("配列の要素でない物の中の id (工程の resource.id のような式) は ID とみなさず、直せる", async () => {
+    const step = ok(await part(clientA, { kind: "processFlow", id: "shipment-dispatch", path: "/actions/**[id=step-04]" })).value as Record<string, unknown>;
+    expect((step.resource as Record<string, unknown>).id).toBe("@inputs.orderId");
+    // resource.id を直接直す
+    const a = ok(await patch(clientA, { kind: "processFlow", id: "shipment-dispatch", ops: [{ op: "replace", path: "/actions/**[id=step-04]/resource/id", value: "@inputs.orderNo" }] }));
+    expect(a.applied).toBe(false);
+    // resource を丸ごと替える
+    ok(await patch(clientA, { kind: "processFlow", id: "shipment-dispatch", ops: [{ op: "replace", path: "/actions/**[id=step-04]/resource", value: { type: "order", id: "@inputs.orderNo" } }] }));
+    // 工程を丸ごと替えて resource.id を直す (工程の id は同じ)。保存までする
+    const { version } = ok(await part(clientA, { kind: "processFlow", id: "shipment-dispatch", path: "/actions/**[id=step-04]" }));
+    const done = ok(await patch(clientA, { kind: "processFlow", id: "shipment-dispatch", apply: true, baseVersion: version, ops: [{ op: "replace", path: "/actions/**[id=step-04]", value: { ...step, resource: { type: "order", id: "@inputs.orderNo" } } }] }));
+    expect(done.applied).toBe(true);
+    expect(done.addedSchemaErrors).toEqual([]);
+    const saved = ok(await part(clientA, { kind: "processFlow", id: "shipment-dispatch", path: "/actions/**[id=step-04]/resource/id" }));
+    expect(saved.value).toBe("@inputs.orderNo");
+    // 工程そのものの id (配列の要素の id) を変えるのは、今までどおり断る
+    expect((await patch(clientA, { kind: "processFlow", id: "shipment-dispatch", ops: [{ op: "replace", path: "/actions/**[id=step-04]/id", value: "step-99" }] })).isError).toBe(true);
   });
   it("替える場所の欄が無いときは、insert を使うことを案内する", async () => {
     const r = await patch(clientA, { kind: "table", id: "cart", ops: [{ op: "replace", path: "/columns/[id=col-id]/noSuchField", value: "x" }] });

@@ -158,12 +158,35 @@ function idRefusal(spec: KindSpec, t: Target, tokens: Token[], oldId: unknown, n
   return `${head}参照しているものは designer__find_references で確かめられます。どうしても別の ID にするときは、remove と insert で作り直し、参照を直してください`;
 }
 
-/** 値の中の、id・uuid を持つ物の場所 (値からの相対) と値 */
-function idEntries(v: unknown, at: Token[] = [], out: Array<{ at: Token[]; key: "id" | "uuid"; value: string }> = []): typeof out {
-  if (Array.isArray(v)) v.forEach((x, i) => idEntries(x, [...at, i], out));
+/**
+ * ほかから指される ID か。uuid はどこでも。id は、配列の要素の id と、その設計自身の id の欄だけ
+ * (配列の要素でない物の中の id は、工程の resource.id のような、式や値のことがあるため。@ で始まる式も除く)
+ */
+function isIdentity(spec: KindSpec, abs: readonly Token[], key: "id" | "uuid", value: string, holderInArray: boolean): boolean {
+  if (key === "uuid") return true;
+  if (value.trimStart().startsWith("@")) return false;
+  return holderInArray || (!!spec.entityIdPath && deepEqual(abs, spec.entityIdPath));
+}
+
+/** 値の中の、ほかから指される ID (isIdentity) の場所 (値からの相対) と値。base は値の場所、inArray は値そのものが配列の要素か */
+function idEntries(spec: KindSpec, v: unknown, base: Token[], inArray: boolean, at: Token[] = [], out: Array<{ at: Token[]; key: "id" | "uuid"; value: string }> = []): typeof out {
+  if (Array.isArray(v)) v.forEach((x, i) => idEntries(spec, x, base, true, [...at, i], out));
   else if (isRecord(v)) {
-    for (const k of ["id", "uuid"] as const) if (typeof v[k] === "string") out.push({ at: [...at, k], key: k, value: v[k] as string });
-    for (const [k, x] of Object.entries(v)) if (x && typeof x === "object") idEntries(x, [...at, k], out);
+    for (const k of ["id", "uuid"] as const) {
+      const x = v[k];
+      if (typeof x === "string" && isIdentity(spec, [...base, ...at, k], k, x, inArray)) out.push({ at: [...at, k], key: k, value: x });
+    }
+    for (const [k, x] of Object.entries(v)) if (x && typeof x === "object") idEntries(spec, x, base, false, [...at, k], out);
+  }
+  return out;
+}
+
+/** 値の中のすべての id・uuid の値 (替えたあとの値に、前の ID が残っているかを見る) */
+function allIdValues(v: unknown, out = { id: new Set<string>(), uuid: new Set<string>() }): typeof out {
+  if (Array.isArray(v)) for (const x of v) allIdValues(x, out);
+  else if (isRecord(v)) {
+    for (const k of ["id", "uuid"] as const) if (typeof v[k] === "string") out[k].add(v[k] as string);
+    for (const x of Object.values(v)) if (x && typeof x === "object") allIdValues(x, out);
   }
   return out;
 }
@@ -175,31 +198,30 @@ function assertIdRules(spec: KindSpec, t: Target, doc: unknown, op: PatchOp, i: 
     const r = resolvePath(doc, op.path);
     const last = r.tokens[r.tokens.length - 1];
     const parent = valueAt(doc, r.tokens.slice(0, -1));
+    const holderInArray = Array.isArray(valueAt(doc, r.tokens.slice(0, -2))) && r.tokens.length >= 2;
     const old = valueAt(doc, r.tokens);
+    // ID の欄そのものを替える・消す
     if (isRecord(parent) && (last === "id" || last === "uuid" || (spec.entityIdPath && deepEqual(r.tokens, spec.entityIdPath)))) {
-      if (op.op === "remove" || !deepEqual(old, op.value)) fail(idRefusal(spec, t, r.tokens, old, op.op === "remove" ? undefined : op.value));
-    }
-    if (op.op === "replace" && isRecord(old)) {
-      if (typeof old.id === "string" && (!isRecord(op.value) || op.value.id !== old.id)) {
-        fail(isRecord(op.value) && op.value.id === undefined
-          ? `${pointerOf(r.tokens)} を替える値に id がありません。いまの id「${old.id}」をそのまま入れてください (省くと ID が消えます)。何も変えていません`
-          : idRefusal(spec, t, [...r.tokens, "id"], old.id, isRecord(op.value) ? op.value.id : undefined));
-      }
-      if (typeof old.uuid === "string" && isRecord(op.value)) {
-        if (op.value.uuid === undefined) op = { ...op, value: { ...op.value, uuid: old.uuid } }; // uuid は、省いても引き継ぐ
-        else if (op.value.uuid !== old.uuid) fail(idRefusal(spec, t, [...r.tokens, "uuid"], old.uuid, op.value.uuid));
+      const key = last === "uuid" ? "uuid" : "id";
+      if (typeof old === "string" && isIdentity(spec, r.tokens, key, old, holderInArray) && (op.op === "remove" || !deepEqual(old, op.value))) {
+        fail(idRefusal(spec, t, r.tokens, old, op.op === "remove" ? undefined : op.value));
       }
     }
-    // 配列・部品の木・id を持たない物を丸ごと替えるときも、中の id を変えさせない (#1800 の指摘)。
-    // 替える前の値の中にあった id・uuid が、替えたあとの値の中から消えていれば、変えた (か消した) とみなして断る。
-    // 1 つを消したいときは remove、新しく足すときは insert を使う (どちらも ID は変えない)
     if (op.op === "replace" && old && typeof old === "object") {
-      const after = { id: new Set<string>(), uuid: new Set<string>() };
-      for (const e of idEntries(op.value)) after[e.key].add(e.value);
-      for (const e of idEntries(old)) {
+      // uuid を持つ物 1 つを替えるとき、uuid を省けば元の値を引き継ぐ
+      if (isRecord(old) && typeof old.uuid === "string" && isRecord(op.value) && op.value.uuid === undefined) op = { ...op, value: { ...op.value, uuid: old.uuid } };
+      // 物 1 つ・配列・部品の木を丸ごと替えるときも、中の ID を変えさせない (#1800 の指摘)。替える前の値の中にあった ID (isIdentity) が、
+      // 替えたあとの値の中から消えていれば、変えた (か消した) とみなして断る。1 つを消すときは remove、新しく足すときは insert (どちらも ID は変えない)
+      const inArray = Array.isArray(parent);
+      const after = allIdValues(op.value);
+      for (const e of idEntries(spec, old, r.tokens, inArray)) {
         if (after[e.key].has(e.value)) continue;
+        if (e.at.length === 1 && e.key === "id" && isRecord(op.value) && op.value.id === undefined) {
+          fail(`${pointerOf(r.tokens)} を替える値に id がありません。いまの id「${e.value}」をそのまま入れてください (省くと ID が消えます)。何も変えていません`);
+        }
         const same = valueAt(op.value, e.at);
-        fail(`${idRefusal(spec, t, [...r.tokens, ...e.at], e.value, typeof same === "string" ? same : undefined)} (丸ごと替える値の中で、この ${e.key} が無くなっています。1 つを消すときは op: "remove"、足すときは op: "insert" を使います)`);
+        const where = e.at.length === 1 ? "" : ` (丸ごと替える値の中で、この ${e.key} が無くなっています。1 つを消すときは op: "remove"、足すときは op: "insert" を使います)`;
+        fail(`${idRefusal(spec, t, [...r.tokens, ...e.at], e.value, typeof same === "string" ? same : undefined)}${where}`);
       }
     }
   }
