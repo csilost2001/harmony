@@ -9,7 +9,7 @@
   "properties": {
     "$schema": { "type": "string" },
     "version": { "const": 1, "description": "ファイル形式の版。" },
-    "order": { "type": "number", "description": "部品の並び (小さい順)。同じ値は id の順に並ぶ。新しく足す部品は、いまの最大 + 1。" },
+    "order": { "type": "number", "description": "部品の並び (小さい順)。同じ値は id の文字コードの順に並ぶ (機械の言語に左右されない)。新しく足す部品は、いまの最大の次の 10 の倍数 (0・10・20…)。間を空けて、あとで間に差し込むときにほかの部品の order を振り直さずに済むようにする。" },
     "component": { "$ref": "layout-components.v3.schema.json#/$defs/LayoutComponent", "description": "独自部品の定義。id はファイル名 (拡張子を除く) と同じにする。" }
   }
 }

@@ -20,7 +20,7 @@ export const LAYOUT_COMPONENTS_FILE = "layout-components.json";
 /** 新しい形のフォルダ名 (データフォルダ直下) */
 export const LAYOUT_COMPONENTS_DIR = "layout-components";
 
-/** 保存の形。none = どちらも無い (書くと前の形になる) / both = 両方ある (移しかけ。読めるが書けない) */
+/** 保存の形。none = どちらも無い (書くと新しい形 = 1 件 1 ファイルになる) / both = 両方ある (移しかけ。読めるが書けない) */
 export type LayoutComponentsStorageMode = "single" | "split" | "both" | "none";
 
 /** 新しい形のファイル 1 つの中身 */
@@ -67,6 +67,12 @@ export interface MergedLayoutComponents {
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * 文字コード (UTF-16 の符号単位) の順の比べ。並びを、動かす機械のロケールで変えないため (localeCompare は機械の言語で並びが変わる。
+ * 例: デンマーク語では aa を å として最後に並べる)。2 つの枝で同じ order になった部品の並びを、どの機械でも同じにする
+ */
+export const compareCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** 新しい形のファイル名 (id は kebab-case の EntityId。呼ぶ側が安全な名前か確かめる) */
 export const layoutComponentFileName = (id: string): string => `${id}.json`;
@@ -195,7 +201,7 @@ export function mergeLayoutComponentSources(src: LayoutComponentsSources): Merge
 
   // 新しい形
   const folder = new Map<string, { def: LayoutComponentDef; order: number; file: string }>();
-  for (const f of [...(src.files ?? [])].sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const f of [...(src.files ?? [])].sort((a, b) => compareCodeUnits(a.name, b.name))) {
     const rel = `${LAYOUT_COMPONENTS_DIR}/${f.name}`;
     if (f.error !== undefined) { issues.push({ severity: "error", code: "file-unreadable", file: rel, message: `${rel} を読めません (${f.error})。この独自部品は使えません` }); continue; }
     const def = componentOfFile(f.doc);
@@ -219,7 +225,7 @@ export function mergeLayoutComponentSources(src: LayoutComponentsSources): Merge
   }
 
   const byOrder = (a: { def: LayoutComponentDef; order: number }, b: { def: LayoutComponentDef; order: number }) =>
-    (a.order === b.order ? 0 : a.order < b.order ? -1 : 1) || a.def.id.localeCompare(b.def.id);
+    (a.order === b.order ? 0 : a.order < b.order ? -1 : 1) || compareCodeUnits(a.def.id, b.def.id);
 
   const components: LayoutComponentDef[] = [];
   const seen = new Set<string>();

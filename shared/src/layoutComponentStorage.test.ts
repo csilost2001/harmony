@@ -41,6 +41,20 @@ describe("新しい形 (1 件 1 ファイル) だけ", () => {
     expect(ids(a)).toEqual(["base", "from-branch-a", "from-branch-b"]);
     expect(ids(b)).toEqual(ids(a));
   });
+  it("同じ order の並びは文字コードの順で、動かす機械のロケールに左右されない (localeCompare を逆にしても同じ)", () => {
+    const files = [file(def("z-panel"), 10), file(def("aa-panel"), 10), file(def("B-upper"), 10)];
+    const expected = ["B-upper", "aa-panel", "z-panel"]; // 文字コードの順 (大文字が先)
+    expect(ids(mergeLayoutComponentSources({ single: null, files }))).toEqual(expected);
+    const original = String.prototype.localeCompare;
+    // デンマーク語のように aa を最後に並べる機械の代わり: 機械の言語の比べを、逆の順にする
+    String.prototype.localeCompare = function (this: string, other: string) { return -original.call(this, other); } as typeof original;
+    try {
+      expect(ids(mergeLayoutComponentSources({ single: null, files }))).toEqual(expected);
+      expect(ids(mergeLayoutComponentSources({ single: null, files: [...files].reverse() }))).toEqual(expected);
+    } finally {
+      String.prototype.localeCompare = original;
+    }
+  });
   it("ファイル名と id の食い違い・order の無いファイル・読めないファイル・形の違うファイルを指摘する (部品は捨てない)", () => {
     const m = mergeLayoutComponentSources({ single: null, files: [
       file(def("real-id"), 0, "other-name.json"),

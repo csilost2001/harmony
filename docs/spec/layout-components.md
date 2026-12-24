@@ -90,7 +90,7 @@ category: ui
 
 | 形 | 置き場所 | 中身 | 並び |
 |---|---|---|---|
-| 新しい形 (1 件 1 ファイル) | `<dataDir>/layout-components/<部品の id>.json` | `{ "$schema", "version": 1, "order": <数>, "component": { 部品の定義 } }` (schemas/v3/layout-component.v3.schema.json) | `order` の小さい順。同じ `order` は id の順 (文字の順) |
+| 新しい形 (1 件 1 ファイル) | `<dataDir>/layout-components/<部品の id>.json` | `{ "$schema", "version": 1, "order": <数>, "component": { 部品の定義 } }` (schemas/v3/layout-component.v3.schema.json) | `order` の小さい順。同じ `order` は id の文字コードの順 (動かす機械の言語に左右されない) |
 | 前の形 (1 つのファイル) | `<dataDir>/layout-components.json` | `{ "$schema", "version": 1, "components": [ ... ] }` | 配列の順 |
 
 ```json
@@ -123,7 +123,7 @@ category: ui
 移す途中で止まった・枝の取り込みで両方が入った、のどちらでも、読み手 (画面・MCP・点検・書き出し・改名) は同じ決まりで読む (共通の関数 shared の `mergeLayoutComponentSources`):
 
 1. 部品は両方の形の和。同じ id は**新しい形の中身**を使う
-2. 並びは**前の形のファイルの並び**を土台にし、新しい形にだけある部品を、その後ろに `order` の順 (同じ `order` は id の順) で並べる
+2. 並びは**前の形のファイルの並び**を土台にし、新しい形にだけある部品を、その後ろに `order` の順 (同じ `order` は id の文字コードの順) で並べる
 3. 両方あるときは警告「独自部品が … 両方にあります」(区分「独自部品の保存」)。同じ id で中身が違えば、部品ごとの警告も出す
 4. 保存・削除は断る。移す命令 (to は残したい形) をもう一度流すと片付く
 
