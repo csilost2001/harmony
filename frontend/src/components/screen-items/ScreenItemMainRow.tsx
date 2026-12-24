@@ -38,7 +38,7 @@ interface ScreenItemMainRowProps {
   showDescription?: boolean;
   handleToggleRow: (idx: number) => void;
   /** 行を選ぶ (右の詳細で開く) */
-  handleSelectRow: (idx: number) => void;
+  handleSelectRow: (idx: number, field?: "description") => void;
   handleUpdateItem: (idx: number, patch: Partial<ScreenItem>) => void;
   handleIdBlur: (idx: number, e: React.FocusEvent<HTMLInputElement>) => void;
   handleLabelBlur: (idx: number) => void;
@@ -58,7 +58,8 @@ export function ScreenItemMainRow({
         // 行の中の入力欄に入ったら、その行を選ぶ。ボタン (自動の ID・削除・マーカー) と選ぶの列は除く: ボタンを押し下げた時に選ぶと、
         // 右の詳細が開いて「説明」の列がたたまれ、指を離す前にボタンがずれて押せない
         const t = e.target as Element;
-        if (t.getAttribute("type") !== "checkbox" && !t.closest("button, [role=button]")) handleSelectRow(i);
+        // 「説明」の欄に入ったときは、選ぶと列がたたまれて欄が消えるので、右の詳細の同じ欄へ移す (選んだ側で行う)
+        if (t.getAttribute("type") !== "checkbox" && !t.closest("button, [role=button]")) handleSelectRow(i, t.closest("[data-col=description]") ? "description" : undefined);
       }}
       onClick={(e) => {
         // 行の番号 (行のつまみを含む)・入力欄でない所を押したら、その行を選ぶ。ボタン・リンク・入力欄は、それぞれの動きだけ
@@ -203,7 +204,7 @@ export function ScreenItemMainRow({
         />
       </td>
       {showDescription && (
-      <td>
+      <td data-col="description">
         <input
           className="form-control form-control-sm"
           value={item.description ?? ""}

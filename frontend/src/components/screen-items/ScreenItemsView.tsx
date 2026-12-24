@@ -894,9 +894,30 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
   const placementOf = (item: ScreenItem): "placed" | "unplaced" | "nonVisual" | "noLayout" =>
     !file?.layout ? "noLayout" : placedItemIds.has(String(item.id)) ? "placed" : (item as { nonVisual?: boolean }).nonVisual ? "nonVisual" : "unplaced";
   /** 行を選ぶ (行の番号・入力欄でない所を押す・行の中の欄に入る)。複数を選んでいる中の行なら、選びはそのまま */
-  const handleSelectRow = useCallback((idx: number) => {
-    setSelectedIndices((prev) => (prev.size > 1 && prev.has(idx) ? prev : prev.size === 1 && prev.has(idx) ? prev : new Set([idx])));
-  }, [setSelectedIndices]);
+  // 表の「説明」の欄に入ったとき: 行を選ぶと右の詳細が開いて「説明」の列がたたまれ、入った欄が消える。
+  // そのときは、右の詳細の「見た目」の「説明 (設計書用)」へフォーカスを移す (打った文字が、どこにも入らないことにしない)
+  const [focusDetailDesc, setFocusDetailDesc] = useState(0);
+  const handleSelectRow = useCallback((idx: number, field?: "description") => {
+    const prev = selectedIndices;
+    const keep = prev.size > 1 && prev.has(idx);
+    if (!keep && !(prev.size === 1 && prev.has(idx))) setSelectedIndices(new Set([idx]));
+    // 1 つだけを選ぶ (列がたたまれる) ときだけ移す。ID が空の行は右の詳細が案内だけなので移さない
+    if (field === "description" && !keep && fileRef.current?.items[idx]?.id) {
+      setDetailTab("look");
+      setFocusDetailDesc((n) => n + 1);
+    }
+  }, [setSelectedIndices, selectedIndices, setDetailTab]);
+  useEffect(() => {
+    if (!focusDetailDesc) return;
+    const id = requestAnimationFrame(() => {
+      const el = document.getElementById("sld-item-desc") as HTMLTextAreaElement | null;
+      if (!el) return;
+      el.focus();
+      const end = el.value.length;
+      el.setSelectionRange?.(end, end);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [focusDetailDesc]);
   const selectItemById = useCallback((id: string | null) => {
     const at = id ? (fileRef.current?.items.findIndex((it) => it.id === id) ?? -1) : -1;
     setSelectedIndices(at >= 0 ? new Set([at]) : new Set());

@@ -1303,6 +1303,25 @@ describe("表で見る (#1768 仕様 2.4: 行を選ぶと右の詳細)", () => {
     await waitFor(() => expect(rowEl(container, 1).getAttribute("aria-selected")).toBe("true"));
   });
 
+  it("選んでいない行の「説明」の欄に入ると、行を選び、右の詳細の「説明 (設計書用)」へ移る。1 文字ずつ打つと、その項目の説明に入る", async () => {
+    const { container } = await open(true);
+    const desc = rowEl(container, 1).querySelector<HTMLInputElement>("input[aria-label='行2の説明 (設計書用)']")!;
+    await act(async () => { desc.focus(); fireEvent.focus(desc); });
+    // 列はたたまれ (欄は消える)、フォーカスは右の詳細の同じ欄へ
+    await waitFor(() => expect((document.activeElement as HTMLElement | null)?.id).toBe("sld-item-desc"));
+    expect(container.querySelector('[data-testid="detail-head-id"]')?.textContent).toContain("qty");
+    const box = document.activeElement as HTMLTextAreaElement;
+    for (const v of ["数", "数量", "数量の入力"]) {
+      await act(async () => { fireEvent.change(box, { target: { value: v } }); });
+      expect(document.activeElement).toBe(box);
+    }
+    await act(async () => { fireEvent.blur(box); });
+    // 右の詳細を閉じると列が戻り、行 2 (数量) の説明に入っている。ほかの行には入らない
+    await act(async () => { fireEvent.keyDown(rowEl(container, 1).querySelector("td.screen-items-no")!, { key: "Escape" }); });
+    await waitFor(() => expect(rowEl(container, 1).querySelector<HTMLInputElement>("input[aria-label='行2の説明 (設計書用)']")?.value).toBe("数量の入力"));
+    expect(rowEl(container, 0).querySelector<HTMLInputElement>("input[aria-label='行1の説明 (設計書用)']")?.value).toBe("");
+  });
+
   it("画面に置いていない項目に札「画面に置いていない」、画面に表示しない項目に「画面に表示しない」。置いた項目には出さない", async () => {
     const { container } = await open();
     expect(container.querySelector('[data-testid="item-placement-0"]')).toBeNull();
