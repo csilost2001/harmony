@@ -6,6 +6,7 @@
  *   3. 単体試験・E2E に `.only(` を残さない
  *   4. backend の console.* の直書きの数 (ログは serverLog 経由)
  *   5. 巨大ファイルの行数 (1500 行を超えるものは、いまの行数より増やさない)
+ *   6. git に入れてはいけないもの: node_modules (フォルダも、別の場所を指すリンクも)・別の PC では切れる絶対の道のリンク
  * 予算 (BUDGET) を下げられたら、ここも下げる。使い方: node scripts/verify/hygiene.mjs  (npm run check に含まれる)
  */
 import { spawnSync } from "node:child_process";
@@ -37,6 +38,20 @@ function gitFiles() {
   return (ls.stdout ?? "").split("\0").filter((f) => f && SOURCE.test(f) && !SELF.test(f) && fs.existsSync(path.join(root, f)));
 }
 
+/** git に入れてはいけないもの (entries: { file, link } の一覧。link はリンクの行き先、リンクでなければ null) */
+export function forbiddenEntries(entries) {
+  return entries.filter(({ file, link }) => file.split("/").includes("node_modules") || (link !== null && path.isAbsolute(link)))
+    .map(({ file, link }) => (link === null ? file : `${file} → ${link}`));
+}
+function gitEntries() {
+  const ls = spawnSync("git", ["ls-files", "-s", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  return (ls.stdout ?? "").split("\0").filter(Boolean).map((l) => {
+    const [meta, file] = l.split("\t");
+    const [mode, sha] = meta.split(" ");
+    return { file, link: mode === "120000" ? spawnSync("git", ["cat-file", "blob", sha], { cwd: root, encoding: "utf8" }).stdout : null };
+  });
+}
+
 export function measure(files = gitFiles(), read = (f) => fs.readFileSync(path.join(root, f), "utf8")) {
   const out = { disableWithoutReason: [], badTodo: [], only: [], backendConsole: [], big: {} };
   for (const f of files) {
@@ -58,6 +73,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const m = measure();
   if (process.argv.includes("--print")) { console.log(JSON.stringify({ disableWithoutReason: m.disableWithoutReason.length, backendConsole: m.backendConsole.length, big: m.big }, null, 2)); process.exit(0); }
   const problems = [];
+  const forbidden = forbiddenEntries(gitEntries());
+  if (forbidden.length) problems.push(`git に入れてはいけないものが入っています (git rm --cached で外してください): ${forbidden.slice(0, 5).join(", ")}`);
   if (m.only.length) problems.push(`.only( が残っています: ${m.only.slice(0, 5).join(", ")}`);
   if (m.badTodo.length) problems.push(`TODO / FIXME は TODO(#番号) の形にしてください: ${m.badTodo.slice(0, 5).join(", ")}`);
   if (m.disableWithoutReason.length > BUDGET.disableWithoutReason) problems.push(`eslint-disable に理由がないものが ${m.disableWithoutReason.length} 件 (予算 ${BUDGET.disableWithoutReason})。\`// eslint-disable-next-line ルール -- 理由\` の形にしてください。増えた分: ${m.disableWithoutReason.slice(-3).join(", ")}`);
