@@ -392,7 +392,7 @@ describe("独自部品を写す: 前の形 (1 つのファイル)・新しい形
   });
 });
 
-describe("人が画面で編集中に、AI が designer__patch_design で書いても、人の編集中の内容は失われない (#2370 の条件)", () => {
+describe("人が画面で編集中に、AI が designer__patch_design で書いても、人の編集中の内容は失われない", () => {
   it("AI の返りに編集中の知らせ。人の作業コピーはそのまま。人の保存は確認になり、保存しない (キャンセル) なら作業コピーが残り、上書き (force) なら人の内容で書ける", async () => {
     const HUMAN = `mcp-tool-gaps-human-${process.pid}`;
     wsConnect(HUMAN);
