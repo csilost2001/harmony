@@ -55,12 +55,12 @@ export const screenLayoutTools = [
   },
   {
     name: "designer__delete_layout_component",
-    description: "プロジェクト独自部品を削除します。画面や他の独自部品から使われている場合は force: true を指定しない限り削除せず、使用箇所を返します。",
+    description: "プロジェクト独自部品を削除します。",
     inputSchema: {
       type: "object" as const,
       properties: {
         componentId: { type: "string", description: "独自部品の ID" },
-        force: { type: "boolean", description: "使用中でも削除する (使っている部品は「定義が見つかりません」になる)" },
+        force: { type: "boolean", description: "true で、使用中でも削除する (使っている画面・部品は「定義が見つかりません」になる)" },
       },
       required: ["componentId"],
     },
