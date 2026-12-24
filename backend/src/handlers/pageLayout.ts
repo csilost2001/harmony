@@ -26,7 +26,7 @@ import { withProjectLock } from "../storageCore.js";
 import { validateDocSchema } from "../projectStorageSchema.js";
 import { locateEntityFile } from "../fileVersions.js";
 import { readFileVersion } from "../writeExpectations.js";
-import { assertSameId, guardReplace, inheritIdentity, isRefusal, textDone, versionContent, writeIssues } from "../mcpReplaceGuard.js";
+import { assertSameId, guardReplace, inheritIdentity, isRefusal, textDone, stripReadMeta, withVersionField, writeIssues } from "../mcpReplaceGuard.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -114,7 +114,7 @@ export const handlePageLayoutTool: ToolHandler = async (name, args, root) => {
       if (!existing) {
         throw new McpError(ErrorCode.InvalidParams, `PageLayout ${a.pageLayoutId} が見つかりません`);
       }
-      const def = a.definition as Record<string, unknown>;
+      const def = stripReadMeta(a.definition as Record<string, unknown>);
       if (!isRecord(def)) throw new McpError(ErrorCode.InvalidParams, "definition は JSON のオブジェクトで指定してください");
       assertSameId("pageLayoutId", a.pageLayoutId, "definition.id", def.id);
       const plId: string = a.pageLayoutId;
@@ -189,7 +189,7 @@ export const handlePageLayoutTool: ToolHandler = async (name, args, root) => {
       if (!data) {
         return { content: [{ type: "text", text: `PageLayout ${a.pageLayoutId} が見つかりません。` }] };
       }
-      return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }, versionContent(await readFileVersion((await locateEntityFile(root, "page-layout", a.pageLayoutId)).absPath))] };
+      return { content: [{ type: "text", text: JSON.stringify(withVersionField(data, await readFileVersion((await locateEntityFile(root, "page-layout", a.pageLayoutId)).absPath)), null, 2) }] };
     }
 
     case "designer__save_page_layout": {
@@ -201,7 +201,7 @@ export const handlePageLayoutTool: ToolHandler = async (name, args, root) => {
       if (!isRecord(a.data)) throw new McpError(ErrorCode.InvalidParams, "data は JSON のオブジェクトで指定してください");
       assertSameId("pageLayoutId", a.pageLayoutId, "data.id", a.data.id);
       const plId: string = a.pageLayoutId;
-      const data = a.data;
+      const data = stripReadMeta(a.data);
       const out = await guardReplace("designer__save_page_layout", root, {
         file: (await locateEntityFile(root, "page-layout", plId)).absPath, label: `ページレイアウト ${plId}`,
         session: { resourceType: "page-layout", resourceId: plId }, readArgs: { pageLayoutId: plId },

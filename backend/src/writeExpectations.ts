@@ -15,6 +15,22 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 
+/**
+ * MCP の読む道具が、原本の JSON のいちばん外に足す、設計の中身でない欄。原本のファイルには 1 度も書かない
+ * (書く道具が取り除き、書き込みの共通の関数 writeJSON も、いちばん外にあれば取り除く。中の欄は触らない)
+ */
+export const READ_META_KEYS = ["_version", "_mcpSource"] as const;
+
+/** いちばん外の READ_META_KEYS を除いた写し (無ければそのまま返す。中の欄・順番は変えない) */
+export function omitReadMeta<T>(data: T): T {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+  const rec = data as Record<string, unknown>;
+  if (!READ_META_KEYS.some((k) => Object.prototype.hasOwnProperty.call(rec, k))) return data;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rec)) if (!(READ_META_KEYS as readonly string[]).includes(k)) out[k] = v;
+  return out as T;
+}
+
 /** ファイルの中から、版を計算する部分を取り出す (省略 = ファイル全体) */
 export type VersionPick = (parsed: unknown) => unknown;
 

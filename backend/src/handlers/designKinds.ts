@@ -30,7 +30,7 @@ import path from "node:path";
 import { validateBySchemaFile, validateDocSchema, validateGenericDefinitionSchema } from "../projectStorageSchema.js";
 import { locateEntityFile } from "../fileVersions.js";
 import { readFileVersion } from "../writeExpectations.js";
-import { assertSameId, guardReplace, inheritIdentity, isRefusal, jsonDone, versionContent, writeIssues } from "../mcpReplaceGuard.js";
+import { assertSameId, guardReplace, inheritIdentity, isRefusal, jsonDone, stripReadMeta, withVersionField, writeIssues } from "../mcpReplaceGuard.js";
 import { listConventionEntries, planConventionUpdate, summarizeConventions, type UpdateOp } from "../conventionEntries.js";
 import { workspaceContextManager } from "../workspaceState.js";
 
@@ -68,7 +68,7 @@ async function createdAtOf(kind: "table" | "processFlow", id: string, root: stri
 }
 
 /** 読む道具の返りに、版の欄を足す (#1797) */
-const withVersion = (res: { content: Array<{ type: "text"; text: string }> }, version: string | null) => ({ content: [...res.content, versionContent(version)] });
+const withVersion = (obj: unknown, version: string | null) => json(withVersionField(obj, version));
 
 /** harmony.json の中の技術スタック */
 const techStackPick = (p: unknown): unknown => (isRecord(p) ? p.techStack : undefined);
@@ -128,19 +128,19 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
         try { assertSafeName(a.name, "name"); } catch (e) { throw bad((e as Error).message); }
         const found = await readGenericDefinition(a.name as string, dk, root);
         if (!found) throw bad(`${dk}「${a.name}」が見つかりません (designer__list_designs で一覧)`);
-        return withVersion(json(found), await readFileVersion(await designFile(root, kind, a.name as string, dk)));
+        return withVersion(found, await readFileVersion(await designFile(root, kind, a.name as string, dk)));
       }
       assertEntityIdMcp(a.id, "id");
       const read = kind === "sequence" ? readSequence : kind === "view" ? readView : readViewDefinition;
       const found = await read(a.id, root);
       if (!found) throw bad(`${kind}「${a.id}」が見つかりません (designer__list_designs で一覧)`);
-      return withVersion(json(found), await readFileVersion(await designFile(root, kind, a.id)));
+      return withVersion(found, await readFileVersion(await designFile(root, kind, a.id)));
     }
 
     case "designer__save_design": {
       const kind = kindOf(a);
       if (!isRecord(a.design)) throw bad("design は JSON のオブジェクトで指定してください");
-      const design = a.design;
+      const design = stripReadMeta({ ...a.design });
       if (kind === "genericDefinition") {
         const dk = definitionKindOf(a);
         const nm = typeof a.name === "string" ? a.name : typeof design.name === "string" ? design.name : undefined;
@@ -208,7 +208,7 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
       const filtered = ["category", "keyPrefix", "query", "keysOnly", "limit", "offset"].some((k) => a[k] !== undefined);
       if (!filtered) {
         const whole = JSON.stringify(c, null, 2);
-        if (whole.length <= CONVENTIONS_WHOLE_MAX_CHARS || a.full === true) return { content: [{ type: "text" as const, text: whole }, versionContent(convVersion, "規約の全体の版です。designer__save_conventions (全体の置き換え) では、この version を baseVersion に渡してください")] };
+        if (whole.length <= CONVENTIONS_WHOLE_MAX_CHARS || a.full === true) return { content: [{ type: "text" as const, text: JSON.stringify(withVersionField(c, convVersion), null, 2) }] };
         return json({ version: convVersion,
           tooLarge: true, chars: whole.length, ...(await summarizeConventions(c)),
           note: `規約が大きい (${whole.length} 文字) ので、全体ではなく区分ごとの件数を返しました。category・keyPrefix・query・keysOnly・limit・offset で絞って読んでください (全体が要るときだけ full: true)。1 件ずつの追加・変更・削除は designer__update_convention_entries`,
@@ -258,7 +258,7 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
 
     case "designer__save_conventions": {
       if (!isRecord(a.conventions)) throw bad("conventions は JSON のオブジェクトで指定してください");
-      const conventions = a.conventions;
+      const conventions = stripReadMeta({ ...a.conventions });
       const convFile = conventionsFile(await ensureDataDirFromRoot(root));
       // 1 件ずつの更新と重ならないように、同じ鍵の中で版を確かめて書く
       const out = await withFileLock(convFile, () => guardReplace("designer__save_conventions", root, {
@@ -353,13 +353,13 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
     case "designer__get_tech_stack": {
       const project = await readProject(root);
       return isRecord(project) && project.techStack
-        ? withVersion(json(project.techStack), await readFileVersion(harmonyFile(root), techStackPick))
+        ? withVersion(project.techStack, await readFileVersion(harmonyFile(root), techStackPick))
         : { content: [{ type: "text" as const, text: "技術スタック (harmony.json の techStack) は未設定です。designer__save_tech_stack で設定できます (create: true で作る)" }] };
     }
 
     case "designer__save_tech_stack": {
       if (!isRecord(a.techStack)) throw bad("techStack は JSON のオブジェクトで指定してください (designer / backend / database など)");
-      const techStack = a.techStack;
+      const techStack = stripReadMeta({ ...a.techStack });
       const out = await withProjectLock(root, async () => {
         const project = await readProject(root);
         if (!isRecord(project)) throw bad("harmony.json を読めません (ワークスペースを確かめてください)");

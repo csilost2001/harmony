@@ -55,7 +55,7 @@ import { withProjectLock } from "../storageCore.js";
 import { validateEntitySchema } from "../projectStorageSchema.js";
 import { locateEntityFile } from "../fileVersions.js";
 import { readFileVersion } from "../writeExpectations.js";
-import { guardReplace, hasEditingParticipant, inheritIdentity, isRefusal, textDone, versionContent, writeIssues } from "../mcpReplaceGuard.js";
+import { guardReplace, hasEditingParticipant, inheritIdentity, isRefusal, textDone, stripReadMeta, writeIssues } from "../mcpReplaceGuard.js";
 import { allStepIdsOf } from "./flowBatch.js";
 import { assertEntityId, assertPathContained } from "../security/idValidator.js";
 
@@ -432,10 +432,10 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
         throw new McpError(ErrorCode.InvalidParams, `処理フロー ${a.processFlowId} が見つかりません`);
       }
       const source = liveData ? "browser live (unsaved 変更を含む)" : "file";
-      const enriched = { _mcpSource: source, ...(pfData as Record<string, unknown>) };
       // 版は、原本のファイルの版 (画面で開いている中身を返したときも、書くときに確かめるのはファイル。#1797)
       const pfVersion = await readFileVersion((await locateEntityFile(root, "process-flow", a.processFlowId)).absPath);
-      return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }, versionContent(pfVersion, liveData ? "version は原本のファイルの版です (返した中身は、画面で開いている保存前の中身を含みます)。書くときは、この version を baseVersion に渡してください" : undefined)] };
+      const enriched = { _version: pfVersion, _mcpSource: source, ...(pfData as Record<string, unknown>) };
+      return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }] };
     }
 
     case "designer__add_process_flow": {
@@ -492,7 +492,7 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
       }
       // S-002 + #1294 I-2: ID validation (RFC #1284 移行期間 compat = EntityId | UUID v4)
       assertEntityIdMcp(a.processFlowId, "processFlowId");
-      const pfDef = a.definition as Record<string, unknown>;
+      const pfDef = stripReadMeta(a.definition as Record<string, unknown>);
       // #1294 I-2 review Should-fix #2: meta.id と URL/path 上の processFlowId の整合性 check
       // rename は I-6 スコープのため、本 PR では「不一致 = エラー」で sealed する。
       const pfMetaIn = isRecord(pfDef.meta) ? pfDef.meta : null;

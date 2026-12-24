@@ -20,7 +20,7 @@ import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
 import { validateDocSchema } from "../projectStorageSchema.js";
 import { locateEntityFile } from "../fileVersions.js";
 import { readFileVersion } from "../writeExpectations.js";
-import { assertSameId, guardReplace, inheritIdentity, isRefusal, jsonDone, writeIssues } from "../mcpReplaceGuard.js";
+import { assertSameId, guardReplace, inheritIdentity, isRefusal, jsonDone, writeIssues, stripReadMeta } from "../mcpReplaceGuard.js";
 
 const json = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }] });
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -71,7 +71,7 @@ export const handleBusinessFlowTool: ToolHandler = async (name, args, root, sess
       }
       assertSameId("flowId", a.flowId, "flow.id", a.flow.id);
       const docId: string = a.flowId;
-      const incoming: Record<string, unknown> = { ...a.flow, id: docId };
+      const incoming: Record<string, unknown> = stripReadMeta({ ...a.flow, id: docId });
       const out = await guardReplace("designer__save_business_flow", root, {
         file: (await locateEntityFile(root, "business-flow", docId)).absPath, label: `業務フロー「${docId}」`,
         session: { resourceType: "business-flow", resourceId: docId }, readArgs: { flowId: docId },

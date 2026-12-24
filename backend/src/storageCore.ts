@@ -5,7 +5,7 @@
  */
 import { backupBeforeOverwrite } from "./fileBackup.js";
 import { explainWriteError } from "./writeErrors.js";
-import { guardedFileWrite } from "./writeExpectations.js";
+import { guardedFileWrite, omitReadMeta } from "./writeExpectations.js";
 import fs from "fs/promises";
 import path from "path";
 import crypto from "node:crypto";
@@ -170,6 +170,8 @@ const preWriteGuards: PreWriteGuard[] = [];
 export function addPreWriteGuard(g: PreWriteGuard): void { preWriteGuards.push(g); }
 
 export async function writeJSON(filePath: string, data: unknown): Promise<void> {
+  // 読む道具が足した、設計の中身でない欄 (_version・_mcpSource) は、原本に書かない (いちばん外だけ。#1797)
+  data = omitReadMeta(data);
   for (const g of preWriteGuards) await g(filePath, data);
   const json = JSON.stringify(data, null, 2);
   await fs.mkdir(path.dirname(filePath), { recursive: true });

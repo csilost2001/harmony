@@ -17,7 +17,7 @@ import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
 import { validateDocSchema } from "../projectStorageSchema.js";
 import { locateEntityFile } from "../fileVersions.js";
 import { readFileVersion } from "../writeExpectations.js";
-import { assertSameId, guardReplace, inheritIdentity, isRefusal, jsonDone, writeIssues } from "../mcpReplaceGuard.js";
+import { assertSameId, guardReplace, inheritIdentity, isRefusal, jsonDone, writeIssues, stripReadMeta } from "../mcpReplaceGuard.js";
 
 const json = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }] });
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -66,7 +66,7 @@ export const handleReportTool: ToolHandler = async (name, args, root, sessionId)
       }
       assertSameId("reportId", a.reportId, "report.id", a.report.id);
       const docId: string = a.reportId;
-      const incoming: Record<string, unknown> = { ...a.report, id: docId };
+      const incoming: Record<string, unknown> = stripReadMeta({ ...a.report, id: docId });
       const out = await guardReplace("designer__save_report", root, {
         file: (await locateEntityFile(root, "report", docId)).absPath, label: `帳票「${docId}」`,
         session: { resourceType: "report", resourceId: docId }, readArgs: { reportId: docId },

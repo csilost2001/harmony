@@ -51,7 +51,9 @@ afterAll(async () => { await fs.rm(ROOT, { recursive: true, force: true, maxRetr
 describe("帳票の MCP tool", () => {
   it("保存すると id がファイル名に固定され、$schema と日時が付き、検証の指摘は無い", async () => {
     expect((await call("designer__list_reports", {})).reports).toEqual([]);
-    const res = await call("designer__save_report", { reportId: "note", report: report({ id: "別の id" }) });
+    // 仕様の変更 (#1797): 引数の id と中身の id が違えば、黙って引数の id で保存せず、断る
+    await expect(call("designer__save_report", { reportId: "note", report: report({ id: "別の id" }) })).rejects.toThrow(/report\.id「別の id」が違います/);
+    const res = await call("designer__save_report", { reportId: "note", report: report() });
     expect(res.saved).toBe(true);
     expect(res.counts).toEqual({ error: 0, warning: 0, info: 0 });
     const raw = JSON.parse(await fs.readFile(path.join(ROOT, "harmony", "reports", "note.json"), "utf-8"));
@@ -62,7 +64,8 @@ describe("帳票の MCP tool", () => {
   it("上書きしても作成日時は変わらない", async () => {
     const before = await readReport("note", ROOT);
     await new Promise((r) => setTimeout(r, 5));
-    await call("designer__save_report", { reportId: "note", report: report({ name: "納品書 (改)" }) });
+    const baseVersion = (await call("designer__get_report", { reportId: "note" })).version; // #1797: 置き換えは読んだ版を渡す
+    await call("designer__save_report", { reportId: "note", report: report({ name: "納品書 (改)" }), baseVersion });
     const after = await readReport("note", ROOT);
     expect(after!.createdAt).toBe(before!.createdAt);
     expect(after!.updatedAt).not.toBe(before!.updatedAt);

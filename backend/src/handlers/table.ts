@@ -27,7 +27,7 @@ import { withProjectLock } from "../storageCore.js";
 import { validateEntitySchema } from "../projectStorageSchema.js";
 import { locateEntityFile } from "../fileVersions.js";
 import { readFileVersion } from "../writeExpectations.js";
-import { assertSameId, guardReplace, inheritIdentity, isRefusal, textDone, versionContent, writeIssues } from "../mcpReplaceGuard.js";
+import { assertSameId, guardReplace, inheritIdentity, isRefusal, textDone, stripReadMeta, withVersionField, writeIssues } from "../mcpReplaceGuard.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -137,7 +137,7 @@ export const handleTableTool: ToolHandler = async (name, args, root) => {
       if (!tableData) {
         throw new McpError(ErrorCode.InvalidParams, `テーブル ${a.tableId} が見つかりません`);
       }
-      return { content: [{ type: "text", text: JSON.stringify(tableData, null, 2) }, versionContent(await readFileVersion((await locateEntityFile(root, "table", a.tableId)).absPath))] };
+      return { content: [{ type: "text", text: JSON.stringify(withVersionField(tableData, await readFileVersion((await locateEntityFile(root, "table", a.tableId)).absPath)), null, 2) }] };
     }
 
     case "designer__add_table": {
@@ -195,7 +195,7 @@ export const handleTableTool: ToolHandler = async (name, args, root) => {
       // S-002: ID validation
       assertEntityIdMcp(a.tableId, "tableId");
       const tableId: string = a.tableId;
-      const def = a.definition as Record<string, unknown>;
+      const def = stripReadMeta(a.definition as Record<string, unknown>);
       assertSameId("tableId", tableId, "definition.id", def.id);
       const file = (await locateEntityFile(root, "table", tableId)).absPath;
       // 鍵の順: harmony.json の鍵 → (書き込みの中で) テーブルのファイルの鍵。版は書く直前にも確かめる (#1797)

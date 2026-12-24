@@ -37,6 +37,12 @@ const text = async (name: string, args: Record<string, unknown> = {}) => {
   if (!res) throw new Error(`未処理のツール: ${name}`);
   return res.content[0].text;
 };
+/** update_table を、読んだ版を渡して呼ぶ (#1797: 既にあるテーブルの置き換えは baseVersion が要る) */
+const updateTable = async (args: Record<string, unknown>) => {
+  const read = await handleTableTool("designer__get_table", { tableId: args.tableId }, ROOT, "s").catch(() => null) as { content: Array<{ text: string }> } | null;
+  const baseVersion = read ? (JSON.parse(read.content[0].text) as { _version?: string })._version : undefined;
+  return text("designer__update_table", { ...args, ...(baseVersion ? { baseVersion } : {}) });
+};
 const idOf = (message: string) => /ID: (table-[0-9a-f]+)/.exec(message)![1];
 
 async function validateHarmony(): Promise<{ ok: boolean; errors: unknown }> {
@@ -59,7 +65,7 @@ describe("designer__add_table / update_table / remove_table は v3 の harmony.j
     expect((await validateHarmony()).ok).toBe(true);
 
     const def = { id, physicalName: "expenses", name: "経費明細", category: "トランザクション", columns };
-    await text("designer__update_table", { tableId: id, definition: def });
+    await updateTable({ tableId: id, definition: def });
     const v = await validateHarmony();
     expect(v.ok, JSON.stringify(v.errors)).toBe(true);
     const project = await readProject(ROOT) as Record<string, unknown>;
@@ -84,7 +90,7 @@ describe("designer__add_table / update_table / remove_table は v3 の harmony.j
   it("2 件目の並び順 (no) は続き番号になり、更新しても変わらない", async () => {
     const a = idOf(await text("designer__add_table", { physicalName: "orders", name: "注文" }));
     const b = idOf(await text("designer__add_table", { physicalName: "customers", name: "顧客" }));
-    await text("designer__update_table", { tableId: a, definition: { id: a, physicalName: "orders", name: "注文", columns } });
+    await updateTable({ tableId: a, definition: { id: a, physicalName: "orders", name: "注文", columns } });
     const entries = ((await readProject(ROOT)) as { entities: { tables: Array<{ id: string; no: number }> } }).entities.tables;
     expect(entries.map((e) => [e.id, e.no])).toEqual([[a, 1], [b, 2]]);
   });
@@ -112,16 +118,16 @@ describe("designer__add_table / update_table / remove_table は v3 の harmony.j
     const id = idOf(await text("designer__add_table", { physicalName: "expenses", name: "経費" }));
     const beforeProject = await fs.readFile(path.join(ROOT, "harmony.json"), "utf-8");
     const beforeTable = await fs.readFile(path.join(ROOT, "design", "tables", `${id}.json`), "utf-8");
-    await expect(text("designer__update_table", { tableId: id, definition: { id, physicalName: "expenses", name: "経費", maturity: "done", columns } }))
+    await expect(updateTable({ tableId: id, definition: { id, physicalName: "expenses", name: "経費", maturity: "done", columns } }))
       .rejects.toThrow(/スキーマに合いません.*maturity.*draft/);
-    await expect(text("designer__update_table", { tableId: id, definition: { id, physicalName: "expenses", name: "経費", category: 5, columns } }))
+    await expect(updateTable({ tableId: id, definition: { id, physicalName: "expenses", name: "経費", category: 5, columns } }))
       .rejects.toThrow(/スキーマに合いません/);
     expect(await fs.readFile(path.join(ROOT, "harmony.json"), "utf-8")).toBe(beforeProject);
     expect(await fs.readFile(path.join(ROOT, "design", "tables", `${id}.json`), "utf-8")).toBe(beforeTable);
     expect((await validateHarmony()).ok).toBe(true);
 
     // 正しい maturity は通る
-    await text("designer__update_table", { tableId: id, definition: { id, physicalName: "expenses", name: "経費", maturity: "committed", columns } });
+    await updateTable({ tableId: id, definition: { id, physicalName: "expenses", name: "経費", maturity: "committed", columns } });
     const entries = ((await readProject(ROOT)) as { entities: { tables: Array<Record<string, unknown>> } }).entities.tables;
     expect(entries[0]).toMatchObject({ id, maturity: "committed" });
     expect((await validateHarmony()).ok).toBe(true);
@@ -142,14 +148,14 @@ describe("designer__add_table / update_table / remove_table は v3 の harmony.j
     const b = idOf(await text("designer__add_table", { physicalName: "customers", name: "顧客" }));
     const beforeProject = await fs.readFile(path.join(ROOT, "harmony.json"), "utf-8");
     const beforeTable = await fs.readFile(path.join(ROOT, "design", "tables", `${b}.json`), "utf-8");
-    await expect(text("designer__update_table", { tableId: b, definition: { id: b, physicalName: "orders", name: "顧客", columns } }))
+    await expect(updateTable({ tableId: b, definition: { id: b, physicalName: "orders", name: "顧客", columns } }))
       .rejects.toThrow(new RegExp(`物理名 orders のテーブルはすでにあります.*${a}`));
     expect(await fs.readFile(path.join(ROOT, "harmony.json"), "utf-8")).toBe(beforeProject);
     expect(await fs.readFile(path.join(ROOT, "design", "tables", `${b}.json`), "utf-8")).toBe(beforeTable);
     // 自分自身と同じ値は可
-    await text("designer__update_table", { tableId: b, definition: { id: b, physicalName: "customers", name: "顧客 2", columns } });
+    await updateTable({ tableId: b, definition: { id: b, physicalName: "customers", name: "顧客 2", columns } });
     // 別の (空いている) 値への変更も可
-    await text("designer__update_table", { tableId: b, definition: { id: b, physicalName: "clients", name: "顧客 2", columns } });
+    await updateTable({ tableId: b, definition: { id: b, physicalName: "clients", name: "顧客 2", columns } });
     const entries = ((await readProject(ROOT)) as { entities: { tables: Array<Record<string, unknown>> } }).entities.tables;
     expect(entries.find((e) => e.id === b)).toMatchObject({ physicalName: "clients", name: "顧客 2" });
     expect((await validateHarmony()).ok).toBe(true);
@@ -172,7 +178,7 @@ describe("designer__add_table / update_table / remove_table は v3 の harmony.j
 
   it("DDL と ER の tool も、v3 の一覧 (entities.tables) からテーブルを見つける", async () => {
     const id = idOf(await text("designer__add_table", { physicalName: "expenses", name: "経費" }));
-    await text("designer__update_table", { tableId: id, definition: { id, physicalName: "expenses", name: "経費", columns } });
+    await updateTable({ tableId: id, definition: { id, physicalName: "expenses", name: "経費", columns } });
     const res = await handleExportTool("designer__generate_ddl", {}, ROOT, "s") as { content: Array<{ text: string }> };
     expect(res.content[0].text).toContain("CREATE TABLE"); // 見つかれば DDL が出る (一覧が最上位の tables だった頃は「対象が見つかりません」だった)
   });
@@ -180,11 +186,11 @@ describe("designer__add_table / update_table / remove_table は v3 の harmony.j
   it("generate_ddl は、テーブル名・カラム名・主キー・索引・外部キー参照を表示名でなく物理名 (physicalName) で出す", async () => {
     const parent = idOf(await text("designer__add_table", { physicalName: "customers", name: "顧客" }));
     const child = idOf(await text("designer__add_table", { physicalName: "orders", name: "注文" }));
-    await text("designer__update_table", { tableId: parent, definition: {
+    await updateTable({ tableId: parent, definition: {
       id: parent, physicalName: "customers", name: "顧客",
       columns: [{ id: "cust-id", physicalName: "customer_id", name: "顧客番号", dataType: "INTEGER", notNull: true, primaryKey: true }],
     } });
-    await text("designer__update_table", { tableId: child, definition: {
+    await updateTable({ tableId: child, definition: {
       id: child, physicalName: "orders", name: "注文",
       columns: [
         { id: "ord-id", physicalName: "order_id", name: "注文番号", dataType: "INTEGER", notNull: true, primaryKey: true },
@@ -216,12 +222,12 @@ describe("designer__add_table / update_table / remove_table は v3 の harmony.j
 
   it("generate_ddl は、物理名が未設定のテーブル・カラムがあっても止まらず、足りない場所を書いたコメントを出す", async () => {
     const id = idOf(await text("designer__add_table", { physicalName: "expenses", name: "経費" }));
-    await text("designer__update_table", { tableId: id, definition: {
+    await updateTable({ tableId: id, definition: {
       id, physicalName: "expenses", name: "経費",
       columns: [{ id: "c1", name: "金額", dataType: "INTEGER" }],
     } });
     const ok = idOf(await text("designer__add_table", { physicalName: "customers", name: "顧客" }));
-    await text("designer__update_table", { tableId: ok, definition: { id: ok, physicalName: "customers", name: "顧客", columns } });
+    await updateTable({ tableId: ok, definition: { id: ok, physicalName: "customers", name: "顧客", columns } });
     const res = await handleExportTool("designer__generate_ddl", {}, ROOT, "s") as { content: Array<{ text: string }> };
     const ddl = res.content[0].text;
     expect(ddl).toContain("-- テーブル expenses: 物理名 (physicalName) が未設定のため DDL を出せません (カラム「金額」の physicalName)");
@@ -230,9 +236,9 @@ describe("designer__add_table / update_table / remove_table は v3 の harmony.j
 
   it("generate_ddl は、DDL を出せない (物理名なし) テーブルを指す外部キーをコメントにし、知らない dialect は 1 行目で知らせる", async () => {
     const broken = idOf(await text("designer__add_table", { physicalName: "expenses", name: "経費" }));
-    await text("designer__update_table", { tableId: broken, definition: { id: broken, physicalName: "expenses", name: "経費", columns: [{ id: "c1", name: "金額", dataType: "INTEGER" }] } });
+    await updateTable({ tableId: broken, definition: { id: broken, physicalName: "expenses", name: "経費", columns: [{ id: "c1", name: "金額", dataType: "INTEGER" }] } });
     const child = idOf(await text("designer__add_table", { physicalName: "receipts", name: "領収書" }));
-    await text("designer__update_table", { tableId: child, definition: {
+    await updateTable({ tableId: child, definition: {
       id: child, physicalName: "receipts", name: "領収書",
       columns: [{ id: "r1", physicalName: "expense_id", name: "経費", dataType: "INTEGER" }],
       constraints: [{ kind: "foreignKey", id: "fk-exp", physicalName: "fk_receipts_expense", columnIds: ["r1"], referencedTableId: broken, referencedColumnIds: ["c1"] }],
@@ -247,11 +253,11 @@ describe("designer__add_table / update_table / remove_table は v3 の harmony.j
     // 参照する側 (orders) を先に作る
     const child = idOf(await text("designer__add_table", { physicalName: "orders", name: "注文" }));
     const parent = idOf(await text("designer__add_table", { physicalName: "customers", name: "顧客" }));
-    await text("designer__update_table", { tableId: parent, definition: {
+    await updateTable({ tableId: parent, definition: {
       id: parent, physicalName: "customers", name: "顧客",
       columns: [{ id: "cust-id", physicalName: "customer_id", name: "顧客番号", dataType: "INTEGER", notNull: true, primaryKey: true }],
     } });
-    await text("designer__update_table", { tableId: child, definition: {
+    await updateTable({ tableId: child, definition: {
       id: child, physicalName: "orders", name: "注文",
       columns: [{ id: "ord-id", physicalName: "order_id", name: "注文番号", dataType: "INTEGER", notNull: true, primaryKey: true }, { id: "ord-cust", physicalName: "customer_id", name: "顧客", dataType: "INTEGER" }],
       constraints: [
@@ -270,7 +276,7 @@ describe("designer__add_table / update_table / remove_table は v3 の harmony.j
 
   it("generate_ddl は、dialect を省略すると技術スタックの DB の種類で出す (連番・JSON が DB の書き方になる。#1598)", async () => {
     const id = idOf(await text("designer__add_table", { physicalName: "journals", name: "仕訳" }));
-    await text("designer__update_table", { tableId: id, definition: {
+    await updateTable({ tableId: id, definition: {
       id, physicalName: "journals", name: "仕訳",
       columns: [
         { id: "c1", physicalName: "id", name: "ID", dataType: "BIGINT", notNull: true, primaryKey: true, autoIncrement: true },

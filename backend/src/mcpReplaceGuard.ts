@@ -13,7 +13,7 @@
  */
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import type { ErrorObject } from "ajv";
-import { readFileVersion, withWriteExpectations, WriteVersionConflictError, type VersionPick } from "./writeExpectations.js";
+import { READ_META_KEYS, readFileVersion, withWriteExpectations, WriteVersionConflictError, type VersionPick } from "./writeExpectations.js";
 import { codeTag } from "./mcpGuard.js";
 import { describeAjvError } from "./ajvMessages.js";
 import { wsBridge } from "./wsBridge.js";
@@ -24,9 +24,20 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 export { REPLACE_TOOLS, WRITE_TOOL_CLASSES, replaceArgsSchema, type ReplaceToolName, type WriteToolClass } from "./mcpReplaceTools.js";
 import { REPLACE_TOOLS, type ReplaceToolName } from "./mcpReplaceTools.js";
 
-/** 読む道具の返りに足す、版の欄 (設計の中身には足さない: 書き戻すとスキーマ違反になるため) */
-export function versionContent(version: string | null, note?: string): { type: "text"; text: string } {
-  return { type: "text", text: JSON.stringify({ version, note: note ?? "書くときは、この version を baseVersion に渡してください (読んだあとにほかの変更があれば、書かずに知らせます)" }) };
+/** 読む道具が原本の JSON に足す、設計の中身でない欄 (書く道具は取り除いてから書く) */
+export { READ_META_KEYS } from "./writeExpectations.js";
+export const VERSION_NOTE = "_version は中身の版 (設計の中身ではない)。書くときは baseVersion に渡す (読んだあとにほかの変更があれば、書かずに知らせる)";
+
+/** 原本をそのまま返す読む道具の返り: 先頭に _version を足す (返りの欄は 1 つのまま。つないで JSON として読む使い方を壊さない) */
+export function withVersionField(obj: unknown, version: string | null): Record<string, unknown> {
+  return isRecord(obj) ? { _version: version, ...obj } : { _version: version, value: obj };
+}
+
+/** 書く道具に渡された設計から、読む道具が足した欄を取り除く (そのまま書くとスキーマにない項目になる) */
+export function stripReadMeta<T>(design: T): T {
+  if (!isRecord(design)) return design;
+  for (const k of READ_META_KEYS) delete design[k];
+  return design;
 }
 
 export interface ReplaceTarget {

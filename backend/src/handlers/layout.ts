@@ -27,7 +27,7 @@ import { validateEntitySchema } from "../projectStorageSchema.js";
 import { locateEntityFile } from "../fileVersions.js";
 import { readFileVersion } from "../writeExpectations.js";
 import { ensureDataDirFromRoot, layoutComponentsFile, readJSON, resolveDataRoot } from "../storageCore.js";
-import { guardReplace, inheritIdentity, isRefusal, jsonDone, writeIssues } from "../mcpReplaceGuard.js";
+import { guardReplace, inheritIdentity, isRefusal, jsonDone, writeIssues, stripReadMeta } from "../mcpReplaceGuard.js";
 
 const json = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }] });
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -170,7 +170,7 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       const out = await guardReplace("designer__save_layout_component", root, {
         file, pick: componentPick(def.id), label: `独自部品 ${def.id}`,
       }, a, async (prev) => {
-        const comp = c as Record<string, unknown> & { id: string };
+        const comp = stripReadMeta(c as Record<string, unknown> & { id: string });
         inheritIdentity(prev, comp);
         await upsertLayoutComponent(comp, root);
         return writeIssues(prev, comp, null, layoutNodeIdGroups);
