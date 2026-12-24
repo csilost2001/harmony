@@ -64,3 +64,20 @@ export function itemColumnMismatches(items: readonly ScreenItem[], tables: reado
 export function fixPatch(row: ItemMismatchRow): Partial<ScreenItem> {
   return Object.assign({}, ...row.mismatches.map((m) => m.fix ?? {}));
 }
+
+/**
+ * 項目をあとから列に結んだとき、項目に**まだ入っていない**型・最大桁・必須を、列から入れる変更 (#1768 仕様 5.2)。
+ * すでに入っている値は変えない (列と違えば、食い違いとして「列に合わせる」に出る)。filled は知らせの文 (「型 文字」など)
+ */
+export function fillFromColumn(item: ScreenItem, col: Column): { patch: Partial<ScreenItem>; filled: string[] } {
+  const patch: Partial<ScreenItem> = {};
+  const filled: string[] = [];
+  const expected = fieldTypeForDataType(String(col.dataType ?? ""));
+  if (expected && (item.type === undefined || (item.type as unknown) === "")) { patch.type = expected; filled.push(`型 ${typeof expected === "string" ? TYPE_NAMES[expected] ?? expected : "構造の型"}`); }
+  const isChar = upper(col.dataType) === "VARCHAR" || upper(col.dataType) === "CHAR";
+  if (isChar && typeof col.length === "number" && item.maxLength === undefined && item.maxLengthRef === undefined) { patch.maxLength = col.length; filled.push(`最大桁 ${col.length}`); }
+  if (col.notNull && !col.autoIncrement && col.defaultValue === undefined && item.required === undefined && item.direction !== "out") { patch.required = true; filled.push("必須 あり"); }
+  return { patch, filled };
+}
+
+const TYPE_NAMES: Record<string, string> = { string: "文字", integer: "整数", number: "数値", date: "日付", datetime: "日時", boolean: "真偽", json: "JSON" };

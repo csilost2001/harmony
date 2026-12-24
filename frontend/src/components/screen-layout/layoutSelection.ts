@@ -48,11 +48,11 @@ export function sharedParentId(nodes: readonly LayoutNode[], ids: readonly strin
 }
 
 /** まとめて削除する。削除した部品だけが使っていた画面項目も消す (1 件の削除と同じ規則) */
-export function docRemoveMany(doc: LayoutDoc, ids: readonly string[], defs: readonly LayoutComponentDef[] = []): { doc: LayoutDoc; removedItemIds: string[] } {
+export function docRemoveMany(doc: LayoutDoc, ids: readonly string[], defs: readonly LayoutComponentDef[] = [], removeItems = true): { doc: LayoutDoc; removedItemIds: string[] } {
   let cur = doc;
   const removedItemIds: string[] = [];
   for (const id of normalizeSelection(doc.layout?.nodes ?? [], ids)) {
-    const r = docRemove(cur, id, true, defs);
+    const r = docRemove(cur, id, removeItems, defs);
     cur = r.doc;
     removedItemIds.push(...r.removedItemIds);
   }

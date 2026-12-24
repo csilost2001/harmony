@@ -56,7 +56,11 @@ export interface WorkspaceRefs {
     name: string;
     kind: string;
     maturity?: string;
-    actions?: { id: string; name?: string }[];
+    /**
+     * アクション。inputs は画面の「渡す値」の行、transitions は画面遷移の工程 (sure = 最上位で必ず移る画面・maybe = 分岐の中など)。
+     * どちらも、画面の右の詳細の「動き」が使う (#1768)
+     */
+    actions?: { id: string; name?: string; inputs?: { name: string; label?: string; required?: boolean }[]; transitions?: { sure: string[]; maybe: string[] } }[];
   }[];
   components: { name: string }[];
   exceptionTypes: { name: string }[];

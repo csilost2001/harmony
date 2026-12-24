@@ -24,11 +24,15 @@ test.describe("編集体験の深掘り", () => {
     await expect(page.getByTestId("layout-canvas")).toBeVisible({ timeout: 20000 });
     const canvas = page.getByTestId("layout-canvas");
 
+    // 紙面の見え方の確かめは「表示」のメニューの中 (#1768 で見出しを 2 行までにするためにまとめた。セレクタの追従)
+    const openViewMenu = async () => { if (!(await page.getByTestId("layout-sample-mode").isVisible())) await page.getByTestId("layout-view-menu-toggle").click(); };
+    await openViewMenu();
     await page.getByTestId("layout-sample-mode").selectOption("typical");
     await page.getByTestId("layout-preview-state").selectOption("empty");
     await page.getByTestId("layout-preview-state").selectOption("normal");
 
     await canvas.locator("[data-node-id]").first().click();
+    await openViewMenu();
     await page.getByTestId("layout-toggle-measures").click();
     await expect(canvas.getByTestId("layout-measures")).toBeAttached({ timeout: 10000 });
     await page.getByTestId("layout-toggle-measures").click();

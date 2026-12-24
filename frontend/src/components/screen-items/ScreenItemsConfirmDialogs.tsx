@@ -124,3 +124,42 @@ export function PendingResetDialog({ pendingReset, handleCancelReset, handleConf
     </ModalShell>
   );
 }
+
+/** 画面に置いた項目の行を消すとき、置いた部品をどうするか (#1768 X-12) */
+export interface PendingItemDelete {
+  idx: number;
+  itemId: string;
+  label: string;
+  /** その項目を置いた部品の ID */
+  nodeIds: string[];
+  /** あとで続けること (キーボードで消したときの、次の行への移動など) */
+  after?: () => void;
+}
+
+export function PendingItemDeleteDialog({ pending, onRemoveBoth, onRemoveItemOnly, onCancel }: {
+  pending: PendingItemDelete;
+  onRemoveBoth: () => void;
+  onRemoveItemOnly: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <ModalShell className="modal show d-block" style={{ background: "rgba(0,0,0,0.45)" }} onEscape={onCancel}>
+      <div className="modal-dialog" data-testid="item-delete-choice">
+        <div className="modal-content">
+          <div className="modal-header">
+            <h5 className="modal-title">画面に置いてある項目を消します</h5>
+          </div>
+          <div className="modal-body">
+            <p className="mb-1">項目「{pending.label}」(<code>{pending.itemId}</code>) は、デザインの部品 {pending.nodeIds.length} つに置いてあります。</p>
+            <p className="mb-0">項目だけを消すと、部品は無い項目を指したまま残ります (要確認の誤りになります)。どちらも「元に戻す」で戻せます。</p>
+          </div>
+          <div className="modal-footer">
+            <button type="button" className="btn btn-secondary" onClick={onCancel} data-testid="item-delete-cancel">やめる</button>
+            <button type="button" className="btn btn-outline-secondary" onClick={onRemoveItemOnly} data-testid="item-delete-item-only">項目だけ消して部品を残す</button>
+            <button type="button" className="btn btn-danger" onClick={onRemoveBoth} data-testid="item-delete-both" autoFocus>部品も消す</button>
+          </div>
+        </div>
+      </div>
+    </ModalShell>
+  );
+}
