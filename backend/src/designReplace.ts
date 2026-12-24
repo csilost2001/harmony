@@ -16,6 +16,7 @@ import { harmonyFile, resolveDataRoot, writeJSON } from "./storageCore.js";
 import { acquireWorkspaceLock } from "./renameLock.js";
 import { openJournal, planFromAbsolute } from "./operationJournal.js";
 import { backupBeforeOverwrite } from "./fileBackup.js";
+import { guardedFileWrite } from "./writeExpectations.js";
 import { GENERIC_DEFINITION_KINDS } from "./designSearch.js";
 
 export type ReplaceKind =
@@ -210,14 +211,17 @@ async function readJsonFile(abs: string): Promise<{ text: string; data: unknown 
 /** 文字列そのものを、一時ファイル経由で置き換えて書く (取り消し・巻き戻しで、元の書き方を保つ)。上書き前の内容は世代に残す */
 async function writeTextAtomic(abs: string, text: string): Promise<void> {
   const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.${process.pid}.${crypto.randomUUID()}.tmp`);
-  try {
-    await fs.writeFile(tmp, text, "utf-8");
-    await backupBeforeOverwrite(abs, text);
-    await fs.rename(tmp, abs);
-  } catch (e) {
-    await fs.rm(tmp, { force: true }).catch(() => undefined);
-    throw e;
-  }
+  // 同じファイルへのほかの書き込み (MCP の置き換えの版の確かめを含む) と重ならないように、同じ鍵で書く (#1797)
+  await guardedFileWrite(abs, text, async () => {
+    try {
+      await fs.writeFile(tmp, text, "utf-8");
+      await backupBeforeOverwrite(abs, text);
+      await fs.rename(tmp, abs);
+    } catch (e) {
+      await fs.rm(tmp, { force: true }).catch(() => undefined);
+      throw e;
+    }
+  });
 }
 
 function entityNameOf(data: unknown, fallback: string): string {

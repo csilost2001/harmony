@@ -89,8 +89,8 @@ UI では既存データ互換の alias として `content` も content slot 扱
 | `designer__list_page_layouts` | 一覧取得 |
 | `designer__add_page_layout` | 新規追加 (PageLayoutEntry meta も更新) |
 | `designer__get_page_layout` | id 指定で完全定義取得 |
-| `designer__update_page_layout` | 完全定義で更新 (meta も同期) |
-| `designer__save_page_layout` | AI 連携用、柔軟保存 |
+| `designer__update_page_layout` | 完全定義で更新 (meta も同期)。`get_page_layout` の `_version` を `baseVersion` に渡す (#1797) |
+| `designer__save_page_layout` | AI 連携用、柔軟保存 (既にある設計の置き換えは、読んだ版を `baseVersion` に。無い・違うと書かずに断る。作るだけなら `create: true`。[mcp-design-access.md](mcp-design-access.md)「丸ごと置き換える道具の版の確かめ」) |
 | `designer__remove_page_layout` | 削除 + meta 削除 |
 
 加えて、Screen MCP tools を拡張:

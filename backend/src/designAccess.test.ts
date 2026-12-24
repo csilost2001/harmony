@@ -69,8 +69,10 @@ describe("シーケンス・ビュー・ビュー定義・汎用定義", () => {
     expect(one.name).toBe(g.items[0].name);
   });
 
-  it("保存 → 読む → 削除 (シーケンス)。id を design の中の id より優先する", async () => {
-    const saved = await J("designer__save_design", { kind: "sequence", id: "seq-added-by-ai", design: { id: "other", name: "AI が足した", description: "テスト" } });
+  it("保存 → 読む → 削除 (シーケンス)。引数の id と design の中の id が違えば断る (#1797)", async () => {
+    // 仕様の変更 (#1797): 以前は引数の id を優先して黙って保存していた。いまは書かずに断る
+    await expect(call("designer__save_design", { kind: "sequence", id: "seq-added-by-ai", design: { id: "other", name: "AI が足した" } })).rejects.toThrow(/design\.id「other」が違います/);
+    const saved = await J("designer__save_design", { kind: "sequence", id: "seq-added-by-ai", create: true, design: { name: "AI が足した", description: "テスト" } });
     expect(saved.saved).toBe(true);
     const back = await J("designer__get_design", { kind: "sequence", id: "seq-added-by-ai" });
     expect(back).toMatchObject({ id: "seq-added-by-ai", name: "AI が足した" });
@@ -100,7 +102,7 @@ describe("規約・技術スタック", () => {
   it("規約: 読んで、直して、保存すると、読み直しで反映される", async () => {
     const c = await J("designer__get_conventions");
     expect(c).toBeTruthy();
-    await J("designer__save_conventions", { conventions: { ...c, aiTouched: true } });
+    await J("designer__save_conventions", { conventions: { ...c, aiTouched: true }, baseVersion: c._version });
     expect((await J("designer__get_conventions")).aiTouched).toBe(true);
     await expect(call("designer__save_conventions", { conventions: "x" })).rejects.toThrow();
   });
@@ -108,7 +110,7 @@ describe("規約・技術スタック", () => {
   it("技術スタック: 読んで、直して、保存すると、読み直しと get_project_context に反映される", async () => {
     const t = await J("designer__get_tech_stack");
     expect(t).toBeTruthy();
-    await J("designer__save_tech_stack", { techStack: { ...t, aiTouched: "yes" } });
+    await J("designer__save_tech_stack", { techStack: { ...t, aiTouched: "yes" }, baseVersion: t._version });
     expect((await J("designer__get_tech_stack")).aiTouched).toBe("yes");
     expect((await J("designer__get_project_context")).techStack.aiTouched).toBe("yes");
     await expect(call("designer__save_tech_stack", { techStack: [] })).rejects.toThrow();
@@ -159,7 +161,7 @@ describe("規約を 1 件ずつ扱う (#1624)", () => {
 
     const again = await J("designer__update_convention_entries", { entries: [entries[0]], apply: true });
     expect(again).toMatchObject({ applied: false, ok: true, counts: { unchanged: 1 } });
-    await J("designer__save_conventions", { conventions: before }); // もとに戻す
+    await J("designer__save_conventions", { conventions: before, overwrite: true }); // もとに戻す (#1797: 戻すと決めているので上書き)
   });
 
   it("1 件でも形の違反か、消すものが無いと、何も書かない", async () => {
@@ -195,7 +197,7 @@ describe("規約を 1 件ずつ扱う (#1624)", () => {
       const p = await J("designer__get_conventions", { keyPrefix: "flow-big-", keysOnly: true, limit: 1000 });
       expect(p).toMatchObject({ total: 500, hasMore: false });
     } finally {
-      await J("designer__save_conventions", { conventions: before });
+      await J("designer__save_conventions", { conventions: before, overwrite: true }); // もとに戻す (#1797: 戻すと決めているので上書き)
     }
     await expect(call("designer__update_convention_entries", { entries: [...many, many[0]] })).rejects.toThrow(/500 件まで/);
   });

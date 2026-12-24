@@ -122,7 +122,7 @@ category: design
 |---|---|
 | `designer__list_business_flows` | 業務フローの一覧 (id / 名前 / 工程数) |
 | `designer__get_business_flow` | 1 件の原本 + 検証結果 |
-| `designer__save_business_flow` | 1 件の保存 (スキーマ検証 + 検証結果を返す) |
+| `designer__save_business_flow` | 1 件の保存 (スキーマ検証 + 検証結果を返す) (既にある設計の置き換えは、読んだ版を `baseVersion` に。無い・違うと書かずに断る。作るだけなら `create: true`。[mcp-design-access.md](mcp-design-access.md)「丸ごと置き換える道具の版の確かめ」) |
 | `designer__delete_business_flow` | 1 件の削除 |
 
 ## 7. 関連の追従

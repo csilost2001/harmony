@@ -364,7 +364,9 @@ describe("日本語・絵文字・長い文字の往復", () => {
     expect(added.failed, added.text).toBe(false);
     const id = /ID: ([\w-]+)/.exec(added.text)?.[1] ?? "unicode-check";
     const columns = Object.entries(TEXTS).map(([k, text], i) => ({ id: `c-${k}`, physicalName: `col_${i}`, name: text.slice(0, 60), dataType: "VARCHAR", length: 100, comment: text }));
-    const saved = await callText("designer__update_table", { tableId: id, definition: { id, physicalName: "unicode_check", name: TEXTS.kanji, description: TEXTS.emoji, columns } });
+    // 置き換える前に読み、版を渡す (#1797)
+    const base = (JSON.parse((await callText("designer__get_table", { tableId: id })).text) as { _version: string })._version;
+    const saved = await callText("designer__update_table", { tableId: id, baseVersion: base, definition: { id, physicalName: "unicode_check", name: TEXTS.kanji, description: TEXTS.emoji, columns } });
     expect(saved.failed, saved.text).toBe(false);
     const back = JSON.parse((await callText("designer__get_table", { tableId: id })).text) as { name: string; description: string; columns: Array<{ id: string; comment: string; name: string }> };
     expect(back.name).toBe(TEXTS.kanji);

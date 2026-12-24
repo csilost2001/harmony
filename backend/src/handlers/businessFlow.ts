@@ -17,6 +17,10 @@ import {
 import { wsBridge } from "../wsBridge.js";
 import { workspaceContextManager } from "../workspaceState.js";
 import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
+import { validateDocSchema } from "../projectStorageSchema.js";
+import { locateEntityFile } from "../fileVersions.js";
+import { readFileVersion } from "../writeExpectations.js";
+import { assertSameId, guardReplace, inheritIdentity, isRefusal, jsonDone, writeIssues, stripReadMeta } from "../mcpReplaceGuard.js";
 
 const json = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }] });
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -54,9 +58,11 @@ export const handleBusinessFlowTool: ToolHandler = async (name, args, root, sess
 
     case "designer__get_business_flow": {
       assertEntityIdMcp(a.flowId, "flowId");
+      // 版は中身より先に読む (間にほかの書き込みが入っても、版が古い側になり、書くときに安全に断られる。#1797)
+      const version = await readFileVersion((await locateEntityFile(root, "business-flow", a.flowId)).absPath);
       const flow = await readBusinessFlow(a.flowId, root);
       if (!flow) throw new McpError(ErrorCode.InvalidParams, `業務フロー「${a.flowId}」が見つかりません`);
-      return json({ flow, issues: validateBusinessFlow(flow as unknown as BusinessFlow, await businessFlowRefs(root)) });
+      return json({ version, flow, issues: validateBusinessFlow(flow as unknown as BusinessFlow, await businessFlowRefs(root)) });
     }
 
     case "designer__save_business_flow": {
@@ -64,12 +70,25 @@ export const handleBusinessFlowTool: ToolHandler = async (name, args, root, sess
       if (!isRecord(a.flow) || !Array.isArray(a.flow.lanes) || !Array.isArray(a.flow.steps) || typeof a.flow.name !== "string") {
         throw new McpError(ErrorCode.InvalidParams, "flow は { name, lanes: [], steps: [] } の形で指定してください");
       }
-      const saved = await writeBusinessFlow(a.flowId, { ...a.flow, id: a.flowId }, root);
+      assertSameId("flowId", a.flowId, "flow.id", a.flow.id);
+      const docId: string = a.flowId;
+      const incoming: Record<string, unknown> = stripReadMeta({ ...a.flow, id: docId });
+      const out = await guardReplace("designer__save_business_flow", root, {
+        file: (await locateEntityFile(root, "business-flow", docId)).absPath, label: `業務フロー「${docId}」`,
+        session: { resourceType: "business-flow", resourceId: docId }, readArgs: { flowId: docId },
+      }, a, async (prev) => {
+        // 作成日時と uuid は、渡されなくても元のものを引き継ぐ (#1797)
+        inheritIdentity(prev, incoming);
+        const written = await writeBusinessFlow(docId, incoming, root);
+        return { written, issues: await writeIssues(prev, written, (d) => validateDocSchema("businessFlow", d)) };
+      });
+      if (isRefusal(out)) return out;
+      const saved = out.result.written;
       wsBridge.broadcast({ wsId: wsId(), event: "businessFlowChanged", data: { flowId: a.flowId } });
       const issues = validateBusinessFlow(saved as unknown as BusinessFlow, await businessFlowRefs(root));
       const counts = { error: 0, warning: 0, info: 0 };
       for (const i of issues) counts[i.severity]++;
-      return json({ saved: true, flowId: a.flowId, counts, issues: issues.filter((i) => i.severity !== "info") });
+      return jsonDone({ saved: true, flowId: a.flowId, counts, issues: issues.filter((i) => i.severity !== "info") }, out.fields, out.result.issues);
     }
 
     case "designer__delete_business_flow": {

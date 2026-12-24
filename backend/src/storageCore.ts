@@ -5,6 +5,7 @@
  */
 import { backupBeforeOverwrite } from "./fileBackup.js";
 import { explainWriteError } from "./writeErrors.js";
+import { guardedFileWrite, omitReadMeta } from "./writeExpectations.js";
 import fs from "fs/promises";
 import path from "path";
 import crypto from "node:crypto";
@@ -169,21 +170,26 @@ const preWriteGuards: PreWriteGuard[] = [];
 export function addPreWriteGuard(g: PreWriteGuard): void { preWriteGuards.push(g); }
 
 export async function writeJSON(filePath: string, data: unknown): Promise<void> {
+  // 読む道具が足した、設計の中身でない欄 (_version・_mcpSource) は、原本に書かない (いちばん外だけ。#1797)
+  data = omitReadMeta(data);
   for (const g of preWriteGuards) await g(filePath, data);
   const json = JSON.stringify(data, null, 2);
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  // 同じディレクトリの一時ファイルに書いてから rename で置き換える。直接 writeFile すると
-  // 切り詰め〜書き込みの間に並行して読んだ側が空 / 途中の JSON を読み、「存在しない」扱いになる。
-  const tmp = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${process.pid}.${crypto.randomUUID()}.tmp`);
-  try {
-    await fs.writeFile(tmp, json, "utf-8");
-    // 上書きの直前の内容を世代で残す (失敗しても保存は止めない)
-    await backupBeforeOverwrite(filePath, json);
-    await fs.rename(tmp, filePath);
-  } catch (e) {
-    await fs.rm(tmp, { force: true }).catch(() => undefined);
-    throw explainWriteError(e, filePath);
-  }
+  // 同じファイルへの書き込みは 1 本ずつ。MCP の置き換えの道具が見た版を渡していれば、書く直前に確かめる (#1797。writeExpectations.ts)
+  await guardedFileWrite(filePath, json, async () => {
+    // 同じディレクトリの一時ファイルに書いてから rename で置き換える。直接 writeFile すると
+    // 切り詰め〜書き込みの間に並行して読んだ側が空 / 途中の JSON を読み、「存在しない」扱いになる。
+    const tmp = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${process.pid}.${crypto.randomUUID()}.tmp`);
+    try {
+      await fs.writeFile(tmp, json, "utf-8");
+      // 上書きの直前の内容を世代で残す (失敗しても保存は止めない)
+      await backupBeforeOverwrite(filePath, json);
+      await fs.rename(tmp, filePath);
+    } catch (e) {
+      await fs.rm(tmp, { force: true }).catch(() => undefined);
+      throw explainWriteError(e, filePath);
+    }
+  });
 }
 
 /**

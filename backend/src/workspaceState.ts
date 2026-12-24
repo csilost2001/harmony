@@ -30,6 +30,17 @@ export class WorkspaceUnsetError extends Error {
   }
 }
 
+/**
+ * 接続の URL (`/mcp?workspace=<絶対の道>`) で決めた作業先を、開けなかった (#1799)。
+ * 別の作業先 (最後に開いたもの) へは落とさない: この接続の読み書きは、すべてこの文で断る。
+ */
+export class WorkspacePinError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WorkspacePinError";
+  }
+}
+
 let _lockdown = false;
 let _lockdownPath: string | null = null;
 let _initialized = false;
@@ -83,26 +94,41 @@ export function getLockdownPath(): string | null {
 
 // ── ConnectionContext / WorkspaceContextManager (#700 R-2) ──────────────────
 
+/** 接続の URL で決めた作業先 (#1799)。value は URL に書かれた値、error は開けなかった理由 (開けたときは無い) */
+export type WorkspacePin = {
+  value: string;
+  error?: string;
+};
+
 export type ConnectionContext = {
   clientId: string;
   activePath: string | null;
   lockdown: boolean;
+  /** 接続の URL で作業先を決めた接続だけにある。この接続の作業先は動かない (workspace_open / close を断る) */
+  pin?: WorkspacePin;
 };
 
 export class WorkspaceContextManager {
   private _contexts = new Map<string, ConnectionContext>();
 
-  connect(clientId: string, initialPath?: string | null): ConnectionContext {
+  /**
+   * pin: 接続の URL で決めた作業先 (#1799)。initialPath に開けた道を渡す。開けなかった (pin.error がある) ときは、
+   * 作業先を空にする (最後に開いたもの・固定モードの道へ落とさない。requireActivePath が pin.error で断る)
+   */
+  connect(clientId: string, initialPath?: string | null, pin?: WorkspacePin): ConnectionContext {
     if (this._contexts.has(clientId)) {
       return this._contexts.get(clientId)!;
     }
-    const activePath = _lockdown
-      ? (_lockdownPath ?? null)
-      : (initialPath !== undefined ? initialPath : _globalDefaultPath);
+    const activePath = pin?.error
+      ? null
+      : _lockdown
+        ? (_lockdownPath ?? null)
+        : (initialPath !== undefined ? (initialPath ? path.resolve(initialPath) : initialPath) : _globalDefaultPath);
     const ctx: ConnectionContext = {
       clientId,
       activePath,
       lockdown: _lockdown,
+      ...(pin ? { pin } : {}),
     };
     this._contexts.set(clientId, ctx);
     return ctx;
@@ -120,8 +146,14 @@ export class WorkspaceContextManager {
 
   requireActivePath(clientId: string): string {
     const ctx = this._contexts.get(clientId);
+    if (ctx?.pin?.error) throw new WorkspacePinError(ctx.pin.error);
     if (!ctx || !ctx.activePath) throw new WorkspaceUnsetError();
     return ctx.activePath;
+  }
+
+  /** 接続の URL で決めた作業先 (無ければ undefined) */
+  getPin(clientId: string): WorkspacePin | undefined {
+    return this._contexts.get(clientId)?.pin;
   }
 
   setActivePath(clientId: string, absPath: string): void {
@@ -190,8 +222,8 @@ export function clearActive(clientId: string): void {
   workspaceContextManager.clearActive(clientId);
 }
 
-export function connect(clientId: string, initialPath?: string | null): void {
-  workspaceContextManager.connect(clientId, initialPath);
+export function connect(clientId: string, initialPath?: string | null, pin?: WorkspacePin): void {
+  workspaceContextManager.connect(clientId, initialPath, pin);
 }
 
 export function disconnect(clientId: string): void {

@@ -13,16 +13,80 @@ category: ops
 | tool | 内容 |
 |---|---|
 | `designer__list_designs` / `get_design` / `save_design` / `delete_design` | `kind` = `sequence` (シーケンス図) / `view` (DB ビュー) / `viewDefinition` (ビュー定義) / `genericDefinition` (メッセージ・ドメイン型など 22 種)。汎用定義は `definitionKind` + `name`、ほかは `id` |
-| `designer__get_conventions` / `save_conventions` | 規約 (`conventions.json`: ロール・権限・上限値・正規表現・DB 規約・メッセージ)。保存は**全体の置き換え** (先に読み、直した全体を渡す)。読むときの絞り込みは下の「規約を 1 件ずつ扱う」 |
+| `designer__get_conventions` / `save_conventions` | 規約 (`conventions.json`: ロール・権限・上限値・正規表現・DB 規約・メッセージ)。保存は**全体の置き換え** (先に読み、直した全体と、読んだ `_version` を `baseVersion` に渡す)。読むときの絞り込みは下の「規約を 1 件ずつ扱う」 |
 | `designer__update_convention_entries` | 規約を 1 件ずつ追加・変更・削除する (まとめて渡せる。既定は予行)。下の「規約を 1 件ずつ扱う」 |
-| `designer__get_tech_stack` / `save_tech_stack` | 技術スタック (`harmony.json` の `techStack`。コード生成の指針)。保存は全体の置き換え |
+| `designer__get_tech_stack` / `save_tech_stack` | 技術スタック (`harmony.json` の `techStack`。コード生成の指針)。保存は全体の置き換え (読んだ `_version` を `baseVersion` に渡す) |
 
 - 保存は、画面へ変更を通知する (開いている画面が更新される)
-- `save_design` は、`id` を引数の `id` に揃える (`design` の中の `id` と違っても引数が勝つ)
+- `save_design` は、引数の `id` と `design` の中の `id` が違えば、書かずに断る (#1797。以前は引数の `id` で黙って保存していた)。中の `id` は省いてよい (引数の `id` が入る)
+- 既にある設計を置き換えるときは、読んだときの版を `baseVersion` に渡す。下の「丸ごと置き換える道具の版の確かめ」
 - id・名前に、パスをたどる文字は使えない (tool の入口の検査 `assertEntityIdMcp` / `assertSafeName` と、保存層の検査の二重で断る)
 - 汎用定義の保存は、`kind` を `definitionKind` にそろえる。`name` と `design.name`、`design.kind` と `definitionKind` が食い違えば断る
 - 一覧 (`list_designs`) は読むだけ (フォルダを作らない)。ないものの削除は `deleted: false`
 - 規約・技術スタックが未設定のときは、JSON ではなく「未設定です」という文を返す (そのまま保存に渡して、注記が原本に入らないように)
+
+## 丸ごと置き換える道具の版の確かめ (#1797)
+
+2 つの AI (や人と AI) が同じ設計を読み、古い中身をもとに丸ごと置き換えると、先の変更が黙って消える。そこで、丸ごと置き換える道具は、読んだときの版を確かめてから書く。
+
+### 対象の道具と、読み直す道具
+
+| 置き換える道具 | 版を返す読む道具 | 版の欄 | 新しく作る (`create`) |
+|---|---|---|---|
+| `update_table` | `get_table` | `_version` | ○ |
+| `update_process_flow` | `get_process_flow` | `_version` (画面で開いている中身を返したときも、原本のファイルの版) | ○ |
+| `set_screen_layout` | `get_screen_layout` | `version` | × (画面は `add_screen` で作る) |
+| `save_layout_component` | `list_layout_components` | `versions` (部品の id ごと) | ○ |
+| `save_design` | `get_design` | `_version` | ○ |
+| `save_conventions` | `get_conventions` | `_version` (全体を返すときだけ。大きいときは `full: true`。絞り込み・件数だけの返りには版を付けない) | ○ |
+| `save_tech_stack` | `get_tech_stack` | `_version` (harmony.json の `techStack` の部分の版) | ○ |
+| `save_business_flow` | `get_business_flow` | `version` | ○ |
+| `save_report` | `get_report` | `version` | ○ |
+| `update_page_layout` | `get_page_layout` | `_version` | × (`add_page_layout` で作る) |
+| `save_page_layout` | `get_page_layout` | `_version` | ○ |
+
+一覧の正本は `backend/src/mcpReplaceTools.ts` の `REPLACE_TOOLS`。ほかの書く道具 (一部だけ直す・作るだけ・予行と `overwrite` を既に持つ・編集セッション) は、同じファイルの `WRITE_TOOL_CLASSES` に、理由の分類つきで入れる。試験 (`mcpReplaceGuard.test.ts`) が道具の一覧と突き合わせるので、新しい書く道具を足して分け忘れると落ちる。丸ごと置き換えの道具には、AI 2 つ・人と AI の組の試しが要る (付け忘れると落ちる)。
+
+### 版
+
+- 版は、原本のファイルの中身の SHA-256 の先頭 16 桁。中身で決まるので、同じ中身の書き直しでは変わらない。1 つのファイルの一部だけが 1 件のもの (技術スタック・独自部品の 1 件) は、その部分の版
+- 原本をそのまま返す読む道具は、いちばん外に `_version` を足す (`_mcpSource` と同じく、設計の中身でない印)。包んで返す読む道具 (`{ flow, issues }` など) は `version`。返りの欄は 1 つのまま (返りの文をつないで JSON として読む使い方を壊さない)
+- 書く道具は、渡された設計のいちばん外の `_version`・`_mcpSource` を取り除いてから書く。書き込みの共通の関数 (`writeJSON`) も、いちばん外にあれば取り除く (一部だけ直す道具・取り込み・画面からの保存の道でも、原本に 1 度も書かない。中の同じ名前の欄は設計の中身として残す)
+- 一覧・検索・一部だけ読む道具 (`list_*`・`search_design`・`get_step` など) の返りには版が無い。置き換える前に、上の表の読む道具で中身を読み直す
+
+### 置き換えの決まり
+
+| 呼び方 | 既にある設計 | まだ無い設計 |
+|---|---|---|
+| `baseVersion` がいまの版と同じ | 書く (`replaced: true`) | — |
+| `baseVersion` がいまの版と違う | 書かない (`reason: "version-mismatch"`) | 書かない (`reason: "deleted"`。読んだあとに消された) |
+| `baseVersion` なし | **書かない** (`reason: "version-required"`) | 書く (`created: true`) |
+| `overwrite: true` | 版を確かめずに書く (ほかの変更を消してよいと決めたときだけ) | 書く |
+| `create: true` | 書かない (`reason: "exists"`) | 書く。`baseVersion`・`overwrite` とは一緒に使えない (引数の誤り) |
+
+- 断るときの返り: 1 つ目の欄は「ほかの変更があります。読み直してください」で始まる文 (末尾に `[code: CONFLICT, tool: …]`)。いまの版・読み直す道具 (と引数。規約は `{ full: true }`: 引数なしだと、大きい規約は件数のまとめ (版なし) になるため)・「中身を読み直してから、直したい所をいまの中身に当て直し、その返りの <版の欄> を baseVersion に付けて呼び直す」を書く。版の欄の名前は道具ごとに書く (上の表の「版の欄」。独自部品は `versions["<部品の id>"]`)。版だけを書き写して中身を読み直さない使い方を避けるため、「版だけを書き写さず、必ず中身を読み直してから」を書く。2 つ目の欄は機械が読む欄 `{ refused: true, reason, currentVersion, baseVersion?, readWith, versionField, readArgs?, written: false }`。何も書いていない
+- 確かめてから書くまでの間に、ほかの書き込みは入らない。書き込みの共通の関数は、同じファイルへの書き込みを 1 本ずつ行い (鍵)、置き換えの道具が見た版を、書く直前にその鍵の中でもう一度確かめる。違っていれば書かずに `reason: "changed-while-writing"` で断る。鍵は、画面の保存・編集セッションの保存・改名・検索置換・取り消し・復旧の書き込みにも同じように効く。消す・動かす (削除の道具・改名で元のファイルを消す・旧形式の画面の退避・壊れたファイルの退避・復旧の消し) も同じ鍵の中で行う (確かめと書き込みの間に消しが割り込むと、消したはずの設計がよみがえり、改名では同じ uuid のファイルが 2 つ残るため)
+- 鍵は、ファイルを書く間だけ持つ (ほかの鍵を取らない・人やブラウザを待たない)。書き込みの失敗・版の食い違い・道具の側の待ちや時間切れのどれでも、次の書き込みは待たされない (試験 `writeExpectations.test.ts`)
+- 引数の id と中身の id が違えば、書かずに断る (`update_table` の `definition.id`・`save_design` の `design.id`・`save_business_flow` の `flow.id`・`save_report` の `report.id`・`update_page_layout` の `definition.id`・`save_page_layout` の `data.id`・`update_process_flow` の `definition.meta.id`)。id を変えるのは `rename_entity`
+- 既にある設計の作成日時 (`createdAt`) と `uuid` は、渡されなくても引き継ぐ (違う値が渡されたときも元の値。処理フローは `meta` の中)
+
+### 書いたあとの返り
+
+- `version` (書いたあとの版。続けて書くときは、これを `baseVersion` に渡せる)・`replaced` (既にあった設計を置き換えた)・`created`
+- `addedSchemaErrors` (この書き込みで増えたスキーマ違反。もとからある違反は出さない。配列の番号はそろえて比べる)・`addedDuplicateIds` (この書き込みで増えた id の重なり。同じ形の場所の `id`、処理フローは工程の id をアクションをまたいで、画面は部品の木を入れ子をまたいで見る)。保存は妨げない (draft-state)
+- `editing`: その設計を画面で編集中の人がいれば「編集中の人がいます (保存のときに確認が出ます)」。人の保存は、編集セッションの外の書き込みとして上書きの確認になる ([edit-session-protocol.md](edit-session-protocol.md) 9.3.1)
+- 文で返していた道具 (`update_table`・`update_process_flow`・`update_page_layout`・`save_page_layout`) は、1 つ目の欄の文のあとに 2 つ目の欄で上の欄を返す。JSON で返していた道具は、同じ JSON に欄を足す (増えた問題か編集中の人があるときは `attention` に短い文)
+
+### 画面で見ているだけの処理フローへの工程の書き込み (#1797 A6)
+
+`add_step`・`update_step`・`remove_step`・`move_step`・`nest_step` は、その処理フローを画面で**編集中**の人がいるときだけ、画面の編集中の中身に当てる (返りは「ブラウザで…しました（保存で確定）」)。見ているだけの画面 (編集を始めていない) には当てない (保存の道が無く、読み直すと消えたため)。原本のファイルに書いて、画面に知らせる (`processFlowChanged`。変更の無い画面は読み直して出す)。試験は `processFlowViewOnly.test.ts` と、ブラウザでの再現 `frontend/e2e/process-flow-view-only-mcp.spec.ts`。
+
+### 使う側が変える所 (以前の呼び方からの移行)
+
+- 既にある設計を置き換える呼び出しには、読む道具の返りの `_version` / `version` を `baseVersion` に付ける。付けないと「ほかの変更があります。読み直してください」で断る (断りの文だけ読めば直せるように、読み直す道具と引数・いまの版を書いてある)
+- 作るつもりの呼び出しには `create: true` を付ける (同じ id があれば断る)。付けなくても、まだ無い設計なら今までどおり作る
+- 引数の id と中身の id を同じにする (違うと断る)
+- 戻す・取り込み直すなど、ほかの変更を消してよいと決めているときだけ `overwrite: true`
 
 ## 規約を 1 件ずつ扱う (#1624)
 
@@ -186,6 +250,9 @@ category: ops
   | `UNKNOWN_TOOL` | その名前の tool がない | tools/list か `designer__get_tool_guide` で名前を確かめる |
   | `NOT_ALLOWED` | この接続では使えない (読み取り専用・拒否リスト・プロファイル) | 繰り返さず、利用者に接続の設定を確かめてもらう |
   | `WORKSPACE_UNSET` | ワークスペースが選ばれていない | `designer__workspace_list` → `designer__workspace_open` |
+  | `WORKSPACE_UNAVAILABLE` | 接続の URL (`?workspace=`) で決めた作業先を開けない (無い・ワークスペースでない・`harmony.json` の id で書いた・固定モードの作業先と違う)。別の作業先へは落とさない | 繰り返さず、文にある直し方 (URL を絶対の道に直す・外す) を利用者に伝える |
+  | `WORKSPACE_PINNED` | 接続の URL で作業先を決めた接続で、`workspace_open` (別の作業先) / `workspace_close` を呼んだ。ほかの接続の作業先は変えていない | 別の作業先で作業するなら、接続の URL の `?workspace=` を変える (別の接続を足す) |
+  | `WORKSPACE_MISMATCH` | 書く道具の `expectWorkspace` が今の作業先と違う。書いていない | `designer__workspace_status` で作業先を確かめ、開き直すか、接続の URL に `?workspace=` を付ける |
   | `CONFLICT` | いまの状態ではできない (編集中のセッションがある・ほかの保存と競合した) | 文にある相手 (編集セッション・保存) を確かめる。編集セッションは `editSession__list`。利用者の編集中なら、利用者に確かめる |
   | `NOT_FOUND` | 指定した設計・工程などが見つからない | `list_*` で id を確かめる |
   | `TIMEOUT` | 時間切れ | 上の「時間切れ」 |
@@ -193,6 +260,7 @@ category: ops
   | `INTERNAL` | 上のどれでもない失敗 | 文を読む。同じ失敗が続くなら `designer__report_confusion` で残し、利用者に知らせる |
 
   `NOT_ALLOWED` は、接続の設定 (権限・プロファイル) の確認で断ったときだけ付く。それ以外は、handler が投げた失敗の種類 (JSON-RPC の code) と文から決める。`NOT_FOUND` と `INVALID_ARGS` の境目は文で決めるので、「見つからない」が `INVALID_ARGS` になることがある (どちらも、引数を直して呼び直す)
+- **作業先 (#1799)**: 接続の URL の `?workspace=<絶対の道>` で、接続ごとに作業先を決められる (無ければ、最後に開いたワークスペース)。書く道具 (読み取りの許可リストに無く、`designer__workspace_*` でない道具。道具の定義から機械的に決める) は、返りに作業先を必ず出す (content の数は変えない。JSON のオブジェクトの content があればその中の `_workspace`、無ければ文の最後の行の `作業先: 「名前」 (道、id: …)`。1 つ目 = 文・2 つ目 = JSON の返りは 2 つ目の JSON に、断りの返りの JSON にも入る。書く道具に `_workspace` を渡すと取り除いて書く)。また、任意の引数 `expectWorkspace` (絶対の道。`harmony.json` の id は受けない) を受ける。違えば書かずに `WORKSPACE_MISMATCH` で断る。`expectWorkspace` は handler に渡さない (設計に混ざらない)。詳しくは [workspace-multi.md](workspace-multi.md) 5.5
 - **ワークスペースの切り替えと実行中の呼び出し**: 作業先は、呼び出しの最初に 1 回決めて、最後までそれを使う。実行中に画面 (または `designer__workspace_open`) でワークスペースを切り替えても、その呼び出しの読み書きは、始めたときのワークスペースのまま。次の呼び出しからは、切り替えたあとのワークスペース。続けて書く前に、`designer__get_project_context` の `workspace` で作業先を確かめる
 - **廃止予定の tool**: tool の定義に `deprecated: { since, use?, removeAfter?, note? }` を付けると、tools/list の説明の先頭に `[廃止予定 (<since> から)。代わりに <use>]` が付き、呼ばれたときは応答の末尾に案内が 1 つ足される (動作は変えない)。消すのは `removeAfter` を過ぎてから。いま廃止予定の tool は無い
 
