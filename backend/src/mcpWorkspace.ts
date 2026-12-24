@@ -28,6 +28,8 @@ export const WORKSPACE_QUERY = "workspace";
  * 書く道具か (道具の定義から機械的に決める)。
  * 読み取りの許可リスト (READ_ONLY_TOOLS: 読み取り専用の接続でも通す道具) に無いものが書く道具。
  * ワークスペースの管理 (designer__workspace_*) は、作業先の上で動く道具ではないので除く (作業先を選ぶ前から使う)
+ * 書く道具の版の確かめ (#1797) も、同じ集合 (読み取りの許可リストに無い道具) を、丸ごと置き換え (REPLACE_TOOLS) と理由つきの分け方
+ * (WRITE_TOOL_CLASSES。mcpReplaceTools.ts) に分ける。後から main に入る方が、この判定をその表を引く形にまとめる (分類を 2 つ持たない)
  */
 export function isWriteTool(name: string): boolean {
   return !isReadOnlyTool(name) && !name.startsWith("designer__workspace_");
