@@ -53,6 +53,7 @@
     "e2e:report": "node scripts/verify/e2e-report.mjs",
     "test:slow": "node scripts/verify/test-slow.mjs",
     "migrate:schema": "tsx scripts/migrate-schema.mts",
+    "migrate:layout-components": "tsx scripts/migrate-layout-components.mts",
     "export:tests": "node scripts/export-test-viewpoints.mjs",
     "export:seed": "node scripts/export-seed-data.mjs",
     "export:db-functions": "node scripts/export-db-functions.mjs",

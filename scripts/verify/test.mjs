@@ -767,6 +767,18 @@ group("check-design", () => {
     const lcRes = run(ws);
     assert("独自部品の JSON が壊れていたら、原因を示す error (終了コード 1)", lcRes.status === 1 && lcRes.stdout.includes("layout-components.json を読めない"), lcRes.stdout);
     rmSync(lc);
+    // 独自部品の 1 件 1 ファイルの形 (#1801) でも同じに読む。両方の形があれば、保存の形の警告 (--strict で終了コード 1)
+    const lcOrig = JSON.parse(readFileSync(join(repo, "examples/retail/harmony/layout-components.json"), "utf8"));
+    const lcDir = join(ws, "harmony/layout-components");
+    mkdirSync(lcDir, { recursive: true });
+    lcOrig.components.forEach((c, i) => writeFileSync(join(lcDir, `${c.id}.json`), JSON.stringify({ version: 1, order: i * 10, component: c })));
+    const splitRes = run(ws, "--info");
+    assert("1 件 1 ファイルの形の独自部品を読む (定義が見つからない・保存の形の指摘が出ない)", !splitRes.stdout.includes("の定義が見つかりません") && !splitRes.stdout.includes("独自部品の保存"), splitRes.stdout);
+    writeFileSync(lc, JSON.stringify({ ...lcOrig, components: lcOrig.components.map((c) => ({ ...c, label: `${c.label} (前の形)` })) }));
+    const bothRes = run(ws, "--strict");
+    assert("両方の形があり中身が違えば、保存の形の警告 (--strict で終了コード 1)", bothRes.status === 1 && bothRes.stdout.includes("両方にあります") && bothRes.stdout.includes("中身が、layout-components.json と"), bothRes.stdout);
+    rmSync(lc);
+    rmSync(lcDir, { recursive: true });
     writeFileSync(join(ws, "harmony/conventions/catalog.json"), "{ not json");
     const cvRes = run(ws);
     assert("規約カタログの JSON が壊れていたら、原因を示す error (終了コード 1)", cvRes.status === 1 && cvRes.stdout.includes("conventions/catalog.json を読めない"), cvRes.stdout);

@@ -13,8 +13,12 @@ const readJsonStrict = (p) => {
   return JSON.parse(fs.readFileSync(p, "utf8"));
 };
 
-/** 独自部品を 2 つの形から読んでまとめる。読めないファイル・両方の形・食い違いは problems に入れる (読めないファイルは error、ほかは警告) */
-function loadLayoutComponents(dataDir, problems, warn) {
+/**
+ * 独自部品を 2 つの形 (layout-components.json / layout-components/<id>.json。#1801) から読んで、backend と同じ決まりでまとめる (読むだけ)。
+ * @param {string} dataDir データフォルダ
+ * @returns {ReturnType<typeof mergeLayoutComponentSources>}
+ */
+export function readLayoutComponentsFromDataDir(dataDir) {
   const readOne = (p) => { try { return { doc: JSON.parse(fs.readFileSync(p, "utf8")) }; } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; } };
   const singleFile = path.join(dataDir, LAYOUT_COMPONENTS_FILE);
   const dir = path.join(dataDir, LAYOUT_COMPONENTS_DIR);
@@ -22,7 +26,12 @@ function loadLayoutComponents(dataDir, problems, warn) {
   const files = fs.existsSync(dir) && fs.statSync(dir).isDirectory()
     ? fs.readdirSync(dir).filter((n) => n.endsWith(".json") && !n.startsWith(".")).sort().map((name) => ({ name, ...readOne(path.join(dir, name)) }))
     : null;
-  const merged = mergeLayoutComponentSources({ single, files });
+  return mergeLayoutComponentSources({ single, files });
+}
+
+/** 独自部品を読んでまとめる。読めないファイル・両方の形・食い違いは problems に入れる (読めないファイルは error、ほかは警告) */
+function loadLayoutComponents(dataDir, problems, warn) {
+  const merged = readLayoutComponentsFromDataDir(dataDir);
   for (const i of layoutComponentStorageDocIssues(merged.issues)) {
     // 読めないファイルは、これまでどおりの文 (「… を読めない」) で読み込みの問題にする
     const unreadable = merged.issues.find((x) => x.message === i.message && (x.code === "single-unreadable" || x.code === "file-unreadable"));

@@ -112,7 +112,7 @@ gh pr diff <PR番号> --name-only | grep -E "^schemas/"
 PR diff に画面関連ファイル (`screens/` / `frontend/src/components/screen-layout/` / `shared/src/screenLayout.ts` / `shared/src/layoutComponents.ts` 等) が含まれる場合:
 
 1. **layout の整合**: `validateLayoutWithComponents` で error が出ないか (存在しない項目 / 独自部品 / 遷移先、置けない位置、循環)。項目の定義は `items[]` にだけあり、部品は `itemRef` で参照しているか
-2. **独自部品の定義と参照**: `layout-components.json` の定義が `validateComponentDefs` で error なし。保存済みの差し込み口の ID・種類を変えていないか (使っている画面の `args` が参照する)
+2. **独自部品の定義と参照**: 独自部品の定義 (`layout-components/<id>.json`、前の形は `layout-components.json`。読むのは `designer__list_layout_components`) の定義が `validateComponentDefs` で error なし。保存済みの差し込み口の ID・種類を変えていないか (使っている画面の `args` が参照する)
 3. **開いただけで原本を書き換えない**: 画面を開く・閲覧するだけで保存されないか (明示保存モデル)
 4. **旧エディタ (GrapesJS / Puck) への逆戻りがないか**: `design` 参照を新規に書く・旧エディタの型や依存を足す変更は Must-fix
 

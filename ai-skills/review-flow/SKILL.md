@@ -401,7 +401,7 @@ Step 0.5 をスキップした場合は `validator 検出済` 列を全行 `未�
 ## 画面デザインの参照
 
 画面の構造は `screens/<id>.json#layout` (業務部品の木) を読む。`type: "component"` の部品は
-プロジェクト独自部品の参照で、`layout-components.json` の定義を `args` で展開して扱う。
+プロジェクト独自部品の参照で、独自部品の定義 (`layout-components/<id>.json`、前の形は `layout-components.json`。読むのは `designer__list_layout_components`) の定義を `args` で展開して扱う。
 旧エディタ (GrapesJS / Puck) の `design` 参照は読まない。CSS フレームワークは `project.techStack.designer.cssFramework` (省略時 `bootstrap`) だけを見る。
 
 ## 制約 (必守)

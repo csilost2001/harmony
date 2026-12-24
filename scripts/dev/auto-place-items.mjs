@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { autoPlaceItems } from "../../shared/dist/index.js";
+import { readLayoutComponentsFromDataDir } from "../lib/load-workspace.mjs";
 
 const args = process.argv.slice(2);
 const apply = args.includes("--apply");
@@ -21,8 +22,8 @@ if (!fs.existsSync(harmonyPath)) { console.error(`harmony.json が見つかり�
 const harmony = JSON.parse(fs.readFileSync(harmonyPath, "utf8"));
 const dataDir = path.join(dir, harmony.dataDir ?? "harmony");
 const screensDir = path.join(dataDir, "screens");
-const compFile = path.join(dataDir, "layout-components.json");
-const defs = fs.existsSync(compFile) ? JSON.parse(fs.readFileSync(compFile, "utf8")).components ?? [] : [];
+// 独自部品は 2 つの形 (1 つのファイル / 1 件 1 ファイル。#1801)。どちらでも読む
+const defs = readLayoutComponentsFromDataDir(dataDir).components;
 
 let total = 0, screens = 0;
 for (const f of fs.readdirSync(screensDir).filter((n) => n.endsWith(".json") && !n.includes(".design."))) {
