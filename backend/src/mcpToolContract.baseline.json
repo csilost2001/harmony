@@ -645,11 +645,17 @@
       "flowId"
     ],
     "properties": {
+      "apply": {
+        "type": "boolean"
+      },
       "expectWorkspace": {
         "type": "string"
       },
       "flowId": {
         "type": "string"
+      },
+      "force": {
+        "type": "boolean"
       }
     }
   },
@@ -658,11 +664,17 @@
       "kind"
     ],
     "properties": {
+      "apply": {
+        "type": "boolean"
+      },
       "definitionKind": {
         "type": "string"
       },
       "expectWorkspace": {
         "type": "string"
+      },
+      "force": {
+        "type": "boolean"
       },
       "id": {
         "type": "string"
@@ -686,6 +698,9 @@
       "componentId"
     ],
     "properties": {
+      "apply": {
+        "type": "boolean"
+      },
       "componentId": {
         "type": "string"
       },
@@ -702,8 +717,14 @@
       "processFlowId"
     ],
     "properties": {
+      "apply": {
+        "type": "boolean"
+      },
       "expectWorkspace": {
         "type": "string"
+      },
+      "force": {
+        "type": "boolean"
       },
       "processFlowId": {
         "type": "string"
@@ -715,8 +736,14 @@
       "reportId"
     ],
     "properties": {
+      "apply": {
+        "type": "boolean"
+      },
       "expectWorkspace": {
         "type": "string"
+      },
+      "force": {
+        "type": "boolean"
       },
       "reportId": {
         "type": "string"
@@ -728,8 +755,14 @@
       "key"
     ],
     "properties": {
+      "apply": {
+        "type": "boolean"
+      },
       "expectWorkspace": {
         "type": "string"
+      },
+      "force": {
+        "type": "boolean"
       },
       "key": {
         "type": "string"
@@ -1387,7 +1420,6 @@
   },
   "designer__list_versions": {
     "required": [
-      "id",
       "resourceType"
     ],
     "properties": {
@@ -1404,7 +1436,14 @@
           "sequence",
           "business-flow",
           "report",
-          "page-layout"
+          "page-layout",
+          "screen",
+          "generic-definition",
+          "convention",
+          "tech-stack",
+          "layout-component",
+          "screen-flow",
+          "extension"
         ]
       }
     }
@@ -1611,8 +1650,14 @@
       "type"
     ],
     "properties": {
+      "apply": {
+        "type": "boolean"
+      },
       "expectWorkspace": {
         "type": "string"
+      },
+      "force": {
+        "type": "boolean"
       },
       "key": {
         "type": "string"
@@ -1671,8 +1716,14 @@
       "pageLayoutId"
     ],
     "properties": {
+      "apply": {
+        "type": "boolean"
+      },
       "expectWorkspace": {
         "type": "string"
+      },
+      "force": {
+        "type": "boolean"
       },
       "pageLayoutId": {
         "type": "string"
@@ -1684,8 +1735,14 @@
       "screenId"
     ],
     "properties": {
+      "apply": {
+        "type": "boolean"
+      },
       "expectWorkspace": {
         "type": "string"
+      },
+      "force": {
+        "type": "boolean"
       },
       "screenId": {
         "type": "string"
@@ -1717,8 +1774,14 @@
       "tableId"
     ],
     "properties": {
+      "apply": {
+        "type": "boolean"
+      },
       "expectWorkspace": {
         "type": "string"
+      },
+      "force": {
+        "type": "boolean"
       },
       "tableId": {
         "type": "string"
@@ -1904,16 +1967,21 @@
   },
   "designer__restore_version": {
     "required": [
-      "id",
       "resourceType",
       "versionId"
     ],
     "properties": {
+      "entry": {
+        "type": "string"
+      },
       "expectWorkspace": {
         "type": "string"
       },
       "id": {
         "type": "string"
+      },
+      "overwrite": {
+        "type": "boolean"
       },
       "resourceType": {
         "type": "string",
@@ -1925,7 +1993,14 @@
           "sequence",
           "business-flow",
           "report",
-          "page-layout"
+          "page-layout",
+          "screen",
+          "generic-definition",
+          "convention",
+          "tech-stack",
+          "layout-component",
+          "screen-flow",
+          "extension"
         ]
       },
       "versionId": {

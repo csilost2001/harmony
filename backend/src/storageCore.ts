@@ -247,6 +247,8 @@ export function noteFileWritten(file: string): void {
   pendingSummary.add(abs);
   for (const cb of writeListeners) { try { cb(abs); } catch { /* 印だけ。保存は止めない */ } }
 }
+/** 試験用: サーバを起動し直したとき (印はメモリだけなので消える) の代わり */
+export function _clearPendingSummariesForTest(): void { pendingSummary.clear(); }
 /** このファイルを書いたあと、一覧の要約にまだ載せていないか */
 export function hasPendingSummary(file: string): boolean { return pendingSummary.has(path.resolve(file)); }
 

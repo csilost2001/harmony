@@ -187,7 +187,7 @@ export function ComponentEditor({ initial, isNew, others, screens, onSave, onClo
               onRenameNode={ops.renameNode}
               onMove={ops.moveSelected}
               onDuplicate={ops.duplicateSelected}
-              onDelete={ops.deleteSelected}
+              onDelete={() => ops.deleteSelected()}
               onAddChild={ops.addChild}
               onSelect={setSelectedId}
               onCommit={commit}

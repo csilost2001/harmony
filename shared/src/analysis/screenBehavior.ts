@@ -280,7 +280,7 @@ function mayLeave(st: Record<string, unknown>): boolean {
  * 取引の囲み (`transactionScope`) の本体 (`steps`) は分岐ではないので、条件の無い囲みの中は最上位と同じに読む (確定のあと・取り消しのとき
  * (`onCommit` / `onRollback`) は、通らない道があるかもしれない側)。手前に条件の無い最上位の return があれば、そのあとの工程は通らないので見ない。
  */
-function transitionsOf(a: DocAction): { sure: string[]; maybe: string[] } {
+export function actionScreenTransitions(a: Pick<DocAction, "steps">): { sure: string[]; maybe: string[] } {
   const sure: string[] = [];
   const maybe: string[] = [];
   let leftEarly = false; // 手前で終わる・飛ぶかもしれない
@@ -344,7 +344,7 @@ function checkButtonDestinations(s: DocScreen, input: DesignDocInput, flows: Map
     for (const ev of events) {
       const flow = flows.get(ev.handlerFlowId!);
       for (const a of eventActions(flow, ev.handlerActionId)) {
-        const { sure: top, maybe: nested } = transitionsOf(a);
+        const { sure: top, maybe: nested } = actionScreenTransitions(a);
         const where = `処理フロー${quote(flow!.meta.name ?? flow!.meta.id)} › アクション${quote(str(a.description) || str(a.id) || "?")}`;
         // 通らない道があるかもしれない画面遷移が、どれもボタンの行き先と同じなら、どの道でも同じ画面へ移る (重なり)
         const overlapOnly = !top.length && nested.length > 0 && nested.every((x) => x === dest);

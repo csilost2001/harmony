@@ -27,7 +27,6 @@ import { loadProject } from "../../store/flowStore";
 import { loadScreenEntity } from "../../store/screenStore";
 import { hasLegacyDesignContent } from "../../utils/legacyDesign";
 import { saveLayoutComponent, useLayoutComponents } from "../../store/layoutComponentStore";
-import { loadAllTables } from "../../store/tableStore";
 import { extractGrapesHtml } from "../../utils/legacyDesign";
 import type { Table } from "../../types/v3/table";
 import type { ScreenItem } from "../../types/v3/screen-item";
@@ -57,6 +56,13 @@ import { showToast } from "../../utils/toast";
 import { HelpHint } from "../help/HelpHint";
 import { LoadingBlock } from "../common/LoadingBlock";
 import { useJumpSelect } from "../../hooks/useJumpSelect";
+import { useScreenItemsReferenceData } from "../screen-items/useScreenItemsReferenceData";
+import { checkScreenItemConventionReferences } from "../../schemas/conventionsValidator";
+import { useScreenDesignIssues } from "./inspector/useScreenDesignIssues";
+import { fieldKeyTarget, type DetailTab, type DetailTarget } from "./inspector/inspectorModel";
+import type { ScreenRefs } from "./inspector/behaviorModel";
+import { notifyRemoved } from "./useLayoutOps";
+import type { ScreenEditorView } from "../../store/tabStore";
 
 const VIEWPORTS: Array<{ key: string; label: string; icon: string; width: number }> = [
   { key: "pc", label: "PC", icon: "bi-display", width: 1200 },
@@ -77,6 +83,34 @@ export interface ScreenLayoutDesignerProps {
   /** 表で見るで選んだ項目 (切り替えても選びを保つ。仕様 2.1) */
   selectedItemId?: string | null;
   onSelectItem?: (id: string | null) => void;
+  /** 表示を切り替える (画面に置いていない項目への飛び先は、表で見るで開く) */
+  onSwitchView?: (v: ScreenEditorView) => void;
+  /** 右の詳細で開いているタブ (表示を切り替えても保つため、画面の設計が持つ。省略すると、ここで持つ) */
+  detailTab?: DetailTab;
+  onDetailTabChange?: (t: DetailTab) => void;
+}
+
+/** 紙面の見え方の確かめのメニュー (設計には保存しない設定)。使っている設定の数を札に出す。外を押す・Esc で閉じる */
+function ViewOptionsMenu({ active, children }: { active: number; children: React.ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: Event) => {
+      const d = ref.current;
+      if (!d?.open) return;
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !d.contains(e.target as Node)) d.open = false;
+    };
+    document.addEventListener("pointerdown", close, true);
+    document.addEventListener("keydown", close, true);
+    return () => { document.removeEventListener("pointerdown", close, true); document.removeEventListener("keydown", close, true); };
+  }, []);
+  return (
+    <details className="sld-view-menu" ref={ref} data-testid="layout-view-menu">
+      <summary className={`sld-toggle${active ? " active" : ""}`} title="紙面の見え方を確かめる (設計情報・寸法・サンプル値・画面の状態。設計には保存されません)" data-testid="layout-view-menu-toggle">
+        <i className="bi bi-eye" aria-hidden="true" /> 表示{active ? <span className="sld-view-menu-count">{active}</span> : null} <i className="bi bi-chevron-down" aria-hidden="true" />
+      </summary>
+      <div className="sld-view-menu-panel" role="group" aria-label="紙面の見え方">{children}</div>
+    </details>
+  );
 }
 
 /** 旧形式 (廃止した GrapesJS / Puck) のデザインの有無。自動変換の案内に使う */
@@ -101,7 +135,7 @@ function useLegacyDesign(screenId: string, enabled: boolean): { hasLegacyDesign:
   return state;
 }
 
-export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = true, viewSwitch, editMode, selectedItemId, onSelectItem }: ScreenLayoutDesignerProps) {
+export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = true, viewSwitch, editMode, selectedItemId, onSelectItem, onSwitchView, detailTab: outerTab, onDetailTabChange }: ScreenLayoutDesignerProps) {
   const navigate = useNavigate();
   const { wsPath, wsId } = useWorkspacePath();
   // 仮の ID の案内から開く ID 変更 (#1763)
@@ -115,17 +149,16 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
 
   // ── 周辺データ ─────────────────────────────────────────────────────────
   const [screens, setScreens] = useState<Array<{ id: string; name: string; path?: string }>>([]);
-  const [tables, setTables] = useState<Table[]>([]);
   const { components } = useLayoutComponents();
   useEffect(() => {
     let alive = true;
     loadProject().then((p) => { if (alive) setScreens(p.screens.map((s) => ({ id: s.id as string, name: s.name as string, path: (s as { path?: string }).path }))); }).catch(() => undefined);
-    (async () => {
-      const full = await loadAllTables(); // 全テーブルを 1 回の問い合わせで
-      if (alive) setTables(full);
-    })().catch(() => undefined);
     return () => { alive = false; };
   }, [screenId]);
+  // 右の詳細が使う参照 (テーブル・ビュー・処理フローとアクション・規約・汎用定義)。テーブルは左の「テーブル」も使う (1 回の問い合わせでまとめて)
+  const refData = useScreenItemsReferenceData(wsPath);
+  const tables = refData.tables as Table[];
+  const refs = useMemo<ScreenRefs>(() => ({ workspace: refData.workspace, conventions: refData.conventions, genericDefinitionsByKind: refData.genericDefinitionsByKind, screens }), [refData.workspace, refData.conventions, refData.genericDefinitionsByKind, screens]);
   const title = screenName ?? screens.find((s) => s.id === screenId)?.name ?? screenId;
 
   // ── 表示設定 ───────────────────────────────────────────────────────────
@@ -136,6 +169,17 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
   const [selection, setSelection] = useState<string[]>([]);
   const setSelectedId = useCallback((id: string | null) => setSelection(id ? [id] : []), []);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // 右の詳細: 開いているタブ (部品を選び替えても保つ)・「動き」で開いているイベント・欄へ移る頼み (#1768 仕様 2.2)
+  const [ownTab, setOwnTab] = useState<DetailTab>("look");
+  const detailTab = outerTab ?? ownTab;
+  const setDetailTab = onDetailTabChange ?? setOwnTab;
+  const [openEvent, setOpenEvent] = useState<number | null>(null);
+  const [focus, setFocus] = useState<{ field: string; seq: number } | null>(null);
+  const goTarget = useCallback((t: DetailTarget) => {
+    setDetailTab(t.tab);
+    if (t.eventIndex !== undefined) setOpenEvent(t.eventIndex);
+    if (t.field) setFocus((f) => ({ field: t.field!, seq: (f?.seq ?? 0) + 1 }));
+  }, [setDetailTab]);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [viewport, setViewport] = useState(VIEWPORTS[0]);
   const [density, setDensity] = useState<"standard" | "compact">("standard");
@@ -162,7 +206,24 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
   const docItems = doc?.items;
   const items = useMemo(() => docItems ?? [], [docItems]);
   // 要確認の「直す」: 部品を選ぶ (表示だけ。常に置いておくタブのうち、見えているものだけ。#1767)
-  useJumpSelect("node", isActive && screenId ? `/screen/design/${screenId}` : undefined, (l) => { if (!findNode(nodes, l.id)) return false; setSelectedId(l.id); });
+  // 項目への飛び先 (`#item=<項目 ID>/<欄のキー>`) は、その項目を参照する部品のうち見た目の順で最初の部品を選び、欄のあるタブを開く (仕様 2.7.1・2.7.3)。
+  // 欄に印を付けるのは画面全体の仕組み (DeepLinkControl が右の詳細の欄を探す)。画面に置いていない項目は、表で見るで開く (行の欄にあれば印)
+  useJumpSelect(["node", "item"], isActive && screenId ? `/screen/design/${screenId}` : undefined, (l) => {
+    if (!doc) return false;
+    let nodeId: string | null = null;
+    if (l.kind === "node") { if (!findNode(nodes, l.id)) return false; nodeId = l.id; }
+    else {
+      walkLayout(nodes, (n) => { if (!nodeId && n.itemRef === l.id) nodeId = n.id; });
+      if (!nodeId) {
+        if (!items.some((i) => i.id === l.id)) return false;
+        onSwitchView?.("items");
+        return;
+      }
+    }
+    setSelectedId(nodeId);
+    const t = fieldKeyTarget(l.field);
+    if (t) { setDetailTab(t.tab); if (t.eventIndex !== undefined) setOpenEvent(t.eventIndex); }
+  });
   // 削除・取り消しで消えた部品の選択は自動的に外れる
   const liveSelection = useMemo(() => selection.filter((id) => !!findNode(nodes, id)), [selection, nodes]);
   const selectedId = liveSelection.length ? liveSelection[liveSelection.length - 1] : null;
@@ -199,9 +260,12 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
     walkLayout(doc.layout?.nodes ?? [], (n) => { if (n.itemRef && !nodeOfItem.has(n.itemRef)) nodeOfItem.set(n.itemRef, n.id); });
     return [...base, ...nav.map((p): LayoutIssue => {
       const nodeId = p.nodeId ?? (p.itemId ? nodeOfItem.get(p.itemId) : undefined);
-      return { severity: p.severity, code: "screen-nav", message: p.message, ...(nodeId ? { nodeId } : {}), ...(p.itemId ? { itemId: p.itemId } : {}) };
+      return { severity: p.severity, code: "screen-nav", navCode: p.code, rowLink: !p.nodeId && !!p.itemId, message: p.message, ...(p.human ? { human: p.human } : {}), ...(nodeId ? { nodeId } : {}), ...(p.itemId ? { itemId: p.itemId } : {}) } as LayoutIssue;
     })];
   }, [doc, items, components, screenIds, screens, screenId]);
+  // 設計の点検 (designer__check_design と同じ) のうち、この画面の分。編集中の中身で点検する (右の詳細の「チェック」)
+  const designCheck = useScreenDesignIssues(screenId, doc, isActive && !!doc?.layout);
+  const convIssues = useMemo(() => (doc && refData.conventions ? checkScreenItemConventionReferences(doc, refData.conventions) : []), [doc, refData.conventions]);
   const issuesByNode = useMemo(() => {
     const m = new Map<string, "error" | "warning">();
     for (const i of issues) if (i.nodeId && i.severity !== "info" && m.get(i.nodeId) !== "error") m.set(i.nodeId, i.severity as "error" | "warning");
@@ -211,7 +275,9 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
   const {
     multi, wrapSelected, insertionPoint, addNode, addComponent, placeItem, addColumnItem, handleDrop,
     deleteSelected, duplicateSelected, moveSelected, outdentSelected, indentSelected, renameNode, addChild,
-  } = useLayoutOps({ apply, nodes, items, tables, components, selectedId, setSelectedId, selectedIds: liveSelection, setSelection });
+  } = useLayoutOps({ apply, nodes, items, tables, components, selectedId, setSelectedId, selectedIds: liveSelection, setSelection,
+    // 消した部品だけが使っていた項目も消える。黙って消さず、数と「元に戻す」を知らせる (#1768 X-11)
+    onRemoved: (r) => notifyRemoved(r, host.undo) });
   void insertionPoint;
 
   /** 紙面のクリック: Ctrl / Cmd = 選択に入れる・外す、Shift = 範囲 */
@@ -389,7 +455,9 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
     if (single?.type === "component") {
       items.push({ key: "detach", label: "展開して通常の部品に戻す", icon: "bi-box-arrow-up-right", disabled: !editable, disabledReason: ro, onClick: () => { setMenuAt(null); detachSelected(); } });
     }
-    items.push({ key: "sep2", separator: true }, { key: "del", label: many ? `${ids.length} 件を削除` : "削除", icon: "bi-trash", shortcut: "Delete", danger: true, disabled: !editable, disabledReason: ro, onClick: () => { setMenuAt(null); deleteSelected(); } });
+    items.push({ key: "sep2", separator: true },
+      { key: "detach-only", label: many ? `${ids.length} 件の部品だけ外す (項目は残す)` : "部品だけ外す (項目は残す)", icon: "bi-box-arrow-up", disabled: !editable, disabledReason: ro, onClick: () => { setMenuAt(null); deleteSelected(true); } },
+      { key: "del", label: many ? `${ids.length} 件を削除` : "削除", icon: "bi-trash", shortcut: "Delete", danger: true, disabled: !editable, disabledReason: ro, onClick: () => { setMenuAt(null); deleteSelected(); } });
     return items;
   }, [multi, selectedId, selected, editable, docItems, nodes, startInline, duplicateSelected, moveSelected, outdentSelected, indentSelected, wrapSelected, detachSelected, deleteSelected]);
 
@@ -479,24 +547,27 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
               <button type="button" className={density === "standard" ? "active" : ""} onClick={() => setDensity("standard")}>標準</button>
               <button type="button" className={density === "compact" ? "active" : ""} onClick={() => setDensity("compact")}>詰める</button>
             </div>
-            <button type="button" className={`sld-toggle${showNotes ? " active" : ""}`} onClick={() => setShowNotes((v) => !v)} title="項目 ID・型・桁数を表示" data-testid="layout-toggle-notes">
-              <i className="bi bi-tags" /> 設計情報
-            </button>
-            <button type="button" className={`sld-toggle${showMeasures ? " active" : ""}`} onClick={() => setShowMeasures((v) => !v)} title="選んだ部品の寸法と、まわりとのすき間 (px) を表示" aria-pressed={showMeasures} data-testid="layout-toggle-measures">
-              <i className="bi bi-rulers" /> 寸法
-            </button>
-            <label className="sld-select" title="項目にサンプル値を流し込んで、長い値・桁数いっぱい・空のときの崩れを確かめます (設計には保存されません)">
-              <i className="bi bi-input-cursor-text" aria-hidden="true" />
-              <select value={sampleMode} onChange={(e) => setSampleMode(e.target.value as SampleMode)} aria-label="サンプル値" data-testid="layout-sample-mode">
-                {(Object.keys(SAMPLE_MODE_LABELS) as SampleMode[]).map((m) => <option key={m} value={m}>サンプル: {SAMPLE_MODE_LABELS[m]}</option>)}
-              </select>
-            </label>
-            <label className="sld-select" title="画面の状態 (データなし・読み込み中・エラー) の見た目を確かめます (設計には保存されません)">
-              <i className="bi bi-hourglass-split" aria-hidden="true" />
-              <select value={previewState} onChange={(e) => setPreviewState(e.target.value as PreviewState)} aria-label="画面の状態" data-testid="layout-preview-state">
-                {(Object.keys(PREVIEW_STATE_LABELS) as PreviewState[]).map((m) => <option key={m} value={m}>状態: {PREVIEW_STATE_LABELS[m]}</option>)}
-              </select>
-            </label>
+            {/* 紙面の見え方の確かめ (設計情報・寸法・サンプル値・画面の状態) は 1 つの「表示」にまとめる (見出しを 1366px で 2 行までにする。#1768) */}
+            <ViewOptionsMenu active={(showNotes ? 1 : 0) + (showMeasures ? 1 : 0) + (sampleMode !== "off" ? 1 : 0) + (previewState !== "normal" ? 1 : 0)}>
+              <button type="button" className={`sld-toggle${showNotes ? " active" : ""}`} onClick={() => setShowNotes((v) => !v)} title="項目 ID・型・桁数を表示" data-testid="layout-toggle-notes">
+                <i className="bi bi-tags" /> 設計情報
+              </button>
+              <button type="button" className={`sld-toggle${showMeasures ? " active" : ""}`} onClick={() => setShowMeasures((v) => !v)} title="選んだ部品の寸法と、まわりとのすき間 (px) を表示" aria-pressed={showMeasures} data-testid="layout-toggle-measures">
+                <i className="bi bi-rulers" /> 寸法
+              </button>
+              <label className="sld-select" title="項目にサンプル値を流し込んで、長い値・桁数いっぱい・空のときの崩れを確かめます (設計には保存されません)">
+                <i className="bi bi-input-cursor-text" aria-hidden="true" />
+                <select value={sampleMode} onChange={(e) => setSampleMode(e.target.value as SampleMode)} aria-label="サンプル値" data-testid="layout-sample-mode">
+                  {(Object.keys(SAMPLE_MODE_LABELS) as SampleMode[]).map((m) => <option key={m} value={m}>サンプル: {SAMPLE_MODE_LABELS[m]}</option>)}
+                </select>
+              </label>
+              <label className="sld-select" title="画面の状態 (データなし・読み込み中・エラー) の見た目を確かめます (設計には保存されません)">
+                <i className="bi bi-hourglass-split" aria-hidden="true" />
+                <select value={previewState} onChange={(e) => setPreviewState(e.target.value as PreviewState)} aria-label="画面の状態" data-testid="layout-preview-state">
+                  {(Object.keys(PREVIEW_STATE_LABELS) as PreviewState[]).map((m) => <option key={m} value={m}>状態: {PREVIEW_STATE_LABELS[m]}</option>)}
+                </select>
+              </label>
+            </ViewOptionsMenu>
           </div>
         ) : undefined}
         extraRight={
@@ -598,7 +669,7 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
                 items={items}
                 onSelect={setSelection}
                 onDuplicate={duplicateSelected}
-                onDelete={deleteSelected}
+                onDelete={() => deleteSelected()}
                 onMove={moveSelected}
                 onWrap={(t) => { if (!wrapSelected(t)) showToast("この組み合わせは、その入れ物で包めません", "info"); }}
                 onPatchItems={(ids, patch) => apply((d) => ({ ...d, items: d.items.map((i) => (ids.includes(i.id as string) ? patch(i) : i)) }))}
@@ -620,7 +691,7 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
             onOutdent={outdentSelected}
             onIndent={indentSelected}
             onDuplicate={duplicateSelected}
-            onDelete={deleteSelected}
+            onDelete={() => deleteSelected()}
             onAddChild={addChild}
             onSelect={setSelectedId}
             onCommit={commit}
@@ -635,6 +706,29 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
               updateWithDraft((draft) => { draft.refreshIntervalSeconds = v ?? null; });
             }}
             stream={doc?.stream ?? undefined}
+            screenId={screenId}
+            tab={detailTab}
+            onTabChange={setDetailTab}
+            openEvent={openEvent}
+            onOpenEventChange={setOpenEvent}
+            focus={focus}
+            onFix={goTarget}
+            onSelectForCheck={(id) => { setSelectedId(id); setDetailTab("check"); }}
+            onAddItemToNode={(nodeId, item) => apply((d) => ({ ...d, items: [...d.items, item], layout: { version: 1, nodes: updateNode(d.layout?.nodes ?? [], nodeId, (n) => ({ ...n, itemRef: item.id as string })) } }))}
+            onGotoItemField={(itemId, field) => {
+              let to: string | null = null;
+              walkLayout(nodes, (n) => { if (!to && n.itemRef === itemId) to = n.id; });
+              if (!to) { showToast("その項目は画面に置いていません。表で見るで、その行の値の出所と保存先を選べます", "info"); return; }
+              setSelectedId(to);
+              const t = fieldKeyTarget(field);
+              if (t) goTarget(t);
+            }}
+            refs={refs}
+            tables={tables}
+            views={refData.views}
+            designIssues={designCheck.issues}
+            designLoading={designCheck.loading}
+            convIssues={convIssues}
             screenPath={screens.find((x) => x.id === screenId)?.path}
             onStreamChange={(v) => {
               // 消すときは null を送る (欄が無い保存は原本の値を残すため)

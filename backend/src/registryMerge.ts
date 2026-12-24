@@ -157,6 +157,9 @@ function inBackground(dataRoot: string, run: () => Promise<void>): void {
   backgroundRuns.set(dataRoot, p);
 }
 
+/** 試験用: サーバを起動し直したとき (覚えた要約が消える) の代わり */
+export function _clearFileSummaryCacheForTest(): void { summaryCache.clear(); dirtyFiles.clear(); lastFullCheck.clear(); }
+
 /** 試験用: 裏の読み込み・確かめが終わるまで待つ */
 export async function settleFileSummariesForTest(): Promise<void> { await Promise.all([...backgroundRuns.values()]); }
 

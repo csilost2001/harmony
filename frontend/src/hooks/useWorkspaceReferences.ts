@@ -15,6 +15,7 @@ import { listGenericDefinitions } from "../store/genericDefinitionStore";
 import { loadAllProcessFlows, loadProcessFlow } from "../store/processFlowStore";
 import type { ProcessFlow } from "../types/v3";
 import { mcpBridge } from "../mcp/mcpBridge";
+import { actionScreenTransitions } from "@harmony/shared";
 import type { WorkspaceRefs } from "../utils/reference-completer/types";
 import type { ProjectCatalogs } from "../schemas/projectCatalogs";
 
@@ -106,7 +107,12 @@ export function useWorkspaceReferences(): WorkspaceRefs {
             name: f.name,
             kind: f.flowType ?? "other",
             maturity: f.maturity,
-            actions: loaded?.actions?.map((a) => ({ id: a.id as unknown as string, name: a.name })),
+            actions: loaded?.actions?.map((a) => ({
+              id: a.id as unknown as string,
+              name: a.name,
+              inputs: (a.inputs ?? []).map((x) => ({ name: x.name as string, ...(x.label ? { label: x.label as string } : {}), ...(x.required ? { required: true } : {}) })),
+              transitions: actionScreenTransitions(a as unknown as Parameters<typeof actionScreenTransitions>[0]),
+            })),
           };
         }),
         components: componentsData.map((d) => ({ name: d.name })),

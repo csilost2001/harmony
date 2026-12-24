@@ -477,7 +477,7 @@ describe("ほかの道 (改名・復元・取り込みの書き込み) も、同
     await uiSession("table", "customer-master", touched({ ...t, description: "版を作る" }));
     const v = await mcp("designer__list_versions", { resourceType: "table", id: "customer-master" }) as { versions: Array<{ id: string }> };
     expect(v.versions.length).toBeGreaterThan(0);
-    await mcp("designer__restore_version", { resourceType: "table", id: "customer-master", versionId: v.versions[0].id });
+    await mcp("designer__restore_version", { resourceType: "table", id: "customer-master", versionId: v.versions[0].id, overwrite: true });
     const text = await read(rel);
     expect(text).toBe(formatDesignJson(path.join(WS, rel), JSON.parse(text)));
   });
@@ -653,12 +653,12 @@ describe("保存前の版: 変えない保存では版が増えない。版か�
     const t = (await ui(tableHandlers, "loadTable", { tableId: "product-master" })) as Obj;
     await uiSession("table", "product-master", touched({ ...t, description: "新しい中身" }));
     const v = await mcp("designer__list_versions", { resourceType: "table", id: "product-master" }) as { versions: Array<{ id: string }> };
-    await mcp("designer__restore_version", { resourceType: "table", id: "product-master", versionId: v.versions[0].id });
+    await mcp("designer__restore_version", { resourceType: "table", id: "product-master", versionId: v.versions[0].id, overwrite: true });
     const text = await read(rel);
     expect((JSON.parse(text) as Obj).description).toBe("古い書き方の版");
     expect(text).toBe(formatDesignJson(path.join(WS, rel), JSON.parse(text)));
     const count = await versionsOf(rel);
-    await mcp("designer__restore_version", { resourceType: "table", id: "product-master", versionId: v.versions[0].id });
+    await mcp("designer__restore_version", { resourceType: "table", id: "product-master", versionId: v.versions[0].id, overwrite: true });
     expect(await read(rel)).toBe(text);
     expect(await versionsOf(rel)).toBe(count);
   });
@@ -676,5 +676,101 @@ describe("並びをそろえる命令は MCP の道具でも使える (配布の
     const done = await mcp("designer__format_design_files", { apply: true }) as { applied: boolean; changed: string[] };
     expect(done.changed).toContain(rel);
     expect(await read(rel)).toBe(formatDesignJson(path.join(WS, rel), JSON.parse(odd)));
+  });
+});
+
+describe("一覧に載せていない印はメモリだけ: サーバが落ちて印が消えても困らない。印は一覧への書き込みが済んでから消す", () => {
+  const entryOf = async (id: string) => ((await readJson("harmony.json")).entities as { tables: Obj[] }).tables.find((e) => e.id === id)!;
+  it("書いたあと一覧に載せる前に落ちても、一覧の読み出しはファイルの値を出し、次にその設計を直したときに一覧も直る", async () => {
+    const { _clearPendingSummariesForTest } = await import("./storageCore.js");
+    const { _clearFileSummaryCacheForTest } = await import("./registryMerge.js");
+    const { syncRegistryEntry } = await import("./fileVersions.js");
+    const { readTable } = await import("./projectStorage.js");
+    const t = (await readTable("store-master", WS)) as Obj;
+    const cols = [...(t.columns as unknown[]), { id: "crash-col", physicalName: "crash_col", name: "落ちる前", dataType: "VARCHAR", length: 5 }];
+    await writeTable("store-master", { ...t, columns: cols, updatedAt: NOW() }, WS);
+    // ここでサーバが落ちる (一覧の更新の前)。起動し直すと、印と覚えた要約は消える
+    _clearPendingSummariesForTest();
+    _clearFileSummaryCacheForTest();
+    const before = await read("harmony.json");
+    expect((await entryOf("store-master")).columnCount).not.toBe(cols.length);
+    // 一覧の読み出し (画面・AI) はファイルの値を出す。harmony.json は書かない
+    const loaded = (await ui(projectHandlers, "loadProject")) as Obj;
+    expect(((loaded.entities as { tables: Obj[] }).tables.find((e) => e.id === "store-master"))!.columnCount).toBe(cols.length);
+    const listed = await client.callTool({ name: "designer__list_tables", arguments: {} }) as R;
+    expect(listed.content.map((c) => c.text).join("\n")).toMatch(new RegExp(`store-master .*カラム:${cols.length}`));
+    // 印が無いので、変えない保存と一覧の更新では harmony.json は変わらない
+    await syncRegistryEntry(WS, "table", "store-master");
+    await ui(projectHandlers, "saveProject", { project: loaded });
+    expect(await read("harmony.json")).toBe(before);
+    // 次にその設計を直すと、一覧も直る
+    await uiSession("table", "store-master", touched({ ...(await readTable("store-master", WS) as Obj), description: "落ちたあとに直した" }));
+    const fileAt = (await readJson("harmony/tables/store-master.json")).updatedAt;
+    expect(await entryOf("store-master")).toMatchObject({ columnCount: cols.length, updatedAt: fileAt });
+  });
+
+  it.runIf(process.getuid?.() !== 0)("一覧 (harmony.json) へ書けなかったときは印を残し、あとで書けるようになれば載る", async () => {
+    const { syncRegistryEntry } = await import("./fileVersions.js");
+    const { readTable } = await import("./projectStorage.js");
+    const t = (await readTable("order", WS)) as Obj;
+    const cols = [...(t.columns as unknown[]), { id: "fail-col", physicalName: "fail_col", name: "書けない", dataType: "VARCHAR", length: 5 }];
+    await writeTable("order", { ...t, columns: cols, updatedAt: NOW() }, WS);
+    const before = await read("harmony.json");
+    // ワークスペースの根を読み取り専用にする (harmony.json の一時ファイルが作れない)
+    await fs.chmod(WS, 0o555);
+    try {
+      await expect(syncRegistryEntry(WS, "table", "order")).rejects.toThrow();
+    } finally {
+      await fs.chmod(WS, 0o755);
+    }
+    expect(await read("harmony.json")).toBe(before);
+    await syncRegistryEntry(WS, "table", "order");
+    expect(await entryOf("order")).toMatchObject({ columnCount: cols.length, updatedAt: (await readJson("harmony/tables/order.json")).updatedAt });
+  });
+});
+
+describe("$schema は、置き場所の深さ・Harmony を入れた場所 (作業フォルダ・配布の image の /app/schemas) で変わらない", () => {
+  const mkWs = async (dir: string) => {
+    await fs.mkdir(path.join(dir, "harmony"), { recursive: true });
+    await fs.writeFile(path.join(dir, "harmony.json"), JSON.stringify({ schemaVersion: "v3", dataDir: "harmony", meta: { id: "depth", uuid: "00000000-0000-4000-8000-0000000000d1", name: "深さ", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }, entities: {} }, null, 2));
+    return dir;
+  };
+  it("浅いワークスペースと、リポジトリの中の作業フォルダのような深いワークスペースで、新しく作った画面・業務フロー・独自部品の $schema が同じ (スキーマの $id)", async () => {
+    const { writeScreenEntity, writeBusinessFlow, upsertLayoutComponent } = await import("./projectStorage.js");
+    const shallow = await mkWs(path.join(WS, "..", `${path.basename(WS)}-shallow`));
+    const deep = await mkWs(path.join(WS, "..", `${path.basename(WS)}-deep`, "repo", ".claude", "worktrees", "card-1", "examples", "x"));
+    const out: Record<string, string[]> = {};
+    for (const root of [shallow, deep]) {
+      await writeScreenEntity("depth-screen", { id: "depth-screen", name: "深さ", kind: "form", path: "/d", items: [] }, root);
+      await writeBusinessFlow("depth-flow", { name: "深さ", lanes: [], steps: [] }, root);
+      await upsertLayoutComponent({ id: "depth-comp", label: "深さ", params: [], nodes: [] } as never, root);
+      const schemaOf = async (rel: string) => String((JSON.parse(await fs.readFile(path.join(root, "harmony", rel), "utf-8")) as Obj).$schema);
+      out[root] = [await schemaOf("screens/depth-screen.json"), await schemaOf("business-flows/depth-flow.json"), await schemaOf("layout-components.json")];
+    }
+    expect(out[shallow]).toEqual(out[deep]);
+    expect(out[shallow]).toEqual([
+      "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/screen.v3.schema.json",
+      "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/business-flow.v3.schema.json",
+      "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/layout-components.v3.schema.json",
+    ]);
+    // 書いた値は、どこにも schemas/ の道 (深さ・/app/schemas などの入れ場所) を含まない
+    for (const v of out[deep]) expect(v).not.toMatch(/\.\.\//);
+    await fs.rm(shallow, { recursive: true, force: true });
+    await fs.rm(path.join(WS, "..", `${path.basename(WS)}-deep`), { recursive: true, force: true });
+  });
+
+  it("画面を保存しても、消して版から戻しても、$schema は元の書き方のまま", async () => {
+    const id = "order-complete";
+    const before = String((await readJson(`harmony/screens/${id}.json`)).$schema);
+    expect(before).toMatch(/screen\.v3\.schema\.json$/);
+    // 保存 (画面の窓・編集セッション)
+    await ui(projectHandlers, "saveScreenEntity", { screenId: id, data: { ...(await ui(projectHandlers, "loadScreenEntity", { screenId: id }) as Obj), description: "保存した" } });
+    await uiSession("screen-item", id, touched({ ...(screenEditorDocumentFromScreen(await ui(projectHandlers, "loadScreenEntity", { screenId: id }) as Obj) as unknown as Obj), layout: { version: 1, nodes: [{ id: "n-schema", type: "text", props: { text: "保存" } }] } }));
+    expect((await readJson(`harmony/screens/${id}.json`)).$schema).toBe(before);
+    // 消して、版から戻す
+    const done = await mcp("designer__remove_screen", { screenId: id, apply: true, force: true }) as { deleted?: boolean; restore?: { args: Obj } };
+    expect(done.deleted).toBe(true);
+    await mcp("designer__restore_version", done.restore!.args);
+    expect((await readJson(`harmony/screens/${id}.json`)).$schema).toBe(before);
   });
 });

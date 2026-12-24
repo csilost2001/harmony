@@ -30,9 +30,40 @@ export interface LayoutOpsInput {
   /** 複数選択 (主の選択を含む、選ばれている部品すべて)。省略すると 1 つだけの選択 */
   selectedIds?: string[];
   setSelection?: (ids: string[]) => void;
+  /** 部品を消したあとの知らせ (消した部品・一緒に消えた項目の数。#1768 X-11) */
+  onRemoved?: (r: RemovedSummary) => void;
 }
 
-export function useLayoutOps({ apply, nodes, items, tables, components, selectedId, setSelectedId, selectedIds, setSelection }: LayoutOpsInput) {
+/** 部品を消したときに、一緒に消えた項目 (その部品だけが使っていた項目) の数と、イベント・結びを持っていた数 */
+export interface RemovedSummary {
+  nodes: number;
+  items: number;
+  withEvents: number;
+  withBinding: number;
+  /** 項目は残した (「部品だけ外す」) */
+  keptItems: boolean;
+}
+
+/** 消した部品の知らせの文 (#1768 X-11) */
+export function removalMessage(r: RemovedSummary): string | null {
+  if (r.keptItems) return r.nodes ? `部品を外しました。画面項目は残っています (左の「未配置」・表で見るにあります)` : null;
+  if (!r.items) return null;
+  const extra = [r.withEvents ? `イベントあり ${r.withEvents} 件` : "", r.withBinding ? `結びあり ${r.withBinding} 件` : ""].filter(Boolean).join("・");
+  return `部品を消し、その部品だけが使っていた画面項目 ${r.items} 件も消しました${extra ? ` (${extra})` : ""}。項目を残すときは、元に戻してから右クリックの「部品だけ外す」を使います`;
+}
+
+/** 消した部品の知らせを出す (文が無ければ出さない)。「元に戻す」つき (#1768 X-11) */
+export function notifyRemoved(r: RemovedSummary, undo: () => void): void {
+  const m = removalMessage(r);
+  if (m) showToast(m, "info", { undo });
+}
+
+export function removalSummary(items: readonly ScreenItem[], removedItemIds: readonly string[], nodes: number, keptItems: boolean): RemovedSummary {
+  const gone = items.filter((i) => removedItemIds.includes(i.id as string));
+  return { nodes, items: gone.length, withEvents: gone.filter((i) => (i.events ?? []).length > 0).length, withBinding: gone.filter((i) => !!i.binding).length, keptItems };
+}
+
+export function useLayoutOps({ apply, nodes, items, tables, components, selectedId, setSelectedId, selectedIds, setSelection, onRemoved }: LayoutOpsInput) {
   const selected = selectedId ? findNode(nodes, selectedId) : null;
   // 2 つ以上を選んでいるときの、整えた選択 (親も選ばれている部品は親にまとめる)
   const multi = useMemo(() => (selectedIds && selectedIds.length > 1 ? normalizeSelection(nodes, selectedIds) : []), [nodes, selectedIds]);
@@ -115,20 +146,25 @@ export function useLayoutOps({ apply, nodes, items, tables, components, selected
     }
   }, [addNode, addComponent, placeItem, addColumnItem, apply, setSelectedId, nodes]);
 
-  const deleteSelected = useCallback(() => {
+  /** 選んだ部品を消す。keepItems = 部品だけ外す (その部品だけが使っていた項目も残す。#1768 X-11) */
+  const deleteSelected = useCallback((keepItems = false) => {
     if (multi.length > 1) {
-      apply((d) => docRemoveMany(d, multi, components).doc);
+      const gone = docRemoveMany(snapshot(), multi, components, !keepItems).removedItemIds;
+      apply((d) => docRemoveMany(d, multi, components, !keepItems).doc);
       select([]);
+      onRemoved?.(removalSummary(items, gone, multi.length, keepItems));
       return;
     }
     if (!selectedId) return;
     const pos = findParent(nodes, selectedId);
-    apply((d) => docRemove(d, selectedId, true, components).doc);
+    const gone = docRemove(snapshot(), selectedId, !keepItems, components).removedItemIds;
+    apply((d) => docRemove(d, selectedId, !keepItems, components).doc);
+    onRemoved?.(removalSummary(items, gone, 1, keepItems));
     // 削除後は同じ親の近くの部品を選ぶ
     const siblings = pos?.parent ? pos.parent.children ?? [] : nodes;
     const near = siblings[pos ? pos.index + 1 : -1] ?? siblings[pos ? pos.index - 1 : -1];
     setSelectedId(near && near.id !== selectedId ? near.id : pos?.parent?.id ?? null);
-  }, [selectedId, multi, nodes, components, apply, setSelectedId, select]);
+  }, [selectedId, multi, nodes, items, components, apply, setSelectedId, select, snapshot, onRemoved]);
 
   const duplicateSelected = useCallback(() => {
     if (multi.length > 1) {

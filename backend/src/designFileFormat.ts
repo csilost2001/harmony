@@ -113,6 +113,19 @@ export function keepSchemaRef(next: unknown, prev: unknown): unknown {
   return name(next.$schema) === name(prev.$schema) ? { ...next, $schema: prev.$schema } : next;
 }
 
+/**
+ * 設計のファイルに書く `$schema` の値 (#1803)。置き場所の深さ・Harmony を入れた場所 (作業フォルダ・配布の image の /app/schemas) で変わらない値にする。
+ * - 渡された中身が、同じ名前のスキーマをすでに指していれば、その値のまま (版から戻した設計は、版の書き方のまま)
+ * - 無ければ、スキーマの `$id` (どこからでも同じ URL)
+ * schemaFile は schemas/v3 の中のファイル名 (例: screen.v3.schema.json)
+ */
+export function stableSchemaRef(schemaFile: string, incoming?: unknown): string {
+  if (typeof incoming === "string" && path.basename(incoming.split("#")[0].replace(/\\/g, "/")) === path.basename(schemaFile)) return incoming;
+  const doc = loadSchemaDoc(path.join(SCHEMAS_V3_DIR, schemaFile));
+  if (isRecord(doc) && typeof doc.$id === "string") return doc.$id;
+  return `https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/${schemaFile}`;
+}
+
 // ── 欄の並び (スキーマから) ─────────────────────────────────────────────────
 
 interface SchemaRef { file: string; node: unknown }

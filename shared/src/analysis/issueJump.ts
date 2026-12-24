@@ -41,22 +41,7 @@ export interface IssueJump {
 
 const enc = encodeURIComponent;
 
-/**
- * 今の項目定義の画面 (`/screen/items/:id`) に置いてある欄 (画面の設計の飛び先の表の、欄の印)。
- * 画面の設計を 1 つにしたら、右の詳細の欄の印で引くので、この表は消す (screen-unified-editor.md 2.7.3)。
- */
-export const SCREEN_ITEMS_VIEW_FIELDS: ReadonlySet<string> = new Set([
-  // 値の出所と保存先・表示書式は、表示・入力と表示の項目だけ (詳細の行の「Binding 設定」)。入力の項目は SCREEN_ITEMS_VIEW_OUTPUT_FIELDS で外す
-  "binding", "displayFormat",
-  "itemId", "label", "type", "direction", "required", "minLength", "maxLength", "pattern", "description",
-  "readonly", "disabled", "placeholder", "helperText", "visibleWhen", "enabledWhen", "min", "max", "step",
-  "errorMessages", "events", "eventKind", "eventLabel", "handlerFlowId", "handlerActionId", "argumentMapping",
-]);
-
-/** 今の項目定義の画面で、表示・入力と表示の項目だけに出る欄 (詳細の行の「Binding 設定」。入力の項目には無い) */
-export const SCREEN_ITEMS_VIEW_OUTPUT_FIELDS: ReadonlySet<string> = new Set(["binding", "displayFormat"]);
-
-/** 飛び先を決めるときに見る設計 (画面項目の入出力。無ければ、欄が出るかどうかを決めつけない) */
+/** 飛び先を決めるときに見る設計 (今は使わない。前の弾の呼び出しの形を残す) */
 export interface IssueJumpContext {
   screens?: ReadonlyArray<{ id: string; items?: ReadonlyArray<{ id?: string; direction?: string }> }>;
 }
@@ -87,32 +72,31 @@ export function itemFieldFromPointer(path: string | undefined): string | undefin
   return segs.map((x, k) => (/^\d+$/.test(x) ? `[${x}]` : `${k ? "." : ""}${x}`)).join("");
 }
 
-function screenJump(id: string, issue: Pick<DocIssue, "location" | "detail" | "message">, ctx?: IssueJumpContext): IssueJump {
+/**
+ * 画面の指摘の飛び先 (screen-unified-editor.md 2.7.3)。画面の設計のデザインを開き、項目 (置いた部品) か部品を選んで、
+ * 右の詳細の欄のあるタブを開き、その欄に印を付ける。欄は画面の設計の飛び先の表 (`screenItemFieldTarget`) で引く (指摘の種類ごとに書かない)。
+ * 画面に置いていない項目は、開いた画面が「表で見る」に移して、その行を選ぶ (右の詳細はデザインの部品のため。行の欄にあれば印)
+ */
+function screenJump(id: string, issue: Pick<DocIssue, "location" | "detail" | "message">): IssueJump {
   const i = ids(issue);
   // 欄の道は、設計の中の位置 (どのイベントかまで分かる) → 位置の欄 → 機械向けの文の終わりの (欄の道) の順
   const fieldKey = itemFieldFromPointer(issue.location?.path) ?? issueFieldKey(issue as DocIssue);
-  // 画面の部品の配置の指摘 (部品の ID がある) は、画面デザインで部品を選ぶ
+  const path = `/screen/design/${enc(id)}`;
+  const t = fieldKey ? screenItemFieldTarget(fieldKey) : undefined;
+  // 画面の部品の配置の指摘 (部品の ID がある): 部品を選ぶ。欄の道が部品の欄 (行き先・見た目・画面項目の割り当て) なら、その欄まで
   if (i.nodeId) {
-    return { path: `/screen/design/${enc(id)}`, designLabel: "画面デザイン", select: { kind: "node", id: i.nodeId }, reach: "element",
-      note: "部品を選ぶまで (部品の欄の印は、画面の設計を 1 つにしたあとに付けます)" };
+    const select: IssueJumpSelect = { kind: "node", id: i.nodeId, ...(t?.field && t.owner === "node" ? { field: fieldKey } : {}) };
+    if (t?.field && t.owner === "node") return { path, designLabel: "画面", select, reach: "field", fieldLabel: t.fieldLabel, screenField: t };
+    return { path, designLabel: "画面", select, reach: "element", note: "部品を選ぶまで (指摘は、右の詳細の「チェック」に出ます)" };
   }
   if (i.itemId) {
-    const t = screenItemFieldTarget(fieldKey);
-    const mark = t.field;
     const select: IssueJumpSelect = { kind: "item", id: i.itemId, ...(fieldKey ? { field: fieldKey } : {}) };
-    const base = { path: `/screen/items/${enc(id)}`, designLabel: "項目定義", select, screenField: t };
-    if (mark && SCREEN_ITEMS_VIEW_OUTPUT_FIELDS.has(mark)) {
-      // 入力の項目 (入出力の既定も入力) には、項目定義の画面に結びの欄が無い。設計が分からないときは、開いた画面で欄を探す (無ければ項目まで)
-      const item = ctx?.screens?.find((s) => s.id === id)?.items?.find((it) => it.id === i.itemId);
-      const isInput = ctx?.screens ? (item?.direction ?? "in") === "in" : false;
-      if (isInput) return { ...base, reach: "element", fieldLabel: t.fieldLabel, note: `入力の項目には、項目定義の画面に「${t.fieldLabel}」の欄が無いため、項目を選ぶまで (画面デザインの部品の詳細で直します)` };
-      return { ...base, reach: "field", fieldLabel: t.fieldLabel, note: `「${t.fieldLabel}」の欄は、表示・入力と表示の項目の詳細にあります (出ていなければ、項目を選ぶまで)` };
-    }
-    if (mark && SCREEN_ITEMS_VIEW_FIELDS.has(mark) && !t.readOnly) return { ...base, reach: "field", fieldLabel: t.fieldLabel };
-    if (mark) return { ...base, reach: "element", fieldLabel: t.fieldLabel, note: t.readOnly ? `「${t.fieldLabel}」は、今の画面では直せない欄です (項目を選ぶまで)` : `「${t.fieldLabel}」の欄は、項目定義の画面に無いため、項目を選ぶまで (画面デザインの部品の詳細で直します)` };
-    return { ...base, reach: "element", note: "直す欄が決まらない指摘のため、項目を選ぶまで" };
+    const base = { path, designLabel: "画面", select, ...(t ? { screenField: t } : {}) };
+    if (t?.field && t.readOnly) return { ...base, reach: "field", fieldLabel: t.fieldLabel, note: `「${t.fieldLabel}」は、今の画面では直せない欄です (右の詳細に読むだけで出します。直すのは AI か JSON)` };
+    if (t?.field) return { ...base, reach: "field", fieldLabel: t.fieldLabel };
+    return { ...base, reach: "element", note: "直す欄が決まらない指摘のため、項目を選ぶまで (指摘は、右の詳細の「チェック」に出ます)" };
   }
-  return { path: `/screen/design/${enc(id)}`, designLabel: "画面デザイン", reach: "design", note: "画面全体の指摘のため、画面を開くまで" };
+  return { path, designLabel: "画面", reach: "design", note: "画面全体の指摘のため、画面を開くまで" };
 }
 
 function tableJump(id: string, issue: Pick<DocIssue, "location" | "detail" | "message">): IssueJump {
@@ -171,11 +155,11 @@ function reportJump(id: string, issue: Pick<DocIssue, "location">): IssueJump {
 /**
  * 指摘の「直す」の飛び先。開く画面が無い指摘 (権限の表・イベントのカタログ・独自部品・SQL の関数の定義の外など、ワークスペース全体の指摘) は null。
  */
-export function issueJump(issue: Pick<DocIssue, "ref" | "location" | "detail" | "message">, ctx?: IssueJumpContext): IssueJump | null {
+export function issueJump(issue: Pick<DocIssue, "ref" | "location" | "detail" | "message">, _ctx?: IssueJumpContext): IssueJump | null {
   const r = issue.ref;
   if (r) {
     switch (r.kind) {
-      case "screen": return screenJump(r.id, issue, ctx);
+      case "screen": return screenJump(r.id, issue);
       case "table": return tableJump(r.id, issue);
       case "processFlow": return processFlowJump(r.id, issue);
       case "businessFlow": return businessFlowJump(r.id, issue);

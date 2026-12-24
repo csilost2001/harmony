@@ -24,6 +24,7 @@ import { setTabView, type ScreenEditorView } from "../../store/tabStore";
 import type { ScreenItem } from "../../types/v3";
 import { swapViewPath } from "./screenEditorView";
 import { showToast } from "../../utils/toast";
+import type { DetailTab } from "../screen-layout/inspector/inspectorModel";
 import "../../styles/screenEditor.css";
 
 export type { ScreenEditorView };
@@ -41,6 +42,8 @@ export function ScreenEditor({ screenId, screenName, isActive = true, view = "de
   const navigate = useNavigate();
   // 表で見るで選んだ項目 ⇔ デザインで選んだ部品の項目 (切り替えても選びを保つ。仕様 2.1)
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  // 右の詳細で開いているタブ (見た目 / データ / 動き / チェック)。表示を切り替えても保つ (仕様 2.1)
+  const [detailTab, setDetailTab] = useState<DetailTab>("look");
 
   // 描いている表示。開いている表示 (view。URL とタブで決まる) から 1 つ遅らせて持つ: 切り替え (ボタン・戻る / 進む・Ctrl+K で同じ画面の
   // ほかの表示を開く) のときは、打ちかけの欄を確定させ、欄を離れたときの処理 (項目 ID の改名の参照の確かめ) が済んで描き終わってから
@@ -133,7 +136,7 @@ export function ScreenEditor({ screenId, screenName, isActive = true, view = "de
           selectedItemId={selectedItemId} onSelectItem={setSelectedItemId} />
       ) : (
         <ScreenLayoutDesigner host={host} screenId={screenId} screenName={screenName} isActive={isActive} viewSwitch={viewSwitch} editMode={editMode}
-          selectedItemId={selectedItemId} onSelectItem={setSelectedItemId} />
+          selectedItemId={selectedItemId} onSelectItem={setSelectedItemId} onSwitchView={switchView} detailTab={detailTab} onDetailTabChange={setDetailTab} />
       )}
     </div>
   );

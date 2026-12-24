@@ -14,7 +14,7 @@
  * - resolveDataRoot(root) が on-demand で harmony.json を読み dataDir を解決する
  * - ensureDataDir(root, dataDirVal) で呼び出し側が dataDir 値を渡す設計
  */
-import { backupBeforeOverwrite } from "./fileBackup.js";
+import { backupBeforeOverwrite, backupBeforeRemove } from "./fileBackup.js";
 import { explainWriteError } from "./writeErrors.js";
 import fs from "fs/promises";
 import fsSync from "fs";
@@ -24,7 +24,7 @@ import { logWarn } from "./serverLog.js";
 import { DOC_CONFLICT_MARK, DOC_EXISTS_MARK, applyScreenEditorSave } from "@harmony/shared";
 import { workspaceContextManager } from "./workspaceState.js";
 import { assertPathContained } from "./security/idValidator.js";
-import { expectationFor, guardedFileRemove, unlinkLocked } from "./writeExpectations.js";
+import { expectationFor, guardedFileRemove, unlinkIfExists, unlinkLocked } from "./writeExpectations.js";
 export {
   DocConflictError,
   DocExistsError,
@@ -61,6 +61,7 @@ import {
 } from "./designPayloadStorage.js";
 import { EXTENSION_FILE_NAMES, stripValidatorMarkers, validateExtensionFile, type ExtensionFileKind } from "./projectStorageSchema.js";
 export { validateEntitySchema, validateDocSchema, validateGenericDefinitionSchema, DOC_SCHEMA_FILES, type DocSchemaKind, type EntityKind, type ExtensionFileKind } from "./projectStorageSchema.js";
+import { stableSchemaRef } from "./designFileFormat.js";
 import {
   ensureUniqueEntityId, ensureUniqueOnCreate, entityDirOf, entityFilePathFor, deriveStableUuid, listExistingEntityIds, preserveOrAssignUuid, projectSaltFor,
   readEntityAndEnsureUuid, type TopLevelEntityKind,
@@ -72,12 +73,12 @@ export { deleteLayoutComponent, findLayoutComponentUsages, readLayoutComponents,
 
 /** スキーマルートディレクトリ: backend/src/ から 2 段上がって schemas/ */
 
-/** screens/<id>.json から schemas/v3/screen.v3.schema.json への相対 path を計算する */
-function screenSchemaRef(dataRoot: string): string {
-  // workspace は repo 内 (examples/<id>/ or workspaces/<id>/) 配置前提; repo 外 (別ドライブ等) では path.relative が absolute path を返しうる
-  const entityDir = screensDir(dataRoot);
-  const schemaPath = path.join(SCHEMAS_DIR, "v3", "screen.v3.schema.json");
-  return path.relative(entityDir, schemaPath).replace(/\\/g, "/");
+/**
+ * 画面のファイルに書く $schema。以前は schemas/ への相対の道を計算していたので、作業フォルダ・配布の image (/app/schemas) など、
+ * 置き場所で深さが変わり、中身でない差分が出ていた (#1803)。渡された中身が画面のスキーマを指していればそのまま、無ければスキーマの $id
+ */
+function screenSchemaRef(_dataRoot: string, incoming?: unknown): string {
+  return stableSchemaRef("screen.v3.schema.json", incoming);
 }
 
 /**
@@ -410,6 +411,15 @@ export async function readExtensionsBundle(root: string): Promise<Record<Extensi
   return Object.fromEntries(entries) as Record<ExtensionFileKind, unknown | null>;
 }
 
+/** 拡張のファイルの中の 1 件ずつの名前 (工程・応答の型はキー、項目の型は kind、きっかけ・DB 操作は value) */
+export function extensionEntryNames(type: ExtensionFileKind, doc: unknown): string[] {
+  if (!isRecord(doc)) return [];
+  const body = doc[type];
+  if (type === "steps" || type === "responseTypes") return isRecord(body) ? Object.keys(body) : [];
+  const field = type === "fieldTypes" ? "kind" : "value";
+  return Array.isArray(body) ? body.filter(isRecord).map((x) => String(x[field])) : [];
+}
+
 /** data/extensions/{type}.json を単体書き込み (validation 付き、broadcast コールバック対応) (#455) */
 export async function writeExtensionsFile(
   type: ExtensionFileKind,
@@ -422,7 +432,16 @@ export async function writeExtensionsFile(
   if (!options?.skipValidation) {
     await validateExtensionFile(type, content);
   }
-  await writeJSON(path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[type]), content);
+  const file = path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[type]);
+  // 拡張の 1 件を外す書き込み (画面の拡張の保存・MCP の remove_extension など) は、ファイルの一部を消す。
+  // 消す共通の関数 (unlinkLocked) を通らないので、ここで、消す前のいまの内容を版に残す。残せなかったら投げる (書かない。#1798)
+  const prev = await readJSON<unknown>(file);
+  const before = extensionEntryNames(type, prev);
+  if (before.length) {
+    const after = new Set(extensionEntryNames(type, content));
+    if (before.some((n) => !after.has(n))) await backupBeforeRemove(file);
+  }
+  await writeJSON(file, content);
   options?.onAfterWrite?.();
 }
 
@@ -462,7 +481,7 @@ export async function writeScreen(screenId: string, data: unknown, root: string)
   }
   entity = {
     ...entity,
-    $schema: screenSchemaRef(dataRoot),
+    $schema: screenSchemaRef(dataRoot, entity.$schema),
     updatedAt: new Date().toISOString(),
     design: {
       ...(isRecord(entity.design) ? entity.design : {}),
@@ -553,7 +572,7 @@ export async function writeScreenEntity(screenId: string, data: unknown, root: s
   const toSave: Record<string, unknown> = {
     ...buildDefaultScreenEntity(screenId, entry, [], dataRoot),
     ...current,
-    $schema: screenSchemaRef(dataRoot),
+    $schema: screenSchemaRef(dataRoot, current.$schema),
     id: typeof current.id === "string" ? current.id : screenId,
     kind: typeof current.kind === "string" ? current.kind : (typeof entry?.kind === "string" ? entry.kind : "other"),
     path: typeof current.path === "string" ? current.path : (typeof entry?.path === "string" ? entry.path : ""),
@@ -572,16 +591,10 @@ export async function deleteScreen(screenId: string, root: string): Promise<void
   assertPathContained(path.join(screensDir(dataRoot), `${screenId}.json`), dataRoot); // defense-in-depth
   const sDir = screensDir(dataRoot);
   const siDir = screenItemsDir(dataRoot);
-  try {
-    await unlinkLocked(path.join(sDir, `${screenId}.json`));
-  } catch { /* file not found is OK */ }
-  try {
-    await unlinkLocked(path.join(sDir, `${screenId}.design.json`));
-  } catch { /* file not found is OK */ }
+  await unlinkIfExists(path.join(sDir, `${screenId}.json`));
+  await unlinkIfExists(path.join(sDir, `${screenId}.design.json`));
   await deleteDesignComponentCompanions(sDir, screenId);
-  try {
-    await unlinkLocked(path.join(siDir, `${screenId}.json`));
-  } catch { /* file not found is OK */ }
+  await unlinkIfExists(path.join(siDir, `${screenId}.json`));
 }
 
 
@@ -660,9 +673,7 @@ export async function deleteTable(tableId: string, root: string): Promise<void> 
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(tablesDir(dataRoot), `${tableId}.json`), dataRoot); // defense-in-depth
-  try {
-    await unlinkLocked(path.join(tablesDir(dataRoot), `${tableId}.json`));
-  } catch { /* file not found is OK */ }
+  await unlinkIfExists(path.join(tablesDir(dataRoot), `${tableId}.json`));
 }
 
 /** tables/ ディレクトリ内の全テーブル定義を読み込み (#587) */
@@ -748,9 +759,7 @@ export async function deleteProcessFlow(processFlowId: string, root: string): Pr
   const dataRoot = await resolveDataRoot(r);
   for (const filePath of processFlowFileCandidates(dataRoot, processFlowId)) {
     assertPathContained(filePath, dataRoot); // defense-in-depth
-    try {
-      await unlinkLocked(filePath);
-    } catch { /* file not found is OK */ }
+    await unlinkIfExists(filePath);
   }
 }
 
@@ -845,9 +854,7 @@ export async function deleteScreenItems(screenId: string, root: string): Promise
   if (current) {
     await writeScreenEntity(screenId, { ...current, items: [] }, r);
   }
-  try {
-    await unlinkLocked(path.join(screenItemsDir(dataRoot), `${screenId}.json`));
-  } catch { /* file not found is OK */ }
+  await unlinkIfExists(path.join(screenItemsDir(dataRoot), `${screenId}.json`));
 }
 
 /** sequences/{sequenceId}.json を読み込み (#374) */
@@ -879,9 +886,7 @@ export async function deleteSequence(sequenceId: string, root: string): Promise<
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(sequencesDir(dataRoot), `${sequenceId}.json`), dataRoot); // defense-in-depth
-  try {
-    await unlinkLocked(path.join(sequencesDir(dataRoot), `${sequenceId}.json`));
-  } catch { /* file not found is OK */ }
+  await unlinkIfExists(path.join(sequencesDir(dataRoot), `${sequenceId}.json`));
 }
 
 /** sequences/ ディレクトリ内の全シーケンス定義を読み込み (#1298 Phase L) */
@@ -950,9 +955,7 @@ export async function deleteView(viewId: string, root: string): Promise<void> {
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(viewsDir(dataRoot), `${viewId}.json`), dataRoot); // defense-in-depth
-  try {
-    await unlinkLocked(path.join(viewsDir(dataRoot), `${viewId}.json`));
-  } catch { /* file not found is OK */ }
+  await unlinkIfExists(path.join(viewsDir(dataRoot), `${viewId}.json`));
 }
 
 export async function listAllViewDefinitions(root: string): Promise<unknown[]> {
@@ -999,9 +1002,7 @@ export async function deleteViewDefinition(viewDefinitionId: string, root: strin
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(viewDefsDir(dataRoot), `${viewDefinitionId}.json`), dataRoot); // defense-in-depth
-  try {
-    await unlinkLocked(path.join(viewDefsDir(dataRoot), `${viewDefinitionId}.json`));
-  } catch { /* file not found is OK */ }
+  await unlinkIfExists(path.join(viewDefsDir(dataRoot), `${viewDefinitionId}.json`));
 }
 
 // ── GenericDefinition CRUD ───────────────────────────────────────────────────
@@ -1047,9 +1048,7 @@ export async function deleteGenericDefinition(name: string, kind: string, root: 
   const filePath = path.join(genericDefinitionsDir(dataRoot, kind), `${name}.json`);
   // S-002: path containment check (defense-in-depth)
   assertPathContained(filePath, dataRoot);
-  try {
-    await unlinkLocked(filePath);
-  } catch { /* file not found is OK */ }
+  await unlinkIfExists(filePath);
 }
 
 // ── PageLayout CRUD ──────────────────────────────────────────────────────────
@@ -1102,14 +1101,10 @@ export async function deletePageLayoutFile(pageLayoutId: string, root: string): 
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.json`), dataRoot); // defense-in-depth
-  try {
-    await unlinkLocked(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.json`));
-  } catch { /* file not found is OK */ }
+  await unlinkIfExists(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.json`));
   // RFC #1021 pl-6 (Codex 2nd review Should-fix): A-2 で分離した design.json も同時に削除
   // (orphan design ファイル防止)
-  try {
-    await unlinkLocked(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.design.json`));
-  } catch { /* not found is OK */ }
+  await unlinkIfExists(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.design.json`));
   await deleteDesignComponentCompanions(pageLayoutsDir(dataRoot), pageLayoutId);
 }
 

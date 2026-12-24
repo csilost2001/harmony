@@ -208,7 +208,7 @@
     {
       "file": "docs/spec/file-backup.md",
       "title": "保存前の版 (自動バックアップ)",
-      "description": "保存前の版 (上書きされる前の内容を世代で残す・画面と MCP からの確認・読み込み)",
+      "description": "保存前の版 (上書き・削除の前の内容を世代で残す・画面と MCP からの確認・読み込み・消した設計の戻し)",
       "status": "current",
       "category": "ops"
     },

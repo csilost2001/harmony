@@ -26,6 +26,8 @@ export interface Referrer {
   name?: string;
   /** 参照している箇所の数 */
   count: number;
+  /** 参照している場所 (参照元の設計の中の JSON Pointer。最初の 5 か所まで。#1798) */
+  locations?: string[];
 }
 
 export interface ReferenceResult {
@@ -41,26 +43,27 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 export async function findReferences(entityType: RenameEntityType, id: string, root: string): Promise<ReferenceResult> {
   const preview = await previewEntityRename(entityType, id, PROBE_ID, root);
   const counts = new Map<string, Referrer>();
-  const add = (kind: ReferrerKind, rid: string, n = 1, name?: string) => {
+  const add = (kind: ReferrerKind, rid: string, n = 1, name?: string, at?: string) => {
     const key = `${kind}:${rid}`;
-    const cur = counts.get(key);
-    if (cur) cur.count += n; else counts.set(key, { kind, id: rid, count: n, ...(name ? { name } : {}) });
+    let cur = counts.get(key);
+    if (cur) cur.count += n; else { cur = { kind, id: rid, count: n, ...(name ? { name } : {}) }; counts.set(key, cur); }
+    if (at && (cur.locations?.length ?? 0) < 5) cur.locations = [...(cur.locations ?? []), at];
   };
 
   for (const loc of preview.refUpdates) {
     switch (loc.entityKind) {
       case "project":
         // 設計の一覧表そのもの (/entities/<種別>/n/id) は参照ではない。画面の遷移だけが参照
-        if (loc.jsonPointer.includes("/screenTransitions/")) add("screenFlow", "screen-flow");
+        if (loc.jsonPointer.includes("/screenTransitions/")) add("screenFlow", "screen-flow", 1, undefined, loc.jsonPointer);
         break;
       case "screenFlowPositions": case "erLayout": break; // 図の座標。参照ではない
-      case "layoutComponents": add("layoutComponent", "layout-components"); break;
-      case "genericDefinition": add("genericDefinition", loc.entityId); break;
+      case "layoutComponents": add("layoutComponent", "layout-components", 1, undefined, loc.jsonPointer); break;
+      case "genericDefinition": add("genericDefinition", loc.entityId, 1, undefined, loc.jsonPointer); break;
       case "screen": case "processFlow": case "table": case "sequence": case "view": case "viewDefinition": case "pageLayout":
         // 自分自身の中の参照 (自己参照) は除く
-        if (!(loc.entityKind === entityType && loc.entityId === id)) add(loc.entityKind as ReferrerKind, loc.entityId);
+        if (!(loc.entityKind === entityType && loc.entityId === id)) add(loc.entityKind as ReferrerKind, loc.entityId, 1, undefined, loc.jsonPointer);
         break;
-      default: add("genericDefinition", loc.entityId); break;
+      default: add("genericDefinition", loc.entityId, 1, undefined, loc.jsonPointer); break;
     }
   }
 
