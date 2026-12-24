@@ -24,7 +24,7 @@ import type { RpcContext } from "./wsHandlers/types.js";
 import { createMcpServer } from "./mcpServer.js";
 import { wsBridge } from "./wsBridge.js";
 import { upsertWorkspace } from "./recentStore.js";
-import { autoActivateOnStartup, inspectWorkspacePath, markLastActive } from "./workspaceInit.js";
+import { autoActivateOnStartup, getHarmonyValidator, inspectWorkspacePath, markLastActive } from "./workspaceInit.js";
 import { connect as wsConnect, disconnect as wsDisconnect, getGlobalDefaultPath, initWorkspaceState, workspaceContextManager, _resetForTest as resetWorkspaceState } from "./workspaceState.js";
 import { resolveWorkspacePin } from "./mcpWorkspace.js";
 import { resolveDataRoot, readProject } from "./projectStorage.js";
@@ -35,7 +35,7 @@ import { migrateLayoutComponentsStorage } from "./projectStorageLayoutComponents
 import { recoverJournals } from "./operationJournal.js";
 import { ExternalChangeWatcher } from "./externalChanges.js";
 import { UnsupportedWorkspaceFormatError } from "./workspaceFormatGuard.js";
-import type { WorkspaceFormatProblem } from "@harmony/shared";
+import { checkWorkspaceFormat, type WorkspaceFormatProblem } from "@harmony/shared";
 
 const REPO = path.resolve(import.meta.dirname, "../..");
 const NEWER = { version: 2, split: ["registry"], writtenBy: "9.9.0" };
@@ -354,3 +354,50 @@ describe("印の無い今のワークスペースは、何も変わらない", (
     expect(await resolveDataRoot(dir)).toBe(path.join(dir, "harmony"));
   });
 });
+
+describe("判定 (shared) とスキーマの検証 (画面・MCP の開く道) が、印の形で食い違わない", () => {
+  it("writtenBy は判定に使わない: 文字でない・長い writtenBy・重なった split の名前でも、開く道 (inspect・画面の open・接続の URL) で開ける", async () => {
+    const cases: Array<[string, unknown]> = [
+      ["writtenBy が数", { version: 1, split: [], writtenBy: 1 }],
+      ["writtenBy が 41 字", { version: 1, writtenBy: "x".repeat(41) }],
+      ["writtenBy がオブジェクト", { version: 1, writtenBy: { by: "1.0.0" } }],
+      ["writtenBy が null", { version: 1, writtenBy: null }],
+    ];
+    for (const [label, marker] of cases) {
+      const dir = makeWorkspace(path.join(root, `shape-${cases.findIndex((c) => c[0] === label)}`), label, marker);
+      const ins = await inspectWorkspacePath(dir);
+      expect(ins.status, `${label}: ${JSON.stringify(ins)}`).toBe("ready");
+      resetWorkspaceState();
+      initWorkspaceState();
+      workspaceContextManager.connect("format-tab");
+      const r = rpc({ path: dir });
+      await workspaceHandlers["workspace.open"](r.ctx);
+      expect(r.error(), label).toBeNull();
+      const pin = await resolveWorkspacePin(`/mcp?workspace=${encodeURIComponent(dir)}`);
+      expect(pin!.pin.error, label).toBeUndefined();
+      expect(await resolveDataRoot(dir), label).toBe(path.join(dir, "harmony"));
+    }
+  });
+
+  it("印の形の決まりが、判定とスキーマで同じ (形が正しい ⇔ スキーマの検証が通る)", async () => {
+    const validate = await getHarmonyValidator();
+    const project = (storageFormat: unknown) => ({
+      $schema: "../schemas/v3/harmony.v3.schema.json", schemaVersion: "v3", storageFormat, dataDir: "harmony",
+      meta: { id: "p-shape", uuid: crypto.randomUUID(), name: "形", createdAt: "2026-12-25T00:00:00.000Z", updatedAt: "2026-12-25T00:00:00.000Z", mode: "upstream", maturity: "draft" },
+      extensionsApplied: [], entities: { screens: [], screenGroups: [], screenTransitions: [], tables: [], sequences: [], views: [] },
+    });
+    // 形だけを見る (数・名前は、知っているものとして判定する)
+    const shapeOk = (sf: unknown) => checkWorkspaceFormat(project(sf), { supportedVersion: 999, knownSplits: ["registry", "conventions", "a"] }) === null;
+    const samples: unknown[] = [
+      { version: 1 }, { version: 2 }, { version: 1, split: [] }, { version: 1, split: ["registry", "conventions"] },
+      { version: 1, split: ["a", "a"] }, { version: 1, writtenBy: "1.0.0" }, { version: 1, writtenBy: 1 }, { version: 1, writtenBy: "x".repeat(100) },
+      { version: 1, writtenBy: null }, { version: 1, writtenBy: [] },
+      {}, { version: 0 }, { version: 1.5 }, { version: "1" }, { version: 1, split: "registry" }, { version: 1, split: [1] },
+      { version: 1, split: [""] }, { version: 1, extra: true }, "1", 1, null, [],
+    ];
+    for (const sf of samples) {
+      expect(validate(project(sf)), `${JSON.stringify(sf)}: ${JSON.stringify(validate.errors)}`).toBe(shapeOk(sf));
+    }
+  });
+});
+

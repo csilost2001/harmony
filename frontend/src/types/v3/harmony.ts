@@ -238,8 +238,8 @@ export interface HarmonyStorageFormat {
   version: number;
   /** 1 件 1 ファイルに分けた種類の名前 (例: registry・conventions)。知らない名前が 1 つでもあれば、読む側は断る */
   split?: string[];
-  /** この保存の形へ移した Harmony の版 (人に見せるだけ。移す命令が書く。保存のたびには書き換えない) */
-  writtenBy?: string;
+  /** この保存の形へ移した Harmony の版 (人に見せるだけで判定に使わない。型も問わない。移す命令は文字で書く。保存のたびには書き換えない) */
+  writtenBy?: unknown;
 }
 
 /** 業務システム 1 案件の root 定義。ワークスペースルートの `harmony.json` に対応。 */

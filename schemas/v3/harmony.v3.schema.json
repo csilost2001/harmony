@@ -25,10 +25,9 @@
         "split": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
-          "uniqueItems": true,
-          "description": "1 件 1 ファイルに分けた種類の名前 (例: registry・conventions)。分ける種類は 1 つずつ増え、移す命令は種類を選べるので、どの種類を分けたかを名前で持つ。読む側は、知らない名前が 1 つでもあれば断る"
+          "description": "1 件 1 ファイルに分けた種類の名前 (例: registry・conventions)。分ける種類は 1 つずつ増え、移す命令は種類を選べるので、どの種類を分けたかを名前で持つ。読む側は、知らない名前が 1 つでもあれば断る。同じ名前が 2 回あっても 1 つとして読む (ここの制限は、shared の checkWorkspaceFormat の「形が違う」の決まりと同じにそろえる)"
         },
-        "writtenBy": { "type": "string", "maxLength": 40, "description": "この保存の形へ移した Harmony の版 (例: 1.1.0)。前の版の Harmony が断るときの文に入れる (人に見せるだけで、判定には使わない)。移す命令が書き、保存のたびには書き換えない" }
+        "writtenBy": { "description": "この保存の形へ移した Harmony の版 (例: 1.1.0。移す命令は文字で書く)。前の版の Harmony が断るときの文に入れる (先頭 40 字)。人に見せるだけで、判定には使わない (型・長さも問わない。文字でなければ見せない)。移す命令が書き、保存のたびには書き換えない" }
       }
     },
 
