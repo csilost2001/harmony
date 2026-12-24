@@ -136,8 +136,8 @@ test.describe("入力補助", { tag: ["@regression"] }, () => {
     await page.getByRole("button", { name: /項目追加/ }).click();
     const rows = page.locator(".screen-items-table tbody tr");
     const last = rows.last();
-    await last.getByLabel(/のラベル/).fill("合計金額");
-    await last.getByLabel(/のラベル/).press("Tab");
+    await last.getByLabel(/の項目名/).fill("合計金額");
+    await last.getByLabel(/の項目名/).press("Tab");
     await expect(last.getByLabel(/の項目 ID/)).toHaveValue("totalAmount");
 
     // エラーメッセージの下書き (必須にしてから)
@@ -148,11 +148,13 @@ test.describe("入力補助", { tag: ["@regression"] }, () => {
   test("参照の入力欄: 部分一致の候補・Ctrl+Space・F12 で定義へ移動", async ({ page }) => {
     await ws.gotoActive(page, "/screen/items/cart");
     await page.getByTestId("edit-mode-start").click();
-    // 画面項目の「エラーメッセージ」欄は @conv 補完つき
-    // 行の操作は「…」の中 (#1763 でセレクタを追従): 1 行目の「…」→「エラーメッセージの欄を開く」
-    await page.locator("[data-testid=item-row-more]:visible").first().click();
-    await page.getByTestId("list-context-menu-item-messages").click();
-    const box = page.locator(".screen-items-error-field input").first();
+    // 画面項目の「入力の誤りのときの文」(前のエラーメッセージの欄) は @conv 補完つき。
+    // #1768 の 4 段目で行を開く欄をやめた (セレクタの追従): 1 行目を選んで、右の詳細の「データ」の「入力の誤りのときの文」
+    await page.locator(".screen-items-table tbody tr td.screen-items-no:visible").first().click();
+    await page.getByTestId("detail-tab-data").click();
+    const fold = page.getByTestId("layout-item-errors");
+    if (await fold.count() && !(await fold.evaluate((d) => (d as HTMLDetailsElement).open))) await fold.locator("summary").first().click();
+    const box = page.locator("#sld-item-err-required");
     await expect(box).toBeVisible({ timeout: 10000 });
     await box.fill("@conv.");
     await expect(page.getByRole("listbox").first()).toBeVisible();

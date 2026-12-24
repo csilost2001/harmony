@@ -7,6 +7,9 @@ import type { ScreenItem, ScreenItemPresentationColumn, Table, View } from "../.
 import { AttrClipboardBar } from "../AttrClipboardBar";
 import { applyAttrs } from "../../../utils/itemAttrs";
 import { AdvancedFold } from "../../common/AdvancedFold";
+import { ConvCompletionInput } from "../../common/ConvCompletionInput";
+import { DISPLAY_FORMAT_PRESETS } from "../../screen-items/internal/screenItemsConstants";
+import type { ConventionsCatalog } from "../../../schemas/conventionsValidator";
 import { queryHintKind } from "../layoutQueryHint";
 import { BindingEditor } from "./BindingEditor";
 import { DraftField, NumberInput, Row, TextInput } from "./inspectorFields";
@@ -34,13 +37,17 @@ export interface DataTabProps {
   onItemChange: (fn: (i: ScreenItem) => ScreenItem, commit: boolean) => void;
   setItem: <K extends keyof ScreenItem>(k: K, v: ScreenItem[K] | undefined, commit?: boolean) => void;
   onCommit: () => void;
+  /** 画面に置いていない項目 (表で見る): 部品の欄 (画面項目の割り当て) を出さない (#1768 仕様 2.2) */
+  itemOnly?: boolean;
+  /** 規約 (入力書式・入力の誤りのときの文の @conv の補完) */
+  conventions?: ConventionsCatalog | null;
 }
 
 export function DataTab(props: DataTabProps) {
-  const { node, item, items, nodes, editable, onNodeChange, hideItemEditor } = props;
+  const { node, item, items, nodes, editable, onNodeChange, hideItemEditor, itemOnly } = props;
   return (
     <>
-      {ITEM_HOST_TYPES.has(node.type) && (
+      {ITEM_HOST_TYPES.has(node.type) && !itemOnly && (
         <Row label="画面項目 (この部品が表す項目)" htmlFor="sld-itemref" field="itemRef">
           <select id="sld-itemref" className="sld-input" value={node.itemRef ?? ""} disabled={!editable}
             onChange={(e) => onNodeChange((n) => { const next = { ...n }; if (e.target.value) next.itemRef = e.target.value; else delete next.itemRef; return next; }, true)}>
@@ -56,7 +63,7 @@ export function DataTab(props: DataTabProps) {
   );
 }
 
-function ItemData({ node, item, items, nodes, editable, tables, views, processFlows, onItemChange, setItem, onCommit }: DataTabProps & { item: ScreenItem }) {
+function ItemData({ node, item, items, nodes, editable, tables, views, processFlows, onItemChange, setItem, onCommit, conventions }: DataTabProps & { item: ScreenItem }) {
   const id = item.id as string;
   const isTable = node.type === "table";
   const primitive = typeof item.type === "string" ? item.type : "";
@@ -152,11 +159,13 @@ function ItemData({ node, item, items, nodes, editable, tables, views, processFl
       <AdvancedFold filled={[item.pattern, item.displayFormat, item.readonly, item.disabled, item.visibleWhen, item.enabledWhen].filter(hasValue).length} testId="layout-item-advanced">
         {show("pattern") && (
           <Row label="入力書式 (正規表現 / 規約の参照)" htmlFor="sld-item-pattern" field="pattern" keyName="pattern">
-            <TextInput id="sld-item-pattern" mono value={(item.pattern as string) ?? ""} disabled={!editable} placeholder="例: @conv.regex.postalCode" onLive={(v) => setItem("pattern", v as ScreenItem["pattern"], false)} onDone={onCommit} />
+            <ConvCompletionInput id="sld-item-pattern" className="sld-input sld-mono" value={(item.pattern as string) ?? ""} disabled={!editable} placeholder="例: @conv.regex.postalCode" conventions={conventions ?? null} onValueChange={(v) => setItem("pattern", v as ScreenItem["pattern"], false)} onCommit={onCommit} />
           </Row>
         )}
         <Row label="表示書式" htmlFor="sld-item-format" field="displayFormat" keyName="displayFormat">
-          <TextInput id="sld-item-format" value={(item.displayFormat as string) ?? ""} disabled={!editable} placeholder="例: YYYY/MM/DD" onLive={(v) => setItem("displayFormat", v as ScreenItem["displayFormat"], false)} onDone={onCommit} />
+          <TextInput id="sld-item-format" list="sld-item-format-presets" value={(item.displayFormat as string) ?? ""} disabled={!editable} placeholder="例: YYYY/MM/DD" onLive={(v) => setItem("displayFormat", v as ScreenItem["displayFormat"], false)} onDone={onCommit} />
+          {/* 候補 (前の項目定義の詳細の「表示フォーマット」と同じ。7 章 E-10) */}
+          <datalist id="sld-item-format-presets">{DISPLAY_FORMAT_PRESETS.map((f) => <option key={f} value={f} />)}</datalist>
         </Row>
         <div className="sld-checks sld-checks-wrap">
           {show("readonly") && <label data-detail-field="readonly"><input type="checkbox" checked={!!item.readonly} disabled={!editable} onChange={(e) => setItem("readonly", e.target.checked || undefined)} /> 読み取り専用</label>}
@@ -176,8 +185,9 @@ function ItemData({ node, item, items, nodes, editable, tables, views, processFl
             {ERROR_KEYS.map((k) => (
               <Row key={k} label={SCREEN_ITEM_ERROR_MESSAGE_LABELS[k]} htmlFor={`sld-item-err-${k}`} field={`errorMessages.${k}`} keyName={k === "pattern" ? "invalidFormat" : k === "range" ? "outOfRange" : k}>
                 <div className="sld-row-inline">
-                  <TextInput id={`sld-item-err-${k}`} value={errors[errKey(k)] ?? ""} disabled={!editable} placeholder={`例: ${errorDraft(k, label)}`} ariaLabel={`入力の誤りのときの文 (${SCREEN_ITEM_ERROR_MESSAGE_LABELS[k]})`}
-                    onLive={(v) => onItemChange((i) => setError(i, errKey(k), v), false)} onDone={onCommit} />
+                  {/* 規約 (@conv.msg.*) の補完つき (前の項目定義のエラーメッセージの欄と同じ。F12 で規約へ。7 章 F-01) */}
+                  <ConvCompletionInput id={`sld-item-err-${k}`} className="sld-input" value={errors[errKey(k)] ?? ""} disabled={!editable} placeholder={`例: ${errorDraft(k, label)}`} conventions={conventions ?? null}
+                    onValueChange={(v) => onItemChange((i) => setError(i, errKey(k), v), false)} onCommit={onCommit} />
                   {editable && !errors[errKey(k)] && (
                     <button type="button" className="sld-icon-btn" title="下書きを入れる" aria-label={`入力の誤りのときの文 (${SCREEN_ITEM_ERROR_MESSAGE_LABELS[k]}) に下書きを入れる`}
                       onClick={() => onItemChange((i) => setError(i, errKey(k), errorDraft(k, label)), true)}><i className="bi bi-magic" /></button>

@@ -11,7 +11,7 @@ import { PREVIEW_STATE_LABELS, SAMPLE_MODE_LABELS, type PreviewState, type Sampl
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  autoPlaceItems, designToLayout, detachComponentNode, findNode, findParent, removeNode, updateNode, validateLayoutWithComponents, walkLayout, screenNavProblems, type NavScreenLike, type LayoutIssue,
+  autoPlaceItems, designToLayout, detachComponentNode, findNode, findParent, removeNode, updateNode, walkLayout,
   type LayoutComponentDef,
 } from "@harmony/shared";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
@@ -59,6 +59,13 @@ import { useJumpSelect } from "../../hooks/useJumpSelect";
 import { useScreenItemsReferenceData } from "../screen-items/useScreenItemsReferenceData";
 import { checkScreenItemConventionReferences } from "../../schemas/conventionsValidator";
 import { useScreenDesignIssues } from "./inspector/useScreenDesignIssues";
+import { useScreenLayoutIssues } from "./useScreenLayoutIssues";
+import { RemoteMarkerPanel } from "../common/RemoteMarkerPanel";
+import { anchorPathItem } from "@harmony/shared";
+import { usePageCommands } from "../../hooks/usePageCommands";
+import { matchesBinding } from "../../utils/shortcutBindings";
+import { isInsideModal } from "../../utils/modalScope";
+import type { ItemsAction } from "../screen-items/ScreenItemsView";
 import { fieldKeyTarget, type DetailTab, type DetailTarget } from "./inspector/inspectorModel";
 import type { ScreenRefs } from "./inspector/behaviorModel";
 import { notifyRemoved } from "./useLayoutOps";
@@ -88,6 +95,12 @@ export interface ScreenLayoutDesignerProps {
   /** 右の詳細で開いているタブ (表示を切り替えても保つため、画面の設計が持つ。省略すると、ここで持つ) */
   detailTab?: DetailTab;
   onDetailTabChange?: (t: DetailTab) => void;
+  /** 表で見るの「デザインに置く」の頼み (seq が変わるたび、その項目を置いて選ぶ。仕様 2.4) */
+  placeRequest?: { itemId: string; seq: number } | null;
+  /** 右の詳細の頭の項目 ID を押したとき (表で見るの ID の欄へ移る。仕様 2.6) */
+  onEditItemId?: (itemId: string) => void;
+  /** 表で見るの窓を使う操作 (Ctrl+K から。表で見るに移って開く) */
+  onItemsAction?: (a: ItemsAction) => void;
 }
 
 /** 紙面の見え方の確かめのメニュー (設計には保存しない設定)。使っている設定の数を札に出す。外を押す・Esc で閉じる */
@@ -135,7 +148,7 @@ function useLegacyDesign(screenId: string, enabled: boolean): { hasLegacyDesign:
   return state;
 }
 
-export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = true, viewSwitch, editMode, selectedItemId, onSelectItem, onSwitchView, detailTab: outerTab, onDetailTabChange }: ScreenLayoutDesignerProps) {
+export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = true, viewSwitch, editMode, selectedItemId, onSelectItem, onSwitchView, detailTab: outerTab, onDetailTabChange, placeRequest, onEditItemId, onItemsAction }: ScreenLayoutDesignerProps) {
   const navigate = useNavigate();
   const { wsPath, wsId } = useWorkspacePath();
   // 仮の ID の案内から開く ID 変更 (#1763)
@@ -247,22 +260,7 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
     if (restoreItemRef.current !== undefined) return;
     onSelectItem?.(selectedItemRef);
   }, [selectedItemRef, onSelectItem]);
-  // 遷移先の画面一覧を読み込むまでは遷移先の存在確認をしない (読み込み前に警告が出ないように)
-  const screenIds = useMemo(() => (screens.length ? new Set(screens.map((s) => s.id)) : undefined), [screens]);
-  const issues = useMemo(() => {
-    const base = validateLayoutWithComponents(doc?.layout, items, components, screenIds);
-    if (!screens.length || !doc) return base;
-    // 一覧の行のリンク・選択・リンクの引数・幅ごとの出し分け (#1650)。行き先の道は画面の一覧の path で見る
-    const self = screens.find((s) => s.id === screenId);
-    const nav = screenNavProblems({ id: screenId, uuid: (doc as { uuid?: unknown }).uuid as string | undefined, path: self?.path, items: items as unknown as NavScreenLike["items"], layout: doc.layout }, screens);
-    // 一覧 (画面項目) の指摘は、その項目を置いた部品に結びつける (部品の印と右の欄に出すため)
-    const nodeOfItem = new Map<string, string>();
-    walkLayout(doc.layout?.nodes ?? [], (n) => { if (n.itemRef && !nodeOfItem.has(n.itemRef)) nodeOfItem.set(n.itemRef, n.id); });
-    return [...base, ...nav.map((p): LayoutIssue => {
-      const nodeId = p.nodeId ?? (p.itemId ? nodeOfItem.get(p.itemId) : undefined);
-      return { severity: p.severity, code: "screen-nav", navCode: p.code, rowLink: !p.nodeId && !!p.itemId, message: p.message, ...(p.human ? { human: p.human } : {}), ...(nodeId ? { nodeId } : {}), ...(p.itemId ? { itemId: p.itemId } : {}) } as LayoutIssue;
-    })];
-  }, [doc, items, components, screenIds, screens, screenId]);
+  const issues = useScreenLayoutIssues(doc, items, components, screens, screenId);
   // 設計の点検 (designer__check_design と同じ) のうち、この画面の分。編集中の中身で点検する (右の詳細の「チェック」)
   const designCheck = useScreenDesignIssues(screenId, doc, isActive && !!doc?.layout);
   const convIssues = useMemo(() => (doc && refData.conventions ? checkScreenItemConventionReferences(doc, refData.conventions) : []), [doc, refData.conventions]);
@@ -332,6 +330,16 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
     setRegistering(false);
     setConvertMessage(`独自部品「${def.label}」を登録し、この部品を置き換えました。他の画面でも左の「独自部品」から使えます。`);
   }, [selectedId, apply]);
+
+  // 表で見るの「デザインに置く」: 今の左の「未配置」のクリックと同じ置き方で置き、その部品を選ぶ (仕様 2.4)。1 つの頼みに 1 回だけ
+  const placedSeq = useRef<number | null>(null);
+  useEffect(() => {
+    if (!placeRequest || placedSeq.current === placeRequest.seq || !doc?.layout || !editable) return;
+    placedSeq.current = placeRequest.seq;
+    let already = false;
+    walkLayout(nodes, (n) => { if (n.itemRef === placeRequest.itemId) already = true; });
+    if (!already) placeItem(placeRequest.itemId);
+  }, [placeRequest, doc?.layout, editable, nodes, placeItem]);
 
   const autoPlaceUnplaced = useCallback(() => {
     if (!doc?.layout) return;
@@ -524,6 +532,33 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
   const screenNameById = useMemo(() => new Map(screens.map((s) => [s.id, s.name])), [screens]);
   const counts = useMemo(() => { let n = 0; walkLayout(nodes, () => { n++; }); return n; }, [nodes]);
 
+  // マーカー (AI への指示・質問) の追加欄への位置の指定 (選んでいる部品の項目)。Ctrl+Alt+M と Ctrl+K「AI に頼む」(7 章 A-18・A-19)
+  const [markerAnchor, setMarkerAnchor] = useState("");
+  const [markerFocus, setMarkerFocus] = useState(0);
+  const openMarkers = useCallback(() => {
+    const it = selected?.itemRef;
+    setMarkerAnchor(it ? anchorPathItem(it) : "");
+    setMarkerFocus((n) => n + 1);
+  }, [selected?.itemRef]);
+  useEffect(() => {
+    if (!isActive) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (matchesBinding(e, "addMarker") && !isInsideModal(e.target as HTMLElement | null)) { e.preventDefault(); openMarkers(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isActive, openMarkers]);
+  // Ctrl+K の頁の操作 (表で見ると同じ名前。7 章 A-19〜A-23)。画面項目を追加は「項目」の部品を足し、窓を使う操作は表で見るで開く
+  usePageCommands(`screen-design:${screenId}:markers`, !isActive ? [] : [
+    { id: "marker-add", label: "AI に頼む (選んだ項目・カラムへのマーカーを追加)", keywords: ["まーかー", "marker", "ai", "しじ", "ついか", "注釈", "指示"], icon: "bi-megaphone", hint: "Ctrl+Alt+M", run: openMarkers },
+  ]);
+  usePageCommands(`screen-design:${screenId}`, !editable || !isActive || !hasLayout ? [] : [
+    { id: "item-add", label: "画面項目を追加", keywords: ["こうもく", "item", "add", "ついか", "追加"], icon: "bi-plus-lg", run: () => addNode("field") },
+    { id: "item-from-table", label: "テーブルから画面項目を作る", keywords: ["てーぶる", "table", "からむ", "一括"], icon: "bi-table", run: () => onItemsAction?.("fromTable") },
+    { id: "item-paste", label: "表 (Excel) から貼り付けて画面項目を追加", keywords: ["ぺーすと", "paste", "excel", "えくせる", "貼り付け"], icon: "bi-clipboard-data", run: () => onItemsAction?.("paste") },
+    { id: "item-messages", label: "エラーメッセージの下書きを入れる", keywords: ["めっせーじ", "message", "えらー", "検証", "下書き"], icon: "bi-chat-text", run: () => onItemsAction?.("messages") },
+  ]);
+
   return (
     <div className={`sld-root${editable ? "" : " readonly-mode"}`} data-testid="screen-layout-designer">
       <EditorHeader
@@ -575,7 +610,31 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
             <ReferencesButton entityType="screen" id={screenId} name={title} className="btn btn-sm btn-outline-secondary" />
           </>
         }
+        // 画面の ID の変更 (表で見ると同じ所・同じ窓。7 章 A-07) と、最後に保存した状態に戻す (A-10)
+        more={[{
+          key: "rename-id", testId: "screen-design-rename-open-btn", label: "この画面の ID を変更 (参照を一括更新)…", icon: "bi-pencil-square",
+          disabled: !editable || isDirty,
+          disabledReason: !editable ? "編集モードに切り替えてから ID を変更できます" : "未保存の変更があります。保存または破棄してから ID を変更してください",
+          onClick: () => setShowRename(true),
+        }]}
+        saveReset={editable ? { isDirty, isSaving: host.isSaving, onSave: host.save, onReset: () => host.setShowDiscard(true) } : undefined}
       />
+
+      {/* AI への指示・質問 (マーカー)。表で見ると同じ欄 (7 章 A-16)。設計の保存とは別に、その場で保存する */}
+      {doc && (
+        <RemoteMarkerPanel
+          type="screen"
+          id={screenId}
+          name={title}
+          anchorChoices={items.filter((it) => it.id).map((it) => ({ value: anchorPathItem(it.id as string), label: `${it.label || it.id} (${it.id})` }))}
+          readOnly={false}
+          anchorDoc={doc}
+          presetAnchor={markerAnchor}
+          focusToken={markerFocus}
+          isOrphan={(m) => { const mm = m.anchor?.fieldPath?.match(/^\$\.items\[([^\]]+)\]$/); return !!mm && !items.some((it) => it.id === mm[1]); }}
+          orphanTitle="紐付く画面項目が削除されました"
+        />
+      )}
 
       {/* 作成の窓が入れた仮の ID のままなら、直し方を出す (#1763) */}
       <TemporaryIdNotice id={screenId} onRename={() => setShowRename(true)}
@@ -714,6 +773,7 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
             focus={focus}
             onFix={goTarget}
             onSelectForCheck={(id) => { setSelectedId(id); setDetailTab("check"); }}
+            onEditItemId={onEditItemId}
             onAddItemToNode={(nodeId, item) => apply((d) => ({ ...d, items: [...d.items, item], layout: { version: 1, nodes: updateNode(d.layout?.nodes ?? [], nodeId, (n) => ({ ...n, itemRef: item.id as string })) } }))}
             onGotoItemField={(itemId, field) => {
               let to: string | null = null;

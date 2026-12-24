@@ -204,7 +204,7 @@ export function docUpdateItem(doc: LayoutDoc, itemId: string, patch: (item: Scre
 
 /** 部品 ID を変更する (画面内で一意であること) */
 export function isValidNodeId(id: string, nodes: readonly LayoutNode[], currentId: string): string | null {
-  if (!/^[a-z][a-zA-Z0-9]*$/.test(id)) return "英小文字で始まる英数字 (lowerCamelCase) で入力してください";
+  if (!/^[a-z][a-zA-Z0-9]*$/.test(id)) return "英小文字で始まる英数字で入力してください (例: saveButton)";
   if (id !== currentId && findNode(nodes, id)) return `「${id}」は既に使われています`;
   return null;
 }

@@ -80,7 +80,9 @@ description: "コードの地図: 用語・機能 → 実装のファイル。�
 | 機能 | ファイル |
 |---|---|
 | 画面の経路・タブ | `frontend/src/components/AppShell.tsx` |
-| 業務部品デザイナ (画面) | `frontend/src/components/screen-layout/` `shared/src/screenLayout.ts` |
+| 画面の設計 (1 つのタブ・1 つの編集。「デザイン \| 表で見る」の切り替え。#1768) | `frontend/src/components/screen-editor/ScreenEditor.tsx` (編集は `frontend/src/components/screen-editor/useScreenEditorHost.ts`)。仕様: `docs/spec/screen-unified-editor.md` |
+| 業務部品デザイナ (画面の設計の「デザイン」) | `frontend/src/components/screen-layout/` `shared/src/screenLayout.ts`。右の詳細 (見た目 / データ / 動き / チェック) は `frontend/src/components/screen-layout/LayoutInspector.tsx` と `frontend/src/components/screen-layout/inspector/` |
+| 画面の設計の「表で見る」(前の項目定義) | `frontend/src/components/screen-items/ScreenItemsView.tsx`。行を選ぶと右の詳細 (デザインと同じ部品) を `frontend/src/components/screen-items/ItemsDetailPanel.tsx` が出す。行のキー (行を項目に結ぶ) は `frontend/src/utils/itemRowKeys.ts` |
 | テーブル編集・ER 図 | `frontend/src/components/table/` |
 | 設計書ビュー | `frontend/src/components/document/` |
 | 設計の分析ビュー | `frontend/src/components/analysis/` |

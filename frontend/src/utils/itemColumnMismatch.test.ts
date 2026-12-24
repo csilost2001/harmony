@@ -44,3 +44,19 @@ describe("itemColumnMismatches (続編 第 8 弾 #156)", () => {
     expect(fixPatch(r[0])).toEqual({});
   });
 });
+
+describe("表で見る: 項目名から埋めた値のあとに列へ結ぶ (#1768 7 章 D-18)", () => {
+  it("項目名から埋めた最大桁 (人が打った値と見分けない) は列の値で置き換えない。入っていない必須は列から入り、列より長い最大桁はチェックの「列に合わせる」で列の値にできる", async () => {
+    const { fillFromColumn } = await import("./itemColumnMismatch");
+    // 項目名から埋めた形 (planItemAutofill は型と最大桁を入れる。ここでは列 (80) より長い 100 が入ったとする)
+    const filled = { id: "customerName", label: "顧客名", type: "string", maxLength: 100 } as unknown as ScreenItem;
+    const col = { id: "c1", physicalName: "customer_name", name: "顧客名", dataType: "VARCHAR", length: 80, notNull: true };
+    const r = fillFromColumn(filled, col as never);
+    expect(r.patch.maxLength).toBeUndefined();
+    expect(r.patch.required).toBe(true);
+    const bound = { ...filled, ...r.patch, binding: { kind: "tableColumn", ref: { tableId: "t1", columnId: "c1" } } } as ScreenItem;
+    const table = { id: "t1", name: "顧客", columns: [col] } as unknown as Table;
+    const fixes = itemColumnMismatches([bound], [table]).flatMap((row) => row.mismatches.map((m) => m.fix));
+    expect(fixes).toContainEqual(expect.objectContaining({ maxLength: 80 }));
+  });
+});

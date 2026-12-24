@@ -83,11 +83,11 @@ export function ComponentManager({ initialEditId, screens, onClose }: ComponentM
     <div className="sld-modal-backdrop" role="presentation" onClick={onClose}>
       <div ref={trapRef} className="sld-modal sld-modal-lg" role="dialog" aria-modal="true" aria-labelledby="sld-mgr-title" onClick={(e) => e.stopPropagation()} data-testid="component-manager">
         <header className="sld-modal-head">
-          <h3 id="sld-mgr-title"><i className="bi bi-puzzle" /> プロジェクト独自部品</h3>
+          <h3 id="sld-mgr-title"><i className="bi bi-puzzle" /> 独自部品</h3>
           <button type="button" className="sld-icon-btn" onClick={onClose} aria-label="閉じる"><i className="bi bi-x-lg" /></button>
         </header>
         <div className="sld-modal-body">
-          <p className="sld-hint">このプロジェクト専用の部品です。部品の見た目と、画面ごとに変える箇所 (差し込み口) を一度決めておけば、どの画面にも同じ部品として置けます。定義を直すと、使っている全画面に反映されます。</p>
+          <p className="sld-hint">このワークスペース専用の部品です。部品の見た目と、画面ごとに変える箇所 (差し込み口) を一度決めておけば、どの画面にも同じ部品として置けます。定義を直すと、使っている全画面に反映されます。</p>
           {message && <div className="sld-notice" role="status"><i className="bi bi-info-circle" /><span>{message}</span></div>}
           {!loaded ? <p className="sld-hint">読み込み中…</p> : components.length === 0 ? (
             <p className="sld-hint" data-testid="component-empty">独自部品はまだありません。下の「新規作成」で作るか、画面の部品を選んで「独自部品として登録」してください。</p>

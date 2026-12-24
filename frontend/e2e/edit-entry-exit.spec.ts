@@ -405,7 +405,7 @@ test.describe("編集の出入り (#1764)", { tag: ["@regression"] }, () => {
     await ws.gotoActive(page, "/screen/items/product-search");
     await expect(page.getByTestId("edit-mode-start")).toBeVisible({ timeout: 15000 });
     await startEditing(page);
-    const label = page.locator('input[aria-label="行1のラベル"]');
+    const label = page.locator('input[aria-label="行1の項目名"]');
     await label.fill("項目定義の保存していない変更");
     await label.blur();
     await page.waitForTimeout(800);
@@ -419,7 +419,7 @@ test.describe("編集の出入り (#1764)", { tag: ["@regression"] }, () => {
     await expect(page.getByTestId("discard-confirm")).toBeVisible({ timeout: 5000 });
     await page.getByTestId("discard-cancel").click();
     await page.getByTestId("screen-view-items").click();
-    await expect(page.locator('input[aria-label="行1のラベル"]')).toHaveValue("項目定義の保存していない変更", { timeout: 10000 });
+    await expect(page.locator('input[aria-label="行1の項目名"]')).toHaveValue("項目定義の保存していない変更", { timeout: 10000 });
     await page.getByTestId("edit-mode-discard").click();
     await page.getByTestId("discard-confirm").click();
   });

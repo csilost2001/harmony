@@ -110,7 +110,7 @@ test.describe("右の詳細の 4 つのタブ (#1768)", { tag: ["@regression"] }
     await page.getByTestId("screen-view-items").click();
     await expect(page.locator(".screen-items-table")).toBeVisible({ timeout: 10000 });
     const row = page.locator('tr[data-deeplink="item:addQuantity"]');
-    const labelInput = row.locator('input[aria-label$="のラベル"]');
+    const labelInput = row.locator('input[aria-label$="の項目名"]');
     await labelInput.fill("数量 (個)");
     await labelInput.blur();
     await page.getByTestId("editor-header-undo").click();
@@ -226,6 +226,48 @@ test.describe("右の詳細の 4 つのタブ (#1768)", { tag: ["@regression"] }
     await setHash(page, "#item=trackingNumber/maxLength");
     await expect(page).toHaveURL(/\/screen\/items\/shipment-dispatch/, { timeout: 10000 });
     await expect(page.locator('tr[data-deeplink="item:trackingNumber"]')).toBeVisible({ timeout: 10000 });
+  });
+
+  test("表で見る (#1768 の 4 段目): 行を選ぶと右の詳細。置いていない項目は札と「デザインに置く」で置け、デザインでその部品を選ぶ。行を開く欄は無い", async ({ page }) => {
+    test.setTimeout(120_000);
+    // 画面に置いていない項目を作る (出荷指示の追跡番号を外す。前の試験と同じ形)
+    const s = await readScreen("shipment-dispatch");
+    const strip = (ns: Node[]): Node[] => ns.filter((n) => n.itemRef !== "trackingNumber").map((n) => (n.children ? { ...n, children: strip(n.children) } : n));
+    s.layout.nodes = strip(s.layout.nodes);
+    await fs.writeFile(screenFile("shipment-dispatch"), JSON.stringify(s, null, 2));
+    await ws.gotoActive(page, "/screen/items/shipment-dispatch");
+    const row = page.locator('tr[data-deeplink="item:trackingNumber"]');
+    await expect(row).toBeVisible({ timeout: 15000 });
+    await expect(row.getByText("画面に置いていない")).toBeVisible();
+    await expect(page.locator(".screen-items-detail-row, .screen-items-error-row, .screen-items-event-row")).toHaveCount(0);
+    await startEditing(page);
+    // 選んでいない行の「説明」を押してすぐ打つと、1 文字も欠けずに右の詳細の「説明 (設計書用)」に入る (列はたたまれ、欄は右の詳細へ移る)
+    const firstDesc = page.locator(".screen-items-table tbody tr").first().locator('input[aria-label$="の説明 (設計書用)"]');
+    const before = await firstDesc.inputValue();
+    await firstDesc.click();
+    await page.keyboard.type("確認用");
+    await expect(page.locator("#sld-item-desc")).toBeFocused();
+    await expect(page.locator("#sld-item-desc")).toHaveValue(`${before}確認用`);
+    await row.locator("td.screen-items-no").click();
+    await expect(page.getByTestId("detail-unplaced-note")).toBeVisible();
+    // 右の詳細で打った値は、表の同じ項目の行に出る (同じ 1 つの編集)
+    // (右の詳細が開いている間、表の「説明」の列はたたむ。項目名で見る)
+    const label = page.locator("#sld-item-label");
+    await label.fill("追跡番号 (配送会社)");
+    await label.blur();
+    await expect(row.locator('input[aria-label$="の項目名"]')).toHaveValue("追跡番号 (配送会社)");
+    await expect(page.locator(".screen-items-table thead th", { hasText: "説明 (設計書用)" })).toHaveCount(0);
+    await page.getByTestId("detail-place-in-design").click();
+    await expect(page).toHaveURL(/\/screen\/design\/shipment-dispatch/, { timeout: 10000 });
+    await expect(page.locator('[data-testid="layout-inspector"]:visible')).toHaveAttribute("data-node-id", /^trackingNumber/, { timeout: 10000 });
+    await saveOk(page);
+    const after = await readScreen("shipment-dispatch");
+    const placed: string[] = [];
+    const walk = (ns: Node[]) => ns.forEach((n) => { if (n.itemRef) placed.push(n.itemRef); if (n.children) walk(n.children); });
+    walk(after.layout.nodes);
+    expect(placed).toContain("trackingNumber");
+    expect(after.items.find((i) => i.id === "trackingNumber")?.label).toBe("追跡番号 (配送会社)");
+    await endEditing(page);
   });
 
   test("デザインの見出しは、編集中も 1280px・1366px で 2 行まで (紙面の見え方の確かめは「表示」にまとめた)", async ({ page }) => {

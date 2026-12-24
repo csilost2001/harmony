@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { urlIsForScreen, useScreenEditorHost, type ScreenEditorHost } from "./useScreenEditorHost";
 import { ScreenLayoutDesigner } from "../screen-layout/ScreenLayoutDesigner";
-import { ScreenItemsView } from "../screen-items/ScreenItemsView";
+import { ScreenItemsView, type ItemsAction } from "../screen-items/ScreenItemsView";
 import { ServerChangeBanner } from "../common/ServerChangeBanner";
 import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
 import { DiscardConfirmDialog, ForceReleaseConfirmDialog, ForcedOutChoiceDialog, AfterForceUnlockChoiceDialog } from "../editing/ConfirmDialogs";
@@ -44,6 +44,10 @@ export function ScreenEditor({ screenId, screenName, isActive = true, view = "de
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   // 右の詳細で開いているタブ (見た目 / データ / 動き / チェック)。表示を切り替えても保つ (仕様 2.1)
   const [detailTab, setDetailTab] = useState<DetailTab>("look");
+  // 表で見るの「デザインに置く」: デザインに移って、その項目を置く (仕様 2.4)。デザインの頭の項目 ID: 表で見るの ID の欄へ移る (仕様 2.6)
+  const [placeRequest, setPlaceRequest] = useState<{ itemId: string; seq: number } | null>(null);
+  const [editItemIdRequest, setEditItemIdRequest] = useState<{ itemId: string; seq: number } | null>(null);
+  const [itemsActionRequest, setItemsActionRequest] = useState<{ action: ItemsAction; seq: number } | null>(null);
 
   // 描いている表示。開いている表示 (view。URL とタブで決まる) から 1 つ遅らせて持つ: 切り替え (ボタン・戻る / 進む・Ctrl+K で同じ画面の
   // ほかの表示を開く) のときは、打ちかけの欄を確定させ、欄を離れたときの処理 (項目 ID の改名の参照の確かめ) が済んで描き終わってから
@@ -59,6 +63,20 @@ export function ScreenEditor({ screenId, screenName, isActive = true, view = "de
   useSaveShortcut(() => { runReporting(host.save, "画面の保存"); }, isActive && host.editable);
 
   const viewSwitch = <ScreenViewSwitch view={renderedView} onSwitch={switchView} />;
+  const placeInDesign = useCallback((itemId: string) => {
+    setPlaceRequest((r) => ({ itemId, seq: (r?.seq ?? 0) + 1 }));
+    setSelectedItemId(itemId);
+    switchView("design");
+  }, [switchView]);
+  const itemsAction = useCallback((action: ItemsAction) => {
+    setItemsActionRequest((r) => ({ action, seq: (r?.seq ?? 0) + 1 }));
+    switchView("items");
+  }, [switchView]);
+  const editItemId = useCallback((itemId: string) => {
+    setEditItemIdRequest((r) => ({ itemId, seq: (r?.seq ?? 0) + 1 }));
+    setSelectedItemId(itemId);
+    switchView("items");
+  }, [switchView]);
   const editMode = <ScreenEditorEditMode host={host} />;
 
   const itemLabel = useMemo(() => {
@@ -133,10 +151,12 @@ export function ScreenEditor({ screenId, screenName, isActive = true, view = "de
       )}
       {renderedView === "items" ? (itemsMounted &&
         <ScreenItemsView host={host} screenId={screenId} isActive={isActive} viewSwitch={viewSwitch} editMode={editMode}
-          selectedItemId={selectedItemId} onSelectItem={setSelectedItemId} />
+          selectedItemId={selectedItemId} onSelectItem={setSelectedItemId} detailTab={detailTab} onDetailTabChange={setDetailTab}
+          onPlaceInDesign={placeInDesign} editItemIdRequest={editItemIdRequest} itemsActionRequest={itemsActionRequest} />
       ) : (
         <ScreenLayoutDesigner host={host} screenId={screenId} screenName={screenName} isActive={isActive} viewSwitch={viewSwitch} editMode={editMode}
-          selectedItemId={selectedItemId} onSelectItem={setSelectedItemId} onSwitchView={switchView} detailTab={detailTab} onDetailTabChange={setDetailTab} />
+          selectedItemId={selectedItemId} onSelectItem={setSelectedItemId} onSwitchView={switchView} detailTab={detailTab} onDetailTabChange={setDetailTab}
+          placeRequest={placeRequest} onEditItemId={editItemId} onItemsAction={itemsAction} />
       )}
     </div>
   );

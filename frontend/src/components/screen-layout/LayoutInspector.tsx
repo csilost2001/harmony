@@ -15,7 +15,7 @@ import { itemColumnMismatches } from "../../utils/itemColumnMismatch";
 import { locateDetailField, markJumpField } from "../../utils/issueJump";
 import { collectCheckEntries, detailTabs, usableTab, type DetailTab, type DetailTarget } from "./inspector/inspectorModel";
 import type { ScreenRefs } from "./inspector/behaviorModel";
-import { LookTab } from "./inspector/LookTab";
+import { LookTab, type LookTabProps } from "./inspector/LookTab";
 import { DataTab } from "./inspector/DataTab";
 import { BehaviorTab } from "./inspector/BehaviorTab";
 import { CheckTab } from "./inspector/CheckTab";
@@ -92,6 +92,17 @@ export interface LayoutInspectorProps {
   designLoading?: boolean;
   /** `@conv` の参照の誤り */
   convIssues?: ReadonlyArray<{ path: string; message: string; value?: string }>;
+  // ── 表で見るから使うとき (#1768 仕様 2.4) ──
+  /** 画面に置いていない項目 (部品は仮のもの): 部品の欄を出さず、「デザインに置く」を出す */
+  itemOnly?: LookTabProps["itemOnly"];
+  /** 部品の並べの操作 (前へ・後ろへ・中へ・外へ・複製) を出さない (表で見るでは、行の並べ替えと行の操作を使う) */
+  hideNodeOps?: boolean;
+  /** 頭の項目 ID を押したとき: 項目 ID を打つ欄へ移る (表で見るの ID の列と同じ動き。仕様 2.6) */
+  onEditItemId?: (itemId: string) => void;
+  /** 頭の項目 ID の横の「自動の ID に戻す」(表で見るの行の操作と同じ。7 章 D-15) */
+  onResetItemId?: (itemId: string) => void;
+  /** 項目名の欄を離れたとき (ID・型・最大桁を埋める。7 章 D-18) */
+  onItemLabelDone?: (itemId: string) => void;
 }
 
 /** 読み直しの間隔の欄。入力中は下書きを持ち、確定 (フォーカスを外す・Enter) で反映する。誤った値は反映せず元に戻す */
@@ -253,15 +264,29 @@ function NodePanel(props: LayoutInspectorProps & { node: LayoutNode }) {
     <div className="sld-right-body" data-testid="layout-inspector" data-node-id={node.id} data-deeplink={item ? `item:${item.id}` : undefined} ref={panelRef}>
       <div className="sld-node-head">
         <div className="sld-node-title">
-          <span className="sld-node-type">{LAYOUT_NODE_LABELS[node.type]}{head.name ? <span className="sld-node-name">「{head.name}」</span> : null}</span>
-          <code className="sld-node-id-tag" data-detail-field={item ? "itemId" : "nodeId"} data-testid="detail-head-id" title={item ? "画面項目の ID (部品の ID は「見た目」の「その他」)" : "部品の ID"}>{head.id}</code>
+          <span className="sld-node-type">{props.itemOnly ? "画面項目" : LAYOUT_NODE_LABELS[node.type]}{head.name ? <span className="sld-node-name">「{head.name}」</span> : null}</span>
+          {item && props.onEditItemId ? (
+            <button type="button" className="sld-node-id-tag sld-node-id-edit" data-detail-field="itemId" data-testid="detail-head-id" disabled={!editable}
+              title={editable ? "画面項目の ID。押すと打ち替えられます (表で見るの ID の欄と同じ。部品の ID は「見た目」の「その他」)" : "画面項目の ID (部品の ID は「見た目」の「その他」)"}
+              onClick={() => props.onEditItemId!(item.id as string)}>
+              <code>{head.id}</code>{editable && <i className="bi bi-pencil" aria-hidden="true" />}
+            </button>
+          ) : (
+            <code className="sld-node-id-tag" data-detail-field={item ? "itemId" : "nodeId"} data-testid="detail-head-id" title={item ? "画面項目の ID (部品の ID は「見た目」の「その他」)" : "部品の ID"}>{head.id}</code>
+          )}
+          {item && props.onResetItemId && editable && (
+            <button type="button" className="sld-link-btn" data-testid="detail-head-reset-id" title="ID を自動の ID (自動採番の形) に戻す (表で見るの行の操作と同じ)"
+              onClick={() => props.onResetItemId!(item.id as string)}><i className="bi bi-arrow-counterclockwise" /> 自動の ID</button>
+          )}
         </div>
         <div className="sld-node-actions">
+          {!props.hideNodeOps && (<>
           <button type="button" className="sld-icon-btn" title="前へ (Alt+↑)" disabled={!editable} onClick={() => onMove(-1)}><i className="bi bi-arrow-up" /></button>
           <button type="button" className="sld-icon-btn" title="後ろへ (Alt+↓)" disabled={!editable} onClick={() => onMove(1)}><i className="bi bi-arrow-down" /></button>
           {onOutdent && <button type="button" className="sld-icon-btn" title="親の外へ出す (Alt+←)" aria-label="親の外へ出す" disabled={!editable} onClick={() => { onOutdent(); }} data-testid="layout-outdent"><i className="bi bi-box-arrow-in-left" /></button>}
           {onIndent && <button type="button" className="sld-icon-btn" title="直前の部品の中へ入れる (Alt+→)" aria-label="直前の部品の中へ入れる" disabled={!editable} onClick={() => { onIndent(); }} data-testid="layout-indent"><i className="bi bi-box-arrow-in-right" /></button>}
           <button type="button" className="sld-icon-btn" title="複製 (Ctrl+D)" disabled={!editable} onClick={onDuplicate}><i className="bi bi-copy" /></button>
+          </>)}
           <button type="button" className="sld-icon-btn danger" title="削除 (Delete)" disabled={!editable} onClick={onDelete} data-testid="layout-delete-node"><i className="bi bi-trash" /></button>
           <button type="button" className="sld-icon-btn" title="選択を解除 (Esc)" onClick={() => onSelect(null)}><i className="bi bi-x-lg" /></button>
         </div>
@@ -294,12 +319,12 @@ function NodePanel(props: LayoutInspectorProps & { node: LayoutNode }) {
         {tab === "look" && (
           <LookTab node={node} item={item} nodes={nodes} editable={editable} setProp={setProp} setItem={setItem} onNodeChange={nodeChange}
             onRenameNode={props.onRenameNode} onAddChild={props.onAddChild} onSelect={onSelect} onCommit={onCommit} paramChips={props.paramChips}
-            hideItemEditor={props.hideItemEditor} onRegisterComponent={props.onRegisterComponent}
+            hideItemEditor={props.hideItemEditor} onRegisterComponent={props.itemOnly ? undefined : props.onRegisterComponent} itemOnly={props.itemOnly} onItemLabelDone={props.onItemLabelDone}
             componentPanel={node.type === "component" ? <ComponentArgsPanel node={node} def={componentDef} items={items} screens={screens} editable={editable} onSetArg={props.onSetArg} onEditComponent={props.onEditComponent} onDetachComponent={props.onDetachComponent} onCommit={onCommit} /> : null} />
         )}
         {tab === "data" && (
           <DataTab node={node} item={item} items={items} nodes={nodes} editable={editable} tables={props.tables ?? []} views={props.views ?? []}
-            processFlows={refs.workspace.processFlows} hideItemEditor={props.hideItemEditor} onNodeChange={nodeChange} onItemChange={itemChange} setItem={setItem} onCommit={onCommit} />
+            processFlows={refs.workspace.processFlows} hideItemEditor={props.hideItemEditor} itemOnly={!!props.itemOnly} conventions={refs.conventions} onNodeChange={nodeChange} onItemChange={itemChange} setItem={setItem} onCommit={onCommit} />
         )}
         {tab === "behavior" && (
           <BehaviorTab node={node} item={props.hideItemEditor ? undefined : item} items={items} editable={editable} screens={screens} screenPath={props.screenPath} screenId={props.screenId} refs={refs}
