@@ -284,7 +284,7 @@ export const DERIVED_SUMMARY_FIELDS: Record<string, string[]> = {
  * - 設計のファイルを、前に harmony.json を書いたあとに書いた (中身が変わった) → 更新日時は、設計のファイルの更新日時に合わせる (ほかは渡されたとおり)
  * - 書いていない (中身が変わらず書かなかった保存・一覧だけの操作) → ファイルから作る要約 (更新日時・数など) は前の値のまま
  *   (変えない保存で、一覧の更新日時だけが進む・前から食い違っていた要約が直る、という差分を出さない。直すのは designer__repair_registry と、次に中身を直したとき)
- * 新しく足した項目は、設計のファイルの更新日時 (読めなければ渡された値)
+ * 新しく足した項目は、渡された要約のまま (消した設計を戻すときは、消す直前の一覧の項目)
  */
 async function alignRegistrySummaries(filePath: string, next: unknown, prev: unknown, keepAll: boolean): Promise<{ next: unknown; reflected: string[] }> {
   const reflected: string[] = [];
@@ -319,7 +319,8 @@ async function alignRegistrySummaries(filePath: string, next: unknown, prev: unk
         if (p && !(file && hasPendingSummary(file) && fromFile)) {
           restore();
         } else if (file) {
-          if (at !== null) copy.updatedAt = at;
+          // 新しく足す項目 (前の一覧に無い。消した設計を戻すときの、消す直前の一覧の項目など) は、渡された要約のまま
+          if (p && at !== null) copy.updatedAt = at;
           reflected.push(path.resolve(file));
         }
       }
