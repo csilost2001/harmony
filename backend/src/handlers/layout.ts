@@ -65,7 +65,7 @@ async function navIssues(screenId: string, entity: Record<string, unknown>, item
 
 /**
  * 独自部品の 1 件の、版を見るファイルと取り出し方 (#1797・#1801)。前の形なら layout-components.json の中の 1 件、
- * 新しい形なら layout-components/<id>.json の component。どちらの形でも、版は部品の中身から決まる (形を移しても版は同じ)
+ * 新しい形なら layout-components/<id>.json の component。どちらの形でも、版は部品の中身から決まる (包みの order・$schema は版に入らない)
  */
 export async function componentTarget(root: string, id: string): Promise<{ file: string; pick: ReturnType<typeof namedPick> }> {
   const t = await layoutComponentTarget(root, id);

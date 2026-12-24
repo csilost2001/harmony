@@ -103,7 +103,8 @@ category: ui
 ```
 
 - 新しい形のフォルダには目印 `.gitkeep` を置く (部品が 0 件でもフォルダが git に残り、形が前の形に戻らない。隠しファイルなので部品としては読まない)
-- 版 (`designer__list_layout_components` の `versions`)・一部だけ直す道具 (`designer__patch_design`) の道 (`/label` など) は、どちらの形でも部品の定義 (`component`) を指す。形を移しても版は変わらない
+- 版 (`designer__list_layout_components` の `versions`)・一部だけ直す道具 (`designer__patch_design`) の道 (`/label` など) は、どちらの形でも部品の定義 (`component`) を指す (包みの `order`・`$schema` は版に入らない)。移すときに書き方 (欄の並び。[design-file-format.md](design-file-format.md)) をそろえると版が変わることがあるので、移したあとは読み直す
+- 書き込みは、前の形と同じ共通の関数 (`writeJSON`) を通る。中身が同じなら書かず、欄の並び・書き方をそろえる (#1803)。`$schema` の道も、前の形と同じ決め方 (ワークスペースの書き方に合わせる)
 
 #### どちらで書くか
 

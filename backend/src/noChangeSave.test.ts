@@ -761,7 +761,7 @@ describe("$schema は、置き場所の深さ・Harmony を入れた場所 (作�
       await writeBusinessFlow("depth-flow", { name: "深さ", lanes: [], steps: [] }, root);
       await upsertLayoutComponent({ id: "depth-comp", label: "深さ", params: [], nodes: [] } as never, root);
       const schemaOf = async (rel: string) => String((JSON.parse(await fs.readFile(path.join(root, "harmony", rel), "utf-8")) as Obj).$schema);
-      out[root] = [await schemaOf("screens/depth-screen.json"), await schemaOf("business-flows/depth-flow.json"), await schemaOf("layout-components.json")];
+      out[root] = [await schemaOf("screens/depth-screen.json"), await schemaOf("business-flows/depth-flow.json"), await schemaOf("layout-components/depth-comp.json")]; // 新しいワークスペースの独自部品は 1 件 1 ファイルの形 (#1801)
     }
     await fs.rm(shallow, { recursive: true, force: true });
     await fs.rm(path.join(WS, "..", `${path.basename(WS)}-deep`), { recursive: true, force: true });
@@ -771,7 +771,7 @@ describe("$schema は、置き場所の深さ・Harmony を入れた場所 (作�
   it("ワークスペースが相対の道で書いていれば、新しく作った画面・業務フロー・独自部品も同じ書き方 (深さの分の ../ だけ足す)。浅い所と、リポジトリの中の作業フォルダのような深い所で同じ", async () => {
     const [shallow, deep] = await newDesignSchemas("../../schemas/v3/harmony.v3.schema.json");
     expect(shallow).toEqual(deep);
-    expect(shallow).toEqual(["../../../../schemas/v3/screen.v3.schema.json", "../../../../schemas/v3/business-flow.v3.schema.json", "../../../schemas/v3/layout-components.v3.schema.json"]);
+    expect(shallow).toEqual(["../../../../schemas/v3/screen.v3.schema.json", "../../../../schemas/v3/business-flow.v3.schema.json", "../../../../schemas/v3/layout-component.v3.schema.json"]);
   });
 
   it("ワークスペースに手がかりが無ければ、スキーマの $id (浅い所と深い所で同じ。Harmony を入れた場所の道 (/app/schemas など) を含まない)", async () => {
@@ -780,7 +780,7 @@ describe("$schema は、置き場所の深さ・Harmony を入れた場所 (作�
     expect(shallow).toEqual([
       "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/screen.v3.schema.json",
       "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/business-flow.v3.schema.json",
-      "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/layout-components.v3.schema.json",
+      "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/layout-component.v3.schema.json",
     ]);
   });
 

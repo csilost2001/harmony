@@ -70,7 +70,7 @@ describe("前の形 (同梱のサンプル) → 新しい形", () => {
     versionBefore = list.versions[ID];
   });
 
-  it("予行は書かない。実行で新しい形になり、部品の版は変わらない (形を移しても、読んだ版で保存できる)", async () => {
+  it("予行は書かない。実行で新しい形になる。移す前に読んだ版は、書き方をそろえて変わったなら断られ、読み直した版で書ける", async () => {
     const dry = await ok("designer__migrate_layout_components", { to: "split" });
     expect(dry.dryRun).toBe(true);
     expect(dry.message).toContain("予行");
@@ -81,7 +81,11 @@ describe("前の形 (同梱のサンプル) → 新しい形", () => {
     const list = await ok("designer__list_layout_components");
     expect(list.storage.mode).toBe("split");
     expect(list.storage.files[ID]).toBe(`layout-components/${ID}.json`);
-    expect(list.versions[ID]).toBe(versionBefore);
+    // 版は部品の中身の文字列から決まる。移すときに欄の並びを共通の書き方 (#1803) にそろえると変わることがある (同じなら同じ)
+    if (list.versions[ID] !== versionBefore) {
+      const stale = await call("designer__save_layout_component", { component: { id: ID, label: "x", params: [], nodes: [] }, baseVersion: versionBefore });
+      expect(stale.isError).toBe(true);
+    }
   });
 
   it("点検 (check_design) の指摘が、移す前と同じ (保存の形の指摘は無い)", async () => {

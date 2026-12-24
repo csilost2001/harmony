@@ -292,18 +292,17 @@ export async function migrateLayoutComponentsStorage(root: string, to: LayoutCom
       // 並び: いまの並び (両方あるときの読み出しの並び) を保つ order。新しい形にもうある部品は、できるだけその order のまま残し、
       // 書くファイルを、前の形にだけある部品と、並びを保つために order を変える部品だけにする (間を空けて振る)
       const orders = assignLayoutComponentOrders(ids, merged.orderOf);
-      const plan: Array<{ id: string; rel: string; body: unknown | null }> = merged.components.map((c) => {
-        const rel = `${LAYOUT_COMPONENTS_DIR}/${layoutComponentFileName(c.id)}`;
+      // 書く中身 ($schema の道) は、書くときに作る (予行では、ファイル名にできない id があっても理由を返せるように)
+      const plan = merged.components.map((c) => {
         const inFolder = merged.sourceOf[c.id] !== LAYOUT_COMPONENTS_FILE;
-        const same = inFolder && merged.orderOf[c.id] === orders[c.id];
-        return { id: c.id, rel, body: same ? null : makeLayoutComponentFile(c, orders[c.id], layoutComponentFileSchemaRef(dataRoot, c.id)) };
+        return { c, rel: `${LAYOUT_COMPONENTS_DIR}/${layoutComponentFileName(c.id)}`, write: !(inFolder && merged.orderOf[c.id] === orders[c.id]) };
       });
-      for (const p of plan) if (p.body !== null) report.write.push(p.rel);
+      for (const p of plan) if (p.write) report.write.push(p.rel);
       if (sources.single !== null) report.remove.push(LAYOUT_COMPONENTS_FILE);
       if (merged.mode === "none") report.noop = true; // 部品が無い。新しい形のフォルダ (目印つき) だけを作る
       if (report.blockers.length || !apply) return report;
       await ensureGitkeep(dataRoot);
-      for (const p of plan) if (p.body !== null) await writeJSON(layoutComponentFile(dataRoot, p.id), p.body);
+      for (const p of plan) if (p.write) await writeJSON(layoutComponentFile(dataRoot, p.c.id), makeLayoutComponentFile(p.c, orders[p.c.id], layoutComponentFileSchemaRef(dataRoot, p.c.id)));
       // 全部書けたことを確かめてから、前の形を消す
       const after = mergeLayoutComponentSources(await readLayoutComponentSources(dataRoot));
       const lost = merged.components.filter((c) => !after.components.some((x) => x.id === c.id && stableJson(x) === stableJson(c)));
