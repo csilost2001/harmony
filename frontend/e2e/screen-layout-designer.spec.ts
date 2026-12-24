@@ -114,7 +114,7 @@ test.describe("業務部品デザイナ", () => {
     await page.getByTestId("detail-tab-data").click();
     await expect(page.getByTestId("layout-item-editor")).toBeVisible();
     await page.locator("#sld-item-maxl").fill("40");
-    await page.getByLabel("必須").check();
+    await page.getByLabel("必須", { exact: true }).check(); // 「入力の誤りのときの文 (必須)」と分ける (#1768 で右の詳細に足した欄)
 
     await save(page, "order-complete", (s) => s.items.some((i) => i.label === "顧客名" && i.maxLength === 40));
     const s = await readScreen("order-complete");

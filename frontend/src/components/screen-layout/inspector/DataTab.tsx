@@ -176,10 +176,10 @@ function ItemData({ node, item, items, nodes, editable, tables, views, processFl
             {ERROR_KEYS.map((k) => (
               <Row key={k} label={SCREEN_ITEM_ERROR_MESSAGE_LABELS[k]} htmlFor={`sld-item-err-${k}`} field={`errorMessages.${k}`} keyName={k === "pattern" ? "invalidFormat" : k === "range" ? "outOfRange" : k}>
                 <div className="sld-row-inline">
-                  <TextInput id={`sld-item-err-${k}`} value={errors[errKey(k)] ?? ""} disabled={!editable} placeholder={`例: ${errorDraft(k, label)}`}
+                  <TextInput id={`sld-item-err-${k}`} value={errors[errKey(k)] ?? ""} disabled={!editable} placeholder={`例: ${errorDraft(k, label)}`} ariaLabel={`入力の誤りのときの文 (${SCREEN_ITEM_ERROR_MESSAGE_LABELS[k]})`}
                     onLive={(v) => onItemChange((i) => setError(i, errKey(k), v), false)} onDone={onCommit} />
                   {editable && !errors[errKey(k)] && (
-                    <button type="button" className="sld-icon-btn" title="下書きを入れる" aria-label={`${SCREEN_ITEM_ERROR_MESSAGE_LABELS[k]}の下書きを入れる`}
+                    <button type="button" className="sld-icon-btn" title="下書きを入れる" aria-label={`入力の誤りのときの文 (${SCREEN_ITEM_ERROR_MESSAGE_LABELS[k]}) に下書きを入れる`}
                       onClick={() => onItemChange((i) => setError(i, errKey(k), errorDraft(k, label)), true)}><i className="bi bi-magic" /></button>
                   )}
                 </div>
