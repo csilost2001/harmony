@@ -4,6 +4,8 @@
  * techStack / extensionsApplied / meta.id / meta.description / screen.html 等が
  * saveProject 経路で失われないことを検証する。
  */
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { FlowStorageBackend, LegacyFlowProject } from "./flowStore";
 import {
@@ -84,6 +86,46 @@ function mkLayout(): ScreenFlowPositions {
     updatedAt: TS,
   };
 }
+
+/** undefined の欄を除き、保存されるもの (JSON) として比べる */
+const asJson = (v: unknown) => JSON.parse(JSON.stringify(v)) as Record<string, unknown>;
+
+describe("読んで、そのまま保存しても、harmony.json から何も落ちない", () => {
+  const roundTrip = (raw: Harmony) => {
+    const layout: ScreenFlowPositions = { positions: {}, transitions: {}, updatedAt: TS };
+    return asJson(decomposeFlowProject(composeFlowProject(raw, layout), layout, raw).project);
+  };
+
+  const examples = path.resolve(__dirname, "../../../examples");
+  const names = fs.readdirSync(examples).filter((n) => fs.existsSync(path.join(examples, n, "harmony.json")));
+  it.each(names)("同梱のサンプル %s", (name) => {
+    const raw = JSON.parse(fs.readFileSync(path.join(examples, name, "harmony.json"), "utf8")) as Harmony;
+    const { $schema: _a, ...saved } = roundTrip(raw);
+    const { $schema: _b, ...before } = asJson(raw);
+    expect(saved).toEqual(before);
+  });
+
+  it("スキーマにある欄が全部入っていても残る (ページレイアウトの一覧・マーカー・遷移の種類など。欄が増えたら、ここで気づく)", () => {
+    const schema = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../schemas/v3/harmony.v3.schema.json"), "utf8")) as {
+      properties: Record<string, { properties?: Record<string, unknown> }>; $defs: Record<string, { properties?: Record<string, unknown> }>;
+    };
+    const raw = asJson(mkRichProject()) as Record<string, Record<string, unknown>>;
+    for (const k of Object.keys(schema.properties)) raw[k] ??= { 印: k };
+    for (const k of Object.keys(schema.properties.entities.properties!)) if (!(raw.entities[k] as unknown[] | undefined)?.length) raw.entities[k] = [{ id: `${k}-1`, name: k }];
+    const transition: Record<string, unknown> = { id: "t-1", sourceScreenId: SCREEN_ID, targetScreenId: SCREEN_ID, label: "次へ", trigger: "click" };
+    for (const k of Object.keys(schema.$defs.ScreenTransitionEntry.properties!)) transition[k] ??= `値-${k}`;
+    raw.entities.screenTransitions = [transition];
+    expect(roundTrip(raw as unknown as Harmony)).toEqual({ ...raw, $schema: expect.any(String) });
+  });
+
+  it("遷移の名前を消したら、消えたまま保存される (前の値が戻らない)", () => {
+    const raw = mkRichProject();
+    raw.entities!.screenTransitions = [{ id: "t-1", sourceScreenId: SCREEN_ID, targetScreenId: SCREEN_ID, label: "次へ", trigger: "click" }] as unknown as NonNullable<Harmony["entities"]>["screenTransitions"];
+    const flow = composeFlowProject(raw, mkLayout());
+    flow.edges[0].label = "";
+    expect(decomposeFlowProject(flow, mkLayout(), raw).project.entities!.screenTransitions![0]).not.toHaveProperty("label");
+  });
+});
 
 describe("decomposeFlowProject round-trip preservation (#835)", () => {
   it("existingRaw を渡すと meta.id が保持される", () => {
