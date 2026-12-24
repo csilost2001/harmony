@@ -172,7 +172,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
   const [pendingReset, setPendingReset] = useState<PendingReset | null>(null);
 
   /**
-   * 選んでいる行。行の番号でなく行のキー (項目に結ぶ) で持つ: 行を動かす・元に戻す・やり直しでも、選びは同じ項目に残る (仕様 2.4・補足 (2))。
+   * 選んでいる行。行の番号でなく行のキー (項目に結ぶ) で持つ: 行を動かす・元に戻す・やり直しでも、選びは同じ項目に残る (仕様 2.4)。
    * 書く側 (setSelectedIndices) は今までどおり行の番号で渡す。番号は次の描画の並び (書き換えのあと) で読んで、キーに直す
    */
   const [selection, setSelection] = useState<{ keys: ReadonlySet<string> } | { idx: ReadonlySet<number> }>({ keys: new Set() });

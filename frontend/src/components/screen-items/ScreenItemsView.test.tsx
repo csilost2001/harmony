@@ -1305,7 +1305,7 @@ describe("表で見る (#1768 仕様 2.4: 行を選ぶと右の詳細)", () => {
     expect(rowEl(container, 1).querySelector<HTMLInputElement>('input[data-testid="item-id-input"]')!.value).toBe("qty");
   });
 
-  it("行を動かして元に戻しても、選びと右の詳細は同じ項目に付いたまま (行の番号に結ばない。補足 (2))", async () => {
+  it("行を動かして元に戻しても、選びと右の詳細は同じ項目に付いたまま (行の番号に結ばない)", async () => {
     const { container } = await open(true);
     await select(container, 0);
     await waitFor(() => expect(container.querySelector('[data-testid="detail-head-id"]')?.textContent).toContain("customerId"));
