@@ -80,6 +80,7 @@ import { moveItem, remapIndex, remapIndexSet } from "../../utils/rowReorder";
 import { renameItemInDocument } from "./renameItemInDocument";
 import { useLayoutComponents } from "../../store/layoutComponentStore";
 import { useJumpSelect } from "../../hooks/useJumpSelect";
+import { REFS_WAIT_NOTE_MS, refsCheckTimeoutMs, withTimeout } from "./refsCheckTimeout";
 import { selectScreenItemForJump } from "../../utils/issueJump";
 
 type ScreenMeta = { id: string; name: string };
@@ -629,11 +630,16 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
       return;
     }
 
+    // 参照の確かめの答えを待つ。答えが来ない (通信が切れた・サーバが遅い) まま決められないときは、ID を元に戻す (下の catch)。
+    // 待っているあいだは、待っていることを短く出す (切り替え・保存は、この答えを待ってから進むため)
+    const waitingNote = setTimeout(() => showToast(`項目 ID「${newId}」の参照を確かめています…`, "info"), REFS_WAIT_NOTE_MS);
     try {
-      const result = await mcpBridge.request("checkScreenItemRefs", {
+      const result = await withTimeout(mcpBridge.request("checkScreenItemRefs", {
         screenId: screenId,
         itemId: originalId,
-      }) as { affectedProcessFlows: Array<{ id: string; name: string; refCount: number }>; totalRefs: number };
+      }), refsCheckTimeoutMs()) as { affectedProcessFlows: Array<{ id: string; name: string; refCount: number }>; totalRefs: number };
+      clearTimeout(waitingNote);
+      if (!result || typeof result.totalRefs !== "number") throw new Error("参照の確かめの答えが読めません");
 
       if (result.totalRefs === 0) {
         renameLocally(originalId, newId);
@@ -658,8 +664,12 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
         saveFirst,
       });
     } catch {
-      // MCP 未接続等: ほかの設計の参照は調べられないので、同じ画面の中だけを付け替える
-      renameLocally(originalId, newId);
+      clearTimeout(waitingNote);
+      // 答えが来ない (通信が切れた・サーバが遅い・読めない): ほかの設計 (処理フロー) からの参照を調べられないので、改名せずに ID を元に戻す。
+      // 同じ画面の中だけを付け替えると、処理フローの参照を古い ID のまま置き去りにする (以前はそうしていた)
+      updateSilentWithDraft((f) => { const at = rowOfItem(f.items, newId, idx); if (f.items[at]) f.items[at].id = originalId as Identifier; });
+      commit();
+      showToast(`項目 ID の参照を確かめられなかったので、ID は「${originalId}」に戻しました (ほかの設計の参照を古い ID のまま残さないため)。つながってから、もう一度変えてください`, "error");
     }
   }, [screenId, file, updateSilentWithDraft, commit, isDirty, baseline, renameLocally]);
   /** 欄から出たときの改名。保存 (Ctrl+S・保存のボタン) は、これが済むのを待ってから中身を送る (打って Enter を押さずに保存したとき) */

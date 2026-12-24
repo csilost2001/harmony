@@ -55,6 +55,8 @@ vi.mock("../screen-layout/ScreenLayoutDesigner", () => ({
 }));
 
 import { ScreenEditor } from "./ScreenEditor";
+import { __setRefsCheckTimeoutForTest } from "../screen-items/refsCheckTimeout";
+import { showToast } from "../../utils/toast";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { loadScreenItems } from "../../store/screenItemsStore";
 import { getTabs, openTab, subscribe, _resetForTests } from "../../store/tabStore";
@@ -75,7 +77,7 @@ function original(): Doc {
 
 let calls: Array<{ method: string; params: unknown }>;
 /** 項目 ID の参照の確かめの答え (遅らせる時間と、参照の数) */
-let refsReply: { delayMs: number; totalRefs: number } = { delayMs: 0, totalRefs: 0 };
+let refsReply: { delayMs: number; totalRefs: number; fail?: "reject" | "never" } = { delayMs: 0, totalRefs: 0 };
 function setBridge() {
   const handlers: Record<string, (p: unknown) => unknown> = {
     "editSession.list": () => ({ sessions: [] }),
@@ -83,7 +85,9 @@ function setBridge() {
     "editSession.save": () => ({ ok: true }),
     "editSession.update": () => ({ sequence: 1 }),
     "editSession.rebase": () => ({ ok: true }),
-    checkScreenItemRefs: () => new Promise((r) => setTimeout(() => r(refsReply.totalRefs
+    checkScreenItemRefs: () => refsReply.fail === "never" ? new Promise(() => undefined)
+      : refsReply.fail === "reject" ? new Promise((_r, rej) => setTimeout(() => rej(new Error("WebSocket が切断されました")), refsReply.delayMs))
+      : new Promise((r) => setTimeout(() => r(refsReply.totalRefs
       ? { affectedProcessFlows: [{ id: "flow-1", name: "検索の処理", refCount: refsReply.totalRefs }], totalRefs: refsReply.totalRefs }
       : { affectedProcessFlows: [], totalRefs: 0 }), refsReply.delayMs)),
   };
@@ -132,6 +136,7 @@ async function switchTo(c: HTMLElement, view: "design" | "items") {
 }
 
 beforeEach(() => {
+  vi.mocked(showToast).mockClear();
   calls = [];
   refsReply = { delayMs: 0, totalRefs: 0 };
   localStorage.clear();
@@ -140,7 +145,7 @@ beforeEach(() => {
   vi.mocked(loadScreenItems).mockImplementation(async () => original());
   setBridge();
 });
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); __setRefsCheckTimeoutForTest(null); });
 
 describe("表示の切り替えで、打ちかけの欄を確定させる (X-13・U-4)", () => {
   it("項目 ID を打って欄から出ずにデザインへ: 改名が確定し、デザインの部品の参照も付け替わる。表で見るに戻っても値は残り、元に戻すで 1 つ戻る", async () => {
@@ -236,6 +241,34 @@ describe("項目 ID の参照の確かめの答えが遅いとき (切り替え�
     await switchTo(container, "design");
     await waitFor(() => expect(q(container, "designer-stub")).not.toBeNull());
     expect(q(container, "stub-ref")!.textContent).toBe("custId");
+  });
+});
+
+describe("項目 ID の参照の確かめの答えが来ないとき (通信が切れた・サーバが遅い)", () => {
+  it("通信が切れて答えが来ない: 切り替えは固まらず、改名せずに ID を元に戻し (処理フローの参照を置き去りにしない)、そう知らせる", async () => {
+    refsReply = { delayMs: 200, totalRefs: 0, fail: "reject" };
+    const { container } = renderEditor();
+    await startEditing(container);
+    await typeWithoutLeaving(idInput(container, 0), "custId");
+    await act(async () => { fireEvent.click(q(container, "screen-view-design")!); });
+    await waitFor(() => expect(q(container, "designer-stub")).not.toBeNull(), { timeout: 3000 });
+    expect(q(container, "stub-ids")!.textContent).toBe("customerId,search");
+    expect(q(container, "stub-ref")!.textContent).toBe("customerId");
+    expect(vi.mocked(showToast).mock.calls.some(([m]) => String(m).includes("参照を確かめられなかったので、ID は「customerId」に戻しました"))).toBe(true);
+  });
+
+  it("サーバが答えない: 待っていることを短く出し、待つ長さを過ぎたら ID を元に戻して切り替える (固まったままにならない)", async () => {
+    __setRefsCheckTimeoutForTest(1500);
+    refsReply = { delayMs: 0, totalRefs: 0, fail: "never" };
+    const { container } = renderEditor();
+    await startEditing(container);
+    await typeWithoutLeaving(idInput(container, 0), "custId");
+    await act(async () => { fireEvent.click(q(container, "screen-view-design")!); });
+    await waitFor(() => expect(vi.mocked(showToast).mock.calls.some(([m]) => String(m).includes("参照を確かめています"))).toBe(true), { timeout: 3000 });
+    expect(q(container, "designer-stub")).toBeNull();
+    await waitFor(() => expect(q(container, "designer-stub")).not.toBeNull(), { timeout: 4000 });
+    expect(q(container, "stub-ids")!.textContent).toBe("customerId,search");
+    expect(q(container, "stub-ref")!.textContent).toBe("customerId");
   });
 });
 
