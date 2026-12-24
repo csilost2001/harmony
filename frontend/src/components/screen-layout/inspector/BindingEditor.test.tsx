@@ -1,13 +1,12 @@
 /**
  * 値の出所と保存先の選び直し (#1768): 同じ種類の中でテーブル・列・ビューを選び直しても、書式の手がかり・出所のメモ・知らない欄は消えない。
- * 右の詳細 (BindingEditor) と、表で見るの詳細の行 (OutputFields) の両方を見る。部品の試験
+ * 右の詳細 (BindingEditor。表で見るの行を選んだときも同じ部品)。部品の試験。表で見るの詳細の行 (OutputFields) は #1768 の 4 段目でやめた
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import type { ScreenItem, Table, View } from "../../../types/v3";
 import { BindingEditor } from "./BindingEditor";
-import { OutputFields } from "../../screen-items/internal/sections/OutputFields";
 
 afterEach(() => cleanup());
 
@@ -47,15 +46,5 @@ describe("同じ種類の中の選び直しで、結びのほかの欄を残す"
     expect(confirm).toHaveBeenCalledOnce();
     expect(last!.binding?.kind).toBe("viewColumn");
     confirm.mockRestore();
-  });
-  it("表で見るの詳細の行 (表示の項目): テーブル → 列を選び直しても残る", () => {
-    const item = itemWith({ kind: "tableColumn", ref: { tableId: "t1", columnId: "c1", xRef: "残す" } }, "out");
-    const onUpdate = vi.fn();
-    const { container } = render(<OutputFields item={item} idx={0} onUpdate={onUpdate} onCommit={vi.fn()} tables={tables} views={views} />);
-    const selects = container.querySelectorAll("select");
-    fireEvent.change(selects[1], { target: { value: "t2" } });
-    expect(onUpdate).toHaveBeenLastCalledWith(0, { binding: { kind: "tableColumn", ref: { tableId: "t2", columnId: "", xRef: "残す" }, ...extra } });
-    fireEvent.change(selects[2], { target: { value: "c1" } });
-    expect(onUpdate).toHaveBeenLastCalledWith(0, { binding: { kind: "tableColumn", ref: { tableId: "t1", columnId: "c1", xRef: "残す" }, ...extra } });
   });
 });

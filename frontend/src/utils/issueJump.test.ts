@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
-  clearPendingJump, getPendingJump, jumpLink, locateJumpField, markJumpField, registerJumpSelector, revealJumpField, runJumpSelectors, screenItemsJumpRow,
+  clearPendingJump, getPendingJump, jumpLink, locateJumpField, markJumpField, registerJumpSelector, revealJumpField, runJumpSelectors, 
   selectFlowStepForJump, selectReportPartForJump, selectScreenItemForJump, setPendingJump,
 } from "./issueJump";
 
@@ -54,13 +54,14 @@ describe("編集画面に選んでもらう", () => {
 });
 
 describe("欄を探す", () => {
-  it("項目定義の画面: 本体の行の欄は見出しで、詳細・入力の誤りの文・イベントは続きの行で探す", () => {
-    document.body.innerHTML = `<table><thead><tr><th></th><th>#</th><th>ID</th><th>ラベル</th><th>型</th><th>方向</th><th>必須</th><th>最小長</th><th>最大長</th><th>入力の形式 (正規表現)</th><th>説明</th><th>操作</th></tr></thead><tbody>
+  it("表で見る: 行の欄は見出し (仕様 2.5 の名前) で、行に無い欄 (詳細・入力の誤りの文・イベント) は右の詳細で探す", () => {
+    document.body.innerHTML = `<table><thead><tr><th></th><th>#</th><th>ID</th><th>項目名</th><th>型</th><th>入出力</th><th>必須</th><th>最小桁</th><th>最大桁</th><th>入力書式</th><th>説明 (設計書用)</th><th>操作</th></tr></thead><tbody>
       <tr data-grid-row="0" data-deeplink="item:phone" id="row">${"<td></td>".repeat(12)}</tr>
-      <tr class="screen-items-detail-row"><td><label id="ph"><span class="screen-items-detail-label">placeholder</span><input></label><div class="screen-items-output-section" id="bind"><div class="screen-items-output-title">Binding 設定</div><label id="fmt2"><span class="screen-items-detail-label">表示フォーマット</span><input></label></div></td></tr>
-      <tr class="screen-items-error-row"><td><label id="req"><span class="screen-items-error-label">required</span><input></label><label id="fmt"><span class="screen-items-error-label">invalidFormat</span><input></label></td></tr>
-      <tr class="screen-items-event-row"><td><div class="screen-items-event-card"><label id="evid"><span class="screen-items-event-label">id</span><input value="change"></label><label id="flow"><span class="screen-items-event-label">呼ぶ処理フロー<code class="hm-key-name">handlerFlowId</code></span><input></label></div></td></tr>
-      <tr data-grid-row="1" data-deeplink="item:mail">${"<td></td>".repeat(12)}</tr></tbody></table>`;
+      <tr data-grid-row="1" data-deeplink="item:mail">${"<td></td>".repeat(12)}</tr></tbody></table>
+      <div data-testid="layout-inspector" data-deeplink="item:phone">
+        <div id="ph" data-detail-field="placeholder"></div><div id="bind" data-detail-field="binding"></div><div id="req" data-detail-field="errorMessages.required"></div>
+        <div data-event-index="0" data-event-kind="change"><div id="flow" data-detail-field="handlerFlowId"></div></div>
+      </div>`;
     const row = document.getElementById("row")!;
     const at = (field: string) => locateJumpField(document, row, { kind: "item", id: "phone", field });
     const tr = row as HTMLTableRowElement;
@@ -68,25 +69,14 @@ describe("欄を探す", () => {
     expect(at("pattern")).toBe(tr.cells[9]);
     expect(at("id")).toBe(tr.cells[2]);
     expect(at("items[0].label")).toBe(tr.cells[3]);
+    expect(at("description")).toBe(tr.cells[10]);
     expect(at("placeholder")?.id).toBe("ph");
     expect(at("errorMessages.required")?.id).toBe("req");
-    expect(at("errorMessages.pattern")?.id).toBe("fmt");
     expect(at("events.change.handlerFlowId")?.id).toBe("flow");
-    expect(at("events[0].id")?.id).toBe("evid");
-    // 値の出所と保存先・表示書式は、詳細の行の「Binding 設定」(表示・入力と表示の項目だけに出る)
+    // 値の出所と保存先は、入力の項目でも右の詳細の「データ」にある (前の詳細の行は表示の項目だけだった)
     expect(at("binding.ref.columnId")?.id).toBe("bind");
-    expect(at("displayFormat")?.id).toBe("fmt2");
-    // 項目定義の画面に無い欄は探さない
+    // 右の詳細に無い欄は探さない (行を選ぶまで)
     expect(at("options")).toBeNull();
-  });
-
-  it("項目定義の画面で開く続きの行", () => {
-    expect(screenItemsJumpRow("helperText")).toBe("detail");
-    expect(screenItemsJumpRow("binding.ref.tableId")).toBe("detail");
-    expect(screenItemsJumpRow("errorMessages.maxLength")).toBe("error");
-    expect(screenItemsJumpRow("events[1].argumentMapping")).toBe("events");
-    expect(screenItemsJumpRow("maxLength")).toBeNull();
-    expect(screenItemsJumpRow(undefined)).toBeNull();
   });
 
   it("テーブルの列: 詳細が開いていれば詳細の欄、表で編集なら見出しの列", () => {
@@ -172,26 +162,12 @@ describe("印", () => {
 });
 
 describe("編集画面ごとの選び方 (表示の状態だけを変える)", () => {
-  it("項目定義: 行を選び、欄のある続きの行を開く。無い項目は、まだ選べない", () => {
-    const select = vi.fn(); const detail = vi.fn(); const error = vi.fn(); const events = vi.fn();
+  it("表で見る: 項目の行と、右の詳細で開く欄のキーを返す。無い項目は、まだ選べない", () => {
     const items = [{ id: "a" }, { id: "phone" }];
-    expect(selectScreenItemForJump({ kind: "item", id: "phone", field: "errorMessages.required" }, items, { select, detail, error, events })).toBe(true);
-    expect(select).toHaveBeenCalledWith(new Set([1]));
-    expect(error).toHaveBeenCalledTimes(1);
-    const grow = error.mock.calls[0][0] as (s: Set<number>) => Set<number>;
-    expect([...grow(new Set([0]))]).toEqual([0, 1]);
-    expect(detail).not.toHaveBeenCalled();
-    expect(selectScreenItemForJump({ kind: "item", id: "nope" }, items, { select, detail, error, events })).toBe(false);
-    // 結びの欄: 表示の項目は詳細の行を開き、入力の項目 (既定も入力) は開かない (直接の URL で欄つきで開いても)
-    const rows = [{ id: "out", direction: "out" }, { id: "both", direction: "both" }, { id: "in", direction: "in" }, { id: "dflt" }];
-    detail.mockClear();
-    for (const id of ["out", "both"]) selectScreenItemForJump({ kind: "item", id, field: "binding.ref.columnId" }, rows, { select, detail, error, events });
-    expect(detail).toHaveBeenCalledTimes(2);
-    detail.mockClear();
-    for (const id of ["in", "dflt"]) expect(selectScreenItemForJump({ kind: "item", id, field: "binding.ref.columnId" }, rows, { select, detail, error, events })).toBe(true);
-    expect(detail).not.toHaveBeenCalled();
-    expect(select).toHaveBeenLastCalledWith(new Set([3]));
-    expect(selectScreenItemForJump({ kind: "item", id: "a" }, undefined, { select, detail, error, events })).toBe(false);
+    expect(selectScreenItemForJump({ kind: "item", id: "phone", field: "errorMessages.required" }, items)).toEqual({ index: 1, field: "errorMessages.required" });
+    expect(selectScreenItemForJump({ kind: "item", id: "a" }, items)).toEqual({ index: 0 });
+    expect(selectScreenItemForJump({ kind: "item", id: "nope" }, items)).toBeNull();
+    expect(selectScreenItemForJump({ kind: "item", id: "a" }, undefined)).toBeNull();
   });
 
   it("処理フロー: 工程の入っているアクション (入れ子の中も) に切り替えて工程を選ぶ。添えたアクションを先に見る", () => {

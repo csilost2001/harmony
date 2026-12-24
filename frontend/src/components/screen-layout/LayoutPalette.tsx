@@ -123,7 +123,7 @@ export function LayoutPalette({ editable, nodes, items, tables, selectedId, onAd
           {(components.length > 0 || onManageComponents) && (!q || components.some(compMatches)) && (
             <section data-testid="layout-components-section">
               <h2 className="sld-group-title">独自部品</h2>
-              {components.length === 0 && <p className="sld-hint">このプロジェクト専用の部品はまだありません。画面の部品を選んで「独自部品として登録」すると、ここに並びます。</p>}
+              {components.length === 0 && <p className="sld-hint">このワークスペース専用の部品はまだありません。画面の部品を選んで「独自部品として登録」すると、ここに並びます。</p>}
               <div className="sld-parts">
                 {components.filter(compMatches).map((c) => (
                   <button

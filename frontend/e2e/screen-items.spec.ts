@@ -21,10 +21,18 @@ import path from "node:path";
 import { buildProject } from "./__fixtures__/builders";
 import type { HarmonyEntities, Timestamp } from "../src/types/v3";
 
-// 行の操作 (詳細・エラーメッセージ・イベントの欄・ID のリセット) は、行の「…」の中 (#1763 でセレクタを追従)
-async function rowMenu(page: Page, row: Locator, key: "detail" | "messages" | "events" | "reset-id") {
-  await row.getByTestId("item-row-more").click();
-  await page.getByTestId(`list-context-menu-item-${key}`).click();
+// 行を開く欄 (詳細・エラーメッセージ・イベント) は #1768 の 4 段目でやめた。行を選ぶと右の詳細 (見た目 / データ / 動き / チェック) で開く
+// (セレクタの追従。同じ欄を、右の詳細で確かめる)
+async function openItemDetail(page: Page, row: Locator, tab: "look" | "data" | "behavior" | "check") {
+  await row.locator("td.screen-items-no").click();
+  await expect(page.getByTestId("layout-inspector")).toBeVisible({ timeout: 5000 });
+  await page.getByTestId(`detail-tab-${tab}`).click();
+}
+/** 右の詳細の畳み (「詳しい設定」・「入力の誤りのときの文」) を開く (「基本だけ」のときだけ畳んである) */
+async function openFold(page: Page, testId: string) {
+  const fold = page.getByTestId(testId);
+  if (await fold.count() === 0) return;
+  if (!(await fold.evaluate((d) => (d as HTMLDetailsElement).open))) await fold.locator("summary").first().click();
 }
 
 
@@ -255,16 +263,10 @@ test.describe("画面項目定義プロトタイプ (#318)", { tag: ["@regressio
     await labelB.click();
     // 2 行目をクリックして focus → idFocusVals に "fieldB" が記録される
     await idB.click();
-    let alertFired = false;
-    page.on("dialog", async (dialog) => {
-      if (dialog.message().includes("既に同じ画面内で使用されています")) {
-        alertFired = true;
-        await dialog.accept();
-      }
-    });
+    // #1768 の 4 段目: 窓 (alert) でなく、欄の下に知らせる (7 章 H-08。セレクタの追従)
     await idB.fill("fieldA");
     await labelB.click();
-    await expect.poll(() => alertFired, { timeout: 3000 }).toBe(true);
+    await expect(rowB.locator('[role="alert"]')).toContainText("ほかの項目が使っています", { timeout: 3000 });
     // 元の ID (fieldB) に戻る
     await expect(idB).toHaveValue("fieldB", { timeout: 2000 });
   });
@@ -280,16 +282,10 @@ test.describe("画面項目定義プロトタイプ (#318)", { tag: ["@regressio
     await labelInput.click();
     // クリックして focus → idFocusVals に "myField" が記録される
     await idInput.click();
-    let alertFired = false;
-    page.on("dialog", async (dialog) => {
-      if (dialog.message().includes("有効な ID ではありません")) {
-        alertFired = true;
-        await dialog.accept();
-      }
-    });
+    // #1768 の 4 段目: 窓 (alert) でなく、欄の下に知らせる (7 章 H-08。セレクタの追従)
     await idInput.fill("123invalid");
     await labelInput.click();
-    await expect.poll(() => alertFired, { timeout: 3000 }).toBe(true);
+    await expect(row.locator('[role="alert"]')).toContainText("ID に使えません", { timeout: 3000 });
     await expect(idInput).toHaveValue("myField", { timeout: 2000 });
   });
 });
@@ -340,24 +336,21 @@ test.describe("@conv.* lint + 補完 + errorMessages 永続化 (#351 #352)", { t
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
     const row = page.locator(".screen-items-table tbody tr:last-child");
     await row.locator('input[placeholder="例: email"]').fill("email");
-    // 💬 ボタンで errorMessages 展開
-    await rowMenu(page, row, "messages");
-    const errorRow = page.locator(".screen-items-error-row").last();
-    await expect(errorRow).toBeVisible({ timeout: 3000 });
-    // required フィールドに入力
-    const requiredInput = errorRow.locator('input[placeholder="例: @conv.msg.required"]');
+    // 行を選んで、右の詳細の「データ」の「入力の誤りのときの文」(前のエラーメッセージの欄)
+    await openItemDetail(page, row, "data");
+    await openFold(page, "layout-item-errors");
+    const requiredInput = page.locator("#sld-item-err-required");
+    await expect(requiredInput).toBeVisible({ timeout: 3000 });
     await requiredInput.fill("@conv.msg.required");
     await requiredInput.blur();
     // 保存
     await saveAndWait(page);
-    // localStorage に errorMessages が書き込まれていることを確認
     const stored = await readScreenItemsFile(screenId1);
     expect(stored).not.toBeNull();
     expect(stored.items[0].errorMessages?.required).toBe("@conv.msg.required");
   });
 
   test("保存済み errorMessages を持つ画面項目は展開後に値が表示される", async ({ page }) => {
-    // リロード相当: 初期 localStorage に errorMessages 込みのデータを seed して表示を検証
     const preSeeded = {
       screenId: screenId1,
       version: "0.1.0",
@@ -368,59 +361,52 @@ test.describe("@conv.* lint + 補完 + errorMessages 永続化 (#351 #352)", { t
       catalog: sampleCatalog,
       screenItems: { [`screen-items-${screenId1}`]: preSeeded },
     });
-    // 展開して値を確認
+    // 行を選んで、右の詳細で値を確認 (値のある畳みは開いて出る)
     const row = page.locator(".screen-items-table tbody tr:last-child");
-    await rowMenu(page, row, "messages");
-    const errorRow = page.locator(".screen-items-error-row").last();
-    await expect(errorRow.locator('input[placeholder="例: @conv.msg.required"]')).toHaveValue("@conv.msg.required", { timeout: 3000 });
+    await openItemDetail(page, row, "data");
+    await openFold(page, "layout-item-errors");
+    await expect(page.locator("#sld-item-err-required")).toHaveValue("@conv.msg.required", { timeout: 3000 });
   });
 
   test("別画面の URL に移動すると errorMessages 展開状態がリセットされる", async ({ page }) => {
     await setup(page, { catalog: sampleCatalog });
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
     const row = page.locator(".screen-items-table tbody tr:last-child");
-    // 💬 ボタンで展開
-    await rowMenu(page, row, "messages");
-    await expect(page.locator(".screen-items-error-row")).toBeVisible({ timeout: 3000 });
+    await row.locator('input[placeholder="例: email"]').fill("email");
+    await openItemDetail(page, row, "data");
     // 保存して別画面に遷移
     await saveAndWait(page);
     await ws.gotoActive(page, `/screen/items/${SCREEN2_NORM}`);
-    await expect(page.locator(".screen-items-view")).toBeVisible({ timeout: 10000 });
-    // scr-2 では展開行なし
-    await expect(page.locator(".screen-items-error-row")).toHaveCount(0);
+    await expect(page.locator(".screen-items-view:visible")).toBeVisible({ timeout: 10000 });
+    // scr-2 では行を選んでいない (右の詳細は画面の状態)
+    await expect(page.locator('[data-testid="layout-inspector"]:visible')).toHaveCount(0);
   });
 });
 
 test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] }, () => {
   test("⚙ ボタンで detail-row が開閉する", async ({ page }) => {
+    // #1768: 行を開く欄はやめた。行を選ぶと右の詳細が開き、「選択を解除」で閉じる (画面の状態に戻る)
     await setup(page);
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
-    // データ行は .screen-items-detail-row 以外の行 (tr:first-child)
-    const dataRow = page.locator(".screen-items-table tbody tr:not(.screen-items-detail-row):first-child");
-    const detailBtn = { click: () => rowMenu(page, dataRow, "detail") };
-    // 初期状態: 非表示
-    await expect(page.locator(".screen-items-detail-row")).toHaveCount(0);
-    // ⚙ ボタンで展開
-    await detailBtn.click();
-    await expect(page.locator(".screen-items-detail-row")).toBeVisible({ timeout: 3000 });
-    // 再度クリックで閉じる
-    await detailBtn.click();
-    await expect(page.locator(".screen-items-detail-row")).toHaveCount(0);
+    const dataRow = page.locator(".screen-items-table tbody tr:first-child");
+    await expect(page.getByTestId("layout-inspector")).toHaveCount(0);
+    // 右の詳細は項目 ID で項目を開くので、先に ID を入れる (ID が空の行は「ID を入れると直せます」の案内だけ)
+    await dataRow.locator('input[placeholder="例: email"]').fill("field1");
+    await dataRow.locator("td.screen-items-no").click();
+    await expect(page.getByTestId("layout-inspector")).toBeVisible({ timeout: 3000 });
+    await page.getByTestId("layout-inspector").getByTitle("選択を解除 (Esc)").click();
+    await expect(page.getByTestId("layout-inspector")).toHaveCount(0);
   });
 
   test("readonly チェックを ON にして保存すると localStorage に永続化される", async ({ page }) => {
     await setup(page);
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
-    const row = page.locator(".screen-items-table tbody tr:not(.screen-items-detail-row):first-child");
+    const row = page.locator(".screen-items-table tbody tr:first-child");
     await row.locator('input[placeholder="例: email"]').fill("field1");
-    // 展開して readonly ON
-    await rowMenu(page, row, "detail");
-    const detailRow = page.locator(".screen-items-detail-row").last();
-    await expect(detailRow).toBeVisible({ timeout: 3000 });
-    await detailRow.locator('input[aria-label="readonly"]').check();
-    // 保存
+    await openItemDetail(page, row, "data");
+    await openFold(page, "layout-item-advanced");
+    await page.locator('[data-testid="layout-inspector"] [data-detail-field="readonly"] input').check();
     await saveAndWait(page);
-    // localStorage で確認
     const stored = await readScreenItemsFile(screenId1);
     expect(stored).not.toBeNull();
     expect(stored.items[0].readonly).toBe(true);
@@ -429,12 +415,10 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
   test("placeholder を入力して保存すると localStorage に永続化される", async ({ page }) => {
     await setup(page);
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
-    const row = page.locator(".screen-items-table tbody tr:not(.screen-items-detail-row):first-child");
+    const row = page.locator(".screen-items-table tbody tr:first-child");
     await row.locator('input[placeholder="例: email"]').fill("field1");
-    await rowMenu(page, row, "detail");
-    const detailRow = page.locator(".screen-items-detail-row").last();
-    await expect(detailRow).toBeVisible({ timeout: 3000 });
-    const placeholderInput = detailRow.locator('input[aria-label="placeholder"]');
+    await openItemDetail(page, row, "look");
+    const placeholderInput = page.locator("#sld-item-ph");
     await placeholderInput.fill("例: user@example.com");
     await placeholderInput.blur();
     await saveAndWait(page);
@@ -445,12 +429,10 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
   test("helperText を入力して保存すると localStorage に永続化される", async ({ page }) => {
     await setup(page);
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
-    const row = page.locator(".screen-items-table tbody tr:not(.screen-items-detail-row):first-child");
+    const row = page.locator(".screen-items-table tbody tr:first-child");
     await row.locator('input[placeholder="例: email"]').fill("field1");
-    await rowMenu(page, row, "detail");
-    const detailRow = page.locator(".screen-items-detail-row").last();
-    await expect(detailRow).toBeVisible({ timeout: 3000 });
-    const helperTextInput = detailRow.locator('input[aria-label="helperText"]');
+    await openItemDetail(page, row, "look");
+    const helperTextInput = page.locator("#sld-item-help");
     await helperTextInput.fill("半角英数字で入力してください");
     await helperTextInput.blur();
     await saveAndWait(page);
@@ -461,12 +443,11 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
   test("visibleWhen を入力して保存すると localStorage に永続化される", async ({ page }) => {
     await setup(page);
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
-    const row = page.locator(".screen-items-table tbody tr:not(.screen-items-detail-row):first-child");
+    const row = page.locator(".screen-items-table tbody tr:first-child");
     await row.locator('input[placeholder="例: email"]').fill("field1");
-    await rowMenu(page, row, "detail");
-    const detailRow = page.locator(".screen-items-detail-row").last();
-    await expect(detailRow).toBeVisible({ timeout: 3000 });
-    const visibleWhenInput = detailRow.locator('input[aria-label="visibleWhen"]');
+    await openItemDetail(page, row, "data");
+    await openFold(page, "layout-item-advanced");
+    const visibleWhenInput = page.locator("#sld-item-visible");
     await visibleWhenInput.fill("@inputs.role === 'admin'");
     await visibleWhenInput.blur();
     await saveAndWait(page);
@@ -483,28 +464,23 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     };
     await setup(page, { screenItems: { [`screen-items-${screenId1}`]: preSeeded } });
     const row = page.locator(".screen-items-table tbody tr:last-child");
-    await rowMenu(page, row, "detail");
-    const detailRow = page.locator(".screen-items-detail-row").last();
-    await expect(detailRow).toBeVisible({ timeout: 3000 });
-    // readonly チェック ON
-    await expect(detailRow.locator('input[aria-label="readonly"]')).toBeChecked();
-    // min / max フィールドに値
-    const numInputs = detailRow.locator('input[type="number"]');
-    await expect(numInputs.nth(0)).toHaveValue("1");
-    await expect(numInputs.nth(1)).toHaveValue("100");
+    await openItemDetail(page, row, "data");
+    await openFold(page, "layout-item-advanced");
+    await expect(page.locator('[data-testid="layout-inspector"] [data-detail-field="readonly"] input')).toBeChecked();
+    await expect(page.locator("#sld-item-min")).toHaveValue("1");
+    await expect(page.locator("#sld-item-max")).toHaveValue("100");
   });
 
   test("別画面の URL に移動すると detail 展開状態がリセットされる", async ({ page }) => {
     await setup(page);
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
     const row = page.locator(".screen-items-table tbody tr:last-child");
-    await rowMenu(page, row, "detail");
-    await expect(page.locator(".screen-items-detail-row")).toBeVisible({ timeout: 3000 });
-    // 保存して別画面に遷移
+    await row.locator('input[placeholder="例: email"]').fill("field1");
+    await openItemDetail(page, row, "data");
     await saveAndWait(page);
     await ws.gotoActive(page, `/screen/items/${SCREEN2_NORM}`);
-    await expect(page.locator(".screen-items-view")).toBeVisible({ timeout: 10000 });
-    await expect(page.locator(".screen-items-detail-row")).toHaveCount(0);
+    await expect(page.locator(".screen-items-view:visible")).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="layout-inspector"]:visible')).toHaveCount(0);
   });
 });
 

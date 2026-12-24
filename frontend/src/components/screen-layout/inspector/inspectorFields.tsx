@@ -27,15 +27,17 @@ export function Row({ label, children, htmlFor, field, keyName, hint }: {
 }
 
 /** 入力中は onLive、フォーカスを外すと onDone を呼ぶテキスト入力 (値は文書に直に書くので、外れても打った文字は残る) */
-export function TextInput({ id, value, onLive, onDone, disabled, multiline, placeholder, mono, testId, ariaLabel }: {
+export function TextInput({ id, value, onLive, onDone, disabled, multiline, placeholder, mono, testId, ariaLabel, list }: {
   id: string; value: string; onLive: (v: string) => void; onDone: () => void; disabled: boolean; multiline?: boolean; placeholder?: string; mono?: boolean; testId?: string; ariaLabel?: string;
+  /** 候補の datalist の id (1 行の欄だけ) */
+  list?: string;
 }) {
   const cls = `sld-input${mono ? " sld-mono" : ""}`;
   return multiline ? (
     <textarea id={id} className={cls} rows={4} value={value} disabled={disabled} placeholder={placeholder} data-testid={testId} aria-label={ariaLabel}
       onChange={(e) => onLive(e.target.value)} onBlur={onDone} />
   ) : (
-    <input id={id} className={cls} value={value} disabled={disabled} placeholder={placeholder} data-testid={testId} aria-label={ariaLabel}
+    <input id={id} className={cls} value={value} disabled={disabled} placeholder={placeholder} data-testid={testId} aria-label={ariaLabel} list={list}
       onChange={(e) => onLive(e.target.value)} onBlur={onDone} />
   );
 }

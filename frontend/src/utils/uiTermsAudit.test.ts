@@ -69,7 +69,7 @@ const SCOPE = [
   "frontend/src/utils/tours.ts",
   "frontend/src/components/history",
   "shared/src/designDocument.ts",
-  // 編集画面 (#1766)。画面の設計 (項目定義・画面デザイナ) は #1768 で直す (下の EDITORS_NOT_YET)
+  // 編集画面 (#1766)
   "frontend/src/components/process-flow",
   "frontend/src/components/flow",
   "frontend/src/components/table",
@@ -85,17 +85,15 @@ const SCOPE = [
   "frontend/src/components/extensions",
   "frontend/src/components/common/KeyName.tsx",
   "frontend/src/components/common/AdvancedFold.tsx",
-  // 画面の設計の 1 つの編集 (#1768 の PR 2 で作った所。切り替え・窓・前の版の続きの帯)。欄を作り直すのは PR 3・4 (EDITORS_NOT_YET)
+  // 画面の設計 (#1768。1 つの編集・デザイン・右の詳細・表で見る)。4 段目で、画面項目 (表で見る) と画面デザイナの全部を検査に入れた
   "frontend/src/components/screen-editor",
-  // 画面の設計の右の詳細 (見た目 / データ / 動き / チェック。#1768 の PR 3 で作り直した)。表で見る (項目定義の表) は PR 4
-  "frontend/src/components/screen-layout/inspector",
-  "frontend/src/components/screen-layout/LayoutInspector.tsx",
-  "frontend/src/components/screen-items/EventEffectsEditor.tsx",
+  "frontend/src/components/screen-layout",
+  "frontend/src/components/screen-items",
 ];
 
 /**
  * まだ直していない所 (道 → 理由)。言葉が残っていてよい。直したら外す。
- * 編集画面は #1766 で直した。画面の設計は #1768 (下の EDITORS_NOT_YET)。
+ * 編集画面は #1766 で直した。画面の設計は #1768 で直した。
  */
 const PENDING: Record<string, string> = {
 };
@@ -112,13 +110,10 @@ const ALLOWED: Array<{ file: string; text: string; reason: string }> = [
 ];
 
 /**
- * 編集画面のうち、まだ検査の外のもの。画面の設計 (項目定義・画面デザイナ) は #1768 で 1 つの画面にまとめるときに直す。
- * 道・理由・残っている言葉の例。
+ * 編集画面のうち、まだ検査の外のもの (道・理由・残っている言葉の例。直したら SCOPE へ移し、ここから消す)。
+ * 画面の設計 (項目定義・画面デザイナ) は #1768 で 1 つの画面にまとめて直したので、今は 0 件
  */
-const EDITORS_NOT_YET: Array<{ path: string; reason: string; except?: string[] }> = [
-  { path: "frontend/src/components/screen-items", except: ["frontend/src/components/screen-items/EventEffectsEditor.tsx"], reason: "項目定義。結びの種類 Form / DTO / Route Param / Session、readonly・placeholder・helperText・visibleWhen・handlerFlowId・argumentMapping などの見出し (#1768 で画面の設計を 1 つにまとめるときに直す)" },
-  { path: "frontend/src/components/screen-layout", except: ["frontend/src/components/screen-layout/inspector", "frontend/src/components/screen-layout/LayoutInspector.tsx"], reason: "画面デザイナ。プロジェクト独自部品・Binding 設定 (queryParam)・lowerCamelCase の文 (#1768)" },
-];
+const EDITORS_NOT_YET: Array<{ path: string; reason: string; except?: string[] }> = [];
 
 /** 画面に出してはいけない言葉 (設計データの英語の名前と、ワークスペースの意味の言い方) */
 const FORBIDDEN: Array<{ re: RegExp; why: string }> = [

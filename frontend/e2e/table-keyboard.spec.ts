@@ -58,13 +58,13 @@ test.describe("テーブルのカラムのキーボード入力", () => {
     await ws.gotoActive(page, "/screen/items/cart");
     await page.getByTestId("edit-mode-start").click();
     await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 15000 });
-    const rows = page.locator(".screen-items-table tbody > tr").filter({ has: page.locator('input[aria-label$="のラベル"]') });
+    const rows = page.locator(".screen-items-table tbody > tr").filter({ has: page.locator('input[aria-label$="の項目名"]') });
     await expect(rows.first()).toBeVisible({ timeout: 10000 }); // 読み込みを待ってから数える
     const before = await rows.count();
     expect(before).toBeGreaterThan(2);
 
     // 1 行目のラベル欄から Enter で 2 行目のラベル欄へ、Shift+Enter で戻る
-    const label = (i: number) => rows.nth(i).locator('input[aria-label$="のラベル"]');
+    const label = (i: number) => rows.nth(i).locator('input[aria-label$="の項目名"]');
     await label(0).focus();
     await page.keyboard.press("Enter");
     await expect(label(1)).toBeFocused();

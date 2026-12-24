@@ -219,7 +219,7 @@ test.describe("編集画面の頁の見出し", () => {
     test.setTimeout(120000);
     const header = page.locator("[data-testid=editor-header]:visible, .bfe-bar:visible").first();
     const cases: Array<[string, () => Promise<void>]> = [
-      ["/screen/items/cart", async () => { await page.locator('input[aria-label="行1のラベル"]').fill("打った名前"); }],
+      ["/screen/items/cart", async () => { await page.locator('input[aria-label="行1の項目名"]').fill("打った名前"); }],
       ["/view/edit/cart-summary-view", async () => { await page.locator("textarea:visible:enabled").first().fill("打った説明"); }],
       ["/business-flow/edit/order-to-shipment", async () => { await page.getByLabel("業務フロー名").fill("打った名前"); }],
     ];

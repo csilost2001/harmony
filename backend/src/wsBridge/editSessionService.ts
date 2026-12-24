@@ -479,6 +479,9 @@ export class EditSessionService {
       const myLooseBaseMs = targetSession ? Math.max(ms(targetSession.createdAt), lastSavedMs(targetSession)) : Number.NEGATIVE_INFINITY;
       const myRebasedMs = targetSession ? ms(targetSession.baseAt) : Number.NEGATIVE_INFINITY;
       const savedAfterMyBase = (other: EditSession): boolean => lastSavedMs(other) >= myLooseBaseMs && lastSavedMs(other) > myRebasedMs;
+      // 画面の設計を 1 つにまとめた (#1768) ので、新しい画面ではこの緩めは使われない。前の版のセッションが残る間のために残し、
+      // #1768 が入った版の次の版で外す (外す条件・消すもの・通る試験は #1817。外しても、前の版のセッションが残るときに、保存で上書き確認が 1 回出るだけで内容は失わない。
+      // 前の版の下書きの引き継ぎは外さない。docs/spec/screen-unified-editor.md 4.8)
       const sameBrowserScreenPair = (other: EditSession): boolean =>
         targetSession?.resourceType === "screen-item" && other.participants.has(sessionId);
       // 自分 (同じタブ) の前の回 (#1764): 保存して、編集を終えずにタブを閉じた・読み込み直した、などで Active のまま残った、
