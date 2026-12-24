@@ -8,7 +8,6 @@ import { describe, it, expect } from "vitest";
 import {
   PRIMITIVE_TYPES,
   DISPLAY_FORMAT_PRESETS,
-  BINDING_KINDS,
   JS_IDENTIFIER_RE,
 } from "./screenItemsConstants";
 
@@ -30,34 +29,6 @@ describe("DISPLAY_FORMAT_PRESETS", () => {
 
   it("11 個の preset がある", () => {
     expect(DISPLAY_FORMAT_PRESETS).toHaveLength(11);
-  });
-});
-
-describe("BINDING_KINDS", () => {
-  it("Form / DTO / JSON / Flow / DB / context 系 binding kind を持つ", () => {
-    const values = BINDING_KINDS.map((k) => k.value);
-    expect(values).toEqual([
-      "form",
-      "dto",
-      "json",
-      "flowVariable",
-      "tableColumn",
-      "viewColumn",
-      "expression",
-      "catalog",
-      "routeParam",
-      "queryParam",
-      "session",
-      "fragmentParam",
-    ]);
-  });
-
-  it("主要 kind に label が設定されている", () => {
-    const labels = BINDING_KINDS.map((k) => k.label);
-    expect(labels).toContain("Form");
-    expect(labels).toContain("DTO");
-    expect(labels).toContain("処理フロー変数");
-    expect(labels).toContain("テーブル列");
   });
 });
 

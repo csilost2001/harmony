@@ -20,8 +20,12 @@ import { RenameEntityDialog } from "../common/RenameEntityDialog";
 import { ReferencesButton } from "../common/ReferencesButton";
 import { PasteItemsDialog } from "./PasteItemsDialog";
 import { ScreenItemMainRow } from "./ScreenItemMainRow";
-import { ScreenItemDetailRow } from "./ScreenItemDetailRow";
-import { ScreenItemEventsRow } from "./ScreenItemEventsRow";
+import { ItemsDetailPanel } from "./ItemsDetailPanel";
+import { reconcileRowKeys } from "../../utils/itemRowKeys";
+import { useScreenLayoutIssues } from "../screen-layout/useScreenLayoutIssues";
+import { useScreenDesignIssues } from "../screen-layout/inspector/useScreenDesignIssues";
+import { fieldKeyTarget, type DetailTab, type DetailTarget } from "../screen-layout/inspector/inspectorModel";
+import type { ScreenRefs } from "../screen-layout/inspector/behaviorModel";
 import { PendingItemDeleteDialog, PendingRenameDialog, PendingResetDialog, type PendingItemDelete, type PendingRename, type PendingReset } from "./ScreenItemsConfirmDialogs";
 import { removeNode as removeLayoutNode, walkLayout as walkLayoutNodes } from "@harmony/shared";
 import { nodesOrphanedByDelete } from "./itemDeletePlan";
@@ -48,13 +52,10 @@ import { mcpBridge } from "../../mcp/mcpBridge";
 import { sendDraftUpdate } from "../../utils/draftUpdate";
 import type {
   ScreenItem,
-  ScreenItemEvent,
   Identifier,
-  ProcessFlowId,
 } from "../../types/v3";
 import type { ScreenItemsDocument } from "../../store/screenItemsStore";
 import type { Marker } from "../../types/v3";
-import { ConvCompletionInput } from "../common/ConvCompletionInput";
 import { generateAutoId, getFieldTypePrefix } from "../../utils/screenItemNaming";
 import "../../styles/screen-items.css";
 import "../../styles/editMode.css";
@@ -78,14 +79,14 @@ import { SnippetMenu } from "../common/SnippetMenu";
 import { HelpHint } from "../help/HelpHint";
 import { GridFillHandle } from "../common/GridFillHandle";
 import { useRowDragReorder } from "../../hooks/useRowDragReorder";
-import { moveItem, remapIndex, remapIndexSet } from "../../utils/rowReorder";
+import { moveItem } from "../../utils/rowReorder";
 import { renameItemInDocument } from "./renameItemInDocument";
 import { useLayoutComponents } from "../../store/layoutComponentStore";
 import { useJumpSelect } from "../../hooks/useJumpSelect";
-import { REFS_WAIT_NOTE_MS, refsCheckTimeoutMs, withTimeout } from "./refsCheckTimeout";
 import { selectScreenItemForJump } from "../../utils/issueJump";
+import { REFS_WAIT_NOTE_MS, refsCheckTimeoutMs, withTimeout } from "./refsCheckTimeout";
 
-type ScreenMeta = { id: string; name: string };
+type ScreenMeta = { id: string; name: string; path?: string };
 
 /** 打ち替えた項目の、いまの行 (参照を調べている間に行が動いていれば、ID で探し直す)。見つからなければ -1 */
 function rowOfItem(items: readonly ScreenItem[], id: string, idx: number): number {
@@ -104,18 +105,38 @@ export interface ScreenItemsViewProps {
   /** デザインで選んだ部品の項目 (切り替えても選びを保つ。仕様 2.1) */
   selectedItemId?: string | null;
   onSelectItem?: (id: string | null) => void;
+  /** 右の詳細で開いているタブ (表示を切り替えても保つ。画面の設計が持つ) */
+  detailTab?: DetailTab;
+  onDetailTabChange?: (t: DetailTab) => void;
+  /** 「デザインに置く」: デザインに移って、その項目を置く (仕様 2.4) */
+  onPlaceInDesign?: (itemId: string) => void;
+  /** 項目 ID を打つ欄へ移る頼み (デザインの右の詳細の頭の ID を押したとき。seq が変わるたび) */
+  editItemIdRequest?: { itemId: string; seq: number } | null;
+  /** デザインの Ctrl+K から頼まれた、表で見るの窓を使う操作 (seq が変わるたび。7 章 A-21〜A-23) */
+  itemsActionRequest?: { action: ItemsAction; seq: number } | null;
 }
 
+/** 表で見るの窓を使う操作 (デザインの Ctrl+K から頼む) */
+export type ItemsAction = "fromTable" | "paste" | "messages";
+
 /** 画面の設計の「表で見る」(今の項目定義の表と道具の帯) */
-export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, editMode, selectedItemId, onSelectItem }: ScreenItemsViewProps) {
+export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, editMode, selectedItemId, onSelectItem, detailTab: outerTab, onDetailTabChange, onPlaceInDesign, editItemIdRequest, itemsActionRequest }: ScreenItemsViewProps) {
   const navigate = useNavigate();
   const { wsPath, wsId } = useWorkspacePath();
   const [screens, setScreens] = useState<ScreenMeta[]>([]);
   // lintIssues は file / conventions から純粋に派生するため useMemo で derive
   // (React 19 `react-hooks/set-state-in-effect` 対応。宣言は、この部品の下のほうの useState)
-  const [expandedErrorRows, setExpandedErrorRows] = useState<Set<number>>(new Set());
-  const [expandedDetailRows, setExpandedDetailRows] = useState<Set<number>>(new Set());
-  const [expandedEventRows, setExpandedEventRows] = useState<Set<number>>(new Set());
+  // 右の詳細: 開いているタブ・「動き」で開いているイベント・欄へ移る頼み (デザインと同じ。仕様 2.4)
+  const [ownTab, setOwnTab] = useState<DetailTab>("look");
+  const detailTab = outerTab ?? ownTab;
+  const setDetailTab = onDetailTabChange ?? setOwnTab;
+  const [openEvent, setOpenEvent] = useState<number | null>(null);
+  const [detailFocus, setDetailFocus] = useState<{ field: string; seq: number } | null>(null);
+  const goTarget = useCallback((t: DetailTarget) => {
+    setDetailTab(t.tab);
+    if (t.eventIndex !== undefined) setOpenEvent(t.eventIndex);
+    if (t.field) setDetailFocus((f) => ({ field: t.field!, seq: (f?.seq ?? 0) + 1 }));
+  }, [setDetailTab]);
 
   const afterUpdate = useAfterUpdate();
 
@@ -138,11 +159,11 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
   );
 
   /**
-   * 項目 ID の欄で、人が打ち替えている途中の値 (行の番号 → 打つ前の ID と、打った ID)。欄から出たときに改名として扱う。
-   * 欄は行の番号に付いているので、行を動かす・元に戻すと、欄の中身だけが別の項目の ID に替わる。それを「打ち替えた」と
-   * 取り違えないよう、欄の文字の違いでなく、実際に打ったかで決める (取り違えると、動かした項目の ID が隣の ID に書き換わる)
+   * 項目 ID の欄で、人が打ち替えている途中の値 (行のキー → 打つ前の ID と、打った ID)。欄から出たときに改名として扱う。
+   * 行のキーは項目に結ぶ (`reconcileRowKeys`) ので、行を動かす・元に戻しても、打ちかけの ID は同じ項目の行に残る。
+   * 欄の文字の違いでなく、実際に打ったかで決める (元に戻すで欄の中身が替わっただけのときに、改名と取り違えない)
    */
-  const idEdits = useRef<Map<number, { original: string; typed: string }>>(new Map());
+  const idEdits = useRef<Map<string, { original: string; typed: string }>>(new Map());
 
   /** リネーム確認ダイアログの状態 */
   const [pendingRename, setPendingRename] = useState<PendingRename | null>(null);
@@ -150,8 +171,11 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
   /** ID リセット確認ダイアログの状態 */
   const [pendingReset, setPendingReset] = useState<PendingReset | null>(null);
 
-  /** 複数選択中の行インデックス */
-  const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
+  /**
+   * 選んでいる行。行の番号でなく行のキー (項目に結ぶ) で持つ: 行を動かす・元に戻す・やり直しでも、選びは同じ項目に残る (仕様 2.4・補足 (2))。
+   * 書く側 (setSelectedIndices) は今までどおり行の番号で渡す。番号は次の描画の並び (書き換えのあと) で読んで、キーに直す
+   */
+  const [selection, setSelection] = useState<{ keys: ReadonlySet<string> } | { idx: ReadonlySet<number> }>({ keys: new Set() });
 
   // 規約・拡張定義・ワークスペースの参照・汎用定義・処理フロー / テーブル / ビューをロード (#1611 で useScreenItemsReferenceData へ移動)
   const { conventions, extensions, workspace, genericDefinitionsByKind, processFlows, tables, views } = useScreenItemsReferenceData(wsPath);
@@ -163,7 +187,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     const doLoad = () => {
       loadProject().then((p) => {
         if (!mounted) return;
-        const metas = p.screens.map((s) => ({ id: s.id, name: s.name }));
+        const metas = p.screens.map((s) => ({ id: s.id, name: s.name, path: (s as { path?: string }).path }));
         setScreens(metas);
         setAllScreenIds(p.screens.map((s) => s.id));
         // screenId が存在しない場合は画面一覧へ遷移
@@ -193,10 +217,44 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
   } = host;
 
   const isReadonly = mode.kind !== "editing";
-  // 要確認の「直す」: 項目の行を選び、欄のある続きの行を開く (表示だけ。#1767)
-  useJumpSelect("item", screenId ? `/screen/items/${screenId}` : undefined, (l) => selectScreenItemForJump(l, file?.items, { select: setSelectedIndices, detail: setExpandedDetailRows, error: setExpandedErrorRows, events: setExpandedEventRows }));
+  // 要確認の「直す」: 項目の行を選び、右の詳細の欄のあるタブを開く (表示だけ。#1767・仕様 2.7.3)
+  useJumpSelect("item", screenId ? `/screen/items/${screenId}` : undefined, (l) => {
+    const at = selectScreenItemForJump(l, file?.items);
+    if (!at) return false;
+    setSelectedIndices(new Set([at.index]));
+    const t = fieldKeyTarget(at.field);
+    if (t) { setDetailTab(t.tab); if (t.eventIndex !== undefined) setOpenEvent(t.eventIndex); }
+    return true;
+  });
   const fileRef = useRef<ScreenItemsDocument | null>(null);
   useEffect(() => { fileRef.current = file ?? null; }, [file]);
+
+  // 行のキー (項目に結ぶ)。前の描画の並びと突き合わせて引き継ぐ
+  const rowKeySeq = useRef(0);
+  const rowKeyMemo = useRef<{ ids: string[]; keys: string[] }>({ ids: [], keys: [] });
+  const rowKeys = useMemo(() => {
+    const ids = (file?.items ?? []).map((it) => String(it.id ?? ""));
+    const prev = rowKeyMemo.current;
+    const keys = reconcileRowKeys(prev.ids, prev.keys, ids, () => `row${++rowKeySeq.current}`);
+    rowKeyMemo.current = { ids, keys };
+    return keys;
+  }, [file?.items]);
+  const rowKeysRef = useRef(rowKeys);
+  rowKeysRef.current = rowKeys;
+  // 番号で渡された選びを、今の並びのキーに直す (描画の中で 1 回。React の「前の描画の情報を持つ」形)
+  if ("idx" in selection && file) setSelection({ keys: new Set([...selection.idx].map((i) => rowKeys[i]).filter((k): k is string => !!k)) });
+  const selectedIndices = useMemo(() => {
+    if ("idx" in selection) return new Set(selection.idx);
+    const out = new Set<number>();
+    rowKeys.forEach((k, i) => { if (selection.keys.has(k)) out.add(i); });
+    return out;
+  }, [selection, rowKeys]);
+  const setSelectedIndices = useCallback((next: Set<number> | ((prev: Set<number>) => Set<number>)) => {
+    setSelection((cur) => {
+      const prevIdx = "idx" in cur ? new Set(cur.idx) : new Set(rowKeysRef.current.flatMap((k, i) => (cur.keys.has(k) ? [i] : [])));
+      return { idx: typeof next === "function" ? next(prevIdx) : next };
+    });
+  }, []);
   // 独自部品の定義 (項目の ID を変えたとき、独自部品の差し込み口の値も付け替えるため #1775)
   const { components: layoutDefs } = useLayoutComponents();
   const layoutDefsRef = useRef(layoutDefs);
@@ -297,16 +355,12 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     }, () => focusItemRow(Math.max(0, idx - 1)));
   }, [updateWithDraft, focusItemRow, confirmItemDelete, removeNodesOf]);
 
-  // 行を動かす (つまみのドラッグ / Alt+↑↓)。展開・選択の印と、打ち替えている途中の ID は、行といっしょに動かす
+  // 行を動かす (つまみのドラッグ / Alt+↑↓)
   const handleMoveItem = useCallback((from: number, to: number) => {
     const f = fileRef.current;
     if (!f || from === to || from < 0 || to < 0 || from >= f.items.length || to >= f.items.length) return;
+    // 選び・打ちかけの ID は行のキー (項目に結ぶ) で持つので、行といっしょに動く
     updateWithDraft((doc) => { doc.items = moveItem(doc.items, from, to); });
-    idEdits.current = new Map([...idEdits.current].map(([i, v]) => [remapIndex(i, from, to), v]));
-    setSelectedIndices((s) => remapIndexSet(s, from, to));
-    setExpandedErrorRows((s) => remapIndexSet(s, from, to));
-    setExpandedDetailRows((s) => remapIndexSet(s, from, to));
-    setExpandedEventRows((s) => remapIndexSet(s, from, to));
     focusItemRow(to);
   }, [updateWithDraft, focusItemRow]);
   const rowDrag = useRowDragReorder({ onMove: handleMoveItem, disabled: isReadonly });
@@ -351,6 +405,8 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
 
   // 表の中で Ctrl+C / Ctrl+V (入力欄・選択肢の中は、ふつうのコピー・貼り付けのまま)
   const onTableKeyDown = useCallback((e: React.KeyboardEvent<HTMLTableElement>) => {
+    // Esc: 右の詳細を閉じる (選びを外す。入力欄の中では、欄の Esc (補完を閉じるなど) を先にする。7 章 N-01)
+    if (e.key === "Escape" && !e.defaultPrevented && !(e.target as HTMLElement).closest("input, select, textarea")) { setSelectedIndices(new Set()); return; }
     gridKeys.onKeyDown(e);
     if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
     const t = e.target as HTMLElement;
@@ -361,7 +417,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     if (k === "c" && (window.getSelection()?.toString() ?? "") !== "") return;
     if (k === "c" && selectedIndices.size > 0) { e.preventDefault(); handleCopySelected(); }
     else if (k === "v" && clipboard.hasContent && !isReadonly) { e.preventDefault(); handlePasteClipboard(); }
-  }, [gridKeys, selectedIndices, handleCopySelected, handlePasteClipboard, clipboard.hasContent, isReadonly]);
+  }, [gridKeys, selectedIndices, handleCopySelected, handlePasteClipboard, clipboard.hasContent, isReadonly, setSelectedIndices]);
 
   const handlePasteItems = useCallback((items: ParsedItem[], updates: Array<{ id: string; patch: Partial<ScreenItem> }>) => {
     updateWithDraft((f) => {
@@ -379,13 +435,25 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     });
   }, [updateSilentWithDraft]);
 
+  /** 項目 ID の欄の下の知らせ (使えない ID・重なる ID。行のキーで持つ。打ち直すと消える。7 章 H-08) */
+  const [idNotices, setIdNotices] = useState<Readonly<Record<string, string>>>({});
+  const setIdNotice = useCallback((idx: number, msg: string | null) => {
+    const key = rowKeysRef.current[idx];
+    if (!key) return;
+    setIdNotices((cur) => {
+      if (!msg) { if (!(key in cur)) return cur; const next = { ...cur }; delete next[key]; return next; }
+      return { ...cur, [key]: msg };
+    });
+  }, []);
   /** 項目 ID の欄に打った (打つ前の ID を覚える。改名は、欄から出たときに handleIdBlur がする) */
   const handleTypeId = useCallback((idx: number, value: string) => {
     const now = String(fileRef.current?.items[idx]?.id ?? "");
-    const before = idEdits.current.get(idx);
-    idEdits.current.set(idx, { original: before && before.typed === now ? before.original : now, typed: value });
+    const key = rowKeysRef.current[idx];
+    const before = key ? idEdits.current.get(key) : undefined;
+    if (key) idEdits.current.set(key, { original: before && before.typed === now ? before.original : now, typed: value });
+    setIdNotice(idx, null);
     handleUpdateItem(idx, { id: value as Identifier });
-  }, [handleUpdateItem]);
+  }, [handleUpdateItem, setIdNotice]);
 
   // 区画 (画面の配置での入れ物) ごとの絞り込みと、配置の順への並べ替え (続編 第 8 弾 #155)
   const [sectionFilter, setSectionFilter] = useState("");
@@ -481,30 +549,6 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
       }
       return next;
     });
-    setExpandedErrorRows((prev) => {
-      const next = new Set<number>();
-      for (const i of prev) {
-        if (i < idx) next.add(i);
-        else if (i > idx) next.add(i - 1);
-      }
-      return next;
-    });
-    setExpandedDetailRows((prev) => {
-      const next = new Set<number>();
-      for (const i of prev) {
-        if (i < idx) next.add(i);
-        else if (i > idx) next.add(i - 1);
-      }
-      return next;
-    });
-    setExpandedEventRows((prev) => {
-      const next = new Set<number>();
-      for (const i of prev) {
-        if (i < idx) next.add(i);
-        else if (i > idx) next.add(i - 1);
-      }
-      return next;
-    });
   }, [updateWithDraft, removeNodesOf]);
   const handleRemoveItem = useCallback((idx: number) => confirmItemDelete(idx, (removeNodes) => removeItemNow(idx, removeNodes)), [confirmItemDelete, removeItemNow]);
 
@@ -530,8 +574,10 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
   const handleResetItems = useCallback(async (indices: number[]) => {
     if (!file || !screenId) return;
     if (isDirty) {
-      alert("未保存の変更があります。先に保存してからIDをリセットしてください。");
-      return;
+      // 保存していない変更があるときは、保存してから戻す (7 章 H-07。前は断るだけだった)。保存できなければ戻さない
+      if (!window.confirm("保存していない変更があります。保存してから、ID を自動の ID に戻しますか?")) return;
+      await host.save();
+      if (host.hasUnsavedChanges()) { showToast("保存できなかったので、ID は戻していません", "error"); return; }
     }
     const resets = buildResets(indices);
     if (resets.length === 0) return;
@@ -588,7 +634,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     } else {
       setPendingReset({ resets: toRename, affectedGroups, totalRefs });
     }
-  }, [file, screenId, isDirty, buildResets, updateSilentWithDraft, commit, applyLocalRename]);
+  }, [file, screenId, isDirty, buildResets, updateSilentWithDraft, commit, applyLocalRename, host]);
 
   /** リセット確認: renameScreenItem を順次実行 */
   const handleConfirmReset = useCallback(async () => {
@@ -635,8 +681,9 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
   /** ID フィールドの blur 時: 変更あり + 参照あり → 確認ダイアログを表示 */
   const handleIdBlurInner = useCallback(async (idx: number, e: React.FocusEvent<HTMLInputElement>) => {
     const newId = e.target.value;
-    const edit = idEdits.current.get(idx);
-    idEdits.current.delete(idx);
+    const key = rowKeysRef.current[idx];
+    const edit = key ? idEdits.current.get(key) : undefined;
+    if (key) idEdits.current.delete(key);
     // 打っていない (行を動かした・元に戻したなどで、欄の中身が替わっただけ) なら、改名ではない
     const originalId = edit && edit.typed === newId ? edit.original : newId;
 
@@ -654,7 +701,8 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
 
     // 無効な JS 識別子はバックエンドに送る前に弾く
     if (!JS_IDENTIFIER_RE.test(newId)) {
-      alert(`"${newId}" は有効な ID ではありません。英字・_ ・$ で始まり、英数字・_ ・$ のみ使用できます。`);
+      // 窓でなく、欄の下に知らせる (7 章 H-08)
+      setIdNotice(idx, `「${newId}」は ID に使えません。英字・_・$ で始まり、英数字・_・$ だけを使います (元の ID に戻しました)`);
       updateSilentWithDraft((f) => { f.items[idx].id = originalId as Identifier; });
       commit();
       return;
@@ -662,7 +710,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
 
     // 同画面内の他の項目との重複チェック
     if (file?.items.some((item, i) => i !== idx && item.id === newId)) {
-      alert(`ID "${newId}" は既に同じ画面内で使用されています。`);
+      setIdNotice(idx, `ID「${newId}」は、この画面のほかの項目が使っています (元の ID に戻しました)`);
       updateSilentWithDraft((f) => { f.items[idx].id = originalId as Identifier; });
       commit();
       return;
@@ -799,69 +847,6 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     }
   }, [allSelected, itemCount]);
 
-  const handleUpdateErrorMessage = useCallback((idx: number, key: string, val: string) => {
-    updateSilentWithDraft((f) => {
-      const em = { ...(f.items[idx].errorMessages ?? {}) };
-      if (val) em[key] = val;
-      else delete em[key];
-      f.items[idx].errorMessages = Object.keys(em).length > 0 ? em : undefined;
-    });
-  }, [updateSilentWithDraft]);
-
-  const handleToggleErrorRow = useCallback((idx: number) => {
-    setExpandedErrorRows((prev) => {
-      const next = new Set(prev);
-      if (next.has(idx)) next.delete(idx);
-      else next.add(idx);
-      return next;
-    });
-  }, []);
-
-  const handleToggleDetailRow = useCallback((idx: number) => {
-    setExpandedDetailRows((prev) => {
-      const next = new Set(prev);
-      if (next.has(idx)) next.delete(idx);
-      else next.add(idx);
-      return next;
-    });
-  }, []);
-
-  const handleToggleEventRow = useCallback((idx: number) => {
-    setExpandedEventRows((prev) => {
-      const next = new Set(prev);
-      if (next.has(idx)) next.delete(idx);
-      else next.add(idx);
-      return next;
-    });
-  }, []);
-
-  const handleAddEvent = useCallback((idx: number) => {
-    updateWithDraft((f) => {
-      const item = f.items[idx];
-      if (!item.events) item.events = [];
-      item.events.push({ id: "", handlerFlowId: "" as ProcessFlowId });
-    });
-    commit();
-  }, [updateWithDraft, commit]);
-
-  const handleRemoveEvent = useCallback((idx: number, eventIdx: number) => {
-    updateWithDraft((f) => {
-      const item = f.items[idx];
-      if (!item.events) return;
-      item.events.splice(eventIdx, 1);
-      if (item.events.length === 0) delete item.events;
-    });
-    commit();
-  }, [updateWithDraft, commit]);
-
-  const handleUpdateEvent = useCallback((idx: number, eventIdx: number, patch: Partial<ScreenItemEvent>) => {
-    updateSilentWithDraft((f) => {
-      const item = f.items[idx];
-      if (!item.events) return;
-      item.events[eventIdx] = { ...item.events[eventIdx], ...patch };
-    });
-  }, [updateSilentWithDraft]);
-
   // デザインで選んでいた部品の項目の行を、開いたときに選ぶ (仕様 2.1)。そのあとは、選んだ行の項目を 1 つの編集に知らせる
   // (デザインへ移ったときに、その項目を置いた部品を選ぶため)。行の番号でなく項目の ID で結ぶ (行を動かしても取り違えない)
   const restoreItemRef = useRef<string | null | undefined>(selectedItemId);
@@ -889,12 +874,58 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
   if (prevScreenIdForReset !== screenId) {
     setPrevScreenIdForReset(screenId);
     setSelectedIndices(new Set());
-    setExpandedErrorRows(new Set());
-    setExpandedDetailRows(new Set());
-    setExpandedEventRows(new Set());
   }
 
   const selectedScreenName = screens.find((s) => s.id === screenId)?.name;
+
+  // ── 右の詳細 (デザインと同じ部品。仕様 2.4) ──
+  const selectedItems = useMemo(() => [...selectedIndices].sort((a, b) => a - b).map((i) => file?.items[i]).filter((it): it is ScreenItem => !!it), [selectedIndices, file?.items]);
+  const detailItem = selectedItems.length === 1 ? selectedItems[0] : null;
+  const layoutIssues = useScreenLayoutIssues(file, file?.items ?? [], layoutDefs, screens, screenId);
+  const designCheck = useScreenDesignIssues(screenId, file, isActive && !!file);
+  const detailRefs = useMemo<ScreenRefs>(() => ({ workspace, conventions, genericDefinitionsByKind, screens }), [workspace, conventions, genericDefinitionsByKind, screens]);
+  /** 画面に置いているか (行の番号の横の札。仕様 2.4) */
+  const placedItemIds = useMemo(() => {
+    const ids = new Set<string>();
+    walkLayoutNodes(file?.layout?.nodes ?? [], (n) => { if (n.itemRef) ids.add(n.itemRef); });
+    return ids;
+  }, [file?.layout]);
+  const placementOf = (item: ScreenItem): "placed" | "unplaced" | "nonVisual" | "noLayout" =>
+    !file?.layout ? "noLayout" : placedItemIds.has(String(item.id)) ? "placed" : (item as { nonVisual?: boolean }).nonVisual ? "nonVisual" : "unplaced";
+  /** 行を選ぶ (行の番号・入力欄でない所を押す・行の中の欄に入る)。複数を選んでいる中の行なら、選びはそのまま */
+  const handleSelectRow = useCallback((idx: number) => {
+    setSelectedIndices((prev) => (prev.size > 1 && prev.has(idx) ? prev : prev.size === 1 && prev.has(idx) ? prev : new Set([idx])));
+  }, [setSelectedIndices]);
+  const selectItemById = useCallback((id: string | null) => {
+    const at = id ? (fileRef.current?.items.findIndex((it) => it.id === id) ?? -1) : -1;
+    setSelectedIndices(at >= 0 ? new Set([at]) : new Set());
+  }, [setSelectedIndices]);
+  /** 項目 ID を打つ欄へ移る (右の詳細の頭の ID・デザインからの頼み。表の ID の列と同じ欄。仕様 2.6) */
+  const focusItemIdInput = useCallback((id: string) => {
+    const at = fileRef.current?.items.findIndex((it) => it.id === id) ?? -1;
+    if (at < 0) return;
+    setSelectedIndices(new Set([at]));
+    setTimeout(() => {
+      const input = document.querySelector<HTMLInputElement>(`.screen-items-table tbody tr[data-grid-row="${at}"] input[data-testid="item-id-input"]`);
+      input?.scrollIntoView?.({ block: "nearest" });
+      input?.focus();
+      input?.select();
+    }, 0);
+  }, [setSelectedIndices]);
+  const lastActionRequest = useRef<number | null>(null);
+  useEffect(() => {
+    if (!itemsActionRequest || !file || isReadonly || lastActionRequest.current === itemsActionRequest.seq) return;
+    lastActionRequest.current = itemsActionRequest.seq;
+    if (itemsActionRequest.action === "fromTable") setShowItemsFromTable(true);
+    else if (itemsActionRequest.action === "paste") setShowPasteItems(true);
+    else handleDraftMessages(file.items.map((_, k) => k));
+  }, [itemsActionRequest, file, isReadonly, handleDraftMessages]);
+  const lastIdRequest = useRef<number | null>(null);
+  useEffect(() => {
+    if (!editItemIdRequest || !file || lastIdRequest.current === editItemIdRequest.seq) return;
+    lastIdRequest.current = editItemIdRequest.seq;
+    focusItemIdInput(editItemIdRequest.itemId);
+  }, [editItemIdRequest, file, focusItemIdInput]);
 
   return (
     <div
@@ -968,22 +999,24 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
               </ul>
             </div>
           )}
+          <div className="screen-items-body">
           <div className="screen-items-table-wrap" data-region="項目の表">
             <GridFillHandle />
             <table className="screen-items-table" onKeyDown={onTableKeyDown}>
               <colgroup>
+                {/* 右の詳細と並べても 1366px で操作の列まで見える幅 (#1768 仕様 2.4) */}
                 <col style={{ width: 24 }} />
-                <col style={{ width: 40 }} />
-                <col style={{ width: "12em" }} />
-                <col style={{ width: "12em" }} />
+                <col style={{ width: 44 }} />
+                <col style={{ width: "9.5em" }} />
                 <col style={{ width: "9em" }} />
+                <col style={{ width: "6em" }} />
+                <col style={{ width: "5.5em" }} />
+                <col style={{ width: "3.5em" }} />
                 <col style={{ width: "5em" }} />
-                <col style={{ width: "4em" }} />
                 <col style={{ width: "5em" }} />
-                <col style={{ width: "5em" }} />
-                <col style={{ width: "12em" }} />
+                <col style={{ width: "8.5em" }} />
                 <col />
-                <col style={{ width: 164 }} />
+                <col style={{ width: 112 }} />
               </colgroup>
               <thead>
                 <tr>
@@ -999,14 +1032,14 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
                   </th>
                   <th>#</th>
                   <th>ID<HelpHint topic="screenItem.id" /></th>
-                  <th>ラベル<HelpHint topic="screenItem.label" /></th>
+                  <th>項目名<HelpHint topic="screenItem.label" /></th>
                   <th>型<HelpHint topic="screenItem.type" /></th>
-                  <th>方向<HelpHint topic="screenItem.direction" /></th>
+                  <th>入出力<HelpHint topic="screenItem.direction" /></th>
                   <th className="text-center">必須<HelpHint topic="screenItem.required" /></th>
-                  <th>最小長</th>
-                  <th>最大長</th>
-                  <th>入力の形式 (正規表現)<HelpHint topic="screenItem.pattern" /></th>
-                  <th>説明</th>
+                  <th>最小桁</th>
+                  <th>最大桁</th>
+                  <th>入力書式<HelpHint topic="screenItem.pattern" /></th>
+                  <th>説明 (設計書用)</th>
                   <th className="text-center">操作</th>
                 </tr>
               </thead>
@@ -1020,8 +1053,8 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
                   </tr>
                 )}
                 {file.items.map((item, i) => (
-                  <React.Fragment key={i}>
                   <ScreenItemMainRow
+                    key={rowKeys[i] ?? i}
                     item={item}
                     i={i}
                     isReadonly={isReadonly}
@@ -1035,70 +1068,16 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
                     handleTypeId={handleTypeId}
                     extensions={extensions}
                     conventions={conventions}
-                    expandedDetailRows={expandedDetailRows}
-                    expandedErrorRows={expandedErrorRows}
-                    expandedEventRows={expandedEventRows}
+                    placement={placementOf(item)}
+                    idNotice={idNotices[rowKeys[i] ?? ""]}
                     handleToggleRow={handleToggleRow}
-                    handleToggleDetailRow={handleToggleDetailRow}
-                    handleToggleErrorRow={handleToggleErrorRow}
-                    handleToggleEventRow={handleToggleEventRow}
+                    handleSelectRow={handleSelectRow}
                     handleUpdateItem={handleUpdateItem}
                     handleIdBlur={handleIdBlur}
                     handleLabelBlur={handleLabelBlur}
                     handleResetItems={handleResetItems}
                     handleRemoveItem={handleRemoveItem}
                   />
-                  {expandedDetailRows.has(i) && (
-                    <ScreenItemDetailRow
-                      item={item}
-                      i={i}
-                      isReadonly={isReadonly}
-                      commit={commit}
-                      tables={tables}
-                      views={views}
-                      handleUpdateItem={handleUpdateItem}
-                    />
-                  )}
-                  {expandedErrorRows.has(i) && (
-                    <tr className="screen-items-error-row">
-                      <td colSpan={11}>
-                        <div className="screen-items-error-fields">
-                          {(["required", "minLength", "maxLength", "invalidFormat", "outOfRange"] as const).map((key) => (
-                            <label key={key} className="screen-items-error-field">
-                              <span className="screen-items-error-label">{key}</span>
-                              <ConvCompletionInput
-                                value={item.errorMessages?.[key] ?? ""}
-                                onValueChange={(v) => handleUpdateErrorMessage(i, key, v)}
-                                onCommit={commit}
-                                conventions={conventions}
-                                className="form-control form-control-sm"
-                                placeholder={`例: @conv.msg.${key}`}
-                                disabled={isReadonly}
-                              />
-                            </label>
-                          ))}
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                  {expandedEventRows.has(i) && (
-                    <ScreenItemEventsRow
-                      item={item}
-                      i={i}
-                      file={file}
-                      screenId={screenId}
-                      isReadonly={isReadonly}
-                      commit={commit}
-                      workspace={workspace}
-                      conventions={conventions}
-                      genericDefinitionsByKind={genericDefinitionsByKind}
-                      hiddenBySection={hiddenBySection}
-                      handleUpdateEvent={handleUpdateEvent}
-                      handleRemoveEvent={handleRemoveEvent}
-                      handleAddEvent={handleAddEvent}
-                    />
-                  )}
-                  </React.Fragment>
                 ))}
               </tbody>
             </table>
@@ -1201,6 +1180,39 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
             <datalist id="screen-items-process-flow-list">
               {processFlows.map((ag) => <option key={ag.id} value={ag.id}>{ag.name}</option>)}
             </datalist>
+          </div>
+          <ItemsDetailPanel
+            doc={file}
+            editable={!isReadonly}
+            item={detailItem}
+            selectedItems={selectedItems}
+            screenId={screenId}
+            screens={screens}
+            components={layoutDefs}
+            issues={layoutIssues}
+            designIssues={designCheck.issues}
+            designLoading={designCheck.loading}
+            convIssues={lintIssues}
+            refs={detailRefs}
+            tables={tables}
+            views={views}
+            tab={detailTab}
+            onTabChange={setDetailTab}
+            openEvent={openEvent}
+            onOpenEventChange={setOpenEvent}
+            focus={detailFocus}
+            onFix={goTarget}
+            apply={(fn, c) => (c ? updateWithDraft(fn) : updateSilentWithDraft(fn))}
+            onCommit={commit}
+            onSelectItem={selectItemById}
+            onDeleteItem={(id) => { const at = file.items.findIndex((it) => it.id === id); if (at >= 0) handleRemoveItem(at); }}
+            onEditItemId={focusItemIdInput}
+            onResetItemId={(id) => { const at = file.items.findIndex((it) => it.id === id); if (at >= 0) void handleResetItems([at]); }}
+            onItemLabelDone={(id) => { const at = file.items.findIndex((it) => it.id === id); if (at >= 0) handleLabelBlur(at); }}
+            onPlaceInDesign={onPlaceInDesign}
+            placeDisabledReason={file.layout ? undefined : "まだデザインがありません。デザインで画面を作ってから置けます"}
+            onBulkEdit={() => setShowBulk(true)}
+          />
           </div>
           </>
         )}

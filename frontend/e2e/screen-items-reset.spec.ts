@@ -22,10 +22,10 @@ import path from "node:path";
 import { buildProject } from "./__fixtures__/builders";
 import type { HarmonyEntities, Timestamp } from "../src/types/v3";
 
-// 行の操作 (詳細・エラーメッセージ・イベントの欄・ID のリセット) は、行の「…」の中 (#1763 でセレクタを追従)
-async function rowMenu(page: Page, row: Locator, key: "detail" | "messages" | "events" | "reset-id") {
-  await row.getByTestId("item-row-more").click();
-  await page.getByTestId(`list-context-menu-item-${key}`).click();
+// 行の操作は「自動の ID に戻す」と「削除」の 2 つ (#1768 の 4 段目でセレクタを追従。行を開く「…」はやめた)
+async function rowMenu(_page: Page, row: Locator, key: "reset-id") {
+  void key;
+  await row.getByTestId("item-row-reset-id").click();
 }
 
 
@@ -95,9 +95,9 @@ test.describe("画面項目 ID リセット (#334)", { tag: ["@regression"] }, (
 
   test("空 ID の行に「IDをリセット」ボタンが存在する", async ({ page }) => {
     await setup(page, [{ id: "", label: "名前", type: "string" }]);
-    await page.locator(".screen-items-table tbody tr").first().getByTestId("item-row-more").click();
-    await expect(page.getByTestId("list-context-menu-item-reset-id")).toBeVisible();
-    await expect(page.getByTestId("list-context-menu-item-reset-id")).toContainText("ID をリセット");
+    const reset = page.locator(".screen-items-table tbody tr").first().getByTestId("item-row-reset-id");
+    await expect(reset).toBeVisible();
+    await expect(reset).toContainText("自動の ID");
   });
 
   test("空 ID の行をリセットすると textInput1 が入力される", async ({ page }) => {
@@ -171,14 +171,16 @@ test.describe("画面項目 ID リセット (#334)", { tag: ["@regression"] }, (
   test("未保存変更がある状態でリセットするとアラートが出る", async ({ page }) => {
     await setup(page, [{ id: "userName", label: "ユーザー名", type: "string" }]);
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
+    // #1768 の 4 段目: 断るだけでなく「保存してから戻すか」を聞く (7 章 H-07。期待の文言の追従)。やめると、保存も ID の変更もしない
     let alertFired = false;
     page.on("dialog", async (dialog) => {
-      if (dialog.message().includes("先に保存")) {
+      if (dialog.message().includes("保存してから")) {
         alertFired = true;
-        await dialog.accept();
+        await dialog.dismiss();
       }
     });
     await rowMenu(page, page.locator(".screen-items-table tbody tr").first(), "reset-id");
     await expect.poll(() => alertFired, { timeout: 3000 }).toBe(true);
+    await expect(page.locator('.screen-items-table input[placeholder="例: email"]').first()).toHaveValue("userName");
   });
 });

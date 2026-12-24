@@ -27,7 +27,7 @@ let ws: OpenedWorkspace;
 
 const START = (p: Page) => p.getByTestId("edit-mode-start");
 const SAVE = (p: Page) => p.getByTestId("edit-mode-save");
-const label = (p: Page, row: number) => p.locator(`input[aria-label="行${row}のラベル"]`);
+const label = (p: Page, row: number) => p.locator(`input[aria-label="行${row}の項目名"]`);
 const idField = (p: Page, row: number) => p.locator(`input[aria-label="行${row}の項目 ID"]`);
 const screenFile = () => path.join(ws.workspacePath, "harmony", "screens", `${SCREEN}.json`);
 const readScreen = async () => JSON.parse(await fs.readFile(screenFile(), "utf-8")) as { items: Array<{ id: string; label: string }>; layout: { nodes: unknown[] }; refreshIntervalSeconds?: number };
@@ -231,8 +231,8 @@ test.describe("画面の設計を 1 つの編集にまとめる (#1768)", { tag:
       // 参照の無い項目 (照会日時)。ID は数字を足していく
       { name: "項目 ID", view: "items", field: () => idField(page, 3), type: (n) => atEnd(idField(page, 3), String(n)) },
       { name: "項目名", view: "items", field: () => label(page, 1), type: (n) => atEnd(label(page, 1), String(n)) },
-      { name: "数値 (最大長)", view: "items", field: () => page.locator('input[aria-label="行2の最大長"]'), type: async (n) => { const f = page.locator('input[aria-label="行2の最大長"]'); await f.click(); await f.fill(String(10 + n)); await expect(f).toBeFocused(); return String(10 + n); } },
-      { name: "選択 (方向)", view: "items", field: () => page.locator('select[aria-label="行4の方向"]'), type: async () => { const f = page.locator('select[aria-label="行4の方向"]'); await f.focus(); await f.press("ArrowDown"); await expect(f).toBeFocused(); return f.inputValue(); } },
+      { name: "数値 (最大長)", view: "items", field: () => page.locator('input[aria-label="行2の最大桁"]'), type: async (n) => { const f = page.locator('input[aria-label="行2の最大桁"]'); await f.click(); await f.fill(String(10 + n)); await expect(f).toBeFocused(); return String(10 + n); } },
+      { name: "選択 (方向)", view: "items", field: () => page.locator('select[aria-label="行4の入出力"]'), type: async () => { const f = page.locator('select[aria-label="行4の入出力"]'); await f.focus(); await f.press("ArrowDown"); await expect(f).toBeFocused(); return f.inputValue(); } },
       { name: "右の詳細 (読み直しの間隔)", view: "design", field: () => page.getByTestId("screen-refresh-interval"), type: async (n) => { const f = page.getByTestId("screen-refresh-interval"); await f.click(); await f.fill(String(20 + n)); await expect(f).toBeFocused(); return String(20 + n); } },
     ];
     const goView = async (v: "items" | "design") => {

@@ -116,7 +116,7 @@ async function startEditing(container: HTMLElement) {
 }
 
 const idInput = (container: HTMLElement, row: number) => container.querySelector<HTMLInputElement>(`input[aria-label="行${row + 1}の項目 ID"]`)!;
-const labelInput = (container: HTMLElement, row: number) => container.querySelector<HTMLInputElement>(`input[aria-label="行${row + 1}のラベル"]`)!;
+const labelInput = (container: HTMLElement, row: number) => container.querySelector<HTMLInputElement>(`input[aria-label="行${row + 1}の項目名"]`)!;
 
 async function changeId(container: HTMLElement, row: number, value: string) {
   const el = idInput(container, row);

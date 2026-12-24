@@ -10,8 +10,6 @@
  */
 import { screenItemFieldTarget, TABLE_COLUMN_FIELDS, type IssueJump } from "@harmony/shared";
 
-/** 表で見る (前の項目定義の表) で、表示・入力と表示の項目だけに出る欄 (詳細の行の「Binding 設定」。入力の項目には無い) */
-const SCREEN_ITEMS_VIEW_OUTPUT_FIELDS: ReadonlySet<string> = new Set(["binding", "displayFormat"]);
 import type { DeepLink, DeepLinkKind } from "./deepLink";
 
 // ── 「直す」の飛び先 → リンク ─────────────────────────────────────
@@ -102,13 +100,6 @@ function cellByHeader(row: Element, candidates: readonly string[]): HTMLElement 
   return idx >= 0 ? (row.cells[idx] ?? null) : null;
 }
 
-/** 次の本体の行までの、続きの行 (展開した詳細・入力の誤りの文・イベント) */
-function followingRows(row: Element): Element[] {
-  const out: Element[] = [];
-  for (let n = row.nextElementSibling; n && !n.hasAttribute("data-grid-row"); n = n.nextElementSibling) out.push(n);
-  return out;
-}
-
 /** 見出しの文字が、名前か原本の欄の名前 (`<KeyName>`) に当たる label */
 function labelIn(scope: Element | null | undefined, labelSel: string, names: readonly string[]): HTMLElement | null {
   if (!scope) return null;
@@ -120,60 +111,19 @@ function labelIn(scope: Element | null | undefined, labelSel: string, names: rea
   return null;
 }
 
-/** 今の項目定義の画面の、本体の行の欄 (見出しの名前。画面の設計の名前 (2.5) にそろえたあとの名前も候補に入れる) */
+/** 表で見るの行の欄 (見出しの名前。仕様 2.5 の名前と、前の名前) */
 const ITEMS_MAIN_COLUMNS: Readonly<Record<string, readonly string[]>> = {
-  itemId: ["ID"], label: ["ラベル", "項目名"], type: ["型"], direction: ["方向", "入出力"], required: ["必須"],
-  minLength: ["最小長", "最小桁"], maxLength: ["最大長", "最大桁"], pattern: ["入力の形式", "入力書式"], description: ["説明"],
+  itemId: ["ID"], label: ["項目名", "ラベル"], type: ["型"], direction: ["入出力", "方向"], required: ["必須"],
+  minLength: ["最小桁", "最小長"], maxLength: ["最大桁", "最大長"], pattern: ["入力書式", "入力の形式"], description: ["説明 (設計書用)", "説明"],
 };
-/** 展開した詳細の行の欄 (見出しは原本の欄の名前) */
-const ITEMS_DETAIL_FIELDS = new Set(["readonly", "disabled", "placeholder", "helperText", "visibleWhen", "enabledWhen", "min", "max", "step"]);
-/** 展開した詳細の行の「Binding 設定」(表示・入力と表示の項目だけ) の欄 → 探す所 */
-const ITEMS_OUTPUT_FIELDS: Readonly<Record<string, string>> = { binding: ".screen-items-output-section", displayFormat: "表示フォーマット" };
-/** 入力の誤りのときの文のキー → 今の画面の見出し */
-const ITEMS_ERROR_KEYS: Readonly<Record<string, string>> = { pattern: "invalidFormat", range: "outOfRange" };
-const EVENT_FIELDS = new Set(["handlerFlowId", "handlerActionId", "argumentMapping", "effects"]);
 
-/** 項目定義の画面で、その欄を出すために開く続きの行 */
-export function screenItemsJumpRow(field: string | undefined): "detail" | "error" | "events" | null {
-  const t = screenItemFieldTarget(field);
-  if (!t.field) return null;
-  if (ITEMS_DETAIL_FIELDS.has(t.field) || ITEMS_OUTPUT_FIELDS[t.field]) return "detail";
-  if (t.field === "errorMessages") return "error";
-  if (t.field === "events" || t.field === "eventKind" || t.field === "eventLabel" || EVENT_FIELDS.has(t.field)) return "events";
-  return null;
-}
-
-function locateScreenItemField(row: Element, field: string): HTMLElement | null {
+/** 表で見るの行の欄。行に無い欄 (詳細・入力の誤りの文・イベントなど) は、右の詳細の欄 (行を選ぶと開く。仕様 2.4) */
+function locateScreenItemField(root: ParentNode, row: Element, field: string): HTMLElement | null {
   const t = screenItemFieldTarget(field);
   if (!t.field) return null;
   const main = ITEMS_MAIN_COLUMNS[t.field];
   if (main) return cellByHeader(row, main);
-  const rest = followingRows(row);
-  const where = screenItemsJumpRow(field);
-  if (where === "detail") {
-    const detail = rest.find((r) => r.querySelector(".screen-items-detail-label"));
-    if (t.field === "binding") return detail?.querySelector<HTMLElement>(ITEMS_OUTPUT_FIELDS.binding) ?? null;
-    if (t.field === "displayFormat") return labelIn(detail?.querySelector(ITEMS_OUTPUT_FIELDS.binding), ".screen-items-detail-label", [ITEMS_OUTPUT_FIELDS.displayFormat]);
-    return labelIn(detail, ".screen-items-detail-label", [t.field]);
-  }
-  if (where === "error") {
-    const er = rest.find((r) => r.classList.contains("screen-items-error-row"));
-    if (!er) return null;
-    const key = t.errorMessage ? (ITEMS_ERROR_KEYS[t.errorMessage] ?? t.errorMessage) : undefined;
-    return (key ? labelIn(er, ".screen-items-error-label", [key]) : null) ?? (er.querySelector("td") as HTMLElement | null);
-  }
-  if (where === "events") {
-    const ev = rest.find((r) => r.classList.contains("screen-items-event-row"));
-    if (!ev) return null;
-    const cards = Array.from(ev.querySelectorAll<HTMLElement>(".screen-items-event-card"));
-    const card = t.event?.index !== undefined ? cards[t.event.index]
-      : t.event?.kind ? cards.find((c) => (c.querySelector<HTMLInputElement>("input")?.value ?? "") === t.event!.kind)
-        : undefined;
-    const scope = card ?? (cards.length === 1 ? cards[0] : undefined);
-    const name = t.eventField === "id" ? "id" : t.eventField ?? t.field;
-    return (scope ? labelIn(scope, ".screen-items-event-label", [name]) : null) ?? scope ?? (ev.querySelector("td") as HTMLElement | null);
-  }
-  return null;
+  return locateDetailField(root, field);
 }
 
 /** テーブルの列の表で編集の見出し (短い名前) */
@@ -246,7 +196,7 @@ export function locateJumpField(root: ParentNode, el: Element, link: DeepLink): 
   const field = link.field;
   if (!field) return null;
   switch (link.kind) {
-    case "item": return el.closest("tr") ? locateScreenItemField(el.closest("tr")!, field) : locateDetailField(root, field);
+    case "item": return el.closest("tr") ? locateScreenItemField(root, el.closest("tr")!, field) : locateDetailField(root, field);
     case "node": return locateDetailField(root, field);
     case "column": return locateColumnField(root, el, field);
     case "constraint": return el.querySelector<HTMLElement>(".constraint-row-summary");
@@ -310,21 +260,11 @@ export function markJumpField(el: HTMLElement): void {
 
 // ── 編集画面ごとの選び方 (各画面からは 1 行で呼ぶ) ───────────────────────
 
-type SetIndexSet = (fn: (s: Set<number>) => Set<number>) => void;
-
-/** 項目定義の画面: その項目の行を選び、欄のある続きの行 (詳細・入力の誤りの文・イベント) を開く */
-export function selectScreenItemForJump(
-  link: DeepLink, items: ReadonlyArray<{ id?: string; direction?: string }> | undefined,
-  set: { select: (s: Set<number>) => void; detail: SetIndexSet; error: SetIndexSet; events: SetIndexSet },
-): boolean {
-  const i = items?.findIndex((it) => it.id === link.id) ?? -1;
-  if (i < 0) return false;
-  set.select(new Set([i]));
-  const row = screenItemsJumpRow(link.field);
-  // 結びの欄 (Binding 設定) は表示・入力と表示の項目にだけある。入力の項目 (既定も入力) では、詳細の行を開かない (直接の URL で開いたときも)
-  const outputOnly = SCREEN_ITEMS_VIEW_OUTPUT_FIELDS.has(screenItemFieldTarget(link.field).field ?? "");
-  if (row && !(outputOnly && (items![i].direction ?? "in") === "in")) set[row]((s) => (s.has(i) ? s : new Set(s).add(i)));
-  return true;
+/** 表で見る: その項目の行 (番号) と、右の詳細で開く欄のキー。無い項目は null (まだ選べない) */
+export function selectScreenItemForJump(link: DeepLink, items: ReadonlyArray<{ id?: string }> | undefined): { index: number; field?: string } | null {
+  const index = items?.findIndex((it) => it.id === link.id) ?? -1;
+  if (index < 0) return null;
+  return { index, ...(link.field ? { field: link.field } : {}) };
 }
 
 /** 工程 (入れ子の中も) を持つか */

@@ -751,3 +751,12 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
   padding: 10px; background: var(--hm-surface); border: 1px solid var(--hm-border-strong); border-radius: 8px; box-shadow: 0 6px 18px color-mix(in srgb, var(--hm-fg) 18%, transparent);
 }
 .sld-view-menu-panel .sld-toggle { justify-content: flex-start; }
+
+/* 表で見るで開いた、画面に置いていない項目 (#1768 仕様 2.4) */
+.sld-unplaced-note { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px dashed var(--hm-warning); border-radius: 6px; background: var(--warning-bg); }
+.sld-unplaced-badge { align-self: flex-start; font-weight: 600; color: var(--hm-fg-2); }
+/* 右の詳細の頭の項目 ID (押すと、表で見るの ID の欄で打てる。仕様 2.6) */
+.sld-node-id-edit { border: 1px solid transparent; background: transparent; padding: 0 4px; border-radius: 4px; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; color: var(--hm-fg-muted); }
+.sld-node-id-edit:hover:not(:disabled), .sld-node-id-edit:focus-visible { border-color: var(--hm-border-strong); color: var(--hm-fg-2); }
+.sld-node-id-edit:disabled { cursor: default; }
+.sld-btn-inline { display: inline-block; margin-left: 6px; padding: 1px 8px; }

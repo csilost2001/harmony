@@ -13,6 +13,8 @@ interface ConvCompletionInputProps {
   style?: React.CSSProperties;
   placeholder?: string;
   disabled?: boolean;
+  /** 入力欄の id (label の htmlFor 用) */
+  id?: string;
   /**
    * 編集中の処理フロー。渡すと、規約 (@conv) に加えて、直前の工程の結果・入力・変数・
    * 自分・この設計の参照も候補になる (式・条件の欄用)。渡さなければ @conv だけ。

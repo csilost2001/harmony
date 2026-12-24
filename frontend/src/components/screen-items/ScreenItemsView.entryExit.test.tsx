@@ -106,7 +106,7 @@ async function startEditing(container: HTMLElement) {
   await waitFor(() => expect(q(container, "edit-mode-save")).not.toBeNull(), { timeout: 3000 });
 }
 
-const labelInput = (container: HTMLElement, row: number) => container.querySelector<HTMLInputElement>(`input[aria-label="行${row + 1}のラベル"]`)!;
+const labelInput = (container: HTMLElement, row: number) => container.querySelector<HTMLInputElement>(`input[aria-label="行${row + 1}の項目名"]`)!;
 
 async function changeLabel(container: HTMLElement, row: number, value: string) {
   const el = labelInput(container, row);

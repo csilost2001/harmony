@@ -262,27 +262,20 @@ async function startEditingMode(container: HTMLElement): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// helper: イベント展開パネルを開く (expandedEventRows.has(i) が true になるまで待機)
+// helper: その項目のイベントを開く。#1768 の 4 段目で行を開く欄 (イベントの欄) をやめたので、行を選んで右の詳細の「動き」で
+// 最初のイベントを開き、「終わったあとにすること」の畳みを開く (セレクタの追従。効果の欄は同じ部品 EventEffectsEditor)
 // ---------------------------------------------------------------------------
 async function expandEventPanel(container: HTMLElement): Promise<void> {
-  // 行の操作は「…」の中 (#1763 でセレクタを追従): 「…」を開いて「イベントの欄を開く」
-  await waitFor(() => {
-    const btn = container.querySelector('[data-testid="item-row-more"]');
-    expect(btn).not.toBeNull();
-  }, { timeout: 3000 });
-  const btn = container.querySelector('[data-testid="item-row-more"]') as HTMLButtonElement;
-  await act(async () => {
-    fireEvent.click(btn);
-  });
-  const item = container.querySelector('[data-testid="list-context-menu-item-events"]') as HTMLButtonElement;
-  await act(async () => {
-    fireEvent.click(item);
-  });
-  // イベントパネルが展開されるまで待つ (screen-items-event-card が出現)
-  await waitFor(() => {
-    const card = container.querySelector(".screen-items-event-card");
-    expect(card).not.toBeNull();
-  }, { timeout: 3000 });
+  await waitFor(() => expect(container.querySelector('tr[data-grid-row="0"] td.screen-items-no')).not.toBeNull(), { timeout: 3000 });
+  await act(async () => { fireEvent.click(container.querySelector('tr[data-grid-row="0"] td.screen-items-no')!); });
+  await waitFor(() => expect(container.querySelector('[data-testid="detail-tab-behavior"]')).not.toBeNull(), { timeout: 3000 });
+  await act(async () => { fireEvent.click(container.querySelector('[data-testid="detail-tab-behavior"]')!); });
+  await waitFor(() => expect(container.querySelector('[data-event-index="0"] .sld-event-head')).not.toBeNull(), { timeout: 3000 });
+  const ev = container.querySelector('[data-event-index="0"]')!;
+  if (!ev.classList.contains("is-open")) await act(async () => { fireEvent.click(ev.querySelector(".sld-event-head")!); });
+  await waitFor(() => expect(container.querySelector('[data-event-index="0"] details.sld-effects-fold')).not.toBeNull(), { timeout: 3000 });
+  const fold = container.querySelector<HTMLDetailsElement>('[data-event-index="0"] details.sld-effects-fold')!;
+  fold.open = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -328,21 +321,18 @@ describe("ScreenItemsView (統合 scaffold)", () => {
     }, { timeout: 3000 });
   });
 
-  it("4. items 1 件状態でイベント展開ボタン (toggle) が render される", async () => {
-    // S-3: events panel の toggle button は items 行が存在する場合のみ render される
-    // loadScreenItems を items 1 件返す fixture に差し替える
+  it("4. items 1 件状態で、行を選ぶと右の詳細にその項目が出て、「動き」のタブがある (行を開く欄はやめた #1768 仕様 2.4)", async () => {
     const { loadScreenItems } = await import("../../store/screenItemsStore");
     vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_SCREEN_ITEMS_ONE_ITEM);
 
     const { container } = renderWithRouter();
-    // 非同期ロード完了後に items 行が描画される
-    await waitFor(() => {
-      // イベントの欄の開閉は、行の「…」の中にある (#1763 でセレクタを追従)
-      const moreBtn = container.querySelector('[data-testid="item-row-more"]');
-      expect(moreBtn).not.toBeNull();
-    }, { timeout: 3000 });
-    fireEvent.click(container.querySelector('[data-testid="item-row-more"]') as HTMLButtonElement);
-    expect(container.querySelector('[data-testid="list-context-menu-item-events"]')?.textContent).toContain("イベントの欄を開く");
+    await waitFor(() => expect(container.querySelector('tr[data-grid-row="0"] td.screen-items-no')).not.toBeNull(), { timeout: 3000 });
+    // 行の操作は 2 つ (自動の ID に戻す・削除)。行を開く「…」は無い
+    expect(container.querySelector('[data-testid="item-row-more"]')).toBeNull();
+    expect(container.querySelector('[data-testid="item-row-reset-id"]')).not.toBeNull();
+    fireEvent.click(container.querySelector('tr[data-grid-row="0"] td.screen-items-no')!);
+    await waitFor(() => expect(container.querySelector('[data-testid="layout-inspector"]')).not.toBeNull(), { timeout: 3000 });
+    expect(container.querySelector('[data-testid="detail-tab-behavior"]')).not.toBeNull();
   });
 
   it("5. screen-items-toolbar と「項目追加」ボタンが render される", async () => {
@@ -389,7 +379,9 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
 
   // -------------------------------------------------------------------------
   describe("argumentMapping CRUD (#1288 連動)", () => {
-    it("7. 「+追加」ボタンで argumentMapping 行が +1 (1件 → 2件)", async () => {
+    // #1768 の 4 段目: イベントの欄 (行を開く欄) をやめ、右の詳細の「動き」の「渡す値」で同じことをする (セレクタの追従)。
+    // アクションの入力に無い名前の受け渡しは、消さずに「入力に無い」の札で並ぶ (仕様 2.3.5)
+    it("7. 渡す値の名前を足すと、受け渡しの行が +1 (1件 → 2件)", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
       vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_WITH_EVENT_ARGMAP);
 
@@ -397,33 +389,15 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
       await startEditingMode(container);
       await expandEventPanel(container);
 
-      // 初期状態: 既存 1 件の key input がある
-      await waitFor(() => {
-        const keyInputs = Array.from(container.querySelectorAll<HTMLInputElement>(
-          ".screen-items-event-mapping-row input[placeholder='action 引数名 (Identifier)']"
-        ));
-        expect(keyInputs.length).toBe(1);
-      }, { timeout: 3000 });
-
-      // 「+追加」ボタン (title="マッピング行を追加") をクリック
-      const addArgBtn = Array.from(container.querySelectorAll("button")).find(
-        (btn) => btn.title === "マッピング行を追加"
-      );
-      expect(addArgBtn).not.toBeUndefined();
-      await act(async () => {
-        fireEvent.click(addArgBtn!);
-      });
-
-      // key input が 2 件になること
-      await waitFor(() => {
-        const keyInputs = container.querySelectorAll(
-          ".screen-items-event-mapping-row input[placeholder='action 引数名 (Identifier)']"
-        );
-        expect(keyInputs.length).toBe(2);
-      }, { timeout: 3000 });
+      await waitFor(() => expect(container.querySelectorAll(".sld-arg-row").length).toBe(1), { timeout: 3000 });
+      const addInput = container.querySelector<HTMLInputElement>('input[aria-label="渡す値の名前を足す"]')!;
+      await act(async () => { fireEvent.change(addInput, { target: { value: "storeCode" } }); });
+      await act(async () => { fireEvent.keyDown(addInput, { key: "Enter" }); });
+      await waitFor(() => expect(container.querySelectorAll(".sld-arg-row").length).toBe(2), { timeout: 3000 });
+      expect(container.querySelector('[data-testid="detail-arg-storeCode"]')).not.toBeNull();
     });
 
-    it("8. key 入力欄の変更が DOM に反映される", async () => {
+    it("8. 渡す値の欄の変更が DOM に反映される", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
       vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_WITH_EVENT_ARGMAP);
 
@@ -431,33 +405,16 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
       await startEditingMode(container);
       await expandEventPanel(container);
 
-      // key="orderId" の input を取得
       await waitFor(() => {
-        const keyInput = container.querySelector<HTMLInputElement>(
-          ".screen-items-event-mapping-row input[placeholder='action 引数名 (Identifier)']"
-        );
-        expect(keyInput).not.toBeNull();
-        expect(keyInput!.value).toBe("orderId");
+        const v = container.querySelector<HTMLInputElement>('[data-testid="detail-arg-orderId"] input');
+        expect(v?.value).toBe("@var.action.id");
       }, { timeout: 3000 });
-
-      const keyInput = container.querySelector<HTMLInputElement>(
-        ".screen-items-event-mapping-row input[placeholder='action 引数名 (Identifier)']"
-      )!;
-
-      await act(async () => {
-        fireEvent.change(keyInput, { target: { value: "productId" } });
-      });
-
-      await waitFor(() => {
-        // DOM 上で値が更新されていること
-        const updated = container.querySelector<HTMLInputElement>(
-          ".screen-items-event-mapping-row input[placeholder='action 引数名 (Identifier)']"
-        );
-        expect(updated!.value).toBe("productId");
-      }, { timeout: 3000 });
+      const v = container.querySelector<HTMLInputElement>('[data-testid="detail-arg-orderId"] input')!;
+      await act(async () => { fireEvent.change(v, { target: { value: "@screen.customerId" } }); });
+      await waitFor(() => expect(container.querySelector<HTMLInputElement>('[data-testid="detail-arg-orderId"] input')!.value).toBe("@screen.customerId"), { timeout: 3000 });
     });
 
-    it("9. 削除ボタンで argumentMapping 行が -1 (1件 → 0件)", async () => {
+    it("9. 受け渡しを消すボタンで、受け渡しの行が -1 (1件 → 0件)", async () => {
       const { loadScreenItems } = await import("../../store/screenItemsStore");
       vi.mocked(loadScreenItems).mockResolvedValue(FIXTURE_WITH_EVENT_ARGMAP);
 
@@ -465,30 +422,11 @@ describe("ScreenItemsView (Step 2: 編集動作)", () => {
       await startEditingMode(container);
       await expandEventPanel(container);
 
-      // 初期 1 件の key input 確認
-      await waitFor(() => {
-        const keyInputs = container.querySelectorAll(
-          ".screen-items-event-mapping-row input[placeholder='action 引数名 (Identifier)']"
-        );
-        expect(keyInputs.length).toBe(1);
-      }, { timeout: 3000 });
-
-      // 削除ボタン (title="マッピング行を削除")
-      const delBtn = Array.from(container.querySelectorAll("button")).find(
-        (btn) => btn.title === "マッピング行を削除"
-      );
-      expect(delBtn).not.toBeUndefined();
-      await act(async () => {
-        fireEvent.click(delBtn!);
-      });
-
-      // key input が 0 件 (空 placeholder テキストが消える)
-      await waitFor(() => {
-        const keyInputs = container.querySelectorAll(
-          ".screen-items-event-mapping-row input[placeholder='action 引数名 (Identifier)']"
-        );
-        expect(keyInputs.length).toBe(0);
-      }, { timeout: 3000 });
+      await waitFor(() => expect(container.querySelectorAll(".sld-arg-row").length).toBe(1), { timeout: 3000 });
+      const delBtn = container.querySelector<HTMLButtonElement>('[data-testid="detail-arg-orderId"] button[title="この受け渡しを消す"]');
+      expect(delBtn).not.toBeNull();
+      await act(async () => { fireEvent.click(delBtn!); });
+      await waitFor(() => expect(container.querySelectorAll(".sld-arg-row").length).toBe(0), { timeout: 3000 });
     });
   });
 
@@ -1248,5 +1186,128 @@ describe("ScreenItemsView (U-7: 置いた項目の行の削除)", () => {
     await waitFor(() => expect(rows(container)).toBe(1), { timeout: 3000 });
     await waitFor(() => expect(lastDraft()?.items.map((i) => i.id)).toEqual(["productId"]), { timeout: 3000 });
     expect(lastDraft()?.layout?.nodes[0].children).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 表で見る (#1768 の 4 段目。仕様 2.4・2.5・2.6・7 章): 行を開く欄をやめ、行を選ぶと右の詳細。札・デザインに置く・ID の見せ方
+// ---------------------------------------------------------------------------
+describe("表で見る (#1768 仕様 2.4: 行を選ぶと右の詳細)", () => {
+  const FIXTURE = (({
+    screenId: "test-screen-id",
+    updatedAt: "2026-01-01T00:00:00Z",
+    items: [
+      { id: "customerId", label: "顧客ID", type: "string" as const },
+      { id: "qty", label: "数量", type: "integer" as const },
+      { id: "hiddenKey", label: "隠し値", type: "string" as const, nonVisual: true },
+      { id: "rows", label: "一覧", type: { kind: "array", itemType: "json" }, direction: "out" as const },
+    ],
+    layout: { version: 1, nodes: [{ id: "form", type: "form", children: [{ id: "customerId", type: "field", itemRef: "customerId" }] }] },
+  }) as unknown) as Awaited<ReturnType<typeof import("../../store/screenItemsStore").loadScreenItems>>;
+  const rowEl = (c: HTMLElement, i: number) => c.querySelector<HTMLTableRowElement>(`tr[data-grid-row="${i}"]`)!;
+  async function open(edit = false) {
+    const { loadScreenItems } = await import("../../store/screenItemsStore");
+    vi.mocked(loadScreenItems).mockResolvedValue(structuredClone(FIXTURE));
+    const r = renderWithRouter();
+    if (edit) await startEditingMode(r.container);
+    await waitFor(() => expect(rowEl(r.container, 3)).not.toBeNull(), { timeout: 3000 });
+    return r;
+  }
+  const select = async (c: HTMLElement, i: number) => { await act(async () => { fireEvent.click(rowEl(c, i).querySelector("td.screen-items-no")!); }); };
+
+  it("見出しは 2.5 の名前 (項目名・入出力・最小桁・最大桁・入力書式・説明 (設計書用))。英語の名前・前の名前は出さない。型は日本語の名前", async () => {
+    const { container } = await open();
+    const heads = Array.from(container.querySelectorAll(".screen-items-table thead th")).map((th) => th.textContent?.replace(/\?/g, "").trim());
+    expect(heads).toEqual(["", "#", "ID", "項目名", "型", "入出力", "必須", "最小桁", "最大桁", "入力書式", "説明 (設計書用)", "操作"]);
+    const typeOf = (i: number) => rowEl(container, i).querySelectorAll("td")[4].querySelector("input")!;
+    expect(typeOf(0).value).toBe("文字");
+    expect(typeOf(1).value).toBe("整数");
+    // 構造の型は名前を出して読むだけ
+    expect(typeOf(3).value).toBe("配列");
+    expect(typeOf(3).disabled).toBe(true);
+  });
+
+  it("行を開く欄 (詳細・エラーメッセージ・イベント) は無く、行の操作は「自動の ID に戻す」と「削除」の 2 つ", async () => {
+    const { container } = await open();
+    const ops = rowEl(container, 0).querySelector(".screen-items-actions-cell")!;
+    expect(Array.from(ops.querySelectorAll("button")).map((b) => b.getAttribute("data-testid"))).toEqual(["item-row-reset-id", "item-row-delete"]);
+    expect(container.querySelector(".screen-items-detail-row, .screen-items-error-row, .screen-items-event-row")).toBeNull();
+  });
+
+  it("行を選ぶと右の詳細にその項目が出て、タブは選び替えても保つ。Esc で閉じる (N-01)", async () => {
+    const { container } = await open();
+    expect(container.querySelector('[data-testid="layout-inspector"]')).toBeNull();
+    await select(container, 0);
+    await waitFor(() => expect(container.querySelector('[data-testid="detail-head-id"]')?.textContent).toContain("customerId"));
+    await act(async () => { fireEvent.click(container.querySelector('[data-testid="detail-tab-data"]')!); });
+    await select(container, 1);
+    await waitFor(() => expect(container.querySelector('[data-testid="detail-head-id"]')?.textContent).toContain("qty"));
+    expect(container.querySelector('[data-testid="detail-tab-data"]')?.getAttribute("aria-selected")).toBe("true");
+    await act(async () => { fireEvent.keyDown(rowEl(container, 1).querySelector("td.screen-items-no")!, { key: "Escape" }); });
+    await waitFor(() => expect(container.querySelector('[data-testid="layout-inspector"]')).toBeNull());
+  });
+
+  it("画面に置いていない項目に札「画面に置いていない」、画面に表示しない項目に「画面に表示しない」。置いた項目には出さない", async () => {
+    const { container } = await open();
+    expect(container.querySelector('[data-testid="item-placement-0"]')).toBeNull();
+    expect(container.querySelector('[data-testid="item-placement-1"]')?.textContent).toBe("画面に置いていない");
+    expect(container.querySelector('[data-testid="item-placement-2"]')?.textContent).toBe("画面に表示しない");
+  });
+
+  it("置いていない項目の右の詳細: 見た目に「デザインに置く」(部品の欄は出さない。押すとデザインに移って置くのは E2E の screen-detail-tabs.spec.ts)", async () => {
+    const { container } = await open(true);
+    await select(container, 1);
+    await waitFor(() => expect(container.querySelector('[data-testid="detail-unplaced-note"]')).not.toBeNull());
+    expect(container.querySelector("#sld-node-id")).toBeNull(); // 部品 ID (部品の欄) は無い
+    expect(container.querySelector("#sld-item-label")).not.toBeNull();
+    expect(container.querySelector<HTMLButtonElement>('[data-testid="detail-place-in-design"]')!.disabled).toBe(false);
+  });
+
+  it("置いた項目の右の詳細はデザインと同じ部品 (部品の欄もある)。頭の ID を押すと、表の ID の欄に移る (2.6)。頭に「自動の ID に戻す」(D-15)", async () => {
+    const { container } = await open(true);
+    await select(container, 0);
+    await waitFor(() => expect(container.querySelector('[data-testid="layout-inspector"]')?.getAttribute("data-node-id")).toBe("customerId"));
+    expect(container.querySelector('[data-testid="detail-head-reset-id"]')).not.toBeNull();
+    await act(async () => { fireEvent.click(container.querySelector('[data-testid="detail-head-id"]')!); });
+    await waitFor(() => expect(document.activeElement).toBe(rowEl(container, 0).querySelector('input[data-testid="item-id-input"]')));
+  });
+
+  it("複数の行を選ぶと、右の詳細はまとめて変える欄と「一括変更…」", async () => {
+    const { container } = await open(true);
+    const checks = container.querySelectorAll<HTMLInputElement>("tbody input[aria-label$='を選択']");
+    await act(async () => { fireEvent.click(checks[0]); fireEvent.click(checks[1]); });
+    await waitFor(() => expect(container.querySelector('[data-testid="items-detail-multi"]')).not.toBeNull());
+    await act(async () => { fireEvent.click(container.querySelector('[data-testid="items-multi-required-on"]')!); });
+    await waitFor(() => expect(rowEl(container, 1).querySelector<HTMLInputElement>("input[aria-label='行2の必須']")!.checked).toBe(true));
+    expect(container.querySelector('[data-testid="items-multi-bulk"]')).not.toBeNull();
+  });
+
+  it("使えない ID は、窓でなく欄の下に知らせて元に戻す (H-08)", async () => {
+    const { container } = await open(true);
+    const id = rowEl(container, 1).querySelector<HTMLInputElement>('input[data-testid="item-id-input"]')!;
+    await act(async () => { fireEvent.focus(id); fireEvent.change(id, { target: { value: "1bad" } }); });
+    await act(async () => { fireEvent.blur(id); });
+    await waitFor(() => expect(container.querySelector('[data-testid="item-id-notice-1"]')?.textContent).toContain("ID に使えません"));
+    expect(rowEl(container, 1).querySelector<HTMLInputElement>('input[data-testid="item-id-input"]')!.value).toBe("qty");
+  });
+
+  it("行を動かして元に戻しても、選びと右の詳細は同じ項目に付いたまま (行の番号に結ばない。補足 (2))", async () => {
+    const { container } = await open(true);
+    await select(container, 0);
+    await waitFor(() => expect(container.querySelector('[data-testid="detail-head-id"]')?.textContent).toContain("customerId"));
+    const label0 = rowEl(container, 0).querySelector<HTMLInputElement>("input[aria-label='行1の項目名']")!;
+    await act(async () => { fireEvent.keyDown(label0, { key: "ArrowDown", altKey: true }); });
+    await waitFor(() => expect(rowEl(container, 1).querySelector<HTMLInputElement>('input[data-testid="item-id-input"]')!.value).toBe("customerId"));
+    await new Promise((r) => setTimeout(r, 1000)); // 動かしたあと 1 秒待って見る
+    expect(container.querySelector('[data-testid="detail-head-id"]')?.textContent).toContain("customerId");
+    expect(rowEl(container, 1).getAttribute("aria-selected")).toBe("true");
+    expect(rowEl(container, 0).getAttribute("aria-selected")).toBe("false");
+    // 元に戻す (Ctrl+Z の代わりに見出しの「元に戻す」)
+    const undo = container.querySelector<HTMLButtonElement>('[data-testid="undo-btn"], button[title^="元に戻す"]')!;
+    await act(async () => { fireEvent.click(undo); });
+    await waitFor(() => expect(rowEl(container, 0).querySelector<HTMLInputElement>('input[data-testid="item-id-input"]')!.value).toBe("customerId"));
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(rowEl(container, 0).getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector('[data-testid="detail-head-id"]')?.textContent).toContain("customerId");
   });
 });

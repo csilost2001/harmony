@@ -28,9 +28,20 @@ export interface LookTabProps {
   componentPanel?: ReactNode;
   onRegisterComponent?: () => void;
   hideItemEditor?: boolean;
+  /**
+   * 画面に置いていない項目 (表で見る。#1768 仕様 2.2・2.4): 部品の欄 (表示文言・強調・部品ごとの見え方・この幅では出さない・設計メモ・部品 ID) を出さず、
+   * 頭に「画面に置いていない」と「デザインに置く」を出す
+   */
+  itemOnly?: { nonVisual: boolean; onPlace?: () => void; placeDisabledReason?: string };
+  /** 項目名の欄を離れたとき (まだ決めていない項目 ID・型・最大桁を埋める。表の項目名と同じ動き。7 章 D-18)。無ければ確定だけ */
+  onItemLabelDone?: (itemId: string) => void;
 }
 
 export function LookTab(props: LookTabProps) {
+  return props.itemOnly ? <ItemOnlyLook {...props} itemOnly={props.itemOnly} /> : <NodeLook {...props} />;
+}
+
+function NodeLook(props: LookTabProps) {
   const { node, item, nodes, editable, setProp, setItem, onNodeChange, onRenameNode, onAddChild, onSelect, onCommit, paramChips, hideItemEditor } = props;
   const p = node.props ?? {};
   const [idError, setIdError] = useState<string | null>(null);
@@ -58,7 +69,7 @@ export function LookTab(props: LookTabProps) {
     <>
       {showItem && (
         <Row label="項目名 (画面に出る名前)" htmlFor="sld-item-label" field="label" keyName="label">
-          <TextInput id="sld-item-label" value={(item!.label as string) ?? ""} disabled={!editable} onLive={(v) => setItem("label", v as ScreenItem["label"], false)} onDone={onCommit} />
+          <TextInput id="sld-item-label" value={(item!.label as string) ?? ""} disabled={!editable} onLive={(v) => setItem("label", v as ScreenItem["label"], false)} onDone={() => { onCommit(); props.onItemLabelDone?.(item!.id as string); }} />
         </Row>
       )}
       {showButtonText && (
@@ -212,6 +223,13 @@ export function LookTab(props: LookTabProps) {
                   onBlur={() => { if (idError) { onChange(node.id); setIdError(null); } onBlur(); }} />
               )} />
             {idError && <div className="sld-error-text">{idError}</div>}
+            {/* 部品の ID が項目の ID と違う: 知らせて、合わせる道を出す。開いただけでは合わせない。同じ項目のほかの部品が項目の ID を持つときは出さない (仕様 2.6) */}
+            {item && node.id !== item.id && !isValidNodeId(item.id as string, nodes, node.id) && (
+              <div className="sld-hint" data-testid="detail-node-id-differs">
+                部品の ID が項目の ID ({item.id as string}) と違います。
+                <button type="button" className="sld-btn sld-btn-inline" disabled={!editable} onClick={() => onRenameNode(node.id, item.id as string)} data-testid="detail-node-id-align">項目の ID に合わせる</button>
+              </div>
+            )}
           </div>
           {props.onRegisterComponent && node.type !== "component" && node.type !== "column" && node.type !== "tab" && (
             <div className="sld-row">
@@ -223,6 +241,42 @@ export function LookTab(props: LookTabProps) {
           )}
         </div>
       </details>
+    </>
+  );
+}
+
+/** 画面に置いていない項目の「見た目」: 項目の欄だけと、「デザインに置く」(#1768 仕様 2.4) */
+function ItemOnlyLook({ item, editable, setItem, onCommit, itemOnly, onItemLabelDone }: LookTabProps & { itemOnly: NonNullable<LookTabProps["itemOnly"]> }) {
+  if (!item) return null;
+  return (
+    <>
+      <div className="sld-unplaced-note" data-testid="detail-unplaced-note">
+        <span className="sld-unplaced-badge">{itemOnly.nonVisual ? "画面に表示しない" : "画面に置いていない"}</span>
+        {itemOnly.nonVisual
+          ? <span className="sld-hint">この項目は画面に出しません (データの「画面に表示しない」)。値の受け渡しにだけ使います。</span>
+          : <span className="sld-hint">この項目は、まだ画面のどの部品にもなっていません。</span>}
+        {itemOnly.onPlace && !itemOnly.nonVisual && (
+          <button type="button" className="sld-btn" disabled={!editable || !!itemOnly.placeDisabledReason} title={!editable ? "編集を始めると置けます" : itemOnly.placeDisabledReason}
+            onClick={itemOnly.onPlace} data-testid="detail-place-in-design">
+            <i className="bi bi-box-arrow-in-down" /> デザインに置く
+          </button>
+        )}
+      </div>
+      <Row label="項目名 (画面に出る名前)" htmlFor="sld-item-label" field="label" keyName="label">
+        <TextInput id="sld-item-label" value={(item.label as string) ?? ""} disabled={!editable} onLive={(v) => setItem("label", v as ScreenItem["label"], false)} onDone={() => { onCommit(); onItemLabelDone?.(item.id as string); }} />
+      </Row>
+      {showItemField("placeholder", item, false) && (
+        <Row label="入力例" htmlFor="sld-item-ph" field="placeholder" keyName="placeholder">
+          <TextInput id="sld-item-ph" value={(item.placeholder as string) ?? ""} disabled={!editable} onLive={(v) => setItem("placeholder", v as ScreenItem["placeholder"], false)} onDone={onCommit} />
+        </Row>
+      )}
+      <Row label="補足説明 (入力欄の下に出す)" htmlFor="sld-item-help" field="helperText" keyName="helperText">
+        <TextInput id="sld-item-help" value={(item.helperText as string) ?? ""} disabled={!editable} onLive={(v) => setItem("helperText", v as ScreenItem["helperText"], false)} onDone={onCommit} />
+      </Row>
+      <h2 className="sld-group-title">メモ</h2>
+      <Row label="説明 (設計書用)" htmlFor="sld-item-desc" field="description" keyName="description">
+        <TextInput id="sld-item-desc" multiline value={(item.description as string) ?? ""} disabled={!editable} onLive={(v) => setItem("description", v as ScreenItem["description"], false)} onDone={onCommit} />
+      </Row>
     </>
   );
 }

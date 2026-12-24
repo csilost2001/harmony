@@ -33,7 +33,7 @@
 
 .screen-items-table {
   width: 100%;
-  min-width: 1280px;
+  min-width: 900px; /* 右の詳細 (340px) と並べても 1366px で操作の列まで見える (#1768 仕様 2.4) */
   table-layout: fixed;
   border-collapse: collapse;
 }
@@ -449,3 +449,44 @@
   align-items: center;
   gap: 8px;
 }
+
+/* ── 表で見る: 表と右の詳細 (#1768 仕様 2.4)。右の詳細はデザインと同じ部品・同じ幅 ── */
+.screen-items-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 10px;
+  align-items: start;
+}
+.screen-items-detail {
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - var(--common-header-h, 0px) - var(--tabbar-h, 0px) - 80px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--hm-border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--hm-surface);
+}
+.screen-items-detail > .sld-right { border-left: 0; flex: 1; min-height: 0; }
+.screen-items-detail-multi-note { margin: 8px 12px 0; }
+@media (max-width: 1100px) {
+  .screen-items-body { grid-template-columns: minmax(0, 1fr); }
+  .screen-items-detail { position: static; max-height: none; }
+}
+.screen-items-table tbody tr[aria-selected="true"] > td { background: var(--hm-accent-soft); }
+/* 画面に置いていない / 画面に表示しない の札 (番号の横) */
+.screen-items-place-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border: 1px solid var(--hm-warning);
+  border-radius: 4px;
+  color: var(--hm-fg-2);
+  background: var(--warning-bg);
+  font-size: calc(10.5px * var(--hm-font-scale));
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.screen-items-place-badge.is-nonvisual { border-color: var(--hm-border-strong); background: var(--hm-surface-3); }
+.screen-items-row-reset { white-space: nowrap; }

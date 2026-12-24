@@ -1,20 +1,19 @@
 /**
- * 画面項目 1 行ぶんの本体の行 (選択・ID・ラベル・型・方向・必須・長さ・pattern・説明・操作ボタン)。ScreenItemsView から #1611 で分けた。
+ * 表で見るの 1 行 (選ぶ・番号・ID・項目名・型・入出力・必須・最小桁・最大桁・入力書式・説明・操作)。ScreenItemsView から #1611 で分けた。
+ * 行を開く欄 (詳細・エラーメッセージ・イベント) は #1768 でやめた。行を選ぶ (番号か入力欄でない所を押す・行の中の欄に入る) と、右の詳細で開く (仕様 2.4)
  */
 import React from "react";
 import { anchorPathItem } from "@harmony/shared";
 import { ReferenceCompletionInput } from "../common/ReferenceCompletionInput";
 import { ConvCompletionInput } from "../common/ConvCompletionInput";
 import { FieldHint } from "../common/FieldHint";
-import { screenItemTypeResolver } from "./screenItemTypeResolver";
-import { PRIMITIVE_TYPES } from "./internal/screenItemsConstants";
+import { isStructuredType, parseTypeText, screenItemTypeResolver, typeText } from "./screenItemTypeResolver";
 import { asciiFieldProps } from "../../utils/fieldNormalize";
 import { identifierHint, isValidIdentifier } from "../../utils/identifierHints";
 import type { useRowDragReorder } from "../../hooks/useRowDragReorder";
 import type { LoadedExtensions } from "../../schemas/loadExtensions";
 import type { ConventionsCatalog, ConventionIssue } from "../../schemas/conventionsValidator";
 import type { ScreenItem, FieldType } from "../../types/v3";
-import { RowMoreMenu } from "../common/RowMoreMenu";
 
 interface ScreenItemMainRowProps {
   item: ScreenItem;
@@ -31,13 +30,13 @@ interface ScreenItemMainRowProps {
   handleTypeId: (idx: number, value: string) => void;
   extensions: LoadedExtensions | undefined;
   conventions: ConventionsCatalog | null;
-  expandedDetailRows: Set<number>;
-  expandedErrorRows: Set<number>;
-  expandedEventRows: Set<number>;
+  /** 画面に置いているか (番号の横の札。noLayout はデザインがまだ無い画面で、札を出さない) */
+  placement: "placed" | "unplaced" | "nonVisual" | "noLayout";
+  /** 項目 ID の欄の下の知らせ (使えない ID・重なる ID。7 章 H-08) */
+  idNotice?: string;
   handleToggleRow: (idx: number) => void;
-  handleToggleDetailRow: (idx: number) => void;
-  handleToggleErrorRow: (idx: number) => void;
-  handleToggleEventRow: (idx: number) => void;
+  /** 行を選ぶ (右の詳細で開く) */
+  handleSelectRow: (idx: number) => void;
   handleUpdateItem: (idx: number, patch: Partial<ScreenItem>) => void;
   handleIdBlur: (idx: number, e: React.FocusEvent<HTMLInputElement>) => void;
   handleLabelBlur: (idx: number) => void;
@@ -47,12 +46,15 @@ interface ScreenItemMainRowProps {
 
 export function ScreenItemMainRow({
   item, i, isReadonly, commit, hiddenBySection, selectedIndices, rowDrag, lintByRow, itemMarkerCounts, openMarkers,
-  handleTypeId, extensions, conventions, expandedDetailRows, expandedErrorRows, expandedEventRows,
-  handleToggleRow, handleToggleDetailRow, handleToggleErrorRow, handleToggleEventRow,
+  handleTypeId, extensions, conventions, placement, idNotice, handleToggleRow, handleSelectRow,
   handleUpdateItem, handleIdBlur, handleLabelBlur, handleResetItems, handleRemoveItem,
 }: ScreenItemMainRowProps) {
   return (
-    <tr style={hiddenBySection(item) ? { display: "none" } : undefined} className={`${selectedIndices.has(i) ? "screen-items-row-selected" : ""} ${rowDrag.rowClass(i)}`.trim()} data-grid-row={i} data-deeplink={item.id ? `item:${item.id}` : undefined} data-issue={lintByRow.has(i) ? "" : undefined} {...rowDrag.rowProps(i)}>
+    <tr style={hiddenBySection(item) ? { display: "none" } : undefined} className={`${selectedIndices.has(i) ? "screen-items-row-selected" : ""} ${rowDrag.rowClass(i)}`.trim()} data-grid-row={i} data-deeplink={item.id ? `item:${item.id}` : undefined} data-issue={lintByRow.has(i) ? "" : undefined} data-placement={placement}
+      aria-selected={selectedIndices.has(i)}
+      onFocus={(e) => { if ((e.target as Element).getAttribute("type") !== "checkbox") handleSelectRow(i); }}
+      onClick={(e) => { const t = e.target as HTMLElement; if (!t.closest("input, select, textarea, button, a, [role=button]")) handleSelectRow(i); }}
+      {...rowDrag.rowProps(i)}>
       <td className="text-center">
         <input
           type="checkbox"
@@ -65,6 +67,12 @@ export function ScreenItemMainRow({
       <td className="screen-items-no">
         {!isReadonly && <span className="row-grip" role="button" tabIndex={-1} aria-label={`行${i + 1}をドラッグして並べ替え (Alt+↑↓ でも動かせます)`} title="ドラッグして並べ替え (Alt+↑↓)" data-testid={`row-grip-${i}`} {...rowDrag.gripProps(i)}><i className="bi bi-grip-vertical" /></span>}
         {i + 1}
+        {(placement === "unplaced" || placement === "nonVisual") && (
+          <span className={`screen-items-place-badge${placement === "nonVisual" ? " is-nonvisual" : ""}`} data-testid={`item-placement-${i}`}
+            title={placement === "nonVisual" ? "この項目は画面に出しません (値の受け渡しにだけ使います)" : "この項目は、まだ画面に置いていません。行を選ぶと、右の詳細の「見た目」から「デザインに置く」で置けます"}>
+            {placement === "nonVisual" ? "画面に表示しない" : "画面に置いていない"}
+          </span>
+        )}
         {item.id && (itemMarkerCounts.get(anchorPathItem(item.id)) ?? 0) > 0 && (
           <button type="button" className="col-marker-badge" title="この項目への、未解決のマーカー (クリックで開く)" data-testid={`item-marker-badge-${item.id}`}
             onClick={() => openMarkers(anchorPathItem(item.id))}>
@@ -85,12 +93,14 @@ export function ScreenItemMainRow({
           onChange={(e) => handleTypeId(i, e.target.value)}
           onBlur={(e) => handleIdBlur(i, e)}
           placeholder="例: email"
+          data-testid="item-id-input"
           {...asciiFieldProps}
           aria-invalid={item.id !== "" && !isValidIdentifier(item.id as string, "camel") ? true : undefined}
           aria-label={`行${i + 1}の項目 ID`}
           disabled={isReadonly}
         />
         <FieldHint hint={item.id ? identifierHint(item.id as string, "camel") : null} testId={`item-id-hint-${i}`} />
+        {idNotice && <div className="field-hint" role="alert" data-testid={`item-id-notice-${i}`}>{idNotice}</div>}
       </td>
       <td>
         <input
@@ -99,32 +109,27 @@ export function ScreenItemMainRow({
           onChange={(e) => handleUpdateItem(i, { label: e.target.value })}
           onBlur={() => { handleLabelBlur(i); commit(); }}
           placeholder="例: メールアドレス"
-          aria-label={`行${i + 1}のラベル`}
+          aria-label={`行${i + 1}の項目名`}
           disabled={isReadonly}
         />
       </td>
       <td>
         <ReferenceCompletionInput
           className="form-control form-control-sm"
-          value={typeof item.type === "string"
-            ? item.type
-            : item.type.kind === "extension"
-              ? item.type.extensionRef
-              : item.type.kind}
+          value={typeText(item.type)}
           onValueChange={(v) => {
-            if (v === "") {
-              handleUpdateItem(i, { type: "string" });
-            } else if ((PRIMITIVE_TYPES as readonly string[]).includes(v)) {
-              handleUpdateItem(i, { type: v as FieldType });
-            } else {
-              handleUpdateItem(i, { type: { kind: "extension", extensionRef: v } });
-            }
+            // 基本の型は日本語の名前 (文字・整数…) で出す。設計データの名前 (string など) で打っても同じ型になる (#1768 仕様 2.5)
+            const t = parseTypeText(v);
+            if (!t) handleUpdateItem(i, { type: "string" });
+            else if ("primitive" in t) handleUpdateItem(i, { type: t.primitive as FieldType });
+            else handleUpdateItem(i, { type: { kind: "extension", extensionRef: t.extensionRef } });
           }}
           onCommit={commit}
           resolvers={[screenItemTypeResolver]}
           ctx={{ fieldKind: "extensionRef", extensions }}
-          placeholder="例: string"
-          disabled={isReadonly}
+          placeholder="例: 文字"
+          disabled={isReadonly || isStructuredType(item.type)}
+          title={isStructuredType(item.type) ? "構造の型は、ここでは読むだけです (行を選ぶと、右の詳細の「データ」で見られます)" : undefined}
         />
       </td>
       <td>
@@ -133,7 +138,7 @@ export function ScreenItemMainRow({
           value={item.direction ?? "in"}
           onChange={(e) => handleUpdateItem(i, { direction: e.target.value as "in" | "out" | "both" })}
           onBlur={commit}
-          aria-label={`行${i + 1}の方向`}
+          aria-label={`行${i + 1}の入出力`}
           disabled={isReadonly}
         >
           <option value="in">入力</option>
@@ -159,7 +164,7 @@ export function ScreenItemMainRow({
           min={0}
           onChange={(e) => handleUpdateItem(i, { minLength: e.target.value === "" ? undefined : Number(e.target.value) })}
           onBlur={commit}
-          aria-label={`行${i + 1}の最小長`}
+          aria-label={`行${i + 1}の最小桁`}
           disabled={isReadonly}
         />
       </td>
@@ -171,7 +176,7 @@ export function ScreenItemMainRow({
           min={0}
           onChange={(e) => handleUpdateItem(i, { maxLength: e.target.value === "" ? undefined : Number(e.target.value) })}
           onBlur={commit}
-          aria-label={`行${i + 1}の最大長`}
+          aria-label={`行${i + 1}の最大桁`}
           disabled={isReadonly}
         />
       </td>
@@ -192,23 +197,23 @@ export function ScreenItemMainRow({
           value={item.description ?? ""}
           onChange={(e) => handleUpdateItem(i, { description: e.target.value || undefined })}
           onBlur={commit}
-          aria-label={`行${i + 1}の説明`}
+          aria-label={`行${i + 1}の説明 (設計書用)`}
           disabled={isReadonly}
         />
       </td>
       <td className="text-center screen-items-actions-cell">
-        {/* 行の操作は「削除」と「…」(#1763)。「…」の中は文字つき (詳細・エラーメッセージ・イベントの欄・ID のリセット)。キーボードだけで開いて選べる */}
-        <RowMoreMenu
-          rowLabel={`行${i + 1}`}
-          items={[
-            { key: "detail", label: expandedDetailRows.has(i) ? "詳細の欄を閉じる" : "詳細の欄を開く", icon: expandedDetailRows.has(i) ? "bi-sliders2-vertical" : "bi-sliders", onClick: () => handleToggleDetailRow(i) },
-            { key: "messages", label: expandedErrorRows.has(i) ? "エラーメッセージの欄を閉じる" : "エラーメッセージの欄を開く", icon: expandedErrorRows.has(i) ? "bi-chat-text-fill" : "bi-chat-text", onClick: () => handleToggleErrorRow(i) },
-            { key: "events", label: expandedEventRows.has(i) ? "イベントの欄を閉じる" : "イベントの欄を開く", icon: expandedEventRows.has(i) ? "bi-lightning-fill" : "bi-lightning", onClick: () => handleToggleEventRow(i) },
-            { key: "sep", separator: true },
-            { key: "reset-id", label: "ID をリセット (自動採番の形に戻す)", icon: "bi-arrow-counterclockwise", disabled: isReadonly, disabledReason: "編集モードに切り替えてから使えます", onClick: () => handleResetItems([i]) },
-          ]}
-          open={expandedDetailRows.has(i) || expandedErrorRows.has(i) || expandedEventRows.has(i)}
-        />
+        {/* 行の操作は「自動の ID に戻す」と「削除」の 2 つ (#1768 仕様 2.4。行を開く欄はやめ、行を選ぶと右の詳細) */}
+        <button
+          type="button"
+          className="btn btn-sm btn-link p-0 me-2 screen-items-row-reset"
+          onClick={() => handleResetItems([i])}
+          title={isReadonly ? "編集を始めてから使えます" : "ID を自動の ID (自動採番の形) に戻す"}
+          aria-label={`行${i + 1}の ID を自動の ID に戻す`}
+          disabled={isReadonly}
+          data-testid="item-row-reset-id"
+        >
+          <i className="bi bi-arrow-counterclockwise" /> 自動の ID
+        </button>
         <button
           type="button"
           className="btn btn-sm btn-link text-danger p-0 screen-items-row-delete"

@@ -115,7 +115,7 @@ function renderEditor() {
 
 const q = (c: HTMLElement, id: string) => c.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const idInput = (c: HTMLElement, row: number) => c.querySelector<HTMLInputElement>(`input[aria-label="行${row + 1}の項目 ID"]`)!;
-const labelInput = (c: HTMLElement, row: number) => c.querySelector<HTMLInputElement>(`input[aria-label="行${row + 1}のラベル"]`)!;
+const labelInput = (c: HTMLElement, row: number) => c.querySelector<HTMLInputElement>(`input[aria-label="行${row + 1}の項目名"]`)!;
 
 async function startEditing(c: HTMLElement) {
   await waitFor(() => expect(q(c, "edit-mode-start")).not.toBeNull(), { timeout: 3000 });
