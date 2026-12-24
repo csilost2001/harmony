@@ -47,7 +47,7 @@ export const designTools = [
   },
   {
     name: "designer__delete_design",
-    description: "シーケンス図・DB ビュー・ビュー定義・汎用定義を削除する。削除の前に designer__find_references で参照元を確かめる。",
+    description: "シーケンス図・DB ビュー・ビュー定義・汎用定義を削除する。",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -371,30 +371,36 @@ export const designTools = [
   {
     name: "designer__list_versions",
     description:
-      "設計 1 件の「上書きされる前の版」の一覧 (新しい順、最大 20 件) を返します。保存・AI の書き込みのたびに、上書き直前の内容が自動で残ります。" +
-      "誤って消した・壊した設計を戻す前の確認に使います。対応: table / process-flow / view / view-definition / sequence / business-flow / report / page-layout。仕様: docs/spec/file-backup.md",
+      "設計 1 件の保存前の版の一覧 (新しい順、最大 20 件) を返します。保存・AI の書き込みのたびに上書き直前の内容が、設計を消すたびに消す直前の内容が (deleted: true)、自動で残ります。" +
+      "誤って消した・壊した設計を戻す前の確認に使います。返りの exists は、その設計がいまあるか。" +
+      "対応: table / process-flow / view / view-definition / sequence / business-flow / report / page-layout / screen (画面) / generic-definition (汎用定義) / convention (規約) / tech-stack (技術スタック) / layout-component (独自部品) / screen-flow (画面フローの位置) / extension (拡張)。" +
+      "消す道具と戻す道具の一覧: harmony://docs/spec/mcp-design-access の「設計を消す道具と戻す道具」。仕様: docs/spec/file-backup.md",
     inputSchema: {
       type: "object" as const,
       properties: {
-        resourceType: { type: "string", enum: ["table", "process-flow", "view", "view-definition", "sequence", "business-flow", "report", "page-layout"], description: "設計の種類" },
-        id: { type: "string", description: "設計の ID" },
+        resourceType: { type: "string", enum: ["table", "process-flow", "view", "view-definition", "sequence", "business-flow", "report", "page-layout", "screen", "generic-definition", "convention", "tech-stack", "layout-component", "screen-flow", "extension"], description: "設計の種類" },
+        id: { type: "string", description: "設計の ID。generic-definition は「種類/名前」(例: message/stock-shortage)、extension は拡張の種別 (steps / fieldTypes / triggers / dbOperations / responseTypes)、layout-component は部品の id。convention・tech-stack・screen-flow は 1 つしかないので省ける" },
       },
-      required: ["resourceType", "id"],
+      required: ["resourceType"],
     },
   },
   {
     name: "designer__restore_version",
     description:
-      "designer__list_versions の版を、設計に書き戻します。現在の内容も版として残るので、取り消せます (もう一度この tool で戻す)。" +
-      "ほかの人・AI が編集中の設計には書き戻せません。",
+      "designer__list_versions の版を、設計に書き戻します。消した設計は、消す直前の内容に戻り、一覧の登録と並び (画面は遷移とフロー図の位置も) が元に戻ります。" +
+      "戻し先がいまもあるときは、いまの内容を置き換えるので、確かめてから overwrite: true を付けます (無いと書かずに、違う所を挙げて断る)。いまの内容も版として残るので、取り消せます (もう一度この tool で戻す)。" +
+      "拡張は entry で、消した 1 件だけを、いまのファイルへ戻せます (消したあとのほかの変更を残す)。" +
+      "ほかの人・AI が編集中の設計には書き戻せません。戻したあとは designer__check_design で参照の食い違いを確かめます。",
     inputSchema: {
       type: "object" as const,
       properties: {
-        resourceType: { type: "string", enum: ["table", "process-flow", "view", "view-definition", "sequence", "business-flow", "report", "page-layout"], description: "設計の種類" },
-        id: { type: "string", description: "設計の ID" },
+        resourceType: { type: "string", enum: ["table", "process-flow", "view", "view-definition", "sequence", "business-flow", "report", "page-layout", "screen", "generic-definition", "convention", "tech-stack", "layout-component", "screen-flow", "extension"], description: "設計の種類" },
+        id: { type: "string", description: "設計の ID。generic-definition は「種類/名前」(例: message/stock-shortage)、extension は拡張の種別 (steps / fieldTypes / triggers / dbOperations / responseTypes)、layout-component は部品の id。convention・tech-stack・screen-flow は 1 つしかないので省ける" },
         versionId: { type: "string", description: "designer__list_versions の versions[].id" },
+        overwrite: { type: "boolean", description: "true で、いまもある設計を版の内容で置き換える (いまの内容と版を確かめてから)" },
+        entry: { type: "string", description: "extension のとき: 消した 1 件だけを、いまのファイルへ戻す (工程・応答の型はキー、項目の型は kind、きっかけ・DB 操作は value)。消したあとの返りの restore.args に入る。省くとファイル全体を版に戻す (overwrite: true が要る)" },
       },
-      required: ["resourceType", "id", "versionId"],
+      required: ["resourceType", "versionId"],
     },
   },
   {

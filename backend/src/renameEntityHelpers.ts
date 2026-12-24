@@ -168,7 +168,7 @@ export async function writeFileContent(absPath: string, content: string): Promis
 }
 
 async function tryUnlink(absPath: string): Promise<void> {
-  try { await unlinkLocked(absPath); } catch { /* ignore */ }
+  try { await unlinkLocked(absPath, { backup: "best-effort" }); } catch { /* ignore */ }
 }
 
 /**

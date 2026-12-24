@@ -144,7 +144,11 @@ async function deleteDoc(store: DocStore, id: string, root: string): Promise<boo
   const dataRoot = await resolveDataRoot(root);
   const filePath = path.join(store.dir(dataRoot), `${id}.json`);
   assertPathContained(filePath, dataRoot);
-  try { await unlinkLocked(filePath); return true; } catch { return false; }
+  // 消す前に、いまの内容を保存前の版に残す (#1798)。残せなかったら消さずに投げる。無いときだけ false
+  try { await unlinkLocked(filePath); return true; } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw e;
+  }
 }
 
 /**

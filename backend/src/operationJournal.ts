@@ -14,7 +14,8 @@ import crypto from "node:crypto";
 import os from "node:os";
 import { logWarn } from "./serverLog.js";
 import { ensureWorkDir } from "./workDirs.js";
-import { guardedFileRemove, guardedFileWrite } from "./writeExpectations.js";
+import { guardedFileWrite, unlinkIfExists } from "./writeExpectations.js";
+import { backupBeforeOverwrite } from "./fileBackup.js";
 
 export const JOURNAL_DIR = ".harmony-journal";
 
@@ -104,11 +105,13 @@ export async function recoverJournals(root: string): Promise<{ journals: number;
       for (const r of plan.restore) {
         const abs = contained(root, r.rel);
         await fs.mkdir(path.dirname(abs), { recursive: true });
-        await guardedFileWrite(abs, r.content, () => fs.writeFile(abs, r.content, "utf-8"));
+        // 巻き戻しで上書きする前の内容も版に残す (#1798。失敗しても巻き戻しは止めない)
+        await guardedFileWrite(abs, r.content, async () => { await backupBeforeOverwrite(abs, r.content); await fs.writeFile(abs, r.content, "utf-8"); });
         restored++;
       }
       // 元の内容へ戻したファイルは、消さない (同じパスが「戻す」と「消す」の両方に入っていても、戻したまま)
-      for (const rel of plan.remove) if (!restoring.has(rel)) { const abs = contained(root, rel); await guardedFileRemove(abs, () => fs.rm(abs, { force: true })); }
+      // 途中で止まった操作が作ったファイルを消す。消す前の内容は版に残す (残せなくても巻き戻しは止めない。#1798)
+      for (const rel of plan.remove) if (!restoring.has(rel)) await unlinkIfExists(contained(root, rel), { backup: "best-effort" });
       logWarn("journal", "journal.recovered", { label: plan.label, restored: plan.restore.length, removed: plan.remove.length });
       await fs.rm(file, { force: true });
     } catch (e) {

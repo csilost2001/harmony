@@ -385,7 +385,8 @@ async function _renameEntityIdImpl(
     // fileRenameSnapshots の from (旧 path) も snapshot content で書き戻す (byte-identical 復元)。
     let rollbackComplete = true; // 戻せないものがあれば、復旧用の記録を残す (次の復旧で、もう一度戻す)
     for (const abs of writtenFiles) {
-      try { await unlinkLocked(abs); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") rollbackComplete = false; }
+      // 巻き戻し: この改名が書いたばかりのファイル。版を残せなくても消す (巻き戻しを止めない)
+      try { await unlinkLocked(abs, { backup: "best-effort" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") rollbackComplete = false; }
     }
     for (const r of restoreActions) {
       try { await writeFileContent(r.absPath, r.originalContent); } catch { rollbackComplete = false; }
@@ -729,7 +730,7 @@ async function _undoEntityRenameImpl(
     }
     // (2) restore した old path を削除 (= 元の rename 完了時は不在)
     for (const absPath of restoredOldFromPaths) {
-      try { await unlinkLocked(absPath); } catch { /* best effort */ }
+      try { await unlinkLocked(absPath, { backup: "best-effort" }); } catch { /* best effort */ }
     }
     // (3) new path content を undo 開始時 bytes で復元 (delete 前)
     for (const npc of currentNewPathContents) {

@@ -1,18 +1,30 @@
 /**
- * 設計ファイルの「上書きされる前の版」 (fileBackup が残したもの) を、設計の種類と id で引く。
+ * 設計ファイルの「上書きされる前の版」・「消す直前の版」 (fileBackup が残したもの) を、設計の種類と id で引く。
  * 画面からは、編集セッション (下書き) として復元する。AI (MCP) からは、編集中でなければ直接書き戻す。
+ *
+ * 種類 (resourceType) は 2 つの形がある (#1798):
+ * - ファイル 1 つが設計 1 件 (テーブル・画面・汎用定義・規約・画面フローの位置・拡張など)。版はそのファイルの版
+ * - ファイルの一部が設計 1 件 (技術スタック = harmony.json の techStack・独自部品 = layout-components.json の 1 件)。
+ *   版は、そのファイルの版から、その部分を取り出したもの (中身が同じ版は 1 つにまとめる)
+ * 消した設計を戻すときは、消す直前の控え (removalContext.ts) から、一覧の登録と並び・画面の遷移と位置も戻す。
  * 仕様: docs/spec/file-backup.md
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { withProjectLock } from "./storageCore.js";
+import { genericDefinitionsDir, withProjectLock } from "./storageCore.js";
 import {
-  actionsDir, readEntityReadOnly, readProject, resolveDataRoot, writeProject, writeBusinessFlow, writePageLayout, writeProcessFlow, writeReport, writeSequence, writeTable, writeView, writeViewDefinition,
+  actionsDir, conventionsFile, extensionsDir, harmonyFile, layoutComponentsFile, readEntityReadOnly, readProject, resolveDataRoot, screenFlowPositionsFile,
+  upsertLayoutComponent, writeBusinessFlow, writeConventions, writeExtensionsFile, writeGenericDefinition, writePageLayout, writeProcessFlow, writeProject,
+  writeReport, writeScreenEntity, writeScreenFlowPositions, writeSequence, writeTable, writeView, writeViewDefinition, type ExtensionFileKind,
 } from "./projectStorage.js";
-import { listBackupVersions, readBackupVersion, versionIdToIso, type BackupVersion } from "./fileBackup.js";
-import { assertSafeName } from "./security/idValidator.js";
+import { EXTENSION_FILE_NAMES } from "./projectStorageSchema.js";
+import { listBackupVersions, readBackupVersion, readRemovedContext, versionIdToIso, type BackupVersion } from "./fileBackup.js";
+import { registrySnapshotOf, type RegistrySnapshot, type ScreenFlowSnapshot } from "./removalContext.js";
+import { assertKind, assertSafeName } from "./security/idValidator.js";
 
-/** 版を引ける設計の種類 (編集セッションの resourceType) と、そのファイルの置き場所 (データフォルダからの相対) */
+type Rec = Record<string, unknown>;
+
+/** 版を引ける設計の種類 (ファイル 1 つが 1 件のもの) と、そのファイルの置き場所 (データフォルダからの相対) */
 const DIRS: Record<string, string> = {
   "table": "tables",
   "process-flow": "process-flows",
@@ -22,88 +34,387 @@ const DIRS: Record<string, string> = {
   "business-flow": "business-flows",
   "report": "reports",
   "page-layout": "page-layouts",
+  "screen": "screens",
 };
-export const VERSIONED_RESOURCE_TYPES = Object.keys(DIRS);
 
-/** 設計の種類 + id から、ワークスペースからの相対パス (例: `harmony/tables/orders.json`) */
-export async function versionedRelPath(root: string, resourceType: string, resourceId: string): Promise<string> {
-  const dir = DIRS[resourceType];
-  if (!dir) throw new Error(`この種類 (${resourceType}) は、保存前の版に対応していません (対応: ${VERSIONED_RESOURCE_TYPES.join(" / ")})`);
-  assertSafeName(resourceId, "id");
-  const dataRoot = await resolveDataRoot(root);
-  let file = path.join(dataRoot, dir, `${resourceId}.json`);
-  if (resourceType === "process-flow") {
-    // 古い配置 (actions/) にしか無い処理フローは、そちらのファイル
-    const exists = await fs.access(file).then(() => true, () => false);
-    const legacy = path.join(actionsDir(dataRoot), `${resourceId}.json`);
-    if (!exists && await fs.access(legacy).then(() => true, () => false)) file = legacy;
+/** 1 つしかない設計 (id は要らない。渡されても見ない) */
+const SINGLETONS = ["convention", "tech-stack", "screen-flow"] as const;
+
+/**
+ * 版を引ける設計の種類のすべて (designer__list_versions / restore_version の resourceType)。
+ * 足すときは、versionTarget・writeVersion・mcpDeleteTools.ts の種類の対応・fileVersions の試験 (deleteRestore.test.ts) をそろえる
+ */
+export const VERSIONED_RESOURCE_TYPES = [...Object.keys(DIRS), "generic-definition", "convention", "tech-stack", "layout-component", "screen-flow", "extension"];
+
+/** 種類ごとの、人と AI が読む名前 */
+export const RESOURCE_TYPE_LABELS: Record<string, string> = {
+  "table": "テーブル", "process-flow": "処理フロー", "view": "DB ビュー", "view-definition": "ビュー定義", "sequence": "シーケンス",
+  "business-flow": "業務フロー", "report": "帳票", "page-layout": "ページレイアウト", "screen": "画面", "generic-definition": "汎用定義",
+  "convention": "規約", "tech-stack": "技術スタック", "layout-component": "独自部品", "screen-flow": "画面フローの位置", "extension": "拡張",
+};
+
+/** 版の対象: どのファイルの版か・ファイルの一部ならその取り出し方 */
+interface VersionTarget {
+  /** ワークスペースからの相対パス (版の置き場の鍵) */
+  relPath: string;
+  /** ファイルの一部が 1 件のとき、その部分を取り出す (無ければ undefined) */
+  pick?: (doc: unknown) => unknown;
+}
+
+const isRec = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
+const toRel = (root: string, abs: string): string => path.relative(root, abs).split(path.sep).join("/");
+
+/** 汎用定義の id (`<種類>/<名前>`。編集セッションの `<種類>__<名前>` も受ける) を分ける */
+export function splitGenericDefinitionId(id: string): { kind: string; name: string } {
+  const at = id.includes("/") ? id.indexOf("/") : id.indexOf("__");
+  if (at <= 0) throw new Error(`汎用定義の id は「種類/名前」で指定してください (例: message/stock-shortage): ${id}`);
+  const kind = id.slice(0, at);
+  const name = id.slice(at + (id.includes("/") ? 1 : 2));
+  assertKind(kind, "汎用定義の種類");
+  assertSafeName(name, "汎用定義の名前");
+  return { kind, name };
+}
+
+function extensionTypeOf(id: string): ExtensionFileKind {
+  if (!(id in EXTENSION_FILE_NAMES)) throw new Error(`拡張の id は、拡張の種別 (${Object.keys(EXTENSION_FILE_NAMES).join(" / ")}) で指定してください: ${id}`);
+  return id as ExtensionFileKind;
+}
+
+async function versionTarget(root: string, resourceType: string, resourceId: string): Promise<VersionTarget> {
+  if (!VERSIONED_RESOURCE_TYPES.includes(resourceType)) {
+    throw new Error(`この種類 (${resourceType}) は、保存前の版に対応していません (対応: ${VERSIONED_RESOURCE_TYPES.join(" / ")})`);
   }
-  return path.relative(root, file).split(path.sep).join("/");
+  const dataRoot = await resolveDataRoot(root);
+  const dir = DIRS[resourceType];
+  if (dir) {
+    assertSafeName(resourceId, "id");
+    let file = path.join(dataRoot, dir, `${resourceId}.json`);
+    if (resourceType === "process-flow") {
+      // 古い配置 (actions/) にしか無い処理フローは、そちらのファイル
+      const exists = await fs.access(file).then(() => true, () => false);
+      const legacy = path.join(actionsDir(dataRoot), `${resourceId}.json`);
+      if (!exists && await fs.access(legacy).then(() => true, () => false)) file = legacy;
+    }
+    return { relPath: toRel(root, file) };
+  }
+  switch (resourceType) {
+    case "generic-definition": {
+      const { kind, name } = splitGenericDefinitionId(resourceId);
+      return { relPath: toRel(root, path.join(genericDefinitionsDir(dataRoot, kind), `${name}.json`)) };
+    }
+    case "convention": return { relPath: toRel(root, conventionsFile(dataRoot)) };
+    case "screen-flow": return { relPath: toRel(root, screenFlowPositionsFile(dataRoot)) };
+    case "extension": return { relPath: toRel(root, path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[extensionTypeOf(resourceId)])) };
+    case "tech-stack": return { relPath: toRel(root, harmonyFile(root)), pick: (d) => (isRec(d) ? d.techStack : undefined) };
+    case "layout-component": {
+      assertSafeName(resourceId, "id");
+      return {
+        relPath: toRel(root, layoutComponentsFile(dataRoot)),
+        pick: (d) => (isRec(d) && Array.isArray(d.components) ? d.components.find((c) => isRec(c) && c.id === resourceId) : undefined),
+      };
+    }
+    default: throw new Error(`この種類 (${resourceType}) は、保存前の版に対応していません`);
+  }
+}
+
+/** 設計の種類 + id から、版の置き場の鍵になるファイルの、ワークスペースからの相対パス (例: `harmony/tables/orders.json`) */
+export async function versionedRelPath(root: string, resourceType: string, resourceId: string): Promise<string> {
+  return (await versionTarget(root, resourceType, resourceId)).relPath;
 }
 
 /**
  * 設計 1 件の原本ファイルの場所 (続編 第 9 弾 #179。AI や Git で扱うときに、パスを渡せるように)。
- * 版を引ける種類に加えて、画面 (`screens/<id>.json`) も引ける。ファイルが無ければ exists は false。
+ * 版を引ける種類に加えて、画面の項目 (`screens/<id>.json`) も引ける。ファイルが無ければ exists は false。
  */
-const LOCATE_DIRS: Record<string, string> = { ...DIRS, screen: "screens", "screen-item": "screens" };
+const LOCATE_DIRS: Record<string, string> = { ...DIRS, "screen-item": "screens" };
 export async function locateEntityFile(root: string, resourceType: string, resourceId: string): Promise<{ relPath: string; absPath: string; exists: boolean }> {
-  if (!(resourceType in DIRS)) {
-    const dir = LOCATE_DIRS[resourceType];
-    if (!dir) throw new Error(`この種類 (${resourceType}) は、ファイルの場所を引けません`);
+  let relPath: string;
+  if (LOCATE_DIRS[resourceType] && !(resourceType in DIRS)) {
     assertSafeName(resourceId, "id");
     const dataRoot = await resolveDataRoot(root);
-    const file = path.join(dataRoot, dir, `${resourceId}.json`);
-    return { relPath: path.relative(root, file).split(path.sep).join("/"), absPath: file, exists: await fs.access(file).then(() => true, () => false) };
+    relPath = toRel(root, path.join(dataRoot, LOCATE_DIRS[resourceType], `${resourceId}.json`));
+  } else if (resourceType in DIRS || resourceType === "generic-definition") {
+    relPath = await versionedRelPath(root, resourceType, resourceId);
+  } else {
+    throw new Error(`この種類 (${resourceType}) は、ファイルの場所を引けません`);
   }
-  const relPath = await versionedRelPath(root, resourceType, resourceId);
   const absPath = path.join(root, ...relPath.split("/"));
   return { relPath, absPath, exists: await fs.access(absPath).then(() => true, () => false) };
 }
 
-export async function listEntityVersions(root: string, resourceType: string, resourceId: string): Promise<BackupVersion[]> {
-  return listBackupVersions(root, await versionedRelPath(root, resourceType, resourceId));
-}
-
-/** 版の中身 (JSON として読めること、設計の id が合っていることを確かめて返す) */
-export async function readEntityVersion(root: string, resourceType: string, resourceId: string, versionId: string): Promise<unknown> {
-  const rel = await versionedRelPath(root, resourceType, resourceId);
+async function readVersionJson(root: string, rel: string, versionId: string): Promise<unknown> {
   const raw = await readBackupVersion(root, rel, versionId);
   if (raw === null) throw new Error(`版 ${versionId} が見つかりません (古い版は自動で消えます)`);
-  let data: unknown;
-  try { data = JSON.parse(raw); } catch { throw new Error(`版 ${versionId} は JSON として読めないため、戻せません`); }
+  try { return JSON.parse(raw); } catch { throw new Error(`版 ${versionId} は JSON として読めないため、戻せません`); }
+}
+
+export async function listEntityVersions(root: string, resourceType: string, resourceId: string): Promise<BackupVersion[]> {
+  const target = await versionTarget(root, resourceType, resourceId);
+  const all = await listBackupVersions(root, target.relPath);
+  if (!target.pick) return all;
+  // ファイルの一部の設計: その部分がある版だけ。中身が同じ版が続くときは、いちばん古いもの (その中身になった直後の上書きの版) だけ残す
+  const out: BackupVersion[] = [];
+  let prevText: string | null = null;
+  for (const v of [...all].reverse()) {
+    const doc = await readVersionJson(root, target.relPath, v.id).catch(() => null);
+    const part = target.pick(doc);
+    if (part === undefined || part === null) { prevText = null; continue; }
+    const text = JSON.stringify(part);
+    if (text === prevText) continue;
+    prevText = text;
+    out.push({ ...v, size: text.length });
+  }
+  return out.reverse();
+}
+
+/** 版の中身 (JSON として読めること、設計の id が合っていることを確かめて返す)。ファイルの一部の設計は、その部分 */
+export async function readEntityVersion(root: string, resourceType: string, resourceId: string, versionId: string): Promise<unknown> {
+  const target = await versionTarget(root, resourceType, resourceId);
+  const whole = await readVersionJson(root, target.relPath, versionId);
+  const data = target.pick ? target.pick(whole) : whole;
+  if (data === undefined || data === null) throw new Error(`版 ${versionId} には、${RESOURCE_TYPE_LABELS[resourceType] ?? resourceType} ${resourceId} がありません`);
   if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error(`版 ${versionId} の中身が設計の形ではありません`);
-  const d = data as Record<string, unknown>;
-  const id = resourceType === "process-flow" ? (d.meta as Record<string, unknown> | undefined)?.id : d.id;
-  if (typeof id === "string" && id !== resourceId) throw new Error(`版 ${versionId} の id (${id}) が、戻し先 (${resourceId}) と違います`);
+  const d = data as Rec;
+  if (resourceType in DIRS || resourceType === "layout-component") {
+    const id = resourceType === "process-flow" ? (d.meta as Rec | undefined)?.id : d.id;
+    if (typeof id === "string" && id !== resourceId) throw new Error(`版 ${versionId} の id (${id}) が、戻し先 (${resourceId}) と違います`);
+  }
   return data;
 }
 
+/** いまの内容 (ファイルの一部の設計は、その部分)。無ければ undefined */
+export async function readCurrentVersioned(root: string, resourceType: string, resourceId: string): Promise<unknown> {
+  const target = await versionTarget(root, resourceType, resourceId);
+  let doc: unknown;
+  try { doc = JSON.parse(await fs.readFile(path.join(root, ...target.relPath.split("/")), "utf-8")); } catch { return undefined; }
+  const part = target.pick ? target.pick(doc) : doc;
+  return part === null ? undefined : part;
+}
+
 /** 通常の保存と同じ書き込み (uuid の不変・保存時の整理・一意性の検査を通る)。呼ぶときに引く (読み込み時に storage の関数を束ねない) */
-const writerFor = (resourceType: string): ((id: string, data: unknown, root: string) => Promise<unknown>) | undefined => ({
-  "table": writeTable,
-  "process-flow": writeProcessFlow,
-  "view": writeView,
-  "view-definition": writeViewDefinition,
-  "sequence": writeSequence,
-  "business-flow": (id: string, data: unknown, root: string) => writeBusinessFlow(id, data, root),
-  "report": (id: string, data: unknown, root: string) => writeReport(id, data, root),
-  "page-layout": (id: string, data: unknown, root: string) => writePageLayout(id, data, root),
-} as Record<string, (id: string, data: unknown, root: string) => Promise<unknown>>)[resourceType];
+async function writeVersion(root: string, resourceType: string, resourceId: string, data: unknown): Promise<void> {
+  switch (resourceType) {
+    case "table": return writeTable(resourceId, data, root);
+    case "process-flow": return writeProcessFlow(resourceId, data, root);
+    case "view": return writeView(resourceId, data, root);
+    case "view-definition": return writeViewDefinition(resourceId, data, root);
+    case "sequence": return writeSequence(resourceId, data, root);
+    case "business-flow": await writeBusinessFlow(resourceId, data, root); return;
+    case "report": await writeReport(resourceId, data, root); return;
+    case "page-layout": return writePageLayout(resourceId, data, root);
+    case "screen": return writeScreenEntity(resourceId, data, root);
+    case "generic-definition": { const { kind, name } = splitGenericDefinitionId(resourceId); return writeGenericDefinition(name, kind, data, root); }
+    case "convention": return writeConventions(data, root);
+    case "screen-flow": return writeScreenFlowPositions(data, root);
+    case "extension": return writeExtensionsFile(extensionTypeOf(resourceId), data, root);
+    case "layout-component": await upsertLayoutComponent(data as { id: string }, root); return;
+    case "tech-stack":
+      await withProjectLock(root, async () => {
+        const project = await readProject(root);
+        if (!isRec(project)) throw new Error("harmony.json を読めません");
+        await writeProject({ ...project, techStack: data }, root);
+      });
+      return;
+    default: throw new Error(`この種類 (${resourceType}) は、保存前の版に対応していません`);
+  }
+}
+
+/** 書き戻しの結果 */
+export interface RestoreResult {
+  restoredFrom: string;
+  /** 戻す前に、戻し先がもうあったか (あったときは、いまの内容も版に残っている) */
+  replaced: boolean;
+  /** 一覧 (harmony.json) の登録を戻したか */
+  registry?: "restored" | "already" | "not-found";
+  /** 戻した画面の遷移の id */
+  transitionsRestored?: string[];
+  /** 戻さなかった画面の遷移と理由 */
+  transitionsSkipped?: Array<{ id: string; reason: string }>;
+  /** フロー図の位置を戻したか */
+  positionRestored?: boolean;
+  /** 拡張の 1 件だけを戻したとき、その名前 */
+  entry?: string;
+  /** 戻す 1 件が、いまも同じ中身だった (書いていない) */
+  unchanged?: boolean;
+}
+
+/** 書き戻す先がもうあるのに、上書きの許しが無い (#1798)。版といまの内容の違う所 (いちばん外の欄) を添える */
+export class RestoreTargetExistsError extends Error {
+  constructor(label: string, readonly changed: string[] = []) {
+    super(`${label} は、いまもあります。書き戻すと、いまの内容を置き換えます (いまの内容も版に残ります)。${changed.length ? `版といまの内容の違う所: ${changed.slice(0, 20).join(", ")}${changed.length > 20 ? " ほか" : ""}。` : ""}designer__get_* などでいまの内容と版 (designer__list_versions) を確かめてから、置き換えてよいときだけ overwrite: true を付けて、もう一度呼んでください`);
+    this.name = "RestoreTargetExistsError";
+  }
+}
+
+/** いちばん外の欄で、2 つの値の違う所 (更新日時・uuid は数えない) */
+function changedKeys(a: unknown, b: unknown): string[] {
+  if (!isRec(a) || !isRec(b)) return JSON.stringify(a) === JSON.stringify(b) ? [] : ["(全体)"];
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].filter((k) => k !== "updatedAt" && k !== "uuid" && JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort();
+}
+
+/** 拡張の 1 件 (工程・応答の型はキー、項目の型は kind、きっかけ・DB 操作は value) */
+function extensionEntryOf(type: ExtensionFileKind, doc: unknown, entry: string): unknown {
+  if (!isRec(doc)) return undefined;
+  const body = doc[type];
+  if (type === "steps" || type === "responseTypes") return isRec(body) && Object.hasOwn(body, entry) ? body[entry] : undefined;
+  const field = type === "fieldTypes" ? "kind" : "value";
+  return Array.isArray(body) ? body.find((x) => isRec(x) && x[field] === entry) : undefined;
+}
+
+/**
+ * 拡張の、消した 1 件だけを、いまのファイルへ戻す (#1798。ファイル全体を戻すと、消したあとのほかの人の変更が消えるため)。
+ * いまのファイルにその 1 件が無ければ足す。同じ中身なら何もしない。違う中身があれば、違う所を挙げて断る (overwrite で、その 1 件だけ置き換える)
+ */
+async function restoreExtensionEntry(root: string, typeId: string, versionId: string, entry: string, overwrite: boolean): Promise<RestoreResult> {
+  const type = extensionTypeOf(typeId);
+  const target = await versionTarget(root, "extension", typeId);
+  const whole = await readVersionJson(root, target.relPath, versionId);
+  const fromVersion = extensionEntryOf(type, whole, entry);
+  if (fromVersion === undefined) throw new Error(`版 ${versionId} には、拡張 ${type} の ${entry} がありません`);
+  const current = await readCurrentVersioned(root, "extension", typeId);
+  const base: Rec = isRec(current) ? structuredClone(current) : { ...(isRec(whole) && typeof whole.namespace === "string" ? { namespace: whole.namespace } : {}) };
+  const now = extensionEntryOf(type, base, entry);
+  const result: RestoreResult = { restoredFrom: versionIdToIso(versionId), replaced: now !== undefined, entry };
+  if (now !== undefined && JSON.stringify(now) === JSON.stringify(fromVersion)) return { ...result, replaced: false, unchanged: true };
+  if (now !== undefined && !overwrite) throw new RestoreTargetExistsError(`拡張 ${type} の ${entry}`, changedKeys(fromVersion, now));
+  if (type === "steps" || type === "responseTypes") {
+    base[type] = { ...(isRec(base[type]) ? base[type] as Rec : {}), [entry]: structuredClone(fromVersion) };
+  } else {
+    const field = type === "fieldTypes" ? "kind" : "value";
+    const list = Array.isArray(base[type]) ? [...(base[type] as unknown[])] : [];
+    const at = list.findIndex((x) => isRec(x) && x[field] === entry);
+    if (at >= 0) list[at] = structuredClone(fromVersion); else list.push(structuredClone(fromVersion));
+    base[type] = list;
+  }
+  await writeExtensionsFile(type, base, root);
+  return result;
+}
 
 /**
  * AI 用: 版を、通常の保存と同じ経路で書き戻す (現在の内容は、書き戻しの前に世代として残る)。
- * uuid は、いまの設計のものを保つ (版が、削除→作り直しの前の別の uuid でも、設計の同一性は変えない)。
+ * - 戻し先がいまもあるとき: uuid は、いまの設計のものを保つ (版が、削除→作り直しの前の別の uuid でも、設計の同一性は変えない)。
+ *   requireOverwrite が true で overwrite が無ければ、書かずに RestoreTargetExistsError (MCP の designer__restore_version)
+ * - 消した設計を戻すとき (戻し先が無い): 版の uuid を保つ。消す直前の控えがあれば、一覧の登録と並び・画面の遷移と位置も戻す
  */
-export async function restoreEntityVersionToFile(root: string, resourceType: string, resourceId: string, versionId: string): Promise<{ restoredFrom: string }> {
-  const data = await readEntityVersion(root, resourceType, resourceId, versionId) as Record<string, unknown>;
-  const write = writerFor(resourceType);
-  if (!write) throw new Error(`この種類 (${resourceType}) は、保存前の版に対応していません`);
+export async function restoreEntityVersionToFile(
+  root: string, resourceType: string, resourceId: string, versionId: string,
+  opts: { requireOverwrite?: boolean; overwrite?: boolean; entry?: string } = {},
+): Promise<RestoreResult> {
+  if (opts.entry !== undefined) {
+    if (resourceType !== "extension") throw new Error("entry (1 件だけ戻す) は、拡張 (extension) のときだけ使えます");
+    return restoreExtensionEntry(root, resourceId, versionId, opts.entry, opts.overwrite === true);
+  }
+  const data = await readEntityVersion(root, resourceType, resourceId, versionId) as Rec;
+  const current = await readCurrentVersioned(root, resourceType, resourceId);
+  const exists = current !== undefined;
+  if (exists && opts.requireOverwrite && !opts.overwrite) {
+    throw new RestoreTargetExistsError(`${RESOURCE_TYPE_LABELS[resourceType] ?? resourceType}${SINGLETONS.includes(resourceType as never) ? "" : ` ${resourceId}`}`, changedKeys(data, current));
+  }
   const next = structuredClone(data);
-  delete next.uuid;
-  if (resourceType === "process-flow" && next.meta && typeof next.meta === "object") delete (next.meta as Record<string, unknown>).uuid;
-  await write(resourceId, next, root);
+  if (exists) {
+    delete next.uuid;
+    if (resourceType === "process-flow" && isRec(next.meta)) delete next.meta.uuid;
+  }
+  await writeVersion(root, resourceType, resourceId, next);
+  const result: RestoreResult = { restoredFrom: versionIdToIso(versionId), replaced: exists };
+  if (!exists && REGISTRY_KEY_OF_TYPE[resourceType]) Object.assign(result, await restoreRegistry(root, resourceType, resourceId, versionId));
   await syncRegistryEntry(root, resourceType, resourceId); // 一覧の名前・列数・更新日時を、書き戻した内容に合わせる (画面の保存・update_table と同じ)
-  return { restoredFrom: versionIdToIso(versionId) };
+  return result;
+}
+
+/** 一覧 (harmony.json の entities.<欄>) に載る種類 */
+const REGISTRY_KEY_OF_TYPE: Record<string, string> = {
+  "screen": "screens", "table": "tables", "process-flow": "processFlows", "view": "views", "view-definition": "viewDefinitions", "sequence": "sequences", "page-layout": "pageLayouts",
+};
+
+/** 消す直前の控え。無ければ (古い版・画面の外で消したなど)、harmony.json の版から探す */
+async function removalSnapshot(root: string, resourceType: string, resourceId: string, versionId: string): Promise<{ registry?: RegistrySnapshot; screenFlow?: ScreenFlowSnapshot }> {
+  const rel = await versionedRelPath(root, resourceType, resourceId);
+  const ctx = await readRemovedContext(root, rel, versionId);
+  const out: { registry?: RegistrySnapshot; screenFlow?: ScreenFlowSnapshot } = {};
+  if (isRec(ctx?.registry)) out.registry = ctx.registry as unknown as RegistrySnapshot;
+  if (isRec(ctx?.screenFlow)) out.screenFlow = ctx.screenFlow as unknown as ScreenFlowSnapshot;
+  if (out.registry) return out;
+  const key = REGISTRY_KEY_OF_TYPE[resourceType];
+  const hRel = toRel(root, harmonyFile(root));
+  for (const v of await listBackupVersions(root, hRel)) {
+    const doc = await readVersionJson(root, hRel, v.id).catch(() => null);
+    const snap = registrySnapshotOf(doc, key, resourceId);
+    if (!snap) continue;
+    out.registry = snap;
+    if (resourceType === "screen" && !out.screenFlow) {
+      const ents = isRec(doc) && isRec(doc.entities) ? doc.entities : {};
+      const transitions = (Array.isArray(ents.screenTransitions) ? ents.screenTransitions : []).filter((e): e is Rec => isRec(e) && (e.sourceScreenId === resourceId || e.targetScreenId === resourceId));
+      if (transitions.length) out.screenFlow = { transitions };
+    }
+    break;
+  }
+  return out;
+}
+
+/** 消した設計を戻したあと: 一覧の登録を元の並びへ戻す。画面は遷移とフロー図の位置も (つながる先の画面がいまも無ければ、その遷移は戻さない) */
+async function restoreRegistry(root: string, resourceType: string, resourceId: string, versionId: string): Promise<Partial<RestoreResult>> {
+  const key = REGISTRY_KEY_OF_TYPE[resourceType];
+  const snap = await removalSnapshot(root, resourceType, resourceId, versionId);
+  const out: Partial<RestoreResult> = {};
+  await withProjectLock(root, async () => {
+    const project = await readProject(root);
+    if (!isRec(project)) return;
+    const entities: Rec = isRec(project.entities) ? { ...project.entities } : {};
+    const list = Array.isArray(entities[key]) ? [...(entities[key] as unknown[])] : [];
+    let changed = false;
+    if (list.some((e) => isRec(e) && e.id === resourceId)) out.registry = "already";
+    else if (!snap.registry) out.registry = "not-found";
+    else {
+      const entry = structuredClone(snap.registry.entry);
+      const after = snap.registry.afterId === null ? -1 : list.findIndex((e) => isRec(e) && e.id === snap.registry!.afterId);
+      const at = after >= 0 ? after + 1 : Math.min(Math.max(snap.registry.index, 0), list.length);
+      list.splice(at, 0, entry);
+      if (key === "screens") list.forEach((e, i) => { if (isRec(e)) e.no = i + 1; }); // 画面の並び番号は 1..N (消すときに振り直している)
+      else if (typeof entry.no === "number" && list.some((e) => e !== entry && isRec(e) && e.no === entry.no)) {
+        entry.no = list.reduce<number>((m, e) => Math.max(m, isRec(e) && typeof e.no === "number" ? e.no : 0), 0) + 1;
+      }
+      entities[key] = list;
+      out.registry = "restored";
+      changed = true;
+    }
+    if (resourceType === "screen" && snap.screenFlow?.transitions?.length) {
+      const screenIds = new Set((Array.isArray(entities.screens) ? entities.screens : []).filter(isRec).map((s) => String(s.id)));
+      const transitions = Array.isArray(entities.screenTransitions) ? [...(entities.screenTransitions as unknown[])] : [];
+      const used = new Set(transitions.filter(isRec).map((t) => String(t.id)));
+      const restored: string[] = [];
+      const skipped: Array<{ id: string; reason: string }> = [];
+      for (const t of snap.screenFlow.transitions) {
+        const id = String(t.id);
+        const other = t.sourceScreenId === resourceId ? t.targetScreenId : t.sourceScreenId;
+        if (used.has(id)) skipped.push({ id, reason: "同じ id の遷移が、いまもあります" });
+        else if (typeof other === "string" && other !== resourceId && !screenIds.has(other)) skipped.push({ id, reason: `つながる先の画面 ${other} が、いまはありません` });
+        else { transitions.push(structuredClone(t)); used.add(id); restored.push(id); }
+      }
+      if (restored.length) { entities.screenTransitions = transitions; changed = true; }
+      out.transitionsRestored = restored;
+      if (skipped.length) out.transitionsSkipped = skipped;
+    }
+    if (changed) {
+      const meta = isRec(project.meta) ? { ...project.meta, updatedAt: new Date().toISOString() } : project.meta;
+      await writeProject({ ...project, ...(meta ? { meta } : {}), entities }, root);
+    }
+  });
+  if (resourceType === "screen" && snap.screenFlow && (snap.screenFlow.position !== undefined || snap.screenFlow.transitionPositions)) {
+    const dataRoot = await resolveDataRoot(root);
+    let pos: Rec = {};
+    try { const raw = JSON.parse(await fs.readFile(screenFlowPositionsFile(dataRoot), "utf-8")) as unknown; if (isRec(raw)) pos = raw; } catch { /* 無ければ作る */ }
+    const positions: Rec = isRec(pos.positions) ? { ...pos.positions } : {};
+    const trans: Rec = isRec(pos.transitions) ? { ...pos.transitions } : {};
+    let changed = false;
+    if (snap.screenFlow.position !== undefined && !(resourceId in positions)) { positions[resourceId] = snap.screenFlow.position; changed = true; out.positionRestored = true; }
+    for (const [id, p] of Object.entries(snap.screenFlow.transitionPositions ?? {})) {
+      if ((out.transitionsRestored ?? []).includes(id) && !(id in trans)) { trans[id] = p; changed = true; }
+    }
+    if (changed) await writeScreenFlowPositions({ ...pos, positions, transitions: trans, updatedAt: new Date().toISOString() }, root);
+  }
+  return out;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
