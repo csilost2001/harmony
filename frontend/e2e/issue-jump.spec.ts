@@ -52,30 +52,28 @@ test.describe("要確認の「直す」", { tag: ["@regression"] }, () => {
   test("画面項目・テーブルの列・処理フローの工程: 開いて選び、欄に印が付く。編集は始まらず、ファイルは変わらない", async ({ page }) => {
     const before = await Promise.all([file("screens", "cart.json"), file("tables", "product-master.json"), file("process-flows", "cart-add.json")].map((p) => fs.readFile(p, "utf-8")));
 
-    // 画面項目: 項目定義の画面で行が選ばれ、イベントの行が開いて「呼ぶ処理フロー」に印
+    // 画面項目: 画面のデザインで項目を置いた部品が選ばれ、右の詳細の「動き」でイベントの行が開いて「呼ぶ処理フロー」に印
+    // (#1768 の PR 3 で、飛び先を項目定義の行から右の詳細の欄に替えた。screen-unified-editor.md 2.7.3)
     await fix(page, "のイベントが呼ぶ処理フロー「no-such-flow」がありません");
-    await expect(page).toHaveURL(/\/screen\/items\/cart#item=addQuantity\/events\[0\]\.handlerFlowId$/);
-    const itemRow = page.locator('tr[data-deeplink="item:addQuantity"]');
-    await expect(itemRow).toHaveClass(/screen-items-row-selected/, { timeout: 15000 });
+    await expect(page).toHaveURL(/\/screen\/design\/cart#item=addQuantity\/events\[0\]\.handlerFlowId$/);
+    const inspector = page.locator('[data-testid="layout-inspector"]:visible');
+    await expect(inspector).toHaveAttribute("data-node-id", "addQuantity", { timeout: 15000 });
+    await expect(page.locator('[data-testid="detail-tab-behavior"]:visible')).toHaveAttribute("aria-selected", "true");
     const itemMark = page.locator("[data-issue-jump]");
     await expect(itemMark).toHaveCount(1, { timeout: 10000 });
     await expect(itemMark).toContainText("呼ぶ処理フロー");
-    await expect(page.locator("tr.screen-items-event-row [data-issue-jump]")).toHaveCount(1);
-    await expect(page.getByTestId("edit-mode-start")).toBeVisible();
+    await expect(inspector.locator('[data-event-index="0"] [data-issue-jump]')).toHaveCount(1);
+    await expect(page.locator('[data-testid="edit-mode-start"]:visible')).toBeVisible();
 
-    // 値の出所と保存先: 表示の項目は、詳細の行が開いて「Binding 設定」に印。入力の項目は、行を選ぶまでで、理由を知らせる
-    await fix(page, "項目「カート点数」の結びつき先");
-    await expect(page.locator('tr[data-deeplink="item:cartItemCount"]')).toHaveClass(/screen-items-row-selected/, { timeout: 15000 });
-    const bindMark = page.locator(".screen-items-output-section[data-issue-jump]");
-    await expect(bindMark).toHaveCount(1, { timeout: 10000 });
-    await expect(bindMark).toContainText("Binding 設定");
-    await fix(page, "項目「商品コード」の結びつき先");
-    await expect(page.locator('tr[data-deeplink="item:addProductCode"]')).toHaveClass(/screen-items-row-selected/, { timeout: 15000 });
-    await expect(page.getByText(/入力の項目には、項目定義の画面に「値の出所と保存先」の欄が無いため/)).toBeVisible({ timeout: 10000 });
-    await expect(page.locator("[data-issue-jump]")).toHaveCount(0);
-    // 入力の項目では、結びの欄の無い詳細の行を開かない (URL にも欄を付けない)
-    await expect(page).toHaveURL(/#item=addProductCode$/);
-    await expect(page.locator('tr[data-deeplink="item:addProductCode"] + tr.screen-items-detail-row')).toHaveCount(0);
+    // 値の出所と保存先: 入出力に関わらず、右の詳細の「データ」の値の出所と保存先に印 (入力の項目にも欄がある。仕様 5.2)
+    for (const [text, id] of [["項目「カート点数」の結びつき先", "cartItemCount"], ["項目「商品コード」の結びつき先", "addProductCode"]] as const) {
+      await fix(page, text);
+      await expect(inspector, id).toHaveAttribute("data-node-id", id, { timeout: 15000 });
+      await expect(page.locator('[data-testid="detail-tab-data"]:visible'), id).toHaveAttribute("aria-selected", "true");
+      const bindMark = page.locator('[data-detail-field="binding"][data-issue-jump]');
+      await expect(bindMark, id).toHaveCount(1, { timeout: 10000 });
+      await expect(bindMark, id).toContainText("値の出所と保存先");
+    }
 
     // テーブルの列: 列が選ばれ、列の詳細が開いて「スケール」に印
     await fix(page, "カラム「unit_price」の DECIMAL に小数の桁数がありません");

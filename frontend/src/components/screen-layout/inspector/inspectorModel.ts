@@ -30,7 +30,7 @@ const nodeLabel = (n: LayoutNode) => LAYOUT_NODE_LABELS[n.type] ?? n.type;
  * 部品ごとの 4 つのタブ。どのタブにも出すものが無い種類では押せなくし、理由を返す (仕様 2.2)。
  * 入力の項目の「動き」は押せる (決まったこと 3)。項目の無い部品は「見た目」「動き」(リンク・ボタン)「チェック」だけ
  */
-export function detailTabs(node: LayoutNode, item: ScreenItem | undefined, opts: { hideItemEditor?: boolean } = {}): DetailTabState[] {
+export function detailTabs(node: LayoutNode, item?: ScreenItem, opts: { hideItemEditor?: boolean } = {}): DetailTabState[] {
   const label = nodeLabel(node);
   const dataReason = (): string | undefined => {
     if (ITEM_HOST_TYPES.has(node.type)) return undefined;

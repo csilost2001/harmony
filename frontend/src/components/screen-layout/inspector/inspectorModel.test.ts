@@ -9,7 +9,7 @@ import { paramItemId } from "./behaviorModel";
 import { fillFromColumn } from "../../../utils/itemColumnMismatch";
 import { removalMessage, removalSummary } from "../useLayoutOps";
 
-const item = (x: Partial<ScreenItem> & { id: string }): ScreenItem => ({ label: x.id, type: "string", ...x } as ScreenItem);
+const item = (x: Record<string, unknown> & { id: string }): ScreenItem => ({ label: x.id, type: "string", ...x } as unknown as ScreenItem);
 const node = (type: LayoutNode["type"], x: Partial<LayoutNode> = {}): LayoutNode => ({ id: `${type}1`, type, ...x } as LayoutNode);
 const reasons = (n: LayoutNode, i?: ScreenItem) => Object.fromEntries(detailTabs(n, i).map((t) => [t.id, t.disabledReason ?? null]));
 
@@ -59,7 +59,7 @@ describe("出す欄 (2.2)", () => {
   it("一覧では型・入出力・入力の決まりを出さない。表示の項目では必須・桁・入力例・選択肢を出さない", () => {
     const list = item({ id: "l" });
     expect(showItemField("type", { ...list, type: undefined } as unknown as ScreenItem, true)).toBe(false);
-    const out = item({ id: "o", direction: "out", type: undefined } as Partial<ScreenItem> & { id: string });
+    const out = item({ id: "o", direction: "out", type: undefined });
     expect(showItemField("required", out, false)).toBe(false);
     expect(showItemField("placeholder", out, false)).toBe(false);
     expect(showItemField("helperText", out, false)).toBe(true);
@@ -69,7 +69,7 @@ describe("出す欄 (2.2)", () => {
     expect(showItemField("maxLength", item({ id: "l", maxLength: 10 }), true)).toBe(true);
   });
   it("今の画面では直せない欄は、値のあるものだけ読むだけで並べる", () => {
-    const x = item({ id: "a", refKey: "k1", defaultValue: "0", binding: { kind: "tableColumn", ref: { tableId: "t", columnId: "c" }, formatHint: "YYYY" } } as unknown as Partial<ScreenItem> & { id: string });
+    const x = item({ id: "a", refKey: "k1", defaultValue: "0", binding: { kind: "tableColumn", ref: { tableId: "t", columnId: "c" }, formatHint: "YYYY" } });
     expect(readOnlyItemFields(x).map((r) => r[1])).toEqual(["refKey", "defaultValue", "binding.formatHint"]);
     expect(readOnlyItemFields(item({ id: "b" }))).toEqual([]);
   });
@@ -106,12 +106,12 @@ describe("小道具", () => {
   });
   it("あとから列に結ぶと、まだ入っていない型・最大桁・必須だけを列から入れる (5.2)", () => {
     const col = { id: "c", physicalName: "phone", name: "電話番号", dataType: "VARCHAR", length: 20, notNull: true } as never;
-    expect(fillFromColumn(item({ id: "p", type: undefined } as Partial<ScreenItem> & { id: string }), col)).toEqual({ patch: { type: "string", maxLength: 20, required: true }, filled: ["型 文字", "最大桁 20", "必須 あり"] });
+    expect(fillFromColumn(item({ id: "p", type: undefined }), col)).toEqual({ patch: { type: "string", maxLength: 20, required: true }, filled: ["型 文字", "最大桁 20", "必須 あり"] });
     // すでに入っている値は変えない (食い違いは「列に合わせる」に出る)
     expect(fillFromColumn(item({ id: "p", type: "integer", maxLength: 50, required: false }), col)).toEqual({ patch: {}, filled: [] });
   });
   it("部品を消したときの知らせ (X-11)", () => {
-    const items = [item({ id: "a", events: [{ id: "click", handlerFlowId: "f" }] as never }), item({ id: "b", binding: { kind: "queryParam", path: "b" } } as Partial<ScreenItem> & { id: string }), item({ id: "c" })];
+    const items = [item({ id: "a", events: [{ id: "click", handlerFlowId: "f" }] as never }), item({ id: "b", binding: { kind: "queryParam", path: "b" } }), item({ id: "c" })];
     const r = removalSummary(items, ["a", "b"], 1, false);
     expect(r).toEqual({ nodes: 1, items: 2, withEvents: 1, withBinding: 1, keptItems: false });
     expect(removalMessage(r)).toContain("画面項目 2 件も消しました (イベントあり 1 件・結びあり 1 件)");
