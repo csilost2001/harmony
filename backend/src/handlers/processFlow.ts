@@ -425,6 +425,8 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
       }
       // S-002 + #1294 I-2: ID validation (RFC #1284 移行期間 compat = EntityId | UUID v4)
       assertEntityIdMcp(a.processFlowId, "processFlowId");
+      // 版は、原本のファイルの版 (画面で開いている中身を返したときも、書くときに確かめるのはファイル)。版は中身より先に読む (間にほかの書き込みが入っても、版が古い側になり、書くときに安全に断られる。#1797)
+      const pfVersion = await readFileVersion((await locateEntityFile(root, "process-flow", a.processFlowId)).absPath);
       // browser-first: ProcessFlowEditor が開いていれば live 状態を取得
       const liveData = await wsBridge.tryCommand("getProcessFlow", { id: a.processFlowId });
       const pfData = liveData ?? await readProcessFlow(a.processFlowId, root);
@@ -432,8 +434,6 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
         throw new McpError(ErrorCode.InvalidParams, `処理フロー ${a.processFlowId} が見つかりません`);
       }
       const source = liveData ? "browser live (unsaved 変更を含む)" : "file";
-      // 版は、原本のファイルの版 (画面で開いている中身を返したときも、書くときに確かめるのはファイル。#1797)
-      const pfVersion = await readFileVersion((await locateEntityFile(root, "process-flow", a.processFlowId)).absPath);
       const enriched = { _version: pfVersion, _mcpSource: source, ...(pfData as Record<string, unknown>) };
       return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }] };
     }

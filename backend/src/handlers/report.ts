@@ -53,9 +53,10 @@ export const handleReportTool: ToolHandler = async (name, args, root, sessionId)
 
     case "designer__get_report": {
       assertEntityIdMcp(a.reportId, "reportId");
+      // 版は中身より先に読む (間にほかの書き込みが入っても、版が古い側になり、書くときに安全に断られる。#1797)
+      const version = await readFileVersion((await locateEntityFile(root, "report", a.reportId)).absPath);
       const report = await readReport(a.reportId, root);
       if (!report) throw new McpError(ErrorCode.InvalidParams, `帳票「${a.reportId}」が見つかりません`);
-      const version = await readFileVersion((await locateEntityFile(root, "report", a.reportId)).absPath);
       return json({ version, report, issues: validateReport(report as unknown as Report, await reportRefs(root)) });
     }
 

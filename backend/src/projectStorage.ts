@@ -24,6 +24,7 @@ import { logWarn } from "./serverLog.js";
 import { DOC_CONFLICT_MARK, DOC_EXISTS_MARK } from "@harmony/shared";
 import { workspaceContextManager } from "./workspaceState.js";
 import { assertPathContained } from "./security/idValidator.js";
+import { expectationFor } from "./writeExpectations.js";
 export {
   DocConflictError,
   DocExistsError,
@@ -350,6 +351,10 @@ async function _migrateScreenCore(screenId: string, root: string, persist: boole
     if (persist) {
       try {
         await fs.rename(entityPath, designPath);
+        // この呼び出しの中で動かした (旧形式を退避した) ので、置き換えの道具の期待の版を「ファイルが無い」に合わせる (#1797。
+        // 合わせないと、続けて書く実体が「ほかの書き込みで変わった」と断られ、退避だけが残る)
+        const exp = expectationFor(entityPath);
+        if (exp) exp.version = null;
       } catch {
         await writeJSON(designPath, current);
       }

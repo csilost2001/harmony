@@ -8,6 +8,7 @@ import path from "path";
 import { DOC_CONFLICT_MARK, DOC_EXISTS_MARK } from "@harmony/shared";
 import { logWarn } from "./serverLog.js";
 import { assertPathContained } from "./security/idValidator.js";
+import { expectationFor } from "./writeExpectations.js";
 import { SCHEMAS_DIR, businessFlowsDir, ensureDataDirFromRoot, reportsDir, resolveDataRoot, withFileLock, writeJSON } from "./storageCore.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -117,6 +118,9 @@ async function writeDoc(store: DocStore, id: string, data: unknown, root: string
     // 壊れているファイルは消さずに退避してから、新しい内容を書く
     await fs.rename(filePath, `${filePath}.broken-${Date.now()}`);
     broken = true;
+    // この呼び出しの中で退避したので、置き換えの道具の期待の版を「ファイルが無い」に合わせる (#1797)
+    const exp = expectationFor(filePath);
+    if (exp) exp.version = null;
   }
   if (opts.createOnly && (prev !== null || broken)) throw new DocExistsError(store.label, id);
   if (opts.expectedUpdatedAt !== undefined && isRecord(prev) && prev.updatedAt !== opts.expectedUpdatedAt) throw new DocConflictError(store.label, id);

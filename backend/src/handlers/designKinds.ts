@@ -126,15 +126,18 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
       if (kind === "genericDefinition") {
         const dk = definitionKindOf(a);
         try { assertSafeName(a.name, "name"); } catch (e) { throw bad((e as Error).message); }
+        // 版は中身より先に読む (間にほかの書き込みが入っても、版が古い側になり、書くときに安全に断られる。#1797)
+        const gdVersion = await readFileVersion(await designFile(root, kind, a.name as string, dk));
         const found = await readGenericDefinition(a.name as string, dk, root);
         if (!found) throw bad(`${dk}「${a.name}」が見つかりません (designer__list_designs で一覧)`);
-        return withVersion(found, await readFileVersion(await designFile(root, kind, a.name as string, dk)));
+        return withVersion(found, gdVersion);
       }
       assertEntityIdMcp(a.id, "id");
       const read = kind === "sequence" ? readSequence : kind === "view" ? readView : readViewDefinition;
+      const docVersion = await readFileVersion(await designFile(root, kind, a.id)); // 版は中身より先に読む (#1797)
       const found = await read(a.id, root);
       if (!found) throw bad(`${kind}「${a.id}」が見つかりません (designer__list_designs で一覧)`);
-      return withVersion(found, await readFileVersion(await designFile(root, kind, a.id)));
+      return withVersion(found, docVersion);
     }
 
     case "designer__save_design": {
@@ -202,16 +205,17 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
     }
 
     case "designer__get_conventions": {
+      // 版は中身より先に読む (#1797)。版を返すのは全体を返すときだけ (一部だけの返りに版を付けると、中身を読まずに全体を置き換える使い方を誘う)
+      const convVersion = await readFileVersion(conventionsFile(await resolveDataRoot(root)));
       const c = await readConventions(root);
       if (!isRecord(c)) return { content: [{ type: "text" as const, text: "規約 (conventions.json) はまだありません (未設定)。designer__update_convention_entries か designer__save_conventions で作れます" }] };
-      const convVersion = await readFileVersion(conventionsFile(await resolveDataRoot(root)));
       const filtered = ["category", "keyPrefix", "query", "keysOnly", "limit", "offset"].some((k) => a[k] !== undefined);
       if (!filtered) {
         const whole = JSON.stringify(c, null, 2);
         if (whole.length <= CONVENTIONS_WHOLE_MAX_CHARS || a.full === true) return { content: [{ type: "text" as const, text: JSON.stringify(withVersionField(c, convVersion), null, 2) }] };
-        return json({ version: convVersion,
+        return json({
           tooLarge: true, chars: whole.length, ...(await summarizeConventions(c)),
-          note: `規約が大きい (${whole.length} 文字) ので、全体ではなく区分ごとの件数を返しました。category・keyPrefix・query・keysOnly・limit・offset で絞って読んでください (全体が要るときだけ full: true)。1 件ずつの追加・変更・削除は designer__update_convention_entries`,
+          note: `規約が大きい (${whole.length} 文字) ので、全体ではなく区分ごとの件数を返しました。category・keyPrefix・query・keysOnly・limit・offset で絞って読んでください (全体が要るときだけ full: true。全体の置き換え designer__save_conventions の baseVersion は、full: true の返りの _version)。1 件ずつの追加・変更・削除は designer__update_convention_entries`,
         });
       }
       for (const k of ["category", "keyPrefix", "query"] as const) if (a[k] !== undefined && typeof a[k] !== "string") throw bad(`${k} は文字列で指定してください`);
@@ -220,7 +224,7 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
         entries = await listConventionEntries(c, { category: a.category as string | undefined, keyPrefix: a.keyPrefix as string | undefined, query: a.query as string | undefined, keysOnly: a.keysOnly === true });
       } catch (e) { throw bad((e as Error).message); }
       const page = pageOf(entries, a, a.keysOnly === true ? 500 : 100);
-      return json({ total: page.total, offset: page.offset, limit: page.limit, hasMore: page.hasMore, entries: page.items, version: convVersion, versionNote: "version は規約の全体の版です。絞り込んで読んだ一部の中身だけで全体を置き換えないでください (1 件ずつの変更は designer__update_convention_entries)" });
+      return json({ total: page.total, offset: page.offset, limit: page.limit, hasMore: page.hasMore, entries: page.items });
     }
 
     case "designer__update_convention_entries": {
@@ -351,9 +355,10 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
     }
 
     case "designer__get_tech_stack": {
+      const tsVersion = await readFileVersion(harmonyFile(root), techStackPick); // 版は中身より先に読む (#1797)
       const project = await readProject(root);
       return isRecord(project) && project.techStack
-        ? withVersion(project.techStack, await readFileVersion(harmonyFile(root), techStackPick))
+        ? withVersion(project.techStack, tsVersion)
         : { content: [{ type: "text" as const, text: "技術スタック (harmony.json の techStack) は未設定です。designer__save_tech_stack で設定できます (create: true で作る)" }] };
     }
 

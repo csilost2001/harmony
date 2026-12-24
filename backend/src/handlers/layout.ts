@@ -25,7 +25,7 @@ import { workspaceContextManager } from "../workspaceState.js";
 import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
 import { validateEntitySchema } from "../projectStorageSchema.js";
 import { locateEntityFile } from "../fileVersions.js";
-import { readFileVersion } from "../writeExpectations.js";
+import { readFileVersion, versionOfValue } from "../writeExpectations.js";
 import { ensureDataDirFromRoot, layoutComponentsFile, readJSON, resolveDataRoot } from "../storageCore.js";
 import { guardReplace, inheritIdentity, isRefusal, jsonDone, writeIssues, stripReadMeta } from "../mcpReplaceGuard.js";
 
@@ -80,6 +80,8 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
   switch (name) {
     case "designer__get_screen_layout": {
       assertEntityIdMcp(a.screenId, "screenId");
+      // 版 (#1797): 書くとき (set_screen_layout) は、これを baseVersion に渡す。版は中身より先に読む (間にほかの書き込みが入っても、版が古い側になり、書くときに安全に断られる。#1797)
+      const version = await readFileVersion((await locateEntityFile(root, "screen", a.screenId)).absPath);
       const entity = await readScreenEntity(a.screenId, root);
       if (!isRecord(entity)) throw new McpError(ErrorCode.InvalidParams, `画面「${a.screenId}」が見つかりません`);
       const items = Array.isArray(entity.items) ? entity.items : [];
@@ -87,8 +89,6 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       const defs = (await readLayoutComponents(root)).components as unknown as LayoutComponentDef[];
       const issues: Array<{ severity: "error" | "warning" | "info"; code?: string; message: string; nodeId?: string }> = layout ? validateLayoutWithComponents(layout, items as Array<{ id: string }>, defs, await screenIdsOf(root)) : [];
       issues.push(...await navIssues(a.screenId, entity, items, layout, root));
-      // 版 (#1797): 書くとき (set_screen_layout) は、これを baseVersion に渡す
-      const version = await readFileVersion((await locateEntityFile(root, "screen", a.screenId)).absPath);
       return json({ screenId: a.screenId, version, layout, items, issues, ...(entity.refreshIntervalSeconds !== undefined ? { refreshIntervalSeconds: entity.refreshIntervalSeconds } : {}), ...(entity.stream !== undefined ? { stream: entity.stream } : {}) });
     }
 
@@ -144,12 +144,13 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
     }
 
     case "designer__list_layout_components": {
-      const defs = (await readLayoutComponents(root)).components as unknown as LayoutComponentDef[];
-      const withUsage = await Promise.all(defs.map(async (d) => ({ ...d, usages: await findLayoutComponentUsages(d.id, root) })));
-      // 部品ごとの版 (#1797): save_layout_component で置き換えるときは、その部品の版を baseVersion に渡す
+      // 部品ごとの版 (#1797): save_layout_component で置き換えるときは、その部品の版を baseVersion に渡す。版は中身より先に読む (1 回の読み出しから両方を作る)
       const file = layoutComponentsFile(await resolveDataRoot(root));
+      const rawDoc = await readJSON<{ components?: unknown[] }>(file);
       const versions: Record<string, string | null> = {};
-      for (const d of defs) versions[d.id] = await readFileVersion(file, componentPick(d.id));
+      const defs = (Array.isArray(rawDoc?.components) ? rawDoc!.components : []) as unknown as LayoutComponentDef[];
+      for (const d of defs) versions[d.id] = versionOfValue(d);
+      const withUsage = await Promise.all(defs.map(async (d) => ({ ...d, usages: await findLayoutComponentUsages(d.id, root) })));
       return json({ components: withUsage, versions, issues: validateComponentDefs(defs), note: "versions は部品ごとの版。designer__save_layout_component で置き換えるときは、その部品の版を baseVersion に渡す (usages は渡さない)" });
     }
 

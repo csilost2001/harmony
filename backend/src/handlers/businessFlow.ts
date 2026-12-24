@@ -58,9 +58,10 @@ export const handleBusinessFlowTool: ToolHandler = async (name, args, root, sess
 
     case "designer__get_business_flow": {
       assertEntityIdMcp(a.flowId, "flowId");
+      // 版は中身より先に読む (間にほかの書き込みが入っても、版が古い側になり、書くときに安全に断られる。#1797)
+      const version = await readFileVersion((await locateEntityFile(root, "business-flow", a.flowId)).absPath);
       const flow = await readBusinessFlow(a.flowId, root);
       if (!flow) throw new McpError(ErrorCode.InvalidParams, `業務フロー「${a.flowId}」が見つかりません`);
-      const version = await readFileVersion((await locateEntityFile(root, "business-flow", a.flowId)).absPath);
       return json({ version, flow, issues: validateBusinessFlow(flow as unknown as BusinessFlow, await businessFlowRefs(root)) });
     }
 

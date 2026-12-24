@@ -133,11 +133,13 @@ export const handleTableTool: ToolHandler = async (name, args, root) => {
       }
       // S-002: ID validation
       assertEntityIdMcp(a.tableId, "tableId");
+      // 版は中身より先に読む (間にほかの書き込みが入っても、版が古い側になり、書くときに安全に断られる。#1797)
+      const tableVersion = await readFileVersion((await locateEntityFile(root, "table", a.tableId)).absPath);
       const tableData = await readTable(a.tableId, root);
       if (!tableData) {
         throw new McpError(ErrorCode.InvalidParams, `テーブル ${a.tableId} が見つかりません`);
       }
-      return { content: [{ type: "text", text: JSON.stringify(withVersionField(tableData, await readFileVersion((await locateEntityFile(root, "table", a.tableId)).absPath)), null, 2) }] };
+      return { content: [{ type: "text", text: JSON.stringify(withVersionField(tableData, tableVersion), null, 2) }] };
     }
 
     case "designer__add_table": {

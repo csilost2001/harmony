@@ -5,7 +5,7 @@
  *   丸ごと置き換えの道具は、下の FIXTURES に 1 つ以上の試しが要る (新しい道具を足して付け忘れると、ここで落ちる)
  * - 試しの組: AI 2 つ (同じ版を読んだ 2 つの AI が書く・同時に書く) / 人と AI (人が画面の編集セッションで保存したあとに、AI が古い版で書く・人が編集中に AI が書く)
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -458,5 +458,56 @@ describe("内容を失う道 (調べで見つかった A1・A4・G4。直す前�
     const r = await raw(clientA, "designer__save_design", { kind: "view", id, design: { name: "空のビュー" }, create: true });
     expect(r.isError).toBe(true);
     expect(await fs.readFile(file, "utf-8")).toBe(before);
+  });
+});
+
+describe("書き込みの中で原本を動かす道 (旧形式の画面の移し替え・壊れたファイルの退避) でも、断らずに書ける", () => {
+  it("旧形式 (GrapesJS) の画面に set_screen_layout で書くと、移し替えてから書く (何も書かないのに退避だけ残る、にならない)", async () => {
+    const file = path.join(DATA, "screens", "legacy-guard.json");
+    await fs.writeFile(file, JSON.stringify({ pages: [{ frames: [] }], styles: [] }, null, 2));
+    const j = parse(await raw(clientA, "designer__get_screen_layout", { screenId: "legacy-guard" })) as { version: string };
+    const done = fieldsOf(await raw(clientA, "designer__set_screen_layout", { screenId: "legacy-guard", layout: { version: 1, nodes: [{ id: "t", type: "text", props: { text: "移し替えたあと" } }] }, baseVersion: j.version }));
+    expect(done.replaced).toBe(true);
+    expect(await fs.readFile(file, "utf-8")).toContain("移し替えたあと");
+    expect(await fs.stat(path.join(DATA, "screens", "legacy-guard.design.json")).then(() => true)).toBe(true); // 旧形式は退避
+  });
+
+  it("壊れた (JSON として読めない) 業務フローに save_business_flow で書くと、退避してから書く", async () => {
+    const file = path.join(DATA, "business-flows", "broken-guard.json");
+    await fs.writeFile(file, "{ 壊れている");
+    const r = refusalOf(await raw(clientA, "designer__save_business_flow", { flowId: "broken-guard", flow: { name: "直す", lanes: [], steps: [] } }));
+    const done = fieldsOf(await raw(clientA, "designer__save_business_flow", { flowId: "broken-guard", flow: { name: "直す", lanes: [], steps: [] }, baseVersion: r.info.currentVersion }));
+    expect(done.replaced).toBe(true);
+    expect(JSON.parse(await fs.readFile(file, "utf-8")).name).toBe("直す");
+    expect((await fs.readdir(path.join(DATA, "business-flows"))).some((f) => f.startsWith("broken-guard.json.broken-"))).toBe(true);
+  });
+});
+
+describe("読む道具は、版を中身より先に読む", () => {
+  it("読んでいる間に変わっても、返った版と中身の組で書くと断られる (新しい版 + 古い中身の組を返さない)", async () => {
+    const id = await firstFile("tables");
+    const file = path.join(DATA, "tables", `${id}.json`);
+    // 中身を読む直前に、ほかの書き込みを入れる (版はすでに読まれている)
+    const orig = fs.readFile;
+    let injected = false;
+    const spy = vi.spyOn(fs, "readFile").mockImplementation((async (p: Parameters<typeof orig>[0], ...rest: unknown[]) => {
+      const out = await (orig as (...a: unknown[]) => Promise<unknown>)(p, ...rest);
+      if (!injected && String(p) === file) {
+        injected = true;
+        const cur = JSON.parse(String(out));
+        await (fs.writeFile as (...a: unknown[]) => Promise<void>)(file, JSON.stringify({ ...cur, description: "読む間の変更" }, null, 2));
+      }
+      return out;
+    }) as typeof fs.readFile);
+    let j: Record<string, unknown>;
+    try { j = parse(await raw(clientA, "designer__get_table", { tableId: id })); } finally { spy.mockRestore(); }
+    expect(injected).toBe(true);
+    const r = await raw(clientA, "designer__update_table", { tableId: id, definition: withoutMeta({ ...j, name: "古い中身から" }), baseVersion: j._version });
+    if (!r.isError) {
+      // 版を先に読んだので、返った中身は版より新しいか同じ。書けたなら「読む間の変更」が中身に入っていて、消えていない
+      expect(JSON.parse(await fs.readFile(file, "utf-8")).description).toBe("読む間の変更");
+    } else {
+      expect(refusalOf(r).info.reason).toBe("version-mismatch");
+    }
   });
 });

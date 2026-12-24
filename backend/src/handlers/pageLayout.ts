@@ -185,11 +185,13 @@ export const handlePageLayoutTool: ToolHandler = async (name, args, root) => {
       }
       // #1294 I-2: ID validation (RFC #1284 移行期間 compat = EntityId | UUID v4)
       assertEntityIdMcp(a.pageLayoutId, "pageLayoutId");
+      // 版は中身より先に読む (間にほかの書き込みが入っても、版が古い側になり、書くときに安全に断られる。#1797)
+      const plVersion = await readFileVersion((await locateEntityFile(root, "page-layout", a.pageLayoutId)).absPath);
       const data = await readPageLayout(a.pageLayoutId, root);
       if (!data) {
         return { content: [{ type: "text", text: `PageLayout ${a.pageLayoutId} が見つかりません。` }] };
       }
-      return { content: [{ type: "text", text: JSON.stringify(withVersionField(data, await readFileVersion((await locateEntityFile(root, "page-layout", a.pageLayoutId)).absPath)), null, 2) }] };
+      return { content: [{ type: "text", text: JSON.stringify(withVersionField(data, plVersion), null, 2) }] };
     }
 
     case "designer__save_page_layout": {

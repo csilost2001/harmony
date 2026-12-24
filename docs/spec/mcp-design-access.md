@@ -38,7 +38,7 @@ category: ops
 | `set_screen_layout` | `get_screen_layout` | `version` | × (画面は `add_screen` で作る) |
 | `save_layout_component` | `list_layout_components` | `versions` (部品の id ごと) | ○ |
 | `save_design` | `get_design` | `_version` | ○ |
-| `save_conventions` | `get_conventions` | `_version` (全体)・`version` (絞り込み・件数だけの返り。規約の全体の版) | ○ |
+| `save_conventions` | `get_conventions` | `_version` (全体を返すときだけ。大きいときは `full: true`。絞り込み・件数だけの返りには版を付けない) | ○ |
 | `save_tech_stack` | `get_tech_stack` | `_version` (harmony.json の `techStack` の部分の版) | ○ |
 | `save_business_flow` | `get_business_flow` | `version` | ○ |
 | `save_report` | `get_report` | `version` | ○ |
