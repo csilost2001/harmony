@@ -179,3 +179,37 @@ export async function loadDesignInputFull(root: string): Promise<LoadedDesignInp
   for (const src of sources) externalSpecs[src] = await loadExternalSpec(root, src);
   return { ...base, input: { ...base.input, externalSpecs } };
 }
+
+// ── 設計 1 件を差し替えた入力 (#1800) ───────────────────────────────────────
+
+/** 差し替えて点検できる種類 (設計の点検の入力に載る種類) */
+export type ReplaceableInputKind = "screen" | "processFlow" | "table" | "report" | "businessFlow" | "layoutComponent" | "genericDefinition" | "viewDefinition";
+
+/**
+ * 設計の点検の入力のうち、設計 1 件だけを doc に差し替えた写し (ほかは同じものを使う。元の入力は書き換えない)。
+ * 一部だけ直す道具が、直す前と後の点検の結果を比べて、この変更で増えた要確認 (参照切れなど) を返すのに使う。載らない種類は null
+ */
+export function withEntityReplaced(input: DesignDocInput, kind: string, id: string, doc: unknown, definitionKind?: string): DesignDocInput | null {
+  const swap = <T,>(list: T[] | undefined, match: (x: T) => boolean, next: T): T[] => {
+    const xs = [...(list ?? [])];
+    const i = xs.findIndex(match);
+    if (i >= 0) xs[i] = next; else xs.push(next);
+    return xs;
+  };
+  const rec = (x: unknown): Record<string, unknown> => (isRecord(x) ? x : {});
+  switch (kind) {
+    case "screen": return { ...input, screens: swap(input.screens, (x) => rec(x).id === id, sanitizeScreen(doc) as unknown as DesignDocInput["screens"][number]) };
+    case "table": return { ...input, tables: swap(input.tables, (x) => rec(x).id === id, sanitizeTable(doc) as unknown as DesignDocInput["tables"][number]) };
+    case "processFlow": {
+      const c = structuredClone(doc);
+      dropBrokenFlowParts(c);
+      return { ...input, flows: swap(input.flows, (x) => rec(rec(x).meta).id === id, sanitizeProcessFlow(c) as unknown as DesignDocInput["flows"][number]) };
+    }
+    case "report": return { ...input, reports: swap(input.reports, (x) => rec(x).id === id, sanitizeReport(doc) as unknown as NonNullable<DesignDocInput["reports"]>[number]) };
+    case "businessFlow": return { ...input, businessFlows: swap(input.businessFlows, (x) => rec(x).id === id, sanitizeBusinessFlow(doc) as unknown as NonNullable<DesignDocInput["businessFlows"]>[number]) };
+    case "layoutComponent": return { ...input, layoutComponents: swap(input.layoutComponents, (x) => rec(x).id === id, doc as NonNullable<DesignDocInput["layoutComponents"]>[number]) };
+    case "viewDefinition": return { ...input, viewDefinitions: swap(input.viewDefinitions, (x) => rec(x).id === id, { ...rec(doc), id } as NonNullable<DesignDocInput["viewDefinitions"]>[number]) };
+    case "genericDefinition": return { ...input, genericDefinitions: swap(input.genericDefinitions, (x) => x.kind === definitionKind && x.name === id, { ...rec(doc), kind: definitionKind ?? "", name: id }) };
+    default: return null;
+  }
+}

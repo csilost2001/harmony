@@ -3,6 +3,7 @@
 import { flowDiagramTools } from "./toolsFlowDiagram.js";
 import { screenLayoutTools } from "./toolsScreenLayout.js";
 import { designTools } from "./toolsDesign.js";
+import { designPartTools } from "./toolsDesignPart.js";
 import { reportTools } from "./toolsReport.js";
 import { tableTools } from "./toolsTable.js";
 import { erTools } from "./toolsEr.js";
@@ -24,6 +25,8 @@ export const tools = withExpectWorkspaceArg(withDeleteArgs(withReplaceArgs([
   ...flowDiagramTools,
   ...screenLayoutTools,
   ...designTools,
+  // 設計の一部だけを読む・直す (#1800)
+  ...designPartTools,
   ...reportTools,
   ...tableTools,
   ...erTools,

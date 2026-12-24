@@ -68,7 +68,7 @@ export function describeAiTool(name: string, args: Record<string, unknown>, resu
   // 汎用定義を名前を省かずに保存したときは、design.name が対象
   if (tool === "save_design" && !target && isRecord(args.design) && typeof args.design.name === "string") target = args.design.name;
   const detail = typeof args.resourceType === "string" ? args.resourceType : typeof args.entityType === "string" ? args.entityType
-    : /^(save|delete)_design$/.test(tool) && typeof args.kind === "string" ? args.kind : undefined;
+    : /^(save|delete|patch)_design$/.test(tool) && typeof args.kind === "string" ? args.kind : undefined;
   return { ...(target ? { target } : {}), ...(detail ? { detail } : {}) };
 }
 
