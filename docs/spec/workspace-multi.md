@@ -334,7 +334,7 @@ v1 の lockdown 仕様 ([workspace.md § 4](workspace.md)) と後方互換を保
 ### 11.2 integration (backend/src/httpTransport.test.ts 拡張)
 
 - MCP は stateless: ある接続で `designer__workspace_open` した後、新しい接続 (次の要求) でも同じワークスペースで動く。`designer__workspace_close` の後は未選択に戻る (`mcpServer.test.ts`)
-- 接続の URL の作業先 (§ 5.5): 本物の HTTP の入口で、同じ `meta.id` で道が違う 2 つの作業先に 2 つの接続が同時に書き続け、取り違えが 0 件 (読み書き・画面への知らせ・保存前の版・ファイルの監視・編集セッション・下書き)。URL で決めた接続の open / close がほかを動かさない・開けない作業先を断る・同じ id が 2 つなら断る・`expectWorkspace`・返りの作業先 (`mcpWorkspacePin.test.ts`)。固定モードでの URL の作業先 (`mcpWorkspacePin.lockdown.test.ts`)
+- 接続の URL の作業先 (§ 5.5): 本物の HTTP の入口で、同じ `meta.id` で道が違う 2 つの作業先に 2 つの接続が同時に書き続け、取り違えが 0 件 (読み書き・画面への知らせ・保存前の版・ファイルの監視・編集セッション・下書き)。URL で決めた接続の open / close がほかを動かさない・開けない作業先を断る・`harmony.json` の id は 1 つしか見つからなくても断る (最近開いた一覧に本体だけがあり、worktree を道で使う形も)・`expectWorkspace` (`harmony.json` の id は断る)・返りの作業先 (content ごと。1 つ目 = 文・2 つ目 = JSON の返りと断りの返りの JSON も) (`mcpWorkspacePin.test.ts`)。固定モードでの URL の作業先 (`mcpWorkspacePin.lockdown.test.ts`)
 
 ### 11.3 e2e (Playwright)
 
