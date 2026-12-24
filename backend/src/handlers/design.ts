@@ -97,7 +97,11 @@ async function renameDocTool(a: Record<string, unknown>, root: string) {
   const summary = {
     entityType: kind, ...(definitionKind ? { definitionKind } : {}), oldId, newId,
     fileRenames: preview.fileRenames, totalRefs: preview.totalRefs, refUpdates: preview.refUpdates,
-    ...(preview.unconfirmedRefs.length ? { unconfirmedRefs: preview.unconfirmedRefs } : {}),
+    // 名前とそのまま同じだけの値 (書き換えない) は、場所つきで、多いときは件数と先頭 10 ファイル (各 5 か所) だけ (返りを重くしない)
+    ...(preview.unconfirmedRefs.length ? {
+      unconfirmedRefs: preview.unconfirmedRefs.slice(0, 10),
+      unconfirmedCount: { places: preview.unconfirmedRefs.reduce((n, r) => n + r.count, 0), files: preview.unconfirmedRefs.length, ...(preview.unconfirmedRefs.length > 10 ? { shownFiles: 10 } : {}) },
+    } : {}),
     warnings: preview.warnings, blockers: preview.blockers,
   };
   if (a.apply !== true) return json({ applied: false, ...summary, note: "予行です。実行するには apply: true を付けて、もう一度呼んでください" });

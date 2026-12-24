@@ -239,6 +239,17 @@ JSON Pointer に、ID で指す書き方を足したもの。
 
 MCP の道具だけで設計を進めるときに足りなかった道具 ([調べの報告書](../reports/mcp-coverage-2026-12.md) の B1・B3〜B5・B7〜B9)。どれも、ほかの書く道具と同じ共通の仕組みを通る: 書く道具の返りに作業先 (`_workspace`、#1799)・`expectWorkspace` の確かめ・丸ごと置き換えは版の確かめ (`baseVersion`、#1797)・一部だけ直すのは `patch_design` (#1800)。予行が既定の道具は `apply: true` で書く。
 
+### 使う側が変える所 (#1804。以前の呼び方からの移行。まず読む)
+
+| 前の呼び方 | 今 | 直し方 (断りの文にも書いてある) |
+|---|---|---|
+| editSession__create → update → save など、編集セッションの書く 8 つ (外した道具) | 断る (code `UNKNOWN_TOOL`)。断りの文に、渡した設計の種類と id を埋めた次の 1 手の引数が書いてある | `designer__get_design_part {kind, id, path}` で読み、返りの `version` を `baseVersion` にして `designer__patch_design {kind, id, ops, baseVersion}` (既定は予行、返りの `applyWith` を渡すと保存)。全体なら置き換えの道具に `baseVersion`。編集中の人は `editSession__list` |
+| `solution_pack` の `outputPath` にフォルダを含む道 (例: `output/x.zip`) | 断る | ファイル名だけを渡す (`.harmony-exports/` に書く)。`outputPath` は必須でなくなった |
+| `solution_unpack` を引数のまま呼ぶと取り込む | 予行 (書かない) | `apply: true` を付ける |
+| `add_*` の返りの文 | 後ろに版と (仮の ID のとき) 案内が付く | 「…（ID: …）」を読む使い方はそのまま |
+| `add_screen` で `id` を省く | 作るのは同じ。返りに仮の ID の案内が付く | 意味のある ID は `id` で渡す |
+| (新しい道具) `copy_design` の自己参照 | 既定は写した設計を指す (`selfReferences: "copy"`) | 元の設計を指したままにするなら `selfReferences: "original"` |
+
 ### 作る道具の ID
 
 - `add_table`・`add_process_flow`・`add_page_layout` (と前から受けていた `add_screen`) は、任意の `id` を受ける (kebab-case の EntityId)。形の誤り・同じ種類の重なり (一覧の登録と、登録に無い実体のファイルの両方を見る) は、何も作らずに断る。重なりの確かめは harmony.json の鍵の中で行う (同じ ID の同時の 2 件も防ぐ)
@@ -250,7 +261,9 @@ MCP の道具だけで設計を進めるときに足りなかった道具 ([調�
 
 - 種類 (`kind`)・元の `id` (汎用定義は `definitionKind` と名前)・新しい `newId` で、設計 1 件を写す。種類: 画面・テーブル・処理フロー・業務フロー・帳票・DB のビュー・ビュー定義・シーケンス・ページレイアウト・汎用定義・独自部品 (技術スタック・ER 図の配置は 1 つしかないので写さない)
 - uuid は入れ子の中までふり直す (元の uuid の文字列がほかの欄にそのまま入っていれば、それも新しい uuid に)。名前は「<元の名前> のコピー」(`name` で変える)。作成日時・更新日時は写した時刻。テーブルは物理名も変える (`physicalName`。省略は `<元の物理名>_copy`、使われていれば `_copy2` …)
-- **中の参照は元のまま残す** (参照先の設計は写さない)。元の設計自身を指す参照 (自己参照。自分を指す外部キー・自分を呼ぶ工程など、ID の改名と同じ欄の表で見る。汎用定義は式・道の参照) は `selfReferences` で選ぶ: `original` (既定。元の設計を指したまま) / `copy` (写した設計を指す)。予行の返りの `selfReferences.places` に場所が出る
+- **ほかの設計への参照は元のまま残す** (参照先の設計は写さない)。予行の返りの `otherReferences` に件数と先頭 10 か所
+- 元の設計自身を指す参照 (自己参照。写した画面の「検索して自分に戻る」の遷移先・自分を指す外部キー・自分を呼ぶ工程など、ID の改名と同じ欄の表で見る。汎用定義は式・道の参照) は `selfReferences` で選ぶ: **`copy` (既定。写した設計を指す)** / `original` (元の設計を指したまま)。既定を `copy` にしたのは、自己参照が元の設計を指すと、写した画面から元の画面へ飛び、気づきにくいため。予行の返りの `selfReferences` に、付け替える場所 (先頭 20 か所) と件数
+- **写さないもの**: 保存前の版・承認・変更の記録 (履歴)・レビューのコメント (どれも設計の外に、元の ID で残る)・マーカー (`authoring.markers`。元の設計への指示・質問)・画面フローの遷移 (画面のとき。要るなら `add_edge`)。返りの `notCopied` に書く (マーカーは件数も)
 - 既定は予行。返りは、写したあとの ID・名前・ふり直した uuid の数・自己参照・増えるスキーマ違反 (`addedSchemaErrors`)・id の重なり、と保存にそのまま渡せる `applyWith`
 - `apply: true` で、その種類の丸ごと置き換える道具に `create: true` で渡して書く (同じ ID があれば断る・一覧の登録・画面への知らせ・書く直前の版の確かめが、置き換えの道具と同じ)。画面だけは、作る道具 (`add_screen` と同じ書き込み) で、実体・一覧の登録 (説明・ページレイアウトの指定などの欄も写す)・フロー図の位置をまとめて書く
 - 独自部品は、保存の共通の関数 (`projectStorageLayoutComponents.ts`) を通るので、前の形 (`layout-components.json`) と新しい形 (1 件 1 ファイル) のどちらでも動き、両方あるときは予行でも断る (#1801)
@@ -265,7 +278,8 @@ MCP の道具だけで設計を進めるときに足りなかった道具 ([調�
   - 式の参照 `@<頭>.<名前>` (頭は種類ごと: message → `msg`・constants → `const`・domain-type → `type` など。[process-flow-prefix-system.md](process-flow-prefix-system.md) 3 章。表は `backend/src/genericDefinitionRefs.ts`)
   - 道の参照 `generic-definitions/<種類>/<名前>`
   - どちらも、名前の後ろが名前の続きの文字でないときだけ当てる (`@const.Order` は `@const.OrderX` に当たらない)
-  - 名前と同じ文字列が、式でも道でもない欄にそのまま入っている所は、別の意味のことがあるので書き換えず、予行の `unconfirmedRefs` (ファイルと場所) に出す。参照なら `includeExactMatches: true` で一緒に替える
+  - 名前と同じ文字列が、式でも道でもない欄にそのまま入っている所は、別の意味のことがあるので書き換えず、予行の `unconfirmedRefs` (ファイルと場所。返りを重くしないよう、先頭 10 ファイル・各 5 か所まで) と `unconfirmedCount` (全部の場所とファイルの数) に出す。参照なら `includeExactMatches: true` で一緒に替える
+  - 取り消し (`designer__undo_rename`) は、汎用定義でも効く (名前・ファイル・付け替えた参照をまとめて戻す)
 - DB の関数 (`db-function`) は改名しない (名前が SQL の中の呼び出しと同じで、SQL を書き換えると別の関数・列を壊しうるため)。断りの文に、写して SQL を直してから古いものを消す手順を書く
 - 処理の場所: `backend/src/renameDocDesign.ts` (7 種の改名 `renameEntity.ts` と同じく、書き換える前の版を残し、複数のファイルの操作の記録で、途中で止まっても戻る)
 
@@ -301,16 +315,7 @@ MCP の道具だけで設計を進めるときに足りなかった道具 ([調�
 - `designer__export_design_document`: 設計書 (画面の「設計書」と同じ内容) を Word (`docx`)・Excel (`xlsx`)・HTML で書き出す。中身は画面の Word・Excel の保存と同じ関数 (`shared/src/export/designOffice.ts`。#1804 で frontend から移した)。図と画面の紙面の見本は Word・Excel には入らない (HTML には入る)。返りに、書いたファイルの道・大きさ・章の数・要確認の件数
 - 書き先は**作業先のワークスペースの `.harmony-exports/` だけ** (`backend/src/mcpExportDir.ts`)。引数はファイル名だけ (英数字・`.`・`_`・`-` の 120 文字まで。フォルダを含むと、直し方つきで断る)。フォルダには自分の `.gitignore` (`*`) を置く (業務アプリの git に載らない。ほかの作業用のフォルダと同じ `workDirs.ts`)
 - 書き出しは設計を変えないので、版の確かめは無い。書く道具の作業先の表示 (`_workspace`) と `expectWorkspace` の確かめは通る
-
-### 使う側が変える所 (以前の呼び方からの移行)
-
-| 前の呼び方 | 今 | 直し方 (断りの文にも書いてある) |
-|---|---|---|
-| editSession__create → update → save (外した道具) | 断る (code `UNKNOWN_TOOL`) | `designer__get_design_part` で読み、`designer__patch_design` で直す。全体なら置き換えの道具に `baseVersion` |
-| `solution_pack` の `outputPath` にフォルダを含む道 (例: `output/x.zip`) | 断る | ファイル名だけを渡す (`.harmony-exports/` に書く)。`outputPath` は必須でなくなった |
-| `solution_unpack` を引数のまま呼ぶと取り込む | 予行 (書かない) | `apply: true` を付ける |
-| `add_*` の返りの文 | 後ろに版と (仮の ID のとき) 案内が付く | 「…（ID: …）」を読む使い方はそのまま |
-| `add_screen` で `id` を省く | 作るのは同じ。返りに仮の ID の案内が付く | 意味のある ID は `id` で渡す |
+- `includeContent: true` で、小さいファイル (1 MB まで。base64 で約 140 万文字で、応答の上限 200 万文字の内) は、返りの 3 つ目の欄 (MCP の埋め込みの `resource`。`blob` が base64・`mimeType`) でも中身を渡す。ファイルを読める所に居ない AI (コンテナの外など) のため。上限を超えたら、書いた場所だけを返し、文にそう書く (`solution_pack` も同じ)
 
 ## 規約を 1 件ずつ扱う (#1624)
 

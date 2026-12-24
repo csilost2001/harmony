@@ -150,7 +150,7 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
     // 接続の設定 (権限・プロファイル) で断ったかどうか。断った場所でしか分からないので、ここで覚える (code は NOT_ALLOWED)
     let checkingAccess = true;
     // 一覧から外した道具 (#1804): 「未知のツール」でなく、外した理由と代わりの道具を返す (断りの文だけで呼び方を直せるように)
-    const removed = removedToolRefusal(name);
+    const removed = removedToolRefusal(name, argRecord, typeof argRecord.editSessionId === "string" ? wsBridge.describeEditSession(sessionId, argRecord.editSessionId) : undefined);
     if (removed) {
       logInfo("mcp", "tool", { tool: name.slice(0, 80), ok: false, ms: Date.now() - startedAt, error: errorSummary(removed) });
       return { content: [{ type: "text" as const, text: tagged(`エラー: ${removed}`, "UNKNOWN_TOOL") }], isError: true };

@@ -57,7 +57,7 @@ export interface DocRenamePreview {
   refUpdates: Array<{ filePath: string; count: number; places: string[] }>;
   totalRefs: number;
   /** 名前と同じ文字列が、式でも道でもない欄にある所 (書き換えない。includeExactMatches: true なら替える) */
-  unconfirmedRefs: Array<{ filePath: string; places: string[] }>;
+  unconfirmedRefs: Array<{ filePath: string; places: string[]; count: number }>;
   blockers: string[];
   warnings: string[];
 }
@@ -158,12 +158,12 @@ async function plan(t: DocRenameTarget, root: string, includeExact: boolean): Pr
       let value = r.value;
       let count = r.total;
       const places = r.places.map((p) => p.at);
-      const exact = exactValueMatches(value, t.oldId);
+      const exact = exactValueMatches(value, t.oldId, 200);
       if (exact.length) {
         if (includeExact) {
           const e = rewriteStringsDeep(value, (s) => (s === t.oldId ? { text: t.newId, count: 1 } : { text: s, count: 0 }));
           value = e.value; count += e.total; places.push(...e.places.map((p) => p.at));
-        } else unconfirmedRefs.push({ filePath: toRel(abs, dataRoot), places: exact });
+        } else { unconfirmedRefs.push({ filePath: toRel(abs, dataRoot), places: exact.slice(0, 5), count: exact.length }); }
       }
       if (count === 0) continue;
       refUpdates.push({ filePath: toRel(abs, dataRoot), count, places: places.slice(0, 10) });

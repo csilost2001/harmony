@@ -52,7 +52,7 @@ import {
 } from "../processFlowEdits.js";
 import { assertEntityIdMcp, assertLocalIdMcp, saveAndBroadcast, type ToolHandler } from "../mcpHelpers.js";
 import { assertEntityIdFree, createdResult, requestedId } from "../mcpCreateId.js";
-import { EXPORT_DIR_NAME, ensureExportDir, exportFileOf, exportRelPath } from "../mcpExportDir.js";
+import { EXPORT_DIR_NAME, EXPORT_MIME, INLINE_EXPORT_MAX_BYTES, ensureExportDir, exportFileOf, exportRelPath, inlineExport } from "../mcpExportDir.js";
 import { wsBridge } from "../wsBridge.js";
 import { withProjectLock } from "../storageCore.js";
 import { validateEntitySchema } from "../projectStorageSchema.js";
@@ -947,10 +947,13 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root, sessi
       await ensureExportDir(root);
       zip.writeZip(outPath);
       const rel = exportRelPath(root, outPath);
+      // 小さい zip は、返りでも中身を渡す (ファイルを読める所に居ない AI のため。上限を超えたら場所だけ)
+      const inline = a.includeContent === true ? inlineExport(root, outPath, fs.readFileSync(outPath), EXPORT_MIME.zip) : null;
       return {
         content: [
           { type: "text", text: `${rel} に ${packed.length} 件をパックしました。${missing.length ? `見つからない ID: ${missing.join(", ")}。` : ""}別のワークスペースへ取り込むときは、そのワークスペースの ${EXPORT_DIR_NAME}/ に置き、designer__solution_unpack に inputPath: "${path.basename(outPath)}" を渡します (既定は予行)` },
-          { type: "text", text: JSON.stringify({ written: true, path: rel, absolutePath: outPath, packed, missing }) },
+          { type: "text", text: JSON.stringify({ written: true, path: rel, absolutePath: outPath, packed, missing, contentIncluded: !!inline, ...(a.includeContent === true && !inline ? { contentNote: `大きい (${INLINE_EXPORT_MAX_BYTES / 1024} KB を超える) ので、中身は返りに入れていません` } : {}) }) },
+          ...(inline ? [inline] : []),
         ],
       };
     }

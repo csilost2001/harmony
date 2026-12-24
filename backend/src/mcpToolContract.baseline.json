@@ -886,6 +886,9 @@
           "html"
         ]
       },
+      "includeContent": {
+        "type": "boolean"
+      },
       "version": {
         "type": "string"
       }
@@ -2587,6 +2590,9 @@
       },
       "fileName": {
         "type": "string"
+      },
+      "includeContent": {
+        "type": "boolean"
       },
       "outputPath": {
         "type": "string"

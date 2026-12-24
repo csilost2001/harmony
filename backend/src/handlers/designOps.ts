@@ -25,7 +25,7 @@ import { wsBridge } from "../wsBridge.js";
 import { resolveThread, addComment } from "../ops/service.js";
 import { commentsStore } from "../ops/stores.js";
 import { loadDesignInputFromRoot } from "../designInput.js";
-import { ensureExportDir, exportFileOf, exportRelPath, EXPORT_DIR_NAME } from "../mcpExportDir.js";
+import { ensureExportDir, exportFileOf, exportRelPath, EXPORT_DIR_NAME, EXPORT_MIME, INLINE_EXPORT_MAX_BYTES, inlineExport } from "../mcpExportDir.js";
 import { handleDesignPartTool } from "./designPart.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -154,10 +154,16 @@ export const handleDesignOpsTool: ToolHandler = async (name, args, root, session
       await fs.writeFile(file, bytes);
       const doc = buildDesignDocument(withVersion);
       const rel = exportRelPath(root, file);
+      // 小さいファイルは、返りでも中身を渡す (ファイルを読める所に居ない AI のため。上限を超えたら場所だけ)
+      const inline = a.includeContent === true ? inlineExport(root, file, bytes, EXPORT_MIME[format]) : null;
+      const contentNote = a.includeContent === true
+        ? (inline ? " 中身は、返りの 3 つ目 (resource の blob。base64) にもあります。" : ` 大きい (${INLINE_EXPORT_MAX_BYTES / 1024} KB を超える) ので、中身は返りに入れていません。`)
+        : "";
       return {
         content: [
-          { type: "text" as const, text: `設計書を書き出しました: ${rel} (${format}・${Math.max(1, Math.round(bytes.byteLength / 1024))} KB)。書き先は作業先の ${EXPORT_DIR_NAME}/ だけです (git には載りません)。図と画面の紙面の見本は、Word・Excel には入りません (HTML には入ります)` },
-          { type: "text" as const, text: JSON.stringify({ written: true, format, path: rel, absolutePath: file, bytes: bytes.byteLength, chapters: doc.toc.length, issues: { error: doc.issues.filter((i) => i.severity === "error").length, warning: doc.issues.filter((i) => i.severity === "warning").length } }) },
+          { type: "text" as const, text: `設計書を書き出しました: ${rel} (${format}・${Math.max(1, Math.round(bytes.byteLength / 1024))} KB)。書き先は作業先の ${EXPORT_DIR_NAME}/ だけです (git には載りません)。図と画面の紙面の見本は、Word・Excel には入りません (HTML には入ります)。${contentNote}` },
+          { type: "text" as const, text: JSON.stringify({ written: true, format, path: rel, absolutePath: file, bytes: bytes.byteLength, contentIncluded: !!inline, chapters: doc.toc.length, issues: { error: doc.issues.filter((i) => i.severity === "error").length, warning: doc.issues.filter((i) => i.severity === "warning").length } }) },
+          ...(inline ? [inline] : []),
         ],
       };
     }

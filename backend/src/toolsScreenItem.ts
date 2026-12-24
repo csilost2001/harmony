@@ -133,6 +133,7 @@ export const screenItemTools = [
           type: "string",
           description: "fileName と同じ (前の呼び方。ファイル名だけを受ける。フォルダを含む道は断る)",
         },
+        includeContent: { type: "boolean", description: "true で、小さい zip (1 MB まで) は返りでも中身を渡す (3 つ目の resource の blob。base64)。大きいときは場所だけ" },
       },
       required: ["processFlowIds", "publisherPrefix", "version"],
     },

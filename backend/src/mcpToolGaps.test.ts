@@ -13,6 +13,7 @@ import { createMcpServer } from "./mcpServer.js";
 import { connect as wsConnect, disconnect as wsDisconnect, setActivePath } from "./workspaceState.js";
 import { REMOVED_TOOLS } from "./mcpRemovedTools.js";
 import { COPY_KINDS } from "./handlers/designCopy.js";
+import { INLINE_EXPORT_MAX_BYTES } from "./mcpExportDir.js";
 import { readZip } from "@harmony/shared";
 import { inflateRawSync } from "node:zlib";
 
@@ -29,7 +30,7 @@ const raw = async (name: string, args: Record<string, unknown> = {}): Promise<R>
   try { return await client.callTool({ name, arguments: args }) as R; } catch (e) { return { isError: true, content: [{ type: "text", text: (e as Error).message }] }; }
 };
 const text = (r: R) => r.content.map((x) => x.text).join("\n");
-function ok(r: R): Record<string, any> { // eslint-disable-line @typescript-eslint/no-explicit-any
+function ok(r: R): Record<string, any> { // eslint-disable-line @typescript-eslint/no-explicit-any -- 試験で返りの JSON の深い欄を読むため
   expect(r.isError, text(r)).toBeFalsy();
   return JSON.parse(r.content[0].text);
 }
@@ -124,7 +125,7 @@ describe("2. 設計を写す (designer__copy_design)", () => {
       const readArgs = kind === "genericDefinition" ? { kind, definitionKind: "constants", id: newId } : { kind, id: newId };
       const copied = ok(await raw("designer__get_design_part", { ...readArgs, path: "" }));
       const orig = ok(await raw("designer__get_design_part", { kind, ...SRC[kind], path: "" }));
-      const uuidOf = (d: Record<string, any>) => d.value?.meta?.uuid ?? d.value?.uuid; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const uuidOf = (d: Record<string, any>) => d.value?.meta?.uuid ?? d.value?.uuid; // eslint-disable-line @typescript-eslint/no-explicit-any -- 試験で返りの JSON の深い欄を読むため
       if (uuidOf(orig)) expect(uuidOf(copied)).not.toBe(uuidOf(orig));
       // 同じ newId はもう断る
       const again = await raw("designer__copy_design", { ...args, apply: true });
@@ -132,17 +133,35 @@ describe("2. 設計を写す (designer__copy_design)", () => {
       expect(text(again)).toMatch(/すでにあります/);
     });
   }
-  it("テーブル: 物理名を変える (省略は _copy)。自分を指す外部キーは、既定は元のまま、selfReferences: copy で写しを指す", async () => {
-    const keep = ok(await raw("designer__copy_design", { kind: "table", id: "cart-item", newId: "gap-self-keep", apply: true }));
-    expect(keep.selfReferences.count).toBe(1);
-    const k = await readJson("tables/gap-self-keep.json");
-    expect(k.physicalName).toMatch(/_copy\d*$/);
-    expect(k.constraints.find((c: { id: string }) => c.id === "fk-self").referencedTableId).toBe("cart-item");
-    expect(k.constraints.find((c: { id: string }) => c.id === "fk-cart").referencedTableId).toBe("cart"); // ほかの設計への参照は元のまま
-    ok(await raw("designer__copy_design", { kind: "table", id: "cart-item", newId: "gap-self-copy", physicalName: "gap_self_copy", selfReferences: "copy", apply: true }));
+  it("テーブル: 物理名を変える (省略は _copy)。自分を指す外部キーは、既定で写しを指し、selfReferences: original なら元のまま。ほかの設計への参照は元のまま", async () => {
+    const pre = ok(await raw("designer__copy_design", { kind: "table", id: "cart-item", newId: "gap-self-copy" }));
+    expect(pre.selfReferences).toMatchObject({ mode: "copy", count: 1 });
+    expect(pre.selfReferences.places[0]).toMatch(/^\/constraints\/\d+\/referencedTableId$/);
+    expect(pre.otherReferences.count).toBeGreaterThan(0);
+    expect(pre.notCopied.join("・")).toContain("レビューのコメント");
+    ok(await raw("designer__copy_design", { ...pre.applyWith }));
     const c = await readJson("tables/gap-self-copy.json");
-    expect(c.physicalName).toBe("gap_self_copy");
+    expect(c.physicalName).toMatch(/_copy\d*$/);
     expect(c.constraints.find((x: { id: string }) => x.id === "fk-self").referencedTableId).toBe("gap-self-copy");
+    expect(c.constraints.find((x: { id: string }) => x.id === "fk-cart").referencedTableId).toBe("cart"); // ほかの設計への参照は元のまま
+    const keep = ok(await raw("designer__copy_design", { kind: "table", id: "cart-item", newId: "gap-self-keep", physicalName: "gap_self_keep", selfReferences: "original", apply: true }));
+    expect(keep.selfReferences).toMatchObject({ mode: "original", count: 1 });
+    const k = await readJson("tables/gap-self-keep.json");
+    expect(k.physicalName).toBe("gap_self_keep");
+    expect(k.constraints.find((x: { id: string }) => x.id === "fk-self").referencedTableId).toBe("cart-item");
+  });
+  it("マーカーは写さない (返りの notCopied に件数)。画面は遷移も写さない", async () => {
+    const m = await raw("designer__add_marker", { entityType: "table", entityId: "cart", kind: "question", body: "元のテーブルへの質問 (試し)" });
+    expect(m.isError, text(m)).toBeFalsy();
+    const before = await readJson("tables/cart.json");
+    const markers = before.authoring?.markers?.length ?? 0;
+    expect(markers).toBeGreaterThan(0);
+    const done = ok(await raw("designer__copy_design", { kind: "table", id: "cart", newId: "gap-marker-copy", apply: true }));
+    const copied = await readJson("tables/gap-marker-copy.json");
+    expect(copied.authoring?.markers ?? []).toEqual([]);
+    expect(done.notCopied.join("・")).toContain(`マーカー ${markers} 件`);
+    const screen = ok(await raw("designer__copy_design", { kind: "screen", id: "cart", newId: "gap-screen-nt" }));
+    expect(screen.notCopied.join("・")).toContain("遷移");
   });
 });
 
@@ -198,9 +217,15 @@ describe("4. 編集セッションの書く道具は一覧から外し、呼ば�
     for (const name of Object.keys(REMOVED_TOOLS)) {
       const r = await raw(name, { resourceType: "table", resourceId: "cart" });
       expect(r.isError).toBe(true);
-      expect(text(r)).toContain("designer__patch_design");
+      // 次の 1 手 (道具の名前と、渡された設計を埋めた引数) が、断りの文だけで分かる
+      expect(text(r)).toContain('designer__get_design_part {"kind":"table","id":"cart"');
+      expect(text(r)).toContain('designer__patch_design {"kind":"table","id":"cart"');
+      expect(text(r)).toContain("baseVersion");
       expect(text(r)).toContain("UNKNOWN_TOOL");
     }
+    // 画面項目・汎用定義は、一部だけ直す道具の種類に読み替える
+    expect(text(await raw("editSession__update", { resourceType: "screen-item", resourceId: "cart" }))).toContain('{"kind":"screen","id":"cart"');
+    expect(text(await raw("editSession__create", { resourceType: "generic-definition", resourceId: "constants__OrderConstants" }))).toContain('{"kind":"genericDefinition","definitionKind":"constants","id":"OrderConstants"');
     expect((await raw("editSession__list", {})).isError).toBeFalsy();
   });
 });
@@ -306,6 +331,24 @@ describe("7. 設計書の Word・Excel・HTML の書き出し", () => {
       }
     }
     expect(await fs.readFile(path.join(WS, ".harmony-exports", ".gitignore"), "utf-8")).toBe("*\n");
+    // 小さいファイルは、返りでも中身を受け取れる (ファイルを読める所に居ない AI のため)。上限を超えたら場所だけ
+    let inlined = 0;
+    for (const format of ["docx", "xlsx", "html"] as const) {
+      const inl = await raw("designer__export_design_document", { format, fileName: "gap-inline", includeContent: true }) as unknown as { content: Array<{ type: string; text?: string; resource?: { blob: string; mimeType: string } }> };
+      const onDisk = await fs.readFile(path.join(WS, ".harmony-exports", `gap-inline.${format}`));
+      const res = inl.content.find((c) => c.type === "resource");
+      if (onDisk.byteLength <= INLINE_EXPORT_MAX_BYTES) {
+        expect(res, format).toBeTruthy();
+        expect(Buffer.from(res!.resource!.blob, "base64").equals(onDisk)).toBe(true);
+        inlined++;
+      } else {
+        expect(res, format).toBeUndefined();
+        expect(inl.content[0].text).toContain("中身は返りに入れていません");
+      }
+    }
+    expect(inlined, "サンプルの書き出しのうち、少なくとも 1 つは中身を返りで受け取れる大きさ").toBeGreaterThan(0);
+    // 既定 (includeContent なし) は場所だけ
+    expect((await raw("designer__export_design_document", { format: "xlsx", fileName: "gap-inline" })).content.some((c) => c.type === "resource")).toBe(false);
     for (const fileName of ["../evil", "sub/doc", "/tmp/doc"]) {
       const r = await raw("designer__export_design_document", { format: "docx", fileName });
       expect(r.isError, fileName).toBe(true);
@@ -346,5 +389,41 @@ describe("独自部品を写す: 前の形 (1 つのファイル)・新しい形
     expect(both.isError).toBe(true);
     expect(text(both)).toContain("designer__migrate_layout_components");
     await fs.rm(path.join(DATA, "layout-components.json"));
+  });
+});
+
+describe("人が画面で編集中に、AI が designer__patch_design で書いても、人の編集中の内容は失われない (#2370 の条件)", () => {
+  it("AI の返りに編集中の知らせ。人の作業コピーはそのまま。人の保存は確認になり、保存しない (キャンセル) なら作業コピーが残り、上書き (force) なら人の内容で書ける", async () => {
+    const HUMAN = `mcp-tool-gaps-human-${process.pid}`;
+    wsConnect(HUMAN);
+    setActivePath(HUMAN, WS);
+    const { wsBridge } = await import("./wsBridge.js");
+    const es = wsBridge.editSessionCreate(HUMAN, "table", "cart", "人") as { editSession: { id: string } };
+    const id = es.editSession.id;
+    try {
+      await wsBridge.editSessionRebase(HUMAN, id); // 編集を始めたときの版を覚え終わるのを待つ
+      const human = await readJson("tables/cart.json");
+      wsBridge.editSessionUpdate(HUMAN, id, { ...human, description: "人が編集中の説明 (まだ保存していない)" });
+      // AI が一部だけ直す
+      const { version } = ok(await raw("designer__get_design_part", { kind: "table", id: "cart", path: "/comment" }));
+      const r = ok(await raw("designer__patch_design", { kind: "table", id: "cart", apply: true, baseVersion: version, ops: [{ op: "replace", path: "/columns/[id=col-id]/name", value: "ID (AI が直した)" }] }));
+      expect(r.applied).toBe(true);
+      expect(r.editing).toBe("編集中の人がいます (保存のときに確認が出ます)");
+      // 人の作業コピーは、AI の書き込みで消えない
+      const draft = await wsBridge.editSessionFetchPayload(HUMAN, id) as { payload: { description?: string } };
+      expect(draft.payload.description).toBe("人が編集中の説明 (まだ保存していない)");
+      // 人の保存は確認になる (AI の書き込みを黙って消さない・人の内容も黙って捨てない)
+      const check = await wsBridge.editSessionSave(HUMAN, id, { stage: "checkOnly" });
+      expect(check).toMatchObject({ ok: false, conflict: { other: { kind: "external" } } });
+      // キャンセル (保存しない): 原本は AI の変更のまま、人の作業コピーも残る
+      expect((await readJson("tables/cart.json")).columns.find((c: { id: string }) => c.id === "col-id").name).toBe("ID (AI が直した)");
+      expect(((await wsBridge.editSessionFetchPayload(HUMAN, id)) as { payload: { description?: string } }).payload.description).toBe("人が編集中の説明 (まだ保存していない)");
+      // 上書きを選ぶと、人の内容で書ける
+      expect(await wsBridge.editSessionSave(HUMAN, id, { force: true })).toMatchObject({ ok: true });
+      expect((await readJson("tables/cart.json")).description).toBe("人が編集中の説明 (まだ保存していない)");
+    } finally {
+      await wsBridge.editSessionDiscard(HUMAN, id).catch(() => undefined);
+      wsDisconnect(HUMAN);
+    }
   });
 });

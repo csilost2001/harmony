@@ -8,8 +8,9 @@ export const designOpsTools = [
     description:
       "設計 1 件を、新しい ID で写します (画面・テーブル・処理フロー・業務フロー・帳票・DB のビュー・ビュー定義・シーケンス・ページレイアウト・汎用定義・独自部品)。" +
       "uuid は入れ子の中までふり直し、名前は「<元の名前> のコピー」(name で変えられる)。テーブルは物理名も変える (physicalName。省略は <元の物理名>_copy)。" +
-      "ほかの設計への参照は元のまま残します (参照先は写しません)。元の設計自身を指す参照は selfReferences で選びます: original (既定。元を指したまま) / copy (写した設計を指す)。" +
-      "既定は予行 (何も書かずに、写したあとの形・自己参照の場所・増えるスキーマ違反と、保存にそのまま渡せる applyWith を返す)。apply: true で書きます。" +
+      "ほかの設計への参照は元のまま残します (参照先は写しません)。元の設計自身を指す参照 (写した画面の「自分に戻る」など) は selfReferences で選びます: copy (既定。写した設計を指す) / original (元を指したまま)。" +
+      "保存前の版・承認・変更の記録・レビューのコメント・マーカー・(画面の) 遷移は写しません (返りの notCopied)。" +
+      "既定は予行 (何も書かずに、付け替える自己参照の場所と件数・元のまま残すほかの設計への参照の件数・増えるスキーマ違反と、保存にそのまま渡せる applyWith を返す)。apply: true で書きます。" +
       "書き込みは、その種類の作る道具と同じ (同じ ID があれば断る・一覧の登録・画面への知らせ)。返りの version は、続けて designer__patch_design で直すときの baseVersion。",
     inputSchema: {
       type: "object" as const,
@@ -20,7 +21,7 @@ export const designOpsTools = [
         newId: { type: "string", description: "写した設計の ID (kebab-case。汎用定義は新しい名前)。同じ ID がすでにあれば断る" },
         name: { type: "string", description: "写した設計の名前 (省略は「<元の名前> のコピー」)" },
         physicalName: { type: "string", description: "テーブルのときだけ: 写したテーブルの物理名 (省略は <元の物理名>_copy)" },
-        selfReferences: { type: "string", enum: ["original", "copy"], description: "元の設計自身を指す参照 (自己参照) を、元のまま (original。既定) か、写した設計へ替えるか (copy)" },
+        selfReferences: { type: "string", enum: ["original", "copy"], description: "元の設計自身を指す参照 (自己参照) を、写した設計へ替える (copy。既定) か、元のまま残す (original) か" },
         apply: { type: "boolean", description: "true で書く。省略時は予行 (何も書かない)" },
       },
       required: ["kind", "id", "newId"],
@@ -104,6 +105,7 @@ export const designOpsTools = [
         format: { type: "string", enum: ["docx", "xlsx", "html"], description: "書き出す形 (既定は docx)" },
         fileName: { type: "string", description: "ファイル名だけ (フォルダは含めない。拡張子は省ける。省略は <ワークスペースの id>-design-document)" },
         version: { type: "string", description: "表紙に載せる版 (省略は -)" },
+        includeContent: { type: "boolean", description: "true で、小さいファイル (1 MB まで) は返りでも中身を渡す (3 つ目の resource の blob。base64)。ファイルを読める所に居ない AI (コンテナの外など) のため。大きいときは場所だけ" },
       },
       required: [],
     },

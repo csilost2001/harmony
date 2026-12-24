@@ -5,7 +5,10 @@
  *   ページレイアウト・汎用定義・独自部品。技術スタックは 1 つしかないので写さない)
  * - 写した設計の uuid は、入れ子の中までふり直す (同じ uuid の設計が 2 つにならないように)。名前は「<元の名前> のコピー」(name で変えられる)
  * - 中の参照 (ほかの設計を指すもの) は、元のまま残す (参照先の設計は写さない)。元の設計自身を指す参照 (自己参照) は、
- *   selfReferences で選ぶ: "original" (既定。元の設計を指したまま) / "copy" (写した設計を指すように替える)
+ *   selfReferences で選ぶ: "copy" (既定。写した設計を指すように替える) / "original" (元の設計を指したまま)。
+ *   既定を copy にしたのは、写した画面の「検索して自分に戻る」のような参照が元の設計を指すと、写した画面から元の画面へ飛び、気づきにくいため
+ * - 写さないもの: 保存前の版・承認・変更の記録 (履歴)・レビューのコメント (どれも設計の外に、元の ID で残る)・マーカー (authoring.markers。
+ *   元の設計への指示・質問なので)・画面フローの遷移 (画面のとき)。返りの notCopied に書く
  * - 既定は予行 (何も書かない)。apply: true で書く。書き込みは、その種類の「丸ごと置き換える道具」に create: true で渡す
  *   (同じ ID があれば断る・登録簿・画面への知らせ・書く直前の版の確かめ #1797・作業先の表示 #1799 が、ほかの道具と同じに効く)。
  *   画面だけは、作る道具 (add_screen と同じ書き込み) で、実体・一覧の登録・フロー図の位置をまとめて書く
@@ -121,6 +124,43 @@ function selfRefs(kind: CopyKind, doc: unknown, oldId: string, replaceWith?: str
   return places;
 }
 
+/** すべての種類の参照の欄 (改名と同じ表) をまとめたもの */
+const ALL_REF_KEYS = (() => {
+  const scalar = new Set<string>(), arrays = new Set<string>(), maps = new Set<string>(), composite: Array<{ parent: string; sub: string }> = [];
+  for (const k of RENAME_KINDS as Set<string>) {
+    const t = k as RenameEntityType;
+    SCALAR_REF_FIELDS[t].forEach((f) => scalar.add(f)); ARRAY_REF_FIELDS[t].forEach((f) => arrays.add(f)); MAP_VALUE_REF_FIELDS[t].forEach((f) => maps.add(f)); composite.push(...COMPOSITE_REF_FIELDS[t]);
+  }
+  return { scalar, arrays, maps, composite };
+})();
+
+/** ほかの設計への参照 (元の設計自身を除く) の数と、先頭の場所 (元のまま残す。返りで知らせるだけ) */
+function otherRefs(doc: unknown, selfId: string, limit = 10): { count: number; places: string[] } {
+  const { scalar, arrays, maps, composite } = ALL_REF_KEYS;
+  const places: string[] = [];
+  let count = 0;
+  const hit = (at: string) => { count++; if (places.length < limit) places.push(at); };
+  const esc = (s: string) => s.replace(/~/g, "~0").replace(/\//g, "~1");
+  const walk = (v: unknown, at: string): void => {
+    if (Array.isArray(v)) { v.forEach((x, i) => walk(x, `${at}/${i}`)); return; }
+    if (!isRecord(v)) {
+      if (typeof v === "string" && /generic-definitions\/[a-z][a-z0-9-]*\//.test(v)) hit(at);
+      return;
+    }
+    for (const [key, x] of Object.entries(v)) {
+      const here = `${at}/${esc(key)}`;
+      if (scalar.has(key) && typeof x === "string" && x && x !== selfId && !x.startsWith("@")) { hit(here); continue; }
+      if (arrays.has(key) && Array.isArray(x)) { x.forEach((e, i) => { if (typeof e === "string" && e !== selfId) hit(`${here}/${i}`); }); continue; }
+      if (maps.has(key) && isRecord(x)) { for (const [mk, mv] of Object.entries(x)) if (typeof mv === "string" && mv !== selfId) hit(`${here}/${esc(mk)}`); continue; }
+      const comp = composite.find((c) => c.parent === key);
+      if (comp && isRecord(x) && typeof x[comp.sub] === "string" && x[comp.sub] !== selfId) hit(`${here}/${comp.sub}`);
+      walk(x, here);
+    }
+  };
+  walk(doc, "");
+  return { count, places };
+}
+
 /** 写した設計の名前の欄 (処理フローは meta.name。汎用定義は名前が ID なので無し) */
 function nameHolder(kind: CopyKind, doc: Record<string, unknown>): Record<string, unknown> | null {
   if (kind === "genericDefinition") return null;
@@ -198,10 +238,10 @@ export const handleDesignCopyTool: ToolHandler = async (name, args, root, sessio
   else assertEntityIdMcp(a.newId, "newId");
   const newId = a.newId as string;
   if (a.id === newId) throw bad("newId が元の id と同じです。別の ID を指定してください");
-  if (a.selfReferences !== undefined && a.selfReferences !== "original" && a.selfReferences !== "copy") throw bad("selfReferences は original (元の設計を指したまま。既定) / copy (写した設計を指すように替える) のどちらかです");
+  if (a.selfReferences !== undefined && a.selfReferences !== "original" && a.selfReferences !== "copy") throw bad("selfReferences は copy (写した設計を指すように替える。既定) / original (元の設計を指したまま) のどちらかです");
   if (a.name !== undefined && (typeof a.name !== "string" || !a.name.trim())) throw bad("name は、写した設計の名前 (空でない文字列) です。省略すると「<元の名前> のコピー」");
   if (a.physicalName !== undefined && kind !== "table") throw bad("physicalName は、テーブルを写すときだけ指定します");
-  const retarget = a.selfReferences === "copy";
+  const retarget = a.selfReferences !== "original";
   const apply = a.apply === true || a.apply === "true";
 
   // 独自部品は、前の形 (layout-components.json) と新しい形 (1 件 1 ファイル) の両方があるときは、予行でも断る (保存の共通の関数と同じ #1801)
@@ -241,21 +281,31 @@ export const handleDesignCopyTool: ToolHandler = async (name, args, root, sessio
     physicalName = await physicalNameFor(root, typeof doc.physicalName === "string" ? doc.physicalName : newId.replace(/-/g, "_"), a.physicalName);
     doc.physicalName = physicalName;
   }
-  // 自己参照
+  // マーカーは写さない (元の設計への指示・質問)
+  const notCopied: string[] = [];
+  if (isRecord(doc.authoring) && Array.isArray(doc.authoring.markers) && doc.authoring.markers.length) {
+    notCopied.push(`マーカー ${doc.authoring.markers.length} 件 (元の設計への指示・質問。元の設計に残る)`);
+    doc.authoring = { ...doc.authoring, markers: [] };
+  }
+  notCopied.push("保存前の版・承認・変更の記録・レビューのコメント (設計の外に、元の ID で残る)");
+  if (kind === "screen") notCopied.push("画面フローの遷移 (必要なら designer__add_edge で足す)");
+  // ほかの設計への参照 (元のまま残す) の数と、自己参照
+  const others = otherRefs(doc, sourceId);
   const selfPlaces = selfRefs(kind, doc, sourceId, retarget ? newId : undefined, definitionKind);
 
   const summary = {
     kind, from: { id: sourceId, ...(definitionKind ? { definitionKind } : {}), version: sourceVersion }, to: { id: newId, ...(newName ? { name: newName } : {}), ...(physicalName ? { physicalName } : {}) },
     uuidsRenewed: renewed.count,
-    selfReferences: { mode: retarget ? "copy" : "original", count: selfPlaces.length, places: selfPlaces.slice(0, 20) },
-    references: "ほかの設計への参照は、元のまま残します (参照先の設計は写しません)",
+    selfReferences: { mode: retarget ? "copy" : "original", count: selfPlaces.length, places: selfPlaces.slice(0, 20), ...(selfPlaces.length > 20 ? { more: selfPlaces.length - 20 } : {}), note: retarget ? "元の設計自身を指す参照を、写した設計を指すように替えます" : "元の設計自身を指す参照を、元のまま残します" },
+    otherReferences: { count: others.count, places: others.places, note: "ほかの設計への参照は、元のまま残します (参照先の設計は写しません)" },
+    notCopied,
   };
   if (!apply) {
     const issues = await writeIssues(null, doc, specOf(kind as PartKind, definitionKind).validate, specOf(kind as PartKind, definitionKind).extraIds);
     const applyWith = { kind, id: sourceId, ...(definitionKind ? { definitionKind } : {}), newId, ...(a.name !== undefined ? { name: a.name } : {}), ...(physicalName ? { physicalName } : {}), selfReferences: retarget ? "copy" : "original", apply: true };
     return json({
       applied: false, ...summary, ...issues, applyWith,
-      note: `予行です (何も書いていません)。写すには applyWith をそのまま designer__copy_design に渡します${selfPlaces.length && !retarget ? "。元の設計自身を指す参照が写しにもあります (selfReferences.places)。写した設計を指すようにするなら selfReferences: \"copy\"" : ""}`,
+      note: `予行です (何も書いていません)。写すには applyWith をそのまま designer__copy_design に渡します${selfPlaces.length && !retarget ? "。元の設計自身を指す参照が、元の設計を指したまま残ります (selfReferences.places)。写した設計を指すようにするなら selfReferences を省く (既定の copy)" : ""}`,
     });
   }
 
