@@ -67,6 +67,10 @@ export const screenItemTypeResolver: Resolver = {
       (c.hint ?? "").toLowerCase().includes(lower),
     );
 
+    // 今の値そのものが 1 つだけ当たる (もう決まっている) ときは、選ぶものが無いので出さない。
+    // 欄に入っただけ (Tab) や、項目名から型を埋めたときに、候補が下の道具の帯を覆わないように (#1768)
+    if (all.length === 1 && all[0].value === value) return { phase: "idle" };
+
     return {
       phase: "active",
       resolverId: "screenItemType",

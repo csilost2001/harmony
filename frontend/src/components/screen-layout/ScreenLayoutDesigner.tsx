@@ -66,8 +66,6 @@ import { usePageCommands } from "../../hooks/usePageCommands";
 import { matchesBinding } from "../../utils/shortcutBindings";
 import { isInsideModal } from "../../utils/modalScope";
 import type { ItemsAction } from "../screen-items/ScreenItemsView";
-import { buildTermIndex } from "../../utils/columnSuggestion";
-import { planItemAutofill } from "../../utils/itemSuggestion";
 import { fieldKeyTarget, type DetailTab, type DetailTarget } from "./inspector/inspectorModel";
 import type { ScreenRefs } from "./inspector/behaviorModel";
 import { notifyRemoved } from "./useLayoutOps";
@@ -175,7 +173,6 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
   const tables = refData.tables as Table[];
   const refs = useMemo<ScreenRefs>(() => ({ workspace: refData.workspace, conventions: refData.conventions, genericDefinitionsByKind: refData.genericDefinitionsByKind, screens }), [refData.workspace, refData.conventions, refData.genericDefinitionsByKind, screens]);
   const title = screenName ?? screens.find((s) => s.id === screenId)?.name ?? screenId;
-  const termIndex = useMemo(() => buildTermIndex(tables.map((t) => t.columns)), [tables]);
 
   // ── 表示設定 ───────────────────────────────────────────────────────────
   // 選択: 末尾が「主の選択」(右パネルに詳細を出す部品)。2 つ以上あれば複数選択 (一括の操作)
@@ -777,19 +774,6 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
             onFix={goTarget}
             onSelectForCheck={(id) => { setSelectedId(id); setDetailTab("check"); }}
             onEditItemId={onEditItemId}
-            onItemLabelDone={(id) => {
-              // 項目名を入れたら、まだ決めていない型・最大桁などを埋める (表で見るの項目名と同じ。決めた値は変えない。7 章 D-18)
-              const it = items.find((x) => x.id === id);
-              if (!it) return;
-              const plan = planItemAutofill(it, items.filter((x) => x !== it).map((x) => x.id), termIndex);
-              if (!plan) return;
-              const patch = { ...plan.patch } as Partial<ScreenItem>;
-              // 項目 ID はデザインでは埋めない (部品の ID と結ぶので、改名は表で見るの ID の欄で行う)
-              if (it.id) delete (patch as { id?: unknown }).id;
-              if (Object.keys(patch).length === 0) return;
-              apply((d) => docUpdateItem(d, id, (x) => ({ ...x, ...patch })));
-              showToast(plan.message, "info");
-            }}
             onAddItemToNode={(nodeId, item) => apply((d) => ({ ...d, items: [...d.items, item], layout: { version: 1, nodes: updateNode(d.layout?.nodes ?? [], nodeId, (n) => ({ ...n, itemRef: item.id as string })) } }))}
             onGotoItemField={(itemId, field) => {
               let to: string | null = null;

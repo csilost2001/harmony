@@ -1007,8 +1007,8 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
               <colgroup>
                 {/* 右の詳細と並べても 1366px で操作の列まで見える幅 (#1768 仕様 2.4) */}
                 <col style={{ width: 24 }} />
-                <col style={{ width: 44 }} />
-                <col style={{ width: "9.5em" }} />
+                <col style={{ width: 64 }} />
+                <col style={{ width: "9em" }} />
                 <col style={{ width: "9em" }} />
                 <col style={{ width: "6em" }} />
                 <col style={{ width: "5.5em" }} />

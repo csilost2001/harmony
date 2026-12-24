@@ -1261,6 +1261,15 @@ describe("表で見る (#1768 仕様 2.4: 行を選ぶと右の詳細)", () => {
     await waitFor(() => expect(container.querySelector('[data-testid="layout-inspector"]')).toBeNull());
   });
 
+  it("ID がまだ空の行を選ぶと、右の詳細は「ID を入れると直せます」の案内 (空の欄の詳細を出さない)", async () => {
+    const { container } = await open(true);
+    await act(async () => { fireEvent.click(container.querySelector(".screen-items-add")!); });
+    await waitFor(() => expect(rowEl(container, 4)).not.toBeNull());
+    await select(container, 4);
+    await waitFor(() => expect(container.querySelector('[data-testid="items-detail-no-id"]')).not.toBeNull());
+    expect(container.querySelector('[data-testid="layout-inspector"]')).toBeNull();
+  });
+
   it("画面に置いていない項目に札「画面に置いていない」、画面に表示しない項目に「画面に表示しない」。置いた項目には出さない", async () => {
     const { container } = await open();
     expect(container.querySelector('[data-testid="item-placement-0"]')).toBeNull();

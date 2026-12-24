@@ -33,7 +33,10 @@ export interface LookTabProps {
    * 頭に「画面に置いていない」と「デザインに置く」を出す
    */
   itemOnly?: { nonVisual: boolean; onPlace?: () => void; placeDisabledReason?: string };
-  /** 項目名の欄を離れたとき (まだ決めていない項目 ID・型・最大桁を埋める。表の項目名と同じ動き。7 章 D-18)。無ければ確定だけ */
+  /**
+   * 項目名の欄を離れたとき (まだ決めていない項目 ID・型・最大桁を埋める。表の項目名と同じ動き。7 章 D-18)。無ければ確定だけ。
+   * 表で見るの右の詳細だけが渡す。デザインでは渡さない (あとで列に結んだとき、列の最大桁・必須が入るように。条件 8・E2E-8)
+   */
   onItemLabelDone?: (itemId: string) => void;
 }
 

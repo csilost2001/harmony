@@ -83,6 +83,25 @@ export function ItemsDetailPanel(props: ItemsDetailPanelProps) {
   const itemChange = (id: string, fn: (i: ScreenItem) => ScreenItem, c: boolean) =>
     apply((d) => { d.items = d.items.map((i) => (i.id === id ? fn(i) : i)); }, c);
 
+  // 項目 ID がまだ空の行 (足したばかり): 右の詳細は項目 ID で項目を引くので、先に ID を入れてもらう
+  if (item && !item.id) {
+    return (
+      <div className="screen-items-detail" data-testid="items-detail">
+        <aside className="sld-right" aria-label="詳細">
+          <div className="sld-right-body" data-testid="items-detail-no-id">
+            <div className="sld-node-head">
+              <span className="sld-node-type">画面項目 (ID がまだありません)</span>
+              <div className="sld-node-actions">
+                <button type="button" className="sld-icon-btn" title="選択を解除 (Esc)" aria-label="選択を解除" onClick={() => props.onSelectItem(null)}><i className="bi bi-x-lg" /></button>
+              </div>
+            </div>
+            <p className="sld-hint">表の「ID」に項目 ID を入れると、ここで見た目・データ・動き・チェックを直せます (項目名を入れて欄を出ると、ID の候補が入ります)。</p>
+          </div>
+        </aside>
+      </div>
+    );
+  }
+
   return (
     <div className="screen-items-detail" data-testid="items-detail">
       {target?.placed && target.count > 1 && (

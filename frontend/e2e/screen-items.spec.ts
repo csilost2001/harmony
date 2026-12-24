@@ -389,6 +389,8 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
     const dataRow = page.locator(".screen-items-table tbody tr:first-child");
     await expect(page.getByTestId("layout-inspector")).toHaveCount(0);
+    // 右の詳細は項目 ID で項目を開くので、先に ID を入れる (ID が空の行は「ID を入れると直せます」の案内だけ)
+    await dataRow.locator('input[placeholder="例: email"]').fill("field1");
     await dataRow.locator("td.screen-items-no").click();
     await expect(page.getByTestId("layout-inspector")).toBeVisible({ timeout: 3000 });
     await page.getByTestId("layout-inspector").getByTitle("選択を解除 (Esc)").click();

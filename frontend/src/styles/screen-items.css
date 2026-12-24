@@ -477,16 +477,20 @@
 .screen-items-table tbody tr[aria-selected="true"] > td { background: var(--hm-accent-soft); }
 /* 画面に置いていない / 画面に表示しない の札 (番号の横) */
 .screen-items-place-badge {
-  display: inline-block;
-  margin-left: 4px;
+  /* 番号の下に、列の幅の中で折り返して出す (となりの ID の欄に重ねない) */
+  display: block;
+  max-width: 100%;
+  margin-top: 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
   padding: 0 4px;
   border: 1px solid var(--hm-warning);
   border-radius: 4px;
   color: var(--hm-fg-2);
   background: var(--warning-bg);
   font-size: calc(10.5px * var(--hm-font-scale));
-  line-height: 1.5;
-  white-space: nowrap;
+  line-height: 1.3;
 }
 .screen-items-place-badge.is-nonvisual { border-color: var(--hm-border-strong); background: var(--hm-surface-3); }
 .screen-items-row-reset { white-space: nowrap; }

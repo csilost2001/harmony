@@ -244,12 +244,10 @@ test.describe("右の詳細の 4 つのタブ (#1768)", { tag: ["@regression"] }
     await row.locator("td.screen-items-no").click();
     await expect(page.getByTestId("detail-unplaced-note")).toBeVisible();
     // 右の詳細で打った値は、表の同じ項目の行に出る (同じ 1 つの編集)
-    await page.getByTestId("detail-tab-data").click();
-    const maxl = page.locator("#sld-item-maxl");
-    await maxl.fill("24");
-    await maxl.blur();
-    await expect(row.locator('input[aria-label$="の最大桁"]')).toHaveValue("24");
-    await page.getByTestId("detail-tab-look").click();
+    const desc = page.locator("#sld-item-desc");
+    await desc.fill("配送会社の追跡番号");
+    await desc.blur();
+    await expect(row.locator('input[aria-label$="の説明 (設計書用)"]')).toHaveValue("配送会社の追跡番号");
     await page.getByTestId("detail-place-in-design").click();
     await expect(page).toHaveURL(/\/screen\/design\/shipment-dispatch/, { timeout: 10000 });
     await expect(page.locator('[data-testid="layout-inspector"]:visible')).toHaveAttribute("data-node-id", /^trackingNumber/, { timeout: 10000 });
@@ -259,7 +257,7 @@ test.describe("右の詳細の 4 つのタブ (#1768)", { tag: ["@regression"] }
     const walk = (ns: Node[]) => ns.forEach((n) => { if (n.itemRef) placed.push(n.itemRef); if (n.children) walk(n.children); });
     walk(after.layout.nodes);
     expect(placed).toContain("trackingNumber");
-    expect(after.items.find((i) => i.id === "trackingNumber")?.maxLength).toBe(24);
+    expect(after.items.find((i) => i.id === "trackingNumber")?.description).toBe("配送会社の追跡番号");
     await endEditing(page);
   });
 

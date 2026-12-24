@@ -76,3 +76,11 @@ describe("型の欄の文字と原本の型", () => {
     expect(typeText({ kind: "array", itemType: "json" })).toBe("配列");
   });
 });
+
+describe("決まった値の候補", () => {
+  it("今の値そのものだけが当たるときは出さない (選ぶものが無い)。打ちかけ・空なら出す", () => {
+    expect(screenItemTypeResolver.match("数値", 2, ctx(mockExtensions))?.phase).toBe("idle");
+    expect(screenItemTypeResolver.match("数", 1, ctx(mockExtensions))?.phase).toBe("active");
+    expect(screenItemTypeResolver.match("", 0, ctx(mockExtensions))?.phase).toBe("active");
+  });
+});
