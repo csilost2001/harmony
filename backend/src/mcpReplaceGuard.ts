@@ -1,7 +1,7 @@
 /**
  * MCP の「設計を丸ごと置き換える道具」の版の確かめ (#1797)。
  *
- * - 読む道具の返りに、中身の版 (`version`) を出す (`versionContent`)
+ * - 読む道具の返りに、中身の版を出す (原本をそのまま返す道具は `_version`。`withVersionField`。包んで返す道具は `version`)
  * - 置き換える道具は `baseVersion` を受ける。既にある設計で、いまの版と違う・渡していないときは、書かずに
  *   「ほかの変更があります。読み直してください」と、いまの版と、読み直す道具を返す。上書きすると決めたときだけ `overwrite: true`
  * - 新しく作るつもりの呼び出し (`create: true`) は、同じ id があれば断る。置き換えたときは返りに `replaced: true`
@@ -12,6 +12,7 @@
  * 道具の一覧と突き合わせる。新しい書く道具を足して分け忘れると落ちる)。仕様: docs/spec/mcp-design-access.md「丸ごと置き換える道具の版の確かめ」
  */
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
+import fs from "node:fs/promises";
 import type { ErrorObject } from "ajv";
 import { READ_META_KEYS, readFileVersion, withWriteExpectations, WriteVersionConflictError, type VersionPick } from "./writeExpectations.js";
 import { codeTag } from "./mcpGuard.js";
@@ -26,7 +27,6 @@ import { REPLACE_TOOLS, type ReplaceToolName } from "./mcpReplaceTools.js";
 
 /** 読む道具が原本の JSON に足す、設計の中身でない欄 (書く道具は取り除いてから書く) */
 export { READ_META_KEYS } from "./writeExpectations.js";
-export const VERSION_NOTE = "_version は中身の版 (設計の中身ではない)。書くときは baseVersion に渡す (読んだあとにほかの変更があれば、書かずに知らせる)";
 
 /** 原本をそのまま返す読む道具の返り: 先頭に _version を足す (返りの欄は 1 つのまま。つないで JSON として読む使い方を壊さない) */
 export function withVersionField(obj: unknown, version: string | null): Record<string, unknown> {
@@ -148,7 +148,6 @@ export async function guardReplace<T>(
 }
 
 async function readPart(t: ReplaceTarget): Promise<unknown | null> {
-  const { promises: fs } = await import("node:fs");
   try {
     const parsed = JSON.parse(await fs.readFile(t.file, "utf-8"));
     const part = t.pick ? t.pick(parsed) : parsed;
