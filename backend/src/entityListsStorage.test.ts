@@ -143,6 +143,7 @@ describe.each(SAMPLES)("同梱のサンプル %s を写して移す・戻す", (
     // 一覧とファイルの違いは、画面のほかはファイルの値 (違いは全部返りに出る)
     const report = r.results[0] as Rec;
     for (const d of report.differences) if (d.listKey !== "screens") expect(d.used).toBe("file");
+    git(root, "add", "-A"); git(root, "commit", "-q", "-m", "migrated");
   }, 120_000);
 
   it("harmony.json は一覧を持たず、形の印に entity-lists が付く。前の版 (entity-lists を知らない) は断る", async () => {
@@ -158,12 +159,14 @@ describe.each(SAMPLES)("同梱のサンプル %s を写して移す・戻す", (
     const after = await observe(root);
     for (const k of Object.keys(before)) expect(after[k], k).toEqual(before[k]);
     expect(await exportValidation(root)).toEqual(beforeValidation);
+    // 開いただけ・読んだだけ (MCP の読み取り・点検・書き出し) では、新しい形のファイルを 1 文字も変えない
+    expect(git(root, "status", "--porcelain")).toBe("");
   }, 120_000);
 
   it("前の形に戻すと、設計のファイルは 1 文字も元と変わらず、読み取りも同じ。2 回目の行って戻すは harmony.json も 1 文字も変わらない", async () => {
     const r = await migrateStorage(root, "single", { only: ["entity-lists"], apply: true });
     expect(r.blocked).toBe(false);
-    expect(git(root, "diff", "--stat", "--", ".", ":!harmony.json")).toBe("");
+    expect(git(root, "diff", "--stat", "HEAD~1", "--", ".", ":!harmony.json")).toBe("");
     const raw = await readJson(path.join(root, "harmony.json"));
     expect(raw.storageFormat).toBeUndefined();
     clearFileSummariesForTest();

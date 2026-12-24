@@ -1622,6 +1622,30 @@
       }
     }
   },
+  "designer__migrate_storage": {
+    "required": [
+      "to"
+    ],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "expectWorkspace": {
+        "type": "string"
+      },
+      "only": {
+        "type": "array",
+        "nested": "{\"items\":{\"enum\":[\"entity-lists\",\"layout-components\"],\"type\":\"string\"}}"
+      },
+      "to": {
+        "type": "string",
+        "enum": [
+          "split",
+          "single"
+        ]
+      }
+    }
+  },
   "designer__move_action": {
     "required": [
       "actionId",

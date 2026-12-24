@@ -41,6 +41,7 @@ import { SelectionActionBar, type BulkConfig } from "./SelectionActionBar";
 import { hasOpenModal } from "../../utils/modalScope";
 import { showToast } from "../../utils/toast";
 import { setRefDragData } from "../../utils/refDrag";
+import { UnreadableMark } from "./UnreadableMark";
 import { useLongPress } from "../../hooks/useLongPress";
 import "../../styles/dataList.css";
 import { markOpenHintSeen, useOpenHint } from "../../utils/openHint";
@@ -861,6 +862,8 @@ function DataListCard<T>({
       {...(draggable ? listeners : {})}
     >
       {renderCard ? renderCard(item, index) : <span>{id}</span>}
+      {/* 設計のファイルが読めない行 (一覧を持たない形。#1829) は、どの一覧のカードにも印を出す */}
+      <UnreadableMark item={item} />
       {onRowDelete && (
         <button
           type="button"

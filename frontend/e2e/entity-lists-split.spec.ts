@@ -33,20 +33,21 @@ test("画面の一覧で画面を消して保存しても、harmony.json に一�
   await ws.gotoActive(page, "/screen/list");
   page.on("dialog", (d) => void d.accept());
   await expect(page.locator(".data-list-card").first()).toBeVisible({ timeout: 15000 });
-  const cards = await page.locator(".data-list-card").count();
+  const screenFiles = async () => (await fs.readdir(path.join(ws.workspacePath, "harmony", "screens"))).filter((f) => f.endsWith(".json") && !f.endsWith(".design.json")).length;
+  const filesBefore = await screenFiles(); // 画面の一覧はガジェットを出さないので、カードの数でなくファイルの数で比べる
 
   // 画面を開いたあとで、外 (git の取り込み・手の直し) で画面のファイルの名前を直す (更新日時はそのまま)
   const cart = JSON.parse(await fs.readFile(screenFile("cart"), "utf-8")) as { name: string };
   await fs.writeFile(screenFile("cart"), `${JSON.stringify({ ...cart, name: "カート (外で直した)" }, null, 2)}\n`);
 
   // 最後の画面を消して保存する
-  const lastId = await page.locator(".data-list-card").last().getAttribute("data-id").catch(() => null);
+  const lastId = await page.locator(".data-list-card").last().getAttribute("data-row-id");
   await page.locator(".data-list-card").last().click();
   await page.keyboard.press("Delete");
   await expect(page.locator(".data-list-card.ghost")).toHaveCount(1);
   await page.getByTestId("list-save-btn").click();
 
-  await expect.poll(async () => (await fs.readdir(path.join(ws.workspacePath, "harmony", "screens"))).filter((f) => f.endsWith(".json") && !f.endsWith(".design.json")).length, { timeout: 15000 }).toBe(cards - 1);
+  await expect.poll(screenFiles, { timeout: 15000 }).toBe(filesBefore - 1);
   const after = await harmony();
   expect(after.storageFormat?.split).toContain("entity-lists");
   for (const k of ["screens", "tables", "processFlows", "views", "viewDefinitions", "sequences", "pageLayouts"]) expect(after.entities?.[k], k).toBeUndefined();
