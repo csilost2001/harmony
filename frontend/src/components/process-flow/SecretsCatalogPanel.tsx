@@ -206,8 +206,8 @@ export function SecretsCatalogPanel({ group, onChange, expanded: expandedProp, o
                       onChange={(ev) => updateEntry(k, { source: ev.target.value as SecretRef["source"] })}
                     >
                       <option value="env">環境変数</option>
-                      <option value="vault">secret store</option>
-                      <option value="file">ファイル、開発用</option>
+                      <option value="vault">秘密の保管庫</option>
+                      <option value="file">ファイル (開発用)</option>
                     </select>
                   </label>
                   <label>
