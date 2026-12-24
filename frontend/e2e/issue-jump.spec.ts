@@ -83,7 +83,7 @@ test.describe("要確認の「直す」", { tag: ["@regression"] }, () => {
     const colMark = page.locator("[data-issue-jump]");
     await expect(colMark).toHaveCount(1, { timeout: 10000 });
     await expect(colMark).toContainText("スケール");
-    await expect(page.getByTestId("edit-mode-start")).toBeVisible();
+    await expect(page.locator('[data-testid="edit-mode-start"]:visible')).toBeVisible();
 
     // 処理フローの工程: 今の表示のまま工程が選ばれ (閉じたカードは開く)、工程の SQL の欄に印。開いたことは、どこにも覚えない
     const remembered = () => page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => /expand|collapse|fold|level|step|flowView|outline/i.test(k))));
@@ -97,7 +97,7 @@ test.describe("要確認の「直す」", { tag: ["@regression"] }, () => {
     await expect(stepMark).toHaveCount(1, { timeout: 15000 });
     await expect(page.locator('.step-card.selected[data-step-id="step-09"]')).toBeVisible();
     expect(await remembered()).toEqual(rememberedBefore);
-    await expect(page.getByTestId("edit-mode-start")).toBeVisible();
+    await expect(page.locator('[data-testid="edit-mode-start"]:visible')).toBeVisible();
 
     // ほかの所を押すと、印が外れる
     await page.locator("body").click({ position: { x: 5, y: 5 } });

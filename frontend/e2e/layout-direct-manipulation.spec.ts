@@ -171,6 +171,8 @@ test.describe("画面デザイナの直接操作", () => {
 
     // コピー元 (productCodeFilter) の属性をコピー
     await nodeLoc(page, "productCodeFilter").click({ position: { x: 10, y: 10 } });
+    // 属性のコピー・貼り付けは右の詳細の「データ」の頭 (#1768 で右の詳細をタブにした。開いたタブは部品を選び替えても保つ)
+    await page.getByTestId("detail-tab-data").click();
     await page.getByTestId("layout-attr-copy").click();
     // 別の項目 (storeFilter) へ: 最大桁と必須だけを貼る (入力例は貼らない)
     await nodeLoc(page, "storeFilter").click({ position: { x: 10, y: 10 } });
