@@ -21,7 +21,7 @@ import fsSync from "fs";
 import path from "path";
 import crypto from "node:crypto";
 import { logWarn } from "./serverLog.js";
-import { DOC_CONFLICT_MARK, DOC_EXISTS_MARK } from "@harmony/shared";
+import { DOC_CONFLICT_MARK, DOC_EXISTS_MARK, applyScreenEditorSave } from "@harmony/shared";
 import { workspaceContextManager } from "./workspaceState.js";
 import { assertPathContained } from "./security/idValidator.js";
 export {
@@ -792,20 +792,13 @@ export async function writeScreenItems(screenId: string, data: unknown, root: st
   assertPathContained(path.join(screenItemsDir(dataRoot), `${screenId}.json`), dataRoot); // defense-in-depth
   const current = (await migrateScreenIfNeeded(screenId, r, true)) as Record<string, unknown> | null;
   const project = await readProject(r);
-  const items = extractItems(data);
-  // 業務部品デザイナは items と layout を同じ編集セッションで保存する。layout を持たない
-  // payload (画面項目画面からの保存) では既存の layout をそのまま残す。
+  // 重ね方は shared の 1 か所 (画面の 2 つの編集・frontend の saveScreenItems と同じ #1768): items は payload のもの・
+  // layout は payload にあるときだけ (layout を持たない payload では既存の layout を残す)・読み直しの間隔と流しは、
+  // payload に欄があれば反映 (null は消す)。欄が無い payload (MCP の designer__set_screen_layout 等) では原本の値を残す。
+  // ほかの欄 (今の画面が扱わない欄) は原本のまま残る
   const layout = data && typeof data === "object" && "layout" in data ? (data as { layout?: unknown }).layout : undefined;
-  const next: Record<string, unknown> = {
-    ...(current ?? buildDefaultScreenEntity(screenId, getScreenEntry(project, screenId), [], dataRoot)),
-    items,
-    ...(layout && typeof layout === "object" ? { layout } : {}),
-    updatedAt: new Date().toISOString(),
-  };
-  // 読み直しの間隔 (#1635): payload に欄があれば反映 (null は消す)。欄が無い payload (MCP の
-  // designer__set_screen_layout 等) では、原本の値をそのまま残す
-  applyRefreshInterval(next, data);
-  applyScreenStream(next, data);
+  const base = current ?? buildDefaultScreenEntity(screenId, getScreenEntry(project, screenId), [], dataRoot);
+  const next = applyScreenEditorSave(base, isRecord(data) ? data : { items: extractItems(data) }, new Date().toISOString());
   await writeScreenEntity(screenId, next, r);
   try { await fs.unlink(path.join(screenItemsDir(dataRoot), `${screenId}.json`)); } catch { /* ignore */ }
   const warnings: string[] = [];
@@ -816,24 +809,8 @@ export async function writeScreenItems(screenId: string, data: unknown, root: st
   return { warnings };
 }
 
-/** 画面項目の保存の payload にある読み直しの間隔 (#1635) を原本に写す。1 以上の整数は設定、null は削除、欄が無いときは触らない */
-export function applyRefreshInterval(target: Record<string, unknown>, data: unknown): void {
-  if (!isRecord(data) || !("refreshIntervalSeconds" in data)) return;
-  const v = data.refreshIntervalSeconds;
-  if (v === null || v === undefined) delete target.refreshIntervalSeconds;
-  else if (typeof v === "number" && Number.isInteger(v) && v >= 1) target.refreshIntervalSeconds = v;
-}
-
-/** 画面項目の保存の payload にある画面の流し (#1635 の 2 段目) を原本に写す。物は設定、null は削除、欄が無いときは触らない */
-export function applyScreenStream(target: Record<string, unknown>, data: unknown): void {
-  if (!isRecord(data) || !("stream" in data)) return;
-  const v = data.stream;
-  if (v === null || v === undefined) delete target.stream;
-  else if (isRecord(v)) target.stream = v;
-}
-
 /** 業務部品の木に中身があるか。画面名の見出しだけの画面は「未デザイン」 */
-function layoutHasContent(layout: unknown): boolean {
+export function layoutHasContent(layout: unknown): boolean {
   const nodes = isRecord(layout) && Array.isArray(layout.nodes) ? layout.nodes : [];
   return nodes.length > 1 || nodes.some((n) => isRecord(n) && n.type !== "heading");
 }

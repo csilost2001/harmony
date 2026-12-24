@@ -232,7 +232,10 @@
 .edit-mode-toolbar--inline.edit-mode-toolbar--locked .edit-mode-lock-info,
 .edit-mode-toolbar--inline.edit-mode-toolbar--force-released .edit-mode-alert,
 .edit-mode-toolbar--inline.edit-mode-toolbar--after-force-unlock .edit-mode-alert { padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--hm-hue-amber) 14%, var(--hm-surface)); }
-.edit-mode-toolbar--inline .edit-mode-save-status { margin-left: 0; max-width: 220px; white-space: nowrap; }
+/* 編集中の操作の幅を決めておき、状態の文は残りに収める (全文は title)。打ち始めて「変更点」や長い状態の文が増えても、見出しが折り返して
+   本文が下がり、押そうとした行がずれることのないように (e2e/edit-page-header.spec.ts が見張る) */
+.edit-mode-toolbar--inline.edit-mode-toolbar--editing { flex: none; width: calc(370px * var(--hm-font-scale)); max-width: 100%; }
+.edit-mode-toolbar--inline .edit-mode-save-status { margin-left: 0; max-width: none; flex: 1 1 0; white-space: nowrap; }
 /* 案内 (← 押すと…) は、幅に余裕があるときだけ。名前の補足 (title) には、いつも出る */
 .edit-mode-toolbar--inline .edit-mode-hint { white-space: nowrap; }
 @media (max-width: 1599px) {

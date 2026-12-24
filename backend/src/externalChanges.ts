@@ -265,6 +265,9 @@ export class ExternalChangeWatcher {
     const ev = classifyChangedPath(relPath);
     if (!ev) return;
     w.pending.set(relPath, ev);
+    // 画面のファイル (screens/<ID>.json) は、画面の設計 (デザイン | 表で見る) が `screenItemsChanged` で読み直す
+    // (AI の tool の書き込みと同じ通知)。`screenChanged` だけでは、開いている画面の設計に外の変更が届かなかった (#1768)
+    if (ev.event === "screenChanged") w.pending.set(`${relPath}#items`, { event: "screenItemsChanged", data: ev.data });
     if (w.timer) clearTimeout(w.timer);
     w.timer = setTimeout(() => {
       w.timer = null;

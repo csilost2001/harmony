@@ -1,0 +1,15 @@
+/* 画面の設計 (デザイン | 表で見る を 1 つにまとめた画面。#1768)。色は tokens.css のトークンだけ */
+.screen-editor { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.screen-editor > .sld-root,
+.screen-editor > .screen-items-view { flex: 1 1 auto; min-height: 0; }
+
+.screen-view-switch { display: inline-flex; border: 1px solid var(--hm-border-strong); border-radius: 6px; overflow: hidden; vertical-align: middle; flex-shrink: 0; margin-right: 4px; }
+.screen-view-switch button {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 10px; min-height: 26px;
+  border: 0; background: var(--hm-surface); color: var(--hm-fg);
+  font-size: calc(12.5px * var(--hm-font-scale)); cursor: pointer;
+}
+.screen-view-switch button + button { border-left: 1px solid var(--hm-border); }
+.screen-view-switch button.active { background: var(--hm-accent-solid); color: var(--hm-on-solid); }
+.screen-view-switch button:focus-visible { outline: 2px solid var(--hm-focus-ring); outline-offset: -2px; }

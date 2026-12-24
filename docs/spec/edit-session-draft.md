@@ -760,6 +760,19 @@ type LockChangedEvent =
 
 変換処理は 1 度きりで終了する。以降は localStorage を参照しない。
 
+### 9.2.1 画面の設計の下書き (#1768)
+
+画面のデザインと項目定義 (表で見る) を 1 つの編集にまとめたので ([screen-unified-editor.md](screen-unified-editor.md) 4.2・4.4)、このブラウザの下書きも 1 つにした。
+
+| 名前 | 中身 | いつ消えるか |
+|---|---|---|
+| `draft-screenEditor-<画面 ID>` (新しい形。種類はハイフンの無い 1 語) | 文書全体 (items・layout・読み直しの間隔・流し)。書いた時刻は `harmony.draftSavedAt` に `種類/ID → 時刻` で残す | ほかの下書きと同じ (保存・破棄・中身が原本と同じと分かったとき) |
+| `draft-screen-layout-<画面 ID>`・`draft-screen-items-<画面 ID>` (直す前の版の 2 つ) | 同じ形の文書全体。時刻は持たない | 利用者が [捨てる] を押したとき・中身が原本と同じと分かったとき・引き継いだ中身を新しい画面で保存し終えたとき (`harmony.legacyScreenAdopted` の印で見分ける)。続けて新しい下書きに写しても消さない (前の版の画面へ戻しても続きが見える) |
+
+- 種類にハイフンを入れない理由: 名前は `draft-<種類>-<ID>` なので、種類を `screen` にすると、画面 `items-search` の下書き `draft-screen-items-search` が、画面 `search` の前の版の項目定義の下書きと同じ名前になる
+- 一覧 (`listAllDrafts`) は、前の版の 2 つの名前 (`LEGACY_HYPHEN_KINDS`) を先に見分けて、種類 `screen-layout` / `screen-items`・ID を残りとして読む (最初のハイフンで分けると `screen` と `layout-<ID>` に読み違える)
+- 画面を開いたときの前の版の続きの数え方・選ぶ窓は [screen-unified-editor.md](screen-unified-editor.md) 4.4
+
 ### 9.3 MCP tool シグネチャの拡張方針
 
 既存の MCP tool に対して `onBehalfOfSession` を追加する際は optional パラメータとして追加する。これにより既存の MCP tool 呼び出しコードへの変更は不要となる。

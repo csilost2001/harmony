@@ -213,7 +213,7 @@ test.describe("画面項目", () => {
     const check = page.locator(".screen-items-table tbody tr td:first-child input[type=checkbox]").first();
     await check.check();
     await page.getByTestId("items-copy").click();
-    await openInApp(page, "カート確認", /項目定義/);
+    await openInApp(page, "カート確認", /表で見る/); // Ctrl+K の画面項目の名前を「(表で見る)」にした (#1768 で追従)
     await expect(page).toHaveURL(/\/screen\/items\/cart-confirm/, { timeout: 15000 });
     await startEditing(page);
     await expect(page.locator(".screen-items-table tbody tr").first()).toBeVisible({ timeout: 15000 }); // 読み込みを待ってから数える (count は待たない。#1627)

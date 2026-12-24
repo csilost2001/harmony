@@ -2,7 +2,7 @@
 .adv-fold { margin: 8px 0; border: 1px solid var(--hm-border); border-radius: 6px; background: var(--hm-surface); }
 .adv-fold-summary {
   list-style: none;
-  display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px;
+  display: flex; align-items: baseline; flex-wrap: nowrap; gap: 8px; min-width: 0;
   padding: 6px 10px; cursor: pointer; font-size: calc(12px * var(--hm-font-scale)); font-weight: 600; color: var(--hm-fg);
 }
 .adv-fold-summary::-webkit-details-marker { display: none; }
@@ -10,7 +10,9 @@
 .adv-fold[open] > .adv-fold-summary::before { content: "▾"; }
 .adv-fold-summary:focus-visible { outline: 2px solid var(--hm-focus); outline-offset: -2px; }
 .adv-fold-count { font-weight: 400; padding: 0 6px; border-radius: 8px; background: var(--hm-accent-soft); color: var(--hm-fg); }
-.adv-fold-hint { font-weight: 400; color: var(--hm-fg-muted); font-size: calc(11px * var(--hm-font-scale)); }
+/* 見出しは 1 行のまま (案内が入りきらなければ「…」。全文は title)。中の欄に打って、そのまま見出しを押して閉じるとき、
+   値が入って案内が「値あり N 件」に替わっても見出しの高さが変わらず、押した所から見出しが外れない (#1768) */
+.adv-fold-hint { font-weight: 400; color: var(--hm-fg-muted); font-size: calc(11px * var(--hm-font-scale)); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adv-fold-body { padding: 0 10px 8px; }
 /* 「すべて」: 畳まず、枠も見出しも出さない (今までと同じ見え方) */
 .adv-fold.adv-fold-flat { margin: 0; border: 0; border-radius: 0; background: transparent; }

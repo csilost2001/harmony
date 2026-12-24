@@ -1,5 +1,6 @@
 import type { ScreenItem, ScreenId, Timestamp, ScreenLayout } from "../types/v3";
 import type { ScreenStream } from "@harmony/shared";
+import { applyScreenEditorSave, screenEditorDocumentFromScreen } from "@harmony/shared";
 import { loadScreenEntity, saveScreenEntity } from "./screenStore";
 
 export interface ScreenItemsDocument {
@@ -48,23 +49,14 @@ export async function loadScreenItems(screenId: string): Promise<ScreenItemsDocu
   };
 
   const screen = await loadScreenEntity(screenId);
-  return {
-    screenId: screen.id as ScreenId,
-    updatedAt: screen.updatedAt,
-    items: [...(screen.items ?? [])],
-    ...(screen.layout ? { layout: screen.layout } : {}),
-    ...(screen.refreshIntervalSeconds !== undefined ? { refreshIntervalSeconds: screen.refreshIntervalSeconds } : {}),
-    ...(screen.stream !== undefined ? { stream: screen.stream } : {}),
-  };
+  // 読み方は shared の 1 か所 (画面の設計を 1 つにまとめた画面・backend と同じ。#1768)
+  return screenEditorDocumentFromScreen(screen as unknown as Record<string, unknown>) as unknown as ScreenItemsDocument;
 }
 
 export async function saveScreenItems(file: ScreenItemsDocument): Promise<void> {
   const screen = await loadScreenEntity(file.screenId);
-  const next = { ...screen, items: [...file.items], ...(file.layout ? { layout: file.layout } : {}), updatedAt: nowTs() };
-  if (file.refreshIntervalSeconds === null) delete next.refreshIntervalSeconds;
-  else if (file.refreshIntervalSeconds !== undefined) next.refreshIntervalSeconds = file.refreshIntervalSeconds;
-  if (file.stream === null) delete next.stream;
-  else if (file.stream !== undefined) next.stream = file.stream;
+  // 重ね方は shared の 1 か所 (backend の writeScreenItems と同じ。今の画面が扱わない欄は原本のまま残る #1768)
+  const next = applyScreenEditorSave(screen as unknown as Record<string, unknown>, file as unknown as Record<string, unknown>, nowTs()) as unknown as typeof screen;
   await saveScreenEntity(next);
   _cache.delete(file.screenId);
 }

@@ -430,7 +430,7 @@ export function GadgetListView() {
     },
     {
       key: "screenItems",
-      header: "項目定義",
+      header: "表で見る",
       width: "100px",
       align: "center",
       render: (s) => (
@@ -438,8 +438,8 @@ export function GadgetListView() {
           type="button"
           className="btn btn-sm btn-outline-secondary"
           onClick={(e) => { e.stopPropagation(); navigate(wsPath(`/screen/items/${s.id}`)); }}
-          title="画面項目定義を開く"
-          aria-label={`${s.name} の画面項目定義を開く`}
+          title="画面項目を表で見る (項目定義)"
+          aria-label={`${s.name} を表で見る (画面項目定義)`}
         >
           <i className="bi bi-ui-checks-grid" />
         </button>
@@ -471,10 +471,11 @@ export function GadgetListView() {
           type="button"
           className="btn btn-sm btn-outline-secondary"
           onClick={(e) => { e.stopPropagation(); navigate(wsPath(`/screen/items/${s.id}`)); }}
-          title="画面項目定義を開く"
+          title="画面項目を表で見る (項目定義)"
+          aria-label="表で見る (項目定義)"
         >
           <i className="bi bi-ui-checks-grid me-1" />
-          項目定義
+          表で見る
         </button>
       </div>
     </div>

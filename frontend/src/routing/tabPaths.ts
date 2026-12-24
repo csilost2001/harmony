@@ -4,10 +4,11 @@
  */
 import type { TabItem } from "../store/tabStore";
 
-export function tabPath(wp: string, tab: Pick<TabItem, "type" | "resourceId">): string | null {
+export function tabPath(wp: string, tab: Pick<TabItem, "type" | "resourceId"> & { view?: TabItem["view"] }): string | null {
   const id = tab.resourceId;
   switch (tab.type) {
-    case "design": return `${wp}/screen/design/${id}`;
+    // 画面の設計は 1 つのタブ。表示 (デザイン / 表で見る) で道が替わる (#1768 仕様 2.7.1)
+    case "design": return tab.view === "items" ? `${wp}/screen/items/${id}` : `${wp}/screen/design/${id}`;
     case "table": return `${wp}/table/edit/${id}`;
     case "process-flow": return `${wp}/process-flow/edit/${id}`;
     case "sequence": return `${wp}/sequence/edit/${id}`;
@@ -29,6 +30,7 @@ export function tabPath(wp: string, tab: Pick<TabItem, "type" | "resourceId">): 
     case "design-analysis": return `${wp}/analysis`;
     case "operations": return `${wp}/operations`;
     case "markers": return `${wp}/markers`;
+    // 前の版の項目定義のタブ (覚えているものを読むためだけ。開くと 1 つのタブの「表で見る」になる)
     case "screen-items": return `${wp}/screen/items/${id}`;
     case "sequence-list": return `${wp}/sequence/list`;
     case "view-list": return `${wp}/view/list`;

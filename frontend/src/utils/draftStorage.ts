@@ -1,7 +1,38 @@
 export function saveDraft<T>(kind: string, id: string, data: T): void {
   try {
     localStorage.setItem(`draft-${kind}-${id}`, JSON.stringify(data));
+    if (TIMED_KINDS.has(kind)) rememberDraftSavedAt(kind, id);
   } catch { /* ignore */ }
+}
+
+// ── 下書きの時刻 (画面の設計を 1 つにまとめた画面の下書き。#1768 仕様 4.2) ─────────────────────
+// 下書きの中身は時刻を持たないので、書くたびに時刻を別の名前に「種類/ID → 時刻」で残す (`draft-` で始めないので、一覧には数えない)。
+// 前の版の続きを選ぶ窓が、最後の操作の順に並べるのに使う
+
+const SAVED_AT_KEY = "harmony.draftSavedAt";
+const SAVED_AT_MAX = 200;
+/** 時刻を残す下書きの種類 */
+const TIMED_KINDS: ReadonlySet<string> = new Set(["screenEditor"]);
+
+function readSavedAt(): Record<string, string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(SAVED_AT_KEY) ?? "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, string> : {};
+  } catch { return {}; }
+}
+
+function rememberDraftSavedAt(kind: string, id: string, at: string = new Date().toISOString()): void {
+  try {
+    const cur = readSavedAt();
+    delete cur[`${kind}/${id}`];
+    const entries = [[`${kind}/${id}`, at] as [string, string], ...Object.entries(cur)].slice(0, SAVED_AT_MAX);
+    localStorage.setItem(SAVED_AT_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch { /* 記録できなくても、下書きは書けている */ }
+}
+
+/** 下書きを最後に書いた時刻 (残していなければ null) */
+export function draftSavedAt(kind: string, id: string): string | null {
+  return readSavedAt()[`${kind}/${id}`] ?? null;
 }
 
 export function loadDraft<T>(kind: string, id: string): T | null {
@@ -31,6 +62,9 @@ export function clearSharedDraft(kind: string, id: string): void {
   } catch { /* ignore */ }
 }
 
+/** 種類にハイフンを含む、直す前の版の下書きの種類 (一覧で読み分ける。新しい種類にはハイフンを入れない) */
+export const LEGACY_HYPHEN_KINDS: readonly string[] = ["screen-layout", "screen-items"];
+
 export interface DraftMeta {
   kind: string;
   id: string;
@@ -48,7 +82,10 @@ export function listAllDrafts(): DraftMeta[] {
       // "draft-<kind>-<id>" の kind は単一セグメント (screen / table / processFlow 等、ハイフンなし)、
       // id 部分は EntityId (kebab-case でハイフン含む、RFC #1284 / #1332) または historical UUID のため、最初のハイフンで split
       const rest = key.slice("draft-".length);
-      const firstDash = rest.indexOf("-");
+      // 直す前の版の画面の 2 つの下書き (種類にハイフンがある `screen-layout` / `screen-items`) は、先に見分ける (#1768 仕様 4.2)。
+      // 最初のハイフンで分けると、種類 `screen`・ID `layout-<ID>` と読み違える
+      const legacy = LEGACY_HYPHEN_KINDS.find((k) => rest.startsWith(`${k}-`));
+      const firstDash = legacy ? legacy.length : rest.indexOf("-");
       if (firstDash < 0) continue;
       const kind = rest.slice(0, firstDash);
       const id = rest.slice(firstDash + 1);

@@ -283,8 +283,9 @@ export function DashboardView() {
               </div>
               {folded && (
                 <button type="button" className="panel-collapsed-line" onClick={() => setExpanded((cur) => new Set([...cur, p.id]))}
-                  aria-label={`${p.title}: ${p.emptyLine}。押すと広げます`} data-testid={`panel-collapsed-${p.id}`}>
-                  {p.emptyLine}<span className="panel-collapsed-hint">押すと広げる</span>
+                  data-testid={`panel-collapsed-${p.id}`}>
+                  {/* 読み上げの名前は、見えている文 (空の文・押すと広げる) を含める (axe の label-content-name-mismatch)。パネルの名前は見えない文で前に足す */}
+                  <span className="visually-hidden">{p.title}: </span>{p.emptyLine}<span className="panel-collapsed-hint">押すと広げる</span>
                 </button>
               )}
               {/* たたんでもパネルは置いたまま (中身が増えたら、空でなくなったと知らせて、広がる) */}

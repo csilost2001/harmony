@@ -67,11 +67,11 @@ test.describe("初めての人が迷いやすいところ (#1528)", { tag: ["@re
     await expect(DISCARD(page)).toContainText("編集を終える");
     await noPrompt("デザインで保存したあと");
 
-    // 項目定義へ (保存したまま、編集中のまま移る): 続きの確認が出ない。項目を足して保存しても、上書き確認が出ない
-    await page.getByRole("button", { name: /項目一覧/ }).click();
+    // 項目定義 (表で見る) へ (保存したまま、編集中のまま移る): 続きの確認が出ない。項目を足して保存しても、上書き確認が出ない
+    // #1768 で 1 つの画面・1 つの編集にまとめた: 頁の見出しの「表で見る」で切り替え、編集中のまま (「編集開始」は要らない)
+    await page.getByTestId("screen-view-items").click();
     await expect(page).toHaveURL(new RegExp(`/screen/items/${screenId}`));
     await noPrompt("項目定義を開いたとき");
-    await START(page).click();
     await expect(SAVE(page)).toBeVisible({ timeout: 10000 });
     await page.getByRole("button", { name: "項目追加" }).click();
     await SAVE(page).click();
@@ -79,7 +79,8 @@ test.describe("初めての人が迷いやすいところ (#1528)", { tag: ["@re
     await noPrompt("項目定義で保存したあと");
 
     // デザインへ戻って、もう一度変更して保存しても、上書き確認が出ない (項目定義の保存を取り込んだ扱い)
-    await page.locator(".tabbar-tab-label", { hasText: screen.name }).filter({ hasNotText: "項目定義" }).first().click();
+    void screen; // 1 つのタブ (#1768): タブを選び直さず、頁の見出しの「デザイン」で切り替える
+    await page.getByTestId("screen-view-design").click();
     await expect(page.getByTestId("screen-layout-designer")).toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(1200);
     await page.getByTestId("layout-part-divider").click();

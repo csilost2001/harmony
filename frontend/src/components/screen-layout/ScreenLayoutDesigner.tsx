@@ -20,31 +20,18 @@ import { RenameEntityDialog } from "../common/RenameEntityDialog";
 import { RenameEntityUndoToast } from "../common/RenameEntityUndoToast";
 import { useRenameEntityUndoToast } from "../common/useRenameEntityUndoToast";
 import { handleRenameSuccess } from "../../utils/handleRenameSuccess";
-import { useResourceEditor } from "../../hooks/useResourceEditor";
-import { useEditSession } from "../../hooks/useEditSession";
-import { useSessionUrlSync } from "../../hooks/useSessionUrlSync";
-import { useSaveShortcut } from "../../hooks/useSaveShortcut";
 import { mcpBridge } from "../../mcp/mcpBridge";
-import { sendDraftUpdate } from "../../utils/draftUpdate";
-import { loadScreenItems, saveScreenItems, type ScreenItemsDocument } from "../../store/screenItemsStore";
+import type { ScreenItemsDocument } from "../../store/screenItemsStore";
+import type { ScreenEditorHost } from "../screen-editor/useScreenEditorHost";
 import { loadProject } from "../../store/flowStore";
 import { loadScreenEntity } from "../../store/screenStore";
 import { hasLegacyDesignContent } from "../../utils/legacyDesign";
 import { saveLayoutComponent, useLayoutComponents } from "../../store/layoutComponentStore";
 import { loadAllTables } from "../../store/tableStore";
-import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
 import { extractGrapesHtml } from "../../utils/legacyDesign";
 import type { Table } from "../../types/v3/table";
 import type { ScreenItem } from "../../types/v3/screen-item";
 import { EditorHeader } from "../common/EditorHeader";
-import { ServerChangeBanner } from "../common/ServerChangeBanner";
-import { EditModeToolbar } from "../editing/EditModeToolbar";
-import { EditSessionDropdown } from "../editing/EditSessionDropdown";
-import { DiscardConfirmDialog, ForceReleaseConfirmDialog, ForcedOutChoiceDialog, AfterForceUnlockChoiceDialog } from "../editing/ConfirmDialogs";
-import { SaveConflictDialog } from "../editing/SaveConflictDialog";
-import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
-import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
-import { endEditingOrConfirm } from "../../utils/endEditing";
 import { htmlToSimple } from "../../screen-layout/domToSimple";
 import { LayoutCanvas } from "./LayoutCanvas";
 import { LayoutPalette } from "./LayoutPalette";
@@ -64,8 +51,7 @@ import { useLayoutOps } from "./useLayoutOps";
 import { docReplaceNode, docUpdateItem, emptyLayout, setComponentArg, type LayoutDoc } from "./layoutModel";
 import "../../styles/editMode.css";
 import "../../styles/screenLayout.css";
-import { reportFailure, runReporting } from "../../utils/failureToast";
-import { useResyncDraftOnReconnect } from "../../hooks/useResyncDraftOnReconnect";
+import { reportFailure } from "../../utils/failureToast";
 import { firstChildId, neighborId, parentId } from "./layoutKeyboard";
 import { showToast } from "../../utils/toast";
 import { HelpHint } from "../help/HelpHint";
@@ -79,9 +65,18 @@ const VIEWPORTS: Array<{ key: string; label: string; icon: string; width: number
 ];
 
 export interface ScreenLayoutDesignerProps {
+  /** 1 つの編集 (画面の設計のタブが持つ。#1768) */
+  host: ScreenEditorHost;
   screenId: string;
   screenName?: string;
   isActive?: boolean;
+  /** 頁の見出しに置く「デザイン | 表で見る」の切り替え */
+  viewSwitch?: React.ReactNode;
+  /** 頁の見出しの編集の操作 (どちらの表示でも同じもの) */
+  editMode?: React.ReactNode;
+  /** 表で見るで選んだ項目 (切り替えても選びを保つ。仕様 2.1) */
+  selectedItemId?: string | null;
+  onSelectItem?: (id: string | null) => void;
 }
 
 /** 旧形式 (廃止した GrapesJS / Puck) のデザインの有無。自動変換の案内に使う */
@@ -106,47 +101,17 @@ function useLegacyDesign(screenId: string, enabled: boolean): { hasLegacyDesign:
   return state;
 }
 
-export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: ScreenLayoutDesignerProps) {
+export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = true, viewSwitch, editMode, selectedItemId, onSelectItem }: ScreenLayoutDesignerProps) {
   const navigate = useNavigate();
   const { wsPath, wsId } = useWorkspacePath();
   // 仮の ID の案内から開く ID 変更 (#1763)
   const [showRename, setShowRename] = useState(false);
   const [renameUndoToast, setRenameUndoToast] = useRenameEntityUndoToast("screen", screenId ?? "", wsId);
-  const sessionId = mcpBridge.getSessionId();
-
-  const { syncSessionToUrl, initialEditSessionId } = useSessionUrlSync({ resourceType: "screen-item", resourceId: screenId });
-  const { editSession, mode, loading: sessionLoading, actions, attach, takeOver, saveConflict, onSaveConflictOverwrite, onSaveConflictCancel } = useEditSession({
-    resourceType: "screen-item",
-    resourceId: screenId,
-    sessionId,
-    editSessionId: initialEditSessionId,
-    // 画面項目と同じ資源の、別の編集。続きの判断と破棄は、このページで作ったセッションだけ (#1762)
-    origin: "screen-layout",
-  });
-
+  // 編集セッション・文書・下書き・保存は、画面の設計のタブの 1 つの編集 (host) が持つ (#1768)
   const {
-    state: doc, baseline, isDirty, isSaving, serverChanged,
-    update, updateSilent, commit, undo, redo, canUndo, canRedo, history, jumpTo,
-    beginSave, postSave, hasUnsavedChanges, handleReset, dismissServerBanner, reload,
-  } = useResourceEditor<ScreenItemsDocument>({
-    tabType: "design",
-    mtimeKind: "screenEntity",
-    draftKind: "screen-layout",
-    id: screenId,
-    load: loadScreenItems,
-    save: saveScreenItems,
-    broadcastName: "screenItemsChanged",
-    broadcastIdField: "screenId",
-    enableUndoKeyboard: isActive,
-    onNotFound: () => navigate(wsPath("/screen/list"), { replace: true }),
-    viewerMode: mode.kind as "viewer" | "editing" | "readonly",
-    viewerResourceType: "screen-item",
-    viewerEditSessionId: editSession?.id,
-  });
-
-  const editable = mode.kind === "editing";
-  const docRef = useRef<ScreenItemsDocument | null>(null);
-  useEffect(() => { docRef.current = doc ?? null; }, [doc]);
+    mode, actions, doc, isDirty, commit, reload, editable,
+    updateWithDraft, updateSilentWithDraft,
+  } = host;
 
   // ── 周辺データ ─────────────────────────────────────────────────────────
   const [screens, setScreens] = useState<Array<{ id: string; name: string; path?: string }>>([]);
@@ -180,22 +145,7 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
   const [sampleMode, setSampleMode] = useState<SampleMode>("off");
   const [previewState, setPreviewState] = useState<PreviewState>("normal");
 
-  // ── 更新 (draft 同期付き) ───────────────────────────────────────────────
-  const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const syncDraft = useCallback(() => {
-    if (draftTimer.current) clearTimeout(draftTimer.current);
-    draftTimer.current = setTimeout(() => {
-      if (editSession?.id && docRef.current) {
-        sendDraftUpdate(editSession.id, docRef.current).catch((err) => reportFailure(err, "下書きの保存"));
-      }
-    }, 300);
-  }, [editSession]);
-
-  // 接続が切れて戻ったとき、編集中の内容を下書きへ送り直す
-  useResyncDraftOnReconnect(editable && !!editSession?.id, isDirty, () => {
-    if (editSession?.id && docRef.current) sendDraftUpdate(editSession.id, docRef.current).catch((err) => reportFailure(err, "下書きの保存"));
-  });
-
+  // ── 更新 (下書きの送りは 1 つの編集の host が持つ) ─────────────────────────
   const apply = useCallback((fn: (d: LayoutDoc) => LayoutDoc, commitNow = true) => {
     if (!editable) return;
     const mutate = (draft: ScreenItemsDocument) => {
@@ -204,9 +154,8 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
       if (next.layout) draft.layout = next.layout; else delete draft.layout;
       if (next.stream !== undefined && next.stream !== draft.stream) draft.stream = next.stream as typeof draft.stream;
     };
-    if (commitNow) update(mutate); else updateSilent(mutate);
-    syncDraft();
-  }, [editable, update, updateSilent, syncDraft]);
+    if (commitNow) updateWithDraft(mutate); else updateSilentWithDraft(mutate);
+  }, [editable, updateWithDraft, updateSilentWithDraft]);
 
   const layout = doc?.layout;
   const nodes = useMemo(() => layout?.nodes ?? [], [layout]);
@@ -219,6 +168,24 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
   const selectedId = liveSelection.length ? liveSelection[liveSelection.length - 1] : null;
   const selectedSet = useMemo(() => new Set(liveSelection), [liveSelection]);
   const selected = selectedId ? findNode(nodes, selectedId) : null;
+  // 表で見るで選んでいた項目を、開いたときに選ぶ (その項目を参照する部品のうち、見た目の順で最初の部品。仕様 2.1)。
+  // そのあとは、選んだ部品の項目を 1 つの編集に知らせる (表で見るへ移ったときに、その行を選ぶため)
+  const restoreItemRef = useRef<string | null | undefined>(selectedItemId);
+  useEffect(() => {
+    const want = restoreItemRef.current;
+    if (want === undefined) return;
+    if (!want) { restoreItemRef.current = undefined; return; }
+    if (!nodes.length) return;
+    let first: string | null = null;
+    walkLayout(nodes, (n) => { if (!first && n.itemRef === want) first = n.id; });
+    restoreItemRef.current = undefined;
+    if (first) setSelection([first]);
+  }, [nodes]);
+  const selectedItemRef = selected?.itemRef ?? null;
+  useEffect(() => {
+    if (restoreItemRef.current !== undefined) return;
+    onSelectItem?.(selectedItemRef);
+  }, [selectedItemRef, onSelectItem]);
   // 遷移先の画面一覧を読み込むまでは遷移先の存在確認をしない (読み込み前に警告が出ないように)
   const screenIds = useMemo(() => (screens.length ? new Set(screens.map((s) => s.id)) : undefined), [screens]);
   const issues = useMemo(() => {
@@ -318,62 +285,6 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
     });
     setSelectedId(null);
   }, [selected, components, apply, setSelectedId]);
-
-  // ── 保存 / 破棄 ───────────────────────────────────────────────────────
-  const [showDiscard, setShowDiscard] = useState(false);
-  const [showForceRelease, setShowForceRelease] = useState(false);
-
-  /** 編集を終える (破棄): このページのセッションを閉じ、原本を読み直す */
-  const endEditing = useCallback(async () => {
-    setShowDiscard(false);
-    await actions.discard();
-    await reload();
-  }, [actions, reload]);
-
-  const handleSave = useCallback(async () => {
-    if (!editable || isSaving) return;
-    if (draftTimer.current) { clearTimeout(draftTimer.current); draftTimer.current = null; }
-    // 保存する中身を覚える (応答までの間に打った変更を、保存済みと扱わない #1764)
-    beginSave();
-    if (editSession?.id && docRef.current) {
-      await sendDraftUpdate(editSession.id, docRef.current);
-    }
-    const { conflicted, failed } = await actions.save();
-    if (conflicted || failed) return;
-    await postSave();
-  }, [editable, isSaving, editSession, actions, postSave, beginSave]);
-  useSaveShortcut(() => { runReporting(handleSave, "画面デザイナの保存"); }, isActive && editable);
-
-  useEffect(() => {
-    setTabDirty(makeTabId("design", screenId), isDirty);
-  }, [screenId, isDirty]);
-
-  // 一覧の作成の窓 (「作成して開く」) から来たときは、編集を始めた状態で開く (#1763。合図は sessionStorage、ほかの編集画面と同じ形)
-  const autoEditRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (sessionLoading || mode.kind !== "readonly" || autoEditRef.current === screenId) return;
-    const key = `harmony-auto-edit:screen-layout:${screenId}`;
-    let flagged = false;
-    try { flagged = sessionStorage.getItem(key) === "1"; if (flagged) sessionStorage.removeItem(key); } catch { /* 使えなければ合図なし */ }
-    if (!flagged) return;
-    autoEditRef.current = screenId;
-    actions.startEditing().catch((err) => reportFailure(err, "画面デザイナの編集開始"));
-  }, [sessionLoading, mode.kind, screenId, actions]);
-
-  // 前回の編集の続き: 中身が原本と同じなら何も出さず、違えば帯で出す (#1764)。このページで作ったセッションだけを見る (#1762)。
-  // 作った直後 (上の合図で編集を始めたところ) は、判断しない
-  const resume = useLeftoverDraft({
-    resourceType: "screen-item",
-    resourceId: screenId,
-    origin: "screen-layout",
-    enabled: !!doc && !sessionLoading && mode.kind === "readonly",
-    skip: () => autoEditRef.current === screenId,
-    draftKind: "screen-layout",
-    getOriginal: () => baseline,
-    startEditing: actions.startEditing,
-    attach,
-    reset: handleReset,
-  });
 
   // ── キーボード ─────────────────────────────────────────────────────────
   useEffect(() => {
@@ -476,7 +387,6 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
       items.push({ key: "register", label: "独自部品として登録…", icon: "bi-puzzle", disabled: !editable, disabledReason: ro, onClick: () => { setMenuAt(null); (() => setRegistering(true))(); } });
     }
     if (single?.type === "component") {
-      // eslint-disable-next-line react-hooks/refs -- 操作は、押されたときにだけ呼ぶ (描画のあいだに、ref は読まない)
       items.push({ key: "detach", label: "展開して通常の部品に戻す", icon: "bi-box-arrow-up-right", disabled: !editable, disabledReason: ro, onClick: () => { setMenuAt(null); detachSelected(); } });
     }
     items.push({ key: "sep2", separator: true }, { key: "del", label: many ? `${ids.length} 件を削除` : "削除", icon: "bi-trash", shortcut: "Delete", danger: true, disabled: !editable, disabledReason: ro, onClick: () => { setMenuAt(null); deleteSelected(); } });
@@ -541,7 +451,6 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
     }
   }, [screenId, ensureEditing, setConverting, setConvertMessage, setPendingInit]);
 
-  const lockedByOther = mode.kind === "locked-by-other" ? mode : null;
   const hasLayout = !!doc?.layout;
   const { hasLegacyDesign, legacyKind } = useLegacyDesign(screenId, !!doc && !doc.layout);
   const screenNameById = useMemo(() => new Map(screens.map((s) => [s.id, s.name])), [screens]);
@@ -549,59 +458,16 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
 
   return (
     <div className={`sld-root${editable ? "" : " readonly-mode"}`} data-testid="screen-layout-designer">
-      {serverChanged && <ServerChangeBanner onReload={handleReset} onDismiss={dismissServerBanner} />}
-      {mode.kind === "force-released-pending" && <ForcedOutChoiceDialog previousDraftExists={mode.previousDraftExists} onChoice={(c) => actions.handleForcedOut(c)} />}
-      {mode.kind === "after-force-unlock" && <AfterForceUnlockChoiceDialog previousOwner={mode.previousOwner} onChoice={(c) => actions.handleAfterForceUnlock(c)} />}
-      {resume.leftover && <ResumeDraftBanner leftover={resume.leftover} onContinue={resume.onContinue} onDiscard={resume.onDiscard} />}
-      {showDiscard && <DiscardConfirmDialog onConfirm={() => { void endEditing(); }} onCancel={() => setShowDiscard(false)} />}
-      {showForceRelease && lockedByOther && <ForceReleaseConfirmDialog ownerSessionId={lockedByOther.ownerSessionId} onConfirm={async () => { setShowForceRelease(false); await actions.forceReleaseOther(); }} onCancel={() => setShowForceRelease(false)} />}
-      {saveConflict && (
-        <SaveConflictDialog
-          conflict={saveConflict}
-          onOverwrite={async () => {
-            // 上書きできたときだけ、下書きと変更ありの印を消す。書けなかったら残す (理由は通知に出る #1775)
-            try {
-              await onSaveConflictOverwrite();
-              await postSave();
-            } catch (e) {
-              console.error("[ScreenLayoutDesigner] 上書きの保存に失敗:", e);
-            }
-          }}
-          onCancel={onSaveConflictCancel}
-        />
-      )}
-
       <EditorHeader
         crumbOf="design"
-        editMode={
-          <>
-            <EditSessionDropdown
-              resourceType="screen-item"
-              resourceId={screenId}
-              currentMode={mode}
-              currentSessionId={sessionId}
-              onStartEditing={() => { void actions.startEditing(); }}
-              onViewerAttached={syncSessionToUrl}
-              onAttachAsView={attach}
-              onTakeOver={takeOver}
-            />
-            <EditModeToolbar
-              inline
-              mode={mode}
-              onStartEditing={actions.startEditing}
-              onSave={() => { runReporting(handleSave, "画面デザイナの保存"); }}
-              onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: endEditing, confirm: () => setShowDiscard(true) }); }}
-              onForceReleaseClick={() => setShowForceRelease(true)}
-              saving={isSaving}
-              dirty={isDirty}
-              ownerLabel={lockedByOther?.ownerSessionId}
-            />
-          </>
-        }
-        title={<span className="fw-semibold">{title} — 画面デザイン<HelpHint topic="layout.overview" /></span>}
-        undoRedo={{ onUndo: undo, onRedo: redo, canUndo, canRedo, history, present: doc, onJump: jumpTo }}
+        editMode={editMode}
+        title={<span className="fw-semibold">{title}<HelpHint topic="layout.overview" /></span>}
+        // 「デザイン | 表で見る」は、紙面の道具がある (配置のある画面の) ときは道具の頭に置く (題の横に置くと、狭い幅で紙面の道具が重なって押せない)
+        leftTools={hasLayout ? undefined : viewSwitch}
+        undoRedo={{ onUndo: host.undo, onRedo: host.redo, canUndo: host.canUndo, canRedo: host.canRedo, history: host.history, present: doc, onJump: host.jumpTo }}
         centerTools={hasLayout ? (
           <div className="sld-toolbar">
+            {viewSwitch}
             <div className="sld-segmented" role="group" aria-label="表示幅">
               {VIEWPORTS.map((v) => (
                 <button key={v.key} type="button" className={viewport.key === v.key ? "active" : ""} title={`${v.label} (${v.width}px)`} onClick={() => setViewport(v)} data-testid={`layout-viewport-${v.key}`}>
@@ -635,9 +501,6 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
         ) : undefined}
         extraRight={
           <>
-            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => navigate(wsPath(`/screen/items/${encodeURIComponent(screenId)}`))} title="画面項目を表形式で一覧・編集">
-              <i className="bi bi-list-columns me-1" />項目一覧
-            </button>
             <ReferencesButton entityType="screen" id={screenId} name={title} className="btn btn-sm btn-outline-secondary" />
           </>
         }
@@ -768,18 +631,14 @@ export function ScreenLayoutDesigner({ screenId, screenName, isActive = true }: 
             onRegisterComponent={() => setRegistering(true)}
             refreshIntervalSeconds={doc?.refreshIntervalSeconds ?? undefined}
             onRefreshIntervalChange={(v) => {
-              if (!editable) return;
               // 消すときは null を送る (欄が無い保存は原本の値を残すため)
-              update((draft) => { draft.refreshIntervalSeconds = v ?? null; });
-              syncDraft();
+              updateWithDraft((draft) => { draft.refreshIntervalSeconds = v ?? null; });
             }}
             stream={doc?.stream ?? undefined}
             screenPath={screens.find((x) => x.id === screenId)?.path}
             onStreamChange={(v) => {
-              if (!editable) return;
               // 消すときは null を送る (欄が無い保存は原本の値を残すため)
-              update((draft) => { draft.stream = v ?? null; });
-              syncDraft();
+              updateWithDraft((draft) => { draft.stream = v ?? null; });
             }}
           />
           )}

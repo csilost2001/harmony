@@ -22,6 +22,7 @@ import {
   setActiveTab,
   closeTab,
   makeTabId,
+  setTabView,
   clearPersistedTabs,
   type TabItem,
   type TabType,
@@ -62,7 +63,6 @@ import {
   DesignAnalysisView,
   OperationsView,
   MarkersView,
-  ScreenItemsView,
   SequenceListView,
   SequenceEditor,
   BusinessFlowListView,
@@ -323,7 +323,8 @@ export function AppShell() {
         <Route path="analysis" element={<DesignAnalysisView />} />
         <Route path="operations" element={<OperationsView />} />
         <Route path="markers" element={<MarkersView />} />
-        <Route path="screen/items/:screenId" element={<ScreenItemsView />} />
+        {/* 項目定義は、同じ画面の 1 つのタブの「表で見る」(designTabs で描く。#1768)。同期の間だけ、この待ち表示 */}
+        <Route path="screen/items/:screenId" element={<ResourceLoading kind="screen" />} />
         <Route path="sequence/list" element={<SequenceListView />} />
         <Route path="sequence/edit/:sequenceId" element={<SequenceEditor />} />
         <Route path="business-flow/list" element={<BusinessFlowListView />} />
@@ -671,19 +672,23 @@ function AppShellInner({ wsId }: { wsId: string | undefined }) {
       return true;
     };
 
-    const designMatch = matchPath("/w/:wsId/screen/design/:screenId", location.pathname);
+    // 画面の設計: デザイン (`/screen/design/`) と表で見る (`/screen/items/`) は、同じ画面の 1 つのタブ (#1768 仕様 2.7.1)
+    const designMatch = matchPath("/w/:wsId/screen/design/:screenId", location.pathname)
+      ?? matchPath("/w/:wsId/screen/items/:screenId", location.pathname);
     if (designMatch?.params.screenId) {
       const screenId = designMatch.params.screenId;
+      const view = location.pathname.includes("/screen/items/") ? "items" as const : "design" as const;
       if (rejectIfUuidUrl(screenId, "画面")) return;
       const tabId = makeTabId("design", screenId);
       const existing = getTabs().find((t) => t.id === tabId);
       if (existing) {
+        setTabView(screenId, view);
         setActiveTab(tabId);
       } else {
         loadProject().then((project) => {
           const screen = project.screens.find((s) => s.id === screenId);
           if (screen) {
-            openTab({ id: tabId, type: "design", resourceId: screenId, label: screen.name });
+            openTab({ id: tabId, type: "design", resourceId: screenId, label: screen.name, view });
           } else {
             fallbackToDashboard("画面", screenId);
           }
@@ -926,30 +931,6 @@ function AppShellInner({ wsId }: { wsId: string | undefined }) {
       }
     }
 
-    const screenItemsMatch = matchPath("/w/:wsId/screen/items/:screenId", location.pathname);
-    if (screenItemsMatch?.params.screenId) {
-      const screenId = screenItemsMatch.params.screenId;
-      if (rejectIfUuidUrl(screenId, "画面")) return;
-      const tabId = makeTabId("screen-items", screenId);
-      const existing = getTabs().find((t) => t.id === tabId);
-      if (existing) {
-        setActiveTab(tabId);
-      } else {
-        loadProject().then((project) => {
-          const screen = project.screens.find((s) => s.id === screenId);
-          if (screen) {
-            openTab({ id: tabId, type: "screen-items", resourceId: screenId, label: `${screen.name} (項目定義)` });
-          } else {
-            fallbackToDashboard("画面", screenId);
-          }
-        }).catch((e) => {
-          recordError({ source: "manual", message: "loadProject 失敗 (screen-items)", stack: e instanceof Error ? e.stack : undefined });
-          fallbackToDashboard("画面", screenId);
-        });
-      }
-      return;
-    }
-
     // /workspace/select はタブ対象外 (フルスクリーン選択画面)
     if (location.pathname === "/workspace/select") return;
 
@@ -1122,6 +1103,7 @@ function AppShellInner({ wsId }: { wsId: string | undefined }) {
                 screenId={tab.resourceId}
                 screenName={tab.label}
                 isActive={activeTabId === tab.id}
+                view={tab.view ?? "design"}
               />
             </Suspense>
           </ErrorBoundary>

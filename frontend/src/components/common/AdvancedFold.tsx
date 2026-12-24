@@ -33,7 +33,7 @@ export function AdvancedFold({ filled, children, testId = "advanced-fold", label
         {label}
         {filled > 0
           ? <span className="adv-fold-count" data-testid={`${testId}-count`}>値あり {filled} 件</span>
-          : <span className="adv-fold-hint">めったに使わない設定 (表示の設定が「基本だけ」のため畳んでいます)</span>}
+          : <span className="adv-fold-hint" title="めったに使わない設定 (表示の設定が「基本だけ」のため畳んでいます)">めったに使わない設定 (表示の設定が「基本だけ」のため畳んでいます)</span>}
       </summary>
       <div className="adv-fold-body">{children}</div>
     </details>

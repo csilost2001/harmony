@@ -10,7 +10,7 @@
  * 3. 同じブラウザの 2 つのタブ (画面・テーブル・処理フロー・汎用定義): 後から保存する側に上書き確認。キャンセルで変更が残る
  * 4. 別のブラウザの 2 人 (同じ 4 種): 相手が保存して編集を終えたあとでも、後から保存する側に上書き確認。
  *    見ているだけの人が開き直しても、編集中の人の変更は残る
- * 5. 画面デザインと項目定義: 片方の「編集を終える」で、もう片方の保存していない変更が消えない
+ * 5. 画面デザインと項目定義 (#1768 で 1 つの編集): 表で見るの保存していない変更は、デザインの「編集を終える」で確認になり、キャンセルなら残る
  * 6. 処理フロー: 編集中のまま、タブを閉じずにほかのタブへ移って戻っても、右の欄で打った変更が黙って消えない
  * 7. 同じブラウザの別のタブで編集中の下書きは、もう 1 つのタブの続きに出さず、消さない
  */
@@ -396,9 +396,12 @@ test.describe("編集の出入り (#1764)", { tag: ["@regression"] }, () => {
     }
   });
 
-  test("画面デザインと項目定義: 片方の「編集を終える」で、もう片方の保存していない変更が消えない (コメント: デザインと項目定義)", async ({ page }) => {
+  // #1768 で、デザインと項目定義 (表で見る) を 1 つの画面・1 つの編集にまとめた (仕様の変更に伴う書き換え)。
+  // 以前は 2 つの編集で「片方の『編集を終える』で、もう片方の変更が消えない」を確かめていた。いまは 1 つの編集なので、
+  // 表で見るで打った保存していない変更は、デザインに移っても同じ編集にあり、「編集を終える」は確認を出す (キャンセルなら残る)
+  test("画面デザインと項目定義: 1 つの編集なので、表で見るの保存していない変更は、デザインの「編集を終える」で確認になり、キャンセルなら残る (コメント: デザインと項目定義)", async ({ page }) => {
     test.setTimeout(120_000);
-    // 項目定義で、保存していない変更を作る
+    // 表で見る (項目定義) で、保存していない変更を作る
     await ws.gotoActive(page, "/screen/items/product-search");
     await expect(page.getByTestId("edit-mode-start")).toBeVisible({ timeout: 15000 });
     await startEditing(page);
@@ -406,17 +409,17 @@ test.describe("編集の出入り (#1764)", { tag: ["@regression"] }, () => {
     await label.fill("項目定義の保存していない変更");
     await label.blur();
     await page.waitForTimeout(800);
-    // 同じ画面のデザインで、編集を始めて、保存せずに終える (変更なし: 確認なし)
-    await open(page, KINDS.screen);
+    // 同じ画面のデザインへ (同じ編集のまま。続きの帯も窓も出ない)
+    await page.getByTestId("screen-view-design").click();
+    await expect(page.getByTestId("screen-layout-designer")).toBeVisible({ timeout: 10000 });
     await expectNoLeftoverPrompt(page);
-    await startEditing(page);
-    await endWithoutConfirm(page);
-    // 項目定義に戻ると、保存していない変更が続きとして残っている
-    await ws.gotoActive(page, "/screen/items/product-search");
-    await expect(page.getByTestId("resume-banner")).toBeVisible({ timeout: 10000 });
-    await page.getByTestId("resume-continue").click();
-    await expect(page.getByTestId("edit-mode-save")).toBeVisible({ timeout: 10000 });
-    await expect(page.locator('input[aria-label="行1のラベル"]')).toHaveValue("項目定義の保存していない変更");
+    await expect(page.getByTestId("edit-mode-save")).toBeVisible();
+    // 「編集を終える」は、保存していない変更があるので確認を出す。キャンセルなら変更は残る
+    await page.getByTestId("edit-mode-discard").click();
+    await expect(page.getByTestId("discard-confirm")).toBeVisible({ timeout: 5000 });
+    await page.getByTestId("discard-cancel").click();
+    await page.getByTestId("screen-view-items").click();
+    await expect(page.locator('input[aria-label="行1のラベル"]')).toHaveValue("項目定義の保存していない変更", { timeout: 10000 });
     await page.getByTestId("edit-mode-discard").click();
     await page.getByTestId("discard-confirm").click();
   });
