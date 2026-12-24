@@ -29,6 +29,7 @@ import { NavParamsEditor } from "../NavParamsEditor";
 import { nextItemId } from "../layoutModel";
 import { useWorkspacePath } from "../../../hooks/useWorkspacePath";
 import { Row, TextInput } from "./inspectorFields";
+import { isPlainEnter } from "../../../utils/imeKeys";
 import { paramItemId, type ScreenRefs } from "./behaviorModel";
 
 type Flow = WorkspaceRefs["processFlows"][number];
@@ -167,7 +168,7 @@ function EventList(props: BehaviorTabProps & { item: ScreenItem; events: ScreenI
       {adding === "" && (
         <Row label="種類の名前 (原本の値)" htmlFor="sld-event-other">
           <input id="sld-event-other" className="sld-input sld-mono" value={otherKind} placeholder="例: click-create" onChange={(e) => setOtherKind(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && otherKind.trim()) { setAdding(otherKind.trim()); setOtherKind(""); } }} />
+            onKeyDown={(e) => { if (isPlainEnter(e) && otherKind.trim()) { setAdding(otherKind.trim()); setOtherKind(""); } }} />
           <p className="sld-hint">打って Enter で決めます。同じ項目に同じ種類は足せません。</p>
         </Row>
       )}
@@ -321,7 +322,7 @@ function EventFields(props: BehaviorTabProps & { item: ScreenItem; ev: ScreenIte
         {editable && (
           <div className="sld-row-inline">
             <input className="sld-input sld-mono" value={newArg} placeholder="例: storeCode (入力に無い名前を足す)" aria-label="渡す値の名前を足す" onChange={(e) => setNewArg(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && newArg.trim() && !(newArg.trim() in mapping)) { setArg(newArg.trim(), "", true); setNewArg(""); } }} />
+              onKeyDown={(e) => { if (isPlainEnter(e) && newArg.trim() && !(newArg.trim() in mapping)) { setArg(newArg.trim(), "", true); setNewArg(""); } }} />
           </div>
         )}
       </div>

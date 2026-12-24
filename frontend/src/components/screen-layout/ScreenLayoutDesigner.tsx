@@ -179,7 +179,7 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
     setDetailTab(t.tab);
     if (t.eventIndex !== undefined) setOpenEvent(t.eventIndex);
     if (t.field) setFocus((f) => ({ field: t.field!, seq: (f?.seq ?? 0) + 1 }));
-  }, []);
+  }, [setDetailTab]);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [viewport, setViewport] = useState(VIEWPORTS[0]);
   const [density, setDensity] = useState<"standard" | "compact">("standard");
