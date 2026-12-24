@@ -24,6 +24,7 @@ import { ScreenItemDetailRow } from "./ScreenItemDetailRow";
 import { ScreenItemEventsRow } from "./ScreenItemEventsRow";
 import { PendingItemDeleteDialog, PendingRenameDialog, PendingResetDialog, type PendingItemDelete, type PendingRename, type PendingReset } from "./ScreenItemsConfirmDialogs";
 import { removeNode as removeLayoutNode, walkLayout as walkLayoutNodes } from "@harmony/shared";
+import { nodesOrphanedByDelete } from "./itemDeletePlan";
 import { useScreenItemsReferenceData } from "./useScreenItemsReferenceData";
 import { ItemsFromTableDialog } from "./ItemsFromTableDialog";
 import { ItemColumnMismatchPanel } from "./ItemColumnMismatchPanel";
@@ -266,12 +267,14 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     walkLayoutNodes(f.layout.nodes, (n) => { if (n.itemRef === itemId) ids.push(n.id); });
     f.layout = { ...f.layout, nodes: ids.reduce((ns, id) => removeLayoutNode(ns, id).nodes, f.layout.nodes) };
   }, []);
-  /** 消す前に、置いた部品があるかを見る。無ければ、すぐに run (部品は消さない) */
+  /**
+   * 消す前に、消したあと部品が無い項目を指すことになるかを見る (同じ ID の行がほかに残るなら、部品はその項目のものなので聞かない)。
+   * 聞かなくてよければ、すぐに run (部品は消さない)
+   */
   const confirmItemDelete = useCallback((idx: number, run: (removeNodes: boolean) => void, after?: () => void) => {
     const f = fileRef.current;
     const item = f?.items[idx];
-    const nodeIds: string[] = [];
-    if (item?.id && f?.layout) walkLayoutNodes(f.layout.nodes, (n) => { if (n.itemRef === item.id) nodeIds.push(n.id); });
+    const nodeIds = f ? nodesOrphanedByDelete(f.items, [idx], f.layout?.nodes) : [];
     if (!item || nodeIds.length === 0) { run(false); after?.(); return; }
     setPendingItemDelete({ idx, itemId: item.id as string, label: String(item.label || item.id), nodeIds, after });
     pendingItemDeleteRun.current = run;
