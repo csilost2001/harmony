@@ -47,7 +47,7 @@ export {
 import {
   SCHEMAS_DIR, actionsDir, businessFlowsDir, catalogsDir, conventionsDir, conventionsFile, ensureDataDir, ensureDataDirFromRoot, erLayoutFile, extensionsDir,
   externalCatalogsFile, fileExists, genericDefinitionsDir, harmonyFile, layoutComponentsFile, pageLayoutsDir, processFlowsDir, readJSON, reportsDir,
-  resolveDataRoot, resolveRoot, screenFlowPositionsFile, screenItemsDir, screensDir, sequencesDir, tablesDir, viewDefsDir, viewsDir, withFileLock, withProjectLock, writeJSON, type WriteJsonOptions,
+  resolveDataRoot, resolveRoot, screenFlowPositionsFile, screenItemsDir, screensDir, sequencesDir, tablesDir, viewDefsDir, viewsDir, withFileLock, withProjectLock, writeJSON,
 } from "./storageCore.js";
 export {
   actionsDir, conventionsFile, ensureDataDir, erLayoutFile, extensionsDir, externalCatalogsFile, harmonyFile, layoutComponentsFile,
@@ -77,8 +77,8 @@ export { deleteLayoutComponent, findLayoutComponentUsages, readLayoutComponents,
  * 画面のファイルに書く $schema。以前は schemas/ への相対の道を計算していたので、作業フォルダ・配布の image (/app/schemas) など、
  * 置き場所で深さが変わり、中身でない差分が出ていた (#1803)。渡された中身が画面のスキーマを指していればそのまま、無ければスキーマの $id
  */
-function screenSchemaRef(_dataRoot: string, incoming?: unknown): string {
-  return stableSchemaRef("screen.v3.schema.json", incoming);
+function screenSchemaRef(dataRoot: string, incoming?: unknown): string {
+  return stableSchemaRef("screen.v3.schema.json", incoming, path.join(screensDir(dataRoot), "_.json"));
 }
 
 /**
@@ -169,7 +169,7 @@ export async function readProject(root: string): Promise<unknown | null> {
 }
 
 /** harmony.json を書き込み */
-export async function writeProject(project: unknown, root: string, opts: WriteJsonOptions = {}): Promise<void> {
+export async function writeProject(project: unknown, root: string): Promise<void> {
   const r = root;
   const projFile = harmonyFile(r);
   const next = project as Record<string, unknown>;
@@ -180,7 +180,7 @@ export async function writeProject(project: unknown, root: string, opts: WriteJs
       await fs.copyFile(projFile, `${projFile}.bak.${ts}`);
     }
   }
-  await writeJSON(projFile, project, opts);
+  await writeJSON(projFile, project);
 }
 
 /** 各種データファイルの更新時刻を取得（存在しないなら null） */

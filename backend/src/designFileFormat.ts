@@ -115,15 +115,68 @@ export function keepSchemaRef(next: unknown, prev: unknown): unknown {
 
 /**
  * 設計のファイルに書く `$schema` の値 (#1803)。置き場所の深さ・Harmony を入れた場所 (作業フォルダ・配布の image の /app/schemas) で変わらない値にする。
- * - 渡された中身が、同じ名前のスキーマをすでに指していれば、その値のまま (版から戻した設計は、版の書き方のまま)
- * - 無ければ、スキーマの `$id` (どこからでも同じ URL)
+ * 以前は、サーバの schemas/ への相対の道を計算していたので、作業フォルダや /app/schemas では道が深くなり、中身でない差分が出ていた。
+ * 1. 渡された中身が、同じ名前のスキーマをすでに指していれば、その値のまま (版から戻した設計は、版の書き方のまま)
+ * 2. 書く先のファイル (fileAbs) があれば、そのワークスペースの書き方に合わせる:
+ *    同じフォルダのほかの設計の `$schema` → 無ければ、ワークスペースの harmony.json の `$schema` に、深さの分の `../` を足したもの
+ *    (どちらも、ワークスペースの中の書き方から決まるので、Harmony を入れた場所には左右されない)
+ * 3. どれも無ければ、スキーマの `$id` (どこからでも同じ URL。ネットにつながらない所では、エディタがスキーマを引けないだけで、Harmony の読み書きには使わない)
  * schemaFile は schemas/v3 の中のファイル名 (例: screen.v3.schema.json)
  */
-export function stableSchemaRef(schemaFile: string, incoming?: unknown): string {
+export function stableSchemaRef(schemaFile: string, incoming?: unknown, fileAbs?: string): string {
   if (typeof incoming === "string" && path.basename(incoming.split("#")[0].replace(/\\/g, "/")) === path.basename(schemaFile)) return incoming;
+  if (fileAbs) {
+    const like = schemaRefLikeWorkspace(fileAbs, schemaFile);
+    if (like) return like;
+  }
   const doc = loadSchemaDoc(path.join(SCHEMAS_V3_DIR, schemaFile));
   if (isRecord(doc) && typeof doc.$id === "string") return doc.$id;
   return `https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/${schemaFile}`;
+}
+
+const SCHEMAS_SEGMENT = "schemas/v3/";
+/** `$schema` の値の「schemas/v3/ まで」の前置き (相対の道か URL。読めない形なら null) */
+function schemaPrefixOf(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.split("#")[0].replace(/\\/g, "/");
+  const i = s.lastIndexOf(SCHEMAS_SEGMENT);
+  if (i < 0 || !/\.schema\.json$/.test(s)) return null;
+  const prefix = s.slice(0, i);
+  // 絶対の道 (/app/schemas など、入れた場所の道) はまねしない
+  if (prefix.startsWith("/") || /^[A-Za-z]:/.test(prefix)) return null;
+  return prefix;
+}
+
+function readJsonSync(file: string): unknown {
+  try { return JSON.parse(fsSync.readFileSync(file, "utf-8")); } catch { return null; }
+}
+
+function schemaRefLikeWorkspace(fileAbs: string, schemaFile: string): string | null {
+  const dir = path.dirname(fileAbs);
+  const self = path.basename(fileAbs);
+  // 同じフォルダのほかの設計 (同じ深さ)
+  let names: string[] = [];
+  try { names = fsSync.readdirSync(dir).filter((n) => n.endsWith(".json") && n !== self && !n.startsWith(".")).sort().slice(0, 20); } catch { names = []; }
+  for (const n of names) {
+    const d = readJsonSync(path.join(dir, n));
+    const prefix = isRecord(d) ? schemaPrefixOf(d.$schema) : null;
+    if (prefix !== null) return `${prefix}${SCHEMAS_SEGMENT}${schemaFile}`;
+  }
+  // ワークスペースの harmony.json (上へたどる。深さの分の ../ を足す)
+  let cur = dir;
+  for (let up = 0; up <= 6; up++) {
+    const h = path.join(cur, "harmony.json");
+    if (fsSync.existsSync(h)) {
+      const d = readJsonSync(h);
+      const prefix = isRecord(d) ? schemaPrefixOf(d.$schema) : null;
+      if (prefix === null) return null;
+      return prefix.includes("://") ? `${prefix}${SCHEMAS_SEGMENT}${schemaFile}` : `${"../".repeat(up)}${prefix}${SCHEMAS_SEGMENT}${schemaFile}`;
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return null;
 }
 
 // ── 欄の並び (スキーマから) ─────────────────────────────────────────────────

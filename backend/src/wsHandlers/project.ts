@@ -47,8 +47,7 @@ export const projectHandlers: RpcHandlerMap = {
 
   saveProject: async ({ params, root, wsId, clientId, respond, bridge }) => {
     const { project } = (params ?? {}) as { project: unknown };
-    // 画面が送る一覧の要約 (更新日時・数など) は、読み出しの値の戻り。画面の一覧の保存では変えない (#1803)
-    await writeProject(project, root(), { keepDerivedSummaries: true });
+    await writeProject(project, root());
     respond({ success: true });
     bridge.broadcast({ wsId: wsId(), event: "projectChanged", data: {}, excludeClientId: clientId });
   },

@@ -124,7 +124,7 @@ async function snapshot(): Promise<Map<string, string>> {
 function changed(a: Map<string, string>, b: Map<string, string>): string[] {
   const keys = new Set([...a.keys(), ...b.keys()]);
   const out = [...keys].filter((k) => a.get(k) !== b.get(k)).sort();
-  if (process.env.NO_CHANGE_DEBUG) for (const k of out) { const x = (a.get(`text:${k}`) ?? "").split("\n"); const y = (b.get(`text:${k}`) ?? "").split("\n"); console.log(k, y.filter((l, i) => l !== x[i]).slice(0, 8), x.filter((l, i) => l !== y[i]).slice(0, 8)); }
+  if (process.env.NO_CHANGE_DEBUG) for (const k of out) { const x = (a.get(`text:${k}`) ?? "").split("\n"); const y = (b.get(`text:${k}`) ?? "").split("\n"); const ids = y.map((l, i) => (l !== x[i] ? i : -1)).filter((i) => i >= 0); for (const idx of ids.slice(1, 3)) console.log(k, y.slice(Math.max(0, idx - 10), idx + 2).join("\n")); }
   return out.filter((k) => !k.startsWith("text:"));
 }
 const read = async (rel: string) => fs.readFile(path.join(WS, rel), "utf-8");
@@ -349,6 +349,9 @@ beforeAll(async () => {
   setActivePath(HUMAN, WS);
   // retail の一覧の要約には、ファイルと食い違うもの (列の数) がある。直すのは明示の操作なので、先に直しておく (変えない保存の比べの元)
   await repairRegistry(WS, true);
+  // 一覧の要約がファイルと食い違うワークスペースは、最初の harmony.json の書き込みで 1 回だけ直る (#1803 の決まり)。比べの元をそろえておく
+  const { readProject, writeProject } = await import("./projectStorage.js");
+  await writeProject(await readProject(WS), WS);
   wsConnect(AI);
   setActivePath(AI, WS);
   const server = createMcpServer(AI);
@@ -385,6 +388,15 @@ describe("種類の一覧を、機械的に突き合わせる (新しい種類�
   });
 });
 
+/**
+ * 一覧 (harmony.json) の要約を、設計のファイルにそろえる (一覧を書けば、ファイルから作る欄はファイルの値になる)。
+ * 一覧を直さない道 (MCP の画面の配置など) で前の試しが設計を変えたあとでも、「食い違いの無い状態」から変えない保存を確かめる
+ */
+async function listInSync(): Promise<void> {
+  const { readProject, writeProject } = await import("./projectStorage.js");
+  await writeProject(await readProject(WS), WS);
+}
+
 describe.each(KINDS.map((k) => [k.label, k] as const))("%s", (_label, k) => {
   it("開くだけでは、どのファイルも書き換えない (画面の読み込み・MCP の読み取り)", async () => {
     const before = await snapshot();
@@ -393,6 +405,7 @@ describe.each(KINDS.map((k) => [k.label, k] as const))("%s", (_label, k) => {
   });
 
   it("開いて何も変えずに画面から保存しても、どのファイルも 1 バイトも変わらない (更新日時を進め・欄の並びを変えて送っても)", async () => {
+    await listInSync();
     for (const save of k.uiSave) {
       const before = await snapshot();
       await save();
@@ -401,6 +414,7 @@ describe.each(KINDS.map((k) => [k.label, k] as const))("%s", (_label, k) => {
   });
 
   it.runIf(k.mcpSave.length > 0)("読んで何も変えずに MCP で書いても、どのファイルも 1 バイトも変わらない", async () => {
+    await listInSync();
     for (const save of k.mcpSave) {
       const before = await snapshot();
       await save();
@@ -523,8 +537,8 @@ describe("中身が変わらず書かなかった保存のあとも、ほかの�
   });
 });
 
-describe("一覧の要約が古いまま (外の道具がファイルを直した・git で取り込んだ) でも、一覧の画面と AI にはファイルの値を出し、harmony.json はそのためだけに書かない", () => {
-  it("テーブルのファイルを外で直すと、画面の一覧と MCP の一覧はファイルの列の数・更新日時を出す。画面がそれを保存しても harmony.json は変わらない", async () => {
+describe("一覧の要約が古いまま (外の道具がファイルを直した・git で取り込んだ) でも、一覧の画面と AI にはファイルの値を出し、読み出しでは harmony.json を書かない", () => {
+  it("テーブルのファイルを外で直すと、画面の一覧と MCP の一覧はファイルの列の数・更新日時を出す。次の harmony.json の書き込みで 1 回だけ直り、そのあとの変えない保存では変わらない", async () => {
     const rel = "harmony/tables/store-master.json";
     const t = await readJson(rel);
     const at = "2027-01-02T03:04:05.000Z";
@@ -537,8 +551,12 @@ describe("一覧の要約が古いまま (外の道具がファイルを直し�
     expect(entryOf(loaded)).toMatchObject({ updatedAt: at, columnCount: (t.columns as unknown[]).length + 1 });
     const listed = await client.callTool({ name: "designer__list_tables", arguments: {} }) as R;
     expect(listed.content.map((c) => c.text).join("\n")).toContain(`カラム:${(t.columns as unknown[]).length + 1}`);
-    await ui(projectHandlers, "saveProject", { project: loaded });
-    expect(await read("harmony.json")).toBe(before);
+    expect(await read("harmony.json")).toBe(before); // 読み出しでは書かない
+    await ui(projectHandlers, "saveProject", { project: JSON.parse(before) }); // 古い一覧のまま保存しても、ファイルの値になる
+    expect(entryOf(await readJson("harmony.json"))).toMatchObject({ updatedAt: at, columnCount: (t.columns as unknown[]).length + 1 });
+    const fixed = await read("harmony.json");
+    await ui(projectHandlers, "saveProject", { project: touched(await ui(projectHandlers, "loadProject")) });
+    expect(await read("harmony.json")).toBe(fixed);
   });
 });
 
@@ -616,7 +634,7 @@ describe("同梱のサンプルの全部: 読み書きで落ちるもの (重な
   });
 });
 
-describe("書いた順番でなく、書いたが一覧にまだ載せていない設計で決める (並行の保存で、一覧の要約の更新を落とさない)", () => {
+describe("一覧の要約はいつもファイルの値 (並行の保存で、一覧の要約の更新を落とさない)", () => {
   it("テーブル A を書いたあと、A の一覧の更新より前にほかの道が harmony.json を書いても、A の一覧の要約 (列の数・更新日時) はあとで正しく載る", async () => {
     const { syncRegistryEntry } = await import("./fileVersions.js");
     const { readProject, writeProject, readTable } = await import("./projectStorage.js");
@@ -679,19 +697,16 @@ describe("並びをそろえる命令は MCP の道具でも使える (配布の
   });
 });
 
-describe("一覧に載せていない印はメモリだけ: サーバが落ちて印が消えても困らない。印は一覧への書き込みが済んでから消す", () => {
+describe("覚えた要約はメモリだけ: サーバが落ちて消えても困らない", () => {
   const entryOf = async (id: string) => ((await readJson("harmony.json")).entities as { tables: Obj[] }).tables.find((e) => e.id === id)!;
-  it("書いたあと一覧に載せる前に落ちても、一覧の読み出しはファイルの値を出し、次にその設計を直したときに一覧も直る", async () => {
-    const { _clearPendingSummariesForTest } = await import("./storageCore.js");
-    const { _clearFileSummaryCacheForTest } = await import("./registryMerge.js");
-    const { syncRegistryEntry } = await import("./fileVersions.js");
+  it("書いたあと一覧を直す前に落ちても、一覧の読み出しはファイルの値を出し、次にその設計を直したときに一覧も直る", async () => {
+    const { clearFileSummariesForTest } = await import("./registrySummaries.js");
     const { readTable } = await import("./projectStorage.js");
     const t = (await readTable("store-master", WS)) as Obj;
     const cols = [...(t.columns as unknown[]), { id: "crash-col", physicalName: "crash_col", name: "落ちる前", dataType: "VARCHAR", length: 5 }];
     await writeTable("store-master", { ...t, columns: cols, updatedAt: NOW() }, WS);
-    // ここでサーバが落ちる (一覧の更新の前)。起動し直すと、印と覚えた要約は消える
-    _clearPendingSummariesForTest();
-    _clearFileSummaryCacheForTest();
+    // ここでサーバが落ちる (一覧の更新の前)。起動し直すと、覚えた要約は消える
+    clearFileSummariesForTest();
     const before = await read("harmony.json");
     expect((await entryOf("store-master")).columnCount).not.toBe(cols.length);
     // 一覧の読み出し (画面・AI) はファイルの値を出す。harmony.json は書かない
@@ -699,9 +714,6 @@ describe("一覧に載せていない印はメモリだけ: サーバが落ち�
     expect(((loaded.entities as { tables: Obj[] }).tables.find((e) => e.id === "store-master"))!.columnCount).toBe(cols.length);
     const listed = await client.callTool({ name: "designer__list_tables", arguments: {} }) as R;
     expect(listed.content.map((c) => c.text).join("\n")).toMatch(new RegExp(`store-master .*カラム:${cols.length}`));
-    // 印が無いので、変えない保存と一覧の更新では harmony.json は変わらない
-    await syncRegistryEntry(WS, "table", "store-master");
-    await ui(projectHandlers, "saveProject", { project: loaded });
     expect(await read("harmony.json")).toBe(before);
     // 次にその設計を直すと、一覧も直る
     await uiSession("table", "store-master", touched({ ...(await readTable("store-master", WS) as Obj), description: "落ちたあとに直した" }));
@@ -709,7 +721,7 @@ describe("一覧に載せていない印はメモリだけ: サーバが落ち�
     expect(await entryOf("store-master")).toMatchObject({ columnCount: cols.length, updatedAt: fileAt });
   });
 
-  it.runIf(process.getuid?.() !== 0)("一覧 (harmony.json) へ書けなかったときは印を残し、あとで書けるようになれば載る", async () => {
+  it.runIf(process.getuid?.() !== 0)("一覧 (harmony.json) へ書けなかったときも、あとで書けるようになれば載る", async () => {
     const { syncRegistryEntry } = await import("./fileVersions.js");
     const { readTable } = await import("./projectStorage.js");
     const t = (await readTable("order", WS)) as Obj;
@@ -730,15 +742,15 @@ describe("一覧に載せていない印はメモリだけ: サーバが落ち�
 });
 
 describe("$schema は、置き場所の深さ・Harmony を入れた場所 (作業フォルダ・配布の image の /app/schemas) で変わらない", () => {
-  const mkWs = async (dir: string) => {
+  const mkWs = async (dir: string, harmonySchema?: string) => {
     await fs.mkdir(path.join(dir, "harmony"), { recursive: true });
-    await fs.writeFile(path.join(dir, "harmony.json"), JSON.stringify({ schemaVersion: "v3", dataDir: "harmony", meta: { id: "depth", uuid: "00000000-0000-4000-8000-0000000000d1", name: "深さ", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }, entities: {} }, null, 2));
+    await fs.writeFile(path.join(dir, "harmony.json"), JSON.stringify({ ...(harmonySchema ? { $schema: harmonySchema } : {}), schemaVersion: "v3", dataDir: "harmony", meta: { id: "depth", uuid: "00000000-0000-4000-8000-0000000000d1", name: "深さ", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }, entities: {} }, null, 2));
     return dir;
   };
-  it("浅いワークスペースと、リポジトリの中の作業フォルダのような深いワークスペースで、新しく作った画面・業務フロー・独自部品の $schema が同じ (スキーマの $id)", async () => {
+  const newDesignSchemas = async (harmonySchema?: string) => {
     const { writeScreenEntity, writeBusinessFlow, upsertLayoutComponent } = await import("./projectStorage.js");
-    const shallow = await mkWs(path.join(WS, "..", `${path.basename(WS)}-shallow`));
-    const deep = await mkWs(path.join(WS, "..", `${path.basename(WS)}-deep`, "repo", ".claude", "worktrees", "card-1", "examples", "x"));
+    const shallow = await mkWs(path.join(WS, "..", `${path.basename(WS)}-shallow`), harmonySchema);
+    const deep = await mkWs(path.join(WS, "..", `${path.basename(WS)}-deep`, "repo", ".claude", "worktrees", "card-1", "examples", "x"), harmonySchema);
     const out: Record<string, string[]> = {};
     for (const root of [shallow, deep]) {
       await writeScreenEntity("depth-screen", { id: "depth-screen", name: "深さ", kind: "form", path: "/d", items: [] }, root);
@@ -747,16 +759,25 @@ describe("$schema は、置き場所の深さ・Harmony を入れた場所 (作�
       const schemaOf = async (rel: string) => String((JSON.parse(await fs.readFile(path.join(root, "harmony", rel), "utf-8")) as Obj).$schema);
       out[root] = [await schemaOf("screens/depth-screen.json"), await schemaOf("business-flows/depth-flow.json"), await schemaOf("layout-components.json")];
     }
-    expect(out[shallow]).toEqual(out[deep]);
-    expect(out[shallow]).toEqual([
+    await fs.rm(shallow, { recursive: true, force: true });
+    await fs.rm(path.join(WS, "..", `${path.basename(WS)}-deep`), { recursive: true, force: true });
+    return [out[shallow], out[deep]];
+  };
+
+  it("ワークスペースが相対の道で書いていれば、新しく作った画面・業務フロー・独自部品も同じ書き方 (深さの分の ../ だけ足す)。浅い所と、リポジトリの中の作業フォルダのような深い所で同じ", async () => {
+    const [shallow, deep] = await newDesignSchemas("../../schemas/v3/harmony.v3.schema.json");
+    expect(shallow).toEqual(deep);
+    expect(shallow).toEqual(["../../../../schemas/v3/screen.v3.schema.json", "../../../../schemas/v3/business-flow.v3.schema.json", "../../../schemas/v3/layout-components.v3.schema.json"]);
+  });
+
+  it("ワークスペースに手がかりが無ければ、スキーマの $id (浅い所と深い所で同じ。Harmony を入れた場所の道 (/app/schemas など) を含まない)", async () => {
+    const [shallow, deep] = await newDesignSchemas();
+    expect(shallow).toEqual(deep);
+    expect(shallow).toEqual([
       "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/screen.v3.schema.json",
       "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/business-flow.v3.schema.json",
       "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/layout-components.v3.schema.json",
     ]);
-    // 書いた値は、どこにも schemas/ の道 (深さ・/app/schemas などの入れ場所) を含まない
-    for (const v of out[deep]) expect(v).not.toMatch(/\.\.\//);
-    await fs.rm(shallow, { recursive: true, force: true });
-    await fs.rm(path.join(WS, "..", `${path.basename(WS)}-deep`), { recursive: true, force: true });
   });
 
   it("画面を保存しても、消して版から戻しても、$schema は元の書き方のまま", async () => {

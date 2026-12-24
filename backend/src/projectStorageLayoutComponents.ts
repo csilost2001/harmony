@@ -17,8 +17,8 @@ interface LayoutComponentsDoc { $schema?: string; version: 1; components: Layout
 
 /** layout-components.json (dataDir 直下) から schemas/v3/layout-components.v3.schema.json への相対 path */
 /** 置き場所の深さ・Harmony を入れた場所で変わらない $schema (いまのファイルが同じスキーマを指していればそのまま、無ければ $id。#1803) */
-function layoutComponentsSchemaRef(_dataRoot: string, incoming?: unknown): string {
-  return stableSchemaRef("layout-components.v3.schema.json", incoming);
+function layoutComponentsSchemaRef(dataRoot: string, incoming?: unknown): string {
+  return stableSchemaRef("layout-components.v3.schema.json", incoming, layoutComponentsFile(dataRoot));
 }
 
 

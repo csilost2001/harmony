@@ -18,7 +18,7 @@ import {
   type ParticipantInfo as EditSessionParticipantInfo,
 } from "./editSessionStore.js";
 import { resolveDataRoot, resolveRoot } from "./projectStorage.js";
-import { markDesignFilesChanged } from "./registryMerge.js";
+import { markDesignFilesChanged, setWatchProbe } from "./registrySummaries.js";
 import nodePath from "node:path";
 import { rpcHandlerMap, type RpcContext } from "./wsHandlers/index.js";
 import { cleanActor } from "@harmony/shared";
@@ -97,6 +97,8 @@ export class WsBridge extends EventEmitter {
     for (const ev of evs) this.broadcast({ wsId: root, event: ev.event, data: { ...ev.data, external: true } });
     this.broadcast({ wsId: root, event: "externalFilesChanged", data: { paths } });
   });
+  // 一覧の要約の写しは、監視が動いているワークスペースでは知らせのあったファイルだけを読み直す。動いていなければ、読み出しの前に全部を確かめる (#1803)
+  private readonly watchProbeRegistered = (setWatchProbe((r) => this.externalWatcher.isWatching(r) || this.externalWatcher.isWatching(nodePath.resolve(r))), true);
   // ── EditSession service (#906 / #1144 Phase-2) ───────────────────────────
   // 内部実装は wsBridge/editSessionService.ts に分離。wsBridge は broadcast 関数を inject し、
   // editSession.* RPC handler は ctx.bridge.editSession* (adapter) 経由で呼ぶ。

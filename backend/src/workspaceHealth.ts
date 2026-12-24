@@ -356,8 +356,7 @@ async function repairRegistryUnlocked(root: string, apply: boolean): Promise<Reg
   if (screensRefreshed.refresh.length > 0) entities.screens = screensRefreshed.screens;
   const refresh = [...refreshed.refresh, ...screensRefreshed.refresh];
   const changed = add.length > 0 || remove.length > 0 || removeKeys.length > 0 || refresh.length > 0;
-  // 一覧の要約をファイルに合わせて直す操作なので、渡した要約をそのまま書く (変えない保存の要約の据え置きを当てない。#1803)
-  if (apply && changed) await writeProject({ ...next, entities }, root, { summariesFromFiles: true });
+  if (apply && changed) await writeProject({ ...next, entities }, root);
   return { add, remove, removeKeys, refresh, applied: apply && changed };
 }
 

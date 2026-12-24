@@ -11,7 +11,8 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { genericDefinitionsDir, hasPendingSummary, withProjectLock } from "./storageCore.js";
+import { genericDefinitionsDir, withProjectLock } from "./storageCore.js";
+import { summaryOfData } from "./registrySummaries.js";
 import { sameJsonValue } from "./designFileFormat.js";
 import {
   actionsDir, conventionsFile, extensionsDir, harmonyFile, layoutComponentsFile, readEntityReadOnly, readProject, resolveDataRoot, screenFlowPositionsFile,
@@ -420,69 +421,20 @@ async function restoreRegistry(root: string, resourceType: string, resourceId: s
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** 指定の項目を取り出す。原本に無い項目も undefined のまま残す (一覧の要約から消すため。syncRegistryEntry) */
-const take = (src: Record<string, unknown>, keys: string[]): Record<string, unknown> =>
-  Object.fromEntries(keys.map((k) => [k, src[k]]));
-const lengthOf = (v: unknown): number => (Array.isArray(v) ? v.length : 0);
-const keyCount = (v: unknown): number => (isRecord(v) ? Object.keys(v).length : 0);
-
-/** 処理フローの注記の数 (フロー全体 + 工程。入れ子の工程も数える)。画面の processFlowStore の countGroupNotes と同じ数え方 */
-function countProcessFlowNotes(d: Record<string, unknown>): number {
-  let count = isRecord(d.authoring) ? lengthOf(d.authoring.notes) : 0;
-  const visit = (steps: unknown): void => {
-    if (!Array.isArray(steps)) return;
-    for (const s of steps) {
-      if (!isRecord(s)) continue;
-      count += lengthOf(s.notes);
-      visit(s.subSteps);
-      if (s.kind === "branch") {
-        if (Array.isArray(s.branches)) for (const b of s.branches) if (isRecord(b)) visit(b.steps);
-        if (isRecord(s.elseBranch)) visit(s.elseBranch.steps);
-      }
-      if (s.kind === "loop") visit(s.steps);
-      if (s.kind === "transactionScope") { visit(s.steps); visit(s.onCommit); visit(s.onRollback); }
-    }
-  };
-  if (Array.isArray(d.actions)) for (const a of d.actions) if (isRecord(a)) visit(a.steps);
-  return count;
-}
-
 /**
  * 一覧 (harmony.json の entities.<種類>) に載せる要約。画面・MCP の保存 (tableStore の syncTableMeta・processFlowStore の
  * syncProcessFlowMeta・pageLayoutStore の syncPageLayoutMeta など) と同じ項目。項目を変えるときは、そちらと合わせる
  */
-const REGISTRY: Record<string, { key: string; kind: "table" | "processFlow" | "view" | "viewDefinition" | "sequence" | "pageLayout"; summary: (d: Record<string, unknown>) => Record<string, unknown> }> = {
-  "table": { key: "tables", kind: "table", summary: (d) => ({ ...take(d, ["name", "physicalName", "category", "maturity", "updatedAt"]), columnCount: lengthOf(d.columns) }) },
-  "process-flow": {
-    key: "processFlows", kind: "processFlow",
-    summary: (d) => {
-      const m = isRecord(d.meta) ? d.meta : {};
-      return { ...take(m, ["name", "flowType", "screenId", "maturity", "updatedAt"]), actionCount: lengthOf(d.actions), notesCount: countProcessFlowNotes(d) };
-    },
-  },
-  "view": { key: "views", kind: "view", summary: (d) => take(d, ["name", "physicalName", "maturity", "updatedAt"]) },
-  "view-definition": { key: "viewDefinitions", kind: "viewDefinition", summary: (d) => ({ ...take(d, ["name", "kind", "sourceTableId", "maturity", "updatedAt"]), columnCount: lengthOf(d.columns) }) },
-  "sequence": { key: "sequences", kind: "sequence", summary: (d) => take(d, ["name", "physicalName", "conventionRef", "maturity", "updatedAt"]) },
-  "page-layout": {
-    key: "pageLayouts", kind: "pageLayout",
-    // hasDesign は region に gadget を 1 つでも割り当てたか (pageLayoutStore・handlers/pageLayout と同じ判定)
-    summary: (d) => ({
-      ...take(d, ["name", "maturity", "updatedAt"]),
-      regionCount: lengthOf(d.regions),
-      assignmentCount: keyCount(d.assignments),
-      hasProcessFlow: !!d.processFlowId,
-      hasDesign: keyCount(d.assignments) > 0,
-    }),
-  },
+const REGISTRY: Record<string, { key: string; kind: "screen" | "table" | "processFlow" | "view" | "viewDefinition" | "sequence" | "pageLayout" }> = {
+  // 画面の設計 (項目と部品の木) の保存のあとも、一覧の要約 (名前・更新日時・デザインあり) をそろえる (#1803)
+  "screen-item": { key: "screens", kind: "screen" },
+  "table": { key: "tables", kind: "table" },
+  "process-flow": { key: "processFlows", kind: "processFlow" },
+  "view": { key: "views", kind: "view" },
+  "view-definition": { key: "viewDefinitions", kind: "viewDefinition" },
+  "sequence": { key: "sequences", kind: "sequence" },
+  "page-layout": { key: "pageLayouts", kind: "pageLayout" },
 };
-
-/**
- * 設計のファイルの中身から作る、一覧の項目の要約 (一覧の種類の名前 → 要約)。一覧の読み出しで、ファイルの側の値を出すのに使う (#1803)。
- * 一覧に載らない種類・知らない種類は null
- */
-export function registrySummaryOf(listKey: string, data: Record<string, unknown>): Record<string, unknown> | null {
-  const r = Object.values(REGISTRY).find((x) => x.key === listKey);
-  return r ? r.summary(data) : null;
-}
 
 /**
  * 保存した (書き戻した) 設計の要約を、一覧 (harmony.json) の項目へ反映する (一覧に載っている項目だけ。並び番号は保つ)。業務フロー・帳票は、一覧に載らない。
@@ -492,10 +444,6 @@ export function registrySummaryOf(listKey: string, data: Record<string, unknown>
 export async function syncRegistryEntry(root: string, resourceType: string, id: string): Promise<void> {
   const r = REGISTRY[resourceType];
   if (!r) return;
-  // 中身が変わらず設計のファイルを書かなかった保存 (書いた設計で、一覧にまだ載せていないものが無い) では、一覧も触らない (前の一覧の要約がファイルと食い違っていても、
-  // 変えない保存で harmony.json に差分を出さない。食い違いは、次に中身を直したときと designer__repair_registry で直る。#1803)
-  const located = await locateEntityFile(root, resourceType, id).catch(() => null);
-  if (located && !hasPendingSummary(located.absPath)) return;
   await withProjectLock(root, async () => { // 読んで書く間に、他の更新が入って消えないように (#1591)
     const project = await readProject(root);
     if (!isRecord(project) || !isRecord(project.entities) || !Array.isArray(project.entities[r.key])) return;
@@ -505,8 +453,9 @@ export async function syncRegistryEntry(root: string, resourceType: string, id: 
     const saved = await readEntityReadOnly(r.kind, id, root);
     if (!isRecord(saved)) return;
     const cur = list[idx] as Record<string, unknown>;
-    const summary = r.summary(saved);
+    const summary = summaryOfData(r.key, saved) ?? {};
     if (Object.entries(summary).every(([k, v]) => JSON.stringify(cur[k]) === JSON.stringify(v))) return; // 変わらない: 書かない
+    // ファイルから作る欄 (更新日時・数など) は、書き込みの共通の所 (writeJSON) が、いつもファイルの値にする (#1803)
     // 要約の項目は原本に合わせる: 原本から消えた項目 (例: 処理フローの screenId を外した) は、一覧からも消す。要約に無い項目 (no など) は残す
     const entry: Record<string, unknown> = { ...cur };
     for (const [k, v] of Object.entries(summary)) {

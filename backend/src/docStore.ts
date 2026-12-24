@@ -129,7 +129,7 @@ async function writeDoc(store: DocStore, id: string, data: unknown, root: string
   const { $schema: incomingSchema, ...rest } = data;
   const doc = {
     // 置き場所の深さ・Harmony を入れた場所で変わらない値 (渡された中身が同じスキーマを指していればそのまま、無ければ $id。#1803)
-    $schema: stableSchemaRef(store.schemaFile, incomingSchema),
+    $schema: stableSchemaRef(store.schemaFile, incomingSchema, filePath),
     version: 1,
     ...rest,
     id,
