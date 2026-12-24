@@ -13,8 +13,10 @@ import { extensionTools } from "./toolsExtension.js";
 import { workspaceTools } from "./toolsWorkspace.js";
 import { flowEditTools } from "./toolsFlowEdit.js";
 import { editSessionTools } from "./toolsEditSession.js";
+import { withExpectWorkspaceArg } from "./mcpWorkspace.js";
 
-export const tools = [
+// 書く道具には、任意の引数 expectWorkspace (書く先の id か道。違えば書かずに断る) を、道具の定義から機械的に足す (#1799。mcpWorkspace.ts)
+export const tools = withExpectWorkspaceArg([
   ...flowDiagramTools,
   ...screenLayoutTools,
   ...designTools,
@@ -33,4 +35,4 @@ export const tools = [
   // lock__acquire / lock__release / lock__forceRelease / lock__get / lock__list は Phase 6 (#903) で削除。
   // editSession.* API が正規経路。
   ...editSessionTools,
-];
+]);

@@ -186,6 +186,9 @@ category: ops
   | `UNKNOWN_TOOL` | その名前の tool がない | tools/list か `designer__get_tool_guide` で名前を確かめる |
   | `NOT_ALLOWED` | この接続では使えない (読み取り専用・拒否リスト・プロファイル) | 繰り返さず、利用者に接続の設定を確かめてもらう |
   | `WORKSPACE_UNSET` | ワークスペースが選ばれていない | `designer__workspace_list` → `designer__workspace_open` |
+  | `WORKSPACE_UNAVAILABLE` | 接続の URL (`?workspace=`) で決めた作業先を開けない (無い・ワークスペースでない・同じ id が 2 つある・固定モードの作業先と違う)。別の作業先へは落とさない | 繰り返さず、文にある直し方 (URL を絶対の道か id に直す・外す) を利用者に伝える |
+  | `WORKSPACE_PINNED` | 接続の URL で作業先を決めた接続で、`workspace_open` (別の作業先) / `workspace_close` を呼んだ。ほかの接続の作業先は変えていない | 別の作業先で作業するなら、接続の URL の `?workspace=` を変える (別の接続を足す) |
+  | `WORKSPACE_MISMATCH` | 書く道具の `expectWorkspace` が今の作業先と違う。書いていない | `designer__workspace_status` で作業先を確かめ、開き直すか、接続の URL に `?workspace=` を付ける |
   | `CONFLICT` | いまの状態ではできない (編集中のセッションがある・ほかの保存と競合した) | 文にある相手 (編集セッション・保存) を確かめる。編集セッションは `editSession__list`。利用者の編集中なら、利用者に確かめる |
   | `NOT_FOUND` | 指定した設計・工程などが見つからない | `list_*` で id を確かめる |
   | `TIMEOUT` | 時間切れ | 上の「時間切れ」 |
@@ -193,6 +196,7 @@ category: ops
   | `INTERNAL` | 上のどれでもない失敗 | 文を読む。同じ失敗が続くなら `designer__report_confusion` で残し、利用者に知らせる |
 
   `NOT_ALLOWED` は、接続の設定 (権限・プロファイル) の確認で断ったときだけ付く。それ以外は、handler が投げた失敗の種類 (JSON-RPC の code) と文から決める。`NOT_FOUND` と `INVALID_ARGS` の境目は文で決めるので、「見つからない」が `INVALID_ARGS` になることがある (どちらも、引数を直して呼び直す)
+- **作業先 (#1799)**: 接続の URL の `?workspace=<id か絶対の道>` で、接続ごとに作業先を決められる (無ければ、最後に開いたワークスペース)。書く道具 (読み取りの許可リストに無く、`designer__workspace_*` でない道具。道具の定義から機械的に決める) は、返りの最後の content に `作業先: 「名前」 (道、id: …)` の行を必ず付け、任意の引数 `expectWorkspace` (id か絶対の道) を受ける。違えば書かずに `WORKSPACE_MISMATCH` で断る。`expectWorkspace` は handler に渡さない (設計に混ざらない)。詳しくは [workspace-multi.md](workspace-multi.md) 5.5
 - **ワークスペースの切り替えと実行中の呼び出し**: 作業先は、呼び出しの最初に 1 回決めて、最後までそれを使う。実行中に画面 (または `designer__workspace_open`) でワークスペースを切り替えても、その呼び出しの読み書きは、始めたときのワークスペースのまま。次の呼び出しからは、切り替えたあとのワークスペース。続けて書く前に、`designer__get_project_context` の `workspace` で作業先を確かめる
 - **廃止予定の tool**: tool の定義に `deprecated: { since, use?, removeAfter?, note? }` を付けると、tools/list の説明の先頭に `[廃止予定 (<since> から)。代わりに <use>]` が付き、呼ばれたときは応答の末尾に案内が 1 つ足される (動作は変えない)。消すのは `removeAfter` を過ぎてから。いま廃止予定の tool は無い
 
