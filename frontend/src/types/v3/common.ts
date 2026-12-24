@@ -199,6 +199,11 @@ export interface EntityMeta {
    */
   uuid: Uuid;
   name: DisplayName;
+  /**
+   * 一覧の並び (小さい順。同じ値は id の文字コードの順)。設計の一覧を harmony.json に持たない保存の形 (storageFormat.split に entity-lists。#1829) の
+   * 7 種類で使う。前の形では使わない。docs/spec/entity-lists-from-files.md
+   */
+  order?: number;
   description?: Description;
   /** entity 単独のリビジョン。 */
   version?: SemVer;

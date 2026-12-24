@@ -123,6 +123,11 @@ export interface FlowProject {
   views?: import("./v3").ViewEntry[];
   viewDefinitions?: import("./v3").ViewDefinitionEntry[];
   updatedAt: Timestamp;
+  /**
+   * この画面フローを読んだときの、設計の一覧の写し (読んだときの値)。保存のとき backend へ添えて送り、backend は
+   * 読んだときから変えた欄・並びだけを設計のファイルへ書く (古い画面の保存で、ほかの人の直しを戻さない。#1829)
+   */
+  registryBase?: import("@harmony/shared").EntityListsBase;
 }
 
 /**

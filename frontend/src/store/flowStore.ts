@@ -49,7 +49,7 @@ import {
   removeTransitionLayout as layoutRemoveTransition,
 } from "./screenFlowPositionsStore";
 import { assertValidHarmony } from "../utils/validateHarmony";
-import { newScreenTransitionId } from "@harmony/shared";
+import { attachEntityListsBase, newScreenTransitionId, snapshotEntityLists, ENTITY_LISTS_BASE } from "@harmony/shared";
 
 // ─── ストレージバックエンド ──────────────────────────────────────────────
 
@@ -658,7 +658,8 @@ export async function loadProject(): Promise<FlowProject> {
       await backend.saveProject(persisted);
     }
     const layout = await layoutPending;
-    return ensureProjectDefaults(composeFlowProject(persisted, layout));
+    // 読んだときの一覧の写し (保存のとき backend へ添える。読んだときから変えた所だけが設計のファイルへ書かれる #1829)
+    return { ...ensureProjectDefaults(composeFlowProject(persisted, layout)), registryBase: snapshotEntityLists(data) };
   }
   // backend が空応答の場合のみ、旧 localStorage データを 1 度きり救済して backend に書き戻す
   const local = loadPersistedFromLocalStorage();
@@ -690,7 +691,8 @@ export async function loadProject(): Promise<FlowProject> {
  */
 export async function loadRawProject(): Promise<Harmony> {
   const data = await readProjectShared();
-  if (data) return normalizePersisted(data);
+  // 読んだときの一覧の写しを付ける (saveRawProject へ渡すと backend へ添えて送る。#1829)
+  if (data) return attachEntityListsBase(normalizePersisted(data), snapshotEntityLists(data));
   // backend が空応答の場合のみ、旧 localStorage データを 1 度きり救済として読み出す
   const local = loadPersistedFromLocalStorage();
   if (local) return local;
@@ -724,9 +726,14 @@ async function persistFlowProject(project: FlowProject): Promise<void> {
   // 読めないときは保存を止める (土台が無いまま書くと、技術スタックやページレイアウトの一覧などを消してしまう)
   const existingRaw = await loadRawProject();
   const { project: persisted, layout } = decomposeFlowProject(project, baseLayout, existingRaw);
+  // 読んだときの写しは、この画面フローを読んだときのもの (いま読み直した existingRaw のものではない)。無ければ添えない (backend はファイルの値を正とする)
+  delete (persisted as unknown as Record<symbol, unknown>)[ENTITY_LISTS_BASE];
+  attachEntityListsBase(persisted, project.registryBase);
   // AJV validation: schema 違反があれば保存を中断し例外を投げる (#835)
   assertValidHarmony(persisted);
   await requireBackend().saveProject(persisted);
+  // 保存した一覧を、次の保存の「読んだときの値」にする
+  project.registryBase = snapshotEntityLists(persisted);
   await saveScreenFlowPositions(layout);
 }
 

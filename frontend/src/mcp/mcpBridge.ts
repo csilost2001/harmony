@@ -75,6 +75,7 @@ import type { GenericDefinitionKind } from "../types/v3";
 import type { RawExtensionsBundle } from "../schemas/loadExtensions";
 import { backendWebSocketUrl } from "./backendEndpoint";
 import type { RpcMethod } from "@harmony/shared";
+import { entityListsBaseOf } from "@harmony/shared";
 import { getAuthToken, isUnauthorizedClose, setAuthToken, wsUrlWithToken } from "./authToken";
 import { invalidateAllInflight, isReadOnlyRpc } from "../utils/sharedInflight";
 import { getUserName } from "../utils/userIdentity";
@@ -381,7 +382,11 @@ class McpBridgeImpl {
     // arrow 関数内の this は lexical なので、enclosing method の this (インスタンス) をそのまま使う
     const flowBackend: FlowStorageBackend = {
       loadProject: () => this.request("loadProject"),
-      saveProject: (project) => this.request("saveProject", { project }).then(() => undefined),
+      // 読んだときの一覧の写し (#1829) は JSON に出ない印なので、別の欄で送る
+      saveProject: (project) => {
+        const base = entityListsBaseOf(project);
+        return this.request("saveProject", { project, ...(base ? { base } : {}) }).then(() => undefined);
+      },
       deleteScreenData: (screenId) => this.request("deleteScreen", { screenId }).then(() => undefined),
     };
     setFlowStorageBackend(flowBackend);

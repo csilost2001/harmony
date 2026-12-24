@@ -38,6 +38,7 @@ import { searchDesign } from "../designSearch.js";
 import { recentEdits } from "../recentEdits.js";
 import { loadDesignInputFull } from "../designInput.js";
 import type { RpcHandlerMap } from "./types.js";
+import { attachEntityListsBase, type EntityListsBase } from "@harmony/shared";
 
 export const projectHandlers: RpcHandlerMap = {
   loadProject: async ({ root, respond }) => {
@@ -46,9 +47,11 @@ export const projectHandlers: RpcHandlerMap = {
   },
 
   saveProject: async ({ params, root, wsId, clientId, respond, bridge }) => {
-    const { project } = (params ?? {}) as { project: unknown };
-    await writeProject(project, root());
-    respond({ success: true });
+    // base: 画面がその一覧を読んだときの写し (#1829)。読んだときから変えた欄・並びだけを設計のファイルへ書く (無ければファイルの値を正とする)
+    const { project, base } = (params ?? {}) as { project: unknown; base?: unknown };
+    if (project && typeof project === "object" && base && typeof base === "object" && !Array.isArray(base)) attachEntityListsBase(project, base as EntityListsBase);
+    const { warnings } = await writeProject(project, root());
+    respond({ success: true, ...(warnings.length ? { warnings } : {}) });
     bridge.broadcast({ wsId: wsId(), event: "projectChanged", data: {}, excludeClientId: clientId });
   },
 
