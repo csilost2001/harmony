@@ -60,7 +60,11 @@ export function ScreenItemMainRow({
         const t = e.target as Element;
         if (t.getAttribute("type") !== "checkbox" && !t.closest("button, [role=button]")) handleSelectRow(i);
       }}
-      onClick={(e) => { const t = e.target as HTMLElement; if (!t.closest("input, select, textarea, button, a, [role=button]")) handleSelectRow(i); }}
+      onClick={(e) => {
+        // 行の番号 (行のつまみを含む)・入力欄でない所を押したら、その行を選ぶ。ボタン・リンク・入力欄は、それぞれの動きだけ
+        const t = e.target as HTMLElement;
+        if (t.closest(".row-grip") || !t.closest("input, select, textarea, button, a, [role=button]")) handleSelectRow(i);
+      }}
       {...rowDrag.rowProps(i)}>
       <td className="text-center">
         <input

@@ -1283,6 +1283,14 @@ describe("表で見る (#1768 仕様 2.4: 行を選ぶと右の詳細)", () => {
     await waitFor(() => expect(heads()).toContain("説明 (設計書用)"));
   });
 
+  it("編集中は、行の番号の欄の「行のつまみ」を押しても、その行を選ぶ", async () => {
+    const { container } = await open(true);
+    const grip = rowEl(container, 1).querySelector<HTMLElement>(".row-grip")!;
+    expect(grip).not.toBeNull();
+    await act(async () => { fireEvent.click(grip); });
+    await waitFor(() => expect(container.querySelector('[data-testid="detail-head-id"]')?.textContent).toContain("qty"));
+  });
+
   it("選んでいない行の「自動の ID」「削除」に入っても (押し下げ)、行は選ばない (右の詳細が開いて列がずれ、押せなくなるのを防ぐ)", async () => {
     const { container } = await open(true);
     const reset = rowEl(container, 1).querySelector<HTMLButtonElement>('[data-testid="item-row-reset-id"]')!;
