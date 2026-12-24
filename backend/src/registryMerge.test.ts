@@ -46,6 +46,35 @@ describe("一覧に載っていない設計", () => {
     expect(await fs.readFile(path.join(ROOT, "harmony.json"), "utf-8")).toBe(before);
   });
 
+  it.each(["pageLayouts", "viewDefinitions", "views", "sequences"])("同梱のサンプルから %s の一覧が消えていても、読み出すと前と同じ設計が並ぶ", async (key) => {
+    const src = path.resolve(import.meta.dirname, "../../examples/retail");
+    const root = path.join(os.tmpdir(), `registry-merge-${key}-${process.pid}-${Date.now()}`);
+    await fs.cp(src, root, { recursive: true });
+    try {
+      const file = path.join(root, "harmony.json");
+      const raw = JSON.parse(await fs.readFile(file, "utf-8")) as { entities: Record<string, Array<Record<string, unknown>>> };
+      const listed = raw.entities[key];
+      expect(listed.length).toBeGreaterThan(0);
+      const idsOf = (p: unknown) => (p as typeof raw).entities[key].map((e) => e.id).sort();
+      const whole = idsOf((await mergeUnregisteredEntities(await readProject(root), root)).project);
+      delete raw.entities[key];
+      await fs.writeFile(file, JSON.stringify(raw, null, 2));
+      const { project, unregistered } = await mergeUnregisteredEntities(await readProject(root), root);
+      const after = (project as typeof raw).entities[key];
+      expect(idsOf(project)).toEqual(whole);
+      const designOf = async (id: unknown) => JSON.parse(await fs.readFile(path.join(root, "harmony", key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`), `${String(id)}.json`), "utf-8")) as Record<string, unknown>;
+      for (const b of listed) {
+        const e = after.find((x) => x.id === b.id)!;
+        // 一覧にあった欄は、設計のファイルの値で戻る
+        const d = await designOf(b.id);
+        for (const k of Object.keys(b).filter((k) => k in d && !["no", "updatedAt"].includes(k))) expect(e[k], `${String(b.id)}.${k}`).toEqual(d[k]);
+      }
+      expect(unregistered.map((u) => u.id)).toEqual(expect.arrayContaining(listed.map((e) => e.id)));
+    } finally {
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    }
+  });
+
   it("設計書・検査の入力にも含まれる", async () => {
     const { input, skipped } = await loadDesignInputFromRoot(ROOT);
     const names = (input.tables as unknown as Array<{ name: string }>).map((t) => t.name);
