@@ -4,7 +4,8 @@
 // 案ごとに写しを分け直してから (layouts.mjs)、使い捨ての git で 3 方向の取り込みをする (gitmerge.mjs)。
 // Harmony の保存の形も、同梱のサンプルも変えない (作業は OS の一時フォルダの写しで行う)。
 //
-//   npx tsx docs/reports/design-file-layout-2026-12/scenarios.mts [--json <出力>] [--sample <examples の名前>]
+//   npx tsx docs/reports/design-file-layout-2026-12/scenarios.mts [--json <出力>] [--sample <examples の名前>] [--entity-lists]
+//   --entity-lists: 写しを一覧を持たない形 (#1829) へ移してから数える (「いま」の列が新しい形の数)
 
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -176,6 +177,8 @@ async function main(): Promise<void> {
 
   // --format-first: 先に、いまのファイルを共通の書き方にそろえる (npm run format:design と同じ道具)。そろえる前と後で数える
   if (process.argv.includes("--format-first")) await mcp("format_design_files", { apply: true });
+  // --entity-lists: 先に、写しを一覧を持たない形 (#1829) へ移す (移す命令そのもの)。「いま」の列が新しい形の数になる
+  if (process.argv.includes("--entity-lists")) await mcp("migrate_storage", { to: "split", only: ["entity-lists"], apply: true });
   const base = await snapshot();
   const repo = new MergeRepo();
   const results: Obj[] = [];
@@ -222,7 +225,7 @@ async function main(): Promise<void> {
 
   // 表: 案ごとに、ぶつかった場面の数・ぶつかったファイルの数 (のべ)・中身のぶつかり (番号が 2 つ など)
   const layouts = Object.keys(LAYOUTS);
-  console.log(`# ${SAMPLE} で ${results.length} の場面${process.argv.includes("--format-first") ? " (先に書き方をそろえた)" : ""}\n`);
+  console.log(`# ${SAMPLE} で ${results.length} の場面${process.argv.includes("--format-first") ? " (先に書き方をそろえた)" : ""}${process.argv.includes("--entity-lists") ? " (一覧を持たない形へ移した写し)" : ""}\n`);
   console.log(`| 場面 | 変わったファイル (片方 / もう片方) | ${layouts.join(" | ")} |`);
   console.log(`|---|---|${layouts.map(() => "---").join("|")}|`);
   for (const r of results) {
