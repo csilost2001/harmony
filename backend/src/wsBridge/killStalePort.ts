@@ -6,6 +6,7 @@
  */
 import { execSync } from "child_process";
 import { platform } from "node:os";
+import { logWarn } from "../serverLog.js";
 
 /** ポートを占有している古い backend プロセスを強制終了 (#846: WSL2/Linux/macOS 対応)。開発のときだけ。止めたら true */
 export function killStaleProcessOnPort(port: number): boolean {
@@ -97,7 +98,7 @@ function killStaleProcessOnPortPosix(port: number): boolean {
 
   const found = parseLsofPids(output);
   if (found === null) {
-    console.warn(`[WsBridge] この環境の lsof は口の指定に対応していないため、port ${port} の古いプロセスを探しません`);
+    logWarn("ws-bridge", "この環境の lsof は口の指定に対応していないため、古いプロセスを探しません", { port });
     return false;
   }
 
@@ -106,7 +107,7 @@ function killStaleProcessOnPortPosix(port: number): boolean {
     if (pid === process.pid) continue;
     const command = commandOf(pid);
     if (!command || !looksLikeBackend(command)) {
-      console.warn(`[WsBridge] port ${port} は、Harmony の backend でないプロセス (PID=${pid}${command ? ` ${command.slice(0, 120)}` : ""}) が使っています。止めません`);
+      logWarn("ws-bridge", "口を、Harmony の backend でないプロセスが使っています。止めません", { port, pid, command: command?.slice(0, 120) });
       continue;
     }
     console.error(`[WsBridge] Killing stale process PID=${pid} on port ${port}`);
