@@ -12,15 +12,17 @@ const POLL_MS = () => Math.max(50, Number(process.env.HARBOR_ASSUMPTION_POLL_MS)
 const GRACE_MS = () => Math.max(0, Number(process.env.HARBOR_ASSUMPTION_GRACE_MS ?? 2000));
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const seenByWindow = (a) => a.verdict != null || a.humanReason != null;
-const conditionTexts = (notes) => (notes ?? []).map((n) => String(n.text ?? "")).filter((t) => t.startsWith(CONDITION_HEAD));
+const conditionsOf = (notes) => (notes ?? []).map((n) => ({ id: n.id, text: String(n.text ?? "") })).filter((n) => n.text.startsWith(CONDITION_HEAD));
+// 番号の無い応答 (前の版の server) は、文で見分ける
+const keyOf = (n) => (n.id != null ? `#${n.id}` : n.text);
 
 const stamp = () => new Date().toLocaleTimeString("ja-JP", { hour12: false, timeZone: "Asia/Tokyo" });
 
 // 読めなかったときは 1 回だけ読み直す。理由 (HTTP の番号) は呼び出し側が表示する (HB-782: 黙って待たずに done へ進んでいた)
-async function show(conv, token, info) {
+async function show(conv, token, info, extra = {}) {
   let r;
   for (let i = 0; i < 2; i++) {
-    r = await call("POST", "/api/agent/show", { conversationId: conv }, token);
+    r = await call("POST", "/api/agent/show", { conversationId: conv, ...extra }, token);
     if (r.status === 200) return r.data;
     if (i === 0) await sleep(Math.min(1000, POLL_MS()));
   }
@@ -37,6 +39,18 @@ export function markAssumption(conv) { try { fs.writeFileSync(markFile(conv), St
 export function clearAssumptionMark(conv) { try { fs.unlinkSync(markFile(conv)); } catch { /* 無ければよい */ } }
 const markedRecently = (conv) => { try { return Date.now() - Number(fs.readFileSync(markFile(conv), "utf8")) < MARK_FRESH_MS; } catch { return false; } };
 const SETTLE_MS = () => Math.max(0, Number(process.env.HARBOR_ASSUMPTION_SETTLE_MS ?? 1500));
+
+// 条件を、待ちの答えとして harbor から受け取る (HB-1018)。応答に付いた控えを、担当に見せたあとで返すと、harbor がその条件に「読んだ」印を付ける。
+// 途中で切れた・前の版の server のときは印が付かず、そのあとの done は今までどおり作業へ戻る。条件を見せることは止めない
+async function takeAnswer(conv, token, conditions) {
+  const ids = conditions.map((n) => n.id).filter((id) => id != null);
+  if (!ids.length) return null;
+  try { return (await show(conv, token, {}, { answerNoteIds: ids.join(",") }))?.answer ?? null; } catch { return null; }
+}
+async function confirmAnswer(conv, token, receipt) {
+  if (!receipt) return;
+  try { await show(conv, token, {}, { answerReceived: receipt }); } catch { /* 印が付かないだけ */ }
+}
 
 /** 待ち終わったあと。{ stop: true, conditions } なら done を送らない */
 export async function waitWindowAnswer(conv, token, { log = console.log } = {}) {
@@ -60,7 +74,8 @@ export async function waitWindowAnswer(conv, token, { log = console.log } = {}) 
   if (!unseen.length) return await skip("窓口がまだ見ていない仮の決めはありません");
   if (waitSeconds <= 0) return await skip("待つ秒数の設定が 0 です");
   if (!first.coordinatorPresent) return await skip(`窓口がいない扱いです (仮の決め ${unseen.map((a) => `#${a.id}`).join("・")} は全体の代理が見ます)`);
-  const known = conditionTexts(first.notes);
+  const known = new Set(conditionsOf(first.notes).map(keyOf));
+  const freshOf = (view) => conditionsOf(view.notes).filter((n) => !known.has(keyOf(n)));
   const ids = new Set(unseen.map((a) => String(a.id)));
   await record(`harbor: [${stamp()}] 窓口がまだ見ていない仮の決め (${unseen.map((a) => `#${a.id}`).join("・")}) があります。窓口の答えを最大 ${waitSeconds} 秒待ってから done を送ります (条件が付けば、done は出さずに続けて直します)`);
   const until = Date.now() + waitSeconds * 1000;
@@ -70,17 +85,19 @@ export async function waitWindowAnswer(conv, token, { log = console.log } = {}) 
     await sleep(Math.min(POLL_MS(), Math.max(50, until - Date.now())));
     last = (await show(conv, token, {})) ?? last;
     const pending = (last.assumptions ?? []).filter((a) => ids.has(String(a.id)) && !seenByWindow(a));
-    const fresh = conditionTexts(last.notes).filter((t) => !known.includes(t));
-    if (fresh.length) break;
+    if (freshOf(last).length) break;
     if (!pending.length) { answered = true; break; }
   }
-  if (answered && !conditionTexts(last.notes).some((t) => !known.includes(t))) {
+  if (answered && !freshOf(last).length) {
     await sleep(GRACE_MS());
     last = (await show(conv, token, {})) ?? last;
   }
-  const conditions = conditionTexts(last.notes).filter((t) => !known.includes(t));
-  if (conditions.length) {
+  const fresh = freshOf(last);
+  if (fresh.length) {
+    const answer = await takeAnswer(conv, token, fresh);
+    const conditions = fresh.map((n) => n.text);
     await record([`harbor: [${stamp()}] 窓口が仮の決めに条件を付けました。done はまだ出していません。条件を満たすよう直して、もう一度 report done を送ってください:`, ...conditions.map((t) => `- ${t.slice(CONDITION_HEAD.length)}`)].join("\n"));
+    await confirmAnswer(conv, token, answer?.receipt);
     return { stop: true, conditions };
   }
   const still = (last.assumptions ?? []).filter((a) => ids.has(String(a.id)) && !seenByWindow(a)).length;

@@ -31,7 +31,8 @@ export async function takeMergeLock(file, what) {
 }
 
 // 確かめ: 取り込んだ commit の作業場所で、プロジェクトの確かめのコマンドを流す。出力はログのファイルに残す。
-// ok は終了 0 で、最後の行が「結果:」で始まるなら「結果: ok」のとき (review.sh は NG でも終了 0)
+// ok は終了 0 で、「結果:」で始まる行があるなら、そのいちばん後ろが「結果: ok」のとき (review.sh は NG でも終了 0)。
+// 後ろに関係の無い行 (後片付けの警告など) が付いても、結果の行で決める (HB-1099)
 export function verify(command, cwd, env, log) {
   fs.mkdirSync(path.dirname(log), { recursive: true });
   const out = fs.openSync(log, "w");
@@ -45,8 +46,8 @@ export function verify(command, cwd, env, log) {
     const done = (code, error) => {
       try { fs.closeSync(out); } catch {}
       const lines = fs.readFileSync(log, "utf8").split("\n").map((l) => l.trim()).filter(Boolean);
-      const last = lines.at(-1) || "";
-      ok({ ok: code === 0 && (!last.startsWith("結果:") || last === "結果: ok"), line: cutText(mask(last || error || `終了 ${code}`), 200), code, tail: lines.slice(-30), parts: lines.filter((l) => l.startsWith(PART_MARK)).map((l) => cutText(mask(l.slice(PART_MARK.length)), 200)), traceDir });
+      const result = lines.findLast((l) => l.startsWith("結果:"));
+      ok({ ok: code === 0 && (!result || result === "結果: ok"), line: cutText(mask(result || lines.at(-1) || error || `終了 ${code}`), 200), code, tail: lines.slice(-30), parts: lines.filter((l) => l.startsWith(PART_MARK)).map((l) => cutText(mask(l.slice(PART_MARK.length)), 200)), traceDir });
     };
     p.on("error", (e) => done(null, e.message));
     p.on("close", (code) => done(code));
@@ -173,6 +174,20 @@ export const worktreeOf = (root, m) => path.join(path.dirname(root), `${path.bas
 // 調べのカードは、成果がコミットに無いことがある (カード 433)。ブランチが無いか、統合のブランチに無いコミットが無ければ、
 // 取り込みを飛ばす (確かめも送りもせず、merged を報告してカードを先へ進める)。仕事・不具合のカードは飛ばさない
 export const branchHead = (root, branch) => (branch ? gitTry(root, "rev-parse", "--verify", "-q", `refs/heads/${branch}^{commit}`) : null);
+// 作業の担当の作業場所 (c.worktree。harbor が名前を返す) に、どのブランチにも載っていない commit があれば、止めるわけの文を返す (HB-944)。
+// レビューや人がブランチから外したあとに担当が commit すると、ブランチの先頭だけを見る取り込みからは落ちるため
+export function leftCommits(root, c) {
+  if (!c.worktree || !c.branch) return null;
+  const dir = (gitTry(root, "worktree", "list", "--porcelain") || "").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice("worktree ".length)).find((d) => path.basename(d) === c.worktree);
+  const head = dir && gitTry(dir, "rev-parse", "HEAD");
+  const n = head ? Number(gitTry(root, "rev-list", "--count", head, "--not", "--branches", "--remotes")) : 0;
+  if (!n) return null;
+  const short = head.slice(0, 7), titles = (gitTry(root, "log", "-3", "--format=%h %s", head, "--not", "--branches", "--remotes") || "").split("\n").map((t) => cutText(t, 60));
+  // 載せる命令は早送りだけ (git fetch . は、早送りできなければ断って訳を出し、作業場所もブランチも動かさない)。要らないときも、名前を付けて残す (消さない)
+  const ahead = gitTry(root, "merge-base", "--is-ancestor", `refs/heads/${c.branch}`, head) === null ? `。ブランチ ${c.branch} も別に進んでいるので、早送りでは載らない (担当に合わせてもらう)` : "";
+  return `作業場所 ${c.worktree} に、ブランチ ${c.branch} に載っていない commit が ${n} 個あるので、取り込まずに止めました: ${titles.join(" / ")}${n > titles.length ? " ほか" : ""}${ahead}。`
+    + `作業場所で、入れるなら「git fetch . HEAD:${c.branch} && git switch ${c.branch}」、要らなければ「git branch harbor-left/c${c.number}-${short} ${short} && git switch ${c.branch}」(名前を付けて残す)。そのあとカードを開き直す`;
+}
 export function nothingToMerge(root, c, integ) {
   if (c.kind !== "research") return false;
   const head = branchHead(root, c.branch);

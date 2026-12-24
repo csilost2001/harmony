@@ -2,10 +2,10 @@
 //   node harbor.mjs merge --verify-only [版]                               窓口・全体。手で入れた統合のブランチの先頭を取り込みと同じ確かめで流して記録する (上げ直しの見張りが上げる)
 //   node harbor.mjs merge                                                  取り込みの担当だけ。レビューを通ったブランチを統合のブランチに入れ、確かめて送り (設定が入なら基のブランチへも)、harbor に報告する
 import path from "node:path";
-import { MAX_SUMMARY, cutText, Stop, mask, parse, refuse, refOf } from "./_base.mjs";
+import { MAX_SUMMARY, summaryMax, summaryRefusedAt, cutText, Stop, mask, parse, refuse, refOf } from "./_base.mjs";
 import { needToken, needConv, call, tracePost, traceAsk } from "./_net.mjs";
 import { gitIn, gitTry } from "./_git.mjs";
-import { MERGE_TRIES, takeMergeLock, verify, partsNote, prepareIntegration, publish, mergeInto, mergeFailText, sentWord, mergedSummary, worktreeOf, branchHead, nothingToMerge, skippedSummary, dropDirs, sweepLeftovers } from "./_merge-work.mjs";
+import { MERGE_TRIES, takeMergeLock, verify, partsNote, prepareIntegration, publish, mergeInto, mergeFailText, sentWord, mergedSummary, worktreeOf, branchHead, leftCommits, nothingToMerge, skippedSummary, dropDirs, sweepLeftovers } from "./_merge-work.mjs";
 import { signoffMainWhy, deployWhy, intoMain } from "./_merge-main.mjs";
 import { noChangeSummary } from "./_merge-nochange.mjs";
 import { failureNote } from "./_merge-ngdetail.mjs";
@@ -17,6 +17,8 @@ import { verifyOnly } from "./_merge-verify.mjs";
 async function mergeOnce(root, m, trace) {
   const p = prepareIntegration(root, m);
   if (p.blocked) return { kind: "blocked", summary: p.blocked };
+  const left = leftCommits(root, m);
+  if (left) return { kind: "blocked", summary: cutText(mask(left), MAX_SUMMARY) };
   if (nothingToMerge(root, m, p.before)) return { kind: "merged", skipped: true, summary: skippedSummary(m.integration) };
   const tmp = worktreeOf(root, m);
   gitIn(root, "worktree", "add", "-q", "--detach", tmp, p.before);
@@ -63,6 +65,8 @@ async function mergeBatchOnce(root, m, cards, trace) {
     const reset = () => { gitIn(tmp, "reset", "-q", "--hard", p.before); gitIn(tmp, "clean", "-q", "-fd"); };
     const clean = [];
     for (const c of cards) {
+      const left = leftCommits(root, c);
+      if (left) { failed(c, left, "blocked"); console.log(`harbor: ${refOf(c)} は入れません (${left})`); continue; }
       if (nothingToMerge(root, c, p.before)) { results.set(c.number, { kind: "merged", skipped: true, summary: skippedSummary(m.integration) }); continue; }
       if (branchHead(root, c.branch) === null) { failed(c, `カードのブランチ ${c.branch || "(空)"} がありません`); continue; }
       const f = mergeInto(tmp, c);
@@ -129,7 +133,15 @@ export async function cmdMerge(args) {
   if (shown.data.role !== "merge" || !m) throw new Stop(4, "取り込みの担当の回ではありません");
   // card: まとめた取り込みの相手のカードの番号 (この回のカードの分は省く。省いた報告で回が閉じる)
   const send = async (kind, summary, card) => {
-    const r = await call("POST", "/api/agent/report", { conversationId: conv, kind, summary: cutText(mask(summary), MAX_SUMMARY), ...(card === undefined ? {} : { card }) }, token);
+    const text = cutText(mask(summary), summaryMax(kind));
+    const post = (t) => call("POST", "/api/agent/report", { conversationId: conv, kind, summary: t, ...(card === undefined ? {} : { card }) }, token);
+    let r = await post(text);
+    // 長さで断られたら (上限の短い古い server)、確かめは流し直さず、断りの文の長さに切って 1 回だけ送り直す
+    const limit = summaryRefusedAt(r.status, r.data);
+    if (limit && limit < text.length) {
+      console.log(`harbor: 報告の文が長くて断られたので、${limit} 文字に切って送り直します`);
+      r = await post(cutText(text, limit));
+    }
     if (r.status !== 200) throw refuse(r.status, `${kind} を報告できません (もう一度 merge を実行すれば報告し直せます)`, r.data);
     console.log(`harbor: ${card === undefined ? "" : `c${card} `}${kind}: ${summary}`);
     if (kind !== "merged") process.exitCode = 5;

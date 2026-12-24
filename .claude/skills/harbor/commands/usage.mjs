@@ -1,10 +1,11 @@
 // harbor.mjs のコマンド
 //   node harbor.mjs usage --by day|card [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--project <略号>]   窓口と全体 (カード HB-568・docs/handwritten/c568-usage-stats.md)
 //   node harbor.mjs usage --resident [--since "YYYY-MM-DD HH:MM"] [--project <略号>]          常駐の会話の試験の報告 (カード HB-638)
+//   node harbor.mjs usage --goal [--since "YYYY-MM-DD HH:MM"] [--project <略号>]              goal のある作業の回とない回の比べ (カード HB-994)
 import { Stop, parse, refuse } from "./_base.mjs";
 import { needToken, needConv, callOnce } from "./_net.mjs";
 
-const USAGE = "使い方: harbor.mjs usage --by day|card [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--project <略号>] [--json]\n        harbor.mjs usage --resident [--since \"YYYY-MM-DD HH:MM\"] [--project <略号>] [--json]";
+const USAGE = "使い方: harbor.mjs usage --by day|card [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--project <略号>] [--json]\n        harbor.mjs usage --resident [--since \"YYYY-MM-DD HH:MM\"] [--project <略号>] [--json]\n        harbor.mjs usage --goal [--since \"YYYY-MM-DD HH:MM\"] [--project <略号>] [--json]";
 const KIND = { none: "(カードに付かない分: 窓口・全体・見る会話・回の無い間)", hidden: "(見えない分)" };
 const fmt = (n) => Number(n).toFixed(1);
 const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)}時間${m % 60}分` : `${m}分`);
@@ -82,6 +83,30 @@ async function cmdResident(opt) {
   console.log(residentLines(data).join("\n"));
 }
 
+/** goal のある作業の回とない回の比べ (課題 #48) の行 */
+export function goalLines(d) {
+  const row = (label, s) => [label, s.runs, s.cards, s.runsPerCard, `${s.sentBack} (${s.sentBackPct}%)`, tokenCols(s.tokens), s.uncollected].join("\t");
+  const results = Object.entries(d.goal.results).map(([k, n]) => `${k} ${n}`).join("・");
+  return [
+    "分け\t回\tカード\t1 カードあたりの回\t差し戻し\tinput\toutput\tcache_read\tcache_write\t未回収の回",
+    row("goal あり", d.goal),
+    row("goal なし", d.none),
+    `1 回あたりの費用の比 (goal なしを 1 とする): ${d.costRatio ?? "まだ出せない (片方の回が無い)"}`,
+    `goal の区切り: ${d.goal.turns}${results ? `・終わり方: ${results}` : ""}`,
+    `比べの限り: ${d.limit}`,
+  ];
+}
+
+async function cmdGoal(opt) {
+  const body = { conversationId: needConv(), goal: true, ...(opt.since ? { since: String(opt.since) } : {}), ...(opt.project ? { project: String(opt.project) } : {}) };
+  const data = await read(body, "goal の比べを読めません");
+  // HB-994 より前の server は goal を知らず、ふつうの使用量の統計を返す
+  if (!data?.goal || !data?.none) throw new Stop(4, "goal の比べを読めません: この PC の harbor がまだ古い (上げ直しを待つ)");
+  if (opt.json) return console.log(JSON.stringify(data));
+  console.log(`harbor: goal のある作業の回とない回 ${jst(data.since)} 〜 ${jst(data.until)} (日本時間)`);
+  console.log(goalLines(data).join("\n"));
+}
+
 async function read(body, what) {
   const r = await callOnce("POST", "/api/agent/usage-stats", body, needToken());
   if (r.status === 404 && r.data?.code === "404-not-coordinator") throw new Stop(4, `${what}: この会話は、窓口でも全体でもありません`);
@@ -91,10 +116,10 @@ async function read(body, what) {
 }
 
 export async function cmdUsage(args) {
-  const { pos, opt } = parse(args, ["by", "from", "to", "since", "project"], ["json", "resident"]);
-  if (opt.resident) {
-    if (pos.length || opt.by || opt.from || opt.to) throw new Stop(2, USAGE);
-    return cmdResident(opt);
+  const { pos, opt } = parse(args, ["by", "from", "to", "since", "project"], ["json", "resident", "goal"]);
+  if (opt.resident || opt.goal) {
+    if (pos.length || opt.by || opt.from || opt.to || (opt.resident && opt.goal)) throw new Stop(2, USAGE);
+    return opt.goal ? cmdGoal(opt) : cmdResident(opt);
   }
   if (opt.since !== undefined) throw new Stop(2, USAGE);
   if (pos.length || (opt.by !== "day" && opt.by !== "card")) throw new Stop(2, USAGE);
@@ -108,4 +133,4 @@ export async function cmdUsage(args) {
   console.log(`harbor: ${data.note}`);
 }
 
-export const usage = "usage --by day|card [--from 日付] [--to 日付] [--project 略号] | usage --resident [--since 時刻] [--project 略号]";
+export const usage = "usage --by day|card [--from 日付] [--to 日付] [--project 略号] | usage --resident [--since 時刻] [--project 略号] | usage --goal [--since 時刻] [--project 略号]";

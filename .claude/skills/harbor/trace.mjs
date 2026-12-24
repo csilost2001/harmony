@@ -137,16 +137,11 @@ function splitCard(c, limit) {
 export function payloads({ cards = [], tests = null }, limit = CHUNK_BYTES) {
   const out = pack(cards.flatMap((c) => splitCard(c, limit)), limit).map((group) => ({ cards: group.slice(0, 100) }));
   if (!tests?.cases.length) return out;
-  // ファイルごとにまとめて送る。全部入った組だけ completeFiles に書く (full のとき、無くなった試験を外す合図)
+  // ファイルごとにまとめて送る (同じ名前の試験が 2 つの組に割れて、合格が失敗を上書きしないように)
   const byFile = new Map();
   for (const c of tests.cases) byFile.set(c.file, [...(byFile.get(c.file) || []), c]);
-  const blocks = [...byFile].flatMap(([file, cases]) => {
-    const groups = pack(cases, limit - 2000);
-    return groups.map((g) => ({ file, cases: g, complete: groups.length === 1 }));
-  });
-  for (const group of pack(blocks, limit - 1000)) {
-    out.push({ tests: { sha: tests.sha, branch: tests.branch, source: tests.source, cases: group.flatMap((b) => b.cases), completeFiles: group.filter((b) => b.complete).map((b) => b.file) } });
-  }
+  const blocks = [...byFile.values()].flatMap((cases) => pack(cases, limit - 2000));
+  for (const group of pack(blocks, limit - 1000)) out.push({ tests: { sha: tests.sha, branch: tests.branch, source: tests.source, cases: group.flat() } });
   return out;
 }
 // post(data) は harbor の窓口の応答 { status, data } を返す。200 でなければ投げる
@@ -186,9 +181,32 @@ export async function backfill({ post, ask, root, ref }) {
   return merges.length;
 }
 
-// 流した試験の結果を送る。返す値: 試験の数
+// 台帳にある道のうち、その版の commit に無く、前の歴史にはあったもの (消したか、移したファイル)。
+// 歴史にも無い道 (クラスの名前など) は、消えたと言い切れないので入れない
+export function goneFiles(root, sha, files) {
+  if (!files.length) return [];
+  const now = new Set(git(root, "ls-tree", "-r", "-t", "--name-only", "-z", sha).split("\0"));
+  return files.filter((f) => !now.has(f) && Boolean(gitTry(root, "--literal-pathspecs", "log", "-1", "--format=%H", sha, "--", f)?.trim()));
+}
+
+// 流した試験の結果を台帳に送る。全部の結果 (full) が 1 本も落ちずに届いたあとだけ、消したファイルの試験を外す (HB-1094)。
+// ファイルが残っているのに流れなかった試験は外さない。返す値: 外したファイルの数
+export async function sendCases({ post, root, sha, branch, source, cases, clean = true }) {
+  await sendTrace(post, { tests: { sha, branch, source, cases } });
+  if (source !== "full" || !clean || !cases.length || cases.some((c) => c.status === "fail")) return 0;
+  const tell = async (x) => {
+    const r = await post({ tests: { sha, branch, source, cases: [], ...x } });
+    if (r.status !== 200) throw new Error(`窓口が ${r.status} を返しました`);
+    return JSON.parse(r.data?.result || "{}");
+  };
+  const gone = goneFiles(root, sha, (await tell({ all: true })).idleFiles || []); // 前の版の harbor は idleFiles を返さない
+  for (const group of pack(gone, CHUNK_BYTES - 1000)) await tell({ goneFiles: group });
+  return gone.length;
+}
+
+// 流した試験の結果を、JUnit のフォルダから送る。返す値: 試験の数
 export async function sendTests({ post, dir, sha, branch, source, base }) {
   const cases = readJunit(dir, base);
-  await sendTrace(post, { tests: { sha, branch, source, cases } });
+  await sendCases({ post, root: base, sha, branch, source, cases });
   return cases.length;
 }
