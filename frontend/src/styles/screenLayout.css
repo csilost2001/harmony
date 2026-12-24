@@ -701,8 +701,8 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 .sld-detail-tabs button:disabled { opacity: 0.45; cursor: not-allowed; }
 .sld-detail-tabs button:focus-visible { outline: 2px solid var(--hm-focus); outline-offset: -2px; }
 .sld-tab-count { min-width: 18px; padding: 0 5px; border-radius: 999px; font-size: calc(11px * var(--hm-font-scale)); font-weight: 700; background: var(--hm-surface-3); color: var(--hm-fg-2); }
-.sld-tab-count.sld-issue-error { background: var(--hm-danger); color: var(--hm-on-solid); }
-.sld-tab-count.sld-issue-warning { background: var(--hm-warning); color: var(--hm-on-solid); }
+.sld-tab-count.sld-issue-error { background: var(--hm-surface); color: var(--hm-fg); box-shadow: inset 0 0 0 1.5px var(--hm-danger); }
+.sld-tab-count.sld-issue-warning { background: var(--hm-surface); color: var(--hm-fg); box-shadow: inset 0 0 0 1.5px var(--hm-warning); }
 .sld-detail-panel { display: flex; flex-direction: column; gap: 10px; }
 .sld-other { border: 1px solid var(--hm-border); border-radius: 6px; }
 .sld-other-summary { cursor: pointer; padding: 5px 8px; font-size: calc(12px * var(--hm-font-scale)); color: var(--hm-fg-muted); }
@@ -745,7 +745,7 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 .sld-view-menu { position: relative; }
 .sld-view-menu > summary { list-style: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
 .sld-view-menu > summary::-webkit-details-marker { display: none; }
-.sld-view-menu-count { min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--hm-accent); color: var(--hm-on-solid); font-size: calc(10.5px * var(--hm-font-scale)); text-align: center; }
+.sld-view-menu-count { min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--hm-accent-soft); color: var(--hm-fg); box-shadow: inset 0 0 0 1px var(--hm-accent); font-size: calc(10.5px * var(--hm-font-scale)); text-align: center; }
 .sld-view-menu-panel {
   position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; min-width: 230px; display: flex; flex-direction: column; align-items: stretch; gap: 8px;
   padding: 10px; background: var(--hm-surface); border: 1px solid var(--hm-border-strong); border-radius: 8px; box-shadow: 0 6px 18px color-mix(in srgb, var(--hm-fg) 18%, transparent);
