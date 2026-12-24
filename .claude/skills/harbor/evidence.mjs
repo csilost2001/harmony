@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
-import { parseJunit } from "./trace.mjs";
+import { parseJunit, sendCases } from "./trace.mjs";
 
 export const KINDS = ["test", "coverage", "sbom", "vuln"]; // コマンドが置くファイル。ほかに history (版の commit の並び) を git から作る
 export const CHUNK_BYTES = 60_000; // server の本文の上限 (100KB) より小さく分ける
@@ -119,6 +119,22 @@ export function readOsv(json) {
   return { rows, dropped: 0, tool: "osv-scanner" };
 }
 
+// 名前で外した試験の一覧 (カード HB-1081)。[{ name, file, reason }]。0 本でも [] を書く。無ければ「記録なし」で、0 本とは数えない。
+// 訳 (reason) の無いものは、そのまま送って harbor が数える。名前・道が無いものが 1 つでもあれば、全体を読めないものとする
+export const EXCLUDED_FILE = "excluded-tests.json";
+export function readExcluded(evidenceDir, root) {
+  const item = { kind: "excluded", status: "ok", reason: null, rows: [], dropped: 0, tool: os.type(), toolVersion: null };
+  const file = path.join(evidenceDir, EXCLUDED_FILE);
+  if (!fs.existsSync(file)) return { ...item, status: "missing", reason: "ファイルが無い" };
+  try {
+    const rows = JSON.parse(fs.readFileSync(file, "utf8")).map((x) => ({ name: x.name.trim(), file: str(x.file) && inRepo(x.file, root), reason: str(x.reason)?.trim() || null }));
+    if (rows.some((x) => !x.name || !x.file)) throw new Error("名前か道が無い");
+    return { ...item, rows };
+  } catch {
+    return { ...item, status: "invalid", reason: `読めない: ${EXCLUDED_FILE}` };
+  }
+}
+
 // ---- ファイルを集めて、種類ごとの結果にする
 
 const MATCH = {
@@ -192,6 +208,8 @@ export function readHistory(root, sha) {
 
 // ---- 流す
 
+const SECRET_ENV = ["HARBOR_TOKEN", "HARBOR_RUN_KEY", "HARBOR_COORDINATOR_KEY", "HARBOR_COORDINATOR_KEY_FILE", "NODE_TEST_CONTEXT"]; // 流す命令に渡さない
+
 // 指した commit を一時の作業場所に出してコマンドを流し、読んだ結果を返す。手元の直しかけは混ざらない
 export async function collect({ root, sha, command, log }) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "harbor-evidence-")));
@@ -204,7 +222,7 @@ export async function collect({ root, sha, command, log }) {
     fs.mkdirSync(evidenceDir);
     fs.mkdirSync(traceDir);
     const env = { ...process.env, HARBOR_EVIDENCE_DIR: evidenceDir, HARBOR_TRACE_DIR: traceDir };
-    for (const k of ["HARBOR_TOKEN", "HARBOR_RUN_KEY", "HARBOR_COORDINATOR_KEY", "HARBOR_COORDINATOR_KEY_FILE", "NODE_TEST_CONTEXT"]) delete env[k];
+    for (const k of SECRET_ENV) delete env[k];
     fs.mkdirSync(path.dirname(log), { recursive: true });
     const out = fs.openSync(log, "w");
     const code = await new Promise((ok) => {
@@ -213,11 +231,31 @@ export async function collect({ root, sha, command, log }) {
       p.on("close", (c) => ok(c ?? 128));
     });
     fs.closeSync(out);
-    return { code, items: [...gather({ evidenceDir, traceDir, root: work, code }), readHistory(root, sha)] };
+    return { code, items: [...gather({ evidenceDir, traceDir, root: work, code }), readHistory(root, sha), readExcluded(evidenceDir, work)] };
   } finally {
     if (added) { try { git("worktree", "remove", "--force", work); } catch { /* 下で消し、prune は git に任せる */ } }
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+// 反映の前の稽古 (カード HB-1081): リポジトリの根で、命令 1 つをシェルを通さずに流す。出力は log だけに残し、送るのは終了コードと時間だけ
+export async function rehearse({ root, argv, log }) {
+  const env = { ...process.env };
+  for (const k of SECRET_ENV) delete env[k];
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  const out = fs.openSync(log, "w");
+  const from = Date.now();
+  const code = await new Promise((ok) => {
+    const p = spawn(argv[0], argv.slice(1), { cwd: root, env, stdio: ["ignore", out, out] });
+    p.on("error", () => ok(127));
+    p.on("close", (c) => ok(c ?? 128));
+  });
+  fs.closeSync(out);
+  return { code, ms: Date.now() - from };
+}
+export async function sendRehearsal({ post, sha, command, code, ms }) {
+  const r = await post({ uploadId: randomUUID(), sha, commandHash: null, exitCode: code, item: { kind: "rehearsal", status: code === 0 ? "ok" : "failed", rows: [{ command, ms }], dropped: 0, part: 1, parts: 1 } });
+  if (r.status !== 200) throw new Error(`窓口が ${r.status} を返しました`);
 }
 
 // post(data) は harbor の窓口の応答 { status, data } を返す。200 でなければ投げる
@@ -230,6 +268,16 @@ export async function send({ post, sha, command, code, items }) {
       if (r.status !== 200) throw new Error(`窓口が ${r.status} を返しました`);
     }
   }
+}
+
+// 同じ結果を試験の台帳にも送る (カード HB-1094)。もう 1 回流して trace tests を打たなくてよい。
+// ブランチの名前は、本物のブランチと重ならないものにする (次の取り込みの結果で、この版の合格が上書きされないように)
+export const LEDGER_BRANCH = "evidence collect";
+export async function sendLedger({ post, root, sha, code, items }) {
+  const test = items.find((i) => i.kind === "test");
+  if (test?.status !== "ok") return 0; // 読めない・途中で切れた結果は、一部だけを台帳に入れない
+  await sendCases({ post, root, sha, branch: LEDGER_BRANCH, source: "full", cases: test.rows, clean: code === 0 && !test.dropped });
+  return test.rows.length;
 }
 
 const WORDS = { ok: "取れた", missing: "ファイルが無い", invalid: "読めない", failed: "コマンドが失敗" };

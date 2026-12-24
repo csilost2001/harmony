@@ -88,7 +88,7 @@ export async function takeWaitingKey(token, conv) {
 // 要件の下書きの口 (読む GET・直す PUT も) は、窓口なら窓口の鍵が要る (作業の回は回の鍵のまま・HB-850)
 // 仕様変更の下書きの口も同じ (HB-851)・保守の下書きの口も同じ (HB-853)
 const isDraftRoute = (route) => /^\/api\/agent\/(requirements(\/\d+)?|changes(\/\d+(\/(items(\/\d+)?|impacts\/\d+|lines(\/\d+)?))?)?|waiver-drafts|phase-drafts(\/\d+)?|support-drafts(\/\d+)?|support-requests\/\d+\/(decision|report)-draft)(\?|$)/.test(route);
-const isCoordinatorRoute = (method, route) => isDraftRoute(route) || method === "POST" && /^\/api\/agent\/(inbox(\/reply)?|settings-proposals|human-checks|trace|overrides|run-tools|verify|assumptions\/\d+\/(verdict|answered)|requirements(\/\d+)?|changes(\/\d+\/(items|lines))?|phase-drafts|support-drafts|cards(\/\d+\/(move|edit|answer|note|retry|pr))?|explain|usage-stats|coordinator-rows|flake-result|permits(\/mine|\/\d+\/(withdraw|show|result))?)$/.test(route);
+const isCoordinatorRoute = (method, route) => isDraftRoute(route) || method === "POST" && /^\/api\/agent\/(inbox(\/reply)?|settings-proposals|human-checks(\/\d+\/withdraw)?|trace|overrides|run-tools|verify|assumptions\/\d+\/(verdict|answered)|requirements(\/\d+)?|changes(\/\d+\/(items|lines))?|phase-drafts|support-drafts|cards(\/\d+\/(move|edit|answer|note|retry|pr|goal))?|explain|usage-stats|coordinator-rows|flake-result|entrust\/(list|permits\/\d+\/allow|questions\/\d+\/answer)|permits(\/mine|\/\d+\/(withdraw|show|result)|\/project-add\/(places|\d+\/continue))?)$/.test(route);
 
 // ボードを読む口 (cards・cards --show・--recent・--requests)。作業の回の会話はこれまでどおりで、窓口の会話は自分の鍵を添えると読める (カード 443)
 const isBoardRead = (method, route) => method === "GET" && /^\/api\/agent\/(cards(\/(recent|\d+))?|requests)\?/.test(route);

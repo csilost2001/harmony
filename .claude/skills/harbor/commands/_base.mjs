@@ -2,10 +2,27 @@
 
 export const MAX_SUMMARY = 2000;
 
+// 報告の文の、種類ごとの上限。server の server/src/common/fn/report-summary.ts と同じにする (試験 server/test/c980-report-summary.unit.mjs が確かめる)
+export const SHORT_SUMMARY = 300;
+export const LONG_SUMMARY_KINDS = ["merge_failed", "merged", "blocked"];
+export const summaryMax = (kind) => (LONG_SUMMARY_KINDS.includes(kind) ? MAX_SUMMARY : SHORT_SUMMARY);
+
+// 「報告の文は N 文字まで」で断られたときの N (古い server は、どの種類も 300)。長さで断られたのでなければ null
+export function summaryRefusedAt(status, data) {
+  const m = status === 400 && /([0-9]+) 文字まで/.exec(String(data?.fieldErrors?.summary ?? ""));
+  return m ? Number(m[1]) : null;
+}
+
 export const MAX_SCOPE = 400;
 
-// max までに切る。絵文字などを半分に割らない (割れた文字は harbor の DB が受け付けない)
-export const cutText = (text, max) => text.slice(0, max).replace(/[\ud800-\udbff]$/, "");
+const graphemes = new Intl.Segmenter("ja", { granularity: "grapheme" });
+const CLUSTER_MAX = 64;
+// max までに切る。絵文字・合わせ字の途中では切らず、かかった 1 文字を丸ごと落とす (server の server/src/common/text.ts と同じ)
+export function cutText(text, max) {
+  if (text.length <= max) return text.replace(/[\ud800-\udbff]$/, "");
+  const at = graphemes.segment(text.slice(0, max + CLUSTER_MAX)).containing(max)?.index ?? max;
+  return text.slice(0, max - at < CLUSTER_MAX ? at : max).replace(/[\ud800-\udbff]$/, "");
+}
 
 export class Stop extends Error { constructor(code, message) { super(message); this.code = code; } }
 

@@ -100,3 +100,15 @@ function maskText(text) {
   // 仮の印と、となり合う [伏せた] は 1 つにまとめる (server と同じ)
   return maskSecrets(held).replace(/(?:\[伏せた\]|〈伏せ済み〉)+/g, (run) => (run.includes(HELD) ? MASK : run));
 }
+
+// 当たった行の規則の名前 (値は返さない・カード HB-1031)。PATTERNS と同じ並び。名前は server/src/agent/branch-push-reasons.ts の RULES にも書く
+const RULE_NAMES = ["秘密鍵", "GitHub のトークン", "API の鍵", "Slack のトークン", "AWS の鍵", "tsunagi の鍵", "JWT", "Bearer のトークン", "URL の中のパスワード",
+  "パスワード・トークンの値", "パスワード・トークンの値", "パスワード・トークンの値", "パスワード・トークンの値"];
+export function ruleOf(line) {
+  const at = PATTERNS.findIndex((re) => re.test(line));
+  if (at >= 0) return RULE_NAMES[at];
+  if (line.search(APP_KEY) >= 0) return "harbor の鍵";
+  if (longRandom(line)) return "長い乱数らしい並び";
+  if (NAMED.some((re) => line.search(re) >= 0) || maskNamed(line) !== line) return "鍵らしい名前の値";
+  return "行をまたぐ値";
+}

@@ -9,20 +9,40 @@ const verdictName = (v) => (v === "ok" ? " (よい)" : v === "fix" ? " (直す)"
 const dependsText = (depends) => depends.map((d) => (d.ref ? `${d.ref} (${stateName(d.state)})${d.title ? `「${d.title}」` : ""}` : d.title)).join(", ");
 
 function cardLines(c) {
-  const lines = [`${refOf(c)} [${stateName(c.state)}] ${c.title} (${c.kind}・優先度 ${PRIORITIES[c.priority] || c.priority}・最後に動いた ${jst(c.lastAt)})`];
+  const lines = [`${refOf(c)} [${stateName(c.state)}] ${c.title} (${c.issueNumber ? `課題 #${c.issueNumber}・` : ""}${c.kind}・優先度 ${PRIORITIES[c.priority] || c.priority}・最後に動いた ${jst(c.lastAt)})`];
   if (c.touches?.length) lines.push(`  触る所: ${c.touches.join(", ")}`);
   if (c.depends?.length) lines.push(`  依存: ${dependsText(c.depends)}`);
   if (c.stopReason) lines.push(`  止まった理由: ${c.stopReason}`);
+  if (c.issueHeld) lines.push(`  課題待ち: 課題の番号を付けると対応待ちに動かせます (card edit ${c.number} --issue <番号>)`);
   return lines;
 }
 
+// 窓口の会話にだけ返る、結び付く要件と署名の状態 (カード HB-887)。読めたことだけを出し、そろわなければ「持ち主に聞く」と出す
+const REQUIREMENT_STATES = { proposed: "提案", agreed: "合意", dropped: "対象外" };
+const SIGNOFF_SETTINGS = { on: "入", off: "切", unset: "未設定" };
+const SIGNOFF_STATES = { signed: "署名済み", not_required: "署名は要らない", pending: "署名待ち", rejected: "差し戻し", stale: "古い (署名のあとに成果物が届いて、効かなくなった)", unknown: "分からない (署名の対象がまだ無いか、判定し直す前)" };
+
+function contractLines({ readAt, requirements, signoff }) {
+  const out = [`## 結び付く要件 (${jst(readAt)} に読んだ)`];
+  for (const r of requirements.items) out.push(`- ${r.ref} [${REQUIREMENT_STATES[r.state] || r.state}] 今の版 ${r.revision}・結んだ時の版 ${r.linkedRevision}${r.advanced ? " → 版が進んだ" : ""}`);
+  if (!requirements.items.length) out.push("- 結び付く要件は無い");
+  out.push(`→ ${requirements.agreed ? "全部、結んだ時と同じ版で合意済み" : "合意済みと言えない"}: ${requirements.next}`, "");
+  out.push(`## 署名 (${jst(readAt)} に読んだ)`, `- 署名の設定: ${SIGNOFF_SETTINGS[signoff.setting] || signoff.setting}`, `- カードの署名の印: ${signoff.marked ? "あり" : "なし"}`);
+  for (const s of signoff.commits) out.push(`- commit ${s.commit}: ${SIGNOFF_STATES[s.status] || s.status}${s.recordId ? ` (いちばん新しい記録 ${s.recordId}・${jst(s.recordedAt)})` : ""}`);
+  if (signoff.setting === "on" && !signoff.commits.length) out.push("- 取り込んだ commit の記録は無い");
+  const why = signoff.signed ? "上の commit は全部、署名済み (git log の commit が全部並んでいるかを確かめる。完了にしてよいかは人が決める)" : signoff.setting === "on" ? "署名が済んだと言えない" : "この設定だけでは、署名が要らないとは言えない";
+  out.push(`→ ${why}: ${signoff.next}`);
+  return [...out, ""];
+}
+
 function showText(c) {
-  const out = [`# カード ${refOf(c)}: ${c.title}`, "", `- 状態: ${stateName(c.state)}`, `- 種類: ${c.kind}`, `- 優先度: ${PRIORITIES[c.priority] || c.priority}`, `- 最後に動いた: ${jst(c.lastAt)}`];
+  const out = [`# カード ${refOf(c)}: ${c.title}`, "", `- 状態: ${stateName(c.state)}`, ...(c.issueNumber ? [`- 課題: #${c.issueNumber}`] : []), `- 種類: ${c.kind}`, `- 優先度: ${PRIORITIES[c.priority] || c.priority}`, `- 最後に動いた: ${jst(c.lastAt)}`];
   if (c.touches.length) out.push(`- 触る所: ${c.touches.join(", ")}`);
   if (c.depends.length) out.push(`- 依存: ${dependsText(c.depends)}`);
   if (c.waits.length) out.push(`- 待っている頼み: ${c.waits.join(", ")}`);
   if (c.stopReason) out.push(`- 止まった理由: ${c.stopReason}`);
   out.push("", "## 本文", c.body, "", "## 終わりの条件", c.acceptance, "");
+  if (c.contract) out.push(...contractLines(c.contract));
   const section = (title, items, line) => { if (items.length) out.push(`## ${title}`, ...items.map(line), ""); };
   section("利用者からの補足", c.notes || [], (n) => `- ${jst(n.at)} ${n.text.replace(/\n/g, "\n  ")}`);
   section("仮の決め", c.assumptions, (a) => `- ${a.text}${verdictName(a.verdict)}${a.note ? ` / 補足: ${a.note}` : ""}`);
@@ -81,8 +101,10 @@ export async function cmdCards(args) {
   if (opt.recent) return console.log(recentText(r.data));
   if (opt.requests) return console.log(requestsText(r.data));
   const { cards, total } = r.data;
-  if (!cards.length) return console.log("harbor: 当たるカードはありません");
-  console.log([...cards.flatMap(cardLines), ...(total > cards.length ? [`(ほかに ${total - cards.length} 枚。--limit・--q・--state で絞るか増やしてください)`] : [])].join("\n"));
+  // 設定「カードに課題を必ず付ける」が入のプロジェクトで、課題を待って起票にあるカード (HB-993)
+  const waiting = r.data.issueWaiting ? [`課題を待って起票にあるカード: ${r.data.issueWaiting} 枚 (card edit <番号> --issue <課題の番号> で付けると、対応待ちに動かせます)`] : [];
+  if (!cards.length) return console.log(["harbor: 当たるカードはありません", ...waiting].join("\n"));
+  console.log([...cards.flatMap(cardLines), ...(total > cards.length ? [`(ほかに ${total - cards.length} 枚。--limit・--q・--state で絞るか増やしてください)`] : []), ...waiting].join("\n"));
 }
 
 export const usage = 'cards [--state …] [--q …] [--touches …] / cards --show <番号|HB-番号> / cards --recent / cards --requests';

@@ -1,6 +1,7 @@
 // harbor.mjs のコマンド
 //   node harbor.mjs propose --title T --body B --acceptance A --kind K     作業中に見つけた別の作業を起票する (起票の係の相談では、下書きを作る)
-//       [--role R] [--priority N] [--touches a,b] [--depends 81,D1] [--requirements REQ-3,REQ-5] [--model M] [--effort E] [--extra T] [--reason T] [--project 名]
+//       [--role R] [--priority N] [--touches a,b] [--depends 81,D1] [--requirements REQ-3,REQ-5] [--model M] [--effort E] [--extra T] [--reason T] [--project 名] [--issue-number N]
+//       --issue-number は作るカードの GitHub の課題の番号 (作業の印だけ。無い・閉じた・PR・同じ課題の 2 枚目は断る。設定「カードに課題を必ず付ける」が入で番号が無ければ、カードは起票に置かれ窓口に知らせが行く・HB-993)
 //       [--overlap "触る所 #12 …" (何度でも)] [--source 番号|HB-番号] [--urgent 理由]   (この 3 つは起票の係だけ)
 //   node harbor.mjs propose --update D<n> [項目…]                           下書きを直す (起票の係だけ)
 //   node harbor.mjs propose --dest work|answer|here                        頼みの行き先を記録する (「頼む」を受けた会話だけ)
@@ -9,7 +10,7 @@
 import { Stop, mask, parse, refuse, list, number, cardArg, refOf } from "./_base.mjs";
 import { needToken, needConv, call } from "./_net.mjs";
 
-const PROPOSE_OPTS = ["title", "body", "acceptance", "kind", "role", "priority", "touches", "depends", "model", "effort", "extra", "reason", "source", "urgent", "project", "requirements", "update", "dest"];
+const PROPOSE_OPTS = ["title", "body", "acceptance", "kind", "role", "priority", "touches", "depends", "model", "effort", "extra", "reason", "source", "urgent", "project", "requirements", "update", "dest", "issue-number"];
 
 const DESTS = Object.assign(Object.create(null), { work: "作業にする", answer: "答えるだけ", here: "この会話のまま直す" });
 
@@ -22,6 +23,7 @@ function proposeFields(opt, overlap) {
   if (opt.depends !== undefined) f.depends = list(opt.depends);
   if (opt.requirements !== undefined) f.requirements = list(opt.requirements).join(",");
   if (opt.priority !== undefined) f.priority = number(opt.priority, "--priority");
+  if (opt["issue-number"] !== undefined) f.issue = number(opt["issue-number"], "--issue-number");
   if (opt.source !== undefined) f.source = cardArg(opt.source, "--source").n;
   if (overlap.length) f.overlap = mask(overlap.join("\n"));
   return f;
@@ -45,6 +47,12 @@ function printDrafts(items) {
 }
 
 export async function cmdPropose(args) {
+  // propose の --issue は頼みの元の課題を読む命令。番号を付けて打ったら、作るカードの課題の番号 --issue-number を案内して断る (HB-993)
+  const issueAt = args.findIndex((a) => a === "--issue" || a.startsWith("--issue="));
+  if (issueAt >= 0) {
+    const v = args[issueAt].startsWith("--issue=") ? args[issueAt].slice("--issue=".length) : args[issueAt + 1];
+    if (v !== undefined && /^#?[0-9]+$/.test(v)) throw new Stop(2, `propose の --issue は、頼みの元の課題を読む命令です (番号は付けません)。作るカードに GitHub の課題の番号を付けるときは --issue-number ${v.replace(/^#/, "")} を使ってください (card new・card edit は --issue のままです)`);
+  }
   // --overlap は何度でも並べられる (parse は最後の 1 つだけを持つので、先に抜き出す)
   const overlap = [], rest = [];
   for (let i = 0; i < args.length; i++) {
@@ -85,6 +93,7 @@ export async function cmdPropose(args) {
     const m = /^[Dd]?([0-9]{1,6})$/.exec(opt.update);
     if (!m) throw new Stop(2, "--update は下書きの番号です (例 D3)");
     if (opt.project !== undefined) throw new Stop(2, "--project は --update で変えられません (出し直してください)");
+    if (opt["issue-number"] !== undefined) throw new Stop(2, "--issue-number は下書きに付けられません (カードにしたあと、窓口が card edit --issue で付けます)");
     const fields = proposeFields(opt, overlap);
     if (!Object.keys(fields).length) throw new Stop(2, "直す項目がありません");
     const conv = needConv(), token = needToken();
@@ -100,9 +109,12 @@ export async function cmdPropose(args) {
   const fields = proposeFields(opt, overlap);
   const conv = needConv(), token = needToken();
   const r = await call("POST", "/api/agent/propose", { conversationId: conv, ...fields }, token);
+  if (r.status === 400 && r.data?.code === "400-issue") throw new Stop(4, `起票できません: ${r.data.message}`);
   if (r.status !== 201) throw refuse(r.status, "起票できません", r.data);
   if (r.data?.draft) return console.log(`harbor: 下書き ${r.data.draft} を出しました (カードにするのは人です)`);
   console.log(`harbor: 起票しました${r.data?.number ? ` (カード ${refOf(r.data)})` : ""}`);
+  // 設定「カードに課題を必ず付ける」が入のプロジェクトで、番号の無いカードは起票に置かれる (HB-993)
+  if (r.data?.issueHeld) console.log(`  ${r.data.issueNote ?? "課題の番号が無いので、カードは起票に置かれました。課題の番号を付けると対応待ちに進みます (付けるのは窓口か人。窓口には知らせました)"}`);
 }
 
-export const usage = 'propose --title … --body … --acceptance … --kind … [--touches …] [--depends …] / propose --update D<n> … / propose --list / propose --dest <work|answer|here> / propose --issue';
+export const usage = 'propose --title … --body … --acceptance … --kind … [--touches …] [--depends …] [--issue-number N] / propose --update D<n> … / propose --list / propose --dest <work|answer|here> / propose --issue';
