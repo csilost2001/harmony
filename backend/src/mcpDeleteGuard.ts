@@ -38,8 +38,44 @@ const isRec = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.i
 const exists = (f: string): Promise<boolean> => fs.access(f).then(() => true, () => false);
 const bad = (msg: string): McpError => new McpError(ErrorCode.InvalidParams, msg);
 /** 消す対象が無い (断りではなく、deleted: false で返す。前からの返りと同じ) */
-class DeleteTargetMissing extends Error {}
-const missing = (msg: string): DeleteTargetMissing => new DeleteTargetMissing(msg);
+class DeleteTargetMissing extends Error {
+  constructor(readonly what: string, readonly asked: string, readonly candidates: string[], readonly extra: string[]) { super(what); }
+}
+const missing = (what: string, asked: string, candidates: string[] = [], extra: string[] = []): DeleteTargetMissing => new DeleteTargetMissing(what, asked, candidates, extra);
+
+/** 編集距離 (似た ID を挙げるため。長い文字は比べない) */
+function editDistance(a: string, b: string): number {
+  if (a.length > 80 || b.length > 80) return Math.abs(a.length - b.length) + 99;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  }
+  return d[a.length][b.length];
+}
+/** 打ち間違いらしい、似た ID (近い順に 5 つまで): 大文字小文字・区切りの違い、編集距離が短い、片方がもう片方を含む */
+export function similarIds(asked: string, candidates: Iterable<string>): string[] {
+  const norm = (x: string) => x.toLowerCase().replace(/[-_\s]/g, "");
+  const q = norm(asked);
+  const scored: Array<[string, number]> = [];
+  for (const c of new Set(candidates)) {
+    if (c === asked) continue;
+    const n = norm(c);
+    const dist = n === q ? 0 : editDistance(q, n);
+    const limit = Math.max(2, Math.floor(Math.max(q.length, n.length) / 4));
+    const contains = q.length >= 3 && (n.includes(q) || q.includes(n));
+    if (dist <= limit || contains) scored.push([c, contains && dist > limit ? limit + 1 : dist]);
+  }
+  return scored.sort((x, y) => x[1] - y[1] || x[0].localeCompare(y[0])).slice(0, 5).map(([c]) => c);
+}
+async function idsInDir(dir: string): Promise<string[]> {
+  try { return (await fs.readdir(dir)).filter((f) => f.endsWith(".json") && !f.endsWith(".design.json")).map((f) => f.slice(0, -5)); } catch { return []; }
+}
+async function registryIds(root: string, key: string): Promise<string[]> {
+  const project = await readProject(root).catch(() => null);
+  const list = isRec(project) && isRec(project.entities) && Array.isArray(project.entities[key]) ? project.entities[key] as unknown[] : [];
+  return list.filter(isRec).map((e) => String(e.id));
+}
 
 /** 消す対象 */
 export interface DeleteTarget {
@@ -54,6 +90,8 @@ export interface DeleteTarget {
   files: string[];
   /** ファイルの一部だけを消す (拡張の 1 件・独自部品の 1 件)。ファイル自体は残る */
   partial: boolean;
+  /** 拡張の 1 件を消すとき、その名前 (戻すときの entry) */
+  entry?: string;
   /** 編集中の人を調べる編集セッションの種類と id */
   session?: { resourceType: DraftResourceType; resourceId: string };
   /** 参照元の探し方 */
@@ -95,7 +133,7 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
     assertEntityIdMcp(id, idArg);
     const file = path.join(dir, `${id}.json`);
     const found = (await exists(file)) || (await Promise.all(extraFiles.map((f) => exists(f)))).some(Boolean) || (registryKey !== null && await registryHas(root, registryKey, id));
-    if (!found) throw missing(`${RESOURCE_TYPE_LABELS[resourceType]} ${id} が見つかりません (消すものがありません)`);
+    if (!found) throw missing(`${RESOURCE_TYPE_LABELS[resourceType]} ${id}`, id, [...await idsInDir(dir), ...(registryKey ? await registryIds(root, registryKey) : [])]);
     const name = (registryKey ? await nameInRegistry(root, registryKey, id) : undefined) ?? await nameInFile(file, (d) => (resourceType === "process-flow" && isRec(d.meta) ? d.meta.name : d.name));
     return {
       tool, resourceType, id, label: labelOf(resourceType, id, name), files: [file, ...extraFiles], partial: false,
@@ -128,7 +166,14 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
         let dk: string; let name: string;
         try { dk = assertKind(a.definitionKind, "definitionKind"); name = assertSafeName(a.name, "name"); } catch (e) { throw bad((e as Error).message); }
         const file = path.join(genericDefinitionsDir(dataRoot, dk), `${name}.json`);
-        if (!(await exists(file))) throw missing(`汎用定義 ${dk}/${name} が見つかりません (消すものがありません)`);
+        if (!(await exists(file))) {
+          // 同じ種類の名前と、ほかの種類の同じ名前 (種類の取り違え) を候補にする
+          const same = await idsInDir(genericDefinitionsDir(dataRoot, dk));
+          const kinds = await fs.readdir(path.join(dataRoot, "generic-definitions")).catch(() => [] as string[]);
+          const others: string[] = [];
+          for (const k of kinds) if (k !== dk && (await idsInDir(genericDefinitionsDir(dataRoot, k))).includes(name)) others.push(`${k}/${name}`);
+          throw missing(`汎用定義 ${dk}/${name}`, name, same, others);
+        }
         return {
           tool, resourceType: "generic-definition", id: `${dk}/${name}`, label: `汎用定義 ${dk}/${name}`, files: [file], partial: false,
           session: { resourceType: "generic-definition", resourceId: `${dk}__${name}` }, refs: { by: "graph", key: `genericDefinition:${dk}/${name}` },
@@ -142,7 +187,7 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
       if (typeof type !== "string" || !(type in EXTENSION_FILE_NAMES)) throw bad(`type は ${Object.keys(EXTENSION_FILE_NAMES).join(" / ")} のどれかです`);
       const bundle = await readExtensionsBundle(root);
       const content = bundle[type];
-      if (!isRec(content)) throw missing(`拡張 ${type} が見つかりません (消すものがありません)`);
+      if (!isRec(content)) throw missing(`拡張 ${type}`, type);
       const ns = typeof a.namespace === "string" ? a.namespace : "";
       const fileNs = typeof content.namespace === "string" ? content.namespace : "";
       let entry: string; let present: boolean; const values: string[] = [];
@@ -163,9 +208,13 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
         values.push(entry);
         if (!entry.includes(":") && fileNs) values.push(`${fileNs}:${entry}`);
       }
-      if (!present) throw missing(`拡張 ${type} の ${entry} が見つかりません (消すものがありません)`);
+      if (!present) {
+        const body = content[type];
+        const keys = isRec(body) ? Object.keys(body) : Array.isArray(body) ? body.filter(isRec).map((x) => String(type === "fieldTypes" ? x.kind : x.value)) : [];
+        throw missing(`拡張 ${type} の ${entry}`, entry.includes(":") ? entry.slice(entry.indexOf(":") + 1) : entry, keys);
+      }
       return {
-        tool, resourceType: "extension", id: type, label: `拡張 ${type} の ${entry}`, files: [path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[type])], partial: true,
+        tool, resourceType: "extension", id: type, entry, label: `拡張 ${type} の ${entry}`, files: [path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[type])], partial: true,
         session: { resourceType: "extension", resourceId: type }, refs: { by: "text", values },
       };
     }
@@ -174,7 +223,7 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
       const id = a.componentId;
       const doc = await readLayoutComponents(root);
       const c = doc.components.find((x) => x.id === id);
-      if (!c) throw missing(`独自部品 ${id} が見つかりません (消すものがありません)`);
+      if (!c) throw missing(`独自部品 ${id}`, id, doc.components.map((x) => x.id));
       return {
         tool, resourceType: "layout-component", id, label: labelOf("layout-component", id, typeof c.label === "string" ? c.label : undefined),
         files: [layoutComponentsFile(dataRoot)], partial: true, refs: { by: "layoutComponent", id },
@@ -265,6 +314,28 @@ export async function findDeleteReferences(target: DeleteTarget, root: string): 
   }
 }
 
+/** 画面を消すと一緒に消えるもの (removeScreenFromFiles・画面フローの削除と同じ範囲) */
+async function screenDeletedTogether(root: string, screenId: string): Promise<Rec> {
+  const project = await readProject(root).catch(() => null);
+  const ents = isRec(project) && isRec(project.entities) ? project.entities : {};
+  const transitions = (Array.isArray(ents.screenTransitions) ? ents.screenTransitions : [])
+    .filter((t): t is Rec => isRec(t) && (t.sourceScreenId === screenId || t.targetScreenId === screenId))
+    .map((t) => ({ id: t.id, sourceScreenId: t.sourceScreenId, targetScreenId: t.targetScreenId, ...(t.label ? { label: t.label } : {}) }));
+  const dataRoot = await resolveDataRoot(root);
+  let position = false;
+  try { const p = JSON.parse(await fs.readFile(path.join(dataRoot, "screen-flow-positions.json"), "utf-8")) as unknown; position = isRec(p) && isRec(p.positions) && screenId in p.positions; } catch { /* 無い */ }
+  let items = 0; let layoutNodes = 0;
+  try {
+    const sc = JSON.parse(await fs.readFile(path.join(screensDir(dataRoot), `${screenId}.json`), "utf-8")) as unknown;
+    if (isRec(sc)) {
+      items = Array.isArray(sc.items) ? sc.items.length : 0;
+      const count = (nodes: unknown): number => (Array.isArray(nodes) ? nodes.reduce<number>((n, x) => n + 1 + (isRec(x) ? count(x.children) : 0), 0) : 0);
+      layoutNodes = isRec(sc.layout) ? count(sc.layout.nodes) : 0;
+    }
+  } catch { /* 無い */ }
+  return { transitions, position, items, layoutNodes, registryEntry: true };
+}
+
 /** 編集中の人 (編集セッション) がいるか */
 function editingSessions(target: DeleteTarget, root: string): number {
   if (!target.session) return 0;
@@ -278,9 +349,9 @@ function restoreOf(target: DeleteTarget, kept: RemovedVersion | null): Rec | nul
   if (!kept) return null;
   return {
     tool: "designer__restore_version",
-    args: { resourceType: target.resourceType, id: target.id, versionId: kept.versionId, ...(target.partial && target.resourceType !== "layout-component" ? { overwrite: true } : {}) },
+    args: { resourceType: target.resourceType, id: target.id, versionId: kept.versionId, ...(target.entry ? { entry: target.entry } : {}) },
     note: target.resourceType === "extension"
-      ? "拡張のファイル全体を、消す直前の内容に戻します (消したあとに直した、ほかの拡張の変更も戻ります。いまの内容も版に残ります)"
+      ? "消した 1 件だけを、いまの拡張のファイルへ戻します (消したあとの、ほかの拡張の変更は残ります)。同じ名前の 1 件がもう別の中身であれば、違う所を挙げて断るので、確かめてから overwrite: true を付けます"
       : target.resourceType === "screen"
         ? "画面の項目・部品の木と、一覧の登録・並び・遷移・フロー図の位置を戻します。版の一覧は designer__list_versions"
         : "消す直前の内容に戻します。一覧に載る設計は、一覧の登録と並びも戻します。版の一覧は designer__list_versions",
@@ -299,13 +370,23 @@ export async function guardDelete(name: string, a: Rec, root: string): Promise<D
   let target: DeleteTarget;
   try { target = await resolveDeleteTarget(name, a, root); } catch (e) {
     if (!(e instanceof DeleteTargetMissing)) throw e;
-    return { kind: "return", result: text({ deleted: false, exists: false, ...(a.apply === true ? {} : { dryRun: true }), note: e.message }) };
+    // ID の打ち間違いを「消せた」と取り違えないよう、最初の文で言い切り、似た ID を挙げる
+    const similar = [...e.extra, ...similarIds(e.asked, e.candidates)].slice(0, 5);
+    const message = `何も消していません。その ID の設計がありません (${e.what})。${similar.length ? `似た ID: ${similar.join(", ")}。打ち間違いなら、正しい ID でもう一度呼んでください` : "ID を designer__list_* で確かめてください"}`;
+    // 1 つ目の欄は文だけ (返りの最初の文)。2 つ目の欄が機械の読む JSON
+    return { kind: "return", result: { content: [{ type: "text", text: message }, text({ message, deleted: false, exists: false, ...(a.apply === true ? {} : { dryRun: true }), similarIds: similar }).content[0]] } };
   }
   const references = await findDeleteReferences(target, root);
   const editing = editingSessions(target, root);
+  // 一緒に消えるもの (画面: つながる遷移・フロー図の位置・項目・部品の木) と、消えずに残って参照切れになる参照元を分ける
+  const together = target.resourceType === "screen" ? await screenDeletedTogether(root, target.id) : null;
+  const remainingReferences = together ? references.filter((r) => r.kind !== "screenFlow") : references;
   const summary = {
     target: { label: target.label, resourceType: target.resourceType, id: target.id },
-    references, referenceCount: references.length, editing,
+    references, referenceCount: references.length,
+    remainingReferences,
+    ...(together ? { deletedTogether: together } : {}),
+    editing,
   };
   if (a.apply !== true) {
     const blockers = [
@@ -316,7 +397,9 @@ export async function guardDelete(name: string, a: Rec, root: string): Promise<D
       kind: "return",
       result: text({
         dryRun: true, ...summary, canDelete: blockers.length === 0, blockers,
-        afterDelete: "消すと、消す直前の内容が保存前の版に残り、designer__restore_version で戻せます",
+        afterDelete: together
+          ? "消すと、deletedTogether (つながる遷移・フロー図の位置・項目・部品の木) も一緒に消え、remainingReferences (処理フローなど) は消えずに残って参照切れになります。消す直前の内容は保存前の版に残り、designer__restore_version で、一緒に消えたものも戻せます"
+          : "消すと、remainingReferences は消えずに残って参照切れになります。消す直前の内容は保存前の版に残り、designer__restore_version で戻せます",
         note: "予行です (消していません)。消すには apply: true を付けて、もう一度呼んでください",
       }),
     };
@@ -348,7 +431,13 @@ export async function guardDelete(name: string, a: Rec, root: string): Promise<D
       let body: Rec;
       try { const parsed = JSON.parse(first) as unknown; body = isRec(parsed) ? parsed : { message: first }; } catch { body = { message: first }; }
       if (body.deleted === false) return res; // handler が消さなかった (使用中など)
-      return text({ ...body, deleted: true, target: summary.target, ...(references.length ? { referencesBroken: references } : {}), restore, versionKept: kept });
+      return text({
+        ...body, deleted: true, target: summary.target,
+        // 消えずに残る参照 (参照切れになった場所)。直すか、戻すかを決める
+        ...(remainingReferences.length ? { referencesBroken: remainingReferences } : {}),
+        ...(together ? { deletedTogether: together } : {}),
+        restore, versionKept: kept,
+      });
     },
   };
 }

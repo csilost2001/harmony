@@ -274,7 +274,8 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
       }
       let res: RestoreResult;
       try {
-        res = await restoreEntityVersionToFile(root, rt, id, a.versionId, { requireOverwrite: true, overwrite: a.overwrite === true });
+        if (a.entry !== undefined && (typeof a.entry !== "string" || !a.entry)) throw new McpError(ErrorCode.InvalidParams, "entry は、拡張の 1 件の名前 (工程・応答の型はキー、項目の型は kind、きっかけ・DB 操作は value) で指定してください");
+        res = await restoreEntityVersionToFile(root, rt, id, a.versionId, { requireOverwrite: true, overwrite: a.overwrite === true, ...(typeof a.entry === "string" ? { entry: a.entry } : {}) });
       } catch (e) {
         if (e instanceof RestoreTargetExistsError) throw new McpError(ErrorCode.InvalidRequest, `${e.message}${codeTag("CONFLICT", "designer__restore_version")}`);
         throw e;

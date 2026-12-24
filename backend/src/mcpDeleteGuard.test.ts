@@ -30,7 +30,7 @@ const AI = `delete-guard-ai-${process.pid}`;
 const HUMAN = `delete-guard-human-${process.pid}`;
 
 type R = { isError?: boolean; content: Array<{ type: string; text: string }> };
-type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- 試験で、道具の返りの JSON を形を決めずに読むため
 let client: Client;
 let closeAll: () => Promise<void>;
 
@@ -41,7 +41,8 @@ const textOf = (r: R): string => r.content.map((x) => x.text).join("\n");
 async function ok(name: string, args: Record<string, unknown>): Promise<J> {
   const r = await raw(name, args);
   expect(r.isError, `${name}: ${textOf(r)}`).toBeFalsy();
-  try { return JSON.parse(r.content[0].text) as J; } catch { return { text: r.content[0].text }; }
+  for (const c of r.content) { try { return JSON.parse(c.text) as J; } catch { /* 文の欄 */ } }
+  return { text: r.content[0].text };
 }
 async function refused(name: string, args: Record<string, unknown>): Promise<string> {
   const r = await raw(name, args);
@@ -317,7 +318,9 @@ describe.each(CASES.map((c) => [`${c.resourceType} (${c.tool.replace("designer__
       expect(pick ? pick(kept) : kept).toBeTruthy();
       const forced = await ok(c.tool, { ...args, apply: true, force: true });
       expect(forced.deleted).toBe(true);
-      expect(forced.referencesBroken.length).toBeGreaterThan(0);
+      // 画面の遷移は画面と一緒に消える (参照切れにならない)。ほかは、消えずに残る参照が参照切れになる
+      if (c.resourceType === "screen") expect(forced.deletedTogether.transitions.length).toBeGreaterThan(0);
+      else expect(forced.referencesBroken.length).toBeGreaterThan(0);
     });
   }
 });
@@ -516,5 +519,116 @@ describe("消す道具の無い種類 (規約・技術スタック・画面フ�
     const listed = await ok("designer__list_versions", { resourceType: "screen-flow" });
     await ok("designer__restore_version", { resourceType: "screen-flow", versionId: listed.versions[0].id, overwrite: true });
     expect((await readJson("screen-flow-positions.json")).positions[first].x).toBe(before.positions[first].x);
+  });
+});
+
+describe("無いものを消したとき (ID の打ち間違いを、消せたと取り違えない)", () => {
+  it("返りの最初の文は「何も消していません。その ID の設計がありません」。似た ID を挙げる", async () => {
+    const id = uniq("dg-typo-table");
+    await ok("designer__update_table", { tableId: id, create: true, definition: { id, physicalName: id.replace(/-/g, "_"), name: "打ち間違いの先", columns: [] } });
+    const typo = `${id.slice(0, -1)}${id.endsWith("x") ? "y" : "x"}`; // 最後の 1 文字を違える
+    for (const apply of [false, true]) {
+      const r = await raw("designer__remove_table", { tableId: typo, ...(apply ? { apply: true } : {}) });
+      expect(r.isError).toBeFalsy();
+      expect(r.content[0].text).toMatch(/^何も消していません。その ID の設計がありません/); // 最初の欄は文だけ
+      const j = JSON.parse(r.content[1].text) as J;
+      expect(j).toMatchObject({ deleted: false, exists: false });
+      expect(j.similarIds).toContain(id);
+      expect(j.message).toContain(id);
+    }
+    expect(await fileExists(`tables/${id}.json`)).toBe(true);
+    // 似た ID が無いときは、一覧の道具を案内する
+    const none = await ok("designer__remove_table", { tableId: "zzzz-nothing-like-this-qqqq" });
+    expect(none.message).toMatch(/^何も消していません。その ID の設計がありません/);
+    expect(none.similarIds).toEqual([]);
+    // 汎用定義は、種類の取り違えも挙げる
+    const name = uniq("DgKindMix");
+    await ok("designer__save_design", { kind: "genericDefinition", definitionKind: "component-definition", name, design: { description: "x" } });
+    const mixed = await ok("designer__delete_design", { kind: "genericDefinition", definitionKind: "exception-type", name, apply: true });
+    expect(mixed.deleted).toBe(false);
+    expect(mixed.similarIds).toContain(`component-definition/${name}`);
+  });
+});
+
+describe("拡張は、消した 1 件だけを戻す (消したあとの、ほかの変更を消さない)", () => {
+  it("消したあとに足したほかの拡張は、戻したあとも残る。同じ名前の 1 件が別の中身なら、違う所を挙げて断り、overwrite でその 1 件だけ置き換える", async () => {
+    const k = (p: string) => `${p}${Math.random().toString(36).slice(2, 8).replace(/[^a-z0-9]/g, "")}`;
+    const gone = k("DgGone");
+    const later = k("DgLater");
+    await ok("designer__add_step_extension", { namespace: "dgtest", key: gone, label: "消す工程", schema: { type: "object" } });
+    const done = await ok("designer__remove_extension", { type: "steps", namespace: "dgtest", key: gone, apply: true });
+    expect(done.restore.args).toMatchObject({ resourceType: "extension", id: "steps", entry: gone });
+    expect(done.restore.args.overwrite).toBeUndefined();
+    await ok("designer__add_step_extension", { namespace: "dgtest", key: later, label: "消したあとに足した工程", schema: { type: "object" } });
+    const back = await ok("designer__restore_version", done.restore.args);
+    expect(back).toMatchObject({ restored: true, entry: gone, replaced: false });
+    const file = await readJson("extensions/steps.json");
+    expect(file.steps[gone].label).toBe("消す工程");
+    expect(file.steps[later].label).toBe("消したあとに足した工程"); // ほかの人の変更は残る
+    // 同じ名前の 1 件を、別の中身で作り直したあとに戻すと、違う所を挙げて断る
+    await ok("designer__remove_extension", { type: "steps", namespace: "dgtest", key: gone, apply: true });
+    await ok("designer__add_step_extension", { namespace: "dgtest", key: gone, label: "作り直した工程", schema: { type: "object" } });
+    const msg = await refused("designer__restore_version", done.restore.args);
+    expect(msg).toMatch(/違う所: .*label/);
+    expect(msg).toMatch(/overwrite: true/);
+    expect((await readJson("extensions/steps.json")).steps[gone].label).toBe("作り直した工程");
+    await ok("designer__restore_version", { ...done.restore.args, overwrite: true });
+    const after = await readJson("extensions/steps.json");
+    expect(after.steps[gone].label).toBe("消す工程");
+    expect(after.steps[later].label).toBe("消したあとに足した工程");
+  });
+});
+
+describe("force で消すとき: 一緒に消えるものと、消えずに残る参照を分けて出す", () => {
+  it("画面: 予行で、一緒に消えるもの (遷移・位置・項目・部品の木) と、残るもの (処理フロー) を分ける。force で消すと、残った参照 (参照切れ) を返し、戻すと一緒に消えたものも戻る", async () => {
+    const ids: string[] = [];
+    for (const name of ["force の画面", "遷移の先"]) {
+      const before = new Set((await registry("screens")).map((e) => e.id));
+      await ok("designer__add_screen", { name });
+      ids.push((await registry("screens")).map((e) => e.id as string).find((x) => !before.has(x))!);
+    }
+    const [target, other] = ids;
+    await ok("designer__set_screen_layout", {
+      screenId: target, overwrite: true,
+      layout: { version: 1, nodes: [{ id: "title", type: "heading", props: { text: "x", level: 1 } }] },
+      items: [{ id: "q", label: "検索語", type: "string", direction: "input" }],
+    });
+    await ok("designer__add_edge", { source: target, target: other, label: "次" });
+    const before = new Set((await registry("processFlows")).map((e) => e.id));
+    await ok("designer__add_process_flow", { name: "この画面の処理", flowType: "screen", screenId: target });
+    const pf = (await registry("processFlows")).map((e) => e.id as string).find((x) => !before.has(x))!;
+
+    const preview = await ok("designer__remove_screen", { screenId: target });
+    expect(preview.deletedTogether.transitions.map((t: J) => t.targetScreenId)).toEqual([other]);
+    expect(preview.deletedTogether).toMatchObject({ position: true, items: 1, layoutNodes: 1 });
+    expect(preview.remainingReferences.map((r: J) => `${r.kind}:${r.id}`)).toEqual([`processFlow:${pf}`]);
+    expect(preview.references.some((r: J) => r.kind === "screenFlow")).toBe(true);
+    expect(preview.remainingReferences.some((r: J) => r.kind === "screenFlow")).toBe(false);
+
+    const done = await ok("designer__remove_screen", { screenId: target, apply: true, force: true });
+    expect(done.referencesBroken.map((r: J) => `${r.kind}:${r.id}`)).toEqual([`processFlow:${pf}`]);
+    expect(done.referencesBroken[0].where).toContain("/meta/screenId");
+    expect(done.deletedTogether.transitions).toHaveLength(1);
+    expect(await fileExists(`process-flows/${pf}.json`)).toBe(true); // 処理フローは残る
+
+    const back = await ok("designer__restore_version", done.restore.args);
+    expect(back.transitionsRestored).toHaveLength(1);
+    expect(back.positionRestored).toBe(true);
+    const sc = await readJson(`screens/${target}.json`);
+    expect(sc.items.map((x: J) => x.id)).toEqual(["q"]);
+    expect(sc.layout.nodes.map((x: J) => x.id)).toEqual(["title"]);
+  });
+
+  it("画面でない設計を force で消すと、参照切れになった参照元 (場所つき) を返す", async () => {
+    const id = uniq("dg-force-table");
+    await ok("designer__update_table", { tableId: id, create: true, definition: { id, physicalName: id.replace(/-/g, "_"), name: "親", columns: [{ id: "c1", no: 1, physicalName: "c1", name: "c1", dataType: "INTEGER", primaryKey: true }] } });
+    const child = uniq("dg-force-child");
+    await ok("designer__update_table", { tableId: child, create: true, definition: { id: child, physicalName: child.replace(/-/g, "_"), name: "子", columns: [{ id: "p", no: 1, physicalName: "p", name: "p", dataType: "INTEGER" }], constraints: [{ id: "fk1", kind: "foreignKey", columnIds: ["p"], referencedTableId: id, referencedColumnIds: ["c1"] }] } });
+    const preview = await ok("designer__remove_table", { tableId: id });
+    expect(preview.remainingReferences).toEqual(preview.references);
+    expect(preview.deletedTogether).toBeUndefined();
+    const done = await ok("designer__remove_table", { tableId: id, apply: true, force: true });
+    const broken = done.referencesBroken.find((r: J) => r.id === child);
+    expect(broken.where.some((w: string) => w.includes("referencedTableId"))).toBe(true);
   });
 });

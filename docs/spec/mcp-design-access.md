@@ -103,27 +103,29 @@ category: ops
 | `designer__delete_design` | シーケンス (`kind: sequence`)・DB ビュー (`view`)・ビュー定義 (`viewDefinition`)・汎用定義 (`genericDefinition`) | `sequence` / `view` / `view-definition` / id、汎用定義は `generic-definition` / `種類/名前` | シーケンス・ビュー・ビュー定義は同上。汎用定義は参照のつながり (`analyze_design` の影響分析と同じ) |
 | `designer__delete_report` | 帳票 | `report` / id | 参照のつながり |
 | `designer__delete_business_flow` | 業務フロー | `business-flow` / id | 参照のつながり |
-| `designer__remove_extension` / `designer__delete_response_type_extension` | 拡張の 1 件 (工程・項目の型・きっかけ・DB 操作・応答の型) | `extension` / 拡張の種別 (`steps` など)。ファイル全体を消す直前に戻すので `overwrite: true` | 設計の中で、その拡張の名前 (`名前空間:名前` など) を値に持つ所 |
+| `designer__remove_extension` / `designer__delete_response_type_extension` | 拡張の 1 件 (工程・項目の型・きっかけ・DB 操作・応答の型) | `extension` / 拡張の種別 (`steps` など) + `entry` (消した 1 件の名前)。消した 1 件だけを、いまのファイルへ戻す | 設計の中で、その拡張の名前 (`名前空間:名前` など) を値に持つ所 |
 | `designer__delete_layout_component` | 独自部品 1 件 | `layout-component` / 部品の id (その部品だけを戻す) | 画面・ほかの独自部品の部品の木の `componentRef` |
 
 名前に delete / remove が付くが、設計の中の一部を直す道具 (`remove_step`・`remove_action`・`remove_edge`・`remove_marker`・`remove_catalog_entry`) は、この形の外 (直す前の内容は、その設計のファイルの版に残る)。どの道具がどちらかは `backend/src/mcpDeleteTools.ts` の一覧で、試験 (`mcpDeleteGuard.test.ts`) が道具の一覧と突き合わせる (新しい消す道具を足して分け忘れると落ちる。消す道具の種類には、予行・消す・版・戻すの試しが要る)。
 
 ### 消すときの決まり
 
-- **既定は予行** (消さない)。返りは `dryRun: true`・消す対象 (`target`)・参照元の一覧 (`references`: 種類 `kind` / `kindLabel`・id・名前・場所 `where` (参照元の中の JSON Pointer など)・数)・編集中の人の数 (`editing`)・消せるか (`canDelete`) と止める理由 (`blockers`)
+- **既定は予行** (消さない)。返りは `dryRun: true`・消す対象 (`target`)・参照元の一覧 (`references`: 種類 `kind` / `kindLabel`・id・名前・場所 `where` (参照元の中の JSON Pointer など)・数)・そのうち消えずに残って参照切れになるもの (`remainingReferences`)・編集中の人の数 (`editing`)・消せるか (`canDelete`) と止める理由 (`blockers`)
+- 画面の予行は、一緒に消えるもの (`deletedTogether`: つながる遷移 `transitions`・フロー図の位置 `position`・項目の数 `items`・部品の木の数 `layoutNodes`・一覧の登録) と、消えずに残るもの (`remainingReferences`: その画面の処理フロー (`meta.screenId`)・業務フロー・帳票・ほかの画面など) を分けて出す。遷移は画面と一緒に消えるので、参照切れにはならない (戻すと一緒に戻る)
 - `apply: true` で消す
   - 参照元があれば、`force: true` が無い限り消さない (断りの文に参照元と `force: true` が書いてある。code は `CONFLICT`)
   - ほかの人・AI が編集中 (編集セッションがある) なら、`force` があっても消さない (code は `CONFLICT`)
   - 消す前に、いまの内容を保存前の版に残す。**残せなかったら消さない** (空き容量・`.harmony-backups/` に書けるか)
-- 消したあとの返り: `deleted: true`・`target`・`versionKept` (残した版)・`restore` (戻す道具の名前 `tool` と、そのまま渡せる引数 `args` = `resourceType`・`id`・`versionId`)。`force` で消したときは、参照切れになった参照元 (`referencesBroken`)
-- 消す対象が無いときは、断らずに `deleted: false`・`exists: false`
+- 消したあとの返り: `deleted: true`・`target`・`versionKept` (残した版)・`restore` (戻す道具の名前 `tool` と、そのまま渡せる引数 `args` = `resourceType`・`id`・`versionId`。拡張は `entry` も)。`force` で消したときは、消えずに残って参照切れになった参照元と場所 (`referencesBroken`)。画面は一緒に消えたもの (`deletedTogether`) も
+- 消す対象が無いときは、断らずに、**返りの最初の欄を「何も消していません。その ID の設計がありません (…)。似た ID: …」の文だけにする** (ID の打ち間違いを、消せたと取り違えないため)。2 つ目の欄が JSON (`message`・`deleted: false`・`exists: false`・`similarIds`)。似た ID は、大文字小文字・区切りの違い・数文字の違い・含む ID (汎用定義は、ほかの種類の同じ名前も) を近い順に 5 つまで
 - 画面から消す道 (一覧の削除・画面フローの削除) も、改名・取り込みの巻き戻しで古いファイルを消す道も、ファイルを消す共通の関数 (`unlinkLocked`) を通るので、同じく消す直前の版が残る (画面の道で版を残せないときは、消さずに失敗を知らせる)
 
 ### 戻すときの決まり (`designer__list_versions` / `designer__restore_version`)
 
 - 版を引ける種類: `table` / `process-flow` / `view` / `view-definition` / `sequence` / `business-flow` / `report` / `page-layout` / `screen` / `generic-definition` (id は `種類/名前`) / `convention` (規約。id は省ける) / `tech-stack` (技術スタック。`harmony.json` の `techStack` だけを戻す。id は省ける) / `layout-component` (独自部品 1 件) / `screen-flow` (画面フローの位置。id は省ける) / `extension` (id は拡張の種別)
 - `list_versions` の返りの `exists` は、その設計がいまあるか。消す直前に残した版には `deleted: true` が付く
-- **戻し先がいまもあるときは、`overwrite: true` が要る** (無いと書かずに断る。code は `CONFLICT`)。いまの内容と版を確かめてから付ける。置き換えた内容も版に残る (`replaced: true`)
+- **戻し先がいまもあるときは、`overwrite: true` が要る** (無いと、版といまの内容の違う所 (いちばん外の欄) を挙げて、書かずに断る。code は `CONFLICT`)。いまの内容と版を確かめてから付ける。置き換えた内容も版に残る (`replaced: true`)
+- **拡張は、既定で、消した 1 件だけを、いまのファイルへ戻す** (`entry`。ファイル全体を戻すと、消したあとのほかの人の変更が消えるため)。いまのファイルにその 1 件が無ければ足す。同じ中身なら書かない (`unchanged: true`)。同じ名前の 1 件が別の中身であれば、違う所を挙げて断る (`overwrite: true` で、その 1 件だけを置き換える)。`entry` を省くとファイル全体を版に戻す (`overwrite: true` が要る)
 - 消した設計を戻すと、消す直前の内容 (uuid も) に戻り、一覧 (`harmony.json` の `entities`) の登録を元の並びの位置へ戻す (`registry: "restored"`。一覧に同じ id がもうあれば `already`)。画面は、遷移 (`transitionsRestored`) とフロー図の位置 (`positionRestored`) も戻す。つながる先の画面がいまは無い遷移・同じ id の遷移がもうあるときは戻さず、理由を返す (`transitionsSkipped`)
 - ほかの人・AI が編集中の設計には書き戻さない。戻したあとは `designer__check_design` で参照の食い違いを確かめる
 
@@ -132,7 +134,7 @@ category: ops
 - 消す道具は、`apply: true` を付けないと消さなくなった (予行の返りが来る)。以前と同じに消すには `apply: true` を付ける
 - 参照されている設計を消すには、参照元を直すか、`force: true` を付ける (`delete_layout_component` は以前から `force` があった。予行が既定になったのは同じ)
 - `remove_screen`・`remove_table`・`delete_process_flow`・`remove_page_layout`・`remove_extension`・`delete_response_type_extension` の消したあとの返りは、文から JSON (`deleted`・`restore` など) になった。以前の文は `message` に入る
-- 無いものを消すと、`remove_screen` は以前は断っていたが、いまは `deleted: false`・`exists: false` を返す (ほかの消す道具と同じ)
+- 無いものを消すと、断らずに、最初の欄に「何も消していません。その ID の設計がありません」の文、2 つ目の欄に JSON (`deleted: false`・`exists: false`・`similarIds`) を返す。以前は `delete_design` などが 1 つ目の欄に JSON を返していた (JSON は 2 つ目の欄を読む)。`remove_screen` は以前は断っていた
 - `restore_version` は、戻し先がいまもあるとき `overwrite: true` が要る (以前は黙って置き換えた)。`list_versions`・`restore_version` の `id` は、1 つしかない種類では省ける
 - `add_step_extension` は、工程のキーを名前だけ (`StepName`) で書く (以前は `名前空間:名前` をキーにして、名前空間を渡すと必ずスキーマ違反で書けなかった)。処理フローからの参照は `名前空間:名前` のまま
 

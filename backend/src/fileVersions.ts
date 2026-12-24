@@ -232,14 +232,63 @@ export interface RestoreResult {
   transitionsSkipped?: Array<{ id: string; reason: string }>;
   /** フロー図の位置を戻したか */
   positionRestored?: boolean;
+  /** 拡張の 1 件だけを戻したとき、その名前 */
+  entry?: string;
+  /** 戻す 1 件が、いまも同じ中身だった (書いていない) */
+  unchanged?: boolean;
 }
 
-/** 書き戻す先がもうあるのに、上書きの許しが無い (#1798) */
+/** 書き戻す先がもうあるのに、上書きの許しが無い (#1798)。版といまの内容の違う所 (いちばん外の欄) を添える */
 export class RestoreTargetExistsError extends Error {
-  constructor(label: string) {
-    super(`${label} は、いまもあります。書き戻すと、いまの内容を置き換えます (いまの内容も版に残ります)。designer__get_* などでいまの内容と版 (designer__list_versions) を確かめてから、置き換えてよいときだけ overwrite: true を付けて、もう一度呼んでください`);
+  constructor(label: string, readonly changed: string[] = []) {
+    super(`${label} は、いまもあります。書き戻すと、いまの内容を置き換えます (いまの内容も版に残ります)。${changed.length ? `版といまの内容の違う所: ${changed.slice(0, 20).join(", ")}${changed.length > 20 ? " ほか" : ""}。` : ""}designer__get_* などでいまの内容と版 (designer__list_versions) を確かめてから、置き換えてよいときだけ overwrite: true を付けて、もう一度呼んでください`);
     this.name = "RestoreTargetExistsError";
   }
+}
+
+/** いちばん外の欄で、2 つの値の違う所 (更新日時・uuid は数えない) */
+function changedKeys(a: unknown, b: unknown): string[] {
+  if (!isRec(a) || !isRec(b)) return JSON.stringify(a) === JSON.stringify(b) ? [] : ["(全体)"];
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].filter((k) => k !== "updatedAt" && k !== "uuid" && JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort();
+}
+
+/** 拡張の 1 件 (工程・応答の型はキー、項目の型は kind、きっかけ・DB 操作は value) */
+function extensionEntryOf(type: ExtensionFileKind, doc: unknown, entry: string): unknown {
+  if (!isRec(doc)) return undefined;
+  const body = doc[type];
+  if (type === "steps" || type === "responseTypes") return isRec(body) && Object.hasOwn(body, entry) ? body[entry] : undefined;
+  const field = type === "fieldTypes" ? "kind" : "value";
+  return Array.isArray(body) ? body.find((x) => isRec(x) && x[field] === entry) : undefined;
+}
+
+/**
+ * 拡張の、消した 1 件だけを、いまのファイルへ戻す (#1798。ファイル全体を戻すと、消したあとのほかの人の変更が消えるため)。
+ * いまのファイルにその 1 件が無ければ足す。同じ中身なら何もしない。違う中身があれば、違う所を挙げて断る (overwrite で、その 1 件だけ置き換える)
+ */
+async function restoreExtensionEntry(root: string, typeId: string, versionId: string, entry: string, overwrite: boolean): Promise<RestoreResult> {
+  const type = extensionTypeOf(typeId);
+  const target = await versionTarget(root, "extension", typeId);
+  const whole = await readVersionJson(root, target.relPath, versionId);
+  const fromVersion = extensionEntryOf(type, whole, entry);
+  if (fromVersion === undefined) throw new Error(`版 ${versionId} には、拡張 ${type} の ${entry} がありません`);
+  const current = await readCurrentVersioned(root, "extension", typeId);
+  const base: Rec = isRec(current) ? structuredClone(current) : { ...(isRec(whole) && typeof whole.namespace === "string" ? { namespace: whole.namespace } : {}) };
+  const now = extensionEntryOf(type, base, entry);
+  const result: RestoreResult = { restoredFrom: versionIdToIso(versionId), replaced: now !== undefined, entry };
+  if (now !== undefined && JSON.stringify(now) === JSON.stringify(fromVersion)) return { ...result, replaced: false, unchanged: true };
+  if (now !== undefined && !overwrite) throw new RestoreTargetExistsError(`拡張 ${type} の ${entry}`, changedKeys(fromVersion, now));
+  if (type === "steps" || type === "responseTypes") {
+    base[type] = { ...(isRec(base[type]) ? base[type] as Rec : {}), [entry]: structuredClone(fromVersion) };
+  } else {
+    const field = type === "fieldTypes" ? "kind" : "value";
+    const list = Array.isArray(base[type]) ? [...(base[type] as unknown[])] : [];
+    const at = list.findIndex((x) => isRec(x) && x[field] === entry);
+    if (at >= 0) list[at] = structuredClone(fromVersion); else list.push(structuredClone(fromVersion));
+    base[type] = list;
+  }
+  await writeExtensionsFile(type, base, root);
+  return result;
 }
 
 /**
@@ -250,13 +299,17 @@ export class RestoreTargetExistsError extends Error {
  */
 export async function restoreEntityVersionToFile(
   root: string, resourceType: string, resourceId: string, versionId: string,
-  opts: { requireOverwrite?: boolean; overwrite?: boolean } = {},
+  opts: { requireOverwrite?: boolean; overwrite?: boolean; entry?: string } = {},
 ): Promise<RestoreResult> {
+  if (opts.entry !== undefined) {
+    if (resourceType !== "extension") throw new Error("entry (1 件だけ戻す) は、拡張 (extension) のときだけ使えます");
+    return restoreExtensionEntry(root, resourceId, versionId, opts.entry, opts.overwrite === true);
+  }
   const data = await readEntityVersion(root, resourceType, resourceId, versionId) as Rec;
   const current = await readCurrentVersioned(root, resourceType, resourceId);
   const exists = current !== undefined;
   if (exists && opts.requireOverwrite && !opts.overwrite) {
-    throw new RestoreTargetExistsError(`${RESOURCE_TYPE_LABELS[resourceType] ?? resourceType}${SINGLETONS.includes(resourceType as never) ? "" : ` ${resourceId}`}`);
+    throw new RestoreTargetExistsError(`${RESOURCE_TYPE_LABELS[resourceType] ?? resourceType}${SINGLETONS.includes(resourceType as never) ? "" : ` ${resourceId}`}`, changedKeys(data, current));
   }
   const next = structuredClone(data);
   if (exists) {
