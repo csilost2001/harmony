@@ -145,7 +145,7 @@ export async function upsertLayoutComponent(component: LayoutComponentRecord, ro
       // 大文字と小文字だけが違う id は、Windows・Mac で同じファイルになり、ほかの部品を上書きする。断る
       const clash = store.components.find((c) => c.id !== component.id && c.id.toLowerCase() === component.id.toLowerCase());
       if (clash) throw new Error(`独自部品の id「${component.id}」は、いまある「${clash.id}」と大文字と小文字だけが違います。Windows・Mac では同じファイルになるので保存していません。別の id にしてください`);
-      // 置き換えは並び (order) を保つ。新しい部品は最後に足す
+      // 置き換えは並び (order) を保つ: 鍵の中で、いまのファイルの order を読み直して残す (版に order は入らないので、ほかの人が並べ替えた直後でも古い order で上書きしない)。新しい部品は最後に足す
       const prev = await readJSON<unknown>(file);
       const order = isRecord(prev) && typeof prev.order === "number" && Number.isFinite(prev.order) ? prev.order : nextLayoutComponentOrder(Object.values(store.orderOf));
       await writeJSON(file, makeLayoutComponentFile(component, order, layoutComponentFileSchemaRef(dataRoot, component.id, isRecord(prev) ? prev.$schema : undefined)));

@@ -85,6 +85,7 @@ describe("前の形 (同梱のサンプル) → 新しい形", () => {
     if (list.versions[ID] !== versionBefore) {
       const stale = await call("designer__save_layout_component", { component: { id: ID, label: "x", params: [], nodes: [] }, baseVersion: versionBefore });
       expect(stale.isError).toBe(true);
+      expect(text(stale)).toContain("読み直してください");
     }
   });
 
@@ -100,10 +101,31 @@ describe("前の形 (同梱のサンプル) → 新しい形", () => {
     const stale = await call("designer__save_layout_component", { component: { ...comp, label: "x" }, baseVersion: "0".repeat(64) });
     expect(stale.isError).toBe(true);
     expect(text(stale)).toContain("ほかの変更があります");
+    expect(text(stale)).toContain("読み直してください");
     const saved = await ok("designer__save_layout_component", { component: { ...comp, label: "検索 (直した)" }, baseVersion: list.versions[ID] });
     expect(saved.saved).toBe(true);
     expect((await readJson(`layout-components/${ID}.json`)).component.label).toBe("検索 (直した)");
     expect(await has("layout-components.json")).toBe(false);
+  });
+
+  it("並べ替え (order の書き換え) の直後に、その前に読んだ版で中身を直しても、新しい order が残る (古い order で上書きしない)", async () => {
+    await ok("designer__save_layout_component", { component: { id: "z-first", label: "先頭へ", params: [], nodes: [] }, create: true });
+    const list = await ok("designer__list_layout_components");
+    expect(list.components.map((c: { id: string }) => c.id)).toEqual([ID, "z-first"]);
+    const comp = list.components.find((c: { id: string }) => c.id === "z-first");
+    delete comp.usages;
+    // ほかの人 (git の取り込み・手) が、z-first を先頭に並べ替えた
+    const file = `layout-components/z-first.json`;
+    const doc = await readJson(file);
+    await fs.writeFile(path.join(DATA, file), JSON.stringify({ ...doc, order: -10 }, null, 2));
+    // 並べ替えの前に読んだ版で、中身を直す (版に order は入らないので通る)
+    const saved = await ok("designer__save_layout_component", { component: { ...comp, label: "先頭へ (直した)" }, baseVersion: list.versions["z-first"] });
+    expect(saved.saved).toBe(true);
+    const after = await readJson(file);
+    expect(after.order).toBe(-10);
+    expect(after.component.label).toBe("先頭へ (直した)");
+    expect((await ok("designer__list_layout_components")).components.map((c: { id: string }) => c.id)).toEqual(["z-first", ID]);
+    await ok("designer__delete_layout_component", { componentId: "z-first", apply: true });
   });
 
   it("一部だけ直す道具 (patch_design) も、新しい形の部品を直せる", async () => {
