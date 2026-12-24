@@ -77,6 +77,13 @@ async function registryIds(root: string, key: string): Promise<string[]> {
   return list.filter(isRec).map((e) => String(e.id));
 }
 
+/**
+ * 参照元を確かめきれる汎用定義の種類 (#1798)。参照の形が決まっているもの: パス `generic-definitions/<種類>/<名前>` で指す種類と、
+ * SQL の中の呼び出しで決める db-function (shared の未使用の検出 unused.ts の PATH_REFERENCED_GENERIC と同じ考え)。
+ * ほかの種類 (message・domain-type など) は名前で参照されることがあり、予行に referencesNote を出す
+ */
+const GENERIC_TRACEABLE = new Set(["component-definition", "exception-type", "global", "db-function"]);
+
 /** 消す対象 */
 export interface DeleteTarget {
   tool: DeleteToolName;
@@ -90,6 +97,8 @@ export interface DeleteTarget {
   files: string[];
   /** ファイルの一部だけを消す (拡張の 1 件・独自部品の 1 件)。ファイル自体は残る */
   partial: boolean;
+  /** 参照元を確かめきれない種類のとき、その説明 (予行・消したあとの返りに出す) */
+  referencesNote?: string;
   /** 拡張の 1 件を消すとき、その名前 (戻すときの entry) */
   entry?: string;
   /** 編集中の人を調べる編集セッションの種類と id */
@@ -177,6 +186,7 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
         return {
           tool, resourceType: "generic-definition", id: `${dk}/${name}`, label: `汎用定義 ${dk}/${name}`, files: [file], partial: false,
           session: { resourceType: "generic-definition", resourceId: `${dk}__${name}` }, refs: { by: "graph", key: `genericDefinition:${dk}/${name}` },
+          ...(GENERIC_TRACEABLE.has(dk) ? {} : { referencesNote: `汎用定義の種類 ${dk} は、名前で参照されることがあり (パス generic-definitions/${dk}/${name} の形でない参照)、参照元を確かめきれません。消す前に designer__search_design で「${name}」を探してください` }),
         };
       }
       throw bad("kind は sequence / view / viewDefinition / genericDefinition のどれかです");
@@ -387,6 +397,7 @@ export async function guardDelete(name: string, a: Rec, root: string): Promise<D
   const summary = {
     target: { label: target.label, resourceType: target.resourceType, id: target.id },
     references, referenceCount: references.length,
+    ...(target.referencesNote ? { referencesNote: target.referencesNote } : {}),
     remainingReferences,
     ...(together ? { deletedTogether: together } : {}),
     editing,

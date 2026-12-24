@@ -29,7 +29,8 @@ export function convRefs(text: string, category: "msg" | "regex" | "limit" | "pe
 /** 文字列の中の `generic-definitions/<kind>/<name>` を、`<kind>/<name>` で集める */
 export function genericDefinitionRefs(text: string): Set<string> {
   const out = new Set<string>();
-  for (const m of text.matchAll(/generic-definitions\/([a-z][a-z0-9-]*)\/([A-Za-z][A-Za-z0-9_]*)/g)) out.add(`${m[1]}/${m[2]}`);
+  // 名前の文字は、保存の検査 (assertSafeName: [A-Za-z0-9_-]{1,64}) と同じ。ハイフンを含む名前 (例: message/stock-shortage) も拾う (#1798)
+  for (const m of text.matchAll(/generic-definitions\/([a-z][a-z0-9-]*)\/([A-Za-z0-9_-]{1,64})(?![A-Za-z0-9_-])/g)) out.add(`${m[1]}/${m[2]}`);
   return out;
 }
 

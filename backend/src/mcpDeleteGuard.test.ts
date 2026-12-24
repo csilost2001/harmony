@@ -21,7 +21,7 @@ import { DELETE_TOOLS, PART_REMOVAL_TOOLS } from "./mcpDeleteTools.js";
 import { VERSIONED_RESOURCE_TYPES, listEntityVersions } from "./fileVersions.js";
 import { connect as wsConnect, disconnect as wsDisconnect, setActivePath } from "./workspaceState.js";
 import { wsBridge } from "./wsBridge.js";
-import { deleteTable, readProject, writeTable, writeProject } from "./projectStorage.js";
+import { deleteLayoutComponent, deleteTable, readExtensionsBundle, readProject, writeExtensionsFile, writeTable, writeProject } from "./projectStorage.js";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const WS = path.join(os.tmpdir(), `delete-guard-ws-${process.pid}-${Date.now()}`);
@@ -61,8 +61,21 @@ interface Case {
   tool: keyof typeof DELETE_TOOLS;
   /** 作って、消す道具の引数・戻す id・原本のファイル (データフォルダからの相対)・ファイルの一部なら、その部分の取り出し */
   create: () => Promise<{ args: Record<string, unknown>; id: string; file: string; pick?: (d: J) => unknown }>;
-  /** その設計を参照する設計を作る (参照元の確かめ)。作れない種類は省く */
+  /** その設計を参照する設計を作る (参照元の確かめ)。参照されうる種類には必須 */
   addReferrer?: (args: Record<string, unknown>, id: string) => Promise<void>;
+  /** 参照されない種類だけ: addReferrer を省く理由 (どちらも無いと、下の付け忘れの試験で落ちる) */
+  noReferrer?: string;
+}
+
+/** 工程 1 つを持つ処理フローを作る (参照元の試し。工程の欄で設計を指す) */
+async function processFlowWithStep(step: J): Promise<string> {
+  const before = new Set((await registry("processFlows")).map((e) => e.id));
+  await ok("designer__add_process_flow", { name: "参照する処理", flowType: "common" });
+  const pf = (await registry("processFlows")).map((e) => e.id as string).find((x) => !before.has(x))!;
+  const doc = await readJson(`process-flows/${pf}.json`);
+  doc.actions = [{ id: "act-1", name: "a", trigger: "other", steps: [{ id: "step-01", description: "参照する工程", ...step }] }];
+  await fs.writeFile(path.join(DATA, "process-flows", `${pf}.json`), JSON.stringify(doc, null, 2));
+  return pf;
 }
 
 const uniq = (p: string): string => `${p}-${Math.random().toString(36).slice(2, 8)}`;
@@ -99,6 +112,7 @@ const CASES: Case[] = [
       await ok("designer__save_report", { reportId: id, create: true, report: { name: "消す試しの帳票", description: "作ってすぐ消す", sections: [] } });
       return { args: { reportId: id }, id, file: `reports/${id}.json` };
     },
+    noReferrer: "帳票を指す欄が設計の形 (schemas/v3) に無い。つながり図 (shared の graph.ts) でも、帳票は指す側だけで、指される辺が無い",
   },
   {
     resourceType: "business-flow", tool: "designer__delete_business_flow",
@@ -107,6 +121,7 @@ const CASES: Case[] = [
       await ok("designer__save_business_flow", { flowId: id, create: true, flow: { name: "消す試しの業務", lanes: [{ id: "l1", name: "人" }], steps: [{ id: "s1", lane: "l1", kind: "start", name: "開始" }] } });
       return { args: { flowId: id }, id, file: `business-flows/${id}.json` };
     },
+    noReferrer: "業務フローを指す欄が設計の形 (schemas/v3) に無い。つながり図 (shared の graph.ts) でも、業務フローは指す側だけで、指される辺が無い",
   },
   {
     resourceType: "page-layout", tool: "designer__remove_page_layout",
@@ -132,6 +147,7 @@ const CASES: Case[] = [
       await ok("designer__save_design", { kind: "sequence", id, create: true, design: { name: "消す試しの連番", physicalName: id.replace(/-/g, "_") } });
       return { args: { kind: "sequence", id }, id, file: `sequences/${id}.json` };
     },
+    addReferrer: async (_a, id) => { await processFlowWithStep({ kind: "dbAccess", tableId: "product-master", operation: "insert", sequenceId: id }); },
   },
   {
     resourceType: "view", tool: "designer__delete_design",
@@ -140,6 +156,7 @@ const CASES: Case[] = [
       await ok("designer__save_design", { kind: "view", id, create: true, design: { name: "消す試しのビュー", physicalName: id.replace(/-/g, "_") } });
       return { args: { kind: "view", id }, id, file: `views/${id}.json` };
     },
+    addReferrer: async (_a, id) => { await processFlowWithStep({ kind: "dbAccess", operation: "select", viewId: id }); },
   },
   {
     resourceType: "view-definition", tool: "designer__delete_design",
@@ -148,14 +165,16 @@ const CASES: Case[] = [
       await ok("designer__save_design", { kind: "viewDefinition", id, create: true, design: { name: "消す試しの一覧定義", kind: "list", columns: [] } });
       return { args: { kind: "viewDefinition", id }, id, file: `view-definitions/${id}.json` };
     },
+    addReferrer: async (_a, id) => { await processFlowWithStep({ kind: "other", viewDefinitionId: id }); },
   },
   {
     resourceType: "generic-definition", tool: "designer__delete_design",
     create: async () => {
-      const name = uniq("DgValidator");
+      const name = uniq("dg-validator"); // ハイフンを含む名前 (保存の検査が許す形。参照の拾い方もそろえた)
       await ok("designer__save_design", { kind: "genericDefinition", definitionKind: "component-definition", name, design: { description: "消す試しの部品定義" } });
       return { args: { kind: "genericDefinition", definitionKind: "component-definition", name }, id: `component-definition/${name}`, file: `generic-definitions/component-definition/${name}.json` };
     },
+    addReferrer: async (a) => { await processFlowWithStep({ kind: "other", componentRef: `generic-definitions/component-definition/${a.name}` }); },
   },
   {
     resourceType: "extension", tool: "designer__remove_extension",
@@ -181,6 +200,7 @@ const CASES: Case[] = [
       await ok("designer__add_response_type_extension", { key, schema: { type: "object" } });
       return { args: { key }, id: "responseTypes", file: "extensions/response-types.json", pick: (d) => d.responseTypes?.[key] };
     },
+    addReferrer: async (a) => { await processFlowWithStep({ kind: "other", response: { bodySchema: { typeRef: a.key } } }); },
   },
   {
     resourceType: "layout-component", tool: "designer__delete_layout_component",
@@ -263,6 +283,16 @@ describe("道具の一覧と、試しの付け忘れ", () => {
     }
     // 消す道具の無い種類 (規約・技術スタック・画面フローの位置) は、下の「消す道具の無い種類」で試す
     for (const rt of VERSIONED_RESOURCE_TYPES) expect(tested.has(rt) || ["convention", "tech-stack", "screen-flow"].includes(rt), `版の試しの無い種類: ${rt}`).toBe(true);
+  });
+
+  it("参照されうる種類の試しには、参照元を作る試し (addReferrer) がある。省くときは理由 (noReferrer) を書く", () => {
+    for (const c of CASES) {
+      const label = `${c.resourceType} (${c.tool})`;
+      expect(!!c.addReferrer || !!c.noReferrer, `参照元の試しも、省く理由も無い: ${label}`).toBe(true);
+      expect(!(c.addReferrer && c.noReferrer), `参照元の試しと省く理由の両方がある: ${label}`).toBe(true);
+    }
+    // 参照されない種類は、業務フロー・帳票だけ (ほかを省くと落ちる)
+    expect(CASES.filter((c) => c.noReferrer).map((c) => c.resourceType).sort()).toEqual(["business-flow", "report"]);
   });
 });
 
@@ -445,6 +475,62 @@ describe("戻す先がいまもあるとき・編集中のとき・版を残せ�
       await fs.rm(backups, { force: true });
       await fs.rename(moved, backups).catch(() => undefined);
     }
+  });
+});
+
+describe("ファイルの一部を書き直して消す道 (独自部品・拡張) も、版を残せなかったら消さない", () => {
+  /** 版の置き場 (.harmony-backups) を作れなくして run を呼ぶ */
+  async function withoutBackups(run: () => Promise<void>): Promise<void> {
+    const backups = path.join(WS, ".harmony-backups");
+    const moved = `${backups}.moved`;
+    await fs.rename(backups, moved).catch(() => undefined);
+    await fs.writeFile(backups, "フォルダでなくファイル");
+    try { await run(); } finally {
+      await fs.rm(backups, { force: true });
+      await fs.rename(moved, backups).catch(() => undefined);
+    }
+  }
+
+  it("独自部品: MCP の delete_layout_component も、画面の道 (RPC deleteLayoutComponent が呼ぶ関数) も、消さずに失敗する", async () => {
+    const id = uniq("dg-part-nb");
+    await ok("designer__save_layout_component", { create: true, component: { id, label: "残せない部品", params: [], nodes: [] } });
+    await withoutBackups(async () => {
+      const msg = await refused("designer__delete_layout_component", { componentId: id, apply: true });
+      expect(msg).toMatch(/保存前の版に残せなかったため、消していません/);
+      await expect(deleteLayoutComponent(id, WS, true)).rejects.toThrow(/消していません/);
+    });
+    expect((await readJson("layout-components.json")).components.some((c: J) => c.id === id)).toBe(true);
+    // 版を残せるときは、画面の道で消しても、消す直前の版 (deleted) から、その部品だけを戻せる
+    expect((await deleteLayoutComponent(id, WS, true)).deleted).toBe(true);
+    const listed = await ok("designer__list_versions", { resourceType: "layout-component", id });
+    expect(listed.exists).toBe(false);
+    expect(listed.versions[0].deleted).toBe(true);
+    await ok("designer__restore_version", { resourceType: "layout-component", id, versionId: listed.versions[0].id });
+    expect((await readJson("layout-components.json")).components.find((c: J) => c.id === id)?.label).toBe("残せない部品");
+  });
+
+  it("拡張: MCP の remove_extension も、画面の道 (RPC saveExtensionPackage が呼ぶ書き込みで 1 件を外す) も、消さずに失敗する。足すだけの書き込みは通る", async () => {
+    const key = `DgNoBackup${Math.random().toString(36).slice(2, 8).replace(/[^a-z0-9]/g, "")}`;
+    await ok("designer__add_step_extension", { namespace: "dgtest", key, label: "残せない工程", schema: { type: "object" } });
+    const current = (await readExtensionsBundle(WS)).steps as J;
+    const without = { ...current, steps: Object.fromEntries(Object.entries(current.steps as J).filter(([k]) => k !== key)) };
+    await withoutBackups(async () => {
+      const msg = await refused("designer__remove_extension", { type: "steps", namespace: "dgtest", key, apply: true });
+      expect(msg).toMatch(/保存前の版に残せなかったため、消していません/);
+      await expect(writeExtensionsFile("steps", without, WS)).rejects.toThrow(/消していません/);
+      // 1 件も外さない書き込み (足す・直す) は、消すのではないので止めない
+      await writeExtensionsFile("steps", { ...current, steps: { ...(current.steps as J), [`${key}Two`]: { label: "足す", icon: "", description: "", schema: { type: "object" } } } }, WS);
+    });
+    expect((await readJson("extensions/steps.json")).steps[key]).toBeTruthy();
+    // 版を残せるときは、画面の道で外しても、消す直前の版から、その 1 件だけを戻せる
+    const fresh = (await readExtensionsBundle(WS)).steps as J;
+    await writeExtensionsFile("steps", { ...fresh, steps: Object.fromEntries(Object.entries(fresh.steps as J).filter(([k]) => k !== key)) }, WS);
+    const listed = await ok("designer__list_versions", { resourceType: "extension", id: "steps" });
+    expect(listed.versions[0].deleted).toBe(true);
+    await ok("designer__restore_version", { resourceType: "extension", id: "steps", versionId: listed.versions[0].id, entry: key });
+    const back = await readJson("extensions/steps.json");
+    expect(back.steps[key].label).toBe("残せない工程");
+    expect(back.steps[`${key}Two`]).toBeTruthy(); // 消したあとに足したものは残る
   });
 });
 

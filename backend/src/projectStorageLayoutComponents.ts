@@ -5,6 +5,7 @@
  */
 import fs from "fs/promises";
 import path from "path";
+import { backupBeforeRemove } from "./fileBackup.js";
 import { SCHEMAS_DIR, ensureDataDirFromRoot, layoutComponentsFile, readJSON, resolveDataRoot, screensDir, withFileLock, writeJSON } from "./storageCore.js";
 
 
@@ -63,9 +64,15 @@ export async function deleteLayoutComponent(componentId: string, root: string, f
   if (!force && (usages.screens.length || usages.components.length)) return { deleted: false, usages };
   const dataRoot = await ensureDataDirFromRoot(root);
   const file = layoutComponentsFile(dataRoot);
+  let removed = false;
   await withFileLock(file, async () => {
     const doc = await readLayoutComponents(root);
+    if (!doc.components.some((c) => c.id === componentId)) return;
+    // ファイルの一部を書き直して消すので、消す共通の関数 (unlinkLocked) を通らない。消す前に、いまの内容を版に残す。
+    // 残せなかったら投げる (消さない)。画面 (RPC deleteLayoutComponent) と MCP (delete_layout_component) の両方の道 (#1798)
+    await backupBeforeRemove(file);
     await writeJSON(file, { $schema: layoutComponentsSchemaRef(dataRoot), version: 1, components: doc.components.filter((c) => c.id !== componentId) });
+    removed = true;
   });
-  return { deleted: true, usages };
+  return { deleted: removed, usages };
 }

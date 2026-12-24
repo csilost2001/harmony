@@ -14,7 +14,7 @@
  * - resolveDataRoot(root) が on-demand で harmony.json を読み dataDir を解決する
  * - ensureDataDir(root, dataDirVal) で呼び出し側が dataDir 値を渡す設計
  */
-import { backupBeforeOverwrite } from "./fileBackup.js";
+import { backupBeforeOverwrite, backupBeforeRemove } from "./fileBackup.js";
 import { explainWriteError } from "./writeErrors.js";
 import fs from "fs/promises";
 import fsSync from "fs";
@@ -410,6 +410,15 @@ export async function readExtensionsBundle(root: string): Promise<Record<Extensi
   return Object.fromEntries(entries) as Record<ExtensionFileKind, unknown | null>;
 }
 
+/** 拡張のファイルの中の 1 件ずつの名前 (工程・応答の型はキー、項目の型は kind、きっかけ・DB 操作は value) */
+export function extensionEntryNames(type: ExtensionFileKind, doc: unknown): string[] {
+  if (!isRecord(doc)) return [];
+  const body = doc[type];
+  if (type === "steps" || type === "responseTypes") return isRecord(body) ? Object.keys(body) : [];
+  const field = type === "fieldTypes" ? "kind" : "value";
+  return Array.isArray(body) ? body.filter(isRecord).map((x) => String(x[field])) : [];
+}
+
 /** data/extensions/{type}.json を単体書き込み (validation 付き、broadcast コールバック対応) (#455) */
 export async function writeExtensionsFile(
   type: ExtensionFileKind,
@@ -422,7 +431,16 @@ export async function writeExtensionsFile(
   if (!options?.skipValidation) {
     await validateExtensionFile(type, content);
   }
-  await writeJSON(path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[type]), content);
+  const file = path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[type]);
+  // 拡張の 1 件を外す書き込み (画面の拡張の保存・MCP の remove_extension など) は、ファイルの一部を消す。
+  // 消す共通の関数 (unlinkLocked) を通らないので、ここで、消す前のいまの内容を版に残す。残せなかったら投げる (書かない。#1798)
+  const prev = await readJSON<unknown>(file);
+  const before = extensionEntryNames(type, prev);
+  if (before.length) {
+    const after = new Set(extensionEntryNames(type, content));
+    if (before.some((n) => !after.has(n))) await backupBeforeRemove(file);
+  }
+  await writeJSON(file, content);
   options?.onAfterWrite?.();
 }
 
