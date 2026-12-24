@@ -10,11 +10,11 @@ import { readProjectWithUnregistered } from "./registryMerge.js";
 import { ajvWhereHuman, describeAjvError } from "./ajvMessages.js";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { entityDirOf, harmonyFile, listAllTables, listEntitiesReadOnly, listProcessFlows, readScreenEntity, resolveDataRoot, validateDocSchema, validateEntitySchema, validateGenericDefinitionSchema, type DocSchemaKind } from "./projectStorage.js";
+import { entityDirOf, harmonyFile, listAllTables, listEntitiesReadOnly, listProcessFlows, readLayoutComponentsStore, readScreenEntity, resolveDataRoot, validateDocSchema, validateEntitySchema, validateGenericDefinitionSchema, type DocSchemaKind } from "./projectStorage.js";
 import { readJSON } from "./storageCore.js";
 import { createFileMemo } from "./fileMemo.js";
 import { readCheckSettings } from "./designCheckSettings.js";
-import { describePointer, isTemporaryId, sanitizeBusinessFlow, sanitizeReport, shapeProblems, temporaryIdMessage, type IssueLocation } from "@harmony/shared";
+import { describePointer, isTemporaryId, layoutComponentStorageDocIssues, sanitizeBusinessFlow, sanitizeReport, shapeProblems, temporaryIdMessage, type IssueLocation } from "@harmony/shared";
 import { listBusinessFlowsDetailed, listReportsDetailed } from "./docStore.js";
 import { collectOpsIssues } from "./ops/opsIssues.js";
 import { collectScaffoldIssues } from "./ops/scaffold.js";
@@ -166,7 +166,16 @@ export async function collectExtraIssues(root: string): Promise<SchemaIssue[]> {
   // 点検の設定 (design-check.json) の読めない項目・JSON の誤り。読めないまま黙っていると、抑制・独自ルールが効かないことに気づけない
   const settingsProblems = (await readCheckSettings(root).catch(() => ({ problems: [] as string[] }))).problems
     .map((message): SchemaIssue => ({ severity: "warning", section: "読み込み", message }));
-  return [...await collectSchemaIssues(root), ...await collectDocShapeIssues(root), ...health, ...settingsProblems, ...await collectOpsIssues(root), ...await collectScaffoldIssues(root), ...await collectTemporaryIdIssues(root)];
+  return [...await collectSchemaIssues(root), ...await collectDocShapeIssues(root), ...health, ...settingsProblems, ...await collectOpsIssues(root), ...await collectScaffoldIssues(root), ...await collectTemporaryIdIssues(root), ...await collectLayoutComponentStorageIssues(root)];
+}
+
+/**
+ * 独自部品の保存の形の指摘 (#1801): 両方の形がある (移しかけ)・中身の食い違い・読めないファイル・ファイル名と id の違い・並びの無いファイル。
+ * 読み出しのまとめ (shared の mergeLayoutComponentSources) が見つけたものを、そのまま要確認にする
+ */
+export async function collectLayoutComponentStorageIssues(root: string): Promise<SchemaIssue[]> {
+  const store = await readLayoutComponentsStore(root).catch(() => null);
+  return store ? layoutComponentStorageDocIssues(store.issues) : [];
 }
 
 /**

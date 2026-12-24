@@ -1379,7 +1379,7 @@ generated code に `@this/@self` の文字列を **残さない**。展開ルー
 Screen JSON に `layout` がある場合、画面の構造はこれに従う。仕様: [docs/spec/screen-layout.md](../../docs/spec/screen-layout.md)。
 `design` (旧エディタ GrapesJS / Puck の参照) は読まない。テンプレートは `techStack.frontend` だけで選ぶ。
 `layout` が無い画面 (旧形式で未移行) は、Harmony の業務部品デザイナで「旧デザインから自動変換」してから生成する。
-`type: "component"` の部品はプロジェクト独自部品の参照: `layout-components.json` の定義を `args` で展開した部品の木として扱い、
+`type: "component"` の部品はプロジェクト独自部品の参照: 独自部品の定義 (`layout-components/<id>.json`、前の形は `layout-components.json`。読むのは `designer__list_layout_components`) の定義を `args` で展開した部品の木として扱い、
 同じ定義を使う箇所は再利用可能なコンポーネントとして 1 回だけ生成する ([docs/spec/layout-components.md](../../docs/spec/layout-components.md))。
 
 **手書きの部品** (定義に `implementation: { kind: "handwritten", module, export? }` がある独自部品。#1659): 部品の木 (`nodes`) から生成**しない** (`nodes` は画面デザイナでの仮の見た目)。代わりに、

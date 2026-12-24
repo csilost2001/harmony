@@ -22,9 +22,9 @@ category: ui
 
 ## 2. データ形式
 
-### 2.1 定義: `<dataDir>/layout-components.json` (プロジェクト共通)
+### 2.1 定義: `<dataDir>/layout-components/<部品の id>.json` か `<dataDir>/layout-components.json` (プロジェクト共通)
 
-schemas/v3/layout-components.v3.schema.json。
+部品の定義の形は schemas/v3/layout-components.v3.schema.json の `LayoutComponent`。保存の形は 2 つあり (1 件 1 ファイル / 1 つのファイル)、どちらでも中身は同じ。保存の形の決まりは [2.3](#23-保存の形-1-件-1-ファイル--1-つのファイル-1801)。下は 1 つのファイルの形の例。
 
 ```json
 {
@@ -84,6 +84,105 @@ schemas/v3/layout-components.v3.schema.json。
 - 手書きの部品は「展開して通常の部品にする」を出さない (仮の見た目が本物の部品として残り、手書きとのつながりが切れるため)
 - 画面: 独自部品の編集の「実装」で「手書きの部品 (生成しない)」を切り替え、置き場所と部品の名前を入れる。一覧・パレット・画面に置いた部品の右の欄に「手書き」の印
 
+### 2.3 保存の形 (1 件 1 ファイル / 1 つのファイル。#1801)
+
+枝を分けて並行に設計すると、1 つのファイルに全部の部品があると、別々の部品を直しただけでも git の取り込みのたびにぶつかる。そこで、部品を 1 件 1 ファイルで保存できるようにした。
+
+| 形 | 置き場所 | 中身 | 並び |
+|---|---|---|---|
+| 新しい形 (1 件 1 ファイル) | `<dataDir>/layout-components/<部品の id>.json` | `{ "$schema", "version": 1, "order": <数>, "component": { 部品の定義 } }` (schemas/v3/layout-component.v3.schema.json) | `order` の小さい順。同じ `order` は id の文字コードの順 (動かす機械の言語に左右されない) |
+| 前の形 (1 つのファイル) | `<dataDir>/layout-components.json` | `{ "$schema", "version": 1, "components": [ ... ] }` | 配列の順 |
+
+```json
+{
+  "$schema": "../../schemas/v3/layout-component.v3.schema.json",
+  "version": 1,
+  "order": 10,
+  "component": { "id": "keyword-search", "label": "キーワード検索", "params": [], "nodes": [] }
+}
+```
+
+- 新しい形のフォルダには目印 `.gitkeep` を置く (部品が 0 件でもフォルダが git に残り、形が前の形に戻らない。隠しファイルなので部品としては読まない)
+- 版 (`designer__list_layout_components` の `versions`)・一部だけ直す道具 (`designer__patch_design`) の道 (`/label` など) は、どちらの形でも部品の定義 (`component`) を指す (包みの `order`・`$schema` は版に入らない)。移すときに書き方 (欄の並び。[design-file-format.md](design-file-format.md)) をそろえると版が変わることがあるので、移したあとは読み直す
+- 書き込みは、前の形と同じ共通の関数 (`writeJSON`) を通る。中身が同じなら書かず、欄の並び・書き方をそろえる (#1803)。`$schema` の道も、前の形と同じ決め方 (ワークスペースの書き方に合わせる)
+
+#### どちらで書くか
+
+| ワークスペースにあるもの | 保存・削除で書く先 |
+|---|---|
+| どちらも無い (新しいワークスペース) | 新しい形 |
+| 新しい形のフォルダだけ | 新しい形 |
+| 前の形のファイルだけ | 前の形 (移す命令を動かすまで前の形のまま。勝手に移さない) |
+| 両方 | 書かない (保存・削除を断る。断りの文に片付け方を書く) |
+
+- 1 件の保存・直しで書くファイルは、その 1 件のファイルだけ。ほかの部品の `order` を振り直さない。新しく足す部品の `order` は、いまの最大の次の 10 の倍数 (0・10・20…)
+- id はファイル名になるので、英数字・`-`・`_` の 64 文字までの id だけを保存する。大文字と小文字だけが違う id (Windows・Mac で同じファイルになる) は断る
+
+#### 両方の形があるときに読む決まり (これ 1 つ)
+
+移す途中で止まった・枝の取り込みで両方が入った、のどちらでも、読み手 (画面・MCP・点検・書き出し・改名) は同じ決まりで読む (共通の関数 shared の `mergeLayoutComponentSources`):
+
+1. 部品は両方の形の和。同じ id は**新しい形の中身**を使う
+2. 並びは**前の形のファイルの並び**を土台にし、新しい形にだけある部品を、その後ろに `order` の順 (同じ `order` は id の文字コードの順) で並べる
+3. 両方あるときは警告「独自部品が … 両方にあります」(区分「独自部品の保存」)。同じ id で中身が違えば、部品ごとの警告も出す
+4. 保存・削除は断る。移す命令 (to は残したい形) をもう一度流すと片付く
+
+読み出しの指摘 (点検・`designer__check_design` の区分「独自部品の保存」): 両方の形がある・中身の食い違い (警告) / 読めないファイル・形の違うファイル・新しい形の中の同じ id・大文字と小文字だけ違う id (error) / 中の `component.id` とファイル名の食い違い・`order` の無いファイル (警告。`order` の無い部品は最後に並べる)。
+
+#### 移す命令 (既定は予行)
+
+- MCP: `designer__migrate_layout_components` (`to: "split"` = 1 件 1 ファイル / `to: "single"` = 1 つのファイル、`apply: true` で書く)
+- コマンド: `npm run migrate:layout-components -- <workspace-dir> [--to split|single] [--apply]`
+
+| 向き | 書く順 |
+|---|---|
+| → 新しい形 | 部品を 1 件ずつ新しい形に書く (並びを保つ `order`。0 から 10 おき)。全部を読み直して中身が同じことを確かめてから、前の形のファイルを消す |
+| → 前の形 | まとめた並びで前の形のファイルを書き、読み直して確かめてから、新しい形のファイルとフォルダを消す |
+
+- 先に新しい方を全部書き、最後に古い方を消すので、どこで止まっても「両方ある」状態になるだけで部品を失わない。もう一度流すと片付く
+- 消すファイルは、消す直前の内容を保存前の版 (`.harmony-backups/`) に残す
+- 両方の形にあって中身が違う部品は、黙って片方を捨てない。予行の返りに、部品の id と違う欄 (`differences`) を出す。実行では、使わない側 (前の形のファイル) の中身を版の控えに残してから片付け、返りの `backups` に控えの場所を書く。中身が同じならそのまま片付ける
+- 新しい形にもう部品があるとき (移しかけの続き) は、いまの `order` をできるだけ残し (増える並びの最長の列)、残せない部品だけに前後の間の値を振る。間に空きが無ければ、全部を 0 から 10 おきに振り直す
+- 読めないファイル・形の違うファイル・ファイル名にできない id・大文字と小文字だけ違う id・ファイル名と id の食い違い (→ 新しい形のとき) があると、移さない (何も書かない。理由を返す)
+- 前の形 → 新しい形 → 前の形 で、Harmony が書いた前の形のファイルは 1 文字も変わらない。新しい形 → 前の形 → 新しい形 では、部品の中身と並びは同じで、`order` は 0 から 10 おきに振り直す
+
+#### ほかの所の扱い
+
+| 所 | 扱い |
+|---|---|
+| 画面 (業務部品デザイナ・独自部品の管理) | 読み書きは backend の同じ関数を通るので、形を気にしない |
+| 点検・書き出し (`npm run check:design` / `export:doc` ほか、`scripts/lib/load-workspace.mjs`) | 両方の形を同じ決まりで読む |
+| 保存前の版 (`designer__list_versions` / `restore_version`、`layout-component`) | いまの形の置き場所が主。もう一方の形の版も一覧に出て戻せる (形を移す前の版も戻せる) |
+| 外の書き換えの検出 | `layout-components/` のフォルダも見張り、独自部品の変更として知らせる ([external-change-detection.md](external-change-detection.md)) |
+| 画面の改名 | 両方の形の、差し込み口 (種類 = 画面) の既定値と定義の中の `args` を書き換える |
+| スキーマの版の移行 (`migrate:schema`) | 新しい形のファイルは移行の対象 `layoutComponent` ([schema-migration.md](schema-migration.md)) |
+| 同梱のサンプル (`examples/retail`) | 前の形のまま (前の形が読める・直せることの見本と、試験の入力を兼ねる)。新しい形での読み・点検・書き出しは、複製を移して試験で確かめる |
+
+#### 決めた理由と、選ばなかった案
+
+- **1 件 1 ファイル + 各ファイルの `order`**: 別々の部品の追加・直しが別々のファイルになり、git の取り込みがぶつからない (試験 `layoutComponentsStorageForms.test.ts` が実際の git で確かめる)。2 つの枝で同じ `order` になっても、id の順で毎回同じに並ぶ
+- 選ばなかった案: 並びを持つ一覧のファイル (`layout-components/index.json`) を別に置く → 2 つの枝で部品を足すと、一覧のファイルの同じ所 (末尾) がぶつかる / ファイル名に番号を付ける (`010-keyword-search.json`) → 並べ替えでファイル名が変わり、git では消して作った扱いになり、履歴と版が切れる / 並びを持たず id の順にする → 前の形の並びを失う (終わりの条件 1 に反する)
+- 部品の定義の形 (`LayoutComponent`) は変えず、外側に `order` と `component` の包みを付けた: 定義に並びの欄を足すと、1 つのファイルの形でも意味の無い欄が増える
+- 新しいワークスペースは新しい形: 失う物が無く、前の形で始めると、あとで必ず移す手間と、ぶつかる困りごとが残る。前の形のワークスペースは、移す命令を動かすまで前の形のまま (勝手に書き換えない)
+- 両方あるときに書かない: どちらに書いても食い違いが増える。読みは止めない (部品が消えて見えると、画面が壊れる)
+
+#### 使う側が変える所 (前の版の Harmony・MCP だけで使うプロジェクト)
+
+- **前の版の Harmony は新しい形を読めない**。同じワークスペースを前の版と新しい版で並べて使うと、前の版では新しい形の部品が見えない (前の版で保存すると、前の形のファイルができて「両方ある」状態になる)。並べて使う間は、新しい版でも `to: "single"` で前の形に戻しておく
+- 新しいワークスペースでは、独自部品は `layout-components/<id>.json` にできる。`layout-components.json` を直接読む外の仕組み (自作のスクリプトなど) は、両方の形を読むように変える (読む決まりは上の「両方の形があるときに読む決まり」。中身の形は schemas/v3/layout-component.v3.schema.json)
+- 両方の形があるあいだ、`designer__save_layout_component` / `designer__delete_layout_component` (画面の保存・削除も) は断る。断りの文のとおり、`designer__migrate_layout_components` を `apply: true` で流す
+- `designer__list_layout_components` の返りに `storage` (`mode`・部品ごとのファイル・保存の形の指摘) が増えた。ほかの欄は変わらない
+
+#### ほかにぶつかりやすいファイル (案だけ。この課題では変えない)
+
+`harmony.json` の `entities.<種類>[]` (設計の一覧) は、枝を分けた並行の設計でぶつかりやすい:
+
+- 2 つの枝で同じ種類の設計を足すと、配列の同じ所 (末尾) に行が増えてぶつかる。番号 (`no`) も両方の枝で同じ次の番号になる
+- 一覧の行には、設計を保存するたびに変わる写しの値 (`updatedAt`・`columnCount`・`hasDesign` など) があり、別々の設計を直しても、近い行どうしでぶつかる
+- 画面の遷移 (`entities.screenTransitions`) も 1 つの配列
+
+案: (1) 写しの値 (`updatedAt`・`columnCount`・`hasDesign`) を `harmony.json` に書かず、設計のファイルから読むときに求める (一覧に載っていないファイルを合わせて読む仕組み `registryMerge` が既にある) / (2) 番号 (`no`) を、独自部品の `order` と同じ「間を空けた並びの数 + 同じ値は id の順」にし、表示の番号は読むときに振る / (3) 一覧の並び・まとまりだけを残し、行の中身は設計のファイルを正とする / (4) 画面の遷移を、遷移元の画面のファイルに持たせる。どれも `harmony.json` の形と画面・点検・生成に広く関わるので、別の課題で決める。
+
 ### 2.2 参照: 画面の `layout` に置く部品 (`type: "component"`)
 
 ```json
@@ -122,7 +221,7 @@ schemas/v3/layout-components.v3.schema.json。
 
 ### 4.3 保存と同時編集
 
-定義は 1 件ずつ保存する (backend が「読む → 差し替える → 書く」を直列に行う)。別の部品の編集を上書きしない。同じ部品を複数人が同時に保存した場合は後勝ち。編集セッション (排他ロック) は使わない。
+定義は 1 件ずつ保存する (backend が「読む → 差し替える → 書く」を直列に行う)。別の部品の編集を上書きしない。新しい形 (1 件 1 ファイル) では、その部品のファイルだけを書く ([2.3](#23-保存の形-1-件-1-ファイル--1-つのファイル-1801))。同じ部品を複数人が同時に保存した場合は後勝ち。編集セッション (排他ロック) は使わない。
 
 ## 5. 検証 (保存は妨げない: draft-state)
 
@@ -142,7 +241,7 @@ schemas/v3/layout-components.v3.schema.json。
 | 改名するもの | 画面の `layout` | 独自部品の `args` |
 |---|---|---|
 | 画面項目 ID (`designer__rename_screen_item` / UI の ID 変更) | 通常の部品の `itemRef` を更新 | 差し込み口の種類が `item` のものだけ更新 (文言の `args` は触れない) |
-| 画面 ID (entity rename) | button / link の `props.screenRef` を更新 | 差し込み口の種類が `screen` のものだけ更新 (種類が `text` / `item` の値は、同じ文字でも触れない)。独自部品の定義 (`layout-components.json`) の、種類 `screen` の既定値と、定義の中で他の独自部品を使う `args` も更新する。種類が分からない (定義が無い) 値は触れず、存在しない遷移先は検証で警告 (`missing-screen`)。元に戻すと定義も戻る |
+| 画面 ID (entity rename) | button / link の `props.screenRef` を更新 | 差し込み口の種類が `screen` のものだけ更新 (種類が `text` / `item` の値は、同じ文字でも触れない)。独自部品の定義 (`layout-components.json` と `layout-components/<id>.json` の両方の形) の、種類 `screen` の既定値と、定義の中で他の独自部品を使う `args` も更新する。種類が分からない (定義が無い) 値は触れず、存在しない遷移先は検証で警告 (`missing-screen`)。元に戻すと定義も戻る |
 | 独自部品 ID | 未対応 (登録後は変えられない) | — |
 
 定義の中の項目参照は常に `{{差し込み口}}` なので、画面項目の改名は定義に影響しない。
@@ -153,9 +252,10 @@ schemas/v3/layout-components.v3.schema.json。
 |---|---|
 | `designer__get_screen_layout` | 画面の layout / items / 検証結果 |
 | `designer__set_screen_layout` | layout (と任意で items) を保存。検証結果は保存を妨げず返す。`get_screen_layout` の `version` を `baseVersion` に渡す (#1797) |
-| `designer__list_layout_components` | 独自部品の定義一覧 (使用箇所・定義の検証結果つき) |
+| `designer__list_layout_components` | 独自部品の定義一覧 (使用箇所・定義の検証結果つき)。`storage.mode` は保存の形 (`single` / `split` / `both` / `none`)、`storage.files` は部品ごとのファイル、`storage.issues` は保存の形の指摘 |
 | `designer__save_layout_component` | 1 件追加 / 置換。定義にエラーがあると保存しない。置き換えは `list_layout_components` の `versions[部品の id]` を `baseVersion` に (#1797) |
 | `designer__delete_layout_component` | 削除。使用中は `force: true` が必要 |
+| `designer__migrate_layout_components` | 保存の形を移す (`to: "split"` / `"single"`。既定は予行、`apply: true` で書く)。両方の形があるときの片付けにも使う ([2.3](#23-保存の形-1-件-1-ファイル--1-つのファイル-1801)) |
 
 ## 8. 設計書・コード生成との関係
 

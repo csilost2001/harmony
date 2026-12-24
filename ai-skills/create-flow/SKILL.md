@@ -685,7 +685,7 @@ MCP が使えるときは `designer__check_design` (設計全体の要確認事�
 ## 画面デザインの参照
 
 画面の構造は `screens/<id>.json#layout` を読む (`designer__get_screen_layout` でも取得できる)。
-`type: "component"` の部品はプロジェクト独自部品の参照で、`layout-components.json` の定義を `args` で展開して扱う。
+`type: "component"` の部品はプロジェクト独自部品の参照で、独自部品の定義 (`layout-components/<id>.json`、前の形は `layout-components.json`。読むのは `designer__list_layout_components`) の定義を `args` で展開して扱う。
 旧エディタ (GrapesJS / Puck) の `design` 参照は読まない。layout の無い旧形式の画面は、業務部品デザイナで自動変換してから扱う。
 CSS フレームワークは `project.techStack.designer.cssFramework` (省略時 `bootstrap`) だけを見る。
 

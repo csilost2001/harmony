@@ -18,8 +18,11 @@ import { withProjectLock } from "./storageCore.js";
 /** この backend が書くスキーマの版 (harmony.json の schemaVersion の最新) */
 export const LATEST_SCHEMA_VERSION = "v3";
 
-/** 移行の対象。`project` は harmony.json。種類を持つ設計 (TopLevelEntityKind) のほか、業務フロー・帳票・画面項目・汎用定義・規約・独自部品の定義も含む */
-export type MigrationTarget = TopLevelEntityKind | "project" | "businessFlow" | "report" | "screenItems" | "genericDefinition" | "conventions" | "layoutComponents" | "other";
+/**
+ * 移行の対象。`project` は harmony.json。種類を持つ設計 (TopLevelEntityKind) のほか、業務フロー・帳票・画面項目・汎用定義・規約・独自部品の定義も含む。
+ * 独自部品は 2 つの形 (#1801): `layoutComponents` = 1 つのファイル (layout-components.json)、`layoutComponent` = 1 件 1 ファイル (layout-components/<id>.json。中身は { version, order, component })
+ */
+export type MigrationTarget = TopLevelEntityKind | "project" | "businessFlow" | "report" | "screenItems" | "genericDefinition" | "conventions" | "layoutComponents" | "layoutComponent" | "other";
 
 export interface SchemaMigration {
   /** 一意の名前 (例: `v3-to-v4/table-column-type`) */
@@ -139,6 +142,7 @@ async function migrateWorkspaceUnlocked(root: string, opts: { apply?: boolean; m
   for (const [rel, target] of [["conventions/catalog.json", "conventions"], ["layout-components.json", "layoutComponents"]] as const) {
     if (await fs.access(path.join(dataRoot, ...rel.split("/"))).then(() => true, () => false)) await visit(path.join(dataRoot, ...rel.split("/")), target, idOf(path.basename(rel)));
   }
+  for (const f of await jsonFiles(path.join(dataRoot, "layout-components"))) await visit(path.join(dataRoot, "layout-components", f), "layoutComponent", idOf(f));
   // 上のどれにも当たらない JSON (画面フローの座標・ER 図の配置・拡張・カタログ・規約のほかのファイル・旧デザイン)。版が上がるのに、これらだけ旧版のまま残らないようにする
   const walk = async (dir: string): Promise<void> => {
     let entries: import("node:fs").Dirent[] = [];

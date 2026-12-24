@@ -45,10 +45,10 @@ let closeAll: () => Promise<void>;
 // ── 呼び方 ──────────────────────────────────────────────────────────────
 
 /** 画面が送る WebSocket の要求 (wsBridge が振り分けるのと同じ手続きを直に呼ぶ) */
-async function ui(handlers: RpcHandlerMap, method: string, params: Obj = {}): Promise<unknown> {
+async function ui(handlers: RpcHandlerMap, method: string, params: Obj = {}, root = WS): Promise<unknown> {
   let response: unknown;
   const ctx = {
-    params, clientId: HUMAN, root: () => WS, wsId: () => WS,
+    params, clientId: HUMAN, root: () => root, wsId: () => root,
     respond: (r: unknown) => { response = r; },
     respondError: (m: string) => { throw new Error(m); },
     bridge: { broadcast: () => {} } as unknown as RpcContext["bridge"],
@@ -69,8 +69,8 @@ async function uiSession(type: DraftResourceType, id: string, payload: unknown):
   }
 }
 
-async function mcp(name: string, args: Obj): Promise<Obj> {
-  const r = await client.callTool({ name, arguments: args }) as R;
+async function mcp(name: string, args: Obj, c: Client = client): Promise<Obj> {
+  const r = await c.callTool({ name, arguments: args }) as R;
   expect(r.isError, `${name}: ${r.content.map((x) => x.text).join("\n")}`).toBeFalsy();
   for (const c of r.content) { try { const j = JSON.parse(c.text); if (j && typeof j === "object") return j as Obj; } catch { /* 文 */ } }
   return {};
@@ -103,7 +103,7 @@ const stripMeta = (o: Obj): Obj => { const { _version, _mcpSource, ...rest } = o
 
 /** 作業用のフォルダ (版の控え・編集セッション など。自分の .gitignore を持つ) は、設計のファイルでないので除く */
 const WORK_DIRS = new Set([".harmony-backups", ".harmony-journal", ".harmony-progress", ".harmony-ops", ".edit-sessions", ".edit-sessions-history"]);
-async function snapshot(): Promise<Map<string, string>> {
+async function snapshot(root = WS): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const walk = async (dir: string): Promise<void> => {
     for (const e of await fs.readdir(dir, { withFileTypes: true })) {
@@ -111,14 +111,14 @@ async function snapshot(): Promise<Map<string, string>> {
       const abs = path.join(dir, e.name);
       if (e.isDirectory()) await walk(abs);
       else {
-        const rel = path.relative(WS, abs).split(path.sep).join("/");
+        const rel = path.relative(root, abs).split(path.sep).join("/");
         const buf = await fs.readFile(abs);
         out.set(rel, crypto.createHash("sha256").update(buf).digest("hex"));
         if (process.env.NO_CHANGE_DEBUG) out.set(`text:${rel}`, buf.toString("utf-8"));
       }
     }
   };
-  await walk(WS);
+  await walk(root);
   return out;
 }
 function changed(a: Map<string, string>, b: Map<string, string>): string[] {
@@ -384,6 +384,10 @@ describe("種類の一覧を、機械的に突き合わせる (新しい種類�
       const s = schemaFileFor(abs, JSON.parse(await fs.readFile(abs, "utf-8")));
       if (s) mapped.add(path.basename(s));
     }
+    // 独自部品の 1 件 1 ファイルの形 (#1801) は、別のワークスペースで確かめる (下の describe。両方の形を 1 つのワークスペースに置くと保存を断るため)
+    const splitAbs = path.join(SPLIT_WS, SPLIT_FILE);
+    const sp = schemaFileFor(splitAbs, JSON.parse(await fs.readFile(splitAbs, "utf-8")));
+    if (sp) mapped.add(path.basename(sp));
     expect(files.filter((f) => !mapped.has(f)), "noChangeSave.test.ts の KINDS に、その種類を足してください").toEqual([]);
   });
 });
@@ -757,7 +761,7 @@ describe("$schema は、置き場所の深さ・Harmony を入れた場所 (作�
       await writeBusinessFlow("depth-flow", { name: "深さ", lanes: [], steps: [] }, root);
       await upsertLayoutComponent({ id: "depth-comp", label: "深さ", params: [], nodes: [] } as never, root);
       const schemaOf = async (rel: string) => String((JSON.parse(await fs.readFile(path.join(root, "harmony", rel), "utf-8")) as Obj).$schema);
-      out[root] = [await schemaOf("screens/depth-screen.json"), await schemaOf("business-flows/depth-flow.json"), await schemaOf("layout-components.json")];
+      out[root] = [await schemaOf("screens/depth-screen.json"), await schemaOf("business-flows/depth-flow.json"), await schemaOf("layout-components/depth-comp.json")]; // 新しいワークスペースの独自部品は 1 件 1 ファイルの形 (#1801)
     }
     await fs.rm(shallow, { recursive: true, force: true });
     await fs.rm(path.join(WS, "..", `${path.basename(WS)}-deep`), { recursive: true, force: true });
@@ -767,7 +771,7 @@ describe("$schema は、置き場所の深さ・Harmony を入れた場所 (作�
   it("ワークスペースが相対の道で書いていれば、新しく作った画面・業務フロー・独自部品も同じ書き方 (深さの分の ../ だけ足す)。浅い所と、リポジトリの中の作業フォルダのような深い所で同じ", async () => {
     const [shallow, deep] = await newDesignSchemas("../../schemas/v3/harmony.v3.schema.json");
     expect(shallow).toEqual(deep);
-    expect(shallow).toEqual(["../../../../schemas/v3/screen.v3.schema.json", "../../../../schemas/v3/business-flow.v3.schema.json", "../../../schemas/v3/layout-components.v3.schema.json"]);
+    expect(shallow).toEqual(["../../../../schemas/v3/screen.v3.schema.json", "../../../../schemas/v3/business-flow.v3.schema.json", "../../../../schemas/v3/layout-component.v3.schema.json"]);
   });
 
   it("ワークスペースに手がかりが無ければ、スキーマの $id (浅い所と深い所で同じ。Harmony を入れた場所の道 (/app/schemas など) を含まない)", async () => {
@@ -776,7 +780,7 @@ describe("$schema は、置き場所の深さ・Harmony を入れた場所 (作�
     expect(shallow).toEqual([
       "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/screen.v3.schema.json",
       "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/business-flow.v3.schema.json",
-      "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/layout-components.v3.schema.json",
+      "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/layout-component.v3.schema.json",
     ]);
   });
 
@@ -825,3 +829,81 @@ describe("設計の多いワークスペース (300 件を越える) の一覧�
     }
   }, 60_000);
 });
+
+// ── 独自部品の 1 件 1 ファイルの形 (#1801) ─────────────────────────────────────────
+// retail の複製を、移す命令で新しい形にしたワークスペース。画面の保存と MCP の書き込みで、変えない保存は 1 バイトも変えず、
+// 変えたときは、その部品のファイルだけが共通の書き方で変わる
+
+const SPLIT_WS = path.join(os.tmpdir(), `no-change-split-${process.pid}-${Date.now()}`);
+const SPLIT_ID = "master-search-panel";
+const SPLIT_FILE = `harmony/layout-components/${SPLIT_ID}.json`;
+const SPLIT_AI = `no-change-split-ai-${process.pid}`;
+let splitClient: Client;
+let closeSplit: (() => Promise<void>) | undefined;
+
+beforeAll(async () => {
+  await fs.mkdir(SPLIT_WS, { recursive: true });
+  await fs.copyFile(path.join(REPO, "examples/retail/harmony.json"), path.join(SPLIT_WS, "harmony.json"));
+  await fs.cp(path.join(REPO, "examples/retail/harmony"), path.join(SPLIT_WS, "harmony"), { recursive: true });
+  const { migrateLayoutComponentsStorage } = await import("./projectStorage.js");
+  // 足した部品が並びの真ん中に来るよう、2 件目を足してから移す
+  await ui(projectHandlers, "saveLayoutComponent", { component: { id: "second-part", label: "2 件目", params: [], nodes: [] } }, SPLIT_WS);
+  const r = await migrateLayoutComponentsStorage(SPLIT_WS, "split", { apply: true });
+  expect(r.blockers).toEqual([]);
+  wsConnect(SPLIT_AI);
+  setActivePath(SPLIT_AI, SPLIT_WS);
+  const server = createMcpServer(SPLIT_AI);
+  splitClient = new Client({ name: SPLIT_AI, version: "0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(a), splitClient.connect(b)]);
+  closeSplit = async () => { await splitClient.close(); await server.close(); wsDisconnect(SPLIT_AI); };
+});
+afterAll(async () => {
+  await closeSplit?.();
+  await fs.rm(SPLIT_WS, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+});
+
+describe("独自部品 (1 件 1 ファイルの形。#1801)", () => {
+  const load = async () => ((await ui(projectHandlers, "loadLayoutComponents", {}, SPLIT_WS)) as { components: Obj[] }).components.find((c) => c.id === SPLIT_ID)!;
+  const mcpBody = async () => {
+    const j = await mcp("designer__list_layout_components", {}, splitClient) as { components: Obj[]; versions: Record<string, string>; storage: { mode: string } };
+    expect(j.storage.mode).toBe("split");
+    const { usages, ...comp } = j.components.find((c) => c.id === SPLIT_ID)!; void usages;
+    return { version: j.versions[SPLIT_ID], body: comp };
+  };
+  const readSplit = (rel: string) => fs.readFile(path.join(SPLIT_WS, rel), "utf-8");
+
+  it("移したあとのファイルが、もう共通の書き方", async () => {
+    const text = await readSplit(SPLIT_FILE);
+    expect(text).toBe(formatDesignJson(path.join(SPLIT_WS, SPLIT_FILE), JSON.parse(text)));
+  });
+
+  it("開くだけでは、どのファイルも書き換えない (画面の読み込み・MCP の読み取り)", async () => {
+    const before = await snapshot(SPLIT_WS);
+    await load(); await mcpBody(); await mcp("designer__get_design_part", { kind: "layoutComponent", id: SPLIT_ID, path: "", outline: true }, splitClient);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([]);
+  });
+
+  it("開いて何も変えずに画面から保存しても、MCP で書いても、どのファイルも 1 バイトも変わらない (欄の並びを変えて送っても)", async () => {
+    let before = await snapshot(SPLIT_WS);
+    await ui(projectHandlers, "saveLayoutComponent", { component: touched(await load()) }, SPLIT_WS);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([]);
+    before = await snapshot(SPLIT_WS);
+    const { version, body } = await mcpBody();
+    await mcp("designer__save_layout_component", { component: touched(body), baseVersion: version }, splitClient);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([]);
+  });
+
+  it("中身を変えたときは、その部品のファイルだけが変わり、書き方と欄の並びがそろう。画面と MCP で同じ文字列", async () => {
+    const before = await snapshot(SPLIT_WS);
+    await ui(projectHandlers, "saveLayoutComponent", { component: touched({ ...(await load()), description: "画面で直した" }) }, SPLIT_WS);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([SPLIT_FILE]);
+    const viaUi = await readSplit(SPLIT_FILE);
+    expect(viaUi).toBe(formatDesignJson(path.join(SPLIT_WS, SPLIT_FILE), JSON.parse(viaUi)));
+    await ui(projectHandlers, "saveLayoutComponent", { component: { ...(await load()), description: "いったん別" } }, SPLIT_WS);
+    const { version, body } = await mcpBody();
+    await mcp("designer__save_layout_component", { component: { ...body, description: "画面で直した" }, baseVersion: version }, splitClient);
+    expect(await readSplit(SPLIT_FILE)).toBe(viaUi);
+  });
+});
+

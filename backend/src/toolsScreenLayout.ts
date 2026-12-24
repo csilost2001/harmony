@@ -34,7 +34,8 @@ export const screenLayoutTools = [
   {
     name: "designer__list_layout_components",
     description:
-      "プロジェクト独自部品 (layout-components.json) の定義一覧を、使用箇所 (画面・他の独自部品) と定義の検証結果つきで取得します。" +
+      "プロジェクト独自部品の定義一覧を、使用箇所 (画面・他の独自部品) と定義の検証結果つきで取得します。" +
+      "保存の形は 2 つ (1 つのファイル layout-components.json か、1 件 1 ファイル layout-components/<id>.json)。どちらでも同じ一覧が返り、返りの storage.mode で形が分かります。" +
       "独自部品は部品の木の断片に名前と差し込み口 (params: text / item / screen) を付けたもので、テンプレート内の {{paramId}} が画面側の args で置き換わります。" +
       "仕様: docs/spec/layout-components.md",
     inputSchema: { type: "object" as const, properties: {}, required: [] },
@@ -63,6 +64,22 @@ export const screenLayoutTools = [
         force: { type: "boolean", description: "true で、使用中でも削除する (使っている画面・部品は「定義が見つかりません」になる)" },
       },
       required: ["componentId"],
+    },
+  },
+  {
+    name: "designer__migrate_layout_components",
+    description:
+      "プロジェクト独自部品の保存の形を移します。to: \"split\" で 1 件 1 ファイル (layout-components/<id>.json。並び順は各ファイルの order。枝を分けて別々の部品を直しても git の取り込みがぶつからない)、" +
+      "to: \"single\" で 1 つのファイル (layout-components.json。前の形) に戻します。既定は予行 (書かずに、書くファイル・消すファイルを返す)。実行するには apply: true を付けます。" +
+      "部品の中身と並びは変わりません。消すファイルの直前の内容は保存前の版に残ります。両方の形がある (移しかけ) ときも、これで片付けます (同じ id は新しい形の中身を残す)。" +
+      "仕様: docs/spec/layout-components.md「保存の形」",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        to: { type: "string", enum: ["split", "single"], description: "移す先の形。split = 1 件 1 ファイル / single = 1 つのファイル" },
+        apply: { type: "boolean", description: "true で実際に書く (既定は予行)" },
+      },
+      required: ["to"],
     },
   },
 ];

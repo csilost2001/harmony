@@ -143,6 +143,8 @@ export function classifyChangedPath(relPath: string): ChangeEvent | null {
     if (["approvals.json", "review-comments.json", "access.json", "document-template.json", "generation.json", "scaffold.json"].includes(file)) return { event: "opsChanged", data: {} };
     return null;
   }
+  // 独自部品の新しい形 (1 件 1 ファイル。#1801)
+  if (segs[0] === "layout-components" && segs.length === 2) return { event: "layoutComponentsChanged", data: { componentId: file.replace(/\.json$/, "") } };
   const hit = DIR_EVENTS.find((d) => d.dir === segs[0]);
   if (hit && segs.length === 2) {
     const id = file.replace(/\.design\.json$/, "").replace(/\.json$/, "");
@@ -154,8 +156,8 @@ export function classifyChangedPath(relPath: string): ChangeEvent | null {
   return null;
 }
 
-/** 監視するフォルダ (データフォルダからの相対。"" はデータフォルダ自身 = layout-components.json) */
-const WATCH_DIRS = ["", ...DIR_EVENTS.map((d) => d.dir), "generic-definitions"];
+/** 監視するフォルダ (データフォルダからの相対。"" はデータフォルダ自身 = layout-components.json。"layout-components" は独自部品の 1 件 1 ファイルの形) */
+const WATCH_DIRS = ["", ...DIR_EVENTS.map((d) => d.dir), "generic-definitions", "layout-components"];
 
 interface Watching {
   dataRoot: string;

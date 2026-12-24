@@ -21,9 +21,9 @@ import { findReferences, type Referrer } from "./references.js";
 import { loadDesignInputFull } from "./designInput.js";
 import {
   actionsDir, businessFlowsDir, extensionsDir, genericDefinitionsDir, pageLayoutsDir,
-  reportsDir, resolveDataRoot, screensDir, screenItemsDir, sequencesDir, tablesDir, viewDefsDir, viewsDir, processFlowsDir, layoutComponentsFile,
+  reportsDir, resolveDataRoot, screensDir, screenItemsDir, sequencesDir, tablesDir, viewDefsDir, viewsDir, processFlowsDir,
 } from "./storageCore.js";
-import { findLayoutComponentUsages, readExtensionsBundle, readLayoutComponents, readProject } from "./projectStorage.js";
+import { findLayoutComponentUsages, layoutComponentTarget, readExtensionsBundle, readLayoutComponents, readProject } from "./projectStorage.js";
 import { EXTENSION_FILE_NAMES, type ExtensionFileKind } from "./projectStorageSchema.js";
 import { backupBeforeRemove, type RemovedVersion } from "./fileBackup.js";
 import { RESOURCE_TYPE_LABELS } from "./fileVersions.js";
@@ -237,9 +237,11 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
       const doc = await readLayoutComponents(root);
       const c = doc.components.find((x) => x.id === id);
       if (!c) throw missing(`独自部品 ${id}`, id, doc.components.map((x) => x.id));
+      // 保存の形 (#1801): 1 件 1 ファイルなら、その部品のファイルを消す。1 つのファイルなら、その中の 1 件だけ (ファイルは残る)
+      const t = await layoutComponentTarget(root, id);
       return {
         tool, resourceType: "layout-component", id, label: labelOf("layout-component", id, typeof c.label === "string" ? c.label : undefined),
-        files: [layoutComponentsFile(dataRoot)], partial: true, refs: { by: "layoutComponent", id },
+        files: [t.file], partial: t.mode === "single", refs: { by: "layoutComponent", id },
       };
     }
   }

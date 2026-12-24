@@ -338,6 +338,7 @@ const DIR_SCHEMAS: Record<string, string> = {
   "page-layouts": "page-layout.v3.schema.json",
   "business-flows": "business-flow.v3.schema.json",
   "reports": "report.v3.schema.json",
+  "layout-components": "layout-component.v3.schema.json", // 独自部品の 1 件 1 ファイルの形 (#1801)
 };
 /** ファイルの名前 (データフォルダの直下など) → スキーマのファイル */
 const FILE_SCHEMAS: Record<string, string> = {
