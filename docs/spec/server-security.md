@@ -39,6 +39,7 @@ Origin / Host の検査に加えて、**待ち受ける口そのもの**を絞�
 - **loopback の無い宛先**: 宛先に loopback が 1 つも無い (全部の口でもない。例: `HARMONY_LISTEN_HOST=172.17.0.2`) と、起動時に警告する。Host の検査は `localhost` / `127.0.0.1` だけを通すので、その口への接続は断られ (HTTP 403 / WebSocket close 1008)、`localhost` からもつながらない。LAN の口でも待つなら loopback と並べる (`loopback,192.168.1.10`。それでも LAN の IP 宛ての要求は Host の検査で断られる) か、前に逆プロキシを置いて Host を `localhost` にする
 - `loopback` の `::1` は、IPv6 の無い機器 (IPv6 を無効にした WSL・ネットワークの名前空間など) では待てない。そのときは警告を出して `127.0.0.1` だけで待つ。`::1` と明示したときは、待てなければ起動しない
 - 宛先が 1 つのときは、今までと同じ 1 つの server。複数のときは宛先ごとに server を作り、2 つめ以降の WebSocket の upgrade も同じ WebSocket の受け口に入れる (接続の数え方・上限・Origin / トークンの検査は 1 か所のまま)
+- **使っていない接続**: HTTP の接続は、最後の応答から 120 秒は開いておく (`wsBridge.ts` の `HTTP_KEEP_ALIVE_MS`)。Node の既定の 5 秒では、AI (MCP) が考えてから次の道具を呼ぶ間にサーバが接続を閉じ、ちょうど重なった呼び出しが `fetch failed` で失敗していた。止めるとき (`npm run kill`・終了の合図) は待たずに閉じる
 - 起動のログ `HTTP + WebSocket listening` と `/health` の詳細 (loopback からのみ) の `listen` (`["127.0.0.1:5179","[::1]:5179"]` など) に、実際に待っている宛先が出る
 - **食い違いの警告**: `HARMONY_TRUST_LOCALHOST_PUBLISHED_PORT=1` (Docker の公開ポートの経路) と loopback だけの待ち受けが同時に設定されたら、起動時に警告する。コンテナの中で loopback に絞ると、Docker の公開ポート (コンテナの外の口から入る) からは届かないため。配布 image (compose) では `HARMONY_LISTEN_HOST` を設定せず、公開の側 (`127.0.0.1:${HARMONY_PORT}:5179`) で絞る ([compose-runtime.md](../setup/compose-runtime.md))
 - 待ち受けを絞っても、Origin / Host の検査は外さない (二重の守り。逆プロキシの後ろでも Host は書き換えられうる)
