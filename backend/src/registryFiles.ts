@@ -226,7 +226,9 @@ export async function prepareHarmonyWrite(
   if (inMigration) return out; // 移す命令は、自分で設計のファイルを書いてから harmony.json を書く
   const split = isEntityListsSplit(out);
   const base = entityListsBaseOf(original) ?? entityListsBaseOf(next);
-  if (isRecord(out.entities) && (split || base) && typeof out.dataDir === "string" && out.dataDir) {
+  // 前の形で、読んだときから一覧で直せる欄が 1 つも変わっていなければ、設計のファイルは見ない (並べ替え・足す・消すだけの保存を軽くする)
+  const needed = split || (base !== null && hasEditableChanges(out, base));
+  if (isRecord(out.entities) && needed && typeof out.dataDir === "string" && out.dataDir) {
     const dataRoot = path.join(root, out.dataDir);
     const report = await writeEntityListsThrough(root, dataRoot, out, base, split ? "split" : "single", writeJSON, makeScreen);
     lastReports.set(path.resolve(filePath), report);
@@ -234,6 +236,23 @@ export async function prepareHarmonyWrite(
     if (!split && base && isRecord(prev)) out = keepUnchangedListFields(out, prev, base);
   }
   return split ? withoutEntityLists(out) : out;
+}
+
+/** 一覧の行の、一覧で直せる欄のうち、読んだときの値から変わったものがあるか (読んだときに無かった行は数えない) */
+function hasEditableChanges(next: Rec, base: EntityListsBase): boolean {
+  if (!isRecord(next.entities)) return false;
+  for (const def of ENTITY_LIST_DEFS) {
+    const list = next.entities[def.listKey];
+    const baseList = base[def.listKey];
+    if (!Array.isArray(list) || !Array.isArray(baseList)) continue;
+    const byId = new Map(baseList.filter(isRecord).map((r) => [r.id, r]));
+    for (const row of list) {
+      if (!isRecord(row)) continue;
+      const b = byId.get(row.id);
+      if (b && def.editable.some((k) => JSON.stringify(row[k]) !== JSON.stringify(b[k]))) return true;
+    }
+  }
+  return false;
 }
 
 /** 前の形の一覧の保存: 行の一覧で直せる欄のうち、読んだときの値と同じもの (この保存で変えていない欄) は、いまの一覧の値にする */

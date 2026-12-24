@@ -278,7 +278,10 @@ export async function entityFileEntries(root: string, dataRoot: string): Promise
   const snap = entrySnapshots.get(bgKey);
   const now = Date.now();
   const anyDirty = [...entryDirty].some((p) => p.startsWith(bgKey + path.sep));
-  if (snap && snap.dirs === dirsSig && !anyDirty && watchProbe(root) && now - snap.at < REVALIDATE_MS) return snap.result;
+  // 前の結果を使う: フォルダが変わらず (足す・消す・置き換えが無い)、Harmony の書き込み・監視の知らせも無く、前の全部の確かめから REVALIDATE_MS 以内で、
+  // 監視が動いているか、設計が多い (STAT_EVERY_TIME_MAX 件を越える) とき。その場で書き換えるエディタの変更は、最長 REVALIDATE_MS 遅れて拾う (一覧の要約の写しと同じ決まり)
+  const big = snap ? Object.values(snap.result).reduce((n, v) => n + v.length, 0) > STAT_EVERY_TIME_MAX : false;
+  if (snap && snap.dirs === dirsSig && !anyDirty && (watchProbe(root) || big) && now - snap.at < REVALIDATE_MS) return snap.result;
   const result: Record<string, EntityFileEntry[]> = {};
   for (const def of ENTITY_LIST_DEFS) {
     // 前にあるフォルダを優先 (処理フローは process-flows/ が actions/ より先)
