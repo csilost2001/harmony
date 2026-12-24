@@ -39,6 +39,9 @@ test.describe("表の行の並べ替え", { tag: ["@regression"] }, () => {
     await page.keyboard.press("Alt+ArrowDown");
     await expect.poll(ids).toEqual([before[1], before[0], before[2], before[3]]);
     await expect(idOf(1)).toBeFocused();
+    // 欄から出たあとの処理が済んでも、ID は変わらない (動かした項目の ID が、隣の ID に書き換わっていた)
+    await page.waitForTimeout(800);
+    expect(await ids()).toEqual([before[1], before[0], before[2], before[3]]);
 
     // ドラッグ: 先頭の行のつまみを、3 行目の下半分へ
     const target = rows.nth(2);
