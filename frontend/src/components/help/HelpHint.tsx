@@ -5,7 +5,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { helpTopic } from "../../utils/helpTopics";
 import "../../styles/helpHint.css";
 
-export function HelpHint({ topic, className }: { topic: string; className?: string }) {
+/** keyName: 設計データでの欄の名前。説明の最後に「設計データの名前: …」として出す (欄の「?」を 1 つにする。#1766) */
+export function HelpHint({ topic, className, keyName }: { topic: string; className?: string; keyName?: string }) {
   const t = helpTopic(topic);
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLSpanElement>(null);
@@ -32,6 +33,7 @@ export function HelpHint({ topic, className }: { topic: string; className?: stri
           <strong>{t.title}</strong>
           {t.body.map((p, i) => <span key={i} className="help-hint-p">{p}</span>)}
           {t.doc && <span className="help-hint-doc">くわしくは: <code>{t.doc}</code></span>}
+          {keyName && <span className="help-hint-doc" data-testid="help-hint-key-name">設計データの名前: <code>{keyName}</code></span>}
         </span>
       )}
     </span>

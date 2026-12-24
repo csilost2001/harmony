@@ -1,5 +1,6 @@
 import { useState } from "react";
 // #1186 Phase 2-B: types/action → types/v3 + processFlowMetadata 移行
+import { useVisibleStepKinds } from "./internal/stepKindVisibility";
 import type {
   Step,
   StepKind as StepType,
@@ -20,6 +21,7 @@ import { createDefaultStep } from "../../store/processFlowStore";
 // #1332 Codex 10 巡目 M1: 子 step duplicate / 追加時の id 採番を LocalId に統一
 import { nextLocalId, collectAllProcessFlowLocalIds } from "../../utils/localIdGenerator";
 import { StepCard } from "./StepCard";
+import { KeyName } from "../common/KeyName";
 
 interface Props {
   step: TransactionScopeStep;
@@ -90,6 +92,8 @@ function InlineStepList({
   conventions,
   group,
 }: InlineStepListProps) {
+  // 「基本だけ」: 基本の 8 種と、この処理フローで使っている種類だけ。「すべてのブロック」で全部 (#1766)
+  const subKinds = useVisibleStepKinds(ALL_SUB_STEP_TYPES);
   const [showTypePicker, setShowTypePicker] = useState(false);
 
   const addStep = (type: StepType) => {
@@ -170,12 +174,13 @@ function InlineStepList({
         </button>
         {showTypePicker && (
           <div className="inline-type-picker">
-            {ALL_SUB_STEP_TYPES.map((t) => (
+            {subKinds.kinds.map((t) => (
               <button key={t} className="inline-type-btn" onClick={() => addStep(t)}>
                 <i className={`bi ${STEP_TYPE_ICONS[t]}`} style={{ color: STEP_TYPE_COLORS[t] }} />
                 {STEP_TYPE_LABELS[t]}
               </button>
             ))}
+{subKinds.hidden > 0 && (<button type="button" className="inline-type-btn" onClick={subKinds.onShowAll} data-testid="sub-step-show-all" title="「基本だけ」で隠しているブロックも出す (表示の設定は変えない)"><i className="bi bi-three-dots" /> すべてのブロック (ほかに {subKinds.hidden} 種)</button>)}
           </div>
         )}
       </div>
@@ -218,7 +223,7 @@ export function TransactionScopeStepPanel({
         <div className="col-6" data-field-path="isolationLevel">
           <label className="form-label">
             <i className="bi bi-shield-lock me-1" />
-            分離レベル (isolationLevel)
+            分離レベル<KeyName>isolationLevel</KeyName>
           </label>
           <select
             className="form-select form-select-sm"
@@ -257,7 +262,7 @@ export function TransactionScopeStepPanel({
         <div className="col-4" data-field-path="timeoutMs">
           <label className="form-label">
             <i className="bi bi-stopwatch me-1" />
-            タイムアウト (timeoutMs)
+            タイムアウト<KeyName>timeoutMs</KeyName>
           </label>
           <div className="input-group input-group-sm">
             <input
@@ -281,7 +286,7 @@ export function TransactionScopeStepPanel({
         <div className="col-12">
           <label className="form-label">
             <i className="bi bi-arrow-counterclockwise me-1" />
-            rollback トリガー (rollbackOn)
+            取り消す契機<KeyName>rollbackOn</KeyName>
             <span className="text-muted ms-1" style={{ fontSize: "0.75rem" }}>
               — errors カタログの key を選択。未選択は「すべての例外で rollback」
             </span>
@@ -337,9 +342,9 @@ export function TransactionScopeStepPanel({
         <div className="col-12">
           <label className="form-label">
             <i className="bi bi-box-arrow-right me-1" />
-            TX 外参照可な変数 (outputBinding.expose)
+            トランザクションの外から読める変数<KeyName>outputBinding.expose</KeyName>
             <span className="text-muted ms-1" style={{ fontSize: "0.75rem" }}>
-              — TX 内 step の outputBinding.name を列挙すると <code>{`@var.action.${step.outputBinding?.name ?? "<txName>"}.<name>.<field>`}</code> で TX 外参照可
+              — トランザクションの中の工程の結果変数名を並べると <code>{`@var.action.${step.outputBinding?.name ?? "<txName>"}.<name>.<field>`}</code> で外から読める
             </span>
           </label>
           <div className="text-muted small mb-1">
@@ -372,7 +377,7 @@ export function TransactionScopeStepPanel({
           {!step.outputBinding?.name && (
             <div className="text-muted small mt-1">
               <i className="bi bi-info-circle me-1" />
-              先に結果変数名 (outputBinding) を上部で設定してください。
+              先に結果変数名<KeyName>outputBinding</KeyName> を上部で設定してください。
             </div>
           )}
         </div>
@@ -381,7 +386,7 @@ export function TransactionScopeStepPanel({
       <div className="mb-2" data-field-path="steps">
         <label className="form-label small">
           <i className="bi bi-shield-fill me-1" style={{ color: "color-mix(in srgb, var(--hm-hue-red) 80%, var(--hm-fg))" }} />
-          TX 内のステップ (steps) — atomic 単位で実行
+          トランザクションの中の工程<KeyName>steps</KeyName> — まとめて 1 回で実行
         </label>
         <div className="border rounded p-2" style={{ background: "color-mix(in srgb, var(--hm-hue-red) 4%, transparent)" }}>
           <InlineStepList
@@ -411,7 +416,7 @@ export function TransactionScopeStepPanel({
         >
           <i className={`bi bi-chevron-${onCommitOpen ? "down" : "right"}`} />
           <i className="bi bi-check2-circle" style={{ color: "color-mix(in srgb, var(--hm-hue-green) 80%, var(--hm-fg))" }} />
-          onCommit (commit 成功後の追加処理、任意)
+          確定のあとの処理 (任意)<KeyName>onCommit</KeyName>
           {(step.onCommit ?? []).length > 0 && (
             <span className="badge bg-success ms-1" style={{ fontSize: "0.7rem" }}>
               {(step.onCommit ?? []).length}
@@ -450,7 +455,7 @@ export function TransactionScopeStepPanel({
         >
           <i className={`bi bi-chevron-${onRollbackOpen ? "down" : "right"}`} />
           <i className="bi bi-arrow-counterclockwise" style={{ color: "color-mix(in srgb, var(--hm-hue-red) 80%, var(--hm-fg))" }} />
-          onRollback (rollback 後の補償処理、任意)
+          取り消しのあとの補償処理 (任意)<KeyName>onRollback</KeyName>
           {(step.onRollback ?? []).length > 0 && (
             <span className="badge bg-danger ms-1" style={{ fontSize: "0.7rem" }}>
               {(step.onRollback ?? []).length}

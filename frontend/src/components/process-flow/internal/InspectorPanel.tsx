@@ -62,7 +62,6 @@ export function InspectorPanel({
     <aside className="process-flow-inspector-pane" data-region="メタ情報・入出力">
       <div className="process-flow-pane-header">
         <div>
-          <span className="process-flow-pane-kicker">Inspector</span>
           <h2>詳細</h2>
         </div>
         <EditLevelToggle value={editLevel} onChange={onChangeEditLevel} disabled={isReadonly} />

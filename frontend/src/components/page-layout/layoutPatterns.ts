@@ -64,7 +64,7 @@ export const PAGE_LAYOUT_PATTERNS: PageLayoutPattern[] = [
 export const CUSTOM_PAGE_LAYOUT_PATTERN: PageLayoutPattern = {
   id: "custom",
   label: "カスタム",
-  description: "既存の region 構成をそのまま使います。",
+  description: "今の領域の構成をそのまま使います。",
   previewClassName: "plm-preview-layout-custom",
   regions: [],
 };

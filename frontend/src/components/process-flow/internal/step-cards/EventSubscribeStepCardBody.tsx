@@ -3,6 +3,7 @@
 // filter は式入力のため ReferenceCompletionTextarea で補完対応 (#1282)。
 // #1308 Phase B: filter textarea に @this / @self 補完を追加。
 
+import { KeyName } from "../../../common/KeyName";
 import type { EventSubscribeStep, EventTopic, ProcessFlow, TemplateString } from "../../../../types/v3";
 import type { WorkspaceRefs } from "../../../../utils/reference-completer/types";
 import { topicResolver } from "../../../../utils/reference-completer/workspaceResolver";
@@ -63,7 +64,7 @@ export function EventSubscribeStepCardBody({
         <div className="col-12">
           <label className="form-label">
             <i className="bi bi-funnel me-1" />
-            filter (式)
+            絞り込み (式)<KeyName>filter</KeyName>
           </label>
           <ReferenceCompletionTextarea
             value={step.filter ?? ""}

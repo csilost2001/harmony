@@ -231,14 +231,14 @@ export function EnvVarsCatalogPanel({
         >
           <i className={`bi bi-chevron-${expanded ? "down" : "right"}`} />
           <i className="bi bi-sliders" />
-          {" "}環境変数 (envVars: {keys.length} 件)
+          {" "}環境変数 ({keys.length} 件)<KeyName>envVars</KeyName>
         </button>
       )}
       {showBody && (
         <div className="catalog-panel-body">
           <div className="catalog-help">
             環境別 (dev/staging/prod) の設定値。<code>@env.&lt;KEY&gt;</code> で式から参照。
-            秘匿値は <strong>secrets</strong> カタログ側で扱う。
+            秘匿値は <strong>秘密の値</strong> の目録で扱う。
           </div>
           {keys.length === 0 && <EmptyState compact noun="エントリ" icon="bi-journal-plus" hint="「追加」から登録します。" />}
           {keys.map((k) => {
@@ -316,7 +316,7 @@ export function EnvVarsCatalogPanel({
                   </label>
                   <div className="catalog-wide">
                     <div className="form-label small fw-semibold mb-1">
-                      values (環境別)
+                      環境別の値<KeyName>values</KeyName>
                     </div>
                     <ValuesEditor
                       type={e.type}

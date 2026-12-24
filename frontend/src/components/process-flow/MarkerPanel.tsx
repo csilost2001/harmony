@@ -90,7 +90,7 @@ export function MarkerPanel({ group, onChange, expanded, onExpandedChange, rende
       help={(
         <>
           <br />
-          <strong>committed な内容を編集させたい場合は kind=TODO + 命令形</strong>で
+          <strong>確定した内容を編集させたい場合は、種類を「TODO」にして命令形</strong>で
           (「〜を追加して」「〜を削除して」)。質問や注目は AI が保守的に保留します。
         </>
       )}

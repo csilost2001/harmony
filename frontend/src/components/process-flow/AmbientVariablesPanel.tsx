@@ -61,15 +61,15 @@ export function AmbientVariablesPanel({ group, onChange, expanded: expandedProp,
         >
           <i className={`bi bi-chevron-${expanded ? "down" : "right"}`} />
           <i className="bi bi-box-arrow-in-down-left" />
-          {" "}Ambient 変数 (ambientVariables: {vars.length} 件)
+          {" "}自動で入る変数 ({vars.length} 件)<KeyName>ambientVariables</KeyName>
         </button>
       )}
       {showBody && (
         <div className="catalog-panel-body">
           <div className="catalog-help">
-            ミドルウェア / フレームワーク由来の自動注入変数を宣言。@requestId / @traceId 等、
-            inputs にも outputBinding にも無い @ 参照を valid 化 (@fieldErrors の暗黙束縛は
-            #1221 で廃止、ValidationStep.fieldErrorsVar の明示宣言で扱う)。
+            ミドルウェア / フレームワークが自動で入れる変数 (@requestId / @traceId など) を宣言します。
+            アクションの入力にも工程の結果変数にも無い @ 参照を、ここで宣言すると誤りにしません
+            (入力チェックの誤りの一覧は、入力チェックの工程で変数名を決めて使います)。
           </div>
           {vars.length === 0 && <EmptyState compact noun="エントリ" icon="bi-journal-plus" hint="「追加」から登録します。" />}
           {vars.map((v, i) => {

@@ -1,0 +1,18 @@
+/* 「詳しい設定」の畳み (#1766。components/common/AdvancedFold.tsx) */
+.adv-fold { margin: 8px 0; border: 1px solid var(--hm-border); border-radius: 6px; background: var(--hm-surface); }
+.adv-fold-summary {
+  list-style: none;
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px;
+  padding: 6px 10px; cursor: pointer; font-size: calc(12px * var(--hm-font-scale)); font-weight: 600; color: var(--hm-fg);
+}
+.adv-fold-summary::-webkit-details-marker { display: none; }
+.adv-fold-summary::before { content: "▸"; color: var(--hm-fg-muted); }
+.adv-fold[open] > .adv-fold-summary::before { content: "▾"; }
+.adv-fold-summary:focus-visible { outline: 2px solid var(--hm-focus); outline-offset: -2px; }
+.adv-fold-count { font-weight: 400; padding: 0 6px; border-radius: 8px; background: var(--hm-accent-soft); color: var(--hm-fg); }
+.adv-fold-hint { font-weight: 400; color: var(--hm-fg-muted); font-size: calc(11px * var(--hm-font-scale)); }
+.adv-fold-body { padding: 0 10px 8px; }
+/* 「すべて」: 畳まず、枠も見出しも出さない (今までと同じ見え方) */
+.adv-fold.adv-fold-flat { margin: 0; border: 0; border-radius: 0; background: transparent; }
+.adv-fold.adv-fold-flat > .adv-fold-body { padding: 0; }
+.adv-fold-summary[hidden] { display: none; }

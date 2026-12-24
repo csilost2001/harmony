@@ -62,7 +62,7 @@ describe("ExternalSystemCatalogPanel — client credentials (#1631)", () => {
 
   it("方式を oauth2 からほかに変えると、隠れる欄 (鍵の取り先など) も消す", () => {
     render(<Host initial={flow({ kind: "oauth2", tokenUrl: "https://x", audience: "a", scope: "s", clientIdRef: "@secret.i", clientSecretRef: "@secret.s" })} />);
-    fireEvent.change(screen.getByDisplayValue("oauth2"), { target: { value: "bearer" } });
+    fireEvent.change(screen.getByDisplayValue("OAuth 2.0"), { target: { value: "bearer" } });
     expect(dump().runner.auth).toEqual({ kind: "bearer" });
   });
 

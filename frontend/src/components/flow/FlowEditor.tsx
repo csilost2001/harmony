@@ -1103,7 +1103,7 @@ function FlowEditorInner() {
       needsFitViewRef.current = imported.screens.length > 0;
     } catch (e) {
       showError({
-        title: "プロジェクトのインポートに失敗しました",
+        title: "ワークスペースの取り込みに失敗しました",
         message: projectImportFailureText(e),
         error: e,
       });
@@ -1305,7 +1305,7 @@ function FlowEditorInner() {
         onAddScreen={handleOpenAddScreen}
         onAddTransition={isReadonly || screenCount < 1 ? undefined : () => setShowAddTransition(true)}
         onAddGroup={() => { handleAddGroup().catch((err) => reportFailure(err, "グループの追加")); }}
-        onRenameProject={(name) => { handleRenameProject(name).catch((err) => reportFailure(err, "プロジェクト名の変更")); }}
+        onRenameProject={(name) => { handleRenameProject(name).catch((err) => reportFailure(err, "ワークスペース名の変更")); }}
         onClearAll={() => { handleClearAll().catch((err) => reportFailure(err, "画面フローの全削除")); }}
         onExportJSON={handleExportJSON}
         onImportJSON={(json) => { handleImportJSON(json).catch((err) => reportFailure(err, "画面フローの取り込み")); }}
@@ -1343,7 +1343,7 @@ function FlowEditorInner() {
         {isLoading ? (
           <div className="flow-loading">
             <div className="spinner" />
-            <p>プロジェクトを読み込み中...</p>
+            <p>ワークスペースを読み込み中...</p>
           </div>
         ) : (
           <ReactFlow

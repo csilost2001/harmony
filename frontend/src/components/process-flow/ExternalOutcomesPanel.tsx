@@ -13,6 +13,7 @@ import {
 } from "../../utils/processFlowMetadata";
 // #1332 Codex 10 巡目 M1: side-effect step.id は schema 規範 (LocalId) で採番
 import { nextLocalId, collectAllProcessFlowLocalIds } from "../../utils/localIdGenerator";
+import { STEP_TYPE_LABELS } from "../../utils/processFlowMetadata";
 
 interface Props {
   step: ExternalSystemStep;
@@ -22,9 +23,9 @@ interface Props {
 }
 
 const ACTIONS: Array<{ value: "continue" | "abort" | "compensate"; label: string }> = [
-  { value: "continue", label: "continue (続行)" },
-  { value: "abort", label: "abort (中断)" },
-  { value: "compensate", label: "compensate (補償)" },
+  { value: "continue", label: "続ける" },
+  { value: "abort", label: "中止する" },
+  { value: "compensate", label: "補償する" },
 ];
 
 const OUTCOME_LABEL: Record<ExternalCallOutcome, string> = {
@@ -142,7 +143,7 @@ export function ExternalOutcomesPanel({ step, group, onChange, onCommit }: Props
                     value={spec.description ?? ""}
                     onChange={(e) => setOutcome(key, { description: e.target.value || undefined })}
                     onBlur={() => onCommit?.()}
-                    placeholder="description (任意)"
+                    placeholder="説明 (任意)"
                     style={{ fontSize: "0.8rem" }}
                   />
                   <select
@@ -212,10 +213,7 @@ export function ExternalOutcomesPanel({ step, group, onChange, onCommit }: Props
                       onChange={(e) => updateSideEffect(key, i, { kind: e.target.value } as Partial<NonReturnStep>)}
                       style={{ width: 110, fontSize: "0.75rem" }}
                     >
-                      <option value="log">log</option>
-                      <option value="dbAccess">dbAccess</option>
-                      <option value="externalSystem">externalSystem</option>
-                      <option value="compute">compute</option>
+                      {(["log", "dbAccess", "externalSystem", "compute"] as const).map((k) => <option key={k} value={k}>{STEP_TYPE_LABELS[k] ?? k}</option>)}
                     </select>
                     <input
                       type="text"
@@ -223,7 +221,7 @@ export function ExternalOutcomesPanel({ step, group, onChange, onCommit }: Props
                       value={se.description ?? ""}
                       onChange={(e) => updateSideEffect(key, i, { description: e.target.value })}
                       onBlur={() => onCommit?.()}
-                      placeholder="description (詳細は JSON で)"
+                      placeholder="詳細は JSON で"
                       style={{ fontSize: "0.75rem" }}
                     />
                     <button

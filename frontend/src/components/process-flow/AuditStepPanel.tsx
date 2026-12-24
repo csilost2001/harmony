@@ -92,8 +92,8 @@ export function AuditStepPanel({ step, onChange, onCommit, conventions }: Props)
             }}
           >
             <option value="">— (実装で自動判定)</option>
-            <option value="success">success (成功)</option>
-            <option value="failure">failure (失敗)</option>
+            <option value="success">成功</option>
+            <option value="failure">失敗</option>
           </select>
         </div>
         <div className="col-8" data-field-path="reason">

@@ -3,6 +3,7 @@
 // 副次 silent bug fix: input field 名と書込 field 名を `responseRef` → `responseId` に修正
 // (v3 schema ReturnStep.responseId、`responseRef` は schema 外で unevaluatedProperties: false reject)。
 
+import { KeyName } from "../../../common/KeyName";
 import type { ReturnStep, LocalId, TemplateString } from "../../../../types/v3";
 import { ConvCompletionInput } from "../../../common/ConvCompletionInput";
 import type {
@@ -38,7 +39,7 @@ export function ReturnStepCardBody({
         />
       </div>
       <div className="col-6" data-field-path="bodyExpression">
-        <label className="form-label">bodyExpression</label>
+        <label className="form-label">返す本文 (式)<KeyName>bodyExpression</KeyName></label>
         <ConvCompletionInput
           className="form-control form-control-sm"
           value={step.bodyExpression ?? ""}

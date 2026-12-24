@@ -351,7 +351,7 @@ describe("BranchStepCardBody", () => {
         onNavigateCommon={noop}
       />,
     );
-    const errorVarInput = container.querySelector('input[placeholder*="errorVar"]') as HTMLInputElement | null;
+    const errorVarInput = container.querySelector('input[placeholder*="例外を入れる変数"]') as HTMLInputElement | null;
     expect(errorVarInput).not.toBeNull();
     expect(errorVarInput?.value).toBe("caughtError");
   });
@@ -375,7 +375,7 @@ describe("BranchStepCardBody", () => {
         onNavigateCommon={noop}
       />,
     );
-    const errorVarInput = container.querySelector('input[placeholder*="errorVar"]') as HTMLInputElement;
+    const errorVarInput = container.querySelector('input[placeholder*="例外を入れる変数"]') as HTMLInputElement;
     fireEvent.change(errorVarInput, { target: { value: "caughtError" } });
     expect(onChange).toHaveBeenCalled();
     const lastCall = onChange.mock.calls[onChange.mock.calls.length - 1][0];
@@ -547,7 +547,7 @@ describe("TransactionScopeStepCardBody", () => {
         onNavigateCommon={noop}
       />,
     );
-    expect(container.textContent).toContain("TX 外参照可な変数");
+    expect(container.textContent).toContain("トランザクションの外から読める変数");
     const exposeInput = container.querySelector('[data-field-path="outputBinding.expose"] input') as HTMLInputElement | null;
     expect(exposeInput).not.toBeNull();
     expect(exposeInput?.value).toBe("newOrder, paymentReceipt");

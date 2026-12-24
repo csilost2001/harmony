@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ProcessFlow, Step, StepType } from "../../../types/v3";
+import { useVisibleStepKinds } from "./stepKindVisibility";
 import type { StepWithSubSteps } from "../../../utils/actionUtils";
 // #1186 Phase 2-D: constants は processFlowMetadata から
 import {
@@ -56,6 +57,8 @@ export function InlineStepList({
   group,
   readOnly = false,
 }: InlineStepListProps) {
+  // 「基本だけ」: 基本の 8 種と、この処理フローで使っている種類だけ。「すべてのブロック」で全部 (#1766)
+  const subKinds = useVisibleStepKinds(ALL_SUB_STEP_TYPES);
   const [showTypePicker, setShowTypePicker] = useState(false);
 
   const addStep = (type: StepType) => {
@@ -138,12 +141,13 @@ export function InlineStepList({
           </button>
           {showTypePicker && (
             <div className="inline-type-picker">
-              {ALL_SUB_STEP_TYPES.map((t) => (
+              {subKinds.kinds.map((t) => (
                 <button key={t} className="inline-type-btn" onClick={() => addStep(t)}>
                   <i className={`bi ${STEP_TYPE_ICONS[t]}`} style={{ color: STEP_TYPE_COLORS[t] }} />
                   {STEP_TYPE_LABELS[t]}
                 </button>
               ))}
+{subKinds.hidden > 0 && (<button type="button" className="inline-type-btn" onClick={subKinds.onShowAll} data-testid="sub-step-show-all" title="「基本だけ」で隠しているブロックも出す (表示の設定は変えない)"><i className="bi bi-three-dots" /> すべてのブロック (ほかに {subKinds.hidden} 種)</button>)}
             </div>
           )}
         </div>

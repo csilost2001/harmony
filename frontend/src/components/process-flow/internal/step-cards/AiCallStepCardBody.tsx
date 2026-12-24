@@ -4,6 +4,7 @@
 // #1016 follow-up (2026-05-20): generic StepCardBodyBaseProps<AiCallStep> で type narrow、@ts-nocheck 除去。
 // #1258 follow-up: modelRef を ReferenceCompletionInput に置換して補完対応。
 
+import { KeyName } from "../../../common/KeyName";
 import type { AiCallStep, Identifier } from "../../../../types/v3";
 import type { WorkspaceRefs } from "../../../../utils/reference-completer/types";
 import { modelRefResolver } from "../../../../utils/reference-completer/workspaceResolver";
@@ -27,7 +28,7 @@ export function AiCallStepCardBody({
         <div className="col-12">
           <label className="form-label">
             <i className="bi bi-cpu me-1" />
-            modelRef (context.catalogs.modelEndpoints のキー)
+            使うモデル (モデルの目録のキー)<KeyName>modelRef</KeyName>
           </label>
           <ReferenceCompletionInput
             value={step.modelRef ?? ""}
@@ -68,7 +69,7 @@ export function AiCallStepCardBody({
       <div className="form-group">
         <label className="form-label small">
           <i className="bi bi-sliders me-1" />
-          parameters (任意、JSON: temperature / maxTokens 等)
+          呼び出しの設定 (任意、JSON: temperature / maxTokens など)<KeyName>parameters</KeyName>
         </label>
         <textarea
           className="form-control form-control-sm"

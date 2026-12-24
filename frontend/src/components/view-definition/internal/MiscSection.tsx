@@ -3,6 +3,7 @@
  *
  * pageSize / groupBy 等の補助オプション。
  */
+import { KeyName } from "../../common/KeyName";
 import type { ViewDefinition } from "../../../types/v3/view-definition";
 import type { Identifier } from "../../../types/v3/common";
 import type { ViewDefinitionIssue } from "../../../schemas/viewDefinitionValidator";
@@ -51,7 +52,7 @@ export function MiscSection({
 
         {/* groupBy */}
         <div className="tbl-field">
-          <span>groupBy</span>
+          <span>まとめる列<KeyName>groupBy</KeyName></span>
           <select
             value={viewDefinition.groupBy ?? ""}
             onChange={(e) => updateWithDraft((d) => {

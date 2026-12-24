@@ -262,3 +262,25 @@ export const DASHBOARD_ITEM: MenuItem = {
   route: "/",
   activePaths: ["/"],
 };
+
+// ── 「基本だけ」のときのメニュー (#1766) ───────────────────────────────
+
+/**
+ * 「基本だけ」のときにいつも出す項目 (8 件)。残り (画面の部品・業務フロー・帳票・マーカー・連携と運用・AI 設定) は、
+ * メニューの一番下の「すべて表示」を 1 回押すと出る。機能は消さない (Ctrl+K・URL・リンクからはいつも届く)。
+ */
+export const BASIC_MENU_ITEM_IDS: readonly string[] = [
+  "screen-flow", "screen-list", "process-flow", "section-data", "section-project-rules", "design-document", "design-analysis", "workspace-list",
+];
+
+/** 「基本だけ」で隠す項目のうち、設計が 1 件でもあれば出す項目 (AI や取り込みで増えた設計を見落とさない) */
+export const DESIGN_BACKED_MENU_ITEM_IDS: readonly string[] = ["section-screen-parts", "business-flow-list", "report-list", "markers"];
+
+/**
+ * 「基本だけ」のときのメニューの項目。いつもの 8 件に、開いている画面の項目・設計がある項目を足す (並びは MENU_ITEMS のまま)。
+ * hidden は、出していない項目の数 (「すべて表示」の横に出す)。
+ */
+export function basicMenuItems(opts: { isActive: (item: MenuItem) => boolean; withDesigns: ReadonlySet<string> }): { shown: MenuItem[]; hidden: number } {
+  const shown = MENU_ITEMS.filter((m) => BASIC_MENU_ITEM_IDS.includes(m.id) || opts.withDesigns.has(m.id) || opts.isActive(m));
+  return { shown, hidden: MENU_ITEMS.length - shown.length };
+}

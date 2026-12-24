@@ -75,7 +75,7 @@ export function ErrorCatalogPanel({ group, onChange, expanded: expandedProp, onE
         >
           <i className={`bi bi-chevron-${expanded ? "down" : "right"}`} />
           <i className="bi bi-exclamation-diamond" />
-          {" "}エラーカタログ (errors: {keys.length} 件)
+          {" "}エラーカタログ ({keys.length} 件)<KeyName>errors</KeyName>
         </button>
       )}
       {showBody && (

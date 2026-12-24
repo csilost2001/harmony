@@ -1,3 +1,4 @@
+import { KeyName } from "../common/KeyName";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useTransientState } from "../../hooks/useTransientState";
 import { KindSections } from "./KindSections";
@@ -47,12 +48,12 @@ const RELATION_KIND_OPTIONS: GenericRelationKind[] = [
 ];
 
 const RELATION_KIND_LABELS: Record<GenericRelationKind, string> = {
-  extends: "継承 (extends)",
-  implements: "実装 (implements)",
-  uses: "利用 (uses)",
-  transformsFrom: "変換元 (transformsFrom)",
-  transformsTo: "変換先 (transformsTo)",
-  appliesTo: "適用対象 (appliesTo)",
+  extends: "継承",
+  implements: "実装",
+  uses: "利用",
+  transformsFrom: "変換元",
+  transformsTo: "変換先",
+  appliesTo: "適用対象",
 };
 
 /**
@@ -568,11 +569,11 @@ function GenericDefinitionEditorBody() {
   }, [kind, decodedName, navigate, wsPath]);
 
   if (!kind) {
-    return <div style={{ padding: "24px", color: "color-mix(in srgb, var(--hm-hue-red) 80%, var(--hm-fg))" }}>不正な kind です</div>;
+    return <div style={{ padding: "24px", color: "color-mix(in srgb, var(--hm-hue-red) 80%, var(--hm-fg))" }}>開けません: 汎用定義の種類が分かりません (URL を確かめてください)</div>;
   }
 
   if (!decodedName) {
-    return <div style={{ padding: "24px", color: "color-mix(in srgb, var(--hm-hue-red) 80%, var(--hm-fg))" }}>不正な kind または name です</div>;
+    return <div style={{ padding: "24px", color: "color-mix(in srgb, var(--hm-hue-red) 80%, var(--hm-fg))" }}>開けません: 汎用定義の種類か名前が分かりません (URL を確かめてください)</div>;
   }
 
   if (loading) {
@@ -1086,7 +1087,7 @@ function GenericDefinitionEditorBody() {
 
         <section style={{ marginBottom: "24px" }}>
           <h3 style={{ fontSize: "1rem", marginBottom: "4px" }}>
-            マッピングヒント (mappingHints)
+            マッピングヒント<KeyName>mappingHints</KeyName>
             <span style={{ fontSize: "0.8rem", color: "var(--hm-fg-muted)", fontWeight: "normal", marginLeft: "8px" }}>
               JSON 形式。コード生成 AI 向けのヒント情報
             </span>

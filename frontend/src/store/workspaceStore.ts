@@ -1,4 +1,5 @@
 import { mcpBridge } from "../mcp/mcpBridge";
+import { noteWorkspaceCreated } from "./featureLevelStore";
 
 const LOCKDOWN_WORKSPACE_ID = "lockdown";
 
@@ -324,6 +325,8 @@ export async function initAndOpen(path: string): Promise<void> {
     _setState({ loading: true, error: null, closedByBroadcast: false });
     try {
       await mcpBridge.request("workspace.open", { path, init: true });
+      // 新しいワークスペースを作った: 初めて使うブラウザなら「基本だけ」から始める (#1766)
+      noteWorkspaceCreated();
       await loadWorkspaces();
     } catch (e) {
       _setState({
@@ -374,9 +377,11 @@ export async function previewCreateWorkspace(name: string): Promise<CreatePrevie
  * 作る・複製するで開いたあと、一覧を読み直して、開いたワークスペースの ID を返す。
  * 失敗したときは、画面の状態 (loading / error) を変えずに投げる (入れた名前を消さず、その場で理由を出すため)
  */
-async function _openByStarter(method: "workspace.create" | "workspace.openSample", params: Record<string, unknown>): Promise<string> {
+async function _openByStarter(method: "workspace.create" | "workspace.openSample", params: Record<string, unknown>, onOpened?: () => void): Promise<string> {
   return _tracked(async () => {
     const res = (await mcpBridge.request(method, params)) as { active?: { id?: string } };
+    // 一覧を読み直す (画面がワークスペースへ移る) 前に知らせる
+    onOpened?.();
     _setState({ closedByBroadcast: false });
     await loadWorkspaces();
     const wsId = _state.active?.id ?? res.active?.id;
@@ -387,7 +392,9 @@ async function _openByStarter(method: "workspace.create" | "workspace.openSample
 
 /** 名前で新しいワークスペースを作り、開く */
 export async function createNamedWorkspace(name: string): Promise<string> {
-  return _openByStarter("workspace.create", { name });
+  // 新しいワークスペースを作った: 初めて使うブラウザなら「基本だけ」から始める (#1766)。サンプルを開くときは変えない。
+  // ワークスペースに入る (初めての印が外れる) 前に決める
+  return _openByStarter("workspace.create", { name }, noteWorkspaceCreated);
 }
 
 /** サンプルを開く。continue = 前の複製を続きから (中身は変えない)・new = 新しく複製する */

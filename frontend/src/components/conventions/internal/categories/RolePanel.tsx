@@ -64,10 +64,10 @@ export function RolePanel({
         <thead>
           <tr>
             <th>key (@conv.role.xxx)</th>
-            <th title="name">名前</th>
-            <th title="description">説明</th>
-            <th title="permissions">権限 (カンマ区切り)</th>
-            <th title="inherits">引き継ぐロール (カンマ区切り)</th>
+            <th title="設計データの名前: name">名前</th>
+            <th title="設計データの名前: description">説明</th>
+            <th title="設計データの名前: permissions">権限 (カンマ区切り)</th>
+            <th title="設計データの名前: inherits">引き継ぐロール (カンマ区切り)</th>
             <th></th>
           </tr>
         </thead>

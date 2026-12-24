@@ -1,3 +1,4 @@
+import { KeyName } from "../common/KeyName";
 import type { ActionDefinition } from "../../types/v3";
 
 interface Props {
@@ -22,8 +23,8 @@ export function ActionTransactionField({ action, onChange }: Props) {
         onChange={(e) => onChange({ transaction: e.target.checked ? "mandatory" : undefined })}
       />
       <label className="form-check-label small" htmlFor={`action-transaction-${String(action.id)}`}>
-        取引の中でだけ呼ばれる
-        <span className="text-muted"> (transaction: mandatory。取引の外から共通処理で呼ぶと、点検の error になります)</span>
+        取引の中でだけ呼ばれる<KeyName>transaction: mandatory</KeyName>
+        <span className="text-muted"> (取引の外から共通処理で呼ぶと、点検のエラーになります)</span>
       </label>
     </div>
   );

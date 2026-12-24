@@ -3,6 +3,7 @@
 // payload は式入力のため ReferenceCompletionTextarea で補完対応 (#1282)。
 // #1308 Phase B: payload textarea に @this / @self 補完を追加。
 
+import { KeyName } from "../../../common/KeyName";
 import type { EventPublishStep, EventTopic, ProcessFlow, TemplateString } from "../../../../types/v3";
 import type { WorkspaceRefs } from "../../../../utils/reference-completer/types";
 import { topicResolver } from "../../../../utils/reference-completer/workspaceResolver";
@@ -63,7 +64,7 @@ export function EventPublishStepCardBody({
         <div className="col-12">
           <label className="form-label">
             <i className="bi bi-box-arrow-up me-1" />
-            payload (式)
+            送る内容 (式)<KeyName>payload</KeyName>
           </label>
           <ReferenceCompletionTextarea
             value={step.payload ?? ""}

@@ -1,6 +1,7 @@
 /**
  * ProcessFlow.context.catalogs.externalSystems 編集パネル (#278 / #570 v3 移行)
  */
+import { EXTERNAL_AUTH_KIND_LABELS } from "./internal/stepCardConstants";
 import { useEffect, useState } from "react";
 import type { ProcessFlow, ExternalSystemCatalogEntry, ExternalAuth, ExternalAuthKind } from "../../types/v3";
 import { EmptyState } from "../common/EmptyState";
@@ -81,7 +82,7 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
         >
           <i className={`bi bi-chevron-${expanded ? "down" : "right"}`} />
           <i className="bi bi-cloud" />
-          {" "}外部システム (externalSystems: {keys.length} 件)
+          {" "}外部システム ({keys.length} 件)<KeyName>externalSystems</KeyName>
         </button>
       )}
       {showBody && (
@@ -148,7 +149,7 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
                         updateEntry(k, { auth: kind === "oauth2" ? { ...auth, kind } : { ...rest, kind } });
                       }}
                     >
-                      {AUTH_KINDS.map((a) => <option key={a} value={a}>{a}</option>)}
+                      {AUTH_KINDS.map((a) => <option key={a} value={a}>{EXTERNAL_AUTH_KIND_LABELS[a] ?? a}</option>)}
                     </select>
                   </label>
                   <label>
@@ -196,7 +197,7 @@ export function ExternalSystemCatalogPanel({ group, onChange, expanded: expanded
                         />
                       </label>
                       <label>
-                        scope (空白で区切る)<KeyName>auth.scope</KeyName>
+                        範囲 (空白で区切る)<KeyName>auth.scope</KeyName>
                         <input
                           className="form-control form-control-sm"
                           aria-label="scope"

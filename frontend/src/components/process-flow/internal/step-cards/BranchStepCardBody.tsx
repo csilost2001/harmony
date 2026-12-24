@@ -118,11 +118,11 @@ export function BranchStepCardBody({
               <span className="branch-code-badge">{br.code}</span>
               {br.condition?.kind === "tryCatch" ? (
                 <div className="d-flex align-items-center gap-1 flex-grow-1" onClick={(e) => e.stopPropagation()} data-field-path={`branches[${bi}].condition`}>
-                  <span className="badge bg-info text-dark" style={{ fontSize: "0.7rem" }}>tryCatch</span>
+                  <span className="badge bg-info text-dark" style={{ fontSize: "0.7rem" }} title="設計データの名前: tryCatch">例外を受ける</span>
                   <input
                     className="form-control form-control-sm"
                     value={br.condition.errorCode}
-                    placeholder="errorCode (例: STOCK_SHORTAGE)"
+                    placeholder="エラーコード (例: STOCK_SHORTAGE)"
                     onChange={(e) => setBranchAt(bi, {
                       ...br,
                       condition: { kind: "tryCatch", errorCode: e.target.value as ErrorCode, errorVar: br.condition && br.condition.kind === "tryCatch" ? br.condition.errorVar : undefined },
@@ -134,7 +134,7 @@ export function BranchStepCardBody({
                   <input
                     className="form-control form-control-sm"
                     value={br.condition.errorVar ?? ""}
-                    placeholder="errorVar (例: caughtError)"
+                    placeholder="例外を入れる変数 (例: caughtError)"
                     title="catch block 内で @var.<errorVar>.code / .message 参照に使う変数名 (任意 / camelCase)"
                     pattern="^[a-z][a-zA-Z0-9]*$"
                     onChange={(e) => {
@@ -178,7 +178,7 @@ export function BranchStepCardBody({
                   <button
                     type="button"
                     className="btn btn-sm btn-link text-muted p-0"
-                    title="tryCatch variant に切替"
+                    title="例外を受ける形に切り替える"
                     onClick={(e) => {
                       e.stopPropagation();
                       setBranchAt(bi, {

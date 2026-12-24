@@ -9,6 +9,7 @@ import { isValidNodeId, parseRefreshInterval } from "./layoutModel";
 import { AttrClipboardBar } from "./AttrClipboardBar";
 import { applyAttrs } from "../../utils/itemAttrs";
 import { isPlainEnter } from "../../utils/imeKeys";
+import { AdvancedFold } from "../common/AdvancedFold";
 import { showToast } from "../../utils/toast";
 import { ScreenStreamEditor } from "./ScreenStreamEditor";
 import { NavParamsEditor } from "./NavParamsEditor";
@@ -167,8 +168,11 @@ function ScreenPanel({ issues, onSelect, items, nodes, editable, refreshInterval
       {onRefreshIntervalChange && (
         <>
           <h2 className="sld-group-title">画面の設定</h2>
-          <RefreshIntervalField value={refreshIntervalSeconds} editable={editable} onChange={onRefreshIntervalChange} />
-          {onStreamChange && <ScreenStreamEditor value={stream} editable={editable} targets={targets} hasRefreshInterval={refreshIntervalSeconds !== undefined} screenPath={screenPath} onChange={onStreamChange} />}
+          {/* 「基本だけ」: 読み直しの間隔・サーバの流し (SSE) は「詳しい設定」に畳む。値があれば開いて出す (#1766) */}
+          <AdvancedFold filled={(refreshIntervalSeconds !== undefined ? 1 : 0) + (stream ? 1 : 0)} testId="layout-screen-advanced">
+            <RefreshIntervalField value={refreshIntervalSeconds} editable={editable} onChange={onRefreshIntervalChange} />
+            {onStreamChange && <ScreenStreamEditor value={stream} editable={editable} targets={targets} hasRefreshInterval={refreshIntervalSeconds !== undefined} screenPath={screenPath} onChange={onStreamChange} />}
+          </AdvancedFold>
         </>
       )}
       {issues.length > 0 && <h2 className="sld-group-title">要確認</h2>}
@@ -378,6 +382,8 @@ function NodePanel(props: LayoutInspectorProps & { node: LayoutNode }) {
       )}
 
       {node.type !== "column" && node.type !== "tab" && (
+        // 「基本だけ」: 幅ごとに隠す設定は「詳しい設定」に畳む。値があれば開いて出す (#1766)
+        <AdvancedFold filled={p.hideOn?.length ? 1 : 0} testId="layout-node-advanced">
         <div className="sld-row">
           <span className="sld-field-label">この幅では出さない</span>
           <div className="sld-checks sld-checks-wrap" data-testid="layout-hide-on">
@@ -392,6 +398,7 @@ function NodePanel(props: LayoutInspectorProps & { node: LayoutNode }) {
             ))}
           </div>
         </div>
+        </AdvancedFold>
       )}
 
       <Row label="設計メモ" htmlFor="sld-note">
@@ -507,6 +514,8 @@ function ItemEditor({ item, editable, onItemChange, onCommit, isTable, screens, 
               <Row label="最大値" htmlFor="sld-item-max"><NumberInput id="sld-item-max" value={item.max as number | undefined} disabled={!editable} onChange={(v) => set("max", v as ScreenItem["max"])} /></Row>
             </div>
           )}
+          {/* 「基本だけ」: 入力書式・一覧の絞り込みは「詳しい設定」に畳む。値があれば開いて出す (#1766) */}
+          <AdvancedFold filled={(item.pattern ? 1 : 0) + (item.binding?.kind === "queryParam" && item.binding.path ? 1 : 0)} testId="layout-item-advanced">
           <Row label="入力書式 (正規表現 / @conv 参照)" htmlFor="sld-item-pattern"><TextInput id="sld-item-pattern" mono value={(item.pattern as string) ?? ""} disabled={!editable} placeholder="例: @conv.regex.postalCode" onLive={(v) => set("pattern", v as ScreenItem["pattern"], false)} onDone={onCommit} /></Row>
           {(!item.binding || item.binding.kind === "queryParam") && (
             <Row label="一覧の絞り込み (問い合わせの名前)" htmlFor="sld-item-query">
@@ -526,6 +535,7 @@ function ItemEditor({ item, editable, onItemChange, onCommit, isTable, screens, 
               </button>
             </div>
           )}
+          </AdvancedFold>
           <Row label="入力例 (プレースホルダ)" htmlFor="sld-item-ph"><TextInput id="sld-item-ph" value={(item.placeholder as string) ?? ""} disabled={!editable} onLive={(v) => set("placeholder", v as ScreenItem["placeholder"], false)} onDone={onCommit} /></Row>
           <Row label="選択肢 (1 行 1 件、値:表示名)" htmlFor="sld-item-options">
             <textarea id="sld-item-options" className="sld-input sld-mono" rows={3} value={optDraft} disabled={!editable}

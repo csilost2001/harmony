@@ -1,6 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { StepInsertMenu } from "./StepInsertMenu";
+import { StepKindVisibilityContext } from "./stepKindVisibility";
+import { ALL_STEP_TYPES } from "./stepCardConstants";
 import { filterStepKinds } from "./stepKindFilter";
 import type { StepKind } from "../../../types/v3";
 
@@ -65,5 +68,31 @@ describe("StepInsertMenu — この後によく置かれる種類", () => {
     const stats = new Map([["validation", new Map([["screenTransition", 5]])]]);
     render(<StepInsertMenu kinds={KINDS} suggest previousKind="validation" stats={stats} onPick={vi.fn()} onClose={vi.fn()} />);
     expect(items()[0]).toBe("screenTransition");
+  });
+});
+
+describe("StepInsertMenu — 基本だけ (#1766)", () => {
+  function BasicHost() {
+    const [showAll, setShowAll] = useState(false);
+    return (
+      <StepKindVisibilityContext.Provider value={{ basicOnly: true, showAll, used: new Set(), onShowAll: () => setShowAll(true) }}>
+        <StepInsertMenu kinds={ALL_STEP_TYPES} onPick={() => {}} onClose={() => {}} />
+      </StepKindVisibilityContext.Provider>
+    );
+  }
+
+  it("↓ を末尾まで押すと「すべてのブロック」に届き、Enter で全部の種類が出る (キーボードだけで使える)", () => {
+    render(<BasicHost />);
+    const input = screen.getByTestId("step-insert-input");
+    expect(screen.getAllByTestId("step-insert-item")).toHaveLength(8);
+    for (let i = 0; i < 20; i++) fireEvent.keyDown(input, { key: "ArrowDown" });
+    const more = screen.getByTestId("step-insert-show-all");
+    expect(more).toHaveAttribute("aria-selected", "true");
+    expect(input).toHaveAttribute("aria-activedescendant", "step-insert-show-all");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getAllByTestId("step-insert-item")).toHaveLength(ALL_STEP_TYPES.length);
+    expect(screen.queryByTestId("step-insert-show-all")).toBeNull();
+    // カーソルは先頭に戻り、Enter で先頭の種類を選べる
+    expect(screen.getAllByTestId("step-insert-item")[0]).toHaveAttribute("aria-selected", "true");
   });
 });

@@ -3,6 +3,7 @@
  *
  * id / name / description / kind (builtin or 拡張参照) / Level radio / maturity
  */
+import { KeyName } from "../../common/KeyName";
 import type { ViewDefinition } from "../../../types/v3/view-definition";
 import type { Maturity } from "../../../types/v3";
 import { MaturityBadge } from "../../process-flow/MaturityBadge";
@@ -85,7 +86,7 @@ export function BasicInfoSection({
 
         {/* viewer 種別 */}
         <div className="tbl-field">
-          <span>viewer 種別 <span className="vd-editor-required">*</span></span>
+          <span>表示の種類<KeyName>viewer</KeyName> <span className="vd-editor-required">*</span></span>
           <div className="vd-editor-kind-row">
             {!kindExtMode ? (
               <select
@@ -151,7 +152,7 @@ export function BasicInfoSection({
             ))}
           </div>
           <small className="vd-editor-level-hint">
-            Level 切替時は <code>sourceTableId</code> と <code>query</code> が排他的に書き換わります (既存の columns / sort / filter は維持)。
+            段階を切り替えると、元のテーブルと問い合わせ (SQL) のどちらか一方だけが残ります (列・並び・絞り込みはそのまま)。
           </small>
         </div>
 

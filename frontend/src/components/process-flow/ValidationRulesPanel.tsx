@@ -11,10 +11,10 @@ const EXCEPTION_TYPE_REF_PREFIX = "generic-definitions/exception-type/";
 
 type Severity = NonNullable<ValidationRule["severity"]>;
 const SEVERITY_OPTIONS: Array<{ value: Severity; label: string }> = [
-  { value: "error", label: "error (ブロック)" },
-  { value: "msg", label: "msg (続行可)" },
-  { value: "noaccept", label: "noaccept (受け付けない)" },
-  { value: "default", label: "default (既定値設定)" },
+  { value: "error", label: "エラー (止める)" },
+  { value: "msg", label: "メッセージ (続けられる)" },
+  { value: "noaccept", label: "受け付けない" },
+  { value: "default", label: "既定値を入れる" },
 ];
 
 interface Props {
@@ -24,13 +24,13 @@ interface Props {
 }
 
 const RULE_TYPES: Array<{ value: ValidationRuleType; label: string }> = [
-  { value: "required", label: "required (必須)" },
-  { value: "regex", label: "regex (正規表現)" },
-  { value: "maxLength", label: "maxLength (最大長)" },
-  { value: "minLength", label: "minLength (最小長)" },
-  { value: "range", label: "range (数値範囲)" },
-  { value: "enum", label: "enum (列挙)" },
-  { value: "custom", label: "custom (自由式)" },
+  { value: "required", label: "必須" },
+  { value: "regex", label: "正規表現" },
+  { value: "maxLength", label: "最大長" },
+  { value: "minLength", label: "最小長" },
+  { value: "range", label: "数値範囲" },
+  { value: "enum", label: "列挙" },
+  { value: "custom", label: "自由式" },
 ];
 
 /**
@@ -106,7 +106,7 @@ export function ValidationRulesPanel({ rules, onChange, conventions }: Props) {
                 className="form-control form-control-sm"
                 value={r.pattern ?? ""}
                 onChange={(e) => updateRule(i, { pattern: e.target.value })}
-                placeholder="pattern (例: @conv.regex.email-simple)"
+                placeholder="正規表現 (例: @conv.regex.email-simple)"
                 style={{ fontSize: "0.8rem" }}
               />
             </div>
@@ -154,7 +154,7 @@ export function ValidationRulesPanel({ rules, onChange, conventions }: Props) {
                 className="form-control form-control-sm"
                 value={(r.values ?? []).join(",")}
                 onChange={(e) => updateRule(i, { values: e.target.value.split(",").map((v) => v.trim()).filter(Boolean) })}
-                placeholder="values (カンマ区切り、例: credit_card,bank_transfer)"
+                placeholder="値 (カンマ区切り、例: credit_card,bank_transfer)"
                 style={{ fontSize: "0.8rem" }}
               />
             </div>
@@ -177,7 +177,7 @@ export function ValidationRulesPanel({ rules, onChange, conventions }: Props) {
               value={r.message ?? ""}
               onValueChange={(v) => updateRule(i, { message: v || undefined })}
               conventions={conventions ?? null}
-              placeholder="message (例: @conv.msg.required)"
+              placeholder="メッセージ (例: @conv.msg.required)"
               style={{ fontSize: "0.8rem" }}
             />
           </div>
@@ -217,7 +217,7 @@ export function ValidationRulesPanel({ rules, onChange, conventions }: Props) {
                 onValueChange={(v) => updateRule(i, { exceptionTypeRef: v || undefined })}
                 resolvers={[exceptionTypeRefResolver]}
                 ctx={{ fieldKind: "exceptionTypeRef", workspace }}
-                placeholder={`exceptionTypeRef (例: ${EXCEPTION_TYPE_REF_PREFIX}StockShortage)`}
+                placeholder={`例外の型 (例: ${EXCEPTION_TYPE_REF_PREFIX}StockShortage)`}
                 style={{ fontFamily: "monospace", fontSize: "0.8rem" }}
               />
             </div>

@@ -6,6 +6,7 @@
  * 編集は「編集開始」で編集セッションを作って行い (他の人・AI は閲覧のみ)、保存は明示的 (開いただけでは書き換えない)。
  * 仕様: docs/spec/business-flow.md
  */
+import { maturityLabel } from "@harmony/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -358,7 +359,7 @@ export function BusinessFlowEditor() {
               <label className="bfe-field"><span>説明 <small className="bfe-hint-inline">(**太字** と `コード` が使えます)</small></span><textarea rows={5} value={flow.description ?? ""} onChange={(e) => apply((f) => { if (e.target.value) f.description = e.target.value; else delete f.description; return f; })} data-testid="bf-description" /></label>
               <label className="bfe-field"><span>成熟度</span>
                 <select value={flow.maturity ?? ""} onChange={(e) => apply((f) => { if (e.target.value) f.maturity = e.target.value as BusinessFlow["maturity"]; else delete f.maturity; return f; })}>
-                  <option value="">(未設定)</option><option value="draft">作成中</option><option value="provisional">レビュー中</option><option value="committed">確定</option>
+                  <option value="">(未設定)</option><option value="draft">{maturityLabel("draft")}</option><option value="provisional">{maturityLabel("provisional")}</option><option value="committed">{maturityLabel("committed")}</option>
                 </select>
               </label>
               <p className="bfe-hint">図の工程か、左の一覧の工程・レーンを選ぶと、ここで設定できます。</p>

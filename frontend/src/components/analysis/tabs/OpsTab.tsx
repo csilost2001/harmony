@@ -68,7 +68,7 @@ function External({ input }: { input: DesignDocInput }) {
       {systems.length === 0 ? <Empty>外部システムの呼び出しはありません。</Empty> : systems.map((s) => (
         <div key={s.source ?? "(none)"} className="an-level" data-testid="an-external-system">
           <h3>{s.systemNames.join("、")} <small>{s.source ?? "OpenAPI の定義の指定なし"}</small></h3>
-          {s.status === "no-spec" && <p className="an-hint">相手の定義 (openApiSpec) が指定されていないため、照合できません。</p>}
+          {s.status === "no-spec" && <p className="an-hint">相手の定義 (OpenAPI の定義) が指定されていないため、照合できません。</p>}
           {s.status === "url-skipped" && <p className="an-hint">URL で指す定義は取りに行かないため、照合していません。ワークスペース内に JSON を置くと照合できます。</p>}
           {s.status === "error" && <p className="an-alert" role="alert">定義を読めません: {s.error}</p>}
           <AnTable headers={["処理フロー", "呼び出し", "結果"]} rows={s.calls.map((c) => [

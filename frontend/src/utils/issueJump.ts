@@ -264,6 +264,8 @@ let outsideListener: ((e: PointerEvent) => void) | null = null;
  */
 export function markJumpField(el: HTMLElement): void {
   clearJumpMarks();
+  // 「詳しい設定」などの畳みの中の欄なら、畳みを開いて見える形にする (表示の設定は書き換えない。#1766)
+  for (let d = el.closest("details:not([open])"); d; d = d.parentElement?.closest("details:not([open])") ?? null) (d as HTMLDetailsElement).open = true;
   el.classList.add(MARK);
   el.setAttribute("data-issue-jump", "");
   if (!el.hasAttribute("tabindex")) el.tabIndex = -1;

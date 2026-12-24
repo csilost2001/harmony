@@ -1,10 +1,8 @@
-/* 欄の日本語名の後ろに添える、設計の JSON のキー名 (components/common/KeyName.tsx) */
+/* 欄の「?」: 設計データでの欄の名前を、ポインタを合わせたときだけ出す (components/common/KeyName.tsx。#1766) */
 .hm-key-name {
   margin-left: 4px;
-  padding: 0;
-  background: transparent;
   color: var(--hm-fg-muted);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 0.85em;
   font-weight: 400;
+  cursor: help;
 }

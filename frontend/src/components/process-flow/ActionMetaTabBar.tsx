@@ -23,6 +23,7 @@ import {
   type StepWithSubSteps,
 } from "../../utils/actionUtils";
 import { MaturityBadge } from "./MaturityBadge";
+import { maturityLabel } from "@harmony/shared";
 import { MarkerPanel } from "./MarkerPanel";
 import { ErrorCatalogPanel } from "./ErrorCatalogPanel";
 import { AmbientVariablesPanel } from "./AmbientVariablesPanel";
@@ -229,8 +230,8 @@ export function ActionMetaTabBar({ group, updateGroup, updateGroupSilent }: Prop
         <div className="alert alert-warning py-1 px-2 mb-0 small d-flex align-items-center gap-2" role="alert">
           <i className="bi bi-exclamation-triangle-fill" />
           <strong>下流モードで未確定ステップあり:</strong>
-          <span>🟡 draft {counts.draft} / 🟠 provisional {counts.provisional}</span>
-          <span className="text-muted">(AI 実装前に committed に昇格してください)</span>
+          <span>🟡 {maturityLabel("draft")} {counts.draft} / 🟠 {maturityLabel("provisional")} {counts.provisional}</span>
+          <span className="text-muted">(AI に実装させる前に「{maturityLabel("committed")}」にしてください)</span>
         </div>
       )}
 

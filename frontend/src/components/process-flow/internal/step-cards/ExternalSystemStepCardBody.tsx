@@ -4,6 +4,8 @@
 // unevaluatedProperties: false で reject される silent field だった)。
 // #1260 Phase 2 sub-section B: auth 編集セクション追加 (auth.tokenRef を secretRef 補完 bind)。
 
+import { EXTERNAL_AUTH_KIND_LABELS } from "../stepCardConstants";
+import { KeyName } from "../../../common/KeyName";
 import type { ExternalAuth, ExternalAuthKind, ExternalSystemStep, Identifier } from "../../../../types/v3";
 import type { WorkspaceRefs } from "../../../../utils/reference-completer/types";
 import { secretRefResolver } from "../../../../utils/reference-completer/workspaceResolver";
@@ -57,7 +59,7 @@ export function ExternalSystemStepCardBody({
          silent reject されていた (実用には httpCall.method or operationRef で表現)。 */}
       <div className="row g-2 mb-2">
         <div className="col-6" data-field-path="operationRef">
-          <label className="form-label">operationRef</label>
+          <label className="form-label">呼ぶ操作 (OpenAPI の道)<KeyName>operationRef</KeyName></label>
           <input
             className="form-control form-control-sm"
             data-field-path="operationRef"
@@ -69,7 +71,7 @@ export function ExternalSystemStepCardBody({
           />
         </div>
         <div className="col-6" data-field-path="operationId">
-          <label className="form-label">operationId</label>
+          <label className="form-label">操作の ID<KeyName>operationId</KeyName></label>
           <input
             className="form-control form-control-sm"
             data-field-path="operationId"
@@ -83,7 +85,7 @@ export function ExternalSystemStepCardBody({
       </div>
       <div className="row g-2 mb-2">
         <div className="col-6" data-field-path="requestBodyRef">
-          <label className="form-label">requestBodyRef</label>
+          <label className="form-label">送る本文の型<KeyName>requestBodyRef</KeyName></label>
           <input
             className="form-control form-control-sm"
             data-field-path="requestBodyRef"
@@ -95,7 +97,7 @@ export function ExternalSystemStepCardBody({
           />
         </div>
         <div className="col-6" data-field-path="responseRef">
-          <label className="form-label">responseRef</label>
+          <label className="form-label">受け取る応答の型<KeyName>responseRef</KeyName></label>
           <input
             className="form-control form-control-sm"
             data-field-path="responseRef"
@@ -211,7 +213,7 @@ export function ExternalSystemStepCardBody({
         )}
       </div>
       {/* #1260 Phase 2: auth 編集セクション (secretRef 補完 bind) */}
-      <label className="form-label small">認証 (auth)</label>
+      <label className="form-label small">認証<KeyName>auth</KeyName></label>
       <div className="row g-2 mb-2">
         <div className="col-3">
           <select
@@ -224,13 +226,7 @@ export function ExternalSystemStepCardBody({
             onBlur={onCommit}
             disabled={readOnly}
           >
-            <option value="none">none</option>
-            <option value="bearer">bearer</option>
-            <option value="basic">basic</option>
-            <option value="apiKey">apiKey</option>
-            <option value="oauth2">oauth2</option>
-            <option value="iamRole">iamRole</option>
-            <option value="azureAd">azureAd</option>
+            {Object.entries(EXTERNAL_AUTH_KIND_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </div>
         <div className="col-5">

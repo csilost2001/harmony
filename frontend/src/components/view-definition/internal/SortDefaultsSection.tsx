@@ -71,8 +71,8 @@ export function SortDefaultsSection({
                       onChange={(e) => updateSortSpec(si, "order", e.target.value as "asc" | "desc")}
                       disabled={isReadonly}
                     >
-                      <option value="asc">asc (昇順)</option>
-                      <option value="desc">desc (降順)</option>
+                      <option value="asc">昇順</option>
+                      <option value="desc">降順</option>
                     </select>
                   </td>
                   <td>

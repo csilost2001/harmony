@@ -79,7 +79,7 @@ export function ActionHelpPopover({
         <section>
           <h6>このアクション</h6>
           <dl>
-            <div><dt>入出力</dt><dd>inputs {inputCount} / outputs {outputCount} / responses {responseCount}</dd></div>
+            <div><dt>入出力</dt><dd>入力 {inputCount} / 出力 {outputCount} / 応答 {responseCount}</dd></div>
             <div><dt>入力</dt><dd>{summarizeActionFields(action.inputs, "未定義")}</dd></div>
             <div><dt>出力</dt><dd>{summarizeActionFields(action.outputs, "未定義")}</dd></div>
             <div><dt>応答</dt><dd>{summarizeActionFields(action.responses, "未定義")}</dd></div>

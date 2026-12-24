@@ -75,3 +75,8 @@ export const trimToUndefined = (value: string): string | undefined => {
   const trimmed = value.trim();
   return trimmed ? trimmed : undefined;
 };
+
+/** 外部システムの認証の方式 (`auth.kind`) の画面の名前 (#1766)。知らない値は原本の値のまま出す */
+export const EXTERNAL_AUTH_KIND_LABELS: Record<string, string> = {
+  none: "なし", bearer: "Bearer トークン", basic: "Basic 認証", apiKey: "API キー", oauth2: "OAuth 2.0", iamRole: "IAM ロール", azureAd: "Azure AD",
+};

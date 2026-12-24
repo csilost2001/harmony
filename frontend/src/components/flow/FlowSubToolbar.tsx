@@ -109,7 +109,7 @@ export function FlowSubToolbar({
           <span
             className="flow-topbar-title flow-topbar-title-editable"
             onClick={() => { setDraft(projectName); setEditing(true); }}
-            title="クリックしてプロジェクト名を編集"
+            title="クリックしてワークスペース名を編集"
           >
             {projectName} <i className="bi bi-pencil flow-topbar-edit-icon" />
           </span>

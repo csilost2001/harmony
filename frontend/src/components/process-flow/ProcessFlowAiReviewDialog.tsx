@@ -65,7 +65,7 @@ export function ProcessFlowAiReviewDialog({ current, onClose }: Props) {
               閉じる
             </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={handleReview} disabled={reviewing}>
-              {reviewing ? <><i className="bi bi-arrow-repeat" /> レビュー中...</> : <><i className="bi bi-clipboard-check" /> レビュー実行</>}
+              {reviewing ? <><i className="bi bi-arrow-repeat" /> 確かめています...</> : <><i className="bi bi-clipboard-check" /> レビュー実行</>}
             </button>
           </div>
         </div>

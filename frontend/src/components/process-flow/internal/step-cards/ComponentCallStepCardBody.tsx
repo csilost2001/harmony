@@ -5,6 +5,7 @@
 // #1263 Phase X2 (#1264 verdict 観点 3): returnMapping 廃止、StepBaseProps.outputBinding (`{ name }`)
 // で 1 object bind に統一。本 card body から returnMapping UI を削除。outputBinding は共通 card側で編集。
 
+import { KeyName } from "../../../common/KeyName";
 import type { ComponentCallStep } from "../../../../types/v3";
 import type { WorkspaceRefs } from "../../../../utils/reference-completer/types";
 import { componentRefResolver } from "../../../../utils/reference-completer/workspaceResolver";
@@ -27,7 +28,7 @@ export function ComponentCallStepCardBody({
         <div className="col-12">
           <label className="form-label">
             <i className="bi bi-puzzle me-1" />
-            コンポーネント参照 (componentRef)
+            呼ぶコンポーネント<KeyName>componentRef</KeyName>
           </label>
           <ReferenceCompletionInput
             value={step.componentRef ?? ""}
@@ -60,7 +61,7 @@ export function ComponentCallStepCardBody({
       <div className="form-group">
         <label className="form-label small">
           <i className="bi bi-arrow-left-right me-1" />
-          引数マッピング (argumentMapping、key=value、改行区切り)
+          引数の受け渡し (key=value、改行区切り)<KeyName>argumentMapping</KeyName>
         </label>
         <textarea
           className="form-control form-control-sm"

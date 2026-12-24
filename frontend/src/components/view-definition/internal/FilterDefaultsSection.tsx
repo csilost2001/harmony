@@ -7,7 +7,7 @@ import type { ViewDefinition, FilterSpec, FilterOperator } from "../../../types/
 import type { Identifier } from "../../../types/v3/common";
 import type { ViewDefinitionIssue } from "../../../schemas/viewDefinitionValidator";
 import { IssueHints } from "./IssueHints";
-import { FILTER_OPERATORS } from "./viewDefinitionConstants";
+import { FILTER_OPERATORS, FILTER_OPERATOR_LABELS } from "./viewDefinitionConstants";
 
 interface Props {
   viewDefinition: ViewDefinition;
@@ -90,7 +90,7 @@ export function FilterDefaultsSection({
                       disabled={isReadonly}
                     >
                       {FILTER_OPERATORS.map((op) => (
-                        <option key={op} value={op}>{op}</option>
+                        <option key={op} value={op}>{FILTER_OPERATOR_LABELS[op] ?? op}</option>
                       ))}
                     </select>
                     <IssueHints issues={opIssues} />
