@@ -256,6 +256,11 @@ export function composeFlowProject(
  * existingRaw を渡すことで、FlowProject に含まれないフィールド
  * (techStack / extensionsApplied / meta.id / meta.description 等) を保持する。
  * round-trip preservation (#835 バグ修正)。
+ *
+ * HM-373: 組み立て直さない欄 (いちばん外の authoring・meta.version・
+ * entities.pageLayouts など、FlowProject が持たない欄) は、既存の harmony.json の
+ * 値をそのまま持ち越す。いちばん外・meta・entities のそれぞれで、既存の値を先に
+ * 広げてから、画面フローが持つ欄だけを上書きする。
  */
 export function decomposeFlowProject(
   project: FlowProject,
@@ -264,11 +269,15 @@ export function decomposeFlowProject(
 ): { project: Harmony; layout: ScreenFlowPositions } {
   const ts = project.updatedAt || nowTs();
   const persisted: Harmony = {
+    // 組み立て直さない欄 (authoring など) は既存から持ち越す (HM-373)
+    ...(existingRaw ?? {}),
     $schema: PROJECT_SCHEMA_REF,
     schemaVersion: "v3",
     // dataDir を既存から保持。存在しない場合は推奨デフォルト "harmony"
     dataDir: existingRaw?.dataDir ?? "harmony",
     meta: {
+      // 組み立て直さない meta の欄 (version など) は既存から持ち越す (HM-373)
+      ...(existingRaw?.meta ?? {}),
       // RFC #1284: id は kebab-case EntityId (existingRaw から保持、なければ default)
       id: (existingRaw?.meta?.id ?? "new-project") as ProjectId,
       // RFC #1284: uuid は不変識別子 (UUID v4)、existingRaw から保持、なければ generate
@@ -289,6 +298,8 @@ export function decomposeFlowProject(
     // techStack を既存から保持。FlowProject には techStack がないため常に existing を使う
     ...(existingRaw?.techStack !== undefined ? { techStack: existingRaw.techStack } : {}),
     entities: {
+      // 画面フローが持たない一覧 (pageLayouts など) は既存から持ち越す (HM-373)
+      ...(existingRaw?.entities ?? {}),
       screens: project.screens.map((s) => {
         // existing 同 id 画面があれば、既存の不明フィールド (html 等) を保持してマージ
         const existingScreen = existingRaw?.entities?.screens?.find((es) => es.id === s.id);
