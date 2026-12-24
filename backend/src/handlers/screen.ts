@@ -118,7 +118,8 @@ export const handleScreenTool: ToolHandler = async (name, args, root) => {
           purpose,
         })) as { screenId: string };
       // id を渡さなかったときは、仮の ID で作ったことと、変える道具を返す (#1804)
-      const screenVersion = await readFileVersion((await locateEntityFile(root, "screen", result.screenId)).absPath).catch(() => null);
+      // 版は分かるときだけ (ブラウザ有りで、まだファイルが無い・harmony.json が読めないときは出さない)
+      const screenVersion = await locateEntityFile(root, "screen", result.screenId).then((f) => readFileVersion(f.absPath)).catch(() => null);
       return createdResult(`画面「${a.name}」を追加しました（ID: ${result.screenId}）`, "screen", result.screenId, !reqId, { version: screenVersion, readWith: "designer__get_screen_layout" });
     }
 

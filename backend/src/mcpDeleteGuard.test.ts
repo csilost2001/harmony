@@ -281,8 +281,8 @@ describe("道具の一覧と、試しの付け忘れ", () => {
       expect(CASES.some((c) => c.tool === tool), `試しの無い消す道具: ${tool}`).toBe(true);
       for (const rt of def.resourceTypes) expect(tested.has(rt), `試しの無い種類: ${rt} (${tool})`).toBe(true);
     }
-    // 消す道具の無い種類 (規約・技術スタック・画面フローの位置) は、下の「消す道具の無い種類」で試す
-    for (const rt of VERSIONED_RESOURCE_TYPES) expect(tested.has(rt) || ["convention", "tech-stack", "screen-flow"].includes(rt), `版の試しの無い種類: ${rt}`).toBe(true);
+    // 消す道具の無い種類 (規約・技術スタック・画面フローの位置・ER 図の配置) は、下の「消す道具の無い種類」で試す
+    for (const rt of VERSIONED_RESOURCE_TYPES) expect(tested.has(rt) || ["convention", "tech-stack", "screen-flow", "er-layout"].includes(rt), `版の試しの無い種類: ${rt}`).toBe(true);
   });
 
   it("参照されうる種類の試しには、参照元を作る試し (addReferrer) がある。省くときは理由 (noReferrer) を書く", () => {
@@ -571,7 +571,7 @@ describe("画面の道・改名の道で消しても、消す直前の版と一�
   });
 });
 
-describe("消す道具の無い種類 (規約・技術スタック・画面フローの位置) も、版を引いて戻せる", () => {
+describe("消す道具の無い種類 (規約・技術スタック・画面フローの位置・ER 図の配置) も、版を引いて戻せる", () => {
   it("規約 (convention)", async () => {
     const cur = await ok("designer__get_conventions", { full: true });
     const { _version: _v, ...conv } = cur;
@@ -608,6 +608,17 @@ describe("消す道具の無い種類 (規約・技術スタック・画面フ�
     const listed = await ok("designer__list_versions", { resourceType: "screen-flow" });
     await ok("designer__restore_version", { resourceType: "screen-flow", versionId: listed.versions[0].id, overwrite: true });
     expect((await readJson("screen-flow-positions.json")).positions[first].x).toBe(before.positions[first].x);
+  });
+
+  it("ER 図の配置 (er-layout。#1804 で版を引ける種類に足した)", async () => {
+    await ok("designer__save_er_layout", { overwrite: true, layout: { positions: { cart: { x: 1, y: 2 } } } });
+    const cur = await ok("designer__get_er_layout", {});
+    await ok("designer__save_er_layout", { baseVersion: cur._version, layout: { positions: { cart: { x: 999, y: 2 } } } });
+    const listed = await ok("designer__list_versions", { resourceType: "er-layout" });
+    expect(listed.versions.length).toBeGreaterThan(0);
+    await refused("designer__restore_version", { resourceType: "er-layout", versionId: listed.versions[0].id });
+    await ok("designer__restore_version", { resourceType: "er-layout", versionId: listed.versions[0].id, overwrite: true });
+    expect((await readJson("er-layout.json")).positions.cart.x).toBe(1);
   });
 });
 

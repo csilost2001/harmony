@@ -60,6 +60,8 @@ beforeAll(async () => {
   await fs.mkdir(WS, { recursive: true });
   await fs.copyFile(path.join(REPO, "examples/retail/harmony.json"), path.join(WS, "harmony.json"));
   await fs.cp(path.join(REPO, "examples/retail/harmony"), DATA, { recursive: true });
+  // ER 図の配置 (#1804 で一部だけ直す種類に足した)。retail に無いので置く
+  await fs.writeFile(path.join(DATA, "er-layout.json"), JSON.stringify({ positions: { cart: { x: 10, y: 20 } }, logicalRelations: [], updatedAt: "2026-12-01T00:00:00.000Z" }, null, 2));
   const a = await connectClient(AI_A);
   const b = await connectClient(AI_B);
   clientA = a.client; clientB = b.client;
@@ -414,6 +416,7 @@ const PER_KIND: Array<{ kind: string; args: Record<string, unknown>; file: strin
   { kind: "techStack", args: {}, file: "../harmony.json", op: { op: "replace", path: "/database/version", value: "18" }, check: (d) => ((d.techStack as Record<string, Record<string, unknown>>).database).version, expected: "18" },
   { kind: "layoutComponent", args: { id: "master-search-panel" }, file: "layout-components.json", op: { op: "replace", path: "/label", value: "検索の枠 (直した)" },
     check: (d) => (d.components as Array<Record<string, unknown>>).find((c) => c.id === "master-search-panel")!.label, expected: "検索の枠 (直した)" },
+  { kind: "erLayout", args: {}, file: "er-layout.json", op: { op: "replace", path: "/positions/cart", value: { x: 300, y: 40 } }, check: (d) => (d.positions as Record<string, unknown>).cart, expected: { x: 300, y: 40 } },
 ];
 
 describe("種類ごとに 1 か所を直す", () => {

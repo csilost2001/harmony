@@ -174,6 +174,20 @@ const FIXTURES: Fixture[] = [
     // 画面の技術スタックの保存は、harmony.json を書く
     human: { write: async (tag) => { const p = (await readProject(WS)) as Record<string, unknown>; await writeProject({ ...p, techStack: { ...(p.techStack as Record<string, unknown>), replaceGuardTag: tag } }, WS); } },
   },
+  (() => {
+    // ER 図の配置 (#1804): retail に無いので、最初に読むときに置く
+    const file = () => path.join(DATA, "er-layout.json");
+    const ensure = async () => { if (!(await fs.access(file()).then(() => true, () => false))) await fs.writeFile(file(), JSON.stringify({ positions: { cart: { x: 10, y: 20 } }, updatedAt: "2026-12-01T00:00:00.000Z" }, null, 2)); };
+    return {
+      tool: "designer__save_er_layout", label: "ER 図の配置",
+      file: async () => { await ensure(); return file(); },
+      read: async (c: Client) => { await ensure(); const j = parse(await raw(c, "designer__get_er_layout", {})); return { version: j._version as string, body: j }; },
+      mark: (b: Record<string, unknown>, tag: string) => ({ ...b, logicalRelations: [{ id: `lr-${tag.replace(/[^a-z0-9]/gi, "").toLowerCase().slice(-20) || "x"}`, sourceTableId: "cart", targetTableId: "cart", cardinality: "one-to-many", label: tag }] }),
+      args: (b: Record<string, unknown>, extra: Record<string, unknown>) => ({ layout: b, ...extra }),
+      // 画面の ER 図の保存と同じ書き込み
+      human: { write: async (tag: string) => { const { readErLayout, writeErLayout } = await import("./projectStorage.js"); const d = (await readErLayout(WS)) as Record<string, unknown>; await writeErLayout({ ...d, logicalRelations: [{ id: "lr-human", sourceTableId: "cart", targetTableId: "cart", cardinality: "one-to-one", label: tag }] }, WS); } },
+    } as Fixture;
+  })(),
   {
     tool: "designer__save_business_flow", label: "業務フロー",
     file: async () => path.join(DATA, "business-flows", "order-to-shipment.json"),

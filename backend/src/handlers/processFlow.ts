@@ -961,9 +961,20 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root, sessi
       if (typeof a.inputPath !== "string" || !a.inputPath) {
         throw new McpError(ErrorCode.InvalidParams, "inputPath は必須です (作業先の .harmony-exports/ に置いた zip のファイル名か、ワークスペースの中の道)");
       }
-      const inPath = /[\\/]/.test(a.inputPath)
-        ? assertPathContained(path.isAbsolute(a.inputPath) ? a.inputPath : path.join(root, a.inputPath), root)
-        : exportFileOf(root, a.inputPath, ".zip", "inputPath");
+      // ファイル名だけなら、書き出しのフォルダ (無ければ、前の置き場の設計のフォルダ)。道なら、ワークスペースの中だけ (相対は、前と同じく設計のフォルダから。無ければワークスペースの根から)
+      const dataRootForZip = await resolveDataRoot(root);
+      let inPath: string;
+      if (/[\\/]/.test(a.inputPath)) {
+        if (path.isAbsolute(a.inputPath)) inPath = assertPathContained(a.inputPath, root);
+        else {
+          const fromData = assertPathContained(path.join(dataRootForZip, a.inputPath), root);
+          inPath = fs.existsSync(fromData) ? fromData : assertPathContained(path.join(root, a.inputPath), root);
+        }
+      } else {
+        inPath = exportFileOf(root, a.inputPath, ".zip", "inputPath");
+        const legacy = path.join(dataRootForZip, a.inputPath);
+        if (!fs.existsSync(inPath) && fs.existsSync(legacy)) inPath = assertPathContained(legacy, root);
+      }
       if (!fs.existsSync(inPath)) throw new McpError(ErrorCode.InvalidParams, `zip が見つかりません: ${exportRelPath(root, inPath)} (designer__solution_pack は作業先の ${EXPORT_DIR_NAME}/ に書きます)`);
       const conflict = (a.conflictResolution as string | undefined) ?? "skip";
       if (!["skip", "overwrite", "rename"].includes(conflict)) throw new McpError(ErrorCode.InvalidParams, "conflictResolution は skip / overwrite / rename のどれかです");
@@ -974,19 +985,19 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root, sessi
       try { zip = new AdmZip(inPath); } catch (e) { throw new McpError(ErrorCode.InvalidParams, `zip として読めません: ${(e as Error).message}`); }
       const entries = zip.getEntries().filter(e => /^(process-flows|actions)\/[^/]+\.json$/.test(e.entryName) && !e.isDirectory);
       const existing = new Set(await listExistingEntityIds("processFlow", root).catch(() => [] as string[]));
-      type Row = { entry: string; id?: string; writeId?: string; action: "create" | "overwrite" | "rename" | "skip"; reason?: string; result?: string; version?: unknown; addedSchemaErrors?: unknown };
+      type Row = { entry: string; id?: string; writeId?: string; action: "create" | "overwrite" | "rename" | "skip"; code?: string; reason?: string; result?: string; version?: unknown; addedSchemaErrors?: unknown };
       const rows: Row[] = [];
       for (const entry of entries) {
         let doc: Record<string, unknown>;
-        try { doc = JSON.parse(entry.getData().toString("utf8")); } catch { rows.push({ entry: entry.entryName, action: "skip", reason: "JSON として読めません" }); continue; }
+        try { doc = JSON.parse(entry.getData().toString("utf8")); } catch { rows.push({ entry: entry.entryName, action: "skip", code: "parse error", reason: "JSON として読めません" }); continue; }
         // 今の形は meta.id。前の形 (最上位の id) も読む
         const meta = isRecord(doc.meta) ? doc.meta : null;
         const id = typeof meta?.id === "string" ? meta.id : typeof doc.id === "string" ? doc.id : undefined;
-        if (!id) { rows.push({ entry: entry.entryName, action: "skip", reason: "処理フローの id (meta.id) がありません" }); continue; }
-        try { assertEntityId(id, "id"); } catch { rows.push({ entry: entry.entryName, id, action: "skip", reason: "id の形が違います (kebab-case の EntityId)" }); continue; }
-        if (!meta) { rows.push({ entry: entry.entryName, id, action: "skip", reason: "前の形の処理フロー (meta が無い) は取り込めません。元のワークスペースで designer__migrate_schema を流してから、パックし直してください" }); continue; }
+        if (!id) { rows.push({ entry: entry.entryName, action: "skip", code: "no id", reason: "処理フローの id (meta.id) がありません" }); continue; }
+        try { assertEntityId(id, "id"); } catch { rows.push({ entry: entry.entryName, id, action: "skip", code: "invalid id", reason: "id の形が違います (kebab-case の EntityId)" }); continue; }
+        if (!meta) { rows.push({ entry: entry.entryName, id, action: "skip", code: "legacy", reason: "前の形の処理フロー (meta が無い) は取り込めません。元のワークスペースで designer__migrate_schema を流してから、パックし直してください" }); continue; }
         if (!existing.has(id)) { rows.push({ entry: entry.entryName, id, writeId: id, action: "create" }); continue; }
-        if (conflict === "skip") { rows.push({ entry: entry.entryName, id, action: "skip", reason: "同じ id の処理フローがあります (conflictResolution: overwrite で上書き、rename で別の id)" }); continue; }
+        if (conflict === "skip") { rows.push({ entry: entry.entryName, id, action: "skip", code: "exists", reason: "同じ id の処理フローがあります (conflictResolution: overwrite で上書き、rename で別の id)" }); continue; }
         if (conflict === "overwrite") { rows.push({ entry: entry.entryName, id, writeId: id, action: "overwrite" }); continue; }
         let n = 1; let writeId = `${prefix}-${id}`;
         while (existing.has(writeId)) writeId = `${prefix}-${id}-${++n}`;
@@ -1013,10 +1024,17 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root, sessi
         }
       }
       const count = (k: Row["action"]) => rows.filter((r) => r.action === k).length;
-      const summary = `${apply ? "取り込みました" : "予行です (何も書いていません)"}: 新しく ${count("create")} 件・上書き ${count("overwrite")} 件・別の id で ${count("rename")} 件・取り込まない ${count("skip")} 件${apply ? "" : "。取り込むには apply: true を付けて、もう一度呼んでください"}`;
+      const summary = `${apply ? `展開完了 (${rows.length} 件)` : "予行です (何も書いていません)"}: 新しく ${count("create")} 件・上書き ${count("overwrite")} 件・別の id で ${count("rename")} 件・取り込まない ${count("skip")} 件${apply ? "" : "。取り込むには apply: true を付けて、もう一度呼んでください"}`;
+      // 1 件ごとの行は、前の形 (「OK: <id>」「SKIP (<わけ>): <ファイル>」) に合わせる
+      const line = (r: Row): string => {
+        if (r.action === "skip") return `SKIP (${r.code ?? "skip"}): ${r.entry}${r.reason ? ` — ${r.reason}` : ""}`;
+        const to = r.writeId && r.writeId !== r.id ? `${r.writeId} (元の id: ${r.id})` : r.writeId;
+        if (!apply) return `予定 (${r.action === "create" ? "新しく作る" : r.action === "overwrite" ? "上書き" : "別の id で作る"}): ${to}`;
+        return r.result === "written" ? `OK: ${to}${r.action === "overwrite" ? " (上書き)" : ""}` : `FAILED: ${to} — ${r.reason ?? ""}`;
+      };
       return {
         content: [
-          { type: "text", text: `${summary}\n${rows.map((r) => `- ${r.entry}: ${r.action}${r.writeId && r.writeId !== r.id ? ` (${r.id} → ${r.writeId})` : ""}${r.result ? ` ${r.result}` : ""}${r.reason ? ` — ${r.reason}` : ""}`).join("\n")}` },
+          { type: "text", text: `${summary}\n${rows.map(line).join("\n")}` },
           { type: "text", text: JSON.stringify({ applied: apply, conflictResolution: conflict, rows }) },
         ],
         ...(apply && rows.some((r) => r.result === "failed") ? { isError: true } : {}),

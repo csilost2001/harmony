@@ -317,9 +317,10 @@ const KINDS: Kind[] = [
   (() => {
     const load = async () => (await ui(tableHandlers, "loadErLayout")) as Obj;
     return {
-      label: "ER 図の配置", file: "harmony/er-layout.json", drafts: ["er-layout"], replaceTools: [],
+      label: "ER 図の配置", file: "harmony/er-layout.json", drafts: ["er-layout"], replaceTools: ["designer__save_er_layout"],
       uiSave: [async () => { await ui(tableHandlers, "saveErLayout", { data: touched(await load()) }); }],
-      mcpSave: [],
+      // MCP の ER 図の配置の保存 (#1804)
+      mcpSave: [async () => { const j = await mcp("designer__get_er_layout", {}); await mcp("designer__save_er_layout", { layout: touched(stripMeta(j)), baseVersion: j._version }); }],
       change: { ui: async (tag) => { const p = await load(); await ui(tableHandlers, "saveErLayout", { data: touched({ ...p, positions: { ...(p.positions as Obj), cart: { x: tag.length, y: 1 } } }) }); } },
       open: async () => { await load(); },
     } satisfies Kind;

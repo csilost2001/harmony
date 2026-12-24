@@ -223,7 +223,7 @@ describe("backend HTTP transport (#302)", () => {
   //   - WS roundtrip テスト: lifecycle (create → update → list → fetch_payload → save → discard、stable clientId)
   // 両方を組み合わせて、wsBridge.editSession* 公開 API (HTTP/WS 共有) を全経路で検証する。
   describe("editSession__* MCP tools — HTTP dispatch (#906)", () => {
-    it("tools/list に editSession__* 10 件が登録されている", async () => {
+    it("tools/list に editSession__* は読む 2 件だけが登録されている (書く 8 件は #1804 で外した)", async () => {
       const res = await mcpCall("tools/list", undefined, { id: 1, params: {} });
       const body = res.body;
       // SSE / JSON どちらでも parse できるように
@@ -235,20 +235,13 @@ describe("backend HTTP transport (#302)", () => {
         json = JSON.parse(body);
       }
       const r = json as { result: { tools: Array<{ name: string }> } };
+      // 作る・直す・保存する 8 つは #1804 で一覧から外した (MCP の接続は要求ごとに切れるため、使えなかった)。読む 2 つだけが残る
       const editSessionTools = r.result.tools.filter((t) => t.name.startsWith("editSession__"));
-      expect(editSessionTools).toHaveLength(10);
+      expect(editSessionTools).toHaveLength(2);
       const names = editSessionTools.map((t) => t.name).sort();
       expect(names).toEqual([
-        "editSession__attach_as_view",
-        "editSession__create",
-        "editSession__detach",
-        "editSession__discard",
         "editSession__fetch_payload",
         "editSession__list",
-        "editSession__save",
-        "editSession__set_role",
-        "editSession__transfer_edit",
-        "editSession__update",
       ]);
     });
   });
