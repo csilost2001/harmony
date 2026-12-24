@@ -67,6 +67,8 @@ export function makeOpsStore<T>(spec: OpsSpec<T>): OpsStore<T> {
         // 書く前に、もう一度検証する (入力の誤りは、書かずにエラーにする)
         const checked = spec.parse(next);
         if (checked.problems.length) throw new Error(checked.problems.join(" / "));
+        // 中身が変わらないときは書かない (無かったファイルを空で作らない・触っただけで差分を出さない。改名とその取り消しが、関係の無い記録を書いていた #1804)
+        if (!loaded.problems.length && JSON.stringify(checked.value) === JSON.stringify(loaded.value)) return checked;
         if (spec.scope === "hidden") await ensureHiddenDir(root);
         await writeJSON(file, checked.value);
         return checked;
