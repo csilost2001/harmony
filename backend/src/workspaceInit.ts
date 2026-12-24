@@ -21,6 +21,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { LEGACY_PROJECT_KEYS } from "./workspaceHealth.js";
+import { workspaceFormatProblemOf } from "./workspaceFormatGuard.js";
+import type { WorkspaceFormatProblem } from "@harmony/shared";
 import { buildHarmonyAjv } from "@harmony/shared";
 import {
   isLockdown,
@@ -44,8 +46,11 @@ export type WorkspaceInspectResult =
   | { status: "ready"; path: string; name: string | null }
   | { status: "needsInit"; path: string; empty?: boolean }
   | { status: "notFound"; path: string }
-  /** repairable: 原因が、最上位の旧形式の項目 (tables / updatedAt など) だけで、designer__repair_registry で取り除いて直せる */
-  | { status: "invalid"; path: string; reason: string; repairable?: true };
+  /**
+   * repairable: 原因が、最上位の旧形式の項目 (tables / updatedAt など) だけで、designer__repair_registry で取り除いて直せる
+   * unsupportedFormat: この版が知らない保存の形の印 (storageFormat) かスキーマの版のワークスペース。開かない (#1828。reason がそのまま見せる文)
+   */
+  | { status: "invalid"; path: string; reason: string; repairable?: true; unsupportedFormat?: WorkspaceFormatProblem };
 
 const HARMONY_SCHEMA_REF = "../schemas/v3/harmony.v3.schema.json";
 const SCHEMAS_DIR = path.resolve(import.meta.dirname, "../../schemas");
@@ -132,6 +137,9 @@ export async function inspectWorkspacePath(folderPath: string): Promise<Workspac
     // JSON parse 失敗
     return { status: "invalid", path: abs, reason: harmonyResult.error };
   }
+  // この版が知らない保存の形は、スキーマの検証より先に断る (新しい形では、ほかの欄の形も違うことがある。#1828)
+  const formatProblem = workspaceFormatProblemOf(harmonyResult.data, abs);
+  if (formatProblem) return { status: "invalid", path: abs, reason: formatProblem.message, unsupportedFormat: formatProblem };
   // AJV 検証
   const validate = await getHarmonyValidator();
   if (!validate(harmonyResult.data)) {

@@ -27,7 +27,7 @@ const RULES: Array<[RegExp, (m: RegExpExecArray) => string, RegExp?]> = [
   [/呼ぶ処理フロー「([^」]+)」がありません/, () => "designer__list_process_flows で処理フローの id を確かめ、画面項目のイベントの handlerFlowId を直す"],
   [/呼ぶアクション「([^」]+)」が、処理フロー/, () => "designer__get_process_flow でアクションの id を確かめ、イベントの handlerActionId を直す"],
   [/スキーマ: (?:「[^」]*」|全体)に、必須の項目「([^」]+)」がありません/, (m) => `update_step (処理フロー全体なら update_process_flow) で「${m[1]}」を足す。保存前の確認は validate_design。工程の種類ごとの必須の項目は docs/spec/process-flow-step-kinds.md、形の正本は Resource harmony://schema/<種類>`],
-  [/スキーマ: .*(決められた値と違います|決められた選択肢にありません|型が違います|定義にない項目)/, () => "選べる値・項目は Resource harmony://schema/<種類> と docs/spec/schema-index.json で確かめ、validate_design で保存前に確かめながら直す。スキーマに表せない業務なら、拡張 (extensions/) か既存の項目で表す (スキーマは設計者の専権)"],
+  [/スキーマ: .*(決められた値と違います|決められた選択肢にありません|型が違います|定義にない項目)/, () => "選べる値・項目は Resource harmony://schema/<種類> と docs/spec/schema-index.json で確かめ、validate_design で保存前に確かめながら直す。スキーマに表せない業務なら、拡張 (extensions/) か既存の項目で表す (業務の設計ではスキーマを変えない)"],
   [/JSON として読めません/, () => "designer__list_versions で保存前の版を探して designer__restore_version で戻すか、ファイルの JSON の誤りを直す", /(?:tables|process-flows|screens|sequences|views|view-definitions|business-flows|reports|page-layouts)\//],
   [/一覧 \(harmony\.json\) にありますが、ファイル/, () => "designer__repair_registry (一覧の食い違いを直す) を使う。ファイルが必要なら designer__restore_version で戻す"],
   [/カラム「([^」]+)」の (?:DECIMAL|NUMERIC) に(?:桁数|小数の桁数 \(scale\))がありません/, (m) => `designer__get_table で定義を読み、カラム「${m[1]}」に length (全体の桁数) と scale (小数の桁数) を足した完全な定義を update_table に渡す (率なら小数 4〜6 桁、金額なら通貨の小数の桁数)`],

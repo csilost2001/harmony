@@ -13,7 +13,7 @@ description: "コードの地図: 用語・機能 → 実装のファイル。�
 | `shared/src/` | frontend と backend が共有する、**画面なしで動く計算**: 設計書の組み立て・分析・判定表・「流れ」の言葉・取り込み・検証。試験は frontend 側に置く (shared には試験の実行がない) |
 | `backend/src/` | MCP + WebSocket の常駐サーバ (port 5179)。設計ファイルの読み書き・編集セッション・運用の記録 |
 | `frontend/src/` | React の画面。設計を編集・閲覧する |
-| `schemas/v3/` | 設計の JSON Schema (一次成果物。設計者の専権) |
+| `schemas/v3/` | 設計の JSON Schema (一次成果物。変え方は [schema-governance.md](spec/schema-governance.md)) |
 | `ai-skills/` | AI の手順 (スキル)。MCP の Prompts としても出る |
 | `examples/` | サンプルのプロジェクト。近い業務の例を読む (`examples/PATTERNS.md`) |
 

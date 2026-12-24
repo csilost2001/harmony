@@ -159,6 +159,7 @@ export async function resolveWorkspacePin(url: string | undefined): Promise<{ pi
   const inspect = await inspectWorkspacePath(target);
   if (inspect.status === "notFound") return fail(value, `フォルダが見つかりません (${inspect.path})`);
   if (inspect.status === "needsInit") return fail(value, `ワークスペースではありません (harmony.json が無い: ${inspect.path})`);
+  if (inspect.status === "invalid" && inspect.unsupportedFormat) return fail(value, inspect.reason);
   if (inspect.status === "invalid" && !inspect.repairable) return fail(value, `ワークスペースの harmony.json が不正です (${inspect.reason})`);
   if (inspect.status !== "ready" && inspect.status !== "invalid") return fail(value, "ワークスペースを開けません");
   return { pin: { value }, path: inspect.path };

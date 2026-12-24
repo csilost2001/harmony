@@ -4,7 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { LAYOUT_COMPONENTS_DIR, LAYOUT_COMPONENTS_FILE, dropBrokenFlowParts, layoutComponentStorageDocIssues, mergeLayoutComponentSources, parseCheckSettings, parseDocTemplate, sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, summarizeOpenApi } from "@harmony/shared";
+import { LAYOUT_COMPONENTS_DIR, LAYOUT_COMPONENTS_FILE, UnsupportedWorkspaceFormatError, assertWorkspaceFormat, dropBrokenFlowParts, layoutComponentStorageDocIssues, mergeLayoutComponentSources, parseCheckSettings, parseDocTemplate, sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, summarizeOpenApi } from "@harmony/shared";
 
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; } };
 /** ファイルが無ければ null、あるのに読めない (JSON が壊れている) ときは例外 */
@@ -41,10 +41,34 @@ function loadLayoutComponents(dataDir, problems, warn) {
   return merged.components;
 }
 
+let _version;
+/** この Harmony の版 (ルートの package.json。断る文に入れる) */
+function harmonyVersion() {
+  if (_version === undefined) {
+    try { _version = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "..", "package.json"), "utf8")).version || undefined; } catch { _version = undefined; }
+  }
+  return _version;
+}
+
+/**
+ * コマンド用: loadWorkspaceInput と同じ。この版が知らない保存の形のワークスペースなら、断る文を出して終了コード 2 で止まる (1 文字も書かない。#1828)
+ * @param {string} dir
+ * @param {(msg: string) => void} [warn]
+ */
+export function loadWorkspaceInputOrExit(dir, warn) {
+  try {
+    return loadWorkspaceInput(dir, warn);
+  } catch (e) {
+    if (e instanceof UnsupportedWorkspaceFormatError) { console.error(`読めません: ${e.message}`); process.exit(2); }
+    throw e;
+  }
+}
+
 /**
  * @param {string} dir ワークスペースのルート (harmony.json のあるディレクトリ)
  * @param {(msg: string) => void} warn 警告の出力先 (問題は `problems` にも入る)
  * @returns {{ input: object, counts: object, dataDir: string, problems: Array<{severity: string, section: string, message: string}> } | null} harmony.json が読めなければ null
+ *   この版が知らない保存の形 (storageFormat)・スキーマの版なら UnsupportedWorkspaceFormatError を投げる (コマンドは loadWorkspaceInputOrExit を使う)
  *   problems: 設計書に載せられなかったもの (壊れた JSON は error、harmony.json に登録されていないファイルは warning)
  */
 export function loadWorkspaceInput(dir, warn = console.warn) {
@@ -66,6 +90,8 @@ export function loadWorkspaceInput(dir, warn = console.warn) {
 
   const harmony = readJson(path.join(dir, "harmony.json"));
   if (!harmony) return null;
+  // この版が知らない保存の形 (storageFormat)・スキーマの版のワークスペースは、読み違えないよう、読む前に断る (#1828)
+  assertWorkspaceFormat(harmony, { harmonyVersion: harmonyVersion(), where: dir });
   const dataDir = path.join(dir, harmony.dataDir ?? "harmony");
 
   // 画面は harmony.json の登録順に並べる

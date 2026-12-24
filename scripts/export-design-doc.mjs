@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { renderStandaloneDesignDoc } from "@harmony/shared";
-import { loadWorkspaceInput } from "./lib/load-workspace.mjs";
+import { loadWorkspaceInputOrExit } from "./lib/load-workspace.mjs";
 
 const [dir, ...rest] = process.argv.slice(2);
 if (!dir) {
@@ -22,7 +22,7 @@ if (!dir) {
   process.exit(2);
 }
 const opt = (name) => { const i = rest.indexOf(name); return i >= 0 ? rest[i + 1] : undefined; };
-const loaded = loadWorkspaceInput(dir);
+const loaded = loadWorkspaceInputOrExit(dir);
 if (!loaded) { console.error(`harmony.json が読めません: ${dir}`); process.exit(2); }
 const { input, counts } = loaded;
 

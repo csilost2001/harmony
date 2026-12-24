@@ -232,11 +232,26 @@ export interface HarmonyTechStack {
   deployment?: TechStackDeployment;
 }
 
+/** 保存の形の印 (`harmony.json` の `storageFormat`) */
+export interface HarmonyStorageFormat {
+  /** 保存の形の数。1 = いまの形 */
+  version: number;
+  /** 1 件 1 ファイルに分けた種類の名前 (例: registry・conventions)。知らない名前が 1 つでもあれば、読む側は断る */
+  split?: string[];
+  /** この保存の形へ移した Harmony の版 (人に見せるだけ。移す命令が書く。保存のたびには書き換えない) */
+  writtenBy?: string;
+}
+
 /** 業務システム 1 案件の root 定義。ワークスペースルートの `harmony.json` に対応。 */
 export interface Harmony {
   $schema?: string;
   /** 本プロジェクトが使う schema バージョン。 */
   schemaVersion: "v3";
+  /**
+   * 保存の形 (設計のファイルの分け方) の印。無ければ保存の形 1 (いまの形)。
+   * 知らない version・知らない split の名前・形の違う印のワークスペースは、読まず・書かずに断る (docs/spec/schema-migration.md「保存の形の印」)。この版は書かない
+   */
+  storageFormat?: HarmonyStorageFormat;
   /**
    * 設計データ格納サブディレクトリ (ワークスペースルートからの相対パス)。
    * 推奨慣習は `"harmony"`。

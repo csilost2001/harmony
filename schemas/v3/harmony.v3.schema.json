@@ -15,6 +15,23 @@
       "description": "本ワークスペースが使う schema バージョン。loader は本値で schemas/v3/ を選択する。"
     },
 
+    "storageFormat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "description": "ワークスペースの保存の形 (設計のファイルの分け方) の印。無ければ保存の形 1・分けた種類なし (いまの形)。Harmony は、自分の知らない version (いまは 1 より大きいもの)・知らない split の名前 (いまは知っている名前が無い)・形の違う印のワークスペースを、画面・MCP・コマンドのどこからも読まず・書かずに断る。印を書くのは、保存の形を移す命令だけ (保存のたびには書き換えない)。決まり: docs/spec/schema-migration.md「保存の形の印」",
+      "properties": {
+        "version": { "type": "integer", "minimum": 1, "description": "保存の形の数。1 = いまの形 (設計の一覧を harmony.json に持つ形)" },
+        "split": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true,
+          "description": "1 件 1 ファイルに分けた種類の名前 (例: registry・conventions)。分ける種類は 1 つずつ増え、移す命令は種類を選べるので、どの種類を分けたかを名前で持つ。読む側は、知らない名前が 1 つでもあれば断る"
+        },
+        "writtenBy": { "type": "string", "maxLength": 40, "description": "この保存の形へ移した Harmony の版 (例: 1.1.0)。前の版の Harmony が断るときの文に入れる (人に見せるだけで、判定には使わない)。移す命令が書き、保存のたびには書き換えない" }
+      }
+    },
+
     "dataDir": {
       "type": "string",
       "minLength": 1,

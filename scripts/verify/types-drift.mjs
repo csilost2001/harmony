@@ -7,7 +7,7 @@
  *   - スキーマにあるのに、型に無い項目 (型の側の追従漏れ)
  *   - 型にあるのに、スキーマに無い項目 (スキーマに無い項目を、型が出している)
  * 既存の食い違いは scripts/verify/types-drift.baseline.json に記録してある (一覧は、直したら減らす)。新しい食い違いは、失敗にする。
- * スキーマそのものは、設計者の専権 (AGENTS.md)。この検査は、型の側を直すか、食い違いを意図して baseline に足す (理由を PR に書く)ためのもの。
+ * スキーマそのものの変え方は schema-governance.md (AGENTS.md の 1)。この検査は、型の側を直すか、食い違いを意図して baseline に足す (理由を PR に書く)ためのもの。
  *
  * 使い方: node scripts/verify/types-drift.mjs [--update-baseline] [--list]
  */

@@ -125,7 +125,7 @@ export const handleWorkspaceTool: ToolHandler = async (name, args, _root, sessio
             inspect.status === "notFound"
               ? `フォルダが見つかりません: ${target}`
               : inspect.status === "invalid"
-                ? `ワークスペースの harmony.json が不正です: ${inspect.reason}`
+                ? (inspect.unsupportedFormat ? inspect.reason : `ワークスペースの harmony.json が不正です: ${inspect.reason}`)
                 : `ワークスペースが初期化されていません (harmony.json なし): ${target}。init=true で初期化してください。`,
           );
         }

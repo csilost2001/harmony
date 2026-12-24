@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildKanbanPlans, generateKanbanConfig } from "@harmony/shared";
-import { loadWorkspaceInput } from "./lib/load-workspace.mjs";
+import { loadWorkspaceInputOrExit } from "./lib/load-workspace.mjs";
 
 const args = process.argv.slice(2);
 const VALUE_OPTS = new Set(["--out", "--id"]);
@@ -23,7 +23,7 @@ const dir = args.find((a, i) => !a.startsWith("--") && !VALUE_OPTS.has(args[i - 
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const all = (name) => args.flatMap((a, i) => (a === name ? [args[i + 1]] : []));
 if (!dir) { console.error("usage: export-kanban.mjs <workspace-dir> [--id ビュー定義の id] [--out dir] [--plan]"); process.exit(2); }
-const loaded = loadWorkspaceInput(dir, (m) => console.error(m));
+const loaded = loadWorkspaceInputOrExit(dir, (m) => console.error(m));
 if (!loaded) { console.error(`harmony.json が読めません: ${dir}`); process.exit(2); }
 
 const only = all("--id");
