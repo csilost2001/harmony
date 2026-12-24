@@ -15,8 +15,8 @@ const RULES: ReadonlyArray<[RegExp, AuditDesignKind]> = [
   [/^(add|update|remove|save)_page_layout$/, "pageLayout"],
 ];
 
-/** 設計の種類が、tool 名でなく、記録の備考 (引数の resourceType / entityType) で決まる tool。編集セッションの保存・保存前の版の書き戻し・改名・スキーマ移行・シーケンスなどの保存 / 削除 (引数の kind) */
-const BY_DETAIL = /^(editSession__save|restore_version|rename_entity|migrate_schema|save_design|delete_design)$/;
+/** 設計の種類が、tool 名でなく、記録の備考 (引数の resourceType / entityType) で決まる tool。編集セッションの保存・保存前の版の書き戻し・改名・スキーマ移行・シーケンスなどの保存 / 削除・一部だけ直す (引数の kind) */
+const BY_DETAIL = /^(editSession__save|restore_version|rename_entity|migrate_schema|save_design|delete_design|patch_design)$/;
 
 /** 備考の値 (編集セッションの resourceType・設計の entityType) → 設計の種類 */
 const DETAIL_KIND: Record<string, AuditDesignKind> = {

@@ -61,11 +61,11 @@ async function navIssues(screenId: string, entity: Record<string, unknown>, item
 }
 
 /** 独自部品の 1 件 (layout-components.json の中) */
-const componentPick = (id: string) => (doc: unknown): unknown =>
+export const componentPick = (id: string) => (doc: unknown): unknown =>
   isRecord(doc) && Array.isArray(doc.components) ? doc.components.find((x) => isRecord(x) && x.id === id) : undefined;
 
 /** 部品の木の、入れ子をまたぐ部品の id (重なりの検出用) */
-function layoutNodeIdGroups(doc: unknown): Record<string, string[]> {
+export function layoutNodeIdGroups(doc: unknown): Record<string, string[]> {
   const nodes = isRecord(doc) ? (isRecord(doc.layout) ? doc.layout.nodes : doc.nodes) : undefined;
   if (!Array.isArray(nodes)) return {};
   const ids: string[] = [];

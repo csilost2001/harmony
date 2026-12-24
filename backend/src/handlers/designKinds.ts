@@ -71,7 +71,7 @@ async function createdAtOf(kind: "table" | "processFlow", id: string, root: stri
 const withVersion = (obj: unknown, version: string | null) => json(withVersionField(obj, version));
 
 /** harmony.json の中の技術スタック */
-const techStackPick = (p: unknown): unknown => (isRecord(p) ? p.techStack : undefined);
+export const techStackPick = (p: unknown): unknown => (isRecord(p) ? p.techStack : undefined);
 
 /** シーケンス・ビュー・ビュー定義・汎用定義の原本のファイル */
 async function designFile(root: string, kind: "sequence" | "view" | "viewDefinition" | "genericDefinition", idOrName: string, definitionKind?: string): Promise<string> {

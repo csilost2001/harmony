@@ -42,6 +42,44 @@ export function versionOfValue(value: unknown): string | null {
   return value === undefined ? null : sha(JSON.stringify(value));
 }
 
+// ── 版ごとの中身の控え (#1800) ─────────────────────────────────────
+// 一部だけを直す道具 (designer__patch_design) は、AI が読んだ版 (baseVersion) が、いまの版と違っても、
+// 直す場所がその間に変わっていなければ、いまの中身に当てて、ほかの変更と両方を残す。そのために、読んだときの中身を、
+// 版とファイルの組で、しばらく覚えておく (メモリだけ。上限を超えたら古いものから忘れる。忘れた版は「読み直してください」で断る)
+
+const SNAPSHOT_MAX_ENTRIES = 256;
+const SNAPSHOT_MAX_CHARS = 48 * 1024 * 1024;
+const SNAPSHOT_ONE_MAX_CHARS = 8 * 1024 * 1024;
+const snapshots = new Map<string, string>();
+let snapshotChars = 0;
+const snapshotKey = (file: string, version: string): string => `${path.resolve(file)}#${version}`;
+
+/** 版の中身を覚える (text は、ファイル全体の文字列か、部分の JSON の文字列。版はこの文字列の SHA-256) */
+function rememberSnapshot(file: string, version: string | null, text: string): void {
+  if (!version || text.length > SNAPSHOT_ONE_MAX_CHARS) return;
+  const key = snapshotKey(file, version);
+  const had = snapshots.get(key);
+  if (had !== undefined) { snapshots.delete(key); snapshotChars -= had.length; }
+  snapshots.set(key, text);
+  snapshotChars += text.length;
+  while (snapshots.size > SNAPSHOT_MAX_ENTRIES || snapshotChars > SNAPSHOT_MAX_CHARS) {
+    const first = snapshots.keys().next();
+    if (first.done) break;
+    snapshotChars -= snapshots.get(first.value)!.length;
+    snapshots.delete(first.value);
+  }
+}
+
+/** 覚えている版の中身 (JSON を読んだもの)。忘れた・知らない版は undefined */
+export function snapshotOfVersion(file: string, version: string): unknown {
+  const text = snapshots.get(snapshotKey(file, version));
+  if (text === undefined) return undefined;
+  try { return JSON.parse(text); } catch { return undefined; }
+}
+
+/** 試験用: 覚えた中身を忘れる */
+export function clearVersionSnapshots(): void { snapshots.clear(); snapshotChars = 0; }
+
 /** ファイルの版。ファイルが無い (部分が無い) ときは null */
 export async function readFileVersion(file: string, pick?: VersionPick): Promise<string | null> {
   let raw: string;
@@ -51,16 +89,47 @@ export async function readFileVersion(file: string, pick?: VersionPick): Promise
     if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return null;
     throw e;
   }
-  if (!pick) return sha(raw);
+  if (!pick) { const v = sha(raw); rememberSnapshot(file, v, raw); return v; }
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { return sha(raw); }
-  return versionOfValue(pick(parsed));
+  const part = pick(parsed);
+  if (part === undefined) return null;
+  const text = JSON.stringify(part);
+  const v = sha(text);
+  rememberSnapshot(file, v, text);
+  return v;
 }
 
-/** 書いたばかりの中身の版 (書いた文字列から。読むときと同じ計算) */
-function versionOfWritten(text: string, pick?: VersionPick): string | null {
-  if (!pick) return sha(text);
-  try { return versionOfValue(pick(JSON.parse(text))); } catch { return sha(text); }
+/** 1 回の読み出しから、版と中身 (部分) を返す (版と中身が食い違わない)。ファイル・部分が無ければ null。JSON として読めなければ例外 */
+export async function readVersioned(file: string, pick?: VersionPick): Promise<{ version: string; value: unknown } | null> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(file, "utf-8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return null;
+    throw e;
+  }
+  const parsed: unknown = JSON.parse(raw);
+  if (!pick) { const v = sha(raw); rememberSnapshot(file, v, raw); return { version: v, value: parsed }; }
+  const part = pick(parsed);
+  if (part === undefined) return null;
+  const text = JSON.stringify(part);
+  const v = sha(text);
+  rememberSnapshot(file, v, text);
+  return { version: v, value: part };
+}
+
+/** 書いたばかりの中身の版 (書いた文字列から。読むときと同じ計算)。中身も覚える (続けて一部だけ直すときの、元の版になる) */
+function versionOfWritten(file: string, text: string, pick?: VersionPick): string | null {
+  if (!pick) { const v = sha(text); rememberSnapshot(file, v, text); return v; }
+  try {
+    const part = pick(JSON.parse(text));
+    if (part === undefined) return null;
+    const partText = JSON.stringify(part);
+    const v = sha(partText);
+    rememberSnapshot(file, v, partText);
+    return v;
+  } catch { return sha(text); }
 }
 
 /** 書く直前に、見た版から変わっていた (何も書いていない) */
@@ -129,6 +198,6 @@ export function guardedFileWrite(file: string, text: string, write: () => Promis
       if (current !== exp.version) throw new WriteVersionConflictError(file, exp.version, current);
     }
     await write();
-    if (exp) exp.version = versionOfWritten(text, exp.pick);
+    if (exp) exp.version = versionOfWritten(file, text, exp.pick);
   });
 }
