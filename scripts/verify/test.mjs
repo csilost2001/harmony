@@ -324,6 +324,12 @@ group("findTracingIssues with gh stub", () => {
   ]);
   const m3 = findTracingIssues("e2e/foo.spec.ts", 1, runGhBody);
   assert("body containing spec path → match", m3.length === 1 && m3[0].number === 555);
+
+  // 試験の名前が出ているだけ (これから直す作業の、通す試験の一覧) は、失敗の記録ではない
+  const only = (title, body) => findTracingIssues("e2e/foo.spec.ts", 45, () => JSON.stringify([{ number: 7, title, body, url: "" }])).length;
+  assert("通す試験の一覧に名前があるだけの課題は数えない", only("前の版のための仕組みを外す", "## 通る試験\n- E2E: `e2e/foo.spec.ts` の組\n- 前の形の保存が失敗したときの扱い") === 0);
+  assert("名前と同じ行に、落ちることが書いてあれば数える", only("試験の直し", "`e2e/foo.spec.ts` がときどき落ちる") === 1);
+  assert("行まで書いてあれば数える。別の行の番号は数えない", only("メモ", "foo.spec.ts:45") === 1 && only("メモ", "foo.spec.ts:450") === 0);
 });
 
 // ─────────────────────────────────────────────────────────────

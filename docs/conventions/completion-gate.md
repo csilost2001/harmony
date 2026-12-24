@@ -21,7 +21,7 @@ PR を merge 可と判定する前に、以下のいずれかを満たさなけ�
 
 failed spec を「trace 済」と判定するには、以下のいずれか:
 
-- **OPEN ISSUE が title または body に spec path (or basename) を含んでいる**
+- **OPEN ISSUE が、その spec の落ちることを書いている** (`<spec>:<行>` がある・title に spec の名前がある・spec の名前と同じ行に「落ちる」「失敗」「揺れ」などがある)。通す試験の一覧に名前が出ているだけの課題は数えない
   - 例: ISSUE #1342 が `e2e/presence-list.spec.ts:110` の trace を引き受けている
   - 機械検証は `gh issue list --state open --search "<spec-basename>"` + client side で
     title/body に spec path を実際含むものへ絞り込む (search index の noisy match を除去)
