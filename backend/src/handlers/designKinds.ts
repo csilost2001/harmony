@@ -29,7 +29,7 @@ import { conventionsFile, ensureDataDirFromRoot, genericDefinitionsDir, harmonyF
 import path from "node:path";
 import { validateBySchemaFile, validateDocSchema, validateGenericDefinitionSchema } from "../projectStorageSchema.js";
 import { locateEntityFile } from "../fileVersions.js";
-import { readFileVersion } from "../writeExpectations.js";
+import { namedPick, readFileVersion } from "../writeExpectations.js";
 import { assertSameId, guardReplace, inheritIdentity, isRefusal, jsonDone, stripReadMeta, withVersionField, writeIssues } from "../mcpReplaceGuard.js";
 import { listConventionEntries, planConventionUpdate, summarizeConventions, type UpdateOp } from "../conventionEntries.js";
 import { workspaceContextManager } from "../workspaceState.js";
@@ -71,7 +71,7 @@ async function createdAtOf(kind: "table" | "processFlow", id: string, root: stri
 const withVersion = (obj: unknown, version: string | null) => json(withVersionField(obj, version));
 
 /** harmony.json の中の技術スタック */
-const techStackPick = (p: unknown): unknown => (isRecord(p) ? p.techStack : undefined);
+export const techStackPick = namedPick("techStack", (p: unknown): unknown => (isRecord(p) ? p.techStack : undefined));
 
 /** シーケンス・ビュー・ビュー定義・汎用定義の原本のファイル */
 async function designFile(root: string, kind: "sequence" | "view" | "viewDefinition" | "genericDefinition", idOrName: string, definitionKind?: string): Promise<string> {

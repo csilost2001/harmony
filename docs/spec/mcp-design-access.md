@@ -1,5 +1,5 @@
 ---
-description: "AI (MCP) が設計を読む・書く・探す・検証する tool の仕様 (シーケンス・ビュー・汎用定義・規約・技術スタック・取り込み・検索・工程単位の取得・流れの文章・分岐の分析・検証だけ・変更の差分・比較・設計書の章)"
+description: "AI (MCP) が設計を読む・書く・探す・検証する tool の仕様 (一部だけを読む・直す・シーケンス・ビュー・汎用定義・規約・技術スタック・取り込み・検索・工程単位の取得・流れの文章・分岐の分析・検証だけ・変更の差分・比較・設計書の章)"
 status: current
 category: ops
 ---
@@ -88,6 +88,98 @@ category: ops
 - 作るつもりの呼び出しには `create: true` を付ける (同じ id があれば断る)。付けなくても、まだ無い設計なら今までどおり作る
 - 引数の id と中身の id を同じにする (違うと断る)
 - 戻す・取り込み直すなど、ほかの変更を消してよいと決めているときだけ `overwrite: true`
+
+## 設計の一部だけを読む・直す (#1800)
+
+テーブルの列 1 つ・画面項目 1 つを直すのに、全体を読んで全体を書くと、大きい設計ほどやりとりが大きく、古い中身でほかの変更を上書きする危なさもある。そこで、種類・ID・場所で、設計の一部だけを読み、一部だけを直す道具を置く。
+
+| tool | 内容 |
+|---|---|
+| `designer__get_design_part` | 種類・ID・場所 (`path`) で、一部だけを返す (`value`)。`outline: true` は値の代わりに形 (配列は 1 つずつの `id`・名前、物は欄ごとの型)。値が 10 万文字を超えるときも形を返す。返りの `version` は**設計全体の版** (1 件ずつ読む道具の `_version` / `version` と同じ値) |
+| `designer__patch_design` | 種類・ID と、操作の並び (`ops`) を受けて直す。既定は予行 (`apply: true` で保存)。1 回の `ops` は、全部できるか全部しないか (1 つでも当たらなければ何も書かない) |
+
+対象の種類 (`kind`): `screen` (画面項目 `items`・部品の木 `layout`・`refreshIntervalSeconds`・`stream`)・`table` (列 `columns`・制約 `constraints`・インデックス `indexes` ほか)・`processFlow`・`businessFlow`・`report`・`view`・`viewDefinition`・`sequence`・`pageLayout`・`genericDefinition` (`definitionKind` と、`id` に名前)・`techStack` (`id` は要らない)・`layoutComponent` (独自部品)。場所は**原本の JSON の道** (読む道具が包んで返す形ではない。画面は `screens/<id>.json`、独自部品はその 1 件、技術スタックは `harmony.json` の `techStack`)。画面の名前・説明・道 (URL) は `update_screen` で直す (この道具では断る)。
+
+### 場所の書き方
+
+JSON Pointer に、ID で指す書き方を足したもの。
+
+| 書き方 | 意味 |
+|---|---|
+| `/columns/2/name` | 欄の名前と、配列の番号 (0 から)。欄の名前の `/` は `~1`、`~` は `~0` |
+| `/columns/[id=col-price]` | 配列の中で、欄 `id` が `col-price` の 1 つ。`[physicalName=price]` のように、ほかの欄でも指せる |
+| `/layout/nodes/**[id=btn-save]` | その下のどの深さでも、`id` が `btn-save` の 1 つ (部品の木のような入れ子) |
+| `/columns/-` | 配列の最後 (入れる先にだけ書ける) |
+
+- 当たるものが無い・2 つ以上当たるときは断る (無いときは、いまある `id` などを並べる。2 つ以上のときは番号を並べる)
+- **番号でなく ID で指す**: 番号だと、読んだあとに並べ替えられると別のものを直してしまう。配列の中を番号だけで指した操作は、読んだ版といまの版が違えば、必ず断る (下の版の確かめ)
+
+### 操作 (`ops`)
+
+| op | 引数 | 内容 |
+|---|---|---|
+| `insert` | `path`・`value`・`where?` | 入れる。`path` が配列の 1 つ (番号・`[id=…]`) なら、その前 (`where: "after"` で後ろ)、`-` は最後、物の新しい欄は足す。既にある欄・配列そのものを指すと断る (替えるのは `replace`) |
+| `replace` | `path`・`value` | 替える (あるものだけ。欄が無いときは、新しく足すなら `insert` を使うと断りの文で案内する) |
+| `remove` | `path` | 消す (あるものだけ) |
+| `move` | `from`・`path`・`where?` | 動かす。`from` を取り除いたあとの中身で、`path` (入れる先。`insert` と同じ) を探す。自分の中へは動かせない |
+
+- 前から順に当てる (前の操作のあとの中身で、次の場所を探す)。1 回 100 個まで。全体 (`""`) は替えない・消さない (全体を置き換えるときは、上の「丸ごと置き換える道具」)
+- **ID を変える操作は断る**: ID とみなすのは、設計の id (処理フローは `meta.id`、汎用定義は `name`)・配列の要素の `id` (画面項目・列・制約・部品・工程など)・どこにあっても `uuid`。配列の要素でない物の中の `id` (工程の `resource.id` のような式・値) と、`@` で始まる式は ID とみなさず、ふつうに直せる。これらの ID を変える・消す操作と、`id` を持つ物を、違う `id` (か `id` なし) の物で替える操作。配列 (`/items`・`/columns`)・部品の木 (`/layout`)・`id` を持たない物を丸ごと替えるときも、替える前の値の中にあった `id`・`uuid` が、替えたあとの値の中から無くなっていれば断る (親の `id` は同じで、中の子の `id` だけ変えるものも。1 つを消すときは `remove`、足すときは `insert`。並べ替え・文言の直しのように `id` が全部残る替え方は通る)。断りの文で、参照もまとめて直す道具を案内する (設計の id は `designer__rename_entity` と `entityType`、画面項目は `designer__rename_screen_item`、ほかの `id` は `designer__find_references` で参照を確かめる)。`uuid` を持つ物を替えるとき、`uuid` を省けば元の値を引き継ぐ
+- 同じ配列に、同じ `id` の物を入れる操作も断る
+
+### 版の確かめ (ほかの変更と両方を残す)
+
+- 保存 (`apply: true`) には `baseVersion` (読んだときの版) が要る。無いと書かずに断る (`reason: "version-required"`)。`overwrite: true` は、版を確かめずに、いまの中身に当てる
+- `baseVersion` がいまの版と同じなら、そのまま当てる
+- **違うときも、直す場所と、場所を指す手がかりがその間に変わっていなければ、いまの中身に当てる** (直す場所に触らないほかの変更とは、両方が残る)。次のどれかなら、書かずに断る (`reason: "conflict"`、何が変わったかを `detail` に):
+  - 替える・消す・動かす元の値が変わった
+  - 場所を指す手がかり (`[id=…]` で指した要素・それがある並び・その親) が、消えた・別の親へ動いた・2 つになった (同じ並びの中で、ほかの要素が足されて番号がずれただけ・入れる先の要素の中身が変わっただけは、当ててよい)
+  - 配列の中を番号だけで指した操作がある (並べ替え・足し引きで、番号の指すものが変わりうるため。最後 `-` は番号ではない)
+- 両方を残して書いたときは、返りに `merged: true`・`baseVersion` (読んだ版)・`changedSinceRead` (読んだあとにほかの人・AI が変えていた場所。`id` を持つ物の配列は `[id=…]` で書く。`changed` / `added` / `removed` / `reordered`。30 個まで、残りは `changedSinceReadMore`) を出す。**両方を合わせた結果**で増えた問題 (`addedSchemaErrors`・`addedCheckIssues`・`addedDuplicateIds`) を返す (ほかの人が消した列を、こちらの変更が指す、など)
+- 読んだ版の中身は、サーバが**設計 1 件ごと** (作業先・種類・ID。1 つのファイルの一部が 1 件のもの (独自部品・技術スタック) は、その 1 件ごと) に覚えている。メモリだけ。1 件あたり 8 版、1 版 8 MiB、合わせて 64 MiB (バイト) まで。古いものから忘れる。覚えていない版 (サーバの再起動のあと・大きすぎる設計・古い版) では確かめられないので断る (`reason: "version-unknown"`)。**版がいまの版と同じなら、覚えていなくても書ける**。どちらも「ほかの変更があります。読み直してください」で始まる文と、機械が読む欄 `{ refused: true, reason, currentVersion, baseVersion, detail?, readWith: "designer__get_design_part", readArgs, written: false }` を返す
+- 書き込みは、その種類の丸ごと置き換える道具 (`update_table`・`set_screen_layout`・`save_report` など) に、直したあとの全体と、**いま読んだ版**を渡して行う。登録簿 (harmony.json) の名前の写し・画面への知らせ・作成日時と `uuid` の引き継ぎ・書く直前の版の確かめ (上の「丸ごと置き換える道具の版の確かめ」) は、置き換えの道具と同じに効く。読んでから書くまでの間に、ほかの書き込みが入ったときは、読み直して当て直す (5 回まで。直す場所が変わっていれば断る)。5 回とも入られたときは `reason: "changed-while-writing"` で断り、「読み直さずに、同じ引数のままもう一度呼ぶ」を案内する (直す場所が変わっていなければ、ほかの変更と合わせて書くので、多くはそれで通る)
+
+### 返り
+
+- 予行・保存とも: `changed` (操作ごとに `op`・`path`・解いた場所 `at`・`before` / `after`。1500 文字を超える値は形だけ)・`addedSchemaErrors` (この変更で増えたスキーマ違反)・`addedDuplicateIds` (増えた id の重なり)・`addedCheckIssues` (この変更で増えた要確認: 設計の点検 `check_design` と同じ点検で、この設計 1 件を直す前と後で比べたもの、と、設計の中の参照 (`…Id` / `…Ids` の欄。インデックスが指す列など) が指す先を失ったもの)。**全体は返さない**。中で使う置き換えの道具の返りの中身 (点検の指摘の一覧など) も、そのまま返さない (版・増えた問題・件数だけ。断りの文は 1500 文字まで)
+- 予行のとき: `applyWith` = 保存するときに、そのまま `patch_design` に渡せる引数 (同じ種類・ID・操作と、この予行で確かめた版 `baseVersion`・`apply: true`)。予行のあと、保存までの間にほかの変更が入ったときも、上の版の確かめと同じに扱う (直す場所と手がかりが変わっていなければ両方を残し、変わっていれば断る)
+- 保存のとき: `version` (書いたあとの版。続けて直すときは、これを `baseVersion` に)・`editing` (画面で編集中の人がいるとき)・`counts` (帳票・業務フロー・画面の点検の件数)
+- 当てても中身が変わらないときは、書かずに `applied: false`
+
+### 種類ごとの例
+
+| 種類 | 例 |
+|---|---|
+| テーブル (列を 1 つ足す) | `{ kind: "table", id: "order", ops: [{ op: "insert", path: "/columns/[id=col-status]", where: "after", value: { id: "col-memo", physicalName: "memo", name: "メモ", dataType: "TEXT" } }] }` |
+| テーブル (制約・インデックス) | `{ op: "replace", path: "/constraints/[id=uq-customer]/description", value: "…" }`・`{ op: "remove", path: "/indexes/[id=idx-old]" }` |
+| 画面 (項目を 1 つ直す) | `{ kind: "screen", id: "cart", ops: [{ op: "replace", path: "/items/[id=addQuantity]/label", value: "数量" }] }` |
+| 画面 (部品を 1 つ動かす) | `{ kind: "screen", id: "cart", ops: [{ op: "move", from: "/layout/nodes/**[id=addToCartButton]", path: "/layout/nodes/**[id=addProductCode]", where: "after" }] }` |
+| 処理フロー | `{ kind: "processFlow", id: "cart-add", ops: [{ op: "replace", path: "/meta/description", value: "…" }] }` (工程は `edit_steps`・`update_step` も使える) |
+| 業務フロー | `{ kind: "businessFlow", id: "order-to-shipment", ops: [{ op: "replace", path: "/lanes/[id=staff]/name", value: "店員" }] }` |
+| 帳票 | `{ kind: "report", id: "delivery-note", ops: [{ op: "insert", path: "/sections/[id=shipTo]/fields/[id=shipPostal]", where: "after", value: { id: "shipTel", kind: "text", label: "電話" } }] }` |
+| ビュー・ビュー定義・シーケンス | `{ kind: "viewDefinition", id: "cart-item-viewer", ops: [{ op: "replace", path: "/pageSize", value: 30 }] }` |
+| ページレイアウト | `{ kind: "pageLayout", id: "main-layout", ops: [{ op: "replace", path: "/regions/[name=header]/description", value: "…" }] }` (`id` の無い配列は、ほかの欄で指す) |
+| 汎用定義 | `{ kind: "genericDefinition", definitionKind: "constants", id: "OrderConstants", ops: [{ op: "replace", path: "/purpose", value: "…" }] }` |
+| 技術スタック | `{ kind: "techStack", ops: [{ op: "replace", path: "/database/version", value: "18" }] }` |
+| 独自部品 | `{ kind: "layoutComponent", id: "master-search-panel", ops: [{ op: "replace", path: "/label", value: "…" }] }` |
+
+どれも、先に `get_design_part` で直す場所 (か `outline: true` で全体の形) を読み、返りの `version` を `baseVersion` に、`apply: true` を付けて保存する。予行から始めるときは、予行の返りの `applyWith` をそのまま渡す。
+
+### やりとりの大きさの比べ
+
+サンプル retail で、全体を読んで全体を送り直す (前) と、一部を読んで操作だけを送る (後) の、読む返り + 送る引数 + 書く返り の文字数 (試験 `backend/src/designPart.test.ts` の「やりとりの大きさ」が測る。`DESIGN_PART_SIZES_OUT=<書き出す先>` で数字を書き出す)。
+
+| すること | 前 (全体) | 後 (一部) | 後の内訳 (読む + 送る + 返り) |
+|---|---|---|---|
+| 列を 1 つ足す (テーブル order。列の並びの形を読む) | 11,009 | 2,769 (約 25%) | 1,969 + 199 + 601 |
+| 項目を 1 つ直す (画面 cart の項目のラベル) | 13,991 | 994 (約 7%) | 235 + 156 + 603 |
+| 部品を 1 つ動かす (画面 cart のボタン) | 13,997 | 1,330 (約 10%) | 421 + 197 + 712 |
+
+前の内訳は、読む返り 6,209〜8,941・送る全体 4,569〜4,683・返り 231〜373。設計が大きいほど、差は広がる (後はほぼ一定)。
+
+### 使う側が変える所
+
+今の呼び方で断られるようになる所は無い (新しい道具を足しただけ。丸ごと置き換える道具の動きは変えていない)。読んだ版の中身を覚えるのは、版を返す読む道具すべて (`get_table` など) で行うので、それらの返りの版を `patch_design` の `baseVersion` に渡してもよい。一部だけ直すときは、全体を読んで置き換える代わりに、`get_design_part` → `patch_design` (予行 → `apply: true` と `baseVersion`) を使える。
 
 ## 設計を消す道具と戻す道具 (#1798)
 
@@ -341,4 +433,4 @@ category: ops
 
 ## 読み取り専用の tool
 
-`HARMONY_MCP_MODE=readonly` と、プロファイル `read` / `review` で使える。次は何も書かない (試験 `designAccess.test.ts` が、書く tool を断ることを確かめる): `list_designs` `get_design` `get_conventions` `get_tech_stack` `search_design` `list_steps` `get_step` `get_flow_story` `analyze_branches` `get_design_document` `validate_design` `get_changes_since` `compare_workspaces` `get_tool_guide` `get_generation_brief` `check_test_coverage` `walk_flow` `check_harmony_update` `get_scaffold_update`。書く tool は `save_design` `delete_design` `save_conventions` `update_convention_entries` `save_tech_stack` `import_ddl` `import_openapi` `edit_steps`。
+`HARMONY_MCP_MODE=readonly` と、プロファイル `read` / `review` で使える。次は何も書かない (試験 `designAccess.test.ts` が、書く tool を断ることを確かめる): `list_designs` `get_design` `get_design_part` `get_conventions` `get_tech_stack` `search_design` `list_steps` `get_step` `get_flow_story` `analyze_branches` `get_design_document` `validate_design` `get_changes_since` `compare_workspaces` `get_tool_guide` `get_generation_brief` `check_test_coverage` `walk_flow` `check_harmony_update` `get_scaffold_update`。書く tool は `save_design` `delete_design` `patch_design` `save_conventions` `update_convention_entries` `save_tech_stack` `import_ddl` `import_openapi` `edit_steps`。

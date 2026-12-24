@@ -1026,6 +1026,42 @@
       }
     }
   },
+  "designer__get_design_part": {
+    "required": [
+      "kind"
+    ],
+    "properties": {
+      "definitionKind": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "table",
+          "processFlow",
+          "businessFlow",
+          "report",
+          "view",
+          "viewDefinition",
+          "sequence",
+          "pageLayout",
+          "genericDefinition",
+          "techStack",
+          "layoutComponent"
+        ]
+      },
+      "outline": {
+        "type": "boolean"
+      },
+      "path": {
+        "type": "string"
+      }
+    }
+  },
   "designer__get_er_diagram": {
     "required": [],
     "properties": {}
@@ -1529,6 +1565,53 @@
       },
       "tableId": {
         "type": "string"
+      }
+    }
+  },
+  "designer__patch_design": {
+    "required": [
+      "kind",
+      "ops"
+    ],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "baseVersion": {
+        "type": "string"
+      },
+      "definitionKind": {
+        "type": "string"
+      },
+      "expectWorkspace": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "table",
+          "processFlow",
+          "businessFlow",
+          "report",
+          "view",
+          "viewDefinition",
+          "sequence",
+          "pageLayout",
+          "genericDefinition",
+          "techStack",
+          "layoutComponent"
+        ]
+      },
+      "ops": {
+        "type": "array",
+        "nested": "{\"items\":{\"properties\":{\"from\":{\"type\":\"string\"},\"op\":{\"enum\":[\"insert\",\"replace\",\"remove\",\"move\"],\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"value\":{},\"where\":{\"enum\":[\"before\",\"after\"],\"type\":\"string\"}},\"required\":[\"op\",\"path\"],\"type\":\"object\"}}"
+      },
+      "overwrite": {
+        "type": "boolean"
       }
     }
   },
