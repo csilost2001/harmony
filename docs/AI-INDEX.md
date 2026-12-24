@@ -16,7 +16,7 @@ MCP につながっていれば、この文書は Resource `harmony://docs/ai-in
 
 ## 守ること
 
-- **MCP で業務の設計をする AI は、JSON Schema (`schemas/v3/*.json`) を変えない**。業務は既存の欄か拡張 (`extensions/`) で表す。それでも表せないときは、止めて利用者に相談する。スキーマを変えるかは、Harmony の開発の側 (このリポジトリを直す人と AI) が [schema-governance.md](spec/schema-governance.md) の手順で決める
+- **業務の設計 (MCP) では、JSON Schema (`schemas/v3/*.json`) を変えない**。表せないときは、拡張 (`extensions/`) → 既存の項目での代替 → 利用者に相談、の順。スキーマを変えるのは Harmony を作る側の作業で、[schema-governance.md](spec/schema-governance.md) の手順による ([0011](decisions/0011-schema-decisions-by-ai.md))
 - 画面やデータを開いただけで原本を書き換えない。保存は利用者の操作か、AI の明示的な変更だけ
 - 処理フローの分岐は**上から順に調べ、最初に成り立った道だけを実行する** ([process-flow-runtime-conventions.md](spec/process-flow-runtime-conventions.md) §11.5)
 
@@ -70,7 +70,7 @@ MCP につながっていれば、この文書は Resource `harmony://docs/ai-in
 - **作業の手順**: [ai-recipes.md](spec/ai-recipes.md) (作業別の呼び順と、よくある失敗の逆引き)。処理フローの self-check ルールの一覧は [process-flow-pitfalls.md](spec/process-flow-pitfalls.md)
 - **AI の出来を測る**: [evals/README.md](evals/README.md) — 依頼 → 期待の事例と、LLM なしの採点 (`npm run eval:design`)
 - **例**: [examples/PATTERNS.md](../examples/PATTERNS.md) — 工程の種類・書き方ごとに、近いサンプルの場所
-- **なぜそうなっているか**: [decisions/](decisions/README.md) — 設計判断の記録 (分岐は上から順・SQL は工程に書く・スキーマの変え方 ほか)
+- **なぜそうなっているか**: [decisions/](decisions/README.md) — 設計判断の記録 (分岐は上から順・SQL は工程に書く・スキーマなどの仕様は AI が決める (0011。0004 を置き換え) ほか)
 - **実装を読む・直すとき**: [codemap.md](codemap.md) — 用語・機能 → ファイル
 - **設計書 (このプロジェクトの紙面)**: `harmony://project/document/sections` で章の一覧、`harmony://project/document/<n>` で 1 章 (大きな章は `<n>.<m>` で 1 節。[mcp-design-access.md](spec/mcp-design-access.md))
 - **大きな仕様書**: 全体を読まず、`harmony://spec/<名前>/sections` で章の一覧を見て、`harmony://spec/<名前>/<n>` で 1 章ずつ読む

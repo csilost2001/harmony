@@ -56,6 +56,8 @@ export interface WorkspaceInspectResult {
   reason?: string;
   /** needsInit のとき: フォルダが空か (空でなければ、いまあるファイルを残して初期化することを伝える) */
   empty?: boolean;
+  /** invalid のうち、この版の知らない保存の形 (harmony.json の storageFormat) かスキーマの版のワークスペース。reason が見せる文 (#1828) */
+  unsupportedFormat?: { code: string };
 }
 
 /** backend ホスト OS 情報 (#858: WSL2 環境で placeholder を切り替えるため) */

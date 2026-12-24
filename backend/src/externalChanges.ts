@@ -19,6 +19,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveDataRoot } from "./projectStorage.js";
 import { logInfo, logWarn } from "./serverLog.js";
+import { workspaceFormatProblemAt } from "./workspaceFormatGuard.js";
+import type { WorkspaceFormatProblem } from "@harmony/shared";
 
 /** 書く途中 (状態が決まる前) の変化を、自分の書き込みとみなす時間 */
 export const SELF_WINDOW_MS = 1500;
@@ -167,6 +169,11 @@ interface Watching {
   inodes: Map<string, number>;
   timer: NodeJS.Timeout | null;
   pending: Map<string, ChangeEvent>;
+  /** ワークスペースの根 (harmony.json のあるフォルダ) の監視。保存の形の印が外で変わったのを知るため (#1828) */
+  rootWatch?: FSWatcher;
+  formatTimer?: NodeJS.Timeout | null;
+  /** 知らせた、読めない形の印 (同じものを何度も知らせない) */
+  announcedFormat?: string | null;
 }
 
 /** ワークスペースごとのファイル監視。画面が接続したワークスペースだけ、遅れて開始する */
@@ -175,7 +182,11 @@ export class ExternalChangeWatcher {
   private starting = new Set<string>();
   /** 監視を始められなかったワークスペース → その時刻 (要求のたびに試し直さない) */
   private failedAt = new Map<string, number>();
-  constructor(private readonly emit: (root: string, evs: ChangeEvent[], paths: string[]) => void) {}
+  constructor(
+    private readonly emit: (root: string, evs: ChangeEvent[], paths: string[]) => void,
+    /** 開いているあいだに、harmony.json の保存の形の印が、この版の知らないものに変わった (git の取り込みなど。#1828) */
+    private readonly onFormatProblem?: (root: string, problem: WorkspaceFormatProblem) => void,
+  ) {}
 
   /** root (ワークスペース) の監視を始める (すでに始めていれば何もしない。失敗したら、しばらく試し直さない) */
   async ensure(root: string, now = Date.now()): Promise<void> {
@@ -189,6 +200,7 @@ export class ExternalChangeWatcher {
       this.watching.set(root, w);
       this.syncDirs(root, w);
       if (w.dirs.size === 0) throw new Error("監視できるフォルダがありません");
+      this.watchRoot(root, w);
       this.failedAt.delete(root);
       logInfo("external-change", "watch.start", { dataRoot: path.basename(dataRoot), dirs: w.dirs.size });
     } catch (e) {
@@ -285,6 +297,31 @@ export class ExternalChangeWatcher {
     }, DEBOUNCE_MS);
   }
 
+  /** ワークスペースの根の harmony.json を見張る。保存の形の印がこの版の知らないものに変わったら、1 回知らせる (#1828) */
+  private watchRoot(root: string, w: Watching): void {
+    try {
+      const fsw = watch(root, { persistent: false }, (_type, name) => {
+        if (!name || name.toString() !== "harmony.json") return;
+        if (w.formatTimer) clearTimeout(w.formatTimer);
+        w.formatTimer = setTimeout(() => { w.formatTimer = null; void this.checkFormat(root, w); }, DEBOUNCE_MS);
+      });
+      fsw.on("error", (e) => { logWarn("external-change", "watch.root.error", { error: e.message }); try { fsw.close(); } catch { /* ignore */ } if (w.rootWatch === fsw) w.rootWatch = undefined; });
+      w.rootWatch = fsw;
+    } catch (e) {
+      logWarn("external-change", "watch.root.failed", { error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  private async checkFormat(root: string, w: Watching): Promise<void> {
+    const problem = await workspaceFormatProblemAt(root).catch(() => null);
+    const key = problem ? `${problem.code}:${problem.storageFormat ?? "?"}:${problem.schemaVersion ?? ""}:${(problem.unknownSplits ?? []).join(",")}` : null;
+    if (key === (w.announcedFormat ?? null)) return;
+    w.announcedFormat = key;
+    if (!problem) return;
+    logWarn("external-change", "workspace.format.unsupported", { code: problem.code, storageFormat: problem.storageFormat, schemaVersion: problem.schemaVersion });
+    this.onFormatProblem?.(root, problem);
+  }
+
   /** このワークスペースのファイルを監視しているか */
   isWatching(root: string): boolean { const w = this.watching.get(root); return !!w && w.dirs.size > 0; }
 
@@ -292,6 +329,8 @@ export class ExternalChangeWatcher {
     const w = this.watching.get(root);
     if (!w) return;
     if (w.timer) clearTimeout(w.timer);
+    if (w.formatTimer) clearTimeout(w.formatTimer);
+    if (w.rootWatch) { try { w.rootWatch.close(); } catch { /* ignore */ } }
     for (const fsw of w.dirs.values()) { try { fsw.close(); } catch { /* ignore */ } }
     this.watching.delete(root);
   }

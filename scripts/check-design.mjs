@@ -29,7 +29,7 @@ import { attachIssueKind, buildDesignDocument, CHECKS_VERSION, finalizeIssue, is
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tsImport } from "tsx/esm/api";
-import { loadWorkspaceInput } from "./lib/load-workspace.mjs";
+import { loadWorkspaceInputOrExit } from "./lib/load-workspace.mjs";
 
 const args = process.argv.slice(2);
 // 値を取る指定 (--kind <種類>・--since <YYYY-MM-DD>)。値はフォルダとみなさない
@@ -64,7 +64,7 @@ const schemaChecks = flag("--no-schema") ? null
 
 async function check(dir) {
   // 読めないファイルや未登録のファイルは、設計書に載らないだけで気づきにくいので、問題として先頭に出す
-  const loaded = loadWorkspaceInput(dir, () => undefined);
+  const loaded = loadWorkspaceInputOrExit(dir, () => undefined);
   if (!loaded) return null;
   const root = path.resolve(dir);
   const extraIssues = schemaChecks ? [...await schemaChecks.collectSchemaIssues(root), ...await schemaChecks.collectDocShapeIssues(root)] : [];

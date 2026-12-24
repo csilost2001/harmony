@@ -16,6 +16,7 @@ import { logWarn } from "./serverLog.js";
 import { ensureWorkDir } from "./workDirs.js";
 import { guardedFileWrite, unlinkIfExists } from "./writeExpectations.js";
 import { backupBeforeOverwrite } from "./fileBackup.js";
+import { workspaceFormatProblemAt } from "./workspaceFormatGuard.js";
 
 export const JOURNAL_DIR = ".harmony-journal";
 
@@ -85,6 +86,8 @@ export function isOwnerAlive(plan: JournalPlan, fileMtimeMs: number, now = Date.
 
 /** 残っている記録 (持ち主が終わっているもの) を、元の内容に戻す。戻したファイルの数を返す */
 export async function recoverJournals(root: string): Promise<{ journals: number; restored: number; skipped: number }> {
+  // この版が知らない保存の形のワークスペースには書かない (巻き戻しも。新しい版で開いたときに、その版が戻す。#1828)
+  if (await workspaceFormatProblemAt(root)) return { journals: 0, restored: 0, skipped: 0 };
   const dir = path.join(root, JOURNAL_DIR);
   let files: string[];
   try { files = (await fs.readdir(dir)).filter((f) => f.endsWith(".json")).sort(); } catch { return { journals: 0, restored: 0, skipped: 0 }; }

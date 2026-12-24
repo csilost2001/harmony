@@ -12,6 +12,7 @@ import fs from "fs/promises";
 import path from "path";
 import crypto from "node:crypto";
 import { workspaceContextManager } from "./workspaceState.js";
+import { assertWorkspaceFormatForFile, formatRulesKey, workspaceFormatProblemOf, workspaceFormatWriteGuard, UnsupportedWorkspaceFormatError } from "./workspaceFormatGuard.js";
 
 /** スキーマ (schemas/) のフォルダ */
 export const SCHEMAS_DIR = path.resolve(import.meta.dirname, "../../schemas");
@@ -44,8 +45,8 @@ export function resolveRoot(clientId: string): string {
  */
 export const harmonyFile = (root: string): string => path.join(root, "harmony.json");
 
-/** harmony.json の状態 (大きさ + 更新時刻) → dataDir の値。状態が変わらないあいだ、読み直さない (下の resolveDataRoot) */
-const dataDirCache = new Map<string, { sig: string; dataDir: string }>();
+/** harmony.json の状態 (大きさ + 更新時刻) → dataDir の値と保存の形の判定。状態が変わらないあいだ、読み直さない (下の resolveDataRoot) */
+const dataDirCache = new Map<string, { sig: string; rules: string; dataDir: string; formatProblem: ReturnType<typeof workspaceFormatProblemOf> }>();
 
 /**
  * harmony.json を読み取り、dataDir フィールドを解決して <root>/<dataDir> を返す。
@@ -55,13 +56,19 @@ const dataDirCache = new Map<string, { sig: string; dataDir: string }>();
  * プロジェクト (約 2,900 件で約 1 MB) では、設計 1 件を読むたびに 1 MB を解析し、全件を読む処理が件数の 2 乗で遅くなっていた
  * (設計書の入力 8.5 秒)。ファイルの状態 (大きさ + 更新時刻) が変わらないあいだは、前の結果を使い回す (書き換えは一時ファイル → rename で、
  * 更新時刻が変わる)。
+ *
+ * この版が知らない保存の形の印 (`storageFormat`) を持つワークスペースは、読み違えないよう、ここで断る
+ * (UnsupportedWorkspaceFormatError。#1828。開いているあいだに外で印が変わったときも、次の読み書きで断る)。
  */
 export async function resolveDataRoot(root: string): Promise<string> {
   const filePath = harmonyFile(root);
   let sig: string | null = null;
   try { const st = await fs.stat(filePath); sig = `${st.size}:${st.mtimeMs}`; } catch { /* 下で、読めないエラーにする */ }
   const hit = sig !== null ? dataDirCache.get(filePath) : undefined;
-  if (hit && hit.sig === sig) return path.join(root, hit.dataDir);
+  if (hit && hit.sig === sig && hit.rules === formatRulesKey()) {
+    if (hit.formatProblem) throw new UnsupportedWorkspaceFormatError(hit.formatProblem);
+    return path.join(root, hit.dataDir);
+  }
   let raw: string;
   try {
     raw = await fs.readFile(filePath, "utf-8");
@@ -74,6 +81,12 @@ export async function resolveDataRoot(root: string): Promise<string> {
   } catch {
     throw new Error(`harmony.json の JSON パースに失敗しました: ${filePath}`);
   }
+  // dataDir より先に見る (新しい形では、ほかの欄の形も違うことがある)
+  const formatProblem = workspaceFormatProblemOf(parsed, root);
+  if (formatProblem) {
+    if (sig !== null) dataDirCache.set(filePath, { sig, rules: formatRulesKey(), dataDir: "", formatProblem });
+    throw new UnsupportedWorkspaceFormatError(formatProblem);
+  }
   if (
     typeof parsed !== "object" ||
     parsed === null ||
@@ -83,7 +96,7 @@ export async function resolveDataRoot(root: string): Promise<string> {
     throw new Error(`harmony.json の dataDir フィールドが不正または空です: ${filePath}`);
   }
   const dataDirValue = (parsed as Record<string, unknown>).dataDir as string;
-  if (sig !== null) dataDirCache.set(filePath, { sig, dataDir: dataDirValue });
+  if (sig !== null) dataDirCache.set(filePath, { sig, rules: formatRulesKey(), dataDir: dataDirValue, formatProblem: null });
   return path.join(root, dataDirValue);
 }
 
@@ -183,6 +196,8 @@ export async function writeJSON(filePath: string, data: unknown): Promise<boolea
   const original = data;
   // 読む道具が足した、設計の中身でない欄 (_version・_mcpSource) は、原本に書かない (いちばん外だけ。#1797)
   data = omitReadMeta(data);
+  // この版が知らない保存の形のワークスペースには書かない (開いているあいだに外で印が変わったときも。#1828)
+  await workspaceFormatWriteGuard(filePath, data);
   for (const g of preWriteGuards) await g(filePath, data);
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   let written = false;
@@ -219,8 +234,11 @@ export async function writeJSON(filePath: string, data: unknown): Promise<boolea
     const tmp = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${process.pid}.${crypto.randomUUID()}.tmp`);
     try {
       await fs.writeFile(tmp, json, "utf-8");
+      // 書いているあいだに、外で保存の形の印が付いた (git の取り込みなど) なら、置き換えない (印を古い中身で消さない。#1828)
+      await assertWorkspaceFormatForFile(filePath);
       // 上書きの直前の内容を世代で残す (失敗しても保存は止めない)
       await backupBeforeOverwrite(filePath, json);
+      await assertWorkspaceFormatForFile(filePath);
       await fs.rename(tmp, filePath);
     } catch (e) {
       await fs.rm(tmp, { force: true }).catch(() => undefined);

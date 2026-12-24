@@ -38,6 +38,7 @@ import {
   removeRecentWorkspace,
 } from "../workspaceInit.js";
 import { getHostInfo } from "../hostInfo.js";
+import { workspaceFormatProblemAt } from "../workspaceFormatGuard.js";
 import { browseFs, BrowseFsError } from "../fsBrowse.js";
 import { readProject } from "../projectStorage.js";
 import type { RpcContext, RpcHandlerMap } from "./types.js";
@@ -223,7 +224,7 @@ export const workspaceHandlers: RpcHandlerMap = {
           inspect.status === "notFound"
             ? `フォルダが見つかりません: ${resolved}`
             : inspect.status === "invalid"
-              ? `ワークスペースの harmony.json が不正です: ${(inspect as { reason?: string }).reason ?? ""}`
+              ? (inspect.unsupportedFormat ? inspect.reason : `ワークスペースの harmony.json が不正です: ${(inspect as { reason?: string }).reason ?? ""}`)
               : `ワークスペースが初期化されていません (harmony.json が見つかりません): ${resolved}。init=true で初期化してください。`,
         );
         return;
@@ -367,6 +368,9 @@ async function activateWorkspace(
   restoreOnly: boolean,
 ): Promise<void> {
   const { clientId, respond, respondError, bridge } = ctx;
+  // この版が知らない保存の形のワークスペースは、作業先にしない (サンプルの「続きから開く」など、inspect を通らない道も。#1828)
+  const formatProblem = await workspaceFormatProblemAt(resolved);
+  if (formatProblem) { respondError(formatProblem.message); return; }
   try {
     workspaceContextManager.setActivePath(clientId, resolved);
   } catch (e) {

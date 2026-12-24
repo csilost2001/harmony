@@ -47,7 +47,7 @@ import { checkRedirect, subscribeRedirectGuardTrip, isRedirectGuardTripped } fro
 import { uiInfo, uiWarn, setupServerLogFlush } from "../utils/uiLog";
 import { evaluateRoutingGuard, isWorkspaceChildRouteReady } from "../routing/workspaceRouting";
 import { reportFailure } from "../utils/failureToast";
-import { installExternalChangeNotice } from "../utils/externalChangeNotice";
+import { installExternalChangeNotice, workspaceOpenRefusal } from "../utils/externalChangeNotice";
 import {
   DashboardView,
   FlowEditor,
@@ -525,8 +525,9 @@ function AppShellInner({ wsId }: { wsId: string | undefined }) {
         })
         .catch((err) => {
           console.error("[workspace] initial per-session restore failed:", err);
+          const refused = workspaceOpenRefusal(err);
           const guard = checkRedirect("/workspace/select");
-          if (guard.allow) navigate("/workspace/select", { replace: true });
+          if (guard.allow) navigate("/workspace/select", { replace: true, ...(refused ? { state: { openError: refused } } : {}) });
         })
         .finally(() => {
           if (__recoveryPendingWsId === activeId) __recoveryPendingWsId = null;
@@ -553,8 +554,9 @@ function AppShellInner({ wsId }: { wsId: string | undefined }) {
         })
         .catch((err) => {
           console.error("[workspace] workspace.open from routing guard failed:", err);
+          const refused = workspaceOpenRefusal(err);
           const guard = checkRedirect("/workspace/select");
-          if (guard.allow) navigate("/workspace/select", { replace: true });
+          if (guard.allow) navigate("/workspace/select", { replace: true, ...(refused ? { state: { openError: refused } } : {}) });
         })
         .finally(() => {
           if (__recoveryPendingWsId === action.id) __recoveryPendingWsId = null;

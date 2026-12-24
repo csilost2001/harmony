@@ -17,6 +17,7 @@ import path from "node:path";
 import { wsBridge } from "./wsBridge.js";
 import { logInfo } from "./serverLog.js";
 import { ensureRecovered } from "./operationJournal.js";
+import { assertWorkspaceFormatAt, UnsupportedWorkspaceFormatError } from "./workspaceFormatGuard.js";
 import { assertToolAllowed, filterTools, isReadOnlyTool } from "./security/mcpAccess.js";
 import { filterToolsByProfile, isInProfile, profileRefusal } from "./security/mcpProfiles.js";
 import { briefTool, toolAnnotations, withHint, type DetailMode } from "./mcpToolMeta.js";
@@ -122,6 +123,13 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
       assertToolAllowed("designer__get_design_document", mcpEnv);
       if (!isInProfile("designer__get_design_document", profiles)) throw new McpError(ErrorCode.InvalidRequest, "この接続のプロファイルでは、設計書の章は読めません");
     }
+    // この版が知らない保存の形のワークスペースの設計は読まない (#1828)
+    if (root && request.params.uri.startsWith("harmony://project/")) {
+      try { await assertWorkspaceFormatAt(root); } catch (e) {
+        if (e instanceof UnsupportedWorkspaceFormatError) throw new McpError(ErrorCode.InvalidParams, `${e.message}${codeTag("WORKSPACE_FORMAT_UNSUPPORTED", "resources/read")}`);
+        throw e;
+      }
+    }
     return readResource(request.params.uri, root, undefined, maxResponseChars(mcpEnv));
   });
   server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: listPrompts() }));
@@ -211,6 +219,8 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
       // root は eager に解決される (workspace 未選択時は WorkspaceUnsetError、
       // 下の catch で McpError に変換)。
       const root = mcpRoot();
+      // この版が知らない保存の形のワークスペースは、読みも書きもしない (開いているあいだに外で印が変わったときも、次の呼び出しで知らせる。#1828)
+      await assertWorkspaceFormatAt(root);
       // 書く道具: 作業先 (名前と道) を返りに必ず出す。expectWorkspace (任意) が今の作業先と違えば、書かずに断る (#1799)
       const writeTool = isWriteTool(name);
       const workspace = writeTool ? await describeWorkspace(root) : null;
@@ -308,6 +318,9 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
         const unavailable = new McpError(ErrorCode.InvalidParams, "", { code: "WORKSPACE_UNAVAILABLE", tool: name });
         unavailable.message = tagged(err.message, "WORKSPACE_UNAVAILABLE");
         throw unavailable;
+      }
+      if (err instanceof UnsupportedWorkspaceFormatError) {
+        return { content: [{ type: "text", text: tagged(`エラー: ${err.message}`, "WORKSPACE_FORMAT_UNSUPPORTED") }], isError: true };
       }
       if (err instanceof WorkspaceUnsetError) {
         const unset = new McpError(ErrorCode.InvalidParams, "", { code: "WORKSPACE_UNSET", tool: name });

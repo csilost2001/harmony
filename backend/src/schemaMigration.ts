@@ -5,8 +5,8 @@
  * 実行は予行 (書かずに、書き換わるファイルと変わる項目を返す) が既定で、apply を付けたときだけ書く。
  * 書き換える前の内容は、保存と同じ世代 (.harmony-backups) に残るので、戻せる。
  *
- * スキーマそのもの (`schemas/v3/*.json`) の変更は設計者の専権 (AGENTS.md)。この枠組みは、設計者が決めた版の変更を
- * 既存データへ反映するための道具で、何を移行するかは決めない。仕様: docs/spec/schema-migration.md
+ * スキーマそのもの (`schemas/v3/*.json`) を変えるかどうかは、schema-governance.md の手順で決める (AI が決め、理由を PR と仕様書に残す)。
+ * この枠組みは、決めた版の変更を既存データへ反映するための道具で、何を移行するかは決めない。仕様: docs/spec/schema-migration.md
  */
 import {
   actionsDir, entityDirOf, readProject, resolveDataRoot, writeJsonFile, writeProject, type TopLevelEntityKind,
@@ -14,9 +14,11 @@ import {
 import fs from "node:fs/promises";
 import path from "node:path";
 import { withProjectLock } from "./storageCore.js";
+import { assertWorkspaceFormatOf, noteKnownSchemaVersion } from "./workspaceFormatGuard.js";
+import { SUPPORTED_SCHEMA_VERSION } from "@harmony/shared";
 
-/** この backend が書くスキーマの版 (harmony.json の schemaVersion の最新) */
-export const LATEST_SCHEMA_VERSION = "v3";
+/** この backend が書くスキーマの版 (harmony.json の schemaVersion の最新)。これより新しい版のワークスペースは断る (shared の SUPPORTED_SCHEMA_VERSION と同じ値。#1828) */
+export const LATEST_SCHEMA_VERSION = SUPPORTED_SCHEMA_VERSION;
 
 /**
  * 移行の対象。`project` は harmony.json。種類を持つ設計 (TopLevelEntityKind) のほか、業務フロー・帳票・画面項目・汎用定義・規約・独自部品の定義も含む。
@@ -87,8 +89,12 @@ export function migrateWorkspace(root: string, opts: { apply?: boolean; migratio
 async function migrateWorkspaceUnlocked(root: string, opts: { apply?: boolean; migrations?: readonly SchemaMigration[]; latest?: string }): Promise<MigrationReport> {
   const migrations = opts.migrations ?? MIGRATIONS;
   const latest = opts.latest ?? LATEST_SCHEMA_VERSION;
+  // この移行の最新の版までは、この backend が知っている版 (移したワークスペースを、移した backend 自身が断らない)
+  noteKnownSchemaVersion(latest);
   const project = await readProject(root);
   if (!isRecord(project)) throw new Error("harmony.json を読めません");
+  // この版が知らない保存の形・スキーマの版は、移行の予行もしない (読み違えた予行を見せない。#1828)
+  assertWorkspaceFormatOf(project, root);
   const fromVersion = typeof project.schemaVersion === "string" ? project.schemaVersion : latest;
   const chain = chainFrom(fromVersion, migrations, latest);
   const report: MigrationReport = { fromVersion, toVersion: latest, migrations: chain.map((m) => m.id), files: [], applied: false, skipped: [] };

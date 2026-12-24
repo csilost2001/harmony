@@ -485,6 +485,7 @@ MCP の道具だけで設計を進めるときに足りなかった道具 ([調�
   | `WORKSPACE_UNAVAILABLE` | 接続の URL (`?workspace=`) で決めた作業先を開けない (無い・ワークスペースでない・`harmony.json` の id で書いた・固定モードの作業先と違う)。別の作業先へは落とさない | 繰り返さず、文にある直し方 (URL を絶対の道に直す・外す) を利用者に伝える |
   | `WORKSPACE_PINNED` | 接続の URL で作業先を決めた接続で、`workspace_open` (別の作業先) / `workspace_close` を呼んだ。ほかの接続の作業先は変えていない | 別の作業先で作業するなら、接続の URL の `?workspace=` を変える (別の接続を足す) |
   | `WORKSPACE_MISMATCH` | 書く道具の `expectWorkspace` が今の作業先と違う。書いていない | `designer__workspace_status` で作業先を確かめ、開き直すか、接続の URL に `?workspace=` を付ける |
+  | `WORKSPACE_FORMAT_UNSUPPORTED` | 作業先が、この版の Harmony の知らない保存の形 (`harmony.json` の `storageFormat`) かスキーマの版。読みも書きもしていない | 利用者に知らせる。Harmony を新しくするか、新しい版の Harmony の「前の形へ戻す」命令で前の形へ戻す ([schema-migration.md](schema-migration.md)「保存の形の印」) |
   | `CONFLICT` | いまの状態ではできない (編集中のセッションがある・ほかの保存と競合した) | 文にある相手 (編集セッション・保存) を確かめる。編集セッションは `editSession__list`。利用者の編集中なら、利用者に確かめる |
   | `NOT_FOUND` | 指定した設計・工程などが見つからない | `list_*` で id を確かめる |
   | `TIMEOUT` | 時間切れ | 上の「時間切れ」 |

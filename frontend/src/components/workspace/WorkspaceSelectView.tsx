@@ -1,5 +1,5 @@
 import { useState, useEffect, type CSSProperties } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   getState,
   subscribe as subscribeStore,
@@ -19,7 +19,12 @@ export function WorkspaceSelectView() {
   const navigate = useNavigate();
   const [state, setState] = useState(getState());
   const [showAdd, setShowAdd] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const location = useLocation();
+  // URL で直接開いたワークスペースを断られて戻ってきたときは、その理由を出す (知らない保存の形など。#1828)
+  const [actionError, setActionError] = useState<string | null>(() => {
+    const openError = (location.state as { openError?: unknown } | null)?.openError;
+    return typeof openError === "string" && openError ? openError : null;
+  });
   const [showCreate, setShowCreate] = useState(false);
   /** サンプルの一覧と、作られる場所 (null = まだ聞いていない) */
   const [starters, setStarters] = useState<StartersInfo | null>(null);

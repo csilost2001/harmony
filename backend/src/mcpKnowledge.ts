@@ -24,7 +24,7 @@ export const SERVER_INSTRUCTIONS = [
   "最初に designer__get_project_context を 1 回呼ぶと、設計の全体 (件数・名前・規約・未解決のマーカー) をつかめます。",
   "作業先のワークスペースは、接続の URL に ?workspace=<絶対の道> があればその作業先 (ほかの AI・画面の切り替えで動かない)、無ければ最後に開いたワークスペースです (画面や別の AI が別のワークスペースを開くと変わります)。書き込む前に designer__get_project_context か designer__workspace_status で、作業先を確かめてください。書く道具の返りにも、作業先 (名前と道) が出ます (JSON の返りは _workspace、文の返りは最後の行)。取り違えを止めるには、書く道具に expectWorkspace を付けてください。" + EXPECT_WORKSPACE_GUIDE + "。",
   "資料は Resources にあります: harmony://docs/ai-index (やりたいこと → 読む資料・使う tool)、harmony://spec/index (仕様書の索引)、harmony://schema/<種類> (JSON Schema)。",
-  "設計を作る・直したあとは designer__check_design を呼び、error / warning を 0 件にしてから報告してください。MCP で業務の設計をする AI は、スキーマ (schemas/v3) を変えません。業務は既存の欄か拡張 (extensions/) で表します (スキーマを変えるかは Harmony の開発の側が docs/spec/schema-governance.md の手順で決めます)。",
+  "設計を作る・直したあとは designer__check_design を呼び、error / warning を 0 件にしてから報告してください。業務の設計では schema (schemas/v3) を変えず、拡張か既存の項目で表してください (schema を変えるのは Harmony を作る側の作業です)。",
   "処理フローの作成・レビューなどの手順は Prompts (create-flow / review-flow ほか) にあります。Prompts を使えない・出ない AI クライアントでは、Resource harmony://skill/<名前>/SKILL.md を読めば同じ手順になります。",
   "手順 (Prompts) の本文で参照するそのスキルの付属ファイル (`templates/...` のようなスキルのフォルダからの相対パスや `ai-skills/<名前>/...`) は、Resource harmony://skill/<名前>/<スキルのフォルダからの相対パス> で読めます。一覧は harmony://skill/<名前>/files です。付属ファイルのあるスキルだけに当てはまります。",
 ].join("\n");

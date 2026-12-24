@@ -10,7 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { generateValidation } from "@harmony/shared";
-import { loadWorkspaceInput } from "./lib/load-workspace.mjs";
+import { loadWorkspaceInputOrExit } from "./lib/load-workspace.mjs";
 
 const args = process.argv.slice(2);
 const outAt = args.indexOf("--out");
@@ -21,7 +21,7 @@ if (!dir || !out) {
   process.exit(2);
 }
 
-const loaded = loadWorkspaceInput(dir, (m) => console.error(m));
+const loaded = loadWorkspaceInputOrExit(dir, (m) => console.error(m));
 if (!loaded) { console.error(`harmony.json が読めません: ${dir}`); process.exit(2); }
 // 読めないファイルがあると、その分の検証が黙って抜けるので、書き出さない
 if (loaded.problems.some((p) => p.severity === "error")) process.exit(1);
