@@ -254,7 +254,32 @@ describe("項目 ID の参照の確かめの答えが来ないとき (通信が�
     await waitFor(() => expect(q(container, "designer-stub")).not.toBeNull(), { timeout: 3000 });
     expect(q(container, "stub-ids")!.textContent).toBe("customerId,search");
     expect(q(container, "stub-ref")!.textContent).toBe("customerId");
-    expect(vi.mocked(showToast).mock.calls.some(([m]) => String(m).includes("参照を確かめられなかったので、ID は「customerId」に戻しました"))).toBe(true);
+    expect(vi.mocked(showToast).mock.calls.some(([m]) => String(m).includes("打った ID「custId」は使わず、「customerId」に戻しました"))).toBe(true);
+  });
+
+  it("戻すのは ID だけ: 同じ行で打った項目名は残る", async () => {
+    refsReply = { delayMs: 200, totalRefs: 0, fail: "reject" };
+    const { container } = renderEditor();
+    await startEditing(container);
+    await typeWithoutLeaving(labelInput(container, 0), "顧客の番号");
+    await typeWithoutLeaving(idInput(container, 0), "custId");
+    await act(async () => { fireEvent.click(q(container, "screen-view-design")!); });
+    await waitFor(() => expect(q(container, "designer-stub")).not.toBeNull(), { timeout: 3000 });
+    expect(q(container, "stub-ids")!.textContent).toBe("customerId,search");
+    expect(q(container, "stub-labels")!.textContent).toBe("顧客の番号,検索");
+  });
+
+  it("空だった ID に初めて打った (新しい項目): 確かめを待たず、戻さない", async () => {
+    refsReply = { delayMs: 0, totalRefs: 0, fail: "never" };
+    const { container } = renderEditor();
+    await startEditing(container);
+    await act(async () => { fireEvent.click(container.querySelector(".screen-items-add")!); });
+    const last = await waitFor(() => { const el = idInput(container, 2); expect(el).not.toBeNull(); return el; });
+    await typeWithoutLeaving(last, "newItem");
+    await act(async () => { fireEvent.click(q(container, "screen-view-design")!); });
+    await waitFor(() => expect(q(container, "designer-stub")).not.toBeNull(), { timeout: 2000 });
+    expect(q(container, "stub-ids")!.textContent).toBe("customerId,search,newItem");
+    expect(calls.some((c) => c.method === "checkScreenItemRefs")).toBe(false);
   });
 
   it("サーバが答えない: 待っていることを短く出し、待つ長さを過ぎたら ID を元に戻して切り替える (固まったままにならない)", async () => {

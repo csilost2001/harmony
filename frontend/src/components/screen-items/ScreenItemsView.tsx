@@ -669,7 +669,8 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
       // 同じ画面の中だけを付け替えると、処理フローの参照を古い ID のまま置き去りにする (以前はそうしていた)
       updateSilentWithDraft((f) => { const at = rowOfItem(f.items, newId, idx); if (f.items[at]) f.items[at].id = originalId as Identifier; });
       commit();
-      showToast(`項目 ID の参照を確かめられなかったので、ID は「${originalId}」に戻しました (ほかの設計の参照を古い ID のまま残さないため)。つながってから、もう一度変えてください`, "error");
+      // 戻すのは ID だけ (同じ行のほかの打った内容は残す)。打った ID を知らせに書く (打ち直せるように)
+      showToast(`項目 ID の参照を確かめられなかったので、打った ID「${newId}」は使わず、「${originalId}」に戻しました (ほかの設計の参照を古い ID のまま残さないため)。つながってから、もう一度「${newId}」と打ってください`, "error");
     }
   }, [screenId, file, updateSilentWithDraft, commit, isDirty, baseline, renameLocally]);
   /** 欄から出たときの改名。保存 (Ctrl+S・保存のボタン) は、これが済むのを待ってから中身を送る (打って Enter を押さずに保存したとき) */
