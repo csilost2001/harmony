@@ -1,0 +1,617 @@
+/**
+ * 中身が変わっていない保存で、設計のファイルに差分を出さない (#1803)。
+ *
+ * retail を一時フォルダに複製し、種類ごとに「画面の保存 (WebSocket の窓・編集セッションの保存)」と「MCP の書き込み」で、
+ * 開いて何も変えずに保存する。ファイルは 1 バイトも変わらず、ほかのファイルも書き換わらない。中身を変えたときは、
+ * 更新日時が進み、書いた道によらず同じ文字列 (欄の並び・書き方) になる。
+ *
+ * 種類の一覧 (KINDS) は、編集セッションの種類 (DRAFT_RESOURCE_TYPES)・丸ごと置き換えの MCP の道具 (REPLACE_TOOLS)・
+ * schemas/v3 の種類のスキーマから機械的に突き合わせる (新しい種類の付け忘れで落ちる)。
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import fs from "node:fs/promises";
+import fss from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { DRAFT_RESOURCE_TYPES, screenEditorDocumentFromScreen, type DraftResourceType } from "@harmony/shared";
+import { createMcpServer } from "./mcpServer.js";
+import { REPLACE_TOOLS, type ReplaceToolName } from "./mcpReplaceTools.js";
+import { connect as wsConnect, disconnect as wsDisconnect, setActivePath } from "./workspaceState.js";
+import { wsBridge } from "./wsBridge.js";
+import { projectHandlers } from "./wsHandlers/project.js";
+import { processFlowHandlers } from "./wsHandlers/processFlow.js";
+import { tableHandlers } from "./wsHandlers/table.js";
+import { miscHandlers } from "./wsHandlers/misc.js";
+import type { RpcContext, RpcHandlerMap } from "./wsHandlers/types.js";
+import { formatDesignJson, schemaFileFor } from "./designFileFormat.js";
+import { writeTable } from "./projectStorage.js";
+import { repairRegistry } from "./workspaceHealth.js";
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const WS = path.join(os.tmpdir(), `no-change-save-${process.pid}-${Date.now()}`);
+const DATA = path.join(WS, "harmony");
+const HUMAN = `no-change-human-${process.pid}`;
+const AI = `no-change-ai-${process.pid}`;
+
+type R = { isError?: boolean; content: Array<{ type: string; text: string }> };
+type Obj = Record<string, unknown>;
+let client: Client;
+let closeAll: () => Promise<void>;
+
+// ── 呼び方 ──────────────────────────────────────────────────────────────
+
+/** 画面が送る WebSocket の要求 (wsBridge が振り分けるのと同じ手続きを直に呼ぶ) */
+async function ui(handlers: RpcHandlerMap, method: string, params: Obj = {}): Promise<unknown> {
+  let response: unknown;
+  const ctx = {
+    params, clientId: HUMAN, root: () => WS, wsId: () => WS,
+    respond: (r: unknown) => { response = r; },
+    respondError: (m: string) => { throw new Error(m); },
+    bridge: { broadcast: () => {} } as unknown as RpcContext["bridge"],
+  } as unknown as RpcContext;
+  await handlers[method]!(ctx);
+  return response;
+}
+
+/** 画面の編集セッションで保存する (開く → 画面が読んだ中身を送る → 保存)。保存のあとは閉じる */
+async function uiSession(type: DraftResourceType, id: string, payload: unknown): Promise<void> {
+  const es = wsBridge.editSessionCreate(HUMAN, type, id, "人") as { editSession: { id: string } };
+  try {
+    wsBridge.editSessionUpdate(HUMAN, es.editSession.id, payload);
+    const saved = await wsBridge.editSessionSave(HUMAN, es.editSession.id) as { ok?: boolean; conflict?: unknown };
+    expect(saved.ok, JSON.stringify(saved.conflict ?? null)).not.toBe(false);
+  } finally {
+    await wsBridge.editSessionDiscard(HUMAN, es.editSession.id).catch(() => undefined);
+  }
+}
+
+async function mcp(name: string, args: Obj): Promise<Obj> {
+  const r = await client.callTool({ name, arguments: args }) as R;
+  expect(r.isError, `${name}: ${r.content.map((x) => x.text).join("\n")}`).toBeFalsy();
+  for (const c of r.content) { try { const j = JSON.parse(c.text); if (j && typeof j === "object") return j as Obj; } catch { /* 文 */ } }
+  return {};
+}
+
+// ── 画面の保存らしく: 更新日時を進め、欄の並びを逆にしてから送る ──────────────────────
+
+const NOW = () => new Date(Date.now() + 60_000).toISOString();
+/** 欄の並びを、どの深さでも逆にした写し (道によって組み立ての順が違うことの代わり) */
+function reversed<T>(v: T): T {
+  if (Array.isArray(v)) return v.map(reversed) as T;
+  if (!v || typeof v !== "object") return v;
+  const out: Obj = {};
+  for (const k of Object.keys(v as Obj).reverse()) out[k] = reversed((v as Obj)[k]);
+  return out as T;
+}
+/** 画面の保存がするように、更新日時 (いちばん外・meta・一覧の項目) を今にする */
+function touched<T>(v: T): T {
+  const c = structuredClone(v) as Obj;
+  if (typeof c.updatedAt === "string") c.updatedAt = NOW();
+  if (c.meta && typeof c.meta === "object" && typeof (c.meta as Obj).updatedAt === "string") (c.meta as Obj).updatedAt = NOW();
+  if (c.entities && typeof c.entities === "object") {
+    for (const list of Object.values(c.entities as Obj)) if (Array.isArray(list)) for (const e of list) if (e && typeof e === "object" && typeof (e as Obj).updatedAt === "string") (e as Obj).updatedAt = NOW();
+  }
+  return reversed(c) as T;
+}
+const stripMeta = (o: Obj): Obj => { const { _version, _mcpSource, ...rest } = o; void _version; void _mcpSource; return rest; };
+
+// ── ワークスペースのファイルの写真 ──────────────────────────────────────────────
+
+/** 作業用のフォルダ (版の控え・編集セッション など。自分の .gitignore を持つ) は、設計のファイルでないので除く */
+const WORK_DIRS = new Set([".harmony-backups", ".harmony-journal", ".harmony-progress", ".harmony-ops", ".edit-sessions", ".edit-sessions-history"]);
+async function snapshot(): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const walk = async (dir: string): Promise<void> => {
+    for (const e of await fs.readdir(dir, { withFileTypes: true })) {
+      if (WORK_DIRS.has(e.name)) continue;
+      const abs = path.join(dir, e.name);
+      if (e.isDirectory()) await walk(abs);
+      else {
+        const rel = path.relative(WS, abs).split(path.sep).join("/");
+        const buf = await fs.readFile(abs);
+        out.set(rel, crypto.createHash("sha256").update(buf).digest("hex"));
+        if (process.env.NO_CHANGE_DEBUG) out.set(`text:${rel}`, buf.toString("utf-8"));
+      }
+    }
+  };
+  await walk(WS);
+  return out;
+}
+function changed(a: Map<string, string>, b: Map<string, string>): string[] {
+  const keys = new Set([...a.keys(), ...b.keys()]);
+  const out = [...keys].filter((k) => a.get(k) !== b.get(k)).sort();
+  if (process.env.NO_CHANGE_DEBUG) for (const k of out) { const x = (a.get(`text:${k}`) ?? "").split("\n"); const y = (b.get(`text:${k}`) ?? "").split("\n"); console.log(k, y.filter((l, i) => l !== x[i]).slice(0, 8), x.filter((l, i) => l !== y[i]).slice(0, 8)); }
+  return out.filter((k) => !k.startsWith("text:"));
+}
+const read = async (rel: string) => fs.readFile(path.join(WS, rel), "utf-8");
+const readJson = async (rel: string) => JSON.parse(await read(rel)) as Obj;
+/** 更新日時 (いちばん外・meta) を伏せた文字列 (道ごとに時刻が違うので、比べるときに伏せる) */
+const maskTimes = (text: string) => text.replace(/("updatedAt": )"[^"]*"/g, '$1"*"');
+
+// ── 種類の一覧 ────────────────────────────────────────────────────────────
+
+interface Kind {
+  label: string;
+  /** ワークスペースからの道 */
+  file: string;
+  /** この種類を編集する編集セッションの種類 */
+  drafts: DraftResourceType[];
+  /** 丸ごと置き換えの MCP の道具 (使う道具) */
+  replaceTools: ReplaceToolName[];
+  /** 開いて何も変えずに、画面から保存する (道が複数あれば、すべて) */
+  uiSave: Array<() => Promise<void>>;
+  /** 読んで何も変えずに、MCP で書く (MCP で書けない種類は空) */
+  mcpSave: Array<() => Promise<void>>;
+  /** 中身を変える (同じ変更を、画面と MCP の両方で。MCP が無ければ画面だけ) */
+  change: { ui: (tag: string) => Promise<void>; mcp?: (tag: string) => Promise<void> };
+  /** 開くだけ (画面の読み込みと MCP の読み取り) */
+  open: () => Promise<void>;
+}
+
+/** 1 件のファイルの種類 (編集セッション + WebSocket の読み込み + MCP の get / 置き換え) */
+function entityKind(o: {
+  label: string; dir: string; id: string; draft: DraftResourceType; load: [RpcHandlerMap, string, Obj];
+  mcpRead: [string, Obj]; mcpWrite: (body: Obj, version: string) => [string, Obj]; tool: ReplaceToolName;
+  mark: (b: Obj, tag: string) => Obj; sessionId?: string;
+}): Kind {
+  const loadUi = async () => (await ui(...o.load)) as Obj;
+  const mcpBody = async () => { const j = await mcp(...o.mcpRead); return { version: String(j._version ?? j.version), body: stripMeta(((j.flow ?? j.report) as Obj | undefined) ?? j) }; };
+  return {
+    label: o.label, file: `harmony/${o.dir}/${o.id}.json`, drafts: [o.draft], replaceTools: [o.tool],
+    uiSave: [async () => uiSession(o.draft, o.sessionId ?? o.id, touched(await loadUi()))],
+    mcpSave: [async () => { const { version, body } = await mcpBody(); await mcp(...o.mcpWrite(touched(body), version)); }],
+    change: {
+      ui: async (tag) => uiSession(o.draft, o.sessionId ?? o.id, touched(o.mark(await loadUi(), tag))),
+      mcp: async (tag) => { const { version, body } = await mcpBody(); await mcp(...o.mcpWrite(o.mark(body, tag), version)); },
+    },
+    open: async () => { await loadUi(); await mcpBody(); },
+  };
+}
+const desc = (b: Obj, tag: string): Obj => ({ ...b, description: tag });
+const metaDesc = (b: Obj, tag: string): Obj => ({ ...b, meta: { ...(b.meta as Obj), description: tag } });
+
+/** 同梱の retail の、そのフォルダの最初の設計の ID (一時フォルダへの複製と同じ中身) */
+const SAMPLE = path.join(REPO, "examples", "retail", "harmony");
+const firstId = (dir: string) => fss.readdirSync(path.join(SAMPLE, dir)).filter((f) => f.endsWith(".json")).sort()[0].replace(/\.json$/, "");
+const GD_KIND = "domain-type";
+const GD_NAME = firstId(`generic-definitions/${GD_KIND}`);
+
+const KINDS: Kind[] = [
+  // 画面: 画面の設計 (項目と配置) は編集セッション、名前などは画面の窓。MCP は配置の置き換えと、名前などの更新
+  (() => {
+    const id = "cart";
+    const load = async () => (await ui(projectHandlers, "loadScreenEntity", { screenId: id })) as Obj;
+    const node = (tag: string) => ({ id: "n-mark", type: "text", props: { text: tag } });
+    // 印の部品は 1 つだけ (何度変えても、最後の印だけが残る)
+    const withNode = (layout: unknown, tag: string) => ({ version: 1, nodes: [...(((layout as { nodes?: Array<{ id?: string }> } | null)?.nodes) ?? []).filter((n) => n.id !== "n-mark"), node(tag)] });
+    return {
+      label: "画面", file: `harmony/screens/${id}.json`, drafts: ["screen-item"], replaceTools: ["designer__set_screen_layout"],
+      uiSave: [
+        async () => uiSession("screen-item", id, touched(screenEditorDocumentFromScreen(await load()))),
+        async () => { await ui(projectHandlers, "saveScreenEntity", { screenId: id, data: touched(await load()) }); },
+      ],
+      mcpSave: [
+        async () => { const j = await mcp("designer__get_screen_layout", { screenId: id }); await mcp("designer__set_screen_layout", { screenId: id, layout: reversed(j.layout), items: reversed(j.items), baseVersion: j.version }); },
+        async () => { const s = await load(); await mcp("designer__update_screen", { screenId: id, name: s.name, description: s.description }); },
+      ],
+      change: {
+        ui: async (tag) => { const doc = screenEditorDocumentFromScreen(await load()) as unknown as Obj; await uiSession("screen-item", id, touched({ ...doc, layout: withNode(doc.layout, tag) })); },
+        mcp: async (tag) => { const j = await mcp("designer__get_screen_layout", { screenId: id }); await mcp("designer__set_screen_layout", { screenId: id, layout: withNode(j.layout, tag), items: j.items, baseVersion: j.version }); },
+      },
+      open: async () => { await load(); await ui(projectHandlers, "loadAllScreenEntities"); await mcp("designer__get_screen_layout", { screenId: id }); },
+    } satisfies Kind;
+  })(),
+  entityKind({ label: "処理フロー", dir: "process-flows", id: "cart-add", draft: "process-flow", load: [processFlowHandlers, "loadProcessFlow", { processFlowId: "cart-add" }],
+    mcpRead: ["designer__get_process_flow", { processFlowId: "cart-add" }], mcpWrite: (b, v) => ["designer__update_process_flow", { processFlowId: "cart-add", definition: b, baseVersion: v }], tool: "designer__update_process_flow", mark: metaDesc }),
+  entityKind({ label: "テーブル", dir: "tables", id: "cart", draft: "table", load: [tableHandlers, "loadTable", { tableId: "cart" }],
+    mcpRead: ["designer__get_table", { tableId: "cart" }], mcpWrite: (b, v) => ["designer__update_table", { tableId: "cart", definition: b, baseVersion: v }], tool: "designer__update_table", mark: desc }),
+  ...([["ビュー", "views", "view", "loadView", "viewId", "view"], ["ビュー定義", "view-definitions", "view-definition", "loadViewDefinition", "viewDefinitionId", "viewDefinition"], ["シーケンス", "sequences", "sequence", "loadSequence", "sequenceId", "sequence"]] as const)
+    .map(([label, dir, draft, method, idKey, kind]) => {
+      const id = firstId(dir);
+      return entityKind({ label, dir, id, draft, load: [processFlowHandlers, method, { [idKey]: id }],
+        mcpRead: ["designer__get_design", { kind, id }], mcpWrite: (b, v) => ["designer__save_design", { kind, id, design: b, baseVersion: v }], tool: "designer__save_design", mark: desc });
+    }),
+  entityKind({ label: "業務フロー", dir: "business-flows", id: "order-to-shipment", draft: "business-flow", load: [projectHandlers, "loadBusinessFlow", { flowId: "order-to-shipment" }],
+    mcpRead: ["designer__get_business_flow", { flowId: "order-to-shipment" }], mcpWrite: (b, v) => ["designer__save_business_flow", { flowId: "order-to-shipment", flow: b, baseVersion: v }], tool: "designer__save_business_flow", mark: desc }),
+  entityKind({ label: "帳票", dir: "reports", id: "delivery-note", draft: "report", load: [projectHandlers, "loadReport", { reportId: "delivery-note" }],
+    mcpRead: ["designer__get_report", { reportId: "delivery-note" }], mcpWrite: (b, v) => ["designer__save_report", { reportId: "delivery-note", report: b, baseVersion: v }], tool: "designer__save_report", mark: desc }),
+  (() => {
+    const k = entityKind({ label: "ページレイアウト", dir: "page-layouts", id: "main-layout", draft: "page-layout", load: [processFlowHandlers, "loadPageLayout", { pageLayoutId: "main-layout" }],
+      mcpRead: ["designer__get_page_layout", { pageLayoutId: "main-layout" }], mcpWrite: (b, v) => ["designer__update_page_layout", { pageLayoutId: "main-layout", definition: b, baseVersion: v }], tool: "designer__update_page_layout", mark: desc });
+    k.replaceTools.push("designer__save_page_layout");
+    k.mcpSave.push(async () => { const j = await mcp("designer__get_page_layout", { pageLayoutId: "main-layout" }); await mcp("designer__save_page_layout", { pageLayoutId: "main-layout", data: touched(stripMeta(j)), baseVersion: j._version }); });
+    k.uiSave.push(async () => { await ui(processFlowHandlers, "savePageLayout", { pageLayoutId: "main-layout", data: touched(await ui(processFlowHandlers, "loadPageLayout", { pageLayoutId: "main-layout" })) }); });
+    return k;
+  })(),
+  (() => {
+    const load = async () => (await ui(processFlowHandlers, "loadGenericDefinition", { kind: GD_KIND, name: GD_NAME })) as Obj;
+    const mcpBody = async () => { const j = await mcp("designer__get_design", { kind: "genericDefinition", definitionKind: GD_KIND, name: GD_NAME }); return { version: String(j._version), body: stripMeta(j) }; };
+    return {
+      label: "汎用定義", file: `harmony/generic-definitions/${GD_KIND}/${GD_NAME}.json`, drafts: ["generic-definition"], replaceTools: ["designer__save_design"],
+      uiSave: [
+        async () => uiSession("generic-definition", `${GD_KIND}__${GD_NAME}`, touched(await load())),
+        async () => { await ui(processFlowHandlers, "saveGenericDefinition", { kind: GD_KIND, name: GD_NAME, data: touched(await load()) }); },
+      ],
+      mcpSave: [async () => { const { version, body } = await mcpBody(); await mcp("designer__save_design", { kind: "genericDefinition", definitionKind: GD_KIND, name: GD_NAME, design: touched(body), baseVersion: version }); }],
+      change: {
+        ui: async (tag) => uiSession("generic-definition", `${GD_KIND}__${GD_NAME}`, touched(desc(await load(), tag))),
+        mcp: async (tag) => { const { version, body } = await mcpBody(); await mcp("designer__save_design", { kind: "genericDefinition", definitionKind: GD_KIND, name: GD_NAME, design: desc(body, tag), baseVersion: version }); },
+      },
+      open: async () => { await load(); await mcpBody(); },
+    } satisfies Kind;
+  })(),
+  (() => {
+    const load = async () => (await ui(miscHandlers, "loadConventions")) as Obj;
+    const mark = (c: Obj, tag: string) => ({ ...c, msg: { ...(c.msg as Obj), noChangeTag: { template: tag } } });
+    return {
+      label: "規約", file: "harmony/conventions/catalog.json", drafts: ["convention"], replaceTools: ["designer__save_conventions"],
+      uiSave: [async () => { await ui(miscHandlers, "saveConventions", { catalog: touched(await load()) }); }],
+      mcpSave: [
+        async () => { const j = await mcp("designer__get_conventions", { full: true }); await mcp("designer__save_conventions", { conventions: touched(stripMeta(j)), baseVersion: j._version }); },
+        async () => { const c = await load(); const [key, entry] = Object.entries(c.msg as Obj)[0]; await mcp("designer__update_convention_entries", { entries: [{ category: "msg", key, value: entry }] }); },
+      ],
+      change: {
+        ui: async (tag) => { await ui(miscHandlers, "saveConventions", { catalog: touched(mark(await load(), tag)) }); },
+        mcp: async (tag) => { const j = await mcp("designer__get_conventions", { full: true }); await mcp("designer__save_conventions", { conventions: mark(stripMeta(j), tag), baseVersion: j._version }); },
+      },
+      open: async () => { await load(); await mcp("designer__get_conventions", { full: true }); },
+    } satisfies Kind;
+  })(),
+  (() => {
+    // 拡張 (画面の拡張の管理は、種類ごとのファイルを書く)。MCP は 1 件ずつの追加・削除だけで、変えない書き込みは無い
+    const load = async () => (await ui(miscHandlers, "getExtensions")) as Obj;
+    return {
+      label: "拡張", file: "harmony/extensions/field-types.json", drafts: ["extension"], replaceTools: [],
+      uiSave: [async () => { await ui(miscHandlers, "saveExtensionPackage", { type: "fieldTypes", content: touched((await load()).fieldTypes) }); }],
+      mcpSave: [],
+      change: { ui: async (tag) => { const c = (await load()).fieldTypes as Obj; await ui(miscHandlers, "saveExtensionPackage", { type: "fieldTypes", content: touched({ ...c, fieldTypes: [...(c.fieldTypes as unknown[]), { kind: `t${tag.replace(/[^a-z0-9]/gi, "").slice(-12)}`, label: tag }] }) }); } },
+      open: async () => { await load(); await mcp("designer__get_project_context", {}); },
+    } satisfies Kind;
+  })(),
+  (() => {
+    const load = async () => (await ui(projectHandlers, "loadProject")) as Obj;
+    return {
+      label: "技術スタック", file: "harmony.json", drafts: [], replaceTools: ["designer__save_tech_stack"],
+      uiSave: [async () => { await ui(projectHandlers, "saveProject", { project: touched(await load()) }); }],
+      mcpSave: [async () => { const j = await mcp("designer__get_tech_stack", {}); await mcp("designer__save_tech_stack", { techStack: touched(stripMeta(j)), baseVersion: j._version }); }],
+      change: {
+        ui: async (tag) => { const p = await load(); await ui(projectHandlers, "saveProject", { project: touched({ ...p, techStack: { ...(p.techStack as Obj), notes: tag } }) }); },
+        mcp: async (tag) => { const j = await mcp("designer__get_tech_stack", {}); await mcp("designer__save_tech_stack", { techStack: { ...stripMeta(j), notes: tag }, baseVersion: j._version }); },
+      },
+      open: async () => { await load(); await mcp("designer__get_tech_stack", {}); },
+    } satisfies Kind;
+  })(),
+  (() => {
+    const id = "master-search-panel";
+    const load = async () => ((await ui(projectHandlers, "loadLayoutComponents")) as { components: Obj[] }).components.find((c) => c.id === id)!;
+    const mcpBody = async () => { const j = await mcp("designer__list_layout_components", {}) as { components: Obj[]; versions: Record<string, string> }; const { usages, ...comp } = j.components.find((c) => c.id === id)!; void usages; return { version: j.versions[id], body: comp }; };
+    return {
+      label: "独自部品", file: "harmony/layout-components.json", drafts: [], replaceTools: ["designer__save_layout_component"],
+      uiSave: [async () => { await ui(projectHandlers, "saveLayoutComponent", { component: touched(await load()) }); }],
+      mcpSave: [async () => { const { version, body } = await mcpBody(); await mcp("designer__save_layout_component", { component: touched(body), baseVersion: version }); }],
+      change: {
+        ui: async (tag) => { await ui(projectHandlers, "saveLayoutComponent", { component: touched(desc(await load(), tag)) }); },
+        mcp: async (tag) => { const { version, body } = await mcpBody(); await mcp("designer__save_layout_component", { component: desc(body, tag), baseVersion: version }); },
+      },
+      open: async () => { await load(); await mcpBody(); },
+    } satisfies Kind;
+  })(),
+  (() => {
+    // 画面フロー: 画面の位置 (screen-flow-positions.json) と、遷移 (harmony.json)。MCP の遷移の道具は足す・消すだけ
+    const load = async () => (await ui(tableHandlers, "loadScreenFlowPositions")) as Obj;
+    return {
+      label: "画面フロー", file: "harmony/screen-flow-positions.json", drafts: ["flow"], replaceTools: [],
+      uiSave: [
+        async () => { await ui(tableHandlers, "saveScreenFlowPositions", { data: touched(await load()) }); },
+        async () => { await ui(projectHandlers, "saveProject", { project: touched(await ui(projectHandlers, "loadProject")) }); },
+      ],
+      mcpSave: [],
+      change: { ui: async (tag) => { const p = await load(); const pos = p.positions as Record<string, Obj>; const first = Object.keys(pos)[0]; await ui(tableHandlers, "saveScreenFlowPositions", { data: touched({ ...p, positions: { ...pos, [first]: { ...pos[first], x: 1000 + tag.length } } }) }); } },
+      open: async () => { await load(); await ui(projectHandlers, "loadProject"); await mcp("designer__list_screens", {}); },
+    } satisfies Kind;
+  })(),
+  (() => {
+    const load = async () => (await ui(tableHandlers, "loadErLayout")) as Obj;
+    return {
+      label: "ER 図の配置", file: "harmony/er-layout.json", drafts: ["er-layout"], replaceTools: [],
+      uiSave: [async () => { await ui(tableHandlers, "saveErLayout", { data: touched(await load()) }); }],
+      mcpSave: [],
+      change: { ui: async (tag) => { const p = await load(); await ui(tableHandlers, "saveErLayout", { data: touched({ ...p, positions: { ...(p.positions as Obj), cart: { x: tag.length, y: 1 } } }) }); } },
+      open: async () => { await load(); },
+    } satisfies Kind;
+  })(),
+  (() => {
+    const load = async () => (await ui(projectHandlers, "loadProject")) as Obj;
+    return {
+      label: "harmony.json", file: "harmony.json", drafts: [], replaceTools: [],
+      uiSave: [async () => { await ui(projectHandlers, "saveProject", { project: touched(await load()) }); }],
+      mcpSave: [async () => { await mcp("designer__repair_registry", { apply: true }); }],
+      change: {
+        ui: async (tag) => { const p = await load(); await ui(projectHandlers, "saveProject", { project: touched({ ...p, meta: { ...(p.meta as Obj), description: tag } }) }); },
+      },
+      open: async () => { await load(); await mcp("designer__get_project_context", {}); await mcp("designer__list_tables", {}); },
+    } satisfies Kind;
+  })(),
+];
+
+beforeAll(async () => {
+  await fs.mkdir(WS, { recursive: true });
+  await fs.copyFile(path.join(REPO, "examples/retail/harmony.json"), path.join(WS, "harmony.json"));
+  await fs.cp(path.join(REPO, "examples/retail/harmony"), DATA, { recursive: true });
+  // retail に無いファイル (拡張の種類ごとのファイル・ER 図の配置) は、手で書いた形 (字下げ 4・欄の並びがスキーマと違う) で置く
+  await fs.writeFile(path.join(DATA, "extensions", "field-types.json"), JSON.stringify({ fieldTypes: [{ label: "郵便番号", kind: "postalCode" }], namespace: "retail" }, null, 4));
+  await fs.writeFile(path.join(DATA, "er-layout.json"), JSON.stringify({ positions: { cart: { y: 10, x: 20 } } }, null, 4));
+  wsConnect(HUMAN);
+  setActivePath(HUMAN, WS);
+  // retail の一覧の要約には、ファイルと食い違うもの (列の数) がある。直すのは明示の操作なので、先に直しておく (変えない保存の比べの元)
+  await repairRegistry(WS, true);
+  wsConnect(AI);
+  setActivePath(AI, WS);
+  const server = createMcpServer(AI);
+  client = new Client({ name: AI, version: "0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(a), client.connect(b)]);
+  closeAll = async () => { await client.close(); await server.close(); wsDisconnect(AI); wsDisconnect(HUMAN); };
+});
+afterAll(async () => {
+  await closeAll?.();
+  await fs.rm(WS, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+});
+
+describe("種類の一覧を、機械的に突き合わせる (新しい種類の付け忘れで落ちる)", () => {
+  it("編集セッションの種類は、どれも下の一覧のどれかが受け持つ (screen-item は画面)", () => {
+    const covered = new Set(KINDS.flatMap((k) => k.drafts));
+    expect(DRAFT_RESOURCE_TYPES.filter((t) => !covered.has(t)), "noChangeSave.test.ts の KINDS に、その種類の保存を足してください").toEqual([]);
+  });
+  it("丸ごと置き換えの MCP の道具は、どれも下の一覧のどれかが使う", () => {
+    const used = new Set(KINDS.flatMap((k) => k.replaceTools));
+    expect(Object.keys(REPLACE_TOOLS).filter((t) => !used.has(t as ReplaceToolName))).toEqual([]);
+  });
+  it("schemas/v3 の種類のスキーマ (1 つのファイルの形) は、どれも下の一覧のどれかのファイルの形", async () => {
+    // ファイルの形でないスキーマ (部品として参照されるだけ・外の仕組みの形)
+    const NOT_A_FILE = new Set(["common.v3.schema.json", "screen-item.v3.schema.json", "custom-block.v3.schema.json", "extensions.v3.schema.json", "generic-definition.v3.schema.json", "external-catalogs.v3.schema.json"]);
+    const files = (await fs.readdir(path.join(REPO, "schemas", "v3"))).filter((f) => f.endsWith(".schema.json") && !NOT_A_FILE.has(f));
+    const mapped = new Set<string>();
+    for (const k of KINDS) {
+      const abs = path.join(WS, k.file);
+      const s = schemaFileFor(abs, JSON.parse(await fs.readFile(abs, "utf-8")));
+      if (s) mapped.add(path.basename(s));
+    }
+    expect(files.filter((f) => !mapped.has(f)), "noChangeSave.test.ts の KINDS に、その種類を足してください").toEqual([]);
+  });
+});
+
+describe.each(KINDS.map((k) => [k.label, k] as const))("%s", (_label, k) => {
+  it("開くだけでは、どのファイルも書き換えない (画面の読み込み・MCP の読み取り)", async () => {
+    const before = await snapshot();
+    await k.open();
+    expect(changed(before, await snapshot())).toEqual([]);
+  });
+
+  it("開いて何も変えずに画面から保存しても、どのファイルも 1 バイトも変わらない (更新日時を進め・欄の並びを変えて送っても)", async () => {
+    for (const save of k.uiSave) {
+      const before = await snapshot();
+      await save();
+      expect(changed(before, await snapshot())).toEqual([]);
+    }
+  });
+
+  it.runIf(k.mcpSave.length > 0)("読んで何も変えずに MCP で書いても、どのファイルも 1 バイトも変わらない", async () => {
+    for (const save of k.mcpSave) {
+      const before = await snapshot();
+      await save();
+      expect(changed(before, await snapshot())).toEqual([]);
+    }
+  });
+
+  it("中身を変えたときは、そのファイルだけが変わり (harmony.json は一覧の要約だけ)、書き方と欄の並びがそろい、更新日時が進む", async () => {
+    const before = await snapshot();
+    const prev = await readJson(k.file);
+    const prevHarmony = await readJson("harmony.json");
+    await k.change.ui(`ui-${Date.now()}`);
+    const after = await snapshot();
+    const diff = changed(before, after);
+    expect(diff).toContain(k.file);
+    expect(diff.filter((f) => f !== k.file && f !== "harmony.json"), "関係の無いファイルが書き換わった").toEqual([]);
+    if (k.file !== "harmony.json" && diff.includes("harmony.json")) {
+      // 一覧の要約 (変えた設計の項目) と meta.updatedAt のほかは、変わらない
+      const id = path.basename(k.file, ".json");
+      const strip = (p: Obj) => { const c = structuredClone(p) as Obj; delete (c.meta as Obj).updatedAt; for (const [key, l] of Object.entries(c.entities as Obj)) if (Array.isArray(l)) (c.entities as Obj)[key] = l.filter((e) => (e as Obj).id !== id); return c; };
+      expect(strip(await readJson("harmony.json"))).toEqual(strip(prevHarmony));
+    }
+    const text = await read(k.file);
+    expect(text, "書き方と欄の並びが、書き込みの共通の形").toBe(formatDesignJson(path.join(WS, k.file), JSON.parse(text)));
+    const next = JSON.parse(text) as Obj;
+    const at = (o: Obj) => (typeof o.updatedAt === "string" ? o.updatedAt : (o.meta as Obj | undefined)?.updatedAt);
+    if (typeof at(prev) === "string") expect(String(at(next)) > String(at(prev)), "更新日時が進む").toBe(true);
+  });
+
+  it.runIf(k.change.mcp !== undefined)("同じ変更を画面と MCP で書くと、ファイルは同じ文字列になる (時刻のほか)", async () => {
+    const tag = `same-${k.label.length}-${Date.now()}`;
+    await k.change.ui(tag);
+    const viaUi = await read(k.file);
+    // いったん別の中身にしてから、MCP で同じ変更を書く
+    await k.change.ui(`other-${Date.now()}`);
+    await k.change.mcp!(tag);
+    const viaMcp = await read(k.file);
+    expect(maskTimes(viaMcp)).toBe(maskTimes(viaUi));
+  });
+});
+
+describe("古いファイル (並び・書き方が違う) は、開いただけ・変えずに保存しただけでは書き換えず、中身を直したときにだけそろう", () => {
+  it("テーブル: 字下げ 4・欄の並びが逆のファイルを、変えずに保存しても 1 バイトも変わらず、直すとそろう", async () => {
+    const rel = "harmony/tables/cart-item.json";
+    const odd = JSON.stringify(reversed(await readJson(rel)), null, 4);
+    await fs.writeFile(path.join(WS, rel), odd);
+    const loaded = (await ui(tableHandlers, "loadTable", { tableId: "cart-item" })) as Obj;
+    await uiSession("table", "cart-item", touched(loaded));
+    expect(await read(rel)).toBe(odd);
+    await uiSession("table", "cart-item", touched({ ...loaded, description: "直した" }));
+    const text = await read(rel);
+    expect(text).not.toBe(odd);
+    expect(text).toBe(formatDesignJson(path.join(WS, rel), JSON.parse(text)));
+    expect(text.startsWith('{\n  "$schema"')).toBe(true);
+    expect(text.endsWith("}\n")).toBe(true);
+  });
+});
+
+describe("ほかの道 (改名・復元・取り込みの書き込み) も、同じ書き方と欄の並びで書く", () => {
+  it("改名: 改名した設計と、参照を書き換えたファイルは、共通の形", async () => {
+    const before = await snapshot();
+    await mcp("designer__rename_entity", { entityType: "table", oldId: "order-item", newId: "order-line", apply: true });
+    expect(await fs.stat(path.join(DATA, "tables", "order-line.json"))).toBeTruthy();
+    const after = await snapshot();
+    for (const rel of changed(before, after).filter((f) => f.endsWith(".json") && after.has(f))) {
+      const text = await read(rel);
+      expect(text, rel).toBe(formatDesignJson(path.join(WS, rel), JSON.parse(text)));
+    }
+  });
+
+  it("復元 (保存前の版から戻す) は、共通の形で書き、元と同じ中身なら書かない", async () => {
+    const rel = "harmony/tables/customer-master.json";
+    const t = (await ui(tableHandlers, "loadTable", { tableId: "customer-master" })) as Obj;
+    await uiSession("table", "customer-master", touched({ ...t, description: "版を作る" }));
+    const v = await mcp("designer__list_versions", { resourceType: "table", id: "customer-master" }) as { versions: Array<{ id: string }> };
+    expect(v.versions.length).toBeGreaterThan(0);
+    await mcp("designer__restore_version", { resourceType: "table", id: "customer-master", versionId: v.versions[0].id });
+    const text = await read(rel);
+    expect(text).toBe(formatDesignJson(path.join(WS, rel), JSON.parse(text)));
+  });
+
+  it("保存の関数に、欄の並びが違う同じ中身を渡しても、同じ文字列になる", async () => {
+    const rel = "harmony/tables/product-master.json";
+    const data = await readJson(rel);
+    await writeTable("product-master", { ...reversed(data), description: "並び 1" }, WS);
+    const a = await read(rel);
+    await writeTable("product-master", { ...data, description: "並び 2" }, WS);
+    await writeTable("product-master", { ...data, description: "並び 1" }, WS);
+    expect(maskTimes(await read(rel))).toBe(maskTimes(a));
+  });
+});
+
+describe("中身が変わらず書かなかった保存のあとも、ほかの人の変更の検出・上書きの確認は今までどおり効く", () => {
+  it("業務フロー: 変えない保存の返りの更新日時はファイルと同じで、それを渡す次の保存は通り、古い更新日時の保存は断る", async () => {
+    const flow = (await ui(projectHandlers, "loadBusinessFlow", { flowId: "order-to-shipment" })) as Obj;
+    const fileAt = (await readJson("harmony/business-flows/order-to-shipment.json")).updatedAt;
+    const saved = (await ui(projectHandlers, "saveBusinessFlow", { flowId: "order-to-shipment", data: flow, expectedUpdatedAt: flow.updatedAt })) as Obj;
+    expect(saved.updatedAt).toBe(fileAt);
+    const saved2 = (await ui(projectHandlers, "saveBusinessFlow", { flowId: "order-to-shipment", data: { ...saved, description: "続けて直す" }, expectedUpdatedAt: saved.updatedAt })) as Obj;
+    expect(saved2.updatedAt).not.toBe(fileAt);
+    await expect(ui(projectHandlers, "saveBusinessFlow", { flowId: "order-to-shipment", data: { ...flow, description: "古い" }, expectedUpdatedAt: flow.updatedAt })).rejects.toThrow(/他で更新/);
+  });
+
+  it("編集セッション: 変えない保存のあと、外 (AI) が書いたら、人の次の保存は確認になる", async () => {
+    const t = (await ui(tableHandlers, "loadTable", { tableId: "order" })) as Obj;
+    const es = wsBridge.editSessionCreate(HUMAN, "table", "order", "人") as { editSession: { id: string } };
+    try {
+      wsBridge.editSessionUpdate(HUMAN, es.editSession.id, t);
+      expect(((await wsBridge.editSessionSave(HUMAN, es.editSession.id)) as { ok?: boolean }).ok).not.toBe(false);
+      const j = await mcp("designer__get_table", { tableId: "order" });
+      await mcp("designer__update_table", { tableId: "order", definition: { ...stripMeta(j), description: "AI が直した" }, baseVersion: j._version });
+      wsBridge.editSessionUpdate(HUMAN, es.editSession.id, { ...t, description: "人が直した" });
+      const r = (await wsBridge.editSessionSave(HUMAN, es.editSession.id)) as { ok?: boolean; conflict?: { other?: { kind?: string } } };
+      expect(r.ok).toBe(false);
+      expect(r.conflict?.other?.kind).toBe("external");
+      expect((await readJson("harmony/tables/order.json")).description).toBe("AI が直した");
+    } finally {
+      await wsBridge.editSessionDiscard(HUMAN, es.editSession.id).catch(() => undefined);
+    }
+  });
+});
+
+describe("一覧の要約が古いまま (外の道具がファイルを直した・git で取り込んだ) でも、一覧の画面と AI にはファイルの値を出し、harmony.json はそのためだけに書かない", () => {
+  it("テーブルのファイルを外で直すと、画面の一覧と MCP の一覧はファイルの列の数・更新日時を出す。画面がそれを保存しても harmony.json は変わらない", async () => {
+    const rel = "harmony/tables/store-master.json";
+    const t = await readJson(rel);
+    const at = "2027-01-02T03:04:05.000Z";
+    // 外の道具の書き込み (Harmony を通らない)
+    await fs.writeFile(path.join(WS, rel), JSON.stringify({ ...t, updatedAt: at, columns: [...(t.columns as unknown[]), { id: "ext-col", physicalName: "ext_col", name: "外", dataType: "VARCHAR", length: 10 }] }, null, 2));
+    const before = await read("harmony.json");
+    const entryOf = (p: Obj) => ((p.entities as Obj).tables as Obj[]).find((e) => e.id === "store-master")!;
+    expect(entryOf(JSON.parse(before)).updatedAt).not.toBe(at);
+    const loaded = (await ui(projectHandlers, "loadProject")) as Obj;
+    expect(entryOf(loaded)).toMatchObject({ updatedAt: at, columnCount: (t.columns as unknown[]).length + 1 });
+    const listed = await client.callTool({ name: "designer__list_tables", arguments: {} }) as R;
+    expect(listed.content.map((c) => c.text).join("\n")).toContain(`カラム:${(t.columns as unknown[]).length + 1}`);
+    await ui(projectHandlers, "saveProject", { project: loaded });
+    expect(await read("harmony.json")).toBe(before);
+  });
+});
+
+describe("いまのファイルを 1 回でそろえる命令 (予行が既定・意味の同じ JSON だけ・並びだけを変える)", () => {
+  it("予行は書かずに数を返し、適用すると、そろえたファイルは元と同じ値・配列と名前が自由な表の並びも同じ。もう 1 回は 0 件", async () => {
+    const { normalizeDesignFiles } = await import("./designFileNormalize.js");
+    const { freeKeyOrders, sameJsonValue } = await import("./designFileFormat.js");
+    // 並びの違う古いファイルを作る (字下げ 4・欄の並びが逆)
+    for (const rel of ["harmony/tables/order.json", "harmony/process-flows/order-confirm.json", "harmony/conventions/catalog.json"]) {
+      await fs.writeFile(path.join(WS, rel), JSON.stringify(reversed(await readJson(rel)), null, 4));
+    }
+    const beforeSnap = await snapshot();
+    const texts = new Map<string, string>();
+    for (const k of beforeSnap.keys()) if (k.endsWith(".json")) texts.set(k, await read(k));
+    const dry = await normalizeDesignFiles(WS);
+    expect(dry.applied).toBe(false);
+    expect(dry.changed.length).toBeGreaterThanOrEqual(3);
+    expect(changed(beforeSnap, await snapshot())).toEqual([]);
+    const done = await normalizeDesignFiles(WS, { apply: true });
+    expect(done.changed).toEqual(dry.changed);
+    const after = await snapshot();
+    expect(changed(beforeSnap, after)).toEqual([...dry.changed].sort());
+    for (const rel of done.changed) {
+      const was = JSON.parse(texts.get(rel)!);
+      const now = JSON.parse(await read(rel));
+      expect(sameJsonValue(now, was), rel).toBe(true); // 配列の並び・文字列・数を含めて同じ値
+      const abs = path.join(WS, rel);
+      expect(Object.fromEntries(freeKeyOrders(abs, now)), rel).toEqual(Object.fromEntries(freeKeyOrders(abs, was))); // 名前が自由な表・スキーマに無い欄の並びは同じ
+    }
+    // 画面が表として出す並び (名前が自由な表) は変わらない: 規約のメッセージ・処理フローのエラーの一覧
+    const conv = (await ui(miscHandlers, "loadConventions")) as Obj;
+    expect(Object.keys(conv.msg as Obj)).toEqual(Object.keys((JSON.parse(texts.get("harmony/conventions/catalog.json")!) as Obj).msg as Obj));
+    const pf = (await ui(processFlowHandlers, "loadProcessFlow", { processFlowId: "order-confirm" })) as { context?: { catalogs?: { errors?: Obj } }; actions: Array<{ id: string }> };
+    const pfWas = JSON.parse(texts.get("harmony/process-flows/order-confirm.json")!) as typeof pf;
+    expect(Object.keys(pf.context?.catalogs?.errors ?? {})).toEqual(Object.keys(pfWas.context?.catalogs?.errors ?? {}));
+    expect(pf.actions.map((a) => a.id)).toEqual(pfWas.actions.map((a) => a.id));
+    expect((await normalizeDesignFiles(WS)).changed).toEqual([]);
+  });
+
+  it("重なった欄・書き直すと書き方が変わる数 (1.0) のあるファイルは、書かずに理由を返す", async () => {
+    const { normalizeDesignFiles } = await import("./designFileNormalize.js");
+    const dup = '{\n    "name": "a",\n    "id": "dup-x",\n    "name": "b"\n}';
+    const num = '{\n    "version": 1.0,\n    "id": "num-x"\n}';
+    await fs.writeFile(path.join(DATA, "views", "dup-x.json"), dup);
+    await fs.writeFile(path.join(DATA, "views", "num-x.json"), num);
+    const r = await normalizeDesignFiles(WS, { apply: true });
+    expect(r.skipped.map((s) => s.file)).toEqual(expect.arrayContaining(["harmony/views/dup-x.json", "harmony/views/num-x.json"]));
+    expect(r.skipped.find((s) => s.file.endsWith("dup-x.json"))!.reason).toMatch(/2 回/);
+    expect(r.skipped.find((s) => s.file.endsWith("num-x.json"))!.reason).toMatch(/1\.0/);
+    expect(await read("harmony/views/dup-x.json")).toBe(dup);
+    expect(await read("harmony/views/num-x.json")).toBe(num);
+    await fs.rm(path.join(DATA, "views", "dup-x.json"));
+    await fs.rm(path.join(DATA, "views", "num-x.json"));
+  });
+});
+
+describe("同梱のサンプルの全部: 読み書きで落ちるもの (重なった欄・書き方が変わる数) が無く、共通の書き方にしても同じ値", () => {
+  const samples = fss.readdirSync(path.join(REPO, "examples"), { withFileTypes: true }).filter((d) => d.isDirectory() && fss.existsSync(path.join(REPO, "examples", d.name, "harmony.json"))).map((d) => d.name);
+  it.each(samples)("%s", async (name) => {
+    const { findLossyJson, freeKeyOrders, sameJsonValue } = await import("./designFileFormat.js");
+    const root = path.join(REPO, "examples", name);
+    const dataDir = String((JSON.parse(fss.readFileSync(path.join(root, "harmony.json"), "utf-8")) as Obj).dataDir);
+    const files = [path.join(root, "harmony.json")];
+    const walk = (d: string) => { for (const e of fss.readdirSync(d, { withFileTypes: true })) { if (e.name.startsWith(".")) continue; const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.name.endsWith(".json")) files.push(p); } };
+    walk(path.join(root, dataDir));
+    expect(files.length).toBeGreaterThan(5);
+    for (const f of files) {
+      const text = fss.readFileSync(f, "utf-8");
+      expect(findLossyJson(text), f).toEqual([]);
+      const parsed = JSON.parse(text);
+      const out = JSON.parse(formatDesignJson(f, parsed, parsed));
+      expect(sameJsonValue(out, parsed), f).toBe(true);
+      expect(Object.fromEntries(freeKeyOrders(f, out)), f).toEqual(Object.fromEntries(freeKeyOrders(f, parsed)));
+    }
+  });
+});

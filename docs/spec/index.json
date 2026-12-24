@@ -80,6 +80,13 @@
       "category": "design"
     },
     {
+      "file": "docs/spec/design-file-format.md",
+      "title": "設計のファイルの書き方と、変えない保存",
+      "description": "設計のファイルの書き方 (欄の並び・字下げ・改行) と、中身が変わらない保存で差分を出さない決まり (更新日時・一覧の要約)",
+      "status": "current",
+      "category": "ops"
+    },
+    {
       "file": "docs/spec/design-payload-storage.md",
       "title": "Design Payload Storage",
       "description": "廃止 (2026-10) 旧エディタ (GrapesJS) の編集内容の保存の形 (記録として残す)",

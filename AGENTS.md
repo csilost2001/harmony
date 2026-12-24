@@ -84,6 +84,7 @@ npm run kill           # 5173 / 5179 を握るプロセスを停止
 | 初回セットアップ (診断して、足りないものをそろえる。`-- --check` は診断だけ、`-- --sample retail` でサンプルを複製) | `npm run setup` |
 | 資料の鮮度検査 (相対リンク・`npm run` の名前・Routing の表と画面の経路・UI 操作リファレンス・スキル表。`npm run check` に含まれる) / スクリーンショットの撮り直し / リリースノート (git の履歴から `docs/release-notes.md`) | `npm run check:docs [-- --info]` / `npm run docs:shots [-- --all]` / `npm run release:notes` |
 | スキーマの版の移行 (予行が既定。`--apply` で書く。登録された移行はいまは空) | `npm run migrate:schema -- <workspace-dir> [--apply]` ([schema-migration.md](docs/spec/schema-migration.md)) |
+| いまの設計のファイルを、1 回で共通の書き方 (欄の並び・字下げ・改行) にそろえる (予行が既定。`--apply` で書く。意味の同じ JSON のファイルだけ) | `npm run format:design -- <workspace-dir> [--apply]` ([design-file-format.md](docs/spec/design-file-format.md)) |
 | AI (MCP) から: 設計の点検・参照元・改名・テスト観点 | `designer__check_design` (設計を直したら、完了報告の前に呼び error / warning 0 件にする。要確認は、画面か design-check.json で人が理由つきで抑制するもので、AI は黙らせない) / `designer__analyze_design` (影響分析・対応表・未使用・用語ほか。読み取りのみ) / `designer__find_references` (誰が参照しているか) / `designer__rename_entity` (既定は予行、`apply: true` で実行) と `designer__undo_rename` / `designer__replace_references` (参照元を選んで別の設計へ付け替え。既定は予行) と `designer__undo_replace_references` / `designer__get_test_viewpoints` / コード生成のあとは `designer__record_generation` (どの設計からどのファイルを作ったか) → 再生成の前は `designer__check_generation_drift` と `designer__get_regeneration_diff` / レビューの指摘は `designer__add_review_findings` (位置つきのコメント) と `designer__list_review_comments` |
 
 - E2E は自前で起動した backend を再利用すると E2E 用環境変数が効かず失敗する。E2E 実行前は `npm run kill` して Playwright にサーバを起動させる。

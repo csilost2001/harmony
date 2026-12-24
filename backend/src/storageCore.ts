@@ -5,7 +5,8 @@
  */
 import { backupBeforeOverwrite } from "./fileBackup.js";
 import { explainWriteError } from "./writeErrors.js";
-import { guardedFileWrite, omitReadMeta } from "./writeExpectations.js";
+import { guardedFileWriteWith, omitReadMeta } from "./writeExpectations.js";
+import { adoptTimestamps, formatDesignJson, keepSchemaRef, sameIgnoringTimestamps, sameJsonValue } from "./designFileFormat.js";
 import fs from "fs/promises";
 import path from "path";
 import crypto from "node:crypto";
@@ -169,14 +170,41 @@ type PreWriteGuard = (filePath: string, data: unknown) => Promise<void>;
 const preWriteGuards: PreWriteGuard[] = [];
 export function addPreWriteGuard(g: PreWriteGuard): void { preWriteGuards.push(g); }
 
-export async function writeJSON(filePath: string, data: unknown): Promise<void> {
+export interface WriteJsonOptions {
+  /**
+   * harmony.json の一覧の要約を、渡したとおりに書く (一覧をファイルに合わせて直す操作 designer__repair_registry 用)。
+   * 既定では、設計のファイルを書いていない項目の、ファイルから作る要約 (更新日時・数など) は前の値のまま (alignRegistrySummaries)
+   */
+  summariesFromFiles?: boolean;
+}
+
+/**
+ * JSON のファイルを書く。書き方と欄の並びは designFileFormat.ts でそろえる (#1803)。
+ * 前の中身と、設計の更新日時 (いちばん外と meta の updatedAt) のほかが同じなら、書かない (ファイルを 1 バイトも変えない)。
+ * そのとき、渡された data の更新日時を、ファイルの値に合わせる (呼び出し側が返す・覚える値を、ファイルと食い違わせない)。
+ * 書いたら true、変わらず書かなかったら false
+ */
+export async function writeJSON(filePath: string, data: unknown, opts: WriteJsonOptions = {}): Promise<boolean> {
+  const original = data;
   // 読む道具が足した、設計の中身でない欄 (_version・_mcpSource) は、原本に書かない (いちばん外だけ。#1797)
   data = omitReadMeta(data);
   for (const g of preWriteGuards) await g(filePath, data);
-  const json = JSON.stringify(data, null, 2);
   await fs.mkdir(path.dirname(filePath), { recursive: true });
+  let written = false;
   // 同じファイルへの書き込みは 1 本ずつ。MCP の置き換えの道具が見た版を渡していれば、書く直前に確かめる (#1797。writeExpectations.ts)
-  await guardedFileWrite(filePath, json, async () => {
+  // 前の中身との比べも、この鍵の中で行う (比べてから書くまでの間に、ほかの書き込みが入らない)
+  await guardedFileWriteWith(filePath, async () => {
+    const prevText = await fs.readFile(filePath, "utf-8").catch(() => null);
+    let prev: unknown = undefined;
+    if (prevText !== null) { try { prev = JSON.parse(prevText); } catch { prev = undefined; } }
+    let next = prev !== undefined ? keepSchemaRef(data, prev) : data;
+    if (prev !== undefined && path.basename(filePath) === "harmony.json" && !opts.summariesFromFiles) next = await alignRegistrySummaries(filePath, next, prev);
+    if (prev !== undefined && prevText !== null && sameIgnoringTimestamps(next, prev)) {
+      adoptTimestamps(original, prev);
+      if (data !== original) adoptTimestamps(data, prev);
+      return prevText;
+    }
+    const json = formatDesignJson(filePath, next, prev);
     // 同じディレクトリの一時ファイルに書いてから rename で置き換える。直接 writeFile すると
     // 切り詰め〜書き込みの間に並行して読んだ側が空 / 途中の JSON を読み、「存在しない」扱いになる。
     const tmp = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${process.pid}.${crypto.randomUUID()}.tmp`);
@@ -189,7 +217,114 @@ export async function writeJSON(filePath: string, data: unknown): Promise<void> 
       await fs.rm(tmp, { force: true }).catch(() => undefined);
       throw explainWriteError(e, filePath);
     }
+    written = true;
+    noteFileWritten(filePath);
+    return json;
   });
+  return written;
+}
+
+/**
+ * 実際に書いたファイルの順番 (#1803)。中身が変わらず書かなかった保存と、書いた保存を、あとの処理 (一覧の要約の更新) が見分けるのに使う。
+ * サーバの中だけの数 (起動し直すと空)。同じファイルは、最後に書いた番号だけを覚える
+ */
+let writeSeq = 0;
+const lastWritten = new Map<string, number>();
+export function noteFileWritten(file: string): void { lastWritten.set(path.resolve(file), ++writeSeq); }
+/** a を、b を最後に書いたあとに書いたか (b をまだ書いていなければ、a を書いたことがあるか) */
+export function writtenAfter(a: string, b: string): boolean {
+  return (lastWritten.get(path.resolve(a)) ?? 0) > (lastWritten.get(path.resolve(b)) ?? 0);
+}
+
+/** harmony.json の一覧の種類 → 設計のファイルのフォルダ (一覧の更新日時を、設計のファイルの更新日時に合わせるのに使う) */
+export const REGISTRY_DIRS: Record<string, string[]> = {
+  screens: ["screens"],
+  tables: ["tables"],
+  processFlows: ["process-flows", "actions"],
+  views: ["views"],
+  viewDefinitions: ["view-definitions"],
+  sequences: ["sequences"],
+  pageLayouts: ["page-layouts"],
+};
+const SAFE_ID = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * 一覧の項目の、設計のファイルから作る要約 (人が一覧で打つものでない欄)。設計のファイルを書いていないのに、これだけが変わることはない
+ * (fileVersions.ts の REGISTRY・各道具の一覧の更新と同じ欄。名前・並び番号・種別など、一覧で直せる欄は入れない)
+ */
+export const DERIVED_SUMMARY_FIELDS: Record<string, string[]> = {
+  screens: ["updatedAt", "hasDesign"],
+  tables: ["updatedAt", "columnCount"],
+  processFlows: ["updatedAt", "actionCount", "notesCount", "screenId"],
+  views: ["updatedAt"],
+  viewDefinitions: ["updatedAt", "columnCount"],
+  sequences: ["updatedAt"],
+  pageLayouts: ["updatedAt", "regionCount", "assignmentCount", "hasProcessFlow", "hasDesign"],
+};
+
+/**
+ * harmony.json の一覧の要約 (entities.<種類>[]) を、設計のファイルを実際に書いたかで決める (#1803)。前の harmony.json から変わった (新しく足した) 項目だけを見る:
+ * - 設計のファイルを、前に harmony.json を書いたあとに書いた (中身が変わった) → 更新日時は、設計のファイルの更新日時に合わせる (ほかは渡されたとおり)
+ * - 書いていない (中身が変わらず書かなかった保存・一覧だけの操作) → ファイルから作る要約 (更新日時・数など) は前の値のまま
+ *   (変えない保存で、一覧の更新日時だけが進む・前から食い違っていた要約が直る、という差分を出さない。直すのは designer__repair_registry と、次に中身を直したとき)
+ * 新しく足した項目は、設計のファイルの更新日時 (読めなければ渡された値)
+ */
+async function alignRegistrySummaries(filePath: string, next: unknown, prev: unknown): Promise<unknown> {
+  if (!isObj(next) || !isObj(next.entities)) return next;
+  const dataDir = typeof next.dataDir === "string" ? next.dataDir : (isObj(prev) && typeof prev.dataDir === "string" ? prev.dataDir : null);
+  if (!dataDir) return next;
+  const dataRoot = path.join(path.dirname(filePath), dataDir);
+  const prevEntities = isObj(prev) && isObj(prev.entities) ? prev.entities : {};
+  let out: Record<string, unknown> | null = null;
+  for (const [key, dirs] of Object.entries(REGISTRY_DIRS)) {
+    const list = next.entities[key];
+    if (!Array.isArray(list)) continue;
+    const prevList = Array.isArray(prevEntities[key]) ? (prevEntities[key] as unknown[]) : [];
+    const prevById = new Map<string, Record<string, unknown>>();
+    for (const e of prevList) if (isObj(e) && typeof e.id === "string") prevById.set(e.id, e);
+    let nextList: unknown[] | null = null;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (!isObj(e) || typeof e.id !== "string" || !SAFE_ID.test(e.id) || e.id.includes("..")) continue;
+      const p = prevById.get(e.id);
+      const fields = DERIVED_SUMMARY_FIELDS[key] ?? ["updatedAt"];
+      if (p && fields.every((f) => sameJsonValue(p[f], e[f]))) continue;
+      const file = await entityFile(dataRoot, dirs, e.id);
+      const copy: Record<string, unknown> = { ...e };
+      if (p && !(file && writtenAfter(file, filePath))) {
+        for (const f of fields) { if (p[f] === undefined) delete copy[f]; else copy[f] = p[f]; }
+      } else if (file) {
+        const at = await entityFileUpdatedAt(file);
+        if (at !== null) copy.updatedAt = at;
+      }
+      if (sameJsonValue(copy, e)) continue;
+      nextList ??= [...list];
+      nextList[i] = copy;
+    }
+    if (nextList) {
+      out ??= { ...next, entities: { ...next.entities } };
+      (out.entities as Record<string, unknown>)[key] = nextList;
+    }
+  }
+  return out ?? next;
+}
+
+/** 一覧の項目に当たる設計のファイル (無ければ null) */
+export async function entityFile(dataRoot: string, dirs: string[], id: string): Promise<string | null> {
+  for (const dir of dirs) {
+    const f = path.join(dataRoot, dir, `${id}.json`);
+    if (await fileExists(f)) return f;
+  }
+  return null;
+}
+
+async function entityFileUpdatedAt(file: string): Promise<string | null> {
+  const v = await readJSON<unknown>(file);
+  if (!isObj(v)) return null;
+  if (typeof v.updatedAt === "string") return v.updatedAt;
+  if (isObj(v.meta) && typeof v.meta.updatedAt === "string") return v.meta.updatedAt;
+  return null;
 }
 
 /**

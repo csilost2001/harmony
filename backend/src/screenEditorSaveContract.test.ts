@@ -12,6 +12,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { applyScreenEditorSave, screenEditorDocumentFromScreen } from "@harmony/shared";
 import { writeScreenEntity, readScreenEntity, writeScreenItems } from "./projectStorage.js";
+import { orderForFile } from "./designFileFormat.js";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SAMPLES = ["diary", "english-learning", "english-learning-tailwind", "household-budget", "realestate", "retail"];
@@ -45,7 +46,9 @@ async function both(id: string, original: Record<string, unknown>, doc: Record<s
   const current = (await readScreenEntity(id, ROOT)) as Record<string, unknown>;
   await writeScreenItems(id, doc, ROOT);
   const saved = (await readScreenEntity(id, ROOT)) as Record<string, unknown>;
-  return { current, saved, shared: applyScreenEditorSave(current, doc, String(saved.updatedAt)) };
+  // 欄の並びは、書き込みの共通の所がスキーマの並びにそろえる (#1803)。shared の重ね方の結果も、同じ並びにしてから比べる
+  const shared = orderForFile(path.join(ROOT, "harmony", "screens", `${id}.json`), applyScreenEditorSave(current, doc, String(saved.updatedAt)));
+  return { current, saved, shared };
 }
 
 describe("shared の保存の重ね方は、今の保存 (writeScreenItems) と同じ結果になる", () => {

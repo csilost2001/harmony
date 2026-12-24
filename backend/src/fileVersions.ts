@@ -5,7 +5,7 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { withProjectLock } from "./storageCore.js";
+import { harmonyFile, withProjectLock, writtenAfter } from "./storageCore.js";
 import {
   actionsDir, readEntityReadOnly, readProject, resolveDataRoot, writeProject, writeBusinessFlow, writePageLayout, writeProcessFlow, writeReport, writeSequence, writeTable, writeView, writeViewDefinition,
 } from "./projectStorage.js";
@@ -164,6 +164,15 @@ const REGISTRY: Record<string, { key: string; kind: "table" | "processFlow" | "v
 };
 
 /**
+ * 設計のファイルの中身から作る、一覧の項目の要約 (一覧の種類の名前 → 要約)。一覧の読み出しで、ファイルの側の値を出すのに使う (#1803)。
+ * 一覧に載らない種類・知らない種類は null
+ */
+export function registrySummaryOf(listKey: string, data: Record<string, unknown>): Record<string, unknown> | null {
+  const r = Object.values(REGISTRY).find((x) => x.key === listKey);
+  return r ? r.summary(data) : null;
+}
+
+/**
  * 保存した (書き戻した) 設計の要約を、一覧 (harmony.json) の項目へ反映する (一覧に載っている項目だけ。並び番号は保つ)。業務フロー・帳票は、一覧に載らない。
  * 対象: テーブル・処理フロー・ビュー・ビュー定義・シーケンス・ページレイアウト。画面の項目 (screen-item) は、一覧の要約に項目から作る値が無いので対象外。
  * 版の書き戻しと、編集セッションの保存 (画面の「保存」。editSessionService) から呼ぶ。要約が変わらないときは harmony.json を書かない (#1627)
@@ -171,6 +180,10 @@ const REGISTRY: Record<string, { key: string; kind: "table" | "processFlow" | "v
 export async function syncRegistryEntry(root: string, resourceType: string, id: string): Promise<void> {
   const r = REGISTRY[resourceType];
   if (!r) return;
+  // 中身が変わらず設計のファイルを書かなかった保存では、一覧も触らない (前の一覧の要約がファイルと食い違っていても、
+  // 変えない保存で harmony.json に差分を出さない。食い違いは、次に中身を直したときと designer__repair_registry で直る。#1803)
+  const located = await locateEntityFile(root, resourceType, id).catch(() => null);
+  if (located && !writtenAfter(located.absPath, harmonyFile(root))) return;
   await withProjectLock(root, async () => { // 読んで書く間に、他の更新が入って消えないように (#1591)
     const project = await readProject(root);
     if (!isRecord(project) || !isRecord(project.entities) || !Array.isArray(project.entities[r.key])) return;

@@ -47,7 +47,7 @@ export {
 import {
   SCHEMAS_DIR, actionsDir, businessFlowsDir, catalogsDir, conventionsDir, conventionsFile, ensureDataDir, ensureDataDirFromRoot, erLayoutFile, extensionsDir,
   externalCatalogsFile, fileExists, genericDefinitionsDir, harmonyFile, layoutComponentsFile, pageLayoutsDir, processFlowsDir, readJSON, reportsDir,
-  resolveDataRoot, resolveRoot, screenFlowPositionsFile, screenItemsDir, screensDir, sequencesDir, tablesDir, viewDefsDir, viewsDir, withFileLock, withProjectLock, writeJSON,
+  resolveDataRoot, resolveRoot, screenFlowPositionsFile, screenItemsDir, screensDir, sequencesDir, tablesDir, viewDefsDir, viewsDir, withFileLock, withProjectLock, writeJSON, type WriteJsonOptions,
 } from "./storageCore.js";
 export {
   actionsDir, conventionsFile, ensureDataDir, erLayoutFile, extensionsDir, externalCatalogsFile, harmonyFile, layoutComponentsFile,
@@ -168,7 +168,7 @@ export async function readProject(root: string): Promise<unknown | null> {
 }
 
 /** harmony.json を書き込み */
-export async function writeProject(project: unknown, root: string): Promise<void> {
+export async function writeProject(project: unknown, root: string, opts: WriteJsonOptions = {}): Promise<void> {
   const r = root;
   const projFile = harmonyFile(r);
   const next = project as Record<string, unknown>;
@@ -179,7 +179,7 @@ export async function writeProject(project: unknown, root: string): Promise<void
       await fs.copyFile(projFile, `${projFile}.bak.${ts}`);
     }
   }
-  await writeJSON(projFile, project);
+  await writeJSON(projFile, project, opts);
 }
 
 /** 各種データファイルの更新時刻を取得（存在しないなら null） */
