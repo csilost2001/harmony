@@ -13,7 +13,7 @@ import { isFavorite, tabFavoriteKey, toggleFavorite } from "../../utils/favorite
 import { requestHeaderPanel, pressShortcut } from "../../utils/headerPanels";
 import { clearRecentQuickOpen } from "../../utils/quickOpen";
 import { clearToastHistory } from "../../utils/toast";
-import { tourForTab } from "../../utils/tours";
+import { tourForTab, tourKeyOfTab } from "../../utils/tours";
 import { getSplit, setSplit } from "../../store/splitStore";
 import { getPageCommands } from "../../store/pageCommands";
 import { isFocusMode, toggleFocusMode } from "../../store/focusMode";
@@ -101,7 +101,7 @@ export function buildPaletteCommands(ctx: CommandContext): PaletteCommand[] {
     add({ id: "open-history", label: "この設計のあゆみ (変更の記録・版の比較・完了の確認・メモ) を開く", keywords: ["あゆみ", "れきし", "履歴", "history", "ひかく", "比較", "めも", "メモ", "かんりょう", "完了", "かきだし", "書き出し", "しさく", "試作"], icon: "bi-clock-history", run: afterClose(() => requestHeaderPanel("history")) });
   }
   add({ id: "open-notifications", label: "通知の履歴を開く", keywords: ["つうち", "notification", "toast", "履歴", "失敗"], icon: "bi-bell", run: afterClose(() => requestHeaderPanel("notifications")) });
-  if (tourForTab(activeTab?.type)) add({ id: "tour", label: "この画面の操作ツアーを始める", keywords: ["つあー", "tour", "ガイド", "使い方", "はじめかた", "help", "ヘルプ"], icon: "bi-signpost-split", run: afterClose(() => requestHeaderPanel("tour")) });
+  if (tourForTab(tourKeyOfTab(activeTab))) add({ id: "tour", label: "この画面の操作ツアーを始める", keywords: ["つあー", "tour", "ガイド", "使い方", "はじめかた", "help", "ヘルプ"], icon: "bi-signpost-split", run: afterClose(() => requestHeaderPanel("tour")) });
   add({ id: "open-shortcuts", label: "キーボードショートカット一覧を開く", keywords: ["しょーとかっと", "shortcut", "help", "ヘルプ", "キー"], icon: "bi-keyboard", hint: "?", run: afterClose(() => pressShortcut({ key: "?" })) });
   add({ id: "clear-recent", label: "最近開いたものの履歴を消す", keywords: ["さいきん", "recent", "履歴", "clear"], icon: "bi-clock-history", run: () => clearRecentQuickOpen() });
   add({ id: "clear-notifications", label: "通知の履歴をすべて消す", keywords: ["つうち", "notification", "clear", "履歴"], icon: "bi-bell-slash", run: () => clearToastHistory() });

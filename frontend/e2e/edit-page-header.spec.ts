@@ -214,4 +214,28 @@ test.describe("編集画面の頁の見出し", () => {
       await endEditing(page);
     }
   });
+
+  test("打ち始めても、見出しが折り返して本文が下がらない (押そうとした行がずれない) @regression", async ({ page }) => {
+    test.setTimeout(120000);
+    const header = page.locator("[data-testid=editor-header]:visible, .bfe-bar:visible").first();
+    const cases: Array<[string, () => Promise<void>]> = [
+      ["/screen/items/cart", async () => { await page.locator('input[aria-label="行1のラベル"]').fill("打った名前"); }],
+      ["/view/edit/cart-summary-view", async () => { await page.locator("textarea:visible:enabled").first().fill("打った説明"); }],
+      ["/business-flow/edit/order-to-shipment", async () => { await page.getByLabel("業務フロー名").fill("打った名前"); }],
+    ];
+    for (const width of [1280, 1366]) {
+      await page.setViewportSize({ width, height: 768 });
+      for (const [route, type] of cases) {
+        await ws.gotoActive(page, route);
+        await page.locator('[data-testid="edit-mode-start"]:visible').click();
+        await expect(page.locator('[data-testid="edit-mode-save"]:visible')).toBeVisible({ timeout: 15000 });
+        const before = (await header.boundingBox())!.height;
+        await type();
+        await expect(page.locator('[data-testid="edit-mode-save-status"]:visible')).toContainText("未反映");
+        await page.waitForTimeout(600); // 「下書きは … に保存済み」まで進む
+        expect((await header.boundingBox())!.height, `${width}px ${route}`).toBe(before);
+        await endEditing(page);
+      }
+    }
+  });
 });

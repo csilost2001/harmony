@@ -167,7 +167,7 @@ export function buildQuickOpenEntries(src: QuickOpenSources): QuickOpenEntry[] {
   for (const p of src.pageLayouts ?? []) add("page-layout", p.id, p.name, [], `/page-layout/edit/${enc(p.id)}`);
   for (const g of src.gadgets ?? []) add("gadget", g.id, g.name, [], `/screen/design/${enc(g.id)}`);
   // 画面項目は画面と対になるが、検索語がないときの一覧が画面で埋まらないよう後ろにまとめる
-  for (const s of src.screens ?? []) add("screen-items", s.id, `${s.name} (項目定義)`, [s.name], `/screen/items/${enc(s.id)}`);
+  for (const s of src.screens ?? []) add("screen-items", s.id, `${s.name} (表で見る)`, [s.name, "項目定義"], `/screen/items/${enc(s.id)}`);
   for (const p of src.pages ?? []) add("page", p.id, p.label, [], p.route);
   // 検索語がないときの一覧が埋まらないよう、いちばん後ろ。「新規」「作成」「追加」「new」で見つかる
   for (const c of QUICK_CREATE_ACTIONS) add("create", c.id, `${c.label}を新しく作る`, [c.label, "新規", "新規作成", "作成", "追加", "new", "create"], c.route);

@@ -9,7 +9,7 @@ interface ModalProps {
   title: string;
 }
 
-function SimpleModal({ onClose, children, title }: ModalProps) {
+export function SimpleModal({ onClose, children, title }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

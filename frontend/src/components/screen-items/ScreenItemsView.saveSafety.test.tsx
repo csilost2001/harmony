@@ -44,13 +44,14 @@ vi.mock("../editing/ResumeOrDiscardDialog", () => ({ ResumeOrDiscardDialog: () =
 vi.mock("./ScreenItemCandidatesModal", () => ({ ScreenItemCandidatesModal: () => null }));
 vi.mock("../../utils/toast", async (orig) => ({ ...(await orig<typeof import("../../utils/toast")>()), showToast: vi.fn() }));
 
-import { ScreenItemsView } from "./ScreenItemsView";
+// 画面の設計を 1 つにまとめた (#1768): 表で見る (今の項目定義の表) は、画面の設計の 1 つの編集 (ScreenEditor) の中で描く
+import { ScreenEditor } from "../screen-editor/ScreenEditor";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { loadScreenItems } from "../../store/screenItemsStore";
 import { showToast } from "../../utils/toast";
 
 type Doc = Awaited<ReturnType<typeof loadScreenItems>>;
-const DRAFT_KEY = "draft-screen-items-test-screen-id";
+const DRAFT_KEY = "draft-screenEditor-test-screen-id";
 
 /** 項目 2 件 (顧客 ID・検索ボタン)。デザインの部品が顧客 ID を置き、検索ボタンのイベントが顧客 ID を渡す */
 function original(label = "検索"): Doc {
@@ -103,7 +104,7 @@ const methods = () => calls.map((c) => c.method).filter((m) => m !== "editSessio
 function renderView() {
   return render(
     <MemoryRouter initialEntries={["/screen/items/test-screen-id"]}>
-      <Routes><Route path="/screen/items/:screenId" element={<ScreenItemsView />} /></Routes>
+      <Routes><Route path="/screen/items/:screenId" element={<ScreenEditor screenId="test-screen-id" view="items" />} /></Routes>
     </MemoryRouter>,
   );
 }
@@ -136,6 +137,8 @@ const renameConfirmBtn = () => [...document.querySelectorAll("button")].find((b)
 
 async function clickSave(container: HTMLElement) {
   await act(async () => { fireEvent.click(container.querySelector('[data-testid="edit-mode-save"]')!); });
+  // 保存は、打ちかけの欄 (フォーカスのある欄) を確定させてから送る (#1768)。確定の描き直しを 1 つ待つ
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 }
 
 type Payload = { items: Array<{ id: string; label?: string; events?: Array<{ argumentMapping: Record<string, string>; effects: Array<{ target: string }> }> }>; layout: { nodes: Array<{ children: Array<{ itemRef: string }> }> } };

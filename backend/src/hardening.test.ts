@@ -403,6 +403,24 @@ describe("外部変更の検知 (externalChanges)", () => {
     }
   }, 30_000);
 
+  it("画面のファイルの外の書き換えは、画面の設計が読み直す通知 (screenItemsChanged) も出す (#1768。AI の tool の書き込みと同じ通知)", async () => {
+    installSelfWriteTracking();
+    const root = await makeWs();
+    const dir = path.join(root, "harmony", "screens");
+    await fs.mkdir(dir, { recursive: true });
+    const got: string[] = [];
+    const w = new ExternalChangeWatcher((_r, evs) => got.push(...evs.map((e) => `${e.event}:${JSON.stringify(e.data)}`)));
+    try {
+      await w.ensure(root);
+      const { execFileSync } = await import("node:child_process");
+      execFileSync("node", ["-e", `require("fs").writeFileSync(${JSON.stringify(path.join(dir, "s1.json"))}, "{}")`]);
+      expect(await waitFor(() => got.length >= 2)).toBe(true);
+      expect(got.sort()).toEqual(['screenChanged:{"screenId":"s1"}', 'screenItemsChanged:{"screenId":"s1"}']);
+    } finally {
+      w.closeAll();
+    }
+  }, 30_000);
+
   it("あとから作られたフォルダ (generic-definitions/<種類>) も監視する。使われなくなったワークスペースの監視は止める", async () => {
     installSelfWriteTracking();
     const root = await makeWs();

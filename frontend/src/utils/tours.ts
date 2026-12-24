@@ -61,6 +61,12 @@ export const TOURS: Record<string, Tour> = {
 };
 
 /** タブの種類 → ツアー (無ければ null) */
+/** タブのツアーの名前。画面の設計のタブは、表示 (デザイン / 表で見る) ごとのツアー (#1768。表で見るは前の項目定義のツアー) */
+export function tourKeyOfTab(tab: { type?: string; view?: string } | null | undefined): string | undefined {
+  if (!tab) return undefined;
+  return tab.type === "design" && tab.view === "items" ? "screen-items" : tab.type;
+}
+
 export function tourForTab(tabType: string | undefined): Tour | null {
   if (!tabType) return null;
   return Object.hasOwn(TOURS, tabType) ? TOURS[tabType] : null;

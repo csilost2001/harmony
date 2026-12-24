@@ -113,7 +113,7 @@ export function EditModeToolbar({
         </button>
         {dirty !== undefined && (() => {
           const st = describeSaveStatus(dirty, status, connected);
-          return <span className={`edit-mode-save-status is-${st.tone}`} role="status" data-testid="edit-mode-save-status">{st.text}</span>;
+          return <span className={`edit-mode-save-status is-${st.tone}`} role="status" title={st.text} data-testid="edit-mode-save-status">{st.text}</span>;
         })()}
       </div>
     );

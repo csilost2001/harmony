@@ -154,14 +154,18 @@ export function ExtensionsPanel() {
 
   // 編集を始めたとき、元の版を覚えてから読み直す (元の版 = この画面が実際に読んだ中身の版 #1775)。
   // 各タブは開いたときの中身を持ち続けるので、編集の前に最新を読む
+  // 読み直しが済むまでは、欄を使えないままにする。各タブは読み直すと作り直されるので、その前に足した行・打った内容が黙って消えていた
   const editStartRef = useRef<string | null>(null);
+  const [freshSessionId, setFreshSessionId] = useState<string | null>(null);
   useEffect(() => {
     const sid = !isReadonly && editSession?.id ? editSession.id : null;
     if (!sid) { editStartRef.current = null; return; }
     if (editStartRef.current === sid) return;
     editStartRef.current = sid;
     editingSessionRef.current = sid;
-    void load(true, { rebase: true });
+    void load(true, { rebase: true })
+      .catch((err) => { setLoading(false); reportFailure(err, "拡張の読み直し"); })
+      .finally(() => setFreshSessionId(sid));
   }, [isReadonly, editSession?.id, load]);
 
   const summary = useMemo(() => loadExtensionsFromBundle(bundle), [bundle]);
@@ -229,7 +233,9 @@ export function ExtensionsPanel() {
 
   const lockedByOther = mode.kind === "locked-by-other" ? mode : null;
 
-  const tabProps: ExtensionTabProps = { bundle, saving, onSave: handleSave, isReadonly };
+  // 保存の間も使えないままにする (保存のあとも読み直してタブを作り直すので、その間に打った内容が消える)
+  const fieldsLocked = isReadonly || saving || freshSessionId !== (editSession?.id ?? null);
+  const tabProps: ExtensionTabProps = { bundle, saving, onSave: handleSave, isReadonly: fieldsLocked };
 
   return (
     <div className={`extensions-panel${isReadonly ? " readonly-mode" : ""}`}>

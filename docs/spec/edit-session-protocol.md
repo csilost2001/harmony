@@ -416,6 +416,8 @@ Phase 1 では `last-save-wins + 警告 UI`、Phase 2 で `merge` を別 ISSUE �
 
 **保存していない変更を捨てるとき** (変更があるときの「破棄」・続きの帯の「捨てる」) と、**ほかの人の保存とぶつかるとき** (上書き確認) は、どの画面でも確認が出る。
 
+**画面の設計 (#1768)**: 画面のデザインと項目定義 (表で見る) は、1 つの画面の 1 つの編集にまとめた ([screen-unified-editor.md](screen-unified-editor.md) 4.2)。1 つのタブに 1 つのセッション (作ったページの印 `screen`) なので、上の「同じ画面の、デザインと項目定義を、同じブラウザで行き来するとき」の緩め (`sameBrowserScreenPair`) は、新しい画面では使われない。直す前の版のセッションが残る間だけ残す。サーバは、どのページのセッションかを知らない (印はセッションを作ったタブの `sessionStorage` だけが覚える) ので、前の版の画面を開いたままの別のタブ・ほかの人が保存したあとの新しい画面の保存 (と逆の順) は、ページによらず、この節の決まりで上書き確認になる (`backend/src/wsBridge/editSessionScreenUnified.test.ts`)。
+
 #### 9.3.1 編集セッションを通らない書き込みの検出 (#1775)
 
 AI の MCP の tool (`designer__set_screen_layout`・`designer__rename_screen_item`・`designer__add_table`・`designer__save_conventions`・`designer__add_step_extension` など)・取り込み・画面の ID の改名などは、編集セッションを通らずに本体ファイルを書く。セッションどうしの判定 (上) はこれを見ないので、編集中の利用者が「サーバの変更」の帯を閉じたまま保存すると、AI の変更を黙って上書きしえた。そこで、保存の前に本体ファイルの版を比べる。

@@ -61,6 +61,12 @@ export interface UseResourceEditorOptions<T> {
    */
   viewerEditSessionId?: string;
   /**
+   * 見る人として入ったときの、そのセッションの中身 (入ったときにサーバが返す。#1768 の X-06)。
+   * 渡すと、見る人のあいだ、この中身を出す (入ったあとの変更は、これまでどおり editSession.update の知らせで)。
+   * 渡さなければ、入ったあとの知らせが来るまで、読んだ原本を出す (これまでの形)
+   */
+  viewerPayload?: unknown;
+  /**
    * I-7 Round 3 G-5 (#1299 Codex S-R2-1): rename-in-progress 判定の workspace scoping。
    * `useWorkspacePath().wsId` を渡すと、`isRenameInProgressByTabType` の key に wsId を
    * 含めて multi-workspace 跨ぎでの誤抑制を防ぐ。省略時は従来動作 (`_` placeholder)。
@@ -137,6 +143,7 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
     viewerMode,
     viewerResourceType,
     viewerEditSessionId,
+    viewerPayload,
     wsId,
   } = opts;
 
@@ -528,6 +535,12 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
       resetState(d.payload as T);
     });
   }, [viewerMode, viewerResourceType, viewerEditSessionId, id, resetState]);
+
+  // 見る人として入ったときの中身 (サーバが入ったときに返したもの) を出す。入ったあとの変更は、上の知らせで置き換わる
+  useEffect(() => {
+    if (viewerMode !== "viewer" || !id || viewerPayload == null) return;
+    resetState(viewerPayload as T);
+  }, [viewerMode, id, viewerPayload, resetState]);
 
   return {
     state,

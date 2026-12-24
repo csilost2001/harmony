@@ -147,7 +147,9 @@ vi.mock("./ScreenItemCandidatesModal", () => ({
 // ---------------------------------------------------------------------------
 // SUT import (vi.mock() hoisting 後)
 // ---------------------------------------------------------------------------
-import { ScreenItemsView } from "./ScreenItemsView";
+// 画面の設計を 1 つにまとめた (#1768): 表で見る (今の項目定義の表) は、画面の設計の 1 つの編集 (ScreenEditor) の中で描く
+import { ScreenEditor } from "../screen-editor/ScreenEditor";
+import { rememberEditSessionOrigin } from "../../utils/editSessionHints";
 import { mcpBridge } from "../../mcp/mcpBridge";
 
 // ---------------------------------------------------------------------------
@@ -157,7 +159,7 @@ function renderWithRouter(screenId = "test-screen-id") {
   return render(
     <MemoryRouter initialEntries={[`/screen/items/${screenId}`]}>
       <Routes>
-        <Route path="/screen/items/:screenId" element={<ScreenItemsView />} />
+        <Route path="/screen/items/:screenId" element={<ScreenEditor screenId={screenId} view="items" />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -1018,6 +1020,8 @@ describe("ScreenItemsView (Step 3: autosave / draft / lock)", () => {
   // -------------------------------------------------------------------------
   describe("edit-session draft (#22-#23)", () => {
     it("22. editSession.list が my Active session を返す → ResumeOrDiscardDialog marker 表示", async () => {
+      // #1768: 印の分からないセッションは前の版の続き (仕様 4.4) になったので、この画面 (新しい形) で作ったセッションとして試す
+      rememberEditSessionOrigin("es-existing", "screen");
       // editSession.list を「my Active session 1 件」を返すよう差し替え
       vi.mocked(mcpBridge.request).mockImplementation(
         makeDefaultBridgeImpl({
@@ -1074,6 +1078,7 @@ describe("ScreenItemsView (Step 3: autosave / draft / lock)", () => {
     });
 
     it("23. Resume click → startEditing (editSession.create) が呼ばれる", async () => {
+      rememberEditSessionOrigin("es-existing", "screen"); // #1768 (22 と同じ)
       vi.mocked(mcpBridge.request).mockImplementation(
         makeDefaultBridgeImpl({
           "editSession.list": () => ({

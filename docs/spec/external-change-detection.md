@@ -14,7 +14,7 @@ category: ops
 
 1. 画面が backend に接続して最初の要求を出したとき、そのワークスペースのデータフォルダ (`harmony.json` の `dataDir`) の監視を始める。**フォルダごとに**監視する (`screens` / `tables` / … / `generic-definitions/<種類>` とデータフォルダ自身。あとから作られたフォルダも足す)。再帰の監視は使わない (Node の Linux の実装は、隠しフォルダ — `.harmony-backups` など — を含めてファイルごとに監視を作り、開始が重く、監視の数の上限にも当たりやすいため)
 2. 設計ファイル (`screens` / `tables` / `process-flows` / `actions` / `sequences` / `views` / `view-definitions` / `page-layouts` / `business-flows` / `reports` / `screen-items` / `generic-definitions/<種類>` / `layout-components.json`) の変化を、300 ms まとめて受ける。隠しフォルダ・一時ファイル・退避ファイルは見ない
-3. AI が書き換えたときと**同じ通知** (`tableChanged { tableId }` など) を、そのワークスペースを開いている全画面へ送る (`external: true` 付き)。あわせて、全体の知らせ `externalFilesChanged { paths }` を送る
+3. AI が書き換えたときと**同じ通知** (`tableChanged { tableId }` など) を、そのワークスペースを開いている全画面へ送る (`external: true` 付き)。あわせて、全体の知らせ `externalFilesChanged { paths }` を送る。画面のファイル (`screens/<ID>.json`) は `screenChanged { screenId }` に加えて、画面の設計 (デザイン | 表で見る) が読み直す `screenItemsChanged { screenId }` も送る (AI の tool が画面を書いたときと同じ通知。以前は `screenChanged` だけで、開いている画面の設計に外の変更が届かなかった。#1768)
 4. 画面側 (各エディタの `useResourceEditor`):
    - 編集していなければ、自動で読み直す
    - 編集中なら、上書きせず、「別のクライアントでデータが変更されました」の帯を出す (編集中の内容はそのまま。「再読み込み」で外部の内容に、「無視」でそのまま続けられる)

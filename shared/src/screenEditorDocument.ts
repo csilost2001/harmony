@@ -10,9 +10,9 @@
  * - この 2 つを組むと、開いて何も変えずに保存した中身は、更新日時のほかは原本と同じ (仕様 6.2 の U-1。条件 4)
  * - `renameItemInScreen(...)`: 項目の ID を変えたときに、同じ画面の中の参照を 1 つの編集で付け替える (仕様 2.6・4.5)
  *
- * 1 つの編集 (仕様 6.1 の PR 2) は、画面の読み込みと保存をこの関数に寄せる。今の 2 つの画面と backend は、まだこれを使わない
- * (この弾では画面とサーバのコードを変えないため)。重ね方を変えるときは、frontend の `screenItemsStore.ts`・backend の
- * `projectStorage.ts` の `writeScreenItems` と、ここを一緒に変え、`screenEditorDocument.test.ts` で確かめる。
+ * 画面の読み込みと保存は、この関数に寄せてある (仕様 6.1 の PR 2): frontend の `screenItemsStore.ts` (loadScreenItems / saveScreenItems) と
+ * backend の `projectStorage.ts` の `writeScreenItems` は、どちらもこれを呼ぶ。重ね方を変えるときは、ここだけを変え、
+ * `screenEditorDocument.test.ts` で確かめる。
  * 仕様: docs/spec/screen-unified-editor.md 2.6・4.3・4.5
  */
 import { renameLayoutItemRefs, type LayoutComponentDef } from "./layoutComponents.js";
@@ -92,7 +92,7 @@ export interface RenameItemInScreenResult<T> {
  * - マーカーの位置 (`authoring.markers[].anchor.fieldPath` の `$.items[<旧>]`、変えた部品の `$.layout.nodes[<旧>]`)
  *
  * ほかの設計 (処理フロー) からの参照は変えない (サーバの改名 `renameScreenItem` が書き換える。参照があるときは保存してから変える。仕様 4.5)。
- * 今の項目定義の `renameItemInDocument` (#1775) は、部品の ID とマーカーの位置を変えない。1 つの編集 (PR 2) は、こちらを使う。
+ * 項目定義 (表で見る) の `renameItemInDocument` は、これを呼ぶだけ (PR 2 で寄せた)。
  */
 export function renameItemInScreen<T extends { items?: unknown; layout?: unknown; stream?: unknown; authoring?: unknown }>(
   screen: T,
