@@ -263,9 +263,10 @@ describe("dataDir = 'design/spec' (multi-segment path)", () => {
     await fs.access(path.join(root, "design", "spec", "views", "view-spec.json"));
   });
 
-  it("upsertLayoutComponent → 物理ファイルが <root>/design/spec/layout-components.json に作成される", async () => {
+  // 独自部品は、どちらの形も無いワークスペースでは、新しい形 (1 件 1 ファイル) で書く (#1801 で既定を変えた)
+  it("upsertLayoutComponent → 物理ファイルが <root>/design/spec/layout-components/part-1.json に作成される", async () => {
     await upsertLayoutComponent({ id: "part-1", label: "部品", params: [], nodes: [] }, root);
-    await fs.access(path.join(root, "design", "spec", "layout-components.json"));
+    await fs.access(path.join(root, "design", "spec", "layout-components", "part-1.json"));
   });
 });
 

@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { buildComponentDef, buildHarmonyAjv, expandComponentNode, suggestParams, validateComponentDefs, validateLayoutWithComponents, type LayoutComponentDef, type LayoutNode } from "@harmony/shared";
+import { buildComponentDef, buildHarmonyAjv, expandComponentNode, makeLayoutComponentFile, mergeLayoutComponentSources, suggestParams, validateComponentDefs, validateLayoutWithComponents, type LayoutComponentDef, type LayoutNode } from "@harmony/shared";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const SCHEMAS = path.join(ROOT, "schemas", "v3");
@@ -15,12 +15,14 @@ const read = (p: string) => JSON.parse(fs.readFileSync(p, "utf-8"));
 let ajv: ReturnType<typeof buildHarmonyAjv>;
 beforeAll(() => {
   ajv = buildHarmonyAjv();
-  for (const f of ["common.v3.schema.json", "screen-item.v3.schema.json", "screen.v3.schema.json", "layout-components.v3.schema.json"]) {
+  for (const f of ["common.v3.schema.json", "screen-item.v3.schema.json", "screen.v3.schema.json", "layout-components.v3.schema.json", "layout-component.v3.schema.json"]) {
     ajv.addSchema(read(path.join(SCHEMAS, f)));
   }
 });
 
 const validateComponents = () => ajv.getSchema("https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/layout-components.v3.schema.json")!;
+/** 独自部品 1 件のファイル (1 件 1 ファイルの形。#1801) */
+const validateComponentFile = () => ajv.getSchema("https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/layout-component.v3.schema.json")!;
 const validateScreen = () => ajv.getSchema("https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/screen.v3.schema.json")!;
 
 const examples = fs.readdirSync(path.join(ROOT, "examples"), { withFileTypes: true })
@@ -97,15 +99,32 @@ describe("layout-components.v3.schema", () => {
   });
 });
 
+describe("layout-component.v3.schema (1 件 1 ファイルの形。#1801)", () => {
+  const comp = { id: "box", label: "箱", params: [], nodes: [{ id: "t", type: "text", props: { text: "x" } }] };
+  it("Harmony が書く形 ($schema・version・order・component) を受け付け、欄の欠け・余計な欄・部品の不正を拒否する", () => {
+    const v = validateComponentFile();
+    expect(v(makeLayoutComponentFile(comp, 10, "../../schemas/v3/layout-component.v3.schema.json")), JSON.stringify(v.errors)).toBe(true);
+    expect(v({ version: 1, component: comp })).toBe(false); // order が無い
+    expect(v({ version: 1, order: 0, component: comp, extra: 1 })).toBe(false);
+    expect(v({ version: 1, order: 0, component: { ...comp, id: "Bad_Id" } })).toBe(false);
+    expect(v({ version: 1, order: 0, components: [comp] })).toBe(false); // 1 つのファイルの形とは別
+  });
+});
+
 describe.each(examples)("サンプル %s の独自部品", (ex) => {
   const dataDir = read(path.join(ROOT, "examples", ex, "harmony.json")).dataDir ?? "harmony";
   const file = path.join(ROOT, "examples", ex, dataDir, "layout-components.json");
-  const has = fs.existsSync(file);
-  const defs: LayoutComponentDef[] = has ? read(file).components : [];
+  const dir = path.join(ROOT, "examples", ex, dataDir, "layout-components");
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith(".json") && !n.startsWith(".")) : null;
+  const has = fs.existsSync(file) || files !== null;
+  // 2 つの保存の形のどちらでも (両方の形を同じ決まりで読む)
+  const merged = mergeLayoutComponentSources({ single: fs.existsSync(file) ? { doc: read(file) } : null, files: files?.map((name) => ({ name, doc: read(path.join(dir, name)) })) ?? null });
+  const defs: LayoutComponentDef[] = merged.components;
 
-  it.runIf(has)("定義が schema と validateComponentDefs に通る", () => {
-    const v = validateComponents();
-    expect(v(read(file)), JSON.stringify(v.errors)).toBe(true);
+  it.runIf(has)("定義が schema と validateComponentDefs に通り、保存の形の指摘が無い", () => {
+    if (fs.existsSync(file)) { const v = validateComponents(); expect(v(read(file)), JSON.stringify(v.errors)).toBe(true); }
+    for (const name of files ?? []) { const v = validateComponentFile(); expect(v(read(path.join(dir, name))), `${name}: ${JSON.stringify(v.errors)}`).toBe(true); }
+    expect(merged.issues).toEqual([]);
     expect(validateComponentDefs(defs).filter((i) => i.severity === "error")).toEqual([]);
   });
 

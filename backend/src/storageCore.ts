@@ -106,6 +106,7 @@ export const reportsDir       = (dataRoot: string) => path.join(dataRoot, "repor
 export const genericDefinitionsDir = (dataRoot: string, kind: string) => path.join(dataRoot, "generic-definitions", kind);
 export const extensionsDir      = (dataRoot: string) => path.join(dataRoot, "extensions");
 export const layoutComponentsFile = (dataRoot: string) => path.join(dataRoot, "layout-components.json");
+export const layoutComponentsDir = (dataRoot: string) => path.join(dataRoot, "layout-components");
 export const erLayoutFile       = (dataRoot: string) => path.join(dataRoot, "er-layout.json");
 export const screenFlowPositionsFile = (dataRoot: string) => path.join(dataRoot, "screen-flow-positions.json");
 export const externalCatalogsFile = (dataRoot: string) => path.join(catalogsDir(dataRoot), "external.json");

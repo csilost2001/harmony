@@ -118,7 +118,7 @@ ISSUE が `docs/spec/` の追加・変更を伴う場合:
 ISSUE が画面デザイン / デザイナー / 独自部品に関連する場合:
 
 - 画面の `layout` が ISSUE で約束した構造になっているか (`designer__get_screen_layout` の `issues` に error が無いこと)
-- 繰り返す部品の組が独自部品 (`layout-components.json`) になっているか、差し込み口 (画面項目 / 文言 / 遷移先) が妥当か
+- 繰り返す部品の組が独自部品 (定義は `layout-components/<id>.json`、前の形は `layout-components.json`。読むのは `designer__list_layout_components`) になっているか、差し込み口 (画面項目 / 文言 / 遷移先) が妥当か
 - 旧エディタ (GrapesJS / Puck) の `design` 参照を新規に作っていないか
 
 詳細仕様: `docs/spec/screen-layout.md` / `docs/spec/layout-components.md`

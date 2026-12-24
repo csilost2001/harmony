@@ -4,7 +4,8 @@
  */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { layoutComponentsFile } from "./projectStorage.js";
+import { readLayoutComponentSources } from "./projectStorage.js";
+import { mergeLayoutComponentSources } from "@harmony/shared";
 import type { RenameEntityType } from "./renameTypes.js";
 import { ENTITY_PRIMARY_DIR, escapeJsonPointerToken, readFileContentOrNull } from "./renameCommon.js";
 
@@ -59,16 +60,11 @@ export function rewriteNodesScreenArgs(
   });
 }
 
-/** 独自部品の定義 (layout-components.json) から、差し込み口の種類を読む。ファイルが無ければ空 */
+/** 独自部品の定義 (layout-components.json と layout-components/<id>.json の両方の形。#1801) から、差し込み口の種類を読む。ファイルが無ければ空 */
 export async function loadComponentParamKinds(dataRoot: string): Promise<ComponentParamKinds> {
-  const raw = await readFileContentOrNull(path.join(dataRoot, "layout-components.json"));
-  if (raw === null) return new Map();
-  try {
-    const doc = JSON.parse(raw) as unknown;
-    return paramKindsOf(isPlainObject(doc) ? doc.components : undefined);
-  } catch {
-    return new Map(); // 壊れていれば、事前確認 (assertReferenceSourcesReadable) が止める
-  }
+  // 壊れたファイルは飛ばす (事前確認 assertReferenceSourcesReadable が止める)
+  const merged = mergeLayoutComponentSources(await readLayoutComponentSources(dataRoot));
+  return paramKindsOf(merged.components);
 }
 
 /** 画面ファイルの layout.nodes を処理する (独自部品の定義は kinds で渡す) */
@@ -80,33 +76,44 @@ export function rewriteComponentScreenArgs(
   return nodes === screen.layout.nodes ? screen : { ...screen, layout: { ...screen.layout, nodes } };
 }
 
-/** layout-components.json (独自部品の定義) を処理する */
+/**
+ * 独自部品の定義のファイルを処理する。2 つの形 (#1801):
+ * layout-components.json (`{ components: [...] }`) と layout-components/<id>.json (`{ order, component }`)
+ */
 export function rewriteLayoutComponentsScreenRefs(
   doc: unknown, kinds: ComponentParamKinds, oldId: string, newId: string, onMatch: (jsonPointer: string) => void,
 ): unknown {
-  if (!isPlainObject(doc) || !Array.isArray(doc.components)) return doc;
-  const components = doc.components.map((c, ci) => {
-    if (!isPlainObject(c)) return c;
-    let next: Record<string, unknown> = c;
-    // 差し込み口の既定値
-    if (Array.isArray(c.params)) {
-      let changed = false;
-      const params = c.params.map((p, pi) => {
-        if (isPlainObject(p) && p.kind === "screen" && p.default === oldId) {
-          changed = true;
-          onMatch(`/components/${ci}/params/${pi}/default`);
-          return { ...p, default: newId };
-        }
-        return p;
-      });
-      if (changed) next = { ...next, params };
-    }
-    // 定義の中の、他の独自部品の使い方 (component ノードの args)
-    const nodes = rewriteNodesScreenArgs(c.nodes, `/components/${ci}/nodes`, kinds, oldId, newId, onMatch);
-    if (nodes !== c.nodes) next = { ...next, nodes };
-    return next;
-  });
+  if (!isPlainObject(doc)) return doc;
+  if (isPlainObject(doc.component) && !Array.isArray(doc.components)) {
+    const component = rewriteOneComponent(doc.component, "/component", kinds, oldId, newId, onMatch);
+    return component === doc.component ? doc : { ...doc, component };
+  }
+  if (!Array.isArray(doc.components)) return doc;
+  const components = doc.components.map((c, ci) => rewriteOneComponent(c, `/components/${ci}`, kinds, oldId, newId, onMatch));
   return { ...doc, components };
+}
+
+/** 独自部品の定義 1 件 (here = その JSON Pointer) の、差し込み口 (種類 = 画面) の既定値と、定義の中の他の独自部品の使い方 */
+function rewriteOneComponent(c: unknown, here: string, kinds: ComponentParamKinds, oldId: string, newId: string, onMatch: (jsonPointer: string) => void): unknown {
+  if (!isPlainObject(c)) return c;
+  let next: Record<string, unknown> = c;
+  // 差し込み口の既定値
+  if (Array.isArray(c.params)) {
+    let changed = false;
+    const params = c.params.map((p, pi) => {
+      if (isPlainObject(p) && p.kind === "screen" && p.default === oldId) {
+        changed = true;
+        onMatch(`${here}/params/${pi}/default`);
+        return { ...p, default: newId };
+      }
+      return p;
+    });
+    if (changed) next = { ...next, params };
+  }
+  // 定義の中の、他の独自部品の使い方 (component ノードの args)
+  const nodes = rewriteNodesScreenArgs(c.nodes, `${here}/nodes`, kinds, oldId, newId, onMatch);
+  if (nodes !== c.nodes) next = { ...next, nodes };
+  return next;
 }
 
 // ── specialized handlers (M-4): KEY / entry self-id ─────────────────────────

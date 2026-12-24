@@ -46,11 +46,11 @@ export {
 } from "./docStore.js";
 import {
   SCHEMAS_DIR, actionsDir, businessFlowsDir, catalogsDir, conventionsDir, conventionsFile, ensureDataDir, ensureDataDirFromRoot, erLayoutFile, extensionsDir,
-  externalCatalogsFile, fileExists, genericDefinitionsDir, harmonyFile, layoutComponentsFile, pageLayoutsDir, processFlowsDir, readJSON, reportsDir,
+  externalCatalogsFile, fileExists, genericDefinitionsDir, harmonyFile, layoutComponentsDir, layoutComponentsFile, pageLayoutsDir, processFlowsDir, readJSON, reportsDir,
   resolveDataRoot, resolveRoot, screenFlowPositionsFile, screenItemsDir, screensDir, sequencesDir, tablesDir, viewDefsDir, viewsDir, withFileLock, withProjectLock, writeJSON,
 } from "./storageCore.js";
 export {
-  actionsDir, conventionsFile, ensureDataDir, erLayoutFile, extensionsDir, externalCatalogsFile, harmonyFile, layoutComponentsFile,
+  actionsDir, conventionsFile, ensureDataDir, erLayoutFile, extensionsDir, externalCatalogsFile, harmonyFile, layoutComponentsDir, layoutComponentsFile,
   resolveDataRoot, resolveRoot, screenFlowPositionsFile,
 } from "./storageCore.js";
 
@@ -67,7 +67,12 @@ import {
   readEntityAndEnsureUuid, type TopLevelEntityKind,
 } from "./projectStorageEntityId.js";
 export { createEntityExclusive, ENTITY_EXISTS_MARK, entityFileExists, deriveStableUuid, ensureUniqueEntityId, entityDirOf, listExistingEntityIds, projectSaltFor, type TopLevelEntityKind } from "./projectStorageEntityId.js";
-export { deleteLayoutComponent, findLayoutComponentUsages, readLayoutComponents, upsertLayoutComponent } from "./projectStorageLayoutComponents.js";
+export {
+  deleteLayoutComponent, findLayoutComponentUsages, readLayoutComponents, upsertLayoutComponent,
+  readLayoutComponentsStore, readLayoutComponentSources, layoutComponentTarget, layoutComponentFile, layoutComponentsStorageModeOf,
+  migrateLayoutComponentsStorage, LayoutComponentsBothFormsError, BOTH_FORMS_REFUSAL,
+  type LayoutComponentsMigrationReport, type LayoutComponentsStorageTarget,
+} from "./projectStorageLayoutComponents.js";
 
 // path 解決・データフォルダの配置・JSON の読み書きは storageCore.ts に分けた (下で import / 再 export する)
 
@@ -192,6 +197,15 @@ export async function getFileMtime(kind: string, root: string, id?: string): Pro
   } else {
     const dataRoot = await resolveDataRoot(r).catch(() => null);
     if (!dataRoot) return null;
+    // 独自部品は 2 つの形 (#1801)。新しい形のフォルダがあれば、その中のいちばん新しい更新時刻 (フォルダ自身も見る: 消したとき)
+    if (kind === "layoutComponents") {
+      const dir = layoutComponentsDir(dataRoot);
+      const times: number[] = [];
+      for (const p of [layoutComponentsFile(dataRoot), dir]) { const st = await fs.stat(p).catch(() => null); if (st) times.push(st.mtimeMs); }
+      const names = await fs.readdir(dir).catch((): string[] => []);
+      for (const n of names.filter((x) => x.endsWith(".json"))) { const st = await fs.stat(path.join(dir, n)).catch(() => null); if (st) times.push(st.mtimeMs); }
+      return times.length ? Math.max(...times) : null;
+    }
     filePath = resolveDataFile(kind, dataRoot, id);
   }
   if (!filePath) return null;

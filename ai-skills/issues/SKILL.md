@@ -135,7 +135,7 @@ self-check (委譲直前):
 PR diff に画面関連ファイル (`screens/` / `frontend/src/components/screen-layout/` / `shared/src/screenLayout.ts` / `shared/src/layoutComponents.ts` 等) が含まれる場合:
 
 1. **layout の整合**: `validateLayoutWithComponents` で error が出ないか。項目の定義は `items[]` にだけあり、部品は `itemRef` で参照しているか
-2. **独自部品**: `layout-components.json` の定義が `validateComponentDefs` で error なし。保存済みの差し込み口の ID・種類を変えていないか
+2. **独自部品**: 独自部品の定義 (`layout-components/<id>.json`、前の形は `layout-components.json`。読むのは `designer__list_layout_components`) の定義が `validateComponentDefs` で error なし。保存済みの差し込み口の ID・種類を変えていないか
 3. **旧エディタ (GrapesJS / Puck) への逆戻りがないか**: `design` 参照を新規に書く変更は不可
 
 詳細仕様: `docs/spec/screen-layout.md` / `docs/spec/layout-components.md`

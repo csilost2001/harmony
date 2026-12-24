@@ -19,7 +19,7 @@ import type { ToolHandler, ToolResult } from "../mcpHelpers.js";
 import { assertEntityIdMcp } from "../mcpHelpers.js";
 import { assertSafeName } from "../security/idValidator.js";
 import { locateEntityFile } from "../fileVersions.js";
-import { genericDefinitionsDir, harmonyFile, layoutComponentsFile, resolveDataRoot } from "../storageCore.js";
+import { genericDefinitionsDir, harmonyFile, resolveDataRoot } from "../storageCore.js";
 import { readVersioned, snapshotOfVersion, type VersionPick } from "../writeExpectations.js";
 import { validateDocSchema, validateEntitySchema, validateGenericDefinitionSchema } from "../projectStorageSchema.js";
 import { writeIssues } from "../mcpReplaceGuard.js";
@@ -31,7 +31,7 @@ import {
   addedLocalRefBreaks, applyOp, changedPlaces, compactValue, conflictOf, DesignPathError, deepEqual, outlineOf, pointerOf, readOps, resolvePath, valueAt,
   type OpResult, type PatchOp, type Token,
 } from "../designPointer.js";
-import { handleLayoutTool, componentPick, layoutNodeIdGroups } from "./layout.js";
+import { handleLayoutTool, componentTarget, layoutNodeIdGroups } from "./layout.js";
 import { handleTableTool } from "./table.js";
 import { handleProcessFlowTool } from "./processFlow.js";
 import { handleBusinessFlowTool } from "./businessFlow.js";
@@ -123,7 +123,8 @@ async function targetOf(root: string, a: Record<string, unknown>): Promise<Targe
   assertEntityIdMcp(a.id, "id");
   const id = a.id;
   if (kind === "layoutComponent") {
-    return { kind, id, file: layoutComponentsFile(await resolveDataRoot(root)), pick: componentPick(id), label: `独自部品 ${id}`, readArgs: { kind, id } };
+    const t = await componentTarget(root, id); // 保存の形 (1 つのファイル / 1 件 1 ファイル) にかかわらず、部品の中身 (#1801)
+    return { kind, id, file: t.file, pick: t.pick, label: `独自部品 ${id}`, readArgs: { kind, id } };
   }
   const resourceType = ({
     screen: "screen", table: "table", processFlow: "process-flow", businessFlow: "business-flow", report: "report", view: "view",

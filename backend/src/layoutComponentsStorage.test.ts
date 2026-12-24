@@ -28,14 +28,16 @@ describe("layout-components.json", () => {
     expect(await readLayoutComponents(ROOT)).toEqual({ version: 1, components: [] });
   });
 
+  // どちらの形も無いワークスペースでは、新しい形 (1 件 1 ファイル) で書く (#1801 で既定を変えた。前の形の書き込みは layoutComponentsStorageForms.test.ts)
   it("追加と置換は id で照合し、$schema 付きで保存する", async () => {
     await upsertLayoutComponent(part("box-a"), ROOT);
     await upsertLayoutComponent(part("box-a", { label: "改名" }), ROOT);
     const doc = await readLayoutComponents(ROOT);
     expect(doc.components).toHaveLength(1);
     expect(doc.components[0].label).toBe("改名");
-    const raw = JSON.parse(await fs.readFile(path.join(ROOT, "harmony", "layout-components.json"), "utf-8"));
-    expect(raw.$schema).toContain("layout-components.v3.schema.json");
+    const raw = JSON.parse(await fs.readFile(path.join(ROOT, "harmony", "layout-components", "box-a.json"), "utf-8"));
+    expect(raw.$schema).toContain("layout-component.v3.schema.json");
+    expect(raw.component.label).toBe("改名");
   });
 
   it("同時に別の部品を保存しても、どちらも残る", async () => {

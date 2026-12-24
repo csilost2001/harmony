@@ -15,7 +15,7 @@ import { genericDefinitionsDir, withProjectLock } from "./storageCore.js";
 import { summaryOfData } from "./registrySummaries.js";
 import { sameJsonValue } from "./designFileFormat.js";
 import {
-  actionsDir, conventionsFile, extensionsDir, harmonyFile, layoutComponentsFile, readEntityReadOnly, readProject, resolveDataRoot, screenFlowPositionsFile,
+  actionsDir, conventionsFile, extensionsDir, harmonyFile, layoutComponentFile, layoutComponentsFile, layoutComponentsStorageModeOf, readEntityReadOnly, readProject, resolveDataRoot, screenFlowPositionsFile,
   upsertLayoutComponent, writeBusinessFlow, writeConventions, writeExtensionsFile, writeGenericDefinition, writePageLayout, writeProcessFlow, writeProject,
   writeReport, writeScreenEntity, writeScreenFlowPositions, writeSequence, writeTable, writeView, writeViewDefinition, type ExtensionFileKind,
 } from "./projectStorage.js";
@@ -23,6 +23,7 @@ import { EXTENSION_FILE_NAMES } from "./projectStorageSchema.js";
 import { listBackupVersions, readBackupVersion, readRemovedContext, versionIdToIso, type BackupVersion } from "./fileBackup.js";
 import { registrySnapshotOf, type RegistrySnapshot, type ScreenFlowSnapshot } from "./removalContext.js";
 import { assertKind, assertSafeName } from "./security/idValidator.js";
+import { componentOfFile } from "@harmony/shared";
 
 type Rec = Record<string, unknown>;
 
@@ -61,6 +62,11 @@ interface VersionTarget {
   relPath: string;
   /** ファイルの一部が 1 件のとき、その部分を取り出す (無ければ undefined) */
   pick?: (doc: unknown) => unknown;
+  /**
+   * 同じ設計の、前の置き場所の版 (独自部品の保存の形を移したとき。#1801)。一覧に一緒に出し、戻すときは版の ID で引く。
+   * いまの中身は relPath だけを見る
+   */
+  also?: Array<{ relPath: string; pick?: (doc: unknown) => unknown }>;
 }
 
 const isRec = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
@@ -110,10 +116,12 @@ async function versionTarget(root: string, resourceType: string, resourceId: str
     case "tech-stack": return { relPath: toRel(root, harmonyFile(root)), pick: (d) => (isRec(d) ? d.techStack : undefined) };
     case "layout-component": {
       assertSafeName(resourceId, "id");
-      return {
-        relPath: toRel(root, layoutComponentsFile(dataRoot)),
-        pick: (d) => (isRec(d) && Array.isArray(d.components) ? d.components.find((c) => isRec(c) && c.id === resourceId) : undefined),
-      };
+      // 保存の形は 2 つ (#1801)。いまの形の置き場所が主。もう一方の形の版も、履歴に出して戻せる
+      const inSingle = (d: unknown) => (isRec(d) && Array.isArray(d.components) ? d.components.find((c) => isRec(c) && c.id === resourceId) : undefined);
+      const single = { relPath: toRel(root, layoutComponentsFile(dataRoot)), pick: inSingle };
+      const split = { relPath: toRel(root, layoutComponentFile(dataRoot, resourceId)), pick: (d: unknown) => componentOfFile(d) };
+      const mode = await layoutComponentsStorageModeOf(dataRoot);
+      return mode === "single" ? { ...single, also: [split] } : { ...split, also: [single] };
     }
     default: throw new Error(`この種類 (${resourceType}) は、保存前の版に対応していません`);
   }
@@ -152,6 +160,14 @@ async function readVersionJson(root: string, rel: string, versionId: string): Pr
 
 export async function listEntityVersions(root: string, resourceType: string, resourceId: string): Promise<BackupVersion[]> {
   const target = await versionTarget(root, resourceType, resourceId);
+  if (!target.also?.length) return listPlaceVersions(root, target);
+  // 前の置き場所の版も、時刻の新しい順に一緒に並べる (#1801。同じ ID の版は、いまの置き場所の方)
+  const lists = [await listPlaceVersions(root, target), ...await Promise.all(target.also.map((p) => listPlaceVersions(root, p)))];
+  const seen = new Set<string>();
+  return lists.flat().filter((v) => (seen.has(v.id) ? false : (seen.add(v.id), true))).sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+}
+
+async function listPlaceVersions(root: string, target: { relPath: string; pick?: (doc: unknown) => unknown }): Promise<BackupVersion[]> {
   const all = await listBackupVersions(root, target.relPath);
   if (!target.pick) return all;
   // ファイルの一部の設計: その部分がある版だけ。中身が同じ版が続くときは、いちばん古いもの (その中身になった直後の上書きの版) だけ残す
@@ -169,9 +185,16 @@ export async function listEntityVersions(root: string, resourceType: string, res
   return out.reverse();
 }
 
+/** 版の ID が、どの置き場所の版か (いまの置き場所を先に見る。どこにも無ければ、いまの置き場所) */
+async function placeOfVersion(root: string, target: VersionTarget, versionId: string): Promise<{ relPath: string; pick?: (doc: unknown) => unknown }> {
+  if (!target.also?.length) return target;
+  for (const p of [target, ...target.also]) if (await readBackupVersion(root, p.relPath, versionId) !== null) return p;
+  return target;
+}
+
 /** 版の中身 (JSON として読めること、設計の id が合っていることを確かめて返す)。ファイルの一部の設計は、その部分 */
 export async function readEntityVersion(root: string, resourceType: string, resourceId: string, versionId: string): Promise<unknown> {
-  const target = await versionTarget(root, resourceType, resourceId);
+  const target = await placeOfVersion(root, await versionTarget(root, resourceType, resourceId), versionId);
   const whole = await readVersionJson(root, target.relPath, versionId);
   const data = target.pick ? target.pick(whole) : whole;
   if (data === undefined || data === null) throw new Error(`版 ${versionId} には、${RESOURCE_TYPE_LABELS[resourceType] ?? resourceType} ${resourceId} がありません`);
