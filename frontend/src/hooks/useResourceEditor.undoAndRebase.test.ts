@@ -202,4 +202,23 @@ describe("読み直しの間に打ったとき (編集を始めた直後など)"
     expect(hook.result.current.state?.name).toBe("打った内容");
     expect(forgets()).toBe(0);
   });
+
+  it("打った変更は「元に戻す」で戻せる (読み直しが、履歴を消さない)。やり直しもできる", async () => {
+    const hook = await typeDuringLoad("保存した内容");
+    expect(hook.result.current.canUndo).toBe(true); // 直す前: 打った中身は残るが、履歴だけが消えて押せなかった
+    act(() => hook.result.current.undo());
+    await waitFor(() => expect(hook.result.current.state?.name).toBe("保存した内容"));
+    await waitFor(() => expect(hook.result.current.isDirty).toBe(false));
+    act(() => hook.result.current.redo());
+    await waitFor(() => expect(hook.result.current.state?.name).toBe("打った内容"));
+    await waitFor(() => expect(hook.result.current.isDirty).toBe(true));
+  });
+
+  it("読んだ原本が前と違うときに元に戻しても、変更ありのまま (原本と同じと取り違えない)", async () => {
+    const hook = await typeDuringLoad("AI の変更");
+    expect(hook.result.current.canUndo).toBe(true);
+    act(() => hook.result.current.undo());
+    await waitFor(() => expect(hook.result.current.state?.name).toBe("保存した内容"));
+    expect(hook.result.current.isDirty).toBe(true);
+  });
 });

@@ -318,7 +318,8 @@ export function useResourceEditor<T>(opts: UseResourceEditorOptions<T>): UseReso
     // 次の保存を上書き確認にする (#1775)。同じなら何もしない (余計な確認を出さない)
     if (draft && rebased && previous !== JSON.stringify(loaded)) await rebaseBeforeRead({ forget: true });
     if (draft) {
-      resetState(draft);
+      // 画面がもう下書きと同じ中身を持っている (読んでいる間に打った) なら、入れ直さない。入れ直すと、元に戻すの履歴が消える
+      if (stateRef.current == null || JSON.stringify(stateRef.current) !== JSON.stringify(draft)) resetState(draft);
       setIsDirty(true);
       isDirtyRef.current = true;
       setTabDirty(makeTabId(tabType, id), true);
