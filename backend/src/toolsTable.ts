@@ -135,7 +135,7 @@ export const tableTools = [
   },
   {
     name: "designer__remove_page_layout",
-    description: "PageLayout を削除します。",
+    description: "ページレイアウトを削除します。",
     inputSchema: {
       type: "object" as const,
       properties: {

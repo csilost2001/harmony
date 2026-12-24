@@ -50,7 +50,8 @@ MCP につながっていれば、この文書は Resource `harmony://docs/ai-in
 | テストを作る | [test-viewpoints.md](spec/test-viewpoints.md) / [process-flow-testing.md](spec/process-flow-testing.md) | `get_test_viewpoints` (ID つきの観点表。`since` で変更に絞る)、手順 `generate-tests` / `test-strategy`。テスト名に観点の ID を書く → `check_test_coverage` |
 | Markdown の設計書から取り込む | [conversion-guideline-for-ai.md](spec/conversion-guideline-for-ai.md) | 手順 `import-md` |
 | 外部の仕様 (OpenAPI など) へ書き出す | [integration-ops.md](spec/integration-ops.md) | `export_openapi` / `export_arazzo` / `export_spec` |
-| 前の版に戻す・壊れた設計を直す | [file-backup.md](spec/file-backup.md) / [workspace-health.md](spec/workspace-health.md) | `list_versions` → `restore_version`、`repair_registry`、`persist_uuids` |
+| 設計を消す・消したものを戻す | [mcp-design-access.md](spec/mcp-design-access.md)「設計を消す道具と戻す道具」 / [file-backup.md](spec/file-backup.md) | 消す道具 (`remove_screen` / `remove_table` / `delete_process_flow` / `delete_report` / `delete_business_flow` / `remove_page_layout` / `delete_design` / `remove_extension` / `delete_layout_component` ほか) は既定が予行 (参照元・編集中の人を返す)。`apply: true` で消す (参照元があれば `force: true`)。消したあとの返りの `restore` をそのまま `restore_version` に渡すと戻る |
+| 前の版に戻す・壊れた設計を直す | [file-backup.md](spec/file-backup.md) / [workspace-health.md](spec/workspace-health.md) | `list_versions` → `restore_version` (いまもある設計へ戻すときは `overwrite: true`)、`repair_registry`、`persist_uuids` |
 | 拡張 (独自の工程・型) を足す | [process-flow-extensions.md](spec/process-flow-extensions.md) / [plugin-system.md](spec/plugin-system.md) | `list_extensions` / `add_step_extension` ほか `add_*_extension` |
 
 手順 (`create-flow` など) は MCP の Prompts で取れる。`prompts/list` で一覧、`prompts/get` で本文。引数は `arguments` に 1 本の文字列で渡す。手順の本文にある `ai-skills/<名前>/<パス>` (テンプレート・手本など) は、Resource `harmony://skill/<名前>/<パス>` で読める。一覧は `harmony://skill/<名前>/files` ([mcp-design-access.md](spec/mcp-design-access.md))。

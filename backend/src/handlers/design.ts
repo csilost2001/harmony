@@ -18,12 +18,14 @@ import { changedFilesSince } from "./designInsight.js";
 import { readProgressHistory } from "../progressStore.js";
 import { findReferences } from "../references.js";
 import { collectExtraIssues } from "../schemaIssues.js";
-import { listEntityVersions, restoreEntityVersionToFile } from "../fileVersions.js";
+import { listEntityVersions, readCurrentVersioned, restoreEntityVersionToFile, RestoreTargetExistsError, splitGenericDefinitionId, type RestoreResult } from "../fileVersions.js";
 import { persistDerivedUuids, repairRegistry } from "../workspaceHealth.js";
 import { migrateWorkspace } from "../schemaMigration.js";
 import { assertEntityIdMcp, stringList } from "../mcpHelpers.js";
+import { codeTag } from "../mcpGuard.js";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import type { RenameEntityType } from "../renameEntity.js";
+import type { DraftResourceType } from "../editSessionStore.js";
 import { runEntityRename, runEntityRenamePreview, runEntityUndo, runReplace, runReplacePreview, runReplaceUndo } from "../wsHandlers/refactor.js";
 import { wsBridge } from "../wsBridge.js";
 import { addComment, emitNotify, generationStatus, recordGeneration, regenerationDiff } from "../ops/service.js";
@@ -245,26 +247,44 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
     }
 
     case "designer__list_versions": {
-      assertEntityIdMcp(a.id, "id");
-      return json({ versions: await listEntityVersions(root, String(a.resourceType), a.id as string) });
+      const rt = String(a.resourceType);
+      const id = versionIdArg(rt, a.id);
+      const versions = await listEntityVersions(root, rt, id);
+      const current = await readCurrentVersioned(root, rt, id);
+      return json({
+        resourceType: rt, id, exists: current !== undefined, versions,
+        note: versions.length === 0
+          ? "版はありません (作ってから 1 度も上書き・削除していない設計には、版が残りません)"
+          : `designer__restore_version に versionId を渡して戻します。deleted: true の版は、消す直前に残したものです${current !== undefined ? "。いまもある設計へ戻すときは overwrite: true が要ります" : ""}`,
+      });
     }
 
     case "designer__restore_version": {
-      assertEntityIdMcp(a.id, "id");
+      const rt = String(a.resourceType);
+      const id = versionIdArg(rt, a.id);
       if (typeof a.versionId !== "string" || !a.versionId) throw new McpError(ErrorCode.InvalidParams, "versionId を指定してください");
       const wsId = workspaceContextManager.getActivePath(sessionId);
       // ほかの人・AI が編集中の設計に書き戻すと、その人の保存で巻き戻される。編集セッションがあるあいだは書き戻さない
-      if (wsId) {
-        const sessions = wsBridge.editSessionListByResource(wsId, String(a.resourceType) as never, a.id as string);
+      const session = restoreSessionOf(rt, id);
+      if (wsId && session) {
+        const sessions = wsBridge.editSessionListByResource(wsId, session.resourceType, session.resourceId);
         if (sessions.some((s) => s.state === "Active")) {
-          throw new McpError(ErrorCode.InvalidRequest, `${a.id} は編集中のセッションがあるため、書き戻せません。編集を保存または破棄してからにしてください`);
+          throw new McpError(ErrorCode.InvalidRequest, `${id} は編集中のセッションがあるため、書き戻せません。編集を保存または破棄してからにしてください`);
         }
       }
-      const res = await restoreEntityVersionToFile(root, String(a.resourceType), a.id as string, a.versionId);
-      const ev = ({ "table": "tableChanged", "process-flow": "processFlowChanged", "view": "viewChanged", "view-definition": "viewDefinitionChanged", "sequence": "sequenceChanged", "business-flow": "businessFlowChanged", "report": "reportChanged", "page-layout": "pageLayoutChanged" } as Record<string, string>)[String(a.resourceType)];
-      const idField = ({ "table": "tableId", "process-flow": "processFlowId", "view": "viewId", "view-definition": "viewDefinitionId", "sequence": "sequenceId", "business-flow": "flowId", "report": "reportId", "page-layout": "pageLayoutId" } as Record<string, string>)[String(a.resourceType)];
-      if (ev) wsBridge.broadcast({ wsId, event: ev, data: { [idField]: a.id } });
-      return json({ restored: true, ...res, note: "書き戻す前の内容も版として残しています (designer__list_versions)" });
+      let res: RestoreResult;
+      try {
+        if (a.entry !== undefined && (typeof a.entry !== "string" || !a.entry)) throw new McpError(ErrorCode.InvalidParams, "entry は、拡張の 1 件の名前 (工程・応答の型はキー、項目の型は kind、きっかけ・DB 操作は value) で指定してください");
+        res = await restoreEntityVersionToFile(root, rt, id, a.versionId, { requireOverwrite: true, overwrite: a.overwrite === true, ...(typeof a.entry === "string" ? { entry: a.entry } : {}) });
+      } catch (e) {
+        if (e instanceof RestoreTargetExistsError) throw new McpError(ErrorCode.InvalidRequest, `${e.message}${codeTag("CONFLICT", "designer__restore_version")}`);
+        throw e;
+      }
+      broadcastRestored(wsBridge, wsId ?? null, rt, id, res);
+      return json({
+        restored: true, resourceType: rt, id, ...res,
+        note: `${res.replaced ? "書き戻す前の内容も版として残しています (designer__list_versions)。" : ""}参照の食い違いは designer__check_design で確かめてください`,
+      });
     }
 
     case "designer__repair_registry": {
@@ -295,6 +315,44 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
       return null;
   }
 };
+
+/** 版の id の引数: 種類ごとの形を確かめる (汎用定義は「種類/名前」・1 つしかない設計は省ける・拡張は拡張の種別) */
+function versionIdArg(resourceType: string, id: unknown): string {
+  if (["convention", "tech-stack", "screen-flow"].includes(resourceType)) return typeof id === "string" && id ? id : resourceType;
+  if (resourceType === "generic-definition") {
+    if (typeof id !== "string") throw new McpError(ErrorCode.InvalidParams, "id は「種類/名前」(例: message/stock-shortage) で指定してください");
+    try { const { kind, name } = splitGenericDefinitionId(id); return `${kind}/${name}`; } catch (e) { throw new McpError(ErrorCode.InvalidParams, (e as Error).message); }
+  }
+  if (resourceType === "extension") {
+    if (typeof id !== "string" || !["steps", "fieldTypes", "triggers", "dbOperations", "responseTypes"].includes(id)) throw new McpError(ErrorCode.InvalidParams, "拡張の id は、拡張の種別 (steps / fieldTypes / triggers / dbOperations / responseTypes) で指定してください");
+    return id;
+  }
+  assertEntityIdMcp(id, "id");
+  return id;
+}
+
+/** 書き戻す設計の編集セッション (編集中なら書き戻さない) */
+function restoreSessionOf(resourceType: string, id: string): { resourceType: DraftResourceType; resourceId: string } | null {
+  switch (resourceType) {
+    case "screen": return { resourceType: "screen-item", resourceId: id };
+    case "generic-definition": return { resourceType: "generic-definition", resourceId: id.replace("/", "__") };
+    case "convention": return { resourceType: "convention", resourceId: "singleton" };
+    case "screen-flow": return { resourceType: "flow", resourceId: "singleton" };
+    case "tech-stack": case "layout-component": return null;
+    default: return { resourceType: resourceType as DraftResourceType, resourceId: id };
+  }
+}
+
+/** 書き戻したことを画面へ知らせる */
+function broadcastRestored(bridge: typeof wsBridge, wsId: string | null, resourceType: string, id: string, res: RestoreResult): void {
+  const ev = ({ "table": ["tableChanged", "tableId"], "process-flow": ["processFlowChanged", "processFlowId"], "view": ["viewChanged", "viewId"], "view-definition": ["viewDefinitionChanged", "viewDefinitionId"], "sequence": ["sequenceChanged", "sequenceId"], "business-flow": ["businessFlowChanged", "flowId"], "report": ["reportChanged", "reportId"], "page-layout": ["pageLayoutChanged", "pageLayoutId"], "screen": ["screenChanged", "screenId"], "layout-component": ["layoutComponentsChanged", "componentId"] } as Record<string, [string, string]>)[resourceType];
+  if (ev) bridge.broadcast({ wsId, event: ev[0], data: { [ev[1]]: id } });
+  if (resourceType === "screen") bridge.broadcast({ wsId, event: "screenEntityChanged", data: { screenId: id } });
+  if (resourceType === "generic-definition") { const [kind, name] = id.split("/"); bridge.broadcast({ wsId, event: "genericDefinitionChanged", data: { kind, name } }); }
+  if (resourceType === "extension") bridge.broadcast({ wsId, event: "extensionsChanged", data: { type: id } });
+  if (resourceType === "convention") bridge.broadcast({ wsId, event: "conventionsChanged", data: {} });
+  if (resourceType === "tech-stack" || resourceType === "screen-flow" || res.registry === "restored" || res.transitionsRestored?.length) bridge.broadcast({ wsId, event: "projectChanged", data: { reload: true } });
+}
 
 const NODE_KINDS = ["screen", "processFlow", "table", "businessFlow", "report", "component", "message", "regex", "limit", "genericDefinition"];
 

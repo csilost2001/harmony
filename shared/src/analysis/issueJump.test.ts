@@ -10,37 +10,31 @@ import { issueFixPlace, issueJump, itemFieldFromPointer } from "./issueJump.js";
 const issue = (x: Partial<DocIssue>): DocIssue => ({ severity: "warning", section: "s", message: "人向けの文", detail: "機械向けの文", location: {}, ...x });
 
 describe("画面", () => {
-  it("項目の欄 (項目定義の画面にある欄) → 項目定義の画面で項目を選び、欄に印", () => {
+  // 画面の設計を 1 つにしたので、画面項目の欄は、デザインの右の詳細の欄まで届く (screen-unified-editor.md 2.7.3。#1768 の 3 で替えた)
+  it("項目の欄 → 画面のデザインで項目 (置いた部品) を選び、右の詳細の欄に印", () => {
     const j = issueJump(issue({ ref: { kind: "screen", id: "customer-edit" }, location: { field: "maxLength", ids: { itemId: "phone", screenId: "customer-edit" } } }))!;
-    expect(j).toMatchObject({ path: "/screen/items/customer-edit", select: { kind: "item", id: "phone", field: "maxLength" }, reach: "field", fieldLabel: "最大桁" });
+    expect(j).toMatchObject({ path: "/screen/design/customer-edit", select: { kind: "item", id: "phone", field: "maxLength" }, reach: "field", fieldLabel: "最大桁" });
+    expect(j.screenField).toMatchObject({ tab: "data", field: "maxLength" });
   });
-  it("入力例・イベントの呼ぶ処理フロー・入力の誤りの文・項目の ID も欄まで", () => {
-    for (const [field, label] of [["placeholder", "入力例"], ["events[0].handlerFlowId", "呼ぶ処理フロー"], ["errorMessages.required", "入力の誤りのときの文"], ["id", "項目 ID"]] as const) {
+  it("入力例・イベントの呼ぶ処理フロー・入力の誤りの文・項目の ID・選択肢・状態も欄まで", () => {
+    for (const [field, label, tab] of [["placeholder", "入力例", "look"], ["events[0].handlerFlowId", "呼ぶ処理フロー", "behavior"], ["errorMessages.required", "入力の誤りのときの文", "data"], ["id", "項目 ID", "look"], ["options", "選択肢", "data"], ["visibleWhen", "表示する条件", "data"]] as const) {
       const j = issueJump(issue({ ref: { kind: "screen", id: "a" }, location: { field, ids: { itemId: "x" } } }))!;
       expect(j.reach, field).toBe("field");
       expect(j.fieldLabel, field).toBe(label);
       expect(j.select?.field, field).toBe(field);
+      expect(j.screenField?.tab, field).toBe(tab);
     }
   });
-  it("値の出所と保存先 (binding)・表示書式: 表示・入力と表示の項目は、詳細の行の「Binding 設定」まで。入力の項目は、項目を選ぶまで (理由つき)", () => {
-    const at = (direction: string | undefined, field = "binding.ref.columnId") => issueJump(
-      issue({ ref: { kind: "screen", id: "a" }, location: { field, ids: { itemId: "phone", columnId: "c1" } } }),
-      { screens: [{ id: "a", items: [{ id: "phone", ...(direction ? { direction } : {}) }] }] },
-    )!;
-    expect(at("out")).toMatchObject({ path: "/screen/items/a", select: { kind: "item", id: "phone" }, reach: "field", fieldLabel: "値の出所と保存先" });
-    expect(at("both").reach).toBe("field");
-    expect(at("out", "displayFormat")).toMatchObject({ reach: "field", fieldLabel: "表示書式" });
-    for (const d of ["in", undefined]) {
-      const j = at(d);
-      expect(j.reach, String(d)).toBe("element");
-      expect(j.note, String(d)).toContain("入力の項目");
+  it("値の出所と保存先 (binding)・表示書式: 入出力に関わらず、データの欄まで (入力の項目にも欄がある。仕様 5.2)", () => {
+    for (const field of ["binding.ref.columnId", "binding", "displayFormat"]) {
+      const j = issueJump(issue({ ref: { kind: "screen", id: "a" }, location: { field, ids: { itemId: "phone", columnId: "c1" } } }))!;
+      expect(j, field).toMatchObject({ path: "/screen/design/a", select: { kind: "item", id: "phone" }, reach: "field" });
+      expect(j.screenField?.tab, field).toBe("data");
     }
-    // 設計が分からないとき (AI など) は決めつけず、開いた画面で欄を探す
-    expect(issueJump(issue({ ref: { kind: "screen", id: "a" }, location: { field: "binding", ids: { itemId: "x" } } }))?.reach).toBe("field");
   });
-  it("今の画面では直せない欄 (refKey など) は、項目を選ぶまで", () => {
+  it("今の画面では直せない欄 (refKey など) は、データの「その他の欄」(読むだけ) まで。直せないことを知らせる", () => {
     const j = issueJump(issue({ ref: { kind: "screen", id: "a" }, location: { field: "refKey", ids: { itemId: "x" } } }))!;
-    expect(j.reach).toBe("element");
+    expect(j).toMatchObject({ reach: "field", fieldLabel: "その他の欄" });
     expect(j.note).toContain("直せない");
   });
   it("設計の中の位置があれば、どのイベントの欄かまで引く (位置の欄 handlerFlowId だけでは、イベントの欄と分からない)", () => {
@@ -53,9 +47,17 @@ describe("画面", () => {
     const j = issueJump(issue({ ref: { kind: "screen", id: "a" }, message: "長さ (maxLength)", detail: "項目「x」の何か (pattern)", location: { ids: { itemId: "x" } } }))!;
     expect(j.select?.field).toBe("pattern");
   });
-  it("部品の指摘 (配置) → 画面デザインで部品を選ぶ。項目が無いことの指摘も部品へ", () => {
+  it("欄の分からない項目の指摘は、項目を選んで「チェック」を開くまで", () => {
+    const j = issueJump(issue({ ref: { kind: "screen", id: "a" }, location: { ids: { itemId: "x" } } }))!;
+    expect(j).toMatchObject({ reach: "element", select: { kind: "item", id: "x" } });
+    expect(j.note).toContain("チェック");
+  });
+  it("部品の指摘 (配置) → 部品を選ぶ。部品の欄 (行き先など) なら、その欄まで", () => {
     const j = issueJump(issue({ ref: { kind: "screen", id: "a" }, location: { ids: { nodeId: "n1", itemId: "gone" } } }))!;
     expect(j).toMatchObject({ path: "/screen/design/a", select: { kind: "node", id: "n1" }, reach: "element" });
+    const k = issueJump(issue({ ref: { kind: "screen", id: "a" }, location: { field: "props.screenRef", ids: { nodeId: "save" } } }))!;
+    expect(k).toMatchObject({ select: { kind: "node", id: "save", field: "props.screenRef" }, reach: "field", fieldLabel: "押したら移る画面 / 終わったら" });
+    expect(k.screenField?.tab).toBe("behavior");
   });
   it("画面全体の指摘 → 画面デザインを開くまで", () => {
     expect(issueJump(issue({ ref: { kind: "screen", id: "a b" }, location: { ids: { screenId: "a b" } } }))).toMatchObject({ path: "/screen/design/a%20b", reach: "design" });

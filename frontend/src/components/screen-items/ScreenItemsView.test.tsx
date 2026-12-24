@@ -1188,3 +1188,65 @@ describe("ScreenItemsView (Step 3: autosave / draft / lock)", () => {
   });
 });
 
+
+// ---------------------------------------------------------------------------
+// U-7 (#1768 X-12): 画面に置いた項目の行を消すとき、置いた部品をどうするかを聞く
+// ---------------------------------------------------------------------------
+describe("ScreenItemsView (U-7: 置いた項目の行の削除)", () => {
+  const FIXTURE_PLACED = (({
+    screenId: "test-screen-id",
+    updatedAt: "2026-01-01T00:00:00Z",
+    items: [
+      { id: "customerId", label: "顧客ID", type: "string" as const },
+      { id: "productId", label: "商品ID", type: "string" as const },
+    ],
+    layout: { version: 1, nodes: [{ id: "form", type: "form", children: [{ id: "customerId", type: "field", itemRef: "customerId" }] }] },
+  }) as unknown) as Awaited<ReturnType<typeof import("../../store/screenItemsStore").loadScreenItems>>;
+
+  const rows = (c: HTMLElement) => c.querySelectorAll("[aria-label*='を選択']:not([aria-label='全選択'])").length;
+  /** 最後に送った下書き (編集セッションの中身) */
+  const lastDraft = () => {
+    const calls = vi.mocked(mcpBridge.request).mock.calls.filter(([m]) => m === "editSession.update");
+    return (calls.at(-1)?.[1] as { payload?: { items: Array<{ id: string }>; layout?: { nodes: Array<{ children?: unknown[] }> } } } | undefined)?.payload;
+  };
+  async function openAndDelete(index: number) {
+    const { loadScreenItems } = await import("../../store/screenItemsStore");
+    vi.mocked(loadScreenItems).mockResolvedValue(structuredClone(FIXTURE_PLACED));
+    vi.mocked(mcpBridge.request).mockClear();
+    const r = renderWithRouter();
+    await startEditingMode(r.container);
+    await waitFor(() => expect(rows(r.container)).toBe(2), { timeout: 3000 });
+    const del = Array.from(r.container.querySelectorAll<HTMLButtonElement>('[data-testid="item-row-delete"]'))[index];
+    await act(async () => { fireEvent.click(del); });
+    return r;
+  }
+
+  it("置いていない項目は、聞かずに消す", async () => {
+    const { container } = await openAndDelete(1);
+    expect(container.querySelector('[data-testid="item-delete-choice"]')).toBeNull();
+    await waitFor(() => expect(rows(container)).toBe(1), { timeout: 3000 });
+  });
+
+  it("置いた項目は「部品も消す / 項目だけ消して部品を残す / やめる」を聞く。やめると何も変わらない", async () => {
+    const { container } = await openAndDelete(0);
+    expect(container.querySelector('[data-testid="item-delete-choice"]')?.textContent).toContain("部品 1 つに置いてあります");
+    await act(async () => { fireEvent.click(container.querySelector('[data-testid="item-delete-cancel"]')!); });
+    expect(container.querySelector('[data-testid="item-delete-choice"]')).toBeNull();
+    expect(rows(container)).toBe(2);
+  });
+
+  it("「部品も消す」は、項目と、それを置いた部品の両方を消す", async () => {
+    const { container } = await openAndDelete(0);
+    await act(async () => { fireEvent.click(container.querySelector('[data-testid="item-delete-both"]')!); });
+    await waitFor(() => expect(rows(container)).toBe(1), { timeout: 3000 });
+    await waitFor(() => expect(lastDraft()?.layout?.nodes[0].children).toEqual([]), { timeout: 3000 });
+  });
+
+  it("「項目だけ消して部品を残す」は、部品を残す", async () => {
+    const { container } = await openAndDelete(0);
+    await act(async () => { fireEvent.click(container.querySelector('[data-testid="item-delete-item-only"]')!); });
+    await waitFor(() => expect(rows(container)).toBe(1), { timeout: 3000 });
+    await waitFor(() => expect(lastDraft()?.items.map((i) => i.id)).toEqual(["productId"]), { timeout: 3000 });
+    expect(lastDraft()?.layout?.nodes[0].children).toHaveLength(1);
+  });
+});

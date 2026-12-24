@@ -77,14 +77,16 @@ describe("シーケンス・ビュー・ビュー定義・汎用定義", () => {
     const back = await J("designer__get_design", { kind: "sequence", id: "seq-added-by-ai" });
     expect(back).toMatchObject({ id: "seq-added-by-ai", name: "AI が足した" });
     expect((await J("designer__list_designs", { kind: "sequence" })).items.map((i: { id: string }) => i.id)).toContain("seq-added-by-ai");
-    expect((await J("designer__delete_design", { kind: "sequence", id: "seq-added-by-ai" })).deleted).toBe(true);
+    // 仕様の変更 (#1798): 消す道具は予行が既定。apply: true で消す
+    expect((await J("designer__delete_design", { kind: "sequence", id: "seq-added-by-ai" })).dryRun).toBe(true);
+    expect((await J("designer__delete_design", { kind: "sequence", id: "seq-added-by-ai", apply: true })).deleted).toBe(true);
     await expect(call("designer__get_design", { kind: "sequence", id: "seq-added-by-ai" })).rejects.toThrow();
   });
 
   it("保存 → 読む → 削除 (汎用定義)", async () => {
     await J("designer__save_design", { kind: "genericDefinition", definitionKind: "message", name: "ai-added-message", design: { description: "AI が足した" } });
     expect(await J("designer__get_design", { kind: "genericDefinition", definitionKind: "message", name: "ai-added-message" })).toMatchObject({ name: "ai-added-message", description: "AI が足した" });
-    await J("designer__delete_design", { kind: "genericDefinition", definitionKind: "message", name: "ai-added-message" });
+    await J("designer__delete_design", { kind: "genericDefinition", definitionKind: "message", name: "ai-added-message", apply: true }); // 予行が既定 (#1798)
     await expect(call("designer__get_design", { kind: "genericDefinition", definitionKind: "message", name: "ai-added-message" })).rejects.toThrow();
   });
 
@@ -381,8 +383,15 @@ describe("レビューの指摘 (第 2 弾)", () => {
   });
 
   it("ないものの削除は deleted: false", async () => {
-    expect((await J("designer__delete_design", { kind: "sequence", id: "never-existed" })).deleted).toBe(false);
-    expect((await J("designer__delete_design", { kind: "genericDefinition", definitionKind: "message", name: "never-existed" })).deleted).toBe(false);
+    // 仕様の変更 (#1798): 最初の欄は「何も消していません…」の文だけ、2 つ目の欄が JSON
+    const second = async (args: Record<string, unknown>) => {
+      const r = await client.callTool({ name: "designer__delete_design", arguments: args });
+      const c = r.content as Array<{ text: string }>;
+      expect(c[0].text).toMatch(/^何も消していません。その ID の設計がありません/);
+      return JSON.parse(c[1].text);
+    };
+    expect((await second({ kind: "sequence", id: "never-existed" })).deleted).toBe(false);
+    expect((await second({ kind: "genericDefinition", definitionKind: "message", name: "never-existed" })).deleted).toBe(false);
   });
 
   it("OpenAPI: 使えない id が 1 件でもあれば、何も保存しない (途中で止まって一部だけ書かれない)", async () => {

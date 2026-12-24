@@ -18,6 +18,7 @@ import type {
   View,
 } from "../../../../types/v3";
 import { BINDING_KINDS } from "../screenItemsConstants";
+import { withBindingRef } from "../../../../utils/bindingRef";
 
 export type OutputFieldsProps = {
   item: ScreenItem;
@@ -52,6 +53,11 @@ export function OutputFields({
       onUpdate(idx, { binding: bindingWith(newKind as ScreenItemBindingKind) });
     }
     onCommit();
+  };
+
+  /** 同じ種類の中で、テーブル・列・ビュー・ビューの列を選び直す (結びのほかの欄 (書式の手がかり・出所のメモ・知らない欄) と ref のほかの欄は残す。#1768) */
+  const setRef = (k: "tableColumn" | "viewColumn", refPatch: Record<string, string>) => {
+    onUpdate(idx, { binding: withBindingRef(binding, k, refPatch) });
   };
 
   const handleBindingPatch = (patch: Partial<ScreenItemBinding>) => {
@@ -133,14 +139,7 @@ export function OutputFields({
                   <select
                     className="form-select form-select-sm"
                     value={(ref?.tableId as string | undefined) ?? ""}
-                    onChange={(e) =>
-                      handleBindingPatch({
-                        ref: {
-                          tableId: e.target.value as TableId,
-                          columnId: "" as LocalId,
-                        } as TableColumnRef,
-                      })
-                    }
+                    onChange={(e) => setRef("tableColumn", { tableId: e.target.value, columnId: "" })}
                     onBlur={onCommit}
                     disabled={isReadonly}
                   >
@@ -155,14 +154,7 @@ export function OutputFields({
                   <select
                     className="form-select form-select-sm"
                     value={(ref?.columnId as string | undefined) ?? ""}
-                    onChange={(e) =>
-                      handleBindingPatch({
-                        ref: {
-                          tableId: ref?.tableId ?? ("" as TableId),
-                          columnId: e.target.value as LocalId,
-                        } as TableColumnRef,
-                      })
-                    }
+                    onChange={(e) => setRef("tableColumn", { columnId: e.target.value })}
                     onBlur={onCommit}
                     disabled={isReadonly || !selectedTable}
                   >
@@ -186,14 +178,7 @@ export function OutputFields({
                   <select
                     className="form-select form-select-sm"
                     value={(ref?.viewId as string | undefined) ?? ""}
-                    onChange={(e) =>
-                      handleBindingPatch({
-                        ref: {
-                          viewId: e.target.value as ViewId,
-                          columnPhysicalName: "" as PhysicalName,
-                        } as ViewColumnRef,
-                      })
-                    }
+                    onChange={(e) => setRef("viewColumn", { viewId: e.target.value, columnPhysicalName: "" })}
                     onBlur={onCommit}
                     disabled={isReadonly}
                   >
@@ -208,14 +193,7 @@ export function OutputFields({
                   <select
                     className="form-select form-select-sm"
                     value={(ref?.columnPhysicalName as string | undefined) ?? ""}
-                    onChange={(e) =>
-                      handleBindingPatch({
-                        ref: {
-                          viewId: ref?.viewId ?? ("" as ViewId),
-                          columnPhysicalName: e.target.value as PhysicalName,
-                        } as ViewColumnRef,
-                      })
-                    }
+                    onChange={(e) => setRef("viewColumn", { columnPhysicalName: e.target.value })}
                     onBlur={onCommit}
                     disabled={isReadonly || !selectedView}
                   >

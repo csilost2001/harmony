@@ -62,6 +62,7 @@ import { handleReportTool } from "./handlers/report.js";
 import { handleWorkspaceTool } from "./handlers/workspace.js";
 import { checkForUpdateCached } from "./ops/versionInfo.js";
 import { handleEditSessionTool } from "./handlers/editSession.js";
+import { guardDelete } from "./mcpDeleteGuard.js";
 
 
 // MCPサーバーのファクトリ (#302, #700 R-2): HTTP リクエスト毎に fresh な Server インスタンスを
@@ -255,8 +256,16 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
         scheduleIssueCheck(root);
         wsBridge.broadcast({ wsId: root, event: "opsChanged", data: { scope: "ai" } });
       };
+      // 設計を消す道具: 既定は予行。参照元・編集中の人を確かめ、消す前に、いまの内容を保存前の版に残す (#1798。mcpDeleteGuard.ts)
+      const deleteGuard = await guardDelete(name, argRecord, root);
+      if (deleteGuard?.kind === "return") {
+        const res = withWorkspaceInResult(tagResult(deleteGuard.result), workspace, !!pin) as typeof deleteGuard.result;
+        // 予行・断り・消すものが無い、のどれか (書いていない)。監査ログには残さない
+        logInfo("mcp", "tool", { tool: name.slice(0, 80), ok: !deleteGuard.result.isError, ms: Date.now() - startedAt, ...(deleteGuard.result.isError ? { error: errorSummary(deleteGuard.result.content[0]?.text) } : {}) });
+        return res;
+      }
       for (const handler of dispatchers) {
-        const pending = Promise.resolve(handler(name, argRecord, root, sessionId));
+        const pending = Promise.resolve(handler(name, argRecord, root, sessionId)).then((r) => (deleteGuard?.kind === "proceed" && r !== null && r !== undefined ? deleteGuard.after(r) as typeof r : r));
         let raw: Awaited<typeof pending>;
         try {
           raw = await withTimeout(pending, timeoutMs, name);

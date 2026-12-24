@@ -8,7 +8,10 @@
  *
  * 仕様: docs/spec/design-check.md「要確認の飛び先」
  */
-import { screenItemFieldTarget, SCREEN_ITEMS_VIEW_OUTPUT_FIELDS, TABLE_COLUMN_FIELDS, type IssueJump } from "@harmony/shared";
+import { screenItemFieldTarget, TABLE_COLUMN_FIELDS, type IssueJump } from "@harmony/shared";
+
+/** 表で見る (前の項目定義の表) で、表示・入力と表示の項目だけに出る欄 (詳細の行の「Binding 設定」。入力の項目には無い) */
+const SCREEN_ITEMS_VIEW_OUTPUT_FIELDS: ReadonlySet<string> = new Set(["binding", "displayFormat"]);
 import type { DeepLink, DeepLinkKind } from "./deepLink";
 
 // ── 「直す」の飛び先 → リンク ─────────────────────────────────────
@@ -215,6 +218,27 @@ function locateStepField(el: Element, field: string): HTMLElement | null {
   return own(`[data-field-path="${esc(field)}"]`) ?? (head !== field ? own(`[data-field-path="${esc(head)}"]`) : null);
 }
 
+const cssEsc = (v: string) => (typeof CSS !== "undefined" && CSS.escape ? CSS.escape(v) : v.replace(/["\\]/g, "\\$&"));
+
+/**
+ * 画面の設計の右の詳細 (見た目 / データ / 動き / チェック) の欄 (`data-detail-field`)。開くタブは、画面の設計が選ぶときに開いている。
+ * イベントの欄は、そのイベントの行 (`data-event-index`・`data-event-kind`) の中を探す (#1768 仕様 2.7.3)
+ */
+export function locateDetailField(root: ParentNode, field: string): HTMLElement | null {
+  const panel = root.querySelector('[data-testid="layout-inspector"]');
+  if (!panel) return null;
+  const t = screenItemFieldTarget(field);
+  if (!t.field) return null;
+  let scope: ParentNode = panel;
+  if (t.event) {
+    const rows = Array.from(panel.querySelectorAll<HTMLElement>("[data-event-index]"));
+    const row = t.event.index !== undefined ? rows.find((r) => r.dataset.eventIndex === String(t.event!.index)) : rows.find((r) => r.dataset.eventKind === t.event!.kind);
+    if (row) scope = row;
+  }
+  const exact = t.field === "errorMessages" && t.errorMessage ? scope.querySelector<HTMLElement>(`[data-detail-field="${cssEsc(`errorMessages.${t.errorMessage}`)}"]`) : null;
+  return exact ?? scope.querySelector<HTMLElement>(`[data-detail-field="${cssEsc(t.field)}"]`) ?? (scope !== panel ? (scope as HTMLElement) : null);
+}
+
 /**
  * 飛び先の欄を探す (選んだ要素 `el` の中・続きの行・右の詳細)。欄が無い・出ていないときは null (要素を選ぶまで)。
  */
@@ -222,7 +246,8 @@ export function locateJumpField(root: ParentNode, el: Element, link: DeepLink): 
   const field = link.field;
   if (!field) return null;
   switch (link.kind) {
-    case "item": return el.closest("tr") ? locateScreenItemField(el.closest("tr")!, field) : null;
+    case "item": return el.closest("tr") ? locateScreenItemField(el.closest("tr")!, field) : locateDetailField(root, field);
+    case "node": return locateDetailField(root, field);
     case "column": return locateColumnField(root, el, field);
     case "constraint": return el.querySelector<HTMLElement>(".constraint-row-summary");
     case "step":
