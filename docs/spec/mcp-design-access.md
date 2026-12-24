@@ -1,5 +1,5 @@
 ---
-description: "AI (MCP) が設計を読む・書く・探す・検証する tool の仕様 (一部だけを読む・直す・シーケンス・ビュー・汎用定義・規約・技術スタック・取り込み・検索・工程単位の取得・流れの文章・分岐の分析・検証だけ・変更の差分・比較・設計書の章)"
+description: "AI (MCP) が設計を読む・書く・探す・検証する tool の仕様 (作るときの ID・写す・業務フロー / 帳票 / 汎用定義の ID の変更・細かい直し・設計書の書き出し・一部だけを読む・直す・シーケンス・ビュー・汎用定義・規約・技術スタック・取り込み・検索・工程単位の取得・流れの文章・分岐の分析・検証だけ・変更の差分・比較・設計書の章)"
 status: current
 category: ops
 ---
@@ -44,6 +44,7 @@ category: ops
 | `save_report` | `get_report` | `version` | ○ |
 | `update_page_layout` | `get_page_layout` | `_version` | × (`add_page_layout` で作る) |
 | `save_page_layout` | `get_page_layout` | `_version` | ○ |
+| `save_er_layout` | `get_er_layout` | `_version` (ER 図の配置。#1804) | ○ |
 
 一覧の正本は `backend/src/mcpReplaceTools.ts` の `REPLACE_TOOLS`。ほかの書く道具 (一部だけ直す・作るだけ・予行と `overwrite` を既に持つ・編集セッション) は、同じファイルの `WRITE_TOOL_CLASSES` に、理由の分類つきで入れる。試験 (`mcpReplaceGuard.test.ts`) が道具の一覧と突き合わせるので、新しい書く道具を足して分け忘れると落ちる。丸ごと置き換えの道具には、AI 2 つ・人と AI の組の試しが要る (付け忘れると落ちる)。
 
@@ -218,7 +219,7 @@ JSON Pointer に、ID で指す書き方を足したもの。
 
 ### 戻すときの決まり (`designer__list_versions` / `designer__restore_version`)
 
-- 版を引ける種類: `table` / `process-flow` / `view` / `view-definition` / `sequence` / `business-flow` / `report` / `page-layout` / `screen` / `generic-definition` (id は `種類/名前`) / `convention` (規約。id は省ける) / `tech-stack` (技術スタック。`harmony.json` の `techStack` だけを戻す。id は省ける) / `layout-component` (独自部品 1 件) / `screen-flow` (画面フローの位置。id は省ける) / `extension` (id は拡張の種別)
+- 版を引ける種類: `table` / `process-flow` / `view` / `view-definition` / `sequence` / `business-flow` / `report` / `page-layout` / `screen` / `generic-definition` (id は `種類/名前`) / `convention` (規約。id は省ける) / `tech-stack` (技術スタック。`harmony.json` の `techStack` だけを戻す。id は省ける) / `layout-component` (独自部品 1 件) / `screen-flow` (画面フローの位置。id は省ける) / `er-layout` (ER 図の配置。id は省ける。#1804) / `extension` (id は拡張の種別)
 - `list_versions` の返りの `exists` は、その設計がいまあるか。消す直前に残した版には `deleted: true` が付く
 - **戻し先がいまもあるときは、`overwrite: true` が要る** (無いと、版といまの内容の違う所 (いちばん外の欄) を挙げて、書かずに断る。code は `CONFLICT`)。いまの内容と版を確かめてから付ける。置き換えた内容も版に残る (`replaced: true`)
 - **拡張は、既定で、消した 1 件だけを、いまのファイルへ戻す** (`entry`。ファイル全体を戻すと、消したあとのほかの人の変更が消えるため)。いまのファイルにその 1 件が無ければ足す。同じ中身なら書かない (`unchanged: true`)。同じ名前の 1 件が別の中身であれば、違う所を挙げて断る (`overwrite: true` で、その 1 件だけを置き換える)。`entry` を省くとファイル全体を版に戻す (`overwrite: true` が要る)
@@ -233,6 +234,83 @@ JSON Pointer に、ID で指す書き方を足したもの。
 - 無いものを消すと、断らずに、最初の欄に「何も消していません。その ID の設計がありません」の文、2 つ目の欄に JSON (`deleted: false`・`exists: false`・`similarIds`) を返す。以前は `delete_design` などが 1 つ目の欄に JSON を返していた (JSON は 2 つ目の欄を読む)。`remove_screen` は以前は断っていた
 - `restore_version` は、戻し先がいまもあるとき `overwrite: true` が要る (以前は黙って置き換えた)。`list_versions`・`restore_version` の `id` は、1 つしかない種類では省ける
 - `add_step_extension` は、工程のキーを名前だけ (`StepName`) で書く (以前は `名前空間:名前` をキーにして、名前空間を渡すと必ずスキーマ違反で書けなかった)。処理フローからの参照は `名前空間:名前` のまま
+
+## 作る・写す・ID の変更・細かい直し・書き出し (#1804)
+
+MCP の道具だけで設計を進めるときに足りなかった道具 ([調べの報告書](../reports/mcp-coverage-2026-12.md) の B1・B3〜B5・B7〜B9)。どれも、ほかの書く道具と同じ共通の仕組みを通る: 書く道具の返りに作業先 (`_workspace`、#1799)・`expectWorkspace` の確かめ・丸ごと置き換えは版の確かめ (`baseVersion`、#1797)・一部だけ直すのは `patch_design` (#1800)。予行が既定の道具は `apply: true` で書く。
+
+### 作る道具の ID
+
+- `add_table`・`add_process_flow`・`add_page_layout` (と前から受けていた `add_screen`) は、任意の `id` を受ける (kebab-case の EntityId)。形の誤り・同じ種類の重なり (一覧の登録と、登録に無い実体のファイルの両方を見る) は、何も作らずに断る。重なりの確かめは harmony.json の鍵の中で行う (同じ ID の同時の 2 件も防ぐ)
+- `id` を渡さないときは、今までどおり仮の ID で作り、返りの文に「仮の ID で作ったこと」と、意味のある ID に変える道具 (`designer__rename_entity` の引数の形) を足す
+- 返りの文に、作った設計の版 (`版: …`) を足す。続けて `designer__patch_design` で列などを足すとき、そのまま `baseVersion` に渡せる。返りの欄 (content) は今までどおり 1 つ (「…を追加しました（ID: …）」を読む使い方を壊さない)
+- 処理の場所: `backend/src/mcpCreateId.ts`
+
+### 設計を写す (`designer__copy_design`)
+
+- 種類 (`kind`)・元の `id` (汎用定義は `definitionKind` と名前)・新しい `newId` で、設計 1 件を写す。種類: 画面・テーブル・処理フロー・業務フロー・帳票・DB のビュー・ビュー定義・シーケンス・ページレイアウト・汎用定義・独自部品 (技術スタック・ER 図の配置は 1 つしかないので写さない)
+- uuid は入れ子の中までふり直す (元の uuid の文字列がほかの欄にそのまま入っていれば、それも新しい uuid に)。名前は「<元の名前> のコピー」(`name` で変える)。作成日時・更新日時は写した時刻。テーブルは物理名も変える (`physicalName`。省略は `<元の物理名>_copy`、使われていれば `_copy2` …)
+- **中の参照は元のまま残す** (参照先の設計は写さない)。元の設計自身を指す参照 (自己参照。自分を指す外部キー・自分を呼ぶ工程など、ID の改名と同じ欄の表で見る。汎用定義は式・道の参照) は `selfReferences` で選ぶ: `original` (既定。元の設計を指したまま) / `copy` (写した設計を指す)。予行の返りの `selfReferences.places` に場所が出る
+- 既定は予行。返りは、写したあとの ID・名前・ふり直した uuid の数・自己参照・増えるスキーマ違反 (`addedSchemaErrors`)・id の重なり、と保存にそのまま渡せる `applyWith`
+- `apply: true` で、その種類の丸ごと置き換える道具に `create: true` で渡して書く (同じ ID があれば断る・一覧の登録・画面への知らせ・書く直前の版の確かめが、置き換えの道具と同じ)。画面だけは、作る道具 (`add_screen` と同じ書き込み) で、実体・一覧の登録 (説明・ページレイアウトの指定などの欄も写す)・フロー図の位置をまとめて書く
+- 独自部品は、保存の共通の関数 (`projectStorageLayoutComponents.ts`) を通るので、前の形 (`layout-components.json`) と新しい形 (1 件 1 ファイル) のどちらでも動き、両方あるときは予行でも断る (#1801)
+- 処理の場所: `backend/src/handlers/designCopy.ts`
+
+### ID の変更 (業務フロー・帳票・汎用定義)
+
+`designer__rename_entity` の `entityType` に `businessFlow`・`report`・`genericDefinition` を足した。予行 → `apply: true` → `designer__undo_rename` (5 分以内、改名のあとに関わったファイルが変えられていなければ) の流れは、ほかの種類と同じ。編集中の人がいる設計は改名しない。
+
+- 業務フロー・帳票: ファイル (`business-flows/<id>.json`・`reports/<id>.json`) と中の `id` を変える。スキーマに、業務フロー・帳票を ID で指す欄は無いので、ほかの設計は書き換えない。レビューのコメント・変更の記録は前の ID のまま残る (予行の `warnings`)
+- 汎用定義: `definitionKind` と名前、または `oldId` を「種類/名前」で指定する。ファイル (`generic-definitions/<種類>/<名前>.json`) と中の `name` を変え、設計のファイルの中の参照を付け替える:
+  - 式の参照 `@<頭>.<名前>` (頭は種類ごと: message → `msg`・constants → `const`・domain-type → `type` など。[process-flow-prefix-system.md](process-flow-prefix-system.md) 3 章。表は `backend/src/genericDefinitionRefs.ts`)
+  - 道の参照 `generic-definitions/<種類>/<名前>`
+  - どちらも、名前の後ろが名前の続きの文字でないときだけ当てる (`@const.Order` は `@const.OrderX` に当たらない)
+  - 名前と同じ文字列が、式でも道でもない欄にそのまま入っている所は、別の意味のことがあるので書き換えず、予行の `unconfirmedRefs` (ファイルと場所) に出す。参照なら `includeExactMatches: true` で一緒に替える
+- DB の関数 (`db-function`) は改名しない (名前が SQL の中の呼び出しと同じで、SQL を書き換えると別の関数・列を壊しうるため)。断りの文に、写して SQL を直してから古いものを消す手順を書く
+- 処理の場所: `backend/src/renameDocDesign.ts` (7 種の改名 `renameEntity.ts` と同じく、書き換える前の版を残し、複数のファイルの操作の記録で、途中で止まっても戻る)
+
+### 編集セッションの道具 (一覧から外した)
+
+編集セッションの書く 8 つ (editSession__create・attach_as_view・detach・set_role・transfer_edit・update・save・discard) を、MCP の一覧から外した。読む `editSession__list`・`editSession__fetch_payload` は残す。
+
+- 理由: MCP の接続は HTTP の要求ごとに切れる (stateless) ため、`create` で作った参加者が次の要求では別人になり、`update`・`save` が必ず「participant は EditSession に存在しません」で断られていた (報告書の B1)。参加者の鍵を返して渡し続ける形にもできるが、AI の書き込みには、版の確かめ (`baseVersion`) と一部だけ直す道具 (`patch_design`) が既にあり、同じことを 2 つの仕組みで持つことになる。人の編集との食い違いは、書く道具の返りの `editing` (編集中の人がいる) と、人の保存のときの確認 (#1775) で扱える
+- 外した名前で呼ぶと、「未知のツール」ではなく、外した理由と代わりの道具 (`get_design_part` → `patch_design`、置き換えの道具の `baseVersion`、`editSession__list`) を返して断る (code: `UNKNOWN_TOOL`)。表は `backend/src/mcpRemovedTools.ts`
+- 手引き (要確認の直し方の文 `shared/src/analysis/issueHints.ts`・Prompt `fix-check-issues`) は、画面項目を `get_design_part` → `patch_design` (ID は `rename_screen_item`) で直すように直した
+
+### 処理フローの束 (`designer__solution_pack` / `designer__solution_unpack`)
+
+- 今の処理フローの形 (id は `meta.id`) で行って戻る。前は、取り込みが最上位の `id` を見ていて、今の形の処理フローを全部「SKIP (no id)」にし、重なりの確かめも古い `actions/` を見ていた
+- `solution_pack` の書き先は、作業先の `.harmony-exports/` だけ (下の「書き出す道具の書き先」)。`fileName` (か前の `outputPath`) は、ファイル名だけ
+- `solution_unpack` は**既定は予行** (zip の処理フローごとに、新しく作る・上書き・別の id・取り込まないのどれになるかを返す)。`apply: true` で取り込む。書き込みは `update_process_flow` (`create: true`・上書きは `overwrite: true`) を通るので、一覧の登録・画面への知らせ・増えたスキーマ違反の返りがほかの道具と同じ
+  - 重なりは、処理フローの一覧 (`process-flows/`・古い `actions/` の両方) で見る。`conflictResolution`: `skip` (既定) / `overwrite` / `rename` (`<publisherPrefix>-<元の id>`。uuid もふり直す)
+  - `inputPath`: `.harmony-exports/` に置いた zip のファイル名 (無ければ前の置き場の設計のフォルダ) か、ワークスペースの中の道 (相対は、前と同じく設計のフォルダから。無ければワークスペースの根から)
+  - 1 件ごとの行は前の形 (「OK: <id>」「SKIP (<わけ>): <ファイル>」) に合わせた
+  - `meta` の無い前の形の処理フローは取り込まない (元のワークスペースで `designer__migrate_schema` を流してからパックし直す)
+
+### 細かい直しの道具
+
+| 道具 | 内容 |
+|---|---|
+| `designer__resolve_review_comments` | レビューのコメントのスレッド (`list_review_comments` の `threads[].id`) を解決済みにする / `resolved: false` で未解決に戻す。`reply` で返事を添えてから解決済みにする。記録は「AI」の操作 (利用者の権限は見ない。コメントを書く `add_review_findings` と同じ) |
+| `designer__update_edge` | 画面フローの遷移 1 本の、遷移元・遷移先・ラベル・きっかけのうち、渡した欄だけを直す (遷移の id とフロー図の線の形はそのまま。消して足し直さなくてよい)。無い画面は断る。harmony.json のスキーマに合わなければ書かずに断る |
+| `designer__move_action` | 処理フローのアクションの並べ替え (`before` / `after` / `toIndex` のどれか 1 つ)。中では `patch_design` の `move` を当てる (既定は予行・保存には `baseVersion`・返りも `patch_design` と同じ形) |
+| `designer__get_er_layout` / `designer__save_er_layout` | ER 図の配置 (テーブルの位置 `positions`・論理リレーション `logicalRelations`)。読む道具の `_version` を置き換えの `baseVersion` に渡す。1 か所だけなら `patch_design` (`kind: "erLayout"`。例: `{ op: "replace", path: "/positions/orders", value: { x: 100, y: 200 } }`)。保存前の版を引ける種類 (`er-layout`) にも足した |
+
+### 書き出す道具の書き先
+
+- `designer__export_design_document`: 設計書 (画面の「設計書」と同じ内容) を Word (`docx`)・Excel (`xlsx`)・HTML で書き出す。中身は画面の Word・Excel の保存と同じ関数 (`shared/src/export/designOffice.ts`。#1804 で frontend から移した)。図と画面の紙面の見本は Word・Excel には入らない (HTML には入る)。返りに、書いたファイルの道・大きさ・章の数・要確認の件数
+- 書き先は**作業先のワークスペースの `.harmony-exports/` だけ** (`backend/src/mcpExportDir.ts`)。引数はファイル名だけ (英数字・`.`・`_`・`-` の 120 文字まで。フォルダを含むと、直し方つきで断る)。フォルダには自分の `.gitignore` (`*`) を置く (業務アプリの git に載らない。ほかの作業用のフォルダと同じ `workDirs.ts`)
+- 書き出しは設計を変えないので、版の確かめは無い。書く道具の作業先の表示 (`_workspace`) と `expectWorkspace` の確かめは通る
+
+### 使う側が変える所 (以前の呼び方からの移行)
+
+| 前の呼び方 | 今 | 直し方 (断りの文にも書いてある) |
+|---|---|---|
+| editSession__create → update → save (外した道具) | 断る (code `UNKNOWN_TOOL`) | `designer__get_design_part` で読み、`designer__patch_design` で直す。全体なら置き換えの道具に `baseVersion` |
+| `solution_pack` の `outputPath` にフォルダを含む道 (例: `output/x.zip`) | 断る | ファイル名だけを渡す (`.harmony-exports/` に書く)。`outputPath` は必須でなくなった |
+| `solution_unpack` を引数のまま呼ぶと取り込む | 予行 (書かない) | `apply: true` を付ける |
+| `add_*` の返りの文 | 後ろに版と (仮の ID のとき) 案内が付く | 「…（ID: …）」を読む使い方はそのまま |
+| `add_screen` で `id` を省く | 作るのは同じ。返りに仮の ID の案内が付く | 意味のある ID は `id` で渡す |
 
 ## 規約を 1 件ずつ扱う (#1624)
 
