@@ -76,7 +76,7 @@ catalog エントリ追加や step 編集で以下を参照する場合、対象
 
 #### 全置換系の扱い
 
-`designer__update_process_flow` (definition 全置換) は**破壊的**。
+`designer__update_process_flow` (definition 全置換) は**破壊的**。使うときは `designer__get_process_flow` の `_version` を `baseVersion` に渡す (読んだあとにほかの変更があれば、書かずに断る)。
 - `--dry-run` 無しでは**人間承認を待つ**。
 - 代わりに粒度 tool (`update_step` / `add_catalog_entry` 等) で済む経路を優先。
 - どうしても全置換が必要なら: 変更 diff を marker の resolution 欄に先に書いて resolve せず保留、人間に判断を仰ぐ。

@@ -422,3 +422,41 @@ describe("引数の id と中身の id が違えば断る", () => {
     expect(r.content[0].text).toMatch(/other-id/);
   });
 });
+
+describe("内容を失う道 (調べで見つかった A1・A4・G4。直す前はここで落ちた)", () => {
+  it("A1: 読んだあとに変わった設計へ、古い版で書くと、書かない (先の変更が黙って消えない)", async () => {
+    const id = await firstFile("tables");
+    const file = path.join(DATA, "tables", `${id}.json`);
+    const before = await fs.readFile(file, "utf-8");
+    const r = await raw(clientB, "designer__update_table", { tableId: id, definition: { ...JSON.parse(before), description: "古い版をもとにした変更" }, baseVersion: "0000000000000000" });
+    expect(r.isError).toBe(true);
+    expect(await fs.readFile(file, "utf-8")).toBe(before);
+  });
+
+  it("A4: update_table に作成日時を渡さなくても、元の作成日時が消えない", async () => {
+    const id = await firstFile("tables");
+    const file = path.join(DATA, "tables", `${id}.json`);
+    const before = JSON.parse(await fs.readFile(file, "utf-8"));
+    expect(typeof before.createdAt).toBe("string");
+    const { createdAt, ...def } = before; void createdAt;
+    await raw(clientA, "designer__update_table", { tableId: id, definition: { ...def, description: "作成日時なし" }, overwrite: true });
+    expect(JSON.parse(await fs.readFile(file, "utf-8")).createdAt).toBe(before.createdAt);
+  });
+
+  it("G4: 作るつもり (create: true) の save_business_flow は、同じ id の業務フローを空の中身で置き換えない", async () => {
+    const file = path.join(DATA, "business-flows", "order-to-shipment.json");
+    const before = JSON.parse(await fs.readFile(file, "utf-8"));
+    const r = await raw(clientA, "designer__save_business_flow", { flowId: "order-to-shipment", flow: { name: "空", lanes: [], steps: [] }, create: true });
+    expect(r.isError).toBe(true);
+    expect(JSON.parse(await fs.readFile(file, "utf-8")).steps).toEqual(before.steps);
+  });
+
+  it("G4: 作るつもり (create: true) の save_design は、同じ id のビューを置き換えない", async () => {
+    const id = await firstFile("views");
+    const file = path.join(DATA, "views", `${id}.json`);
+    const before = await fs.readFile(file, "utf-8");
+    const r = await raw(clientA, "designer__save_design", { kind: "view", id, design: { name: "空のビュー" }, create: true });
+    expect(r.isError).toBe(true);
+    expect(await fs.readFile(file, "utf-8")).toBe(before);
+  });
+});
