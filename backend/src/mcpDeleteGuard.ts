@@ -185,6 +185,9 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
     case "designer__delete_response_type_extension": {
       const type = (tool === "designer__delete_response_type_extension" ? "responseTypes" : a.type) as ExtensionFileKind;
       if (typeof type !== "string" || !(type in EXTENSION_FILE_NAMES)) throw bad(`type は ${Object.keys(EXTENSION_FILE_NAMES).join(" / ")} のどれかです`);
+      // 引数の形を先に確かめる (無い拡張でも、引数の誤りは誤りとして断る)
+      if ((type === "steps" || type === "responseTypes") && (typeof a.key !== "string" || !a.key)) throw bad(`${type} を消すには key が要ります`);
+      if (!(type === "steps" || type === "responseTypes") && (typeof a.value !== "string" || !a.value)) throw bad(`${type} を消すには value が要ります`);
       const bundle = await readExtensionsBundle(root);
       const content = bundle[type];
       if (!isRec(content)) throw missing(`拡張 ${type}`, type);
