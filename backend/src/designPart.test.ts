@@ -14,6 +14,7 @@ import { createMcpServer } from "./mcpServer.js";
 import { connect as wsConnect, disconnect as wsDisconnect, setActivePath } from "./workspaceState.js";
 import { clearVersionSnapshots, versionSnapshotStats } from "./writeExpectations.js";
 import { writeTable } from "./projectStorage.js";
+import { wsBridge } from "./wsBridge.js";
 import { isReadOnlyTool } from "./security/mcpAccess.js";
 import { WRITE_TOOL_CLASSES } from "./mcpReplaceTools.js";
 import { PART_KINDS } from "./handlers/designPart.js";
@@ -24,6 +25,7 @@ const WS = path.join(os.tmpdir(), `design-part-ws-${process.pid}-${Date.now()}`)
 const DATA = path.join(WS, "harmony");
 const AI_A = `design-part-a-${process.pid}`;
 const AI_B = `design-part-b-${process.pid}`;
+const HUMAN = `design-part-human-${process.pid}`;
 
 type R = { isError?: boolean; content: Array<{ type: string; text: string }> };
 let clientA: Client;
@@ -61,7 +63,9 @@ beforeAll(async () => {
   const a = await connectClient(AI_A);
   const b = await connectClient(AI_B);
   clientA = a.client; clientB = b.client;
-  closeAll = async () => { await a.close(); await b.close(); };
+  wsConnect(HUMAN);
+  setActivePath(HUMAN, WS);
+  closeAll = async () => { await a.close(); await b.close(); wsDisconnect(HUMAN); };
 });
 afterAll(async () => {
   await closeAll();
@@ -195,6 +199,32 @@ describe("版の確かめ: ほかの変更と両方を残す・直す場所が�
     const saved = await readJson(tableFile);
     expect(saved.description).toBe("人が直した説明");
     expect(saved.columns.find((c: { id: string }) => c.id === "col-created-at").name).toBe("作成日時 (A)");
+  });
+
+  it("人と AI: AI が読んだあとに、人が画面の編集セッションで別の所を保存しても、AI の一部だけの直しと両方が残る。人が編集中なら返りに知らせが出る", async () => {
+    const { version } = ok(await part(clientA, { kind: "table", id: "cart", path: "/columns", outline: true }));
+    const es = wsBridge.editSessionCreate(HUMAN, "table", "cart", "人") as { editSession: { id: string } };
+    try {
+      const human = await readJson(tableFile);
+      wsBridge.editSessionUpdate(HUMAN, es.editSession.id, { ...human, description: "人が画面で保存した説明" });
+      const saved = await wsBridge.editSessionSave(HUMAN, es.editSession.id) as { ok?: boolean };
+      expect(saved.ok).not.toBe(false);
+    } finally {
+      await wsBridge.editSessionDiscard(HUMAN, es.editSession.id).catch(() => undefined);
+    }
+    const r = ok(await patch(clientA, { kind: "table", id: "cart", apply: true, baseVersion: version, ops: [{ op: "replace", path: "/columns/[id=col-customer-id]/name", value: "顧客 (AI)" }] }));
+    expect(r.merged).toBe(true);
+    const disk = await readJson(tableFile);
+    expect(disk.description).toBe("人が画面で保存した説明");
+    expect(disk.columns.find((c: { id: string }) => c.id === "col-customer-id").name).toBe("顧客 (AI)");
+    // 人が編集中のときは、書いたうえで返りに知らせる (人の保存のときに確認が出る)
+    const es2 = wsBridge.editSessionCreate(HUMAN, "table", "cart", "人") as { editSession: { id: string } };
+    try {
+      const r2 = ok(await patch(clientA, { kind: "table", id: "cart", apply: true, baseVersion: r.version, ops: [{ op: "replace", path: "/columns/[id=col-customer-id]/name", value: "顧客 (AI 2)" }] }));
+      expect(r2.editing).toBe("編集中の人がいます (保存のときに確認が出ます)");
+    } finally {
+      await wsBridge.editSessionDiscard(HUMAN, es2.editSession.id).catch(() => undefined);
+    }
   });
 
   it("サーバが覚えていない古い版は、直す場所を確かめられないので断る", async () => {
