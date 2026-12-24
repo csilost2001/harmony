@@ -15,7 +15,7 @@ category: report
 ## 0. まとめ
 
 - 作る・読む・点検・書き出し・ID の変更 (つながりの付け替え) は、ほとんどの種類で MCP だけでできた。ID の変更は、テーブル 2・処理フロー・画面の 4 回の改名のあと、古い ID の残りが 0 件だった (外部キー・ビューの依存・一覧の列定義・採番の使い先・帳票の出どころ・画面項目の型・イベントの呼び先・業務フロー・画面フローまで付け替わった)
-- **内容を失う・壊すもの**が 4 つ見つかった (3.1 の A1〜A4): 丸ごと置き換えの道具に版の確かめが無い / 2 つの AI が別のワークスペースを使うと書き込みが入れ替わる / 画面を消すと MCP から戻せない / テーブルの丸ごと置き換えで作成日時が落ちる
+- **内容を失う・壊すもの**が 5 つ見つかった (6 章の A1〜A5): 丸ごと置き換えの道具に版の確かめが無い / 2 つの AI が別のワークスペースを使うと書き込みが入れ替わる / 消す道具は参照を確かめず、消す直前の内容を版に残さない (戻せるのは最後の保存の 1 つ前まで。画面はそれも MCP から戻せない) / テーブルの丸ごと置き換えで作成日時が落ちる
 - 作れないものの大きい所: **一部だけ直す道具が、処理フロー・規約のほかに無い** (画面項目・部品の木・テーブルの列・業務フロー・帳票・ビュー・汎用定義は全体の置き換えだけ)・**写す道具が無い**・`editSession__*` は MCP の接続の形では使えない・業務フロー・帳票・汎用定義の改名が無い
 - 2 つの作業フォルダで同時に設計を直すことは、今はできない (4 章)。いちばん小さい守りと本命の案を書いた
 
@@ -29,7 +29,7 @@ category: report
 
 | 種類 | 作る | 読む | 一部だけ直す | 並べ替える | 名前・ID を変える | 写す | 消す | 元に戻す |
 |---|---|---|---|---|---|---|---|---|
-| 画面 | ◎ `add_screen` (W-10) | ◎ `list_screens`・`get_screen_layout` | ◎ 画面の情報は `update_screen` (G5-0)。中身は △ `set_screen_layout` の全体置き換え | — | ◎ `rename_entity` (W-43) | × | ◎ `remove_screen` (参照を確かめない。G5-2) | × (`list_versions` が画面に対応しない。G5-8) |
+| 画面 | ◎ `add_screen` (W-10) | ◎ `list_screens`・`get_screen_layout` | ◎ 画面の情報は `update_screen` (G5-0)。中身は △ `set_screen_layout` の全体置き換え | — | ◎ `rename_entity` (W-43) | × | ◎ `remove_screen` (参照を確かめない・消す直前の内容を版に残さない。G5-2) | × (`list_versions` が画面に対応しない。G5-8) |
 | 画面項目 | ◎ `set_screen_layout` の items (W-15) | ◎ `get_screen_layout` | △ items の全体置き換えだけ | △ 全体置き換え | ◎ `rename_screen_item` (W-44)・○ `apply_rename_mapping` | × | △ 全体置き換えから外す | × |
 | 部品 (部品の木) | ◎ `set_screen_layout` の layout | ◎ `get_screen_layout` | △ 全体置き換えだけ | △ 全体置き換え | △ 全体置き換え | × | △ 全体置き換え | × |
 | 独自部品 (画面の部品) | ◎ `save_layout_component` (1 件ずつ) | ◎ `list_layout_components` | △ 1 件の全体置き換え | — | × (消して作り直す) | × | ◎ `delete_layout_component` | × |
@@ -41,19 +41,19 @@ category: report
 
 | 種類 | 作る | 読む | 一部だけ直す | 並べ替える | 名前・ID を変える | 写す | 消す | 元に戻す |
 |---|---|---|---|---|---|---|---|---|
-| 処理フロー | ◎ `add_process_flow` (ID は指定できず仮の ID。W-17) | ◎ `get_process_flow`・`get_flow_story`・`list_steps`・`get_step` | ◎ `update_flow_meta`・○ `update_process_flow` (全体) | — | ◎ `rename_entity` (W-42) | ⚠ `solution_pack` / `solution_unpack` (今の形を読めない。5 章) | ◎ `delete_process_flow` (参照を確かめない。G5-3) | ◎ `restore_version` (消したあとも戻せた。G5-10) |
+| 処理フロー | ◎ `add_process_flow` (ID は指定できず仮の ID。W-17) | ◎ `get_process_flow`・`get_flow_story`・`list_steps`・`get_step` | ◎ `update_flow_meta`・○ `update_process_flow` (全体) | — | ◎ `rename_entity` (W-42) | ⚠ `solution_pack` / `solution_unpack` (今の形を読めない。5 章) | ◎ `delete_process_flow` (参照を確かめない・消す直前の内容を版に残さない。G5-3) | △ `restore_version` (消したあとに戻せるのは、最後の保存の 1 つ前の版。G5-10・G5-14) |
 | アクション | ◎ `add_action` | ◎ | ◎ `update_action` (予行) | × (アクションを並べ替える道具が無い) | × (id は変えられない) | × | ○ `remove_action` (予行で確かめた) | 処理フローの版で戻す |
 | 工程 | ◎ `edit_steps` の add (W-21)・`add_step` | ◎ `get_step`・`walk_flow` | ◎ `update_step` (W-36)・`edit_steps` の update | ◎ `move_step`・○ `edit_steps` の move | ○ `renumber_step_ids` (重なりの振り直しだけ) | × | ○ `remove_step`・`edit_steps` の remove | 処理フローの版で戻す |
 | 入れ子の工程 | ◎ `nest_step` | ◎ | ◎ `update_step` | ◎ `nest_step` (字下げ / 戻す) | — | × | ○ | 同上 |
-| テーブル | ◎ `add_table` (ID は指定できず仮の ID。W-3) | ◎ `list_tables`・`get_table` | △ `update_table` は全体置き換えだけ (作成日時が落ちる。A4) | — | ◎ `rename_entity` (W-40・41) | × | ◎ `remove_table` (参照を確かめない。G5-1) | ◎ `restore_version` (G5-9) |
+| テーブル | ◎ `add_table` (ID は指定できず仮の ID。W-3) | ◎ `list_tables`・`get_table` | △ `update_table` は全体置き換えだけ (作成日時が落ちる。A4) | — | ◎ `rename_entity` (W-40・41) | × | ◎ `remove_table` (参照を確かめない・消す直前の内容を版に残さない。G5-1) | △ `restore_version` (最後の保存の 1 つ前の版まで。G5-9・G5-14) |
 | 列・制約・インデックス | ◎ `update_table` の全体 (W-7・8) | ◎ `get_table` | △ 全体置き換えだけ | △ 全体置き換え | △ 全体置き換え (列の id を変える道具は無い) | × | △ | テーブルの版で戻す |
 | ビュー | ◎ `save_design` (W-26) | ◎ `list_designs`・`get_design` | △ 全体置き換え | — | ◎ `rename_entity` | × | ○ `delete_design` | ○ `restore_version` |
 | ビュー定義 | ◎ `save_design` (W-27) | ◎ | △ 全体置き換え | — | ○ `rename_entity` | × | ◎ `delete_design` (G5-5) | ○ `restore_version` |
-| シーケンス | ◎ `save_design` (W-28) | ◎ | △ 全体置き換え | — | ◎ `rename_entity` | × | ◎ `delete_design` (W-45) | ◎ `restore_version` (消したあとも戻せた。W-55) |
+| シーケンス | ◎ `save_design` (W-28) | ◎ | △ 全体置き換え | — | ◎ `rename_entity` | × | ◎ `delete_design` (W-45) | △ `restore_version` (最後の保存の 1 つ前の版まで。1 回だけ保存して消すと版は 0 件。W-55・G5-14) |
 | ER 図 | — (テーブルの外部キーから) | ◎ `get_er_diagram`・`generate_er_mermaid` | × (図の配置を直す道具が無い) | × | — | — | — | × |
-| 業務フロー | ◎ `save_business_flow` (W-30) | ◎ `list_business_flows`・`get_business_flow` | △ 全体置き換え | △ | × (`rename_entity` が対応しない) | × | ○ `delete_business_flow` | ◎ `restore_version` (空で上書きされたものを戻せた) |
-| 帳票 | ◎ `save_report` (W-31) | ◎ `list_reports`・`get_report` | △ 全体置き換え | △ | × (`rename_entity` が対応しない) | × | ◎ `delete_report` | ◎ `restore_version` (消したあとも戻せた) |
-| 汎用定義 (22 種) | ◎ `save_design` の genericDefinition (W-29・35。constants で確かめた。ほかの 21 種は同じ道具で、種類ごとには確かめていない) | ◎ `list_designs`・`get_design` | △ 全体置き換え | — | × (名前を変える道具が無い) | × | ◎ `delete_design` | × (`list_versions` が対応しない) |
+| 業務フロー | ◎ `save_business_flow` (W-30) | ◎ `list_business_flows`・`get_business_flow` | △ 全体置き換え | △ | × (`rename_entity` が対応しない) | × | ○ `delete_business_flow` | ◎ `restore_version` (上書きの前の版。空で上書きされたものを戻せた)。消したときは他と同じく最後の内容は残らない |
+| 帳票 | ◎ `save_report` (W-31) | ◎ `list_reports`・`get_report` | △ 全体置き換え | △ | × (`rename_entity` が対応しない) | × | ◎ `delete_report` | △ `restore_version` (最後の保存の 1 つ前の版まで。最後に書いた説明は戻らなかった) |
+| 汎用定義 (22 種) | ◎ `save_design` の genericDefinition (22 種すべてで確かめた。1.5) | ◎ `list_designs` (種類で絞る)・`get_design` (22 種) | △ 全体置き換え (22 種) | — | × (名前を変える道具が無い) | × | ◎ `delete_design` (22 種) | × (`list_versions` が対応しない。22 種) |
 
 ### 1.3 プロジェクトの決まり・確かめ・運用
 
@@ -73,6 +73,35 @@ category: report
 | タブ・画面の保存 | ○ `open_tab` | × `list_tabs` は画面が開いていないと使えない (案内の URL が本体の口のまま。C9) | — | — | — | — | ○ `close_tab` | — |
 | 編集セッション | ⚠ `editSession__create` は通る | ⚠ `editSession__list` は通る | ⚠ `editSession__update` は必ず断られる (B1) | — | — | — | ⚠ `editSession__discard` は通る | — |
 
+### 1.4 連携と運用・設計書・ダッシュボード・AI 設定
+
+メニューの「連携と運用」(タブ 8 つ。`frontend/src/components/operations/OperationsView.tsx:18-27`)・「設計書」・「ダッシュボード」・「AI 設定」。画面は `frontend/src/utils/opsApi.ts` の口を使い、そのうち MCP の道具に当たるものだけを書いた (道具の名前に Git・承認・通知・利用者・体裁に当たるものは無い)。
+
+| 種類 (画面の場所) | 作る | 読む | 直す | 消す | 元に戻す | 気づいたこと |
+|---|---|---|---|---|---|---|
+| レビューと承認 (連携と運用) | ◎ 指摘は `add_review_findings` | ◎ `list_review_comments` | × 解決済みにする・承認の状態を進める道具が無い (画面の `commentResolve`・`approvalTransition` だけ) | × | — | AI は指摘を残せるが、承認の流れには入れない |
+| 変更の記録 (連携と運用) | — | △ `get_changes_since` (ファイルの更新日時だけ。誰が直したか・期間のまとめは無い) | — | — | — | 画面の「変更の記録」(`auditList`)・期間のまとめに当たる道具が無い |
+| Git (連携と運用) | × | × (状態・差分・履歴) | × (コミット・ブランチの切り替え・git init) | — | — | AI はふつう自分の端末の git を使うので、要るかは要判断 |
+| 通知 (連携と運用) | × | × | × | × | — | 通知先の設定は画面だけ |
+| 生成の管理 (連携と運用) | ◎ `record_generation` (生成物の記録) | ◎ `check_generation_drift`・`get_regeneration_diff`・`get_generation_brief`・`get_scaffold_update`・○ `record_scaffold` | — | — | — | 記録 → 設計を直す → 「設計が変わった」と差まで出た。ただし、テーブルにマーカーを 1 つ足しただけでも「再生成が必要」になり、差にマーカーが出る (C12) |
+| 取り込み (連携と運用) | ◎ `import_ddl`・`import_openapi` (予行で確かめた。○ 保存の `apply`) | — | — | — | — | 画面の SQL ファイルのドロップと同じ中身 |
+| 利用者と権限 (連携と運用) | × | × | × | × | — | 画面だけ (`accessLoad`・`accessSave`) |
+| 版と更新 (連携と運用) | — | ◎ `workspace_status` (Harmony の版・commit)・`check_harmony_update` (GitHub と比べる) | — | — | — | なし |
+| 設計書 (紙面) | — | ◎ `get_design_document` (目次・章・text / html) | × 体裁と改訂履歴の設定 (`templateLoad`・`templateSave`・`revisionsSuggest`) は画面だけ | — | — | Word・Excel の書き出しも無い (B9) |
+| ダッシュボード | — | ◎ `get_project_context` (件数・要確認・未解決のマーカー・最近の変更) | — | — | — | 要確認の件数は `check_design` と同じだった (指摘が残るワークスペースで error 1・warning 6・info 3 が一致) |
+| AI 設定 | × | × | × | — | — | AI の接続先の設定で、MCP に出さないのは自然 (要判断ではない) |
+
+### 1.5 汎用定義の種類ごと
+
+22 種すべてで、`save_design` (作る) → `list_designs` (種類で絞って一覧に出る) → `get_design` (読む) → 同じ名前でもう一度 `save_design` (置き換え) → `list_versions` → `delete_design` → `get_design` (消えたこと) を呼んだ。中身は全種に共通の欄 (purpose・responsibilities・targets) だけの最小の形で、種類ごとの欄 (constants の fields など) は入れていない (保存は点検の結果によらず通る。W-29 の constants は種類ごとの欄まで書いて確かめた)。
+
+| 種類 | 作る | 一覧 | 読む | 置き換え | 版の一覧 | 消す |
+|---|---|---|---|---|---|---|
+| application-rule・component-definition・constants・data-contract・db-function・dialog・domain-event・domain-type・exception-type・global・job-definition・log-config・log-event・message-area・message・options・requirement・runtime-policy・seed-data・state-machine・ui-behavior・validation-rule (22 種) | ◎ | ◎ | ◎ | ◎ | × (`generic-definition` は非対応と断る) | ◎ |
+
+- 種類によって道具の動きが違う所は無かった。改名 (名前を変える)・一部だけ直す・版の一覧と戻しは、22 種とも道具が無い (B2・B5・B6)
+- 1.2 の表で 1 行にまとめたのは、この結果のため
+
 ## 2. 守りの 5 つを実際に呼んだ結果
 
 画面では守られるのに、MCP からだと守られない所を確かめた。人の代わりに、MCP の client を 2 つ・3 つ同時に使った (人 1・AI 2)。
@@ -83,7 +112,7 @@ category: report
 | G2 | ほかの人の保存の上書き | (a) 人の編集中に AI が `update_table` → 人が `editSession__save` / (b) AI 2 つが同じテーブルを読み、A が列を足して保存 → B が古い版をもとに説明だけ変えて保存 / (c) (b) をビューの `save_design` で / (d) `update_step` 2 つ | (a) 人の保存は `ok: false, conflict.other.kind: "external"` で止まり、AI の列は残った (#1775 の守りが効く)。**(b)(c) は A の変更が黙って消えた**。(d) は両方残った | **A1 (内容を失う)** |
 | G3 | ID の変更でつながりも変わる | テーブル 2・処理フロー・画面・ページレイアウト・ビュー・シーケンスを `rename_entity` で改名 / 画面項目を `rename_screen_item` / 改名の取り消し | 予行で参照元と数が出て、実行後に古い ID の残りは 0 件 (3 章の W-40〜43)。`undo_rename` も 5 分以内は戻せた。編集中の設計は止める | ◎ |
 | G4 | 同じ ID の重なり | 同じ画面 ID・同じ物理名・既存 ID への改名・工程 id の重なり・画面項目の改名先の重なり → 断った。**既存の id で `save_design`・`save_business_flow` を呼ぶと、作るつもりでも黙って置き換わる** (業務フローは空の中身で上書きされた)。`save_design` の `id` と `design.id` が違っても保存した (ファイルの id は引数の方)。`set_screen_layout` は画面項目の id の重なりを返さずに保存した (部品の id の重なりは error で返した。点検には両方出る)。ページレイアウトは同じ名前で 2 つ作れた | 断るもの・黙って置き換えるものが道具ごとに違う | **A1 の一部**・C1 |
-| G5 | 参照されているものを消す | 外部キー・処理フロー・画面・ビュー・一覧の列定義から参照されているテーブル、処理フロー・画面フローから参照されている画面、画面項目のイベントから参照されている処理フロー、画面が使うページレイアウト、を消す | **どれも確かめずに消した** (返りは「削除しました」だけ)。消したあとの点検には、外部キー・画面項目の型・呼び出す画面の参照切れが出た。テーブル・処理フロー・帳票は `restore_version` で戻せた。**画面は版がディスク (`.harmony-backups/`) に残るのに、MCP からは一覧も戻しもできない** | **A3 (内容を失う)** |
+| G5 | 参照されているものを消す | 外部キー・処理フロー・画面・ビュー・一覧の列定義から参照されているテーブル、処理フロー・画面フローから参照されている画面、画面項目のイベントから参照されている処理フロー、画面が使うページレイアウト、を消す | **どれも確かめずに消した** (返りは「削除しました」だけ)。消したあとの点検には、外部キー・画面項目の型・呼び出す画面の参照切れが出た。テーブル・処理フロー・帳票・シーケンスは `restore_version` で書き戻せたが、**戻ったのはどれも最後の保存の 1 つ前の版**だった (テーブルは消す直前に足した列が無い・処理フローは最後の工程の直しが無い・帳票は最後の説明が無い・シーケンスは改名の前の版で、古いテーブルの ID を指したまま)。消す道具は消す直前の内容を版に残さない (`projectStorage.ts:564-576`・`654-661` はファイルを消すだけ。版は `fileBackup.ts:66` の上書きの前にだけ残る)。G5-14 で確かめ直した: シーケンスを v1 → v2 と保存して消し、戻すと v1。1 回だけ保存して消すと版は 0 件。**画面は、上書きの前の版はディスク (`.harmony-backups/`) に残るが MCP からは一覧も戻しもできず、消す直前の内容はそもそも残らない** | **A3 (内容を失う)** |
 
 ## 3. 通しの試しの記録
 
@@ -100,7 +129,7 @@ category: report
 | そのほかの設計 | `save_design` 5・`save_business_flow` 1・`save_report` 3・`get_report` 2・`add_page_layout` 1 | 107〜1,405 | `save_design` は点検の結果を返さず、汎用定義の必須の欄 3 つの抜けに、点検まで気づけない。帳票の「明細部」は道具の返りで分かる (`save_report` は返す)。帳票の明細を 1 つ足すにも、読み → 全体を送る |
 | 点検 | `check_design` 6 (+ 項目の集計のための呼び出し) | 251〜**18,878** (36 件の指摘のうち、同じ key の重なりが 14 件。同じ文が 8 回並ぶ) | 指摘の hint が種類違い (テーブルの必須の欄に `update_step` を案内)。仮の ID の指摘が「編集画面の『ID 変更』で」と画面の操作を案内し、AI の `rename_entity` を出さない |
 | ID を変える | `find_references` 2・`rename_entity` 5 (予行 1・実行 4)・`rename_screen_item` 1 | 501〜632 | なし。予行の返りで影響が分かる。`rename_screen_item` の返りに、無くなった「画面 HTML」の行が出る |
-| 消す・戻す | `delete_design` 1・`list_versions` 1・`restore_version` 1・`list_designs` 1 | 127〜187 | 消したシーケンスを版から戻せた。消すときに参照元は返らない (「find_references で確かめてください」の一言だけ) |
+| 消す・戻す | `delete_design` 1・`list_versions` 1・`restore_version` 1・`list_designs` 1 | 127〜187 | 消したシーケンスを版から書き戻せたが、戻ったのは改名の前の版で、古いテーブルの ID を指したままだった (消す直前の内容は残らない。G5)。消すときに参照元は返らない (「find_references で確かめてください」の一言だけ) |
 | 書き出し・分析 | `generate_ddl`・`generate_er_mermaid`・`export_spec`・`get_design_document`・`export_openapi`・`get_test_viewpoints`・`analyze_design` 3・`search_design`・`get_changes_since` 各 1 | 234〜4,764 | `analyze_design` の種類に CRUD が無く (点検の情報に出る)、1 回まちがえた |
 
 - 合計: 道具の呼び出し **約 75 回** (記録した 61 回と、読み → 直す → 書くの組の 8 回、点検の集計 6 回)。失敗の返りは 2 回 (重なりの確かめの 1 回は意図どおり)。返りの合計は約 5 万 4 千文字で、うち 35% が `check_design` の 1 回
@@ -140,7 +169,7 @@ AI X が walk を開く → AI Y が walk2 を開く → X が (walk のつも�
 | S1 | 編集セッションの種類 (`editSession__create` などの `resourceType`) に、1 つにした画面の種類を足す / 今の `screen-item` を言い換える | 今の列挙は `screen-item` だけで、画面 (部品の木と項目をまとめたもの) に当たる種類が無い。仕様書は 1 つの編集・1 つの下書きにする |
 | S2 | `set_screen_layout`・`update_screen`・`rename_screen_item`・`apply_rename_mapping` が、原本の版 (更新日時) を必ず進め、`harmony.json` の一覧の要約 (名前・更新日時・デザインあり) も直す | 仕様書 4.6 は「保存の前に原本の版を比べ、セッションを通らない書き込みがあれば上書き確認を出す」とする。4.1 の表の 4 のとおり、今の `set_screen_layout` は一覧の要約を直さない (`handlers/layout.ts:94`) |
 | S3 | 画面の一部だけを直す道具 (項目 1 つ・部品 1 つ・欄 1 つ) | 7.21 は「画面で直せない欄は AI が `set_screen_layout` で直す」とするが、今は全体の置き換えだけで、版の確かめも無い (A1) |
-| S4 | 画面の保存前の版の一覧と戻し (`list_versions`・`restore_version` に画面を足す) | 版は既にディスクに残る。画面だけ MCP から戻せない (A3) |
+| S4 | 画面の保存前の版の一覧と戻し (`list_versions`・`restore_version` に画面を足す)。消す前に今の内容を版に残す | 上書きの前の版はディスクに残るが、MCP から戻せない。消す直前の内容は残らない (A3) |
 | S5 | `get_rename_context` の「周辺 HTML」・`rename_screen_item` の「画面 HTML」の行・`navigate_screen` の「編集の前に呼ぶ」を外す | 旧エディタの名残 (6 章) |
 | S6 | 道具の説明の欄の名前を、デザインと表で同じにした名前 (仕様書 2.5) にそろえる | 1 つにした後は、画面の言葉と説明の言葉がずれると、AI が人に話すときに食い違う |
 | S7 | `set_screen_layout` の返りの検証に、画面項目のスキーマ (型・方向・id の形) と項目の id の重なりを入れる | 今は部品の木だけを見る (3.1 で 30 件の警告を「issues: []」で保存) |
@@ -155,9 +184,9 @@ AI X が walk を開く → AI Y が walk2 を開く → X が (walk のつも�
 |---|---|---|---|---|
 | A1 | 丸ごと置き換えの道具 (`update_table`・`save_design`・`save_report`・`save_business_flow`・`set_screen_layout`・`update_process_flow`・`update_page_layout`・`save_tech_stack` ほか) に版の確かめが無い。2 つの AI (や人と AI) が同じ設計を読み、古い版をもとに書くと、先の変更が黙って消える (G2 b・c)。また `save_design`・`save_business_flow` は、作るつもりの呼び出しでも既存を黙って置き換える (G4) | 中 | 変えない | 読む道具の返りに版 (更新日時か内容の要約の値) を出し、書く道具に任意の `baseVersion` を受け、違えば書かずに「ほかの変更があります」と返す。作るだけの印 (`create: true`) か、置き換えたときは `replaced: true` を返す |
 | A2 | 2 つの AI が別のワークスペースを開くと、作業先が後から開いた方にそろい、先の AI の書き込みが別のワークスペースに入る (4.2) | 中〜大 | 変えない | 4.3 の案 1 (返りに作業先・`expectWorkspace`) と案 2 (接続の URL の作業先) |
-| A3 | `remove_screen` が、参照されている画面でも確かめずに、画面項目・部品の木ごと消す。消した画面は MCP から戻せない (版はディスクにあるのに `list_versions` が画面に対応しない) (G5) | 中 | 変えない | 画面を `list_versions`・`restore_version` に足す。消す道具を予行が既定にし、参照元を返し、参照元があれば `force` が無い限り断る (`delete_layout_component` と同じ形) |
+| A3 | 消す道具 (`remove_screen`・`remove_table`・`delete_process_flow`・`delete_report`・`delete_business_flow`・`delete_design`・`remove_page_layout`) が、参照を確かめずに消し、**消す直前の内容を版に残さない**。`restore_version` で戻るのは最後の保存の 1 つ前の版で、最後に保存した内容は失われる。作って 1 回も上書きしていなければ何も戻らない (G5・G5-14)。画面は上書きの前の版もディスクにあるだけで、MCP からは一覧も戻しもできない (`list_versions` が画面に対応しない) | 中 | 変えない | 消す前に、今の内容を版に残す (`backupBeforeOverwrite` と同じ置き場に、消す直前の版を足す)。画面を `list_versions`・`restore_version` に足す。消す道具を予行が既定にし、参照元を返し、参照元があれば `force` が無い限り断る (`delete_layout_component` と同じ形) |
 | A4 | `update_table` で、渡した定義に作成日時が無いと、元の作成日時が消える (uuid は残る)。点検に「必須の項目 createdAt がありません」が出る (W-7) | 小 | 変えない | 書く前に、既存の `createdAt`・`uuid` を引き継ぐ (`handlers/table.ts` の update_table) |
-| A5 | 参照されているテーブル・処理フロー・帳票・業務フロー・ページレイアウト・ビュー定義も、確かめずに消す (G5。こちらは `restore_version` で戻せた) | 小〜中 | 変えない | A3 と同じ (予行・参照元・`force`) |
+| A5 | 戻した版が古い参照を指したまま戻る。消す直前の内容が無いので、改名の前の版が戻り、もう無い ID (改名前のテーブルの ID) を指す (W-55)。`restore_version` は参照の食い違いを返さない | 小 | 変えない | 消す前の版を残せば (A3) ほぼ起きない。加えて、書き戻したあとに増えた参照切れを返りに出す |
 | A6 | (未確認。コードを読んだ推測) 画面で処理フローを**見ているだけ** (編集を始めていない) のとき、`add_step`・`update_step` などはブラウザのメモリに当たり「保存で確定」と返すが、見ているだけの画面には保存の道が無く、読み直すと消えうる (`handlers/processFlow.ts:565-569`・`ProcessFlowEditor.tsx:287-314`) | 小〜中 | 変えない | ブラウザが編集中のときだけ画面に当て、見ているだけならファイルに書く。まず E2E で確かめる |
 
 ### B 作れない
@@ -189,6 +218,7 @@ AI X が walk を開く → AI Y が walk2 を開く → X が (walk のつも�
 | C9 | `list_tabs` などの「ブラウザで開いてください」の案内の URL が本体の口 (5173) のまま (`backend/src/uiUrl.ts:12`)。作業フォルダの口では違う | 小 | 変えない | 起動の環境変数 (`VITE_PORT`) から作る |
 | C10 | 並行の作業で 1 つのファイルにまとまった一覧 (独自部品の一覧・`harmony.json` の目次の番号) がぶつかり、取り込みのたびに手で直す。工程の id の振り直しも手でしている (使う側の声) | 中 | 要判断 (ファイルの分け方) | 独自部品を 1 件 1 ファイルに分ける案・目次の番号を取り込みで振り直す道具 (`renumber_step_ids` の仲間) |
 | C11 | MCP の外 (CI・コマンド) から点検と机上演習を呼ぶ正式の口が無く、内部の関数を直に呼ぶ例があった (使う側の声) | 小 | 変えない | `npm run check:design` のように、机上演習 (`walk_flow`) もコマンドにする |
+| C12 | 生成の管理で、マーカー (AI への指示・質問) を足しただけでも「設計が変わった: 再生成が必要」になり、再生成の差にマーカーが出る (1.4) | 小 | 変えない | 生成の差を比べるとき、`authoring` (マーカーなど) を外す |
 
 ## 7. 道具の説明・手引きの古い所
 
@@ -212,7 +242,7 @@ AI X が walk を開く → AI Y が walk2 を開く → X が (walk のつも�
 | backend/src/toolsDesign.ts:292 | check_design は「設計書ビュー…と同じ検査」 | #1785 で要確認の一覧は「設計の分析」の 1 か所 | #1785 |
 | docs/spec/mcp-design-access.md:9・20・.claude/commands/designer-work.md:91 | 「保存は画面へ通知する (開いている画面が更新される)」 | 編集中の画面は自動では更新しない。帯を出し、保存の前に上書きの確認を出す (#1775) | G2 a |
 | backend/src/toolsScreenLayout.ts:19-21・toolsTable.ts:60 ほか書く道具 | 「保存します」だけで、人の編集中の扱いが無い | 人の保存は衝突の確認になる (G2 a)。AI には何も返らない (C5) | G1・G2 |
-| backend/src/toolsTable.ts:77-79・toolsProcessFlow.ts:78-80・toolsFlowDiagram.ts:94-96・toolsReport.ts:38 | 削除の説明は「削除します」だけ (`remove_screen` は「関連する遷移エッジとデザインデータも削除」) | 参照を確かめずに消す。画面は MCP から戻せない (A3・A5) | G5 |
+| backend/src/toolsTable.ts:77-79・toolsProcessFlow.ts:78-80・toolsFlowDiagram.ts:94-96・toolsReport.ts:38 | 削除の説明は「削除します」だけ (`remove_screen` は「関連する遷移エッジとデザインデータも削除」) | 参照を確かめずに消し、消す直前の内容を版に残さない。画面は MCP から戻せない (A3) | G5 |
 | shared/src/analysis/issueHints.ts:30・backend/src/mcpKnowledge.ts:26・332・docs/AI-INDEX.md:19・docs/spec/ai-recipes.md:110・llms.txt:11 | 「スキーマは設計者の専権」「schema の変更は設計者の判断」 | AGENTS.md の 1・schema-governance.md (2026-12-10) で、条件つきで AI が決める形になった。ただし MCP で業務の設計をする AI に当てはめるか (業務の設計は既存の欄・拡張で表す) を、文の上で分けて書く必要がある (要判断) | AGENTS.md・schema-governance.md |
 | shared/src/analysis/issueHints.ts:29 | テーブルの必須の欄の抜けにも `update_step` を案内 | テーブルは `update_table` | W-9 (C4) |
 | shared/src/analysis/temporaryId.ts:102 | 仮の ID の直し方は画面の「ID 変更」だけ | AI には `rename_entity` | W-23 (C4) |
@@ -231,5 +261,5 @@ AI X が walk を開く → AI Y が walk2 を開く → X が (walk のつも�
 ## 8. この調べでしなかったこと
 
 - 画面 (ブラウザ) を開いた状態での確かめ (画面で開いている処理フローに対する `edit_steps` の断り・A6)。E2E を流していない
-- 汎用定義の 22 種のうち、constants 以外の種類ごとの保存
-- `import_md` (スキル)・`migrate_schema`・`repair_registry`・`persist_uuids`・`record_generation` などの保守の道具
+- 汎用定義の 22 種の、種類ごとの欄まで書いた保存 (共通の欄だけで確かめた。1.5)
+- `import_md` (スキル)・`migrate_schema`・`repair_registry`・`persist_uuids`・`record_scaffold` などの保守の道具
