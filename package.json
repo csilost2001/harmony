@@ -35,6 +35,7 @@
     "verify:colors": "node scripts/verify/no-raw-colors.mjs",
     "verify:classes": "node scripts/verify/no-undefined-bootstrap-classes.mjs",
     "check": "node scripts/verify/check.mjs",
+    "verify:image-build": "node scripts/verify/image-build.mjs",
     "ui:shots": "node scripts/dev/ui-shots.mjs",
     "ui:audit": "node scripts/dev/theme-audit.mjs",
     "ui:narrow": "node scripts/dev/narrow-audit.mjs",

@@ -16,6 +16,7 @@
 | コードの衛生の検査 | `scripts/verify/hygiene.mjs` | 予算で守る: 理由 (`-- 理由`) のない `eslint-disable` (39 件まで)・backend の `console.*` 直書き (48 件まで。ログは `serverLog` 経由)・1500 行を超える既存ファイル (いまの行数より増やさない)。`.only(` と、`TODO(#番号)` でない TODO / FIXME は 0 件。数を下げたら、予算も下げる (`--print` でいまの数) |
 | frontend lint | `scripts/verify/check.mjs` | ESLint の警告は 0 件 (`--max-warnings 0`。#1611 で 18 件を直した)。増えたら、その場で直す |
 | Dockerfile の検査 | `scripts/verify/dockerfile-check.mjs` | 配布 image を作らずに分かる誤り: 実行の段が root のまま・HEALTHCHECK が無い・土台の Node の版が engines と違う / `latest`・COPY の元が無い / `.dockerignore` で除かれている・URL からの ADD・秘密らしい ENV。実際に image を作って動かす確認は `scripts/smoke-harmony-image.sh` (host で) |
+| 配布 image の組み立ての検査 | `scripts/verify/image-build.mjs --static` | 組み立ての段で COPY していないファイルを読む import (リポジトリの中では動くのに、image が組み立てられなくなる)。通しの確かめは `npm run verify:image-build` (Docker なしで、COPY の対象だけを並べて組み立て、起動して `/health`・画面・MCP が返るかまで見る。1〜3 分)。回帰の全部の照合と一緒に流す |
 | shared 単体テスト | `cd shared && npx vitest run` (`npm run test:shared`) | frontend / backend 共通の純粋な関数 (設計の検査・図・DDL ほか) の試験。src を直接読む (ビルドした dist ではない)。#1611 で用意した。shared の関数の試験は、ここに置く |
 | html-qa の試験 | `node --test scripts/dev/html-qa-markers.test.mjs` | 回答を設計のマーカーにする変換 (Harmony 専用)。html-qa の本体 (ハブ・クライアント) の試験は csilost2001/html-qa の `npm test` (#1608) |
 | 検査スクリプトの試験 | `scripts/verify/test.mjs` | `check-design.mjs` ほか、検査スクリプト自身の試験 (4 秒)。以前は `npm run check` に入っておらず、仕様の変更に追従していない試験が見つからなかった |
