@@ -57,7 +57,7 @@ export const PATCH_OPS_MAX = 100;
 /** 書く直前に、ほかの書き込みが入ったときの、読み直しの回数 */
 const RETRIES = 5;
 
-interface Target {
+export interface Target {
   kind: PartKind;
   /** 返りに出す id (技術スタックは無し) */
   id?: string;
@@ -70,7 +70,7 @@ interface Target {
   readArgs: Record<string, unknown>;
 }
 
-interface KindSpec {
+export interface KindSpec {
   label: string;
   /** その設計自身の ID の場所 (変える操作を断る)。技術スタックは無し */
   entityIdPath: Token[] | null;
@@ -87,7 +87,7 @@ interface KindSpec {
 const flowStepIds = (d: unknown): Record<string, string[]> => ({ "工程 (アクションをまたぐ)": isRecord(d) ? allStepIdsOf(d as never) : [] });
 const genericValidate = (dk: string) => async (d: unknown) => (await validateGenericDefinitionSchema(dk, d)) ?? [];
 
-function specOf(kind: PartKind, definitionKind?: string): KindSpec {
+export function specOf(kind: PartKind, definitionKind?: string): KindSpec {
   switch (kind) {
     case "screen": return {
       label: "画面", entityIdPath: ["id"], renameEntityType: "screen", validate: (d) => validateEntitySchema("screen", d), extraIds: layoutNodeIdGroups,
@@ -109,7 +109,7 @@ function specOf(kind: PartKind, definitionKind?: string): KindSpec {
 }
 
 /** 引数から、対象の設計のファイルを決める */
-async function targetOf(root: string, a: Record<string, unknown>): Promise<Target> {
+export async function targetOf(root: string, a: Record<string, unknown>): Promise<Target> {
   const kind = a.kind as PartKind;
   if (!(PART_KINDS as readonly string[]).includes(kind)) throw bad(`kind は ${PART_KINDS.join(" / ")} のどれかです`);
   if (kind === "techStack") return { kind, file: harmonyFile(root), pick: techStackPick, label: "技術スタック (harmony.json の techStack)", readArgs: { kind } };
@@ -134,7 +134,7 @@ async function targetOf(root: string, a: Record<string, unknown>): Promise<Targe
   return { kind, id, file, label: `${specOf(kind).label} ${id}`, readArgs: { kind, id } };
 }
 
-async function readTarget(t: Target): Promise<{ version: string; doc: unknown }> {
+export async function readTarget(t: Target): Promise<{ version: string; doc: unknown }> {
   let got: Awaited<ReturnType<typeof readVersioned>>;
   try { got = await readVersioned(t.file, t.pick); }
   catch (e) { throw bad(`${t.label} のファイルを JSON として読めません (${(e as Error).message})。designer__check_design で確かめてください`); }

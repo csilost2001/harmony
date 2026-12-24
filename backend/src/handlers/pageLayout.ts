@@ -37,6 +37,37 @@ function touchProjectMeta(project: Record<string, unknown>, at: string): void {
   if (meta && typeof meta === "object" && !Array.isArray(meta)) (meta as Record<string, unknown>).updatedAt = at;
 }
 
+/** harmony.json の entities.pageLayouts[] の 1 件を、ページレイアウトの中身に合わせる (無ければ足す) */
+async function syncPageLayoutEntry(root: string, plId: string, def: Record<string, unknown>): Promise<void> {
+  await withProjectLock(root, async () => {
+    const project = (await readProject(root) ?? {}) as Record<string, unknown>;
+    const entities = ((project.entities ?? {}) as Record<string, unknown>);
+    const pageLayouts = ((entities.pageLayouts ?? []) as Array<Record<string, unknown>>);
+    const idx = pageLayouts.findIndex((p) => p.id === plId);
+    const regions = (def.regions ?? []) as unknown[];
+    const assignments = (def.assignments ?? {}) as Record<string, unknown>;
+    const updatedAt = typeof def.updatedAt === "string" ? def.updatedAt : new Date().toISOString();
+    // RFC #1021 pl-6 (Codex D-4): EntryBase の `no` を既存値から維持、hasDesign は region に gadget を割り当てているか
+    const existingNo = idx >= 0 ? pageLayouts[idx].no : pageLayouts.length + 1;
+    const meta = {
+      id: plId,
+      no: existingNo,
+      name: def.name,
+      maturity: def.maturity ?? "draft",
+      updatedAt,
+      regionCount: regions.length,
+      assignmentCount: Object.keys(assignments).length,
+      hasProcessFlow: Boolean(def.processFlowId),
+      hasDesign: Object.keys(assignments).length > 0,
+    };
+    if (idx >= 0) pageLayouts[idx] = meta; else pageLayouts.push(meta);
+    entities.pageLayouts = pageLayouts;
+    project.entities = entities;
+    touchProjectMeta(project, updatedAt);
+    await writeProject(project, root);
+  });
+}
+
 export const handlePageLayoutTool: ToolHandler = async (name, args, root) => {
   const a = args ?? {};
 
@@ -135,32 +166,7 @@ export const handlePageLayoutTool: ToolHandler = async (name, args, root) => {
       });
       if (isRefusal(out)) return out;
       // harmony.json メタ更新
-      await withProjectLock(root, async () => {
-        const project = (await readProject(root) ?? {}) as Record<string, unknown>;
-        const entities = ((project.entities ?? {}) as Record<string, unknown>);
-        const pageLayouts = ((entities.pageLayouts ?? []) as Array<Record<string, unknown>>);
-        const idx = pageLayouts.findIndex((p) => p.id === a.pageLayoutId);
-        const regions = (def.regions ?? []) as unknown[];
-        const assignments = (def.assignments ?? {}) as Record<string, unknown>;
-        // RFC #1021 pl-6 (Codex D-4): EntryBase の `no` を既存値から維持、hasDesign は region に gadget を割り当てているか
-        const existingNo = idx >= 0 ? pageLayouts[idx].no : pageLayouts.length + 1;
-        const meta = {
-          id: a.pageLayoutId,
-          no: existingNo,
-          name: def.name,
-          maturity: def.maturity ?? "draft",
-          updatedAt: def.updatedAt as string,
-          regionCount: regions.length,
-          assignmentCount: Object.keys(assignments).length,
-          hasProcessFlow: Boolean(def.processFlowId),
-          hasDesign: Object.keys((def.assignments ?? {}) as Record<string, unknown>).length > 0,
-        };
-        if (idx >= 0) pageLayouts[idx] = meta; else pageLayouts.push(meta);
-        entities.pageLayouts = pageLayouts;
-        project.entities = entities;
-        touchProjectMeta(project, def.updatedAt as string);
-        await writeProject(project, root);
-      });
+      await syncPageLayoutEntry(root, plId, def);
       return textDone(`PageLayout ${a.pageLayoutId} を更新しました。`, out.fields, out.result);
     }
 
@@ -218,6 +224,8 @@ export const handlePageLayoutTool: ToolHandler = async (name, args, root) => {
         return writeIssues(prev, data, (d) => validateDocSchema("pageLayout", d));
       });
       if (isRefusal(out)) return out;
+      // 一覧の登録も合わせる (新しく作ったときに、一覧に載らないことがあった。#1804 で気づいた)
+      await syncPageLayoutEntry(root, plId, data as Record<string, unknown>);
       return textDone(`PageLayout ${plId} を${out.replaced ? "置き換えました" : "保存しました"}。`, out.fields, out.result);
     }
 

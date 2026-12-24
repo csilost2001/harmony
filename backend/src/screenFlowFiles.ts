@@ -177,6 +177,10 @@ export interface AddScreenFileInput {
   path?: string;
   position?: { x: number; y: number };
   purpose: "page" | "gadget";
+  /** 写す (designer__copy_design) ときの、画面の実体の中身 (id・uuid・名前・日時は、ここで決めたものに替える)。省略は、見出しだけの業務部品レイアウト */
+  entity?: Rec;
+  /** 写すときの、一覧の登録の残りの欄 (説明・ページレイアウトの指定・成熟度など。id・番号・名前・日時はここで決める) */
+  entryExtra?: Rec;
 }
 
 /** ブラウザ無しで画面を足す。画面の実体・フロー図の位置・一覧の索引を書く */
@@ -203,17 +207,21 @@ export async function addScreenToFiles(root: string, input: AddScreenFileInput):
     const positions = positionsDoc.positions as Rec;
     const position = input.position ?? findFreePosition(occupiedRects(entities, positions));
 
-    screens.push({ id, no: screens.length + 1, name: input.name, kind, purpose: input.purpose, path: screenPath, hasDesign: false, updatedAt: now });
+    const extra = isRecord(input.entryExtra) ? Object.fromEntries(Object.entries(input.entryExtra).filter(([k]) => !["id", "no", "name", "kind", "purpose", "path", "hasDesign", "updatedAt", "createdAt"].includes(k))) : {};
+    const hasLayout = isRecord(input.entity) && isRecord(input.entity.layout);
+    screens.push({ ...extra, id, no: screens.length + 1, name: input.name, kind, purpose: input.purpose, path: screenPath, hasDesign: input.entity ? hasLayout || extra.hasDesign === true : false, updatedAt: now });
     entities.screens = renumber(screens);
     // 先に検査する (何も書かずに断るため)
     if (isRecord(next.meta)) next.meta.updatedAt = now;
     await assertHarmonyStillValid(project, next, SCREEN_WHERE, SCREEN_HINT);
 
     // 画面の実体: 画面名の見出しだけを置いた業務部品レイアウト (ブラウザの buildDefaultScreen と同じ)
-    await writeScreenEntity(id, {
-      id, uuid: randomUUID(), name: input.name, createdAt: now, updatedAt: now, kind, path: screenPath, items: [],
-      layout: { version: 1, nodes: [{ id: "pageTitle", type: "heading", props: { text: input.name, level: 1 } }] },
-    }, root);
+    await writeScreenEntity(id, input.entity
+      ? { ...input.entity, id, uuid: typeof input.entity.uuid === "string" ? input.entity.uuid : randomUUID(), name: input.name, createdAt: now, updatedAt: now, kind, path: screenPath }
+      : {
+        id, uuid: randomUUID(), name: input.name, createdAt: now, updatedAt: now, kind, path: screenPath, items: [],
+        layout: { version: 1, nodes: [{ id: "pageTitle", type: "heading", props: { text: input.name, level: 1 } }] },
+      }, root);
     try {
       positions[id] = { x: position.x, y: position.y, width: NODE_W, height: NODE_H };
       await writeScreenFlowPositions({ ...positionsDoc, positions, updatedAt: now }, root);
