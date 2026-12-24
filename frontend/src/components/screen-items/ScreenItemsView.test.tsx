@@ -1227,6 +1227,20 @@ describe("表で見る (#1768 仕様 2.4: 行を選ぶと右の詳細)", () => {
     expect(typeOf(3).disabled).toBe(true);
   });
 
+  it("道具の帯は今のまま (項目追加・表から貼り付け・テーブルから作る・メッセージの下書き・コピー・貼り付け・貼り付けの履歴・スニペット・一括変更・区画で絞り込む・配置の順に並べ替え。7 章 B)", async () => {
+    const { loadScreenItems } = await import("../../store/screenItemsStore");
+    const two = structuredClone(FIXTURE) as unknown as { layout: { nodes: unknown[] } };
+    two.layout.nodes.push({ id: "sec2", type: "section", props: { title: "明細" }, children: [{ id: "qty", type: "field", itemRef: "qty" }] });
+    vi.mocked(loadScreenItems).mockResolvedValue(two as never);
+    const { container } = renderWithRouter();
+    await waitFor(() => expect(rowEl(container, 3)).not.toBeNull(), { timeout: 3000 });
+    const bar = container.querySelector(".screen-items-toolbar")!;
+    expect(bar.textContent).toContain("項目追加");
+    for (const id of ["paste-items-open", "items-from-table-open", "items-draft-messages", "items-copy", "items-paste", "snippet-open", "items-bulk-edit", "item-section-filter", "item-reorder-by-layout"]) {
+      expect(container.querySelector(`[data-testid="${id}"]`), id).not.toBeNull();
+    }
+  });
+
   it("行を開く欄 (詳細・エラーメッセージ・イベント) は無く、行の操作は「自動の ID に戻す」と「削除」の 2 つ", async () => {
     const { container } = await open();
     const ops = rowEl(container, 0).querySelector(".screen-items-actions-cell")!;

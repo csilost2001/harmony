@@ -58,7 +58,7 @@ category: ui
 
 画面フローの編集 (ワークスペース名の変更・読み込み中・取り込みの失敗)・ER 図の既定の名前・規約カタログ (「ワークスペース全体の既定値にする」)・汎用定義 (外部システムの目録)・契機「その他」の説明も「ワークスペース」にそろえた (#1766)。
 
-**そのままの名前**: メニューで決めた名前 (「プロジェクトの決まり」など。`frontend/src/components/menuItems.ts`) は変えない。画面デザイナの「プロジェクト独自部品」は、画面の設計を 1 つにする弾 ([#1768](https://github.com/csilost2001/harmony/issues/1768)) で決める (下の 3)。
+**そのままの名前**: メニューで決めた名前 (「プロジェクトの決まり」など。`frontend/src/components/menuItems.ts`) は変えない。画面デザイナの「プロジェクト独自部品」は、画面の設計を 1 つにする弾 ([#1768](https://github.com/csilost2001/harmony/issues/1768)) で「独自部品」にした (説明の文は「このワークスペース専用の部品」。下の 3)。
 
 ### 1.5 編集画面の欄 (#1766)
 
@@ -91,12 +91,15 @@ category: ui
 
 ## 3. まだ直していない所 (画面の設計)
 
-編集画面のうち、**画面の設計 (項目定義・画面デザイナ) だけ** は、画面の設計を 1 つにする弾 ([#1768](https://github.com/csilost2001/harmony/issues/1768)) で欄を作り直すときに直す (#1766 の終わりの条件 1 の「残したもの」)。検査の `EDITORS_NOT_YET` に、道と理由を書いてある。直したら、そのフォルダを検査の対象 (`SCOPE`) へ移し、`EDITORS_NOT_YET` から消す。フォルダの一部だけを直したときは、直した道を `SCOPE` に入れ、`EDITORS_NOT_YET` の `except` に同じ道を書く (残りはまだ検査の外)。
+**今は 0 件** (2026-12-24、[#1768](https://github.com/csilost2001/harmony/issues/1768) の 4 段目)。画面の設計 (項目定義・画面デザイナ) は、1 つの画面にまとめて欄を作り直したときに直し、フォルダの全部 (`frontend/src/components/screen-items/`・`screen-layout/`・`screen-editor/`) を検査の対象 (`SCOPE`) に入れた。検査の外の一覧 (`EDITORS_NOT_YET`) は空にした。あとで検査の外に置く編集画面ができたら、道と理由をここと `EDITORS_NOT_YET` に書き、直したら `SCOPE` へ移す。
 
-| 画面 | 残っている言葉 |
+4 段目で直した言葉:
+
+| 画面 | 今までの見出し → 画面の名前 |
 |---|---|
-| 項目定義の表と詳細の行 (`frontend/src/components/screen-items/`。イベントの行の「終わったあとにすること」の部品 `EventEffectsEditor.tsx` は右の詳細と同じ部品なので、PR 3 で検査の対象に入れた) | 結びの種類 `Form / DTO / Route Param / Session`・詳細の見出し `readonly`・`placeholder`・`helperText`・`visibleWhen`・`enabledWhen`・`min`・`step`・イベントの `handlerFlowId`・`handlerActionId`・`argumentMapping`・効果の名前の括弧 (`setReadonly` など)・貼り付けの入力例 `customerName` |
-| 画面デザイナ (`frontend/src/components/screen-layout/`。右の詳細 `inspector/`・`LayoutInspector.tsx` は PR 3 で作り直して検査の対象に入れた。`EDITORS_NOT_YET` の `except`) | プロジェクト独自部品 (一覧・管理)・`lowerCamelCase` の文 |
+| 表で見る (前の項目定義の表) | ラベル → 項目名・方向 → 入出力・最小長 / 最大長 → 最小桁 / 最大桁・入力の形式 (正規表現) → 入力書式・説明 → 説明 (設計書用) ([screen-unified-editor.md](screen-unified-editor.md) 2.5)。型の値 `string` など → 文字 / 整数 / 数値 / 日付 / 日時 / 真偽 / JSON (構造の型は「配列」など)。行を開く欄 (詳細の `readonly`・`placeholder`・`helperText`・`visibleWhen`・`enabledWhen`・`min`・`step`、結びの種類 `Form / DTO / Route Param / Session`、イベントの `handlerFlowId`・`handlerActionId`・`argumentMapping`) は欄ごとやめ、右の詳細の日本語の欄で直す |
+| 一括変更の窓 (画面項目) | 入出力 `in (画面→外部)` / `out (外部→画面)` / `both (双方向)` → 入力 / 表示 / 入力と表示・無効 → 使えない・最小長 / 最大長 → 最小桁 / 最大桁・パターン → 入力書式・型の値 → 日本語の名前 |
+| 画面デザイナ | プロジェクト独自部品 → 独自部品 (説明は「このワークスペース専用の部品」)・「英小文字で始まる英数字 (lowerCamelCase)」→「英小文字で始まる英数字 (例: saveButton)」 |
 
 ほかの編集画面は、#1766 で検査の対象に入れた (上の 2)。
 

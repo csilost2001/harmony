@@ -9,7 +9,7 @@
  * 2. 業務部品デザイナで部品を置くときに作る / 未配置の項目を置く (docs/spec/screen-layout.md)
  */
 import { matchesBinding } from "../../utils/shortcutBindings";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import { useGridKeyboard } from "../../hooks/useGridKeyboard";
@@ -217,30 +217,21 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
   } = host;
 
   const isReadonly = mode.kind !== "editing";
-  // 要確認の「直す」: 項目の行を選び、右の詳細の欄のあるタブを開く (表示だけ。#1767・仕様 2.7.3)
-  useJumpSelect("item", screenId ? `/screen/items/${screenId}` : undefined, (l) => {
-    const at = selectScreenItemForJump(l, file?.items);
-    if (!at) return false;
-    setSelectedIndices(new Set([at.index]));
-    const t = fieldKeyTarget(at.field);
-    if (t) { setDetailTab(t.tab); if (t.eventIndex !== undefined) setOpenEvent(t.eventIndex); }
-    return true;
-  });
   const fileRef = useRef<ScreenItemsDocument | null>(null);
   useEffect(() => { fileRef.current = file ?? null; }, [file]);
 
-  // 行のキー (項目に結ぶ)。前の描画の並びと突き合わせて引き継ぐ
-  const rowKeySeq = useRef(0);
-  const rowKeyMemo = useRef<{ ids: string[]; keys: string[] }>({ ids: [], keys: [] });
-  const rowKeys = useMemo(() => {
-    const ids = (file?.items ?? []).map((it) => String(it.id ?? ""));
-    const prev = rowKeyMemo.current;
-    const keys = reconcileRowKeys(prev.ids, prev.keys, ids, () => `row${++rowKeySeq.current}`);
-    rowKeyMemo.current = { ids, keys };
-    return keys;
-  }, [file?.items]);
-  const rowKeysRef = useRef(rowKeys);
-  rowKeysRef.current = rowKeys;
+  // 行のキー (項目に結ぶ)。前の描画の並びと突き合わせて引き継ぐ (React の「前の描画の情報を持つ」形。並びが変わった描画の中で 1 回だけ直す)
+  const fileIds = useMemo(() => (file?.items ?? []).map((it) => String(it.id ?? "")), [file?.items]);
+  const [keyState, setKeyState] = useState<{ ids: readonly string[]; keys: readonly string[]; seq: number }>({ ids: [], keys: [], seq: 0 });
+  let rowKeys = keyState.keys;
+  if (keyState.ids !== fileIds) {
+    let seq = keyState.seq;
+    rowKeys = reconcileRowKeys(keyState.ids, keyState.keys, fileIds, () => `row${++seq}`);
+    setKeyState({ ids: fileIds, keys: rowKeys, seq });
+  }
+  // 出来事の処理 (打つ・選ぶ) が読む、描いた並びのキー
+  const rowKeysRef = useRef<readonly string[]>([]);
+  useLayoutEffect(() => { rowKeysRef.current = rowKeys; }, [rowKeys]);
   // 番号で渡された選びを、今の並びのキーに直す (描画の中で 1 回。React の「前の描画の情報を持つ」形)
   if ("idx" in selection && file) setSelection({ keys: new Set([...selection.idx].map((i) => rowKeys[i]).filter((k): k is string => !!k)) });
   const selectedIndices = useMemo(() => {
@@ -250,11 +241,19 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     return out;
   }, [selection, rowKeys]);
   const setSelectedIndices = useCallback((next: Set<number> | ((prev: Set<number>) => Set<number>)) => {
-    setSelection((cur) => {
-      const prevIdx = "idx" in cur ? new Set(cur.idx) : new Set(rowKeysRef.current.flatMap((k, i) => (cur.keys.has(k) ? [i] : [])));
-      return { idx: typeof next === "function" ? next(prevIdx) : next };
-    });
+    if (typeof next !== "function") { setSelection({ idx: next }); return; }
+    const keysNow = rowKeysRef.current;
+    setSelection((cur) => ({ idx: next("idx" in cur ? new Set(cur.idx) : new Set(keysNow.flatMap((k, i) => (cur.keys.has(k) ? [i] : [])))) }));
   }, []);
+  // 要確認の「直す」: 項目の行を選び、右の詳細の欄のあるタブを開く (表示だけ。#1767・仕様 2.7.3)
+  useJumpSelect("item", screenId ? `/screen/items/${screenId}` : undefined, (l) => {
+    const at = selectScreenItemForJump(l, file?.items);
+    if (!at) return false;
+    setSelectedIndices(new Set([at.index]));
+    const t = fieldKeyTarget(at.field);
+    if (t) { setDetailTab(t.tab); if (t.eventIndex !== undefined) setOpenEvent(t.eventIndex); }
+    return true;
+  });
   // 独自部品の定義 (項目の ID を変えたとき、独自部品の差し込み口の値も付け替えるため #1775)
   const { components: layoutDefs } = useLayoutComponents();
   const layoutDefsRef = useRef(layoutDefs);
@@ -353,7 +352,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
       updateWithDraft((f) => { f.items.splice(idx, 1); if (removeNodes && itemId) removeNodesOf(f, itemId); });
       setSelectedIndices(new Set());
     }, () => focusItemRow(Math.max(0, idx - 1)));
-  }, [updateWithDraft, focusItemRow, confirmItemDelete, removeNodesOf]);
+  }, [updateWithDraft, focusItemRow, confirmItemDelete, removeNodesOf, setSelectedIndices]);
 
   // 行を動かす (つまみのドラッグ / Alt+↑↓)
   const handleMoveItem = useCallback((from: number, to: number) => {
@@ -401,7 +400,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     setSelectedIndices(new Set(plan.items.map((_, k) => start + k)));
     const note = plan.renamed.length > 0 ? `。ID を変えた項目 ${plan.renamed.length} 件 (${plan.renamed.map((r) => `${r.from} → ${r.to}`).join(", ")})` : "";
     showToast(`${plan.items.length} 件の項目を貼り付けました${note}`, "info");
-  }, [clipboard, isReadonly, updateWithDraft]);
+  }, [clipboard, isReadonly, updateWithDraft, setSelectedIndices]);
 
   // 表の中で Ctrl+C / Ctrl+V (入力欄・選択肢の中は、ふつうのコピー・貼り付けのまま)
   const onTableKeyDown = useCallback((e: React.KeyboardEvent<HTMLTableElement>) => {
@@ -464,7 +463,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     updateWithDraft((doc) => { doc.items = reorderItems(doc.items, layoutOrder(doc.layout?.nodes, doc.items)); });
     setSelectedIndices(new Set());
     showToast("画面の配置の順に並べ替えました (Ctrl+Z で戻せます)", "info");
-  }, [updateWithDraft]);
+  }, [updateWithDraft, setSelectedIndices]);
 
   // ラベルを入れたら、まだ決めていない項目 ID・型・最大長を埋める (決めた値は変えない。Ctrl+Z で戻せる)
   const termIndex = useMemo(() => buildTermIndex(tables.map((t) => t.columns)), [tables]);
@@ -503,7 +502,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     updateWithDraft((doc) => { doc.items.push(...items); });
     setSelectedIndices(new Set(items.map((_, k) => start + k)));
     showToast(`テーブル「${tableName}」から ${items.length} 項目を追加しました`, "info");
-  }, [updateWithDraft]);
+  }, [updateWithDraft, setSelectedIndices]);
 
   // コマンドパレット (Ctrl+K の「>」) に、この画面の操作を載せる
   // いまフォーカスのある行の項目の、マーカーの位置 (無ければ全体)
@@ -549,7 +548,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
       }
       return next;
     });
-  }, [updateWithDraft, removeNodesOf]);
+  }, [updateWithDraft, removeNodesOf, setSelectedIndices]);
   const handleRemoveItem = useCallback((idx: number) => confirmItemDelete(idx, (removeNodes) => removeItemNow(idx, removeNodes)), [confirmItemDelete, removeItemNow]);
 
   /** 複数インデックスのリセット用新 ID を計算 (バッチ内で重複しないよう pool を積み上げ) */
@@ -669,7 +668,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
       else next.add(idx);
       return next;
     });
-  }, []);
+  }, [setSelectedIndices]);
 
   /** 項目の ID を、同じ画面の中の参照と一緒に変える (ふつうの編集。元に戻すで全部戻る #1775 の 5) */
   const renameLocally = useCallback((oldId: string, newId: string) => {
@@ -758,7 +757,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
       // 戻すのは ID だけ (同じ行のほかの打った内容は残す)。打った ID を知らせに書く (打ち直せるように)
       showToast(`項目 ID の参照を確かめられなかったので、打った ID「${newId}」は使わず、「${originalId}」に戻しました (ほかの設計の参照を古い ID のまま残さないため)。つながってから、もう一度「${newId}」と打ってください`, "error");
     }
-  }, [screenId, file, updateSilentWithDraft, commit, isDirty, baseline, renameLocally]);
+  }, [screenId, file, updateSilentWithDraft, commit, isDirty, baseline, renameLocally, setIdNotice]);
   /** 欄から出たときの改名。保存 (Ctrl+S・保存のボタン) は、これが済むのを待ってから中身を送る (打って Enter を押さずに保存したとき) */
   const handleIdBlur = useCallback((idx: number, e: React.FocusEvent<HTMLInputElement>) => trackCommit(handleIdBlurInner(idx, e)), [trackCommit, handleIdBlurInner]);
   // 改名の確認 (処理フローの参照あり) に答えるまでは、保存しない (部品が無い項目を指す中身を書かない。X-10)
@@ -845,7 +844,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     } else {
       setSelectedIndices(new Set(Array.from({ length: itemCount }, (_, i) => i)));
     }
-  }, [allSelected, itemCount]);
+  }, [allSelected, itemCount, setSelectedIndices]);
 
   // デザインで選んでいた部品の項目の行を、開いたときに選ぶ (仕様 2.1)。そのあとは、選んだ行の項目を 1 つの編集に知らせる
   // (デザインへ移ったときに、その項目を置いた部品を選ぶため)。行の番号でなく項目の ID で結ぶ (行を動かしても取り違えない)
@@ -859,7 +858,7 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
     if (at < 0) return;
     setSelectedIndices(new Set([at]));
     setTimeout(() => document.querySelector(`.screen-items-table tbody tr[data-grid-row="${at}"]`)?.scrollIntoView?.({ block: "nearest" }), 0);
-  }, [fileItems]);
+  }, [fileItems, setSelectedIndices]);
   const selectedOneId = selectedIndices.size === 1 ? String(fileItems?.[[...selectedIndices][0]]?.id ?? "") || null : null;
   useEffect(() => {
     if (restoreItemRef.current !== undefined) return;
@@ -916,6 +915,8 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
   useEffect(() => {
     if (!itemsActionRequest || !file || isReadonly || lastActionRequest.current === itemsActionRequest.seq) return;
     lastActionRequest.current = itemsActionRequest.seq;
+    // 頼み (デザインの Ctrl+K) が来たときに 1 回だけ窓を開く (外からの出来事に合わせる用途)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 表で見るに移ってから、頼まれた窓を開く
     if (itemsActionRequest.action === "fromTable") setShowItemsFromTable(true);
     else if (itemsActionRequest.action === "paste") setShowPasteItems(true);
     else handleDraftMessages(file.items.map((_, k) => k));
