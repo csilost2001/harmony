@@ -62,6 +62,9 @@ const RESOURCE_TAB_TYPES: ReadonlySet<TabType> = new Set([
   "design", "table", "process-flow", "sequence", "view", "view-definition", "screen-items", "page-layout", "business-flow", "report",
 ]);
 
+/** 画面の設計のタブの表示 (デザイン / 表で見る。#1768 仕様 2.1) */
+export type ScreenEditorView = "design" | "items";
+
 export interface TabItem {
   id: string;
   type: TabType;
@@ -69,6 +72,38 @@ export interface TabItem {
   label: string;
   isDirty: boolean;
   isPinned: boolean;
+  /** 画面の設計のタブ (`design`) だけ: 開いている表示。無ければデザイン */
+  view?: ScreenEditorView;
+}
+
+// ── 画面の設計は、画面ごとに 1 つのタブ (#1768 仕様 2.7.1) ─────────────────────────
+// 前の版の「項目定義」のタブ (`screen-items`) は、同じ画面の 1 つのタブ (`design`) の「表で見る」に移す。両方を覚えていたら 1 つにまとめる。
+// `screen-items` の種類は、覚えているタブ・閉じたタブ・お気に入り・設計のあゆみなどを読むためにだけ残す (新しくは作らない)
+
+/** 項目定義の見出しの名前の後ろ (前の版のタブの名前) */
+const LEGACY_ITEMS_LABEL_SUFFIX = " (項目定義)";
+
+/** 前の版の項目定義のタブを、同じ画面の 1 つのタブ (表で見る) にする。ほかのタブはそのまま */
+export function migrateScreenItemsTab<T extends { id: string; type: TabType; resourceId: string; label: string; view?: ScreenEditorView }>(t: T): T {
+  if (t.type !== "screen-items") return t;
+  const label = t.label.endsWith(LEGACY_ITEMS_LABEL_SUFFIX) ? t.label.slice(0, -LEGACY_ITEMS_LABEL_SUFFIX.length) : t.label;
+  return { ...t, id: makeTabId("design", t.resourceId), type: "design", label, view: "items" };
+}
+
+/** タブの ID を、移したあとの ID にする (`screen-items:<ID>` → `design:<ID>`) */
+export function migrateScreenItemsTabId(id: string): string {
+  return id.startsWith("screen-items:") ? `design:${id.slice("screen-items:".length)}` : id;
+}
+
+/** 同じ ID のタブを 1 つにまとめる (先に出た方を残す。変更ありの印・固定はどちらかにあれば残す) */
+function _dedupeTabs<T extends { id: string; isPinned?: boolean }>(tabs: T[]): T[] {
+  const out: T[] = [];
+  for (const t of tabs) {
+    const at = out.findIndex((x) => x.id === t.id);
+    if (at < 0) { out.push(t); continue; }
+    if (t.isPinned && !out[at].isPinned) out[at] = { ...out[at], isPinned: true };
+  }
+  return out;
 }
 
 type Listener = () => void;
@@ -92,7 +127,7 @@ function _loadClosed(): ClosedTab[] {
   try {
     const v = JSON.parse(localStorage.getItem(CLOSED_KEY) ?? "[]");
     if (!Array.isArray(v)) return [];
-    return v.filter((t) => _isValidTab({ ...t, isDirty: false })).slice(0, CLOSED_MAX).map((t) => ({ ...t, isPinned: Boolean(t.isPinned) }));
+    return _dedupeTabs(v.filter((t) => _isValidTab({ ...t, isDirty: false })).map((t) => migrateScreenItemsTab({ ...t, isPinned: Boolean(t.isPinned) } as ClosedTab))).slice(0, CLOSED_MAX);
   } catch { return []; }
 }
 
@@ -155,7 +190,7 @@ function _loadTabs(): TabItem[] {
     const dropped: unknown[] = [];
     for (const t of parsed) {
       if (_isValidTab(t)) {
-        valid.push({ ...t, isDirty: false, isPinned: Boolean(t.isPinned) });
+        valid.push(migrateScreenItemsTab({ ...t, isDirty: false, isPinned: Boolean(t.isPinned) }));
       } else {
         dropped.push(t);
       }
@@ -167,7 +202,7 @@ function _loadTabs(): TabItem[] {
         context: { dropped },
       });
     }
-    return valid;
+    return _dedupeTabs(valid);
   } catch (e) {
     recordError({
       source: "manual",
@@ -180,8 +215,9 @@ function _loadTabs(): TabItem[] {
 
 function _loadActiveId(): string {
   if (isPaneMode()) return "";
-  const v = localStorage.getItem(ACTIVE_KEY) ?? "";
-  if (typeof v !== "string") return "";
+  const raw = localStorage.getItem(ACTIVE_KEY) ?? "";
+  if (typeof raw !== "string") return "";
+  const v = migrateScreenItemsTabId(raw);
   // RFC #1284 (#1296 I-4 follow-up S-3): _loadTabs() で破棄された tab (UUID resourceId 等)
   // を指していたら stale なので空文字に reset する。_loadActiveId は _loadTabs の後に呼ぶ前提
   // (module-level 初期化順序: _tabs → _activeTabId)。
@@ -250,11 +286,13 @@ export function subscribe(listener: Listener): () => void {
   return () => _listeners.delete(listener);
 }
 
-export function openTab(item: Omit<TabItem, "isDirty" | "isPinned">): void {
+export function openTab(input: Omit<TabItem, "isDirty" | "isPinned">): void {
+  // 前の版の項目定義のタブは、同じ画面の 1 つのタブの「表で見る」で開く (#1768)
+  const item = migrateScreenItemsTab(input);
   const existing = _tabs.find((t) => t.id === item.id);
   uiInfo("tabsync", existing ? "tab re-activate" : "tab open", { id: item.id, type: item.type, resourceId: item.resourceId });
   if (existing) {
-    _tabs = _tabs.map((t) => (t.id === item.id ? { ...t, label: item.label } : t));
+    _tabs = _tabs.map((t) => (t.id === item.id ? { ...t, label: item.label, ...(item.view ? { view: item.view } : {}) } : t));
     _activeTabId = item.id;
     // 同じ設計を開こうとした: 新しいタブは作らず、既存のタブへ移ったことをタブの光で知らせる
     _flash = { id: item.id, seq: ++_flashSeq };
@@ -331,6 +369,16 @@ export function setDirty(id: string, dirty: boolean): void {
   if (isPaneMode()) postToParent({ type: "harmony-pane-dirty", dirty: _tabs.some((t) => t.isDirty) });
 }
 
+/** 画面の設計のタブの表示を変える (デザイン / 表で見る)。タブが無ければ何もしない */
+export function setTabView(screenId: string, view: ScreenEditorView): void {
+  const id = makeTabId("design", screenId);
+  const tab = _tabs.find((t) => t.id === id);
+  if (!tab || (tab.view ?? "design") === view) return;
+  _tabs = _tabs.map((t) => (t.id === id ? { ...t, view } : t));
+  _persist();
+  _notify();
+}
+
 export function setPinned(id: string, pinned: boolean): void {
   _tabs = _tabs.map((t) => (t.id === id ? { ...t, isPinned: pinned } : t));
   _persist();
@@ -384,7 +432,7 @@ export function reopenClosedTab(id?: string): ClosedTab | null {
   if (!target) return null;
   _closed = _closed.filter((c) => c.id !== target.id);
   try { localStorage.setItem(CLOSED_KEY, JSON.stringify(_closed)); } catch { /* ignore */ }
-  openTab({ id: target.id, type: target.type, resourceId: target.resourceId, label: target.label });
+  openTab({ id: target.id, type: target.type, resourceId: target.resourceId, label: target.label, ...(target.view ? { view: target.view } : {}) });
   if (target.isPinned) setPinned(target.id, true);
   return target;
 }

@@ -45,15 +45,16 @@ vi.mock("../../schemas/conventionsValidator", () => ({ checkScreenItemConvention
 vi.mock("./ScreenItemCandidatesModal", () => ({ ScreenItemCandidatesModal: () => null }));
 vi.mock("../../utils/toast", async (orig) => ({ ...(await orig<typeof import("../../utils/toast")>()), showToast: vi.fn() }));
 
-import { ScreenItemsView } from "./ScreenItemsView";
+// 画面の設計を 1 つにまとめた (#1768): 表で見る (今の項目定義の表) は、画面の設計の 1 つの編集 (ScreenEditor) の中で描く
+import { ScreenEditor } from "../screen-editor/ScreenEditor";
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { loadScreenItems } from "../../store/screenItemsStore";
 import { showToast } from "../../utils/toast";
 import { rememberEditSessionOrigin } from "../../utils/editSessionHints";
 
 type Doc = Awaited<ReturnType<typeof loadScreenItems>>;
-const DRAFT_KEY = "draft-screen-items-test-screen-id";
-const OWNER_KEY = "harmony.draftOwner:screen-items:test-screen-id";
+const DRAFT_KEY = "draft-screenEditor-test-screen-id";
+const OWNER_KEY = "harmony.draftOwner:screenEditor:test-screen-id";
 const ME = "test-session-id";
 
 function original(label = "検索"): Doc {
@@ -92,7 +93,7 @@ const called = (method: string) => calls.filter((c) => c.method === method);
 function renderView() {
   return render(
     <MemoryRouter initialEntries={["/screen/items/test-screen-id"]}>
-      <Routes><Route path="/screen/items/:screenId" element={<ScreenItemsView />} /></Routes>
+      <Routes><Route path="/screen/items/:screenId" element={<ScreenEditor screenId="test-screen-id" view="items" />} /></Routes>
     </MemoryRouter>,
   );
 }
@@ -124,7 +125,7 @@ async function clickEnd(container: HTMLElement) {
 
 /** 一覧に出す、自分の (このページで作った) セッション */
 function ownSession(over: Record<string, unknown> = {}) {
-  rememberEditSessionOrigin("es-old", "screen-items");
+  rememberEditSessionOrigin("es-old", "screen");
   return { id: "es-old", resourceType: "screen-item", resourceId: "test-screen-id", state: "Active", participants: { [ME]: { role: "Edit" } }, sequence: 2, saveHistory: [{ sequence: 2 }], payload: original(), ...over };
 }
 
@@ -333,7 +334,7 @@ describe("前回の編集の続き (#1764 の 2)", () => {
 
   it("持ち主でないタブが自分の欄に書いて閉じた下書きも、新しいタブで前回の続きとして出る。続けると引き継ぎ、残り続けない (指摘 4)", async () => {
     setBridge({ "editSession.list": () => ({ sessions: [] }) });
-    const tabKey = "harmony.tabDraft:closed-tab-b:screen-items:test-screen-id";
+    const tabKey = "harmony.tabDraft:closed-tab-b:screenEditor:test-screen-id";
     localStorage.setItem(tabKey, JSON.stringify(original("閉じたタブ B の変更")));
     const { container } = renderView();
     await waitFor(() => expect(q(container, "resume-banner")).not.toBeNull(), { timeout: 3000 });
@@ -347,7 +348,7 @@ describe("前回の編集の続き (#1764 の 2)", () => {
 
   it("閉じたタブの欄の続きを「捨てる」と、その欄が消える (残り続けない)", async () => {
     setBridge({ "editSession.list": () => ({ sessions: [] }) });
-    const tabKey = "harmony.tabDraft:closed-tab-b:screen-items:test-screen-id";
+    const tabKey = "harmony.tabDraft:closed-tab-b:screenEditor:test-screen-id";
     localStorage.setItem(tabKey, JSON.stringify(original("閉じたタブ B の変更")));
     const { container } = renderView();
     await waitFor(() => expect(q(container, "resume-banner")).not.toBeNull(), { timeout: 3000 });
@@ -358,8 +359,8 @@ describe("前回の編集の続き (#1764 の 2)", () => {
 
   it("閉じたタブの下書きが 2 つ (1 つは原本と同じ): 違う方を続きに出し、原本と同じ方は片づける (指摘 6)", async () => {
     setBridge({ "editSession.list": () => ({ sessions: [] }) });
-    const sameKey = "harmony.tabDraft:closed-a:screen-items:test-screen-id";
-    const diffKey = "harmony.tabDraft:closed-b:screen-items:test-screen-id";
+    const sameKey = "harmony.tabDraft:closed-a:screenEditor:test-screen-id";
+    const diffKey = "harmony.tabDraft:closed-b:screenEditor:test-screen-id";
     localStorage.setItem(sameKey, JSON.stringify(original()));
     localStorage.setItem(diffKey, JSON.stringify(original("閉じたタブ B の変更")));
     const { container } = renderView();
@@ -386,12 +387,14 @@ describe("前回の編集の続き (#1764 の 2)", () => {
     expect(called("editSession.discard").length).toBe(0);
   });
 
-  it("もう片方のページ (画面デザイン) で作ったセッションは、中身が違っても見ない・閉じない", async () => {
+  // #1768 で 1 つの編集にまとめた: 前の版のページ (画面デザイン) で作ったセッションは、前回の続き (新しい形) の帯には出さず、
+  // 閉じない。前の版の続きの帯に出す (仕様 4.4。以前は「見ない」だった)
+  it("前の版のページ (画面デザイン) で作ったセッションは、前回の続きの帯には出さず・閉じず、前の版の続きの帯に出す", async () => {
     rememberEditSessionOrigin("es-design", "screen-layout");
     setBridge({ "editSession.list": () => ({ sessions: [{ ...ownSession({ payload: original("デザインの変更"), sequence: 3 }), id: "es-design" }] }) });
     const { container } = renderView();
     await waitFor(() => expect(called("editSession.list").length).toBeGreaterThan(0), { timeout: 3000 });
-    await new Promise((r) => setTimeout(r, 100));
+    await waitFor(() => expect(q(container, "legacy-banner")).not.toBeNull(), { timeout: 3000 });
     expect(q(container, "resume-banner")).toBeNull();
     expect(called("editSession.discard").length).toBe(0);
   });

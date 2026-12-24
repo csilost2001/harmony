@@ -85,6 +85,8 @@ const SCOPE = [
   "frontend/src/components/extensions",
   "frontend/src/components/common/KeyName.tsx",
   "frontend/src/components/common/AdvancedFold.tsx",
+  // 画面の設計の 1 つの編集 (#1768 の PR 2 で作った所。切り替え・窓・前の版の続きの帯)。欄を作り直すのは PR 3・4 (EDITORS_NOT_YET)
+  "frontend/src/components/screen-editor",
 ];
 
 /**

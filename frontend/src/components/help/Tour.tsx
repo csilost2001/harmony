@@ -8,7 +8,7 @@ import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useActiveTab } from "../../hooks/useActiveTab";
 import { onHeaderPanelRequest } from "../../utils/headerPanels";
 import { WalkthroughDialog } from "./WalkthroughDialog";
-import { tourForTab, type Tour as TourDef } from "../../utils/tours";
+import { tourForTab, tourKeyOfTab, type Tour as TourDef } from "../../utils/tours";
 import { showToast } from "../../utils/toast";
 import "../../styles/tour.css";
 
@@ -43,18 +43,19 @@ export function TourHost() {
   const tabRef = useRef(tab);
   useEffect(() => { tabRef.current = tab; });
   useEffect(() => onHeaderPanelRequest("tour", () => {
-    const t = tourForTab(tabRef.current?.type);
+    const t = tourForTab(tourKeyOfTab(tabRef.current));
     if (t) { markSeen(t.id); setTour(t); } else showToast("この画面には、操作ツアーがありません", "info");
   }), []);
 
   // 初めて開く画面で、ツアーがあることを、一度だけ知らせる (勝手には始めない)
+  const tourKey = tourKeyOfTab(tab);
   useEffect(() => {
-    const t = tourForTab(tab?.type);
+    const t = tourForTab(tourKey);
     if (!t || readSeen().includes(t.id)) return;
     markSeen(t.id);
     const timer = setTimeout(() => showToast(`「${t.title}」の操作ツアーがあります (Ctrl+K → 「>」→「ツアー」)`, "info"), 1200);
     return () => clearTimeout(timer);
-  }, [tab?.type]);
+  }, [tourKey]);
 
   return (<>
     {tour && <TourOverlay tour={tour} onClose={() => setTour(null)} />}

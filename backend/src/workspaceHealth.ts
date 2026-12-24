@@ -13,7 +13,7 @@ import path from "node:path";
 import { withProjectLock } from "./storageCore.js";
 import {
   actionsDir, deriveStableUuid, entityDirOf, isLegacyGrapesScreen, listExistingEntityIds, listScreenIdsIncludingLegacy, projectSaltFor, readEntityReadOnly, readProject, resolveDataRoot,
-  writeJsonFile, writeProject, type TopLevelEntityKind,
+  writeJsonFile, writeProject, layoutHasContent, type TopLevelEntityKind,
 } from "./projectStorage.js";
 import { mergeUnregisteredEntities } from "./registryMerge.js";
 import { memoizeBySignature } from "./dataSignature.js";
@@ -271,7 +271,7 @@ export interface RegistryRepairPlan {
   /** harmony.json の最上位から取り除く、旧形式の項目の名前 (v3 のスキーマに無い。#1568) */
   removeKeys: string[];
   /** 一覧のテーブルの要約 (名前・物理名・カテゴリ・カラム数) が、テーブルのファイルと食い違っていて、ファイルに合わせて直す項目 */
-  refresh: Array<{ kind: "table"; id: string; fields: string[] }>;
+  refresh: Array<{ kind: "table" | "screen"; id: string; fields: string[] }>;
   applied: boolean;
 }
 
@@ -296,6 +296,29 @@ async function refreshTableSummaries(tables: unknown[], root: string): Promise<{
     out.push({ ...e, ...Object.fromEntries(fields.map((k) => [k, want[k]])) });
   }
   return { tables: out, refresh };
+}
+
+/**
+ * 一覧の画面の要約 (名前・デザインあり) を、画面のファイルの値に合わせた一覧と、直す項目 (#1768 仕様 4.3)。
+ * 画面の保存で、画面のファイルは書けたが harmony.json の要約だけが書けなかったとき (保存は成功のまま「一覧の要約を更新できませんでした」と
+ * 知らせる) に、次の保存を待たずに直せるようにする。ファイルに値が無い項目には触れない
+ */
+async function refreshScreenSummaries(screens: unknown[], root: string): Promise<{ screens: unknown[]; refresh: RegistryRepairPlan["refresh"] }> {
+  const refresh: RegistryRepairPlan["refresh"] = [];
+  const out: unknown[] = [];
+  for (const e of screens) {
+    if (!isRecord(e) || typeof e.id !== "string") { out.push(e); continue; }
+    const file = await readEntityReadOnly("screen", e.id, root).catch(() => null);
+    if (!isRecord(file)) { out.push(e); continue; }
+    const want: Record<string, unknown> = {};
+    if (typeof file.name === "string" && file.name) want.name = file.name;
+    if (isRecord(file.layout)) want.hasDesign = layoutHasContent(file.layout);
+    const fields = Object.keys(want).filter((k) => (k === "hasDesign" ? Boolean(e[k]) !== want[k] : e[k] !== want[k]));
+    if (fields.length === 0) { out.push(e); continue; }
+    refresh.push({ kind: "screen", id: e.id, fields });
+    out.push({ ...e, ...Object.fromEntries(fields.map((k) => [k, want[k]])) });
+  }
+  return { screens: out, refresh };
 }
 
 /** 一覧 (harmony.json) とファイルの食い違いを直す。apply が true のときだけ書く (予行が既定) */
@@ -328,7 +351,10 @@ async function repairRegistryUnlocked(root: string, apply: boolean): Promise<Reg
   // 一覧に残るテーブルの要約を、テーブルのファイルに合わせる (名前・カラム数などが古いままにならないように)
   const refreshed = await refreshTableSummaries(Array.isArray(entities.tables) ? entities.tables as unknown[] : [], root);
   if (refreshed.refresh.length > 0) entities.tables = refreshed.tables;
-  const refresh = refreshed.refresh;
+  // 画面の要約 (名前・デザインあり) も、画面のファイルに合わせる (#1768 仕様 4.3)
+  const screensRefreshed = await refreshScreenSummaries(Array.isArray(entities.screens) ? entities.screens as unknown[] : [], root);
+  if (screensRefreshed.refresh.length > 0) entities.screens = screensRefreshed.screens;
+  const refresh = [...refreshed.refresh, ...screensRefreshed.refresh];
   const changed = add.length > 0 || remove.length > 0 || removeKeys.length > 0 || refresh.length > 0;
   if (apply && changed) await writeProject({ ...next, entities }, root);
   return { add, remove, removeKeys, refresh, applied: apply && changed };

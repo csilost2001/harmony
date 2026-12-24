@@ -10,30 +10,12 @@
  */
 import { matchesBinding } from "../../utils/shortcutBindings";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useWorkspacePath } from "../../hooks/useWorkspacePath";
 import { useGridKeyboard } from "../../hooks/useGridKeyboard";
 import { TableSubToolbar } from "../table/TableSubToolbar";
 import { EditorHeader } from "../common/EditorHeader";
-import { ServerChangeBanner } from "../common/ServerChangeBanner";
-import { useResourceEditor } from "../../hooks/useResourceEditor";
 import { useAfterUpdate } from "../../hooks/useAfterUpdate";
-import { useEditSession } from "../../hooks/useEditSession";
-import { useSaveShortcut } from "../../hooks/useSaveShortcut";
-import { useSessionUrlSync } from "../../hooks/useSessionUrlSync";
-import { EditModeToolbar } from "../editing/EditModeToolbar";
-import { EditSessionDropdown } from "../editing/EditSessionDropdown";
-import {
-  DiscardConfirmDialog,
-  ForceReleaseConfirmDialog,
-  ForcedOutChoiceDialog,
-  AfterForceUnlockChoiceDialog,
-} from "../editing/ConfirmDialogs";
-import { SaveConflictDialog } from "../editing/SaveConflictDialog";
-import { ResumeDraftBanner } from "../editing/ResumeDraftBanner";
-import { useLeftoverDraft } from "../../hooks/useLeftoverDraft";
-import { endEditingOrConfirm } from "../../utils/endEditing";
-import { setDirty as setTabDirty, makeTabId } from "../../store/tabStore";
 import { RenameEntityDialog } from "../common/RenameEntityDialog";
 import { ReferencesButton } from "../common/ReferencesButton";
 import { PasteItemsDialog } from "./PasteItemsDialog";
@@ -56,10 +38,7 @@ import type { ParsedItem } from "../../utils/itemPaste";
 import { RenameEntityUndoToast } from "../common/RenameEntityUndoToast";
 import { useRenameEntityUndoToast } from "../common/useRenameEntityUndoToast";
 import { handleRenameSuccess } from "../../utils/handleRenameSuccess";
-import {
-  loadScreenItems,
-  saveScreenItems,
-} from "../../store/screenItemsStore";
+import type { ScreenEditorHost } from "../screen-editor/useScreenEditorHost";
 import { loadProject } from "../../store/flowStore";
 import { checkScreenItemConventionReferences } from "../../schemas/conventionsValidator";
 import type { ConventionIssue } from "../../schemas/conventionsValidator";
@@ -84,9 +63,8 @@ import {
   JS_IDENTIFIER_RE,
 } from "./internal/screenItemsConstants";
 import { EmptyState } from "../common/EmptyState";
-import { reportFailure, runReporting } from "../../utils/failureToast";
+import { reportFailure } from "../../utils/failureToast";
 import { isInsideModal } from "../../utils/modalScope";
-import { useResyncDraftOnReconnect } from "../../hooks/useResyncDraftOnReconnect";
 import { ClipboardHistoryMenu } from "../common/ClipboardHistoryMenu";
 import { useListClipboard } from "../../hooks/useListClipboard";
 import { BulkEditDialog } from "../common/BulkEditDialog";
@@ -106,21 +84,27 @@ import { selectScreenItemForJump } from "../../utils/issueJump";
 
 type ScreenMeta = { id: string; name: string };
 
-/** useResourceEditor 互換のため画面項目を読み書きする load/save ラッパー */
-async function loadFile(screenId: string): Promise<ScreenItemsDocument | null> {
-  return loadScreenItems(screenId);
-}
-async function saveFile(data: ScreenItemsDocument): Promise<void> {
-  await saveScreenItems(data);
-}
-
 /** 打ち替えた項目の、いまの行 (参照を調べている間に行が動いていれば、ID で探し直す)。見つからなければ -1 */
 function rowOfItem(items: readonly ScreenItem[], id: string, idx: number): number {
   return items[idx]?.id === id ? idx : items.findIndex((i) => i.id === id);
 }
 
-export function ScreenItemsView() {
-  const { screenId } = useParams<{ screenId: string }>();
+export interface ScreenItemsViewProps {
+  /** 1 つの編集 (画面の設計のタブが持つ。#1768) */
+  host: ScreenEditorHost;
+  screenId: string;
+  isActive?: boolean;
+  /** 頁の見出しに置く「デザイン | 表で見る」の切り替え */
+  viewSwitch?: React.ReactNode;
+  /** 頁の見出しの編集の操作 (どちらの表示でも同じもの) */
+  editMode?: React.ReactNode;
+  /** デザインで選んだ部品の項目 (切り替えても選びを保つ。仕様 2.1) */
+  selectedItemId?: string | null;
+  onSelectItem?: (id: string | null) => void;
+}
+
+/** 画面の設計の「表で見る」(今の項目定義の表と道具の帯) */
+export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, editMode, selectedItemId, onSelectItem }: ScreenItemsViewProps) {
   const navigate = useNavigate();
   const { wsPath, wsId } = useWorkspacePath();
   const [screens, setScreens] = useState<ScreenMeta[]>([]);
@@ -130,9 +114,6 @@ export function ScreenItemsView() {
   const [expandedDetailRows, setExpandedDetailRows] = useState<Set<number>>(new Set());
   const [expandedEventRows, setExpandedEventRows] = useState<Set<number>>(new Set());
 
-  // Edit session state
-  const [showDiscardDialog, setShowDiscardDialog] = useState(false);
-  const [showForceReleaseDialog, setShowForceReleaseDialog] = useState(false);
   const afterUpdate = useAfterUpdate();
 
   // #1330: ScreenItemsView 起点の Screen rename refactor。完了後は Items 画面に留まる。
@@ -152,8 +133,6 @@ export function ScreenItemsView() {
     screenId ?? "",
     wsId,
   );
-
-  const sessionId = mcpBridge.getSessionId();
 
   /**
    * 項目 ID の欄で、人が打ち替えている途中の値 (行の番号 → 打つ前の ID と、打った ID)。欄から出たときに改名として扱う。
@@ -202,46 +181,13 @@ export function ScreenItemsView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screenId]);
 
-  // URL ?session= 同期 (spec §11.2) — initialEditSessionId を useEditSession に渡すため先に呼ぶ
-  const { syncSessionToUrl, initialEditSessionId: initialScreenItemsSessionId } = useSessionUrlSync({
-    resourceType: "screen-item",
-    resourceId: screenId ?? "",
-  });
-
-  // P2-2 fix (#907): URL ?session= から復元した initialEditSessionId を渡す (URL 招待 attach 復活)
-  // #891 fix: useResourceEditor より前に呼び出し、viewerMode / viewerEditSessionId を渡せるようにする
-  const { editSession, mode, loading: sessionLoading, actions, attach, takeOver, saveConflict, onSaveConflictOverwrite, onSaveConflictCancel } = useEditSession({
-    resourceType: "screen-item",
-    resourceId: screenId ?? "",
-    sessionId,
-    editSessionId: initialScreenItemsSessionId,
-    // 画面デザインと同じ資源の、別の編集。続きの判断と破棄は、このページで作ったセッションだけ (#1762)
-    origin: "screen-items",
-  });
-
+  // 編集セッション・文書・下書き・保存は、画面の設計のタブの 1 つの編集 (host) が持つ (#1768)
   const {
-    state: file,
-    isDirty, isSaving, serverChanged,
-    update, updateSilent, commit,
-    undo, redo, canUndo, canRedo,
-    beginSave, postSave, hasUnsavedChanges, handleReset, dismissServerBanner,
-    reload, baseline,
-  } = useResourceEditor<ScreenItemsDocument>({
-    tabType: "screen-items",
-    mtimeKind: "screenEntity",
-    draftKind: "screen-items",
-    id: screenId,
-    load: loadFile,
-    save: saveFile,
-    broadcastName: "screenItemsChanged",
-    broadcastIdField: "screenId",
-    onNotFound: () => navigate(wsPath("/screen/list"), { replace: true }),
-    // #891 fix: viewer mode で mid-edit broadcast を受信するため渡す
-    // 新 API では "viewer" | "editing" | "readonly" の 3 値のみ返す (legacy 値は発生しない)
-    viewerMode: mode.kind as "viewer" | "editing" | "readonly",
-    viewerResourceType: "screen-item",
-    viewerEditSessionId: editSession?.id,
-  });
+    editSession, mode, actions,
+    doc: file, isDirty, isSaving, commit, undo, redo, canUndo, canRedo,
+    postSave, handleReset, baseline, updateWithDraft, updateSilentWithDraft,
+    trackCommit, blockSave, cancelDraftSync,
+  } = host;
 
   const isReadonly = mode.kind !== "editing";
   // 要確認の「直す」: 項目の行を選び、欄のある続きの行を開く (表示だけ。#1767)
@@ -252,32 +198,6 @@ export function ScreenItemsView() {
   const { components: layoutDefs } = useLayoutComponents();
   const layoutDefsRef = useRef(layoutDefs);
   useEffect(() => { layoutDefsRef.current = layoutDefs; }, [layoutDefs]);
-
-  const draftUpdateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const updateWithDraft = useCallback((fn: (f: ScreenItemsDocument) => void) => {
-    if (isReadonly) return;
-    update(fn);
-    if (draftUpdateTimer.current) clearTimeout(draftUpdateTimer.current);
-    draftUpdateTimer.current = setTimeout(() => {
-      if (!screenId || !fileRef.current) return;
-      if (editSession?.id) {
-        sendDraftUpdate(editSession.id, fileRef.current).catch((err) => reportFailure(err, "下書きの保存"));
-      }
-    }, 300);
-  }, [isReadonly, update, screenId, editSession]);
-
-  const updateSilentWithDraft = useCallback((fn: (f: ScreenItemsDocument) => void) => {
-    if (isReadonly) return;
-    updateSilent(fn);
-    if (draftUpdateTimer.current) clearTimeout(draftUpdateTimer.current);
-    draftUpdateTimer.current = setTimeout(() => {
-      if (!screenId || !fileRef.current) return;
-      if (editSession?.id) {
-        sendDraftUpdate(editSession.id, fileRef.current).catch((err) => reportFailure(err, "下書きの保存"));
-      }
-    }, 300);
-  }, [isReadonly, updateSilent, screenId, editSession]);
 
   /**
    * 項目の ID を oldId → newId にしたとき、同じ画面の中の参照 (デザインの部品・リンクの引数・流し・自分のイベント) を
@@ -295,66 +215,6 @@ export function ScreenItemsView() {
     });
     return refs;
   }, [updateSilentWithDraft]);
-
-  // 接続が切れて戻ったとき、編集中の内容を下書きへ送り直す
-  useResyncDraftOnReconnect(!isReadonly && !!editSession?.id, isDirty, () => {
-    if (editSession?.id && fileRef.current) sendDraftUpdate(editSession.id, fileRef.current).catch((err) => reportFailure(err, "下書きの保存"));
-  });
-
-  const handleSave = useCallback(async () => {
-    if (isReadonly || isSaving) return;
-    // pending debounce があればキャンセルして即 flush
-    // 編集開始直後に保存した場合 draft が空のまま commitDraft に到達してゾンビロックになるのを防ぐ
-    if (draftUpdateTimer.current) {
-      clearTimeout(draftUpdateTimer.current);
-      draftUpdateTimer.current = null;
-    }
-    // 保存する中身を覚える (応答までの間に打った変更を、保存済みと扱わない #1764)
-    beginSave();
-    if (screenId && fileRef.current && editSession?.id) {
-      await sendDraftUpdate(editSession.id, fileRef.current);
-    }
-    // P1 fix (#908): conflict 時は postSave をスキップして clean 化を防ぐ。
-    const { conflicted, failed } = await actions.save();
-    if (conflicted || failed) return;
-    await postSave();
-  }, [isReadonly, isSaving, actions, postSave, screenId, editSession, beginSave]);
-
-  // Ctrl+S で保存 (保存ボタンの title にも書いてある)
-  useSaveShortcut(() => {
-    if (isDirty && !isSaving && !isReadonly) runReporting(handleSave, "画面項目の保存");
-  });
-
-  const handleDiscard = useCallback(async () => {
-    setShowDiscardDialog(false);
-    await actions.discard();
-    await reload();
-  }, [actions, reload]);
-
-  const handleForceRelease = useCallback(async () => {
-    setShowForceReleaseDialog(false);
-    await actions.forceReleaseOther();
-  }, [actions]);
-
-  // タブ dirty マーク
-  useEffect(() => {
-    if (!screenId) return;
-    const tabId = makeTabId("screen-items", screenId);
-    setTabDirty(tabId, isDirty);
-  }, [screenId, isDirty]);
-
-  // 前回の編集の続き: 中身が原本と同じなら何も出さず、違えば帯で出す (#1764)。このページで作ったセッションだけを見る (#1762)
-  const resume = useLeftoverDraft({
-    resourceType: "screen-item",
-    resourceId: screenId,
-    origin: "screen-items",
-    enabled: !!file && !sessionLoading && mode.kind === "readonly",
-    draftKind: "screen-items",
-    getOriginal: () => baseline,
-    startEditing: actions.startEditing,
-    attach,
-    reset: handleReset,
-  });
 
   const handleAddItem = useCallback(() => {
     updateWithDraft((f) => {
@@ -551,6 +411,7 @@ export function ScreenItemsView() {
   };
   // Ctrl+Alt+M: マーカーを追加 (フォーカスのある項目について)
   useEffect(() => {
+    if (!isActive) return; // 見えていないタブ (いつも開いておく画面の設計のタブ) では受けない
     const onKey = (e: KeyboardEvent) => {
       if (matchesBinding(e, "addMarker") && !isInsideModal(e.target as HTMLElement | null)) {
         e.preventDefault();
@@ -560,10 +421,10 @@ export function ScreenItemsView() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   });
-  usePageCommands(`screen-items:${screenId ?? ""}:markers`, [
+  usePageCommands(`screen-items:${screenId ?? ""}:markers`, !isActive ? [] : [
     { id: "marker-add", label: "AI に頼む (選んだ項目・カラムへのマーカーを追加)", keywords: ["まーかー", "marker", "ai", "しじ", "ついか", "注釈", "指示"], icon: "bi-megaphone", hint: "Ctrl+Alt+M", run: () => openMarkers(focusedItemPath()) },
   ]);
-  usePageCommands(`screen-items:${screenId ?? ""}`, isReadonly ? [] : [
+  usePageCommands(`screen-items:${screenId ?? ""}`, isReadonly || !isActive ? [] : [
     { id: "item-add", label: "画面項目を追加", keywords: ["こうもく", "item", "add", "ついか", "追加"], icon: "bi-plus-lg", run: handleAddItem },
     { id: "item-from-table", label: "テーブルから画面項目を作る", keywords: ["てーぶる", "table", "からむ", "一括"], icon: "bi-table", run: () => setShowItemsFromTable(true) },
     { id: "item-paste", label: "表 (Excel) から貼り付けて画面項目を追加", keywords: ["ぺーすと", "paste", "excel", "えくせる", "貼り付け"], icon: "bi-clipboard-data", run: () => setShowPasteItems(true) },
@@ -733,7 +594,7 @@ export function ScreenItemsView() {
   }, [applyLocalRename, commit]);
 
   /** ID フィールドの blur 時: 変更あり + 参照あり → 確認ダイアログを表示 */
-  const handleIdBlur = useCallback(async (idx: number, e: React.FocusEvent<HTMLInputElement>) => {
+  const handleIdBlurInner = useCallback(async (idx: number, e: React.FocusEvent<HTMLInputElement>) => {
     const newId = e.target.value;
     const edit = idEdits.current.get(idx);
     idEdits.current.delete(idx);
@@ -801,6 +662,10 @@ export function ScreenItemsView() {
       renameLocally(originalId, newId);
     }
   }, [screenId, file, updateSilentWithDraft, commit, isDirty, baseline, renameLocally]);
+  /** 欄から出たときの改名。保存 (Ctrl+S・保存のボタン) は、これが済むのを待ってから中身を送る (打って Enter を押さずに保存したとき) */
+  const handleIdBlur = useCallback((idx: number, e: React.FocusEvent<HTMLInputElement>) => trackCommit(handleIdBlurInner(idx, e)), [trackCommit, handleIdBlurInner]);
+  // 改名の確認 (処理フローの参照あり) に答えるまでは、保存しない (部品が無い項目を指す中身を書かない。X-10)
+  useEffect(() => blockSave(pendingRename ? "項目 ID の変更の確認に答えてから保存してください" : null), [blockSave, pendingRename]);
 
   /** リネーム確認: バックエンドに実行を委譲 */
   const handleConfirmRename = useCallback(async () => {
@@ -817,7 +682,7 @@ export function ScreenItemsView() {
     commit();
     // 保存していない変更があれば、先に保存する (保存できなければ、ID は変えない。打った内容は残る)
     if (saveFirst && reverted && editSession?.id) {
-      if (draftUpdateTimer.current) { clearTimeout(draftUpdateTimer.current); draftUpdateTimer.current = null; }
+      cancelDraftSync();
       await sendDraftUpdate(editSession.id, reverted);
       const { conflicted, failed } = await actions.save();
       if (conflicted || failed) {
@@ -840,7 +705,7 @@ export function ScreenItemsView() {
     // (wsBridge は送信元を除外して broadcast するため、このタブへの自動リロードはない)
     await handleReset();
     showToast(`項目 ID を ${oldId} → ${newId} に変え、処理フローの参照も付け替えました`);
-  }, [pendingRename, screenId, updateSilentWithDraft, commit, editSession, actions, postSave, handleReset]);
+  }, [pendingRename, screenId, updateSilentWithDraft, commit, editSession, actions, postSave, handleReset, cancelDraftSync]);
 
   /** リネームキャンセル: ローカル状態を元に戻す */
   const handleCancelRename = useCallback(() => {
@@ -948,6 +813,25 @@ export function ScreenItemsView() {
     });
   }, [updateSilentWithDraft]);
 
+  // デザインで選んでいた部品の項目の行を、開いたときに選ぶ (仕様 2.1)。そのあとは、選んだ行の項目を 1 つの編集に知らせる
+  // (デザインへ移ったときに、その項目を置いた部品を選ぶため)。行の番号でなく項目の ID で結ぶ (行を動かしても取り違えない)
+  const restoreItemRef = useRef<string | null | undefined>(selectedItemId);
+  const fileItems = file?.items;
+  useEffect(() => {
+    const want = restoreItemRef.current;
+    if (want === undefined || !fileItems) return;
+    restoreItemRef.current = undefined;
+    const at = want ? fileItems.findIndex((it) => it.id === want) : -1;
+    if (at < 0) return;
+    setSelectedIndices(new Set([at]));
+    setTimeout(() => document.querySelector(`.screen-items-table tbody tr[data-grid-row="${at}"]`)?.scrollIntoView?.({ block: "nearest" }), 0);
+  }, [fileItems]);
+  const selectedOneId = selectedIndices.size === 1 ? String(fileItems?.[[...selectedIndices][0]]?.id ?? "") || null : null;
+  useEffect(() => {
+    if (restoreItemRef.current !== undefined) return;
+    onSelectItem?.(selectedOneId);
+  }, [selectedOneId, onSelectItem]);
+
   // ファイル切替時に選択・展開状態をリセット (React 19 公式 pattern:
   // "Storing information from previous renders" — prev !== current で render 中に setState、
   // 同値なら React は重複 update を skip するため無限ループにならない)。
@@ -962,8 +846,6 @@ export function ScreenItemsView() {
   }
 
   const selectedScreenName = screens.find((s) => s.id === screenId)?.name;
-
-  const lockedByOther = mode.kind === "locked-by-other" ? mode : null;
 
   return (
     <div
@@ -980,76 +862,15 @@ export function ScreenItemsView() {
     >
       <TableSubToolbar />
 
-      {serverChanged && (
-        <ServerChangeBanner onReload={handleReset} onDismiss={dismissServerBanner} />
-      )}
-
-
-      {mode.kind === "force-released-pending" && (
-        <ForcedOutChoiceDialog
-          previousDraftExists={mode.previousDraftExists}
-          onChoice={(choice) => actions.handleForcedOut(choice)}
-        />
-      )}
-
-      {mode.kind === "after-force-unlock" && (
-        <AfterForceUnlockChoiceDialog
-          previousOwner={mode.previousOwner}
-          onChoice={(choice) => actions.handleAfterForceUnlock(choice)}
-        />
-      )}
-
-      {resume.leftover && (
-        <ResumeDraftBanner leftover={resume.leftover} onContinue={resume.onContinue} onDiscard={resume.onDiscard} />
-      )}
-
-      {showDiscardDialog && (
-        <DiscardConfirmDialog
-          onConfirm={handleDiscard}
-          onCancel={() => setShowDiscardDialog(false)}
-        />
-      )}
-
-      {showForceReleaseDialog && lockedByOther && (
-        <ForceReleaseConfirmDialog
-          ownerSessionId={lockedByOther.ownerSessionId}
-          onConfirm={handleForceRelease}
-          onCancel={() => setShowForceReleaseDialog(false)}
-        />
-      )}
-
       <EditorHeader
-        crumbOf="screen-items"
-        editMode={
-          <>
-            <EditSessionDropdown
-              resourceType="screen-item"
-              resourceId={screenId ?? ""}
-              currentMode={mode}
-              currentSessionId={sessionId}
-              onStartEditing={() => { void actions.startEditing(); }}
-              onViewerAttached={syncSessionToUrl}
-              onAttachAsView={attach}
-              onTakeOver={takeOver}
-            />
-            <EditModeToolbar
-              inline
-              mode={mode}
-              onStartEditing={actions.startEditing}
-              onSave={() => { runReporting(handleSave, "画面項目の保存"); }}
-              onDiscardClick={() => { void endEditingOrConfirm({ hasUnsavedChanges, isSaving: () => isSaving, end: handleDiscard, confirm: () => setShowDiscardDialog(true) }); }}
-              onForceReleaseClick={() => setShowForceReleaseDialog(true)}
-              saving={isSaving}
-              dirty={isDirty}
-              ownerLabel={lockedByOther?.ownerSessionId}
-            />
-          </>
-        }
+        crumbOf="design"
+        editMode={editMode}
         title={
           <span className="fw-semibold">
-            {selectedScreenName ? `${selectedScreenName} — 項目定義` : "画面項目定義"}
+            {selectedScreenName ?? screenId}
           </span>
         }
+        leftTools={viewSwitch}
         undoRedo={{ onUndo: undo, onRedo: redo, canUndo, canRedo }}
         extraRight={
           <>
@@ -1063,7 +884,7 @@ export function ScreenItemsView() {
           disabledReason: isReadonly ? "編集モードに切り替えてから ID を変更できます" : "未保存の変更があります。保存または破棄してから ID を変更してください",
           onClick: () => setShowRenameDialog(true),
         }] : undefined}
-        saveReset={isReadonly ? undefined : { isDirty, isSaving, onSave: handleSave, onReset: () => setShowDiscardDialog(true) }}
+        saveReset={isReadonly ? undefined : { isDirty, isSaving, onSave: host.save, onReset: () => host.setShowDiscard(true) }}
       />
 
       <div className="screen-items-content">
@@ -1344,21 +1165,6 @@ export function ScreenItemsView() {
         <PendingResetDialog pendingReset={pendingReset} handleCancelReset={handleCancelReset} handleConfirmReset={handleConfirmReset} />
       )}
 
-      {saveConflict && (
-        <SaveConflictDialog
-          conflict={saveConflict}
-          onOverwrite={async () => {
-            try {
-              await onSaveConflictOverwrite();
-              await postSave();
-            } catch (e) {
-              console.error("[ScreenItemsView] save overwrite failed:", e);
-            }
-          }}
-          onCancel={onSaveConflictCancel}
-        />
-      )}
-
       {showBulk && file && (
 
         <BulkEditDialog<ScreenItem>
@@ -1426,8 +1232,8 @@ export function ScreenItemsView() {
               navigate,
               wsPath,
               wsId,
-              // #1330: ItemsView 起点 → screen-items tab + /screen/items/<newId> へ navigate
-              originTabType: "screen-items",
+              // #1330: 表で見る起点 → 画面の設計のタブ (表で見る) + /screen/items/<newId> へ navigate (#1768 で 1 つのタブに)
+              originTabType: "design",
               originRoute: (id) => `/screen/items/${id}`,
             });
             setRenameUndoToast({

@@ -21,6 +21,11 @@ const KIND_META: Record<string, { label: string; rawRoute: (id: string) => strin
   flow: { label: "画面フロー", rawRoute: () => "/screen/flow" },
   businessFlow: { label: "業務フロー", rawRoute: (id) => `/business-flow/edit/${id}` },
   report: { label: "帳票", rawRoute: (id) => `/report/edit/${id}` },
+  // 画面の設計 (デザイン | 表で見る を 1 つにまとめた画面) の下書きと、直す前の版の 2 つの下書き (#1768 仕様 4.2)。
+  // 前の版の下書きは、その画面を開くと続きの帯 (選ぶ窓) が出る
+  screenEditor: { label: "画面", rawRoute: (id) => `/screen/design/${id}` },
+  "screen-layout": { label: "画面 (前の版のデザインの続き)", rawRoute: (id) => `/screen/design/${id}` },
+  "screen-items": { label: "画面 (前の版の項目定義の続き)", rawRoute: (id) => `/screen/design/${id}` },
 };
 
 function enrich(draft: DraftMeta, wsPath: (s: string) => string): DraftView {

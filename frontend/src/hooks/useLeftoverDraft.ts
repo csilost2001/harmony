@@ -36,6 +36,11 @@ export interface UseLeftoverDraftOptions {
    * 渡さなければ、そのまま比べる。処理フローは、読み込みのときの移行 (`migrateProcessFlow`) を渡す
    */
   normalize?: (draft: unknown) => unknown;
+  /**
+   * 続きの判断から外すセッション (true を返したものだけを見る)。画面の設計は、直す前の版のセッション (別のページの印) を
+   * ここでは見ず、前の版の続きの引き継ぎ (useLegacyScreenDrafts) に任せる (#1768 仕様 4.4)
+   */
+  filterSessions?: (s: LeftoverSession) => boolean;
   /** 読み込んだ原本 (読めていなければ null)。判断のときに読む */
   getOriginal: () => unknown | null;
   /** 編集を始める (新しいセッション) */
@@ -80,7 +85,7 @@ export function useLeftoverDraft(opts: UseLeftoverDraftOptions): UseLeftoverDraf
           if (cancelled) return;
           const o = optsRef.current;
           const me = mcpBridge.getSessionId();
-          const sessions = res?.sessions ?? [];
+          const sessions = (res?.sessions ?? []).filter((x) => !o.filterSessions || o.filterSessions(x));
           // 原本と同じ形にそろえる (そろえられなければ、そのまま比べる: 違うとみなされる側)
           const norm = (d: unknown): unknown => {
             if (d == null || !o.normalize) return d;

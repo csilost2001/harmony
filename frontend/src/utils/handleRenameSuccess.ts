@@ -105,17 +105,19 @@ export function handleRenameSuccess({
 
   // 新 tab を開く (#1330: skipOpenNewTab=true なら open せず navigate のみ。
   // List / Flow singleton 起動はその場 (一覧/フロー画面) に留まる)。
+  // URL を navigate (#1330: originRoute 優先、無ければ meta.editRoute)
+  const targetPath = originRoute ? originRoute(newId) : meta.editRoute(newId);
   if (!skipOpenNewTab) {
     openTab({
       id: makeTabId(effectiveTabType, newId),
       type: effectiveTabType,
       resourceId: newId,
       label: label && label.length > 0 ? label : newId,
+      // 画面の設計のタブは、開いていた表示 (表で見る / デザイン) のまま開く (#1768。タブ → URL の同期が道を替えないように)
+      ...(effectiveTabType === "design" && targetPath.startsWith("/screen/items/") ? { view: "items" as const } : {}),
     });
   }
 
-  // URL を navigate (#1330: originRoute 優先、無ければ meta.editRoute)
-  const targetPath = originRoute ? originRoute(newId) : meta.editRoute(newId);
   navigate(wsPath(targetPath), { replace: true });
 
   // Phase J Must-fix E (#1298 round 4 Antigravity M-7): 同一 client 内 local pubsub に
