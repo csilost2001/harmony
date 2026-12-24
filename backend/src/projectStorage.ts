@@ -220,7 +220,8 @@ export async function createScreenFromListRow(root: string, row: Record<string, 
   if (await fileExists(file)) return;
   const entity = buildDefaultScreenEntity(id, row, [], dataRoot);
   // 用途 (ガジェット)・ページレイアウトも一覧の行の値を写す (前の形の既定の画面は写していなかった)
-  for (const k of ["purpose", "pageLayoutId"] as const) if (typeof row[k] === "string" && row[k]) entity[k] = row[k];
+  // 用途の既定の値 (page) は書かない (ファイルに無いのと同じ意味。差分を増やさない)
+  for (const k of ["purpose", "pageLayoutId"] as const) if (typeof row[k] === "string" && row[k] && !(k === "purpose" && row[k] === "page")) entity[k] = row[k];
   await preserveOrAssignUuid("screen", entity, file);
   await writeJSON(file, entity);
 }

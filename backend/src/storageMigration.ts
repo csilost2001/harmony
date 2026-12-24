@@ -15,7 +15,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
-  ENTITY_LISTS_SPLIT, ENTITY_LIST_DEFS, ENTITY_DERIVED_FIELDS, assembleEntityList, assignLayoutComponentOrders, caseCollisions, hasLegacyEntityLists, holderOf,
+  ENTITY_LISTS_SPLIT, ENTITY_LIST_DEFS, ENTITY_DERIVED_FIELDS, assembleEntityList, sameEntityField, assignLayoutComponentOrders, caseCollisions, hasLegacyEntityLists, holderOf,
   isEntityListsSplit, withoutEntityLists, type EntityFileEntry, type EntityListDef,
 } from "@harmony/shared";
 import { harmonyFile, readJSON, resolveDataRoot, runStorageMigration, withProjectLock, writeJSON, writeJsonText } from "./storageCore.js";
@@ -66,6 +66,11 @@ export interface EntityListsMigrationReport {
   backups: Array<{ file: string; place: string }>;
   /** 設計の数 (種類 → 件数) */
   counts: Record<string, number>;
+  /**
+   * 移すと番号 (No) が変わる設計の数 (種類 → 件数。変わらない種類は入らない)。並びは同じで、前の形の一覧の番号に欠番・重なりがあると、
+   * 新しい形では並びの順に 1..N と数え直すので、その後ろの番号が詰まる (設計書・画面の No が変わって見える)
+   */
+  renumbered: Record<string, number>;
   /** 移せない理由 (あれば、何も書かない) */
   blockers: string[];
 }
@@ -139,7 +144,7 @@ export async function migrateEntityListsStorage(root: string, to: StorageTarget,
     const legacy = hasLegacyEntityLists(raw);
     const from = split ? (legacy ? "both" : "split") : "single";
     const files = await freshEntries(root, dataRoot);
-    const report: EntityListsMigrationReport = { kind: ENTITY_LISTS_SPLIT, dryRun: !apply, to, from, noop: false, write: [], create: [], differences: [], backups: [], counts: {}, blockers: [] };
+    const report: EntityListsMigrationReport = { kind: ENTITY_LISTS_SPLIT, dryRun: !apply, to, from, noop: false, write: [], create: [], differences: [], backups: [], counts: {}, renumbered: {}, blockers: [] };
     const anyOrder = ENTITY_LIST_DEFS.some((d) => (files[d.listKey] ?? []).some((f) => f.order !== undefined));
     // 移せないもの
     for (const def of ENTITY_LIST_DEFS) {
@@ -161,6 +166,10 @@ export async function migrateEntityListsStorage(root: string, to: StorageTarget,
         const legacyList = Array.isArray(entities[def.listKey]) ? (entities[def.listKey] as unknown[]) : [];
         const { list } = assembleEntityList(def, fes, legacyList);
         report.counts[def.listKey] = list.length;
+        // 番号が変わる設計 (前の一覧の no と、新しい形で数える 1..N が違う)
+        const noOf = new Map(legacyList.filter(isRecord).map((r) => [r.id as string, r.no]));
+        const renumbered = list.filter((r, i) => typeof noOf.get(r.id as string) === "number" && noOf.get(r.id as string) !== i + 1).length;
+        if (renumbered) report.renumbered[def.listKey] = renumbered;
         const byFile = new Map(fes.map((f) => [f.id, f]));
         const legacyById = new Map(legacyList.filter(isRecord).map((r) => [r.id as string, r]));
         const ids = list.map((r) => r.id as string);
@@ -179,9 +188,12 @@ export async function migrateEntityListsStorage(root: string, to: StorageTarget,
             for (const k of def.editable) {
               if (ENTITY_DERIVED_FIELDS[def.listKey].includes(k) || !(k in row)) continue; // 一覧に無い欄は違いとみなさない
               const lv = row[k], fv = f.entry[k];
-              if (same(lv, fv)) continue;
-              // 画面の一覧でしか直せない欄は一覧の値。ほかはファイルの値 (原本はファイル。一覧の修理と同じ決まり)
-              const used = def.listKey === "screens" && SCREEN_LIST_WINS.has(k) ? "list" : "file";
+              // 既定の値 (画面の用途 page) とファイルに欄が無いのは同じ (既定の値をファイルに書き足さない)
+              if (sameEntityField(def.listKey, k, lv, fv)) continue;
+              // 画面の一覧でしか直せなかった欄は一覧の値。ほかはファイルの値 (原本はファイル。一覧の修理と同じ決まり)。
+              // 両方の形から移し直すとき (from: both) は、画面もファイルの値: 新しい形のあとは画面フローの直しもファイルに書かれるので、
+              // 取り込みで戻った前の枝の一覧の値は古い
+              const used = from === "single" && def.listKey === "screens" && SCREEN_LIST_WINS.has(k) ? "list" : "file";
               report.differences.push({ listKey: def.listKey, id, field: k, listValue: lv, fileValue: fv, used });
               if (used === "list") fields[k] = lv;
             }

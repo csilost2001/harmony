@@ -7,7 +7,7 @@
  *   並びは各設計のファイルの `order` (名前の隣。処理フローは `meta.order`)。同じ `order` は id の文字コードの順。番号 `no` は並びの順に 1..N を数える (保存しない)
  *
  * 両方あるとき (移しかけ・枝の取り込みで前の形の一覧が戻った) の決まり:
- * - 設計は両方の和 (一覧の行とファイル)。同じ id はファイルの値
+ * - 設計は両方の和 (一覧の行とファイル)。同じ id は、一覧で直せる欄もファイルから作る欄も、ファイルの値 (取り込みで戻った前の枝の古い一覧の値を見せない)
  * - 並びは前の形の一覧の並びを土台にし、一覧に無いファイルを、その後ろに order の順で並べる
  * - 書き込み (一覧の保存・7 種類の設計の保存・削除) は断る。移す命令をもう一度流すと片付く
  *
@@ -222,9 +222,8 @@ export function assembleEntityList(def: EntityListDef, files: readonly EntityFil
       used.add(row.id);
       const f = byId.get(row.id);
       if (f) {
-        const r = rowOf(f);
-        // 前の形の一覧の値を土台に、ファイルから作る欄をファイルの値にする (前の形の読み出しと同じ: 一覧で直せる欄は一覧の値)
-        out.push(f.entry ? { ...stripNo(row), ...pickDerived(def, f.entry) } : { ...stripNo(row), ...r });
+        // 同じ id は、ファイルの値 (新しい形のあとはファイルが原本。前の枝の古い一覧の値を見せない)。読めないファイルは一覧の行に印を付ける
+        out.push(f.entry ? { ...f.entry } : { ...stripNo(row), ...rowOf(f) });
       } else {
         out.push(stripNo(row));
       }
@@ -243,6 +242,19 @@ export function assembleEntityList(def: EntityListDef, files: readonly EntityFil
 
 const stripNo = (r: Rec): Rec => { const { no: _no, ...rest } = r; void _no; return rest; };
 
+/**
+ * 一覧の行の欄の既定の値 (ファイルに欄が無いときと同じ意味)。画面の用途は、無ければ page。
+ * 一覧とファイルを比べるとき、ファイルに無い欄と既定の値は同じとみなす (既定の値をファイルに書き足して差分を出さない)
+ */
+export const ENTITY_FIELD_DEFAULTS: Partial<Record<EntityListKey, Rec>> = { screens: { purpose: "page" } };
+
+/** 一覧の行の欄の値と、ファイルの値が同じ意味か (既定の値と欄が無いのは同じ) */
+export function sameEntityField(listKey: EntityListKey, field: string, a: unknown, b: unknown): boolean {
+  const d = ENTITY_FIELD_DEFAULTS[listKey]?.[field];
+  const norm = (v: unknown) => (v === undefined && d !== undefined ? d : v);
+  return JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+}
+
 /** 一覧の項目のうち、設計のファイルから作る欄 (更新日時・数など。backend の DERIVED_SUMMARY_FIELDS と同じ) */
 export const ENTITY_DERIVED_FIELDS: Record<EntityListKey, string[]> = {
   screens: ["updatedAt", "hasDesign"],
@@ -254,11 +266,6 @@ export const ENTITY_DERIVED_FIELDS: Record<EntityListKey, string[]> = {
   pageLayouts: ["updatedAt", "regionCount", "assignmentCount", "hasProcessFlow", "hasDesign"],
 };
 
-function pickDerived(def: EntityListDef, entry: Rec): Rec {
-  const out: Rec = {};
-  for (const k of ENTITY_DERIVED_FIELDS[def.listKey]) if (entry[k] !== undefined) out[k] = entry[k];
-  return out;
-}
 
 /**
  * 一覧を読んだときの写し (読んだときの値) を付ける印。readProject (backend)・loadRawProject (画面) が返す harmony.json の写しに付き、
@@ -397,10 +404,12 @@ export function planEntityListWrite(
         if (derived.has(k)) continue;
         const inc = r[k];
         if (k === "name" && (inc === undefined || inc === "")) continue;
-        if (JSON.stringify(inc) === JSON.stringify(e[k])) continue;
+        if (sameEntityField(def.listKey, k, inc, e[k])) continue;
+        // 行に無い欄は違いとみなさない (ファイルの欄を消さない)。消すのは、読んだときにあった値を、この保存で消したときだけ
+        if (inc === undefined && (!b || b[k] === undefined)) continue;
         if (!baseRows) { ignored.push({ id: f.id, field: k, listValue: inc, fileValue: e[k] }); continue; }
         // 読んだときから変えていない欄は書かない (いまのファイルが、ほかの人・git の取り込みで変わっていても戻さない)
-        if (b && JSON.stringify(inc) === JSON.stringify(b[k])) continue;
+        if (b && sameEntityField(def.listKey, k, inc, b[k])) continue;
         fields[k] = inc;
       }
     }

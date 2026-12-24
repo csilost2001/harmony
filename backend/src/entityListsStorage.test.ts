@@ -458,3 +458,86 @@ describe("読んだときの写し (ENTITY_LISTS_BASE) は JSON に出ない", (
     expect(JSON.stringify(attachEntityListsBase({ a: 1 }, { screens: [] }))).toBe('{"a":1}');
   });
 });
+
+// ── 移すときの一覧とファイルの違いの決まり (画面の例外・両方の形・既定の値・番号) ──────────────
+
+describe("移すときの、一覧とファイルで違う値の決まり", () => {
+  const hjOf = (root: string) => path.join(root, "harmony.json");
+  const screenRow = (hj: Rec, id: string) => (hj.entities.screens as Rec[]).find((e) => e.id === id)!;
+
+  it("前の形から移す: 画面は名前・種別・URL・まとまり・ページレイアウト・用途を一覧の値、成熟度はファイルの値。違いは used つきで全部返り、使わなかった側の版の場所も返る", async () => {
+    const root = await copySample("retail");
+    const hj = await readJson(hjOf(root));
+    const file = await screenFile(root, "cart");
+    Object.assign(screenRow(hj, "cart"), { name: "カート (一覧で改名)", kind: "list", path: "/basket", maturity: "draft" });
+    await writeJsonRaw(hjOf(root), hj);
+    const dry = (await migrateStorage(root, "split", { only: ["entity-lists"] })).results[0] as Rec;
+    const diffs = (dry.differences as Rec[]).filter((d) => d.listKey === "screens" && d.id === "cart");
+    expect(Object.fromEntries(diffs.map((d) => [d.field, d.used]))).toEqual({ name: "list", kind: "list", path: "list", ...(file.maturity !== "draft" ? { maturity: "file" } : {}) });
+    const r = (await migrateStorage(root, "split", { only: ["entity-lists"], apply: true })).results[0] as Rec;
+    const after = await screenFile(root, "cart");
+    expect([after.name, after.kind, after.path, after.maturity]).toEqual(["カート (一覧で改名)", "list", "/basket", file.maturity]);
+    expect(r.differences).toEqual(dry.differences);
+    const places = (r.backups as Rec[]).map((b) => String(b.file));
+    expect(places).toContain("screens/cart.json"); // 一覧の値を残した欄の、ファイルの前の値の版
+    expect(places).toContain("harmony.json"); // ファイルの値を残した欄の、一覧の前の値の版
+  }, 60_000);
+
+  it("両方の形から移し直す: 画面もファイルの値 (新しい形で直した名前が、取り込みで戻った前の枝の一覧の値に戻らない)。読むときもファイルの値を見せる", async () => {
+    const root = await copySample("diary");
+    const old = await readJson(hjOf(root));
+    await migrateStorage(root, "split", { only: ["entity-lists"], apply: true });
+    const id = (old.entities.screens as Rec[])[0].id as string;
+    const ui = await uiLoad(root);
+    (ui.project.entities.screens as Rec[]).find((e) => e.id === id)!.name = "新しい形で改名";
+    await uiSave(root, ui);
+    expect((await screenFile(root, id)).name).toBe("新しい形で改名");
+    const hj = await readJson(hjOf(root));
+    await writeJsonRaw(hjOf(root), { ...hj, entities: { ...hj.entities, screens: old.entities.screens } }); // 前の枝の一覧が戻った
+    clearFileSummariesForTest();
+    expect(((await readProject(root)) as Rec).entities.screens.find((e: Rec) => e.id === id).name).toBe("新しい形で改名");
+    const r = (await migrateStorage(root, "split", { only: ["entity-lists"], apply: true })).results[0] as Rec;
+    expect(r.from).toBe("both");
+    expect((await screenFile(root, id)).name).toBe("新しい形で改名");
+    for (const d of r.differences as Rec[]) expect(d.used).toBe("file");
+  }, 60_000);
+
+  it("画面の用途の既定の値 (page) は、ファイルに無ければ書き足さない (差分は order の 1 行だけ・戻すと 1 文字も違わない)", async () => {
+    const root = await copySample("retail");
+    const hj = await readJson(hjOf(root));
+    const dd = await dataDirOf(root);
+    const f = await screenFile(root, "inventory-list");
+    delete f.purpose;
+    await writeJsonRaw(path.join(dd, "screens", "inventory-list.json"), f);
+    screenRow(hj, "inventory-list").purpose = "page";
+    await writeJsonRaw(hjOf(root), hj);
+    git(root, "add", "-A"); git(root, "commit", "-q", "-m", "page");
+    const r = (await migrateStorage(root, "split", { only: ["entity-lists"], apply: true })).results[0] as Rec;
+    expect((r.differences as Rec[]).some((d) => d.field === "purpose")).toBe(false);
+    expect((await screenFile(root, "inventory-list")).purpose).toBeUndefined();
+    await migrateStorage(root, "single", { only: ["entity-lists"], apply: true });
+    expect(git(root, "diff", "--stat", "--", ".", ":!harmony.json")).toBe("");
+  }, 60_000);
+
+  it("一覧の番号に欠番があると、予行が「番号が変わる設計の数」を返す (並びは同じ)", async () => {
+    const root = await copySample("retail");
+    const hj = await readJson(hjOf(root));
+    (hj.entities.tables as Rec[]).forEach((t, i) => { t.no = i < 2 ? i + 1 : i + 3; }); // 3・4 が欠番
+    await writeJsonRaw(hjOf(root), hj);
+    const dry = (await migrateStorage(root, "split", { only: ["entity-lists"] })).results[0] as Rec;
+    expect(dry.renumbered).toEqual({ tables: (hj.entities.tables as Rec[]).length - 2 });
+  }, 60_000);
+});
+
+describe("新しい形: 欄の少ない行を足す一覧の保存は、画面のファイルの既定の欄を消さない", () => {
+  it("読んだ写しつきで { id, no, name, updatedAt } だけの行を足すと、画面のファイルに種別 (other)・URL (\"\") が残る", async () => {
+    const root = await copySample("diary");
+    await migrateStorage(root, "split", { only: ["entity-lists"], apply: true });
+    const ui = await uiLoad(root);
+    const list = ui.project.entities.screens as Rec[];
+    list.push({ id: "min-row", no: list.length + 1, name: "最小の行", updatedAt: "2026-12-25T00:00:00.000Z" });
+    await uiSave(root, ui);
+    const f = await screenFile(root, "min-row");
+    expect([f.name, f.kind, f.path]).toEqual(["最小の行", "other", ""]);
+  }, 60_000);
+});

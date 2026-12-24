@@ -58,6 +58,7 @@ try {
     if ("remove" in x) for (const f of x.remove) console.log(`  ${r.dryRun ? "消す" : "消した"}: ${f}`);
     if (x.kind === "entity-lists") {
       for (const d of x.differences) console.log(`  一覧とファイルで違う値: ${d.listKey} ${d.id} の ${d.field} (一覧 ${JSON.stringify(d.listValue)} / ファイル ${JSON.stringify(d.fileValue)}) → ${d.used === "list" ? "一覧" : "ファイル"}の値を残す`);
+      for (const [k, n] of Object.entries(x.renumbered)) console.log(`  番号 (No) が変わる設計: ${k} ${n} 件 (前の一覧の番号に欠番・重なりがあり、新しい形では並びの順に 1..N と数え直すため。並びは変わらない)`);
     } else {
       for (const d of x.differences) console.log(`  中身の違う部品: ${d.id} (違う欄: ${d.fields.join(", ")})。${d.used} の中身を使い、${d.unused} の中身は版に残${r.dryRun ? "します" : "しました"}`);
     }
