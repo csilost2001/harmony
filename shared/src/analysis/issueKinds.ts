@@ -118,6 +118,7 @@ export const ISSUE_KINDS: readonly IssueKindDef[] = [
   { id: "file-shape", name: "ファイルの中身・名前の食い違い", since: "2026-10-13", match: /ファイルの中身がオブジェクトではありません|ファイル名 \([^)]*\) と中の id \([^)]*\) が違います|^ファイルが大きすぎます|このままでは一覧・検査・設計書に含まれません|画面でワークスペースを開けなくなります/, howTo: "ファイルの中身を設計の形 (オブジェクト) に直すか、rename_entity で id とファイル名をそろえる (repair_registry で一覧も直せる)" },
   { id: "doc-shape", name: "形の違う項目 (読み飛ばしている所)", since: "2026-12-01", match: /^形の違う項目があります/, howTo: "get_business_flow / get_report で原本を読み、一覧であるはずの項目を一覧に直して save_business_flow / save_report で保存する" },
   { id: "layout-component-storage", name: "独自部品の保存の形", since: "2026-12-25", match: /^\[(?:both-forms|[a-z-]+)\] 独自部品|独自部品の(?:ファイル|保存)|中の独自部品は使えません|この独自部品は使えません|に components の一覧がありません|は独自部品 1 件の形|の独自部品の id「[^」]+」が、ファイル名と違います|に並び \(order の数\) がありません|^独自部品「[^」]+」(?:が .+ の 2 つにあります|と「[^」]+」は、大文字と小文字だけが違います|の中身が、)/, howTo: "独自部品を 1 件 1 ファイルの形 (layout-components/) にそろえる (docs/spec/layout-components.md。画面の「独自部品」から保存し直すと新しい形になる)" },
+  { id: "entity-list-storage", name: "設計の一覧の保存の形", since: "2026-12-25", match: /^\[(?:file-unreadable|both-forms)\] |設計の一覧が harmony\.json と各設計のファイルの両方にあります|^設計のファイル .+ が読めません/, howTo: "読めないファイルは JSON を直すか、要らなければ消す。両方の形があるときは designer__migrate_storage (to と apply: true) で片付ける (docs/spec/entity-lists-from-files.md)" },
   { id: "scaffold", name: "開発コンテナの雛形の更新", since: "2026-10-31", match: /開発コンテナの雛形|scaffold\.json|^雛形 \(|DB の版 \(techStack|技術スタックの DB の版|DB のメジャー版が変わります|^組合せが決まりません/, howTo: "get_scaffold_update で、いまの雛形と比べて取り込み、record_scaffold で記録する" },
 
   // ── 画面の部品の木・行き先 ──

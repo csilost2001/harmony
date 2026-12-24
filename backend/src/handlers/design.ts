@@ -23,6 +23,7 @@ import { listEntityVersions, readCurrentVersioned, restoreEntityVersionToFile, R
 import { persistDerivedUuids, repairRegistry } from "../workspaceHealth.js";
 import { migrateWorkspace } from "../schemaMigration.js";
 import { normalizeDesignFiles } from "../designFileNormalize.js";
+import { migrateStorage } from "../storageMigration.js";
 import { assertEntityIdMcp, stringList } from "../mcpHelpers.js";
 import { codeTag } from "../mcpGuard.js";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
@@ -396,6 +397,29 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
       const report = await normalizeDesignFiles(root, { apply });
       if (report.applied && report.changed.length) wsBridge.broadcast({ wsId: workspaceContextManager.getActivePath(sessionId), event: "projectChanged", data: { reload: true } });
       return json({ ...report, note: report.applied ? `${report.changed.length} ファイルをそろえました` : report.changed.length ? `予行です。${report.changed.length} ファイルがそろいます。書くには apply: true を付けて、もう一度呼んでください` : "そろえるファイルはありません" });
+    }
+
+    case "designer__migrate_storage": {
+      const to = a.to;
+      if (to !== "split" && to !== "single") throw new McpError(ErrorCode.InvalidParams, `to は "split" (新しい形) か "single" (前の形) で指定してください (got ${JSON.stringify(to)})`);
+      if (a.only !== undefined && !(Array.isArray(a.only) && a.only.every((x: unknown) => typeof x === "string"))) throw new McpError(ErrorCode.InvalidParams, "only は種類の名前の配列です (entity-lists・layout-components)");
+      const apply = a.apply === true;
+      if (apply) {
+        // 編集中の画面が、移す前の内容で上書き保存して、移した形を崩さないように (移行の道具と同じ)
+        const active = (wsBridge.editSessionList(sessionId).sessions as Array<{ state?: string }>).filter((s) => s.state === "Active");
+        if (active.length) throw new McpError(ErrorCode.InvalidRequest, `編集中のセッションが ${active.length} 件あるため、保存の形を移せません。編集を保存または破棄してから apply: true で呼んでください (予行は今でもできます)`);
+      }
+      let report: Awaited<ReturnType<typeof migrateStorage>>;
+      try { report = await migrateStorage(root, to, { apply, only: a.only as string[] | undefined }); }
+      catch (e) { if (e instanceof Error && /^知らない種類です/.test(e.message)) throw new McpError(ErrorCode.InvalidParams, e.message); throw e; }
+      if (report.blocked) {
+        const lines = report.results.flatMap((r) => r.blockers.map((b) => `- [${r.kind}] ${b}`));
+        return { content: [{ type: "text", text: `エラー: 保存の形を移せません (何も書いていません)。\n${lines.join("\n")}\n${JSON.stringify(report)}` }], isError: true };
+      }
+      const changed = report.results.some((r) => !r.noop);
+      if (!report.dryRun && changed) wsBridge.broadcast({ wsId: workspaceContextManager.getActivePath(sessionId), event: "projectChanged", data: { reload: true } });
+      const label = to === "split" ? "新しい形" : "前の形";
+      return json({ ...report, note: !changed ? `もう${label}です。することはありません` : report.dryRun ? `予行です (書いていません)。${label}へ移すには apply: true を付けて、もう一度呼んでください` : `${label}へ移しました (使わなかった側の値は backups の版に残っています)` });
     }
 
     case "designer__persist_uuids": {

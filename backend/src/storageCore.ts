@@ -294,6 +294,37 @@ export async function writeJSON(filePath: string, data: unknown): Promise<boolea
 }
 
 /**
+ * JSON のファイルを、渡した文字列のとおりに書く (書き方をそろえ直さない)。保存の形を移す命令が、order の 1 行だけを足す・外すのに使う (#1829)。
+ * 書く前の守り (保存の形の印・書き込みの直前の検査)・同じファイルの鍵・一時ファイル → rename・上書き前の版は writeJSON と同じ。
+ * 中身が JSON として読めない文字列は書かない。前と同じ文字列なら書かない (false)
+ */
+export async function writeJsonText(filePath: string, text: string): Promise<boolean> {
+  const data: unknown = JSON.parse(text);
+  await workspaceFormatWriteGuard(filePath, data);
+  for (const g of preWriteGuards) await g(filePath, data);
+  let written = false;
+  await guardedFileWriteWith(filePath, async () => {
+    const prevText = await fs.readFile(filePath, "utf-8").catch(() => null);
+    if (prevText === text) return prevText;
+    const tmp = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${process.pid}.${crypto.randomUUID()}.tmp`);
+    try {
+      await fs.writeFile(tmp, text, "utf-8");
+      await assertWorkspaceFormatForFile(filePath);
+      await backupBeforeOverwrite(filePath, text);
+      await assertWorkspaceFormatForFile(filePath);
+      await fs.rename(tmp, filePath);
+    } catch (e) {
+      await fs.rm(tmp, { force: true }).catch(() => undefined);
+      throw explainWriteError(e, filePath);
+    }
+    written = true;
+    await noteOwnWrite(filePath);
+    return text;
+  });
+  return written;
+}
+
+/**
  * harmony.json の一覧の項目の、設計のファイルから作る欄 (更新日時・数・画面の結び付きなど) を、いつも設計のファイルのいまの値にする (#1803)。
  * 渡された値は使わない (画面の一覧の保存・道具の一覧の更新・一覧の修理のどれでも同じ)。設計のファイルが無い・まだ読めていない項目は、渡された値のまま。
  * 全部のファイルは読み直さない (registrySummaries.ts がファイルごとに覚えている)

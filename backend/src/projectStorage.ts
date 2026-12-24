@@ -210,7 +210,7 @@ export async function writeProject(project: unknown, root: string): Promise<{ wa
 
 // 一覧にだけある画面の行 (画面フローで足した画面) から、画面のファイルを作る。一覧を持たない形の一覧の保存が使う (#1829)。
 // 中身は、前の形で画面の実体が無いときに一覧の行から作る既定の画面と同じ
-setEntityListsScreenFactory(async (root, row) => {
+export async function createScreenFromListRow(root: string, row: Record<string, unknown>): Promise<void> {
   const id = typeof row.id === "string" ? row.id : "";
   if (!id) return;
   assertEntityId(id, "screenId");
@@ -219,9 +219,12 @@ setEntityListsScreenFactory(async (root, row) => {
   assertPathContained(file, dataRoot);
   if (await fileExists(file)) return;
   const entity = buildDefaultScreenEntity(id, row, [], dataRoot);
+  // 用途 (ガジェット)・ページレイアウトも一覧の行の値を写す (前の形の既定の画面は写していなかった)
+  for (const k of ["purpose", "pageLayoutId"] as const) if (typeof row[k] === "string" && row[k]) entity[k] = row[k];
   await preserveOrAssignUuid("screen", entity, file);
   await writeJSON(file, entity);
-});
+}
+setEntityListsScreenFactory(createScreenFromListRow);
 
 /** 各種データファイルの更新時刻を取得（存在しないなら null） */
 export async function getFileMtime(kind: string, root: string, id?: string): Promise<number | null> {

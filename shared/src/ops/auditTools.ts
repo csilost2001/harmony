@@ -43,6 +43,7 @@ export const AI_TOOLS_NOT_ATTRIBUTED: Readonly<Record<string, string>> = {
   undo_rename: "改名の取り消し (複数のファイルにまたがる)",
   repair_registry: "一覧 (harmony.json) の修復 (設計の内容の変更ではない)", persist_uuids: "uuid の保存 (設計の内容の変更ではない)",
   format_design_files: "ファイルの書き方 (欄の並び・字下げ) をそろえる (設計の内容の変更ではない)",
+  migrate_storage: "保存の形 (設計のファイルの分け方) の移し替え (設計の中身は変わらない)",
   save_all: "未保存の全タブの保存 (どの設計かを、記録から引けない)",
   record_generation: "生成の記録 (設計の内容の変更ではない)",
   record_scaffold: "開発コンテナの雛形の記録 (設計の内容の変更ではない)",

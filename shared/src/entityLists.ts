@@ -38,7 +38,7 @@ export interface EntityListDef {
 
 /** 7 種類 (一覧の並びも、この順) */
 export const ENTITY_LIST_DEFS: readonly EntityListDef[] = [
-  { listKey: "screens", kind: "screen", dirs: ["screens"], holder: "root", editable: ["name", "description", "maturity", "kind", "purpose", "path", "pageLayoutId", "groupId"] },
+  { listKey: "screens", kind: "screen", dirs: ["screens"], holder: "root", editable: ["name", "maturity", "kind", "purpose", "path", "pageLayoutId", "groupId"] },
   { listKey: "tables", kind: "table", dirs: ["tables"], holder: "root", editable: ["name", "maturity", "physicalName", "category"] },
   { listKey: "processFlows", kind: "processFlow", dirs: ["process-flows", "actions"], holder: "meta", editable: ["name", "maturity", "flowType"] },
   { listKey: "views", kind: "view", dirs: ["views"], holder: "root", editable: ["name", "maturity", "physicalName"] },
@@ -188,6 +188,11 @@ export interface EntityListIssue {
   /** データフォルダからの相対の道 (harmony.json のときは "harmony.json") */
   file: string;
   id?: string;
+}
+
+/** 一覧の保存の形の指摘を、点検 (要確認) の指摘の形にする。区分は「設計の一覧の保存」 */
+export function entityListStorageDocIssues(issues: readonly EntityListIssue[]): Array<{ severity: "error" | "warning" | "info"; section: string; message: string; detail: string; location: { path: string } }> {
+  return issues.map((i) => ({ severity: i.severity, section: "設計の一覧の保存", message: i.message, detail: `[${i.code}] ${i.message}`, location: { path: i.file } }));
 }
 
 /** 一覧の項目のうち、読めないファイルの印 (画面が「読めない」と出す。保存の時は無視する) */
