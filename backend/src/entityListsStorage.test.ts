@@ -413,7 +413,7 @@ describe("移す途中で止まっても失わない・移すあいだのほか�
     for (const k of ["screens", "tables", "processFlows"]) expect(listIds(after, k)).toEqual(listIds(before, k));
   }, 60_000);
 
-  it("移す最中に、ほかの書き込みは「保存の形を移している最中」で断られるか、移す前・後に入る。終わったあとは新しい形で、どの設計も失わない", async () => {
+  it("移す最中のほかの書き込みは、移し終わるまで待って書かれる (断られない)。終わったあとは新しい形で、どの設計も失わない", async () => {
     const root = await copySample("retail");
     const dd = await dataDirOf(root);
     const results: string[] = [];
@@ -433,7 +433,8 @@ describe("移す途中で止まっても失わない・移すあいだのほか�
     stop = true;
     await writer;
     expect(r.blocked).toBe(false);
-    expect(results.filter((x) => x.startsWith("other"))).toEqual([]);
+    expect(results.filter((x) => x !== "ok")).toEqual([]);
+    expect(results.length).toBeGreaterThan(0);
     clearFileSummariesForTest();
     const raw = await readJson(path.join(root, "harmony.json"));
     expect(raw.storageFormat.split).toContain("entity-lists");

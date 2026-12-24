@@ -10,7 +10,7 @@
  * - → 新しい形: (1) 各設計のファイルに前の一覧の並びを保つ order を書く (一覧にだけある画面は画面のファイルを作る。画面の一覧でしか直せない欄は一覧の値を書く)
  *   (2) 読み直して、作った一覧が前の一覧と同じかを確かめる (3) harmony.json から一覧を外し、印に entity-lists を足す (1 回の置き換え)
  * - → 前の形: (1) 設計のファイルから作った一覧を harmony.json に書き、印から entity-lists を外す (2) 設計のファイルから order を外す
- * 移すあいだ、同じワークスペースへのほかの書き込みは断る (storageCore の runStorageMigration)。
+ * 移すあいだ、同じワークスペースへのほかの書き込みは、移し終わるまで待つ (60 秒を越えたら断る。storageCore の runStorageMigration)。
  */
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -293,8 +293,9 @@ export async function migrateEntityListsStorage(root: string, to: StorageTarget,
 
   const first = await plan();
   if (first.report.noop || first.report.blockers.length || !apply) return first.report;
-  // 実行: ほかの書き込みを断り、一覧を書く手続きの鍵を取ってから、もう一度計画して (待つあいだの変化を入れる) 書く
-  return runStorageMigration(root, () => withProjectLock(root, async () => {
+  // 実行: 一覧を書く手続きの鍵を取ってから、ほかの書き込みを待たせる印を立て (鍵を持ったまま待つ書き込みが無いように、この順)、
+  // もう一度計画して (鍵を待つあいだの変化を入れる) 書く
+  return withProjectLock(root, () => runStorageMigration(root, async () => {
     const p = await plan();
     if (p.report.noop || p.report.blockers.length) return p.report;
     await p.run();

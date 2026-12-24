@@ -232,6 +232,10 @@ export async function writeJSON(filePath: string, data: unknown): Promise<boolea
   // この版が知らない保存の形のワークスペースには書かない (開いているあいだに外で印が変わったときも。#1828)
   await workspaceFormatWriteGuard(filePath, data);
   for (const g of preWriteGuards) await g(filePath, data);
+  // 保存の形を移している最中なら、ファイルの鍵を取る前に、移し終わるまで待つ (鍵を持ったまま待つと、移す命令がこの鍵を待って止まる。#1829)
+  if (path.basename(filePath) === "harmony.json" || ENTITY_DIR_NAMES.has(path.basename(path.dirname(filePath)))) {
+    await (await registryFiles()).waitForMigrationBeforeWrite(filePath, inStorageMigration());
+  }
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   let written = false;
   // 同じファイルへの書き込みは 1 本ずつ。MCP の置き換えの道具が見た版を渡していれば、書く直前に確かめる (#1797。writeExpectations.ts)

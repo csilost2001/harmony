@@ -39,21 +39,35 @@ export class EntityListsBothFormsError extends Error {
 
 // ── 移す命令の最中 ─────────────────────────────────────────────────────────────
 
-/** 移す命令が動いているワークスペース (root → 移す命令の印)。そのあいだ、ほかの書き込みは断る */
-const migrating = new Map<string, symbol>();
-/** いま動いている処理が、移す命令そのものか (AsyncLocalStorage は storageCore が持つ。ここは印の照合だけ) */
-export function migrationTokenOf(root: string): symbol | undefined { return migrating.get(path.resolve(root)); }
+/** 移す命令が動いているワークスペース (root → 移す命令の印と、終わりを待つ約束)。そのあいだ、ほかの書き込みは終わるまで待つ */
+const migrating = new Map<string, { token: symbol; done: Promise<void>; finish: () => void }>();
+export function migrationTokenOf(root: string): symbol | undefined { return migrating.get(path.resolve(root))?.token; }
 export function beginMigration(root: string): symbol {
   const key = path.resolve(root);
   if (migrating.has(key)) throw new Error(`このワークスペース (${root}) は、いま保存の形を移している最中です。終わってから、もう一度流してください`);
-  const t = Symbol("migration");
-  migrating.set(key, t);
-  return t;
+  const token = Symbol("migration");
+  let finish = (): void => undefined;
+  const done = new Promise<void>((r) => { finish = r; });
+  migrating.set(key, { token, done, finish });
+  return token;
 }
 export function endMigration(root: string, token: symbol): void {
   const key = path.resolve(root);
-  if (migrating.get(key) === token) migrating.delete(key);
+  const m = migrating.get(key);
+  if (m?.token === token) { migrating.delete(key); m.finish(); }
 }
+/**
+ * 書き込みの前 (ファイルの鍵を取る前) に呼ぶ: そのファイルのワークスペースで保存の形を移している最中なら、終わるまで待つ。
+ * harmony.json と、7 種類の設計のフォルダのファイルだけを見る (呼ぶ側が道で先に見分ける)
+ */
+export async function waitForMigrationBeforeWrite(filePath: string, inMigration: boolean): Promise<void> {
+  if (inMigration || migrating.size === 0) return;
+  const root = path.basename(filePath) === "harmony.json" ? path.dirname(filePath) : await findWorkspaceRoot(filePath);
+  if (root) await waitIfMigrating(root, inMigration);
+}
+
+/** 移す命令の最中のほかの書き込みが、終わるまで待つ長さ。越えたら断る (書かない) */
+export const MIGRATION_WAIT_MS = 60_000;
 export const MIGRATING_MARK = "保存の形を移している最中です";
 
 // ── 読む ───────────────────────────────────────────────────────────────────────
@@ -159,11 +173,24 @@ export async function writeEntityListsThrough(
   return report;
 }
 
-/** 移す命令の最中のほかの書き込み・両方の形のときの書き込みを断る (harmony.json と 7 種類の設計のファイル) */
-function refuseIfMigrating(root: string, inMigration: boolean): void {
-  if (migrationTokenOf(root) && !inMigration) {
-    throw new Error(`${MIGRATING_MARK} (${root})。終わってから、もう一度保存してください (いまの内容は書いていません)`);
-  }
+/**
+ * 移す命令の最中のほかの書き込み (harmony.json と 7 種類の設計のファイル) は、移し終わるまで待つ (移したあとの形で書く)。
+ * MIGRATION_WAIT_MS を越えたら断る (書かない)。移す命令は、一覧を書く手続きの鍵を取ってから印を立て、印を下ろしてから鍵を放すので、
+ * 鍵を持ったまま待つ書き込みは無い (待ち合いにならない)
+ */
+async function waitIfMigrating(root: string, inMigration: boolean, insideFileLock = false): Promise<void> {
+  if (inMigration) return;
+  const m = migrating.get(path.resolve(root));
+  if (!m) return;
+  // ファイルの鍵の中 (writeJSON の中) で、鍵を取ったあとに移し始めたとき: 待つと、移す命令がこのファイルの鍵を待つので、待たずに断る
+  if (insideFileLock) throw new Error(`${MIGRATING_MARK} (${root})。保存を断りました (いまの内容は書いていません)。もう一度保存してください`);
+  let timer: NodeJS.Timeout | undefined;
+  const timedOut = await Promise.race([
+    m.done.then(() => false),
+    new Promise<boolean>((r) => { timer = setTimeout(() => r(true), MIGRATION_WAIT_MS); }),
+  ]);
+  if (timer) clearTimeout(timer);
+  if (timedOut) throw new Error(`${MIGRATING_MARK} (${root})。${MIGRATION_WAIT_MS / 1000} 秒待っても終わらないため、保存を断りました (いまの内容は書いていません)。終わってから、もう一度保存してください`);
 }
 
 /** 最後の一覧の保存の知らせ (返りに載せる)。harmony.json の道 → 知らせ */
@@ -186,7 +213,7 @@ export async function prepareHarmonyWrite(
   writeJSON: (file: string, data: unknown) => Promise<boolean>, makeScreen: ScreenFactory | null,
 ): Promise<unknown> {
   const root = path.dirname(filePath);
-  refuseIfMigrating(root, inMigration);
+  await waitIfMigrating(root, inMigration, true); // writeJSON の鍵の中 (待つのは鍵の前の waitForMigrationBeforeWrite)
   if (!isRecord(next)) return next;
   let out: Rec = next;
   if (!inMigration && isRecord(prev)) {
@@ -255,7 +282,7 @@ export function entityFileOf(dataRoot: string, filePath: string): { def: EntityL
 }
 
 /** ワークスペースの、7 種類の設計のファイルを消す・書く前の守り (両方の形・移す命令の最中) */
-export async function assertEntityFileWritable(filePath: string, inMigration: boolean): Promise<{ root: string; dataRoot: string; def: EntityListDef; id: string; split: boolean } | null> {
+export async function assertEntityFileWritable(filePath: string, inMigration: boolean, insideFileLock = false): Promise<{ root: string; dataRoot: string; def: EntityListDef; id: string; split: boolean } | null> {
   const root = await findWorkspaceRoot(filePath);
   if (!root) return null;
   const state = await workspaceStorageStateAt(root);
@@ -263,7 +290,7 @@ export async function assertEntityFileWritable(filePath: string, inMigration: bo
   const dataRoot = path.join(root, state.dataDir);
   const hit = entityFileOf(dataRoot, path.resolve(filePath));
   if (!hit) return null;
-  refuseIfMigrating(root, inMigration);
+  await waitIfMigrating(root, inMigration, insideFileLock);
   if (!inMigration && state.entityListsSplit && state.legacyEntityLists) throw new EntityListsBothFormsError(path.join(root, "harmony.json"));
   return { root, dataRoot, ...hit, split: state.entityListsSplit };
 }
@@ -273,7 +300,7 @@ export async function assertEntityFileWritable(filePath: string, inMigration: bo
  * いまのファイルの order を残す (無ければ、その種類のいまの最大の次の 10 の倍数を振る)。返りは書く中身
  */
 export async function prepareEntityFileWrite(filePath: string, next: unknown, prev: unknown, inMigration: boolean): Promise<unknown> {
-  const t = await assertEntityFileWritable(filePath, inMigration);
+  const t = await assertEntityFileWritable(filePath, inMigration, true);
   if (!t || !t.split || inMigration) return next;
   const h = holderOf(t.def, next);
   if (!h || (typeof h.order === "number" && Number.isFinite(h.order))) return next;
