@@ -48,6 +48,7 @@ export const ISSUE_KINDS: readonly IssueKindDef[] = [
   { id: "custom-rule", name: "独自ルールの違反", since: "2026-10-14", match: /^ルール「[^」]+」: /, section: /^(?!読み込み$)/, howTo: "design-check.json の独自ルール (設計の分析の「ルール」) が求める形に、その設計を直す。ルールが合っていなければ、ルールの側を直す" },
 
   // ── 読み込み・ファイル ──
+  { id: "entity-list-storage", name: "設計の一覧の保存の形", since: "2026-12-25", match: /^\[(?:file-unreadable|both-forms)\] 設計の(?:ファイル|一覧)|設計の一覧が harmony\.json と各設計のファイルの両方にあります|^設計のファイル .+ が読めません/, howTo: "読めないファイルは JSON を直すか、要らなければ消す。両方の形があるときは designer__migrate_storage (to と apply: true) で片付ける (docs/spec/entity-lists-from-files.md)" },
   { id: "file-unreadable", name: "読めないファイル", since: "2026-10-11", match: /を読めない \(または見つからない\) ため、検査に含まれていません|を読めない \(JSON が壊れている\) ため|JSON として読めません/, section: /^(?!読み込み$)|^読み込み$/, howTo: "ファイルの JSON の誤りを直すか、list_versions → restore_version で保存前の版に戻す" },
   { id: "check-settings", name: "点検の設定・設計書の体裁のファイルの読めない項目", since: "2026-10-14", section: /^読み込み$/, match: /design-check\.json|document-template\.json|^抑制 \d+ 件目|^ルール (?:\d+ 件目|「[^」]+」: )/, howTo: "データフォルダの design-check.json (抑制・独自ルール) か document-template.json の、指摘の項目を直す (画面の「設計の分析」の「ルール」・設計書の体裁からも直せる)" },
   { id: "registry-mismatch", name: "一覧 (harmony.json) とファイルの食い違い", since: "2026-10-12", match: /harmony\.json の一覧に載っていません|一覧 \(harmony\.json\) にありますが、ファイル|が見つかりません。一覧から外すには|読み出しでは一覧に足して扱っています|uuid がファイルに保存されていない設計が/, howTo: "repair_registry で一覧を直す (ファイルが要るなら restore_version で戻す)", bulk: "repair_registry で一覧の食い違いをまとめて直す" },

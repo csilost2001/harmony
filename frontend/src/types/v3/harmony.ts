@@ -31,11 +31,13 @@ import type {
 /** entities.* 配列要素の共通プロパティ。一覧 UI 表示用最小メタ。 */
 export interface EntryBase {
   id: EntityId;
-  /** 物理順 (1..N)。一覧の並び替え永続化に使用。 */
+  /** 一覧の番号 (1..N)。前の形では並びの永続化に使う。一覧を持たない形 (#1829) では保存せず、読むときに order の順に数える */
   no: number;
   name: DisplayName;
   updatedAt: Timestamp;
   maturity?: Maturity;
+  /** 読むときに付く印: 一覧を持たない形で、この設計のファイルが読めない (名前は id)。保存の形の一部ではない */
+  unreadable?: boolean;
 }
 
 export interface ScreenEntry extends EntryBase {
@@ -234,9 +236,9 @@ export interface HarmonyTechStack {
 
 /** 保存の形の印 (`harmony.json` の `storageFormat`) */
 export interface HarmonyStorageFormat {
-  /** 保存の形の数。1 = いまの形 */
+  /** 保存の形の数。1 = いまの読み方の決まり (分けた種類は split の名前で表す) */
   version: number;
-  /** 1 件 1 ファイルに分けた種類の名前 (例: registry・conventions)。知らない名前が 1 つでもあれば、読む側は断る */
+  /** 1 件 1 ファイルに分けた種類の名前 (entity-lists = 設計の一覧を持たず各設計のファイルの order で並べる形)。知らない名前が 1 つでもあれば、読む側は断る */
   split?: string[];
   /** この保存の形へ移した Harmony の版 (人に見せるだけで判定に使わない。型も問わない。移す命令は文字で書く。保存のたびには書き換えない) */
   writtenBy?: unknown;

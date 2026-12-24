@@ -47,6 +47,7 @@ import { reportFailure, runReporting } from "../../utils/failureToast";
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
 import { LIST_TITLES } from "../common/listTitles";
+import { UnreadableMark } from "../common/UnreadableMark";
 
 const STORAGE_KEY = "list-view-mode:gadget-list";
 const TAB_ID = makeTabId("gadget-list", "main");
@@ -386,6 +387,7 @@ export function GadgetListView() {
         <span className="screen-table-name">
           <i className={`bi ${SCREEN_KIND_ICONS[s.kind] ?? "bi-puzzle"} screen-table-icon`} />
           {s.name}
+          <UnreadableMark item={s} />
         </span>
       ),
     },

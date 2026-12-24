@@ -81,6 +81,7 @@ const KIND_SAMPLES: Record<string, [section: string, detail: string]> = {
   "flow-validation-rules": ["処理フロー 処理1", "アクション a1 の工程 v-1: 欄「a」の regex の rules に pattern か patternRef がありません。確かめを生成できません"],
   "job-definition": ["ジョブ J", "間隔「P」が、ISO 8601 の期間 (例: PT15M) になっていません"],
   "kanban": ["ビュー定義 board", "カンバン: 列の id「zzLaneK」が重なっています"],
+  "entity-list-storage": ["設計の一覧の保存", "[file-unreadable] 設計のファイル tables/cart.json が読めません (JSON として読めません)。一覧には id で出し、ほかの設計は読み続けます"],
   "layout-component-storage": ["独自部品の保存", "[both-forms] 独自部品が、前の形 (layout-components.json) と新しい形 (layout-components/) の両方にあります (前の形にだけある部品 1 件・中身の違う部品 0 件)。読むときは両方を合わせ、同じ id は新しい形を使います。片付くまで独自部品の保存・削除はできません。移す命令 (designer__migrate_layout_components を apply: true で。to は残したい形) をもう一度流してください"],
   "layout-duplicate-id": ["帳票 納品書", "部 ID「zzSec1」が重複しています"],
   "layout-nesting": ["画面 顧客", "ボタンは表の中に置けません"],

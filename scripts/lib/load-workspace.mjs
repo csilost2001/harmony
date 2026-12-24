@@ -4,7 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { LAYOUT_COMPONENTS_DIR, LAYOUT_COMPONENTS_FILE, UnsupportedWorkspaceFormatError, assertWorkspaceFormat, dropBrokenFlowParts, layoutComponentStorageDocIssues, mergeLayoutComponentSources, parseCheckSettings, parseDocTemplate, sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, summarizeOpenApi } from "@harmony/shared";
+import { ENTITY_LIST_DEFS, assembleEntityList, entityListStorageDocIssues, entryOfDoc, hasLegacyEntityLists, isEntityListsSplit, orderOfDoc, LAYOUT_COMPONENTS_DIR, LAYOUT_COMPONENTS_FILE, UnsupportedWorkspaceFormatError, assertWorkspaceFormat, dropBrokenFlowParts, layoutComponentStorageDocIssues, mergeLayoutComponentSources, parseCheckSettings, parseDocTemplate, sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, summarizeOpenApi } from "@harmony/shared";
 
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; } };
 /** ファイルが無ければ null、あるのに読めない (JSON が壊れている) ときは例外 */
@@ -39,6 +39,45 @@ function loadLayoutComponents(dataDir, problems, warn) {
     problems.push(i);
   }
   return merged.components;
+}
+
+/**
+ * harmony.json を読み、一覧を持たない形 (印の split に entity-lists。#1829) なら、7 種類の一覧を各設計のファイルから作って entities に入れた写しを返す
+ * (backend の readProject と同じ決まり。shared の assembleEntityList)。前の形はそのまま。harmony.json が読めなければ null。
+ * 外の道具が一覧を読むときは、harmony.json の entities を直接読まずにこれを使う (どちらの形も同じに読める)
+ * @param {string} dir ワークスペースのルート
+ * @returns {{ harmony: any, issues: Array<object> } | null}
+ */
+export function readHarmonyWithEntityLists(dir) {
+  const harmony = readJson(path.join(dir, "harmony.json"));
+  if (!harmony || typeof harmony !== "object") return null;
+  if (!isEntityListsSplit(harmony)) return { harmony, issues: [] };
+  const dataDir = path.join(dir, harmony.dataDir ?? "harmony");
+  const legacy = hasLegacyEntityLists(harmony);
+  const entities = { ...(harmony.entities ?? {}) };
+  const issues = [];
+  for (const def of ENTITY_LIST_DEFS) {
+    const seen = new Map();
+    for (const d of def.dirs) {
+      const abs = path.join(dataDir, d);
+      if (!fs.existsSync(abs)) continue;
+      for (const n of fs.readdirSync(abs).sort()) {
+        if (!n.endsWith(".json") || n.startsWith(".") || n.endsWith(".design.json")) continue;
+        const id = n.slice(0, -5);
+        if (seen.has(id)) continue;
+        const file = `${d}/${n}`;
+        let doc;
+        try { doc = JSON.parse(fs.readFileSync(path.join(abs, n), "utf8")); } catch { seen.set(id, { id, file, error: "JSON として読めません" }); continue; }
+        if (!doc || typeof doc !== "object" || Array.isArray(doc)) { seen.set(id, { id, file, error: "オブジェクトではありません" }); continue; }
+        seen.set(id, { id, file, entry: entryOfDoc(def, id, doc), order: orderOfDoc(def, doc) });
+      }
+    }
+    const r = assembleEntityList(def, [...seen.values()], legacy && Array.isArray(entities[def.listKey]) ? entities[def.listKey] : null);
+    entities[def.listKey] = r.list;
+    issues.push(...r.issues);
+  }
+  if (legacy) issues.push({ severity: "warning", code: "both-forms", listKey: "screens", file: "harmony.json", message: "設計の一覧が harmony.json と各設計のファイルの両方にあります。読むのは続けますが、Harmony では一覧の保存と設計の保存・削除を断ります。designer__migrate_storage (npm run migrate:storage) で片付けてください" });
+  return { harmony: { ...harmony, entities }, issues };
 }
 
 let _version;
@@ -88,10 +127,14 @@ export function loadWorkspaceInput(dir, warn = console.warn) {
     try { return readJsonStrict(p); } catch { report("error", `${label} を読めない (JSON が壊れている) ため設計書に含めません`); return null; }
   };
 
-  const harmony = readJson(path.join(dir, "harmony.json"));
-  if (!harmony) return null;
+  const rawHarmony = readJson(path.join(dir, "harmony.json"));
+  if (!rawHarmony) return null;
   // この版が知らない保存の形 (storageFormat)・スキーマの版のワークスペースは、読み違えないよう、読む前に断る (#1828)
-  assertWorkspaceFormat(harmony, { harmonyVersion: harmonyVersion(), where: dir });
+  assertWorkspaceFormat(rawHarmony, { harmonyVersion: harmonyVersion(), where: dir });
+  // 一覧を持たない形 (#1829) は、各設計のファイルから一覧を作る (並び・番号は backend と同じ)。読めないファイルは下の listJson が知らせる
+  const withLists = readHarmonyWithEntityLists(dir);
+  const harmony = withLists?.harmony ?? rawHarmony;
+  for (const i of entityListStorageDocIssues((withLists?.issues ?? []).filter((x) => x.code !== "file-unreadable"))) problems.push(i);
   const dataDir = path.join(dir, harmony.dataDir ?? "harmony");
 
   // 画面は harmony.json の登録順に並べる

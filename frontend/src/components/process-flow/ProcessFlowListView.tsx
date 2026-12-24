@@ -67,6 +67,7 @@ import { EmptyState } from "../common/EmptyState";
 import { presetEditLevel } from "../../hooks/useEditLevel";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { LIST_TITLES } from "../common/listTitles";
+import { UnreadableMark } from "../common/UnreadableMark";
 
 const ALL_TYPES: ProcessFlowType[] = ["screen", "batch", "scheduled", "system", "common", "other"];
 const STORAGE_KEY = "list-view-mode:process-flow-list";
@@ -706,7 +707,7 @@ export function ProcessFlowListView() {
       header: "名前",
       sortable: true,
       sortAccessor: (g) => g.name,
-      render: (g) => <span className="process-flow-list-name">{g.name}</span>,
+      render: (g) => <span className="process-flow-list-name">{g.name}<UnreadableMark item={g} /></span>,
     },
     {
       key: "type",

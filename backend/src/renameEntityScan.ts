@@ -2,7 +2,7 @@
  * rename の参照走査 (ref scan。preview と実際の更新に共通。読み取りの事前検査とキャッシュを含む)。
  * renameEntity.ts から #1611 で分けた (動きは変えていない。公開の export は renameEntity.ts から出し直す)。
  */
-import { resolveDataRoot, listExistingEntityIds, readProject, readScreenEntity, readTable, readProcessFlow, readSequence, readView, readViewDefinition, readPageLayout, readScreenFlowPositions, readErLayout, erLayoutFile } from "./projectStorage.js";
+import { resolveDataRoot, listExistingEntityIds, readProjectRaw, readScreenEntity, readTable, readProcessFlow, readSequence, readView, readViewDefinition, readPageLayout, readScreenFlowPositions, readErLayout, erLayoutFile } from "./projectStorage.js";
 import type { RefLocation, RenameEntityType } from "./renameTypes.js";
 import { readFileContentOrNull } from "./renameCommon.js";
 import { loadComponentParamKinds, rewriteComponentScreenArgs, rewriteErLayoutPositionsKeys, rewriteGenericDefinitionPathRefs, rewriteHarmonyEntitiesId, rewriteLayoutComponentsScreenRefs, rewriteScreenFlowPositionsKeys } from "./renameRewriters.js";
@@ -322,8 +322,9 @@ export async function scanAllRefs(
     });
   }
 
-  // 8. harmony.json (screen rename で screenTransitions / entities.screens[].id 参照)
-  const projectData = await readProject(root);
+  // 8. harmony.json (screen rename で screenTransitions / entities.screens[].id 参照)。
+  // 中身の文字列を書き換えて書くので、ファイルのそのままの中身を読む (一覧を持たない形で、作った一覧を harmony.json に書き戻さない。#1829)
+  const projectData = await readProjectRaw(root);
   if (projectData) {
     sources.push({
       entityKind: "project", entityId: "harmony.json",

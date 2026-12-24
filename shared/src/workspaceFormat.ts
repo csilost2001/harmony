@@ -15,14 +15,17 @@
  * - `writtenBy` は人に見せるだけで、判定に使わない
  * すでにある独自部品の 1 件 1 ファイルの形 (layout-components/。#1801) には印が無く、そのまま読む (印を後から求めて、今のワークスペースを断らない)。
  *
- * この版は印をどこにも書かない (書くのは、ファイルの分け方を変える後の版の、移す命令)。仕様: docs/spec/schema-migration.md「保存の形の印」
+ * 印を書くのは、保存の形を移す命令だけ (保存のたびには書き換えない)。仕様: docs/spec/schema-migration.md「保存の形の印」
  */
 
 /** この版の Harmony が読み書きできる保存の形の、いちばん大きい数 (印が無いワークスペースは 1) */
 export const SUPPORTED_STORAGE_FORMAT = 1;
 
-/** この版の Harmony が知っている、分けた種類 (`storageFormat.split`) の名前。いまは無い (分ける変更が 1 つ入るごとに足す) */
-export const KNOWN_STORAGE_SPLITS: readonly string[] = [];
+/**
+ * この版の Harmony が知っている、分けた種類 (`storageFormat.split`) の名前 (分ける変更が 1 つ入るごとに足す)。
+ * - `entity-lists`: 設計の一覧 (7 種類) を harmony.json に持たず、各設計のファイルから作る形 (#1829。entityLists.ts)
+ */
+export const KNOWN_STORAGE_SPLITS: readonly string[] = ["entity-lists"];
 
 /** この版の Harmony が読むスキーマの版 (`schemaVersion`)。これより新しい `vN` は断る */
 export const SUPPORTED_SCHEMA_VERSION = "v3";

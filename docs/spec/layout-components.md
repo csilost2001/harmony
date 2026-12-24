@@ -131,8 +131,8 @@ category: ui
 
 #### 移す命令 (既定は予行)
 
-- MCP: `designer__migrate_layout_components` (`to: "split"` = 1 件 1 ファイル / `to: "single"` = 1 つのファイル、`apply: true` で書く)
-- コマンド: `npm run migrate:layout-components -- <workspace-dir> [--to split|single] [--apply]`
+- MCP: `designer__migrate_storage` の `only: ["layout-components"]` (`to: "split"` = 1 件 1 ファイル / `to: "single"` = 1 つのファイル、`apply: true` で書く)。前からの `designer__migrate_layout_components` も同じ動き (種類をまとめて移す命令に広げた。[entity-lists-from-files.md](entity-lists-from-files.md) 4 章)
+- コマンド: `npm run migrate:storage -- <workspace-dir> --only layout-components [--to split|single] [--apply]` (`npm run migrate:layout-components -- <workspace-dir> …` も同じ)
 
 | 向き | 書く順 |
 |---|---|
@@ -181,7 +181,7 @@ category: ui
 - 一覧の行には、設計を保存するたびに変わる写しの値 (`updatedAt`・`columnCount`・`hasDesign` など) があり、別々の設計を直しても、近い行どうしでぶつかる
 - 画面の遷移 (`entities.screenTransitions`) も 1 つの配列
 
-案: (1) 写しの値 (`updatedAt`・`columnCount`・`hasDesign`) を `harmony.json` に書かず、設計のファイルから読むときに求める (一覧に載っていないファイルを合わせて読む仕組み `registryMerge` が既にある) / (2) 番号 (`no`) を、独自部品の `order` と同じ「間を空けた並びの数 + 同じ値は id の順」にし、表示の番号は読むときに振る / (3) 一覧の並び・まとまりだけを残し、行の中身は設計のファイルを正とする / (4) 画面の遷移を、遷移元の画面のファイルに持たせる。どれも `harmony.json` の形と画面・点検・生成に広く関わるので、別の課題で決める。
+設計の一覧は、#1829 で「一覧を持たない形」(各設計のファイルの `order`。独自部品と同じ決まり) にした ([entity-lists-from-files.md](entity-lists-from-files.md))。画面の遷移は後の課題で分ける。
 
 ### 2.2 参照: 画面の `layout` に置く部品 (`type: "component"`)
 

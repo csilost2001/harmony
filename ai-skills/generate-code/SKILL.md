@@ -74,7 +74,7 @@ RFC #1021 で追加された以下の 3 種類の入力に対して、code gener
 /generate-code --workspace <wsId> [出力先]      # 指定 wsId を active 扱いで bulk 実行
 ```
 
-- `--all`: active workspace の `project.json` / `harmony.json` から `entities.processFlows[]`, `entities.screens[]`, `entities.pageLayouts[]` を全て読み、各 ID に対して Step 1 以降を順次実行する。加えて、`<dataDir>/generic-definitions/job-definition/*.json` と `state-machine/*.json` があれば、Step 3-E で常駐の部品を生成する (汎用定義は harmony.json の一覧に載らないので、フォルダから読む)
+- `--all`: active workspace の設計の一覧 (処理フロー・画面・ページレイアウト) を全て読み (一覧は MCP の `designer__list_process_flows` / `designer__list_screens` / `designer__list_page_layouts` で読む (harmony.json に一覧を持たない保存の形でも同じ一覧が返る。MCP が無いときは `scripts/lib/load-workspace.mjs` の `readHarmonyWithEntityLists` で読む。docs/spec/entity-lists-from-files.md))、各 ID に対して Step 1 以降を順次実行する。加えて、`<dataDir>/generic-definitions/job-definition/*.json` と `state-machine/*.json` があれば、Step 3-E で常駐の部品を生成する (汎用定義は harmony.json の一覧に載らないので、フォルダから読む)
 - `--workspace <wsId>`: 第 2 引数として workspace ID を受け取り、`workspaces/<wsId>/` (または `examples/<wsId>/`) を active 扱いで Step 1 以降を順次実行 (既存 active を変更しない)
 - 出力先 (default: `.tmp/generated-code/bulk-<UTC-yyyymmdd-hhmmss>/`) は entity 種別ごとにサブディレクトリで分離する:
   ```
@@ -133,7 +133,7 @@ project.techStack:
 
 ### 1-2. 入力 ID (EntityId または legacy UUID) の種別を harmony.json から判定
 
-`harmony.json` の `entities.processFlows[].id` と `entities.screens[].id` を照合する。
+処理フローの一覧と画面の一覧の id と照合する (一覧は MCP の `designer__list_process_flows` / `designer__list_screens` / `designer__list_page_layouts` で読む (harmony.json に一覧を持たない保存の形でも同じ一覧が返る。MCP が無いときは `scripts/lib/load-workspace.mjs` の `readHarmonyWithEntityLists` で読む。docs/spec/entity-lists-from-files.md))。
 RFC #1284 / #1332 以降は EntityId (kebab-case) が canonical、legacy UUID 形式も移行期間 compat で受容。
 
 - `processFlows[].id` にマッチ → ProcessFlow → backend code 生成へ (Step 3-A)
@@ -148,7 +148,7 @@ RFC #1284 / #1332 以降は EntityId (kebab-case) が canonical、legacy UUID �
 
 ### 1-4. PageLayout entity の検出
 
-`harmony.json`(または旧 `project.json` の legacy 環境) に `entities.pageLayouts[].id` が存在する場合、入力 ID をそこに照合する。
+ページレイアウトの一覧 (`designer__list_page_layouts`) に入力 ID がある場合、そこに照合する。
 
 ```
 if entities.pageLayouts[].id にマッチ:
@@ -2127,7 +2127,7 @@ Step 0 で `--all` / `--workspace <wsId>` が指定された場合、Step 1〜6 
 
 **実行ポリシー**:
 
-1. `harmony.json` (または旧 `project.json` の legacy 環境) の `entities.processFlows[]`, `entities.screens[]`, `entities.pageLayouts[]` から全 ID を抽出
+1. 処理フロー・画面・ページレイアウトの一覧から全 ID を抽出 (一覧は MCP の `designer__list_process_flows` / `designer__list_screens` / `designer__list_page_layouts` で読む (harmony.json に一覧を持たない保存の形でも同じ一覧が返る。MCP が無いときは `scripts/lib/load-workspace.mjs` の `readHarmonyWithEntityLists` で読む。docs/spec/entity-lists-from-files.md))
 2. **推奨順序**: PageLayout → Screen (purpose=gadget → page の順) → 状態遷移 (state-machine) → ProcessFlow → ジョブ (job-definition)
    - 理由: Screen が ProcessFlow を参照 (handlerFlowId)、Page が PageLayout を参照 (pageLayoutId) するため、参照される側から先に生成すると AI のコンテキスト整合がとりやすい
    - 状態遷移を処理フローより先に作る: 状態のカラムを UPDATE する処理フローの工程が、状態遷移の store を呼ぶため (Step 3-E)。ジョブは処理フローの Service を呼ぶので最後

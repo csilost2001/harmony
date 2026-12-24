@@ -38,6 +38,7 @@ import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithT
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
 import { LIST_TITLES } from "../common/listTitles";
+import { UnreadableMark } from "../common/UnreadableMark";
 
 const STORAGE_KEY = "list-view-mode:sequence-list";
 const TAB_ID = makeTabId("sequence-list", "main");
@@ -425,7 +426,7 @@ export function SequenceListView() {
       header: "表示名",
       sortable: true,
       sortAccessor: (s) => s.name,
-      render: (s) => <span>{s.name}</span>,
+      render: (s) => <span>{s.name}<UnreadableMark item={s} /></span>,
     },
     {
       key: "physicalName",

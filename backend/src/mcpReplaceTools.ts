@@ -35,7 +35,7 @@ export const WRITE_TOOL_CLASSES: Record<string, WriteToolClass> = {
   designer__update_convention_entries: "partial", designer__patch_design: "partial", designer__import_ddl: "explicit", designer__import_openapi: "explicit",
   designer__edit_steps: "partial", designer__report_confusion: "other", designer__record_generation: "other",
   designer__add_review_findings: "other", designer__restore_version: "explicit", designer__repair_registry: "explicit",
-  designer__persist_uuids: "explicit", designer__migrate_schema: "explicit", designer__format_design_files: "explicit", designer__rename_entity: "explicit",
+  designer__persist_uuids: "explicit", designer__migrate_schema: "explicit", designer__format_design_files: "explicit", designer__migrate_storage: "explicit", designer__rename_entity: "explicit",
   designer__undo_rename: "explicit", designer__replace_references: "explicit", designer__undo_replace_references: "explicit",
   designer__delete_business_flow: "explicit", designer__delete_report: "explicit",
   designer__add_table: "create", designer__remove_table: "explicit",

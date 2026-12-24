@@ -10,11 +10,12 @@ import { readProjectWithUnregistered } from "./registryMerge.js";
 import { ajvWhereHuman, describeAjvError } from "./ajvMessages.js";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { entityDirOf, harmonyFile, listEntitiesReadOnly, readLayoutComponentsStore, readScreenEntity, resolveDataRoot, validateDocSchema, validateEntitySchema, validateGenericDefinitionSchema, type DocSchemaKind } from "./projectStorage.js";
+import { readProjectRaw, entityDirOf, harmonyFile, listEntitiesReadOnly, readLayoutComponentsStore, readScreenEntity, resolveDataRoot, validateDocSchema, validateEntitySchema, validateGenericDefinitionSchema, type DocSchemaKind } from "./projectStorage.js";
 import { readJSON } from "./storageCore.js";
+import { synthesizeEntityLists } from "./registryFiles.js";
 import { createFileMemo } from "./fileMemo.js";
 import { readCheckSettings } from "./designCheckSettings.js";
-import { attachIssueKind, describePointer, isTemporaryId, layoutComponentStorageDocIssues, sanitizeBusinessFlow, sanitizeReport, shapeProblems, temporaryIdMessage, type IssueLocation } from "@harmony/shared";
+import { entityListStorageDocIssues, isEntityListsSplit, attachIssueKind, describePointer, isTemporaryId, layoutComponentStorageDocIssues, sanitizeBusinessFlow, sanitizeReport, shapeProblems, temporaryIdMessage, type IssueLocation } from "@harmony/shared";
 import { listBusinessFlowsDetailed, listReportsDetailed } from "./docStore.js";
 import { collectOpsIssues } from "./ops/opsIssues.js";
 import { collectScaffoldIssues } from "./ops/scaffold.js";
@@ -194,7 +195,7 @@ export async function collectExtraIssues(root: string): Promise<SchemaIssue[]> {
   const settingsProblems = (await readCheckSettings(root).catch(() => ({ problems: [] as string[] }))).problems
     .map((message): SchemaIssue => ({ severity: "warning", section: "読み込み", message }));
   // 検査の種類 (#1805) も付ける (設計書・点検の入口でも付くが、ここで付けると、種類の決まらない指摘に試験の中で気づける)
-  return [...await collectSchemaIssues(root), ...await collectDocShapeIssues(root), ...health, ...settingsProblems, ...await collectOpsIssues(root), ...await collectScaffoldIssues(root), ...await collectTemporaryIdIssues(root), ...await collectLayoutComponentStorageIssues(root)].map((x) => attachIssueKind(x));
+  return [...await collectSchemaIssues(root), ...await collectDocShapeIssues(root), ...health, ...settingsProblems, ...await collectOpsIssues(root), ...await collectScaffoldIssues(root), ...await collectTemporaryIdIssues(root), ...await collectLayoutComponentStorageIssues(root), ...await collectEntityListStorageIssues(root)].map((x) => attachIssueKind(x));
 }
 
 /**
@@ -204,6 +205,19 @@ export async function collectExtraIssues(root: string): Promise<SchemaIssue[]> {
 export async function collectLayoutComponentStorageIssues(root: string): Promise<SchemaIssue[]> {
   const store = await readLayoutComponentsStore(root).catch(() => null);
   return store ? layoutComponentStorageDocIssues(store.issues) : [];
+}
+
+/**
+ * 設計の一覧の保存の形の指摘 (#1829): 一覧を持たない形で、読めない設計のファイル・両方の形 (harmony.json にも一覧がある)。
+ * 一覧を作るまとめ (shared の assembleEntityList) が見つけたものを、そのまま要確認にする。前の形では何も出さない
+ */
+export async function collectEntityListStorageIssues(root: string): Promise<SchemaIssue[]> {
+  const raw = await readProjectRaw(root).catch(() => null);
+  if (!isEntityListsSplit(raw)) return [];
+  const dataRoot = await resolveDataRoot(root).catch(() => null);
+  if (!dataRoot) return [];
+  const { issues } = await synthesizeEntityLists(raw, root, dataRoot);
+  return entityListStorageDocIssues(issues);
 }
 
 /**

@@ -56,14 +56,14 @@ category: schema
 
 **数だけでなく、分けた種類の名前を持つ理由**: 分ける種類は、この後の課題で 1 つずつ増え、移す命令は種類を選べる (報告書の 8 章)。数だけだと、一覧の分けは読めるが規約の分けは読めない途中の版が、規約を分けたワークスペースを「知っている版」とみて読み違える。種類の名前で持てば、読む側は自分の知らない分け方を名前で見分けて断れる。
 
-この版 (保存の形 1 まで・知っている分けた種類なし) は、**印をどこにも書かない**。新しく作るワークスペースにも書かない (印が無い = 1・分けた種類なし)。すでに入っている独自部品の 1 件 1 ファイルの形 (`layout-components/`。#1801) には印が無く、**そのまま読む** (印を後から求めて、いまのワークスペースを断るようにはしない)。
+この版は、保存の形 1 と分けた種類 `entity-lists` (設計の一覧を `harmony.json` に持たず、各設計のファイルから作る形。[entity-lists-from-files.md](entity-lists-from-files.md)。#1829) を知っている。印を書くのは、保存の形を移す命令 (`designer__migrate_storage` / `npm run migrate:storage`) だけで、ふつうの保存では印を書き換えない (渡された印は使わず、いまのファイルの印を残す)。新しく作るワークスペースには書かない (印が無い = 1・分けた種類なし。この組の課題がそろうまで、新しいワークスペースの既定の形は変えない)。すでに入っている独自部品の 1 件 1 ファイルの形 (`layout-components/`。#1801) には印が無く、**そのまま読む** (印を後から求めて、いまのワークスペースを断るようにはしない)。
 
 ### この版が断るもの
 
 | 場合 | 断りの code (`checkWorkspaceFormat`) |
 |---|---|
 | `storageFormat.version` が、この版の読める数 (`SUPPORTED_STORAGE_FORMAT`。いまは 1) より大きい | `storage-format-newer` |
-| `storageFormat.split` に、この版の知らない名前 (`KNOWN_STORAGE_SPLITS`。いまは無い) が 1 つでもある。文に、知らない名前を出す | `storage-format-unknown-split` |
+| `storageFormat.split` に、この版の知らない名前 (`KNOWN_STORAGE_SPLITS`。いまは `entity-lists`) が 1 つでもある。文に、知らない名前を出す | `storage-format-unknown-split` |
 | 形が違う: `storageFormat` がオブジェクトでない・`version` が 1 以上の整数でない・`split` が文字の配列でない・知らない欄がある (読めない印は、新しい形かもしれないので読まない) | `storage-format-unreadable` |
 | `schemaVersion` が `vN` の形で、この版の知っている版より新しい (知っている版 = 移行の枠組みの最新の版 `LATEST_SCHEMA_VERSION`。shared の `SUPPORTED_SCHEMA_VERSION` と同じ `v3`。移行を、より新しい版を最新として流したときは、その版まで知っているとみなす) | `schema-version-newer` |
 
@@ -81,7 +81,7 @@ category: schema
 | 起動時の「最後に開いたワークスペース」の復元 | inspect が ready でないので、復元しない |
 | 固定モード (`DESIGNER_DATA_DIR`) | 起動の時点で、文を出して起動しない |
 | コマンド (点検 `check:design`・書き出し `export:*`) | `scripts/lib/load-workspace.mjs` が `harmony.json` を読んだ直後に、文を出して終了コード 2 で止まる |
-| コマンド (移行 `migrate:schema`・`migrate:layout-components`・形をそろえる `format:design`) と、同じ MCP の道具 | 各関数の最初 (`migrateWorkspace` の頭・`resolveDataRoot`) |
+| コマンド (移行 `migrate:schema`・保存の形を移す `migrate:storage` (`migrate:layout-components` を含む)・形をそろえる `format:design`) と、同じ MCP の道具 | 各関数の最初 (`migrateWorkspace` の頭・`resolveDataRoot`) |
 | backend のほぼすべての読み書き | `resolveDataRoot` (`storageCore.ts`) が、データフォルダを決める前に断る |
 | backend の試験 | `backend/src/workspaceFormatGuard.test.ts` (上のすべての入口と、開いているあいだの変化。ファイルが 1 文字も変わらないことを、隠しフォルダも含めて比べる) |
 | 書き込み | `writeJSON` の直前の検査 (`workspaceFormatWriteGuard`)。書く先のファイルを含むワークスペースの、いまディスクにある `harmony.json` を見る。`harmony.json` を書くときは、書く中身に読めない印があっても断る。途中で止まった操作の巻き戻し (`.harmony-journal`) もしない |

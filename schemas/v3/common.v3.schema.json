@@ -169,6 +169,7 @@
           "description": "entity 不変 ID (UUID v4)。audit / 履歴追跡 / merge 衝突解決 / rename refactor の safety net に使用。作成時に確定、以後不変。設計者は通常直接参照しない (id を使う)。RFC #1284 で追加。"
         },
         "name": { "$ref": "#/$defs/DisplayName", "description": "entity の表示名。物理名と異なる場合は entity 固有に physicalName を別途持つ。" },
+        "order": { "type": "number", "description": "一覧の並び (小さい順)。設計の一覧を harmony.json に持たない保存の形 (storageFormat.split に entity-lists) の 7 種類 (画面・テーブル・処理フロー・ビュー・ビュー定義・シーケンス・ページレイアウト) で使う。同じ値は id の文字コードの順。新しく足す設計は、その種類のいまの最大の次の 10 の倍数 (0・10・20…)。一覧の番号 (No) は、この並びの順に表示のときに数える (保存しない)。前の形 (一覧を harmony.json に持つ形) では使わない (あっても読まない)。決まり: docs/spec/entity-lists-from-files.md" },
         "description": { "$ref": "#/$defs/Description" },
         "version": { "$ref": "#/$defs/SemVer", "description": "entity 単独のリビジョン。" },
         "maturity": { "$ref": "#/$defs/Maturity" },

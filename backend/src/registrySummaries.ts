@@ -18,6 +18,7 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
+import { ENTITY_LIST_DEFS, entryOfDoc, orderOfDoc, summaryOfData, type EntityFileEntry, type EntityListDef } from "@harmony/shared";
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
@@ -47,57 +48,8 @@ export const DERIVED_SUMMARY_FIELDS: Record<string, string[]> = {
   pageLayouts: ["updatedAt", "regionCount", "assignmentCount", "hasProcessFlow", "hasDesign"],
 };
 
-const take = (src: Rec, keys: string[]): Rec => Object.fromEntries(keys.map((k) => [k, src[k]]));
-const lengthOf = (v: unknown): number => (Array.isArray(v) ? v.length : 0);
-const keyCount = (v: unknown): number => (isRecord(v) ? Object.keys(v).length : 0);
-
-/** 画面に部品を置いたか (見出しだけのときは置いていない)。projectStorage の layoutHasContent と同じ */
-export function layoutHasContent(layout: unknown): boolean {
-  const nodes = isRecord(layout) && Array.isArray(layout.nodes) ? layout.nodes : [];
-  return nodes.length > 1 || nodes.some((n) => isRecord(n) && n.type !== "heading");
-}
-
-/** 処理フローの注記の数 (フロー全体 + 工程。入れ子の工程も数える)。画面の processFlowStore の countGroupNotes と同じ数え方 */
-export function countProcessFlowNotes(d: Rec): number {
-  let count = isRecord(d.authoring) ? lengthOf(d.authoring.notes) : 0;
-  const visit = (steps: unknown): void => {
-    if (!Array.isArray(steps)) return;
-    for (const s of steps) {
-      if (!isRecord(s)) continue;
-      count += lengthOf(s.notes);
-      visit(s.subSteps);
-      if (s.kind === "branch") {
-        if (Array.isArray(s.branches)) for (const b of s.branches) if (isRecord(b)) visit(b.steps);
-        if (isRecord(s.elseBranch)) visit(s.elseBranch.steps);
-      }
-      if (s.kind === "loop") visit(s.steps);
-      if (s.kind === "transactionScope") { visit(s.steps); visit(s.onCommit); visit(s.onRollback); }
-    }
-  };
-  if (Array.isArray(d.actions)) for (const a of d.actions) if (isRecord(a)) visit(a.steps);
-  return count;
-}
-
-/**
- * 設計のファイルの中身から作る、一覧の項目の要約 (名前なども含む全部)。画面・MCP の保存 (syncRegistryEntry など) と同じ項目。
- * 一覧に載らない種類は null
- */
-export function summaryOfData(listKey: string, d: Rec): Rec | null {
-  switch (listKey) {
-    case "screens": return { ...take(d, ["name", "updatedAt"]), ...(isRecord(d.layout) ? { hasDesign: layoutHasContent(d.layout) } : {}) };
-    case "tables": return { ...take(d, ["name", "physicalName", "category", "maturity", "updatedAt"]), columnCount: lengthOf(d.columns) };
-    case "processFlows": {
-      const m = isRecord(d.meta) ? d.meta : {};
-      return { ...take(m, ["name", "flowType", "screenId", "maturity", "updatedAt"]), actionCount: lengthOf(d.actions), notesCount: countProcessFlowNotes(d) };
-    }
-    case "views": return take(d, ["name", "physicalName", "maturity", "updatedAt"]);
-    case "viewDefinitions": return { ...take(d, ["name", "kind", "sourceTableId", "maturity", "updatedAt"]), columnCount: lengthOf(d.columns) };
-    case "sequences": return take(d, ["name", "physicalName", "conventionRef", "maturity", "updatedAt"]);
-    // hasDesign は region に gadget を 1 つでも割り当てたか (pageLayoutStore・handlers/pageLayout と同じ判定)
-    case "pageLayouts": return { ...take(d, ["name", "maturity", "updatedAt"]), regionCount: lengthOf(d.regions), assignmentCount: keyCount(d.assignments), hasProcessFlow: !!d.processFlowId, hasDesign: keyCount(d.assignments) > 0 };
-    default: return null;
-  }
-}
+// 要約の作り方は shared の 1 か所 (scripts/lib/load-workspace.mjs と同じ。#1829)
+export { layoutHasContent, countProcessFlowNotes, summaryOfData } from "@harmony/shared";
 
 /** ファイルから作る欄だけ (ファイルに更新日時が無ければ、更新日時は入れない = 一覧の値のまま) */
 function derivedOf(listKey: string, d: Rec): Rec | null {
@@ -126,7 +78,7 @@ let watchProbe: (root: string) => boolean = () => false;
 export function setWatchProbe(p: (root: string) => boolean): void { watchProbe = p; }
 
 /** 変わった (かもしれない) 設計のファイル。次に使うときに読み直す (Harmony の書き込み・ファイルの監視の知らせ) */
-export function markDesignFilesChanged(absPaths: string[]): void { for (const p of absPaths) dirty.add(path.resolve(p)); }
+export function markDesignFilesChanged(absPaths: string[]): void { for (const p of absPaths) { dirty.add(path.resolve(p)); entryDirty.add(path.resolve(p)); } }
 
 /**
  * 設計のフォルダの更新時刻 (ファイルを足す・消す・置き換えると変わる。git の取り込みは、ファイルを置き換えるので変わる)。
@@ -140,6 +92,7 @@ async function dirMtime(dir: string): Promise<number | null> {
 export async function noteOwnWrite(file: string): Promise<void> {
   const abs = path.resolve(file);
   dirty.add(abs);
+  entryDirty.add(abs);
   const dir = path.dirname(abs);
   const prevKnown = knownDirMtime.get(dir);
   // 前に覚えていないフォルダは、全部の確かめのときに覚える (ここで覚えると、その前の外の変化を見逃す)
@@ -186,7 +139,7 @@ function inBackground(key: string, run: () => Promise<void>): void {
 /** 試験用: 裏の読み込み・確かめが終わるまで待つ */
 export async function settleFileSummariesForTest(): Promise<void> { await Promise.all([...backgroundRuns.values()]); }
 /** 試験用: サーバを起動し直したとき (覚えた要約が消える) の代わり */
-export function clearFileSummariesForTest(): void { cache.clear(); dirty.clear(); lastFullCheck.clear(); knownDirMtime.clear(); }
+export function clearFileSummariesForTest(): void { cache.clear(); dirty.clear(); lastFullCheck.clear(); knownDirMtime.clear(); entryCache.clear(); entryDirty.clear(); entrySnapshots.clear(); }
 
 /**
  * 一覧の項目ごとの、設計のファイルから作る欄 (一覧の種類 → id → 欄)。まだ読めていない項目は入らない。
@@ -278,4 +231,86 @@ export function applyFileSummaries(entities: Rec, summaries: Map<string, Map<str
     if (next) { out ??= { ...entities }; out[listKey] = next; }
   }
   return out ?? entities;
+}
+
+// ── 一覧を持たない形 (#1829): 設計のファイルから一覧の項目を作る ─────────────────────────
+
+interface EntryCached { key: string; fe: Omit<EntityFileEntry, "file"> & { mtime?: string } }
+const entryCache = new Map<string, EntryCached>();
+const entryDirty = new Set<string>();
+/** データフォルダ → 前に全部を確かめたときの結果 (監視が動いていて、フォルダも変わらず、書き込みの知らせも無いあいだは使い回す) */
+const entrySnapshots = new Map<string, { at: number; dirs: string; result: Record<string, EntityFileEntry[]> }>();
+
+/** 設計の id としてファイル名から取れる名前か (隠しファイル・.design.json・ほかの拡張子は設計ではない) */
+function entityIdOfFileName(name: string): string | null {
+  if (!name.endsWith(".json") || name.startsWith(".") || name.endsWith(".design.json")) return null;
+  return name.slice(0, -5);
+}
+
+async function loadEntry(def: EntityListDef, id: string, abs: string): Promise<EntryCached["fe"] | null> {
+  entryDirty.delete(abs);
+  const key = await statKey(abs);
+  if (!key) { entryCache.delete(abs); return null; }
+  let fe: EntryCached["fe"];
+  try {
+    const st = await fs.stat(abs);
+    const data: unknown = JSON.parse(await fs.readFile(abs, "utf-8"));
+    if (!isRecord(data)) fe = { id, error: "オブジェクトではありません", mtime: new Date(st.mtimeMs).toISOString() };
+    else fe = { id, entry: entryOfDoc(def, id, data), order: orderOfDoc(def, data) };
+  } catch (e) {
+    let mtime: string | undefined;
+    try { mtime = new Date((await fs.stat(abs)).mtimeMs).toISOString(); } catch { /* 消えた */ }
+    fe = { id, error: e instanceof SyntaxError ? "JSON として読めません" : (e instanceof Error ? e.message : String(e)), mtime };
+  }
+  entryCache.set(abs, { key, fe });
+  return fe;
+}
+
+/**
+ * 7 種類それぞれの、設計のファイルから作った一覧の項目 (並べる前)。読めないファイルも error 付きで入る。
+ * ファイルごとに (更新時刻・大きさ・inode) で覚え、変わったものだけを読み直す。
+ * ファイルの監視が動いていて、設計のフォルダの更新時刻が変わらず、書き込み・監視の知らせも無ければ、REVALIDATE_MS のあいだ前の結果を使う
+ */
+export async function entityFileEntries(root: string, dataRoot: string): Promise<Record<string, EntityFileEntry[]>> {
+  const bgKey = path.resolve(dataRoot);
+  const dirAbs = [...new Set(ENTITY_LIST_DEFS.flatMap((d) => d.dirs))].map((d) => path.resolve(dataRoot, d));
+  const dirsSig = (await Promise.all(dirAbs.map(async (d) => `${d}:${await dirMtime(d)}`))).join("|");
+  const snap = entrySnapshots.get(bgKey);
+  const now = Date.now();
+  const anyDirty = [...entryDirty].some((p) => p.startsWith(bgKey + path.sep));
+  // 前の結果を使う: フォルダが変わらず (足す・消す・置き換えが無い)、Harmony の書き込み・監視の知らせも無く、前の全部の確かめから REVALIDATE_MS 以内で、
+  // 監視が動いているか、設計が多い (STAT_EVERY_TIME_MAX 件を越える) とき。その場で書き換えるエディタの変更は、最長 REVALIDATE_MS 遅れて拾う (一覧の要約の写しと同じ決まり)
+  const big = snap ? Object.values(snap.result).reduce((n, v) => n + v.length, 0) > STAT_EVERY_TIME_MAX : false;
+  if (snap && snap.dirs === dirsSig && !anyDirty && (watchProbe(root) || big) && now - snap.at < REVALIDATE_MS) return snap.result;
+  const result: Record<string, EntityFileEntry[]> = {};
+  for (const def of ENTITY_LIST_DEFS) {
+    // 前にあるフォルダを優先 (処理フローは process-flows/ が actions/ より先)
+    const seen = new Map<string, { abs: string; rel: string }>();
+    for (const dir of def.dirs) {
+      const abs = path.resolve(dataRoot, dir);
+      for (const n of (await fs.readdir(abs).catch(() => [] as string[])).sort()) {
+        const id = entityIdOfFileName(n);
+        if (id === null || seen.has(id)) continue;
+        seen.set(id, { abs: path.join(abs, n), rel: `${dir}/${n}` });
+      }
+    }
+    const items = [...seen.entries()];
+    const out: EntityFileEntry[] = new Array(items.length);
+    let i = 0;
+    await Promise.all(Array.from({ length: Math.min(IO_CONCURRENCY, items.length) }, async () => {
+      while (i < items.length) {
+        const k = i++;
+        const [id, f] = items[k];
+        const hit = entryCache.get(f.abs);
+        let fe = hit && !entryDirty.has(f.abs) && hit.key === (await statKey(f.abs)) ? hit.fe : await loadEntry(def, id, f.abs);
+        if (!fe) fe = { id, error: "読めません" };
+        const { mtime, ...rest } = fe;
+        out[k] = { ...rest, file: f.rel, ...(rest.error && mtime ? { entry: undefined } : {}) };
+        if (rest.error && mtime) (out[k] as EntityFileEntry & { mtime?: string }).mtime = mtime;
+      }
+    }));
+    result[def.listKey] = out.filter(Boolean);
+  }
+  entrySnapshots.set(bgKey, { at: now, dirs: dirsSig, result });
+  return result;
 }

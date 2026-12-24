@@ -174,7 +174,7 @@ harmony.techStack:
 
 ### 1-2. 入力 ID のルーティング (ProcessFlow vs Screen)
 
-`harmony.json` の `entities.processFlows[].id` と `entities.screens[].id` を照合する。
+処理フローの一覧と画面の一覧の id と照合する (一覧は MCP の `designer__list_process_flows` / `designer__list_screens` / `designer__list_page_layouts` で読む (harmony.json に一覧を持たない保存の形でも同じ一覧が返る。MCP が無いときは `scripts/lib/load-workspace.mjs` の `readHarmonyWithEntityLists` で読む。docs/spec/entity-lists-from-files.md))。
 
 ```
 if entities.processFlows[].id にマッチ:
@@ -184,7 +184,7 @@ elif entities.screens[].id にマッチ:
   → Screen → Step 1.5 (purpose 別分岐) へ
 
 else:
-  「ID が見つかりません: harmony.json の entities.processFlows / entities.screens を確認してください」
+  「ID が見つかりません: 処理フローの一覧・画面の一覧 (designer__list_process_flows / designer__list_screens) を確認してください」
   と報告して中止
 ```
 

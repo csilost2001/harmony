@@ -49,6 +49,7 @@ description: "コードの地図: 用語・機能 → 実装のファイル。�
 | ファイルの読み書き (画面・テーブル・処理フロー・汎用定義 など) | `backend/src/projectStorage.ts` (読み書きの本体) と `backend/src/projectStorage*.ts` (スキーマの検証 `…Schema`・id と uuid `…EntityId`・独自部品 `…LayoutComponents`) `backend/src/storageCore.ts` |
 | 設計全体を設計書の入力にまとめる | `backend/src/designInput.ts` |
 | 登録簿 (harmony.json) と登録されていない設計の補完 | `backend/src/registryMerge.ts` |
+| 設計の一覧を各設計のファイルから作る形 (読む・一覧の保存を設計のファイルへ・order) と保存の形を移す命令 | `shared/src/entityLists.ts` (決まり) / `backend/src/registryFiles.ts` / `backend/src/storageMigration.ts` / `scripts/migrate-storage.mts` |
 | 編集セッション (下書き・排他) | `backend/src/editSessionStore.ts` `backend/src/wsBridge/editSessionService.ts` |
 | 保存前の版・外部変更の検知・健全性 | `backend/src/fileVersions.ts` `backend/src/externalChanges.ts` `backend/src/workspaceHealth.ts` |
 | 改名・参照の付け替え・参照元 | `backend/src/renameEntity.ts` (公開の API) と `backend/src/renameEntity*.ts` (参照の走査 `…Scan`・ファイルの移動の計画 `…Plan`・衝突の検出 `…Conflict`・取り消しの記録 `…Undo`・補助 `…Helpers`・定数 `…Consts`) `backend/src/designReplace.ts` `backend/src/references.ts` |

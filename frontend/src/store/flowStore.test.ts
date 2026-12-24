@@ -392,9 +392,10 @@ describe("loadProject の問い合わせの順 (#1698)", () => {
     // harmony.json の応答がまだでも、位置の問い合わせはもう出ている
     expect(loadPositions).toHaveBeenCalledTimes(1);
     resolveProject(mkPersistedProject());
-    const result = await loading;
-    // 合成の結果は今までと同じ (位置も反映される)
+    const { registryBase, ...result } = await loading;
+    // 合成の結果は今までと同じ (位置も反映される)。読んだときの一覧の写し (registryBase。#1829) が増えた
     expect(result).toEqual(mkNonEmptyProject());
+    expect(registryBase?.screens?.map((s) => s.id)).toEqual(mkPersistedProject().entities?.screens?.map((s) => s.id));
     expect(loadPositions).toHaveBeenCalledTimes(1);
   });
 });

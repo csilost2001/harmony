@@ -455,6 +455,23 @@ export const designTools = [
     },
   },
   {
+    name: "designer__migrate_storage",
+    description:
+      "ワークスペースの保存の形 (設計のファイルの分け方) を、種類を選んでまとめて移します。既定は予行 (書かずに、書く・作るファイル、一覧とファイルで違う値、移せない理由を返す)。実行するには apply: true を付けます。" +
+      "種類: entity-lists (harmony.json に設計の一覧を持たず、各設計のファイルの order で並べる形。枝を分けて別々の設計を足す・直す・消す・並べ替えても harmony.json がぶつからない)・layout-components (独自部品を 1 件 1 ファイル)。" +
+      "to: \"split\" で新しい形へ、to: \"single\" で前の形へ戻します (前の版の Harmony と並べて使う間など)。行って戻すと中身は同じです。どこで止まっても設計を失いません。" +
+      "移すあいだ、同じワークスペースへのほかの書き込みは、移し終わるまで待ちます。編集中のセッションがあるときは apply できません。仕様: docs/spec/entity-lists-from-files.md",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        to: { type: "string", enum: ["split", "single"], description: "移す先の形。split = 新しい形 / single = 前の形" },
+        only: { type: "array", items: { type: "string", enum: ["entity-lists", "layout-components"] }, description: "移す種類 (省略すると全部)" },
+        apply: { type: "boolean", description: "true で実際に書く (既定は予行)" },
+      },
+      required: ["to"],
+    },
+  },
+  {
     name: "designer__find_references",
     description:
       "ある設計 (画面・テーブル・処理フロー・シーケンス・ビュー・ビュー定義・ページレイアウト) を参照している設計の一覧 (参照元) を返します。" +

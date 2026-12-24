@@ -54,6 +54,7 @@ import { createWithTemporaryId, EntityIdTakenError } from "../common/createWithT
 import { EmptyState } from "../common/EmptyState";
 import { isImeComposing } from "../../utils/imeKeys";
 import { LIST_TITLES } from "../common/listTitles";
+import { UnreadableMark } from "../common/UnreadableMark";
 
 const STORAGE_KEY = "list-view-mode:page-layout-list";
 const TAB_ID = makeTabId("page-layout-list", "main");
@@ -459,7 +460,7 @@ export function PageLayoutListView() {
       header: "名前",
       sortable: true,
       sortAccessor: (v) => v.name,
-      render: (v) => <span>{v.name}</span>,
+      render: (v) => <span>{v.name}<UnreadableMark item={v} /></span>,
     },
     {
       key: "regionCount",

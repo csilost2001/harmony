@@ -7,6 +7,7 @@
  */
 import { listExistingEntityIds, readEntityReadOnly, readProject, readScreenEntity, resolveDataRoot } from "./projectStorage.js";
 import { applyFileSummaries, fileSummaries, summaryOfData } from "./registrySummaries.js";
+import { isEntityListsSplit } from "@harmony/shared";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
@@ -99,7 +100,10 @@ export async function mergeUnregisteredEntities(project: unknown, root: string):
 
 /** readProject + 一覧に載っていない設計を足し、一覧の要約のうちファイルから作る欄をファイルの値にしたもの (書き込まない) */
 export async function readProjectWithUnregistered(root: string): Promise<{ project: unknown; unregistered: UnregisteredEntity[] }> {
-  const merged = await mergeUnregisteredEntities(await readProject(root), root);
+  const project = await readProject(root);
+  // 一覧を持たない形 (#1829): 一覧そのものが設計のファイルから作られ、要約もファイルの値 (足すもの・重ねるものが無い)
+  if (isEntityListsSplit(project)) return { project, unregistered: [] };
+  const merged = await mergeUnregisteredEntities(project, root);
   return { ...merged, project: await overlayFileSummaries(merged.project, root) };
 }
 
@@ -110,6 +114,8 @@ export async function readProjectWithUnregistered(root: string): Promise<{ proje
  */
 export async function overlayFileSummaries(project: unknown, root: string): Promise<unknown> {
   if (!isRecord(project) || !isRecord(project.entities)) return project;
+  // 一覧を持たない形 (#1829): 一覧の要約は、もう設計のファイルの値
+  if (isEntityListsSplit(project)) return project;
   const dataRoot = await resolveDataRoot(root).catch(() => null);
   if (!dataRoot) return project;
   const summaries = await fileSummaries(root, dataRoot, project.entities, "read").catch(() => null);

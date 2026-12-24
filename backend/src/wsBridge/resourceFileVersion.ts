@@ -64,7 +64,11 @@ const sha = (buf: string | Buffer) => createHash("sha256").update(buf).digest("h
 /** 画面フローが書き戻す部分の写し。`harmony.json` が読めなければ undefined */
 export async function readFlowProjection(root: string): Promise<FlowProjection | undefined> {
   try {
-    return projectionFromHarmony(JSON.parse(await fs.readFile(harmonyFile(root), "utf-8")));
+    // 一覧を持たない形 (#1829) でも、画面フローが書き戻す一覧を含めて比べる (読み出しが設計のファイルから一覧を作る)
+    const { readProject } = await import("../projectStorage.js");
+    const project = await readProject(root);
+    if (project === null) throw new Error("harmony.json が読めません");
+    return projectionFromHarmony(project);
   } catch {
     return undefined;
   }
