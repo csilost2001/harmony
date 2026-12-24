@@ -55,7 +55,7 @@ export function describeAiTool(name: string, args: Record<string, unknown>, resu
     if (sp > 0) return { target: sessionTarget.slice(sp + 1), detail: sessionTarget.slice(0, sp) };
   }
   let target = AI_ID_KEYS.map((k) => args[k]).find((v): v is string => typeof v === "string");
-  if (tool === "rename_entity" && typeof args.newId === "string") target = args.newId;
+  if ((tool === "rename_entity" || tool === "copy_design") && typeof args.newId === "string") target = args.newId;
   if (/^add_(table|screen|process_flow|page_layout)$/.test(tool)) target = createdIdFromResultText(resultText) ?? target;
   // save_design / delete_design は、設計の種類が引数の kind (sequence / view / viewDefinition / genericDefinition)
   // 取り込みは引数に id が無い。保存した設計の id (結果の written) を対象にする
@@ -68,7 +68,7 @@ export function describeAiTool(name: string, args: Record<string, unknown>, resu
   // 汎用定義を名前を省かずに保存したときは、design.name が対象
   if (tool === "save_design" && !target && isRecord(args.design) && typeof args.design.name === "string") target = args.design.name;
   const detail = typeof args.resourceType === "string" ? args.resourceType : typeof args.entityType === "string" ? args.entityType
-    : /^(save|delete|patch)_design$/.test(tool) && typeof args.kind === "string" ? args.kind : undefined;
+    : /^(save|delete|patch|copy)_design$/.test(tool) && typeof args.kind === "string" ? args.kind : undefined;
   return { ...(target ? { target } : {}), ...(detail ? { detail } : {}) };
 }
 

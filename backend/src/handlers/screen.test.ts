@@ -150,7 +150,10 @@ describe("designer__add_screen: ブラウザがあるときは、これまでど
     vi.mocked(wsBridge.hasActiveBrowser).mockReturnValue(true);
     const send = vi.spyOn(wsBridge, "sendCommand").mockResolvedValue({ screenId: "from-browser" });
     const msg = await addScreen({ name: "顧客一覧", type: "list", path: "/c", position: { x: 1, y: 2 } });
-    expect(msg).toBe("画面「顧客一覧」を追加しました（ID: from-browser）");
+    // id を渡さないときは、仮の ID で作ったことと、変える道具を続けて返す (#1804)
+    expect(msg.startsWith("画面「顧客一覧」を追加しました（ID: from-browser）")).toBe(true);
+    expect(msg).toContain("仮の ID「from-browser」");
+    expect(msg).toContain("designer__rename_entity");
     expect(send).toHaveBeenCalledWith("addScreen", { id: undefined, name: "顧客一覧", type: "list", path: "/c", position: { x: 1, y: 2 }, purpose: "page" });
     const project = await readProject(ROOT) as { entities: { screens?: unknown[] } };
     expect(project.entities.screens).toBeUndefined();
@@ -259,7 +262,8 @@ describe("画面の更新・削除・遷移: ブラウザが無いとき、フ�
     const id = idOf(await addScreen({ name: "A" }));
     const msg = await call(handleTabTool, "designer__save_screen", { screenId: id });
     expect(msg).toContain("未保存の編集はありません");
-    expect(msg).toContain("editSession__save");
+    // 編集セッションの保存の道具は MCP から外した (#1804)。人の作業コピーは、その人が画面で保存する
+    expect(msg).toContain("editSession__list");
     // 存在しない画面は成功にしない
     await expect(call(handleTabTool, "designer__save_screen", { screenId: "no-such" })).rejects.toThrow(/その画面はありません/);
   });

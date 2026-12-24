@@ -7,14 +7,15 @@
  *
  * 更新日時でなく中身で比べるのは、同じ中身の書き直し (触っただけ) で余計な確認を出さないため。
  * 画面フロー (`flow`) は `harmony.json` のうち画面フローが書き戻す部分の写しで比べる (flowProjection.ts)。
- * ER 図 (`er-layout`) は調べない (図の位置だけで、AI が書く道も無く、失っても置き直せるため)。
+ * ER 図 (`er-layout`) も調べる (#1804 で、AI が MCP で配置を書けるようになった: designer__save_er_layout・patch_design の kind: "erLayout")。
+ * `er-layout.json` の中身の版で比べ、人が ER 図を編集している間に AI が配置を書くと、人の保存は上書き確認になる。
  * 仕様: docs/spec/edit-session-protocol.md 9.3.1
  */
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { locateEntityFile } from "../fileVersions.js";
-import { conventionsFile, extensionsDir, genericDefinitionsDir, harmonyFile, resolveDataRoot } from "../storageCore.js";
+import { conventionsFile, erLayoutFile, extensionsDir, genericDefinitionsDir, harmonyFile, resolveDataRoot } from "../storageCore.js";
 import { EXTENSION_FILE_NAMES } from "../projectStorageSchema.js";
 import { assertKind, assertSafeName } from "../security/idValidator.js";
 import { projectionFromHarmony, type FlowProjection } from "./flowProjection.js";
@@ -23,8 +24,8 @@ import { projectionFromHarmony, type FlowProjection } from "./flowProjection.js"
 const LOCATABLE = new Set([
   "table", "process-flow", "view", "view-definition", "sequence", "business-flow", "report", "page-layout", "screen-item",
 ]);
-/** 画面の側が本体を書く種類のうち、調べるもの (AI の MCP も書けるため) */
-const FRONTEND_WRITTEN = new Set(["flow", "convention", "extension"]);
+/** 画面の側が本体を書く種類のうち、調べるもの (AI の MCP も書けるため。ER 図の配置は #1804 から) */
+const FRONTEND_WRITTEN = new Set(["flow", "convention", "extension", "er-layout"]);
 
 /** 調べる種類か */
 export function isVersionedResourceType(resourceType: string): boolean {
@@ -49,6 +50,7 @@ async function resourceFilePath(root: string, resourceType: string, resourceId: 
     return path.join(genericDefinitionsDir(dataRoot, kind), `${name}.json`);
   }
   if (resourceType === "convention") return conventionsFile(await resolveDataRoot(root));
+  if (resourceType === "er-layout") return erLayoutFile(await resolveDataRoot(root));
   if (resourceType === "extension") {
     const fileName = (EXTENSION_FILE_NAMES as Record<string, string>)[resourceId];
     if (!fileName) return undefined;

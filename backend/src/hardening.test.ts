@@ -763,7 +763,7 @@ describe("MCP の権限 (mcpAccess)", () => {
   });
   it("readonly: 読み取りの tool だけが残り、書き込みは拒否される", () => {
     const env = { HARMONY_MCP_MODE: "readonly" };
-    for (const w of ["designer__remove_table", "designer__rename_entity", "designer__replace_references", "designer__undo_replace_references", "designer__save_all", "designer__update_step", "designer__restore_version", "designer__repair_registry", "designer__persist_uuids", "designer__solution_pack", "editSession__save", "editSession__create"]) {
+    for (const w of ["designer__remove_table", "designer__rename_entity", "designer__replace_references", "designer__undo_replace_references", "designer__save_all", "designer__update_step", "designer__restore_version", "designer__repair_registry", "designer__persist_uuids", "designer__solution_pack", "designer__copy_design", "designer__save_er_layout", "designer__export_design_document"]) {
       expect(isToolAllowed(w, env), w).toBe(false);
       expect(() => assertToolAllowed(w, env)).toThrow(/読み取り専用/);
     }
@@ -778,7 +778,7 @@ describe("MCP の権限 (mcpAccess)", () => {
       "designer__check_test_coverage", "designer__close_tab", "designer__compare_workspaces", "designer__export_arazzo", "designer__export_openapi",
       "designer__export_spec", "designer__find_all_markers", "designer__find_references", "designer__generate_ddl", "designer__generate_er_mermaid",
       "designer__generate_test_data", "designer__get_business_flow", "designer__get_changes_since", "designer__get_conventions", "designer__get_design",
-      "designer__get_design_document", "designer__get_design_part", "designer__get_er_diagram", "designer__get_extension_package", "designer__get_flow", "designer__get_flow_story",
+      "designer__get_design_document", "designer__get_design_part", "designer__get_er_diagram", "designer__get_er_layout", "designer__get_extension_package", "designer__get_flow", "designer__get_flow_story",
       "designer__get_generation_brief", "designer__get_page_layout", "designer__get_process_flow", "designer__get_project_context", "designer__get_regeneration_diff",
       "designer__get_rename_context", "designer__get_report", "designer__get_response_type_extension", "designer__get_scaffold_update", "designer__get_screen_layout", "designer__get_step",
       "designer__get_table", "designer__get_tech_stack", "designer__get_test_viewpoints", "designer__get_tool_guide", "designer__list_business_flows",

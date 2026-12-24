@@ -373,12 +373,12 @@ export const designTools = [
     description:
       "設計 1 件の保存前の版の一覧 (新しい順、最大 20 件) を返します。保存・AI の書き込みのたびに上書き直前の内容が、設計を消すたびに消す直前の内容が (deleted: true)、自動で残ります。" +
       "誤って消した・壊した設計を戻す前の確認に使います。返りの exists は、その設計がいまあるか。" +
-      "対応: table / process-flow / view / view-definition / sequence / business-flow / report / page-layout / screen (画面) / generic-definition (汎用定義) / convention (規約) / tech-stack (技術スタック) / layout-component (独自部品) / screen-flow (画面フローの位置) / extension (拡張)。" +
+      "対応: table / process-flow / view / view-definition / sequence / business-flow / report / page-layout / screen (画面) / generic-definition (汎用定義) / convention (規約) / tech-stack (技術スタック) / layout-component (独自部品) / screen-flow (画面フローの位置) / er-layout (ER 図の配置) / extension (拡張)。" +
       "消す道具と戻す道具の一覧: harmony://docs/spec/mcp-design-access の「設計を消す道具と戻す道具」。仕様: docs/spec/file-backup.md",
     inputSchema: {
       type: "object" as const,
       properties: {
-        resourceType: { type: "string", enum: ["table", "process-flow", "view", "view-definition", "sequence", "business-flow", "report", "page-layout", "screen", "generic-definition", "convention", "tech-stack", "layout-component", "screen-flow", "extension"], description: "設計の種類" },
+        resourceType: { type: "string", enum: ["table", "process-flow", "view", "view-definition", "sequence", "business-flow", "report", "page-layout", "screen", "generic-definition", "convention", "tech-stack", "layout-component", "screen-flow", "er-layout", "extension"], description: "設計の種類" },
         id: { type: "string", description: "設計の ID。generic-definition は「種類/名前」(例: message/stock-shortage)、extension は拡張の種別 (steps / fieldTypes / triggers / dbOperations / responseTypes)、layout-component は部品の id。convention・tech-stack・screen-flow は 1 つしかないので省ける" },
       },
       required: ["resourceType"],
@@ -394,7 +394,7 @@ export const designTools = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        resourceType: { type: "string", enum: ["table", "process-flow", "view", "view-definition", "sequence", "business-flow", "report", "page-layout", "screen", "generic-definition", "convention", "tech-stack", "layout-component", "screen-flow", "extension"], description: "設計の種類" },
+        resourceType: { type: "string", enum: ["table", "process-flow", "view", "view-definition", "sequence", "business-flow", "report", "page-layout", "screen", "generic-definition", "convention", "tech-stack", "layout-component", "screen-flow", "er-layout", "extension"], description: "設計の種類" },
         id: { type: "string", description: "設計の ID。generic-definition は「種類/名前」(例: message/stock-shortage)、extension は拡張の種別 (steps / fieldTypes / triggers / dbOperations / responseTypes)、layout-component は部品の id。convention・tech-stack・screen-flow は 1 つしかないので省ける" },
         versionId: { type: "string", description: "designer__list_versions の versions[].id" },
         overwrite: { type: "boolean", description: "true で、いまもある設計を版の内容で置き換える (いまの内容と版を確かめてから)" },
@@ -465,14 +465,17 @@ export const designTools = [
   {
     name: "designer__rename_entity",
     description:
-      "設計の ID を改名します (画面・テーブル・処理フロー・シーケンス・ビュー・ビュー定義・ページレイアウト)。ファイル名と、業務フロー・帳票・画面フロー・他の設計からの参照を、まとめて書き換えます。" +
+      "設計の ID を改名します (画面・テーブル・処理フロー・シーケンス・ビュー・ビュー定義・ページレイアウト・業務フロー・帳票・汎用定義)。ファイル名と、業務フロー・帳票・画面フロー・他の設計からの参照を、まとめて書き換えます。" +
+      "汎用定義は名前を変え、式の参照 (@const.<名前> など) と道の参照 (generic-definitions/<種類>/<名前>) も付け替えます (definitionKind と名前、または oldId を「種類/名前」で指定。DB の関数 db-function は変えません)。名前と同じ文字列が式でも道でもない欄にあるときは、書き換えずに予行の unconfirmedRefs に出します (includeExactMatches: true で一緒に替える)。" +
       "既定は予行 (apply を付けない) で、影響するファイル・参照元と、止める理由 (ID の重複・編集中のセッション等) を返します。内容を確かめてから apply: true で実行してください。実行結果の operation.operationId で、一定時間は designer__undo_rename で戻せます。",
     inputSchema: {
       type: "object" as const,
       properties: {
-        entityType: { type: "string", enum: ["screen", "table", "processFlow", "sequence", "view", "viewDefinition", "pageLayout"], description: "改名する設計の種類" },
-        oldId: { type: "string", description: "いまの ID" },
-        newId: { type: "string", description: "新しい ID (kebab-case)" },
+        entityType: { type: "string", enum: ["screen", "table", "processFlow", "sequence", "view", "viewDefinition", "pageLayout", "businessFlow", "report", "genericDefinition"], description: "改名する設計の種類" },
+        oldId: { type: "string", description: "いまの ID (汎用定義は名前か「種類/名前」)" },
+        newId: { type: "string", description: "新しい ID (kebab-case。汎用定義は新しい名前)" },
+        definitionKind: { type: "string", description: "汎用定義のときの種類 (constants / message など。oldId を「種類/名前」で書くなら省ける)" },
+        includeExactMatches: { type: "boolean", description: "汎用定義のときだけ: 名前と同じ文字列が式でも道でもない欄にある所 (予行の unconfirmedRefs) も替える" },
         apply: { type: "boolean", description: "true で実行。省略時は予行だけ" },
       },
       required: ["entityType", "oldId", "newId"],

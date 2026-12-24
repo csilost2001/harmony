@@ -121,9 +121,9 @@ export async function addComment(root: string, actorRaw: unknown, p: { target?: 
   return { threadId };
 }
 
-export async function resolveThread(root: string, actorRaw: unknown, threadId: unknown, resolved: boolean): Promise<void> {
-  const actor = cleanActor(actorRaw);
-  await requireRole(root, actor, "editor", resolved ? "コメントを解決済みにすること" : "コメントを開き直すこと");
+export async function resolveThread(root: string, actorRaw: unknown, threadId: unknown, resolved: boolean, opts: { /** AI (MCP) から: 利用者の権限は見ない (コメントを書く addComment の ai と同じ)。記録は「AI」 */ ai?: boolean } = {}): Promise<void> {
+  const actor = opts.ai ? "AI" : cleanActor(actorRaw);
+  if (!opts.ai) await requireRole(root, actor, "editor", resolved ? "コメントを解決済みにすること" : "コメントを開き直すこと");
   if (typeof threadId !== "string") throw new Error("スレッドを指定してください");
   await commentsStore.update(root, (f) => {
     const th = f.threads.find((t) => t.id === threadId);
@@ -131,7 +131,7 @@ export async function resolveThread(root: string, actorRaw: unknown, threadId: u
     if (resolved) { th.status = "resolved"; th.resolvedBy = actor || "(名前なし)"; th.resolvedAt = new Date().toISOString(); } else { th.status = "open"; delete th.resolvedBy; delete th.resolvedAt; }
     return f;
   });
-  void recordAudit(root, { actor, action: resolved ? "コメントを解決済みにした" : "コメントを開き直した", target: threadId, via: "ui" });
+  void recordAudit(root, { actor, action: resolved ? "コメントを解決済みにした" : "コメントを開き直した", target: threadId, via: opts.ai ? "ai" : "ui" });
 }
 
 // ── 生成の記録 ───────────────────────────────────────────────────────────

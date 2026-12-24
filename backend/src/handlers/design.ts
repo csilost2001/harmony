@@ -26,6 +26,9 @@ import { assertEntityIdMcp, stringList } from "../mcpHelpers.js";
 import { codeTag } from "../mcpGuard.js";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import type { RenameEntityType } from "../renameEntity.js";
+import { applyDocRename, DOC_RENAME_KINDS, isDocRenameOperation, previewDocRename, undoDocRename, type DocRenameKind } from "../renameDocDesign.js";
+import { GENERIC_DEFINITION_KINDS } from "../designSearch.js";
+import { assertSafeName } from "../security/idValidator.js";
 import type { DraftResourceType } from "../editSessionStore.js";
 import { runEntityRename, runEntityRenamePreview, runEntityUndo, runReplace, runReplacePreview, runReplaceUndo } from "../wsHandlers/refactor.js";
 import { wsBridge } from "../wsBridge.js";
@@ -40,6 +43,78 @@ const json = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.st
 const asIds = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : typeof v === "string" ? [v] : []);
 
 const RENAMEABLE: RenameEntityType[] = ["screen", "table", "processFlow", "sequence", "view", "viewDefinition", "pageLayout"];
+
+/** 業務フロー・帳票・汎用定義の改名を、画面へ知らせる (古い ID は消えた、新しい ID ができた) */
+function broadcastDocRename(root: string, kind: DocRenameKind, oldId: string, newId: string, definitionKind?: string): void {
+  if (kind === "businessFlow") {
+    wsBridge.broadcast({ wsId: root, event: "businessFlowChanged", data: { flowId: oldId, deleted: true } });
+    wsBridge.broadcast({ wsId: root, event: "businessFlowChanged", data: { flowId: newId } });
+  } else if (kind === "report") {
+    wsBridge.broadcast({ wsId: root, event: "reportChanged", data: { reportId: oldId, deleted: true } });
+    wsBridge.broadcast({ wsId: root, event: "reportChanged", data: { reportId: newId } });
+  } else {
+    wsBridge.broadcast({ wsId: root, event: "genericDefinitionChanged", data: { kind: definitionKind, name: oldId, deleted: true } });
+    wsBridge.broadcast({ wsId: root, event: "genericDefinitionChanged", data: { kind: definitionKind, name: newId } });
+    // 式の参照を付け替えた設計 (処理フロー・画面など) も読み直してもらう
+    wsBridge.broadcast({ wsId: root, event: "projectChanged", data: { reason: "rename" } });
+  }
+}
+
+/** 業務フロー・帳票・汎用定義の改名 (#1804)。返りの形は、ほかの種類の改名と同じ (予行 → apply: true → operation.operationId で取り消し) */
+async function renameDocTool(a: Record<string, unknown>, root: string) {
+  const kind = a.entityType as DocRenameKind;
+  let oldId = a.oldId, newId = a.newId;
+  let definitionKind = typeof a.definitionKind === "string" ? a.definitionKind : undefined;
+  if (kind === "genericDefinition") {
+    // oldId は名前 (definitionKind と一緒に) か「種類/名前」
+    if (typeof oldId === "string" && oldId.includes("/")) {
+      let sp: { kind: string; name: string };
+      try { sp = splitGenericDefinitionId(oldId); } catch (e) { throw new McpError(ErrorCode.InvalidParams, (e as Error).message); }
+      if (definitionKind && definitionKind !== sp.kind) throw new McpError(ErrorCode.InvalidParams, `oldId の種類 (${sp.kind}) と definitionKind (${definitionKind}) が違います`);
+      definitionKind = sp.kind; oldId = sp.name;
+      if (typeof newId === "string" && newId.includes("/")) {
+        const np = (() => { try { return splitGenericDefinitionId(newId); } catch (e) { throw new McpError(ErrorCode.InvalidParams, (e as Error).message); } })();
+        if (np.kind !== sp.kind) throw new McpError(ErrorCode.InvalidParams, "汎用定義の種類は、改名では変えられません (newId は同じ種類の名前)");
+        newId = np.name;
+      }
+    }
+    if (!definitionKind || !(GENERIC_DEFINITION_KINDS as readonly string[]).includes(definitionKind)) {
+      throw new McpError(ErrorCode.InvalidParams, `汎用定義の改名は、definitionKind (${GENERIC_DEFINITION_KINDS.join(" / ")}) と名前 (oldId・newId)、または oldId を「種類/名前」(例: constants/OrderConstants) で指定してください`);
+    }
+    if (definitionKind === "db-function") {
+      throw new McpError(ErrorCode.InvalidParams, "DB の関数 (db-function) の名前は、SQL の中の呼び出しの名前と同じなので、この道具では変えません (SQL を書き換えると、別の関数や列を壊しうるため)。新しい名前で写し (designer__copy_design)、呼び出している SQL を直してから、古いものを消してください");
+    }
+    for (const [label, v] of [["oldId", oldId], ["newId", newId]] as const) {
+      try { assertSafeName(v, label); } catch (e) { throw new McpError(ErrorCode.InvalidParams, `${(e as Error).message} (汎用定義の ${label} は名前)`); }
+    }
+  } else {
+    assertEntityIdMcp(oldId, "oldId");
+    assertEntityIdMcp(newId, "newId");
+  }
+  const target = { kind, ...(definitionKind ? { definitionKind } : {}), oldId: oldId as string, newId: newId as string };
+  const includeExactMatches = a.includeExactMatches === true;
+  const preview = await previewDocRename(target, root, { includeExactMatches });
+  const summary = {
+    entityType: kind, ...(definitionKind ? { definitionKind } : {}), oldId, newId,
+    fileRenames: preview.fileRenames, totalRefs: preview.totalRefs, refUpdates: preview.refUpdates,
+    // 名前とそのまま同じだけの値 (書き換えない) は、場所つきで、多いときは件数と先頭 10 ファイル (各 5 か所) だけ (返りを重くしない)
+    ...(preview.unconfirmedRefs.length ? {
+      unconfirmedRefs: preview.unconfirmedRefs.slice(0, 10),
+      unconfirmedCount: { places: preview.unconfirmedRefs.reduce((n, r) => n + r.count, 0), files: preview.unconfirmedRefs.length, ...(preview.unconfirmedRefs.length > 10 ? { shownFiles: 10 } : {}) },
+    } : {}),
+    warnings: preview.warnings, blockers: preview.blockers,
+  };
+  if (a.apply !== true) return json({ applied: false, ...summary, note: "予行です。実行するには apply: true を付けて、もう一度呼んでください" });
+  if (preview.blockers.length) return json({ applied: false, ...summary, note: "止める理由があるため実行しませんでした" });
+  let result: Awaited<ReturnType<typeof applyDocRename>>;
+  try { result = await applyDocRename(target, root, { includeExactMatches }); } catch (e) { throw new McpError(ErrorCode.InvalidParams, (e as Error).message); }
+  broadcastDocRename(root, kind, target.oldId, target.newId, definitionKind);
+  return json({
+    applied: true, ...summary, changed: result.changed,
+    operation: { operationId: result.operationId, undoTtlMs: result.undoTtlMs },
+    undo: "戻す場合は designer__undo_rename に operation.operationId を渡す (5 分以内。改名のあとに関わったファイルが変えられていたら戻せません)",
+  });
+}
 
 export const handleDesignTool: ToolHandler = async (name, args, root, sessionId) => {
   const a = args ?? {};
@@ -175,8 +250,10 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
     }
 
     case "designer__rename_entity": {
+      // 業務フロー・帳票・汎用定義 (#1804): ファイルと中の id (汎用定義は name)、汎用定義は式・道の参照も付け替える (renameDocDesign.ts)
+      if ((DOC_RENAME_KINDS as readonly string[]).includes(String(a.entityType))) return renameDocTool(a, root);
       const et = a.entityType as RenameEntityType;
-      if (!RENAMEABLE.includes(et)) throw new McpError(ErrorCode.InvalidParams, `entityType は ${RENAMEABLE.join(" / ")} のどれかです`);
+      if (!RENAMEABLE.includes(et)) throw new McpError(ErrorCode.InvalidParams, `entityType は ${[...RENAMEABLE, ...DOC_RENAME_KINDS].join(" / ")} のどれかです`);
       assertEntityIdMcp(a.oldId, "oldId");
       assertEntityIdMcp(a.newId, "newId");
       const wsId = workspaceContextManager.getActivePath(sessionId);
@@ -242,6 +319,12 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
 
     case "designer__undo_rename": {
       if (typeof a.operationId !== "string" || !a.operationId) throw new McpError(ErrorCode.InvalidParams, "operationId を指定してください");
+      if (isDocRenameOperation(a.operationId)) {
+        let undone: Awaited<ReturnType<typeof undoDocRename>>;
+        try { undone = await undoDocRename(a.operationId, root); } catch (e) { throw new McpError(ErrorCode.InvalidParams, (e as Error).message); }
+        broadcastDocRename(root, undone.target.kind, undone.target.newId, undone.target.oldId, undone.target.definitionKind);
+        return json({ undone: true, restored: undone.restored, entityType: undone.target.kind, id: undone.target.oldId });
+      }
       const { result, broadcastReload } = await runEntityUndo(wsBridge, a.operationId, root, sessionId);
       broadcastReload();
       return json({ undone: true, ...result });
@@ -331,7 +414,7 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
 
 /** 版の id の引数: 種類ごとの形を確かめる (汎用定義は「種類/名前」・1 つしかない設計は省ける・拡張は拡張の種別) */
 function versionIdArg(resourceType: string, id: unknown): string {
-  if (["convention", "tech-stack", "screen-flow"].includes(resourceType)) return typeof id === "string" && id ? id : resourceType;
+  if (["convention", "tech-stack", "screen-flow", "er-layout"].includes(resourceType)) return typeof id === "string" && id ? id : resourceType;
   if (resourceType === "generic-definition") {
     if (typeof id !== "string") throw new McpError(ErrorCode.InvalidParams, "id は「種類/名前」(例: message/stock-shortage) で指定してください");
     try { const { kind, name } = splitGenericDefinitionId(id); return `${kind}/${name}`; } catch (e) { throw new McpError(ErrorCode.InvalidParams, (e as Error).message); }
@@ -351,6 +434,7 @@ function restoreSessionOf(resourceType: string, id: string): { resourceType: Dra
     case "generic-definition": return { resourceType: "generic-definition", resourceId: id.replace("/", "__") };
     case "convention": return { resourceType: "convention", resourceId: "singleton" };
     case "screen-flow": return { resourceType: "flow", resourceId: "singleton" };
+    case "er-layout": return { resourceType: "er-layout", resourceId: "singleton" };
     case "tech-stack": case "layout-component": return null;
     default: return { resourceType: resourceType as DraftResourceType, resourceId: id };
   }
@@ -364,6 +448,7 @@ function broadcastRestored(bridge: typeof wsBridge, wsId: string | null, resourc
   if (resourceType === "generic-definition") { const [kind, name] = id.split("/"); bridge.broadcast({ wsId, event: "genericDefinitionChanged", data: { kind, name } }); }
   if (resourceType === "extension") bridge.broadcast({ wsId, event: "extensionsChanged", data: { type: id } });
   if (resourceType === "convention") bridge.broadcast({ wsId, event: "conventionsChanged", data: {} });
+  if (resourceType === "er-layout") bridge.broadcast({ wsId, event: "erLayoutChanged", data: {} });
   if (resourceType === "tech-stack" || resourceType === "screen-flow" || res.registry === "restored" || res.transitionsRestored?.length) bridge.broadcast({ wsId, event: "projectChanged", data: { reload: true } });
 }
 

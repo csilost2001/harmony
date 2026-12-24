@@ -177,6 +177,10 @@ export interface AddScreenFileInput {
   path?: string;
   position?: { x: number; y: number };
   purpose: "page" | "gadget";
+  /** 写す (designer__copy_design) ときの、画面の実体の中身 (id・uuid・名前・日時は、ここで決めたものに替える)。省略は、見出しだけの業務部品レイアウト */
+  entity?: Rec;
+  /** 写すときの、一覧の登録の残りの欄 (説明・ページレイアウトの指定・成熟度など。id・番号・名前・日時はここで決める) */
+  entryExtra?: Rec;
 }
 
 /** ブラウザ無しで画面を足す。画面の実体・フロー図の位置・一覧の索引を書く */
@@ -203,17 +207,21 @@ export async function addScreenToFiles(root: string, input: AddScreenFileInput):
     const positions = positionsDoc.positions as Rec;
     const position = input.position ?? findFreePosition(occupiedRects(entities, positions));
 
-    screens.push({ id, no: screens.length + 1, name: input.name, kind, purpose: input.purpose, path: screenPath, hasDesign: false, updatedAt: now });
+    const extra = isRecord(input.entryExtra) ? Object.fromEntries(Object.entries(input.entryExtra).filter(([k]) => !["id", "no", "name", "kind", "purpose", "path", "hasDesign", "updatedAt", "createdAt"].includes(k))) : {};
+    const hasLayout = isRecord(input.entity) && isRecord(input.entity.layout);
+    screens.push({ ...extra, id, no: screens.length + 1, name: input.name, kind, purpose: input.purpose, path: screenPath, hasDesign: input.entity ? hasLayout || extra.hasDesign === true : false, updatedAt: now });
     entities.screens = renumber(screens);
     // 先に検査する (何も書かずに断るため)
     if (isRecord(next.meta)) next.meta.updatedAt = now;
     await assertHarmonyStillValid(project, next, SCREEN_WHERE, SCREEN_HINT);
 
     // 画面の実体: 画面名の見出しだけを置いた業務部品レイアウト (ブラウザの buildDefaultScreen と同じ)
-    await writeScreenEntity(id, {
-      id, uuid: randomUUID(), name: input.name, createdAt: now, updatedAt: now, kind, path: screenPath, items: [],
-      layout: { version: 1, nodes: [{ id: "pageTitle", type: "heading", props: { text: input.name, level: 1 } }] },
-    }, root);
+    await writeScreenEntity(id, input.entity
+      ? { ...input.entity, id, uuid: typeof input.entity.uuid === "string" ? input.entity.uuid : randomUUID(), name: input.name, createdAt: now, updatedAt: now, kind, path: screenPath }
+      : {
+        id, uuid: randomUUID(), name: input.name, createdAt: now, updatedAt: now, kind, path: screenPath, items: [],
+        layout: { version: 1, nodes: [{ id: "pageTitle", type: "heading", props: { text: input.name, level: 1 } }] },
+      }, root);
     try {
       positions[id] = { x: position.x, y: position.y, width: NODE_W, height: NODE_H };
       await writeScreenFlowPositions({ ...positionsDoc, positions, updatedAt: now }, root);
@@ -334,6 +342,37 @@ export async function addEdgeToFiles(root: string, input: { source: string; targ
     entities.screenTransitions = transitions;
     await commitProject(project, next, root, new Date().toISOString());
     return { edgeId };
+  });
+}
+
+/**
+ * 画面の遷移 1 本の、遷移元・遷移先・ラベル・きっかけを直す (#1804。消して足し直さなくてよい。遷移の id・フロー図の線の形はそのまま)。
+ * ブラウザの有無によらず、ファイルへ書く (画面フローの画面は、書いたあとの知らせ projectChanged で読み直す)。label: null か "" で消す
+ */
+export async function updateEdgeInFiles(
+  root: string, edgeId: string, patch: { source?: string; target?: string; label?: string | null; trigger?: string },
+): Promise<{ before: Rec; after: Rec; changed: string[]; issues: { addedSchemaErrors: Array<{ path: string; message: string }> } }> {
+  return locked(root, async () => {
+    const project = await readProjectForWrite(root);
+    const next = structuredClone(project);
+    const entities = entitiesOf(next);
+    const transitions = arrayOf(entities, "screenTransitions");
+    const edge = transitions.find((e) => e.id === edgeId);
+    if (!edge) throw new McpError(ErrorCode.InvalidParams, `遷移が見つかりません: ${edgeId} (designer__get_flow で遷移の id を確かめてください)`);
+    const screenIds = new Set(arrayOf(entities, "screens").map((x) => String(x.id)));
+    for (const [label, id] of [["source", patch.source], ["target", patch.target]] as const) {
+      if (id !== undefined && !screenIds.has(id)) throw new McpError(ErrorCode.InvalidParams, `${label} の画面が見つかりません: ${id} (designer__list_screens で確かめてください)。何も変えていません`);
+    }
+    const before = { ...edge };
+    const changed: string[] = [];
+    const set = (key: string, v: unknown) => { if (edge[key] !== v) { changed.push(key); if (v === undefined) delete edge[key]; else edge[key] = v; } };
+    if (patch.source !== undefined) set("sourceScreenId", patch.source);
+    if (patch.target !== undefined) set("targetScreenId", patch.target);
+    if (patch.label !== undefined) set("label", patch.label ? patch.label : undefined);
+    if (patch.trigger !== undefined) set("trigger", patch.trigger);
+    entities.screenTransitions = transitions;
+    if (changed.length) await commitProject(project, next, root, new Date().toISOString());
+    return { before, after: { ...edge }, changed, issues: { addedSchemaErrors: [] } };
   });
 }
 

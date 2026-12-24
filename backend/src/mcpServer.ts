@@ -55,6 +55,8 @@ import { handleBusinessFlowTool } from "./handlers/businessFlow.js";
 import { handleDesignTool } from "./handlers/design.js";
 import { handleDesignKindsTool } from "./handlers/designKinds.js";
 import { handleDesignPartTool } from "./handlers/designPart.js";
+import { handleDesignCopyTool } from "./handlers/designCopy.js";
+import { handleDesignOpsTool } from "./handlers/designOps.js";
 import { handleDesignInsightTool, toolGuide } from "./handlers/designInsight.js";
 import { handleFlowBatchTool } from "./handlers/flowBatch.js";
 import { handleFlowEditTool } from "./handlers/flowEdit.js";
@@ -63,6 +65,7 @@ import { handleWorkspaceTool } from "./handlers/workspace.js";
 import { checkForUpdateCached } from "./ops/versionInfo.js";
 import { handleEditSessionTool } from "./handlers/editSession.js";
 import { guardDelete } from "./mcpDeleteGuard.js";
+import { removedToolRefusal } from "./mcpRemovedTools.js";
 
 
 // MCPサーバーのファクトリ (#302, #700 R-2): HTTP リクエスト毎に fresh な Server インスタンスを
@@ -146,6 +149,12 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
 
     // 接続の設定 (権限・プロファイル) で断ったかどうか。断った場所でしか分からないので、ここで覚える (code は NOT_ALLOWED)
     let checkingAccess = true;
+    // 一覧から外した道具 (#1804): 「未知のツール」でなく、外した理由と代わりの道具を返す (断りの文だけで呼び方を直せるように)
+    const removed = removedToolRefusal(name, argRecord, typeof argRecord.editSessionId === "string" ? wsBridge.describeEditSession(sessionId, argRecord.editSessionId) : undefined);
+    if (removed) {
+      logInfo("mcp", "tool", { tool: name.slice(0, 80), ok: false, ms: Date.now() - startedAt, error: errorSummary(removed) });
+      return { content: [{ type: "text" as const, text: tagged(`エラー: ${removed}`, "UNKNOWN_TOOL") }], isError: true };
+    }
     try {
       // 読み取り専用・拒否リストの設定 (HARMONY_MCP_MODE / HARMONY_MCP_DENY) で使えない tool は、ここで拒否する (断った呼び出しも、集計に残る)
       assertToolAllowed(name, mcpEnv, argRecord);
@@ -234,6 +243,8 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
         handleDesignTool,
         handleDesignKindsTool,
         handleDesignPartTool,
+        handleDesignCopyTool,
+        handleDesignOpsTool,
         handleDesignInsightTool,
         handleFlowBatchTool,
         handleFlowEditTool,

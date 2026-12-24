@@ -15,6 +15,7 @@ export const REPLACE_TOOLS = {
   designer__save_report: { versionField: "version", readTool: "designer__get_report", create: true },
   designer__update_page_layout: { versionField: "_version", readTool: "designer__get_page_layout", create: false },
   designer__save_page_layout: { versionField: "_version", readTool: "designer__get_page_layout", create: true },
+  designer__save_er_layout: { versionField: "_version", readTool: "designer__get_er_layout", create: true },
 } as const satisfies Record<string, { versionField: string; readTool: string; create: boolean }>;
 export type ReplaceToolName = keyof typeof REPLACE_TOOLS;
 
@@ -51,9 +52,9 @@ export const WRITE_TOOL_CLASSES: Record<string, WriteToolClass> = {
   designer__add_step_extension: "partial", designer__add_field_type_extension: "partial", designer__add_trigger_extension: "partial",
   designer__add_db_operation_extension: "partial", designer__remove_extension: "explicit",
   designer__workspace_remove: "other", designer__record_scaffold: "other",
+  designer__copy_design: "create", designer__update_edge: "partial", designer__move_action: "partial",
+  designer__resolve_review_comments: "other", designer__export_design_document: "other",
   designer__update_action: "partial", designer__remove_action: "partial", designer__update_flow_meta: "partial", designer__renumber_step_ids: "partial",
-  editSession__create: "session", editSession__attach_as_view: "session", editSession__detach: "session", editSession__set_role: "session",
-  editSession__transfer_edit: "session", editSession__update: "session", editSession__save: "session", editSession__discard: "session",
 };
 
 /** 置き換える道具の inputSchema に足す引数 */

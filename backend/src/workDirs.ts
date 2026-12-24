@@ -1,6 +1,6 @@
 /**
  * ワークスペースの中に置く作業用のフォルダ (.harmony-backups / .harmony-journal / .harmony-progress /
- * .harmony-ops / .edit-sessions / .edit-sessions-history) の作り方をそろえる。
+ * .harmony-ops / .edit-sessions / .edit-sessions-history / .harmony-exports (MCP の書き出し。mcpExportDir.ts)) の作り方をそろえる。
  *
  * どのフォルダも、中に `.gitignore` (`*`) を置いて「自分で自分を隠す」。ワークスペースのルートが
  * 業務アプリの git の作業場所と同じでも (dev + harmony の同居構成)、作業用のファイルが

@@ -84,7 +84,7 @@ export const handleTabTool: ToolHandler = async (name, args, root) => {
         if (!(await screenExists(root, a.screenId))) {
           throw new McpError(ErrorCode.InvalidParams, `その画面はありません: ${a.screenId} (designer__list_screens で確かめてください)`);
         }
-        return { content: [{ type: "text", text: `ブラウザが開かれていないため、画面 ${a.screenId} に未保存の編集はありません (MCP の書き込みはその場でファイルに保存されています)。サーバ側の編集セッションの作業コピーは、editSession__save で確定してください。` }] };
+        return { content: [{ type: "text", text: `ブラウザが開かれていないため、画面 ${a.screenId} に未保存の編集はありません (MCP の書き込みはその場でファイルに保存されています)。人の編集セッションの作業コピー (editSession__list で分かる) は、その人が画面で保存します。` }] };
       }
       await wsBridge.sendCommand("saveScreen", { screenId: a.screenId });
       return { content: [{ type: "text", text: `画面 ${a.screenId} を保存しました。` }] };
@@ -92,7 +92,7 @@ export const handleTabTool: ToolHandler = async (name, args, root) => {
 
     case "designer__save_all": {
       if (!wsBridge.hasActiveBrowser()) {
-        return { content: [{ type: "text", text: "ブラウザが開かれていないため、未保存の編集はありません (MCP の書き込みはその場でファイルに保存されています)。サーバ側の編集セッションの作業コピーは、editSession__save で確定してください。" }] };
+        return { content: [{ type: "text", text: "ブラウザが開かれていないため、未保存の編集はありません (MCP の書き込みはその場でファイルに保存されています)。人の編集セッションの作業コピー (editSession__list で分かる) は、その人が画面で保存します。" }] };
       }
       const result = await wsBridge.sendCommand("saveAll") as {
         saved: number;

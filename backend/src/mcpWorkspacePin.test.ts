@@ -235,8 +235,8 @@ describe("接続の URL で作業先を決める (?workspace=)", () => {
   }, 60_000);
 
   it("編集セッション (下書き) も、接続の作業先ごとに分かれる (同じ id の 2 つの作業先で、同じ設計の id を同時に編集しても混ざらない)", async () => {
-    // 編集セッションは、同じ接続の続けての呼び出しで使う (stateless の HTTP では create のあとが別の接続になるため。報告書の B1)。
-    // ここでは接続を保ったまま、URL で決めた作業先の接続 (pin) を 2 つ作る
+    // 編集セッションを作る・直す・保存する MCP の道具は、#1804 で外した (stateless の HTTP では create のあとが別の接続になるため。報告書の B1)。
+    // ここでは、画面と同じ入口 (wsBridge) で、URL で決めた作業先の接続 (pin) 2 つの上に編集セッションを作り、MCP の読む道具 (editSession__list) で分かれ方を見る
     const sid = (n: string) => `pin-es-${n}-${process.pid}`;
     const pinA = await resolveWorkspacePin(`/mcp${q(wsA)}`);
     const pinB = await resolveWorkspacePin(`/mcp${q(wsB)}`);
@@ -256,15 +256,9 @@ describe("接続の URL で作業先を決める (?workspace=)", () => {
     fs.copyFileSync(path.join(wsA, "harmony", "tables", `${listA[0].id}.json`), path.join(wsB, "harmony", "tables", `${listA[0].id}.json`));
     const tid = listA[0].id;
     expect(listB.some((t) => t.id === tid)).toBe(false);
-    const created = async (c: Client) => {
-      const r = await call(c, "editSession__create", { resourceType: "table", resourceId: tid });
-      return { editSessionId: (JSON.parse(texts(r)[0]) as { editSession: { id: string } }).editSession.id, ws: workspaceOf(r) };
-    };
-    const sa = await created(ca);
-    const sb = await created(cb);
-    // 書く道具の返り (JSON) に、作業先が _workspace で入る
-    expect(sa.ws).toMatchObject({ path: path.resolve(wsA), fromUrl: true });
-    expect(sb.ws).toMatchObject({ path: path.resolve(wsB), fromUrl: true });
+    const created = (s: string) => ({ editSessionId: (wsBridge.editSessionCreate(s, "table", tid) as { editSession: { id: string } }).editSession.id });
+    const sa = created(sid("a"));
+    const sb = created(sid("b"));
     expect(sa.editSessionId).not.toBe(sb.editSessionId);
     const listedA = JSON.parse(texts(await call(ca, "editSession__list"))[0]) as { sessions: Array<{ id: string }> };
     const listedB = JSON.parse(texts(await call(cb, "editSession__list"))[0]) as { sessions: Array<{ id: string }> };
@@ -275,8 +269,8 @@ describe("接続の URL で作業先を決める (?workspace=)", () => {
     expect(ids(listedB)).not.toContain(sa.editSessionId);
     const defA = JSON.parse(texts(await call(ca, "designer__get_table", { tableId: tid }))[0]) as Record<string, unknown>;
     const defB = JSON.parse(texts(await call(cb, "designer__get_table", { tableId: tid }))[0]) as Record<string, unknown>;
-    await call(ca, "editSession__update", { editSessionId: sa.editSessionId, payload: { ...defA, description: "下書き A" } });
-    await call(cb, "editSession__update", { editSessionId: sb.editSessionId, payload: { ...defB, description: "下書き B" } });
+    wsBridge.editSessionUpdate(sid("a"), sa.editSessionId, { ...defA, description: "下書き A" });
+    wsBridge.editSessionUpdate(sid("b"), sb.editSessionId, { ...defB, description: "下書き B" });
     // 下書きは、それぞれの作業先の .edit-sessions に残る
     await vi.waitFor(() => {
       expect(fs.readFileSync(path.join(wsA, ".edit-sessions", `${sa.editSessionId}.json`), "utf-8")).toContain("下書き A");
@@ -285,8 +279,8 @@ describe("接続の URL で作業先を決める (?workspace=)", () => {
     expect(fs.existsSync(path.join(wsA, ".edit-sessions", `${sb.editSessionId}.json`))).toBe(false);
     expect(fs.existsSync(path.join(wsB, ".edit-sessions", `${sa.editSessionId}.json`))).toBe(false);
     // 保存も、それぞれの作業先の原本へ
-    expect((await call(ca, "editSession__save", { editSessionId: sa.editSessionId }) as Res).isError).toBeFalsy();
-    expect((await call(cb, "editSession__save", { editSessionId: sb.editSessionId }) as Res).isError).toBeFalsy();
+    await wsBridge.editSessionSave(sid("a"), sa.editSessionId, {});
+    await wsBridge.editSessionSave(sid("b"), sb.editSessionId, {});
     const read = (ws: string) => JSON.parse(fs.readFileSync(path.join(ws, "harmony", "tables", `${tid}.json`), "utf-8")).description;
     expect(read(wsA)).toBe("下書き A");
     expect(read(wsB)).toBe("下書き B");
@@ -449,7 +443,7 @@ describe("URL で決めない今の使い方と expectWorkspace", () => {
     const c = await connectHttp();
     const { tools } = await c.listTools();
     const has = (n: string) => !!(tools.find((t) => t.name === n)?.inputSchema as { properties?: Record<string, unknown> }).properties?.expectWorkspace;
-    for (const n of ["designer__add_table", "designer__update_table", "designer__save_design", "editSession__create", "editSession__save"]) expect(has(n), n).toBe(true);
+    for (const n of ["designer__add_table", "designer__update_table", "designer__save_design", "designer__patch_design", "designer__copy_design"]) expect(has(n), n).toBe(true);
     for (const n of ["designer__list_tables", "designer__get_table", "designer__check_design", "designer__workspace_open", "designer__workspace_status", "editSession__list"]) expect(has(n), n).toBe(false);
     await c.close();
   });

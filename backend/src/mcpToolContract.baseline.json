@@ -203,6 +203,9 @@
       "expectWorkspace": {
         "type": "string"
       },
+      "id": {
+        "type": "string"
+      },
       "name": {
         "type": "string"
       }
@@ -230,6 +233,9 @@
           "common",
           "other"
         ]
+      },
+      "id": {
+        "type": "string"
       },
       "name": {
         "type": "string"
@@ -459,6 +465,9 @@
       "expectWorkspace": {
         "type": "string"
       },
+      "id": {
+        "type": "string"
+      },
       "name": {
         "type": "string"
       },
@@ -640,6 +649,59 @@
       }
     }
   },
+  "designer__copy_design": {
+    "required": [
+      "id",
+      "kind",
+      "newId"
+    ],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "definitionKind": {
+        "type": "string"
+      },
+      "expectWorkspace": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "table",
+          "processFlow",
+          "businessFlow",
+          "report",
+          "view",
+          "viewDefinition",
+          "sequence",
+          "pageLayout",
+          "genericDefinition",
+          "layoutComponent"
+        ]
+      },
+      "name": {
+        "type": "string"
+      },
+      "newId": {
+        "type": "string"
+      },
+      "physicalName": {
+        "type": "string"
+      },
+      "selfReferences": {
+        "type": "string",
+        "enum": [
+          "original",
+          "copy"
+        ]
+      }
+    }
+  },
   "designer__delete_business_flow": {
     "required": [
       "flowId"
@@ -803,6 +865,31 @@
         ]
       },
       "processFlowId": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__export_design_document": {
+    "required": [],
+    "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
+      "fileName": {
+        "type": "string"
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "docx",
+          "xlsx",
+          "html"
+        ]
+      },
+      "includeContent": {
+        "type": "boolean"
+      },
+      "version": {
         "type": "string"
       }
     }
@@ -1051,7 +1138,8 @@
           "pageLayout",
           "genericDefinition",
           "techStack",
-          "layoutComponent"
+          "layoutComponent",
+          "erLayout"
         ]
       },
       "outline": {
@@ -1063,6 +1151,10 @@
     }
   },
   "designer__get_er_diagram": {
+    "required": [],
+    "properties": {}
+  },
+  "designer__get_er_layout": {
     "required": [],
     "properties": {}
   },
@@ -1479,6 +1571,7 @@
           "tech-stack",
           "layout-component",
           "screen-flow",
+          "er-layout",
           "extension"
         ]
       }
@@ -1512,6 +1605,41 @@
       },
       "expectWorkspace": {
         "type": "string"
+      }
+    }
+  },
+  "designer__move_action": {
+    "required": [
+      "actionId",
+      "processFlowId"
+    ],
+    "properties": {
+      "actionId": {
+        "type": "string"
+      },
+      "after": {
+        "type": "string"
+      },
+      "apply": {
+        "type": "boolean"
+      },
+      "baseVersion": {
+        "type": "string"
+      },
+      "before": {
+        "type": "string"
+      },
+      "expectWorkspace": {
+        "type": "string"
+      },
+      "overwrite": {
+        "type": "boolean"
+      },
+      "processFlowId": {
+        "type": "string"
+      },
+      "toIndex": {
+        "type": "number"
       }
     }
   },
@@ -1623,7 +1751,8 @@
           "pageLayout",
           "genericDefinition",
           "techStack",
-          "layoutComponent"
+          "layoutComponent",
+          "erLayout"
         ]
       },
       "ops": {
@@ -1901,6 +2030,9 @@
       "apply": {
         "type": "boolean"
       },
+      "definitionKind": {
+        "type": "string"
+      },
       "entityType": {
         "type": "string",
         "enum": [
@@ -1910,11 +2042,17 @@
           "sequence",
           "view",
           "viewDefinition",
-          "pageLayout"
+          "pageLayout",
+          "businessFlow",
+          "report",
+          "genericDefinition"
         ]
       },
       "expectWorkspace": {
         "type": "string"
+      },
+      "includeExactMatches": {
+        "type": "boolean"
       },
       "newId": {
         "type": "string"
@@ -2068,6 +2206,26 @@
       }
     }
   },
+  "designer__resolve_review_comments": {
+    "required": [
+      "threadIds"
+    ],
+    "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
+      "reply": {
+        "type": "string"
+      },
+      "resolved": {
+        "type": "boolean"
+      },
+      "threadIds": {
+        "type": "array|string",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      }
+    }
+  },
   "designer__restore_version": {
     "required": [
       "resourceType",
@@ -2103,6 +2261,7 @@
           "tech-stack",
           "layout-component",
           "screen-flow",
+          "er-layout",
           "extension"
         ]
       },
@@ -2202,6 +2361,28 @@
       },
       "name": {
         "type": "string"
+      },
+      "overwrite": {
+        "type": "boolean"
+      }
+    }
+  },
+  "designer__save_er_layout": {
+    "required": [
+      "layout"
+    ],
+    "properties": {
+      "baseVersion": {
+        "type": "string"
+      },
+      "create": {
+        "type": "boolean"
+      },
+      "expectWorkspace": {
+        "type": "string"
+      },
+      "layout": {
+        "type": "object"
       },
       "overwrite": {
         "type": "boolean"
@@ -2399,7 +2580,6 @@
   },
   "designer__solution_pack": {
     "required": [
-      "outputPath",
       "processFlowIds",
       "publisherPrefix",
       "version"
@@ -2407,6 +2587,12 @@
     "properties": {
       "expectWorkspace": {
         "type": "string"
+      },
+      "fileName": {
+        "type": "string"
+      },
+      "includeContent": {
+        "type": "boolean"
       },
       "outputPath": {
         "type": "string"
@@ -2428,6 +2614,9 @@
       "inputPath"
     ],
     "properties": {
+      "apply": {
+        "type": "boolean"
+      },
       "conflictResolution": {
         "type": "string",
         "enum": [
@@ -2521,6 +2710,40 @@
       },
       "expectWorkspace": {
         "type": "string"
+      }
+    }
+  },
+  "designer__update_edge": {
+    "required": [
+      "edgeId"
+    ],
+    "properties": {
+      "edgeId": {
+        "type": "string"
+      },
+      "expectWorkspace": {
+        "type": "string"
+      },
+      "label": {
+        "type": "null|string"
+      },
+      "source": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string"
+      },
+      "trigger": {
+        "type": "string",
+        "enum": [
+          "click",
+          "submit",
+          "select",
+          "cancel",
+          "auto",
+          "back",
+          "other"
+        ]
       }
     }
   },
@@ -2798,87 +3021,6 @@
     "required": [],
     "properties": {}
   },
-  "editSession__attach_as_view": {
-    "required": [
-      "editSessionId"
-    ],
-    "properties": {
-      "displayLabel": {
-        "type": "string"
-      },
-      "editSessionId": {
-        "type": "string"
-      },
-      "expectWorkspace": {
-        "type": "string"
-      },
-      "parentHumanSessionId": {
-        "type": "string"
-      }
-    }
-  },
-  "editSession__create": {
-    "required": [
-      "resourceId",
-      "resourceType"
-    ],
-    "properties": {
-      "displayLabel": {
-        "type": "string"
-      },
-      "expectWorkspace": {
-        "type": "string"
-      },
-      "resourceId": {
-        "type": "string"
-      },
-      "resourceType": {
-        "type": "string",
-        "enum": [
-          "table",
-          "process-flow",
-          "view",
-          "view-definition",
-          "page-layout",
-          "screen-item",
-          "sequence",
-          "extension",
-          "convention",
-          "flow",
-          "er-layout",
-          "generic-definition",
-          "business-flow",
-          "report"
-        ]
-      }
-    }
-  },
-  "editSession__detach": {
-    "required": [
-      "editSessionId"
-    ],
-    "properties": {
-      "editSessionId": {
-        "type": "string"
-      },
-      "expectWorkspace": {
-        "type": "string"
-      }
-    }
-  },
-  "editSession__discard": {
-    "required": [
-      "editSessionId"
-    ],
-    "properties": {
-      "editSessionId": {
-        "type": "string"
-      },
-      "expectWorkspace": {
-        "type": "string"
-      }
-    }
-  },
   "editSession__fetch_payload": {
     "required": [
       "editSessionId"
@@ -2913,80 +3055,6 @@
           "business-flow",
           "report"
         ]
-      }
-    }
-  },
-  "editSession__save": {
-    "required": [
-      "editSessionId"
-    ],
-    "properties": {
-      "editSessionId": {
-        "type": "string"
-      },
-      "expectWorkspace": {
-        "type": "string"
-      },
-      "force": {
-        "type": "boolean"
-      },
-      "stage": {
-        "type": "string",
-        "enum": [
-          "checkOnly",
-          "commit"
-        ]
-      }
-    }
-  },
-  "editSession__set_role": {
-    "required": [
-      "editSessionId",
-      "role"
-    ],
-    "properties": {
-      "editSessionId": {
-        "type": "string"
-      },
-      "expectWorkspace": {
-        "type": "string"
-      },
-      "role": {
-        "type": "string",
-        "enum": [
-          "Edit",
-          "View"
-        ]
-      }
-    }
-  },
-  "editSession__transfer_edit": {
-    "required": [
-      "editSessionId"
-    ],
-    "properties": {
-      "editSessionId": {
-        "type": "string"
-      },
-      "expectWorkspace": {
-        "type": "string"
-      }
-    }
-  },
-  "editSession__update": {
-    "required": [
-      "editSessionId",
-      "payload"
-    ],
-    "properties": {
-      "editSessionId": {
-        "type": "string"
-      },
-      "expectWorkspace": {
-        "type": "string"
-      },
-      "payload": {
-        "type": ""
       }
     }
   }

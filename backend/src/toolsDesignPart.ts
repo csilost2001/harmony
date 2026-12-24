@@ -1,5 +1,5 @@
 // 設計の一部だけを読む・直す MCP tool の定義 (#1800)。処理は handlers/designPart.ts。仕様: docs/spec/mcp-design-access.md「設計の一部だけを読む・直す」
-const PART_KIND_ENUM = ["screen", "table", "processFlow", "businessFlow", "report", "view", "viewDefinition", "sequence", "pageLayout", "genericDefinition", "techStack", "layoutComponent"];
+const PART_KIND_ENUM = ["screen", "table", "processFlow", "businessFlow", "report", "view", "viewDefinition", "sequence", "pageLayout", "genericDefinition", "techStack", "layoutComponent", "erLayout"];
 
 const PATH_HELP =
   "場所の書き方: \"/columns/[id=col-price]/name\" (配列の中を欄 id で指す。[physicalName=price] のように、ほかの欄でも指せる)・" +
@@ -7,8 +7,8 @@ const PATH_HELP =
   "欄の名前の / は ~1、~ は ~0 と書く。当たるものが無い・2 つ以上当たるときは断る。並べ替えで別のものを指さないよう、番号より ID で指す";
 
 const target = {
-  kind: { type: "string", enum: PART_KIND_ENUM, description: "設計の種類。screen (画面項目 items・部品の木 layout)・table (列 columns・制約 constraints・インデックス indexes)・layoutComponent (独自部品)・techStack (id は要らない)・genericDefinition (definitionKind と、id に名前)" },
-  id: { type: "string", description: "設計の ID (genericDefinition は名前。techStack は省く)" },
+  kind: { type: "string", enum: PART_KIND_ENUM, description: "設計の種類。screen (画面項目 items・部品の木 layout)・table (列 columns・制約 constraints・インデックス indexes)・layoutComponent (独自部品)・techStack・erLayout (ER 図の配置。positions・logicalRelations) は id が要らない・genericDefinition (definitionKind と、id に名前)" },
+  id: { type: "string", description: "設計の ID (genericDefinition は名前。techStack・erLayout は省く)" },
   definitionKind: { type: "string", description: "genericDefinition のときの種類 (message / domain-type など)" },
 };
 
@@ -36,7 +36,7 @@ export const designPartTools = [
       "既定は予行 (apply: true で保存)。予行の返りの applyWith は、そのまま保存に渡せる引数。返りは、変わった所 (changed) と、この変更で増えたスキーマ違反 (addedSchemaErrors)・要確認 (addedCheckIssues。参照切れなど)・id の重なりだけで、全体は返さない。" +
       "保存には baseVersion (designer__get_design_part などの返りの version) が要る。いまの版と違っても、直す場所と、場所を指す手がかり (指した ID の要素・その並び・親) がその間に変わっていなければ、いまの中身に当てる (ほかの変更と両方が残る。返りに merged: true と、読んだあとに変わっていた場所 changedSinceRead)。変わっていれば、書かずに断る。配列の中を番号だけで指した操作は、版が違えば必ず断る。" +
       "ID (設計の id・画面項目や列の id・uuid) を変える操作は断る (改名は designer__rename_entity・designer__rename_screen_item。参照もまとめて直る)。" +
-      "対象: 画面 (items・layout・refreshIntervalSeconds・stream)・テーブル・処理フロー・業務フロー・帳票・ビュー・ビュー定義・シーケンス・ページレイアウト・汎用定義・技術スタック・独自部品。" +
+      "対象: 画面 (items・layout・refreshIntervalSeconds・stream)・テーブル・処理フロー・業務フロー・帳票・ビュー・ビュー定義・シーケンス・ページレイアウト・汎用定義・技術スタック・独自部品・ER 図の配置。" +
       `${PATH_HELP}。insert / move の先を番号か [id=…] で指したときは、その前に入る (後ろは where: "after")。` +
       "例: 列を 1 つ足す { op: \"insert\", path: \"/columns/[id=col-name]\", where: \"after\", value: { id, physicalName, name, dataType } }・" +
       "項目を 1 つ直す { op: \"replace\", path: \"/items/[id=userName]/label\", value: \"氏名\" }・" +

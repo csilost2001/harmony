@@ -22,6 +22,7 @@ import {
 } from "../projectStorage.js";
 import { readProjectWithUnregistered } from "../registryMerge.js";
 import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
+import { assertEntityIdFree, createdResult, requestedId } from "../mcpCreateId.js";
 import { getHarmonyValidator } from "../workspaceInit.js";
 import { withProjectLock } from "../storageCore.js";
 import { validateEntitySchema } from "../projectStorageSchema.js";
@@ -156,13 +157,16 @@ export const handleTableTool: ToolHandler = async (name, args, root) => {
         throw new McpError(ErrorCode.InvalidParams, `physicalName は英小文字で始まる snake_case (英小文字・数字・_、63 文字まで) で指定してください: ${a.physicalName}`);
       }
       const physicalName: string = a.physicalName;
+      // 任意の id (#1804)。形の誤りは、鍵を取る前に断る
+      const wantedId = requestedId(a);
       return withProjectLock(root, async () => {
         const project = await readProjectForWrite(root);
         // 同じ物理名のテーブルがすでにあれば、断る (一覧に載っていないファイルも見る)
         await assertPhysicalNameFree(root, physicalName);
+        // id を渡されたら、同じ ID のテーブルが無いことを鍵の中で確かめる (#1804)。渡されなければ仮の ID
+        if (wantedId) await assertEntityIdFree(root, "table", wantedId);
         // #1294 I-2: id は kebab-case EntityId (RFC #1284)、uuid は別途 randomUUID で採番
-        // 暫定採番形式 (I-5 で UI 創成ダイアログから人間入力 / AI 提案に置き換え)
-        const id = `table-${randomUUID().slice(0, 8)}`;
+        const id = wantedId ?? `table-${randomUUID().slice(0, 8)}`;
         const uuid = randomUUID();
         const now = new Date().toISOString();
         const tableDef: Record<string, unknown> = {
@@ -186,7 +190,8 @@ export const handleTableTool: ToolHandler = async (name, args, root) => {
         await assertHarmonyStillValid(project, next);
         await writeTable(id, tableDef, root);
         await writeProject(next, root);
-        return { content: [{ type: "text", text: `テーブル「${a.name}」(${physicalName}) を追加しました（ID: ${id}）` }] };
+        const version = await readFileVersion((await locateEntityFile(root, "table", id)).absPath);
+        return createdResult(`テーブル「${a.name}」(${physicalName}) を追加しました（ID: ${id}）`, "table", id, !wantedId, { version, readWith: "designer__get_table" });
       });
     }
 

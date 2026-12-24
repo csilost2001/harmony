@@ -14,6 +14,7 @@
  */
 import { openJournal, planFromAbsolute } from "./operationJournal.js";
 import { backupBeforeOverwrite } from "./fileBackup.js";
+import { businessFlowsDir, reportsDir } from "./storageCore.js";
 import { resolveDataRoot, listExistingEntityIds, writeScreenEntity, writeTable, writeProcessFlow, writeSequence, writeView, writeViewDefinition, writePageLayout, renameBusinessFlowRefsInProject, renameReportRefsInProject } from "./projectStorage.js";
 import { logInfo, logWarn, logError } from "./serverLog.js";
 import type { PreviewResult, RenameEntityType, RenameOperation, RenameOpts } from "./renameTypes.js";
@@ -512,11 +513,23 @@ async function _renameEntityIdImpl(
 
   // 業務フロー (business-flows/) の工程が持つ画面 / 処理フローの参照、帳票 (reports/) の出力契機・項目の出どころも追従させる
   // (docs/spec/business-flow.md §7 / docs/spec/report.md §7)。1 件の失敗で改名全体を失敗にせず、警告として返す
+  // 書き換える前と後の中身を控え、取り消しで前の中身をそのまま書き戻す (#1804。更新日時・欄の並びを元に戻すため)
+  const docDirs = await docRefDirs(root, entityType);
+  const docBefore = await snapshotJsonFiles(docDirs);
   if (entityType === "screen" || entityType === "processFlow") {
     migrationWarnings.push(...(await renameBusinessFlowRefsInProject(entityType, oldId, newId, root)).warnings);
   }
   if (entityType === "screen" || entityType === "processFlow" || entityType === "table") {
     migrationWarnings.push(...(await renameReportRefsInProject(entityType, oldId, newId, root)).warnings);
+  }
+  if (docDirs.length) {
+    const docAfter = await snapshotJsonFiles(docDirs);
+    const snaps: NonNullable<RenameOperation["docRefSnapshots"]> = [];
+    for (const [abs, before] of docBefore) {
+      const after = docAfter.get(abs);
+      if (after !== undefined && after !== before) snaps.push({ filePath: toRel(abs, dataRoot), originalContent: before, newContent: after });
+    }
+    operation.docRefSnapshots = snaps;
   }
   preview.warnings = [...refScan.warnings, ...migrationWarnings];
 
@@ -622,6 +635,14 @@ async function _undoEntityRenameImpl(
   // deep-equal で fuzzy match を行う。両方とも JSON parse 可なら structural equality、
   // 片方でも parse 不可なら byte 比較に fallback。
   const editedFiles: string[] = [];
+  // 業務フロー・帳票の参照の付け替えで書いたファイル (#1804): 改名のあとに編集されていれば止める
+  const currentDocContents: Array<{ absPath: string; content: string | null }> = [];
+  for (const d of op.docRefSnapshots ?? []) {
+    const absPath = path.join(dataRoot, d.filePath);
+    const content = await readFileContentOrNull(absPath);
+    currentDocContents.push({ absPath, content });
+    if (content === null || !isContentEquivalent(content, d.newContent)) editedFiles.push(d.filePath);
+  }
   for (let i = 0; i < op.refUpdates.length; i++) {
     const expected = op.refUpdates[i].newContent;
     const actual = currentRefContents[i].content;
@@ -786,12 +807,18 @@ async function _undoEntityRenameImpl(
     } catch { /* logger failure must not alter undo semantics */ }
   }
 
-  // 業務フローの工程の参照も元に戻す
+  // 業務フローの工程・帳票の参照も元に戻す。書き換える前の中身を控えてあれば、そのまま書き戻す (#1804)
   const refRevertWarnings: string[] = [];
-  if (op.entityType === "screen" || op.entityType === "processFlow") {
+  if (op.docRefSnapshots) {
+    for (const d of op.docRefSnapshots) {
+      const absPath = path.join(dataRoot, d.filePath);
+      try { await backupBeforeOverwrite(absPath, d.originalContent); await writeFileContent(absPath, d.originalContent); }
+      catch (e) { refRevertWarnings.push(`${d.filePath} を元に戻せませんでした: ${e instanceof Error ? e.message : String(e)}`); }
+    }
+  } else if (op.entityType === "screen" || op.entityType === "processFlow") {
     refRevertWarnings.push(...(await renameBusinessFlowRefsInProject(op.entityType, op.newId, op.oldId, root)).warnings);
   }
-  if (op.entityType === "screen" || op.entityType === "processFlow" || op.entityType === "table") {
+  if (!op.docRefSnapshots && (op.entityType === "screen" || op.entityType === "processFlow" || op.entityType === "table")) {
     refRevertWarnings.push(...(await renameReportRefsInProject(op.entityType, op.newId, op.oldId, root)).warnings);
   }
   for (const w of refRevertWarnings) logWarn("rename", "rename.undo.refs", { operationId, warning: w, workspaceRoot: root });
@@ -810,6 +837,33 @@ async function _undoEntityRenameImpl(
   } catch { /* ignore */ }
 
   return { restoredFiles: restored, warnings: refRevertWarnings };
+}
+
+// ── internal: 業務フロー・帳票の参照の控え (#1804) ─────────────────────────
+
+/** 改名で参照を付け替えうる、業務フロー・帳票のフォルダ */
+async function docRefDirs(root: string, entityType: RenameEntityType): Promise<string[]> {
+  const dataRoot = await resolveDataRoot(root);
+  const dirs: string[] = [];
+  if (entityType === "screen" || entityType === "processFlow") dirs.push(businessFlowsDir(dataRoot));
+  if (entityType === "screen" || entityType === "processFlow" || entityType === "table") dirs.push(reportsDir(dataRoot));
+  return dirs;
+}
+
+/** フォルダの中の .json の中身 (絶対の道 → 文字列) */
+async function snapshotJsonFiles(dirs: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const dir of dirs) {
+    let names: string[] = [];
+    try { names = await fs.readdir(dir); } catch { continue; }
+    for (const n of names) {
+      if (!n.endsWith(".json")) continue;
+      const abs = path.join(dir, n);
+      const text = await readFileContentOrNull(abs);
+      if (text !== null) out.set(abs, text);
+    }
+  }
+  return out;
 }
 
 // ── internal: entity 種別ごとの write ───────────────────────────────────────

@@ -140,6 +140,12 @@ export interface RenameOperation {
   /** ref 側 update の dataRoot 相対 path + 元 content + 新 content */
   refUpdates: Array<{ filePath: string; originalContent: string; newContent: string }>;
   /**
+   * 業務フロー・帳票の参照の付け替え (#1804) で書き換えたファイルの、dataRoot 相対 path + 書き換える前と後の中身。
+   * 取り消しは、後の中身のままなら、前の中身をそのまま書き戻す (更新日時・欄の並びも元のまま)。後に編集されていれば、取り消しを止める。
+   * 無い (古い operation) ときは、今までどおり逆向きに付け替える
+   */
+  docRefSnapshots?: Array<{ filePath: string; originalContent: string; newContent: string }>;
+  /**
    * Phase I round 3+4 Should-fix SF-5 (Opus round 4): history directory rename。
    * `<root>/.edit-sessions-history/<resourceType>/<oldId>/` → `.../<newId>/` の
    * atomic rename を行った場合に記録 (undo で逆方向 rename)。

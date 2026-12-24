@@ -15,7 +15,7 @@ import { genericDefinitionsDir, withProjectLock } from "./storageCore.js";
 import { summaryOfData } from "./registrySummaries.js";
 import { sameJsonValue } from "./designFileFormat.js";
 import {
-  actionsDir, conventionsFile, extensionsDir, harmonyFile, layoutComponentFile, layoutComponentsFile, layoutComponentsStorageModeOf, readEntityReadOnly, readProject, resolveDataRoot, screenFlowPositionsFile,
+  actionsDir, conventionsFile, extensionsDir, harmonyFile, layoutComponentFile, layoutComponentsFile, layoutComponentsStorageModeOf, readEntityReadOnly, readProject, resolveDataRoot, screenFlowPositionsFile, erLayoutFile, writeErLayout,
   upsertLayoutComponent, writeBusinessFlow, writeConventions, writeExtensionsFile, writeGenericDefinition, writePageLayout, writeProcessFlow, writeProject,
   writeReport, writeScreenEntity, writeScreenFlowPositions, writeSequence, writeTable, writeView, writeViewDefinition, type ExtensionFileKind,
 } from "./projectStorage.js";
@@ -41,19 +41,19 @@ const DIRS: Record<string, string> = {
 };
 
 /** 1 つしかない設計 (id は要らない。渡されても見ない) */
-const SINGLETONS = ["convention", "tech-stack", "screen-flow"] as const;
+const SINGLETONS = ["convention", "tech-stack", "screen-flow", "er-layout"] as const;
 
 /**
  * 版を引ける設計の種類のすべて (designer__list_versions / restore_version の resourceType)。
  * 足すときは、versionTarget・writeVersion・mcpDeleteTools.ts の種類の対応・fileVersions の試験 (deleteRestore.test.ts) をそろえる
  */
-export const VERSIONED_RESOURCE_TYPES = [...Object.keys(DIRS), "generic-definition", "convention", "tech-stack", "layout-component", "screen-flow", "extension"];
+export const VERSIONED_RESOURCE_TYPES = [...Object.keys(DIRS), "generic-definition", "convention", "tech-stack", "layout-component", "screen-flow", "er-layout", "extension"];
 
 /** 種類ごとの、人と AI が読む名前 */
 export const RESOURCE_TYPE_LABELS: Record<string, string> = {
   "table": "テーブル", "process-flow": "処理フロー", "view": "DB ビュー", "view-definition": "ビュー定義", "sequence": "シーケンス",
   "business-flow": "業務フロー", "report": "帳票", "page-layout": "ページレイアウト", "screen": "画面", "generic-definition": "汎用定義",
-  "convention": "規約", "tech-stack": "技術スタック", "layout-component": "独自部品", "screen-flow": "画面フローの位置", "extension": "拡張",
+  "convention": "規約", "tech-stack": "技術スタック", "layout-component": "独自部品", "screen-flow": "画面フローの位置", "er-layout": "ER 図の配置", "extension": "拡張",
 };
 
 /** 版の対象: どのファイルの版か・ファイルの一部ならその取り出し方 */
@@ -112,6 +112,7 @@ async function versionTarget(root: string, resourceType: string, resourceId: str
     }
     case "convention": return { relPath: toRel(root, conventionsFile(dataRoot)) };
     case "screen-flow": return { relPath: toRel(root, screenFlowPositionsFile(dataRoot)) };
+    case "er-layout": return { relPath: toRel(root, erLayoutFile(dataRoot)) };
     case "extension": return { relPath: toRel(root, path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[extensionTypeOf(resourceId)])) };
     case "tech-stack": return { relPath: toRel(root, harmonyFile(root)), pick: (d) => (isRec(d) ? d.techStack : undefined) };
     case "layout-component": {
@@ -231,6 +232,7 @@ async function writeVersion(root: string, resourceType: string, resourceId: stri
     case "generic-definition": { const { kind, name } = splitGenericDefinitionId(resourceId); return writeGenericDefinition(name, kind, data, root); }
     case "convention": return writeConventions(data, root);
     case "screen-flow": return writeScreenFlowPositions(data, root);
+    case "er-layout": return writeErLayout(data, root);
     case "extension": return writeExtensionsFile(extensionTypeOf(resourceId), data, root);
     case "layout-component": await upsertLayoutComponent(data as { id: string }, root); return;
     case "tech-stack":

@@ -465,6 +465,7 @@ describe("designer__solution_pack — #1229 F-1 path traversal 拒否", () => {
   const root = path.join(TMP_ROOT, "ws-pack-path");
   beforeAll(async () => { await makeWorkspace(root); });
 
+  // #1804: 書き先は作業先の .harmony-exports/ だけになった。フォルダを含む outputPath (外への道を含む) は、直し方つきで断る
   it("outputPath が workspace 外 (../ traversal) の場合は Error を throw する", async () => {
     await expect(
       handleProcessFlowTool(
@@ -478,7 +479,7 @@ describe("designer__solution_pack — #1229 F-1 path traversal 拒否", () => {
         root,
         SESSION_ID,
       ),
-    ).rejects.toThrow(/Path traversal detected/);
+    ).rejects.toThrow(/ファイル名だけ/);
   });
 
   it("outputPath が絶対パスで workspace 外の場合は Error を throw する", async () => {
@@ -494,10 +495,10 @@ describe("designer__solution_pack — #1229 F-1 path traversal 拒否", () => {
         root,
         SESSION_ID,
       ),
-    ).rejects.toThrow(/Path traversal detected/);
+    ).rejects.toThrow(/ファイル名だけ/);
   });
 
-  it("outputPath が workspace 内の相対パスなら正常に実行される", async () => {
+  it("outputPath (ファイル名だけ) なら、作業先の .harmony-exports/ に書く。フォルダを含む道は断る (#1804)", async () => {
     // 処理フローを事前に作成
     const addRes = await handleProcessFlowTool(
       "designer__add_process_flow",
@@ -515,7 +516,7 @@ describe("designer__solution_pack — #1229 F-1 path traversal 拒否", () => {
         processFlowIds: [pfId],
         publisherPrefix: "test",
         version: "1.0.0",
-        outputPath: "output/test.zip",
+        outputPath: "test.zip",
       },
       root,
       SESSION_ID,
@@ -523,9 +524,12 @@ describe("designer__solution_pack — #1229 F-1 path traversal 拒否", () => {
     expect(res).not.toBeNull();
     const text = res!.content[0].text as string;
     expect(text).toMatch(/1 件をパックしました/);
-    // zip ファイルが workspace 内 (dataDir 配下) に作成されたことを確認
-    // _dataRoot = root/harmony なので outputPath 相対はそこに展開される
-    expect(fsSync.existsSync(path.join(root, "harmony", "output", "test.zip"))).toBe(true);
+    // 書き出しのフォルダ (自分の .gitignore つき) に作られ、設計のフォルダには作られない
+    expect(fsSync.existsSync(path.join(root, ".harmony-exports", "test.zip"))).toBe(true);
+    expect(fsSync.readFileSync(path.join(root, ".harmony-exports", ".gitignore"), "utf-8")).toBe("*\n");
+    await expect(handleProcessFlowTool("designer__solution_pack", { processFlowIds: [pfId], publisherPrefix: "test", version: "1.0.0", outputPath: "output/test.zip" }, root, SESSION_ID))
+      .rejects.toThrow(/ファイル名だけ/);
+    expect(fsSync.existsSync(path.join(root, "harmony", "output", "test.zip"))).toBe(false);
   });
 
   // #1332 Codex 9 巡目 M2: processFlowIds[] 要素が UUID なら reject される
@@ -594,7 +598,7 @@ describe("designer__solution_unpack — #1229 F-1 path traversal 拒否", () => 
 
     const res = await handleProcessFlowTool(
       "designer__solution_unpack",
-      { inputPath: "input/pack.zip" },
+      { inputPath: "input/pack.zip", apply: true }, // #1804: 既定は予行になった
       root,
       SESSION_ID,
     );
@@ -632,7 +636,7 @@ describe("designer__solution_unpack — #1229 I-001 ZIP 由来 id の UUID 検�
     const relPath = path.relative(path.join(root, "harmony"), zipPath);
     const res = await handleProcessFlowTool(
       "designer__solution_unpack",
-      { inputPath: relPath },
+      { inputPath: relPath, apply: true }, // #1804: 既定は予行になった
       root,
       SESSION_ID,
     );
@@ -654,7 +658,7 @@ describe("designer__solution_unpack — #1229 I-001 ZIP 由来 id の UUID 検�
     const relPath = path.relative(path.join(root, "harmony"), zipPath);
     const res = await handleProcessFlowTool(
       "designer__solution_unpack",
-      { inputPath: relPath },
+      { inputPath: relPath, apply: true }, // #1804: 既定は予行になった
       root,
       SESSION_ID,
     );
@@ -672,7 +676,7 @@ describe("designer__solution_unpack — #1229 I-001 ZIP 由来 id の UUID 検�
     const relPath = path.relative(path.join(root, "harmony"), zipPath);
     const res = await handleProcessFlowTool(
       "designer__solution_unpack",
-      { inputPath: relPath },
+      { inputPath: relPath, apply: true }, // #1804: 既定は予行になった
       root,
       SESSION_ID,
     );
@@ -690,7 +694,7 @@ describe("designer__solution_unpack — #1229 I-001 ZIP 由来 id の UUID 検�
     const relPath = path.relative(path.join(root, "harmony"), zipPath);
     const res = await handleProcessFlowTool(
       "designer__solution_unpack",
-      { inputPath: relPath },
+      { inputPath: relPath, apply: true }, // #1804: 既定は予行になった
       root,
       SESSION_ID,
     );

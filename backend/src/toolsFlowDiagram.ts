@@ -27,7 +27,7 @@ export const flowDiagramTools = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        id: { type: "string", description: "画面 ID (kebab-case の英単語。例: customer-list)。省略時は scr-<8桁> を採番。すでにある ID は断る。" },
+        id: { type: "string", description: "画面 ID (kebab-case の英単語。例: customer-list)。省略時は仮の ID (scr-<8桁>) で作り、返りに仮の ID であることと、変える道具 (designer__rename_entity) を出す。すでにある ID・形の違う ID は断る。" },
         name: {
           type: "string",
           description: "画面名（例: 顧客一覧）",

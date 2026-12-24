@@ -31,7 +31,7 @@ const BASE: RegExp[] = [
   /^(find_all_markers|list_markers)$/, /^list_versions$/, /^(search_design|validate_design|get_changes_since|compare_workspaces|get_design_document|get_tool_guide|get_generation_brief|check_test_coverage|walk_flow|list_designs|get_design|get_design_part|get_conventions|get_tech_stack)$/, /^(list_tabs|open_tab|switch_tab|close_tab|navigate_screen)$/,
 ];
 /** 設計を作る・直すプロファイル (flow / table / screen / doc) に共通の操作: 生成の記録・改名・参照の付け替え・版を戻す */
-const AUTHORING: RegExp[] = [/^record_generation$/, /^record_scaffold$/, /^patch_design$/, /^(rename_entity|undo_rename|replace_references|undo_replace_references|restore_version)$/];
+const AUTHORING: RegExp[] = [/^record_generation$/, /^record_scaffold$/, /^(patch_design|copy_design)$/, /^(rename_entity|undo_rename|replace_references|undo_replace_references|restore_version)$/];
 
 /** 書き込みのプロファイルに足す、人との受け渡しの操作: マーカー (人の指示・質問に答える)・詰まった点の記録 */
 const MARKER_WRITES: RegExp[] = [/^(add_marker|resolve_marker|remove_marker|report_confusion)$/];
@@ -40,19 +40,19 @@ export const PROFILES: Readonly<Record<string, McpProfile>> = {
   read: { label: "設計を読む・点検する (書き込みなし)", patterns: [], allReadOnly: true, noMarkerWrites: true },
   review: {
     label: "レビュー (読む + 指摘・コメント・マーカー)",
-    patterns: [/^add_review_findings$/, /^list_review_comments$/],
+    patterns: [/^add_review_findings$/, /^list_review_comments$/, /^resolve_review_comments$/],
     allReadOnly: true,
   },
   flow: {
     label: "処理フローを作る・直す",
     patterns: [
-      /process_flow/, /^edit_steps$/, /^import_openapi$/, /^(list_steps|get_flow_story|analyze_branches)$/, /^add_action$/, /^(update|remove)_action$/, /^(update_flow_meta|renumber_step_ids)$/, /_step$/, /^(move|nest)_step$/, /^add_step_note$/, /^set_maturity$/, /^get_test_viewpoints$/, /^get_rename_context$/,
+      /process_flow/, /^edit_steps$/, /^import_openapi$/, /^(list_steps|get_flow_story|analyze_branches)$/, /^add_action$/, /^(update|remove|move)_action$/, /^(update_flow_meta|renumber_step_ids)$/, /_step$/, /^(move|nest)_step$/, /^add_step_note$/, /^set_maturity$/, /^get_test_viewpoints$/, /^get_rename_context$/,
       /^(list_screens|get_screen_layout|list_tables|get_table|list_extensions|get_extension_package)$/, /^editSession__/, ...AUTHORING,
     ],
   },
   table: {
     label: "テーブルを作る・直す",
-    patterns: [/_tables?$/, /^import_ddl$/, /^generate_(ddl|er_mermaid|test_data)$/, /^get_er_diagram$/, /^set_maturity$/, /^get_rename_context$/, /^editSession__/, ...AUTHORING],
+    patterns: [/_tables?$/, /^import_ddl$/, /^generate_(ddl|er_mermaid|test_data)$/, /^(get_er_diagram|get_er_layout|save_er_layout)$/, /^set_maturity$/, /^get_rename_context$/, /^editSession__/, ...AUTHORING],
   },
   screen: {
     label: "画面・画面項目・ページレイアウトを作る・直す",
@@ -63,11 +63,11 @@ export const PROFILES: Readonly<Record<string, McpProfile>> = {
   },
   doc: {
     label: "業務フロー・帳票・シーケンス・ビュー・汎用定義・規約・技術スタック・拡張を作る・直す",
-    patterns: [/business_flow/, /_reports?$/, /^(save|delete)_design$/, /^save_(conventions|tech_stack)$/, /^update_convention_entries$/, /response_type_extension/, /^set_maturity$/, /^get_rename_context$/, /^editSession__/, /^(list_extensions|get_extension_package|list_extension_packages)$/, /^add_.*_extension$/, /^(remove_extension|add_catalog_entry|remove_catalog_entry)$/, /^(list_screens|list_tables|list_process_flows)$/, ...AUTHORING],
+    patterns: [/business_flow/, /_reports?$/, /^(save|delete)_design$/, /^save_(conventions|tech_stack)$/, /^update_convention_entries$/, /response_type_extension/, /^set_maturity$/, /^get_rename_context$/, /^editSession__/, /^(list_extensions|get_extension_package|list_extension_packages)$/, /^add_.*_extension$/, /^(remove_extension|add_catalog_entry|remove_catalog_entry)$/, /^(list_screens|list_tables|list_process_flows)$/, /^export_design_document$/, ...AUTHORING],
   },
   maint: {
     label: "保守: 一括保存・版の復旧・登録簿の修復・スキーマ移行・パック・ワークスペースの削除",
-    patterns: [/^(save_all|restore_version|repair_registry|persist_uuids|migrate_schema|format_design_files|apply_rename_mapping|solution_pack|solution_unpack|workspace_remove)$/, /^(check_generation_drift|get_regeneration_diff|record_generation|record_scaffold)$/],
+    patterns: [/^(save_all|restore_version|repair_registry|persist_uuids|migrate_schema|format_design_files|apply_rename_mapping|solution_pack|solution_unpack|workspace_remove|export_design_document)$/, /^(check_generation_drift|get_regeneration_diff|record_generation|record_scaffold)$/],
   },
 };
 

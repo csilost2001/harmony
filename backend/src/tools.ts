@@ -4,6 +4,7 @@ import { flowDiagramTools } from "./toolsFlowDiagram.js";
 import { screenLayoutTools } from "./toolsScreenLayout.js";
 import { designTools } from "./toolsDesign.js";
 import { designPartTools } from "./toolsDesignPart.js";
+import { designOpsTools } from "./toolsDesignOps.js";
 import { reportTools } from "./toolsReport.js";
 import { tableTools } from "./toolsTable.js";
 import { erTools } from "./toolsEr.js";
@@ -27,6 +28,8 @@ export const tools = withExpectWorkspaceArg(withDeleteArgs(withReplaceArgs([
   ...designTools,
   // 設計の一部だけを読む・直す (#1800)
   ...designPartTools,
+  // 写す・細かい直し・書き出し (#1804)
+  ...designOpsTools,
   ...reportTools,
   ...tableTools,
   ...erTools,
@@ -40,6 +43,6 @@ export const tools = withExpectWorkspaceArg(withDeleteArgs(withReplaceArgs([
   // draft__ / lock__ tools 削除済 (Phase 6 #903)
   // 旧 draft__read / draft__update / draft__commit / draft__discard / draft__has / draft__list /
   // lock__acquire / lock__release / lock__forceRelease / lock__get / lock__list は Phase 6 (#903) で削除。
-  // editSession.* API が正規経路。
+  // 編集セッションは読む道具だけ (作る・直す・保存は #1804 で外した。mcpRemovedTools.ts)
   ...editSessionTools,
 ])));

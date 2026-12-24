@@ -107,8 +107,8 @@ export const screenItemTools = [
   {
     name: "designer__solution_pack",
     description:
-      "指定した処理フロー群を solution ZIP ファイルにパッケージングします。" +
-      "プロジェクト間でフロー定義を配布・共有するための pack 機能 (Power Platform Solution 相当)。",
+      "指定した処理フロー群を zip ファイルにまとめます (ほかのワークスペースへ配る・共有するため)。書き先は作業先のワークスペースの .harmony-exports/ だけです (git には載りません)。" +
+      "取り込むときは、そのワークスペースの .harmony-exports/ に置き、designer__solution_unpack に inputPath (ファイル名) を渡します。",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -125,36 +125,43 @@ export const screenItemTools = [
           type: "string",
           description: "バージョン文字列 (例: 1.0.0)",
         },
+        fileName: {
+          type: "string",
+          description: "zip のファイル名だけ (フォルダは含めない。.zip は省ける。省略は <publisherPrefix>-<version>.zip)",
+        },
         outputPath: {
           type: "string",
-          description: "出力先 .zip パス (絶対パスまたは data/ からの相対パス)",
+          description: "fileName と同じ (前の呼び方。ファイル名だけを受ける。フォルダを含む道は断る)",
         },
+        includeContent: { type: "boolean", description: "true で、小さい zip (1 MB まで) は返りでも中身を渡す (3 つ目の resource の blob。base64)。大きいときは場所だけ" },
       },
-      required: ["processFlowIds", "publisherPrefix", "version", "outputPath"],
+      required: ["processFlowIds", "publisherPrefix", "version"],
     },
   },
 
   {
     name: "designer__solution_unpack",
     description:
-      "solution ZIP ファイルを展開し、フロー定義を data/actions/ に取り込みます。" +
-      "solution_pack で作成した ZIP を別プロジェクトで展開する unpack 機能。",
+      "designer__solution_pack で作った zip の処理フローを、このワークスペースに取り込みます (process-flows/ に作り、一覧にも登録する)。" +
+      "既定は予行 (何も書かずに、zip の処理フローごとに、新しく作る・上書き・別の id・取り込まないのどれになるかを返す)。apply: true で取り込みます。" +
+      "書き込みは designer__update_process_flow と同じ (一覧の登録・画面への知らせ・増えたスキーマ違反の返り)。",
     inputSchema: {
       type: "object" as const,
       properties: {
         inputPath: {
           type: "string",
-          description: "展開する .zip パス (絶対パスまたは data/ からの相対パス)",
+          description: "取り込む zip。作業先の .harmony-exports/ に置いたファイル名 (例: flows.zip) か、ワークスペースの中の道 (ワークスペースの根からの相対・絶対)",
         },
         conflictResolution: {
           type: "string",
           enum: ["skip", "overwrite", "rename"],
-          description: "ID 衝突時の解決方針。skip: 既存を維持 / overwrite: 上書き / rename: プレフィックス付きで保存。デフォルト: skip",
+          description: "同じ id の処理フローがあるときの扱い。skip: いまのものを残す (既定) / overwrite: 上書き / rename: 頭を付けた別の id で作る (uuid もふり直す)",
         },
         publisherPrefix: {
           type: "string",
-          description: "conflictResolution=rename 時に ID の先頭に付与するプレフィックス (例: myapp)。省略時は \"imported\"",
+          description: "conflictResolution=rename 時に ID の先頭に付ける頭 (kebab-case。例: myapp → myapp-<元の id>)。省略時は \"imported\"",
         },
+        apply: { type: "boolean", description: "true で取り込む。省略時は予行 (何も書かない)" },
       },
       required: ["inputPath"],
     },
