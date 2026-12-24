@@ -98,7 +98,7 @@ import { SnippetMenu } from "../common/SnippetMenu";
 import { HelpHint } from "../help/HelpHint";
 import { GridFillHandle } from "../common/GridFillHandle";
 import { useRowDragReorder } from "../../hooks/useRowDragReorder";
-import { moveItem, remapIndexSet } from "../../utils/rowReorder";
+import { moveItem, remapIndex, remapIndexSet } from "../../utils/rowReorder";
 import { renameItemInDocument } from "./renameItemInDocument";
 import { useLayoutComponents } from "../../store/layoutComponentStore";
 import { useJumpSelect } from "../../hooks/useJumpSelect";
@@ -112,6 +112,11 @@ async function loadFile(screenId: string): Promise<ScreenItemsDocument | null> {
 }
 async function saveFile(data: ScreenItemsDocument): Promise<void> {
   await saveScreenItems(data);
+}
+
+/** 打ち替えた項目の、いまの行 (参照を調べている間に行が動いていれば、ID で探し直す)。見つからなければ -1 */
+function rowOfItem(items: readonly ScreenItem[], id: string, idx: number): number {
+  return items[idx]?.id === id ? idx : items.findIndex((i) => i.id === id);
 }
 
 export function ScreenItemsView() {
@@ -150,8 +155,12 @@ export function ScreenItemsView() {
 
   const sessionId = mcpBridge.getSessionId();
 
-  /** ID フィールドのフォーカス時の値 (行インデックス → 元の値) */
-  const idFocusVals = useRef<Map<number, string>>(new Map());
+  /**
+   * 項目 ID の欄で、人が打ち替えている途中の値 (行の番号 → 打つ前の ID と、打った ID)。欄から出たときに改名として扱う。
+   * 欄は行の番号に付いているので、行を動かす・元に戻すと、欄の中身だけが別の項目の ID に替わる。それを「打ち替えた」と
+   * 取り違えないよう、欄の文字の違いでなく、実際に打ったかで決める (取り違えると、動かした項目の ID が隣の ID に書き換わる)
+   */
+  const idEdits = useRef<Map<number, { original: string; typed: string }>>(new Map());
 
   /** リネーム確認ダイアログの状態 */
   const [pendingRename, setPendingRename] = useState<PendingRename | null>(null);
@@ -392,11 +401,12 @@ export function ScreenItemsView() {
     focusItemRow(Math.max(0, idx - 1));
   }, [updateWithDraft, focusItemRow]);
 
-  // 行を動かす (つまみのドラッグ / Alt+↑↓)。展開・選択の印は、行といっしょに動かす
+  // 行を動かす (つまみのドラッグ / Alt+↑↓)。展開・選択の印と、打ち替えている途中の ID は、行といっしょに動かす
   const handleMoveItem = useCallback((from: number, to: number) => {
     const f = fileRef.current;
     if (!f || from === to || from < 0 || to < 0 || from >= f.items.length || to >= f.items.length) return;
     updateWithDraft((doc) => { doc.items = moveItem(doc.items, from, to); });
+    idEdits.current = new Map([...idEdits.current].map(([i, v]) => [remapIndex(i, from, to), v]));
     setSelectedIndices((s) => remapIndexSet(s, from, to));
     setExpandedErrorRows((s) => remapIndexSet(s, from, to));
     setExpandedDetailRows((s) => remapIndexSet(s, from, to));
@@ -472,6 +482,14 @@ export function ScreenItemsView() {
       Object.assign(f.items[idx], patch);
     });
   }, [updateSilentWithDraft]);
+
+  /** 項目 ID の欄に打った (打つ前の ID を覚える。改名は、欄から出たときに handleIdBlur がする) */
+  const handleTypeId = useCallback((idx: number, value: string) => {
+    const now = String(fileRef.current?.items[idx]?.id ?? "");
+    const before = idEdits.current.get(idx);
+    idEdits.current.set(idx, { original: before && before.typed === now ? before.original : now, typed: value });
+    handleUpdateItem(idx, { id: value as Identifier });
+  }, [handleUpdateItem]);
 
   // 区画 (画面の配置での入れ物) ごとの絞り込みと、配置の順への並べ替え (続編 第 8 弾 #155)
   const [sectionFilter, setSectionFilter] = useState("");
@@ -717,8 +735,10 @@ export function ScreenItemsView() {
   /** ID フィールドの blur 時: 変更あり + 参照あり → 確認ダイアログを表示 */
   const handleIdBlur = useCallback(async (idx: number, e: React.FocusEvent<HTMLInputElement>) => {
     const newId = e.target.value;
-    const originalId = idFocusVals.current.get(idx) ?? newId;
-    idFocusVals.current.delete(idx);
+    const edit = idEdits.current.get(idx);
+    idEdits.current.delete(idx);
+    // 打っていない (行を動かした・元に戻したなどで、欄の中身が替わっただけ) なら、改名ではない
+    const originalId = edit && edit.typed === newId ? edit.original : newId;
 
     if (newId === originalId || !originalId || !screenId) {
       commit();
@@ -764,7 +784,8 @@ export function ScreenItemsView() {
       let saveFirst = isDirty;
       if (cur && baseline) {
         const reverted = structuredClone(cur);
-        if (reverted.items[idx]) reverted.items[idx].id = originalId as Identifier;
+        const at = rowOfItem(reverted.items, newId, idx);
+        if (reverted.items[at]) reverted.items[at].id = originalId as Identifier;
         saveFirst = JSON.stringify(reverted) !== JSON.stringify(baseline);
       }
       setPendingRename({
@@ -790,8 +811,9 @@ export function ScreenItemsView() {
     // 画面が持つ古いデザインの部品 (古い ID を指す) を、次の保存で、サーバが付け替えた原本の上に書き戻していた (#1775 の 6)
     const cur = fileRef.current;
     const reverted = cur ? structuredClone(cur) : null;
-    if (reverted?.items[idx]) reverted.items[idx].id = oldId as Identifier;
-    updateSilentWithDraft((f) => { if (f.items[idx]) f.items[idx].id = oldId as Identifier; });
+    const revertId = (items: ScreenItem[]) => { const at = rowOfItem(items, newId, idx); if (items[at]) items[at].id = oldId as Identifier; };
+    if (reverted) revertId(reverted.items);
+    updateSilentWithDraft((f) => revertId(f.items));
     commit();
     // 保存していない変更があれば、先に保存する (保存できなければ、ID は変えない。打った内容は残る)
     if (saveFirst && reverted && editSession?.id) {
@@ -823,7 +845,8 @@ export function ScreenItemsView() {
   /** リネームキャンセル: ローカル状態を元に戻す */
   const handleCancelRename = useCallback(() => {
     if (!pendingRename) return;
-    updateSilentWithDraft((f) => { f.items[pendingRename.idx].id = pendingRename.oldId as Identifier; });
+    const { idx, oldId, newId } = pendingRename;
+    updateSilentWithDraft((f) => { const at = rowOfItem(f.items, newId, idx); if (f.items[at]) f.items[at].id = oldId as Identifier; });
     commit();
     setPendingRename(null);
   }, [pendingRename, updateSilentWithDraft, commit]);
@@ -1139,7 +1162,7 @@ export function ScreenItemsView() {
                     lintByRow={lintByRow}
                     itemMarkerCounts={itemMarkerCounts}
                     openMarkers={openMarkers}
-                    idFocusVals={idFocusVals}
+                    handleTypeId={handleTypeId}
                     extensions={extensions}
                     conventions={conventions}
                     expandedDetailRows={expandedDetailRows}

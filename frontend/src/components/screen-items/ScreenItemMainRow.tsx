@@ -13,7 +13,7 @@ import { identifierHint, isValidIdentifier } from "../../utils/identifierHints";
 import type { useRowDragReorder } from "../../hooks/useRowDragReorder";
 import type { LoadedExtensions } from "../../schemas/loadExtensions";
 import type { ConventionsCatalog, ConventionIssue } from "../../schemas/conventionsValidator";
-import type { ScreenItem, FieldType, Identifier } from "../../types/v3";
+import type { ScreenItem, FieldType } from "../../types/v3";
 import { RowMoreMenu } from "../common/RowMoreMenu";
 
 interface ScreenItemMainRowProps {
@@ -27,7 +27,8 @@ interface ScreenItemMainRowProps {
   lintByRow: Map<number, ConventionIssue[]>;
   itemMarkerCounts: Map<string, number>;
   openMarkers: (anchorPath?: string) => void;
-  idFocusVals: React.RefObject<Map<number, string>>;
+  /** 項目 ID の欄を打ち替えたとき */
+  handleTypeId: (idx: number, value: string) => void;
   extensions: LoadedExtensions | undefined;
   conventions: ConventionsCatalog | null;
   expandedDetailRows: Set<number>;
@@ -46,7 +47,7 @@ interface ScreenItemMainRowProps {
 
 export function ScreenItemMainRow({
   item, i, isReadonly, commit, hiddenBySection, selectedIndices, rowDrag, lintByRow, itemMarkerCounts, openMarkers,
-  idFocusVals, extensions, conventions, expandedDetailRows, expandedErrorRows, expandedEventRows,
+  handleTypeId, extensions, conventions, expandedDetailRows, expandedErrorRows, expandedEventRows,
   handleToggleRow, handleToggleDetailRow, handleToggleErrorRow, handleToggleEventRow,
   handleUpdateItem, handleIdBlur, handleLabelBlur, handleResetItems, handleRemoveItem,
 }: ScreenItemMainRowProps) {
@@ -81,8 +82,7 @@ export function ScreenItemMainRow({
         <input
           className="form-control form-control-sm"
           value={item.id}
-          onChange={(e) => handleUpdateItem(i, { id: e.target.value as Identifier })}
-          onFocus={(e) => idFocusVals.current.set(i, e.target.value)}
+          onChange={(e) => handleTypeId(i, e.target.value)}
           onBlur={(e) => handleIdBlur(i, e)}
           placeholder="例: email"
           {...asciiFieldProps}

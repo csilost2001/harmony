@@ -181,6 +181,56 @@ describe("項目の ID を変える: 処理フローからの参照が無いと�
   });
 });
 
+describe("行を動かす・元に戻すと、ID の欄の中身だけが替わる (ID の打ち替えと取り違えない)", () => {
+  beforeEach(() => setBridge({ checkScreenItemRefs: () => ({ affectedProcessFlows: [], totalRefs: 0 }) }));
+  /** 行 row の ID の欄で Alt+↓ (フォーカスは動かした先の行へ移る) */
+  const moveDown = async (container: HTMLElement, row: number) => {
+    await act(async () => { fireEvent.keyDown(idInput(container, row), { key: "ArrowDown", altKey: true }); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+  };
+
+  it("打たずに Alt+↓: 順だけが替わり、ID・部品・イベントの参照は変わらない", async () => {
+    const { container } = renderView();
+    await startEditing(container);
+    await act(async () => { idInput(container, 0).focus(); });
+    await moveDown(container, 0);
+    // 直す前: 動かした customerId が、隣の search に書き換わり、search が 2 つになった
+    expect([0, 1].map((i) => idInput(container, i).value)).toEqual(["search", "customerId"]);
+    expect(document.activeElement).toBe(idInput(container, 1));
+    await clickSave(container);
+    const saved = asPayload(lastUpdatePayload()!.payload);
+    expect(saved.items.map((i) => i.id)).toEqual(["search", "customerId"]);
+    expect(saved.layout.nodes[0].children[0].itemRef).toBe("customerId");
+    expect(methods()).not.toContain("checkScreenItemRefs");
+  });
+
+  it("動かしたあとに元に戻す: ID は変わらない", async () => {
+    const { container } = renderView();
+    await startEditing(container);
+    await act(async () => { idInput(container, 0).focus(); });
+    await moveDown(container, 0);
+    await act(async () => { fireEvent.click(container.querySelector('[data-testid="editor-header-undo"]')!); });
+    await act(async () => { idInput(container, 1).blur(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect([0, 1].map((i) => idInput(container, i).value)).toEqual(["customerId", "search"]);
+  });
+
+  it("打ち替えた直後に Alt+↓: 欄から出たときに、打ち替えた項目の参照だけが付け替わる", async () => {
+    const { container } = renderView();
+    await startEditing(container);
+    await act(async () => { idInput(container, 0).focus(); });
+    await act(async () => { fireEvent.change(idInput(container, 0), { target: { value: "custId" } }); });
+    await moveDown(container, 0);
+    await act(async () => { idInput(container, 1).blur(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    await clickSave(container);
+    const saved = asPayload(lastUpdatePayload()!.payload);
+    expect(saved.items.map((i) => i.id)).toEqual(["search", "custId"]);
+    expect(saved.layout.nodes[0].children[0].itemRef).toBe("custId");
+    expect(saved.items[0].events![0].effects[0].target).toBe("custId");
+  });
+});
+
 describe("項目の ID を変える: 処理フローから参照があるとき (#1775 の 6)", () => {
   const refs = () => ({ affectedProcessFlows: [{ id: "flow-1", name: "検索の処理", refCount: 2 }], totalRefs: 2 });
 
