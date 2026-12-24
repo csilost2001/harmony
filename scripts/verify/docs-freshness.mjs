@@ -9,7 +9,8 @@
  *   4. UI 操作リファレンス (docs/user-guide/ui-reference) の「対象画面」のファイルがない・「ルート」の経路がない・スクリーンショットがない
  *   5. CLAUDE.md のスキル表のスキルが ai-skills/ にない
  *   6. 仕様書 (docs/spec/*.md) の先頭の frontmatter (description / status / category) の不足、索引 docs/spec/index.json のずれ (直し方: node scripts/docs/spec-index.mjs --write)
- *   7. AI 向けの資料 (docs/AI-INDEX.md・docs/spec/ai-recipes.md・docs/spec/mcp-design-access.md) の `tool_name` が、MCP の tool にない
+ *   7. AI 向けの資料 (docs/AI-INDEX.md・docs/spec/ai-recipes.md・docs/spec/mcp-design-access.md) の `tool_name` / designer__tool_name が、MCP の tool にない
+ *  12. MCP の tool (backend/src/tools*.ts の定義) のうち、上の 3 つの手引きのどれにも名前が出ないものがある (AI は手引きで道具を選ぶので、載っていない道具は使われない)
  *   8. 正本から自動で作る資料 (スキーマの索引・工程の種類・self-check ルール・用語集・サンプルのパターン) が、正本とずれている (直し方: node scripts/docs/generated.mjs --write)
  *   9. 資料の中の、印 (`<!-- schema: … -->`) つきの JSON の例が、スキーマに合わない (scripts/docs/json-examples.mjs)
  *  10. docs/codemap.md と、主要ディレクトリの README に書いた `パス` が、実在しない
@@ -220,25 +221,102 @@ export function specFrontmatterIssues(base) {
   return out;
 }
 
-/** 7. AI 向けの資料にある tool の名前 (`snake_case` / `designer__x`) が、MCP の tool にあるか */
-const TOOL_NAME_DOCS = ["docs/AI-INDEX.md", "docs/spec/ai-recipes.md", "docs/spec/mcp-design-access.md"];
-export function aiIndexToolIssues(base) {
+/** 7・12 で見る、AI 向けの手引き。道具は、このどれかに名前が出ていなければならない (12) */
+export const TOOL_NAME_DOCS = ["docs/AI-INDEX.md", "docs/spec/ai-recipes.md", "docs/spec/mcp-design-access.md"];
+
+/**
+ * MCP の道具の名前 (接頭辞つき: designer__x / editSession__x) の一覧。正本は backend/src/tools*.ts の定義の `name: "…"`
+ * (tools.ts が分野ごとのファイルを並べて tools/list に出す。読み込みは TypeScript を動かさずに文字で読む)。
+ * 文字で読んだ一覧が、実際に tools/list に出る一覧 (backend の `tools`) と同じことは、backend/src/mcpToolDocs.test.ts が確かめる。
+ * tools.ts が無い (ほかのリポジトリの資料だけを調べる) ときは null
+ */
+export function mcpToolNames(base) {
   const toolsTs = path.join(base, "backend/src/tools.ts");
-  if (!fs.existsSync(toolsTs)) return [];
+  if (!fs.existsSync(toolsTs)) return null;
   // tools.ts と、そこから分けた tools*.ts (toolsWorkspace.ts など) をまとめて読む
-  const toolsSrc = fs.readdirSync(path.dirname(toolsTs)).filter((f) => /^tools[A-Za-z]*\.ts$/.test(f)).map((f) => fs.readFileSync(path.join(path.dirname(toolsTs), f), "utf8")).join("\n");
-  const known = new Set([...toolsSrc.matchAll(/name:\s*"(?:designer|editSession)__([a-z_]+)"/g)].map((m) => m[1]));
+  const toolsSrc = fs.readdirSync(path.dirname(toolsTs)).filter((f) => /^tools[A-Za-z]*\.ts$/.test(f)).sort().map((f) => fs.readFileSync(path.join(path.dirname(toolsTs), f), "utf8")).join("\n");
+  return [...new Set([...toolsSrc.matchAll(/name:\s*"((?:designer|editSession)__[a-z]+(?:_[a-z]+)*)"/g)].map((m) => m[1]))];
+}
+
+const bareTool = (n) => n.replace(/^(?:designer|editSession)__/, "");
+
+/**
+ * 一覧から外した道具の名前 (backend/src/mcpRemovedTools.ts の REMOVED_TOOLS)。手引きは「外した」と書くために名前を出してよい。
+ * 文字で読む: `"designer__x"` の形と、`["a", "b"].map((n) => [`editSession__${n}`` の形。backend の REMOVED_TOOLS と同じことは mcpToolDocs.test.ts が確かめる
+ */
+export function removedToolNames(base) {
+  const f = path.join(base, "backend/src/mcpRemovedTools.ts");
+  if (!fs.existsSync(f)) return [];
+  const src = fs.readFileSync(f, "utf8");
+  const out = new Set([...src.matchAll(/"((?:designer|editSession)__[a-z]+(?:_[a-z]+)*)"/g)].map((m) => m[1]));
+  for (const m of src.matchAll(/\[([^\]]*)\]\.map\(\(n\) => \[\s*`((?:designer|editSession)__)\$\{n\}`/g)) {
+    for (const s of m[1].matchAll(/"([a-z]+(?:_[a-z]+)*)"/g)) out.add(`${m[2]}${s[1]}`);
+  }
+  return [...out];
+}
+
+/**
+ * 手引き 1 つに出てくる道具の名前: `designer__x` / `editSession__x` (引用符の外も) と、引用符の中の接頭辞なしの `x_y` (1 語の `check` などは道具の名前とみなさない)。
+ * `designer__workspace_*` のような、まとめての書き方は wildcard (名前の頭) として別に返す (どれかの道具の頭であればよい。1 つずつの名前としては数えない)
+ */
+function toolMentions(text) {
+  const full = new Set(), bare = new Set(), wildcard = new Set();
+  for (const m of text.matchAll(/(?<![A-Za-z0-9_])((?:designer|editSession)__[a-z]+(?:_[a-z]+)*)(_?\*)?/g)) (m[2] ? wildcard : full).add(m[1]);
+  for (const m of text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)) bare.add(m[1]);
+  return { full, bare, wildcard };
+}
+
+/** 7. AI 向けの資料にある tool の名前 (`snake_case` / `designer__x`) が、MCP の tool にあるか */
+export function aiIndexToolIssues(base) {
+  const names = mcpToolNames(base);
+  if (!names) return [];
+  const known = new Set(names.map(bareTool));
+  const knownFull = new Set(names);
+  // 一覧から外した道具は、「外した」と書くために接頭辞つきで名前を出してよい
+  const removed = new Set(removedToolNames(base));
   const out = [];
   for (const rel of TOOL_NAME_DOCS) {
     const doc = path.join(base, rel);
     if (!fs.existsSync(doc)) continue;
-    // `designer__x` / `editSession__x` は接頭辞つきで、`x_y` は接頭辞なしで書く (1 語の `check` などは tool の名前とみなさない)
-    for (const m of fs.readFileSync(doc, "utf8").matchAll(/`(?:(?:designer|editSession)__([a-z]+(?:_[a-z]+)*)|([a-z]+(?:_[a-z]+)+))`/g)) {
-      const name = m[1] ?? m[2];
-      if (!known.has(name)) out.push({ file: rel, message: `MCP の tool にない名前です: ${name}` });
-    }
+    const { full, bare, wildcard } = toolMentions(fs.readFileSync(doc, "utf8"));
+    const fix = "(名前の誤りか、無くなった道具。手引きの名前を今の道具の名前に直すか、その行を消す。道具の一覧は backend/src/tools*.ts)";
+    for (const n of full) if (!knownFull.has(n) && !removed.has(n)) out.push({ file: rel, message: `MCP の tool にない名前です: ${bareTool(n)} ${fix}` });
+    for (const w of wildcard) if (!names.some((n) => n.startsWith(`${w}_`))) out.push({ file: rel, message: `MCP の tool にない名前の頭です: ${bareTool(w)}_* ${fix}` });
+    for (const n of bare) if (!known.has(n)) out.push({ file: rel, message: `MCP の tool にない名前です: ${n} ${fix}` });
   }
   return [...new Map(out.map((o) => [`${o.file}|${o.message}`, o])).values()];
+}
+
+/**
+ * 12 で、手引きに載せなくてよい道具と、その理由。いまは無い (tools/list に出る道具は、どれも AI が選んで使う)。
+ * 足すときは、理由を必ず書く。tools*.ts から消えた名前が残っていると、それも食い違いにする
+ */
+export const UNLISTED_TOOLS_ALLOWED = {};
+
+/** 12. 手引き (TOOL_NAME_DOCS) のどれにも名前が出ない道具 */
+export function unlistedToolIssues(base, allowed = UNLISTED_TOOLS_ALLOWED) {
+  const names = mcpToolNames(base);
+  if (!names) return [];
+  const full = new Set(), bare = new Set();
+  for (const rel of TOOL_NAME_DOCS) {
+    const doc = path.join(base, rel);
+    if (!fs.existsSync(doc)) continue;
+    const m = toolMentions(fs.readFileSync(doc, "utf8"));
+    for (const n of m.full) full.add(n);
+    for (const n of m.bare) bare.add(n);
+  }
+  const out = [];
+  for (const n of names) {
+    if (Object.hasOwn(allowed, n)) continue;
+    // editSession__ の道具は接頭辞つきで書く (接頭辞なしの名前は designer__ の道具と取り違えやすいため)
+    if (full.has(n) || (n.startsWith("designer__") && bare.has(bareTool(n)))) continue;
+    out.push({ file: TOOL_NAME_DOCS[0], message: `手引き (${TOOL_NAME_DOCS.join("・")}) のどれにも名前が出ない道具です: ${n}。使う場面に合う手引きの行に、\`${bareTool(n)}\` と名前を書いてください (AI は手引きで道具を選ぶ。手引きに載せない理由があるなら、scripts/verify/docs-freshness.mjs の UNLISTED_TOOLS_ALLOWED に理由つきで足す)` });
+  }
+  for (const [n, reason] of Object.entries(allowed)) {
+    if (!names.includes(n)) out.push({ file: "scripts/verify/docs-freshness.mjs", message: `UNLISTED_TOOLS_ALLOWED の道具が、もうありません: ${n}。その行を消してください` });
+    else if (!String(reason ?? "").trim()) out.push({ file: "scripts/verify/docs-freshness.mjs", message: `UNLISTED_TOOLS_ALLOWED の ${n} に、手引きに載せない理由がありません。理由を書いてください` });
+  }
+  return out;
 }
 
 /** 8. 正本から作る資料のずれ */
@@ -318,6 +396,7 @@ export function runChecks(base = root) {
   for (const g of specIndexGaps(base)) infos.push({ kind: "仕様書の索引", ...g });
   for (const f of specFrontmatterIssues(base)) errors.push({ kind: "仕様書の frontmatter", ...f });
   for (const t of aiIndexToolIssues(base)) errors.push({ kind: "AI 向けの資料", ...t });
+  for (const t of unlistedToolIssues(base)) errors.push({ kind: "手引きに無い道具", ...t });
   for (const g of generatedIssues(base)) errors.push({ kind: "自動生成の資料", ...g });
   for (const j of jsonExampleIssues(base)) errors.push({ kind: "JSON の例", ...j });
   for (const c of codemapPathIssues(base)) errors.push({ kind: "コードの地図", ...c });

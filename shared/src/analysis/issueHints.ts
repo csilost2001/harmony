@@ -5,8 +5,20 @@
  */
 export interface HintableIssue { severity?: string; section?: string; message: string; detail?: string }
 
+/** 設計の種類 (指摘の対象 section の頭の言葉) → 書き直す道具 */
+function writeToolFor(section: string): string {
+  if (/^テーブル /.test(section)) return "get_table で定義を読み、直した完全な定義を update_table に渡す形";
+  if (/^画面 /.test(section)) return "画面項目・部品は get_design_part { kind: \"screen\" } で読み、patch_design (または set_screen_layout) ";
+  if (/^処理フロー /.test(section)) return "工程なら update_step の patch、処理フロー全体なら update_process_flow ";
+  if (/^業務フロー /.test(section)) return "get_business_flow で読み、save_business_flow ";
+  if (/^帳票 /.test(section)) return "get_report で読み、save_report ";
+  return "get_design_part で読み、patch_design (または save_design) ";
+}
+
+type HintMatch = RegExpExecArray & { section: string };
+
 /** [指摘の文言, 直し方, (あれば) 指摘の対象 (section) が合うこと] */
-const RULES: Array<[RegExp, (m: RegExpExecArray) => string, RegExp?]> = [
+const RULES: Array<[RegExp, (m: HintMatch) => string, RegExp?]> = [
   // スキーマの参照の宣言 (x-ref-kind) による一般の指摘: 「/場所: テーブル「x」がありません (項目名)」
   [/^\/[^:]*: (テーブル|画面|処理フロー)「([^」]+)」がありません \((\w+)\)(?: — ほか \d+ か所)?$/, (m) => `designer__${m[1] === "テーブル" ? "list_tables" : m[1] === "画面" ? "list_screens" : "list_process_flows"} で正しい id を確かめ、指摘の場所 (先頭の /… は、その設計の中の位置) の「${m[3]}」を直す。${m[1]}「${m[2]}」が本当に要るなら、先にそれを作る`],
   [/呼び先の処理フロー「([^」]+)」の入力に、引数「([^」]+)」がありません/, (m) => `designer__get_process_flow で呼び先「${m[1]}」の actions[].inputs を確かめ、update_step の patch で argumentMapping のキーを入力の名前に直す (入力の側を足すなら update_process_flow)`],
@@ -26,8 +38,9 @@ const RULES: Array<[RegExp, (m: RegExpExecArray) => string, RegExp?]> = [
   [/NG のときのレスポンス「([^」]+)」が|レスポンス「([^」]+)」が、このアクションの responses にありません/, () => "designer__get_process_flow でアクションの responses を確かめ、返したい応答を responses に足すか、responseId / ngResponseId を直す"],
   [/呼ぶ処理フロー「([^」]+)」がありません/, () => "designer__list_process_flows で処理フローの id を確かめ、画面項目のイベントの handlerFlowId を直す"],
   [/呼ぶアクション「([^」]+)」が、処理フロー/, () => "designer__get_process_flow でアクションの id を確かめ、イベントの handlerActionId を直す"],
-  [/スキーマ: (?:「[^」]*」|全体)に、必須の項目「([^」]+)」がありません/, (m) => `update_step (処理フロー全体なら update_process_flow) で「${m[1]}」を足す。保存前の確認は validate_design。工程の種類ごとの必須の項目は docs/spec/process-flow-step-kinds.md、形の正本は Resource harmony://schema/<種類>`],
-  [/スキーマ: .*(決められた値と違います|決められた選択肢にありません|型が違います|定義にない項目)/, () => "選べる値・項目は Resource harmony://schema/<種類> と docs/spec/schema-index.json で確かめ、validate_design で保存前に確かめながら直す。スキーマに表せない業務なら、拡張 (extensions/) か既存の項目で表す (業務の設計ではスキーマを変えない)"],
+  // スキーマの必須の項目: 設計の種類 (対象 section の頭) で、使う道具を変える (テーブルに update_step を案内しない。#1805)
+  [/スキーマ: (?:「[^」]*」|全体)に、必須の項目「([^」]+)」がありません/, (m) => `${writeToolFor(m.section)}で「${m[1]}」を足す。保存前の確認は validate_design。形の正本は Resource harmony://schema/<種類>${/^処理フロー /.test(m.section) ? "。工程の種類ごとの必須の項目は docs/spec/process-flow-step-kinds.md" : ""}`],
+  [/スキーマ: .*(決められた値と違います|決められた選択肢にありません|型が違います|定義にない項目)/, (m) => `選べる値・項目は Resource harmony://schema/<種類> と docs/spec/schema-index.json で確かめ、${writeToolFor(m.section)}で直す (validate_design で保存前に確かめられる)。スキーマに表せない業務なら、既存の項目か拡張 (extensions/) で表す (業務の設計のためにスキーマは変えない)`],
   [/JSON として読めません/, () => "designer__list_versions で保存前の版を探して designer__restore_version で戻すか、ファイルの JSON の誤りを直す", /(?:tables|process-flows|screens|sequences|views|view-definitions|business-flows|reports|page-layouts)\//],
   [/一覧 \(harmony\.json\) にありますが、ファイル/, () => "designer__repair_registry (一覧の食い違いを直す) を使う。ファイルが必要なら designer__restore_version で戻す"],
   [/カラム「([^」]+)」の (?:DECIMAL|NUMERIC) に(?:桁数|小数の桁数 \(scale\))がありません/, (m) => `designer__get_table で定義を読み、カラム「${m[1]}」に length (全体の桁数) と scale (小数の桁数) を足した完全な定義を update_table に渡す (率なら小数 4〜6 桁、金額なら通貨の小数の桁数)`],
@@ -65,7 +78,7 @@ export function issueHint(issue: HintableIssue): string | null {
   for (const [re, f, sectionRe] of RULES) {
     // 機械向けの文 (detail) から引く。人向けの文を直しても、案内は外れない (#1785)
     const m = re.exec(issue.detail ?? issue.message);
-    if (m && (!sectionRe || sectionRe.test(issue.section ?? ""))) return f(m);
+    if (m && (!sectionRe || sectionRe.test(issue.section ?? ""))) return f(Object.assign(m, { section: issue.section ?? "" }));
   }
   return null;
 }

@@ -46,7 +46,7 @@ export const designOpsTools = [
   {
     name: "designer__update_edge",
     description:
-      "画面フローの遷移 1 本を直します (遷移元 source・遷移先 target・ラベル label・きっかけ trigger のうち、渡した欄だけ)。遷移の id とフロー図の線の形はそのまま (消して足し直さなくてよい)。label は null か空文字で消します。ブラウザが無くても動きます。",
+      "画面フローの遷移 1 本を直します (遷移元 source・遷移先 target・ラベル label・きっかけ trigger のうち、渡した欄だけ)。遷移の id と画面フローの線の形はそのまま (消して足し直さなくてよい)。label は null か空文字で消します。ブラウザが無くても動きます。",
     inputSchema: {
       type: "object" as const,
       properties: {

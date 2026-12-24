@@ -149,6 +149,17 @@ describe("Resources (資料)", () => {
     expect(r?.description).toMatch(/^\[current\] /);
   });
 
+  it("記録・廃止の仕様書は、一覧の名前の頭と説明で、今の仕様でないことが分かる (#1805)", () => {
+    const all = listResources();
+    const rec = all.find((x) => x.uri === "harmony://spec/dogfood-2026-05-05-multi-editor-puck");
+    expect(rec?.name).toMatch(/^記録: /);
+    expect(rec?.description).toMatch(/^\[record\] 記録。[^\n]*今の仕様ではない/);
+    const dep = all.find((x) => x.uri === "harmony://spec/multi-editor-puck");
+    expect(dep?.name).toMatch(/^記録 \(廃止\): /);
+    expect(dep?.description).toMatch(/^\[deprecated\] 記録 \(廃止\)/);
+    expect(all.find((x) => x.uri === "harmony://spec/design-check")?.name).not.toMatch(/^記録/);
+  });
+
   it("resources/read: 入口・索引・仕様書・スキーマを読める", async () => {
     const { client, close } = await open();
     try {

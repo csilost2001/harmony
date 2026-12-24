@@ -64,8 +64,8 @@ async function update(root: string, mutate: (s: CheckSettings) => CheckSettings,
  */
 export interface SuppressInput { key: string; reason: string; expiresOn?: string; by?: string; severity: IssueSeverity; section: string; message: string; detail?: string }
 
-/** 要確認を、理由つきで抑制する (同じ key は上書き)。理由は必須 */
-export async function suppressIssue(root: string, input: SuppressInput, now = new Date()): Promise<LoadedCheckSettings> {
+/** 抑制の 1 件を確かめて、保存する形にする (誤りは Error) */
+function suppressionEntry(input: SuppressInput, now: Date) {
   if (typeof input.reason !== "string" || !input.reason.trim()) throw new Error("抑制する理由を書いてください");
   if (input.reason.length > 2000) throw new Error("理由が長すぎます (2000 文字まで)");
   if (typeof input.key !== "string" || !/^i-[0-9a-f]{16}$/.test(input.key)) throw new Error("抑制する指摘の印が正しくありません");
@@ -74,18 +74,41 @@ export async function suppressIssue(root: string, input: SuppressInput, now = ne
   const machine = typeof input.detail === "string" && input.detail ? input.detail : input.message;
   if (issueKey({ severity: input.severity, section: input.section, message: machine }) !== input.key) throw new Error("指摘の内容と印が合いません。画面を読み込み直してください");
   if (input.expiresOn !== undefined && input.expiresOn !== "" && !isValidDate(input.expiresOn)) throw new Error("期限は YYYY-MM-DD の日付で書いてください");
-  return update(root, (s) => {
-    const entry = {
-      key: input.key, reason: input.reason.trim(), at: now.toISOString(), severity: input.severity, section: String(input.section).slice(0, 2000), message: String(machine).slice(0, 2000), // 印は全文から決まる。表示用の控えは、長ければ切る
-      ...(typeof input.message === "string" && input.message && input.message !== machine ? { text: input.message.slice(0, 2000) } : {}),
-      ...(input.expiresOn ? { expiresOn: input.expiresOn } : {}), ...(input.by?.trim() ? { by: input.by.trim() } : {}),
-    };
-    // 同じ印の抑制は、その場で置き換える。理由・期限・中身が前と同じなら、前のまま (抑制した時刻を進めない。書かない。#1827)
-    const i = s.suppressions.findIndex((x) => x.key === input.key);
-    if (i < 0) return { ...s, suppressions: [...s.suppressions, entry] };
-    if (sameJsonValue(withoutAt(s.suppressions[i]), withoutAt(entry))) return s;
-    return { ...s, suppressions: s.suppressions.map((x, j) => (j === i ? entry : x)) };
-  });
+  return {
+    key: input.key, reason: input.reason.trim(), at: now.toISOString(), severity: input.severity, section: String(input.section).slice(0, 2000), message: String(machine).slice(0, 2000), // 印は全文から決まる。表示用の控えは、長ければ切る
+    ...(typeof input.message === "string" && input.message && input.message !== machine ? { text: input.message.slice(0, 2000) } : {}),
+    ...(input.expiresOn ? { expiresOn: input.expiresOn } : {}), ...(input.by?.trim() ? { by: input.by.trim() } : {}),
+  };
+}
+
+type SuppressionEntry = ReturnType<typeof suppressionEntry>;
+
+/** 同じ印の抑制は、その場で置き換える。理由・期限・中身が前と同じなら、前のまま (抑制した時刻を進めない。#1827) */
+function putSuppression(s: CheckSettings, entry: SuppressionEntry): CheckSettings {
+  const i = s.suppressions.findIndex((x) => x.key === entry.key);
+  if (i < 0) return { ...s, suppressions: [...s.suppressions, entry] };
+  if (sameJsonValue(withoutAt(s.suppressions[i]), withoutAt(entry))) return s;
+  return { ...s, suppressions: s.suppressions.map((x, j) => (j === i ? entry : x)) };
+}
+
+/** 要確認を、理由つきで抑制する (同じ key は上書き)。理由は必須 */
+export async function suppressIssue(root: string, input: SuppressInput, now = new Date()): Promise<LoadedCheckSettings> {
+  const entry = suppressionEntry(input, now);
+  return update(root, (s) => putSuppression(s, entry));
+}
+
+/** 一度にまとめて抑制できる件数 */
+export const SUPPRESS_BATCH_MAX = 1000;
+
+/**
+ * 同じ種類の要確認を、同じ理由でまとめて抑制する (#1805)。1 件ずつ確かめ、1 件でも誤りがあれば何も書かない。
+ * 保存は 1 件ずつの抑制と同じ形 (design-check.json の suppressions に 1 件ずつ残る。前の抑制の読み方は変わらない)
+ */
+export async function suppressIssues(root: string, inputs: SuppressInput[], now = new Date()): Promise<LoadedCheckSettings> {
+  if (!Array.isArray(inputs) || inputs.length === 0) throw new Error("抑制する指摘を選んでください");
+  if (inputs.length > SUPPRESS_BATCH_MAX) throw new Error(`一度にまとめて抑制できるのは ${SUPPRESS_BATCH_MAX} 件までです`);
+  const entries = inputs.map((x, i) => { try { return suppressionEntry(x, now); } catch (e) { throw new Error(`${i + 1} 件目: ${(e as Error).message}`); } });
+  return update(root, (s) => entries.reduce((acc, e) => putSuppression(acc, e), s));
 }
 
 const withoutAt = (x: object): object => { const { at: _at, ...rest } = x as { at?: unknown }; void _at; return rest; };

@@ -5,12 +5,12 @@ import { scaffoldTools } from "./toolsScaffold.js";
 export const workspaceTools = [
   {
     name: "designer__workspace_list",
-    description: "最近使ったワークスペース一覧と現在 active なワークスペース、lockdown 状態を返します。",
+    description: "最近使ったワークスペースの一覧と、いま開いているものを返します。lockdown は固定モード (起動時に DESIGNER_DATA_DIR で決めた) か。",
     inputSchema: { type: "object" as const, properties: {}, required: [] },
   },
   {
     name: "designer__workspace_status",
-    description: "現在 active なワークスペースの絶対パス・名前・lockdown フラグと、この Harmony の版 (harmony: version・commit・branch・dirty・builtAt・source) を返します。配布 image がどのブランチ・commit から作られたかが分かります。ネットワークは使いません。",
+    description: "いま開いているワークスペースの絶対パス・名前・固定モードか (lockdown) と、この Harmony の版 (harmony: version・commit・branch・dirty・builtAt・source) を返します。配布 image がどのブランチ・commit から作られたかが分かります。ネットワークは使いません。",
     inputSchema: { type: "object" as const, properties: {}, required: [] },
   },
   {
@@ -22,13 +22,13 @@ export const workspaceTools = [
   },
   {
     name: "designer__workspace_open",
-    description: "指定 path または id のワークスペースを active にし、recent に upsert します。init=true 指定時は path のフォルダを作成し harmony.json を初期化してから open します。lockdown モード時は error を返します。",
+    description: "path か id で指したワークスペースを開き、最近使った一覧に載せます (あれば更新)。init=true なら、path のフォルダを作り harmony.json を初期化してから開きます。固定モード (lockdown) では断ります。",
     inputSchema: {
       type: "object" as const,
       properties: {
-        path: { type: "string", description: "ワークスペースの絶対パス。id と排他、どちらか必須。" },
-        id: { type: "string", description: "recent 上の workspace id。path と排他。" },
-        init: { type: "boolean", description: "true の場合、path のフォルダ作成と harmony.json 初期化を行ってから open します (path 必須)。" },
+        path: { type: "string", description: "ワークスペースの絶対パス。id とどちらか一方が必須。" },
+        id: { type: "string", description: "最近使った一覧のワークスペースの id。path とどちらか一方。" },
+        init: { type: "boolean", description: "true なら、path のフォルダを作り harmony.json を初期化してから開きます (path 必須)。" },
         dataDir: { type: "string", description: "init=true 時のデータディレクトリ名 (省略時: 'harmony')。harmony.json の dataDir フィールドに設定されます。" },
       },
       required: [],
@@ -36,7 +36,7 @@ export const workspaceTools = [
   },
   {
     name: "designer__workspace_inspect",
-    description: "指定 path のフォルダ状態を判定して返します。status は 'ready' (harmony.json あり + schema 検証 pass), 'needsInit' (harmony.json なし), 'notFound' (フォルダ無し), 'invalid' (harmony.json が JSON 不正 or schema 違反) のいずれか。",
+    description: "path のフォルダを開けるかを調べます (書きません)。status: 'ready' (harmony.json がスキーマに合う) / 'needsInit' (harmony.json が無い) / 'notFound' (フォルダが無い) / 'invalid' (harmony.json が壊れている・スキーマに合わない)。",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -47,16 +47,16 @@ export const workspaceTools = [
   },
   {
     name: "designer__workspace_close",
-    description: "現在 active なワークスペースを閉じます (active = null)。lockdown モード時は error を返します。",
+    description: "いま開いているワークスペースを閉じます (開いているものが無い状態にする)。固定モード (lockdown) では断ります。",
     inputSchema: { type: "object" as const, properties: {}, required: [] },
   },
   {
     name: "designer__workspace_remove",
-    description: "recent からワークスペースエントリを除外します (fs は変更しません)。lockdown モード時は error を返します。",
+    description: "最近使った一覧からワークスペースを外します (フォルダとファイルは消しません)。固定モード (lockdown) では断ります。",
     inputSchema: {
       type: "object" as const,
       properties: {
-        id: { type: "string", description: "recent 上の workspace id" },
+        id: { type: "string", description: "最近使った一覧のワークスペースの id" },
       },
       required: ["id"],
     },

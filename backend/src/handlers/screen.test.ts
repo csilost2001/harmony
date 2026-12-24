@@ -283,5 +283,8 @@ describe("ブラウザが本当に要る tool: 案内の URL は、いま動い�
     expect(harmonyUiUrl({ HARMONY_STATIC_DIR: "/app/dist" })).toBe("http://localhost:5179");
     expect(harmonyUiUrl({ HARMONY_STATIC_DIR: "/app/dist", DESIGNER_MCP_PORT: "5189" })).toBe("http://localhost:5189");
     expect(harmonyUiUrl({ HARMONY_STATIC_DIR: "/app/dist", HARMONY_UI_URL: "http://example.test:8080/" })).toBe("http://example.test:8080");
+    // 作業フォルダごとの口 (npm run backend が VITE_PORT を入れる。#1805)
+    expect(harmonyUiUrl({ VITE_PORT: "20456" })).toBe("http://localhost:20456");
+    expect(harmonyUiUrl({ VITE_PORT: "abc" })).toBe("http://localhost:5173");
   });
 });

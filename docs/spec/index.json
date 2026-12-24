@@ -54,8 +54,8 @@
     {
       "file": "docs/spec/css-framework-switching.md",
       "title": "CSS フレームワーク切替対応 (#793) — 仕様書",
-      "description": "画面ごとに CSS フレームワーク (Bootstrap / Tailwind) を選択可能にする framework 中規模再設計の仕様書。",
-      "status": "current",
+      "description": "記録 (廃止。旧エディタは 2026-10 に廃止した)。画面ごとに CSS フレームワーク (Bootstrap / Tailwind) を選択可能にする framework 中規模再設計の仕様書。",
+      "status": "deprecated",
       "category": "ui"
     },
     {
@@ -257,8 +257,8 @@
     {
       "file": "docs/spec/multi-editor-puck.md",
       "title": "マルチエディタ対応 (Puck 併設) — 仕様書",
-      "description": "GrapesJS ベースの既存デザイナに加え、React 向けコンポーネントエディタ「Puck (by Measured)」を併設し、画面ごとに editorKind / cssFramework を選択可能にする framework 中規模拡張の仕様書。",
-      "status": "current",
+      "description": "記録 (廃止。旧エディタは 2026-10 に廃止した)。GrapesJS ベースの既存デザイナに加え、React 向けコンポーネントエディタ「Puck (by Measured)」を併設し、画面ごとに editorKind / cssFramework を選択可能にする framework 中規模拡張の仕様書。",
+      "status": "deprecated",
       "category": "ui"
     },
     {

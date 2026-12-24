@@ -6,6 +6,8 @@ category: record
 
 # Schema 削除事項記録 (Phase X1-X3 で取り下げられた提案 + 削除された field)
 
+> **記録**: 過去の時点の記録 (索引の status は record)。今の仕様ではない。今の仕様は [仕様書の索引](index.json) の status が current のものを読む。
+
 Issue: [#1254](https://github.com/csilost2001/harmony/issues/1254) (RFC) / [#1263](https://github.com/csilost2001/harmony/issues/1263) (実装)
 策定日: 2026-05-23
 ステータス: **記録のみ** (将来 dogfood で同種の case が再発した時の判断材料)

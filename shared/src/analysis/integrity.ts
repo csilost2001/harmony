@@ -14,6 +14,7 @@
  * ここは、AI が `designer__check_design` で最後に確かめるときに、参照の切れた設計を見逃さないための、設計の外へ向かう参照の検査。
  * 純粋関数で、書き込まない。仕様: docs/spec/design-check.md
  */
+import { attachIssueKind } from "./issueKinds.js";
 import type { DesignDocInput, DocIssue } from "../designDocument.js";
 import type { FlowStep } from "../flowStructure.js";
 import { stepChildLists } from "../flowWords.js";
@@ -47,7 +48,7 @@ const ownText = (s: unknown): string => JSON.stringify(s, (k, v) => (OWN_SKIP.ha
 const ARRAY_MEMBERS = "length|map|filter|find|findIndex|some|every|reduce|forEach|includes|slice|join|concat|indexOf|sort|flatMap|at|push";
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export function checkIntegrity(input: DesignDocInput): DocIssue[] {
+function checkIntegrityRaw(input: DesignDocInput): DocIssue[] {
   const out: DocIssue[] = [];
   const screenIds = new Set(input.screens.map((s) => s.id));
   const flowIds = new Map(input.flows.map((f) => [f.meta.id, f] as const));
@@ -391,4 +392,9 @@ export function msgArgUses(text: string): Array<{ key: string; names: string[]; 
     else out.push({ key: m[1], names: [], positional: args.length });
   }
   return out;
+}
+
+/** 指摘に検査の種類を付けて返す (#1805。種類の決まらない指摘は、試験の中で止まる) */
+export function checkIntegrity(input: DesignDocInput): DocIssue[] {
+  return checkIntegrityRaw(input).map((x) => attachIssueKind(x));
 }

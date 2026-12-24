@@ -40,8 +40,10 @@ function workspace(broken) {
   return dir;
 }
 
+// 種類の決まらない指摘があれば、点検が止まる (#1805。新しい検査の種類の足し忘れに気づく)
+const STRICT_ENV = { ...process.env, HARMONY_STRICT_ISSUE_KINDS: "1" };
 const run = (dir, ...flags) => {
-  const r = spawnSync(process.execPath, [script, dir, "--no-schema", ...flags], { cwd: root, encoding: "utf8" });
+  const r = spawnSync(process.execPath, [script, dir, "--no-schema", ...flags], { cwd: root, encoding: "utf8", env: STRICT_ENV });
   if (process.env.CHECK_DESIGN_TEST_DEBUG) console.error(r.stdout);
   return { code: r.status, out: r.stdout, err: r.stderr };
 };
@@ -119,7 +121,7 @@ test("--json の指摘は message (人向け)・detail (機械向け)・location
 test("同梱のサンプルの全部の指摘 (情報も) で、人向けの文に欄の道・設計の中の位置が残っていない。どれも機械向けの文と位置を持つ", async () => {
   const { FIELD_PATH_RE, FIELD_PAREN_RE, POINTER_RE } = await import("@harmony/shared");
   const samples = ["retail", "realestate", "diary", "household-budget", "english-learning", "english-learning-tailwind"].map((d) => path.join(root, "examples", d));
-  const r = spawnSync(process.execPath, [script, ...samples, "--json", "--info", "--no-schema"], { cwd: root, encoding: "utf8" });
+  const r = spawnSync(process.execPath, [script, ...samples, "--json", "--info", "--no-schema"], { cwd: root, encoding: "utf8", env: STRICT_ENV });
   const results = JSON.parse(r.stdout);
   let n = 0;
   for (const res of results) {
@@ -133,4 +135,74 @@ test("同梱のサンプルの全部の指摘 (情報も) で、人向けの文�
     }
   }
   assert.ok(n > 20, `指摘の数 ${n}`);
+});
+
+// ── 種類ごとのまとめ (#1805) ──
+
+/** 同じ指摘が重なるワークスペース: 画面 2 つにレイアウトが無い (警告 2)、同じ画面の同じ項目を 2 回 (同じ印の指摘が 2 件) */
+function duplicatedWorkspace() {
+  const dir = workspace(true);
+  const file = path.join(dir, "harmony", "screens", "customer-edit.json");
+  const s = JSON.parse(fs.readFileSync(file, "utf8"));
+  // 同じ ID・同じ結びの項目を重ねる (同じ機械向けの文の指摘が 2 件になる)
+  s.items.push({ ...s.items[0] });
+  fs.writeFileSync(file, JSON.stringify(s));
+  return dir;
+}
+
+test("同じ指摘を 1 件にまとめても、終了コードと、エラー・警告が 0 か 0 でないかは変わらない (--strict あり・なし)", () => {
+  const dir = duplicatedWorkspace();
+  try {
+    for (const strict of [false, true]) {
+      const r = run(dir, ...(strict ? ["--strict"] : []));
+      const line = r.out.split("\n").find((l) => SUMMARY.test(l));
+      assert.ok(line, r.out);
+      const [, err, warn] = /エラー (\d+) \/ 警告 (\d+)/.exec(line).map(Number);
+      // 重ねる前と同じく、警告がある (0 でない)・エラーは 0
+      assert.equal(err, 0);
+      assert.ok(warn > 0, line);
+      assert.equal(r.code, strict ? 1 : 0);
+    }
+    // 重なりは指摘の行の終わりに書く
+    const lines = run(dir).out.split("\n");
+    const at = lines.findIndex((l) => /^ {6}重なり: 同じ指摘が 2 件あり/.test(l));
+    assert.ok(at > 0, lines.join("\n"));
+    // 指摘の行は今の形のまま (終わりに何も足さない)。重なりは位置の行の次の新しい行
+    assert.match(lines[at - 1], /^ {6}位置: /);
+    assert.match(lines[at - 2], /^ {4}\[画面 顧客の編集\] 項目「電話番号」の結びつき先の列が、テーブル「顧客」にありません$/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("種類ごとのまとめの行は、まとめの行の前に足すだけ (今の行の形はそのまま)", () => {
+  const dir = workspace(true);
+  try {
+    const lines = run(dir).out.split("\n");
+    const head = lines.findIndex((l) => /^ {2}種類ごと \(/.test(l));
+    const sum = lines.findIndex((l) => SUMMARY.test(l));
+    assert.ok(head > 0 && head < sum, lines.join("\n"));
+    const kindLine = lines[head + 1];
+    assert.match(kindLine, /^ {4}▲ 警告 \d+ 件 {2}[a-z-]+ {2}.+ \(入った版 \d{4}-\d{2}-\d{2}/);
+    assert.doesNotMatch(kindLine, /^ {4}\[/); // 指摘の行 (「    [」) と見分けられる
+    assert.match(lines[head + 2], /^ {7}例: \[/);
+    assert.match(lines[head + 3], /^ {7}直し方: /);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("--kind でその種類の指摘だけを並べ、まとめの行と終了コードは全部の指摘で決める。--since の誤りは終了コード 2", () => {
+  const dir = workspace(true);
+  try {
+    const all = run(dir, "--strict");
+    const only = run(dir, "--strict", "--kind", "crud-gap");
+    assert.equal(only.code, all.code);
+    const sumOf = (out) => out.split("\n").find((l) => SUMMARY.test(l));
+    assert.equal(sumOf(only.out), sumOf(all.out));
+    assert.doesNotMatch(only.out, /^ {4}\[画面 顧客の編集\]/m);
+    assert.equal(run(dir, "--since", "12/01").code, 2);
+    assert.equal(run(dir, "--kind", "no-such-kind").code, 2);
+    const j = JSON.parse(run(dir, "--json", "--since", "2000-01-01").out);
+    assert.ok(Array.isArray(j.kinds) && j.kinds.length > 0);
+    assert.ok(j.kinds.every((k) => k.isNew === true));
+    assert.equal(typeof j.checksVersion, "string");
+    assert.ok(j.issues.every((i) => typeof i.kind === "string" && i.kind !== "other"));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

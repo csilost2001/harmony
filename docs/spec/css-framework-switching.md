@@ -1,6 +1,6 @@
 ---
-description: "画面ごとに CSS フレームワーク (Bootstrap / Tailwind) を選択可能にする framework 中規模再設計の仕様書。"
-status: current
+description: "記録 (廃止。旧エディタは 2026-10 に廃止した)。画面ごとに CSS フレームワーク (Bootstrap / Tailwind) を選択可能にする framework 中規模再設計の仕様書。"
+status: deprecated
 category: ui
 ---
 

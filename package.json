@@ -43,6 +43,7 @@
     "check:design": "node scripts/check-design.mjs",
     "check:deps": "node scripts/dev/deps-report.mjs",
     "check:generation": "tsx scripts/dev/check-generation.mts",
+    "walk:flow": "tsx scripts/dev/walk-flow.mts",
     "eval:design": "tsx scripts/dev/eval-design.mts",
     "mcp:report": "node scripts/dev/mcp-usage-report.mjs",
     "ai:feedback": "tsx scripts/dev/ai-feedback.mts",

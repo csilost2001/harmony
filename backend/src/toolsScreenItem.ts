@@ -5,9 +5,9 @@ export const screenItemTools = [
   {
     name: "designer__get_rename_context",
     description:
-      "指定画面の未命名画面項目 (自動生成 ID のもの) と周辺 HTML コンテキストを返します。" +
-      "呼び出し元 (Claude) がこの情報を基に {oldId: newId} マッピングを推論し、" +
-      "designer__apply_rename_mapping で適用します。命名済み項目は含まれません。",
+      "指定画面の未命名の画面項目 (自動で振った ID) と、命名の手がかりを返します。" +
+      "手がかりは label・placeholder (古い形の画面は周辺の HTML と見出しも) で、保存したファイルから作ります。" +
+      "これを基に {oldId: newId} を考え、designer__apply_rename_mapping で適用します。",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -39,8 +39,8 @@ export const screenItemTools = [
   {
     name: "designer__rename_screen_item",
     description:
-      "画面項目の ID を変更し、参照する全処理フローの screenItemRef を自動追従させます。" +
-      "oldId → newId のリネームが画面 HTML の name/id 属性と screen-items JSON にも反映されます。",
+      "画面項目の ID を変更し、参照を付け替えます。" +
+      "付け替える所: 画面項目・業務部品の木 (itemRef と独自部品の差し込み値)・同じ画面のイベントの参照 (渡す値・効果の対象)・全処理フローの screenItemRef。",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -119,7 +119,7 @@ export const screenItemTools = [
         },
         publisherPrefix: {
           type: "string",
-          description: "プロジェクト識別子 (ID 衝突防止プレフィックス, 例: myapp)",
+          description: "発行元の頭 (ID の重なりを防ぐ。例: myapp)",
         },
         version: {
           type: "string",

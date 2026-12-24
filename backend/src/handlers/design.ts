@@ -7,13 +7,14 @@
  * 仕様: docs/spec/design-document.md / docs/spec/test-viewpoints.md
  */
 import {
-  issueHint, skippedIssues, analyzeImpact, analyzeMessages, deriveSqlCatalog, findDuplicateSql, sqlCatalogToCsv, applySuppressions, buildDesignDocument, buildDesignGraph, buildOpenApi, localDate, checkExternalContracts, columnMapToCsv, deriveColumnMap, deriveJobs,
+  attachIssueKind, issueKey, skippedIssues, analyzeImpact, analyzeMessages, deriveSqlCatalog, findDuplicateSql, sqlCatalogToCsv, applySuppressions, buildDesignDocument, buildDesignGraph, buildOpenApi, localDate, checkExternalContracts, columnMapToCsv, deriveColumnMap, deriveJobs,
   deriveOperationMatrix, deriveSla, deriveTestViewpointSheet, deriveTraceability, findTermInconsistencies, findUnused, generateTestData, operationMatrixToCsv, overallTrend,
   scaffoldTests, slaToCsv, summarizeProgress, testDataTableToCsv, testDataToInsertSql, testViewpointSheetToCsv, traceabilityToCsv, usesPermissionModel,
   type NodeKind, type SqlQuote, type TestFramework,
 } from "@harmony/shared";
 import { loadDesignInputFromRoot, loadDesignInputFull } from "../designInput.js";
 import { buildProjectContext } from "../projectContext.js";
+import { buildCheckDesignReply } from "../checkDesignReply.js";
 import { changedFilesSince } from "./designInsight.js";
 import { readProgressHistory } from "../progressStore.js";
 import { findReferences } from "../references.js";
@@ -123,23 +124,17 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
       const { input, skipped, counts } = await loadDesignInputFromRoot(root);
       const { issues, suppression } = buildDesignDocument({ ...input, extraIssues: await collectExtraIssues(root) });
       const all = [
-        ...skippedIssues(skipped), // 画面 (設計の分析・ダッシュボード・設計書) と同じ数え方・同じ文 (#1785)
+        ...skippedIssues(skipped).map((i) => attachIssueKind({ ...i, key: issueKey(i) })), // 画面 (設計の分析・ダッシュボード・設計書) と同じ数え方・同じ文 (#1785)
         ...issues,
       ];
-      const sum = { error: 0, warning: 0, info: 0 };
-      for (const i of all) sum[i.severity]++;
-      const includeInfo = a.includeInfo === true;
-      return json({
+      // 頭に合計と絞り方、種類ごとのまとめ、絞ったときだけ 1 件ずつ (#1805。組み立ては checkDesignReply.ts)。
+      // 指摘ごとに message (人向けの文)・detail (機械向けの文。ID と欄の道を含む)・location (位置) を必ず入れる (#1785)。hint は直し方の案内
+      return json(buildCheckDesignReply(all, a, {
         project: input.project.name,
         counts,
-        summary: sum,
-        ok: sum.error === 0 && sum.warning === 0,
         // 理由つきで抑制している要確認の数 (抑制は設計の分析の画面か design-check.json で行う。AI が黙らせるための tool は無い)
         suppressed: suppression?.suppressed.length ?? 0,
-        // 指摘ごとに message (人向けの文)・detail (機械向けの文。ID と欄の道を含む)・location (位置) を必ず入れる (#1785)。
-        // hint: 直し方の案内 (機械的。機械向けの文から引く。付かない指摘もある)。直したら、もう一度 check_design で確かめる
-        issues: all.filter((i) => includeInfo || i.severity !== "info").map((i) => { const x = { ...i, detail: i.detail ?? i.message, location: i.location ?? {} }; const hint = issueHint(x); return hint ? { ...x, hint } : x; }),
-      });
+      }));
     }
 
     case "designer__get_project_context": return json(await buildProjectContext(root, { limit: typeof a.limit === "number" ? a.limit : undefined }));
@@ -333,8 +328,8 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
     case "designer__list_versions": {
       const rt = String(a.resourceType);
       const id = versionIdArg(rt, a.id);
-      const versions = await listEntityVersions(root, rt, id);
-      const current = await readCurrentVersioned(root, rt, id);
+      const versions = await userError(() => listEntityVersions(root, rt, id));
+      const current = await userError(() => readCurrentVersioned(root, rt, id));
       return json({
         resourceType: rt, id, exists: current !== undefined, versions,
         note: versions.length === 0
@@ -362,6 +357,8 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
         res = await restoreEntityVersionToFile(root, rt, id, a.versionId, { requireOverwrite: true, overwrite: a.overwrite === true, ...(typeof a.entry === "string" ? { entry: a.entry } : {}) });
       } catch (e) {
         if (e instanceof RestoreTargetExistsError) throw new McpError(ErrorCode.InvalidRequest, `${e.message}${codeTag("CONFLICT", "designer__restore_version")}`);
+        // 版の中身が戻し先と合わない・種類が対応していない は、利用者の指定の誤り (#1805)
+        if (e instanceof Error && !(e instanceof McpError) && /対応していません|で指定してください|がありません|と違います|設計の形ではありません|JSON として読めない/.test(e.message)) throw new McpError(ErrorCode.InvalidParams, e.message);
         throw e;
       }
       broadcastRestored(wsBridge, wsId ?? null, rt, id, res);
@@ -413,6 +410,15 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
 };
 
 /** 版の id の引数: 種類ごとの形を確かめる (汎用定義は「種類/名前」・1 つしかない設計は省ける・拡張は拡張の種別) */
+/** 版の道具の、利用者の誤り (対応していない種類・id の形) を INVALID_ARGS で返す (INTERNAL にしない。#1805)。見つからないものは NOT_FOUND に分かれる */
+async function userError<T>(f: () => Promise<T>): Promise<T> {
+  try { return await f(); } catch (e) {
+    const m = e instanceof Error ? e.message : String(e);
+    if (/対応していません|で指定してください|ファイルの場所を引けません/.test(m)) throw new McpError(ErrorCode.InvalidParams, m);
+    throw e;
+  }
+}
+
 function versionIdArg(resourceType: string, id: unknown): string {
   if (["convention", "tech-stack", "screen-flow", "er-layout"].includes(resourceType)) return typeof id === "string" && id ? id : resourceType;
   if (resourceType === "generic-definition") {

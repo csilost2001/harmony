@@ -7,6 +7,8 @@ export default defineConfig({
     alias: { "next/link": fileURLToPath(new URL("./src/test/stubs/next-link.tsx", import.meta.url)) },
   },
   test: {
+    // 種類 (shared/src/analysis/issueKinds.ts) の決まらない点検の指摘で止める (新しい検査の種類・入った版の足し忘れに気づく。#1805)
+    env: { HARMONY_STRICT_ISSUE_KINDS: "1" },
     environment: "jsdom",
     globals: true,
     // Node 25 以上は、実験的な Web Storage の localStorage を global に持つ (--localstorage-file が無いと undefined)。

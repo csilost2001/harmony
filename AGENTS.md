@@ -73,7 +73,8 @@ npm run kill           # 5173 / 5179 を握るプロセスを停止
 | 全画面スクリーンショット (dev server が未起動なら自動で起動・終了時に停止) | `npm run ui:shots -- --out .tmp/screenshots/<名前> [--theme dark]` |
 | 配色監査 (コントラスト / テーマ不一致。同上。指摘があれば終了コード 1) | `npm run ui:audit` |
 | 狭い画面 (タブレット幅 1024 / 768px) で崩れる画面の検出 (同上。指摘があれば終了コード 1) | `npm run ui:narrow [-- --width 1024,768]` |
-| 設計の要確認事項の検査 (終了コードで判定。`npm run check` に含まれる) | `npm run check:design -- examples/<project-id> [--strict] [--info]` |
+| 設計の要確認事項の検査 (終了コードで判定。`npm run check` に含まれる。検査の種類ごとのまとめも出る。`--kind <種類>` でその種類だけ・`--since <YYYY-MM-DD>` でその日より後に入った検査を分ける) | `npm run check:design -- examples/<project-id> [--strict] [--info] [--kind <種類>] [--since <日>]` |
+| 処理フローの机上演習 (選ぶ道を並べて辿る。MCP の `designer__walk_flow` と同じ) | `npm run walk:flow -- examples/<project-id> <処理フローの id> [--choose 1,else] [--json]` |
 | テスト観点表の書き出し (画面入力の境界値・処理の分岐。ID つき。テストコード生成の入力) | `npm run export:tests -- examples/<project-id> --format json` |
 | 入力の検証のコードの書き出し (class-validator の DTO と画面の確かめ。[code-generation.md](docs/spec/code-generation.md) 7.2.1) | `npm run export:validation -- examples/<project-id> --out .tmp/validation` |
 | 式の名前空間 (`@identity` / `@request` / `@setting` / `@fn`) を読む部品の書き出し (NestJS。[code-generation.md](docs/spec/code-generation.md) 7.2.3) | `npm run export:runtime-context -- examples/<project-id> --out .tmp/runtime-context` |

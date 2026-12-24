@@ -31,6 +31,7 @@ import { findById, findByPath } from "../recentStore.js";
 import { assertEntityIdMcp, stringList, type ToolHandler } from "../mcpHelpers.js";
 import { pageOf } from "./designKinds.js";
 import { tools as allTools } from "../tools.js";
+import { EXPECT_WORKSPACE_ARG, EXPECT_WORKSPACE_GUIDE, isWriteTool } from "../mcpWorkspace.js";
 import { toolAnnotations } from "../mcpToolMeta.js";
 import { filterTools } from "../security/mcpAccess.js";
 import { buildGenerationBrief } from "../generationBrief.js";
@@ -162,7 +163,9 @@ export function toolGuide(a: Record<string, unknown>, env: NodeJS.ProcessEnv) {
     const removed = removedToolRefusal(wanted);
     throw bad(removed ?? `tool「${a.name}」がありません (name を省略すると一覧)`);
   }
-  return json({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: toolAnnotations(t.name), profiles: Object.keys(PROFILES).filter((p) => isInProfile(t.name, [p])) });
+  // 書く道具に共通の引数 (expectWorkspace) の詳しい説明は、道具の一覧には 1 行だけ載せ、ここで出す (#1805)
+  const shared = isWriteTool(t.name) ? { sharedArgs: { [EXPECT_WORKSPACE_ARG]: EXPECT_WORKSPACE_GUIDE } } : {};
+  return json({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: toolAnnotations(t.name), profiles: Object.keys(PROFILES).filter((p) => isInProfile(t.name, [p])), ...shared });
 }
 
 export const handleDesignInsightTool: ToolHandler = async (name, args, root) => {
