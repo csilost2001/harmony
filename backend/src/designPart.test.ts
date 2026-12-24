@@ -309,6 +309,50 @@ describe("ID を変える操作は断り、参照もまとめて直す道具を�
     expect(text(await patch(clientA, { kind: "table", id: "cart", ops: [{ op: "insert", path: "/columns/-", value: { id: "col-id", physicalName: "x" } }] }))).toContain("同じ id「col-id」");
     expect(text(await patch(clientA, { kind: "processFlow", id: "cart-add", ops: [{ op: "replace", path: "/meta/id", value: "x" }] }))).toContain('entityType: "processFlow"');
   });
+  it("配列・部品の木を丸ごと替えて、中の id を変える操作も断る (画面項目・部品・列。親の id は同じで子の id だけ変えるものも)", async () => {
+    const before = await fs.readFile(path.join(DATA, "screens/cart.json"), "utf-8");
+    // 画面項目の並びを丸ごと替えて、項目の id を変える → rename_screen_item を案内する
+    const items = ok(await part(clientA, { kind: "screen", id: "cart", path: "/items" })).value as Array<Record<string, unknown>>;
+    const r1 = await patch(clientA, { kind: "screen", id: "cart", ops: [{ op: "replace", path: "/items", value: items.map((x) => (x.id === "addQuantity" ? { ...x, id: "qtyRenamed" } : x)) }] });
+    expect(r1.isError, text(r1)).toBe(true);
+    expect(text(r1)).toContain("designer__rename_screen_item");
+    expect(text(r1)).toContain("addQuantity");
+    // 部品の木を丸ごと替えて、部品の id を変える
+    const layout = ok(await part(clientA, { kind: "screen", id: "cart", path: "/layout" })).value as Record<string, unknown>;
+    const renamed = JSON.parse(JSON.stringify(layout).replace('"id":"addToCartButton"', '"id":"addToCartButton2"'));
+    const r2 = await patch(clientA, { kind: "screen", id: "cart", ops: [{ op: "replace", path: "/layout", value: renamed }] });
+    expect(r2.isError, text(r2)).toBe(true);
+    expect(text(r2)).toContain("addToCartButton");
+    expect(text(r2)).toContain("designer__find_references");
+    // id を持つ部品 (フォーム) を、id は同じで、中の子の id だけ変えて替える
+    const form = ok(await part(clientA, { kind: "screen", id: "cart", path: "/layout/nodes/**[id=addItemForm]" })).value as Record<string, unknown>;
+    const formRenamed = JSON.parse(JSON.stringify(form).replace('"id":"addStoreCode"', '"id":"addStoreCode2"'));
+    const r3 = await patch(clientA, { kind: "screen", id: "cart", ops: [{ op: "replace", path: "/layout/nodes/**[id=addItemForm]", value: formRenamed }] });
+    expect(r3.isError, text(r3)).toBe(true);
+    expect(text(r3)).toContain("addStoreCode");
+    // 列の並びを丸ごと替えて、列の id を変える
+    const cols = ok(await part(clientA, { kind: "table", id: "cart", path: "/columns" })).value as Array<Record<string, unknown>>;
+    const r4 = await patch(clientA, { kind: "table", id: "cart", ops: [{ op: "replace", path: "/columns", value: cols.map((x) => (x.id === "col-status" ? { ...x, id: "col-state" } : x)) }] });
+    expect(r4.isError, text(r4)).toBe(true);
+    expect(text(r4)).toContain("col-status");
+    expect(text(r4)).toContain("op: \"remove\"");
+    // uuid を変えた・消した並びも断る
+    const tableUuid = ok(await part(clientA, { kind: "table", id: "cart", path: "" })).value as Record<string, unknown>;
+    const r5 = await patch(clientA, { kind: "table", id: "cart", ops: [{ op: "replace", path: "/columns", value: cols }, { op: "replace", path: "/constraints", value: [] }] });
+    expect(r5.isError, "制約を丸ごと空にすると、制約の id が消える").toBe(true);
+    expect(tableUuid.uuid).toBeTruthy();
+    // id を変えずに、中身だけを丸ごと替えるのは通る (並べ替え・文言の直し)
+    const ok1 = ok(await patch(clientA, { kind: "table", id: "cart", ops: [{ op: "replace", path: "/columns", value: [...cols].reverse().map((x) => ({ ...x, comment: "直した" })) }] }));
+    expect(ok1.applied).toBe(false);
+    expect(ok1.addedSchemaErrors).toEqual([]);
+    // 何も書いていない
+    expect(await fs.readFile(path.join(DATA, "screens/cart.json"), "utf-8")).toBe(before);
+  });
+  it("替える場所の欄が無いときは、insert を使うことを案内する", async () => {
+    const r = await patch(clientA, { kind: "table", id: "cart", ops: [{ op: "replace", path: "/columns/[id=col-id]/noSuchField", value: "x" }] });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain('op: "insert"');
+  });
   it("画面の名前などは update_screen を案内する", async () => {
     const r = await patch(clientA, { kind: "screen", id: "cart", ops: [{ op: "replace", path: "/name", value: "x" }] });
     expect(text(r)).toContain("designer__update_screen");
@@ -391,14 +435,18 @@ describe("触っていない欄の並び・知らない欄・配列の並びが�
       const doc = docOf(c.kind, file);
       doc["x-unknown-field"] = { keep: [3, 1, 2], z: 1, a: 2 };
       await fs.writeFile(path.join(DATA, c.file), JSON.stringify(file, null, 2));
-      const expected = structuredClone(docOf(c.kind, await readJson(c.file)));
+      // 期待: ファイル全体 (技術スタックは harmony.json の全体・独自部品はほかの部品も含む一覧の全体) に、その 1 か所だけを当てたもの
+      const expectedFile = await readJson(c.file);
       const op = { ...c.op, value: `並び確認 ${c.kind}` } as Record<string, unknown>;
       if (typeof c.expected === "number") op.value = 99;
-      applyOp(expected, op as never);
+      applyOp(docOf(c.kind, expectedFile), op as never);
       const read = ok(await part(clientA, { kind: c.kind, ...c.args, path: "", outline: true }));
       ok(await patch(clientA, { kind: c.kind, ...c.args, ops: [op], apply: true, baseVersion: read.version }));
-      const after = docOf(c.kind, await readJson(c.file));
-      expect(JSON.stringify(VOLATILE(after))).toBe(JSON.stringify(VOLATILE(expected)));
+      const afterFile = await readJson(c.file);
+      // 直した 1 件 (書くたびに変わる更新日時を除く)
+      expect(JSON.stringify(VOLATILE(docOf(c.kind, afterFile)))).toBe(JSON.stringify(VOLATILE(docOf(c.kind, expectedFile))));
+      // 同じファイルの残り (harmony.json のほかの欄・ほかの独自部品) も、並びと中身が変わらない
+      expect(JSON.stringify(VOLATILE(afterFile))).toBe(JSON.stringify(VOLATILE(expectedFile)));
     });
   }
 });

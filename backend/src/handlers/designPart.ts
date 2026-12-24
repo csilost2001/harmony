@@ -55,7 +55,7 @@ export const PART_VALUE_MAX_CHARS = 100_000;
 /** 1 回の操作の上限 */
 export const PATCH_OPS_MAX = 100;
 /** 書く直前に、ほかの書き込みが入ったときの、読み直しの回数 */
-const RETRIES = 3;
+const RETRIES = 5;
 
 interface Target {
   kind: PartKind;
@@ -158,6 +158,16 @@ function idRefusal(spec: KindSpec, t: Target, tokens: Token[], oldId: unknown, n
   return `${head}参照しているものは designer__find_references で確かめられます。どうしても別の ID にするときは、remove と insert で作り直し、参照を直してください`;
 }
 
+/** 値の中の、id・uuid を持つ物の場所 (値からの相対) と値 */
+function idEntries(v: unknown, at: Token[] = [], out: Array<{ at: Token[]; key: "id" | "uuid"; value: string }> = []): typeof out {
+  if (Array.isArray(v)) v.forEach((x, i) => idEntries(x, [...at, i], out));
+  else if (isRecord(v)) {
+    for (const k of ["id", "uuid"] as const) if (typeof v[k] === "string") out.push({ at: [...at, k], key: k, value: v[k] as string });
+    for (const [k, x] of Object.entries(v)) if (x && typeof x === "object") idEntries(x, [...at, k], out);
+  }
+  return out;
+}
+
 /** 操作を当てる前に、ID を変える・重ねる操作でないかを確かめる (doc は、前の操作までを当てた中身) */
 function assertIdRules(spec: KindSpec, t: Target, doc: unknown, op: PatchOp, i: number): PatchOp {
   const fail = (m: string, code: DesignPathError["code"] = "ID_CHANGE"): never => { throw new DesignPathError(`ops[${i}]: ${m}`, code); };
@@ -176,8 +186,20 @@ function assertIdRules(spec: KindSpec, t: Target, doc: unknown, op: PatchOp, i: 
           : idRefusal(spec, t, [...r.tokens, "id"], old.id, isRecord(op.value) ? op.value.id : undefined));
       }
       if (typeof old.uuid === "string" && isRecord(op.value)) {
-        if (op.value.uuid === undefined) return { ...op, value: { ...op.value, uuid: old.uuid } }; // uuid は、省いても引き継ぐ
-        if (op.value.uuid !== old.uuid) fail(idRefusal(spec, t, [...r.tokens, "uuid"], old.uuid, op.value.uuid));
+        if (op.value.uuid === undefined) op = { ...op, value: { ...op.value, uuid: old.uuid } }; // uuid は、省いても引き継ぐ
+        else if (op.value.uuid !== old.uuid) fail(idRefusal(spec, t, [...r.tokens, "uuid"], old.uuid, op.value.uuid));
+      }
+    }
+    // 配列・部品の木・id を持たない物を丸ごと替えるときも、中の id を変えさせない (#1800 の指摘)。
+    // 替える前の値の中にあった id・uuid が、替えたあとの値の中から消えていれば、変えた (か消した) とみなして断る。
+    // 1 つを消したいときは remove、新しく足すときは insert を使う (どちらも ID は変えない)
+    if (op.op === "replace" && old && typeof old === "object") {
+      const after = { id: new Set<string>(), uuid: new Set<string>() };
+      for (const e of idEntries(op.value)) after[e.key].add(e.value);
+      for (const e of idEntries(old)) {
+        if (after[e.key].has(e.value)) continue;
+        const same = valueAt(op.value, e.at);
+        fail(`${idRefusal(spec, t, [...r.tokens, ...e.at], e.value, typeof same === "string" ? same : undefined)} (丸ごと替える値の中で、この ${e.key} が無くなっています。1 つを消すときは op: "remove"、足すときは op: "insert" を使います)`);
       }
     }
   }
@@ -216,7 +238,14 @@ export function applyAll(spec: KindSpec, t: Target, doc: unknown, ops: readonly 
       const op = assertIdRules(spec, t, next, raw, i);
       changes.push(applyOp(next, op));
     } catch (e) {
-      if (e instanceof DesignPathError) throw e.message.startsWith(`ops[${i}]`) ? e : new DesignPathError(`ops[${i}] (${raw.op} ${raw.path}): ${e.message}`, e.code);
+      if (e instanceof DesignPathError) {
+        let msg = e.message.startsWith(`ops[${i}]`) ? e.message : `ops[${i}] (${raw.op} ${raw.path}): ${e.message}`;
+        // 替える場所の欄が無いとき: 新しく足すなら insert (まとめ役の指摘)
+        if (raw.op === "replace" && e.code === "NOT_FOUND") {
+          try { if (!resolvePath(next, raw.path, "insert").exists) msg += `。新しく足すときは op: "insert" を使います (replace は、いまある所を替えるだけ)`; } catch { /* 親も無い */ }
+        }
+        throw new DesignPathError(msg, e.code);
+      }
       throw e;
     }
   });
@@ -236,7 +265,7 @@ function refusal(reason: "version-required" | "version-mismatch" | "version-unkn
     "version-mismatch": `ほかの変更があります。読み直してください。${t.label} は、渡した版 (baseVersion: ${baseVersion}) を読んだあとに変えられています。何も書いていません。${reread}`,
     "version-unknown": `ほかの変更があります。読み直してください。${t.label} は、渡した版 (baseVersion: ${baseVersion}) を読んだあとに変えられていて、その版の中身をサーバが覚えていない (サーバの再起動・古い版) ため、直す場所が変わったかを確かめられません。何も書いていません。${reread}`,
     "conflict": `ほかの変更があります。読み直してください。${t.label} の、直す場所が、渡した版 (baseVersion: ${baseVersion}) を読んだあとに変えられています (${detail})。何も書いていません。${reread}`,
-    "changed-while-writing": `ほかの変更があります。読み直してください。${t.label} は、確かめてから書くまでの間に、何度もほかの書き込みで変わりました。何も書いていません。${reread}`,
+    "changed-while-writing": `ほかの変更があります。${t.label} は、確かめてから書くまでの間に、何度もほかの書き込みで変わりました (${RETRIES} 回やり直しました)。何も書いていません。読み直さずに、同じ引数のままもう一度呼んでください (直す場所が変わっていなければ、ほかの変更と合わせて書きます。多くはそれで通ります)。それでも断られるときは、${reread}`,
   }[reason];
   return {
     isError: true,
