@@ -18,10 +18,12 @@ export function AdvancedFold({ filled, children, testId = "advanced-fold", label
   label?: string;
 }) {
   const basicOnly = useBasicOnly();
-  // 値の入った設定はいつも見せる: 利用者が開け閉めするまでは、値があれば開く (あとから値が入った (読み込み・取り込み・別の人の保存) ときも開く)。
-  // 開け閉めしたあとは、利用者の選んだとおり
+  // 値の入った設定はいつも見せる: 値があれば開く (あとから値が入った (読み込み・取り込み・別の人の保存) ときも開く)。
+  // 一度開いたら、自動では閉じない (値を消して打ち直している途中で畳みが閉じ、打っている欄が隠れないように)。閉じるのは利用者の操作だけ
   const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? filled > 0;
+  const [hadValue, setHadValue] = useState(filled > 0);
+  if (filled > 0 && !hadValue) setHadValue(true); // 描画中に前の値から決める (React の「props から state を合わせる」形。effect にしない)
+  const open = chosen ?? hadValue;
   // 「すべて」と「基本だけ」で要素の形を変えない (表示の設定を切り替えても、中の欄を作り直さず、打ちかけの値を消さない)。
   // 「すべて」では、いつも開き、見出しを出さない (今までと同じ見え方)
   return (

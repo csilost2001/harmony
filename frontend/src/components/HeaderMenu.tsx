@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import { clearActiveTab, getTabs, getActiveTabId } from "../store/tabStore";
 import { useWorkspacePath } from "../hooks/useWorkspacePath";
 import { MENU_ITEMS, DASHBOARD_ITEM, basicMenuItems, type MenuItem } from "./menuItems";
-import { isShownAllThisSession, markShownAllThisSession, useBasicOnly } from "../store/featureLevelStore";
+import { isShownAllThisSession, markShownAllThisSession, noteWorkspaceEntered, useBasicOnly } from "../store/featureLevelStore";
 import { cachedMenuDesignCounts, itemsWithDesigns, loadMenuDesignCounts } from "../store/menuDesignCounts";
 import "../styles/headerMenu.css";
 
@@ -24,7 +24,19 @@ export function HeaderMenu() {
   const [showAll, setShowAll] = useState(() => isShownAllThisSession("menu"));
   const [withDesigns, setWithDesigns] = useState<Set<string>>(() => itemsWithDesigns(cachedMenuDesignCounts(wsId)));
 
-  // 「基本だけ」: 開くたびに、隠す区分に設計があるかを読み直す (AI や取り込みで増えた設計を見落とさない)
+  // ワークスペースに入った (作った直後でなく、サンプル・既にあるワークスペースを開いた) ら、このブラウザは初めてではない。
+  // あとでワークスペースを作っても「基本だけ」に変えない (すでに使っている人の見え方を変えない)
+  useEffect(() => { if (wsId) noteWorkspaceEntered(); }, [wsId]);
+
+  // 「基本だけ」: ワークスペースが決まった時点で、隠す区分に設計があるかを前もって読む (開いたあとに項目が差し込まれて、ポインタの下がずれないように)
+  useEffect(() => {
+    if (!basicOnly || !wsId) return;
+    let alive = true;
+    loadMenuDesignCounts(wsId).then((c) => { if (alive) setWithDesigns(itemsWithDesigns(c)); }, () => { /* 読めなければ前の値のまま */ });
+    return () => { alive = false; };
+  }, [basicOnly, wsId]);
+
+  // 「基本だけ」: 開くたびに読み直す (AI や取り込みで増えた設計を見落とさない。前もって読んだ値で先に出し、増えたときだけ足す)
   useEffect(() => {
     if (!open || !basicOnly || showAll || !wsId) return;
     let alive = true;

@@ -155,4 +155,48 @@ test.describe("最初の画面から、サンプルを開く・名前だけで�
     await page.getByTestId("workspace-list-back").click();
     await expect(page).toHaveURL(new RegExp(`/w/${sampleWsId}/?$`), { timeout: 15_000 });
   });
+  // 「基本だけ / すべて」のどちらで始まるか (#1766)。作る先のフォルダが同じなので、ここ (順に流れる組) に置く
+  async function createNamed(page: Page, name: string): Promise<void> {
+    await page.goto("/workspace/select");
+    await page.getByTestId("starter-create").click();
+    const dialog = page.getByTestId("create-workspace-dialog");
+    await dialog.getByTestId("create-workspace-name").fill(name);
+    await expect(dialog.getByTestId("create-workspace-submit")).toBeEnabled({ timeout: 10_000 });
+    await dialog.getByTestId("create-workspace-submit").click();
+    await expect(page).toHaveURL(/\/w\/[^/]+\/?$/, { timeout: 30_000 });
+  }
+
+  test("初めて使うブラウザで新しく作ると「基本だけ」で始まり、読み直しても覚えている (#1766)", async ({ page }) => {
+    await createNamed(page, `basic-first-${STAMP}`);
+    expect(await page.evaluate(() => localStorage.getItem("harmony.featureLevel"))).toBe("basic");
+    await page.getByTitle("メニュー").click();
+    await expect(page.getByTestId("header-menu-show-all")).toBeVisible();
+    await page.reload();
+    await page.getByTitle("メニュー").click();
+    await expect(page.getByTestId("header-menu-show-all")).toBeVisible();
+    await page.keyboard.press("Escape");
+    // 表示の設定にも「基本だけ」が選ばれて出ている
+    await page.getByTestId("header-more-open").click(); await page.getByTestId("list-context-menu-item-display").click();
+    await expect(page.getByTestId("disp-featureLevel-basic")).toBeChecked();
+  });
+
+  test("覚えた設定があるブラウザ・サンプルを開いて使ったブラウザで作っても「すべて」のまま (#1766)", async ({ page, browser }) => {
+    await page.addInitScript(() => { if (!localStorage.getItem("harmony.display")) localStorage.setItem("harmony.display", JSON.stringify({ fontScale: "large", density: "standard", contrast: "standard" })); });
+    await createNamed(page, `basic-used-${STAMP}`);
+    expect(await page.evaluate(() => localStorage.getItem("harmony.featureLevel"))).toBeNull();
+    await page.getByTitle("メニュー").click();
+    await expect(page.getByTestId("header-menu-item-ai-settings")).toBeVisible();
+    await expect(page.getByTestId("header-menu-show-all")).toHaveCount(0);
+
+    // 初めてのブラウザでも、先にサンプルを開いて使ったあとに作ると「すべて」のまま
+    const ctx = await browser.newContext();
+    const p2 = await ctx.newPage();
+    await gotoSelect(p2);
+    await p2.getByTestId("starter-sample-continue").click();
+    await expect(p2).toHaveURL(/\/w\/[^/]+\/?$/, { timeout: 30_000 });
+    await expect(p2.locator(".dashboard-view")).toBeVisible({ timeout: 15_000 });
+    await createNamed(p2, `basic-after-sample-${STAMP}`);
+    expect(await p2.evaluate(() => localStorage.getItem("harmony.featureLevel"))).toBeNull();
+    await ctx.close();
+  });
 });

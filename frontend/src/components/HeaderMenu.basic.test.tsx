@@ -6,19 +6,31 @@ import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
-const counts = vi.hoisted(() => ({ value: {} as Record<string, number> }));
+const counts = vi.hoisted(() => ({ value: {} as Record<string, number>, loads: 0 }));
 vi.mock("../store/menuDesignCounts", () => ({
   cachedMenuDesignCounts: () => ({}),
   itemsWithDesigns: (c: Record<string, number>) => new Set(Object.entries(c).filter(([, n]) => n > 0).map(([k]) => k)),
-  loadMenuDesignCounts: () => Promise.resolve(counts.value),
+  loadMenuDesignCounts: () => { counts.loads++; return Promise.resolve(counts.value); },
 }));
 
 import { HeaderMenu } from "./HeaderMenu";
 import { BASIC_MENU_ITEM_IDS, MENU_ITEMS } from "./menuItems";
 import { __resetShownAllForTest, setFeatureLevel } from "../store/featureLevelStore";
 
-beforeEach(() => { localStorage.clear(); counts.value = {}; __resetShownAllForTest(); });
+beforeEach(() => { localStorage.clear(); counts.value = {}; counts.loads = 0; __resetShownAllForTest(); });
 afterEach(() => { cleanup(); setFeatureLevel("all"); });
+
+function renderAt(route: string) {
+  const url = route.startsWith("/workspace/") || route === "/ai-settings" ? route : `/w/ws1${route}`;
+  render(
+    <MemoryRouter initialEntries={[url]}>
+      <Routes>
+        <Route path="/w/:wsId/*" element={<HeaderMenu />} />
+        <Route path="*" element={<HeaderMenu />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
 
 function openMenuAt(route: string) {
   const url = route.startsWith("/workspace/") || route === "/ai-settings" ? route : `/w/ws1${route}`;
@@ -80,5 +92,31 @@ describe("ヘッダーメニュー: 基本だけ (#1766)", () => {
     expect(shownIds()).toContain("section-screen-parts");
     expect(shownIds()).not.toContain("report-list");
     expect(screen.getByTestId("header-menu-show-all")).toHaveTextContent(`ほかに ${MENU_ITEMS.length - 10} 項目`);
+  });
+
+  it("ワークスペースが決まった時点で件数を前もって読む。開いたときは、はじめから設計のある項目が出ている (あとから差し込まれない)", async () => {
+    setFeatureLevel("basic");
+    counts.value = { "report-list": 1 };
+    renderAt("/");
+    await waitFor(() => expect(counts.loads).toBe(1));
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.click(screen.getByTitle("メニュー"));
+    expect(shownIds()).toContain("report-list");
+  });
+
+  it("「すべて」のときは件数を読まない", async () => {
+    renderAt("/");
+    fireEvent.click(screen.getByTitle("メニュー"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(counts.loads).toBe(0);
+  });
+
+  it("ワークスペースに入ると、初めての印を外す (あとで作っても「基本だけ」にしない)", () => {
+    localStorage.setItem("harmony.freshBrowser", "1");
+    renderAt("/workspace/select");
+    expect(localStorage.getItem("harmony.freshBrowser")).toBe("1");
+    cleanup();
+    renderAt("/");
+    expect(localStorage.getItem("harmony.freshBrowser")).toBeNull();
   });
 });

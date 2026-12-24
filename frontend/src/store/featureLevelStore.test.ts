@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, beforeEach } from "vitest";
 import {
-  FEATURE_LEVEL_KEY, FRESH_BROWSER_KEY, __reinitFeatureLevelForTest, getFeatureLevel, hasUsedBefore, noteWorkspaceCreated, parseFeatureLevel, setFeatureLevel,
+  FEATURE_LEVEL_KEY, FRESH_BROWSER_KEY, __reinitFeatureLevelForTest, getFeatureLevel, hasUsedBefore, noteWorkspaceCreated, noteWorkspaceEntered, parseFeatureLevel, setFeatureLevel,
 } from "./featureLevelStore";
 
 beforeEach(() => { localStorage.clear(); });
@@ -33,6 +33,19 @@ describe("見せる機能の範囲 (基本だけ / すべて)", () => {
     // 読み直しても「基本だけ」
     __reinitFeatureLevelForTest();
     expect(getFeatureLevel()).toBe("basic");
+  });
+
+  it("初めてのブラウザでも、サンプル・既にあるワークスペースを開いて使ったあとに作ったときは「すべて」のまま", () => {
+    __reinitFeatureLevelForTest();
+    expect(localStorage.getItem(FRESH_BROWSER_KEY)).toBe("1");
+    noteWorkspaceEntered();
+    expect(localStorage.getItem(FRESH_BROWSER_KEY)).toBeNull();
+    // 何週間か使ったあと (読み直しても印は戻らない。ほかの保存値があるため)
+    localStorage.setItem("harmony-open-tabs", "[]");
+    __reinitFeatureLevelForTest();
+    noteWorkspaceCreated();
+    expect(getFeatureLevel()).toBe("all");
+    expect(localStorage.getItem(FEATURE_LEVEL_KEY)).toBeNull();
   });
 
   it("覚えた値があれば、初めての印があっても変えない (2 つ目のワークスペースを作っても「すべて」のまま)", () => {

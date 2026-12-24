@@ -101,6 +101,15 @@ export function markShownAllThisSession(key: "menu" | "blocks"): void { showAllT
 /** 試験用: 「すべて表示」を押す前に戻す */
 export function __resetShownAllForTest(): void { showAllThisSession.clear(); }
 
+/**
+ * ワークスペースに入ったときに呼ぶ (作った直後を除く。作る道は、入る前に noteWorkspaceCreated を呼ぶ)。
+ * サンプル・既にあるワークスペース (共有の backend の 2 人目など) を開いて使い始めたブラウザは、初めてではない:
+ * 初めての印を外し、あとで新しいワークスペースを作っても「すべて」のまま (すでに使っている人の見え方を変えない)
+ */
+export function noteWorkspaceEntered(): void {
+  try { localStorage.removeItem(FRESH_BROWSER_KEY); } catch { /* 保存できなくても動作は妨げない */ }
+}
+
 /** 試験用: 保存値から読み直す (モジュールの初期化と同じ) */
 export function __reinitFeatureLevelForTest(): void { init(); emit(); }
 

@@ -3,21 +3,17 @@
  * (どちらで始まるかの細かい場合分け・ブロックの選び方・メニューの項目の選び方は単体テスト:
  *  store/featureLevelStore.test.ts・components/HeaderMenu.basic.test.tsx・process-flow/internal/stepKindVisibility.test.tsx・common/AdvancedFold.test.tsx)。
  *
- * 1. 初めて使うブラウザで、名前で新しいワークスペースを作ると「基本だけ」で始まる。覚えた設定があるブラウザは「すべて」のまま
+ * (どちらで始まるか (名前で作る) は、作る先のフォルダを同じくする e2e/workspace-starter.spec.ts の末尾に置く。並んで流れてぶつからないように)
  * 2. 「基本だけ」で上級のブロックを使ったサンプルを開く: メニューは 8 項目 + 設計のある区分 + 一番下の「すべて表示」(1 回で全部)。
  *    隠れた画面にも Ctrl+K・URL から届き、開いているあいだはメニューにも出る。処理フローは基本の 8 種 + 使っている種類 + 「すべてのブロック」
  * 3. 画面デザイナの「詳しい設定」: 閉じる・開く・表示の設定を切り替えても、打ちかけの値が消えない
  *
- * 前提: backend / frontend は playwright.config.ts の webServer が起動する (名前で作る先は HARMONY_WORKSPACES_DIR = .tmp/e2e-workspaces/starter-base)。
+ * 前提: backend / frontend は playwright.config.ts の webServer が起動する。
  */
-import fs from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
-import { cleanupRealWorkspaces, isMcpRunning, repoPath, sendBrowserRequest, setupTestWorkspace, type OpenedWorkspace } from "./helpers/realWorkspace";
+import { cleanupRealWorkspaces, isMcpRunning, setupTestWorkspace, type OpenedWorkspace } from "./helpers/realWorkspace";
 import { discardAllEditSessions } from "./helpers/editSessions";
 
-const BASE = repoPath(".tmp", "e2e-workspaces", "starter-base");
 const STAMP = Date.now().toString(36);
 const KEY = `feature-level-${STAMP}`;
 
@@ -27,57 +23,6 @@ async function menuIds(page: Page): Promise<string[]> {
 
 test.describe("はじめは基本だけを見せる (#1766)", { tag: ["@regression"] }, () => {
   test.describe.configure({ mode: "serial" });
-
-  test.describe("どちらで始まるか", () => {
-    const made: string[] = [];
-    test.beforeAll(async () => {
-      test.skip(!(await isMcpRunning()), "backend が起動していない");
-      const info = (await sendBrowserRequest("workspace.starters")) as { location: string };
-      const loc = info.location === "~" || info.location.startsWith("~/") ? path.join(os.homedir(), info.location.slice(1)) : info.location;
-      test.skip(path.resolve(loc) !== BASE, `作る先が E2E 用でない (${info.location})。npm run kill のあとに流してください`);
-    });
-    test.afterAll(async () => {
-      const list = (await sendBrowserRequest("workspace.list").catch(() => null)) as { workspaces?: Array<{ id: string; path: string }> } | null;
-      for (const w of list?.workspaces ?? []) {
-        if (made.some((f) => w.path === path.join(BASE, f))) await sendBrowserRequest("workspace.remove", { id: w.id }).catch(() => undefined);
-      }
-      for (const f of made) await fs.rm(path.join(BASE, f), { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
-    });
-
-    async function createNamed(page: Page, name: string): Promise<void> {
-      await page.goto("/workspace/select");
-      await page.getByTestId("starter-create").click();
-      const dialog = page.getByTestId("create-workspace-dialog");
-      await dialog.getByTestId("create-workspace-name").fill(name);
-      await expect(dialog.getByTestId("create-workspace-submit")).toBeEnabled({ timeout: 10_000 });
-      made.push(name);
-      await dialog.getByTestId("create-workspace-submit").click();
-      await expect(page).toHaveURL(/\/w\/[^/]+\/?$/, { timeout: 30_000 });
-    }
-
-    test("初めて使うブラウザで新しく作ると「基本だけ」。読み直しても覚えている", async ({ page }) => {
-      await createNamed(page, `basic-first-${STAMP}`);
-      expect(await page.evaluate(() => localStorage.getItem("harmony.featureLevel"))).toBe("basic");
-      await page.getByTitle("メニュー").click();
-      await expect(page.getByTestId("header-menu-show-all")).toBeVisible();
-      await page.reload();
-      await page.getByTitle("メニュー").click();
-      await expect(page.getByTestId("header-menu-show-all")).toBeVisible();
-      await page.keyboard.press("Escape");
-      // 表示の設定にも「基本だけ」が選ばれて出ている
-      await page.getByTestId("header-more-open").click(); await page.getByTestId("list-context-menu-item-display").click();
-      await expect(page.getByTestId("disp-featureLevel-basic")).toBeChecked();
-    });
-
-    test("覚えた設定があるブラウザで作っても「すべて」のまま (すでに使っている人の見え方は変わらない)", async ({ page }) => {
-      await page.addInitScript(() => { if (!localStorage.getItem("harmony.display")) localStorage.setItem("harmony.display", JSON.stringify({ fontScale: "large", density: "standard", contrast: "standard" })); });
-      await createNamed(page, `basic-used-${STAMP}`);
-      expect(await page.evaluate(() => localStorage.getItem("harmony.featureLevel"))).toBeNull();
-      await page.getByTitle("メニュー").click();
-      await expect(page.getByTestId("header-menu-item-ai-settings")).toBeVisible();
-      await expect(page.getByTestId("header-menu-show-all")).toHaveCount(0);
-    });
-  });
 
   test.describe("基本だけで、上級の機能を使ったサンプルを開く", () => {
     let ws: OpenedWorkspace;
