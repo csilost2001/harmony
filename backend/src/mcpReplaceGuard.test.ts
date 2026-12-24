@@ -282,6 +282,24 @@ describe.each(FIXTURES.map((f) => [`${f.tool} (${f.label})`, f] as const))("%s",
     expect(await contains(tb2)).toBe(true);
   });
 
+  it("返りの作業先 (#1799) は、版の欄 (2 つ目の JSON) を壊さずに 1 回だけ出る。断りの欄も読める。印を渡し直しても原本に残らない", async () => {
+    const { version, body } = await fx.read(clientA);
+    const t = tag("ws");
+    const args = fx.args(fx.mark(body, t), { baseVersion: version });
+    // 返りの JSON をそのまま渡し直した形 (いちばん外に _workspace がある)
+    const withMark = Object.fromEntries(Object.entries(args).map(([k, v]) => [k, v && typeof v === "object" && !Array.isArray(v) ? { _workspace: { name: "x" }, ...v } : v]));
+    const done = await raw(clientA, fx.tool, withMark);
+    const okTexts = done.content.map((c) => c.text);
+    expect(done.isError, okTexts.join("\n")).toBeFalsy();
+    expect(fieldsOf(done)._workspace).toMatchObject({ path: WS });
+    expect(okTexts.join("\n").match(/_workspace|作業先: /g)).toHaveLength(1);
+    const { info } = refusalOf(await raw(clientB, fx.tool, args));
+    expect(info).toMatchObject({ reason: "version-mismatch", _workspace: { path: WS } });
+    const file = await fs.readFile(await fx.file(), "utf-8");
+    expect(file).toContain(t);
+    expect(file).not.toContain("_workspace");
+  });
+
   it("AI 2 つ: 同じ版で同時に書くと、1 つだけが書け、もう 1 つは断る", async () => {
     const a = await fx.read(clientA);
     const t1 = tag("p1"); const t2 = tag("p2");

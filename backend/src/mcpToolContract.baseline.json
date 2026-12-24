@@ -6,6 +6,9 @@
       "trigger"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "name": {
         "type": "string"
       },
@@ -47,6 +50,9 @@
           "modelEndpoints"
         ]
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "key": {
         "type": "string"
       },
@@ -65,6 +71,9 @@
       "value"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "label": {
         "type": "string"
       },
@@ -82,6 +91,9 @@
       "target"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "label": {
         "type": "string"
       },
@@ -112,6 +124,9 @@
       "namespace"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "kind": {
         "type": "string"
       },
@@ -154,6 +169,9 @@
           "pageLayout"
         ]
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "fieldPath": {
         "type": "string"
       },
@@ -182,6 +200,9 @@
       "description": {
         "type": "string"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "name": {
         "type": "string"
       }
@@ -194,6 +215,9 @@
     ],
     "properties": {
       "description": {
+        "type": "string"
+      },
+      "expectWorkspace": {
         "type": "string"
       },
       "flowType": {
@@ -224,6 +248,9 @@
       "description": {
         "type": "string"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "key": {
         "type": "string"
       },
@@ -240,6 +267,9 @@
       "findings"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "findings": {
         "type": "array",
         "nested": "{\"items\":{\"properties\":{\"id\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"message\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"severity\":{\"enum\":[\"error\",\"warning\",\"info\"],\"type\":\"string\"}},\"required\":[\"kind\",\"id\",\"message\"],\"type\":\"object\"}}"
@@ -251,6 +281,9 @@
       "name"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "id": {
         "type": "string"
       },
@@ -306,6 +339,9 @@
       "detail": {
         "type": "object"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "kind": {
         "type": "string",
         "enum": [
@@ -356,6 +392,9 @@
       "description": {
         "type": "string"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "icon": {
         "type": "string"
       },
@@ -382,6 +421,9 @@
     ],
     "properties": {
       "body": {
+        "type": "string"
+      },
+      "expectWorkspace": {
         "type": "string"
       },
       "kind": {
@@ -414,6 +456,9 @@
       "description": {
         "type": "string"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "name": {
         "type": "string"
       },
@@ -429,6 +474,9 @@
       "value"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "label": {
         "type": "string"
       },
@@ -515,6 +563,9 @@
       "screenId"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "mapping": {
         "type": "object"
       },
@@ -594,6 +645,9 @@
       "flowId"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "flowId": {
         "type": "string"
       }
@@ -605,6 +659,9 @@
     ],
     "properties": {
       "definitionKind": {
+        "type": "string"
+      },
+      "expectWorkspace": {
         "type": "string"
       },
       "id": {
@@ -632,6 +689,9 @@
       "componentId": {
         "type": "string"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "force": {
         "type": "boolean"
       }
@@ -642,6 +702,9 @@
       "processFlowId"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "processFlowId": {
         "type": "string"
       }
@@ -652,6 +715,9 @@
       "reportId"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "reportId": {
         "type": "string"
       }
@@ -662,6 +728,9 @@
       "key"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "key": {
         "type": "string"
       }
@@ -679,6 +748,9 @@
       "edits": {
         "type": "array",
         "nested": "{\"items\":{\"properties\":{\"op\":{\"enum\":[\"add\",\"update\",\"remove\",\"move\",\"nest\"],\"type\":\"string\"}},\"required\":[\"op\"],\"type\":\"object\"}}"
+      },
+      "expectWorkspace": {
+        "type": "string"
       },
       "processFlowId": {
         "type": "string"
@@ -1117,6 +1189,9 @@
       "apply": {
         "type": "boolean"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "ids": {
         "type": "array|string",
         "nested": "{\"items\":{\"type\":\"string\"}}"
@@ -1136,6 +1211,9 @@
     "properties": {
       "apply": {
         "type": "boolean"
+      },
+      "expectWorkspace": {
+        "type": "string"
       },
       "ids": {
         "type": "array|string",
@@ -1325,6 +1403,9 @@
     "properties": {
       "apply": {
         "type": "boolean"
+      },
+      "expectWorkspace": {
+        "type": "string"
       }
     }
   },
@@ -1336,6 +1417,9 @@
     ],
     "properties": {
       "actionId": {
+        "type": "string"
+      },
+      "expectWorkspace": {
         "type": "string"
       },
       "newIndex": {
@@ -1376,6 +1460,9 @@
           "outdent"
         ]
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "processFlowId": {
         "type": "string"
       },
@@ -1400,6 +1487,9 @@
     "properties": {
       "apply": {
         "type": "boolean"
+      },
+      "expectWorkspace": {
+        "type": "string"
       }
     }
   },
@@ -1408,6 +1498,9 @@
       "outputs"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "outputs": {
         "type": "array",
         "nested": "{\"items\":{\"properties\":{\"base\":{\"enum\":[\"workspace\",\"generated-code\"],\"type\":\"string\"},\"generator\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"sources\":{\"items\":{\"properties\":{\"id\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"}},\"required\":[\"kind\",\"id\"],\"type\":\"object\"},\"type\":\"array\"}},\"required\":[\"path\",\"sources\"],\"type\":\"object\"}}"
@@ -1426,6 +1519,9 @@
           "nestjs-nextjs",
           "nestjs-nextjs-split"
         ]
+      },
+      "expectWorkspace": {
+        "type": "string"
       },
       "outDir": {
         "type": "string"
@@ -1447,6 +1543,9 @@
       },
       "apply": {
         "type": "boolean"
+      },
+      "expectWorkspace": {
+        "type": "string"
       },
       "processFlowId": {
         "type": "string"
@@ -1472,6 +1571,9 @@
           "modelEndpoints"
         ]
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "key": {
         "type": "string"
       },
@@ -1487,6 +1589,9 @@
     "properties": {
       "edgeId": {
         "type": "string"
+      },
+      "expectWorkspace": {
+        "type": "string"
       }
     }
   },
@@ -1495,6 +1600,9 @@
       "type"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "key": {
         "type": "string"
       },
@@ -1536,6 +1644,9 @@
           "pageLayout"
         ]
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "markerId": {
         "type": "string"
       },
@@ -1549,6 +1660,9 @@
       "pageLayoutId"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "pageLayoutId": {
         "type": "string"
       }
@@ -1559,6 +1673,9 @@
       "screenId"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "screenId": {
         "type": "string"
       }
@@ -1571,6 +1688,9 @@
     ],
     "properties": {
       "actionId": {
+        "type": "string"
+      },
+      "expectWorkspace": {
         "type": "string"
       },
       "processFlowId": {
@@ -1586,6 +1706,9 @@
       "tableId"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "tableId": {
         "type": "string"
       }
@@ -1613,6 +1736,9 @@
           "pageLayout"
         ]
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "newId": {
         "type": "string"
       },
@@ -1628,6 +1754,9 @@
       "screenId"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "newId": {
         "type": "string"
       },
@@ -1647,6 +1776,9 @@
       "apply": {
         "type": "boolean"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "processFlowId": {
         "type": "string"
       }
@@ -1657,6 +1789,9 @@
     "properties": {
       "apply": {
         "type": "boolean"
+      },
+      "expectWorkspace": {
+        "type": "string"
       }
     }
   },
@@ -1682,6 +1817,9 @@
           "pageLayout"
         ]
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "fromId": {
         "type": "string"
       },
@@ -1706,6 +1844,9 @@
         "type": "string"
       },
       "expected": {
+        "type": "string"
+      },
+      "expectWorkspace": {
         "type": "string"
       },
       "tool": {
@@ -1736,6 +1877,9 @@
           "pageLayout"
         ]
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "markerId": {
         "type": "string"
       },
@@ -1754,6 +1898,9 @@
       "versionId"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "id": {
         "type": "string"
       },
@@ -1777,7 +1924,11 @@
   },
   "designer__save_all": {
     "required": [],
-    "properties": {}
+    "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      }
+    }
   },
   "designer__save_business_flow": {
     "required": [
@@ -1790,6 +1941,9 @@
       },
       "create": {
         "type": "boolean"
+      },
+      "expectWorkspace": {
+        "type": "string"
       },
       "flow": {
         "type": "object"
@@ -1816,6 +1970,9 @@
       "create": {
         "type": "boolean"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "overwrite": {
         "type": "boolean"
       }
@@ -1838,6 +1995,9 @@
       },
       "design": {
         "type": "object"
+      },
+      "expectWorkspace": {
+        "type": "string"
       },
       "id": {
         "type": "string"
@@ -1873,6 +2033,9 @@
       "create": {
         "type": "boolean"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "overwrite": {
         "type": "boolean"
       }
@@ -1892,6 +2055,9 @@
       },
       "data": {
         "type": "object"
+      },
+      "expectWorkspace": {
+        "type": "string"
       },
       "overwrite": {
         "type": "boolean"
@@ -1913,6 +2079,9 @@
       "create": {
         "type": "boolean"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "overwrite": {
         "type": "boolean"
       },
@@ -1929,6 +2098,9 @@
       "screenId"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "screenId": {
         "type": "string"
       }
@@ -1944,6 +2116,9 @@
       },
       "create": {
         "type": "boolean"
+      },
+      "expectWorkspace": {
+        "type": "string"
       },
       "overwrite": {
         "type": "boolean"
@@ -1973,6 +2148,9 @@
       "target"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "maturity": {
         "type": "string",
         "enum": [
@@ -2006,6 +2184,9 @@
       "baseVersion": {
         "type": "string"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "items": {
         "type": "array",
         "nested": "{\"items\":{\"type\":\"object\"}}"
@@ -2035,6 +2216,9 @@
       "version"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "outputPath": {
         "type": "string"
       },
@@ -2063,6 +2247,9 @@
           "rename"
         ]
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "inputPath": {
         "type": "string"
       },
@@ -2086,6 +2273,9 @@
       "operationId"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "operationId": {
         "type": "string"
       }
@@ -2096,6 +2286,9 @@
       "operationId"
     ],
     "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
       "operationId": {
         "type": "string"
       }
@@ -2113,6 +2306,9 @@
       },
       "apply": {
         "type": "boolean"
+      },
+      "expectWorkspace": {
+        "type": "string"
       },
       "patch": {
         "type": "object"
@@ -2133,6 +2329,9 @@
       "entries": {
         "type": "array",
         "nested": "{\"items\":{\"properties\":{\"category\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"},\"op\":{\"enum\":[\"set\",\"remove\"],\"type\":\"string\"},\"value\":{}},\"required\":[\"category\",\"key\"],\"type\":\"object\"}}"
+      },
+      "expectWorkspace": {
+        "type": "string"
       }
     }
   },
@@ -2144,6 +2343,9 @@
     "properties": {
       "apply": {
         "type": "boolean"
+      },
+      "expectWorkspace": {
+        "type": "string"
       },
       "patch": {
         "type": "object"
@@ -2164,6 +2366,9 @@
       },
       "definition": {
         "type": "object"
+      },
+      "expectWorkspace": {
+        "type": "string"
       },
       "overwrite": {
         "type": "boolean"
@@ -2188,6 +2393,9 @@
       "definition": {
         "type": "object"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "overwrite": {
         "type": "boolean"
       },
@@ -2204,6 +2412,9 @@
       "description": {
         "type": "string"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "key": {
         "type": "string"
       },
@@ -2218,6 +2429,9 @@
     ],
     "properties": {
       "description": {
+        "type": "string"
+      },
+      "expectWorkspace": {
         "type": "string"
       },
       "name": {
@@ -2268,6 +2482,9 @@
       "actionId": {
         "type": "string"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "patch": {
         "type": "object"
       },
@@ -2293,6 +2510,9 @@
       },
       "definition": {
         "type": "object"
+      },
+      "expectWorkspace": {
+        "type": "string"
       },
       "overwrite": {
         "type": "boolean"
@@ -2400,6 +2620,9 @@
       "editSessionId": {
         "type": "string"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "parentHumanSessionId": {
         "type": "string"
       }
@@ -2412,6 +2635,9 @@
     ],
     "properties": {
       "displayLabel": {
+        "type": "string"
+      },
+      "expectWorkspace": {
         "type": "string"
       },
       "resourceId": {
@@ -2445,6 +2671,9 @@
     "properties": {
       "editSessionId": {
         "type": "string"
+      },
+      "expectWorkspace": {
+        "type": "string"
       }
     }
   },
@@ -2454,6 +2683,9 @@
     ],
     "properties": {
       "editSessionId": {
+        "type": "string"
+      },
+      "expectWorkspace": {
         "type": "string"
       }
     }
@@ -2503,6 +2735,9 @@
       "editSessionId": {
         "type": "string"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "force": {
         "type": "boolean"
       },
@@ -2524,6 +2759,9 @@
       "editSessionId": {
         "type": "string"
       },
+      "expectWorkspace": {
+        "type": "string"
+      },
       "role": {
         "type": "string",
         "enum": [
@@ -2540,6 +2778,9 @@
     "properties": {
       "editSessionId": {
         "type": "string"
+      },
+      "expectWorkspace": {
+        "type": "string"
       }
     }
   },
@@ -2550,6 +2791,9 @@
     ],
     "properties": {
       "editSessionId": {
+        "type": "string"
+      },
+      "expectWorkspace": {
         "type": "string"
       },
       "payload": {

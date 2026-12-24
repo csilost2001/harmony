@@ -19,7 +19,7 @@ import path from "node:path";
  * MCP の読む道具が、原本の JSON のいちばん外に足す、設計の中身でない欄。原本のファイルには 1 度も書かない
  * (書く道具が取り除き、書き込みの共通の関数 writeJSON も、いちばん外にあれば取り除く。中の欄は触らない)
  */
-export const READ_META_KEYS = ["_version", "_mcpSource"] as const;
+export const READ_META_KEYS = ["_version", "_mcpSource", "_workspace"] as const;
 
 /** いちばん外の READ_META_KEYS を除いた写し (無ければそのまま返す。中の欄・順番は変えない) */
 export function omitReadMeta<T>(data: T): T {

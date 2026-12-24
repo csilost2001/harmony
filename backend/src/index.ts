@@ -1,20 +1,11 @@
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { randomUUID } from "node:crypto";
-import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { wsBridge } from "./wsBridge.js";
 import { installSelfWriteTracking } from "./externalChanges.js";
 import { installApprovalGuard } from "./ops/policy.js";
-import { profilesFromRequest } from "./security/mcpProfiles.js";
-import { createMcpServer } from "./mcpServer.js";
-import { detailFromRequest } from "./mcpToolMeta.js";
+import { createMcpHttpHandler } from "./mcpHttp.js";
 import { handleAuthCheck, handlePropose } from "./aiRename.js";
 import { createStaticAssetHandler } from "./staticAssets.js";
-import {
-  initWorkspaceState,
-  connect as wsConnect,
-  disconnect as wsDisconnect,
-} from "./workspaceState.js";
+import { initWorkspaceState } from "./workspaceState.js";
 import { autoActivateOnStartup } from "./workspaceInit.js";
 import { initServerLog, shutdownServerLog, logInfo, logWarn, logError, ingestClientLog, getLogDir } from "./serverLog.js";
 import { runStartupDiagnostics, startupBudgetMs, summarizeDiagnostics } from "./startupDiagnostics.js";
@@ -135,55 +126,10 @@ wsBridge.registerBrowserHandler("client.log.flush", async (params) => {
 // fresh な Server + transport を作成する。tools の登録は軽量 (JSON schema + 関数参照)
 // なので per-request コストは無視できる。
 async function main() {
-  // /mcp (通常) と /mcp-readonly (書き込みが絶対にできない入口。環境変数が full でも、プロファイルでも緩められない)
-  const mcpHandler = (forceReadonly: boolean) => async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    // #700 R-2: per-request sessionId を発行し workspaceContextManager に connect する。
-    // MCP は stateless (sessionIdGenerator: undefined) のため、各 HTTP request を 1 session として扱う。
-    // 初回 initialize から以降の tool/call まで同一 clientId を使うには session 管理が必要だが、
-    // stateless モードでは request 毎に fresh な server を作るため、lockdown 時は全 request が
-    // lockdownPath を解決できる (connect で lockdown path を自動設定)。
-    // non-lockdown 時は自動ActivateOnStartup で設定された global path を引き継ぐために
-    // last-active path を初期値として使う。
-    const sessionId = randomUUID();
-    // autoActivateOnStartup が設定した global active (lockdown or last-active) を引き継ぐ
-    // ために initialPath を渡す: isLockdown() → getLockdownPath()、それ以外は null (未選択)
-    wsConnect(sessionId);  // lockdown 時は initWorkspaceState() で設定済みなので connect で反映される
-    // 接続の URL の ?profile= (または HARMONY_MCP_PROFILE) で、AI に見せる tool を絞る
-    const prof = profilesFromRequest(req.url);
-    if (prof.unknown.length) {
-      wsDisconnect(sessionId);
-      res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
-      res.end(`未知のプロファイルです: ${prof.unknown.join(", ")}`);
-      return;
-    }
-    const det = detailFromRequest(req.url);
-    if (det.unknown) {
-      wsDisconnect(sessionId);
-      res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
-      res.end(`未知の detail です: ${det.unknown} (full / brief)`);
-      return;
-    }
-    const server = createMcpServer(sessionId, prof.names, det.mode, { forceReadonly });
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined, // stateless
-    });
-    try {
-      await server.connect(transport);
-      await transport.handleRequest(req, res);
-    } catch (e) {
-      console.error("[MCP/HTTP] handler error:", e);
-      if (!res.writableEnded) {
-        res.writeHead(500, { "Content-Type": "text/plain" });
-        res.end(`Internal error: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    } finally {
-      try { await transport.close(); } catch { /* ignore */ }
-      try { await server.close(); } catch { /* ignore */ }
-      wsDisconnect(sessionId);  // session 終了時に context を削除
-    }
-  };
-  wsBridge.registerHttpHandler("/mcp", mcpHandler(false));
-  wsBridge.registerHttpHandler("/mcp-readonly", mcpHandler(true));
+  // /mcp (通常) と /mcp-readonly (書き込みが絶対にできない入口。環境変数が full でも、プロファイルでも緩められない)。
+  // どちらも接続の URL の ?workspace=<絶対の道> で作業先を決められる (#1799。mcpHttp.ts)
+  wsBridge.registerHttpHandler("/mcp", createMcpHttpHandler(false));
+  wsBridge.registerHttpHandler("/mcp-readonly", createMcpHttpHandler(true));
 
   // AI 命名 endpoints (#337)
   wsBridge.registerHttpHandler("/ai/rename-screen-ids/auth-check", handleAuthCheck);

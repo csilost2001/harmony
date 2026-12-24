@@ -13,6 +13,7 @@ import {
   ErrorCode,
   McpError,
 } from "@modelcontextprotocol/sdk/types.js";
+import path from "node:path";
 import { wsBridge } from "./wsBridge.js";
 import { logInfo } from "./serverLog.js";
 import { ensureRecovered } from "./operationJournal.js";
@@ -26,9 +27,11 @@ import { scheduleIssueCheck } from "./ops/issuesWatch.js";
 import { tools } from "./tools.js";
 import { ToolTimeoutError, capResponse, classifyError, codeTag, deprecatedDescription, hasCodeTag, maxResponseChars, toolTimeoutMs, validateArgs, withDeprecationNotice, withTimeout, type ErrorCodeName, type GuardTool } from "./mcpGuard.js";
 import {
+  WorkspacePinError,
   WorkspaceUnsetError,
   workspaceContextManager,
 } from "./workspaceState.js";
+import { EXPECT_WORKSPACE_ARG, checkExpectWorkspace, describeWorkspace, isWriteTool, samePath, stripWorkspaceMarker, withWorkspaceInResult, workspaceResultLine } from "./mcpWorkspace.js";
 
 /** ログに残す失敗の要約 (先頭 120 文字。接頭辞・id や数字の違いで別の失敗にならないよう、集計側で正規化する) */
 function errorSummary(v: unknown): string {
@@ -97,7 +100,13 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
   server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({ resourceTemplates: listResourceTemplates() }));
   server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     let root: string | null = null;
-    try { root = workspaceContextManager.requireActivePath(sessionId); } catch { /* ワークスペース未選択。project/context だけが使う */ }
+    try { root = workspaceContextManager.requireActivePath(sessionId); } catch (e) {
+      // 接続の URL の作業先を開けない (#1799): 設計の資料 (harmony://project/…) は、別の作業先へ落とさずに断る
+      if (e instanceof WorkspacePinError && request.params.uri.startsWith("harmony://project/")) {
+        throw new McpError(ErrorCode.InvalidParams, `${e.message}${codeTag("WORKSPACE_UNAVAILABLE", "resources/read")}`);
+      }
+      /* ワークスペース未選択。project/context だけが使う */
+    }
     // 設計全体の要約は tool (designer__get_project_context) と同じ内容なので、tool と同じ権限・プロファイルで守る
     if (request.params.uri === "harmony://project/context") {
       assertToolAllowed("designer__get_project_context", mcpEnv);
@@ -118,7 +127,9 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
     const startedAt = Date.now();
-    const argRecord = (args ?? {}) as Record<string, unknown>;
+    let argRecord = (args ?? {}) as Record<string, unknown>;
+    // 接続の URL (?workspace=) で作業先を決めた接続か (#1799)
+    const pin = workspaceContextManager.getPin(sessionId);
     // MCP tool 内で resolveRoot を呼ぶために sessionId を使う (#700 R-2)
     const mcpRoot = (): string => workspaceContextManager.requireActivePath(sessionId);
     const toolDef = tools.find((t) => t.name === name) as GuardTool | undefined;
@@ -162,7 +173,13 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
       // ワークスペースの管理 tool (一覧・状態・開く・調べる・閉じる・外す) は、ワークスペースが選ばれていなくても使える
       // (未選択の状態から開くための tool なので、下の「ワークスペースのパスを先に求める」処理の前で返す)
       if (name.startsWith("designer__workspace_")) {
-        const res = await handleWorkspaceTool(name, argRecord, "", sessionId);
+        // 接続の URL で作業先を決めた接続は、作業先を切り替えない (#1799)。ほかの接続の作業先・最後に開いた作業先も変えない
+        const pinned = pinnedWorkspaceTool(name, argRecord, pin, workspaceContextManager.getActivePath(sessionId));
+        if (pinned) {
+          logInfo("mcp", "tool", { tool: name.slice(0, 80), ok: !pinned.isError, ms: Date.now() - startedAt });
+          return pinned;
+        }
+        const res = withPinInfo(name, await handleWorkspaceTool(name, argRecord, "", sessionId), pin);
         if (res !== null && res !== undefined) {
           // 開いたワークスペースで、前回、複数ファイルの操作の途中で止まっていれば元へ戻す (下の通常の経路と同じ)
           if (name === "designer__workspace_open" && !(res as { isError?: boolean }).isError) {
@@ -183,6 +200,22 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
       // root は eager に解決される (workspace 未選択時は WorkspaceUnsetError、
       // 下の catch で McpError に変換)。
       const root = mcpRoot();
+      // 書く道具: 作業先 (名前と道) を返りに必ず出す。expectWorkspace (任意) が今の作業先と違えば、書かずに断る (#1799)
+      const writeTool = isWriteTool(name);
+      const workspace = writeTool ? await describeWorkspace(root) : null;
+      if (workspace) {
+        const mismatch = await checkExpectWorkspace(argRecord[EXPECT_WORKSPACE_ARG], workspace, !!pin);
+        if (mismatch) {
+          logInfo("mcp", "tool", { tool: name.slice(0, 80), ok: false, ms: Date.now() - startedAt, error: errorSummary(mismatch) });
+          return { content: [{ type: "text" as const, text: tagged(`エラー: ${mismatch} (${workspaceResultLine(workspace, !!pin)})`, "WORKSPACE_MISMATCH") }], isError: true };
+        }
+        // 確かめ終えた引数と、返りの JSON の作業先の印 (_workspace) は、handler に渡さない (handler が引数をそのまま設計へ書く道具でも、設計に混ざらない)
+        if (Object.hasOwn(argRecord, EXPECT_WORKSPACE_ARG)) {
+          const { [EXPECT_WORKSPACE_ARG]: _checked, ...rest } = argRecord;
+          argRecord = rest;
+        }
+        argRecord = stripWorkspaceMarker(argRecord);
+      }
       await ensureRecovered(root); // 前回、複数ファイルの操作の途中で止まっていれば、元へ戻す
       const dispatchers = [
         handleMarkerTool,
@@ -237,7 +270,7 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
           throw e;
         }
         if (raw !== null && raw !== undefined) {
-          const result = tagResult(withDeprecationNotice(toolDef, capResponse(toolDef, name, raw, maxResponseChars(mcpEnv)))) as typeof raw;
+          const result = withWorkspaceInResult(tagResult(withDeprecationNotice(toolDef, capResponse(toolDef, name, raw, maxResponseChars(mcpEnv)))), workspace, !!pin) as typeof raw;
           recordWrite(raw);
           // どの tool がよく失敗するか・遅いかを後で集計できるよう、呼び出しを 1 行残す (引数・結果は残さない。npm run mcp:report)
           const failed = !!(result as { isError?: boolean }).isError;
@@ -248,6 +281,12 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
       throw new McpError(ErrorCode.MethodNotFound, `未知のツール: ${name}`);
     } catch (err) {
       logInfo("mcp", "tool", { tool: name.slice(0, 80), ok: false, ms: Date.now() - startedAt, error: errorSummary(err instanceof Error ? err.message : err) });
+      // 接続の URL の作業先を開けない (#1799): 別の作業先へ落とさずに断る。直し方は文に入っている
+      if (err instanceof WorkspacePinError) {
+        const unavailable = new McpError(ErrorCode.InvalidParams, "", { code: "WORKSPACE_UNAVAILABLE", tool: name });
+        unavailable.message = tagged(err.message, "WORKSPACE_UNAVAILABLE");
+        throw unavailable;
+      }
       if (err instanceof WorkspaceUnsetError) {
         const unset = new McpError(ErrorCode.InvalidParams, "", { code: "WORKSPACE_UNSET", tool: name });
         unset.message = tagged(`${err.message} (designer__workspace_list で探し、designer__workspace_open で開いてください)`, "WORKSPACE_UNSET");
@@ -274,5 +313,44 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
   });
 
   return server;
+}
+
+type TextResult = { content?: Array<{ type?: string; text?: unknown }>; isError?: boolean; [k: string]: unknown };
+type Pin = ReturnType<typeof workspaceContextManager.getPin>;
+
+/**
+ * 接続の URL で作業先を決めた接続の、作業先の切り替え (#1799)。
+ * - workspace_open: 同じ作業先なら、何もせずに成功を返す (最近開いた一覧・最後に開いた作業先は変えない)。違えば断る
+ * - workspace_close: 断る (閉じると、最後に開いた作業先 = ほかの接続の既定を外すことがあるため)
+ * 作業先を開けない接続 (pin.error) は、open / close とも断る。そのほかの道具 (一覧・状態・調べる・外す) は handler に任せる (null)
+ */
+function pinnedWorkspaceTool(name: string, args: Record<string, unknown>, pin: Pin, activePath: string | null): TextResult | null {
+  if (!pin || (name !== "designer__workspace_open" && name !== "designer__workspace_close")) return null;
+  const refuse = (text: string, code: ErrorCodeName): TextResult => ({ content: [{ type: "text", text: `エラー: ${text}${codeTag(code, name)}` }], isError: true });
+  if (pin.error) return refuse(pin.error, "WORKSPACE_UNAVAILABLE");
+  const how = "別の作業先で作業するには、接続の設定 (.mcp.json などの url) の ?workspace= を変えるか、別の url (?workspace= 違い) の接続を足してください。?workspace= を外すと、今までどおり workspace_open で切り替える使い方になります";
+  if (name === "designer__workspace_close") {
+    return refuse(`この接続の作業先は、接続の URL の ?workspace=${pin.value} で決まっているので、閉じられません (ほかの接続の作業先も変えていません)。${how}`, "WORKSPACE_PINNED");
+  }
+  const target = typeof args.path === "string" ? args.path : null;
+  if (activePath && target && path.isAbsolute(target) && samePath(target, activePath) && args.init !== true) {
+    return { content: [{ type: "text", text: `この接続の作業先は、接続の URL で「${activePath}」に決まっています。開き直しはしていません (最近開いた一覧・ほかの接続の作業先は変えていません)` }] };
+  }
+  return refuse(`この接続の作業先は、接続の URL の ?workspace=${pin.value} で「${activePath ?? "?"}」に決まっているので、ほかのワークスペースは開けません (ほかの接続の作業先も変えていません)。${how}`, "WORKSPACE_PINNED");
+}
+
+/** workspace_status / workspace_list の返りに、接続の URL で決めた作業先を足す (#1799) */
+function withPinInfo<T>(name: string, res: T, pin: Pin): T {
+  if (!pin || (name !== "designer__workspace_status" && name !== "designer__workspace_list")) return res;
+  const r = res as TextResult;
+  const first = r?.content?.[0];
+  if (!first || typeof first.text !== "string" || r.isError) return res;
+  try {
+    const payload = JSON.parse(first.text) as Record<string, unknown>;
+    payload.connection = { workspaceFromUrl: pin.value, ...(pin.error ? { error: pin.error } : {}), note: "この接続の作業先は、接続の URL の ?workspace= で決まっています。workspace_open / workspace_close では変わりません" };
+    return { ...r, content: [{ ...first, text: JSON.stringify(payload, null, 2) }, ...(r.content ?? []).slice(1)] } as T;
+  } catch {
+    return res;
+  }
 }
 
