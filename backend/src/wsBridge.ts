@@ -44,6 +44,11 @@ type BrowserRequest = { type: "request"; id: string; method: string; params?: un
 // Port は env var で上書き可能 (テスト用に任意 port を使う想定)。未指定なら 5179 (#302)
 const WS_PORT = parseInt(process.env.DESIGNER_MCP_PORT ?? "5179", 10);
 const TIMEOUT_MS = 10000;
+/**
+ * 使っていない HTTP の接続を開いたままにする時間。Node の既定 (5 秒) では、AI (MCP) が少し考えてから次の道具を呼ぶ間に
+ * サーバが接続を閉じ、ちょうど重なった呼び出しが「fetch failed」で失敗する (書いたかどうかも分からなくなる)
+ */
+export const HTTP_KEEP_ALIVE_MS = 120_000;
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -407,7 +412,7 @@ export class WsBridge extends EventEmitter {
     // HTTP サーバに WS をアタッチ (同一 port で HTTP + WS を提供 — #302)。
     // 宛先が 1 つ (既定) のときは今までと同じ 1 つの server。複数 (HARMONY_LISTEN_HOST=loopback など) のときは
     // 宛先ごとに server を作り、2 つめ以降の upgrade も同じ wss に入れる (接続の数え方・上限・検査は 1 か所のまま)
-    let servers = hosts.map(() => createServer((req, res) => this._handleHttp(req, res)));
+    let servers = hosts.map(() => createServer({ keepAliveTimeout: HTTP_KEEP_ALIVE_MS }, (req, res) => this._handleHttp(req, res)));
     const wss = new WebSocketServer({ server: servers[0], maxPayload: maxWsPayloadBytes() });
     // ws は server の error を wss へ転送する。受け手が無いと EADDRINUSE が例外で飛ぶので、ここで受ける
     // (待ち受けの失敗の扱いは listenOne の reject。ここはログだけ)

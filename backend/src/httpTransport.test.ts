@@ -181,6 +181,12 @@ describe("backend HTTP transport (#302)", () => {
       tempFixtureDir = null;
     }
   }, 10000);
+  it("使っていない接続を 5 秒 (Node の既定) で閉じない (AI の次の呼び出しと重なると fetch failed になる)", async () => {
+    const res = await fetch(HEALTH_URL);
+    await res.arrayBuffer();
+    expect(Number(/timeout=(\d+)/.exec(res.headers.get("keep-alive") ?? "")?.[1])).toBeGreaterThanOrEqual(60);
+  });
+
   it("GET / で health JSON が返る", async () => {
     const r = await fetch(HEALTH_URL);
     expect(r.ok).toBe(true);
