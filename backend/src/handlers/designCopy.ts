@@ -22,7 +22,8 @@ import { omitReadMeta, readFileVersion } from "../writeExpectations.js";
 import { writeIssues } from "../mcpReplaceGuard.js";
 import { locateEntityFile } from "../fileVersions.js";
 import { readProject, listExistingEntityIds, readTable } from "../projectStorage.js";
-import { readLayoutComponents } from "../projectStorageLayoutComponents.js";
+import { BOTH_FORMS_REFUSAL, layoutComponentsStorageModeOf, readLayoutComponents } from "../projectStorageLayoutComponents.js";
+import { resolveDataRoot } from "../storageCore.js";
 import { addScreenToFiles } from "../screenFlowFiles.js";
 import { wsBridge } from "../wsBridge.js";
 import { SCALAR_REF_FIELDS, ARRAY_REF_FIELDS, MAP_VALUE_REF_FIELDS, COMPOSITE_REF_FIELDS } from "../renameEntityConsts.js";
@@ -203,6 +204,8 @@ export const handleDesignCopyTool: ToolHandler = async (name, args, root, sessio
   const retarget = a.selfReferences === "copy";
   const apply = a.apply === true || a.apply === "true";
 
+  // 独自部品は、前の形 (layout-components.json) と新しい形 (1 件 1 ファイル) の両方があるときは、予行でも断る (保存の共通の関数と同じ #1801)
+  if (kind === "layoutComponent" && (await layoutComponentsStorageModeOf(await resolveDataRoot(root))) === "both") throw bad(BOTH_FORMS_REFUSAL);
   // 元を読む (一部だけ読む道具と同じ探し方。無ければ、その文で断る)
   const source = await targetOf(root, { kind, id: a.id, definitionKind });
   const { version: sourceVersion, doc: raw } = await readTarget(source);

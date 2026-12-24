@@ -52,8 +52,6 @@ export const WRITE_TOOL_CLASSES: Record<string, WriteToolClass> = {
   designer__add_db_operation_extension: "partial", designer__remove_extension: "explicit",
   designer__workspace_remove: "other", designer__record_scaffold: "other",
   designer__update_action: "partial", designer__remove_action: "partial", designer__update_flow_meta: "partial", designer__renumber_step_ids: "partial",
-  editSession__create: "session", editSession__attach_as_view: "session", editSession__detach: "session", editSession__set_role: "session",
-  editSession__transfer_edit: "session", editSession__update: "session", editSession__save: "session", editSession__discard: "session",
 };
 
 /** 置き換える道具の inputSchema に足す引数 */
