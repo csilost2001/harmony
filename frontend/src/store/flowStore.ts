@@ -49,6 +49,7 @@ import {
   removeTransitionLayout as layoutRemoveTransition,
 } from "./screenFlowPositionsStore";
 import { assertValidHarmony } from "../utils/validateHarmony";
+import { newScreenTransitionId } from "@harmony/shared";
 
 // ─── ストレージバックエンド ──────────────────────────────────────────────
 
@@ -278,7 +279,9 @@ export function decomposeFlowProject(
       name: project.name,
       // existingRaw.meta.createdAt を保持。なければ現在時刻
       createdAt: existingRaw?.meta?.createdAt ?? ts,
-      updatedAt: ts,
+      // ワークスペースの更新日時は、ワークスペースそのもの (ここでは名前) を直したときだけ進める。
+      // 画面・遷移・配置の直しでは前の値のまま (別々の画面を直した 2 つの枝が、この 1 行でぶつからないように。#1827。backend の書き込みも同じ決まり)
+      updatedAt: existingRaw?.meta?.updatedAt && existingRaw.meta.name === project.name ? existingRaw.meta.updatedAt : ts,
       mode: existingRaw?.meta?.mode ?? "upstream",
       maturity: existingRaw?.meta?.maturity ?? "draft",
     },
@@ -394,7 +397,8 @@ export function decomposeFlowProject(
       ...baseLayout,
       positions,
       transitions,
-      updatedAt: nowTs(),
+      // 配置のファイルの更新日時は、作ったときの値のまま進めない (別々の箱を動かした 2 つの枝が、この 1 行でぶつからないように。#1827)
+      updatedAt: baseLayout.updatedAt || nowTs(),
     },
   };
 }
@@ -885,7 +889,7 @@ export async function removeScreen(project: FlowProject, screenId: string): Prom
 
 /** エッジを追加。
  * RFC #1284 / #1332: ScreenTransitionEntry.id は schema (harmony.v3) で LocalId 規範。
- * 実 sample (examples/retail) は 'tr-search-to-cart' 等の semantic naming だが、UI 自動生成では衝突回避の連番採番を使用。 */
+ * 新しい id は `<遷移元>--<遷移先>` (同じ組の 2 つ目から `--2` …)。今ある id (サンプルの 'tr-search-to-cart' など) は変えない。 */
 export async function addEdge(
   project: FlowProject,
   source: string,
@@ -895,11 +899,8 @@ export async function addEdge(
   sourceHandle?: string,
   targetHandle?: string,
 ): Promise<ScreenEdge> {
-  // schema 整合 (#1332): LocalId 採番 (tr-NN 2桁)、既存 edge.id を Set 化して衝突回避。
-  const existingEdgeIds = new Set<string>(project.edges.map((e) => String(e.id)));
-  let n = 1;
-  while (existingEdgeIds.has(`tr-${String(n).padStart(2, "0")}`)) n++;
-  const newEdgeId = `tr-${String(n).padStart(2, "0")}` as LocalId;
+  // id は遷移元と遷移先から作る (LocalId。2 つの枝で足しても同じ id にならない。#1827。backend の add_edge と同じ)
+  const newEdgeId = newScreenTransitionId(source, target, project.edges.map((e) => String(e.id))) as LocalId;
   const edge: ScreenEdge = {
     id: newEdgeId,
     source: source as ScreenId,

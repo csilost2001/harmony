@@ -63,7 +63,7 @@ describe("designer__add_screen: ブラウザが無いとき、ファイルに直
     const project = await readProject(ROOT) as { entities: { screens: Array<Record<string, unknown>> }; meta: { updatedAt: string } };
     expect(project.entities.screens).toHaveLength(1);
     expect(project.entities.screens[0]).toMatchObject({ id, no: 1, name: "顧客一覧", kind: "list", path: "/customers", purpose: "page", hasDesign: false });
-    expect(project.meta.updatedAt).not.toBe(ts);
+    expect(project.meta.updatedAt, "画面を足しても、ワークスペースの更新日時は進まない (一覧の外を直したときだけ。#1827)").toBe(ts);
     expect((await validateHarmony()).ok).toBe(true);
 
     const entity = await readScreenEntity(id, ROOT) as Record<string, unknown>;
@@ -233,7 +233,7 @@ describe("画面の更新・削除・遷移: ブラウザが無いとき、フ�
     const b = idOf(await addScreen({ name: "B" }));
     const e1 = idOf(await call(handleEdgeTool, "designer__add_edge", { source: a, target: b, label: "開く", trigger: "click" }));
     const e2 = idOf(await call(handleEdgeTool, "designer__add_edge", { source: b, target: a }));
-    expect([e1, e2]).toEqual(["tr-01", "tr-02"]);
+    expect([e1, e2], "遷移の id は遷移元と遷移先から (#1827)").toEqual([`${a}--${b}`, `${b}--${a}`]);
     await expect(call(handleEdgeTool, "designer__add_edge", { source: a, target: "no-such" })).rejects.toThrow(/見つかりません/);
     await expect(call(handleEdgeTool, "designer__add_edge", { source: a, target: b, trigger: "bogus" })).rejects.toThrow(/スキーマに合いません/);
     expect((await validateHarmony()).ok).toBe(true);
@@ -243,8 +243,8 @@ describe("画面の更新・削除・遷移: ブラウザが無いとき、フ�
     expect(flow).toContain("遷移 (2件)");
     expect(flow).toContain("flowchart TD");
 
-    await call(handleEdgeTool, "designer__remove_edge", { edgeId: "tr-02" });
-    await expect(call(handleEdgeTool, "designer__remove_edge", { edgeId: "tr-02" })).rejects.toThrow(/見つかりません/);
+    await call(handleEdgeTool, "designer__remove_edge", { edgeId: e2 });
+    await expect(call(handleEdgeTool, "designer__remove_edge", { edgeId: e2 })).rejects.toThrow(/見つかりません/);
 
     await call(handleScreenTool, "designer__remove_screen", { screenId: a });
     const project = await readProject(ROOT) as { entities: { screens: Array<{ id: string; no: number }>; screenTransitions: unknown[] } };

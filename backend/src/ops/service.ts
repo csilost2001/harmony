@@ -10,6 +10,7 @@ import {
   OPS_ENTITY_LABELS, STATUS_LABELS, transitionNeeds, GEN_BASES,
   type Approval, type ApprovalState, type ApprovalStatus, type CommentTarget, type DriftRow, type GenBase, type GenOutput, type GenSource, type JsonChange, type NotifyMessage, type OpsEntityKind,
 } from "@harmony/shared";
+import { sameJsonValue } from "../designFileFormat.js";
 import { entityHash, readEntityJson, sha256 } from "./entityHash.js";
 import { recordAudit } from "./audit.js";
 import { dispatchNotify } from "./notifySend.js";
@@ -179,6 +180,12 @@ export async function readGeneratedText(root: string, rel: string, genBase?: Gen
 
 export interface RecordGenerationInput { outputs: Array<{ path: unknown; base?: unknown; sources?: unknown; generator?: unknown; note?: unknown }> }
 
+/** 生成の記録の 1 行が、記録した時刻 (at) のほかは同じか */
+function sameGenerationRecord(a: GenOutput, b: GenOutput): boolean {
+  const strip = ({ at: _at, ...rest }: GenOutput) => { void _at; return rest; };
+  return sameJsonValue(strip(a), strip(b));
+}
+
 export async function recordGeneration(root: string, input: RecordGenerationInput, actor = "AI"): Promise<{ recorded: number; warnings: string[] }> {
   if (!Array.isArray(input.outputs) || !input.outputs.length) throw new Error("outputs (生成したファイルの一覧) を指定してください");
   if (input.outputs.length > 500) throw new Error("一度に記録できるのは 500 ファイルまでです");
@@ -207,7 +214,12 @@ export async function recordGeneration(root: string, input: RecordGenerationInpu
     entries.push({ path: o.path, ...(genBase ? { base: genBase } : {}), sources, at: new Date().toISOString(), ...(oh ? { outputHash: oh } : {}), ...(typeof o.generator === "string" && o.generator ? { generator: o.generator.slice(0, 100) } : {}), ...(typeof o.note === "string" && o.note ? { note: o.note.slice(0, 500) } : {}) });
   }
   await generationStore.update(root, (f) => {
-    for (const e of entries) f.outputs = [...f.outputs.filter((x) => !(x.path === e.path && (x.base ?? "workspace") === (e.base ?? "workspace"))), e];
+    // 同じ生成物の行は、その場で置き換える (末尾へ動かさない)。中身 (元にした設計とその版・生成物の版・道具・注記) が同じなら、前の行 (記録した時刻) のまま (#1827)
+    for (const e of entries) {
+      const i = f.outputs.findIndex((x) => x.path === e.path && (x.base ?? "workspace") === (e.base ?? "workspace"));
+      if (i < 0) { f.outputs.push(e); continue; }
+      if (!sameGenerationRecord(f.outputs[i], e)) f.outputs[i] = e;
+    }
     return f;
   });
   void recordAudit(root, { actor, action: "生成の記録を残した", detail: `${entries.length} ファイル`, via: "ai" });

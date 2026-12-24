@@ -327,6 +327,13 @@ export function checkDesignLint(input: DesignDocInput): DocIssue[] {
     out.push({ severity: "warning", section: `テーブル ${same[0].name ?? same[0].id}`, message: `テーブルの物理名「${name}」が ${same.length} 件にあります (${same.map((t) => t.id).join("、")})。${sameCase(same.map((t) => t.physicalName)) ? "CREATE TABLE が失敗します" : "大文字・小文字だけが違います。DB によっては同じ名前として扱われ、CREATE TABLE が失敗します"}`, ref: { kind: "table", id: same[0].id } });
   }
 
+  // ── 画面の遷移の ID の重なり (#1827)。2 つの枝が同じ組の遷移を足して取り込むと、同じ ID が 2 本になる (画面フローで線の付け所・選択が、どちらの線か決められない) ──
+  for (const [id, same] of duplicates(input.transitions ?? [], (t) => t.id)) {
+    const screenName = (sid: string) => input.screens.find((s) => s.id === sid)?.name ?? sid;
+    const pairs = same.map((t) => `${screenName(t.sourceScreenId)} → ${screenName(t.targetScreenId)}`).join("、");
+    out.push({ severity: "warning", section: "画面フロー", message: `画面の遷移の ID「${id}」が ${same.length} 本にあります (${pairs})。git の取り込みで同じ遷移が 2 本になったときに起きます。同じ遷移なら 1 本を消し、別の遷移なら片方を消して足し直してください (足し直すと別の ID になります)`, ref: { kind: "screen", id: same[0].sourceScreenId } });
+  }
+
   // ── 仮の ID (作成の窓が入れたもの) が残っている (info)。ファイル名・URL・参照に使われるので、意味のある ID へ変えるよう案内する (#1763) ──
   for (const s of input.screens) if (isTemporaryId(s.id)) out.push({ severity: "info", section: `画面 ${s.name ?? s.id}`, message: temporaryIdMessage(s.id), ref: { kind: "screen", id: s.id } });
   for (const t of input.tables) {

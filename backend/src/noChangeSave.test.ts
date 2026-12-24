@@ -26,6 +26,7 @@ import { projectHandlers } from "./wsHandlers/project.js";
 import { processFlowHandlers } from "./wsHandlers/processFlow.js";
 import { tableHandlers } from "./wsHandlers/table.js";
 import { miscHandlers } from "./wsHandlers/misc.js";
+import { analysisHandlers } from "./wsHandlers/analysis.js";
 import type { RpcContext, RpcHandlerMap } from "./wsHandlers/types.js";
 import { formatDesignJson, schemaFileFor } from "./designFileFormat.js";
 import { writeTable } from "./projectStorage.js";
@@ -150,6 +151,8 @@ interface Kind {
   change: { ui: (tag: string) => Promise<void>; mcp?: (tag: string) => Promise<void> };
   /** 開くだけ (画面の読み込みと MCP の読み取り) */
   open: () => Promise<void>;
+  /** 中身を変えても更新日時を進めないファイル (画面フローの配置: 作った時刻のまま。#1827) */
+  keepsUpdatedAt?: true;
 }
 
 /** 1 件のファイルの種類 (編集セッション + WebSocket の読み込み + MCP の get / 置き換え) */
@@ -304,7 +307,7 @@ const KINDS: Kind[] = [
     // 画面フロー: 画面の位置 (screen-flow-positions.json) と、遷移 (harmony.json)。MCP の遷移の道具は足す・消すだけ
     const load = async () => (await ui(tableHandlers, "loadScreenFlowPositions")) as Obj;
     return {
-      label: "画面フロー", file: "harmony/screen-flow-positions.json", drafts: ["flow"], replaceTools: [],
+      label: "画面フロー", file: "harmony/screen-flow-positions.json", drafts: ["flow"], replaceTools: [], keepsUpdatedAt: true,
       uiSave: [
         async () => { await ui(tableHandlers, "saveScreenFlowPositions", { data: touched(await load()) }); },
         async () => { await ui(projectHandlers, "saveProject", { project: touched(await ui(projectHandlers, "loadProject")) }); },
@@ -427,7 +430,7 @@ describe.each(KINDS.map((k) => [k.label, k] as const))("%s", (_label, k) => {
     }
   });
 
-  it("中身を変えたときは、そのファイルだけが変わり (harmony.json は一覧の要約だけ)、書き方と欄の並びがそろい、更新日時が進む", async () => {
+  it(k.keepsUpdatedAt ? "中身を変えたときは、そのファイルだけが変わり (harmony.json は一覧の要約だけ)、書き方と欄の並びがそろい、更新日時は作った時刻のまま" : "中身を変えたときは、そのファイルだけが変わり (harmony.json は一覧の要約だけ)、書き方と欄の並びがそろい、更新日時が進む", async () => {
     const before = await snapshot();
     const prev = await readJson(k.file);
     const prevHarmony = await readJson("harmony.json");
@@ -446,7 +449,8 @@ describe.each(KINDS.map((k) => [k.label, k] as const))("%s", (_label, k) => {
     expect(text, "書き方と欄の並びが、書き込みの共通の形").toBe(formatDesignJson(path.join(WS, k.file), JSON.parse(text)));
     const next = JSON.parse(text) as Obj;
     const at = (o: Obj) => (typeof o.updatedAt === "string" ? o.updatedAt : (o.meta as Obj | undefined)?.updatedAt);
-    if (typeof at(prev) === "string") expect(String(at(next)) > String(at(prev)), "更新日時が進む").toBe(true);
+    if (typeof at(prev) === "string" && k.keepsUpdatedAt) expect(at(next), "更新日時は作った時刻のまま (箱を動かした 2 つの枝が、この 1 行でぶつからない)").toBe(at(prev));
+    else if (typeof at(prev) === "string") expect(String(at(next)) > String(at(prev)), "更新日時が進む").toBe(true);
   });
 
   it.runIf(k.change.mcp !== undefined)("同じ変更を画面と MCP で書くと、ファイルは同じ文字列になる (時刻のほか)", async () => {
@@ -908,3 +912,141 @@ describe("独自部品 (1 件 1 ファイルの形。#1801)", () => {
   });
 });
 
+
+// ── 時刻だけの差分を出さない・並行の作業でぶつかる 1 行を作らない (#1827) ──────────────────────
+// 画面の保存の道 (frontend/src/store/flowStore.ts の saveProject → persistFlowProject) を、そのままの関数で通す。
+// backend の型検査の範囲に frontend を入れないように、道を文字列で渡して読み込む
+const FLOW_STORE = path.join(REPO, "frontend/src/store/flowStore.ts");
+type FlowStoreMod = { composeFlowProject: (raw: unknown, pos: unknown) => Obj; decomposeFlowProject: (fp: unknown, pos: unknown, raw: unknown) => { project: unknown; layout: unknown } };
+
+describe("時刻だけの差分を出さない・並行の作業でぶつかる 1 行を作らない (#1827)", () => {
+  const harmonyAt = async () => ((await readJson("harmony.json")).meta as Obj).updatedAt;
+  /** 画面フローを画面から保存する (読む → 組み立て直す → 一覧と配置を書く)。mutate で画面の上の変更をまねる */
+  const flowUiSave = async (mutate?: (fp: Obj) => void) => {
+    const { composeFlowProject, decomposeFlowProject } = await import(/* @vite-ignore */ FLOW_STORE) as FlowStoreMod;
+    const raw = await ui(projectHandlers, "loadProject");
+    const pos = await ui(tableHandlers, "loadScreenFlowPositions");
+    const fp = composeFlowProject(raw, pos);
+    mutate?.(fp);
+    fp.updatedAt = NOW(); // saveProject が保存の前に今にする
+    const { project, layout } = decomposeFlowProject(fp, pos, raw);
+    await ui(projectHandlers, "saveProject", { project });
+    await ui(tableHandlers, "saveScreenFlowPositions", { data: layout });
+  };
+
+  it("設計を直しても (画面・テーブル・遷移を足す・直す)、ワークスペースの更新日時 (harmony.json の meta.updatedAt) は進まない", async () => {
+    await listInSync();
+    const before = await harmonyAt();
+    const prevText = await read("harmony.json");
+    await mcp("designer__update_screen", { screenId: "cart", description: `直した ${Date.now()}` });
+    await mcp("designer__add_table", { physicalName: "hm_members", name: "会員 (時刻の試し)" });
+    await mcp("designer__add_edge", { source: "dashboard", target: "cart", label: "時刻の試し" });
+    const after = await read("harmony.json");
+    expect(after, "一覧は変わる").not.toBe(prevText);
+    expect(await harmonyAt(), "ワークスペースの更新日時は進まない").toBe(before);
+  });
+
+  it("ワークスペースそのもの (名前・技術スタック) を直したときは、ワークスペースの更新日時が進む", async () => {
+    const before = String(await harmonyAt());
+    const p = await ui(projectHandlers, "loadProject") as Obj;
+    await ui(projectHandlers, "saveProject", { project: { ...p, techStack: { ...(p.techStack as Obj), notes: `試し ${Date.now()}` }, meta: { ...(p.meta as Obj), updatedAt: NOW() } } });
+    const mid = String(await harmonyAt());
+    expect(mid > before, "技術スタック").toBe(true);
+    const q = await ui(projectHandlers, "loadProject") as Obj;
+    await ui(projectHandlers, "saveProject", { project: { ...q, meta: { ...(q.meta as Obj), name: `${(q.meta as Obj).name} (名前の試し)`, updatedAt: new Date(Date.now() + 120_000).toISOString() } } });
+    expect(String(await harmonyAt()) > mid, "名前").toBe(true);
+  });
+
+  it("画面フローを画面から保存する: 同じ中身なら 2 回目は 1 文字も変わらない。箱を動かしても、配置の座標のほかは変わらない (2 つの更新日時は進まない)", async () => {
+    await listInSync();
+    await flowUiSave(); // 1 回目は、組み立て直しで足りない座標などが足されることがある (同梱のサンプルのガジェットの画面)
+    let before = await snapshot();
+    await flowUiSave();
+    expect(changed(before, await snapshot()), "同じ中身でもう一度").toEqual([]);
+
+    const pos0 = await readJson("harmony/screen-flow-positions.json");
+    const harmony0 = await read("harmony.json");
+    before = await snapshot();
+    await flowUiSave((fp) => { const n = (fp.screens as Array<{ id: string; position: { x: number } }>).find((x) => x.id === "cart")!; n.position.x += 40; });
+    expect(changed(before, await snapshot()), "配置のファイルだけ").toEqual(["harmony/screen-flow-positions.json"]);
+    expect(await read("harmony.json")).toBe(harmony0);
+    const pos1 = await readJson("harmony/screen-flow-positions.json");
+    expect(pos1.updatedAt, "配置の更新日時は進まない").toBe(pos0.updatedAt);
+    const { positions: p0, ...rest0 } = pos0; const { positions: p1, ...rest1 } = pos1;
+    expect(rest1).toEqual(rest0);
+    const moved = Object.keys(p1 as Obj).filter((id) => JSON.stringify((p1 as Obj)[id]) !== JSON.stringify((p0 as Obj)[id]));
+    expect(moved).toEqual(["cart"]);
+  });
+
+  it("画面フローを画面から遷移を足して保存しても、ワークスペースの更新日時は進まない (遷移の id は遷移元と遷移先から)", async () => {
+    const before = await harmonyAt();
+    await flowUiSave((fp) => { (fp.edges as Obj[]).push({ id: "inventory-list--dashboard", source: "inventory-list", target: "dashboard", label: "画面で足した", trigger: "click" }); });
+    expect(await harmonyAt()).toBe(before);
+    const ids = (((await readJson("harmony.json")).entities as Obj).screenTransitions as Obj[]).map((t) => t.id);
+    expect(ids).toContain("inventory-list--dashboard");
+    expect(ids).toContain("dashboard--cart"); // 上の試しで MCP の add_edge が足したもの
+  });
+
+  it("生成の記録: 同じ中身で残し直しても 1 文字も変わらない。中身が変わった行は、その場で置き換える (末尾へ動かさない)", async () => {
+    await fs.mkdir(path.join(WS, "generated"), { recursive: true });
+    await fs.writeFile(path.join(WS, "generated", "CartAdd.java"), "// 1\n");
+    await fs.writeFile(path.join(WS, "generated", "OrderConfirm.java"), "// 1\n");
+    const rec = (file: string, flow: string, note?: string) => mcp("designer__record_generation", { outputs: [{ path: `generated/${file}`, sources: [{ kind: "processFlow", id: flow }], generator: "試し", ...(note ? { note } : {}) }] });
+    await rec("CartAdd.java", "cart-add");
+    await rec("OrderConfirm.java", "order-confirm");
+    const gen = "harmony/generation.json";
+    const first = await read(gen);
+    await new Promise((r) => setTimeout(r, 5));
+    await rec("CartAdd.java", "cart-add");
+    expect(await read(gen), "同じ中身でもう一度").toBe(first);
+    await rec("CartAdd.java", "cart-add", "注記を足した");
+    const outs = (await readJson(gen)).outputs as Obj[];
+    expect(outs.map((o) => o.path)).toEqual(["generated/CartAdd.java", "generated/OrderConfirm.java"]);
+    expect(outs[0].note).toBe("注記を足した");
+    expect(outs[1]).toEqual((JSON.parse(first).outputs as Obj[])[1]);
+  });
+
+  it("点検の抑制: 同じ印・同じ理由・同じ期限で抑制し直しても 1 文字も変わらない。理由を変えた行は、その場で置き換える", async () => {
+    const { issueKey } = await import("@harmony/shared");
+    const sup = async (message: string, reason: string) => {
+      const input = { severity: "warning" as const, section: "試し", message };
+      await ui(analysisHandlers, "designCheck.suppress", { ...input, key: issueKey(input), reason, expiresOn: "2027-12-31" });
+    };
+    await sup("時刻の試し 1", "理由 1");
+    await sup("時刻の試し 2", "理由 2");
+    const file = "harmony/design-check.json";
+    const first = await read(file);
+    await new Promise((r) => setTimeout(r, 5));
+    await sup("時刻の試し 1", "理由 1");
+    expect(await read(file), "同じ中身でもう一度").toBe(first);
+    await sup("時刻の試し 1", "理由を直した");
+    const rows = (await readJson(file)).suppressions as Obj[];
+    const names = rows.map((r) => r.message).filter((m) => String(m).startsWith("時刻の試し"));
+    expect(names).toEqual(["時刻の試し 1", "時刻の試し 2"]);
+    expect(rows.find((r) => r.message === "時刻の試し 1")!.reason).toBe("理由を直した");
+  });
+
+  it("画面の遷移: 2 つの枝で別々の組を足すと、別の id になる。同じ組を足して取り込み、同じ id が 2 本になったときは、点検が知らせる", async () => {
+    const transitions = async () => (((await readJson("harmony.json")).entities as Obj).screenTransitions as Obj[]);
+    const addEdge = async (source: string, target: string, label: string) => {
+      const before = new Set((await transitions()).map((t) => String(t.id)));
+      await mcp("designer__add_edge", { source, target, label });
+      const added = (await transitions()).filter((t) => !before.has(String(t.id)));
+      expect(added.length).toBe(1);
+      return String(added[0].id);
+    };
+    expect(await addEdge("cart", "dashboard", "枝 1"), "遷移元と遷移先から").toBe("cart--dashboard");
+    expect(await addEdge("cart", "inventory-list", "別の組"), "別の組は別の id").toBe("cart--inventory-list");
+    // 取り込みで、同じ id の遷移が 2 本になった形 (2 つの枝が同じ組を足して、git で取り込んだあと)
+    const h = await readJson("harmony.json");
+    const ts = (h.entities as Obj).screenTransitions as Obj[];
+    ts.push({ ...ts.find((t) => t.id === "cart--dashboard")!, label: "枝 2" });
+    await fs.writeFile(path.join(WS, "harmony.json"), JSON.stringify(h, null, 2));
+    const r = await client.callTool({ name: "designer__check_design", arguments: {} }) as R;
+    expect(r.content.map((c) => c.text).join("\n")).toContain("画面の遷移の ID「cart--dashboard」が 2 本にあります");
+    // 片方を消して足し直すと、別の id になる
+    ts.pop();
+    await fs.writeFile(path.join(WS, "harmony.json"), JSON.stringify(h, null, 2));
+    expect(await addEdge("cart", "dashboard", "枝 2"), "同じ組の 2 つ目").toBe("cart--dashboard--2");
+  });
+});

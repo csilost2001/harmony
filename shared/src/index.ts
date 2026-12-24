@@ -52,6 +52,7 @@ export * from "./screenNav.js";
 export * from "./screenEditorTerms.js";
 export * from "./uiTerms.js";
 export * from "./screenEditorDocument.js";
+export * from "./screenTransitionId.js";
 export * from "./responseRedaction.js";
 export * from "./layoutAutoPlace.js";
 export * from "./accessMatrix.js";

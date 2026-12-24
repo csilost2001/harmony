@@ -6,7 +6,7 @@
 import { backupBeforeOverwrite } from "./fileBackup.js";
 import { explainWriteError } from "./writeErrors.js";
 import { guardedFileWriteWith, omitReadMeta } from "./writeExpectations.js";
-import { adoptTimestamps, formatDesignJson, keepSchemaRef, sameIgnoringTimestamps } from "./designFileFormat.js";
+import { adoptTimestamps, formatDesignJson, keepFileCreatedUpdatedAt, keepSchemaRef, keepWorkspaceUpdatedAt, sameIgnoringTimestamps } from "./designFileFormat.js";
 import { applyFileSummaries, fileSummaries, noteOwnWrite } from "./registrySummaries.js";
 import fs from "fs/promises";
 import path from "path";
@@ -175,6 +175,7 @@ export function addPreWriteGuard(g: PreWriteGuard): void { preWriteGuards.push(g
 /**
  * JSON のファイルを書く。書き方と欄の並びは designFileFormat.ts でそろえる (#1803)。
  * 前の中身と、設計の更新日時 (いちばん外と meta の updatedAt) のほかが同じなら、書かない (ファイルを 1 バイトも変えない)。
+ * harmony.json の meta.updatedAt は、設計の一覧 (entities) だけが変わったときは前の値のまま (keepWorkspaceUpdatedAt。#1827)。
  * そのとき、渡された data の更新日時を、ファイルの値に合わせる (呼び出し側が返す・覚える値を、ファイルと食い違わせない)。
  * 書いたら true、変わらず書かなかったら false
  */
@@ -192,7 +193,21 @@ export async function writeJSON(filePath: string, data: unknown): Promise<boolea
     let prev: unknown = undefined;
     if (prevText !== null) { try { prev = JSON.parse(prevText); } catch { prev = undefined; } }
     let next = prev !== undefined ? keepSchemaRef(data, prev) : data;
-    if (path.basename(filePath) === "harmony.json") next = await withFileSummaries(filePath, next);
+    if (path.basename(filePath) === "harmony.json") {
+      next = await withFileSummaries(filePath, next);
+      // ワークスペースの更新日時は、一覧の外 (名前・設定・技術スタックなど) を直したときだけ進める (#1827)。呼び出し側の値もファイルに合わせる
+      const kept = keepWorkspaceUpdatedAt(next, prev);
+      if (kept.kept) {
+        next = kept.value;
+        const at = (next as { meta: { updatedAt: string } }).meta.updatedAt;
+        for (const o of [original, data]) if (isObj(o) && isObj(o.meta)) o.meta.updatedAt = at;
+      }
+    }
+    if (path.basename(filePath) === "screen-flow-positions.json" && prev !== undefined) {
+      next = keepFileCreatedUpdatedAt(next, prev);
+      const at = isObj(next) ? next.updatedAt : undefined;
+      if (typeof at === "string") for (const o of [original, data]) if (isObj(o)) o.updatedAt = at;
+    }
     if (prev !== undefined && prevText !== null && sameIgnoringTimestamps(next, prev)) {
       adoptTimestamps(original, prev);
       if (data !== original) adoptTimestamps(data, prev);

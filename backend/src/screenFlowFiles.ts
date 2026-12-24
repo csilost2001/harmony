@@ -19,6 +19,7 @@ import {
 } from "./projectStorage.js";
 import { resolveDataRoot, screenFlowPositionsFile, withProjectLock } from "./storageCore.js";
 import { assertHarmonyStillValid } from "./handlers/table.js";
+import { newScreenTransitionId } from "@harmony/shared";
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
@@ -320,7 +321,7 @@ export async function removeScreenFromFiles(root: string, screenId: string): Pro
   });
 }
 
-/** ブラウザ無しで画面の遷移を足す。id は `tr-NN` の連番 (ブラウザと同じ) */
+/** ブラウザ無しで画面の遷移を足す。id は `<遷移元>--<遷移先>` (同じ組の 2 つ目から `--2` …。ブラウザと同じ) */
 export async function addEdgeToFiles(root: string, input: { source: string; target: string; label: string; trigger?: string }): Promise<{ edgeId: string }> {
   return locked(root, async () => {
     const project = await readProjectForWrite(root);
@@ -331,10 +332,8 @@ export async function addEdgeToFiles(root: string, input: { source: string; targ
       if (!screenIds.has(id)) throw new McpError(ErrorCode.InvalidParams, `${label} の画面が見つかりません: ${id} (designer__list_screens で確かめてください)`);
     }
     const transitions = arrayOf(entities, "screenTransitions");
-    const used = new Set(transitions.map((e) => String(e.id)));
-    let n = 1;
-    while (used.has(`tr-${String(n).padStart(2, "0")}`)) n++;
-    const edgeId = `tr-${String(n).padStart(2, "0")}`;
+    // id は遷移元と遷移先から作る (2 つの枝で足しても同じ id にならない。#1827。ブラウザと同じ)
+    const edgeId = newScreenTransitionId(input.source, input.target, transitions.map((e) => String(e.id)));
     transitions.push({
       id: edgeId, sourceScreenId: input.source, targetScreenId: input.target,
       ...(input.label ? { label: input.label } : {}), trigger: input.trigger ?? "click",

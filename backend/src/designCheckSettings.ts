@@ -8,6 +8,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { emptyCheckSettings, isValidDate, issueKey, parseCheckSettings, type CheckSettings, type IssueSeverity, type CustomRule } from "@harmony/shared";
 import { ensureDataDirFromRoot, resolveDataRoot, withFileLock, writeJSON } from "./storageCore.js";
+import { sameJsonValue } from "./designFileFormat.js";
 
 export const designCheckFile = (dataRoot: string): string => path.join(dataRoot, "design-check.json");
 
@@ -79,9 +80,15 @@ export async function suppressIssue(root: string, input: SuppressInput, now = ne
       ...(typeof input.message === "string" && input.message && input.message !== machine ? { text: input.message.slice(0, 2000) } : {}),
       ...(input.expiresOn ? { expiresOn: input.expiresOn } : {}), ...(input.by?.trim() ? { by: input.by.trim() } : {}),
     };
-    return { ...s, suppressions: [...s.suppressions.filter((x) => x.key !== input.key), entry] };
+    // 同じ印の抑制は、その場で置き換える。理由・期限・中身が前と同じなら、前のまま (抑制した時刻を進めない。書かない。#1827)
+    const i = s.suppressions.findIndex((x) => x.key === input.key);
+    if (i < 0) return { ...s, suppressions: [...s.suppressions, entry] };
+    if (sameJsonValue(withoutAt(s.suppressions[i]), withoutAt(entry))) return s;
+    return { ...s, suppressions: s.suppressions.map((x, j) => (j === i ? entry : x)) };
   });
 }
+
+const withoutAt = (x: object): object => { const { at: _at, ...rest } = x as { at?: unknown }; void _at; return rest; };
 
 export async function unsuppressIssue(root: string, key: string): Promise<LoadedCheckSettings> {
   if (typeof key !== "string" || !key) throw new Error("抑制を外す指摘の印を指定してください");
