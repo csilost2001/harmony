@@ -31,10 +31,16 @@ export const handleScreenItemTool: ToolHandler = async (name, args, root, sessio
       if (typeof a.screenId !== "string" || typeof a.oldId !== "string" || typeof a.newId !== "string") {
         throw new McpError(ErrorCode.InvalidParams, "screenId, oldId, newId は必須です");
       }
-      // #1332 Codex 9 巡目 M2: screenId は top-level EntityId。
-      // oldId / newId は intra-entity (画面項目 LocalId) なので EntityId 検証対象外。
+      // screenId は設計の ID。oldId / newId は画面の中の項目の ID なので、設計の ID の形の検査はしない
       assertEntityIdMcp(a.screenId, "screenId");
-      const renameRes = await renameScreenItemId(a.screenId, a.oldId, a.newId, root);
+      // 利用者の誤り (ID の重なり・形・見つからない) は INVALID_ARGS / NOT_FOUND で返す (INTERNAL にしない。#1805)
+      let renameRes: Awaited<ReturnType<typeof renameScreenItemId>>;
+      try { renameRes = await renameScreenItemId(a.screenId, a.oldId, a.newId, root); } catch (e) {
+        const m = (e as Error).message;
+        if (/見つかりません/.test(m)) throw new McpError(ErrorCode.InvalidParams, `${m}。画面項目の ID は designer__get_design_part { kind: "screen", id: "${a.screenId}", path: "/items" } で確かめてください`);
+        if (/既に|必須です|形|使えません/.test(m)) throw new McpError(ErrorCode.InvalidParams, m);
+        throw e;
+      }
       wsBridge.broadcast({ wsId: workspaceContextManager.getActivePath(sessionId), event: "screenItemsChanged", data: { screenId: a.screenId } });
       for (const agId of renameRes.processFlowsUpdated) {
         wsBridge.broadcast({ wsId: workspaceContextManager.getActivePath(sessionId), event: "processFlowChanged", data: { processFlowId: agId } });
@@ -44,9 +50,8 @@ export const handleScreenItemTool: ToolHandler = async (name, args, root, sessio
       }
       const lines = [
         `"${a.oldId}" → "${a.newId}" のリネームが完了しました。`,
-        `  - screen-items: 更新済み`,
-        `  - 画面 HTML: ${renameRes.screenHtmlUpdated ? "更新済み" : "変更なし"}`,
-        `  - 業務部品の木 (layout): ${renameRes.layoutUpdated ? "更新済み" : "変更なし"}`,
+        `  - 画面項目: 更新済み`,
+        `  - 部品の木 (layout) とイベントの参照: ${renameRes.layoutUpdated || renameRes.screenHtmlUpdated ? "更新済み" : "変更なし"}`,
         `  - 処理フロー: ${renameRes.processFlowsUpdated.length} 件更新 (参照 ${renameRes.refsRenamed} 箇所)`,
       ];
       if (renameRes.warnings.length > 0) {

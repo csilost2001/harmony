@@ -586,8 +586,22 @@
   "designer__check_design": {
     "required": [],
     "properties": {
+      "all": {
+        "type": "boolean"
+      },
+      "designId": {
+        "type": "array|string",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
       "includeInfo": {
         "type": "boolean"
+      },
+      "kind": {
+        "type": "array|string",
+        "nested": "{\"items\":{\"type\":\"string\"}}"
+      },
+      "since": {
+        "type": "string"
       }
     }
   },

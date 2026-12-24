@@ -14,6 +14,7 @@ import { showToast } from "../../../utils/toast";
 import { getUserName } from "../../../utils/userIdentity";
 import { AnTable, EntityLink, Section, SeverityBadge } from "../ui";
 import { HelpHint } from "../../help/HelpHint";
+import { IssueKindsSection } from "./IssueKindsSection";
 
 /** この環境の今日 (YYYY-MM-DD)。期限は、利用者の日付で決める */
 const today = () => localDate();
@@ -57,11 +58,14 @@ export function IssuesTab({ input, skipped, reload, initialSeverity }: { input: 
   const [reason, setReason] = useState("");
   const [expiresOn, setExpiresOn] = useState("");
   const [busy, setBusy] = useState(false);
+  // 種類ごとのまとめで選んだ種類 (#1805)。1 件ずつの一覧を、その種類に絞る
+  const [kind, setKind] = useState<string | null>(null);
   const status = doc.suppression;
   // 「直す」の飛び先を決めるときに見る設計 (画面項目の入出力)
   const jumpCtx = useMemo<IssueJumpContext>(() => ({ screens: input.screens }), [input.screens]);
 
-  const shown = useMemo(() => all.filter((i) => matchesSeverityFilter(i, sev) && (!q || `${i.section} ${i.message}`.includes(q))), [all, sev, q]);
+  const bySeverity = useMemo(() => all.filter((i) => matchesSeverityFilter(i, sev)), [all, sev]);
+  const shown = useMemo(() => bySeverity.filter((i) => (!kind || i.kind === kind) && (!q || `${i.section} ${i.message}`.includes(q))), [bySeverity, kind, q]);
   const counts = issueCounts(all);
 
   const run = async (what: string, fn: () => Promise<unknown>, done: string) => {
@@ -75,13 +79,20 @@ export function IssuesTab({ input, skipped, reload, initialSeverity }: { input: 
     setEditing(null); setReason(""); setExpiresOn("");
   }, "抑制しました");
 
+  // 同じ種類を、同じ理由でまとめて抑制する (design-check.json には 1 件ずつ残る。#1805)
+  const suppressMany = (items: DocIssue[], why: string, until: string) => run("要確認のまとめての抑制", () => mcpBridge.request("designCheck.suppress", {
+    items: items.filter((i) => i.key).map((i) => ({ key: i.key!, reason: why, ...(until ? { expiresOn: until } : {}), by: getUserName() || undefined, severity: i.severity, section: i.section, message: i.message, detail: i.detail ?? i.message })),
+  }), `${items.length} 件を抑制しました`);
+
   const unsuppress = (s: IssueSuppression) => run("抑制を外す", () => mcpBridge.request("designCheck.unsuppress", { key: s.key }), "抑制を外しました");
   const cleanup = () => run("抑制の整理", () => mcpBridge.request("designCheck.unsuppress", { keys: (status?.orphaned ?? []).map((s) => s.key) }), "整理しました");
 
   return (
     <div className="an-pane" data-testid="an-issues">
       {skipped.length > 0 && <p className="an-alert" role="alert"><i className="bi bi-exclamation-triangle" /> 読めないものがあるため、点検に含まれていません: {skipped.map((f) => <code key={f}>{f}</code>)}</p>}
-      <Section title="要確認事項" hint={<>設計の抜け・矛盾の自動検査です。意図どおりのものは、理由を残して抑制できます。<HelpHint topic="analysis.suppress" /></>} testId="an-issues-list"
+      <IssueKindsSection issues={bySeverity} selected={kind} onSelect={setKind} onBulkSuppress={suppressMany} busy={busy} />
+
+      <Section title={kind ? `要確認事項 (種類で絞り込み中)` : "要確認事項"} hint={<>設計の抜け・矛盾の自動検査です。意図どおりのものは、理由を残して抑制できます。<HelpHint topic="analysis.suppress" /></>} testId="an-issues-list"
         actions={<>
           <select value={sev} onChange={(e) => setSev(e.target.value as typeof sev)} aria-label="重大度で絞る" className="an-input" data-testid="an-issues-severity">
             <option value="all">すべて ({all.length})</option>
@@ -91,6 +102,7 @@ export function IssuesTab({ input, skipped, reload, initialSeverity }: { input: 
             <option value="info">情報 ({counts.info})</option>
           </select>
           <input type="search" className="an-input" placeholder="例: 顧客" aria-label="絞り込み" value={q} onChange={(e) => setQ(e.target.value)} />
+          {kind && <button type="button" className="an-btn" onClick={() => setKind(null)} data-testid="an-issues-kind-clear">種類の絞りを外す</button>}
         </>}>
         <AnTable testId="an-issues-table" headers={["重大度", "対象", "内容", ""]} empty="要確認事項はありません。" rows={shown.map((i) => {
           const key = i.key ?? issueKey(i);
@@ -98,7 +110,7 @@ export function IssuesTab({ input, skipped, reload, initialSeverity }: { input: 
             <SeverityBadge key="s" severity={i.severity} />,
             <IssueCell key="t" issue={i} />,
             <div key="m">
-              {i.message}
+              {i.message}{i.repeat ? <span className="an-hint"> (同じ指摘 {i.repeat} 件)</span> : null}
               {editing === key && (
                 <form className="an-suppress-form" onSubmit={(e) => { e.preventDefault(); void suppress(i); }}>
                   <label>抑制する理由 (必須)

@@ -5,7 +5,7 @@ export const tableTools = [
   {
     name: "designer__list_tables",
     description:
-      "プロジェクトに定義されたテーブル設計書の一覧を取得します。各テーブルのID・物理名・表示名 (論理名)・カテゴリ・カラム数を返します。",
+      "ワークスペースのテーブルの一覧を取得します。各テーブルのID・物理名・表示名 (論理名)・カテゴリ・カラム数を返します。",
     inputSchema: {
       type: "object" as const,
       properties: {},
@@ -30,7 +30,7 @@ export const tableTools = [
   {
     name: "designer__add_table",
     description:
-      "新しいテーブル定義を追加します (カラムは空。あとから designer__update_table で足す)。physicalName (物理名) と name (表示名。論理名はここに書く) が必須です。id を渡すと、その ID で作ります。返りの 2 つ目の欄の version は、続けて designer__patch_design で列を足すときの baseVersion に使えます。",
+      "新しいテーブル定義を追加します (カラムは空。あとから designer__update_table で足す)。physicalName (物理名) と name (表示名。論理名はここに書く) が必須です。id を渡すと、その ID で作ります (省くと仮の ID table-<16 進 8 桁>)。返りの 2 つ目の欄の version は、続けて designer__patch_design で列を足すときの baseVersion に使えます。",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -68,7 +68,7 @@ export const tableTools = [
         },
         definition: {
           type: "object",
-          description: "テーブル定義の完全なJSON（TableDefinition型）",
+          description: "テーブル定義の完全なJSON (形は harmony://schema/table)",
         },
       },
       required: ["tableId", "definition"],
@@ -91,7 +91,7 @@ export const tableTools = [
   },
   {
     name: "designer__list_page_layouts",
-    description: "プロジェクトに定義された PageLayout の一覧を取得します。",
+    description: "ワークスペースのページレイアウトの一覧を取得します。",
     inputSchema: {
       type: "object" as const,
       properties: {},
@@ -100,14 +100,14 @@ export const tableTools = [
   },
   {
     name: "designer__add_page_layout",
-    description: "新しい PageLayout を追加します。id を渡すと、その ID で作ります (返りの 2 つ目の欄に id・version)。",
+    description: "新しいページレイアウトを追加します。id を渡すと、その ID で作ります (返りの 2 つ目の欄に id・version)。",
     inputSchema: {
       type: "object" as const,
       properties: {
         id: { type: "string", description: "設計の ID (kebab-case の英小文字・数字・-。例: main-layout)。ファイル名・URL・参照に使われる。省略すると仮の ID で作り、返りに仮の ID であることと、変える道具 (designer__rename_entity) を出す。同じ ID がすでにある・形が違うときは、何も作らずに断る" },
         name: {
           type: "string",
-          description: "PageLayout の表示名（例: Main Layout）",
+          description: "ページレイアウトの表示名（例: 標準のレイアウト）",
         },
         description: {
           type: "string",
@@ -119,17 +119,17 @@ export const tableTools = [
   },
   {
     name: "designer__update_page_layout",
-    description: "PageLayout を更新します。",
+    description: "ページレイアウトを更新します。",
     inputSchema: {
       type: "object" as const,
       properties: {
         pageLayoutId: {
           type: "string",
-          description: "更新対象の PageLayout ID",
+          description: "更新するページレイアウトの ID",
         },
         definition: {
           type: "object",
-          description: "PageLayout の完全な定義",
+          description: "ページレイアウトの完全な定義",
         },
       },
       required: ["pageLayoutId", "definition"],
@@ -143,7 +143,7 @@ export const tableTools = [
       properties: {
         pageLayoutId: {
           type: "string",
-          description: "削除する PageLayout ID",
+          description: "削除するページレイアウトの ID",
         },
       },
       required: ["pageLayoutId"],
@@ -152,23 +152,23 @@ export const tableTools = [
   {
     // RFC #1021 pl-6 (Codex D-2): get / save MCP tools 追加 (ISSUE #1023 受け入れ基準 6 種完備)
     name: "designer__get_page_layout",
-    description: "PageLayout の完全な定義を ID で取得します。",
+    description: "ページレイアウトの完全な定義を ID で取得します。",
     inputSchema: {
       type: "object" as const,
       properties: {
-        pageLayoutId: { type: "string", description: "取得対象の PageLayout ID" },
+        pageLayoutId: { type: "string", description: "取得するページレイアウトの ID" },
       },
       required: ["pageLayoutId"],
     },
   },
   {
     name: "designer__save_page_layout",
-    description: "PageLayout の完全な定義を保存します (update_page_layout より柔軟、AI 連携用)。",
+    description: "ページレイアウトの完全な定義を保存します (update_page_layout より柔軟、AI 連携用)。",
     inputSchema: {
       type: "object" as const,
       properties: {
-        pageLayoutId: { type: "string", description: "保存対象の PageLayout ID" },
-        data: { type: "object", description: "PageLayout の完全な JSON 定義" },
+        pageLayoutId: { type: "string", description: "保存するページレイアウトの ID" },
+        data: { type: "object", description: "ページレイアウトの完全な JSON 定義" },
       },
       required: ["pageLayoutId", "data"],
     },

@@ -20,6 +20,7 @@
  *
  * 純粋関数で、書き込まない。仕様: docs/spec/design-check.md
  */
+import { attachIssueKind } from "./issueKinds.js";
 import { normalizeSignature } from "../fnSignature.js";
 import { MULTILINE_TEXT_KEYS, textOf } from "../multilineText.js";
 import { analyzeGuardExpression } from "../stateMachineGen.js";
@@ -308,7 +309,7 @@ function validationIssues(x: Record<string, unknown>): Array<{ severity: DocIssu
   return out;
 }
 
-export function checkDesignLint(input: DesignDocInput): DocIssue[] {
+function checkDesignLintRaw(input: DesignDocInput): DocIssue[] {
   const out: DocIssue[] = [];
   const tableById = new Map(input.tables.map((t) => [t.id, t] as const));
 
@@ -503,4 +504,9 @@ function functionCatalogIssues(input: DesignDocInput, out: DocIssue[]): void {
       }
     }
   }
+}
+
+/** 指摘に検査の種類を付けて返す (#1805。種類の決まらない指摘は、試験の中で止まる) */
+export function checkDesignLint(input: DesignDocInput): DocIssue[] {
+  return checkDesignLintRaw(input).map((x) => attachIssueKind(x));
 }

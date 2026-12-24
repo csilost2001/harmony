@@ -227,7 +227,8 @@ describe("壊れた JSON", () => {
     }
     expect(crashed).toEqual([]);
 
-    const check = JSON.parse((await callText("designer__check_design")).text) as { ok: boolean; summary: { error: number }; issues: Array<{ message: string }> };
+    // 1 件ずつの一覧は、絞らずに呼ぶと 20 件を超えると省かれる (#1805)。崩れの全部を見るので all: true
+    const check = JSON.parse((await callText("designer__check_design", { all: true })).text) as { ok: boolean; summary: { error: number }; issues: Array<{ message: string }> };
     expect(check.ok).toBe(false);
     expect(check.summary.error).toBeGreaterThan(0);
     // 全体の要約も返る (1 件が壊れていても、ほかの設計は読める)
@@ -284,7 +285,8 @@ describe("形の違う JSON (JSON としては正しいが、中身の型が違�
     expect(crashed).toEqual([]);
 
     // 落ちないだけで、崩れは隠さない: 点検は、崩した種類ごとに知らせる。1 件を読む tool は原本のまま返す (AI が、崩れた所を見て直せる)
-    const check = JSON.parse((await callText("designer__check_design")).text) as { ok: boolean; summary: { error: number; warning: number }; issues: Array<{ section: string; message: string; ref?: { kind: string } }> };
+    // 1 件ずつの一覧は、絞らずに呼ぶと 20 件を超えると省かれる (#1805)。崩れの全部を見るので all: true
+    const check = JSON.parse((await callText("designer__check_design", { all: true })).text) as { ok: boolean; summary: { error: number; warning: number }; issues: Array<{ section: string; message: string; ref?: { kind: string } }> };
     expect(check.ok).toBe(false);
     const kindsTold = new Set(check.issues.map((i) => i.ref?.kind ?? (/^(テーブル|処理フロー|画面|帳票|業務フロー)/.exec(i.section)?.[1] ?? "")));
     for (const k of [["table", "テーブル"], ["processFlow", "処理フロー"], ["screen", "画面"], ["report", "帳票"], ["businessFlow", "業務フロー"]]) {

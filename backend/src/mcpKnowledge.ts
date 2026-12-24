@@ -16,14 +16,15 @@ import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { buildProjectContext } from "./projectContext.js";
 import { readDesignDocumentResource } from "./designDocumentResource.js";
 import { findDocsRoot } from "./docsRoot.js";
+import { EXPECT_WORKSPACE_GUIDE } from "./mcpWorkspace.js";
 
 /** 接続したときに、AI へ最初に渡す案内 (initialize の instructions) */
 export const SERVER_INSTRUCTIONS = [
   "Harmony は、日本の Web システム開発の設計書 (画面・処理フロー・テーブル・規約) を扱う設計ツールです。設計の原本は JSON で、JSON Schema (schemas/v3) が正本です。",
   "最初に designer__get_project_context を 1 回呼ぶと、設計の全体 (件数・名前・規約・未解決のマーカー) をつかめます。",
-  "作業先のワークスペースは、接続の URL に ?workspace=<絶対の道> があればその作業先 (ほかの AI・画面の切り替えで動かない)、無ければ最後に開いたワークスペースです (画面や別の AI が別のワークスペースを開くと変わります)。書き込む前に designer__get_project_context か designer__workspace_status で、作業先を確かめてください。書く道具の返りにも、作業先 (名前と道) が出ます (JSON の返りは _workspace、文の返りは最後の行)。取り違えを止めるには、書く道具に expectWorkspace (絶対の道) を付けてください (違えば書かずに断ります。harmony.json の id は受けません)。",
+  "作業先のワークスペースは、接続の URL に ?workspace=<絶対の道> があればその作業先 (ほかの AI・画面の切り替えで動かない)、無ければ最後に開いたワークスペースです (画面や別の AI が別のワークスペースを開くと変わります)。書き込む前に designer__get_project_context か designer__workspace_status で、作業先を確かめてください。書く道具の返りにも、作業先 (名前と道) が出ます (JSON の返りは _workspace、文の返りは最後の行)。取り違えを止めるには、書く道具に expectWorkspace を付けてください。" + EXPECT_WORKSPACE_GUIDE + "。",
   "資料は Resources にあります: harmony://docs/ai-index (やりたいこと → 読む資料・使う tool)、harmony://spec/index (仕様書の索引)、harmony://schema/<種類> (JSON Schema)。",
-  "設計を作る・直したあとは designer__check_design を呼び、error / warning を 0 件にしてから報告してください。schema の変更は設計者の判断です (AI は変えない)。",
+  "設計を作る・直したあとは designer__check_design を呼び、error / warning を 0 件にしてから報告してください。MCP で業務の設計をする AI は、スキーマ (schemas/v3) を変えません。業務は既存の欄か拡張 (extensions/) で表します (スキーマを変えるかは Harmony の開発の側が docs/spec/schema-governance.md の手順で決めます)。",
   "処理フローの作成・レビューなどの手順は Prompts (create-flow / review-flow ほか) にあります。Prompts を使えない・出ない AI クライアントでは、Resource harmony://skill/<名前>/SKILL.md を読めば同じ手順になります。",
   "手順 (Prompts) の本文で参照するそのスキルの付属ファイル (`templates/...` のようなスキルのフォルダからの相対パスや `ai-skills/<名前>/...`) は、Resource harmony://skill/<名前>/<スキルのフォルダからの相対パス> で読めます。一覧は harmony://skill/<名前>/files です。付属ファイルのあるスキルだけに当てはまります。",
 ].join("\n");
@@ -110,6 +111,11 @@ export function schemaDefClosure(schemaDir: string, kind: string, defName: strin
 }
 
 interface SpecEntry { file: string; title: string; description: string; status: string; category: string }
+/** 仕様書の索引の status → 資料の一覧での印。current は印を付けない (名前はそのまま) */
+const SPEC_STATUS_LABEL: Record<string, { prefix: string; tag: string }> = {
+  record: { prefix: "記録: ", tag: "記録。過去の時点の評価・監査・ドッグフード。今の仕様ではない" },
+  deprecated: { prefix: "記録 (廃止): ", tag: "記録 (廃止)。廃止した機能の仕様。今の仕様ではない" },
+};
 function specIndex(rootDir: string): SpecEntry[] {
   const text = read(path.join(rootDir, "docs/spec/index.json"));
   if (!text) return [];
@@ -134,7 +140,9 @@ export function listResources(rootDir: string | null = findDocsRoot()): Resource
     const e = byFile.get(`docs/spec/${n}.md`);
     const big = (() => { try { return fs.statSync(path.join(rootDir, "docs/spec", `${n}.md`)).size; } catch { return 0; } })();
     const sectionNote = big > 20000 ? ` (${Math.round(big / 1000)}KB。harmony://spec/${n}/sections で章の一覧、harmony://spec/${n}/<番号> で章ごとに読める)` : "";
-    out.push({ uri: `harmony://spec/${n}`, name: e?.title || n, ...(e ? { description: `[${e.status}] ${e.description}${sectionNote}` } : {}), mimeType: "text/markdown" });
+    // 記録 (record) と廃止 (deprecated) は、一覧の名前の頭で分かるようにする (今の仕様と同じ並びに出るため。#1805)
+    const label = e ? SPEC_STATUS_LABEL[e.status] : undefined;
+    out.push({ uri: `harmony://spec/${n}`, name: `${label ? `${label.prefix}` : ""}${e?.title || n}`, ...(e ? { description: `[${e.status}] ${label ? `${label.tag}。` : ""}${e.description}${sectionNote}` } : {}), mimeType: "text/markdown" });
   }
   for (const n of names(path.join(rootDir, "schemas/v3"), SCHEMA_SUFFIX)) out.push({ uri: `harmony://schema/${n}`, name: `${n} の JSON Schema`, mimeType: "application/json" });
   for (const n of PROMPT_SKILLS) if (fs.existsSync(path.join(rootDir, "ai-skills", n, "SKILL.md"))) out.push({ uri: `harmony://skill/${n}/files`, name: `スキル ${n} の付属ファイル一覧`, description: `ai-skills/${n}/ の templates・golden-examples など。1 ファイルは harmony://skill/${n}/<path> で読む`, mimeType: "application/json" });
@@ -316,7 +324,7 @@ export const BUILTIN_PROMPTS: Record<string, { description: string; argumentHint
       "## 手順",
       "",
       "1. `designer__get_project_context` で、作業先のワークスペース (workspace) と、点検の件数 (check) を確かめる。作業先が違えば `designer__workspace_open` で開き直す",
-      "2. `designer__check_design` を呼ぶ。`issues[]` の 1 件は `severity` (error / warning)・`section` (どの設計か)・`message` (何が問題か)・`ref` (設計の種類と id)・`hint` (直し方の案内。無いこともある)",
+      "2. `designer__check_design` を呼ぶ。返りの `kinds` は検査の種類ごとのまとめ (件数・深刻さ・入った版・代表の 1 件・直し方 `howTo`・まとめて直す案内 `bulk`)。多い順に並ぶので、上の種類から `kind` で絞って呼び直すと、その種類の指摘が 1 件ずつ `issues` に出る (`howToOpen` の引数をそのまま渡せる。設計ごとなら `designId`。エラーは絞らなくても `errors` に先頭 5 件が出る)。`issues[]` の 1 件は `severity` (error / warning)・`section` (どの設計か)・`message` (人向けの文。表示名で書く)・`detail` (機械向けの文。ID と欄の道を含む)・`location` (`field`: 直す欄の道・`path`: 設計の中の位置・`ids`: 出てくる ID)・`ref` (設計の種類と id)・`hint` (直し方の案内。無いこともある)。直す場所は `detail` と `location` で決める",
       "3. 直す順番を決める。**error を先に、次に warning**。同じ設計 (ref が同じ) の指摘はまとめて直す。参照の切れ (「〜がありません」) は、指している先を直すと、指している側の指摘が一度に消えることがあるので、先に見る",
       "4. 1 件ずつ直す:",
       "   - `hint` があれば、それに従う (読む tool → 直す tool の順に書いてある)",
@@ -330,7 +338,7 @@ export const BUILTIN_PROMPTS: Record<string, { description: string; argumentHint
       "## 直さないもの・してはいけないこと",
       "",
       "- **指摘を黙らせない**: 抑制 (design-check.json・設計の分析の画面) は、人が理由つきで行うもの。AI は、指摘の出ない書き方に逃げたり、検査の対象から外したりしない。正しい設計なのに指摘が出る (誤検出) と考えたら、直さずに、その指摘と理由を利用者に伝える",
-      "- **スキーマ (schemas/v3) は変えない**: スキーマに合わない業務は、拡張 (extensions/) か既存の項目で表す。それでも表せなければ、止めて利用者に相談する",
+      "- **スキーマ (schemas/v3) は変えない**: MCP で業務の設計をする AI は、スキーマを変えない (変えるかは Harmony の開発の側が docs/spec/schema-governance.md の手順で決める)。スキーマに合わない業務は、拡張 (extensions/) か既存の項目で表す。それでも表せなければ、止めて利用者に相談する",
       "- **業務の中身を推測で決めない**: 条件の値・桁数・参照先など、設計の意図が分からないものは、マーカーで質問を残す (`designer__add_marker` の kind: question) か、利用者に聞く",
       "- 情報 (info) は、直さなくてよい (`includeInfo: true` で読める。整理の候補)",
       "- 同じ失敗が続く・tool の使い方が分からないときは `designer__report_confusion` で残す",

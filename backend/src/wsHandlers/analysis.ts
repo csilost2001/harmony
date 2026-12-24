@@ -8,7 +8,7 @@
  */
 import { summarizeProgress } from "@harmony/shared";
 import { loadDesignInputFromRoot } from "../designInput.js";
-import { readCheckSettings, removeSuppressions, saveRules, suppressIssue, unsuppressIssue, type SuppressInput } from "../designCheckSettings.js";
+import { readCheckSettings, removeSuppressions, saveRules, suppressIssue, suppressIssues, unsuppressIssue, type SuppressInput } from "../designCheckSettings.js";
 import { readProgressHistory, recordProgress } from "../progressStore.js";
 import { readLogTail } from "../serverLog.js";
 import type { RpcHandlerMap } from "./types.js";
@@ -28,7 +28,9 @@ export const analysisHandlers: RpcHandlerMap = {
 
   "designCheck.suppress": async ({ params, root, wsId, clientId, respond, respondError, bridge }) => {
     try {
-      const res = await suppressIssue(root(), (params ?? {}) as SuppressInput);
+      // items: 同じ種類をまとめて抑制する (同じ理由。#1805)。無ければ 1 件
+      const p = (params ?? {}) as SuppressInput & { items?: unknown };
+      const res = Array.isArray(p.items) ? await suppressIssues(root(), p.items as SuppressInput[]) : await suppressIssue(root(), p);
       respond(res);
       bridge.broadcast({ wsId: wsId(), event: "designCheckChanged", data: {}, excludeClientId: clientId });
     } catch (e) { respondError(e instanceof Error ? e.message : String(e)); }
