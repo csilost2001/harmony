@@ -1303,16 +1303,26 @@ describe("表で見る (#1768 仕様 2.4: 行を選ぶと右の詳細)", () => {
     await waitFor(() => expect(rowEl(container, 1).getAttribute("aria-selected")).toBe("true"));
   });
 
-  it("選んでいない行の「説明」の欄に入ると、行を選び、右の詳細の「説明 (設計書用)」へ移る。1 文字ずつ打つと、その項目の説明に入る", async () => {
+  /** 文書の中で次 (dir=1) / 前 (dir=-1) の、Tab で移れる要素 (ブラウザの Tab の順と同じく、文書の順。tabindex が負・使えない・隠れたものは飛ばす) */
+  const tabTo = (from: Element, dir: 1 | -1): HTMLElement => {
+    const all = Array.from(document.querySelectorAll<HTMLElement>("input, select, textarea, button, a[href], [tabindex]"))
+      .filter((el) => !(el as HTMLInputElement).disabled && el.tabIndex >= 0 && !el.closest("[hidden], [style*='display: none']"));
+    const at = all.indexOf(from as HTMLElement);
+    return all[at + dir];
+  };
+
+  it("選んでいない行の「説明」の欄に入ると、同じ操作の中で行を選び、右の詳細の「見た目」の「説明 (設計書用)」へ移る。すぐ 1 文字ずつ打っても欠けずに入る", async () => {
     const { container } = await open(true);
     const desc = rowEl(container, 1).querySelector<HTMLInputElement>("input[aria-label='行2の説明 (設計書用)']")!;
-    await act(async () => { desc.focus(); fireEvent.focus(desc); });
-    // 列はたたまれ (欄は消える)、フォーカスは右の詳細の同じ欄へ
-    await waitFor(() => expect((document.activeElement as HTMLElement | null)?.id).toBe("sld-item-desc"));
+    // 入った同じ操作の中で移っている (待たない)
+    act(() => { desc.focus(); });
+    expect((document.activeElement as HTMLElement | null)?.id).toBe("sld-item-desc");
     expect(container.querySelector('[data-testid="detail-head-id"]')?.textContent).toContain("qty");
+    // 列はたたまれ、入った欄は消えている
+    expect(rowEl(container, 1).querySelector("input[aria-label='行2の説明 (設計書用)']")).toBeNull();
     const box = document.activeElement as HTMLTextAreaElement;
     for (const v of ["数", "数量", "数量の入力"]) {
-      await act(async () => { fireEvent.change(box, { target: { value: v } }); });
+      act(() => { fireEvent.change(box, { target: { value: v } }); });
       expect(document.activeElement).toBe(box);
     }
     await act(async () => { fireEvent.blur(box); });
@@ -1320,6 +1330,61 @@ describe("表で見る (#1768 仕様 2.4: 行を選ぶと右の詳細)", () => {
     await act(async () => { fireEvent.keyDown(rowEl(container, 1).querySelector("td.screen-items-no")!, { key: "Escape" }); });
     await waitFor(() => expect(rowEl(container, 1).querySelector<HTMLInputElement>("input[aria-label='行2の説明 (設計書用)']")?.value).toBe("数量の入力"));
     expect(rowEl(container, 0).querySelector<HTMLInputElement>("input[aria-label='行1の説明 (設計書用)']")?.value).toBe("");
+  });
+
+  it("ほかのタブ (データ) を開いていても、説明の欄に入ると「見た目」に切り替えて移る", async () => {
+    const { container } = await open(true);
+    await select(container, 0);
+    await act(async () => { fireEvent.click(container.querySelector('[data-testid="detail-tab-data"]')!); });
+    await act(async () => { fireEvent.keyDown(rowEl(container, 0).querySelector("td.screen-items-no")!, { key: "Escape" }); });
+    await waitFor(() => expect(container.querySelector('[data-testid="layout-inspector"]')).toBeNull());
+    const desc = rowEl(container, 1).querySelector<HTMLInputElement>("input[aria-label='行2の説明 (設計書用)']")!;
+    act(() => { desc.focus(); });
+    expect(container.querySelector('[data-testid="detail-tab-look"]')?.getAttribute("aria-selected")).toBe("true");
+    expect((document.activeElement as HTMLElement | null)?.id).toBe("sld-item-desc");
+  });
+
+  it("Tab・Shift+Tab で説明の欄のあたりを通っても、迷子にならない (body に落ちない)", async () => {
+    const { container } = await open(true);
+    // Tab: 行 2 の入力書式に入るとその行を選び、説明の列はたたまれる。次の Tab は、同じ行の「自動の ID」(欄は飛ばす。消えた欄には行かない)
+    const pattern = rowEl(container, 1).querySelectorAll("td")[9].querySelector("input")!;
+    act(() => { pattern.focus(); });
+    expect(rowEl(container, 1).querySelector("input[aria-label='行2の説明 (設計書用)']")).toBeNull();
+    const next = tabTo(pattern, 1);
+    expect(next.getAttribute("data-testid")).toBe("item-row-reset-id");
+    act(() => { next.focus(); });
+    expect(document.activeElement).toBe(next);
+    // Esc で閉じ (選びを外し)、行 3 の「自動の ID」から Shift+Tab で説明へ (右の詳細の説明へ移る)
+    await act(async () => { fireEvent.keyDown(next, { key: "Escape" }); });
+    await waitFor(() => expect(container.querySelector('[data-testid="layout-inspector"]')).toBeNull());
+    const reset = rowEl(container, 2).querySelector<HTMLButtonElement>('[data-testid="item-row-reset-id"]')!;
+    act(() => { reset.focus(); });
+    const prev = tabTo(reset, -1);
+    expect(prev.getAttribute("aria-label")).toBe("行3の説明 (設計書用)");
+    act(() => { prev.focus(); });
+    expect((document.activeElement as HTMLElement | null)?.id).toBe("sld-item-desc");
+    expect(container.querySelector('[data-testid="detail-head-id"]')?.textContent).toContain("hiddenKey");
+    // 右の詳細の説明から Shift+Tab すると、右の詳細の 1 つ前の欄 (補足説明) へ戻る (body に落ちない)。
+    // Tab は、次の欄があればそこへ (この試験の画面では説明が最後の欄なので、ブラウザの外へ出るのは画面の外の動き)
+    const back = tabTo(document.activeElement!, -1);
+    expect(back.id).toBe("sld-item-help");
+    act(() => { back.focus(); });
+    expect(document.activeElement).toBe(back);
+    const fwd = tabTo(back, 1);
+    expect(fwd.id).toBe("sld-item-desc");
+  });
+
+  it("見るだけ (編集していない) ときは、説明の欄は押せない形のまま。行の番号を押すと右の詳細で説明を読める (壊れない)", async () => {
+    const { container } = await open(false);
+    const desc = rowEl(container, 1).querySelector<HTMLInputElement>("input[aria-label='行2の説明 (設計書用)']")!;
+    expect(desc.disabled).toBe(true);
+    act(() => { fireEvent.click(desc); });
+    await select(container, 1);
+    await waitFor(() => expect(container.querySelector('[data-testid="detail-head-id"]')?.textContent).toContain("qty"));
+    const box = container.querySelector<HTMLTextAreaElement>("#sld-item-desc")!;
+    expect(box).not.toBeNull();
+    expect(box.disabled).toBe(true);
+    expect(document.activeElement).not.toBe(box);
   });
 
   it("画面に置いていない項目に札「画面に置いていない」、画面に表示しない項目に「画面に表示しない」。置いた項目には出さない", async () => {

@@ -241,6 +241,13 @@ test.describe("右の詳細の 4 つのタブ (#1768)", { tag: ["@regression"] }
     await expect(row.getByText("画面に置いていない")).toBeVisible();
     await expect(page.locator(".screen-items-detail-row, .screen-items-error-row, .screen-items-event-row")).toHaveCount(0);
     await startEditing(page);
+    // 選んでいない行の「説明」を押してすぐ打つと、1 文字も欠けずに右の詳細の「説明 (設計書用)」に入る (列はたたまれ、欄は右の詳細へ移る)
+    const firstDesc = page.locator(".screen-items-table tbody tr").first().locator('input[aria-label$="の説明 (設計書用)"]');
+    const before = await firstDesc.inputValue();
+    await firstDesc.click();
+    await page.keyboard.type("確認用");
+    await expect(page.locator("#sld-item-desc")).toBeFocused();
+    await expect(page.locator("#sld-item-desc")).toHaveValue(`${before}確認用`);
     await row.locator("td.screen-items-no").click();
     await expect(page.getByTestId("detail-unplaced-note")).toBeVisible();
     // 右の詳細で打った値は、表の同じ項目の行に出る (同じ 1 つの編集)
