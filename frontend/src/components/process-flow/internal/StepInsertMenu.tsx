@@ -45,14 +45,21 @@ export function StepInsertMenu({ kinds, where, onPick, onClose, suggest = false,
     return [...first, ...filtered.filter((k) => !first.includes(k))];
   }, [kinds, visible.kinds, query, suggestions]);
 
+  // 「すべてのブロック」の行も、カーソルで動ける最後の候補にする (↓ で届き、Enter で押せる)
+  const hasShowAll = !typed && visible.hidden > 0;
+  const showAllIndex = hasShowAll ? hits.length : -1;
+  const lastIndex = Math.max(hits.length - 1 + (hasShowAll ? 1 : 0), 0);
+  const showAll = () => { visible.onShowAll(); setCursor(0); };
+  const activeId = cursor === showAllIndex ? "step-insert-show-all" : hits[cursor] ? `step-insert-opt-${hits[cursor]}` : undefined;
+
   useEffect(() => { listRef.current?.querySelector<HTMLElement>(`[data-index="${cursor}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [cursor]);
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === "Escape") { e.preventDefault(); onClose(); }
-    else if (e.key === "ArrowDown") { e.preventDefault(); setCursor((c) => Math.min(c + 1, Math.max(hits.length - 1, 0))); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setCursor((c) => Math.min(c + 1, lastIndex)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setCursor((c) => Math.max(c - 1, 0)); }
-    else if (e.key === "Enter" && !isImeComposing(e)) { e.preventDefault(); if (hits[cursor]) onPick(hits[cursor]); }
+    else if (e.key === "Enter" && !isImeComposing(e)) { e.preventDefault(); if (cursor === showAllIndex) showAll(); else if (hits[cursor]) onPick(hits[cursor]); }
   };
 
   return (
@@ -71,7 +78,7 @@ export function StepInsertMenu({ kinds, where, onPick, onClose, suggest = false,
           role="combobox"
           aria-expanded="true"
           aria-controls="step-insert-list"
-          aria-activedescendant={hits[cursor] ? `step-insert-opt-${hits[cursor]}` : undefined}
+          aria-activedescendant={activeId}
           data-testid="step-insert-input"
         />
         <ul className="step-insert-list" id="step-insert-list" role="listbox" ref={listRef}>
@@ -100,9 +107,10 @@ export function StepInsertMenu({ kinds, where, onPick, onClose, suggest = false,
               )}
             </li>
           ))}
-          {!typed && visible.hidden > 0 && (
-            // 「基本だけ」: 1 回押せば全部出る (表示の設定は変えない。#1766)
-            <li className="step-insert-item" role="option" aria-selected="false" onClick={() => { visible.onShowAll(); setCursor(0); }}
+          {hasShowAll && (
+            // 「基本だけ」: 1 回押せば全部出る (表示の設定は変えない。#1766)。↓ で届き、Enter でも押せる
+            <li id="step-insert-show-all" data-index={showAllIndex} className={`step-insert-item${cursor === showAllIndex ? " active" : ""}`} role="option"
+              aria-selected={cursor === showAllIndex} onMouseMove={() => setCursor(showAllIndex)} onClick={showAll}
               data-testid="step-insert-show-all" title="「基本だけ」で隠している種類も出す (表示の設定は変えない。種類を打ち込めば、隠した種類も探せる)">
               <i className="bi bi-three-dots" />
               <span className="step-insert-label">すべてのブロック</span>
