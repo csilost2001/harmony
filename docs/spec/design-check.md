@@ -101,7 +101,7 @@ category: design
 | `errors`・`issuesOmitted` | 一覧を省いたときも、エラーは先頭の 5 件を必ず返す (まとめだけ見て直し忘れない)。省いた件数 |
 | `repeated` | 同じ指摘を 1 件にまとめた数 |
 
-引数: `kind` (種類。配列か文字列)・`designId` (設計の id。配列か文字列)・`since` (YYYY-MM-DD)・`all`・`includeInfo`。誤り (日付の形・無い種類) は `INVALID_ARGS` で、いまある種類の一覧つきで断る。組み立ては `backend/src/checkDesignReply.ts`。
+引数: `kind` (種類。配列か文字列)・`designId` (設計の id。配列か文字列)・`since` (YYYY-MM-DD)・`all`・`includeInfo`。誤り (日付の形・種類の一覧 `ISSUE_KINDS` に無い種類) は `INVALID_ARGS` で、いま指摘のある種類の一覧つきで断る。定義にある種類で指摘が 0 件なら断らず、`issues: []` (と `ok`・`summary`) を返す (直し終えて同じ引数で確かめられる。端末の `--kind` と同じ)。組み立ては `backend/src/checkDesignReply.ts`。
 
 ### 端末 (`npm run check:design`)
 

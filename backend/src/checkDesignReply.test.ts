@@ -79,7 +79,19 @@ describe("buildCheckDesignReply", () => {
   it("引数の誤りは、直し方の分かる文で断る (INTERNAL にしない)", () => {
     expect(() => buildCheckDesignReply(many(), { since: "12/01" }, head)).toThrow(McpError);
     expect(() => buildCheckDesignReply(many(), { since: "12/01" }, head)).toThrow(/YYYY-MM-DD/);
-    expect(() => buildCheckDesignReply(many(), { kind: "no-such" }, head)).toThrow(/いまある種類: .*expr-syntax/);
+    expect(() => buildCheckDesignReply(many(), { kind: "no-such" }, head)).toThrow(/検査の種類はありません。いま指摘のある種類: .*expr-syntax/);
+  });
+
+  it("定義にある種類で指摘が 0 件なら断らず、issues: [] と ok・summary を返す (直し終えて同じ引数で確かめられる)", () => {
+    const empty = buildCheckDesignReply([], { kind: "screen-no-layout" }, head) as Record<string, any>;
+    expect(empty.ok).toBe(true);
+    expect(empty.summary).toEqual({ error: 0, warning: 0, info: 0 });
+    expect(empty.issues).toEqual([]);
+    // 指摘はあるが、その種類だけ 0 件のときも同じ
+    const none = buildCheckDesignReply(many(), { kind: "table-index" }, head) as Record<string, any>;
+    expect(none.issues).toEqual([]);
+    expect(none.ok).toBe(false);
+    expect(none.kinds).toEqual([]);
   });
 
   it("何も覚えない: 同じ指摘・同じ引数なら同じ返り", () => {

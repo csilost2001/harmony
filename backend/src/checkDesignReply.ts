@@ -8,7 +8,7 @@
  *    返さないときも、エラーは先頭の数件を必ず返す (まとめだけ見て直し忘れない)
  * 何も覚えない。同じ設計・同じ版・同じ引数なら、同じ返り。
  */
-import { CHECKS_VERSION, issueHint, isCheckDate, summarizeIssueKinds, type DocIssue, type IssueKindSummary } from "@harmony/shared";
+import { CHECKS_VERSION, issueHint, issueKindById, isCheckDate, summarizeIssueKinds, type DocIssue, type IssueKindSummary } from "@harmony/shared";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 
 /** 絞らずに呼んだとき、1 件ずつの一覧をそのまま返す件数の上限 */
@@ -80,10 +80,11 @@ export function buildCheckDesignReply(all: readonly DocIssue[], args: CheckDesig
   const kinds = asList(args.kind);
   const designIds = asList(args.designId);
   if (kinds.length) {
-    const known = new Set(k.kinds.map((x) => x.kind));
-    const bad = kinds.filter((x) => !known.has(x));
+    // 断るのは、種類の一覧 (ISSUE_KINDS) に無い id だけ。定義にある種類で指摘が 0 件なら、issues: [] で返す
+    // (直し終えて同じ引数で確かめた AI が、成功を受け取れるように。端末の --kind と同じ決まり)
+    const bad = kinds.filter((x) => !issueKindById(x));
     if (bad.length) {
-      throw new McpError(ErrorCode.InvalidParams, `kind「${bad.join("」「")}」の指摘はありません。いまある種類: ${k.kinds.map((x) => x.kind).join(", ") || "なし"} (情報の種類は includeInfo: true で出ます)`);
+      throw new McpError(ErrorCode.InvalidParams, `kind「${bad.join("」「")}」という検査の種類はありません。いま指摘のある種類: ${k.kinds.map((x) => x.kind).join(", ") || "なし"} (情報の種類は includeInfo: true で出ます)`);
     }
   }
   const filtered = visible.filter((i) => (!kinds.length || kinds.includes(i.kind ?? "")) && (!designIds.length || (i.ref ? designIds.includes(i.ref.id) : false)));
