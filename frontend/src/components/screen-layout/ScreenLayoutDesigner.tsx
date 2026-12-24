@@ -90,6 +90,29 @@ export interface ScreenLayoutDesignerProps {
   onDetailTabChange?: (t: DetailTab) => void;
 }
 
+/** 紙面の見え方の確かめのメニュー (設計には保存しない設定)。使っている設定の数を札に出す。外を押す・Esc で閉じる */
+function ViewOptionsMenu({ active, children }: { active: number; children: React.ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: Event) => {
+      const d = ref.current;
+      if (!d?.open) return;
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !d.contains(e.target as Node)) d.open = false;
+    };
+    document.addEventListener("pointerdown", close, true);
+    document.addEventListener("keydown", close, true);
+    return () => { document.removeEventListener("pointerdown", close, true); document.removeEventListener("keydown", close, true); };
+  }, []);
+  return (
+    <details className="sld-view-menu" ref={ref} data-testid="layout-view-menu">
+      <summary className={`sld-toggle${active ? " active" : ""}`} title="紙面の見え方を確かめる (設計情報・寸法・サンプル値・画面の状態。設計には保存されません)" data-testid="layout-view-menu-toggle">
+        <i className="bi bi-eye" aria-hidden="true" /> 表示{active ? <span className="sld-view-menu-count">{active}</span> : null} <i className="bi bi-chevron-down" aria-hidden="true" />
+      </summary>
+      <div className="sld-view-menu-panel" role="group" aria-label="紙面の見え方">{children}</div>
+    </details>
+  );
+}
+
 /** 旧形式 (廃止した GrapesJS / Puck) のデザインの有無。自動変換の案内に使う */
 function useLegacyDesign(screenId: string, enabled: boolean): { hasLegacyDesign: boolean; legacyKind: "grapesjs" | "puck" } {
   const [state, setState] = useState<{ hasLegacyDesign: boolean; legacyKind: "grapesjs" | "puck" }>({ hasLegacyDesign: false, legacyKind: "grapesjs" });
@@ -524,24 +547,27 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
               <button type="button" className={density === "standard" ? "active" : ""} onClick={() => setDensity("standard")}>標準</button>
               <button type="button" className={density === "compact" ? "active" : ""} onClick={() => setDensity("compact")}>詰める</button>
             </div>
-            <button type="button" className={`sld-toggle${showNotes ? " active" : ""}`} onClick={() => setShowNotes((v) => !v)} title="項目 ID・型・桁数を表示" data-testid="layout-toggle-notes">
-              <i className="bi bi-tags" /> 設計情報
-            </button>
-            <button type="button" className={`sld-toggle${showMeasures ? " active" : ""}`} onClick={() => setShowMeasures((v) => !v)} title="選んだ部品の寸法と、まわりとのすき間 (px) を表示" aria-pressed={showMeasures} data-testid="layout-toggle-measures">
-              <i className="bi bi-rulers" /> 寸法
-            </button>
-            <label className="sld-select" title="項目にサンプル値を流し込んで、長い値・桁数いっぱい・空のときの崩れを確かめます (設計には保存されません)">
-              <i className="bi bi-input-cursor-text" aria-hidden="true" />
-              <select value={sampleMode} onChange={(e) => setSampleMode(e.target.value as SampleMode)} aria-label="サンプル値" data-testid="layout-sample-mode">
-                {(Object.keys(SAMPLE_MODE_LABELS) as SampleMode[]).map((m) => <option key={m} value={m}>サンプル: {SAMPLE_MODE_LABELS[m]}</option>)}
-              </select>
-            </label>
-            <label className="sld-select" title="画面の状態 (データなし・読み込み中・エラー) の見た目を確かめます (設計には保存されません)">
-              <i className="bi bi-hourglass-split" aria-hidden="true" />
-              <select value={previewState} onChange={(e) => setPreviewState(e.target.value as PreviewState)} aria-label="画面の状態" data-testid="layout-preview-state">
-                {(Object.keys(PREVIEW_STATE_LABELS) as PreviewState[]).map((m) => <option key={m} value={m}>状態: {PREVIEW_STATE_LABELS[m]}</option>)}
-              </select>
-            </label>
+            {/* 紙面の見え方の確かめ (設計情報・寸法・サンプル値・画面の状態) は 1 つの「表示」にまとめる (見出しを 1366px で 2 行までにする。#1768) */}
+            <ViewOptionsMenu active={(showNotes ? 1 : 0) + (showMeasures ? 1 : 0) + (sampleMode !== "off" ? 1 : 0) + (previewState !== "normal" ? 1 : 0)}>
+              <button type="button" className={`sld-toggle${showNotes ? " active" : ""}`} onClick={() => setShowNotes((v) => !v)} title="項目 ID・型・桁数を表示" data-testid="layout-toggle-notes">
+                <i className="bi bi-tags" /> 設計情報
+              </button>
+              <button type="button" className={`sld-toggle${showMeasures ? " active" : ""}`} onClick={() => setShowMeasures((v) => !v)} title="選んだ部品の寸法と、まわりとのすき間 (px) を表示" aria-pressed={showMeasures} data-testid="layout-toggle-measures">
+                <i className="bi bi-rulers" /> 寸法
+              </button>
+              <label className="sld-select" title="項目にサンプル値を流し込んで、長い値・桁数いっぱい・空のときの崩れを確かめます (設計には保存されません)">
+                <i className="bi bi-input-cursor-text" aria-hidden="true" />
+                <select value={sampleMode} onChange={(e) => setSampleMode(e.target.value as SampleMode)} aria-label="サンプル値" data-testid="layout-sample-mode">
+                  {(Object.keys(SAMPLE_MODE_LABELS) as SampleMode[]).map((m) => <option key={m} value={m}>サンプル: {SAMPLE_MODE_LABELS[m]}</option>)}
+                </select>
+              </label>
+              <label className="sld-select" title="画面の状態 (データなし・読み込み中・エラー) の見た目を確かめます (設計には保存されません)">
+                <i className="bi bi-hourglass-split" aria-hidden="true" />
+                <select value={previewState} onChange={(e) => setPreviewState(e.target.value as PreviewState)} aria-label="画面の状態" data-testid="layout-preview-state">
+                  {(Object.keys(PREVIEW_STATE_LABELS) as PreviewState[]).map((m) => <option key={m} value={m}>状態: {PREVIEW_STATE_LABELS[m]}</option>)}
+                </select>
+              </label>
+            </ViewOptionsMenu>
           </div>
         ) : undefined}
         extraRight={

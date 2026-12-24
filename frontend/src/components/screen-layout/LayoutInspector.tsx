@@ -267,10 +267,21 @@ function NodePanel(props: LayoutInspectorProps & { node: LayoutNode }) {
         </div>
       </div>
 
-      <div className="sld-detail-tabs" role="tablist" aria-label="詳細の区分" data-testid="detail-tabs">
+      {/* F6 で巡回する領域。← → でタブを移る (無効のタブは飛ばす) */}
+      <div className="sld-detail-tabs" role="tablist" aria-label="詳細の区分" data-testid="detail-tabs" data-region="右の詳細のタブ"
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+          const usable = tabs.filter((t) => !t.disabledReason);
+          const at = usable.findIndex((t) => t.id === tab);
+          const next = usable[(at + (e.key === "ArrowRight" ? 1 : usable.length - 1)) % usable.length];
+          if (!next) return;
+          e.preventDefault();
+          setTab(next.id);
+          requestAnimationFrame(() => document.getElementById(`sld-detail-tab-${next.id}`)?.focus());
+        }}>
         {tabs.map((t) => (
           <button key={t.id} type="button" role="tab" id={`sld-detail-tab-${t.id}`} aria-selected={tab === t.id} aria-controls="sld-detail-panel"
-            className={tab === t.id ? "active" : ""} disabled={!!t.disabledReason} title={t.disabledReason} data-testid={`detail-tab-${t.id}`}
+            className={tab === t.id ? "active" : ""} disabled={!!t.disabledReason} title={t.disabledReason} data-testid={`detail-tab-${t.id}`} tabIndex={tab === t.id ? 0 : -1}
             onClick={() => setTab(t.id)}>
             {t.label}
             {t.id === "check" && entries.length > 0 && <span className={`sld-tab-count sld-issue-${entries[0].severity}`} data-testid="detail-check-count">{entries.length}</span>}

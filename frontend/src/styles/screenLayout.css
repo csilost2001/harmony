@@ -741,3 +741,13 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 .sld-check-item.sld-issue-warning .sld-check-text i { color: var(--hm-warning); }
 .sld-check-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .sld-check-source { font-size: calc(11px * var(--hm-font-scale)); color: var(--hm-fg-muted); margin-right: auto; }
+/* 紙面の見え方のメニュー (設計情報・寸法・サンプル値・画面の状態) */
+.sld-view-menu { position: relative; }
+.sld-view-menu > summary { list-style: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+.sld-view-menu > summary::-webkit-details-marker { display: none; }
+.sld-view-menu-count { min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--hm-accent); color: var(--hm-on-solid); font-size: calc(10.5px * var(--hm-font-scale)); text-align: center; }
+.sld-view-menu-panel {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; min-width: 230px; display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+  padding: 10px; background: var(--hm-surface); border: 1px solid var(--hm-border-strong); border-radius: 8px; box-shadow: 0 6px 18px color-mix(in srgb, var(--hm-fg) 18%, transparent);
+}
+.sld-view-menu-panel .sld-toggle { justify-content: flex-start; }

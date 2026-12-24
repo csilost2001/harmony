@@ -202,6 +202,26 @@ test.describe("右の詳細の 4 つのタブ (#1768)", { tag: ["@regression"] }
     await expect(page.locator('tr[data-deeplink="item:trackingNumber"]')).toBeVisible({ timeout: 10000 });
   });
 
+  test("デザインの見出しは、編集中も 1280px・1366px で 2 行まで (紙面の見え方の確かめは「表示」にまとめた)", async ({ page }) => {
+    test.setTimeout(120_000);
+    for (const width of [1280, 1366]) {
+      await page.setViewportSize({ width, height: 768 });
+      await ws.gotoActive(page, "/screen/design/cart");
+      await expect(page.locator('[data-testid="layout-canvas"]:visible')).toHaveCount(1, { timeout: 15000 });
+      const header = page.locator("[data-testid=editor-header]:visible").first();
+      await page.locator('[data-testid="edit-mode-start"]:visible').click();
+      await expect(page.locator('[data-testid="edit-mode-save"]:visible')).toBeVisible({ timeout: 15000 });
+      // 1 行は 40px。2 行で 69px ほど (以前は 3 行・99px)
+      expect((await header.boundingBox())!.height, `${width}px`).toBeLessThanOrEqual(76);
+      // 「表示」を開くと、設計情報・寸法・サンプル値・画面の状態がある (前と同じ操作ができる)
+      await page.getByTestId("layout-view-menu-toggle").click();
+      for (const id of ["layout-toggle-notes", "layout-toggle-measures", "layout-sample-mode", "layout-preview-state"]) await expect(page.getByTestId(id)).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("layout-sample-mode")).toBeHidden();
+      await endEditing(page);
+    }
+  });
+
   test("打ちかけの値は、右の詳細の欄の種類ごとに、切り替え・Ctrl+S・別のタブ・戻る・部品の選び替え・詳細を閉じる、で消えない", async ({ page }) => {
     test.setTimeout(720_000);
     // 戻る / 進むがアプリの中で済むように、テーブル一覧から Ctrl+K で開く (読み込み直しにしない)
@@ -215,7 +235,8 @@ test.describe("右の詳細の 4 つのタブ (#1768)", { tag: ["@regression"] }
     const NODE = "productCode";
     const back = async () => {
       if (!(await page.getByTestId("screen-layout-designer").isVisible())) { await page.getByTestId("screen-view-design").click(); await expect(page.getByTestId("screen-layout-designer")).toBeVisible({ timeout: 10000 }); }
-      if ((await page.getByTestId("layout-inspector").getAttribute("data-node-id").catch(() => null)) !== NODE) await selectNode(page, NODE);
+      const insp = page.locator('[data-testid="layout-inspector"]:visible');
+      if (!(await insp.count()) || (await insp.getAttribute("data-node-id")) !== NODE) await selectNode(page, NODE);
     };
     type Kind = { name: string; tab: "look" | "data" | "behavior"; field: () => ReturnType<Page["locator"]>; type: (n: number) => Promise<string> };
     const typeEnd = async (f: ReturnType<Page["locator"]>, text: string) => { await f.click(); await f.press("End"); await f.pressSequentially(text); await expect(f).toBeFocused(); return f.inputValue(); };
@@ -223,7 +244,7 @@ test.describe("右の詳細の 4 つのタブ (#1768)", { tag: ["@regression"] }
       { name: "文字 (項目名)", tab: "look", field: () => page.locator("#sld-item-label"), type: (n) => typeEnd(page.locator("#sld-item-label"), String(n)) },
       { name: "長い文字 (説明)", tab: "look", field: () => page.locator("#sld-item-desc"), type: (n) => typeEnd(page.locator("#sld-item-desc"), ` ${n}`) },
       { name: "数 (最大桁)", tab: "data", field: () => page.locator("#sld-item-maxl"), type: async (n) => { const f = page.locator("#sld-item-maxl"); await f.click(); await f.fill(String(30 + n)); await expect(f).toBeFocused(); return String(30 + n); } },
-      { name: "1 行 1 件 (選択肢)", tab: "data", field: () => page.getByTestId("detail-options"), type: (n) => typeEnd(page.getByTestId("detail-options"), `\nX${n}:選択${n}`) },
+      { name: "1 行 1 件 (選択肢)", tab: "data", field: () => page.getByTestId("detail-options"), type: async (n) => { const f = page.getByTestId("detail-options"); return typeEnd(f, `${(await f.inputValue()) ? "\n" : ""}X${n}:選択${n}`); } },
       { name: "結びの道 (計算式)", tab: "data", field: () => page.getByTestId("detail-binding-path"), type: (n) => typeEnd(page.getByTestId("detail-binding-path"), String(n)) },
     ];
     const actions: Array<{ name: string; run: () => Promise<void> }> = [

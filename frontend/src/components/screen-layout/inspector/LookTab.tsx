@@ -216,7 +216,7 @@ export function LookTab(props: LookTabProps) {
           {props.onRegisterComponent && node.type !== "component" && node.type !== "column" && node.type !== "tab" && (
             <div className="sld-row">
               <button type="button" className="sld-btn" disabled={!editable} onClick={props.onRegisterComponent} data-testid="layout-register-component"
-                title="この部品 (と中の部品) を、他の画面でも使えるプロジェクト独自部品として登録します">
+                title="この部品 (と中の部品) を、ほかの画面でも使える独自部品として登録します">
                 <i className="bi bi-puzzle" /> 独自部品として登録…
               </button>
             </div>
