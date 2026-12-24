@@ -189,7 +189,72 @@ export async function checkExpectWorkspace(expect: unknown, ws: WorkspaceLabel, 
   return `書いていません: ${EXPECT_WORKSPACE_ARG} (${expect}) が、今の作業先「${ws.name}」(${ws.path}${ws.id ? `、id: ${ws.id}` : ""}) と違います。${how}`;
 }
 
-/** 書く道具の返りに足す、作業先の行 */
+/** 返りの JSON に入れる作業先の印 (設計の中身ではない。_mcpSource と同じ扱い)。書く道具に渡されたら、取り除いて書く */
+export const WORKSPACE_RESULT_KEY = "_workspace";
+
+/** 書く道具の返りの JSON に入れる、作業先 */
+export function workspaceResultValue(ws: WorkspaceLabel, pinned: boolean): Record<string, unknown> {
+  return { name: ws.name, path: ws.path, ...(ws.id ? { id: ws.id } : {}), ...(pinned ? { fromUrl: true } : {}) };
+}
+
+/** 文だけを返す書く道具の、最後の行 */
 export function workspaceResultLine(ws: WorkspaceLabel, pinned: boolean): string {
   return `作業先: 「${ws.name}」 (${ws.path}${ws.id ? `、id: ${ws.id}` : ""})${pinned ? " — 接続の URL で決めた作業先" : ""}`;
+}
+
+type ResultLike = { content?: Array<{ type?: string; text?: unknown }>; isError?: boolean; _meta?: Record<string, unknown>; [k: string]: unknown };
+
+/**
+ * 書く道具の返りに、作業先を出す (#1799)。content の数は変えない (content の文を全部つないで JSON として読む使い方を壊さない):
+ *  - 返りの文が JSON のオブジェクト → その JSON の先頭に `_workspace` (名前・道・id) を入れる
+ *  - 文だけ → 最後の文の末尾に「作業先: …」の行を足す
+ *  - JSON の配列など (オブジェクトでない JSON) → 文は変えない (形を変えると読めなくなる)。結果の `_meta.workspace` にだけ入れる
+ * 失敗の結果 (isError) は書いていないので、変えない。どの形でも `_meta.workspace` にも入れる
+ */
+export function withWorkspaceInResult<T>(res: T, ws: WorkspaceLabel | null, pinned: boolean): T {
+  if (!ws) return res;
+  const r = res as ResultLike;
+  if (!r || typeof r !== "object" || !Array.isArray(r.content) || r.isError) return res;
+  const value = workspaceResultValue(ws, pinned);
+  const meta = { ...(r._meta ?? {}), workspace: value };
+  const textIdx = r.content.map((c, i) => (c?.type === "text" && typeof c.text === "string" ? i : -1)).filter((i) => i >= 0);
+  if (textIdx.length === 0) return { ...r, _meta: meta } as T;
+  const joined = textIdx.map((i) => r.content![i].text as string).join("");
+  let parsed: unknown;
+  let isJson = false;
+  try { parsed = JSON.parse(joined); isJson = true; } catch { /* 文だけ */ }
+  const content = [...r.content];
+  if (isJson) {
+    if (textIdx.length === 1 && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const { [WORKSPACE_RESULT_KEY]: _old, ...rest } = parsed as Record<string, unknown>;
+      content[textIdx[0]] = { ...content[textIdx[0]], text: JSON.stringify({ [WORKSPACE_RESULT_KEY]: value, ...rest }, null, 2) };
+      return { ...r, content, _meta: meta } as T;
+    }
+    return { ...r, _meta: meta } as T;
+  }
+  const last = textIdx[textIdx.length - 1];
+  content[last] = { ...content[last], text: `${content[last].text as string}\n${workspaceResultLine(ws, pinned)}` };
+  return { ...r, content, _meta: meta } as T;
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * 書く道具の引数から、作業先の印 (`_workspace`) を取り除く (返りの JSON をそのまま渡し直されても、設計に混ざらない)。
+ * 引数の最上位と、オブジェクトの引数 (definition・payload など) の最上位を見る。取り除くものが無ければ、同じものを返す
+ */
+export function stripWorkspaceMarker(args: Record<string, unknown>): Record<string, unknown> {
+  let changed = false;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(args)) {
+    if (k === WORKSPACE_RESULT_KEY) { changed = true; continue; }
+    if (isPlainObject(v) && Object.hasOwn(v, WORKSPACE_RESULT_KEY)) {
+      const { [WORKSPACE_RESULT_KEY]: _drop, ...rest } = v;
+      out[k] = rest;
+      changed = true;
+      continue;
+    }
+    out[k] = v;
+  }
+  return changed ? out : args;
 }

@@ -196,7 +196,7 @@ category: ops
   | `INTERNAL` | 上のどれでもない失敗 | 文を読む。同じ失敗が続くなら `designer__report_confusion` で残し、利用者に知らせる |
 
   `NOT_ALLOWED` は、接続の設定 (権限・プロファイル) の確認で断ったときだけ付く。それ以外は、handler が投げた失敗の種類 (JSON-RPC の code) と文から決める。`NOT_FOUND` と `INVALID_ARGS` の境目は文で決めるので、「見つからない」が `INVALID_ARGS` になることがある (どちらも、引数を直して呼び直す)
-- **作業先 (#1799)**: 接続の URL の `?workspace=<id か絶対の道>` で、接続ごとに作業先を決められる (無ければ、最後に開いたワークスペース)。書く道具 (読み取りの許可リストに無く、`designer__workspace_*` でない道具。道具の定義から機械的に決める) は、返りの最後の content に `作業先: 「名前」 (道、id: …)` の行を必ず付け、任意の引数 `expectWorkspace` (id か絶対の道) を受ける。違えば書かずに `WORKSPACE_MISMATCH` で断る。`expectWorkspace` は handler に渡さない (設計に混ざらない)。詳しくは [workspace-multi.md](workspace-multi.md) 5.5
+- **作業先 (#1799)**: 接続の URL の `?workspace=<id か絶対の道>` で、接続ごとに作業先を決められる (無ければ、最後に開いたワークスペース)。書く道具 (読み取りの許可リストに無く、`designer__workspace_*` でない道具。道具の定義から機械的に決める) は、返りに作業先を必ず出す (返りが JSON のオブジェクトなら先頭の `_workspace`、文なら最後の行の `作業先: 「名前」 (道、id: …)`。content の数は変えない。書く道具に `_workspace` を渡すと取り除いて書く)。また、任意の引数 `expectWorkspace` (id か絶対の道) を受ける。違えば書かずに `WORKSPACE_MISMATCH` で断る。`expectWorkspace` は handler に渡さない (設計に混ざらない)。詳しくは [workspace-multi.md](workspace-multi.md) 5.5
 - **ワークスペースの切り替えと実行中の呼び出し**: 作業先は、呼び出しの最初に 1 回決めて、最後までそれを使う。実行中に画面 (または `designer__workspace_open`) でワークスペースを切り替えても、その呼び出しの読み書きは、始めたときのワークスペースのまま。次の呼び出しからは、切り替えたあとのワークスペース。続けて書く前に、`designer__get_project_context` の `workspace` で作業先を確かめる
 - **廃止予定の tool**: tool の定義に `deprecated: { since, use?, removeAfter?, note? }` を付けると、tools/list の説明の先頭に `[廃止予定 (<since> から)。代わりに <use>]` が付き、呼ばれたときは応答の末尾に案内が 1 つ足される (動作は変えない)。消すのは `removeAfter` を過ぎてから。いま廃止予定の tool は無い
 

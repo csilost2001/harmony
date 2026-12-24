@@ -89,6 +89,22 @@ designer__workspace_open { "path": "/workspaces/app", "init": true, "dataDir": "
 
 この同居の構成では `DESIGNER_DATA_DIR` は使わない。これは「固定モード」で、`harmony.json` が無いと起動せず、ワークスペースも切り替えられないので、最初の 1 回の `init` ができなくなる。
 
+### 2 つの作業フォルダ (git の worktree) で同時に設計を直す
+
+同じ業務アプリのリポジトリを git の worktree で 2 つの作業フォルダに分け、それぞれの AI が同じ Harmony (同じ `localhost:5179`) を使うときは、作業フォルダごとの `.mcp.json` の url に、その作業フォルダのワークスペースの道を書く (書かないと、作業先は「最後に開いたワークスペース」で、もう一方の AI が別のワークスペースを開くと、書き込みがそちらへ移る)。
+
+```jsonc
+// /workspaces/app/.mcp.json (本体の作業フォルダ)
+"harmony-mcp": { "type": "http", "url": "http://localhost:5179/mcp?workspace=/workspaces/app" }
+// /workspaces/app/.claude/worktrees/x/.mcp.json (worktree の作業フォルダ)
+"harmony-mcp": { "type": "http", "url": "http://localhost:5179/mcp?workspace=/workspaces/app/.claude/worktrees/x" }
+```
+
+- 道は **`harmony` コンテナの中から見える道** で書く (この構成は 2 つのコンテナで同じ道なので、dev で見える道と同じ)。worktree は、`/workspaces/app` の中 (同じマウントの中) に作る。外に作ると `harmony` コンテナから見えない
+- worktree では 2 つの `harmony.json` の id が同じになるので、id でなく道で書く (id で書くと、片方を選ばずに断る)
+- 開けない道 (無い・`harmony.json` が無い) を書くと、別のワークスペースへ落とさずに、道具の呼び出しを直し方つきの文で断る。URL で決めた接続では `designer__workspace_open` で別のワークスペースへ切り替えられない (url を直す)
+- 書く tool の返りには作業先 (名前と道) が出る。確かめ方と決め: [workspace-multi.md](../spec/workspace-multi.md) 5.5
+
 ### Prompts を出さない AI クライアント
 
 VS Code の Claude Code 拡張のように、MCP の Prompts を出さない AI クライアントでは、Resource `harmony://skill/<名前>/SKILL.md` (例: `harmony://skill/generate-code/SKILL.md`) を読めば同じ手順になる (Prompt の本文は SKILL.md の本文と同じ)。

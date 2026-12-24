@@ -31,7 +31,7 @@ import {
   WorkspaceUnsetError,
   workspaceContextManager,
 } from "./workspaceState.js";
-import { EXPECT_WORKSPACE_ARG, checkExpectWorkspace, describeWorkspace, isWriteTool, samePath, workspaceResultLine } from "./mcpWorkspace.js";
+import { EXPECT_WORKSPACE_ARG, checkExpectWorkspace, describeWorkspace, isWriteTool, samePath, stripWorkspaceMarker, withWorkspaceInResult, workspaceResultLine } from "./mcpWorkspace.js";
 
 /** ログに残す失敗の要約 (先頭 120 文字。接頭辞・id や数字の違いで別の失敗にならないよう、集計側で正規化する) */
 function errorSummary(v: unknown): string {
@@ -207,13 +207,14 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
         const mismatch = await checkExpectWorkspace(argRecord[EXPECT_WORKSPACE_ARG], workspace, !!pin);
         if (mismatch) {
           logInfo("mcp", "tool", { tool: name.slice(0, 80), ok: false, ms: Date.now() - startedAt, error: errorSummary(mismatch) });
-          return { content: [{ type: "text" as const, text: tagged(`エラー: ${mismatch}`, "WORKSPACE_MISMATCH") }, { type: "text" as const, text: workspaceResultLine(workspace, !!pin) }], isError: true };
+          return { content: [{ type: "text" as const, text: tagged(`エラー: ${mismatch} (${workspaceResultLine(workspace, !!pin)})`, "WORKSPACE_MISMATCH") }], isError: true };
         }
-        // 確かめ終えた引数は、handler に渡さない (handler が引数をそのまま設計へ書く道具でも、設計に混ざらない)
+        // 確かめ終えた引数と、返りの JSON の作業先の印 (_workspace) は、handler に渡さない (handler が引数をそのまま設計へ書く道具でも、設計に混ざらない)
         if (Object.hasOwn(argRecord, EXPECT_WORKSPACE_ARG)) {
           const { [EXPECT_WORKSPACE_ARG]: _checked, ...rest } = argRecord;
           argRecord = rest;
         }
+        argRecord = stripWorkspaceMarker(argRecord);
       }
       await ensureRecovered(root); // 前回、複数ファイルの操作の途中で止まっていれば、元へ戻す
       const dispatchers = [
@@ -269,7 +270,7 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
           throw e;
         }
         if (raw !== null && raw !== undefined) {
-          const result = withWorkspaceLine(tagResult(withDeprecationNotice(toolDef, capResponse(toolDef, name, raw, maxResponseChars(mcpEnv)))), workspace, !!pin) as typeof raw;
+          const result = withWorkspaceInResult(tagResult(withDeprecationNotice(toolDef, capResponse(toolDef, name, raw, maxResponseChars(mcpEnv)))), workspace, !!pin) as typeof raw;
           recordWrite(raw);
           // どの tool がよく失敗するか・遅いかを後で集計できるよう、呼び出しを 1 行残す (引数・結果は残さない。npm run mcp:report)
           const failed = !!(result as { isError?: boolean }).isError;
@@ -316,14 +317,6 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
 
 type TextResult = { content?: Array<{ type?: string; text?: unknown }>; isError?: boolean; [k: string]: unknown };
 type Pin = ReturnType<typeof workspaceContextManager.getPin>;
-
-/** 書く道具の返りの最後に、作業先の行を足す (最初の content は変えない: JSON を読む使い方を壊さない) */
-function withWorkspaceLine<T>(res: T, workspace: Awaited<ReturnType<typeof describeWorkspace>> | null, pinned: boolean): T {
-  if (!workspace) return res;
-  const r = res as TextResult;
-  if (!r || typeof r !== "object" || !Array.isArray(r.content)) return res;
-  return { ...r, content: [...r.content, { type: "text", text: workspaceResultLine(workspace, pinned) }] } as T;
-}
 
 /**
  * 接続の URL で作業先を決めた接続の、作業先の切り替え (#1799)。

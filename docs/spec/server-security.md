@@ -106,13 +106,25 @@ Origin / Host の検査に加えて、**待ち受ける口そのもの**を絞�
 | `HARMONY_MCP_PROFILE` | AI に見せる tool の絞り込み (下の節。権限ではない) |
 | `HARMONY_DOCS_DIR` | Resources / Prompts が資料 (`docs/spec`・`schemas/v3`・`ai-skills`) を探す場所。既定はリポジトリの根。見つからなければ警告を出して既定へ戻る |
 
+## 接続の URL で作業先を決める (`?workspace=`、#1799)
+
+`/mcp?workspace=<id か絶対の道>` (`/mcp-readonly` も同じ) で、接続ごとに作業先のワークスペースを決められる。決め方・使い方は [workspace-multi.md](workspace-multi.md) 5.5。守りの点:
+
+- **守りは弱めない**: 接続トークン (`HARMONY_AUTH_TOKEN`)・Host・Origin の検査は、今までどおり、この URL を読む前 (HTTP の受け口) で効く。トークンを `?token=` で渡すときも同じ URL に重ねられる (ログでは隠す)
+- **開けるフォルダは `workspace_open` と同じ**: `harmony.json` のある、準備のできたフォルダだけ (旧形式の項目だけが原因で直せるものは通す)。相対の道は断る。最近開いた一覧に足さず、最後に開いた作業先も変えない (共有の状態を変えない)。そのため、作業先の切り替えを使わせない `/mcp-readonly` でも使える
+- **固定モード (`DESIGNER_DATA_DIR`) では、固定の作業先と同じものだけ**: 違う作業先は URL に書いても選べない
+- **開けないときは、別の作業先へ落とさずに断る**: 接続は受け、道具と設計の資料 (`harmony://project/…`) の呼び出しを、理由と直し方の文で断る (code `WORKSPACE_UNAVAILABLE`)。同じ id (`harmony.json` の `meta.id`) の作業先が 2 つ以上あるときも、片方を選ばずに断る (道で書く)
+- URL で決めた接続の `workspace_open` (違う作業先・`init: true`) / `workspace_close` は断る (code `WORKSPACE_PINNED`)。ほかの接続の作業先は変えない
+- 書く道具は、任意の引数 `expectWorkspace` を受け、今の作業先と違えば書かずに断る (code `WORKSPACE_MISMATCH`)。書く道具の返りには作業先 (名前と道) が必ず出る
+- 試験: `backend/src/mcpWorkspacePin.test.ts`・`mcpWorkspacePin.lockdown.test.ts`
+
 ## 書き込みが絶対にできない入口 (`/mcp-readonly`)
 
 `http://localhost:5179/mcp-readonly` は、`/mcp` と同じ tool を、**読み取りだけ**で出す入口。顧客のレビュー用の AI など、書き込みが起きてはならない接続に使う。
 
 - 環境変数 `HARMONY_MCP_MODE` が `full` でも、プロファイル (`?profile=flow` など) を重ねても、読み取り専用のまま (緩められない)。書く tool は一覧に出ず、呼んでも断られる。`workspace_open` の `init: true` (新規作成) も断る
 - 読む tool・Resources・Prompts は使える。接続トークン (`HARMONY_AUTH_TOKEN`)・Origin の検査は `/mcp` と同じ
-- **ワークスペースの切り替え (`workspace_open` / `workspace_close`) も使わせない**: 設計は変えないが、最近開いた一覧・ほかの画面への通知という共有の状態を変えるため。作業するワークスペースは、接続の側で決まる (固定モード `DESIGNER_DATA_DIR`、または画面で開いているもの)。一覧・状態・検査 (`workspace_list` `workspace_status` `workspace_inspect`) は使える
+- **ワークスペースの切り替え (`workspace_open` / `workspace_close`) も使わせない**: 設計は変えないが、最近開いた一覧・ほかの画面への通知という共有の状態を変えるため。作業するワークスペースは、接続の側で決まる (接続の URL の `?workspace=`、固定モード `DESIGNER_DATA_DIR`、または画面で開いているもの)。一覧・状態・検査 (`workspace_list` `workspace_status` `workspace_inspect`) は使える
 - **権限の分離ではない**: 同じ接続トークンで `/mcp` にも入れる。「書き込みが絶対にできない」のは、**この入口を通る接続**が、書く tool を持たない (一覧にも出ず、呼んでも断る) という意味。AI に `/mcp` の URL を渡さないこと、書ける接続が要らない環境では `HARMONY_MCP_MODE=readonly` と固定モード (`DESIGNER_DATA_DIR`) を併せて使うこと
 - `?detail=brief` / `?profile=read` は重ねられる
 - 試験: `backend/src/aiAids.test.ts`
