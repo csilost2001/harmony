@@ -16,6 +16,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { buildDesignGraph, NODE_KIND_LABELS, type NodeKind } from "@harmony/shared";
 import { assertEntityIdMcp } from "./mcpHelpers.js";
+import { codeTag } from "./mcpGuard.js";
 import { findReferences, type Referrer } from "./references.js";
 import { loadDesignInputFull } from "./designInput.js";
 import {
@@ -147,10 +148,13 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
       let entry: string; let present: boolean; const values: string[] = [];
       if (type === "steps" || type === "responseTypes") {
         if (typeof a.key !== "string" || !a.key) throw bad(`${type} を消すには key が要ります`);
-        entry = tool === "designer__delete_response_type_extension" ? a.key : (ns ? `${ns}:${a.key}` : a.key);
-        present = isRec(content[type]) && Object.hasOwn(content[type] as Rec, entry);
-        values.push(entry);
-        if (!entry.includes(":") && fileNs) values.push(`${fileNs}:${entry}`);
+        // キーは名前だけ (extensions.v3)。古い形 (名前空間:名前) のキーも受ける。処理フローからは「名前空間:名前」で参照する
+        const map = isRec(content[type]) ? content[type] as Rec : {};
+        const legacy = ns ? `${ns}:${a.key}` : a.key;
+        entry = Object.hasOwn(map, a.key) ? a.key : legacy;
+        present = Object.hasOwn(map, entry);
+        const name = entry.includes(":") ? entry.slice(entry.indexOf(":") + 1) : entry;
+        for (const v of [entry, name, fileNs ? `${fileNs}:${name}` : "", ns ? `${ns}:${name}` : ""]) if (v && !values.includes(v)) values.push(v);
       } else {
         if (typeof a.value !== "string" || !a.value) throw bad(`${type} を消すには value が要ります`);
         entry = a.value;
@@ -230,7 +234,9 @@ export async function findDeleteReferences(target: DeleteTarget, root: string): 
   switch (r.by) {
     case "rename": {
       const res = await findReferences(r.entityType, r.id, root);
-      return res.referrers.map((x: Referrer) => ({ kind: x.kind, kindLabel: REFERRER_LABELS[x.kind] ?? x.kind, id: x.id, ...(x.name ? { name: x.name } : {}), where: x.locations ?? [], count: x.count }));
+      // 業務フロー・帳票の参照は場所 (JSON Pointer) が取れないので、どの欄かを言葉で添える
+      const fallback: Record<string, string> = { businessFlow: "業務フローの工程 (screenRef / processFlowRef)", report: "帳票の参照 (画面・処理フロー・テーブル)" };
+      return res.referrers.map((x: Referrer) => ({ kind: x.kind, kindLabel: REFERRER_LABELS[x.kind] ?? x.kind, id: x.id, ...(x.name ? { name: x.name } : {}), where: x.locations?.length ? x.locations : fallback[x.kind] ? [fallback[x.kind]] : [], count: x.count }));
     }
     case "graph": {
       const { input } = await loadDesignInputFull(root);
@@ -320,7 +326,7 @@ export async function guardDelete(name: string, a: Rec, root: string): Promise<D
   }
   if (references.length && a.force !== true) {
     const list = references.slice(0, 10).map((r) => `${r.kindLabel} ${r.id}${r.name ? ` (${r.name})` : ""}${r.where.length ? ` [${r.where.slice(0, 2).join(", ")}]` : ""}`).join(" / ");
-    return { kind: "return", result: { isError: true, content: [{ type: "text", text: `エラー: ${target.label} は、${references.length} 件の設計から参照されているため、消していません (${list}${references.length > 10 ? " ほか" : ""})。参照元を直してから消すか、参照切れになってよいときだけ force: true を付けてください。${JSON.stringify(summary)}` }] } };
+    return { kind: "return", result: { isError: true, content: [{ type: "text", text: `エラー: ${target.label} は、${references.length} 件の設計から参照されているため、消していません (${list}${references.length > 10 ? " ほか" : ""})。参照元を直してから消すか、参照切れになってよいときだけ force: true を付けてください。${JSON.stringify(summary)}${codeTag("CONFLICT", name)}` }] } };
   }
   // 消す前に、いまの内容を保存前の版に残す。残せなかったら消さない (#1798)
   let kept: RemovedVersion | null = null;

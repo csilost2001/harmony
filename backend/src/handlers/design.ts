@@ -22,6 +22,7 @@ import { listEntityVersions, readCurrentVersioned, restoreEntityVersionToFile, R
 import { persistDerivedUuids, repairRegistry } from "../workspaceHealth.js";
 import { migrateWorkspace } from "../schemaMigration.js";
 import { assertEntityIdMcp, stringList } from "../mcpHelpers.js";
+import { codeTag } from "../mcpGuard.js";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import type { RenameEntityType } from "../renameEntity.js";
 import type { DraftResourceType } from "../editSessionStore.js";
@@ -275,7 +276,7 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
       try {
         res = await restoreEntityVersionToFile(root, rt, id, a.versionId, { requireOverwrite: true, overwrite: a.overwrite === true });
       } catch (e) {
-        if (e instanceof RestoreTargetExistsError) throw new McpError(ErrorCode.InvalidRequest, e.message);
+        if (e instanceof RestoreTargetExistsError) throw new McpError(ErrorCode.InvalidRequest, `${e.message}${codeTag("CONFLICT", "designer__restore_version")}`);
         throw e;
       }
       broadcastRestored(wsBridge, wsId ?? null, rt, id, res);

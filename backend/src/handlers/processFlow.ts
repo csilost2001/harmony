@@ -1017,7 +1017,9 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
       const stepsMap: Record<string, unknown> = (stepsFile.steps && typeof stepsFile.steps === "object" && !Array.isArray(stepsFile.steps))
         ? stepsFile.steps as Record<string, unknown>
         : {};
-      const stepKey = namespacedKey(a.namespace as string, a.key as string);
+      // キーは工程の名前だけ (PascalCase)。名前空間はファイルの namespace に持ち、処理フローからは「名前空間:名前」で参照する (extensions.v3 の stepKinds)。
+      // 以前は「名前空間:名前」をキーにしていて、名前空間を渡すと必ずスキーマ違反で書けなかった (#1798 の試しで見つけた)
+      const stepKey = a.key as string;
       stepsMap[stepKey] = {
         label: typeof a.label === "string" ? a.label : a.key,
         icon: typeof a.icon === "string" ? a.icon : "",
@@ -1136,8 +1138,11 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
         const stepsMap = (removeFile.steps && typeof removeFile.steps === "object" && !Array.isArray(removeFile.steps))
           ? { ...(removeFile.steps as Record<string, unknown>) }
           : {};
-        const rmKey = namespacedKey(typeof a.namespace === "string" ? a.namespace : "", a.key as string);
+        // キーは名前だけ (extensions.v3)。古い形 (名前空間:名前) のキーも消す
+        const legacyKey = namespacedKey(typeof a.namespace === "string" ? a.namespace : "", a.key as string);
+        const rmKey = a.key as string;
         delete stepsMap[rmKey];
+        delete stepsMap[legacyKey];
         try {
           await writeExtensionsFile("steps", { ...removeFile, steps: stepsMap }, root, {
             onAfterWrite: () => wsBridge.broadcast({ wsId: root, event: "extensionsChanged", data: { type: "steps" } }),
@@ -1151,8 +1156,9 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
         const rtMap = (removeFile.responseTypes && typeof removeFile.responseTypes === "object" && !Array.isArray(removeFile.responseTypes))
           ? { ...(removeFile.responseTypes as Record<string, unknown>) }
           : {};
-        const rmRtKey = namespacedKey(typeof a.namespace === "string" ? a.namespace : "", a.key as string);
+        const rmRtKey = a.key as string;
         delete rtMap[rmRtKey];
+        delete rtMap[namespacedKey(typeof a.namespace === "string" ? a.namespace : "", a.key as string)];
         try {
           await writeExtensionsFile("responseTypes", { ...removeFile, responseTypes: rtMap }, root, {
             onAfterWrite: () => wsBridge.broadcast({ wsId: root, event: "extensionsChanged", data: { type: "responseTypes" } }),
