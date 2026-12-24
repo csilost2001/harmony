@@ -115,6 +115,8 @@ category: schema
 
 **判断**: `event` 配下に `effects[]` を追加。既存 `handlerFlowId` は維持し、effect の一種扱いにはしない (UI ローカル効果と処理起動は概念分離)。
 
+**行う時** (#1768 で決めた。[screen-unified-editor.md](screen-unified-editor.md) 2.3.4): 効果は、呼んだアクション (`handlerFlowId` / `handlerActionId`) が終わったあとに、並んだ順に行う。画面の名前は「終わったあとにすること」(右の詳細の「動き」で、イベントの行の中に畳んで出す)。処理の前の確認の窓は、効果でなく処理フロー (または画面横断の振る舞い) で書く。
+
 ### 3.3 ProcessFlow の internal reusable call 抽象 (#1066 で AJV gate 対象化済)
 
 **追加済**: `#1066` で ProcessFlow に `componentCall` step kind を追加。Generic Definition Catalog の `component-definition` を参照する。

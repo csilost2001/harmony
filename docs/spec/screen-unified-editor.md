@@ -6,7 +6,7 @@ category: ui
 
 # 画面の設計を 1 つの画面にまとめる — 仕様書
 
-**Status**: 実装中。ISSUE [#1768](https://github.com/csilost2001/harmony/issues/1768) の「進め方」の 2。6.1 の PR 1 (土台) は main に入った。PR 2 (1 つの編集) の形は 4.8
+**Status**: 実装中。ISSUE [#1768](https://github.com/csilost2001/harmony/issues/1768) の「進め方」の 2。6.1 の PR 1 (土台)・PR 2 (1 つの編集) は main に入った。PR 2 の形は 4.8、PR 3 (右の詳細) の形は 2.8
 **関連**: [screen-layout.md](screen-layout.md) (業務部品の木と画面デザイナ) / [screen-items.md](screen-items.md) (画面項目の形) / [edit-session-protocol.md](edit-session-protocol.md) / [edit-session-draft.md](edit-session-draft.md) / [ui-first-run-ux.md](ui-first-run-ux.md) 1 章 / [schema-governance.md](schema-governance.md) / 報告書 [ui-simplification-2026-12.md](../reports/ui-simplification-2026-12.md) の案 1 と、押すと動く見本 [a1-try.html](../reports/ui-simplification-2026-12/mock/a1-try.html)
 
 ## 0. この仕様書の読み方
@@ -24,8 +24,8 @@ category: ui
 |---|---|---|
 | 【#1764】 | 続きの帯 (`ResumeDraftBanner`。窓でなく帯で [続ける] [捨てる])・中身で比べる続きの判断 (`useLeftoverDraft` / `judgeLeftover`。比べは `deepEqual`、件数は `diffJson` の違いの数)・「編集を終える」(`endEditingOrConfirm`。保存済みなら確認なし)・保存の応答の前に打った変更の守り (`beginSave` / `postSave`)・タブごとの下書き (`draftStorage.ts` の `saveTabDraft`)・つなぎ直したときの送り直し (`useResyncDraftOnReconnect`) (#1783) | 4.4 の「中身が同じ」は `deepEqual`。前の版の続きの「変えた所の件数」だけは、項目・部品の数で数える (選ぶ窓に、どの所が重なるかを出すため。`utils/legacyScreenDrafts.ts`)。X-01・X-02 の守りは、1 つの編集 (`useScreenEditorHost`) がそのまま使う |
 | 【#1765】 | 編集画面の上の段は 1 段 (`EditorHeader`。パンくず・題・編集の操作・元に戻す・道具・その他。頁の見出しは編集画面が持つ `pageHeaderOwners`) (#1790) | 2.1 の「見出しの 3 段の形」は、この 1 段。「デザイン \| 表で見る」は題の横に置く。7 章 A・I の【#1765】の行は、この 1 段の中の置き場所 |
-| 【#1766】 | 言葉の対応表 ([ui-terms.md](ui-terms.md) 1.5 章) と検査 (`uiTermsAudit.test.ts`)。画面項目と画面デザイナは 3 章の表と `EDITORS_NOT_YET` に残してある。あまり使わない設定の「基本だけ / すべて」(`AdvancedFold`。4 章) (#1792) | 2.5 の名前は、欄を作り直す PR 3・4 で入れ、3 章の表と `EDITORS_NOT_YET` から外す (8 章)。PR 2 は欄を作り直さないので、変えない |
-| 【#1767】 | 要確認の「直す」の飛び先 (`shared/src/analysis/issueJump.ts`。画面項目は項目定義の画面 `/screen/items/<ID>` の、そこにある欄 `SCREEN_ITEMS_VIEW_FIELDS` まで。`useJumpSelect` が道ごとに選ぶ) と、[design-check.md](design-check.md)「要確認の飛び先」(#1789) | PR 2 では、`/screen/items/<ID>` が同じタブの表で見るで開くので、今の飛び先がそのまま届く。2.7.3 の表に替えるのは PR 3 |
+| 【#1766】 | 言葉の対応表 ([ui-terms.md](ui-terms.md) 1.5 章) と検査 (`uiTermsAudit.test.ts`)。画面項目と画面デザイナは 3 章の表と `EDITORS_NOT_YET` に残してある。あまり使わない設定の「基本だけ / すべて」(`AdvancedFold`。4 章) (#1792) | 2.5 の名前は、欄を作り直す PR 3・4 で入れ、3 章の表と `EDITORS_NOT_YET` から外す (8 章)。PR 2 は欄を作り直さないので、変えない。PR 3 で、右の詳細 (`screen-layout/inspector/`・`LayoutInspector.tsx`・`screen-items/EventEffectsEditor.tsx`) を検査の対象 (`SCOPE`) に入れ、`EDITORS_NOT_YET` の 2 つのフォルダから、その所だけを外した (`except`)。表で見る (項目定義の表) は PR 4 |
+| 【#1767】 | 要確認の「直す」の飛び先 (`shared/src/analysis/issueJump.ts`。画面項目は項目定義の画面 `/screen/items/<ID>` の、そこにある欄 `SCREEN_ITEMS_VIEW_FIELDS` まで。`useJumpSelect` が道ごとに選ぶ) と、[design-check.md](design-check.md)「要確認の飛び先」(#1789) | PR 2 では、`/screen/items/<ID>` が同じタブの表で見るで開くので、今の飛び先がそのまま届く。PR 3 で 2.7.3 の表に替えた: 画面の指摘の行き先はデザイン (`/screen/design/<ID>`) で、項目は置いた部品を選んで右の詳細の欄まで、部品の欄 (行き先・見た目・画面項目の割り当て) も欄まで届く。`SCREEN_ITEMS_VIEW_FIELDS` は消した (表で見るの行の欄の印は frontend の `utils/issueJump.ts` に残る。画面に置いていない項目は表で見るで開くため) |
 | #1775 | 保存で原本に書けなければ、どの種類でも保存の失敗 (X-21)・一覧の要約だけが書けなければ保存は成功のまま知らせる (X-17)・編集セッションを通らない書き込み (AI) のあとの保存は上書き確認 (`editSession.rebase` と原本の版。X-09)・項目定義で ID を変えると同じ画面の参照も付け替え、処理フローから参照があれば「保存して変える」(X-10) (#1778) | 4.1 の表の「書けなかったとき (今)」と、4.7 の X-09・X-10・X-17・X-21 の「今」は、#1775 の前の形。どれも直っていて、試験は `backend/src/wsBridge/editSessionSaveSafety.test.ts` (U-6・U-8・U-10) と `ScreenItemsView.saveSafety.test.tsx`。1 つの編集は、この守りをそのまま使う |
 | PR 1 (土台) | 読み込み・保存の重ね方 (`screenEditorDocumentFromScreen` / `applyScreenEditorSave`)・同じ画面の中の ID の付け替え (`renameItemInScreen`)・新しい点検 (`screenBehavior.ts`)・言葉と飛び先の表 (`screenEditorTerms.ts`) (#1781) | PR 2 で、今の 2 つの画面 (`screenItemsStore.ts` の読み書き・項目定義の ID の付け替え `renameItemInDocument`) と backend (`writeScreenItems`) を、この関数に寄せた (同じ処理を 2 つ持たない) |
 
@@ -307,6 +307,31 @@ category: ui
 | 項目の `id` (同じ ID が 2 つ・命名規約) | (見た目のまま) | 右の詳細の頭の項目 ID (2.6) |
 | `refKey`・`defaultValue`・`formula` など (今の画面で直せない欄) | データ | その他の欄 (読むだけ)。直す道が無いことを指摘の横に出す |
 | 欄の分からない指摘 | チェック | (その項目を選ぶまで) |
+
+### 2.8 PR 3 (右の詳細) の実装の形
+
+2.2〜2.6・2.7.3・5.2 を、次の形で作った。表で見るの行を開く 3 つの欄は、まだ残る (6.1 の PR 3 の行。同じ欄が 2 か所に出るが、同じ文書を書くので食い違わない)。
+
+| 所 | 形 |
+|---|---|
+| 右の詳細 | `screen-layout/LayoutInspector.tsx` の部品の欄を、頭 (部品の種類・項目名・項目 ID と、前へ・後ろへ・複製・削除・選びを外す) と 4 つのタブに分けた。タブの中身は `screen-layout/inspector/` の `LookTab`・`DataTab`・`BehaviorTab`・`CheckTab`。押せるタブと理由・指摘の直す欄・出す欄の規則は `inspectorModel.ts` (ブラウザなしの試験 `inspectorModel.test.ts`) |
+| タブを保つ | 開いているタブは、部品を選び替えても、表示を切り替えても保つ (画面の設計 `ScreenEditor` が持つ)。選び替えた部品でそのタブが押せなければ「見た目」【仮の決め】 |
+| キー | タブの並びは F6 の領域 (「右の詳細のタブ」)。← → でタブを移る (押せないタブは飛ばす) |
+| 頭の ID | 項目のある部品は項目 ID、無い部品は部品 ID を出す (2.6)。部品 ID の欄は「見た目」の「その他」(項目のある部品では最初は畳む)。頭の ID を押して打つ形と「項目の ID に合わせる」は、表で見るの ID の欄と合わせて PR 4 で作る (PR 3 では頭の ID は読むだけ。項目 ID は今までどおり表で見るで変える) |
+| 見た目 | 項目名・表示文言 (項目のあるボタンでは、項目名と違う値があるときだけ「表示文言 (項目名と違う)」)・強調・入力例・補足説明・種類ごとの見え方・一覧の表題 (U-10。欄を足した)・この幅では出さない (詳しい設定)・メモ (説明 (設計書用)・設計メモ)・その他 (部品 ID・独自部品として登録) |
+| データ | 画面項目の割り当て・型 (構造の型は読むだけ)・入出力・値の出所と保存先 (`BindingEditor.tsx`。入力の項目にも出す。5.2)・一覧の絞り込み (問い合わせの名前。今の近道を残す)・必須・画面に表示しない・最小桁 / 最大桁・最小値 / 最大値 / 刻み・選択肢・詳しい設定 (入力書式・表示書式・読み取り専用・使えない・表示する条件・使える条件)・入力の誤りのときの文 (5 つと「下書きを入れる」。ほかのキーは読むだけ)・一覧の列・その他の欄 (読むだけ。U) |
+| 列から入れる | 列を選ぶと、項目にまだ入っていない型・最大桁・必須を列から入れ、「列から入りました: 最大桁 20・必須 あり (あとで変えられます)」と知らせる (`utils/itemColumnMismatch.ts` の `fillFromColumn`)。すでに入っている値は変えず、違えば「チェック」に「列に合わせる」で出る |
+| 動き | `BehaviorTab.tsx`。ボタンの「押したとき」(イベントが無ければ「押したら移る画面」と「処理を呼ぶ…」、あれば処理と「終わったら」)・リンクの「押したら移る画面」・イベントの一覧 (原本の順・全部・名前の無い種類は札つき)・行を開くと種類 / 表示名 / 呼ぶ処理フロー / アクション / 渡す値 / 終わったら (ボタン以外は処理フローの画面遷移の工程を読むだけ) / 終わったあとにすること (畳む)・「イベントを足す」(`screenEventKindsToAdd` と「ほかの名前…」)・一覧の「行を選べる」「行のリンク」 |
+| 処理を呼ぶ… | 項目の無いボタンでは、部品 ID と同じ ID (使われていれば番号を付けた ID) と表示文言で項目を作り、選んだ処理フローの押したときのイベントといっしょに 1 回で足す (元に戻すも 1 回) |
+| 足すイベント | 種類を選ぶと、処理フローを選ぶ欄だけの仮の行が出る。処理フローを選ぶまで原本に書かない (2.3.1 の【仮の決め】のとおり)。仮の行は部品を選び替えると消える (まだ原本に何も無いので、失う値は無い) |
+| 渡す値 | アクションの入力 (`inputs[]`) を行に並べ、値は今と同じ補完 (`@screen` / `@this` / `@self` / `@conv`)。同じ ID の画面項目があれば「候補: 〇〇」(押したときだけ書く)。入力に無い名前の受け渡しは消さずに「入力に無い」の札で並べる。値が入力の項目 1 つで、その項目が列に結ばれていなければ「列を選ぶ」(その項目を選び、データの値の出所と保存先へ移る。見本の形)。アクションの入力・画面遷移の工程は、ワークスペースの参照 (`hooks/useWorkspaceReferences.ts`) がアクションごとに持つ (画面遷移の工程の読み方は点検と同じ `actionScreenTransitions`) |
+| 終わったあとにすること | 効果の欄は、表で見るのイベントの行と同じ部品 (`screen-items/EventEffectsEditor.tsx`。種類の名前は `SCREEN_EVENT_EFFECT_LABELS`) |
+| チェック | `CheckTab.tsx`。画面の点検 (今の中身から)・設計の点検 (`designer__check_design` と同じ。この画面を編集中の中身に差し替えて、打つのが止まってから点検する。`inspector/useScreenDesignIssues.ts`)・規約の参照の誤り・列との食い違い、のうち、この部品・項目の分。同じ指摘 (機械向けの文が同じ) は 1 つだけ出す。数はタブの札。それぞれに「直す」(欄のタブを開いて印。イベントの欄は、その行を開く)、列との食い違いは「列に合わせる」でその場で直せる。下に「ほかの部品の指摘 N 件」。直す欄のタブの頭にも、その欄の指摘を出す |
+| 何も選ばない右の詳細 | 今のまま。要確認の行を押すと、その部品を選び「チェック」を開く |
+| 要確認の飛び先 | 2.7.3 の表で、デザインの右の詳細の欄 (`data-detail-field` の印) まで届く (`utils/issueJump.ts` の `locateDetailField`)。画面に置いていない項目は、表で見るで開き、行の欄にあれば印 (右の詳細は部品のもののため。表で見るの右の詳細は PR 4) |
+| 打ちかけの値 | 文字の欄は打つたびに文書へ書く (元に戻すの履歴には、欄を離れたときに 1 つ積む)。1 行 1 件の選択肢・部品 ID のように打ちかけを欄の中にだけ持つ欄は、欄が外れる (部品の選び替え・詳細を閉じる・表示の切り替え) ときにも確定させる (`inspector/inspectorFields.tsx` の `DraftField`)。欄の種類ごとに、切り替え・Ctrl+S・別のタブ・戻る・部品の選び替え・詳細を閉じる、で消えないことを E2E で確かめる |
+| 消したときの知らせ | 部品を消して、その部品だけが使っていた項目も消えたときは、数とイベント・結びを持っていた数を「元に戻す」つきで知らせる。右クリックに「部品だけ外す (項目は残す)」(X-11)。表で見るで、置いた項目の行を消すときは「部品も消す / 項目だけ消して部品を残す / やめる」を聞く (X-12) |
+| 見出し | 紙面の見え方の確かめ (設計情報・寸法・サンプル値・画面の状態。設計には保存しない) を「表示 ▾」の 1 つにまとめ、使っている数を札に出す。編集中のデザインの見出しは 1280px・1366px で 2 行 (69px。前は 3 行・99px)、1600px で 1 行 |
 
 ## 3. 決まったこととの突き合わせ
 
@@ -1089,14 +1114,14 @@ category: ui
 | [edit-session-protocol.md](edit-session-protocol.md) の保存の手順 | 画面 (`screen-item`) の書き込みの失敗を保存の失敗として返すこと・失敗した保存の記録の扱い (4.3・X-21) | PR 1 |
 | [edit-session-draft.md](edit-session-draft.md) | 画面の下書きの名前 (`draft-screenEditor-<ID>`)・古い 2 つの名前の読み方・下書きの時刻と、古い 2 つの下書きの引き継ぎ (4.2・4.4) | PR 2 |
 | [design-check.md](design-check.md) | 新しい点検 (5.3 の info 3 つ) | PR 1 |
-| [ux-operations.md](ux-operations.md) 8 章ほか・ショートカットの一覧 | 表で見るとデザインで、Ctrl+D の意味が違うこと (N-10)・F6 の移り先に右の詳細のタブ | PR 3 |
+| [ux-operations.md](ux-operations.md) 8 章ほか・ショートカットの一覧 | 表で見るとデザインで、Ctrl+D の意味が違うこと (N-10)・F6 の移り先に右の詳細のタブ | PR 3 (済み: [ui-keyboard.md](ui-keyboard.md) 3 章・6 章) |
 | [quick-open.md](quick-open.md) | 画面項目の行き先の名前「(表で見る)」 | PR 2 |
 | [screen-items.md](screen-items.md) | 入力の項目の結びの意味 (5.1) への案内 | PR 1 |
-| [generic-definition-layer.md](generic-definition-layer.md) 3.2 | 効果を行う時 (呼んだアクションが終わったあと。2.3.4) | PR 3 |
+| [generic-definition-layer.md](generic-definition-layer.md) 3.2 | 効果を行う時 (呼んだアクションが終わったあと。2.3.4) | PR 3 (済み) |
 | [workspace-health.md](workspace-health.md) | 一覧の要約が古いままの検出と直し (4.3) | PR 2 |
 | `ai-skills/generate-code/SKILL.md` Step 3-B | 部品の表の `button` の行 (イベントがあれば送信し、成功したら `screenRef` へ。2.3.3)・効果の時 (2.3.4)・入力の項目の列の結びと、工程の書く列が正であること (5.1・5.3) | PR 1 |
 | [process-flow-*.md](README.md) の画面遷移の工程 | ボタンの「終わったら」との順 (2.3.3 の表) | PR 1 |
 | `docs/user-guide/ui-reference/screen-designer.md`・`screen-items.md`・`screen-list.md`・`common-operations.md` | 1 つの画面の操作として書き直す (実画面で確かめた日を書く) | PR 4 |
-| 前の弾の言葉の対応表 (【#1766】) | 2.5 の名前 | PR 3・4 |
-| 前の弾の飛び先の対応表 (【#1767】) | 2.7.3 の画面項目の分 | PR 3 |
+| 前の弾の言葉の対応表 (【#1766】) | 2.5 の名前 | PR 3 (右の詳細の分。済み: [ui-terms.md](ui-terms.md) 1.5・3 章)・PR 4 (表で見る) |
+| 前の弾の飛び先の対応表 (【#1767】) | 2.7.3 の画面項目の分 | PR 3 (済み: [design-check.md](design-check.md)「要確認の飛び先」) |
 | `docs/AI-INDEX.md`・`docs/codemap.md` | 画面の設計の入口が 1 つになったこと | PR 4 |
