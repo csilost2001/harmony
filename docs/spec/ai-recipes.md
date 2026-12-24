@@ -43,20 +43,31 @@ OpenAPI があるなら、`import_openapi` (予行 → `apply: true`) で HTTP �
 1. `get_flow_story` — 全体を文章で読む(短い)
 2. `list_steps` — 番号と id。大きいときは `limit` / `offset`
 3. `get_step` — 直す工程の原本と、親の経路
-4. `edit_steps` — 複数の直しは 1 回で (全部成功か何も保存しない)。画面で開かれていると断られる — そのときは `update_step` など(画面に適用され、保存で確定する)
+4. `edit_steps` — 複数の直しは 1 回で (全部成功か何も保存しない)。画面で開かれていると断られる — そのときは `update_step` など (人が画面で編集中なら画面に当たり、保存で確定する。見ているだけの画面なら原本に書き、画面は読み直す。#1797)
+   - 全体を `update_process_flow` で置き換えるときは、`get_process_flow` の `_version` を `baseVersion` に渡す (下の「丸ごと置き換える」)
 5. 条件を直したら `analyze_branches`。通る道を確かめるなら `walk_flow` (`choices` に選ぶ道を並べる)。最後に `check_design` (指摘の `hint` に直し方)
 
 ## 3. テーブルを作る
 
 - DDL があるなら `import_ddl` (予行 → `apply: true`。大きいときは `ids` で選ぶ)
-- なければ `add_table` → `update_table`(カラム・インデックス・制約)。規約の命名は `get_conventions`
+- なければ `add_table` → `get_table` → `update_table`(カラム・インデックス・制約。`get_table` の `_version` を `baseVersion` に)。規約の命名は `get_conventions`
 - `generate_ddl` / `generate_er_mermaid` で確かめ、`check_design`
 
 ## 4. 画面を作る・直す
 
 1. `list_screens` / `get_screen_layout`(部品の木)。部品は `list_layout_components`
-2. `add_screen` → `set_screen_layout`。画面項目の名前は規約に合わせる (`rename_screen_item`、確認は `check_screen_item_refs`)
+2. `add_screen` → `get_screen_layout` → `set_screen_layout` (`get_screen_layout` の `version` を `baseVersion` に)。返りの `addedDuplicateIds` (画面項目・部品の id の重なり) と `addedSchemaErrors` を直す。画面項目の名前は規約に合わせる (`rename_screen_item`、確認は `check_screen_item_refs`)
 3. 画面項目と処理フローの結びつきは [screen-items.md](screen-items.md)
+
+## 4.5 丸ごと置き換える (ほかの人・AI の変更を消さない。#1797)
+
+1. 1 件ずつ読む道具 (`get_table`・`get_design`・`get_process_flow`・`get_screen_layout`・`get_business_flow`・`get_report`・`get_page_layout`・`get_conventions`・`get_tech_stack`・`list_layout_components`) で中身と版 (`_version` / `version` / `versions`) を読む。一覧・検索・一部だけ読む道具の返りには版が無い
+2. 読んだ中身を直し、版を `baseVersion` に付けて置き換える道具を呼ぶ。返りの `version` は書いたあとの版 (続けて書くときに使う)
+3. 「ほかの変更があります。読み直してください」で断られたら、何も書かれていない。**中身を読み直してから**、直したい所をいまの中身に当て直して、新しい版で呼び直す (版だけを書き写さない)
+4. 新しく作るだけなら `create: true` (同じ id があれば断る)。戻す・取り込み直すなど、ほかの変更を消してよいと決めたときだけ `overwrite: true`
+5. 返りの `editing` (「編集中の人がいます」) があれば、人の保存のときに確認が出る。`addedSchemaErrors`・`addedDuplicateIds` は、この書き込みで増えた問題
+
+詳細: [mcp-design-access.md](mcp-design-access.md)「丸ごと置き換える道具の版の確かめ」
 
 ## 5. 名前を変える・付け替える
 

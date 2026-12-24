@@ -202,8 +202,8 @@ describe("接続の URL で作業先を決める (?workspace=)", () => {
     const defA = JSON.parse(texts(await call(x, "designer__get_table", { tableId: tA.id }))[0]) as Record<string, unknown>;
     const defB = JSON.parse(texts(await call(y, "designer__get_table", { tableId: tB.id }))[0]) as Record<string, unknown>;
     await Promise.all([
-      call(x, "designer__update_table", { tableId: tA.id, definition: { ...defA, description: "A を直した" } }),
-      call(y, "designer__update_table", { tableId: tB.id, definition: { ...defB, description: "B を直した" } }),
+      call(x, "designer__update_table", { tableId: tA.id, baseVersion: defA._version, definition: { ...defA, description: "A を直した" } }),
+      call(y, "designer__update_table", { tableId: tB.id, baseVersion: defB._version, definition: { ...defB, description: "B を直した" } }),
     ]);
     const backups = (ws: string) => { const d = path.join(ws, ".harmony-backups", "harmony", "tables"); return fs.existsSync(d) ? fs.readdirSync(d) : []; };
     expect(backups(wsA)).toContain(tA.id + ".json");
@@ -496,7 +496,7 @@ describe("返りの作業先の形 (content の数を変えない) と、_worksp
     const c = await connectHttp(q(wsA));
     const t = (await listTables(c)).find((x) => x.physicalName === "a_1")!;
     const def = JSON.parse(texts(await call(c, "designer__get_table", { tableId: t.id }))[0]) as Record<string, unknown>;
-    const r = await call(c, "designer__update_table", { tableId: t.id, definition: { ...def, _workspace: { name: "販売 (本体)", path: wsA }, description: "渡し直した" }, _workspace: { path: wsA } });
+    const r = await call(c, "designer__update_table", { tableId: t.id, baseVersion: def._version, definition: { ...def, _workspace: { name: "販売 (本体)", path: wsA }, description: "渡し直した" }, _workspace: { path: wsA } });
     expect((r as Res).isError).toBeFalsy();
     const saved = fs.readFileSync(path.join(wsA, "harmony", "tables", `${t.id}.json`), "utf-8");
     expect(saved).toContain("渡し直した");

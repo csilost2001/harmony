@@ -25,7 +25,12 @@ import { isValidEntityId } from "../security/idValidator.js";
 import { assertEntityIdMcp, stringList, type ToolHandler } from "../mcpHelpers.js";
 import { assertSafeName } from "../security/idValidator.js";
 import { wsBridge } from "../wsBridge.js";
-import { conventionsFile, ensureDataDirFromRoot, withFileLock, withProjectLock } from "../storageCore.js";
+import { conventionsFile, ensureDataDirFromRoot, genericDefinitionsDir, harmonyFile, resolveDataRoot, withFileLock, withProjectLock } from "../storageCore.js";
+import path from "node:path";
+import { validateBySchemaFile, validateDocSchema, validateGenericDefinitionSchema } from "../projectStorageSchema.js";
+import { locateEntityFile } from "../fileVersions.js";
+import { readFileVersion } from "../writeExpectations.js";
+import { assertSameId, guardReplace, inheritIdentity, isRefusal, jsonDone, stripReadMeta, withVersionField, writeIssues } from "../mcpReplaceGuard.js";
 import { listConventionEntries, planConventionUpdate, summarizeConventions, type UpdateOp } from "../conventionEntries.js";
 import { workspaceContextManager } from "../workspaceState.js";
 
@@ -60,6 +65,18 @@ async function createdAtOf(kind: "table" | "processFlow", id: string, root: stri
   const e = await readEntityReadOnly(kind, id, root).catch(() => null);
   const meta = isRecord(e) ? (kind === "processFlow" && isRecord(e.meta) ? e.meta : e) : null;
   return meta && typeof meta.createdAt === "string" ? meta.createdAt : undefined;
+}
+
+/** 読む道具の返りに、版の欄を足す (#1797) */
+const withVersion = (obj: unknown, version: string | null) => json(withVersionField(obj, version));
+
+/** harmony.json の中の技術スタック */
+const techStackPick = (p: unknown): unknown => (isRecord(p) ? p.techStack : undefined);
+
+/** シーケンス・ビュー・ビュー定義・汎用定義の原本のファイル */
+async function designFile(root: string, kind: "sequence" | "view" | "viewDefinition" | "genericDefinition", idOrName: string, definitionKind?: string): Promise<string> {
+  if (kind === "genericDefinition") return path.join(genericDefinitionsDir(await resolveDataRoot(root), definitionKind!), `${idOrName}.json`);
+  return (await locateEntityFile(root, kind === "viewDefinition" ? "view-definition" : kind, idOrName)).absPath;
 }
 
 export const DESIGN_KINDS = ["sequence", "view", "viewDefinition", "genericDefinition"] as const;
@@ -109,36 +126,64 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
       if (kind === "genericDefinition") {
         const dk = definitionKindOf(a);
         try { assertSafeName(a.name, "name"); } catch (e) { throw bad((e as Error).message); }
+        // 版は中身より先に読む (間にほかの書き込みが入っても、版が古い側になり、書くときに安全に断られる。#1797)
+        const gdVersion = await readFileVersion(await designFile(root, kind, a.name as string, dk));
         const found = await readGenericDefinition(a.name as string, dk, root);
         if (!found) throw bad(`${dk}「${a.name}」が見つかりません (designer__list_designs で一覧)`);
-        return json(found);
+        return withVersion(found, gdVersion);
       }
       assertEntityIdMcp(a.id, "id");
       const read = kind === "sequence" ? readSequence : kind === "view" ? readView : readViewDefinition;
+      const docVersion = await readFileVersion(await designFile(root, kind, a.id)); // 版は中身より先に読む (#1797)
       const found = await read(a.id, root);
       if (!found) throw bad(`${kind}「${a.id}」が見つかりません (designer__list_designs で一覧)`);
-      return json(found);
+      return withVersion(found, docVersion);
     }
 
     case "designer__save_design": {
       const kind = kindOf(a);
       if (!isRecord(a.design)) throw bad("design は JSON のオブジェクトで指定してください");
+      const design = stripReadMeta({ ...a.design });
       if (kind === "genericDefinition") {
         const dk = definitionKindOf(a);
-        const nm = typeof a.name === "string" ? a.name : typeof a.design.name === "string" ? a.design.name : undefined;
+        const nm = typeof a.name === "string" ? a.name : typeof design.name === "string" ? design.name : undefined;
         try { assertSafeName(nm, "name"); } catch (e) { throw bad((e as Error).message); }
-        if (typeof a.name === "string" && typeof a.design.name === "string" && a.name !== a.design.name) throw bad(`name「${a.name}」と design.name「${a.design.name}」が違います。どちらかにそろえてください`);
-        if (typeof a.design.kind === "string" && a.design.kind !== dk) throw bad(`design.kind「${a.design.kind}」が definitionKind「${dk}」と違います`);
-        await writeGenericDefinition(nm!, dk, { ...a.design, kind: dk, name: nm }, root);
+        if (typeof a.name === "string" && typeof design.name === "string" && a.name !== design.name) throw bad(`name「${a.name}」と design.name「${design.name}」が違います。どちらかにそろえてください`);
+        if (typeof design.kind === "string" && design.kind !== dk) throw bad(`design.kind「${design.kind}」が definitionKind「${dk}」と違います`);
+        const doc: Record<string, unknown> = { ...design, kind: dk, name: nm };
+        const out = await guardReplace("designer__save_design", root, {
+          file: await designFile(root, kind, nm!, dk), label: `${dk}「${nm}」`,
+          session: { resourceType: "generic-definition", resourceId: `${dk}__${nm}` }, readArgs: { kind, definitionKind: dk, name: nm },
+        }, a, async (prev) => {
+          inheritIdentity(prev, doc);
+          await writeGenericDefinition(nm!, dk, doc, root);
+          return writeIssues(prev, doc, async (d) => (await validateGenericDefinitionSchema(dk, d)) ?? []);
+        });
+        if (isRefusal(out)) return out;
         wsBridge.broadcast({ wsId: wsId(), event: "genericDefinitionChanged", data: { kind: dk, name: nm } });
-        return json({ saved: true, kind, definitionKind: dk, name: nm });
+        return jsonDone({ saved: true, kind, definitionKind: dk, name: nm }, out.fields, out.result);
       }
       assertEntityIdMcp(a.id, "id");
-      const doc = { ...a.design, id: a.id };
-      if (kind === "sequence") { await writeSequence(a.id, doc, root); wsBridge.broadcast({ wsId: wsId(), event: "sequenceChanged", data: { sequenceId: a.id } }); }
-      else if (kind === "view") { await writeView(a.id, doc, root); wsBridge.broadcast({ wsId: wsId(), event: "viewChanged", data: { viewId: a.id } }); }
-      else { await writeViewDefinition(a.id, doc, root); wsBridge.broadcast({ wsId: wsId(), event: "viewDefinitionChanged", data: { viewDefinitionId: a.id } }); }
-      return json({ saved: true, kind, id: a.id, note: "保存しました。スキーマ・参照の確認は designer__check_design で" });
+      // 引数の id と中身の id が違うときは断る (黙って引数の id で保存しない。#1797)
+      assertSameId("id", a.id, "design.id", design.id);
+      const id: string = a.id;
+      const doc: Record<string, unknown> = { ...design, id };
+      const docKind = kind === "sequence" ? "sequence" : kind === "view" ? "view" : "viewDefinition";
+      const out = await guardReplace("designer__save_design", root, {
+        file: await designFile(root, kind, id), label: `${kind}「${id}」`,
+        session: { resourceType: kind === "viewDefinition" ? "view-definition" : kind, resourceId: id }, readArgs: { kind, id },
+      }, a, async (prev) => {
+        inheritIdentity(prev, doc);
+        if (kind === "sequence") await writeSequence(id, doc, root);
+        else if (kind === "view") await writeView(id, doc, root);
+        else await writeViewDefinition(id, doc, root);
+        return writeIssues(prev, doc, (d) => validateDocSchema(docKind, d));
+      });
+      if (isRefusal(out)) return out;
+      if (kind === "sequence") wsBridge.broadcast({ wsId: wsId(), event: "sequenceChanged", data: { sequenceId: id } });
+      else if (kind === "view") wsBridge.broadcast({ wsId: wsId(), event: "viewChanged", data: { viewId: id } });
+      else wsBridge.broadcast({ wsId: wsId(), event: "viewDefinitionChanged", data: { viewDefinitionId: id } });
+      return jsonDone({ saved: true, kind, id, note: "保存しました。参照の確認は designer__check_design で" }, out.fields, out.result);
     }
 
     case "designer__delete_design": {
@@ -160,15 +205,17 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
     }
 
     case "designer__get_conventions": {
+      // 版は中身より先に読む (#1797)。版を返すのは全体を返すときだけ (一部だけの返りに版を付けると、中身を読まずに全体を置き換える使い方を誘う)
+      const convVersion = await readFileVersion(conventionsFile(await resolveDataRoot(root)));
       const c = await readConventions(root);
       if (!isRecord(c)) return { content: [{ type: "text" as const, text: "規約 (conventions.json) はまだありません (未設定)。designer__update_convention_entries か designer__save_conventions で作れます" }] };
       const filtered = ["category", "keyPrefix", "query", "keysOnly", "limit", "offset"].some((k) => a[k] !== undefined);
       if (!filtered) {
         const whole = JSON.stringify(c, null, 2);
-        if (whole.length <= CONVENTIONS_WHOLE_MAX_CHARS || a.full === true) return { content: [{ type: "text" as const, text: whole }] };
+        if (whole.length <= CONVENTIONS_WHOLE_MAX_CHARS || a.full === true) return { content: [{ type: "text" as const, text: JSON.stringify(withVersionField(c, convVersion), null, 2) }] };
         return json({
           tooLarge: true, chars: whole.length, ...(await summarizeConventions(c)),
-          note: `規約が大きい (${whole.length} 文字) ので、全体ではなく区分ごとの件数を返しました。category・keyPrefix・query・keysOnly・limit・offset で絞って読んでください (全体が要るときだけ full: true)。1 件ずつの追加・変更・削除は designer__update_convention_entries`,
+          note: `規約が大きい (${whole.length} 文字) ので、全体ではなく区分ごとの件数を返しました。category・keyPrefix・query・keysOnly・limit・offset で絞って読んでください (全体が要るときだけ full: true。全体の置き換え designer__save_conventions の baseVersion は、full: true の返りの _version)。1 件ずつの追加・変更・削除は designer__update_convention_entries`,
         });
       }
       for (const k of ["category", "keyPrefix", "query"] as const) if (a[k] !== undefined && typeof a[k] !== "string") throw bad(`${k} は文字列で指定してください`);
@@ -215,10 +262,19 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
 
     case "designer__save_conventions": {
       if (!isRecord(a.conventions)) throw bad("conventions は JSON のオブジェクトで指定してください");
+      const conventions = stripReadMeta({ ...a.conventions });
       const convFile = conventionsFile(await ensureDataDirFromRoot(root));
-      await withFileLock(convFile, () => writeConventions(a.conventions, root)); // 1 件ずつの更新と重ならないように
+      // 1 件ずつの更新と重ならないように、同じ鍵の中で版を確かめて書く
+      const out = await withFileLock(convFile, () => guardReplace("designer__save_conventions", root, {
+        // 規約が大きいと、引数なしの get_conventions は件数のまとめ (版なし) を返すので、読み直しは full: true で全体を読む
+        file: convFile, label: "規約 (conventions.json)", session: { resourceType: "convention", resourceId: "singleton" }, readArgs: { full: true },
+      }, a, async (prev) => {
+        await writeConventions(conventions, root);
+        return writeIssues(prev, conventions, async (d) => (await validateBySchemaFile("conventions.v3.schema.json", d)) ?? []);
+      }));
+      if (isRefusal(out)) return out;
       wsBridge.broadcast({ wsId: wsId(), event: "conventionsChanged", data: {} });
-      return json({ saved: true, note: "規約は全体を置き換えます。直した点は designer__check_design で確かめてください" });
+      return jsonDone({ saved: true, note: "規約は全体を置き換えます。直した点は designer__check_design で確かめてください" }, out.fields, out.result);
     }
 
     case "designer__import_ddl": {
@@ -300,20 +356,27 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
     }
 
     case "designer__get_tech_stack": {
+      const tsVersion = await readFileVersion(harmonyFile(root), techStackPick); // 版は中身より先に読む (#1797)
       const project = await readProject(root);
-      return isRecord(project) && project.techStack ? json(project.techStack) : { content: [{ type: "text" as const, text: "技術スタック (harmony.json の techStack) は未設定です。designer__save_tech_stack で設定できます" }] };
+      return isRecord(project) && project.techStack
+        ? withVersion(project.techStack, tsVersion)
+        : { content: [{ type: "text" as const, text: "技術スタック (harmony.json の techStack) は未設定です。designer__save_tech_stack で設定できます (create: true で作る)" }] };
     }
 
     case "designer__save_tech_stack": {
       if (!isRecord(a.techStack)) throw bad("techStack は JSON のオブジェクトで指定してください (designer / backend / database など)");
-      const techStack = a.techStack;
-      await withProjectLock(root, async () => {
+      const techStack = stripReadMeta({ ...a.techStack });
+      const out = await withProjectLock(root, async () => {
         const project = await readProject(root);
         if (!isRecord(project)) throw bad("harmony.json を読めません (ワークスペースを確かめてください)");
-        await writeProject({ ...project, techStack }, root);
+        return guardReplace("designer__save_tech_stack", root, { file: harmonyFile(root), pick: techStackPick, label: "技術スタック (harmony.json の techStack)" }, a, async () => {
+          await writeProject({ ...project, techStack }, root);
+          return { addedSchemaErrors: [], addedDuplicateIds: [] };
+        });
       });
+      if (isRefusal(out)) return out;
       wsBridge.broadcast({ wsId: wsId(), event: "projectChanged", data: { reload: true } });
-      return json({ saved: true, note: "技術スタックは全体を置き換えます" });
+      return jsonDone({ saved: true, note: "技術スタックは全体を置き換えます" }, out.fields, out.result);
     }
 
     default:

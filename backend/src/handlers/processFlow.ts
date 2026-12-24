@@ -52,6 +52,11 @@ import {
 import { assertEntityIdMcp, assertLocalIdMcp, saveAndBroadcast, type ToolHandler } from "../mcpHelpers.js";
 import { wsBridge } from "../wsBridge.js";
 import { withProjectLock } from "../storageCore.js";
+import { validateEntitySchema } from "../projectStorageSchema.js";
+import { locateEntityFile } from "../fileVersions.js";
+import { readFileVersion } from "../writeExpectations.js";
+import { guardReplace, hasEditingParticipant, inheritIdentity, isRefusal, textDone, stripReadMeta, writeIssues } from "../mcpReplaceGuard.js";
+import { allStepIdsOf } from "./flowBatch.js";
 import { assertEntityId, assertPathContained } from "../security/idValidator.js";
 
 type ResponseTypeEntry = {
@@ -381,6 +386,17 @@ async function handleAddResponseTypeExtension(params: {
   return { content: [{ type: "text", text: `responseTypes.${key} を追加/更新しました。` }] };
 }
 
+/**
+ * 工程の書き込みを、画面で編集中の処理フローだけ、ブラウザの編集中の中身に当てる (保存で確定)。
+ * 見ているだけ (編集を始めていない) の画面に当てると、保存の道が無く、読み直すと消える (#1797 A6)。
+ * そのときは null を返し、呼ぶ側が原本のファイルへ書いて、画面に知らせる (processFlowChanged。変更の無い画面は読み直す)
+ */
+async function applyInBrowserIfEditing(root: string, processFlowId: string, command: { id: unknown; type: string; params: unknown }): Promise<unknown | null> {
+  const editing = hasEditingParticipant(root, { file: "", label: "", session: { resourceType: "process-flow", resourceId: processFlowId } });
+  if (!editing) return null;
+  return wsBridge.tryCommand("applyProcessFlowMutation", command);
+}
+
 export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
   const a = args ?? {};
 
@@ -409,6 +425,8 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
       }
       // S-002 + #1294 I-2: ID validation (RFC #1284 移行期間 compat = EntityId | UUID v4)
       assertEntityIdMcp(a.processFlowId, "processFlowId");
+      // 版は、原本のファイルの版 (画面で開いている中身を返したときも、書くときに確かめるのはファイル)。版は中身より先に読む (間にほかの書き込みが入っても、版が古い側になり、書くときに安全に断られる。#1797)
+      const pfVersion = await readFileVersion((await locateEntityFile(root, "process-flow", a.processFlowId)).absPath);
       // browser-first: ProcessFlowEditor が開いていれば live 状態を取得
       const liveData = await wsBridge.tryCommand("getProcessFlow", { id: a.processFlowId });
       const pfData = liveData ?? await readProcessFlow(a.processFlowId, root);
@@ -416,7 +434,7 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
         throw new McpError(ErrorCode.InvalidParams, `処理フロー ${a.processFlowId} が見つかりません`);
       }
       const source = liveData ? "browser live (unsaved 変更を含む)" : "file";
-      const enriched = { _mcpSource: source, ...(pfData as Record<string, unknown>) };
+      const enriched = { _version: pfVersion, _mcpSource: source, ...(pfData as Record<string, unknown>) };
       return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }] };
     }
 
@@ -474,7 +492,7 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
       }
       // S-002 + #1294 I-2: ID validation (RFC #1284 移行期間 compat = EntityId | UUID v4)
       assertEntityIdMcp(a.processFlowId, "processFlowId");
-      const pfDef = a.definition as Record<string, unknown>;
+      const pfDef = stripReadMeta(a.definition as Record<string, unknown>);
       // #1294 I-2 review Should-fix #2: meta.id と URL/path 上の processFlowId の整合性 check
       // rename は I-6 スコープのため、本 PR では「不一致 = エラー」で sealed する。
       const pfMetaIn = isRecord(pfDef.meta) ? pfDef.meta : null;
@@ -486,15 +504,25 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
             `rename は本 ISSUE スコープ外 (I-6) のため、両者が一致する状態で update を送ってください。`,
         );
       }
+      const pfId: string = a.processFlowId;
       const pfNow = new Date().toISOString();
-      // v3: meta.updatedAt を更新 (legacy 互換のため root.updatedAt も touch)
-      const pfMeta = pfMetaIn ?? {};
-      pfMeta.updatedAt = pfNow;
-      pfDef.meta = pfMeta;
-      await writeProcessFlow(a.processFlowId, pfDef, root);
-
-      await syncProcessFlowEntry(a.processFlowId, pfDef, root, pfNow);
-      return { content: [{ type: "text", text: `処理フロー ${a.processFlowId} を更新しました。` }] };
+      const out = await guardReplace("designer__update_process_flow", root, {
+        file: (await locateEntityFile(root, "process-flow", pfId)).absPath, label: `処理フロー ${pfId}`,
+        session: { resourceType: "process-flow", resourceId: pfId }, readArgs: { processFlowId: pfId },
+      }, a, async (prev) => {
+        // v3: meta.updatedAt を更新 (legacy 互換のため root.updatedAt も touch)
+        const pfMeta = pfMetaIn ?? {};
+        pfDef.meta = pfMeta;
+        // 作成日時と uuid (meta の中) は、渡されなくても元のものを引き継ぐ (#1797)
+        inheritIdentity(prev, pfDef, "meta");
+        pfMeta.updatedAt = pfNow;
+        await writeProcessFlow(pfId, pfDef, root);
+        return writeIssues(prev, pfDef, (d) => validateEntitySchema("processFlow", d), (d) => ({ "工程 (アクションをまたぐ)": isRecord(d) ? allStepIdsOf(d as unknown as ProcessFlowDoc) : [] }));
+      });
+      if (isRefusal(out)) return out;
+      await syncProcessFlowEntry(pfId, pfDef, root, pfNow);
+      wsBridge.broadcast({ wsId: root, event: "processFlowChanged", data: { processFlowId: pfId } });
+      return textDone(`処理フロー ${pfId} を${out.replaced ? "更新" : "作成"}しました。`, out.fields, out.result);
     }
 
     case "designer__delete_process_flow": {
@@ -562,7 +590,7 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
       assertLocalIdMcp(a.actionId, "actionId");
       // browser-first: ProcessFlowEditor が開いていれば in-memory に適用
       // browser 側 mutation handler (applyProcessFlowMutation) は #1149 で v3 化済 (kind を直接受容)。
-      const addApplied = await wsBridge.tryCommand("applyProcessFlowMutation", {
+      const addApplied = await applyInBrowserIfEditing(root, a.processFlowId as string, {
         id: a.processFlowId, type: "designer__add_step", params: a,
       });
       if (addApplied) {
@@ -598,7 +626,7 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
       assertEntityIdMcp(a.processFlowId, "processFlowId");
       assertLocalIdMcp(a.stepId, "stepId"); // #1332 Codex 9 巡目 M3: stepId は schema (Step.id: LocalId) 規範
       const stepActionId = await resolveStepActionId(a, root);
-      const updApplied = await wsBridge.tryCommand("applyProcessFlowMutation", {
+      const updApplied = await applyInBrowserIfEditing(root, a.processFlowId as string, {
         id: a.processFlowId, type: "designer__update_step", params: a,
       });
       if (updApplied) {
@@ -624,7 +652,7 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
       assertEntityIdMcp(a.processFlowId, "processFlowId");
       assertLocalIdMcp(a.stepId, "stepId"); // #1332 Codex 9 巡目 M3: stepId は schema (Step.id: LocalId) 規範
       const stepActionId = await resolveStepActionId(a, root);
-      const rmApplied = await wsBridge.tryCommand("applyProcessFlowMutation", {
+      const rmApplied = await applyInBrowserIfEditing(root, a.processFlowId as string, {
         id: a.processFlowId, type: "designer__remove_step", params: a,
       });
       if (rmApplied) {
@@ -650,7 +678,7 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
       assertEntityIdMcp(a.processFlowId, "processFlowId");
       assertLocalIdMcp(a.stepId, "stepId"); // #1332 Codex 9 巡目 M3: stepId は schema (Step.id: LocalId) 規範
       const stepActionId = await resolveStepActionId(a, root);
-      const mvApplied = await wsBridge.tryCommand("applyProcessFlowMutation", {
+      const mvApplied = await applyInBrowserIfEditing(root, a.processFlowId as string, {
         id: a.processFlowId, type: "designer__move_step", params: a,
       });
       if (mvApplied) {
@@ -675,7 +703,7 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
       assertEntityIdMcp(a.processFlowId, "processFlowId");
       assertLocalIdMcp(a.stepId, "stepId");
       const stepActionId = await resolveStepActionId(a, root);
-      const nestApplied = await wsBridge.tryCommand("applyProcessFlowMutation", {
+      const nestApplied = await applyInBrowserIfEditing(root, a.processFlowId as string, {
         id: a.processFlowId, type: "designer__nest_step", params: a,
       });
       const label = a.direction === "indent" ? "インデント (直前の工程の配下へ)" : "アウトデント (親の次の位置へ)";

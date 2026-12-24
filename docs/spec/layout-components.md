@@ -152,9 +152,9 @@ schemas/v3/layout-components.v3.schema.json。
 | ツール | 内容 |
 |---|---|
 | `designer__get_screen_layout` | 画面の layout / items / 検証結果 |
-| `designer__set_screen_layout` | layout (と任意で items) を保存。検証結果は保存を妨げず返す |
+| `designer__set_screen_layout` | layout (と任意で items) を保存。検証結果は保存を妨げず返す。`get_screen_layout` の `version` を `baseVersion` に渡す (#1797) |
 | `designer__list_layout_components` | 独自部品の定義一覧 (使用箇所・定義の検証結果つき) |
-| `designer__save_layout_component` | 1 件追加 / 置換。定義にエラーがあると保存しない |
+| `designer__save_layout_component` | 1 件追加 / 置換。定義にエラーがあると保存しない。置き換えは `list_layout_components` の `versions[部品の id]` を `baseVersion` に (#1797) |
 | `designer__delete_layout_component` | 削除。使用中は `force: true` が必要 |
 
 ## 8. 設計書・コード生成との関係

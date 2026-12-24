@@ -35,7 +35,8 @@ export async function schemaMessages(doc: unknown): Promise<string[]> {
   return [...new Set(out)];
 }
 
-/** 全アクションの工程 id (入れ子を含む)。重複の検出に使う */
+/** 全アクションの工程 id (入れ子を含む)。重複の検出に使う (置き換えの道具の「増えた id の重なり」でも使う) */
+export function allStepIdsOf(doc: ProcessFlowDoc): string[] { return allStepIds(doc); }
 function allStepIds(doc: ProcessFlowDoc): string[] {
   const out: string[] = [];
   const walk = (steps: unknown[] | undefined) => {

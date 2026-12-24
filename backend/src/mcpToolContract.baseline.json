@@ -1936,6 +1936,12 @@
       "flowId"
     ],
     "properties": {
+      "baseVersion": {
+        "type": "string"
+      },
+      "create": {
+        "type": "boolean"
+      },
       "expectWorkspace": {
         "type": "string"
       },
@@ -1944,6 +1950,9 @@
       },
       "flowId": {
         "type": "string"
+      },
+      "overwrite": {
+        "type": "boolean"
       }
     }
   },
@@ -1952,11 +1961,20 @@
       "conventions"
     ],
     "properties": {
+      "baseVersion": {
+        "type": "string"
+      },
       "conventions": {
         "type": "object"
       },
+      "create": {
+        "type": "boolean"
+      },
       "expectWorkspace": {
         "type": "string"
+      },
+      "overwrite": {
+        "type": "boolean"
       }
     }
   },
@@ -1966,6 +1984,12 @@
       "kind"
     ],
     "properties": {
+      "baseVersion": {
+        "type": "string"
+      },
+      "create": {
+        "type": "boolean"
+      },
       "definitionKind": {
         "type": "string"
       },
@@ -1989,6 +2013,9 @@
       },
       "name": {
         "type": "string"
+      },
+      "overwrite": {
+        "type": "boolean"
       }
     }
   },
@@ -1997,11 +2024,20 @@
       "component"
     ],
     "properties": {
+      "baseVersion": {
+        "type": "string"
+      },
       "component": {
         "type": "object"
       },
+      "create": {
+        "type": "boolean"
+      },
       "expectWorkspace": {
         "type": "string"
+      },
+      "overwrite": {
+        "type": "boolean"
       }
     }
   },
@@ -2011,11 +2047,20 @@
       "pageLayoutId"
     ],
     "properties": {
+      "baseVersion": {
+        "type": "string"
+      },
+      "create": {
+        "type": "boolean"
+      },
       "data": {
         "type": "object"
       },
       "expectWorkspace": {
         "type": "string"
+      },
+      "overwrite": {
+        "type": "boolean"
       },
       "pageLayoutId": {
         "type": "string"
@@ -2028,8 +2073,17 @@
       "reportId"
     ],
     "properties": {
+      "baseVersion": {
+        "type": "string"
+      },
+      "create": {
+        "type": "boolean"
+      },
       "expectWorkspace": {
         "type": "string"
+      },
+      "overwrite": {
+        "type": "boolean"
       },
       "report": {
         "type": "object"
@@ -2057,8 +2111,17 @@
       "techStack"
     ],
     "properties": {
+      "baseVersion": {
+        "type": "string"
+      },
+      "create": {
+        "type": "boolean"
+      },
       "expectWorkspace": {
         "type": "string"
+      },
+      "overwrite": {
+        "type": "boolean"
       },
       "techStack": {
         "type": "object"
@@ -2118,6 +2181,9 @@
       "screenId"
     ],
     "properties": {
+      "baseVersion": {
+        "type": "string"
+      },
       "expectWorkspace": {
         "type": "string"
       },
@@ -2127,6 +2193,9 @@
       },
       "layout": {
         "type": "object"
+      },
+      "overwrite": {
+        "type": "boolean"
       },
       "refreshIntervalSeconds": {
         "type": "integer|null"
@@ -2292,11 +2361,17 @@
       "pageLayoutId"
     ],
     "properties": {
+      "baseVersion": {
+        "type": "string"
+      },
       "definition": {
         "type": "object"
       },
       "expectWorkspace": {
         "type": "string"
+      },
+      "overwrite": {
+        "type": "boolean"
       },
       "pageLayoutId": {
         "type": "string"
@@ -2309,11 +2384,20 @@
       "processFlowId"
     ],
     "properties": {
+      "baseVersion": {
+        "type": "string"
+      },
+      "create": {
+        "type": "boolean"
+      },
       "definition": {
         "type": "object"
       },
       "expectWorkspace": {
         "type": "string"
+      },
+      "overwrite": {
+        "type": "boolean"
       },
       "processFlowId": {
         "type": "string"
@@ -2418,11 +2502,20 @@
       "tableId"
     ],
     "properties": {
+      "baseVersion": {
+        "type": "string"
+      },
+      "create": {
+        "type": "boolean"
+      },
       "definition": {
         "type": "object"
       },
       "expectWorkspace": {
         "type": "string"
+      },
+      "overwrite": {
+        "type": "boolean"
       },
       "tableId": {
         "type": "string"
