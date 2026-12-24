@@ -28,9 +28,10 @@ describe("保存の形の印 (#1828)", () => {
     expect(p?.message).toContain("/w/a");
   });
 
-  it("この版が知っている分けた種類の名前は無い。split が空なら読める", () => {
-    expect(KNOWN_STORAGE_SPLITS).toEqual([]);
+  it("この版が知っている分けた種類の名前は、設計の一覧を持たない形 (entity-lists) だけ。split が空・知っている名前だけなら読める", () => {
+    expect(KNOWN_STORAGE_SPLITS).toEqual(["entity-lists"]);
     expect(checkWorkspaceFormat({ ...base, storageFormat: { version: 1, split: [] } })).toBeNull();
+    expect(checkWorkspaceFormat({ ...base, storageFormat: { version: 1, split: ["entity-lists"], writtenBy: "1.0.0" } })).toBeNull();
   });
 
   it("split に知らない名前が 1 つでもあれば断り、その名前を文に出す (version が知っている数でも)", () => {

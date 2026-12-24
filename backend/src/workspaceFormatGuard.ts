@@ -10,7 +10,7 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { SUPPORTED_SCHEMA_VERSION, checkWorkspaceFormat, UnsupportedWorkspaceFormatError, type WorkspaceFormatProblem } from "@harmony/shared";
+import { SUPPORTED_SCHEMA_VERSION, checkWorkspaceFormat, hasLegacyEntityLists, isEntityListsSplit, UnsupportedWorkspaceFormatError, type WorkspaceFormatProblem } from "@harmony/shared";
 
 export { UnsupportedWorkspaceFormatError };
 
@@ -86,7 +86,7 @@ export function workspaceFormatProblemAtSync(root: string): WorkspaceFormatProbl
 }
 
 /** ファイルの道から、それを含むワークスペース (harmony.json のあるフォルダ) を探す。いちばん近いもの。見つからなければ null */
-async function findWorkspaceRoot(filePath: string, maxDepth = 8): Promise<string | null> {
+export async function findWorkspaceRoot(filePath: string, maxDepth = 8): Promise<string | null> {
   let dir = path.dirname(path.resolve(filePath));
   for (let i = 0; i < maxDepth; i++) {
     try { if ((await fsp.stat(path.join(dir, "harmony.json"))).isFile()) return dir; } catch { /* 無い */ }
@@ -118,4 +118,23 @@ export async function workspaceFormatWriteGuard(filePath: string, data: unknown)
 export async function assertWorkspaceFormatForFile(filePath: string): Promise<void> {
   const root = await findWorkspaceRoot(filePath);
   if (root) await assertWorkspaceFormatAt(root);
+}
+
+/** ワークスペースの保存の形 (#1829): 一覧を持たない形か (印の split に entity-lists)・harmony.json に前の形の一覧もあるか・データフォルダ */
+export interface WorkspaceStorageState { entityListsSplit: boolean; legacyEntityLists: boolean; dataDir: string | null }
+const storageCache = new Map<string, { sig: string; state: WorkspaceStorageState | null }>();
+
+/** ワークスペース (root) の、いまディスクにある harmony.json から保存の形を読む。harmony.json が無い・読めなければ null。状態が変わらないあいだ読み直さない */
+export async function workspaceStorageStateAt(root: string): Promise<WorkspaceStorageState | null> {
+  const file = path.join(root, "harmony.json");
+  let sig: string;
+  try { const st = await fsp.stat(file); if (!st.isFile()) return null; sig = `${st.size}:${st.mtimeMs}:${st.ino}`; } catch { return null; }
+  const hit = storageCache.get(file);
+  if (hit && hit.sig === sig) return hit.state;
+  let data: unknown;
+  try { data = JSON.parse(await fsp.readFile(file, "utf-8")); } catch { storageCache.set(file, { sig, state: null }); return null; }
+  const dataDir = data && typeof data === "object" && typeof (data as { dataDir?: unknown }).dataDir === "string" ? (data as { dataDir: string }).dataDir : null;
+  const state: WorkspaceStorageState = { entityListsSplit: isEntityListsSplit(data), legacyEntityLists: hasLegacyEntityLists(data), dataDir: dataDir || null };
+  storageCache.set(file, { sig, state });
+  return state;
 }

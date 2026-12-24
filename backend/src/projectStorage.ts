@@ -21,7 +21,9 @@ import fsSync from "fs";
 import path from "path";
 import crypto from "node:crypto";
 import { logWarn } from "./serverLog.js";
-import { DOC_CONFLICT_MARK, DOC_EXISTS_MARK, applyScreenEditorSave } from "@harmony/shared";
+import { DOC_CONFLICT_MARK, DOC_EXISTS_MARK, applyScreenEditorSave, attachEntityListsBase, isEntityListsSplit, snapshotEntityLists } from "@harmony/shared";
+import { synthesizeEntityLists, takeEntityListsWriteReport } from "./registryFiles.js";
+import { assertEntityId } from "./security/idValidator.js";
 import { workspaceContextManager } from "./workspaceState.js";
 import { assertPathContained } from "./security/idValidator.js";
 import { expectationFor, guardedFileRemove, unlinkIfExists, unlinkLocked } from "./writeExpectations.js";
@@ -48,6 +50,7 @@ import {
   SCHEMAS_DIR, actionsDir, businessFlowsDir, catalogsDir, conventionsDir, conventionsFile, ensureDataDir, ensureDataDirFromRoot, erLayoutFile, extensionsDir,
   externalCatalogsFile, fileExists, genericDefinitionsDir, harmonyFile, layoutComponentsDir, layoutComponentsFile, pageLayoutsDir, processFlowsDir, readJSON, reportsDir,
   resolveDataRoot, resolveRoot, screenFlowPositionsFile, screenItemsDir, screensDir, sequencesDir, tablesDir, viewDefsDir, viewsDir, withFileLock, withProjectLock, writeJSON,
+  assertEntityFileRemovable, setEntityListsScreenFactory,
 } from "./storageCore.js";
 export {
   actionsDir, conventionsFile, ensureDataDir, erLayoutFile, extensionsDir, externalCatalogsFile, harmonyFile, layoutComponentsDir, layoutComponentsFile,
@@ -168,13 +171,28 @@ export async function entityFileMtime(kind: TopLevelEntityKind, id: string, root
   }
 }
 
-/** harmony.json を読み込み（存在しない場合は null） */
+/**
+ * harmony.json を読み込み（存在しない場合は null）。
+ * 一覧を持たない形 (#1829) では、7 種類の一覧を各設計のファイルから作って entities に入れて返す (読む側は形を気にしない)。
+ * どちらの形でも、読んだときの一覧の写し (ENTITY_LISTS_BASE) を付ける: 同じ値を一覧の保存 (writeProject) に渡すと、
+ * 読んだときから変えた欄・並びだけを設計のファイルへ書く (registryFiles.ts)
+ */
 export async function readProject(root: string): Promise<unknown | null> {
+  const raw = await readJSON<unknown>(harmonyFile(root));
+  if (!isRecord(raw)) return raw;
+  if (isEntityListsSplit(raw) && typeof raw.dataDir === "string" && raw.dataDir) {
+    return (await synthesizeEntityLists(raw, root, path.join(root, raw.dataDir))).project;
+  }
+  return attachEntityListsBase(raw, snapshotEntityLists(raw));
+}
+
+/** harmony.json を、ファイルのそのままの中身で読む (一覧を作らない)。中身の文字列を書き換えて書く道 (改名など) が使う */
+export async function readProjectRaw(root: string): Promise<unknown | null> {
   return readJSON<unknown>(harmonyFile(root));
 }
 
 /** harmony.json を書き込み */
-export async function writeProject(project: unknown, root: string): Promise<void> {
+export async function writeProject(project: unknown, root: string): Promise<{ warnings: string[] }> {
   const r = root;
   const projFile = harmonyFile(r);
   const next = project as Record<string, unknown>;
@@ -186,7 +204,24 @@ export async function writeProject(project: unknown, root: string): Promise<void
     }
   }
   await writeJSON(projFile, project);
+  // 一覧の保存を設計のファイルへの直しにしたときの知らせ (読んだときの一覧が分からず書かなかった違いなど。#1829)
+  return { warnings: takeEntityListsWriteReport(r)?.warnings ?? [] };
 }
+
+// 一覧にだけある画面の行 (画面フローで足した画面) から、画面のファイルを作る。一覧を持たない形の一覧の保存が使う (#1829)。
+// 中身は、前の形で画面の実体が無いときに一覧の行から作る既定の画面と同じ
+setEntityListsScreenFactory(async (root, row) => {
+  const id = typeof row.id === "string" ? row.id : "";
+  if (!id) return;
+  assertEntityId(id, "screenId");
+  const dataRoot = await ensureDataDirFromRoot(root);
+  const file = path.join(screensDir(dataRoot), `${id}.json`);
+  assertPathContained(file, dataRoot);
+  if (await fileExists(file)) return;
+  const entity = buildDefaultScreenEntity(id, row, [], dataRoot);
+  await preserveOrAssignUuid("screen", entity, file);
+  await writeJSON(file, entity);
+});
 
 /** 各種データファイルの更新時刻を取得（存在しないなら null） */
 export async function getFileMtime(kind: string, root: string, id?: string): Promise<number | null> {
@@ -605,6 +640,7 @@ export async function deleteScreen(screenId: string, root: string): Promise<void
   assertPathContained(path.join(screensDir(dataRoot), `${screenId}.json`), dataRoot); // defense-in-depth
   const sDir = screensDir(dataRoot);
   const siDir = screenItemsDir(dataRoot);
+  await assertEntityFileRemovable(path.join(sDir, `${screenId}.json`)); // 両方の形・移す命令の最中は消さない (#1829)
   await unlinkIfExists(path.join(sDir, `${screenId}.json`));
   await unlinkIfExists(path.join(sDir, `${screenId}.design.json`));
   await deleteDesignComponentCompanions(sDir, screenId);
@@ -687,6 +723,7 @@ export async function deleteTable(tableId: string, root: string): Promise<void> 
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(tablesDir(dataRoot), `${tableId}.json`), dataRoot); // defense-in-depth
+  await assertEntityFileRemovable(path.join(tablesDir(dataRoot), `${tableId}.json`));
   await unlinkIfExists(path.join(tablesDir(dataRoot), `${tableId}.json`));
 }
 
@@ -773,6 +810,7 @@ export async function deleteProcessFlow(processFlowId: string, root: string): Pr
   const dataRoot = await resolveDataRoot(r);
   for (const filePath of processFlowFileCandidates(dataRoot, processFlowId)) {
     assertPathContained(filePath, dataRoot); // defense-in-depth
+    await assertEntityFileRemovable(filePath);
     await unlinkIfExists(filePath);
   }
 }
@@ -900,6 +938,7 @@ export async function deleteSequence(sequenceId: string, root: string): Promise<
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(sequencesDir(dataRoot), `${sequenceId}.json`), dataRoot); // defense-in-depth
+  await assertEntityFileRemovable(path.join(sequencesDir(dataRoot), `${sequenceId}.json`));
   await unlinkIfExists(path.join(sequencesDir(dataRoot), `${sequenceId}.json`));
 }
 
@@ -969,6 +1008,7 @@ export async function deleteView(viewId: string, root: string): Promise<void> {
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(viewsDir(dataRoot), `${viewId}.json`), dataRoot); // defense-in-depth
+  await assertEntityFileRemovable(path.join(viewsDir(dataRoot), `${viewId}.json`));
   await unlinkIfExists(path.join(viewsDir(dataRoot), `${viewId}.json`));
 }
 
@@ -1016,6 +1056,7 @@ export async function deleteViewDefinition(viewDefinitionId: string, root: strin
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(viewDefsDir(dataRoot), `${viewDefinitionId}.json`), dataRoot); // defense-in-depth
+  await assertEntityFileRemovable(path.join(viewDefsDir(dataRoot), `${viewDefinitionId}.json`));
   await unlinkIfExists(path.join(viewDefsDir(dataRoot), `${viewDefinitionId}.json`));
 }
 
@@ -1115,6 +1156,7 @@ export async function deletePageLayoutFile(pageLayoutId: string, root: string): 
   const r = root;
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.json`), dataRoot); // defense-in-depth
+  await assertEntityFileRemovable(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.json`));
   await unlinkIfExists(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.json`));
   // RFC #1021 pl-6 (Codex 2nd review Should-fix): A-2 で分離した design.json も同時に削除
   // (orphan design ファイル防止)

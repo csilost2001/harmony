@@ -11,6 +11,7 @@ import { applyFileSummaries, fileSummaries, noteOwnWrite } from "./registrySumma
 import fs from "fs/promises";
 import path from "path";
 import crypto from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { workspaceContextManager } from "./workspaceState.js";
 import { assertWorkspaceFormatForFile, formatRulesKey, workspaceFormatProblemOf, workspaceFormatWriteGuard, UnsupportedWorkspaceFormatError } from "./workspaceFormatGuard.js";
 
@@ -180,6 +181,38 @@ export async function fileExists(filePath: string): Promise<boolean> {
   }
 }
 
+// ── 一覧を持たない形 (#1829。registryFiles.ts) ────────────────────────────────
+/** 保存の形を移す命令の中か (移す命令は自分で設計のファイルと harmony.json を書く。そのあいだ、ほかの書き込みは断る) */
+const storageMigrationContext = new AsyncLocalStorage<string>();
+/** 一覧にだけある画面の行から、画面のファイルを作る関数 (projectStorage が登録する。前の形の既定の画面と同じ中身) */
+type ScreenFactory = (root: string, row: Record<string, unknown>) => Promise<void>;
+let screenFactory: ScreenFactory | null = null;
+export function setEntityListsScreenFactory(f: ScreenFactory): void { screenFactory = f; }
+/** 7 種類の設計のフォルダの名前 (書き込みのたびに一覧の守りを呼ぶかを、道だけで先に見分ける) */
+const ENTITY_DIR_NAMES = new Set(["screens", "tables", "process-flows", "actions", "views", "view-definitions", "sequences", "page-layouts"]);
+const registryFiles = () => import("./registryFiles.js");
+
+/**
+ * 保存の形を移す命令を動かす (#1829)。そのあいだ、同じワークスペースへのほかの書き込み (画面・ほかの接続) は断り、
+ * 一覧の保存を設計のファイルへの直しにする変換もしない (移す命令が自分で書く)
+ */
+export async function runStorageMigration<T>(root: string, run: () => Promise<T>): Promise<T> {
+  const rf = await registryFiles();
+  const token = rf.beginMigration(root);
+  try {
+    return await storageMigrationContext.run(path.resolve(root), run);
+  } finally {
+    rf.endMigration(root, token);
+  }
+}
+const inStorageMigration = (): boolean => storageMigrationContext.getStore() !== undefined;
+
+/** 7 種類の設計のファイルを消す前の守り (両方の形があるとき・移す命令の最中は断る) */
+export async function assertEntityFileRemovable(filePath: string): Promise<void> {
+  if (!ENTITY_DIR_NAMES.has(path.basename(path.dirname(filePath)))) return;
+  await (await registryFiles()).assertEntityFileWritable(filePath, inStorageMigration());
+}
+
 /** 書き込みの直前の検査 (承認の方針など)。throw すると、書かない */
 type PreWriteGuard = (filePath: string, data: unknown) => Promise<void>;
 const preWriteGuards: PreWriteGuard[] = [];
@@ -209,6 +242,11 @@ export async function writeJSON(filePath: string, data: unknown): Promise<boolea
     if (prevText !== null) { try { prev = JSON.parse(prevText); } catch { prev = undefined; } }
     let next = prev !== undefined ? keepSchemaRef(data, prev) : data;
     if (path.basename(filePath) === "harmony.json") {
+      // 一覧を持たない形 (#1829): 一覧の直しを設計のファイルへ書き、新しい形では一覧を書かない。印は移す命令のほか変えない
+      const rf = await registryFiles();
+      const factory = screenFactory;
+      next = await rf.prepareHarmonyWrite(filePath, next, prev, original, inStorageMigration(), writeJSON,
+        factory ? (row) => factory(path.dirname(filePath), row) : null);
       next = await withFileSummaries(filePath, next);
       // ワークスペースの更新日時は、一覧の外 (名前・設定・技術スタックなど) を直したときだけ進める (#1827)。呼び出し側の値もファイルに合わせる
       const kept = keepWorkspaceUpdatedAt(next, prev);
@@ -217,6 +255,10 @@ export async function writeJSON(filePath: string, data: unknown): Promise<boolea
         const at = (next as { meta: { updatedAt: string } }).meta.updatedAt;
         for (const o of [original, data]) if (isObj(o) && isObj(o.meta)) o.meta.updatedAt = at;
       }
+    }
+    else if (ENTITY_DIR_NAMES.has(path.basename(path.dirname(filePath)))) {
+      // 一覧を持たない形の 7 種類の設計: order を残す・振る。両方の形・移す命令の最中は断る (#1829)
+      next = await (await registryFiles()).prepareEntityFileWrite(filePath, next, prev, inStorageMigration());
     }
     if (path.basename(filePath) === "screen-flow-positions.json" && prev !== undefined) {
       next = keepFileCreatedUpdatedAt(next, prev);
