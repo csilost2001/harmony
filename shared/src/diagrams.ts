@@ -26,8 +26,9 @@ const clean = (s: unknown, max = 60): string => {
   const t = String(s ?? "").replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim().replace(/"/g, "'").replace(/\|/g, "｜"); // 引用符と縦線は、図の記法を壊すので置き換える
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
-const ident = (s: string): string => {
-  const t = s.replace(/[^A-Za-z0-9_]/g, "_").replace(/^(\d)/, "_$1");
+// 物理名が無い (書きかけの) テーブル・列でも落ちない (#1798: 消す道具が予行になり、書きかけの設計が残ったまま ER 図を描く道で見つかった)
+const ident = (s: string | null | undefined): string => {
+  const t = String(s ?? "").replace(/[^A-Za-z0-9_]/g, "_").replace(/^(\d)/, "_$1");
   return t || "_";
 };
 

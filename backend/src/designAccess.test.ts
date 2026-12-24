@@ -77,14 +77,16 @@ describe("シーケンス・ビュー・ビュー定義・汎用定義", () => {
     const back = await J("designer__get_design", { kind: "sequence", id: "seq-added-by-ai" });
     expect(back).toMatchObject({ id: "seq-added-by-ai", name: "AI が足した" });
     expect((await J("designer__list_designs", { kind: "sequence" })).items.map((i: { id: string }) => i.id)).toContain("seq-added-by-ai");
-    expect((await J("designer__delete_design", { kind: "sequence", id: "seq-added-by-ai" })).deleted).toBe(true);
+    // 仕様の変更 (#1798): 消す道具は予行が既定。apply: true で消す
+    expect((await J("designer__delete_design", { kind: "sequence", id: "seq-added-by-ai" })).dryRun).toBe(true);
+    expect((await J("designer__delete_design", { kind: "sequence", id: "seq-added-by-ai", apply: true })).deleted).toBe(true);
     await expect(call("designer__get_design", { kind: "sequence", id: "seq-added-by-ai" })).rejects.toThrow();
   });
 
   it("保存 → 読む → 削除 (汎用定義)", async () => {
     await J("designer__save_design", { kind: "genericDefinition", definitionKind: "message", name: "ai-added-message", design: { description: "AI が足した" } });
     expect(await J("designer__get_design", { kind: "genericDefinition", definitionKind: "message", name: "ai-added-message" })).toMatchObject({ name: "ai-added-message", description: "AI が足した" });
-    await J("designer__delete_design", { kind: "genericDefinition", definitionKind: "message", name: "ai-added-message" });
+    await J("designer__delete_design", { kind: "genericDefinition", definitionKind: "message", name: "ai-added-message", apply: true }); // 予行が既定 (#1798)
     await expect(call("designer__get_design", { kind: "genericDefinition", definitionKind: "message", name: "ai-added-message" })).rejects.toThrow();
   });
 

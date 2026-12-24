@@ -36,6 +36,9 @@ type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
 const exists = (f: string): Promise<boolean> => fs.access(f).then(() => true, () => false);
 const bad = (msg: string): McpError => new McpError(ErrorCode.InvalidParams, msg);
+/** 消す対象が無い (断りではなく、deleted: false で返す。前からの返りと同じ) */
+class DeleteTargetMissing extends Error {}
+const missing = (msg: string): DeleteTargetMissing => new DeleteTargetMissing(msg);
 
 /** 消す対象 */
 export interface DeleteTarget {
@@ -91,7 +94,7 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
     assertEntityIdMcp(id, idArg);
     const file = path.join(dir, `${id}.json`);
     const found = (await exists(file)) || (await Promise.all(extraFiles.map((f) => exists(f)))).some(Boolean) || (registryKey !== null && await registryHas(root, registryKey, id));
-    if (!found) throw bad(`${RESOURCE_TYPE_LABELS[resourceType]} ${id} が見つかりません (消すものがありません)`);
+    if (!found) throw missing(`${RESOURCE_TYPE_LABELS[resourceType]} ${id} が見つかりません (消すものがありません)`);
     const name = (registryKey ? await nameInRegistry(root, registryKey, id) : undefined) ?? await nameInFile(file, (d) => (resourceType === "process-flow" && isRec(d.meta) ? d.meta.name : d.name));
     return {
       tool, resourceType, id, label: labelOf(resourceType, id, name), files: [file, ...extraFiles], partial: false,
@@ -124,7 +127,7 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
         let dk: string; let name: string;
         try { dk = assertKind(a.definitionKind, "definitionKind"); name = assertSafeName(a.name, "name"); } catch (e) { throw bad((e as Error).message); }
         const file = path.join(genericDefinitionsDir(dataRoot, dk), `${name}.json`);
-        if (!(await exists(file))) throw bad(`汎用定義 ${dk}/${name} が見つかりません (消すものがありません)`);
+        if (!(await exists(file))) throw missing(`汎用定義 ${dk}/${name} が見つかりません (消すものがありません)`);
         return {
           tool, resourceType: "generic-definition", id: `${dk}/${name}`, label: `汎用定義 ${dk}/${name}`, files: [file], partial: false,
           session: { resourceType: "generic-definition", resourceId: `${dk}__${name}` }, refs: { by: "graph", key: `genericDefinition:${dk}/${name}` },
@@ -138,7 +141,7 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
       if (typeof type !== "string" || !(type in EXTENSION_FILE_NAMES)) throw bad(`type は ${Object.keys(EXTENSION_FILE_NAMES).join(" / ")} のどれかです`);
       const bundle = await readExtensionsBundle(root);
       const content = bundle[type];
-      if (!isRec(content)) throw bad(`拡張 ${type} が見つかりません (消すものがありません)`);
+      if (!isRec(content)) throw missing(`拡張 ${type} が見つかりません (消すものがありません)`);
       const ns = typeof a.namespace === "string" ? a.namespace : "";
       const fileNs = typeof content.namespace === "string" ? content.namespace : "";
       let entry: string; let present: boolean; const values: string[] = [];
@@ -156,7 +159,7 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
         values.push(entry);
         if (!entry.includes(":") && fileNs) values.push(`${fileNs}:${entry}`);
       }
-      if (!present) throw bad(`拡張 ${type} の ${entry} が見つかりません (消すものがありません)`);
+      if (!present) throw missing(`拡張 ${type} の ${entry} が見つかりません (消すものがありません)`);
       return {
         tool, resourceType: "extension", id: type, label: `拡張 ${type} の ${entry}`, files: [path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[type])], partial: true,
         session: { resourceType: "extension", resourceId: type }, refs: { by: "text", values },
@@ -167,7 +170,7 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
       const id = a.componentId;
       const doc = await readLayoutComponents(root);
       const c = doc.components.find((x) => x.id === id);
-      if (!c) throw bad(`独自部品 ${id} が見つかりません (消すものがありません)`);
+      if (!c) throw missing(`独自部品 ${id} が見つかりません (消すものがありません)`);
       return {
         tool, resourceType: "layout-component", id, label: labelOf("layout-component", id, typeof c.label === "string" ? c.label : undefined),
         files: [layoutComponentsFile(dataRoot)], partial: true, refs: { by: "layoutComponent", id },
@@ -287,7 +290,11 @@ export type DeleteGuardOutcome =
 
 export async function guardDelete(name: string, a: Rec, root: string): Promise<DeleteGuardOutcome | null> {
   if (!isDeleteTool(name)) return null;
-  const target = await resolveDeleteTarget(name, a, root);
+  let target: DeleteTarget;
+  try { target = await resolveDeleteTarget(name, a, root); } catch (e) {
+    if (!(e instanceof DeleteTargetMissing)) throw e;
+    return { kind: "return", result: text({ deleted: false, exists: false, ...(a.apply === true ? {} : { dryRun: true }), note: e.message }) };
+  }
   const references = await findDeleteReferences(target, root);
   const editing = editingSessions(target, root);
   const summary = {
