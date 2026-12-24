@@ -6,12 +6,15 @@
  * 足した分は、利用者が次に保存したとき (project の保存) に一覧へ書かれる。読み込みでは原本を書き換えない。
  */
 import { listExistingEntityIds, readEntityReadOnly, readProject, readScreenEntity, resolveDataRoot } from "./projectStorage.js";
-import { applyFileSummaries, fileSummaries } from "./registrySummaries.js";
+import { applyFileSummaries, fileSummaries, summaryOfData } from "./registrySummaries.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 
-export interface UnregisteredEntity { kind: "screen" | "table" | "processFlow"; id: string }
+export interface UnregisteredEntity { kind: "screen" | "table" | "processFlow" | "view" | "viewDefinition" | "sequence" | "pageLayout"; id: string }
+
+/** 一覧の項目が、設計のファイルの要約だけで作れる種類 */
+const SUMMARY_KINDS = [["view", "views"], ["viewDefinition", "viewDefinitions"], ["sequence", "sequences"], ["pageLayout", "pageLayouts"]] as const;
 
 type Entry = Record<string, unknown>;
 
@@ -74,8 +77,24 @@ export async function mergeUnregisteredEntities(project: unknown, root: string):
     unregistered.push({ kind: "processFlow", id: meta.id });
   }
 
+  // ビュー・ビュー定義・シーケンス・ページレイアウト (足したものがある種類だけ、一覧を差し替える)
+  const others: Record<string, Entry[]> = {};
+  for (const [kind, key] of SUMMARY_KINDS) {
+    const list = [...entryList(entities, key)];
+    const ids = new Set(list.map((e) => e.id));
+    for (const id of (await listExistingEntityIds(kind, root).catch(() => [] as string[])).sort()) {
+      if (ids.has(id)) continue;
+      const d = await readEntityReadOnly(kind, id, root).catch(() => null);
+      if (!isRecord(d) || typeof d.id !== "string") continue;
+      const summary = Object.fromEntries(Object.entries(summaryOfData(key, d) ?? {}).filter(([, v]) => v !== undefined));
+      list.push({ id: d.id, no: nextNo(list), ...summary, name: str(d.name) ?? d.id });
+      unregistered.push({ kind, id: d.id });
+      others[key] = list;
+    }
+  }
+
   if (unregistered.length === 0) return { project, unregistered };
-  return { project: { ...project, entities: { ...entities, screens, tables, processFlows: flows } }, unregistered };
+  return { project: { ...project, entities: { ...entities, screens, tables, processFlows: flows, ...others } }, unregistered };
 }
 
 /** readProject + 一覧に載っていない設計を足し、一覧の要約のうちファイルから作る欄をファイルの値にしたもの (書き込まない) */

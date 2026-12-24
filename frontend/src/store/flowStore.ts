@@ -254,8 +254,8 @@ export function composeFlowProject(
  * UI 合成型 FlowProject を Persisted (harmony.json) と ScreenFlowPositions に分解。
  *
  * existingRaw を渡すことで、FlowProject に含まれないフィールド
- * (techStack / extensionsApplied / meta.id / meta.description 等) を保持する。
- * round-trip preservation (#835 バグ修正)。
+ * (techStack / extensionsApplied / authoring / entities.pageLayouts / meta.id / meta.description 等) を保持する。
+ * 欄を 1 つずつ書き写さず、今の内容を土台にして、画面フローが持つ欄だけを上書きする (書き写しだと、あとから増えた欄が黙って落ちる)。
  */
 export function decomposeFlowProject(
   project: FlowProject,
@@ -264,11 +264,13 @@ export function decomposeFlowProject(
 ): { project: Harmony; layout: ScreenFlowPositions } {
   const ts = project.updatedAt || nowTs();
   const persisted: Harmony = {
+    ...existingRaw,
     $schema: PROJECT_SCHEMA_REF,
     schemaVersion: "v3",
     // dataDir を既存から保持。存在しない場合は推奨デフォルト "harmony"
     dataDir: existingRaw?.dataDir ?? "harmony",
     meta: {
+      ...existingRaw?.meta,
       // RFC #1284: id は kebab-case EntityId (existingRaw から保持、なければ default)
       id: (existingRaw?.meta?.id ?? "new-project") as ProjectId,
       // RFC #1284: uuid は不変識別子 (UUID v4)、existingRaw から保持、なければ generate
@@ -279,16 +281,11 @@ export function decomposeFlowProject(
       updatedAt: ts,
       mode: existingRaw?.meta?.mode ?? "upstream",
       maturity: existingRaw?.meta?.maturity ?? "draft",
-      // description を保持
-      ...(existingRaw?.meta?.description !== undefined
-        ? { description: existingRaw.meta.description }
-        : {}),
     },
-    // extensionsApplied を既存から保持。存在しない場合は空配列
-    extensionsApplied: existingRaw?.extensionsApplied ?? [],
-    // techStack を既存から保持。FlowProject には techStack がないため常に existing を使う
-    ...(existingRaw?.techStack !== undefined ? { techStack: existingRaw.techStack } : {}),
+    // 今のファイルに無い欄を、空の値で足さない (変えていない保存で差分を出さない)。新しく作るときだけ空の一覧を入れる
+    ...(existingRaw ? {} : { extensionsApplied: [] }),
     entities: {
+      ...existingRaw?.entities,
       screens: project.screens.map((s) => {
         // existing 同 id 画面があれば、既存の不明フィールド (html 等) を保持してマージ
         const existingScreen = existingRaw?.entities?.screens?.find((es) => es.id === s.id);
@@ -302,7 +299,7 @@ export function decomposeFlowProject(
             name: s.name,
             kind: s.kind,
             ...purposeField,
-            path: s.path,
+            ...(s.path || existingScreen.path !== undefined ? { path: s.path } : {}),
             ...pageLayoutIdField,
             hasDesign: s.hasDesign,
             groupId: s.groupId,
@@ -323,17 +320,24 @@ export function decomposeFlowProject(
         };
       }),
       screenGroups: project.groups.map((g) => ({
+        ...existingRaw?.entities?.screenGroups?.find((x) => x.id === g.id),
         id: g.id,
         name: g.name,
         color: g.color,
       })),
-      screenTransitions: project.edges.map((e) => ({
-        id: e.id,
-        sourceScreenId: e.source,
-        targetScreenId: e.target,
-        ...(e.label ? { label: e.label } : {}),
-        trigger: e.trigger,
-      })),
+      screenTransitions: project.edges.map((e) => {
+        // 画面フローが持たない欄 (kind 等) は残す。label は画面で消せるので、今の値を土台にしない
+        const { label: _label, ...rest } = existingRaw?.entities?.screenTransitions?.find((x) => x.id === e.id) ?? {} as Partial<ScreenTransitionEntry>;
+        void _label;
+        return {
+          ...rest,
+          id: e.id,
+          sourceScreenId: e.source,
+          targetScreenId: e.target,
+          ...(e.label ? { label: e.label } : {}),
+          trigger: e.trigger,
+        };
+      }),
       tables: project.tables,
       processFlows: project.processFlows?.map((entry) => {
         // composeFlowProject で UI 用に追加した type フィールドを除去 (unevaluatedProperties: false 対策)
@@ -347,11 +351,12 @@ export function decomposeFlowProject(
       }),
       sequences: project.sequences,
       views: project.views,
-      // viewDefinitions は saveProject パスでは書き戻さず、saveRawProject パス (commitViewDefinitions 等) で
-      // 行う。decomposeFlowProject では existingRaw から保持して上書きを防ぐ。
-      viewDefinitions: existingRaw?.entities?.viewDefinitions,
+      // viewDefinitions・pageLayouts は saveProject パスでは書き戻さない (上の ...existingRaw?.entities で、今の一覧のまま残る)
     },
   };
+  for (const k of ["screenGroups", "screenTransitions"] as const) {
+    if (existingRaw?.entities && existingRaw.entities[k] === undefined && !persisted.entities![k]?.length) delete persisted.entities![k];
+  }
 
   const positions: ScreenFlowPositions["positions"] = {};
   for (const s of project.screens) {
@@ -530,15 +535,10 @@ function normalizePersisted(raw: unknown): PersistedFlowProject {
       ...project,
       $schema: project.$schema ?? PROJECT_SCHEMA_REF,
       entities: {
+        ...project.entities,
         screens: project.entities?.screens ?? [],
         screenGroups: project.entities?.screenGroups ?? [],
         screenTransitions: project.entities?.screenTransitions ?? [],
-        tables: project.entities?.tables,
-        processFlows: project.entities?.processFlows,
-        sequences: project.entities?.sequences,
-        views: project.entities?.views,
-        viewDefinitions: project.entities?.viewDefinitions,
-        pageLayouts: project.entities?.pageLayouts,
       },
     };
   }
@@ -717,7 +717,8 @@ export async function saveTechStack(techStack: Harmony["techStack"]): Promise<vo
 async function persistFlowProject(project: FlowProject): Promise<void> {
   const baseLayout = await loadScreenFlowPositions();
   // 既存 raw を読み込んで round-trip preservation に使う (#835)
-  const existingRaw = await loadRawProject().catch(() => undefined);
+  // 読めないときは保存を止める (土台が無いまま書くと、技術スタックやページレイアウトの一覧などを消してしまう)
+  const existingRaw = await loadRawProject();
   const { project: persisted, layout } = decomposeFlowProject(project, baseLayout, existingRaw);
   // AJV validation: schema 違反があれば保存を中断し例外を投げる (#835)
   assertValidHarmony(persisted);
