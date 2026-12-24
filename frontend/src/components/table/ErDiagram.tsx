@@ -275,9 +275,10 @@ function ErDiagramInner() {
     const ly = await loadErLayoutCanonical();
     layoutRef.current = ly;
     setLayout(ly);
-    if (editSession?.id) await sendDraftUpdate(editSession.id, ly);
+    const esId = editSession?.id;
+    if (esId) await sendDraftUpdate(esId, ly);
     setServerChanged(false);
-  }, [editSession?.id]);
+  }, [editSession]);
 
   useEffect(() => {
     if (mode.kind !== "viewer" || !editSession?.payload) return;
