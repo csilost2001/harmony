@@ -15,8 +15,8 @@ const RULES: ReadonlyArray<[RegExp, AuditDesignKind]> = [
   [/^(add|update|remove|save)_page_layout$/, "pageLayout"],
 ];
 
-/** 設計の種類が、tool 名でなく、記録の備考 (引数の resourceType / entityType) で決まる tool。編集セッションの保存・保存前の版の書き戻し・改名・スキーマ移行・シーケンスなどの保存 / 削除 (引数の kind) */
-const BY_DETAIL = /^(editSession__save|restore_version|rename_entity|migrate_schema|save_design|delete_design)$/;
+/** 設計の種類が、tool 名でなく、記録の備考 (引数の resourceType / entityType) で決まる tool。編集セッションの保存・保存前の版の書き戻し・改名・スキーマ移行・シーケンスなどの保存 / 削除・一部だけ直す (引数の kind) */
+const BY_DETAIL = /^(editSession__save|restore_version|rename_entity|migrate_schema|save_design|delete_design|patch_design)$/;
 
 /** 備考の値 (編集セッションの resourceType・設計の entityType) → 設計の種類 */
 const DETAIL_KIND: Record<string, AuditDesignKind> = {
@@ -42,6 +42,7 @@ export const AI_TOOLS_NOT_ATTRIBUTED: Readonly<Record<string, string>> = {
   replace_references: "複数の設計にまたがる付け替え (変更の記録には、画面からの一括置換と同じく、1 件のまとめとして残る)", undo_replace_references: "複数の設計にまたがる付け替えの取り消し",
   undo_rename: "改名の取り消し (複数のファイルにまたがる)",
   repair_registry: "一覧 (harmony.json) の修復 (設計の内容の変更ではない)", persist_uuids: "uuid の保存 (設計の内容の変更ではない)",
+  format_design_files: "ファイルの書き方 (欄の並び・字下げ) をそろえる (設計の内容の変更ではない)",
   save_all: "未保存の全タブの保存 (どの設計かを、記録から引けない)",
   record_generation: "生成の記録 (設計の内容の変更ではない)",
   record_scaffold: "開発コンテナの雛形の記録 (設計の内容の変更ではない)",

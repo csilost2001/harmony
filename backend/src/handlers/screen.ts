@@ -16,6 +16,7 @@ import {
   addScreenToFiles, updateScreenInFiles, removeScreenFromFiles, assertScreenKind, assertScreenIdFree, assertScreenIdFreeLocked,
 } from "../screenFlowFiles.js";
 import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
+import { overlayFileSummaries } from "../registryMerge.js";
 
 export const handleScreenTool: ToolHandler = async (name, args, root) => {
   const a = args ?? {};
@@ -26,7 +27,8 @@ export const handleScreenTool: ToolHandler = async (name, args, root) => {
       const purposeFilter = a.purpose === "page" || a.purpose === "gadget" ? a.purpose as "page" | "gadget" : undefined;
 
       // v3 project の entities.screens から読み込み (purpose / pageLayoutId 含む)
-      const fileProject = await readProject(root) as { entities?: { screens?: Array<{ id: string; name: string; kind?: string; purpose?: string; path?: string; pageLayoutId?: string; hasDesign?: boolean }> } } | null;
+      // 一覧の要約のうちファイルから作る欄 (デザインあり・更新日時) は、画面のファイルの値を出す (#1803)
+      const fileProject = await overlayFileSummaries(await readProject(root), root) as { entities?: { screens?: Array<{ id: string; name: string; kind?: string; purpose?: string; path?: string; pageLayoutId?: string; hasDesign?: boolean }> } } | null;
       // v3 形式 (entities.screens)
       let v3Screens = fileProject?.entities?.screens;
       if (!v3Screens) {

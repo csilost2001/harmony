@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { countOutlineNone } from "./no-new-outline-none.mjs";
 import { scanText } from "./no-secrets.mjs";
-import { measure as measureHygiene } from "./hygiene.mjs";
+import { forbiddenEntries, measure as measureHygiene } from "./hygiene.mjs";
 import { licenseOk, latestLts } from "../dev/deps-report.mjs";
 import { parseSlowArgs, summarizeReport, topSlowest, formatTables, buildSummary } from "./test-slow.mjs";
 import {
@@ -1098,6 +1098,10 @@ group("hygiene (コードの衛生の検査)", () => {
   assert("理由なしの eslint-disable・番号なしの TODO・.only・backend の console を数える (試験の console は除く・理由つき・番号つき・文字列の中は除く)", m.disableWithoutReason.length === 1 && m.badTodo.length === 1 && m.only.length === 1 && m.backendConsole.length === 1, JSON.stringify(m));
   const big = measureHygiene(["backend/src/big.ts", "backend/src/big.test.ts"], () => "x\n".repeat(1600));
   assert("1500 行を超える (試験以外の) ファイルを数える", Object.keys(big.big).join() === "backend/src/big.ts");
+  assert("node_modules (フォルダの中・リンク) と、絶対の道のリンクを見つける。リポジトリの中の相対のリンクは通す", forbiddenEntries([
+    { file: "backend/node_modules", link: "/w/backend/node_modules" }, { file: "a/node_modules/x.js", link: null }, { file: "tools/x", link: "/home/x" },
+    { file: ".claude/skills/html-qa", link: "../../ai-skills/html-qa" }, { file: "docs/node_modules_memo.md", link: null },
+  ]).join(" | ") === "backend/node_modules → /w/backend/node_modules | a/node_modules/x.js | tools/x → /home/x");
 });
 
 group("deps-report (ライセンスの判定)", () => {

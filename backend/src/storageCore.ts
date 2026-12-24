@@ -5,7 +5,9 @@
  */
 import { backupBeforeOverwrite } from "./fileBackup.js";
 import { explainWriteError } from "./writeErrors.js";
-import { guardedFileWrite, omitReadMeta } from "./writeExpectations.js";
+import { guardedFileWriteWith, omitReadMeta } from "./writeExpectations.js";
+import { adoptTimestamps, formatDesignJson, keepSchemaRef, sameIgnoringTimestamps } from "./designFileFormat.js";
+import { applyFileSummaries, fileSummaries, noteOwnWrite } from "./registrySummaries.js";
 import fs from "fs/promises";
 import path from "path";
 import crypto from "node:crypto";
@@ -169,14 +171,33 @@ type PreWriteGuard = (filePath: string, data: unknown) => Promise<void>;
 const preWriteGuards: PreWriteGuard[] = [];
 export function addPreWriteGuard(g: PreWriteGuard): void { preWriteGuards.push(g); }
 
-export async function writeJSON(filePath: string, data: unknown): Promise<void> {
+/**
+ * JSON のファイルを書く。書き方と欄の並びは designFileFormat.ts でそろえる (#1803)。
+ * 前の中身と、設計の更新日時 (いちばん外と meta の updatedAt) のほかが同じなら、書かない (ファイルを 1 バイトも変えない)。
+ * そのとき、渡された data の更新日時を、ファイルの値に合わせる (呼び出し側が返す・覚える値を、ファイルと食い違わせない)。
+ * 書いたら true、変わらず書かなかったら false
+ */
+export async function writeJSON(filePath: string, data: unknown): Promise<boolean> {
+  const original = data;
   // 読む道具が足した、設計の中身でない欄 (_version・_mcpSource) は、原本に書かない (いちばん外だけ。#1797)
   data = omitReadMeta(data);
   for (const g of preWriteGuards) await g(filePath, data);
-  const json = JSON.stringify(data, null, 2);
   await fs.mkdir(path.dirname(filePath), { recursive: true });
+  let written = false;
   // 同じファイルへの書き込みは 1 本ずつ。MCP の置き換えの道具が見た版を渡していれば、書く直前に確かめる (#1797。writeExpectations.ts)
-  await guardedFileWrite(filePath, json, async () => {
+  // 前の中身との比べも、この鍵の中で行う (比べてから書くまでの間に、ほかの書き込みが入らない)
+  await guardedFileWriteWith(filePath, async () => {
+    const prevText = await fs.readFile(filePath, "utf-8").catch(() => null);
+    let prev: unknown = undefined;
+    if (prevText !== null) { try { prev = JSON.parse(prevText); } catch { prev = undefined; } }
+    let next = prev !== undefined ? keepSchemaRef(data, prev) : data;
+    if (path.basename(filePath) === "harmony.json") next = await withFileSummaries(filePath, next);
+    if (prev !== undefined && prevText !== null && sameIgnoringTimestamps(next, prev)) {
+      adoptTimestamps(original, prev);
+      if (data !== original) adoptTimestamps(data, prev);
+      return prevText;
+    }
+    const json = formatDesignJson(filePath, next, prev);
     // 同じディレクトリの一時ファイルに書いてから rename で置き換える。直接 writeFile すると
     // 切り詰め〜書き込みの間に並行して読んだ側が空 / 途中の JSON を読み、「存在しない」扱いになる。
     const tmp = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${process.pid}.${crypto.randomUUID()}.tmp`);
@@ -189,7 +210,26 @@ export async function writeJSON(filePath: string, data: unknown): Promise<void> 
       await fs.rm(tmp, { force: true }).catch(() => undefined);
       throw explainWriteError(e, filePath);
     }
+    written = true;
+    await noteOwnWrite(filePath); // 一覧の要約の写しを、次に使うときに読み直す (フォルダの更新時刻は自分の書き込みとして覚える)
+    return json;
   });
+  return written;
+}
+
+/**
+ * harmony.json の一覧の項目の、設計のファイルから作る欄 (更新日時・数・画面の結び付きなど) を、いつも設計のファイルのいまの値にする (#1803)。
+ * 渡された値は使わない (画面の一覧の保存・道具の一覧の更新・一覧の修理のどれでも同じ)。設計のファイルが無い・まだ読めていない項目は、渡された値のまま。
+ * 全部のファイルは読み直さない (registrySummaries.ts がファイルごとに覚えている)
+ */
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+async function withFileSummaries(filePath: string, next: unknown): Promise<unknown> {
+  if (!isObj(next) || !isObj(next.entities) || typeof next.dataDir !== "string" || !next.dataDir) return next;
+  const root = path.dirname(filePath);
+  const summaries = await fileSummaries(root, path.join(root, next.dataDir), next.entities, "write").catch(() => null);
+  if (!summaries) return next;
+  const entities = applyFileSummaries(next.entities, summaries);
+  return entities === next.entities ? next : { ...next, entities };
 }
 
 /**
