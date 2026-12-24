@@ -49,6 +49,8 @@ export interface ReplaceTarget {
   label: string;
   /** 編集中の人を調べる編集セッションの種類と id (無ければ調べない) */
   session?: { resourceType: DraftResourceType; resourceId: string };
+  /** 版の欄の名前を、この 1 件に合わせて言うとき (独自部品の versions["<id>"] など。省略は道具の既定) */
+  versionField?: string;
   /** 読み直す道具に渡す引数の例 (案内に出す) */
   readArgs?: Record<string, unknown>;
 }
@@ -83,20 +85,21 @@ const readHint = (tool: ReplaceToolName, t: ReplaceTarget): string => {
 /** 断りの返り。1 つ目は人と AI が読む文 (末尾に code の印)、2 つ目は機械が読む欄 */
 function refusal(tool: ReplaceToolName, reason: "version-required" | "version-mismatch" | "exists" | "deleted" | "changed-while-writing", t: ReplaceTarget, currentVersion: string | null, baseVersion?: string): Refusal {
   const read = readHint(tool, t);
+  const field = t.versionField ?? REPLACE_TOOLS[tool].versionField; // 道具ごとの版の欄の名前 (_version / version / versions[<部品の id>])
   const now = currentVersion ? `いまの版: ${currentVersion}` : "いまはありません";
-  const reread = `${read} で中身を読み直してから、直したい所をいまの中身に当て直し、その返りの version を baseVersion に付けて呼び直してください (${now})。一覧・検索・一部だけ読む道具の返りには版がありません。版だけを書き写さず、必ず中身を読み直してから使ってください。ほかの変更を消してよいと決めたときだけ、overwrite: true を付けます`;
+  const reread = `${read} で中身を読み直してから、直したい所をいまの中身に当て直し、その返りの ${field} を baseVersion に付けて呼び直してください (${now})。一覧・検索・一部だけ読む道具の返りには版がありません。版だけを書き写さず、必ず中身を読み直してから使ってください。ほかの変更を消してよいと決めたときだけ、overwrite: true を付けます`;
   const text = {
     "version-required": `ほかの変更があります。読み直してください。${t.label} は既にあるので、書く前に版を確かめます。baseVersion が渡されていないので、読んだあとにほかの人・AI が変えたかどうかを確かめられません。何も書いていません。${reread}`,
     "version-mismatch": `ほかの変更があります。読み直してください。${t.label} は、渡した版 (baseVersion: ${baseVersion}) を読んだあとに、ほかの人・AI に変えられています。何も書いていません。${reread}`,
     "changed-while-writing": `ほかの変更があります。読み直してください。${t.label} は、確かめてから書くまでの間に、ほかの書き込みで変わりました。何も書いていません。${reread}`,
     "deleted": `ほかの変更があります。読み直してください。${t.label} は、渡した版 (baseVersion: ${baseVersion}) を読んだあとに消されています。何も書いていません。作り直すと決めたときは、baseVersion を外して create: true を付けて呼び直してください`,
-    "exists": `${t.label} は既にあります。create: true (新しく作る) なので、置き換えずに断りました。何も書いていません。別の id で作るか、置き換えるなら ${read} で中身を読み直してから、create を外し、その返りの version を baseVersion に付けて呼び直してください (${now})`,
+    "exists": `${t.label} は既にあります。create: true (新しく作る) なので、置き換えずに断りました。何も書いていません。別の id で作るか、置き換えるなら ${read} で中身を読み直してから、create を外し、その返りの ${field} を baseVersion に付けて呼び直してください (${now})`,
   }[reason];
   return {
     isError: true,
     content: [
       { type: "text", text: `${text}${codeTag("CONFLICT", tool)}` },
-      { type: "text", text: JSON.stringify({ refused: true, reason, currentVersion, ...(baseVersion ? { baseVersion } : {}), readWith: REPLACE_TOOLS[tool].readTool, ...(t.readArgs ? { readArgs: t.readArgs } : {}), written: false }) },
+      { type: "text", text: JSON.stringify({ refused: true, reason, currentVersion, ...(baseVersion ? { baseVersion } : {}), readWith: REPLACE_TOOLS[tool].readTool, versionField: field, ...(t.readArgs ? { readArgs: t.readArgs } : {}), written: false }) },
     ],
   };
 }

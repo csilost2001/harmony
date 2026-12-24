@@ -103,6 +103,20 @@ function withWriteLock<T>(file: string, run: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * 消す・動かす (unlink / rename) を、書き込みと同じファイルの鍵の中で行う (#1797)。
+ * 置き換えの道具が版を確かめてから書くまでの間に、改名・削除の消しが割り込まない (割り込むと、消したはずのファイルが書き戻され、
+ * 同じ uuid のファイルが 2 つ残る・消した設計がよみがえる)。鍵の中では、渡された消す処理だけをする
+ */
+export function guardedFileRemove<T>(file: string, remove: () => Promise<T>): Promise<T> {
+  return withWriteLock(file, remove);
+}
+
+/** 鍵の中で消す (無いときの扱いは fs.unlink と同じ: 例外を投げる) */
+export function unlinkLocked(file: string): Promise<void> {
+  return guardedFileRemove(file, () => fs.unlink(file));
+}
+
+/**
  * 書き込みの本体 (write) を、ファイルの鍵の中で行う。期待があれば、書く直前に版を確かめ、書いたあとに期待の版を進める。
  * text は write が書く文字列 (書いたあとの版の計算に使う)。鍵の中では、ファイルの読み書きだけをする (ほかの鍵を取らない・人やブラウザを待たない)。
  * write が失敗しても鍵は外れる (次の書き込みは待たされない)

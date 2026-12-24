@@ -2,20 +2,20 @@
  * 丸ごと置き換える MCP の道具の一覧と、ほかの書く道具の分け方 (#1797)。tools.ts が読むので、ほかを import しない軽いファイルにした。
  * 確かめの本体は mcpReplaceGuard.ts。仕様: docs/spec/mcp-design-access.md「丸ごと置き換える道具の版の確かめ」
  */
-/** 丸ごと置き換える道具と、その設計を 1 件ずつ読み直す道具 */
+/** 丸ごと置き換える道具と、その設計を 1 件ずつ読み直す道具・その返りの版の欄の名前 (断りの文と説明に出す) */
 export const REPLACE_TOOLS = {
-  designer__update_table: { readTool: "designer__get_table", create: true },
-  designer__update_process_flow: { readTool: "designer__get_process_flow", create: true },
-  designer__set_screen_layout: { readTool: "designer__get_screen_layout", create: false },
-  designer__save_layout_component: { readTool: "designer__list_layout_components", create: true },
-  designer__save_design: { readTool: "designer__get_design", create: true },
-  designer__save_conventions: { readTool: "designer__get_conventions", create: true },
-  designer__save_tech_stack: { readTool: "designer__get_tech_stack", create: true },
-  designer__save_business_flow: { readTool: "designer__get_business_flow", create: true },
-  designer__save_report: { readTool: "designer__get_report", create: true },
-  designer__update_page_layout: { readTool: "designer__get_page_layout", create: false },
-  designer__save_page_layout: { readTool: "designer__get_page_layout", create: true },
-} as const satisfies Record<string, { readTool: string; create: boolean }>;
+  designer__update_table: { versionField: "_version", readTool: "designer__get_table", create: true },
+  designer__update_process_flow: { versionField: "_version", readTool: "designer__get_process_flow", create: true },
+  designer__set_screen_layout: { versionField: "version", readTool: "designer__get_screen_layout", create: false },
+  designer__save_layout_component: { versionField: "versions[<部品の id>]", readTool: "designer__list_layout_components", create: true },
+  designer__save_design: { versionField: "_version", readTool: "designer__get_design", create: true },
+  designer__save_conventions: { versionField: "_version", readTool: "designer__get_conventions", create: true },
+  designer__save_tech_stack: { versionField: "_version", readTool: "designer__get_tech_stack", create: true },
+  designer__save_business_flow: { versionField: "version", readTool: "designer__get_business_flow", create: true },
+  designer__save_report: { versionField: "version", readTool: "designer__get_report", create: true },
+  designer__update_page_layout: { versionField: "_version", readTool: "designer__get_page_layout", create: false },
+  designer__save_page_layout: { versionField: "_version", readTool: "designer__get_page_layout", create: true },
+} as const satisfies Record<string, { versionField: string; readTool: string; create: boolean }>;
 export type ReplaceToolName = keyof typeof REPLACE_TOOLS;
 
 /**
@@ -58,9 +58,9 @@ export const WRITE_TOOL_CLASSES: Record<string, WriteToolClass> = {
 
 /** 置き換える道具の inputSchema に足す引数 */
 export function replaceArgsSchema(tool: ReplaceToolName): Record<string, unknown> {
-  const { readTool, create } = REPLACE_TOOLS[tool];
+  const { readTool, create, versionField } = REPLACE_TOOLS[tool];
   return {
-    baseVersion: { type: "string", description: `読んだときの版 (${readTool} の返りの version)。既にある設計は、これが無い・いまの版と違うと書かずに断る (ほかの人・AI の変更を消さないため)` },
+    baseVersion: { type: "string", description: `読んだときの版 (${readTool} の返りの ${versionField})。既にある設計は、これが無い・いまの版と違うと書かずに断る (ほかの人・AI の変更を消さないため)` },
     overwrite: { type: "boolean", description: "true で、版を確かめずに上書きする (ほかの変更を消してよいと決めたときだけ)" },
     ...(create ? { create: { type: "boolean", description: "true で、新しく作るときだけ書く (同じ id が既にあれば断る)。baseVersion・overwrite とは一緒に使わない" } } : {}),
   };
@@ -68,8 +68,8 @@ export function replaceArgsSchema(tool: ReplaceToolName): Record<string, unknown
 
 /** 置き換える道具の説明に足す文 */
 export function replaceDescription(tool: ReplaceToolName): string {
-  const { readTool, create } = REPLACE_TOOLS[tool];
-  return ` 既にある設計を置き換えるときは、${readTool} で読んだ返りの version を baseVersion に渡す (無い・いまの版と違うと、書かずに「ほかの変更があります。読み直してください」といまの版を返す。ほかの変更を消してよいと決めたときだけ overwrite: true)。${create ? "新しく作るだけなら create: true (同じ id があれば断る)。" : ""}返りには、書いたあとの version・置き換えたか (replaced)・この書き込みで増えたスキーマ違反と id の重なり・編集中の人がいるか (editing) が出る。`;
+  const { readTool, create, versionField } = REPLACE_TOOLS[tool];
+  return ` 既にある設計を置き換えるときは、${readTool} で読んだ返りの ${versionField} を baseVersion に渡す (無い・いまの版と違うと、書かずに「ほかの変更があります。読み直してください」といまの版を返す。ほかの変更を消してよいと決めたときだけ overwrite: true)。${create ? "新しく作るだけなら create: true (同じ id があれば断る)。" : ""}返りには、書いたあとの version・置き換えたか (replaced)・この書き込みで増えたスキーマ違反と id の重なり・編集中の人がいるか (editing) が出る。`;
 }
 
 /** 道具の定義に、版の確かめの引数と説明を足す (tools.ts が一覧を作るときに使う) */

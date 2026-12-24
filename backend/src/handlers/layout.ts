@@ -169,7 +169,7 @@ export const handleLayoutTool: ToolHandler = async (name, args, root, sessionId)
       }
       const file = layoutComponentsFile(await ensureDataDirFromRoot(root));
       const out = await guardReplace("designer__save_layout_component", root, {
-        file, pick: componentPick(def.id), label: `独自部品 ${def.id}`,
+        file, pick: componentPick(def.id), label: `独自部品 ${def.id}`, versionField: `versions["${def.id}"]`,
       }, a, async (prev) => {
         const comp = stripReadMeta(c as Record<string, unknown> & { id: string });
         inheritIdentity(prev, comp);

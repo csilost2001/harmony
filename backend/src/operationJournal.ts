@@ -14,7 +14,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import { logWarn } from "./serverLog.js";
 import { ensureWorkDir } from "./workDirs.js";
-import { guardedFileWrite } from "./writeExpectations.js";
+import { guardedFileRemove, guardedFileWrite } from "./writeExpectations.js";
 
 export const JOURNAL_DIR = ".harmony-journal";
 
@@ -108,7 +108,7 @@ export async function recoverJournals(root: string): Promise<{ journals: number;
         restored++;
       }
       // 元の内容へ戻したファイルは、消さない (同じパスが「戻す」と「消す」の両方に入っていても、戻したまま)
-      for (const rel of plan.remove) if (!restoring.has(rel)) await fs.rm(contained(root, rel), { force: true });
+      for (const rel of plan.remove) if (!restoring.has(rel)) { const abs = contained(root, rel); await guardedFileRemove(abs, () => fs.rm(abs, { force: true })); }
       logWarn("journal", "journal.recovered", { label: plan.label, restored: plan.restore.length, removed: plan.remove.length });
       await fs.rm(file, { force: true });
     } catch (e) {

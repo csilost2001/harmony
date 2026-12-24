@@ -252,8 +252,13 @@ describe.each(FIXTURES.map((f) => [`${f.tool} (${f.label})`, f] as const))("%s",
     expect(text).toContain("中身を読み直してから");
     expect(text).toContain(REPLACE_TOOLS[fx.tool].readTool);
     expect(text).toContain(version);
+    // 道具ごとの版の欄の名前を文で案内する (独自部品は versions["<部品の id>"])
+    const field = fx.tool === "designer__save_layout_component" ? 'versions["master-search-panel"]' : REPLACE_TOOLS[fx.tool].versionField;
+    expect(text).toContain(`その返りの ${field} を baseVersion に`);
     expect(text).toMatch(/\[code: CONFLICT, tool: /);
-    expect(info).toMatchObject({ refused: true, reason: "version-required", currentVersion: version, readWith: REPLACE_TOOLS[fx.tool].readTool, written: false });
+    expect(info).toMatchObject({ refused: true, reason: "version-required", currentVersion: version, readWith: REPLACE_TOOLS[fx.tool].readTool, versionField: field, written: false });
+    // 規約: 引数なしの読み直しは大きいとき件数のまとめ (版なし) になるので、読み直しの引数に full: true を出す
+    if (fx.tool === "designer__save_conventions") { expect(info.readArgs).toEqual({ full: true }); expect(text).toContain('"full":true'); }
     expect(await contains(t)).toBe(false);
   });
 

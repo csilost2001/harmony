@@ -7,7 +7,7 @@ import type { RenameEntityType } from "./renameTypes.js";
 import { escapeJsonPointerToken } from "./renameCommon.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { guardedFileWrite } from "./writeExpectations.js";
+import { guardedFileWrite, unlinkLocked } from "./writeExpectations.js";
 import { SCALAR_REF_FIELDS, COMPOSITE_REF_FIELDS, ARRAY_REF_FIELDS, MAP_VALUE_REF_FIELDS } from "./renameEntityConsts.js";
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -168,7 +168,7 @@ export async function writeFileContent(absPath: string, content: string): Promis
 }
 
 async function tryUnlink(absPath: string): Promise<void> {
-  try { await fs.unlink(absPath); } catch { /* ignore */ }
+  try { await unlinkLocked(absPath); } catch { /* ignore */ }
 }
 
 /**
@@ -188,7 +188,8 @@ export async function strictUnlink(absPath: string): Promise<void> {
     return _strictUnlinkOverride(absPath);
   }
   try {
-    await fs.unlink(absPath);
+    // 書き込みと同じ鍵で消す: 置き換えの道具が版を確かめてから書くまでの間に、改名の消しが割り込まない (#1797)
+    await unlinkLocked(absPath);
   } catch (e) {
     const code = (e as NodeJS.ErrnoException)?.code;
     if (code === "ENOENT") return; // 既に存在しない: tolerant

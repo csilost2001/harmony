@@ -64,8 +64,8 @@ category: ops
 | `overwrite: true` | 版を確かめずに書く (ほかの変更を消してよいと決めたときだけ) | 書く |
 | `create: true` | 書かない (`reason: "exists"`) | 書く。`baseVersion`・`overwrite` とは一緒に使えない (引数の誤り) |
 
-- 断るときの返り: 1 つ目の欄は「ほかの変更があります。読み直してください」で始まる文 (末尾に `[code: CONFLICT, tool: …]`)。いまの版・読み直す道具 (と引数)・「中身を読み直してから、直したい所をいまの中身に当て直し、その返りの version を baseVersion に付けて呼び直す」を書く。版だけを書き写して中身を読み直さない使い方を避けるため、「版だけを書き写さず、必ず中身を読み直してから」を書く。2 つ目の欄は機械が読む欄 `{ refused: true, reason, currentVersion, baseVersion?, readWith, readArgs?, written: false }`。何も書いていない
-- 確かめてから書くまでの間に、ほかの書き込みは入らない。書き込みの共通の関数は、同じファイルへの書き込みを 1 本ずつ行い (鍵)、置き換えの道具が見た版を、書く直前にその鍵の中でもう一度確かめる。違っていれば書かずに `reason: "changed-while-writing"` で断る。鍵は、画面の保存・編集セッションの保存・改名・検索置換・取り消し・復旧の書き込みにも同じように効く
+- 断るときの返り: 1 つ目の欄は「ほかの変更があります。読み直してください」で始まる文 (末尾に `[code: CONFLICT, tool: …]`)。いまの版・読み直す道具 (と引数。規約は `{ full: true }`: 引数なしだと、大きい規約は件数のまとめ (版なし) になるため)・「中身を読み直してから、直したい所をいまの中身に当て直し、その返りの <版の欄> を baseVersion に付けて呼び直す」を書く。版の欄の名前は道具ごとに書く (上の表の「版の欄」。独自部品は `versions["<部品の id>"]`)。版だけを書き写して中身を読み直さない使い方を避けるため、「版だけを書き写さず、必ず中身を読み直してから」を書く。2 つ目の欄は機械が読む欄 `{ refused: true, reason, currentVersion, baseVersion?, readWith, versionField, readArgs?, written: false }`。何も書いていない
+- 確かめてから書くまでの間に、ほかの書き込みは入らない。書き込みの共通の関数は、同じファイルへの書き込みを 1 本ずつ行い (鍵)、置き換えの道具が見た版を、書く直前にその鍵の中でもう一度確かめる。違っていれば書かずに `reason: "changed-while-writing"` で断る。鍵は、画面の保存・編集セッションの保存・改名・検索置換・取り消し・復旧の書き込みにも同じように効く。消す・動かす (削除の道具・改名で元のファイルを消す・旧形式の画面の退避・壊れたファイルの退避・復旧の消し) も同じ鍵の中で行う (確かめと書き込みの間に消しが割り込むと、消したはずの設計がよみがえり、改名では同じ uuid のファイルが 2 つ残るため)
 - 鍵は、ファイルを書く間だけ持つ (ほかの鍵を取らない・人やブラウザを待たない)。書き込みの失敗・版の食い違い・道具の側の待ちや時間切れのどれでも、次の書き込みは待たされない (試験 `writeExpectations.test.ts`)
 - 引数の id と中身の id が違えば、書かずに断る (`update_table` の `definition.id`・`save_design` の `design.id`・`save_business_flow` の `flow.id`・`save_report` の `report.id`・`update_page_layout` の `definition.id`・`save_page_layout` の `data.id`・`update_process_flow` の `definition.meta.id`)。id を変えるのは `rename_entity`
 - 既にある設計の作成日時 (`createdAt`) と `uuid` は、渡されなくても引き継ぐ (違う値が渡されたときも元の値。処理フローは `meta` の中)

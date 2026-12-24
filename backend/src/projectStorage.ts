@@ -24,7 +24,7 @@ import { logWarn } from "./serverLog.js";
 import { DOC_CONFLICT_MARK, DOC_EXISTS_MARK } from "@harmony/shared";
 import { workspaceContextManager } from "./workspaceState.js";
 import { assertPathContained } from "./security/idValidator.js";
-import { expectationFor } from "./writeExpectations.js";
+import { expectationFor, guardedFileRemove, unlinkLocked } from "./writeExpectations.js";
 export {
   DocConflictError,
   DocExistsError,
@@ -350,7 +350,7 @@ async function _migrateScreenCore(screenId: string, root: string, persist: boole
   if (isLegacyGrapesScreen(current)) {
     if (persist) {
       try {
-        await fs.rename(entityPath, designPath);
+        await guardedFileRemove(entityPath, () => fs.rename(entityPath, designPath)); // 書き込みと同じ鍵で動かす
         // この呼び出しの中で動かした (旧形式を退避した) ので、置き換えの道具の期待の版を「ファイルが無い」に合わせる (#1797。
         // 合わせないと、続けて書く実体が「ほかの書き込みで変わった」と断られ、退避だけが残る)
         const exp = expectationFor(entityPath);
@@ -364,7 +364,7 @@ async function _migrateScreenCore(screenId: string, root: string, persist: boole
     const entity = buildDefaultScreenEntity(screenId, getScreenEntry(project, screenId), extractItems(itemsFile), dataRoot, await projectSaltFor(entityPath), await legacyTimeOf());
     if (persist) {
       await writeJSON(entityPath, entity);
-      try { await fs.unlink(legacyItemsPath); } catch { /* ignore */ }
+      try { await unlinkLocked(legacyItemsPath); } catch { /* ignore */ }
     }
     return entity;
   }
@@ -376,7 +376,7 @@ async function _migrateScreenCore(screenId: string, root: string, persist: boole
     const entity = buildDefaultScreenEntity(screenId, getScreenEntry(project, screenId), extractItems(itemsFile), dataRoot, await projectSaltFor(entityPath), await legacyTimeOf());
     if (persist) {
       await writeJSON(entityPath, entity);
-      try { await fs.unlink(legacyItemsPath); } catch { /* ignore */ }
+      try { await unlinkLocked(legacyItemsPath); } catch { /* ignore */ }
     }
     return entity;
   }
@@ -573,14 +573,14 @@ export async function deleteScreen(screenId: string, root: string): Promise<void
   const sDir = screensDir(dataRoot);
   const siDir = screenItemsDir(dataRoot);
   try {
-    await fs.unlink(path.join(sDir, `${screenId}.json`));
+    await unlinkLocked(path.join(sDir, `${screenId}.json`));
   } catch { /* file not found is OK */ }
   try {
-    await fs.unlink(path.join(sDir, `${screenId}.design.json`));
+    await unlinkLocked(path.join(sDir, `${screenId}.design.json`));
   } catch { /* file not found is OK */ }
   await deleteDesignComponentCompanions(sDir, screenId);
   try {
-    await fs.unlink(path.join(siDir, `${screenId}.json`));
+    await unlinkLocked(path.join(siDir, `${screenId}.json`));
   } catch { /* file not found is OK */ }
 }
 
@@ -661,7 +661,7 @@ export async function deleteTable(tableId: string, root: string): Promise<void> 
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(tablesDir(dataRoot), `${tableId}.json`), dataRoot); // defense-in-depth
   try {
-    await fs.unlink(path.join(tablesDir(dataRoot), `${tableId}.json`));
+    await unlinkLocked(path.join(tablesDir(dataRoot), `${tableId}.json`));
   } catch { /* file not found is OK */ }
 }
 
@@ -749,7 +749,7 @@ export async function deleteProcessFlow(processFlowId: string, root: string): Pr
   for (const filePath of processFlowFileCandidates(dataRoot, processFlowId)) {
     assertPathContained(filePath, dataRoot); // defense-in-depth
     try {
-      await fs.unlink(filePath);
+      await unlinkLocked(filePath);
     } catch { /* file not found is OK */ }
   }
 }
@@ -812,7 +812,7 @@ export async function writeScreenItems(screenId: string, data: unknown, root: st
   applyRefreshInterval(next, data);
   applyScreenStream(next, data);
   await writeScreenEntity(screenId, next, r);
-  try { await fs.unlink(path.join(screenItemsDir(dataRoot), `${screenId}.json`)); } catch { /* ignore */ }
+  try { await unlinkLocked(path.join(screenItemsDir(dataRoot), `${screenId}.json`)); } catch { /* ignore */ }
   const warnings: string[] = [];
   if (layout && typeof layout === "object") {
     const w = await syncScreenHasDesign(screenId, layoutHasContent(layout), r);
@@ -869,7 +869,7 @@ export async function deleteScreenItems(screenId: string, root: string): Promise
     await writeScreenEntity(screenId, { ...current, items: [] }, r);
   }
   try {
-    await fs.unlink(path.join(screenItemsDir(dataRoot), `${screenId}.json`));
+    await unlinkLocked(path.join(screenItemsDir(dataRoot), `${screenId}.json`));
   } catch { /* file not found is OK */ }
 }
 
@@ -903,7 +903,7 @@ export async function deleteSequence(sequenceId: string, root: string): Promise<
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(sequencesDir(dataRoot), `${sequenceId}.json`), dataRoot); // defense-in-depth
   try {
-    await fs.unlink(path.join(sequencesDir(dataRoot), `${sequenceId}.json`));
+    await unlinkLocked(path.join(sequencesDir(dataRoot), `${sequenceId}.json`));
   } catch { /* file not found is OK */ }
 }
 
@@ -974,7 +974,7 @@ export async function deleteView(viewId: string, root: string): Promise<void> {
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(viewsDir(dataRoot), `${viewId}.json`), dataRoot); // defense-in-depth
   try {
-    await fs.unlink(path.join(viewsDir(dataRoot), `${viewId}.json`));
+    await unlinkLocked(path.join(viewsDir(dataRoot), `${viewId}.json`));
   } catch { /* file not found is OK */ }
 }
 
@@ -1023,7 +1023,7 @@ export async function deleteViewDefinition(viewDefinitionId: string, root: strin
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(viewDefsDir(dataRoot), `${viewDefinitionId}.json`), dataRoot); // defense-in-depth
   try {
-    await fs.unlink(path.join(viewDefsDir(dataRoot), `${viewDefinitionId}.json`));
+    await unlinkLocked(path.join(viewDefsDir(dataRoot), `${viewDefinitionId}.json`));
   } catch { /* file not found is OK */ }
 }
 
@@ -1071,7 +1071,7 @@ export async function deleteGenericDefinition(name: string, kind: string, root: 
   // S-002: path containment check (defense-in-depth)
   assertPathContained(filePath, dataRoot);
   try {
-    await fs.unlink(filePath);
+    await unlinkLocked(filePath);
   } catch { /* file not found is OK */ }
 }
 
@@ -1126,12 +1126,12 @@ export async function deletePageLayoutFile(pageLayoutId: string, root: string): 
   const dataRoot = await resolveDataRoot(r);
   assertPathContained(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.json`), dataRoot); // defense-in-depth
   try {
-    await fs.unlink(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.json`));
+    await unlinkLocked(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.json`));
   } catch { /* file not found is OK */ }
   // RFC #1021 pl-6 (Codex 2nd review Should-fix): A-2 で分離した design.json も同時に削除
   // (orphan design ファイル防止)
   try {
-    await fs.unlink(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.design.json`));
+    await unlinkLocked(path.join(pageLayoutsDir(dataRoot), `${pageLayoutId}.design.json`));
   } catch { /* not found is OK */ }
   await deleteDesignComponentCompanions(pageLayoutsDir(dataRoot), pageLayoutId);
 }

@@ -12,10 +12,10 @@ import path from "node:path";
 import { DRAFT_RESOURCE_TYPES } from "@harmony/shared";
 import { guardedFileWrite, omitReadMeta, readFileVersion, withWriteExpectations, WriteVersionConflictError } from "./writeExpectations.js";
 import { writeJSON } from "./storageCore.js";
-import { writeFileContent } from "./renameEntityHelpers.js";
+import { strictUnlink, writeFileContent } from "./renameEntityHelpers.js";
 import { guardReplace, isRefusal } from "./mcpReplaceGuard.js";
 import {
-  writeBusinessFlow, writeConventions, writeErLayout, writeExtensionsFile, writeGenericDefinition, writePageLayout, writeProcessFlow, writeProject,
+  deleteTable, writeBusinessFlow, writeConventions, writeErLayout, writeExtensionsFile, writeGenericDefinition, writePageLayout, writeProcessFlow, writeProject,
   writeReport, writeScreenItems, writeSequence, writeTable, writeView, writeViewDefinition,
 } from "./projectStorage.js";
 
@@ -74,6 +74,32 @@ describe("鍵: ほかの道の書き込みも同じ鍵で 1 本ずつ。鍵を�
     gate.open();
     await Promise.all([slow, rename, screen]);
     expect(order).toEqual(["first", "rename", "screen"]);
+  });
+
+  it("改名・削除の消しも同じ鍵: 鍵を持った書き込みの途中では待ち、書き終えてから消す (消したはずのファイルが書き戻されない)", async () => {
+    const f = path.join(dir, "data", "tables", "t2.json");
+    await writeTable("t2", { id: "t2", name: "元" }, dir);
+    for (const remove of [() => strictUnlink(f), () => deleteTable("t2", dir)]) {
+      await writeTable("t2", { id: "t2", name: "元" }, dir);
+      const gate = deferred();
+      // 置き換えの道具の書き込み (版を確かめたあと、書き終えるまで鍵を持つ)
+      const writing = guardedFileWrite(f, "{}", async () => { await gate.p; await fs.writeFile(f, JSON.stringify({ id: "t2", name: "AI" })); });
+      const removing = remove();
+      expect(await within(removing, 50)).toBe(false); // 書き込みの途中では消さない
+      gate.open();
+      await Promise.all([writing, removing]);
+      await expect(fs.stat(f)).rejects.toThrow(); // 書き終えてから消す。消したあとに書き戻されない
+    }
+  });
+
+  it("消しを先に始めると、あとから来た置き換えの道具は、確かめで断る (消した設計がよみがえらない)", async () => {
+    const f = path.join(dir, "data", "tables", "t3.json");
+    await writeTable("t3", { id: "t3", name: "元" }, dir);
+    const version = await readFileVersion(f);
+    await deleteTable("t3", dir);
+    const out = await guardReplace("designer__update_table", dir, { file: f, label: "テーブル t3" }, { baseVersion: version }, async () => { await writeTable("t3", { id: "t3", name: "AI" }, dir); });
+    expect(isRefusal(out) && JSON.parse(out.content[1].text).reason).toBe("deleted");
+    await expect(fs.stat(f)).rejects.toThrow();
   });
 
   it("書き込みが失敗しても、版が食い違っても、鍵は外れる (次の書き込みは待たされない)", async () => {

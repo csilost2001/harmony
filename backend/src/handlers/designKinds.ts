@@ -266,7 +266,8 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
       const convFile = conventionsFile(await ensureDataDirFromRoot(root));
       // 1 件ずつの更新と重ならないように、同じ鍵の中で版を確かめて書く
       const out = await withFileLock(convFile, () => guardReplace("designer__save_conventions", root, {
-        file: convFile, label: "規約 (conventions.json)", session: { resourceType: "convention", resourceId: "singleton" },
+        // 規約が大きいと、引数なしの get_conventions は件数のまとめ (版なし) を返すので、読み直しは full: true で全体を読む
+        file: convFile, label: "規約 (conventions.json)", session: { resourceType: "convention", resourceId: "singleton" }, readArgs: { full: true },
       }, a, async (prev) => {
         await writeConventions(conventions, root);
         return writeIssues(prev, conventions, async (d) => (await validateBySchemaFile("conventions.v3.schema.json", d)) ?? []);
