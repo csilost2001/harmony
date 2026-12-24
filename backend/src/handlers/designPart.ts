@@ -209,11 +209,12 @@ export function applyAll(spec: KindSpec, t: Target, doc: unknown, ops: readonly 
   const next = structuredClone(doc);
   const changes: OpResult[] = [];
   ops.forEach((raw, i) => {
-    assertWritable(spec, t, next, raw, i);
-    const op = assertIdRules(spec, t, next, raw, i);
-    try { changes.push(applyOp(next, op)); }
-    catch (e) {
-      if (e instanceof DesignPathError) throw new DesignPathError(`ops[${i}] (${op.op} ${op.path}): ${e.message}`, e.code);
+    try {
+      assertWritable(spec, t, next, raw, i);
+      const op = assertIdRules(spec, t, next, raw, i);
+      changes.push(applyOp(next, op));
+    } catch (e) {
+      if (e instanceof DesignPathError) throw e.message.startsWith(`ops[${i}]`) ? e : new DesignPathError(`ops[${i}] (${raw.op} ${raw.path}): ${e.message}`, e.code);
       throw e;
     }
   });

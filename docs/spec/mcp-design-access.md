@@ -1,5 +1,5 @@
 ---
-description: "AI (MCP) が設計を読む・書く・探す・検証する tool の仕様 (シーケンス・ビュー・汎用定義・規約・技術スタック・取り込み・検索・工程単位の取得・流れの文章・分岐の分析・検証だけ・変更の差分・比較・設計書の章)"
+description: "AI (MCP) が設計を読む・書く・探す・検証する tool の仕様 (一部だけを読む・直す・シーケンス・ビュー・汎用定義・規約・技術スタック・取り込み・検索・工程単位の取得・流れの文章・分岐の分析・検証だけ・変更の差分・比較・設計書の章)"
 status: current
 category: ops
 ---
@@ -87,6 +87,93 @@ category: ops
 - 作るつもりの呼び出しには `create: true` を付ける (同じ id があれば断る)。付けなくても、まだ無い設計なら今までどおり作る
 - 引数の id と中身の id を同じにする (違うと断る)
 - 戻す・取り込み直すなど、ほかの変更を消してよいと決めているときだけ `overwrite: true`
+
+## 設計の一部だけを読む・直す (#1800)
+
+テーブルの列 1 つ・画面項目 1 つを直すのに、全体を読んで全体を書くと、大きい設計ほどやりとりが大きく、古い中身でほかの変更を上書きする危なさもある。そこで、種類・ID・場所で、設計の一部だけを読み、一部だけを直す道具を置く。
+
+| tool | 内容 |
+|---|---|
+| `designer__get_design_part` | 種類・ID・場所 (`path`) で、一部だけを返す (`value`)。`outline: true` は値の代わりに形 (配列は 1 つずつの `id`・名前、物は欄ごとの型)。値が 10 万文字を超えるときも形を返す。返りの `version` は**設計全体の版** (1 件ずつ読む道具の `_version` / `version` と同じ値) |
+| `designer__patch_design` | 種類・ID と、操作の並び (`ops`) を受けて直す。既定は予行 (`apply: true` で保存)。1 回の `ops` は、全部できるか全部しないか (1 つでも当たらなければ何も書かない) |
+
+対象の種類 (`kind`): `screen` (画面項目 `items`・部品の木 `layout`・`refreshIntervalSeconds`・`stream`)・`table` (列 `columns`・制約 `constraints`・インデックス `indexes` ほか)・`processFlow`・`businessFlow`・`report`・`view`・`viewDefinition`・`sequence`・`pageLayout`・`genericDefinition` (`definitionKind` と、`id` に名前)・`techStack` (`id` は要らない)・`layoutComponent` (独自部品)。場所は**原本の JSON の道** (読む道具が包んで返す形ではない。画面は `screens/<id>.json`、独自部品はその 1 件、技術スタックは `harmony.json` の `techStack`)。画面の名前・説明・道 (URL) は `update_screen` で直す (この道具では断る)。
+
+### 場所の書き方
+
+JSON Pointer に、ID で指す書き方を足したもの。
+
+| 書き方 | 意味 |
+|---|---|
+| `/columns/2/name` | 欄の名前と、配列の番号 (0 から)。欄の名前の `/` は `~1`、`~` は `~0` |
+| `/columns/[id=col-price]` | 配列の中で、欄 `id` が `col-price` の 1 つ。`[physicalName=price]` のように、ほかの欄でも指せる |
+| `/layout/nodes/**[id=btn-save]` | その下のどの深さでも、`id` が `btn-save` の 1 つ (部品の木のような入れ子) |
+| `/columns/-` | 配列の最後 (入れる先にだけ書ける) |
+
+- 当たるものが無い・2 つ以上当たるときは断る (無いときは、いまある `id` などを並べる。2 つ以上のときは番号を並べる)
+- **番号でなく ID で指す**: 番号だと、読んだあとに並べ替えられると別のものを直してしまう。番号で指して入れる先は、読んだあとに配列が変わっていれば断る (下の版の確かめ)
+
+### 操作 (`ops`)
+
+| op | 引数 | 内容 |
+|---|---|---|
+| `insert` | `path`・`value`・`where?` | 入れる。`path` が配列の 1 つ (番号・`[id=…]`) なら、その前 (`where: "after"` で後ろ)、`-` は最後、物の新しい欄は足す。既にある欄・配列そのものを指すと断る (替えるのは `replace`) |
+| `replace` | `path`・`value` | 替える (あるものだけ) |
+| `remove` | `path` | 消す (あるものだけ) |
+| `move` | `from`・`path`・`where?` | 動かす。`from` を取り除いたあとの中身で、`path` (入れる先。`insert` と同じ) を探す。自分の中へは動かせない |
+
+- 前から順に当てる (前の操作のあとの中身で、次の場所を探す)。1 回 100 個まで。全体 (`""`) は替えない・消さない (全体を置き換えるときは、上の「丸ごと置き換える道具」)
+- **ID を変える操作は断る**: 設計の id (処理フローは `meta.id`、汎用定義は `name`)・画面項目や列などの `id`・`uuid` を変える・消す操作と、`id` を持つ物を、違う `id` (か `id` なし) の物で替える操作。断りの文で、参照もまとめて直す道具を案内する (設計の id は `designer__rename_entity` と `entityType`、画面項目は `designer__rename_screen_item`、ほかの `id` は `designer__find_references` で参照を確かめる)。`uuid` を持つ物を替えるとき、`uuid` を省けば元の値を引き継ぐ
+- 同じ配列に、同じ `id` の物を入れる操作も断る
+
+### 版の確かめ (ほかの変更と両方を残す)
+
+- 保存 (`apply: true`) には `baseVersion` (読んだときの版) が要る。無いと書かずに断る (`reason: "version-required"`)。`overwrite: true` は、版を確かめずに、いまの中身に当てる
+- `baseVersion` がいまの版と同じなら、そのまま当てる
+- **違うときも、直す場所がその間に変わっていなければ、いまの中身に当てる** (`mergedWithOtherChanges: true`。直す場所に触らないほかの変更とは、両方が残る)。直す場所とは: 替える・消す・動かす元の値、ID で指した入れる先の 1 つ、番号で指した入れる先の配列全体 (最後 `-` と物の新しい欄は、入れる先があればよい)。どれかが変わっていれば、書かずに断る (`reason: "conflict"`、何が変わったかを `detail` に)
+- 読んだ版の中身は、サーバが覚えている (メモリだけ。版の数 256・合わせて 4800 万文字まで。古いものから忘れる)。覚えていない版 (サーバの再起動のあとなど) では確かめられないので断る (`reason: "version-unknown"`)。どちらも「ほかの変更があります。読み直してください」で始まる文と、機械が読む欄 `{ refused: true, reason, currentVersion, baseVersion, detail?, readWith: "designer__get_design_part", readArgs, written: false }` を返す
+- 書き込みは、その種類の丸ごと置き換える道具 (`update_table`・`set_screen_layout`・`save_report` など) に、直したあとの全体と、**いま読んだ版**を渡して行う。登録簿 (harmony.json) の名前の写し・画面への知らせ・作成日時と `uuid` の引き継ぎ・書く直前の版の確かめ (上の「丸ごと置き換える道具の版の確かめ」) は、置き換えの道具と同じに効く。読んでから書くまでの間に、ほかの書き込みが入ったときは、読み直して当て直す (3 回まで。直す場所が変わっていれば断る)
+
+### 返り
+
+- 予行・保存とも: `changed` (操作ごとに `op`・`path`・解いた場所 `at`・`before` / `after`。1500 文字を超える値は形だけ)・`addedSchemaErrors` (この変更で増えたスキーマ違反)・`addedDuplicateIds` (増えた id の重なり)。**全体は返さない**
+- 保存のとき: `version` (書いたあとの版。続けて直すときは、これを `baseVersion` に)・`editing` (画面で編集中の人がいるとき)・`counts` (帳票・業務フロー・画面の点検の件数)
+- 当てても中身が変わらないときは、書かずに `applied: false`
+
+### 種類ごとの例
+
+| 種類 | 例 |
+|---|---|
+| テーブル (列を 1 つ足す) | `{ kind: "table", id: "order", ops: [{ op: "insert", path: "/columns/[id=col-status]", where: "after", value: { id: "col-memo", physicalName: "memo", name: "メモ", dataType: "TEXT" } }] }` |
+| テーブル (制約・インデックス) | `{ op: "replace", path: "/constraints/[id=uq-customer]/description", value: "…" }`・`{ op: "remove", path: "/indexes/[id=idx-old]" }` |
+| 画面 (項目を 1 つ直す) | `{ kind: "screen", id: "cart", ops: [{ op: "replace", path: "/items/[id=addQuantity]/label", value: "数量" }] }` |
+| 画面 (部品を 1 つ動かす) | `{ kind: "screen", id: "cart", ops: [{ op: "move", from: "/layout/nodes/**[id=addToCartButton]", path: "/layout/nodes/**[id=addProductCode]", where: "after" }] }` |
+| 処理フロー | `{ kind: "processFlow", id: "cart-add", ops: [{ op: "replace", path: "/meta/description", value: "…" }] }` (工程は `edit_steps`・`update_step` も使える) |
+| 業務フロー | `{ kind: "businessFlow", id: "order-to-shipment", ops: [{ op: "replace", path: "/lanes/[id=staff]/name", value: "店員" }] }` |
+| 帳票 | `{ kind: "report", id: "delivery-note", ops: [{ op: "insert", path: "/sections/[id=shipTo]/fields/[id=shipPostal]", where: "after", value: { id: "shipTel", kind: "text", label: "電話" } }] }` |
+| ビュー・ビュー定義・シーケンス | `{ kind: "viewDefinition", id: "cart-item-viewer", ops: [{ op: "replace", path: "/pageSize", value: 30 }] }` |
+| ページレイアウト | `{ kind: "pageLayout", id: "main-layout", ops: [{ op: "replace", path: "/regions/[name=header]/description", value: "…" }] }` (`id` の無い配列は、ほかの欄で指す) |
+| 汎用定義 | `{ kind: "genericDefinition", definitionKind: "constants", id: "OrderConstants", ops: [{ op: "replace", path: "/purpose", value: "…" }] }` |
+| 技術スタック | `{ kind: "techStack", ops: [{ op: "replace", path: "/database/version", value: "18" }] }` |
+| 独自部品 | `{ kind: "layoutComponent", id: "master-search-panel", ops: [{ op: "replace", path: "/label", value: "…" }] }` |
+
+どれも、先に `get_design_part` で直す場所 (か `outline: true` で全体の形) を読み、返りの `version` を `baseVersion` に、`apply: true` を付けて保存する。
+
+### やりとりの大きさの比べ
+
+サンプル retail で、全体を読んで全体を送り直す (前) と、一部を読んで操作だけを送る (後) の、読む返り + 送る引数 + 書く返り の文字数 (試験 `backend/src/designPart.test.ts` の「やりとりの大きさ」が測る。`DESIGN_PART_SIZES_OUT=<書き出す先>` で数字を書き出す)。
+
+| すること | 前 (全体) | 後 (一部) | 後の内訳 (読む + 送る + 返り) |
+|---|---|---|---|
+| 列を 1 つ足す (テーブル order。列の並びの形を読む) | 11,009 | 2,769 (約 25%) | 1,969 + 199 + 601 |
+| 項目を 1 つ直す (画面 cart の項目のラベル) | 13,991 | 994 (約 7%) | 235 + 156 + 603 |
+| 部品を 1 つ動かす (画面 cart のボタン) | 13,997 | 1,330 (約 10%) | 421 + 197 + 712 |
+
+前の内訳は、読む返り 6,209〜8,941・送る全体 4,569〜4,683・返り 231〜373。設計が大きいほど、差は広がる (後はほぼ一定)。
+
+### 使う側が変える所
+
+今の呼び方で断られるようになる所は無い (新しい道具を足しただけ。丸ごと置き換える道具の動きは変えていない)。一部だけ直すときは、全体を読んで置き換える代わりに、`get_design_part` → `patch_design` (予行 → `apply: true` と `baseVersion`) を使える。
 
 ## 規約を 1 件ずつ扱う (#1624)
 
@@ -287,4 +374,4 @@ category: ops
 
 ## 読み取り専用の tool
 
-`HARMONY_MCP_MODE=readonly` と、プロファイル `read` / `review` で使える。次は何も書かない (試験 `designAccess.test.ts` が、書く tool を断ることを確かめる): `list_designs` `get_design` `get_conventions` `get_tech_stack` `search_design` `list_steps` `get_step` `get_flow_story` `analyze_branches` `get_design_document` `validate_design` `get_changes_since` `compare_workspaces` `get_tool_guide` `get_generation_brief` `check_test_coverage` `walk_flow` `check_harmony_update` `get_scaffold_update`。書く tool は `save_design` `delete_design` `save_conventions` `update_convention_entries` `save_tech_stack` `import_ddl` `import_openapi` `edit_steps`。
+`HARMONY_MCP_MODE=readonly` と、プロファイル `read` / `review` で使える。次は何も書かない (試験 `designAccess.test.ts` が、書く tool を断ることを確かめる): `list_designs` `get_design` `get_design_part` `get_conventions` `get_tech_stack` `search_design` `list_steps` `get_step` `get_flow_story` `analyze_branches` `get_design_document` `validate_design` `get_changes_since` `compare_workspaces` `get_tool_guide` `get_generation_brief` `check_test_coverage` `walk_flow` `check_harmony_update` `get_scaffold_update`。書く tool は `save_design` `delete_design` `patch_design` `save_conventions` `update_convention_entries` `save_tech_stack` `import_ddl` `import_openapi` `edit_steps`。
