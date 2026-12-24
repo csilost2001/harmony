@@ -372,6 +372,7 @@ test.describe("@conv.* lint + 補完 + errorMessages 永続化 (#351 #352)", { t
     await setup(page, { catalog: sampleCatalog });
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
     const row = page.locator(".screen-items-table tbody tr:last-child");
+    await row.locator('input[placeholder="例: email"]').fill("email");
     await openItemDetail(page, row, "data");
     // 保存して別画面に遷移
     await saveAndWait(page);
@@ -474,6 +475,7 @@ test.describe("詳細フィールド展開行 (#353)", { tag: ["@regression"] },
     await setup(page);
     await page.locator(".screen-items-view button:has-text('項目追加')").click();
     const row = page.locator(".screen-items-table tbody tr:last-child");
+    await row.locator('input[placeholder="例: email"]').fill("field1");
     await openItemDetail(page, row, "data");
     await saveAndWait(page);
     await ws.gotoActive(page, `/screen/items/${SCREEN2_NORM}`);
