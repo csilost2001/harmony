@@ -50,6 +50,7 @@ import {
   type CatalogName,
 } from "../processFlowEdits.js";
 import { assertEntityIdMcp, assertLocalIdMcp, saveAndBroadcast, type ToolHandler } from "../mcpHelpers.js";
+import { assertEntityIdFree, createdResult, requestedId } from "../mcpCreateId.js";
 import { wsBridge } from "../wsBridge.js";
 import { withProjectLock } from "../storageCore.js";
 import { validateEntitySchema } from "../projectStorageSchema.js";
@@ -448,8 +449,10 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
       if (a.screenId !== undefined && a.screenId !== null) {
         assertEntityIdMcp(a.screenId, "screenId");
       }
+      // 任意の id (#1804)。渡されなければ仮の ID。重なりは下の鍵の中で確かめる
+      const wantedPfId = requestedId(a);
       // #1294 I-2 / RFC #1284: id は kebab-case EntityId、uuid は別途 UUID v4 で採番
-      const pfId = newProcessFlowEntityId();
+      const pfId = wantedPfId ?? newProcessFlowEntityId();
       const pfUuid = crypto.randomUUID();
       const pfNow = new Date().toISOString();
       const pfDef = buildV3ProcessFlow({
@@ -461,12 +464,13 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
         description: typeof a.description === "string" ? a.description : undefined,
         now: pfNow,
       });
-      await writeProcessFlow(pfId, pfDef, root);
-
       // harmony.json entities.processFlows[] の upsert (#1141 F-4)
       const pfName: string = a.name;
       const pfFlowType: string = a.flowType;
+      // harmony.json の鍵の中で、重なりを確かめてから、ファイルと登録を書く (同じ ID の同時の 2 件を防ぐ。#1804)
       await withProjectLock(root, async () => {
+        if (wantedPfId) await assertEntityIdFree(root, "processFlow", wantedPfId);
+        await writeProcessFlow(pfId, pfDef, root);
         const pfProject = (await readProject(root) ?? {}) as Record<string, unknown>;
         upsertProcessFlowEntry(pfProject, {
           id: pfId,
@@ -483,7 +487,8 @@ export const handleProcessFlowTool: ToolHandler = async (name, args, root) => {
         pfProject.meta = projMeta;
         await writeProject(pfProject, root);
       });
-      return { content: [{ type: "text", text: `処理フロー「${a.name}」(${a.flowType}) を追加しました（ID: ${pfId}）` }] };
+      const pfVersionNow = await readFileVersion((await locateEntityFile(root, "process-flow", pfId)).absPath);
+      return createdResult(`処理フロー「${a.name}」(${a.flowType}) を追加しました（ID: ${pfId}）`, "processFlow", pfId, !wantedPfId, { version: pfVersionNow, readWith: "designer__get_process_flow" });
     }
 
     case "designer__update_process_flow": {

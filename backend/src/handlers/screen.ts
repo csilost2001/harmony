@@ -16,6 +16,9 @@ import {
   addScreenToFiles, updateScreenInFiles, removeScreenFromFiles, assertScreenKind, assertScreenIdFree, assertScreenIdFreeLocked,
 } from "../screenFlowFiles.js";
 import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
+import { createdResult } from "../mcpCreateId.js";
+import { locateEntityFile } from "../fileVersions.js";
+import { readFileVersion } from "../writeExpectations.js";
 import { overlayFileSummaries } from "../registryMerge.js";
 
 export const handleScreenTool: ToolHandler = async (name, args, root) => {
@@ -114,14 +117,9 @@ export const handleScreenTool: ToolHandler = async (name, args, root) => {
           position,
           purpose,
         })) as { screenId: string };
-      return {
-        content: [
-          {
-            type: "text",
-            text: `画面「${a.name}」を追加しました（ID: ${result.screenId}）`,
-          },
-        ],
-      };
+      // id を渡さなかったときは、仮の ID で作ったことと、変える道具を返す (#1804)
+      const screenVersion = await readFileVersion((await locateEntityFile(root, "screen", result.screenId)).absPath).catch(() => null);
+      return createdResult(`画面「${a.name}」を追加しました（ID: ${result.screenId}）`, "screen", result.screenId, !reqId, { version: screenVersion, readWith: "designer__get_screen_layout" });
     }
 
     case "designer__update_screen": {

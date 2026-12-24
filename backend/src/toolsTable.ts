@@ -30,10 +30,11 @@ export const tableTools = [
   {
     name: "designer__add_table",
     description:
-      "新しいテーブル定義を追加します (カラムは空。あとから designer__update_table で足す)。physicalName (物理名) と name (表示名。論理名はここに書く) が必須です。",
+      "新しいテーブル定義を追加します (カラムは空。あとから designer__update_table で足す)。physicalName (物理名) と name (表示名。論理名はここに書く) が必須です。id を渡すと、その ID で作ります。返りの 2 つ目の欄の version は、続けて designer__patch_design で列を足すときの baseVersion に使えます。",
     inputSchema: {
       type: "object" as const,
       properties: {
+        id: { type: "string", description: "設計の ID (kebab-case の英小文字・数字・-。例: customers)。ファイル名・URL・参照に使われる。省略すると仮の ID で作り、返りに仮の ID であることと、変える道具 (designer__rename_entity) を出す。同じ ID がすでにある・形が違うときは、何も作らずに断る" },
         physicalName: {
           type: "string",
           description: "物理名 (DB のテーブル名)。英小文字で始まる snake_case、63 文字まで。例: customers",
@@ -99,10 +100,11 @@ export const tableTools = [
   },
   {
     name: "designer__add_page_layout",
-    description: "新しい PageLayout を追加します。",
+    description: "新しい PageLayout を追加します。id を渡すと、その ID で作ります (返りの 2 つ目の欄に id・version)。",
     inputSchema: {
       type: "object" as const,
       properties: {
+        id: { type: "string", description: "設計の ID (kebab-case の英小文字・数字・-。例: main-layout)。ファイル名・URL・参照に使われる。省略すると仮の ID で作り、返りに仮の ID であることと、変える道具 (designer__rename_entity) を出す。同じ ID がすでにある・形が違うときは、何も作らずに断る" },
         name: {
           type: "string",
           description: "PageLayout の表示名（例: Main Layout）",

@@ -30,10 +30,11 @@ export const processFlowTools = [
   {
     name: "designer__add_process_flow",
     description:
-      "新しい処理フロー定義（処理フロー）を作成します。生成される ID は kebab-case の EntityId (例: user-login-flow / monthly-batch)。不変識別子は別フィールド meta.uuid (UUID v4) に保持されます (RFC #1284 / #1332)。v3 schema (#1141) に従って meta/context/actions/authoring の 4 並列構造で保存されます。#1263 Phase X1: kind 引数は flowType に rename。",
+      "新しい処理フロー定義（処理フロー）を作成します。id を渡すと、その ID で作ります (kebab-case の EntityId。例: user-login-flow / monthly-batch。省略すると仮の ID)。返りの 2 つ目の欄に id・version。不変識別子は別フィールド meta.uuid (UUID v4) に保持されます (RFC #1284 / #1332)。v3 schema (#1141) に従って meta/context/actions/authoring の 4 並列構造で保存されます。#1263 Phase X1: kind 引数は flowType に rename。",
     inputSchema: {
       type: "object" as const,
       properties: {
+        id: { type: "string", description: "設計の ID (kebab-case の英小文字・数字・-。例: user-login-flow)。ファイル名・URL・参照に使われる。省略すると仮の ID で作り、返りに仮の ID であることと、変える道具 (designer__rename_entity) を出す。同じ ID がすでにある・形が違うときは、何も作らずに断る" },
         name: {
           type: "string",
           description: "処理フロー名（例: ログイン画面、月次集計バッチ）",

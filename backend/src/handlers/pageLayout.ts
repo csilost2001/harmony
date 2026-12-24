@@ -22,6 +22,7 @@ import {
   listAllPageLayouts,
 } from "../projectStorage.js";
 import { assertEntityIdMcp, type ToolHandler } from "../mcpHelpers.js";
+import { assertEntityIdFree, createdResult, requestedId } from "../mcpCreateId.js";
 import { withProjectLock } from "../storageCore.js";
 import { validateDocSchema } from "../projectStorageSchema.js";
 import { locateEntityFile } from "../fileVersions.js";
@@ -56,9 +57,10 @@ export const handlePageLayoutTool: ToolHandler = async (name, args, root) => {
       if (typeof a.name !== "string") {
         throw new McpError(ErrorCode.InvalidParams, "name は必須です");
       }
+      // 任意の id (#1804)。渡されなければ仮の ID。重なりは下の鍵の中で確かめる
+      const wantedId = requestedId(a);
       // #1294 I-2: id は kebab-case EntityId (RFC #1284)、uuid は別途 randomUUID で採番
-      // 暫定採番形式 (I-5 で UI 創成ダイアログから人間入力 / AI 提案に置き換え)
-      const id = `page-layout-${randomUUID().slice(0, 8)}`;
+      const id = wantedId ?? `page-layout-${randomUUID().slice(0, 8)}`;
       const uuid = randomUUID();
       const now = new Date().toISOString();
       const def = {
@@ -77,9 +79,11 @@ export const handlePageLayoutTool: ToolHandler = async (name, args, root) => {
         ],
         assignments: {},
       };
-      await writePageLayout(id, def, root);
-      // harmony.json の entities.pageLayouts[] 更新
+      // harmony.json の鍵の中で、重なりを確かめてから、ファイルと登録を書く (同じ ID の同時の 2 件を防ぐ。#1804)
       await withProjectLock(root, async () => {
+        if (wantedId) await assertEntityIdFree(root, "pageLayout", wantedId);
+        await writePageLayout(id, def, root);
+        // harmony.json の entities.pageLayouts[] 更新
         const project = (await readProject(root) ?? {}) as Record<string, unknown>;
         const entities = ((project.entities ?? {}) as Record<string, unknown>);
         const pageLayouts = ((entities.pageLayouts ?? []) as Array<Record<string, unknown>>);
@@ -101,7 +105,8 @@ export const handlePageLayoutTool: ToolHandler = async (name, args, root) => {
         touchProjectMeta(project, now);
         await writeProject(project, root);
       });
-      return { content: [{ type: "text", text: `PageLayout 「${a.name}」を追加しました（ID: ${id}）` }] };
+      const version = await readFileVersion((await locateEntityFile(root, "page-layout", id)).absPath);
+      return createdResult(`PageLayout 「${a.name}」を追加しました（ID: ${id}）`, "pageLayout", id, !wantedId, { version, readWith: "designer__get_page_layout" });
     }
 
     case "designer__update_page_layout": {
