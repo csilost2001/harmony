@@ -2,28 +2,18 @@
  * 規約の 2 つの保存の形の決まり (#1830。docs/spec/conventions-storage.md)。ファイル名・まとめ方・両方の形・3 方向の書き込み・ファイルの直し
  */
 import { describe, expect, it } from "vitest";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
-  CONVENTION_CATEGORIES, catalogEntries, conventionEntryRelPath, conventionNameProblem, conventionsRestOf, decodeConventionName, encodeConventionName,
+  catalogEntries, conventionEntryRelPath, conventionNameProblem, conventionsRestOf, decodeConventionName, encodeConventionName,
   isConventionsSplit, mergeConventionsChange, mergeConventionsSources, planConventionsFiles, type ConventionEntrySource,
 } from "./conventionStorage.js";
 import { KNOWN_STORAGE_SPLITS, checkWorkspaceFormat } from "./workspaceFormat.js";
 
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 type Rec = Record<string, unknown>;
 const file = (category: string, key: string, value: unknown, order?: number): ConventionEntrySource => ({
   dir: encodeConventionName(category), name: `${encodeConventionName(key)}.json`, doc: { ...(order !== undefined ? { order } : {}), value },
 });
 
 describe("区分の名前とファイル名", () => {
-  it("組み込みの区分は、規約のスキーマの区分と同じ (並びも)", () => {
-    const schema = JSON.parse(fs.readFileSync(path.join(REPO, "schemas/v3/conventions.v3.schema.json"), "utf-8")) as { properties: Rec };
-    const notCategories = ["$schema", "version", "description", "updatedAt", "i18n", "extensionCategories"];
-    expect([...CONVENTION_CATEGORIES]).toEqual(Object.keys(schema.properties).filter((k) => !notCategories.includes(k)));
-  });
-
   it("キーをファイル名にして戻せる。英数字・_・-・. と日本語はそのまま、ほかは %XX。先頭と末尾の . と Windows の予約の名前も %XX", () => {
     const cases: Array<[string, string]> = [
       ["stockShortage", "stockShortage"], ["validation.title.required", "validation.title.required"], ["product:view", "product%3Aview"],

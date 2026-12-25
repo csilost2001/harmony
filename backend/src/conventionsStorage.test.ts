@@ -14,7 +14,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { checkWorkspaceFormat } from "@harmony/shared";
+import { CONVENTION_CATEGORIES, checkWorkspaceFormat } from "@harmony/shared";
 import { createMcpServer } from "./mcpServer.js";
 import { connect as wsConnect, disconnect as wsDisconnect, setActivePath } from "./workspaceState.js";
 import { readConventions, writeConventions } from "./projectStorage.js";
@@ -513,6 +513,12 @@ describe("保存前の版と、外の書き換えの知らせ", () => {
 });
 
 describe("名前とファイル", () => {
+  it("組み込みの区分 (shared の CONVENTION_CATEGORIES) は、規約のスキーマの区分と同じ (並びも)", async () => {
+    const schema = await readJson(path.join(REPO, "schemas/v3/conventions.v3.schema.json"));
+    const notCategories = ["$schema", "version", "description", "updatedAt", "i18n", "extensionCategories"];
+    expect([...CONVENTION_CATEGORIES]).toEqual(Object.keys(schema.properties).filter((k) => !notCategories.includes(k)));
+  });
+
   it("ファイル名にできない文字を含むキー (permission の product:view) は %XX のファイル名になり、@conv の参照と読み出しは変わらない", async () => {
     const root = await copySample("retail");
     await migrate(root, "split");
