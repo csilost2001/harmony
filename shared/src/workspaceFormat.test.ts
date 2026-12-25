@@ -28,18 +28,18 @@ describe("保存の形の印 (#1828)", () => {
     expect(p?.message).toContain("/w/a");
   });
 
-  it("この版が知っている分けた種類の名前は、設計の一覧を持たない形 (entity-lists) だけ。split が空・知っている名前だけなら読める", () => {
-    expect(KNOWN_STORAGE_SPLITS).toEqual(["entity-lists"]);
+  it("この版が知っている分けた種類の名前は、設計の一覧を持たない形 (entity-lists) と規約の 1 件 1 ファイル (conventions。#1830) だけ。split が空・知っている名前だけなら読める", () => {
+    expect(KNOWN_STORAGE_SPLITS).toEqual(["entity-lists", "conventions"]);
     expect(checkWorkspaceFormat({ ...base, storageFormat: { version: 1, split: [] } })).toBeNull();
     expect(checkWorkspaceFormat({ ...base, storageFormat: { version: 1, split: ["entity-lists"], writtenBy: "1.0.0" } })).toBeNull();
   });
 
   it("split に知らない名前が 1 つでもあれば断り、その名前を文に出す (version が知っている数でも)", () => {
-    const p = checkWorkspaceFormat({ ...base, storageFormat: { version: 1, split: ["registry", "conventions"], writtenBy: "1.2.0" } }, { harmonyVersion: "1.0.0" });
+    const p = checkWorkspaceFormat({ ...base, storageFormat: { version: 1, split: ["registry", "extensions"], writtenBy: "1.2.0" } }, { harmonyVersion: "1.0.0" });
     expect(p?.code).toBe("storage-format-unknown-split");
-    expect(p?.unknownSplits).toEqual(["registry", "conventions"]);
+    expect(p?.unknownSplits).toEqual(["registry", "extensions"]);
     expect(p?.message).toContain("「registry」");
-    expect(p?.message).toContain("「conventions」");
+    expect(p?.message).toContain("「extensions」");
     expect(p?.message).toContain("Harmony 1.2.0 で書かれた");
     expect(p?.message).toContain("1 文字も書いていません");
   });
