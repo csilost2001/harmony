@@ -1,12 +1,15 @@
 # 保存の形を移す手引き (1 回目)
 
-設計を git で管理して枝を分けると、別々の設計を足す・直すだけでも、1 つのファイル (`harmony.json` の設計の一覧・`conventions/catalog.json`・`layout-components.json`) の同じ所が両方の枝で変わり、取り込みでぶつかります。Harmony は、これらを 1 件 1 ファイルに分けた「新しい保存の形」を読み書きできます。この手引きは、いまのワークスペースを、新しい形へ **1 回だけ** 移す手順です。
+設計を git で管理して枝を分けると、別々の設計を足す・直すだけでも、1 つのファイル (`harmony.json` の設計の一覧と画面の遷移・`conventions/catalog.json`・`layout-components.json`・`screen-flow-positions.json`・`er-layout.json`) の同じ所が両方の枝で変わり、取り込みでぶつかります。Harmony は、これらを 1 件 1 ファイルに分けた「新しい保存の形」を読み書きできます。この手引きは、いまのワークスペースを、新しい形へ **1 回だけ** 移す手順です。
 
 | 種類の名前 | 移すと | 仕様 |
 |---|---|---|
 | `entity-lists` | `harmony.json` に設計の一覧 (画面・テーブル・処理フローなど 7 種類) を持たず、各設計のファイルの `order` で並べる | [entity-lists-from-files.md](../spec/entity-lists-from-files.md) |
 | `layout-components` | 独自部品を `layout-components/<id>.json` に 1 件ずつ | [layout-components.md](../spec/layout-components.md) 2.3 |
 | `conventions` | 規約を `conventions/<区分>/<キー>.json` に 1 件ずつ (`@conv.<区分>.<キー>` の参照は変わらない) | [conventions-storage.md](../spec/conventions-storage.md) |
+| `screen-transitions` | 画面の遷移を `screen-transitions/<遷移の id>.json` に 1 本ずつ | [diagram-layout-storage.md](../spec/diagram-layout-storage.md) |
+| `screen-flow-positions` | 画面フローの配置 (画面・グループの位置・線の付け所) を `screen-flow-positions/positions/`・`transitions/` に 1 つずつ | 同上 |
+| `er-layout` | ER 図の配置 (テーブルの位置・外部キーの無い関連) を `er-layout/positions/`・`logical-relations/` に 1 つずつ | 同上 |
 
 移す命令は 1 つです。AI (MCP) からは `designer__migrate_storage`、コマンドでは `npm run migrate:storage -- <ワークスペースのフォルダ>`。配布の image だけで使っているときは、コマンドは入っていないので、MCP の道具を使います。**既定は予行** (何も書かずに、何が起きるかを返す) で、実行するときだけ `apply: true` (コマンドは `--apply`) を付けます。種類を省くと全部の種類を移します (`only` / `--only` で選べます)。
 
@@ -25,12 +28,15 @@
 | `harmony.json` の `entities` | 画面・テーブル・処理フロー・ビュー・ビュー定義・シーケンス・ページレイアウトの一覧 (画面のまとまりと遷移は残る) | 各設計のファイル (名前・`order`) |
 | `conventions/catalog.json` | 規約の区分 (`msg` など。版・説明などは残る) | `conventions/<区分>/<キー>.json` の `value` |
 | `layout-components.json` | 独自部品 | `layout-components/<id>.json` の `component` |
+| `harmony.json` の `entities.screenTransitions` | 画面の遷移 (欄は中身の無い `[]` で残る) | `screen-transitions/<遷移の id>.json` の `value` |
+| `screen-flow-positions.json` | 画面・グループの位置 (`positions`)・線の付け所 (`transitions`)。欄は `{}` で残る | `screen-flow-positions/positions/<id>.json`・`screen-flow-positions/transitions/<遷移の id>.json` の `value` |
+| `er-layout.json` | テーブルの位置 (`positions`)・外部キーの無い関連 (`logicalRelations`)。欄は `{}` / `[]` で残る | `er-layout/positions/<テーブルの id>.json`・`er-layout/logical-relations/<関連の id>.json` の `value` |
 
 探し方 (アプリと道具のソース・ビルドの設定・CI の台本・Dockerfile を見る。リポジトリの一番上で流す):
 
 ```bash
-git grep -nE 'harmony\.json|catalog\.json|layout-components\.json' -- ':!*.md'
-git grep -nE "conventions['\"/]|layout-components['\"/]" -- ':!*.md'      # 道を組み立てて読む所
+git grep -nE 'harmony\.json|catalog\.json|layout-components\.json|screen-flow-positions\.json|er-layout\.json|screenTransitions' -- ':!*.md'
+git grep -nE "conventions['\"/]|layout-components['\"/]|screen-flow-positions['\"/]|er-layout['\"/]" -- ':!*.md'      # 道を組み立てて読む所
 ```
 
 読む所が見つかったら、どちらの形でも同じ中身になるようにします。規約の例 (Node.js):
@@ -53,10 +59,32 @@ export function readConventions(dataDir) {
 }
 ```
 
+画面の遷移の例 (Node.js)。業務のアプリが、画面の移り先 (ボタンを押したらどの画面へ行くか) を `harmony.json` から作っているときは、これに置き換えます。新しい形の `harmony.json` の `screenTransitions` は `[]` なので、直さないと「遷移が 1 本も無い」と読み違えます:
+
+```js
+import fs from "node:fs";
+import path from "node:path";
+
+/** 画面の遷移を、harmony.json の形でも、1 本 1 ファイルの形でも、同じ並びの配列で返す */
+export function readScreenTransitions(workspaceDir) {
+  const harmony = JSON.parse(fs.readFileSync(path.join(workspaceDir, "harmony.json"), "utf8"));
+  const list = harmony.entities?.screenTransitions ?? [];
+  if (!harmony.storageFormat?.split?.includes("screen-transitions")) return list;
+  const dir = path.join(workspaceDir, harmony.dataDir, "screen-transitions");
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".json") && !f.startsWith(".")) : [];
+  const entries = files.map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")));
+  entries.sort((x, y) => x.order - y.order || (x.value.id < y.value.id ? -1 : 1));
+  // 両方の形 (取り込みで前の形の遷移が戻った) でも抜けないよう、前の形の遷移のあとに、ファイルにしかないものを足す (同じ id はファイルの値)
+  const byId = new Map(entries.map((e) => [e.value.id, e.value]));
+  return [...list.map((t) => byId.get(t.id) ?? t), ...entries.map((e) => e.value).filter((t) => !list.some((x) => x.id === t.id))];
+}
+```
+
+- 画面フロー・ER 図の配置 (`screen-flow-positions.json`・`er-layout.json`) を読む道具も、同じ形で `positions/<id>.json` などを読みます。Node.js なら `scripts/lib/load-workspace.mjs` の `readCollectionFromWorkspace(<ワークスペース>, "<種類の名前>")` が、どちらの形も前の形のファイルと同じ形で返します
 - 拡張の区分 (`extensionCategories`) を使っているときは、その区分のフォルダも同じ並びにできます ([conventions-storage.md](../spec/conventions-storage.md))
 - アプリの image やビルドの成果物に設計のファイルを写しているときは、フォルダごと写しているかも見ます (`catalog.json` だけを写していると、1 件ずつのファイルが入りません)
 - 読めなかったときに黙って空にしない: 規約が 0 件なら、起動のときに止めるか、ログに残すようにしておくと、次の変更でも気づけます
-- MCP の道具 (`list_*`・`get_conventions`) と `scripts/lib/load-workspace.mjs` は、どちらの形も同じに読めるので、直す必要はありません
+- MCP の道具 (`list_*`・`get_conventions`・`get_flow`・`get_er_layout`) と `scripts/lib/load-workspace.mjs` は、どちらの形も同じに読めるので、直す必要はありません
 - 直したら、写しを移して (`npm run migrate:storage -- <写しのフォルダ> --apply`)、アプリがその写しでも同じに動くことを確かめます
 
 ## 1. 予行を流して、読む
@@ -73,7 +101,8 @@ npm run migrate:storage -- <ワークスペース>           (同じ。backend �
 | `notices` | 移す前に確かめること (設計のファイルを直に読むアプリ・道具) | 上の「先に直す」が済んでいるかを見る |
 | `blocked: true` / `blockers` | 移せない理由 (読めないファイル・ファイル名にできない id やキー・大文字と小文字だけ違う名前など)。**何も書いていません** | 書かれた設計を直してから、もう一度予行を流す |
 | `results[].noop` | その種類は、もう新しい形 | 何もしない |
-| `write` / `create` / `remove` | 書く・作る・消すファイル | 数が多すぎないか (設計の数と合うか) を見る |
+| `write` / `create` / `remove` | 書く・作る・消すファイル。**既定では種類ごとに先頭の 5 件だけ**で、残りは「… ほか N ファイル」の 1 行 (全部の名前は `listFiles: true`、コマンドは `--list-files`) | 数 (`fileCounts`) が多すぎないか (設計の数と合うか) を見る |
+| `fileCounts` | 書く・作る・消すファイルの数 (名前の一覧を短くしたときも、全部の数) | 同上 |
 | `differences` | 前の形と新しい形 (または一覧と設計のファイル) で違う値。`used` が、移したあとに残る側 | 残る側の値でよいかを見る。残らない側の値は保存前の版に残り、実行の返りの `backups` に場所が出る |
 | `renumbered` (`entity-lists`) | 移すと番号 (No) が変わる設計の数 | 下の「番号が変わる理由」を読む |
 | `counts` | 設計・規約の数 | 移す前の数と同じかを見る |
@@ -81,7 +110,7 @@ npm run migrate:storage -- <ワークスペース>           (同じ。backend �
 ### 番号が変わる理由
 
 - **設計の一覧 (`entity-lists`)**: 新しい形は番号 (No) を保存せず、並びの順に 1..N と数えます。前の形の一覧の番号に欠番・重なりがあると (設計を消した・取り込みで番号が重なった)、その後ろの番号が詰まり、設計書・画面の一覧の No が変わって見えます。**並びは変わりません**。予行の `renumbered` が、番号が変わる設計の数です
-- **規約 (`conventions`)・独自部品 (`layout-components`)**: 番号は持ちません。並びを保つ数 (`order`) を、いまの並びの順に 0・10・20… と振ります。設計書・`get_conventions` の並びは移す前と同じです
+- **規約 (`conventions`)・独自部品 (`layout-components`)・画面の遷移と図の配置 (`screen-transitions`・`screen-flow-positions`・`er-layout`)**: 番号は持ちません。並びを保つ数 (`order`) を、いまの並びの順に 0・10・20… と振ります。設計書・`get_conventions` の並びは移す前と同じです
 
 ## 2. 実行して、1 つのコミットにする
 
@@ -92,7 +121,7 @@ npm run migrate:storage -- <ワークスペース> --apply
 
 - 移すあいだ、同じワークスペースへのほかの書き込み (画面の保存・ほかの AI) は、移し終わるまで待ってから、移したあとの形で書かれます (60 秒を越えると断られ、何も書かれません)
 - 途中で止まっても (電源・強制終了)、設計は失いません。もう一度同じ命令を流すと、続きから移します
-- 移した変更は、**ほかの直しと混ぜずに、1 つのコミットにします** (例: `git add -A && git commit -m "保存の形を移す"`)。差分は、設計のファイルに `order` の 1 行が足される・`harmony.json` から一覧が外れて印 (`storageFormat`) が付く・規約と独自部品のファイルが 1 件ずつになる、だけです
+- 移した変更は、**ほかの直しと混ぜずに、1 つのコミットにします** (例: `git add -A && git commit -m "保存の形を移す"`)。差分は、設計のファイルに `order` の 1 行が足される・`harmony.json` から一覧が外れて印 (`storageFormat`) が付く・規約と独自部品・画面の遷移・図の配置のファイルが 1 件ずつになり、`harmony.json` の `screenTransitions`・`screen-flow-positions.json`・`er-layout.json` の集まりの欄が中身の無い `[]` / `{}` になる、だけです
 
 ## 3. 開いている枝の扱い
 
@@ -103,13 +132,21 @@ npm run migrate:storage -- <ワークスペース> --apply
 ## 4. 戻し方
 
 - 前の形へ戻すときは `to: "single"` (コマンドは `--to single`) で流します。予行・実行・止まったときの扱いは同じです
+- **種類を選ばずに (`only` を省いて) 戻すと、全部の種類が前の形に戻ります**。独自部品がもう新しい形 (`layout-components/`) のワークスペース (独自部品は、新しく作ったワークスペースでは、はじめから新しい形です) で種類を選ばずに戻すと、独自部品も `layout-components.json` に戻ります。1 つの種類だけを戻すときは、`only` で選びます:
+
+  ```
+  designer__migrate_storage  { "to": "single", "only": ["conventions"], "apply": true }
+  npm run migrate:storage -- <ワークスペース> --to single --only conventions --apply
+  ```
+
+  戻したくない種類があるときは、予行の `results` に出る種類 (と `noop` でないもの) を見てから、`only` で戻す種類だけを並べます
 - 前の形 → 新しい形 → 前の形 で、`harmony.json`・`conventions/catalog.json`・設計のファイルは 1 文字も元と変わりません (一覧と設計のファイルが食い違っていたワークスペースは、食い違いを直した分だけ変わります。`differences` に出ます)
 - 移した直後なら、`git revert` で移したコミットを戻してもかまいません (移したあとに足した設計があるときは、`to: "single"` で戻します)
 
 ## 5. 移したあとに確かめること
 
-1. `designer__check_design` (か `npm run check:design -- <ワークスペース>`) で、区分「設計の一覧の保存」「規約の保存」「独自部品の保存」の指摘が 0 件
+1. `designer__check_design` (か `npm run check:design -- <ワークスペース>`) で、区分「設計の一覧の保存」「規約の保存」「独自部品の保存」「画面の遷移・図の配置の保存」の指摘が 0 件
 2. 画面の一覧・処理フロー一覧・規約カタログ・設計書で、設計と規約の数と並びが移す前と同じ (予行の `counts` と比べる)
-3. 規約カタログで 1 件を直して保存し、`git status` で変わったのがその規約のファイル 1 つだけ
+3. 規約カタログで 1 件を直して保存し、`git status` で変わったのがその規約のファイル 1 つだけ。画面フローで箱を 1 つ動かして保存し、変わったのがその画面の位置のファイル 1 つだけ
 4. `harmony.json` の `storageFormat.split` に、移した種類の名前がある
 5. 前の版の Harmony を使う人がいれば、その人に新しい版へ上げてもらう (前の版は、このワークスペースを開かずに断ります)
