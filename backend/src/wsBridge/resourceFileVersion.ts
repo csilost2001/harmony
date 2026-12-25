@@ -93,6 +93,13 @@ export async function readResourceFileVersion(root: string, resourceType: string
     const { ER_LAYOUT_DEF } = await import("@harmony/shared");
     if (await isCollectionSplitAt(ER_LAYOUT_DEF, root).catch(() => false)) return readCollectionVersion(ER_LAYOUT_DEF, root).catch(() => undefined);
   }
+  // 拡張を 1 件 1 ファイルに分けた形 (#1832) は、種別ごとのまとめた全体の版
+  if (resourceType === "extension") {
+    const { isCollectionSplitAt, readCollectionVersion } = await import("../collectionStorage.js");
+    const { EXTENSION_SPLIT_DEFS } = await import("../projectStorage.js");
+    const def = (EXTENSION_SPLIT_DEFS as Record<string, import("@harmony/shared").CollectionSplitDef | undefined>)[resourceId];
+    if (def && await isCollectionSplitAt(def, root).catch(() => false)) return readCollectionVersion(def, root).catch(() => undefined);
+  }
   // 規約を 1 件 1 ファイルに分けた形 (#1830) は、まとめた全体の版 (どの 1 件のファイルが変わっても変わる)
   if (resourceType === "convention") {
     const { isConventionsSplitAt, readConventionsVersion } = await import("../conventionsStorage.js");

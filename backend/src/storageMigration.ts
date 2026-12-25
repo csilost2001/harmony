@@ -7,6 +7,8 @@
  * - `conventions`: 規約の 1 件 1 ファイル (#1830。conventionsStorage.ts の migrateConventionsStorage。仕様 docs/spec/conventions-storage.md)
  * - `screen-transitions`・`screen-flow-positions`・`er-layout`: 画面の遷移・画面フローの配置・ER 図の配置の 1 件 1 ファイル
  *   (#1831。collectionStorage.ts の migrateCollectionStorage。仕様 docs/spec/diagram-layout-storage.md)
+ * - `approvals`・`review-comments`・`generation` (運用の記録)・`design-check` (点検の設定)・`extension-*` 5 つ (拡張) の 1 件 1 ファイル
+ *   (#1832。同じ migrateCollectionStorage。仕様 docs/spec/records-storage.md)。まとめの名前 ops-records・extensions でも選べる
  * 後の課題は、ここに種類を足す。
  *
  * 一覧の移し方 (どこで止まっても失わない):
@@ -31,14 +33,20 @@ import { migrateLayoutComponentsStorage, type LayoutComponentsMigrationReport } 
 import { isValidSafeName } from "./security/idValidator.js";
 import { migrateConventionsStorage, type ConventionsMigrationReport } from "./conventionsStorage.js";
 import { migrateCollectionStorage, type CollectionMigrationReport } from "./collectionStorage.js";
-import { collectionSplitDef } from "@harmony/shared";
+import { COLLECTION_SPLIT_GROUPS, collectionSplitDef } from "@harmony/shared";
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** 移す命令が知っている種類 (この順に移す) */
-export const STORAGE_KINDS = ["layout-components", ENTITY_LISTS_SPLIT, "conventions", "screen-transitions", "screen-flow-positions", "er-layout"] as const;
+export const STORAGE_KINDS = [
+  "layout-components", ENTITY_LISTS_SPLIT, "conventions", "screen-transitions", "screen-flow-positions", "er-layout",
+  "approvals", "review-comments", "generation", "design-check",
+  "extension-steps", "extension-field-types", "extension-triggers", "extension-db-operations", "extension-response-types",
+] as const;
+/** 移す命令で、まとめて選べる名前 (only に書ける。→ 種類。shared の COLLECTION_SPLIT_GROUPS) */
+export const STORAGE_KIND_GROUPS: Readonly<Record<string, readonly StorageKind[]>> = COLLECTION_SPLIT_GROUPS as Readonly<Record<string, readonly StorageKind[]>>;
 export type StorageKind = (typeof STORAGE_KINDS)[number];
 export type StorageTarget = "split" | "single";
 
@@ -103,6 +111,16 @@ const SPLIT_SOURCE_FILES: Record<StorageKind, string> = {
   "screen-transitions": "harmony.json の entities.screenTransitions (画面の遷移)",
   "screen-flow-positions": "screen-flow-positions.json の positions・transitions (画面フローの配置)",
   "er-layout": "er-layout.json の positions・logicalRelations (ER 図の配置)",
+  // 生成の記録は、作り直しの判断の道具が直に読むことがある (読み方の見本は手引きの 0 章。#1832)
+  approvals: "approvals.json の items (承認)",
+  "review-comments": "review-comments.json の threads (レビューのコメント)",
+  generation: "generation.json の outputs (生成の記録)",
+  "design-check": "design-check.json の suppressions・rules (点検の抑制・独自ルール)",
+  "extension-steps": "extensions/steps.json の steps (拡張の工程の種類)",
+  "extension-field-types": "extensions/field-types.json の fieldTypes (拡張の項目の型)",
+  "extension-triggers": "extensions/triggers.json の triggers (拡張のきっかけ)",
+  "extension-db-operations": "extensions/db-operations.json の dbOperations (拡張の DB 操作)",
+  "extension-response-types": "extensions/response-types.json の responseTypes (拡張の応答の型)",
 };
 function directReaderNotices(to: StorageTarget, results: StorageMigrationReport["results"]): string[] {
   const files = to === "split" ? results.filter((r) => !r.noop).map((r) => SPLIT_SOURCE_FILES[r.kind]) : [];
@@ -352,9 +370,10 @@ export async function migrateEntityListsStorage(root: string, to: StorageTarget,
  * 返りのファイルの名前の一覧 (write・create・remove) は、既定では種類ごとに先頭の MIGRATION_FILES_SHOWN 件だけ (数は fileCounts)。全部は opts.listFiles */
 export async function migrateStorage(root: string, to: StorageTarget, opts: { apply?: boolean; only?: readonly string[]; listFiles?: boolean } = {}): Promise<StorageMigrationReport> {
   if (to !== "split" && to !== "single") throw new Error(`to は "split" か "single" です (got ${JSON.stringify(to)})`);
-  const only = opts.only && opts.only.length ? opts.only : STORAGE_KINDS;
+  // まとめの名前 (ops-records・extensions) は、その種類に開く
+  const only = opts.only && opts.only.length ? opts.only.flatMap((k) => STORAGE_KIND_GROUPS[k] ?? [k]) : STORAGE_KINDS;
   const unknown = only.filter((k) => !(STORAGE_KINDS as readonly string[]).includes(k));
-  if (unknown.length) throw new Error(`知らない種類です: ${unknown.join(", ")} (使える種類: ${STORAGE_KINDS.join(", ")})`);
+  if (unknown.length) throw new Error(`知らない種類です: ${unknown.join(", ")} (使える種類: ${STORAGE_KINDS.join(", ")}。まとめの名前: ${Object.entries(STORAGE_KIND_GROUPS).map(([g, ks]) => `${g} (= ${ks.join("・")})`).join("、")})`);
   const kinds = STORAGE_KINDS.filter((k) => only.includes(k));
   const apply = opts.apply === true;
   const one = async (k: StorageKind, doApply: boolean): Promise<StorageMigrationReport["results"][number]> => {

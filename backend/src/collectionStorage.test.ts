@@ -489,7 +489,7 @@ describe("前の形の ER 図・画面フローの配置は、今までどおり
     await saveErFromScreen(root, { $schema: "../schemas/v3/er-layout.v3.schema.json", positions: { t1: { x: 1, y: 1 } }, logicalRelations: [], updatedAt: "2026-12-25T00:00:00.000Z" }, undefined);
     const er = await readJson(path.join(dd, "er-layout.json"));
     expect(er.updatedAt).toBe("2026-12-25T00:00:00.000Z");
-    const old = JSON.parse(execFileSync("git", ["show", "origin/main:schemas/v3/er-layout.v3.schema.json"], { cwd: REPO, encoding: "utf-8" })) as Rec;
+    const old = JSON.parse(execFileSync("git", ["show", "a4d2a8ff^:schemas/v3/er-layout.v3.schema.json"], { cwd: REPO, encoding: "utf-8" })) as Rec;
     expect(old.required).toContain("updatedAt");
     for (const k of old.required as string[]) expect(er[k], k).toBeDefined();
     // 前の形の画面フローの配置: updatedAt は作ったときのまま残る (#1827 の決まり。消えない)

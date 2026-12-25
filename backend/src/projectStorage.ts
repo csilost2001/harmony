@@ -22,9 +22,12 @@ import fsSync from "fs";
 import path from "path";
 import crypto from "node:crypto";
 import { logWarn } from "./serverLog.js";
+import {
+  EXTENSION_DB_OPERATIONS_DEF, EXTENSION_FIELD_TYPES_DEF, EXTENSION_RESPONSE_TYPES_DEF, EXTENSION_STEPS_DEF, EXTENSION_TRIGGERS_DEF, type CollectionSplitDef,
+} from "@harmony/shared";
 import { DOC_CONFLICT_MARK, DOC_EXISTS_MARK, ER_LAYOUT_DEF, SCREEN_FLOW_POSITIONS_DEF, applyScreenEditorSave, attachEntityListsBase, isEntityListsSplit, snapshotEntityLists } from "@harmony/shared";
 import { synthesizeEntityLists, takeEntityListsWriteReport } from "./registryFiles.js";
-import { readCollectionDoc, withSplitTransitions, writeCollectionDoc } from "./collectionStorage.js";
+import { isCollectionSplitAt, readCollectionDoc, readCollectionRecords, withCollectionLock, withSplitTransitions, writeCollectionDoc } from "./collectionStorage.js";
 import { assertEntityId } from "./security/idValidator.js";
 import { workspaceContextManager } from "./workspaceState.js";
 import { assertPathContained } from "./security/idValidator.js";
@@ -486,16 +489,24 @@ async function migrateScreenIfNeeded(screenId: string, root: string, persist = f
   return promise;
 }
 
-/** data/extensions/*.json を生 JSON バンドルとして読み込み (#444) */
+/** 拡張の種類 → 1 件 1 ファイルの形の決まり (#1832。印が付いた種類は extension-entries/<種類>/<名前>.json から読み書きする) */
+export const EXTENSION_SPLIT_DEFS: Record<ExtensionFileKind, CollectionSplitDef> = {
+  steps: EXTENSION_STEPS_DEF, fieldTypes: EXTENSION_FIELD_TYPES_DEF, triggers: EXTENSION_TRIGGERS_DEF, dbOperations: EXTENSION_DB_OPERATIONS_DEF, responseTypes: EXTENSION_RESPONSE_TYPES_DEF,
+};
+
+/** 拡張の種類のファイル 1 つ (前の形はファイルのまま、1 件 1 ファイルの形はまとめた全体。無ければ null) */
+export async function readExtensionFile(type: ExtensionFileKind, root: string): Promise<unknown | null> {
+  const split = await readCollectionRecords(EXTENSION_SPLIT_DEFS[type], root);
+  if (split.split) return split.doc;
+  return readJSON<unknown>(path.join(extensionsDir(await resolveDataRoot(root)), EXTENSION_FILE_NAMES[type]));
+}
+
+/** data/extensions/*.json を生 JSON バンドルとして読み込み (#444)。1 件 1 ファイルの形の種類は、1 件ずつのファイルからまとめる (#1832) */
 export async function readExtensionsBundle(root: string): Promise<Record<ExtensionFileKind, unknown | null>> {
   const r = root;
-  const dataRoot = await ensureDataDirFromRoot(r);
-  const extDir = extensionsDir(dataRoot);
+  await ensureDataDirFromRoot(r);
   const entries = await Promise.all(
-    Object.entries(EXTENSION_FILE_NAMES).map(async ([kind, fileName]) => {
-      const data = await readJSON<unknown>(path.join(extDir, fileName));
-      return [kind, data] as const;
-    }),
+    (Object.keys(EXTENSION_FILE_NAMES) as ExtensionFileKind[]).map(async (kind) => [kind, await readExtensionFile(kind, r)] as const),
   );
   return Object.fromEntries(entries) as Record<ExtensionFileKind, unknown | null>;
 }
@@ -522,15 +533,28 @@ export async function writeExtensionsFile(
     await validateExtensionFile(type, content);
   }
   const file = path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[type]);
-  // 拡張の 1 件を外す書き込み (画面の拡張の保存・MCP の remove_extension など) は、ファイルの一部を消す。
-  // 消す共通の関数 (unlinkLocked) を通らないので、ここで、消す前のいまの内容を版に残す。残せなかったら投げる (書かない。#1798)
-  const prev = await readJSON<unknown>(file);
-  const before = extensionEntryNames(type, prev);
-  if (before.length) {
-    const after = new Set(extensionEntryNames(type, content));
-    if (before.some((n) => !after.has(n))) await backupBeforeRemove(file);
-  }
-  await writeJSON(file, content);
+  const def = EXTENSION_SPLIT_DEFS[type];
+  // どちらの形でも、この種類の鍵の中で書く (保存の形を移す命令が終わるのを待ってから取る。移す最中に前の形のファイルへ書くと、
+  // 移す命令が前の形のファイルの集まりを空にするときに、書いた 1 件が消える。#1832 の本物の backend の試しで見つけた)
+  await withCollectionLock(def, r, async () => {
+    // 1 件 1 ファイルの形 (#1832): 変わった 1 件のファイルだけを書き、無くなった 1 件のファイルを消す (消す前の中身は版に残る)。両方の形なら断る
+    if (await isCollectionSplitAt(def, r)) {
+      // 読めない・形の違う 1 件のファイルがあるときは書かない (承認・点検の設定と同じ。同じ名前の 1 件を足すと、壊れたファイルを黙って上書きするため)
+      const cur = await readCollectionRecords(def, r, { clone: false });
+      if (cur.split && cur.problems.length) throw new Error(`${def.label}の 1 件のファイルに読めないものがあるため、書き換えません。ファイルを直してください: ${cur.problems.join(" / ")}`);
+      await writeCollectionDoc(def, content, r);
+      return;
+    }
+    // 拡張の 1 件を外す書き込み (画面の拡張の保存・MCP の remove_extension など) は、ファイルの一部を消す。
+    // 消す共通の関数 (unlinkLocked) を通らないので、ここで、消す前のいまの内容を版に残す。残せなかったら投げる (書かない。#1798)
+    const prev = await readJSON<unknown>(file);
+    const before = extensionEntryNames(type, prev);
+    if (before.length) {
+      const after = new Set(extensionEntryNames(type, content));
+      if (before.some((n) => !after.has(n))) await backupBeforeRemove(file);
+    }
+    await writeJSON(file, content);
+  });
   options?.onAfterWrite?.();
 }
 

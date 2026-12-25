@@ -530,6 +530,19 @@
       ]
     },
     {
+      "file": "schemas/v3/extension-entry.v3.schema.json",
+      "kind": "extension-entry",
+      "uri": "harmony://schema/extension-entry",
+      "title": "ExtensionEntryFile (v3 拡張 1 件のファイル)",
+      "description": "拡張を 1 件 1 ファイルで保存する形 (#1832)。",
+      "rootRequired": [
+        "order",
+        "value"
+      ],
+      "defCount": 0,
+      "defs": []
+    },
+    {
       "file": "schemas/v3/extensions.v3.schema.json",
       "kind": "extensions",
       "uri": "harmony://schema/extensions",

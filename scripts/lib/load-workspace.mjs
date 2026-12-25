@@ -4,7 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { COLLECTION_SPLIT_DEFS, SCREEN_TRANSITIONS_DEF, assembleCollectionDoc, collectionStorageDocIssues, isCollectionSplit, mergeCollectionSources, partValueAt, withPartValue, CONVENTIONS_CATALOG_FILE, CONVENTIONS_DIR, conventionsStorageDocIssues, isConventionsSplit, mergeConventionsSources, ENTITY_LIST_DEFS, assembleEntityList, entityListStorageDocIssues, entryOfDoc, hasLegacyEntityLists, isEntityListsSplit, orderOfDoc, LAYOUT_COMPONENTS_DIR, LAYOUT_COMPONENTS_FILE, UnsupportedWorkspaceFormatError, assertWorkspaceFormat, dropBrokenFlowParts, layoutComponentStorageDocIssues, mergeLayoutComponentSources, parseCheckSettings, parseDocTemplate, sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, summarizeOpenApi } from "@harmony/shared";
+import { COLLECTION_SPLIT_DEFS, DESIGN_CHECK_DEF, SCREEN_TRANSITIONS_DEF, assembleCollectionDoc, collectionStorageDocIssues, isCollectionSplit, mergeCollectionSources, partValueAt, withPartValue, CONVENTIONS_CATALOG_FILE, CONVENTIONS_DIR, conventionsStorageDocIssues, isConventionsSplit, mergeConventionsSources, ENTITY_LIST_DEFS, assembleEntityList, entityListStorageDocIssues, entryOfDoc, hasLegacyEntityLists, isEntityListsSplit, orderOfDoc, LAYOUT_COMPONENTS_DIR, LAYOUT_COMPONENTS_FILE, UnsupportedWorkspaceFormatError, assertWorkspaceFormat, dropBrokenFlowParts, layoutComponentStorageDocIssues, mergeLayoutComponentSources, parseCheckSettings, parseDocTemplate, sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, summarizeOpenApi } from "@harmony/shared";
 
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; } };
 /** ファイルが無ければ null、あるのに読めない (JSON が壊れている) ときは例外 */
@@ -55,7 +55,7 @@ export function readConventionsFromDataDir(dataDir, split) {
  * 外の道具が遷移・配置を読むときは、harmony.json の entities.screenTransitions・screen-flow-positions.json・er-layout.json を直接読まずにこれを使う
  * (どちらの形も同じに読める)
  * @param {string} dir ワークスペースのルート
- * @param {string} split 種類の名前 (screen-transitions・screen-flow-positions・er-layout)
+ * @param {string} split 種類の名前 (screen-transitions・screen-flow-positions・er-layout・approvals・review-comments・generation・design-check・extension-steps など。#1832)
  * @param {any} [harmonyRaw] harmony.json の中身 (読んであれば。印を読む)
  * @returns {{ doc: any, issues: Array<object>, mode: string }} doc は前の形のファイルの形 (遷移は harmony.json の形)。無ければ null
  */
@@ -252,7 +252,15 @@ export function loadWorkspaceInput(dir, warn = console.warn) {
   // 点検の設定 (抑制・独自ルール)。読めない項目は捨てて、問題として知らせる
   const checkFile = path.join(dataDir, "design-check.json");
   let checkSettings;
-  if (fs.existsSync(checkFile)) {
+  if (isCollectionSplit(DESIGN_CHECK_DEF, rawHarmony)) {
+    // 1 件 1 ファイルの形 (#1832): 抑制・ルール 1 件ずつのファイルからまとめる (読めない 1 件のファイルは、上の保存の形の指摘が知らせる)
+    const doc = readCollectionFromWorkspace(dir, DESIGN_CHECK_DEF.split, rawHarmony).doc;
+    if (doc) {
+      const parsed = parseCheckSettings(doc);
+      checkSettings = parsed.settings;
+      for (const m of parsed.problems) problems.push({ severity: "warning", section: "読み込み", message: `点検の設定: ${m}` });
+    }
+  } else if (fs.existsSync(checkFile)) {
     try {
       const parsed = parseCheckSettings(JSON.parse(fs.readFileSync(checkFile, "utf8")));
       checkSettings = parsed.settings;

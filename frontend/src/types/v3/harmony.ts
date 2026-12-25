@@ -238,7 +238,11 @@ export interface HarmonyTechStack {
 export interface HarmonyStorageFormat {
   /** 保存の形の数。1 = いまの読み方の決まり (分けた種類は split の名前で表す) */
   version: number;
-  /** 1 件 1 ファイルに分けた種類の名前 (entity-lists = 設計の一覧を持たず各設計のファイルの order で並べる形・conventions = 規約を 1 件 1 ファイル conventions/<区分>/<キー>.json。#1830)。知らない名前が 1 つでもあれば、読む側は断る */
+  /**
+   * 1 件 1 ファイルに分けた種類の名前 (entity-lists = 設計の一覧を持たず各設計のファイルの order で並べる形・conventions = 規約を 1 件 1 ファイル conventions/<区分>/<キー>.json。#1830・
+   * screen-transitions・screen-flow-positions・er-layout = 画面の遷移・図の配置。#1831・approvals・review-comments・generation・design-check・extension-steps など 5 つ = 運用の記録・点検の設定・拡張。#1832)。
+   * 知らない名前が 1 つでもあれば、読む側は断る
+   */
   split?: string[];
   /** この保存の形へ移した Harmony の版 (人に見せるだけで判定に使わない。型も問わない。移す命令は文字で書く。保存のたびには書き換えない) */
   writtenBy?: unknown;

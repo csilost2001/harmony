@@ -23,7 +23,9 @@ import {
   actionsDir, businessFlowsDir, extensionsDir, genericDefinitionsDir, pageLayoutsDir,
   reportsDir, resolveDataRoot, screensDir, screenItemsDir, sequencesDir, tablesDir, viewDefsDir, viewsDir, processFlowsDir,
 } from "./storageCore.js";
-import { findLayoutComponentUsages, layoutComponentTarget, readExtensionsBundle, readLayoutComponents, readProject } from "./projectStorage.js";
+import { EXTENSION_SPLIT_DEFS, findLayoutComponentUsages, layoutComponentTarget, readExtensionsBundle, readLayoutComponents, readProject } from "./projectStorage.js";
+import { collectionEntryFile, isCollectionSplitAt } from "./collectionStorage.js";
+import { EXTENSION_ENTRIES_DIR } from "@harmony/shared";
 import { EXTENSION_FILE_NAMES, type ExtensionFileKind } from "./projectStorageSchema.js";
 import { backupBeforeRemove, type RemovedVersion } from "./fileBackup.js";
 import { RESOURCE_TYPE_LABELS } from "./fileVersions.js";
@@ -226,8 +228,12 @@ export async function resolveDeleteTarget(tool: DeleteToolName, a: Rec, root: st
         const keys = isRec(body) ? Object.keys(body) : Array.isArray(body) ? body.filter(isRec).map((x) => String(type === "fieldTypes" ? x.kind : x.value)) : [];
         throw missing(`拡張 ${type} の ${entry}`, entry.includes(":") ? entry.slice(entry.indexOf(":") + 1) : entry, keys);
       }
+      // 1 件 1 ファイルの形 (#1832) なら、その 1 件のファイルを消す (版もそのファイルに残る)。前の形なら、種別のファイルの中の 1 件だけ
+      const splitDef = EXTENSION_SPLIT_DEFS[type];
+      const split = await isCollectionSplitAt(splitDef, root);
       return {
-        tool, resourceType: "extension", id: type, entry, label: `拡張 ${type} の ${entry}`, files: [path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[type])], partial: true,
+        tool, resourceType: "extension", id: type, entry, label: `拡張 ${type} の ${entry}`,
+        files: [split ? collectionEntryFile(splitDef, 0, dataRoot, entry) : path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[type])], partial: !split,
         session: { resourceType: "extension", resourceId: type }, refs: { by: "text", values },
       };
     }
@@ -257,6 +263,8 @@ async function registryHas(root: string, key: string, id: string): Promise<boole
 async function scanTextReferences(root: string, values: string[], opts: { contains?: boolean; skipFile?: string } = {}): Promise<DeleteReferrer[]> {
   const dataRoot = await resolveDataRoot(root);
   const extDir = extensionsDir(dataRoot);
+  // 拡張の 1 件 1 ファイルの形のフォルダ (#1832) も、拡張のファイル自身として見ない
+  const extEntriesDir = path.join(dataRoot, EXTENSION_ENTRIES_DIR);
   const wanted = new Set(values);
   // contains: 値の中に名前が含まれる所も (文の中・式の中の名前)。既定は値がちょうど同じ所だけ
   const hit = (v: string): boolean => wanted.has(v) || (!!opts.contains && values.some((w) => v.includes(w)));
@@ -268,7 +276,7 @@ async function scanTextReferences(root: string, values: string[], opts: { contai
     for (const e of ents) {
       if (e.name.startsWith(".") || files > 5000) continue;
       const p = path.join(dir, e.name);
-      if (e.isDirectory()) { if (p !== extDir || opts.contains) await walk(p); continue; }
+      if (e.isDirectory()) { if ((p !== extDir && p !== extEntriesDir) || opts.contains) await walk(p); continue; }
       if (opts.skipFile && path.resolve(p) === path.resolve(opts.skipFile)) continue;
       if (!e.name.endsWith(".json")) continue;
       files++;

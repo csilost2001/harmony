@@ -6,7 +6,7 @@ category: design
 
 # 点検の設定 (`design-check.json`)
 
-要確認事項の**抑制**と、プロジェクト独自の**検査ルール**を置く設定ファイル。場所は `<データフォルダ>/design-check.json` (例: `examples/retail/harmony/design-check.json`)。設計の原本ではなく運用の設定なので、`schemas/v3` には載せず、コード側 (`@harmony/shared` の `parseCheckSettings`) で検証する。git で、設計と一緒にチームで共有できる。
+要確認事項の**抑制**と、プロジェクト独自の**検査ルール**を置く設定ファイル。場所は `<データフォルダ>/design-check.json` (例: `examples/retail/harmony/design-check.json`)。設計の原本ではなく運用の設定なので、`schemas/v3` には載せず、コード側 (`@harmony/shared` の `parseCheckSettings`) で検証する。git で、設計と一緒にチームで共有できる。抑制 1 件・ルール 1 件ずつのファイル (`design-check/suppressions/<印>.json`・`design-check/rules/<id>.json`) でも保存できる (移す命令で選んだワークスペースだけ。枝を分けて別々の抑制を足してもぶつからない。[records-storage.md](records-storage.md))。読む決まり・抑制の効き方は、どちらの形でも同じ。
 
 ```json
 {

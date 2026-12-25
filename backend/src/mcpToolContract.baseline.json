@@ -1638,7 +1638,7 @@
       },
       "only": {
         "type": "array",
-        "nested": "{\"items\":{\"enum\":[\"entity-lists\",\"layout-components\",\"conventions\",\"screen-transitions\",\"screen-flow-positions\",\"er-layout\"],\"type\":\"string\"}}"
+        "nested": "{\"items\":{\"enum\":[\"entity-lists\",\"layout-components\",\"conventions\",\"screen-transitions\",\"screen-flow-positions\",\"er-layout\",\"approvals\",\"review-comments\",\"generation\",\"design-check\",\"extension-steps\",\"extension-field-types\",\"extension-triggers\",\"extension-db-operations\",\"extension-response-types\",\"ops-records\",\"extensions\"],\"type\":\"string\"}}"
       },
       "to": {
         "type": "string",

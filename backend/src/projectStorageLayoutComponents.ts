@@ -299,7 +299,7 @@ export async function migrateLayoutComponentsStorage(root: string, to: LayoutCom
       });
       for (const p of plan) if (p.write) report.write.push(p.rel);
       if (sources.single !== null) report.remove.push(LAYOUT_COMPONENTS_FILE);
-      if (merged.mode === "none") report.noop = true; // 部品が無い。新しい形のフォルダ (目印つき) だけを作る
+      if (merged.mode === "none") { report.noop = true; return report; } // 部品もファイルも無い。何も作らない (1 件目の保存は、もともと新しい形で書く)
       if (report.blockers.length || !apply) return report;
       await ensureGitkeep(dataRoot);
       for (const p of plan) if (p.write) await writeJSON(layoutComponentFile(dataRoot, p.c.id), makeLayoutComponentFile(p.c, orders[p.c.id], layoutComponentFileSchemaRef(dataRoot, p.c.id)));
@@ -315,7 +315,16 @@ export async function migrateLayoutComponentsStorage(root: string, to: LayoutCom
     }
 
     // to === "single"
-    if (merged.mode === "single") { report.noop = true; return report; }
+    if (merged.mode === "single" || merged.mode === "none") { report.noop = true; return report; }
+    // 部品が 1 件も無く、前の形のファイルも無い (新しい形の空のフォルダだけ): 中身の無いファイルを作らず、フォルダの目印だけ片付ける
+    if (!merged.components.length && sources.single === null && !report.blockers.length) {
+      report.noop = true;
+      if (apply) {
+        await fs.rm(path.join(layoutComponentsDir(dataRoot), ".gitkeep"), { force: true });
+        await fs.rmdir(layoutComponentsDir(dataRoot)).catch(() => undefined);
+      }
+      return report;
+    }
     report.write.push(LAYOUT_COMPONENTS_FILE);
     for (const f of sources.files ?? []) report.remove.push(`${LAYOUT_COMPONENTS_DIR}/${f.name}`);
     if (report.blockers.length || !apply) return report;

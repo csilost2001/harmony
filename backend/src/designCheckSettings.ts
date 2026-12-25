@@ -2,12 +2,15 @@
  * 設計の点検の設定 (`<データフォルダ>/design-check.json`): 要確認の抑制と、独自の検査ルール。
  * 設計の原本ではなく運用の設定。形の検証は shared の `parseCheckSettings`。読み込みのたびに検証し、壊れた項目は捨てて理由を返す
  * (手で書き換えた 1 行の誤りで、点検全体を止めない)。書き込むときは、検証に通らなければ書かずにエラーにする。
- * 仕様: docs/spec/design-check.md
+ * 1 件 1 ファイルの形 (harmony.json の印に design-check。#1832) では、抑制 1 件・ルール 1 件ずつのファイル
+ * (`design-check/suppressions/<印>.json`・`design-check/rules/<id>.json`) から読み書きする (collectionStorage)。
+ * 仕様: docs/spec/design-check.md・docs/spec/records-storage.md
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { emptyCheckSettings, isValidDate, issueKey, parseCheckSettings, type CheckSettings, type IssueSeverity, type CustomRule } from "@harmony/shared";
-import { ensureDataDirFromRoot, resolveDataRoot, withFileLock, writeJSON } from "./storageCore.js";
+import { DESIGN_CHECK_DEF, emptyCheckSettings, isValidDate, issueKey, parseCheckSettings, type CheckSettings, type IssueSeverity, type CustomRule } from "@harmony/shared";
+import { ensureDataDirFromRoot, resolveDataRoot, writeJSON } from "./storageCore.js";
+import { CollectionBothFormsError, readCollectionRecords, withCollectionLock, writeCollectionDoc } from "./collectionStorage.js";
 import { sameJsonValue } from "./designFileFormat.js";
 
 export const designCheckFile = (dataRoot: string): string => path.join(dataRoot, "design-check.json");
@@ -32,7 +35,18 @@ async function readAndParse(file: string): Promise<LoadedCheckSettings> {
   return parseCheckSettings(raw);
 }
 
+/** 新しい形なら、1 件ずつのファイルからまとめて読む (前の形なら null)。broken: 読めない 1 件のファイルがある */
+// 読めない 1 件のファイルなどの誤り (fileProblems) は、点検の「点検の設定の保存」が知らせるので problems には入れない (同じ指摘を 2 回出さない)。書き込みは断る
+async function readSplit(root: string): Promise<(LoadedCheckSettings & { both: boolean; fileProblems: string[] }) | null> {
+  const r = await readCollectionRecords(DESIGN_CHECK_DEF, root, { clone: false });
+  if (!r.split) return null;
+  const parsed = r.doc === null ? { settings: emptyCheckSettings(), problems: [] as string[] } : parseCheckSettings(r.doc);
+  return { settings: parsed.settings, problems: parsed.problems, both: r.both, fileProblems: r.problems };
+}
+
 export async function readCheckSettings(root: string): Promise<LoadedCheckSettings> {
+  const split = await readSplit(root);
+  if (split) return { settings: split.settings, problems: split.problems };
   return readAndParse(designCheckFile(await resolveDataRoot(root)));
 }
 
@@ -44,16 +58,22 @@ export async function readCheckSettings(root: string): Promise<LoadedCheckSettin
 async function update(root: string, mutate: (s: CheckSettings) => CheckSettings, discardUnreadable = false): Promise<LoadedCheckSettings> {
   const dataRoot = await ensureDataDirFromRoot(root);
   const file = designCheckFile(dataRoot);
-  return withFileLock(file, async () => {
+  // 鍵は前の形のファイルの鍵と同じ (保存の形を移す命令が終わるのを待ってから取る)
+  return withCollectionLock(DESIGN_CHECK_DEF, root, async () => {
+    const split = await readSplit(root);
+    if (split?.both) throw new CollectionBothFormsError(DESIGN_CHECK_DEF);
+    if (split?.fileProblems.length) throw new Error(`点検の設定の 1 件のファイルに読めないものがあるため、書き換えません。ファイルを直してください: ${split.fileProblems.join(" / ")}`);
     // 読み込みで捨てられる項目 (手書きの誤り) があるまま書くと、その項目が消えてしまう。直すまで、書き換えない
-    const loaded = await readAndParse(file);
+    const loaded = split ?? await readAndParse(file);
     const syntaxBroken = loaded.problems.some((m) => m.includes("JSON として読めません") || m.includes("を読めません"));
     if (loaded.problems.length && (!discardUnreadable || syntaxBroken)) throw new Error(`design-check.json に読めない項目があるため、書き換えません。ファイルを直してください: ${loaded.problems.join(" / ")}`);
     const next = mutate(structuredClone(loaded.settings));
     // 書く前に、もう一度検証する (利用者の入力の誤りは、書かずにエラーにする)
     const checked = parseCheckSettings(next);
     if (checked.problems.length) throw new Error(checked.problems.join(" / "));
-    await writeJSON(file, checked.settings);
+    // 新しい形: 変わった 1 件のファイルだけを書く (抑制を 1 件足しても、ほかのファイルは変わらない)
+    if (split) await writeCollectionDoc(DESIGN_CHECK_DEF, checked.settings, root);
+    else await writeJSON(file, checked.settings);
     return checked;
   });
 }

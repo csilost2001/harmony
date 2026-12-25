@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/extension-entry.v3.schema.json",
+  "title": "ExtensionEntryFile (v3 拡張 1 件のファイル)",
+  "description": "拡張を 1 件 1 ファイルで保存する形 (#1832)。<dataDir>/extension-entries/<種類のファイル名>/<名前>.json に対応 (種類のファイル名は steps・field-types・triggers・db-operations・response-types。名前は工程の種類・応答の型はキー、項目の型は kind、きっかけ・DB 操作は value。英数字・_・-・. と日本語などの文字はそのまま、ほかは %XX)。value は extensions/<種類>.json の 1 件と同じ形 (項目の型・きっかけ・DB 操作は、value の kind・value がファイル名の名前と同じ)。並びは order の小さい順 (同じ値は名前の文字コードの順)。集まりの外の欄 (namespace) は extensions/<種類>.json に残る。名前空間ごとのフォルダ (extensions/<名前空間>/) や統合の形 (extensions/<名前空間>.v3.json) とぶつけないため、extensions/ の外に置く。使うのは harmony.json の storageFormat.split に extension-steps などがあるワークスペースだけ (docs/spec/records-storage.md)。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["order", "value"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "order": { "type": "number", "description": "種類の中の並び (小さい順)。同じ値は名前の文字コードの順。移すときは前の形の並びの順に 0 から 10 おきに振る。" },
+    "value": {
+      "description": "拡張 1 件 (フォルダの種類の形)。",
+      "anyOf": [
+        { "$ref": "extensions.v3.schema.json#/$defs/CustomStepKind" },
+        { "$ref": "extensions.v3.schema.json#/$defs/CustomFieldType" },
+        { "$ref": "extensions.v3.schema.json#/$defs/CustomActionTrigger" },
+        { "$ref": "extensions.v3.schema.json#/$defs/CustomDbOperation" },
+        { "$ref": "extensions.v3.schema.json#/$defs/CustomResponseType" }
+      ]
+    }
+  }
+}

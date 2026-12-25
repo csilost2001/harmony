@@ -493,6 +493,13 @@
       "category": "design"
     },
     {
+      "file": "docs/spec/records-storage.md",
+      "title": "運用の記録・点検の設定・拡張を 1 件 1 ファイルで保存する (#1832)",
+      "description": "運用の記録 (承認・レビューのコメント・生成の記録)・点検の設定 (抑制・独自ルール)・拡張を 1 件 1 ファイル (approvals/・review-comments/・generation/・design-check/・extension-entries/) で保存する形。ファイルの名前・並び (order)・両方の形・移す命令と戻す命令・使う側が変える所・速さ",
+      "status": "current",
+      "category": "ops"
+    },
+    {
       "file": "docs/spec/references.md",
       "title": "参照元 (どこで使われているか) — 仕様書",
       "description": "参照元 (その設計を参照している設計の一覧。改名・削除の前の影響確認。UI の「参照元」/ MCP designer__find_references)",

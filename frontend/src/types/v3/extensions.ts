@@ -163,3 +163,15 @@ export interface ExtensionDefinition extends ExtensionRoot {
   constraintPatterns?: CustomConstraintPattern[];
   conventionCategories?: CustomConventionCategory[];
 }
+
+/**
+ * 拡張 1 件のファイル (1 件 1 ファイルの形 `<dataDir>/extension-entries/<種類のファイル名>/<名前>.json`。schemas/v3/extension-entry.v3.schema.json。#1832)。
+ * 画面は backend がまとめた種類ごとの全体 (extensions/<種類>.json の形) を読み書きするので、このファイルを直接は扱わない (外の道具・試験の型)
+ */
+export interface ExtensionEntryFile {
+  $schema?: string;
+  /** 種類の中の並び (小さい順。同じ値は名前の文字コードの順) */
+  order: number;
+  /** 拡張 1 件の値 (種類のファイルの 1 件と同じ形) */
+  value: CustomStepKind | CustomFieldType | CustomActionTrigger | CustomDbOperation | CustomResponseType;
+}

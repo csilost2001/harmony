@@ -26,8 +26,15 @@ export const SUPPORTED_STORAGE_FORMAT = 1;
  * - `entity-lists`: 設計の一覧 (7 種類) を harmony.json に持たず、各設計のファイルから作る形 (#1829。entityLists.ts)
  * - `conventions`: 規約を 1 件 1 ファイル (`conventions/<区分>/<キー>.json`) に分けた形 (#1830。conventionStorage.ts)
  * - `screen-transitions`・`screen-flow-positions`・`er-layout`: 画面の遷移・画面フローの配置・ER 図の配置を 1 件 1 ファイルに分けた形 (#1831。collectionFiles.ts)
+ * - `approvals`・`review-comments`・`generation`: 運用の記録 (承認・レビューのコメント・生成の記録) を 1 件 1 ファイルに分けた形 (#1832。collectionFiles.ts)
+ * - `design-check`: 点検の設定 (抑制・独自ルール) を 1 件 1 ファイルに分けた形 (#1832)
+ * - `extension-steps`・`extension-field-types`・`extension-triggers`・`extension-db-operations`・`extension-response-types`: 拡張を 1 件 1 ファイルに分けた形 (#1832)
  */
-export const KNOWN_STORAGE_SPLITS: readonly string[] = ["entity-lists", "conventions", "screen-transitions", "screen-flow-positions", "er-layout"];
+export const KNOWN_STORAGE_SPLITS: readonly string[] = [
+  "entity-lists", "conventions", "screen-transitions", "screen-flow-positions", "er-layout",
+  "approvals", "review-comments", "generation", "design-check",
+  "extension-steps", "extension-field-types", "extension-triggers", "extension-db-operations", "extension-response-types",
+];
 
 /** この版の Harmony が読むスキーマの版 (`schemaVersion`)。これより新しい `vN` は断る */
 export const SUPPORTED_SCHEMA_VERSION = "v3";
