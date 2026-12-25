@@ -231,12 +231,31 @@ export async function createScreenFromListRow(root: string, row: Record<string, 
 }
 setEntityListsScreenFactory(createScreenFromListRow);
 
+/** ファイルとフォルダ (自身と、直下の .json) のいちばん新しい更新時刻。どれも無ければ null */
+async function newestMtime(files: string[], dirs: string[]): Promise<number | null> {
+  const times: number[] = [];
+  for (const p of [...files, ...dirs]) { const st = await fs.stat(p).catch(() => null); if (st) times.push(st.mtimeMs); }
+  for (const d of dirs) for (const n of (await fs.readdir(d).catch((): string[] => [])).filter((x) => x.endsWith(".json"))) { const st = await fs.stat(path.join(d, n)).catch(() => null); if (st) times.push(st.mtimeMs); }
+  return times.length ? Math.max(...times) : null;
+}
+
 /** 各種データファイルの更新時刻を取得（存在しないなら null） */
 export async function getFileMtime(kind: string, root: string, id?: string): Promise<number | null> {
   const r = root;
   let filePath: string | null;
   if (kind === "project") {
     filePath = harmonyFile(r);
+    // 画面の遷移を 1 本 1 ファイルにした形 (#1831): 遷移のフォルダの中のいちばん新しい更新時刻も見る (フォルダ自身も見る: 消したとき)
+    const dataRoot = await resolveDataRoot(r).catch(() => null);
+    if (dataRoot && await fileExists(path.join(dataRoot, "screen-transitions"))) {
+      return newestMtime([filePath], [path.join(dataRoot, "screen-transitions")]);
+    }
+  } else if (kind === "erLayout") {
+    const dataRoot = await resolveDataRoot(r).catch(() => null);
+    if (!dataRoot) return null;
+    // ER 図の配置を 1 つ 1 ファイルにした形 (#1831): er-layout/ の集まりのフォルダの中のいちばん新しい更新時刻も見る
+    const dir = path.join(dataRoot, "er-layout");
+    return newestMtime([erLayoutFile(dataRoot), dir], [path.join(dir, "positions"), path.join(dir, "logical-relations")]);
   } else {
     const dataRoot = await resolveDataRoot(r).catch(() => null);
     if (!dataRoot) return null;
