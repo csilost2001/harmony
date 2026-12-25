@@ -37,7 +37,7 @@
 
 | 前のファイル | 動く中身 | 動いた先 |
 |---|---|---|
-| `harmony.json` の `entities` | 画面・テーブル・処理フロー・ビュー・ビュー定義・シーケンス・ページレイアウトの一覧 (画面のまとまりと遷移は残る) | 各設計のファイル (名前・`order`) |
+| `harmony.json` の `entities` | 画面・テーブル・処理フロー・ビュー・ビュー定義・シーケンス・ページレイアウトの一覧 (画面のまとまりは残る。遷移は下の行) | 各設計のファイル (名前・`order`) |
 | `conventions/catalog.json` | 規約の区分 (`msg` など。版・説明などは残る) | `conventions/<区分>/<キー>.json` の `value` |
 | `layout-components.json` | 独自部品 | `layout-components/<id>.json` の `component` |
 | `harmony.json` の `entities.screenTransitions` | 画面の遷移 (欄は中身の無い `[]` で残る) | `screen-transitions/<遷移の id>.json` の `value` |
@@ -48,6 +48,17 @@
 | `generation.json` | 生成の記録 (`outputs`)。**作り直しの判断の道具が直に読むことがある** (下の見本) | `generation/<道の後ろ>--<印>.json` の `value` (元の道は `value.path`) |
 | `design-check.json` | 抑制 (`suppressions`)・独自ルール (`rules`) | `design-check/suppressions/<印>.json`・`design-check/rules/<id>.json` の `value` |
 | `extensions/<種類>.json` (`steps.json`・`field-types.json` など) | 拡張の 1 件ずつ (`namespace` は残る)。`extensions/<名前空間>.v3.json`・名前空間のフォルダは動かない | `extension-entries/<種類>/<名前>.json` の `value` |
+
+**動かないもの** (直に読んでいても、直さなくてよい):
+
+| ファイル | 移したあと |
+|---|---|
+| 各設計のファイル (`screens/`・`tables/`・`process-flows/`・`views/`・`view-definitions/`・`sequences/`・`page-layouts/`) | 置き場所も名前も同じ。並びの `order` が 1 行足されるだけ (処理フローは `meta` の中) |
+| `business-flows/`・`reports/`・`generic-definitions/` | 同じ |
+| `catalogs/external.json` (外部のサービスの一覧) | 同じ |
+| `extensions/<名前空間>.v3.json`・`extensions/<名前空間>/` (人が置く拡張) | 同じ |
+| `harmony.json` の名前・説明・技術スタック・画面のまとまりなど (`meta`・`techStack`・`entities.screenGroups` ほか) | 同じ。形の印 (`storageFormat`) が足される |
+| `conventions/catalog.json` の版・説明 (`version`・`description` ほか) | 同じ |
 
 探し方 (アプリと道具のソース・ビルドの設定・CI の台本・Dockerfile を見る。リポジトリの一番上で流す):
 
@@ -185,7 +196,7 @@ npm run migrate:storage -- <ワークスペース> --apply
   ```
 
   戻したくない種類があるときは、予行の `results` に出る種類 (と `noop` でないもの) を見てから、`only` で戻す種類だけを並べます
-- 前の形 → 新しい形 → 前の形 で、`harmony.json`・`conventions/catalog.json`・設計のファイルは 1 文字も元と変わりません (一覧と設計のファイルが食い違っていたワークスペースは、食い違いを直した分だけ変わります。`differences` に出ます)
+- 前の形 → 新しい形 → 前の形 で、`harmony.json`・`conventions/catalog.json`・設計のファイルは 1 文字も元と変わりません (一覧と設計のファイルが食い違っていたワークスペースは、食い違いを直した分だけ変わります。`differences` に出ます)。独自部品だけは、部品の中の欄の並びが決まった並びにそろうことがあります (中身は同じ。ふつうの保存でも起きる、書き方をそろえる仕組みの分)。無かったファイルは、戻しても作りません
 - 移した直後なら、`git revert` で移したコミットを戻してもかまいません (移したあとに足した設計があるときは、`to: "single"` で戻します)
 
 ## 5. 移したあとに確かめること

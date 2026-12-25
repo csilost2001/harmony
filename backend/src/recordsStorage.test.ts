@@ -644,3 +644,41 @@ describe("外の書き換えの知らせ", () => {
     expect(classifyChangedPath("extension-entries/unknown/x.json")).toBeNull();
   });
 });
+
+describe("全部の種類をまとめて移すとき、手引きに「動かない」と書いたファイル (docs/user-guide/storage-migration.md 0 章)", () => {
+  /** データフォルダの中のファイル (隠しファイルを除く) → 中身 */
+  const filesOf = async (root: string): Promise<Record<string, string>> => {
+    const dd = await dataDirOf(root);
+    const out: Record<string, string> = {};
+    for (const f of (await fs.readdir(dd, { recursive: true, withFileTypes: true })).filter((e) => e.isFile() && !e.name.startsWith("."))) {
+      const abs = path.join(f.parentPath, f.name);
+      out[path.relative(dd, abs).split(path.sep).join("/")] = await fs.readFile(abs, "utf-8");
+    }
+    return out;
+  };
+  const noOrder = (text: string) => text.replace(/\n[ \t]*"order": [\d.]+,?(?=\n)/g, "");
+
+  it.each(SAMPLES)("%s: 置き場所も中身も変わらない (設計のファイルは order の 1 行だけ増える)。戻すと、無かったファイルは残らない", async (sample) => {
+    const root = await copySample(sample);
+    const dd = await dataDirOf(root);
+    await fs.mkdir(path.join(dd, "catalogs"), { recursive: true });
+    await fs.writeFile(path.join(dd, "catalogs/external.json"), '{\n  "services": [{ "id": "mail" }]\n}\n');
+    await fs.mkdir(path.join(dd, "extensions/acme"), { recursive: true });
+    await fs.writeFile(path.join(dd, "extensions/acme/steps.json"), '{ "namespace": "acme" }');
+    const before = await filesOf(root);
+    const hj = JSON.parse(await fs.readFile(path.join(root, "harmony.json"), "utf-8"));
+
+    expect((await migrateStorage(root, "split", { apply: true })).blocked).toBe(false);
+    const after = await filesOf(root);
+    const stays = Object.keys(before).filter((f) => /^(business-flows|reports|generic-definitions|catalogs)\/|^extensions\/(acme\/|[^/]+\.v3\.json$)/.test(f));
+    expect(stays).toEqual(expect.arrayContaining(["catalogs/external.json", "extensions/acme/steps.json"]));
+    for (const f of stays) expect(after[f], f).toBe(before[f]);
+    const designs = Object.keys(before).filter((f) => /^(screens|tables|process-flows|views|view-definitions|sequences|page-layouts)\/[^/]+\.json$/.test(f));
+    for (const f of designs) expect(noOrder(after[f] ?? "無い"), f).toBe(before[f]);
+    const hj2 = JSON.parse(await fs.readFile(path.join(root, "harmony.json"), "utf-8"));
+    expect([hj2.meta, hj2.techStack, hj2.entities?.screenGroups ?? []]).toEqual([hj.meta, hj.techStack, hj.entities?.screenGroups ?? []]);
+
+    await migrateStorage(root, "single", { apply: true });
+    expect(Object.keys(await filesOf(root)).sort()).toEqual(Object.keys(before).sort());
+  }, 120_000);
+});
