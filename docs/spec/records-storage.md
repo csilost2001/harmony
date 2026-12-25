@@ -137,7 +137,7 @@ category: ops
 - **点検の速さは、分けたあとも前と変わらない** (抑制を 1 件足したあとの点検: 1,018 → 1,045 ms。3 % ほどで、測るたびの揺れの中)。点検の時間のほとんどは設計の読みと検査で、点検の設定の読みは数 ms
 - 遅くなる所は、新しい形の 1 件を足す書き込み (抑制 13 → 25 ms・生成の記録 25 → 45 ms)。書くファイルを決めるため、いまの 1 件ずつの全部と比べる。1,000 件で 10〜20 ms ほど
 - 新しい形の開くは、まとめた結果を、1 件ずつのファイルが変わるまで使い回す (2 回目から 11.6 ms)。はじめに作ったときは、まとめ直しを読むたびに行っていて 61 ms かかったので、写しを足した
-- 測り方: 測る道具は `scripts/dev/make-large-workspace.mjs` で作ったワークスペースに記録を足し、`approvalsStore.read`・`commentsStore.read`・`generationStore.read`・`readCheckSettings`・`readExtensionsBundle` と、メモリ上でつないだ MCP の `check_design`・`suppressIssue`・`recordGeneration` の時間を取ったもの (PR に命令を書いた)
+- 測り方: 測る道具は `scripts/dev/make-large-workspace.mjs` で作ったワークスペースに記録を足し、`approvalsStore.read`・`commentsStore.read`・`generationStore.read`・`readCheckSettings`・`readExtensionsBundle` と、メモリ上でつないだ MCP の `check_design`・`suppressIssue`・`recordGeneration` の時間を取ったもの。「直す前」は、この変更の前の main のコードを取り出して、同じ入力・同じ測り方で測った
 
 ## 8. 新しいワークスペースの既定の形 (案。この課題では変えない)
 
