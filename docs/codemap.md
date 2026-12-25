@@ -52,6 +52,7 @@ description: "コードの地図: 用語・機能 → 実装のファイル。�
 | 設計の一覧を各設計のファイルから作る形 (読む・一覧の保存を設計のファイルへ・order) と保存の形を移す命令 | `shared/src/entityLists.ts` (決まり) / `backend/src/registryFiles.ts` / `backend/src/storageMigration.ts` / `scripts/migrate-storage.mts` |
 | 規約の 1 件 1 ファイルの形 (読む・3 方向の書き込み・移す命令) | `shared/src/conventionStorage.ts` (決まり) / `backend/src/conventionsStorage.ts` / `scripts/lib/load-workspace.mjs` (`readConventionsFromDataDir`) |
 | 画面の遷移・画面フローの配置・ER 図の配置の 1 件 1 ファイルの形 (読む・3 方向の書き込み・移す命令) | `shared/src/collectionFiles.ts` (決まり) / `backend/src/collectionStorage.ts` / `scripts/lib/load-workspace.mjs` (`readCollectionFromWorkspace`) |
+| 運用の記録・点検の設定・拡張の 1 件 1 ファイルの形 (同じ仕組み。生成の記録の名前・拡張の置き場所) | `shared/src/collectionFiles.ts` (`APPROVALS_DEF` ほか・`generationEntryName`) / `backend/src/collectionStorage.ts` (`readCollectionRecords`) / `backend/src/ops/opsFiles.ts` / `backend/src/designCheckSettings.ts` / `backend/src/projectStorage.ts` (`readExtensionFile`・`writeExtensionsFile`) |
 | 編集セッション (下書き・排他) | `backend/src/editSessionStore.ts` `backend/src/wsBridge/editSessionService.ts` |
 | 保存前の版・外部変更の検知・健全性 | `backend/src/fileVersions.ts` `backend/src/externalChanges.ts` `backend/src/workspaceHealth.ts` |
 | 改名・参照の付け替え・参照元 | `backend/src/renameEntity.ts` (公開の API) と `backend/src/renameEntity*.ts` (参照の走査 `…Scan`・ファイルの移動の計画 `…Plan`・衝突の検出 `…Conflict`・取り消しの記録 `…Undo`・補助 `…Helpers`・定数 `…Consts`) `backend/src/designReplace.ts` `backend/src/references.ts` |

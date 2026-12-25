@@ -399,6 +399,25 @@ describe("新しい形の書き込み", () => {
     } finally { await m.close(); }
   }, 120_000);
 
+  it("設計を改名すると、承認のファイルは新しい名前 (<種類>.<新しい id>) になり、コメント・生成の記録は中の id だけが変わる", async () => {
+    const root = await copySample("retail");
+    await seed(root);
+    await migrate(root, "split");
+    git(root, "add", "-A"); git(root, "commit", "-q", "-m", "m");
+    const { screens } = await idsOf(root);
+    const from = screens[0], to = `${from}-renamed`;
+    const { renameOpsRecords } = await import("./ops/service.js");
+    await renameOpsRecords(root, "screen", from, to);
+    const dd = await dataDirOf(root);
+    expect(await exists(path.join(dd, "approvals", `screen.${from}.json`))).toBe(false);
+    expect((await readJson(path.join(dd, "approvals", `screen.${to}.json`))).value.id).toBe(to);
+    const changedFiles = git(root, "status", "--porcelain", "--untracked-files=all").split("\n").filter(Boolean).map((l) => l.slice(3));
+    expect(changedFiles.every((f) => /^harmony\/(approvals|review-comments|generation)\//.test(f)), changedFiles.join(",")).toBe(true);
+    expect((await approvalsStore.read(root)).value.items.some((a) => a.id === to)).toBe(true);
+    expect((await commentsStore.read(root)).value.threads.some((t) => t.target.id === to)).toBe(true);
+    expect((await generationStore.read(root)).value.outputs.some((o) => o.sources.some((x) => x.id === to))).toBe(true);
+  }, 120_000);
+
   it("拡張の 1 件だけを版から戻すと、ほかの 1 件は変わらない (restoreEntityVersionToFile の entry)", async () => {
     const root = await copySample("retail");
     await seed(root);

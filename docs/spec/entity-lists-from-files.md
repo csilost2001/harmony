@@ -96,7 +96,7 @@ category: ops
 
 - MCP: `designer__migrate_storage` (`to: "split"` = 新しい形 / `to: "single"` = 前の形、`only`: 種類の名前の配列 (既定は全部)、`apply: true` で書く。既定は予行)。`designer__migrate_layout_components` は `only: ["layout-components"]` と同じ
 - コマンド: `npm run migrate:storage -- <workspace-dir> [--to split|single] [--only entity-lists,layout-components,conventions,screen-transitions,screen-flow-positions,er-layout] [--apply] [--list-files]`。`npm run migrate:layout-components` は `--only layout-components` と同じ
-- 種類の名前: `entity-lists` (この章の一覧)・`layout-components` (独自部品。[layout-components.md](layout-components.md) 2.3)・`conventions` (規約の 1 件 1 ファイル。[conventions-storage.md](conventions-storage.md)。#1830)・`screen-transitions`・`screen-flow-positions`・`er-layout` (画面の遷移・画面フローの配置・ER 図の配置の 1 件 1 ファイル。[diagram-layout-storage.md](diagram-layout-storage.md)。#1831)。返りのファイルの名前の一覧は、既定では種類ごとに先頭の 5 件だけ (数は `fileCounts`。全部は `listFiles: true` / `--list-files`。#1831)
+- 種類の名前: `entity-lists` (この章の一覧)・`layout-components` (独自部品。[layout-components.md](layout-components.md) 2.3)・`conventions` (規約の 1 件 1 ファイル。[conventions-storage.md](conventions-storage.md)。#1830)・`screen-transitions`・`screen-flow-positions`・`er-layout` (画面の遷移・画面フローの配置・ER 図の配置の 1 件 1 ファイル。[diagram-layout-storage.md](diagram-layout-storage.md)。#1831)・`approvals`・`review-comments`・`generation`・`design-check`・`extension-steps`・`extension-field-types`・`extension-triggers`・`extension-db-operations`・`extension-response-types` (運用の記録・点検の設定・拡張の 1 件 1 ファイル。まとめの名前 `ops-records`・`extensions` でも選べる。[records-storage.md](records-storage.md)。#1832)。返りのファイルの名前の一覧は、既定では種類ごとに先頭の 5 件だけ (数は `fileCounts`。全部は `listFiles: true` / `--list-files`。#1831)
 
 | 向き | 書く順 (どこで止まっても失わない) |
 |---|---|
