@@ -787,6 +787,38 @@ describe("保存前の版・改名・外の書き換えの知らせ", () => {
   });
 });
 
+describe("新しい形で前の形のファイルを作らないまま箱を置いたワークスペースを、前の形へ戻す", () => {
+  it("戻して作った er-layout.json・screen-flow-positions.json は、$schema と updatedAt を持ち、前の版 (main) のスキーマの必須の欄を満たす", async () => {
+    const root = await copySample("diary", { erLayout: false });
+    const dd = await dataDirOf(root);
+    await migrate(root, "split");
+    expect(await exists(path.join(dd, "er-layout.json"))).toBe(false);
+    expect(await exists(path.join(dd, "screen-flow-positions.json"))).toBe(false);
+    // 新しい形で箱を置く (前の形のファイルは作らない)
+    await writeErLayout({ positions: { t1: { x: 1, y: 1 } }, logicalRelations: [], updatedAt: "2026-12-25T00:00:00.000Z" }, root, { base: { positions: {}, logicalRelations: [] } });
+    await writeScreenFlowPositions({ positions: { s1: { x: 2, y: 2 } }, updatedAt: "2026-12-25T00:00:00.000Z" }, root, { base: { positions: {} } });
+    expect(await exists(path.join(dd, "er-layout.json"))).toBe(false);
+    expect(await exists(path.join(dd, "screen-flow-positions.json"))).toBe(false);
+    const r = await migrate(root, "single");
+    expect(r.blocked).toBe(false);
+    for (const [file, schema] of [["er-layout.json", "er-layout.v3.schema.json"], ["screen-flow-positions.json", "screen-flow-positions.v3.schema.json"]] as const) {
+      const doc = await readJson(path.join(dd, file));
+      const old = JSON.parse(execFileSync("git", ["show", `origin/main:schemas/v3/${schema}`], { cwd: REPO, encoding: "utf-8" })) as Rec;
+      for (const k of old.required as string[]) expect(doc[k], `${file}.${k}`).toBeDefined();
+      expect(typeof doc.$schema, file).toBe("string");
+      expect(doc.$schema, file).toContain(schema);
+      expect(Number.isNaN(Date.parse(doc.updatedAt)), file).toBe(false);
+    }
+    expect((await readJson(path.join(dd, "er-layout.json"))).positions).toEqual({ t1: { x: 1, y: 1 } });
+    expect((await readJson(path.join(dd, "er-layout.json"))).logicalRelations).toEqual([]);
+    expect((await readJson(path.join(dd, "screen-flow-positions.json"))).positions).toEqual({ s1: { x: 2, y: 2 } });
+    // 前の形で読めて、点検にこの形の指摘が出ない
+    clearCollectionCache();
+    expect(((await readErLayout(root)) as Rec).positions.t1).toEqual({ x: 1, y: 1 });
+    expect(await collectDiagramStorageIssues(root)).toEqual([]);
+  }, 60_000);
+});
+
 describe("1 件も無いワークスペース・名前・移す道具の返り", () => {
   it("配置のファイルが無ければ、移しても戻しても作らない (印だけを付けて外す)。harmony.json は 1 文字も元と変わらない", async () => {
     const root = await copySample("diary", { erLayout: false });

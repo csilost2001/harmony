@@ -52,6 +52,11 @@ const TOP_KEYS: Record<string, readonly string[]> = {
   "screen-flow-positions": ["$schema", "positions", "transitions", "updatedAt"],
   "er-layout": ["$schema", "positions", "logicalRelations", "updatedAt"],
 };
+/** 前の形のファイルのスキーマ (前の形のファイルを作るときの $schema) */
+const SINGLE_SCHEMAS: Record<string, string> = {
+  "screen-flow-positions": "screen-flow-positions.v3.schema.json",
+  "er-layout": "er-layout.v3.schema.json",
+};
 /** harmony.json の entities の欄の並び (遷移を戻す場所) */
 const ENTITY_KEYS = ["screens", "tables", "processFlows", "views", "viewDefinitions", "sequences", "screenGroups", "screenTransitions", "pageLayouts"];
 
@@ -789,7 +794,13 @@ export async function migrateCollectionStorage(def: CollectionSplitDef, root: st
         } else {
           const nowText = await fs.readFile(singleAbs, "utf-8").catch(() => null);
           if (nowText !== null || anyItems) {
-            let wantDoc: Rec = nowText !== null ? JSON.parse(nowText) as Rec : {};
+            // 前の形のファイルが無い (新しい形で、前の形のファイルを作らないまま箱を置いた) ときは、前の版の Harmony のスキーマにも合う形で作る:
+            // $schema と updatedAt (作った日時) を入れ、集まりは無くても中身の無い {} / [] を置く (前の形のスキーマの必須の欄)
+            let wantDoc: Rec = nowText !== null ? JSON.parse(nowText) as Rec : {
+              $schema: stableSchemaRef(SINGLE_SCHEMAS[def.split], undefined, singleAbs),
+              ...Object.fromEntries(def.parts.map((p) => [p.path[p.path.length - 1], p.kind === "map" ? {} : []])),
+              updatedAt: new Date().toISOString(),
+            };
             def.parts.forEach((p, i) => { if (whole[i] !== undefined) wantDoc = withPartValue(wantDoc, p.path, whole[i]); });
             wantDoc = topOrdered(def, wantDoc);
             let t: string | null = nowText;
