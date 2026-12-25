@@ -28,8 +28,8 @@ describe("保存の形の印 (#1828)", () => {
     expect(p?.message).toContain("/w/a");
   });
 
-  it("この版が知っている分けた種類の名前は、設計の一覧を持たない形 (entity-lists) と規約の 1 件 1 ファイル (conventions。#1830) だけ。split が空・知っている名前だけなら読める", () => {
-    expect(KNOWN_STORAGE_SPLITS).toEqual(["entity-lists", "conventions"]);
+  it("この版が知っている分けた種類の名前は、設計の一覧を持たない形 (entity-lists)・規約 (conventions。#1830)・画面の遷移と図の配置 (#1831) の 1 件 1 ファイルだけ。split が空・知っている名前だけなら読める", () => {
+    expect(KNOWN_STORAGE_SPLITS).toEqual(["entity-lists", "conventions", "screen-transitions", "screen-flow-positions", "er-layout"]);
     expect(checkWorkspaceFormat({ ...base, storageFormat: { version: 1, split: [] } })).toBeNull();
     expect(checkWorkspaceFormat({ ...base, storageFormat: { version: 1, split: ["entity-lists"], writtenBy: "1.0.0" } })).toBeNull();
   });

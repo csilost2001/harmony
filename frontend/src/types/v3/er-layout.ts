@@ -32,5 +32,5 @@ export interface ErLayout {
   /** Table の EntityId (kebab-case) をキーとし、UI 座標を値とする。 */
   positions: Record<string, ErPosition>;
   logicalRelations?: LogicalRelation[];
-  updatedAt: Timestamp;
+  updatedAt?: Timestamp;
 }

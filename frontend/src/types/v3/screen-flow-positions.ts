@@ -32,5 +32,5 @@ export interface ScreenFlowPositions {
   positions: Record<string, Position>;
   /** ScreenTransition の LocalId をキーとし、UI 座標 (handle 位置等) を値とする。 */
   transitions?: Record<string, TransitionLayout>;
-  updatedAt: Timestamp;
+  updatedAt?: Timestamp;
 }

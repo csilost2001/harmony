@@ -10,7 +10,8 @@ import type { ErLayout, Timestamp } from "../types/v3";
 
 export interface ErLayoutStorageBackend {
   loadErLayout(): Promise<unknown>;
-  saveErLayout(data: unknown): Promise<void>;
+  /** base: 書く側が読んだときの全体 (あれば、backend は読んだときから変えた所だけを書く。#1831) */
+  saveErLayout(data: unknown, base?: unknown): Promise<void>;
 }
 
 let _backend: ErLayoutStorageBackend | null = null;
@@ -49,6 +50,7 @@ function createEmptyLayout(): ErLayout {
 
 export async function loadErLayout(): Promise<ErLayout> {
   const data = await requireBackend().loadErLayout();
+  canonicalBase = data ? structuredClone(data) as ErLayout : undefined;
   const canonical = data ? data as ErLayout : createEmptyLayout();
   const preview = loadErLayoutPreview();
   if (!preview) return canonical;
@@ -81,16 +83,35 @@ export function clearErLayoutPreview(): void {
   } catch { /* ignore */ }
 }
 
+/** いまの原本の配置を読むだけ (保存の base を変えない。上書き確認の窓に、消えるものを出すため。#1831) */
+export async function peekErLayout(): Promise<ErLayout | null> {
+  const data = await requireBackend().loadErLayout();
+  return data ? data as ErLayout : null;
+}
+
+/**
+ * ER 図を最後に読んだ・保存したときの全体 (保存の base に添える。#1831)。ER 図の画面は 1 つなので、ここに 1 つ持つ。
+ * 読んだときの全体が分からない (読む前の保存) ときは undefined (backend は渡した全体で置き換える)
+ */
+let canonicalBase: ErLayout | undefined;
+
 export async function loadErLayoutCanonical(): Promise<ErLayout> {
   const data = await requireBackend().loadErLayout();
+  canonicalBase = data ? structuredClone(data) as ErLayout : undefined;
   if (data) return data as ErLayout;
   return createEmptyLayout();
 }
 
-export async function saveErLayoutCanonical(layout: ErLayout): Promise<void> {
+/**
+ * ER 図の配置を保存する。読んだときの全体を添え、読んだときから変えた所だけを書く (#1831)。
+ * opts.overwrite (上書き確認で「上書きする」を選んだとき): 添えずに、渡した全体で置き換える (人の配置を、そのまま書く)
+ */
+export async function saveErLayoutCanonical(layout: ErLayout, opts: { overwrite?: boolean } = {}): Promise<void> {
   // $schema は spread 後に明示的に上書きして、旧 v1/v2 由来の $schema を必ず v3 ref に書き換える。
   const toSave: ErLayout = { ...layout, $schema: ER_LAYOUT_SCHEMA_REF, updatedAt: nowTs() };
-  await requireBackend().saveErLayout(toSave);
+  // 読んだときから変えたテーブルの位置・関連だけを書く (読んだあとに AI・ほかの人が動かした箱を、古い全体で戻さない)
+  await requireBackend().saveErLayout(toSave, opts.overwrite ? undefined : canonicalBase);
+  canonicalBase = structuredClone(toSave);
   clearErLayoutPreview();
 }
 

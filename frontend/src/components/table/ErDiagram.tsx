@@ -36,7 +36,9 @@ import { TableSubToolbar } from "./TableSubToolbar";
 import type { Table, ErLayout, LogicalRelation, PhysicalName, DisplayName, LocalId, TableId } from "../../types/v3";
 import { CARDINALITY_LABELS, type ErCardinality } from "../../utils/erUtils";
 import { loadAllTables, loadTable, createTable } from "../../store/tableStore";
-import { clearErLayoutPreview, loadErLayout, loadErLayoutCanonical, saveErLayoutCanonical, saveErLayoutPreview } from "../../store/erLayoutStore";
+import { clearErLayoutPreview, loadErLayout, loadErLayoutCanonical, peekErLayout, saveErLayoutCanonical, saveErLayoutPreview } from "../../store/erLayoutStore";
+import { overwriteLossNotice } from "../../utils/overwriteLoss";
+import { useOverwriteNotice } from "../../hooks/useOverwriteNotice";
 import { loadProject } from "../../store/flowStore";
 import { getAllRelations, autoLayout, generateErMermaid, pickEdgeSides } from "../../utils/erUtils";
 import { generateSpecJson } from "../../utils/specExporter";
@@ -117,6 +119,17 @@ function ErDiagramInner() {
   });
 
   const isReadonly = mode.kind !== "editing";
+
+  // 上書き確認の窓に、上書きすると消える、ほかで足されたテーブルの位置・関連を出す (#1831)
+  const overwriteNotice = useOverwriteNotice(saveConflict, async () => {
+    const cur = await peekErLayout();
+    if (!cur) return null;
+    const local = layoutRef.current;
+    return overwriteLossNotice([
+      { label: "テーブルの位置", current: Object.keys(cur.positions ?? {}), local: Object.keys(local?.positions ?? {}) },
+      { label: "外部キーの無い関連", current: (cur.logicalRelations ?? []).map((r) => r.id), local: (local?.logicalRelations ?? []).map((r) => r.id) },
+    ]);
+  });
 
   // Undo/Redo スタック（レイアウト変更のみ対象）
   const undoStackRef = useRef<ErLayout[]>([]);
@@ -668,12 +681,14 @@ function ErDiagramInner() {
       {saveConflict && (
         <SaveConflictDialog
           conflict={saveConflict}
+          overwriteNotice={overwriteNotice}
           onOverwrite={async () => {
             if (!layoutRef.current) {
               onSaveConflictCancel();
               return;
             }
-            await saveErLayoutCanonical(layoutRef.current);
+            // 上書きを選んだ: 読んだときの全体を添えず、人の配置 (画面に持っている全体) で置き換える
+            await saveErLayoutCanonical(layoutRef.current, { overwrite: true });
             await saveCommit();
           }}
           onCancel={onSaveConflictCancel}

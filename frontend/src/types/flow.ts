@@ -130,6 +130,11 @@ export interface FlowProject {
    * 読んだときから変えた欄・並びだけを設計のファイルへ書く (古い画面の保存で、ほかの人の直しを戻さない。#1829)
    */
   registryBase?: import("@harmony/shared").EntityListsBase;
+  /**
+   * この画面フローを読んだときの、画面フローの配置の全体 (読んだときの値)。保存のとき backend へ添えて送り、backend は
+   * 読んだときから変えた画面・グループ・線の位置だけを書く (#1831)
+   */
+  positionsBase?: import("./v3").ScreenFlowPositions;
 }
 
 /**

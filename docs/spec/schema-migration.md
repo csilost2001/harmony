@@ -17,7 +17,7 @@ category: schema
 - 書き換える前の内容は、保存と同じ世代 ([file-backup.md](file-backup.md)) に残るので、戻せる
 - 移行は冪等にする。各設計を先に書き、最後に `harmony.json` の `schemaVersion` を上げるので、途中で止まっても、もう一度実行できる
 - **読めないファイルがあるとき、apply は実行しない** (版を上げると、そのファイルは旧版のまま、あとから移行されなくなるため)。予行は、飛ばしたファイルを知らせる
-- 対象は、設計の実体 (画面・テーブル・処理フロー・シーケンス・ビュー・ビュー定義・ページレイアウト) のほか、業務フロー・帳票・画面項目 (`screen-items`)・汎用定義・規約 (`conventions/catalog.json` と、1 件 1 ファイル `conventions/<区分>/<キー>.json`。#1830)・独自部品 (1 つのファイル `layout-components.json` と、1 件 1 ファイル `layout-components/<id>.json`。#1801)・`harmony.json`・上のどれにも当たらない JSON (画面フローの座標・ER 図の配置・拡張・カタログ・旧デザイン。隠しフォルダを除く)。`targets` で種類を絞れる (`businessFlow` / `report` / `screenItems` / `genericDefinition` / `conventions` / `conventionEntry` (規約 1 件のファイル。中身は `{ order, value }`) / `layoutComponents` (1 つのファイル) / `layoutComponent` (1 件 1 ファイル。中身は `{ version, order, component }`) / `other` / `project`)
+- 対象は、設計の実体 (画面・テーブル・処理フロー・シーケンス・ビュー・ビュー定義・ページレイアウト) のほか、業務フロー・帳票・画面項目 (`screen-items`)・汎用定義・規約 (`conventions/catalog.json` と、1 件 1 ファイル `conventions/<区分>/<キー>.json`。#1830)・独自部品 (1 つのファイル `layout-components.json` と、1 件 1 ファイル `layout-components/<id>.json`。#1801)・`harmony.json`・上のどれにも当たらない JSON (画面フローの座標・ER 図の配置・拡張・カタログ・旧デザイン。隠しフォルダを除く)。`targets` で種類を絞れる (`businessFlow` / `report` / `screenItems` / `genericDefinition` / `conventions` / `conventionEntry` (規約 1 件のファイル。中身は `{ order, value }`) / `collectionEntry` (画面の遷移・画面フローの配置・ER 図の配置の 1 件のファイル。中身は `{ order, value }`。#1831) / `layoutComponents` (1 つのファイル) / `layoutComponent` (1 件 1 ファイル。中身は `{ version, order, component }`) / `other` / `project`)
 - コマンドの `--apply` は、backend が動いているあいだは拒否する (編集中の画面が古い内容で上書きして、移行を巻き戻さないため。確かめた上で実行するなら `--even-if-running`)。MCP の `designer__migrate_schema` は、編集中のセッションが無いことを確かめてから実行する
 
 ## 移行を足すとき
@@ -56,14 +56,14 @@ category: schema
 
 **数だけでなく、分けた種類の名前を持つ理由**: 分ける種類は、この後の課題で 1 つずつ増え、移す命令は種類を選べる (報告書の 8 章)。数だけだと、一覧の分けは読めるが規約の分けは読めない途中の版が、規約を分けたワークスペースを「知っている版」とみて読み違える。種類の名前で持てば、読む側は自分の知らない分け方を名前で見分けて断れる。
 
-この版は、保存の形 1 と分けた種類 `entity-lists` (設計の一覧を `harmony.json` に持たず、各設計のファイルから作る形。[entity-lists-from-files.md](entity-lists-from-files.md)。#1829)・`conventions` (規約を 1 件 1 ファイル `conventions/<区分>/<キー>.json` で持つ形。[conventions-storage.md](conventions-storage.md)。#1830) を知っている。印を書くのは、保存の形を移す命令 (`designer__migrate_storage` / `npm run migrate:storage`) だけで、ふつうの保存では印を書き換えない (渡された印は使わず、いまのファイルの印を残す)。新しく作るワークスペースには書かない (印が無い = 1・分けた種類なし。この組の課題がそろうまで、新しいワークスペースの既定の形は変えない)。すでに入っている独自部品の 1 件 1 ファイルの形 (`layout-components/`。#1801) には印が無く、**そのまま読む** (印を後から求めて、いまのワークスペースを断るようにはしない)。
+この版は、保存の形 1 と分けた種類 `entity-lists` (設計の一覧を `harmony.json` に持たず、各設計のファイルから作る形。[entity-lists-from-files.md](entity-lists-from-files.md)。#1829)・`conventions` (規約を 1 件 1 ファイル `conventions/<区分>/<キー>.json` で持つ形。[conventions-storage.md](conventions-storage.md)。#1830)・`screen-transitions`・`screen-flow-positions`・`er-layout` (画面の遷移・画面フローの配置・ER 図の配置を 1 件 1 ファイルで持つ形。[diagram-layout-storage.md](diagram-layout-storage.md)。#1831) を知っている。印を書くのは、保存の形を移す命令 (`designer__migrate_storage` / `npm run migrate:storage`) だけで、ふつうの保存では印を書き換えない (渡された印は使わず、いまのファイルの印を残す)。新しく作るワークスペースには書かない (印が無い = 1・分けた種類なし。この組の課題がそろうまで、新しいワークスペースの既定の形は変えない)。すでに入っている独自部品の 1 件 1 ファイルの形 (`layout-components/`。#1801) には印が無く、**そのまま読む** (印を後から求めて、いまのワークスペースを断るようにはしない)。
 
 ### この版が断るもの
 
 | 場合 | 断りの code (`checkWorkspaceFormat`) |
 |---|---|
 | `storageFormat.version` が、この版の読める数 (`SUPPORTED_STORAGE_FORMAT`。いまは 1) より大きい | `storage-format-newer` |
-| `storageFormat.split` に、この版の知らない名前 (`KNOWN_STORAGE_SPLITS`。いまは `entity-lists`・`conventions`) が 1 つでもある。文に、知らない名前を出す | `storage-format-unknown-split` |
+| `storageFormat.split` に、この版の知らない名前 (`KNOWN_STORAGE_SPLITS`。いまは `entity-lists`・`conventions`・`screen-transitions`・`screen-flow-positions`・`er-layout`) が 1 つでもある。文に、知らない名前を出す | `storage-format-unknown-split` |
 | 形が違う: `storageFormat` がオブジェクトでない・`version` が 1 以上の整数でない・`split` が文字の配列でない・知らない欄がある (読めない印は、新しい形かもしれないので読まない) | `storage-format-unreadable` |
 | `schemaVersion` が `vN` の形で、この版の知っている版より新しい (知っている版 = 移行の枠組みの最新の版 `LATEST_SCHEMA_VERSION`。shared の `SUPPORTED_SCHEMA_VERSION` と同じ `v3`。移行を、より新しい版を最新として流したときは、その版まで知っているとみなす) | `schema-version-newer` |
 

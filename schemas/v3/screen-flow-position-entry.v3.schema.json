@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/screen-flow-position-entry.v3.schema.json",
+  "title": "ScreenFlowPositionEntryFile (v3 画面フローの配置 1 つのファイル)",
+  "description": "画面フローの配置を 1 つ 1 ファイルで保存する形 (#1831)。<dataDir>/screen-flow-positions/positions/<画面・グループの id>.json (value は screen-flow-positions.v3 の positions の値: 座標・大きさ・色) と <dataDir>/screen-flow-positions/transitions/<遷移の id>.json (value は transitions の値: 線の付け所) に対応 (id はファイルの名前)。並びは order の小さい順 (同じ値は id の文字コードの順)。集まりの外の欄 ($schema・updatedAt) は screen-flow-positions.json に残る。使うのは harmony.json の storageFormat.split に screen-flow-positions があるワークスペースだけ (docs/spec/diagram-layout-storage.md)。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["order", "value"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "order": { "type": "number", "description": "集まりの中の並び (小さい順)。同じ値は id の文字コードの順。移すときは前の形の並びの順に 0 から 10 おきに振る。新しく足すものは、いまの最大の次の 10 の倍数 (足した位置の前後の間の値)。" },
+    "value": {
+      "description": "positions/ の中は画面・グループの位置 (Position)、transitions/ の中は遷移の線の付け所 (TransitionLayout)。",
+      "anyOf": [
+        { "$ref": "screen-flow-positions.v3.schema.json#/$defs/Position" },
+        { "$ref": "screen-flow-positions.v3.schema.json#/$defs/TransitionLayout" }
+      ]
+    }
+  }
+}

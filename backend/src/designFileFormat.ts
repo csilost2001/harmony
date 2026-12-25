@@ -400,6 +400,10 @@ export function schemaFileFor(filePath: string, data: unknown): string | null {
   // 規約 1 件のファイル (conventions/<区分>/<キー>.json。#1830)
   if (parent === "conventions") return path.join(SCHEMAS_V3_DIR, "convention-entry.v3.schema.json");
   if (dir === "catalogs" && base === "external.json") return path.join(SCHEMAS_V3_DIR, "external-catalogs.v3.schema.json");
+  // 画面の遷移・画面フローの配置・ER 図の配置の 1 件のファイル (#1831)
+  if (dir === "screen-transitions") return path.join(SCHEMAS_V3_DIR, "screen-transition-entry.v3.schema.json");
+  if (parent === "screen-flow-positions" && (dir === "positions" || dir === "transitions")) return path.join(SCHEMAS_V3_DIR, "screen-flow-position-entry.v3.schema.json");
+  if (parent === "er-layout" && (dir === "positions" || dir === "logical-relations")) return path.join(SCHEMAS_V3_DIR, "er-layout-entry.v3.schema.json");
   if (DIR_SCHEMAS[dir]) return path.join(SCHEMAS_V3_DIR, DIR_SCHEMAS[dir]);
   return null;
 }

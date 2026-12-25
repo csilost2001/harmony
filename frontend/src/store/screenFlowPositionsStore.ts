@@ -14,7 +14,8 @@ import type { Position, ScreenFlowPositions, Timestamp, TransitionLayout } from 
 
 export interface ScreenFlowPositionsStorageBackend {
   loadScreenFlowPositions(): Promise<unknown>;
-  saveScreenFlowPositions(data: unknown): Promise<void>;
+  /** base: 書く側が読んだときの全体 (あれば、backend は読んだときから変えた所だけを書く。#1831) */
+  saveScreenFlowPositions(data: unknown, base?: unknown): Promise<void>;
 }
 
 let _backend: ScreenFlowPositionsStorageBackend | null = null;
@@ -50,8 +51,17 @@ function createEmptyLayout(): ScreenFlowPositions {
 const readPositionsShared = shareInflight(() => requireBackend().loadScreenFlowPositions());
 
 export async function loadScreenFlowPositions(): Promise<ScreenFlowPositions> {
+  return (await loadScreenFlowPositionsWithBase()).layout;
+}
+
+/** 配置 (画面に出す。プレビューの位置を重ねたもの) と、読んだときの全体 (保存の base に添える。プレビューを重ねない写し) */
+export async function loadScreenFlowPositionsWithBase(): Promise<{ layout: ScreenFlowPositions; base: ScreenFlowPositions | undefined }> {
   const data = await readPositionsShared();
-  const canonical = data ? data as ScreenFlowPositions : createEmptyLayout();
+  const base = data ? structuredClone(data) as ScreenFlowPositions : undefined;
+  return { layout: mergePreview(data ? data as ScreenFlowPositions : createEmptyLayout()), base };
+}
+
+function mergePreview(canonical: ScreenFlowPositions): ScreenFlowPositions {
   const preview = loadScreenFlowPositionsPreview();
   if (!preview) return canonical;
   return {
@@ -89,7 +99,11 @@ export async function loadScreenFlowPositionsCanonical(): Promise<ScreenFlowPosi
   return createEmptyLayout();
 }
 
-export async function saveScreenFlowPositionsCanonical(layout: ScreenFlowPositions): Promise<void> {
+/**
+ * 画面フローの配置を保存する。base は、この配置を読んだときの全体 (backend は、読んだときから変えた画面・グループ・線だけを書く。
+ * 読んだあとに AI やほかの人が動かした箱を、古い配置で戻さない。#1831)。無ければ渡した全体で置き換える
+ */
+export async function saveScreenFlowPositionsCanonical(layout: ScreenFlowPositions, base?: ScreenFlowPositions): Promise<void> {
   readPositionsShared.invalidate();
   const toSave: ScreenFlowPositions = {
     ...layout,
@@ -97,12 +111,12 @@ export async function saveScreenFlowPositionsCanonical(layout: ScreenFlowPositio
     // 更新日時は、ファイルを作ったときの値のまま (箱を動かすたびに進めない。#1827。backend の書き込みも同じ決まり)
     updatedAt: layout.updatedAt || nowTs(),
   };
-  await requireBackend().saveScreenFlowPositions(toSave);
+  await requireBackend().saveScreenFlowPositions(toSave, base);
   clearScreenFlowPositionsPreview();
 }
 
-export async function saveScreenFlowPositions(layout: ScreenFlowPositions): Promise<void> {
-  await saveScreenFlowPositionsCanonical(layout);
+export async function saveScreenFlowPositions(layout: ScreenFlowPositions, base?: ScreenFlowPositions): Promise<void> {
+  await saveScreenFlowPositionsCanonical(layout, base);
 }
 
 /** entity ID (screen/group) の Position を取得 (未登録なら undefined)。 */

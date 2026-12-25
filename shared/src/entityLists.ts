@@ -274,8 +274,11 @@ export const ENTITY_DERIVED_FIELDS: Record<EntityListKey, string[]> = {
  */
 export const ENTITY_LISTS_BASE = Symbol.for("harmony.entityListsBase");
 
-/** 読んだときの写し (種類 → 行の配列)。行は一覧の項目の写し */
-export type EntityListsBase = Partial<Record<EntityListKey, Rec[]>>;
+/**
+ * 読んだときの写し (種類 → 行の配列)。行は一覧の項目の写し。
+ * 画面の遷移 (screenTransitions) も入れる: harmony.json の保存で、読んだときから変えた遷移だけを書く (#1831。collectionFiles.ts)
+ */
+export type EntityListsBase = Partial<Record<EntityListKey | "screenTransitions", Rec[]>>;
 
 /** 一覧の写しを取る (読んだときの値として、あとで比べる) */
 export function snapshotEntityLists(project: unknown): EntityListsBase {
@@ -286,6 +289,8 @@ export function snapshotEntityLists(project: unknown): EntityListsBase {
     // 行は平らな値の集まり (名前・数・印) なので、行ごとの浅い写しで足りる (大きなワークスペースでも読むたびに安い)
     if (Array.isArray(v)) out[k] = v.filter(isRecord).map((r) => ({ ...r }));
   }
+  const t = project.entities.screenTransitions;
+  if (Array.isArray(t)) out.screenTransitions = t.filter(isRecord).map((r) => ({ ...r }));
   return out;
 }
 

@@ -2,9 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/screen-flow-positions.v3.schema.json",
   "title": "ScreenFlowPositions (v3 画面フロー UI 座標)",
-  "description": "画面フロー図 (ReactFlow キャンバス) 上の各画面・グループ・遷移の UI 座標を集約する。Designer (画面フローエディタ) 専用、業務実装には不要。<dataDir>/screen-flow-positions.json に対応。",
+  "description": "画面フロー図 (ReactFlow キャンバス) 上の各画面・グループ・遷移の UI 座標を集約する。Designer (画面フローエディタ) 専用、業務実装には不要。<dataDir>/screen-flow-positions.json に対応。1 件 1 ファイルの形 (storageFormat.split に screen-flow-positions) では、positions と transitions は screen-flow-positions/positions/<id>.json・screen-flow-positions/transitions/<遷移の id>.json (screen-flow-position-entry.v3.schema.json) に分かれ、このファイルには集まりの外の欄だけが残る (読む側はまとめた全体を読む)。",
   "type": "object",
-  "required": ["positions", "updatedAt"],
+  "required": ["positions"],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
@@ -20,7 +20,7 @@
       "propertyNames": { "$ref": "common.v3.schema.json#/$defs/LocalId" },
       "additionalProperties": { "$ref": "#/$defs/TransitionLayout" }
     },
-    "updatedAt": { "$ref": "common.v3.schema.json#/$defs/Timestamp" }
+    "updatedAt": { "$ref": "common.v3.schema.json#/$defs/Timestamp", "description": "ファイルを作った日時 (進めない)。1 件 1 ファイルの形 (harmony.json の storageFormat.split に screen-flow-positions) では無くてもよい (docs/spec/diagram-layout-storage.md)。" }
   },
   "$defs": {
     "Position": {

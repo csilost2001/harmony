@@ -1633,9 +1633,12 @@
       "expectWorkspace": {
         "type": "string"
       },
+      "listFiles": {
+        "type": "boolean"
+      },
       "only": {
         "type": "array",
-        "nested": "{\"items\":{\"enum\":[\"entity-lists\",\"layout-components\",\"conventions\"],\"type\":\"string\"}}"
+        "nested": "{\"items\":{\"enum\":[\"entity-lists\",\"layout-components\",\"conventions\",\"screen-transitions\",\"screen-flow-positions\",\"er-layout\"],\"type\":\"string\"}}"
       },
       "to": {
         "type": "string",

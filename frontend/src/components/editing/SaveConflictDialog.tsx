@@ -25,9 +25,11 @@ export interface SaveConflictDialogProps {
   conflict: ConflictInfo;
   onOverwrite: () => void;
   onCancel: () => void;
+  /** 上書きすると消える、ほかで足されたもの (画面の遷移・図の位置など) の知らせ。あるときだけ出す (#1831) */
+  overwriteNotice?: string | null;
 }
 
-export function SaveConflictDialog({ conflict, onOverwrite, onCancel }: SaveConflictDialogProps) {
+export function SaveConflictDialog({ conflict, onOverwrite, onCancel, overwriteNotice }: SaveConflictDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   // Esc は「上書きしない」(取り消し)。Tab はダイアログの中で循環する
   useFocusTrap(dialogRef, true, onCancel);
@@ -78,6 +80,7 @@ export function SaveConflictDialog({ conflict, onOverwrite, onCancel }: SaveConf
             </p>
           )}
           <p>今回の保存で上書きしますか？</p>
+          {overwriteNotice && <p data-testid="save-conflict-overwrite-notice" role="note"><strong>{overwriteNotice}</strong></p>}
           <p className="text-muted" style={{ fontSize: "0.85em" }}>
             ※ 上書きすると相手の保存済み内容は失われます (last-save-wins)。キャンセルすると、あなたの変更は残ります (保存はしません)。
           </p>

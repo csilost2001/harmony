@@ -101,6 +101,13 @@
       "category": "design"
     },
     {
+      "file": "docs/spec/diagram-layout-storage.md",
+      "title": "画面の遷移・画面フローの配置・ER 図の配置を 1 件 1 ファイルで保存する (#1831)",
+      "description": "画面の遷移・画面フローの配置・ER 図の配置を 1 件 1 ファイル (screen-transitions/・screen-flow-positions/・er-layout/) で保存する形。ファイルの名前・並び (order)・両方の形・3 方向の書き込み・移す命令と戻す命令・使う側が変える所",
+      "status": "current",
+      "category": "ops"
+    },
+    {
       "file": "docs/spec/dogfood-2026-04-26-finance.md",
       "title": "金融複合業務ドッグフード 評価レポート (2026-04-26)",
       "description": "金融複合業務ドッグフード評価レポート (2026-04-26、6 シナリオで 5/5 達成)",

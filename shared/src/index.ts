@@ -50,6 +50,7 @@ export * from "./layoutComponentStorage.js";
 export * from "./workspaceFormat.js";
 export * from "./entityLists.js";
 export * from "./conventionStorage.js";
+export * from "./collectionFiles.js";
 export * from "./screenStream.js";
 export * from "./screenNav.js";
 export * from "./screenEditorTerms.js";

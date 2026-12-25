@@ -19,13 +19,13 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["version"],
-      "description": "ワークスペースの保存の形 (設計のファイルの分け方) の印。無ければ保存の形 1・分けた種類なし (いまの形)。Harmony は、自分の知らない version (いまは 1 より大きいもの)・知らない split の名前 (いま知っている名前は entity-lists・conventions)・形の違う印のワークスペースを、画面・MCP・コマンドのどこからも読まず・書かずに断る。印を書くのは、保存の形を移す命令だけ (保存のたびには書き換えない)。決まり: docs/spec/schema-migration.md「保存の形の印」",
+      "description": "ワークスペースの保存の形 (設計のファイルの分け方) の印。無ければ保存の形 1・分けた種類なし (いまの形)。Harmony は、自分の知らない version (いまは 1 より大きいもの)・知らない split の名前 (いま知っている名前は entity-lists・conventions・screen-transitions・screen-flow-positions・er-layout)・形の違う印のワークスペースを、画面・MCP・コマンドのどこからも読まず・書かずに断る。印を書くのは、保存の形を移す命令だけ (保存のたびには書き換えない)。決まり: docs/spec/schema-migration.md「保存の形の印」",
       "properties": {
         "version": { "type": "integer", "minimum": 1, "description": "保存の形の数。1 = いまの読み方の決まり (分けた種類は split の名前で表す)" },
         "split": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
-          "description": "1 件 1 ファイルに分けた種類の名前。entity-lists = 設計の一覧 (entities の 7 種類) を持たず、各設計のファイルの order で並べる形 (docs/spec/entity-lists-from-files.md)。conventions = 規約を 1 件 1 ファイル (conventions/<区分>/<キー>.json。schemas/v3/convention-entry.v3.schema.json) で持つ形 (docs/spec/conventions-storage.md)。この後の分け方も名前で足す。分ける種類は 1 つずつ増え、移す命令は種類を選べるので、どの種類を分けたかを名前で持つ。読む側は、知らない名前が 1 つでもあれば断る。同じ名前が 2 回あっても 1 つとして読む (ここの制限は、shared の checkWorkspaceFormat の「形が違う」の決まりと同じにそろえる)"
+          "description": "1 件 1 ファイルに分けた種類の名前。entity-lists = 設計の一覧 (entities の 7 種類) を持たず、各設計のファイルの order で並べる形 (docs/spec/entity-lists-from-files.md)。conventions = 規約を 1 件 1 ファイル (conventions/<区分>/<キー>.json。schemas/v3/convention-entry.v3.schema.json) で持つ形 (docs/spec/conventions-storage.md)。screen-transitions = 画面の遷移 (entities.screenTransitions) を 1 本 1 ファイル (screen-transitions/<遷移の id>.json。screen-transition-entry.v3.schema.json) で持つ形、screen-flow-positions = 画面フローの配置を 1 つ 1 ファイル (screen-flow-positions/positions/・transitions/)、er-layout = ER 図の配置を 1 つ 1 ファイル (er-layout/positions/・logical-relations/) で持つ形 (docs/spec/diagram-layout-storage.md)。この後の分け方も名前で足す。分ける種類は 1 つずつ増え、移す命令は種類を選べるので、どの種類を分けたかを名前で持つ。読む側は、知らない名前が 1 つでもあれば断る。同じ名前が 2 回あっても 1 つとして読む (ここの制限は、shared の checkWorkspaceFormat の「形が違う」の決まりと同じにそろえる)"
         },
         "writtenBy": { "description": "この保存の形へ移した Harmony の版 (例: 1.1.0。移す命令は文字で書く)。前の版の Harmony が断るときの文に入れる (先頭 40 字)。人に見せるだけで、判定には使わない (型・長さも問わない。文字でなければ見せない)。移す命令が書き、保存のたびには書き換えない" }
       }
@@ -68,7 +68,7 @@
         "viewDefinitions": { "type": "array", "items": { "$ref": "#/$defs/ViewDefinitionEntry" } },
         "sequences": { "type": "array", "items": { "$ref": "#/$defs/SequenceEntry" } },
         "screenGroups": { "type": "array", "items": { "$ref": "#/$defs/ScreenGroupEntry" } },
-        "screenTransitions": { "type": "array", "items": { "$ref": "#/$defs/ScreenTransitionEntry" } },
+        "screenTransitions": { "type": "array", "items": { "$ref": "#/$defs/ScreenTransitionEntry" }, "description": "画面の遷移。1 件 1 ファイルの形 (storageFormat.split に screen-transitions) では、ここに持たず screen-transitions/<遷移の id>.json に持つ (読む側には、まとめたものが入る)。" },
         "pageLayouts": { "type": "array", "items": { "$ref": "#/$defs/PageLayoutEntry" } }
       }
     },

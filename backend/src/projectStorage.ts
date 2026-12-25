@@ -22,8 +22,9 @@ import fsSync from "fs";
 import path from "path";
 import crypto from "node:crypto";
 import { logWarn } from "./serverLog.js";
-import { DOC_CONFLICT_MARK, DOC_EXISTS_MARK, applyScreenEditorSave, attachEntityListsBase, isEntityListsSplit, snapshotEntityLists } from "@harmony/shared";
+import { DOC_CONFLICT_MARK, DOC_EXISTS_MARK, ER_LAYOUT_DEF, SCREEN_FLOW_POSITIONS_DEF, applyScreenEditorSave, attachEntityListsBase, isEntityListsSplit, snapshotEntityLists } from "@harmony/shared";
 import { synthesizeEntityLists, takeEntityListsWriteReport } from "./registryFiles.js";
+import { readCollectionDoc, withSplitTransitions, writeCollectionDoc } from "./collectionStorage.js";
 import { assertEntityId } from "./security/idValidator.js";
 import { workspaceContextManager } from "./workspaceState.js";
 import { assertPathContained } from "./security/idValidator.js";
@@ -179,8 +180,10 @@ export async function entityFileMtime(kind: TopLevelEntityKind, id: string, root
  * 読んだときから変えた欄・並びだけを設計のファイルへ書く (registryFiles.ts)
  */
 export async function readProject(root: string): Promise<unknown | null> {
-  const raw = await readJSON<unknown>(harmonyFile(root));
-  if (!isRecord(raw)) return raw;
+  const file = await readJSON<unknown>(harmonyFile(root));
+  if (!isRecord(file)) return file;
+  // 画面の遷移を 1 本 1 ファイルにした形 (#1831) では、遷移のファイルから entities.screenTransitions を作って入れる
+  const raw = await withSplitTransitions(file, root) as Record<string, unknown>;
   if (isEntityListsSplit(raw) && typeof raw.dataDir === "string" && raw.dataDir) {
     return (await synthesizeEntityLists(raw, root, path.join(root, raw.dataDir))).project;
   }
@@ -228,12 +231,31 @@ export async function createScreenFromListRow(root: string, row: Record<string, 
 }
 setEntityListsScreenFactory(createScreenFromListRow);
 
+/** ファイルとフォルダ (自身と、直下の .json) のいちばん新しい更新時刻。どれも無ければ null */
+async function newestMtime(files: string[], dirs: string[]): Promise<number | null> {
+  const times: number[] = [];
+  for (const p of [...files, ...dirs]) { const st = await fs.stat(p).catch(() => null); if (st) times.push(st.mtimeMs); }
+  for (const d of dirs) for (const n of (await fs.readdir(d).catch((): string[] => [])).filter((x) => x.endsWith(".json"))) { const st = await fs.stat(path.join(d, n)).catch(() => null); if (st) times.push(st.mtimeMs); }
+  return times.length ? Math.max(...times) : null;
+}
+
 /** 各種データファイルの更新時刻を取得（存在しないなら null） */
 export async function getFileMtime(kind: string, root: string, id?: string): Promise<number | null> {
   const r = root;
   let filePath: string | null;
   if (kind === "project") {
     filePath = harmonyFile(r);
+    // 画面の遷移を 1 本 1 ファイルにした形 (#1831): 遷移のフォルダの中のいちばん新しい更新時刻も見る (フォルダ自身も見る: 消したとき)
+    const dataRoot = await resolveDataRoot(r).catch(() => null);
+    if (dataRoot && await fileExists(path.join(dataRoot, "screen-transitions"))) {
+      return newestMtime([filePath], [path.join(dataRoot, "screen-transitions")]);
+    }
+  } else if (kind === "erLayout") {
+    const dataRoot = await resolveDataRoot(r).catch(() => null);
+    if (!dataRoot) return null;
+    // ER 図の配置を 1 つ 1 ファイルにした形 (#1831): er-layout/ の集まりのフォルダの中のいちばん新しい更新時刻も見る
+    const dir = path.join(dataRoot, "er-layout");
+    return newestMtime([erLayoutFile(dataRoot), dir], [path.join(dir, "positions"), path.join(dir, "logical-relations")]);
   } else {
     const dataRoot = await resolveDataRoot(r).catch(() => null);
     if (!dataRoot) return null;
@@ -668,23 +690,23 @@ export async function deleteScreen(screenId: string, root: string): Promise<void
 
 // 業務フロー・帳票の保存は docStore.ts に分けた (下で再 export する)
 
-/** er-layout.json を読み込み */
+/** er-layout.json を読み込み。ER 図の配置を 1 つ 1 ファイルにした形 (#1831) では、まとめた全体 (er-layout.json の形) を返す */
 export async function readErLayout(root: string): Promise<unknown | null> {
-  const r = root;
-  const dataRoot = await resolveDataRoot(r);
-  return readJSON<unknown>(erLayoutFile(dataRoot));
+  return readCollectionDoc(ER_LAYOUT_DEF, root);
 }
 
-/** er-layout.json を書き込み */
-export async function writeErLayout(data: unknown, root: string): Promise<void> {
-  const r = root;
-  const dataRoot = await ensureDataDirFromRoot(r);
-  await writeJSON(erLayoutFile(dataRoot), data);
+/**
+ * er-layout.json を書き込み。opts.base (書く側が読んだときの全体) があれば、読んだときから変えた所だけを書く (#1831)。
+ * 1 つ 1 ファイルの形では、変わった 1 件のファイルだけを書く
+ */
+export async function writeErLayout(data: unknown, root: string, opts: { base?: unknown } = {}): Promise<void> {
+  await writeCollectionDoc(ER_LAYOUT_DEF, data, root, opts);
 }
 
 /**
  * screen-flow-positions.json を読み込み (Phase 3-β、#561)
- * 旧 screen-layout.json からの自動 rename migration も実施する (#1029)
+ * 旧 screen-layout.json からの自動 rename migration も実施する (#1029)。
+ * 画面フローの配置を 1 つ 1 ファイルにした形 (#1831) では、まとめた全体 (screen-flow-positions.json の形) を返す
  */
 export async function readScreenFlowPositions(root: string): Promise<unknown | null> {
   const r = root;
@@ -696,14 +718,12 @@ export async function readScreenFlowPositions(root: string): Promise<unknown | n
     fsSync.renameSync(oldPath, newPath);
     console.log(`[migration] screen-layout.json → screen-flow-positions.json (${dataRoot})`);
   }
-  return readJSON<unknown>(newPath);
+  return readCollectionDoc(SCREEN_FLOW_POSITIONS_DEF, root);
 }
 
-/** screen-flow-positions.json を書き込み (Phase 3-β、#561) */
-export async function writeScreenFlowPositions(data: unknown, root: string): Promise<void> {
-  const r = root;
-  const dataRoot = await ensureDataDirFromRoot(r);
-  await writeJSON(screenFlowPositionsFile(dataRoot), data);
+/** screen-flow-positions.json を書き込み (Phase 3-β、#561)。opts.base は writeErLayout と同じ (#1831) */
+export async function writeScreenFlowPositions(data: unknown, root: string, opts: { base?: unknown } = {}): Promise<void> {
+  await writeCollectionDoc(SCREEN_FLOW_POSITIONS_DEF, data, root, opts);
 }
 
 /** tables/{tableId}.json を読み込み */

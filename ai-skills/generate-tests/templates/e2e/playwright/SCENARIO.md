@@ -496,6 +496,9 @@ function resolveScreenPath(screenId: string): string {
 
 ```
 遷移導出アルゴリズム (harmony.json → screenTransition chain):
+  ※ 遷移は harmony.json を直に読まず、MCP の designer__get_flow か scripts/lib/load-workspace.mjs の readHarmonyWithEntityLists で読む
+    (遷移を 1 本 1 ファイル screen-transitions/<id>.json に分けたワークスペースでは、harmony.json の screenTransitions は [] のまま。
+     直に読むと「空」と読み違えて 3 次の path-based fallback に落ちる。docs/spec/diagram-layout-storage.md)
 
 1次ソース: screenTransitions[]
   if entities.screenTransitions.length > 0:

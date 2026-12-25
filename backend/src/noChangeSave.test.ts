@@ -17,7 +17,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { DRAFT_RESOURCE_TYPES, screenEditorDocumentFromScreen, type DraftResourceType } from "@harmony/shared";
+import { snapshotEntityLists, DRAFT_RESOURCE_TYPES, screenEditorDocumentFromScreen, type DraftResourceType } from "@harmony/shared";
 import { createMcpServer } from "./mcpServer.js";
 import { REPLACE_TOOLS, type ReplaceToolName } from "./mcpReplaceTools.js";
 import { connect as wsConnect, disconnect as wsDisconnect, setActivePath } from "./workspaceState.js";
@@ -389,7 +389,7 @@ describe("種類の一覧を、機械的に突き合わせる (新しい種類�
       if (s) mapped.add(path.basename(s));
     }
     // 独自部品の 1 件 1 ファイルの形 (#1801) は、別のワークスペースで確かめる (下の describe。両方の形を 1 つのワークスペースに置くと保存を断るため)
-    for (const rel of [SPLIT_FILE, CONV_FILE]) {
+    for (const rel of [SPLIT_FILE, CONV_FILE, TRANSITION_FILE, POSITION_FILE, ER_POSITION_FILE]) {
       const splitAbs = path.join(SPLIT_WS, rel);
       const sp = schemaFileFor(splitAbs, JSON.parse(await fs.readFile(splitAbs, "utf-8")));
       if (sp) mapped.add(path.basename(sp));
@@ -847,6 +847,10 @@ const SPLIT_FILE = `harmony/layout-components/${SPLIT_ID}.json`;
 const SPLIT_AI = `no-change-split-ai-${process.pid}`;
 /** 規約 1 件のファイル (#1830。SPLIT_WS で、規約も 1 件 1 ファイルの形にする) */
 const CONV_FILE = "harmony/conventions/msg/stockShortage.json";
+/** 画面の遷移・画面フローの配置・ER 図の配置の 1 件のファイル (#1831。SPLIT_WS で、この 3 つも 1 件 1 ファイルの形にする) */
+const TRANSITION_FILE = "harmony/screen-transitions/tr-cart-to-confirm.json";
+const POSITION_FILE = "harmony/screen-flow-positions/positions/cart.json";
+const ER_POSITION_FILE = "harmony/er-layout/positions/cart.json";
 let splitClient: Client;
 let closeSplit: (() => Promise<void>) | undefined;
 
@@ -862,6 +866,13 @@ beforeAll(async () => {
   // 規約も 1 件 1 ファイルの形にする (#1830。下の describe「規約 (1 件 1 ファイルの形)」)
   const { migrateStorage } = await import("./storageMigration.js");
   expect((await migrateStorage(SPLIT_WS, "split", { only: ["conventions"], apply: true })).blocked).toBe(false);
+  // 画面の遷移・図の配置も 1 件 1 ファイルの形にする (#1831。ER 図の配置はサンプルに無いので置いてから)
+  await fs.writeFile(path.join(SPLIT_WS, "harmony", "er-layout.json"), `${JSON.stringify({ $schema: "../../schemas/v3/er-layout.v3.schema.json", positions: { cart: { x: 10, y: 20 }, order: { x: 300, y: 20 } }, logicalRelations: [{ id: "rel-1", sourceTableId: "cart", targetTableId: "order", cardinality: "one-to-many" }], updatedAt: "2026-12-01T00:00:00.000Z" }, null, 2)}\n`);
+  expect((await migrateStorage(SPLIT_WS, "split", { only: ["screen-transitions", "screen-flow-positions", "er-layout"], apply: true })).blocked).toBe(false);
+  // 一覧の要約がファイルと食い違う retail は、最初の harmony.json の書き込みで 1 回だけ直る (#1803 の決まり。上の WS と同じ)。比べの元をそろえておく
+  await repairRegistry(SPLIT_WS, true);
+  const { readProject: rp, writeProject: wp } = await import("./projectStorage.js");
+  await wp(await rp(SPLIT_WS), SPLIT_WS);
   wsConnect(SPLIT_AI);
   setActivePath(SPLIT_AI, SPLIT_WS);
   const server = createMcpServer(SPLIT_AI);
@@ -958,6 +969,64 @@ describe("規約 (1 件 1 ファイルの形。#1830)", () => {
     await mcp("designer__update_convention_entries", { apply: true, entries: [{ category: "msg", key: "stockShortage", value: { ...value, description: "いったん別" } }] }, splitClient);
     await mcp("designer__update_convention_entries", { apply: true, entries: [{ category: "msg", key: "stockShortage", value: { description: "画面で直した", params: value.params, template: value.template } }] }, splitClient);
     expect(await readConv(CONV_FILE)).toBe(viaUi);
+  });
+});
+
+describe("画面の遷移・図の配置 (1 件 1 ファイルの形。#1831)", () => {
+  const loadProject = async () => (await ui(projectHandlers, "loadProject", {}, SPLIT_WS)) as Obj;
+  const loadPositions = async () => (await ui(tableHandlers, "loadScreenFlowPositions", {}, SPLIT_WS)) as Obj;
+  const loadEr = async () => (await ui(tableHandlers, "loadErLayout", {}, SPLIT_WS)) as Obj;
+
+  it("開くだけでは、どのファイルも書き換えない (画面の読み込み・MCP の読み取り)", async () => {
+    const before = await snapshot(SPLIT_WS);
+    await loadProject(); await loadPositions(); await loadEr();
+    await mcp("designer__get_flow", {}, splitClient);
+    await mcp("designer__get_er_layout", {}, splitClient);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([]);
+  });
+
+  it("開いて何も変えずに画面から保存しても (更新日時だけ今にしても・読んだ値を添えても添えなくても)、MCP で書いても、どのファイルも 1 バイトも変わらない", async () => {
+    let before = await snapshot(SPLIT_WS);
+    const p = await loadProject(), pos = await loadPositions(), er = await loadEr();
+    await ui(projectHandlers, "saveProject", { project: touched(p), base: snapshotEntityLists(p) }, SPLIT_WS);
+    await ui(projectHandlers, "saveProject", { project: touched(p) }, SPLIT_WS);
+    await ui(tableHandlers, "saveScreenFlowPositions", { data: touched(pos), base: pos }, SPLIT_WS);
+    await ui(tableHandlers, "saveScreenFlowPositions", { data: touched(pos) }, SPLIT_WS);
+    await ui(tableHandlers, "saveErLayout", { data: touched(er), base: er }, SPLIT_WS);
+    await ui(tableHandlers, "saveErLayout", { data: touched(er) }, SPLIT_WS);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([]);
+    before = await snapshot(SPLIT_WS);
+    const { _version, ...body } = await mcp("designer__get_er_layout", {}, splitClient);
+    await mcp("designer__save_er_layout", { layout: touched(body), baseVersion: _version }, splitClient);
+    await mcp("designer__update_edge", { edgeId: "tr-cart-to-confirm", label: "注文確認へ" }, splitClient);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([]);
+  });
+
+  it("中身を変えたときは、その 1 件のファイルだけが変わり、書き方と欄の並びがそろう。画面と MCP で同じ文字列", async () => {
+    let before = await snapshot(SPLIT_WS);
+    const p = await loadProject();
+    const next = structuredClone(p);
+    ((next.entities as Obj).screenTransitions as Obj[]).find((t) => t.id === "tr-cart-to-confirm")!.label = "画面で直した";
+    await ui(projectHandlers, "saveProject", { project: touched(next), base: snapshotEntityLists(p) }, SPLIT_WS);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([TRANSITION_FILE]);
+    const viaUi = await fs.readFile(path.join(SPLIT_WS, TRANSITION_FILE), "utf-8");
+    expect(viaUi).toBe(formatDesignJson(path.join(SPLIT_WS, TRANSITION_FILE), JSON.parse(viaUi)));
+    await mcp("designer__update_edge", { edgeId: "tr-cart-to-confirm", label: "いったん別" }, splitClient);
+    await mcp("designer__update_edge", { edgeId: "tr-cart-to-confirm", label: "画面で直した" }, splitClient);
+    expect(await fs.readFile(path.join(SPLIT_WS, TRANSITION_FILE), "utf-8")).toBe(viaUi);
+    // 箱を 1 つ動かす: その位置のファイルだけ
+    before = await snapshot(SPLIT_WS);
+    const pos = await loadPositions();
+    const pnext = structuredClone(pos); ((pnext.positions as Obj).cart as Obj).x = 4242;
+    await ui(tableHandlers, "saveScreenFlowPositions", { data: touched(pnext), base: pos }, SPLIT_WS);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([POSITION_FILE]);
+    before = await snapshot(SPLIT_WS);
+    const er = await loadEr();
+    const enext = structuredClone(er); ((enext.positions as Obj).cart as Obj).x = 4242;
+    await ui(tableHandlers, "saveErLayout", { data: touched(enext), base: er }, SPLIT_WS);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([ER_POSITION_FILE]);
+    const erUi = await fs.readFile(path.join(SPLIT_WS, ER_POSITION_FILE), "utf-8");
+    expect(erUi).toBe(formatDesignJson(path.join(SPLIT_WS, ER_POSITION_FILE), JSON.parse(erUi)));
   });
 });
 

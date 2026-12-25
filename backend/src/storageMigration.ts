@@ -5,6 +5,8 @@
  * - `entity-lists`: 設計の一覧 (7 種類) を harmony.json に持たず、各設計のファイルから作る形 (この課題。仕様 docs/spec/entity-lists-from-files.md 4 章)
  * - `layout-components`: 独自部品の 1 件 1 ファイル (#1801。projectStorageLayoutComponents.ts の migrateLayoutComponentsStorage)
  * - `conventions`: 規約の 1 件 1 ファイル (#1830。conventionsStorage.ts の migrateConventionsStorage。仕様 docs/spec/conventions-storage.md)
+ * - `screen-transitions`・`screen-flow-positions`・`er-layout`: 画面の遷移・画面フローの配置・ER 図の配置の 1 件 1 ファイル
+ *   (#1831。collectionStorage.ts の migrateCollectionStorage。仕様 docs/spec/diagram-layout-storage.md)
  * 後の課題は、ここに種類を足す。
  *
  * 一覧の移し方 (どこで止まっても失わない):
@@ -28,13 +30,15 @@ import { BACKUP_DIR } from "./fileBackup.js";
 import { migrateLayoutComponentsStorage, type LayoutComponentsMigrationReport } from "./projectStorageLayoutComponents.js";
 import { isValidSafeName } from "./security/idValidator.js";
 import { migrateConventionsStorage, type ConventionsMigrationReport } from "./conventionsStorage.js";
+import { migrateCollectionStorage, type CollectionMigrationReport } from "./collectionStorage.js";
+import { collectionSplitDef } from "@harmony/shared";
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** 移す命令が知っている種類 (この順に移す) */
-export const STORAGE_KINDS = ["layout-components", ENTITY_LISTS_SPLIT, "conventions"] as const;
+export const STORAGE_KINDS = ["layout-components", ENTITY_LISTS_SPLIT, "conventions", "screen-transitions", "screen-flow-positions", "er-layout"] as const;
 export type StorageKind = (typeof STORAGE_KINDS)[number];
 export type StorageTarget = "split" | "single";
 
@@ -81,9 +85,11 @@ export interface StorageMigrationReport {
   dryRun: boolean;
   to: StorageTarget;
   kinds: StorageKind[];
-  results: Array<EntityListsMigrationReport | ConventionsMigrationReport | (LayoutComponentsMigrationReport & { kind: "layout-components" })>;
+  results: Array<(EntityListsMigrationReport | ConventionsMigrationReport | CollectionMigrationReport | (LayoutComponentsMigrationReport & { kind: "layout-components" })) & MigrationFileCounts>;
   /** どれか 1 つでも移せない理由があれば true (何も書いていない) */
   blocked: boolean;
+  /** ファイルの名前の一覧を、先頭の数件だけにしたか (listFiles: true で全部) */
+  filesTruncated?: boolean;
   /** 移す前に人が確かめること (設計のファイルを直に読むアプリ・道具)。新しい形へ移すものがあるときだけ */
   notices: string[];
 }
@@ -93,6 +99,10 @@ const SPLIT_SOURCE_FILES: Record<StorageKind, string> = {
   [ENTITY_LISTS_SPLIT]: "harmony.json の entities (画面・テーブルなど 7 種類の一覧)",
   "layout-components": "layout-components.json",
   conventions: "conventions/catalog.json の区分",
+  // 画面の遷移は、業務のアプリが画面の移り先として直に読むことがある (読み方の見本は手引きの 0 章。#1831)
+  "screen-transitions": "harmony.json の entities.screenTransitions (画面の遷移)",
+  "screen-flow-positions": "screen-flow-positions.json の positions・transitions (画面フローの配置)",
+  "er-layout": "er-layout.json の positions・logicalRelations (ER 図の配置)",
 };
 function directReaderNotices(to: StorageTarget, results: StorageMigrationReport["results"]): string[] {
   const files = to === "split" ? results.filter((r) => !r.noop).map((r) => SPLIT_SOURCE_FILES[r.kind]) : [];
@@ -100,6 +110,12 @@ function directReaderNotices(to: StorageTarget, results: StorageMigrationReport[
     ? [`${files.join("・")} を直に読むアプリや道具があれば、移す前に、新しい形も読めるように直してください。直さないと、エラーにならずに空を読むことがあります。探し方と読み方の見本: docs/user-guide/storage-migration.md 0 章 (MCP の道具・Harmony の書き出しの命令は、どちらの形も読めます)`]
     : [];
 }
+
+/** 書く・作る・消すファイルの数 (名前の一覧を先頭の数件にしたときも、全部の数) */
+export interface MigrationFileCounts { fileCounts?: { write: number; create?: number; remove?: number } }
+
+/** 返りの既定で並べるファイルの名前の数 (種類ごと・一覧ごと)。全部は listFiles: true */
+export const MIGRATION_FILES_SHOWN = 5;
 
 /** 画面の一覧で直す欄 (画面フロー・画面の一覧の改名・種別・URL・まとまり・ページレイアウト・用途。名前は画面の設計の保存でファイルから写るが、あとから画面フローで改名すると一覧にだけ入る)。移すときは一覧の値を残す */
 const SCREEN_LIST_WINS = new Set(["name", "kind", "path", "groupId", "pageLayoutId", "purpose"]);
@@ -332,29 +348,49 @@ export async function migrateEntityListsStorage(root: string, to: StorageTarget,
   }));
 }
 
-/** 種類を選んで保存の形を移す (既定は全部の種類・予行)。どれか 1 つでも移せない理由があれば、どれも書かない */
-export async function migrateStorage(root: string, to: StorageTarget, opts: { apply?: boolean; only?: readonly string[] } = {}): Promise<StorageMigrationReport> {
+/** 種類を選んで保存の形を移す (既定は全部の種類・予行)。どれか 1 つでも移せない理由があれば、どれも書かない。
+ * 返りのファイルの名前の一覧 (write・create・remove) は、既定では種類ごとに先頭の MIGRATION_FILES_SHOWN 件だけ (数は fileCounts)。全部は opts.listFiles */
+export async function migrateStorage(root: string, to: StorageTarget, opts: { apply?: boolean; only?: readonly string[]; listFiles?: boolean } = {}): Promise<StorageMigrationReport> {
   if (to !== "split" && to !== "single") throw new Error(`to は "split" か "single" です (got ${JSON.stringify(to)})`);
   const only = opts.only && opts.only.length ? opts.only : STORAGE_KINDS;
   const unknown = only.filter((k) => !(STORAGE_KINDS as readonly string[]).includes(k));
   if (unknown.length) throw new Error(`知らない種類です: ${unknown.join(", ")} (使える種類: ${STORAGE_KINDS.join(", ")})`);
   const kinds = STORAGE_KINDS.filter((k) => only.includes(k));
   const apply = opts.apply === true;
+  const one = async (k: StorageKind, doApply: boolean): Promise<StorageMigrationReport["results"][number]> => {
+    if (k === "layout-components") return { ...(await migrateLayoutComponentsStorage(root, to, { apply: doApply })), kind: "layout-components" };
+    if (k === "conventions") return migrateConventionsStorage(root, to, { apply: doApply });
+    if (k === ENTITY_LISTS_SPLIT) return migrateEntityListsStorage(root, to, { apply: doApply });
+    return migrateCollectionStorage(collectionSplitDef(k)!, root, to, { apply: doApply });
+  };
+  const finish = (r: StorageMigrationReport): StorageMigrationReport => (opts.listFiles ? r : trimFileLists(r));
   // まず全部を予行し、どれかに移せない理由があれば、どれも書かない
   const dry: StorageMigrationReport["results"] = [];
-  for (const k of kinds) {
-    if (k === "layout-components") dry.push({ ...(await migrateLayoutComponentsStorage(root, to, { apply: false })), kind: "layout-components" });
-    else if (k === "conventions") dry.push(await migrateConventionsStorage(root, to, { apply: false }));
-    else dry.push(await migrateEntityListsStorage(root, to, { apply: false }));
-  }
+  for (const k of kinds) dry.push(await one(k, false));
   const blocked = dry.some((r) => r.blockers.length > 0);
   const notices = directReaderNotices(to, dry);
-  if (!apply || blocked) return { dryRun: true, to, kinds, results: dry, blocked, notices };
+  if (!apply || blocked) return finish({ dryRun: true, to, kinds, results: dry, blocked, notices });
   const results: StorageMigrationReport["results"] = [];
-  for (const k of kinds) {
-    if (k === "layout-components") results.push({ ...(await migrateLayoutComponentsStorage(root, to, { apply: true })), kind: "layout-components" });
-    else if (k === "conventions") results.push(await migrateConventionsStorage(root, to, { apply: true }));
-    else results.push(await migrateEntityListsStorage(root, to, { apply: true }));
-  }
-  return { dryRun: false, to, kinds, results, blocked: results.some((r) => r.blockers.length > 0), notices };
+  for (const k of kinds) results.push(await one(k, true));
+  return finish({ dryRun: false, to, kinds, results, blocked: results.some((r) => r.blockers.length > 0), notices });
+}
+
+/** 返りのファイルの名前の一覧を、種類ごとに先頭の数件だけにする (数は fileCounts に残す)。件数・番号が変わる数・違う値・移せない理由はそのまま */
+function trimFileLists(r: StorageMigrationReport): StorageMigrationReport {
+  let truncated = false;
+  const results = r.results.map((x) => {
+    const y = { ...x } as Rec & typeof x;
+    const counts: { write: number; create?: number; remove?: number } = { write: x.write.length };
+    for (const key of ["write", "create", "remove"] as const) {
+      const list = (x as unknown as Record<string, unknown>)[key];
+      if (!Array.isArray(list)) continue;
+      if (key !== "write") counts[key] = list.length;
+      if (list.length > MIGRATION_FILES_SHOWN) {
+        (y as Rec)[key] = [...list.slice(0, MIGRATION_FILES_SHOWN), `… ほか ${list.length - MIGRATION_FILES_SHOWN} ファイル (全部は MCP の listFiles: true・コマンドの --list-files)`];
+        truncated = true;
+      }
+    }
+    return { ...y, fileCounts: counts };
+  });
+  return { ...r, results, ...(truncated ? { filesTruncated: true } : {}) };
 }

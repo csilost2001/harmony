@@ -12,6 +12,8 @@ import { SCALAR_REF_FIELDS, COMPOSITE_REF_FIELDS, ARRAY_REF_FIELDS, MAP_VALUE_RE
 import { _undoStore } from "./renameEntityUndo.js";
 import { walkAndReplace, fileExists, toRel } from "./renameEntityHelpers.js";
 import { formatDesignJson } from "./designFileFormat.js";
+import { collectionEntryFile, isCollectionSplitAt, withSplitTransitions } from "./collectionStorage.js";
+import { ER_LAYOUT_DEF, SCREEN_FLOW_POSITIONS_DEF, SCREEN_TRANSITIONS_DEF, isCollectionSplit } from "@harmony/shared";
 
 const parseOrUndefined = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };
 
@@ -44,6 +46,11 @@ interface RefSourceFile {
   absPath: string;
   /** 当該 file の生 JSON object (parsed) */
   data: unknown;
+  /**
+   * 1 件 1 ファイルの形 (#1831) のファイルで見つけた場所を、前の形のファイルの場所として出す (予行の返り・参照元を、移す前と後で同じにする)。
+   * jsonPointer の頭の `/value` を prefix に置き換える
+   */
+  legacy?: { filePath: string; entityKind: string; entityId: string; prefix: string };
 }
 
 async function assertReferenceJsonReadable(absPath: string): Promise<void> {
@@ -155,6 +162,10 @@ async function assertReferenceSourcesReadable(
     path.join(dataRoot, "screen-flow-positions.json"),
     path.join(dataRoot, "er-layout.json"),
   );
+  // 画面の遷移・図の配置の 1 件 1 ファイルの形 (#1831)
+  for (const d of ["screen-transitions", "screen-flow-positions/positions", "screen-flow-positions/transitions", "er-layout/positions", "er-layout/logical-relations"]) {
+    paths.push(...await collectJsonDirectoryPaths(path.join(dataRoot, ...d.split("/"))));
+  }
   // 独自部品の定義は、画面の改名でだけ書き換える。壊れていても、他の種類の改名は止めない
   if (options.includeLayoutComponents) {
     paths.push(path.join(dataRoot, "layout-components.json"));
@@ -333,8 +344,33 @@ export async function scanAllRefs(
     });
   }
 
+  // 8b. 画面の遷移を 1 本 1 ファイルにした形 (#1831): 遷移のファイル (遷移元・遷移先の画面 ID)
+  const transitionsSplit = isCollectionSplit(SCREEN_TRANSITIONS_DEF, projectData);
+  if (transitionsSplit) {
+    const assembled = await withSplitTransitions(projectData, root) as { entities?: { screenTransitions?: Array<{ id?: unknown }> } };
+    const indexOf = new Map((assembled.entities?.screenTransitions ?? []).map((t, i) => [t?.id, i]));
+    // 前の形の並び (遷移の並び) の順に見る (見つけた場所の並びを、移す前と同じにする)
+    const files = await collectJsonDirectoryPaths(path.join(dataRoot, "screen-transitions"));
+    const at = new Map<string, number>();
+    for (const abs of files) { const raw = await readFileContentOrNull(abs); try { at.set(abs, indexOf.get((JSON.parse(raw ?? "null") as { value?: { id?: unknown } } | null)?.value?.id) ?? Number.MAX_SAFE_INTEGER); } catch { at.set(abs, Number.MAX_SAFE_INTEGER); } }
+    files.sort((a, b) => (at.get(a)! - at.get(b)!) || (a < b ? -1 : a > b ? 1 : 0));
+    for (const abs of files) {
+      const raw = await readFileContentOrNull(abs);
+      if (raw === null) continue;
+      const data = JSON.parse(raw) as { value?: { id?: unknown } };
+      const i = indexOf.get(data?.value?.id);
+      sources.push({
+        entityKind: "screenTransitions", entityId: `screen-transitions/${path.basename(abs)}`, absPath: abs, data,
+        ...(i !== undefined ? { legacy: { filePath: toRel(path.join(root, "harmony.json"), dataRoot), entityKind: "project", entityId: "harmony.json", prefix: `/entities/screenTransitions/${i}` } } : {}),
+      });
+    }
+  }
+
   // 9. screen-flow-positions.json (screen rename で node id 参照)
-  const sfp = await readScreenFlowPositions(root);
+  // 1 つ 1 ファイルの形 (#1831) では、位置のファイルの名前が画面 ID (主ファイルに随伴して名前を変える: renameEntityPlan.ts)。ここでは見ない
+  const sfpSplit = await isCollectionSplitAt(SCREEN_FLOW_POSITIONS_DEF, root);
+  const erSplit = await isCollectionSplitAt(ER_LAYOUT_DEF, root);
+  const sfp = sfpSplit ? null : await readScreenFlowPositions(root);
   if (sfp) {
     sources.push({
       entityKind: "screenFlowPositions", entityId: "screen-flow-positions.json",
@@ -347,7 +383,26 @@ export async function scanAllRefs(
   //    Codex 独立レビュー指摘: SCALAR_REF_FIELDS に targetTableId を追加しただけでは scan source
   //    に er-layout.json が含まれず実走査されない。logicalRelations の sourceTableId/targetTableId
   //    は汎用 walker で拾えるが、positions の object KEY は専用 handler が必要。
-  const erLayout = await readErLayout(root);
+  const erLayout = erSplit ? null : await readErLayout(root);
+  if (erSplit) {
+    // 1 つ 1 ファイルの形 (#1831): 関連のファイル (テーブル ID)。位置のファイルは名前がテーブル ID (主ファイルに随伴して名前を変える)
+    const assembled = await readErLayout(root) as { logicalRelations?: Array<{ id?: unknown }> } | null;
+    const indexOf = new Map((assembled?.logicalRelations ?? []).map((t, i) => [t?.id, i]));
+    const files = await collectJsonDirectoryPaths(path.join(dataRoot, "er-layout", "logical-relations"));
+    const at = new Map<string, number>();
+    for (const abs of files) { const raw = await readFileContentOrNull(abs); try { at.set(abs, indexOf.get((JSON.parse(raw ?? "null") as { value?: { id?: unknown } } | null)?.value?.id) ?? Number.MAX_SAFE_INTEGER); } catch { at.set(abs, Number.MAX_SAFE_INTEGER); } }
+    files.sort((a, b) => (at.get(a)! - at.get(b)!) || (a < b ? -1 : a > b ? 1 : 0));
+    for (const abs of files) {
+      const raw = await readFileContentOrNull(abs);
+      if (raw === null) continue;
+      const data = JSON.parse(raw) as { value?: { id?: unknown } };
+      const i = indexOf.get(data?.value?.id);
+      sources.push({
+        entityKind: "erLayoutRelations", entityId: `er-layout/logical-relations/${path.basename(abs)}`, absPath: abs, data,
+        ...(i !== undefined ? { legacy: { filePath: toRel(erLayoutFile(dataRoot), dataRoot), entityKind: "erLayout", entityId: "er-layout.json", prefix: `/logicalRelations/${i}` } } : {}),
+      });
+    }
+  }
   if (erLayout) {
     sources.push({
       entityKind: "erLayout", entityId: "er-layout.json",
@@ -422,6 +477,19 @@ export async function scanAllRefs(
   // Phase I round 3+4 Must-fix D: positions oldId+newId 同時存在は blocker として別 channel に分離。
   const positionsCollisions: string[] = [];
   const onCollision = (msg: string) => positionsCollisions.push(msg);
+  // 1 つ 1 ファイルの形の位置のファイル (#1831): 名前を変える位置 (改名の予行に出す) と、新しい id の位置がもうあるとき (衝突)
+  const splitLayout = entityType === "screen" && sfpSplit ? { def: SCREEN_FLOW_POSITIONS_DEF, kind: "screenFlowPositions", label: "画面フローの配置" }
+    : entityType === "table" && erSplit ? { def: ER_LAYOUT_DEF, kind: "erLayout", label: "ER 図の配置" } : null;
+  if (splitLayout) {
+    const from = collectionEntryFile(splitLayout.def, 0, dataRoot, oldId);
+    const to = collectionEntryFile(splitLayout.def, 0, dataRoot, newId);
+    if (await fileExists(from)) {
+      // 予行の返り (参照元・改名の場所) は、前の形と同じ形で出す (移す前と後で MCP の返りを同じにする)
+      const single = splitLayout.kind === "screenFlowPositions" ? path.join(dataRoot, "screen-flow-positions.json") : erLayoutFile(dataRoot);
+      locations.push({ filePath: toRel(single, dataRoot), entityKind: splitLayout.kind, entityId: path.basename(single), jsonPointer: `/positions/${oldId.replace(/~/g, "~0").replace(/\//g, "~1")}`, oldValue: oldId });
+      if (await fileExists(to)) onCollision(`${splitLayout.label}: 旧 id "${oldId}" と新 id "${newId}" の位置のファイルが同時に存在します (${toRel(to, dataRoot)})`);
+    }
+  }
 
   const componentParamKinds = entityType === "screen" ? await loadComponentParamKinds(dataRoot) : new Map<string, Map<string, string>>();
 
@@ -501,11 +569,12 @@ export async function scanAllRefs(
       scalarFields, compositeFields, arrayFields, mapValueFields, oldId, newId,
       onMatch: (jsonPointer, oldValue) => {
         hitCount++;
+        const lg = src.legacy && jsonPointer.startsWith("/value") ? src.legacy : null;
         locations.push({
-          filePath: toRel(src.absPath, dataRoot),
-          entityKind: src.entityKind,
-          entityId: src.entityId,
-          jsonPointer,
+          filePath: lg ? lg.filePath : toRel(src.absPath, dataRoot),
+          entityKind: lg ? lg.entityKind : src.entityKind,
+          entityId: lg ? lg.entityId : src.entityId,
+          jsonPointer: lg ? `${lg.prefix}${jsonPointer.slice("/value".length)}` : jsonPointer,
           oldValue,
         });
       },

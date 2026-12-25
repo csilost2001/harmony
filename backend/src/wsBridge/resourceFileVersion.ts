@@ -87,6 +87,12 @@ export async function readResourceFileVersion(root: string, resourceType: string
     const p = await readFlowProjection(root);
     return p ? flowProjectionVersion(p) : undefined;
   }
+  // ER 図の配置を 1 つ 1 ファイルに分けた形 (#1831) も、まとめた全体の版
+  if (resourceType === "er-layout") {
+    const { isCollectionSplitAt, readCollectionVersion } = await import("../collectionStorage.js");
+    const { ER_LAYOUT_DEF } = await import("@harmony/shared");
+    if (await isCollectionSplitAt(ER_LAYOUT_DEF, root).catch(() => false)) return readCollectionVersion(ER_LAYOUT_DEF, root).catch(() => undefined);
+  }
   // 規約を 1 件 1 ファイルに分けた形 (#1830) は、まとめた全体の版 (どの 1 件のファイルが変わっても変わる)
   if (resourceType === "convention") {
     const { isConventionsSplitAt, readConventionsVersion } = await import("../conventionsStorage.js");
