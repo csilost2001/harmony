@@ -2,9 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/er-layout.v3.schema.json",
   "title": "ErLayout (v3 ER 図 UI 座標)",
-  "description": "ER 図の UI 座標および論理リレーション (FK 未定義の概念リレーション) を集約。Designer (ER 図エディタ) 専用。data/er-layout.json に対応。",
+  "description": "ER 図の UI 座標および論理リレーション (FK 未定義の概念リレーション) を集約。Designer (ER 図エディタ) 専用。<dataDir>/er-layout.json に対応。1 件 1 ファイルの形 (storageFormat.split に er-layout) では、positions と logicalRelations は er-layout/positions/<テーブルの id>.json・er-layout/logical-relations/<関連の id>.json (er-layout-entry.v3.schema.json) に分かれ、このファイルには集まりの外の欄だけが残る (読む側はまとめた全体を読む)。",
   "type": "object",
-  "required": ["positions", "updatedAt"],
+  "required": ["positions"],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
@@ -12,24 +12,25 @@
       "type": "object",
       "description": "Table の EntityId をキーとし、UI 座標を値とする。",
       "propertyNames": { "$ref": "common.v3.schema.json#/$defs/EntityId" },
-      "additionalProperties": {
-        "type": "object",
-        "required": ["x", "y"],
-        "additionalProperties": false,
-        "properties": {
-          "x": { "type": "number" },
-          "y": { "type": "number" }
-        }
-      }
+      "additionalProperties": { "$ref": "#/$defs/TablePosition" }
     },
     "logicalRelations": {
       "type": "array",
       "description": "FK 未定義の論理リレーション (概念設計段階)。",
       "items": { "$ref": "#/$defs/LogicalRelation" }
     },
-    "updatedAt": { "$ref": "common.v3.schema.json#/$defs/Timestamp" }
+    "updatedAt": { "$ref": "common.v3.schema.json#/$defs/Timestamp", "description": "ファイルの更新日時。1 件 1 ファイルの形 (harmony.json の storageFormat.split に er-layout) では進めず、無くてもよい (docs/spec/diagram-layout-storage.md)。" }
   },
   "$defs": {
+    "TablePosition": {
+      "type": "object",
+      "required": ["x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
     "LogicalRelation": {
       "type": "object",
       "required": ["id", "sourceTableId", "targetTableId", "cardinality"],

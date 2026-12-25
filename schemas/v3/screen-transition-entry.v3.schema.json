@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/screen-transition-entry.v3.schema.json",
+  "title": "ScreenTransitionEntryFile (v3 画面の遷移 1 本のファイル)",
+  "description": "画面の遷移を 1 本 1 ファイルで保存する形 (#1831)。<dataDir>/screen-transitions/<遷移の id>.json に対応 (id はファイルの名前。英数字・_・-・. と日本語などの文字はそのまま、ほかは %XX)。value は harmony.v3 の entities.screenTransitions[] の 1 本と同じ形で、value.id はファイル名の id と同じ。並びは order の小さい順 (同じ値は id の文字コードの順)。使うのは harmony.json の storageFormat.split に screen-transitions があるワークスペースだけ (docs/spec/diagram-layout-storage.md)。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["order", "value"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "order": { "type": "number", "description": "遷移の並び (小さい順)。同じ値は id の文字コードの順に並ぶ (機械の言語に左右されない)。移すときは前の形の並びの順に 0 から 10 おきに振る。新しく足す遷移は、足した位置の前後の間の値 (末尾ならいまの最大の次の 10 の倍数)。" },
+    "value": { "$ref": "harmony.v3.schema.json#/$defs/ScreenTransitionEntry", "description": "遷移 1 本 (遷移元・遷移先・きっかけ・ラベルなど)。" }
+  }
+}

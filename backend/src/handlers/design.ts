@@ -402,7 +402,7 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
     case "designer__migrate_storage": {
       const to = a.to;
       if (to !== "split" && to !== "single") throw new McpError(ErrorCode.InvalidParams, `to は "split" (新しい形) か "single" (前の形) で指定してください (got ${JSON.stringify(to)})`);
-      if (a.only !== undefined && !(Array.isArray(a.only) && a.only.every((x: unknown) => typeof x === "string"))) throw new McpError(ErrorCode.InvalidParams, "only は種類の名前の配列です (entity-lists・layout-components)");
+      if (a.only !== undefined && !(Array.isArray(a.only) && a.only.every((x: unknown) => typeof x === "string"))) throw new McpError(ErrorCode.InvalidParams, "only は種類の名前の配列です (entity-lists・layout-components・conventions・screen-transitions・screen-flow-positions・er-layout)");
       const apply = a.apply === true;
       if (apply) {
         // 編集中の画面が、移す前の内容で上書き保存して、移した形を崩さないように (移行の道具と同じ)
@@ -410,7 +410,7 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
         if (active.length) throw new McpError(ErrorCode.InvalidRequest, `編集中のセッションが ${active.length} 件あるため、保存の形を移せません。編集を保存または破棄してから apply: true で呼んでください (予行は今でもできます)`);
       }
       let report: Awaited<ReturnType<typeof migrateStorage>>;
-      try { report = await migrateStorage(root, to, { apply, only: a.only as string[] | undefined }); }
+      try { report = await migrateStorage(root, to, { apply, only: a.only as string[] | undefined, listFiles: a.listFiles === true }); }
       catch (e) { if (e instanceof Error && /^知らない種類です/.test(e.message)) throw new McpError(ErrorCode.InvalidParams, e.message); throw e; }
       if (report.blocked) {
         const lines = report.results.flatMap((r) => r.blockers.map((b) => `- [${r.kind}] ${b}`));

@@ -213,6 +213,23 @@ const inStorageMigration = (): boolean => storageMigrationContext.getStore() !==
  */
 export const conventionsLockContext = new AsyncLocalStorage<string>();
 
+/**
+ * 画面の遷移・図の配置 (#1831。collectionStorage.ts の withCollectionLock) の鍵の中か。鍵の中の書き込みは、移す命令を待たない
+ * (規約と同じ理由。鍵を取る前に待っている)
+ */
+export const collectionLockContext = new AsyncLocalStorage<string>();
+
+/** 画面の遷移・図の配置のファイル (前の形の screen-flow-positions.json・er-layout.json と、1 件 1 ファイルの形のフォルダの中) か */
+export const isCollectionPath = (filePath: string): boolean => {
+  const base = path.basename(filePath);
+  if (base === "screen-flow-positions.json" || base === "er-layout.json") return true;
+  const dir = path.basename(path.dirname(filePath));
+  const parent = path.basename(path.dirname(path.dirname(filePath)));
+  if (dir === "screen-transitions") return true;
+  if (parent === "screen-flow-positions" && (dir === "positions" || dir === "transitions")) return true;
+  return parent === "er-layout" && (dir === "positions" || dir === "logical-relations");
+};
+
 /** 保存の形を移している最中なら、終わるまで待つ (鍵を取る前に呼ぶ。60 秒を越えたら断る)。移す命令の中では待たない */
 export async function waitForStorageMigration(root: string): Promise<void> {
   await (await registryFiles()).waitForMigrationBeforeWrite(harmonyFile(root), inStorageMigration());
@@ -253,7 +270,8 @@ export async function writeJSON(filePath: string, data: unknown): Promise<boolea
   for (const g of preWriteGuards) await g(filePath, data);
   // 保存の形を移している最中なら、ファイルの鍵を取る前に、移し終わるまで待つ (鍵を持ったまま待つと、移す命令がこの鍵を待って止まる。#1829)
   if (path.basename(filePath) === "harmony.json" || ENTITY_DIR_NAMES.has(path.basename(path.dirname(filePath)))
-    || (isConventionsPath(filePath) && conventionsLockContext.getStore() === undefined)) {
+    || (isConventionsPath(filePath) && conventionsLockContext.getStore() === undefined)
+    || (isCollectionPath(filePath) && collectionLockContext.getStore() === undefined)) {
     await (await registryFiles()).waitForMigrationBeforeWrite(filePath, inStorageMigration());
   }
   await fs.mkdir(path.dirname(filePath), { recursive: true });
@@ -271,6 +289,8 @@ export async function writeJSON(filePath: string, data: unknown): Promise<boolea
       const factory = screenFactory;
       next = await rf.prepareHarmonyWrite(filePath, next, prev, original, inStorageMigration(), writeJSON,
         factory ? (row) => factory(path.dirname(filePath), row) : null);
+      // 画面の遷移 (#1831): 読んだときから変えた遷移だけを書く。1 本 1 ファイルの形では遷移のファイルへ書き、harmony.json からは外す
+      next = await (await import("./collectionStorage.js")).prepareTransitionsWrite(filePath, next, prev, original, inStorageMigration());
       next = await withFileSummaries(filePath, next);
       // ワークスペースの更新日時は、一覧の外 (名前・設定・技術スタックなど) を直したときだけ進める (#1827)。呼び出し側の値もファイルに合わせる
       const kept = keepWorkspaceUpdatedAt(next, prev);

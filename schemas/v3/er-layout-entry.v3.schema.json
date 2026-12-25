@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/er-layout-entry.v3.schema.json",
+  "title": "ErLayoutEntryFile (v3 ER 図の配置 1 つのファイル)",
+  "description": "ER 図の配置を 1 つ 1 ファイルで保存する形 (#1831)。<dataDir>/er-layout/positions/<テーブルの id>.json (value は er-layout.v3 の positions の値: 座標) と <dataDir>/er-layout/logical-relations/<関連の id>.json (value は logicalRelations[] の 1 件で、value.id はファイル名の id と同じ) に対応。並びは order の小さい順 (同じ値は id の文字コードの順)。集まりの外の欄 ($schema・updatedAt) は er-layout.json に残る。使うのは harmony.json の storageFormat.split に er-layout があるワークスペースだけ (docs/spec/diagram-layout-storage.md)。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["order", "value"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "order": { "type": "number", "description": "集まりの中の並び (小さい順)。同じ値は id の文字コードの順。移すときは前の形の並びの順に 0 から 10 おきに振る。" },
+    "value": {
+      "description": "positions/ の中はテーブルの座標、logical-relations/ の中は外部キーの無い関連 1 件。",
+      "anyOf": [
+        { "$ref": "er-layout.v3.schema.json#/$defs/TablePosition" },
+        { "$ref": "er-layout.v3.schema.json#/$defs/LogicalRelation" }
+      ]
+    }
+  }
+}

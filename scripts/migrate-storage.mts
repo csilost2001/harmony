@@ -3,17 +3,19 @@
  * migrate-storage — ワークスペースの保存の形 (設計のファイルの分け方) を、種類を選んでまとめて移す (#1829)。
  *
  * 使い方:
- *   npm run migrate:storage -- <workspace-dir> [--to split|single] [--only entity-lists,layout-components,conventions] [--apply]
+ *   npm run migrate:storage -- <workspace-dir> [--to split|single] [--only entity-lists,layout-components,conventions,screen-transitions,screen-flow-positions,er-layout] [--apply] [--list-files]
  *     --to split  (既定): 新しい形 (entity-lists = harmony.json に設計の一覧を持たず各設計のファイルの order で並べる / layout-components = 独自部品を 1 件 1 ファイル /
- *                         conventions = 規約を 1 件 1 ファイル conventions/<区分>/<キー>.json)
+ *                         conventions = 規約を 1 件 1 ファイル conventions/<区分>/<キー>.json /
+ *                         screen-transitions・screen-flow-positions・er-layout = 画面の遷移・画面フローの配置・ER 図の配置を 1 件 1 ファイル)
  *     --to single       : 前の形に戻す (前の版の Harmony と並べて使う間など)
- *     --only            : 移す種類 (カンマ区切り。省略すると全部)
+ *     --only            : 移す種類 (カンマ区切り。省略すると全部。--to single で省くと、もう新しい形の独自部品なども前の形に戻る)
+ *     --list-files      : 書く・作る・消すファイルの名前を全部表示する (既定は種類ごとに先頭の数件と数)
  *     既定は予行 (書かずに、書く・作るファイル、一覧とファイルで違う値、移せない理由を表示する)。--apply を付けると書く
  *     (backend が動いているときは拒否。--even-if-running で実行)。書き換えるファイルの直前の内容は <workspace-dir>/.harmony-backups/ に残る
  *   npm run migrate:layout-components -- <workspace-dir> [--to split|single] [--apply] は、--only layout-components と同じ
  *
  * 終了コード: 0 = 予行・適用に成功、またはもう望みの形 / 1 = 移せない理由がある (何も書いていない) / 2 = 使い方・読み込みの失敗
- * MCP からは designer__migrate_storage。仕様: docs/spec/entity-lists-from-files.md 4 章・docs/spec/conventions-storage.md 4 章
+ * MCP からは designer__migrate_storage。仕様: docs/spec/entity-lists-from-files.md 4 章・docs/spec/conventions-storage.md 4 章・docs/spec/diagram-layout-storage.md 4 章
  */
 import path from "node:path";
 import { migrateStorage, STORAGE_KINDS } from "../backend/src/storageMigration.js";
@@ -40,14 +42,19 @@ if (apply && !args.includes("--even-if-running")) {
   }
 }
 
-const label = (kind: string): string => kind === "entity-lists"
+const COLLECTION_LABELS: Record<string, [string, string]> = {
+  "screen-transitions": ["画面の遷移を 1 本 1 ファイル (screen-transitions/<遷移の id>.json)", "画面の遷移を harmony.json に持つ形 (前の形)"],
+  "screen-flow-positions": ["画面フローの配置を 1 つ 1 ファイル (screen-flow-positions/positions/・transitions/)", "画面フローの配置を 1 つのファイル (screen-flow-positions.json)"],
+  "er-layout": ["ER 図の配置を 1 つ 1 ファイル (er-layout/positions/・logical-relations/)", "ER 図の配置を 1 つのファイル (er-layout.json)"],
+};
+const label = (kind: string): string => COLLECTION_LABELS[kind] ? COLLECTION_LABELS[kind][toArg === "split" ? 0 : 1] : kind === "entity-lists"
   ? (toArg === "split" ? "設計の一覧を各設計のファイルから作る形 (harmony.json に一覧を持たない)" : "設計の一覧を harmony.json に持つ形 (前の形)")
   : kind === "conventions"
     ? (toArg === "split" ? "規約を 1 件 1 ファイル (conventions/<区分>/<キー>.json)" : "規約を 1 つのファイル (conventions/catalog.json)")
     : (toArg === "split" ? "独自部品を 1 件 1 ファイル (layout-components/<id>.json)" : "独自部品を 1 つのファイル (layout-components.json)");
 
 try {
-  const r = await migrateStorage(path.resolve(dir), toArg, { apply, only });
+  const r = await migrateStorage(path.resolve(dir), toArg, { apply, only, listFiles: args.includes("--list-files") });
   if (r.blocked) {
     console.error("移せません (何も書いていません):");
     for (const x of r.results) for (const b of x.blockers) console.error(`  - [${x.kind}] ${b}`);
@@ -62,6 +69,9 @@ try {
     if (x.kind === "entity-lists") {
       for (const d of x.differences) console.log(`  一覧とファイルで違う値: ${d.listKey} ${d.id} の ${d.field} (一覧 ${JSON.stringify(d.listValue)} / ファイル ${JSON.stringify(d.fileValue)}) → ${d.used === "list" ? "一覧" : "ファイル"}の値を残す`);
       for (const [k, n] of Object.entries(x.renumbered)) console.log(`  番号 (No) が変わる設計: ${k} ${n} 件 (前の一覧の番号に欠番・重なりがあり、新しい形では並びの順に 1..N と数え直すため。並びは変わらない)`);
+    } else if (x.kind === "screen-transitions" || x.kind === "screen-flow-positions" || x.kind === "er-layout") {
+      console.log(`  件数: ${Object.entries(x.counts).map(([k, n]) => `${k} ${n} 件`).join("・")}`);
+      for (const d of x.differences) console.log(`  前の形と新しい形で違う値: ${d.part} ${d.id} (前の形 ${JSON.stringify(d.singleValue) ?? "(無い)"} / ファイル ${JSON.stringify(d.fileValue) ?? "(無い)"}) → ${d.used === "single" ? "前の形" : "ファイル"}の値を残す`);
     } else if (x.kind === "conventions") {
       console.log(`  規約: ${x.counts.entries} 件 (${x.counts.categories} 区分)`);
       for (const d of x.differences) console.log(`  前の形と新しい形で違う値: ${d.category}.${d.key} (catalog.json ${JSON.stringify(d.catalogValue) ?? "(無い)"} / ファイル ${JSON.stringify(d.fileValue) ?? "(無い)"}) → ${d.used === "catalog" ? "catalog.json" : "ファイル"}の値を残す`);
@@ -69,6 +79,7 @@ try {
       for (const d of x.differences) console.log(`  中身の違う部品: ${d.id} (違う欄: ${d.fields.join(", ")})。${d.used} の中身を使い、${d.unused} の中身は版に残${r.dryRun ? "します" : "しました"}`);
     }
     for (const b of x.backups) console.log(`  使わなかった側の控え: ${b.place}`);
+    if (x.fileCounts && r.filesTruncated) console.log(`  ファイルの数: 書く ${x.fileCounts.write}${x.fileCounts.create !== undefined ? `・作る ${x.fileCounts.create}` : ""}${x.fileCounts.remove !== undefined ? `・消す ${x.fileCounts.remove}` : ""} (名前を全部出すには --list-files)`);
   }
   if (r.dryRun) console.log("予行です。適用するには --apply を付けてください");
 } catch (e) {
