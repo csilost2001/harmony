@@ -421,7 +421,7 @@ class McpBridgeImpl {
 
     const conventionsBackend: ConventionsStorageBackend = {
       loadConventions: () => this.request("loadConventions"),
-      saveConventions: (catalog) => this.request("saveConventions", { catalog }).then(() => undefined),
+      saveConventions: (catalog, base) => this.request("saveConventions", { catalog, ...(base !== undefined ? { base } : {}) }).then(() => undefined),
     };
     setConventionsStorageBackend(conventionsBackend);
 

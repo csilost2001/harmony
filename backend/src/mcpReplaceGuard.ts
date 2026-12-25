@@ -53,6 +53,12 @@ export interface ReplaceTarget {
   versionField?: string;
   /** 読み直す道具に渡す引数の例 (案内に出す) */
   readArgs?: Record<string, unknown>;
+  /**
+   * 1 つのファイルでない設計 (1 件 1 ファイルに分けた規約。#1830) の、版と、いまの中身を読む関数。渡すと、file の版の代わりに使う。
+   * 書き込みの直前の確かめ (withWriteExpectations) はしないので、呼ぶ側が、同じ設計を書く手続きを 1 本ずつにする鍵の中で呼ぶ
+   */
+  versionOf?: () => Promise<string | null>;
+  readCurrent?: () => Promise<unknown | null>;
 }
 
 type Refusal = { isError: true; content: Array<{ type: "text"; text: string }> };
@@ -124,7 +130,7 @@ export async function guardReplace<T>(
   write: (existing: unknown | null) => Promise<T>,
 ): Promise<ReplaceDone<T> | Refusal> {
   const { baseVersion, overwrite, create } = argsOf(tool, a);
-  const current = await readFileVersion(target.file, target.pick);
+  const current = target.versionOf ? await target.versionOf() : await readFileVersion(target.file, target.pick);
   const exists = current !== null;
   if (create && exists) return refusal(tool, "exists", target, current);
   if (exists && !overwrite) {
@@ -132,17 +138,17 @@ export async function guardReplace<T>(
     if (baseVersion !== current) return refusal(tool, "version-mismatch", target, current, baseVersion);
   }
   if (!exists && baseVersion !== undefined && !overwrite) return refusal(tool, "deleted", target, null, baseVersion);
-  const existing = exists ? await readPart(target) : null;
+  const existing = exists ? (target.readCurrent ? await target.readCurrent() : await readPart(target)) : null;
   const expect = { version: current, pick: target.pick };
   let result: T;
   try {
-    result = await withWriteExpectations(new Map([[target.file, expect]]), () => write(existing));
+    result = target.versionOf ? await write(existing) : await withWriteExpectations(new Map([[target.file, expect]]), () => write(existing));
   } catch (e) {
     if (e instanceof WriteVersionConflictError) return refusal(tool, "changed-while-writing", target, e.current);
     throw e;
   }
   // 書いたあとの版 (書き込みが期待の版を進める。書かなかったときは、読み直す)
-  const version = expect.version !== current ? expect.version : await readFileVersion(target.file, target.pick);
+  const version = target.versionOf ? await target.versionOf() : expect.version !== current ? expect.version : await readFileVersion(target.file, target.pick);
   const editing = hasEditingParticipant(root, target);
   return {
     ok: true, result, version, replaced: exists,

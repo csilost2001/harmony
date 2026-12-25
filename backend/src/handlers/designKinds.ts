@@ -31,6 +31,7 @@ import { validateBySchemaFile, validateDocSchema, validateGenericDefinitionSchem
 import { locateEntityFile } from "../fileVersions.js";
 import { namedPick, readFileVersion } from "../writeExpectations.js";
 import { assertSameId, guardReplace, inheritIdentity, isRefusal, jsonDone, stripReadMeta, withVersionField, writeIssues } from "../mcpReplaceGuard.js";
+import { isConventionsSplitAt, readConventionsVersion, withConventionsLock } from "../conventionsStorage.js";
 import { listConventionEntries, planConventionUpdate, summarizeConventions, type UpdateOp } from "../conventionEntries.js";
 import { workspaceContextManager } from "../workspaceState.js";
 
@@ -206,7 +207,7 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
 
     case "designer__get_conventions": {
       // 版は中身より先に読む (#1797)。版を返すのは全体を返すときだけ (一部だけの返りに版を付けると、中身を読まずに全体を置き換える使い方を誘う)
-      const convVersion = await readFileVersion(conventionsFile(await resolveDataRoot(root)));
+      const convVersion = await readConventionsVersion(root);
       const c = await readConventions(root);
       if (!isRecord(c)) return { content: [{ type: "text" as const, text: "規約 (conventions.json) はまだありません (未設定)。designer__update_convention_entries か designer__save_conventions で作れます" }] };
       const filtered = ["category", "keyPrefix", "query", "keysOnly", "limit", "offset"].some((k) => a[k] !== undefined);
@@ -238,13 +239,13 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
         return { op, category: e.category, key: e.key, value: e.value };
       });
       const apply = a.apply === true;
-      const file = conventionsFile(await ensureDataDirFromRoot(root));
-      const out = await withFileLock(file, async () => {
+      // 規約の鍵の中で読んで・当てて・書く。書くのは当てた所だけ (読んだ全体を base にする。1 件 1 ファイルの形では、その規約のファイルだけ。#1830)
+      const out = await withConventionsLock(root, async () => {
         const current = await readConventions(root);
         const created = !isRecord(current);
         const plan = await planConventionUpdate(created ? { version: "1.0.0" } : current, ops);
         const write = apply && plan.ok && plan.changed;
-        if (write) await writeConventions(plan.next, root);
+        if (write) await writeConventions(plan.next, root, created ? {} : { base: current });
         return { ...plan, created, write };
       });
       if (out.write) wsBridge.broadcast({ wsId: wsId(), event: "conventionsChanged", data: {} });
@@ -265,11 +266,15 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
       const conventions = stripReadMeta({ ...a.conventions });
       const convFile = conventionsFile(await ensureDataDirFromRoot(root));
       // 1 件ずつの更新と重ならないように、同じ鍵の中で版を確かめて書く
-      const out = await withFileLock(convFile, () => guardReplace("designer__save_conventions", root, {
+      const split = await isConventionsSplitAt(root);
+      const out = await withConventionsLock(root, () => guardReplace("designer__save_conventions", root, {
         // 規約が大きいと、引数なしの get_conventions は件数のまとめ (版なし) を返すので、読み直しは full: true で全体を読む
         file: convFile, label: "規約 (conventions.json)", session: { resourceType: "convention", resourceId: "singleton" }, readArgs: { full: true },
+        // 1 件 1 ファイルの形 (#1830) は、まとめた全体の版で確かめる (どの 1 件のファイルが変わっても版が変わる)
+        ...(split ? { versionOf: () => readConventionsVersion(root), readCurrent: () => readConventions(root) } : {}),
       }, a, async (prev) => {
-        await writeConventions(conventions, root);
+        // 全体の置き換え: いまの全体を base にして、渡された全体との違いを書く (1 件 1 ファイルの形では、変わった規約のファイルだけ)
+        await writeConventions(conventions, root, split ? { base: prev ?? undefined } : {});
         return writeIssues(prev, conventions, async (d) => (await validateBySchemaFile("conventions.v3.schema.json", d)) ?? []);
       }));
       if (isRefusal(out)) return out;

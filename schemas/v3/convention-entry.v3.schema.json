@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/convention-entry.v3.schema.json",
+  "title": "ConventionEntryFile (v3 規約 1 件のファイル)",
+  "description": "規約を 1 件 1 ファイルで保存する形 (#1830)。<dataDir>/conventions/<区分>/<キー>.json に対応 (区分・キーはファイルの名前。英数字・_・-・. と日本語などの文字はそのまま、ほかは %XX)。value は conventions.v3 の <区分>.<キー> の値と同じ形 (区分ごとの形の検査は、まとめた規約の全体に対して行う)。並びは order の小さい順 (同じ値はキーの文字コードの順)。区分の外の欄 (version・description・i18n など) は conventions/catalog.json に残る。使うのは harmony.json の storageFormat.split に conventions があるワークスペースだけ (docs/spec/conventions-storage.md)。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["order", "value"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "order": { "type": "number", "description": "区分の中の並び (小さい順)。同じ値はキーの文字コードの順に並ぶ (機械の言語に左右されない)。移すときは catalog.json の並び (区分の並び → 区分の中の並び) の順に 0 から 10 おきに振る。新しく足す規約は、その区分のいまの最大の次の 10 の倍数。区分の並びは、区分の中でいちばん小さい order の順。" },
+    "value": { "description": "規約 1 件の値。@conv.<区分>.<キー> で参照される (参照の書き方は変わらない)。形は conventions.v3 の区分ごとの形 (msg なら MessageTemplate、拡張の区分は自由)。" }
+  }
+}

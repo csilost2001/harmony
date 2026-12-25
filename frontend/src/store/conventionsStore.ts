@@ -11,7 +11,8 @@ import type { Conventions, SemVer, Timestamp } from "../types/v3";
 
 export interface ConventionsStorageBackend {
   loadConventions(): Promise<unknown>;
-  saveConventions(catalog: unknown): Promise<void>;
+  /** base: 画面が読んだときの全体。渡すと、サーバはそこから変えた所だけを書く (#1830) */
+  saveConventions(catalog: unknown, base?: unknown): Promise<void>;
 }
 
 let _backend: ConventionsStorageBackend | null = null;
@@ -70,12 +71,16 @@ export async function loadConventions(): Promise<Conventions | null> {
   return null;
 }
 
-export async function saveConventions(catalog: Conventions): Promise<void> {
+/**
+ * 規約の全体を保存する。base (画面が読んだときの全体) を渡すと、サーバはそこから変えた所だけを書く (#1830。
+ * 読んだあとに AI・ほかの画面・git の取り込みが直した規約を戻さない。1 件 1 ファイルの形では、変えた規約のファイルだけが書かれる)
+ */
+export async function saveConventions(catalog: Conventions, base?: Conventions | null): Promise<void> {
   // $schema は spread 後に明示的に上書きして、旧 v1/v2 由来の $schema を必ず v3 ref に書き換える。
   const toSave: Conventions = {
     ...catalog,
     $schema: CONVENTIONS_SCHEMA_REF,
     updatedAt: nowTs(),
   };
-  await requireBackend().saveConventions(toSave);
+  await requireBackend().saveConventions(toSave, base ?? undefined);
 }

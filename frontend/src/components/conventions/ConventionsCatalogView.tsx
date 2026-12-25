@@ -117,8 +117,9 @@ async function loadCatalog(): Promise<ConventionsCatalog> {
   return cat ?? createEmptyCatalog();
 }
 
-async function saveCatalog(data: ConventionsCatalog): Promise<void> {
-  await saveConventions(data);
+/** base: 読んだときの全体 (画面の元)。サーバは、そこから変えた所だけを書く (#1830) */
+async function saveCatalog(data: ConventionsCatalog, base?: ConventionsCatalog | null): Promise<void> {
+  await saveConventions(data, base);
 }
 
 function countCategoryEntries(catalog: ConventionsCatalog, cat: Category): number {
@@ -217,13 +218,13 @@ export function ConventionsCatalogView() {
     // P1 fix (#908 round-5): convention は backend editSession.save で write skip されるため、
     // ここで catalog 本体ファイル書き込みを実行する (Extensions と同パターン)。
     if (catalogRef.current) {
-      await saveCatalog(catalogRef.current);
+      await saveCatalog(catalogRef.current, baseline);
     }
     const commit = await saveCommit();
     if (commit.failed) return;
     showToast("保存しました");
     await postSave();
-  }, [isReadonly, isSaving, postSave, saveCheckConflict, saveCommit, editSession, beginSave]);
+  }, [isReadonly, isSaving, postSave, saveCheckConflict, saveCommit, editSession, beginSave, baseline]);
 
   // Ctrl+S で保存 (保存ボタンの title にも書いてある)
   useSaveShortcut(() => {
