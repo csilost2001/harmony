@@ -64,7 +64,7 @@ export function makeOpsStore<T>(spec: OpsSpec<T>): OpsStore<T> {
   // 読めない 1 件のファイルなどの誤り (fileProblems) は、点検の「運用の記録の保存」が知らせるので problems には入れない (同じ指摘を 2 回出さない)。書き込みは断る
   const readSplit = async (root: string): Promise<(Loaded<T> & { both: boolean; fileProblems: string[] }) | null> => {
     if (!spec.split) return null;
-    const r = await readCollectionRecords(spec.split, root);
+    const r = await readCollectionRecords(spec.split, root, { clone: false });
     if (!r.split) return null;
     const parsed = r.doc === null ? { value: spec.empty(), problems: [] as string[] } : spec.parse(r.doc);
     return { value: parsed.value, problems: parsed.problems, both: r.both, fileProblems: r.problems };

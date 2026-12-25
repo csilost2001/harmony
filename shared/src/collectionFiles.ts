@@ -35,7 +35,8 @@ import { conventionNameProblem, decodeConventionName, encodeConventionName } fro
 type Doc = Record<string, unknown>;
 const isRecord = (v: unknown): v is Doc => !!v && typeof v === "object" && !Array.isArray(v);
 const hasOwn = (o: Doc, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
-const sameValue = (a: unknown, b: unknown): boolean => stableJson(a) === stableJson(b);
+/** 中身が同じか (欄の並びは問わない)。並びまで同じものは、並べ替えずに比べて済ませる (記録の多いワークスペースで、保存のたびに数千件を並べ替えない) */
+const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b) || stableJson(a) === stableJson(b);
 
 // ── 種類の定義 ────────────────────────────────────────────────────────────
 
@@ -126,16 +127,30 @@ const utf8Len = (t: string): number => new TextEncoder().encode(t).length;
  * 同じファイルになる。印は道全体 (大文字と小文字を区別) から作るので、そういう 2 件も別の名前になる。元の道はファイルの中 (value.path) に持つ。
  * 人が読む部分は、道の / を _ にしてファイル名の書き方 (%XX) にしたもので、80 バイトを越えるときは後ろ (ファイル名の側) を残す
  */
+const generationNameCache = new WeakMap<object, string | undefined>();
 export function generationEntryName(item: Doc): string | undefined {
+  if (generationNameCache.has(item)) return generationNameCache.get(item);
+  const name = computeGenerationEntryName(item);
+  generationNameCache.set(item, name);
+  return name;
+}
+function computeGenerationEntryName(item: Doc): string | undefined {
   if (typeof item.path !== "string" || !item.path) return undefined;
   const base = typeof item.base === "string" && item.base && item.base !== "workspace" ? item.base : "";
   // 名前 (id) は、ファイル名にする前の文字。ファイル名にしたとき (%XX にしたあと) 80 バイトに収まるだけ、後ろを残す
-  const chars = [...`${base ? `${base}_` : ""}${item.path.split("/").join("_")}`.normalize("NFC")];
-  let readable = "";
-  for (let i = chars.length - 1; i >= 0; i--) {
-    if (utf8Len(encodeConventionName(chars[i] + readable)) > GENERATION_NAME_READABLE_MAX_BYTES) break;
-    readable = chars[i] + readable;
+  const whole = `${base ? `${base}_` : ""}${item.path.split("/").join("_")}`.normalize("NFC");
+  // ふつうの長さの道は、そのまま (1 回だけ書き方を確かめる)
+  if (utf8Len(encodeConventionName(whole)) <= GENERATION_NAME_READABLE_MAX_BYTES) return `${whole}--${shortHash(`${base}\u0000${item.path}`)}`;
+  const chars = [...whole];
+  let start = chars.length, bytes = 0;
+  while (start > 0) {
+    const b = utf8Len(encodeConventionName(chars[start - 1]));
+    if (bytes + b > GENERATION_NAME_READABLE_MAX_BYTES) break;
+    bytes += b; start--;
   }
+  let readable = chars.slice(start).join("");
+  // 頭が「.」などでファイル名の書き方が長くなったときは、収まるまで頭を落とす
+  while (readable && utf8Len(encodeConventionName(readable)) > GENERATION_NAME_READABLE_MAX_BYTES) readable = [...readable].slice(1).join("");
   return `${readable}--${shortHash(`${base}\u0000${item.path}`)}`;
 }
 

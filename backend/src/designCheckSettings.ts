@@ -38,7 +38,7 @@ async function readAndParse(file: string): Promise<LoadedCheckSettings> {
 /** 新しい形なら、1 件ずつのファイルからまとめて読む (前の形なら null)。broken: 読めない 1 件のファイルがある */
 // 読めない 1 件のファイルなどの誤り (fileProblems) は、点検の「点検の設定の保存」が知らせるので problems には入れない (同じ指摘を 2 回出さない)。書き込みは断る
 async function readSplit(root: string): Promise<(LoadedCheckSettings & { both: boolean; fileProblems: string[] }) | null> {
-  const r = await readCollectionRecords(DESIGN_CHECK_DEF, root);
+  const r = await readCollectionRecords(DESIGN_CHECK_DEF, root, { clone: false });
   if (!r.split) return null;
   const parsed = r.doc === null ? { settings: emptyCheckSettings(), problems: [] as string[] } : parseCheckSettings(r.doc);
   return { settings: parsed.settings, problems: parsed.problems, both: r.both, fileProblems: r.problems };

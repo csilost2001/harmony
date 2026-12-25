@@ -34,7 +34,7 @@ export async function loadApprovals(root: string): Promise<ApprovalsFile> {
   const dataRoot = await resolveDataRoot(root).catch(() => null);
   if (!dataRoot) return emptyApprovals();
   // 1 件 1 ファイルの形 (#1832): 1 件ずつのファイルからまとめて読む (読み出しの写しを使う)。読めない 1 件は、前の形の壊れた行と同じく使わない
-  const split = await readCollectionRecords(APPROVALS_DEF, root).catch(() => null);
+  const split = await readCollectionRecords(APPROVALS_DEF, root, { clone: false }).catch(() => null);
   if (split?.split) return split.doc === null ? emptyApprovals() : parseApprovals(split.doc).value;
   return readCached(path.join(dataRoot, "approvals.json"), (raw) => parseApprovals(raw).value, emptyApprovals());
 }

@@ -229,7 +229,7 @@ async function rememberOwnFolderState(def: CollectionSplitDef, dataRoot: string)
   const c = sourcesCache.get(cacheKey(def, dataRoot));
   if (c) c.sig = await folderSignature(def, dataRoot);
 }
-const forgetSources = (def: CollectionSplitDef, dataRoot: string): void => { sourcesCache.delete(cacheKey(def, dataRoot)); };
+const forgetSources = (def: CollectionSplitDef, dataRoot: string): void => { sourcesCache.delete(cacheKey(def, dataRoot)); mergedCache.delete(cacheKey(def, dataRoot)); generation++; };
 
 export interface CollectionStore extends MergedCollection { dataRoot: string; split: boolean }
 
@@ -237,17 +237,28 @@ export interface CollectionStore extends MergedCollection { dataRoot: string; sp
  * この種類を、いまの保存の形で読んでまとめる (書き込まない。返りは直さないこと)。
  * opts.single: 前の形のファイルの中身をもう読んでいれば渡す (遷移の harmony.json。読み直さない)
  */
+/** まとめた結果の写し (種類 + データフォルダ → 1 件ずつのファイルの代・前の形のファイルの読んだもの・印 が同じなら使う。返りは直さないこと) */
+const mergedCache = new Map<string, { gen: number; singleRef: unknown; split: boolean; store: CollectionStore }>();
+
 export async function readCollectionStore(def: CollectionSplitDef, root: string, opts: { single?: unknown } = {}): Promise<CollectionStore> {
   const dataRoot = await resolveDataRoot(root);
   const split = opts.single !== undefined ? isCollectionSplit(def, opts.single) : await isCollectionSplitAt(def, root);
   let single: { doc?: unknown; error?: string } | null;
-  if (opts.single !== undefined) single = { doc: opts.single };
+  let singleRef: unknown = null;
+  if (opts.single !== undefined) { single = { doc: opts.single }; singleRef = opts.single; }
   else {
     const r = await readCached(collectionSingleFile(def, root, dataRoot));
+    singleRef = r;
     single = r ? (r.error !== undefined ? { error: r.error } : { doc: r.doc }) : null;
   }
   const files = await readSources(def, root, dataRoot);
-  return { ...mergeCollectionSources(def, { split, single, files }), dataRoot, split };
+  // 1 件ずつのファイル・前の形のファイル・印が前と同じなら、まとめ直さない (記録の多いワークスペースで、読むたびに数千件をまとめ直さない)
+  const key = cacheKey(def, dataRoot);
+  const hit = mergedCache.get(key);
+  if (hit && hit.gen === generation && hit.singleRef === singleRef && hit.split === split) return hit.store;
+  const store: CollectionStore = { ...mergeCollectionSources(def, { split, single, files }), dataRoot, split };
+  mergedCache.set(key, { gen: generation, singleRef, split, store });
+  return store;
 }
 
 /**
@@ -266,11 +277,12 @@ export async function readCollectionDoc(def: CollectionSplitDef, root: string): 
  * doc は前の形のファイルと同じ形の全体 (1 件も無く前の形のファイルも無ければ null)。problems は読めない 1 件のファイルなどの誤り
  * (あれば、呼ぶ側は書き込みを断る。前の形で JSON が壊れているときと同じ)。both: 両方の形 (読めるが書けない)
  */
-export async function readCollectionRecords(def: CollectionSplitDef, root: string): Promise<{ split: false } | { split: true; doc: Rec | null; problems: string[]; both: boolean }> {
+export async function readCollectionRecords(def: CollectionSplitDef, root: string, opts: { clone?: boolean } = {}): Promise<{ split: false } | { split: true; doc: Rec | null; problems: string[]; both: boolean }> {
   if (!(await isCollectionSplitAt(def, root))) return { split: false };
   const store = await readCollectionStore(def, root);
   const doc = assembleFromStore(def, store);
-  return { split: true, doc: doc === null ? null : structuredClone(doc), problems: store.issues.filter((i) => i.severity === "error").map((i) => i.message), both: store.mode === "both" };
+  // clone: false は、返りを直さない呼び手 (検証して新しい値を作る parse に渡すだけ) のため。写しを作らない
+  return { split: true, doc: doc === null ? null : opts.clone === false ? doc : structuredClone(doc), problems: store.issues.filter((i) => i.severity === "error").map((i) => i.message), both: store.mode === "both" };
 }
 
 function assembleFromStore(def: CollectionSplitDef, store: CollectionStore): Rec | null {
@@ -911,6 +923,6 @@ const decodeName = (name: string): string => {
 };
 
 /** 試験用: 読み出しの写しを忘れる */
-export function clearCollectionCache(): void { fileCache.clear(); markCache.clear(); sourcesCache.clear(); }
+export function clearCollectionCache(): void { fileCache.clear(); markCache.clear(); sourcesCache.clear(); mergedCache.clear(); }
 
 export { collectionEntryOfFile };
