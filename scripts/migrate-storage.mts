@@ -60,6 +60,7 @@ try {
     for (const x of r.results) for (const b of x.blockers) console.error(`  - [${x.kind}] ${b}`);
     process.exit(1);
   }
+  for (const n of r.notices) console.log(`移す前に: ${n}`);
   for (const x of r.results) {
     if (x.noop) { console.log(`[${x.kind}] もう ${label(x.kind)} です`); continue; }
     console.log(`[${x.kind}] ${label(x.kind)} へ${r.dryRun ? "移します (予行)" : "移しました"}`);

@@ -90,6 +90,25 @@ export interface StorageMigrationReport {
   blocked: boolean;
   /** ファイルの名前の一覧を、先頭の数件だけにしたか (listFiles: true で全部) */
   filesTruncated?: boolean;
+  /** 移す前に人が確かめること (設計のファイルを直に読むアプリ・道具)。新しい形へ移すものがあるときだけ */
+  notices: string[];
+}
+
+/** 種類ごとの、分けられて中身が動くファイル (直に読むアプリ・道具が、移すと黙って空を読むことがある) */
+const SPLIT_SOURCE_FILES: Record<StorageKind, string> = {
+  [ENTITY_LISTS_SPLIT]: "harmony.json の entities (画面・テーブルなど 7 種類の一覧)",
+  "layout-components": "layout-components.json",
+  conventions: "conventions/catalog.json の区分",
+  // 画面の遷移は、業務のアプリが画面の移り先として直に読むことがある (読み方の見本は手引きの 0 章。#1831)
+  "screen-transitions": "harmony.json の entities.screenTransitions (画面の遷移)",
+  "screen-flow-positions": "screen-flow-positions.json の positions・transitions (画面フローの配置)",
+  "er-layout": "er-layout.json の positions・logicalRelations (ER 図の配置)",
+};
+function directReaderNotices(to: StorageTarget, results: StorageMigrationReport["results"]): string[] {
+  const files = to === "split" ? results.filter((r) => !r.noop).map((r) => SPLIT_SOURCE_FILES[r.kind]) : [];
+  return files.length
+    ? [`${files.join("・")} を直に読むアプリや道具があれば、移す前に、新しい形も読めるように直してください。直さないと、エラーにならずに空を読むことがあります。探し方と読み方の見本: docs/user-guide/storage-migration.md 0 章 (MCP の道具・Harmony の書き出しの命令は、どちらの形も読めます)`]
+    : [];
 }
 
 /** 書く・作る・消すファイルの数 (名前の一覧を先頭の数件にしたときも、全部の数) */
@@ -349,10 +368,11 @@ export async function migrateStorage(root: string, to: StorageTarget, opts: { ap
   const dry: StorageMigrationReport["results"] = [];
   for (const k of kinds) dry.push(await one(k, false));
   const blocked = dry.some((r) => r.blockers.length > 0);
-  if (!apply || blocked) return finish({ dryRun: true, to, kinds, results: dry, blocked });
+  const notices = directReaderNotices(to, dry);
+  if (!apply || blocked) return finish({ dryRun: true, to, kinds, results: dry, blocked, notices });
   const results: StorageMigrationReport["results"] = [];
   for (const k of kinds) results.push(await one(k, true));
-  return finish({ dryRun: false, to, kinds, results, blocked: results.some((r) => r.blockers.length > 0) });
+  return finish({ dryRun: false, to, kinds, results, blocked: results.some((r) => r.blockers.length > 0), notices });
 }
 
 /** 返りのファイルの名前の一覧を、種類ごとに先頭の数件だけにする (数は fileCounts に残す)。件数・番号が変わる数・違う値・移せない理由はそのまま */
