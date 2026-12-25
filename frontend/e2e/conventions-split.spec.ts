@@ -42,7 +42,7 @@ test("規約カタログで 1 件足して保存すると、その規約のフ�
   await ws.gotoActive(page, "/conventions/catalog");
   await expect(page.locator(".conventions-catalog-view")).toBeVisible({ timeout: 15000 });
   // 移す前と同じ規約が出る (メッセージの区分)
-  await expect(page.locator(".conventions-key-badge", { hasText: "stockShortage" })).toBeVisible({ timeout: 15000 });
+  await expect(page.locator(".conventions-key-badge", { hasText: /^stockShortage$/ })).toBeVisible({ timeout: 15000 });
 
   // 画面を開いたあとで (編集を始める前)、外で 1 件のファイルを直す → 画面が読み直して出す
   const otherFile = conv("msg", "cartItemAdded.json");

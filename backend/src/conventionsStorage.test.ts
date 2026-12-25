@@ -527,8 +527,9 @@ describe("保存前の版と、外の書き換えの知らせ", () => {
   }, 60_000);
 
   it("catalog.json と 1 件ずつのファイルの外の書き換えを、規約の変更として知らせる", () => {
-    expect(classifyChangedPath("conventions/catalog.json")).toEqual({ event: "conventionsChanged", data: {} });
-    expect(classifyChangedPath("conventions/msg/stockShortage.json")).toEqual({ event: "conventionsChanged", data: {} });
+    // 規約は 1 つの設計なので、どのファイルの変化も「全体を読み直す」知らせ (reload: true。開いている規約カタログが読み直す)
+    expect(classifyChangedPath("conventions/catalog.json")).toEqual({ event: "conventionsChanged", data: { reload: true } });
+    expect(classifyChangedPath("conventions/msg/stockShortage.json")).toEqual({ event: "conventionsChanged", data: { reload: true } });
     expect(classifyChangedPath("conventions/other.json")).toBeNull();
     expect(classifyChangedPath("conventions/msg/.x.json.tmp")).toBeNull();
   });

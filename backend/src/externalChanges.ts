@@ -116,7 +116,7 @@ export function installSelfWriteTracking(): void {
   syncBuiltinESMExports();
 }
 
-export interface ChangeEvent { event: string; data: Record<string, string> }
+export interface ChangeEvent { event: string; data: Record<string, string | boolean> }
 
 const DIR_EVENTS: Array<{ dir: string; event: string; idField: string }> = [
   { dir: "screens", event: "screenChanged", idField: "screenId" },
@@ -148,7 +148,7 @@ export function classifyChangedPath(relPath: string): ChangeEvent | null {
   // 独自部品の新しい形 (1 件 1 ファイル。#1801)
   if (segs[0] === "layout-components" && segs.length === 2) return { event: "layoutComponentsChanged", data: { componentId: file.replace(/\.json$/, "") } };
   // 規約 (catalog.json と、1 件 1 ファイルの形 conventions/<区分>/<キー>.json。#1830)
-  if (segs[0] === "conventions" && (segs.length === 2 ? file === "catalog.json" : segs.length === 3)) return { event: "conventionsChanged", data: {} };
+  if (segs[0] === "conventions" && (segs.length === 2 ? file === "catalog.json" : segs.length === 3)) return { event: "conventionsChanged", data: { reload: true } };
   const hit = DIR_EVENTS.find((d) => d.dir === segs[0]);
   if (hit && segs.length === 2) {
     const id = file.replace(/\.design\.json$/, "").replace(/\.json$/, "");

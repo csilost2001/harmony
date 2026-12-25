@@ -248,7 +248,7 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
         if (write) await writeConventions(plan.next, root, created ? {} : { base: current });
         return { ...plan, created, write };
       });
-      if (out.write) wsBridge.broadcast({ wsId: wsId(), event: "conventionsChanged", data: {} });
+      if (out.write) wsBridge.broadcast({ wsId: wsId(), event: "conventionsChanged", data: { reload: true } });
       const counts: Record<string, number> = {};
       for (const r of out.results) counts[r.result] = (counts[r.result] ?? 0) + 1;
       const shown = clip(out.results);
@@ -278,7 +278,7 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
         return writeIssues(prev, conventions, async (d) => (await validateBySchemaFile("conventions.v3.schema.json", d)) ?? []);
       }); });
       if (isRefusal(out)) return out;
-      wsBridge.broadcast({ wsId: wsId(), event: "conventionsChanged", data: {} });
+      wsBridge.broadcast({ wsId: wsId(), event: "conventionsChanged", data: { reload: true } });
       return jsonDone({ saved: true, note: "規約は全体を置き換えます。直した点は designer__check_design で確かめてください" }, out.fields, out.result);
     }
 

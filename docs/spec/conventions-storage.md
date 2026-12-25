@@ -110,7 +110,7 @@ category: ops
 | 点検 (`check_design`・`npm run check:design`) | 両方の形・読めないファイル・片付け忘れなどを知らせる (区分「規約の保存」・検査の種類 `conventions-storage`) |
 | 書き出し (設計書・入力の検証・式の名前空間・初期データ。`scripts/lib/load-workspace.mjs`) | 同じ決まりで全体を作る。移す前と後で中身が同じ (同じ試験) |
 | 保存前の版 (`list_versions` / `restore_version`、`convention`) | id を省く (`convention`) と全体 (`catalog.json`) の版。id を `<区分>/<キー>` (例: `msg/stockShortage`) にすると、その 1 件の版 (いまの形の置き場所が主。もう一方の形の版も一覧に出て戻せる)。1 件を戻すと、その規約だけが変わる。新しい形で全体の版を戻すとき、版が区分の外の欄だけ (新しい形の `catalog.json` の版) なら、規約はいまのまま区分の外の欄だけを戻す。区分のある版 (移す前の版) は、全体の置き換えとして戻す |
-| 外の書き換えの検出 | `conventions/` と区分のフォルダを見張り、`catalog.json` と 1 件ずつのファイルの変更を `conventionsChanged` で知らせる (前の形の `catalog.json` も、これまで見張っていなかった。[external-change-detection.md](external-change-detection.md)) |
+| 外の書き換えの検出 | `conventions/` と区分のフォルダを見張り、`catalog.json` と 1 件ずつのファイルの変更を `conventionsChanged` (`reload: true`) で知らせる (前の形の `catalog.json` も、これまで見張っていなかった。[external-change-detection.md](external-change-detection.md))。規約の読み出しの写しに印を付けてから知らせる (知らせを受けた画面がすぐ読み直しても、古い写しを返さない)。開いている規約カタログは、変更が無ければ読み直し、変更中ならバナーを出す (AI の保存・版の戻しの知らせも同じ `reload: true`。これまでは知らせに設計の id が無く、開いている規約カタログが読み直さなかった) |
 | 編集の画面の上書き確認 (編集セッションの版) | 新しい形では、まとめた全体の版で比べる (どの 1 件のファイルを外で直しても、保存が上書き確認になる) |
 | スキーマの版の移行 (`migrate:schema`) | 1 件のファイルは移行の対象 `conventionEntry` ([schema-migration.md](schema-migration.md)) |
 | 書き方をそろえる (`format:design`) | 1 件のファイルは `$schema` (convention-entry) の欄の並び |

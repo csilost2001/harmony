@@ -37,7 +37,7 @@ export const miscHandlers: RpcHandlerMap = {
     const { catalog, base } = (params ?? {}) as { catalog: unknown; base?: unknown };
     await writeConventions(catalog, root(), base !== undefined && base !== null ? { base } : {});
     respond({ success: true });
-    bridge.broadcast({ wsId: wsId(), event: "conventionsChanged", data: {}, excludeClientId: clientId });
+    bridge.broadcast({ wsId: wsId(), event: "conventionsChanged", data: { reload: true }, excludeClientId: clientId });
   },
 
   getFileMtime: async ({ params, root, respond }) => {
