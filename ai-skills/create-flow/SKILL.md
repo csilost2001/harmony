@@ -336,7 +336,7 @@ UI 起点フロー (`type: "screen"` / `mode: "upstream"`) を作成するとき
 
 ### Rule 21: 画面遷移三者整合 (#650、Phase 4 子 2)
 
-画面遷移を含むフローを作成するとき、**画面フロー edges (`Project.screenTransitions[]`) × ProcessFlow の `ScreenTransitionStep.targetScreenId` × 画面の `path` (URL ルーティング)** の三者が整合していることを確認する。`screenNavigationValidator` が以下を機械検出する。
+画面遷移を含むフローを作成するとき (遷移はどちらの保存の形でも MCP の `designer__get_flow` で読む。1 本 1 ファイルの形 `screen-transitions/<id>.json` のワークスペースでは harmony.json の `screenTransitions` は空のまま。docs/spec/diagram-layout-storage.md)、**画面フロー edges (`Project.screenTransitions[]`) × ProcessFlow の `ScreenTransitionStep.targetScreenId` × 画面の `path` (URL ルーティング)** の三者が整合していることを確認する。`screenNavigationValidator` が以下を機械検出する。
 
 | code | severity | 検出内容 |
 |---|---|---|
