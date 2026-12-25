@@ -14,7 +14,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import type { ProcessFlow } from "../src/types/v3/index.js";
-import { isConventionsSplit, mergeConventionsSources } from "@harmony/shared";
+import { SCREEN_TRANSITIONS_DEF, isCollectionSplit, isConventionsSplit, mergeCollectionSources, mergeConventionsSources } from "@harmony/shared";
 import { checkSqlColumns, type TableDefinition } from "../src/schemas/sqlColumnValidator.js";
 import { checkSqlOrder, type OrderTableDefinition } from "../src/schemas/sqlOrderValidator.js";
 import { checkConventionReferences, type ConventionsCatalog } from "../src/schemas/conventionsValidator.js";
@@ -299,7 +299,18 @@ function loadScreenTransitionsFromProjectJson(projectDir: string): ScreenTransit
     }
   }
   try {
-    const raw = JSON.parse(readFileSync(filePath, "utf-8")) as { entities?: { screenTransitions?: ScreenTransitionEntry[] } };
+    const raw = JSON.parse(readFileSync(filePath, "utf-8")) as { dataDir?: string; entities?: { screenTransitions?: ScreenTransitionEntry[] } };
+    // 画面の遷移を 1 本 1 ファイルにした形 (#1831): 遷移のファイルからまとめる (backend の readProject と同じ決まり)
+    if (isCollectionSplit(SCREEN_TRANSITIONS_DEF, raw)) {
+      const dir = join(projectDir, raw.dataDir ?? "harmony", ...SCREEN_TRANSITIONS_DEF.parts[0].dir.split("/"));
+      const files = existsSync(dir)
+        ? readdirSync(dir).filter((n) => n.endsWith(".json") && !n.startsWith(".")).sort().map((name) => {
+          try { return { part: 0, name, doc: JSON.parse(readFileSync(join(dir, name), "utf-8")) as unknown }; } catch (e) { return { part: 0, name, error: (e as Error).message }; }
+        })
+        : [];
+      const merged = mergeCollectionSources(SCREEN_TRANSITIONS_DEF, { split: true, single: { doc: raw }, files });
+      return (merged.parts[0].value as ScreenTransitionEntry[] | undefined) ?? [];
+    }
     return raw.entities?.screenTransitions ?? [];
   } catch {
     return [];

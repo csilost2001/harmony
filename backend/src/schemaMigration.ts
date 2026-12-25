@@ -15,7 +15,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { withProjectLock } from "./storageCore.js";
 import { assertWorkspaceFormatOf, noteKnownSchemaVersion } from "./workspaceFormatGuard.js";
-import { SUPPORTED_SCHEMA_VERSION } from "@harmony/shared";
+import { COLLECTION_SPLIT_DEFS, SUPPORTED_SCHEMA_VERSION } from "@harmony/shared";
 
 /** この backend が書くスキーマの版 (harmony.json の schemaVersion の最新)。これより新しい版のワークスペースは断る (shared の SUPPORTED_SCHEMA_VERSION と同じ値。#1828) */
 export const LATEST_SCHEMA_VERSION = SUPPORTED_SCHEMA_VERSION;
@@ -24,7 +24,7 @@ export const LATEST_SCHEMA_VERSION = SUPPORTED_SCHEMA_VERSION;
  * 移行の対象。`project` は harmony.json。種類を持つ設計 (TopLevelEntityKind) のほか、業務フロー・帳票・画面項目・汎用定義・規約・独自部品の定義も含む。
  * 独自部品は 2 つの形 (#1801): `layoutComponents` = 1 つのファイル (layout-components.json)、`layoutComponent` = 1 件 1 ファイル (layout-components/<id>.json。中身は { version, order, component })
  */
-export type MigrationTarget = TopLevelEntityKind | "project" | "businessFlow" | "report" | "screenItems" | "genericDefinition" | "conventions" | "conventionEntry" | "layoutComponents" | "layoutComponent" | "other";
+export type MigrationTarget = TopLevelEntityKind | "project" | "businessFlow" | "report" | "screenItems" | "genericDefinition" | "conventions" | "conventionEntry" | "layoutComponents" | "layoutComponent" | "collectionEntry" | "other";
 
 export interface SchemaMigration {
   /** 一意の名前 (例: `v3-to-v4/table-column-type`) */
@@ -155,6 +155,10 @@ async function migrateWorkspaceUnlocked(root: string, opts: { apply?: boolean; m
       for (const f of await jsonFiles(path.join(dataRoot, "conventions", c))) await visit(path.join(dataRoot, "conventions", c, f), "conventionEntry", `${c}/${idOf(f)}`);
     }
   } catch { /* 規約のフォルダが無い */ }
+  // 画面の遷移・画面フローの配置・ER 図の配置の 1 件のファイル (#1831。中身は { order, value })
+  for (const def of COLLECTION_SPLIT_DEFS) for (const p of def.parts) {
+    for (const f of await jsonFiles(path.join(dataRoot, ...p.dir.split("/")))) await visit(path.join(dataRoot, ...p.dir.split("/"), f), "collectionEntry", `${p.dir}/${idOf(f)}`);
+  }
   // 上のどれにも当たらない JSON (画面フローの座標・ER 図の配置・拡張・カタログ・規約のほかのファイル・旧デザイン)。版が上がるのに、これらだけ旧版のまま残らないようにする
   const walk = async (dir: string): Promise<void> => {
     let entries: import("node:fs").Dirent[] = [];

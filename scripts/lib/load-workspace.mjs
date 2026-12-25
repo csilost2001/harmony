@@ -4,7 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { CONVENTIONS_CATALOG_FILE, CONVENTIONS_DIR, conventionsStorageDocIssues, isConventionsSplit, mergeConventionsSources, ENTITY_LIST_DEFS, assembleEntityList, entityListStorageDocIssues, entryOfDoc, hasLegacyEntityLists, isEntityListsSplit, orderOfDoc, LAYOUT_COMPONENTS_DIR, LAYOUT_COMPONENTS_FILE, UnsupportedWorkspaceFormatError, assertWorkspaceFormat, dropBrokenFlowParts, layoutComponentStorageDocIssues, mergeLayoutComponentSources, parseCheckSettings, parseDocTemplate, sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, summarizeOpenApi } from "@harmony/shared";
+import { COLLECTION_SPLIT_DEFS, SCREEN_TRANSITIONS_DEF, assembleCollectionDoc, collectionStorageDocIssues, isCollectionSplit, mergeCollectionSources, partValueAt, withPartValue, CONVENTIONS_CATALOG_FILE, CONVENTIONS_DIR, conventionsStorageDocIssues, isConventionsSplit, mergeConventionsSources, ENTITY_LIST_DEFS, assembleEntityList, entityListStorageDocIssues, entryOfDoc, hasLegacyEntityLists, isEntityListsSplit, orderOfDoc, LAYOUT_COMPONENTS_DIR, LAYOUT_COMPONENTS_FILE, UnsupportedWorkspaceFormatError, assertWorkspaceFormat, dropBrokenFlowParts, layoutComponentStorageDocIssues, mergeLayoutComponentSources, parseCheckSettings, parseDocTemplate, sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, summarizeOpenApi } from "@harmony/shared";
 
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; } };
 /** ファイルが無ければ null、あるのに読めない (JSON が壊れている) ときは例外 */
@@ -50,6 +50,33 @@ export function readConventionsFromDataDir(dataDir, split) {
   return mergeConventionsSources({ split, catalog, files });
 }
 
+/**
+ * 画面の遷移・画面フローの配置・ER 図の配置 (#1831) を 2 つの形 (前の形のファイル / 1 件 1 ファイル) から読んで、backend と同じ決まりでまとめる (読むだけ)。
+ * 外の道具が遷移・配置を読むときは、harmony.json の entities.screenTransitions・screen-flow-positions.json・er-layout.json を直接読まずにこれを使う
+ * (どちらの形も同じに読める)
+ * @param {string} dir ワークスペースのルート
+ * @param {string} split 種類の名前 (screen-transitions・screen-flow-positions・er-layout)
+ * @param {any} [harmonyRaw] harmony.json の中身 (読んであれば。印を読む)
+ * @returns {{ doc: any, issues: Array<object>, mode: string }} doc は前の形のファイルの形 (遷移は harmony.json の形)。無ければ null
+ */
+export function readCollectionFromWorkspace(dir, split, harmonyRaw) {
+  const def = COLLECTION_SPLIT_DEFS.find((d) => d.split === split);
+  if (!def) throw new Error(`知らない種類です: ${split}`);
+  const harmony = harmonyRaw ?? readJson(path.join(dir, "harmony.json"));
+  const dataDir = path.join(dir, harmony?.dataDir ?? "harmony");
+  const readOne = (p) => { try { return { doc: JSON.parse(fs.readFileSync(p, "utf8")) }; } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; } };
+  const singleFile = def.atRoot ? path.join(dir, "harmony.json") : path.join(dataDir, def.file);
+  const single = def.atRoot ? { doc: harmony } : fs.existsSync(singleFile) ? readOne(singleFile) : null;
+  const files = [];
+  def.parts.forEach((p, i) => {
+    const d = path.join(dataDir, ...p.dir.split("/"));
+    if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) return;
+    for (const name of fs.readdirSync(d).filter((n) => n.endsWith(".json") && !n.startsWith(".")).sort()) files.push({ part: i, name, ...readOne(path.join(d, name)) });
+  });
+  const merged = mergeCollectionSources(def, { split: isCollectionSplit(def, harmony), single, files });
+  return { doc: assembleCollectionDoc(def, merged), issues: merged.issues, mode: merged.mode };
+}
+
 /** 独自部品を読んでまとめる。読めないファイル・両方の形・食い違いは problems に入れる (読めないファイルは error、ほかは警告) */
 function loadLayoutComponents(dataDir, problems, warn) {
   const merged = readLayoutComponentsFromDataDir(dataDir);
@@ -70,9 +97,18 @@ function loadLayoutComponents(dataDir, problems, warn) {
  * @returns {{ harmony: any, issues: Array<object> } | null}
  */
 export function readHarmonyWithEntityLists(dir) {
-  const harmony = readJson(path.join(dir, "harmony.json"));
-  if (!harmony || typeof harmony !== "object") return null;
-  if (!isEntityListsSplit(harmony)) return { harmony, issues: [] };
+  const file = readJson(path.join(dir, "harmony.json"));
+  if (!file || typeof file !== "object") return null;
+  // 画面の遷移を 1 本 1 ファイルにした形 (#1831) では、遷移のファイルから entities.screenTransitions を作って入れる (backend の readProject と同じ)
+  const transitionIssues = [];
+  let harmony = file;
+  if (isCollectionSplit(SCREEN_TRANSITIONS_DEF, file)) {
+    const r = readCollectionFromWorkspace(dir, SCREEN_TRANSITIONS_DEF.split, file);
+    const v = partValueAt(r.doc, SCREEN_TRANSITIONS_DEF.parts[0].path);
+    if (v !== undefined) harmony = withPartValue(file, SCREEN_TRANSITIONS_DEF.parts[0].path, v);
+    transitionIssues.push(...r.issues);
+  }
+  if (!isEntityListsSplit(harmony)) return { harmony, issues: [], transitionIssues };
   const dataDir = path.join(dir, harmony.dataDir ?? "harmony");
   const legacy = hasLegacyEntityLists(harmony);
   const entities = { ...(harmony.entities ?? {}) };
@@ -98,7 +134,7 @@ export function readHarmonyWithEntityLists(dir) {
     issues.push(...r.issues);
   }
   if (legacy) issues.push({ severity: "warning", code: "both-forms", listKey: "screens", file: "harmony.json", message: "設計の一覧が harmony.json と各設計のファイルの両方にあります。読むのは続けますが、Harmony では一覧の保存と設計の保存・削除を断ります。designer__migrate_storage (npm run migrate:storage) で片付けてください" });
-  return { harmony: { ...harmony, entities }, issues };
+  return { harmony: { ...harmony, entities }, issues, transitionIssues };
 }
 
 let _version;
@@ -157,6 +193,11 @@ export function loadWorkspaceInput(dir, warn = console.warn) {
   const harmony = withLists?.harmony ?? rawHarmony;
   for (const i of entityListStorageDocIssues((withLists?.issues ?? []).filter((x) => x.code !== "file-unreadable"))) problems.push(i);
   const dataDir = path.join(dir, harmony.dataDir ?? "harmony");
+  // 画面の遷移・図の配置の保存の形の指摘 (#1831。backend の点検と同じ。前の形は、1 件ずつのフォルダの片付け忘れだけ)
+  for (const def of COLLECTION_SPLIT_DEFS) {
+    const issues = def === SCREEN_TRANSITIONS_DEF && isCollectionSplit(def, rawHarmony) ? (withLists?.transitionIssues ?? []) : readCollectionFromWorkspace(dir, def.split, rawHarmony).issues;
+    for (const i of collectionStorageDocIssues(issues)) problems.push(i);
+  }
 
   // 画面は harmony.json の登録順に並べる
   const screensRaw = listJson(path.join(dataDir, "screens"), (f) => !f.includes(".design.") && !f.includes("puck"));

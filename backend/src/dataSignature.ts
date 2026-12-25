@@ -33,7 +33,10 @@ export async function dataSignature(root: string): Promise<string> {
   if (dataRoot) {
     const conventionsDir = path.join(dataRoot, "conventions");
     const { conventionsFolderToken } = await import("./conventionsStorage.js");
-    await sigOfDir(dataRoot, parts, async (absDir) => (absDir === conventionsDir ? conventionsFolderToken(root) : null));
+    // 画面の遷移・図の配置の 1 件 1 ファイルの形のフォルダ (#1831) も、読み出しの写しの代で代える
+    const { collectionFolderToken } = await import("./collectionStorage.js");
+    const collectionDirs = new Set(["screen-transitions", "screen-flow-positions", "er-layout"].map((d) => path.join(dataRoot, d)));
+    await sigOfDir(dataRoot, parts, async (absDir) => (absDir === conventionsDir ? conventionsFolderToken(root) : collectionDirs.has(absDir) ? collectionFolderToken(root, absDir) : null));
   }
   return parts.join("|");
 }

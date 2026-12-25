@@ -141,6 +141,9 @@ export function classifyChangedPath(relPath: string): ChangeEvent | null {
   if (segs.length === 1) {
     if (file === "layout-components.json") return { event: "layoutComponentsChanged", data: {} };
     if (file === "design-check.json") return { event: "designCheckChanged", data: {} };
+    // 画面フローの配置・ER 図の配置 (前の形のファイル。1 件 1 ファイルの形では、集まりの外の欄だけ。#1831)
+    if (file === "screen-flow-positions.json") return { event: "projectChanged", data: { reload: true } };
+    if (file === "er-layout.json") return { event: "erLayoutChanged", data: {} };
     // 運用の記録 (承認・コメント・権限・体裁・生成・雛形の記録)。git で取り込んだ・手で書き換えた変更を、画面に知らせる
     if (["approvals.json", "review-comments.json", "access.json", "document-template.json", "generation.json", "scaffold.json"].includes(file)) return { event: "opsChanged", data: {} };
     return null;
@@ -149,6 +152,10 @@ export function classifyChangedPath(relPath: string): ChangeEvent | null {
   if (segs[0] === "layout-components" && segs.length === 2) return { event: "layoutComponentsChanged", data: { componentId: file.replace(/\.json$/, "") } };
   // 規約 (catalog.json と、1 件 1 ファイルの形 conventions/<区分>/<キー>.json。#1830)
   if (segs[0] === "conventions" && (segs.length === 2 ? file === "catalog.json" : segs.length === 3)) return { event: "conventionsChanged", data: { reload: true } };
+  // 画面の遷移・画面フローの配置・ER 図の配置の 1 件 1 ファイルの形 (#1831)。画面フローは遷移と配置をまとめて読み直す
+  if (segs[0] === "screen-transitions" && segs.length === 2) return { event: "projectChanged", data: { reload: true } };
+  if (segs[0] === "screen-flow-positions" && segs.length === 3 && (segs[1] === "positions" || segs[1] === "transitions")) return { event: "projectChanged", data: { reload: true } };
+  if (segs[0] === "er-layout" && segs.length === 3 && (segs[1] === "positions" || segs[1] === "logical-relations")) return { event: "erLayoutChanged", data: {} };
   const hit = DIR_EVENTS.find((d) => d.dir === segs[0]);
   if (hit && segs.length === 2) {
     const id = file.replace(/\.design\.json$/, "").replace(/\.json$/, "");
@@ -161,9 +168,9 @@ export function classifyChangedPath(relPath: string): ChangeEvent | null {
 }
 
 /** 監視するフォルダ (データフォルダからの相対。"" はデータフォルダ自身 = layout-components.json。"layout-components" は独自部品の 1 件 1 ファイルの形) */
-const WATCH_DIRS = ["", ...DIR_EVENTS.map((d) => d.dir), "generic-definitions", "layout-components", "conventions"];
-/** 中の区分ごとのフォルダも見張るフォルダ (generic-definitions/<種類>・conventions/<区分>) */
-const NESTED_DIRS = ["generic-definitions", "conventions"];
+const WATCH_DIRS = ["", ...DIR_EVENTS.map((d) => d.dir), "generic-definitions", "layout-components", "conventions", "screen-transitions", "screen-flow-positions", "er-layout"];
+/** 中の区分ごとのフォルダも見張るフォルダ (generic-definitions/<種類>・conventions/<区分>・screen-flow-positions/<集まり>・er-layout/<集まり>) */
+const NESTED_DIRS = ["generic-definitions", "conventions", "screen-flow-positions", "er-layout"];
 
 interface Watching {
   dataRoot: string;

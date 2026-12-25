@@ -81,6 +81,7 @@ const KIND_SAMPLES: Record<string, [section: string, detail: string]> = {
   "flow-validation-rules": ["処理フロー 処理1", "アクション a1 の工程 v-1: 欄「a」の regex の rules に pattern か patternRef がありません。確かめを生成できません"],
   "job-definition": ["ジョブ J", "間隔「P」が、ISO 8601 の期間 (例: PT15M) になっていません"],
   "kanban": ["ビュー定義 board", "カンバン: 列の id「zzLaneK」が重なっています"],
+  "diagram-storage": ["画面の遷移・図の配置の保存", "[both-forms] 画面の遷移が、前の形 (harmony.json) と新しい形 (screen-transitions/<id>.json) の両方にあります (前の形にだけあるもの 1 件・値の違うもの 0 件)。読むときは両方を合わせ、同じ id は新しい形を使います。片付くまで画面の遷移の保存はできません。"],
   "conventions-storage": ["規約の保存", "[both-forms] 規約が、前の形 (conventions/catalog.json の区分) と新しい形 (conventions/<区分>/<キー>.json) の両方にあります (前の形にだけある規約 1 件・値の違う規約 0 件)。読むときは両方を合わせ、同じ規約は新しい形を使います。片付くまで規約の保存はできません。designer__migrate_storage (only: [\"conventions\"]、to は残したい形、apply: true) をもう一度流してください"],
   "entity-list-storage": ["設計の一覧の保存", "[file-unreadable] 設計のファイル tables/cart.json が読めません (JSON として読めません)。一覧には id で出し、ほかの設計は読み続けます"],
   "layout-component-storage": ["独自部品の保存", "[both-forms] 独自部品が、前の形 (layout-components.json) と新しい形 (layout-components/) の両方にあります (前の形にだけある部品 1 件・中身の違う部品 0 件)。読むときは両方を合わせ、同じ id は新しい形を使います。片付くまで独自部品の保存・削除はできません。移す命令 (designer__migrate_layout_components を apply: true で。to は残したい形) をもう一度流してください"],
