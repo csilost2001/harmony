@@ -1533,7 +1533,8 @@ function FlowEditorInner() {
               return;
             }
             try {
-              await persistProject(project);
+              // 上書きを選んだ: 画面の遷移と配置は、読んだときの値を添えずに、画面に持っている全体で置き換える (#1831。規約・ER 図の上書きと同じ)
+              await persistProject(project, { overwrite: true });
               const commitResult = await saveCommit();
               if (commitResult.failed) return;
               setIsDirty(false);

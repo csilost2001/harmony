@@ -673,7 +673,8 @@ function ErDiagramInner() {
               onSaveConflictCancel();
               return;
             }
-            await saveErLayoutCanonical(layoutRef.current);
+            // 上書きを選んだ: 読んだときの全体を添えず、人の配置 (画面に持っている全体) で置き換える
+            await saveErLayoutCanonical(layoutRef.current, { overwrite: true });
             await saveCommit();
           }}
           onCancel={onSaveConflictCancel}

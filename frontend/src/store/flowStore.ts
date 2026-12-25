@@ -779,8 +779,19 @@ export async function saveProject(project: FlowProject): Promise<void> {
   await persistFlowProject(project);
 }
 
-/** ドラフトを介さず必ず永続化する (明示的保存ボタン用)。 */
-export async function persistProject(project: FlowProject): Promise<void> {
+/**
+ * ドラフトを介さず必ず永続化する (明示的保存ボタン用)。
+ * opts.overwrite (上書き確認で「上書きする」を選んだとき): 画面の遷移と配置は、読んだときの値を添えずに、渡した全体で置き換える (#1831。規約・ER 図の上書きと同じ)
+ */
+export async function persistProject(project: FlowProject, opts: { overwrite?: boolean } = {}): Promise<void> {
+  if (opts.overwrite) {
+    project.positionsBase = undefined;
+    if (project.registryBase) {
+      const { screenTransitions: _drop, ...rest } = project.registryBase;
+      void _drop;
+      project.registryBase = rest;
+    }
+  }
   project.updatedAt = nowTs();
   const backend = requireBackend();
   const isProjectEmpty =

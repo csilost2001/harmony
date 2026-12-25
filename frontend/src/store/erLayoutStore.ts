@@ -96,11 +96,15 @@ export async function loadErLayoutCanonical(): Promise<ErLayout> {
   return createEmptyLayout();
 }
 
-export async function saveErLayoutCanonical(layout: ErLayout): Promise<void> {
+/**
+ * ER 図の配置を保存する。読んだときの全体を添え、読んだときから変えた所だけを書く (#1831)。
+ * opts.overwrite (上書き確認で「上書きする」を選んだとき): 添えずに、渡した全体で置き換える (人の配置を、そのまま書く)
+ */
+export async function saveErLayoutCanonical(layout: ErLayout, opts: { overwrite?: boolean } = {}): Promise<void> {
   // $schema は spread 後に明示的に上書きして、旧 v1/v2 由来の $schema を必ず v3 ref に書き換える。
   const toSave: ErLayout = { ...layout, $schema: ER_LAYOUT_SCHEMA_REF, updatedAt: nowTs() };
   // 読んだときから変えたテーブルの位置・関連だけを書く (読んだあとに AI・ほかの人が動かした箱を、古い全体で戻さない)
-  await requireBackend().saveErLayout(toSave, canonicalBase);
+  await requireBackend().saveErLayout(toSave, opts.overwrite ? undefined : canonicalBase);
   canonicalBase = structuredClone(toSave);
   clearErLayoutPreview();
 }
