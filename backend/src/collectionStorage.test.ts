@@ -441,6 +441,129 @@ describe.each(["split", "single"] as const)("保存は、読んだときの全�
   });
 });
 
+// ── 上書きを選んだ保存・前の形の更新日時 ─────────────────────────────────────────
+
+describe.each(["split", "single"] as const)("上書きを選んだ保存で消えた、ほかで足された遷移と位置は、保存前の版から 1 件ずつ戻せる (%s の形)", (form) => {
+  it("人が編集中に AI が遷移を 1 本と画面を 1 つ足す → 人が上書きする (読んだときの値を添えない) → 足した遷移と位置を版から戻せる", async () => {
+    const root = await copySample("retail", { erLayout: false });
+    if (form === "split") await migrate(root, "split");
+    // 人: 画面フローを開いた (読んだときの値)
+    const project = await readProject(root) as Rec;
+    const pos = await readScreenFlowPositions(root) as Rec;
+    // AI: 遷移を 1 本・画面を 1 つ (位置も) 足す
+    const m = await mcpOn(root);
+    let edgeId = "", screenId = "";
+    try {
+      edgeId = /ID: ([^）)]+)/.exec(await m.call("add_edge", { source: "cart", target: "dashboard", label: "AI が足した" }))![1];
+      screenId = /ID: ([^）)]+)/.exec(await m.call("add_screen", { name: "AI の画面" }))![1];
+    } finally { await m.close(); }
+    // 人: 上書きする (画面の全体で置き換える。読んだときの値を添えない)
+    const next = structuredClone(project);
+    next.entities.screenTransitions.find((t: Rec) => t.id === "tr-cart-to-confirm").label = "人が直した";
+    await projectHandlers.saveProject!({ params: { project: next }, root: () => root, wsId: () => "w", clientId: "c", respond: () => undefined, respondError: (x: string) => { throw new Error(x); }, bridge: { broadcast: () => undefined } } as never);
+    await tableHandlers.saveScreenFlowPositions!({ params: { data: structuredClone(pos) }, root: () => root, wsId: () => "w", clientId: "c", respond: () => undefined, respondError: (x: string) => { throw new Error(x); }, bridge: { broadcast: () => undefined } } as never);
+    const after = await readProject(root) as Rec;
+    expect(after.entities.screenTransitions.find((t: Rec) => t.id === edgeId)).toBeUndefined();
+    expect(((await readScreenFlowPositions(root)) as Rec).positions[screenId]).toBeUndefined();
+    // 版から 1 件ずつ戻す (ほかの遷移・位置は変えない)
+    const ev = await listEntityVersions(root, "screen-flow", `screen-transitions/${edgeId}`);
+    expect(ev.length).toBeGreaterThan(0);
+    await restoreEntityVersionToFile(root, "screen-flow", `screen-transitions/${edgeId}`, ev[0].id);
+    const restored = ((await readProject(root)) as Rec).entities.screenTransitions as Rec[];
+    expect(restored.find((t) => t.id === edgeId)?.label).toBe("AI が足した");
+    expect(restored.find((t) => t.id === "tr-cart-to-confirm")?.label).toBe("人が直した");
+    const pv = await listEntityVersions(root, "screen-flow", `positions/${screenId}`);
+    expect(pv.length).toBeGreaterThan(0);
+    await restoreEntityVersionToFile(root, "screen-flow", `positions/${screenId}`, pv[0].id);
+    const p2 = (await readScreenFlowPositions(root)) as Rec;
+    expect(p2.positions[screenId]).toBeDefined();
+    expect(p2.positions.cart).toEqual(pos.positions.cart);
+  }, 60_000);
+});
+
+describe("前の形の ER 図・画面フローの配置は、今までどおり更新日時 (updatedAt) を書く (前の版の Harmony が開ける)", () => {
+  it("前の形で ER 図を初めて保存すると、er-layout.json に updatedAt が書かれる。前の版のスキーマ (updatedAt が必須) にも合う", async () => {
+    const root = await copySample("diary", { erLayout: false });
+    const dd = await dataDirOf(root);
+    expect(await exists(path.join(dd, "er-layout.json"))).toBe(false);
+    await saveErFromScreen(root, { $schema: "../schemas/v3/er-layout.v3.schema.json", positions: { t1: { x: 1, y: 1 } }, logicalRelations: [], updatedAt: "2026-12-25T00:00:00.000Z" }, undefined);
+    const er = await readJson(path.join(dd, "er-layout.json"));
+    expect(er.updatedAt).toBe("2026-12-25T00:00:00.000Z");
+    const old = JSON.parse(execFileSync("git", ["show", "origin/main:schemas/v3/er-layout.v3.schema.json"], { cwd: REPO, encoding: "utf-8" })) as Rec;
+    expect(old.required).toContain("updatedAt");
+    for (const k of old.required as string[]) expect(er[k], k).toBeDefined();
+    // 前の形の画面フローの配置: updatedAt は作ったときのまま残る (#1827 の決まり。消えない)
+    const pos = await readScreenFlowPositions(root) as Rec | null;
+    if (pos) {
+      await writeScreenFlowPositions({ ...pos, positions: { ...pos.positions, x: { x: 1, y: 1 } } }, root, { base: pos });
+      expect(typeof (await readJson(path.join(dd, "screen-flow-positions.json"))).updatedAt).toBe("string");
+    }
+  }, 60_000);
+});
+
+describe("新しい形の書き込みの守り (独立レビューの指摘)", () => {
+  it("遷移を 1 本消して保存した直後の読み出しに、消した遷移が残らない (写しに読み直す印を付ける)", async () => {
+    const root = await copySample("retail", { erLayout: false });
+    await migrate(root, "split");
+    const project = await readProject(root) as Rec;
+    const next = structuredClone(project);
+    next.entities.screenTransitions = next.entities.screenTransitions.filter((t: Rec) => t.id !== "tr-search-to-cart");
+    attachEntityListsBase(next, snapshotEntityLists(project));
+    await writeProject(next, root);
+    expect((((await readProject(root)) as Rec).entities.screenTransitions as Rec[]).map((t) => t.id)).not.toContain("tr-search-to-cart");
+    const pos = await readScreenFlowPositions(root) as Rec;
+    const pnext = structuredClone(pos); delete pnext.positions.cart;
+    await writeScreenFlowPositions(pnext, root, { base: pos });
+    expect(((await readScreenFlowPositions(root)) as Rec).positions.cart).toBeUndefined();
+  }, 60_000);
+
+  it("harmony.json をファイルのまま読んで書き戻しても (遷移の欄は中身の無い [])、遷移のファイルは消えない", async () => {
+    const root = await copySample("retail", { erLayout: false });
+    await migrate(root, "split");
+    const dd = await dataDirOf(root);
+    const before = (await fs.readdir(path.join(dd, "screen-transitions"))).length;
+    const raw = await readJson(path.join(root, "harmony.json"));
+    raw.meta.description = `${raw.meta.description} (直した)`;
+    await writeProject(raw, root);
+    expect((await fs.readdir(path.join(dd, "screen-transitions"))).length).toBe(before);
+    clearCollectionCache();
+    expect((((await readProject(root)) as Rec).entities.screenTransitions as Rec[]).length).toBe(before);
+  }, 60_000);
+
+  it("移す命令が遷移の鍵を持っているあいだの harmony.json の保存は、待たずに断る (待ち合いにならない。何も書かない)", async () => {
+    const root = await copySample("retail", { erLayout: false });
+    await migrate(root, "split");
+    const { withFileLock } = await import("./storageCore.js");
+    const dd = await dataDirOf(root);
+    const project = await readProject(root) as Rec;
+    const next = structuredClone(project);
+    next.entities.screenTransitions[0].label = "鍵のあいだに直した";
+    attachEntityListsBase(next, snapshotEntityLists(project));
+    let release = (): void => undefined;
+    const held = withFileLock(path.join(dd, "screen-transitions", ".lock"), () => new Promise<void>((r) => { release = r; }));
+    await new Promise((r) => setTimeout(r, 5));
+    const started = Date.now();
+    await expect(writeProject(next, root)).rejects.toThrow(/保存の形を移している最中です/);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    release(); await held;
+    expect(((await readProject(root)) as Rec).entities.screenTransitions[0].label).not.toBe("鍵のあいだに直した");
+  }, 60_000);
+
+  it("MCP の ER 図の全体の置き換え (save_er_layout) は、新しい形でも関連の並べ替えを書く (前の形と同じ)", async () => {
+    const root = await copySample("retail");
+    await migrate(root, "split");
+    const m = await mcpOn(root);
+    try {
+      const whole = JSON.parse(await m.call("get_er_layout", {})) as Rec;
+      const v = whole._version; delete whole._version;
+      const t = Object.keys(whole.positions);
+      whole.logicalRelations = [{ id: "rel-z", sourceTableId: t[0], targetTableId: t[1], cardinality: "one-to-one" }, ...whole.logicalRelations];
+      await m.call("save_er_layout", { layout: whole, baseVersion: v });
+      expect(((await readErLayout(root)) as Rec).logicalRelations.map((r: Rec) => r.id)).toEqual(["rel-z", "rel-a"]);
+    } finally { await m.close(); }
+  }, 60_000);
+});
+
 // ── 両方の形・移す途中 ─────────────────────────────────────────────────────────
 
 describe("両方の形があるとき (移す前に作った枝を取り込んだ)", () => {

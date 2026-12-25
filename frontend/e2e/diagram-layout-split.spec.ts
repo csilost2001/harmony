@@ -8,7 +8,12 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { setupTestWorkspace, cleanupRealWorkspaces, isMcpRunning, repoPath, type OpenedWorkspace } from "./helpers/realWorkspace";
+import { startNewDraft } from "./helpers/editSessionDropdown";
+
+const BACKEND_PORT = Number(process.env.HARMONY_E2E_BACKEND_PORT) > 0 ? Number(process.env.HARMONY_E2E_BACKEND_PORT) : 5179;
 
 const KEY = `diagram-layout-split-${Date.now()}`;
 let ws: OpenedWorkspace;
@@ -89,4 +94,44 @@ test("ER 図に、移す前と同じテーブルの箱が出る (位置は 1 つ
   await page.waitForTimeout(1500);
   expect(await fs.readFile(data("er-layout.json"), "utf-8")).toBe(erJson);
   expect(JSON.parse(await fs.readFile(data("er-layout", "positions", "cart.json"), "utf-8")).value).toEqual({ x: 40, y: 40 });
+});
+
+test("ER 図の編集中に AI が箱を足すと、上書き確認の窓に消える箱の名前が出る。上書きしても、足された箱は保存前の版から 1 件ずつ戻せる", async ({ page }) => {
+  await ws.gotoActive(page, "/table/er");
+  await expect(page.getByTestId("diagram-zoom-level")).toBeVisible({ timeout: 20000 });
+  await startNewDraft(page);
+  await expect(page.getByRole("button", { name: /保存/ }).first()).toBeVisible({ timeout: 10000 });
+
+  const ai = new Client({ name: "e2e-ai", version: "0" });
+  await ai.connect(new StreamableHTTPClientTransport(new URL(`http://localhost:${BACKEND_PORT}/mcp`)));
+  try {
+    expect((await ai.callTool({ name: "designer__workspace_open", arguments: { path: ws.workspacePath } })).isError).toBeFalsy();
+    const text = (r: unknown) => (r as { content: Array<{ text: string }> }).content[0].text;
+    const cur = JSON.parse(text(await ai.callTool({ name: "designer__get_er_layout", arguments: {} }))) as { _version: string };
+    const res = await ai.callTool({ name: "designer__patch_design", arguments: { kind: "erLayout", baseVersion: cur._version, apply: true, ops: [{ op: "insert", path: "/positions/customer", value: { x: 777, y: 0 } }] } });
+    expect(res.isError, JSON.stringify(res.content)).toBeFalsy();
+    await expect.poll(() => fs.access(data("er-layout", "positions", "customer.json")).then(() => true, () => false), { timeout: 10000 }).toBe(true);
+
+    await expect(page.locator(".server-change-banner")).toBeVisible({ timeout: 10000 });
+    await page.locator(".server-change-banner").getByRole("button", { name: "無視" }).click();
+    await page.keyboard.press("Control+s");
+    await expect(page.getByTestId("save-conflict-external")).toBeVisible({ timeout: 10000 });
+    // 窓に、上書きすると消える箱 (AI が足した customer) が出る
+    await expect(page.getByTestId("save-conflict-overwrite-notice")).toContainText("customer", { timeout: 10000 });
+    await page.getByTestId("overwrite-confirm-btn").click();
+    await expect.poll(() => fs.access(data("er-layout", "positions", "customer.json")).then(() => true, () => false), { timeout: 10000 }).toBe(false);
+
+    // 編集を終えてから (編集中のセッションがあると版を戻せない)、版から 1 件だけ戻す (ほかの箱は変えない)
+    page.on("dialog", (d) => void d.accept());
+    await page.getByRole("button", { name: /破棄/ }).first().click();
+    await expect(page.getByRole("button", { name: /破棄/ }).first()).toBeHidden({ timeout: 10000 });
+    const versions = JSON.parse(text(await ai.callTool({ name: "designer__list_versions", arguments: { resourceType: "er-layout", id: "positions/customer" } }))) as { versions: Array<{ id: string }> };
+    expect(versions.versions.length).toBeGreaterThan(0);
+    // 編集のセッションが閉じるまでは断られる。閉じたら戻せる
+    await expect.poll(async () => {
+      try { return (await ai.callTool({ name: "designer__restore_version", arguments: { resourceType: "er-layout", id: "positions/customer", versionId: versions.versions[0].id } })).isError ?? false; } catch { return true; }
+    }, { timeout: 15000 }).toBe(false);
+    expect(JSON.parse(await fs.readFile(data("er-layout", "positions", "customer.json"), "utf-8")).value).toEqual({ x: 777, y: 0 });
+    expect(JSON.parse(await fs.readFile(data("er-layout", "positions", "cart.json"), "utf-8")).value).toEqual({ x: 40, y: 40 });
+  } finally { await ai.close().catch(() => undefined); }
 });

@@ -83,6 +83,12 @@ export function clearErLayoutPreview(): void {
   } catch { /* ignore */ }
 }
 
+/** いまの原本の配置を読むだけ (保存の base を変えない。上書き確認の窓に、消えるものを出すため。#1831) */
+export async function peekErLayout(): Promise<ErLayout | null> {
+  const data = await requireBackend().loadErLayout();
+  return data ? data as ErLayout : null;
+}
+
 /**
  * ER 図を最後に読んだ・保存したときの全体 (保存の base に添える。#1831)。ER 図の画面は 1 つなので、ここに 1 つ持つ。
  * 読んだときの全体が分からない (読む前の保存) ときは undefined (backend は渡した全体で置き換える)

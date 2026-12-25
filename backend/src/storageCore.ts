@@ -342,13 +342,17 @@ export async function writeJSON(filePath: string, data: unknown): Promise<boolea
  * 書く前の守り (保存の形の印・書き込みの直前の検査)・同じファイルの鍵・一時ファイル → rename・上書き前の版は writeJSON と同じ。
  * 中身が JSON として読めない文字列は書かない。前と同じ文字列なら書かない (false)
  */
-export async function writeJsonText(filePath: string, text: string): Promise<boolean> {
+export async function writeJsonText(filePath: string, text: string, opts: { expectedPrev?: string | null } = {}): Promise<boolean> {
   const data: unknown = JSON.parse(text);
   await workspaceFormatWriteGuard(filePath, data);
   for (const g of preWriteGuards) await g(filePath, data);
   let written = false;
   await guardedFileWriteWith(filePath, async () => {
     const prevText = await fs.readFile(filePath, "utf-8").catch(() => null);
+    // 読んでから書くまでに、ほかの書き込みが入ったら書かない (移す命令が、読んだ文字列を差し替えて書くとき。#1831)
+    if (opts.expectedPrev !== undefined && prevText !== opts.expectedPrev) {
+      throw new Error(`${path.basename(filePath)} を読んだあとに、ほかの書き込みが入りました。書いていません。もう一度流してください`);
+    }
     if (prevText === text) return prevText;
     const tmp = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${process.pid}.${crypto.randomUUID()}.tmp`);
     try {
@@ -395,6 +399,8 @@ export function withProjectLock<T>(root: string, run: () => Promise<T>): Promise
 
 /** 同じファイルへの更新が並行しても、読んで・差し替えて・書く を 1 本ずつ行う (独自部品・業務フロー・帳票で共用) */
 const fileLocks = new Map<string, Promise<unknown>>();
+/** その道の鍵を、いま誰かが持っている (か待っている) か。待たずに断るかを決めるのに使う (#1831) */
+export function isFileLockHeld(file: string): boolean { return fileLocks.has(file); }
 export function withFileLock<T>(file: string, run: () => Promise<T>): Promise<T> {
   const prev = fileLocks.get(file) ?? Promise.resolve();
   const next = prev.catch(() => undefined).then(run);

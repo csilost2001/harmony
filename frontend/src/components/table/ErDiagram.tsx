@@ -36,7 +36,8 @@ import { TableSubToolbar } from "./TableSubToolbar";
 import type { Table, ErLayout, LogicalRelation, PhysicalName, DisplayName, LocalId, TableId } from "../../types/v3";
 import { CARDINALITY_LABELS, type ErCardinality } from "../../utils/erUtils";
 import { loadAllTables, loadTable, createTable } from "../../store/tableStore";
-import { clearErLayoutPreview, loadErLayout, loadErLayoutCanonical, saveErLayoutCanonical, saveErLayoutPreview } from "../../store/erLayoutStore";
+import { clearErLayoutPreview, loadErLayout, loadErLayoutCanonical, peekErLayout, saveErLayoutCanonical, saveErLayoutPreview } from "../../store/erLayoutStore";
+import { overwriteLossNotice } from "../../utils/overwriteLoss";
 import { loadProject } from "../../store/flowStore";
 import { getAllRelations, autoLayout, generateErMermaid, pickEdgeSides } from "../../utils/erUtils";
 import { generateSpecJson } from "../../utils/specExporter";
@@ -117,6 +118,22 @@ function ErDiagramInner() {
   });
 
   const isReadonly = mode.kind !== "editing";
+
+  // 上書き確認の窓に、上書きすると消える、ほかで足されたテーブルの位置・関連を出す (#1831)
+  const [overwriteNotice, setOverwriteNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!saveConflict) { setOverwriteNotice(null); return; }
+    let alive = true;
+    peekErLayout().then((cur) => {
+      if (!alive || !cur) return;
+      const local = layoutRef.current;
+      setOverwriteNotice(overwriteLossNotice([
+        { label: "テーブルの位置", current: Object.keys(cur.positions ?? {}), local: Object.keys(local?.positions ?? {}) },
+        { label: "外部キーの無い関連", current: (cur.logicalRelations ?? []).map((r) => r.id), local: (local?.logicalRelations ?? []).map((r) => r.id) },
+      ]));
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [saveConflict]);
 
   // Undo/Redo スタック（レイアウト変更のみ対象）
   const undoStackRef = useRef<ErLayout[]>([]);
@@ -668,6 +685,7 @@ function ErDiagramInner() {
       {saveConflict && (
         <SaveConflictDialog
           conflict={saveConflict}
+          overwriteNotice={overwriteNotice}
           onOverwrite={async () => {
             if (!layoutRef.current) {
               onSaveConflictCancel();

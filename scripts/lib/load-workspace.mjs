@@ -195,7 +195,9 @@ export function loadWorkspaceInput(dir, warn = console.warn) {
   const dataDir = path.join(dir, harmony.dataDir ?? "harmony");
   // 画面の遷移・図の配置の保存の形の指摘 (#1831。backend の点検と同じ。前の形は、1 件ずつのフォルダの片付け忘れだけ)
   for (const def of COLLECTION_SPLIT_DEFS) {
-    const issues = def === SCREEN_TRANSITIONS_DEF && isCollectionSplit(def, rawHarmony) ? (withLists?.transitionIssues ?? []) : readCollectionFromWorkspace(dir, def.split, rawHarmony).issues;
+    const split = isCollectionSplit(def, rawHarmony);
+    // 前の形は、片付け忘れの 1 件ずつのファイルだけを知らせる (前の形のファイルが読めないことは、ほかの点検が知らせる。backend の点検と同じ)
+    const issues = def === SCREEN_TRANSITIONS_DEF && split ? (withLists?.transitionIssues ?? []) : readCollectionFromWorkspace(dir, def.split, rawHarmony).issues.filter((x) => split || x.code === "leftover-files");
     for (const i of collectionStorageDocIssues(issues)) problems.push(i);
   }
 

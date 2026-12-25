@@ -19,7 +19,7 @@ import {
   type CollectionEntrySource, type CollectionSplitDef, type CollectionSplitName, type MergedCollection,
 } from "@harmony/shared";
 import {
-  collectionLockContext, ensureDataDirFromRoot, harmonyFile, readJSON, resolveDataRoot, runStorageMigration, waitForStorageMigration, withFileLock,
+  collectionLockContext, ensureDataDirFromRoot, harmonyFile, isFileLockHeld, readJSON, resolveDataRoot, runStorageMigration, waitForStorageMigration, withFileLock,
   withProjectLock, writeJSON, writeJsonText,
 } from "./storageCore.js";
 import { formatDesignJson, orderForFile, stableSchemaRef } from "./designFileFormat.js";
@@ -27,13 +27,15 @@ import { jsonMemberValueText, removeJsonMemberText, setJsonMemberText } from "./
 import { readFileVersion, unlinkIfExists } from "./writeExpectations.js";
 import { harmonyVersion } from "./workspaceFormatGuard.js";
 import { BACKUP_DIR } from "./fileBackup.js";
-import { REVALIDATE_MS, isWatchedWorkspace, onDesignFileChanged } from "./registrySummaries.js";
+import { REVALIDATE_MS, isWatchedWorkspace, noteOwnWrite, onDesignFileChanged } from "./registrySummaries.js";
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
 const same = (a: unknown, b: unknown): boolean => stableJson(a) === stableJson(b);
 const sameOrdered = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** 移す命令の最中の断りの文 (registryFiles.ts の MIGRATING_MARK と同じ言葉。画面・AI が見分ける) */
+const MIGRATING_TEXT = "保存の形を移している最中です";
 export const COLLECTION_BOTH_FORMS_MARK = "が、前の形と 1 件 1 ファイルの形の両方にあります";
 export class CollectionBothFormsError extends Error {
   readonly code = "COLLECTION_BOTH_FORMS";
@@ -327,28 +329,42 @@ function canonicalItem(def: CollectionSplitDef, partIndex: number, singleAbs: st
 
 export interface CollectionWriteResult { written: string[]; removed: string[]; form: "single" | "split" }
 
-/** 新しい形で、集まり (def.parts の順。undefined は変えない) を 1 件ずつのファイルへ書く (鍵の中で呼ぶ) */
-async function writeParts(def: CollectionSplitDef, store: CollectionStore, root: string, want: readonly unknown[]): Promise<{ written: string[]; removed: string[] }> {
+/** 消して、読み出しの写しに印を付ける (消したファイルを、次の読み出しが古い写しのまま返さない) */
+async function removeEntryFile(abs: string): Promise<boolean> {
+  const removed = await unlinkIfExists(abs);
+  await noteOwnWrite(abs);
+  return !!removed;
+}
+
+/**
+ * 新しい形で、集まり (def.parts の順。undefined は変えない) を 1 件ずつのファイルへ書く (鍵の中で呼ぶ)。
+ * opts.reorder: 渡した並びで書く (全体の置き換え)。無ければ、いまの並びを残し、足した 1 件だけを差し込む
+ */
+async function writeParts(def: CollectionSplitDef, store: CollectionStore, root: string, want: readonly unknown[], opts: { reorder?: boolean } = {}): Promise<{ written: string[]; removed: string[] }> {
   const dataRoot = store.dataRoot;
-  const plan = planCollectionFiles(def, store, want);
+  const plan = planCollectionFiles(def, store, want, { reorder: opts.reorder });
   if (plan.problems.length) throw new Error(`${def.label}を 1 件 1 ファイルの形で書けません (何も書いていません): ${plan.problems.slice(0, 5).join(" / ")}${plan.problems.length > 5 ? ` ほか ${plan.problems.length - 5} 件` : ""}`);
   const singleAbs = collectionSingleFile(def, root, dataRoot);
   const written: string[] = [], removed: string[] = [];
   const rel = (abs: string) => path.relative(dataRoot, abs).split(path.sep).join("/");
   for (const w of plan.writes) {
     const abs = collectionEntryFile(def, w.part, dataRoot, w.id);
-    const prev = await readJSON<unknown>(abs);
+    // 決まりと違う名前で置いたファイルは、決まりの名前で書き直して、前のファイルを消す。大文字と小文字だけの違いは、
+    // Windows・Mac では同じファイルなので、先に消してから書く (書いたあとに消すと、いま書いた中身が消える)
+    const had = store.parts[w.part].fileOf[w.id];
+    const oldAbs = had ? path.join(dataRoot, ...had.split("/")) : null;
+    const renamed = oldAbs !== null && oldAbs !== abs;
+    const caseTwin = renamed && oldAbs!.toLowerCase() === abs.toLowerCase();
+    const prev = await readJSON<unknown>(renamed ? oldAbs! : abs);
+    if (caseTwin && await removeEntryFile(oldAbs!)) removed.push(had!);
     const doc = makeCollectionEntryFile(canonicalItem(def, w.part, singleAbs, w.id, w.value), w.order, stableSchemaRef(def.schema, isRecord(prev) ? prev.$schema : undefined, abs));
     if (await writeJSON(abs, doc)) written.push(rel(abs));
-    // 決まりと違う名前で置いたファイルは、決まりの名前で書いたので、前のファイルを消す
-    const had = store.parts[w.part].fileOf[w.id];
-    if (had && path.join(dataRoot, ...had.split("/")) !== abs) { if (await unlinkIfExists(path.join(dataRoot, ...had.split("/")))) removed.push(had); }
+    if (renamed && !caseTwin && await removeEntryFile(oldAbs!)) removed.push(had!);
   }
   for (const r of plan.removes) {
     const had = store.parts[r.part].fileOf[r.id];
     if (!had) continue;
-    const abs = path.join(dataRoot, ...had.split("/"));
-    if (await unlinkIfExists(abs)) removed.push(had);
+    if (await removeEntryFile(path.join(dataRoot, ...had.split("/")))) removed.push(had);
   }
   await rememberOwnFolderState(def, dataRoot);
   return { written, removed };
@@ -379,7 +395,7 @@ export async function writeCollectionDoc(def: CollectionSplitDef, data: unknown,
     if (errors.length) throw new Error(`${errors[0].message} (何も書いていません)`);
     const current = assembleFromStore(def, store);
     const want = opts.base !== undefined ? mergeCollectionDocChange(def, current, opts.base, data) : data;
-    const r = await writeParts(def, store, root, def.parts.map((p) => partValueAt(want, p.path) ?? (p.kind === "map" ? {} : [])));
+    const r = await writeParts(def, store, root, def.parts.map((p) => partValueAt(want, p.path) ?? (p.kind === "map" ? {} : [])), { reorder: opts.base === undefined });
     // 前の形のファイル (集まりの外の欄)。ファイルが無ければ作らない (2 つの枝で作ると、作った日時の 1 行でぶつかる)
     if (store.single) {
       const rest = collectionRestToWrite(def, store.single, want);
@@ -409,16 +425,20 @@ export async function prepareTransitionsWrite(filePath: string, next: unknown, p
   }
   if (hasLegacyCollection(def, prev)) throw new CollectionBothFormsError(def);
   const root = path.dirname(filePath);
-  if (incoming !== undefined) {
-    await (async () => {
-      const dataRoot = await ensureDataDirFromRoot(root);
-      const file = lockFileOf(def, root, dataRoot);
-      await withFileLock(file, () => collectionLockContext.run(file, async () => {
-        const store = await readCollectionStore(def, root, { single: prev ?? next });
-        const want = base !== undefined ? mergeCollectionPartChange("array", store.parts[0].value ?? [], base, incoming) : incoming;
-        await writeParts(def, store, root, [want]);
-      }));
-    })();
+  // 読んだときの値が分からず、渡された遷移が、いまの harmony.json の中身の無い [] と同じ (harmony.json をファイルのまま読んで書き戻す道):
+  // 遷移は変えない (全体の置き換えにすると、遷移のファイルを全部消す)
+  const untouched = base === undefined && isRecord(prev) && same(incoming, partValueAt(prev, p.path));
+  if (incoming !== undefined && !untouched) {
+    const dataRoot = await ensureDataDirFromRoot(root);
+    const file = lockFileOf(def, root, dataRoot);
+    // 遷移の鍵は、移す命令だけがほかに取る。移す命令が持っていれば待たずに断る (この書き込みは harmony.json の書き込みの鍵を持っているので、
+    // 待つと、harmony.json を書こうとする移す命令と待ち合いになる)。確かめてから鍵を取るまでに await を挟まない
+    if (isFileLockHeld(file)) throw new Error(`${MIGRATING_TEXT} (${root})。保存を断りました (いまの内容は書いていません)。もう一度保存してください`);
+    await withFileLock(file, () => collectionLockContext.run(file, async () => {
+      const store = await readCollectionStore(def, root, { single: prev ?? next });
+      const want = base !== undefined ? mergeCollectionPartChange("array", store.parts[0].value ?? [], base, incoming) : incoming;
+      await writeParts(def, store, root, [want], { reorder: base === undefined });
+    }));
   }
   // harmony.json には遷移を書かない (中身の無い [] がいまのファイルにあれば残す)
   const keepEmpty = Array.isArray(partValueAt(prev, p.path));
@@ -545,10 +565,12 @@ function nextStorageFormat(cur: Rec, mutate: (split: string[]) => string[]): unk
  * harmony.json を、印 (と、遷移の集まり) だけを差し替えて書く (ほかの欄の文字は変えない)。
  * partText: 遷移の集まりを戻す文字列 (null = 外す。undefined = 触らない)
  */
-async function writeHarmonyEdit(root: string, mutate: (split: string[]) => string[], transitions?: { remove: boolean } | { text: string; value: unknown }): Promise<void> {
+async function writeHarmonyEdit(root: string, mutate: (split: string[]) => string[], transitions?: { remove: boolean } | { text: string; value: unknown }, verify?: (cur: Rec) => void): Promise<void> {
   const file = harmonyFile(root);
   const text = await fs.readFile(file, "utf-8");
   const cur = JSON.parse(text) as Rec;
+  // 読んだ harmony.json が、移す命令の決めた中身と合うか (合わなければ、ほかの書き込みが入った。書かずに断る)
+  verify?.(cur);
   let next: Rec = { ...cur };
   const sf = nextStorageFormat(cur, mutate);
   if (sf === undefined) delete next.storageFormat; else next.storageFormat = sf;
@@ -573,7 +595,8 @@ async function writeHarmonyEdit(root: string, mutate: (split: string[]) => strin
   }
   let ok = false;
   if (t !== null) { try { const d = JSON.parse(t) as Rec; ok = sameOrdered(d.storageFormat, next.storageFormat) && same(d, next); } catch { ok = false; } }
-  if (ok && t !== null) await writeJsonText(file, t);
+  // 読んでから書くまでに、ほかの書き込みが入ったら書かない (読んだ文字列を差し替えて書くので)
+  if (ok && t !== null) await writeJsonText(file, t, { expectedPrev: text });
   else await writeJSON(file, next);
   markCache.delete(file);
 }
@@ -690,6 +713,10 @@ export async function migrateCollectionStorage(def: CollectionSplitDef, root: st
       const legacy = hasLegacyCollection(def, singleDoc);
       if (legacy && !def.atRoot) report.write.push(singleRel);
       const run = async () => {
+        // 大文字と小文字だけが違う名前の古いファイルは、先に消す (Windows・Mac では書くファイルと同じファイル。書いたあとに消すと、いま書いた中身が消える)
+        const writeLower = new Set(writes.map((w) => w.abs.toLowerCase()));
+        const isTwin = (r: string) => { const abs = path.join(dataRoot, ...r.split("/")); return writeLower.has(abs.toLowerCase()) && !writes.some((w) => w.abs === abs); };
+        for (const r of removes.filter(isTwin)) await unlinkIfExists(path.join(dataRoot, ...r.split("/")));
         // (1) 1 件ずつのファイルを書く (前の形のファイルはまだそのまま。ここで止まっても前の形として読める)
         for (const w of writes) {
           await fs.mkdir(path.dirname(w.abs), { recursive: true });
@@ -698,7 +725,7 @@ export async function migrateCollectionStorage(def: CollectionSplitDef, root: st
           if (ok) await writeJsonText(w.abs, w.text);
           else await writeJSON(w.abs, makeCollectionEntryFile(w.value, w.order, stableSchemaRef(def.schema, undefined, w.abs)));
         }
-        for (const r of removes) await unlinkIfExists(path.join(dataRoot, ...r.split("/")));
+        for (const r of removes.filter((x) => !isTwin(x))) await unlinkIfExists(path.join(dataRoot, ...r.split("/")));
         // (2) 読み直して、まとめた集まりが前の集まりと同じ (値・並び) かを確かめる
         forgetSources(def, dataRoot);
         const after = mergeCollectionSources(def, { split: true, single: null, files: await readSources(def, root, dataRoot) });
@@ -711,7 +738,10 @@ export async function migrateCollectionStorage(def: CollectionSplitDef, root: st
         });
         if (def.atRoot) {
           // (3) 印を付け、harmony.json から遷移を外す (1 回の書き込み)
-          await writeHarmonyEdit(root, (names) => [...names.filter((x) => x !== def.split), def.split], { remove: true });
+          await writeHarmonyEdit(root, (names) => [...names.filter((x) => x !== def.split), def.split], { remove: true }, (cur) => {
+            // 1 本ずつのファイルに書いた遷移と、いまの harmony.json の遷移が同じか (前の形の保存が、移す最中に遷移を足した・直した)
+            if (from === "single" && !same(partValueAt(cur, def.parts[0].path) ?? [], whole[0] ?? [])) throw new Error(`${def.label}をファイルに書いたあと、harmony.json の遷移がほかの書き込みで変わりました。harmony.json はまだ前の形のままです。もう一度流してください`);
+          });
         } else {
           // (3) 印を付ける (ここで止まると両方の形: 読めて、もう一度流すと片付く) (4) 前の形のファイルから中身のある集まりを外す
           await writeHarmonyEdit(root, (names) => [...names.filter((x) => x !== def.split), def.split]);

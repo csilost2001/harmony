@@ -50,6 +50,7 @@ import { TRIGGER_LABELS } from "../../types/flow";
 import type { ScreenGroupId, ScreenKind, Timestamp, PageLayoutId } from "../../types/v3";
 import {
   loadProject,
+  loadRawProject,
   saveProject,
   persistProject,
   addScreen,
@@ -67,6 +68,8 @@ import {
   generateFlowMarkdown,
 } from "../../store/flowStore";
 import { buildDefaultScreen, loadScreenEntity, saveScreenEntity } from "../../store/screenStore";
+import { loadScreenFlowPositionsCanonical } from "../../store/screenFlowPositionsStore";
+import { overwriteLossNotice } from "../../utils/overwriteLoss";
 import { createWithTemporaryId } from "../common/createWithTemporaryId";
 import { listPageLayouts } from "../../store/pageLayoutStore";
 import { clearScreenFlowPositionsPreview, saveScreenFlowPositionsPreview } from "../../store/screenFlowPositionsStore";
@@ -248,6 +251,22 @@ function FlowEditorInner() {
     sessionId,
     editSessionId: initialFlowSessionId,
   });
+
+  // 上書き確認の窓に、上書きすると消える、ほかで足された遷移・画面の位置を出す (#1831)
+  const [overwriteNotice, setOverwriteNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!saveConflict || !project) { setOverwriteNotice(null); return; }
+    let alive = true;
+    Promise.all([loadRawProject(), loadScreenFlowPositionsCanonical()]).then(([raw, pos]) => {
+      if (!alive) return;
+      const localNodes = [...project.screens.map((s) => s.id as string), ...(project.groups ?? []).map((g) => g.id as string)];
+      setOverwriteNotice(overwriteLossNotice([
+        { label: "遷移", current: (raw.entities?.screenTransitions ?? []).map((t) => t.id as string), local: project.edges.map((e) => e.id as string) },
+        { label: "画面・グループの位置", current: Object.keys(pos.positions ?? {}), local: localNodes },
+      ]));
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [saveConflict, project]);
 
   const isReadonly = mode.kind !== "editing", { readRebased } = useEditSessionRebase(editSession?.id, !isReadonly); // 編集中は、読む前に元の版を覚え直してもらう (#1775)
 
@@ -1523,6 +1542,7 @@ function FlowEditorInner() {
       {saveConflict && (
         <SaveConflictDialog
           conflict={saveConflict}
+          overwriteNotice={overwriteNotice}
           onOverwrite={async () => {
             // P2 fix (#912): flow は backend editSession.save で write skip されるため、
             // 上書き確認後に frontend で persistProject() を先に実行し、saveCommit() で saveHistory を記録する。

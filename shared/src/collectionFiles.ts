@@ -425,9 +425,10 @@ export interface CollectionFilePlan {
 /**
  * 新しい形のワークスペースで、集まり (want。def.parts の順。undefined はその集まりを変えない) を書くための、ファイルの直しを決める。
  * - 1 件ごと: いまのファイルと値か order が違うものだけ書く。want に無いファイルは消す
- * - 並び: いまのファイルの並び (order の順) を土台にし、新しい 1 件を want での直前の 1 件の後ろに。いまの order をできるだけ残して振る
+ * - 並び: いまのファイルの並び (order の順) を土台にし、新しい 1 件を want での直前の 1 件の後ろに。いまの order をできるだけ残して振る。
+ *   opts.reorder (全体の置き換え) は、配列 (遷移・関連) だけ want の並びのまま (いまの order をできるだけ残して振る)
  */
-export function planCollectionFiles(def: CollectionSplitDef, merged: MergedCollection, want: readonly unknown[]): CollectionFilePlan {
+export function planCollectionFiles(def: CollectionSplitDef, merged: MergedCollection, want: readonly unknown[], opts: { reorder?: boolean } = {}): CollectionFilePlan {
   const problems: string[] = [];
   const writes: CollectionFilePlan["writes"] = [];
   const removes: CollectionFilePlan["removes"] = [];
@@ -446,7 +447,9 @@ export function planCollectionFiles(def: CollectionSplitDef, merged: MergedColle
     for (const id of ids) { const pr = collectionIdProblem(id); if (pr) problems.push(`${p.label}「${id}」: ${pr}`); }
     for (const [a, b] of caseCollisions(ids.map(encodeCollectionId))) problems.push(`${p.label}のファイル名「${a}」と「${b}」は、大文字と小文字だけが違います (Windows・Mac では同じファイルになる)`);
     const wantIds = new Set(ids);
-    const seq = withInsertedIds(m.ids.filter((id) => wantIds.has(id)), ids);
+    // 並び: いまのファイルの並びを残し、足した 1 件だけ差し込む。全体の置き換え (reorder) は、渡した並びで書く (前の形の全体の置き換えと同じ)
+    // (id → 値の表 (位置) の並びには意味が無いので、全体の置き換えでも並べ替えない。前の形の書き込みも、表の欄の並びはいまのファイルのまま)
+    const seq = opts.reorder && p.kind === "array" ? ids : withInsertedIds(m.ids.filter((id) => wantIds.has(id)), ids);
     const orders = assignLayoutComponentOrders(seq, m.orderOf);
     const byId = new Map(items.map((x) => [x.id, x.value]));
     for (const id of seq) {
@@ -466,6 +469,7 @@ export function collectionRestToWrite(def: CollectionSplitDef, currentSingle: Do
     const curHas = partValueAt(currentSingle, p.path) !== undefined;
     rest = withPartValue(rest, p.path, curHas ? (p.kind === "map" ? {} : []) : undefined);
   }
-  if (currentSingle && hasOwn(currentSingle, "updatedAt")) rest.updatedAt = currentSingle.updatedAt;
+  // 更新日時は進めない・書き足さない (いまのファイルに無ければ書かない。2 つの枝で別々の日時を書くと、その 1 行でぶつかる)
+  if (currentSingle && hasOwn(currentSingle, "updatedAt")) rest.updatedAt = currentSingle.updatedAt; else delete rest.updatedAt;
   return rest;
 }

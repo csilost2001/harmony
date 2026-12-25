@@ -65,14 +65,14 @@ export const handleDesignOpsTool: ToolHandler = async (name, args, root, session
       const layout = stripReadMeta({ ...a.layout }) as Record<string, unknown>;
       if (!isRecord(layout.positions)) layout.positions = {};
       const file = erLayoutFile(await ensureDataDirFromRoot(root));
-      // 形は鍵の中で読む (鍵を待つあいだに、保存の形を移す命令が形を変えることがある)。1 つ 1 ファイルの形 (#1831) は、まとめた全体の版で確かめ、
-      // いまの全体を base にして渡された全体との違いだけを書く (変わった 1 件のファイルだけ)
+      // 形は鍵の中で読む (鍵を待つあいだに、保存の形を移す命令が形を変えることがある)。1 つ 1 ファイルの形 (#1831) は、まとめた全体の版で確かめる
       const out = await withCollectionLock(ER_LAYOUT_DEF, root, async () => { const split = await isCollectionSplitAt(ER_LAYOUT_DEF, root); return guardReplace("designer__save_er_layout", root, {
         file, label: "ER 図の配置", session: { resourceType: "er-layout", resourceId: "singleton" }, readArgs: {},
         ...(split ? { versionOf: () => readCollectionVersion(ER_LAYOUT_DEF, root), readCurrent: () => readErLayout(root) } : {}),
       }, a, async (prev) => {
         layout.updatedAt = new Date().toISOString();
-        await writeErLayout(layout, root, split && prev ? { base: prev } : {});
+        // 全体の置き換え (版で確かめた): 渡した全体で書く (並びも。前の形と同じ)。1 つ 1 ファイルの形では、変わった 1 件のファイルだけが書かれる
+        await writeErLayout(layout, root);
         return writeIssues(prev, layout, validateErLayout);
       }); });
       if (isRefusal(out)) return out;
