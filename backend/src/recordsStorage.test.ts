@@ -494,6 +494,35 @@ describe("両方の形があるとき・移す途中で止まったとき", () =
     expect((await collectDiagramStorageIssues(root)).some((i) => i.severity === "error" && i.section === "運用の記録の保存")).toBe(true);
   }, 120_000);
 
+  it("拡張も、読めない・食い違う 1 件のファイルがあると書き込みを断る (同じ名前を足して壊れたファイルを黙って上書きしない。独立レビューの指摘)", async () => {
+    const root = await copySample("retail");
+    await seed(root);
+    await migrate(root, "split");
+    const dd = await dataDirOf(root);
+    const broken = path.join(dd, "extension-entries", "field-types", "postalCode.json");
+    await fs.writeFile(broken, "<<<<<<< ours\n{}\n=======\n{}\n>>>>>>> theirs\n");
+    clearCollectionCache();
+    const ft = (await readExtensionsBundle(root)).fieldTypes as Rec;
+    expect(ft.fieldTypes.map((x: Rec) => x.kind)).not.toContain("postalCode");
+    await expect(writeExtensionsFile("fieldTypes", { ...ft, fieldTypes: [...ft.fieldTypes, { kind: "postalCode", label: "足し直し" }] }, root)).rejects.toThrow(/読めない/);
+    expect(await fs.readFile(broken, "utf-8")).toContain("<<<<<<<");
+    expect((await collectDiagramStorageIssues(root)).some((i) => i.severity === "error" && i.section === "拡張の保存")).toBe(true);
+  }, 120_000);
+
+  it("両方の形から移すとき、前の形のファイルに名前の元の欄の無い 1 件があれば移さない (前の形の集まりを空にするときに消さない。独立レビューの指摘)", async () => {
+    const root = await copySample("retail");
+    await seed(root);
+    const dd = await dataDirOf(root);
+    await migrate(root, "split", true, ["design-check"]);
+    const doc = await readJson(path.join(dd, "design-check.json"));
+    await fs.writeFile(path.join(dd, "design-check.json"), `${JSON.stringify({ ...doc, suppressions: [{ reason: "key の無い抑制", at: "2026-12-01T00:00:00.000Z", severity: "info", section: "x", message: "x" }] }, null, 2)}\n`);
+    clearCollectionCache();
+    const r = await migrate(root, "split", true, ["design-check"]);
+    expect(r.blocked).toBe(true);
+    expect(r.results[0].blockers.join("\n")).toMatch(/印 \(key\) の無いもの/);
+    expect((await readJson(path.join(dd, "design-check.json"))).suppressions).toHaveLength(1);
+  }, 120_000);
+
   it("移すあいだのほかの書き込みは、移し終わるまで待ち、移したあとの形に入る (失わない)", async () => {
     const root = await copySample("retail");
     await seed(root);

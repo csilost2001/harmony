@@ -716,8 +716,10 @@ export async function migrateCollectionStorage(def: CollectionSplitDef, root: st
     def.parts.forEach((p, i) => {
       const items = partItems(p, whole[i]);
       report.counts[p.dir] = items.length;
-      if (p.kind === "array" && Array.isArray(whole[i])) {
-        const noId = (whole[i] as unknown[]).filter((x) => collectionItemKey(p, x) === undefined).length;
+      // 名前の元の欄の無い 1 件: 両方の形では、まとめたもの (whole) からはもう外れているので、前の形のファイルそのものを数える (見落とすと、前の形の集まりを空にするときに消える)
+      const rawItems = from === "single" ? whole[i] : partValueAt(singleDoc, p.path);
+      if (p.kind === "array" && Array.isArray(rawItems)) {
+        const noId = (rawItems as unknown[]).filter((x) => collectionItemKey(p, x) === undefined).length;
         const k = p.keyLabel ?? "id";
         if (noId) report.blockers.push(`${singleRel} の${p.label}に、${k} の無いものが ${noId} 件あります (${k} をファイル名にするので移せません。${k} を付けるか消してください)`);
       }

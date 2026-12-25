@@ -539,6 +539,9 @@ export async function writeExtensionsFile(
   await withCollectionLock(def, r, async () => {
     // 1 件 1 ファイルの形 (#1832): 変わった 1 件のファイルだけを書き、無くなった 1 件のファイルを消す (消す前の中身は版に残る)。両方の形なら断る
     if (await isCollectionSplitAt(def, r)) {
+      // 読めない・形の違う 1 件のファイルがあるときは書かない (承認・点検の設定と同じ。同じ名前の 1 件を足すと、壊れたファイルを黙って上書きするため)
+      const cur = await readCollectionRecords(def, r, { clone: false });
+      if (cur.split && cur.problems.length) throw new Error(`${def.label}の 1 件のファイルに読めないものがあるため、書き換えません。ファイルを直してください: ${cur.problems.join(" / ")}`);
       await writeCollectionDoc(def, content, r);
       return;
     }
