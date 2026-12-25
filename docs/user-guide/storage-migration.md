@@ -8,13 +8,56 @@
 | `layout-components` | 独自部品を `layout-components/<id>.json` に 1 件ずつ | [layout-components.md](../spec/layout-components.md) 2.3 |
 | `conventions` | 規約を `conventions/<区分>/<キー>.json` に 1 件ずつ (`@conv.<区分>.<キー>` の参照は変わらない) | [conventions-storage.md](../spec/conventions-storage.md) |
 
-移す命令は 1 つです。AI (MCP) からは `designer__migrate_storage`、コマンドでは `npm run migrate:storage -- <ワークスペースのフォルダ>`。**既定は予行** (何も書かずに、何が起きるかを返す) で、実行するときだけ `apply: true` (コマンドは `--apply`) を付けます。種類を省くと全部の種類を移します (`only` / `--only` で選べます)。
+移す命令は 1 つです。AI (MCP) からは `designer__migrate_storage`、コマンドでは `npm run migrate:storage -- <ワークスペースのフォルダ>`。配布の image だけで使っているときは、コマンドは入っていないので、MCP の道具を使います。**既定は予行** (何も書かずに、何が起きるかを返す) で、実行するときだけ `apply: true` (コマンドは `--apply`) を付けます。種類を省くと全部の種類を移します (`only` / `--only` で選べます)。
 
 ## 0. 移す前に
 
 - チームの全員が、新しい形を読める版の Harmony を使っていることを確かめる。**前の版の Harmony は、新しい形のワークスペースを開かずに断ります** (黙って読み違えはしません)。前の版と並べて使う間は、移さずに待ちます
 - 編集中の画面を閉じ、保存していない変更を保存する (編集中のセッションがあると、移す命令は実行しません)
 - 作業ツリーに、コミットしていない変更が無いことを確かめる (`git status`)。移す変更だけを 1 つのコミットにするためです
+
+### 設計のファイルを直に読むアプリ・道具を、先に直す
+
+移すと、次のファイルの中身が 1 件ずつのファイルへ動きます。**業務のアプリや自作の道具がこれらを直に読んでいると、エラーにならずに空を読み、文言や一覧が黙って消えることがあります。** 移す前に探して、新しい形も読めるように直し、その版を先に動かしてください。
+
+| 前のファイル | 動く中身 | 動いた先 |
+|---|---|---|
+| `harmony.json` の `entities` | 画面・テーブル・処理フロー・ビュー・ビュー定義・シーケンス・ページレイアウトの一覧 (画面のまとまりと遷移は残る) | 各設計のファイル (名前・`order`) |
+| `conventions/catalog.json` | 規約の区分 (`msg` など。版・説明などは残る) | `conventions/<区分>/<キー>.json` の `value` |
+| `layout-components.json` | 独自部品 | `layout-components/<id>.json` の `component` |
+
+探し方 (アプリと道具のソース・ビルドの設定・CI の台本・Dockerfile を見る。リポジトリの一番上で流す):
+
+```bash
+git grep -nE 'harmony\.json|catalog\.json|layout-components\.json' -- ':!*.md'
+git grep -nE "conventions['\"/]|layout-components['\"/]" -- ':!*.md'      # 道を組み立てて読む所
+```
+
+読む所が見つかったら、どちらの形でも同じ中身になるようにします。規約の例 (Node.js):
+
+```js
+import fs from "node:fs";
+import path from "node:path";
+
+/** 規約を、1 つのファイルの形でも、1 件 1 ファイルの形でも、同じ { 区分: { キー: 値 } } で返す */
+export function readConventions(dataDir) {
+  const dir = path.join(dataDir, "conventions");
+  const all = JSON.parse(fs.readFileSync(path.join(dir, "catalog.json"), "utf8"));
+  for (const category of fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory())) {
+    const files = fs.readdirSync(path.join(dir, category.name)).filter((f) => f.endsWith(".json"));
+    const entries = files.map((f) => [decodeURIComponent(f.slice(0, -".json".length)), JSON.parse(fs.readFileSync(path.join(dir, category.name, f), "utf8"))]);
+    entries.sort(([a, x], [b, y]) => x.order - y.order || (a < b ? -1 : 1));
+    if (entries.length) all[decodeURIComponent(category.name)] = Object.fromEntries(entries.map(([key, file]) => [key, file.value]));
+  }
+  return all;
+}
+```
+
+- 拡張の区分 (`extensionCategories`) を使っているときは、その区分のフォルダも同じ並びにできます ([conventions-storage.md](../spec/conventions-storage.md))
+- アプリの image やビルドの成果物に設計のファイルを写しているときは、フォルダごと写しているかも見ます (`catalog.json` だけを写していると、1 件ずつのファイルが入りません)
+- 読めなかったときに黙って空にしない: 規約が 0 件なら、起動のときに止めるか、ログに残すようにしておくと、次の変更でも気づけます
+- MCP の道具 (`list_*`・`get_conventions`) と `scripts/lib/load-workspace.mjs` は、どちらの形も同じに読めるので、直す必要はありません
+- 直したら、写しを移して (`npm run migrate:storage -- <写しのフォルダ> --apply`)、アプリがその写しでも同じに動くことを確かめます
 
 ## 1. 予行を流して、読む
 
@@ -27,6 +70,7 @@ npm run migrate:storage -- <ワークスペース>           (同じ。backend �
 
 | 返りの欄 | 意味 | どうする |
 |---|---|---|
+| `notices` | 移す前に確かめること (設計のファイルを直に読むアプリ・道具) | 上の「先に直す」が済んでいるかを見る |
 | `blocked: true` / `blockers` | 移せない理由 (読めないファイル・ファイル名にできない id やキー・大文字と小文字だけ違う名前など)。**何も書いていません** | 書かれた設計を直してから、もう一度予行を流す |
 | `results[].noop` | その種類は、もう新しい形 | 何もしない |
 | `write` / `create` / `remove` | 書く・作る・消すファイル | 数が多すぎないか (設計の数と合うか) を見る |
@@ -69,4 +113,3 @@ npm run migrate:storage -- <ワークスペース> --apply
 3. 規約カタログで 1 件を直して保存し、`git status` で変わったのがその規約のファイル 1 つだけ
 4. `harmony.json` の `storageFormat.split` に、移した種類の名前がある
 5. 前の版の Harmony を使う人がいれば、その人に新しい版へ上げてもらう (前の版は、このワークスペースを開かずに断ります)
-6. 自作の道具が `harmony.json` の `entities`・`conventions/catalog.json`・`layout-components.json` を直接読んでいれば、各仕様書の「使う側が変える所」に従って直す (MCP の `list_*`・`get_conventions` と `scripts/lib/load-workspace.mjs` は、どちらの形も同じに読めます)
