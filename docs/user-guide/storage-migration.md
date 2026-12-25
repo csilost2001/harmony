@@ -8,7 +8,7 @@
 | `layout-components` | 独自部品を `layout-components/<id>.json` に 1 件ずつ | [layout-components.md](../spec/layout-components.md) 2.3 |
 | `conventions` | 規約を `conventions/<区分>/<キー>.json` に 1 件ずつ (`@conv.<区分>.<キー>` の参照は変わらない) | [conventions-storage.md](../spec/conventions-storage.md) |
 
-移す命令は 1 つです。AI (MCP) からは `designer__migrate_storage`、コマンドでは `npm run migrate:storage -- <ワークスペースのフォルダ>`。**既定は予行** (何も書かずに、何が起きるかを返す) で、実行するときだけ `apply: true` (コマンドは `--apply`) を付けます。種類を省くと全部の種類を移します (`only` / `--only` で選べます)。
+移す命令は 1 つです。AI (MCP) からは `designer__migrate_storage`、コマンドでは `npm run migrate:storage -- <ワークスペースのフォルダ>`。配布の image だけで使っているときは、コマンドは入っていないので、MCP の道具を使います。**既定は予行** (何も書かずに、何が起きるかを返す) で、実行するときだけ `apply: true` (コマンドは `--apply`) を付けます。種類を省くと全部の種類を移します (`only` / `--only` で選べます)。
 
 ## 0. 移す前に
 

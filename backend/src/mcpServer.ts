@@ -67,6 +67,7 @@ import { checkForUpdateCached } from "./ops/versionInfo.js";
 import { handleEditSessionTool } from "./handlers/editSession.js";
 import { guardDelete } from "./mcpDeleteGuard.js";
 import { removedToolRefusal } from "./mcpRemovedTools.js";
+import { withDryRunNotice } from "./mcpDryRunNotice.js";
 
 
 // MCPサーバーのファクトリ (#302, #700 R-2): HTTP リクエスト毎に fresh な Server インスタンスを
@@ -267,11 +268,12 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
       // 作業先 (root) は、呼び出しの最初に決めたものを最後まで使う。実行中に画面でワークスペースを切り替えても、この呼び出しの読み書きは、始めたときのワークスペースのまま
       const timeoutMs = toolTimeoutMs(mcpEnv);
       // AI の書き込みの tool は、監査ログに残す (失敗した呼び出しは、残さない。isError の結果も除く)
+      const hasApply = "apply" in ((toolDef?.inputSchema as { properties?: Record<string, unknown> } | undefined)?.properties ?? {});
+      const dryRun = isAiDryRun(argRecord, hasApply);
       const recordWrite = (result: unknown): void => {
         if (isReadOnlyTool(name) || (result as { isError?: boolean }).isError || /^(editSession__(list|fetch)|designer__(list|get|find|check|export|generate|analyze)_|designer__report_confusion$)/.test(name)) return;
         const resultText = (result as { content?: Array<{ text?: unknown }> }).content?.map((x) => (typeof x.text === "string" ? x.text : "")).join("\n") ?? "";
-        const hasApply = !!(toolDef?.inputSchema as { properties?: Record<string, unknown> } | undefined)?.properties && "apply" in ((toolDef!.inputSchema as { properties: Record<string, unknown> }).properties);
-        if (isAiDryRun(argRecord, hasApply) || isAiNoWrite(name, argRecord, resultText)) return;
+        if (dryRun || isAiNoWrite(name, argRecord, resultText)) return;
         const d = describeAiTool(name, argRecord, resultText, sessionTarget);
         void recordAudit(root, { actor: "AI", action: `AI が ${name.replace(/^designer__/, "")} を実行した`, ...d, via: "ai" });
         scheduleIssueCheck(root);
@@ -280,7 +282,7 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
       // 設計を消す道具: 既定は予行。参照元・編集中の人を確かめ、消す前に、いまの内容を保存前の版に残す (#1798。mcpDeleteGuard.ts)
       const deleteGuard = await guardDelete(name, argRecord, root);
       if (deleteGuard?.kind === "return") {
-        const res = withWorkspaceInResult(tagResult(deleteGuard.result), workspace, !!pin) as typeof deleteGuard.result;
+        const res = withDryRunNotice(withWorkspaceInResult(tagResult(deleteGuard.result), workspace, !!pin), dryRun) as typeof deleteGuard.result;
         // 予行・断り・消すものが無い、のどれか (書いていない)。監査ログには残さない
         logInfo("mcp", "tool", { tool: name.slice(0, 80), ok: !deleteGuard.result.isError, ms: Date.now() - startedAt, ...(deleteGuard.result.isError ? { error: errorSummary(deleteGuard.result.content[0]?.text) } : {}) });
         return res;
@@ -302,7 +304,7 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
           throw e;
         }
         if (raw !== null && raw !== undefined) {
-          const result = withWorkspaceInResult(tagResult(withDeprecationNotice(toolDef, capResponse(toolDef, name, raw, maxResponseChars(mcpEnv)))), workspace, !!pin) as typeof raw;
+          const result = withDryRunNotice(withWorkspaceInResult(tagResult(withDeprecationNotice(toolDef, capResponse(toolDef, name, raw, maxResponseChars(mcpEnv)))), workspace, !!pin), dryRun) as typeof raw;
           recordWrite(raw);
           // どの tool がよく失敗するか・遅いかを後で集計できるよう、呼び出しを 1 行残す (引数・結果は残さない。npm run mcp:report)
           const failed = !!(result as { isError?: boolean }).isError;
