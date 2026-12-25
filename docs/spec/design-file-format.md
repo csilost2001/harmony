@@ -26,7 +26,7 @@ category: ops
 - 欄の並びは、スキーマ (`schemas/v3`) の `properties` の並び。`$schema` は先頭。継承 (`$ref` / `allOf`。例: 共通の `EntityMeta` の `id`・`uuid`・`name`…) の欄が先、その種類の欄があと
 - スキーマが名前を決めていない欄 (名前が自由な表 = `additionalProperties` / `patternProperties`、スキーマに無い欄) は、いまのファイルにある欄をいまの並びで、新しい欄をそのあとに置く。書いた道の組み立ての順で並びが変わらない
 - 配列の並びは変えない (順番に意味がある)
-- どのスキーマを当てるかは、中身の `$schema` の名前 (schemas/v3 にあれば)、無ければファイルの置き場所 (`screens/`・`tables/`・`generic-definitions/<種類>/`・`layout-components/` (独自部品の 1 件 1 ファイルの形。#1801)・`conventions/<区分>/` (規約の 1 件 1 ファイルの形 `convention-entry`。#1830)・`harmony.json` など) で決める。スキーマが分からないファイルは、並びを変えない (書き方だけそろえる)
+- どのスキーマを当てるかは、中身の `$schema` の名前 (schemas/v3 にあれば)、無ければファイルの置き場所 (`screens/`・`tables/`・`generic-definitions/<種類>/`・`layout-components/` (独自部品の 1 件 1 ファイルの形。#1801)・`conventions/<区分>/` (規約の 1 件 1 ファイルの形 `convention-entry`。#1830)・`screen-transitions/`・`screen-flow-positions/<集まり>/`・`er-layout/<集まり>/` (画面の遷移・図の配置の 1 件 1 ファイルの形。#1831)・`harmony.json` など) で決める。スキーマが分からないファイルは、並びを変えない (書き方だけそろえる)
 
 選ばなかった案:
 
