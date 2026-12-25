@@ -173,7 +173,19 @@ export interface FieldKeyEntry {
   description?: Description;
 }
 
-/** Conventions root。`data/conventions/catalog.json` に対応。 */
+/**
+ * 規約 1 件のファイル (1 件 1 ファイルの形 `<dataDir>/conventions/<区分>/<キー>.json`。schemas/v3/convention-entry.v3.schema.json。#1830)。
+ * 画面は backend がまとめた全体 (Conventions) を読み書きするので、このファイルを直接は扱わない (外の道具・試験の型)
+ */
+export interface ConventionEntryFile {
+  $schema?: string;
+  /** 区分の中の並び (小さい順。同じ値はキーの文字コードの順) */
+  order: number;
+  /** 規約 1 件の値 (Conventions の `<区分>.<キー>` の値と同じ形) */
+  value: unknown;
+}
+
+/** Conventions root。前の形の `<dataDir>/conventions/catalog.json` に対応 (1 件 1 ファイルの形では、backend が catalog.json と 1 件ずつのファイルをまとめた全体。#1830)。 */
 export interface Conventions {
   $schema?: string;
   version: SemVer;
