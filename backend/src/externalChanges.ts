@@ -116,7 +116,7 @@ export function installSelfWriteTracking(): void {
   syncBuiltinESMExports();
 }
 
-export interface ChangeEvent { event: string; data: Record<string, string> }
+export interface ChangeEvent { event: string; data: Record<string, string | boolean> }
 
 const DIR_EVENTS: Array<{ dir: string; event: string; idField: string }> = [
   { dir: "screens", event: "screenChanged", idField: "screenId" },
@@ -147,6 +147,8 @@ export function classifyChangedPath(relPath: string): ChangeEvent | null {
   }
   // 独自部品の新しい形 (1 件 1 ファイル。#1801)
   if (segs[0] === "layout-components" && segs.length === 2) return { event: "layoutComponentsChanged", data: { componentId: file.replace(/\.json$/, "") } };
+  // 規約 (catalog.json と、1 件 1 ファイルの形 conventions/<区分>/<キー>.json。#1830)
+  if (segs[0] === "conventions" && (segs.length === 2 ? file === "catalog.json" : segs.length === 3)) return { event: "conventionsChanged", data: { reload: true } };
   const hit = DIR_EVENTS.find((d) => d.dir === segs[0]);
   if (hit && segs.length === 2) {
     const id = file.replace(/\.design\.json$/, "").replace(/\.json$/, "");
@@ -159,7 +161,9 @@ export function classifyChangedPath(relPath: string): ChangeEvent | null {
 }
 
 /** 監視するフォルダ (データフォルダからの相対。"" はデータフォルダ自身 = layout-components.json。"layout-components" は独自部品の 1 件 1 ファイルの形) */
-const WATCH_DIRS = ["", ...DIR_EVENTS.map((d) => d.dir), "generic-definitions", "layout-components"];
+const WATCH_DIRS = ["", ...DIR_EVENTS.map((d) => d.dir), "generic-definitions", "layout-components", "conventions"];
+/** 中の区分ごとのフォルダも見張るフォルダ (generic-definitions/<種類>・conventions/<区分>) */
+const NESTED_DIRS = ["generic-definitions", "conventions"];
 
 interface Watching {
   dataRoot: string;
@@ -217,11 +221,13 @@ export class ExternalChangeWatcher {
   private syncDirs(root: string, w: Watching, force: ReadonlySet<string> = new Set()): string[] {
     const watched: string[] = [];
     const rels = [...WATCH_DIRS];
-    try {
-      for (const e of readdirSync(path.join(w.dataRoot, "generic-definitions"), { withFileTypes: true })) {
-        if (e.isDirectory() && !e.name.startsWith(".")) rels.push(`generic-definitions/${e.name}`);
-      }
-    } catch { /* generic-definitions が無い */ }
+    for (const parent of NESTED_DIRS) {
+      try {
+        for (const e of readdirSync(path.join(w.dataRoot, parent), { withFileTypes: true })) {
+          if (e.isDirectory() && !e.name.startsWith(".")) rels.push(`${parent}/${e.name}`);
+        }
+      } catch { /* そのフォルダが無い */ }
+    }
     for (const rel of rels) {
       const abs = rel ? path.join(w.dataRoot, ...rel.split("/")) : w.dataRoot;
       let ino: number;
@@ -256,9 +262,9 @@ export class ExternalChangeWatcher {
     if (!name) return;
     const relPath = rel ? `${rel}/${name.toString()}` : name.toString();
     // フォルダが作られた・消えた (generic-definitions/<種類> など) 可能性: 監視を足す
-    if (rel === "" || rel === "generic-definitions") {
+    if (rel === "" || NESTED_DIRS.includes(rel)) {
       const child = rel ? `${rel}/${name.toString()}` : name.toString();
-      const watched = this.syncDirs(root, w, new Set([child, ...(child === "generic-definitions" ? [...w.dirs.keys()].filter((k) => k.startsWith("generic-definitions/")) : [])]));
+      const watched = this.syncDirs(root, w, new Set([child, ...(NESTED_DIRS.includes(child) ? [...w.dirs.keys()].filter((k) => k.startsWith(`${child}/`)) : [])]));
       // 張り直したフォルダ (消えて作り直された・あとから作られた) には、監視を張る前に書かれたファイルがある。その分は通知されないので、中身を見て補う
       for (const d of watched) this.announceExisting(root, w, d);
     }
@@ -267,7 +273,7 @@ export class ExternalChangeWatcher {
 
   /** 張り直したフォルダの、いまあるファイルを、変化として知らせる (自分の書き込みを除く) */
   private announceExisting(root: string, w: Watching, rel: string): void {
-    if (!rel || rel === "generic-definitions") return;
+    if (!rel || NESTED_DIRS.includes(rel)) return;
     let names: string[] = [];
     try { names = readdirSync(path.join(w.dataRoot, ...rel.split("/"))); } catch { return; }
     for (const name of names) this.queue(root, w, `${rel}/${name}`);

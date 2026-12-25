@@ -4,7 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { ENTITY_LIST_DEFS, assembleEntityList, entityListStorageDocIssues, entryOfDoc, hasLegacyEntityLists, isEntityListsSplit, orderOfDoc, LAYOUT_COMPONENTS_DIR, LAYOUT_COMPONENTS_FILE, UnsupportedWorkspaceFormatError, assertWorkspaceFormat, dropBrokenFlowParts, layoutComponentStorageDocIssues, mergeLayoutComponentSources, parseCheckSettings, parseDocTemplate, sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, summarizeOpenApi } from "@harmony/shared";
+import { CONVENTIONS_CATALOG_FILE, CONVENTIONS_DIR, conventionsStorageDocIssues, isConventionsSplit, mergeConventionsSources, ENTITY_LIST_DEFS, assembleEntityList, entityListStorageDocIssues, entryOfDoc, hasLegacyEntityLists, isEntityListsSplit, orderOfDoc, LAYOUT_COMPONENTS_DIR, LAYOUT_COMPONENTS_FILE, UnsupportedWorkspaceFormatError, assertWorkspaceFormat, dropBrokenFlowParts, layoutComponentStorageDocIssues, mergeLayoutComponentSources, parseCheckSettings, parseDocTemplate, sanitizeBusinessFlow, sanitizeProcessFlow, sanitizeReport, sanitizeScreen, sanitizeTable, summarizeOpenApi } from "@harmony/shared";
 
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; } };
 /** ファイルが無ければ null、あるのに読めない (JSON が壊れている) ときは例外 */
@@ -27,6 +27,27 @@ export function readLayoutComponentsFromDataDir(dataDir) {
     ? fs.readdirSync(dir).filter((n) => n.endsWith(".json") && !n.startsWith(".")).sort().map((name) => ({ name, ...readOne(path.join(dir, name)) }))
     : null;
   return mergeLayoutComponentSources({ single, files });
+}
+
+/**
+ * 規約を 2 つの形 (conventions/catalog.json / 1 件 1 ファイル conventions/<区分>/<キー>.json。#1830) から読んで、backend と同じ決まりでまとめる (読むだけ)。
+ * 外の道具が規約を読むときは、catalog.json を直接読まずにこれを使う (どちらの形も同じに読める)
+ * @param {string} dataDir データフォルダ
+ * @param {boolean} split harmony.json の印が、規約を分けた形か (shared の isConventionsSplit)
+ * @returns {ReturnType<typeof mergeConventionsSources>}
+ */
+export function readConventionsFromDataDir(dataDir, split) {
+  const readOne = (p) => { try { return { doc: JSON.parse(fs.readFileSync(p, "utf8")) }; } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; } };
+  const dir = path.join(dataDir, CONVENTIONS_DIR);
+  const catalogFile = path.join(dir, CONVENTIONS_CATALOG_FILE);
+  const catalog = fs.existsSync(catalogFile) ? readOne(catalogFile) : null;
+  const files = [];
+  if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) {
+    for (const d of fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => e.name).sort()) {
+      for (const name of fs.readdirSync(path.join(dir, d)).filter((n) => n.endsWith(".json") && !n.startsWith(".")).sort()) files.push({ dir: d, name, ...readOne(path.join(dir, d, name)) });
+    }
+  }
+  return mergeConventionsSources({ split, catalog, files });
 }
 
 /** 独自部品を読んでまとめる。読めないファイル・両方の形・食い違いは problems に入れる (読めないファイルは error、ほかは警告) */
@@ -156,7 +177,17 @@ export function loadWorkspaceInput(dir, warn = console.warn) {
   };
   const flows = pickRegistered(listJson(path.join(dataDir, "process-flows")), harmony.entities?.processFlows, "処理フロー", (f) => f.meta?.id);
   const tables = pickRegistered(listJson(path.join(dataDir, "tables")), harmony.entities?.tables, "テーブル", (t) => t.id);
-  const conventions = readOptional(path.join(dataDir, "conventions", "catalog.json"), "conventions/catalog.json");
+  // 規約は 2 つの形 (catalog.json / 1 件 1 ファイル。#1830)。まとめ方は backend と同じ決まり (shared の mergeConventionsSources)
+  let conventions;
+  if (isConventionsSplit(rawHarmony)) {
+    const merged = readConventionsFromDataDir(dataDir, true);
+    conventions = merged.catalog;
+    for (const i of conventionsStorageDocIssues(merged.issues)) problems.push(i);
+  } else {
+    conventions = readOptional(path.join(dataDir, "conventions", "catalog.json"), "conventions/catalog.json");
+    const leftovers = readConventionsFromDataDir(dataDir, false);
+    for (const i of conventionsStorageDocIssues(leftovers.issues.filter((x) => x.code === "leftover-files"))) problems.push(i);
+  }
   // 独自部品は 2 つの形 (1 つのファイル layout-components.json / 1 件 1 ファイル layout-components/<id>.json。#1801)。
   // まとめ方 (両方あるとき・食い違い・並び) は backend と同じ決まり (shared の mergeLayoutComponentSources)
   const layoutComponents = loadLayoutComponents(dataDir, problems, warn);

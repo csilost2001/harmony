@@ -59,4 +59,6 @@ category: ops
 
 ## 独自部品の保存の形と版 (#1801)
 
+規約 (`convention`) の版は、id を省くと全体 (`conventions/catalog.json`)、id を `<区分>/<キー>` にすると 1 件 (1 件 1 ファイルの形 `conventions/<区分>/<キー>.json` と、`catalog.json` の中の 1 件の版の両方を一覧に出す。#1830)。1 件を戻すと、その規約だけが変わる。1 件 1 ファイルの形で全体の版を戻すとき、版が区分の外の欄だけなら、規約はいまのまま区分の外の欄だけを戻す ([conventions-storage.md](conventions-storage.md) 5 章)。
+
 独自部品 (`layout-component`) の版は、いまの保存の形の置き場所 (1 件 1 ファイルなら `layout-components/<id>.json`、1 つのファイルなら `layout-components.json` の中の 1 件) が主で、もう一方の形の置き場所の版も一覧に一緒に出し、版の ID で戻せる (形を移す前の版も戻せる)。形を移す命令 (`designer__migrate_layout_components`) が消すファイルは、消す直前の内容を版に残す。両方の形で中身の違う部品があるときは、使わない側 (前の形のファイル) の中身を控えに残し、返りの `backups` に場所を書く ([layout-components.md](layout-components.md) 2.3)。

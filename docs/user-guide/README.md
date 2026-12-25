@@ -10,6 +10,7 @@
 - [画面項目 ID の AI 自動命名 `/rename-screen-ids`](rename-screen-ids-workflow.md) — 自動採番 ID を業務名に一括リネームする
 - [マルチエディタ / Puck デザイナ](multi-editor-puck-guide.md) — 画面単位で GrapesJS と Puck を選択、cssFramework 混在、動的コンポーネント登録の使い方 (#806)
 - [`/generate-code` ワークフロー](generate-code-workflow.md) — 設計した処理フロー / 画面を業務アプリ project root にコード生成して Dev Container で開発する流れ
+- [保存の形を移す手引き (1 回目)](storage-migration.md) — 設計の一覧・規約・独自部品を 1 件 1 ファイルの形へ移す手順 (予行の読み方・コミット・開いている枝・戻し方・確かめ)
 - [トラブルシューティング](troubleshooting.md) — よくある詰まりと回避策
 
 ## UI 操作リファレンス

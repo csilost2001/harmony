@@ -80,7 +80,7 @@ npm run validate:samples -- ../examples/<project-id>
 | 1 | referentialIntegrity | responseRef / errorCode / systemRef / compensatesFor 等の不整合 | 常時動作 |
 | 2 | identifierScope | 識別子スコープ違反 (root レベル `@var` 未宣言) | 常時動作 |
 | 3 | sqlColumnValidator | SQL 内で参照したカラムがテーブル定義に存在しない | `examples/<project-id>/tables/` 経由で自動ロード |
-| 4 | conventionsValidator | `@conv.*` 参照が catalog 未登録 | `examples/<project-id>/conventions/catalog.json` を自動ロード |
+| 4 | conventionsValidator | `@conv.*` 参照が catalog 未登録 | `examples/<project-id>/conventions/catalog.json` を自動ロード (1 件 1 ファイルの形は `conventions/<区分>/` もまとめて読む。docs/spec/conventions-storage.md) |
 | 5 | screenItemFlowValidator | 画面項目イベント ↔ 処理フロー連携 (handlerFlowId 実在 / argumentMapping 整合 / primaryInvoker 双方向 / events[].id ユニーク) | 各プロジェクトの `screens/` を per-project でロード (project-level 検査、#619/#621) |
 | 6 | screenItemFieldTypeValidator | 画面項目 ↔ フロー 値レベル整合 | 画面項目定義ファイル + 処理フロー JSON |
 | 7 | sqlOrderValidator | DB 制約 × 操作順序 (NOT NULL × INSERT / FK × INSERT 順序) | テーブル定義 (v3 形式) を自動ロード (#632) |

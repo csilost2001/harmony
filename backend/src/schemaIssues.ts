@@ -3,6 +3,7 @@
  * 以前は保存のたびに違反を原本の authoring.markers へ書き込んでいたが、機械が出した警告で原本が汚れ、
  * 差分にも混じるため、書き込まず、ここで計算して示す。draft-state: 違反があっても保存は妨げない。
  */
+import { readConventionsStore } from "./conventionsStorage.js";
 import { memoizeBySignature } from "./dataSignature.js";
 import { scanWorkspaceHealth } from "./workspaceHealth.js";
 import { runHeavyRead } from "./security/heavyReads.js";
@@ -15,7 +16,7 @@ import { readJSON } from "./storageCore.js";
 import { synthesizeEntityLists } from "./registryFiles.js";
 import { createFileMemo } from "./fileMemo.js";
 import { readCheckSettings } from "./designCheckSettings.js";
-import { entityListStorageDocIssues, isEntityListsSplit, attachIssueKind, describePointer, isTemporaryId, layoutComponentStorageDocIssues, sanitizeBusinessFlow, sanitizeReport, shapeProblems, temporaryIdMessage, type IssueLocation } from "@harmony/shared";
+import { conventionsStorageDocIssues, entityListStorageDocIssues, isEntityListsSplit, attachIssueKind, describePointer, isTemporaryId, layoutComponentStorageDocIssues, sanitizeBusinessFlow, sanitizeReport, shapeProblems, temporaryIdMessage, type IssueLocation } from "@harmony/shared";
 import { listBusinessFlowsDetailed, listReportsDetailed } from "./docStore.js";
 import { collectOpsIssues } from "./ops/opsIssues.js";
 import { collectScaffoldIssues } from "./ops/scaffold.js";
@@ -195,7 +196,7 @@ export async function collectExtraIssues(root: string): Promise<SchemaIssue[]> {
   const settingsProblems = (await readCheckSettings(root).catch(() => ({ problems: [] as string[] }))).problems
     .map((message): SchemaIssue => ({ severity: "warning", section: "読み込み", message }));
   // 検査の種類 (#1805) も付ける (設計書・点検の入口でも付くが、ここで付けると、種類の決まらない指摘に試験の中で気づける)
-  return [...await collectSchemaIssues(root), ...await collectDocShapeIssues(root), ...health, ...settingsProblems, ...await collectOpsIssues(root), ...await collectScaffoldIssues(root), ...await collectTemporaryIdIssues(root), ...await collectLayoutComponentStorageIssues(root), ...await collectEntityListStorageIssues(root)].map((x) => attachIssueKind(x));
+  return [...await collectSchemaIssues(root), ...await collectDocShapeIssues(root), ...health, ...settingsProblems, ...await collectOpsIssues(root), ...await collectScaffoldIssues(root), ...await collectTemporaryIdIssues(root), ...await collectLayoutComponentStorageIssues(root), ...await collectEntityListStorageIssues(root), ...await collectConventionsStorageIssues(root)].map((x) => attachIssueKind(x));
 }
 
 /**
@@ -205,6 +206,15 @@ export async function collectExtraIssues(root: string): Promise<SchemaIssue[]> {
 export async function collectLayoutComponentStorageIssues(root: string): Promise<SchemaIssue[]> {
   const store = await readLayoutComponentsStore(root).catch(() => null);
   return store ? layoutComponentStorageDocIssues(store.issues) : [];
+}
+
+/**
+ * 規約の保存の形の指摘 (#1830): 両方の形がある・値の食い違い・読めないファイル・形の違うファイル・名前・並びの無いファイル・前の形の片付け忘れ。
+ * 読み出しのまとめ (shared の mergeConventionsSources) が見つけたものを、そのまま要確認にする (区分「規約の保存」)
+ */
+export async function collectConventionsStorageIssues(root: string): Promise<SchemaIssue[]> {
+  const store = await readConventionsStore(root).catch(() => null);
+  return store ? conventionsStorageDocIssues(store.issues) : [];
 }
 
 /**

@@ -87,6 +87,11 @@ export async function readResourceFileVersion(root: string, resourceType: string
     const p = await readFlowProjection(root);
     return p ? flowProjectionVersion(p) : undefined;
   }
+  // 規約を 1 件 1 ファイルに分けた形 (#1830) は、まとめた全体の版 (どの 1 件のファイルが変わっても変わる)
+  if (resourceType === "convention") {
+    const { isConventionsSplitAt, readConventionsVersion } = await import("../conventionsStorage.js");
+    if (await isConventionsSplitAt(root).catch(() => false)) return readConventionsVersion(root).catch(() => undefined);
+  }
   let file: string | undefined;
   try {
     file = await resourceFilePath(root, resourceType, resourceId);

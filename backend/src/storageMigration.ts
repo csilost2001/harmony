@@ -4,6 +4,7 @@
  * 種類:
  * - `entity-lists`: 設計の一覧 (7 種類) を harmony.json に持たず、各設計のファイルから作る形 (この課題。仕様 docs/spec/entity-lists-from-files.md 4 章)
  * - `layout-components`: 独自部品の 1 件 1 ファイル (#1801。projectStorageLayoutComponents.ts の migrateLayoutComponentsStorage)
+ * - `conventions`: 規約の 1 件 1 ファイル (#1830。conventionsStorage.ts の migrateConventionsStorage。仕様 docs/spec/conventions-storage.md)
  * 後の課題は、ここに種類を足す。
  *
  * 一覧の移し方 (どこで止まっても失わない):
@@ -26,13 +27,14 @@ import { harmonyVersion } from "./workspaceFormatGuard.js";
 import { BACKUP_DIR } from "./fileBackup.js";
 import { migrateLayoutComponentsStorage, type LayoutComponentsMigrationReport } from "./projectStorageLayoutComponents.js";
 import { isValidSafeName } from "./security/idValidator.js";
+import { migrateConventionsStorage, type ConventionsMigrationReport } from "./conventionsStorage.js";
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** 移す命令が知っている種類 (この順に移す) */
-export const STORAGE_KINDS = ["layout-components", ENTITY_LISTS_SPLIT] as const;
+export const STORAGE_KINDS = ["layout-components", ENTITY_LISTS_SPLIT, "conventions"] as const;
 export type StorageKind = (typeof STORAGE_KINDS)[number];
 export type StorageTarget = "split" | "single";
 
@@ -79,7 +81,7 @@ export interface StorageMigrationReport {
   dryRun: boolean;
   to: StorageTarget;
   kinds: StorageKind[];
-  results: Array<EntityListsMigrationReport | (LayoutComponentsMigrationReport & { kind: "layout-components" })>;
+  results: Array<EntityListsMigrationReport | ConventionsMigrationReport | (LayoutComponentsMigrationReport & { kind: "layout-components" })>;
   /** どれか 1 つでも移せない理由があれば true (何も書いていない) */
   blocked: boolean;
 }
@@ -327,6 +329,7 @@ export async function migrateStorage(root: string, to: StorageTarget, opts: { ap
   const dry: StorageMigrationReport["results"] = [];
   for (const k of kinds) {
     if (k === "layout-components") dry.push({ ...(await migrateLayoutComponentsStorage(root, to, { apply: false })), kind: "layout-components" });
+    else if (k === "conventions") dry.push(await migrateConventionsStorage(root, to, { apply: false }));
     else dry.push(await migrateEntityListsStorage(root, to, { apply: false }));
   }
   const blocked = dry.some((r) => r.blockers.length > 0);
@@ -334,6 +337,7 @@ export async function migrateStorage(root: string, to: StorageTarget, opts: { ap
   const results: StorageMigrationReport["results"] = [];
   for (const k of kinds) {
     if (k === "layout-components") results.push({ ...(await migrateLayoutComponentsStorage(root, to, { apply: true })), kind: "layout-components" });
+    else if (k === "conventions") results.push(await migrateConventionsStorage(root, to, { apply: true }));
     else results.push(await migrateEntityListsStorage(root, to, { apply: true }));
   }
   return { dryRun: false, to, kinds, results, blocked: results.some((r) => r.blockers.length > 0) };

@@ -14,6 +14,7 @@
  * - resolveDataRoot(root) が on-demand で harmony.json を読み dataDir を解決する
  * - ensureDataDir(root, dataDirVal) で呼び出し側が dataDir 値を渡す設計
  */
+import { readConventionsMerged, writeConventions as writeConventionsStore } from "./conventionsStorage.js";
 import { backupBeforeOverwrite, backupBeforeRemove } from "./fileBackup.js";
 import { explainWriteError } from "./writeErrors.js";
 import fs from "fs/promises";
@@ -243,6 +244,19 @@ export async function getFileMtime(kind: string, root: string, id?: string): Pro
       for (const p of [layoutComponentsFile(dataRoot), dir]) { const st = await fs.stat(p).catch(() => null); if (st) times.push(st.mtimeMs); }
       const names = await fs.readdir(dir).catch((): string[] => []);
       for (const n of names.filter((x) => x.endsWith(".json"))) { const st = await fs.stat(path.join(dir, n)).catch(() => null); if (st) times.push(st.mtimeMs); }
+      return times.length ? Math.max(...times) : null;
+    }
+    // 規約は 2 つの形 (#1830)。1 件 1 ファイルの区分のフォルダがあれば、その中のいちばん新しい更新時刻 (フォルダ自身も見る: 消したとき)
+    if (kind === "conventions") {
+      const dir = conventionsDir(dataRoot);
+      const times: number[] = [];
+      for (const p of [conventionsFile(dataRoot), dir]) { const st = await fs.stat(p).catch(() => null); if (st) times.push(st.mtimeMs); }
+      for (const d of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+        if (!d.isDirectory() || d.name.startsWith(".")) continue;
+        const sub = path.join(dir, d.name);
+        const st = await fs.stat(sub).catch(() => null); if (st) times.push(st.mtimeMs);
+        for (const n of (await fs.readdir(sub).catch((): string[] => [])).filter((x) => x.endsWith(".json"))) { const fst = await fs.stat(path.join(sub, n)).catch(() => null); if (fst) times.push(fst.mtimeMs); }
+      }
       return times.length ? Math.max(...times) : null;
     }
     filePath = resolveDataFile(kind, dataRoot, id);
@@ -819,11 +833,12 @@ export async function deleteProcessFlow(processFlowId: string, root: string): Pr
   }
 }
 
-/** conventions/catalog.json を読み込み (#317) */
+/**
+ * 規約の全体を読む (#317)。前の形は conventions/catalog.json、1 件 1 ファイルの形 (#1830) は catalog.json と
+ * conventions/<区分>/<キー>.json をまとめたもの (形は catalog.json と同じ)。無ければ null
+ */
 export async function readConventions(root: string): Promise<unknown | null> {
-  const r = root;
-  const dataRoot = await resolveDataRoot(r);
-  return readJSON<unknown>(conventionsFile(dataRoot));
+  return readConventionsMerged(root);
 }
 
 /** catalogs/external.json を読み込み (#939 project-level external catalogs) */
@@ -833,11 +848,12 @@ export async function readExternalCatalogs(root: string): Promise<unknown | null
   return readJSON<unknown>(externalCatalogsFile(dataRoot));
 }
 
-/** conventions/catalog.json を書き込み (#317) */
-export async function writeConventions(data: unknown, root: string): Promise<void> {
-  const r = root;
-  const dataRoot = await ensureDataDirFromRoot(r);
-  await writeJSON(conventionsFile(dataRoot), data);
+/**
+ * 規約の全体を書く (#317)。opts.base (書く側が読んだときの全体) があれば、そこから変えた所だけを書く (#1830)。
+ * 1 件 1 ファイルの形では、変わった規約のファイルだけを書く。決まり: conventionsStorage.ts の writeConventions
+ */
+export async function writeConventions(data: unknown, root: string, opts: { base?: unknown } = {}): Promise<void> {
+  await writeConventionsStore(data, root, opts);
 }
 
 /** screen-items/{screenId}.json を読み込み (#318) */

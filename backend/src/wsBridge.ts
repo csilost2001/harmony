@@ -97,10 +97,13 @@ export class WsBridge extends EventEmitter {
   private readonly rateLimiter = new RateLimiter(maxWsRequestsPer10s(), 10_000);
   /** 設計ファイルが backend の外で書き換えられたことを検知して、画面へ知らせる (docs/spec/external-change-detection.md) */
   private readonly externalWatcher = new ExternalChangeWatcher((root, evs, paths) => {
-    // 一覧の読み出しが覚えている設計の要約を、外で変わったファイルだけ読み直す (#1803)
-    void resolveDataRoot(root).then((dr) => markDesignFilesChanged(paths.filter((p) => !p.includes("#")).map((p) => nodePath.join(dr, ...p.split("/"))))).catch(() => undefined);
-    for (const ev of evs) this.broadcast({ wsId: root, event: ev.event, data: { ...ev.data, external: true } });
-    this.broadcast({ wsId: root, event: "externalFilesChanged", data: { paths } });
+    // 一覧の読み出し・規約の読み出しが覚えている写しを、外で変わったファイルだけ読み直す (#1803・#1830)。
+    // 印を付けてから画面へ知らせる (知らせを受けた画面がすぐ読み直しても、古い写しを返さない)
+    const announce = (): void => {
+      for (const ev of evs) this.broadcast({ wsId: root, event: ev.event, data: { ...ev.data, external: true } });
+      this.broadcast({ wsId: root, event: "externalFilesChanged", data: { paths } });
+    };
+    void resolveDataRoot(root).then((dr) => markDesignFilesChanged(paths.filter((p) => !p.includes("#")).map((p) => nodePath.join(dr, ...p.split("/"))))).catch(() => undefined).finally(announce);
   }, (root, problem) => {
     // 開いているあいだに、外 (git の取り込みなど) で保存の形の印が、この版の知らないものに変わった。次の保存は断る (storageCore の書く前の検査)。画面へ知らせる (#1828)
     this.broadcast({ wsId: root, event: "workspaceFormatUnsupported", data: { message: problem.message, code: problem.code } });

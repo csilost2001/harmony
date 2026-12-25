@@ -112,6 +112,15 @@ export function jsonMemberValueText(text: string, pathKeys: readonly string[], k
   return hit ? text.slice(hit.valueStart, hit.valueEnd) : null;
 }
 
+/** 道のオブジェクトの直下の欄の値の文字列を全部 (名前 → ファイルの中のそのまま)。道が無ければ null。欄が多いときに 1 つずつ探すより速い (#1830) */
+export function jsonMemberValueTexts(text: string, pathKeys: readonly string[]): Map<string, string> | null {
+  const open = objectAt(text, pathKeys);
+  if (open === null) return null;
+  const m = membersOf(text, open);
+  if (!m) return null;
+  return new Map(m.members.map((x) => [x.key, text.slice(x.valueStart, x.valueEnd)]));
+}
+
 /** 道のオブジェクトから、欄 key の行を消す (無ければそのまま)。書けない形なら null */
 export function removeJsonMemberText(text: string, pathKeys: readonly string[], key: string): string | null {
   const open = objectAt(text, pathKeys);

@@ -385,7 +385,7 @@ export const designTools = [
       type: "object" as const,
       properties: {
         resourceType: { type: "string", enum: ["table", "process-flow", "view", "view-definition", "sequence", "business-flow", "report", "page-layout", "screen", "generic-definition", "convention", "tech-stack", "layout-component", "screen-flow", "er-layout", "extension"], description: "設計の種類" },
-        id: { type: "string", description: "設計の ID。generic-definition は「種類/名前」(例: message/stock-shortage)、extension は拡張の種別 (steps / fieldTypes / triggers / dbOperations / responseTypes)、layout-component は部品の id。convention・tech-stack・screen-flow は 1 つしかないので省ける" },
+        id: { type: "string", description: "設計の ID。generic-definition は「種類/名前」(例: message/stock-shortage)、extension は拡張の種別 (steps / fieldTypes / triggers / dbOperations / responseTypes)、layout-component は部品の id。convention は省くと規約の全体、「区分/キー」(例: msg/stockShortage) で規約 1 件。tech-stack・screen-flow は 1 つしかないので省ける" },
       },
       required: ["resourceType"],
     },
@@ -401,7 +401,7 @@ export const designTools = [
       type: "object" as const,
       properties: {
         resourceType: { type: "string", enum: ["table", "process-flow", "view", "view-definition", "sequence", "business-flow", "report", "page-layout", "screen", "generic-definition", "convention", "tech-stack", "layout-component", "screen-flow", "er-layout", "extension"], description: "設計の種類" },
-        id: { type: "string", description: "設計の ID。generic-definition は「種類/名前」(例: message/stock-shortage)、extension は拡張の種別 (steps / fieldTypes / triggers / dbOperations / responseTypes)、layout-component は部品の id。convention・tech-stack・screen-flow は 1 つしかないので省ける" },
+        id: { type: "string", description: "設計の ID。generic-definition は「種類/名前」(例: message/stock-shortage)、extension は拡張の種別 (steps / fieldTypes / triggers / dbOperations / responseTypes)、layout-component は部品の id。convention は省くと規約の全体、「区分/キー」(例: msg/stockShortage) で規約 1 件。tech-stack・screen-flow は 1 つしかないので省ける" },
         versionId: { type: "string", description: "designer__list_versions の versions[].id" },
         overwrite: { type: "boolean", description: "true で、いまもある設計を版の内容で置き換える (いまの内容と版を確かめてから)" },
         entry: { type: "string", description: "extension のとき: 消した 1 件だけを、いまのファイルへ戻す (工程・応答の型はキー、項目の型は kind、きっかけ・DB 操作は value)。消したあとの返りの restore.args に入る。省くとファイル全体を版に戻す (overwrite: true が要る)" },
@@ -458,14 +458,14 @@ export const designTools = [
     name: "designer__migrate_storage",
     description:
       "ワークスペースの保存の形 (設計のファイルの分け方) を、種類を選んでまとめて移します。既定は予行 (書かずに、書く・作るファイル、一覧とファイルで違う値、移せない理由を返す)。実行するには apply: true を付けます。" +
-      "種類: entity-lists (harmony.json に設計の一覧を持たず、各設計のファイルの order で並べる形。枝を分けて別々の設計を足す・直す・消す・並べ替えても harmony.json がぶつからない)・layout-components (独自部品を 1 件 1 ファイル)。" +
+      "種類: entity-lists (harmony.json に設計の一覧を持たず、各設計のファイルの order で並べる形。枝を分けて別々の設計を足す・直す・消す・並べ替えても harmony.json がぶつからない)・layout-components (独自部品を 1 件 1 ファイル)・conventions (規約を 1 件 1 ファイル conventions/<区分>/<キー>.json。別々の規約を足す・直しても catalog.json がぶつからない。@conv の参照は変わらない)。" +
       "to: \"split\" で新しい形へ、to: \"single\" で前の形へ戻します (前の版の Harmony と並べて使う間など)。行って戻すと中身は同じです。どこで止まっても設計を失いません。" +
-      "移すあいだ、同じワークスペースへのほかの書き込みは、移し終わるまで待ちます。編集中のセッションがあるときは apply できません。仕様: docs/spec/entity-lists-from-files.md",
+      "移すあいだ、同じワークスペースへのほかの書き込みは、移し終わるまで待ちます。編集中のセッションがあるときは apply できません。仕様: docs/spec/entity-lists-from-files.md・docs/spec/conventions-storage.md",
     inputSchema: {
       type: "object" as const,
       properties: {
         to: { type: "string", enum: ["split", "single"], description: "移す先の形。split = 新しい形 / single = 前の形" },
-        only: { type: "array", items: { type: "string", enum: ["entity-lists", "layout-components"] }, description: "移す種類 (省略すると全部)" },
+        only: { type: "array", items: { type: "string", enum: ["entity-lists", "layout-components", "conventions"] }, description: "移す種類 (省略すると全部)" },
         apply: { type: "boolean", description: "true で実際に書く (既定は予行)" },
       },
       required: ["to"],

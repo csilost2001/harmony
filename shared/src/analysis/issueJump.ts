@@ -184,6 +184,7 @@ const FIX_PLACES: ReadonlyArray<[string, string]> = [
   ["独自部品", "独自部品の一覧 (layout-components.json か layout-components/<部品の id>.json)"],
   ["独自部品の保存", "独自部品のファイル (layout-components.json と layout-components/ の両方を見る)"],
   ["設計の一覧の保存", "設計のファイル (harmony.json の一覧と、各設計のフォルダの両方を見る)"],
+  ["規約の保存", "規約のファイル (conventions/catalog.json と conventions/<区分>/<キー>.json の両方を見る)"],
   ["SQL の重複", "設計の分析の「整理」>「SQL」"],
 ];
 

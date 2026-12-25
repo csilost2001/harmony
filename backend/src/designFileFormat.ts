@@ -397,6 +397,8 @@ export function schemaFileFor(filePath: string, data: unknown): string | null {
   const parent = path.basename(path.dirname(path.dirname(filePath)));
   if (parent === "generic-definitions") return existing(path.join(SCHEMAS_V3_DIR, "generic-definitions", `${dir}.v3.schema.json`));
   if (dir === "conventions" && base === "catalog.json") return path.join(SCHEMAS_V3_DIR, "conventions.v3.schema.json");
+  // 規約 1 件のファイル (conventions/<区分>/<キー>.json。#1830)
+  if (parent === "conventions") return path.join(SCHEMAS_V3_DIR, "convention-entry.v3.schema.json");
   if (dir === "catalogs" && base === "external.json") return path.join(SCHEMAS_V3_DIR, "external-catalogs.v3.schema.json");
   if (DIR_SCHEMAS[dir]) return path.join(SCHEMAS_V3_DIR, DIR_SCHEMAS[dir]);
   return null;

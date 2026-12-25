@@ -164,11 +164,12 @@ describe("知らない印のワークスペースは、どこから開いても�
   });
 
   it("知らない分け方の名前 (split) だけでも断り、その名前を文に出す", async () => {
-    const dir = makeWorkspace(path.join(root, "split-only"), "分けた", { version: 1, split: ["conventions"] });
+    // conventions は、この版が読める名前になった (#1830)。この版の知らない名前で確かめる
+    const dir = makeWorkspace(path.join(root, "split-only"), "分けた", { version: 1, split: ["extensions"] });
     const before = snapshot(dir);
     const r = await inspectWorkspacePath(dir);
     expect(r.status).toBe("invalid");
-    expect(r.status === "invalid" && r.reason).toContain("「conventions」");
+    expect(r.status === "invalid" && r.reason).toContain("「extensions」");
     expect(snapshot(dir)).toEqual(before);
   });
 

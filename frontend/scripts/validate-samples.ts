@@ -14,6 +14,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import type { ProcessFlow } from "../src/types/v3/index.js";
+import { isConventionsSplit, mergeConventionsSources } from "@harmony/shared";
 import { checkSqlColumns, type TableDefinition } from "../src/schemas/sqlColumnValidator.js";
 import { checkSqlOrder, type OrderTableDefinition } from "../src/schemas/sqlOrderValidator.js";
 import { checkConventionReferences, type ConventionsCatalog } from "../src/schemas/conventionsValidator.js";
@@ -143,6 +144,26 @@ function loadConventionsFromFile(filePath: string): ConventionsCatalog | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * 規約を読む。harmony.json の印が 1 件 1 ファイルの形 (#1830。conventions/<区分>/<キー>.json) なら、backend と同じ決まりでまとめる
+ * (shared の mergeConventionsSources)。前の形は catalog.json
+ */
+function loadConventions(projectDir: string, dataDir: string): ConventionsCatalog | null {
+  let harmony: unknown = null;
+  try { harmony = JSON.parse(readFileSync(join(projectDir, "harmony.json"), "utf-8")); } catch { /* harmony.json が無い */ }
+  if (!isConventionsSplit(harmony)) return loadConventionsFromFile(join(dataDir, "conventions", "catalog.json"));
+  const readOne = (p: string) => { try { return { doc: JSON.parse(readFileSync(p, "utf-8")) as unknown }; } catch (e) { return { error: (e as Error).message }; } };
+  const dir = join(dataDir, "conventions");
+  const catalogFile = join(dir, "catalog.json");
+  const files: Array<{ dir: string; name: string; doc?: unknown; error?: string }> = [];
+  if (existsSync(dir)) {
+    for (const d of readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => e.name).sort()) {
+      for (const name of readdirSync(join(dir, d)).filter((n) => n.endsWith(".json") && !n.startsWith(".")).sort()) files.push({ dir: d, name, ...readOne(join(dir, d, name)) });
+    }
+  }
+  return mergeConventionsSources({ split: true, catalog: existsSync(catalogFile) ? readOne(catalogFile) : null, files }).catalog as ConventionsCatalog | null;
 }
 
 function loadScreensFromDir(dir: string): Screen[] {
@@ -318,7 +339,7 @@ function discoverProject(projectDirArg: string): ProjectResources {
   const displayName = relative(repoRoot, projectDir).replace(/\\/g, "/") || ".";
   // R-4 #853: エンティティデータは dataDir 配下 (harmony/) に移動済
   const dataDir = resolveDataDirPath(projectDir);
-  const conventions = loadConventionsFromFile(join(dataDir, "conventions", "catalog.json"));
+  const conventions = loadConventions(projectDir, dataDir);
   // #939 提案 C: harmony/catalogs/external.json で project-level の外部 catalog を共有定義
   const externalCatalogs = loadExternalCatalogs(join(dataDir, "catalogs", "external.json"));
   return {

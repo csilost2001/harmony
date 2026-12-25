@@ -207,6 +207,25 @@ export async function runStorageMigration<T>(root: string, run: () => Promise<T>
 }
 const inStorageMigration = (): boolean => storageMigrationContext.getStore() !== undefined;
 
+/**
+ * 規約の読み書きの鍵の中か (#1830。conventionsStorage.ts の withConventionsLock)。鍵の中の書き込みは、移す命令を待たない
+ * (移す命令は規約の鍵を取ってから書くので、鍵の中で待つと待ち合いになる。鍵を取る前に待っている)
+ */
+export const conventionsLockContext = new AsyncLocalStorage<string>();
+
+/** 保存の形を移している最中なら、終わるまで待つ (鍵を取る前に呼ぶ。60 秒を越えたら断る)。移す命令の中では待たない */
+export async function waitForStorageMigration(root: string): Promise<void> {
+  await (await registryFiles()).waitForMigrationBeforeWrite(harmonyFile(root), inStorageMigration());
+}
+/** 移す命令の中か (移す命令は自分で書くので、守りを通さない) */
+export function isInStorageMigration(): boolean { return inStorageMigration(); }
+
+/** 規約のフォルダのファイル (catalog.json と conventions/<区分>/<キー>.json) か */
+const isConventionsPath = (filePath: string): boolean => {
+  const dir = path.basename(path.dirname(filePath));
+  return dir === "conventions" || path.basename(path.dirname(path.dirname(filePath))) === "conventions";
+};
+
 /** 7 種類の設計のファイルを消す前の守り (両方の形があるとき・移す命令の最中は断る) */
 export async function assertEntityFileRemovable(filePath: string): Promise<void> {
   if (!ENTITY_DIR_NAMES.has(path.basename(path.dirname(filePath)))) return;
@@ -233,7 +252,8 @@ export async function writeJSON(filePath: string, data: unknown): Promise<boolea
   await workspaceFormatWriteGuard(filePath, data);
   for (const g of preWriteGuards) await g(filePath, data);
   // 保存の形を移している最中なら、ファイルの鍵を取る前に、移し終わるまで待つ (鍵を持ったまま待つと、移す命令がこの鍵を待って止まる。#1829)
-  if (path.basename(filePath) === "harmony.json" || ENTITY_DIR_NAMES.has(path.basename(path.dirname(filePath)))) {
+  if (path.basename(filePath) === "harmony.json" || ENTITY_DIR_NAMES.has(path.basename(path.dirname(filePath)))
+    || (isConventionsPath(filePath) && conventionsLockContext.getStore() === undefined)) {
     await (await registryFiles()).waitForMigrationBeforeWrite(filePath, inStorageMigration());
   }
   await fs.mkdir(path.dirname(filePath), { recursive: true });

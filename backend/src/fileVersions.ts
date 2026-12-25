@@ -16,14 +16,15 @@ import { summaryOfData } from "./registrySummaries.js";
 import { sameJsonValue } from "./designFileFormat.js";
 import {
   actionsDir, conventionsFile, extensionsDir, harmonyFile, layoutComponentFile, layoutComponentsFile, layoutComponentsStorageModeOf, readEntityReadOnly, readProject, resolveDataRoot, screenFlowPositionsFile, erLayoutFile, writeErLayout,
-  upsertLayoutComponent, writeBusinessFlow, writeConventions, writeExtensionsFile, writeGenericDefinition, writePageLayout, writeProcessFlow, writeProject,
+  readConventions, upsertLayoutComponent, writeBusinessFlow, writeConventions, writeExtensionsFile, writeGenericDefinition, writePageLayout, writeProcessFlow, writeProject,
   writeReport, writeScreenEntity, writeScreenFlowPositions, writeSequence, writeTable, writeView, writeViewDefinition, type ExtensionFileKind,
 } from "./projectStorage.js";
 import { EXTENSION_FILE_NAMES } from "./projectStorageSchema.js";
 import { listBackupVersions, readBackupVersion, readRemovedContext, versionIdToIso, type BackupVersion } from "./fileBackup.js";
 import { registrySnapshotOf, type RegistrySnapshot, type ScreenFlowSnapshot } from "./removalContext.js";
 import { assertKind, assertSafeName } from "./security/idValidator.js";
-import { componentOfFile } from "@harmony/shared";
+import { catalogHasEntries, componentOfFile, isBuiltInConventionCategory } from "@harmony/shared";
+import { conventionEntryFile, conventionEntryOfFile, conventionEntryValue, isConventionsSplitAt, withConventionsLock } from "./conventionsStorage.js";
 
 type Rec = Record<string, unknown>;
 
@@ -72,6 +73,26 @@ interface VersionTarget {
 const isRec = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
 const toRel = (root: string, abs: string): string => path.relative(root, abs).split(path.sep).join("/");
 
+/** 規約 1 件の id (`<区分>/<キー>`。最初の `/` で分ける)。全体 (id が無い・convention・singleton など `/` の無いもの) は null */
+export function conventionEntryIdOf(id: string): { category: string; key: string } | null {
+  const at = typeof id === "string" ? id.indexOf("/") : -1;
+  if (at <= 0 || at === id.length - 1) return null;
+  return { category: id.slice(0, at), key: id.slice(at + 1) };
+}
+
+/** 全体の中の 1 件を置き換える (区分が無ければ作る。拡張の区分は extensionCategories の中) */
+function setConventionEntry(doc: Rec, category: string, key: string, value: unknown): void {
+  let box: Rec;
+  if (isBuiltInConventionCategory(category)) { if (!isRec(doc[category])) doc[category] = {}; box = doc[category] as Rec; }
+  else {
+    if (!isRec(doc.extensionCategories)) doc.extensionCategories = {};
+    const ext = doc.extensionCategories as Rec;
+    if (!isRec(ext[category])) ext[category] = {};
+    box = ext[category] as Rec;
+  }
+  box[key] = structuredClone(value);
+}
+
 /** 汎用定義の id (`<種類>/<名前>`。編集セッションの `<種類>__<名前>` も受ける) を分ける */
 export function splitGenericDefinitionId(id: string): { kind: string; name: string } {
   const at = id.includes("/") ? id.indexOf("/") : id.indexOf("__");
@@ -110,7 +131,14 @@ async function versionTarget(root: string, resourceType: string, resourceId: str
       const { kind, name } = splitGenericDefinitionId(resourceId);
       return { relPath: toRel(root, path.join(genericDefinitionsDir(dataRoot, kind), `${name}.json`)) };
     }
-    case "convention": return { relPath: toRel(root, conventionsFile(dataRoot)) };
+    case "convention": {
+      // 規約 1 件 (id が「区分/キー」。#1830): 1 件 1 ファイルの形ではそのファイル、前の形では catalog.json の中の 1 件。もう一方の形の版も一覧に出る
+      const entry = conventionEntryIdOf(resourceId);
+      if (!entry) return { relPath: toRel(root, conventionsFile(dataRoot)) };
+      const inCatalog = { relPath: toRel(root, conventionsFile(dataRoot)), pick: (d: unknown) => conventionEntryValue(d, entry.category, entry.key) };
+      const inFile = { relPath: toRel(root, conventionEntryFile(dataRoot, entry.category, entry.key)), pick: (d: unknown) => conventionEntryOfFile(d)?.value };
+      return (await isConventionsSplitAt(root)) ? { ...inFile, also: [inCatalog] } : { ...inCatalog, also: [inFile] };
+    }
     case "screen-flow": return { relPath: toRel(root, screenFlowPositionsFile(dataRoot)) };
     case "er-layout": return { relPath: toRel(root, erLayoutFile(dataRoot)) };
     case "extension": return { relPath: toRel(root, path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[extensionTypeOf(resourceId)])) };
@@ -230,7 +258,27 @@ async function writeVersion(root: string, resourceType: string, resourceId: stri
     case "page-layout": return writePageLayout(resourceId, data, root);
     case "screen": return writeScreenEntity(resourceId, data, root);
     case "generic-definition": { const { kind, name } = splitGenericDefinitionId(resourceId); return writeGenericDefinition(name, kind, data, root); }
-    case "convention": return writeConventions(data, root);
+    case "convention": {
+      const entry = conventionEntryIdOf(resourceId);
+      await withConventionsLock(root, async () => {
+        const current = await readConventions(root);
+        if (entry) {
+          // 1 件だけを戻す: いまの全体のその 1 件だけを置き換える (ほかの規約は変えない)
+          const next = isRec(current) ? structuredClone(current) : { version: "1.0.0" };
+          setConventionEntry(next, entry.category, entry.key, data);
+          await writeConventions(next, root, isRec(current) ? { base: current } : {});
+          return;
+        }
+        // 全体を戻す。1 件 1 ファイルの形で、版が区分の外の欄だけ (catalog.json の新しい形の版) なら、規約はいまのまま区分の外の欄だけを戻す
+        if (await isConventionsSplitAt(root)) {
+          const next = !catalogHasEntries(data) && isRec(current) ? { ...structuredClone(data as Rec), ...Object.fromEntries(Object.entries(current).filter(([k]) => isBuiltInConventionCategory(k) || k === "extensionCategories")) } : data;
+          await writeConventions(next, root, isRec(current) ? { base: current } : {});
+          return;
+        }
+        await writeConventions(data, root);
+      });
+      return;
+    }
     case "screen-flow": return writeScreenFlowPositions(data, root);
     case "er-layout": return writeErLayout(data, root);
     case "extension": return writeExtensionsFile(extensionTypeOf(resourceId), data, root);

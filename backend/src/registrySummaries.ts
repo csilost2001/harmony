@@ -76,9 +76,16 @@ const IO_CONCURRENCY = 32;
 /** ファイルの監視が、このワークスペースで動いているか (wsBridge が登録する。無ければ動いていない) */
 let watchProbe: (root: string) => boolean = () => false;
 export function setWatchProbe(p: (root: string) => boolean): void { watchProbe = p; }
+/** ファイルの監視が、このワークスペースで動いているか (規約の読み出しの写しも使う。#1830) */
+export function isWatchedWorkspace(root: string): boolean { return watchProbe(root); }
+
+/** 設計のファイルが変わった (かもしれない) ときに知らせる先 (規約の読み出しの写しが、自分の写しを捨てる。#1830) */
+const changeListeners: Array<(absPath: string) => void> = [];
+export function onDesignFileChanged(f: (absPath: string) => void): void { changeListeners.push(f); }
+const tellChanged = (abs: string): void => { for (const f of changeListeners) f(abs); };
 
 /** 変わった (かもしれない) 設計のファイル。次に使うときに読み直す (Harmony の書き込み・ファイルの監視の知らせ) */
-export function markDesignFilesChanged(absPaths: string[]): void { for (const p of absPaths) { dirty.add(path.resolve(p)); entryDirty.add(path.resolve(p)); } }
+export function markDesignFilesChanged(absPaths: string[]): void { for (const p of absPaths) { dirty.add(path.resolve(p)); entryDirty.add(path.resolve(p)); tellChanged(path.resolve(p)); } }
 
 /**
  * 設計のフォルダの更新時刻 (ファイルを足す・消す・置き換えると変わる。git の取り込みは、ファイルを置き換えるので変わる)。
@@ -93,6 +100,7 @@ export async function noteOwnWrite(file: string): Promise<void> {
   const abs = path.resolve(file);
   dirty.add(abs);
   entryDirty.add(abs);
+  tellChanged(abs);
   const dir = path.dirname(abs);
   const prevKnown = knownDirMtime.get(dir);
   // 前に覚えていないフォルダは、全部の確かめのときに覚える (ここで覚えると、その前の外の変化を見逃す)

@@ -24,8 +24,9 @@ export const SUPPORTED_STORAGE_FORMAT = 1;
 /**
  * この版の Harmony が知っている、分けた種類 (`storageFormat.split`) の名前 (分ける変更が 1 つ入るごとに足す)。
  * - `entity-lists`: 設計の一覧 (7 種類) を harmony.json に持たず、各設計のファイルから作る形 (#1829。entityLists.ts)
+ * - `conventions`: 規約を 1 件 1 ファイル (`conventions/<区分>/<キー>.json`) に分けた形 (#1830。conventionStorage.ts)
  */
-export const KNOWN_STORAGE_SPLITS: readonly string[] = ["entity-lists"];
+export const KNOWN_STORAGE_SPLITS: readonly string[] = ["entity-lists", "conventions"];
 
 /** この版の Harmony が読むスキーマの版 (`schemaVersion`)。これより新しい `vN` は断る */
 export const SUPPORTED_SCHEMA_VERSION = "v3";

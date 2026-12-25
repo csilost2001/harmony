@@ -477,7 +477,7 @@ function broadcastRestored(bridge: typeof wsBridge, wsId: string | null, resourc
   if (resourceType === "screen") bridge.broadcast({ wsId, event: "screenEntityChanged", data: { screenId: id } });
   if (resourceType === "generic-definition") { const [kind, name] = id.split("/"); bridge.broadcast({ wsId, event: "genericDefinitionChanged", data: { kind, name } }); }
   if (resourceType === "extension") bridge.broadcast({ wsId, event: "extensionsChanged", data: { type: id } });
-  if (resourceType === "convention") bridge.broadcast({ wsId, event: "conventionsChanged", data: {} });
+  if (resourceType === "convention") bridge.broadcast({ wsId, event: "conventionsChanged", data: { reload: true } });
   if (resourceType === "er-layout") bridge.broadcast({ wsId, event: "erLayoutChanged", data: {} });
   if (resourceType === "tech-stack" || resourceType === "screen-flow" || res.registry === "restored" || res.transitionsRestored?.length) bridge.broadcast({ wsId, event: "projectChanged", data: { reload: true } });
 }
