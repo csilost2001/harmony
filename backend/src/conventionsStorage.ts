@@ -21,7 +21,7 @@ import {
   waitForStorageMigration, withFileLock, withProjectLock, writeJSON, writeJsonText,
 } from "./storageCore.js";
 import { formatDesignJson, orderForFile, stableSchemaRef } from "./designFileFormat.js";
-import { jsonMemberValueText, removeJsonMemberText, setJsonMemberText } from "./jsonTextEdit.js";
+import { jsonMemberValueText, jsonMemberValueTexts, removeJsonMemberText, setJsonMemberText } from "./jsonTextEdit.js";
 import { readFileVersion, unlinkIfExists } from "./writeExpectations.js";
 import { harmonyVersion } from "./workspaceFormatGuard.js";
 import { BACKUP_DIR } from "./fileBackup.js";
@@ -275,6 +275,13 @@ export async function writeConventions(data: unknown, root: string, opts: { base
       const prev = await readJSON<unknown>(abs);
       const doc = makeConventionEntryFile(canonicalValue(dataRoot, w.category, w.key, w.value), w.order, entrySchemaRef(abs, isRecord(prev) ? prev.$schema : undefined));
       if (await writeJSON(abs, doc)) written.push(path.relative(dataRoot, abs).split(path.sep).join("/"));
+      // 手で決まりと違う名前で置いたファイル (例: `a b.json`) は、決まりの名前 (`a%20b.json`) で書いたので、前のファイルを消す (同じ規約が 2 つにならない)
+      const had = store.fileOf[w.category]?.[w.key];
+      if (had && path.join(dataRoot, ...had.split("/")) !== abs) {
+        const oldAbs = path.join(dataRoot, ...had.split("/"));
+        if (await unlinkIfExists(oldAbs)) removed.push(had);
+        markStoreDirty(dataRoot, oldAbs);
+      }
     }
     for (const r of plan.removes) {
       const rel = store.fileOf[r.category]?.[r.key];
@@ -467,6 +474,12 @@ function restoreCatalogText(restText: string, want: Rec, files: Map<string, Map<
   return text;
 }
 
+/** 全体の規約を、区分とキーで引ける表にする (移す命令の確かめで、件数の 2 乗の探し方をしない) */
+function entryIndex(doc: unknown): Map<string, unknown> {
+  return new Map(catalogEntries(doc).map((e) => [`${e.category}\u0000${e.key}`, e.value]));
+}
+const ek = (c: string, k: string): string => `${c}\u0000${k}`;
+
 /** 規約の保存の形の移し替え (to: split = 1 件 1 ファイル / single = catalog.json)。既定は予行 */
 export async function migrateConventionsStorage(root: string, to: ConventionsStorageTarget, opts: { apply?: boolean } = {}): Promise<ConventionsMigrationReport> {
   if (to !== "split" && to !== "single") throw new Error(`to は "split" (1 件 1 ファイル) か "single" (catalog.json) です (got ${JSON.stringify(to)})`);
@@ -488,19 +501,20 @@ export async function migrateConventionsStorage(root: string, to: ConventionsSto
     const fileRelOf = (c: string, k: string): string => path.relative(dataRoot, conventionEntryFile(dataRoot, c, k)).split(path.sep).join("/");
 
     // 移したあとの全体 (前の形: catalog.json。片付け忘れのファイルは捨てる / 新しい形・両方: まとめた全体 (同じ規約はファイルの値))
-    let whole: Rec | null = from === "single" ? (isRecord(catDoc) ? catDoc : null) : (store.catalog as Rec | null);
+    const whole: Rec | null = from === "single" ? (isRecord(catDoc) ? catDoc : null) : (store.catalog as Rec | null);
+    const wholeIdx = entryIndex(whole), catIdx = entryIndex(catDoc);
     if (from === "single") {
       // 片付け忘れのファイル (前の形へ戻す途中で止まった): catalog.json の値を残す。違う値・catalog.json に無い規約は知らせる
       const leftovers = mergeConventionsSources({ split: true, catalog: null, files: sources });
       for (const i of leftovers.issues) if (i.severity === "error") report.blockers.push(`${i.message} (直すか消してから移してください)`);
       for (const [c, m] of Object.entries(leftovers.fileValueOf)) for (const [k, v] of Object.entries(m)) {
-        const inCat = catalogEntries(whole).find((e) => e.category === c && e.key === k);
-        if (!inCat || !same(inCat.value, v)) report.differences.push({ category: c, key: k, catalogValue: inCat?.value, fileValue: v, used: "catalog" });
+        const has = wholeIdx.has(ek(c, k)), inCat = wholeIdx.get(ek(c, k));
+        if (!has || !same(inCat, v)) report.differences.push({ category: c, key: k, catalogValue: inCat, fileValue: v, used: "catalog" });
       }
     } else if (from === "both") {
       for (const i of store.issues.filter((x) => x.code === "both-forms-differ")) {
         const c = i.category!, k = i.key!;
-        report.differences.push({ category: c, key: k, catalogValue: catalogEntries(catDoc).find((e) => e.category === c && e.key === k)?.value, fileValue: store.fileValueOf[c]?.[k], used: "file" });
+        report.differences.push({ category: c, key: k, catalogValue: catIdx.get(ek(c, k)), fileValue: store.fileValueOf[c]?.[k], used: "file" });
       }
     }
     if (catError !== undefined) report.blockers.push(`${catalogRel} を読めません (${catError})。直してから移してください`);
@@ -519,15 +533,24 @@ export async function migrateConventionsStorage(root: string, to: ConventionsSto
       const fresh = from === "both" ? await readFilesFresh(dataRoot) : new Map();
       const writes: Array<{ abs: string; rel: string; text: string; value: unknown; order: number; category: string; key: string }> = [];
       const keyIndent = unitIndentOf(catRaw ?? "");
+      // 区分ごとに、catalog.json の中の値の文字を 1 回で引く (1 件ずつ探すと、件数 × ファイルの長さになる)
+      const textsByCat = new Map<string, Map<string, string>>();
+      const valueTextsOf = (ext: boolean, category: string): Map<string, string> => {
+        const k = `${ext ? 1 : 0}\u0000${category}`;
+        let m = textsByCat.get(k);
+        if (!m) { m = (catRaw !== null ? jsonMemberValueTexts(catRaw, ext ? [CONVENTION_EXTENSION_KEY, category] : [category]) : null) ?? new Map(); textsByCat.set(k, m); }
+        return m;
+      };
       for (const e of entries) {
         const abs = conventionEntryFile(dataRoot, e.category, e.key);
         const rel = fileRelOf(e.category, e.key);
         const order = orders[`${e.category}\u0000${e.key}`];
         const had = fresh.get(e.category)?.get(e.key);
-        if (had && same(had.value, e.value) && had.order === order) continue;
+        // もう同じ値・同じ並びで、決まりの名前のファイルにある規約は書かない (決まりと違う名前のファイルは、決まりの名前で書き直して、前のファイルを消す)
+        if (had && same(had.value, e.value) && had.order === order && store.fileOf[e.category]?.[e.key] === rel) continue;
         // 値の文字: catalog.json にあればその文字 (ファイルにしか無ければファイルの文字)。字下げだけをずらす
-        const fromCatalog = catRaw !== null && catalogEntries(catDoc).some((x) => x.category === e.category && x.key === e.key && same(x.value, e.value))
-          ? (e.ext ? jsonMemberValueText(catRaw, [CONVENTION_EXTENSION_KEY, e.category], e.key) : jsonMemberValueText(catRaw, [e.category], e.key)) : null;
+        const fromCatalog = catRaw !== null && catIdx.has(ek(e.category, e.key)) && same(catIdx.get(ek(e.category, e.key)), e.value)
+          ? (valueTextsOf(e.ext, e.category).get(e.key) ?? null) : null;
         const fromFile = had?.text ? jsonMemberValueText(had.text, [], "value") : null;
         const text = fromCatalog !== null
           ? entryFileText(entrySchemaRef(abs), order, e.value, fromCatalog, keyIndent * (e.ext ? 3 : 2))
@@ -537,9 +560,10 @@ export async function migrateConventionsStorage(root: string, to: ConventionsSto
       }
       // 片付け忘れ・全体に無いファイルは消す
       const removes: string[] = [];
+      const wantRels = new Set(entries.map((e) => fileRelOf(e.category, e.key)));
       for (const s of sources) {
         const rel = `${CONVENTIONS_DIR}/${s.dir}/${s.name}`;
-        if (!writes.some((w) => w.rel === rel) && !entries.some((e) => fileRelOf(e.category, e.key) === rel)) removes.push(rel);
+        if (!wantRels.has(rel)) removes.push(rel);
       }
       report.remove.push(...removes);
       report.write.push("harmony.json");
@@ -619,11 +643,11 @@ export async function migrateConventionsStorage(root: string, to: ConventionsSto
         await writeStorageFormat(root, (names) => names.filter((x) => x !== CONVENTIONS_SPLIT));
       }
       // (3) 1 件ずつのファイルと区分のフォルダを消す (消す直前の内容は版に残る)
-      const back = await readJSON<unknown>(catFile);
+      const back = entryIndex(await readJSON<unknown>(catFile));
       if (from !== "single") {
         for (const e of entries) {
-          const got = catalogEntries(back).find((x) => x.category === e.category && x.key === e.key);
-          if (!got || !same(got.value, e.value)) throw new Error(`規約「${e.category}.${e.key}」を catalog.json に書いたあと、読み直した値が違いました。1 件ずつのファイルは消していません。もう一度流してください`);
+          const got = back.get(ek(e.category, e.key));
+          if (!back.has(ek(e.category, e.key)) || !same(got, e.value)) throw new Error(`規約「${e.category}.${e.key}」を catalog.json に書いたあと、読み直した値が違いました。1 件ずつのファイルは消していません。もう一度流してください`);
         }
       }
       for (const s of sources) {

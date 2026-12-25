@@ -385,7 +385,7 @@ export const designTools = [
       type: "object" as const,
       properties: {
         resourceType: { type: "string", enum: ["table", "process-flow", "view", "view-definition", "sequence", "business-flow", "report", "page-layout", "screen", "generic-definition", "convention", "tech-stack", "layout-component", "screen-flow", "er-layout", "extension"], description: "設計の種類" },
-        id: { type: "string", description: "設計の ID。generic-definition は「種類/名前」(例: message/stock-shortage)、extension は拡張の種別 (steps / fieldTypes / triggers / dbOperations / responseTypes)、layout-component は部品の id。convention・tech-stack・screen-flow は 1 つしかないので省ける" },
+        id: { type: "string", description: "設計の ID。generic-definition は「種類/名前」(例: message/stock-shortage)、extension は拡張の種別 (steps / fieldTypes / triggers / dbOperations / responseTypes)、layout-component は部品の id。convention は省くと規約の全体、「区分/キー」(例: msg/stockShortage) で規約 1 件 (#1830)。tech-stack・screen-flow は 1 つしかないので省ける" },
       },
       required: ["resourceType"],
     },
@@ -401,7 +401,7 @@ export const designTools = [
       type: "object" as const,
       properties: {
         resourceType: { type: "string", enum: ["table", "process-flow", "view", "view-definition", "sequence", "business-flow", "report", "page-layout", "screen", "generic-definition", "convention", "tech-stack", "layout-component", "screen-flow", "er-layout", "extension"], description: "設計の種類" },
-        id: { type: "string", description: "設計の ID。generic-definition は「種類/名前」(例: message/stock-shortage)、extension は拡張の種別 (steps / fieldTypes / triggers / dbOperations / responseTypes)、layout-component は部品の id。convention・tech-stack・screen-flow は 1 つしかないので省ける" },
+        id: { type: "string", description: "設計の ID。generic-definition は「種類/名前」(例: message/stock-shortage)、extension は拡張の種別 (steps / fieldTypes / triggers / dbOperations / responseTypes)、layout-component は部品の id。convention は省くと規約の全体、「区分/キー」(例: msg/stockShortage) で規約 1 件 (#1830)。tech-stack・screen-flow は 1 つしかないので省ける" },
         versionId: { type: "string", description: "designer__list_versions の versions[].id" },
         overwrite: { type: "boolean", description: "true で、いまもある設計を版の内容で置き換える (いまの内容と版を確かめてから)" },
         entry: { type: "string", description: "extension のとき: 消した 1 件だけを、いまのファイルへ戻す (工程・応答の型はキー、項目の型は kind、きっかけ・DB 操作は value)。消したあとの返りの restore.args に入る。省くとファイル全体を版に戻す (overwrite: true が要る)" },

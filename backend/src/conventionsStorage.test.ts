@@ -522,6 +522,25 @@ describe("名前とファイル", () => {
     expect((await readConventions(root) as Rec).permission["product:view"]).toBeDefined();
   }, 60_000);
 
+  it("手で決まりと違う名前で置いたファイル (msg/a b.json) も読め、その規約を直すと決まりの名前 (a%20b.json) に書き直して、前のファイルを消す", async () => {
+    const root = await copySample("realestate");
+    await migrate(root, "split");
+    const dd = await dataDirOf(root);
+    await fs.mkdir(path.join(dd, "conventions", "msg"), { recursive: true });
+    await writeJsonRaw(path.join(dd, "conventions", "msg", "a b.json"), { order: 1000, value: { template: "手で置いた" } });
+    clearConventionsCache();
+    const base = await readConventions(root) as Rec;
+    expect(base.msg["a b"].template).toBe("手で置いた");
+    const next = structuredClone(base); next.msg["a b"] = { template: "直した" };
+    await writeConventions(next, root, { base });
+    const names = await fs.readdir(path.join(dd, "conventions", "msg"));
+    expect(names).toContain("a%20b.json");
+    expect(names).not.toContain("a b.json");
+    clearConventionsCache();
+    expect((await readConventions(root) as Rec).msg["a b"].template).toBe("直した");
+    expect(await collectConventionsStorageIssues(root)).toEqual([]);
+  }, 60_000);
+
   it("大文字と小文字だけが違うキーがあると移さない (何も書かない)", async () => {
     const root = await copySample("diary");
     const dd = await dataDirOf(root);
