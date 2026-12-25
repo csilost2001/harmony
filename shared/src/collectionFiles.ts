@@ -11,6 +11,7 @@
  * 1 件のファイルの中身は `{ $schema, order, value }`。value は前の形の 1 件の値そのまま (配列の 1 件は id も含む)。
  * id (表の欄の名前) はファイル名に持つ (規約と同じ書き方。ファイル名にできない文字は %XX)。配列の 1 件は、ファイル名と value.id が同じこと。
  * 前の形のファイルの、1 件ずつの集まりの外の欄 ($schema・updatedAt など) は、前の形のファイルに残る (新しい形では updatedAt を進めない)。
+ * 集まりの欄は、中身の無い {} / [] にして残す (欄の場所が残るので、前の形へ戻すと 1 文字も違わない。中身が無いので 2 つの枝でぶつからない)。
  * 印は harmony.json の `storageFormat.split` (workspaceFormat.ts)。印を書くのは移す命令だけ。
  *
  * 並び: 集まりごとに、各ファイルの order の小さい順 (同じ order は id の文字コードの順)。移すときは、前の形の並びの順に 0 から 10 おきに振る
@@ -149,10 +150,10 @@ export function hasLegacyCollection(def: CollectionSplitDef, doc: unknown): bool
   return def.parts.some((p) => hasItems(p.kind, partValueAt(doc, p.path)));
 }
 
-/** 前の形のファイルから、中身のある集まりを外したもの (中身の無い {} / [] は残す) */
+/** 前の形のファイルから、中身のある集まりを外したもの (中身を空にした {} / [] にする。欄の場所を残す。もとから中身の無いものはそのまま) */
 export function collectionRestOf<T>(def: CollectionSplitDef, doc: T): T {
   let out = doc;
-  for (const p of def.parts) if (hasItems(p.kind, partValueAt(out, p.path))) out = withPartValue(out, p.path, undefined);
+  for (const p of def.parts) if (hasItems(p.kind, partValueAt(out, p.path))) out = withPartValue(out, p.path, p.kind === "map" ? {} : []);
   return out;
 }
 

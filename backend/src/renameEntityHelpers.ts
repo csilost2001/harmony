@@ -165,6 +165,8 @@ export async function writeFileContent(absPath: string, content: string): Promis
   await fs.mkdir(path.dirname(absPath), { recursive: true });
   // 同じファイルへのほかの書き込み (MCP の置き換えの版の確かめを含む) と重ならないように、同じ鍵で書く (#1797)
   await guardedFileWrite(absPath, content, () => fs.writeFile(absPath, content, "utf-8"));
+  // 読み出しの写し (一覧の要約・1 件 1 ファイルの遷移や配置など) に、このファイルを読み直す印を付ける (名前の同じファイルの中身だけを変えると、フォルダの状態は変わらない)
+  await (await import("./registrySummaries.js")).noteOwnWrite(absPath);
 }
 
 async function tryUnlink(absPath: string): Promise<void> {

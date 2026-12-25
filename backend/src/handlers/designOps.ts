@@ -17,6 +17,8 @@ import type { ToolHandler } from "../mcpHelpers.js";
 import { assertEntityIdMcp, assertLocalIdMcp, stringList } from "../mcpHelpers.js";
 import { ensureDataDirFromRoot, erLayoutFile, resolveDataRoot } from "../storageCore.js";
 import { readErLayout, writeErLayout } from "../projectStorage.js";
+import { isCollectionSplitAt, readCollectionVersion, readCollectionVersioned, withCollectionLock } from "../collectionStorage.js";
+import { ER_LAYOUT_DEF } from "@harmony/shared";
 import { readFileVersion } from "../writeExpectations.js";
 import { guardReplace, isRefusal, jsonDone, stripReadMeta, withVersionField, writeIssues } from "../mcpReplaceGuard.js";
 import { validateBySchemaFile } from "../projectStorageSchema.js";
@@ -47,6 +49,11 @@ export const handleDesignOpsTool: ToolHandler = async (name, args, root, session
   switch (name) {
     case "designer__get_er_layout": {
       const file = erLayoutFile(await resolveDataRoot(root));
+      // 1 つ 1 ファイルの形 (#1831) は、まとめた全体の版 (どの 1 件のファイルが変わっても変わる)
+      if (await isCollectionSplitAt(ER_LAYOUT_DEF, root)) {
+        const got = await readCollectionVersioned(ER_LAYOUT_DEF, root);
+        return json(withVersionField(isRecord(got?.value) ? got!.value as Record<string, unknown> : { positions: {}, logicalRelations: [] }, got?.version ?? null));
+      }
       // 版は中身より先に読む (間にほかの書き込みが入っても、版が古い側になり、書くときに安全に断られる。#1797)
       const version = await readFileVersion(file);
       const doc = await readErLayout(root);
@@ -58,13 +65,16 @@ export const handleDesignOpsTool: ToolHandler = async (name, args, root, session
       const layout = stripReadMeta({ ...a.layout }) as Record<string, unknown>;
       if (!isRecord(layout.positions)) layout.positions = {};
       const file = erLayoutFile(await ensureDataDirFromRoot(root));
-      const out = await guardReplace("designer__save_er_layout", root, {
+      // 形は鍵の中で読む (鍵を待つあいだに、保存の形を移す命令が形を変えることがある)。1 つ 1 ファイルの形 (#1831) は、まとめた全体の版で確かめ、
+      // いまの全体を base にして渡された全体との違いだけを書く (変わった 1 件のファイルだけ)
+      const out = await withCollectionLock(ER_LAYOUT_DEF, root, async () => { const split = await isCollectionSplitAt(ER_LAYOUT_DEF, root); return guardReplace("designer__save_er_layout", root, {
         file, label: "ER 図の配置", session: { resourceType: "er-layout", resourceId: "singleton" }, readArgs: {},
+        ...(split ? { versionOf: () => readCollectionVersion(ER_LAYOUT_DEF, root), readCurrent: () => readErLayout(root) } : {}),
       }, a, async (prev) => {
         layout.updatedAt = new Date().toISOString();
-        await writeErLayout(layout, root);
+        await writeErLayout(layout, root, split && prev ? { base: prev } : {});
         return writeIssues(prev, layout, validateErLayout);
-      });
+      }); });
       if (isRefusal(out)) return out;
       wsBridge.broadcast({ wsId: root, event: "erLayoutChanged", data: {} });
       const positions = Object.keys(layout.positions as Record<string, unknown>).length;

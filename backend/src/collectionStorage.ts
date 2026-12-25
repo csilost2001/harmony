@@ -235,8 +235,25 @@ const sha = async (text: string): Promise<string> => (await import("node:crypto"
 export async function readCollectionVersion(def: CollectionSplitDef, root: string): Promise<string | null> {
   const dataRoot = await resolveDataRoot(root);
   if (!(await isCollectionSplitAt(def, root))) return readFileVersion(collectionSingleFile(def, root, dataRoot));
+  return (await readCollectionVersioned(def, root))?.version ?? null;
+}
+
+/** 新しい形で読んだ全体の版 → 中身 (一部を直す道具 patch_design が、読んだときの中身と比べる。最近の 20 個) */
+const versionSnapshots = new Map<string, unknown>();
+/** 新しい形の全体と版を読む (版の中身を覚える)。無ければ null */
+export async function readCollectionVersioned(def: CollectionSplitDef, root: string): Promise<{ version: string; value: unknown } | null> {
   const doc = await readCollectionDoc(def, root);
-  return doc === null ? null : sha(JSON.stringify(doc));
+  if (doc === null) return null;
+  const version = await sha(JSON.stringify(doc));
+  versionSnapshots.delete(`${def.split}\u0000${version}`);
+  versionSnapshots.set(`${def.split}\u0000${version}`, structuredClone(doc));
+  while (versionSnapshots.size > 20) versionSnapshots.delete(versionSnapshots.keys().next().value as string);
+  return { version, value: doc };
+}
+/** 覚えている版の中身 (無ければ undefined) */
+export function collectionVersionSnapshot(def: CollectionSplitDef, version: string): unknown {
+  const v = versionSnapshots.get(`${def.split}\u0000${version}`);
+  return v === undefined ? undefined : structuredClone(v);
 }
 
 /**
@@ -539,7 +556,8 @@ async function writeHarmonyEdit(root: string, mutate: (split: string[]) => strin
   let t: string | null = text;
   if (transitions && "remove" in transitions && transitions.remove) {
     next = collectionRestOf(SCREEN_TRANSITIONS_DEF, next);
-    if (partValueAt(cur, p.path) !== undefined && partValueAt(next, p.path) === undefined) t = removeJsonMemberText(t, ["entities"], "screenTransitions");
+    // 遷移の欄は中身の無い [] にして残す (欄の場所が残るので、戻すと 1 文字も違わない)
+    if (Array.isArray(partValueAt(cur, p.path)) && (partValueAt(cur, p.path) as unknown[]).length) t = setJsonMemberText(t, ["entities"], "screenTransitions", null, [], "[]");
   } else if (transitions && "text" in transitions) {
     next = withPartValue(next, p.path, transitions.value);
     t = isRecord(cur.entities)
@@ -702,7 +720,8 @@ export async function migrateCollectionStorage(def: CollectionSplitDef, root: st
             const nowDoc = JSON.parse(nowText) as Rec;
             const restNow = collectionRestOf(def, nowDoc);
             let t: string | null = nowText;
-            for (const p of def.parts) if (t !== null && partValueAt(nowDoc, p.path) !== undefined && partValueAt(restNow, p.path) === undefined) t = removeJsonMemberText(t, p.path.slice(0, -1), p.path[p.path.length - 1]);
+            // 集まりの欄は中身の無い {} / [] にして残す (欄の場所が残るので、戻すと 1 文字も違わない)
+            for (const p of def.parts) if (t !== null && !same(partValueAt(nowDoc, p.path), partValueAt(restNow, p.path))) t = setJsonMemberText(t, p.path.slice(0, -1), p.path[p.path.length - 1], null, [], p.kind === "map" ? "{}" : "[]");
             let ok = false;
             if (t !== null) { try { ok = sameOrdered(JSON.parse(t), restNow); } catch { ok = false; } }
             if (ok && t !== null) await writeJsonText(singleAbs, t);

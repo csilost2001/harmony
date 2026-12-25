@@ -12,7 +12,7 @@ import { SCALAR_REF_FIELDS, COMPOSITE_REF_FIELDS, ARRAY_REF_FIELDS, MAP_VALUE_RE
 import { _undoStore } from "./renameEntityUndo.js";
 import { walkAndReplace, fileExists, toRel } from "./renameEntityHelpers.js";
 import { formatDesignJson } from "./designFileFormat.js";
-import { collectionEntryFile, isCollectionSplitAt } from "./collectionStorage.js";
+import { collectionEntryFile, isCollectionSplitAt, withSplitTransitions } from "./collectionStorage.js";
 import { ER_LAYOUT_DEF, SCREEN_FLOW_POSITIONS_DEF, SCREEN_TRANSITIONS_DEF, isCollectionSplit } from "@harmony/shared";
 
 const parseOrUndefined = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };
@@ -46,6 +46,11 @@ interface RefSourceFile {
   absPath: string;
   /** 当該 file の生 JSON object (parsed) */
   data: unknown;
+  /**
+   * 1 件 1 ファイルの形 (#1831) のファイルで見つけた場所を、前の形のファイルの場所として出す (予行の返り・参照元を、移す前と後で同じにする)。
+   * jsonPointer の頭の `/value` を prefix に置き換える
+   */
+  legacy?: { filePath: string; entityKind: string; entityId: string; prefix: string };
 }
 
 async function assertReferenceJsonReadable(absPath: string): Promise<void> {
@@ -342,9 +347,22 @@ export async function scanAllRefs(
   // 8b. 画面の遷移を 1 本 1 ファイルにした形 (#1831): 遷移のファイル (遷移元・遷移先の画面 ID)
   const transitionsSplit = isCollectionSplit(SCREEN_TRANSITIONS_DEF, projectData);
   if (transitionsSplit) {
-    for (const abs of await collectJsonDirectoryPaths(path.join(dataRoot, "screen-transitions"))) {
+    const assembled = await withSplitTransitions(projectData, root) as { entities?: { screenTransitions?: Array<{ id?: unknown }> } };
+    const indexOf = new Map((assembled.entities?.screenTransitions ?? []).map((t, i) => [t?.id, i]));
+    // 前の形の並び (遷移の並び) の順に見る (見つけた場所の並びを、移す前と同じにする)
+    const files = await collectJsonDirectoryPaths(path.join(dataRoot, "screen-transitions"));
+    const at = new Map<string, number>();
+    for (const abs of files) { const raw = await readFileContentOrNull(abs); try { at.set(abs, indexOf.get((JSON.parse(raw ?? "null") as { value?: { id?: unknown } } | null)?.value?.id) ?? Number.MAX_SAFE_INTEGER); } catch { at.set(abs, Number.MAX_SAFE_INTEGER); } }
+    files.sort((a, b) => (at.get(a)! - at.get(b)!) || (a < b ? -1 : a > b ? 1 : 0));
+    for (const abs of files) {
       const raw = await readFileContentOrNull(abs);
-      if (raw !== null) sources.push({ entityKind: "screenTransitions", entityId: `screen-transitions/${path.basename(abs)}`, absPath: abs, data: JSON.parse(raw) });
+      if (raw === null) continue;
+      const data = JSON.parse(raw) as { value?: { id?: unknown } };
+      const i = indexOf.get(data?.value?.id);
+      sources.push({
+        entityKind: "screenTransitions", entityId: `screen-transitions/${path.basename(abs)}`, absPath: abs, data,
+        ...(i !== undefined ? { legacy: { filePath: toRel(path.join(root, "harmony.json"), dataRoot), entityKind: "project", entityId: "harmony.json", prefix: `/entities/screenTransitions/${i}` } } : {}),
+      });
     }
   }
 
@@ -368,9 +386,21 @@ export async function scanAllRefs(
   const erLayout = erSplit ? null : await readErLayout(root);
   if (erSplit) {
     // 1 つ 1 ファイルの形 (#1831): 関連のファイル (テーブル ID)。位置のファイルは名前がテーブル ID (主ファイルに随伴して名前を変える)
-    for (const abs of await collectJsonDirectoryPaths(path.join(dataRoot, "er-layout", "logical-relations"))) {
+    const assembled = await readErLayout(root) as { logicalRelations?: Array<{ id?: unknown }> } | null;
+    const indexOf = new Map((assembled?.logicalRelations ?? []).map((t, i) => [t?.id, i]));
+    const files = await collectJsonDirectoryPaths(path.join(dataRoot, "er-layout", "logical-relations"));
+    const at = new Map<string, number>();
+    for (const abs of files) { const raw = await readFileContentOrNull(abs); try { at.set(abs, indexOf.get((JSON.parse(raw ?? "null") as { value?: { id?: unknown } } | null)?.value?.id) ?? Number.MAX_SAFE_INTEGER); } catch { at.set(abs, Number.MAX_SAFE_INTEGER); } }
+    files.sort((a, b) => (at.get(a)! - at.get(b)!) || (a < b ? -1 : a > b ? 1 : 0));
+    for (const abs of files) {
       const raw = await readFileContentOrNull(abs);
-      if (raw !== null) sources.push({ entityKind: "erLayoutRelations", entityId: `er-layout/logical-relations/${path.basename(abs)}`, absPath: abs, data: JSON.parse(raw) });
+      if (raw === null) continue;
+      const data = JSON.parse(raw) as { value?: { id?: unknown } };
+      const i = indexOf.get(data?.value?.id);
+      sources.push({
+        entityKind: "erLayoutRelations", entityId: `er-layout/logical-relations/${path.basename(abs)}`, absPath: abs, data,
+        ...(i !== undefined ? { legacy: { filePath: toRel(erLayoutFile(dataRoot), dataRoot), entityKind: "erLayout", entityId: "er-layout.json", prefix: `/logicalRelations/${i}` } } : {}),
+      });
     }
   }
   if (erLayout) {
@@ -454,7 +484,9 @@ export async function scanAllRefs(
     const from = collectionEntryFile(splitLayout.def, 0, dataRoot, oldId);
     const to = collectionEntryFile(splitLayout.def, 0, dataRoot, newId);
     if (await fileExists(from)) {
-      locations.push({ filePath: toRel(from, dataRoot), entityKind: splitLayout.kind, entityId: toRel(from, dataRoot), jsonPointer: "", oldValue: oldId });
+      // 予行の返り (参照元・改名の場所) は、前の形と同じ形で出す (移す前と後で MCP の返りを同じにする)
+      const single = splitLayout.kind === "screenFlowPositions" ? path.join(dataRoot, "screen-flow-positions.json") : erLayoutFile(dataRoot);
+      locations.push({ filePath: toRel(single, dataRoot), entityKind: splitLayout.kind, entityId: path.basename(single), jsonPointer: `/positions/${oldId.replace(/~/g, "~0").replace(/\//g, "~1")}`, oldValue: oldId });
       if (await fileExists(to)) onCollision(`${splitLayout.label}: 旧 id "${oldId}" と新 id "${newId}" の位置のファイルが同時に存在します (${toRel(to, dataRoot)})`);
     }
   }
@@ -537,11 +569,12 @@ export async function scanAllRefs(
       scalarFields, compositeFields, arrayFields, mapValueFields, oldId, newId,
       onMatch: (jsonPointer, oldValue) => {
         hitCount++;
+        const lg = src.legacy && jsonPointer.startsWith("/value") ? src.legacy : null;
         locations.push({
-          filePath: toRel(src.absPath, dataRoot),
-          entityKind: src.entityKind,
-          entityId: src.entityId,
-          jsonPointer,
+          filePath: lg ? lg.filePath : toRel(src.absPath, dataRoot),
+          entityKind: lg ? lg.entityKind : src.entityKind,
+          entityId: lg ? lg.entityId : src.entityId,
+          jsonPointer: lg ? `${lg.prefix}${jsonPointer.slice("/value".length)}` : jsonPointer,
           oldValue,
         });
       },

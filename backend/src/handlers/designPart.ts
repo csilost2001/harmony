@@ -40,6 +40,8 @@ import { handlePageLayoutTool } from "./pageLayout.js";
 import { handleDesignKindsTool, techStackPick } from "./designKinds.js";
 import { allStepIdsOf } from "./flowBatch.js";
 import { handleDesignOpsTool, validateErLayout } from "./designOps.js";
+import { collectionVersionSnapshot, isCollectionSplitAt, readCollectionVersioned } from "../collectionStorage.js";
+import { ER_LAYOUT_DEF } from "@harmony/shared";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const bad = (m: string) => new McpError(ErrorCode.InvalidParams, m);
@@ -71,6 +73,10 @@ export interface Target {
   label: string;
   /** 読み直す道具に渡す引数 (案内に出す) */
   readArgs: Record<string, unknown>;
+  /**
+   * 1 つのファイルでない設計 (1 つ 1 ファイルに分けた ER 図の配置。#1831) の読み方: 版と中身・覚えている版の中身。渡すと file の代わりに使う
+   */
+  reader?: { read: () => Promise<{ version: string; value: unknown } | null>; snapshot: (version: string) => unknown };
 }
 
 export interface KindSpec {
@@ -117,7 +123,14 @@ export async function targetOf(root: string, a: Record<string, unknown>): Promis
   const kind = a.kind as PartKind;
   if (!(PART_KINDS as readonly string[]).includes(kind)) throw bad(`kind は ${PART_KINDS.join(" / ")} のどれかです`);
   if (kind === "techStack") return { kind, file: harmonyFile(root), pick: techStackPick, label: "技術スタック (harmony.json の techStack)", readArgs: { kind } };
-  if (kind === "erLayout") return { kind, file: erLayoutFile(await resolveDataRoot(root)), label: "ER 図の配置 (er-layout.json)", readArgs: { kind } };
+  if (kind === "erLayout") {
+    const file = erLayoutFile(await resolveDataRoot(root));
+    // 1 つ 1 ファイルの形 (#1831) は、まとめた全体を読む (版はまとめた全体の版。get_er_layout と同じ)
+    if (await isCollectionSplitAt(ER_LAYOUT_DEF, root)) {
+      return { kind, file, label: "ER 図の配置 (er-layout.json)", readArgs: { kind }, reader: { read: () => readCollectionVersioned(ER_LAYOUT_DEF, root), snapshot: (v) => collectionVersionSnapshot(ER_LAYOUT_DEF, v) } };
+    }
+    return { kind, file, label: "ER 図の配置 (er-layout.json)", readArgs: { kind } };
+  }
   if (kind === "genericDefinition") {
     const dk = a.definitionKind;
     if (typeof dk !== "string" || !(GENERIC_DEFINITION_KINDS as readonly string[]).includes(dk)) throw bad(`genericDefinition には definitionKind が必要です (${GENERIC_DEFINITION_KINDS.join(" / ")})`);
@@ -141,7 +154,7 @@ export async function targetOf(root: string, a: Record<string, unknown>): Promis
 
 export async function readTarget(t: Target): Promise<{ version: string; doc: unknown }> {
   let got: Awaited<ReturnType<typeof readVersioned>>;
-  try { got = await readVersioned(t.file, t.pick); }
+  try { got = t.reader ? await t.reader.read() : await readVersioned(t.file, t.pick); }
   catch (e) { throw bad(`${t.label} のファイルを JSON として読めません (${(e as Error).message})。designer__check_design で確かめてください`); }
   if (!got) throw bad(`${t.label} が見つかりません (一覧の道具で id を確かめてください。作るときは、その種類の作る道具を使います)`);
   return { version: got.version, doc: got.value };
@@ -422,7 +435,7 @@ export const handleDesignPartTool: ToolHandler = async (name, args, root, sessio
     let mergedInfo: Record<string, unknown> = {};
     let baseDoc: unknown = null;
     if (!overwrite && baseVersion !== undefined && baseVersion !== cur.version) {
-      const base = snapshotOfVersion(t.file, baseVersion, t.pick);
+      const base = t.reader ? t.reader.snapshot(baseVersion) : snapshotOfVersion(t.file, baseVersion, t.pick);
       if (base === undefined) return refusal("version-unknown", t, cur.version, baseVersion);
       const why = conflictOf(base, cur.doc, ops);
       if (why) return refusal("conflict", t, cur.version, baseVersion, why);
