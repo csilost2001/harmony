@@ -389,7 +389,7 @@ describe("種類の一覧を、機械的に突き合わせる (新しい種類�
       if (s) mapped.add(path.basename(s));
     }
     // 独自部品の 1 件 1 ファイルの形 (#1801) は、別のワークスペースで確かめる (下の describe。両方の形を 1 つのワークスペースに置くと保存を断るため)
-    for (const rel of [SPLIT_FILE, CONV_FILE, TRANSITION_FILE, POSITION_FILE, ER_POSITION_FILE]) {
+    for (const rel of [SPLIT_FILE, CONV_FILE, TRANSITION_FILE, POSITION_FILE, ER_POSITION_FILE, EXT_FILE]) {
       const splitAbs = path.join(SPLIT_WS, rel);
       const sp = schemaFileFor(splitAbs, JSON.parse(await fs.readFile(splitAbs, "utf-8")));
       if (sp) mapped.add(path.basename(sp));
@@ -851,6 +851,8 @@ const CONV_FILE = "harmony/conventions/msg/stockShortage.json";
 const TRANSITION_FILE = "harmony/screen-transitions/tr-cart-to-confirm.json";
 const POSITION_FILE = "harmony/screen-flow-positions/positions/cart.json";
 const ER_POSITION_FILE = "harmony/er-layout/positions/cart.json";
+/** 拡張 1 件のファイル (#1832。SPLIT_WS で、拡張・点検の設定・運用の記録も 1 件 1 ファイルの形にする) */
+const EXT_FILE = "harmony/extension-entries/field-types/postalCode.json";
 let splitClient: Client;
 let closeSplit: (() => Promise<void>) | undefined;
 
@@ -869,6 +871,9 @@ beforeAll(async () => {
   // 画面の遷移・図の配置も 1 件 1 ファイルの形にする (#1831。ER 図の配置はサンプルに無いので置いてから)
   await fs.writeFile(path.join(SPLIT_WS, "harmony", "er-layout.json"), `${JSON.stringify({ $schema: "../../schemas/v3/er-layout.v3.schema.json", positions: { cart: { x: 10, y: 20 }, order: { x: 300, y: 20 } }, logicalRelations: [{ id: "rel-1", sourceTableId: "cart", targetTableId: "order", cardinality: "one-to-many" }], updatedAt: "2026-12-01T00:00:00.000Z" }, null, 2)}\n`);
   expect((await migrateStorage(SPLIT_WS, "split", { only: ["screen-transitions", "screen-flow-positions", "er-layout"], apply: true })).blocked).toBe(false);
+  // 拡張・点検の設定・運用の記録も 1 件 1 ファイルの形にする (#1832。項目の型の拡張はサンプルに無いので置いてから)
+  await fs.writeFile(path.join(SPLIT_WS, "harmony", "extensions", "field-types.json"), `${JSON.stringify({ namespace: "retail", fieldTypes: [{ kind: "postalCode", label: "郵便番号" }, { kind: "phoneNumber", label: "電話番号" }] }, null, 2)}\n`);
+  expect((await migrateStorage(SPLIT_WS, "split", { only: ["extensions", "design-check", "ops-records"], apply: true })).blocked).toBe(false);
   // 一覧の要約がファイルと食い違う retail は、最初の harmony.json の書き込みで 1 回だけ直る (#1803 の決まり。上の WS と同じ)。比べの元をそろえておく
   await repairRegistry(SPLIT_WS, true);
   const { readProject: rp, writeProject: wp } = await import("./projectStorage.js");
@@ -1027,6 +1032,38 @@ describe("画面の遷移・図の配置 (1 件 1 ファイルの形。#1831)", 
     expect(changed(before, await snapshot(SPLIT_WS))).toEqual([ER_POSITION_FILE]);
     const erUi = await fs.readFile(path.join(SPLIT_WS, ER_POSITION_FILE), "utf-8");
     expect(erUi).toBe(formatDesignJson(path.join(SPLIT_WS, ER_POSITION_FILE), JSON.parse(erUi)));
+  });
+});
+
+describe("拡張・点検の設定・運用の記録 (1 件 1 ファイルの形。#1832)", () => {
+  const loadExt = async () => ((await ui(miscHandlers, "getExtensions", {}, SPLIT_WS)) as Obj).fieldTypes as Obj;
+  const loadCheck = async () => (await ui(analysisHandlers, "designCheck.load", {}, SPLIT_WS)) as { settings: { suppressions: Obj[]; rules: Obj[] } };
+
+  it("開くだけでは、どのファイルも書き換えない (画面の読み込み・MCP の読み取り)", async () => {
+    const before = await snapshot(SPLIT_WS);
+    await loadExt(); await loadCheck();
+    await mcp("designer__list_extensions", {}, splitClient);
+    await mcp("designer__list_review_comments", { status: "all" }, splitClient);
+    await mcp("designer__check_generation_drift", {}, splitClient);
+    await mcp("designer__check_design", {}, splitClient);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([]);
+  });
+
+  it("開いて何も変えずに画面から保存しても (欄の並びを変えて送っても)、どのファイルも 1 バイトも変わらない", async () => {
+    const before = await snapshot(SPLIT_WS);
+    await ui(miscHandlers, "saveExtensionPackage", { type: "fieldTypes", content: touched(await loadExt()) }, SPLIT_WS);
+    const c = await loadCheck();
+    await ui(analysisHandlers, "designCheck.saveRules", { rules: c.settings.rules.map((r) => touched(r)) }, SPLIT_WS);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([]);
+  });
+
+  it("中身を変えたときは、その 1 件のファイルだけが変わり、書き方と欄の並びがそろう", async () => {
+    const before = await snapshot(SPLIT_WS);
+    const ext = await loadExt();
+    await ui(miscHandlers, "saveExtensionPackage", { type: "fieldTypes", content: touched({ ...ext, fieldTypes: (ext.fieldTypes as Obj[]).map((x) => (x.kind === "postalCode" ? { ...x, label: "郵便番号 (直した)" } : x)) }) }, SPLIT_WS);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([EXT_FILE]);
+    const text = await fs.readFile(path.join(SPLIT_WS, EXT_FILE), "utf-8");
+    expect(text).toBe(formatDesignJson(path.join(SPLIT_WS, EXT_FILE), JSON.parse(text)));
   });
 });
 
