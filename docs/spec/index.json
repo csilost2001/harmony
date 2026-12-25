@@ -45,6 +45,13 @@
       "category": "ops"
     },
     {
+      "file": "docs/spec/conventions-storage.md",
+      "title": "規約を 1 件 1 ファイルで保存する (#1830)",
+      "description": "規約 (conventions) を 1 件 1 ファイル (conventions/<区分>/<キー>.json) で保存する形。ファイルの名前・並び (order)・両方の形・3 方向の書き込み・移す命令と戻す命令・使う側が変える所",
+      "status": "current",
+      "category": "ops"
+    },
+    {
       "file": "docs/spec/conversion-guideline-for-ai.md",
       "title": "Markdown → Harmony JSON 変換ガイドライン (AI 向け)",
       "description": "Status: 🟡 draft v0.1 (RFC) — ISSUE #1060 Q7-Q11 決定を反映 起点 spec: [generic-definition-layer.md](generic-definition-layer.md) スキル起点: [ai-skills/import-md/SKILL.md](../../a…",

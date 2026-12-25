@@ -25,6 +25,7 @@ import { jsonMemberValueText, removeJsonMemberText, setJsonMemberText } from "./
 import { readFileVersion, unlinkIfExists } from "./writeExpectations.js";
 import { harmonyVersion } from "./workspaceFormatGuard.js";
 import { BACKUP_DIR } from "./fileBackup.js";
+import { REVALIDATE_MS, isWatchedWorkspace, onDesignFileChanged } from "./registrySummaries.js";
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
@@ -104,13 +105,83 @@ async function readEntrySources(dataRoot: string): Promise<ConventionEntrySource
 
 export interface ConventionsStore extends MergedConventions { dataRoot: string }
 
-/** 規約を、いまの保存の形で読んでまとめる (書き込まない) */
+/**
+ * まとめた結果の写し (データフォルダ → 結果)。1 件ずつのファイルが数千あると、全部の状態を見るだけで時間がかかる (#1830 の 8 章)。
+ * 規約のフォルダと区分のフォルダの更新時刻 (ファイルを足す・消す・置き換えると変わる) が同じなら、
+ * - ファイルの監視が動いているワークスペース: 監視の知らせ・Harmony の書き込みがあるまで使う
+ * - 動いていないワークスペース: 5 秒以内なら使う (その場で書き換えるエディタの直しは、5 秒たつと読み直す。一覧の要約の写しと同じ決まり)
+ */
+interface StoreCache {
+  store: ConventionsStore; sig: string; checkedAt: number; version?: string | null;
+  /** まとめる前の読んだもの (ファイルの道 → 読んだもの)。Harmony の書き込み・監視の知らせのあったファイルだけを読み直す */
+  sources: Map<string, ConventionEntrySource>;
+  /** 変わったかもしれないファイル (読み直す) */
+  dirty: Set<string>;
+  split: boolean;
+}
+const storeCache = new Map<string, StoreCache>();
+/** まとめ直した回数 (中身が変わるたびに増える。点検の写しの鍵 dataSignature が、1 件ずつのファイルを全部調べずに使う) */
+let generation = 0;
+const storeGeneration = new WeakMap<ConventionsStore, number>();
+onDesignFileChanged((abs) => {
+  for (const [k, c] of storeCache) if (abs.startsWith(path.join(k, CONVENTIONS_DIR) + path.sep)) c.dirty.add(abs);
+});
+/** 書いた・消したファイルを読み直す印 (写しは捨てない) */
+const markStoreDirty = (dataRoot: string, abs: string): void => { storeCache.get(dataRoot)?.dirty.add(path.resolve(abs)); };
+const forgetStore = (dataRoot: string): void => { storeCache.delete(dataRoot); };
+
+/** 規約のフォルダ・catalog.json・区分のフォルダの状態 (ファイルの足す・消す・置き換えで変わる) */
+async function folderSignature(dataRoot: string): Promise<string> {
+  const dir = conventionsDir(dataRoot);
+  const parts: string[] = [];
+  const sigOf = async (p: string) => { try { const st = await fs.stat(p); return `${st.mtimeMs}:${st.size}:${st.ino}`; } catch { return "-"; } };
+  parts.push(await sigOf(dir), await sigOf(conventionsFile(dataRoot)));
+  let dirs: import("node:fs").Dirent[] = [];
+  try { dirs = await fs.readdir(dir, { withFileTypes: true }); } catch { /* 無い */ }
+  for (const d of dirs) if (d.isDirectory() && !d.name.startsWith(".")) parts.push(`${d.name}=${await sigOf(path.join(dir, d.name))}`);
+  return parts.join("|");
+}
+
+/** 規約を、いまの保存の形で読んでまとめる (書き込まない。返りは写しの中身なので、直さないこと) */
 export async function readConventionsStore(root: string): Promise<ConventionsStore> {
   const dataRoot = await resolveDataRoot(root);
   const split = await splitMarked(root);
-  const cat = await readCached(conventionsFile(dataRoot));
-  const files = await readEntrySources(dataRoot);
-  return { ...mergeConventionsSources({ split, catalog: cat ? (cat.error !== undefined ? { error: cat.error } : { doc: cat.doc }) : null, files }), dataRoot };
+  const sig = `${split}|${await folderSignature(dataRoot)}`;
+  const hit = storeCache.get(dataRoot);
+  const fresh = !!hit && hit.split === split && (isWatchedWorkspace(root) || Date.now() - hit.checkedAt < REVALIDATE_MS);
+  if (hit && fresh && hit.sig === sig && hit.dirty.size === 0) return hit.store;
+  const catFile = conventionsFile(dataRoot);
+  let sources: Map<string, ConventionEntrySource>;
+  if (hit && fresh && hit.dirty.size > 0) {
+    // 知らせのあったファイルだけを読み直す (Harmony の書き込み・監視の知らせ)。フォルダの更新時刻の違いは、その書き込みのもの
+    sources = new Map(hit.sources);
+    for (const abs of hit.dirty) {
+      if (abs === path.resolve(catFile)) continue;
+      const rel = path.relative(conventionsDir(dataRoot), abs).split(path.sep);
+      if (rel.length !== 2 || !rel[1].endsWith(".json") || rel.some((x) => x.startsWith("."))) continue;
+      const r = await readCached(abs);
+      if (r) sources.set(abs, { dir: rel[0], name: rel[1], ...(r.error !== undefined ? { error: r.error } : { doc: r.doc }) });
+      else sources.delete(abs);
+    }
+  } else {
+    sources = new Map((await readEntrySources(dataRoot)).map((x) => [path.join(conventionsDir(dataRoot), x.dir, x.name), x]));
+  }
+  const cat = await readCached(catFile);
+  const store = { ...mergeConventionsSources({ split, catalog: cat ? (cat.error !== undefined ? { error: cat.error } : { doc: cat.doc }) : null, files: [...sources.values()] }), dataRoot };
+  const same = hit && stableJson(hit.store.catalog) === stableJson(store.catalog) && hit.store.mode === store.mode && hit.store.issues.length === store.issues.length;
+  storeGeneration.set(store, same ? storeGeneration.get(hit!.store)! : ++generation);
+  storeCache.set(dataRoot, { store, sig, checkedAt: hit && fresh && hit.dirty.size > 0 ? hit.checkedAt : Date.now(), sources, dirty: new Set(), split });
+  return store;
+}
+
+/**
+ * 点検・設計書の入力の写しの鍵 (dataSignature) に入れる、規約のフォルダの署名。1 件ずつのファイルを全部調べず、まとめた結果の写しの代 (中身が変わると変わる) を返す。
+ * 前の形・規約のフォルダが無いときは null (ふつうに 1 件ずつ調べる)
+ */
+export async function conventionsFolderToken(root: string): Promise<string | null> {
+  if (!(await splitMarked(root))) return null;
+  const store = await readConventionsStore(root);
+  return `conventions#${storeGeneration.get(store) ?? 0}`;
 }
 
 /**
@@ -134,8 +205,12 @@ const sha = (text: string): string => createHash("sha256").update(text).digest("
  */
 export async function readConventionsVersion(root: string): Promise<string | null> {
   if (!(await splitMarked(root))) return readFileVersion(conventionsFile(await resolveDataRoot(root)));
-  const c = (await readConventionsStore(root)).catalog;
-  return c === null ? null : sha(JSON.stringify(c));
+  const store = await readConventionsStore(root);
+  const hit = storeCache.get(store.dataRoot);
+  if (hit && hit.store === store && hit.version !== undefined) return hit.version;
+  const v = store.catalog === null ? null : sha(JSON.stringify(store.catalog));
+  if (hit && hit.store === store) hit.version = v;
+  return v;
 }
 
 /** いまが新しい形 (1 件 1 ファイル) か */
@@ -206,6 +281,7 @@ export async function writeConventions(data: unknown, root: string, opts: { base
       if (!rel) continue;
       const abs = path.join(dataRoot, ...rel.split("/"));
       if (await unlinkIfExists(abs)) removed.push(rel);
+      markStoreDirty(dataRoot, abs);
       await fs.rmdir(path.dirname(abs)).catch(() => undefined); // 区分のフォルダが空になったら消す (中にファイルがあれば消えない)
     }
     if (plan.rest) {
@@ -569,8 +645,7 @@ export async function migrateConventionsStorage(root: string, to: ConventionsSto
     return withFileLock(file, () => conventionsLockContext.run(file, async () => {
       const p = await plan();
       if (p.report.noop || p.report.blockers.length) return { ...p.report, dryRun: false };
-      await p.run();
-      markCache.delete(harmonyFile(root));
+      try { await p.run(); } finally { markCache.delete(harmonyFile(root)); forgetStore(dataRoot); }
       return { ...p.report, dryRun: false };
     }));
   }));
@@ -582,6 +657,6 @@ export function conventionEntryValue(doc: unknown, category: string, key: string
 }
 
 /** 試験用: 読み出しの写しを忘れる */
-export function clearConventionsCache(): void { fileCache.clear(); markCache.clear(); }
+export function clearConventionsCache(): void { fileCache.clear(); markCache.clear(); storeCache.clear(); }
 
 export { conventionEntryOfFile };

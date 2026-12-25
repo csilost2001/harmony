@@ -186,7 +186,7 @@ testScenarios 設計時に、各 `dbAccess SELECT` で使用するテーブル�
 
 ### Rule 10: `@conv.*` 参照の catalog 整合 (#486 で発覚)
 
-- フロー内で参照する全 `@conv.*` キーが `examples/<project-id>/conventions/catalog.json` に存在することを確認
+- フロー内で参照する全 `@conv.*` キーが `examples/<project-id>/conventions/catalog.json` (1 件 1 ファイルの形のワークスペースでは `conventions/<区分>/<キー>.json`。どちらの形でも MCP の `designer__get_conventions` で読める。docs/spec/conventions-storage.md) に存在することを確認
 - 典型ミス: ADR で `@conv.limit.maxDeliveryAttempts` を仕様化したが catalog 追加を忘れる → runtime で undefined 解決、condition が常に false
 - 対処: 新規 `@conv.*` キーを使うときは必ず catalog にも追加 (本 PR で追加するか、別 ISSUE で先行追加)
 
@@ -586,7 +586,7 @@ npm run validate:samples -- ../examples/<projectId>
 
 **fail した場合の対処**:
 - `UNKNOWN_COLUMN` → SELECT 句を見直す or テーブル定義を更新
-- `UNKNOWN_CONV_LIMIT` 等 → `examples/<project-id>/conventions/catalog.json` に追加 or 既存キーへ修正
+- `UNKNOWN_CONV_LIMIT` 等 → `designer__update_convention_entries` で追加 (どちらの保存の形でも同じ) or 既存キーへ修正
 - `UNKNOWN_HANDLER_FLOW` → 画面項目側 `handlerFlowId` を本フロー id に修正 (画面側 JSON 編集が必要なら同 PR or 別 ISSUE で整合)
 - `UNKNOWN_HANDLER_ACTION` (#1019) → 画面項目側 `handlerActionId` を本フローの `actions[].id` に修正
 - `AMBIGUOUS_HANDLER_ACTION` (#1019) → 複数 action を持つフローを呼ぶ event は `handlerActionId` を必須化 (省略不可)

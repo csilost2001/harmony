@@ -325,6 +325,19 @@
       ]
     },
     {
+      "file": "schemas/v3/convention-entry.v3.schema.json",
+      "kind": "convention-entry",
+      "uri": "harmony://schema/convention-entry",
+      "title": "ConventionEntryFile (v3 規約 1 件のファイル)",
+      "description": "規約を 1 件 1 ファイルで保存する形 (#1830)。",
+      "rootRequired": [
+        "order",
+        "value"
+      ],
+      "defCount": 0,
+      "defs": []
+    },
+    {
       "file": "schemas/v3/conventions.v3.schema.json",
       "kind": "conventions",
       "uri": "harmony://schema/conventions",

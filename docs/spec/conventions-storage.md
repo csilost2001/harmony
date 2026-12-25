@@ -135,6 +135,8 @@ category: ops
 
 ## 7. 使う側が変える所
 
+1 回目の移しの手順 (予行の読み方・1 つのコミット・開いている枝・戻し方・移したあとの確かめ) は [保存の形を移す手引き](../user-guide/storage-migration.md)。
+
 - **前の版の Harmony は新しい形を開けない** (印で断る。[schema-migration.md](schema-migration.md))。前の版と並べて使う間は、移さないか、`to: "single"` で前の形に戻す
 - `conventions/catalog.json` を直接読む自作の道具・生成の手順は、1 件ずつのファイルも読む (読む決まりは上の 2 章。`scripts/lib/load-workspace.mjs` の `readConventionsFromDataDir`、MCP の `get_conventions` を使えば、どちらの形も同じに読める)。`@conv.<区分>.<キー>` の参照は変わらない
 - `catalog.json` を直接書く自作の道具は、新しい形では書いた区分が「両方の形」になり、保存が断られる。MCP の `update_convention_entries` を使うか、1 件のファイルを直接直す

@@ -348,7 +348,7 @@ describe("両方の形があるとき (移す前に作った枝を取り込ん�
     expect(c.msg.stockShortage.template).toBe("新しい形で直した");
     expect(c.msg.fromOldBranch.template).toBe("前の枝で足した");
     const issues = await collectConventionsStorageIssues(root);
-    expect(issues.map((i) => i.detail.slice(0, 20)).join("\n")).toMatch(/both-forms/);
+    expect(issues.map((i) => (i.detail ?? "").slice(0, 20)).join("\n")).toMatch(/both-forms/);
     await expect(writeConventions({ ...c, version: "9.9.9" }, root)).rejects.toBeInstanceOf(ConventionsBothFormsError);
     // 移し直す: 予行で違う値を見せ、実行で片付く
     const dry = await migrate(root, "split", false);

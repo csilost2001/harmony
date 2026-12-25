@@ -8,14 +8,19 @@ import path from "node:path";
 import { resolveDataRoot } from "./projectStorage.js";
 import { runSignatureScan } from "./security/heavyReads.js";
 
-async function sigOfDir(dir: string, out: string[]): Promise<void> {
+async function sigOfDir(dir: string, out: string[], folderToken?: (absDir: string) => Promise<string | null>): Promise<void> {
   let entries: import("node:fs").Dirent[];
   try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
   const stats = await Promise.all(entries.map(async (e) => {
     const p = path.join(dir, e.name);
     // 隠しフォルダ (.harmony-backups / .harmony-journal など。設計のデータではない) は署名に入れない
     if (e.isDirectory() && e.name.startsWith(".")) return "";
-    if (e.isDirectory()) { const sub: string[] = []; await sigOfDir(p, sub); return sub.join("|"); }
+    if (e.isDirectory()) {
+      // 1 件 1 ファイルの規約 (#1830) のフォルダは、規約の読み出しの写しの代で代える (数千のファイルを毎回調べない)
+      const token = folderToken ? await folderToken(p).catch(() => null) : null;
+      if (token !== null) return token;
+      const sub: string[] = []; await sigOfDir(p, sub, folderToken); return sub.join("|");
+    }
     try { const st = await fs.stat(p); return `${e.name}:${st.size}:${Math.round(st.mtimeMs)}`; } catch { return `${e.name}:?`; }
   }));
   out.push(...stats.sort());
@@ -25,7 +30,11 @@ export async function dataSignature(root: string): Promise<string> {
   const parts: string[] = [];
   try { const st = await fs.stat(path.join(root, "harmony.json")); parts.push(`harmony.json:${st.size}:${Math.round(st.mtimeMs)}`); } catch { parts.push("harmony.json:-"); }
   const dataRoot = await resolveDataRoot(root).catch(() => null);
-  if (dataRoot) await sigOfDir(dataRoot, parts);
+  if (dataRoot) {
+    const conventionsDir = path.join(dataRoot, "conventions");
+    const { conventionsFolderToken } = await import("./conventionsStorage.js");
+    await sigOfDir(dataRoot, parts, async (absDir) => (absDir === conventionsDir ? conventionsFolderToken(root) : null));
+  }
   return parts.join("|");
 }
 
