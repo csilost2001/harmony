@@ -59,8 +59,9 @@ export const tableHandlers: RpcHandlerMap = {
   },
 
   saveErLayout: async ({ params, root, wsId, clientId, respond, bridge }) => {
-    const { data } = (params ?? {}) as { data: unknown };
-    await writeErLayout(data, root());
+    // base: 画面がその配置を読んだときの全体 (#1831)。あれば、読んだときから変えた所だけを書く (無ければ渡した全体で置き換える)
+    const { data, base } = (params ?? {}) as { data: unknown; base?: unknown };
+    await writeErLayout(data, root(), base !== undefined && base !== null ? { base } : {});
     respond({ success: true });
     bridge.broadcast({ wsId: wsId(), event: "erLayoutChanged", data: {}, excludeClientId: clientId });
   },
@@ -71,8 +72,9 @@ export const tableHandlers: RpcHandlerMap = {
   },
 
   saveScreenFlowPositions: async ({ params, root, wsId, clientId, respond, bridge }) => {
-    const { data } = (params ?? {}) as { data: unknown };
-    await writeScreenFlowPositions(data, root());
+    // base: 画面がその配置を読んだときの全体 (#1831)。あれば、読んだときから変えた所だけを書く (無ければ渡した全体で置き換える)
+    const { data, base } = (params ?? {}) as { data: unknown; base?: unknown };
+    await writeScreenFlowPositions(data, root(), base !== undefined && base !== null ? { base } : {});
     respond({ success: true });
     bridge.broadcast({ wsId: wsId(), event: "screenFlowPositionsChanged", data: {}, excludeClientId: clientId });
   },

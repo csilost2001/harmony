@@ -19,7 +19,8 @@ import {
 } from "./projectStorage.js";
 import { resolveDataRoot, screenFlowPositionsFile, withProjectLock } from "./storageCore.js";
 import { assertHarmonyStillValid } from "./handlers/table.js";
-import { newScreenTransitionId } from "@harmony/shared";
+import { SCREEN_FLOW_POSITIONS_DEF, newScreenTransitionId } from "@harmony/shared";
+import { isCollectionSplitAt } from "./collectionStorage.js";
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
@@ -225,15 +226,16 @@ export async function addScreenToFiles(root: string, input: AddScreenFileInput):
       }, root);
     try {
       positions[id] = { x: position.x, y: position.y, width: NODE_W, height: NODE_H };
-      await writeScreenFlowPositions({ ...positionsDoc, positions, updatedAt: now }, root);
+      // 読んだときの全体を base に添える (足した 1 つだけが書かれる。鍵の外で画面が動かした箱を戻さない。#1831)
+      await writeScreenFlowPositions({ ...positionsDoc, positions, updatedAt: now }, root, prevPositions !== null ? { base: prevPositions } : {});
       await writeProject(next, root);
     } catch (e) {
       // 失敗した所より前に書いたもの (実体・位置) を、全て戻す。戻せなかったものは、元のエラーに添えて知らせる
       const leftovers: string[] = [];
       await deleteScreenFile(id, root).catch(() => leftovers.push(`screens/${id}.json`));
       try {
-        if (prevPositions === null) await fs.rm(screenFlowPositionsFile(await resolveDataRoot(root)), { force: true });
-        else await writeScreenFlowPositions(prevPositions, root);
+        if (prevPositions === null && !(await isCollectionSplitAt(SCREEN_FLOW_POSITIONS_DEF, root))) await fs.rm(screenFlowPositionsFile(await resolveDataRoot(root)), { force: true });
+        else await writeScreenFlowPositions(prevPositions ?? { positions: {} }, root);
       } catch { leftovers.push("screen-flow-positions.json"); }
       if (leftovers.length > 0) {
         throw new Error(`${e instanceof Error ? e.message : String(e)}。巻き戻しにも失敗しました (残っているファイル: ${leftovers.join(", ")})`, { cause: e });
@@ -316,7 +318,7 @@ export async function removeScreenFromFiles(root: string, screenId: string): Pro
       delete positions[screenId];
       let hadTrans = false;
       for (const id of removedEdgeIds) if (id in trans) { delete trans[id]; hadTrans = true; }
-      if (hadPos || hadTrans) await writeScreenFlowPositions({ ...raw, positions, transitions: trans, updatedAt: now }, root);
+      if (hadPos || hadTrans) await writeScreenFlowPositions({ ...raw, positions, transitions: trans, updatedAt: now }, root, { base: raw });
     }
   });
 }
@@ -390,7 +392,7 @@ export async function removeEdgeFromFiles(root: string, edgeId: string): Promise
     if (isRecord(raw) && isRecord(raw.transitions) && edgeId in raw.transitions) {
       const trans = { ...raw.transitions };
       delete trans[edgeId];
-      await writeScreenFlowPositions({ ...raw, transitions: trans, updatedAt: now }, root);
+      await writeScreenFlowPositions({ ...raw, transitions: trans, updatedAt: now }, root, { base: raw });
     }
   });
 }

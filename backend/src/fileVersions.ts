@@ -15,7 +15,7 @@ import { genericDefinitionsDir, withProjectLock } from "./storageCore.js";
 import { summaryOfData } from "./registrySummaries.js";
 import { sameJsonValue } from "./designFileFormat.js";
 import {
-  actionsDir, conventionsFile, extensionsDir, harmonyFile, layoutComponentFile, layoutComponentsFile, layoutComponentsStorageModeOf, readEntityReadOnly, readProject, resolveDataRoot, screenFlowPositionsFile, erLayoutFile, writeErLayout,
+  actionsDir, conventionsFile, extensionsDir, harmonyFile, layoutComponentFile, layoutComponentsFile, layoutComponentsStorageModeOf, readEntityReadOnly, readProject, resolveDataRoot, screenFlowPositionsFile, erLayoutFile, writeErLayout, readScreenFlowPositions,
   readConventions, upsertLayoutComponent, writeBusinessFlow, writeConventions, writeExtensionsFile, writeGenericDefinition, writePageLayout, writeProcessFlow, writeProject,
   writeReport, writeScreenEntity, writeScreenFlowPositions, writeSequence, writeTable, writeView, writeViewDefinition, type ExtensionFileKind,
 } from "./projectStorage.js";
@@ -23,8 +23,9 @@ import { EXTENSION_FILE_NAMES } from "./projectStorageSchema.js";
 import { listBackupVersions, readBackupVersion, readRemovedContext, versionIdToIso, type BackupVersion } from "./fileBackup.js";
 import { registrySnapshotOf, type RegistrySnapshot, type ScreenFlowSnapshot } from "./removalContext.js";
 import { assertKind, assertSafeName } from "./security/idValidator.js";
-import { catalogHasEntries, componentOfFile, isBuiltInConventionCategory } from "@harmony/shared";
+import { catalogHasEntries, componentOfFile, isBuiltInConventionCategory, ER_LAYOUT_DEF, SCREEN_FLOW_POSITIONS_DEF, SCREEN_TRANSITIONS_DEF, collectionEntryOfFile, hasLegacyCollection, partItems, partValueAt, withPartValue, type CollectionSplitDef } from "@harmony/shared";
 import { conventionEntryFile, conventionEntryOfFile, conventionEntryValue, isConventionsSplitAt, withConventionsLock } from "./conventionsStorage.js";
+import { collectionEntryFile, collectionSingleFile, isCollectionSplitAt, readCollectionDoc } from "./collectionStorage.js";
 
 type Rec = Record<string, unknown>;
 
@@ -54,7 +55,7 @@ export const VERSIONED_RESOURCE_TYPES = [...Object.keys(DIRS), "generic-definiti
 export const RESOURCE_TYPE_LABELS: Record<string, string> = {
   "table": "テーブル", "process-flow": "処理フロー", "view": "DB ビュー", "view-definition": "ビュー定義", "sequence": "シーケンス",
   "business-flow": "業務フロー", "report": "帳票", "page-layout": "ページレイアウト", "screen": "画面", "generic-definition": "汎用定義",
-  "convention": "規約", "tech-stack": "技術スタック", "layout-component": "独自部品", "screen-flow": "画面フローの位置", "er-layout": "ER 図の配置", "extension": "拡張",
+  "convention": "規約", "tech-stack": "技術スタック", "layout-component": "独自部品", "screen-flow": "画面フロー (位置・遷移)", "er-layout": "ER 図の配置", "extension": "拡張",
 };
 
 /** 版の対象: どのファイルの版か・ファイルの一部ならその取り出し方 */
@@ -72,6 +73,28 @@ interface VersionTarget {
 
 const isRec = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
 const toRel = (root: string, abs: string): string => path.relative(root, abs).split(path.sep).join("/");
+
+/**
+ * 画面フロー・ER 図の 1 件の版の id (#1831)。screen-flow: `positions/<画面・グループの id>`・`transitions/<遷移の id>` (線の付け所)・
+ * `screen-transitions/<遷移の id>` (遷移そのもの)。er-layout: `positions/<テーブルの id>`・`logical-relations/<関連の id>`。全体 (id が無い・種類の名前) は null
+ */
+export function collectionItemIdOf(resourceType: string, id: string): { def: CollectionSplitDef; part: number; id: string } | null {
+  const at = id.indexOf("/");
+  if (at <= 0) return null;
+  const head = id.slice(0, at), rest = id.slice(at + 1);
+  if (!rest) return null;
+  if (resourceType === "screen-flow") {
+    if (head === "positions") return { def: SCREEN_FLOW_POSITIONS_DEF, part: 0, id: rest };
+    if (head === "transitions") return { def: SCREEN_FLOW_POSITIONS_DEF, part: 1, id: rest };
+    if (head === "screen-transitions") return { def: SCREEN_TRANSITIONS_DEF, part: 0, id: rest };
+  }
+  if (resourceType === "er-layout") {
+    if (head === "positions") return { def: ER_LAYOUT_DEF, part: 0, id: rest };
+    if (head === "logical-relations") return { def: ER_LAYOUT_DEF, part: 1, id: rest };
+  }
+  return null;
+}
+const pickItem = (def: CollectionSplitDef, part: number, id: string) => (doc: unknown): unknown => partItems(def.parts[part].kind, partValueAt(doc, def.parts[part].path)).find((x) => x.id === id)?.value;
 
 /** 規約 1 件の id (`<区分>/<キー>`。最初の `/` で分ける)。全体 (id が無い・convention・singleton など `/` の無いもの) は null */
 export function conventionEntryIdOf(id: string): { category: string; key: string } | null {
@@ -139,8 +162,15 @@ async function versionTarget(root: string, resourceType: string, resourceId: str
       const inFile = { relPath: toRel(root, conventionEntryFile(dataRoot, entry.category, entry.key)), pick: (d: unknown) => conventionEntryOfFile(d)?.value };
       return (await isConventionsSplitAt(root)) ? { ...inFile, also: [inCatalog] } : { ...inCatalog, also: [inFile] };
     }
-    case "screen-flow": return { relPath: toRel(root, screenFlowPositionsFile(dataRoot)) };
-    case "er-layout": return { relPath: toRel(root, erLayoutFile(dataRoot)) };
+    case "screen-flow":
+    case "er-layout": {
+      // 1 件の版 (#1831): 1 件 1 ファイルの形ではそのファイル、前の形では前の形のファイルの中の 1 件。もう一方の形の版も一覧に出る
+      const item = collectionItemIdOf(resourceType, resourceId);
+      if (!item) return { relPath: toRel(root, resourceType === "screen-flow" ? screenFlowPositionsFile(dataRoot) : erLayoutFile(dataRoot)) };
+      const inSingle = { relPath: toRel(root, collectionSingleFile(item.def, root, dataRoot)), pick: pickItem(item.def, item.part, item.id) };
+      const inFile = { relPath: toRel(root, collectionEntryFile(item.def, item.part, dataRoot, item.id)), pick: (d: unknown) => collectionEntryOfFile(d)?.value };
+      return (await isCollectionSplitAt(item.def, root)) ? { ...inFile, also: [inSingle] } : { ...inSingle, also: [inFile] };
+    }
     case "extension": return { relPath: toRel(root, path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[extensionTypeOf(resourceId)])) };
     case "tech-stack": return { relPath: toRel(root, harmonyFile(root)), pick: (d) => (isRec(d) ? d.techStack : undefined) };
     case "layout-component": {
@@ -238,6 +268,11 @@ export async function readEntityVersion(root: string, resourceType: string, reso
 
 /** いまの内容 (ファイルの一部の設計は、その部分)。無ければ undefined */
 export async function readCurrentVersioned(root: string, resourceType: string, resourceId: string): Promise<unknown> {
+  // 画面フロー・ER 図の配置の全体は、1 件 1 ファイルの形ではまとめたもの (#1831)
+  if ((resourceType === "screen-flow" || resourceType === "er-layout") && !collectionItemIdOf(resourceType, resourceId)) {
+    const def = resourceType === "screen-flow" ? SCREEN_FLOW_POSITIONS_DEF : ER_LAYOUT_DEF;
+    if (await isCollectionSplitAt(def, root)) return (await readCollectionDoc(def, root)) ?? undefined;
+  }
   const target = await versionTarget(root, resourceType, resourceId);
   let doc: unknown;
   try { doc = JSON.parse(await fs.readFile(path.join(root, ...target.relPath.split("/")), "utf-8")); } catch { return undefined; }
@@ -279,8 +314,43 @@ async function writeVersion(root: string, resourceType: string, resourceId: stri
       });
       return;
     }
-    case "screen-flow": return writeScreenFlowPositions(data, root);
-    case "er-layout": return writeErLayout(data, root);
+    case "screen-flow":
+    case "er-layout": {
+      const item = collectionItemIdOf(resourceType, resourceId);
+      const write = resourceType === "screen-flow" ? writeScreenFlowPositions : writeErLayout;
+      if (item && item.def === SCREEN_TRANSITIONS_DEF) {
+        // 遷移 1 本だけを戻す: いまの遷移のその 1 本だけを置き換える (無ければ最後に足す)
+        await withProjectLock(root, async () => {
+          const project = await readProject(root);
+          if (!isRec(project)) throw new Error("harmony.json を読めません");
+          const p = SCREEN_TRANSITIONS_DEF.parts[0];
+          const list = (partValueAt(project, p.path) as unknown[] | undefined) ?? [];
+          const at = list.findIndex((t) => isRec(t) && t.id === item.id);
+          const nextList = at >= 0 ? list.map((t, i) => (i === at ? data : t)) : [...list, data];
+          await writeProject(withPartValue({ ...project }, p.path, nextList), root);
+        });
+        return;
+      }
+      const def = resourceType === "screen-flow" ? SCREEN_FLOW_POSITIONS_DEF : ER_LAYOUT_DEF;
+      const current = await readCollectionDoc(def, root);
+      if (item) {
+        // 1 件だけを戻す: いまの全体のその 1 件だけを置き換える (ほかの位置・関連は変えない)
+        const part = def.parts[item.part];
+        const items = partItems(part.kind, partValueAt(current, part.path));
+        const at = items.findIndex((x) => x.id === item.id);
+        const nextItems = at >= 0 ? items.map((x, i) => (i === at ? { id: x.id, value: data } : x)) : [...items, { id: item.id, value: data }];
+        const nextPart = part.kind === "map" ? Object.fromEntries(nextItems.map((x) => [x.id, x.value])) : nextItems.map((x) => x.value);
+        const base = isRec(current) ? current : { positions: {} };
+        return write(withPartValue({ ...base }, part.path, nextPart), root, isRec(current) ? { base: current } : {});
+      }
+      // 全体を戻す。1 件 1 ファイルの形で、版が集まりの外の欄だけ (新しい形の前の形のファイルの版) なら、位置・関連はいまのまま外の欄だけを戻す
+      if (await isCollectionSplitAt(def, root) && isRec(data) && !hasLegacyCollection(def, data) && isRec(current)) {
+        let next: Rec = { ...structuredClone(data as Rec) };
+        for (const part of def.parts) next = withPartValue(next, part.path, partValueAt(current, part.path));
+        return write(next, root, { base: current });
+      }
+      return write(data, root);
+    }
     case "extension": return writeExtensionsFile(extensionTypeOf(resourceId), data, root);
     case "layout-component": await upsertLayoutComponent(data as { id: string }, root); return;
     case "tech-stack":
@@ -479,7 +549,11 @@ async function restoreRegistry(root: string, resourceType: string, resourceId: s
   if (resourceType === "screen" && snap.screenFlow && (snap.screenFlow.position !== undefined || snap.screenFlow.transitionPositions)) {
     const dataRoot = await resolveDataRoot(root);
     let pos: Rec = {};
-    try { const raw = JSON.parse(await fs.readFile(screenFlowPositionsFile(dataRoot), "utf-8")) as unknown; if (isRec(raw)) pos = raw; } catch { /* 無ければ作る */ }
+    void dataRoot;
+    // いまの配置 (1 件 1 ファイルの形ではまとめたもの。#1831)。無ければ作る
+    const read = await readScreenFlowPositions(root).catch(() => null);
+    if (isRec(read)) pos = read;
+    const readBase = isRec(read) ? structuredClone(read) : undefined;
     const positions: Rec = isRec(pos.positions) ? { ...pos.positions } : {};
     const trans: Rec = isRec(pos.transitions) ? { ...pos.transitions } : {};
     let changed = false;
@@ -487,7 +561,7 @@ async function restoreRegistry(root: string, resourceType: string, resourceId: s
     for (const [id, p] of Object.entries(snap.screenFlow.transitionPositions ?? {})) {
       if ((out.transitionsRestored ?? []).includes(id) && !(id in trans)) { trans[id] = p; changed = true; }
     }
-    if (changed) await writeScreenFlowPositions({ ...pos, positions, transitions: trans, updatedAt: new Date().toISOString() }, root);
+    if (changed) await writeScreenFlowPositions({ ...pos, positions, transitions: trans, updatedAt: new Date().toISOString() }, root, readBase ? { base: readBase } : {});
   }
   return out;
 }

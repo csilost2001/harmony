@@ -114,6 +114,9 @@ const INTERNAL_KIND_TO_SINGLETON_RESOURCE_TYPE: Record<string, EditSessionResour
   project: "flow",
   screenFlowPositions: "flow",
   erLayout: "er-layout",
+  // 1 件 1 ファイルの形の画面の遷移・ER 図の関連 (#1831)
+  screenTransitions: "flow",
+  erLayoutRelations: "er-layout",
 };
 const SINGLETON_RESOURCE_ID = "singleton";
 

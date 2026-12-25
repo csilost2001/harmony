@@ -44,6 +44,7 @@ import { saveDraft, clearDraft, loadDraft } from "../utils/draftStorage";
 import { renumber, nextNo } from "../utils/listOrder";
 import {
   loadScreenFlowPositions,
+  loadScreenFlowPositionsWithBase,
   saveScreenFlowPositions,
   removePosition as layoutRemovePosition,
   removeTransitionLayout as layoutRemoveTransition,
@@ -649,7 +650,7 @@ export async function loadProject(): Promise<FlowProject> {
   // harmony.json と画面フローの位置は互いに依らないので、同時に問い合わせる (#1698)。
   // 順に待つと、一覧を開くたびに backend への往復が 2 回直列に並び、負荷の高いときに表示が遅れる。
   // 位置を使わない枝 (harmony.json も救済するデータも無い) では待たないので、失敗は使う枝で受ける
-  const layoutPending = loadScreenFlowPositions();
+  const layoutPending = loadScreenFlowPositionsWithBase();
   layoutPending.catch(() => undefined);
   const data = await readProjectShared();
   if (data) {
@@ -659,9 +660,10 @@ export async function loadProject(): Promise<FlowProject> {
       assertValidHarmony(persisted);
       await backend.saveProject(persisted);
     }
-    const layout = await layoutPending;
-    // 読んだときの一覧の写し (保存のとき backend へ添える。読んだときから変えた所だけが設計のファイルへ書かれる #1829)
-    return { ...ensureProjectDefaults(composeFlowProject(persisted, layout)), registryBase: snapshotEntityLists(data) };
+    const { layout, base: positionsBase } = await layoutPending;
+    // 読んだときの一覧の写し (保存のとき backend へ添える。読んだときから変えた所だけが設計のファイルへ書かれる #1829)。
+    // 画面フローの配置も、読んだときの全体を添える (読んだときから動かした箱・線だけが書かれる #1831)
+    return { ...ensureProjectDefaults(composeFlowProject(persisted, layout)), registryBase: snapshotEntityLists(data), ...(positionsBase ? { positionsBase } : {}) };
   }
   // backend が空応答の場合のみ、旧 localStorage データを 1 度きり救済して backend に書き戻す
   const local = loadPersistedFromLocalStorage();
@@ -669,7 +671,7 @@ export async function loadProject(): Promise<FlowProject> {
     // localStorage 側に保存されている screen-flow-positions も合わせて backend に migrate する。
     // 業務情報のみを backend に書き写し、座標を localStorage に置いたままにすると
     // 次回ロード時に backend layout (空) で localStorage layout を上書きしてしまうため。
-    const layout = await layoutPending;
+    const { layout } = await layoutPending;
     try {
       // AJV validation: schema 違反があれば localStorage→backend migration 書き戻しを中断し例外を投げる (#836)
       assertValidHarmony(local);
@@ -736,7 +738,9 @@ async function persistFlowProject(project: FlowProject): Promise<void> {
   await requireBackend().saveProject(persisted);
   // 保存した一覧を、次の保存の「読んだときの値」にする
   project.registryBase = snapshotEntityLists(persisted);
-  await saveScreenFlowPositions(layout);
+  // 配置は、読んだときの全体から変えた所だけを書く (#1831)。保存した全体を、次の保存の「読んだときの値」にする
+  await saveScreenFlowPositions(layout, project.positionsBase);
+  project.positionsBase = structuredClone(layout);
 }
 
 /**
@@ -888,10 +892,11 @@ export async function removeScreen(project: FlowProject, screenId: string): Prom
   await saveProject(project);
   // 念のため screen-flow-positions 側からも明示削除 (project.screens にもう存在しないので
   // decomposeFlowProject で positions[id] は再構築されないが、過去 layout の残骸を確実に消す)
-  const baseLayout = await loadScreenFlowPositions();
+  // いま読んだ全体を base に添える (消した 1 つだけが書かれる。#1831)
+  const { layout: baseLayout, base: readBase } = await loadScreenFlowPositionsWithBase();
   const cleared = layoutRemovePosition(baseLayout, screenId);
   if (cleared !== baseLayout) {
-    await saveScreenFlowPositions(cleared);
+    await saveScreenFlowPositions(cleared, readBase);
   }
   return true;
 }
@@ -943,10 +948,11 @@ export async function removeEdge(project: FlowProject, edgeId: string): Promise<
   if (idx === -1) return false;
   project.edges.splice(idx, 1);
   await saveProject(project);
-  const baseLayout = await loadScreenFlowPositions();
+  // いま読んだ全体を base に添える (消した 1 つだけが書かれる。#1831)
+  const { layout: baseLayout, base: readBase } = await loadScreenFlowPositionsWithBase();
   const cleared = layoutRemoveTransition(baseLayout, edgeId);
   if (cleared !== baseLayout) {
-    await saveScreenFlowPositions(cleared);
+    await saveScreenFlowPositions(cleared, readBase);
   }
   return true;
 }
@@ -1031,10 +1037,11 @@ export async function removeGroup(project: FlowProject, groupId: string): Promis
     }
   }
   await saveProject(project);
-  const baseLayout = await loadScreenFlowPositions();
+  // いま読んだ全体を base に添える (消した 1 つだけが書かれる。#1831)
+  const { layout: baseLayout, base: readBase } = await loadScreenFlowPositionsWithBase();
   const cleared = layoutRemovePosition(baseLayout, groupId);
   if (cleared !== baseLayout) {
-    await saveScreenFlowPositions(cleared);
+    await saveScreenFlowPositions(cleared, readBase);
   }
   return true;
 }

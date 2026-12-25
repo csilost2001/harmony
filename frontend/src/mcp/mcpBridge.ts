@@ -401,13 +401,13 @@ class McpBridgeImpl {
 
     const erLayoutBackend: ErLayoutStorageBackend = {
       loadErLayout: () => this.request("loadErLayout"),
-      saveErLayout: (data) => this.request("saveErLayout", { data }).then(() => undefined),
+      saveErLayout: (data, base) => this.request("saveErLayout", { data, ...(base !== undefined ? { base } : {}) }).then(() => undefined),
     };
     setErLayoutStorageBackend(erLayoutBackend);
 
     const screenFlowPositionsBackend: ScreenFlowPositionsStorageBackend = {
       loadScreenFlowPositions: () => this.request("loadScreenFlowPositions"),
-      saveScreenFlowPositions: (data) => this.request("saveScreenFlowPositions", { data }).then(() => undefined),
+      saveScreenFlowPositions: (data, base) => this.request("saveScreenFlowPositions", { data, ...(base !== undefined ? { base } : {}) }).then(() => undefined),
     };
     setScreenFlowPositionsStorageBackend(screenFlowPositionsBackend);
 

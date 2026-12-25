@@ -10,7 +10,8 @@ import type { ErLayout, Timestamp } from "../types/v3";
 
 export interface ErLayoutStorageBackend {
   loadErLayout(): Promise<unknown>;
-  saveErLayout(data: unknown): Promise<void>;
+  /** base: 書く側が読んだときの全体 (あれば、backend は読んだときから変えた所だけを書く。#1831) */
+  saveErLayout(data: unknown, base?: unknown): Promise<void>;
 }
 
 let _backend: ErLayoutStorageBackend | null = null;
@@ -49,6 +50,7 @@ function createEmptyLayout(): ErLayout {
 
 export async function loadErLayout(): Promise<ErLayout> {
   const data = await requireBackend().loadErLayout();
+  canonicalBase = data ? structuredClone(data) as ErLayout : undefined;
   const canonical = data ? data as ErLayout : createEmptyLayout();
   const preview = loadErLayoutPreview();
   if (!preview) return canonical;
@@ -81,8 +83,15 @@ export function clearErLayoutPreview(): void {
   } catch { /* ignore */ }
 }
 
+/**
+ * ER 図を最後に読んだ・保存したときの全体 (保存の base に添える。#1831)。ER 図の画面は 1 つなので、ここに 1 つ持つ。
+ * 読んだときの全体が分からない (読む前の保存) ときは undefined (backend は渡した全体で置き換える)
+ */
+let canonicalBase: ErLayout | undefined;
+
 export async function loadErLayoutCanonical(): Promise<ErLayout> {
   const data = await requireBackend().loadErLayout();
+  canonicalBase = data ? structuredClone(data) as ErLayout : undefined;
   if (data) return data as ErLayout;
   return createEmptyLayout();
 }
@@ -90,7 +99,9 @@ export async function loadErLayoutCanonical(): Promise<ErLayout> {
 export async function saveErLayoutCanonical(layout: ErLayout): Promise<void> {
   // $schema は spread 後に明示的に上書きして、旧 v1/v2 由来の $schema を必ず v3 ref に書き換える。
   const toSave: ErLayout = { ...layout, $schema: ER_LAYOUT_SCHEMA_REF, updatedAt: nowTs() };
-  await requireBackend().saveErLayout(toSave);
+  // 読んだときから変えたテーブルの位置・関連だけを書く (読んだあとに AI・ほかの人が動かした箱を、古い全体で戻さない)
+  await requireBackend().saveErLayout(toSave, canonicalBase);
+  canonicalBase = structuredClone(toSave);
   clearErLayoutPreview();
 }
 

@@ -9,6 +9,8 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { PROCESS_FLOW_LEGACY_DIR } from "./renameEntityConsts.js";
 import { fileExists, isPlainObject } from "./renameEntityHelpers.js";
+import { collectionEntryFile, isCollectionSplitAt } from "./collectionStorage.js";
+import { ER_LAYOUT_DEF, SCREEN_FLOW_POSITIONS_DEF } from "@harmony/shared";
 
 // ── 主ファイル path 解決 (rename の from / to 計算 + design.json 同伴) ─────────
 
@@ -150,6 +152,12 @@ export async function planFileRenames(
         });
       }
     }
+  }
+  // 画面フロー・ER 図の配置を 1 つ 1 ファイルにした形 (#1831): 位置のファイル (ファイル名が id) も、主ファイルに随伴して名前を変える
+  const layoutDef = entityType === "screen" ? SCREEN_FLOW_POSITIONS_DEF : entityType === "table" ? ER_LAYOUT_DEF : null;
+  if (layoutDef && await isCollectionSplitAt(layoutDef, root)) {
+    const from = collectionEntryFile(layoutDef, 0, dataRoot, oldId);
+    if (await fileExists(from)) plans.push({ from, to: collectionEntryFile(layoutDef, 0, dataRoot, newId), kind: "companion" });
   }
   return plans;
 }
