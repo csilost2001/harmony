@@ -15,7 +15,7 @@ category: ops
 
 | 方針 | 内容 |
 |---|---|
-| 記録の置き場所 | チームで共有するものは `<データフォルダ>/` (git に載る): `document-template.json` `approvals.json` `review-comments.json` `access.json` `generation.json`。個人・秘密のものは `<ワークスペース>/.harmony-ops/` (自分の `.gitignore` で git に載せない): `notify.json` (通知先の URL) `audit.jsonl` (変更の記録) `gen-snapshots/` (生成のときの設計の写し) `notify-state.json` |
+| 記録の置き場所 | チームで共有するものは `<データフォルダ>/` (git に載る): `document-template.json` `approvals.json` `review-comments.json` `access.json` `generation.json` (承認・レビューのコメント・生成の記録は、移す命令で選んだワークスペースでは 1 件 1 ファイル `approvals/`・`review-comments/`・`generation/`。枝を分けて別々に足してもぶつからない。[records-storage.md](records-storage.md))。個人・秘密のものは `<ワークスペース>/.harmony-ops/` (自分の `.gitignore` で git に載せない): `notify.json` (通知先の URL) `audit.jsonl` (変更の記録) `gen-snapshots/` (生成のときの設計の写し) `notify-state.json` |
 | 読み込み | 読み込みのたびに検証し、読めない項目は捨てて理由を返す (手で書き換えた 1 行の誤りで、全体を止めない)。**読めない項目のあるファイルへは、書かない** (書くと、その項目が消えるため)。利用者が「読めない項目は捨てる」と承知したときだけ、読める範囲で書く。JSON の構文が壊れているファイルへは、どちらでも書かない |
 | 要確認への反映 | 上のファイルの読めない項目は、設計の「要確認」(警告・読み込み) に出る (`collectOpsIssues`) |
 | 外へ出す操作 | 通知・Git のコミットは、利用者が登録・実行したものだけ。**AI (MCP) には、通知先の登録・変更・送信先の指定・コミットの経路を渡さない**。AI に渡すのは、生成の記録・レビューの指摘の読み書きだけ。AI の指摘 (`designer__add_review_findings`) は、利用者が登録済みの「コメント」の通知先へ、**件数だけの 1 通** (コメントの文は含めない) が届く。読み取り専用モード `HARMONY_MCP_MODE=readonly` では、読み取りの tool だけ |

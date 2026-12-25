@@ -280,7 +280,9 @@ export async function readCollectionDoc(def: CollectionSplitDef, root: string): 
 export async function readCollectionRecords(def: CollectionSplitDef, root: string, opts: { clone?: boolean } = {}): Promise<{ split: false } | { split: true; doc: Rec | null; problems: string[]; both: boolean }> {
   if (!(await isCollectionSplitAt(def, root))) return { split: false };
   const store = await readCollectionStore(def, root);
-  const doc = assembleFromStore(def, store);
+  let doc = assembleFromStore(def, store);
+  // 前の形のファイルが無い (1 件目から新しい形で足した) ときは、前の形のファイルの既定の欄 (version・拡張の namespace) を入れて、前の形と同じ形にする
+  if (doc !== null && !store.single && EMPTY_SINGLE[def.split]) doc = topOrdered(def, { ...EMPTY_SINGLE[def.split](), ...doc });
   // clone: false は、返りを直さない呼び手 (検証して新しい値を作る parse に渡すだけ) のため。写しを作らない
   return { split: true, doc: doc === null ? null : opts.clone === false ? doc : structuredClone(doc), problems: store.issues.filter((i) => i.severity === "error").map((i) => i.message), both: store.mode === "both" };
 }
