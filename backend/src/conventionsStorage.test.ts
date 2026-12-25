@@ -327,6 +327,28 @@ describe.each(["split", "single"] as const)("規約の保存は、読んだと�
   });
 });
 
+describe.each(["split", "single"] as const)("規約がまだ無いワークスペースで、画面から 1 件目を保存する (%s の形)", (form) => {
+  it("画面の空のカタログ (version つき) を元にした保存で、version などの必須の欄も書かれる", async () => {
+    const root = await copySample("diary");
+    const dd = await dataDirOf(root);
+    await fs.rm(path.join(dd, "conventions"), { recursive: true, force: true });
+    if (form === "split") await migrate(root, "split");
+    clearConventionsCache();
+    expect(await readConventions(root)).toBeNull();
+    const base = { $schema: "../../schemas/v3/conventions.v3.schema.json", version: "1.0.0", description: "", updatedAt: "2026-12-25T00:00:00.000Z", msg: {}, regex: {} };
+    const next = { ...structuredClone(base), msg: { first: { template: "1 件目" } } };
+    await saveFromScreen(root, next, base);
+    clearConventionsCache();
+    const now = await readConventions(root) as Rec;
+    expect(now.version).toBe("1.0.0");
+    expect(now.msg.first.template).toBe("1 件目");
+    if (form === "split") {
+      expect((await readJson(path.join(dd, "conventions", "catalog.json"))).version).toBe("1.0.0");
+      expect(await fs.access(path.join(dd, "conventions", "msg", "first.json")).then(() => true, () => false)).toBe(true);
+    }
+  }, 60_000);
+});
+
 // ── 両方の形・移す途中 ─────────────────────────────────────────────────────────
 
 describe("両方の形があるとき (移す前に作った枝を取り込んだ)", () => {

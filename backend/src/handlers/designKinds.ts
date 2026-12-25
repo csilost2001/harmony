@@ -266,8 +266,8 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
       const conventions = stripReadMeta({ ...a.conventions });
       const convFile = conventionsFile(await ensureDataDirFromRoot(root));
       // 1 件ずつの更新と重ならないように、同じ鍵の中で版を確かめて書く
-      const split = await isConventionsSplitAt(root);
-      const out = await withConventionsLock(root, () => guardReplace("designer__save_conventions", root, {
+      // 形は鍵の中で読む (鍵を待つあいだに、保存の形を移す命令が形を変えることがある)
+      const out = await withConventionsLock(root, async () => { const split = await isConventionsSplitAt(root); return guardReplace("designer__save_conventions", root, {
         // 規約が大きいと、引数なしの get_conventions は件数のまとめ (版なし) を返すので、読み直しは full: true で全体を読む
         file: convFile, label: "規約 (conventions.json)", session: { resourceType: "convention", resourceId: "singleton" }, readArgs: { full: true },
         // 1 件 1 ファイルの形 (#1830) は、まとめた全体の版で確かめる (どの 1 件のファイルが変わっても版が変わる)
@@ -276,7 +276,7 @@ export const handleDesignKindsTool: ToolHandler = async (name, args, root, sessi
         // 全体の置き換え: いまの全体を base にして、渡された全体との違いを書く (1 件 1 ファイルの形では、変わった規約のファイルだけ)
         await writeConventions(conventions, root, split ? { base: prev ?? undefined } : {});
         return writeIssues(prev, conventions, async (d) => (await validateBySchemaFile("conventions.v3.schema.json", d)) ?? []);
-      }));
+      }); });
       if (isRefusal(out)) return out;
       wsBridge.broadcast({ wsId: wsId(), event: "conventionsChanged", data: {} });
       return jsonDone({ saved: true, note: "規約は全体を置き換えます。直した点は designer__check_design で確かめてください" }, out.fields, out.result);

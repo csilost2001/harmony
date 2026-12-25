@@ -18,7 +18,7 @@
  * 読むだけ・決めるだけの純関数。ファイルの読み書きは backend (conventionsStorage.ts) と scripts/lib/load-workspace.mjs が行う。
  * 仕様: docs/spec/conventions-storage.md
  */
-import { assignLayoutComponentOrders, caseCollisions, compareCodeUnits, nextLayoutComponentOrder, stableJson } from "./layoutComponentStorage.js";
+import { LAYOUT_COMPONENT_ORDER_STEP as LAYOUT_ORDER_STEP, assignLayoutComponentOrders, caseCollisions, compareCodeUnits, nextLayoutComponentOrder, stableJson } from "./layoutComponentStorage.js";
 
 /** storageFormat.split に書く、規約を分けた形の名前 */
 export const CONVENTIONS_SPLIT = "conventions";
@@ -387,8 +387,10 @@ export function conventionsStorageDocIssues(issues: readonly ConventionsStorageI
  */
 export function mergeConventionsChange(current: unknown, base: unknown, next: unknown): Doc {
   if (!isRecord(next)) throw new Error("規約の全体は JSON のオブジェクトで渡してください");
-  if (!isRecord(base)) return structuredClone(next);
-  const cur = isRecord(current) ? current : {};
+  // 読んだときの全体が分からない・いまの全体が無い (規約がまだ無いワークスペースの 1 件目など) ときは、渡した全体で置き換える
+  // (無い全体を土台にすると、読んだときのままの必須の欄 version などが落ちる)
+  if (!isRecord(base) || !isRecord(current)) return structuredClone(next);
+  const cur = current;
   const out: Doc = {};
   const changed = (k: string): boolean => !sameValue(base[k], next[k]);
   // いちばん外の欄 (区分と拡張の区分の入れ物はあとで)
@@ -514,6 +516,32 @@ export function planConventionsFiles(merged: MergedConventions, want: Doc): Conv
   }
   for (const c of [...new Set([...categoriesOf(want), ...Object.keys(merged.fileOf)])].filter((x) => x !== CONVENTION_EXTENSION_KEY)) {
     for (const k of Object.keys(merged.fileOf[c] ?? {})) if (!wantEntries.get(c)?.has(k)) removes.push({ category: c, key: k });
+  }
+  // 区分の並び (区分の中でいちばん小さい order の順) が、いまの区分の並びのままか。区分の中の振り直し・先頭への差し込みで、
+  // 区分のいちばん小さい order が前の区分のもの以下になったときは、全部の規約を全体の並びの順に 0 から 10 おきに振り直す (区分の並びを保つ)。
+  // 区分の末尾に足して、次の区分の order と重なるのはかまわない (区分の並びは、いちばん小さい order だけで決まる)
+  const finalOrder = (c: string, k: string): number | undefined => writes.find((w) => w.category === c && w.key === k)?.order ?? merged.orderOf[c]?.[k];
+  // 区分の並びは、いまの並び (保存の並びでは並べ替えない) のあとに、新しい区分 (いちばん大きい order の後ろから振ったもの)
+  const curCats = categoriesOf(isRecord(merged.catalog) ? merged.catalog : {}).filter((c) => wantEntries.has(c) && Object.keys(merged.orderOf[c] ?? {}).length > 0);
+  const catSeq = [...curCats, ...[...wantEntries.keys()].filter((c) => !curCats.includes(c))];
+  const ranges = catSeq.map((c) => {
+    const os = [...wantEntries.get(c)!.keys()].map((k) => finalOrder(c, k)).filter((o): o is number => o !== undefined);
+    return { c, min: Math.min(...os), max: Math.max(...os) };
+  });
+  const crossed = ranges.some((r, i) => i > 0 && !(ranges[i - 1].min < r.min));
+  if (crossed && !problems.length) {
+    writes.length = 0;
+    let o = 0;
+    for (const c of catSeq) {
+      const entries = wantEntries.get(c)!;
+      const curSeq = Object.keys(merged.fileOf[c] ?? {}).filter((k) => entries.has(k));
+      for (const k of withInserted(curSeq, [...entries.keys()])) {
+        const order = (o++) * LAYOUT_ORDER_STEP;
+        const had = merged.fileValueOf[c] && hasOwn(merged.fileValueOf[c], k);
+        if (had && sameValue(merged.fileValueOf[c][k], entries.get(k)) && merged.orderOf[c]?.[k] === order) continue;
+        writes.push({ category: c, key: k, value: entries.get(k), order });
+      }
+    }
   }
   for (const [a, b] of caseCollisions(wantEntries.keys())) problems.push(`区分の名前「${a}」と「${b}」は、大文字と小文字だけが違います (Windows・Mac では同じフォルダになる)`);
   // catalog.json (区分の外の欄。中身の無い区分は、いま catalog.json にあるものだけ残す)

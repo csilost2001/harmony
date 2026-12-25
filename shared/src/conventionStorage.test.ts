@@ -146,6 +146,44 @@ describe("新しい形のファイルの直し", () => {
     expect(plan.writes).toEqual([{ category: "limit", key: "max", value: { value: 1 }, order: 30 }]);
   });
 
+  it("区分の中に間より多く差し込む・先頭に差し込んでも、区分の並びが変わらない (変わるときは全部を全体の並びの順に振り直す)", () => {
+    const start: Array<[string, string, unknown, number]> = [["limit", "x", { value: 1 }, 0], ["limit", "y", { value: 2 }, 10], ["msg", "a", { template: "A" }, 20], ["msg", "b", { template: "B" }, 30]];
+    const m = mergeConventionsSources({ split: true, catalog: { doc: rest }, files: start.map(([c, k, v, o]) => file(c, k, v, o)) });
+    /** 直しを当てたあとのファイルから、まとめ直す */
+    const apply = (plan: ReturnType<typeof planConventionsFiles>) => {
+      const files = start.filter(([c, k]) => !plan.writes.some((w) => w.category === c && w.key === k)).map(([c, k, v, o]) => file(c, k, v, o));
+      return mergeConventionsSources({ split: true, catalog: { doc: rest }, files: files.concat(plan.writes.map((w) => file(w.category, w.key, w.value, w.order))) }).catalog as Rec;
+    };
+    // msg の a と b の間に 12 件 (間が足りない。a を残して後ろを振り直すので、msg のいちばん小さい order は変わらない)
+    const many: Rec = { a: { template: "A" } };
+    for (let i = 0; i < 12; i++) many[`n${i}`] = { template: `${i}` };
+    many.b = { template: "B" };
+    const p1 = planConventionsFiles(m, { ...(m.catalog as Rec), msg: many });
+    expect(p1.writes.some((w) => w.category === "limit")).toBe(false);
+    const c1 = apply(p1);
+    expect(Object.keys(c1)).toEqual(["version", "updatedAt", "limit", "msg"]);
+    expect(Object.keys(c1.msg as Rec)).toEqual(Object.keys(many));
+    // msg の先頭に 3 件差し込む (区分のいちばん小さい order が前の区分を下回るなら、全部を全体の並びの順に振り直す。どちらでも区分の並びは同じ)
+    const p2 = planConventionsFiles(m, { ...(m.catalog as Rec), msg: { z1: { template: "1" }, z2: { template: "2" }, z3: { template: "3" }, a: { template: "A" }, b: { template: "B" } } });
+    const c2 = apply(p2);
+    expect(Object.keys(c2)).toEqual(["version", "updatedAt", "limit", "msg"]);
+    expect(Object.keys(c2.msg as Rec)).toEqual(["z1", "z2", "z3", "a", "b"]);
+    // 区分の中を 0 から振り直すことになり、前の区分 (limit) のいちばん小さい order と並ぶ → 全部を全体の並びの順に振り直す
+    const tight = mergeConventionsSources({ split: true, catalog: { doc: rest }, files: [file("limit", "x", { value: 1 }, 0), file("limit", "y", { value: 2 }, 10), file("msg", "a", { template: "A" }, 11), file("msg", "b", { template: "B" }, 12)] });
+    const p4 = planConventionsFiles(tight, { ...(tight.catalog as Rec), msg: { a: { template: "A" }, m1: { template: "1" }, m2: { template: "2" }, b: { template: "B" } } });
+    expect(p4.writes.map((w) => [w.category, w.key, w.order])).toEqual([["msg", "a", 20], ["msg", "m1", 30], ["msg", "m2", 40], ["msg", "b", 50]]);
+    // 末尾に足すだけなら、ほかのファイルは書かない (次の区分の order と重なってよい)
+    const p3 = planConventionsFiles(m, { ...(m.catalog as Rec), limit: { x: { value: 1 }, y: { value: 2 }, w: { value: 3 } } });
+    expect(p3.writes).toEqual([{ category: "limit", key: "w", value: { value: 3 }, order: 20 }]);
+    expect(Object.keys(apply(p3))).toEqual(["version", "updatedAt", "limit", "msg"]);
+  });
+
+  it("規約がまだ無い (catalog.json も無い) ときの 1 件目の保存は、渡した全体 (version などの必須の欄も) を書く", () => {
+    const empty = { version: "1.0.0", description: "", msg: {}, regex: {} };
+    const next = { ...empty, msg: { first: { template: "1 件目" } } };
+    expect(mergeConventionsChange(null, empty, next)).toEqual(next);
+  });
+
   it("書けない名前・大文字と小文字だけ違うキー・組み込みの区分と同じ名前の拡張の区分は、理由を返す", () => {
     const m = store();
     const plan = planConventionsFiles(m, { ...(m.catalog as Rec), msg: { Ab: {}, ab: {}, ["x".repeat(300)]: {} }, extensionCategories: { role: { y: {} } } });

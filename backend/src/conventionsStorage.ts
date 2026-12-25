@@ -152,7 +152,8 @@ export async function readConventionsStore(root: string): Promise<ConventionsSto
   if (hit && fresh && hit.sig === sig && hit.dirty.size === 0) return hit.store;
   const catFile = conventionsFile(dataRoot);
   let sources: Map<string, ConventionEntrySource>;
-  if (hit && fresh && hit.dirty.size > 0) {
+  // 知らせのあったファイルだけを読み直すのは、フォルダの状態が、覚えている状態 (自分が書いたあとの状態) と同じときだけ
+  if (hit && fresh && hit.dirty.size > 0 && hit.sig === sig) {
     // 知らせのあったファイルだけを読み直す (Harmony の書き込み・監視の知らせ)。フォルダの更新時刻の違いは、その書き込みのもの
     sources = new Map(hit.sources);
     for (const abs of hit.dirty) {
@@ -168,9 +169,11 @@ export async function readConventionsStore(root: string): Promise<ConventionsSto
   }
   const cat = await readCached(catFile);
   const store = { ...mergeConventionsSources({ split, catalog: cat ? (cat.error !== undefined ? { error: cat.error } : { doc: cat.doc }) : null, files: [...sources.values()] }), dataRoot };
-  const same = hit && stableJson(hit.store.catalog) === stableJson(store.catalog) && hit.store.mode === store.mode && hit.store.issues.length === store.issues.length;
+  // 中身が同じか (欄の並びも・指摘も)。並びだけを外で直したとき・指摘が入れ替わったときも、代を進める
+  const issuesKey = (x: ConventionsStore) => JSON.stringify(x.issues.map((i) => [i.code, i.file, i.message]));
+  const same = hit && JSON.stringify(hit.store.catalog) === JSON.stringify(store.catalog) && hit.store.mode === store.mode && issuesKey(hit.store) === issuesKey(store);
   storeGeneration.set(store, same ? storeGeneration.get(hit!.store)! : ++generation);
-  storeCache.set(dataRoot, { store, sig, checkedAt: hit && fresh && hit.dirty.size > 0 ? hit.checkedAt : Date.now(), sources, dirty: new Set(), split });
+  storeCache.set(dataRoot, { store, sig, checkedAt: hit && fresh && hit.dirty.size > 0 && hit.sig === sig ? hit.checkedAt : Date.now(), sources, dirty: new Set(), split });
   return store;
 }
 
@@ -266,7 +269,7 @@ export async function writeConventions(data: unknown, root: string, opts: { base
     }
     const store = await readConventionsStore(root);
     if (store.mode === "both") throw new ConventionsBothFormsError();
-    const want = mergeConventionsChange(store.catalog ?? {}, opts.base, data);
+    const want = mergeConventionsChange(store.catalog, opts.base, data);
     const plan = planConventionsFiles(store, want);
     if (plan.problems.length) throw new Error(`規約を 1 件 1 ファイルの形で書けません (何も書いていません): ${plan.problems.slice(0, 5).join(" / ")}${plan.problems.length > 5 ? ` ほか ${plan.problems.length - 5} 件` : ""}`);
     const written: string[] = [], removed: string[] = [];
@@ -294,6 +297,10 @@ export async function writeConventions(data: unknown, root: string, opts: { base
     if (plan.rest) {
       if (await writeJSON(conventionsFile(dataRoot), plan.rest)) written.push(`${CONVENTIONS_DIR}/${CONVENTIONS_CATALOG_FILE}`);
     }
+    // 書いたあとのフォルダの状態を、自分の書き込みのものとして覚える (次に読むときは、書いたファイルだけを読み直す。
+    // ほかで状態が変わっていれば、全部を読み直す)
+    const c = storeCache.get(dataRoot);
+    if (c) c.sig = `true|${await folderSignature(dataRoot)}`;
     return { written, removed, form: "split" };
   });
 }
@@ -373,7 +380,10 @@ async function writeStorageFormat(root: string, mutate: (split: string[]) => str
   const sf = isRecord(cur.storageFormat) ? cur.storageFormat : null;
   const names = mutate(sf && Array.isArray(sf.split) ? (sf.split as string[]).filter((x) => typeof x === "string") : []);
   const next: Rec = { ...cur };
-  if (names.length) next.storageFormat = { ...(sf ?? {}), version: typeof sf?.version === "number" ? sf.version : 1, split: names, ...(harmonyVersion() ? { writtenBy: harmonyVersion() } : {}) };
+  // writtenBy は、印を新しく付けるときだけ今の版にする (ほかの種類がもう分けてあれば、その印の値を残す: 規約を足して外すと 1 文字も違わない)
+  const hadSplit = !!sf && Array.isArray(sf.split) && (sf.split as unknown[]).length > 0;
+  const writtenBy = hadSplit ? sf!.writtenBy : (harmonyVersion() || undefined);
+  if (names.length) next.storageFormat = { ...(sf ?? {}), version: typeof sf?.version === "number" ? sf.version : 1, split: names, ...(writtenBy !== undefined ? { writtenBy } : {}) };
   else delete next.storageFormat;
   let t: string | null;
   if (next.storageFormat === undefined) t = removeJsonMemberText(text, [], "storageFormat");
