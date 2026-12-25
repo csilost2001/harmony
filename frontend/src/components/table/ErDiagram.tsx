@@ -120,17 +120,19 @@ function ErDiagramInner() {
   const isReadonly = mode.kind !== "editing";
 
   // 上書き確認の窓に、上書きすると消える、ほかで足されたテーブルの位置・関連を出す (#1831)
-  const [overwriteNotice, setOverwriteNotice] = useState<string | null>(null);
+  // どの上書き確認の知らせか (別の確認には、前の確認の知らせを出さない)
+  const [overwriteNoticeOf, setOverwriteNoticeOf] = useState<{ conflict: unknown; text: string | null } | null>(null);
+  const overwriteNotice = overwriteNoticeOf && overwriteNoticeOf.conflict === saveConflict ? overwriteNoticeOf.text : null;
   useEffect(() => {
-    if (!saveConflict) { setOverwriteNotice(null); return; }
+    if (!saveConflict) return;
     let alive = true;
     peekErLayout().then((cur) => {
       if (!alive || !cur) return;
       const local = layoutRef.current;
-      setOverwriteNotice(overwriteLossNotice([
+      setOverwriteNoticeOf({ conflict: saveConflict, text: overwriteLossNotice([
         { label: "テーブルの位置", current: Object.keys(cur.positions ?? {}), local: Object.keys(local?.positions ?? {}) },
         { label: "外部キーの無い関連", current: (cur.logicalRelations ?? []).map((r) => r.id), local: (local?.logicalRelations ?? []).map((r) => r.id) },
-      ]));
+      ]) });
     }).catch(() => undefined);
     return () => { alive = false; };
   }, [saveConflict]);

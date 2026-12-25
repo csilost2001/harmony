@@ -253,17 +253,19 @@ function FlowEditorInner() {
   });
 
   // 上書き確認の窓に、上書きすると消える、ほかで足された遷移・画面の位置を出す (#1831)
-  const [overwriteNotice, setOverwriteNotice] = useState<string | null>(null);
+  // どの上書き確認の知らせか (別の確認には、前の確認の知らせを出さない)
+  const [overwriteNoticeOf, setOverwriteNoticeOf] = useState<{ conflict: unknown; text: string | null } | null>(null);
+  const overwriteNotice = overwriteNoticeOf && overwriteNoticeOf.conflict === saveConflict ? overwriteNoticeOf.text : null;
   useEffect(() => {
-    if (!saveConflict || !project) { setOverwriteNotice(null); return; }
+    if (!saveConflict || !project) return;
     let alive = true;
     Promise.all([loadRawProject(), loadScreenFlowPositionsCanonical()]).then(([raw, pos]) => {
       if (!alive) return;
       const localNodes = [...project.screens.map((s) => s.id as string), ...(project.groups ?? []).map((g) => g.id as string)];
-      setOverwriteNotice(overwriteLossNotice([
+      setOverwriteNoticeOf({ conflict: saveConflict, text: overwriteLossNotice([
         { label: "遷移", current: (raw.entities?.screenTransitions ?? []).map((t) => t.id as string), local: project.edges.map((e) => e.id as string) },
         { label: "画面・グループの位置", current: Object.keys(pos.positions ?? {}), local: localNodes },
-      ]));
+      ]) });
     }).catch(() => undefined);
     return () => { alive = false; };
   }, [saveConflict, project]);
