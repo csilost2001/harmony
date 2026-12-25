@@ -499,13 +499,41 @@ describe("両方の形があるとき・移す途中で止まったとき", () =
     await seed(root);
     const moving = migrate(root, "split");
     const writing = suppressIssue(root, suppression("移す最中の抑制"));
-    const [r] = await Promise.all([moving, writing]);
+    // 拡張の前の形の書き込みも、移す命令を待つ (待たずに前の形のファイルへ書くと、移す命令が集まりを空にするときに消えていた。本物の backend の試しで見つけた)
+    const ft = (await readExtensionsBundle(root)).fieldTypes as Rec;
+    const extWriting = writeExtensionsFile("fieldTypes", { ...ft, fieldTypes: [...ft.fieldTypes, { kind: "duringMove", label: "移す最中の型" }] }, root);
+    const [r] = await Promise.all([moving, writing, extWriting]);
     expect(r.blocked).toBe(false);
     clearCollectionCache();
     const s = (await readCheckSettings(root)).settings.suppressions.map((x) => x.message);
     expect(s).toEqual(expect.arrayContaining(["試験の指摘 1", "試験の指摘 2", "移す最中の抑制"]));
+    expect(((await readExtensionsBundle(root)).fieldTypes as Rec).fieldTypes.map((x: Rec) => x.kind)).toEqual(expect.arrayContaining(["postalCode", "phoneNumber", "duringMove"]));
     expect(await collectDiagramStorageIssues(root)).toEqual([]);
   }, 120_000);
+});
+
+describe("拡張の前の形の書き込みは、移す命令の最中は待つ", () => {
+  it("移す命令が動いているあいだに足した項目の型は、移し終わるまで書かれず、終わったあとに入る (待たずに書くと、移す命令が集まりを空にするときに消える)", async () => {
+    const root = await copySample("retail");
+    await seed(root);
+    const dd = await dataDirOf(root);
+    const file = path.join(dd, "extensions", "field-types.json");
+    const before = await fs.readFile(file, "utf-8");
+    const { runStorageMigration } = await import("./storageCore.js");
+    let release!: () => void; const gate = new Promise<void>((r) => { release = r; });
+    let entered!: () => void; const inside = new Promise<void>((r) => { entered = r; });
+    const moving = runStorageMigration(root, async () => { entered(); await gate; });
+    await inside;
+    const ft = (await readExtensionsBundle(root)).fieldTypes as Rec;
+    let done = false;
+    const writing = writeExtensionsFile("fieldTypes", { ...ft, fieldTypes: [...ft.fieldTypes, { kind: "duringMove", label: "移す最中の型" }] }, root).then(() => { done = true; });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(done).toBe(false);
+    expect(await fs.readFile(file, "utf-8")).toBe(before);
+    release();
+    await moving; await writing;
+    expect(((await readExtensionsBundle(root)).fieldTypes as Rec).fieldTypes.map((x: Rec) => x.kind)).toContain("duringMove");
+  }, 60_000);
 });
 
 // ── 生成の記録の名前 ───────────────────────────────────────────────────────────

@@ -27,7 +27,7 @@ import {
 } from "@harmony/shared";
 import { DOC_CONFLICT_MARK, DOC_EXISTS_MARK, ER_LAYOUT_DEF, SCREEN_FLOW_POSITIONS_DEF, applyScreenEditorSave, attachEntityListsBase, isEntityListsSplit, snapshotEntityLists } from "@harmony/shared";
 import { synthesizeEntityLists, takeEntityListsWriteReport } from "./registryFiles.js";
-import { isCollectionSplitAt, readCollectionDoc, readCollectionRecords, withSplitTransitions, writeCollectionDoc } from "./collectionStorage.js";
+import { isCollectionSplitAt, readCollectionDoc, readCollectionRecords, withCollectionLock, withSplitTransitions, writeCollectionDoc } from "./collectionStorage.js";
 import { assertEntityId } from "./security/idValidator.js";
 import { workspaceContextManager } from "./workspaceState.js";
 import { assertPathContained } from "./security/idValidator.js";
@@ -533,22 +533,25 @@ export async function writeExtensionsFile(
     await validateExtensionFile(type, content);
   }
   const file = path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[type]);
-  // 1 件 1 ファイルの形 (#1832): 変わった 1 件のファイルだけを書き、無くなった 1 件のファイルを消す (消す前の中身は版に残る)。両方の形なら断る
   const def = EXTENSION_SPLIT_DEFS[type];
-  if (await isCollectionSplitAt(def, r)) {
-    await writeCollectionDoc(def, content, r);
-    options?.onAfterWrite?.();
-    return;
-  }
-  // 拡張の 1 件を外す書き込み (画面の拡張の保存・MCP の remove_extension など) は、ファイルの一部を消す。
-  // 消す共通の関数 (unlinkLocked) を通らないので、ここで、消す前のいまの内容を版に残す。残せなかったら投げる (書かない。#1798)
-  const prev = await readJSON<unknown>(file);
-  const before = extensionEntryNames(type, prev);
-  if (before.length) {
-    const after = new Set(extensionEntryNames(type, content));
-    if (before.some((n) => !after.has(n))) await backupBeforeRemove(file);
-  }
-  await writeJSON(file, content);
+  // どちらの形でも、この種類の鍵の中で書く (保存の形を移す命令が終わるのを待ってから取る。移す最中に前の形のファイルへ書くと、
+  // 移す命令が前の形のファイルの集まりを空にするときに、書いた 1 件が消える。#1832 の本物の backend の試しで見つけた)
+  await withCollectionLock(def, r, async () => {
+    // 1 件 1 ファイルの形 (#1832): 変わった 1 件のファイルだけを書き、無くなった 1 件のファイルを消す (消す前の中身は版に残る)。両方の形なら断る
+    if (await isCollectionSplitAt(def, r)) {
+      await writeCollectionDoc(def, content, r);
+      return;
+    }
+    // 拡張の 1 件を外す書き込み (画面の拡張の保存・MCP の remove_extension など) は、ファイルの一部を消す。
+    // 消す共通の関数 (unlinkLocked) を通らないので、ここで、消す前のいまの内容を版に残す。残せなかったら投げる (書かない。#1798)
+    const prev = await readJSON<unknown>(file);
+    const before = extensionEntryNames(type, prev);
+    if (before.length) {
+      const after = new Set(extensionEntryNames(type, content));
+      if (before.some((n) => !after.has(n))) await backupBeforeRemove(file);
+    }
+    await writeJSON(file, content);
+  });
   options?.onAfterWrite?.();
 }
 
