@@ -84,6 +84,21 @@ export interface StorageMigrationReport {
   results: Array<EntityListsMigrationReport | ConventionsMigrationReport | (LayoutComponentsMigrationReport & { kind: "layout-components" })>;
   /** どれか 1 つでも移せない理由があれば true (何も書いていない) */
   blocked: boolean;
+  /** 移す前に人が確かめること (設計のファイルを直に読むアプリ・道具)。新しい形へ移すものがあるときだけ */
+  notices: string[];
+}
+
+/** 種類ごとの、分けられて中身が動くファイル (直に読むアプリ・道具が、移すと黙って空を読むことがある) */
+const SPLIT_SOURCE_FILES: Record<StorageKind, string> = {
+  [ENTITY_LISTS_SPLIT]: "harmony.json の entities (画面・テーブルなど 7 種類の一覧)",
+  "layout-components": "layout-components.json",
+  conventions: "conventions/catalog.json の区分",
+};
+function directReaderNotices(to: StorageTarget, results: StorageMigrationReport["results"]): string[] {
+  const files = to === "split" ? results.filter((r) => !r.noop).map((r) => SPLIT_SOURCE_FILES[r.kind]) : [];
+  return files.length
+    ? [`${files.join("・")} を直に読むアプリや道具があれば、移す前に、新しい形も読めるように直してください。直さないと、エラーにならずに空を読むことがあります。探し方と読み方の見本: docs/user-guide/storage-migration.md 0 章 (MCP の道具・Harmony の書き出しの命令は、どちらの形も読めます)`]
+    : [];
 }
 
 /** 画面の一覧で直す欄 (画面フロー・画面の一覧の改名・種別・URL・まとまり・ページレイアウト・用途。名前は画面の設計の保存でファイルから写るが、あとから画面フローで改名すると一覧にだけ入る)。移すときは一覧の値を残す */
@@ -333,12 +348,13 @@ export async function migrateStorage(root: string, to: StorageTarget, opts: { ap
     else dry.push(await migrateEntityListsStorage(root, to, { apply: false }));
   }
   const blocked = dry.some((r) => r.blockers.length > 0);
-  if (!apply || blocked) return { dryRun: true, to, kinds, results: dry, blocked };
+  const notices = directReaderNotices(to, dry);
+  if (!apply || blocked) return { dryRun: true, to, kinds, results: dry, blocked, notices };
   const results: StorageMigrationReport["results"] = [];
   for (const k of kinds) {
     if (k === "layout-components") results.push({ ...(await migrateLayoutComponentsStorage(root, to, { apply: true })), kind: "layout-components" });
     else if (k === "conventions") results.push(await migrateConventionsStorage(root, to, { apply: true }));
     else results.push(await migrateEntityListsStorage(root, to, { apply: true }));
   }
-  return { dryRun: false, to, kinds, results, blocked: results.some((r) => r.blockers.length > 0) };
+  return { dryRun: false, to, kinds, results, blocked: results.some((r) => r.blockers.length > 0), notices };
 }

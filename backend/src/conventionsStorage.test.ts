@@ -608,3 +608,32 @@ describe("名前とファイル", () => {
     expect(git(root, "status", "--porcelain")).toBe("");
   }, 60_000);
 });
+
+describe("手引き (docs/user-guide/storage-migration.md) の、直に読むアプリの直し方", () => {
+  it("予行と実行の返りに、直に読むアプリ・道具を先に直す知らせが出る。前の形へ戻すとき・もう新しい形のときは出ない", async () => {
+    const root = await copySample("retail");
+    const dry = await migrate(root, "split", false);
+    expect(dry.notices.join()).toContain("conventions/catalog.json");
+    expect(dry.notices.join()).toContain("storage-migration.md");
+    expect((await migrate(root, "split")).notices).toEqual(dry.notices);
+    expect((await migrate(root, "split", false)).notices).toEqual([]);
+    expect((await migrate(root, "single", false)).notices).toEqual([]);
+  }, 60_000);
+
+  it("見本のコードは、同梱のサンプル全部で、移す前と後に同じ規約 (並びも) を返す", async () => {
+    const guide = await fs.readFile(path.join(REPO, "docs/user-guide/storage-migration.md"), "utf-8");
+    const code = /```js\n([\s\S]*?)```/.exec(guide)![1];
+    const file = path.join(BASE, "read-conventions.mjs");
+    await fs.writeFile(file, code);
+    const { readConventions: read } = await import(file) as { readConventions: (dataDir: string) => Rec };
+    // 区分だけを、並びも含めて比べる (説明・版などの欄と、区分どうしの並びは対象の外)
+    const entriesOf = (all: Rec) => Object.fromEntries(CONVENTION_CATEGORIES.filter((c) => Object.keys(all[c] ?? {}).length).map((c) => [c, Object.entries(all[c])]));
+    for (const name of (await fs.readdir(path.join(REPO, "examples"), { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name)) {
+      const root = await copySample(name);
+      const dd = await dataDirOf(root);
+      const before = entriesOf(read(dd));
+      await migrate(root, "split");
+      expect(entriesOf(read(dd)), name).toEqual(before);
+    }
+  }, 120_000);
+});
