@@ -535,6 +535,30 @@ describe("保存前の版と、外の書き換えの知らせ", () => {
   });
 });
 
+describe("規約が 1 件も無いワークスペースを移す・戻す", () => {
+  it("catalog.json が無ければ、移しても戻しても作らない (印だけを付けて外す)。harmony.json は 1 文字も元と変わらない", async () => {
+    const root = await copySample("diary");
+    const dd = await dataDirOf(root);
+    await fs.rm(path.join(dd, "conventions"), { recursive: true, force: true });
+    git(root, "add", "-A"); git(root, "commit", "-q", "-m", "no conventions");
+    const harmonyBefore = await fs.readFile(path.join(root, "harmony.json"), "utf-8");
+    const r1 = await migrate(root, "split");
+    expect(r1.blocked).toBe(false);
+    expect((r1.results[0] as Rec).write).toEqual(["harmony.json"]);
+    expect((await readJson(path.join(root, "harmony.json"))).storageFormat.split).toEqual(["conventions"]);
+    expect(await fs.access(path.join(dd, "conventions", "catalog.json")).then(() => true, () => false)).toBe(false);
+    const dry = await migrate(root, "single", false);
+    expect((dry.results[0] as Rec).write).toEqual(["harmony.json"]);
+    const r2 = await migrate(root, "single");
+    expect(r2.blocked).toBe(false);
+    expect(await fs.access(path.join(dd, "conventions", "catalog.json")).then(() => true, () => false)).toBe(false);
+    expect(await fs.readFile(path.join(root, "harmony.json"), "utf-8")).toBe(harmonyBefore);
+    clearConventionsCache();
+    expect(await readConventions(root)).toBeNull();
+    expect(git(root, "status", "--porcelain", "--untracked-files=all")).toBe("");
+  }, 60_000);
+});
+
 describe("名前とファイル", () => {
   it("組み込みの区分 (shared の CONVENTION_CATEGORIES) は、規約のスキーマの区分と同じ (並びも)", async () => {
     const schema = await readJson(path.join(REPO, "schemas/v3/conventions.v3.schema.json"));

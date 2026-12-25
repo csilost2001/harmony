@@ -633,22 +633,25 @@ export async function migrateConventionsStorage(root: string, to: ConventionsSto
     // to === "single"
     if (from === "single" && !store.hasFiles) { report.noop = true; return { report, run: async () => undefined }; }
     if (from !== "single") {
-      report.write.push(catalogRel);
+      // 規約が 1 件も無く catalog.json も無いワークスペースでは、catalog.json を作らない (印を外すだけ)
+      if (whole !== null) report.write.push(catalogRel);
       report.write.push("harmony.json");
     }
     for (const s of sources) report.remove.push(`${CONVENTIONS_DIR}/${s.dir}/${s.name}`);
     const run = async () => {
       if (from !== "single") {
         // (1) まとめた全体を catalog.json に書く (区分を足す所のほかの文字は変えない)。ここで止まると両方の形 (読める)
-        const files = await readFilesFresh(dataRoot);
-        const nowText = await fs.readFile(catFile, "utf-8").catch(() => null);
-        const want = whole ?? {};
-        let t: string | null = null;
-        if (nowText !== null && !catalogHasEntries(JSON.parse(nowText))) t = restoreCatalogText(nowText, want, files);
-        let ok = false;
-        if (t !== null) { try { ok = sameOrdered(JSON.parse(t), want); } catch { ok = false; } }
-        if (ok && t !== null) await writeJsonText(catFile, t);
-        else await writeJSON(catFile, want);
+        if (whole !== null) {
+          const files = await readFilesFresh(dataRoot);
+          const nowText = await fs.readFile(catFile, "utf-8").catch(() => null);
+          const want = whole;
+          let t: string | null = null;
+          if (nowText !== null && !catalogHasEntries(JSON.parse(nowText))) t = restoreCatalogText(nowText, want, files);
+          let ok = false;
+          if (t !== null) { try { ok = sameOrdered(JSON.parse(t), want); } catch { ok = false; } }
+          if (ok && t !== null) await writeJsonText(catFile, t);
+          else await writeJSON(catFile, want);
+        }
         // (2) 印から conventions を外す
         await writeStorageFormat(root, (names) => names.filter((x) => x !== CONVENTIONS_SPLIT));
       }
