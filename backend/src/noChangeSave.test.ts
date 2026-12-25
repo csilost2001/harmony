@@ -389,9 +389,11 @@ describe("種類の一覧を、機械的に突き合わせる (新しい種類�
       if (s) mapped.add(path.basename(s));
     }
     // 独自部品の 1 件 1 ファイルの形 (#1801) は、別のワークスペースで確かめる (下の describe。両方の形を 1 つのワークスペースに置くと保存を断るため)
-    const splitAbs = path.join(SPLIT_WS, SPLIT_FILE);
-    const sp = schemaFileFor(splitAbs, JSON.parse(await fs.readFile(splitAbs, "utf-8")));
-    if (sp) mapped.add(path.basename(sp));
+    for (const rel of [SPLIT_FILE, CONV_FILE]) {
+      const splitAbs = path.join(SPLIT_WS, rel);
+      const sp = schemaFileFor(splitAbs, JSON.parse(await fs.readFile(splitAbs, "utf-8")));
+      if (sp) mapped.add(path.basename(sp));
+    }
     expect(files.filter((f) => !mapped.has(f)), "noChangeSave.test.ts の KINDS に、その種類を足してください").toEqual([]);
   });
 });
@@ -843,6 +845,8 @@ const SPLIT_WS = path.join(os.tmpdir(), `no-change-split-${process.pid}-${Date.n
 const SPLIT_ID = "master-search-panel";
 const SPLIT_FILE = `harmony/layout-components/${SPLIT_ID}.json`;
 const SPLIT_AI = `no-change-split-ai-${process.pid}`;
+/** 規約 1 件のファイル (#1830。SPLIT_WS で、規約も 1 件 1 ファイルの形にする) */
+const CONV_FILE = "harmony/conventions/msg/stockShortage.json";
 let splitClient: Client;
 let closeSplit: (() => Promise<void>) | undefined;
 
@@ -855,6 +859,9 @@ beforeAll(async () => {
   await ui(projectHandlers, "saveLayoutComponent", { component: { id: "second-part", label: "2 件目", params: [], nodes: [] } }, SPLIT_WS);
   const r = await migrateLayoutComponentsStorage(SPLIT_WS, "split", { apply: true });
   expect(r.blockers).toEqual([]);
+  // 規約も 1 件 1 ファイルの形にする (#1830。下の describe「規約 (1 件 1 ファイルの形)」)
+  const { migrateStorage } = await import("./storageMigration.js");
+  expect((await migrateStorage(SPLIT_WS, "split", { only: ["conventions"], apply: true })).blocked).toBe(false);
   wsConnect(SPLIT_AI);
   setActivePath(SPLIT_AI, SPLIT_WS);
   const server = createMcpServer(SPLIT_AI);
@@ -912,6 +919,47 @@ describe("独自部品 (1 件 1 ファイルの形。#1801)", () => {
   });
 });
 
+
+describe("規約 (1 件 1 ファイルの形。#1830)", () => {
+  const load = async () => (await ui(miscHandlers, "loadConventions", {}, SPLIT_WS)) as Obj;
+  const readConv = (rel: string) => fs.readFile(path.join(SPLIT_WS, rel), "utf-8");
+
+  it("開くだけでは、どのファイルも書き換えない (画面の読み込み・MCP の読み取り)", async () => {
+    const before = await snapshot(SPLIT_WS);
+    await load();
+    await mcp("designer__get_conventions", { full: true }, splitClient);
+    await mcp("designer__get_conventions", { category: "msg" }, splitClient);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([]);
+  });
+
+  it("開いて何も変えずに画面から保存しても (更新日時だけ今にしても・読んだ全体を添えても添えなくても)、MCP で書いても、どのファイルも 1 バイトも変わらない", async () => {
+    let before = await snapshot(SPLIT_WS);
+    const c = await load();
+    await ui(miscHandlers, "saveConventions", { catalog: { ...touched(c), updatedAt: NOW() }, base: c }, SPLIT_WS);
+    await ui(miscHandlers, "saveConventions", { catalog: { ...touched(c), updatedAt: NOW() } }, SPLIT_WS);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([]);
+    before = await snapshot(SPLIT_WS);
+    const { _version, ...body } = await mcp("designer__get_conventions", { full: true }, splitClient);
+    await mcp("designer__save_conventions", { conventions: touched(body), baseVersion: _version }, splitClient);
+    await mcp("designer__update_convention_entries", { apply: true, entries: [{ category: "msg", key: "stockShortage", value: (body.msg as Obj).stockShortage }] }, splitClient);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([]);
+  });
+
+  it("中身を変えたときは、その規約のファイルだけが変わり、書き方と欄の並びがそろう。画面と MCP で同じ文字列", async () => {
+    const before = await snapshot(SPLIT_WS);
+    const c = await load();
+    const next = structuredClone(c);
+    ((next.msg as Obj).stockShortage as Obj).description = "画面で直した";
+    await ui(miscHandlers, "saveConventions", { catalog: { ...next, updatedAt: NOW() }, base: c }, SPLIT_WS);
+    expect(changed(before, await snapshot(SPLIT_WS))).toEqual([CONV_FILE]);
+    const viaUi = await readConv(CONV_FILE);
+    expect(viaUi).toBe(formatDesignJson(path.join(SPLIT_WS, CONV_FILE), JSON.parse(viaUi)));
+    const value = ((next.msg as Obj).stockShortage as Obj);
+    await mcp("designer__update_convention_entries", { apply: true, entries: [{ category: "msg", key: "stockShortage", value: { ...value, description: "いったん別" } }] }, splitClient);
+    await mcp("designer__update_convention_entries", { apply: true, entries: [{ category: "msg", key: "stockShortage", value: { description: "画面で直した", params: value.params, template: value.template } }] }, splitClient);
+    expect(await readConv(CONV_FILE)).toBe(viaUi);
+  });
+});
 
 // ── 時刻だけの差分を出さない・並行の作業でぶつかる 1 行を作らない (#1827) ──────────────────────
 // 画面の保存の道 (frontend/src/store/flowStore.ts の saveProject → persistFlowProject) を、そのままの関数で通す。

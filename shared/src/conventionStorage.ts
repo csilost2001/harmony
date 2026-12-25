@@ -431,23 +431,26 @@ function mergeCategory(cur: Doc, base: Doc, next: Doc): Doc {
     if (hasOwn(next, k) && !(hasOwn(base, k) && sameValue(base[k], next[k]))) return next[k]; // 足した・直した
     return hasOwn(cur, k) ? cur[k] : undefined; // 読んだときのまま: いまの値 (ほかで消されていれば無い)
   };
-  // 並び: 読んだときから共通のキーの並びを変えたなら、書く全体の並び。変えていなければ、いまの並び (ほかで並べ替えたものを戻さない)
-  const common = nextKeys.filter((k) => hasOwn(base, k));
-  const reordered = common.join("\u0000") !== baseKeys.filter((k) => hasOwn(next, k)).join("\u0000");
-  const primary = reordered ? nextKeys : curKeys;
-  const secondary = reordered ? curKeys : nextKeys;
-  const seq = [...primary];
-  // もう一方にだけあるキーを、そちらでの直前のキーの後ろに差し込む
-  for (let i = 0; i < secondary.length; i++) {
-    const k = secondary[i];
-    if (seq.includes(k)) continue;
-    let at = -1;
-    for (let j = i - 1; j >= 0; j--) { const p = seq.indexOf(secondary[j]); if (p >= 0) { at = p; break; } }
-    seq.splice(at + 1, 0, k);
-  }
+  void baseKeys;
+  // 並び: いまの並び (保存の並びでは並べ替えない。前の形の書き込みも、区分の中のキーの並びは、いまのファイルの並びに合わせる)。
+  // 足したキーは、書く全体での直前のキーの後ろ
+  const seq = withInserted(curKeys, nextKeys);
   const out: Doc = {};
   for (const k of seq) { const v = value(k); if (v !== undefined) out[k] = structuredClone(v); }
   return out;
+}
+
+/** 並び base に、order にだけあるキーを、order での直前のキーの後ろに差し込む (直前のキーが無ければ先頭) */
+function withInserted(base: readonly string[], order: readonly string[]): string[] {
+  const seq = [...base];
+  for (let i = 0; i < order.length; i++) {
+    const k = order[i];
+    if (seq.includes(k)) continue;
+    let at = -1;
+    for (let j = i - 1; j >= 0; j--) { const p = seq.indexOf(order[j]); if (p >= 0) { at = p; break; } }
+    seq.splice(at + 1, 0, k);
+  }
+  return seq;
 }
 
 /** 新しい形へ書くときの、ファイルの直し */
@@ -491,7 +494,9 @@ export function planConventionsFiles(merged: MergedConventions, want: Doc): Conv
   for (const [c, entries] of wantEntries) {
     const cp = conventionNameProblem(c);
     if (cp) { problems.push(`区分「${c}」: ${cp}`); continue; }
-    const keys = [...entries.keys()];
+    // 並び: いまのファイルの並び (order の順) を土台にし、新しいキーを全体での直前のキーの後ろに (保存の並びでは並べ替えない)
+    const curSeq = Object.keys(merged.fileOf[c] ?? {}).filter((k) => entries.has(k));
+    const keys = withInserted(curSeq, [...entries.keys()]);
     for (const k of keys) { const kp = conventionNameProblem(k); if (kp) problems.push(`規約「${c}.${k}」: ${kp}`); }
     for (const [a, b] of caseCollisions(keys.map(encodeConventionName))) problems.push(`区分「${c}」のキーのファイル名「${a}」と「${b}」は、大文字と小文字だけが違います (Windows・Mac では同じファイルになる)`);
     const curOrders = merged.orderOf[c] ?? {};

@@ -1635,7 +1635,7 @@
       },
       "only": {
         "type": "array",
-        "nested": "{\"items\":{\"enum\":[\"entity-lists\",\"layout-components\"],\"type\":\"string\"}}"
+        "nested": "{\"items\":{\"enum\":[\"entity-lists\",\"layout-components\",\"conventions\"],\"type\":\"string\"}}"
       },
       "to": {
         "type": "string",

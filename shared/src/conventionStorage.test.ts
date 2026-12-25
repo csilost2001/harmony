@@ -124,10 +124,10 @@ describe("3 方向の書き込み (読んだときから変えた所だけ)", ()
     expect(Object.keys(out.msg as Rec)).toEqual(["a", "b", "d", "c"]);
   });
 
-  it("自分が並べ替えたときは、その並び (ほかが足したキーは、いまの並びでの直前のキーの後ろ)", () => {
+  it("保存の並びでは並べ替えない (いまの並びのまま。前の形の書き込みも、区分の中のキーの並びは、いまのファイルの並び)", () => {
     const current = { msg: { a: { template: "A" }, b: { template: "B" }, x: { template: "X" } } };
     const out = mergeConventionsChange(current, { msg: { a: { template: "A" }, b: { template: "B" } } }, { msg: { b: { template: "B" }, a: { template: "A" } } });
-    expect(Object.keys(out.msg as Rec)).toEqual(["b", "x", "a"]);
+    expect(Object.keys(out.msg as Rec)).toEqual(["a", "b", "x"]);
   });
 
   it("読んだときの全体が無い (base なし) ときは、渡した全体で置き換える (今までどおり)", () => {

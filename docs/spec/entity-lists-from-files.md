@@ -96,7 +96,7 @@ category: ops
 
 - MCP: `designer__migrate_storage` (`to: "split"` = 新しい形 / `to: "single"` = 前の形、`only`: 種類の名前の配列 (既定は全部)、`apply: true` で書く。既定は予行)。`designer__migrate_layout_components` は `only: ["layout-components"]` と同じ
 - コマンド: `npm run migrate:storage -- <workspace-dir> [--to split|single] [--only entity-lists,layout-components] [--apply]`。`npm run migrate:layout-components` は `--only layout-components` と同じ
-- 種類の名前: `entity-lists` (この章の一覧)・`layout-components` (独自部品。[layout-components.md](layout-components.md) 2.3)
+- 種類の名前: `entity-lists` (この章の一覧)・`layout-components` (独自部品。[layout-components.md](layout-components.md) 2.3)・`conventions` (規約の 1 件 1 ファイル。[conventions-storage.md](conventions-storage.md)。#1830)
 
 | 向き | 書く順 (どこで止まっても失わない) |
 |---|---|
