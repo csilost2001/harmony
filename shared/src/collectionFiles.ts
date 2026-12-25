@@ -1,12 +1,16 @@
 /**
  * collectionFiles.ts — 画面の遷移・画面フローの配置・ER 図の配置を、1 件 1 ファイルで保存する形の決まり (#1831)。
  *
- * 3 つの種類 (印の名前):
+ * 種類 (印の名前):
  * - `screen-transitions`: 画面の遷移 (harmony.json の `entities.screenTransitions[]`) → `screen-transitions/<遷移の id>.json`
  * - `screen-flow-positions`: 画面フローの配置 (screen-flow-positions.json の `positions` と `transitions`)
  *   → `screen-flow-positions/positions/<画面・グループの id>.json`・`screen-flow-positions/transitions/<遷移の id>.json`
  * - `er-layout`: ER 図の配置 (er-layout.json の `positions` と `logicalRelations[]`)
  *   → `er-layout/positions/<テーブルの id>.json`・`er-layout/logical-relations/<関連の id>.json`
+ * - 運用の記録 (#1832): `approvals` (approvals.json の items → `approvals/<種類>.<id>.json`)・`review-comments` (threads → `review-comments/<id>.json`)・
+ *   `generation` (outputs → `generation/<道の後ろ>--<印>.json`。generationEntryName)
+ * - 点検の設定 (#1832): `design-check` (design-check.json の suppressions → `design-check/suppressions/<印>.json`・rules → `design-check/rules/<id>.json`)
+ * - 拡張 (#1832): `extension-steps` など 5 つ (extensions/<種類>.json の 1 件ずつ → `extension-entries/<種類>/<名前>.json`)
  *
  * 1 件のファイルの中身は `{ $schema, order, value }`。value は前の形の 1 件の値そのまま (配列の 1 件は id も含む)。
  * id (表の欄の名前) はファイル名に持つ (規約と同じ書き方。ファイル名にできない文字は %XX)。配列の 1 件は、ファイル名と value.id が同じこと。
@@ -23,7 +27,7 @@
  * - 書き込みは断る。移す命令をもう一度流すと片付く
  *
  * 読むだけ・決めるだけの純関数。ファイルの読み書きは backend (collectionStorage.ts) と scripts/lib/load-workspace.mjs が行う。
- * 仕様: docs/spec/diagram-layout-storage.md
+ * 仕様: docs/spec/diagram-layout-storage.md・docs/spec/records-storage.md (#1832)
  */
 import { assignLayoutComponentOrders, caseCollisions, compareCodeUnits, stableJson } from "./layoutComponentStorage.js";
 import { conventionNameProblem, decodeConventionName, encodeConventionName } from "./conventionStorage.js";
@@ -35,7 +39,10 @@ const sameValue = (a: unknown, b: unknown): boolean => stableJson(a) === stableJ
 
 // ── 種類の定義 ────────────────────────────────────────────────────────────
 
-export type CollectionSplitName = "screen-transitions" | "screen-flow-positions" | "er-layout";
+export type CollectionSplitName =
+  | "screen-transitions" | "screen-flow-positions" | "er-layout"
+  | "approvals" | "review-comments" | "generation" | "design-check"
+  | "extension-steps" | "extension-field-types" | "extension-triggers" | "extension-db-operations" | "extension-response-types";
 
 /** 1 件 1 ファイルにする集まり 1 つ */
 export interface CollectionPartDef {
@@ -47,6 +54,13 @@ export interface CollectionPartDef {
   dir: string;
   /** 1 件の呼び名 (文に出す) */
   label: string;
+  /**
+   * 配列の 1 件の id (ファイル名にする値) の作り方。無ければ 1 件の `id` の欄 (#1832。承認は「種類.id」、生成の記録は生成物の道、
+   * 抑制は印 `key`、項目の型は `kind`、きっかけ・DB 操作は `value`)。id にできない 1 件は undefined
+   */
+  keyOf?: (item: Doc) => string | undefined;
+  /** keyOf の元の欄の呼び名 (文に出す。無ければ id) */
+  keyLabel?: string;
 }
 
 export interface CollectionSplitDef {
@@ -57,9 +71,13 @@ export interface CollectionSplitDef {
   file: string;
   /** 前の形のファイルがワークスペースの根 (harmony.json) か */
   atRoot: boolean;
-  /** 1 件のファイルのスキーマ (schemas/v3/ の名前) */
-  schema: string;
+  /** 1 件のファイルのスキーマ (schemas/v3/ の名前)。無ければ $schema を書かない (運用の記録・点検の設定は schemas/v3 に載せず shared で検証する。前の形のファイルにも $schema は無い) */
+  schema?: string;
   parts: readonly CollectionPartDef[];
+  /** 1 件 1 ファイルの形のいちばん上のフォルダ (データフォルダから)。無ければ parts[0].dir の頭の 1 段 */
+  topDir?: string;
+  /** 点検 (要確認) の区分。無ければ「画面の遷移・図の配置の保存」 */
+  section?: string;
 }
 
 export const SCREEN_TRANSITIONS_SPLIT = "screen-transitions";
@@ -84,7 +102,91 @@ export const ER_LAYOUT_DEF: CollectionSplitDef = {
     { path: ["logicalRelations"], kind: "array", dir: "er-layout/logical-relations", label: "外部キーの無い関連" },
   ],
 };
-export const COLLECTION_SPLIT_DEFS: readonly CollectionSplitDef[] = [SCREEN_TRANSITIONS_DEF, SCREEN_FLOW_POSITIONS_DEF, ER_LAYOUT_DEF];
+
+// ── 運用の記録・点検の設定・拡張 (#1832) ─────────────────────────────────────
+
+/** 64 bit の FNV-1a を 2 本 (要確認の印 issueKey と同じ作り方)。16 桁の 16 進 */
+function shortHash(text: string): string {
+  let h1 = 0x811c9dc5, h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ c, 0x85ebca6b) >>> 0;
+    h2 = (h2 ^ (h2 >>> 13)) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
+}
+/** 生成の記録のファイル名の、人が読む部分の上限 (バイト。ファイル名にしたあと) */
+export const GENERATION_NAME_READABLE_MAX_BYTES = 80;
+const utf8Len = (t: string): number => new TextEncoder().encode(t).length;
+
+/**
+ * 生成の記録 1 件のファイル名 (拡張子の前)。「生成物の道の後ろの部分 + `--` + 道全体 (基準つき) から作る 16 桁の印」。
+ * 道をそのまま名前にすると、長い道・日本語の道でファイル名の上限 (255 バイト) を越え、大文字と小文字だけ違う道が Windows・Mac で
+ * 同じファイルになる。印は道全体 (大文字と小文字を区別) から作るので、そういう 2 件も別の名前になる。元の道はファイルの中 (value.path) に持つ。
+ * 人が読む部分は、道の / を _ にしてファイル名の書き方 (%XX) にしたもので、80 バイトを越えるときは後ろ (ファイル名の側) を残す
+ */
+export function generationEntryName(item: Doc): string | undefined {
+  if (typeof item.path !== "string" || !item.path) return undefined;
+  const base = typeof item.base === "string" && item.base && item.base !== "workspace" ? item.base : "";
+  // 名前 (id) は、ファイル名にする前の文字。ファイル名にしたとき (%XX にしたあと) 80 バイトに収まるだけ、後ろを残す
+  const chars = [...`${base ? `${base}_` : ""}${item.path.split("/").join("_")}`.normalize("NFC")];
+  let readable = "";
+  for (let i = chars.length - 1; i >= 0; i--) {
+    if (utf8Len(encodeConventionName(chars[i] + readable)) > GENERATION_NAME_READABLE_MAX_BYTES) break;
+    readable = chars[i] + readable;
+  }
+  return `${readable}--${shortHash(`${base}\u0000${item.path}`)}`;
+}
+
+export const APPROVALS_DEF: CollectionSplitDef = {
+  split: "approvals", label: "承認", file: "approvals.json", atRoot: false, section: "運用の記録の保存",
+  parts: [{ path: ["items"], kind: "array", dir: "approvals", label: "承認", keyLabel: "種類.id",
+    keyOf: (x) => (typeof x.kind === "string" && x.kind && typeof x.id === "string" && x.id ? `${x.kind}.${x.id}` : undefined) }],
+};
+export const REVIEW_COMMENTS_DEF: CollectionSplitDef = {
+  split: "review-comments", label: "レビューのコメント", file: "review-comments.json", atRoot: false, section: "運用の記録の保存",
+  parts: [{ path: ["threads"], kind: "array", dir: "review-comments", label: "スレッド" }],
+};
+export const GENERATION_DEF: CollectionSplitDef = {
+  split: "generation", label: "生成の記録", file: "generation.json", atRoot: false, section: "運用の記録の保存",
+  parts: [{ path: ["outputs"], kind: "array", dir: "generation", label: "生成の記録", keyLabel: "生成物の道から作る名前", keyOf: generationEntryName }],
+};
+export const DESIGN_CHECK_DEF: CollectionSplitDef = {
+  split: "design-check", label: "点検の設定", file: "design-check.json", atRoot: false, section: "点検の設定の保存",
+  parts: [
+    { path: ["suppressions"], kind: "array", dir: "design-check/suppressions", label: "抑制", keyLabel: "印 (key)", keyOf: (x) => (typeof x.key === "string" && x.key ? x.key : undefined) },
+    { path: ["rules"], kind: "array", dir: "design-check/rules", label: "独自ルール" },
+  ],
+};
+/** 拡張の 1 件のファイルのいちばん上のフォルダ。extensions/ の中に置かない (名前空間のフォルダ extensions/<名前空間>/ や統合の形 extensions/<名前空間>.v3.json とぶつけない) */
+export const EXTENSION_ENTRIES_DIR = "extension-entries";
+const extensionDef = (split: CollectionSplitName, file: string, field: string, kind: "map" | "array", label: string, keyField?: string): CollectionSplitDef => {
+  const dir = `${EXTENSION_ENTRIES_DIR}/${file.replace(/\.json$/, "")}`;
+  return {
+    split, label: `拡張 (${label})`, file: `extensions/${file}`, atRoot: false, schema: "extension-entry.v3.schema.json", section: "拡張の保存", topDir: dir,
+    parts: [{ path: [field], kind, dir, label, ...(keyField ? { keyLabel: keyField, keyOf: (x: Doc) => (typeof x[keyField] === "string" && x[keyField] ? x[keyField] as string : undefined) } : {}) }],
+  };
+};
+export const EXTENSION_STEPS_DEF = extensionDef("extension-steps", "steps.json", "steps", "map", "工程の種類");
+export const EXTENSION_FIELD_TYPES_DEF = extensionDef("extension-field-types", "field-types.json", "fieldTypes", "array", "項目の型", "kind");
+export const EXTENSION_TRIGGERS_DEF = extensionDef("extension-triggers", "triggers.json", "triggers", "array", "きっかけ", "value");
+export const EXTENSION_DB_OPERATIONS_DEF = extensionDef("extension-db-operations", "db-operations.json", "dbOperations", "array", "DB 操作", "value");
+export const EXTENSION_RESPONSE_TYPES_DEF = extensionDef("extension-response-types", "response-types.json", "responseTypes", "map", "応答の型");
+
+/** 運用の記録 (承認・レビューのコメント・生成の記録) */
+export const OPS_RECORD_DEFS: readonly CollectionSplitDef[] = [APPROVALS_DEF, REVIEW_COMMENTS_DEF, GENERATION_DEF];
+/** 拡張 (5 つの種類のファイル) */
+export const EXTENSION_DEFS: readonly CollectionSplitDef[] = [EXTENSION_STEPS_DEF, EXTENSION_FIELD_TYPES_DEF, EXTENSION_TRIGGERS_DEF, EXTENSION_DB_OPERATIONS_DEF, EXTENSION_RESPONSE_TYPES_DEF];
+/** 移す命令で、まとめて選べる名前 (→ 印の名前) */
+export const COLLECTION_SPLIT_GROUPS: Readonly<Record<string, readonly CollectionSplitName[]>> = {
+  "ops-records": OPS_RECORD_DEFS.map((d) => d.split),
+  extensions: EXTENSION_DEFS.map((d) => d.split),
+};
+
+export const COLLECTION_SPLIT_DEFS: readonly CollectionSplitDef[] = [SCREEN_TRANSITIONS_DEF, SCREEN_FLOW_POSITIONS_DEF, ER_LAYOUT_DEF, ...OPS_RECORD_DEFS, DESIGN_CHECK_DEF, ...EXTENSION_DEFS];
+/** 1 件 1 ファイルの形のいちばん上のフォルダ (データフォルダから) */
+export const collectionTopDir = (def: CollectionSplitDef): string => def.topDir ?? def.parts[0].dir.split("/")[0];
 export const collectionSplitDef = (split: string): CollectionSplitDef | undefined => COLLECTION_SPLIT_DEFS.find((d) => d.split === split);
 
 /** harmony.json の印 (storageFormat.split) に、この種類があるか */
@@ -157,11 +259,27 @@ export function collectionRestOf<T>(def: CollectionSplitDef, doc: T): T {
   return out;
 }
 
-/** 集まりの 1 件ずつ (並びのまま)。配列は id の無い 1 件を飛ばす (id は文字) */
-export function partItems(kind: "map" | "array", v: unknown): Array<{ id: string; value: unknown }> {
-  if (kind === "map") return isRecord(v) ? Object.entries(v).map(([id, value]) => ({ id, value })) : [];
-  return Array.isArray(v) ? v.filter((x): x is Doc => isRecord(x) && typeof x.id === "string" && x.id.length > 0).map((x) => ({ id: x.id as string, value: x })) : [];
+/** 配列の 1 件の id (keyOf が無ければ `id` の欄。id にできなければ undefined) */
+export function collectionItemKey(part: { keyOf?: (item: Doc) => string | undefined } | undefined, item: unknown): string | undefined {
+  if (!isRecord(item)) return undefined;
+  if (part?.keyOf) { const k = part.keyOf(item); return typeof k === "string" && k.length > 0 ? k : undefined; }
+  return typeof item.id === "string" && item.id.length > 0 ? item.id : undefined;
 }
+type PartLike = "map" | "array" | Pick<CollectionPartDef, "kind" | "keyOf">;
+const kindOfPart = (p: PartLike): "map" | "array" => (typeof p === "string" ? p : p.kind);
+const keyPartOf = (p: PartLike): Pick<CollectionPartDef, "keyOf"> | undefined => (typeof p === "string" ? undefined : p);
+
+/** 集まりの 1 件ずつ (並びのまま)。配列は id の無い 1 件を飛ばす (id は文字。part を渡すと、その keyOf で id を作る) */
+export function partItems(part: PartLike, v: unknown): Array<{ id: string; value: unknown }> {
+  if (kindOfPart(part) === "map") return isRecord(v) ? Object.entries(v).map(([id, value]) => ({ id, value })) : [];
+  const kp = keyPartOf(part);
+  if (!Array.isArray(v)) return [];
+  const out: Array<{ id: string; value: unknown }> = [];
+  for (const x of v) { const id = collectionItemKey(kp, x); if (id !== undefined) out.push({ id, value: x }); }
+  return out;
+}
+/** 配列に id の無い 1 件があるか */
+const hasKeyless = (part: PartLike, v: unknown): boolean => kindOfPart(part) === "array" && Array.isArray(v) && v.some((x) => collectionItemKey(keyPartOf(part), x) === undefined);
 
 /** 1 件ずつから、集まりの値を作る */
 export function partFromItems(kind: "map" | "array", items: ReadonlyArray<{ id: string; value: unknown }>): unknown {
@@ -247,8 +365,9 @@ function readPartFiles(def: CollectionSplitDef, files: readonly CollectionEntryS
       issues.push({ severity: "error", code: "file-shape", file: rel, split: def.split, id, message: `${def.label}のファイル ${rel} は 1 件の形 ({ order, value }) になっていません。この${part.label}は使えません` });
       continue;
     }
-    if (part.kind === "array" && (entry.value as Doc).id !== id) {
-      issues.push({ severity: "error", code: "file-id", file: rel, split: def.split, id, message: `${def.label}のファイル ${rel} の中の id (${JSON.stringify((entry.value as Doc).id)}) が、ファイル名の id「${id}」と違います。この${part.label}は使えません (どちらかを直してください)` });
+    if (part.kind === "array" && collectionItemKey(part, entry.value) !== id) {
+      const got = collectionItemKey(part, entry.value);
+      issues.push({ severity: "error", code: "file-id", file: rel, split: def.split, id, message: `${def.label}のファイル ${rel} の中の ${part.keyLabel ?? "id"} (${JSON.stringify(got ?? null)}) が、ファイル名の id「${id}」と違います。この${part.label}は使えません (どちらかを直してください)` });
       continue;
     }
     if (seen[f.part].has(id)) {
@@ -286,7 +405,7 @@ export function mergeCollectionSources(def: CollectionSplitDef, src: CollectionS
   if (!src.split) {
     if (src.files.length) {
       issues.push({
-        severity: "warning", code: "leftover-files", file: def.parts[0].dir.split("/")[0], split: def.split,
+        severity: "warning", code: "leftover-files", file: collectionTopDir(def), split: def.split,
         message: `${def.label}が前の形 (${rel}) なのに、1 件 1 ファイルのファイル (${def.parts.map((p) => `${p.dir}/<id>.json`).join("・")}) が ${src.files.length} 件あります (前の形へ戻す途中で止まったなど)。読むのは ${rel} だけです。${how}`,
       });
     }
@@ -300,7 +419,7 @@ export function mergeCollectionSources(def: CollectionSplitDef, src: CollectionS
     const base = partValueAt(single, p.path);
     const m: MergedCollectionPart = { value: undefined, ids: files.map((f) => f.id), orderOf: {}, fileOf: {}, valueOf: {} };
     for (const f of files) { if (Number.isFinite(f.order)) m.orderOf[f.id] = f.order; m.fileOf[f.id] = f.file; m.valueOf[f.id] = f.value; }
-    const baseItems = partItems(p.kind, base);
+    const baseItems = partItems(p, base);
     if (!files.length && base === undefined) return m;
     const byId = new Map(files.map((f) => [f.id, f]));
     const items: Array<{ id: string; value: unknown }> = [];
@@ -321,7 +440,7 @@ export function mergeCollectionSources(def: CollectionSplitDef, src: CollectionS
     return m;
   });
   if (both) {
-    const onlyOld = def.parts.reduce((n, p, i) => n + partItems(p.kind, partValueAt(single, p.path)).filter((x) => !parts[i].fileOf[x.id]).length, 0);
+    const onlyOld = def.parts.reduce((n, p, i) => n + partItems(p, partValueAt(single, p.path)).filter((x) => !parts[i].fileOf[x.id]).length, 0);
     issues.unshift({
       severity: "warning", code: "both-forms", file: rel, split: def.split,
       message: `${def.label}が、前の形 (${rel}) と新しい形 (${def.parts.map((p) => `${p.dir}/<id>.json`).join("・")}) の両方にあります (前の形にだけあるもの ${onlyOld} 件・値の違うもの ${differ} 件)。読むときは両方を合わせ、同じ id は新しい形を使います。片付くまで${def.label}の保存はできません。${how}`,
@@ -339,10 +458,10 @@ export function assembleCollectionDoc(def: CollectionSplitDef, merged: MergedCol
   return out;
 }
 
-/** 保存の形の指摘を、点検 (要確認) の指摘の形にする。区分は「画面の遷移・図の配置の保存」 */
+/** 保存の形の指摘を、点検 (要確認) の指摘の形にする。区分は種類の section (無ければ「画面の遷移・図の配置の保存」) */
 export function collectionStorageDocIssues(issues: readonly CollectionStorageIssue[]): Array<{ severity: "error" | "warning" | "info"; section: string; message: string; detail: string; location: { path: string; ids?: Record<string, string> } }> {
   return issues.map((i) => ({
-    severity: i.severity, section: "画面の遷移・図の配置の保存", message: i.message,
+    severity: i.severity, section: collectionSplitDef(i.split)?.section ?? "画面の遷移・図の配置の保存", message: i.message,
     detail: `[${i.code}] ${i.message}`,
     location: { path: i.file, ids: { storage: i.split, ...(i.id ? { id: i.id } : {}) } },
   }));
@@ -371,11 +490,12 @@ export function withInsertedIds(base: readonly string[], order: readonly string[
  * 並びは、いまの並び (保存の並びでは並べ替えない)。足した 1 件は、書くものでの直前の 1 件の後ろ。
  * next が undefined (書く側が集まりを持っていない) なら、いまのまま。base が undefined (読んだときが分からない) なら、next で置き換える
  */
-export function mergeCollectionPartChange(kind: "map" | "array", current: unknown, base: unknown, next: unknown): unknown {
+export function mergeCollectionPartChange(part: PartLike, current: unknown, base: unknown, next: unknown): unknown {
   if (next === undefined) return current;
   if (base === undefined) return next;
-  if (kind === "array" && Array.isArray(next) && next.some((x) => !(isRecord(x) && typeof x.id === "string" && x.id))) return next; // id の無い 1 件があれば、置き換え
-  const cur = partItems(kind, current), bas = partItems(kind, base), nxt = partItems(kind, next);
+  const kind = kindOfPart(part);
+  if (hasKeyless(part, next)) return next; // id の無い 1 件があれば、置き換え
+  const cur = partItems(part, current), bas = partItems(part, base), nxt = partItems(part, next);
   const curById = new Map(cur.map((x) => [x.id, x.value]));
   const baseById = new Map(bas.map((x) => [x.id, x.value]));
   const nextById = new Map(nxt.map((x) => [x.id, x.value]));
@@ -404,7 +524,7 @@ export function mergeCollectionDocChange(def: CollectionSplitDef, current: unkno
   for (const k of keys) {
     if (partKeys.has(k)) {
       const p = def.parts.find((x) => x.path[0] === k)!;
-      const v = mergeCollectionPartChange(p.kind, current[k], base[k], hasOwn(next, k) ? next[k] : (hasOwn(base, k) ? (p.kind === "map" ? {} : []) : undefined));
+      const v = mergeCollectionPartChange(p, current[k], base[k], hasOwn(next, k) ? next[k] : (hasOwn(base, k) ? (p.kind === "map" ? {} : []) : undefined));
       if (v !== undefined) out[k] = structuredClone(v);
       continue;
     }
@@ -436,11 +556,11 @@ export function planCollectionFiles(def: CollectionSplitDef, merged: MergedColle
     const w = want[i];
     if (w === undefined) return;
     const m = merged.parts[i];
-    if (p.kind === "array" && Array.isArray(w) && w.some((x) => !(isRecord(x) && typeof x.id === "string" && x.id))) {
-      problems.push(`${p.label}に id の無いものがあります (1 件 1 ファイルの形では、id をファイル名にするので書けません)`);
+    if (hasKeyless(p, w)) {
+      problems.push(`${p.label}に ${p.keyLabel ?? "id"} の無いものがあります (1 件 1 ファイルの形では、${p.keyLabel ?? "id"} をファイル名にするので書けません)`);
       return;
     }
-    const items = partItems(p.kind, w);
+    const items = partItems(p, w);
     const ids = items.map((x) => x.id);
     const dup = ids.filter((id, k) => ids.indexOf(id) !== k);
     if (dup.length) { problems.push(`${p.label}の id「${dup[0]}」が 2 つあります (1 件 1 ファイルの形では書けません)`); return; }

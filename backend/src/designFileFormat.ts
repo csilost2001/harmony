@@ -404,6 +404,8 @@ export function schemaFileFor(filePath: string, data: unknown): string | null {
   if (dir === "screen-transitions") return path.join(SCHEMAS_V3_DIR, "screen-transition-entry.v3.schema.json");
   if (parent === "screen-flow-positions" && (dir === "positions" || dir === "transitions")) return path.join(SCHEMAS_V3_DIR, "screen-flow-position-entry.v3.schema.json");
   if (parent === "er-layout" && (dir === "positions" || dir === "logical-relations")) return path.join(SCHEMAS_V3_DIR, "er-layout-entry.v3.schema.json");
+  // 拡張の 1 件のファイル (extension-entries/<種類>/<名前>.json。#1832)。運用の記録・点検の設定の 1 件のファイルはスキーマに載せない (shared で検証する)
+  if (parent === "extension-entries") return path.join(SCHEMAS_V3_DIR, "extension-entry.v3.schema.json");
   if (DIR_SCHEMAS[dir]) return path.join(SCHEMAS_V3_DIR, DIR_SCHEMAS[dir]);
   return null;
 }

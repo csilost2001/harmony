@@ -18,6 +18,7 @@ import {
   actionsDir, conventionsFile, extensionsDir, harmonyFile, layoutComponentFile, layoutComponentsFile, layoutComponentsStorageModeOf, readEntityReadOnly, readProject, resolveDataRoot, screenFlowPositionsFile, erLayoutFile, writeErLayout, readScreenFlowPositions,
   readConventions, upsertLayoutComponent, writeBusinessFlow, writeConventions, writeExtensionsFile, writeGenericDefinition, writePageLayout, writeProcessFlow, writeProject,
   writeReport, writeScreenEntity, writeScreenFlowPositions, writeSequence, writeTable, writeView, writeViewDefinition, type ExtensionFileKind,
+  EXTENSION_SPLIT_DEFS, readExtensionFile,
 } from "./projectStorage.js";
 import { EXTENSION_FILE_NAMES } from "./projectStorageSchema.js";
 import { listBackupVersions, readBackupVersion, readRemovedContext, versionIdToIso, type BackupVersion } from "./fileBackup.js";
@@ -94,7 +95,7 @@ export function collectionItemIdOf(resourceType: string, id: string): { def: Col
   }
   return null;
 }
-const pickItem = (def: CollectionSplitDef, part: number, id: string) => (doc: unknown): unknown => partItems(def.parts[part].kind, partValueAt(doc, def.parts[part].path)).find((x) => x.id === id)?.value;
+const pickItem = (def: CollectionSplitDef, part: number, id: string) => (doc: unknown): unknown => partItems(def.parts[part], partValueAt(doc, def.parts[part].path)).find((x) => x.id === id)?.value;
 
 /** 規約 1 件の id (`<区分>/<キー>`。最初の `/` で分ける)。全体 (id が無い・convention・singleton など `/` の無いもの) は null */
 export function conventionEntryIdOf(id: string): { category: string; key: string } | null {
@@ -130,6 +131,19 @@ export function splitGenericDefinitionId(id: string): { kind: string; name: stri
 function extensionTypeOf(id: string): ExtensionFileKind {
   if (!(id in EXTENSION_FILE_NAMES)) throw new Error(`拡張の id は、拡張の種別 (${Object.keys(EXTENSION_FILE_NAMES).join(" / ")}) で指定してください: ${id}`);
   return id as ExtensionFileKind;
+}
+/** 拡張 1 件の版の id (`<種別>/<名前>`。#1832)。全体 (種別だけ) は null */
+export function extensionItemIdOf(id: string): { type: ExtensionFileKind; name: string } | null {
+  const at = typeof id === "string" ? id.indexOf("/") : -1;
+  if (at <= 0 || at === id.length - 1) return null;
+  return { type: extensionTypeOf(id.slice(0, at)), name: id.slice(at + 1) };
+}
+/** 拡張 1 件の版の置き場所: 1 件 1 ファイルの形ではそのファイル、前の形では種別のファイルの中の 1 件。もう一方の形の版も一覧に出る */
+async function extensionItemTarget(root: string, dataRoot: string, type: ExtensionFileKind, name: string): Promise<VersionTarget> {
+  const def = EXTENSION_SPLIT_DEFS[type];
+  const inSingle = { relPath: toRel(root, path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[type])), pick: (d: unknown) => extensionEntryOf(type, d, name) };
+  const inFile = { relPath: toRel(root, collectionEntryFile(def, 0, dataRoot, name)), pick: (d: unknown) => collectionEntryOfFile(d)?.value };
+  return (await isCollectionSplitAt(def, root)) ? { ...inFile, also: [inSingle] } : { ...inSingle, also: [inFile] };
 }
 
 async function versionTarget(root: string, resourceType: string, resourceId: string): Promise<VersionTarget> {
@@ -171,7 +185,11 @@ async function versionTarget(root: string, resourceType: string, resourceId: str
       const inFile = { relPath: toRel(root, collectionEntryFile(item.def, item.part, dataRoot, item.id)), pick: (d: unknown) => collectionEntryOfFile(d)?.value };
       return (await isCollectionSplitAt(item.def, root)) ? { ...inFile, also: [inSingle] } : { ...inSingle, also: [inFile] };
     }
-    case "extension": return { relPath: toRel(root, path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[extensionTypeOf(resourceId)])) };
+    case "extension": {
+      const item = extensionItemIdOf(resourceId);
+      if (item) return extensionItemTarget(root, dataRoot, item.type, item.name);
+      return { relPath: toRel(root, path.join(extensionsDir(dataRoot), EXTENSION_FILE_NAMES[extensionTypeOf(resourceId)])) };
+    }
     case "tech-stack": return { relPath: toRel(root, harmonyFile(root)), pick: (d) => (isRec(d) ? d.techStack : undefined) };
     case "layout-component": {
       assertSafeName(resourceId, "id");
@@ -273,6 +291,11 @@ export async function readCurrentVersioned(root: string, resourceType: string, r
     const def = resourceType === "screen-flow" ? SCREEN_FLOW_POSITIONS_DEF : ER_LAYOUT_DEF;
     if (await isCollectionSplitAt(def, root)) return (await readCollectionDoc(def, root)) ?? undefined;
   }
+  // 拡張の種別のファイルの全体は、1 件 1 ファイルの形ではまとめたもの (#1832)
+  if (resourceType === "extension" && !extensionItemIdOf(resourceId)) {
+    const type = extensionTypeOf(resourceId);
+    if (await isCollectionSplitAt(EXTENSION_SPLIT_DEFS[type], root)) return (await readExtensionFile(type, root)) ?? undefined;
+  }
   const target = await versionTarget(root, resourceType, resourceId);
   let doc: unknown;
   try { doc = JSON.parse(await fs.readFile(path.join(root, ...target.relPath.split("/")), "utf-8")); } catch { return undefined; }
@@ -336,7 +359,7 @@ async function writeVersion(root: string, resourceType: string, resourceId: stri
       if (item) {
         // 1 件だけを戻す: いまの全体のその 1 件だけを置き換える (ほかの位置・関連は変えない)
         const part = def.parts[item.part];
-        const items = partItems(part.kind, partValueAt(current, part.path));
+        const items = partItems(part, partValueAt(current, part.path));
         const at = items.findIndex((x) => x.id === item.id);
         const nextItems = at >= 0 ? items.map((x, i) => (i === at ? { id: x.id, value: data } : x)) : [...items, { id: item.id, value: data }];
         const nextPart = part.kind === "map" ? Object.fromEntries(nextItems.map((x) => [x.id, x.value])) : nextItems.map((x) => x.value);
@@ -351,7 +374,22 @@ async function writeVersion(root: string, resourceType: string, resourceId: stri
       }
       return write(data, root);
     }
-    case "extension": return writeExtensionsFile(extensionTypeOf(resourceId), data, root);
+    case "extension": {
+      const item = extensionItemIdOf(resourceId);
+      if (item) {
+        // 1 件だけを戻す: いまの全体のその 1 件だけを置き換える (無ければ足す)
+        const current = await readExtensionFile(item.type, root);
+        return writeExtensionsFile(item.type, withExtensionEntry(item.type, isRec(current) ? structuredClone(current) : { namespace: "" }, item.name, data), root);
+      }
+      const type = extensionTypeOf(resourceId);
+      const def = EXTENSION_SPLIT_DEFS[type];
+      // 全体を戻す。1 件 1 ファイルの形で、版が集まりの外の欄だけ (新しい形の種別のファイルの版) なら、1 件ずつはいまのまま外の欄 (名前空間) だけを戻す
+      if (await isCollectionSplitAt(def, root) && isRec(data) && !hasLegacyCollection(def, data)) {
+        const current = await readExtensionFile(type, root);
+        if (isRec(current)) return writeExtensionsFile(type, withPartValue({ ...structuredClone(data as Rec) }, def.parts[0].path, partValueAt(current, def.parts[0].path)), root);
+      }
+      return writeExtensionsFile(type, data, root);
+    }
     case "layout-component": await upsertLayoutComponent(data as { id: string }, root); return;
     case "tech-stack":
       await withProjectLock(root, async () => {
@@ -413,9 +451,10 @@ function extensionEntryOf(type: ExtensionFileKind, doc: unknown, entry: string):
  */
 async function restoreExtensionEntry(root: string, typeId: string, versionId: string, entry: string, overwrite: boolean): Promise<RestoreResult> {
   const type = extensionTypeOf(typeId);
-  const target = await versionTarget(root, "extension", typeId);
+  // 版は、種別のファイルの版か、1 件のファイルの版 (1 件 1 ファイルの形で消した 1 件。#1832) のどちらか
+  const target = await placeOfVersion(root, await versionTarget(root, "extension", `${type}/${entry}`), versionId);
   const whole = await readVersionJson(root, target.relPath, versionId);
-  const fromVersion = extensionEntryOf(type, whole, entry);
+  const fromVersion = target.pick ? target.pick(whole) : extensionEntryOf(type, whole, entry);
   if (fromVersion === undefined) throw new Error(`版 ${versionId} には、拡張 ${type} の ${entry} がありません`);
   const current = await readCurrentVersioned(root, "extension", typeId);
   const base: Rec = isRec(current) ? structuredClone(current) : { ...(isRec(whole) && typeof whole.namespace === "string" ? { namespace: whole.namespace } : {}) };
@@ -423,17 +462,23 @@ async function restoreExtensionEntry(root: string, typeId: string, versionId: st
   const result: RestoreResult = { restoredFrom: versionIdToIso(versionId), replaced: now !== undefined, entry };
   if (now !== undefined && sameJsonValue(now, fromVersion)) return { ...result, replaced: false, unchanged: true }; // 欄の並びは問わない (#1803)
   if (now !== undefined && !overwrite) throw new RestoreTargetExistsError(`拡張 ${type} の ${entry}`, changedKeys(fromVersion, now));
+  await writeExtensionsFile(type, withExtensionEntry(type, base, entry, fromVersion), root);
+  return result;
+}
+
+/** 拡張の全体の 1 件を置き換えた写し (無ければ足す) */
+function withExtensionEntry(type: ExtensionFileKind, doc: Rec, entry: string, value: unknown): Rec {
+  const base = { ...doc };
   if (type === "steps" || type === "responseTypes") {
-    base[type] = { ...(isRec(base[type]) ? base[type] as Rec : {}), [entry]: structuredClone(fromVersion) };
+    base[type] = { ...(isRec(base[type]) ? base[type] as Rec : {}), [entry]: structuredClone(value) };
   } else {
     const field = type === "fieldTypes" ? "kind" : "value";
     const list = Array.isArray(base[type]) ? [...(base[type] as unknown[])] : [];
     const at = list.findIndex((x) => isRec(x) && x[field] === entry);
-    if (at >= 0) list[at] = structuredClone(fromVersion); else list.push(structuredClone(fromVersion));
+    if (at >= 0) list[at] = structuredClone(value); else list.push(structuredClone(value));
     base[type] = list;
   }
-  await writeExtensionsFile(type, base, root);
-  return result;
+  return base;
 }
 
 /**

@@ -35,7 +35,9 @@ export async function dataSignature(root: string): Promise<string> {
     const { conventionsFolderToken } = await import("./conventionsStorage.js");
     // 画面の遷移・図の配置の 1 件 1 ファイルの形のフォルダ (#1831) も、読み出しの写しの代で代える
     const { collectionFolderToken } = await import("./collectionStorage.js");
-    const collectionDirs = new Set(["screen-transitions", "screen-flow-positions", "er-layout"].map((d) => path.join(dataRoot, d)));
+    // 運用の記録・点検の設定・拡張 (#1832) のフォルダも同じ (拡張は extension-entries/<種類>)
+    const { COLLECTION_SPLIT_DEFS, collectionTopDir } = await import("@harmony/shared");
+    const collectionDirs = new Set(COLLECTION_SPLIT_DEFS.map((d) => path.join(dataRoot, ...collectionTopDir(d).split("/"))));
     await sigOfDir(dataRoot, parts, async (absDir) => (absDir === conventionsDir ? conventionsFolderToken(root) : collectionDirs.has(absDir) ? collectionFolderToken(root, absDir) : null));
   }
   return parts.join("|");

@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { resolveDataRoot } from "./projectStorage.js";
 import { logInfo, logWarn } from "./serverLog.js";
 import { workspaceFormatProblemAt } from "./workspaceFormatGuard.js";
-import type { WorkspaceFormatProblem } from "@harmony/shared";
+import { EXTENSION_ENTRIES_DIR, type WorkspaceFormatProblem } from "@harmony/shared";
 
 /** 書く途中 (状態が決まる前) の変化を、自分の書き込みとみなす時間 */
 export const SELF_WINDOW_MS = 1500;
@@ -156,6 +156,12 @@ export function classifyChangedPath(relPath: string): ChangeEvent | null {
   if (segs[0] === "screen-transitions" && segs.length === 2) return { event: "projectChanged", data: { reload: true } };
   if (segs[0] === "screen-flow-positions" && segs.length === 3 && (segs[1] === "positions" || segs[1] === "transitions")) return { event: "projectChanged", data: { reload: true } };
   if (segs[0] === "er-layout" && segs.length === 3 && (segs[1] === "positions" || segs[1] === "logical-relations")) return { event: "erLayoutChanged", data: {} };
+  // 運用の記録・点検の設定・拡張の 1 件 1 ファイルの形 (#1832)
+  if ((segs[0] === "approvals" || segs[0] === "review-comments" || segs[0] === "generation") && segs.length === 2) return { event: "opsChanged", data: {} };
+  if (segs[0] === "design-check" && segs.length === 3 && (segs[1] === "suppressions" || segs[1] === "rules")) return { event: "designCheckChanged", data: {} };
+  if (segs[0] === EXTENSION_ENTRIES_DIR && segs.length === 3 && EXTENSION_TYPE_OF_DIR[segs[1]]) return { event: "extensionsChanged", data: { type: EXTENSION_TYPE_OF_DIR[segs[1]] } };
+  // 拡張の前の形のファイル (extensions/<種類>.json)。名前空間ごとのフォルダ・統合の形 (extensions/<名前空間>.v3.json) は Harmony の読み書きの外
+  if (segs[0] === "extensions" && segs.length === 2 && EXTENSION_TYPE_OF_DIR[file.replace(/\.json$/, "")]) return { event: "extensionsChanged", data: { type: EXTENSION_TYPE_OF_DIR[file.replace(/\.json$/, "")] } };
   const hit = DIR_EVENTS.find((d) => d.dir === segs[0]);
   if (hit && segs.length === 2) {
     const id = file.replace(/\.design\.json$/, "").replace(/\.json$/, "");
@@ -168,9 +174,12 @@ export function classifyChangedPath(relPath: string): ChangeEvent | null {
 }
 
 /** 監視するフォルダ (データフォルダからの相対。"" はデータフォルダ自身 = layout-components.json。"layout-components" は独自部品の 1 件 1 ファイルの形) */
-const WATCH_DIRS = ["", ...DIR_EVENTS.map((d) => d.dir), "generic-definitions", "layout-components", "conventions", "screen-transitions", "screen-flow-positions", "er-layout"];
-/** 中の区分ごとのフォルダも見張るフォルダ (generic-definitions/<種類>・conventions/<区分>・screen-flow-positions/<集まり>・er-layout/<集まり>) */
-const NESTED_DIRS = ["generic-definitions", "conventions", "screen-flow-positions", "er-layout"];
+const WATCH_DIRS = ["", ...DIR_EVENTS.map((d) => d.dir), "generic-definitions", "layout-components", "conventions", "screen-transitions", "screen-flow-positions", "er-layout",
+  "approvals", "review-comments", "generation", "design-check", "extensions", EXTENSION_ENTRIES_DIR];
+/** 中の区分ごとのフォルダも見張るフォルダ (generic-definitions/<種類>・conventions/<区分>・screen-flow-positions/<集まり>・er-layout/<集まり>・design-check/<集まり>・extension-entries/<種類>) */
+const NESTED_DIRS = ["generic-definitions", "conventions", "screen-flow-positions", "er-layout", "design-check", EXTENSION_ENTRIES_DIR];
+/** 拡張の種類のファイル名 (拡張子の前) → 拡張の種類 (通知の type) */
+const EXTENSION_TYPE_OF_DIR: Record<string, string> = { steps: "steps", "field-types": "fieldTypes", triggers: "triggers", "db-operations": "dbOperations", "response-types": "responseTypes" };
 
 interface Watching {
   dataRoot: string;

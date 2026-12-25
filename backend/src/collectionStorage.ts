@@ -13,7 +13,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
-  COLLECTION_SPLIT_DEFS, SCREEN_TRANSITIONS_DEF, assignLayoutComponentOrders, caseCollisions, collectionEntryOfFile, collectionIdProblem, collectionRestOf,
+  COLLECTION_SPLIT_DEFS, SCREEN_TRANSITIONS_DEF, assignLayoutComponentOrders, caseCollisions, collectionItemKey, collectionTopDir, collectionEntryOfFile, collectionIdProblem, collectionRestOf,
   collectionRestToWrite, collectionStorageDocIssues, encodeCollectionId, entityListsBaseOf, hasLegacyCollection, isCollectionSplit, makeCollectionEntryFile,
   mergeCollectionDocChange, mergeCollectionPartChange, mergeCollectionSources, partItems, partValueAt, planCollectionFiles, stableJson, withPartValue,
   type CollectionEntrySource, type CollectionSplitDef, type CollectionSplitName, type MergedCollection,
@@ -57,20 +57,52 @@ const SINGLE_SCHEMAS: Record<string, string> = {
   "screen-flow-positions": "screen-flow-positions.v3.schema.json",
   "er-layout": "er-layout.v3.schema.json",
 };
+/**
+ * 運用の記録・点検の設定・拡張の前の形のファイル (#1832) を、1 件も無いところから作るときの中身 (前の版の Harmony が読む形)。
+ * いちばん外の欄の並びもこの並び
+ */
+const EMPTY_SINGLE: Record<string, () => Rec> = {
+  approvals: () => ({ version: 1, items: [] }),
+  "review-comments": () => ({ version: 1, threads: [] }),
+  generation: () => ({ version: 1, outputs: [] }),
+  "design-check": () => ({ version: 1, suppressions: [], rules: [] }),
+  "extension-steps": () => ({ namespace: "", steps: {} }),
+  "extension-field-types": () => ({ namespace: "", fieldTypes: [] }),
+  "extension-triggers": () => ({ namespace: "", triggers: [] }),
+  "extension-db-operations": () => ({ namespace: "", dbOperations: [] }),
+  "extension-response-types": () => ({ namespace: "", responseTypes: {} }),
+};
+const topKeysOf = (def: CollectionSplitDef): readonly string[] | undefined => TOP_KEYS[def.split] ?? (EMPTY_SINGLE[def.split] ? Object.keys(EMPTY_SINGLE[def.split]()) : undefined);
+/** 1 件のファイルの $schema (種類にスキーマが無ければ書かない) */
+const entrySchemaRef = (def: CollectionSplitDef, incoming: unknown, abs: string): string | undefined => (def.schema ? stableSchemaRef(def.schema, incoming, abs) : undefined);
+
+/**
+ * 新しい形で、前の形のファイルが無いときに、集まりの外の欄だけを書くために作るか。中身のある欄 (拡張の名前空間など) があるときだけ作る
+ * (1 件も無い・既定の値だけのワークスペースでは、前の形のファイルを作らない。2 つの枝で作ると、作った日時などの 1 行でぶつかる)
+ */
+function restWorthCreating(def: CollectionSplitDef, rest: Rec): boolean {
+  const empty = EMPTY_SINGLE[def.split]?.() ?? {};
+  return Object.entries(rest).some(([k, v]) => {
+    if (k === "$schema" || k === "updatedAt" || v === undefined) return false;
+    if (def.parts.some((p) => p.path[0] === k)) return false;
+    if (Object.prototype.hasOwnProperty.call(empty, k) && same(empty[k], v)) return false;
+    return true;
+  });
+}
 /** harmony.json の entities の欄の並び (遷移を戻す場所) */
 const ENTITY_KEYS = ["screens", "tables", "processFlows", "views", "viewDefinitions", "sequences", "screenGroups", "screenTransitions", "pageLayouts"];
 
 /** 集まりの欄の前にある欄 (戻すとき、この欄の後ろに足す。近いものから) */
 function keysBefore(def: CollectionSplitDef, partIndex: number): string[] {
   const p = def.parts[partIndex];
-  const list = def.atRoot ? ENTITY_KEYS : TOP_KEYS[def.split] ?? [];
+  const list = def.atRoot ? ENTITY_KEYS : topKeysOf(def) ?? [];
   const at = list.indexOf(p.path[p.path.length - 1]);
   return at < 0 ? [] : list.slice(0, at).reverse();
 }
 
 /** いちばん外の欄を、決まった並びにした写し (知らない欄は後ろ) */
 function topOrdered(def: CollectionSplitDef, doc: Rec): Rec {
-  const keys = TOP_KEYS[def.split];
+  const keys = topKeysOf(def);
   if (!keys) return doc;
   const out: Rec = {};
   for (const k of keys) if (Object.prototype.hasOwnProperty.call(doc, k)) out[k] = doc[k];
@@ -108,8 +140,8 @@ const partDir = (def: CollectionSplitDef, i: number, dataRoot: string): string =
 export function collectionEntryFile(def: CollectionSplitDef, partIndex: number, dataRoot: string, id: string): string {
   return path.join(partDir(def, partIndex, dataRoot), `${encodeCollectionId(id)}.json`);
 }
-/** 1 件 1 ファイルの形のいちばん上のフォルダ (screen-transitions・screen-flow-positions・er-layout) */
-const topDirOf = (def: CollectionSplitDef, dataRoot: string): string => path.join(dataRoot, def.parts[0].dir.split("/")[0]);
+/** 1 件 1 ファイルの形のいちばん上のフォルダ (screen-transitions・screen-flow-positions・er-layout・approvals・extension-entries/steps など) */
+const topDirOf = (def: CollectionSplitDef, dataRoot: string): string => path.join(dataRoot, ...collectionTopDir(def).split("/"));
 
 // ── 読む ───────────────────────────────────────────────────────────────────
 
@@ -227,6 +259,18 @@ export async function readCollectionDoc(def: CollectionSplitDef, root: string): 
   const store = await readCollectionStore(def, root);
   const doc = assembleFromStore(def, store);
   return doc === null ? null : structuredClone(doc);
+}
+
+/**
+ * 運用の記録・点検の設定・拡張 (#1832) を、新しい形で読む (前の形なら split: false で、呼ぶ側がいままでどおり前の形のファイルを読む)。
+ * doc は前の形のファイルと同じ形の全体 (1 件も無く前の形のファイルも無ければ null)。problems は読めない 1 件のファイルなどの誤り
+ * (あれば、呼ぶ側は書き込みを断る。前の形で JSON が壊れているときと同じ)。both: 両方の形 (読めるが書けない)
+ */
+export async function readCollectionRecords(def: CollectionSplitDef, root: string): Promise<{ split: false } | { split: true; doc: Rec | null; problems: string[]; both: boolean }> {
+  if (!(await isCollectionSplitAt(def, root))) return { split: false };
+  const store = await readCollectionStore(def, root);
+  const doc = assembleFromStore(def, store);
+  return { split: true, doc: doc === null ? null : structuredClone(doc), problems: store.issues.filter((i) => i.severity === "error").map((i) => i.message), both: store.mode === "both" };
 }
 
 function assembleFromStore(def: CollectionSplitDef, store: CollectionStore): Rec | null {
@@ -362,7 +406,7 @@ async function writeParts(def: CollectionSplitDef, store: CollectionStore, root:
     const caseTwin = renamed && oldAbs!.toLowerCase() === abs.toLowerCase();
     const prev = await readJSON<unknown>(renamed ? oldAbs! : abs);
     if (caseTwin && await removeEntryFile(oldAbs!)) removed.push(had!);
-    const doc = makeCollectionEntryFile(canonicalItem(def, w.part, singleAbs, w.id, w.value), w.order, stableSchemaRef(def.schema, isRecord(prev) ? prev.$schema : undefined, abs));
+    const doc = makeCollectionEntryFile(canonicalItem(def, w.part, singleAbs, w.id, w.value), w.order, entrySchemaRef(def, isRecord(prev) ? prev.$schema : undefined, abs));
     if (await writeJSON(abs, doc)) written.push(rel(abs));
     if (renamed && !caseTwin && await removeEntryFile(oldAbs!)) removed.push(had!);
   }
@@ -401,10 +445,18 @@ export async function writeCollectionDoc(def: CollectionSplitDef, data: unknown,
     const current = assembleFromStore(def, store);
     const want = opts.base !== undefined ? mergeCollectionDocChange(def, current, opts.base, data) : data;
     const r = await writeParts(def, store, root, def.parts.map((p) => partValueAt(want, p.path) ?? (p.kind === "map" ? {} : [])), { reorder: opts.base === undefined });
-    // 前の形のファイル (集まりの外の欄)。ファイルが無ければ作らない (2 つの枝で作ると、作った日時の 1 行でぶつかる)
+    // 前の形のファイル (集まりの外の欄)。ファイルが無ければ作らない (2 つの枝で作ると、作った日時の 1 行でぶつかる)。
+    // ただし、集まりの外に中身のある欄 (拡張の名前空間など) を書くときは作る (作らないと、その欄が消える)
     if (store.single) {
       const rest = collectionRestToWrite(def, store.single, want);
       if (!same(rest, store.single) && await writeJSON(singleAbs, rest)) r.written.push(def.file);
+    } else if (isRecord(want)) {
+      const rest = collectionRestToWrite(def, null, want);
+      if (restWorthCreating(def, rest)) {
+        const doc = topOrdered(def, { ...(EMPTY_SINGLE[def.split]?.() ?? {}), ...rest });
+        const created = def.parts.reduce<Rec>((acc, p) => withPartValue(acc, p.path, p.kind === "map" ? {} : []), doc);
+        if (await writeJSON(singleAbs, created)) r.written.push(def.file);
+      }
     }
     return { ...r, form: "split" };
   });
@@ -504,7 +556,7 @@ function unitIndentOf(text: string): number {
 }
 
 /** 集まりの 1 件ずつの値の文字列 (ファイルの中のそのまま)。map は id → 文字列、array は id → 文字列 (id の無い 1 件は飛ばす) */
-function partItemTexts(text: string, p: { path: readonly string[]; kind: "map" | "array" }): Map<string, string> | null {
+function partItemTexts(text: string, p: { path: readonly string[]; kind: "map" | "array"; keyOf?: (x: Rec) => string | undefined }): Map<string, string> | null {
   const raw = jsonMemberValueText(text, p.path.slice(0, -1), p.path[p.path.length - 1]);
   if (raw === null) return null;
   const out = new Map<string, string>();
@@ -542,7 +594,7 @@ function partItemTexts(text: string, p: { path: readonly string[]; kind: "map" |
     } else {
       const vs = skip();
       const vt = t.slice(vs, i);
-      try { const v = JSON.parse(vt) as unknown; if (isRecord(v) && typeof v.id === "string") out.set(v.id, vt); } catch { return null; }
+      try { const v = JSON.parse(vt) as unknown; const k = collectionItemKey(p, v); if (k !== undefined) out.set(k, vt); } catch { return null; }
     }
     ws(); if (t[i] === ",") { i++; ws(); }
   }
@@ -550,10 +602,10 @@ function partItemTexts(text: string, p: { path: readonly string[]; kind: "map" |
 }
 
 /** 1 件のファイルの文字列。値は前の形のファイルの中の文字のまま (字下げだけをずらす)。ずらせないときは、ふつうの書き方 */
-function entryFileText(schemaRef: string, order: number, value: unknown, valueText: string | null, valueIndent: number): string {
+function entryFileText(schemaRef: string | undefined, order: number, value: unknown, valueText: string | null, valueIndent: number): string {
   const shifted = valueText === null ? null : shiftIndent(valueText, 2 - valueIndent);
   const body = shifted ?? (shiftIndent(JSON.stringify(value, null, 2), 2) as string);
-  return `{\n  "$schema": ${JSON.stringify(schemaRef)},\n  "order": ${JSON.stringify(order)},\n  "value": ${body}\n}\n`;
+  return `{\n${schemaRef !== undefined ? `  "$schema": ${JSON.stringify(schemaRef)},\n` : ""}  "order": ${JSON.stringify(order)},\n  "value": ${body}\n}\n`;
 }
 
 /** 印の split を差し替えた storageFormat (writtenBy は、印を新しく付けるときだけ今の版にする) */
@@ -648,11 +700,12 @@ export async function migrateCollectionStorage(def: CollectionSplitDef, root: st
     // 移したあとの集まり (前の形: 前の形のファイル。片付け忘れは捨てる / 新しい形・両方: まとめたもの (同じ id はファイルの値))
     const whole = def.parts.map((p, i) => (from === "single" ? partValueAt(singleDoc, p.path) : store.parts[i].value));
     def.parts.forEach((p, i) => {
-      const items = partItems(p.kind, whole[i]);
+      const items = partItems(p, whole[i]);
       report.counts[p.dir] = items.length;
       if (p.kind === "array" && Array.isArray(whole[i])) {
-        const noId = (whole[i] as unknown[]).filter((x) => !(isRecord(x) && typeof x.id === "string" && x.id)).length;
-        if (noId) report.blockers.push(`${singleRel} の${p.label}に、id の無いものが ${noId} 件あります (id をファイル名にするので移せません。id を付けるか消してください)`);
+        const noId = (whole[i] as unknown[]).filter((x) => collectionItemKey(p, x) === undefined).length;
+        const k = p.keyLabel ?? "id";
+        if (noId) report.blockers.push(`${singleRel} の${p.label}に、${k} の無いものが ${noId} 件あります (${k} をファイル名にするので移せません。${k} を付けるか消してください)`);
       }
       const ids = items.map((x) => x.id);
       const seen = new Set<string>();
@@ -669,7 +722,7 @@ export async function migrateCollectionStorage(def: CollectionSplitDef, root: st
         }
       }
       if (from === "both") {
-        const singleById = new Map(partItems(p.kind, partValueAt(singleDoc, p.path)).map((x) => [x.id, x.value]));
+        const singleById = new Map(partItems(p, partValueAt(singleDoc, p.path)).map((x) => [x.id, x.value]));
         for (const id of store.parts[i].ids) {
           if (singleById.has(id) && !same(singleById.get(id), store.parts[i].valueOf[id])) report.differences.push({ part: p.dir, id, singleValue: singleById.get(id), fileValue: store.parts[i].valueOf[id], used: "file" });
         }
@@ -684,18 +737,18 @@ export async function migrateCollectionStorage(def: CollectionSplitDef, root: st
       const removes: string[] = [];
       for (let i = 0; i < def.parts.length; i++) {
         const p = def.parts[i];
-        const items = partItems(p.kind, whole[i]);
+        const items = partItems(p, whole[i]);
         const cur: Record<string, number | undefined> = from === "both" ? store.parts[i].orderOf : {};
         const orders = assignLayoutComponentOrders(items.map((x) => x.id), cur);
         const singleTexts = singleText !== null ? partItemTexts(singleText, p) : null;
-        const singleById = new Map(partItems(p.kind, partValueAt(singleDoc, p.path)).map((x) => [x.id, x.value]));
+        const singleById = new Map(partItems(p, partValueAt(singleDoc, p.path)).map((x) => [x.id, x.value]));
         for (const x of items) {
           const abs = collectionEntryFile(def, i, dataRoot, x.id);
           const had = from === "both" && Object.prototype.hasOwnProperty.call(store.parts[i].valueOf, x.id);
           if (had && same(store.parts[i].valueOf[x.id], x.value) && store.parts[i].orderOf[x.id] === orders[x.id] && store.parts[i].fileOf[x.id] === relOf(abs)) continue;
           // 値の文字: 前の形のファイルにあればその文字 (ファイルにしか無ければファイルの文字)。字下げだけをずらす
           const fromSingle = singleTexts && singleById.has(x.id) && same(singleById.get(x.id), x.value) ? singleTexts.get(x.id) ?? null : null;
-          const ref = stableSchemaRef(def.schema, undefined, abs);
+          const ref = entrySchemaRef(def, undefined, abs);
           let text: string;
           if (fromSingle !== null) text = entryFileText(ref, orders[x.id], x.value, fromSingle, unit * (p.path.length + 1));
           else {
@@ -728,15 +781,15 @@ export async function migrateCollectionStorage(def: CollectionSplitDef, root: st
           let ok = false;
           try { const d = JSON.parse(w.text) as Rec; ok = sameOrdered(d.value, w.value) && d.order === w.order; } catch { ok = false; }
           if (ok) await writeJsonText(w.abs, w.text);
-          else await writeJSON(w.abs, makeCollectionEntryFile(w.value, w.order, stableSchemaRef(def.schema, undefined, w.abs)));
+          else await writeJSON(w.abs, makeCollectionEntryFile(w.value, w.order, entrySchemaRef(def, undefined, w.abs)));
         }
         for (const r of removes.filter((x) => !isTwin(x))) await unlinkIfExists(path.join(dataRoot, ...r.split("/")));
         // (2) 読み直して、まとめた集まりが前の集まりと同じ (値・並び) かを確かめる
         forgetSources(def, dataRoot);
         const after = mergeCollectionSources(def, { split: true, single: null, files: await readSources(def, root, dataRoot) });
         def.parts.forEach((p, i) => {
-          const want = partItems(p.kind, whole[i]);
-          const got = partItems(p.kind, after.parts[i].value);
+          const want = partItems(p, whole[i]);
+          const got = partItems(p, after.parts[i].value);
           if (!sameOrdered(got.map((x) => x.id), want.map((x) => x.id)) || !same(got.map((x) => x.value), want.map((x) => x.value))) {
             throw new Error(`${def.label} (${p.label}) を 1 件ずつのファイルに書いたあと、読み直した中身が前の中身と違いました (ほかの書き込みが入ったかもしれません)。${singleRel} はまだ前の形のままです。もう一度流してください`);
           }
@@ -771,7 +824,7 @@ export async function migrateCollectionStorage(def: CollectionSplitDef, root: st
 
     // to === "single"
     if (from === "single" && !store.hasFiles) { report.noop = true; return { report, run: async () => undefined }; }
-    const anyItems = whole.some((v, i) => partItems(def.parts[i].kind, v).length > 0);
+    const anyItems = whole.some((v, i) => partItems(def.parts[i], v).length > 0);
     if (from !== "single") {
       // 1 件も無く前の形のファイルも無いワークスペースでは、前の形のファイルを作らない (印を外すだけ)
       if (!def.atRoot && (singleText !== null || anyItems)) report.write.push(singleRel);
@@ -784,7 +837,7 @@ export async function migrateCollectionStorage(def: CollectionSplitDef, root: st
         const fresh = await readSources(def, root, dataRoot);
         const textOf = new Map<string, string>();
         for (const f of fresh) { const r = await readCached(path.join(partDir(def, f.part, dataRoot), f.name)); if (r?.text) textOf.set(`${f.part}\u0000${decodeName(f.name)}`, r.text); }
-        const partTextOf = (i: number, u: number): string => partText(def.parts[i].kind, partItems(def.parts[i].kind, whole[i]).map((x) => ({ ...x, text: textOf.get(`${i}\u0000${x.id}`) })), u, def.parts[i].path.length);
+        const partTextOf = (i: number, u: number): string => partText(def.parts[i].kind, partItems(def.parts[i], whole[i]).map((x) => ({ ...x, text: textOf.get(`${i}\u0000${x.id}`) })), u, def.parts[i].path.length);
         if (def.atRoot) {
           const v = whole[0];
           if (v !== undefined) {
@@ -794,9 +847,10 @@ export async function migrateCollectionStorage(def: CollectionSplitDef, root: st
         } else {
           const nowText = await fs.readFile(singleAbs, "utf-8").catch(() => null);
           if (nowText !== null || anyItems) {
+            await fs.mkdir(path.dirname(singleAbs), { recursive: true });
             // 前の形のファイルが無い (新しい形で、前の形のファイルを作らないまま箱を置いた) ときは、前の版の Harmony のスキーマにも合う形で作る:
             // $schema と updatedAt (作った日時) を入れ、集まりは無くても中身の無い {} / [] を置く (前の形のスキーマの必須の欄)
-            let wantDoc: Rec = nowText !== null ? JSON.parse(nowText) as Rec : {
+            let wantDoc: Rec = nowText !== null ? JSON.parse(nowText) as Rec : EMPTY_SINGLE[def.split] ? EMPTY_SINGLE[def.split]() : {
               $schema: stableSchemaRef(SINGLE_SCHEMAS[def.split], undefined, singleAbs),
               ...Object.fromEntries(def.parts.map((p) => [p.path[p.path.length - 1], p.kind === "map" ? {} : []])),
               updatedAt: new Date().toISOString(),
@@ -830,6 +884,8 @@ export async function migrateCollectionStorage(def: CollectionSplitDef, root: st
       for (const f of files) await unlinkIfExists(path.join(partDir(def, f.part, dataRoot), f.name));
       for (let i = 0; i < def.parts.length; i++) await fs.rmdir(partDir(def, i, dataRoot)).catch(() => undefined);
       await fs.rmdir(topDirOf(def, dataRoot)).catch(() => undefined);
+      // 拡張の 1 件のファイルの親 (extension-entries/) も、空になったら消す
+      if (collectionTopDir(def).includes("/")) await fs.rmdir(path.join(dataRoot, collectionTopDir(def).split("/")[0])).catch(() => undefined);
       if (report.differences.some((d) => d.used === "file")) report.backups.push({ file: singleRel, place: backupPlace(root, def.atRoot ? singleRel : `${path.basename(dataRoot)}/${singleRel}`) });
     };
     return { report, run };

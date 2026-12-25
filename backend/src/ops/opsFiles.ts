@@ -9,8 +9,9 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { Parsed } from "@harmony/shared";
+import type { CollectionSplitDef, Parsed } from "@harmony/shared";
 import { resolveDataRoot, withFileLock, writeJSON } from "../storageCore.js";
+import { CollectionBothFormsError, readCollectionRecords, withCollectionLock, writeCollectionDoc } from "../collectionStorage.js";
 import { ensureWorkDir } from "../workDirs.js";
 
 export const OPS_DIR = ".harmony-ops";
@@ -18,6 +19,11 @@ export const OPS_DIR = ".harmony-ops";
 export interface OpsSpec<T> {
   file: string;
   scope: "data" | "hidden";
+  /**
+   * 1 件 1 ファイルで保存できる記録 (#1832。承認・レビューのコメント・生成の記録)。harmony.json の印にこの種類があれば、
+   * 1 件ずつのファイル (collectionStorage) から読み書きする。前の形は今までどおり file を読み書きする
+   */
+  split?: CollectionSplitDef;
   parse: (raw: unknown) => Parsed<T>;
   empty: () => T;
 }
@@ -54,13 +60,32 @@ export function makeOpsStore<T>(spec: OpsSpec<T>): OpsStore<T> {
     }
     return spec.parse(raw);
   };
+  /** 新しい形なら、1 件ずつのファイルからまとめて読む (前の形なら null) */
+  // 読めない 1 件のファイルなどの誤り (fileProblems) は、点検の「運用の記録の保存」が知らせるので problems には入れない (同じ指摘を 2 回出さない)。書き込みは断る
+  const readSplit = async (root: string): Promise<(Loaded<T> & { both: boolean; fileProblems: string[] }) | null> => {
+    if (!spec.split) return null;
+    const r = await readCollectionRecords(spec.split, root);
+    if (!r.split) return null;
+    const parsed = r.doc === null ? { value: spec.empty(), problems: [] as string[] } : spec.parse(r.doc);
+    return { value: parsed.value, problems: parsed.problems, both: r.both, fileProblems: r.problems };
+  };
+  const lock = <R>(root: string, file: string, run: () => Promise<R>): Promise<R> => (spec.split ? withCollectionLock(spec.split, root, run) : withFileLock(file, run));
   return {
     file: fileOf,
-    read: async (root) => readAndParse(await fileOf(root)),
+    read: async (root) => {
+      const s = await readSplit(root);
+      if (s) return { value: s.value, problems: s.problems };
+      return readAndParse(await fileOf(root));
+    },
     update: async (root, mutate, opts = {}) => {
       const file = await fileOf(root);
-      return withFileLock(file, async () => {
-        const loaded = await readAndParse(file);
+      // 1 件 1 ファイルにできる記録は、その種類の鍵 (前の形のファイルの鍵と同じ。保存の形を移す命令が終わるのを待ってから取る)
+      return lock(root, file, async () => {
+        const split = await readSplit(root);
+        if (split?.both) throw new CollectionBothFormsError(spec.split!);
+        // 1 件のファイルが読めないときは、どちらでも書かない (前の形で JSON が壊れているときと同じ)
+        if (split?.fileProblems.length) throw new Error(`${spec.split!.label}の 1 件のファイルに読めないものがあるため、書き換えません。ファイルを直してください: ${split.fileProblems.join(" / ")}`);
+        const loaded = split ?? await readAndParse(file);
         const syntaxBroken = loaded.problems.some((m) => m.includes("JSON として読めません") || m.includes("を読めません"));
         if (loaded.problems.length && (!opts.discardUnreadable || syntaxBroken)) throw new Error(`${spec.file} に読めない項目があるため、書き換えません。ファイルを直してください: ${loaded.problems.join(" / ")}`);
         const next = await mutate(structuredClone(loaded.value));
@@ -70,7 +95,9 @@ export function makeOpsStore<T>(spec: OpsSpec<T>): OpsStore<T> {
         // 中身が変わらないときは書かない (無かったファイルを空で作らない・触っただけで差分を出さない。改名とその取り消しが、関係の無い記録を書いていた #1804)
         if (!loaded.problems.length && JSON.stringify(checked.value) === JSON.stringify(loaded.value)) return checked;
         if (spec.scope === "hidden") await ensureHiddenDir(root);
-        await writeJSON(file, checked.value);
+        // 新しい形: 変わった 1 件のファイルだけを書く (読み直しの写しもそこで更新される)
+        if (split) await writeCollectionDoc(spec.split!, checked.value, root);
+        else await writeJSON(file, checked.value);
         return checked;
       });
     },
