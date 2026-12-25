@@ -70,6 +70,7 @@ import {
 import { buildDefaultScreen, loadScreenEntity, saveScreenEntity } from "../../store/screenStore";
 import { loadScreenFlowPositionsCanonical } from "../../store/screenFlowPositionsStore";
 import { overwriteLossNotice } from "../../utils/overwriteLoss";
+import { useOverwriteNotice } from "../../hooks/useOverwriteNotice";
 import { createWithTemporaryId } from "../common/createWithTemporaryId";
 import { listPageLayouts } from "../../store/pageLayoutStore";
 import { clearScreenFlowPositionsPreview, saveScreenFlowPositionsPreview } from "../../store/screenFlowPositionsStore";
@@ -252,23 +253,14 @@ function FlowEditorInner() {
     editSessionId: initialFlowSessionId,
   });
 
-  // 上書き確認の窓に、上書きすると消える、ほかで足された遷移・画面の位置を出す (#1831)
-  // どの上書き確認の知らせか (別の確認には、前の確認の知らせを出さない)
-  const [overwriteNoticeOf, setOverwriteNoticeOf] = useState<{ conflict: unknown; text: string | null } | null>(null);
-  const overwriteNotice = overwriteNoticeOf && overwriteNoticeOf.conflict === saveConflict ? overwriteNoticeOf.text : null;
-  useEffect(() => {
-    if (!saveConflict || !project) return;
-    let alive = true;
-    Promise.all([loadRawProject(), loadScreenFlowPositionsCanonical()]).then(([raw, pos]) => {
-      if (!alive) return;
-      const localNodes = [...project.screens.map((s) => s.id as string), ...(project.groups ?? []).map((g) => g.id as string)];
-      setOverwriteNoticeOf({ conflict: saveConflict, text: overwriteLossNotice([
-        { label: "遷移", current: (raw.entities?.screenTransitions ?? []).map((t) => t.id as string), local: project.edges.map((e) => e.id as string) },
-        { label: "画面・グループの位置", current: Object.keys(pos.positions ?? {}), local: localNodes },
-      ]) });
-    }).catch(() => undefined);
-    return () => { alive = false; };
-  }, [saveConflict, project]);
+  const overwriteNotice = useOverwriteNotice(saveConflict, async () => { // 上書きすると消える、ほかで足された遷移・画面の位置 (#1831)
+    if (!project) return null;
+    const [raw, pos] = await Promise.all([loadRawProject(), loadScreenFlowPositionsCanonical()]);
+    return overwriteLossNotice([
+      { label: "遷移", current: (raw.entities?.screenTransitions ?? []).map((t) => t.id as string), local: project.edges.map((e) => e.id as string) },
+      { label: "画面・グループの位置", current: Object.keys(pos.positions ?? {}), local: [...project.screens.map((s) => s.id as string), ...(project.groups ?? []).map((g) => g.id as string)] },
+    ]);
+  });
 
   const isReadonly = mode.kind !== "editing", { readRebased } = useEditSessionRebase(editSession?.id, !isReadonly); // 編集中は、読む前に元の版を覚え直してもらう (#1775)
 

@@ -38,6 +38,7 @@ import { CARDINALITY_LABELS, type ErCardinality } from "../../utils/erUtils";
 import { loadAllTables, loadTable, createTable } from "../../store/tableStore";
 import { clearErLayoutPreview, loadErLayout, loadErLayoutCanonical, peekErLayout, saveErLayoutCanonical, saveErLayoutPreview } from "../../store/erLayoutStore";
 import { overwriteLossNotice } from "../../utils/overwriteLoss";
+import { useOverwriteNotice } from "../../hooks/useOverwriteNotice";
 import { loadProject } from "../../store/flowStore";
 import { getAllRelations, autoLayout, generateErMermaid, pickEdgeSides } from "../../utils/erUtils";
 import { generateSpecJson } from "../../utils/specExporter";
@@ -120,22 +121,15 @@ function ErDiagramInner() {
   const isReadonly = mode.kind !== "editing";
 
   // 上書き確認の窓に、上書きすると消える、ほかで足されたテーブルの位置・関連を出す (#1831)
-  // どの上書き確認の知らせか (別の確認には、前の確認の知らせを出さない)
-  const [overwriteNoticeOf, setOverwriteNoticeOf] = useState<{ conflict: unknown; text: string | null } | null>(null);
-  const overwriteNotice = overwriteNoticeOf && overwriteNoticeOf.conflict === saveConflict ? overwriteNoticeOf.text : null;
-  useEffect(() => {
-    if (!saveConflict) return;
-    let alive = true;
-    peekErLayout().then((cur) => {
-      if (!alive || !cur) return;
-      const local = layoutRef.current;
-      setOverwriteNoticeOf({ conflict: saveConflict, text: overwriteLossNotice([
-        { label: "テーブルの位置", current: Object.keys(cur.positions ?? {}), local: Object.keys(local?.positions ?? {}) },
-        { label: "外部キーの無い関連", current: (cur.logicalRelations ?? []).map((r) => r.id), local: (local?.logicalRelations ?? []).map((r) => r.id) },
-      ]) });
-    }).catch(() => undefined);
-    return () => { alive = false; };
-  }, [saveConflict]);
+  const overwriteNotice = useOverwriteNotice(saveConflict, async () => {
+    const cur = await peekErLayout();
+    if (!cur) return null;
+    const local = layoutRef.current;
+    return overwriteLossNotice([
+      { label: "テーブルの位置", current: Object.keys(cur.positions ?? {}), local: Object.keys(local?.positions ?? {}) },
+      { label: "外部キーの無い関連", current: (cur.logicalRelations ?? []).map((r) => r.id), local: (local?.logicalRelations ?? []).map((r) => r.id) },
+    ]);
+  });
 
   // Undo/Redo スタック（レイアウト変更のみ対象）
   const undoStackRef = useRef<ErLayout[]>([]);
