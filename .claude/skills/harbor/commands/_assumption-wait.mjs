@@ -52,7 +52,7 @@ async function confirmAnswer(conv, token, receipt) {
   try { await show(conv, token, {}, { answerReceived: receipt }); } catch { /* 印が付かないだけ */ }
 }
 
-/** 待ち終わったあと。{ stop: true, conditions } なら done を送らない */
+/** 待ち終わったあと。{ stop: true, conditions } なら done を送らない。view は、いちばん新しく読めた show (読めなければ null) */
 export async function waitWindowAnswer(conv, token, { log = console.log } = {}) {
   const info = {};
   // 同時に打たれた assumption が、まだ保存されていないかもしれない。少し置いてから読む
@@ -65,7 +65,7 @@ export async function waitWindowAnswer(conv, token, { log = console.log } = {}) 
   // 待ち始め・待たない理由・待ち終わりは、標準出力に出し、カードの経過 (report progress) にも残す (HB-782)。決めが 1 つも無い回は経過に残さない
   const hasAny = (first?.assumptions ?? []).length > 0;
   const record = async (text) => { log(text); if (!hasAny) return; try { await call("POST", "/api/agent/report", { conversationId: conv, kind: "progress", summary: text.replace(/^harbor: /, "").slice(0, 500) }, token); } catch { /* 経過に残せなくても done は止めない */ } };
-  const skip = async (why) => { await record(`harbor: [${stamp()}] 仮の決めの答え待ちはしません (${why})。done を送ります`); return { stop: false }; };
+  const skip = async (why) => { await record(`harbor: [${stamp()}] 仮の決めの答え待ちはしません (${why})。done を送ります`); return { stop: false, view: first }; };
   if (!first) return await skip(`show を読めませんでした (HTTP ${info.status})`);
   if (first.role !== "work") return await skip(`作業の回ではありません (role=${first.role})`);
   const waitSeconds = Number(first.assumptionWaitSeconds ?? 0);
@@ -102,5 +102,5 @@ export async function waitWindowAnswer(conv, token, { log = console.log } = {}) 
   }
   const still = (last.assumptions ?? []).filter((a) => ids.has(String(a.id)) && !seenByWindow(a)).length;
   await record(still ? `harbor: [${stamp()}] 窓口の答えが来なかったので、done を送ります (窓口はあとで見ます)` : `harbor: [${stamp()}] 窓口の答えは条件なしでした。done を送ります`);
-  return { stop: false };
+  return { stop: false, view: last };
 }

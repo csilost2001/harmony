@@ -30,7 +30,9 @@ export async function askDeploy(rest, { reissueOf, refusePermit, permitRow, aske
   const id = r.data.id;
   console.log(`harbor: 許可の依頼 #${id} を出しました (本番への反映。まだ何も動かしていません。harbor は実行しません)。許可されると、この会話の受け箱に知らせが届きます`);
   for (const row of r.data.rows ?? []) console.log(permitRow(row));
-  console.log(`  使えるのはこの会話だけ・1 回だけ・許可から 2 時間まで。実行する直前に: harbor.mjs permit show ${id} --scope "${opt.command}" --use`);
+  console.log("  使えるのはこの会話だけ・1 回だけ・許可から 2 時間まで。許可が届いたら、命令を流すフォルダに門番 (.claude/settings.json などの PreToolUse に harbor-gate.mjs か html-qa.mjs grant-hook) があるかで分ける");
+  console.log(`  門番のあるフォルダ: --use は打たない (先に打つと許可を使い切り、反映が止められる)。この命令だけを、何も足さずに 1 回流す: ${opt.command}`);
+  console.log(`  門番の無いフォルダ: 実行する直前に harbor.mjs permit show ${id} --scope "${opt.command}" --use。通ったときだけ、その命令を 1 回流す`);
   for (const e of envs) console.log(`  終わったら、環境ごとに: harbor.mjs permit result ${id} --env "${e}" --done|--failed|--rolled-back --summary "…"`);
   askedNote(r.data);
 }
