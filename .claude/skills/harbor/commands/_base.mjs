@@ -53,6 +53,8 @@ export function refuse(status, what, data) {
   if (status === 422 && data?.code === "422-contract-ended") return new Stop(4, `${what}: ${data.message}`);
   // push か PR が無いまま done を出した (HB-811)。足りないものを出して担当に返す
   if (status === 409 && data?.code === "409-pr-missing") return new Stop(4, `${what}: ${data.message}`);
+  // 1 つの会話で 2 つの回が動いていて、どのカードのことか決められない (HB-1109)。どのカードの回があるかを出す
+  if (status === 409 && data?.code === "409-many-runs") return new Stop(4, `${what}: ${data.message}`);
   // 400 は、どの項目が直す所かを出す (値は窓口が返さない)
   const fields = status === 400 && data?.fieldErrors ? Object.entries(data.fieldErrors).map(([k, v]) => `  ${k}: ${v}`) : [];
   if (fields.length) return new Stop(4, [`${what}: 入力が正しくありません`, ...fields].join("\n"));

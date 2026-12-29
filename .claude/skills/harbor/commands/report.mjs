@@ -8,6 +8,7 @@
 //   node harbor.mjs report ask --to coordinator --question …   窓口に聞く (窓口が 15 分答えなければ、harbor が人に回す)
 //   node harbor.mjs report ask --to global --question …   全体のオーケストレーターに聞く (答えが 15 分無ければ、harbor が人に回す)
 //   node harbor.mjs report ask --approve --scope "<何を・どのブランチ・先頭のコミット>" --question "<なぜ要るか>" --change "<何が変わるか>" --benefit "<よくなること>" --risk "<危なさ>" --undo "<戻し方>"   承認を harbor に聞く (説明の 4 つは人が押す前に読む・選択肢は harbor が決める)
+//     続けて 2 つ以上聞ける。どれも利用者の番に残り、答えは 1 つずつ届く。同じ範囲の承認・同じ文の問いがもう開いていれば、番号を付けて断られる (カード HB-1104)
 //   node harbor.mjs report withdraw <問いの番号> --reason "<理由>"   自分のカードの開いている問い (判断・承認) を取り下げる (カード 671)
 //   node harbor.mjs report photo <ファイル> --label <前|後|短い名前>・report photo --remove <名前>   出来上がりの写真を付ける・消す (_photo.mjs・カード HB-1043)
 //   (門番があるフォルダでは --command "<これから打つ命令の全文>" が要る。使い方は、出したときの文か答えの知らせに 1 通りだけ出る・_gate-place.mjs・カード HB-1097)
@@ -15,6 +16,7 @@ import { gitTry } from "./_git.mjs";
 import { pushCardBranch } from "./_branch-push.mjs";
 import { cmdReportPhoto } from "./_photo.mjs";
 import { checkDone, keepAsIs, rememberDone } from "./_done-check.mjs";
+import { seenHead } from "./_seen-head.mjs";
 import fs from "node:fs";
 import { MAX_SUMMARY, MAX_SCOPE, MAX_REASON, cutText, Stop, mask, parse, refuse, number } from "./_base.mjs";
 import { EXPLAIN_NAMES, readExplain } from "./_explain.mjs";
@@ -122,6 +124,9 @@ export async function cmdReportWithdraw(args) {
   console.log(`harbor: 問い ${questionId} を取り下げました (許可の画面では押せなくなります)。出し直すなら report ask を使ってください`);
 }
 
+// done を出すと harbor が取り下げる、まだ答えの無い問いの番号 (show の「問いと答え」から。文は server の fn/approval-state.ts・カード HB-1104)
+const openAsks = (view) => (view?.role === "work" ? view.questions ?? [] : []).filter((q) => q.status === "答えを待っている").map((q) => q.id);
+
 export async function cmdReport(args) {
   if (args[0] === "ask") return cmdAsk(args.slice(1));
   if (args[0] === "withdraw") return cmdReportWithdraw(args.slice(1));
@@ -144,7 +149,8 @@ export async function cmdReport(args) {
   const checked = kind === "done" && design === undefined ? await checkDone(conv, token) : null;
   if (checked?.problem && !asIs) throw new Stop(4, checked.problem);
   // 窓口がまだ見ていない仮の決めがあれば、答えを待つ。条件が付いたら done は出さずに担当へ返す (カード HB-775)
-  if (kind === "done" && design === undefined && (await waitWindowAnswer(conv, token)).stop) return;
+  const waited = kind === "done" && design === undefined ? await waitWindowAnswer(conv, token) : null;
+  if (waited?.stop) return;
   if (checked?.problem) await keepAsIs(conv, token, asIs, checked.short);
   // 設定が入のプロジェクトは、カードの枝を origin に出してから報告する (カード HB-1031)。出せなくても報告は送る
   if ((kind === "done" && design === undefined) || kind === "blocked") await pushCardBranch(conv, token);
@@ -156,12 +162,17 @@ export async function cmdReport(args) {
   if (kind === "done" && design === undefined) {
     const branch = gitTry(process.cwd(), "rev-parse", "--abbrev-ref", "HEAD"), n = gitTry(process.cwd(), "rev-list", "--count", "HEAD", "--not", "--remotes");
     if (branch && /^\d+$/.test(n ?? "")) body.git = { branch, unpushed: Number(n) };
+    // 出した commit (カード HB-1078)
+    const head = seenHead();
+    if (head) body.head = head;
   }
   const r = await call("POST", "/api/agent/report", body, token);
   if (kind === "assumption") clearAssumptionMark(conv);
   if (r.status !== 200) throw refuse(r.status, "報告できません", r.data);
   if (r.data?.stopped) { console.log(`harbor: ${r.data.stopped}。次の指示があるまで、何もせずに待ってください`); return; }
   if (checked) rememberDone(checked);
+  const left = openAsks(waited?.view);
+  if (left.length) console.log(`harbor: 答えを待っていた問い ${left.join("・")} は、done が先に来たので取り下げになります。答えは届きません (経過に残ります)`);
   console.log(`harbor: 報告を受け取りました (${kind})。次の指示があるまで、何もせずに待ってください`);
 }
 

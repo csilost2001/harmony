@@ -1,5 +1,6 @@
 // harbor.mjs のコマンド
 //   node harbor.mjs merge --verify-only [版]                               窓口・全体。手で入れた統合のブランチの先頭を取り込みと同じ確かめで流して記録する (上げ直しの見張りが上げる)
+//   node harbor.mjs merge --verify-head                                    窓口・全体。今のフォルダの先頭の commit を、プロジェクトの確かめのコマンドで流して記録する (窓口が GitHub でマージする PR の先頭で打つ・カード HB-1078)
 //   node harbor.mjs merge                                                  取り込みの担当だけ。レビューを通ったブランチを統合のブランチに入れ、確かめて送り (設定が入なら基のブランチへも)、harbor に報告する
 import path from "node:path";
 import { MAX_SUMMARY, summaryMax, summaryRefusedAt, cutText, Stop, mask, parse, refuse, refOf } from "./_base.mjs";
@@ -9,7 +10,7 @@ import { MERGE_TRIES, takeMergeLock, verify, partsNote, prepareIntegration, publ
 import { signoffMainWhy, deployWhy, intoMain } from "./_merge-main.mjs";
 import { noChangeSummary } from "./_merge-nochange.mjs";
 import { failureNote } from "./_merge-ngdetail.mjs";
-import { verifyOnly } from "./_merge-verify.mjs";
+import { verifyHead, verifyOnly } from "./_merge-verify.mjs";
 
 // 1 回分。返す値: { kind: "merged" | "merge_failed" | "blocked", summary } か { retry: 理由 }
 
@@ -123,7 +124,8 @@ async function mergeBatchOnce(root, m, cards, trace) {
 }
 
 export async function cmdMerge(args) {
-  const { pos, opt } = parse(args, [], ["verify-only"]);
+  const { pos, opt } = parse(args, [], ["verify-only", "verify-head"]);
+  if (opt["verify-head"]) return verifyHead(pos, opt["verify-only"]);
   if (opt["verify-only"]) return verifyOnly(pos);
   if (pos.length) throw new Stop(2, `知らない引数です: ${pos[0]}`);
   const conv = needConv(), token = needToken();
@@ -205,4 +207,4 @@ export async function cmdMerge(args) {
   }
 }
 
-export const usage = 'merge [--verify-only [版]]';
+export const usage = 'merge [--verify-only [版] | --verify-head]';
