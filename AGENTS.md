@@ -67,7 +67,7 @@ npm run kill           # 5173 / 5179 を握るプロセスを停止
 | backend 単体テスト | `npm run test:backend` |
 | shared 単体テスト (frontend / backend 共通の関数) | `npm run test:shared` |
 | E2E (Playwright がサーバも起動) | `cd frontend && npx playwright test <spec>` |
-| 回帰 E2E の trace 照合 (1 日 1 回か、変更が 2〜3 たまったときに、まとめて 1 回。落ちたらまとめて直し、もう 1 回流す。PR ごとには流さず、触った所に直に当たる E2E だけを流す。編集した内容を失わないことの試験は、今までどおり PR ごとに全部流す。項目 6 と completion-gate.md の「回帰の照合」は、このまとめた回で行う) | `node scripts/verify/regression-trace-check.mjs --auto-run` |
+| 回帰 E2E の trace 照合 (1 日 1 回か、変更が 2〜3 たまったときに、まとめて 1 回。落ちたらまとめて直し、もう 1 回流す。PR ごとには流さず、触った所に直に当たる E2E だけを流す。項目 6 と completion-gate.md の「回帰の照合」は、このまとめた回で行う) | `node scripts/verify/regression-trace-check.mjs --auto-run` |
 | 配布 image が組み立てられるかの確かめ (Docker なし。回帰の全部の照合と一緒に、まとめて流す。Dockerfile・`frontend/vite.config.ts`・`scripts/lib/`・依存を変えた PR でも流す) | `npm run verify:image-build` |
 | サンプル JSON の runtime 契約検証 | `cd frontend && npm run validate:samples -- ../examples/<project-id>` |
 | 全画面スクリーンショット (dev server が未起動なら自動で起動・終了時に停止) | `npm run ui:shots -- --out .tmp/screenshots/<名前> [--theme dark]` |
@@ -167,9 +167,19 @@ URL は `/category/feature[/:id]`。HeaderMenu から到達する画面と個別
 - 既存テストを仕様変更なしに書き換えない。UI 文言・構造の意図的な変更に伴うセレクタ追従は可 (commit に明記)
 - e2e の失敗は isolation 再実行で flake か実バグかを切り分ける。strict-mode 違反は flake ではない
 
+## 試験の流し方 (利用者の決め・2026-12-30。ほかの文と食い違うときは、この欄を優先する)
+
+- 作業・差し戻しの直し: 流すのは、直した所に関わる試験だけ。全部の試験・広い範囲・同じ試験の繰り返し・長い結合の試験は流さない
+- E2E (画面の試験): 無いと困る流れだけにする。画面も絞る。流すのは、課題の「確かめ」に名前で書いたものを最後に 1 回だけ
+- 結果の渡し方: 作業は、ツールの出す形 (JUnit・JSON・ログ) で結果をファイルに残し、命令・commit・通った数と落ちた数・置き場を報告に書く
+- レビュー: 試験は 1 つも流さない (型・単体も)。作業の結果と差分を読む
+- 全部の試験: レビューで指摘が無くなったあと、main へ入れる前に 1 回だけ (窓口が流す。E2E の全部は入れない)。同じ commit で済んでいれば流さない。落ちて直したら、落ちた試験だけを流し直す
+- 残り (E2E の全部・長い結合・繰り返し) は、1 日 1 回の定時の試験で見る。main が変わっていなければ流さない。落ちたら 1 つの課題にまとめ、次の束で直す
+- このリポジトリの「全部」は `npm run check`。作業の間は、その中の関わる分 (型検査・触ったファイルの単体の試験) だけを流す。画面を変えたときの `npm run ui:audit` は、触った画面だけを最後に 1 回。回帰 E2E の照合は定時に流す
+
 ## 完了の定義
 
-- `npm run check` が通る / 関連 E2E が通る / UI 変更は `npm run ui:audit` で両テーマ 0 件
+- 触った所の試験と、名前で書いた E2E が通る / UI 変更は、触った画面の `npm run ui:audit` で両テーマ 0 件 / `npm run check` は、レビューのあと、マージの前に 1 回だけ (「試験の流し方」の欄)
 - 大規模変更・spec 絡みは別セッションで独立レビューを行い、Must-fix を解消してから merge
 - 機能は「設計者が UI で実際に使える」まで到達して完了 (schema / validator だけでは未完了)
 
