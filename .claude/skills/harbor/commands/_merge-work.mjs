@@ -54,6 +54,37 @@ export function verify(command, cwd, env, log) {
   });
 }
 
+// 準備: 確かめの前に、プロジェクトの「準備のコマンド」を、出したばかりの作業場所で上から順に流す (カード HB-1141)。流し方はランナーの worktrees.prepare と同じ (1 行ずつ別の bash)。
+// 1 つでも落ちたらそこで止める。通っても、作業場所の版 (sha) か、版が管理するファイルが変わっていたら落とす (見た commit と違うものを確かめないため)。
+// 返す値: 通れば null、落ちたら { line: 落ちた所の 1 行, tail: 終わりの出力 }。どちらも伏せ字を通してある
+export async function setup(commands, cwd, sha, log) {
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  fs.writeFileSync(log, "");
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+  delete env.HARBOR_TOKEN;
+  for (const [i, command] of commands.entries()) {
+    const from = fs.statSync(log).size;
+    const out = fs.openSync(log, "a");
+    const why = await new Promise((ok) => {
+      const p = spawn("bash", ["-c", command], { cwd, env, stdio: ["ignore", out, out] });
+      p.on("error", (e) => ok(e.message));
+      p.on("close", (code, signal) => ok(code === 0 ? null : `終了 ${code ?? signal}`));
+    });
+    fs.closeSync(out);
+    if (why === null) continue;
+    const lines = fs.readFileSync(log).subarray(from).toString("utf8").split("\n").map((l) => l.trim()).filter(Boolean);
+    return { line: `${i + 1} 個目「${cutText(mask(command), 100)}」: ${cutText(mask(lines.at(-1) || why), 200)}`, tail: mask(lines.slice(-30).join("\n")) };
+  }
+  const changed = gitTry(cwd, "status", "--porcelain", "--untracked-files=no");
+  if (gitTry(cwd, "rev-parse", "HEAD") !== sha) return { line: "準備のあとで、作業場所の版が変わりました", tail: "" };
+  if (changed === null) return { line: "準備のあとで、作業場所の git を読めません", tail: "" };
+  if (changed) {
+    const files = changed.split("\n");
+    return { line: `準備のあとで、版が管理するファイルが ${files.length} 件変わりました`, tail: mask(files.slice(0, 30).join("\n")) };
+  }
+  return null;
+}
+
 // 差分の道で増えた部品の確かめ (カード HB-538)。確かめのコマンドが「harbor-part: 」の行で知らせるので、報告の文 (経過) に足す
 const PART_MARK = "harbor-part: ";
 export const partsNote = (parts) => (parts?.length ? `。部品の確かめを足しました: ${[...new Set(parts)].slice(0, 5).join("・")}` : "");
@@ -196,3 +227,11 @@ export function nothingToMerge(root, c, integ) {
 export const skippedSummary = (integration) => `調べのカードで ${integration} に無いコミットが無いので、取り込みを飛ばしました`;
 
 export const dropDirs = (dirs) => { for (const d of dirs) try { fs.rmSync(d, { recursive: true, force: true }); } catch {} };
+// 確かめの一時の作業場所を消す。準備で入れた部品などで git が消しきれなければ、フォルダごと消す (リンクの先は消さない)
+export function dropWorktree(root, dir) {
+  gitTry(root, "worktree", "remove", "--force", dir);
+  if (!fs.existsSync(dir)) return;
+  dropDirs([dir]);
+  gitTry(root, "worktree", "remove", "--force", dir);
+  if (fs.existsSync(dir)) console.log(`harbor: 確かめの一時の作業場所を消せませんでした (${dir})`);
+}

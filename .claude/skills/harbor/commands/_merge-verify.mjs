@@ -5,7 +5,7 @@ import { needToken, needConv, callOnce } from "./_net.mjs";
 import { gitIn, gitTry } from "./_git.mjs";
 import { seenHead } from "./_seen-head.mjs";
 import { failureNote } from "./_merge-ngdetail.mjs";
-import { takeMergeLock, verify, prepareIntegration, dropDirs, sweepLeftovers } from "./_merge-work.mjs";
+import { takeMergeLock, setup, verify, prepareIntegration, dropDirs, dropWorktree, sweepLeftovers } from "./_merge-work.mjs";
 
 // ---- 手で入れた版の確かめ (カード HB-497・docs/flow-dead-ends.md A6)。取り込みの係の代わりに窓口・全体が、統合のブランチの先頭を
 // 取り込みと同じ確かめで流し、通ったら「確かめが通った」記録を残す (見張りはそれで上げ直す)。何も commit・送らない
@@ -23,6 +23,21 @@ async function begin() {
   try { common = gitIn(process.cwd(), "rev-parse", "--path-format=absolute", "--git-common-dir"); }
   catch { throw new Stop(2, "git のリポジトリの中で実行してください"); }
   return { post, m, common, root: path.basename(common) === ".git" ? path.dirname(common) : common };
+}
+
+// 確かめの前の準備 (カード HB-1141)。確かめるのは commit だけを出した場所なので、部品 (node_modules など) はここで入れる。準備が空・返さない古い server なら何もしない。
+// 落ちたら、準備で落ちたと分かる文を出して false (確かめは流さない)
+async function prepared(m, what, tmp, sha, name) {
+  const commands = Array.isArray(m.setup) ? m.setup : [];
+  if (!commands.length) return true;
+  const log = path.join(process.cwd(), ".tmp", "logs", `${name}-setup.log`);
+  console.log(`harbor: 先に、準備のコマンドを ${commands.length} 個流します。出力は ${log}`);
+  const ng = await setup(commands, tmp, sha, log);
+  if (!ng) return true;
+  if (ng.tail) console.log(ng.tail);
+  console.log(`harbor: ${what} の準備が NG です (${ng.line})。確かめは流さず、記録も残していません`);
+  process.exitCode = 5;
+  return false;
 }
 
 // ---- 窓口が GitHub でマージする PR の先頭の確かめ (カード HB-1078・docs/handwritten/c1078-seen-commit.md)。版は打たせず、今のフォルダの git から読む。
@@ -46,6 +61,7 @@ export async function verifyHead(pos, only) {
     gitIn(root, "worktree", "add", "-q", "--detach", tmp, sha);
     const log = path.join(process.cwd(), ".tmp", "logs", "verify-head.log");
     console.log(`harbor: ${sha.slice(0, 7)} を確かめます (差分は ${base.slice(0, 7)} から)。出力は ${log}`);
+    if (!(await prepared(m, sha.slice(0, 7), tmp, sha, "verify-head"))) return;
     const v = await verify(m.verify, tmp, { HARBOR_VERIFY_REF: sha, HARBOR_INTEGRATION: m.integration, HARBOR_VERIFY_BASE: base }, log);
     traceDir = v.traceDir;
     if (!v.ok) {
@@ -57,7 +73,7 @@ export async function verifyHead(pos, only) {
     await post({ op: "head", sha }, "確かめの記録を残せません");
     console.log(`harbor: ${sha} の確かめが通ったことを残しました`);
   } finally {
-    if (tmp) gitTry(root, "worktree", "remove", "--force", tmp);
+    if (tmp) dropWorktree(root, tmp);
     if (traceDir) dropDirs([traceDir]);
     release();
   }
@@ -83,6 +99,7 @@ export async function verifyOnly(pos) {
     gitIn(root, "worktree", "add", "-q", "--detach", tmp, sha);
     const log = path.join(process.cwd(), ".tmp", "logs", "verify-only.log");
     console.log(`harbor: ${m.integration} の先頭 (${sha.slice(0, 7)}) を確かめます (差分は ${base.slice(0, 7)} から)。出力は ${log}`);
+    if (!(await prepared(m, `${m.integration} (${sha.slice(0, 7)})`, tmp, sha, "verify-only"))) return;
     const v = await verify(m.verify, tmp, { HARBOR_VERIFY_REF: sha, HARBOR_INTEGRATION: m.integration, HARBOR_VERIFY_BASE: base }, log);
     traceDir = v.traceDir;
     if (!v.ok) {
@@ -94,7 +111,7 @@ export async function verifyOnly(pos) {
     await post({ op: "record", sha }, "確かめの記録を残せません");
     console.log(`harbor: 確かめが通ったことを残しました (${m.integration} ${sha.slice(0, 7)})。上げ直しの見張りが、この版で上げ直します`);
   } finally {
-    if (tmp) gitTry(root, "worktree", "remove", "--force", tmp);
+    if (tmp) dropWorktree(root, tmp);
     if (traceDir) dropDirs([traceDir]);
     release();
   }

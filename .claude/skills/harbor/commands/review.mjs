@@ -1,8 +1,10 @@
 // harbor.mjs のコマンド
 //   node harbor.mjs review <ok|ng> [--finding "<must|should>|<場所>|<文>"]… [--summary "<1 行>"]   レビューの結果と指摘を出す
+//     課題をまとめたカードでは、--issue <番号>=ok か --issue "<番号>=left|<訳>" を課題の数だけ並べる (_bundle.mjs・カード HB-1146)
 import { MAX_SUMMARY, cutText, Stop, mask, parse, refuse } from "./_base.mjs";
 import { needToken, needConv, call } from "./_net.mjs";
 import { seenHead } from "./_seen-head.mjs";
+import { parseIssue, sendVerdicts } from "./_bundle.mjs";
 
 // "重さ|場所|文"。場所は空でもよい。文の中の | はそのまま
 function parseFinding(v) {
@@ -13,12 +15,13 @@ function parseFinding(v) {
 }
 
 export async function cmdReview(args) {
-  // --finding は何度でも並べられる (parse は最後の 1 つだけを持つので、先に抜き出す)
-  const findings = [], rest = [];
+  // --finding・--issue は何度でも並べられる (parse は最後の 1 つだけを持つので、先に抜き出す)
+  const findings = [], issues = [], rest = [];
   for (let i = 0; i < args.length; i++) {
-    if (args[i] !== "--finding") { rest.push(args[i]); continue; }
-    if (i + 1 >= args.length) throw new Stop(2, "--finding の値がありません");
-    findings.push(parseFinding(args[++i]));
+    const name = args[i];
+    if (name !== "--finding" && name !== "--issue") { rest.push(name); continue; }
+    if (i + 1 >= args.length) throw new Stop(2, `${name} の値がありません`);
+    if (name === "--issue") issues.push(parseIssue(args[++i])); else findings.push(parseFinding(args[++i]));
   }
   const { pos, opt } = parse(rest, ["summary"]);
   const verdict = pos[0];
@@ -31,10 +34,11 @@ export async function cmdReview(args) {
   // 見た commit。「よい」がどの版のものかを残す (カード HB-1078)
   const head = seenHead();
   if (head) body.head = head;
+  await sendVerdicts(verdict, issues, conv, token);
   const r = await call("POST", "/api/agent/report", body, token);
   if (r.status !== 200) throw refuse(r.status, "レビューを出せません", r.data);
   if (verdict === "ok" && !head) console.log("harbor: commit していない変更があるか、git を読めないので、見た commit は残していません");
   console.log(`harbor: レビューを受け取りました (${verdict})。次の指示があるまで、何もせずに待ってください`);
 }
 
-export const usage = 'review <ok|ng> [--finding …]';
+export const usage = 'review <ok|ng> [--finding …] [--issue …]';

@@ -11,10 +11,12 @@
 //     続けて 2 つ以上聞ける。どれも利用者の番に残り、答えは 1 つずつ届く。同じ範囲の承認・同じ文の問いがもう開いていれば、番号を付けて断られる (カード HB-1104)
 //   node harbor.mjs report withdraw <問いの番号> --reason "<理由>"   自分のカードの開いている問い (判断・承認) を取り下げる (カード 671)
 //   node harbor.mjs report photo <ファイル> --label <前|後|短い名前>・report photo --remove <名前>   出来上がりの写真を付ける・消す (_photo.mjs・カード HB-1043)
+//   node harbor.mjs report left --issue <番号> --summary "<訳>"   課題をまとめたカードで、1 枚では無理な課題を次のカードへ回す (_bundle.mjs・カード HB-1146)
 //   (門番があるフォルダでは --command "<これから打つ命令の全文>" が要る。使い方は、出したときの文か答えの知らせに 1 通りだけ出る・_gate-place.mjs・カード HB-1097)
 import { gitTry } from "./_git.mjs";
 import { pushCardBranch } from "./_branch-push.mjs";
 import { cmdReportPhoto } from "./_photo.mjs";
+import { cmdReportLeft, sendSize } from "./_bundle.mjs";
 import { checkDone, keepAsIs, rememberDone } from "./_done-check.mjs";
 import { seenHead } from "./_seen-head.mjs";
 import fs from "node:fs";
@@ -131,6 +133,7 @@ export async function cmdReport(args) {
   if (args[0] === "ask") return cmdAsk(args.slice(1));
   if (args[0] === "withdraw") return cmdReportWithdraw(args.slice(1));
   if (args[0] === "photo") return cmdReportPhoto(args.slice(1));
+  if (args[0] === "left") return cmdReportLeft(args.slice(1));
   const { pos, opt } = parse(args, ["summary", "topic", "design", "as-is"]);
   const kind = pos[0];
   if (!REPORT_KINDS.includes(kind)) throw new Stop(2, `報告の種類は ${REPORT_KINDS.join(" / ")} / ask のどれかです`);
@@ -166,6 +169,7 @@ export async function cmdReport(args) {
     const head = seenHead();
     if (head) body.head = head;
   }
+  if (kind === "done" && design === undefined) await sendSize(conv, token); // done のあとは回が閉じるので、先に送る
   const r = await call("POST", "/api/agent/report", body, token);
   if (kind === "assumption") clearAssumptionMark(conv);
   if (r.status !== 200) throw refuse(r.status, "報告できません", r.data);
