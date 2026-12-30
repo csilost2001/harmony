@@ -1,5 +1,6 @@
 // 反映の環境をまとめて登録する案 (カード HB-1080・docs/handwritten/c1080-deploy-env-plan.md)。permit.mjs が呼ぶ
 //   permit ask --kind deploy-env --envs-file <JSON のファイル> --change … --benefit … --risk … --undo …   全体だけ
+// 自律モードで見送りになる登録 (「戻し方」が空など) があれば、server の知らせ (note) を askedNote が出す。案は止めない (HB-1128)
 // 値は伏せ字にしない (見せる値と入る値が違ってしまう)。鍵・トークンらしい値は server が断る
 import fs from "node:fs";
 import { cutText, Stop, mask, parse } from "./_base.mjs";
@@ -8,7 +9,7 @@ import { EXPLAIN_USAGE } from "./_explain.mjs";
 import { FORM, readShort, SHORT_NAMES } from "./_explain-short.mjs";
 
 export const ENVS_USAGE = `使い方: harbor.mjs permit ask --kind deploy-env --envs-file <JSON のファイル> ${EXPLAIN_USAGE} [--reason "<理由>"] [--expires <分>] [--reissue <番号>]
-ファイルの中身: [{"project":"<略号>","name":"本番","tier":"production|staging|other","method":"manual|ci","url":"https://…","triggerBranch":"main" か "noPushTrigger":true,"evidence":"<何を見て確かめたか・いつ>","runbook":"<手順と戻し方>","liveSha":"<いま動いている版 40 桁>"}, …] (ほかに ciEnvironment・ciWorkflow・providerLabel・protectionNote)`;
+ファイルの中身: [{"project":"<略号>","name":"本番","tier":"production|staging|other","method":"manual|ci","url":"https://…","triggerBranch":"main" か "noPushTrigger":true,"evidence":"<何を見て確かめたか・いつ>","runbook":"<手順>","undoPlan":"<戻し方。戻すためにすること>","liveSha":"<いま動いている版 40 桁>"}, …] (ほかに ciEnvironment・ciWorkflow・providerLabel・protectionNote)`;
 
 /** 頼みがこの種類か (値の無い --kind は、ほかの読み方に任せる) */
 export const isEnvsAsk = (rest) => rest.some((a, i) => a === "--kind=deploy-env" || (a === "--kind" && rest[i + 1] === "deploy-env"));
