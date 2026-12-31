@@ -15,6 +15,7 @@
  * 仕様: docs/spec/entity-lists-from-files.md
  */
 import { compareCodeUnits } from "./layoutComponentStorage.js";
+import { findOrderOverlaps, orderOverlapMessage } from "./orderOverlaps.js";
 
 type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
@@ -46,6 +47,9 @@ export const ENTITY_LIST_DEFS: readonly EntityListDef[] = [
   { listKey: "sequences", kind: "sequence", dirs: ["sequences"], holder: "root", editable: ["name", "maturity", "physicalName", "conventionRef"] },
   { listKey: "pageLayouts", kind: "pageLayout", dirs: ["page-layouts"], holder: "root", editable: ["name", "maturity"] },
 ];
+
+/** 一覧の呼び名 (文に出す) */
+export const ENTITY_LIST_LABELS: Record<EntityListKey, string> = { screens: "画面", tables: "テーブル", processFlows: "処理フロー", views: "ビュー", viewDefinitions: "ビュー定義", sequences: "シーケンス", pageLayouts: "ページレイアウト" };
 
 export const ENTITY_LIST_KEYS: readonly EntityListKey[] = ENTITY_LIST_DEFS.map((d) => d.listKey);
 export const entityListDef = (listKey: string): EntityListDef | undefined => ENTITY_LIST_DEFS.find((d) => d.listKey === listKey);
@@ -178,7 +182,7 @@ export interface EntityFileEntry {
   error?: string;
 }
 
-export type EntityListIssueCode = "file-unreadable" | "both-forms" | "list-only";
+export type EntityListIssueCode = "file-unreadable" | "both-forms" | "list-only" | "order-overlap";
 
 export interface EntityListIssue {
   severity: "error" | "warning" | "info";
@@ -237,6 +241,12 @@ export function assembleEntityList(def: EntityListDef, files: readonly EntityFil
       return compareCodeUnits(a.id, b.id);
     });
   for (const f of rest) { used.add(f.id); out.push(rowOf(f)); }
+  // 並びの番号の重なり (#1848。種類ごと。前の形の一覧があるときは一覧の並びで読むので、知らせない)
+  if (!legacy || !legacy.length) {
+    for (const o of findOrderOverlaps([...byId.values()].map((f) => ({ id: f.id, order: f.order, file: f.file })))) {
+      issues.push({ severity: "warning", code: "order-overlap", listKey: def.listKey, file: o.files[1], id: o.ids[1], message: orderOverlapMessage(`設計の一覧 (${ENTITY_LIST_LABELS[def.listKey]})`, o) });
+    }
+  }
   return { list: out.map((r, i) => ({ ...r, no: i + 1 })), issues };
 }
 

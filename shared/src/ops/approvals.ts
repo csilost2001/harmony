@@ -73,8 +73,12 @@ export const STATUS_LABELS: Record<ApprovalStatus, string> = { none: "未申請"
 
 export const entityLabel = (kind: OpsEntityKind): string => OPS_ENTITY_LABELS[kind];
 
-/** 内容の印から外す項目 (承認の操作で変わる・保存のたびに変わるもの) */
-const VOLATILE_KEYS = new Set(["maturity", "updatedAt"]);
+/**
+ * 内容の印から外す項目 (承認の操作で変わる・保存のたびに変わるもの)。最上位とその meta だけ。
+ * `order` は設計の一覧での並びの番号 (一覧を持たない形で、各設計のファイルが持つ)。一覧の並べ替え・並びの重なりの直し (#1848) は
+ * 設計の中身を変えないので、承認を取り直したり、再生成が要ると出たりしないように外す
+ */
+const VOLATILE_KEYS = new Set(["maturity", "updatedAt", "order"]);
 
 /**
  * 内容の印から外す、設計の最上位の `authoring` の中の項目 (#1845)。
@@ -110,7 +114,7 @@ export function canonicalForHash(value: unknown, opts: { legacy?: boolean } = {}
       // 原型のない入れ物に組む (自前の `__proto__` キーも、内容として印に入る)
       const out: Record<string, unknown> = Object.create(null);
       for (const k of Object.keys(v).sort()) {
-        if ((depth === 0 || parentIsMeta) && VOLATILE_KEYS.has(k)) continue;
+        if ((depth === 0 || parentIsMeta) && VOLATILE_KEYS.has(k) && !(opts.legacy && k === "order")) continue;
         out[k] = walk(v[k], depth + 1, depth === 0 && k === "meta");
       }
       return out;

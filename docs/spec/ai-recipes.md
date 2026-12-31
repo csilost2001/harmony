@@ -12,7 +12,7 @@ category: guide
 
 1. `designer__workspace_status` — ワークスペースが開いているか。開いていなければ `workspace_list` → `workspace_open`
 2. `designer__get_project_context` — 設計の全体と、**未解決のマーカー (人からの指示・質問)**
-3. 作業
+3. 作業。設計のファイルを git で管理しているワークスペースで、手で書いた・別の道具で作ったファイルを直すときは、**先に `designer__format_design_files` (既定は予行。`apply: true` で書く) で欄の並びだけをそろえてコミットしてから**直す。そろえないで直すと、直していない所の欄の並びもその保存でそろい、中身の差分に並びの差分が混ざる (書く道具の返りの `layoutOnlyChanges` が「並びだけの変更も含まれる (N か所)」と知らせる。[design-file-format.md](design-file-format.md) 3.1)。枝を合わせたあとに、並びの番号 (order) の重なりの警告が出たら、`designer__fix_order_overlaps` で重なりだけを直して別にコミットする (同 7 章)
 4. `designer__check_design` — error / warning を 0 件にしてから報告する (要確認を黙らせるのは人。AI は黙らせない)
 
 ## 1. 新しい処理フローを作る

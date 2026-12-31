@@ -455,6 +455,18 @@ export const designTools = [
     },
   },
   {
+    name: "designer__fix_order_overlaps",
+    description:
+      "1 件 1 ファイルの形 (規約・設計の一覧・独自部品・画面の遷移・図の配置・運用の記録など) で、同じ範囲の中の並びの番号 (order) の重なりだけを直します (枝を合わせると、別々に足した 2 件が同じ order になることがある)。" +
+      "既定は予行 (書かずに、重なった件と、直す order の前後を返す)。書くには apply: true を付けます。直すのは重なった件の order だけで、いまの読み方での並びの前後は変わらず、ほかのファイルは 1 バイトも変えません。" +
+      "ふだんの保存は重なりを直さないので、重なりの直しを、ほかの変更と分けてコミットしたいときに使います。重なりは設計の点検 (designer__check_design) が警告で知らせます。編集中のセッションがあるときは apply できません。",
+    inputSchema: {
+      type: "object" as const,
+      properties: { apply: { type: "boolean", description: "true で実際に書く (既定は予行)" } },
+      required: [],
+    },
+  },
+  {
     name: "designer__migrate_storage",
     description:
       "ワークスペースの保存の形 (設計のファイルの分け方) を、種類を選んでまとめて移します。既定は予行 (書かずに、書く・作るファイル、一覧とファイルで違う値、移せない理由を返す)。実行するには apply: true を付けます。" +

@@ -19,6 +19,7 @@
  * 仕様: docs/spec/conventions-storage.md
  */
 import { LAYOUT_COMPONENT_ORDER_STEP as LAYOUT_ORDER_STEP, assignLayoutComponentOrders, caseCollisions, compareCodeUnits, nextLayoutComponentOrder, stableJson } from "./layoutComponentStorage.js";
+import { findOrderOverlaps, orderOverlapMessage } from "./orderOverlaps.js";
 
 /** storageFormat.split に書く、規約を分けた形の名前 */
 export const CONVENTIONS_SPLIT = "conventions";
@@ -190,7 +191,7 @@ export interface ConventionsSources {
 export type ConventionsStorageMode = "single" | "split" | "both";
 
 export type ConventionsStorageIssueCode =
-  | "catalog-unreadable" | "file-unreadable" | "file-shape" | "file-name" | "file-order" | "duplicate-file" | "case-collision"
+  | "catalog-unreadable" | "file-unreadable" | "file-shape" | "file-name" | "file-order" | "order-overlap" | "duplicate-file" | "case-collision"
   | "category-collision" | "both-forms" | "both-forms-differ" | "leftover-files";
 
 export interface ConventionsStorageIssue {
@@ -271,7 +272,13 @@ function readFileEntries(files: readonly ConventionEntrySource[], issues: Conven
   for (const [a, b] of caseCollisions(namesByDir.keys())) {
     issues.push({ severity: "error", code: "case-collision", file: `${CONVENTIONS_DIR}/${b}`, message: `規約の区分のフォルダ ${CONVENTIONS_DIR}/${a}/ と ${b}/ は、大文字と小文字だけが違います。Windows・Mac では同じフォルダになるので、どちらかの区分の名前を変えてください` });
   }
-  for (const list of out.values()) list.sort(byOrder);
+  for (const [category, list] of out) {
+    list.sort(byOrder);
+    // 並びの番号の重なり (#1848。区分ごと)
+    for (const o of findOrderOverlaps(list.map((x) => ({ id: x.key, order: Number.isFinite(x.order) ? x.order : undefined, file: x.file })))) {
+      issues.push({ severity: "warning", code: "order-overlap", file: o.files[1], category, key: o.ids[1], message: orderOverlapMessage(`規約の区分「${category}」`, o) });
+    }
+  }
   return out;
 }
 
