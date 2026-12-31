@@ -16,7 +16,7 @@
     "view",
     "viewDefinition"
   ],
-  "count": 78,
+  "count": 79,
   "refs": [
     {
       "schema": "common",
@@ -476,6 +476,13 @@
     {
       "schema": "table",
       "def": "Index",
+      "property": "columnId",
+      "refKind": "column",
+      "many": false
+    },
+    {
+      "schema": "table",
+      "def": "ExclusionElement",
       "property": "columnId",
       "refKind": "column",
       "many": false

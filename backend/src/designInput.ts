@@ -80,6 +80,7 @@ async function computeDesignInput(root: string): Promise<LoadedDesignInput> {
   const template = (await templateStore.read(root).catch(() => null))?.value;
   const input: DesignDocInput = {
     project: { id: meta.id as string | undefined, name: (meta.name as string | undefined) ?? "プロジェクト", description: meta.description as string | undefined },
+    ...(isRecord(project.techStack) && isRecord(project.techStack.database) && typeof project.techStack.database.type === "string" ? { database: project.techStack.database.type } : {}),
     // 一覧であるはずの項目が文字や null になっている設計で、検査・設計書が落ちないよう、読める形にそろえる (写しを直す。崩れはスキーマの検査が原本から知らせる)
     screens: screens.map(sanitizeScreen) as unknown as DesignDocInput["screens"],
     flows: flows.map(sanitizeProcessFlow) as unknown as DesignDocInput["flows"],

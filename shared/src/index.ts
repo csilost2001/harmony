@@ -145,6 +145,10 @@ export {
   constraintToDdl,
   constraintClause,
   autoIncrementType,
+  EXCLUSION_OPERATORS,
+  EXCLUSION_METHODS,
+  exclusionSupported,
+  exclusionNeedsBtreeGist,
 } from "./ddl.js";
 export { type MultilineText, type MultilineForm, MULTILINE_TEXT_KEYS, isMultilineText, textOf, textOrEmpty, formOf, toEditorText, fromEditorText, fromEditorTextAs } from "./multilineText.js";
 

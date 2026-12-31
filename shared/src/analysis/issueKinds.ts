@@ -48,6 +48,7 @@ export const ISSUE_KINDS: readonly IssueKindDef[] = [
   { id: "custom-rule", name: "独自ルールの違反", since: "2026-10-14", match: /^ルール「[^」]+」: /, section: /^(?!読み込み$)/, howTo: "design-check.json の独自ルール (設計の分析の「ルール」) が求める形に、その設計を直す。ルールが合っていなければ、ルールの側を直す" },
 
   // ── 読み込み・ファイル ──
+  { id: "order-overlap", name: "並びの番号 (order) の重なり", since: "2026-12-31", match: /^\[order-overlap\] /, howTo: "枝を合わせたときに起きる。fix_order_overlaps (既定は予行、apply: true で書く) で、重なった件の order だけを直す。ほかのファイルは変わらない (docs/spec/design-file-format.md 7 章)", bulk: "fix_order_overlaps で、全部の範囲の重なりをまとめて直す" },
   { id: "entity-list-storage", name: "設計の一覧の保存の形", since: "2026-12-25", match: /^\[(?:file-unreadable|both-forms)\] 設計の(?:ファイル|一覧)|設計の一覧が harmony\.json と各設計のファイルの両方にあります|^設計のファイル .+ が読めません/, howTo: "読めないファイルは JSON を直すか、要らなければ消す。両方の形があるときは designer__migrate_storage (to と apply: true) で片付ける (docs/spec/entity-lists-from-files.md)" },
   { id: "conventions-storage", name: "規約の保存の形", since: "2026-12-25", match: /^(?:\[[a-z-]+\] )?(?:規約が、?前の形 \(conventions\/catalog\.json|規約のファイル |規約「[^」]+」(?:が .+ の 2 つにあります|の値が、)|規約の区分のフォルダ|conventions\/catalog\.json (?:を読めません|が JSON のオブジェクトではありません))|の名前から、規約の区分とキーに戻せません/, howTo: "読めない規約のファイルは JSON を直すか、要らなければ消す。両方の形・片付け忘れは designer__migrate_storage (only: [\"conventions\"]、to と apply: true) で片付ける (docs/spec/conventions-storage.md)" },
   { id: "diagram-storage", name: "画面の遷移・図の配置の保存の形", since: "2026-12-25", section: /^画面の遷移・図の配置の保存$/, match: /^\[[a-z-]+\] /, howTo: "読めない 1 件のファイルは JSON を直すか、要らなければ消す。両方の形・片付け忘れは designer__migrate_storage (only に screen-transitions・screen-flow-positions・er-layout のどれか、to と apply: true) で片付ける (docs/spec/diagram-layout-storage.md)" },
@@ -97,6 +98,7 @@ export const ISSUE_KINDS: readonly IssueKindDef[] = [
 
   // ── テーブル ──
   { id: "table-fk-table", name: "外部キーの参照先が無い", since: "2026-10-24", match: /外部キーの参照先の(?:テーブル|カラム)「[^」]+」が/, howTo: "get_table で読み、constraints の referencedTableId / referencedColumnIds を直して update_table に渡す (参照先を作らないなら noConstraint: true)" },
+  { id: "table-exclusion", name: "排他制約の誤り・この DB では表せない排他制約", since: "2026-12-31", match: /^排他制約「[^」]+」/, howTo: "get_table で制約を読み、patch_design (kind: table、/constraints/[id=…]) で要素の列・演算子・索引の種類を直す。PostgreSQL のほかの DB では DDL に出ないので、アプリの処理で守るか、techStack の DB を PostgreSQL にする (docs/spec/table-exclusion-constraint.md)" },
   { id: "table-fk-type", name: "外部キーの列の型が参照先と違う", since: "2026-12-01", match: /外部キーの列「[^」]+」.*(?:型|長さ)が違います|外部キー \(→ [^)]*\) の列の数が、参照先と合っていません/, howTo: "get_table で両方を読み、外部キーの列の dataType・length・scale を参照先に合わせて update_table に渡す" },
   { id: "table-decimal", name: "DECIMAL の桁数が無い", since: "2026-12-01", match: /カラム「[^」]+」の (?:DECIMAL|NUMERIC) に(?:桁数|小数の桁数 \(scale\)) ?がありません/, howTo: "get_table で読み、その列に length と scale を足して update_table に渡す" },
   { id: "table-index", name: "要らない索引", since: "2026-12-01", match: /索引「[^」]+」(?:は、索引「[^」]+」と同じです|\([^)]*\) は、(?:一意制約|索引「)|は、(?:一意制約|主キー)と同じ列の並びです|は、一意の索引「[^」]+」と同じ列の並びです)/, howTo: "get_table で読み、indexes から要らない索引を消して update_table に渡す" },

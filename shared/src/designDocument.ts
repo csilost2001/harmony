@@ -112,11 +112,13 @@ export interface DocTable {
   columns?: Array<{ id?: string; physicalName: string; name?: string; dataType?: string; length?: number; scale?: number; notNull?: boolean; primaryKey?: boolean; unique?: boolean; autoIncrement?: boolean; defaultValue?: string; comment?: string; description?: string }>;
   indexes?: Array<{ physicalName?: string; columns?: Array<{ columnId: string }>; unique?: boolean }>;
   /** 制約 (主キー・一意・CHECK・外部キー)。外部キーは影響分析・テストデータの生成が使う */
-  constraints?: Array<{ id?: string; kind: string; columnIds?: string[]; referencedTableId?: string; referencedColumnIds?: string[]; expression?: string; noConstraint?: boolean }>;
+  constraints?: Array<{ id?: string; kind: string; physicalName?: string; columnIds?: string[]; referencedTableId?: string; referencedColumnIds?: string[]; expression?: string; noConstraint?: boolean; method?: string; elements?: Array<{ columnId?: string; expression?: string; operator?: string }>; where?: string }>;
 }
 
 export interface DesignDocInput {
   project: { id?: string; name: string; description?: string };
+  /** 使う DB (`techStack.database.type`。postgresql / mysql など)。DB ごとに表せない設計 (排他制約など。#1846) の点検に使う。無ければ点検しない */
+  database?: string;
   screens: DocScreen[];
   flows: DocFlow[];
   tables: DocTable[];

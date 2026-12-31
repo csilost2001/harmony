@@ -3,7 +3,7 @@
  *
  * - EntityMeta + 物理名 + カラム + 制約 + インデックス + DEFAULT + トリガー + コメント + authoring
  * - FK は ConstraintDefinition に集約 (TableColumn に inline foreignKey は持たない)
- * - Constraint は discriminated union (unique / check / foreignKey)
+ * - Constraint は discriminated union (primaryKey / unique / check / foreignKey / exclusion)
  *
  * 参考: schemas/v3/table.v3.schema.json
  */
@@ -144,9 +144,29 @@ export interface ForeignKeyConstraint {
   description?: Description;
 }
 
-/** テーブル制約 (discriminated union: primaryKey / unique / check / foreignKey)。
- * primaryKey は #1185 提案 C で追加 (composite PK 対応、schema/v3/table.v3.schema.json と同期)。 */
-export type Constraint = PrimaryKeyConstraint | UniqueConstraint | CheckConstraint | ForeignKeyConstraint;
+/** 排他制約の要素 1 つ。列 (columnId) か式 (expression) のどちらか 1 つと、比べる演算子 (#1846)。 */
+export type ExclusionElement =
+  | { columnId: LocalId; expression?: never; operator: string }
+  | { expression: string; columnId?: never; operator: string };
+
+/** 排他制約 (PostgreSQL の EXCLUDE USING …)。どの 2 行も、全部の要素の演算子が真にならない (#1846)。
+ * 例: 同じ対象 ID で期間が重ならない = [{ columnId: "target_id", operator: "=" }, { expression: "daterange(valid_from, valid_to, '[]')", operator: "&&" }]。
+ * PostgreSQL のほかは DDL に出さず、点検が知らせる。 */
+export interface ExclusionConstraint {
+  id: LocalId;
+  kind: "exclusion";
+  physicalName?: PhysicalName;
+  /** 使う索引の種類。省略時は gist。 */
+  method?: "gist" | "spgist";
+  elements: ExclusionElement[];
+  /** 条件つきの範囲 (WHERE の式)。 */
+  where?: string;
+  description?: Description;
+}
+
+/** テーブル制約 (discriminated union: primaryKey / unique / check / foreignKey / exclusion)。
+ * primaryKey は #1185 提案 C で追加 (composite PK 対応、schema/v3/table.v3.schema.json と同期)。exclusion は #1846。 */
+export type Constraint = PrimaryKeyConstraint | UniqueConstraint | CheckConstraint | ForeignKeyConstraint | ExclusionConstraint;
 
 // ─── DefaultDefinition / TriggerDefinition ───────────────────────────────
 

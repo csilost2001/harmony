@@ -82,7 +82,7 @@ export function sanitizeTable<T>(table: T): T {
   if (Array.isArray(t.constraints)) t.constraints = recs(t.constraints).filter((c) => typeof c.kind === "string");
   (t.constraints as Rec[] | undefined)?.forEach((c, i) => { if (typeof c.id !== "string" && typeof c.physicalName !== "string") c.id = `constraint_${i + 1}`; });
   for (const idx of (Array.isArray(t.indexes) ? t.indexes as Rec[] : [])) if (typeof idx.id !== "string" && typeof idx.physicalName !== "string") idx.id = "index";
-  for (const c of fixList(t, "constraints") ?? []) { fixStrings(c, "columnIds"); fixStrings(c, "referencedColumnIds"); if (c.kind !== "check" && !Array.isArray(c.columnIds)) c.columnIds = []; if (c.kind === "foreignKey" && !Array.isArray(c.referencedColumnIds)) c.referencedColumnIds = []; }
+  for (const c of fixList(t, "constraints") ?? []) { fixStrings(c, "columnIds"); fixStrings(c, "referencedColumnIds"); if (c.kind === "exclusion") { if (!Array.isArray(c.elements)) c.elements = []; else c.elements = c.elements.filter((e: unknown) => !!e && typeof e === "object"); } else if (c.kind !== "check" && !Array.isArray(c.columnIds)) c.columnIds = []; if (c.kind === "foreignKey" && !Array.isArray(c.referencedColumnIds)) c.referencedColumnIds = []; }
   fixList(t, "defaults");
   for (const trg of fixList(t, "triggers") ?? []) { fixStrings(trg, "events"); if (typeof trg.body !== "string") trg.body = ""; if (!Array.isArray(trg.events)) trg.events = []; }
   return t as T;

@@ -168,6 +168,24 @@ describe("一部だけ直す: 予行・保存・全部か何もしないか", ()
     expect(saved.constraints[0].description).toBe("顧客ごとにカートは 1 つ");
     expect(saved.indexes[0].description).toBe("顧客 ID で引く");
   });
+
+  it("排他制約 (#1846) を足す・直す・消せる。足した制約は DDL (PostgreSQL) に出る", async () => {
+    const ex = { id: "ex-one-open", kind: "exclusion", physicalName: "cart_one_open", elements: [{ columnId: "customer_id", operator: "=" }, { expression: "tstzrange(created_at, updated_at)", operator: "&&" }], where: "status = 'open'" };
+    const cols = (await readJson(tableFile)).columns as Array<{ id: string; physicalName: string }>;
+    ex.elements[0].columnId = cols.find((c) => c.physicalName === "customer_id")!.id;
+    let { version } = ok(await part(clientA, { kind: "table", id: "cart", path: "/constraints", outline: true }));
+    const added = ok(await patch(clientA, { kind: "table", id: "cart", apply: true, baseVersion: version, ops: [{ op: "insert", path: "/constraints/[id=fk-customer]", where: "after", value: ex }] }));
+    expect(added.addedSchemaErrors).toEqual([]);
+    expect((await readJson(tableFile)).constraints.at(-1)).toEqual(ex);
+    const ddl = text(await raw(clientA, "designer__generate_ddl", { tableId: "cart", dialect: "postgresql" }));
+    expect(ddl).toContain("EXCLUDE USING gist");
+    ({ version } = ok(await part(clientA, { kind: "table", id: "cart", path: "/constraints", outline: true })));
+    ok(await patch(clientA, { kind: "table", id: "cart", apply: true, baseVersion: version, ops: [{ op: "replace", path: "/constraints/[id=ex-one-open]/elements/0/operator", value: "<>" }] }));
+    expect((await readJson(tableFile)).constraints.at(-1).elements[0].operator).toBe("<>");
+    ({ version } = ok(await part(clientA, { kind: "table", id: "cart", path: "/constraints", outline: true })));
+    ok(await patch(clientA, { kind: "table", id: "cart", apply: true, baseVersion: version, ops: [{ op: "remove", path: "/constraints/[id=ex-one-open]" }] }));
+    expect((await readJson(tableFile)).constraints.map((c: { id: string }) => c.id)).not.toContain("ex-one-open");
+  });
 });
 
 describe("版の確かめ: ほかの変更と両方を残す・直す場所が変わっていれば断る", () => {

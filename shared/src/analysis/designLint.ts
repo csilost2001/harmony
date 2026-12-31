@@ -21,6 +21,7 @@
  * 純粋関数で、書き込まない。仕様: docs/spec/design-check.md
  */
 import { attachIssueKind } from "./issueKinds.js";
+import { EXCLUSION_METHODS, EXCLUSION_OPERATORS, exclusionSupported } from "../ddl.js";
 import { normalizeSignature } from "../fnSignature.js";
 import { MULTILINE_TEXT_KEYS, textOf } from "../multilineText.js";
 import { analyzeGuardExpression } from "../stateMachineGen.js";
@@ -143,7 +144,7 @@ function duplicates<T>(items: readonly T[], keyOf: (x: T) => string | undefined)
   return [...by].filter(([, v]) => v.length > 1);
 }
 
-function tableIssues(t: DocTable, tableById: Map<string, DocTable>, out: DocIssue[]): void {
+function tableIssues(t: DocTable, tableById: Map<string, DocTable>, out: DocIssue[], database?: string): void {
   const sec = `テーブル ${t.name ?? t.id}`;
   const ref = { kind: "table" as const, id: t.id };
   // 位置: 列の指摘は列の ID と欄 (要確認の「直す」で列を選ぶ。#1767)
@@ -161,6 +162,24 @@ function tableIssues(t: DocTable, tableById: Map<string, DocTable>, out: DocIssu
     else if (c.scale == null) push("warning", `カラム「${c.physicalName}」の ${dt} に小数の桁数 (scale) がありません。DDL では DECIMAL(${c.length}, 2) になり、小数 3 桁以上の値 (率など) は丸まります。scale を書いてください (整数なら 0)`, colLoc(c, "scale"));
   }
   for (const [name, same] of duplicates(cols, (c) => c.physicalName?.toLowerCase())) push("warning", `カラムの物理名「${name}」が ${same.length} 回使われています (${sameCase(same.map((c) => c.physicalName)) ? "CREATE TABLE が失敗します" : "大文字・小文字だけが違います。DB によっては同じ名前として扱われ、CREATE TABLE が失敗します"})`, colLoc(same[same.length - 1], "physicalName"));
+
+  // 排他制約 (#1846): 列が無い・演算子が正しくない・要素が無い・この DB では表せない
+  for (const [ci, c] of (t.constraints ?? []).entries()) {
+    if (c.kind !== "exclusion") continue;
+    const name = c.physicalName ?? c.id ?? `${ci + 1} 件目`;
+    const loc = (field: string): DocIssue["location"] => ({ field, path: `/constraints/${ci}/${field}`, ...(c.id ? { ids: { constraintId: c.id } } : {}) });
+    const els = Array.isArray(c.elements) ? c.elements : [];
+    if (!els.length) push("error", `排他制約「${name}」に、比べる要素 (列か式と演算子) がありません`, loc("elements"));
+    els.forEach((e, ei) => {
+      const where = `排他制約「${name}」の ${ei + 1} つ目の要素`;
+      if (e.columnId && e.expression) push("error", `${where}に、列と式の両方が書いてあります。どちらか 1 つにしてください`, loc(`elements/${ei}`));
+      else if (!e.columnId && !e.expression?.trim()) push("error", `${where}に、列も式もありません`, loc(`elements/${ei}`));
+      else if (e.columnId && !colOf(t, e.columnId)) push("error", `${where}の列「${e.columnId}」が、このテーブルにありません`, loc(`elements/${ei}/columnId`));
+      if (!e.operator || !EXCLUSION_OPERATORS.includes(e.operator)) push("error", `${where}の演算子「${e.operator ?? ""}」は使えません (使えるのは ${EXCLUSION_OPERATORS.join(" ")})`, loc(`elements/${ei}/operator`));
+    });
+    if (c.method !== undefined && !EXCLUSION_METHODS.includes(c.method)) push("error", `排他制約「${name}」の索引の種類「${c.method}」は使えません (gist か spgist)`, loc("method"));
+    if (database && !exclusionSupported(database)) push("warning", `排他制約「${name}」は、この DB (${database}) では表せません。DDL には出さないので、アプリの処理で守るか、PostgreSQL にしてください`, loc("kind"));
+  }
 
   // 外部キーの型
   for (const c of t.constraints ?? []) {
@@ -313,7 +332,7 @@ function checkDesignLintRaw(input: DesignDocInput): DocIssue[] {
   const out: DocIssue[] = [];
   const tableById = new Map(input.tables.map((t) => [t.id, t] as const));
 
-  for (const t of input.tables) tableIssues(t, tableById, out);
+  for (const t of input.tables) tableIssues(t, tableById, out, input.database);
 
   // ── 名前の重複 (同じ種類の中で) ──
   const nameDup = <T>(items: readonly T[], label: string, nameOf: (x: T) => string | undefined, idOf: (x: T) => string, kind: "screen" | "table" | "processFlow"): void => {

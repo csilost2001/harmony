@@ -6,6 +6,7 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
+import { useState } from "react";
 import { fireEvent, render } from "@testing-library/react";
 import { ConstraintsTab } from "./ConstraintsTab";
 import type {
@@ -159,6 +160,59 @@ describe("ConstraintsTab", () => {
     it("候補が無ければ候補の欄を出さない", () => {
       const { queryByTestId } = render(<ConstraintsTab table={makeTable()} update={vi.fn()} allTables={[]} />);
       expect(queryByTestId("fk-suggestions")).toBeNull();
+    });
+  });
+
+  describe("排他制約 (#1846)", () => {
+    const contracts = makeTable({
+      columns: [
+        { id: "c1", physicalName: "id", name: "ID", dataType: "BIGINT", primaryKey: true },
+        { id: "c2", physicalName: "target_id", name: "対象", dataType: "BIGINT" },
+        { id: "c3", physicalName: "valid_from", name: "開始", dataType: "DATE" },
+        { id: "c4", physicalName: "valid_to", name: "終了", dataType: "DATE" },
+      ],
+    });
+    /** 画面の編集と同じく、update で直した写しを描き直す */
+    function Harness({ onChange }: { onChange: (t: Table) => void }) {
+      const [t, setT] = useState<Table>(() => JSON.parse(JSON.stringify(contracts)) as Table);
+      return <ConstraintsTab table={t} allTables={[t]} update={(fn) => setT((cur) => { const next = JSON.parse(JSON.stringify(cur)) as Table; fn(next); onChange(next); return next; })} />;
+    }
+    it("足して、期間の重なりを断る形にし、演算子を直し、要素を消せる。一覧に要約が出る", () => {
+      let last: Table | null = null;
+      const { getByTestId, container, queryByTestId } = render(<Harness onChange={(t) => { last = t; }} />);
+      fireEvent.click(container.querySelector<HTMLButtonElement>(".constraints-toolbar .tbl-btn-primary")!);
+      fireEvent.click(getByTestId("constraint-add-exclusion"));
+      expect(getByTestId("exclusion-editor")).toBeTruthy();
+      fireEvent.change(getByTestId("exclusion-preset-target"), { target: { value: "c2" } });
+      fireEvent.change(getByTestId("exclusion-preset-from"), { target: { value: "c3" } });
+      fireEvent.change(getByTestId("exclusion-preset-to"), { target: { value: "c4" } });
+      fireEvent.click(getByTestId("exclusion-preset-apply"));
+      const ex = () => last!.constraints!.find((c) => c.kind === "exclusion") as Extract<Constraint, { kind: "exclusion" }>;
+      expect(ex().elements).toEqual([{ columnId: "c2", operator: "=" }, { expression: "daterange(valid_from, valid_to, '[]')", operator: "&&" }]);
+      fireEvent.change(getByTestId("exclusion-where"), { target: { value: "deleted_at IS NULL" } });
+      expect(ex().where).toBe("deleted_at IS NULL");
+      fireEvent.change(getByTestId("exclusion-element-0-operator"), { target: { value: "<>" } });
+      expect(ex().elements[0].operator).toBe("<>");
+      fireEvent.click(getByTestId("exclusion-add-element"));
+      expect(ex().elements).toHaveLength(3);
+      fireEvent.click(container.querySelector<HTMLButtonElement>('[aria-label="3 つ目の要素を消す"]')!);
+      expect(ex().elements).toHaveLength(2);
+      // 完了で閉じると、一覧に要約が出る
+      fireEvent.click(container.querySelector<HTMLButtonElement>(".constraint-editor-footer .tbl-btn-primary")!);
+      expect(queryByTestId("exclusion-editor")).toBeNull();
+      expect(container.querySelector(".constraint-kind-badge--exclusion")?.textContent).toBe("EXCLUDE");
+      expect(container.textContent).toContain("USING gist (target_id WITH <>, daterange(valid_from, valid_to, '[]') WITH &&) WHERE deleted_at IS NULL");
+      // 消せる
+      fireEvent.click(container.querySelector<HTMLButtonElement>(".constraint-row .tbl-btn.danger")!);
+      expect(last!.constraints ?? []).toEqual([]);
+    });
+    it("要素の無いまま閉じると、足した制約を消す (ほかの制約と同じ)", () => {
+      let last: Table | null = null;
+      const { getByTestId, container } = render(<Harness onChange={(t) => { last = t; }} />);
+      fireEvent.click(container.querySelector<HTMLButtonElement>(".constraints-toolbar .tbl-btn-primary")!);
+      fireEvent.click(getByTestId("constraint-add-exclusion"));
+      fireEvent.click(container.querySelector<HTMLButtonElement>(".constraint-editor-footer .tbl-btn-primary")!);
+      expect(last!.constraints ?? []).toEqual([]);
     });
   });
 });

@@ -210,3 +210,19 @@ describe("addColumn — id は、すでにあるカラムと重ならない", ()
     expect(new Set(t.columns.map((c) => c.id)).size).toBe(4);
   });
 });
+
+describe("列を消すと、排他制約からその列の要素を外す (#1846)", () => {
+  it("要素が残れば制約を残し、無くなれば制約ごと消す", async () => {
+    const { removeColumn } = await import("./tableStore");
+    const t = {
+      id: "contracts", physicalName: "contracts", name: "契約",
+      columns: [{ id: "a", no: 1, physicalName: "a", name: "a", dataType: "BIGINT" }, { id: "b", no: 2, physicalName: "b", name: "b", dataType: "BIGINT" }],
+      constraints: [
+        { id: "ex1", kind: "exclusion", elements: [{ columnId: "a", operator: "=" }, { expression: "tsrange(x, y)", operator: "&&" }] },
+        { id: "ex2", kind: "exclusion", elements: [{ columnId: "a", operator: "=" }] },
+      ],
+    } as unknown as Table;
+    removeColumn(t, "a");
+    expect(t.constraints).toEqual([{ id: "ex1", kind: "exclusion", elements: [{ expression: "tsrange(x, y)", operator: "&&" }] }]);
+  });
+});

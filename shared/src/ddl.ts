@@ -38,7 +38,23 @@ export type DdlConstraint =
       kind: "foreignKey"; id: string; physicalName?: string; columnIds: string[];
       referencedTableId: string; referencedColumnIds: string[];
       onDelete?: FkAction; onUpdate?: FkAction; noConstraint?: boolean;
+    }
+  | {
+      kind: "exclusion"; id: string; physicalName?: string; method?: string;
+      elements: Array<{ columnId?: string; expression?: string; operator: string }>; where?: string;
     };
+
+/** 排他制約 (#1846) を表せる DB (PostgreSQL だけ) */
+export const exclusionSupported = (dialect: SqlDialect | string): boolean => dialect === "postgresql";
+/** 排他制約で使える演算子 (点検と画面の選択肢)。= 同じ値・<> != 違う値・&& 範囲が重なる・-|- 範囲が隣り合う・<< >> &< &> 範囲の前後・@> <@ 含む・~= 同じ形 */
+export const EXCLUSION_OPERATORS: readonly string[] = ["=", "<>", "!=", "&&", "-|-", "<<", ">>", "&<", "&>", "@>", "<@", "~="];
+/** 排他制約の索引の種類 */
+export const EXCLUSION_METHODS: readonly string[] = ["gist", "spgist"];
+
+/** 排他制約が、拡張 btree_gist を要るか (gist で、範囲でない列に = / <> を使うとき。式は範囲とみなす) */
+export function exclusionNeedsBtreeGist(c: { method?: string; elements?: Array<{ columnId?: string; expression?: string; operator: string }> }): boolean {
+  return (c.method ?? "gist") === "gist" && (c.elements ?? []).some((e) => !!e.columnId && (e.operator === "=" || e.operator === "<>" || e.operator === "!="));
+}
 export interface DdlDefault { columnId: string; kind: "literal" | "function" | "sequence" | "convention"; value: string }
 export interface DdlTrigger {
   id: string; physicalName: string; timing: string; events: string[]; whenCondition?: string; body: string;
@@ -52,6 +68,11 @@ type Table = DdlTable;
 type Index = DdlIndex;
 type Constraint = DdlConstraint;
 type ForeignKeyConstraint = Extract<DdlConstraint, { kind: "foreignKey" }>;
+type ExclusionConstraint = Extract<DdlConstraint, { kind: "exclusion" }>;
+
+/** 排他制約を出さない DB のときの、出していない理由の行 */
+const exclusionSkippedComment = (table: Table, c: ExclusionConstraint, dialect: SqlDialect): string =>
+  `-- 排他制約 ${c.physicalName ?? c.id} (${table.physicalName}) は、この DB (${dialect}) では表せないので出していません (PostgreSQL だけが表せます。アプリの処理で守ってください)`;
 type DefaultDefinition = DdlDefault;
 type TriggerDefinition = DdlTrigger;
 
@@ -165,6 +186,7 @@ export function generateDdl(table: Table, dialect: SqlDialect, allTables: Table[
   if (inline) {
     for (const c of table.constraints ?? []) {
       if (c.kind === "foreignKey" && c.noConstraint) continue;
+      if (c.kind === "exclusion") continue; // SQLite は排他制約を表せない (下でコメントにする)
       if (c.kind === "primaryKey" && pks.length > 0) continue; // 列の primaryKey から出した主キーと二重にしない
       colDefs.push(`  ${constraintClause(table, c, dialect, allTables).replace(/\n\s*/g, " ")}`);
     }
@@ -173,6 +195,7 @@ export function generateDdl(table: Table, dialect: SqlDialect, allTables: Table[
   let ddl = `CREATE TABLE ${physical} (\n${colDefs.join(",\n")}\n)`;
   if (dialect === "mysql") ddl += " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
   ddl += ";";
+  if (inline) for (const c of table.constraints ?? []) if (c.kind === "exclusion") ddl += `\n${exclusionSkippedComment(table, c, dialect)}`;
 
   // Indexes
   for (const idx of table.indexes ?? []) {
@@ -183,6 +206,11 @@ export function generateDdl(table: Table, dialect: SqlDialect, allTables: Table[
   for (const c of inline ? [] : table.constraints ?? []) {
     if (c.kind === "foreignKey" && c.noConstraint) continue; // 論理 FK は DDL に出さない
     if (c.kind === "foreignKey" && opts.foreignKeys === "omit") continue;
+    if (c.kind === "exclusion") {
+      // 排他制約 (#1846): PostgreSQL だけ。ほかの DB は理由のコメント。範囲でない列に = を使うときは、拡張 btree_gist の宣言を案内する
+      if (!exclusionSupported(dialect)) { ddl += `\n\n${exclusionSkippedComment(table, c, dialect)}`; continue; }
+      if (exclusionNeedsBtreeGist(c)) ddl += `\n\n-- 排他制約 ${c.physicalName ?? c.id} は、範囲でない列を gist で比べるので、拡張 btree_gist が要ります (データベースに 1 回だけ。権限のある人が流す):\n-- CREATE EXTENSION IF NOT EXISTS btree_gist;`;
+    }
     ddl += `\n\n${constraintToDdl(table, c, dialect, allTables)}`;
   }
 
@@ -342,6 +370,13 @@ export function constraintClause(
       return `CONSTRAINT ${constraintName} CHECK (${c.expression})`;
     case "foreignKey":
       return foreignKeyClause(table, c, allTables, constraintName, dialect);
+    case "exclusion": {
+      // EXCLUDE USING gist (列 WITH =, 式 WITH &&) [WHERE (条件)]。列は物理名を引用符で、式はそのまま (CHECK の式と同じ)
+      const method = EXCLUSION_METHODS.includes(c.method ?? "gist") ? (c.method ?? "gist") : "gist";
+      const els = (c.elements ?? []).map((e) => `${e.columnId ? quoteIdentifier(resolveColumnPhysical(table, e.columnId), dialect) : `(${e.expression ?? ""})`} WITH ${e.operator}`);
+      const where = c.where?.trim() ? ` WHERE (${c.where.trim()})` : "";
+      return `CONSTRAINT ${constraintName} EXCLUDE USING ${method} (${els.join(", ")})${where}`;
+    }
   }
 }
 
@@ -351,6 +386,8 @@ export function constraintToDdl(
   dialect: SqlDialect,
   allTables: Table[],
 ): string {
+  // 排他制約を表せない DB では、出さずに理由のコメント (#1846)
+  if (c.kind === "exclusion" && !exclusionSupported(dialect)) return exclusionSkippedComment(table, c, dialect);
   return `ALTER TABLE ${quoteIdentifier(table.physicalName, dialect)} ADD ${constraintClause(table, c, dialect, allTables)};`;
 }
 

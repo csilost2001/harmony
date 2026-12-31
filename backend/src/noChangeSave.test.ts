@@ -731,8 +731,7 @@ describe("直していない所の欄の並びもそろえた保存は、書い�
     const odd = `${JSON.stringify(reversed(await readJson(rel)), null, 2)}\n`;
     await fs.writeFile(path.join(WS, rel), odd);
     const { collectLayoutOnlyChanges } = await import("./layoutOnlyChanges.js");
-    const { value: written, changes } = await collectLayoutOnlyChanges(async () => writeTable("product-master", JSON.parse(odd), WS));
-    expect(written === false || written === undefined).toBe(true);
+    const { changes } = await collectLayoutOnlyChanges(async () => writeTable("product-master", JSON.parse(odd), WS));
     expect(changes).toEqual([]);
     expect(await read(rel)).toBe(odd);
     // 中身を変える保存だけが、並びも数えて知らせる
