@@ -18,21 +18,13 @@ import { EmptyState } from "../common/EmptyState";
 import { suggestForeignKeys, type FkSuggestion } from "../../utils/fkSuggestion";
 import { SearchableSelect } from "../common/SearchableSelect";
 import { EXCLUSION_OPERATORS } from "@harmony/shared";
+import { rangeFunctionFor } from "../../utils/exclusionRange";
 
 /** 排他制約の演算子の読み方 (#1846) */
 const EXCLUSION_OPERATOR_LABELS: Record<string, string> = {
   "=": "= (同じ値)", "<>": "<> (違う値)", "!=": "!= (違う値)", "&&": "&& (範囲が重なる)", "-|-": "-|- (範囲が隣り合う)", "~=": "~= (同じ形)",
 };
 
-/** 期間の範囲を作る関数 (開始・終了の列の型で決める。日付は daterange、時刻つきは tsrange、数は numrange) */
-export function rangeFunctionFor(dataType: string | undefined): string {
-  const t = String(dataType ?? "").toUpperCase();
-  if (t === "DATE") return "daterange";
-  if (t.startsWith("TIMESTAMP") || t === "DATETIME") return "tsrange";
-  if (t === "INTEGER" || t === "SMALLINT") return "int4range";
-  if (t === "BIGINT") return "int8range";
-  return t === "DECIMAL" || t === "FLOAT" ? "numrange" : "daterange";
-}
 
 const FK_ACTIONS: FkAction[] = ["cascade", "setNull", "setDefault", "restrict", "noAction"];
 const FK_ACTION_LABELS: Record<FkAction, string> = {
