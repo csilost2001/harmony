@@ -708,6 +708,40 @@ describe("並びをそろえる命令は MCP の道具でも使える (配布の
   });
 });
 
+describe("直していない所の欄の並びもそろえた保存は、書いた道に知らせる (#1847)", () => {
+  const rel = "harmony/tables/product-master.json";
+  it("並びが違うファイルの 1 か所を MCP で直すと、返りに「並びだけの変更 (N か所)」と、先にそろえる道具の案内が出る", async () => {
+    const t = await readJson(rel);
+    await fs.writeFile(path.join(WS, rel), `${JSON.stringify(reversed(t), null, 2)}\n`);
+    const col = (t.columns as Obj[])[0];
+    const r = await client.callTool({ name: "designer__patch_design", arguments: { kind: "table", id: "product-master", ops: [{ op: "replace", path: `/columns/[id=${col.id}]/name`, value: "並びの知らせ" }], apply: true, overwrite: true } }) as R;
+    expect(r.isError, r.content.map((c) => c.text).join("\n")).toBeFalsy();
+    const text = r.content.map((c) => c.text).join("\n");
+    expect(text).toContain("並びだけの変更も含まれます: harmony/tables/product-master.json (");
+    expect(text).toContain("designer__format_design_files");
+    const m = /product-master\.json \((\d+) か所\)/.exec(text);
+    expect(Number(m?.[1])).toBeGreaterThan(1);
+  });
+  it("並びがそろったファイルを直すときは知らせない。変えない保存は何も書かず、知らせも出ない", async () => {
+    const t = await readJson(rel);
+    const col = (t.columns as Obj[])[0];
+    const again = await client.callTool({ name: "designer__patch_design", arguments: { kind: "table", id: "product-master", ops: [{ op: "replace", path: `/columns/[id=${col.id}]/name`, value: "並びの知らせ 2" }], apply: true, overwrite: true } }) as R;
+    expect(again.content.map((c) => c.text).join("\n")).not.toContain("並びだけの変更");
+    // 並びを逆にしたファイルに、同じ中身の保存: 書かない (1 バイトも変えない)
+    const odd = `${JSON.stringify(reversed(await readJson(rel)), null, 2)}\n`;
+    await fs.writeFile(path.join(WS, rel), odd);
+    const { collectLayoutOnlyChanges } = await import("./layoutOnlyChanges.js");
+    const { value: written, changes } = await collectLayoutOnlyChanges(async () => writeTable("product-master", JSON.parse(odd), WS));
+    expect(written === false || written === undefined).toBe(true);
+    expect(changes).toEqual([]);
+    expect(await read(rel)).toBe(odd);
+    // 中身を変える保存だけが、並びも数えて知らせる
+    const changed = { ...JSON.parse(odd), comment: "変えた" };
+    const r2 = await collectLayoutOnlyChanges(async () => writeTable("product-master", changed, WS));
+    expect(r2.changes.map((c) => path.relative(WS, c.file).split(path.sep).join("/"))).toEqual([rel]);
+  });
+});
+
 describe("覚えた要約はメモリだけ: サーバが落ちて消えても困らない", () => {
   const entryOf = async (id: string) => ((await readJson("harmony.json")).entities as { tables: Obj[] }).tables.find((e) => e.id === id)!;
   it("書いたあと一覧を直す前に落ちても、一覧の読み出しはファイルの値を出し、次にその設計を直したときに一覧も直る", async () => {

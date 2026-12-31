@@ -26,6 +26,7 @@ import { recordAudit } from "./ops/audit.js";
 import { describeAiTool, isAiDryRun, isAiNoWrite } from "./ops/auditMap.js";
 import { scheduleIssueCheck } from "./ops/issuesWatch.js";
 import { tools } from "./tools.js";
+import { collectLayoutOnlyChanges, withLayoutOnlyNotice } from "./layoutOnlyChanges.js";
 import { ToolTimeoutError, capResponse, classifyError, codeTag, deprecatedDescription, hasCodeTag, maxResponseChars, toolTimeoutMs, validateArgs, withDeprecationNotice, withTimeout, type ErrorCodeName, type GuardTool } from "./mcpGuard.js";
 import {
   WorkspacePinError,
@@ -33,6 +34,9 @@ import {
   workspaceContextManager,
 } from "./workspaceState.js";
 import { EXPECT_WORKSPACE_ARG, checkExpectWorkspace, describeWorkspace, isWriteTool, samePath, stripWorkspaceMarker, withWorkspaceInResult, workspaceResultLine } from "./mcpWorkspace.js";
+
+/** 並びの知らせ (#1847) を付けない道具: 並び・書き方をそろえる道具と、保存の形を移す道具 (並びが変わるのが目的) */
+const LAYOUT_NOTICE_EXCLUDED = /^designer__(format_design_files|migrate_schema|migrate_storage|migrate_layout_components|fix_order_overlaps)$/;
 
 /** ログに残す失敗の要約 (先頭 120 文字。接頭辞・id や数字の違いで別の失敗にならないよう、集計側で正規化する) */
 function errorSummary(v: unknown): string {
@@ -288,7 +292,12 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
         return res;
       }
       for (const handler of dispatchers) {
-        const pending = Promise.resolve(handler(name, argRecord, root, sessionId)).then((r) => (deleteGuard?.kind === "proceed" && r !== null && r !== undefined ? deleteGuard.after(r) as typeof r : r));
+        // 中身を直す書き込みが、直していない所の欄の並びもそろえたら、返りで知らせる (#1847)。並びをそろえる・形を移す道具そのものは除く
+        const layoutNotice = !LAYOUT_NOTICE_EXCLUDED.test(name);
+        const pending = (layoutNotice
+          ? collectLayoutOnlyChanges(() => handler(name, argRecord, root, sessionId)).then(({ value, changes }) => (value === null || value === undefined ? value : withLayoutOnlyNotice(value, changes, root)))
+          : Promise.resolve(handler(name, argRecord, root, sessionId)))
+          .then((r) => (deleteGuard?.kind === "proceed" && r !== null && r !== undefined ? deleteGuard.after(r) as typeof r : r));
         let raw: Awaited<typeof pending>;
         try {
           raw = await withTimeout(pending, timeoutMs, name);
