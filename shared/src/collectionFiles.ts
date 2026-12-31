@@ -402,7 +402,7 @@ function readPartFiles(def: CollectionSplitDef, files: readonly CollectionEntryS
     out[i].sort(byOrder);
     // 並びの番号の重なり (#1848)
     for (const o of findOrderOverlaps(out[i].map((x) => ({ id: x.id, order: Number.isFinite(x.order) ? x.order : undefined, file: x.file })))) {
-      issues.push({ severity: "warning", code: "order-overlap", file: o.files[1], split: def.split, id: o.ids[1], message: orderOverlapMessage(`${def.label}の${part.label}`, o) });
+      issues.push({ severity: "warning", code: "order-overlap", file: o.files[1], split: def.split, id: o.ids[1], message: orderOverlapMessage(part.label === def.label || def.parts.length === 1 ? def.label : `${def.label}の${part.label}`, o) });
     }
   });
   return out;

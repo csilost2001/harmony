@@ -71,7 +71,7 @@ async function collectGroups(root: string, skipped: string[]): Promise<Group[]> 
     def.parts.forEach((part, i) => {
       const m = store.parts[i];
       groups.push({
-        scope: `${def.label}の${part.label}`,
+        scope: part.label === def.label || def.parts.length === 1 ? def.label : `${def.label}の${part.label}`,
         items: m.ids.map((id) => ({ id, file: m.fileOf[id], order: m.orderOf[id] })),
         lock: (run) => withCollectionLock(def, root, run), setOrder: setTopOrder,
       });
