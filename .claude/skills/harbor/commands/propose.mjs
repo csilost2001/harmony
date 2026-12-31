@@ -2,19 +2,19 @@
 //   node harbor.mjs propose --title T --body B --acceptance A --kind K     作業中に見つけた別の作業を起票する (起票の係の相談では、下書きを作る)
 //       [--role R] [--priority N] [--touches a,b] [--depends 81,D1] [--requirements REQ-3,REQ-5] [--model M] [--effort E] [--extra T] [--reason T] [--project 名] [--issue-number N]
 //       --issue-number は作るカードの GitHub の課題の番号 (作業の印だけ。無い・閉じた・PR・同じ課題の 2 枚目は断る。設定「カードに課題を必ず付ける」が入で番号が無ければ、カードは起票に置かれ窓口に知らせが行く・HB-993)
-//       [--overlap "触る所 #12 …" (何度でも)] [--source 番号|HB-番号] [--urgent 理由]   (この 3 つは起票の係だけ)
+//       [--overlap "影響範囲の見込み #12 …" (何度でも)] [--source 番号|HB-番号] [--urgent 理由]   (この 3 つは起票の係だけ)
 //   node harbor.mjs propose --update D<n> [項目…]                           下書きを直す (起票の係だけ)
 //   node harbor.mjs propose --dest work|answer|here                        頼みの行き先を記録する (「頼む」を受けた会話だけ)
 //   node harbor.mjs propose --issue                                        頼みの元の GitHub の課題を読み直す (外の人の文なので、整えて「> 」を付けて出す)
 //   node harbor.mjs propose --list                                         下書き (起票の係) か、自分のカードから起票したカードを読む
-import { Stop, mask, parse, refuse, list, number, cardArg, refOf } from "./_base.mjs";
+import { pileText, Stop, mask, parse, refuse, list, number, cardArg, refOf } from "./_base.mjs";
 import { needToken, needConv, call } from "./_net.mjs";
 
 const PROPOSE_OPTS = ["title", "body", "acceptance", "kind", "role", "priority", "touches", "depends", "model", "effort", "extra", "reason", "source", "urgent", "project", "requirements", "update", "dest", "issue-number"];
 
 const DESTS = Object.assign(Object.create(null), { work: "作業にする", answer: "答えるだけ", here: "この会話のまま直す" });
 
-// 引数 → 窓口の本文。指定した項目だけを入れる。文は送る前に秘密らしい行を伏せる (触る所は道なので伏せず、窓口の検査に任せる)
+// 引数 → 窓口の本文。指定した項目だけを入れる。文は送る前に秘密らしい行を伏せる (影響範囲の見込みは道なので伏せず、窓口の検査に任せる)
 function proposeFields(opt, overlap) {
   const f = {};
   for (const k of ["title", "kind", "role", "model", "effort", "project"]) if (opt[k] !== undefined) f[k] = opt[k];
@@ -31,7 +31,7 @@ function proposeFields(opt, overlap) {
 
 function printDrafts(items) {
   if (!items.length) return console.log("harbor: まだありません");
-  const labels = [["project", "プロジェクト"], ["kind", "種類"], ["role", "役"], ["priority", "優先度"], ["touches", "触る所"], ["depends", "依存"], ["requirements", "要件"], ["model", "モデル"], ["effort", "思考の深さ"], ["source", "元のカード"], ["urgent", "急ぐ"], ["overlap", "重なり"], ["reason", "理由"], ["extra", "追加の頼み"], ["humanEdited", "人が直した項目"]];
+  const labels = [["project", "プロジェクト"], ["kind", "種類"], ["role", "役"], ["priority", "優先度"], ["touches", "影響範囲の見込み"], ["depends", "依存"], ["requirements", "要件"], ["model", "モデル"], ["effort", "思考の深さ"], ["source", "元のカード"], ["urgent", "急ぐ"], ["overlap", "重なり"], ["reason", "理由"], ["extra", "追加の頼み"], ["humanEdited", "人が直した項目"]];
   const state = { Open: "開いている", Created: "カードにした", Discarded: "捨てた" };
   for (const d of items) {
     // 作業の印: 起票したカード (番号・題・状態だけ)
@@ -112,7 +112,7 @@ export async function cmdPropose(args) {
   if (r.status === 400 && r.data?.code === "400-issue") throw new Stop(4, `起票できません: ${r.data.message}`);
   if (r.status !== 201) throw refuse(r.status, "起票できません", r.data);
   if (r.data?.draft) return console.log(`harbor: 下書き ${r.data.draft} を出しました (カードにするのは人です)`);
-  console.log(`harbor: 起票しました${r.data?.number ? ` (カード ${refOf(r.data)})` : ""}`);
+  console.log(`harbor: ${pileText(r.data, `カード ${refOf(r.data)}`) ?? `起票しました${r.data?.number ? ` (カード ${refOf(r.data)})` : ""}`}`);
   // 設定「カードに課題を必ず付ける」が入のプロジェクトで、番号の無いカードは起票に置かれる (HB-993)
   if (r.data?.issueHeld) console.log(`  ${r.data.issueNote ?? "課題の番号が無いので、カードは起票に置かれました。課題の番号を付けると対応待ちに進みます (付けるのは窓口か人。窓口には知らせました)"}`);
 }

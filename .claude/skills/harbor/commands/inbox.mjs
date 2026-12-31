@@ -31,7 +31,7 @@ export async function cmdInbox(args) {
   const conv = needConv(), token = needToken();
   const drain = async () => {
     await takeWaitingKey(token, conv);
-    const r = await callOnce("POST", "/api/agent/inbox", { conversationId: conv, ...(opt.all ? { all: true } : {}), ...(opt.global ? { global: true } : {}) }, token);
+    const r = await callOnce("POST", "/api/agent/inbox", { conversationId: conv, ...(opt.all ? { all: true } : {}), ...(opt.global ? { global: true } : {}), ...(opt.wait ? { wait: true } : {}) }, token); // wait: することの無い知らせだけなら、起きない (課題 #233)
     if (r.status === 404 && r.data?.code === "404-not-coordinator") throw Object.assign(new Stop(4, `受け箱を読めません: ${NOT_COORDINATOR}`), { fatal: true });
     if (r.status !== 200) throw refuse(r.status, "受け箱を読めません", r.data);
     return r.data;

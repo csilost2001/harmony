@@ -12,11 +12,13 @@
 //   node harbor.mjs report withdraw <問いの番号> --reason "<理由>"   自分のカードの開いている問い (判断・承認) を取り下げる (カード 671)
 //   node harbor.mjs report photo <ファイル> --label <前|後|短い名前>・report photo --remove <名前>   出来上がりの写真を付ける・消す (_photo.mjs・カード HB-1043)
 //   node harbor.mjs report left --issue <番号> --summary "<訳>"   課題をまとめたカードで、1 枚では無理な課題を次のカードへ回す (_bundle.mjs・カード HB-1146)
+//   node harbor.mjs report record --file <ファイル>   課題ごとの詳しい記録を出す・出し直す。無いと done は断られる (_record.mjs・課題 #240)
 //   (門番があるフォルダでは --command "<これから打つ命令の全文>" が要る。使い方は、出したときの文か答えの知らせに 1 通りだけ出る・_gate-place.mjs・カード HB-1097)
 import { gitTry } from "./_git.mjs";
 import { pushCardBranch } from "./_branch-push.mjs";
 import { cmdReportPhoto } from "./_photo.mjs";
 import { cmdReportLeft, sendSize } from "./_bundle.mjs";
+import { cmdReportRecord } from "./_record.mjs";
 import { checkDone, keepAsIs, rememberDone } from "./_done-check.mjs";
 import { seenHead } from "./_seen-head.mjs";
 import fs from "node:fs";
@@ -134,6 +136,7 @@ export async function cmdReport(args) {
   if (args[0] === "withdraw") return cmdReportWithdraw(args.slice(1));
   if (args[0] === "photo") return cmdReportPhoto(args.slice(1));
   if (args[0] === "left") return cmdReportLeft(args.slice(1));
+  if (args[0] === "record") return cmdReportRecord(args.slice(1));
   const { pos, opt } = parse(args, ["summary", "topic", "design", "as-is"]);
   const kind = pos[0];
   if (!REPORT_KINDS.includes(kind)) throw new Stop(2, `報告の種類は ${REPORT_KINDS.join(" / ")} / ask のどれかです`);
@@ -160,6 +163,7 @@ export async function cmdReport(args) {
   if (kind === "assumption") markAssumption(conv); // 同時に打たれた done が、待つべき決めを見落とさないための印 (HB-782)
   const body = { conversationId: conv, kind, summary: cutText(mask(opt.summary || "続ける"), MAX_SUMMARY) };
   if (opt.topic) body.topic = opt.topic;
+  if (kind === "done" && design === undefined) body.record = true; // くわしい記録が無ければ断られる (課題 #240)
   if (design !== undefined) body.design = design;
   // PR が要るプロジェクトの done の確かめに使う (HB-811): 今のブランチと、どのリモートにも無い commit の数
   if (kind === "done" && design === undefined) {
@@ -180,4 +184,4 @@ export async function cmdReport(args) {
   console.log(`harbor: 報告を受け取りました (${kind})。次の指示があるまで、何もせずに待ってください`);
 }
 
-export const usage = 'report <done|blocked|resumed|progress|assumption|reuse_yes|reuse_no> --summary … (done が断られ、そのままで正しいときだけ --as-is "<理由>") | report ask --question … [--choice … --effect …]… [--recommend 番号] [--to coordinator|global|human] (問いは、最初の 20 文字で用件が分かるように書く。番号・前置きから始めない) | report ask --approve --scope … [--command …] --question … | report withdraw <問いの番号> --reason … | report photo <ファイル> --label <前|後|短い名前> (--remove <名前> で消す)';
+export const usage = 'report <done|blocked|resumed|progress|assumption|reuse_yes|reuse_no> --summary … (done が断られ、そのままで正しいときだけ --as-is "<理由>") | report ask --question … [--choice … --effect …]… [--recommend 番号] [--to coordinator|global|human] (問いは、最初の 20 文字で用件が分かるように書く。番号・前置きから始めない) | report ask --approve --scope … [--command …] --question … | report withdraw <問いの番号> --reason … | report photo <ファイル> --label <前|後|短い名前> (--remove <名前> で消す) | report record --file <ファイル> (課題ごとの詳しい記録。done の前に出す)';

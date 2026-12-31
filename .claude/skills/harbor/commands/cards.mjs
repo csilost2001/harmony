@@ -3,6 +3,7 @@
 //   node harbor.mjs cards --show <番号|HB-番号> | --recent [--hours 24] | --requests      1 枚・作業中のカードの最近の動き・待ちの頼み
 import { Stop, parse, refuse, number, cardArg, refOf, sameRef, PRIORITIES, stateName, jst } from "./_base.mjs";
 import { needToken, needConv, call } from "./_net.mjs";
+import { recordLines } from "./_record.mjs";
 
 const verdictName = (v) => (v === "ok" ? " (よい)" : v === "fix" ? " (直す)" : "");
 // ほかのプロジェクトのカードは、見えるときだけ呼び名と題が来る。見えないときは題の欄の文だけ (カード HB-718)
@@ -10,7 +11,7 @@ const dependsText = (depends) => depends.map((d) => (d.ref ? `${d.ref} (${stateN
 
 function cardLines(c) {
   const lines = [`${refOf(c)} [${stateName(c.state)}] ${c.title} (${c.issueNumber ? `課題 #${c.issueNumber}・` : ""}${c.kind}・優先度 ${PRIORITIES[c.priority] || c.priority}・最後に動いた ${jst(c.lastAt)})`];
-  if (c.touches?.length) lines.push(`  触る所: ${c.touches.join(", ")}`);
+  if (c.touches?.length) lines.push(`  影響範囲の見込み: ${c.touches.join(", ")}`);
   if (c.depends?.length) lines.push(`  依存: ${dependsText(c.depends)}`);
   if (c.stopReason) lines.push(`  止まった理由: ${c.stopReason}`);
   if (c.issueHeld) lines.push(`  課題待ち: 課題の番号を付けると対応待ちに動かせます (card edit ${c.number} --issue <番号>)`);
@@ -37,11 +38,12 @@ function contractLines({ readAt, requirements, signoff }) {
 
 function showText(c) {
   const out = [`# カード ${refOf(c)}: ${c.title}`, "", `- 状態: ${stateName(c.state)}`, ...(c.issueNumber ? [`- 課題: #${c.issueNumber}`] : []), `- 種類: ${c.kind}`, `- 優先度: ${PRIORITIES[c.priority] || c.priority}`, `- 最後に動いた: ${jst(c.lastAt)}`];
-  if (c.touches.length) out.push(`- 触る所: ${c.touches.join(", ")}`);
+  if (c.touches.length) out.push(`- 影響範囲の見込み: ${c.touches.join(", ")}`);
   if (c.depends.length) out.push(`- 依存: ${dependsText(c.depends)}`);
   if (c.waits.length) out.push(`- 待っている頼み: ${c.waits.join(", ")}`);
   if (c.stopReason) out.push(`- 止まった理由: ${c.stopReason}`);
   out.push("", "## 本文", c.body, "", "## 終わりの条件", c.acceptance, "");
+  out.push(...recordLines(c.records, "## 記録 (担当が書いたもの。判断の前に、まずここを読む)"));
   if (c.contract) out.push(...contractLines(c.contract));
   const section = (title, items, line) => { if (items.length) out.push(`## ${title}`, ...items.map(line), ""); };
   section("利用者からの補足", c.notes || [], (n) => `- ${jst(n.at)} ${n.text.replace(/\n/g, "\n  ")}`);

@@ -11,8 +11,9 @@
 //   node harbor.mjs card link-pr <番号|HB-番号> --pr <PR の番号> --branch <ブランチ> [--url URL] [--as-proxy]   窓口・全体。回の無いカード (まとめ役が手で進めた) に PR と枝を結ぶ (HB-749)。結んだあと card move --force <番号> Done が、PR のマージの確かめで通る
 //   node harbor.mjs card note <番号|HB-番号> "<文>"                          窓口だけ。カードに補足を足す (2000 文字まで)。作業中のカードにも書け、担当のセッションに届く (カード 434)
 //   node harbor.mjs card goal <番号|HB-番号> [on|off|default [--from N --to N] [--turns N] [--minutes N] --reason "<理由>"]   窓口だけ。カードごとの goal の選びを変える (default は選びを空に戻す)。値を書かなければ、いまの選び・設定の既定・使った分を読む (HB-998)
+//   card new・card move … Ready の --first "利用者: <言葉>"   設定「貯めてから始める」が入のとき、利用者が先に始めると言ったカードだけ、貯めずに始める (経過に残る・HB-1149)
 import { execFileSync } from "node:child_process";
-import { cutText, Stop, mask, parse, refuse, list, cardArg, refOf, refField, noCard, STATES, stateName, MAX_REASON } from "./_base.mjs";
+import { cutText, firstArg, pileText, Stop, mask, parse, refuse, list, cardArg, refOf, refField, noCard, STATES, stateName, MAX_REASON } from "./_base.mjs";
 import { needToken, needConv, callOnce } from "./_net.mjs";
 import { gitTry } from "./_git.mjs";
 import { NOT_COORDINATOR, overrideAt, proxyField, refusedByScope, override } from "./_scope.mjs";
@@ -64,7 +65,7 @@ function modelArgs(opt, allowEmpty) {
 
 // 窓口が人の代わりに、対応待ちのカードを起票する (カード 371)
 export async function cmdCardNew(args) {
-  const { pos, opt } = parse(args, ["title", "body", "acceptance", "kind", "priority", "touches", "depends", "project", "model", "effort", "review-model", "reason", "requirements", "issue"]);
+  const { pos, opt } = parse(args, ["title", "body", "acceptance", "kind", "priority", "touches", "depends", "project", "model", "effort", "review-model", "reason", "requirements", "issue", "first"]);
   if (pos.length) throw new Stop(2, CARD_USAGE);
   const missing = ["title", "body", "acceptance"].filter((k) => !String(opt[k] ?? "").trim());
   if (missing.length) throw new Stop(2, `${missing.map((k) => `--${k}`).join("・")} が要ります`);
@@ -79,10 +80,14 @@ export async function cmdCardNew(args) {
   if (opt.depends !== undefined) f.depends = list(opt.depends).map((d) => cardArg(d, "--depends")).map((c) => c.ref ?? String(c.n));
   if (opt.requirements !== undefined) f.requirements = list(opt.requirements).join(",");
   if (opt.issue !== undefined) f.issue = issueArg(opt.issue, false);
+  if (opt.first !== undefined) f.first = firstArg(opt.first);
   Object.assign(f, modelArgs(opt, false));
   const conv = needConv(), token = needToken();
   const r = await callOnce("POST", "/api/agent/cards", { conversationId: conv, ...f }, token);
-  if (r.status === 201) return console.log(`harbor: カード ${refOf(r.data)} を対応待ちで起票しました${f.issue ? ` (課題 #${f.issue})` : ""} (人の代わり・経過に残しました)`);
+  if (r.status === 201) {
+    const name = `カード ${refOf(r.data)}${f.issue ? ` (課題 #${f.issue})` : ""}`;
+    return console.log(`harbor: ${pileText(r.data, name) ?? `カード ${refOf(r.data)} を対応待ちで起票しました${f.issue ? ` (課題 #${f.issue})` : ""}`} (人の代わり・経過に残しました)`);
+  }
   issueRefusal(r, "起票できません");
   if (r.status === 404 && r.data?.code === "404-not-coordinator") throw new Stop(4, `起票できません: ${NOT_COORDINATOR}${f.project ? "。ほかのプロジェクトに起票できるのは、設定 orchestrator.global に登録した全体の会話だけです" : ""}`);
   if (r.status === 400 && r.data?.code === "400-no-depends") throw new Stop(4, "起票できません: --depends に指したカードが見つかりません (ほかのプロジェクトのカードは 略号-番号 で指す。見えないプロジェクトのカードは指せません)");
@@ -91,15 +96,15 @@ export async function cmdCardNew(args) {
   throw refuse(r.status, "起票できません", r.data);
 }
 
-// 触る所を直したときに、消えた道と、外すと指したのに無かった道を出す。古い harbor は removedTouches を返さない
+// 影響範囲の見込みを直したときに、消えた道と、外すと指したのに無かった道を出す。古い harbor は removedTouches を返さない
 function printTouches(f, removed) {
   if (!Array.isArray(removed)) return;
-  if (removed.length) console.log(`  触る所から消えた道: ${removed.join(", ")}`);
+  if (removed.length) console.log(`  影響範囲の見込みから消えた道: ${removed.join(", ")}`);
   const absent = (f.removeTouches ?? "").split("\n").filter((p) => p && !removed.includes(p));
-  if (absent.length) console.log(`  外すと指したが、触る所に無かった道: ${absent.join(", ")}`);
+  if (absent.length) console.log(`  外すと指したが、影響範囲の見込みに無かった道: ${absent.join(", ")}`);
 }
 
-// 窓口が人の代わりに、作業中でないカードの触る所・終わりの条件・本文 (追記)・優先度を直す (カード 371・HB-639)
+// 窓口が人の代わりに、作業中でないカードの影響範囲の見込み・終わりの条件・本文 (追記)・優先度を直す (カード 371・HB-639)
 export async function cmdCardEdit(args) {
   const { pos, opt } = parse(args, ["touches", "add-touches", "remove-touches", "acceptance", "append-acceptance", "append-body", "priority", "model", "effort", "review-model", "reason", "signoff", "depends", "undepend", "issue"], ["as-proxy"]);
   if (pos.length !== 1) throw new Stop(2, CARD_USAGE);
@@ -145,7 +150,7 @@ export async function cmdCardEdit(args) {
   if (r.status === 400 && r.data?.code === "400-no-depends") throw new Stop(4, "カードを直せません: --depends・--undepend に指したカードが見つかりません (ほかのプロジェクトのカードは 略号-番号 で指す。見えないプロジェクトのカードは指せません)");
   if (r.status === 400 && r.data?.code === "DEPENDS_CYCLE") throw new Stop(4, "カードを直せません: 依存が輪になります (自分自身か、このカードに依存しているカードは指せません)");
   if (r.status === 400 && r.data?.code === "400-acceptance-too-long") throw new Stop(4, "カードを直せません: 追記すると終わりの条件が 20000 文字を越えます");
-  if (r.status === 400 && r.data?.code === "400-touches-too-long") throw new Stop(4, "カードを直せません: 足すと触る所が 2000 文字を越えます");
+  if (r.status === 400 && r.data?.code === "400-touches-too-long") throw new Stop(4, "カードを直せません: 足すと影響範囲の見込みが 2000 文字を越えます");
   if (r.status === 409 && r.data?.code === "409-started") throw new Stop(4, "カードを直せません: --acceptance (置き換え) は起票・対応待ちのカードだけです。--append-acceptance で足してください");
   if (r.status === 409) throw new Stop(4, `カードを直せません: ${r.data?.code === "409-mirror" ? "手動版の写しのカードです (読むだけ)" : r.data?.code === "409-busy" ? "作業中・レビュー中などのカードは直せません (直せるのは起票・対応待ち・判断待ち・止まった。--review-model だけなら、レビューの回が開く前まで直せます)" : "ほかの操作が先に動かしました。cards --show で読み直してください"}`);
   throw noCard("カードを直せません", target, r) ?? refuse(r.status, "カードを直せません", r.data);
@@ -293,16 +298,19 @@ export async function cmdCard(args) {
   if (sub === "link-pr") return cmdCardLinkPr(rest);
   if (sub === "goal") return cmdCardGoal(rest);
   if (sub !== "move") throw new Stop(2, CARD_USAGE);
-  const { pos, opt } = parse(rest, ["reason"], ["force", "as-proxy", "without-merge"]);
+  const { pos, opt } = parse(rest, ["reason", "first"], ["force", "as-proxy", "without-merge"]);
   if (pos.length !== 2) throw new Stop(2, "使い方: harbor.mjs card move [--force] <番号> <状態> --reason \"<理由>\"");
   const target = cardArg(pos[0], "カードの番号");
   const n = target.n;
   const to = stateKey(pos[1]);
   const reason = String(opt.reason ?? "").trim();
   if (!reason) throw new Stop(2, "--reason (動かす理由) が要ります。経過に残ります");
+  if (opt.first !== undefined && !["Ready", "ReviewReady"].includes(to)) throw new Stop(2, "--first (利用者の言葉) は、対応待ち (Ready) かレビュー待ち (ReviewReady) に動かすときだけです");
+  const first = opt.first === undefined ? {} : { first: firstArg(opt.first) };
   const conv = needConv(), token = needToken();
-  if (opt.force) return forceMove(target, to, cutText(reason, MAX_REASON), conv, token, proxyField(opt));
-  const r = await callOnce("POST", `/api/agent/cards/${n}/move`, { conversationId: conv, to, reason: cutText(reason, MAX_REASON), ...refField(target), ...proxyField(opt), ...(opt["without-merge"] ? { withoutMerge: true } : {}) }, token);
+  if (opt.force) return forceMove(target, to, cutText(reason, MAX_REASON), conv, token, { ...proxyField(opt), ...first });
+  const r = await callOnce("POST", `/api/agent/cards/${n}/move`, { conversationId: conv, to, reason: cutText(reason, MAX_REASON), ...refField(target), ...proxyField(opt), ...first, ...(opt["without-merge"] ? { withoutMerge: true } : {}) }, token);
+  if (r.status === 200 && r.data?.piled) return console.log(`harbor: ${pileText(r.data, `カード ${r.data.cardRef ?? n}`)} (人の代わり・経過に残しました)`);
   if (r.status === 200) return console.log(`harbor: カード ${r.data?.cardRef ?? n} を ${stateName(r.data?.from)} → ${stateName(to)} に動かしました (人の代わり・経過に残しました)`);
   refusedByScope(r, "カードを動かせません");
   issueRefusal(r, "カードを動かせません");
@@ -314,6 +322,7 @@ export async function cmdCard(args) {
 // card move の 409 のわけ。表に無い動き・条件を満たさないときは server の文と --force の案内を出す (HB-712)
 const FORCE_TARGETS = ["Ready", "ReviewReady", "Stopped", "Draft", "Done"];
 function moveRefusal(data, to) {
+  if (data?.code === "409-piled" && data.message) return data.message;
   if (data?.code === "409-mirror") return "手動版の写しのカードです (読むだけ)";
   if (data?.notMerged && data.message) return data.message;
   if ((data?.code === "INVALID_STATE_TRANSITION" || data?.code === "TRANSITION_GUARD_FAILED") && data.message) {
@@ -482,7 +491,8 @@ async function forceMove(target, to, reason, conv, token, proxy = {}) {
   }
   const r = await callOnce("POST", path, { ...body, diff }, token);
   if (r.status !== 200) refused(r);
+  if (r.data?.piled) return console.log(`harbor: ${pileText(r.data, `カード ${r.data.cardRef}`)} (人の代わり・経過に残しました)`);
   console.log(`harbor: 上書き #${r.data.overrideId}: カード ${r.data.cardRef} を ${stateName(r.data.from)} → ${stateName(to)} に動かしました (--force・動いていた回は閉じました)${r.data.note ? `。${r.data.note}` : ""}`);
 }
 
-export const usage = 'card move [--force] <番号|HB-番号> <状態> --reason … | card new --title … --body … --acceptance … [--issue <課題の番号>] | card edit <番号|HB-番号> [--touches … | --add-touches … --remove-touches …] [--acceptance … | --append-acceptance …] [--append-body …] [--priority 1-3] [--depends …] [--undepend …] [--signoff required] [--issue <課題の番号|0>] | card note <番号|HB-番号> "<文>" | card retry <番号|HB-番号> [--model …] [--split] | card hold <番号|HB-番号> [--until 時刻 | --release] --reason … | card goal <番号|HB-番号> [on|off|default [--from N --to N] [--turns N] [--minutes N] --reason …]';
+export const usage = 'card move [--force] <番号|HB-番号> <状態> --reason … [--first "利用者: …"] | card new --title … --body … --acceptance … [--issue <課題の番号>] [--first "利用者: …"] | card edit <番号|HB-番号> [--touches … | --add-touches … --remove-touches …] [--acceptance … | --append-acceptance …] [--append-body …] [--priority 1-3] [--depends …] [--undepend …] [--signoff required] [--issue <課題の番号|0>] | card note <番号|HB-番号> "<文>" | card retry <番号|HB-番号> [--model …] [--split] | card hold <番号|HB-番号> [--until 時刻 | --release] --reason … | card goal <番号|HB-番号> [on|off|default [--from N --to N] [--turns N] [--minutes N] --reason …]';
