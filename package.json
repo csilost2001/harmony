@@ -29,6 +29,7 @@
     "test:verify": "node scripts/verify/test.mjs",
     "test:tz": "node scripts/verify/tz-check.mjs",
     "verify:regression-trace": "node scripts/verify/regression-trace-check.mjs",
+    "verify:regression-daily": "node scripts/verify/daily-regression.mjs",
     "lint": "npm --prefix frontend run lint",
     "test:backend": "npm --prefix backend test",
     "test:shared": "npm --prefix shared test",
