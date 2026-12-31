@@ -53,6 +53,8 @@ export function refuse(status, what, data) {
   if (status === 422 && data?.code === "422-contract-ended") return new Stop(4, `${what}: ${data.message}`);
   // push か PR が無いまま done を出した (HB-811)。足りないものを出して担当に返す
   if (status === 409 && data?.code === "409-pr-missing") return new Stop(4, `${what}: ${data.message}`);
+  // 詳しい記録が無いまま done を出した (課題 #240)。足りない課題と、書き方・出し方を担当に返す
+  if (status === 409 && data?.code === "409-no-record") return new Stop(4, `${what}: ${data.message}`);
   // 1 つの会話で 2 つの回が動いていて、どのカードのことか決められない (HB-1109)。どのカードの回があるかを出す
   if (status === 409 && data?.code === "409-many-runs") return new Stop(4, `${what}: ${data.message}`);
   // 400 は、どの項目が直す所かを出す (値は窓口が返さない)
@@ -101,3 +103,18 @@ export const jst = (v) => {
 };
 
 export const MAX_REASON = 500;
+
+// 設定「貯めてから始める」が入のプロジェクトで、貯めずに先に始めると利用者が言ったときの、利用者の言葉 (HB-1149)
+export function firstArg(v) {
+  const t = String(v ?? "").trim();
+  if (!/^利用者[:：]\s*\S/.test(t)) throw new Stop(2, "--first は、先に始めると利用者が言ったときだけ付けます。利用者の言葉を「利用者: …」の形で書きます (経過に残ります)");
+  return t;
+}
+
+// 起票に貯めたとき・貯めた分が始まったときの文。貯めていなければ null
+export function pileText(data, name) {
+  if (!data?.piled) return null;
+  return data.pile?.started > 0
+    ? `${name} を足し、${data.pile.note}`
+    : `${name} を起票に貯めました (設定「貯めてから始める」が入)。${data.pile?.note ?? "「今すぐ始める」を押すまで始まりません"}`;
+}

@@ -5,7 +5,7 @@
 //   permit ask --kind deploy --env … --sha … --command …   窓口が、版と命令を決めて出す反映の申請 (HB-1089)。結果は permit result <番号> --env <環境> --done|--failed|--rolled-back
 //   permit use --scope …   門番 (フック) が、命令の全文と同じ範囲の許可を 1 回だけ使う (HB-731)
 //   permit result <番号> --blocked --summary "<止めた仕組みの文>"   許可を使ったあと、動く前に止められた (1 回も動いていない) ことを知らせる (HB-1139)
-//   permit ask --action …  設定以外の操作の承認 (HB-608)。permit show <番号> --scope … [--use] で同意として使えるかを確かめ、permit result <番号> --done|--failed --summary … で結果を書き戻す
+//   permit ask --action …  設定以外の操作の許可 (HB-608)。permit show <番号> --scope … [--use] で同意として使えるかを確かめ、permit result <番号> --done|--failed --summary … で結果を書き戻す
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { cutText, Stop, mask, parse, refuse } from "./_base.mjs";
@@ -18,7 +18,7 @@ import { askDeploy, isDeployAsk } from "./permit-deploy.mjs";
 import { addBody, cmdContinue, cmdPlaces, cmdWindow, refuseAdd } from "./permit-add.mjs";
 
 // 人に押してもらう「許可の依頼」(カード HB-546・docs/handwritten/c546-permit.md)。出しただけでは効かない。人が許可すると harbor が実行し、結果が受け箱に届く
-const PERMIT_USAGE = '使い方: harbor.mjs permit ask --project <略号> --set 名前=値 [--set …] [--set-file 名前=ファイル] --change "<何が変わるか>" --benefit "<よくなること>" --risk "<危なさ>" --undo "<戻し方>" (4 つは 1 文 40 字まで。続きは --change-more などに分ける) [--reason "<理由>"] [--effect "<すぐ起きること>"] [--card <番号|HB-番号>] [--expires <分>] [--atomic] [--reissue <期限の切れた依頼の番号>] / permit ask --kind limit-open --until <HH:MM|ISO> --reason … / permit ask --kind boost --max <数> --until <HH:MM|ISO> --reason … / permit ask --kind window-key|global-key --reason … (鍵を失った窓口・全体も出せる) / permit ask (--project <略号> | --where pc (この PC のこと) | --where harbor (harbor のこと)) --action "<何をするか>" --scope "<これから打つ命令 1 つの全文>" --change "<何が変わるか>" --benefit "<よくなること>" --risk "<危なさ>" --undo "<戻し方>" [--as-is "<1 つの操作に分けられない訳>"] [--guarded] [--for-window (全体だけ: そのプロジェクトの窓口が使う) | --for-conversation <会話の ID> (全体だけ: この PC の、つないでいない会話が使う)] (設定以外の操作の承認) / permit show <番号> --scope "<これから実行する範囲>" [--use] / permit result <番号> --done|--failed --summary "<結果>" (反映の申請は、環境ごとに --env <環境> --done|--failed|--rolled-back) / permit result <番号> --blocked --summary "<止めた仕組みの文>" (動く前に止められ、1 回も動いていないときだけ。--env は付けない) / permit use --scope "<命令の全文>" [--use-key <id>] / permit list / permit withdraw <番号>';
+const PERMIT_USAGE = '使い方: harbor.mjs permit ask --project <略号> --set 名前=値 [--set …] [--set-file 名前=ファイル] --change "<何が変わるか>" --benefit "<よくなること>" --risk "<危なさ>" --undo "<戻し方>" (4 つは 1 文 40 字まで。続きは --change-more などに分ける) [--reason "<理由>"] [--effect "<すぐ起きること>"] [--card <番号|HB-番号>] [--expires <分>] [--atomic] [--reissue <期限の切れた依頼の番号>] / permit ask --kind limit-open --until <HH:MM|ISO> --reason … / permit ask --kind boost --max <数> --until <HH:MM|ISO> --reason … / permit ask --kind window-key|global-key --reason … (鍵を失った窓口・全体も出せる) / permit ask (--project <略号> | --where pc (この PC のこと) | --where harbor (harbor のこと)) --action "<何をするか>" --scope "<これから打つ命令 1 つの全文>" --change "<何が変わるか>" --benefit "<よくなること>" --risk "<危なさ>" --undo "<戻し方>" [--as-is "<1 つの操作に分けられない訳>"] [--guarded] [--for-window (全体だけ: そのプロジェクトの窓口が使う) | --for-conversation <会話の ID> (全体だけ: この PC の、つないでいない会話が使う)] (設定以外の操作の許可) / permit show <番号> --scope "<これから実行する範囲>" [--use] / permit result <番号> --done|--failed --summary "<結果>" (反映の申請は、環境ごとに --env <環境> --done|--failed|--rolled-back) / permit result <番号> --blocked --summary "<止めた仕組みの文>" (動く前に止められ、1 回も動いていないときだけ。--env は付けない) / permit use --scope "<命令の全文>" [--use-key <id>] / permit list / permit withdraw <番号>';
 const PERMIT_STATES = { Pending: "待ち", Applying: "実行中", Allowed: "許可済み", Partial: "一部を許可", Denied: "やめた", Expired: "期限切れ", PutOff: "見送り", Withdrawn: "取り下げ", Failed: "実行に失敗", Undone: "元に戻した" };
 const permitRow = (row) => row.name === "deploy-env" ? `  ${row.no}. [本人確認] ${row.projectName ?? ""} の${row.label}: ${row.title}` : `  ${row.no}. ${row.needsReauth ? "[本人確認] " : ""}${row.label}: ${JSON.stringify(row.from)} → ${JSON.stringify(row.to)}`;
 function refusePermit(r, what) {
@@ -145,7 +145,7 @@ export async function cmdPermit(args) {
     const p = r.data.permit, a = p.action;
     console.log(`#${p.id} ${PERMIT_STATES[p.state] ?? p.state}: ${p.title}${a?.guarded ? " [守りのもの]" : ""}`);
     if (p.useBy) console.log(`  使うのは: ${p.useBy}`);
-    if (!a) { // 操作の承認でない依頼 (設定・プロジェクトを足す など)
+    if (!a) { // 操作の許可でない依頼 (設定・プロジェクトを足す など)
       for (const row of p.rows) console.log(permitRow(row));
       throw new Stop(1, (c.reasons ?? []).join("・") || "同意として使えません");
     }
@@ -217,7 +217,7 @@ export async function cmdPermit(args) {
   if (opt["as-is"] !== undefined && (opt.action === undefined || !String(opt["as-is"]).trim())) throw new Stop(2, "--as-is \"<分けられない訳>\" を付けられるのは、--action の依頼だけです");
   if (opt["for-window"] && (opt.action === undefined || !opt.project)) throw new Stop(2, "--for-window を付けられるのは、--project と --action の依頼だけです");
   if (opt["for-conversation"] !== undefined && (opt.action === undefined || opt["for-window"])) throw new Stop(2, "--for-conversation を付けられるのは、--action の依頼だけです (--for-window とは一緒に付けられません)");
-  // 設定以外の操作の承認 (HB-608)。harbor は実行しない。許可されたら、頼んだ会話が実行して permit result で書き戻す
+  // 設定以外の操作の許可 (HB-608)。harbor は実行しない。許可されたら、頼んだ会話が実行して permit result で書き戻す
   if (opt.action !== undefined) {
     if (pos.length || count || opt.kind || opt.until !== undefined || opt.max !== undefined) throw new Stop(2, PERMIT_USAGE);
     const where = readWhere(opt);
@@ -234,9 +234,9 @@ export async function cmdPermit(args) {
       ...(opt.card ? { card: String(opt.card) } : {}), ...(opt.expires !== undefined ? { expiresInMin: Number(opt.expires) } : {}), ...reissueOf(opt.reissue),
     }, needToken());
     if (ar.status !== 201) throw refusePermit(ar, "依頼を出せません");
-    if (opt["for-window"]) console.log(`harbor: 許可の依頼 #${ar.data.id} を出しました (操作の承認。使うのは: ${ar.data.useBy})。人が押すと、この会話と窓口の両方の受け箱に知らせが届きます。使って結果を書くのは窓口で、この会話ができるのは permit show ${ar.data.id} (読む) と permit withdraw ${ar.data.id} (取り下げ) だけです`);
-    else if (opt["for-conversation"] !== undefined) console.log(`harbor: 許可の依頼 #${ar.data.id} を出しました (操作の承認。harbor は実行しません)。人が押すと、この会話の受け箱に知らせが届きます。この会話ができるのは permit show ${ar.data.id} (読む) と permit withdraw ${ar.data.id} (取り下げ) だけです。${tellTarget(ar.data.id, part("scope", 400))}`);
-    else console.log(`harbor: 許可の依頼 #${ar.data.id} を出しました (操作の承認。harbor は実行しません)。許可の頁 (/permits/${ar.data.id}) か「あなたの番」で人が押すと、この会話の受け箱に知らせが届きます。届いたら permit show ${ar.data.id} --scope "<範囲>" --use で 1 回だけ使い、実行して permit result ${ar.data.id} --done|--failed --summary "…" で結果を書き戻します`);
+    if (opt["for-window"]) console.log(`harbor: 許可の依頼 #${ar.data.id} を出しました (操作の許可。使うのは: ${ar.data.useBy})。人が押すと、この会話と窓口の両方の受け箱に知らせが届きます。使って結果を書くのは窓口で、この会話ができるのは permit show ${ar.data.id} (読む) と permit withdraw ${ar.data.id} (取り下げ) だけです`);
+    else if (opt["for-conversation"] !== undefined) console.log(`harbor: 許可の依頼 #${ar.data.id} を出しました (操作の許可。harbor は実行しません)。人が押すと、この会話の受け箱に知らせが届きます。この会話ができるのは permit show ${ar.data.id} (読む) と permit withdraw ${ar.data.id} (取り下げ) だけです。${tellTarget(ar.data.id, part("scope", 400))}`);
+    else console.log(`harbor: 許可の依頼 #${ar.data.id} を出しました (操作の許可。harbor は実行しません)。許可の頁 (/permits/${ar.data.id}) か「あなたの番」で人が押すと、この会話の受け箱に知らせが届きます。届いたら permit show ${ar.data.id} --scope "<範囲>" --use で 1 回だけ使い、実行して permit result ${ar.data.id} --done|--failed --summary "…" で結果を書き戻します`);
     if (ar.data.useBy) console.log(`使うのは: ${ar.data.useBy}`);
     askedNote(ar.data);
     if ((ar.data.rows ?? []).some((x) => x.needsReauth)) console.log("harbor: 守りのもの (本番への反映・force push・ほかの人のブランチの削除・秘密や鍵・権限・公開の範囲の変更) は、人がパスキーで本人確認して許可します");

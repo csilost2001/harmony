@@ -18,7 +18,7 @@ export async function cmdOverview(args) {
   const use = (x) => `5 時間 ${pct(x.fiveHourPct)}・7 日 ${pct(x.sevenDayPct)}${x.limitHit ? "・上限に当たった" : ""}`;
   const lines = ["## 使用量"];
   for (const a of accounts) lines.push(`- 契約 ${a.name}: ${use(a)} (${at(a.readAt)})`);
-  for (const n of runners) lines.push(`- PC ${n.name}: ${use(n)} (${at(n.usageReadAt)})・回 ${n.active}/${n.maxSessions}・見え方 ${n.visibility}${n.enabled ? "" : "・切"}`);
+  for (const n of runners) lines.push(`- PC ${n.name}: ${use(n)} (${at(n.usageReadAt)})・作業 ${n.active}/${n.maxSessions}・レビューと取り込み ${n.checkActive ?? 0}/${n.reviewSessions ?? 1}・見え方 ${n.visibility}${n.enabled ? "" : "・切"}`);
   lines.push("", "## 同時実行数", `- 全体: ${concurrency.active}/${concurrency.global}`, "", "## プロジェクト");
   for (const p of projects) {
     const states = Object.entries(p.states).map(([k, n]) => `${stateName(k)} ${n}`).join("・") || "カードなし";
