@@ -45,6 +45,7 @@ const steps = [
   ...(skipTests ? [] : [
     ["検査スクリプトの試験", "node", ["scripts/verify/test.mjs"], root],
     ["作業フォルダごとの口の試験", "node", ["--test", "scripts/lib/dev-ports.test.mjs", "scripts/lib/port-guard.test.mjs"], root], // #1703・#1557 の 95
+    ["回帰の照合の 1 日 1 回の台本の試験", "node", ["--test", "scripts/verify/daily-regression.test.mjs"], root], // #1850
     ["共通の Claude Code の許可の確かめの試験", "node", ["--test", "scripts/dev/shared-claude-settings.test.mjs"], root], // #1597
     ["html-qa の試験", "node", ["--test", "scripts/dev/html-qa-markers.test.mjs"], root], // 本体の試験は csilost2001/html-qa (#1608)
     ["設計の点検の端末の出力の形の試験", "node", ["--test", "scripts/check-design.test.mjs"], root], // 端末の行を文字で読む道具のため (#1785)

@@ -31,10 +31,23 @@ export async function readEntityJson(root: string, kind: OpsEntityKind, id: stri
   try { return JSON.parse(await fs.readFile(p, "utf-8")); } catch { return null; }
 }
 
+/** 内容の印 (いまの計算。マーカーを含まない) */
+export const contentHash = (data: unknown): string => sha256(canonicalForHash(data));
+/** この直し (#1845) の前の計算の印 (マーカーを含む)。前に残した記録の印と突き合わせるときだけ使う */
+export const legacyContentHash = (data: unknown): string => sha256(canonicalForHash(data, { legacy: true }));
+/** 記録の印と突き合わせる、いまの内容の印の候補 (いまの計算・前の計算)。どちらかと一致すれば「変わっていない」 */
+export const contentHashCandidates = (data: unknown): string[] => [...new Set([contentHash(data), legacyContentHash(data)])];
+
 /** 内容の印。設計がない・読めないときは null */
 export async function entityHash(root: string, kind: OpsEntityKind, id: string): Promise<string | null> {
   const j = await readEntityJson(root, kind, id);
-  return j === null ? null : sha256(canonicalForHash(j));
+  return j === null ? null : contentHash(j);
+}
+
+/** 記録と突き合わせる、内容の印の候補 (contentHashCandidates)。設計がない・読めないときは null */
+export async function entityHashCandidates(root: string, kind: OpsEntityKind, id: string): Promise<string[] | null> {
+  const j = await readEntityJson(root, kind, id);
+  return j === null ? null : contentHashCandidates(j);
 }
 
 /** 全設計の印 ("kind:id" → hash)。生成の記録の突き合わせ用。見る対象 (kinds/ids) を絞れる */

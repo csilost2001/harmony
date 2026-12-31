@@ -310,6 +310,7 @@ export function loadWorkspaceInput(dir, warn = console.warn) {
   const cleanFlow = (f) => { const c = structuredClone(f); dropBrokenFlowParts(c); return sanitizeProcessFlow(c); };
   const input = {
     project: { name: harmony.meta?.name ?? path.basename(dir), description: harmony.meta?.description },
+    ...(typeof harmony.techStack?.database?.type === "string" ? { database: harmony.techStack.database.type } : {}),
     screens: screens.map(sanitizeScreen),
     flows: flows.map(cleanFlow),
     tables: tables.map(sanitizeTable),

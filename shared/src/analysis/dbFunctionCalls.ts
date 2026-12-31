@@ -71,7 +71,12 @@ export function collectDbFunctionCalls(input: DesignDocInput): DbFunctionCallSit
       at(`トリガー「${label}」の本体`, tr.body, true);
       at(`トリガー「${label}」の WHEN 句`, tr.whenCondition, true);
     }
-    for (const c of t.constraints ?? []) at("CHECK 制約の式", c.expression);
+    for (const c of t.constraints ?? []) {
+      at("CHECK 制約の式", c.expression);
+      // 排他制約 (#1846) の要素の式と条件つきの範囲
+      for (const e of c.elements ?? []) at("排他制約の式", e.expression);
+      at("排他制約の条件", c.where);
+    }
     for (const c of t.columns ?? []) at(`列「${c.physicalName}」の既定値`, c.defaultValue);
     for (const d of Array.isArray(x.defaults) ? x.defaults.filter(isRecord) : []) at("既定値の定義", d.value);
   }

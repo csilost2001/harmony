@@ -975,6 +975,17 @@
       }
     }
   },
+  "designer__fix_order_overlaps": {
+    "required": [],
+    "properties": {
+      "apply": {
+        "type": "boolean"
+      },
+      "expectWorkspace": {
+        "type": "string"
+      }
+    }
+  },
   "designer__format_design_files": {
     "required": [],
     "properties": {

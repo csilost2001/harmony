@@ -114,14 +114,52 @@
     },
 
     "Constraint": {
-      "description": "テーブル制約。kind による discriminated union (primaryKey / unique / check / foreignKey)。複合 (composite) primary key は PrimaryKeyConstraint で表現 (#1185 提案 C)。単一カラム PK は従来通り Column.primaryKey: true でも表現可能だが、テーブル内で両方使うことは禁止 (mutual exclusion を runtime validator で強制、tableValidation.ts)。",
+      "description": "テーブル制約。kind による discriminated union (primaryKey / unique / check / foreignKey / exclusion)。複合 (composite) primary key は PrimaryKeyConstraint で表現 (#1185 提案 C)。単一カラム PK は従来通り Column.primaryKey: true でも表現可能だが、テーブル内で両方使うことは禁止 (mutual exclusion を runtime validator で強制、tableValidation.ts)。",
       "oneOf": [
         { "$ref": "#/$defs/PrimaryKeyConstraint" },
         { "$ref": "#/$defs/UniqueConstraint" },
         { "$ref": "#/$defs/CheckConstraint" },
-        { "$ref": "#/$defs/ForeignKeyConstraint" }
+        { "$ref": "#/$defs/ForeignKeyConstraint" },
+        { "$ref": "#/$defs/ExclusionConstraint" }
       ],
       "discriminator": { "propertyName": "kind" }
+    },
+
+    "ExclusionConstraint": {
+      "description": "排他制約 (PostgreSQL の EXCLUDE USING …)。行をまたいで「どの 2 行も、すべての要素の演算子が真にならない」ことを守る (例: 同じ対象 ID で、有効期間が重ならない = 対象 ID WITH = と daterange(開始日, 終了日) WITH &&)。PostgreSQL だけが表せる。ほかの DB では DDL に出さず、点検が知らせる (#1846、docs/spec/table-exclusion-constraint.md)。",
+      "type": "object",
+      "required": ["id", "kind", "elements"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "common.v3.schema.json#/$defs/LocalId" },
+        "kind": { "const": "exclusion" },
+        "physicalName": { "$ref": "common.v3.schema.json#/$defs/PhysicalName" },
+        "method": { "type": "string", "enum": ["gist", "spgist"], "default": "gist", "description": "使う索引の種類 (USING のあと)。省略時は gist。範囲 (期間) の重なり (&&) は gist で表す。" },
+        "elements": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/ExclusionElement" },
+          "description": "比べる要素と演算子の組 (書いた順に並ぶ)。どの 2 行も、全部の組が真になってはいけない。"
+        },
+        "where": { "type": "string", "description": "条件つきの範囲 (WHERE の式。例: deleted_at IS NULL)。この条件を満たす行だけを比べる。" },
+        "description": { "$ref": "common.v3.schema.json#/$defs/Description" }
+      }
+    },
+
+    "ExclusionElement": {
+      "description": "排他制約の要素 1 つ。列 (columnId) か式 (expression) のどちらか 1 つと、比べる演算子。",
+      "type": "object",
+      "required": ["operator"],
+      "additionalProperties": false,
+      "properties": {
+        "columnId": { "$ref": "common.v3.schema.json#/$defs/LocalId", "x-ref-kind": "column", "description": "比べる列 (Column.id)。" },
+        "expression": { "type": "string", "minLength": 1, "description": "比べる式 (SQL)。期間は 2 つの列から範囲を作る (例: daterange(valid_from, valid_to, '[]'))。" },
+        "operator": { "type": "string", "pattern": "^[=<>!&|~@#^*+\\-/%?]{1,3}$", "description": "比べる演算子 (例: = は同じ値、&& は範囲が重なる、<> は違う値)。使える演算子は点検が確かめる。" }
+      },
+      "oneOf": [
+        { "required": ["columnId"], "not": { "required": ["expression"] } },
+        { "required": ["expression"], "not": { "required": ["columnId"] } }
+      ]
     },
 
     "PrimaryKeyConstraint": {

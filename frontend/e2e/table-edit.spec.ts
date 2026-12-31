@@ -515,6 +515,41 @@ test.describe("テーブル編集 — column CRUD / 型変更 / PK / FK / index"
   });
 
   // ────────────────────────────────────────────────────────────────────────────
+  // 8b. 排他制約 (#1846): 期間の重なりを断る形で足す → 保存 → 開き直しても残る
+  // ────────────────────────────────────────────────────────────────────────────
+  test("排他制約 (期間の重なりを断る) を足す → 保存 → 開き直しても残る", async ({ page }) => {
+    if (!await startEditing(page)) return;
+    await page.locator(".table-editor-tabs button").filter({ hasText: "制約" }).click();
+    await expect(page.locator(".constraints-tab")).toBeVisible({ timeout: 5000 });
+    await page.locator(".constraints-add-wrap .tbl-btn-primary").click();
+    await page.getByTestId("constraint-add-exclusion").click();
+    await expect(page.getByTestId("exclusion-editor")).toBeVisible({ timeout: 5000 });
+    await page.getByTestId("exclusion-preset-target").selectOption({ value: "col-customer-id" });
+    await page.getByTestId("exclusion-preset-from").selectOption({ value: "col-ordered-at" });
+    await page.getByTestId("exclusion-preset-to").selectOption({ value: "col-updated-at" });
+    await page.getByTestId("exclusion-preset-apply").click();
+    await expect(page.getByTestId("exclusion-element-1-expression")).toHaveValue("tsrange(ordered_at, updated_at, '[]')");
+    await page.getByTestId("exclusion-where").fill("status <> 'cancelled'");
+    await page.locator(".constraint-editor-footer .tbl-btn-primary").click();
+    await expect(page.locator(".constraint-kind-badge--exclusion")).toBeVisible({ timeout: 3000 });
+    await saveAndWait(page);
+
+    await ws.gotoActive(page, `/table/edit/${ORDERS_ID}`);
+    await expect(page.locator(".table-editor-page")).toBeVisible({ timeout: 10000 });
+    for (let i = 0; i < 3; i++) {
+      const backdrop = page.locator(".edit-mode-modal-backdrop");
+      if (await backdrop.isVisible({ timeout: 500 }).catch(() => false)) {
+        await page.getByTestId("resume-discard").click();
+        await backdrop.waitFor({ state: "hidden", timeout: 5000 }).catch(() => undefined);
+      } else break;
+    }
+    await page.locator(".table-editor-tabs button").filter({ hasText: "制約" }).click();
+    const row = page.locator(".constraint-row").filter({ has: page.locator(".constraint-kind-badge--exclusion") });
+    await expect(row).toHaveCount(1, { timeout: 10000 });
+    await expect(row).toContainText("USING gist (customer_id WITH =, tsrange(ordered_at, updated_at, '[]') WITH &&) WHERE status <> 'cancelled'");
+  });
+
+  // ────────────────────────────────────────────────────────────────────────────
   // 9. view-definition 連携 — orders に列追加 → view-definition 編集画面で参照カラムに新列が出現
   // ────────────────────────────────────────────────────────────────────────────
   // Round 9: 旧 assertion は option value に physicalName を期待していたが、

@@ -316,7 +316,8 @@ describe("2 つの枝で別々の部品を足す・直すと、git の取り込�
     expect((await readJson("layout-components/from-a.json")).order).toBe((await readJson("layout-components/from-b.json")).order); // 両方の枝で同じ order
     expect(comps.find((c) => c.id === "one")?.label).toBe("枝 a で直した");
     expect(comps.find((c) => c.id === "two")?.label).toBe("枝 b で直した");
-    expect(await collectLayoutComponentStorageIssues(ROOT)).toEqual([]);
+    // 同じ order の 2 件は、重なりとして警告で知らせる (#1848)
+    expect((await collectLayoutComponentStorageIssues(ROOT)).map((i) => i.detail)).toEqual([expect.stringMatching(/^\[order-overlap\].*「from-a」と「from-b」/)]);
   });
 
   it("(比べ) 前の形: 同じ操作で、取り込みがぶつかる", async () => {

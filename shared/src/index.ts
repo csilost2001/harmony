@@ -51,6 +51,7 @@ export * from "./workspaceFormat.js";
 export * from "./entityLists.js";
 export * from "./conventionStorage.js";
 export * from "./collectionFiles.js";
+export * from "./orderOverlaps.js";
 export * from "./screenStream.js";
 export * from "./screenNav.js";
 export * from "./screenEditorTerms.js";
@@ -144,6 +145,11 @@ export {
   constraintToDdl,
   constraintClause,
   autoIncrementType,
+  EXCLUSION_OPERATORS,
+  EXCLUSION_METHODS,
+  exclusionSupported,
+  exclusionNeedsBtreeGist,
+  btreeGistHint,
 } from "./ddl.js";
 export { type MultilineText, type MultilineForm, MULTILINE_TEXT_KEYS, isMultilineText, textOf, textOrEmpty, formOf, toEditorText, fromEditorText, fromEditorTextAs } from "./multilineText.js";
 

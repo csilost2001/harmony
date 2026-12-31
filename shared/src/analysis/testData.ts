@@ -58,6 +58,8 @@ function parseChecks(t: DocTable, warnings: string[]): Map<string, Bounds> {
   const out = new Map<string, Bounds>();
   const colOf = (name: string) => (t.columns ?? []).find((c) => c.physicalName.toLowerCase() === name.toLowerCase())?.physicalName;
   for (const c of t.constraints ?? []) {
+    // 排他制約 (#1846) は、行をまたぐ規則なので考慮しない。PostgreSQL では、重なる行の INSERT が断られることがある
+    if (c.kind === "exclusion") { warnings.push(`テーブル「${t.name ?? t.id}」の排他制約「${c.physicalName ?? c.id ?? ""}」は考慮していません (行どうしで、比べる値・期間が重ならないように直してください)`); continue; }
     if (c.kind !== "check" || !c.expression) continue;
     let handled = false;
     for (const part of c.expression.split(/\s+AND\s+/i)) {

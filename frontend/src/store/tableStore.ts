@@ -263,9 +263,11 @@ export function removeColumn(table: Table, columnId: string): void {
       if (c.kind === "unique" || c.kind === "foreignKey") {
         return { ...c, columnIds: c.columnIds.filter((id) => id !== columnId) };
       }
+      // 排他制約 (#1846) は、そのまま残す。要素を黙って外すと、規則の意味が変わる (対象ごと → 全体で、など)。
+      // 消した列を指す要素は、点検が「列がありません」のエラーで知らせ、人が直す
       return c;
     })
-    .filter((c) => c.kind === "check" || c.columnIds.length > 0) as Constraint[];
+    .filter((c) => c.kind === "check" || c.kind === "exclusion" || c.columnIds.length > 0) as Constraint[];
   // Default の columnId が一致するものを削除
   table.defaults = (table.defaults ?? []).filter((d) => d.columnId !== columnId);
 }

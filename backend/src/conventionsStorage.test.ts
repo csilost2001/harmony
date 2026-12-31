@@ -233,7 +233,8 @@ describe("2 つの枝で別々の規約を足す・直しても、git の取り�
     expect(c.msg.stockShortage.template).toBe("在庫が足りません (枝 b)");
     expect(c.regex.productCode.pattern).toBe("^P-[0-9]{4,8}$");
     expect(c.permission["store:edit"]).toBeUndefined();
-    expect((await collectConventionsStorageIssues(r.root))).toEqual([]);
+    // 両方の枝が末尾に足した規約は、同じ並びの番号になる。取り込んだあとは、重なりだけを警告で知らせる (#1848)
+    expect((await collectConventionsStorageIssues(r.root)).map((i) => i.detail)).toEqual([expect.stringMatching(/^\[order-overlap\].*「branchA」と「branchB」/)]);
   }, 120_000);
 
   it("前の形: catalog.json がぶつかる (比べのため)", async () => {

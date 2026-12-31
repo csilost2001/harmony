@@ -14,6 +14,7 @@
  * 仕様: docs/spec/layout-components.md「保存の形」
  */
 import type { LayoutComponentDef } from "./layoutComponents.js";
+import { findOrderOverlaps, orderOverlapMessage } from "./orderOverlaps.js";
 
 /** 前の形のファイル名 (データフォルダ直下) */
 export const LAYOUT_COMPONENTS_FILE = "layout-components.json";
@@ -43,7 +44,7 @@ export interface LayoutComponentsSources {
 }
 
 export type LayoutComponentStorageIssueCode =
-  | "single-unreadable" | "single-shape" | "file-unreadable" | "file-shape" | "file-name-mismatch" | "file-order"
+  | "single-unreadable" | "single-shape" | "file-unreadable" | "file-shape" | "file-name-mismatch" | "file-order" | "order-overlap"
   | "duplicate-in-folder" | "case-collision" | "both-forms" | "both-forms-differ";
 
 export interface LayoutComponentStorageIssue {
@@ -112,9 +113,13 @@ export function nextLayoutComponentOrder(orders: Iterable<number>): number {
 /**
  * 並び (ids の順) を保つ order を決める。いまの order (current。無い部品は undefined) を、できるだけ多く (増える並びの最長の列) そのまま残し、
  * 残せない部品だけに、前後の残した order の間の整数を振る (書き直すファイルを、動いた物だけにする)。
- * 間に整数の空きが無いときは、簡単な決まりで、全部を 0 から 10 おきに振り直す。返りは id → order (いまの order と同じものも含む)。同じ order は作らない
+ * 間に整数の空きが無いときは、簡単な決まりで、全部を 0 から 10 おきに振り直す。返りは id → order (いまの order と同じものも含む)。
+ *
+ * 同じ order (枝を合わせると起きる。#1848) は、読むときの並び (同じ order は id の文字コードの順) と ids の順が合っていれば、そのまま残す
+ * (ほかの件を足す保存が、関係のない重なりを黙って直さない)。重なりを直すのは、重なりだけを直す操作 (`strict: true`。orderOverlaps.ts) だけ。
+ * `strict: true` は、同じ order を残さない (同じ order の組から 1 件だけを残し、ほかを間に振る)
  */
-export function assignLayoutComponentOrders(ids: readonly string[], current: Readonly<Record<string, number | undefined>>): Record<string, number> {
+export function assignLayoutComponentOrders(ids: readonly string[], current: Readonly<Record<string, number | undefined>>, opts: { strict?: boolean } = {}): Record<string, number> {
   const n = ids.length;
   const ord = ids.map((id) => { const o = current[id]; return o !== undefined && Number.isInteger(o) ? o : undefined; });
   // 増える並びの最長の列 (O(n^2)。部品の数は多くても数百)
@@ -126,7 +131,8 @@ export function assignLayoutComponentOrders(ids: readonly string[], current: Rea
     len[i] = 1;
     for (let j = 0; j < i; j++) {
       const oj = ord[j];
-      if (len[j] > 0 && oj !== undefined && oj < oi && len[j] + 1 > len[i]) { len[i] = len[j] + 1; prev[i] = j; }
+      const before = oj !== undefined && (oj < oi || (!opts.strict && oj === oi && compareCodeUnits(ids[j], ids[i]) < 0));
+      if (len[j] > 0 && before && len[j] + 1 > len[i]) { len[i] = len[j] + 1; prev[i] = j; }
     }
     if (best < 0 || len[i] > len[best]) best = i;
   }
@@ -219,6 +225,10 @@ export function mergeLayoutComponentSources(src: LayoutComponentsSources): Merge
     folder.set(def.id, { def, order, file: rel });
   }
 
+  // 並びの番号の重なり (#1848)
+  for (const o of findOrderOverlaps([...folder.values()].map((x) => ({ id: x.def.id, order: Number.isFinite(x.order) ? x.order : undefined, file: x.file })))) {
+    issues.push({ severity: "warning", code: "order-overlap", file: o.files[1], componentId: o.ids[1], message: orderOverlapMessage("独自部品", o) });
+  }
   // 大文字と小文字だけが違う id (Windows・Mac では同じファイルになり、片方が片方を上書きする)
   for (const [a, b] of caseCollisions(folder.keys())) {
     issues.push({ severity: "error", code: "case-collision", file: folder.get(b)!.file, componentId: b, message: `独自部品「${a}」と「${b}」は、大文字と小文字だけが違います。Windows・Mac では同じファイルになるので、どちらかの id を変えてください` });

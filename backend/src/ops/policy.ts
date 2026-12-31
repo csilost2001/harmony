@@ -7,9 +7,10 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { canonicalForHash, can, cleanActor, emptyAccess, parseAccess, roleOf, ROLE_LABELS, type AccessFile, type ApprovalsFile, type OpsEntityKind, type Role, parseApprovals, emptyApprovals, APPROVALS_DEF } from "@harmony/shared";
+import { can, cleanActor, emptyAccess, parseAccess, roleOf, ROLE_LABELS, type AccessFile, type ApprovalsFile, type OpsEntityKind, type Role, parseApprovals, emptyApprovals, APPROVALS_DEF } from "@harmony/shared";
 import { readCollectionRecords } from "../collectionStorage.js";
-import { sha256 } from "./entityHash.js";
+import { contentHash, legacyContentHash } from "./entityHash.js";
+import { approvalsStore } from "./stores.js";
 import { findWorkspaceRoot } from "../fileBackup.js";
 import { addPreWriteGuard, resolveDataRoot } from "../storageCore.js";
 
@@ -71,13 +72,43 @@ const maturityOf = (data: unknown): unknown => {
   return d.maturity ?? (d.meta && typeof d.meta === "object" ? (d.meta as Record<string, unknown>).maturity : undefined);
 };
 
-/** 承認が要るのに、承認されていない保存なら、理由を返す (null = 保存してよい) */
-export function violatesApprovalPolicy(access: AccessFile, approvals: ApprovalsFile, kind: OpsEntityKind, id: string, data: unknown): string | null {
-  if (!access.policy.requireApprovalForCommitted || maturityOf(data) !== "committed") return null;
+/**
+ * 承認の印が、これから保存する内容と合うか (#1845)。
+ * - いまの計算 (マーカーを含まない) の印と一致: 合う
+ * - 前の計算 (マーカーを含む) の印と一致: 合う (`upgrade` = 記録の印を、いまの計算に置き換えてよい)
+ * - 前の計算の印で、保存の前のファイル (`previous`) と一致し、前とこれからがマーカーのほかは同じ: 合う (前の計算の承認のあと、マーカーだけを足した・解決した)
+ */
+export function approvalHashMatches(approvedHash: string, data: unknown, previous?: unknown): { ok: boolean; upgrade?: string } {
+  const now = contentHash(data);
+  if (approvedHash === now) return { ok: true };
+  if (approvedHash === legacyContentHash(data)) return { ok: true, upgrade: now };
+  if (previous !== undefined && previous !== null && approvedHash === legacyContentHash(previous) && contentHash(previous) === now) return { ok: true, upgrade: now };
+  return { ok: false };
+}
+
+/** 承認が要るのに、承認されていない保存なら、理由を返す (null = 保存してよい)。`previous` は保存の前のファイルの内容 (あれば) */
+export function violatesApprovalPolicy(access: AccessFile, approvals: ApprovalsFile, kind: OpsEntityKind, id: string, data: unknown, previous?: unknown): string | null {
+  return checkApprovalPolicy(access, approvals, kind, id, data, previous).why;
+}
+
+function checkApprovalPolicy(access: AccessFile, approvals: ApprovalsFile, kind: OpsEntityKind, id: string, data: unknown, previous?: unknown): { why: string | null; upgrade?: string } {
+  if (!access.policy.requireApprovalForCommitted || maturityOf(data) !== "committed") return { why: null };
   const a = approvals.items.find((x) => x.kind === kind && x.id === id);
-  if (!a || a.state !== "approved" || !a.hash) return "成熟度を「確定」にするには、承認が必要です。「連携と運用」の「レビューと承認」で、承認を受けてください";
-  if (a.hash !== sha256(canonicalForHash(data))) return "承認のあとに内容が変わっています。確定のままにするには、もう一度承認を受けてください (または、成熟度を下書き / 暫定に戻してください)";
-  return null;
+  if (!a || a.state !== "approved" || !a.hash) return { why: "成熟度を「確定」にするには、承認が必要です。「連携と運用」の「レビューと承認」で、承認を受けてください" };
+  const m = approvalHashMatches(a.hash, data, previous);
+  if (!m.ok) return { why: "承認のあとに内容が変わっています。確定のままにするには、もう一度承認を受けてください (または、成熟度を下書き / 暫定に戻してください)" };
+  return { why: null, ...(m.upgrade ? { upgrade: m.upgrade } : {}) };
+}
+
+/**
+ * 前の計算の印で残した承認を、いまの計算の印に置き換える (承認の状態・履歴は変えない)。
+ * 前の計算の印は、マーカーを含むので、マーカーを足した保存のあとは合わなくなる。合うと確かめた保存のときに置き換えて、一覧・点検でも「承認のまま」に見えるようにする
+ */
+async function upgradeApprovalHash(root: string, kind: OpsEntityKind, id: string, from: string, to: string): Promise<void> {
+  await approvalsStore.update(root, (f) => {
+    f.items = f.items.map((a) => (a.kind === kind && a.id === id && a.state === "approved" && a.hash === from ? { ...a, hash: to } : a));
+    return f;
+  }).catch(() => undefined);
 }
 
 let installed = false;
@@ -92,8 +123,19 @@ export function installApprovalGuard(): void {
     const ent = entityOfPath(dataRoot, path.resolve(filePath));
     if (!ent) return;
     const access = await loadAccess(ws);
-    if (!access.policy.requireApprovalForCommitted) return;
-    const why = violatesApprovalPolicy(access, await loadApprovals(ws), ent.kind, ent.id, data);
-    if (why) throw new PermissionError(`${ent.id}: ${why}`);
+    const approvals = await loadApprovals(ws);
+    const approved = approvals.items.find((x) => x.kind === ent.kind && x.id === ent.id && x.state === "approved" && !!x.hash);
+    // 承認済みの記録も、確定の方針も無ければ、何もしない (保存のたびに前のファイルを読まない)
+    if (!approved && !access.policy.requireApprovalForCommitted) return;
+    let previous: unknown;
+    try { previous = JSON.parse(await fs.readFile(path.resolve(filePath), "utf-8")); } catch { previous = undefined; }
+    const r = checkApprovalPolicy(access, approvals, ent.kind, ent.id, data, previous);
+    if (r.why) throw new PermissionError(`${ent.id}: ${r.why}`);
+    // 前の計算の印の承認は、方針・成熟度に関係なく、中身 (いまの計算) が変わらない保存のときに、いまの計算の印へ置き換える (#1845)。
+    // 方針が切・暫定のままの設計でも、マーカーを足すだけで一覧が「承認後に変更」にならないように
+    if (approved?.hash) {
+      const m = approvalHashMatches(approved.hash, data, previous);
+      if (m.ok && m.upgrade) await upgradeApprovalHash(ws, ent.kind, ent.id, approved.hash, m.upgrade);
+    }
   });
 }

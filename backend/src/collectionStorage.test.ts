@@ -296,7 +296,8 @@ describe("2 つの枝で、別々の箱を動かす・別々の遷移を足す�
     expect(ts.find((t) => t.id === "inventory-list--dashboard")?.label).toBe("枝 b で足した");
     expect(ts.find((t) => t.id === "tr-search-to-cart")?.label).toBe("枝 a で直した");
     expect(ts.find((t) => t.id === "tr-cart-to-confirm")).toBeUndefined();
-    expect(await collectDiagramStorageIssues(r.root)).toEqual([]);
+    // 両方の枝が末尾に足した遷移は、同じ並びの番号になる。取り込んだあとは、重なりだけを警告で知らせる (#1848)
+    expect((await collectDiagramStorageIssues(r.root)).map((i) => i.detail)).toEqual([expect.stringContaining("[order-overlap]")]);
   }, 120_000);
 
   it("前の形: 遷移を足す・消すで harmony.json がぶつかる (比べのため。離れた箱を動かすだけなら、前の形でも行が違うのでぶつからない)", async () => {

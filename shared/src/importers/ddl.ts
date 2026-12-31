@@ -1,7 +1,9 @@
 /**
  * DDL (CREATE TABLE) の取り込み。`pg_dump -s` / `mysqldump --no-data` / 手書きの DDL から、Harmony のテーブル定義 (v3) を作る。
  * 対応: CREATE TABLE (列・型・NOT NULL・DEFAULT・PRIMARY KEY・UNIQUE・AUTO_INCREMENT / SERIAL・COMMENT)、テーブル制約 (PRIMARY KEY / UNIQUE / FOREIGN KEY)、
- * CREATE [UNIQUE] INDEX、ALTER TABLE ... ADD [CONSTRAINT] (PRIMARY KEY / UNIQUE / FOREIGN KEY)、COMMENT ON TABLE / COLUMN。
+ * CREATE [UNIQUE] INDEX、ALTER TABLE ... ADD [CONSTRAINT] (PRIMARY KEY / UNIQUE / FOREIGN KEY / EXCLUDE)、COMMENT ON TABLE / COLUMN。
+ * 排他制約 (PostgreSQL の EXCLUDE USING gist|spgist (要素 WITH 演算子, …) [WHERE (条件)]。#1846) は設計の exclusion 制約にする。
+ * 読めない形 (INCLUDE・WITH (…)・索引の表領域・DEFERRABLE・演算子クラスつきの要素・知らない演算子 / 索引の種類) は、読み飛ばしたことを知らせる。
  * 対応しないもの (トリガ・ビュー・関数・パーティション・CHECK の式) は、読み飛ばして「読み飛ばしたもの」に出す。
  * スキーマ (schemas/v3) は変えない: スキーマの型の一覧にない型は VARCHAR として取り込み、元の型を備考に残す。
  */
@@ -68,6 +70,77 @@ export function splitStatements(sql: string): string[] {
   }
   if (cur.trim()) out.push(cur.trim());
   return out;
+}
+
+/** 開き括弧 s[open] に対応する閉じ括弧の位置 (文字列・引用符の中は数えない)。無ければ -1 */
+function matchParen(s: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < s.length; i++) {
+    const c = s[i];
+    if (c === "'" || c === '"' || c === "`") {
+      let j = i + 1;
+      while (j < s.length) { if (s[j] === c) { if (s[j + 1] === c) { j += 2; continue; } break; } j++; }
+      i = j; continue;
+    }
+    if (c === "(") depth++;
+    else if (c === ")") { depth--; if (depth === 0) return i; }
+  }
+  return -1;
+}
+
+/** 排他制約が使える演算子・索引の種類 (shared/src/ddl.ts の EXCLUSION_OPERATORS と同じ) */
+const EX_OPERATORS = ["=", "<>", "!=", "&&", "-|-", "~="];
+const EX_METHODS = ["gist", "spgist"];
+
+/**
+ * `EXCLUDE [USING gist] (要素 WITH 演算子, …) [WHERE (条件)]` を読む。読めないときは、理由の文を返す。
+ * 要素は、列の名前なら columnId、ほかは式 (外側の括弧を外す)
+ */
+export function parseExclusion(text: string, colId: (name: string) => string | undefined): { method?: string; elements: Array<{ columnId?: string; expression?: string; operator: string }>; where?: string } | string {
+  const head = /^EXCLUDE\s*(?:USING\s+(\w+)\s*)?\(/i.exec(text);
+  if (!head) return "形が読めません";
+  const method = head[1]?.toLowerCase();
+  if (method && !EX_METHODS.includes(method)) return `索引の種類 ${method} は取り込めません (gist・spgist だけ)`;
+  const open = head[0].length - 1;
+  const close = matchParen(text, open);
+  if (close < 0) return "括弧が閉じていません";
+  const elements: Array<{ columnId?: string; expression?: string; operator: string }> = [];
+  for (const part of splitTop(text.slice(open + 1, close))) {
+    const m = /^([\s\S]+?)\s+WITH\s+(?:OPERATOR\s*\(\s*(?:\w+\.)?([^)\s]+)\s*\)|(\S+))$/i.exec(part.trim());
+    if (!m) return `要素「${part.slice(0, 30)}」が読めません`;
+    const op = m[2] ?? m[3];
+    if (!EX_OPERATORS.includes(op)) return `演算子 ${op} は取り込めません`;
+    let el = m[1].trim();
+    const ident = /^(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[A-Za-z_][\w$]*)$/.exec(el);
+    if (ident) {
+      const id = colId(unquote(el));
+      if (!id) return `列「${unquote(el)}」が見つかりません`;
+      elements.push({ columnId: id, operator: op });
+      continue;
+    }
+    // 要素の後ろの演算子クラス・並び (例: col gist_int4_ops / col DESC) は読まない
+    if (/^(?:"[^"]+"|[A-Za-z_][\w$]*)\s+\S/.test(el) && !/^[A-Za-z_][\w$]*\s*\(/.test(el)) return `要素「${el.slice(0, 30)}」の演算子クラス・並びは取り込めません`;
+    // 式の後ろの演算子クラス・並び (例: lower(code) DESC / (span) range_ops) も読まない
+    { const open = el.indexOf("("); const end = open >= 0 ? matchParen(el, open) : -1; if (end >= 0 && el.slice(end + 1).trim()) return `要素「${el.slice(0, 30)}」の演算子クラス・並びは取り込めません`; }
+    if (el.startsWith("(") && matchParen(el, 0) === el.length - 1) el = el.slice(1, -1).trim();
+    if (!el) return "空の要素があります";
+    elements.push({ expression: el, operator: op });
+  }
+  if (!elements.length) return "要素がありません";
+  let tail = text.slice(close + 1).trim();
+  let where: string | undefined;
+  const w = /^WHERE\s*/i.exec(tail);
+  if (w) {
+    tail = tail.slice(w[0].length);
+    if (tail.startsWith("(")) {
+      const e = matchParen(tail, 0);
+      if (e < 0) return "WHERE の括弧が閉じていません";
+      where = tail.slice(1, e).trim();
+      tail = tail.slice(e + 1).trim();
+    } else { where = tail; tail = ""; }
+  }
+  if (tail) return `「${tail.slice(0, 30)}」は取り込めません`;
+  return { ...(method && method !== "gist" ? { method } : {}), elements, ...(where ? { where } : {}) };
 }
 
 /** 括弧の外の、カンマで分ける (文字列・引用符の中は分けない) */
@@ -184,6 +257,10 @@ export function parseDdl(sql: string): DdlImportResult {
       if (own.some((x) => !x)) { warnings.push(`テーブル「${t.physicalName}」の外部キーの列が見つかりません。読み飛ばしました`); return; }
       // 参照先の列の id は、参照先のテーブルを読み終えたあとで決める (ここでは、列の物理名から作る仮の印)
       t.constraints.push({ id: `fk-${++cseq}`, kind: "foreignKey", columnIds: own as string[], referencedTableId: kebab(toPhysicalName(refTable).name), referencedColumnIds: refCols.map((c) => `@${toPhysicalName(c).name}`), ...(nameHint ? { physicalName: toPhysicalName(nameHint).name } : {}), ...(actions(fk[4], "DELETE") ? { onDelete: actions(fk[4], "DELETE") } : {}), ...(actions(fk[4], "UPDATE") ? { onUpdate: actions(fk[4], "UPDATE") } : {}) });
+    } else if (/^EXCLUDE\b/i.test(rest)) {
+      const r = parseExclusion(rest, (name) => colIdByName(t, name));
+      if (typeof r === "string") skipped.push(`テーブル「${t.physicalName}」の排他制約 (${r}): ${rest.slice(0, 60).replace(/\s+/g, " ")}`);
+      else t.constraints.push({ id: `ex-${++cseq}`, kind: "exclusion", ...(nameHint ? { physicalName: toPhysicalName(nameHint).name } : {}), ...r });
     } else if (/^CHECK\b/i.test(rest)) {
       skipped.push(`テーブル「${t.physicalName}」の CHECK 制約 (式は取り込みません)`);
     } else if (/^(KEY|INDEX|FULLTEXT|SPATIAL)\b/i.test(rest)) {
@@ -265,7 +342,7 @@ export function parseDdl(sql: string): DdlImportResult {
       const t = findTable(alter[1]);
       if (!t) { skipped.push(`ALTER TABLE ${objName(alter[1])} (テーブルが見つかりません)`); continue; }
       const body = alter[2].replace(/^COLUMN\s+/i, "");
-      if (/^(CONSTRAINT|PRIMARY|UNIQUE|FOREIGN)\b/i.test(body)) {
+      if (/^(CONSTRAINT|PRIMARY|UNIQUE|FOREIGN|EXCLUDE)\b/i.test(body)) {
         const cons = /^CONSTRAINT\s+("[^"]+"|`[^`]+`|\w+)\s+([\s\S]*)$/i.exec(body);
         addConstraint(t, cons ? cons[2].trim() : body, cons ? unquote(cons[1]) : undefined);
       } else skipped.push(`ALTER TABLE ${t.physicalName} ADD ${body.slice(0, 40)}`);

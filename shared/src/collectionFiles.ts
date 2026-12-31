@@ -30,6 +30,7 @@
  * 仕様: docs/spec/diagram-layout-storage.md・docs/spec/records-storage.md (#1832)
  */
 import { assignLayoutComponentOrders, caseCollisions, compareCodeUnits, stableJson } from "./layoutComponentStorage.js";
+import { findOrderOverlaps, orderOverlapMessage } from "./orderOverlaps.js";
 import { conventionNameProblem, decodeConventionName, encodeConventionName } from "./conventionStorage.js";
 
 type Doc = Record<string, unknown>;
@@ -318,7 +319,7 @@ export interface CollectionSources {
 export type CollectionStorageMode = "single" | "split" | "both";
 
 export type CollectionStorageIssueCode =
-  | "single-unreadable" | "file-unreadable" | "file-shape" | "file-name" | "file-id" | "file-order" | "duplicate-id" | "case-collision"
+  | "single-unreadable" | "file-unreadable" | "file-shape" | "file-name" | "file-id" | "file-order" | "order-overlap" | "duplicate-id" | "case-collision"
   | "both-forms" | "both-forms-differ" | "leftover-files";
 
 export interface CollectionStorageIssue {
@@ -399,6 +400,10 @@ function readPartFiles(def: CollectionSplitDef, files: readonly CollectionEntryS
       issues.push({ severity: "error", code: "case-collision", file: `${part.dir}/${b}.json`, split: def.split, message: `${def.label}のファイル ${part.dir}/${a}.json と ${b}.json は、大文字と小文字だけが違います。Windows・Mac では同じファイルになるので、どちらかの id を変えてください` });
     }
     out[i].sort(byOrder);
+    // 並びの番号の重なり (#1848)
+    for (const o of findOrderOverlaps(out[i].map((x) => ({ id: x.id, order: Number.isFinite(x.order) ? x.order : undefined, file: x.file })))) {
+      issues.push({ severity: "warning", code: "order-overlap", file: o.files[1], split: def.split, id: o.ids[1], message: orderOverlapMessage(part.label === def.label || def.parts.length === 1 ? def.label : `${def.label}の${part.label}`, o) });
+    }
   });
   return out;
 }

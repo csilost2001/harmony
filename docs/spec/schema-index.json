@@ -1897,7 +1897,7 @@
       "title": "Table (v3 テーブル定義)",
       "description": "テーブル entity 1 件分の正規定義。",
       "rootRef": "#/$defs/Table",
-      "defCount": 12,
+      "defCount": 14,
       "defs": [
         {
           "name": "Table",
@@ -1934,7 +1934,24 @@
         {
           "name": "Constraint",
           "description": "テーブル制約。",
-          "oneOf": 4
+          "oneOf": 5
+        },
+        {
+          "name": "ExclusionConstraint",
+          "description": "排他制約 (PostgreSQL の EXCLUDE USING …)。",
+          "required": [
+            "id",
+            "kind",
+            "elements"
+          ]
+        },
+        {
+          "name": "ExclusionElement",
+          "description": "排他制約の要素 1 つ。",
+          "oneOf": 2,
+          "required": [
+            "operator"
+          ]
         },
         {
           "name": "PrimaryKeyConstraint",

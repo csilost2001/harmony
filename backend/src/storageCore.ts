@@ -6,6 +6,7 @@
 import { backupBeforeOverwrite } from "./fileBackup.js";
 import { explainWriteError } from "./writeErrors.js";
 import { guardedFileWriteWith, omitReadMeta } from "./writeExpectations.js";
+import { countLayoutOnlyPlaces, layoutNoticeWanted, noteLayoutOnlyChange } from "./layoutOnlyChanges.js";
 import { adoptTimestamps, formatDesignJson, keepFileCreatedUpdatedAt, keepSchemaRef, keepWorkspaceUpdatedAt, sameIgnoringTimestamps } from "./designFileFormat.js";
 import { applyFileSummaries, fileSummaries, noteOwnWrite } from "./registrySummaries.js";
 import fs from "fs/promises";
@@ -315,6 +316,11 @@ export async function writeJSON(filePath: string, data: unknown): Promise<boolea
       return prevText;
     }
     const json = formatDesignJson(filePath, next, prev);
+    // 直していない所の欄の並び・書き方もそろえたなら、書いた道に知らせる (#1847。数えるのは、知らせを集めている呼び出しのときだけ)
+    if (prev !== undefined && prevText !== null && layoutNoticeWanted()) {
+      const places = countLayoutOnlyPlaces(filePath, prev, prevText);
+      if (places > 0) noteLayoutOnlyChange({ file: path.resolve(filePath), places });
+    }
     // 同じディレクトリの一時ファイルに書いてから rename で置き換える。直接 writeFile すると
     // 切り詰め〜書き込みの間に並行して読んだ側が空 / 途中の JSON を読み、「存在しない」扱いになる。
     const tmp = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${process.pid}.${crypto.randomUUID()}.tmp`);

@@ -6,12 +6,12 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
-  allowedTransitions, cleanActor, computeDrift, effectiveStatus, isOpsEntityKind, isSafeRelPath, jsonDiff, MAX_APPROVAL_HISTORY, MAX_COMMENT_CHARS, MAX_GEN_SOURCES, MAX_MESSAGES_PER_THREAD, MAX_THREADS,
+  allowedTransitions, cleanActor, computeDrift, withoutAuthoringMarkers, effectiveStatus, isOpsEntityKind, isSafeRelPath, jsonDiff, MAX_APPROVAL_HISTORY, MAX_COMMENT_CHARS, MAX_GEN_SOURCES, MAX_MESSAGES_PER_THREAD, MAX_THREADS,
   OPS_ENTITY_LABELS, STATUS_LABELS, transitionNeeds, GEN_BASES,
   type Approval, type ApprovalState, type ApprovalStatus, type CommentTarget, type DriftRow, type GenBase, type GenOutput, type GenSource, type JsonChange, type NotifyMessage, type OpsEntityKind,
 } from "@harmony/shared";
 import { sameJsonValue } from "../designFileFormat.js";
-import { entityHash, readEntityJson, sha256 } from "./entityHash.js";
+import { contentHash, contentHashCandidates, entityHash, entityHashCandidates, legacyContentHash, readEntityJson, sha256 } from "./entityHash.js";
 import { recordAudit } from "./audit.js";
 import { dispatchNotify } from "./notifySend.js";
 import { ensureHiddenDir, opsDirOf } from "./opsFiles.js";
@@ -47,7 +47,7 @@ export async function listApprovals(root: string): Promise<{ rows: ApprovalRow[]
   const { value, problems } = await approvalsStore.read(root);
   const rows: ApprovalRow[] = [];
   for (const a of value.items) {
-    const h = await entityHash(root, a.kind, a.id).catch(() => null);
+    const h = await entityHashCandidates(root, a.kind, a.id).catch(() => null);
     const status = effectiveStatus(a, h);
     rows.push({ ...a, status, name: await nameOfEntity(root, a.kind, a.id), nextStates: allowedTransitions(a.state).map((t) => ({ to: t.to, needs: t.needs })) });
   }
@@ -228,12 +228,27 @@ export async function recordGeneration(root: string, input: RecordGenerationInpu
 
 export async function generationStatus(root: string): Promise<{ rows: DriftRow[]; problems: string[] }> {
   const { value, problems } = await generationStore.read(root);
-  const current = new Map<string, string>();
+  // 設計ごとの「変わっていない」とみなす印 (いまの計算・前の計算と、生成のときの写しがマーカーのほかは同じ記録の印) (#1845)
+  const current = new Map<string, string[]>();
+  const nowContent = new Map<string, string>();
   const need = new Set(value.outputs.flatMap((o) => o.sources.map((s) => `${s.kind}:${s.id}`)));
   for (const key of need) {
     const [kind, ...rest] = key.split(":");
-    const h = await entityHash(root, kind as OpsEntityKind, rest.join(":")).catch(() => null);
-    if (h) current.set(key, h);
+    const j = await readEntityJson(root, kind as OpsEntityKind, rest.join(":")).catch(() => null);
+    if (j === null) continue;
+    current.set(key, contentHashCandidates(j));
+    nowContent.set(key, contentHash(j));
+  }
+  for (const o of value.outputs) {
+    for (const s of o.sources) {
+      const key = `${s.kind}:${s.id}`;
+      const accepted = current.get(key);
+      if (!accepted || accepted.includes(s.hash)) continue;
+      // 前の計算 (マーカーを含む) で残した記録: 生成のときの写しと、いまの設計が、マーカーのほかは同じなら、変わっていない
+      let snap: unknown = null;
+      try { snap = JSON.parse(await fs.readFile(snapFile(root, s), "utf-8")); } catch { continue; }
+      if (legacyContentHash(snap) === s.hash && contentHash(snap) === nowContent.get(key)) accepted.push(s.hash);
+    }
   }
   const outHashes = new Map<string, string | null>();
   const keyOf = (o: { path: string; base?: GenBase }) => `${o.base ?? "workspace"}:${o.path}`;
@@ -260,7 +275,8 @@ export async function regenerationDiff(root: string, filePath?: string): Promise
       if (cs.state === "deleted") { sources.push({ kind: cs.kind, id: cs.id, state: "deleted", changes: [], truncated: false }); continue; }
       if (before === null) { sources.push({ kind: cs.kind, id: cs.id, state: "no-snapshot", changes: [], truncated: false }); continue; }
       const now = await readEntityJson(root, cs.kind, cs.id);
-      const d = jsonDiff(before, now);
+      // マーカーは印に入れないので、差にも出さない (#1845)
+      const d = jsonDiff(withoutAuthoringMarkers(before), withoutAuthoringMarkers(now));
       sources.push({ kind: cs.kind, id: cs.id, state: "changed", ...d });
     }
     out.push({ path: row.path, sources });

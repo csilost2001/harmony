@@ -3,6 +3,7 @@ import { Routes, Route, useLocation, useNavigate, matchPath, useParams, Outlet }
 import { TabBar } from "./TabBar";
 import { CommonHeader } from "./CommonHeader";
 import { mcpBridge } from "../mcp/mcpBridge";
+import { installLayoutOnlyNotice } from "../utils/layoutOnlyNotice";
 import { loadProject } from "../store/flowStore";
 import { loadTable } from "../store/tableStore";
 import { loadProcessFlow } from "../store/processFlowStore";
@@ -163,6 +164,8 @@ function __subscribeStatusClearOnce(): void {
 }
 
 export function AppShell() {
+  // 保存が、直していない所の欄の並びもそろえたときの知らせ (#1847)。1 回だけ登録する
+  useEffect(() => { installLayoutOnlyNotice(mcpBridge); }, []);
   const location = useLocation();
   const navigate = useNavigate();
   const [workspaceState, setWorkspaceState] = useState(getWorkspaceState());

@@ -25,6 +25,7 @@ import { cleanActor } from "@harmony/shared";
 import { recordAudit } from "./ops/audit.js";
 import { describeRpc } from "./ops/auditMap.js";
 import { isEditRpc, requireRole } from "./ops/policy.js";
+import { collectLayoutOnlyChanges, layoutOnlyNotice } from "./layoutOnlyChanges.js";
 import { scheduleIssueCheck } from "./ops/issuesWatch.js";
 import { logInfo, logWarn, logError } from "./serverLog.js";
 import { checkRequestOrigin } from "./security/originCheck.js";
@@ -880,9 +881,13 @@ export class WsBridge extends EventEmitter {
           respondError,
           bridge: this,
         };
-        const running = handler(ctx);
+        // 中身を直す保存が、直していない所の欄の並びもそろえたら、その画面に知らせる (#1847)
+        const running = collectLayoutOnlyChanges(() => handler(ctx));
         releaseStart(); // 処理が始まった (同期の部分は済んだ)。次の要求も、始めてよい
-        await running;
+        const { changes: layoutChanges } = await running;
+        if (layoutChanges.length && activePath) {
+          this.sendToClient(clientId, "layoutOnlyChanges", { notice: layoutOnlyNotice(layoutChanges, activePath), files: layoutChanges.map((c) => ({ file: nodePath.relative(activePath, c.file).split(nodePath.sep).join("/"), places: c.places })) });
+        }
         // 成功した変更の操作を、監査ログに残す (残せなくても、操作は止めない)
         if (activePath && responded) {
           const d = describeRpc(method, params, (responded as { result: unknown }).result, sessionTarget);

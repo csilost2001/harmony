@@ -6,6 +6,8 @@ import type {
   UniqueConstraint,
   CheckConstraint,
   ForeignKeyConstraint,
+  ExclusionConstraint,
+  ExclusionElement,
   FkAction,
   LocalId,
   TableId,
@@ -15,6 +17,14 @@ import { isValidEntityId } from "../../utils/entityIdValidation";
 import { EmptyState } from "../common/EmptyState";
 import { suggestForeignKeys, type FkSuggestion } from "../../utils/fkSuggestion";
 import { SearchableSelect } from "../common/SearchableSelect";
+import { EXCLUSION_OPERATORS } from "@harmony/shared";
+import { rangeFunctionFor } from "../../utils/exclusionRange";
+
+/** 排他制約の演算子の読み方 (#1846) */
+const EXCLUSION_OPERATOR_LABELS: Record<string, string> = {
+  "=": "= (同じ値)", "<>": "<> (違う値)", "!=": "!= (違う値)", "&&": "&& (範囲が重なる)", "-|-": "-|- (範囲が隣り合う)", "~=": "~= (同じ形)",
+};
+
 
 const FK_ACTIONS: FkAction[] = ["cascade", "setNull", "setDefault", "restrict", "noAction"];
 const FK_ACTION_LABELS: Record<FkAction, string> = {
@@ -31,7 +41,7 @@ interface Props {
   allTables: Table[];
 }
 
-type ConstraintKind = "unique" | "check" | "foreignKey";
+type ConstraintKind = "unique" | "check" | "foreignKey" | "exclusion";
 
 export function ConstraintsTab({ table, update, allTables }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -77,6 +87,7 @@ export function ConstraintsTab({ table, update, allTables }: Props) {
     if (c.kind === "primaryKey") return c.columnIds.length > 0;
     if (c.kind === "unique") return c.columnIds.length > 0;
     if (c.kind === "check") return c.expression.trim().length > 0;
+    if (c.kind === "exclusion") return c.elements.length > 0 && c.elements.every((e) => !!e.operator && (!!e.columnId || !!e.expression?.trim()));
     // foreignKey — referencedTableId は kebab-case EntityId 必須 (#1338 / I-7 Round 8)
     return c.columnIds.length > 0
       && isValidEntityId(c.referencedTableId)
@@ -85,7 +96,16 @@ export function ConstraintsTab({ table, update, allTables }: Props) {
 
   /** 編集を閉じる際、必須フィールドが空のままなら制約を自動削除 (#557 M-3 対応)。 */
   const handleCloseEditor = (id: string) => {
-    const c = (table.constraints ?? []).find((x) => x.id === id);
+    const cur = (table.constraints ?? []).find((x) => x.id === id);
+    // 排他制約: 空の要素 (列も式も無い) だけを外す。制約ごと消すのは、要素が 1 つも残らないときだけ (#1846)
+    if (cur?.kind === "exclusion") {
+      const filled = cur.elements.filter((e) => !!e.operator && (!!e.columnId || !!e.expression?.trim()));
+      if (filled.length === 0) update((t) => removeConstraint(t, id));
+      else if (filled.length !== cur.elements.length) update((t) => { const c = (t.constraints ?? []).find((x) => x.id === id); if (c && c.kind === "exclusion") c.elements = c.elements.filter((e) => !!e.operator && (!!e.columnId || !!e.expression?.trim())); });
+      setEditingId(null);
+      return;
+    }
+    const c = cur;
     if (c && !isConstraintValid(c)) {
       update((t) => removeConstraint(t, id));
     }
@@ -125,6 +145,9 @@ export function ConstraintsTab({ table, update, allTables }: Props) {
               </button>
               <button onClick={() => handleAdd("foreignKey")}>
                 <i className="bi bi-link-45deg" /> FOREIGN KEY
+              </button>
+              <button onClick={() => handleAdd("exclusion")} data-testid="constraint-add-exclusion">
+                <i className="bi bi-calendar-x" /> 排他制約 (期間の重なりを断る。PostgreSQL)
               </button>
             </div>
           )}
@@ -263,6 +286,9 @@ function ConstraintEditor({
         {constraint.kind === "foreignKey" && (
           <FkEditor c={constraint} table={table} allTables={allTables} onUpdate={onUpdate} />
         )}
+        {constraint.kind === "exclusion" && (
+          <ExclusionEditor c={constraint} table={table} onUpdate={onUpdate} />
+        )}
 
         <label className="constraint-editor-field">
           <span>説明 (任意)</span>
@@ -346,6 +372,90 @@ function CheckEditor({
         className="constraint-expr-input"
       />
     </label>
+  );
+}
+
+// ── 排他制約 編集 (#1846) ──────────────────────────────────────────────────────
+
+function ExclusionEditor({
+  c, table, onUpdate,
+}: {
+  c: ExclusionConstraint;
+  table: Table;
+  onUpdate: (patch: Partial<Constraint>) => void;
+}) {
+  const setElements = (elements: ExclusionElement[]) => onUpdate({ elements } as Partial<ExclusionConstraint>);
+  const setElement = (i: number, next: ExclusionElement) => setElements(c.elements.map((e, k) => (k === i ? next : e)));
+  const [target, setTarget] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const phys = (id: string) => colPhysical(table, id);
+  const columnOptions = table.columns.map((col) => ({ value: col.id, label: `${col.physicalName}${col.name ? ` (${col.name})` : ""}` }));
+  return (
+    <div className="constraint-exclusion" data-testid="exclusion-editor">
+      <p className="constraint-editor-note">
+        どの 2 行も、全部の要素の演算子が当てはまってはいけない制約です (PostgreSQL の EXCLUDE)。PostgreSQL のほかの DB では DDL に出さず、点検が知らせます。
+      </p>
+      <div className="constraint-exclusion-preset" data-testid="exclusion-preset">
+        <span>期間の重なりを断る形にする:</span>
+        <label>対象<select value={target} onChange={(e) => setTarget(e.target.value)} data-testid="exclusion-preset-target">
+          <option value="">(列)</option>{columnOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select></label>
+        <label>開始<select value={from} onChange={(e) => setFrom(e.target.value)} data-testid="exclusion-preset-from">
+          <option value="">(列)</option>{columnOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select></label>
+        <label>終了<select value={to} onChange={(e) => setTo(e.target.value)} data-testid="exclusion-preset-to">
+          <option value="">(列)</option>{columnOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select></label>
+        <button type="button" className="tbl-btn tbl-btn-sm" disabled={!target || !from || !to} data-testid="exclusion-preset-apply"
+          onClick={() => setElements([{ columnId: target as LocalId, operator: "=" }, { expression: `${rangeFunctionFor(table.columns.find((x) => x.id === from)?.dataType)}(${phys(from)}, ${phys(to)}, '[]')`, operator: "&&" }])}>
+          この形にする
+        </button>
+      </div>
+      <div className="constraint-exclusion-elements">
+        {c.elements.map((e, i) => (
+          <div key={i} className="constraint-exclusion-row" data-testid={`exclusion-element-${i}`}>
+            <select aria-label={`${i + 1} つ目の要素の種類`} value={e.columnId !== undefined ? "column" : "expression"}
+              onChange={(ev) => setElement(i, ev.target.value === "column" ? { columnId: (table.columns[0]?.id ?? "") as LocalId, operator: e.operator } : { expression: "", operator: e.operator })}>
+              <option value="column">列</option>
+              <option value="expression">式</option>
+            </select>
+            {e.columnId !== undefined ? (
+              <select aria-label={`${i + 1} つ目の要素の列`} value={e.columnId} onChange={(ev) => setElement(i, { columnId: ev.target.value as LocalId, operator: e.operator })} data-testid={`exclusion-element-${i}-column`}>
+                <option value="">(列を選ぶ)</option>
+                {columnOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            ) : (
+              <input type="text" aria-label={`${i + 1} つ目の要素の式`} className="constraint-expr-input" value={e.expression ?? ""}
+                onChange={(ev) => setElement(i, { expression: ev.target.value, operator: e.operator })}
+                placeholder="例: daterange(valid_from, valid_to, '[]')" data-testid={`exclusion-element-${i}-expression`} />
+            )}
+            <select aria-label={`${i + 1} つ目の要素の演算子`} value={e.operator} onChange={(ev) => setElement(i, { ...e, operator: ev.target.value } as ExclusionElement)} data-testid={`exclusion-element-${i}-operator`}>
+              {EXCLUSION_OPERATORS.map((op) => <option key={op} value={op}>{EXCLUSION_OPERATOR_LABELS[op] ?? op}</option>)}
+            </select>
+            <button type="button" className="tbl-btn tbl-btn-ghost tbl-btn-sm danger" aria-label={`${i + 1} つ目の要素を消す`} onClick={() => setElements(c.elements.filter((_, k) => k !== i))}>
+              <i className="bi bi-x-lg" />
+            </button>
+          </div>
+        ))}
+        <button type="button" className="tbl-btn tbl-btn-sm" data-testid="exclusion-add-element"
+          onClick={() => setElements([...c.elements, { columnId: "" as LocalId, operator: "=" }])}>
+          <i className="bi bi-plus-lg" /> 要素を足す
+        </button>
+      </div>
+      <label className="constraint-editor-field">
+        <span>索引の種類</span>
+        <select value={c.method ?? "gist"} onChange={(e) => onUpdate({ method: e.target.value === "gist" ? undefined : e.target.value } as Partial<ExclusionConstraint>)}>
+          <option value="gist">期間の重なりに使う索引 (既定。gist)</option>
+          <option value="spgist">空間を分けて持つ索引 (spgist)</option>
+        </select>
+      </label>
+      <label className="constraint-editor-field">
+        <span>条件つきの範囲 (任意。WHERE の式)</span>
+        <input type="text" value={c.where ?? ""} onChange={(e) => onUpdate({ where: e.target.value || undefined } as Partial<ExclusionConstraint>)}
+          placeholder="例: deleted_at IS NULL" className="constraint-expr-input" data-testid="exclusion-where" />
+      </label>
+    </div>
   );
 }
 
@@ -491,6 +601,8 @@ function buildDefault(kind: ConstraintKind): Omit<Constraint, "id"> {
         referencedColumnIds: [],
         description: "",
       } as Omit<ForeignKeyConstraint, "id">;
+    case "exclusion":
+      return { kind, elements: [], description: "" } as Omit<ExclusionConstraint, "id">;
   }
   const _never: never = kind;
   return _never;
@@ -502,6 +614,7 @@ function kindBadge(kind: Constraint["kind"]): string {
     case "unique": return "UNIQUE";
     case "check": return "CHECK";
     case "foreignKey": return "FK";
+    case "exclusion": return "EXCLUDE";
   }
 }
 
@@ -534,6 +647,11 @@ function constraintSummary(c: Constraint, table: Table, allTables: Table[]): str
       const ref = refTable ? `${refTableName}(${refCols})` : refTableName;
       const onDelete = c.onDelete ? ` ON DELETE ${FK_ACTION_LABELS[c.onDelete]}` : "";
       return `${srcCols} → ${ref}${onDelete}`;
+    }
+    case "exclusion": {
+      if (!c.elements.length) return "(要素未設定)";
+      const els = c.elements.map((e) => `${e.columnId !== undefined ? colPhysical(table, e.columnId) || "(列)" : e.expression || "(式)"} WITH ${e.operator}`).join(", ");
+      return `USING ${c.method ?? "gist"} (${els})${c.where ? ` WHERE ${c.where}` : ""}`;
     }
   }
 }

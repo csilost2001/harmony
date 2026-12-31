@@ -347,7 +347,15 @@ describe("2 つの枝で、別々の承認・コメント・生成の記録・�
     const ext = await readExtensionsBundle(root) as Rec;
     expect(ext.fieldTypes.fieldTypes.map((x: Rec) => x.kind)).toEqual(expect.arrayContaining(["aType", "bType"]));
     expect(ext.steps.steps.StockCheck.description).toBe("B で直した");
-    expect(await collectDiagramStorageIssues(root)).toEqual([]);
+    // 両方の枝が末尾に足した 1 件は、同じ並びの番号になる。取り込んだあとは、重なりだけを警告で知らせる (#1848)
+    const details = (await collectDiagramStorageIssues(root)).map((i) => i.detail ?? "");
+    expect(details.every((d) => d.startsWith("[order-overlap] "))).toBe(true);
+    expect(details).toEqual(expect.arrayContaining([
+      expect.stringMatching(/^\[order-overlap\] 承認で.*「screen\.cart」と「screen\.inventory-list」/),
+      expect.stringMatching(/^\[order-overlap\] 点検の設定の独自ルールで.*「a-rule」と「b-rule」/),
+      expect.stringMatching(/^\[order-overlap\] 拡張 \(項目の型\)で.*「aType」と「bType」/),
+    ]));
+    expect(details).toHaveLength(6);
   }, 180_000);
 
   it("前の形: 同じ配列の末尾に足すので、記録・点検の設定・拡張のファイルがぶつかる (比べのため)", async () => {

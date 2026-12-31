@@ -1885,6 +1885,20 @@
   border: 1px solid rgba(130, 220, 160, 0.3);
 }
 
+.constraint-kind-badge--exclusion {
+  background: color-mix(in srgb, var(--hm-hue-purple) 15%, transparent);
+  color: color-mix(in srgb, var(--hm-hue-purple) 70%, var(--hm-fg));
+  border: 1px solid color-mix(in srgb, var(--hm-hue-purple) 35%, transparent);
+}
+
+/* 排他制約の編集 (#1846) */
+.constraint-exclusion { display: flex; flex-direction: column; gap: 8px; }
+.constraint-exclusion .constraint-editor-note { margin: 0; font-size: calc(12px * var(--hm-font-scale)); color: var(--hm-fg-muted); }
+.constraint-exclusion-preset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: calc(12px * var(--hm-font-scale)); }
+.constraint-exclusion-preset label { display: inline-flex; align-items: center; gap: 4px; }
+.constraint-exclusion-elements { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.constraint-exclusion-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
 .constraint-id {
   font-family: "Consolas", "Monaco", monospace;
   font-size: calc(13px * var(--hm-font-scale));

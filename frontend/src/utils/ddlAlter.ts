@@ -8,6 +8,7 @@
  */
 import { oneLine } from "@harmony/shared";
 import type { Column, Constraint, Index, Table } from "../types/v3";
+import { btreeGistHint, exclusionNeedsBtreeGist } from "@harmony/shared";
 import { autoIncrementType, constraintToDdl, generateDdl, indexToDdl, mapDataType, quoteIdentifier, resolveColumnPhysical, sanitizeDefaultValue, type SqlDialect } from "./ddlGenerator";
 
 export interface AlterResult {
@@ -66,6 +67,7 @@ const sameIndex = (a: Index, b: Index, ta: Table, tb: Table) =>
 function constraintSig(c: Constraint, t: Table): string {
   switch (c.kind) {
     case "check": return `check|${c.expression}`;
+    case "exclusion": return `ex|${c.method ?? "gist"}|${c.elements.map((e) => `${e.columnId !== undefined ? `c:${resolveColumnPhysical(t, e.columnId)}` : `e:${e.expression ?? ""}`} ${e.operator}`).join(",")}|${c.where ?? ""}`;
     case "foreignKey": return `fk|${c.columnIds.map((id) => resolveColumnPhysical(t, id)).join(",")}|${c.referencedTableId}|${c.referencedColumnIds.join(",")}|${c.onDelete ?? ""}|${c.onUpdate ?? ""}|${c.noConstraint ? "nc" : ""}`;
     default: return `${c.kind}|${c.columnIds.map((id) => resolveColumnPhysical(t, id)).join(",")}`;
   }
@@ -79,6 +81,8 @@ function dropIndex(t: Table, idx: Index, d: SqlDialect): string {
 function dropConstraint(t: Table, c: Constraint, d: SqlDialect): string {
   const table = q(t.physicalName, d);
   const name = q(c.physicalName ?? c.id, d);
+  // 排他制約は PostgreSQL のほかでは作っていない (#1846)
+  if (c.kind === "exclusion" && d !== "postgresql") return `-- 排他制約 ${c.physicalName ?? c.id} は、この DB (${d}) では作っていないので、消す文はありません`;
   if (d === "mysql") {
     if (c.kind === "foreignKey") return `ALTER TABLE ${table} DROP FOREIGN KEY ${name};`;
     if (c.kind === "unique") return `ALTER TABLE ${table} DROP INDEX ${name};`;
@@ -178,7 +182,11 @@ export function generateAlterDdl(oldTable: Table | null, newTable: Table | null,
   }
 
   // 制約・インデックスの追加 (列の後)
-  for (const c of newCons.values()) if (!oldCons.has(c.id) || changedCons.some((x) => x.id === c.id)) out.push(constraintToDdl(n, c, dialect, allTables));
+  for (const c of newCons.values()) if (!oldCons.has(c.id) || changedCons.some((x) => x.id === c.id)) {
+    // 排他制約で btree_gist が要るときは、作る文の前に案内する (#1846。CREATE TABLE の DDL と同じ)
+    if (c.kind === "exclusion" && dialect === "postgresql" && exclusionNeedsBtreeGist(c)) out.push(btreeGistHint(c.physicalName ?? c.id));
+    out.push(constraintToDdl(n, c, dialect, allTables));
+  }
   for (const i of newIdx.values()) if (!oldIdx.has(i.id) || changedIdx.some((x) => x.id === i.id)) out.push(indexToDdl(n, i, dialect));
 
   return { statements: out, empty: out.length === 0, destructive };

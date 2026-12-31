@@ -123,6 +123,100 @@ describe("承認", () => {
   });
 });
 
+describe("マーカーは内容の印に入れない (#1845)", () => {
+  const marker = (id: string, body = "ここを確かめて") => ({ id, kind: "question", body, author: "human", createdAt: ts });
+  const approve = async () => {
+    await transitionApproval(ROOT, "太郎", { kind: "table", id: "orders", to: "review" });
+    await transitionApproval(ROOT, "太郎", { kind: "table", id: "orders", to: "approved" });
+  };
+  it("確定にした設計に、マーカーを足す・解決する・消しても、承認のまま保存できる。中身を変えたら断る", async () => {
+    await setAccess([{ name: "太郎", role: "admin" }], true);
+    await writeTable("orders", table({ maturity: "provisional" }), ROOT);
+    await approve();
+    await writeTable("orders", table({ maturity: "committed" }), ROOT);
+    await writeTable("orders", table({ maturity: "committed", authoring: { markers: [marker("m1")] } }), ROOT); // 足す
+    await writeTable("orders", table({ maturity: "committed", authoring: { markers: [{ ...marker("m1"), resolvedAt: ts, resolution: "済み" }] } }), ROOT); // 解決
+    await writeTable("orders", table({ maturity: "committed", authoring: { markers: [] } }), ROOT); // 消す
+    expect((await listApprovals(ROOT)).rows[0].status).toBe("approved");
+    // マーカー以外の authoring (決めごと) と中身は、今までどおり承認を取り直す
+    await expect(writeTable("orders", table({ maturity: "committed", authoring: { markers: [], notes: [{ id: "n1", body: "x" }] } }), ROOT)).rejects.toThrow(/承認のあとに内容が変わっています/);
+    await expect(writeTable("orders", table({ maturity: "committed", comment: "変えた" }), ROOT)).rejects.toThrow(/承認のあとに内容が変わっています/);
+  });
+  it("印は、マーカーだけの違い・空になった authoring に左右されない。前の計算 (legacy) はマーカーを含む", () => {
+    const base = { id: "a", columns: [1] };
+    expect(canonicalForHash({ ...base, authoring: { markers: [marker("m1")] } })).toBe(canonicalForHash(base));
+    expect(canonicalForHash({ ...base, authoring: {} })).toBe(canonicalForHash(base));
+    expect(canonicalForHash({ ...base, authoring: { markers: [], decisions: [{ id: "d" }] } })).not.toBe(canonicalForHash(base));
+    expect(canonicalForHash({ ...base, authoring: { markers: [marker("m1")] } }, { legacy: true })).not.toBe(canonicalForHash(base, { legacy: true }));
+    expect(effectiveStatus({ kind: "table", id: "a", state: "approved", hash: "x", history: [] }, ["y", "x"])).toBe("approved");
+    expect(effectiveStatus({ kind: "table", id: "a", state: "approved", hash: "x", history: [] }, ["y"])).toBe("stale");
+  });
+  it("前の計算の印で残した承認は、マーカーを持つ設計でも有効のまま。そのあとマーカーを足しても保存でき、記録の印はいまの計算に置き換わる", async () => {
+    await setAccess([{ name: "太郎", role: "admin" }], true);
+    const withMarker = table({ maturity: "committed", authoring: { markers: [marker("m1")] } });
+    await setAccess([{ name: "太郎", role: "admin" }], false);
+    await writeTable("orders", withMarker, ROOT);
+    await setAccess([{ name: "太郎", role: "admin" }], true);
+    const onDisk = JSON.parse(await fs.readFile(path.join(ROOT, "harmony", "tables", "orders.json"), "utf-8"));
+    const legacy = (await import("./entityHash.js")).legacyContentHash(onDisk);
+    await approvalsStore.update(ROOT, () => ({ version: 1, items: [{ kind: "table", id: "orders", state: "approved", hash: legacy, history: [] }] }));
+    expect((await listApprovals(ROOT)).rows[0].status).toBe("approved");
+    // 前の計算の承認のあと、マーカーだけを足す
+    await writeTable("orders", table({ maturity: "committed", authoring: { markers: [marker("m1"), marker("m2")] } }), ROOT);
+    expect((await listApprovals(ROOT)).rows[0].status).toBe("approved");
+    expect((await approvalsStore.read(ROOT)).value.items[0].hash).not.toBe(legacy);
+    await expect(writeTable("orders", table({ maturity: "committed", comment: "変えた", authoring: { markers: [marker("m1")] } }), ROOT)).rejects.toThrow(/承認のあとに内容が変わっています/);
+  });
+  it("確定の方針が切・暫定のままの設計でも、前の計算の印の承認は、マーカーを足す保存でいまの計算に置き換わり、一覧は承認のまま。中身を変えたら置き換えない", async () => {
+    await setAccess([{ name: "太郎", role: "admin" }], false);
+    await writeTable("orders", table({ maturity: "provisional", authoring: { markers: [marker("m1")] } }), ROOT);
+    const onDisk = JSON.parse(await fs.readFile(path.join(ROOT, "harmony", "tables", "orders.json"), "utf-8"));
+    const legacy = (await import("./entityHash.js")).legacyContentHash(onDisk);
+    await approvalsStore.update(ROOT, () => ({ version: 1, items: [{ kind: "table", id: "orders", state: "approved", hash: legacy, history: [] }] }));
+    await writeTable("orders", table({ maturity: "provisional", authoring: { markers: [marker("m1"), marker("m2")] } }), ROOT);
+    expect((await listApprovals(ROOT)).rows[0].status).toBe("approved");
+    const upgraded = (await approvalsStore.read(ROOT)).value.items[0].hash;
+    expect(upgraded).not.toBe(legacy);
+    await writeTable("orders", table({ maturity: "provisional", comment: "変えた", authoring: { markers: [marker("m1")] } }), ROOT);
+    expect((await listApprovals(ROOT)).rows[0].status).toBe("stale");
+    expect((await approvalsStore.read(ROOT)).value.items[0].hash).toBe(upgraded);
+  });
+  it("生成の記録: マーカーだけを足しても「再生成が必要」にならず、差にもマーカーが出ない。中身の変更は出る", async () => {
+    await fs.mkdir(path.join(ROOT, "generated"), { recursive: true });
+    await fs.writeFile(path.join(ROOT, "generated/orders.ts"), "x\n");
+    await recordGeneration(ROOT, { outputs: [{ path: "generated/orders.ts", sources: [{ kind: "table", id: "orders" }] }] });
+    await writeTable("orders", table({ authoring: { markers: [marker("m1")] } }), ROOT);
+    expect((await generationStatus(ROOT)).rows[0].state).toBe("current");
+    expect(await regenerationDiff(ROOT)).toEqual([]);
+    await writeTable("orders", table({ comment: "変えた", authoring: { markers: [marker("m1"), marker("m2")] } }), ROOT);
+    expect((await generationStatus(ROOT)).rows[0].state).toBe("design-changed");
+    const ch = (await regenerationDiff(ROOT))[0].sources[0].changes;
+    expect(ch.map((c) => c.path)).toEqual(["comment"]);
+  });
+  it("生成の記録: 前の計算の印で残した記録は、マーカーを持つ設計でも、マーカーを足したあとでも「最新」のまま", async () => {
+    await writeTable("orders", table({ authoring: { markers: [marker("m1")] } }), ROOT);
+    await fs.mkdir(path.join(ROOT, "generated"), { recursive: true });
+    await fs.writeFile(path.join(ROOT, "generated/orders.ts"), "x\n");
+    await recordGeneration(ROOT, { outputs: [{ path: "generated/orders.ts", sources: [{ kind: "table", id: "orders" }] }] });
+    // 記録の印を、前の計算 (マーカーを含む) の印にし、写しもその名前に置く (この直しの前の記録と同じ形)
+    const { legacyContentHash } = await import("./entityHash.js");
+    const onDisk = JSON.parse(await fs.readFile(path.join(ROOT, "harmony", "tables", "orders.json"), "utf-8"));
+    const legacy = legacyContentHash(onDisk);
+    const gen = (await generationStore.read(ROOT)).value;
+    const cur = gen.outputs[0].sources[0].hash;
+    const snapDir = path.join((await import("./opsFiles.js")).opsDirOf(ROOT), "gen-snapshots");
+    const snapName = (await fs.readdir(snapDir)).find((n) => n.includes(cur.slice(0, 16)));
+    expect(snapName).toBeTruthy();
+    await fs.rename(path.join(snapDir, snapName!), path.join(snapDir, `table-orders-${legacy.slice(0, 16)}.json`));
+    await generationStore.update(ROOT, (f) => { f.outputs[0].sources[0].hash = legacy; return f; });
+    expect((await generationStatus(ROOT)).rows[0].state).toBe("current");
+    await writeTable("orders", table({ authoring: { markers: [marker("m1"), marker("m2")] } }), ROOT);
+    expect((await generationStatus(ROOT)).rows[0].state).toBe("current");
+    await writeTable("orders", table({ comment: "変えた", authoring: { markers: [marker("m1")] } }), ROOT);
+    expect((await generationStatus(ROOT)).rows[0].state).toBe("design-changed");
+  });
+});
+
 describe("レビューコメント", () => {
   it("スレッドを作り、返信し、解決し、返信で開き直せる。解決は「編集」以上", async () => {
     await setAccess([{ name: "花子", role: "viewer" }, { name: "太郎", role: "editor" }]);

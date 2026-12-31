@@ -23,6 +23,7 @@ import { listEntityVersions, readCurrentVersioned, restoreEntityVersionToFile, R
 import { persistDerivedUuids, repairRegistry } from "../workspaceHealth.js";
 import { migrateWorkspace } from "../schemaMigration.js";
 import { normalizeDesignFiles } from "../designFileNormalize.js";
+import { fixOrderOverlaps } from "../orderOverlapsRepair.js";
 import { migrateStorage } from "../storageMigration.js";
 import { assertEntityIdMcp, stringList } from "../mcpHelpers.js";
 import { codeTag } from "../mcpGuard.js";
@@ -397,6 +398,17 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
       const report = await normalizeDesignFiles(root, { apply });
       if (report.applied && report.changed.length) wsBridge.broadcast({ wsId: workspaceContextManager.getActivePath(sessionId), event: "projectChanged", data: { reload: true } });
       return json({ ...report, note: report.applied ? `${report.changed.length} ファイルをそろえました` : report.changed.length ? `予行です。${report.changed.length} ファイルがそろいます。書くには apply: true を付けて、もう一度呼んでください` : "そろえるファイルはありません" });
+    }
+
+    case "designer__fix_order_overlaps": {
+      const apply = a.apply === true;
+      if (apply) {
+        const active = (wsBridge.editSessionList(sessionId).sessions as Array<{ state?: string }>).filter((s) => s.state === "Active");
+        if (active.length) throw new McpError(ErrorCode.InvalidRequest, `編集中のセッションが ${active.length} 件あるため、並びの重なりを直す書き込みはできません。編集を保存または破棄してから apply: true で呼んでください (予行は今でもできます)`);
+      }
+      const report = await fixOrderOverlaps(root, { apply });
+      if (report.applied && report.fixes.length) wsBridge.broadcast({ wsId: workspaceContextManager.getActivePath(sessionId), event: "projectChanged", data: { reload: true } });
+      return json({ ...report, note: !report.fixes.length ? "並びの番号の重なりはありません" : (report.applied ? `${report.fixes.length} 件の並びの番号を直しました` : `予行です。${report.fixes.length} 件の並びの番号を直します。書くには apply: true を付けて、もう一度呼んでください`) + (report.fixes.some((f) => f.shifted) ? `。前後に空きが無いので、重なっていない ${report.fixes.filter((f) => f.shifted).length} 件も後ろへずらします (shifted: true の件)` : "") });
     }
 
     case "designer__migrate_storage": {
