@@ -12,7 +12,6 @@
  *
  * 読むだけ・決めるだけの純関数。ファイルの読み書きは backend (orderOverlapsRepair.ts)。仕様: docs/spec/design-file-format.md
  */
-import { assignLayoutComponentOrders } from "./layoutComponentStorage.js";
 
 const compareCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -45,22 +44,72 @@ export function findOrderOverlaps(items: readonly OrderedItem[]): OrderOverlap[]
     .map(([order, l]) => { const s = readingOrder(l); return { order, ids: s.map((x) => x.id), files: s.map((x) => x.file) }; });
 }
 
-/** 重なりの直し 1 件 (from → to) */
-export interface OrderFix { id: string; file: string; from: number; to: number }
+/** 重なりの直し 1 件 (from → to)。shifted は、重なっていないが、空きが無いので後ろへずらした件 */
+export interface OrderFix { id: string; file: string; from: number; to: number; shifted?: boolean }
+
+/** lo < x < hi の整数 (hi が Infinity なら上は限らない) を、m 個、なるべく等しい間で選ぶ (足りなければ null) */
+function spread(lo: number, hi: number, m: number): number[] | null {
+  if (m === 0) return [];
+  const a = Math.floor(lo) + 1;
+  // 後ろに件が無いときは、10 おきに (間に差し込む空きを残す)
+  if (hi === Number.POSITIVE_INFINITY) return Array.from({ length: m }, (_, k) => Math.floor(lo / 10) * 10 + 10 * (k + 1));
+  const b = Math.ceil(hi) - 1;
+  const c = b - a + 1;
+  if (c < m) return null;
+  return Array.from({ length: m }, (_, k) => a + Math.floor(((k + 1) * (c + 1)) / (m + 1)) - 1);
+}
 
 /**
  * 重なりだけを直す order を決める。重なりが無ければ空。読むときの並びは変えない。
- * order の無い件 (file-order の警告) は、この直しの対象にしない (並びは「最後」のまま)
+ * - 重なった組ごとに、前後の order の間の空き (前の件より大きく、後ろの件より小さい整数) に、重なった件だけを振る。
+ *   後ろの空きを先に使い、足りなければ前の空きも使う (組の中で、先に読む件ほど前)。組の 1 件はいまの order のまま
+ * - 前後に空きが足りないときだけ、後ろの件を、空くまで 1 ずつ後ろへずらす (shifted: true。書くファイルが増える)
+ * - order の無い件 (file-order の警告) は、この直しの対象にしない (並びは「最後」のまま)。整数でない order も、同じ決まりで直す
  */
 export function planOrderOverlapFix(items: readonly OrderedItem[]): OrderFix[] {
   if (!findOrderOverlaps(items).length) return [];
-  const seq = readingOrder(items.filter((x) => x.order !== undefined && Number.isFinite(x.order) && Number.isInteger(x.order)));
-  const current = Object.fromEntries(seq.map((x) => [x.id, x.order]));
-  const next = assignLayoutComponentOrders(seq.map((x) => x.id), current, { strict: true });
-  return seq.filter((x) => next[x.id] !== x.order).map((x) => ({ id: x.id, file: x.file, from: x.order!, to: next[x.id] }));
+  const seq = readingOrder(items.filter((x) => x.order !== undefined && Number.isFinite(x.order)));
+  const next = seq.map((x) => x.order!);
+  // はじめから重なっていた件 (ずらしただけの件と分けて返す)
+  const count = new Map<number, number>();
+  for (const x of seq) count.set(x.order!, (count.get(x.order!) ?? 0) + 1);
+  const overlapped = new Set(seq.flatMap((x, k) => ((count.get(x.order!) ?? 0) > 1 ? [k] : [])));
+  let i = 0;
+  while (i < seq.length) {
+    let j = i;
+    while (j + 1 < seq.length && seq[j + 1].order === seq[i].order) j++;
+    if (j > i) {
+      const v = seq[i].order!;
+      const lo = i > 0 ? next[i - 1] : Number.NEGATIVE_INFINITY;
+      const hi = j + 1 < seq.length ? seq[j + 1].order! : Number.POSITIVE_INFINITY;
+      const m = j - i; // 振り直す件の数
+      const belowFree = lo === Number.NEGATIVE_INFINITY ? m : Math.max(0, Math.ceil(v) - Math.floor(lo) - 1);
+      const aboveFree = hi === Number.POSITIVE_INFINITY ? m : Math.max(0, Math.ceil(hi) - Math.floor(v) - 1);
+      const after = Math.min(m, aboveFree);
+      const before = m - after;
+      if (before <= belowFree) {
+        // 組の before 番目を残し、その前を (lo, v)、その後ろを (v, hi) に振る
+        const below = lo === Number.NEGATIVE_INFINITY ? Array.from({ length: before }, (_, k) => Math.ceil(v) - 10 * (before - k)) : spread(lo, v, before)!;
+        const above = spread(v, hi, after)!;
+        for (let k = 0; k < before; k++) next[i + k] = below[k];
+        next[i + before] = v;
+        for (let k = 0; k < after; k++) next[i + before + 1 + k] = above[k];
+      } else {
+        // 空きが足りない: 組の先頭を残し、そのあとを 1 ずつ後ろへ。重なっていない後ろの件も、前の件より大きくなるまでずらす
+        let k = i + 1;
+        for (; k < seq.length; k++) {
+          if (k > j && seq[k].order! > next[k - 1]) break;
+          next[k] = Math.floor(next[k - 1]) + 1;
+        }
+        j = k - 1;
+      }
+    }
+    i = j + 1;
+  }
+  return seq.flatMap((x, k) => (next[k] !== x.order ? [{ id: x.id, file: x.file, from: x.order!, to: next[k], ...(overlapped.has(k) ? {} : { shifted: true }) }] : []));
 }
 
 /** 重なりの警告の文 (範囲の呼び名と、重なった件) */
 export function orderOverlapMessage(scope: string, o: OrderOverlap): string {
-  return `${scope}で、並び (order の数 ${o.order}) が ${o.ids.map((i) => `「${i}」`).join("と")}で重なっています (枝を合わせたときなどに起きます)。読むときは id の文字コードの順に並べます。重なりだけを直すには、designer__fix_order_overlaps を流してください (既定は予行。apply: true で書きます。ほかのファイルは変えません)`;
+  return `${scope}で、並び (order の数 ${o.order}) が ${o.ids.map((i) => `「${i}」`).join("と")}で重なっています (枝を合わせたときなどに起きます)。読むときは id の文字コードの順に並べます。重なりだけを直すには、designer__fix_order_overlaps を流してください (既定は予行。apply: true で書きます。ふつうは重なった件のファイルだけを書きます)`;
 }

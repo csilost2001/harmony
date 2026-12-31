@@ -15,7 +15,10 @@
 // 結果の形 (latest.json):
 //   { status: "passed" | "failed" | "timed-out" | "skipped-unchanged" | "skipped-head-mismatch" | "error",
 //     ranAt, finishedAt, commit, mainCommit, ran, timedOut, passed, failed, skipped, failedTests: [名前…], gateExitCode, message,
-//     lastRunCommit (流した回の commit。流さなかった回は前回の値を引き継ぐ) }
+//     lastRunCommit (照合を終えた回の commit。流さなかった回は前回の値を引き継ぐ),
+//     lastRun (最後に流した回の状態・日時・commit・通った数・落ちた数と試験の名前。流さなかった回も引き継ぐ) }
+//   - 打ち切った回・結果を読めなかった回 (timed-out / error。環境の問題のことが多い) は lastRunCommit を進めない (次の日に流し直す)
+//   - 流さなかった回 (skipped-unchanged) も、前回流した回が passed でなければ終了コード 1 (落ちたままであることが、最新の結果から消えない)
 //
 // 選択:
 //   --timeout-min <分>   打ち切りまでの分 (既定 60)
@@ -161,8 +164,9 @@ export async function runDaily(opt, deps = {}) {
   const ranAt = now().toISOString();
   const latest = deps.readLatest ? deps.readLatest() : readLatest(opt.logDir);
   const lastRunCommit = typeof latest?.lastRunCommit === "string" ? latest.lastRunCommit : null;
+  const lastRun = latest && typeof latest.lastRun === "object" && latest.lastRun ? latest.lastRun : null;
   const base = { ranAt, ran: false, timedOut: false, passed: 0, failed: 0, skipped: 0, failedTests: [], timeoutMin: opt.timeoutMin };
-  const finish = (r) => { const out = { ...base, ...r, finishedAt: now().toISOString() }; const where = write(out); return { result: out, where }; };
+  const finish = (r) => { const out = { ...base, ...(lastRun ? { lastRun } : {}), ...r, finishedAt: now().toISOString() }; const where = write(out); return { result: out, where }; };
 
   let mainCommit, head;
   try {
@@ -178,7 +182,10 @@ export async function runDaily(opt, deps = {}) {
   }
 
   const d = decideRun({ mainCommit, head, lastRunCommit, force: opt.force });
-  if (!d.run) return finish({ status: d.status, commit: head, mainCommit, lastRunCommit, message: d.message });
+  if (!d.run) {
+    const still = lastRun && lastRun.status !== "passed" ? `。前回流した回 (${lastRun.ranAt}) は ${lastRun.status} のままです` : "";
+    return finish({ status: d.status, commit: head, mainCommit, lastRunCommit, message: `${d.message}${d.status === "skipped-unchanged" ? still : ""}` });
+  }
 
   removeReport();
   await killPorts();
@@ -193,10 +200,14 @@ export async function runDaily(opt, deps = {}) {
   const message = gate.timedOut ? `${opt.timeoutMin} 分を越えたので打ち切りました`
     : !report ? `照合の結果を読めませんでした (終了コード ${gate.exitCode})`
     : status === "passed" ? `通りました (${sum.passed} 件)` : `落ちた試験があります (${sum.failed} 件。照合の終了コード ${gate.exitCode})`;
-  return finish({ status, commit: head, mainCommit, lastRunCommit: head, ran: true, timedOut: gate.timedOut, gateExitCode: gate.exitCode, ...sum, message });
+  const run = { status, ranAt, commit: head, passed: sum.passed, failed: sum.failed, failedTests: sum.failedTests, timedOut: gate.timedOut };
+  // 打ち切り・結果の読めない回は、照合を終えていないので lastRunCommit を進めない (次の日に、同じ commit でも流し直す)
+  const settled = status === "passed" || status === "failed";
+  return finish({ status, commit: head, mainCommit, lastRunCommit: settled ? head : lastRunCommit, lastRun: run, ran: true, timedOut: gate.timedOut, gateExitCode: gate.exitCode, ...sum, message });
 }
 
-export const exitCodeOf = (status) => (status === "passed" || status === "skipped-unchanged" ? 0 : 1);
+/** 終了コード。流さなかった回 (変わっていない) は、前回流した回が passed のときだけ 0 */
+export const exitCodeOf = (status, lastRun) => (status === "passed" || (status === "skipped-unchanged" && (!lastRun || lastRun.status === "passed")) ? 0 : 1);
 
 async function main() {
   let opt;
@@ -205,7 +216,8 @@ async function main() {
   const { result, where } = await runDaily(opt);
   console.log(`回帰の照合 (1 日 1 回): ${result.message}`);
   console.log(`結果: ${where}`);
-  process.exit(exitCodeOf(result.status));
+  if (result.status === "skipped-unchanged" && result.lastRun && result.lastRun.status !== "passed") console.log(`前回流した回 (${result.lastRun.ranAt}) は ${result.lastRun.status} のままです (落ちた試験 ${result.lastRun.failed} 件)`);
+  process.exit(exitCodeOf(result.status, result.lastRun));
 }
 
 const invokedDirectly = (() => { try { return resolve(process.argv[1] ?? "") === resolve(fileURLToPath(import.meta.url)); } catch { return false; } })();

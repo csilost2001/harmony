@@ -121,3 +121,35 @@ test("summarizePlaywright と選択の読み取り", () => {
   assert.throws(() => parseDailyArgs(["--bogus"]));
   assert.equal(parseDailyArgs([]).timeoutMin, 60);
 });
+
+test("落ちた回のあとに main が変わらなければ流さないが、前回の結果を引き継ぎ、終了コードは 1", async () => {
+  const first = fakeDeps({ latest: null, gate: { exitCode: 1, timedOut: false } });
+  const r1 = (await runDaily(opt(), first.deps)).result;
+  assert.equal(r1.status, "failed");
+  assert.equal(r1.lastRunCommit, A);
+  const second = fakeDeps({ latest: r1 });
+  const r2 = (await runDaily(opt(), second.deps)).result;
+  assert.equal(r2.status, "skipped-unchanged");
+  assert.equal(second.calls.gate, 0);
+  assert.equal(r2.lastRun.status, "failed");
+  assert.deepEqual(r2.lastRun.failedTests, ["e2e/foo.spec.ts:9 落ちる"]);
+  assert.match(r2.message, /failed のままです/);
+  assert.equal(exitCodeOf(r2.status, r2.lastRun), 1);
+  // 通った回のあとなら 0
+  const ok = { stats: { expected: 2, unexpected: 0, skipped: 0, flaky: 0 }, suites: [] };
+  const passed = (await runDaily(opt(), fakeDeps({ rep: ok }).deps)).result;
+  const after = (await runDaily(opt(), fakeDeps({ latest: passed }).deps)).result;
+  assert.equal(exitCodeOf(after.status, after.lastRun), 0);
+});
+
+test("打ち切った回・結果を読めなかった回は lastRunCommit を進めず、同じ commit でも次の日に流し直す", async () => {
+  for (const [gate, rep] of [[{ exitCode: null, timedOut: true }, report], [{ exitCode: 2, timedOut: false }, null]]) {
+    const r1 = (await runDaily(opt(), fakeDeps({ latest: { lastRunCommit: B }, gate, rep }).deps)).result;
+    assert.ok(r1.status === "timed-out" || r1.status === "error", r1.status);
+    assert.equal(r1.lastRunCommit, B);
+    assert.equal(r1.lastRun.status, r1.status);
+    const next = fakeDeps({ latest: r1 });
+    await runDaily(opt(), next.deps);
+    assert.equal(next.calls.gate, 1);
+  }
+});

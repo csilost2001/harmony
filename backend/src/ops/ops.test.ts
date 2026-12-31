@@ -167,6 +167,20 @@ describe("マーカーは内容の印に入れない (#1845)", () => {
     expect((await approvalsStore.read(ROOT)).value.items[0].hash).not.toBe(legacy);
     await expect(writeTable("orders", table({ maturity: "committed", comment: "変えた", authoring: { markers: [marker("m1")] } }), ROOT)).rejects.toThrow(/承認のあとに内容が変わっています/);
   });
+  it("確定の方針が切・暫定のままの設計でも、前の計算の印の承認は、マーカーを足す保存でいまの計算に置き換わり、一覧は承認のまま。中身を変えたら置き換えない", async () => {
+    await setAccess([{ name: "太郎", role: "admin" }], false);
+    await writeTable("orders", table({ maturity: "provisional", authoring: { markers: [marker("m1")] } }), ROOT);
+    const onDisk = JSON.parse(await fs.readFile(path.join(ROOT, "harmony", "tables", "orders.json"), "utf-8"));
+    const legacy = (await import("./entityHash.js")).legacyContentHash(onDisk);
+    await approvalsStore.update(ROOT, () => ({ version: 1, items: [{ kind: "table", id: "orders", state: "approved", hash: legacy, history: [] }] }));
+    await writeTable("orders", table({ maturity: "provisional", authoring: { markers: [marker("m1"), marker("m2")] } }), ROOT);
+    expect((await listApprovals(ROOT)).rows[0].status).toBe("approved");
+    const upgraded = (await approvalsStore.read(ROOT)).value.items[0].hash;
+    expect(upgraded).not.toBe(legacy);
+    await writeTable("orders", table({ maturity: "provisional", comment: "変えた", authoring: { markers: [marker("m1")] } }), ROOT);
+    expect((await listApprovals(ROOT)).rows[0].status).toBe("stale");
+    expect((await approvalsStore.read(ROOT)).value.items[0].hash).toBe(upgraded);
+  });
   it("生成の記録: マーカーだけを足しても「再生成が必要」にならず、差にもマーカーが出ない。中身の変更は出る", async () => {
     await fs.mkdir(path.join(ROOT, "generated"), { recursive: true });
     await fs.writeFile(path.join(ROOT, "generated/orders.ts"), "x\n");

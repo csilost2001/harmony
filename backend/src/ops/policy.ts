@@ -123,13 +123,19 @@ export function installApprovalGuard(): void {
     const ent = entityOfPath(dataRoot, path.resolve(filePath));
     if (!ent) return;
     const access = await loadAccess(ws);
-    if (!access.policy.requireApprovalForCommitted) return;
+    const approvals = await loadApprovals(ws);
+    const approved = approvals.items.find((x) => x.kind === ent.kind && x.id === ent.id && x.state === "approved" && !!x.hash);
+    // 承認済みの記録も、確定の方針も無ければ、何もしない (保存のたびに前のファイルを読まない)
+    if (!approved && !access.policy.requireApprovalForCommitted) return;
     let previous: unknown;
     try { previous = JSON.parse(await fs.readFile(path.resolve(filePath), "utf-8")); } catch { previous = undefined; }
-    const approvals = await loadApprovals(ws);
     const r = checkApprovalPolicy(access, approvals, ent.kind, ent.id, data, previous);
     if (r.why) throw new PermissionError(`${ent.id}: ${r.why}`);
-    const old = approvals.items.find((x) => x.kind === ent.kind && x.id === ent.id)?.hash;
-    if (r.upgrade && old) await upgradeApprovalHash(ws, ent.kind, ent.id, old, r.upgrade);
+    // 前の計算の印の承認は、方針・成熟度に関係なく、中身 (いまの計算) が変わらない保存のときに、いまの計算の印へ置き換える (#1845)。
+    // 方針が切・暫定のままの設計でも、マーカーを足すだけで一覧が「承認後に変更」にならないように
+    if (approved?.hash) {
+      const m = approvalHashMatches(approved.hash, data, previous);
+      if (m.ok && m.upgrade) await upgradeApprovalHash(ws, ent.kind, ent.id, approved.hash, m.upgrade);
+    }
   });
 }

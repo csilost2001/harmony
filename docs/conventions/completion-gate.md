@@ -105,8 +105,9 @@ node scripts/verify/regression-trace-check.mjs .tmp/regression-results.json
 - この作業フォルダの HEAD が `origin/main` と違えば流さない (`skipped-head-mismatch`)。`--ff` を付けると、作業ツリーがきれいなときだけ fast-forward で進めてから流す。**仮の決め**: 台本は勝手にブランチを切り替えない。定時の照合は、main を置いた専用の作業フォルダで流す
 - 流す前と後に、この作業フォルダの口のプロセスだけを止める (`scripts/kill-ports.mjs`。ほかの作業フォルダの回は止めない)
 - 最長 60 分 (`--timeout-min` で変える) で打ち切る。子のプロセスの組ごと止め、`timed-out` と残す
-- 結果は `logs/daily-regression/latest.json` (最新の 1 か所) と `logs/daily-regression/<日時>.json` (履歴) に書く。中身は、状態 (`passed` / `failed` / `timed-out` / `skipped-unchanged` / `skipped-head-mismatch` / `error`)・流した日時 (`ranAt` / `finishedAt`)・対象の commit (`commit` / `mainCommit`)・通った件数 (`passed`)・落ちた件数と試験の名前 (`failed` / `failedTests`)・打ち切りの有無 (`timedOut`)・前回流した commit (`lastRunCommit`)。Playwright の JSON は `logs/daily-regression/playwright-report.json`
-- 終了コードは、通った・流さなかった (変わっていない) が 0、それ以外が 1
+- 結果は `logs/daily-regression/latest.json` (最新の 1 か所) と `logs/daily-regression/<日時>.json` (履歴) に書く。中身は、状態 (`passed` / `failed` / `timed-out` / `skipped-unchanged` / `skipped-head-mismatch` / `error`)・流した日時 (`ranAt` / `finishedAt`)・対象の commit (`commit` / `mainCommit`)・通った件数 (`passed`)・落ちた件数と試験の名前 (`failed` / `failedTests`)・打ち切りの有無 (`timedOut`)・前回照合を終えた commit (`lastRunCommit`)・最後に流した回の結果 (`lastRun`: 状態・日時・commit・通った数・落ちた数と試験の名前。流さなかった回も引き継ぐ)。Playwright の JSON は `logs/daily-regression/playwright-report.json`
+- 打ち切った回・結果を読めなかった回 (`timed-out` / `error`。環境の問題のことが多い) は `lastRunCommit` を進めない (main が変わらなくても、次の日に流し直す)。落ちた回 (`failed`) は進める (同じ commit で流し直しても同じなので)
+- 終了コードは、通ったときと、流さなかった (変わっていない) うえで前回流した回が通っていたときが 0、それ以外が 1 (落ちたままの main は、流さない日も 1 で、`latest.json` の `lastRun` と `message` に前回の結果が残る)
 - 判定 (main が変わったか・打ち切り・結果の書き出し) は `scripts/verify/daily-regression.test.mjs` が、流す部分を差し替えて確かめる (`npm run check` に含まれる)
 
 ## 5. private memory との関係

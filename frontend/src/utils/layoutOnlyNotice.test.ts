@@ -9,5 +9,9 @@ describe("並びだけの変更の知らせ (#1847)", () => {
     expect(layoutOnlyToastText({} as never)).toBeNull();
     const many = layoutOnlyToastText({ files: [1, 2, 3, 4, 5].map((i) => ({ file: `f${i}.json`, places: i })) });
     expect(many).toContain("ほか 2 ファイル");
+    // 案内は、実際にある手段 (コマンドと AI の道具) だけを出す
+    expect(t).toContain("npm run format:design");
+    expect(t).toContain("designer__format_design_files");
+    expect(t).not.toContain("「設計のファイルの書き方をそろえる」");
   });
 });

@@ -12,7 +12,7 @@ export function layoutOnlyToastText(d: LayoutOnlyChangesEvent): string | null {
   if (!files.length) return null;
   const shown = files.slice(0, 3).map((f) => `${f.file} (${f.places} か所)`).join("・");
   const more = files.length > 3 ? ` ほか ${files.length - 3} ファイル` : "";
-  return `並びだけの変更も含まれます: ${shown}${more}。直していない所の欄の並びも、いまの書き方にそろいました (git の差分に並びの変更も入ります)。分けてコミットするには、先に「設計のファイルの書き方をそろえる」(npm run format:design) でそろえてから直します`;
+  return `並びだけの変更も含まれます: ${shown}${more}。直していない所の欄の並びも、いまの書き方にそろいました (git の差分に並びの変更も入ります)。分けてコミットするには、直す前に、コマンド npm run format:design -- <ワークスペース> --apply か、AI に頼んで designer__format_design_files (apply: true) で並びだけをそろえてコミットしておきます (画面にはそろえる操作がありません)`;
 }
 
 let installed = false;

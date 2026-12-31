@@ -408,7 +408,7 @@ export const handleDesignTool: ToolHandler = async (name, args, root, sessionId)
       }
       const report = await fixOrderOverlaps(root, { apply });
       if (report.applied && report.fixes.length) wsBridge.broadcast({ wsId: workspaceContextManager.getActivePath(sessionId), event: "projectChanged", data: { reload: true } });
-      return json({ ...report, note: !report.fixes.length ? "並びの番号の重なりはありません" : report.applied ? `${report.fixes.length} 件の並びの番号を直しました` : `予行です。${report.fixes.length} 件の並びの番号を直します。書くには apply: true を付けて、もう一度呼んでください` });
+      return json({ ...report, note: !report.fixes.length ? "並びの番号の重なりはありません" : (report.applied ? `${report.fixes.length} 件の並びの番号を直しました` : `予行です。${report.fixes.length} 件の並びの番号を直します。書くには apply: true を付けて、もう一度呼んでください`) + (report.fixes.some((f) => f.shifted) ? `。前後に空きが無いので、重なっていない ${report.fixes.filter((f) => f.shifted).length} 件も後ろへずらします (shifted: true の件)` : "") });
     }
 
     case "designer__migrate_storage": {

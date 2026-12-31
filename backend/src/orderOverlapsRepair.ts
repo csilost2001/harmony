@@ -28,6 +28,8 @@ export interface OrderOverlapFixRow {
   file: string;
   from: number;
   to: number;
+  /** 重なっていないが、前後に空きが無いので後ろへずらした件 */
+  shifted?: boolean;
 }
 
 export interface OrderOverlapFixReport {
@@ -138,7 +140,7 @@ export async function fixOrderOverlaps(root: string, opts: { apply?: boolean } =
   const fixes: OrderOverlapFixRow[] = [];
   const plans: Array<{ g: Group; rows: OrderOverlapFixRow[] }> = [];
   for (const g of groups) {
-    const rows = planOrderOverlapFix(g.items).map((f) => ({ scope: g.scope, id: f.id, file: f.file, from: f.from, to: f.to }));
+    const rows = planOrderOverlapFix(g.items).map((f) => ({ scope: g.scope, id: f.id, file: f.file, from: f.from, to: f.to, ...(f.shifted ? { shifted: true } : {}) }));
     if (rows.length) { plans.push({ g, rows }); fixes.push(...rows); }
   }
   if (!opts.apply) return { applied: false, fixes, skipped };
