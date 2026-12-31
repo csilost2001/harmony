@@ -8,6 +8,7 @@
  */
 import { oneLine } from "@harmony/shared";
 import type { Column, Constraint, Index, Table } from "../types/v3";
+import { btreeGistHint, exclusionNeedsBtreeGist } from "@harmony/shared";
 import { autoIncrementType, constraintToDdl, generateDdl, indexToDdl, mapDataType, quoteIdentifier, resolveColumnPhysical, sanitizeDefaultValue, type SqlDialect } from "./ddlGenerator";
 
 export interface AlterResult {
@@ -181,7 +182,11 @@ export function generateAlterDdl(oldTable: Table | null, newTable: Table | null,
   }
 
   // 制約・インデックスの追加 (列の後)
-  for (const c of newCons.values()) if (!oldCons.has(c.id) || changedCons.some((x) => x.id === c.id)) out.push(constraintToDdl(n, c, dialect, allTables));
+  for (const c of newCons.values()) if (!oldCons.has(c.id) || changedCons.some((x) => x.id === c.id)) {
+    // 排他制約で btree_gist が要るときは、作る文の前に案内する (#1846。CREATE TABLE の DDL と同じ)
+    if (c.kind === "exclusion" && dialect === "postgresql" && exclusionNeedsBtreeGist(c)) out.push(btreeGistHint(c.physicalName ?? c.id));
+    out.push(constraintToDdl(n, c, dialect, allTables));
+  }
   for (const i of newIdx.values()) if (!oldIdx.has(i.id) || changedIdx.some((x) => x.id === i.id)) out.push(indexToDdl(n, i, dialect));
 
   return { statements: out, empty: out.length === 0, destructive };

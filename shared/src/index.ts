@@ -149,6 +149,7 @@ export {
   EXCLUSION_METHODS,
   exclusionSupported,
   exclusionNeedsBtreeGist,
+  btreeGistHint,
 } from "./ddl.js";
 export { type MultilineText, type MultilineForm, MULTILINE_TEXT_KEYS, isMultilineText, textOf, textOrEmpty, formOf, toEditorText, fromEditorText, fromEditorTextAs } from "./multilineText.js";
 

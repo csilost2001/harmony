@@ -46,15 +46,22 @@ export type DdlConstraint =
 
 /** 排他制約 (#1846) を表せる DB (PostgreSQL だけ) */
 export const exclusionSupported = (dialect: SqlDialect | string): boolean => dialect === "postgresql";
-/** 排他制約で使える演算子 (点検と画面の選択肢)。= 同じ値・<> != 違う値・&& 範囲が重なる・-|- 範囲が隣り合う・<< >> &< &> 範囲の前後・@> <@ 含む・~= 同じ形 */
-export const EXCLUSION_OPERATORS: readonly string[] = ["=", "<>", "!=", "&&", "-|-", "<<", ">>", "&<", "&>", "@>", "<@", "~="];
+/**
+ * 排他制約で使える演算子 (点検・画面の選択肢・取り込み)。= 同じ値・<> != 違う値・&& 範囲が重なる・-|- 範囲が隣り合う・~= 同じ形。
+ * PostgreSQL の EXCLUDE は、交換できる演算子 (a op b と b op a が同じ) だけを受け付ける。<< >> &< &> @> <@ は交換できないので入れない
+ */
+export const EXCLUSION_OPERATORS: readonly string[] = ["=", "<>", "!=", "&&", "-|-", "~="];
 /** 排他制約の索引の種類 */
 export const EXCLUSION_METHODS: readonly string[] = ["gist", "spgist"];
 
-/** 排他制約が、拡張 btree_gist を要るか (gist で、範囲でない列に = / <> を使うとき。式は範囲とみなす) */
+/** 範囲を作る式か (daterange(…)・tstzrange(…) など。範囲の型は gist がそのまま扱える) */
+const RANGE_EXPR = /^\s*\(?\s*(?:daterange|tsrange|tstzrange|int4range|int8range|numrange)\s*\(/i;
+/** 排他制約が、拡張 btree_gist を要るか (gist で、範囲でない列・式に = / <> / != を使うとき。範囲を作る式は除く) */
 export function exclusionNeedsBtreeGist(c: { method?: string; elements?: Array<{ columnId?: string; expression?: string; operator: string }> }): boolean {
-  return (c.method ?? "gist") === "gist" && (c.elements ?? []).some((e) => !!e.columnId && (e.operator === "=" || e.operator === "<>" || e.operator === "!="));
+  return (c.method ?? "gist") === "gist" && (c.elements ?? []).some((e) => (e.operator === "=" || e.operator === "<>" || e.operator === "!=") && (!!e.columnId || !RANGE_EXPR.test(String(e.expression ?? ""))));
 }
+/** btree_gist の案内のコメント (DDL の前に出す) */
+export const btreeGistHint = (name: string): string => `-- 排他制約 ${name} は、範囲でない値を gist で比べるので、拡張 btree_gist が要ります (データベースに 1 回だけ。権限のある人が流す):\n-- CREATE EXTENSION IF NOT EXISTS btree_gist;`;
 export interface DdlDefault { columnId: string; kind: "literal" | "function" | "sequence" | "convention"; value: string }
 export interface DdlTrigger {
   id: string; physicalName: string; timing: string; events: string[]; whenCondition?: string; body: string;
@@ -209,7 +216,7 @@ export function generateDdl(table: Table, dialect: SqlDialect, allTables: Table[
     if (c.kind === "exclusion") {
       // 排他制約 (#1846): PostgreSQL だけ。ほかの DB は理由のコメント。範囲でない列に = を使うときは、拡張 btree_gist の宣言を案内する
       if (!exclusionSupported(dialect)) { ddl += `\n\n${exclusionSkippedComment(table, c, dialect)}`; continue; }
-      if (exclusionNeedsBtreeGist(c)) ddl += `\n\n-- 排他制約 ${c.physicalName ?? c.id} は、範囲でない列を gist で比べるので、拡張 btree_gist が要ります (データベースに 1 回だけ。権限のある人が流す):\n-- CREATE EXTENSION IF NOT EXISTS btree_gist;`;
+      if (exclusionNeedsBtreeGist(c)) ddl += `\n\n${btreeGistHint(c.physicalName ?? c.id)}`;
     }
     ddl += `\n\n${constraintToDdl(table, c, dialect, allTables)}`;
   }
@@ -373,8 +380,8 @@ export function constraintClause(
     case "exclusion": {
       // EXCLUDE USING gist (列 WITH =, 式 WITH &&) [WHERE (条件)]。列は物理名を引用符で、式はそのまま (CHECK の式と同じ)
       const method = EXCLUSION_METHODS.includes(c.method ?? "gist") ? (c.method ?? "gist") : "gist";
-      const els = (c.elements ?? []).map((e) => `${e.columnId ? quoteIdentifier(resolveColumnPhysical(table, e.columnId), dialect) : `(${e.expression ?? ""})`} WITH ${e.operator}`);
-      const where = c.where?.trim() ? ` WHERE (${c.where.trim()})` : "";
+      const els = (Array.isArray(c.elements) ? c.elements : []).map((e) => `${typeof e.columnId === "string" && e.columnId ? quoteIdentifier(resolveColumnPhysical(table, e.columnId), dialect) : `(${String(e.expression ?? "")})`} WITH ${String(e.operator ?? "")}`);
+      const where = typeof c.where === "string" && c.where.trim() ? ` WHERE (${c.where.trim()})` : "";
       return `CONSTRAINT ${constraintName} EXCLUDE USING ${method} (${els.join(", ")})${where}`;
     }
   }

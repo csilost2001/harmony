@@ -25,6 +25,8 @@ describe("排他制約の DDL の書き出し", () => {
     const onlyRange = generateDdl(table([{ ...noOverlap, elements: [noOverlap.elements[1]] }]), "postgresql");
     expect(onlyRange).not.toContain("btree_gist");
     expect(generateDdl(table([{ ...noOverlap, method: "spgist" }]), "postgresql")).toContain("EXCLUDE USING spgist");
+    // 範囲でない式に = を使うときも、拡張が要る
+    expect(generateDdl(table([{ ...noOverlap, elements: [{ expression: "lower(code)", operator: "=" }, noOverlap.elements[1]] }]), "postgresql")).toContain("btree_gist");
   });
   it("PostgreSQL のほかの DB は、出さずに理由のコメントにする", () => {
     for (const d of ["mysql", "oracle", "sqlserver", "sqlite", "standard"] as const) {
@@ -64,6 +66,8 @@ ALTER TABLE ONLY public.contracts ADD CONSTRAINT contracts_no_overlap EXCLUDE US
       "EXCLUDE USING gist (target_id WITH ===)",
       "EXCLUDE USING gist (target_id WITH =) INCLUDE (valid_from)",
       "EXCLUDE USING gist (nothing WITH =)",
+      "EXCLUDE USING gist (lower(code) DESC WITH =)",
+      "EXCLUDE USING gist (daterange(valid_from, valid_to) WITH <<)", // 交換できない演算子は、PostgreSQL も受け付けない
     ];
     for (const b of bad) {
       const r = parseDdl(`${CREATE} ALTER TABLE contracts ADD CONSTRAINT x ${b};`);
@@ -83,6 +87,15 @@ describe("排他制約の点検", () => {
   it("正しい排他制約は、PostgreSQL では何も出さない", () => {
     expect(exIssues(input([noOverlap], "postgresql"))).toEqual([]);
     expect(exIssues(input([noOverlap]))).toEqual([]); // DB が決まっていなければ、DB の点検はしない
+  });
+  it("崩れた値 (文字でない式・条件) でも、点検と DDL は止まらない", () => {
+    const broken = { ...noOverlap, elements: [{ expression: 5, operator: "&&" }], where: 7 } as unknown as typeof noOverlap;
+    expect(() => exIssues(input([broken], "postgresql"))).not.toThrow();
+    expect(() => generateDdl(table([broken]), "postgresql")).not.toThrow();
+  });
+  it("交換できない演算子 (<< @> など) は、PostgreSQL が受け付けないのでエラー", () => {
+    const got = exIssues(input([{ ...noOverlap, elements: [{ expression: "daterange(valid_from, valid_to)", operator: "@>" }] }], "postgresql"));
+    expect(got.map((x) => x.severity)).toEqual(["error"]);
   });
   it("列が無い・演算子が正しくない・要素が無い・索引の種類が正しくないは、エラー", () => {
     const got = exIssues(input([

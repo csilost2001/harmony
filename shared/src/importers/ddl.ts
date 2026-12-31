@@ -89,7 +89,7 @@ function matchParen(s: string, open: number): number {
 }
 
 /** 排他制約が使える演算子・索引の種類 (shared/src/ddl.ts の EXCLUSION_OPERATORS と同じ) */
-const EX_OPERATORS = ["=", "<>", "!=", "&&", "-|-", "<<", ">>", "&<", "&>", "@>", "<@", "~="];
+const EX_OPERATORS = ["=", "<>", "!=", "&&", "-|-", "~="];
 const EX_METHODS = ["gist", "spgist"];
 
 /**
@@ -120,6 +120,8 @@ export function parseExclusion(text: string, colId: (name: string) => string | u
     }
     // 要素の後ろの演算子クラス・並び (例: col gist_int4_ops / col DESC) は読まない
     if (/^(?:"[^"]+"|[A-Za-z_][\w$]*)\s+\S/.test(el) && !/^[A-Za-z_][\w$]*\s*\(/.test(el)) return `要素「${el.slice(0, 30)}」の演算子クラス・並びは取り込めません`;
+    // 式の後ろの演算子クラス・並び (例: lower(code) DESC / (span) range_ops) も読まない
+    { const open = el.indexOf("("); const end = open >= 0 ? matchParen(el, open) : -1; if (end >= 0 && el.slice(end + 1).trim()) return `要素「${el.slice(0, 30)}」の演算子クラス・並びは取り込めません`; }
     if (el.startsWith("(") && matchParen(el, 0) === el.length - 1) el = el.slice(1, -1).trim();
     if (!el) return "空の要素があります";
     elements.push({ expression: el, operator: op });

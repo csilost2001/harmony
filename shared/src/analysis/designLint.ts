@@ -172,8 +172,9 @@ function tableIssues(t: DocTable, tableById: Map<string, DocTable>, out: DocIssu
     if (!els.length) push("error", `排他制約「${name}」に、比べる要素 (列か式と演算子) がありません`, loc("elements"));
     els.forEach((e, ei) => {
       const where = `排他制約「${name}」の ${ei + 1} つ目の要素`;
-      if (e.columnId && e.expression) push("error", `${where}に、列と式の両方が書いてあります。どちらか 1 つにしてください`, loc(`elements/${ei}`));
-      else if (!e.columnId && !e.expression?.trim()) push("error", `${where}に、列も式もありません`, loc(`elements/${ei}`));
+      const expr = typeof e.expression === "string" ? e.expression : e.expression === undefined ? undefined : String(e.expression);
+      if (e.columnId && expr) push("error", `${where}に、列と式の両方が書いてあります。どちらか 1 つにしてください`, loc(`elements/${ei}`));
+      else if (!e.columnId && !expr?.trim()) push("error", `${where}に、列も式もありません`, loc(`elements/${ei}`));
       else if (e.columnId && !colOf(t, e.columnId)) push("error", `${where}の列「${e.columnId}」が、このテーブルにありません`, loc(`elements/${ei}/columnId`));
       if (!e.operator || !EXCLUSION_OPERATORS.includes(e.operator)) push("error", `${where}の演算子「${e.operator ?? ""}」は使えません (使えるのは ${EXCLUSION_OPERATORS.join(" ")})`, loc(`elements/${ei}/operator`));
     });

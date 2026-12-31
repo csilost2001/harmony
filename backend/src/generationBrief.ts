@@ -19,7 +19,10 @@ const more = <T,>(items: T[], max: number): { shown: T[]; extra: number } => ({ 
 function tableBlock(t: DocTable): string {
   const cols = (t.columns ?? []).map((c) => `- \`${c.physicalName}\` ${c.name ?? ""} — ${c.dataType ?? "?"}${c.length ? `(${c.length}${c.scale ? `,${c.scale}` : ""})` : ""}${c.primaryKey ? " PK" : ""}${c.notNull ? " NOT NULL" : ""}${c.unique ? " UNIQUE" : ""}${c.autoIncrement ? " AUTO" : ""}${c.defaultValue ? ` 既定 ${c.defaultValue}` : ""}`);
   const fks = (t.constraints ?? []).filter((c) => c.kind === "foreignKey").map((c) => `- 外部キー: ${(c.columnIds ?? []).join(", ")} → ${c.referencedTableId ?? "?"}`);
-  return [`### ${t.name ?? t.physicalName ?? t.id} (\`${t.physicalName ?? ""}\`, id: ${t.id})`, ...cols, ...fks].join("\n");
+  // 排他制約 (#1846): 行をまたぐ規則。PostgreSQL のほかの DB では DDL に出ないので、生成するコード (登録・更新の処理) で守る
+  const colName = (id: string) => (t.columns ?? []).find((c) => c.id === id)?.physicalName ?? id;
+  const exs = (t.constraints ?? []).filter((c) => c.kind === "exclusion").map((c) => `- 排他制約 ${c.physicalName ?? c.id ?? ""}: どの 2 行も (${(c.elements ?? []).map((e) => `${e.columnId ? colName(e.columnId) : e.expression ?? "?"} ${e.operator ?? "?"}`).join(" かつ ")}) にならない${c.where ? ` (条件: ${c.where})` : ""}。PostgreSQL では DB が守る。ほかの DB では、登録・更新の処理で、重なる行が無いことを確かめる`);
+  return [`### ${t.name ?? t.physicalName ?? t.id} (\`${t.physicalName ?? ""}\`, id: ${t.id})`, ...cols, ...fks, ...exs].join("\n");
 }
 
 /** ドメインの単位・丸め規則 (`context.catalogs.domains`) と、工程の結果の形 (`outputBinding.shape`)。生成コードの桁・丸め・型がずれないように */

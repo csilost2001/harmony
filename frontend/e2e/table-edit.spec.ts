@@ -528,7 +528,7 @@ test.describe("テーブル編集 — column CRUD / 型変更 / PK / FK / index"
     await page.getByTestId("exclusion-preset-from").selectOption({ value: "col-ordered-at" });
     await page.getByTestId("exclusion-preset-to").selectOption({ value: "col-updated-at" });
     await page.getByTestId("exclusion-preset-apply").click();
-    await expect(page.getByTestId("exclusion-element-1-expression")).toHaveValue("daterange(ordered_at, updated_at, '[]')");
+    await expect(page.getByTestId("exclusion-element-1-expression")).toHaveValue("tsrange(ordered_at, updated_at, '[]')");
     await page.getByTestId("exclusion-where").fill("status <> 'cancelled'");
     await page.locator(".constraint-editor-footer .tbl-btn-primary").click();
     await expect(page.locator(".constraint-kind-badge--exclusion")).toBeVisible({ timeout: 3000 });
@@ -546,7 +546,7 @@ test.describe("テーブル編集 — column CRUD / 型変更 / PK / FK / index"
     await page.locator(".table-editor-tabs button").filter({ hasText: "制約" }).click();
     const row = page.locator(".constraint-row").filter({ has: page.locator(".constraint-kind-badge--exclusion") });
     await expect(row).toHaveCount(1, { timeout: 10000 });
-    await expect(row).toContainText("USING gist (customer_id WITH =, daterange(ordered_at, updated_at, '[]') WITH &&) WHERE status <> 'cancelled'");
+    await expect(row).toContainText("USING gist (customer_id WITH =, tsrange(ordered_at, updated_at, '[]') WITH &&) WHERE status <> 'cancelled'");
   });
 
   // ────────────────────────────────────────────────────────────────────────────

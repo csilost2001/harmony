@@ -206,6 +206,29 @@ describe("ConstraintsTab", () => {
       fireEvent.click(container.querySelector<HTMLButtonElement>(".constraint-row .tbl-btn.danger")!);
       expect(last!.constraints ?? []).toEqual([]);
     });
+    it("空の要素を足したまま閉じると、空の要素だけを外し、制約は残す。時刻の列なら tsrange で期間を作る", () => {
+      let last: Table | null = null;
+      const withTs = makeTable({ columns: [
+        { id: "c2", physicalName: "room_id", name: "部屋", dataType: "BIGINT" },
+        { id: "c3", physicalName: "starts_at", name: "開始", dataType: "TIMESTAMP" },
+        { id: "c4", physicalName: "ends_at", name: "終了", dataType: "TIMESTAMP" },
+      ] });
+      function H2() {
+        const [t, setT] = useState<Table>(() => JSON.parse(JSON.stringify(withTs)) as Table);
+        return <ConstraintsTab table={t} allTables={[t]} update={(fn) => setT((cur) => { const next = JSON.parse(JSON.stringify(cur)) as Table; fn(next); last = next; return next; })} />;
+      }
+      const { getByTestId, container } = render(<H2 />);
+      fireEvent.click(container.querySelector<HTMLButtonElement>(".constraints-toolbar .tbl-btn-primary")!);
+      fireEvent.click(getByTestId("constraint-add-exclusion"));
+      fireEvent.change(getByTestId("exclusion-preset-target"), { target: { value: "c2" } });
+      fireEvent.change(getByTestId("exclusion-preset-from"), { target: { value: "c3" } });
+      fireEvent.change(getByTestId("exclusion-preset-to"), { target: { value: "c4" } });
+      fireEvent.click(getByTestId("exclusion-preset-apply"));
+      fireEvent.click(getByTestId("exclusion-add-element"));
+      fireEvent.click(container.querySelector<HTMLButtonElement>(".constraint-editor-footer .tbl-btn-primary")!);
+      const ex = last!.constraints!.find((c) => c.kind === "exclusion") as Extract<Constraint, { kind: "exclusion" }>;
+      expect(ex.elements).toEqual([{ columnId: "c2", operator: "=" }, { expression: "tsrange(starts_at, ends_at, '[]')", operator: "&&" }]);
+    });
     it("要素の無いまま閉じると、足した制約を消す (ほかの制約と同じ)", () => {
       let last: Table | null = null;
       const { getByTestId, container } = render(<Harness onChange={(t) => { last = t; }} />);

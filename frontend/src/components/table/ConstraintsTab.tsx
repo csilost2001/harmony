@@ -21,10 +21,18 @@ import { EXCLUSION_OPERATORS } from "@harmony/shared";
 
 /** 排他制約の演算子の読み方 (#1846) */
 const EXCLUSION_OPERATOR_LABELS: Record<string, string> = {
-  "=": "= (同じ値)", "<>": "<> (違う値)", "!=": "!= (違う値)", "&&": "&& (範囲が重なる)", "-|-": "-|- (範囲が隣り合う)",
-  "<<": "<< (範囲が前にある)", ">>": ">> (範囲が後ろにある)", "&<": "&< (範囲が右へはみ出さない)", "&>": "&> (範囲が左へはみ出さない)",
-  "@>": "@> (含む)", "<@": "<@ (含まれる)", "~=": "~= (同じ形)",
+  "=": "= (同じ値)", "<>": "<> (違う値)", "!=": "!= (違う値)", "&&": "&& (範囲が重なる)", "-|-": "-|- (範囲が隣り合う)", "~=": "~= (同じ形)",
 };
+
+/** 期間の範囲を作る関数 (開始・終了の列の型で決める。日付は daterange、時刻つきは tsrange、数は numrange) */
+export function rangeFunctionFor(dataType: string | undefined): string {
+  const t = String(dataType ?? "").toUpperCase();
+  if (t === "DATE") return "daterange";
+  if (t.startsWith("TIMESTAMP") || t === "DATETIME") return "tsrange";
+  if (t === "INTEGER" || t === "SMALLINT") return "int4range";
+  if (t === "BIGINT") return "int8range";
+  return t === "DECIMAL" || t === "FLOAT" ? "numrange" : "daterange";
+}
 
 const FK_ACTIONS: FkAction[] = ["cascade", "setNull", "setDefault", "restrict", "noAction"];
 const FK_ACTION_LABELS: Record<FkAction, string> = {
@@ -96,7 +104,16 @@ export function ConstraintsTab({ table, update, allTables }: Props) {
 
   /** 編集を閉じる際、必須フィールドが空のままなら制約を自動削除 (#557 M-3 対応)。 */
   const handleCloseEditor = (id: string) => {
-    const c = (table.constraints ?? []).find((x) => x.id === id);
+    const cur = (table.constraints ?? []).find((x) => x.id === id);
+    // 排他制約: 空の要素 (列も式も無い) だけを外す。制約ごと消すのは、要素が 1 つも残らないときだけ (#1846)
+    if (cur?.kind === "exclusion") {
+      const filled = cur.elements.filter((e) => !!e.operator && (!!e.columnId || !!e.expression?.trim()));
+      if (filled.length === 0) update((t) => removeConstraint(t, id));
+      else if (filled.length !== cur.elements.length) update((t) => { const c = (t.constraints ?? []).find((x) => x.id === id); if (c && c.kind === "exclusion") c.elements = c.elements.filter((e) => !!e.operator && (!!e.columnId || !!e.expression?.trim())); });
+      setEditingId(null);
+      return;
+    }
+    const c = cur;
     if (c && !isConstraintValid(c)) {
       update((t) => removeConstraint(t, id));
     }
@@ -399,7 +416,7 @@ function ExclusionEditor({
           <option value="">(列)</option>{columnOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select></label>
         <button type="button" className="tbl-btn tbl-btn-sm" disabled={!target || !from || !to} data-testid="exclusion-preset-apply"
-          onClick={() => setElements([{ columnId: target as LocalId, operator: "=" }, { expression: `daterange(${phys(from)}, ${phys(to)}, '[]')`, operator: "&&" }])}>
+          onClick={() => setElements([{ columnId: target as LocalId, operator: "=" }, { expression: `${rangeFunctionFor(table.columns.find((x) => x.id === from)?.dataType)}(${phys(from)}, ${phys(to)}, '[]')`, operator: "&&" }])}>
           この形にする
         </button>
       </div>
@@ -437,8 +454,8 @@ function ExclusionEditor({
       <label className="constraint-editor-field">
         <span>索引の種類</span>
         <select value={c.method ?? "gist"} onChange={(e) => onUpdate({ method: e.target.value === "gist" ? undefined : e.target.value } as Partial<ExclusionConstraint>)}>
-          <option value="gist">gist (既定。期間の重なりに使う)</option>
-          <option value="spgist">spgist</option>
+          <option value="gist">期間の重なりに使う索引 (既定。gist)</option>
+          <option value="spgist">空間を分けて持つ索引 (spgist)</option>
         </select>
       </label>
       <label className="constraint-editor-field">
