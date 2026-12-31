@@ -62,9 +62,11 @@ export function transitionNeeds(from: ApprovalState, to: ApprovalState): Role | 
 export type ApprovalStatus = "none" | ApprovalState | "stale";
 
 /** いまの内容の印と突き合わせた状態。承認済みなのに内容が変わっていれば stale */
-export function effectiveStatus(a: Approval | undefined, currentHash: string | null): ApprovalStatus {
+export function effectiveStatus(a: Approval | undefined, currentHash: string | null | readonly string[]): ApprovalStatus {
   if (!a) return "none";
-  if (a.state === "approved" && a.hash && currentHash && a.hash !== currentHash) return "stale";
+  // いまの印は、複数 (いまの計算と、前の計算) で渡せる。どれかと一致すれば、変わっていない (#1845)
+  const now = currentHash === null ? [] : typeof currentHash === "string" ? [currentHash] : currentHash;
+  if (a.state === "approved" && a.hash && now.length && !now.includes(a.hash)) return "stale";
   return a.state;
 }
 export const STATUS_LABELS: Record<ApprovalStatus, string> = { none: "未申請", ...APPROVAL_LABELS, stale: "承認後に変更" };
@@ -73,8 +75,35 @@ export const entityLabel = (kind: OpsEntityKind): string => OPS_ENTITY_LABELS[ki
 
 /** 内容の印から外す項目 (承認の操作で変わる・保存のたびに変わるもの) */
 const VOLATILE_KEYS = new Set(["maturity", "updatedAt"]);
-/** 印を決めるための、安定した文字列 (キーを並べ替え、揮発する項目を除く。先頭の階層とその meta だけを対象にする) */
-export function canonicalForHash(value: unknown): string {
+
+/**
+ * 内容の印から外す、設計の最上位の `authoring` の中の項目 (#1845)。
+ * マーカー (`authoring.markers`) は AI とのやりとり (指示・質問・TODO・チャット) で、設計の中身ではない。足す・解決する・消すたびに
+ * 承認を取り直したり、再生成が要ると出たりしないように、印に入れない。
+ * `authoring` のほかの項目 (決めごと `decisions`・用語 `glossary`・注記 `notes`・試験の筋書き `testScenarios`) は、生成 (試験のコード・実装の判断) の
+ * 入力になるので、今までどおり印に入れる。マーカーを外したあと `authoring` が空になるときは、`authoring` が無いのと同じに扱う
+ * (はじめてマーカーを足して `authoring: { markers: [...] }` ができても、印は変わらない)。
+ */
+export const HASH_EXCLUDED_AUTHORING_KEYS: readonly string[] = ["markers"];
+
+/** 設計から、印に入れないマーカーを外した写し (最上位の `authoring.markers`。空になった `authoring` も外す)。差分の表示にも使う */
+export function withoutAuthoringMarkers<T>(value: T): T {
+  if (!isRecord(value) || !isRecord(value.authoring)) return value;
+  const authoring: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value.authoring)) if (!HASH_EXCLUDED_AUTHORING_KEYS.includes(k)) authoring[k] = v;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k !== "authoring") out[k] = v;
+    else if (Object.keys(authoring).length) out[k] = authoring;
+  }
+  return out as T;
+}
+
+/**
+ * 印を決めるための、安定した文字列 (キーを並べ替え、揮発する項目を除く。先頭の階層とその meta だけを対象にする)。
+ * 既定はマーカーも除く (#1845)。`legacy: true` は、この直しの前の計算 (マーカーを含む)。前に残した承認・生成の記録の印と突き合わせるときに使う。
+ */
+export function canonicalForHash(value: unknown, opts: { legacy?: boolean } = {}): string {
   const walk = (v: unknown, depth: number, parentIsMeta: boolean): unknown => {
     if (Array.isArray(v)) return v.map((x) => walk(x, depth + 1, false));
     if (isRecord(v)) {
@@ -88,5 +117,5 @@ export function canonicalForHash(value: unknown): string {
     }
     return v;
   };
-  return JSON.stringify(walk(value, 0, false));
+  return JSON.stringify(walk(opts.legacy ? value : withoutAuthoringMarkers(value), 0, false));
 }

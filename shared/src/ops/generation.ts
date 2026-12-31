@@ -69,14 +69,15 @@ export const DRIFT_LABELS: Record<DriftState, string> = {
 export interface DriftSourceChange { kind: OpsEntityKind; id: string; state: "changed" | "deleted" }
 export interface DriftRow { path: string; base?: GenBase; state: DriftState; at: string; generator?: string; changedSources: DriftSourceChange[] }
 
-/** 記録といまの状態を突き合わせる。`current` は、設計の現在の印 ("kind:id" → hash。無ければ削除済み)、`outputNow` は生成物の現在の印 (null = ファイルがない) */
-export function computeDrift(file: GenerationFile, current: ReadonlyMap<string, string>, outputNow: (o: GenOutput) => string | null): DriftRow[] {
+/** 記録といまの状態を突き合わせる。`current` は、設計の現在の印 ("kind:id" → hash か、変わっていないとみなす印の並び。無ければ削除済み)、`outputNow` は生成物の現在の印 (null = ファイルがない) */
+export function computeDrift(file: GenerationFile, current: ReadonlyMap<string, string | readonly string[]>, outputNow: (o: GenOutput) => string | null): DriftRow[] {
   return file.outputs.map((o) => {
     const changedSources: DriftSourceChange[] = [];
     for (const s of o.sources) {
       const now = current.get(`${s.kind}:${s.id}`);
       if (now === undefined) changedSources.push({ kind: s.kind, id: s.id, state: "deleted" });
-      else if (now !== s.hash) changedSources.push({ kind: s.kind, id: s.id, state: "changed" });
+      // いまの印は複数 (いまの計算・前の計算など) で渡せる。どれかと一致すれば、変わっていない (#1845)
+      else if (typeof now === "string" ? now !== s.hash : !now.includes(s.hash)) changedSources.push({ kind: s.kind, id: s.id, state: "changed" });
     }
     const out = outputNow(o);
     const outputChanged = out !== null && !!o.outputHash && out !== o.outputHash;
