@@ -18,6 +18,7 @@ import { opsApi, type ApprovalDiffResult } from "../../utils/opsApi";
 import { reportFailure } from "../../utils/failureToast";
 import { showToast } from "../../utils/toast";
 import { generateUUID } from "../../utils/uuid";
+import { isImeComposing } from "../../utils/imeKeys";
 import { getUserName } from "../../utils/userIdentity";
 import { useLayoutComponents } from "../../store/layoutComponentStore";
 import { LayoutCanvas } from "../screen-layout/LayoutCanvas";
@@ -58,7 +59,7 @@ function TableFigure({ doc, onPick }: { doc: unknown; onPick: (id: string) => vo
         <thead><tr><th>カラム</th><th>物理名</th><th>型</th><th>必須</th></tr></thead>
         <tbody>
           {cols.map((c) => (
-            <tr key={String(c.id)} data-node-id={String(c.id)} onClick={() => onPick(String(c.id))} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") onPick(String(c.id)); }}>
+            <tr key={String(c.id)} data-node-id={String(c.id)} onClick={() => onPick(String(c.id))} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" && !isImeComposing(e)) onPick(String(c.id)); }}>
               <td>{String(c.name ?? "")}</td><td><code>{String(c.physicalName ?? "")}</code></td>
               <td>{String(c.dataType ?? "")}{c.length !== undefined ? `(${String(c.length)}${c.scale !== undefined ? `,${String(c.scale)}` : ""})` : ""}</td>
               <td>{c.notNull || c.primaryKey ? "はい" : "いいえ"}</td>
