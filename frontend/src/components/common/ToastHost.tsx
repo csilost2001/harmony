@@ -16,7 +16,16 @@ const SHOWN_WITH_RETRY_MS = 9000;
 const BATCH_MS = 4000;
 let batchSeq = 0;
 
-export function ToastHost() {
+/** 文が入りきらず、知らせの中でスクロールが要るか。要るものだけ押せる (スマホの幅。下の本文をふさがない #1862) */
+function markScrollable(el: HTMLDivElement | null) {
+  if (el) el.classList.toggle("toast--scrollable", el.scrollHeight > el.clientHeight + 1);
+}
+
+/**
+ * @param inHeader ヘッダーから出す知らせ。入力専用モード (集中モード) ではヘッダーと一緒に隠す
+ *   (body の直下に出す前は、ヘッダーの中にあったので隠れていた。その見た目を変えない)
+ */
+export function ToastHost({ inHeader = false }: { inHeader?: boolean } = {}) {
   const [items, setItems] = useState<ToastMessage[]>([]);
   useEffect(() => {
     const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -44,14 +53,15 @@ export function ToastHost() {
     return () => { off(); timers.forEach(clearTimeout); clearTimeout(batchTimer); };
   }, []);
   const host = typeof document !== "undefined" ? document.body : null;
+  const hostClass = inHeader ? "toast-host toast-host--header" : "toast-host";
   if (items.length === 0) {
-    const empty = <div className="toast-host" role="status" aria-live="polite" />;
+    const empty = <div className={hostClass} role="status" aria-live="polite" />;
     return host ? createPortal(empty, host) : empty;
   }
   const shown = (
-    <div className="toast-host" role="status" aria-live="polite" data-testid="toast-host">
+    <div className={hostClass} role="status" aria-live="polite" data-testid="toast-host">
       {items.map((t) => (
-        <div key={t.id} className={`toast toast--${t.kind}`} data-testid="toast">
+        <div key={t.id} ref={markScrollable} className={`toast toast--${t.kind}`} data-testid="toast">
           <i className={`bi ${t.kind === "success" ? "bi-check-circle-fill" : t.kind === "error" ? "bi-exclamation-octagon-fill" : "bi-info-circle-fill"}`} /> {t.text}
           {t.undo && (
             <button type="button" className="toast-retry" data-testid="toast-undo"

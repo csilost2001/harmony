@@ -3,9 +3,10 @@
  *
  * - ダッシュボード: パネルの操作 (ドラッグ / リサイズ・キーボード) の説明を出さない。
  *   たたんだ「はじめかた」の文と「押すと広げる」が、パネルの中に収まり、右でも下でも切れない
- * - 画面の設計: 部品を押してマーカーの欄を開いた状態で、長い知らせを出しても、出始めから透けず
- *   (不透明さが 1 のまま)、本文の欄の下に隠れず (知らせのどの点も、ほかの要素に覆われていない)、画面の幅に収まる
- * - どちらの画面も、横にはみ出さない
+ * - 画面の設計: 部品を押してマーカーの欄を開いた状態にする
+ * - どちらの画面も、知らせを出して、出始めから透けず (不透明さが 1 のまま)、本文の欄の下に隠れず
+ *   (知らせのどの点も、ほかの要素に覆われていない)、画面の幅に収まる。文が入る知らせは下の本文の操作をふさがず、
+ *   入りきらない長い知らせだけが押せて中でスクロールできる。横にはみ出さない
  * 768px 以上で説明が今までどおり出ることは、最後に幅を広げて確かめる。
  */
 import path from "node:path";
@@ -33,6 +34,61 @@ async function expectInside(inner: Locator, outer: Locator) {
   expect(a.y + a.height).toBeLessThanOrEqual(b.y + b.height + 1);
 }
 
+/**
+ * 知らせを出して、読めることを確かめる: 出始めから透けない・ほかの要素に覆われない・不透明・画面の中に収まる。
+ * 文が入る知らせは押せない (下の本文をふさがない)。入りきらない知らせだけ押せて、中でスクロールできる
+ */
+async function expectToastReadable(page: Page, text: string): Promise<Locator> {
+  const probe = text.slice(0, 12);
+  // 出してから 0.3 秒、描画のたびに知らせの不透明さを測る (透けると本文の文字と重なって読めない)
+  const minOpacity = await page.evaluate(async ([t, key]) => {
+    const m = await import("/src/utils/toast.ts");
+    m.showToast(t, "info");
+    let min = 1;
+    let seen = false;
+    const t0 = performance.now();
+    while (performance.now() - t0 < 300) {
+      await new Promise((ok) => requestAnimationFrame(ok));
+      const el = [...document.querySelectorAll<HTMLElement>('[data-testid="toast"]')].find((x) => x.textContent?.includes(key));
+      if (!el) continue;
+      seen = true;
+      min = Math.min(min, Number(getComputedStyle(el).opacity));
+    }
+    return seen ? min : -1;
+  }, [text, probe] as const);
+  expect(minOpacity).toBe(1);
+  const toast = page.getByTestId("toast").filter({ hasText: probe });
+  await expect(toast).toBeVisible();
+
+  const r = await toast.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const pointer = cs.pointerEvents;
+    const scrollable = el.scrollHeight > el.clientHeight + 1;
+    // 知らせの中の点を細かく調べ、ほかの要素が上に重なっていないか (隠れていないか)。
+    // elementFromPoint は押せない要素を返さないので、調べる間だけ押せる形にする
+    el.style.pointerEvents = "auto";
+    const covered: string[] = [];
+    for (let y = box.top + 4; y < box.bottom - 2; y += 10) {
+      for (let x = box.left + 4; x < box.right - 2; x += 20) {
+        const hit = document.elementFromPoint(x, y);
+        if (hit && !el.contains(hit)) covered.push(`${hit.tagName.toLowerCase()}.${[...hit.classList].join(".")}`);
+      }
+    }
+    el.style.pointerEvents = "";
+    return { left: box.left, right: box.right, bottom: box.bottom, vw: document.documentElement.clientWidth, vh: window.innerHeight, bg: cs.backgroundColor, overflowY: cs.overflowY, pointer, scrollable, covered: [...new Set(covered)] };
+  });
+  expect(r.covered).toEqual([]);
+  expect(r.bg).toMatch(/^rgb\(/); // 不透明 (rgba の透け無し)
+  expect(r.left).toBeGreaterThanOrEqual(0);
+  expect(r.right).toBeLessThanOrEqual(r.vw);
+  expect(r.bottom).toBeLessThanOrEqual(r.vh);
+  // 入りきらない長い文は、知らせの中でスクロールして読める (そのときだけ押せる)。入る文は押せない (下の本文を押せる)
+  if (r.scrollable) expect(r.overflowY).toBe("auto");
+  expect(r.pointer).toBe(r.scrollable ? "auto" : "none");
+  return toast;
+}
+
 test.describe("スマホの幅 (390px) のダッシュボードと画面の設計 (#1862)", () => {
   test.use({ viewport: { width: 390, height: 844 }, colorScheme: "dark", hasTouch: true });
 
@@ -57,6 +113,9 @@ test.describe("スマホの幅 (390px) のダッシュボードと画面の設�
     }, { timeout: 5000 }).toBe(true);
     await expectInside(line.locator(".panel-collapsed-hint"), started);
     expect(await line.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    // 知らせ: 短い文は下の本文をふさがない・長い文は中でスクロール。どちらも本文に隠れず読める
+    await expectToastReadable(page, "AI に渡す文をコピーしました (未解決 2 件)。Claude Code などに貼り付けてください");
+    await expectToastReadable(page, LONG_NOTICE);
     expect(await overflowX(page)).toBeLessThanOrEqual(1);
     if (process.env.HARMONY_SHOTS_DIR) await page.screenshot({ path: path.join(process.env.HARMONY_SHOTS_DIR, "phone-dashboard-390.png") });
 
@@ -75,47 +134,7 @@ test.describe("スマホの幅 (390px) のダッシュボードと画面の設�
     await designer.locator(`[data-node-id="${NODE_ID}"]`).first().click();
     await expect(designer.getByTestId("marker-panel").getByTestId("marker-add-input")).toBeVisible();
 
-    // 出してから 0.3 秒、描画のたびに知らせの不透明さを測る。出始めから透けない (透けると本文の文字と重なって読めない)
-    const minOpacity = await page.evaluate(async (text) => {
-      const m = await import("/src/utils/toast.ts");
-      m.showToast(text, "info");
-      let min = 1;
-      let seen = false;
-      const t0 = performance.now();
-      while (performance.now() - t0 < 300) {
-        await new Promise((ok) => requestAnimationFrame(ok));
-        const el = [...document.querySelectorAll<HTMLElement>('[data-testid="toast"]')].find((x) => x.textContent?.includes("並びだけの変更も含まれます"));
-        if (!el) continue;
-        seen = true;
-        min = Math.min(min, Number(getComputedStyle(el).opacity));
-      }
-      return seen ? min : -1;
-    }, LONG_NOTICE);
-    expect(minOpacity).toBe(1);
-    const toast = page.getByTestId("toast").filter({ hasText: "並びだけの変更も含まれます" });
-    await expect(toast).toBeVisible();
-
-    const r = await toast.evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      const bg = getComputedStyle(el).backgroundColor;
-      // 知らせの中の点を細かく調べ、ほかの要素が上に重なっていないか (隠れていないか)
-      const covered: string[] = [];
-      for (let y = box.top + 4; y < box.bottom - 2; y += 10) {
-        for (let x = box.left + 4; x < box.right - 2; x += 20) {
-          const hit = document.elementFromPoint(x, y);
-          if (hit && !el.contains(hit)) covered.push(`${hit.tagName.toLowerCase()}.${[...hit.classList].join(".")}`);
-        }
-      }
-      return { left: box.left, right: box.right, bottom: box.bottom, vw: document.documentElement.clientWidth, vh: window.innerHeight, bg, covered: [...new Set(covered)] };
-    });
-    expect(r.covered).toEqual([]);
-    expect(r.bg).toMatch(/^rgb\(/); // 不透明 (rgba の透け無し)
-    expect(r.left).toBeGreaterThanOrEqual(0);
-    expect(r.right).toBeLessThanOrEqual(r.vw);
-    expect(r.bottom).toBeLessThanOrEqual(r.vh);
-    // 長い文は知らせの中で読み切れる (入りきらなければ、知らせの中でスクロールできる)
-    const fits = await toast.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 || getComputedStyle(el).overflowY === "auto");
-    expect(fits).toBe(true);
+    await expectToastReadable(page, LONG_NOTICE);
     expect(await overflowX(page)).toBeLessThanOrEqual(1);
     if (process.env.HARMONY_SHOTS_DIR) await page.screenshot({ path: path.join(process.env.HARMONY_SHOTS_DIR, "phone-screen-design-toast-390.png") });
   });

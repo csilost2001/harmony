@@ -27,4 +27,17 @@ describe("ToastHost", () => {
     expect(undo).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("toast")).toBeNull();
   });
+
+  it("body の直下に出す (置き場所の重なりの順の下に隠れない)。ヘッダーから出すものには、集中モードで隠す印を付ける (#1862)", () => {
+    const { container, unmount } = render(<div style={{ position: "relative", zIndex: 20 }}><ToastHost inHeader /></div>);
+    act(() => { showToast("保存しました"); });
+    const host = screen.getByTestId("toast-host");
+    expect(host.parentElement).toBe(document.body);
+    expect(container.contains(host)).toBe(false);
+    expect(host.classList.contains("toast-host--header")).toBe(true);
+    unmount();
+    render(<ToastHost />);
+    act(() => { showToast("保存しました"); });
+    expect(screen.getByTestId("toast-host").classList.contains("toast-host--header")).toBe(false);
+  });
 });

@@ -63,7 +63,7 @@ export function CommonHeader({ notification }: Props) {
       <ReplaceDialog />
       <TourHost />
       <UpdateNotice />
-      <ToastHost />
+      <ToastHost inHeader />
       <LiveAnnouncer />
       <FocusTooltips />
       <ChangesHost />
