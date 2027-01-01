@@ -23,7 +23,7 @@ export async function askDeploy(rest, { reissueOf, refusePermit, permitRow, aske
   if (!/^[0-9a-f]{40}$/.test(opt.sha)) throw new Stop(2, "--sha は、出す版の 40 桁です (短い番号・枝の名前は使えません)");
   if (opt.expires !== undefined && !/^\d{1,6}$/.test(String(opt.expires))) throw new Stop(2, "--expires は分の数です");
   const r = await callOnce("POST", "/api/agent/permits", {
-    conversationId: needConv(), kind: "deploy", project: opt.project, envs, sha: opt.sha, command: opt.command, reason: cutText(mask(reason), 500),
+    conversationId: needConv(), kind: "deploy", project: opt.project, envs, sha: opt.sha, command: opt.command, cwd: process.cwd(), reason: cutText(mask(reason), 500),
     ...(opt.expires !== undefined ? { expiresInMin: Number(opt.expires) } : {}), ...reissueOf(opt.reissue),
   }, needToken());
   if (r.status !== 201) throw refusePermit(r, "反映の申請を出せません");
@@ -31,6 +31,7 @@ export async function askDeploy(rest, { reissueOf, refusePermit, permitRow, aske
   console.log(`harbor: 許可の依頼 #${id} を出しました (本番への反映。まだ何も動かしていません。harbor は実行しません)。許可されると、この会話の受け箱に知らせが届きます`);
   for (const row of r.data.rows ?? []) console.log(permitRow(row));
   console.log("  使えるのはこの会話だけ・1 回だけ・許可から 2 時間まで。許可が届いたら、命令を流すフォルダに門番 (.claude/settings.json などの PreToolUse に harbor-gate.mjs か html-qa.mjs grant-hook) があるかで分ける");
+  console.log("  ほかのプロジェクトの環境へ、登録した窓口として出したときは、いまのフォルダで流すときだけ使える。命令の頭に cd を足さない");
   console.log(`  門番のあるフォルダ: --use は打たない (先に打つと許可を使い切り、反映が止められる)。この命令だけを、何も足さずに 1 回流す: ${opt.command}`);
   console.log(`  門番の無いフォルダ: 実行する直前に harbor.mjs permit show ${id} --scope "${opt.command}" --use。通ったときだけ、その命令を 1 回流す`);
   for (const e of envs) console.log(`  終わったら、環境ごとに: harbor.mjs permit result ${id} --env "${e}" --done|--failed|--rolled-back --summary "…"`);

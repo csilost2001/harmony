@@ -9,7 +9,7 @@ import { EXPLAIN_USAGE } from "./_explain.mjs";
 import { FORM, readShort, SHORT_NAMES } from "./_explain-short.mjs";
 
 export const ENVS_USAGE = `使い方: harbor.mjs permit ask --kind deploy-env --envs-file <JSON のファイル> ${EXPLAIN_USAGE} [--reason "<理由>"] [--expires <分>] [--reissue <番号>]
-ファイルの中身: [{"project":"<略号>","name":"本番","tier":"production|staging|other","method":"manual|ci","url":"https://…","triggerBranch":"main" か "noPushTrigger":true,"evidence":"<何を見て確かめたか・いつ>","runbook":"<手順>","undoPlan":"<戻し方。戻すためにすること>","liveSha":"<いま動いている版 40 桁>"}, …] (ほかに ciEnvironment・ciWorkflow・providerLabel・protectionNote)`;
+ファイルの中身: [{"project":"<略号>","name":"本番","tier":"production|staging|other","method":"manual|ci","url":"https://…","triggerBranch":"main" か "noPushTrigger":true,"evidence":"<何を見て確かめたか・いつ>","runbook":"<手順>","undoPlan":"<戻し方。戻すためにすること>","liveSha":"<いま動いている版 40 桁>"}, …] (反映を実行する窓口が別のプロジェクトなら window (略号)・windowRepo・windowSha。ほかに ciEnvironment・ciWorkflow・providerLabel・protectionNote)`;
 
 /** 頼みがこの種類か (値の無い --kind は、ほかの読み方に任せる) */
 export const isEnvsAsk = (rest) => rest.some((a, i) => a === "--kind=deploy-env" || (a === "--kind" && rest[i + 1] === "deploy-env"));

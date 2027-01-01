@@ -15,6 +15,7 @@ import { FORM, readShort, readWhere, SHORT_NAMES } from "./_explain-short.mjs";
 import { asCaller, tellTarget } from "./_permit-conversation.mjs";
 import { askEnvs, isEnvsAsk } from "./permit-envs.mjs";
 import { askDeploy, isDeployAsk } from "./permit-deploy.mjs";
+import { cdHeadNote, withoutCdHead } from "./_cd-head.mjs";
 import { addBody, cmdContinue, cmdPlaces, cmdWindow, refuseAdd } from "./permit-add.mjs";
 
 // 人に押してもらう「許可の依頼」(カード HB-546・docs/handwritten/c546-permit.md)。出しただけでは効かない。人が許可すると harbor が実行し、結果が受け箱に届く
@@ -46,7 +47,8 @@ async function listEntrusted() {
   if (r.status !== 200) throw refusePermit(r, "任された依頼を読めません");
   const e = r.data.entrust;
   if (!e) return console.log("harbor: 今は、任されていません");
-  console.log(`harbor: ${jst(e.endsAt)} まで任されています${e.auto ? "・自律モード" : ""} (${e.kinds.join("・")})。この 24 時間に ${e.used} 件${e.limit ? `・限りに達しました (${e.limit})。残りは利用者が答えます` : ""}`);
+  // 2099 年の終わりは、自律モードの「止めるまで」の印 (server の OPEN_ENDS)。時刻として出さない (課題 #258)
+  console.log(`harbor: ${new Date(e.endsAt).getTime() >= Date.UTC(2099, 0, 1) ? "止めるまで" : `${jst(e.endsAt)} まで`}任されています${e.auto ? "・自律モード" : ""} (${e.kinds.join("・")})。この 24 時間に ${e.used} 件${e.limit ? `・限りに達しました (${e.limit})。残りは利用者が答えます` : ""}`);
   for (const p of r.data.permits) {
     console.log(`\n許可の依頼 #${p.id} ${p.projectName ?? "harbor の全体"}: ${p.title}${p.requesterRole === "global" ? " (自分で頼んだもの)" : ""}\n  理由: ${p.reason}`);
     if (p.op) {
@@ -133,7 +135,7 @@ export async function cmdPermit(args) {
     if (pos.length !== 1 || !/^#?\d+$/.test(pos[0])) throw new Stop(2, PERMIT_USAGE);
     if (opt.use && opt.scope === undefined) throw new Stop(2, "--use (使って閉じる) には、これから実行する範囲 --scope が要ります");
     const n = Number(pos[0].replace("#", ""));
-    const body = { ...(opt.scope !== undefined ? { scope: String(opt.scope) } : {}), ...(opt.use ? { use: true } : {}) };
+    const body = { ...(opt.scope !== undefined ? { scope: String(opt.scope) } : {}), ...(opt.use ? { use: true, cwd: process.cwd() } : {}) };
     const again = { head: ["show", n], rest: [...(opt.scope !== undefined ? ["--scope", String(opt.scope)] : []), ...(opt.use ? ["--use"] : [])] };
     const r = await asCaller(n, opt.code, { op: "show", ...body }, again, () => callOnce("POST", `/api/agent/permits/${n}/show`, { conversationId: needConv(), ...body }, needToken()));
     const c = r.data?.consent ?? r.data?.details?.consent;
@@ -166,7 +168,7 @@ export async function cmdPermit(args) {
     const gateKey = String(opt["use-key"] ?? randomUUID());
     const why = [];
     for (const p of found.slice(0, 5)) {
-      const r = await callOnce("POST", `/api/agent/permits/${p.id}/show`, { conversationId: needConv(), scope, use: true, gateKey }, needToken());
+      const r = await callOnce("POST", `/api/agent/permits/${p.id}/show`, { conversationId: needConv(), scope, use: true, gateKey, cwd: process.cwd() }, needToken());
       if (r.status === 200) return console.log(`harbor: 許可 #${p.id} を使いました (実行したら permit result ${p.id} --done|--failed --summary "…")`);
       if (r.status !== 409) throw refusePermit(r, "許可を使えません");
       why.push(`#${p.id}: ${(r.data?.consent ?? r.data?.details?.consent)?.reasons?.join("・") ?? r.data?.message ?? "使えません"}`);
@@ -223,17 +225,21 @@ export async function cmdPermit(args) {
     const where = readWhere(opt);
     if (!String(opt.scope ?? "").trim()) throw new Stop(2, "--scope (これから打つ命令 1 つの全文。命令でない操作なら、範囲 (コンテナの名前など)) が要ります。人に見え、許可の頁に出ます");
     const explain = readShort(opt);
+    // 使うのがこの会話のときだけ。ほかの会話 (窓口など) の場所は分からないので、頼まれた形のまま
+    const bare = opt["for-window"] || opt["for-conversation"] !== undefined ? null : withoutCdHead(opt.scope);
+    if (bare !== null) opt.scope = bare;
     if (opt.expires !== undefined && !/^\d{1,6}$/.test(String(opt.expires))) throw new Stop(2, "--expires は分の数です");
     const part = (k, max) => cutText(mask(String(opt[k]).trim()), max);
     const ar = await callOnce("POST", "/api/agent/permits", {
       conversationId: needConv(), kind: "action", ...FORM, shape: 1, ...where, // 結べるのに結んでいなければ、server が訳を付けて断る (HB-1071)
       action: part("action", 200), scope: part("scope", 400), ...explain,
       // 使うのがこの会話なら、台本を動かす場所の見本に、いまの場所を使う (HB-1114)
-      ...(opt["for-window"] || opt["for-conversation"] !== undefined ? {} : { cwd: process.cwd() }), ...(opt["as-is"] !== undefined ? { asIs: mask(String(opt["as-is"]).trim()) } : {}),
+      ...(opt["for-window"] || opt["for-conversation"] !== undefined ? {} : { cwd: process.cwd() }), ...(bare !== null ? { cdHead: true } : {}), ...(opt["as-is"] !== undefined ? { asIs: mask(String(opt["as-is"]).trim()) } : {}),
       ...(opt.reason ? { reason: cutText(mask(String(opt.reason)), 500) } : {}), ...(opt.guarded ? { guarded: true } : {}), ...(opt["for-window"] ? { forWindow: true } : {}), ...(opt["for-conversation"] !== undefined ? { forConversation: String(opt["for-conversation"]) } : {}),
       ...(opt.card ? { card: String(opt.card) } : {}), ...(opt.expires !== undefined ? { expiresInMin: Number(opt.expires) } : {}), ...reissueOf(opt.reissue),
     }, needToken());
     if (ar.status !== 201) throw refusePermit(ar, "依頼を出せません");
+    if (bare !== null) console.log(cdHeadNote(part("scope", 400)));
     if (opt["for-window"]) console.log(`harbor: 許可の依頼 #${ar.data.id} を出しました (操作の許可。使うのは: ${ar.data.useBy})。人が押すと、この会話と窓口の両方の受け箱に知らせが届きます。使って結果を書くのは窓口で、この会話ができるのは permit show ${ar.data.id} (読む) と permit withdraw ${ar.data.id} (取り下げ) だけです`);
     else if (opt["for-conversation"] !== undefined) console.log(`harbor: 許可の依頼 #${ar.data.id} を出しました (操作の許可。harbor は実行しません)。人が押すと、この会話の受け箱に知らせが届きます。この会話ができるのは permit show ${ar.data.id} (読む) と permit withdraw ${ar.data.id} (取り下げ) だけです。${tellTarget(ar.data.id, part("scope", 400))}`);
     else console.log(`harbor: 許可の依頼 #${ar.data.id} を出しました (操作の許可。harbor は実行しません)。許可の頁 (/permits/${ar.data.id}) か「あなたの番」で人が押すと、この会話の受け箱に知らせが届きます。届いたら permit show ${ar.data.id} --scope "<範囲>" --use で 1 回だけ使い、実行して permit result ${ar.data.id} --done|--failed --summary "…" で結果を書き戻します`);
