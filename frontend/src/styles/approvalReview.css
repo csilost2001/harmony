@@ -41,7 +41,7 @@
 .apr-clouds { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
 .apr-cloud path { fill: none; stroke: var(--hm-danger); stroke-width: 2; opacity: 0.45; }
 .apr-cloud polygon { fill: var(--hm-danger); opacity: 0.55; }
-.apr-cloud text { fill: var(--hm-bg); font-size: 13px; font-weight: 700; text-anchor: middle; }
+.apr-cloud text { fill: var(--hm-bg); font-size: calc(13px * var(--hm-font-scale)); font-weight: 700; text-anchor: middle; }
 .apr-cloud.is-on path { opacity: 1; stroke-width: 2.5; }
 .apr-cloud.is-on polygon { opacity: 1; }
 
@@ -58,7 +58,7 @@
 /* 三角の番号 */
 .apr-no { flex: none; }
 .apr-no polygon { fill: var(--hm-danger); }
-.apr-no text { fill: var(--hm-bg); font-size: 13px; font-weight: 700; text-anchor: middle; }
+.apr-no text { fill: var(--hm-bg); font-size: calc(13px * var(--hm-font-scale)); font-weight: 700; text-anchor: middle; }
 
 /* 依頼の理由・控えの有無 */
 .apr-info { display: flex; flex-direction: column; gap: 6px; }
