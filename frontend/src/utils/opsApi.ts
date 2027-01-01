@@ -16,6 +16,8 @@ export interface ApprovalDiffResult {
   before: unknown | null;
   after: unknown | null;
   request: { by: string; at: string; note?: string; ai?: boolean } | null;
+  /** いまの版の印 (承認・差し戻しのときに返す。見ている間に変わっていればサーバが断る) */
+  currentHash: string;
   nextStates: Array<{ to: ApprovalState; needs: Role }>;
 }
 export interface AuditEntry { at: string; actor: string; action: string; target?: string; detail?: string; via?: "ui" | "ai" | "server" }
@@ -36,7 +38,7 @@ export const opsApi = {
   revisionsSuggest: (since?: string) => call<RevisionSuggestion>("revisions.suggest", since ? { since } : {}),
   approvalsLoad: () => call<{ rows: ApprovalRow[]; problems: string[] }>("approvals.load"),
   approvalDiff: (kind: OpsEntityKind, id: string) => call<ApprovalDiffResult>("approvals.diff", { kind, id }),
-  approvalTransition: (kind: OpsEntityKind, id: string, to: ApprovalState, note?: string) => call<ApprovalRow>("approvals.transition", { kind, id, to, note }),
+  approvalTransition: (kind: OpsEntityKind, id: string, to: ApprovalState, note?: string, expectHash?: string) => call<ApprovalRow>("approvals.transition", { kind, id, to, note, ...(expectHash ? { expectHash } : {}) }),
   commentsLoad: () => call<{ threads: CommentThread[]; problems: string[] }>("reviewComments.load"),
   commentAdd: (p: { target?: { kind: OpsEntityKind; id: string; path?: string }; threadId?: string; text: string }) => call<{ threadId: string }>("reviewComments.add", p),
   commentResolve: (threadId: string, resolved: boolean) => call<{ ok: true }>("reviewComments.resolve", { threadId, resolved }),

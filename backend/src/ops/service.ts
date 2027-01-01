@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
-  allowedTransitions, cleanActor, lastApprovedEvent, lastApprovedHash, computeDrift, withoutAuthoringMarkers, effectiveStatus, isOpsEntityKind, isSafeRelPath, jsonDiff, MAX_APPROVAL_HISTORY, MAX_COMMENT_CHARS, MAX_GEN_SOURCES, MAX_MESSAGES_PER_THREAD, MAX_THREADS,
+  allowedTransitions, cleanActor, historyCarryingApprovedHash, lastApprovedEvent, lastApprovedHash, computeDrift, withoutAuthoringMarkers, effectiveStatus, isOpsEntityKind, isSafeRelPath, jsonDiff, MAX_APPROVAL_HISTORY, MAX_COMMENT_CHARS, MAX_GEN_SOURCES, MAX_MESSAGES_PER_THREAD, MAX_THREADS,
   OPS_ENTITY_LABELS, STATUS_LABELS, transitionNeeds, GEN_BASES,
   type Approval, type ApprovalState, type ApprovalStatus, type CommentTarget, type DriftRow, type GenBase, type GenOutput, type GenSource, type JsonChange, type NotifyMessage, type OpsEntityKind,
 } from "@harmony/shared";
@@ -64,7 +64,8 @@ const approvalSnapFile = (root: string, kind: OpsEntityKind, id: string, hash: s
 async function writeApprovalSnapshot(root: string, kind: OpsEntityKind, id: string, hash: string, content: unknown): Promise<void> {
   await fs.mkdir(approvalSnapDir(root), { recursive: true });
   await ensureHiddenDir(root);
-  await fs.writeFile(approvalSnapFile(root, kind, id, hash), JSON.stringify(content), { flag: "w", encoding: "utf-8" });
+  // 写しにはマーカーを入れない (承認の印にも入らない。AI とのやりとりで、設計の中身ではない)
+  await fs.writeFile(approvalSnapFile(root, kind, id, hash), JSON.stringify(withoutAuthoringMarkers(content)), { flag: "w", encoding: "utf-8" });
 }
 
 /** 設計の種類 → 保存前の版の種類 (fileVersions の resourceType) */
@@ -95,6 +96,8 @@ export interface ApprovalDiffResult {
   basis: "snapshot" | "backup" | "none";
   /** basis が none のときの理由 (人が読む文) */
   message?: string;
+  /** いまの版の印。承認・差し戻しのときに expectHash として返すと、見ている間に変わっていれば断る */
+  currentHash: string;
   /** 前の版 (前に承認した内容) といまの版。マーカーは外してある */
   before: unknown | null;
   after: unknown | null;
@@ -116,7 +119,7 @@ export async function approvalDiff(root: string, kindRaw: unknown, idRaw: unknow
   const ev = lastApprovedEvent(a);
   const reqEv = a ? [...a.history].reverse().find((h) => h.state === "review") : undefined;
   const base = {
-    kind, id, name: await nameOfEntity(root, kind, id), status, state: a?.state ?? null,
+    kind, id, name: await nameOfEntity(root, kind, id), status, state: a?.state ?? null, currentHash: contentHash(now),
     approved: ev ? { by: ev.by, at: ev.at } : null,
     after: withoutAuthoringMarkers(now),
     request: a?.state === "review" && reqEv ? { by: reqEv.by, at: reqEv.at, ...(reqEv.note ? { note: reqEv.note } : {}), ...(reqEv.ai ? { ai: true } : {}) } : null,
@@ -128,7 +131,7 @@ export async function approvalDiff(root: string, kindRaw: unknown, idRaw: unknow
   return { ...base, basis: found.basis, before: withoutAuthoringMarkers(found.content) };
 }
 
-export async function transitionApproval(root: string, actorRaw: unknown, p: { kind: unknown; id: unknown; to: unknown; note?: unknown }): Promise<ApprovalRow> {
+export async function transitionApproval(root: string, actorRaw: unknown, p: { kind: unknown; id: unknown; to: unknown; note?: unknown; expectHash?: unknown }): Promise<ApprovalRow> {
   const actor = cleanActor(actorRaw);
   if (!isOpsEntityKind(p.kind) || typeof p.id !== "string") throw new Error("設計の種類と id を指定してください");
   const to = p.to as ApprovalState;
@@ -138,6 +141,10 @@ export async function transitionApproval(root: string, actorRaw: unknown, p: { k
   const hash = content === null ? null : contentHash(content);
   if (!hash) throw new Error(`${OPS_ENTITY_LABELS[p.kind]}「${p.id}」が見つかりません`);
   const kind = p.kind, id = p.id;
+  // 見た版と、いま承認する版が同じか (承認の確認を見ている間に AI などが直していれば断る。画面は読み直して差を出し直す。#1856)
+  if (typeof p.expectHash === "string" && p.expectHash && p.expectHash !== hash) {
+    throw new Error("見ている間に、この設計が変わりました。読み直して、変わった所を確かめてください");
+  }
   const candidates = contentHashCandidates(content);
   let result: Approval | undefined;
   await approvalsStore.update(root, async (f) => {
@@ -151,7 +158,7 @@ export async function transitionApproval(root: string, actorRaw: unknown, p: { k
     // 承認するときは、その内容の写し (承認の控え) を残す。あとで変わったときに、変わった所を見せるため (#1856)
     if (to === "approved") await writeApprovalSnapshot(root, kind, id, hash, content);
     const event = { state: to, by: actor || "(名前なし)", at: new Date().toISOString(), ...(note ? { note } : {}), ...(to === "approved" ? { hash } : {}) };
-    const next: Approval = { kind, id, state: to, ...(to === "approved" ? { hash } : {}), history: [...(cur?.history ?? []), event].slice(-MAX_APPROVAL_HISTORY) };
+    const next: Approval = { kind, id, state: to, ...(to === "approved" ? { hash } : {}), history: [...historyCarryingApprovedHash(cur), event].slice(-MAX_APPROVAL_HISTORY) };
     f.items = cur ? f.items.map((a) => (a === cur ? next : a)) : [...f.items, next];
     result = next;
     return f;
@@ -183,7 +190,7 @@ export async function requestApprovalByAi(root: string, p: { kind: unknown; id: 
     const at = new Date().toISOString();
     // 承認後に変更のときは、下書きに戻してから頼む (人の操作の「下書きに戻す → 承認を依頼」と同じ並び)。前の承認の印は履歴に残り、差の基準になる
     const events = [...(status === "stale" ? [{ state: "draft" as const, by: "AI", at, note: "承認のあとの変更を確かめてもらうため", ai: true as const }] : []), { state: "review" as const, by: "AI", at, note: reason, ai: true as const }];
-    const next: Approval = { kind, id, state: "review", history: [...(cur?.history ?? []), ...events].slice(-MAX_APPROVAL_HISTORY) };
+    const next: Approval = { kind, id, state: "review", history: [...historyCarryingApprovedHash(cur), ...events].slice(-MAX_APPROVAL_HISTORY) };
     f.items = cur ? f.items.map((a) => (a === cur ? next : a)) : [...f.items, next];
     result = next;
     return f;

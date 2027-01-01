@@ -107,6 +107,58 @@ describe("承認の控え", () => {
     expect(changes.map((c) => c.title)).toEqual(["注記を足した"]);
   });
 
+  it("控えの無い古い承認: 承認済みから離れても (AI の依頼・下書きに戻す・差し戻し)、保存前の版から前の版を探せる", async () => {
+    const oldApproval = async () => {
+      const raw = JSON.parse(await fs.readFile(path.join(ROOT, "harmony", "tables", "orders.json"), "utf-8"));
+      await approvalsStore.update(ROOT, (f) => { f.items = [{ kind: "table", id: "orders", state: "approved", hash: contentHash(raw), history: [{ state: "approved", by: "昔の人", at: ts }] }]; return f; });
+    };
+    // AI が直して頼む (承認後に変更 → 下書き → 承認待ち)
+    await oldApproval();
+    await changeTable();
+    await requestApprovalByAi(ROOT, { kind: "table", id: "orders", reason: "備考の桁を広げました" });
+    const d = await approvalDiff(ROOT, "table", "orders");
+    expect(d.status).toBe("review");
+    expect(d.basis).toBe("backup");
+    expect(summarizeApprovalChanges("table", d.before, d.after).changes).toHaveLength(2);
+    // 人が差し戻しても、前の版を探せる
+    await transitionApproval(ROOT, "太郎", { kind: "table", id: "orders", to: "rejected", note: "桁は 200 のままに" });
+    expect((await approvalDiff(ROOT, "table", "orders")).basis).toBe("backup");
+
+    // 人が下書きに戻してから頼み直す
+    await writeTable("orders", table(), ROOT);
+    await oldApproval();
+    await changeTable();
+    await transitionApproval(ROOT, "花子", { kind: "table", id: "orders", to: "draft" });
+    await transitionApproval(ROOT, "花子", { kind: "table", id: "orders", to: "review" });
+    const d2 = await approvalDiff(ROOT, "table", "orders");
+    expect(d2.basis).toBe("backup");
+    expect(summarizeApprovalChanges("table", d2.before, d2.after).changes).toHaveLength(2);
+  });
+
+  it("見た版と承認する版が違えば、承認・差し戻しを断る (見ている間に変わったとき)", async () => {
+    await approve();
+    await changeTable();
+    const seen = await approvalDiff(ROOT, "table", "orders");
+    await writeTable("orders", table({ comment: "見ている間の変更" }), ROOT);
+    await expect(transitionApproval(ROOT, "太郎", { kind: "table", id: "orders", to: "approved", expectHash: seen.currentHash })).rejects.toThrow(/見ている間に/);
+    await expect(transitionApproval(ROOT, "太郎", { kind: "table", id: "orders", to: "rejected", note: "x", expectHash: seen.currentHash })).rejects.toThrow(/見ている間に/);
+    expect((await approvalDiff(ROOT, "table", "orders")).status).toBe("stale"); // 記録は変わっていない
+    // 読み直した版なら通る
+    const again = await approvalDiff(ROOT, "table", "orders");
+    const r = await transitionApproval(ROOT, "太郎", { kind: "table", id: "orders", to: "approved", expectHash: again.currentHash });
+    expect(r.status).toBe("approved");
+  });
+
+  it("承認の控えに、マーカーは入れない", async () => {
+    await writeTable("orders", table({ authoring: { markers: [{ id: "m1", kind: "todo", body: "あとで", author: "human", createdAt: ts }] } }), ROOT);
+    await approve();
+    const dir = path.join(ROOT, ".harmony-ops", "approval-snapshots");
+    const [f] = await fs.readdir(dir);
+    const snap = JSON.parse(await fs.readFile(path.join(dir, f), "utf-8"));
+    expect(snap.authoring?.markers).toBeUndefined();
+    expect(snap.columns).toHaveLength(2);
+  });
+
   it("まだ承認されていない設計は、比べる前の版が無い", async () => {
     const d = await approvalDiff(ROOT, "table", "orders");
     expect(d.status).toBe("none");

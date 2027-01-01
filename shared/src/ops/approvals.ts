@@ -79,6 +79,20 @@ export function lastApprovedHash(a: Approval | undefined): string | null {
   for (let i = a.history.length - 1; i >= 0; i--) { const h = a.history[i]; if (h.state === "approved" && h.hash) return h.hash; }
   return null;
 }
+/**
+ * 承認済みから離れるときの履歴。控えを残す前の古い承認 (履歴の行に印が無い) は、いまの記録の最上位の印を、最後の承認の行に書き足す。
+ * 書き足さないと、承認済みでなくなったあと (下書き・承認待ち・差し戻し)、前の版を探す手がかりが無くなる (#1856)
+ */
+export function historyCarryingApprovedHash(a: Approval | undefined): ApprovalEvent[] {
+  const h = a?.history ?? [];
+  if (!a || a.state !== "approved" || !a.hash) return [...h];
+  for (let i = h.length - 1; i >= 0; i--) {
+    if (h[i].state !== "approved") continue;
+    if (h[i].hash) return [...h];
+    return h.map((e, j) => (j === i ? { ...e, hash: a.hash } : e));
+  }
+  return [...h];
+}
 /** 前の承認の履歴 (誰がいつ)。無ければ null */
 export function lastApprovedEvent(a: Approval | undefined): ApprovalEvent | null {
   if (!a) return null;

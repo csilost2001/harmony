@@ -16,6 +16,7 @@ import {
 import { mcpBridge } from "../../mcp/mcpBridge";
 import { opsApi, type ApprovalDiffResult } from "../../utils/opsApi";
 import { reportFailure } from "../../utils/failureToast";
+import { showToast } from "../../utils/toast";
 import { generateUUID } from "../../utils/uuid";
 import { getUserName } from "../../utils/userIdentity";
 import { useLayoutComponents } from "../../store/layoutComponentStore";
@@ -173,11 +174,19 @@ export function ApprovalReview({ kind, id, onClose, onHome, nextCount = 0, onNex
   const go = async (to: ApprovalState, reason?: string) => {
     setBusy(true);
     try {
-      await opsApi.approvalTransition(kind, id, to, reason);
+      // 見た版の印を渡す。見ている間に変わっていれば、サーバが断る (見ていない変更まで承認しない。#1856)
+      await opsApi.approvalTransition(kind, id, to, reason, to === "approved" || to === "rejected" ? data?.currentHash : undefined);
       setDone({ to, at: new Date().toISOString(), by: getUserName() || "(名前なし)" });
       setRejecting(false);
       onChanged?.();
-    } catch (e) { reportFailure(e, "承認の確認の操作"); } finally { setBusy(false); }
+    } catch (e) {
+      if (String((e as Error)?.message ?? e).includes("見ている間に")) {
+        // 読み直して、変わった所を出し直す (付けた印はファイルに入っているので残る)
+        showToast("見ている間に設計が変わりました。変わった所を読み直しました。もう一度確かめてください", "info");
+        setStep("diff"); setCur(0); setSeen(new Set());
+        load();
+      } else reportFailure(e, "承認の確認の操作");
+    } finally { setBusy(false); }
   };
   const rejectWithMarks = () => {
     const text = note.trim() || `印を ${marks.length} 件付けました: ${marks.map((m) => `${m.where} ${m.body}`).join(" / ")}`.slice(0, 1000);
