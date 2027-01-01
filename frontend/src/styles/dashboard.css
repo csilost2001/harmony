@@ -424,3 +424,9 @@
 }
 .panel-collapsed-line:hover { color: var(--hm-fg); }
 .panel-collapsed-hint { color: var(--hm-fg-faint); font-size: calc(11.5px * var(--hm-font-scale)); }
+
+/* スマホの幅 (768px 未満): 畳んだパネルの案内は、入りきらなければ折り返す (#1858) */
+@media (max-width: 767.98px) {
+  .panel-collapsed-line { flex-wrap: wrap; white-space: normal; }
+  .panel-collapsed-hint { min-width: 0; overflow-wrap: anywhere; }
+}

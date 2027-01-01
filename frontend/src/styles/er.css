@@ -327,3 +327,8 @@
 .er-export-menu button:hover {
   background: rgba(255,255,255,0.06);
 }
+
+/* スマホの幅 (768px 未満): 道具の段を折り返す (#1858) */
+@media (max-width: 767.98px) {
+  .er-toolbar { flex-wrap: wrap; padding-left: 8px; padding-right: 8px; }
+}

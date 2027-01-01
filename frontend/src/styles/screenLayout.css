@@ -764,3 +764,10 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 .sld-node-id-edit:hover:not(:disabled), .sld-node-id-edit:focus-visible { border-color: var(--hm-border-strong); color: var(--hm-fg-2); }
 .sld-node-id-edit:disabled { cursor: default; }
 .sld-btn-inline { display: inline-block; margin-left: 6px; padding: 1px 8px; }
+
+/* スマホの幅 (768px 未満): 図を幅いっぱいに。編集の道具は出さない (#1858) */
+.sld-phone { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.sld-phone-hint { margin: 0; padding: 8px 12px; color: var(--hm-fg-muted); font-size: calc(12px * var(--hm-font-scale)); border-bottom: 1px solid var(--hm-border); }
+.sld-phone-figure { flex: 1 1 auto; min-width: 0; }
+.sld-phone-figure .sld-canvas-scroll { padding: 8px; }
+.sld-phone .sld-node { cursor: pointer; }

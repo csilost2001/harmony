@@ -71,6 +71,7 @@ import { fieldKeyTarget, type DetailTab, type DetailTarget } from "./inspector/i
 import type { ScreenRefs } from "./inspector/behaviorModel";
 import { notifyRemoved } from "./useLayoutOps";
 import type { ScreenEditorView } from "../../store/tabStore";
+import { useIsPhone } from "../../hooks/useIsPhone";
 
 const VIEWPORTS: Array<{ key: string; label: string; icon: string; width: number }> = [
   { key: "pc", label: "PC", icon: "bi-display", width: 1200 },
@@ -529,6 +530,7 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
   }, [screenId, ensureEditing, setConverting, setConvertMessage, setPendingInit]);
 
   const hasLayout = !!doc?.layout;
+  const phone = useIsPhone();
   const { hasLegacyDesign, legacyKind } = useLegacyDesign(screenId, !!doc && !doc.layout);
   const screenNameById = useMemo(() => new Map(screens.map((s) => [s.id, s.name])), [screens]);
   const counts = useMemo(() => { let n = 0; walkLayout(nodes, () => { n++; }); return n; }, [nodes]);
@@ -570,9 +572,10 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
         editMode={editMode}
         title={<span className="fw-semibold">{title}<HelpHint topic="layout.overview" /></span>}
         // 「デザイン | 表で見る」は、紙面の道具がある (配置のある画面の) ときは道具の頭に置く (題の横に置くと、狭い幅で紙面の道具が重なって押せない)
-        leftTools={hasLayout ? undefined : viewSwitch}
+        leftTools={hasLayout && !phone ? undefined : viewSwitch}
         undoRedo={{ onUndo: host.undo, onRedo: host.redo, canUndo: host.canUndo, canRedo: host.canRedo, history: host.history, present: doc, onJump: host.jumpTo }}
-        centerTools={hasLayout ? (
+        // スマホの幅では、紙面の道具 (表示幅・密度・表示) を出さない (図を見て印を付けるだけ。#1858)
+        centerTools={hasLayout && !phone ? (
           <div className="sld-toolbar">
             {viewSwitch}
             <div className="sld-segmented" role="group" aria-label="表示幅">
@@ -682,6 +685,45 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
           </div>
         </div>
       ) : (
+        phone ? (
+        // スマホの幅 (768px 未満): 編集の道具を出さず、図を幅いっぱいに出す。部品を押すと、その部品に印 (マーカー) を付ける欄が開く (#1858)
+        <div className="sld-phone" data-testid="layout-phone">
+          <p className="sld-phone-hint">部品を押すと、その部品に印 (直してほしい所・質問) を付けられます。部品を置く・直すのは PC の画面で行います</p>
+          <div className="sld-phone-figure">
+            <LayoutCanvas
+              nodes={nodes}
+              items={items}
+              width={Math.max(320, Math.min(viewport.width, 1200))}
+              density={density}
+              showNotes={false}
+              sampleMode={sampleMode}
+              showMeasures={false}
+              previewState={previewState}
+              selectedId={selected ? selectedId : null}
+              selectedIds={selectedSet}
+              editable={false}
+              screenNameById={screenNameById}
+              issuesByNode={issuesByNode}
+              markerCountByNode={markerCountByNode}
+              components={components}
+              onSelect={(id) => {
+                setSelectedId(id);
+                let hit: Parameters<typeof markerAnchorForNode>[0] = null;
+                walkLayout(nodes, (n) => { if (!hit && n.id === id) hit = n; });
+                setMarkerAnchor(markerAnchorForNode(hit));
+                setMarkerFocus((n) => n + 1);
+              }}
+              onDrop={() => undefined}
+              editingId={null}
+              onStartInline={() => undefined}
+              onInlineCommit={() => undefined}
+              onInlineCancel={() => undefined}
+              onContextMenu={() => undefined}
+              onResizeColumns={() => undefined}
+            />
+          </div>
+        </div>
+        ) : (
         <div className="sld-body">
           <LayoutPalette
             editable={editable}
@@ -803,6 +845,7 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
           />
           )}
         </div>
+        )
       )}
 
       {registering && selected && (

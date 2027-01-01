@@ -72,7 +72,7 @@ async function addAndResolveOnNode(page: Page, panel: Locator, body: string, not
   await row.locator(".marker-resolve-btn").click();
   await row.locator(".marker-resolve-form textarea").click();
   await page.keyboard.type(note);
-  await row.getByRole("button", { name: "解決", exact: true }).click();
+  await row.locator(".marker-resolve-form-actions .btn-success").click();
   await expect(row).toHaveCount(0); // 解決済みは既定の表示から消える
   await expect.poll(async () => (await markersOnDisk()).find((m) => m.body === body), { timeout: 15000 })
     .toMatchObject({ resolution: note, resolvedAt: expect.any(String) });
@@ -131,5 +131,36 @@ test.describe("閲覧中の画面の設計のマーカー (#1853)", { tag: ["@re
     expect(saved.items).toEqual(designBefore.items);
     expect(saved.layout).toEqual(designBefore.layout);
     expect(saved.authoring?.markers).toHaveLength(3);
+  });
+});
+
+test.describe("スマホの幅の画面の設計: 図を幅いっぱいに出し、部品を押して印を付ける (#1858)", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const KEY2 = `screen-marker-phone-${Date.now()}`;
+  let ws2: OpenedWorkspace;
+  test.beforeAll(async () => {
+    test.skip(!(await isMcpRunning()), "backend 未起動");
+    ws2 = await setupTestWorkspace({ key: KEY2, fromExample: "retail" });
+  });
+  test.afterAll(async () => { await cleanupRealWorkspaces([KEY2]); });
+
+  test("編集の道具は出ず、部品を押すと、その部品を場所にした印の欄が開く。横にはみ出さない", async ({ page }) => {
+    await ws2.gotoActive(page, `/screen/design/${SCREEN_ID}`);
+    const designer = page.getByTestId("screen-layout-designer").filter({ visible: true });
+    await expect(designer.getByTestId("layout-phone")).toBeVisible({ timeout: 15000 });
+    await expect(designer.locator(".sld-body")).toHaveCount(0); // 部品の一覧・詳細 (PC の 3 列) は出さない
+    await expect(page.getByTestId("layout-viewport-pc")).toHaveCount(0);
+    await designer.locator(`[data-node-id="${NODE_ID}"]`).first().click();
+    const panel = designer.getByTestId("marker-panel");
+    await expect(panel.getByTestId("marker-anchor-select")).toHaveValue(`$.layout.nodes[${NODE_ID}]`);
+    await panel.getByTestId("marker-add-input").click();
+    await page.keyboard.type("スマホから: 行き先を確認して");
+    await panel.getByTestId("marker-add-btn").click();
+    await expect.poll(async () => {
+      const d = JSON.parse(await fs.readFile(path.join(ws2.workspacePath, "harmony", "screens", `${SCREEN_ID}.json`), "utf-8"));
+      return (d.authoring?.markers ?? []).find((m: { body: string }) => m.body === "スマホから: 行き先を確認して")?.anchor?.fieldPath;
+    }, { timeout: 15000 }).toBe(`$.layout.nodes[${NODE_ID}]`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    if (process.env.HARMONY_SHOTS_DIR) await page.screenshot({ path: path.join(process.env.HARMONY_SHOTS_DIR, "phone-screen-design.png") });
   });
 });

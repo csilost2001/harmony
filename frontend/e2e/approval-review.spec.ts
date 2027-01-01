@@ -115,3 +115,111 @@ test.describe("承認の控えと、変わった所を見てからの承認", ()
     await expect(page.getByTestId("today-approval")).toHaveCount(0, { timeout: 15000 });
   });
 });
+
+test.describe("スマホ (390px) で、変わった所を見て、印を付け、戻す・承認する (#1858)", () => {
+  test.use({ viewport: { width: 390, height: 844 }, colorScheme: "dark", hasTouch: true });
+  const KEY2 = `approval-phone-${Date.now()}`;
+  let ws2: OpenedWorkspace;
+  test.beforeAll(async () => {
+    test.skip(!(await isMcpRunning()), "backend 未起動");
+    ws2 = await setupTestWorkspace({ key: KEY2, fromExample: "retail" });
+    ai = new Client({ name: "e2e-ai-phone", version: "0" });
+    await ai.connect(new StreamableHTTPClientTransport(new URL(`http://localhost:${BACKEND_PORT}/mcp`)));
+    await tool("designer__workspace_open", { path: ws2.workspacePath });
+  });
+  test.afterAll(async () => { await ai?.close().catch(() => undefined); await cleanupRealWorkspaces([KEY2]); });
+
+  const noOverflow = async (page: Page) => {
+    const r = await page.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      const small: string[] = [];
+      for (const b of document.querySelectorAll<HTMLElement>(".apr-root button, .paq button")) {
+        const x = b.getBoundingClientRect();
+        if (x.width > 0 && x.height > 0 && (x.height < 44 || x.width < 44)) small.push(`${(b.textContent || b.getAttribute("aria-label") || "").trim()} ${Math.round(x.width)}x${Math.round(x.height)}`);
+      }
+      return { over: document.documentElement.scrollWidth - vw, small };
+    });
+    expect(r.over).toBeLessThanOrEqual(1);
+    expect(r.small).toEqual([]);
+  };
+
+  test("入口 → 変わった所を全部見る → 印を付けて戻す → AI が直す → 承認", async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.addInitScript(() => { try { localStorage.setItem("harmony.appTheme", "dark"); localStorage.setItem("harmony.userName", "設計者"); } catch { /* 保存できない環境 */ } });
+    // 承認済みにしてから、AI が 3 か所変えて、承認を頼む
+    await tool("designer__request_approval", { kind: "screen", id: "product-search", reason: "最初の承認をお願いします" });
+    await ws2.gotoActive(page, "/");
+    await page.getByTestId("phone-approval-card").filter({ hasText: "商品検索" }).click();
+    await page.getByTestId("apr-to-approve").click();
+    await page.getByTestId("apr-approve").click();
+    await expect(page.getByTestId("apr-done-title")).toHaveText("承認しました");
+    await page.getByTestId("apr-done-close").click();
+
+    const part = await tool("designer__get_design_part", { kind: "screen", id: "product-search" });
+    await tool("designer__patch_design", {
+      kind: "screen", id: "product-search", baseVersion: part.version, apply: true,
+      ops: [
+        { op: "replace", path: "/items/[id=productCode]/maxLength", value: 10 },
+        { op: "replace", path: "/layout/nodes/**[id=searchInventoryButton]/props/label", value: "在庫を調べる" },
+        { op: "remove", path: "/layout/nodes/**[id=text5]" },
+      ],
+    });
+    await tool("designer__request_approval", { kind: "screen", id: "product-search", reason: "商品コードの桁と、ボタンの言葉を直しました" });
+
+    // 入口: 確認を待つ設計が先頭
+    await ws2.gotoActive(page, "/");
+    const card = page.getByTestId("phone-approval-card").filter({ hasText: "商品検索" });
+    await expect(card).toContainText("3 か所", { timeout: 30000 });
+    await expect(card).toContainText("商品コードの桁と、ボタンの言葉を直しました");
+    await noOverflow(page);
+    await shot(page, "phone-0-home");
+    await card.click();
+
+    // 変わった所: 図の囲みと下の説明の番号が同じ。全部を順に見る
+    await expect(page.getByTestId("apr-current")).toContainText("項目「商品コード」の最大の文字数を変えた", { timeout: 15000 });
+    await expect(page.locator('[data-testid="apr-cloud"].is-on')).toHaveAttribute("data-no", "1");
+    await noOverflow(page);
+    await shot(page, "phone-1-diff");
+    await page.getByTestId("apr-next").click();
+    await expect(page.locator('[data-testid="apr-cloud"].is-on')).toHaveAttribute("data-no", "2");
+    await page.getByTestId("apr-next").click();
+    await expect(page.getByTestId("apr-current")).toContainText("を消した");
+    await expect(page.getByTestId("apr-next")).toHaveCount(0);
+
+    // 印: 図の部品を押して付ける
+    await page.getByTestId("apr-side-after").click();
+    await page.getByTestId("apr-figure-after").locator('[data-node-id="productCode"]').click();
+    await expect(page.getByTestId("apr-pin")).toContainText("商品コード");
+    await page.getByTestId("apr-pin-text").fill("桁は 20 のままにしてください");
+    await noOverflow(page);
+    await shot(page, "phone-2-pin");
+    await page.getByTestId("apr-pin-add").click();
+    await expect(page.getByTestId("apr-marks-count")).toHaveText("印 1 件");
+
+    // 承認の画面: 印があるので「印を付けて戻す」が主のボタン
+    await page.getByTestId("apr-to-approve").click();
+    await expect(page.getByTestId("apr-heading")).toHaveText("3 か所の変更を承認しますか");
+    await expect(page.getByTestId("apr-marks")).toContainText("桁は 20 のままにしてください");
+    await expect(page.getByTestId("apr-reject-marks")).toHaveClass(/btn-primary/);
+    await expect(page.getByTestId("apr-approve")).not.toHaveClass(/btn-primary/);
+    await noOverflow(page);
+    await shot(page, "phone-3-approve");
+    await page.getByTestId("apr-reject-marks").click();
+    await expect(page.getByTestId("apr-done-title")).toHaveText("差し戻しました");
+    const st = await tool("designer__get_approval_status", { kind: "screen", id: "product-search" });
+    expect(st.items[0].status).toBe("rejected");
+    await page.getByTestId("apr-done-close").click();
+
+    // AI が直して頼み直す → スマホで承認
+    const p2 = await tool("designer__get_design_part", { kind: "screen", id: "product-search" });
+    await tool("designer__patch_design", { kind: "screen", id: "product-search", baseVersion: p2.version, apply: true, ops: [{ op: "replace", path: "/items/[id=productCode]/maxLength", value: 20 }] });
+    await tool("designer__request_approval", { kind: "screen", id: "product-search", reason: "桁を 20 に戻しました" });
+    await ws2.gotoActive(page, "/");
+    await page.getByTestId("phone-approval-card").filter({ hasText: "桁を 20 に戻しました" }).click();
+    await page.getByTestId("apr-to-approve").click();
+    await page.getByTestId("apr-approve").click();
+    await expect(page.getByTestId("apr-done-title")).toHaveText("承認しました");
+    await expect(page.getByTestId("apr-done")).toContainText("承認");
+    await shot(page, "phone-4-approved");
+  });
+});

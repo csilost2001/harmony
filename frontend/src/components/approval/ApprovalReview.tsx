@@ -8,6 +8,7 @@
  * 承認と差し戻しは人だけの操作 (AI の道具には無い)。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useIsPhone } from "../../hooks/useIsPhone";
 import {
   APPROVAL_LABELS, OPS_ENTITY_LABELS, STATUS_LABELS, anchorPathColumn, anchorPathItem, anchorPathLayoutNode, summarizeApprovalChanges,
   type ApprovalChange, type ApprovalState, type LayoutNode, type MarkerEntityType, type OpsEntityKind,
@@ -23,19 +24,6 @@ import type { ScreenItem } from "../../types/v3/screen-item";
 import { ChangeClouds, ChangeNo, type CloudTarget } from "./ChangeClouds";
 import "../../styles/screenLayout.css";
 import "../../styles/approvalReview.css";
-
-const MOBILE_QUERY = "(max-width: 767.98px)";
-function useIsMobile(): boolean {
-  const [m, setM] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(MOBILE_QUERY).matches);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const mq = window.matchMedia(MOBILE_QUERY);
-    const on = () => setM(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return m;
-}
 
 const MARKER_TYPE: Partial<Record<OpsEntityKind, MarkerEntityType>> = { screen: "screen", table: "table", processFlow: "processFlow", view: "view", viewDefinition: "viewDefinition", sequence: "sequence" };
 type Rec = Record<string, unknown>;
@@ -119,7 +107,7 @@ export interface ApprovalReviewProps {
 }
 
 export function ApprovalReview({ kind, id, onClose, onHome, nextCount = 0, onNext, onChanged, onOpenDesign }: ApprovalReviewProps) {
-  const mobile = useIsMobile();
+  const mobile = useIsPhone();
   const [data, setData] = useState<ApprovalDiffResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [side, setSide] = useState<"before" | "after">("after");
@@ -200,7 +188,7 @@ export function ApprovalReview({ kind, id, onClose, onHome, nextCount = 0, onNex
   const header = (
     <header className="apr-top">
       <button type="button" className="apr-icon-btn" onClick={onHome} aria-label="ホームへ戻る" title="ホームへ戻る" data-testid="apr-home"><i className="bi bi-house" /></button>
-      <h2 className="apr-title"><span>{name}</span> <small>{OPS_ENTITY_LABELS[kind]}{data ? ` ・ ${STATUS_LABELS[data.status]}` : ""}</small></h2>
+      <h2 className="apr-title"><span>{name}</span> <small>{OPS_ENTITY_LABELS[kind]}{done ? ` ・ ${STATUS_LABELS[done.to]}` : data ? ` ・ ${STATUS_LABELS[data.status]}` : ""}</small></h2>
       <span className="apr-menu-wrap">
         <button type="button" className="apr-icon-btn" onClick={() => setMenu((v) => !v)} aria-label="その他" aria-haspopup="menu" aria-expanded={menu} data-testid="apr-more"><i className="bi bi-three-dots" /></button>
         {menu && (

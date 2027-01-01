@@ -15,6 +15,7 @@ import { PanelEmptyContext } from "./panelEmpty";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import "../../styles/dashboard.css";
+import { PhoneApprovalQueue } from "./PhoneApprovalQueue";
 
 const ResponsiveGridLayout = WidthProvider(Responsive);
 
@@ -233,6 +234,8 @@ export function DashboardView() {
 
   return (
     <div className="dashboard-view">
+      {/* スマホの幅だけ: 確認を待つ設計を先頭に (#1858。PC・タブレットの幅では何も出さない) */}
+      <PhoneApprovalQueue />
       <div className="dashboard-header">
         <h1 className="dashboard-title">
           <i className="bi bi-speedometer2" /> ダッシュボード

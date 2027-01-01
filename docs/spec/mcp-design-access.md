@@ -408,6 +408,15 @@ MCP の道具だけで設計を進めるときに足りなかった道具 ([調�
 | `designer__get_generation_brief` | コードを生成する前に集める情報を 1 つの文書にまとめる (処理フロー / 画面)。詳細は [code-generation.md](code-generation.md) §9.5 |
 | `designer__check_test_coverage` | 生成したテストが、テスト観点表のどれだけを覆うか |
 
+## 承認の状態と、承認の依頼 (#1857)
+
+| tool | 内容 |
+|---|---|
+| `designer__get_approval_status` | 承認の状態を読む (読み取り専用。`kind` と `id` を両方渡すとその 1 件、どちらも渡さないと全部)。状態 (下書き・承認待ち・承認済み・差し戻し・承認後に変更)・最後の操作・差し戻しの理由・承認の控えがあるか |
+| `designer__request_approval` | 理由 (`reason`、必須) をつけて、人に承認を頼む (状態を「承認待ち」にするだけ)。すでに承認待ち・承認済みで変わっていない設計は断る。承認のあとに変わった設計は、下書きに戻してから頼む (履歴に 2 行) |
+
+承認・差し戻しの道具は無い (人だけが画面で行う)。読み取り専用のモード (`HARMONY_MCP_MODE=readonly`) では `get_approval_status` だけが出る。詳細: [integration-ops.md](integration-ops.md) §6
+
 ## この Harmony の版 (読み取り専用)
 
 | tool | 内容 |
