@@ -19,21 +19,25 @@ const DESIGN_ROUTE: Record<OpsEntityKind, (id: string) => string> = {
 };
 
 export function ApprovalReviewHost() {
-  const [target, setTarget] = useState<ApprovalReviewTarget | null>(null);
-  const [queue, setQueue] = useState<ApprovalReviewTarget[]>([]);
   const location = useLocation();
   const navigate = useNavigate();
   const { wsPath } = useWorkspacePath();
+  const fromUrl = (search: string) => parseApprovalParam(new URLSearchParams(search).get("approval"));
+  const [target, setTarget] = useState<ApprovalReviewTarget | null>(() => fromUrl(location.search));
+  const [queue, setQueue] = useState<ApprovalReviewTarget[]>([]);
 
   useEffect(() => {
     const on = (e: Event) => setTarget((e as CustomEvent<ApprovalReviewTarget>).detail);
     window.addEventListener(APPROVAL_REVIEW_EVENT, on);
     return () => window.removeEventListener(APPROVAL_REVIEW_EVENT, on);
   }, []);
-  useEffect(() => {
-    const t = parseApprovalParam(new URLSearchParams(location.search).get("approval"));
+  // URL の `?approval=` が変わったら開く (effect でなく描画の中で直す)
+  const [seenSearch, setSeenSearch] = useState(location.search);
+  if (seenSearch !== location.search) {
+    setSeenSearch(location.search);
+    const t = fromUrl(location.search);
     if (t) setTarget(t);
-  }, [location.search]);
+  }
 
   const refreshQueue = useCallback(() => {
     opsApi.approvalsLoad().then((r) => setQueue(r.rows.filter((x) => x.status === "review" || x.status === "stale").map((x) => ({ kind: x.kind, id: x.id })))).catch(() => setQueue([]));

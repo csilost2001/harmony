@@ -8,7 +8,7 @@ export interface CloudTarget { no: number; ids: readonly string[] }
 interface Box { no: number; ids: string; x: number; y: number; w: number; h: number }
 
 /** 四角の周りを、外へふくらむ弧でなぞる (時計回り) */
-export function cloudPath(x: number, y: number, w: number, h: number, bump = 9): string {
+function cloudPath(x: number, y: number, w: number, h: number, bump = 9): string {
   const seg = (len: number) => Math.max(1, Math.round(len / (bump * 2)));
   const nx = seg(w), ny = seg(h);
   const sx = w / nx, sy = h / ny;

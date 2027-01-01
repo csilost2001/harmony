@@ -128,14 +128,27 @@ export function ApprovalReview({ kind, id, onClose, onHome, nextCount = 0, onNex
   const load = useCallback(() => {
     opsApi.approvalDiff(kind, id).then((d) => { setData(d); setError(null); }).catch((e) => setError(e instanceof Error ? e.message : String(e)));
   }, [kind, id]);
-  useEffect(() => { setData(null); setDone(null); setMarks([]); setStep("diff"); setCur(0); setSeen(new Set()); load(); }, [load]);
+  // 開く設計が変わったら、見ていた状態を初めに戻す (effect でなく描画の中で直す)
+  const target = `${kind}:${id}`;
+  const [loadedFor, setLoadedFor] = useState(target);
+  if (loadedFor !== target) {
+    setLoadedFor(target);
+    setData(null); setDone(null); setMarks([]); setStep("diff"); setCur(0); setSeen(new Set());
+  }
+  useEffect(() => { load(); }, [load]);
 
   const summary = useMemo(() => (data && data.basis !== "none" ? summarizeApprovalChanges(kind, data.before, data.after) : { changes: [], truncated: false }), [data, kind]);
   const changes = summary.changes;
   const current = changes[cur] ?? null;
-  useEffect(() => { if (current) setSeen((s) => (s.has(current.no) ? s : new Set([...s, current.no]))); }, [current]);
-  // 消した所は、前の版で見せる
-  useEffect(() => { if (current) setSide(current.type === "removed" ? "before" : "after"); }, [current]);
+  // 今の変更が変わったら、見た印を付け、消した所は前の版で見せる
+  const [shown, setShown] = useState<ApprovalChange | null>(null);
+  if (current !== shown) {
+    setShown(current);
+    if (current) {
+      setSeen((s) => (s.has(current.no) ? s : new Set([...s, current.no])));
+      setSide(current.type === "removed" ? "before" : "after");
+    }
+  }
 
   const can = (to: ApprovalState) => !!data?.nextStates.some((n) => n.to === to);
   const markerType = MARKER_TYPE[kind];
