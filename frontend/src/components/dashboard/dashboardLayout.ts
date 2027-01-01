@@ -46,8 +46,15 @@ export interface PanelDefault { id: string; defaultLayout: { w: number; h: numbe
 /**
  * 既定の並び: 登録の順に、広い幅 (lg・md) は 2 列、狭い幅は 1 列で、左上から詰める。
  * たたむパネル (collapsed) は高さ 1 (1 行)。上へ詰めるのは react-grid-layout (縦に詰める)。
+ * 狭い幅 (xs・xxs) だけは、たたんだ行の文が折り返して 1 行に入らないとき、narrowFoldedRows の行数まで高くする
+ * (画面で測った数。広い幅は、いつも 1 行のまま #1862)。
  */
-export function buildDefaultLayouts(panels: readonly PanelDefault[], collapsed: ReadonlySet<string> = new Set()): Record<DashboardBreakpoint, PanelItem[]> {
+export const NARROW_BREAKPOINTS: readonly DashboardBreakpoint[] = ["xs", "xxs"];
+export function buildDefaultLayouts(
+  panels: readonly PanelDefault[],
+  collapsed: ReadonlySet<string> = new Set(),
+  narrowFoldedRows: ReadonlyMap<string, number> = new Map(),
+): Record<DashboardBreakpoint, PanelItem[]> {
   const out = {} as Record<DashboardBreakpoint, PanelItem[]>;
   for (const bp of Object.keys(DASHBOARD_COLS) as DashboardBreakpoint[]) {
     const cols = DASHBOARD_COLS[bp];
@@ -55,15 +62,17 @@ export function buildDefaultLayouts(panels: readonly PanelDefault[], collapsed: 
     const w = Math.floor(cols / perRow);
     let y = 0;
     let rowH = 0;
+    const narrow = NARROW_BREAKPOINTS.includes(bp);
     out[bp] = panels.map((p, i) => {
       const folded = collapsed.has(p.id);
-      const h = folded ? 1 : p.defaultLayout.h;
+      const foldedH = narrow ? Math.max(1, narrowFoldedRows.get(p.id) ?? 1) : 1;
+      const h = folded ? foldedH : p.defaultLayout.h;
       const col = i % perRow;
       if (col === 0 && i > 0) { y += rowH; rowH = 0; }
       rowH = Math.max(rowH, h);
       return {
         i: p.id, x: col * w, y, w, h,
-        minW: Math.min(p.defaultLayout.minW ?? 1, w), minH: folded ? 1 : p.defaultLayout.minH,
+        minW: Math.min(p.defaultLayout.minW ?? 1, w), minH: folded ? foldedH : p.defaultLayout.minH,
         maxW: p.defaultLayout.maxW, maxH: p.defaultLayout.maxH,
       };
     });

@@ -63,6 +63,15 @@ describe("既定の並び (#1763)", () => {
     expect(l.sm.map((p) => [p.x, p.y, p.w])).toEqual([[0, 0, 6], [0, 5, 6], [0, 9, 6]]);
     expect(l.lg[2].minH).toBe(1);
   });
+  it("たたんだ行が折り返して入らないとき、狭い幅 (xs・xxs) だけ測った行数まで高くする。広い幅は 1 行のまま (#1862)", () => {
+    const l = buildDefaultLayouts(panels, new Set(["c"]), new Map([["c", 2]]));
+    expect(l.xs[2].h).toBe(2);
+    expect(l.xxs[2].h).toBe(2);
+    expect(l.xs[2].minH).toBe(2);
+    for (const bp of ["lg", "md", "sm"] as const) expect(l[bp][2].h).toBe(1);
+    // たたんでいないパネルには効かない
+    expect(buildDefaultLayouts(panels, new Set(), new Map([["c", 2]])).xs[2].h).toBe(4);
+  });
   it("以前の既定の並びのままか: 順と大きさが同じなら true。動かした・大きさを変えたら false", () => {
     const prev = [{ id: "a", w: 6, h: 4 }, { id: "b", w: 6, h: 5 }, { id: "c", w: 6, h: 3 }];
     const stored = { lg: [{ i: "a", x: 0, y: 0, w: 6, h: 4 }, { i: "b", x: 6, y: 0, w: 6, h: 5 }, { i: "c", x: 0, y: 4, w: 6, h: 3 }] };

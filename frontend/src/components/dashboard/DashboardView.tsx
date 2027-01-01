@@ -7,10 +7,10 @@
  * パネルの定義は `panelRegistry.ts` に集約。新規パネル追加時は
  * 本ファイルの変更は不要。
  */
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Responsive, WidthProvider, type Layout, type LayoutItem } from "react-grid-layout/legacy";
 import { dashboardPanels, PREVIOUS_DEFAULT_ORDER } from "./panelRegistry";
-import { buildDefaultLayouts, DASHBOARD_COLS, isPreviousDefaultLayout, movePanel, panelKeyAction, resizePanel } from "./dashboardLayout";
+import { buildDefaultLayouts, DASHBOARD_COLS, isPreviousDefaultLayout, movePanel, NARROW_BREAKPOINTS, panelKeyAction, resizePanel } from "./dashboardLayout";
 import { PanelEmptyContext } from "./panelEmpty";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
@@ -24,6 +24,9 @@ const LAYOUT_STORAGE_KEY = "dashboard-layout-v1";
 const CUSTOM_STORAGE_KEY = "dashboard-layout-custom-v1";
 const HIDDEN_STORAGE_KEY = "dashboard-hidden-v1";
 const ROW_HEIGHT = 80;
+/** パネルの間のすき間 (react-grid-layout の既定の margin) */
+const GRID_MARGIN = 10;
+const NO_FOLDED_ROWS: ReadonlyMap<string, number> = new Map();
 const BREAKPOINTS = { lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 };
 const COLS = DASHBOARD_COLS;
 
@@ -146,8 +149,35 @@ export function DashboardView() {
     if (custom) return new Set<string>();
     return new Set(dashboardPanels.filter((p) => p.emptyLine && emptyPanels.has(p.id) && !expanded.has(p.id)).map((p) => p.id));
   }, [custom, emptyPanels, expanded]);
+  const [breakpoint, setBreakpoint] = useState<keyof typeof COLS>("lg");
+  // 狭い幅 (xs・xxs) だけ: たたんだ行の文が折り返して 1 行 (80px) に入らないパネルは、入る行数まで高くする (#1862)。
+  // 行数は画面で測る (文の長さ・文字の大きさの設定・幅で変わるため)。広い幅は、いつも 1 行のまま
+  const viewRef = useRef<HTMLDivElement>(null);
+  const [measuredFoldRows, setMeasuredFoldRows] = useState<ReadonlyMap<string, number>>(NO_FOLDED_ROWS);
+  const narrow = NARROW_BREAKPOINTS.includes(breakpoint);
+  useEffect(() => {
+    const root = viewRef.current;
+    if (!narrow || collapsed.size === 0 || !root || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const next = new Map<string, number>();
+      for (const id of collapsed) {
+        const panel = root.querySelector<HTMLElement>(`[data-testid="dashboard-panel-${id}"]`);
+        const head = panel?.querySelector<HTMLElement>(".panel-header");
+        const line = panel?.querySelector<HTMLElement>(".panel-collapsed-line");
+        if (!panel || !head || !line) continue;
+        const need = head.offsetHeight + line.scrollHeight + (panel.offsetHeight - panel.clientHeight);
+        const rows = Math.max(1, Math.ceil((need + GRID_MARGIN) / (ROW_HEIGHT + GRID_MARGIN)));
+        if (rows > 1) next.set(id, rows);
+      }
+      setMeasuredFoldRows((cur) => (cur.size === next.size && [...next].every(([k, v]) => cur.get(k) === v) ? cur : next));
+    };
+    const ro = new ResizeObserver(measure);
+    root.querySelectorAll(".panel-collapsed-line").forEach((el) => ro.observe(el));
+    return () => ro.disconnect();
+  }, [narrow, collapsed]);
+  const narrowFoldRows = narrow ? measuredFoldRows : NO_FOLDED_ROWS;
   // 既定の並びは、隠したパネルを除いて詰める (隠したパネルの場所を空けない)
-  const defaultLayouts = useMemo(() => buildDefaultLayouts(dashboardPanels.filter((p) => !hidden.includes(p.id)), collapsed) as StoredLayouts, [hidden, collapsed]);
+  const defaultLayouts = useMemo(() => buildDefaultLayouts(dashboardPanels.filter((p) => !hidden.includes(p.id)), collapsed, narrowFoldRows) as StoredLayouts, [hidden, collapsed, narrowFoldRows]);
   const layouts = custom ? customLayouts : defaultLayouts;
   /** いま画面に出ているレイアウト (ドラッグ・大きさの変更の後に、並べ替えたものとして保存する) */
   const latestRef = useRef<StoredLayouts>(layouts);
@@ -170,7 +200,6 @@ export function DashboardView() {
   };
   const visiblePanels = dashboardPanels.filter((p) => !hidden.includes(p.id));
 
-  const [breakpoint, setBreakpoint] = useState<keyof typeof COLS>("lg");
   const [announce, setAnnounce] = useState("");
 
   /** キーボードでのパネルの移動・大きさの変更 (ドラッグ / リサイズの代わり)。いまの幅のレイアウトを書き換えて保存する */
@@ -233,7 +262,7 @@ export function DashboardView() {
   }
 
   return (
-    <div className="dashboard-view">
+    <div className="dashboard-view" ref={viewRef}>
       {/* スマホの幅だけ: 確認を待つ設計を先頭に (#1858。PC・タブレットの幅では何も出さない) */}
       <PhoneApprovalQueue />
       <div className="dashboard-header">
@@ -241,7 +270,8 @@ export function DashboardView() {
           <i className="bi bi-speedometer2" /> ダッシュボード
         </h1>
         <p className="dashboard-subtitle">
-          ワークスペース全体の状況を俯瞰 <span className="dashboard-hint">（パネルはドラッグ/リサイズ可能。キーボードでは、パネルの見出しで Alt+矢印 = 移動、Alt+Shift+矢印 = 大きさ）</span>
+          {/* パネルの操作の説明は、スマホの幅 (768px 未満) では出さない (ドラッグもキーボードも使えないため。CSS で隠す #1862) */}
+          ワークスペース全体の状況を俯瞰 <span className="dashboard-hint" data-testid="dashboard-hint">（パネルはドラッグ/リサイズ可能。キーボードでは、パネルの見出しで Alt+矢印 = 移動、Alt+Shift+矢印 = 大きさ）</span>
         </p>
         <div className="dashboard-panel-menu">
           <button type="button" className="btn btn-sm btn-outline-secondary" aria-haspopup="true" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)} data-testid="dashboard-panels-btn">
