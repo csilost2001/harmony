@@ -10,12 +10,14 @@ import { MERGE_TRIES, takeMergeLock, verify, partsNote, prepareIntegration, publ
 import { signoffMainWhy, deployWhy, intoMain } from "./_merge-main.mjs";
 import { noChangeSummary } from "./_merge-nochange.mjs";
 import { failureNote } from "./_merge-ngdetail.mjs";
+import { stepReporter } from "./_merge-steps.mjs";
+import { readAgain, againEnv, saveAgain, dropAgain, againNote } from "./_merge-again.mjs";
 import { verifyHead, verifyOnly } from "./_merge-verify.mjs";
 
 // 1 回分。返す値: { kind: "merged" | "merge_failed" | "blocked", summary } か { retry: 理由 }
 
 
-async function mergeOnce(root, m, trace) {
+async function mergeOnce(root, m, trace, watch) {
   const p = prepareIntegration(root, m);
   if (p.blocked) return { kind: "blocked", summary: p.blocked };
   const left = leftCommits(root, m);
@@ -31,19 +33,24 @@ async function mergeOnce(root, m, trace) {
     const sha = gitIn(tmp, "rev-parse", "HEAD");
     const log = path.join(process.cwd(), ".tmp", "logs", "merge.log");
     console.log(`harbor: ${m.integration} に ${m.branch} を入れた形 (${sha.slice(0, 7)}) を確かめます。出力は ${log}`);
-    const v = await verify(m.verify, tmp, { HARBOR_VERIFY_REF: sha, HARBOR_INTEGRATION: m.integration }, log);
+    const again = readAgain(root, m);
+    const v = await verify(m.verify, tmp, { HARBOR_VERIFY_REF: sha, HARBOR_INTEGRATION: m.integration, ...againEnv(again) }, log, watch);
+    const ng = await watch.end(v.ok), note = againNote(again, log);
+    if (!v.ok) await watch.fail(m.number, ng);
     dirs.push(v.traceDir);
     if (!v.ok) {
       console.log(v.tail.map(mask).join("\n"));
-      return { kind: "merge_failed", summary: `${m.integration} (${sha.slice(0, 7)}) の確かめが NG です (${v.line})${failureNote(root, `c${m.number}`, log)}${partsNote(v.parts)}` };
+      saveAgain(root, m, sha, log);
+      return { kind: "merge_failed", summary: `${m.integration} (${sha.slice(0, 7)}) の確かめが NG です (${v.line})${note}${failureNote(root, `c${m.number}`, log)}${partsNote(v.parts)}` };
     }
     console.log(`harbor: 確かめが通りました (${v.line})`);
     const out = publish(root, m, p, sha);
     if (out.retry) return out;
     if (out.blocked) return { kind: "blocked", summary: out.blocked };
+    dropAgain(root, m);
     // 送れた commit の成果物と試験の結果を送る (merged を報告すると回が閉じるので、その前に)
     await trace({ root, merged: [m], before: p.before, sha, junitDir: v.traceDir, junitBase: tmp });
-    return { kind: "merged", sha, summary: noChangeSummary(root, m, p.before, m.base, mergedSummary(m.branch, m.integration, sha, sentWord(p))), note: partsNote(v.parts) };
+    return { kind: "merged", sha, summary: noChangeSummary(root, m, p.before, m.base, mergedSummary(m.branch, m.integration, sha, sentWord(p))), note: note + partsNote(v.parts) };
   } finally {
     gitTry(root, "worktree", "remove", "--force", tmp);
     dropDirs(dirs);
@@ -54,7 +61,7 @@ async function mergeOnce(root, m, trace) {
 // 1. 順に入れ、ぶつかるカードは外す  2. 残りを 1 回確かめる  3. NG なら半分に分けて流し直し (通った組は積み上げる)、落ちたカードを特定する
 // 通った形は、確かめ始めの先頭からだけ送る。返す値: { results: Map<番号, { kind, summary }>, wait?: 全体の失敗の理由 } か { retry: 理由 }
 // 全体の失敗 (送れない・分かれた・進み続けた) は、カードを止めず取り込み待ちのままにする (wait。次の回は harbor が 10 分あける)
-async function mergeBatchOnce(root, m, cards, trace) {
+async function mergeBatchOnce(root, m, cards, trace, watch) {
   const p = prepareIntegration(root, m);
   if (p.blocked) return { results: new Map(), wait: p.blocked };
   const results = new Map();
@@ -76,26 +83,31 @@ async function mergeBatchOnce(root, m, cards, trace) {
       else failed(c, mergeFailText(m, f));
       console.log(`harbor: ${refOf(c)} は入らないので外します (${f.files || f.regen || f.error})`);
     }
-    let accepted = [], okSha = p.before, okDir = null, okParts = [], tries = 0;
+    let accepted = [], okSha = p.before, okDir = null, okParts = [], okAgain = "", tries = 0;
     const tryList = async (list) => {
       reset();
       for (const c of list) { const f = mergeInto(tmp, c); if (f) return { ok: false, line: `衝突 (${refOf(c)}: ${f.files || f.regen || f.error})` }; }
       const sha = gitIn(tmp, "rev-parse", "HEAD");
       const log = path.join(process.cwd(), ".tmp", "logs", `merge-${++tries}.log`);
       console.log(`harbor: ${list.map(refOf).join("・")} を入れた形 (${sha.slice(0, 7)}) を確かめます。出力は ${log}`);
-      const v = await verify(m.verify, tmp, { HARBOR_VERIFY_REF: sha, HARBOR_INTEGRATION: m.integration }, log);
+      // 2 回目の形にするのは、1 枚だけのとき (まとめると、ほかのカードは全部の試験をまだ流していない)
+      const again = list.length === 1 ? readAgain(root, list[0]) : null;
+      const v = await verify(m.verify, tmp, { HARBOR_VERIFY_REF: sha, HARBOR_INTEGRATION: m.integration, ...againEnv(again) }, log, watch);
+      const ng = await watch.end(v.ok);
       dirs.push(v.traceDir);
       if (!v.ok) console.log(v.tail.map(mask).join("\n"));
-      return { ok: v.ok, line: v.line, sha, traceDir: v.traceDir, parts: v.parts, log };
+      return { ok: v.ok, line: v.line, sha, traceDir: v.traceDir, parts: v.parts, log, ng, again: againNote(again, log) };
     };
     // known: 同じ組み合わせ (accepted + set) が NG と分かっている (前半が全部通ったときの後半)。流し直さずに分ける
     const run = async (set, known = null) => {
       if (!set.length) return;
       const v = known || await tryList([...accepted, ...set]);
-      if (v.ok) { accepted = [...accepted, ...set]; okSha = v.sha; okDir = v.traceDir; okParts = v.parts; return; }
+      if (v.ok) { accepted = [...accepted, ...set]; okSha = v.sha; okDir = v.traceDir; okParts = v.parts; okAgain = v.again; return; }
       if (set.length === 1) {
+        await watch.fail(set[0].number, v.ng || []);
         // 記録は、落ちたカードが 1 枚に決まったここで、そのカードの名前で残す (流し直さない回 (known) も、その確かめの出力から取る)
-        const note = v.log ? failureNote(root, `c${set[0].number}`, v.log) : "";
+        const note = v.log ? (v.again || "") + failureNote(root, `c${set[0].number}`, v.log) : "";
+        if (v.log) saveAgain(root, set[0], v.sha, v.log);
         failed(set[0], `まとめた取り込みの確かめで、このカードを足すと NG です (${v.line})。${m.integration} の上で直して、もう一度 done を報告してください${note}${partsNote(v.parts)}`);
         console.log(`harbor: ${refOf(set[0])} が落ちました (${v.line})`);
         return;
@@ -114,9 +126,10 @@ async function mergeBatchOnce(root, m, cards, trace) {
     // 送った形を確かめた回の結果だけを送る (分け直しの途中の結果は捨てる)
     await trace({ root, merged: accepted, before: p.before, sha: okSha, junitDir: okDir, junitBase: tmp });
     for (const c of accepted) {
+      dropAgain(root, c);
       results.set(c.number, { kind: "merged", summary: cutText(noChangeSummary(root, c, p.before, m.base, `${mergedSummary(c.branch, m.integration, okSha, sentWord(p))} (${accepted.length} 枚まとめて)`), MAX_SUMMARY) });
     }
-    return { results, sha: okSha, note: partsNote(okParts) };
+    return { results, sha: okSha, note: okAgain + partsNote(okParts) };
   } finally {
     gitTry(root, "worktree", "remove", "--force", tmp);
     dropDirs(dirs);
@@ -195,8 +208,9 @@ export async function cmdMerge(args) {
     if (!cards && m.kind !== "research" && branchHead(root, m.branch) === null) return await send("merge_failed", `カードのブランチ ${m.branch || "(空)"} がありません`);
     if (cards) console.log(`harbor: ${cards.map(refOf).join("・")} をまとめて取り込みます`);
     let last = "";
+    const watch = stepReporter(conv, token);
     for (let i = 0; i < MERGE_TRIES; i++) {
-      const out = cards ? await mergeBatchOnce(root, m, cards, trace) : await mergeOnce(root, m, trace);
+      const out = cards ? await mergeBatchOnce(root, m, cards, trace, watch) : await mergeOnce(root, m, trace, watch);
       if (!out.retry) return cards ? await sendAll(out) : await send(out.kind, out.kind === "merged" && !out.skipped ? out.summary + await intoMain(root, m, out.sha, gate, deploy) + (out.note || "") : out.summary);
       last = out.retry;
       console.log(`harbor: ${out.retry}。送らずに、取り直します`);
