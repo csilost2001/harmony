@@ -55,10 +55,10 @@ function ColorInput({ value, fallback, label, onChange }: { value: string | unde
   );
 }
 
-/** px の数の欄。空 = 書かない */
-function PxInput({ value, label, min, max, onChange }: { value: number | undefined; label: string; min: number; max: number; onChange: (v: number | undefined) => void }) {
+/** px の数の欄。空 = 書かない (入力例に、書かないときの既定の値を薄く出す) */
+function PxInput({ value, label, min, max, fallback, onChange }: { value: number | undefined; label: string; min: number; max: number; fallback: number; onChange: (v: number | undefined) => void }) {
   return (
-    <input type="number" aria-label={label} value={value ?? ""} min={min} max={max} placeholder="既定"
+    <input type="number" aria-label={label} value={value ?? ""} min={min} max={max} placeholder={`既定: ${fallback}`}
       onChange={(e) => { const v = e.target.value === "" ? undefined : Number(e.target.value); onChange(v === undefined || Number.isNaN(v) ? undefined : v); }}
       style={{ ...input, width: "90px" }} />
   );
@@ -140,7 +140,7 @@ export function DesignTokensSection({ def, updateDef, renderIssues }: Props) {
   return (
     <>
       <p data-testid="gd-tokens-note" style={{ margin: "0 0 16px", color: "var(--hm-fg-muted)", maxWidth: "820px", fontSize: "0.85rem" }}>
-        プロジェクトに 1 つ置く、画面の見た目の決めごとです。画面の部品は意味だけを持ち、色や大きさはここで決めます。
+        ワークスペースに 1 つ置く、画面の見た目の決めごとです。画面の部品は意味だけを持ち、色や大きさはここで決めます。
         空欄は「書かない」で、画面デザイナの見本は今までの見た目のまま、作ったコードは既定の値になります。
         作ったコードは CSS の変数 (<code>var(--color-primary)</code> など) で受けます。書き出しは <code>npm run export:design-tokens</code>。
       </p>
@@ -150,7 +150,7 @@ export function DesignTokensSection({ def, updateDef, renderIssues }: Props) {
           <MiniPreview def={def} scheme="dark" />
         </div>
       </Section>
-      <Section title="色の役割 (colors)" hintText="明るい色を書くと役割が入る。暗い色を省くと、暗い配色でも明るい色のまま。暗い色を先に入れると、明るい色は既定の値で埋まる">
+      <Section title="色の役割" hintText="明るい色を書くと役割が入る。暗い色を省くと、暗い配色でも明るい色のまま。暗い色を先に入れると、明るい色は既定の値で埋まる">
         {renderIssues(["colors"])}
         <table style={{ width: "100%", maxWidth: "980px", borderCollapse: "collapse" }} data-testid="gd-tokens-colors">
           <thead><tr><th style={th}>役割</th><th style={th}>明るい配色 (light)</th><th style={th}>暗い配色 (dark)</th><th style={th}>変数・明るさの比</th><th style={th} /></tr></thead>
@@ -166,29 +166,29 @@ export function DesignTokensSection({ def, updateDef, renderIssues }: Props) {
           <span style={{ fontSize: "0.78rem", color: "var(--hm-fg-muted)" }}>英小文字で始まる英数字。紙面の見本には使われず、作ったコードの変数だけになります</span>
         </div>
       </Section>
-      <Section title="字 (fontFamily・typeScale)" hintText="大きさは px">
+      <Section title="字の形と大きさ" hintText="大きさは px">
         {renderIssues(["fontFamily", "typeScale"])}
         <label style={{ display: "block", maxWidth: "820px", marginBottom: "8px" }}>字の並び (font-family)
           <input aria-label="字の並び" value={def.fontFamily ?? ""} onChange={(e) => updateDef((p) => (e.target.value ? { ...p, fontFamily: e.target.value } : without(p, "fontFamily")))} placeholder={`例: "Noto Sans JP", sans-serif`} style={input} />
         </label>
         <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
-          {TYPE_STEPS.map((s) => <label key={s} style={{ fontSize: "0.85rem" }}>{TYPE_STEP_LABELS[s]} <code>{s}</code><br /><PxInput value={def.typeScale?.[s]} label={`字の大きさ ${s}`} min={8} max={96} onChange={(v) => setStep("typeScale", s, v)} /></label>)}
+          {TYPE_STEPS.map((s) => <label key={s} style={{ fontSize: "0.85rem" }}>{TYPE_STEP_LABELS[s]} <code>{s}</code><br /><PxInput value={def.typeScale?.[s]} label={`字の大きさ ${s}`} fallback={DEFAULT_DESIGN_TOKENS.typeScale[s]} min={8} max={96} onChange={(v) => setStep("typeScale", s, v)} /></label>)}
         </div>
       </Section>
-      <Section title="余白 (spacing)・角 (radius)" hintText="px">
+      <Section title="余白と角の丸み" hintText="px">
         {renderIssues(["spacing", "radius"])}
         <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginBottom: "8px" }}>
-          {SPACE_STEPS.map((s) => <label key={s} style={{ fontSize: "0.85rem" }}>{SPACE_STEP_LABELS[s]} <code>{s}</code><br /><PxInput value={def.spacing?.[s]} label={`余白 ${s}`} min={0} max={128} onChange={(v) => setStep("spacing", s, v)} /></label>)}
+          {SPACE_STEPS.map((s) => <label key={s} style={{ fontSize: "0.85rem" }}>{SPACE_STEP_LABELS[s]} <code>{s}</code><br /><PxInput value={def.spacing?.[s]} label={`余白 ${s}`} fallback={DEFAULT_DESIGN_TOKENS.spacing[s]} min={0} max={128} onChange={(v) => setStep("spacing", s, v)} /></label>)}
         </div>
         <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
-          {RADIUS_STEPS.map((s) => <label key={s} style={{ fontSize: "0.85rem" }}>{RADIUS_STEP_LABELS[s]} <code>{s}</code><br /><PxInput value={def.radius?.[s]} label={`角の丸み ${s}`} min={0} max={64} onChange={(v) => setStep("radius", s, v)} /></label>)}
+          {RADIUS_STEPS.map((s) => <label key={s} style={{ fontSize: "0.85rem" }}>{RADIUS_STEP_LABELS[s]} <code>{s}</code><br /><PxInput value={def.radius?.[s]} label={`角の丸み ${s}`} fallback={DEFAULT_DESIGN_TOKENS.radius[s]} min={0} max={64} onChange={(v) => setStep("radius", s, v)} /></label>)}
         </div>
       </Section>
-      <Section title="押せる大きさ (touchTarget)・押した反応 (pressed)" hintText="スマホで使う画面は 44px 以上を勧めます">
+      <Section title="押せる大きさと押した反応" hintText="スマホで使う画面は 44px 以上を勧めます">
         {renderIssues(["touchTarget", "pressed"])}
         <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", alignItems: "flex-end" }}>
           <label style={{ fontSize: "0.85rem" }}>最小の大きさ (px)<br />
-            <PxInput value={def.touchTarget?.minSize} label="押せる部品の最小の大きさ" min={16} max={96} onChange={(v) => updateDef((p) => (v === undefined ? without(p, "touchTarget") : { ...p, touchTarget: { minSize: v } }))} />
+            <PxInput value={def.touchTarget?.minSize} label="押せる部品の最小の大きさ" fallback={DEFAULT_DESIGN_TOKENS.touchTarget.minSize} min={16} max={96} onChange={(v) => updateDef((p) => (v === undefined ? without(p, "touchTarget") : { ...p, touchTarget: { minSize: v } }))} />
           </label>
           <label style={{ fontSize: "0.85rem" }}>押したときの反応<br />
             <select aria-label="押したときの反応" value={def.pressed?.effect ?? ""} style={{ ...input, width: "160px" }}
@@ -202,7 +202,7 @@ export function DesignTokensSection({ def, updateDef, renderIssues }: Props) {
             </select>
           </label>
           <label style={{ fontSize: "0.85rem" }}>反応の時間 (ミリ秒)<br />
-            <PxInput value={def.pressed?.durationMs} label="押した反応の時間" min={0} max={1000} onChange={(v) => updateDef((p) => {
+            <PxInput value={def.pressed?.durationMs} label="押した反応の時間" fallback={DEFAULT_DESIGN_TOKENS.pressed.durationMs} min={0} max={1000} onChange={(v) => updateDef((p) => {
               const next = { ...(p.pressed ?? {}) } as NonNullable<GenericDefinition["pressed"]>;
               if (v === undefined) delete next.durationMs; else next.durationMs = Math.round(v);
               return Object.keys(next).length ? { ...p, pressed: next } : without(p, "pressed");

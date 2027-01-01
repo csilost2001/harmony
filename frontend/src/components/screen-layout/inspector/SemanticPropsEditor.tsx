@@ -34,7 +34,7 @@ export function SemanticPropsEditor({ node, editable, setProp, onCommit, screens
   return (
     <div data-testid="layout-semantic-props">
       <h2 className="sld-group-title">状態と大事さ</h2>
-      <p className="sld-hint">意味だけを書きます。色や大きさは、プロジェクトの「見た目の決めごと」(汎用定義) が決めます。上の「表示」の状態・サンプルで確かめられます。</p>
+      <p className="sld-hint">意味だけを書きます。色や大きさは、ワークスペースの「見た目の決めごと」(汎用定義) が決めます。上の「表示」の状態・サンプルで確かめられます。</p>
       {can("emptyText") && (
         <>
           <Row label="空のときの文" htmlFor="sld-empty-text" field="emptyText">
