@@ -20,7 +20,7 @@ const STAGES = [
   [/^契約の試験: NG \(ランナーの複写が無い/, "契約の試験 (ランナーの複写が無い)"],
   [/^契約の試験: NG \(DB の/, "契約の試験 (DB を作れない)"],
   [/^契約の試験: (?!流さない|NG \()(?!.*pass [1-9]\d* .*fail 0 )/, "契約の試験"],
-  [/^道具の試験: (?!.*ℹ fail 0 台本 [1-9]\d* 本 fail 0 )/, "道具の試験"],
+  [/^道具の試験: (?=.*fail [1-9]|(?!.*台本 \d+ 本 fail 0 ))/, "道具の試験"],
   [/^画面: .*(NG|結果なし|failed|did not run)/, "画面"],
   [/^作り直しの差分 [1-9]/, "作り直しの差分"],
   [/^手で書く所の(章|目次): (?!.*合わない 0)/, "目次"],
@@ -42,7 +42,7 @@ const GROUPS = {
 
 // 「fail 0」でも落ちる形: 全部を流す回で、画面が全部飛ばした・server の e2e の数が足りない (review.sh の決まりと同じ。関わる試験だけの回は、画面は飛ばしただけでも通り・server は 1 本から)
 function shortRuns(lines) {
-  const touched = lines.some((l) => l.startsWith("試験の範囲: 関わる試験だけ"));
+  const touched = lines.some((l) => /^試験の範囲: (関わる試験|落ちた)/.test(l));
   const out = [];
   if (lines.some((l) => { const n = l.match(/^server e2e \d+: .*tests (\d+)/); return n && Number(n[1]) < (touched ? 1 : 10); })) out.push("server");
   if (!touched && lines.some((l) => /^画面: .*skipped/.test(l) && !/passed/.test(l))) out.push("画面");

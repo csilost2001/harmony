@@ -33,7 +33,8 @@ export async function takeMergeLock(file, what) {
 // 確かめ: 取り込んだ commit の作業場所で、プロジェクトの確かめのコマンドを流す。出力はログのファイルに残す。
 // ok は終了 0 で、「結果:」で始まる行があるなら、そのいちばん後ろが「結果: ok」のとき (review.sh は NG でも終了 0)。
 // 後ろに関係の無い行 (後片付けの警告など) が付いても、結果の行で決める (HB-1099)
-export function verify(command, cwd, env, log) {
+// watch: 段の知らせ係 (_merge-steps.mjs)。無ければ知らせない
+export function verify(command, cwd, env, log, watch = null) {
   fs.mkdirSync(path.dirname(log), { recursive: true });
   const out = fs.openSync(log, "w");
   const childEnv = { ...process.env, ...env };
@@ -41,11 +42,12 @@ export function verify(command, cwd, env, log) {
   // 試験の JUnit XML の置き場 (docs/traceability.md 3.4・カード 454)。確かめの 1 回ごとに別。要らなくなったら呼び出し側が消す
   const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "harbor-trace-"));
   childEnv.HARBOR_TRACE_DIR = traceDir;
+  watch?.start(log);
   return new Promise((ok) => {
     const p = spawn("bash", ["-c", command], { cwd, env: childEnv, stdio: ["ignore", out, out] });
     const done = (code, error) => {
       try { fs.closeSync(out); } catch {}
-      const lines = fs.readFileSync(log, "utf8").split("\n").map((l) => l.trim()).filter(Boolean);
+      const lines = fs.readFileSync(log, "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("harbor-step: "));
       const result = lines.findLast((l) => l.startsWith("結果:"));
       ok({ ok: code === 0 && (!result || result === "結果: ok"), line: cutText(mask(result || lines.at(-1) || error || `終了 ${code}`), 200), code, tail: lines.slice(-30), parts: lines.filter((l) => l.startsWith(PART_MARK)).map((l) => cutText(mask(l.slice(PART_MARK.length)), 200)), traceDir });
     };

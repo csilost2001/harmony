@@ -116,5 +116,5 @@ export function pileText(data, name) {
   if (!data?.piled) return null;
   return data.pile?.started > 0
     ? `${name} を足し、${data.pile.note}`
-    : `${name} を起票に貯めました (設定「貯めてから始める」が入)。${data.pile?.note ?? "「今すぐ始める」を押すまで始まりません"}`;
+    : `${name} を起票に貯めました (設定「貯めてから始める」が入)。${data.pile?.note ?? "人が「次に始める」で選ぶまで始まりません"}`;
 }
