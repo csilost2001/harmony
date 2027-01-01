@@ -79,7 +79,7 @@
 
 /* 押せる部品: 最小の大きさと、押したときの反応 */
 .touch-target { min-height: var(--touch-min); min-width: var(--touch-min); }
-.pressable { transition: filter var(--pressed-duration) ease, opacity var(--pressed-duration) ease, transform var(--pressed-duration) ease; }
+.pressable { transition: filter var(--pressed-duration) ease, opacity var(--pressed-duration) ease, transform var(--pressed-duration) ease, background-color var(--pressed-duration) ease, border-color var(--pressed-duration) ease, color var(--pressed-duration) ease; }
 .pressable:active:not(:disabled) { filter: brightness(0.88); }
 @media (prefers-reduced-motion: reduce) { .pressable { transition: none; } }
 :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }

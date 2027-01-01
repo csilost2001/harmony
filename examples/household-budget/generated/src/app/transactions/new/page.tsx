@@ -105,7 +105,7 @@ export default function TransactionNewPage() {
                 value={occurredOn}
                 onChange={(e) => setOccurredOn(e.target.value)}
                 required
-                className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus"
+                className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus bg-surface text-text"
               />
             </div>
 
@@ -119,7 +119,7 @@ export default function TransactionNewPage() {
                 value={accountId}
                 onChange={(e) => setAccountId(e.target.value)}
                 required
-                className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
+                className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus bg-surface text-text"
               >
                 {accounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
@@ -146,7 +146,7 @@ export default function TransactionNewPage() {
                   value={categoryId}
                   onChange={(e) => setCategoryId(e.target.value)}
                   required
-                  className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
+                  className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus bg-surface text-text"
                 >
                   {categories.map((cat) => (
                     <option key={cat.id} value={cat.id}>
@@ -173,7 +173,7 @@ export default function TransactionNewPage() {
                   onChange={(e) => setAmount(e.target.value)}
                   required
                   placeholder="0"
-                  className="w-full pl-8 pr-3 py-2 min-h-touch border border-border rounded-medium text-h2 font-bold focus:outline-none focus:ring-2 focus:ring-focus"
+                  className="w-full pl-8 pr-3 py-2 min-h-touch border border-border rounded-medium text-h2 font-bold focus:outline-none focus:ring-2 focus:ring-focus bg-surface text-text"
                 />
                 {/* 部品 amount の大事さ: 目立たせる (設計の importance: high) */}
               </div>
@@ -191,7 +191,7 @@ export default function TransactionNewPage() {
                 value={memo}
                 onChange={(e) => setMemo(e.target.value)}
                 placeholder="任意"
-                className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body break-words resize-y focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
+                className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body break-words resize-y focus:outline-none focus:ring-2 focus:ring-focus bg-surface text-text"
               />
             </div>
 
@@ -200,7 +200,7 @@ export default function TransactionNewPage() {
             <button
               type="submit"
               disabled={submitting || loading}
-              className="w-full py-2.5 bg-primary text-on-primary rounded-medium text-body font-medium pressable touch-target focus:outline-none focus:ring-2 focus:ring-focus disabled:opacity-50 transition-colors"
+              className="w-full py-2.5 bg-primary text-on-primary rounded-medium text-body font-medium pressable touch-target focus:outline-none focus:ring-2 focus:ring-focus disabled:opacity-50"
             >
               {submitting ? '登録中...' : '登録する'}
             </button>

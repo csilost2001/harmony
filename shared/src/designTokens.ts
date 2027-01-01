@@ -254,7 +254,9 @@ export function designTokensToCss(def: unknown, opts: { sourceName?: string } = 
   ];
   const rule = PRESSED_RULES[t.pressed.effect];
   if (rule) {
-    lines.push(".pressable { transition: filter var(--pressed-duration) ease, opacity var(--pressed-duration) ease, transform var(--pressed-duration) ease; }");
+    // 押した反応と色の変化 (hover) を、同じ時間で移ろわせる。Tailwind の transition-colors などを一緒に付けると、あとに読む
+    // utilities が transition-property を上書きして押した反応が一瞬になるので、pressable には transition-* を付けない (手順書 Step 3-B の 5)
+    lines.push(".pressable { transition: filter var(--pressed-duration) ease, opacity var(--pressed-duration) ease, transform var(--pressed-duration) ease, background-color var(--pressed-duration) ease, border-color var(--pressed-duration) ease, color var(--pressed-duration) ease; }");
     lines.push(`.pressable:active:not(:disabled) { ${rule} }`);
     lines.push("@media (prefers-reduced-motion: reduce) { .pressable { transition: none; } }");
   } else {

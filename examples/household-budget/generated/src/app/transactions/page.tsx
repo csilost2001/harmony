@@ -77,7 +77,7 @@ export default function TransactionsPage() {
           </div>
           <button
             onClick={() => router.push('/transactions/new')}
-            className="bg-primary text-on-primary px-4 py-2 rounded-medium text-body font-medium pressable touch-target transition-colors"
+            className="bg-primary text-on-primary px-4 py-2 rounded-medium text-body font-medium pressable touch-target"
           >
             + 新規取引
           </button>
@@ -101,7 +101,7 @@ export default function TransactionsPage() {
               {rows.map((row) => (
                 <li
                   key={row.id}
-                  className="flex items-center justify-between gap-sm px-md sm:px-6 py-4 hover:bg-background cursor-pointer transition-colors touch-target pressable"
+                  className="flex items-center justify-between gap-sm px-md sm:px-6 py-4 hover:bg-background cursor-pointer touch-target pressable"
                   onClick={() => router.push(`/transactions/${row.id}/edit`)}
                 >
                   <div className="flex items-center gap-4 min-w-0">

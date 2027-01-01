@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findHardcodedColors } from "./hardcoded-colors.mjs";
@@ -41,4 +42,29 @@ test("見本の作ったコード (household-budget/generated) は、直書き�
   assert.equal(j.count, 0, JSON.stringify(j.found.slice(0, 5)));
   assert.ok(j.files > 10);
   assert.equal(r.status, 0);
+});
+
+// 見本の作ったコードで、決めごとが効かなくなる書き方をしていないか (レビューの指摘から)
+const sampleFiles = () => {
+  const dir = path.join(ROOT, "examples/household-budget/generated/src/app");
+  return fs.readdirSync(dir, { recursive: true }).filter((f) => String(f).endsWith(".tsx")).map((f) => [String(f), fs.readFileSync(path.join(dir, String(f)), "utf8")]);
+};
+test("見本の作ったコード: pressable に Tailwind の transition-* を一緒に付けない (押した反応の時間が効かなくなる)", () => {
+  const bad = [];
+  for (const [f, src] of sampleFiles()) for (const m of src.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g)) {
+    const c = m[1] ?? m[2];
+    if (/(?<![\w-])pressable(?![\w-])/.test(c) && /(?<![\w:-])transition(?:-[a-z]+)?(?![\w-])/.test(c)) bad.push(`${f}: ${c}`);
+  }
+  assert.deepEqual(bad, []);
+});
+test("見本の作ったコード: 入力欄は地と文字の色 (bg-surface text-text など) を持つ (暗い配色でブラウザの既定の色にしない)", () => {
+  const bad = [];
+  for (const [f, src] of sampleFiles()) for (const m of src.matchAll(/<(input|select|textarea)\b/g)) {
+    const seg = src.slice(m.index, src.indexOf(m[1] === "input" ? "/>" : ">\n", m.index));
+    if (/type="(checkbox|radio|hidden|color)"/.test(seg)) continue;
+    const c = seg.match(/className=(?:"([^"]*)"|\{`([^`]*)`\})/);
+    const cls = c ? (c[1] ?? c[2]) : "";
+    if (!/(?<![\w:-])bg-/.test(cls) || !/(?<![\w:-])text-text(?![\w-])/.test(cls)) bad.push(`${f}: <${m[1]}> ${cls}`);
+  }
+  assert.deepEqual(bad, []);
 });

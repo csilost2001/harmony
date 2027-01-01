@@ -53,7 +53,7 @@ export default function LoginPage() {
               value={loginId}
               onChange={(e) => setLoginId(e.target.value)}
               required
-              className="w-full px-3 py-2 border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus"
+              className="w-full px-3 py-2 border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus bg-surface text-text"
               placeholder="demo"
             />
           </div>
@@ -67,7 +67,7 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              className="w-full px-3 py-2 border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus"
+              className="w-full px-3 py-2 border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus bg-surface text-text"
               placeholder="demo123"
             />
           </div>

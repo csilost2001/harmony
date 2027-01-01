@@ -75,7 +75,7 @@ export default function DashboardPage() {
           <h1 className="text-h1 font-bold text-text">家計簿ダッシュボード</h1>
           <button
             onClick={() => router.push('/transactions/new')}
-            className="bg-primary text-on-primary px-4 py-2 rounded-medium text-body font-medium pressable touch-target transition-colors"
+            className="bg-primary text-on-primary px-4 py-2 rounded-medium text-body font-medium pressable touch-target"
           >
             + 取引を追加
           </button>

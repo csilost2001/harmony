@@ -967,7 +967,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 // container → mx-auto max-w-sm py-10
 // alert alert-danger → rounded-medium border border-danger p-sm text-danger text-small
 // alert alert-info → rounded-medium border border-primary p-sm text-primary text-small
-// form-control → block w-full rounded-medium border border-border bg-surface px-sm py-sm text-body min-h-touch
+// form-control → block w-full rounded-medium border border-border bg-surface text-text px-sm py-sm text-body min-h-touch
 // btn btn-primary w-100 → w-full rounded-medium bg-primary px-md py-sm text-on-primary touch-target pressable
 // (色は見た目の決めごとの役割の class。Step 3-B「見た目の決めごと」。bg-red-50 のような色の段は書かない)
 ```
@@ -1431,7 +1431,8 @@ Screen JSON に `layout` がある場合、画面の構造はこれに従う。�
 2. Tailwind: `npm run export:design-tokens -- <ワークスペース> --format tailwind --out <フロント>/design-tokens.theme.ts` を書き出し、`tailwind.config.ts` で `theme: { extend: designTokensTheme }`。使う class: 色 `bg-background` `bg-surface` `text-text` `text-text-muted` `border-border` `bg-primary` `text-on-primary` `bg-danger` `text-on-danger` `text-warning` `text-success` / 字 `text-small` `text-body` `text-h3` `text-h2` `text-h1` `font-app` / 余白 `p-sm` `gap-md` `px-lg` / 角 `rounded-small` `rounded-medium` `rounded-large` / 押せる大きさ `min-h-touch`
 3. Bootstrap (Thymeleaf): Bootstrap の変数を決めごとの変数に向ける (`main.css` で `:root { --bs-primary: var(--color-primary); --bs-body-bg: var(--color-background); --bs-body-color: var(--color-text); --bs-border-color: var(--color-border); --bs-danger: var(--color-danger); --bs-border-radius: var(--radius-medium); }`)。Bootstrap に無い役割は `main.css` に小さな class を足す (`.text-on-primary { color: var(--color-on-primary); }` `.bg-surface { background: var(--color-surface); }` `.touch-target` と `.pressable` は変数の CSS にある)。画面の HTML に `style="color:#…"` や `text-white` を書かない
 4. 暗い配色: 変数の CSS が `prefers-color-scheme: dark` と `<html data-theme="dark">` で切り替える。画面のコードに `dark:` の色を書かない
-5. 押せる部品 (ボタン・リンクのボタン・行のリンク) に class `touch-target` と `pressable` を付ける (最小の大きさと押した反応は決めごとの `touchTarget` / `pressed`)
+5. 押せる部品 (ボタン・リンクのボタン・行のリンク) に class `touch-target` と `pressable` を付ける (最小の大きさと押した反応は決めごとの `touchTarget` / `pressed`)。`pressable` を付けた要素には、Tailwind の `transition` / `transition-colors` / `transition-all` を付けない (あとに読む utilities が `transition-property` を上書きし、押した反応が決めごとの時間で移ろわなくなる。色の変化の移ろいも `.pressable` が受け持つ)
+   入力欄 (`input` `select` `textarea`) には、地と文字の色 (`bg-surface text-text`) を必ず付ける。付けないと、暗い配色でブラウザの既定の入力欄の色 (灰色) になり、決めごとの変数で受けない色が画面に出る
 6. 作ったあと、直書きの色が 0 件かを数える: `npm run check:hardcoded-colors -- <フロントの src>` (書き出した `design-tokens.css` は数えない)。1 件でもあれば直す
 
 ### items[] → UI 要素マッピング

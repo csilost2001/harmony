@@ -135,7 +135,7 @@ export function ProductSearchForm({
             onChange={(e) => setProductCode(e.target.value)}
             placeholder="例: P-0001"
             maxLength={20}
-            className={`w-full rounded-md border px-3 py-2 text-sm shadow-sm ${
+            className={`w-full rounded-md border bg-surface text-text px-3 py-2 text-sm shadow-sm ${
               errors.productCode ? 'border-danger' : 'border-border'
             } focus:outline-none focus:ring-2 focus:ring-focus`}
           />
@@ -223,7 +223,7 @@ export default function CartConfirmPage() {
           pattern="\d{7}"
           maxLength={7}
           placeholder="1600022"
-          className="mt-1 w-full rounded-md border border-border px-3 py-2"
+          className="mt-1 w-full rounded-md border border-border bg-surface text-text px-3 py-2"
         />
       </div>
       <button
@@ -252,7 +252,7 @@ export default function CartConfirmPage() {
 |---|---|
 | `container` | `container mx-auto px-4` |
 | `btn btn-primary` | `bg-primary text-on-primary px-4 py-2 rounded-md pressable touch-target` |
-| `form-control` | `w-full rounded-md border border-border px-3 py-2` |
+| `form-control` | `w-full rounded-md border border-border bg-surface text-text px-3 py-2` (地と文字の色を必ず付ける。付けないと暗い配色でブラウザの既定の入力欄の色になる) |
 | `table table-striped` | `w-full table-auto border-collapse` + `odd:bg-surface` |
 | `alert alert-success` | `bg-surface border border-success text-success rounded-md p-4` |
 | `badge bg-warning` | `bg-surface border border-warning text-warning text-xs font-medium px-2 py-0.5 rounded` |

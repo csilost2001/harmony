@@ -80,7 +80,7 @@ export default function MonthlyReportPage() {
             type="month"
             value={yearMonth}
             onChange={(e) => setYearMonth(e.target.value)}
-            className="px-3 py-1.5 border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus"
+            className="px-3 py-1.5 border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus bg-surface text-text"
           />
         </div>
 
