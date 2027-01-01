@@ -20,6 +20,8 @@ const SCREEN_ID = "product-search";
 const NODE_ID = "cartButton";
 /** 保存のときに出る、長い知らせ (utils/layoutOnlyNotice.ts と同じ長さの文) */
 const LONG_NOTICE = "並びだけの変更も含まれます: harmony/screens/product-search.json (7 か所)。直していない所の欄の並びも、いまの書き方にそろいました (git の差分に並びの変更も入ります)。分けてコミットするには、直す前に、コマンド npm run format:design -- <ワークスペース> --apply か、AI に頼んで designer__format_design_files (apply: true) で並びだけをそろえてコミットしておきます (画面にはそろえる操作がありません)";
+/** 知らせの上限の高さ (40vh) を越える文。入りきらず、知らせの中でスクロールする */
+const OVERFLOW_NOTICE = `とても長い知らせ: ${LONG_NOTICE} ${LONG_NOTICE} ${LONG_NOTICE}`;
 let ws: OpenedWorkspace;
 
 const overflowX = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -38,7 +40,7 @@ async function expectInside(inner: Locator, outer: Locator) {
  * 知らせを出して、読めることを確かめる: 出始めから透けない・ほかの要素に覆われない・不透明・画面の中に収まる。
  * 文が入る知らせは押せない (下の本文をふさがない)。入りきらない知らせだけ押せて、中でスクロールできる
  */
-async function expectToastReadable(page: Page, text: string): Promise<Locator> {
+async function expectToastReadable(page: Page, text: string, fit: "fits" | "scrolls"): Promise<Locator> {
   const probe = text.slice(0, 12);
   // 出してから 0.3 秒、描画のたびに知らせの不透明さを測る (透けると本文の文字と重なって読めない)
   const minOpacity = await page.evaluate(async ([t, key]) => {
@@ -84,6 +86,7 @@ async function expectToastReadable(page: Page, text: string): Promise<Locator> {
   expect(r.right).toBeLessThanOrEqual(r.vw);
   expect(r.bottom).toBeLessThanOrEqual(r.vh);
   // 入りきらない長い文は、知らせの中でスクロールして読める (そのときだけ押せる)。入る文は押せない (下の本文を押せる)
+  expect(r.scrollable).toBe(fit === "scrolls");
   if (r.scrollable) expect(r.overflowY).toBe("auto");
   expect(r.pointer).toBe(r.scrollable ? "auto" : "none");
   return toast;
@@ -114,8 +117,8 @@ test.describe("スマホの幅 (390px) のダッシュボードと画面の設�
     await expectInside(line.locator(".panel-collapsed-hint"), started);
     expect(await line.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     // 知らせ: 短い文は下の本文をふさがない・長い文は中でスクロール。どちらも本文に隠れず読める
-    await expectToastReadable(page, "AI に渡す文をコピーしました (未解決 2 件)。Claude Code などに貼り付けてください");
-    await expectToastReadable(page, LONG_NOTICE);
+    await expectToastReadable(page, "AI に渡す文をコピーしました (未解決 2 件)。Claude Code などに貼り付けてください", "fits");
+    await expectToastReadable(page, LONG_NOTICE, "fits");
     expect(await overflowX(page)).toBeLessThanOrEqual(1);
     if (process.env.HARMONY_SHOTS_DIR) await page.screenshot({ path: path.join(process.env.HARMONY_SHOTS_DIR, "phone-dashboard-390.png") });
 
@@ -134,7 +137,11 @@ test.describe("スマホの幅 (390px) のダッシュボードと画面の設�
     await designer.locator(`[data-node-id="${NODE_ID}"]`).first().click();
     await expect(designer.getByTestId("marker-panel").getByTestId("marker-add-input")).toBeVisible();
 
-    await expectToastReadable(page, LONG_NOTICE);
+    await expectToastReadable(page, LONG_NOTICE, "fits");
+    // 上限の高さを越える文: 入りきらないので、知らせの中でスクロールでき、そのときだけ押せる
+    const over = await expectToastReadable(page, OVERFLOW_NOTICE, "scrolls");
+    const scrolled = await over.evaluate((el) => { el.scrollTop = el.scrollHeight; return el.scrollTop; });
+    expect(scrolled).toBeGreaterThan(0);
     expect(await overflowX(page)).toBeLessThanOrEqual(1);
     if (process.env.HARMONY_SHOTS_DIR) await page.screenshot({ path: path.join(process.env.HARMONY_SHOTS_DIR, "phone-screen-design-toast-390.png") });
   });
