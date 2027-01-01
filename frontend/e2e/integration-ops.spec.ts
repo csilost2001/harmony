@@ -189,7 +189,10 @@ test.describe("連携と運用", () => {
     await asEditor.getByTestId("op-request-id").selectOption({ label: "カート" });
     await asEditor.getByTestId("op-approval-review").click();
     await expect(asEditor.getByTestId("op-approval-table")).toContainText("承認待ち", { timeout: 15000 });
-    await asEditor.getByTestId("op-approval-table").getByTestId("op-approval-approved").click();
+    // 承認は、変わった所を見る承認の確認の画面から行う (一覧に承認のボタンは無い。#1856)
+    await expect(asEditor.getByTestId("op-approval-table").getByTestId("op-approval-approved")).toHaveCount(0);
+    await asEditor.getByTestId("op-approval-table").getByTestId("op-approval-diff").click();
+    await asEditor.getByTestId("apr-approve").click();
     await expect(asEditor.locator("body")).toContainText("「承認」以上の役割が必要です", { timeout: 15000 });
     await asEditor.close();
 
@@ -197,7 +200,10 @@ test.describe("連携と運用", () => {
     const asApprover = await page.context().newPage();
     await asUser(asApprover, "承認者");
     await ws.gotoActive(asApprover, "/operations");
-    await asApprover.getByTestId("op-approval-table").getByTestId("op-approval-approved").click();
+    await asApprover.getByTestId("op-approval-table").getByTestId("op-approval-diff").click();
+    await asApprover.getByTestId("apr-approve").click();
+    await expect(asApprover.getByTestId("apr-done-title")).toHaveText("承認しました", { timeout: 15000 });
+    await asApprover.getByTestId("apr-done-close").click();
     await expect(asApprover.getByTestId("op-approval-table")).toContainText("承認済み", { timeout: 15000 });
     const approvals = await readJson(dataFile("approvals.json"));
     expect(approvals.items[0]).toMatchObject({ kind: "table", id: "cart", state: "approved" });

@@ -14,33 +14,28 @@ export function StatusBadge({ status }: { status: ApprovalRow["status"] }) {
   return <span className={`op-status op-status-${status}`} data-testid="op-status">{STATUS_LABELS[status]}</span>;
 }
 
-/** 承認の操作ボタン (次に進める状態ごと)。差し戻しは理由を求める */
+/**
+ * 承認の操作ボタン (次に進める状態ごと)。
+ * 承認待ち・承認後に変更の行では、承認・差し戻しのボタンを出さず、「変わった所を見る」だけにする。
+ * 承認・差し戻しは、変わった所を見る承認の確認の画面からだけ行う (差を 1 度も見ずに承認しない。見た版だけを承認する。#1856)
+ */
 export function ApprovalControls({ kind, id, row, onChanged }: { kind: OpsEntityKind; id: string; row?: ApprovalRow; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
-  const [rejecting, setRejecting] = useState(false);
-  const [note, setNote] = useState("");
-  const next: Array<{ to: ApprovalState; needs: string }> = row ? row.nextStates : [{ to: "review", needs: "editor" }];
-  const go = async (to: ApprovalState, n?: string) => {
+  const review = !!row && (row.status === "review" || row.status === "stale");
+  const next: Array<{ to: ApprovalState; needs: string }> = (row ? row.nextStates : [{ to: "review" as ApprovalState, needs: "editor" }])
+    .filter((n) => n.to !== "approved" && n.to !== "rejected");
+  const go = async (to: ApprovalState) => {
     setBusy(true);
-    try { await opsApi.approvalTransition(kind, id, to, n); showToast(`「${APPROVAL_LABELS[to]}」にしました`); setRejecting(false); setNote(""); onChanged(); }
+    try { await opsApi.approvalTransition(kind, id, to); showToast(`「${APPROVAL_LABELS[to]}」にしました`); onChanged(); }
     catch (e) { reportFailure(e, "承認の操作"); } finally { setBusy(false); }
   };
-  // 承認待ち・承認後に変更は、変わった所を見てから決める (#1856)
-  const review = row && (row.status === "review" || row.status === "stale");
   return (
     <span className="op-actions" data-testid="op-approval-controls">
-      {review && <button type="button" className="an-btn primary" onClick={() => openApprovalReview(kind, id)} data-testid="op-approval-diff"><i className="bi bi-patch-check" /> 変わった所を見る</button>}
+      {review && <button type="button" className="an-btn primary" onClick={() => openApprovalReview(kind, id)} title="変わった所を見て、承認か差し戻しをします" data-testid="op-approval-diff"><i className="bi bi-patch-check" /> 変わった所を見て承認</button>}
       {next.map((n) => (
-        <button key={n.to} type="button" className={`an-btn${n.to === "approved" && !review ? " primary" : ""}`} disabled={busy} title={`必要な役割: ${ROLE_LABELS[n.needs as keyof typeof ROLE_LABELS] ?? n.needs}以上`}
-          onClick={() => (n.to === "rejected" ? setRejecting(true) : void go(n.to))} data-testid={`op-approval-${n.to}`}>{ACTION_LABELS[n.to]}</button>
+        <button key={n.to} type="button" className="an-btn" disabled={busy} title={`必要な役割: ${ROLE_LABELS[n.needs as keyof typeof ROLE_LABELS] ?? n.needs}以上`}
+          onClick={() => void go(n.to)} data-testid={`op-approval-${n.to}`}>{ACTION_LABELS[n.to]}</button>
       ))}
-      {rejecting && (
-        <span className="op-reject">
-          <input className="an-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="例: 桁数が足りません" aria-label="差し戻しの理由" data-testid="op-reject-note" />
-          <button type="button" className="an-btn danger" disabled={busy || !note.trim()} onClick={() => void go("rejected", note)} data-testid="op-reject-go">差し戻す</button>
-          <button type="button" className="an-btn" onClick={() => setRejecting(false)}>やめる</button>
-        </span>
-      )}
     </span>
   );
 }
