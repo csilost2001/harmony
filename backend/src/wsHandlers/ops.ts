@@ -9,7 +9,7 @@ import { gitBranches, gitCheckout, gitCommit, gitDiff, gitInit, gitLog, gitStatu
 import { sendWebhook } from "../ops/notifySend.js";
 import { loadAccess, requireRole } from "../ops/policy.js";
 import { suggestRevision } from "../ops/revisionSuggest.js";
-import { addComment, emitNotify, generationStatus, listApprovals, regenerationDiff, resolveThread, transitionApproval } from "../ops/service.js";
+import { addComment, approvalDiff, emitNotify, generationStatus, listApprovals, regenerationDiff, resolveThread, transitionApproval } from "../ops/service.js";
 import { accessStore, commentsStore, notifyStore, templateStore } from "../ops/stores.js";
 import { scaffoldSummary } from "../ops/scaffold.js";
 import { checkForUpdateCached, readVersionInfo } from "../ops/versionInfo.js";
@@ -47,6 +47,7 @@ export const opsHandlers: RpcHandlerMap = {
 
   // ── 承認 ──
   "approvals.load": h(async (c) => listApprovals(c.root())),
+  "approvals.diff": h(async (c, p) => approvalDiff(c.root(), p.kind, p.id)),
   "approvals.transition": h(async (c, p, actor) => transitionApproval(c.root(), actor, p as never), { writes: "approvals" }),
 
   // ── レビューコメント ──

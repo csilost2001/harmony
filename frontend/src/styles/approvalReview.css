@@ -1,0 +1,121 @@
+/* 承認の確認 (#1856・#1858)。赤 (--hm-danger) は、変わった所の囲み・番号と、承認の印だけに使う */
+
+.apr-overlay { position: fixed; inset: 0; z-index: 1200; background: var(--hm-bg); color: var(--hm-fg); display: flex; }
+.apr-root { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--hm-bg); color: var(--hm-fg); height: 100%; }
+.apr-pad { padding: 16px; }
+.apr-hint { color: var(--hm-fg-muted); font-size: 0.85rem; margin: 0; }
+.apr-alert { margin: 16px; color: var(--danger-text); }
+
+/* 上の段: 左の端が家、右の端が「…」 */
+.apr-top { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--hm-border); background: var(--hm-surface); min-height: 52px; }
+.apr-icon-btn { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--hm-fg); border-radius: 8px; font-size: 1.25rem; cursor: pointer; }
+.apr-icon-btn:hover { background: var(--hm-hover); }
+.apr-icon-btn:focus-visible { outline: 2px solid var(--hm-accent); outline-offset: 2px; }
+.apr-title { flex: 1; min-width: 0; margin: 0; font-size: 1.1rem; display: flex; align-items: baseline; gap: 8px; overflow: hidden; }
+.apr-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apr-title small { color: var(--hm-fg-muted); font-weight: normal; font-size: 0.8rem; white-space: nowrap; }
+.apr-menu-wrap { position: relative; }
+.apr-menu { position: absolute; right: 0; top: 48px; z-index: 5; background: var(--hm-surface); border: 1px solid var(--hm-border); border-radius: 8px; box-shadow: 0 6px 20px color-mix(in srgb, var(--hm-fg) 18%, transparent); display: flex; flex-direction: column; min-width: 180px; padding: 4px; }
+.apr-menu button { min-height: 44px; text-align: left; border: 0; background: transparent; color: var(--hm-fg); padding: 0 12px; border-radius: 6px; cursor: pointer; }
+.apr-menu button:hover { background: var(--hm-hover); }
+
+/* PC: 左に図、右に一覧と操作 */
+.apr-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 400px; }
+.apr-left { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: hidden; }
+.apr-right { min-height: 0; overflow: auto; border-left: 1px solid var(--hm-border); background: var(--hm-surface); padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 12px; }
+.apr-heading { margin: 0; font-size: 1.15rem; }
+
+/* 版の切り替え */
+.apr-seg { display: flex; padding: 3px; gap: 3px; border-radius: 10px; background: var(--hm-surface-3); }
+.apr-seg button { flex: 1; min-height: 44px; border: 0; border-radius: 8px; background: transparent; color: var(--hm-fg-muted); font-weight: 600; cursor: pointer; }
+.apr-seg button.is-on { background: var(--hm-surface); color: var(--hm-fg); box-shadow: 0 1px 3px color-mix(in srgb, var(--hm-fg) 15%, transparent); }
+
+/* 図 (紙面)。紙面そのものはスクロールさせず、外側がスクロールする (囲みの位置を測るため) */
+.apr-figure { position: relative; flex: 1; min-height: 0; overflow: auto; border-radius: 8px; background: var(--hm-surface-3); }
+.apr-figure .sld-canvas-scroll { overflow: visible; padding: 12px; background-image: none; flex: none; }
+.apr-figure .sld-paper { max-width: 100%; }
+.apr-figure .sld-node { cursor: pointer; }
+.apr-figure .sld-node-tag, .apr-figure .sld-node:hover > .sld-node-tag { display: none; }
+.apr-figure-empty { display: flex; align-items: center; justify-content: center; color: var(--hm-fg-muted); min-height: 200px; }
+.apr-clouds { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.apr-cloud path { fill: none; stroke: var(--hm-danger); stroke-width: 2; opacity: 0.45; }
+.apr-cloud polygon { fill: var(--hm-danger); opacity: 0.55; }
+.apr-cloud text { fill: var(--hm-bg); font-size: 13px; font-weight: 700; text-anchor: middle; }
+.apr-cloud.is-on path { opacity: 1; stroke-width: 2.5; }
+.apr-cloud.is-on polygon { opacity: 1; }
+
+/* テーブルの図 */
+.apr-table-paper { margin: 12px; background: var(--hm-surface); border: 1px solid var(--hm-border); border-radius: 8px; padding: 12px; overflow-x: auto; }
+.apr-table-paper h3 { margin: 0 0 8px; font-size: 1rem; }
+.apr-table-paper h3 small { color: var(--hm-fg-muted); font-weight: normal; }
+.apr-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.apr-table th, .apr-table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--hm-border); }
+.apr-table th { color: var(--hm-fg-muted); font-weight: 600; }
+.apr-table tbody tr { cursor: pointer; }
+.apr-table tbody tr:hover { background: var(--hm-hover); }
+
+/* 三角の番号 */
+.apr-no { flex: none; }
+.apr-no polygon { fill: var(--hm-danger); }
+.apr-no text { fill: var(--hm-bg); font-size: 13px; font-weight: 700; text-anchor: middle; }
+
+/* 依頼の理由・控えの有無 */
+.apr-info { display: flex; flex-direction: column; gap: 6px; }
+.apr-request { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--hm-accent-soft); font-size: 0.9rem; }
+.apr-request q { quotes: "「" "」"; }
+.apr-nobase { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--hm-surface-3); font-size: 0.9rem; }
+
+/* 変わった所の一覧 */
+.apr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.apr-item { border-bottom: 1px solid var(--hm-border); }
+.apr-item-btn { width: 100%; min-height: 44px; display: flex; align-items: flex-start; gap: 10px; padding: 10px 4px; border: 0; background: transparent; color: var(--hm-fg); text-align: left; cursor: pointer; border-radius: 6px; }
+.apr-item-btn:hover { background: var(--hm-hover); }
+.apr-item.is-current .apr-item-btn { background: var(--hm-accent-soft); }
+.apr-item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.apr-seen { color: var(--hm-fg-muted); white-space: nowrap; }
+.apr-lines { list-style: none; margin: 0; padding: 0; font-size: 0.85rem; display: flex; flex-direction: column; gap: 2px; }
+.apr-lines li { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.apr-line-label { color: var(--hm-fg-muted); }
+.apr-lines del { color: var(--hm-fg-muted); }
+.apr-after { color: var(--hm-fg); }
+
+/* 印 */
+.apr-marks h3 { font-size: 0.95rem; margin: 0 0 4px; }
+.apr-marks ul { margin: 0; padding-left: 18px; font-size: 0.9rem; }
+.apr-pin { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--hm-border); border-radius: 10px; background: var(--hm-surface); }
+.apr-pin h3 { margin: 0; font-size: 0.95rem; }
+.apr-pin h3 small { color: var(--hm-fg-muted); font-weight: normal; }
+.apr-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.apr-chips button { min-height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid var(--hm-border-strong); background: transparent; color: var(--hm-fg); cursor: pointer; }
+.apr-chips button.is-on { background: var(--hm-accent-soft); border-color: var(--hm-accent); }
+
+/* 操作 */
+.apr-decide { display: flex; flex-direction: column; gap: 8px; }
+.apr-reject { display: flex; flex-direction: column; gap: 4px; }
+.apr-reject label { font-size: 0.85rem; color: var(--hm-fg-muted); }
+.apr-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.apr-btn { min-height: 44px; flex: 1 1 0; min-width: 0; font-weight: 600; }
+.apr-btn-sq { flex: 0 0 52px; }
+.apr-back { min-height: 44px; }
+
+/* 済んだとき (承認の印) */
+.apr-done { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 16px; text-align: center; max-width: 520px; margin: 0 auto; width: 100%; }
+.apr-done h3 { margin: 0; font-size: 1.4rem; }
+.apr-done .apr-actions { width: 100%; }
+.apr-done-icon { font-size: 2.5rem; color: var(--hm-fg-muted); }
+.apr-stamp { width: 110px; height: 110px; border-radius: 50%; border: 3px solid var(--hm-danger); color: var(--hm-danger); display: flex; flex-direction: column; align-items: center; justify-content: center; transform: rotate(-8deg); font-weight: 700; gap: 2px; }
+.apr-stamp span { border-top: 1px solid var(--hm-danger); border-bottom: 1px solid var(--hm-danger); padding: 0 8px; font-size: 0.85rem; }
+
+/* スマホ (768px 未満): 図を幅いっぱい、下の帯で 1 か所ずつ */
+.apr-root.is-mobile .apr-scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.apr-root.is-mobile .apr-figure { flex: none; overflow: visible; margin: 0 -12px; border-radius: 0; }
+.apr-root.is-mobile .apr-figure .sld-canvas-scroll { padding: 8px; }
+.apr-foot { border-top: 1px solid var(--hm-border); background: var(--hm-surface); padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 8px; }
+.apr-now { display: flex; gap: 10px; align-items: flex-start; }
+.apr-now > div { min-width: 0; overflow-wrap: anywhere; }
+.apr-nav .apr-btn { flex: 1 1 0; }
+.apr-nav .apr-btn-sq { flex: 0 0 52px; }
+
+@media (max-width: 767.98px) {
+  .apr-title { font-size: 1rem; }
+}

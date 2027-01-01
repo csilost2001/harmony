@@ -7,6 +7,17 @@ import { mcpBridge } from "../mcp/mcpBridge";
 const call = async <T>(method: Parameters<typeof mcpBridge.request>[0], params?: unknown): Promise<T> => (await mcpBridge.request(method, params)) as T;
 
 export interface ApprovalRow extends Approval { status: ApprovalStatus; name: string; nextStates: Array<{ to: ApprovalState; needs: Role }> }
+/** 前に承認した版と、いまの版 (backend/src/ops/service.ts の approvalDiff。#1856) */
+export interface ApprovalDiffResult {
+  kind: OpsEntityKind; id: string; name: string; status: ApprovalStatus; state: ApprovalState | null;
+  approved: { by: string; at: string } | null;
+  basis: "snapshot" | "backup" | "none";
+  message?: string;
+  before: unknown | null;
+  after: unknown | null;
+  request: { by: string; at: string; note?: string; ai?: boolean } | null;
+  nextStates: Array<{ to: ApprovalState; needs: Role }>;
+}
 export interface AuditEntry { at: string; actor: string; action: string; target?: string; detail?: string; via?: "ui" | "ai" | "server" }
 export interface WebhookView { id: string; name: string; format: NotifyFormat; events: NotifyEvent[]; enabled: boolean; urlMasked: string }
 export interface WebhookInput { id?: string; name: string; url?: string; format: NotifyFormat; events: NotifyEvent[]; enabled: boolean }
@@ -24,6 +35,7 @@ export const opsApi = {
   templateSave: (template: DocTemplate, discardUnreadable = false) => call<{ template: DocTemplate; problems: string[] }>("documentTemplate.save", { template, discardUnreadable }),
   revisionsSuggest: (since?: string) => call<RevisionSuggestion>("revisions.suggest", since ? { since } : {}),
   approvalsLoad: () => call<{ rows: ApprovalRow[]; problems: string[] }>("approvals.load"),
+  approvalDiff: (kind: OpsEntityKind, id: string) => call<ApprovalDiffResult>("approvals.diff", { kind, id }),
   approvalTransition: (kind: OpsEntityKind, id: string, to: ApprovalState, note?: string) => call<ApprovalRow>("approvals.transition", { kind, id, to, note }),
   commentsLoad: () => call<{ threads: CommentThread[]; problems: string[] }>("reviewComments.load"),
   commentAdd: (p: { target?: { kind: OpsEntityKind; id: string; path?: string }; threadId?: string; text: string }) => call<{ threadId: string }>("reviewComments.add", p),

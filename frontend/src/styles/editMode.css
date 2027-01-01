@@ -111,9 +111,10 @@
   color: var(--hm-fg);
 }
 
-.readonly-mode input,
-.readonly-mode textarea,
-.readonly-mode select {
+/* 閲覧中も使う欄 (その場で保存するマーカーの欄など。#1853) は、`.readonly-exempt` の中に置いて、この止め方から外す */
+.readonly-mode input:not(.readonly-exempt *),
+.readonly-mode textarea:not(.readonly-exempt *),
+.readonly-mode select:not(.readonly-exempt *) {
   /* 閲覧のみでも、値は読めるように文字色は変えず、背景だけを沈める。
      薄い斜体の文字は「入力例 (placeholder)」の印なので、本当の値を薄くすると見分けがつかなくなる */
   background-color: var(--hm-surface-2);
@@ -123,15 +124,15 @@
 }
 
 /* 閲覧のみでは入力例は要らない (空欄に「例: …」が並んで本当の値と紛らわしい) */
-.readonly-mode input::placeholder,
-.readonly-mode textarea::placeholder {
+.readonly-mode input:not(.readonly-exempt *)::placeholder,
+.readonly-mode textarea:not(.readonly-exempt *)::placeholder {
   color: transparent;
 }
 
 /* 本文の操作ボタンを止める。ヘッダー右の操作 (編集セッション一覧・参照元・AI レビュー等) は閲覧中も使う。
    編集が必要なもの (id 変更など) は、ボタン自身の disabled で止めている */
 /* 見出しのドロップダウン (処理フローのアクション・表示) と「… その他」も閲覧中に使う (#1765) */
-.readonly-mode .btn:not(.edit-mode-toolbar .btn):not(.edit-mode-modal .btn):not(.editor-header-extra .btn):not(.esd-root .btn):not(.page-more-btn):not(.pf-picker-btn) {
+.readonly-mode .btn:not(.edit-mode-toolbar .btn):not(.edit-mode-modal .btn):not(.editor-header-extra .btn):not(.esd-root .btn):not(.page-more-btn):not(.pf-picker-btn):not(.readonly-exempt .btn) {
   pointer-events: none;
   opacity: 0.6;
 }

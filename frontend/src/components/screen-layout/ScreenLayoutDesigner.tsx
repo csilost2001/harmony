@@ -61,7 +61,8 @@ import { checkScreenItemConventionReferences } from "../../schemas/conventionsVa
 import { useScreenDesignIssues } from "./inspector/useScreenDesignIssues";
 import { useScreenLayoutIssues } from "./useScreenLayoutIssues";
 import { RemoteMarkerPanel } from "../common/RemoteMarkerPanel";
-import { anchorPathItem } from "@harmony/shared";
+import type { Marker } from "../../types/v3";
+import { isScreenMarkerOrphan, markerAnchorForNode, screenMarkerAnchorChoices, unresolvedMarkerCountByNode } from "../../utils/screenMarkerAnchors";
 import { usePageCommands } from "../../hooks/usePageCommands";
 import { matchesBinding } from "../../utils/shortcutBindings";
 import { isInsideModal } from "../../utils/modalScope";
@@ -532,14 +533,17 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
   const screenNameById = useMemo(() => new Map(screens.map((s) => [s.id, s.name])), [screens]);
   const counts = useMemo(() => { let n = 0; walkLayout(nodes, () => { n++; }); return n; }, [nodes]);
 
-  // マーカー (AI への指示・質問) の追加欄への位置の指定 (選んでいる部品の項目)。Ctrl+Alt+M と Ctrl+K「AI に頼む」(7 章 A-18・A-19)
+  // マーカー (AI への指示・質問) の追加欄への位置の指定 (選んでいる部品の項目。項目に結んでいない部品は部品そのもの。#1853)。Ctrl+Alt+M と Ctrl+K「AI に頼む」(7 章 A-18・A-19)
   const [markerAnchor, setMarkerAnchor] = useState("");
   const [markerFocus, setMarkerFocus] = useState(0);
   const openMarkers = useCallback(() => {
-    const it = selected?.itemRef;
-    setMarkerAnchor(it ? anchorPathItem(it) : "");
+    setMarkerAnchor(markerAnchorForNode(selected));
     setMarkerFocus((n) => n + 1);
-  }, [selected?.itemRef]);
+  }, [selected]);
+  // マーカーの場所の候補 (画面項目と、項目に結んでいない部品) と、紙面の部品に出す未解決の数 (#1853)
+  const markerChoices = useMemo(() => screenMarkerAnchorChoices(doc), [doc]);
+  const [screenMarkers, setScreenMarkers] = useState<readonly Marker[]>([]);
+  const markerCountByNode = useMemo(() => unresolvedMarkerCountByNode(screenMarkers, nodes), [screenMarkers, nodes]);
   useEffect(() => {
     if (!isActive) return;
     const onKey = (e: KeyboardEvent) => {
@@ -626,13 +630,14 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
           type="screen"
           id={screenId}
           name={title}
-          anchorChoices={items.filter((it) => it.id).map((it) => ({ value: anchorPathItem(it.id as string), label: `${it.label || it.id} (${it.id})` }))}
+          anchorChoices={markerChoices}
           readOnly={false}
           anchorDoc={doc}
+          onMarkersChange={setScreenMarkers}
           presetAnchor={markerAnchor}
           focusToken={markerFocus}
-          isOrphan={(m) => { const mm = m.anchor?.fieldPath?.match(/^\$\.items\[([^\]]+)\]$/); return !!mm && !items.some((it) => it.id === mm[1]); }}
-          orphanTitle="紐付く画面項目が削除されました"
+          isOrphan={(m) => isScreenMarkerOrphan(m, doc)}
+          orphanTitle="紐付く画面項目・部品が削除されました"
         />
       )}
 
@@ -708,6 +713,7 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
               editable={editable}
               screenNameById={screenNameById}
               issuesByNode={issuesByNode}
+              markerCountByNode={markerCountByNode}
               components={components}
               onSelect={handleSelect}
               onDrop={handleDrop}

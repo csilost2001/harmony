@@ -62,6 +62,7 @@ import { handleDesignKindsTool } from "./handlers/designKinds.js";
 import { handleDesignPartTool } from "./handlers/designPart.js";
 import { handleDesignCopyTool } from "./handlers/designCopy.js";
 import { handleDesignOpsTool } from "./handlers/designOps.js";
+import { handleApprovalTool } from "./handlers/approvals.js";
 import { handleDesignInsightTool, toolGuide } from "./handlers/designInsight.js";
 import { handleFlowBatchTool } from "./handlers/flowBatch.js";
 import { handleFlowEditTool } from "./handlers/flowEdit.js";
@@ -260,6 +261,7 @@ export function createMcpServer(sessionId: string, profiles: readonly string[] =
         handleDesignPartTool,
         handleDesignCopyTool,
         handleDesignOpsTool,
+        handleApprovalTool,
         handleDesignInsightTool,
         handleFlowBatchTool,
         handleFlowEditTool,

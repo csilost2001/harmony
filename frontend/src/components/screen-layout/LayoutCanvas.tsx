@@ -9,7 +9,8 @@ import { measureSelection, type MeasureLabel } from "./layoutMeasure";
 import { sampleText, type PreviewState, type SampleMode } from "../../utils/sampleValues";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import DOMPurify from "dompurify";
-import { CONTAINER_TYPES, LAYOUT_NODE_LABELS, WIDTH_CLASS_LABELS, expandComponentNode, findParent, type LayoutComponentDef, type LayoutNode, type LayoutNodeType } from "@harmony/shared";
+import { CONTAINER_TYPES, LAYOUT_NODE_LABELS, WIDTH_CLASS_LABELS, expandComponentNode, findParent, listPreviewBody, resolveListColumns, type LayoutComponentDef, type LayoutNode, type LayoutNodeType, type ListItemLike, type ListPreviewColumn, type ListViewDefinitionLike } from "@harmony/shared";
+import { useReferencedViewDefinitions } from "./useReferencedViewDefinitions";
 import type { ScreenItem } from "../../types/v3/screen-item";
 import { ROOT_ID, computeDropTarget, getDragPayload, setDragPayload, DND_MIME, type DropTarget, type DragPayload } from "./layoutDnd";
 import { inlineTarget } from "./layoutInline";
@@ -26,9 +27,14 @@ export interface CanvasContextValue {
   /** 紙面に流し込むサンプル値 (なし = 入力例) と、画面の状態 (続編 第 8 弾 #141 #142) */
   sampleMode?: SampleMode;
   previewState?: PreviewState;
+  /** 一覧表の列を任せているビュー定義 (省略すると、紙面が画面項目から読み込む。#1854) */
+  viewDefinitions?: readonly ListViewDefinitionLike[];
+  viewDefinitionsLoading?: boolean;
   /** 選んだ部品の寸法と、まわりとのすき間を、紙面の上に出す (続編 第 8 弾 #143) */
   showMeasures?: boolean;
   issuesByNode: Map<string, "error" | "warning">;
+  /** 部品ごとの未解決のマーカーの数 (部品を指すもの + その部品の項目を指すもの。#1853) */
+  markerCountByNode?: ReadonlyMap<string, number>;
   /** プロジェクト独自部品の定義 (参照部品を展開して描くため) */
   components: LayoutComponentDef[];
   /** mod: toggle = Ctrl / Cmd+クリック (選択に入れる / 外す)、range = Shift+クリック (範囲) */
@@ -65,16 +71,6 @@ function typeLabel(item: ScreenItem): string {
   }
   const k = (t as { kind?: string })?.kind;
   return k === "array" ? "一覧" : k === "domain" ? "ドメイン" : k ?? "?";
-}
-
-function sampleFor(type: unknown, i: number): string {
-  const t = typeof type === "string" ? type : "string";
-  if (t === "integer") return String((i + 1) * 3);
-  if (t === "number") return ((i + 1) * 1280).toLocaleString("ja-JP");
-  if (t === "date") return `2026/10/0${i + 1}`;
-  if (t === "datetime") return `2026/10/0${i + 1} 10:0${i}`;
-  if (t === "boolean") return i % 2 === 0 ? "✓" : "";
-  return "―";
 }
 
 function FieldControl({ item }: { item: ScreenItem }) {
@@ -142,40 +138,46 @@ function FieldView({ node }: { node: LayoutNode }) {
 }
 
 function TableView({ node }: { node: LayoutNode }) {
-  const { itemsById, showNotes, sampleMode = "off", previewState = "normal" } = useCanvas();
+  const { itemsById, showNotes, sampleMode = "off", previewState = "normal", viewDefinitions = [], viewDefinitionsLoading = false } = useCanvas();
   const item = node.itemRef ? itemsById.get(node.itemRef) : undefined;
-  const cols = item?.presentation?.columns ?? [];
-  const viewDef = item?.presentation?.viewDefinitionId;
+  // 列 (画面項目の列か、ビュー定義の列) と見本の行は、設計書と同じ関数で作る (@harmony/shared の listPreview。#1854)
+  const res = resolveListColumns(item as ListItemLike | undefined, (id) => viewDefinitions.find((v) => v.id === id), { loading: viewDefinitionsLoading });
   const title = node.props?.title ?? item?.label;
+  const fromView = res.ok && res.source === "viewDefinition" ? res.viewDefinitionName : null;
   return (
-    <div className="pv-table-wrap">
+    <div className="pv-table-wrap" data-columns-source={res.ok ? res.source : undefined}>
       {title && (
         <div className="pv-table-title">
           {title}
           {showNotes && item && <ItemNotes item={item} />}
+          {showNotes && fromView && <span className="pv-notes"><span>列: ビュー定義「{fromView}」</span></span>}
         </div>
       )}
       {!item ? (
         <div className="pv-missing"><i className="bi bi-exclamation-triangle" /> 一覧の画面項目が未設定です</div>
-      ) : cols.length === 0 ? (
-        <div className="pv-table-empty">
-          <i className="bi bi-table" /> {viewDef ? `列はビュー定義「${viewDef}」で定義` : "列が未定義です（右の詳細で列を追加）"}
+      ) : !res.ok ? (
+        <div className="pv-table-empty" data-reason={res.reason}>
+          <i className="bi bi-table" /> {res.reason === "no-columns" ? "列が未定義です（右の詳細で列を追加）" : res.message}
         </div>
       ) : (
-        <table className="pv-table">
-          <thead><tr>{cols.map((c) => <th key={c.id}>{c.label}</th>)}</tr></thead>
-          <tbody>
-            {previewState === "empty" && <tr><td colSpan={cols.length} className="pv-table-state">該当するデータがありません</td></tr>}
-            {previewState === "error" && <tr><td colSpan={cols.length} className="pv-table-state pv-error"><i className="bi bi-exclamation-circle" /> データを取得できませんでした。時間をおいて、もう一度お試しください</td></tr>}
-            {previewState === "loading" && [0, 1, 2].map((r) => <tr key={r}>{cols.map((c) => <td key={c.id}><div className="pv-skeleton" /></td>)}</tr>)}
-            {previewState === "normal" && [0, 1, 2].map((r) => (
-              <tr key={r}>{cols.map((c) => <td key={c.id} className={c.type === "integer" || c.type === "number" ? "pv-num" : ""}>{sampleMode !== "off" ? (sampleText({ label: c.label as string, id: c.id as string, type: c.type }, sampleMode, r) || "―") : sampleFor(c.type, r)}</td>)}</tr>
-            ))}
-          </tbody>
+        // 横にはみ出す列は、.pv-table-wrap (overflow-x: auto) の中でスクロールする (390px の幅でも紙面を押し広げない)
+        <table className="pv-table" title={fromView ? `列はビュー定義「${fromView}」から` : undefined}>
+          <thead><tr>{res.columns.map((c) => <th key={c.id}>{c.label}</th>)}</tr></thead>
+          <tbody><TableBody columns={res.columns} sampleMode={sampleMode} previewState={previewState} /></tbody>
         </table>
       )}
     </div>
   );
+}
+
+function TableBody({ columns, sampleMode, previewState }: { columns: ListPreviewColumn[]; sampleMode: SampleMode; previewState: PreviewState }) {
+  const body = listPreviewBody(columns, { sampleMode, previewState });
+  if (body.state === "empty") return <tr><td colSpan={columns.length} className="pv-table-state">{body.message}</td></tr>;
+  if (body.state === "error") return <tr><td colSpan={columns.length} className="pv-table-state pv-error"><i className="bi bi-exclamation-circle" /> {body.message}</td></tr>;
+  if (body.state === "loading") return <>{Array.from({ length: body.rows }, (_, r) => <tr key={r}>{columns.map((c) => <td key={c.id}><div className="pv-skeleton" /></td>)}</tr>)}</>;
+  return <>{body.rows.map((row, r) => (
+    <tr key={r}>{row.map((cell, k) => <td key={columns[k].id} className={cell.numeric || cell.align === "right" ? "pv-num" : ""} style={cell.align === "center" && !cell.numeric ? { textAlign: "center" } : undefined}>{cell.text}</td>)}</tr>
+  ))}</>;
 }
 
 // ── 部品 1 つ ──────────────────────────────────────────────────────────────
@@ -326,7 +328,7 @@ function ColumnHandle({ node }: { node: LayoutNode }) {
 }
 
 function NodeView({ node, parentType, frozen = false }: { node: LayoutNode; parentType: LayoutNodeType | null; frozen?: boolean }) {
-  const { selectedId, selectedIds, editable, onSelect, issuesByNode, editingId, itemsById, onStartInline, onContextMenu } = useCanvas();
+  const { selectedId, selectedIds, editable, onSelect, issuesByNode, markerCountByNode, editingId, itemsById, onStartInline, onContextMenu } = useCanvas();
   const [activeTab, setActiveTab] = useState(0);
   const selected = selectedIds ? selectedIds.has(node.id) : selectedId === node.id;
   const editing = editingId === node.id;
@@ -423,7 +425,7 @@ function NodeView({ node, parentType, frozen = false }: { node: LayoutNode; pare
       {...longPress}
     >
       <span className="sld-node-tag">{LAYOUT_NODE_LABELS[node.type]}<code>{node.id}</code></span>
-      <NodeMarks node={node} item={node.itemRef ? itemsById.get(node.itemRef) : undefined} />
+      <NodeMarks node={node} item={node.itemRef ? itemsById.get(node.itemRef) : undefined} markerCount={markerCountByNode?.get(node.id) ?? 0} />
       {body}
       {editing && <InlineEditor node={node} />}
       {editable && node.type === "column" && <ColumnHandle node={node} />}
@@ -434,8 +436,9 @@ function NodeView({ node, parentType, frozen = false }: { node: LayoutNode; pare
 // ── 一覧とリンクの印 (#1650) ────────────────────────────────────────────────
 
 /** 紙面の部品の右上に、幅ごとの出し分け・行の選択・行のリンク・リンクの引数の印を出す (どの部品がスマホで隠れるかを見渡せるように) */
-function NodeMarks({ node, item }: { node: LayoutNode; item: ScreenItem | undefined }) {
+function NodeMarks({ node, item, markerCount = 0 }: { node: LayoutNode; item: ScreenItem | undefined; markerCount?: number }) {
   const marks: Array<{ key: string; icon: string; title: string; text?: string }> = [];
+  if (markerCount > 0) marks.push({ key: "marker", icon: "bi-megaphone", title: `AI へのマーカー (未解決 ${markerCount} 件)`, text: String(markerCount) });
   const hide = node.props?.hideOn ?? [];
   if (hide.length) marks.push({ key: "hide", icon: "bi-eye-slash", title: `この幅では出さない: ${hide.map((w) => WIDTH_CLASS_LABELS[w]).join("・")}`, text: hide.map((w) => WIDTH_CLASS_LABELS[w].slice(0, 1)).join("") });
   if (node.props?.params && Object.keys(node.props.params).length) marks.push({ key: "params", icon: "bi-signpost", title: `リンクの引数: ${Object.entries(node.props.params).map(([k, v]) => `${k}=${v}`).join(" / ")}` });
@@ -500,7 +503,13 @@ export function LayoutCanvas({ nodes, items, width, density, onDrop, ...ctx }: L
   const paperRef = useRef<HTMLDivElement>(null);
   const itemsById = useMemo(() => new Map(items.map((i) => [i.id as string, i])), [items]);
   const [target, setTarget] = useState<DropTarget | null>(null);
-  const value = useMemo(() => ({ ...ctx, itemsById, nodes }), [ctx, itemsById, nodes]);
+  // 一覧表の列を任せているビュー定義 (呼び出し側が渡さなければ、ここで読む。#1854)
+  const loadedViews = useReferencedViewDefinitions(ctx.viewDefinitions ? [] : items);
+  const value = useMemo(() => ({
+    ...ctx, itemsById, nodes,
+    viewDefinitions: ctx.viewDefinitions ?? loadedViews.viewDefinitions,
+    viewDefinitionsLoading: ctx.viewDefinitions ? ctx.viewDefinitionsLoading : loadedViews.loading,
+  }), [ctx, itemsById, nodes, loadedViews]);
 
   const handleDragOver = (e: DragEvent) => {
     const payload = getDragPayload();

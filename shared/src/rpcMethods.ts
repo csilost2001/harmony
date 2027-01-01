@@ -12,6 +12,7 @@ export const RPC_METHODS = [
   "app.version",
   "applyMarkerChanges",
   "approvals.load",
+  "approvals.diff",
   "approvals.transition",
   "audit.list",
   "checkScreenItemRefs",

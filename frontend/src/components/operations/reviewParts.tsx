@@ -4,6 +4,7 @@ import { APPROVAL_LABELS, ROLE_LABELS, STATUS_LABELS, type ApprovalState, type C
 import { reportFailure } from "../../utils/failureToast";
 import { opsApi, type ApprovalRow } from "../../utils/opsApi";
 import { showToast } from "../../utils/toast";
+import { openApprovalReview } from "../../utils/approvalReviewBus";
 import { appendMention, mentionCandidates, splitMentions } from "../../utils/mentions";
 import { formatTime as fmt } from "./reviewUtils";
 
@@ -24,10 +25,13 @@ export function ApprovalControls({ kind, id, row, onChanged }: { kind: OpsEntity
     try { await opsApi.approvalTransition(kind, id, to, n); showToast(`「${APPROVAL_LABELS[to]}」にしました`); setRejecting(false); setNote(""); onChanged(); }
     catch (e) { reportFailure(e, "承認の操作"); } finally { setBusy(false); }
   };
+  // 承認待ち・承認後に変更は、変わった所を見てから決める (#1856)
+  const review = row && (row.status === "review" || row.status === "stale");
   return (
     <span className="op-actions" data-testid="op-approval-controls">
+      {review && <button type="button" className="an-btn primary" onClick={() => openApprovalReview(kind, id)} data-testid="op-approval-diff"><i className="bi bi-patch-check" /> 変わった所を見る</button>}
       {next.map((n) => (
-        <button key={n.to} type="button" className={`an-btn${n.to === "approved" ? " primary" : ""}`} disabled={busy} title={`必要な役割: ${ROLE_LABELS[n.needs as keyof typeof ROLE_LABELS] ?? n.needs}以上`}
+        <button key={n.to} type="button" className={`an-btn${n.to === "approved" && !review ? " primary" : ""}`} disabled={busy} title={`必要な役割: ${ROLE_LABELS[n.needs as keyof typeof ROLE_LABELS] ?? n.needs}以上`}
           onClick={() => (n.to === "rejected" ? setRejecting(true) : void go(n.to))} data-testid={`op-approval-${n.to}`}>{ACTION_LABELS[n.to]}</button>
       ))}
       {rejecting && (

@@ -5,3 +5,4 @@ export * from "./reviewComments.js";
 export * from "./generation.js";
 export * from "./notify.js";
 export * from "./auditTools.js";
+export * from "./approvalDiff.js";

@@ -1054,6 +1054,27 @@
       }
     }
   },
+  "designer__get_approval_status": {
+    "required": [],
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "table",
+          "processFlow",
+          "businessFlow",
+          "report",
+          "sequence",
+          "view",
+          "viewDefinition"
+        ]
+      }
+    }
+  },
   "designer__get_business_flow": {
     "required": [
       "flowId"
@@ -2220,6 +2241,37 @@
         "type": "string"
       },
       "topic": {
+        "type": "string"
+      }
+    }
+  },
+  "designer__request_approval": {
+    "required": [
+      "id",
+      "kind",
+      "reason"
+    ],
+    "properties": {
+      "expectWorkspace": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "table",
+          "processFlow",
+          "businessFlow",
+          "report",
+          "sequence",
+          "view",
+          "viewDefinition"
+        ]
+      },
+      "reason": {
         "type": "string"
       }
     }

@@ -64,6 +64,8 @@ export * from "./accessMatrix.js";
 export * from "./flowStructure.js";
 export * from "./sanitizeDesign.js";
 export * from "./designDocument.js";
+export * from "./sampleValues.js";
+export * from "./listPreview.js";
 export * from "./businessFlow.js";
 export * from "./report.js";
 export * from "./testViewpoints.js";

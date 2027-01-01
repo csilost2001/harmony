@@ -47,6 +47,7 @@ export const AI_TOOLS_NOT_ATTRIBUTED: Readonly<Record<string, string>> = {
   migrate_storage: "保存の形 (設計のファイルの分け方) の移し替え (設計の中身は変わらない)",
   save_all: "未保存の全タブの保存 (どの設計かを、記録から引けない)",
   record_generation: "生成の記録 (設計の内容の変更ではない)",
+  request_approval: "承認の依頼 (運用の記録。設計の内容の変更ではない)",
   record_scaffold: "開発コンテナの雛形の記録 (設計の内容の変更ではない)",
   add_response_type_extension: "拡張 (設計ではなく、拡張の定義)", update_response_type_extension: "拡張 (設計ではなく、拡張の定義)", delete_response_type_extension: "拡張 (設計ではなく、拡張の定義)",
   add_step_extension: "拡張 (設計ではなく、拡張の定義)", add_field_type_extension: "拡張 (設計ではなく、拡張の定義)", add_trigger_extension: "拡張 (設計ではなく、拡張の定義)", add_db_operation_extension: "拡張 (設計ではなく、拡張の定義)", remove_extension: "拡張 (設計ではなく、拡張の定義)",

@@ -55,11 +55,13 @@ export interface MarkerListPanelProps {
   /** 説明文の追加 (処理フロー向けの committed の注意など) */
   help?: React.ReactNode;
   addPlaceholder?: string;
+  /** 外側の要素に足すクラス (例: 閲覧中の入力の止め方から外す `readonly-exempt`) */
+  className?: string;
 }
 
 export function MarkerListPanel({
   markers, onChange, entity, anchorChoices, presetAnchor, readOnly = false, expanded: expandedProp, onExpandedChange, render = "full",
-  anchorText, anchorDoc, isOrphan, orphanTitle, onJump, focusToken, help, addPlaceholder,
+  anchorText, anchorDoc, isOrphan, orphanTitle, onJump, focusToken, help, addPlaceholder, className,
 }: MarkerListPanelProps) {
   // 既定で折りたたみ (#261): マーカー追加/解決時の縦方向レイアウト揺れを抑える
   const [expandedState, setExpandedState] = useState(false);
@@ -152,7 +154,7 @@ export function MarkerListPanel({
   const textOf = (m: Marker) => (anchorText ? anchorText(m) : (m.anchor ? (anchorDoc ? anchorLabelNamed(m.anchor, anchorDoc) : anchorLabel(m.anchor)) : null));
 
   return (
-    <div className="catalog-panel marker-panel" data-region="マーカー" data-testid="marker-panel">
+    <div className={`catalog-panel marker-panel${className ? ` ${className}` : ""}`} data-region="マーカー" data-testid="marker-panel">
       {showToggle && (
         <button type="button" className="catalog-panel-toggle" onClick={() => setExpanded(!expanded)}>
           <i className={`bi bi-chevron-${expanded ? "down" : "right"}`} />

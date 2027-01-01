@@ -22,6 +22,7 @@ import { deriveScreenInputCases } from "./testViewpoints.js";
 import type { ResponseStream, ScreenStream } from "./screenStream.js";
 import type { RowLink } from "./screenNav.js";
 import { expandComponentNode, expandLayout, validateLayoutWithComponents, type LayoutComponentDef } from "./layoutComponents.js";
+import { listPreviewBody, resolveListColumns, type ListPreviewCell, type ListViewDefinitionLike } from "./listPreview.js";
 import type { CheckSettings } from "./analysis/settings.js";
 import type { ExternalSpecSummary } from "./analysis/externalContract.js";
 import { localDate, opLetters, type CrudLetter } from "./analysis/common.js";
@@ -348,9 +349,11 @@ function screenStreamHtml(stream: ScreenStream | undefined, flowIds: ReadonlySet
 /** 数のはずの値 (props の level / columns / span) を、数にして出す。文字列が来ても (スキーマ違反でも保存できる)、属性に混ぜない */
 const num = (v: unknown, fallback: number): number => (typeof v === "number" || typeof v === "string") && v !== "" && Number.isFinite(Number(v)) ? Number(v) : fallback;
 
-export function layoutToHtml(layout: ScreenLayout | undefined, items: readonly DocScreenItem[], defs: readonly LayoutComponentDef[] = []): string {
+/** viewDefs: 一覧表の列をビュー定義で決めているとき、その列を読むためのビュー定義 (#1854) */
+export function layoutToHtml(layout: ScreenLayout | undefined, items: readonly DocScreenItem[], defs: readonly LayoutComponentDef[] = [], viewDefs: readonly ListViewDefinitionLike[] = []): string {
   if (!layout || layout.nodes.length === 0) return `<p class="hd-empty">（レイアウト未作成）</p>`;
   const byId = new Map(items.map((i) => [i.id, i]));
+  const vdById = new Map(viewDefs.map((v) => [v.id, v]));
   const field = (n: LayoutNode): string => {
     const it = n.itemRef ? byId.get(n.itemRef) : undefined;
     if (!it) return `<div class="lv-missing">項目未設定 ${esc(n.itemRef ?? "")}</div>`;
@@ -364,12 +367,22 @@ export function layoutToHtml(layout: ScreenLayout | undefined, items: readonly D
   };
   const tbl = (n: LayoutNode): string => {
     const it = n.itemRef ? byId.get(n.itemRef) : undefined;
-    const cols = it?.presentation?.columns ?? [];
     const title = n.props?.title ?? it?.label ?? "";
-    const body = cols.length
-      ? `<table class="lv-table"><thead><tr>${cols.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr></thead><tbody><tr>${cols.map(() => "<td>―</td>").join("")}</tr></tbody></table>`
-      : `<div class="lv-table-empty">${it?.presentation?.viewDefinitionId ? `列はビュー定義「${esc(it.presentation.viewDefinitionId)}」` : "列未定義"}</div>`;
-    return `<div class="lv-table-wrap">${title ? `<div class="lv-table-title">${esc(title)}<code>${esc(n.itemRef ?? "")}</code></div>` : ""}${body}</div>`;
+    // 列と見本の行は、設計の画面の紙面と同じ関数で作る (listPreview.ts。#1854)
+    const res = resolveListColumns(it, (id) => vdById.get(id));
+    const src = res.ok && res.source === "viewDefinition" ? `<span class="lv-table-src">列: ビュー定義「${esc(res.viewDefinitionName)}」</span>` : "";
+    let body: string;
+    if (!res.ok) {
+      body = `<div class="lv-table-empty">${esc(res.reason === "no-columns" ? "列未定義" : res.message)}</div>`;
+    } else {
+      const b = listPreviewBody(res.columns);
+      const cell = (c: ListPreviewCell): string => `<td${c.numeric || c.align === "right" ? ` class="lv-num"` : c.align === "center" ? ` class="lv-center"` : ""}>${esc(c.text)}</td>`;
+      const rows = b.state === "rows" ? b.rows.map((r) => `<tr>${r.map(cell).join("")}</tr>`).join("")
+        : b.state === "loading" ? ""
+          : `<tr><td colspan="${res.columns.length}" class="lv-table-state">${esc(b.message)}</td></tr>`;
+      body = `<div class="lv-table-scroll"><table class="lv-table"><thead><tr>${res.columns.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
+    }
+    return `<div class="lv-table-wrap">${title || src ? `<div class="lv-table-title">${esc(title)}${title ? `<code>${esc(n.itemRef ?? "")}</code>` : ""}${src}</div>` : ""}${body}</div>`;
   };
   const render = (n: LayoutNode): string => {
     const p = n.props ?? {};
@@ -558,6 +571,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
     const items = s.items ?? [];
     const relFlows = input.flows.filter((f) => f.meta.screenId === s.id || items.some((it) => (it.events ?? []).some((e) => e.handlerFlowId === f.meta.id)));
     const defs = input.layoutComponents ?? [];
+    const viewDefs = input.viewDefinitions ?? [];
     const screenIdSet = new Set(input.screens.map((x) => x.id));
     const flowIdSet = new Set(input.flows.map((x) => x.meta.id));
     const expandedNodes = s.layout ? (expandLayout(s.layout.nodes, defs).nodes as LayoutNode[]) : [];
@@ -581,7 +595,7 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
       ${s.description ? `<p class="hd-desc">${prose(s.description)}</p>` : ""}
       ${screenStreamHtml(s.stream, flowIdSet)}
       <h4 class="hd-sub">画面レイアウト${s.layout ? `<small>部品 ${partsCount}</small>` : ""}</h4>
-      ${layoutToHtml(s.layout, items, defs)}
+      ${layoutToHtml(s.layout, items, defs, viewDefs)}
       <h4 class="hd-sub">項目定義<small>${items.length} 件</small></h4>
       ${table(["No", "項目名", "項目 ID", "型", "桁 / 範囲", "必須", "入出力", "書式・選択肢", "説明"], items.map((it, k) => [
         String(k + 1),
@@ -1165,8 +1179,11 @@ export const DESIGN_DOC_CSS = `
 .lv-req{font-size:10px;color:#fff;background:var(--d-err);padding:0 4px;border-radius:2px}
 .lv-input{min-height:24px;border:1px solid #b9c1cd;border-radius:4px;background:#fff;padding:1px 6px}
 .lv-display{border-bottom:1px dotted #b9c1cd;color:var(--d-muted)}
-.lv-table-wrap{display:flex;flex-direction:column;gap:3px;overflow-x:auto}
-.lv-table-title{font-weight:700;display:flex;gap:6px;align-items:baseline}
+.lv-table-wrap{display:flex;flex-direction:column;gap:3px;min-width:0;max-width:100%}
+.lv-table-scroll{overflow-x:auto;max-width:100%}
+.lv-table-title{font-weight:700;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.lv-table-src{font-weight:400;font-size:.85em;color:var(--d-muted)}
+.lv-table th{white-space:nowrap}.lv-table td.lv-num{text-align:right}.lv-table td.lv-center{text-align:center}.lv-table-state{text-align:center;color:var(--d-muted)}
 .lv-table{border-collapse:collapse;width:100%;background:#fff}.lv-table th,.lv-table td{border:1px solid var(--d-line);padding:3px 6px;text-align:left;font-size:.92em}.lv-table th{background:var(--d-fill)}
 .lv-component{border:1px dashed var(--d-accent,#2b5bd7);border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:6px;background:rgba(43,91,215,.04)}
 .lv-component-tag{font-size:11px;font-weight:700;color:var(--d-accent,#2b5bd7)}

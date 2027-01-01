@@ -66,6 +66,7 @@ import { EntityMarkerSection } from "../common/EntityMarkerSection";
 import { authoringWithMarkers } from "../../utils/markerDoc";
 import { LoadingBlock } from "../common/LoadingBlock";
 import { KeyName } from "../common/KeyName";
+import { loadViewDefinitionsByIds, referencedViewDefinitionIds } from "../screen-layout/useReferencedViewDefinitions";
 
 const MATURITY_OPTIONS: Maturity[] = ["draft", "provisional", "committed"];
 // 成熟度の名前は、どの画面でも 下書き / 暫定 / 確定 (docs/spec/ui-terms.md 1.1)
@@ -293,7 +294,9 @@ export function PageLayoutEditor() {
     loadLayoutComponents().catch(() => []).then((defs) => Promise.all(uniqueIds.map(async (screenId) => {
       try {
         const screen = await loadScreenEntity(screenId);
-        const html = screen.layout ? layoutToHtml(screen.layout, (screen.items ?? []) as never, defs) : "";
+        // 一覧表の列をビュー定義に任せている項目は、そのビュー定義の列で見本を描く (#1854)
+        const viewDefs = screen.layout ? await loadViewDefinitionsByIds(referencedViewDefinitionIds((screen.items ?? []) as never)) : [];
+        const html = screen.layout ? layoutToHtml(screen.layout, (screen.items ?? []) as never, defs, viewDefs) : "";
         return [screenId, html] as const;
       } catch {
         return [screenId, ""] as const;

@@ -41,6 +41,7 @@ import { BREADCRUMB_HEIGHT, breadcrumbFor } from "../utils/breadcrumb";
 import { ErrorBoundary } from "./common/ErrorBoundary";
 import { TabErrorFallback } from "./common/ErrorFallback";
 import { ResourceLoading, ViewLoading } from "./common/ResourceLoading";
+import { ApprovalReviewHost } from "./approval/ApprovalReviewHost";
 import { useErrorDialog } from "./common/ErrorDialogProvider";
 import { recordError } from "../utils/errorLog";
 import { isValidUuid } from "../utils/entityIdValidation";
@@ -1151,6 +1152,8 @@ function AppShellInner({ wsId }: { wsId: string | undefined }) {
         </div>
         {split && !pane && wsId && <SplitPane wsId={wsId} target={split} onOpenInMain={openSplitInMain} onSwap={swapSplit} />}
       </main>
+      {/* 承認の確認 (変わった所を見て、承認か差し戻し。#1856) */}
+      <ApprovalReviewHost />
     </>
   );
 }

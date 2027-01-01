@@ -51,3 +51,19 @@ describe("buildTodayTasks (続編 第 6 弾 #116)", () => {
     expect(new Set(t.map((x) => x.key)).size).toBe(t.length);
   });
 });
+
+describe("承認待ち・承認後の変更 (#1856・#1857)", () => {
+  it("下書きの次に、承認待ち (頼んだ理由つき)・承認後の変更が並び、承認の確認を開く", () => {
+    const t = buildTodayTasks({
+      drafts: [], issues: [issue("error", "E")], markers: [],
+      approvals: [
+        { kind: "table", id: "orders", name: "受注", status: "stale", history: [{ state: "approved", by: "太郎", at: "2026-01-02T00:00:00Z" }] },
+        { kind: "screen", id: "search", name: "商品検索", status: "review", history: [{ state: "review", by: "AI", at: "2026-01-03T00:00:00Z", note: "絞り込みを足しました", ai: true }] },
+        { kind: "screen", id: "done", name: "済み", status: "approved", history: [] },
+      ],
+    });
+    expect(t.map((x) => x.kind)).toEqual(["approval", "stale", "error"]);
+    expect(t[0]).toMatchObject({ title: "画面「商品検索」の承認", detail: "AI: 絞り込みを足しました", approval: { kind: "screen", id: "search" }, route: null });
+    expect(t[1]).toMatchObject({ title: "テーブル「受注」が承認のあとに変わりました", approval: { kind: "table", id: "orders" } });
+  });
+});
