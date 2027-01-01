@@ -701,7 +701,11 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 .sld-node.pv-imp-high > .pv-text, .sld-node.pv-imp-high > .pv-h { font-weight: 700; color: var(--pv-fg); }
 .sld-node.pv-imp-high > .pv-table-wrap > .pv-table-title { color: var(--pv-accent); }
 .sld-node.pv-imp-high > .pv-container.pv-section { box-shadow: inset 3px 0 0 var(--pv-accent); }
-.sld-node.pv-imp-low > .pv-field, .sld-node.pv-imp-low > .pv-text, .sld-node.pv-imp-low > .pv-table-wrap, .sld-node.pv-imp-low > .pv-container { color: var(--pv-muted); font-size: 0.92em; }
+/* 入力の項目は、見出しの字と入力欄の枠で目立たせる (値の字は入力の見本なので変えない)。独自部品は左の線 */
+.sld-node.pv-imp-high > .pv-field > .pv-label { font-weight: 700; color: var(--pv-fg); }
+.sld-node.pv-imp-high > .pv-field .pv-input { border-color: var(--pv-accent); border-width: 2px; }
+.sld-node.pv-imp-high > .pv-component { box-shadow: inset 3px 0 0 var(--pv-accent); }
+.sld-node.pv-imp-low > .pv-field, .sld-node.pv-imp-low > .pv-text, .sld-node.pv-imp-low > .pv-table-wrap, .sld-node.pv-imp-low > .pv-container, .sld-node.pv-imp-low > .pv-component { color: var(--pv-muted); font-size: 0.92em; }
 /* 押した反応 (見た目の決めごとの pressed。決めごとが無ければ反応なし = 今までのまま) */
 .sld-paper[data-pressed] .pv-btn { transition: filter var(--pv-pressed-duration, 100ms) ease, opacity var(--pv-pressed-duration, 100ms) ease, transform var(--pv-pressed-duration, 100ms) ease; }
 .sld-paper[data-pressed="darken"] .pv-btn:active { filter: brightness(0.88); }

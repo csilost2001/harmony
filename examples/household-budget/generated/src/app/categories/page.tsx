@@ -56,34 +56,34 @@ export default function CategoriesPage() {
         <div className="flex items-center gap-3 mb-6">
           <button
             onClick={() => router.push('/')}
-            className="text-sm text-text-muted hover:text-text"
+            className="text-body text-text-muted hover:text-text"
           >
             ← ダッシュボード
           </button>
-          <h1 className="text-2xl font-bold text-text">カテゴリ管理</h1>
+          <h1 className="text-h1 font-bold text-text">カテゴリ管理</h1>
         </div>
 
         {/* Income Categories */}
         <div className="mb-6">
-          <h2 className="text-sm font-semibold text-text-muted uppercase tracking-wide mb-3">
+          <h2 className="text-body font-semibold text-text-muted uppercase tracking-wide mb-3">
             収入カテゴリ ({incomeCategories.length})
           </h2>
-          <div className="bg-surface rounded-2xl shadow-sm border border-border">
+          <div className="bg-surface rounded-large shadow-sm border border-border">
             {incomeCategories.length === 0 ? (
-              <p className="text-center text-text-muted text-sm py-8">収入カテゴリがありません</p>
+              <p className="text-center text-text-muted text-body py-8">収入カテゴリがありません</p>
             ) : (
               <ul className="divide-y divide-border">
                 {incomeCategories.map((cat) => (
                   <li key={cat.id} className="flex items-center gap-4 px-6 py-4">
                     <span
-                      className="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-on-primary text-xs font-bold"
+                      className="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-on-primary text-small font-bold"
                       style={{ backgroundColor: cat.color || 'var(--color-text-muted)' }}
                     >
                       {cat.icon || cat.name.charAt(0)}
                     </span>
                     <div>
-                      <p className="text-sm font-medium text-text">{cat.name}</p>
-                      <p className="text-xs text-success">収入</p>
+                      <p className="text-body font-medium text-text">{cat.name}</p>
+                      <p className="text-small text-success">収入</p>
                     </div>
                   </li>
                 ))}
@@ -94,25 +94,25 @@ export default function CategoriesPage() {
 
         {/* Expense Categories */}
         <div>
-          <h2 className="text-sm font-semibold text-text-muted uppercase tracking-wide mb-3">
+          <h2 className="text-body font-semibold text-text-muted uppercase tracking-wide mb-3">
             支出カテゴリ ({expenseCategories.length})
           </h2>
-          <div className="bg-surface rounded-2xl shadow-sm border border-border">
+          <div className="bg-surface rounded-large shadow-sm border border-border">
             {expenseCategories.length === 0 ? (
-              <p className="text-center text-text-muted text-sm py-8">支出カテゴリがありません</p>
+              <p className="text-center text-text-muted text-body py-8">支出カテゴリがありません</p>
             ) : (
               <ul className="divide-y divide-border">
                 {expenseCategories.map((cat) => (
                   <li key={cat.id} className="flex items-center gap-4 px-6 py-4">
                     <span
-                      className="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-on-primary text-xs font-bold"
+                      className="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-on-primary text-small font-bold"
                       style={{ backgroundColor: cat.color || 'var(--color-text-muted)' }}
                     >
                       {cat.icon || cat.name.charAt(0)}
                     </span>
                     <div>
-                      <p className="text-sm font-medium text-text">{cat.name}</p>
-                      <p className="text-xs text-danger">支出</p>
+                      <p className="text-body font-medium text-text">{cat.name}</p>
+                      <p className="text-small text-danger">支出</p>
                     </div>
                   </li>
                 ))}

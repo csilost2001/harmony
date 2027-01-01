@@ -51,6 +51,14 @@ describe("状態と大事さ (#1859)", () => {
     expect(props().emptyAction).toBeUndefined();
   });
 
+  it("空のときの次の操作: 行き先を選んだまま文言を消しても、文言の無い形を残さない", () => {
+    render(<Host initial={{ id: "t", type: "table", itemRef: "rows" }} />);
+    fireEvent.change(screen.getByPlaceholderText(/取引を入力する/), { target: { value: "入力する" } });
+    fireEvent.change(screen.getByTestId("layout-empty-action-screen"), { target: { value: "create" } });
+    fireEvent.change(screen.getByPlaceholderText(/取引を入力する/), { target: { value: "" } });
+    expect(props().emptyAction).toBeUndefined();
+  });
+
   it("長い文: 行数で切るときだけ行数の欄。折り返すに変えると行数を消す", () => {
     render(<Host initial={{ id: "t", type: "text", props: { text: "x" } }} />);
     expect(screen.queryByTestId("layout-max-lines")).toBeNull();

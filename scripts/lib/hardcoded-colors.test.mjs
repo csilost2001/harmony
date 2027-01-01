@@ -26,6 +26,15 @@ test("役割の class・変数・注記・課題の番号は数えない", () =>
     "const issue = '#1859';",
   ].join("\n")), []);
 });
+test("変数の予備の値は数えない。変数の外の色は数える", () => {
+  assert.deepEqual(texts("const a = { border: '1px solid var(--kanban-line, #e5e7eb)', bg: 'var(--kanban-card, rgb(255, 255, 255))' };"), []);
+  assert.deepEqual(texts("a { color: var(--x); background: #eeeeee; }"), ["#eeeeee"]);
+});
+test("カンバンの雛形 (react-tailwind-next/kanban) を写したコードは、直書きの色が 0 件", () => {
+  const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/verify/hardcoded-colors.mjs"), path.join(ROOT, "ai-skills/generate-code/templates/frontend/react-tailwind-next/kanban"), "--json"], { encoding: "utf8" });
+  const j = JSON.parse(r.stdout);
+  assert.equal(j.count, 0, JSON.stringify(j.found.slice(0, 5)));
+});
 test("見本の作ったコード (household-budget/generated) は、直書きの色が 0 件", () => {
   const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/verify/hardcoded-colors.mjs"), path.join(ROOT, "examples/household-budget/generated/src"), "--json"], { encoding: "utf8" });
   const j = JSON.parse(r.stdout);

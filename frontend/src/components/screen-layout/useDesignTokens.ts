@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import { pickDesignTokens } from "@harmony/shared";
-import { listAllGenericDefinitionsRaw } from "../../store/genericDefinitionStore";
+import { listAllGenericDefinitionsRaw, onLocalGenericDefinitionChange } from "../../store/genericDefinitionStore";
 import { mcpBridge } from "../../mcp/mcpBridge";
 
 export type DesignTokensDef = { kind: string; name: string; [k: string]: unknown };
@@ -21,7 +21,7 @@ export async function loadDesignTokens(): Promise<DesignTokensDef | undefined> {
 
 /**
  * skip = 呼び出し側が決めごとを渡している (読み込まない)。
- * 決めごとが保存・削除されたら (汎用定義の変更の知らせ。編集の画面の保存は、自分の画面にも届く) 読み直す:
+ * 決めごとが保存・削除されたら (backend の汎用定義の変更の知らせと、この画面の中の保存・削除の知らせ) 読み直す:
  * 決めごとを 1 か所直すと、開いている画面デザイナの見本も変わる
  */
 export function useDesignTokens(skip = false): { def: DesignTokensDef | undefined; loaded: boolean } {
@@ -35,9 +35,12 @@ export function useDesignTokens(skip = false): { def: DesignTokensDef | undefine
   }, [skip, version]);
   useEffect(() => {
     if (skip) return;
-    return mcpBridge.onBroadcast("genericDefinitionChanged", (data) => {
+    const offBroadcast = mcpBridge.onBroadcast("genericDefinitionChanged", (data) => {
       if ((data as { kind?: string } | null)?.kind === "design-tokens") setVersion((v) => v + 1);
     });
+    // 一覧からの保存・削除 (backend の知らせが自分の画面に届かない道) も読み直す
+    const offLocal = onLocalGenericDefinitionChange((kind) => { if (kind === "design-tokens") setVersion((v) => v + 1); });
+    return () => { offBroadcast(); offLocal(); };
   }, [skip]);
   return state;
 }

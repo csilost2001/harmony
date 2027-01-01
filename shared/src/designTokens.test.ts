@@ -57,6 +57,21 @@ describe("見た目の決めごと: 書き出し", () => {
   });
 });
 
+describe("見た目の決めごと: 書き出すファイルに値が紛れ込まない", () => {
+  it("名前が注記を閉じる形なら、注記に名前を書かない", () => {
+    const bad = "X */ require('child_process').execSync('x'); /*";
+    const ts = designTokensToTailwindModule(def({}), { sourceName: bad });
+    const css = designTokensToCss(def({}), { sourceName: bad });
+    expect(ts).not.toContain("*/ require");
+    expect(css).not.toContain("*/ require");
+    expect(designTokensToCss(def({}), { sourceName: "AppStyle" })).toContain("design-tokens/AppStyle");
+  });
+  it("字の並びの注記の始まり・閉じていない引用符は読まない", () => {
+    for (const f of ["Noto /* x", "\"Noto", "a */ b", "'Noto"]) expect(readDesignTokens(def({ fontFamily: f })).fontFamily).toBeUndefined();
+    expect(readDesignTokens(def({ fontFamily: "\"Noto Sans JP\", sans-serif" })).fontFamily).toBe("\"Noto Sans JP\", sans-serif");
+  });
+});
+
 describe("見た目の決めごと: 画面デザイナの紙面", () => {
   it("決めごとが無いときは、紙面の変数を 1 つも足さない (今までの見た目のまま)", () => {
     expect(designTokensPreviewVars(undefined, "light", "standard")).toEqual({});
@@ -71,6 +86,15 @@ describe("見た目の決めごと: 画面デザイナの紙面", () => {
     const lightOnly = def({ colors: { primary: { light: "#111111" } } });
     expect(hasDarkColors(lightOnly)).toBe(false);
     expect(previewIsDark(lightOnly, "dark")).toBe(false);
+  });
+  it("暗い配色では、書いていない標準の役割も作るコードと同じ既定の暗い色で描く (地だけ暗く文字は暗いまま、にしない)", () => {
+    const d = def({ colors: { background: { light: "#fafafa", dark: "#101010" } } });
+    const v = designTokensPreviewVars(d, "dark", "standard");
+    expect(v["--pv-page"]).toBe("#101010");
+    expect(v["--pv-fg"]).toBe(DEFAULT_DESIGN_TOKENS.colors.text.dark);
+    expect(v["--pv-bg"]).toBe(DEFAULT_DESIGN_TOKENS.colors.surface.dark);
+    // 明るい配色は、書いた役割だけ (今までの見た目を保つ)
+    expect(designTokensPreviewVars(d, "light", "standard")["--pv-fg"]).toBeUndefined();
   });
   it("詰めるの密度では余白が狭くなる", () => {
     const d = def({ spacing: { md: 20 } });

@@ -124,8 +124,14 @@ type Rec = Record<string, unknown>;
 const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Array.isArray(v);
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const ROLE_NAME = /^[a-z][A-Za-z0-9]*$/;
-/** font-family に入れてよい文字 (CSS を壊す ; { } < > \ と改行を通さない) */
-const SAFE_FONT = /^[^;{}<>\\\n\r]+$/;
+/**
+ * font-family に入れてよい値。CSS を壊す ; { } < > \ と改行、注記の印になる / と *、閉じていない引用符を通さない
+ * (schema の fontFamily の pattern と同じ形)
+ */
+const SAFE_FONT = /^(?:[^;{}<>\\/*"'\n\r]|"[^;{}<>\\/*"\n\r]*"|'[^;{}<>\\/*'\n\r]*')+$/;
+/** 書き出すファイルの注記に入れてよい決めごとの名前 (注記を閉じる印などを通さない) */
+const SAFE_SOURCE_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
+const sourceLabel = (name: string | undefined): string | undefined => (name && SAFE_SOURCE_NAME.test(name) ? name : undefined);
 
 /**
  * 汎用定義の並びから、見た目の決めごとを選ぶ。プロジェクトに 1 つが決まりで、複数あれば名前の順の最初を使う
@@ -217,7 +223,7 @@ export function designTokensToCss(def: unknown, opts: { sourceName?: string } = 
   const dark = roles.map((r) => `  ${colorVar(r)}: ${t.colors[r].dark};`);
   const lines: string[] = [
     "/*",
-    ` * 見た目の決めごと${opts.sourceName ? ` (汎用定義 design-tokens/${opts.sourceName})` : " (決めごとが無いので既定の値)"} から作った CSS の変数。`,
+    ` * 見た目の決めごと${sourceLabel(opts.sourceName) ? ` (汎用定義 design-tokens/${sourceLabel(opts.sourceName)})` : opts.sourceName ? " (汎用定義 design-tokens)" : " (決めごとが無いので既定の値)"} から作った CSS の変数。`,
     " * このファイルは npm run export:design-tokens が作る。手で直さず、設計の決めごとを直して作り直す。",
     " * 画面のコードは色・寸法を直書きせず、ここの変数 (var(--color-primary) など) で受ける。",
     " */",
@@ -289,7 +295,7 @@ export function designTokensToTailwind(def: unknown): DesignTokensTailwindTheme 
 export function designTokensToTailwindModule(def: unknown, opts: { sourceName?: string } = {}): string {
   return [
     "/**",
-    ` * 見た目の決めごと${opts.sourceName ? ` (汎用定義 design-tokens/${opts.sourceName})` : " (既定の値)"} の Tailwind の theme.extend。`,
+    ` * 見た目の決めごと${sourceLabel(opts.sourceName) ? ` (汎用定義 design-tokens/${sourceLabel(opts.sourceName)})` : opts.sourceName ? " (汎用定義 design-tokens)" : " (既定の値)"} の Tailwind の theme.extend。`,
     " * npm run export:design-tokens -- --format tailwind が作る。値は CSS の変数 (design-tokens.css) で受ける。",
     " * tailwind.config.ts で `theme: { extend: designTokensTheme }` として読む。",
     " */",
@@ -304,17 +310,20 @@ export type PreviewColorScheme = "light" | "dark";
 
 /**
  * 紙面の変数 (`--pv-*`) の上書き。決めごとに書いた所だけを上書きし、書いていない所は紙面の今までの値のまま。
- * 決めごとが無ければ空 (見た目は変わらない)。暗い配色は、暗い色を書いた役割だけが変わる。
+ * 決めごとが無ければ空 (見た目は変わらない)。暗い配色 (暗い色を 1 つでも書いたとき) は、全部の標準の役割を
+ * 作るコードと同じ値 (書いていない役割は既定の暗い色) で描く。
  * 紙面の color-scheme は、呼び出し側が `previewIsDark` で決める (変数でないため)。
  */
 export function designTokensPreviewVars(def: unknown, scheme: PreviewColorScheme = "light", density: "standard" | "compact" = "standard"): Record<string, string> {
   if (!def) return {};
   const t = readDesignTokens(def);
   const out: Record<string, string> = {};
+  // 暗い配色は、作るコードと同じ値 (書いていない標準の役割は既定の暗い色) で描く。紙面の今までの明るい値を残すと、
+  // 地だけ暗く文字は暗いまま、のように読めなくなるため。明るい配色は、書いた役割だけを上書きする (今までの見た目を保つ)
+  const dark = scheme === "dark" && hasDarkColors(def) ? resolveDesignTokens(def).colors : undefined;
   const c = (role: string): string | undefined => {
-    const v = t.colors?.[role];
-    if (!v) return undefined;
-    return scheme === "dark" ? v.dark ?? v.light : v.light;
+    if (dark) return dark[role]?.dark;
+    return t.colors?.[role]?.light;
   };
   const set = (name: string, v: string | undefined) => { if (v !== undefined) out[name] = v; };
   const bg = c("background"), surface = c("surface"), text = c("text"), muted = c("textMuted"), border = c("border");

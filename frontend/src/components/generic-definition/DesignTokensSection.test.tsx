@@ -6,6 +6,7 @@ import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { GenericDefinition } from "../../types/v3/generic-definition";
 import { DesignTokensSection } from "./DesignTokensSection";
+import { DEFAULT_DESIGN_TOKENS } from "@harmony/shared";
 
 function Host({ initial }: { initial: GenericDefinition }) {
   const [def, setDef] = useState(initial);
@@ -38,6 +39,12 @@ describe("見た目の決めごとの入力欄", () => {
     fireEvent.change(screen.getByLabelText("primary の明るい色"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("primary の暗い色"), { target: { value: "" } });
     expect(dump().colors).toBeUndefined();
+  });
+
+  it("暗い色を先に入れると、明るい色を既定の値で埋める (明るい色の無い形を保存しない)", () => {
+    render(<Host initial={base()} />);
+    fireEvent.change(screen.getByLabelText("text の暗い色"), { target: { value: "#eeeeee" } });
+    expect(dump().colors?.text).toEqual({ light: DEFAULT_DESIGN_TOKENS.colors.text.light, dark: "#eeeeee" });
   });
 
   it("形の誤った色は書かない (打っている途中の文字は残す)", () => {

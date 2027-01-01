@@ -395,17 +395,17 @@ $$;
 | 欄 (親 schema の任意の項目) | 内容 |
 |---|---|
 | `colors` | 色の役割 → `{ light (必須), dark, description }`。色は `#rrggbb`。標準の役割は `background` (画面の地)・`surface` (カード・一覧の地)・`text`・`textMuted`・`border`・`primary`・`onPrimary`・`danger`・`onDanger`・`warning`・`success`・`focus`。役割の名前は英小文字で始まる英数字 (`^[a-z][A-Za-z0-9]*$`)。標準にない役割 (例 `dangerSoft`) も書け、作るコードの変数 (`--color-danger-soft`) になる (紙面の見本は使わない)。書かない役割は既定の値。`dark` を書かない役割は、暗い配色でも明るい色のまま |
-| `fontFamily` | 字の形 (CSS の font-family の値。`; { } < > \` と改行は書けない) |
+| `fontFamily` | 字の形 (CSS の font-family の値。`; { } < > \ / *` と改行は書けない。引用符は閉じる。書き出す CSS の注記や宣言を壊さないため) |
 | `typeScale` | 字の大きさの段 (px): `small` / `body` / `h3` / `h2` / `h1` |
 | `spacing` | 余白の段 (px): `xs` / `sm` / `md` / `lg` / `xl` |
 | `radius` | 角の丸み (px): `small` / `medium` / `large` |
 | `touchTarget.minSize` | 押せる部品の最小の大きさ (px。16〜96) |
 | `pressed` | 押した反応: `effect` (`darken` / `opacity` / `scale` / `none`)・`durationMs` (0〜1000) |
 
-- **紙面 (画面デザイナの見本)**: 決めごとがあれば、紙面の変数 (`--pv-*`) を上書きする (`designTokensPreviewVars`)。紙面の「表示」の「配色」で、明るい / 暗いを切り替える (暗いは、決めごとに暗い色を書いたときだけ選べる。保存しない)。押した反応・押せる大きさ・角・字の大きさの段も紙面に効く
-- **設計書**: 「見た目の決めごと」の章 (色の見本つきの表。書いていない値は「既定」の印)
+- **紙面 (画面デザイナの見本)**: 決めごとがあれば、紙面の変数 (`--pv-*`) を上書きする (`designTokensPreviewVars`)。紙面の「表示」の「配色」で、明るい / 暗いを切り替える (暗いは、決めごとに暗い色を書いたときだけ選べる。保存しない)。明るい配色は書いた役割だけを上書きし (今までの見た目を保つ)、暗い配色は全部の標準の役割を作るコードと同じ値 (書いていない役割は既定の暗い色) で描く (地だけ暗く文字は暗いまま、にならないように)。押した反応・押せる大きさ・角・字の大きさの段も紙面に効く
+- **設計書**: 「見た目の決めごと」の章 (色の見本つきの表。書いていない値は「既定」の印。字の大きさ・余白・角は段ごと)
 - **生成の指示書** (`designer__get_generation_brief` の画面): 決めごとがあるプロジェクトだけ「見た目の決めごと」の節 (変数の名前と値・書き出しの命令・使う class)。無いプロジェクトの指示書は変わらない
-- **書き出し**: `npm run export:design-tokens -- <ワークスペース> [--format css|tailwind] [--out <file>]`。css は `:root` の変数 (`--color-*` `--font-family` `--font-size-*` `--space-*` `--radius-*` `--touch-min` `--pressed-duration`)・暗い配色 (`prefers-color-scheme: dark` と `<html data-theme="dark">`。`data-theme="light"` で明るいに固定)・`.touch-target` / `.pressable`・`:focus-visible`。tailwind は `theme.extend` の module (`bg-primary` `text-text-muted` `rounded-medium` `p-md` `min-h-touch` など)。作ったコードの直書きの色は `npm run check:hardcoded-colors -- <dir>` で数える
+- **書き出し**: `npm run export:design-tokens -- <ワークスペース> [--format css|tailwind] [--out <file>]`。css は `:root` の変数 (`--color-*` `--font-family` `--font-size-*` `--space-*` `--radius-*` `--touch-min` `--pressed-duration`)・暗い配色 (`prefers-color-scheme: dark` と `<html data-theme="dark">`。`data-theme="light"` で明るいに固定)・`.touch-target` / `.pressable`・`:focus-visible`。tailwind は `theme.extend` の module (`bg-primary` `text-text-muted` `rounded-medium` `p-md` `min-h-touch` など)。作ったコードの直書きの色は `npm run check:hardcoded-colors -- <dir>` で数える (注記・変数・変数の予備の値 `var(--x, #hex)`・4 桁の数字だけの `#1234` は数えない。3 桁・6 桁の数字だけの `#123` は色としてよく使うので数える)。書き出すファイルの注記には、決めごとの名前が英数字の形のときだけ名前を書く (注記を閉じる文字で、コードが紛れ込まないように)
 - **点検** (`design-tokens`。`shared/src/designTokens.ts` の `designTokensProblems`): 決めごとが 2 つ以上 (名前の順の最初だけ使う)・色の形の誤り・役割の名前の誤り・暗い配色を一部の役割だけに書いた・文字と地の明るさの比が 4.5 未満 (書いた役割の組だけ。WCAG 2.x AA)・押せる大きさが 24px 未満 (warning。WCAG 2.2 の 2.5.8)・44px 未満 (info)・標準にない役割 (info)
 - **前の版で開いたとき** (この種類を知らない版): 点検に `schema-generic-kind` の warning が 1 件出るだけで、開く・保存は止まらない。汎用定義の一覧には出ない (ファイルはそのまま残る)。試した結果は課題 #1859 に書いた
 

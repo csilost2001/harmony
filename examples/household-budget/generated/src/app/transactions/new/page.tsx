@@ -85,18 +85,18 @@ export default function TransactionNewPage() {
         <div className="flex items-center gap-3 mb-6">
           <button
             onClick={() => router.back()}
-            className="text-sm text-text-muted hover:text-text"
+            className="text-body text-text-muted hover:text-text"
           >
             ← 戻る
           </button>
-          <h1 className="text-2xl font-bold text-text">取引入力</h1>
+          <h1 className="text-h1 font-bold text-text">取引入力</h1>
         </div>
 
-        <div className="bg-surface rounded-2xl shadow-sm border border-border p-md sm:p-6">
+        <div className="bg-surface rounded-large shadow-sm border border-border p-md sm:p-6">
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* 取引日 */}
             <div>
-              <label htmlFor="occurredOn" className="block text-sm font-medium text-text mb-1">
+              <label htmlFor="occurredOn" className="block text-body font-medium text-text mb-1">
                 取引日 <span className="text-danger">*</span>
               </label>
               <input
@@ -105,13 +105,13 @@ export default function TransactionNewPage() {
                 value={occurredOn}
                 onChange={(e) => setOccurredOn(e.target.value)}
                 required
-                className="w-full px-3 py-2 min-h-touch border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus"
+                className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus"
               />
             </div>
 
             {/* 口座 */}
             <div>
-              <label htmlFor="accountId" className="block text-sm font-medium text-text mb-1">
+              <label htmlFor="accountId" className="block text-body font-medium text-text mb-1">
                 口座 <span className="text-danger">*</span>
               </label>
               <select
@@ -119,7 +119,7 @@ export default function TransactionNewPage() {
                 value={accountId}
                 onChange={(e) => setAccountId(e.target.value)}
                 required
-                className="w-full px-3 py-2 min-h-touch border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
+                className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
               >
                 {accounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
@@ -131,12 +131,12 @@ export default function TransactionNewPage() {
 
             {/* カテゴリ */}
             <div>
-              <label htmlFor="categoryId" className="block text-sm font-medium text-text mb-1">
+              <label htmlFor="categoryId" className="block text-body font-medium text-text mb-1">
                 カテゴリ <span className="text-danger">*</span>
               </label>
               {loading ? (
                 // 部品 categoryId の読み込み中: 回る印 + 「分類を読み込んでいます」(設計の loading: spinner / loadingText)
-                <div className="flex items-center gap-sm min-h-touch px-3 border border-border rounded-lg" role="status" aria-live="polite">
+                <div className="flex items-center gap-sm min-h-touch px-3 border border-border rounded-medium" role="status" aria-live="polite">
                   <span className="w-4 h-4 rounded-full border-2 border-border border-t-primary animate-spin motion-reduce:animate-none" aria-hidden="true" />
                   <span className="text-text-muted text-small">分類を読み込んでいます</span>
                 </div>
@@ -146,7 +146,7 @@ export default function TransactionNewPage() {
                   value={categoryId}
                   onChange={(e) => setCategoryId(e.target.value)}
                   required
-                  className="w-full px-3 py-2 min-h-touch border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
+                  className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
                 >
                   {categories.map((cat) => (
                     <option key={cat.id} value={cat.id}>
@@ -159,7 +159,7 @@ export default function TransactionNewPage() {
 
             {/* 金額 */}
             <div>
-              <label htmlFor="amount" className="block text-sm font-medium text-text mb-1">
+              <label htmlFor="amount" className="block text-body font-medium text-text mb-1">
                 金額 <span className="text-danger">*</span>
               </label>
               <div className="relative">
@@ -173,7 +173,7 @@ export default function TransactionNewPage() {
                   onChange={(e) => setAmount(e.target.value)}
                   required
                   placeholder="0"
-                  className="w-full pl-8 pr-3 py-2 min-h-touch border border-border rounded-lg text-h2 font-bold focus:outline-none focus:ring-2 focus:ring-focus"
+                  className="w-full pl-8 pr-3 py-2 min-h-touch border border-border rounded-medium text-h2 font-bold focus:outline-none focus:ring-2 focus:ring-focus"
                 />
                 {/* 部品 amount の大事さ: 目立たせる (設計の importance: high) */}
               </div>
@@ -181,7 +181,7 @@ export default function TransactionNewPage() {
 
             {/* メモ */}
             <div>
-              <label htmlFor="memo" className="block text-sm font-medium text-text mb-1">
+              <label htmlFor="memo" className="block text-body font-medium text-text mb-1">
                 メモ
               </label>
               {/* 長い文: 折り返して全部出す (設計の longText: wrap) */}
@@ -191,16 +191,16 @@ export default function TransactionNewPage() {
                 value={memo}
                 onChange={(e) => setMemo(e.target.value)}
                 placeholder="任意"
-                className="w-full px-3 py-2 min-h-touch border border-border rounded-lg text-sm break-words resize-y focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
+                className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body break-words resize-y focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
               />
             </div>
 
-            {error && <p className="text-danger text-sm">{error}</p>}
+            {error && <p className="text-danger text-body">{error}</p>}
 
             <button
               type="submit"
               disabled={submitting || loading}
-              className="w-full py-2.5 bg-primary text-on-primary rounded-lg text-sm font-medium pressable touch-target focus:outline-none focus:ring-2 focus:ring-focus disabled:opacity-50 transition-colors"
+              className="w-full py-2.5 bg-primary text-on-primary rounded-medium text-body font-medium pressable touch-target focus:outline-none focus:ring-2 focus:ring-focus disabled:opacity-50 transition-colors"
             >
               {submitting ? '登録中...' : '登録する'}
             </button>

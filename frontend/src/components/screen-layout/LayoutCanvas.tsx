@@ -290,7 +290,8 @@ function containerClass(node: LayoutNode): string {
 
 /** 独自部品の参照部品: 定義を展開して見せる。中の部品は選択・移動できず、参照部品ごと 1 つとして扱う */
 function ComponentBody({ node, parentType }: { node: LayoutNode; parentType: LayoutNodeType | null }) {
-  const { components } = useCanvas();
+  const { components, previewState = "normal" } = useCanvas();
+  const p = node.props;
   const def = components.find((c) => c.id === node.componentRef);
   const expanded = useMemo(() => expandComponentNode(node, components).nodes as LayoutNode[], [node, components]);
   if (!def) {
@@ -299,10 +300,13 @@ function ComponentBody({ node, parentType }: { node: LayoutNode; parentType: Lay
   return (
     <div className="pv-component">
       <div className="pv-component-head"><i className={def.implementation?.kind === "handwritten" ? "bi bi-pencil-square" : "bi bi-puzzle"} /> {def.label}{def.implementation?.kind === "handwritten" && <span className="pv-handwritten"> (手書き: {def.implementation.module || "置き場所が未設定"})</span>}</div>
-      <div className="pv-stack">
+      {/* 独自部品の意味の欄 (#1859): 読み込み中・空のときは、中身の代わりにその出し方を見せる */}
+      {previewState === "loading" && (p?.loading || p?.loadingText) ? <LoadingView props={p} rows={2} />
+        : previewState === "empty" && (p?.emptyText || p?.emptyAction) ? <EmptyView props={p} fallback="（なし）" />
+        : <div className="pv-stack">
         {expanded.map((n) => <NodeView key={n.id} node={n} parentType={parentType} frozen />)}
         {expanded.length === 0 && <div className="pv-empty-slot" data-testid={def.implementation?.kind === "handwritten" ? "pv-handwritten-slot" : "pv-empty-component"}>{def.implementation?.kind === "handwritten" ? "（ここに手書きの部品が入ります）" : "（この独自部品は空です）"}</div>}
-      </div>
+      </div>}
     </div>
   );
 }

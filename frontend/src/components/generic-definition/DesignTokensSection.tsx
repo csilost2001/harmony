@@ -7,7 +7,7 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import {
   COLOR_ROLE_LABELS, PRESSED_EFFECTS, PRESSED_EFFECT_LABELS, RADIUS_STEPS, RADIUS_STEP_LABELS, SPACE_STEPS, SPACE_STEP_LABELS,
-  STANDARD_COLOR_ROLES, TYPE_STEPS, TYPE_STEP_LABELS, colorVar, contrastRatio, designTokensPreviewVars, isHexColor, resolveDesignTokens,
+  DEFAULT_DESIGN_TOKENS, STANDARD_COLOR_ROLES, TYPE_STEPS, TYPE_STEP_LABELS, colorVar, contrastRatio, designTokensPreviewVars, isHexColor, resolveDesignTokens,
   type PreviewColorScheme,
 } from "@harmony/shared";
 import type { GenericDefinition, GenericDesignTokenColor } from "../../types/v3/generic-definition";
@@ -94,8 +94,9 @@ export function DesignTokensSection({ def, updateDef, renderIssues }: Props) {
     const cur: Record<string, GenericDesignTokenColor> = { ...(p.colors ?? {}) };
     const c: Partial<GenericDesignTokenColor> = { ...(cur[role] ?? {}) };
     if (v === undefined) delete c[which]; else c[which] = v;
-    // 明るい色が無い役割は書かない (明るい色だけが必須。暗い色だけを書いても使われない)
-    if (!c.light) { if (which === "light") delete cur[role]; else if (c.dark) cur[role] = c as GenericDesignTokenColor; else delete cur[role]; }
+    // 明るい色は必須。暗い色を先に入れたら、明るい色を既定の値 (標準の役割) か同じ色で埋める (schema に合う形だけを保存する)
+    if (!c.light && which === "dark" && c.dark) c.light = (DEFAULT_DESIGN_TOKENS.colors as Record<string, { light: string } | undefined>)[role]?.light ?? c.dark;
+    if (!c.light) delete cur[role];
     else cur[role] = c as GenericDesignTokenColor;
     return Object.keys(cur).length ? { ...p, colors: cur } : without(p, "colors");
   });
@@ -149,7 +150,7 @@ export function DesignTokensSection({ def, updateDef, renderIssues }: Props) {
           <MiniPreview def={def} scheme="dark" />
         </div>
       </Section>
-      <Section title="色の役割 (colors)" hintText="明るい色を書くと役割が入る。暗い色を省くと、暗い配色でも明るい色のまま">
+      <Section title="色の役割 (colors)" hintText="明るい色を書くと役割が入る。暗い色を省くと、暗い配色でも明るい色のまま。暗い色を先に入れると、明るい色は既定の値で埋まる">
         {renderIssues(["colors"])}
         <table style={{ width: "100%", maxWidth: "980px", borderCollapse: "collapse" }} data-testid="gd-tokens-colors">
           <thead><tr><th style={th}>役割</th><th style={th}>明るい配色 (light)</th><th style={th}>暗い配色 (dark)</th><th style={th}>変数・明るさの比</th><th style={th} /></tr></thead>

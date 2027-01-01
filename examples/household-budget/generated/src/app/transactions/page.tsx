@@ -69,29 +69,29 @@ export default function TransactionsPage() {
           <div className="flex items-center gap-3">
             <button
               onClick={() => router.push('/')}
-              className="text-sm text-text-muted hover:text-text"
+              className="text-body text-text-muted hover:text-text"
             >
               ← ダッシュボード
             </button>
-            <h1 className="text-2xl font-bold text-text">取引一覧</h1>
+            <h1 className="text-h1 font-bold text-text">取引一覧</h1>
           </div>
           <button
             onClick={() => router.push('/transactions/new')}
-            className="bg-primary text-on-primary px-4 py-2 rounded-lg text-sm font-medium pressable touch-target transition-colors"
+            className="bg-primary text-on-primary px-4 py-2 rounded-medium text-body font-medium pressable touch-target transition-colors"
           >
             + 新規取引
           </button>
         </div>
 
         {/* Transaction List */}
-        <div className="bg-surface rounded-2xl shadow-sm border border-border">
+        <div className="bg-surface rounded-large shadow-sm border border-border">
           {rows.length === 0 ? (
             // 部品 transactionRows の空のとき: 文と次の操作 (設計の emptyText / emptyAction → 画面 transaction-create)
             <div className="py-16 px-md flex flex-col items-center gap-md text-center">
-              <p className="text-text-muted text-sm">まだ取引がありません。最初の 1 件を入力しましょう</p>
+              <p className="text-text-muted text-body">まだ取引がありません。最初の 1 件を入力しましょう</p>
               <button
                 onClick={() => router.push('/transactions/new')}
-                className="bg-primary text-on-primary px-md rounded-medium text-sm font-medium touch-target pressable"
+                className="bg-primary text-on-primary px-md rounded-medium text-body font-medium touch-target pressable"
               >
                 取引を入力する
               </button>
@@ -110,9 +110,9 @@ export default function TransactionsPage() {
                       style={{ backgroundColor: row.categoryColor || 'var(--color-text-muted)' }}
                     />
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-text">{row.categoryName}</p>
+                      <p className="text-body font-medium text-text">{row.categoryName}</p>
                       {/* 長い文: 1 行で切る (設計の longText: clamp / maxLines: 1) */}
-                      <p className="text-xs text-text-muted line-clamp-1 break-all" title={[row.occurredOn, row.accountName, row.memo].filter(Boolean).join(' · ')}>
+                      <p className="text-small text-text-muted line-clamp-1 break-all" title={[row.occurredOn, row.accountName, row.memo].filter(Boolean).join(' · ')}>
                         {row.occurredOn} · {row.accountName}
                         {row.memo ? ` · ${row.memo}` : ''}
                       </p>
@@ -120,14 +120,14 @@ export default function TransactionsPage() {
                   </div>
                   <div className="flex items-center gap-3 flex-shrink-0">
                     <span
-                      className={`text-sm font-semibold ${
+                      className={`text-body font-semibold ${
                         row.categoryType === 'income' ? 'text-success' : 'text-danger'
                       }`}
                     >
                       {row.categoryType === 'income' ? '+' : '-'}
                       {formatCurrency(row.amount)}
                     </span>
-                    <span className="text-text-muted text-xs">›</span>
+                    <span className="text-text-muted text-small">›</span>
                   </div>
                 </li>
               ))}

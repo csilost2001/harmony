@@ -164,7 +164,7 @@ export default function GlobalHeaderGadget({
       <button
         type="button"
         onClick={handleLogout}
-        className="border border-white text-on-primary text-sm px-3 py-1 rounded hover:bg-surface hover:text-primary transition-colors"
+        className="border border-on-primary text-on-primary text-sm px-3 py-1 rounded hover:bg-surface hover:text-primary transition-colors"
       >
         ログアウト
       </button>

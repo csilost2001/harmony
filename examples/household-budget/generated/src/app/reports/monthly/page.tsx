@@ -63,16 +63,16 @@ export default function MonthlyReportPage() {
         <div className="flex items-center gap-3 mb-6">
           <button
             onClick={() => router.push('/')}
-            className="text-sm text-text-muted hover:text-text"
+            className="text-body text-text-muted hover:text-text"
           >
             ← ダッシュボード
           </button>
-          <h1 className="text-2xl font-bold text-text">月次レポート</h1>
+          <h1 className="text-h1 font-bold text-text">月次レポート</h1>
         </div>
 
         {/* Year-month selector */}
-        <div className="bg-surface rounded-2xl shadow-sm border border-border p-4 mb-6 flex items-center gap-3">
-          <label htmlFor="yearMonth" className="text-sm font-medium text-text-muted">
+        <div className="bg-surface rounded-large shadow-sm border border-border p-4 mb-6 flex items-center gap-3">
+          <label htmlFor="yearMonth" className="text-body font-medium text-text-muted">
             対象月:
           </label>
           <input
@@ -80,7 +80,7 @@ export default function MonthlyReportPage() {
             type="month"
             value={yearMonth}
             onChange={(e) => setYearMonth(e.target.value)}
-            className="px-3 py-1.5 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus"
+            className="px-3 py-1.5 border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus"
           />
         </div>
 
@@ -98,16 +98,16 @@ export default function MonthlyReportPage() {
           <>
             {/* KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-              <div className="bg-surface rounded-2xl shadow-sm border border-border p-5">
-                <p className="text-xs font-medium text-text-muted uppercase tracking-wide mb-1">収入合計</p>
-                <p className="text-xl font-bold text-success">{formatCurrency(report.totalIncome)}</p>
+              <div className="bg-surface rounded-large shadow-sm border border-border p-5">
+                <p className="text-small font-medium text-text-muted uppercase tracking-wide mb-1">収入合計</p>
+                <p className="text-h2 font-bold text-success">{formatCurrency(report.totalIncome)}</p>
               </div>
-              <div className="bg-surface rounded-2xl shadow-sm border border-border p-5">
-                <p className="text-xs font-medium text-text-muted uppercase tracking-wide mb-1">支出合計</p>
-                <p className="text-xl font-bold text-danger">{formatCurrency(report.totalExpense)}</p>
+              <div className="bg-surface rounded-large shadow-sm border border-border p-5">
+                <p className="text-small font-medium text-text-muted uppercase tracking-wide mb-1">支出合計</p>
+                <p className="text-h2 font-bold text-danger">{formatCurrency(report.totalExpense)}</p>
               </div>
-              <div className="bg-surface rounded-2xl shadow-sm border border-border p-5">
-                <p className="text-xs font-medium text-text-muted uppercase tracking-wide mb-1">差引残高</p>
+              <div className="bg-surface rounded-large shadow-sm border border-border p-5">
+                <p className="text-small font-medium text-text-muted uppercase tracking-wide mb-1">差引残高</p>
                 {/* 部品 netBalance の大事さ: 目立たせる (設計の importance: high) */}
                 <p className={`text-h1 font-bold ${balance >= 0 ? 'text-primary' : 'text-danger'}`}>
                   {formatCurrency(balance)}
@@ -116,23 +116,23 @@ export default function MonthlyReportPage() {
             </div>
 
             {/* Category Breakdown */}
-            <div className="bg-surface rounded-2xl shadow-sm border border-border p-6">
-              <h2 className="text-base font-semibold text-text mb-4">カテゴリ別内訳</h2>
+            <div className="bg-surface rounded-large shadow-sm border border-border p-6">
+              <h2 className="text-h3 font-semibold text-text mb-4">カテゴリ別内訳</h2>
               {report.categoryBreakdown.length === 0 ? (
                 // 部品 categoryBreakdown の空のとき: 文と次の操作 (設計の emptyText / emptyAction → 画面 transaction-create)
                 <div className="flex flex-col items-center gap-md py-8 text-center">
-                  <p className="text-text-muted text-sm">この月の支出はまだありません</p>
+                  <p className="text-text-muted text-body">この月の支出はまだありません</p>
                   <button
                     onClick={() => router.push('/transactions/new')}
-                    className="bg-primary text-on-primary px-md rounded-medium text-sm font-medium touch-target pressable"
+                    className="bg-primary text-on-primary px-md rounded-medium text-body font-medium touch-target pressable"
                   >
                     取引を入力する
                   </button>
                 </div>
               ) : (
-                <table className="w-full text-sm">
+                <table className="w-full text-body">
                   <thead>
-                    <tr className="text-left text-xs font-medium text-text-muted uppercase tracking-wide border-b border-border">
+                    <tr className="text-left text-small font-medium text-text-muted uppercase tracking-wide border-b border-border">
                       <th className="pb-2">カテゴリ</th>
                       <th className="pb-2">種別</th>
                       <th className="pb-2 text-right">金額</th>
@@ -153,7 +153,7 @@ export default function MonthlyReportPage() {
                         </td>
                         <td className="py-3">
                           <span
-                            className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${
+                            className={`text-small font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${
                               item.categoryType === 'income'
                                 ? 'bg-success-soft text-success'
                                 : 'bg-danger-soft text-danger'

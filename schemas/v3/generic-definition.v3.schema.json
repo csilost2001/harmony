@@ -133,7 +133,7 @@
           "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]*$" },
           "additionalProperties": { "$ref": "#/$defs/GenericDesignTokenColor" }
         },
-        "fontFamily": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "^[^;{}<>\\\\\n\r]+$", "description": "字の並び (design-tokens で使う。CSS の font-family の値。例: \"Noto Sans JP\", sans-serif)。; { } < > \\ と改行は書けない。" },
+        "fontFamily": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "^(?:[^;{}<>\\\\/*\"'\n\r]|\"[^;{}<>\\\\/*\"\n\r]*\"|'[^;{}<>\\\\/*'\n\r]*')+$", "description": "字の並び (design-tokens で使う。CSS の font-family の値。例: \"Noto Sans JP\", sans-serif)。; { } < > \\ / * と改行は書けない。引用符は閉じる。" },
         "typeScale": {
           "type": "object",
           "description": "字の大きさの段 (design-tokens で使う。px)。small = 補足・body = 本文・h3 / h2 / h1 = 見出し。",

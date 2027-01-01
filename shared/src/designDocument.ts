@@ -959,7 +959,9 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
       const roles = [...STANDARD_COLOR_ROLES, ...Object.keys(t.colors).filter((r) => !(STANDARD_COLOR_ROLES as readonly string[]).includes(r)).sort()];
       const sw = (hex: string) => `<span class="hd-swatch" style="background:${isHexColor(hex) ? hex : "transparent"}"></span><code>${esc(hex)}</code>`;
       const dflt = (written: boolean) => (written ? "" : ` <span class="hd-tag">既定</span>`);
-      const px = (steps: readonly string[], vals: Record<string, number>, prefix: string, label: Record<string, string>) => steps.map((x) => `${esc(label[x] ?? x)} <code>${esc(`${prefix}${x}`)}</code> ${vals[x]}px`).join("、");
+      // 段ごとに、書いていない段は「既定」(一部の段だけを書いた組も見分けられるように)
+      const px = (steps: readonly string[], vals: Record<string, number>, prefix: string, label: Record<string, string>, written: Record<string, unknown> | undefined) =>
+        steps.map((x) => `${esc(label[x] ?? x)} <code>${esc(`${prefix}${x}`)}</code> ${vals[x]}px${written && written[x] !== undefined ? "" : " (既定)"}`).join("、");
       toc.push({ id: "design-tokens", title: "見た目の決めごと", level: 1 });
       out.push(`<section class="hd-section hd-level-1" id="design-tokens"><h2 class="hd-title"><span class="hd-chapter">${chap}</span>見た目の決めごと</h2>
         <p class="hd-desc">画面の色の役割・字の大きさ・余白・角・押せる大きさ・押した反応です。画面の見本と、作るコードは、この決めごとを CSS の変数 (<code>npm run export:design-tokens</code> が書き出す) で受けます。画面ごとには色や大きさを書きません。${others.length ? ` ほかの決めごと (${others.map((o) => esc(o.name)).join("・")}) は使いません。` : ""}</p></section>`);
@@ -971,9 +973,9 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
         </tbody></table></div>
         ${infoGrid([
           ["字の形", `<code>--font-family</code> ${esc(t.fontFamily)}${dflt(!!w.fontFamily)}`],
-          ["字の大きさ", px(TYPE_STEPS, t.typeScale, "--font-size-", TYPE_STEP_LABELS) + dflt(!!w.typeScale)],
-          ["余白", px(SPACE_STEPS, t.spacing, "--space-", SPACE_STEP_LABELS) + dflt(!!w.spacing)],
-          ["角の丸み", px(RADIUS_STEPS, t.radius, "--radius-", RADIUS_STEP_LABELS) + dflt(!!w.radius)],
+          ["字の大きさ", px(TYPE_STEPS, t.typeScale, "--font-size-", TYPE_STEP_LABELS, w.typeScale)],
+          ["余白", px(SPACE_STEPS, t.spacing, "--space-", SPACE_STEP_LABELS, w.spacing)],
+          ["角の丸み", px(RADIUS_STEPS, t.radius, "--radius-", RADIUS_STEP_LABELS, w.radius)],
           ["押せる大きさ", `<code>--touch-min</code> ${t.touchTarget.minSize}px${dflt(!!w.touchTarget)}`],
           ["押した反応", `${esc(PRESSED_EFFECT_LABELS[t.pressed.effect])} (<code>--pressed-duration</code> ${t.pressed.durationMs}ms)${dflt(!!w.pressed)}`],
         ])}`);

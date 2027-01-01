@@ -72,10 +72,10 @@ export default function DashboardPage() {
       {/* Header */}
       <div className="max-w-4xl mx-auto">
         <div className="flex items-center justify-between mb-8">
-          <h1 className="text-2xl font-bold text-text">家計簿ダッシュボード</h1>
+          <h1 className="text-h1 font-bold text-text">家計簿ダッシュボード</h1>
           <button
             onClick={() => router.push('/transactions/new')}
-            className="bg-primary text-on-primary px-4 py-2 rounded-lg text-sm font-medium pressable touch-target transition-colors"
+            className="bg-primary text-on-primary px-4 py-2 rounded-medium text-body font-medium pressable touch-target transition-colors"
           >
             + 取引を追加
           </button>
@@ -83,41 +83,41 @@ export default function DashboardPage() {
 
         {/* KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-          <div className="bg-surface rounded-2xl shadow-sm border border-border p-5">
-            <p className="text-xs font-medium text-text-muted uppercase tracking-wide mb-1">今月の収入</p>
-            <p className="text-2xl font-bold text-success">{formatCurrency(summary.monthlyIncome)}</p>
+          <div className="bg-surface rounded-large shadow-sm border border-border p-5">
+            <p className="text-small font-medium text-text-muted uppercase tracking-wide mb-1">今月の収入</p>
+            <p className="text-h1 font-bold text-success">{formatCurrency(summary.monthlyIncome)}</p>
           </div>
-          <div className="bg-surface rounded-2xl shadow-sm border border-border p-5">
-            <p className="text-xs font-medium text-text-muted uppercase tracking-wide mb-1">今月の支出</p>
-            <p className="text-2xl font-bold text-danger">{formatCurrency(summary.monthlyExpense)}</p>
+          <div className="bg-surface rounded-large shadow-sm border border-border p-5">
+            <p className="text-small font-medium text-text-muted uppercase tracking-wide mb-1">今月の支出</p>
+            <p className="text-h1 font-bold text-danger">{formatCurrency(summary.monthlyExpense)}</p>
           </div>
-          <div className="bg-surface rounded-2xl shadow-sm border border-border p-5">
-            <p className="text-xs font-medium text-text-muted uppercase tracking-wide mb-1">今月の収支</p>
-            <p className={`text-2xl font-bold ${summary.balance >= 0 ? 'text-primary' : 'text-danger'}`}>
+          <div className="bg-surface rounded-large shadow-sm border border-border p-5">
+            <p className="text-small font-medium text-text-muted uppercase tracking-wide mb-1">今月の収支</p>
+            <p className={`text-h1 font-bold ${summary.balance >= 0 ? 'text-primary' : 'text-danger'}`}>
               {formatCurrency(summary.balance)}
             </p>
           </div>
         </div>
 
         {/* Recent Transactions */}
-        <div className="bg-surface rounded-2xl shadow-sm border border-border p-6">
+        <div className="bg-surface rounded-large shadow-sm border border-border p-6">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-base font-semibold text-text">直近の取引</h2>
+            <h2 className="text-h3 font-semibold text-text">直近の取引</h2>
             <button
               onClick={() => router.push('/transactions')}
-              className="text-sm text-primary hover:underline"
+              className="text-body text-primary hover:underline"
             >
               全取引を見る
             </button>
           </div>
           {rows.length === 0 ? (
-            <p className="text-sm text-text-muted text-center py-8">取引がありません</p>
+            <p className="text-body text-text-muted text-center py-8">取引がありません</p>
           ) : (
             <ul className="divide-y divide-border">
               {rows.map((row) => (
                 <li
                   key={row.id}
-                  className="flex items-center justify-between py-3 cursor-pointer hover:bg-background rounded-lg px-2 -mx-2"
+                  className="flex items-center justify-between py-3 cursor-pointer hover:bg-background rounded-medium px-2 -mx-2"
                   onClick={() => router.push(`/transactions/${row.id}/edit`)}
                 >
                   <div className="flex items-center gap-3">
@@ -126,12 +126,12 @@ export default function DashboardPage() {
                       style={{ backgroundColor: row.categoryColor || 'var(--color-text-muted)' }}
                     />
                     <div>
-                      <p className="text-sm font-medium text-text">{row.categoryName}</p>
-                      <p className="text-xs text-text-muted">{row.occurredOn} · {row.accountName}</p>
+                      <p className="text-body font-medium text-text">{row.categoryName}</p>
+                      <p className="text-small text-text-muted">{row.occurredOn} · {row.accountName}</p>
                     </div>
                   </div>
                   <span
-                    className={`text-sm font-semibold ${
+                    className={`text-body font-semibold ${
                       row.categoryType === 'income' ? 'text-success' : 'text-danger'
                     }`}
                   >
@@ -154,7 +154,7 @@ export default function DashboardPage() {
             <button
               key={item.href}
               onClick={() => router.push(item.href)}
-              className="bg-surface rounded-xl border border-border shadow-sm py-3 px-4 text-sm font-medium text-text-muted hover:bg-primary-soft transition-colors"
+              className="bg-surface rounded-large border border-border shadow-sm py-3 px-4 text-body font-medium text-text-muted hover:bg-primary-soft transition-colors"
             >
               {item.label}
             </button>
@@ -164,7 +164,7 @@ export default function DashboardPage() {
               localStorage.removeItem('accessToken');
               router.push('/login');
             }}
-            className="bg-surface rounded-xl border border-border shadow-sm py-3 px-4 text-sm font-medium text-text-muted hover:bg-danger-soft hover:text-danger transition-colors"
+            className="bg-surface rounded-large border border-border shadow-sm py-3 px-4 text-body font-medium text-text-muted hover:bg-danger-soft hover:text-danger transition-colors"
           >
             ログアウト
           </button>

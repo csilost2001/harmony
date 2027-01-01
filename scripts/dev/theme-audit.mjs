@@ -34,7 +34,6 @@ const firstId = (sub) => {
   const f = fs.readdirSync(dir).filter((n) => n.endsWith(".json") && !n.includes(".design.") && !n.includes("puck-data")).sort()[0];
   return f ? f.replace(/\.json$/, "") : null;
 };
-/** kind = kanban で kanban の設定があるビュー定義 (カンバンの欄を見る。#1636)。無ければ null */
 // 見た目の決めごと (汎用定義 design-tokens。#1859) と、部品の意味の欄 (emptyText など) を持つ画面 (あるワークスペースだけ)
 const firstGenericId = (kind) => firstId(path.join("generic-definitions", kind));
 const firstSemanticScreenId = () => {
@@ -45,6 +44,7 @@ const firstSemanticScreenId = () => {
   }
   return null;
 };
+/** kind = kanban で kanban の設定があるビュー定義 (カンバンの欄を見る。#1636)。無ければ null */
 const firstKanbanId = () => {
   const dir = path.join(dataDir, "view-definitions");
   if (!fs.existsSync(dir)) return null;

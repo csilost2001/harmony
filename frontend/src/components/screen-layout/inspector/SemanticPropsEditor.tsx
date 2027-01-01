@@ -28,8 +28,8 @@ export function SemanticPropsEditor({ node, editable, setProp, onCommit, screens
   const setAction = (patch: Partial<NonNullable<LayoutNodeProps["emptyAction"]>>, commit = true) => {
     const next = { ...(act ?? { label: "" }), ...patch };
     if (!next.screenRef) delete next.screenRef;
-    // 文言も行き先も無ければ欄ごと消す (文言だけが必須)
-    setProp("emptyAction", next.label || next.screenRef ? next : undefined, commit);
+    // 文言が無ければ欄ごと消す (文言は必須。行き先だけの形は schema に合わない)
+    setProp("emptyAction", next.label ? next : undefined, commit);
   };
   return (
     <div data-testid="layout-semantic-props">

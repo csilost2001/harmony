@@ -131,18 +131,18 @@ export default function TransactionEditPage() {
         <div className="flex items-center gap-3 mb-6">
           <button
             onClick={() => router.push('/transactions')}
-            className="text-sm text-text-muted hover:text-text"
+            className="text-body text-text-muted hover:text-text"
           >
             ← 取引一覧
           </button>
-          <h1 className="text-2xl font-bold text-text">取引編集</h1>
+          <h1 className="text-h1 font-bold text-text">取引編集</h1>
         </div>
 
-        <div className="bg-surface rounded-2xl shadow-sm border border-border p-6">
+        <div className="bg-surface rounded-large shadow-sm border border-border p-6">
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* 取引日 */}
             <div>
-              <label htmlFor="occurredOn" className="block text-sm font-medium text-text mb-1">
+              <label htmlFor="occurredOn" className="block text-body font-medium text-text mb-1">
                 取引日 <span className="text-danger">*</span>
               </label>
               <input
@@ -151,13 +151,13 @@ export default function TransactionEditPage() {
                 value={occurredOn}
                 onChange={(e) => setOccurredOn(e.target.value)}
                 required
-                className="w-full px-3 py-2 min-h-touch border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus"
+                className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus"
               />
             </div>
 
             {/* 口座 */}
             <div>
-              <label htmlFor="accountId" className="block text-sm font-medium text-text mb-1">
+              <label htmlFor="accountId" className="block text-body font-medium text-text mb-1">
                 口座 <span className="text-danger">*</span>
               </label>
               <select
@@ -165,7 +165,7 @@ export default function TransactionEditPage() {
                 value={accountId}
                 onChange={(e) => setAccountId(e.target.value)}
                 required
-                className="w-full px-3 py-2 min-h-touch border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
+                className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
               >
                 {accounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
@@ -177,7 +177,7 @@ export default function TransactionEditPage() {
 
             {/* カテゴリ */}
             <div>
-              <label htmlFor="categoryId" className="block text-sm font-medium text-text mb-1">
+              <label htmlFor="categoryId" className="block text-body font-medium text-text mb-1">
                 カテゴリ <span className="text-danger">*</span>
               </label>
               <select
@@ -185,7 +185,7 @@ export default function TransactionEditPage() {
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
                 required
-                className="w-full px-3 py-2 min-h-touch border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
+                className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
               >
                 {categories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
@@ -197,11 +197,11 @@ export default function TransactionEditPage() {
 
             {/* 金額 */}
             <div>
-              <label htmlFor="amount" className="block text-sm font-medium text-text mb-1">
+              <label htmlFor="amount" className="block text-body font-medium text-text mb-1">
                 金額 <span className="text-danger">*</span>
               </label>
               <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted text-sm">¥</span>
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted text-body">¥</span>
                 <input
                   id="amount"
                   type="number"
@@ -210,14 +210,14 @@ export default function TransactionEditPage() {
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   required
-                  className="w-full pl-7 pr-3 py-2 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus"
+                  className="w-full pl-7 pr-3 py-2 border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus"
                 />
               </div>
             </div>
 
             {/* メモ */}
             <div>
-              <label htmlFor="memo" className="block text-sm font-medium text-text mb-1">
+              <label htmlFor="memo" className="block text-body font-medium text-text mb-1">
                 メモ
               </label>
               <input
@@ -226,17 +226,17 @@ export default function TransactionEditPage() {
                 value={memo}
                 onChange={(e) => setMemo(e.target.value)}
                 placeholder="任意"
-                className="w-full px-3 py-2 min-h-touch border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus"
+                className="w-full px-3 py-2 min-h-touch border border-border rounded-medium text-body focus:outline-none focus:ring-2 focus:ring-focus"
               />
             </div>
 
-            {error && <p className="text-danger text-sm">{error}</p>}
+            {error && <p className="text-danger text-body">{error}</p>}
 
             <div className="flex gap-3 pt-2">
               <button
                 type="submit"
                 disabled={submitting || deleting}
-                className="flex-1 py-2.5 bg-primary text-on-primary rounded-lg text-sm font-medium pressable touch-target focus:outline-none focus:ring-2 focus:ring-focus disabled:opacity-50 transition-colors"
+                className="flex-1 py-2.5 bg-primary text-on-primary rounded-medium text-body font-medium pressable touch-target focus:outline-none focus:ring-2 focus:ring-focus disabled:opacity-50 transition-colors"
               >
                 {submitting ? '更新中...' : '更新する'}
               </button>
@@ -244,7 +244,7 @@ export default function TransactionEditPage() {
                 type="button"
                 onClick={handleDelete}
                 disabled={submitting || deleting}
-                className="py-2.5 px-4 bg-danger-soft text-danger rounded-lg text-sm font-medium hover:bg-danger-soft focus:outline-none focus:ring-2 focus:ring-danger disabled:opacity-50 transition-colors"
+                className="py-2.5 px-4 bg-danger-soft text-danger rounded-medium text-body font-medium hover:bg-danger-soft focus:outline-none focus:ring-2 focus:ring-danger disabled:opacity-50 transition-colors"
               >
                 {deleting ? '削除中...' : '削除'}
               </button>

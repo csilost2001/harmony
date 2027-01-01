@@ -4,7 +4,9 @@
  *   - Tailwind の色の段の class (bg-blue-600・text-slate-500・hover:bg-red-50・bg-white・text-black・bg-[#123456] など)
  *   - 16 進の色 (#fff・#1f2633)・rgb() / rgba() / hsl() / hsla() に数を直に書いたもの
  *   - CSS の色の欄に色の名前 (color: white など)
- * 数えないもの: 注記 (// と /* *\/ と <!-- -->)・変数 (var(--color-…))・currentColor / transparent / inherit・4 桁の数字だけの #1234 (課題の番号)
+ * 数えないもの: 注記 (// と /* *\/ と <!-- -->)・変数 (var(--color-…))・変数の予備の値 (var(--kanban-line, #e5e7eb) の #e5e7eb。
+ *   値は変数で受けていて、変数を決めごとにつなげば予備は使われない)・currentColor / transparent / inherit・4 桁の数字だけの #1234 (課題の番号)。
+ *   3 桁・6 桁の数字だけの #123 / #000000 は、色としてよく使うので数える (課題の番号と見分けられないため)
  */
 const PALETTE = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
 const UTIL = "bg|text|border(?:-[trblxyse])?|ring(?:-offset)?|divide|outline|fill|stroke|from|via|to|placeholder|caret|accent|decoration|shadow";
@@ -23,9 +25,14 @@ function stripComments(text) {
     .replace(/(^|[^:"'`\\])\/\/[^\n]*/g, (m, pre) => pre + blank(m.slice(pre.length)));
 }
 
+/** 変数の予備の値 (var(--名前, 予備) の予備) を、同じ長さの空白にする。予備の中の rgb(…) のような 1 段の括弧まで */
+function stripVarFallbacks(text) {
+  return text.replace(/(var\(\s*--[\w-]+\s*,)((?:[^()]|\([^()]*\))*)(\))/g, (m, head, fb, tail) => head + fb.replace(/[^\n]/g, " ") + tail);
+}
+
 /** 1 つのファイルの文から、直書きの色を探す。返りは { line, text, kind } の並び */
 export function findHardcodedColors(text) {
-  const src = stripComments(text);
+  const src = stripVarFallbacks(stripComments(text));
   const lines = src.split("\n");
   const out = [];
   lines.forEach((ln, i) => {
