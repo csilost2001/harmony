@@ -42,5 +42,31 @@
 .toast--success i { color: var(--hm-success); }
 .toast--error i { color: var(--hm-danger); }
 .toast--info i { color: var(--hm-accent); }
+/* スマホの幅 (768px 未満): 画面の幅に収め、長い文は知らせの中で折り返してスクロールできる (#1862)。
+   知らせは body の直下に出す (ToastHost の portal) ので、本文のどの欄よりも上に重なり、背景は不透明。
+   出るときも透けない (透明から始めると、出始めの間は本文の文字と重なって読めない。動きは下から少し上がるだけ) */
+@media (max-width: 767.98px) {
+  .toast-host {
+    left: 8px;
+    right: 8px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    transform: none;
+    align-items: stretch;
+  }
+  .toast {
+    display: flex;
+    align-items: flex-start;
+    max-height: 40vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    font-weight: 500;
+    line-height: 1.5;
+    pointer-events: auto;
+    animation-name: toast-in-slide;
+  }
+  .toast > i { flex-shrink: 0; margin-top: 0.2em; }
+}
+@keyframes toast-in-slide { from { transform: translateY(6px); } to { transform: none; } }
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .toast { animation: none; } }

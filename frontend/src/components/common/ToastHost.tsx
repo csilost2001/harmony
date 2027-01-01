@@ -1,7 +1,10 @@
 /**
  * 通知 (utils/toast.ts) の表示。画面の下に数秒だけ出す。スクリーンリーダーには role=status で伝える。
+ * body の直下に出す (portal)。置き場所のヘッダーは重なりの順 (z-index) を持つので、その中に置くと、
+ * 本文の欄 (画面の設計のマーカーの欄など) の下に隠れて読めなくなる (#1862)。
  */
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { decideToast, getNotifyPrefs } from "../../utils/notifyPrefs";
 import { runToastRetry, subscribeToasts, type ToastMessage } from "../../utils/toast";
 import "../../styles/toast.css";
@@ -40,8 +43,12 @@ export function ToastHost() {
     });
     return () => { off(); timers.forEach(clearTimeout); clearTimeout(batchTimer); };
   }, []);
-  if (items.length === 0) return <div className="toast-host" role="status" aria-live="polite" />;
-  return (
+  const host = typeof document !== "undefined" ? document.body : null;
+  if (items.length === 0) {
+    const empty = <div className="toast-host" role="status" aria-live="polite" />;
+    return host ? createPortal(empty, host) : empty;
+  }
+  const shown = (
     <div className="toast-host" role="status" aria-live="polite" data-testid="toast-host">
       {items.map((t) => (
         <div key={t.id} className={`toast toast--${t.kind}`} data-testid="toast">
@@ -58,4 +65,5 @@ export function ToastHost() {
       ))}
     </div>
   );
+  return host ? createPortal(shown, host) : shown;
 }
