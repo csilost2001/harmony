@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { summarizeApprovalChanges } from "./approvalDiff.js";
 
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const load = () => JSON.parse(fs.readFileSync(path.join(REPO, "examples/retail/harmony/screens/product-search.json"), "utf-8"));
+// shared は node の型を持たないので、fs は動的に読む (ほかの shared の試験と同じ形)
+const fs = (await import("node:fs" as string)) as { readFileSync(p: URL, enc: "utf8"): string };
+const load = () => JSON.parse(fs.readFileSync(new URL("../../../examples/retail/harmony/screens/product-search.json", import.meta.url), "utf8"));
 type N = { id: string; type: string; props?: Record<string, unknown>; children?: N[]; itemRef?: string };
 const find = (nodes: N[], id: string): { arr: N[]; i: number } | null => {
   for (let i = 0; i < nodes.length; i++) { if (nodes[i].id === id) return { arr: nodes, i }; const r = find(nodes[i].children ?? [], id); if (r) return r; }
