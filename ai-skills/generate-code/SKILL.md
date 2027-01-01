@@ -965,10 +965,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
 // cssFramework=tailwind の場合 (上記と同構造、class のみ差し替え)
 // container → mx-auto max-w-sm py-10
-// alert alert-danger → rounded bg-red-50 border border-red-300 p-3 text-red-800 text-sm
-// alert alert-info → rounded bg-blue-50 border border-blue-300 p-3 text-blue-800 text-sm
-// form-control → block w-full rounded border border-gray-300 px-3 py-2 text-sm
-// btn btn-primary w-100 → w-full rounded bg-blue-600 px-4 py-2 text-white hover:bg-blue-700
+// alert alert-danger → rounded-medium border border-danger p-sm text-danger text-small
+// alert alert-info → rounded-medium border border-primary p-sm text-primary text-small
+// form-control → block w-full rounded-medium border border-border bg-surface px-sm py-sm text-body min-h-touch
+// btn btn-primary w-100 → w-full rounded-medium bg-primary px-md py-sm text-on-primary touch-target pressable
+// (色は見た目の決めごとの役割の class。Step 3-B「見た目の決めごと」。bg-red-50 のような色の段は書かない)
 ```
 
 ##### 7. AppModule import 追加
@@ -1394,7 +1395,7 @@ Screen JSON に `layout` がある場合、画面の構造はこれに従う。�
 | 部品 | Thymeleaf (Bootstrap) | React (Tailwind) |
 |---|---|---|
 | `heading` (level 1–3) | `<h1>`〜`<h3>` | `<h1>`〜`<h3>` |
-| `text` | `<p>` (tone=muted は `text-muted small`) | `<p>` (muted は `text-slate-500 text-sm`) |
+| `text` | `<p>` (tone=muted は `text-muted small`) | `<p>` (muted は `text-text-muted text-small`) |
 | `section` | `<section class="card">` + `card-header` (title) | `<section>` + 見出し |
 | `form` | `<form method="post">` + `row` / `col-md-{12/columns}` で columns 列 | `<form>` + `grid grid-cols-{columns}` |
 | `search-panel` | `<form method="get">` (検索条件)。結果一覧は同じ画面の table | `<form>` + 検索 handler |
@@ -1409,6 +1410,29 @@ Screen JSON に `layout` がある場合、画面の構造はこれに従う。�
 | `html` | `props.html` をそのまま出力 (旧形式から変換できなかった部分) | JSX に変換して出力 |
 
 `note` (設計メモ) は生成時の補足指示として扱い、コードコメントとして必要な箇所に残す。
+
+#### 部品の意味の欄 (空のとき・読み込み中・長い文・大事さ。#1859)
+
+部品の `props` には色・px を書かない。意味だけが書いてある。書いてあれば次のように作る (書いていなければ今までどおり。仕様: [screen-layout.md](../../docs/spec/screen-layout.md) 6.5)。
+
+| 欄 | 作るもの |
+|---|---|
+| `emptyText` | 一覧 (table) は 0 件のとき、表示の項目 (field) は値が無いときに、この文を出す (`text-text-muted`)。書いていなければ既定の「データがありません」など |
+| `emptyAction` `{label, screenRef?}` | 空のときに、この文言の主のボタン (`bg-primary text-on-primary touch-target pressable`) を出す。`screenRef` があればその画面へ移る (道は Step 3-B「一覧とリンク」と同じ作り方) |
+| `loading` / `loadingText` | 読み込み中の出し方。`skeleton` (省いたとき) は形だけの薄い帯 (`bg-border animate-pulse`)、`spinner` は回る印。`loadingText` を添える。`prefers-reduced-motion` では動かさない |
+| `longText` / `maxLines` | `clamp` (か `maxLines` だけ) は `maxLines` 行 (省くと 2) で切り、続きは …  (Tailwind `line-clamp-{n}`、CSS `-webkit-line-clamp`)。切った全文は `title` で読めるようにする。`wrap` は折り返して全部出す (`break-words`) |
+| `importance` | `high` は目立たせる (`text-h2 font-bold` か主の色)、`low` は控えめ (`text-text-muted text-small`)。`normal` は何もしない |
+
+### 見た目の決めごと (汎用定義 `design-tokens`。#1859)
+
+画面のコードは、色・字の大きさ・余白・角を**直書きしない** (Tailwind の色の段 `bg-blue-600` / `text-slate-500`・16 進の色・`text-[13px]` を書かない)。プロジェクトの見た目の決めごとから作る CSS の変数で受ける。決めごとが無いプロジェクトでも同じ変数で受ける (値は既定)。仕様: [generic-definition-layer.md](../../docs/spec/generic-definition-layer.md) 4.2.3。
+
+1. 変数の CSS を書き出して、フロントの最初に読み込む: `npm run export:design-tokens -- <ワークスペース> --out <フロント>/src/app/design-tokens.css` (Next.js は `globals.css` の先頭で `@import "./design-tokens.css";`、Thymeleaf は `static/css/design-tokens.css` を `main.css` の前に `<link>`)
+2. Tailwind: `npm run export:design-tokens -- <ワークスペース> --format tailwind --out <フロント>/design-tokens.theme.ts` を書き出し、`tailwind.config.ts` で `theme: { extend: designTokensTheme }`。使う class: 色 `bg-background` `bg-surface` `text-text` `text-text-muted` `border-border` `bg-primary` `text-on-primary` `bg-danger` `text-on-danger` `text-warning` `text-success` / 字 `text-small` `text-body` `text-h3` `text-h2` `text-h1` `font-app` / 余白 `p-sm` `gap-md` `px-lg` / 角 `rounded-small` `rounded-medium` `rounded-large` / 押せる大きさ `min-h-touch`
+3. Bootstrap (Thymeleaf): Bootstrap の変数を決めごとの変数に向ける (`main.css` で `:root { --bs-primary: var(--color-primary); --bs-body-bg: var(--color-background); --bs-body-color: var(--color-text); --bs-border-color: var(--color-border); --bs-danger: var(--color-danger); --bs-border-radius: var(--radius-medium); }`)。Bootstrap に無い役割は `main.css` に小さな class を足す (`.text-on-primary { color: var(--color-on-primary); }` `.bg-surface { background: var(--color-surface); }` `.touch-target` と `.pressable` は変数の CSS にある)。画面の HTML に `style="color:#…"` や `text-white` を書かない
+4. 暗い配色: 変数の CSS が `prefers-color-scheme: dark` と `<html data-theme="dark">` で切り替える。画面のコードに `dark:` の色を書かない
+5. 押せる部品 (ボタン・リンクのボタン・行のリンク) に class `touch-target` と `pressable` を付ける (最小の大きさと押した反応は決めごとの `touchTarget` / `pressed`)
+6. 作ったあと、直書きの色が 0 件かを数える: `npm run check:hardcoded-colors -- <フロントの src>` (書き出した `design-tokens.css` は数えない)。1 件でもあれば直す
 
 ### items[] → UI 要素マッピング
 
@@ -1772,7 +1796,7 @@ export async function <METHOD>(request: NextRequest) {
 ```
 gadget.design.cssFramework (または project.techStack.designer.cssFramework):
   "bootstrap" → HTML クラス: "btn btn-primary", "form-control", "navbar navbar-expand" 等
-  "tailwind"  → Tailwind クラス: "bg-blue-900 text-white", "flex items-center" 等
+  "tailwind"  → Tailwind クラス: "bg-surface text-text", "flex items-center" 等 (色は見た目の決めごとの役割の class。Step 3-B「見た目の決めごと」)
   未設定      → class 属性を空にし、コメントで「CSS クラスを補完してください」と記載
 ```
 
@@ -1817,7 +1841,7 @@ region 規約 (Bootstrap):
 | `breadcrumb` | `<nav class="breadcrumb-nav mb-2" aria-label="breadcrumb">` | header の直下 (main の上) |
 | `notification` / `toast` | `<div class="position-fixed top-0 end-0 p-3" style="z-index: 1080">` | body 直下 (絶対配置で全画面に被せる) |
 | `subHeader` / `secondaryNav` | `<nav class="navbar bg-light">` | header の直下 (main の上) |
-| `toolbar` / `actionBar` | `<div class="bg-white border-bottom p-2 d-flex gap-2">` | main の直上 |
+| `toolbar` / `actionBar` | `<div class="bg-body border-bottom p-2 d-flex gap-2">` | main の直上 |
 | `aside` / `rightPanel` | `<aside class="col-md-3 bg-light">` | main の右 (sidebar が左の場合) |
 | **未知 region** (フォールバック) | `<div role="region" aria-label="<regionName>" class="region-<regionName>">` | header と main の間に挿入。コメントで「TODO: <regionName> の class を必要に応じて調整してください」と注記 |
 
@@ -1878,20 +1902,20 @@ assignment で未割り当ての region は空の `<div>` プレースホルダ�
 #### AppLayout Component テンプレート (Tailwind)
 
 region 規約 (Tailwind):
-- `header` region → `<header className="flex items-center justify-between bg-blue-900 text-white px-6 py-3">`
-- `sidebar` region → `<aside className="w-64 bg-gray-100 min-h-screen p-4">`
+- `header` region → `<header className="flex items-center justify-between bg-primary text-on-primary px-lg py-sm">`
+- `sidebar` region → `<aside className="w-64 bg-surface border-r border-border min-h-screen p-md">`
 - `main` region → `<main className="flex-1 p-6">` (children を配置)
-- `footer` region → `<footer className="text-center bg-gray-50 py-4 border-t">`
+- `footer` region → `<footer className="text-center bg-surface text-text-muted py-md border-t border-border">`
 
 **任意追加 region の動的展開規約** (header/sidebar/main/footer 以外、page-layout.v3.schema.json の region 命名 `^[a-z][a-zA-Z0-9_-]*$` を許容):
 
 | 任意 region 名 | Tailwind タグ + className | 配置位置 (推奨) |
 |---|---|---|
-| `breadcrumb` | `<nav className="text-sm text-gray-600 px-4 py-2" aria-label="breadcrumb">` | header の直下 (main の上) |
+| `breadcrumb` | `<nav className="text-small text-text-muted px-md py-sm" aria-label="breadcrumb">` | header の直下 (main の上) |
 | `notification` / `toast` | `<div className="fixed top-4 right-4 z-50 space-y-2">` | flex container 外 (絶対配置で全画面に被せる) |
-| `subHeader` / `secondaryNav` | `<nav className="bg-gray-50 border-b px-4 py-2">` | header の直下 (main の上) |
-| `toolbar` / `actionBar` | `<div className="bg-white border-b px-4 py-2 flex gap-2">` | main の直上 |
-| `aside` / `rightPanel` | `<aside className="w-64 bg-gray-50 p-4">` | main の右 (sidebar が左の場合) |
+| `subHeader` / `secondaryNav` | `<nav className="bg-surface border-b border-border px-md py-sm">` | header の直下 (main の上) |
+| `toolbar` / `actionBar` | `<div className="bg-surface border-b border-border px-md py-sm flex gap-sm">` | main の直上 |
+| `aside` / `rightPanel` | `<aside className="w-64 bg-surface p-md">` | main の右 (sidebar が左の場合) |
 | **未知 region** (フォールバック) | `<div role="region" aria-label="<regionName>" className="region-<regionName>">` | header と main の間に挿入。コメントで「TODO: <regionName> の className を必要に応じて調整してください」と注記 |
 
 **展開順序**: `PageLayout.regions[].order` 昇順で出力する。既知 region (header/sidebar/main/footer) は固定スロット、任意 region は order の指示する位置 (header < x < main < footer の範囲) に挿入。順序が曖昧な場合は header 直下にフォールバック配置。
@@ -1918,13 +1942,13 @@ export default function <PageLayoutName>Layout({
   return (
     <div className="min-h-screen flex flex-col">
       {/* region: header (assignments["header"] が指定なら mount、未指定ならコメントアウト) */}
-      <header className="flex items-center justify-between bg-blue-900 text-white px-6 py-3">
+      <header className="flex items-center justify-between bg-primary text-on-primary px-lg py-sm">
         <HeaderGadget />
       </header>
 
       <div className="flex flex-1">
         {/* region: sidebar */}
-        <aside className="w-64 bg-gray-100 min-h-screen p-4">
+        <aside className="w-64 bg-surface border-r border-border min-h-screen p-md">
           <SidebarGadget />
         </aside>
 
@@ -1937,7 +1961,7 @@ export default function <PageLayoutName>Layout({
       </div>
 
       {/* region: footer */}
-      <footer className="text-center bg-gray-50 py-4 border-t">
+      <footer className="text-center bg-surface text-text-muted py-md border-t border-border">
         <FooterGadget />
       </footer>
     </div>

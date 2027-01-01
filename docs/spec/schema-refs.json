@@ -16,7 +16,7 @@
     "view",
     "viewDefinition"
   ],
-  "count": 79,
+  "count": 80,
   "refs": [
     {
       "schema": "common",
@@ -471,6 +471,13 @@
       "def": "ScreenStream",
       "property": "processFlowId",
       "refKind": "processFlow",
+      "many": false
+    },
+    {
+      "schema": "screen",
+      "def": "LayoutNodeProps",
+      "property": "screenRef",
+      "refKind": "screen",
       "many": false
     },
     {

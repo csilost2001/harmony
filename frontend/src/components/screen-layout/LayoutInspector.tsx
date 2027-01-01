@@ -317,7 +317,7 @@ function NodePanel(props: LayoutInspectorProps & { node: LayoutNode }) {
       <div role="tabpanel" id="sld-detail-panel" aria-labelledby={`sld-detail-tab-${tab}`} className="sld-detail-panel" data-tab={tab}>
         {inline.map((e) => <div key={e.key} className={`sld-inline-issue sld-issue-${e.severity}`}>{e.text}</div>)}
         {tab === "look" && (
-          <LookTab node={node} item={item} nodes={nodes} editable={editable} setProp={setProp} setItem={setItem} onNodeChange={nodeChange}
+          <LookTab node={node} item={item} nodes={nodes} editable={editable} setProp={setProp} setItem={setItem} onNodeChange={nodeChange} screens={screens}
             onRenameNode={props.onRenameNode} onAddChild={props.onAddChild} onSelect={onSelect} onCommit={onCommit} paramChips={props.paramChips}
             hideItemEditor={props.hideItemEditor} onRegisterComponent={props.itemOnly ? undefined : props.onRegisterComponent} itemOnly={props.itemOnly} onItemLabelDone={props.onItemLabelDone}
             componentPanel={node.type === "component" ? <ComponentArgsPanel node={node} def={componentDef} items={items} screens={screens} editable={editable} onSetArg={props.onSetArg} onEditComponent={props.onEditComponent} onDetachComponent={props.onDetachComponent} onCommit={onCommit} /> : null} />

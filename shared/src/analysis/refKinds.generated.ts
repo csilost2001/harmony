@@ -17,6 +17,7 @@ export const REF_KINDS_BY_PROPERTY: Readonly<Record<string, readonly string[]>> 
   "referencedTableId": ["table"],
   "responseId": ["response"],
   "screenId": ["screen"],
+  "screenRef": ["screen"],
   "sourceColumnId": ["column"],
   "sourceScreenId": ["screen"],
   "sourceTableId": ["table"],

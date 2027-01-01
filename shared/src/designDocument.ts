@@ -11,7 +11,7 @@
 import { buildVarLabels, conditionText, noteWithWords, segsToText, walkAllSteps } from "./flowWords.js";
 import { buildDecisionModel, decisionColumnName, isGuardLike } from "./flowDecision.js";
 import { buildOutline, layoutFlow, deriveTestViewpoints, stepText, truncate, type FlowStep, type FlowActionLike, type DiagramLayout, type FlowContext } from "./flowStructure.js";
-import { LAYOUT_NODE_LABELS, walkLayout, type LayoutNode, type ScreenLayout } from "./screenLayout.js";
+import { LAYOUT_NODE_LABELS, clampLinesOf, walkLayout, type LayoutNode, type ScreenLayout } from "./screenLayout.js";
 import { businessFlowToSvg, validateBusinessFlow, BUSINESS_STEP_KIND_LABELS, BUSINESS_LANE_KIND_LABELS, type BusinessFlow } from "./businessFlow.js";
 import {
   reportToHtml, validateReport, parseSource, fieldWidths, REPORT_SECTION_LABELS, REPORT_FIELD_KIND_LABELS, REPORT_AGGREGATE_LABELS, REPORT_FORMAT_LABELS,
@@ -31,6 +31,7 @@ import { attachIssueKind, dedupeIssues } from "./analysis/issueKinds.js";
 import { finalizeIssue, issueText, screenNames, screenProblemPart, stripFieldPaths, withText, type IssueLocation } from "./analysis/issueText.js";
 import { deriveSqlCatalog, findDuplicateSql } from "./analysis/sqlCatalog.js";
 import { stateMachineToMermaid } from "./diagrams.js";
+import { COLOR_ROLE_LABELS, PRESSED_EFFECT_LABELS, RADIUS_STEPS, RADIUS_STEP_LABELS, SPACE_STEPS, SPACE_STEP_LABELS, STANDARD_COLOR_ROLES, TYPE_STEPS, TYPE_STEP_LABELS, colorVar, isHexColor, pickDesignTokens, readDesignTokens, resolveDesignTokens } from "./designTokens.js";
 import { MATURITY_LABELS } from "./analysis/progress.js";
 import { actionTriggerLabel, processFlowTypeLabel, screenAuthLabel, screenKindLabel } from "./uiTerms.js";
 import { checkIntegrity } from "./analysis/integrity.js";
@@ -384,7 +385,25 @@ export function layoutToHtml(layout: ScreenLayout | undefined, items: readonly D
     }
     return `<div class="lv-table-wrap">${title || src ? `<div class="lv-table-title">${esc(title)}${title ? `<code>${esc(n.itemRef ?? "")}</code>` : ""}${src}</div>` : ""}${body}</div>`;
   };
+  // 部品の意味の欄 (#1859): 空のとき・読み込み中・長い文・大事さを、部品の下に小さく書き添える (書いた部品だけ)
+  const semNote = (n: LayoutNode): string => {
+    const p = n.props ?? {};
+    const parts: string[] = [];
+    if (p.emptyText || p.emptyAction?.label) parts.push(`空のとき${p.emptyText ? `「${esc(p.emptyText)}」` : ""}${p.emptyAction?.label ? ` 次の操作「${esc(p.emptyAction.label)}」${p.emptyAction.screenRef ? ` → <code>${esc(p.emptyAction.screenRef)}</code>` : ""}` : ""}`);
+    if (p.loading || p.loadingText) parts.push(`読み込み中: ${p.loading === "spinner" ? "回る印" : "骨組み"}${p.loadingText ? `「${esc(p.loadingText)}」` : ""}`);
+    const lines = clampLinesOf(p);
+    if (lines !== undefined) parts.push(`長い文: ${lines} 行で切る`);
+    else if (p.longText === "wrap") parts.push("長い文: 折り返す");
+    if (p.importance === "high") parts.push("大事さ: 目立たせる");
+    else if (p.importance === "low") parts.push("大事さ: 控えめ");
+    return parts.length ? `<div class="lv-sem">${parts.join(" / ")}</div>` : "";
+  };
   const render = (n: LayoutNode): string => {
+    const note = semNote(n);
+    const html = renderNode(n);
+    return note ? `<div class="lv-sem-wrap${n.props?.importance === "high" ? " lv-imp-high" : ""}">${html}${note}</div>` : html;
+  };
+  const renderNode = (n: LayoutNode): string => {
     const p = n.props ?? {};
     const kids = (n.children ?? []).map(render).join("");
     switch (n.type) {
@@ -931,6 +950,37 @@ export function buildDesignDocument(input: DesignDocInput): DesignDocResult {
     }
   }
 
+  // 見た目の決めごと (汎用定義 design-tokens。あるときだけ。#1859)
+  {
+    const { def, others } = pickDesignTokens(input.genericDefinitions);
+    if (def) {
+      const t = resolveDesignTokens(def);
+      const w = readDesignTokens(def);
+      const roles = [...STANDARD_COLOR_ROLES, ...Object.keys(t.colors).filter((r) => !(STANDARD_COLOR_ROLES as readonly string[]).includes(r)).sort()];
+      const sw = (hex: string) => `<span class="hd-swatch" style="background:${isHexColor(hex) ? hex : "transparent"}"></span><code>${esc(hex)}</code>`;
+      const dflt = (written: boolean) => (written ? "" : ` <span class="hd-tag">既定</span>`);
+      const px = (steps: readonly string[], vals: Record<string, number>, prefix: string, label: Record<string, string>) => steps.map((x) => `${esc(label[x] ?? x)} <code>${esc(`${prefix}${x}`)}</code> ${vals[x]}px`).join("、");
+      toc.push({ id: "design-tokens", title: "見た目の決めごと", level: 1 });
+      out.push(`<section class="hd-section hd-level-1" id="design-tokens"><h2 class="hd-title"><span class="hd-chapter">${chap}</span>見た目の決めごと</h2>
+        <p class="hd-desc">画面の色の役割・字の大きさ・余白・角・押せる大きさ・押した反応です。画面の見本と、作るコードは、この決めごとを CSS の変数 (<code>npm run export:design-tokens</code> が書き出す) で受けます。画面ごとには色や大きさを書きません。${others.length ? ` ほかの決めごと (${others.map((o) => esc(o.name)).join("・")}) は使いません。` : ""}</p></section>`);
+      // 点検の指摘は checkGenericDefinitions (下) が出す
+      sec(anchor("design-tokens", def.name), `見た目の決めごと: ${def.name}`, 2, `
+        ${typeof def.description === "string" && def.description ? `<p class="hd-desc">${prose(def.description)}</p>` : ""}
+        <div class="hd-scroll"><table class="hd-table"><thead><tr><th>色の役割</th><th>変数</th><th>明るい配色</th><th>暗い配色</th></tr></thead><tbody>
+        ${roles.map((r) => `<tr><th>${esc(COLOR_ROLE_LABELS[r as keyof typeof COLOR_ROLE_LABELS] ?? r)}${dflt(!!w.colors?.[r])}</th><td><code>${esc(colorVar(r))}</code></td><td>${sw(t.colors[r].light)}</td><td>${sw(t.colors[r].dark)}${w.colors?.[r] && !w.colors[r].dark ? ` <span class="hd-tag">明るい色のまま</span>` : ""}</td></tr>`).join("")}
+        </tbody></table></div>
+        ${infoGrid([
+          ["字の形", `<code>--font-family</code> ${esc(t.fontFamily)}${dflt(!!w.fontFamily)}`],
+          ["字の大きさ", px(TYPE_STEPS, t.typeScale, "--font-size-", TYPE_STEP_LABELS) + dflt(!!w.typeScale)],
+          ["余白", px(SPACE_STEPS, t.spacing, "--space-", SPACE_STEP_LABELS) + dflt(!!w.spacing)],
+          ["角の丸み", px(RADIUS_STEPS, t.radius, "--radius-", RADIUS_STEP_LABELS) + dflt(!!w.radius)],
+          ["押せる大きさ", `<code>--touch-min</code> ${t.touchTarget.minSize}px${dflt(!!w.touchTarget)}`],
+          ["押した反応", `${esc(PRESSED_EFFECT_LABELS[t.pressed.effect])} (<code>--pressed-duration</code> ${t.pressed.durationMs}ms)${dflt(!!w.pressed)}`],
+        ])}`);
+      chap += 1;
+    }
+  }
+
   // 権限 (役割・権限の定義、または画面・処理の権限指定があるときだけ)
   const roles = input.roles ?? {};
   const permDefs = input.permissions ?? {};
@@ -1085,6 +1135,7 @@ export const DESIGN_DOC_CSS = `
 .hd-stamps th,.hd-stamps td{border:1px solid var(--d-ink);width:72px;text-align:center;font-size:11px;font-weight:400;letter-spacing:.2em}
 .hd-stamps td{height:62px}
 .hd-note{margin:0;font-size:11.5px;color:var(--d-muted)}
+.hd-swatch{display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;border:1px solid var(--d-line);border-radius:3px}
 .hd-code{margin:6px 0 0;padding:8px 10px;background:var(--d-fill);border:1px solid var(--d-line);border-radius:4px;font:11.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre;overflow-x:auto}
 .hd-title{margin:0;font-size:1.3rem;border-bottom:2px solid var(--d-ink);padding-bottom:6px;display:flex;gap:10px;align-items:baseline}
 .hd-level-2 .hd-title{font-size:1.1rem;border-bottom-width:1px}
@@ -1167,6 +1218,7 @@ export const DESIGN_DOC_CSS = `
 .lv-stack{display:flex;flex-direction:column;gap:8px;min-width:0}
 .lv-h1{font-size:1.25em;font-weight:700;border-bottom:2px solid var(--d-ink);padding-bottom:3px}.lv-h2{font-size:1.08em;font-weight:700}.lv-h3{font-weight:700;color:var(--d-muted)}
 .lv-text{margin:0}.lv-tone-muted,.lv-tone-note{color:var(--d-muted);font-size:.92em}.lv-tone-warning{background:#fff6e0;padding:3px 8px}
+.lv-sem{margin-top:3px;font-size:.82em;color:var(--d-muted)}.lv-sem::before{content:"※ "}.lv-imp-high>.lv-field .lv-display,.lv-imp-high>.lv-h{font-weight:700}
 .lv-box{background:#fff;border:1px solid var(--d-line);border-radius:6px;padding:10px;display:flex;flex-direction:column;gap:8px}
 .lv-search-panel{background:#eef3fd}
 .lv-box-title{font-weight:700}

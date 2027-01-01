@@ -112,7 +112,7 @@ export default function TransactionEditPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <p className="text-gray-500">読み込み中...</p>
+        <p className="text-text-muted">読み込み中...</p>
       </div>
     );
   }
@@ -120,30 +120,30 @@ export default function TransactionEditPage() {
   if (error && !occurredOn) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <p className="text-red-500">{error}</p>
+        <p className="text-danger">{error}</p>
       </div>
     );
   }
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-indigo-50 to-slate-100 p-6">
+    <main className="min-h-screen bg-background p-6">
       <div className="max-w-lg mx-auto">
         <div className="flex items-center gap-3 mb-6">
           <button
             onClick={() => router.push('/transactions')}
-            className="text-sm text-gray-400 hover:text-gray-600"
+            className="text-sm text-text-muted hover:text-text"
           >
             ← 取引一覧
           </button>
-          <h1 className="text-2xl font-bold text-gray-800">取引編集</h1>
+          <h1 className="text-2xl font-bold text-text">取引編集</h1>
         </div>
 
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+        <div className="bg-surface rounded-2xl shadow-sm border border-border p-6">
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* 取引日 */}
             <div>
-              <label htmlFor="occurredOn" className="block text-sm font-medium text-gray-700 mb-1">
-                取引日 <span className="text-rose-500">*</span>
+              <label htmlFor="occurredOn" className="block text-sm font-medium text-text mb-1">
+                取引日 <span className="text-danger">*</span>
               </label>
               <input
                 id="occurredOn"
@@ -151,21 +151,21 @@ export default function TransactionEditPage() {
                 value={occurredOn}
                 onChange={(e) => setOccurredOn(e.target.value)}
                 required
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3 py-2 min-h-touch border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus"
               />
             </div>
 
             {/* 口座 */}
             <div>
-              <label htmlFor="accountId" className="block text-sm font-medium text-gray-700 mb-1">
-                口座 <span className="text-rose-500">*</span>
+              <label htmlFor="accountId" className="block text-sm font-medium text-text mb-1">
+                口座 <span className="text-danger">*</span>
               </label>
               <select
                 id="accountId"
                 value={accountId}
                 onChange={(e) => setAccountId(e.target.value)}
                 required
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+                className="w-full px-3 py-2 min-h-touch border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
               >
                 {accounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
@@ -177,15 +177,15 @@ export default function TransactionEditPage() {
 
             {/* カテゴリ */}
             <div>
-              <label htmlFor="categoryId" className="block text-sm font-medium text-gray-700 mb-1">
-                カテゴリ <span className="text-rose-500">*</span>
+              <label htmlFor="categoryId" className="block text-sm font-medium text-text mb-1">
+                カテゴリ <span className="text-danger">*</span>
               </label>
               <select
                 id="categoryId"
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
                 required
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+                className="w-full px-3 py-2 min-h-touch border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus bg-surface"
               >
                 {categories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
@@ -197,11 +197,11 @@ export default function TransactionEditPage() {
 
             {/* 金額 */}
             <div>
-              <label htmlFor="amount" className="block text-sm font-medium text-gray-700 mb-1">
-                金額 <span className="text-rose-500">*</span>
+              <label htmlFor="amount" className="block text-sm font-medium text-text mb-1">
+                金額 <span className="text-danger">*</span>
               </label>
               <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">¥</span>
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted text-sm">¥</span>
                 <input
                   id="amount"
                   type="number"
@@ -210,14 +210,14 @@ export default function TransactionEditPage() {
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   required
-                  className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full pl-7 pr-3 py-2 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus"
                 />
               </div>
             </div>
 
             {/* メモ */}
             <div>
-              <label htmlFor="memo" className="block text-sm font-medium text-gray-700 mb-1">
+              <label htmlFor="memo" className="block text-sm font-medium text-text mb-1">
                 メモ
               </label>
               <input
@@ -226,17 +226,17 @@ export default function TransactionEditPage() {
                 value={memo}
                 onChange={(e) => setMemo(e.target.value)}
                 placeholder="任意"
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3 py-2 min-h-touch border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus"
               />
             </div>
 
-            {error && <p className="text-rose-500 text-sm">{error}</p>}
+            {error && <p className="text-danger text-sm">{error}</p>}
 
             <div className="flex gap-3 pt-2">
               <button
                 type="submit"
                 disabled={submitting || deleting}
-                className="flex-1 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50 transition-colors"
+                className="flex-1 py-2.5 bg-primary text-on-primary rounded-lg text-sm font-medium pressable touch-target focus:outline-none focus:ring-2 focus:ring-focus disabled:opacity-50 transition-colors"
               >
                 {submitting ? '更新中...' : '更新する'}
               </button>
@@ -244,7 +244,7 @@ export default function TransactionEditPage() {
                 type="button"
                 onClick={handleDelete}
                 disabled={submitting || deleting}
-                className="py-2.5 px-4 bg-rose-50 text-rose-600 rounded-lg text-sm font-medium hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-400 disabled:opacity-50 transition-colors"
+                className="py-2.5 px-4 bg-danger-soft text-danger rounded-lg text-sm font-medium hover:bg-danger-soft focus:outline-none focus:ring-2 focus:ring-danger disabled:opacity-50 transition-colors"
               >
                 {deleting ? '削除中...' : '削除'}
               </button>

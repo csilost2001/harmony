@@ -39,12 +39,12 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex items-center justify-center min-h-screen bg-gray-50">
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8 w-full max-w-sm">
-        <h1 className="text-2xl font-bold text-gray-800 mb-6 text-center">家計簿アプリ</h1>
+    <div className="flex items-center justify-center min-h-screen bg-background">
+      <div className="bg-surface rounded-2xl shadow-sm border border-border p-8 w-full max-w-sm">
+        <h1 className="text-2xl font-bold text-text mb-6 text-center">家計簿アプリ</h1>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="login_id" className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="login_id" className="block text-sm font-medium text-text mb-1">
               ログイン ID
             </label>
             <input
@@ -53,12 +53,12 @@ export default function LoginPage() {
               value={loginId}
               onChange={(e) => setLoginId(e.target.value)}
               required
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full px-3 py-2 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus"
               placeholder="demo"
             />
           </div>
           <div>
-            <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="password" className="block text-sm font-medium text-text mb-1">
               パスワード
             </label>
             <input
@@ -67,22 +67,22 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full px-3 py-2 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-focus"
               placeholder="demo123"
             />
           </div>
           {error && (
-            <p className="text-red-500 text-sm">{error}</p>
+            <p className="text-danger text-sm">{error}</p>
           )}
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2 px-4 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
+            className="w-full py-2 px-4 bg-primary text-on-primary rounded-lg text-sm font-medium pressable touch-target focus:outline-none focus:ring-2 focus:ring-focus disabled:opacity-50"
           >
             {loading ? 'ログイン中...' : 'ログイン'}
           </button>
         </form>
-        <p className="text-xs text-gray-400 text-center mt-4">デモ: login_id=demo / password=demo123</p>
+        <p className="text-xs text-text-muted text-center mt-4">デモ: login_id=demo / password=demo123</p>
       </div>
     </div>
   );

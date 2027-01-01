@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/csilost2001/harmony/main/schemas/v3/generic-definitions/design-tokens.v3.schema.json",
+  "title": "Design Tokens (v3 generic-definition kind: design-tokens)",
+  "description": "Generic Definition Catalog の design-tokens kind 固有 schema (#1859)。プロジェクトに 1 つの「見た目の決めごと」: 色の役割 (colors。明 light・暗 dark)・字 (fontFamily・typeScale)・余白 (spacing)・角 (radius)・押せる大きさ (touchTarget)・押した反応 (pressed)。欄は全部省ける (書かない所は、画面の見本では今までの見た目、作ったコードでは既定の値)。画面の部品は意味だけを持ち (色・px を持たない)、画面デザイナの見本と作ったコードは、ここから作る CSS の変数 (--color-<役割>・--font-size-<段>・--space-<段>・--radius-<段>・--touch-min) で受ける。書き出し: npm run export:design-tokens。検査: 複数の決めごと・暗い配色の抜け・文字と地の明るさの比・押せる大きさ (check_design)。仕様: docs/spec/generic-definition-layer.md §4.2.3 / docs/spec/screen-layout.md §6.5。",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../generic-definition.v3.schema.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "design-tokens"
+    }
+  }
+}

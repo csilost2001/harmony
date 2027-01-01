@@ -89,17 +89,17 @@ Gadget は PageLayout の各 region に配置されるため、region 別の Boo
   <div th:fragment="gadget" class="d-flex align-items-center w-100 gap-3">
 
     <!-- ブランド / アプリ名 (左端) -->
-    <a class="navbar-brand text-white fw-bold" href="/">Harmony Retail</a>
+    <a class="navbar-brand text-on-primary fw-bold" href="/">Harmony Retail</a>
 
     <!-- region: storeName (direction=output) -->
-    <span class="text-white-50 small"
+    <span class="text-on-primary opacity-75 small"
           th:text="${storeName} != null ? ${storeName} : '店舗未選択'">店舗名</span>
 
     <!-- セパレータ -->
-    <span class="text-white-50">|</span>
+    <span class="text-on-primary opacity-75">|</span>
 
     <!-- region: userName (direction=output) -->
-    <span class="text-white small"
+    <span class="text-on-primary small"
           th:text="${userName} != null ? ${userName} : '(未ログイン)'">ユーザー名</span>
 
     <!-- 右端に寄せる spacer -->

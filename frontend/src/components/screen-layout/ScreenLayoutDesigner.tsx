@@ -36,7 +36,8 @@ import { LayoutCanvas } from "./LayoutCanvas";
 import { LayoutPalette } from "./LayoutPalette";
 import { GROUPS as PALETTE_GROUPS } from "./layoutPaletteGroups";
 import { QuickPickMenu, type QuickPickItem } from "../common/QuickPickMenu";
-import { LAYOUT_NODE_LABELS, isHandwritten } from "@harmony/shared";
+import { LAYOUT_NODE_LABELS, hasDarkColors, isHandwritten, type PreviewColorScheme } from "@harmony/shared";
+import { useDesignTokens } from "./useDesignTokens";
 import { LayoutInspector } from "./LayoutInspector";
 import { LayoutMultiPanel } from "./LayoutMultiPanel";
 import { ListContextMenu, type ContextMenuItem } from "../common/ListContextMenu";
@@ -203,6 +204,10 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
   const [showMeasures, setShowMeasures] = useState(false);
   const [sampleMode, setSampleMode] = useState<SampleMode>("off");
   const [previewState, setPreviewState] = useState<PreviewState>("normal");
+  // 見た目の決めごと (汎用定義 design-tokens。#1859) と、紙面の配色 (明るい / 暗い。保存せず、開くたびに明るい)
+  const designTokens = useDesignTokens();
+  const [colorScheme, setColorScheme] = useState<PreviewColorScheme>("light");
+  const canDark = hasDarkColors(designTokens.def);
 
   // ── 更新 (下書きの送りは 1 つの編集の host が持つ) ─────────────────────────
   const apply = useCallback((fn: (d: LayoutDoc) => LayoutDoc, commitNow = true) => {
@@ -590,7 +595,7 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
               <button type="button" className={density === "compact" ? "active" : ""} onClick={() => setDensity("compact")}>詰める</button>
             </div>
             {/* 紙面の見え方の確かめ (設計情報・寸法・サンプル値・画面の状態) は 1 つの「表示」にまとめる (見出しを 1366px で 2 行までにする。#1768) */}
-            <ViewOptionsMenu active={(showNotes ? 1 : 0) + (showMeasures ? 1 : 0) + (sampleMode !== "off" ? 1 : 0) + (previewState !== "normal" ? 1 : 0)}>
+            <ViewOptionsMenu active={(showNotes ? 1 : 0) + (showMeasures ? 1 : 0) + (sampleMode !== "off" ? 1 : 0) + (previewState !== "normal" ? 1 : 0) + (colorScheme === "dark" && canDark ? 1 : 0)}>
               <button type="button" className={`sld-toggle${showNotes ? " active" : ""}`} onClick={() => setShowNotes((v) => !v)} title="項目 ID・型・桁数を表示" data-testid="layout-toggle-notes">
                 <i className="bi bi-tags" /> 設計情報
               </button>
@@ -607,6 +612,14 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
                 <i className="bi bi-hourglass-split" aria-hidden="true" />
                 <select value={previewState} onChange={(e) => setPreviewState(e.target.value as PreviewState)} aria-label="画面の状態" data-testid="layout-preview-state">
                   {(Object.keys(PREVIEW_STATE_LABELS) as PreviewState[]).map((m) => <option key={m} value={m}>状態: {PREVIEW_STATE_LABELS[m]}</option>)}
+                </select>
+              </label>
+              {/* 紙面の配色 (#1859): 見た目の決めごとに暗い色を書いたときだけ選べる */}
+              <label className="sld-select" title={canDark ? `見た目の決めごと「${String(designTokens.def?.name ?? "")}」の暗い配色で見本を描きます (設計には保存されません)` : "見た目の決めごと (汎用定義) に暗い色を書くと、暗い配色の見本を選べます"}>
+                <i className="bi bi-circle-half" aria-hidden="true" />
+                <select value={canDark ? colorScheme : "light"} onChange={(e) => setColorScheme(e.target.value as PreviewColorScheme)} aria-label="配色" data-testid="layout-color-scheme" disabled={!canDark}>
+                  <option value="light">配色: 明るい</option>
+                  <option value="dark">配色: 暗い</option>
                 </select>
               </label>
             </ViewOptionsMenu>
@@ -699,6 +712,8 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
               sampleMode={sampleMode}
               showMeasures={false}
               previewState={previewState}
+              designTokens={designTokens.loaded ? designTokens.def ?? null : null}
+              colorScheme={canDark ? colorScheme : "light"}
               selectedId={selected ? selectedId : null}
               selectedIds={selectedSet}
               editable={false}
@@ -750,6 +765,8 @@ export function ScreenLayoutDesigner({ host, screenId, screenName, isActive = tr
               sampleMode={sampleMode}
               showMeasures={showMeasures}
               previewState={previewState}
+              designTokens={designTokens.loaded ? designTokens.def ?? null : null}
+              colorScheme={canDark ? colorScheme : "light"}
               selectedId={selected ? selectedId : null}
               selectedIds={selectedSet}
               editable={editable}

@@ -48,6 +48,8 @@ import requirementSchema from "../../../schemas/v3/generic-definitions/requireme
 import jobDefinitionSchema from "../../../schemas/v3/generic-definitions/job-definition.v3.schema.json";
 // #1687 — DB の関数
 import dbFunctionSchema from "../../../schemas/v3/generic-definitions/db-function.v3.schema.json";
+// #1859 — 見た目の決めごと
+import designTokensSchema from "../../../schemas/v3/generic-definitions/design-tokens.v3.schema.json";
 
 export interface GenericDefinitionIssue {
   kind: GenericDefinitionKind;
@@ -86,6 +88,8 @@ const KIND_SCHEMAS: Partial<Record<GenericDefinitionKind, object>> = {
   "job-definition": jobDefinitionSchema as object,
   // #1687
   "db-function": dbFunctionSchema as object,
+  // #1859
+  "design-tokens": designTokensSchema as object,
 };
 
 type ValidateFn = ReturnType<InstanceType<typeof Ajv2020>["compile"]>;

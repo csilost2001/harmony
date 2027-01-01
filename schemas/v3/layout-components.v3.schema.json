@@ -114,7 +114,23 @@
         },
         "html": { "type": "string" },
         "src": { "type": "string" },
-        "alt": { "type": "string" }
+        "alt": { "type": "string" },
+        "emptyText": { "type": "string", "minLength": 1, "description": "値が無いときに出す文 (#1859。screen.v3 の LayoutNodeProps.emptyText と同じ)。" },
+        "emptyAction": {
+          "type": "object",
+          "description": "値が無いときに勧める次の操作 (#1859。screen.v3 と同じ)。screenRef に差し込み口 (`{{paramId}}`) も書ける。",
+          "required": ["label"],
+          "additionalProperties": false,
+          "properties": {
+            "label": { "type": "string", "minLength": 1 },
+            "screenRef": { "oneOf": [{ "$ref": "#/$defs/TemplatePlaceholder" }, { "$ref": "common.v3.schema.json#/$defs/EntityId" }] }
+          }
+        },
+        "loading": { "type": "string", "enum": ["skeleton", "spinner"] },
+        "loadingText": { "type": "string", "minLength": 1 },
+        "longText": { "type": "string", "enum": ["wrap", "clamp"] },
+        "maxLines": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "importance": { "type": "string", "enum": ["high", "normal", "low"] }
       }
     }
   }

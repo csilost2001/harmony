@@ -1,5 +1,5 @@
 /**
- * 汎用定義のうち、状態遷移 (state-machine)・初期データ (seed-data)・非機能要件 (requirement)・ジョブ (job-definition)・DB の関数 (db-function、#1687) の点検 (#1499)。
+ * 汎用定義のうち、状態遷移 (state-machine)・初期データ (seed-data)・非機能要件 (requirement)・ジョブ (job-definition)・DB の関数 (db-function、#1687)・見た目の決めごと (design-tokens、#1859) の点検 (#1499)。
  * 設計どうしの参照 (テーブル・処理フローの有無) は integrity.ts の x-ref-kind の検査が見る。ここは、定義の中の整合と、他の設計との突き合わせ。
  * 純粋関数で、書き込まない。仕様: docs/spec/generic-definition-layer.md §4.2.1 / docs/spec/design-check.md
  */
@@ -8,6 +8,7 @@ import type { DesignDocInput, DocIssue, DocTable } from "../designDocument.js";
 import { buildStateMachinePlans } from "../stateMachineGen.js";
 import { dbFunctionParams, isTriggerReturns } from "../dbFunction.js";
 import { textOrEmpty } from "../multilineText.js";
+import { designTokensProblems, pickDesignTokens } from "../designTokens.js";
 import { calledOutsideTrigger, collectDbFunctionCalls, dbFunctionDefinitions, matchDbFunctions, type DbFunctionCaller } from "./dbFunctionCalls.js";
 
 type Rec = Record<string, unknown>;
@@ -15,7 +16,7 @@ const isRecord = (v: unknown): v is Rec => !!v && typeof v === "object" && !Arra
 const recs = (v: unknown): Rec[] => (Array.isArray(v) ? v.filter(isRecord) : []);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
-const KIND_LABEL: Record<string, string> = { "state-machine": "状態遷移", "seed-data": "初期データ", requirement: "非機能要件", "job-definition": "ジョブ", "db-function": "DB の関数" };
+const KIND_LABEL: Record<string, string> = { "state-machine": "状態遷移", "seed-data": "初期データ", requirement: "非機能要件", "job-definition": "ジョブ", "db-function": "DB の関数", "design-tokens": "見た目の決めごと" };
 const NUMERIC = /^(TINYINT|SMALLINT|MEDIUMINT|INT|INTEGER|BIGINT|DECIMAL|NUMERIC|FLOAT|DOUBLE|REAL|NUMBER)\b/i;
 const ISO_DURATION = /^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?$/;
 const CRON_MACROS = new Set(["@yearly", "@annually", "@monthly", "@weekly", "@daily", "@midnight", "@hourly"]);
@@ -67,6 +68,14 @@ function checkGenericDefinitionsRaw(input: DesignDocInput): DocIssue[] {
     else if (g.kind === "seed-data") checkSeedData(g, warn, tableById);
     else if (g.kind === "requirement") checkRequirement(g, warn, info, flowById);
     else if (g.kind === "db-function") checkDbFunction(g, warn, (message) => { out.push({ severity: "error", section: sec, message, location }); });
+    else if (g.kind === "design-tokens") {
+      // 見た目の決めごと (#1859): プロジェクトに 1 つ。複数あれば、名前の順の最初 (使うもの) の指摘に、ほかの名前を出す
+      const { def: used, others } = pickDesignTokens(defs);
+      for (const x of designTokensProblems(g, used === g ? others.map((o) => o.name) : [])) {
+        if (x.severity === "warning") warn(x.message); else if (x.severity === "info") info(x.message); else out.push({ severity: "error", section: sec, message: x.message, location });
+      }
+      if (used && used !== g) warn(`見た目の決めごとは「${used.name}」を使い、この決めごとは使いません (プロジェクトに 1 つにしてください)`);
+    }
     else checkJob(g, warn, info);
   }
   checkDbFunctionCalls(input, out);

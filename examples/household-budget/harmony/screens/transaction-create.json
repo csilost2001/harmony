@@ -120,7 +120,10 @@
       {
         "id": "amount",
         "type": "field",
-        "itemRef": "amount"
+        "itemRef": "amount",
+        "props": {
+          "importance": "high"
+        }
       },
       {
         "id": "buttons",
@@ -152,7 +155,11 @@
       {
         "id": "categoryId",
         "type": "field",
-        "itemRef": "categoryId"
+        "itemRef": "categoryId",
+        "props": {
+          "loading": "spinner",
+          "loadingText": "分類を読み込んでいます"
+        }
       },
       {
         "id": "accountId",
@@ -162,7 +169,10 @@
       {
         "id": "memo",
         "type": "field",
-        "itemRef": "memo"
+        "itemRef": "memo",
+        "props": {
+          "longText": "wrap"
+        }
       },
       {
         "id": "submitButton",

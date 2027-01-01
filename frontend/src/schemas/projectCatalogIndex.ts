@@ -78,6 +78,8 @@ export interface ProjectCatalogIndex {
   /** ジョブ (#1499) */
   jobDefinitions: Set<string>;
   dbFunctions: Set<string>;
+  /** 見た目の決めごと (#1859) */
+  designTokens: Set<string>;
 
   /**
    * `@const.<key>` — constants catalog (#1267 Phase X2)。
@@ -135,6 +137,7 @@ export function createEmptyProjectCatalogIndex(): ProjectCatalogIndex {
     requirements: new Set(),
     jobDefinitions: new Set(),
     dbFunctions: new Set(),
+    designTokens: new Set(),
     constants: new Set(),
     messages: new Set(),
     domainEvents: new Set(),
@@ -204,6 +207,8 @@ const GENERIC_KIND_TO_SET_KEY: Record<string, keyof ProjectCatalogIndex> = {
   "job-definition": "jobDefinitions",
   // #1687
   "db-function": "dbFunctions",
+  // #1859
+  "design-tokens": "designTokens",
 };
 
 /** conventions catalog の中で `@conv.<category>` として ref されない metadata field */

@@ -71,13 +71,15 @@ category: ui
 
 配置可否は `canContain()` (shared/src/screenLayout.ts) が唯一の定義。
 
+部品の意味の欄 (§6.5。すべて省ける): `emptyText` / `emptyAction` (table・field・component)、`loading` / `loadingText` (table・field・section・form・component)、`longText` / `maxLines` (field・text・table・heading)、`importance` (field・table・section・text・heading・component)。使える種類は `SEMANTIC_PROP_TYPES` (shared/src/screenLayout.ts) が唯一の定義。
+
 一覧表の見本 (列の名前と見本の行) は、列を次の順に探して描く (#1854): 画面項目の `presentation.columns` → `presentation.viewDefinitionId` が指すビュー定義の `columns` (見出しは `displayName`) → 項目の型が object の配列なら、その欄。どれも無い・ビュー定義が見つからないときだけ、理由の文つきの枠になる。設計の画面の紙面と設計書は、同じ関数 (`shared/src/listPreview.ts` の `resolveListColumns` / `listPreviewBody`) で作るので、サンプル値 (長い値など) と画面の状態 (データなしなど) の切り替えも同じ表に効く。横にはみ出す列は、表の枠の中で横にスクロールする。
 
 ### 2.2 原則
 
 1. **項目の定義は items[] にだけ書く**。部品は `itemRef` で参照する。同じ項目を複数の部品から参照してよい
 2. **部品 ID は画面内で一意な lowerCamelCase**。項目を参照する部品は、項目 ID と同じ ID を基本にする
-3. **props は意味だけを持つ**。色・CSS クラス・ピクセル値は持たない
+3. **props は意味だけを持つ**。色・CSS クラス・ピクセル値は持たない。見た目の値はプロジェクトの見た目の決めごと (汎用定義 `design-tokens`。[generic-definition-layer.md §4.2.3](generic-definition-layer.md)) に置き、部品には空のとき・読み込み中・長い文・大事さの意味だけを書く (§6.5)
 4. 検証 (`validateLayout`) は保存を妨げない (draft-state)。重複 ID / 存在しない項目 / 置けない位置は error、項目未割当は warning、未配置の項目・空の容器・自由 HTML は info
 
 ## 3. 業務部品デザイナ (UI)
@@ -261,6 +263,32 @@ harbor が画面を生成したとき、手で書くしかなかった 4 つ (�
   - (c)(d) 行き先の道を文字で書く (`href: "/sessions/{id}"`) 案: 画面の経路を変えたときに追従できず、行き先の必須の引数の点検もできない
   - (d) 値を処理フローと同じ `@inputs.<名前>` にする案: 画面の式は §6.3 (d) で `@route` / `@item` に決めてあり、画面の中で 2 つの書き方が混ざる
   - (e) 部品に `showOn` (出す幅) を持つ案: 要望は「スマホでは出さない」の形で、省いたら全部の幅で出す既定と、隠す幅だけ書く方が短い。CSS のクラスを直接持つ案は、描画方式を原本に持たない原則 (§2.2) に反する
+
+### 6.5 部品の意味の欄: 空のとき・読み込み中・長い文・大事さ (#1859、2027-01-02)
+
+スマホの業務画面で崩れやすい所 (0 件・読み込み中・長い値) と、何を目立たせるかを、部品に**意味だけ**書く。色・px は書かない (見た目はプロジェクトの見た目の決めごとが決める。[generic-definition-layer.md §4.2.3](generic-definition-layer.md))。**足す欄はすべて省ける**。書かない部品は、今までどおりの見本・指示書・設計書。
+
+| 欄 | 形 | 意味 |
+|---|---|---|
+| `emptyText` | 文字 | 値が無いとき (一覧が 0 件・表示の項目が空) に出す文 |
+| `emptyAction` | `{ label (必須), screenRef? }` | 空のときの次の操作 (主のボタン)。`screenRef` はその画面へ移る |
+| `loading` | `skeleton` / `spinner` | 読み込み中の出し方。省くと骨組み (skeleton) |
+| `loadingText` | 文字 | 読み込み中に添える文 |
+| `longText` | `wrap` / `clamp` | 長い文を、折り返して全部出す / 行数で切る (続きは …) |
+| `maxLines` | 1〜20 | 切る行数。`clamp` で省くと 2。`maxLines` だけ書くと `clamp` とみなす |
+| `importance` | `high` / `normal` / `low` | 目立たせる / ふつう / 控えめ |
+
+- **画面デザイナ**: 右の詳細の「見た目」の「状態と大事さ」で書く (その部品の種類で使える欄だけ出る)。紙面の「表示」の「状態」(データなし・読み込み中) と「サンプル」(長い値) で、書いた結果を見本で確かめる。「配色」で暗い配色の見本も見る
+- **設計書**: 部品の下に「※ 空のとき「…」 / 読み込み中: … / 長い文: 2 行で切る / 大事さ: 目立たせる」と書き添える
+- **生成の指示書**: 部品の並びの行に書き添える。生成の手順は ai-skills/generate-code/SKILL.md Step 3-B「部品の意味の欄」
+- **点検** (`screen-semantics`。warning): その種類で使わない欄 (例: 見出しの `emptyText`)・`wrap` と `maxLines` の同時指定・`emptyAction` の文言なし。`emptyAction.screenRef` の画面が無いときは `missing-screen`
+- **前の版で開いたとき** (欄を知らない版): 点検に `schema-unknown-field` の warning が欄ごとに出るだけで、開く・保存は止まらない。画面デザイナは欄を無視して今までの見本を描き、ほかの欄を直して保存しても、足した欄は消えない。試した結果は課題 #1859 に書いた
+- **選ばなかった案**:
+  - (a) 画面の状態ごとの部品の木 (空のときの木・読み込み中の木) を持つ案: 木が 2〜3 倍になり、同じ部品を何度も直すことになる。要るのは「その部品が空のとき何を出すか」で、部品の欄で足りる
+  - (b) 空のときの文を画面項目 (`items[]`) に持つ案: 同じ項目を複数の部品から参照でき (§2.2 の 1)、部品ごとに出し方が違ってよい。見本の出し方の決めごとは部品の `props` にそろえる
+  - (c) `importance` の代わりに `emphasis: "bold"` や字の大きさを持つ案: 見た目の値を部品に持つことになる (§2.2 の 3)。意味 (目立たせる / 控えめ) だけを持ち、色・大きさは決めごとが決める
+  - (d) `longText` を持たず `maxLines` だけにする案: 「折り返して全部出す」(入力の控え・住所など) を、書いていない (= 作る AI の判断) と区別できない
+  - (e) 読み込み中の出し方を画面に 1 つだけ持つ案: 一覧は骨組み、選択肢の読み込みは回る印のように、部品ごとに違う
 
 ## キーボード操作 (第 4 弾)
 

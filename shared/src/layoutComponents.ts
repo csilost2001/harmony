@@ -63,7 +63,7 @@ export const MAX_COMPONENT_DEPTH = 5;
 const PLACEHOLDER = /\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g;
 /** 値がまだ差し込み口のまま (独自部品の定義の中) */
 const PLACEHOLDER_ONLY = /^\{\{\s*[A-Za-z][A-Za-z0-9_]*\s*\}\}$/;
-const STRING_PROPS: ReadonlyArray<keyof LayoutNodeProps> = ["title", "text", "label", "screenRef", "html", "src", "alt"];
+const STRING_PROPS: ReadonlyArray<keyof LayoutNodeProps> = ["title", "text", "label", "screenRef", "html", "src", "alt", "emptyText", "loadingText"];
 
 export function emptyComponentsFile(): LayoutComponentsFile {
   return { version: 1, components: [] };
@@ -108,6 +108,12 @@ function instantiate(n: LayoutNode, def: LayoutComponentDef, args: Record<string
     if (n.props.params) {
       const params = Object.fromEntries(Object.entries(n.props.params).map(([k, v]) => [k, substitute(v, def, args)]).filter(([, v]) => v !== ""));
       if (Object.keys(params).length) props.params = params; else delete props.params;
+    }
+    // 空のときの次の操作の文言と行き先にも差し込む (#1859)。行き先が空になったら落とす・文言が空なら欄ごと落とす
+    if (n.props.emptyAction) {
+      const label = substitute(n.props.emptyAction.label ?? "", def, args);
+      const screenRef = n.props.emptyAction.screenRef !== undefined ? substitute(n.props.emptyAction.screenRef, def, args) : "";
+      if (label) props.emptyAction = { label, ...(screenRef ? { screenRef } : {}) }; else delete props.emptyAction;
     }
     out.props = props as LayoutNodeProps;
   }
@@ -473,6 +479,12 @@ export function validateLayoutWithComponents(
   }
   if (screenIds) {
     walkLayout(nodes as LayoutNode[], (n) => {
+      // 空のときの次の操作の行き先 (#1859) も、リンク・ボタンの行き先と同じに確かめる
+      const emptyRef = n.props?.emptyAction?.screenRef;
+      if (emptyRef && !screenIds.has(emptyRef)) {
+        const at = via.get(n.id);
+        issues.push({ severity: "warning", code: "missing-screen", nodeId: at ?? n.id, message: `遷移先の画面「${emptyRef}」が存在しません (部品「${at ?? n.id}」の空のときの次の操作)`, human: `遷移先の画面「${emptyRef}」が存在しません (${at ? nameById(at) : outerById.get(n.id) ? outerName(outerById.get(n.id)!) : "部品"}の空のときの次の操作)` });
+      }
       const ref = n.props?.screenRef;
       if (ref && !screenIds.has(ref)) {
         const at = via.get(n.id);

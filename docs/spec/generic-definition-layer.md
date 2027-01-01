@@ -199,9 +199,9 @@ category: schema
 - **`mappingHints` は完全 optional / advisory** (任意): 特定 techStack (Spring / Nest / Next 等) への codegen 時のヒント。設計書の本質ではなく **AI 生成側のチューニング材料**。本 spec の Spring/Nest/Next 例はあくまでサンプルで、Django / Rails / Vue 等への展開も自由
 - `mappingHints` が無くても **言語非依存の本体だけで設計意図は完結する** こと。逆に `mappingHints` だけで設計意図を表現するのは禁止 (本体に migrate する)
 
-### 4.2 22 種類の kind
+### 4.2 23 種類の kind
 
-初期 7 種 (#1064-#1068) → Phase X2 で 14 種 (#1263) → #1303 で 17 種に拡張 → #1310 で 18 種に拡張 → #1436 で `ui-fragment` 廃止 (17 種) → #1499 で 21 種 → #1687 で 22 種 (`db-function`)。#1318 で `messageArea` kind を `message-area` に kebab-case 統一 (prefix `@messageArea.<name>` は維持、kind=kebab/prefix=camelCase は log-event/logEvent と同じ分離パターン)。
+初期 7 種 (#1064-#1068) → Phase X2 で 14 種 (#1263) → #1303 で 17 種に拡張 → #1310 で 18 種に拡張 → #1436 で `ui-fragment` 廃止 (17 種) → #1499 で 21 種 → #1687 で 22 種 (`db-function`) → #1859 で 23 種 (`design-tokens`)。#1318 で `messageArea` kind を `message-area` に kebab-case 統一 (prefix `@messageArea.<name>` は維持、kind=kebab/prefix=camelCase は log-event/logEvent と同じ分離パターン)。
 
 | kind | 用途 | 主な参照元 |
 |---|---|---|
@@ -227,6 +227,7 @@ category: schema
 | `requirement` | 非機能要件の目標値。対象の処理フローと結びつける。#1499 | 処理フローの SLA |
 | `job-definition` | 定期・出来事を契機に動く処理 (時刻・再実行・処理フロー)。#1499 | 処理フロー |
 | `db-function` | DB の関数 (PostgreSQL のストアドの関数。引数・返りの型・本体の SQL)。#1687。§4.2.2 | 処理フローの dbAccess の SQL |
+| `design-tokens` | 見た目の決めごと (色の役割の明るい / 暗い配色・字の大きさの段・余白の段・角の丸み・押せる大きさ・押した反応)。#1859。§4.2.3 | 画面デザイナの見本・設計書・生成の指示書・作るコードの CSS の変数 |
 
 ### 4.2.1 振る舞いの 4 種類 (#1499)
 
@@ -384,6 +385,41 @@ $$;
 | D. 本体を別ファイルの `.sql` にする | 不採用 | 設計データが 2 か所に分かれ、保存・検索・版・点検・書き出しがそれぞれ 2 つのファイルを読むことになる。長い SQL の差分と衝突は、行の配列 (`body`) で足りる |
 | E. `dialect` の欄を持つ | 不採用 | いまは PostgreSQL だけ。使わない欄を先に足さない (必要になったら足す) |
 | F. 同名のオーバーロードを許し、型で照らす | 保留 | 式の型を SQL から読むのは、点検の範囲を超える。いまは同じ名前を 2 つ持てないことにして、引数の数で照らす |
+
+### 4.2.3 見た目の決めごと (`design-tokens`。#1859、2027-01-02)
+
+画面ごとに色や px を書かず、プロジェクトに 1 つの「見た目の決めごと」を置く。画面デザイナの見本 (紙面)・設計書・生成の指示書・作るコードが、ここを読む。**1 か所を変えると、全部の画面の見本と、作ったコードの見た目が変わる** (作るコードは、ここから書き出した CSS の変数で受け、色を直書きしない)。一覧・編集の画面・MCP (`list_designs` / `get_design` / `save_design`、`definitionKind: "design-tokens"`)・保存は、汎用定義の仕組みをそのまま使う。
+
+**足す欄はすべて省ける**。決めごとが無いプロジェクトは、今までの見た目・今までの指示書のまま (紙面の変数の既定の値は、今までの値と同じ)。
+
+| 欄 (親 schema の任意の項目) | 内容 |
+|---|---|
+| `colors` | 色の役割 → `{ light (必須), dark, description }`。色は `#rrggbb`。標準の役割は `background` (画面の地)・`surface` (カード・一覧の地)・`text`・`textMuted`・`border`・`primary`・`onPrimary`・`danger`・`onDanger`・`warning`・`success`・`focus`。役割の名前は英小文字で始まる英数字 (`^[a-z][A-Za-z0-9]*$`)。標準にない役割 (例 `dangerSoft`) も書け、作るコードの変数 (`--color-danger-soft`) になる (紙面の見本は使わない)。書かない役割は既定の値。`dark` を書かない役割は、暗い配色でも明るい色のまま |
+| `fontFamily` | 字の形 (CSS の font-family の値。`; { } < > \` と改行は書けない) |
+| `typeScale` | 字の大きさの段 (px): `small` / `body` / `h3` / `h2` / `h1` |
+| `spacing` | 余白の段 (px): `xs` / `sm` / `md` / `lg` / `xl` |
+| `radius` | 角の丸み (px): `small` / `medium` / `large` |
+| `touchTarget.minSize` | 押せる部品の最小の大きさ (px。16〜96) |
+| `pressed` | 押した反応: `effect` (`darken` / `opacity` / `scale` / `none`)・`durationMs` (0〜1000) |
+
+- **紙面 (画面デザイナの見本)**: 決めごとがあれば、紙面の変数 (`--pv-*`) を上書きする (`designTokensPreviewVars`)。紙面の「表示」の「配色」で、明るい / 暗いを切り替える (暗いは、決めごとに暗い色を書いたときだけ選べる。保存しない)。押した反応・押せる大きさ・角・字の大きさの段も紙面に効く
+- **設計書**: 「見た目の決めごと」の章 (色の見本つきの表。書いていない値は「既定」の印)
+- **生成の指示書** (`designer__get_generation_brief` の画面): 決めごとがあるプロジェクトだけ「見た目の決めごと」の節 (変数の名前と値・書き出しの命令・使う class)。無いプロジェクトの指示書は変わらない
+- **書き出し**: `npm run export:design-tokens -- <ワークスペース> [--format css|tailwind] [--out <file>]`。css は `:root` の変数 (`--color-*` `--font-family` `--font-size-*` `--space-*` `--radius-*` `--touch-min` `--pressed-duration`)・暗い配色 (`prefers-color-scheme: dark` と `<html data-theme="dark">`。`data-theme="light"` で明るいに固定)・`.touch-target` / `.pressable`・`:focus-visible`。tailwind は `theme.extend` の module (`bg-primary` `text-text-muted` `rounded-medium` `p-md` `min-h-touch` など)。作ったコードの直書きの色は `npm run check:hardcoded-colors -- <dir>` で数える
+- **点検** (`design-tokens`。`shared/src/designTokens.ts` の `designTokensProblems`): 決めごとが 2 つ以上 (名前の順の最初だけ使う)・色の形の誤り・役割の名前の誤り・暗い配色を一部の役割だけに書いた・文字と地の明るさの比が 4.5 未満 (書いた役割の組だけ。WCAG 2.x AA)・押せる大きさが 24px 未満 (warning。WCAG 2.2 の 2.5.8)・44px 未満 (info)・標準にない役割 (info)
+- **前の版で開いたとき** (この種類を知らない版): 点検に `schema-generic-kind` の warning が 1 件出るだけで、開く・保存は止まらない。汎用定義の一覧には出ない (ファイルはそのまま残る)。試した結果は課題 #1859 に書いた
+
+選ばなかった案と理由:
+
+| 案 | 判断 | 理由 |
+|---|---|---|
+| A. 汎用定義の 1 つの種類 `design-tokens` | **採用** | 一覧・編集の画面・MCP・保存・点検の入口・設計書が、汎用定義のものをそのまま使える。既存の拡張機構 (汎用定義の種類) で表せるので、置き場は足さない (AGENTS.md の 1) |
+| B. `harmony.json` の `techStack.designer` に色を持つ | 不採用 | 技術スタックは「何で作るか」の決めごとで、見た目の値の置き場ではない。画面の一覧・編集・点検・版の比べ・設計書の章を別に作ることになる |
+| C. 規約 (conventions) のカタログに置く | 不採用 | 規約は `@conv.*` で式から読む文字・数の値で、明るい / 暗いの組や段の形を持てない。紙面と書き出しが読むには形が緩すぎる |
+| D. 画面ごとに色・px を持つ (部品の `props.color` など) | 不採用 | 画面ごとに値が散り、1 か所で変えられない。原本に描き方を持たない原則 (screen-layout.md §2.2 の 3) に反する |
+| E. W3C Design Tokens の形式 (`$value` / `$type` の入れ子) をそのまま持つ | 不採用 | 入れ子が深く、画面の表で編集しにくい。点検・紙面が読む形に毎回直すことになる。必要になれば書き出しの形式を足す |
+| F. 役割を固定して、標準にない役割を書けないようにする | 不採用 | 業務ごとに要る役割 (支出・収入の薄い地など) があり、書けないと作ったコードで直書きが戻る。標準にない役割は書けるが、紙面の見本は使わないことを点検 (info) で知らせる |
+| G. 決めごとが無いときも、指示書に既定の値の節を出す | 不採用 | 前の設計の指示書が変わる (課題の「前の設計は今までどおり」に反する)。決めごとを書いたプロジェクトだけに出す |
 
 ### 4.3 既存仕様との関係
 

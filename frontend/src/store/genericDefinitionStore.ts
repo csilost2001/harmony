@@ -49,6 +49,11 @@ export async function listGenericDefinitions(kind: GenericDefinitionKind): Promi
   return all.map(toSummary).filter((s): s is GenericDefinitionSummary => s !== null);
 }
 
+/** その種類の定義を、中身ごと全部読む (見た目の決めごとのように、一覧の要約では足りない種類のため。#1859) */
+export async function listAllGenericDefinitionsRaw(kind: GenericDefinitionKind): Promise<unknown[]> {
+  return requireBackend().listAll(kind);
+}
+
 export async function loadGenericDefinition(
   kind: GenericDefinitionKind,
   name: string,

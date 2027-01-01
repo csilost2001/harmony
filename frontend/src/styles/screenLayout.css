@@ -213,6 +213,7 @@
 /* 画面の流し (#1635 の 2 段目) */
 .sld-check-row { display: flex; align-items: center; gap: 6px; font-size: calc(12px * var(--hm-font-scale)); cursor: pointer; }
 .sld-row-inline { flex-direction: row; align-items: center; gap: 4px; }
+.sld-inline-label { display: flex; align-items: center; gap: 6px; font-size: calc(12px * var(--hm-font-scale)); color: var(--hm-fg-muted); }
 .sld-row-inline > .sld-input { flex: 1 1 0; min-width: 0; }
 .sld-stream { display: flex; flex-direction: column; gap: 6px; }
 .sld-stream-on { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--hm-border); border-radius: 6px; }
@@ -337,9 +338,17 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
   --pv-accent-soft: #e9effd;
   --pv-danger: #c73a3a;
   --pv-warn-soft: #fff6e0;
+  /* 主のボタン・必須の印の上の文字・注意の文字 (#1859 で変数にした。値は今までと同じ) */
+  --pv-on-accent: #ffffff;
+  --pv-on-danger: #ffffff;
+  --pv-warn: #8a5a00;
   --pv-gap: 14px;
   --pv-pad: 16px;
   --pv-font: 14px;
+  /* 見た目の決めごと (汎用定義 design-tokens。#1859) があれば、LayoutCanvas が上の変数と
+     --pv-font-family / --pv-small / --pv-h1〜3 / --pv-radius(-sm/-lg) / --pv-touch / --pv-pressed-duration を上書きする。
+     書いていない変数は、ここの値 (今までの見た目) のまま */
+  font-family: var(--pv-font-family, inherit);
   color-scheme: light;
   margin: 0 auto;
   min-height: calc(100% - 8px);
@@ -354,6 +363,7 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
   transition: width 0.15s ease;
 }
 .sld-paper.pv-density-compact { --pv-gap: 8px; --pv-pad: 10px; --pv-font: 13px; padding: 16px; }
+.sld-paper[data-color-scheme="dark"] { color-scheme: dark; }
 
 .pv-stack { display: flex; flex-direction: column; gap: var(--pv-gap); min-width: 0; }
 .pv-root { min-height: 200px; }
@@ -439,11 +449,11 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 /* 容器 */
 .pv-container { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .pv-container-title { font-weight: 700; font-size: 1.02em; color: var(--pv-fg); }
-.pv-section.pv-variant-card { background: var(--pv-bg); border: 1px solid var(--pv-line); border-radius: 8px; padding: var(--pv-pad); }
-.pv-section.pv-variant-card > .pv-container-title { margin: calc(var(--pv-pad) * -1) calc(var(--pv-pad) * -1) 0; padding: 10px var(--pv-pad); border-bottom: 1px solid var(--pv-line); background: var(--pv-fill); border-radius: 8px 8px 0 0; }
+.pv-section.pv-variant-card { background: var(--pv-bg); border: 1px solid var(--pv-line); border-radius: var(--pv-radius-lg, 8px); padding: var(--pv-pad); }
+.pv-section.pv-variant-card > .pv-container-title { margin: calc(var(--pv-pad) * -1) calc(var(--pv-pad) * -1) 0; padding: 10px var(--pv-pad); border-bottom: 1px solid var(--pv-line); background: var(--pv-fill); border-radius: var(--pv-radius-lg, 8px) var(--pv-radius-lg, 8px) 0 0; }
 .pv-section.pv-variant-panel { background: var(--pv-bg); border-left: 3px solid var(--pv-accent); padding: 10px var(--pv-pad); }
-.pv-form { background: var(--pv-bg); border: 1px solid var(--pv-line); border-radius: 8px; padding: var(--pv-pad); }
-.pv-search-panel { background: var(--pv-accent-soft); border: 1px solid color-mix(in srgb, var(--pv-accent) 25%, var(--pv-line)); border-radius: 8px; padding: var(--pv-pad); }
+.pv-form { background: var(--pv-bg); border: 1px solid var(--pv-line); border-radius: var(--pv-radius-lg, 8px); padding: var(--pv-pad); }
+.pv-search-panel { background: var(--pv-accent-soft); border: 1px solid color-mix(in srgb, var(--pv-accent) 25%, var(--pv-line)); border-radius: var(--pv-radius-lg, 8px); padding: var(--pv-pad); }
 .pv-search-panel > .pv-container-title::before { content: "\F52A"; font-family: "bootstrap-icons"; margin-right: 6px; font-weight: 400; }
 .pv-grid { display: grid; gap: var(--pv-gap) 18px; align-items: start; min-width: 0; }
 .pv-cols-1 { grid-template-columns: minmax(0, 1fr); }
@@ -468,26 +478,26 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 
 /* 要素 */
 .pv-h { margin: 0; color: var(--pv-fg); line-height: 1.35; }
-.pv-h1 { font-size: 1.55em; font-weight: 700; padding-bottom: 6px; border-bottom: 2px solid var(--pv-fg); }
-.pv-h2 { font-size: 1.22em; font-weight: 700; }
-.pv-h3 { font-size: 1.05em; font-weight: 700; color: var(--pv-fg-2); }
+.pv-h1 { font-size: var(--pv-h1, 1.55em); font-weight: 700; padding-bottom: 6px; border-bottom: 2px solid var(--pv-fg); }
+.pv-h2 { font-size: var(--pv-h2, 1.22em); font-weight: 700; }
+.pv-h3 { font-size: var(--pv-h3, 1.05em); font-weight: 700; color: var(--pv-fg-2); }
 .pv-text { margin: 0; line-height: 1.7; }
-.pv-tone-muted { color: var(--pv-muted); font-size: 0.92em; }
-.pv-tone-note { color: var(--pv-fg-2); font-size: 0.92em; padding-left: 10px; border-left: 3px solid var(--pv-line-strong); }
-.pv-tone-warning { color: #8a5a00; background: var(--pv-warn-soft); padding: 6px 10px; border-radius: 4px; }
+.pv-tone-muted { color: var(--pv-muted); font-size: var(--pv-small, 0.92em); }
+.pv-tone-note { color: var(--pv-fg-2); font-size: var(--pv-small, 0.92em); padding-left: 10px; border-left: 3px solid var(--pv-line-strong); }
+.pv-tone-warning { color: var(--pv-warn); background: var(--pv-warn-soft); padding: 6px 10px; border-radius: var(--pv-radius-sm, 4px); }
 
 .pv-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .pv-label { font-size: 0.9em; font-weight: 600; color: var(--pv-fg-2); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.pv-required { font-size: calc(10px * var(--hm-font-scale)); font-weight: 700; color: #ffffff; background: var(--pv-danger); padding: 0 5px; border-radius: 3px; line-height: 16px; }
+.pv-required { font-size: calc(10px * var(--hm-font-scale)); font-weight: 700; color: var(--pv-on-danger); background: var(--pv-danger); padding: 0 5px; border-radius: var(--pv-radius-sm, 3px); line-height: 16px; }
 .pv-input {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  min-height: 32px;
+  min-height: max(32px, var(--pv-touch, 0px));
   padding: 4px 9px;
   border: 1px solid var(--pv-line-strong);
-  border-radius: 5px;
+  border-radius: var(--pv-radius, 5px);
   background: var(--pv-bg);
   color: var(--pv-fg);
   min-width: 0;
@@ -499,7 +509,7 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 .pv-display { min-height: 28px; padding: 4px 2px; border-bottom: 1px dotted var(--pv-line-strong); color: var(--pv-fg-2); }
 .pv-check { display: flex; align-items: center; gap: 8px; min-height: 30px; }
 .pv-checkbox { width: 16px; height: 16px; border: 1.5px solid var(--pv-line-strong); border-radius: 3px; background: var(--pv-bg); }
-.pv-help { font-size: 0.85em; color: var(--pv-muted); }
+.pv-help { font-size: var(--pv-small, 0.85em); color: var(--pv-muted); }
 .pv-missing { font-size: 0.9em; color: var(--pv-danger); background: #fdeeee; border: 1px dashed var(--pv-danger); border-radius: 5px; padding: 6px 10px; }
 .pv-notes { display: none; gap: 4px; font-weight: 400; }
 .pv-show-notes .pv-notes { display: inline-flex; }
@@ -513,8 +523,8 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 .pv-table td.pv-num { text-align: right; }
 .pv-table-empty { padding: 18px; border: 1px dashed var(--pv-line-strong); border-radius: 6px; color: var(--pv-muted); text-align: center; background: var(--pv-bg); }
 
-.pv-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 16px; border-radius: 5px; font-weight: 600; font-size: 0.95em; border: 1px solid var(--pv-line-strong); background: var(--pv-bg); color: var(--pv-fg); }
-.pv-btn-primary { background: var(--pv-accent); border-color: var(--pv-accent); color: #ffffff; }
+.pv-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 16px; border-radius: var(--pv-radius, 5px); font-weight: 600; font-size: 0.95em; border: 1px solid var(--pv-line-strong); background: var(--pv-bg); color: var(--pv-fg); min-height: var(--pv-touch, auto); }
+.pv-btn-primary { background: var(--pv-accent); border-color: var(--pv-accent); color: var(--pv-on-accent); }
 .pv-btn-danger { background: var(--pv-bg); border-color: var(--pv-danger); color: var(--pv-danger); }
 .pv-btn-link { border-color: transparent; background: transparent; color: var(--pv-accent); text-decoration: underline; padding-inline: 4px; }
 .pv-goto { font-size: 0.8em; font-weight: 400; opacity: 0.8; }
@@ -674,6 +684,29 @@ textarea.sld-input { resize: vertical; line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pv-skeleton { animation: none; } }
 .pv-error { color: var(--pv-danger); font-size: 0.85em; display: flex; align-items: center; gap: 4px; }
 .pv-table-state { text-align: center; color: var(--pv-muted); padding: 14px 8px; }
+
+/* 部品の意味の欄 (#1859): 長い文・空のとき・読み込み中・大事さ。色と寸法は紙面の変数 (見た目の決めごと) だけ */
+.pv-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--pv-clamp, 2); line-clamp: var(--pv-clamp, 2); overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
+.pv-wrap { white-space: normal; overflow-wrap: anywhere; }
+.pv-empty-state { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 8px; color: var(--pv-muted); text-align: center; }
+.pv-empty-state.pv-empty-inline { align-items: flex-start; padding: 4px 2px; text-align: left; }
+.pv-empty-action { font-size: 0.92em; }
+.pv-loading { display: flex; flex-direction: column; gap: 6px; }
+.pv-loading-text { color: var(--pv-muted); font-size: var(--pv-small, 0.85em); }
+.pv-spinner-wrap { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 4px; }
+.pv-spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--pv-line); border-top-color: var(--pv-accent); animation: pv-spin 0.9s linear infinite; }
+@keyframes pv-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pv-spinner { animation: none; } }
+.sld-node.pv-imp-high > .pv-field .pv-display { font-size: 1.25em; font-weight: 700; color: var(--pv-fg); }
+.sld-node.pv-imp-high > .pv-text, .sld-node.pv-imp-high > .pv-h { font-weight: 700; color: var(--pv-fg); }
+.sld-node.pv-imp-high > .pv-table-wrap > .pv-table-title { color: var(--pv-accent); }
+.sld-node.pv-imp-high > .pv-container.pv-section { box-shadow: inset 3px 0 0 var(--pv-accent); }
+.sld-node.pv-imp-low > .pv-field, .sld-node.pv-imp-low > .pv-text, .sld-node.pv-imp-low > .pv-table-wrap, .sld-node.pv-imp-low > .pv-container { color: var(--pv-muted); font-size: 0.92em; }
+/* 押した反応 (見た目の決めごとの pressed。決めごとが無ければ反応なし = 今までのまま) */
+.sld-paper[data-pressed] .pv-btn { transition: filter var(--pv-pressed-duration, 100ms) ease, opacity var(--pv-pressed-duration, 100ms) ease, transform var(--pv-pressed-duration, 100ms) ease; }
+.sld-paper[data-pressed="darken"] .pv-btn:active { filter: brightness(0.88); }
+.sld-paper[data-pressed="opacity"] .pv-btn:active { opacity: 0.72; }
+.sld-paper[data-pressed="scale"] .pv-btn:active { transform: scale(0.97); }
 .pv-message.pv-error { background: color-mix(in srgb, var(--pv-danger) 10%, var(--pv-bg)); border-color: var(--pv-danger); }
 
 /* 部品の検索 (UI 改善提案 続編 第 8 弾 #144) */

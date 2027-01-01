@@ -2,11 +2,11 @@
  * 生成の指示書 (designer__get_generation_brief): コードを生成する AI が、設計から集める情報を、1 つの文書にまとめる。
  *
  * 処理フローごと: 何を作るか・技術スタック・処理の流れ (言葉)・使うテーブル・規約の参照・関連する画面の項目・テスト観点・記録の呼び方。
- * 画面ごと: 項目の制約・部品の並び (部品の木)・関連する処理フロー・遷移・テスト観点・記録の呼び方。
+ * 画面ごと: 項目の制約・部品の並び (部品の木。空のとき・読み込み中・長い文・大事さも)・見た目の決めごと (CSS の変数。#1859)・関連する処理フロー・遷移・テスト観点・記録の呼び方。
  * 中身 (工程の原本など) を丸ごとは載せない。必要なら get_process_flow / get_table で読む。大きさには上限がある。
  * 仕様: docs/spec/code-generation.md
  */
-import { deriveTestViewpointSheet, expandComponentNode, LAYOUT_NODE_LABELS, requiredPathParams, screenFilterProblems, screenLoadActions, screenNavProblems, walkAllSteps, walkLayout, type DesignDocInput, type DocFlow, type LayoutNode, type DocScreen, type DocTable } from "@harmony/shared";
+import { clampLinesOf, colorVar, deriveTestViewpointSheet, expandComponentNode, pickDesignTokens, readDesignTokens, resolveDesignTokens, RADIUS_STEPS, SPACE_STEPS, STANDARD_COLOR_ROLES, TYPE_STEPS, LAYOUT_NODE_LABELS, requiredPathParams, screenFilterProblems, screenLoadActions, screenNavProblems, walkAllSteps, walkLayout, type DesignDocInput, type DocFlow, type LayoutNode, type DocScreen, type DocTable } from "@harmony/shared";
 import { loadDesignInputFromRoot } from "./designInput.js";
 import { readProject } from "./projectStorage.js";
 import { actionsOf, flowContext, storyOf } from "./handlers/designInsight.js";
@@ -141,6 +141,7 @@ export async function buildGenerationBrief(root: string, args: { processFlowId?:
     const it = more(screen.items ?? [], MAX_ITEMS);
     out.push("## 画面項目", "", it.shown.length ? it.shown.map(itemLine).join("\n") : "(項目なし)", ...(it.extra ? [`\n(ほか ${it.extra} 件)`] : []), "");
     out.push(...layoutTreeLines(screen, input));
+    out.push(...designTokensBriefLines(input));
     out.push(...navBriefLines(screen, input));
     out.push("## この画面から呼ぶ処理フロー", "", flows.length ? flows.map((f) => `- \`${f.meta.id}\` ${f.meta.name ?? ""} — 生成の指示書: designer__get_generation_brief { processFlowId: "${f.meta.id}" }`).join("\n") : "(なし)", "");
     out.push("## 遷移", "", outgoing.length ? outgoing.map((t) => `- → \`${t.targetScreenId}\`${t.label ? ` (${t.label})` : ""}${t.trigger ? ` 契機: ${t.trigger}` : ""}`).join("\n") : "(なし)", "");
@@ -173,7 +174,56 @@ function layoutNodeLine(n: LayoutNode): string {
   if (n.type === "component") parts.push(`独自部品 \`${n.componentRef ?? "?"}\``);
   if (n.itemRef) parts.push(`→ 項目 \`${n.itemRef}\``);
   if (typeof p.screenRef === "string") parts.push(`→ 画面 \`${p.screenRef}\``);
+  parts.push(...semanticParts(p));
   return parts.join(" ");
+}
+
+const IMPORTANCE_TEXT: Record<string, string> = { high: "大事さ: 目立たせる", low: "大事さ: 控えめ" };
+
+/** 部品の意味の欄 (#1859): 空のとき・読み込み中・長い文・大事さ。書いたものだけ */
+function semanticParts(p: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const act = isRecord(p.emptyAction) ? p.emptyAction : undefined;
+  if (typeof p.emptyText === "string" || act) {
+    out.push(`/ 空のとき${typeof p.emptyText === "string" ? `「${clip(p.emptyText)}」` : ""}${act && typeof act.label === "string" ? ` + 次の操作のボタン「${clip(act.label)}」${typeof act.screenRef === "string" ? ` (→ 画面 \`${act.screenRef}\`)` : ""}` : ""}`);
+  }
+  if (p.loading === "spinner" || p.loading === "skeleton" || typeof p.loadingText === "string") {
+    out.push(`/ 読み込み中: ${p.loading === "spinner" ? "回る印" : "骨組み"}${typeof p.loadingText === "string" ? `「${clip(p.loadingText)}」` : ""}`);
+  }
+  const lines = clampLinesOf(p as never);
+  if (lines !== undefined) out.push(`/ 長い文: ${lines} 行で切る (続きは …)`);
+  else if (p.longText === "wrap") out.push("/ 長い文: 折り返して全部出す");
+  if (typeof p.importance === "string" && IMPORTANCE_TEXT[p.importance]) out.push(`/ ${IMPORTANCE_TEXT[p.importance]}`);
+  return out;
+}
+
+/**
+ * 見た目の決めごと (#1859。手順書 Step 3-B「見た目の決めごと」): 作るコードは色・寸法を直書きせず、CSS の変数で受ける。
+ * 決めごとの無いプロジェクトでは、この節を出さない (今までの指示書のまま)
+ */
+function designTokensBriefLines(input: DesignDocInput): string[] {
+  const { def, others } = pickDesignTokens(input.genericDefinitions);
+  // 決めごとを書いていないプロジェクトでは出さない (今までの指示書のまま。#1859 の「前の設計は今までどおり」)
+  if (!def) return [];
+  const written = readDesignTokens(def);
+  const t = resolveDesignTokens(def);
+  const roles = [...STANDARD_COLOR_ROLES, ...Object.keys(t.colors).filter((r) => !(STANDARD_COLOR_ROLES as readonly string[]).includes(r)).sort()];
+  const lines = [
+    "## 見た目の決めごと (手順書 Step 3-B「見た目の決めごと」)",
+    "",
+    `- 決めごと: 汎用定義 \`design-tokens/${def.name}\`${others.length ? ` (ほかの ${others.map((o) => o.name).join("・")} は使わない)` : ""}`,
+    "- 色・字の大きさ・余白・角を直書きしない (Tailwind の色の段 `bg-blue-600` / 16 進の色 / `text-[13px]` を書かない)。下の CSS の変数で受ける",
+    "- 変数の CSS は `npm run export:design-tokens -- <ワークスペース> --out <フロントの置き場>/design-tokens.css` で書き出し、最初に読み込む。Tailwind は `--format tailwind` の theme.extend を tailwind.config に入れ、`bg-primary` `text-on-primary` `text-text-muted` `border-border` `p-md` `rounded-medium` `text-body` `min-h-touch` で受ける",
+    "- 暗い配色: 変数の CSS が `prefers-color-scheme: dark` と `<html data-theme=\"dark\">` で切り替える。画面のコードに `dark:` の色を書かない",
+    "- 押せる部品 (ボタン・リンク・入力欄) には class `touch-target` (最小の大きさ) と `pressable` (押した反応) を付ける",
+    `- 色の役割: ${roles.map((r) => `\`${colorVar(r)}\`${written.colors?.[r] ? "" : " (既定)"}`).join(" ")}`,
+    `- 字: \`--font-family\`${written.fontFamily ? "" : " (既定)"} / ${TYPE_STEPS.map((x) => `\`--font-size-${x}\` ${t.typeScale[x]}px`).join(" ")}`,
+    `- 余白: ${SPACE_STEPS.map((x) => `\`--space-${x}\` ${t.spacing[x]}px`).join(" ")} / 角: ${RADIUS_STEPS.map((x) => `\`--radius-${x}\` ${t.radius[x]}px`).join(" ")}`,
+    `- 押せる大きさ \`--touch-min\` ${t.touchTarget.minSize}px / 押した反応 ${t.pressed.effect} (${t.pressed.durationMs}ms)`,
+    "- 部品の「大事さ: 目立たせる」は、主の色 (`--color-primary`) か大きな字 (`--font-size-h2`) で、「控えめ」は `--color-text-muted` で表す",
+    "",
+  ];
+  return lines;
 }
 
 /**

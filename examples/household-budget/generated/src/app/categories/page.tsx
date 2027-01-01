@@ -36,7 +36,7 @@ export default function CategoriesPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <p className="text-gray-500">読み込み中...</p>
+        <p className="text-text-muted">読み込み中...</p>
       </div>
     );
   }
@@ -44,46 +44,46 @@ export default function CategoriesPage() {
   if (error) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <p className="text-red-500">{error}</p>
+        <p className="text-danger">{error}</p>
       </div>
     );
   }
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-indigo-50 to-slate-100 p-6">
+    <main className="min-h-screen bg-background p-6">
       <div className="max-w-3xl mx-auto">
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
           <button
             onClick={() => router.push('/')}
-            className="text-sm text-gray-400 hover:text-gray-600"
+            className="text-sm text-text-muted hover:text-text"
           >
             ← ダッシュボード
           </button>
-          <h1 className="text-2xl font-bold text-gray-800">カテゴリ管理</h1>
+          <h1 className="text-2xl font-bold text-text">カテゴリ管理</h1>
         </div>
 
         {/* Income Categories */}
         <div className="mb-6">
-          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">
+          <h2 className="text-sm font-semibold text-text-muted uppercase tracking-wide mb-3">
             収入カテゴリ ({incomeCategories.length})
           </h2>
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100">
+          <div className="bg-surface rounded-2xl shadow-sm border border-border">
             {incomeCategories.length === 0 ? (
-              <p className="text-center text-gray-400 text-sm py-8">収入カテゴリがありません</p>
+              <p className="text-center text-text-muted text-sm py-8">収入カテゴリがありません</p>
             ) : (
-              <ul className="divide-y divide-gray-100">
+              <ul className="divide-y divide-border">
                 {incomeCategories.map((cat) => (
                   <li key={cat.id} className="flex items-center gap-4 px-6 py-4">
                     <span
-                      className="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-white text-xs font-bold"
-                      style={{ backgroundColor: cat.color || '#94a3b8' }}
+                      className="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-on-primary text-xs font-bold"
+                      style={{ backgroundColor: cat.color || 'var(--color-text-muted)' }}
                     >
                       {cat.icon || cat.name.charAt(0)}
                     </span>
                     <div>
-                      <p className="text-sm font-medium text-gray-800">{cat.name}</p>
-                      <p className="text-xs text-emerald-500">収入</p>
+                      <p className="text-sm font-medium text-text">{cat.name}</p>
+                      <p className="text-xs text-success">収入</p>
                     </div>
                   </li>
                 ))}
@@ -94,25 +94,25 @@ export default function CategoriesPage() {
 
         {/* Expense Categories */}
         <div>
-          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">
+          <h2 className="text-sm font-semibold text-text-muted uppercase tracking-wide mb-3">
             支出カテゴリ ({expenseCategories.length})
           </h2>
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100">
+          <div className="bg-surface rounded-2xl shadow-sm border border-border">
             {expenseCategories.length === 0 ? (
-              <p className="text-center text-gray-400 text-sm py-8">支出カテゴリがありません</p>
+              <p className="text-center text-text-muted text-sm py-8">支出カテゴリがありません</p>
             ) : (
-              <ul className="divide-y divide-gray-100">
+              <ul className="divide-y divide-border">
                 {expenseCategories.map((cat) => (
                   <li key={cat.id} className="flex items-center gap-4 px-6 py-4">
                     <span
-                      className="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-white text-xs font-bold"
-                      style={{ backgroundColor: cat.color || '#94a3b8' }}
+                      className="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-on-primary text-xs font-bold"
+                      style={{ backgroundColor: cat.color || 'var(--color-text-muted)' }}
                     >
                       {cat.icon || cat.name.charAt(0)}
                     </span>
                     <div>
-                      <p className="text-sm font-medium text-gray-800">{cat.name}</p>
-                      <p className="text-xs text-rose-400">支出</p>
+                      <p className="text-sm font-medium text-text">{cat.name}</p>
+                      <p className="text-xs text-danger">支出</p>
                     </div>
                   </li>
                 ))}

@@ -663,9 +663,9 @@
       "kind": "generic-definition",
       "uri": "harmony://schema/generic-definition",
       "title": "Generic Definition (v3 汎用設計定義 親 schema)",
-      "description": "Layer 2 Generic Definition Catalog の 22 kind 共通メタモデル (#1687 で 21 → 22 kind。DB の関数) (#1499 で 17 → 21 kind。状態遷移・初期データ・要件・ジョブ) (#1263 Phase X2…",
+      "description": "Layer 2 Generic Definition Catalog の 23 kind 共通メタモデル (#1859 で 22 → 23 kind。見た目の決めごと) (#1687 で 21 → 22 kind。DB の関数) (#1499 で 17 → 21 kind。状態…",
       "rootRef": "#/$defs/GenericDefinition",
-      "defCount": 13,
+      "defCount": 14,
       "defs": [
         {
           "name": "GenericDefinition",
@@ -676,6 +676,13 @@
             "purpose",
             "responsibilities",
             "targets"
+          ]
+        },
+        {
+          "name": "GenericDesignTokenColor",
+          "description": "色 1 つ (design-tokens の colors の値。#1859)。",
+          "required": [
+            "light"
           ]
         },
         {
@@ -727,8 +734,8 @@
         },
         {
           "name": "GenericDefinitionKind",
-          "description": "Generic Definition Catalog の 22 kind (#1687 で db-function = DB の関数を追加。#1254 件 3.7 / #1263 Phase X2 で 14 種 / #1303 で 14→17 種に拡張、#1310 で glob…",
-          "enum": 22
+          "description": "Generic Definition Catalog の 23 kind (#1859 で design-tokens = 見た目の決めごとを追加。#1687 で db-function = DB の関数を追加。#1254 件 3.7 / #1263 Phase X2 で 14…",
+          "enum": 23
         },
         {
           "name": "GenericDefinitionName",
@@ -2178,6 +2185,14 @@
       "kind": "generic-definitions/db-function",
       "title": "DB Function (v3 generic-definition kind: db-function)",
       "description": "Generic Definition Catalog の db-function kind 固有 schema (#1687)。",
+      "defCount": 0,
+      "defs": []
+    },
+    {
+      "file": "schemas/v3/generic-definitions/design-tokens.v3.schema.json",
+      "kind": "generic-definitions/design-tokens",
+      "title": "Design Tokens (v3 generic-definition kind: design-tokens)",
+      "description": "Generic Definition Catalog の design-tokens kind 固有 schema (#1859)。",
       "defCount": 0,
       "defs": []
     },

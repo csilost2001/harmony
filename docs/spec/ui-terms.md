@@ -43,7 +43,7 @@ category: ui
 | ビュー定義の一覧 (追加の窓)・カンバンの点検の指摘 | `viewer` 種別 → 表示の種類。`list` 一覧・`detail` 詳細・`kanban` カンバン・`calendar` カレンダー | `VIEW_DEFINITION_KIND_LABELS` (`shared/src/uiTerms.ts`) |
 | ページレイアウトの一覧 | `regions` → 領域 (列「領域の数」)・`assignments` → 割り当て (列「割り当ての数」)・`ProcessFlow あり` → 処理フローあり | 一覧の列の名前 |
 | ガジェットの一覧 | 使用先 PL → 使用先 (ページレイアウト) | 一覧の列の名前 |
-| 汎用定義の種類 (`kind`) | `component-definition` コンポーネント定義・`exception-type` 例外型・`global` グローバル設定 ほか 22 種 | `GENERIC_DEFINITION_KIND_LABELS` (`frontend/src/types/v3/generic-definition.ts`) |
+| 汎用定義の種類 (`kind`) | `component-definition` コンポーネント定義・`exception-type` 例外型・`global` グローバル設定 ほか 23 種 | `GENERIC_DEFINITION_KIND_LABELS` (`frontend/src/types/v3/generic-definition.ts`) |
 | 画面の設計の欄・イベント・結びの種類 | `placeholder` 入力例・`helperText` 補足説明・`handlerFlowId` 呼ぶ処理フロー・`routeParam` 画面の経路の値 など | `shared/src/screenEditorTerms.ts`。名前は [screen-unified-editor.md](screen-unified-editor.md) 2.5 |
 | 文の中の英語 | `ProcessFlow` → 処理フロー・`Generic Definition Catalog` → 汎用定義カタログ・`kind` → 種類 | — |
 

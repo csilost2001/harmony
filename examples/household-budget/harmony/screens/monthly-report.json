@@ -196,13 +196,17 @@
       {
         "id": "netBalance",
         "type": "field",
-        "itemRef": "netBalance"
+        "itemRef": "netBalance",
+        "props": {
+          "importance": "high"
+        }
       },
       {
         "id": "text6",
         "type": "text",
         "props": {
-          "text": "前月比 +¥12,300"
+          "text": "前月比 +¥12,300",
+          "importance": "low"
         }
       },
       {
@@ -223,7 +227,18 @@
       {
         "id": "categoryBreakdown",
         "type": "field",
-        "itemRef": "categoryBreakdown"
+        "itemRef": "categoryBreakdown",
+        "props": {
+          "emptyText": "この月の支出はまだありません",
+          "emptyAction": {
+            "label": "取引を入力する",
+            "screenRef": "transaction-create"
+          },
+          "loading": "spinner",
+          "loadingText": "集計しています",
+          "longText": "clamp",
+          "maxLines": 2
+        }
       }
     ]
   }

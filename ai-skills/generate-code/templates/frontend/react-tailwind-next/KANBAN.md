@@ -90,6 +90,7 @@ export function BoardScreen() {
 }
 ```
 
+- 見た目の決めごと (汎用定義 `design-tokens`。#1859) のあるプロジェクトでは、変数を決めごとの変数につなぐ (色を直書きしない): `.board-theme { --kanban-lane-bg: var(--color-background); --kanban-card-bg: var(--color-surface); --kanban-text: var(--color-text); --kanban-muted: var(--color-text-muted); --kanban-border: var(--color-border); --kanban-control-border: var(--color-border); --kanban-control-bg: var(--color-surface); --kanban-accent: var(--color-focus); --kanban-radius: var(--radius-small); --kanban-lane-radius: var(--radius-large); }`。暗い配色も決めごとの変数が切り替える
 - 既定の値の文字と面の組は、コントラスト 4.5:1 以上 (薄い文字 `--kanban-muted` は、列の面の上の件数で 4.5 に足りるよう `#4b5563`)。変数を変えるときも、文字と面の組を 4.5:1 以上にする。試験 (`frontend/src/utils/generatedKanban.test.tsx`) が、雛形の既定の値から組のコントラストを計算し、この表の値とも突き合わせる
 - 選ばなかった案: 役の名前のクラス (`bg-surface` など) — 生成先の `tailwind.config` に色を足さないと何も出ないので、写すだけでは動かない。任意値の変数なら、Tailwind 3 の既定の設定のままで出る (型の印 `color:` を付けて、色として読ませる)
 
