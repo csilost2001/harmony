@@ -54,7 +54,7 @@ main region は常に assignment なし (`assignments` にキーがあっても�
 | `breadcrumb` | `<nav class="breadcrumb-nav mb-2" aria-label="breadcrumb">` | header の直下 (main の上) |
 | `notification` / `toast` | `<div class="position-fixed top-0 end-0 p-3" style="z-index: 1080">` | body 直下 (絶対配置で全画面に被せる) |
 | `subHeader` / `secondaryNav` | `<nav class="navbar bg-light">` | header の直下 (main の上) |
-| `toolbar` / `actionBar` | `<div class="bg-white border-bottom p-2 d-flex gap-2">` | main の直上 |
+| `toolbar` / `actionBar` | `<div class="bg-body border-bottom p-2 d-flex gap-2">` | main の直上 |
 | `aside` / `rightPanel` | `<aside class="col-md-3 bg-light">` | main の右 (sidebar が左の場合) |
 | **未知 region** (fallback) | `<div role="region" aria-label="<regionName>" class="region-<regionName>">` | header と main の間に挿入。コメントで「TODO: <regionName> の class を必要に応じて調整してください」と注記 |
 

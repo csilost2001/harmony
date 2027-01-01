@@ -408,7 +408,8 @@
         "seed-data",
         "requirement",
         "job-definition",
-        "db-function"
+        "db-function",
+        "design-tokens"
       ]
     }
   }

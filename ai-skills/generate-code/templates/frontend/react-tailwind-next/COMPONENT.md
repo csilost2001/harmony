@@ -1,5 +1,7 @@
 # React + Tailwind CSS + Next.js App Router — Gadget Component テンプレート
 
+> 色・字の大きさ・余白・角は直書きしない (#1859)。見た目の決めごと (汎用定義 `design-tokens`) の役割の class (`bg-primary` `text-on-primary` `bg-surface` `text-text-muted` `border-border` など) で受ける。手順は SKILL.md の Step 3-B「見た目の決めごと」。
+
 Gadget Screen JSON (`screens/<id>.json` の `purpose: "gadget"`) から Next.js App Router 向けの React コンポーネントと Route Handler を生成する。
 `techStack.designer.cssFramework = "tailwind"` かつ `techStack.frontend.framework = "next"` の前提。
 
@@ -139,19 +141,19 @@ export default function GlobalHeaderGadget({
     <div className="flex items-center w-full gap-3">
 
       {/* ブランド / アプリ名 (左端) */}
-      <a href="/" className="font-bold text-white text-lg hover:text-blue-200">
+      <a href="/" className="font-bold text-on-primary text-lg hover:opacity-80">
         Harmony Retail
       </a>
 
       {/* storeName (direction=output) */}
-      <span className="text-blue-200 text-sm">
+      <span className="text-on-primary opacity-80 text-sm">
         {storeName ?? '店舗未選択'}
       </span>
 
-      <span className="text-blue-300">|</span>
+      <span className="text-on-primary opacity-80">|</span>
 
       {/* userName (direction=output) */}
-      <span className="text-white text-sm">
+      <span className="text-on-primary text-sm">
         {userName ?? '(未ログイン)'}
       </span>
 
@@ -162,7 +164,7 @@ export default function GlobalHeaderGadget({
       <button
         type="button"
         onClick={handleLogout}
-        className="border border-white text-white text-sm px-3 py-1 rounded hover:bg-white hover:text-blue-900 transition-colors"
+        className="border border-on-primary text-on-primary text-sm px-3 py-1 rounded hover:bg-surface hover:text-primary transition-colors"
       >
         ログアウト
       </button>
@@ -244,14 +246,14 @@ export default function NavigationSidebarGadget() {
   return (
     <div className="flex flex-col gap-2">
 
-      <p className="text-gray-500 text-xs font-semibold mb-1 uppercase tracking-wide">
+      <p className="text-text-muted text-xs font-semibold mb-1 uppercase tracking-wide">
         メニュー
       </p>
 
       {/* navProductSearch (direction=input、ナビリンク → /products/search) */}
       <Link
         href="/products/search"
-        className="block text-sm text-gray-700 px-3 py-2 rounded hover:bg-gray-200 transition-colors"
+        className="block text-sm text-text px-3 py-2 rounded hover:bg-background transition-colors"
       >
         商品検索
       </Link>
@@ -259,7 +261,7 @@ export default function NavigationSidebarGadget() {
       {/* navOrderList (direction=input、ナビリンク → /orders) */}
       <Link
         href="/orders"
-        className="block text-sm text-gray-700 px-3 py-2 rounded hover:bg-gray-200 transition-colors"
+        className="block text-sm text-text px-3 py-2 rounded hover:bg-background transition-colors"
       >
         注文一覧
       </Link>
@@ -267,7 +269,7 @@ export default function NavigationSidebarGadget() {
       {/* navCustomerList (direction=input、ナビリンク → /master/customers) */}
       <Link
         href="/master/customers"
-        className="block text-sm text-gray-700 px-3 py-2 rounded hover:bg-gray-200 transition-colors"
+        className="block text-sm text-text px-3 py-2 rounded hover:bg-background transition-colors"
       >
         顧客一覧
       </Link>
@@ -275,7 +277,7 @@ export default function NavigationSidebarGadget() {
       {/* navMasterManagement (direction=input、ナビリンク → /master/products) */}
       <Link
         href="/master/products"
-        className="block text-sm text-gray-700 px-3 py-2 rounded hover:bg-gray-200 transition-colors"
+        className="block text-sm text-text px-3 py-2 rounded hover:bg-background transition-colors"
       >
         マスタ管理
       </Link>
@@ -324,12 +326,12 @@ export default function GlobalFooterGadget({
     <div className="w-full">
 
       {/* copyright (direction=output) */}
-      <p className="text-gray-500 text-sm mb-1">
+      <p className="text-text-muted text-sm mb-1">
         {copyright ?? '© 2026 Harmony Retail Inc.'}
       </p>
 
       {/* version (direction=output) */}
-      <p className="text-gray-400 text-xs">
+      <p className="text-text-muted text-xs">
         {version ?? 'v1.0.0'}
       </p>
 
@@ -404,7 +406,7 @@ export async function <<HTTP_METHOD>>(request: NextRequest): Promise<NextRespons
 {/* item: <<itemId>> (direction=input、events なし → ナビリンク) */}
 <Link
   href="<<description から path を抽出>>"
-  className="block text-sm text-gray-700 px-3 py-2 rounded hover:bg-gray-200 transition-colors"
+  className="block text-sm text-text px-3 py-2 rounded hover:bg-background transition-colors"
 >
   <<item.label>>
 </Link>

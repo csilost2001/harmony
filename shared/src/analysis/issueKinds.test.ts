@@ -55,6 +55,8 @@ const KIND_SAMPLES: Record<string, [section: string, detail: string]> = {
   "crud-gap": ["CRUD 商品マスタ", "登録 (C) する処理フローがありません"],
   "custom-rule": ["テーブル 顧客", "ルール「x」: テーブル「顧客」の a.b.c が必要です"],
   "db-function": ["DB の関数 get_stock", "本体 (body) が空です"],
+  "design-tokens": ["見た目の決めごと AppStyle", "明るい配色で、「文字」(text #777777) と「画面の地」(background #ffffff) の明るさの比が 4.47 です。文字を読めるように 4.5 以上にしてください"],
+  "screen-semantics": ["画面 取引一覧", "見出し「取引一覧」の「空のときの文 (emptyText)」は、見出しでは使われません (使えるのは 一覧表・項目・独自部品)"],
   "doc-shape": ["帳票 納品書", "形の違う項目があります (params: 一覧であるはずが、文字 / sections[0].fields: 一覧であるはずが、文字)。読むときは、その部分を読み飛ばしています (図・一覧・検査に出ません)。get_report で原本を読み、直して保存してください"],
   "duplicate-name": ["画面 顧客", "画面の名前「顧客」が 2 件にあります (a、b)。一覧・設計書で見分けられないので、名前を変えてください"],
   "duplicate-physical-name": ["テーブル 顧客", "テーブルの物理名「customers」が 2 件にあります (a、b)。CREATE TABLE が失敗します"],

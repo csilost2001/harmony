@@ -97,7 +97,18 @@
       {
         "id": "transactionRows",
         "type": "table",
-        "itemRef": "transactionRows"
+        "itemRef": "transactionRows",
+        "props": {
+          "emptyText": "まだ取引がありません。最初の 1 件を入力しましょう",
+          "emptyAction": {
+            "label": "取引を入力する",
+            "screenRef": "transaction-create"
+          },
+          "loading": "skeleton",
+          "loadingText": "取引を読み込んでいます",
+          "longText": "clamp",
+          "maxLines": 1
+        }
       }
     ]
   }

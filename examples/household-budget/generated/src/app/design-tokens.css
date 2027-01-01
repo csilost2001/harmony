@@ -1,0 +1,85 @@
+/*
+ * 見た目の決めごと (汎用定義 design-tokens/HouseholdStyle) から作った CSS の変数。
+ * このファイルは npm run export:design-tokens が作る。手で直さず、設計の決めごとを直して作り直す。
+ * 画面のコードは色・寸法を直書きせず、ここの変数 (var(--color-primary) など) で受ける。
+ */
+:root {
+  color-scheme: light;
+  --color-background: #f4f5fb;
+  --color-surface: #ffffff;
+  --color-text: #1f2437;
+  --color-text-muted: #5d6478;
+  --color-border: #dde0ea;
+  --color-primary: #4f46e5;
+  --color-on-primary: #ffffff;
+  --color-danger: #c2334b;
+  --color-on-danger: #ffffff;
+  --color-warning: #8a5a00;
+  --color-success: #0f7a52;
+  --color-focus: #4f46e5;
+  --color-danger-soft: #fdecef;
+  --color-primary-soft: #eef0ff;
+  --color-success-soft: #e6f6ee;
+  --font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --font-size-small: 12px;
+  --font-size-body: 14px;
+  --font-size-h3: 16px;
+  --font-size-h2: 18px;
+  --font-size-h1: 22px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --radius-small: 4px;
+  --radius-medium: 8px;
+  --radius-large: 16px;
+  --touch-min: 44px;
+  --pressed-duration: 100ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-background: #12141c;
+    --color-surface: #1c1f2b;
+    --color-text: #e7e9f2;
+    --color-text-muted: #a4aabb;
+    --color-border: #343a4c;
+    --color-primary: #a5b4fc;
+    --color-on-primary: #14163a;
+    --color-danger: #ff8fa0;
+    --color-on-danger: #2a0a10;
+    --color-warning: #f2c15b;
+    --color-success: #6fdcaa;
+    --color-focus: #a5b4fc;
+    --color-danger-soft: #3a1c24;
+    --color-primary-soft: #262a4a;
+    --color-success-soft: #163326;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-background: #12141c;
+  --color-surface: #1c1f2b;
+  --color-text: #e7e9f2;
+  --color-text-muted: #a4aabb;
+  --color-border: #343a4c;
+  --color-primary: #a5b4fc;
+  --color-on-primary: #14163a;
+  --color-danger: #ff8fa0;
+  --color-on-danger: #2a0a10;
+  --color-warning: #f2c15b;
+  --color-success: #6fdcaa;
+  --color-focus: #a5b4fc;
+  --color-danger-soft: #3a1c24;
+  --color-primary-soft: #262a4a;
+  --color-success-soft: #163326;
+}
+
+/* 押せる部品: 最小の大きさと、押したときの反応 */
+.touch-target { min-height: var(--touch-min); min-width: var(--touch-min); }
+.pressable { transition: filter var(--pressed-duration) ease, opacity var(--pressed-duration) ease, transform var(--pressed-duration) ease, background-color var(--pressed-duration) ease, border-color var(--pressed-duration) ease, color var(--pressed-duration) ease; }
+.pressable:active:not(:disabled) { filter: brightness(0.88); }
+@media (prefers-reduced-motion: reduce) { .pressable { transition: none; } }
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }

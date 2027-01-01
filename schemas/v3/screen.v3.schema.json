@@ -194,7 +194,7 @@
     },
 
     "LayoutNodeProps": {
-      "description": "部品の表示属性。意味 (semantic) のみを持ち、CSS クラスや色は持たない。",
+      "description": "部品の表示属性。意味 (semantic) のみを持ち、CSS クラスや色・px は持たない。見た目 (色の役割・字・余白・角・押せる大きさ・押した反応) は、プロジェクトに 1 つの見た目の決めごと (汎用定義 design-tokens。#1859) が決める。",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -224,7 +224,23 @@
         },
         "html": { "type": "string", "description": "html 部品の本文 (旧形式から業務部品に変換できなかった部分)。" },
         "src": { "type": "string", "description": "image の参照先。" },
-        "alt": { "type": "string", "description": "image の代替テキスト。" }
+        "alt": { "type": "string", "description": "image の代替テキスト。" },
+        "emptyText": { "type": "string", "minLength": 1, "description": "値が無いときに出す文 (#1859。例: 「まだ取引がありません」)。一覧表・項目・独自部品で使う。省くと、見本は既定の文、作るコードは生成の既定の文。" },
+        "emptyAction": {
+          "type": "object",
+          "description": "値が無いときに勧める次の操作 (#1859)。ボタン 1 つ。screenRef があれば、その画面へのリンク。一覧表・項目・独自部品で使う。",
+          "required": ["label"],
+          "additionalProperties": false,
+          "properties": {
+            "label": { "type": "string", "minLength": 1, "description": "ボタンの文言 (例: 「取引を入力する」)。" },
+            "screenRef": { "$ref": "common.v3.schema.json#/$defs/EntityId", "description": "行き先の画面 id。無い画面は点検 (layoutComponents の missing-screen) が知らせる。link / button の screenRef と同じく x-ref-kind は付けない (integrity.ts の汎用の参照の検査と二重に指摘しないため)。" }
+          }
+        },
+        "loading": { "type": "string", "enum": ["skeleton", "spinner"], "description": "読み込み中の出し方 (#1859)。skeleton = 形だけの骨組み / spinner = 回る印。一覧表・項目・区画・入力フォーム・独自部品で使う。省くと骨組み。" },
+        "loadingText": { "type": "string", "minLength": 1, "description": "読み込み中に添える文 (#1859。例: 「読み込んでいます」)。" },
+        "longText": { "type": "string", "enum": ["wrap", "clamp"], "description": "長い文の扱い (#1859)。wrap = 折り返して全部出す / clamp = maxLines 行で切り、続きは …。項目・文章・一覧表 (の各セル)・見出しで使う。省くと、maxLines があれば clamp、無ければ今までどおり。" },
+        "maxLines": { "type": "integer", "minimum": 1, "maximum": 20, "description": "長い文を切る行数 (#1859。clamp のとき。clamp で省くと 2 行)。" },
+        "importance": { "type": "string", "enum": ["high", "normal", "low"], "description": "大事さ (#1859)。high = 目立たせる / normal / low = 控えめにする。どう目立たせるか (色・大きさ) は見た目の決めごと (汎用定義 design-tokens) と生成が決める。項目・一覧表・区画・文章・見出し・独自部品で使う。" }
       }
     },
 

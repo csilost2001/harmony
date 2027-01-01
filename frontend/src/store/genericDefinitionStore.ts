@@ -49,6 +49,11 @@ export async function listGenericDefinitions(kind: GenericDefinitionKind): Promi
   return all.map(toSummary).filter((s): s is GenericDefinitionSummary => s !== null);
 }
 
+/** その種類の定義を、中身ごと全部読む (見た目の決めごとのように、一覧の要約では足りない種類のため。#1859) */
+export async function listAllGenericDefinitionsRaw(kind: GenericDefinitionKind): Promise<unknown[]> {
+  return requireBackend().listAll(kind);
+}
+
 export async function loadGenericDefinition(
   kind: GenericDefinitionKind,
   name: string,
@@ -56,16 +61,30 @@ export async function loadGenericDefinition(
   return (await requireBackend().load(kind, name)) as GenericDefinition | null;
 }
 
+/**
+ * この画面の中で汎用定義を保存・削除したときの知らせ (#1859)。backend の知らせ (genericDefinitionChanged) は、
+ * 一覧からの保存・削除では保存した画面自身に届かないため、同じ画面で開いている画面デザイナの見本が読み直せるよう、ここでも知らせる
+ */
+type LocalChangeListener = (kind: GenericDefinitionKind, name: string) => void;
+const localChangeListeners = new Set<LocalChangeListener>();
+export function onLocalGenericDefinitionChange(fn: LocalChangeListener): () => void {
+  localChangeListeners.add(fn);
+  return () => { localChangeListeners.delete(fn); };
+}
+const notifyLocalChange = (kind: GenericDefinitionKind, name: string) => { for (const fn of [...localChangeListeners]) fn(kind, name); };
+
 export async function saveGenericDefinition(definition: GenericDefinition): Promise<void> {
   const toSave: GenericDefinition = {
     ...definition,
     $schema: kindSchemaRef(definition.kind),
   };
   await requireBackend().save(definition.kind, definition.name, toSave);
+  notifyLocalChange(definition.kind, definition.name);
 }
 
 export async function deleteGenericDefinition(kind: GenericDefinitionKind, name: string): Promise<void> {
   await requireBackend().delete(kind, name);
+  notifyLocalChange(kind, name);
 }
 
 export function createGenericDefinitionTemplate(params: {

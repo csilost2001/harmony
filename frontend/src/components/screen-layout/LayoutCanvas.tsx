@@ -4,12 +4,15 @@
  *
  * キャンバスは設計対象アプリの見本なので、アプリ UI のテーマ (ライト / ダーク) に関係なく
  * 紙面 (明色) で描く。色は styles/screenLayout.css の --pv-* を使う。
+ * プロジェクトに見た目の決めごと (汎用定義 design-tokens。#1859) があれば、その値で --pv-* を上書きする
+ * (決めごとを 1 か所変えると、全部の画面の見本が変わる)。暗い配色は、決めごとに暗い色を書いたときだけ選べる。
  */
 import { measureSelection, type MeasureLabel } from "./layoutMeasure";
 import { sampleText, type PreviewState, type SampleMode } from "../../utils/sampleValues";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import DOMPurify from "dompurify";
-import { CONTAINER_TYPES, LAYOUT_NODE_LABELS, WIDTH_CLASS_LABELS, expandComponentNode, findParent, listPreviewBody, resolveListColumns, type LayoutComponentDef, type LayoutNode, type LayoutNodeType, type ListItemLike, type ListPreviewColumn, type ListViewDefinitionLike } from "@harmony/shared";
+import { CONTAINER_TYPES, LAYOUT_NODE_LABELS, WIDTH_CLASS_LABELS, clampLinesOf, designTokensPreviewVars, designTokensPressedEffect, previewIsDark, expandComponentNode, findParent, listPreviewBody, resolveListColumns, type LayoutComponentDef, type LayoutNode, type LayoutNodeProps, type LayoutNodeType, type ListItemLike, type ListPreviewColumn, type ListViewDefinitionLike, type PreviewColorScheme } from "@harmony/shared";
+import { useDesignTokens, type DesignTokensDef } from "./useDesignTokens";
 import { useReferencedViewDefinitions } from "./useReferencedViewDefinitions";
 import type { ScreenItem } from "../../types/v3/screen-item";
 import { ROOT_ID, computeDropTarget, getDragPayload, setDragPayload, DND_MIME, type DropTarget, type DragPayload } from "./layoutDnd";
@@ -32,6 +35,12 @@ export interface CanvasContextValue {
   viewDefinitionsLoading?: boolean;
   /** 選んだ部品の寸法と、まわりとのすき間を、紙面の上に出す (続編 第 8 弾 #143) */
   showMeasures?: boolean;
+  /**
+   * 見た目の決めごと (汎用定義 design-tokens。#1859)。省くと紙面が読み込む。null = 決めごとを使わない (今までの見た目)
+   */
+  designTokens?: DesignTokensDef | null;
+  /** 紙面の配色 (明るい / 暗い)。暗いは、決めごとに暗い色があるときだけ効く (#1859) */
+  colorScheme?: PreviewColorScheme;
   issuesByNode: Map<string, "error" | "warning">;
   /** 部品ごとの未解決のマーカーの数 (部品を指すもの + その部品の項目を指すもの。#1853) */
   markerCountByNode?: ReadonlyMap<string, number>;
@@ -73,18 +82,53 @@ function typeLabel(item: ScreenItem): string {
   return k === "array" ? "一覧" : k === "domain" ? "ドメイン" : k ?? "?";
 }
 
-function FieldControl({ item }: { item: ScreenItem }) {
+/** 長い文を何行で切るか (#1859): 切るなら class と行数の変数 */
+function clampAttrs(props: LayoutNodeProps | undefined): { className: string; style?: React.CSSProperties } {
+  const n = clampLinesOf(props);
+  if (n !== undefined) return { className: " pv-clamp", style: { ["--pv-clamp" as string]: String(n) } as React.CSSProperties };
+  return { className: props?.longText === "wrap" ? " pv-wrap" : "" };
+}
+
+/** 読み込み中の出し方 (#1859): 回る印 (spinner) か骨組み (skeleton。省いたとき)。文があれば添える */
+function LoadingView({ props, rows = 1 }: { props: LayoutNodeProps | undefined; rows?: number }) {
+  if (props?.loading === "spinner") {
+    return <div className="pv-spinner-wrap" aria-label="読み込み中"><span className="pv-spinner" aria-hidden="true" />{props.loadingText && <span className="pv-loading-text">{props.loadingText}</span>}</div>;
+  }
+  return (
+    <div className="pv-loading" aria-label="読み込み中">
+      {Array.from({ length: rows }, (_, i) => <div key={i} className="pv-skeleton" />)}
+      {props?.loadingText && <span className="pv-loading-text">{props.loadingText}</span>}
+    </div>
+  );
+}
+
+/** 値が無いとき (#1859): 部品の空のときの文と次の操作。無ければ既定の文 */
+function EmptyView({ props, fallback, className = "pv-empty-state" }: { props: LayoutNodeProps | undefined; fallback: string; className?: string }) {
+  const { screenNameById } = useCanvas();
+  const act = props?.emptyAction;
+  return (
+    <div className={className} data-testid="pv-empty-state">
+      <span className="pv-empty-text">{props?.emptyText || fallback}</span>
+      {act?.label && <span className="pv-btn pv-btn-primary pv-empty-action">{act.label}{act.screenRef && <span className="pv-goto">→ {screenNameById.get(act.screenRef) ?? act.screenRef}</span>}</span>}
+    </div>
+  );
+}
+
+function FieldControl({ item, props }: { item: ScreenItem; props?: LayoutNodeProps }) {
   const { sampleMode = "off", previewState = "normal" } = useCanvas();
   const t = typeof item.type === "string" ? item.type : "string";
   const ph = (item.placeholder as string | undefined) ?? "";
-  // 読み込み中: 値の代わりに、薄い帯 (骨組み)
-  if (previewState === "loading" && t !== "boolean") return <div className="pv-skeleton" aria-label="読み込み中" />;
+  // 読み込み中: 値の代わりに、薄い帯 (骨組み) か回る印 (#1859)
+  if (previewState === "loading" && t !== "boolean") return props?.loading || props?.loadingText ? <LoadingView props={props} /> : <div className="pv-skeleton" aria-label="読み込み中" />;
+  // データなし: 表示の項目に空のときの文があれば、それを出す (#1859)
+  if (previewState === "empty" && item.direction === "out" && (props?.emptyText || props?.emptyAction)) return <EmptyView props={props} fallback="（なし）" className="pv-empty-state pv-empty-inline" />;
   const sample = sampleMode === "off" ? "" : sampleText({ label: item.label as string, id: item.id as string, type: item.type, maxLength: item.maxLength as number | undefined, min: item.min as number | undefined, max: item.max as number | undefined }, sampleMode);
+  const clamp = clampAttrs(props);
   if (item.direction === "out") {
-    return <div className="pv-display">{sample || ph || `（${item.label}）`}</div>;
+    return <div className={`pv-display${clamp.className}`} style={clamp.style}>{sample || ph || `（${item.label}）`}</div>;
   }
   if (sampleMode !== "off" && sample && t !== "boolean" && !item.options?.length) {
-    return <div className={`pv-input pv-sample${t === "integer" || t === "number" ? " pv-num" : ""}`}><span>{sample}</span></div>;
+    return <div className={`pv-input pv-sample${t === "integer" || t === "number" ? " pv-num" : ""}`}><span className={clamp.className.trim() || undefined} style={clamp.style}>{sample}</span></div>;
   }
   if (item.options?.length) {
     return <div className="pv-input pv-select"><span>{item.options[0]?.label ?? "選択"}</span><i className="bi bi-chevron-down" /></div>;
@@ -130,7 +174,7 @@ function FieldView({ node }: { node: LayoutNode }) {
           {showNotes && <ItemNotes item={item} />}
         </div>
       )}
-      <FieldControl item={item} />
+      <FieldControl item={item} props={node.props} />
       {previewState === "error" && item.required && t !== "boolean" && <div className="pv-error"><i className="bi bi-exclamation-circle" /> {item.label}を入力してください</div>}
       {item.helperText && <div className="pv-help">{item.helperText as string}</div>}
     </div>
@@ -163,20 +207,24 @@ function TableView({ node }: { node: LayoutNode }) {
         // 横にはみ出す列は、.pv-table-wrap (overflow-x: auto) の中でスクロールする (390px の幅でも紙面を押し広げない)
         <table className="pv-table" title={fromView ? `列はビュー定義「${fromView}」から` : undefined}>
           <thead><tr>{res.columns.map((c) => <th key={c.id}>{c.label}</th>)}</tr></thead>
-          <tbody><TableBody columns={res.columns} sampleMode={sampleMode} previewState={previewState} /></tbody>
+          <tbody><TableBody columns={res.columns} sampleMode={sampleMode} previewState={previewState} props={node.props} /></tbody>
         </table>
       )}
     </div>
   );
 }
 
-function TableBody({ columns, sampleMode, previewState }: { columns: ListPreviewColumn[]; sampleMode: SampleMode; previewState: PreviewState }) {
+function TableBody({ columns, sampleMode, previewState, props }: { columns: ListPreviewColumn[]; sampleMode: SampleMode; previewState: PreviewState; props?: LayoutNodeProps }) {
   const body = listPreviewBody(columns, { sampleMode, previewState });
-  if (body.state === "empty") return <tr><td colSpan={columns.length} className="pv-table-state">{body.message}</td></tr>;
+  // データなし: 部品の空のときの文と次の操作 (#1859)。無ければ既定の文
+  if (body.state === "empty") return <tr><td colSpan={columns.length} className="pv-table-state">{props?.emptyText || props?.emptyAction ? <EmptyView props={props} fallback={body.message} /> : body.message}</td></tr>;
   if (body.state === "error") return <tr><td colSpan={columns.length} className="pv-table-state pv-error"><i className="bi bi-exclamation-circle" /> {body.message}</td></tr>;
+  // 読み込み中: 回る印か文を書いた部品は、表の中に 1 つ出す (#1859)。無ければ骨組みの行
+  if (body.state === "loading" && (props?.loading === "spinner" || props?.loadingText)) return <tr><td colSpan={columns.length} className="pv-table-state"><LoadingView props={props} rows={2} /></td></tr>;
   if (body.state === "loading") return <>{Array.from({ length: body.rows }, (_, r) => <tr key={r}>{columns.map((c) => <td key={c.id}><div className="pv-skeleton" /></td>)}</tr>)}</>;
+  const clamp = clampAttrs(props);
   return <>{body.rows.map((row, r) => (
-    <tr key={r}>{row.map((cell, k) => <td key={columns[k].id} className={cell.numeric || cell.align === "right" ? "pv-num" : ""} style={cell.align === "center" && !cell.numeric ? { textAlign: "center" } : undefined}>{cell.text}</td>)}</tr>
+    <tr key={r}>{row.map((cell, k) => <td key={columns[k].id} className={cell.numeric || cell.align === "right" ? "pv-num" : ""} style={cell.align === "center" && !cell.numeric ? { textAlign: "center" } : undefined}>{clamp.className ? <span className={clamp.className.trim()} style={clamp.style}>{cell.text}</span> : cell.text}</td>)}</tr>
   ))}</>;
 }
 
@@ -188,10 +236,13 @@ function NodeContent({ node }: { node: LayoutNode }) {
   switch (node.type) {
     case "heading": {
       const Tag = (`h${p.level ?? 2}`) as "h1" | "h2" | "h3";
-      return <Tag className={`pv-h pv-h${p.level ?? 2}`}>{p.text || "見出し"}</Tag>;
+      const cl = clampAttrs(p);
+      return <Tag className={`pv-h pv-h${p.level ?? 2}${cl.className}`} style={cl.style}>{p.text || "見出し"}</Tag>;
     }
-    case "text":
-      return <p className={`pv-text pv-tone-${p.tone ?? "normal"}`}>{p.text || "文章"}</p>;
+    case "text": {
+      const cl = clampAttrs(p);
+      return <p className={`pv-text pv-tone-${p.tone ?? "normal"}${cl.className}`} style={cl.style}>{p.text || "文章"}</p>;
+    }
     case "field":
       return <FieldView node={node} />;
     case "table":
@@ -239,7 +290,8 @@ function containerClass(node: LayoutNode): string {
 
 /** 独自部品の参照部品: 定義を展開して見せる。中の部品は選択・移動できず、参照部品ごと 1 つとして扱う */
 function ComponentBody({ node, parentType }: { node: LayoutNode; parentType: LayoutNodeType | null }) {
-  const { components } = useCanvas();
+  const { components, previewState = "normal" } = useCanvas();
+  const p = node.props;
   const def = components.find((c) => c.id === node.componentRef);
   const expanded = useMemo(() => expandComponentNode(node, components).nodes as LayoutNode[], [node, components]);
   if (!def) {
@@ -248,10 +300,13 @@ function ComponentBody({ node, parentType }: { node: LayoutNode; parentType: Lay
   return (
     <div className="pv-component">
       <div className="pv-component-head"><i className={def.implementation?.kind === "handwritten" ? "bi bi-pencil-square" : "bi bi-puzzle"} /> {def.label}{def.implementation?.kind === "handwritten" && <span className="pv-handwritten"> (手書き: {def.implementation.module || "置き場所が未設定"})</span>}</div>
-      <div className="pv-stack">
+      {/* 独自部品の意味の欄 (#1859): 読み込み中・空のときは、中身の代わりにその出し方を見せる */}
+      {previewState === "loading" && (p?.loading || p?.loadingText) ? <LoadingView props={p} rows={2} />
+        : previewState === "empty" && (p?.emptyText || p?.emptyAction) ? <EmptyView props={p} fallback="（なし）" />
+        : <div className="pv-stack">
         {expanded.map((n) => <NodeView key={n.id} node={n} parentType={parentType} frozen />)}
         {expanded.length === 0 && <div className="pv-empty-slot" data-testid={def.implementation?.kind === "handwritten" ? "pv-handwritten-slot" : "pv-empty-component"}>{def.implementation?.kind === "handwritten" ? "（ここに手書きの部品が入ります）" : "（この独自部品は空です）"}</div>}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -328,7 +383,7 @@ function ColumnHandle({ node }: { node: LayoutNode }) {
 }
 
 function NodeView({ node, parentType, frozen = false }: { node: LayoutNode; parentType: LayoutNodeType | null; frozen?: boolean }) {
-  const { selectedId, selectedIds, editable, onSelect, issuesByNode, markerCountByNode, editingId, itemsById, onStartInline, onContextMenu } = useCanvas();
+  const { selectedId, selectedIds, editable, onSelect, issuesByNode, markerCountByNode, editingId, itemsById, onStartInline, onContextMenu, previewState = "normal" } = useCanvas();
   const [activeTab, setActiveTab] = useState(0);
   const selected = selectedIds ? selectedIds.has(node.id) : selectedId === node.id;
   const editing = editingId === node.id;
@@ -391,13 +446,17 @@ function NodeView({ node, parentType, frozen = false }: { node: LayoutNode; pare
         {(node.type === "section" || node.type === "form" || node.type === "search-panel") && (p.title || node.type === "search-panel") && (
           <div className="pv-container-title">{p.title || "検索条件"}</div>
         )}
+        {/* 読み込み中の出し方を書いた区画・入力フォーム (#1859): 中身の上に出す */}
+        {previewState === "loading" && (p.loading || p.loadingText) && (node.type === "section" || node.type === "form") && <LoadingView props={p} />}
         {list}
       </div>
     );
   }
 
+  // 大事さ (#1859): high = 目立たせる / low = 控えめ。色と大きさは紙面の変数 (見た目の決めごと) が決める
+  const imp = p.importance && p.importance !== "normal" ? ` pv-imp-${p.importance}` : "";
   if (frozen) {
-    return <div className="sld-node is-frozen" style={{ ...style, ...span }}>{body}</div>;
+    return <div className={`sld-node is-frozen${imp}`} style={{ ...style, ...span }}>{body}</div>;
   }
 
   return (
@@ -405,7 +464,7 @@ function NodeView({ node, parentType, frozen = false }: { node: LayoutNode; pare
       data-node-id={node.id}
       data-deeplink={`node:${node.id}`}
       data-node-type={node.type}
-      className={`sld-node${selected ? " is-selected" : ""}${issue ? ` has-${issue}` : ""}`}
+      className={`sld-node${selected ? " is-selected" : ""}${issue ? ` has-${issue}` : ""}${imp}`}
       style={{ ...style, ...span }}
       draggable={editable && !editing}
       onDragStart={onDragStart}
@@ -505,6 +564,12 @@ export function LayoutCanvas({ nodes, items, width, density, onDrop, ...ctx }: L
   const [target, setTarget] = useState<DropTarget | null>(null);
   // 一覧表の列を任せているビュー定義 (呼び出し側が渡さなければ、ここで読む。#1854)
   const loadedViews = useReferencedViewDefinitions(ctx.viewDefinitions ? [] : items);
+  // 見た目の決めごと (呼び出し側が渡さなければ、ここで読む。null は使わない。#1859)
+  const loadedTokens = useDesignTokens(ctx.designTokens !== undefined);
+  const tokens = ctx.designTokens === undefined ? loadedTokens.def : ctx.designTokens ?? undefined;
+  const scheme = ctx.colorScheme ?? "light";
+  const paperVars = useMemo(() => designTokensPreviewVars(tokens, scheme, density), [tokens, scheme, density]);
+  const pressed = tokens ? designTokensPressedEffect(tokens) : undefined;
   const value = useMemo(() => ({
     ...ctx, itemsById, nodes,
     viewDefinitions: ctx.viewDefinitions ?? loadedViews.viewDefinitions,
@@ -551,7 +616,8 @@ export function LayoutCanvas({ nodes, items, width, density, onDrop, ...ctx }: L
         onDrop={handleDrop}
         data-testid="layout-canvas"
       >
-        <div ref={paperRef} className={`sld-paper pv-density-${density}${ctx.showNotes ? " pv-show-notes" : ""}`} style={{ width }}>
+        <div ref={paperRef} className={`sld-paper pv-density-${density}${ctx.showNotes ? " pv-show-notes" : ""}${tokens ? " pv-has-tokens" : ""}`} style={{ ...(paperVars as React.CSSProperties), width }}
+          data-color-scheme={previewIsDark(tokens, scheme) ? "dark" : undefined} data-pressed={pressed} data-design-tokens={tokens ? String(tokens.name) : undefined} data-testid="layout-paper">
           {ctx.showMeasures && <MeasureOverlay paperRef={paperRef} selectedId={ctx.selectedId} deps={`${nodes.length}:${width}:${density}:${ctx.sampleMode}:${ctx.previewState}:${ctx.showNotes}`} />}
           <div data-drop-parent={ROOT_ID} className="pv-stack pv-root">
             {nodes.map((n) => <NodeView key={n.id} node={n} parentType={null} />)}

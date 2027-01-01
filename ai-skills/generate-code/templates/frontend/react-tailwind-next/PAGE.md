@@ -4,6 +4,8 @@ Screen JSON の `kind` と `items[]` から Next.js App Router (Server Component
 `techStack.frontend` が react + next、`techStack.designer.cssFramework = "tailwind"` の前提。画面の構造は Screen JSON の `layout` (業務部品の木) から取る。
 `screen.pageLayoutId` 指定時は下記「Layout Wrap モード」に自動切替し、生成ページを `<AppLayout>` でラップする。
 
+**色・字の大きさ・余白・角は直書きしない** (#1859)。見た目の決めごと (汎用定義 `design-tokens`) から書き出した CSS の変数と、その Tailwind の theme (`bg-primary` `text-on-primary` `text-text-muted` `border-border` `bg-surface` `touch-target` `pressable` など) で受ける。`bg-blue-600` のような色の段は書かない。手順は SKILL.md の Step 3-B「見た目の決めごと」、部品の空のとき・読み込み中・長い文・大事さは「部品の意味の欄」。
+
 ## フィールドマッピング
 
 | Screen JSON フィールド | Next.js 生成物 |
@@ -56,7 +58,7 @@ export default async function ProductSearchPage({
 
       {/* 検索結果 (items[].direction=viewer から展開) */}
       {params.storeCode && (
-        <Suspense fallback={<div className="mt-4 text-gray-500">検索中...</div>}>
+        <Suspense fallback={<div className="mt-4 text-text-muted">検索中...</div>}>
           <InventoryResultTable
             productCode={params.productCode}
             storeCode={params.storeCode}
@@ -119,11 +121,11 @@ export function ProductSearchForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow p-6 mb-6">
+    <form onSubmit={handleSubmit} className="bg-surface rounded-lg shadow p-6 mb-6">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* productCode: items[].direction=input, type=string */}
         <div>
-          <label htmlFor="productCode" className="block text-sm font-medium text-gray-700 mb-1">
+          <label htmlFor="productCode" className="block text-sm font-medium text-text mb-1">
             商品コード
           </label>
           <input
@@ -133,19 +135,19 @@ export function ProductSearchForm({
             onChange={(e) => setProductCode(e.target.value)}
             placeholder="例: P-0001"
             maxLength={20}
-            className={`w-full rounded-md border px-3 py-2 text-sm shadow-sm ${
-              errors.productCode ? 'border-red-500' : 'border-gray-300'
-            } focus:outline-none focus:ring-2 focus:ring-blue-500`}
+            className={`w-full rounded-md border bg-surface text-text px-3 py-2 text-sm shadow-sm ${
+              errors.productCode ? 'border-danger' : 'border-border'
+            } focus:outline-none focus:ring-2 focus:ring-focus`}
           />
           {errors.productCode && (
-            <p className="mt-1 text-xs text-red-600">{errors.productCode}</p>
+            <p className="mt-1 text-xs text-danger">{errors.productCode}</p>
           )}
         </div>
 
         {/* storeCode: items[].direction=input, options あり → <select> */}
         <div>
-          <label htmlFor="storeCode" className="block text-sm font-medium text-gray-700 mb-1">
-            店舗 <span className="text-red-500">*</span>
+          <label htmlFor="storeCode" className="block text-sm font-medium text-text mb-1">
+            店舗 <span className="text-danger">*</span>
           </label>
           <select
             id="storeCode"
@@ -153,8 +155,8 @@ export function ProductSearchForm({
             onChange={(e) => setStoreCode(e.target.value)}
             required
             className={`w-full rounded-md border px-3 py-2 text-sm shadow-sm ${
-              errors.storeCode ? 'border-red-500' : 'border-gray-300'
-            } focus:outline-none focus:ring-2 focus:ring-blue-500`}
+              errors.storeCode ? 'border-danger' : 'border-border'
+            } focus:outline-none focus:ring-2 focus:ring-focus`}
           >
             <option value="">選択してください</option>
             {/* items[].options[] から展開 */}
@@ -163,14 +165,14 @@ export function ProductSearchForm({
             <option value="S-003">名古屋支店</option>
           </select>
           {errors.storeCode && (
-            <p className="mt-1 text-xs text-red-600">{errors.storeCode}</p>
+            <p className="mt-1 text-xs text-danger">{errors.storeCode}</p>
           )}
         </div>
 
         <div className="flex items-end">
           <button
             type="submit"
-            className="w-full bg-blue-600 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full bg-primary text-on-primary px-4 py-2 rounded-md text-sm font-medium pressable touch-target focus:outline-none focus:ring-2 focus:ring-focus"
           >
             在庫照会
           </button>
@@ -210,8 +212,8 @@ export default function CartConfirmPage() {
     <form action={confirmOrder} className="max-w-lg mx-auto p-6 space-y-4">
       {/* items[].direction=input を展開 */}
       <div>
-        <label htmlFor="shippingPostalCode" className="block text-sm font-medium text-gray-700">
-          配送先郵便番号 <span className="text-red-500">*</span>
+        <label htmlFor="shippingPostalCode" className="block text-sm font-medium text-text">
+          配送先郵便番号 <span className="text-danger">*</span>
         </label>
         <input
           type="text"
@@ -221,12 +223,12 @@ export default function CartConfirmPage() {
           pattern="\d{7}"
           maxLength={7}
           placeholder="1600022"
-          className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
+          className="mt-1 w-full rounded-md border border-border bg-surface text-text px-3 py-2"
         />
       </div>
       <button
         type="submit"
-        className="w-full bg-blue-600 text-white px-4 py-3 rounded-md font-medium hover:bg-blue-700"
+        className="w-full bg-primary text-on-primary px-4 py-3 rounded-md font-medium pressable touch-target"
       >
         注文確定
       </button>
@@ -249,11 +251,11 @@ export default function CartConfirmPage() {
 | Bootstrap | Tailwind 相当 |
 |---|---|
 | `container` | `container mx-auto px-4` |
-| `btn btn-primary` | `bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700` |
-| `form-control` | `w-full rounded-md border border-gray-300 px-3 py-2` |
-| `table table-striped` | `w-full table-auto border-collapse` + `odd:bg-gray-50` |
-| `alert alert-success` | `bg-green-50 border border-green-400 text-green-800 rounded-md p-4` |
-| `badge bg-warning` | `bg-yellow-100 text-yellow-800 text-xs font-medium px-2 py-0.5 rounded` |
+| `btn btn-primary` | `bg-primary text-on-primary px-4 py-2 rounded-md pressable touch-target` |
+| `form-control` | `w-full rounded-md border border-border bg-surface text-text px-3 py-2` (地と文字の色を必ず付ける。付けないと暗い配色でブラウザの既定の入力欄の色になる) |
+| `table table-striped` | `w-full table-auto border-collapse` + `odd:bg-surface` |
+| `alert alert-success` | `bg-surface border border-success text-success rounded-md p-4` |
+| `badge bg-warning` | `bg-surface border border-warning text-warning text-xs font-medium px-2 py-0.5 rounded` |
 
 ---
 
@@ -305,15 +307,15 @@ export default async function DashboardPage() {
     <AppLayout>
       {/* 以下は kind=dashboard の Body JSX (種別別パターン通り) */}
       <div className="space-y-6">
-        <h1 className="text-2xl font-bold text-gray-800">ダッシュボード</h1>
+        <h1 className="text-2xl font-bold text-text">ダッシュボード</h1>
 
         {/* items[].direction=output から展開したサマリーカード群 */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Suspense fallback={<div className="bg-white rounded-lg shadow p-6 animate-pulse h-24" />}>
+          <Suspense fallback={<div className="bg-surface rounded-lg shadow p-6 animate-pulse h-24" />}>
             {/* 各 Metric コンポーネントは items[] から展開 */}
-            <div className="bg-white rounded-lg shadow p-6">
-              <p className="text-sm text-gray-500">本日の売上</p>
-              <p className="text-3xl font-bold text-blue-600 mt-2">¥0</p>
+            <div className="bg-surface rounded-lg shadow p-6">
+              <p className="text-sm text-text-muted">本日の売上</p>
+              <p className="text-3xl font-bold text-primary mt-2">¥0</p>
             </div>
           </Suspense>
         </div>

@@ -1,5 +1,7 @@
 # React + Tailwind CSS + Next.js App Router — PageLayout テンプレート
 
+> 色・字の大きさ・余白・角は直書きしない (#1859)。見た目の決めごと (汎用定義 `design-tokens`) の役割の class (`bg-primary` `text-on-primary` `bg-surface` `text-text-muted` `border-border` など) で受ける。手順は SKILL.md の Step 3-B「見た目の決めごと」。
+
 PageLayout JSON (`page-layouts/<id>.json`) から Next.js App Router 向けの Custom AppLayout コンポーネントを生成する。
 `techStack.designer.cssFramework = "tailwind"` かつ `techStack.frontend.framework = "next"` の前提。
 生成先: `app/components/layouts/<pageLayoutId>.tsx`
@@ -56,10 +58,10 @@ main region は常に assignment なし (`assignments` にキーがあっても�
 
 | region | HTML タグ | Tailwind クラス |
 |---|---|---|
-| `header` | `<header>` | `flex items-center justify-between bg-blue-900 text-white px-4 py-3 shadow` |
-| `sidebar` | `<aside>` | `w-64 bg-gray-100 p-4 border-r` |
+| `header` | `<header>` | `flex items-center justify-between bg-primary text-on-primary px-4 py-3 shadow` |
+| `sidebar` | `<aside>` | `w-64 bg-surface p-4 border-r` |
 | `main` | `<main>` | `flex-1 p-6` |
-| `footer` | `<footer>` | `text-center bg-gray-50 py-4 border-t mt-auto` |
+| `footer` | `<footer>` | `text-center bg-surface py-4 border-t mt-auto` |
 
 全体構造:
 - `<div className="flex flex-col min-h-screen">` — flexbox による縦全画面レイアウト
@@ -111,7 +113,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
     <div className="flex flex-col min-h-screen">
 
       {/* region: header — グローバルヘッダ Gadget (global-header-gadget) */}
-      <header className="flex items-center justify-between bg-blue-900 text-white px-4 py-3 shadow">
+      <header className="flex items-center justify-between bg-primary text-on-primary px-4 py-3 shadow">
         <GlobalHeaderGadget />
       </header>
 
@@ -119,7 +121,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
       <div className="flex flex-1">
 
         {/* region: sidebar — ナビゲーションサイドバー Gadget (navigation-sidebar-gadget) */}
-        <aside className="w-64 bg-gray-100 p-4 border-r">
+        <aside className="w-64 bg-surface p-4 border-r">
           <NavigationSidebarGadget />
         </aside>
 
@@ -131,7 +133,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
       </div>
 
       {/* region: footer — グローバルフッタ Gadget (global-footer-gadget) */}
-      <footer className="text-center bg-gray-50 py-4 border-t mt-auto">
+      <footer className="text-center bg-surface py-4 border-t mt-auto">
         <GlobalFooterGadget />
       </footer>
 

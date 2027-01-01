@@ -32,6 +32,57 @@ export interface LayoutNodeProps {
   html?: string;
   src?: string;
   alt?: string;
+  // ── 意味だけの欄 (#1859。色や px は持たない。見た目はプロジェクトの見た目の決めごと (汎用定義 design-tokens) が決める) ──
+  /** 一覧・項目の値が無いときに出す文 (例: 「まだ取引がありません」) */
+  emptyText?: string;
+  /** 値が無いときに勧める次の操作 (ボタン 1 つ。screenRef があれば、その画面へのリンク) */
+  emptyAction?: LayoutEmptyAction;
+  /** 読み込み中の出し方。skeleton = 形だけの骨組み / spinner = 回る印 */
+  loading?: "skeleton" | "spinner";
+  /** 読み込み中に添える文 (例: 「読み込んでいます」) */
+  loadingText?: string;
+  /** 長い文の扱い。wrap = 折り返して全部出す / clamp = maxLines 行で切り、続きは … */
+  longText?: "wrap" | "clamp";
+  /** clamp のときの行数 (1〜20)。longText を省いて maxLines だけ書くと clamp */
+  maxLines?: number;
+  /** 大事さ。high = 目立たせる (大きく・強く) / normal / low = 控えめにする */
+  importance?: "high" | "normal" | "low";
+}
+
+/** 値が無いときに勧める次の操作 (#1859) */
+export interface LayoutEmptyAction {
+  label: string;
+  screenRef?: string;
+}
+
+/** 意味だけの欄 (#1859) の名前と、使える部品の種類。ほかの種類に書くと、点検が「使われない」と知らせる */
+export const SEMANTIC_PROP_TYPES: Readonly<Record<"emptyText" | "emptyAction" | "loading" | "loadingText" | "longText" | "maxLines" | "importance", ReadonlySet<LayoutNodeType>>> = {
+  emptyText: new Set<LayoutNodeType>(["table", "field", "component"]),
+  emptyAction: new Set<LayoutNodeType>(["table", "field", "component"]),
+  loading: new Set<LayoutNodeType>(["table", "field", "section", "form", "component"]),
+  loadingText: new Set<LayoutNodeType>(["table", "field", "section", "form", "component"]),
+  longText: new Set<LayoutNodeType>(["field", "text", "table", "heading"]),
+  maxLines: new Set<LayoutNodeType>(["field", "text", "table", "heading"]),
+  importance: new Set<LayoutNodeType>(["field", "table", "section", "text", "heading", "component"]),
+};
+
+/** 意味だけの欄の人向けの名前 (#1859) */
+export const SEMANTIC_PROP_LABELS: Record<keyof typeof SEMANTIC_PROP_TYPES, string> = {
+  emptyText: "空のときの文",
+  emptyAction: "空のときの次の操作",
+  loading: "読み込み中の出し方",
+  loadingText: "読み込み中の文",
+  longText: "長い文の扱い",
+  maxLines: "切る行数",
+  importance: "大事さ",
+};
+
+/** 長い文を何行で切るか (clamp のときの行数。折り返すなら undefined)。longText を省いて maxLines だけなら clamp、clamp で行数が無ければ 2 行 */
+export function clampLinesOf(props: LayoutNodeProps | undefined): number | undefined {
+  if (!props) return undefined;
+  if (props.longText === "wrap") return undefined;
+  if (props.longText === "clamp") return typeof props.maxLines === "number" && props.maxLines >= 1 ? Math.floor(props.maxLines) : 2;
+  return typeof props.maxLines === "number" && props.maxLines >= 1 ? Math.floor(props.maxLines) : undefined;
 }
 
 export interface LayoutNode {
@@ -239,7 +290,9 @@ export interface LayoutIssue {
   code: "duplicate-id" | "missing-item" | "item-required" | "invalid-child" | "unplaced-item" | "empty-container" | "html-node"
     | "unknown-component" | "component-cycle" | "component-depth" | "missing-arg" | "missing-screen"
     /** 一覧の行のリンク・選択・リンクの引数・幅ごとの出し分け (#1650。screenNav.ts) */
-    | "screen-nav";
+    | "screen-nav"
+    /** 意味だけの欄 (空のとき・読み込み中・長い文・大事さ。#1859) の書き方 */
+    | "screen-semantics";
   /** 機械向けの文 (部品・項目の ID を含む。抑制の印はこの文から) */
   message: string;
   /** 人向けの文 (部品・項目を名前で書き、内部の ID を出さない。#1785)。無ければ message から作る */
@@ -264,6 +317,25 @@ export function layoutNodeNames(nodes: readonly LayoutNode[], items: readonly La
     names.set(n, label ? `${LAYOUT_NODE_LABELS[n.type] ?? "部品"}「${label}」` : `${LAYOUT_NODE_LABELS[n.type] ?? "部品"} (${k} 番目)`);
   });
   return (n) => names.get(n) ?? `${LAYOUT_NODE_LABELS[n.type] ?? "部品"}`;
+}
+
+/**
+ * 意味だけの欄 (#1859) の書き方の点検。返すのは「部品「…」」に続ける文。
+ * - その部品の種類では使われない欄 (見本にも作ったコードにも出ない)
+ * - 折り返す (longText = wrap) のに切る行数 (maxLines) がある
+ * - 空のときの次の操作に文言が無い
+ */
+export function semanticPropProblems(n: LayoutNode): string[] {
+  const p = (n.props ?? {}) as Record<string, unknown>;
+  const out: string[] = [];
+  for (const key of Object.keys(SEMANTIC_PROP_TYPES) as Array<keyof typeof SEMANTIC_PROP_TYPES>) {
+    if (p[key] === undefined) continue;
+    if (!SEMANTIC_PROP_TYPES[key].has(n.type)) out.push(`の「${SEMANTIC_PROP_LABELS[key]} (${key})」は、${LAYOUT_NODE_LABELS[n.type]}では使われません (使えるのは ${[...SEMANTIC_PROP_TYPES[key]].map((t) => LAYOUT_NODE_LABELS[t]).join("・")})`);
+  }
+  if (p.longText === "wrap" && p.maxLines !== undefined) out.push(`の「${SEMANTIC_PROP_LABELS.maxLines} (maxLines)」は、長い文を折り返す (longText = wrap) ときは使われません (行数で切るなら longText を clamp にする)`);
+  const act = p.emptyAction as { label?: unknown } | undefined;
+  if (act && typeof act === "object" && !(typeof act.label === "string" && act.label.trim())) out.push(`の「${SEMANTIC_PROP_LABELS.emptyAction} (emptyAction)」に、ボタンの文言 (label) がありません`);
+  return out;
 }
 
 export interface LayoutItemLike {
@@ -304,6 +376,7 @@ export function validateLayout(layout: ScreenLayout | undefined, items: readonly
     if (n.type === "html") {
       issues.push({ severity: "info", code: "html-node", nodeId: n.id, message: `自由 HTML「${n.id}」は業務部品への置き換え候補です`, human: `${nameOf(n)}は業務部品への置き換え候補です` });
     }
+    for (const x of semanticPropProblems(n)) issues.push({ severity: "warning", code: "screen-semantics", nodeId: n.id, message: `部品「${n.id}」${x}`, human: `${nameOf(n)}${x}` });
   });
   const placed = collectItemRefs(layout.nodes);
   for (const it of items) {

@@ -34,6 +34,16 @@ const firstId = (sub) => {
   const f = fs.readdirSync(dir).filter((n) => n.endsWith(".json") && !n.includes(".design.") && !n.includes("puck-data")).sort()[0];
   return f ? f.replace(/\.json$/, "") : null;
 };
+// 見た目の決めごと (汎用定義 design-tokens。#1859) と、部品の意味の欄 (emptyText など) を持つ画面 (あるワークスペースだけ)
+const firstGenericId = (kind) => firstId(path.join("generic-definitions", kind));
+const firstSemanticScreenId = () => {
+  const dir = path.join(dataDir, "screens");
+  if (!fs.existsSync(dir)) return null;
+  for (const n of fs.readdirSync(dir).filter((x) => x.endsWith(".json")).sort()) {
+    try { if (/"(emptyText|loading|longText|importance)"/.test(fs.readFileSync(path.join(dir, n), "utf8"))) return n.replace(/\.json$/, ""); } catch { /* 読めないものは飛ばす */ }
+  }
+  return null;
+};
 /** kind = kanban で kanban の設定があるビュー定義 (カンバンの欄を見る。#1636)。無ければ null */
 const firstKanbanId = () => {
   const dir = path.join(dataDir, "view-definitions");
@@ -89,6 +99,12 @@ const routes = [
   ["view-definition-list", "/view-definition/list"], ["view-definition-edit", `/view-definition/edit/${firstId("view-definitions")}`],
   ...(firstKanbanId() ? [["view-definition-kanban", `/view-definition/edit/${firstKanbanId()}`, null, async (page) => { await page.getByTestId("vd-kanban-section").scrollIntoViewIfNeeded(); }]] : []),
   ["page-layout-list", "/page-layout/list"], ["page-layout-edit", `/page-layout/edit/${firstId("page-layouts")}`],
+  ...(firstGenericId("design-tokens") ? [["generic-definition-design-tokens", `/generic-definition/design-tokens/${firstGenericId("design-tokens")}`]] : []),
+  // 右の詳細の「状態と大事さ」(一覧表か表示の項目を選ぶ) と、紙面の「表示」メニューの配色 (#1859)
+  ...(firstSemanticScreenId() ? [
+    ["screen-design-semantics", `/screen/design/${firstSemanticScreenId()}`, null, async (page) => { await page.locator(".sld-node:has(.pv-table-wrap), .sld-node:has(.pv-display)").locator("visible=true").first().click(); await page.getByTestId("layout-semantic-props").waitFor(); await page.getByTestId("layout-semantic-props").scrollIntoViewIfNeeded(); }],
+    ["screen-design-view-menu", `/screen/design/${firstSemanticScreenId()}`, null, async (page) => { await page.getByTestId("layout-view-menu-toggle").click(); await page.getByTestId("layout-color-scheme").waitFor(); }],
+  ] : []),
   ["gadget-list", "/gadget/list"], ["generic-definition", "/generic-definition"],
   ["generic-definition-list", "/generic-definition/message"], ["conventions", "/conventions/catalog"],
   ["extensions", "/extensions"], ["tech-stack", "/project/tech-stack"], ["document", "/document"], ["analysis", "/analysis"], ["operations", "/operations"],

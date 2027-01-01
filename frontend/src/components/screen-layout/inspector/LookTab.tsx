@@ -9,6 +9,7 @@ import { isValidNodeId } from "../layoutModel";
 import { AdvancedFold } from "../../common/AdvancedFold";
 import { DraftField, NumberInput, Row, TextInput } from "./inspectorFields";
 import { showItemField } from "./inspectorModel";
+import { SemanticPropsEditor } from "./SemanticPropsEditor";
 
 export interface LookTabProps {
   node: LayoutNode;
@@ -38,6 +39,8 @@ export interface LookTabProps {
    * 表で見るの右の詳細だけが渡す。デザインでは渡さない (あとで列に結んだとき、列の最大桁・必須が入るように。条件 8・E2E-8)
    */
   onItemLabelDone?: (itemId: string) => void;
+  /** 画面の一覧 (空のときの次の操作の行き先を選ぶ。#1859) */
+  screens?: ReadonlyArray<{ id: string; name: string }>;
 }
 
 export function LookTab(props: LookTabProps) {
@@ -181,6 +184,8 @@ function NodeLook(props: LookTabProps) {
           <Row label="HTML" htmlFor="sld-html" field="look"><TextInput id="sld-html" multiline mono value={p.html ?? ""} disabled={!editable} onLive={(v) => setProp("html", v, false)} onDone={onCommit} /></Row>
         </>
       )}
+
+      <SemanticPropsEditor node={node} editable={editable} setProp={setProp} onCommit={onCommit} screens={props.screens ?? []} />
 
       {node.type !== "column" && node.type !== "tab" && (
         // 「基本だけ」: 幅ごとに隠す設定は「詳しい設定」に畳む。値があれば開いて出す (#1766)

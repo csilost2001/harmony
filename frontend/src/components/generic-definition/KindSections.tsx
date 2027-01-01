@@ -1,9 +1,10 @@
 /**
- * 汎用定義の、種類ごとの入力欄 (#1499): 状態遷移 (状態・遷移)・初期データ (テーブル・行)・非機能要件 (目標値・処理フロー)・ジョブ (時刻・再実行・処理フロー)・DB の関数 (引数・返り・印・言語・本体。#1687)。
+ * 汎用定義の、種類ごとの入力欄 (#1499): 状態遷移 (状態・遷移)・初期データ (テーブル・行)・非機能要件 (目標値・処理フロー)・ジョブ (時刻・再実行・処理フロー)・DB の関数 (引数・返り・印・言語・本体。#1687)・見た目の決めごと (色の役割・字・余白・角・押せる大きさ・押した反応。#1859)。
  * 共通の欄 (目的・責務・フィールド ほか) は GenericDefinitionEditor が持つ。仕様: docs/spec/generic-definition-layer.md §4.2.1
  */
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { fromEditorTextAs, toEditorText } from "@harmony/shared";
+import { DesignTokensSection } from "./DesignTokensSection";
 import type { GenericDbFunctionParam, GenericDefinition, GenericMeasure, GenericRetry, GenericSchedule, GenericState, GenericStreamEvent, GenericTransition } from "../../types/v3/generic-definition";
 import { useWorkspaceReferences } from "../../hooks/useWorkspaceReferences";
 import { useMultilineForm } from "../../hooks/useMultilineForm";
@@ -388,6 +389,7 @@ export function KindSections(props: Props) {
     case "requirement": return <RequirementSection {...props} />;
     case "job-definition": return <JobSection {...props} />;
     case "db-function": return <DbFunctionSection {...props} />;
+    case "design-tokens": return <DesignTokensSection {...props} />;
     default: return null;
   }
 }

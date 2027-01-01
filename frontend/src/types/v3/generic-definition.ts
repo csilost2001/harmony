@@ -2,7 +2,7 @@
  * Generic Definition Catalog 型定義 (v3 schema 準拠)
  *
  * schema: schemas/v3/generic-definition.v3.schema.json
- * 22 kind (#1687 で db-function を足した。#1254 件 3.7 / #1263 Phase X2 / #1303 / #1310 / #1436 で ui-fragment 廃止 / #1499 で 状態遷移・初期データ・要件・ジョブ):
+ * 23 kind (#1859 で design-tokens = 見た目の決めごとを足した。#1687 で db-function を足した。#1254 件 3.7 / #1263 Phase X2 / #1303 / #1310 / #1436 で ui-fragment 廃止 / #1499 で 状態遷移・初期データ・要件・ジョブ):
  *   既存 7: data-contract / domain-type / exception-type / application-rule /
  *            ui-behavior / runtime-policy / component-definition
  *   新規 6: validation-rule / constants / message / domain-event / log-event / log-config
@@ -35,7 +35,8 @@ export type GenericDefinitionKind =
   | "seed-data"
   | "requirement"
   | "job-definition"
-  | "db-function";
+  | "db-function"
+  | "design-tokens";
 
 export type GenericDefinitionTarget = "backend" | "frontend" | "shared" | "runtime";
 
@@ -173,6 +174,21 @@ export interface GenericDefinition {
   language?: "sql" | "plpgsql";
   /** 本体の SQL。文字列 1 つか行の配列 (読むときは textOf) */
   body?: string | string[];
+  /** design-tokens (#1859): 色の役割 (明・暗)・字・余白・角・押せる大きさ・押した反応。全部省ける。型と読み方は @harmony/shared の designTokens */
+  colors?: Record<string, GenericDesignTokenColor>;
+  fontFamily?: string;
+  typeScale?: Partial<Record<"small" | "body" | "h3" | "h2" | "h1", number>>;
+  spacing?: Partial<Record<"xs" | "sm" | "md" | "lg" | "xl", number>>;
+  radius?: Partial<Record<"small" | "medium" | "large", number>>;
+  touchTarget?: { minSize?: number };
+  pressed?: { effect?: "darken" | "opacity" | "scale" | "none"; durationMs?: number };
+}
+
+/** 見た目の決めごとの色 1 つ (design-tokens の colors の値。#1859) */
+export interface GenericDesignTokenColor {
+  light: string;
+  dark?: string;
+  description?: string;
 }
 
 export interface DataContractDefinition extends GenericDefinition {
@@ -206,6 +222,7 @@ export const GENERIC_DEFINITION_KINDS: GenericDefinitionKind[] = [
   "requirement",
   "job-definition",
   "db-function",
+  "design-tokens",
 ];
 
 export const GENERIC_DEFINITION_KIND_LABELS: Record<GenericDefinitionKind, string> = {
@@ -231,6 +248,7 @@ export const GENERIC_DEFINITION_KIND_LABELS: Record<GenericDefinitionKind, strin
   requirement: "非機能要件",
   "job-definition": "ジョブ",
   "db-function": "DB の関数",
+  "design-tokens": "見た目の決めごと",
 };
 
 export const GENERIC_DEFINITION_TARGETS: GenericDefinitionTarget[] = [
