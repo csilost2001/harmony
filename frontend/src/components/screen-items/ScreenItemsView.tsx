@@ -36,6 +36,7 @@ import { ItemColumnMismatchPanel } from "./ItemColumnMismatchPanel";
 import { itemSections, layoutOrder, reorderItems } from "../../utils/itemSections";
 import { RemoteMarkerPanel } from "../common/RemoteMarkerPanel";
 import { anchorPathItem } from "@harmony/shared";
+import { isScreenMarkerOrphan, screenMarkerAnchorChoices } from "../../utils/screenMarkerAnchors";
 import { unresolvedCountByPath } from "../../utils/markerDoc";
 import { usePageCommands } from "../../hooks/usePageCommands";
 import { buildTermIndex } from "../../utils/columnSuggestion";
@@ -1002,14 +1003,14 @@ export function ScreenItemsView({ host, screenId, isActive = true, viewSwitch, e
             type="screen"
             id={screenId}
             name={selectedScreenName ?? undefined}
-            anchorChoices={file.items.filter((it) => it.id).map((it) => ({ value: anchorPathItem(it.id), label: `${it.label || it.id} (${it.id})` }))}
+            anchorChoices={screenMarkerAnchorChoices(file)}
             readOnly={false}
             anchorDoc={file}
             onMarkersChange={setItemMarkers}
             presetAnchor={markerAnchor}
             focusToken={markerFocus}
-            isOrphan={(m) => { const mm = m.anchor?.fieldPath?.match(/^\$\.items\[([^\]]+)\]$/); return !!mm && !file.items.some((it) => it.id === mm[1]); }}
-            orphanTitle="紐付く画面項目が削除されました"
+            isOrphan={(m) => isScreenMarkerOrphan(m, file)}
+            orphanTitle="紐付く画面項目・部品が削除されました"
           />
           {lintIssues.length > 0 && (
             <div className="screen-items-lint-warnings">

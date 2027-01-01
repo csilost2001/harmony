@@ -56,3 +56,8 @@
   font-size: calc(12px * var(--hm-font-scale));
 }
 html.hm-focus-mode .section-tabs { display: none; }
+
+/* スマホの幅 (768px 未満): 区分のタブが入りきらないときは横にすべらせる (#1858) */
+@media (max-width: 767.98px) {
+  .section-tabs-list { flex-shrink: 1; min-width: 0; max-width: 100%; overflow-x: auto; }
+}

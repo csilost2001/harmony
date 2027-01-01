@@ -4,6 +4,14 @@
  */
 import type { ErrorObject } from "ajv";
 
+/** 選べる値の並び。30 種までは全部、それより多いときは先頭 30 種と「ほか N 種」(#1857。前は先頭 8 種だけで、ほかがあることも書かなかった) */
+export const ENUM_CHOICES_SHOWN = 30;
+export function enumChoices(values: unknown): string {
+  if (!Array.isArray(values)) return "";
+  const shown = values.slice(0, ENUM_CHOICES_SHOWN).map(String).join(" / ");
+  return values.length > ENUM_CHOICES_SHOWN ? `${shown} ほか ${values.length - ENUM_CHOICES_SHOWN} 種` : shown;
+}
+
 const last = (path: string) => path.split("/").filter(Boolean).pop() ?? "";
 
 /**
@@ -19,7 +27,7 @@ export function describeAjvError(err: Pick<ErrorObject, "keyword" | "message" | 
     case "additionalProperties":
     case "unevaluatedProperties": return `${where}に、定義にない項目「${String(p.additionalProperty ?? p.unevaluatedProperty ?? "")}」があります`;
     case "type": return `${where}の型が違います (${String(p.type ?? "")} である必要があります)`;
-    case "enum": return `${where}の値が、決められた選択肢にありません (${Array.isArray(p.allowedValues) ? (p.allowedValues as unknown[]).slice(0, 8).join(" / ") : ""})`;
+    case "enum": return `${where}の値が、決められた選択肢にありません (${enumChoices(p.allowedValues)})`;
     case "const": return `${where}の値が、決められた値と違います`;
     case "pattern": return `${where}の形式が違います (${String(p.pattern ?? "")})`;
     case "format": return `${where}の形式が違います (${String(p.format ?? "")})`;

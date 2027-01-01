@@ -6,7 +6,7 @@
  *   (3) ヘッダー (.common-header) の操作が画面の外に出ている
  * dev server が起動していなければ自動で起動し、終了時に止める。指摘があれば終了コード 1。
  *
- * 使い方: node scripts/dev/narrow-audit.mjs [--width 1024,768] [--height 768] [--ws <workspace>] [--only a,b] [--json out.json]
+ * 使い方: node scripts/dev/narrow-audit.mjs [--width 1024,768,390] [--height 768] [--ws <workspace>] [--only a,b] [--json out.json]
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -21,7 +21,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, cur, i, arr) 
   return acc;
 }, []));
 const BASE = args.base ?? DEV_BASE_URL; // この作業フォルダの画面 (本体の作業ツリーは 5173。#1703)
-const widths = (args.width ?? "1024,768").split(",").map(Number);
+const widths = (args.width ?? "1024,768,390").split(",").map(Number);
 const height = Number(args.height ?? 768);
 const wsPath = resolveWorkspace(args.ws ?? "workspaces/dogfood-redesign-20261008");
 const only = args.only ? new Set(args.only.split(",")) : null;

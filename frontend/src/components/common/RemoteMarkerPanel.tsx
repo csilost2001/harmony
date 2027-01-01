@@ -23,6 +23,8 @@ type Props = Omit<MarkerListPanelProps, "markers" | "onChange" | "entity"> & {
 /**
  * 設計の保存とは別に、マーカーだけをその場で保存するパネル (画面など、編集中の内容にマーカーを持たない編集画面用)。
  * 追加・解決・削除は、サーバの内容へ重ねて保存する (AI が並行して足したマーカーを消さない)。
+ * 編集の会話 (ロック・作業コピー) を使わないので、閲覧中も使える。閲覧中の入力の止め方 (editMode.css の readonly-mode) から外す (#1853)。
+ * 止めたいときは readOnly を渡す (欄そのものを出さない・押せなくする)。
  */
 export function RemoteMarkerPanel({ type, id, name, onMarkersChange, ...rest }: Props) {
   const [markers, setMarkers] = useState<Marker[]>([]);
@@ -55,5 +57,5 @@ export function RemoteMarkerPanel({ type, id, name, onMarkersChange, ...rest }: 
       .catch((e) => { reportFailure(e, "マーカーの保存"); reload(); });
   };
 
-  return <MarkerListPanel {...rest} markers={markers} onChange={onChange} entity={{ type, id, name }} />;
+  return <MarkerListPanel {...rest} className={["readonly-exempt", rest.className].filter(Boolean).join(" ")} markers={markers} onChange={onChange} entity={{ type, id, name }} />;
 }

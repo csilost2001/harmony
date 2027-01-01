@@ -71,6 +71,8 @@ category: ui
 
 配置可否は `canContain()` (shared/src/screenLayout.ts) が唯一の定義。
 
+一覧表の見本 (列の名前と見本の行) は、列を次の順に探して描く (#1854): 画面項目の `presentation.columns` → `presentation.viewDefinitionId` が指すビュー定義の `columns` (見出しは `displayName`) → 項目の型が object の配列なら、その欄。どれも無い・ビュー定義が見つからないときだけ、理由の文つきの枠になる。設計の画面の紙面と設計書は、同じ関数 (`shared/src/listPreview.ts` の `resolveListColumns` / `listPreviewBody`) で作るので、サンプル値 (長い値など) と画面の状態 (データなしなど) の切り替えも同じ表に効く。横にはみ出す列は、表の枠の中で横にスクロールする。
+
 ### 2.2 原則
 
 1. **項目の定義は items[] にだけ書く**。部品は `itemRef` で参照する。同じ項目を複数の部品から参照してよい

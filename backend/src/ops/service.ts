@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
-  allowedTransitions, cleanActor, computeDrift, withoutAuthoringMarkers, effectiveStatus, isOpsEntityKind, isSafeRelPath, jsonDiff, MAX_APPROVAL_HISTORY, MAX_COMMENT_CHARS, MAX_GEN_SOURCES, MAX_MESSAGES_PER_THREAD, MAX_THREADS,
+  allowedTransitions, cleanActor, historyCarryingApprovedHash, lastApprovedEvent, lastApprovedHash, computeDrift, withoutAuthoringMarkers, effectiveStatus, isOpsEntityKind, isSafeRelPath, jsonDiff, MAX_APPROVAL_HISTORY, MAX_COMMENT_CHARS, MAX_GEN_SOURCES, MAX_MESSAGES_PER_THREAD, MAX_THREADS,
   OPS_ENTITY_LABELS, STATUS_LABELS, transitionNeeds, GEN_BASES,
   type Approval, type ApprovalState, type ApprovalStatus, type CommentTarget, type DriftRow, type GenBase, type GenOutput, type GenSource, type JsonChange, type NotifyMessage, type OpsEntityKind,
 } from "@harmony/shared";
@@ -49,30 +49,116 @@ export async function listApprovals(root: string): Promise<{ rows: ApprovalRow[]
   for (const a of value.items) {
     const h = await entityHashCandidates(root, a.kind, a.id).catch(() => null);
     const status = effectiveStatus(a, h);
-    rows.push({ ...a, status, name: await nameOfEntity(root, a.kind, a.id), nextStates: allowedTransitions(a.state).map((t) => ({ to: t.to, needs: t.needs })) });
+    rows.push({ ...a, status, name: await nameOfEntity(root, a.kind, a.id), nextStates: allowedTransitions(a.state, { stale: status === "stale" }).map((t) => ({ to: t.to, needs: t.needs })) });
   }
   return { rows, problems };
 }
 
-export async function transitionApproval(root: string, actorRaw: unknown, p: { kind: unknown; id: unknown; to: unknown; note?: unknown }): Promise<ApprovalRow> {
+// ── 承認の控え (#1856) ─────────────────────────────────────────────────────
+// 承認したときの内容の写し。生成の記録の写し (snapFile) と同じ形 (`<種類>-<id>-<印の先頭 16 桁>.json`)。承認の記録 (approvals.json) は変えず、
+// 印 (承認の履歴の hash) から写しのファイルを引く。写しは運用の記録の隠しフォルダに置き、業務アプリの git に載らない
+
+const approvalSnapDir = (root: string): string => path.join(opsDirOf(root), "approval-snapshots");
+const approvalSnapFile = (root: string, kind: OpsEntityKind, id: string, hash: string): string => path.join(approvalSnapDir(root), `${kind}-${id}-${hash.slice(0, 16)}.json`);
+
+async function writeApprovalSnapshot(root: string, kind: OpsEntityKind, id: string, hash: string, content: unknown): Promise<void> {
+  await fs.mkdir(approvalSnapDir(root), { recursive: true });
+  await ensureHiddenDir(root);
+  // 写しにはマーカーを入れない (承認の印にも入らない。AI とのやりとりで、設計の中身ではない)
+  await fs.writeFile(approvalSnapFile(root, kind, id, hash), JSON.stringify(withoutAuthoringMarkers(content)), { flag: "w", encoding: "utf-8" });
+}
+
+/** 設計の種類 → 保存前の版の種類 (fileVersions の resourceType) */
+const VERSION_TYPE: Record<OpsEntityKind, string> = {
+  screen: "screen", table: "table", processFlow: "process-flow", businessFlow: "business-flow", report: "report", sequence: "sequence", view: "view", viewDefinition: "view-definition",
+};
+
+/**
+ * 前に承認した版の中身を探す。1) 承認の控え (写し) 2) 控えが無い古い承認は、保存前の版 (.harmony-backups。新しい順に最大 20 世代) から印の合うもの。
+ * 見つからなければ null。読むだけで、何も書かない (開いただけで記録を書き換えない)
+ */
+export async function findApprovedContent(root: string, kind: OpsEntityKind, id: string, hash: string): Promise<{ content: unknown; basis: "snapshot" | "backup" } | null> {
+  try { return { content: JSON.parse(await fs.readFile(approvalSnapFile(root, kind, id, hash), "utf-8")), basis: "snapshot" }; } catch { /* 控えが無い */ }
+  const { listEntityVersions, readEntityVersion } = await import("../fileVersions.js");
+  const versions = await listEntityVersions(root, VERSION_TYPE[kind], id).catch(() => []);
+  for (const v of versions.slice(0, 20)) {
+    const content = await readEntityVersion(root, VERSION_TYPE[kind], id, v.id).catch(() => null);
+    if (content !== null && contentHashCandidates(content).includes(hash)) return { content, basis: "backup" };
+  }
+  return null;
+}
+
+export interface ApprovalDiffResult {
+  kind: OpsEntityKind; id: string; name: string; status: ApprovalStatus; state: ApprovalState | null;
+  /** 前に承認した人と時刻 (無ければ null) */
+  approved: { by: string; at: string } | null;
+  /** 前の版の出どころ。none: 承認が無い・前の版の控えが無い */
+  basis: "snapshot" | "backup" | "none";
+  /** basis が none のときの理由 (人が読む文) */
+  message?: string;
+  /** いまの版の印。承認・差し戻しのときに expectHash として返すと、見ている間に変わっていれば断る */
+  currentHash: string;
+  /** 前の版 (前に承認した内容) といまの版。マーカーは外してある */
+  before: unknown | null;
+  after: unknown | null;
+  /** 承認の依頼の理由 (最後の「承認待ち」の note) と、頼んだのが AI か */
+  request: { by: string; at: string; note?: string; ai?: boolean } | null;
+  nextStates: Array<{ to: ApprovalState; needs: string }>;
+}
+
+/** 前に承認した版と、いまの版 (変わった所の一覧は、画面が shared の summarizeApprovalChanges で作る) */
+export async function approvalDiff(root: string, kindRaw: unknown, idRaw: unknown): Promise<ApprovalDiffResult> {
+  if (!isOpsEntityKind(kindRaw) || typeof idRaw !== "string") throw new Error("設計の種類と id を指定してください");
+  const kind = kindRaw, id = idRaw;
+  const now = await readEntityJson(root, kind, id);
+  if (now === null) throw new Error(`${OPS_ENTITY_LABELS[kind]}「${id}」が見つかりません`);
+  const { value } = await approvalsStore.read(root);
+  const a = value.items.find((x) => x.kind === kind && x.id === id);
+  const status = effectiveStatus(a, contentHashCandidates(now));
+  const hash = lastApprovedHash(a);
+  const ev = lastApprovedEvent(a);
+  const reqEv = a ? [...a.history].reverse().find((h) => h.state === "review") : undefined;
+  const base = {
+    kind, id, name: await nameOfEntity(root, kind, id), status, state: a?.state ?? null, currentHash: contentHash(now),
+    approved: ev ? { by: ev.by, at: ev.at } : null,
+    after: withoutAuthoringMarkers(now),
+    request: a?.state === "review" && reqEv ? { by: reqEv.by, at: reqEv.at, ...(reqEv.note ? { note: reqEv.note } : {}), ...(reqEv.ai ? { ai: true } : {}) } : null,
+    nextStates: allowedTransitions(a?.state ?? "draft", { stale: status === "stale" }).map((t) => ({ to: t.to, needs: t.needs })),
+  };
+  if (!hash) return { ...base, basis: "none", before: null, message: ev ? "前の版は控えがありません (この承認は、控えを残す前の記録です)" : "まだ承認されていません (比べる前の版がありません)" };
+  const found = await findApprovedContent(root, kind, id, hash);
+  if (!found) return { ...base, basis: "none", before: null, message: "前の版は控えがありません" };
+  return { ...base, basis: found.basis, before: withoutAuthoringMarkers(found.content) };
+}
+
+export async function transitionApproval(root: string, actorRaw: unknown, p: { kind: unknown; id: unknown; to: unknown; note?: unknown; expectHash?: unknown }): Promise<ApprovalRow> {
   const actor = cleanActor(actorRaw);
   if (!isOpsEntityKind(p.kind) || typeof p.id !== "string") throw new Error("設計の種類と id を指定してください");
   const to = p.to as ApprovalState;
   if (!["draft", "review", "approved", "rejected"].includes(to)) throw new Error("状態が正しくありません");
   const note = typeof p.note === "string" ? p.note.trim().slice(0, 1000) : "";
-  const hash = await entityHash(root, p.kind, p.id);
+  const content = await readEntityJson(root, p.kind, p.id);
+  const hash = content === null ? null : contentHash(content);
   if (!hash) throw new Error(`${OPS_ENTITY_LABELS[p.kind]}「${p.id}」が見つかりません`);
   const kind = p.kind, id = p.id;
+  // 見た版と、いま承認する版が同じか (承認の確認を見ている間に AI などが直していれば断る。画面は読み直して差を出し直す。#1856)
+  if (typeof p.expectHash === "string" && p.expectHash && p.expectHash !== hash) {
+    throw new Error("見ている間に、この設計が変わりました。読み直して、変わった所を確かめてください");
+  }
+  const candidates = contentHashCandidates(content);
   let result: Approval | undefined;
   await approvalsStore.update(root, async (f) => {
     const cur = f.items.find((a) => a.kind === kind && a.id === id);
     const from: ApprovalState = cur?.state ?? "draft";
-    const needs = transitionNeeds(from, to);
-    if (!needs) throw new Error(`「${STATUS_LABELS[from]}」から「${STATUS_LABELS[to]}」へは、変えられません`);
+    const stale = effectiveStatus(cur, candidates) === "stale";
+    const needs = transitionNeeds(from, to, { stale });
+    if (!needs) throw new Error(`「${STATUS_LABELS[stale ? "stale" : from]}」から「${STATUS_LABELS[to]}」へは、変えられません`);
     await requireRole(root, actor, needs, `「${STATUS_LABELS[to]}」にすること`);
     if (to === "rejected" && !note) throw new Error("差し戻しには、理由を書いてください");
-    const event = { state: to, by: actor || "(名前なし)", at: new Date().toISOString(), ...(note ? { note } : {}) };
-    const next: Approval = { kind, id, state: to, ...(to === "approved" ? { hash } : {}), history: [...(cur?.history ?? []), event].slice(-MAX_APPROVAL_HISTORY) };
+    // 承認するときは、その内容の写し (承認の控え) を残す。あとで変わったときに、変わった所を見せるため (#1856)
+    if (to === "approved") await writeApprovalSnapshot(root, kind, id, hash, content);
+    const event = { state: to, by: actor || "(名前なし)", at: new Date().toISOString(), ...(note ? { note } : {}), ...(to === "approved" ? { hash } : {}) };
+    const next: Approval = { kind, id, state: to, ...(to === "approved" ? { hash } : {}), history: [...historyCarryingApprovedHash(cur), event].slice(-MAX_APPROVAL_HISTORY) };
     f.items = cur ? f.items.map((a) => (a === cur ? next : a)) : [...f.items, next];
     result = next;
     return f;
@@ -81,6 +167,38 @@ export async function transitionApproval(root: string, actorRaw: unknown, p: { k
   void recordAudit(root, { actor, action: `承認の状態を「${STATUS_LABELS[to]}」にした`, target: `${OPS_ENTITY_LABELS[kind]} ${name} (${id})`, ...(note ? { detail: note } : {}), via: "ui" });
   emitNotify(root, { event: "approval", title: `${OPS_ENTITY_LABELS[kind]}「${name}」が「${STATUS_LABELS[to]}」になりました`, lines: [`操作した人: ${actor || "(名前なし)"}`, ...(note ? [`メモ: ${note}`] : [])] });
   return { ...result!, status: to, name, nextStates: allowedTransitions(to).map((t) => ({ to: t.to, needs: t.needs })) };
+}
+
+/**
+ * AI (MCP) が、理由をつけて承認を頼む (#1857)。できるのは「承認待ち」にすることだけ。承認・差し戻しは人だけの操作で、AI の道はここにも無い。
+ * 下書き・差し戻し・承認後に変更 (承認済みで内容が変わった) から頼める。承認済みで変わっていないもの・すでに承認待ちのものは、断る
+ */
+export async function requestApprovalByAi(root: string, p: { kind: unknown; id: unknown; reason: unknown }): Promise<ApprovalRow> {
+  if (!isOpsEntityKind(p.kind) || typeof p.id !== "string") throw new Error("kind (設計の種類) と id を指定してください");
+  const reason = typeof p.reason === "string" ? p.reason.trim().slice(0, 1000) : "";
+  if (!reason) throw new Error("reason (なぜ承認を頼むか。何を変えたか) を書いてください");
+  const content = await readEntityJson(root, p.kind, p.id);
+  if (content === null) throw new Error(`${OPS_ENTITY_LABELS[p.kind]}「${p.id}」が見つかりません`);
+  const kind = p.kind, id = p.id;
+  const candidates = contentHashCandidates(content);
+  let result: Approval | undefined;
+  await approvalsStore.update(root, async (f) => {
+    const cur = f.items.find((a) => a.kind === kind && a.id === id);
+    const status = effectiveStatus(cur, candidates);
+    if (status === "review") throw new Error("すでに承認待ちです (人の承認か差し戻しを待っています)");
+    if (status === "approved") throw new Error("承認済みで、承認のあとに内容は変わっていません (頼むことはありません)");
+    const at = new Date().toISOString();
+    // 承認後に変更のときは、下書きに戻してから頼む (人の操作の「下書きに戻す → 承認を依頼」と同じ並び)。前の承認の印は履歴に残り、差の基準になる
+    const events = [...(status === "stale" ? [{ state: "draft" as const, by: "AI", at, note: "承認のあとの変更を確かめてもらうため", ai: true as const }] : []), { state: "review" as const, by: "AI", at, note: reason, ai: true as const }];
+    const next: Approval = { kind, id, state: "review", history: [...historyCarryingApprovedHash(cur), ...events].slice(-MAX_APPROVAL_HISTORY) };
+    f.items = cur ? f.items.map((a) => (a === cur ? next : a)) : [...f.items, next];
+    result = next;
+    return f;
+  });
+  const name = await nameOfEntity(root, kind, id);
+  void recordAudit(root, { actor: "AI", action: "承認を頼んだ", target: `${OPS_ENTITY_LABELS[kind]} ${name} (${id})`, detail: reason, via: "ai" });
+  emitNotify(root, { event: "approval", title: `${OPS_ENTITY_LABELS[kind]}「${name}」の承認を AI が頼みました`, lines: [`理由: ${reason}`] });
+  return { ...result!, status: "review", name, nextStates: allowedTransitions("review").map((t) => ({ to: t.to, needs: t.needs })) };
 }
 
 // ── レビューコメント ───────────────────────────────────────────────────────
@@ -303,11 +421,12 @@ export async function renameOpsRecords(root: string, entityType: string, from: s
     await approvalsStore.update(root, (f) => { f.items = f.items.map(swap); return f; });
     await commentsStore.update(root, (f) => { f.threads = f.threads.map((t) => (t.target.kind === kind && t.target.id === from ? { ...t, target: { ...t.target, id: to } } : t)); return f; });
     await generationStore.update(root, (f) => { f.outputs = f.outputs.map((o) => ({ ...o, sources: o.sources.map(swap) })); return f; });
-    const dir = snapDir(root);
-    for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
-      const prefix = `${kind}-${from}-`;
-      // 残りが「ハッシュ 16 桁 + .json」のものだけ (id にはハイフンが入るので、`cart` の接頭辞が `cart-item` の写しにも当たる)
-      if (name.startsWith(prefix) && /^[0-9a-f]{16}\.json$/.test(name.slice(prefix.length))) await fs.rename(path.join(dir, name), path.join(dir, `${kind}-${to}-${name.slice(prefix.length)}`)).catch(() => undefined);
+    for (const dir of [snapDir(root), approvalSnapDir(root)]) {
+      for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
+        const prefix = `${kind}-${from}-`;
+        // 残りが「ハッシュ 16 桁 + .json」のものだけ (id にはハイフンが入るので、`cart` の接頭辞が `cart-item` の写しにも当たる)
+        if (name.startsWith(prefix) && /^[0-9a-f]{16}\.json$/.test(name.slice(prefix.length))) await fs.rename(path.join(dir, name), path.join(dir, `${kind}-${to}-${name.slice(prefix.length)}`)).catch(() => undefined);
+      }
     }
   } catch { /* 記録が壊れている (読めない項目がある) ときは、そのまま。点検が知らせる */ }
 }

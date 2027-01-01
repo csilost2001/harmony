@@ -516,7 +516,7 @@ export function TechStackView() {
       fontFamily: "system-ui, sans-serif",
     }}>
       {/* 左ペイン: カテゴリツリー */}
-      <div style={{
+      <div className="tsv-cats" style={{
         width: 220, flexShrink: 0,
         borderRight: "1px solid var(--hm-border)",
         background: "var(--hm-surface-2)",
@@ -600,8 +600,8 @@ export function TechStackView() {
         </div>
       </div>
 
-      {/* 右ペイン: 選択サマリ + 制約違反 */}
-      <div style={{
+      {/* 右ペイン: 選択サマリ + 制約違反 (スマホの幅では出さない。同じ選択は左と中に出ている。#1858) */}
+      <div className="tsv-summary" style={{
         width: 260, flexShrink: 0,
         borderLeft: "1px solid var(--hm-border)",
         padding: 16, overflow: "auto",

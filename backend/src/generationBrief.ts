@@ -2,18 +2,18 @@
  * 生成の指示書 (designer__get_generation_brief): コードを生成する AI が、設計から集める情報を、1 つの文書にまとめる。
  *
  * 処理フローごと: 何を作るか・技術スタック・処理の流れ (言葉)・使うテーブル・規約の参照・関連する画面の項目・テスト観点・記録の呼び方。
- * 画面ごと: 項目の制約・関連する処理フロー・遷移・テスト観点・記録の呼び方。
+ * 画面ごと: 項目の制約・部品の並び (部品の木)・関連する処理フロー・遷移・テスト観点・記録の呼び方。
  * 中身 (工程の原本など) を丸ごとは載せない。必要なら get_process_flow / get_table で読む。大きさには上限がある。
  * 仕様: docs/spec/code-generation.md
  */
-import { deriveTestViewpointSheet, requiredPathParams, screenFilterProblems, screenLoadActions, screenNavProblems, walkAllSteps, walkLayout, type DesignDocInput, type DocFlow, type DocScreen, type DocTable } from "@harmony/shared";
+import { deriveTestViewpointSheet, expandComponentNode, LAYOUT_NODE_LABELS, requiredPathParams, screenFilterProblems, screenLoadActions, screenNavProblems, walkAllSteps, walkLayout, type DesignDocInput, type DocFlow, type LayoutNode, type DocScreen, type DocTable } from "@harmony/shared";
 import { loadDesignInputFromRoot } from "./designInput.js";
 import { readProject } from "./projectStorage.js";
 import { actionsOf, flowContext, storyOf } from "./handlers/designInsight.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const MAX_STORY_CHARS = 40000;
-const MAX_TABLES = 30, MAX_ITEMS = 80, MAX_CASES = 60, MAX_CONV = 60;
+const MAX_TABLES = 30, MAX_ITEMS = 80, MAX_CASES = 60, MAX_CONV = 60, MAX_LAYOUT_NODES = 300, MAX_LAYOUT_TEXT = 80;
 const more = <T,>(items: T[], max: number): { shown: T[]; extra: number } => ({ shown: items.slice(0, max), extra: Math.max(0, items.length - max) });
 
 function tableBlock(t: DocTable): string {
@@ -140,6 +140,7 @@ export async function buildGenerationBrief(root: string, args: { processFlowId?:
     out.push("## 技術スタック", "", techStack ? techStackBlock(techStack) : "(未設定)", "");
     const it = more(screen.items ?? [], MAX_ITEMS);
     out.push("## 画面項目", "", it.shown.length ? it.shown.map(itemLine).join("\n") : "(項目なし)", ...(it.extra ? [`\n(ほか ${it.extra} 件)`] : []), "");
+    out.push(...layoutTreeLines(screen, input));
     out.push(...navBriefLines(screen, input));
     out.push("## この画面から呼ぶ処理フロー", "", flows.length ? flows.map((f) => `- \`${f.meta.id}\` ${f.meta.name ?? ""} — 生成の指示書: designer__get_generation_brief { processFlowId: "${f.meta.id}" }`).join("\n") : "(なし)", "");
     out.push("## 遷移", "", outgoing.length ? outgoing.map((t) => `- → \`${t.targetScreenId}\`${t.label ? ` (${t.label})` : ""}${t.trigger ? ` 契機: ${t.trigger}` : ""}`).join("\n") : "(なし)", "");
@@ -149,6 +150,63 @@ export async function buildGenerationBrief(root: string, args: { processFlowId?:
     return out.join("\n");
   }
   throw new Error("processFlowId か screenId のどちらかを指定してください");
+}
+
+const VARIANT_TEXT: Record<string, string> = { primary: "主", secondary: "副", danger: "危険", link: "リンクの見た目", plain: "飾りなし", card: "カード", panel: "枠" };
+const TONE_TEXT: Record<string, string> = { muted: "控えめ", note: "注記", warning: "注意" };
+const ALIGN_TEXT: Record<string, string> = { left: "左寄せ", center: "中央", right: "右寄せ", between: "両端" };
+const clip = (s: string): string => { const t = s.replace(/\s+/g, " ").trim(); return t.length > MAX_LAYOUT_TEXT ? `${t.slice(0, MAX_LAYOUT_TEXT - 1)}…` : t; };
+
+/** 部品 1 つの行: ID・種類・言葉・強さ・結び先。項目に結んだ部品は、画面項目の一覧を指すだけ (制約はそちら) */
+function layoutNodeLine(n: LayoutNode): string {
+  const p = isRecord(n.props) ? n.props : {};
+  const kind = LAYOUT_NODE_LABELS[n.type] ?? String(n.type);
+  const parts: string[] = [`\`${n.id}\``, n.type === "heading" && p.level !== undefined ? `${kind} ${String(p.level)}` : kind];
+  const words = [p.title, p.label, p.text, n.type === "image" ? p.alt : undefined].find((v): v is string => typeof v === "string" && v.trim() !== "");
+  if (words) parts.push(`「${clip(words)}」`);
+  if (typeof p.variant === "string") parts.push(VARIANT_TEXT[p.variant] ?? p.variant);
+  if (typeof p.tone === "string" && p.tone !== "normal") parts.push(TONE_TEXT[p.tone] ?? p.tone);
+  if (p.columns !== undefined) parts.push(`${String(p.columns)} 列`);
+  if (p.span !== undefined) parts.push(`幅 ${String(p.span)}`);
+  if (typeof p.align === "string") parts.push(ALIGN_TEXT[p.align] ?? p.align);
+  if (p.collapsible) parts.push("畳める");
+  if (n.type === "component") parts.push(`独自部品 \`${n.componentRef ?? "?"}\``);
+  if (n.itemRef) parts.push(`→ 項目 \`${n.itemRef}\``);
+  if (typeof p.screenRef === "string") parts.push(`→ 画面 \`${p.screenRef}\``);
+  return parts.join(" ");
+}
+
+/**
+ * 部品の並び (#1855): レイアウトの部品の木を、上から順に字下げの一覧で出す。項目に結ばない部品 (見出し・文・区画・ボタン) も出す。
+ * 独自部品は、中身を展開して 1 段下に出す (ID は `<部品の ID>__<中の ID>`)。レイアウトの無い画面では何も出さない
+ */
+function layoutTreeLines(screen: DocScreen, input: DesignDocInput): string[] {
+  const nodes = screen.layout?.nodes;
+  if (!Array.isArray(nodes) || nodes.length === 0) return [];
+  const defs = input.layoutComponents ?? [];
+  const lines: string[] = [];
+  let total = 0;
+  const push = (n: LayoutNode, depth: number) => {
+    total++;
+    if (lines.length < MAX_LAYOUT_NODES) lines.push(`${"  ".repeat(depth)}- ${layoutNodeLine(n)}`);
+  };
+  try {
+    walkLayout(nodes, (n, _parent, depth) => {
+      push(n, depth);
+      if (n.type === "component") {
+        try { walkLayout(expandComponentNode(n, defs).nodes as LayoutNode[], (x, _q, d) => push(x, depth + 1 + d)); } catch { /* 壊れた独自部品は飛ばす */ }
+      }
+    });
+  } catch {
+    lines.push("- (部品の木を読めませんでした。designer__check_design で確かめてください)");
+  }
+  return [
+    "## 部品の並び (上から順。字下げが入れ子。項目の制約は「画面項目」)",
+    "",
+    ...lines,
+    ...(total > lines.length ? [`(ほか ${total - lines.length} 件。designer__get_screen_layout で全部)`] : []),
+    "",
+  ];
 }
 
 /**

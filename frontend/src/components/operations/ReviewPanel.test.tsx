@@ -44,7 +44,9 @@ describe("ヘッダーのレビューパネル", () => {
     expect(panel.textContent).not.toContain("コメント t3");
     expect(panel.textContent).not.toContain("コメント t4");
     expect(panel.textContent).toContain("承認待ち");
-    expect(screen.getByTestId("op-approval-approved")).toBeTruthy();
+    // 承認待ちは、変わった所を見る画面から承認する (ここに承認のボタンは出さない。#1856)
+    expect(screen.getByTestId("op-approval-diff")).toBeTruthy();
+    expect(screen.queryByTestId("op-approval-approved")).toBeNull();
   });
 
   it("画面の種類 (画面項目) は、画面として扱う。コマンドパレットの合図でも開く。Escape で閉じる。「連携と運用を開く」で移動する", async () => {

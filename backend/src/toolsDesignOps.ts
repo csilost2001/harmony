@@ -110,4 +110,35 @@ export const designOpsTools = [
       required: [],
     },
   },
+  {
+    name: "designer__get_approval_status",
+    description:
+      "設計の承認の状態を読みます (読み取りだけ)。status: none (未申請) / draft (下書き) / review (承認待ち) / approved (承認済み) / rejected (差し戻し) / stale (承認後に変更)。" +
+      "最後の操作 (誰が・いつ・理由)、差し戻しの理由、前の承認の控えがあるか (hasSnapshot) を返します。kind と id を省くと、承認の記録のある設計をすべて返します。" +
+      "承認と差し戻しは人だけの操作で、AI の道具はありません。承認を頼むのは designer__request_approval。",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        kind: { type: "string", enum: ["screen", "table", "processFlow", "businessFlow", "report", "sequence", "view", "viewDefinition"], description: "設計の種類 (id と一緒に指定。省略ですべて)" },
+        id: { type: "string", description: "設計の id" },
+      },
+      required: [],
+    },
+  },
+  {
+    name: "designer__request_approval",
+    description:
+      "設計の承認を、理由をつけて人に頼みます (状態を「承認待ち」にする)。人のホームの「今日やること」に理由つきで出て、人は変わった所を見て承認か差し戻しをします。" +
+      "頼めるのは 下書き・差し戻し・承認後に変更 の設計です (すでに承認待ち・承認済みで変わっていないものは断ります)。" +
+      "AI ができるのは頼むことだけで、承認・差し戻しはできません (その道具はありません)。reason には、何をなぜ変えたかを人が読める言葉で書きます (1000 字まで)。",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        kind: { type: "string", enum: ["screen", "table", "processFlow", "businessFlow", "report", "sequence", "view", "viewDefinition"], description: "設計の種類" },
+        id: { type: "string", description: "設計の id" },
+        reason: { type: "string", description: "承認を頼む理由 (例: 在庫の少ない商品だけに絞れるよう、絞り込みを足しました)" },
+      },
+      required: ["kind", "id", "reason"],
+    },
+  },
 ];

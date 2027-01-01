@@ -9,7 +9,13 @@ export const APPROVAL_STATES = ["draft", "review", "approved", "rejected"] as co
 export type ApprovalState = (typeof APPROVAL_STATES)[number];
 export const APPROVAL_LABELS: Record<ApprovalState, string> = { draft: "下書き", review: "承認待ち", approved: "承認済み", rejected: "差し戻し" };
 
-export interface ApprovalEvent { state: ApprovalState; by: string; at: string; note?: string }
+export interface ApprovalEvent {
+  state: ApprovalState; by: string; at: string; note?: string;
+  /** 承認したとき (state が approved) の内容の印。承認したときの写し (承認の控え) を引く鍵。これより前の記録には無い (#1856) */
+  hash?: string;
+  /** AI (MCP) が頼んだ承認の依頼 (#1857)。理由は note */
+  ai?: true;
+}
 export interface Approval {
   kind: OpsEntityKind;
   id: string;
@@ -37,7 +43,11 @@ export function parseApprovals(raw: unknown): Parsed<ApprovalsFile> {
     const history: ApprovalEvent[] = [];
     for (const h of Array.isArray(it.history) ? it.history.slice(-MAX_APPROVAL_HISTORY) : []) {
       if (isRecord(h) && (APPROVAL_STATES as readonly string[]).includes(h.state as string) && isIsoDateTime(h.at)) {
-        history.push({ state: h.state as ApprovalState, by: cleanActor(h.by) || "(不明)", at: h.at, ...(typeof h.note === "string" && h.note ? { note: h.note.slice(0, 1000) } : {}) });
+        history.push({
+          state: h.state as ApprovalState, by: cleanActor(h.by) || "(不明)", at: h.at, ...(typeof h.note === "string" && h.note ? { note: h.note.slice(0, 1000) } : {}),
+          ...(h.state === "approved" && typeof h.hash === "string" && /^[0-9a-f]{64}$/.test(h.hash) ? { hash: h.hash } : {}),
+          ...(h.ai === true ? { ai: true as const } : {}),
+        });
       }
     }
     value.items.push({ kind: it.kind, id: it.id, state: it.state as ApprovalState, ...(it.state === "approved" && typeof it.hash === "string" && /^[0-9a-f]{64}$/.test(it.hash) ? { hash: it.hash } : {}), history });
@@ -45,18 +55,49 @@ export function parseApprovals(raw: unknown): Parsed<ApprovalsFile> {
   return { value, problems };
 }
 
-/** 状態の遷移 (誰が行えるか)。承認・差し戻しは、承認の役割以上 */
+/**
+ * 状態の遷移 (誰が行えるか)。承認・差し戻しは、承認の役割以上。
+ * `stale` (承認のあとに内容が変わった) のときは、変わった所を見て、その場で承認し直す・差し戻すこともできる (#1856)
+ */
 export interface Transition { to: ApprovalState; needs: Role }
-export function allowedTransitions(from: ApprovalState): Transition[] {
+export function allowedTransitions(from: ApprovalState, opts: { stale?: boolean } = {}): Transition[] {
   switch (from) {
     case "draft": return [{ to: "review", needs: "editor" }];
     case "review": return [{ to: "approved", needs: "approver" }, { to: "rejected", needs: "approver" }, { to: "draft", needs: "editor" }];
-    case "approved": return [{ to: "draft", needs: "editor" }];
+    case "approved": return opts.stale ? [{ to: "approved", needs: "approver" }, { to: "rejected", needs: "approver" }, { to: "draft", needs: "editor" }] : [{ to: "draft", needs: "editor" }];
     case "rejected": return [{ to: "review", needs: "editor" }, { to: "draft", needs: "editor" }];
   }
 }
-export function transitionNeeds(from: ApprovalState, to: ApprovalState): Role | null {
-  return allowedTransitions(from).find((t) => t.to === to)?.needs ?? null;
+export function transitionNeeds(from: ApprovalState, to: ApprovalState, opts: { stale?: boolean } = {}): Role | null {
+  return allowedTransitions(from, opts).find((t) => t.to === to)?.needs ?? null;
+}
+
+/** 前に承認したときの内容の印 (いま承認済みならその印、そうでなければ、履歴の最後の承認の印)。無ければ null (#1856) */
+export function lastApprovedHash(a: Approval | undefined): string | null {
+  if (!a) return null;
+  if (a.state === "approved" && a.hash) return a.hash;
+  for (let i = a.history.length - 1; i >= 0; i--) { const h = a.history[i]; if (h.state === "approved" && h.hash) return h.hash; }
+  return null;
+}
+/**
+ * 承認済みから離れるときの履歴。控えを残す前の古い承認 (履歴の行に印が無い) は、いまの記録の最上位の印を、最後の承認の行に書き足す。
+ * 書き足さないと、承認済みでなくなったあと (下書き・承認待ち・差し戻し)、前の版を探す手がかりが無くなる (#1856)
+ */
+export function historyCarryingApprovedHash(a: Approval | undefined): ApprovalEvent[] {
+  const h = a?.history ?? [];
+  if (!a || a.state !== "approved" || !a.hash) return [...h];
+  for (let i = h.length - 1; i >= 0; i--) {
+    if (h[i].state !== "approved") continue;
+    if (h[i].hash) return [...h];
+    return h.map((e, j) => (j === i ? { ...e, hash: a.hash } : e));
+  }
+  return [...h];
+}
+/** 前の承認の履歴 (誰がいつ)。無ければ null */
+export function lastApprovedEvent(a: Approval | undefined): ApprovalEvent | null {
+  if (!a) return null;
+  for (let i = a.history.length - 1; i >= 0; i--) if (a.history[i].state === "approved") return a.history[i];
+  return null;
 }
 
 export type ApprovalStatus = "none" | ApprovalState | "stale";

@@ -1,16 +1,22 @@
 /**
  * ダッシュボードの「今日やること」(UI 改善提案 続編 第 6 弾 #116)。未保存の下書き・要確認のエラー・未解決のマーカー・要確認の警告を、
  * 先にやったほうがよい順に 1 本の列にする (画面に依存しない純関数)。
- * 順: 未保存の下書き (失うと戻せない) → 自分のメモ (今日の印) → 要確認のエラー → 未解決のマーカー (古いものから) → 要確認の警告。
+ * 順: 未保存の下書き (失うと戻せない) → 承認待ち・承認後の変更 (人の確認を待つ。#1856) → 自分のメモ (今日の印) → 要確認のエラー → 未解決のマーカー (古いものから) → 要確認の警告。
  * 要確認のエラー・警告の件数は、設計の分析の要確認の件数と同じ (読めなかったファイルも入れて渡す。同じ印の指摘も 1 件ずつ数える。#1785)。
  */
-import type { DocIssue } from "@harmony/shared";
+import { OPS_ENTITY_LABELS, type DocIssue, type OpsEntityKind } from "@harmony/shared";
 import type { DraftMeta } from "./draftStorage";
 import { markerEntityRoute, type MarkerItem } from "./markerOverview";
 import { referrerRoute } from "./references";
 import type { NotesMap } from "./personalNotes";
 
-export type TodayKind = "draft" | "note" | "error" | "marker" | "warning";
+export type TodayKind = "draft" | "approval" | "stale" | "note" | "error" | "marker" | "warning";
+
+/** 承認の記録 1 件 (連携と運用の承認の一覧の行から、今日やることに要る分だけ) */
+export interface TodayApproval {
+  kind: OpsEntityKind; id: string; name: string; status: string;
+  history: ReadonlyArray<{ state: string; by: string; at: string; note?: string; ai?: boolean }>;
+}
 
 export interface TodayTask {
   key: string;
@@ -19,9 +25,11 @@ export interface TodayTask {
   detail: string;
   /** ワークスペース配下の経路。開き先が分からないもの (設計全体にかかる指摘) は null */
   route: string | null;
+  /** 承認の確認を開く (承認待ち・承認後の変更)。route より先に使う */
+  approval?: { kind: OpsEntityKind; id: string };
 }
 
-export const TODAY_KIND_LABELS: Record<TodayKind, string> = { draft: "未保存の下書き", note: "自分のメモ", error: "要確認 (エラー)", marker: "未解決のマーカー", warning: "要確認 (警告)" };
+export const TODAY_KIND_LABELS: Record<TodayKind, string> = { draft: "未保存の下書き", approval: "承認待ち", stale: "承認後の変更", note: "自分のメモ", error: "要確認 (エラー)", marker: "未解決のマーカー", warning: "要確認 (警告)" };
 
 const DRAFT_KINDS: Record<string, { label: string; route: (id: string) => string }> = {
   table: { label: "テーブル", route: (id) => `/table/edit/${encodeURIComponent(id)}` },
@@ -46,11 +54,23 @@ const NOTE_KINDS: Record<string, { label: string; route: (id: string) => string 
   pageLayout: { label: "ページレイアウト", route: (id) => `/page-layout/edit/${encodeURIComponent(id)}` },
 };
 
-export function buildTodayTasks(src: { drafts: readonly DraftMeta[]; issues: readonly DocIssue[]; markers: readonly MarkerItem[]; notes?: NotesMap }, limit = 30): TodayTask[] {
+export function buildTodayTasks(src: { drafts: readonly DraftMeta[]; issues: readonly DocIssue[]; markers: readonly MarkerItem[]; notes?: NotesMap; approvals?: readonly TodayApproval[] }, limit = 30): TodayTask[] {
   const out: TodayTask[] = [];
   for (const d of src.drafts) {
     const meta = DRAFT_KINDS[d.kind];
     out.push({ key: `draft:${d.key}`, kind: "draft", title: `${meta?.label ?? d.kind}「${d.id}」の下書き`, detail: "保存されていない変更がブラウザに残っています", route: meta ? meta.route(d.id) : null });
+  }
+  // 承認待ち (頼んだ理由つき) → 承認後の変更。どちらも、押すと変わった所を見て承認か差し戻しができる (#1856・#1857)
+  const approvals = [...(src.approvals ?? [])].sort((a, b) => String(a.history.at(-1)?.at ?? "").localeCompare(String(b.history.at(-1)?.at ?? "")));
+  for (const a of approvals) {
+    if (a.status !== "review") continue;
+    const req = [...a.history].reverse().find((h) => h.state === "review");
+    const who = req?.ai ? "AI" : req?.by ?? "";
+    out.push({ key: `approval:${a.kind}:${a.id}`, kind: "approval", title: `${OPS_ENTITY_LABELS[a.kind]}「${a.name}」の承認`, detail: req?.note ? `${who ? `${who}: ` : ""}${clip(req.note, 80)}` : `${who ? `${who} が` : ""}承認を頼みました`, route: null, approval: { kind: a.kind, id: a.id } });
+  }
+  for (const a of approvals) {
+    if (a.status !== "stale") continue;
+    out.push({ key: `stale:${a.kind}:${a.id}`, kind: "stale", title: `${OPS_ENTITY_LABELS[a.kind]}「${a.name}」が承認のあとに変わりました`, detail: "変わった所を見て、承認し直すか差し戻します", route: null, approval: { kind: a.kind, id: a.id } });
   }
   // 自分のメモ (「今日」の印を付けたもの。新しい順)
   const todayNotes = Object.entries(src.notes ?? {}).filter(([, n]) => n.today).sort((a, b) => b[1].at.localeCompare(a[1].at));

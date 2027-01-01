@@ -2527,3 +2527,9 @@
 
 .seq-ddl-preview.open { display: block; }
 .column-flag-help { font-size: calc(12px * var(--hm-font-scale)); color: var(--hm-fg-muted); margin-right: 6px; }
+
+/* スマホの幅 (768px 未満): テーブルの編集のタブは横にすべらせる (#1858) */
+@media (max-width: 767.98px) {
+  .table-editor-tabs { padding: 0 8px; overflow-x: auto; }
+  .table-editor-tabs > button { flex-shrink: 0; }
+}

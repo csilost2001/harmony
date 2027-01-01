@@ -25,6 +25,7 @@ vi.mock("../../utils/failureToast", () => ({ reportFailure: (...a: unknown[]) =>
 vi.mock("../../store/tableStore", () => ({ saveTable: vi.fn(async () => undefined) }));
 vi.mock("../../store/processFlowStore", () => ({ createProcessFlow: vi.fn(), saveProcessFlow: vi.fn(), loadAllProcessFlows: async () => new Map() }));
 import { OperationsView } from "./OperationsView";
+import { APPROVAL_REVIEW_EVENT } from "../../utils/approvalReviewBus";
 
 const rpc: Record<string, (p: unknown) => unknown> = {};
 const calls = (m: string) => request.mock.calls.filter((c) => c[0] === m).map((c) => c[1]);
@@ -75,28 +76,34 @@ describe("連携と運用: 全体", () => {
 });
 
 describe("レビューと承認", () => {
-  it("承認の一覧に、状態・最後の操作・次の操作が出る。差し戻しは理由が空だと押せず、理由つきで送る", async () => {
-    rpc["approvals.load"] = () => ({ problems: [], rows: [{ kind: "table", id: "orders", name: "注文", state: "review", status: "review", history: [{ state: "review", by: "花子", at: "2026-10-01T09:00:00.000Z" }], nextStates: [{ to: "approved", needs: "approver" }, { to: "rejected", needs: "approver" }, { to: "draft", needs: "editor" }] }] });
-    rpc["approvals.transition"] = () => ({});
-    await open();
-    const table = await screen.findByTestId("op-approval-table");
-    expect(await within(table).findByText("注文")).toBeTruthy();
-    expect(within(table).getByTestId("op-status").textContent).toBe("承認待ち");
-    fireEvent.click(within(table).getByTestId("op-approval-rejected"));
-    expect((screen.getByTestId("op-reject-go") as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByTestId("op-reject-note"), { target: { value: "桁が足りない" } });
-    fireEvent.click(screen.getByTestId("op-reject-go"));
-    await waitFor(() => expect(calls("approvals.transition")).toEqual([{ kind: "table", id: "orders", to: "rejected", note: "桁が足りない" }]));
-    expect(toast).toHaveBeenCalledWith("「差し戻し」にしました");
+  it("承認の一覧に、状態・最後の操作・次の操作が出る。承認待ち・承認後に変更の行は、承認・差し戻しのボタンを出さず、変わった所を見る画面を開く (#1856)", async () => {
+    const row = (id: string, status: string, state: string) => ({ kind: "table", id, name: `注文${id}`, state, status, history: [{ state: "review", by: "花子", at: "2026-10-01T09:00:00.000Z" }], nextStates: [{ to: "approved", needs: "approver" }, { to: "rejected", needs: "approver" }, { to: "draft", needs: "editor" }] });
+    rpc["approvals.load"] = () => ({ problems: [], rows: [row("a", "review", "review"), row("b", "stale", "approved")] });
+    const opened: unknown[] = [];
+    const onOpen = (e: Event) => opened.push((e as CustomEvent).detail);
+    window.addEventListener(APPROVAL_REVIEW_EVENT, onOpen);
+    try {
+      await open();
+      const table = await screen.findByTestId("op-approval-table");
+      expect(await within(table).findByText("注文a")).toBeTruthy();
+      expect(within(table).getAllByTestId("op-status").map((x) => x.textContent)).toEqual(["承認待ち", "承認後に変更"]);
+      // 差を見ずに承認・差し戻しする道は無い
+      expect(within(table).queryByTestId("op-approval-approved")).toBeNull();
+      expect(within(table).queryByTestId("op-approval-rejected")).toBeNull();
+      expect(within(table).getAllByTestId("op-approval-draft")).toHaveLength(2);
+      fireEvent.click(within(table).getAllByTestId("op-approval-diff")[1]);
+      expect(opened).toEqual([{ kind: "table", id: "b" }]);
+      expect(calls("approvals.transition")).toEqual([]);
+    } finally { window.removeEventListener(APPROVAL_REVIEW_EVENT, onOpen); }
   });
 
   it("操作が断られたら (役割が足りない)、理由を失敗として知らせる", async () => {
-    rpc["approvals.load"] = () => ({ problems: [], rows: [{ kind: "table", id: "orders", name: "注文", state: "review", status: "review", history: [], nextStates: [{ to: "approved", needs: "approver" }] }] });
-    rpc["approvals.transition"] = () => { throw new Error("「承認」以上の役割が必要です"); };
+    rpc["approvals.load"] = () => ({ problems: [], rows: [{ kind: "table", id: "orders", name: "注文", state: "draft", status: "draft", history: [], nextStates: [{ to: "review", needs: "editor" }] }] });
+    rpc["approvals.transition"] = () => { throw new Error("「編集」以上の役割が必要です"); };
     await open();
-    fireEvent.click(await screen.findByTestId("op-approval-approved"));
+    fireEvent.click(await screen.findByTestId("op-approval-review"));
     await waitFor(() => expect(reportFailure).toHaveBeenCalled());
-    expect((reportFailure.mock.calls[0][0] as Error).message).toContain("「承認」以上");
+    expect((reportFailure.mock.calls[0][0] as Error).message).toContain("「編集」以上");
   });
 
   it("コメントのスレッドを、未解決・解決済みで絞れ、返信と解決ができる", async () => {

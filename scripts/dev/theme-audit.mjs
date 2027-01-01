@@ -110,6 +110,9 @@ const routes = [
   ["op-snippet", "/table/edit/cart", null, async (page) => { await page.getByTestId("snippet-open").click(); }],
   ["op-help-hint", "/screen/items/cart", null, async (page) => { await page.getByTestId("help-screenItem.id").click(); }],
   ["op-split", "/", null, async (page) => { await page.evaluate(() => { const id = location.pathname.split("/")[2]; sessionStorage.setItem(`harmony.split:${id}`, JSON.stringify({ path: "/table/list", label: "テーブル一覧", tabId: null })); }); await page.reload(); await page.waitForTimeout(2500); }],
+  // 承認の確認 (#1856): URL の ?approval= で開く。図の部品を押すと、印を付ける欄が出る
+  ["approval-review", "/?approval=screen:product-search"],
+  ["approval-review-pin", "/?approval=screen:product-search", null, async (page) => { await page.getByTestId("apr-figure-after").locator("[data-node-id]").first().click(); await page.getByTestId("apr-pin").waitFor({ timeout: 5000 }); }],
   ["report-list", "/report/list"], ["report-edit", `/report/edit/${firstId("reports") ?? "delivery-note"}`],
   ["business-flow-list", "/business-flow/list"], ["business-flow-edit", `/business-flow/edit/${firstId("business-flows") ?? "order-to-shipment"}`],
 ].filter(([n]) => !only || only.has(n));
