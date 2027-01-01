@@ -233,7 +233,7 @@
           "additionalProperties": false,
           "properties": {
             "label": { "type": "string", "minLength": 1, "description": "ボタンの文言 (例: 「取引を入力する」)。" },
-            "screenRef": { "$ref": "common.v3.schema.json#/$defs/EntityId", "x-ref-kind": "screen", "description": "行き先の画面 id。" }
+            "screenRef": { "$ref": "common.v3.schema.json#/$defs/EntityId", "description": "行き先の画面 id。無い画面は点検 (layoutComponents の missing-screen) が知らせる。link / button の screenRef と同じく x-ref-kind は付けない (integrity.ts の汎用の参照の検査と二重に指摘しないため)。" }
           }
         },
         "loading": { "type": "string", "enum": ["skeleton", "spinner"], "description": "読み込み中の出し方 (#1859)。skeleton = 形だけの骨組み / spinner = 回る印。一覧表・項目・区画・入力フォーム・独自部品で使う。省くと骨組み。" },
