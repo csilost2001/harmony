@@ -33,7 +33,8 @@
 /* 図 (紙面)。紙面そのものはスクロールさせず、外側がスクロールする (囲みの位置を測るため) */
 .apr-figure { position: relative; flex: 1; min-height: 0; overflow: auto; border-radius: 8px; background: var(--hm-surface-3); }
 .apr-figure .sld-canvas-scroll { overflow: visible; padding: 12px; background-image: none; flex: none; }
-.apr-figure .sld-paper { max-width: 100%; }
+/* 紙面の幅の動き (画面デザイナの 0.15 秒) は、ここでは止める。動く間は囲みが部品に追いつかない (#1856) */
+.apr-figure .sld-paper { max-width: 100%; transition: none; }
 .apr-figure .sld-node { cursor: pointer; }
 .apr-figure .sld-node-tag, .apr-figure .sld-node:hover > .sld-node-tag { display: none; }
 .apr-figure-empty { display: flex; align-items: center; justify-content: center; color: var(--hm-fg-muted); min-height: 200px; }

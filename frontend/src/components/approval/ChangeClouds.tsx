@@ -5,7 +5,7 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
 
 export interface CloudTarget { no: number; ids: readonly string[] }
-interface Box { no: number; x: number; y: number; w: number; h: number }
+interface Box { no: number; ids: string; x: number; y: number; w: number; h: number }
 
 /** 四角の周りを、外へふくらむ弧でなぞる (時計回り) */
 export function cloudPath(x: number, y: number, w: number, h: number, bump = 9): string {
@@ -40,7 +40,7 @@ export function ChangeClouds({ hostRef, targets, current, deps }: { hostRef: Ref
         }
         if (x1 === Infinity) continue;
         const pad = 6;
-        out.push({ no: t.no, x: x1 - hr.left + host.scrollLeft - pad, y: y1 - hr.top + host.scrollTop - pad, w: x2 - x1 + pad * 2, h: y2 - y1 + pad * 2 });
+        out.push({ no: t.no, ids: t.ids.join(" "), x: x1 - hr.left + host.scrollLeft - pad, y: y1 - hr.top + host.scrollTop - pad, w: x2 - x1 + pad * 2, h: y2 - y1 + pad * 2 });
       }
       setBoxes(out);
       setSize({ w: host.scrollWidth, h: host.scrollHeight });
@@ -57,8 +57,12 @@ export function ChangeClouds({ hostRef, targets, current, deps }: { hostRef: Ref
       later();
     });
     mo.observe(host, { childList: true, subtree: true });
+    // 幅などの動き (transition) の終わりと、文字の書体が届いたあと (文字の幅が変わる) にも測り直す
+    host.addEventListener("transitionend", later);
+    let alive = true;
+    void document.fonts?.ready.then(() => { if (alive) later(); });
     const t1 = window.setTimeout(later, 300), t2 = window.setTimeout(later, 1200);
-    return () => { ro.disconnect(); mo.disconnect(); cancelAnimationFrame(raf); window.clearTimeout(t1); window.clearTimeout(t2); };
+    return () => { alive = false; host.removeEventListener("transitionend", later); ro.disconnect(); mo.disconnect(); cancelAnimationFrame(raf); window.clearTimeout(t1); window.clearTimeout(t2); };
   }, [hostRef, targets, deps]);
 
   return (
@@ -67,7 +71,7 @@ export function ChangeClouds({ hostRef, targets, current, deps }: { hostRef: Ref
         const on = current === null || current === b.no;
         const tx = b.x + b.w - 4, ty = b.y - 4, s = 26;
         return (
-          <g key={`${b.no}:${b.x}:${b.y}`} className={`apr-cloud${on ? " is-on" : ""}`} data-testid="apr-cloud" data-no={b.no}>
+          <g key={`${b.no}:${b.x}:${b.y}`} className={`apr-cloud${on ? " is-on" : ""}`} data-testid="apr-cloud" data-no={b.no} data-ids={b.ids}>
             <path d={cloudPath(b.x, b.y, Math.max(b.w, 24), Math.max(b.h, 18))} />
             <polygon points={`${tx},${ty - s * 0.55} ${tx + s * 0.55},${ty + s * 0.4} ${tx - s * 0.55},${ty + s * 0.4}`} />
             <text x={tx} y={ty + s * 0.3}>{b.no}</text>
