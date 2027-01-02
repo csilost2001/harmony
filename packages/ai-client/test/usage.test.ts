@@ -65,6 +65,38 @@ describe("上限 (usageStore)", () => {
     expect(records).toBe(0);
   });
 
+  it("時間切れのあとに check が遅れて allowed を返したら、record が 1 回だけ来る (送らない・attempts 0)", async () => {
+    const before = server.received.length;
+    const records: AiUsageEntry[] = [];
+    const client = createAiClient({
+      getSecret: () => "sk-x",
+      usageStore: {
+        check: () => new Promise((r) => setTimeout(() => r({ allowed: true }), 250)),
+        record: (e) => void records.push(e),
+      },
+    });
+    const e = await client.call({ modelEndpoint: ep(), messages: [{ role: "user", content: "x" }], timeoutMs: 80, purpose: "late" }).catch((x) => x);
+    expect(e.code).toBe("timeout");
+    expect(records).toHaveLength(0);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ outcome: "timeout", attempts: 0, usage: null, servedModel: null, purpose: "late", callId: e.callId });
+    expect(records[0].cost.status).toBe("unknown");
+    expect(server.received.length).toBe(before);
+  });
+
+  it("時間切れのあとに check が断ったときは、record を呼ばない", async () => {
+    let records = 0;
+    const client = createAiClient({
+      getSecret: () => "sk-x",
+      usageStore: { check: () => new Promise((r) => setTimeout(() => r({ allowed: false }), 150)), record: () => void records++ },
+    });
+    const e = await client.call({ modelEndpoint: ep(), messages: [{ role: "user", content: "x" }], timeoutMs: 50 }).catch((x) => x);
+    expect(e.code).toBe("timeout");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(records).toBe(0);
+  });
+
   it("getSecret が返らないときも signal の中止で aborted になり、送らない", async () => {
     const before = server.received.length;
     const client = createAiClient({ getSecret: () => new Promise<string>(() => undefined) });

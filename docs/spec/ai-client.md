@@ -397,7 +397,7 @@ createAiClient({ getSecret: () => null, providers: { "*": fake } });
 
 1〜3 で止まったときは AI に何も送らず、`record` も呼ばない。
 
-`timeoutMs` (再送も含めた全体の時間) と `signal` の中止は、1 のすぐあとから数える。2 の `getSecret` と 3 の `check` (アプリの DB など) が返らないときも、時間切れで `timeout`・中止で `aborted` になる (送っていないので `record` は呼ばない)。
+`timeoutMs` (再送も含めた全体の時間) と `signal` の中止は、1 のすぐあとから数える。2 の `getSecret` と 3 の `check` (アプリの DB など) が返らないときも、時間切れで `timeout`・中止で `aborted` になる (送っていない)。そのあと遅れて `check` が `allowed` を返したときは、`record` を 1 回だけ呼ぶ (`outcome` は `timeout` / `aborted`・`attempts` 0・`usage` null・`cost` は `unknown`。`check` で仮に足した額を外せるように)。`check` が返らない・断った・投げたときは `record` を呼ばない。
 
 **同時に呼ぶとき:** `check` が見る合計には、まだ終わっていない呼び出しが入っていない。厳しく守りたいアプリは、`check` で `estimatedMaxCost` を `callId` で仮に足し、`record` で本当の額に置き換える。アプリが落ちて `record` が来なかった仮の額は、しばらくして外す。
 
@@ -571,7 +571,7 @@ Claude を OpenAI 互換の口で呼ぶことはしない。公式が「試し�
 | 使った量が分からない (`usage` が null: 時間切れ・中止・切断) ときの費用は `unknown` | 0 円として `known` にする: 料金はかかったかもしれないので、0 円と出すと少なく見える。上限の計算は `estimatedMaxCost` を使う (3.1) | `src/prices.ts` の `estimateCost` で、`usage` が null のときに 0 を返す |
 | `auth` を省いた `modelEndpoint` は、`ollama` なら鍵なし、`anthropic` / `openai` は `invalid_request`。`getSecret` が投げたときは `missing_key` | 省いたら `@secret.anthropicApiKey` のような決まった名前を探す: 設定に書いていない鍵を勝手に使うと、どの鍵で払ったかが読めない。`getSecret` の失敗を `usage_store_failed` のような別の code にする: 3.2 の表に無い | `src/client.ts` の `endpointIssues` と `resolveProvider` |
 | OpenAI 互換の口の `effort`: `max` は `xhigh` に下げ、考えないモデルに断られたら外して 1 回だけ送り直す (4.2) | (1) `modelEndpoint.defaults` に書いた `effort` だけを送る: 工程の `parameters` に書いた `effort: low` が OpenAI 互換では効かなくなり、設定の置き場所で意味が変わる。(2) OpenAI 互換には送らずに `warnings`: 考えるモデル (o 系・gpt-5 系・vLLM の推論モデル) で、費用と待ち時間を下げられない。(3) 断られたら `rejected` のまま: `modelEndpoint` を替えるだけで動く、という約束に合わない | `src/providers/openaiCompatible.ts` の `reasoning_effort` の所と `rejectsReasoningEffort` を消す (そのまま送る形に戻る) |
-| 時間切れと中止を、鍵の読み出しと上限の確かめより前から数える (3.1) | 送るところから数える (前の形): アプリの `check` や `getSecret` が返らないと、`call` が待ち続ける。3 章の「再送も含めた全体の時間」に合わない | `src/client.ts` の `prepare` を、時間の監視の前に戻す |
+| 時間切れと中止を、鍵の読み出しと上限の確かめより前から数える。先に抜けたあと遅れて `check` が `allowed` を返したら、`record` を 1 回呼ぶ (3.1) | 送るところから数える (前の形): アプリの `check` や `getSecret` が返らないと、`call` が待ち続ける。3 章の「再送も含めた全体の時間」に合わない | `src/client.ts` の `prepare` を、時間の監視の前に戻す (遅れて allowed が来たときの `record` も消す) |
 | 本物の OpenAI 互換のサーバーの確かめは、llama.cpp の `llama-server` で行った (Ollama は手元に無かった) | Ollama を入れる: 配布が大きい (1.7 GB)。口は同じ Chat Completions | Ollama で `npm run live -- --openai-compatible http://127.0.0.1:11434/v1 --model <名前>` を流し、README の「確かめた相手」に足す |
 
 ### 10.1 確かめた相手
