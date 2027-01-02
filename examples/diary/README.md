@@ -118,7 +118,7 @@ examples/diary/
 | 画像 alt | `low` | 1,700 / 300 トークン | ~$0.01 |
 
 **1 投稿フル使用で ~$0.19 (約 30 円)、月 30 投稿で ~$6 (約 900 円)** (Anthropic API 課金前提。1 ドル 150 円)。
-`maxTokens` (16000) は上限で、使った分だけかかる。実際の費用は、部品の使用量の記録 (`costUsd`) で見る。
+`maxTokens` (16000) は上限で、使った分だけかかる。実際の費用は、部品の使用量の記録 (`AiUsageEntry.cost.usd`) で見る。
 費用を抑えるには、catalog の `model` を小さいモデル (`claude-haiku-5-5`: 入力 $0.10 / 出力 $0.50) にするか、`provider` を `openai` / `ollama` (OpenAI 互換の口) に替える (設計の catalog を直すだけ)。
 
 ## 動作確認済 (dogfood)

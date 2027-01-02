@@ -408,10 +408,14 @@ function checkDesignLintRaw(input: DesignDocInput): DocIssue[] {
           if (ep?.provider === "anthropic") {
             const own = isRecord(x.parameters) ? x.parameters : {};
             const defs = isRecord(ep.defaults) ? ep.defaults : {};
-            const unsent = CLAUDE_UNSENT_PARAMS.filter((k) => own[k] !== undefined || defs[k] !== undefined);
-            if (unsent.length > 0) {
-              const where = unsent.map((k) => (own[k] !== undefined ? `parameters.${k}` : `modelEndpoints.${x.modelRef}.defaults.${k}`)).join("・");
-              stepIssue("warning", at, `Claude に送られない推論パラメータ (${where}) があります。いまの Claude は temperature / topP / topK を受けないので、作るコードは送りません。考える量は effort (low〜max)、答えの長さは maxTokens で決め、この欄は消してください (parameters)`, "parameters");
+            const inStep = CLAUDE_UNSENT_PARAMS.filter((k) => own[k] !== undefined);
+            const inCatalog = CLAUDE_UNSENT_PARAMS.filter((k) => own[k] === undefined && defs[k] !== undefined);
+            if (inStep.length + inCatalog.length > 0) {
+              const where = [...inStep.map((k) => `parameters.${k}`), ...inCatalog.map((k) => `modelEndpoints.${x.modelRef}.defaults.${k}`)].join("・");
+              const fix = inStep.length > 0
+                ? `工程の欄を消してください${inCatalog.length > 0 ? ` (目録の modelEndpoints.${x.modelRef}.defaults からも消す)` : ""} (parameters)`
+                : `目録 (modelEndpoints.${x.modelRef}.defaults) から消してください`;
+              stepIssue("warning", at, `Claude に送られない推論パラメータ (${where}) があります。いまの Claude は temperature / topP / topK を受けないので、作るコードは送りません。考える量は effort (low〜max)、答えの長さは maxTokens で決め、${fix}`, inStep.length > 0 ? "parameters" : undefined);
             }
           }
         }

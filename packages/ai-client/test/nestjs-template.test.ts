@@ -7,8 +7,10 @@
  * - 鍵が無いときは 503 AI_CREDENTIAL_MISSING、形が違うときは 502 AI_RESPONSE_FORMAT_VIOLATION
  *
  * @nestjs/common は、ここで使う形 (HttpException・Logger・デコレーター) だけを偽物にする。
+ * 型検査: ひな形の 4 つの塊 (service・module・catalog・NestJS を使わない例) を、部品の型 (src/index.ts) で strict に検査する。
  */
-import { readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -71,6 +73,58 @@ function loadTemplate(): { AiRuntimeService: new (catalogs: unknown, store?: unk
   return mod.exports as never;
 }
 
+const NEST_COMMON_DTS = `export declare class HttpException extends Error { constructor(response: string | Record<string, unknown>, status: number); getStatus(): number; }
+export declare function Inject(token: unknown): ParameterDecorator & PropertyDecorator;
+export declare function Injectable(): ClassDecorator;
+export declare function Optional(): ParameterDecorator;
+export declare function Module(meta: unknown): ClassDecorator;
+export declare class Logger { constructor(context: string); debug(m: string): void; warn(m: string): void; }
+`;
+
+describe("ひな形のコードの型検査", () => {
+  it("4 つの塊が、部品の型で strict に通る (resolveJsonModule で ai-catalogs.json を読む)", () => {
+    const md = readFileSync(TEMPLATE, "utf8");
+    const dir = mkdtempSync(join(tmpdir(), "ai-template-"));
+    try {
+      mkdirSync(join(dir, "src", "ai"), { recursive: true });
+      mkdirSync(join(dir, "node_modules", "@nestjs", "common"), { recursive: true });
+      writeFileSync(join(dir, "node_modules", "@nestjs", "common", "index.d.ts"), NEST_COMMON_DTS);
+      const files = {
+        "src/ai/ai-runtime.service.ts": codeBlock(md, "// src/ai/ai-runtime.service.ts"),
+        "src/ai/ai.module.ts": codeBlock(md, "// src/ai/ai.module.ts"),
+        "src/ai/ai-catalog.service.ts": codeBlock(md, "// src/ai/ai-catalog.service.ts"),
+        "src/suggest-tags.ts": codeBlock(md, "import { createAiClient, isAiError, resolveModelEndpoint"),
+      };
+      for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
+      // 生成時に merge して書く catalog の形 (diary の目録)
+      const ext = JSON.parse(readFileSync(join(DIARY, "catalogs", "external.json"), "utf8"));
+      writeFileSync(join(dir, "src", "ai-catalogs.json"), JSON.stringify({ modelEndpoints: ext.modelEndpoints, secrets: ext.secrets ?? {} }));
+      const program = ts.createProgram(
+        Object.keys(files).map((f) => join(dir, f)),
+        {
+          strict: true,
+          noEmit: true,
+          target: ts.ScriptTarget.ES2022,
+          module: ts.ModuleKind.CommonJS,
+          moduleResolution: ts.ModuleResolutionKind.Node10,
+          ignoreDeprecations: "6.0",
+          experimentalDecorators: true,
+          emitDecoratorMetadata: true,
+          resolveJsonModule: true,
+          skipLibCheck: true,
+          types: ["node"],
+          typeRoots: [join(__dirname, "..", "node_modules", "@types")],
+          paths: { "@harmony/ai-client": [join(__dirname, "..", "src", "index.ts")] },
+        },
+      );
+      const diags = ts.getPreEmitDiagnostics(program).map((d) => `${d.file ? d.file.fileName.slice(dir.length) : ""}: ${ts.flattenDiagnosticMessageText(d.messageText, "\n")}`);
+      expect(diags).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 /** 設計の工程の `@inputs.<名前>` を値に置き換える (生成する業務 Service がすること) */
 const fill = (text: string, inputs: Record<string, string>) => text.replace(/@inputs\.(\w+)/g, (_, k) => inputs[k] ?? "");
 
@@ -127,6 +181,15 @@ describe("NestJS のひな形 AiRuntimeService (diary のタグ提案)", () => {
     expect(body.output_config.format.type).toBe("json_schema");
     expect(body.system).toContain("タグ付け専門家");
     expect(body.messages[0].content).toContain("清水寺");
+  });
+
+  it("工程の parameters が目録の defaults より優先され、temperature は送られない", async () => {
+    reply = () => ({ body: claudeMessage(JSON.stringify(tags)) });
+    await service().invoke({ ...request(), inferenceParameters: { temperature: 0.2, maxTokens: 800 } });
+    const body = server.received[0].body;
+    expect(body.max_tokens).toBe(800);
+    expect(body.output_config.effort).toBe("low"); // 工程に無い欄は目録のまま
+    expect(body).not.toHaveProperty("temperature");
   });
 
   it("鍵が無いときは 503 AI_CREDENTIAL_MISSING (送らない)", async () => {

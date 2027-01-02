@@ -1146,7 +1146,7 @@ Spring Boot 出力には **必ず** Maven Wrapper を verbatim コピー同梱�
   src/ai/ai-runtime.service.ts
   src/ai/ai.module.ts
   src/ai/ai-catalog.service.ts
-  src/ai-catalogs.json                   (catalog を merge したもの。鍵は入れない)
+  src/ai-catalogs.json                   (catalog を merge したもの。鍵は入れない。ai-catalog.service.ts が import で読むので tsconfig に "resolveJsonModule": true)
   vendor/harmony-ai-client-<版>.tgz      (AI を呼ぶ共通の部品。GitHub Release から取る)
 
   # externalSystem の工程があるときだけ (Step 3-F・EXTERNAL_SYSTEM.md):

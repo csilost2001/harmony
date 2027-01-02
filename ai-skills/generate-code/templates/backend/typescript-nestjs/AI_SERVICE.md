@@ -180,7 +180,11 @@ export class AiRuntimeService {
       // 鍵は呼ぶたびに読む (貼り直した鍵がすぐ効く。image の組み立てのときには読まない)
       getSecret: (key) => {
         const secret = this.catalogs.resolveSecret(key);
-        return secret?.source === 'env' ? process.env[secret.name] : undefined;
+        if (!secret) return undefined;
+        if (secret.source === 'env') return process.env[secret.name];
+        // env 以外 (vault など) は、このひな形では読まない。読むならここに足す (足さなければ 503 AI_CREDENTIAL_MISSING)
+        this.logger.warn(`secrets.${key} の source "${secret.source}" は読めません (env だけ)`);
+        return undefined;
       },
       usageStore,
     });
@@ -253,13 +257,19 @@ function toPartMessage(m: AiMessage): PartMessage {
   return { role, content: m.content.map(toPartBlock) };
 }
 
+type PartImageType = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif';
+const IMAGE_TYPES: readonly PartImageType[] = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
 function toPartBlock(b: AiContentBlock): PartContentBlock {
   if (b.type === 'text') return { type: 'text', text: b.text ?? '' };
   if (b.type === 'image' && b.source) {
     const s = b.source;
     if (s.kind === 'url') return { type: 'image', source: { kind: 'url', url: s.url } };
     if (s.kind === 'base64') {
-      return { type: 'image', source: { kind: 'base64', data: s.data, mediaType: s.mediaType as 'image/png' } };
+      if (!IMAGE_TYPES.includes(s.mediaType as PartImageType)) {
+        throw new HttpException({ code: 'AI_FEATURE_NOT_SUPPORTED', message: `画像の種類 ${s.mediaType} は送れません (jpeg / png / webp / gif)` }, 400);
+      }
+      return { type: 'image', source: { kind: 'base64', data: s.data, mediaType: s.mediaType as PartImageType } };
     }
     throw new HttpException(
       { code: 'AI_FEATURE_NOT_SUPPORTED', message: 'fileRef の画像は、業務 Service で base64 に直してから渡してください' },
@@ -312,14 +322,14 @@ export class AiModule {}
 ```typescript
 // src/ai/ai-catalog.service.ts
 import { Injectable } from '@nestjs/common';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+// import で読む (tsc が dist/ に写す。readFileSync で読むと build の出力に入らず、起動で落ちる)。tsconfig に "resolveJsonModule": true が要る
+import * as catalogsJson from '../ai-catalogs.json';
 import type { AiCatalogProvider, ModelEndpointEntry, SecretEntry } from './ai-runtime.service';
 
-/** 生成時に catalog を merge して書いた ai-catalogs.json を読む (flow level が project level より優先) */
+/** 生成時に catalog を merge して書いた ai-catalogs.json (flow level が project level より優先) */
 @Injectable()
 export class AiCatalogService implements AiCatalogProvider {
-  private readonly data = JSON.parse(readFileSync(join(__dirname, '..', 'ai-catalogs.json'), 'utf8')) as {
+  private readonly data = catalogsJson as unknown as {
     modelEndpoints: Record<string, ModelEndpointEntry>;
     secrets: Record<string, SecretEntry>;
   };
@@ -334,15 +344,36 @@ export class AiCatalogService implements AiCatalogProvider {
 
 `ai-catalogs.json` は、生成時に `<workspace>/harmony/catalogs/external.json` (project level) と
 全 ProcessFlow の `context.catalogs.modelEndpoints` (flow level) を merge して `src/ai-catalogs.json` に書く
-(build で `dist/` に写る。鍵そのものは入れない。`secrets` は env の名前だけ)。
+(鍵そのものは入れない。`secrets` は env の名前だけ)。`ai-catalog.service.ts` が **import で読む**ので、tsc が build の出力 (`dist/src/ai-catalogs.json`) に写す。
+そのため生成する `tsconfig.json` の `compilerOptions` に `"resolveJsonModule": true` を入れる (無いと型検査で落ちる)。`readFileSync` で読む形にしない (出力に写らず、起動で落ちる)。
 
 ## NestJS を使わないアプリ
 
 部品は枠組みに依存しない。Service の形を使わないアプリは、部品を直に呼ぶ。
 
 ```typescript
-import { createAiClient, isAiError, resolveModelEndpoint } from '@harmony/ai-client';
-import catalogs from './ai-catalogs.json';
+import { createAiClient, isAiError, resolveModelEndpoint, type ModelEndpoint } from '@harmony/ai-client';
+import * as catalogsJson from './ai-catalogs.json'; // tsconfig に "resolveJsonModule": true
+
+// JSON の import は "low" などを string に広げるので、型を付け直す
+const catalogs = catalogsJson as unknown as { modelEndpoints: Record<string, ModelEndpoint> };
+// 設計の工程の responseFormat.schema をそのまま写した定数 (diary の ai-tag-suggest)
+const TAG_SUGGEST_SCHEMA = {
+  type: 'object',
+  required: ['tags'],
+  properties: {
+    tags: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['slug', 'name', 'confidence'],
+        properties: { slug: { type: 'string', pattern: '^[a-z0-9]+(-[a-z0-9]+)*$' }, name: { type: 'string' }, confidence: { type: 'number', minimum: 0, maximum: 1 } },
+        additionalProperties: false,
+      },
+    },
+  },
+  additionalProperties: false,
+};
 
 const ai = createAiClient({ getSecret: (key) => (key === 'anthropicApiKey' ? process.env.ANTHROPIC_API_KEY : undefined) });
 
@@ -498,15 +529,16 @@ const aiResponse = await this.aiRuntime.invoke({
 
 ## outcomes.failure の Service 側ハンドリング
 
-`AiRuntimeService.invoke()` が `HttpException(502)` を throw するため、業務 Service は
-**何も catch しなければ outcomes.failure.action="abort" の挙動になる** (NestJS が exception filter で
-502 をそのままレスポンス化)。
+`AiRuntimeService.invoke()` は失敗を `HttpException` で throw する (上の「失敗の返し方」: 503 鍵が無い / 502 形の違い・提供元の失敗 / 429 上限 / 501 動かせない機能 / 500 catalog に無い)。
+業務 Service は **何も catch しなければ outcomes.failure.action="abort" の挙動になる** (NestJS が exception filter で
+その status のままレスポンス化)。`continue` / `compensate` で吸収するときは、status を 1 つに決め打ちせず、AI の失敗の全部 (503・502・429) を見る。
+設計の誤り (500 `UNKNOWN_MODEL_REF`・501 `AI_FEATURE_NOT_SUPPORTED`) は吸収しない。
 
 `outcomes.failure.action` 別の追加パターン (schema enum: `continue` / `abort` / `compensate`):
 
 | action | 業務 Service 側の処理 |
 |---|---|
-| `abort` (default) | 何もしない (502 がそのまま伝搬) |
+| `abort` (default) | 何もしない (`invoke()` の status がそのまま伝搬) |
 | `continue` | `try { ... } catch (e) { ... }` で吸収 + alternative path の step を実行 |
 | `compensate` | catch + 補償 step (`sideEffects[]`) を実行。TX 内なら DB rollback を併用 |
 
@@ -515,6 +547,9 @@ const aiResponse = await this.aiRuntime.invoke({
 codegen は **`Map<LocalId, generatedMethodName>`** を保持して dispatch する。生成パターン:
 
 ```typescript
+// AI の呼び出しの失敗 (鍵が無い 503・形の違い / 提供元の失敗 502・上限 429)。設計の誤り (500 / 501) は含めない
+const AI_FAILURE_STATUSES = [502, 503, 429];
+
 // codegen が以下のような dispatch table を生成 (各 step に対し 1 method)
 private async dispatchStep(stepId: string, ctx: StepCtx): Promise<unknown> {
   switch (stepId) {
@@ -528,7 +563,7 @@ private async dispatchStep(stepId: string, ctx: StepCtx): Promise<unknown> {
 try {
   const aiResponse = await this.aiRuntime.invoke({ ... });
 } catch (e) {
-  if (e instanceof HttpException && e.getStatus() === 502) {
+  if (e instanceof HttpException && AI_FAILURE_STATUSES.includes(e.getStatus())) {
     // outcomes.failure: { action: 'continue', jumpTo: 'step-09' }
     return await this.dispatchStep('step-09', ctx);
   }
@@ -542,7 +577,7 @@ try {
 try {
   const aiResponse = await this.aiRuntime.invoke({ ... });
 } catch (e) {
-  if (e instanceof HttpException && e.getStatus() === 502) {
+  if (e instanceof HttpException && AI_FAILURE_STATUSES.includes(e.getStatus())) {
     // step.outcomes.failure → catalog.errors.AI_API_ERROR.responseId="502-ai-error"
     //   → responses["502-ai-error"].status=502, body={code:"AI_API_ERROR", ...}
     throw new HttpException({ code: 'AI_API_ERROR', message: '...' }, 502);

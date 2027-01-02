@@ -157,8 +157,8 @@ echo "ANTHROPIC_API_KEY=sk-ant-xxx" >> .env.test
 npx jest ai-tag-suggest.e2e-spec.ts --runInBand
 ```
 
-**コスト**: 実 API mode テスト 1 回あたり最大 `512 tokens` 消費
-(modelEndpoint.defaults.maxTokens より)。
+**コスト**: 実 API mode テスト 1 回あたり上限 `16000 tokens`
+(modelEndpoint.defaults.maxTokens より。考える分を含む。`effort: "low"` なので実際は数百程度)。
 
 ---
 

@@ -369,7 +369,7 @@ describe('POST /api/ai/tag-suggest (AIタグ提案 E2E) [mock mode]', () => {
  *   RUN_AI_INTEGRATION=1 ANTHROPIC_API_KEY=<key> npx jest ai-tag-suggest.e2e-spec.ts --runInBand
  *
  * 注意: 実際の anthropic API (claude-opus-5-6) を叩くため、API コストが発生する。
- *       1 テストあたり最大 512 tokens 消費 (modelEndpoint.defaults.maxTokens より)。
+ *       1 テストあたり上限 16000 tokens (modelEndpoint.defaults.maxTokens。考える分を含む。effort: low なので実際は数百程度)。
  *
  * NOTE: `describe.skipIf` は Vitest 専用 API。jest では TypeError になるため
  *       ternary パターン (jest + vitest 両互換) を使用する。

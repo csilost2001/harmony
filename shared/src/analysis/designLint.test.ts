@@ -205,7 +205,11 @@ describe("checkDesignLint (設計の書き間違い)", () => {
     const j = base();
     j.projectCatalogs = { modelEndpoints: { claude: { provider: "anthropic", model: "claude-haiku-5-5", defaults: { temperature: 0 } } } };
     flowOf(j).actions[0].steps.push({ id: "s-7", kind: "aiCall", modelRef: "claude", messages: [], parameters: { effort: "low", maxTokens: 16000 } });
-    expect(msgs(j)).toContain("modelEndpoints.claude.defaults.temperature");
+    expect(msgs(j)).toContain("modelEndpoints.claude.defaults.temperature) があります");
+    expect(msgs(j)).toContain("目録 (modelEndpoints.claude.defaults) から消してください");
+    const onlyCatalog = checkDesignLint(j).find((x) => /Claude に送られない/.test(x.detail ?? x.message));
+    expect(onlyCatalog?.location?.field).toBeUndefined();
+    expect(checkDesignLint(i).find((x) => /Claude に送られない/.test(x.detail ?? x.message))?.location?.field).toBe("parameters");
     (j.projectCatalogs.modelEndpoints as Record<string, { defaults: unknown }>).claude.defaults = { maxTokens: 16000 };
     expect(checkDesignLint(j)).toEqual([]);
   });
