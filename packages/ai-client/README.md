@@ -16,9 +16,9 @@
 
 ```bash
 mkdir -p vendor
-curl -fsSLo vendor/harmony-ai-client-0.1.0.tgz \
-  https://github.com/csilost2001/harmony/releases/download/ai-client-v0.1.0/harmony-ai-client-0.1.0.tgz
-sha256sum vendor/harmony-ai-client-0.1.0.tgz   # Release に付けた .sha256 と同じか確かめる
+(cd vendor && curl -fsSLO https://github.com/csilost2001/harmony/releases/download/ai-client-v0.1.0/harmony-ai-client-0.1.0.tgz \
+  && curl -fsSLO https://github.com/csilost2001/harmony/releases/download/ai-client-v0.1.0/harmony-ai-client-0.1.0.tgz.sha256 \
+  && sha256sum -c harmony-ai-client-0.1.0.tgz.sha256 && rm harmony-ai-client-0.1.0.tgz.sha256)   # 中身を確かめる
 npm install ./vendor/harmony-ai-client-0.1.0.tgz   # package.json には "file:vendor/harmony-ai-client-0.1.0.tgz" と入る
 git add vendor/harmony-ai-client-0.1.0.tgz package.json package-lock.json
 ```
