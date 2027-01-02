@@ -107,7 +107,7 @@ N=2 で表現方法が分裂しており、放置すると後続 sample (CRM / E
 | 欄 | 型 | Claude | OpenAI 互換 | 説明 |
 |---|---|---|---|---|
 | `maxTokens` | integer (1 以上) | `max_tokens` | `max_completion_tokens` (api.openai.com) / `max_tokens` (ほか) | 答えの上限。**考える分も含む。** 省くと 16000。上限であって、使った分だけ料金がかかる |
-| `effort` | `low` / `medium` / `high` / `xhigh` / `max` | `output_config.effort` | `reasoning_effort` | どれだけ考えるか。省くとモデルの既定。分類・抜き出し・短い要約は `low` で、費用と待ち時間が減る |
+| `effort` | `low` / `medium` / `high` / `xhigh` / `max` | `output_config.effort` | `reasoning_effort` (`max` は `xhigh` で送る。考えないモデルに断られたら外して送り直す。[ai-client.md](ai-client.md) 4.2) | どれだけ考えるか。省くとモデルの既定。分類・抜き出し・短い要約は `low` で、費用と待ち時間が減る |
 | `stopSequences` | string[] | `stop_sequences` | `stop` | |
 | `temperature` | number (0〜2) | **送らない** | 送る | いまの Claude は、値によらず 400 で断る。部品は送らずに `warnings` に残す |
 | `topP` | number (0〜1) | **送らない** | 送る | 同上 |
