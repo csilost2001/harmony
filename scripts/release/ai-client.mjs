@@ -22,6 +22,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const pkgDir = path.join(root, "packages", "ai-client");
 export const MAX_PRICE_AGE_DAYS = 30;
 export const CONSUMER_TYPESCRIPT = "5.6";
+export const MIN_NPM_MAJOR = 12;
 
 export class ReleaseStop extends Error {}
 
@@ -29,9 +30,10 @@ export class ReleaseStop extends Error {}
 export function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { cwd: opts.cwd ?? root, encoding: "utf8", env: opts.env ?? process.env, maxBuffer: 64 * 1024 * 1024 });
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+  if (r.error) throw new ReleaseStop(`${cmd} を流せません (${r.error.code ?? r.error.message})`);
   opts.log?.(`$ ${cmd} ${args.join(" ")}${opts.cwd ? `   (${path.relative(root, opts.cwd) || "."})` : ""}\n${out}`);
   if (r.status !== 0 && !opts.allowFail) throw new ReleaseStop(`${cmd} ${args.join(" ")} が失敗しました (終了コード ${r.status})\n${out.split("\n").slice(-30).join("\n")}`);
-  return { status: r.status, out: out.trim(), stdout: (r.stdout ?? "").trim() };
+  return { status: r.status, out: out.trim(), stdout: (r.stdout ?? "").trim(), stderr: (r.stderr ?? "").trim() };
 }
 
 /** 1. main で、作業の変更が無いこと */
@@ -40,14 +42,23 @@ export function checkGit({ exec, allowBranch }) {
   if (branch !== "main" && !allowBranch) throw new ReleaseStop(`main で流してください (いまは ${branch})`);
   const dirty = exec("git", ["status", "--porcelain"]).stdout;
   if (dirty) throw new ReleaseStop(`作業の変更が残っています。commit するか戻してから流してください:\n${dirty}`);
-  return { branch, commit: exec("git", ["rev-parse", "HEAD"]).stdout };
+  const commit = exec("git", ["rev-parse", "HEAD"]).stdout;
+  if (!allowBranch) {
+    // push していない commit から出さない (gh release create --target が remote に無い commit を指さないように)
+    exec("git", ["fetch", "--quiet", "origin", "main"]);
+    const remote = exec("git", ["rev-parse", "origin/main"]).stdout;
+    if (remote !== commit) throw new ReleaseStop(`HEAD (${commit.slice(0, 8)}) が origin/main (${remote.slice(0, 8)}) と違います。pull か push をしてから流してください`);
+  }
+  return { branch, commit };
 }
 
 /** 2. 同じ版がまだ出ていないこと (Release も tag も) */
 export function checkVersionFree({ exec, tag }) {
   const view = exec("gh", ["release", "view", tag, "--json", "tagName"], { allowFail: true });
   if (view.status === 0) throw new ReleaseStop(`${tag} の Release はもうあります。package.json と CHANGELOG の版を上げてください (出した版は差し替えない)`);
-  const remote = exec("git", ["ls-remote", "--tags", "origin", `refs/tags/${tag}`], { allowFail: true });
+  // 「無い」と言えるのは release not found のときだけ (gh の未ログイン・通信の失敗では止める)
+  if (!/release not found/i.test(view.out)) throw new ReleaseStop(`${tag} の Release があるかを確かめられません (gh: ${view.out.split("\n")[0] || view.status})`);
+  const remote = exec("git", ["ls-remote", "--tags", "origin", `refs/tags/${tag}`]);
   if (remote.stdout) throw new ReleaseStop(`tag ${tag} はもうあります。版を上げてください`);
 }
 
@@ -55,7 +66,10 @@ export function checkVersionFree({ exec, tag }) {
 export function checkPriceDates(source, now = new Date(), maxDays = MAX_PRICE_AGE_DAYS) {
   const dates = [...source.matchAll(/checkedOn:\s*"(\d{4}-\d{2}-\d{2})"/g)].map((m) => m[1]);
   if (dates.length === 0) throw new ReleaseStop("src/prices.ts に checkedOn がありません");
-  const old = dates.filter((d) => now.getTime() - Date.parse(`${d}T00:00:00Z`) > maxDays * 86400000);
+  const old = dates.filter((d) => {
+    const t = Date.parse(`${d}T00:00:00Z`);
+    return Number.isNaN(t) || now.getTime() - t > maxDays * 86400000; // 日付として読めないものも古い扱い
+  });
   if (old.length > 0) {
     throw new ReleaseStop(`単価を確かめた日が ${maxDays} 日より古いものがあります (${[...new Set(old)].join(", ")})。公式の価格表で確かめ直し、src/prices.ts の単価と checkedOn を直してください`);
   }
@@ -121,8 +135,10 @@ export function consumerCheck({ tgzPath, log }) {
   const globalRc = path.join(dir, ".empty-global-npmrc");
   fs.writeFileSync(userRc, "");
   fs.writeFileSync(globalRc, "");
-  const env = { ...process.env, npm_config_userconfig: userRc, npm_config_globalconfig: globalRc };
-  for (const k of Object.keys(env)) if (/^npm_config_/i.test(k) && !/^npm_config_(userconfig|globalconfig|cache)$/i.test(k)) delete env[k];
+  const env = { ...process.env };
+  const cache = env.npm_config_cache ?? env.NPM_CONFIG_CACHE;
+  for (const k of Object.keys(env)) if (/^npm_config_/i.test(k)) delete env[k];
+  Object.assign(env, { npm_config_userconfig: userRc, npm_config_globalconfig: globalRc }, cache ? { npm_config_cache: cache } : {});
   const exec = (cmd, args) => run(cmd, args, { cwd: dir, env, log });
   try {
     fs.mkdirSync(path.join(dir, "vendor"));
@@ -130,6 +146,8 @@ export function consumerCheck({ tgzPath, log }) {
     fs.copyFileSync(tgzPath, path.join(dir, "vendor", tgzName));
     fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "consumer", version: "1.0.0", private: true }, null, 2));
     const npmVersion = exec("npm", ["--version"]).stdout;
+    // 課題の条件は npm 12 (URL の依存を既定で断る版) の既定のままで入ること
+    if (Number(npmVersion.split(".")[0]) < MIN_NPM_MAJOR) throw new ReleaseStop(`npm ${npmVersion} では確かめになりません (npm ${MIN_NPM_MAJOR} 以上で流してください)`);
     exec("npm", ["install", "--no-audit", "--no-fund", `./vendor/${tgzName}`]);
     const dep = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).dependencies?.["@harmony/ai-client"];
     if (!dep?.startsWith("file:vendor/")) throw new ReleaseStop(`package.json の依存が file:vendor/… になっていません (${dep})`);
@@ -193,6 +211,9 @@ export async function main(argv = process.argv.slice(2)) {
   const tgzPath = path.join(outDir, packed.filename);
   const files = packed.files.map((f) => f.path);
   if (files.some((f) => f.startsWith("src/") || f.startsWith("test/") || f.includes("node_modules"))) throw new ReleaseStop(`tgz に要らないファイルが入っています: ${files.join(", ")}`);
+  for (const need of ["dist/index.js", "dist/index.d.ts", "README.md", "CHANGELOG.md"]) {
+    if (!files.includes(need)) throw new ReleaseStop(`tgz に ${need} がありません`);
+  }
   const sha = crypto.createHash("sha256").update(fs.readFileSync(tgzPath)).digest("hex");
   const shaPath = `${tgzPath}.sha256`;
   fs.writeFileSync(shaPath, `${sha}  ${path.basename(tgzPath)}\n`);

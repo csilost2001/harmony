@@ -15,14 +15,19 @@ function fakeExec(answers) {
     const hit = Object.entries(answers).find(([k]) => key.startsWith(k));
     const a = hit ? hit[1] : { status: 0, stdout: "" };
     if ((a.status ?? 0) !== 0 && !opts.allowFail) throw new ReleaseStop(`${key} failed`);
-    return { status: a.status ?? 0, stdout: a.stdout ?? "", out: a.stdout ?? "" };
+    return { status: a.status ?? 0, stdout: a.stdout ?? "", out: a.out ?? a.stdout ?? "" };
   };
   return { exec, calls };
 }
 
-test("main で変更が無ければ通る", () => {
-  const { exec } = fakeExec({ "git rev-parse --abbrev-ref": { stdout: "main" }, "git status": { stdout: "" }, "git rev-parse HEAD": { stdout: "abc123" } });
+test("main で変更が無く、origin/main と同じなら通る", () => {
+  const { exec } = fakeExec({ "git rev-parse --abbrev-ref": { stdout: "main" }, "git status": { stdout: "" }, "git rev-parse HEAD": { stdout: "abc123" }, "git rev-parse origin/main": { stdout: "abc123" } });
   assert.deepEqual(checkGit({ exec }), { branch: "main", commit: "abc123" });
+});
+
+test("origin/main と違う (push していない) と止まる", () => {
+  const { exec } = fakeExec({ "git rev-parse --abbrev-ref": { stdout: "main" }, "git status": { stdout: "" }, "git rev-parse HEAD": { stdout: "abc123" }, "git rev-parse origin/main": { stdout: "def456" } });
+  assert.throws(() => checkGit({ exec }), (e) => e instanceof ReleaseStop && /origin\/main/.test(e.message));
 });
 
 test("作業の変更が残っていると止まる", () => {
@@ -42,12 +47,17 @@ test("同じ版の Release がもうあると止まる", () => {
 });
 
 test("同じ tag がもうあると止まる (Release が無くても)", () => {
-  const { exec } = fakeExec({ "gh release view": { status: 1 }, "git ls-remote": { stdout: "deadbeef\trefs/tags/ai-client-v0.1.0" } });
+  const { exec } = fakeExec({ "gh release view": { status: 1, out: "release not found" }, "git ls-remote": { stdout: "deadbeef\trefs/tags/ai-client-v0.1.0" } });
   assert.throws(() => checkVersionFree({ exec, tag: "ai-client-v0.1.0" }), (e) => e instanceof ReleaseStop && /tag/.test(e.message));
 });
 
+test("gh で確かめられない (未ログインなど) と止まる", () => {
+  const { exec } = fakeExec({ "gh release view": { status: 4, out: "To get started with GitHub CLI, please run:  gh auth login" } });
+  assert.throws(() => checkVersionFree({ exec, tag: "ai-client-v0.1.0" }), (e) => e instanceof ReleaseStop && /確かめられません/.test(e.message));
+});
+
 test("まだ無い版なら通る", () => {
-  const { exec } = fakeExec({ "gh release view": { status: 1 }, "git ls-remote": { stdout: "" } });
+  const { exec } = fakeExec({ "gh release view": { status: 1, out: "release not found" }, "git ls-remote": { stdout: "" } });
   assert.doesNotThrow(() => checkVersionFree({ exec, tag: "ai-client-v0.1.0" }));
 });
 
@@ -56,6 +66,7 @@ test("単価の日が 30 日以内なら通り、古いと止まる", () => {
   assert.deepEqual(checkPriceDates(prices, new Date("2027-02-02T00:00:00Z")), ["2027-01-03", "2027-01-03"]);
   assert.throws(() => checkPriceDates(prices, new Date("2027-02-03T00:00:01Z")), (e) => e instanceof ReleaseStop && /30 日より古い/.test(e.message));
   assert.throws(() => checkPriceDates("no dates", new Date()), ReleaseStop);
+  assert.throws(() => checkPriceDates('checkedOn: "2027-99-99"', new Date("2027-01-03T00:00:00Z")), ReleaseStop);
 });
 
 test("いまの src/prices.ts の日が読める", async () => {
