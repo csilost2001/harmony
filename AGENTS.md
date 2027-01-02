@@ -55,6 +55,7 @@ Claude Code 固有の補足は `CLAUDE.md`、Codex 固有の設定は `.codex/co
 
 ```bash
 npm install            # repo root で 1 回 (npm workspaces。subdir で install しない)
+                       # 例外: packages/ai-client は workspaces に入れず自分の lock を持つ (npm run check が中で npm ci する。docs/spec/ai-client.md)
 npm run backend        # ターミナル A: backend (port 5179、常駐)
 npm run frontend       # ターミナル B: frontend (port 5173)
 npm run check          # コミット前の一括検証 (型検査 / 直書き色検査 / 単体テスト)
