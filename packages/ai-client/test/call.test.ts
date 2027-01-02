@@ -176,6 +176,42 @@ describe("OpenAI 互換に送る中身", () => {
     expect(r.warnings.join()).toMatch(/topK/);
   });
 
+  it("effort の max は xhigh で送り、warnings に残す", async () => {
+    server.setHandler(() => ({ body: oaCompletion("ok") }));
+    const r = await client().call({ modelEndpoint: endpoints().openai, messages: [{ role: "user", content: "x" }], parameters: { effort: "max" } });
+    expect(server.received.at(-1)!.body.reasoning_effort).toBe("xhigh");
+    expect(r.warnings.join()).toMatch(/xhigh/);
+  });
+
+  it.each([
+    ["OpenAI の考えないモデル (param)", { error: { message: "Unsupported parameter: 'reasoning_effort' is not supported with this model.", type: "invalid_request_error", param: "reasoning_effort", code: "unsupported_parameter" } }],
+    ["Ollama の考えないモデル (文)", { error: { message: '"llama3.1" does not support thinking', type: "api_error" } }],
+  ])("%s が reasoning_effort を 400 で断ると、外して 1 回だけ送り直して答える", async (_, errBody) => {
+    const sent: unknown[] = [];
+    server.setHandler((req) => {
+      sent.push(req.body);
+      return req.body?.reasoning_effort !== undefined ? { status: 400, body: errBody } : { body: oaCompletion("こんにちは。") };
+    });
+    const r = await client().call({ modelEndpoint: endpoints().openai, messages: [{ role: "user", content: "x" }] });
+    expect(r.text).toBe("こんにちは。");
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toHaveProperty("reasoning_effort", "low");
+    expect(sent[1]).not.toHaveProperty("reasoning_effort");
+    expect(r.attempts).toBe(1);
+    expect(r.warnings.join()).toMatch(/effort \(reasoning_effort\) を受けない/);
+  });
+
+  it("reasoning_effort と関係の無い 400 は送り直さず rejected", async () => {
+    let n = 0;
+    server.setHandler(() => {
+      n++;
+      return { status: 400, body: { error: { message: "messages: too long", type: "invalid_request_error", param: "messages" } } };
+    });
+    const e = await client().call({ modelEndpoint: endpoints().openai, messages: [{ role: "user", content: "x" }] }).catch((x) => x);
+    expect(e.code).toBe("rejected");
+    expect(n).toBe(1);
+  });
+
   it("kind: json は json_object で送る", async () => {
     server.setHandler(() => ({ body: oaCompletion('{"a":1}') }));
     const r = await client().call({ modelEndpoint: endpoints().openai, messages: [{ role: "user", content: "x" }], responseFormat: { kind: "json" } });

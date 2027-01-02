@@ -79,6 +79,15 @@ async function readJson(res: Response): Promise<{ json: unknown; text: string }>
   }
 }
 
+/** 400 の原文が reasoning_effort (考える量) を受けない、という断りか */
+export function rejectsReasoningEffort(json: unknown, text: string): boolean {
+  const err = json && typeof json === "object" ? (json as { error?: unknown }).error : null;
+  const param = err && typeof err === "object" ? (err as { param?: unknown }).param : null;
+  if (param === "reasoning_effort") return true;
+  const message = err && typeof err === "object" && typeof (err as { message?: unknown }).message === "string" ? (err as { message: string }).message : typeof err === "string" ? err : text;
+  return /reasoning[_ ]effort|does not support thinking|thinking is not supported|not a reasoning model/i.test(message ?? "");
+}
+
 function errorFromResponse(res: Response, json: unknown, text: string, ep: ModelEndpoint): AiError {
   const body = (json && typeof json === "object" ? (json as { error?: unknown }).error : null) as
     | { message?: unknown; code?: unknown; type?: unknown }
@@ -140,7 +149,11 @@ export function createOpenAiCompatibleProvider(apiKey: string | null): AiProvide
       if (p.temperature !== undefined) body.temperature = p.temperature;
       if (p.topP !== undefined) body.top_p = p.topP;
       if (p.stopSequences && p.stopSequences.length > 0) body.stop = p.stopSequences;
-      if (p.effort) body.reasoning_effort = p.effort;
+      if (p.effort) {
+        // OpenAI 互換の口の reasoning_effort は max を受けない (受けるのは … low / medium / high / xhigh)
+        body.reasoning_effort = p.effort === "max" ? "xhigh" : p.effort;
+        if (p.effort === "max") warnings.push("OpenAI 互換の口は effort の max を受けないので、xhigh で送りました。");
+      }
       if (responseFormat.kind === "structuredObject") {
         body.response_format = {
           type: "json_schema",
@@ -150,14 +163,23 @@ export function createOpenAiCompatibleProvider(apiKey: string | null): AiProvide
         body.response_format = { type: "json_object" };
       }
 
-      const res = await doFetch(`${base}/chat/completions`, { method: "POST", headers: headers(), body: JSON.stringify(body) }, ep, signal);
-      let parsed: { json: unknown; text: string };
-      try {
-        parsed = await readJson(res);
-      } catch (e) {
-        if (isAiError(e)) throw e;
-        if (signal.aborted) throw aiError("aborted", { provider: ep.provider, model: ep.model });
-        throw connectionError(ep.provider, ep.model, e);
+      const post = async (): Promise<{ res: Response; parsed: { json: unknown; text: string } }> => {
+        const res = await doFetch(`${base}/chat/completions`, { method: "POST", headers: headers(), body: JSON.stringify(body) }, ep, signal);
+        try {
+          return { res, parsed: await readJson(res) };
+        } catch (e) {
+          if (isAiError(e)) throw e;
+          if (signal.aborted) throw aiError("aborted", { provider: ep.provider, model: ep.model });
+          throw connectionError(ep.provider, ep.model, e);
+        }
+      };
+      let { res, parsed } = await post();
+      // 考えないモデル (gpt-4.1・Ollama の llama3.1 など) は reasoning_effort そのものを 400 で断る。
+      // effort は「できれば」の調整なので、外して 1 回だけ送り直す (warnings に残す。ほかの 400 は送り直さない)
+      if (res.status === 400 && body.reasoning_effort !== undefined && rejectsReasoningEffort(parsed.json, parsed.text)) {
+        delete body.reasoning_effort;
+        warnings.push("このモデルは effort (reasoning_effort) を受けないので、外して送り直しました。");
+        ({ res, parsed } = await post());
       }
       if (!res.ok) throw errorFromResponse(res, parsed.json, parsed.text, ep);
       const requestId = res.headers.get("x-request-id");
