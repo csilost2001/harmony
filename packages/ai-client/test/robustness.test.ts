@@ -34,6 +34,7 @@ describe("くり返しと、おかしな指定", () => {
     const ai2 = createAiClient({ getSecret: () => null, providers: { "*": fake }, timeoutMs });
     await expect(ai2.call({ modelEndpoint: ep, messages: msg })).rejects.toMatchObject({ code: "invalid_request" });
     expect(fake.calls).toHaveLength(0);
+    await expect(ai.verify(ep, { timeoutMs })).rejects.toMatchObject({ code: "invalid_request" });
   });
 
   it("parameters の undefined は defaults を消さない", async () => {

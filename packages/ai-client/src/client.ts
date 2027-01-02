@@ -572,6 +572,9 @@ export function createAiClient(options: AiClientOptions): AiClient {
     const { provider, secret } = await resolveProvider(ep);
     if (!provider.verify) throw aiError("invalid_request", { provider: ep.provider, model: ep.model }, "この provider は鍵の確かめができません。");
     const timeoutMs = opts?.timeoutMs ?? options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    if (!(typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0 && timeoutMs <= MAX_TIMEOUT_MS)) {
+      throw invalid([{ path: "timeoutMs", message: `timeoutMs は 1 から ${MAX_TIMEOUT_MS} までの数 (ms) にしてください。` }], { provider: ep.provider, model: ep.model });
+    }
     const ctrl = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
