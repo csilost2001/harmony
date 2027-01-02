@@ -17,6 +17,7 @@
  * - アクションの入力のうち、どの工程からも読まれていないもの (info)
  * - 設定の目録 (設定のテーブルの seed-data) のキーから作れない `@setting.<名前>` (#1648)
  * - 入力の検証が文章だけ (rules がない)・rules に値がない・custom の式がない。custom の式が rules で書ける形 (info) (#1647)
+ * - Claude (provider が anthropic) を呼ぶ AI の工程に、送られない temperature / topP / topK を書いている (docs/spec/process-flow-ai-step-kind.md「推論パラメータ」)
  *
  * 純粋関数で、書き込まない。仕様: docs/spec/design-check.md
  */
@@ -37,6 +38,17 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const EXPRESSION_KEYS = new Set(["expression", "condition", "runIf", "bodyExpression", "ngBodyExpression", "countExpression", "conditionExpression", "collectionSource", "deadlineExpression", "payload", "userExpression", "escalateAfter", "idempotencyKey", "initialValue"]);
 /** 値がどれも式である欄 (キーは引数の名前) */
 const EXPRESSION_MAP_KEYS = new Set(["argumentMapping"]);
+/** Claude に送られない推論パラメータ (いまのモデルは受けず、部品 @harmony/ai-client が送らない) */
+const CLAUDE_UNSENT_PARAMS = ["temperature", "topP", "topK"] as const;
+
+/** AI の工程が使う modelEndpoint (処理フローの目録がプロジェクト共通の目録より優先) */
+function modelEndpointOf(flow: { context?: unknown }, projectCatalogs: DesignDocInput["projectCatalogs"], modelRef: string): Record<string, unknown> | undefined {
+  const own = (isRecord(flow.context) && isRecord(flow.context.catalogs) && isRecord(flow.context.catalogs.modelEndpoints)) ? flow.context.catalogs.modelEndpoints : undefined;
+  const shared = isRecord(projectCatalogs?.modelEndpoints) ? projectCatalogs.modelEndpoints : undefined;
+  for (const m of [own, shared]) if (m && Object.prototype.hasOwnProperty.call(m, modelRef) && isRecord(m[modelRef])) return m[modelRef] as Record<string, unknown>;
+  return undefined;
+}
+
 /** 式の言語ではない式を持つ欄 (外部の呼び出しの成功判定は、regex / jsonpath / xpath の式) */
 const NOT_EXPRESSION_PARENTS = new Set(["successCriteria"]);
 /** 式の言語にある、前に何も付かない関数 (§4)。`Math.floor(` や `@fn.x(`・`.map(` は前に `.` があるので、もともと対象外 */
@@ -391,6 +403,29 @@ function checkDesignLintRaw(input: DesignDocInput): DocIssue[] {
         const x = s as Record<string, unknown>;
         const at = place.step(a, x);
         if (x.kind === "validation") for (const i of validationIssues(x)) stepIssue(i.severity, at, i.message, "rules");
+        if ((x.kind === "aiCall" || x.kind === "aiAgent") && typeof x.modelRef === "string") {
+          const ep = modelEndpointOf(f, input.projectCatalogs, x.modelRef);
+          if (ep?.provider === "anthropic") {
+            const own = isRecord(x.parameters) ? x.parameters : {};
+            const defs = isRecord(ep.defaults) ? ep.defaults : {};
+            const inStep = CLAUDE_UNSENT_PARAMS.filter((k) => own[k] !== undefined);
+            const inCatalog = CLAUDE_UNSENT_PARAMS.filter((k) => own[k] === undefined && defs[k] !== undefined);
+            if (inStep.length + inCatalog.length > 0) {
+              const where = [...inStep.map((k) => `parameters.${k}`), ...inCatalog.map((k) => `modelEndpoints.${x.modelRef}.defaults.${k}`)].join("・");
+              const fix = inStep.length > 0
+                ? `工程の欄を消してください${inCatalog.length > 0 ? ` (目録の modelEndpoints.${x.modelRef}.defaults からも消す)` : ""} (parameters)`
+                : `目録 (modelEndpoints.${x.modelRef}.defaults) から消してください`;
+              const machine = `Claude に送られない推論パラメータ (${where}) があります。いまの Claude は temperature / topP / topK を受けないので、作るコードは送りません。考える量は effort (low〜max)、答えの長さは maxTokens で決め、${fix}`;
+              // 人向けの文には欄の道を出さない (#1785)
+              const whereHuman = [...inStep.map((k) => `工程の「呼び出しの設定」の ${k}`), ...inCatalog.map((k) => `モデルの目録「${x.modelRef}」の既定の ${k}`)].join("・");
+              const fixHuman = inStep.length > 0
+                ? `工程の「呼び出しの設定」から消してください${inCatalog.length > 0 ? ` (モデルの目録「${x.modelRef}」の既定からも消す)` : ""}`
+                : `モデルの目録「${x.modelRef}」の既定から消してください`;
+              const human = `Claude に送られない推論パラメータ (${whereHuman}) があります。いまの Claude は temperature / topP / topK を受けないので、作るコードは送りません。考える量は effort (low〜max)、答えの長さは maxTokens で決め、${fixHuman}`;
+              out.push(withText({ severity: "warning", section: sec, ref }, issueText`${at}: ${both(machine, human)}`, inStep.length > 0 ? { field: "parameters" } : undefined));
+            }
+          }
+        }
         const sqlText = textOf(x.sql);
         if (sqlText !== undefined) {
           const hit = jsInSql(sqlText);

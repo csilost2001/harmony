@@ -75,6 +75,7 @@ export const ISSUE_KINDS: readonly IssueKindDef[] = [
   // ── 式 ──
   { id: "expr-syntax", name: "式の言語で書けない書き方", since: "2026-12-20", match: /式に、式の言語で書けない書き方「[^」]+」があります/, howTo: "式の仕様 §5 (docs/spec/process-flow-expression-language.md) の書き方に直す (=== は ==、スプレッドは項目を名前で並べる、new Date() は @fn.now())。get_step で読み update_step の patch で直す", bulk: "同じ書き方の誤りが多いときは、search_design で式を探し、edit_steps でまとめて直す (予行で確かめてから)" },
   { id: "expr-unknown-function", name: "式の言語にない関数", since: "2026-12-01", match: /式に、式の言語にない関数「[^」(]+\(」があります/, howTo: "SQL の関数は SQL の側で計算する。業務の関数なら context.catalogs.functions に宣言して @fn.<名前>(…) と書く。get_step → update_step で直す", bulk: "同じ関数が多いときは、関数の目録に 1 回宣言すれば、まとめて消える (add_catalog_entry)" },
+  { id: "ai-claude-unsent-params", name: "Claude に送られない推論パラメータ", since: "2027-01-03", match: /Claude に送られない推論パラメータ/, howTo: "AI の工程の parameters (か modelEndpoints の defaults) から temperature / topP / topK を消し、考える量は effort、長さは maxTokens で決める (update_step。目録は catalogs/external.json)" },
   { id: "expr-sql-js", name: "SQL の中に JavaScript の式", since: "2026-12-01", match: /SQL の中に JavaScript の式/, howTo: "SQL の前に計算の工程 (compute) を足して値を作り、SQL ではその変数を渡す (update_step / edit_steps)" },
   { id: "setting-ref", name: "設定のキーに無い @setting", since: "2026-12-10", match: /「@setting\.[^」]+」は、設定の目録/, howTo: "設定の目録 (seed-data のキー) にキーを足すか、式の @setting.<名前> を近いキーの名前に直す (update_step)" },
   { id: "convention-ref", name: "規約に無い @conv の参照", since: "2026-10-24", match: /規約の[^「]+「@conv\.[^」]+」が、規約に定義されていません/, howTo: "get_conventions で定義を確かめ、足すなら update_convention_entries。綴りの誤りなら式を直す" },

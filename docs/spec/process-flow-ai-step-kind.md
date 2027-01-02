@@ -84,21 +84,53 @@ N=2 で表現方法が分裂しており、放置すると後続 sample (CRM / E
 "modelEndpoints": {
   "summarizeModel": {
     "provider": "anthropic",
-    "model": "claude-opus-4-7",
+    "model": "claude-opus-5-6",
     "endpoint": "https://api.anthropic.com",
     "auth": { "kind": "bearer", "tokenRef": "@secret.anthropicApiKey" },
-    "defaults": { "temperature": 0.7, "maxTokens": 1024 },
+    "defaults": { "maxTokens": 16000, "effort": "low" },
     "fallback": "summarizeModelFallback"
   }
 }
 ```
 
-- **provider** (enum): `anthropic` / `openai` / `google` / `aws-bedrock` / `ollama` / `azure-openai` または拡張 `namespace:provider` 形式
+- **provider** (enum): `anthropic` / `openai` / `google` / `aws-bedrock` / `ollama` / `azure-openai` または拡張 `namespace:provider` 形式。`openai` は OpenAI だけでなく、**OpenAI 互換の口すべて** (`endpoint` で先を決める。llama.cpp・vLLM・LM Studio など) を指す
 - **model**: provider 固有のモデル ID
 - **endpoint**: API base URL (省略時は provider のデフォルト、Ollama / 自前 BYO endpoint で必須)
 - **auth**: `ExternalAuth` (kind: bearer / basic / apiKey / oauth2 / iamRole / azureAd / none、tokenRef は `@secret.<key>` 参照)
-- **defaults**: temperature / maxTokens 等のデフォルト推論パラメータ (step 側 parameters で override)
-- **fallback**: プライマリ失敗時の fallback endpoint key (推奨: 別 provider)
+- **defaults**: デフォルト推論パラメータ `AiInferenceParameters` (step 側 parameters で override。下の「推論パラメータ」)
+- **fallback**: プライマリ失敗時の fallback endpoint key (推奨: 別 provider)。**共通の部品 `@harmony/ai-client` は読まない** (知らないうちに、渡した文が別の提供元へ行くため。切り替えるなら、アプリが失敗の種類を見て別の `modelRef` で呼び直す。[ai-client.md](ai-client.md) 6 章)
+
+### 推論パラメータ (`AiInferenceParameters`)
+
+`modelEndpoints.<key>.defaults` と `aiCall.parameters` / `aiAgent.parameters` の両方で使う。同じキーは step 側が優先。
+
+| 欄 | 型 | Claude | OpenAI 互換 | 説明 |
+|---|---|---|---|---|
+| `maxTokens` | integer (1 以上) | `max_tokens` | `max_completion_tokens` (api.openai.com) / `max_tokens` (ほか) | 答えの上限。**考える分も含む。** 省くと 16000。上限であって、使った分だけ料金がかかる |
+| `effort` | `low` / `medium` / `high` / `xhigh` / `max` | `output_config.effort` | `reasoning_effort` (`max` は `xhigh` で送る。考えないモデルに断られたら外して送り直す。[ai-client.md](ai-client.md) 4.2) | どれだけ考えるか。省くとモデルの既定。分類・抜き出し・短い要約は `low` で、費用と待ち時間が減る |
+| `stopSequences` | string[] | `stop_sequences` | `stop` | |
+| `temperature` | number (0〜2) | **送らない** | 送る | いまの Claude は、値によらず 400 で断る。部品は送らずに `warnings` に残す |
+| `topP` | number (0〜1) | **送らない** | 送る | 同上 |
+| `topK` | integer | **送らない** | 送らない | どちらにも送らない (`warnings` に残す) |
+
+`temperature` などを schema から消さないのは、受ける AI (OpenAI 互換) があり、いまの設計が読めなくなるため。`effort` を足したのは、いまの Claude で、考える量 (費用と待ち時間) を決める調整がほかに無いため。
+設計の点検は、Claude (`provider: "anthropic"`) を呼ぶ AI の工程に `temperature` / `topP` / `topK` があると、警告する (種類 `ai-claude-unsent-params`。[design-check.md](design-check.md))。
+
+### 作るコードが動かすもの・動かさないもの
+
+生成するアプリ (NestJS) は、AI を呼ぶ中身を共通の部品 [`@harmony/ai-client`](ai-client.md) に任せる (ひな形 `ai-skills/generate-code/templates/backend/typescript-nestjs/AI_SERVICE.md`)。
+
+| 設計 | 作るコード |
+|---|---|
+| `provider`: `anthropic` / `openai` (互換の口すべて) / `ollama` | 動く |
+| `provider`: `google` / `aws-bedrock` / `azure-openai` / `namespace:custom` | 動かない (部品の `providers` に差し替えを足す形。足さなければ 502 `AI_API_ERROR`) |
+| `responseFormat`: `text` / `json` / `structuredObject` | 動く (`structuredObject` は部品が schema で確かめ、違えば 1 回聞き直す) |
+| `responseFormat`: `streaming` | 終わってから全文を返す (途中は流さない) |
+| 画像 (`url` / `base64`) | 動く。`fileRef` は業務 Service が base64 に直して渡す |
+| `tools`・`aiAgent`・`AiMessageSpread` の `tool` の役 | 動かさない (501 `AI_FEATURE_NOT_SUPPORTED` をはっきり返す) |
+| `fallback` | 読まない |
+
+Java Spring Boot のひな形は、動く実装ではなく形の例 (部品は作らない)。
 
 ### `AiCallStep` の field
 
@@ -211,10 +243,22 @@ messages[] の各要素は **AiMessage** (通常メッセージ) または **AiM
 |---|---|---|
 | `text` | (なし) | デフォルト、自由テキスト。`kind` 以外の field は不可 (`additionalProperties: false`) |
 | `json` | `description?` | free-form JSON、parse のみ (schema 制約なし) |
-| `structuredObject` | `schema` (必須) + `name?` | JSON Schema 準拠の構造化出力 (Anthropic / OpenAI / Dify 共通) |
+| `structuredObject` | `schema` (必須) + `name?` | JSON Schema 準拠の構造化出力 (Anthropic / OpenAI / Dify 共通)。どちらの AI でも動く書き方は下の「structuredObject の schema の書き方」 |
 | `streaming` | `description?` | SSE / WebSocket、partial response |
 
 各 variant は schema で `additionalProperties: false`。`text` は `kind` のみ、他 variant も列挙された field 以外は不可。
+
+#### structuredObject の schema の書き方 (どちらの AI でも動く形)
+
+部品の `checkResponseSchema()` が送る前に確かめ、合わないものは `invalid_request` にする ([ai-client.md](ai-client.md) 4.3 が正本)。
+
+- いちばん外は `type: "object"`。**すべての項目を `required` に入れる。** 無いことがある項目は `null` を許す (`"type": ["string", "null"]`)
+- `additionalProperties` は `false` か省く (省くと部品が `false` を足す)。キーが決まらないものは `{ key, value }` の配列にする
+- `oneOf` / `not` / `if`・`then`・`else` / `allOf` / `nullable` / `patternProperties` / `dependentSchemas` / `dependentRequired` / `unevaluatedProperties`・くり返し自分を指す `$ref`・外の `$ref` は使わない (`anyOf` は使える)
+- `minimum` / `maxLength` / `maxItems` / `pattern` などは書いてよい (AI の側が守るとは限らず、部品が最後に確かめる)。外れやすい条件は、聞き直しで料金が増えるので少なめにする
+- schema の中に個人の情報を入れない
+
+見本 (`examples/`) の structuredObject の schema は、すべてこの確かめで指摘 0 件 (`packages/ai-client/test/examples-schema.test.ts`)。
 
 ## 使用例
 
@@ -318,7 +362,7 @@ env 切替の典型:
 "modelEndpoints": {
   "summarizeModel": {
     "provider": "anthropic",
-    "model": "claude-opus-4-7",
+    "model": "claude-opus-5-6",
     "auth": { "kind": "bearer", "tokenRef": "@secret.anthropicApiKey" }
   }
 }
@@ -331,7 +375,7 @@ env 切替の典型:
   "summarizeModel": {
     "provider": "ollama",
     "model": "llama3.1:70b",
-    "endpoint": "http://localhost:11434",
+    "endpoint": "http://localhost:11434/v1",
     "auth": { "kind": "none" }
   }
 }
@@ -382,9 +426,12 @@ Phase 2-A の dogfood で発見された 3 つの schema 制約を解消した�
 - mock target (`AI_RUNTIME_SERVICE_TYPE` / `_METHOD` / `_IMPORT_PATH`) は Phase 2-C で確定する PLACEHOLDER として記録
 - smoke 確認: diary 4 flow (f7a8b9c0 / a9b0c1d2 / b0c1d2e3 / c1d2e3f4) + english-learning(+tailwind) 96118ae1 で skill 経由の生成パスを mental trace で検証済 (validate:samples 27/27 pass、regression なし)
 
-### Phase 2-C — `/generate-code` skill テンプレート拡張 (Phase 2-B と独立、別 PR)
+### Phase 2-C — `/generate-code` skill テンプレート拡張 (完了 2027-01、共通の部品)
 
-- テンプレート本体 (`templates/backend/typescript-nestjs/` / `templates/backend/java-spring-boot/`) に `aiCall` / `aiAgent` step の SDK 切替コード生成ロジックを追加 (現状 `SKILL.md` の step kind table に方針記述のみで、テンプレート本体は未対応)
+- NestJS のひな形 (`templates/backend/typescript-nestjs/AI_SERVICE.md`) の `AiRuntimeService.invoke()` は、名前・引数・戻り値を変えずに、共通の部品 `@harmony/ai-client` を呼ぶだけにした (provider ごとの中身の無いコメントを廃止。コメントを埋めなくても動く)。部品は GitHub Release の tgz を業務アプリの `vendor/` に置いて入れる ([ai-client.md](ai-client.md) 2 章)
+- 失敗は、部品の種類から HTTP に直す: `missing_key` → 503 `AI_CREDENTIAL_MISSING` / `invalid_output` → 502 `AI_RESPONSE_FORMAT_VIOLATION` / `limit_reached` → 429 `AI_LIMIT_REACHED` / そのほか → 502 `AI_API_ERROR` (body の `aiErrorCode` に部品の種類)。tools・`aiAgent` は 501 `AI_FEATURE_NOT_SUPPORTED`
+- Java Spring Boot のひな形は「動く実装ではなく形の例」とし、`temperature` を消した
+- 見本 (diary・english-learning・english-learning-tailwind) のモデルを `claude-opus-5-6`・`maxTokens` 16000 にし、`temperature` を消した (短い仕事は `effort: "low"`)
 
 ## 関連
 

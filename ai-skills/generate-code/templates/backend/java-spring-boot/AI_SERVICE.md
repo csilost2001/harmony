@@ -1,5 +1,13 @@
 # Java Spring Boot — AI Runtime Service テンプレート (Phase 2-C)
 
+> **これは動く実装ではなく、形の例です。** Java 向けの AI を呼ぶ共通の部品は作っていない (使い手がいないため。
+> TypeScript には `@harmony/ai-client` がある: [docs/spec/ai-client.md](../../../../../docs/spec/ai-client.md))。
+> provider ごとの実装はコメントのままで、書き写して動かすときは、次を必ず守る:
+> - **Claude には `temperature` / `topP` / `topK` を送らない。** いまの Claude は、値によらず 400 で断る。
+>   Spring AI の `AnthropicChatOptions` が既定で `temperature` を送らないかを、使う版で確かめる (送るなら `null` を明示する)
+> - 考える量は `effort` (`low`〜`max`) で渡す。`maxTokens` は考える分も含むので、既定は 16000
+> - 失敗は、TypeScript の部品と同じ種類 (docs/spec/ai-client.md 3.2) に分け、下の「失敗の返し方」の HTTP に直す
+
 ProcessFlow に `kind ∈ {aiCall, aiAgent}` の step が含まれる場合、生成 backend には
 `AiRuntimeService` クラスを 1 つ追加する。各 `@Service` は本クラスを inject して
 `invoke()` だけを呼ぶ (provider 別 SDK 差は本クラス内に閉じ込める)。
@@ -190,6 +198,20 @@ public class AiRuntimeService {
 }
 ```
 
+## 失敗の返し方
+
+TypeScript の部品 (docs/spec/ai-client.md 3.2) と同じ種類に分け、次の HTTP に直す。body には、部品の code を `aiErrorCode` として入れる。
+
+| 種類 (aiErrorCode) | いつ | HTTP | body の code |
+|---|---|---|---|
+| `missing_key` | 鍵が無い (送らない) | 503 | `AI_CREDENTIAL_MISSING` |
+| `invalid_output` | 聞き直しても答えの形が違う | 502 | `AI_RESPONSE_FORMAT_VIOLATION` |
+| `limit_reached` | アプリの上限・提供元の上限 (Claude は 402 と spend limit の error_code、OpenAI は `insufficient_quota`) | 429 | `AI_LIMIT_REACHED` |
+| `invalid_key` / `timeout` / `aborted` / `overloaded` / `truncated` / `refused` / `connection` / `rejected` / `provider_error` / `invalid_request` / `usage_store_failed` | 表の各行のとおり | 502 | `AI_API_ERROR` |
+
+- Claude の拒否 (`stop_reason: refusal`) と形の失敗 (`schema_enforcement_failed`) は HTTP 200 で返る。止まった理由を先に見る
+- 再送は `overloaded` / `provider_error` / `connection` だけ。SDK の再送と二重にしない
+
 ## AiProvider interface (provider 別実装)
 
 ```java
@@ -243,7 +265,7 @@ public class AnthropicAiProvider implements AiProvider {
         //         .model(endpoint.model())
         //         .maxTokens(request.inferenceParameters() != null && request.inferenceParameters().maxTokens() != null
         //             ? request.inferenceParameters().maxTokens() : endpoint.defaults().maxTokens())
-        //         .temperature(...)
+        //         // temperature / topP / topK は Claude に送らない (400 になる)。effort は output_config.effort
         //         .build())
         //     .build();
         //
@@ -411,9 +433,13 @@ public sealed interface AiToolRef {
  */
 public record AiToolChoice(String mode, String toolName) {}
 
+/**
+ * effort は "low" | "medium" | "high" | "xhigh" | "max"。
+ * temperature / topP / topK は設計に書けるが、Claude には送らない (OpenAI 互換には temperature / topP を送る)。
+ */
 public record AiInferenceParameters(
-        Double temperature, Integer maxTokens, Double topP, Integer topK,
-        java.util.List<String> stopSequences) {}
+        Integer maxTokens, String effort, java.util.List<String> stopSequences,
+        Double temperature, Double topP, Integer topK) {}
 
 public record ModelEndpointEntry(
         String provider, String model, String endpoint,

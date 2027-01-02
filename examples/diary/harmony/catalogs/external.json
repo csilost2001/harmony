@@ -6,53 +6,52 @@
   "modelEndpoints": {
     "summarizeModel": {
       "provider": "anthropic",
-      "model": "claude-opus-4-7",
+      "model": "claude-opus-5-6",
       "auth": {
         "kind": "bearer",
         "tokenRef": "@secret.anthropicApiKey"
       },
       "defaults": {
-        "maxTokens": 512,
-        "temperature": 0.7
+        "maxTokens": 16000,
+        "effort": "low"
       },
       "description": "本文の要約に使うモデル。長文から 3-5 文の要約を出す。"
     },
     "tagSuggestModel": {
       "provider": "anthropic",
-      "model": "claude-opus-4-7",
+      "model": "claude-opus-5-6",
       "auth": {
         "kind": "bearer",
         "tokenRef": "@secret.anthropicApiKey"
       },
       "defaults": {
-        "maxTokens": 512,
-        "temperature": 0.5
+        "maxTokens": 16000,
+        "effort": "low"
       },
       "description": "本文からタグ候補を提案するモデル (信頼度 score 付き、structuredObject 形式)。"
     },
     "altTextModel": {
       "provider": "anthropic",
-      "model": "claude-opus-4-7",
+      "model": "claude-opus-5-6",
       "auth": {
         "kind": "bearer",
         "tokenRef": "@secret.anthropicApiKey"
       },
       "defaults": {
-        "maxTokens": 256,
-        "temperature": 0.4
+        "maxTokens": 16000,
+        "effort": "low"
       },
       "description": "Vision 入力対応モデル。画像を理解し alt text を日本語で簡潔に (40-100 字) 生成する。"
     },
     "proofreadModel": {
       "provider": "anthropic",
-      "model": "claude-opus-4-7",
+      "model": "claude-opus-5-6",
       "auth": {
         "kind": "bearer",
         "tokenRef": "@secret.anthropicApiKey"
       },
       "defaults": {
-        "maxTokens": 4096,
-        "temperature": 0.3
+        "maxTokens": 16000
       },
       "description": "本文校正に使うモデル (敬体/常体/誤字訂正、structuredObject 形式で diff を返す)。"
     }

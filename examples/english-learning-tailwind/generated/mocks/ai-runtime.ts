@@ -16,7 +16,7 @@
  * | AI_STEP_KIND           | aiCall                          |
  * | AI_MODEL_REF           | dialogModel                     |
  * | AI_PROVIDER            | anthropic                       |
- * | AI_MODEL_NAME          | claude-opus-4-7                 |
+ * | AI_MODEL_NAME          | claude-opus-5-6                 |
  * | AI_AUTH_KIND           | bearer                          |
  * | AI_SECRET_REF          | anthropicApiKey                 |
  * | AI_API_KEY_ENV         | ANTHROPIC_API_KEY               |
