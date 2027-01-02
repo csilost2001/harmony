@@ -369,49 +369,7 @@ export function createAiClient(options: AiClientOptions): AiClient {
       parameters,
     };
 
-    // 2. 鍵
-    let resolved: { provider: AiProvider; secret: string | null };
-    try {
-      resolved = await resolveProvider(ep);
-    } catch (e) {
-      throw withDetails(toAiError(e, ep), base);
-    }
-    const { provider, secret } = resolved;
-
-    // 3. 上限
-    const estimatedInputTokens = estimateInputTokens(request.messages, format);
-    const sends = 1 + (format.kind === "json" || format.kind === "structuredObject" ? invalidOutputRetries : 0);
-    const planned: AiPlannedCall = {
-      callId,
-      at: startedAt.toISOString(),
-      purpose: request.purpose ?? null,
-      provider: ep.provider,
-      model: ep.model,
-      estimatedInputTokens,
-      maxOutputTokens: parameters.maxTokens,
-      estimatedMaxCost: costOf(ep.provider, ep.model, {
-        inputTokens: estimatedInputTokens * sends,
-        outputTokens: parameters.maxTokens * sends,
-        cacheReadTokens: 0,
-        cacheWriteTokens: 0,
-        reasoningTokens: null,
-      }),
-    };
-    const store = options.usageStore;
-    if (store) {
-      let decision;
-      try {
-        decision = await store.check(structuredClone(planned));
-      } catch (e) {
-        throw aiError("usage_store_failed", { ...base, providerMessage: e instanceof Error ? e.message.slice(0, 2000) : null });
-      }
-      if (!decision || decision.allowed !== true) {
-        const d = (decision ?? {}) as { message?: string; resetsAt?: string };
-        throw aiError("limit_reached", { ...base, limitSource: "app", resetsAt: d.resetsAt ?? null }, d.message || undefined);
-      }
-    }
-
-    // 4〜5. 送る
+    // 時間切れと中止は、ここから数える (鍵の読み出し・上限の確かめも「全体の時間」に入る。待ち続けない)
     const timeoutMs = effectiveTimeout;
     const deadline = Date.now() + timeoutMs;
     const ctrl = new AbortController();
@@ -430,6 +388,64 @@ export function createAiClient(options: AiClientOptions): AiClient {
       else ctrl.signal.addEventListener("abort", fire, { once: true });
     });
     abortPromise.catch(() => undefined);
+
+    // 2〜3 は、時間切れ・中止と競わせる。止まったときは送っていないので record は呼ばない
+    const prepare = async (): Promise<{ provider: AiProvider; secret: string | null; planned: AiPlannedCall }> => {
+      // 2. 鍵
+      let resolved: { provider: AiProvider; secret: string | null };
+      try {
+        resolved = await resolveProvider(ep);
+      } catch (e) {
+        throw withDetails(toAiError(e, ep), base);
+      }
+
+      // 3. 上限
+      const estimatedInputTokens = estimateInputTokens(request.messages, format);
+      const sends = 1 + (format.kind === "json" || format.kind === "structuredObject" ? invalidOutputRetries : 0);
+      const planned: AiPlannedCall = {
+        callId,
+        at: startedAt.toISOString(),
+        purpose: request.purpose ?? null,
+        provider: ep.provider,
+        model: ep.model,
+        estimatedInputTokens,
+        maxOutputTokens: parameters.maxTokens,
+        estimatedMaxCost: costOf(ep.provider, ep.model, {
+          inputTokens: estimatedInputTokens * sends,
+          outputTokens: parameters.maxTokens * sends,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          reasoningTokens: null,
+        }),
+      };
+      const store = options.usageStore;
+      if (store) {
+        let decision;
+        try {
+          decision = await store.check(structuredClone(planned));
+        } catch (e) {
+          throw aiError("usage_store_failed", { ...base, providerMessage: e instanceof Error ? e.message.slice(0, 2000) : null });
+        }
+        if (!decision || decision.allowed !== true) {
+          const d = (decision ?? {}) as { message?: string; resetsAt?: string };
+          throw aiError("limit_reached", { ...base, limitSource: "app", resetsAt: d.resetsAt ?? null }, d.message || undefined);
+        }
+      }
+      return { provider: resolved.provider, secret: resolved.secret, planned };
+    };
+    let prepared: { provider: AiProvider; secret: string | null; planned: AiPlannedCall };
+    try {
+      if (ctrl.signal.aborted) throw stopped();
+      const preparing = prepare();
+      preparing.catch(() => undefined); // 時間切れで先に抜けたあとの失敗を、拾われない失敗にしない
+      prepared = await Promise.race([preparing, abortPromise]);
+    } catch (e) {
+      clearTimeout(timer);
+      request.signal?.removeEventListener("abort", onUserAbort);
+      throw toAiError(e, ep);
+    }
+    const { provider, secret, planned } = prepared;
+    const store = options.usageStore;
 
     let attempts = 0;
     let netRetries = 0;

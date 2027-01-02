@@ -97,7 +97,7 @@ try {
 ```
 
 - `maxTokens` は考える分も含みます。省くと 16000 (上限であって、使った分だけ料金がかかります)
-- 短い仕事は `effort: "low"` にすると、費用と待ち時間が減ります。OpenAI 互換には `reasoning_effort` としてそのまま送ります。`xhigh` / `max` を受けないサーバー (OpenAI 本家など) では `rejected` になります
+- 短い仕事は `effort: "low"` にすると、費用と待ち時間が減ります。OpenAI 互換には `reasoning_effort` として送ります。`max` は受けないので `xhigh` で送ります。考えないモデル (gpt-4.1・Ollama の llama3.1 など) が `reasoning_effort` を断ったときは、外して 1 回だけ送り直します (どちらも `warnings` に残ります)
 - `temperature` / `topP` / `topK` は **Claude には送りません** (いまのモデルは 400 で断ります)。送らなかったことは結果の `warnings` に残ります。OpenAI 互換には `temperature` と `topP` を送ります
 - 答えの schema は、どちらの AI でも動く書き方にします (すべての項目を `required` に入れ、無いことがある項目は `null` を許す・`oneOf` などを使わない)。`checkResponseSchema(schema)` が指摘 0 件なら合っています。アプリの試験で確かめてください
 

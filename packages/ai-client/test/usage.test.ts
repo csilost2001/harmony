@@ -50,6 +50,31 @@ describe("上限 (usageStore)", () => {
     expect(planned[0].estimatedMaxCost.status).not.toBe("unknown");
   });
 
+  it("check が返らないときも timeoutMs で timeout になり、送らず record も呼ばない", async () => {
+    const before = server.received.length;
+    let records = 0;
+    const client = createAiClient({
+      getSecret: () => "sk-x",
+      usageStore: { check: () => new Promise(() => undefined), record: () => void records++ },
+    });
+    const t = Date.now();
+    const e = await client.call({ modelEndpoint: ep(), messages: [{ role: "user", content: "x" }], timeoutMs: 150 }).catch((x) => x);
+    expect(e.code).toBe("timeout");
+    expect(Date.now() - t).toBeLessThan(2000);
+    expect(server.received.length).toBe(before);
+    expect(records).toBe(0);
+  });
+
+  it("getSecret が返らないときも signal の中止で aborted になり、送らない", async () => {
+    const before = server.received.length;
+    const client = createAiClient({ getSecret: () => new Promise<string>(() => undefined) });
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 50);
+    const e = await client.call({ modelEndpoint: ep(), messages: [{ role: "user", content: "x" }], signal: ac.signal }).catch((x) => x);
+    expect(e.code).toBe("aborted");
+    expect(server.received.length).toBe(before);
+  });
+
   it("時間切れでも record が 1 回だけ来る (usage は null)", async () => {
     server.setHandler(() => ({ hangMs: 3000, body: claudeMessage("late") }));
     const records: AiUsageEntry[] = [];
