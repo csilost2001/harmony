@@ -353,8 +353,8 @@ DB の種類が `oracle` のとき、Prisma は対応していないので生成
 | `return` | `return ResponseEntity.<T>status(N).body(body)` | `throw new HttpException(body, status)` または `return response` |
 | `validation` | Bean Validation DTO + `@Valid` Controller 引数 | `class-validator` DTO デコレータ |
 | `log` | `log.error(message, structuredData)` | `this.logger.error(message, structuredData)` |
-| `aiCall` (#935 / Phase 2-C) | `aiRuntime.invoke(new AiInvocationRequest(modelRef, messages, responseFormat?, tools?, ...))` (詳細は `templates/backend/java-spring-boot/AI_SERVICE.md`)。Spring AI starter で provider 切替、業務 Service は provider 中立 | `await this.aiRuntime.invoke({ modelRef, messages, responseFormat?, tools?, ... })` (詳細は `templates/backend/typescript-nestjs/AI_SERVICE.md`)。`AiRuntimeService` 内部で `@anthropic-ai/sdk` / `openai` / `@aws-sdk/client-bedrock-runtime` 等を dispatch、業務 Service は provider 中立 |
-| `aiAgent` (#935 / Phase 2-C) | aiCall と同形 + `AiInvocationRequest.AgentSpec(maxIterations, toolRunner)` を渡す。tool 実行ループは `AiRuntimeService` 内部で完結 (業務 Service は toolRunner だけ書く) | 同左、`agent: { maxIterations, toolRunner: async (call) => ... }` を渡す |
+| `aiCall` (#935 / Phase 2-C) | `aiRuntime.invoke(new AiInvocationRequest(modelRef, messages, responseFormat?, tools?, ...))` (詳細は `templates/backend/java-spring-boot/AI_SERVICE.md`)。Spring AI starter で provider 切替、業務 Service は provider 中立 | `await this.aiRuntime.invoke({ modelRef, messages, responseFormat?, tools?, ... })` (詳細は `templates/backend/typescript-nestjs/AI_SERVICE.md`)。`AiRuntimeService` は共通の部品 `@harmony/ai-client` を呼ぶだけ (provider ごとの SDK を業務アプリに足さない)、業務 Service は provider 中立 |
+| `aiAgent` (#935 / Phase 2-C) | aiCall と同形 + `AiInvocationRequest.AgentSpec(maxIterations, toolRunner)` を渡す。tool 実行ループは `AiRuntimeService` 内部で完結 (業務 Service は toolRunner だけ書く) | 同左、`agent: { maxIterations, toolRunner: async (call) => ... }` を渡す (この版の部品は tools と `aiAgent` を動かさず、`invoke()` が 501 `AI_FEATURE_NOT_SUPPORTED` を返す) |
 | `setGlobal` (#1322 Phase B-3e) | lifetime に応じて分岐: `application` → `@Bean` singleton (`@Service` + ConcurrentHashMap)、`session` → `HttpSession.setAttribute(globalName + "." + field, value)`、`request` → `@RequestScope` Bean に setter。field 省略時は object 全体を 1 entry として set | 同様の lifetime 分岐: `application` → DI Container 内 singleton (`@Injectable({ scope: Scope.DEFAULT })`)、`session` → `req.session[globalName] = ...` (express-session)、`request` → `@Injectable({ scope: Scope.REQUEST })` の per-request store。詳細は `templates/backend/typescript-nestjs/GLOBALS.md` 参照 |
 | `other` | `// TODO: {{step.description}}` + outputSchema で型推定 (注: schema の `kind` に `other` は存在しない。extension step では `type: "other"` を使う別階層の概念であるため混同注意) | 同左 |
 
@@ -1146,8 +1146,8 @@ Spring Boot 出力には **必ず** Maven Wrapper を verbatim コピー同梱�
   src/ai/ai-runtime.service.ts
   src/ai/ai.module.ts
   src/ai/ai-catalog.service.ts
-  src/ai/types.ts                        (任意分割)
-  src/ai/providers/<provider>.ts         (利用 provider のみ)
+  src/ai-catalogs.json                   (catalog を merge したもの。鍵は入れない)
+  vendor/harmony-ai-client-<版>.tgz      (AI を呼ぶ共通の部品。GitHub Release から取る)
 
   # externalSystem の工程があるときだけ (Step 3-F・EXTERNAL_SYSTEM.md):
   src/external/external-call.ts          (呼び出しの土台。プロジェクトに 1 つ)
@@ -1171,9 +1171,9 @@ ProcessFlow の `actions[].steps[]` (および `inlineBranch.{ok,ng}` / `branche
 |---|---|---|
 | `<出力先>/src/ai/ai-runtime.service.ts` | `<出力先>/src/main/java/com/example/<projectName>/ai/AiRuntimeService.java` | provider 中立 service (固定契約) |
 | `<出力先>/src/ai/ai.module.ts` | (Java は不要、`@Service` で自動 scan) | NestJS Module 定義 |
-| `<出力先>/src/ai/types.ts` (任意分割) | `<出力先>/src/main/java/com/example/<projectName>/ai/Ai*.java` (record 群) | 型定義 |
+| (ai-runtime.service.ts に含む) | `<出力先>/src/main/java/com/example/<projectName>/ai/Ai*.java` (record 群) | 型定義 |
 | `<出力先>/src/ai/ai-catalog.service.ts` | `<出力先>/src/main/java/com/example/<projectName>/ai/AiCatalogService.java` | `harmony.json` + ProcessFlow から catalog merge |
-| `<出力先>/src/ai/providers/<provider>.ts` | `<出力先>/src/main/java/com/example/<projectName>/ai/provider/<Provider>AiProvider.java` | 利用 provider のみ |
+| (作らない。送り方は部品 `@harmony/ai-client` が持つ) | `<出力先>/src/main/java/com/example/<projectName>/ai/provider/<Provider>AiProvider.java` | 利用 provider のみ (Java は形の例) |
 
 詳細仕様: `templates/backend/typescript-nestjs/AI_SERVICE.md` / `templates/backend/java-spring-boot/AI_SERVICE.md`
 
@@ -1189,7 +1189,9 @@ ProcessFlow.context.catalogs.modelEndpoints と project level catalog (`<workspa
   → AiRuntimeService に AnthropicAiProvider + OpenAiAiProvider の 2 種を生成、他は省略
 ```
 
-利用しない provider の `*Provider.java` / `providers/<key>.ts` は **生成しない** (依存ライブラリも追加しない)。
+NestJS は、部品が動かす provider (`anthropic` / `openai` / `ollama`) のどれでも、同じ `AiRuntimeService` で動く (provider ごとのファイルは作らない)。
+部品が動かさない provider (`google` / `aws-bedrock` / `azure-openai` / `namespace:custom`) は、部品の `AiClientOptions.providers` に差し替えを足す形になる (この版の生成では作らない。
+使うと `invalid_request` → 502 `AI_API_ERROR`)。Java は、利用しない provider の `*Provider.java` を **生成しない** (依存ライブラリも追加しない)。
 
 #### 3. 業務 Service の constructor 拡張
 
@@ -1200,26 +1202,37 @@ AI flow を持つ業務 Service だけが `AiRuntimeService` を inject:
 
 #### 4. 依存追加 (package.json / build.gradle)
 
-利用 provider に応じて以下を追加 (生成時に判定):
+**NestJS (TypeScript) は、AI を呼ぶ共通の部品 `@harmony/ai-client` だけを足す。** 部品は npm などに登録していないので、
+GitHub Release の tgz を業務アプリの `vendor/` に置き、`file:` で依存に入れる (手順の全文: `packages/ai-client/README.md`)。
 
+```bash
+mkdir -p vendor
+curl -fsSLo vendor/harmony-ai-client-0.1.0.tgz \
+  https://github.com/csilost2001/harmony/releases/download/ai-client-v0.1.0/harmony-ai-client-0.1.0.tgz
+npm install ./vendor/harmony-ai-client-0.1.0.tgz   # package.json に "@harmony/ai-client": "file:vendor/harmony-ai-client-0.1.0.tgz"
+```
+
+- 版は、Harmony の Release の最新の `ai-client-v<版>` を使う。`vendor/*.tgz` は業務アプリの git に入れる
+- Release の URL をそのまま依存に書かない (npm 12 が既定で断る `EALLOWREMOTE`)
+- `@anthropic-ai/sdk`・`openai`・`ajv` などを業務アプリに足さない (部品が持つ。答えの schema の確かめも部品がする)
+- **作る `Dockerfile` は、`npm ci` をするすべての段で、その前に `COPY vendor ./vendor` を入れる** (雛形の `Dockerfile` の `npm ci` の手前にある「AI を呼ぶ部品を使うとき」の行のコメントを外す。段が複数あれば全部。忘れると image の組み立てだけが落ちる)
+- `.dockerignore` に `vendor` を入れない
+
+**Java Spring Boot は、形の例だけ** (部品は作っていない。`templates/backend/java-spring-boot/AI_SERVICE.md` の初めの注意を守る)。
 Spring AI artifact ID は **1.0.0 GA (2025-05) で命名規則変更** あり (`spring-ai-<provider>-spring-boot-starter` →
 `spring-ai-starter-model-<provider>`)。本表は GA 以降の新 naming を採用:
 
-| provider | NestJS 依存 | Java Spring Boot 依存 |
-|---|---|---|
-| `anthropic` | `@anthropic-ai/sdk` | `org.springframework.ai:spring-ai-starter-model-anthropic` |
-| `openai` | `openai` | `org.springframework.ai:spring-ai-starter-model-openai` |
-| `google` | `@google/generative-ai` | `org.springframework.ai:spring-ai-starter-model-vertexai-gemini` |
-| `aws-bedrock` | `@aws-sdk/client-bedrock-runtime` | `org.springframework.ai:spring-ai-starter-model-bedrock-converse` |
-| `azure-openai` | `openai` (Azure config) + (azureAd 時) `@azure/identity` | `org.springframework.ai:spring-ai-starter-model-azure-openai` |
-| `ollama` | (fetch のみ、追加不要) | `org.springframework.ai:spring-ai-starter-model-ollama` |
-| `namespace:custom` | (extension hook) | (extension hook) |
+| provider | Java Spring Boot 依存 |
+|---|---|
+| `anthropic` | `org.springframework.ai:spring-ai-starter-model-anthropic` |
+| `openai` | `org.springframework.ai:spring-ai-starter-model-openai` |
+| `google` | `org.springframework.ai:spring-ai-starter-model-vertexai-gemini` |
+| `aws-bedrock` | `org.springframework.ai:spring-ai-starter-model-bedrock-converse` |
+| `azure-openai` | `org.springframework.ai:spring-ai-starter-model-azure-openai` |
+| `ollama` | `org.springframework.ai:spring-ai-starter-model-ollama` |
+| `namespace:custom` | (extension hook) |
 
-加えて、生成 backend に `aiCall` / `aiAgent` で `responseFormat=structuredObject` を 1 つでも含む場合は
-**JSON Schema validator が必須** (AI-3 の runtime 検証経路で使用):
-
-- NestJS: `ajv` (`AiRuntimeService.normalizeAndValidate` で `ajv.compile(schema)` キャッシュ)
-- Java Spring Boot: `com.networknt:json-schema-validator` (`JsonSchemaFactory` でコンパイルキャッシュ)
+Java で `responseFormat=structuredObject` を 1 つでも含む場合は、JSON Schema validator (`com.networknt:json-schema-validator`) を足す。
 
 #### 5. 環境変数注記
 
@@ -1235,6 +1248,8 @@ AWS_REGION=us-east-1             # provider="aws-bedrock" 利用時 (IAM role �
 ```
 
 env var 名は **catalog の `secrets[<key>].name`** で確定する (生成時に解決して README に書き込む)。
+NestJS の部品が動かすのは `anthropic` / `openai` (OpenAI 互換の口すべて) / `ollama`。鍵は呼ぶたびに読む (image の組み立てのときには要らない)。
+部品は環境変数を自分では読まない (`AiRuntimeService` の `getSecret` が、catalog の `secrets` の名前で読んで渡す)。ただし Claude の公式 SDK は `ANTHROPIC_CUSTOM_HEADERS` があると送るヘッダーに足すので、本番の環境に置かない (packages/ai-client/README.md「鍵」)。
 
 ### ゴールデン出力参照
 

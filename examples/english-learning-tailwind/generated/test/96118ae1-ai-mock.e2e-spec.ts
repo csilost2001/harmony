@@ -8,7 +8,7 @@
  *
  * === AI flow 検出結果 ===
  * step-03: kind=aiCall, modelRef=dialogModel, responseFormat=text (未指定 → text 扱い)
- *   provider=anthropic, model=claude-opus-4-7
+ *   provider=anthropic, model=claude-opus-5-6
  *   auth.kind=bearer, tokenRef=@secret.anthropicApiKey → env: ANTHROPIC_API_KEY
  *   messages: system + spread(@turnContext) + user(@userInput)
  *   AiMessageSpread 検出: ref="@turnContext" (action.inputs.turnContext から渡る)

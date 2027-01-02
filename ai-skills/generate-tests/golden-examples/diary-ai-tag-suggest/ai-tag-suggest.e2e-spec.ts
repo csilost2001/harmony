@@ -32,9 +32,9 @@
  * step.modelRef = "tagSuggestModel"
  *   → modelEndpoints.tagSuggestModel = {
  *       provider: "anthropic",
- *       model: "claude-opus-4-7",
+ *       model: "claude-opus-5-6",
  *       auth: { kind: "bearer", tokenRef: "@secret.anthropicApiKey" },
- *       defaults: { temperature: 0.5, maxTokens: 512 }
+ *       defaults: { maxTokens: 16000, effort: "low" }
  *     }
  *   (provider 切替は examples/diary/harmony/catalogs/external.json 編集だけで完結)
  *
@@ -42,7 +42,7 @@
  * @secret.anthropicApiKey         → env var ANTHROPIC_API_KEY (secrets.anthropicApiKey.name より)
  * @conv.limit.tagSuggestThreshold → リテラル 0.6 (compute step step-04 より抽出)
  *   (#859 解決後: conventions catalog から解決)
- * AI model name → "claude-opus-4-7" (modelEndpoint.model)
+ * AI model name → "claude-opus-5-6" (modelEndpoint.model)
  *
  * === 申し送り事項 ===
  * AI-MOCK-1: AiRuntimeService / 'invoke' は Phase 2-C 確定の固定契約。
@@ -368,7 +368,7 @@ describe('POST /api/ai/tag-suggest (AIタグ提案 E2E) [mock mode]', () => {
  * CI では skip (default)。手動 smoke 時のみ:
  *   RUN_AI_INTEGRATION=1 ANTHROPIC_API_KEY=<key> npx jest ai-tag-suggest.e2e-spec.ts --runInBand
  *
- * 注意: 実際の anthropic API (claude-opus-4-7) を叩くため、API コストが発生する。
+ * 注意: 実際の anthropic API (claude-opus-5-6) を叩くため、API コストが発生する。
  *       1 テストあたり最大 512 tokens 消費 (modelEndpoint.defaults.maxTokens より)。
  *
  * NOTE: `describe.skipIf` は Vitest 専用 API。jest では TypeError になるため

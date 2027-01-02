@@ -186,6 +186,30 @@ describe("checkDesignLint (設計の書き間違い)", () => {
     expect(checkDesignLint(i)).toEqual([]);
   });
 
+  it("Claude を呼ぶ AI の工程に temperature / topP / topK があると警告する。effort・maxTokens・OpenAI 互換は警告しない", () => {
+    const i = base();
+    const f = i.flows[0] as unknown as { context?: unknown };
+    f.context = { catalogs: { modelEndpoints: {
+      claude: { provider: "anthropic", model: "claude-opus-5-6", defaults: { topK: 40, maxTokens: 16000 } },
+      local: { provider: "openai", model: "gpt-4o", defaults: { temperature: 0.2 } },
+    } } };
+    flowOf(i).actions[0].steps.push(
+      { id: "s-7", kind: "aiCall", modelRef: "claude", messages: [], parameters: { temperature: 0.2, effort: "low" } },
+      { id: "s-8", kind: "aiCall", modelRef: "local", messages: [], parameters: { temperature: 0.5 } },
+    );
+    const out = msgs(i);
+    expect(out).toContain("アクション a1 の工程 s-7: Claude に送られない推論パラメータ (parameters.temperature・modelEndpoints.claude.defaults.topK) があります");
+    expect(out.match(/Claude に送られない/g)).toHaveLength(1);
+    for (const x of checkDesignLint(i).filter((y) => /Claude に送られない/.test(y.detail ?? y.message))) expect(issueHint(x)).toContain("effort");
+    // プロジェクト共通の目録の endpoint も見る。消せば指摘は無い
+    const j = base();
+    j.projectCatalogs = { modelEndpoints: { claude: { provider: "anthropic", model: "claude-haiku-5-5", defaults: { temperature: 0 } } } };
+    flowOf(j).actions[0].steps.push({ id: "s-7", kind: "aiCall", modelRef: "claude", messages: [], parameters: { effort: "low", maxTokens: 16000 } });
+    expect(msgs(j)).toContain("modelEndpoints.claude.defaults.temperature");
+    (j.projectCatalogs.modelEndpoints as Record<string, { defaults: unknown }>).claude.defaults = { maxTokens: 16000 };
+    expect(checkDesignLint(j)).toEqual([]);
+  });
+
   it("SQL の中の JavaScript の式を警告する (#1598)。PostgreSQL の名前つき引数 (=>) は、正しい SQL", () => {
     const i = base();
     flowOf(i).actions[0].steps[0].sql = "SELECT * FROM orders WHERE account_id IN (@inputs.items.map(i => i.accountId)) -- @inputs.orderId";

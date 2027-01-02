@@ -2427,10 +2427,10 @@ catalog merge ルール (#939 提案 C, 2026-05-08):
 
 ModelEndpointEntry から抽出する情報:
   - provider:   anthropic / openai / google / aws-bedrock / ollama / azure-openai / namespace:custom
-  - model:      provider 固有 model ID (例: 'claude-opus-4-7')
+  - model:      provider 固有 model ID (例: 'claude-opus-5-6')
   - endpoint:   API base URL (省略時 provider default)
   - auth:       { kind: bearer/basic/apiKey/oauth2/iamRole/azureAd/none, tokenRef?: '@secret.<key>' }
-  - defaults:   { temperature, maxTokens, topP, topK, stopSequences } (推論パラメータ)
+  - defaults:   { maxTokens, effort, stopSequences, temperature, topP, topK } (推論パラメータ。temperature / topP / topK は Claude には送られない)
   - fallback:   primary 失敗時の別 modelEndpoint key (任意)
 
 secrets 解決:
@@ -2868,7 +2868,7 @@ P5 golden 生成時の README には以下の PLACEHOLDER 解決表を含める�
 | `AI_STEP_KIND` | `step.kind` | `aiCall` / `aiAgent` | — |
 | `AI_MODEL_REF` | `step.modelRef` | `tagSuggestModel` | — |
 | `AI_PROVIDER` | `merged.modelEndpoints[modelRef].provider` | `anthropic` | provider 切替時は catalog 編集で完結 |
-| `AI_MODEL_NAME` | `merged.modelEndpoints[modelRef].model` | `claude-opus-4-7` | 同上 |
+| `AI_MODEL_NAME` | `merged.modelEndpoints[modelRef].model` | `claude-opus-5-6` | 同上 |
 | `AI_AUTH_KIND` | `merged.modelEndpoints[modelRef].auth.kind` | `bearer` | — |
 | `AI_SECRET_REF` | `auth.tokenRef` から `@secret.` 除去 | `anthropicApiKey` | — |
 | `AI_API_KEY_ENV` | `merged.secrets[AI_SECRET_REF].name` | `ANTHROPIC_API_KEY` | — (env var は解決不要) |

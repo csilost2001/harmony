@@ -4,6 +4,8 @@ FROM node:26-alpine AS builder
 RUN npm install -g npm@latest
 WORKDIR /build
 COPY package*.json ./
+# AI を呼ぶ部品 (@harmony/ai-client) を使うときは、次の行のコメントを外す (npm ci の前に vendor/ の tgz が要る)
+# COPY vendor ./vendor
 RUN npm ci
 COPY . .
 # @orm prisma
@@ -20,6 +22,8 @@ RUN npm run build
 FROM node:26-alpine
 WORKDIR /app
 COPY --from=builder /build/package*.json ./
+# AI を呼ぶ部品 (@harmony/ai-client) を使うときは、次の行のコメントを外す (npm ci の前に vendor/ の tgz が要る)
+# COPY --from=builder /build/vendor ./vendor
 RUN npm ci --omit=dev
 COPY --from=builder /build/dist ./dist
 COPY --from=builder /build/views ./views

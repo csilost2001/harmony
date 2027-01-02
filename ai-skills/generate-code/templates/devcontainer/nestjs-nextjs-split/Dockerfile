@@ -10,6 +10,8 @@ COPY server/package*.json ./
 # package.json の postinstall が prisma generate を呼ぶ形でも通るよう、schema を先に置く
 COPY server/prisma ./prisma
 # @end-orm
+# AI を呼ぶ部品 (@harmony/ai-client) を使うときは、次の行のコメントを外す (npm ci の前に vendor/ の tgz が要る)
+# COPY server/vendor ./vendor
 RUN npm ci
 COPY server/ ./
 # @orm prisma
@@ -27,6 +29,8 @@ COPY server/package*.json ./
 # @orm prisma
 COPY server/prisma ./prisma
 # @end-orm
+# AI を呼ぶ部品 (@harmony/ai-client) を使うときは、次の行のコメントを外す (npm ci の前に vendor/ の tgz が要る)
+# COPY server/vendor ./vendor
 RUN npm ci --omit=dev
 # @orm prisma
 # 本番の node_modules には Prisma Client が無いので、ここで作る (prisma は dependencies に入れておく)

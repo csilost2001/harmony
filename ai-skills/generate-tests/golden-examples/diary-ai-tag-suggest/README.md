@@ -38,9 +38,9 @@ diary-ai-tag-suggest/
 {
   "tagSuggestModel": {
     "provider": "anthropic",
-    "model": "claude-opus-4-7",
+    "model": "claude-opus-5-6",
     "auth": { "kind": "bearer", "tokenRef": "@secret.anthropicApiKey" },
-    "defaults": { "temperature": 0.5, "maxTokens": 512 }
+    "defaults": { "maxTokens": 16000, "effort": "low" }
   }
 }
 ```
@@ -100,7 +100,7 @@ diary-ai-tag-suggest/
 | `AI_TAG_SUGGEST_THRESHOLD` | `step-04.expression` リテラル | `0.6` | `#859` 解決後: `@conv.limit.tagSuggestThreshold` catalog 参照 |
 | `ANTHROPIC_API_KEY` | `secrets.anthropicApiKey.name` | `process.env.ANTHROPIC_API_KEY` | — (env var は解決不要) |
 | `AI_PROVIDER` | `modelEndpoints.tagSuggestModel.provider` | `anthropic` | provider 切替時は catalog 編集で完結 |
-| `AI_MODEL_NAME` | `modelEndpoints.tagSuggestModel.model` | `claude-opus-4-7` | 同上 |
+| `AI_MODEL_NAME` | `modelEndpoints.tagSuggestModel.model` | `claude-opus-5-6` | 同上 |
 | `ADMIN_USERNAME` | `apps/api/prisma/seed.ts` | `'testuser'` (PLACEHOLDER) | 実装確認して置換 |
 | `ADMIN_PASSWORD` | `apps/api/prisma/seed.ts` | `'password'` (PLACEHOLDER) | 同上 |
 

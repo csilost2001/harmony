@@ -251,20 +251,14 @@ export interface ModelEndpointEntry {
     | "ollama"
     | "azure-openai"
     | string;
-  /** プロバイダー固有のモデル ID (例: 'claude-opus-4-7' / 'gpt-4o' / 'gemini-2.0-flash')。 */
+  /** プロバイダー固有のモデル ID (例: 'claude-opus-5-6' / 'claude-sonnet-5-6' / 'claude-haiku-5-5' / 'gpt-4o' / 'llama3.1:70b')。 */
   model: string;
   /** API base URL (Ollama / Azure OpenAI / 自前 BYO endpoint で必須)。 */
   endpoint?: string;
   /** 認証方式 (tokenRef は @secret.<key> 形式で参照)。 */
   auth?: ExternalAuth;
-  /** step 側で未指定時に適用するデフォルトパラメータ。 */
-  defaults?: {
-    temperature?: number;
-    maxTokens?: number;
-    topP?: number;
-    topK?: number;
-    stopSequences?: string[];
-  };
+  /** step 側で未指定時に適用するデフォルトパラメータ (step 側 parameters が優先)。 */
+  defaults?: AiInferenceParameters;
   /** プライマリ呼び出し失敗時の fallback endpoint key (modelEndpoints 内の別キー参照)。 */
   fallback?: string;
   description?: Description;
@@ -1063,13 +1057,25 @@ export interface CdcStep extends StepBaseProps {
 /** AI tool / response schema 名。OpenAI / Anthropic / Bedrock 共通の許容パターン。 */
 export type AiName = string; // pattern: ^[a-zA-Z][a-zA-Z0-9_-]*$
 
-/** LLM 推論パラメータ。modelEndpoint.defaults / AiCallStep.parameters で共通使用。 */
+/** どれだけ考えるか。短い仕事は low。 */
+export type AiEffort = "low" | "medium" | "high" | "xhigh" | "max";
+
+/**
+ * LLM 推論パラメータ。modelEndpoint.defaults / AiCallStep.parameters で共通使用。
+ * いまの Claude で効く調整は maxTokens と effort だけ (temperature / topP / topK は Claude には送られない)。
+ */
 export interface AiInferenceParameters {
-  temperature?: number;
+  /** 答えの上限。考える分も含む。省くと 16000 */
   maxTokens?: number;
-  topP?: number;
-  topK?: number;
+  /** どれだけ考えるか。省くとモデルの既定 */
+  effort?: AiEffort;
   stopSequences?: string[];
+  /** Claude には送られない (OpenAI 互換には送られる) */
+  temperature?: number;
+  /** Claude には送られない (OpenAI 互換には送られる) */
+  topP?: number;
+  /** どちらの AI にも送られない */
+  topK?: number;
 }
 
 /** LLM message の content block (text / image)。 */

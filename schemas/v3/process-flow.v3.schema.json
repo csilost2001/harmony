@@ -321,7 +321,7 @@
         },
         "model": {
           "type": "string",
-          "description": "プロバイダー固有のモデル ID (例: 'claude-opus-4-7' / 'gpt-4o' / 'gemini-2.0-flash' / 'llama3.1:70b' / 'amazon.nova-pro-v1:0')。"
+          "description": "プロバイダー固有のモデル ID (例: 'claude-opus-5-6' / 'claude-sonnet-5-6' / 'claude-haiku-5-5' / 'gpt-4o' / 'llama3.1:70b')。"
         },
         "endpoint": {
           "type": "string",
@@ -333,16 +333,8 @@
           "description": "認証方式。tokenRef は @secret.<key> 形式で参照。anthropic/openai は bearer/apiKey、azure-openai は azureAd、aws-bedrock は iamRole、ollama は none が典型。"
         },
         "defaults": {
-          "type": "object",
-          "description": "step 側で未指定時に適用するデフォルトパラメータ。step 側 parameters で override 可。",
-          "additionalProperties": false,
-          "properties": {
-            "temperature": { "type": "number", "minimum": 0, "maximum": 2 },
-            "maxTokens": { "type": "integer", "minimum": 1 },
-            "topP": { "type": "number", "minimum": 0, "maximum": 1 },
-            "topK": { "type": "integer", "minimum": 1 },
-            "stopSequences": { "type": "array", "items": { "type": "string" } }
-          }
+          "$ref": "#/$defs/AiInferenceParameters",
+          "description": "step 側で未指定時に適用するデフォルトパラメータ。step 側 parameters で override 可 (同じキーは step 側が優先)。"
         },
         "fallback": {
           "$ref": "common.v3.schema.json#/$defs/Identifier",
@@ -1309,15 +1301,16 @@
     },
 
     "AiInferenceParameters": {
-      "description": "LLM 推論パラメータ。modelEndpoint.defaults と AiCallStep.parameters の両方で使用。",
+      "description": "LLM 推論パラメータ。modelEndpoint.defaults と AiCallStep.parameters の両方で使用。いまの Claude で効く調整は maxTokens と effort だけ (temperature / topP / topK は Claude には送られない)。docs/spec/process-flow-ai-step-kind.md「推論パラメータ」。",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "temperature": { "type": "number", "minimum": 0, "maximum": 2 },
-        "maxTokens": { "type": "integer", "minimum": 1 },
-        "topP": { "type": "number", "minimum": 0, "maximum": 1 },
-        "topK": { "type": "integer", "minimum": 1 },
-        "stopSequences": { "type": "array", "items": { "type": "string" } }
+        "maxTokens": { "type": "integer", "minimum": 1, "description": "答えの上限のトークン数。考える分も含む。省くと 16000 (上限であって、使った分だけ料金がかかる)。" },
+        "effort": { "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"], "description": "どれだけ考えるか。省くとモデルの既定。分類・抜き出しなど短い仕事は low で、費用と待ち時間が減る。Claude は output_config.effort、OpenAI 互換は reasoning_effort として送られる。" },
+        "stopSequences": { "type": "array", "items": { "type": "string" } },
+        "temperature": { "type": "number", "minimum": 0, "maximum": 2, "description": "Claude には送られない (いまのモデルは受けない)。OpenAI 互換には送られる。" },
+        "topP": { "type": "number", "minimum": 0, "maximum": 1, "description": "Claude には送られない。OpenAI 互換には送られる。" },
+        "topK": { "type": "integer", "minimum": 1, "description": "どちらの AI にも送られない (部品が warnings に残す)。" }
       }
     },
 

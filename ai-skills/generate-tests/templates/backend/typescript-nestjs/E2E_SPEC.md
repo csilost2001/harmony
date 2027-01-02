@@ -726,7 +726,7 @@ ProcessFlow に `kind ∈ {aiCall, aiAgent}` の step が含まれる場合、�
  *       provider: "${AI_PROVIDER}",       // anthropic / openai / google / aws-bedrock / ollama / azure-openai
  *       model: "${AI_MODEL_NAME}",
  *       auth: { kind: "${AI_AUTH_KIND}", tokenRef: "@secret.${AI_SECRET_REF}" },
- *       defaults: { temperature: ..., maxTokens: ... }
+ *       defaults: { maxTokens: ..., effort: ... }
  *     }
  *
  * === AI 参照解決表 ===
@@ -1207,7 +1207,7 @@ const res2 = await request(app.getHttpServer())
 | `${AI_OUTPUT_FIELD}` | AI の結果を載せる `outputs[].name` | `candidates` |
 | `${AI_MODEL_REF}` | `step.modelRef` | `tagSuggestModel` |
 | `${AI_PROVIDER}` | `merged.modelEndpoints[modelRef].provider` | `anthropic` |
-| `${AI_MODEL_NAME}` | `merged.modelEndpoints[modelRef].model` | `claude-opus-4-7` |
+| `${AI_MODEL_NAME}` | `merged.modelEndpoints[modelRef].model` | `claude-opus-5-6` |
 | `${AI_AUTH_KIND}` | `merged.modelEndpoints[modelRef].auth.kind` | `bearer` |
 | `${AI_SECRET_REF}` | `merged.modelEndpoints[modelRef].auth.tokenRef` から `@secret.` を除去 | `anthropicApiKey` |
 | `${AI_API_KEY_ENV}` | `merged.secrets[AI_SECRET_REF].name` | `ANTHROPIC_API_KEY` |

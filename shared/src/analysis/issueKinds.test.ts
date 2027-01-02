@@ -60,6 +60,7 @@ const KIND_SAMPLES: Record<string, [section: string, detail: string]> = {
   "doc-shape": ["帳票 納品書", "形の違う項目があります (params: 一覧であるはずが、文字 / sections[0].fields: 一覧であるはずが、文字)。読むときは、その部分を読み飛ばしています (図・一覧・検査に出ません)。get_report で原本を読み、直して保存してください"],
   "duplicate-name": ["画面 顧客", "画面の名前「顧客」が 2 件にあります (a、b)。一覧・設計書で見分けられないので、名前を変えてください"],
   "duplicate-physical-name": ["テーブル 顧客", "テーブルの物理名「customers」が 2 件にあります (a、b)。CREATE TABLE が失敗します"],
+  "ai-claude-unsent-params": ["処理フロー 注文", "アクション a の工程 s: Claude に送られない推論パラメータ (parameters.temperature) があります。いまの Claude は temperature / topP / topK を受けないので、作るコードは送りません"],
   "expr-sql-js": ["処理フロー 注文", "アクション a の工程 s: SQL の中に JavaScript の式 (@items.map(i => i.id)) があります。SQL には埋め込めません"],
   "expr-syntax": ["処理フロー 店舗在庫照会", "アクション act-001 の工程 step-02: 式に、式の言語で書けない書き方「===」があります (runIf)。=== / !== は書けません。== / != を使ってください (型強制なしの比べ方です)。仕様: docs/spec/process-flow-expression-language.md §5"],
   "expr-unknown-function": ["処理フロー タグ管理", "アクション act-create の工程 step-02: 式に、式の言語にない関数「LOWER(」があります (expression)。SQL の関数は、DB アクセスの SQL の中だけで使えます。SQL の側で計算してください"],

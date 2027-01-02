@@ -69,7 +69,7 @@ export function AiCallStepCardBody({
       <div className="form-group">
         <label className="form-label small">
           <i className="bi bi-sliders me-1" />
-          呼び出しの設定 (任意、JSON: temperature / maxTokens など)<KeyName>parameters</KeyName>
+          呼び出しの設定 (任意、JSON: maxTokens / effort など。temperature は Claude には送られない)<KeyName>parameters</KeyName>
         </label>
         <textarea
           className="form-control form-control-sm"
@@ -91,7 +91,7 @@ export function AiCallStepCardBody({
             }
           }}
           onBlur={onCommit}
-          placeholder='{"temperature": 0.2, "maxTokens": 800}'
+          placeholder='{"maxTokens": 16000, "effort": "low"}'
           style={{ fontFamily: "monospace", fontSize: "0.8rem" }}
         />
       </div>

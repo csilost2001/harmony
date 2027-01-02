@@ -105,16 +105,21 @@ examples/diary/
 | 投稿タグ (中間) | post_tags | post_id, tag_id, source, confidence (複合 PK) |
 | 写真 | photos | id, post_id, url, thumbnail_url, alt, caption, order_index, width, height, exif_json |
 
-## AI 機能のコスト目安 (claude-opus-4-7 想定)
+## AI 機能のコスト目安 (claude-opus-5-6 想定)
 
-| 用途 | 概算 / 投稿 |
-|---|---|
-| 要約 | ~$0.04 |
-| タグ提案 | ~$0.03 |
-| 校正 | ~$0.27 |
-| 画像 alt | ~$0.03 |
+単価は入力 $4 / 出力 $20 (100 万トークンあたり、2027-01-03 に確かめた値。部品 `@harmony/ai-client` の `src/prices.ts`)。出力には考える分も入る。
+本文は 2,000 字 (約 2,000 トークン) とした見積もり。
 
-**1 投稿フル使用で ~$0.4 (約 60 円)、月 30 投稿で ~$12 (約 1800 円)** (Anthropic API 課金前提)。コスト回避策は #865 (provider 抽象化、Ollama / OpenAI 切替対応) で対応予定。
+| 用途 | effort | 入力 / 出力 (考える分を含む) の目安 | 概算 / 投稿 |
+|---|---|---|---|
+| 要約 | `low` | 3,000 / 800 トークン | ~$0.03 |
+| タグ提案 | `low` | 2,500 / 500 トークン | ~$0.02 |
+| 校正 | 既定 | 3,000 / 6,000 トークン | ~$0.13 |
+| 画像 alt | `low` | 1,700 / 300 トークン | ~$0.01 |
+
+**1 投稿フル使用で ~$0.19 (約 30 円)、月 30 投稿で ~$6 (約 900 円)** (Anthropic API 課金前提。1 ドル 150 円)。
+`maxTokens` (16000) は上限で、使った分だけかかる。実際の費用は、部品の使用量の記録 (`costUsd`) で見る。
+費用を抑えるには、catalog の `model` を小さいモデル (`claude-haiku-5-5`: 入力 $0.10 / 出力 $0.50) にするか、`provider` を `openai` / `ollama` (OpenAI 互換の口) に替える (設計の catalog を直すだけ)。
 
 ## 動作確認済 (dogfood)
 
@@ -128,7 +133,7 @@ examples/diary/
 | タグ CRUD 完全化 (update/delete ProcessFlow 不在) | #862 | ✅ 解消 |
 | 認証フロー (login/refresh/logout) ProcessFlow として未明示 | #863 | ✅ 解消 |
 | screen items の `events[]` 補完 — `/generate-code` 精度向上 | #864 | ✅ 解消 |
-| AI provider 抽象化 (Ollama / OpenAI 切替対応) | #865 | open |
+| AI provider 抽象化 (Ollama / OpenAI 切替対応) | #865 | ✅ 解消 (共通の部品 `@harmony/ai-client`) |
 | AI モデル / 環境値参照 (現状リテラル文字列で迂回) | #859 | ✅ 解消 (PR #921) |
 
 ## 検証
