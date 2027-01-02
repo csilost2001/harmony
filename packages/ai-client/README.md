@@ -10,6 +10,43 @@
 
 > **本物の Claude では未確認です。** 鍵が無いため、手元の HTTP サーバーで送る中身と失敗の扱いだけを確かめました。鍵があれば `ANTHROPIC_API_KEY=… npm run live -- --claude` で確かめられます。
 
+## 入れ方
+
+部品は npm などに登録していません。GitHub Release `ai-client-v<版>` の tgz を、使う側のリポジトリの `vendor/` に置いて、`file:` で入れます。
+
+```bash
+mkdir -p vendor
+curl -fsSLo vendor/harmony-ai-client-0.1.0.tgz \
+  https://github.com/csilost2001/harmony/releases/download/ai-client-v0.1.0/harmony-ai-client-0.1.0.tgz
+sha256sum vendor/harmony-ai-client-0.1.0.tgz   # Release に付けた .sha256 と同じか確かめる
+npm install ./vendor/harmony-ai-client-0.1.0.tgz   # package.json には "file:vendor/harmony-ai-client-0.1.0.tgz" と入る
+git add vendor/harmony-ai-client-0.1.0.tgz package.json package-lock.json
+```
+
+- tgz はリポジトリに入れます (GitHub につながらないときも組み立てられ、lock の `integrity` で中身の入れ替わりも分かります)
+- **Release の URL をそのまま依存に書く形は使えません。** npm 12 は URL の依存を既定で断ります (`EALLOWREMOTE`)。`.npmrc` で許すと、どの URL も許すことになります
+- 新しい鍵も、npm などへの登録も要りません。Node.js は 22 以上
+- `import` からも `require` からも読めます (中身は CommonJS と型の宣言)。TypeScript の `module: commonjs` でも型が見えます
+
+### Docker
+
+`npm ci` の前に `vendor/` を写します。段が複数あれば、`npm ci` をする**すべての段**に要ります (忘れると、image の組み立てだけが落ちます)。
+
+```dockerfile
+COPY package.json package-lock.json ./
+COPY vendor ./vendor
+RUN npm ci
+```
+
+## 上げ方・戻し方
+
+1. 新しい版の tgz を `vendor/` に置く (上の `curl`)
+2. `npm install ./vendor/harmony-ai-client-<新しい版>.tgz`
+3. 古い tgz を消す (`git rm vendor/harmony-ai-client-<古い版>.tgz`)
+4. [CHANGELOG](CHANGELOG.md) の「使う側で直すこと」を直し、自分の試験を流して commit する
+
+**戻すときは、その commit を戻すだけです** (`git revert <commit>`)。tgz と lock が一緒に戻ります。出した版の tgz は差し替えません (間違いは次の版で直します)。版は semver で、`0.x` の間は、約束 (関数と型) が壊れる変更は真ん中の数、足すだけ・直すだけは最後の数を上げます。
+
 ## 使い方
 
 ```ts
@@ -128,5 +165,14 @@ npm ci
 npm run typecheck && npm test
 npm run build        # dist/ (CommonJS と型の宣言)
 ```
+
+新しい版を出す (main で、リポジトリに書き込める人の `gh` のログインで):
+
+```bash
+npm run release:ai-client -- --dry-run   # Release を作る所だけをしない
+npm run release:ai-client
+```
+
+台本 (`scripts/release/ai-client.mjs`) は、main で作業の変更が無い・同じ版がまだ無い・単価を確かめた日が 30 日以内・型検査と試験・`npm pack`・空のフォルダで `npm install` / `npm ci` / `require` / `import` / TypeScript 5.6 の型検査、を順に確かめ、どれかが通らなければ Release を作らずに止まります。記録は `.tmp/release/` に残ります。
 
 このフォルダはリポジトリ直下の `workspaces` に入れず、自分の lock を持ちます (Harmony 本体の配布 image に SDK を入れないため)。`npm run check` が中で `npm ci`・型検査・試験を流します。

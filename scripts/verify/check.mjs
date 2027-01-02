@@ -60,6 +60,7 @@ const steps = [
     ["shared 単体テスト", "npx", ["vitest", "run", "--reporter=dot"], path.join(root, "shared")],
     ["frontend 単体テスト", "npx", ["vitest", "run", "--reporter=dot"], path.join(root, "frontend")],
     ["backend 単体テスト", "npx", ["vitest", "run", "--reporter=dot"], path.join(root, "backend")],
+    ["ai-client の Release の台本の試験", "node", ["--test", "scripts/release/ai-client.test.mjs"], root], // #1867
     ["ai-client 単体テスト", "npx", ["vitest", "run", "--reporter=dot"], path.join(root, "packages", "ai-client")],
   ]),
 ];
