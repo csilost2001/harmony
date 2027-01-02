@@ -73,7 +73,7 @@ export function brokenLinks(files, base) {
 /** 2. package.json の scripts の名前 (ルートと、各ワークスペース) */
 export function npmScriptNames(base) {
   const names = new Set();
-  for (const p of ["package.json", "frontend/package.json", "backend/package.json", "shared/package.json", "docs-site/package.json"]) {
+  for (const p of ["package.json", "frontend/package.json", "backend/package.json", "shared/package.json", "docs-site/package.json", "packages/ai-client/package.json"]) {
     try { for (const k of Object.keys(JSON.parse(fs.readFileSync(path.join(base, p), "utf8")).scripts ?? {})) names.add(k); } catch { /* 無ければ飛ばす */ }
   }
   return names;

@@ -17,6 +17,13 @@
       "category": "record"
     },
     {
+      "file": "docs/spec/ai-client.md",
+      "title": "AI を呼ぶ共通の部品 `@harmony/ai-client`",
+      "description": "AI を呼ぶ共通の部品 @harmony/ai-client — 設計の aiCall / modelEndpoints を、生成したアプリで Claude と OpenAI 互換の両方で動かす (約束の関数と型・失敗の種類・再送・使用量と費用・配り方)",
+      "status": "current",
+      "category": "process-flow"
+    },
+    {
       "file": "docs/spec/ai-recipes.md",
       "title": "AI の作業別レシピ",
       "description": "AI の作業別レシピ: やりたい作業ごとの tool の呼び順、工程の最小の例 (スキーマで検査済み)、よくある失敗の逆引き",
