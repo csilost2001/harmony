@@ -185,9 +185,11 @@ export async function main(argv = process.argv.slice(2)) {
   step("npm pack");
   for (const f of fs.readdirSync(pkgDir)) if (f.endsWith(".tgz")) fs.rmSync(path.join(pkgDir, f));
   exec("npm", ["run", "build"], { cwd: pkgDir });
-  const packed = JSON.parse(exec("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", outDir], { cwd: pkgDir }).stdout);
-  const tgzPath = path.join(outDir, packed[0].filename);
-  const files = packed[0].files.map((f) => f.path);
+  const packJson = JSON.parse(exec("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", outDir], { cwd: pkgDir }).stdout);
+  // npm 10 は配列、npm 12 は名前をキーにした object で返す
+  const packed = Array.isArray(packJson) ? packJson[0] : packJson[pkg.name] ?? Object.values(packJson)[0];
+  const tgzPath = path.join(outDir, packed.filename);
+  const files = packed.files.map((f) => f.path);
   if (files.some((f) => f.startsWith("src/") || f.startsWith("test/") || f.includes("node_modules"))) throw new ReleaseStop(`tgz に要らないファイルが入っています: ${files.join(", ")}`);
   const sha = crypto.createHash("sha256").update(fs.readFileSync(tgzPath)).digest("hex");
   const shaPath = `${tgzPath}.sha256`;
@@ -196,7 +198,7 @@ export async function main(argv = process.argv.slice(2)) {
   const consumer = consumerCheck({ tgzPath, log });
   const summary = [
     `版: ${tag} (commit ${commit})`,
-    `tgz: ${path.relative(root, tgzPath)} (${packed[0].size} bytes, ${files.length} files)`,
+    `tgz: ${path.relative(root, tgzPath)} (${packed.size} bytes, ${files.length} files)`,
     `sha256: ${sha}`,
     `単価を確かめた日: ${[...new Set(dates)].join(", ")}`,
     `npm ${consumer.npmVersion}: npm install → ${consumer.dependency} / npm ci OK`,
