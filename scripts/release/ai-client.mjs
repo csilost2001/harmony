@@ -117,9 +117,11 @@ export async function main(signal: AbortSignal): Promise<string> {
 /** 空のフォルダで、使う側と同じ形で入れて動かす。既定の設定の npm のまま (利用者の .npmrc を読まない) */
 export function consumerCheck({ tgzPath, log }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ai-client-consumer-"));
-  const emptyRc = path.join(dir, ".empty-npmrc");
-  fs.writeFileSync(emptyRc, "");
-  const env = { ...process.env, npm_config_userconfig: emptyRc, npm_config_globalconfig: emptyRc };
+  const userRc = path.join(dir, ".empty-user-npmrc");
+  const globalRc = path.join(dir, ".empty-global-npmrc");
+  fs.writeFileSync(userRc, "");
+  fs.writeFileSync(globalRc, "");
+  const env = { ...process.env, npm_config_userconfig: userRc, npm_config_globalconfig: globalRc };
   for (const k of Object.keys(env)) if (/^npm_config_/i.test(k) && !/^npm_config_(userconfig|globalconfig|cache)$/i.test(k)) delete env[k];
   const exec = (cmd, args) => run(cmd, args, { cwd: dir, env, log });
   try {
