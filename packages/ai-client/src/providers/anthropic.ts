@@ -116,8 +116,17 @@ export function createAnthropicProvider(apiKey: string): AiProvider {
       const outputConfig: Anthropic.OutputConfig = {};
       if (p.effort) outputConfig.effort = p.effort;
       if (responseFormat.kind === "structuredObject") {
-        const fmt = jsonSchemaOutputFormat(normalizeResponseSchema(responseFormat.schema) as { type: "object" });
-        outputConfig.format = { type: "json_schema", schema: fmt.schema as Record<string, unknown> };
+        try {
+          const fmt = jsonSchemaOutputFormat(normalizeResponseSchema(responseFormat.schema) as { type: "object" });
+          outputConfig.format = { type: "json_schema", schema: fmt.schema as Record<string, unknown> };
+        } catch (e) {
+          // 送る前の失敗 (再送しない)
+          throw aiError("invalid_request", {
+            provider: ep.provider,
+            model: ep.model,
+            issues: [{ path: "responseFormat.schema", message: `Claude に送る形に直せません: ${e instanceof Error ? e.message : String(e)}` }],
+          });
+        }
       }
       const body: Anthropic.MessageCreateParamsNonStreaming = {
         model: ep.model,

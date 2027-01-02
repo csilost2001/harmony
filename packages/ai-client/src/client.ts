@@ -34,6 +34,8 @@ import type {
 
 export const DEFAULT_MAX_TOKENS = 16000;
 const DEFAULT_TIMEOUT_MS = 60_000;
+/** setTimeout が扱える上限 (これを超えると、すぐに発火する) */
+const MAX_TIMEOUT_MS = 2_147_483_647;
 const DEFAULT_MAX_RETRIES = 2;
 const DEFAULT_INVALID_OUTPUT_RETRIES = 1;
 const BUILTIN_PROVIDERS = new Set(["anthropic", "openai", "ollama"]);
@@ -48,6 +50,16 @@ function invalid(issues: AiIssue[], details?: Details): AiError {
   const first = issues[0];
   const message = first ? `AI を呼ぶ設定が正しくありません (${first.path || "/"}: ${first.message})` : undefined;
   return aiError("invalid_request", { ...details, issues }, message);
+}
+
+function isPlainObjectLike(v: unknown): boolean {
+  return typeof v === "object" && v !== null;
+}
+
+/** undefined の欄を除く ({ effort: undefined } で defaults を消さないため) */
+function defined<T extends object>(o: T | undefined): Partial<T> {
+  if (!o) return {};
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -266,8 +278,14 @@ export function createAiClient(options: AiClientOptions): AiClient {
   const maxRetries = Math.max(0, options.maxRetries ?? DEFAULT_MAX_RETRIES);
   const invalidOutputRetries = Math.max(0, options.invalidOutputRetries ?? DEFAULT_INVALID_OUTPUT_RETRIES);
   const maxPriceAgeDays = options.maxPriceAgeDays ?? DEFAULT_MAX_PRICE_AGE_DAYS;
-  const costOf = (provider: string, model: string, usage: AiUsage | null): AiCost =>
-    estimateCost({ provider, model, usage }, { prices: options.prices, maxPriceAgeDays, now: now() });
+  /** 単価の表や now() が壊れていても、費用は unknown にして流れを止めない (record を取りこぼさない) */
+  const costOf = (provider: string, model: string, usage: AiUsage | null): AiCost => {
+    try {
+      return estimateCost({ provider, model, usage }, { prices: options.prices, maxPriceAgeDays, now: now() });
+    } catch {
+      return { status: "unknown", usd: null, price: null };
+    }
+  };
 
   const overrideFor = (provider: unknown): AiProvider | null => {
     if (typeof provider !== "string") return options.providers?.["*"] ?? null;
@@ -292,13 +310,21 @@ export function createAiClient(options: AiClientOptions): AiClient {
         throw aiError("missing_key", { provider: ep.provider, model: ep.model });
       }
       secret = value.trim();
+      // HTTP のヘッダーに入らない文字 (全角など) は、送る前に鍵の誤りとする (通信の失敗にしない)
+      if (!/^[\x21-\x7e]+$/.test(secret)) throw aiError("invalid_key", { provider: ep.provider, model: ep.model }, "AI の鍵に使えない文字が入っています。貼り直してください。");
     }
     const provider = ep.provider === "anthropic" ? createAnthropicProvider(secret ?? "") : createOpenAiCompatibleProvider(secret);
     return { provider, secret };
   }
 
   async function call(request: AiCallRequest): Promise<AiCallResult> {
-    const startedAt = now();
+    let startedAt: Date;
+    try {
+      startedAt = now();
+      if (!(startedAt instanceof Date) || Number.isNaN(startedAt.getTime())) startedAt = new Date();
+    } catch {
+      startedAt = new Date();
+    }
     const t0 = Date.now();
     const callId = randomUUID();
     const ep = request?.modelEndpoint;
@@ -314,17 +340,30 @@ export function createAiClient(options: AiClientOptions): AiClient {
       ...formatIssues(format),
       ...parameterIssues(request?.parameters, "parameters"),
     ];
-    if (request?.timeoutMs !== undefined && !(typeof request.timeoutMs === "number" && request.timeoutMs > 0)) {
-      issues.push({ path: "timeoutMs", message: "timeoutMs は 0 より大きい数にしてください。" });
+    const effectiveTimeout = request?.timeoutMs ?? options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    if (!(typeof effectiveTimeout === "number" && Number.isFinite(effectiveTimeout) && effectiveTimeout > 0 && effectiveTimeout <= MAX_TIMEOUT_MS)) {
+      issues.push({ path: request?.timeoutMs !== undefined ? "timeoutMs" : "options.timeoutMs", message: `timeoutMs は 1 から ${MAX_TIMEOUT_MS} までの数 (ms) にしてください。` });
+    }
+    const sig = request?.signal as unknown;
+    if (sig !== undefined && !(isPlainObjectLike(sig) && typeof (sig as AbortSignal).addEventListener === "function" && typeof (sig as AbortSignal).aborted === "boolean")) {
+      issues.push({ path: "signal", message: "signal は AbortSignal にしてください。" });
+    }
+    let clonedEndpoint: ModelEndpoint | null = null;
+    if (issues.length === 0) {
+      try {
+        clonedEndpoint = structuredClone(ep);
+      } catch {
+        issues.push({ path: "modelEndpoint", message: "modelEndpoint は JSON で表せる値だけにしてください。" });
+      }
     }
     if (issues.length > 0) throw invalid(issues, base);
     const parameters: AiInferenceParameters & { maxTokens: number } = {
-      ...ep.defaults,
-      ...request.parameters,
+      ...defined(ep.defaults),
+      ...defined(request.parameters),
       maxTokens: request.parameters?.maxTokens ?? ep.defaults?.maxTokens ?? DEFAULT_MAX_TOKENS,
     };
     const providerRequest: AiProviderRequest = {
-      modelEndpoint: structuredClone(ep),
+      modelEndpoint: clonedEndpoint as ModelEndpoint,
       messages: request.messages,
       responseFormat: format,
       parameters,
@@ -373,7 +412,7 @@ export function createAiClient(options: AiClientOptions): AiClient {
     }
 
     // 4〜5. 送る
-    const timeoutMs = request.timeoutMs ?? options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timeoutMs = effectiveTimeout;
     const deadline = Date.now() + timeoutMs;
     const ctrl = new AbortController();
     let timedOut = false;
@@ -533,6 +572,9 @@ export function createAiClient(options: AiClientOptions): AiClient {
     const { provider, secret } = await resolveProvider(ep);
     if (!provider.verify) throw aiError("invalid_request", { provider: ep.provider, model: ep.model }, "この provider は鍵の確かめができません。");
     const timeoutMs = opts?.timeoutMs ?? options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    if (!(typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0 && timeoutMs <= MAX_TIMEOUT_MS)) {
+      throw invalid([{ path: "timeoutMs", message: `timeoutMs は 1 から ${MAX_TIMEOUT_MS} までの数 (ms) にしてください。` }], { provider: ep.provider, model: ep.model });
+    }
     const ctrl = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
