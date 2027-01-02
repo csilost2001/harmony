@@ -171,17 +171,31 @@ export function normalizeResponseSchema(schema: Record<string, unknown>): Record
   return visit(schema) as Record<string, unknown>;
 }
 
-let ajv: Ajv2020 | null = null;
-const compiled = new WeakMap<object, ValidateFunction>();
+/**
+ * 組み立てた確かめの関数は、schema の中身 (JSON の文字) で引く。上限つき。
+ * - 同じ内容の schema を毎回作り直して渡すアプリでも、増え続けない
+ * - 組み立てごとに新しい Ajv を使う (同じ $id の schema を 2 回組み立てると、共有の Ajv は断るため)
+ */
+const MAX_COMPILED = 200;
+const compiled = new Map<string, ValidateFunction>();
+
+function compile(schema: Record<string, unknown>): ValidateFunction {
+  const key = JSON.stringify(schema);
+  const hit = compiled.get(key);
+  if (hit) {
+    compiled.delete(key);
+    compiled.set(key, hit);
+    return hit;
+  }
+  const validate = new Ajv2020({ allErrors: true, strict: false, validateFormats: false }).compile(schema);
+  compiled.set(key, validate);
+  if (compiled.size > MAX_COMPILED) compiled.delete(compiled.keys().next().value as string);
+  return validate;
+}
 
 /** 答えを schema で確かめる。違う所を返す (空なら合っている) */
 export function validateAgainstSchema(schema: Record<string, unknown>, value: unknown): AiIssue[] {
-  ajv ??= new Ajv2020({ allErrors: true, strict: false, validateFormats: false });
-  let validate = compiled.get(schema);
-  if (!validate) {
-    validate = ajv.compile(schema);
-    compiled.set(schema, validate);
-  }
+  const validate = compile(schema);
   if (validate(value)) return [];
   return (validate.errors ?? []).map((e) => ({
     path: e.instancePath || "",
@@ -192,8 +206,7 @@ export function validateAgainstSchema(schema: Record<string, unknown>, value: un
 /** schema として読めるか (ajv が組み立てられるか) */
 export function compileIssues(schema: Record<string, unknown>): AiIssue[] {
   try {
-    ajv ??= new Ajv2020({ allErrors: true, strict: false, validateFormats: false });
-    if (!compiled.has(schema)) compiled.set(schema, ajv.compile(schema));
+    compile(schema);
     return [];
   } catch (e) {
     return [{ path: "", message: `schema として読めません: ${e instanceof Error ? e.message : String(e)}` }];

@@ -60,14 +60,14 @@ try {
 ```
 
 - `maxTokens` は考える分も含みます。省くと 16000 (上限であって、使った分だけ料金がかかります)
-- 短い仕事は `effort: "low"` にすると、費用と待ち時間が減ります
+- 短い仕事は `effort: "low"` にすると、費用と待ち時間が減ります。OpenAI 互換には `reasoning_effort` としてそのまま送ります。`xhigh` / `max` を受けないサーバー (OpenAI 本家など) では `rejected` になります
 - `temperature` / `topP` / `topK` は **Claude には送りません** (いまのモデルは 400 で断ります)。送らなかったことは結果の `warnings` に残ります。OpenAI 互換には `temperature` と `topP` を送ります
 - 答えの schema は、どちらの AI でも動く書き方にします (すべての項目を `required` に入れ、無いことがある項目は `null` を許す・`oneOf` などを使わない)。`checkResponseSchema(schema)` が指摘 0 件なら合っています。アプリの試験で確かめてください
 
 ## 鍵の渡し方
 
 - 鍵は `getSecret` で渡します。部品は鍵を持たず、記録・失敗・差し替えの口 (`AiProviderRequest`) にも入れません。AI の側の原文に鍵が入っていても、`***` に置き換えます
-- 部品は、環境変数 (`ANTHROPIC_API_KEY` など) や手元のログインを読みません。アプリの設定から渡してください
+- 部品は、環境変数 (`ANTHROPIC_API_KEY` など) や手元のログインを読みません。アプリの設定から渡してください。ただし Claude の公式 SDK は、環境変数 `ANTHROPIC_CUSTOM_HEADERS` があると、その中身を送るヘッダーに足します。本番の環境には置かないでください
 - `status(modelEndpoint)` は通信せずに、鍵があるか・設定が正しいかを返します (AI の欄を出すかどうかに使う)。`verify(modelEndpoint)` は鍵を貼った直後の確かめで、モデルの一覧を読むだけです (料金はかかりません。残高があるかは分かりません)
 
 ## 上限の例
