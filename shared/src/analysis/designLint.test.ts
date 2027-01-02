@@ -2,6 +2,7 @@
  * 設計の書き間違いの検査 (shared/src/analysis/designLint.ts)。以前は shared に試験の実行がなく、frontend/src/utils に置いていた (#1611 で shared へ移した)。
  */
 import { describe, expect, it } from "vitest";
+import { FIELD_PATH_RE } from "./issueText.js";
 import { checkDesignLint, forbiddenExpressionSyntax, issueHint, jsInSql, settingExpressionName, unknownExpressionFunctions, type DesignDocInput } from "../index.js";
 
 const base = (): DesignDocInput => ({
@@ -200,6 +201,9 @@ describe("checkDesignLint (設計の書き間違い)", () => {
     const out = msgs(i);
     expect(out).toContain("アクション a1 の工程 s-7: Claude に送られない推論パラメータ (parameters.temperature・modelEndpoints.claude.defaults.topK) があります");
     expect(out.match(/Claude に送られない/g)).toHaveLength(1);
+    const human = checkDesignLint(i).find((x) => /Claude に送られない/.test(x.detail ?? x.message))!.message;
+    expect(human).toContain("工程の「呼び出しの設定」の temperature・モデルの目録「claude」の既定の topK");
+    expect(human).not.toMatch(FIELD_PATH_RE);
     for (const x of checkDesignLint(i).filter((y) => /Claude に送られない/.test(y.detail ?? y.message))) expect(issueHint(x)).toContain("effort");
     // プロジェクト共通の目録の endpoint も見る。消せば指摘は無い
     const j = base();

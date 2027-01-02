@@ -171,6 +171,7 @@ export const AI_USAGE_STORE = 'AiUsageStore';
 export class AiRuntimeService {
   private readonly logger = new Logger(AiRuntimeService.name);
   private readonly client: AiClient;
+  private readonly warnedSources = new Set<string>();
 
   constructor(
     @Inject(AI_CATALOG_PROVIDER) private readonly catalogs: AiCatalogProvider,
@@ -183,7 +184,10 @@ export class AiRuntimeService {
         if (!secret) return undefined;
         if (secret.source === 'env') return process.env[secret.name];
         // env 以外 (vault など) は、このひな形では読まない。読むならここに足す (足さなければ 503 AI_CREDENTIAL_MISSING)
-        this.logger.warn(`secrets.${key} の source "${secret.source}" は読めません (env だけ)`);
+        if (!this.warnedSources.has(key)) {
+          this.warnedSources.add(key); // 鍵を読むたびに出さない
+          this.logger.warn(`secrets.${key} の source "${secret.source}" は読めません (env だけ)`);
+        }
         return undefined;
       },
       usageStore,
@@ -267,7 +271,7 @@ function toPartBlock(b: AiContentBlock): PartContentBlock {
     if (s.kind === 'url') return { type: 'image', source: { kind: 'url', url: s.url } };
     if (s.kind === 'base64') {
       if (!IMAGE_TYPES.includes(s.mediaType as PartImageType)) {
-        throw new HttpException({ code: 'AI_FEATURE_NOT_SUPPORTED', message: `画像の種類 ${s.mediaType} は送れません (jpeg / png / webp / gif)` }, 400);
+        throw new HttpException({ code: 'AI_INVALID_IMAGE_TYPE', message: `画像の種類 ${s.mediaType} は送れません (jpeg / png / webp / gif)` }, 400);
       }
       return { type: 'image', source: { kind: 'base64', data: s.data, mediaType: s.mediaType as PartImageType } };
     }
@@ -297,8 +301,9 @@ function toPartFormat(f: AiResponseFormat | undefined): PartResponseFormat {
 | そのほか (`timeout`・`overloaded`・`rejected`・`truncated`・`refused` など) | 502 | `AI_API_ERROR` (`aiErrorCode` と `retryable` 付き) |
 | (catalog に無い `modelRef`) | 500 | `UNKNOWN_MODEL_REF` |
 | (tools・`aiAgent`・fileRef の画像) | 501 | `AI_FEATURE_NOT_SUPPORTED` |
+| (base64 の画像が jpeg / png / webp / gif でない。利用者の入力の誤り) | 400 | `AI_INVALID_IMAGE_TYPE` |
 
-どの body にも `aiErrorCode` (部品の `code`) が入る。`message` は画面にそのまま出せる日本語の短い文で、鍵・AI の側の原文は入らない。
+部品の失敗 (上の 4 行) の body には `aiErrorCode` (部品の `code`) が入る。`message` は画面にそのまま出せる日本語の短い文で、鍵・AI の側の原文は入らない。
 
 ## ai.module.ts と ai-catalog.service.ts
 
@@ -529,10 +534,10 @@ const aiResponse = await this.aiRuntime.invoke({
 
 ## outcomes.failure の Service 側ハンドリング
 
-`AiRuntimeService.invoke()` は失敗を `HttpException` で throw する (上の「失敗の返し方」: 503 鍵が無い / 502 形の違い・提供元の失敗 / 429 上限 / 501 動かせない機能 / 500 catalog に無い)。
+`AiRuntimeService.invoke()` は失敗を `HttpException` で throw する (上の「失敗の返し方」: 503 鍵が無い / 502 形の違い・提供元の失敗 / 429 上限 / 501 動かせない機能 / 500 catalog に無い / 400 送れない画像の種類)。
 業務 Service は **何も catch しなければ outcomes.failure.action="abort" の挙動になる** (NestJS が exception filter で
 その status のままレスポンス化)。`continue` / `compensate` で吸収するときは、status を 1 つに決め打ちせず、AI の失敗の全部 (503・502・429) を見る。
-設計の誤り (500 `UNKNOWN_MODEL_REF`・501 `AI_FEATURE_NOT_SUPPORTED`) は吸収しない。
+設計の誤り (500 `UNKNOWN_MODEL_REF`・501 `AI_FEATURE_NOT_SUPPORTED`) と入力の誤り (400 `AI_INVALID_IMAGE_TYPE`) は吸収しない。
 
 `outcomes.failure.action` 別の追加パターン (schema enum: `continue` / `abort` / `compensate`):
 
@@ -547,7 +552,7 @@ const aiResponse = await this.aiRuntime.invoke({
 codegen は **`Map<LocalId, generatedMethodName>`** を保持して dispatch する。生成パターン:
 
 ```typescript
-// AI の呼び出しの失敗 (鍵が無い 503・形の違い / 提供元の失敗 502・上限 429)。設計の誤り (500 / 501) は含めない
+// クラスの外 (ファイルの上) に置く。AI の呼び出しの失敗 (鍵が無い 503・形の違い / 提供元の失敗 502・上限 429)。設計・入力の誤り (500 / 501 / 400) は含めない
 const AI_FAILURE_STATUSES = [502, 503, 429];
 
 // codegen が以下のような dispatch table を生成 (各 step に対し 1 method)

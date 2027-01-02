@@ -415,7 +415,14 @@ function checkDesignLintRaw(input: DesignDocInput): DocIssue[] {
               const fix = inStep.length > 0
                 ? `工程の欄を消してください${inCatalog.length > 0 ? ` (目録の modelEndpoints.${x.modelRef}.defaults からも消す)` : ""} (parameters)`
                 : `目録 (modelEndpoints.${x.modelRef}.defaults) から消してください`;
-              stepIssue("warning", at, `Claude に送られない推論パラメータ (${where}) があります。いまの Claude は temperature / topP / topK を受けないので、作るコードは送りません。考える量は effort (low〜max)、答えの長さは maxTokens で決め、${fix}`, inStep.length > 0 ? "parameters" : undefined);
+              const machine = `Claude に送られない推論パラメータ (${where}) があります。いまの Claude は temperature / topP / topK を受けないので、作るコードは送りません。考える量は effort (low〜max)、答えの長さは maxTokens で決め、${fix}`;
+              // 人向けの文には欄の道を出さない (#1785)
+              const whereHuman = [...inStep.map((k) => `工程の「呼び出しの設定」の ${k}`), ...inCatalog.map((k) => `モデルの目録「${x.modelRef}」の既定の ${k}`)].join("・");
+              const fixHuman = inStep.length > 0
+                ? `工程の「呼び出しの設定」から消してください${inCatalog.length > 0 ? ` (モデルの目録「${x.modelRef}」の既定からも消す)` : ""}`
+                : `モデルの目録「${x.modelRef}」の既定から消してください`;
+              const human = `Claude に送られない推論パラメータ (${whereHuman}) があります。いまの Claude は temperature / topP / topK を受けないので、作るコードは送りません。考える量は effort (low〜max)、答えの長さは maxTokens で決め、${fixHuman}`;
+              out.push(withText({ severity: "warning", section: sec, ref }, issueText`${at}: ${both(machine, human)}`, inStep.length > 0 ? { field: "parameters" } : undefined));
             }
           }
         }
