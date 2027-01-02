@@ -434,15 +434,34 @@ export function createAiClient(options: AiClientOptions): AiClient {
       return { provider: resolved.provider, secret: resolved.secret, planned };
     };
     let prepared: { provider: AiProvider; secret: string | null; planned: AiPlannedCall };
+    let preparing: Promise<{ provider: AiProvider; secret: string | null; planned: AiPlannedCall }> | null = null;
     try {
       if (ctrl.signal.aborted) throw stopped();
-      const preparing = prepare();
+      preparing = prepare();
       preparing.catch(() => undefined); // 時間切れで先に抜けたあとの失敗を、拾われない失敗にしない
       prepared = await Promise.race([preparing, abortPromise]);
     } catch (e) {
       clearTimeout(timer);
       request.signal?.removeEventListener("abort", onUserAbort);
-      throw toAiError(e, ep);
+      const err = toAiError(e, ep);
+      const store = options.usageStore;
+      if (store && preparing && ctrl.signal.aborted && (err.code === "timeout" || err.code === "aborted")) {
+        // 時間切れ・中止で先に抜けたあと、遅れて check が allowed を返したら、record を 1 回だけ呼ぶ
+        // (3 章: allowed を返した呼び出しごとに必ず 1 回。check で仮に足した額を外せるように)。送っていないので attempts 0・usage null
+        const outcome = err.code;
+        preparing.then(
+          async ({ planned: p }) => {
+            const entry: AiUsageEntry = { ...p, outcome, servedModel: null, usage: null, cost: costOf(ep.provider, ep.model, null), attempts: 0, durationMs: Date.now() - t0, requestId: null };
+            try {
+              await store.record(entry);
+            } catch {
+              // 記録の失敗は、もう返した失敗に足せない
+            }
+          },
+          () => undefined, // check が断った・投げた・鍵が無いときは、今のまま呼ばない
+        );
+      }
+      throw err;
     }
     const { provider, secret, planned } = prepared;
     const store = options.usageStore;
